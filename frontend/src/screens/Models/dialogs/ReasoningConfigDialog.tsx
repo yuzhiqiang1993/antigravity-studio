@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Brain, AlertCircle, Check } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
-import { fillTemplate } from '../../../domain/model/providerUtils';
+import { fillTemplate } from '../../../i18n/interpolate';
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { DialogDismissActions } from './DialogDismissActions';
 import { OptionalFieldBadge } from './ModelFormFields';

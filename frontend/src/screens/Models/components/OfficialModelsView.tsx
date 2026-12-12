@@ -12,7 +12,7 @@ import { useTranslation } from '../../../i18n';
 import { isUpstreamHealthIssue, useUpstreamHealthStore } from '../../../stores/useUpstreamHealthStore';
 import { useAccountStore } from '../../../stores/useAccountStore';
 import { resolveGroupCongestionState } from '../../../domain/quota/bankedResetUtils';
-import { fillTemplate } from '../../../domain/model/providerUtils';
+import { fillTemplate } from '../../../i18n/interpolate';
 import type { OfficialCatalogAccountStatusTone } from '../../../domain/model/officialCatalogAccounts';
 import { createOfficialCardState, buildOfficialMetaInfo } from '../lib/stateFactory';
 import type {

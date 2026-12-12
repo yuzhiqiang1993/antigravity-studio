@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from '../../../i18n';
-import { fillTemplate, formatCommaNumber, formatTokenDisplay } from '../../../domain/model/providerUtils';
+import { fillTemplate } from '../../../i18n/interpolate';
+import { formatCommaNumber, formatTokenDisplay } from '../../../domain/model/providerUtils';
 import {
   defaultForCustomModel,
   detectPresetTab, MAX_TOKEN_VALUE,

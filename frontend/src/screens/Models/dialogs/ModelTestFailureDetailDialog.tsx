@@ -4,7 +4,7 @@ import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { useTranslation, type I18nDictionary } from '../../../i18n';
 import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
-import { fillTemplate } from '../../../domain/model/providerUtils';
+import { fillTemplate } from '../../../i18n/interpolate';
 import { formatDuration } from '../../../utils/format';
 import { usePrivacyStore } from '../../../stores/usePrivacyStore';
 import { maskTextEmails } from '../../../utils/privacy';

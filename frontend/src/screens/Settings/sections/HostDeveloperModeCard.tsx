@@ -8,7 +8,7 @@ import { notify } from '../../../stores/useNotificationStore';
 import { useTranslation } from '../../../i18n';
 import { SettingRow, SettingsCard } from '../../../components/ui/SettingRow';
 import { StudioSwitch } from '../../../components/ui/StudioSwitch';
-import { fillTemplate } from '../../../domain/model/providerUtils';
+import { fillTemplate } from '../../../i18n/interpolate';
 import { configSaveErrorMessage } from '../../../utils/configSave';
 
 const HOST_DEV_MODE_FLAG = 'enable-developer-mode';

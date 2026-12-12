@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { Circle, RotateCcw } from 'lucide-react';
 import { useTranslation, type I18nDictionary } from '../../../i18n';
-import { fillTemplate, formatCommaNumber, formatTokenDisplay } from '../../../domain/model/providerUtils';
+import { fillTemplate } from '../../../i18n/interpolate';
+import { formatCommaNumber, formatTokenDisplay } from '../../../domain/model/providerUtils';
 import type { ThresholdSliderBounds } from '../../../domain/model/policyUtils';
 import type { PolicyInputMode } from '../../../domain/model/types';
 import { StudioSlider } from '../../../components/ui/StudioSlider';

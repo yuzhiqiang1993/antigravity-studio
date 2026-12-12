@@ -9,7 +9,8 @@ import {
   StudioDropdownMenuItem,
   StudioMenuDivider,
 } from '../../../components/ui/StudioMenu';
-import { fillTemplate, formatTokenDisplay, INPUT_TOKEN_LIMIT_OPTIONS, OUTPUT_TOKEN_LIMIT_OPTIONS } from '../../../domain/model/providerUtils';
+import { fillTemplate } from '../../../i18n/interpolate';
+import { formatTokenDisplay, INPUT_TOKEN_LIMIT_OPTIONS, OUTPUT_TOKEN_LIMIT_OPTIONS } from '../../../domain/model/providerUtils';
 import type { CatalogModelConfig, ProviderProtocol } from '../../../domain/model/types';
 import { CustomTokenInputDialog } from './CustomTokenInputDialog';
 

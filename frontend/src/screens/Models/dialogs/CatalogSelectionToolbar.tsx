@@ -12,7 +12,8 @@ import {
   StudioMenuDivider,
 } from '../../../components/ui/StudioMenu';
 import type { I18nDictionary } from '../../../i18n';
-import { fillTemplate, INPUT_TOKEN_LIMIT_OPTIONS, OUTPUT_TOKEN_LIMIT_OPTIONS } from '../../../domain/model/providerUtils';
+import { fillTemplate } from '../../../i18n/interpolate';
+import { INPUT_TOKEN_LIMIT_OPTIONS, OUTPUT_TOKEN_LIMIT_OPTIONS } from '../../../domain/model/providerUtils';
 import type { CatalogModelConfig, ModelSelectionFilter } from '../../../domain/model/types';
 
 interface SelectionToolbarProps {

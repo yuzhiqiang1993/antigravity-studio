@@ -2,7 +2,7 @@ import { useEgressRegionStore } from '../../../stores/useEgressRegionStore';
 import React from 'react';
 import { Network } from 'lucide-react';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
-import { fillTemplate } from '../../../domain/model/providerUtils';
+import { fillTemplate } from '../../../i18n/interpolate';
 import { isProxyValid, type AccountProxyConfig } from '../../../domain/quota/types';
 import type { EgressRegionResult } from '../../../types/ipc';
 import {

@@ -8,7 +8,8 @@ import {
 import React, { useCallback, useMemo, useState } from 'react';
 import { AlertCircle, Gauge, RotateCw } from 'lucide-react';
 import { type I18nDictionary } from '../../../i18n';
-import { fillTemplate, formatTokenDisplay } from '../../../domain/model/providerUtils';
+import { fillTemplate } from '../../../i18n/interpolate';
+import { formatTokenDisplay } from '../../../domain/model/providerUtils';
 import {
   cleanModelDisplayName, hasCompressionPolicyChanged, PRESET_TABS,
 } from '../../../domain/model/policyUtils';

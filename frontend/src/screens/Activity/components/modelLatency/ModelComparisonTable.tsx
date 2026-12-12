@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Zap, Gauge, Clock, Activity } from 'lucide-react';
 import { useTranslation } from '../../../../i18n';
-import { fillTemplate } from '../../../../domain/model/providerUtils';
+import { fillTemplate } from '../../../../i18n/interpolate';
 import {
   formatLatencyDuration,
   formatLatencyTps,

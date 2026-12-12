@@ -2,7 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { useTranslation } from '../../../i18n';
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { DialogDismissActions } from './DialogDismissActions';
-import { fillTemplate, formatTokenDisplay } from '../../../domain/model/providerUtils';
+import { fillTemplate } from '../../../i18n/interpolate';
+import { formatTokenDisplay } from '../../../domain/model/providerUtils';
 
 /** 自定义 Token 输入弹窗。 */
 export const CustomTokenInputDialog: React.FC<{

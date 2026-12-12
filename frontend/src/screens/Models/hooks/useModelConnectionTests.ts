@@ -9,7 +9,7 @@ import { notify } from '../../../stores/useNotificationStore';
 import { usePrivacyStore } from '../../../stores/usePrivacyStore';
 import { maskTextEmails } from '../../../utils/privacy';
 import { stripContextWindowSuffix } from '../../../domain/model/grouping';
-import { fillTemplate } from '../../../domain/model/providerUtils';
+import { fillTemplate } from '../../../i18n/interpolate';
 import type {
   AppConfig,
   ModelTestFailureDetail,

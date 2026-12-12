@@ -1,6 +1,6 @@
 import React from 'react';
 import { useTranslation } from '../../../../i18n';
-import { fillTemplate } from '../../../../domain/model/providerUtils';
+import { fillTemplate } from '../../../../i18n/interpolate';
 import {
   cleanModelId,
   formatLatencyDuration,

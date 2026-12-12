@@ -11,7 +11,7 @@ import {
   Ticket,
 } from 'lucide-react';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
-import { fillTemplate } from '../../../domain/model/providerUtils';
+import { fillTemplate } from '../../../i18n/interpolate';
 import { useTranslation, type I18nDictionary } from '../../../i18n';
 import type { AccountAnomaly } from '../../../domain/quota/types';
 import type { EgressRegionResult } from '../../../types/ipc';

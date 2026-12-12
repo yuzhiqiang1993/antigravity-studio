@@ -4,7 +4,7 @@ import { displayMaskedEmail } from '../../utils/privacy.ts';
 import { resolveAccountAnomaly, type AccountAnomalyKind } from '../quota/accountAnomaly.ts';
 import { sortAccountsByTier } from '../quota/tierBadgeStyle.ts';
 import { toUiModel } from '../quota/types.ts';
-import { fillTemplate } from './providerUtils.ts';
+import { fillTemplate } from '../../i18n/interpolate.ts';
 
 export type OfficialCatalogAccountStatusTone = 'error' | 'warning';
 

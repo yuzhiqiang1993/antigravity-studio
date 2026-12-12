@@ -5,7 +5,7 @@ import {
   Plus,
 } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
-import { fillTemplate } from '../../../domain/model/providerUtils';
+import { fillTemplate } from '../../../i18n/interpolate';
 import { createManualCatalogModel } from '../lib/configMapper';
 import type { CatalogModelConfig, ModelSelectionFilter, ProviderProtocol } from '../../../domain/model/types';
 import { CatalogModelRowCard } from './CatalogModelRowCard';

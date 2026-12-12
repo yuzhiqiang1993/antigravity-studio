@@ -1,3 +1,4 @@
+import { fillTemplate } from './interpolate.ts';
 import { zhCN } from './locales/zh-CN/index.ts';
 import { enUS } from './locales/en-US/index.ts';
 import { ZH_SESSIONS } from './locales/zh-CN/sessions.ts';
@@ -37,19 +38,10 @@ export const EN_DICT: I18nDictionary = {
   ...EN_TRAY,
 } satisfies I18nDictionary;
 
-/**
- * 词条模板替换，支持 `$count`、`${seconds}`、`{{param}}` 三种占位符风格。
- */
-export function interpolateMessage(str: string, params?: TranslationParams): string {
-  if (!params) return str;
-  return Object.entries(params).reduce((acc, [key, value]) => {
-    const raw = String(value);
-    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return acc
-      .replace(new RegExp(`\\{\\{${escaped}\\}\\}`, 'g'), () => raw)
-      .replace(new RegExp(`\\$\\{${escaped}\\}`, 'g'), () => raw)
-      .replace(new RegExp(`\\$${escaped}(?![A-Za-z0-9_])`, 'g'), () => raw);
-  }, str);
+export { fillTemplate as interpolateMessage };
+
+export function dictionaryFor(language: string | undefined): I18nDictionary {
+  return language === 'en-US' ? EN_DICT : ZH_DICT;
 }
 
 /** 按指定语言查表并插值（无 React Hook 依赖，适用于 Store / 托盘 / 后台通知）。 */
@@ -58,7 +50,6 @@ export function translateMessage(
   key: I18nKey,
   params?: TranslationParams
 ): string {
-  const dict = language === 'en-US' ? EN_DICT : ZH_DICT;
-  const str = dict[key] ?? ZH_DICT[key] ?? String(key);
-  return interpolateMessage(str, params);
+  const str = dictionaryFor(language)[key] ?? ZH_DICT[key] ?? String(key);
+  return fillTemplate(str, params);
 }

@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { StudioApi } from '../../../ipc/bindings';
 import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
-import { fillTemplate } from '../../../domain/model/providerUtils';
+import { fillTemplate } from '../../../i18n/interpolate';
 import {
   createManualCatalogConfigs,
   mergeDiscoveredCatalogModels,

@@ -6,7 +6,7 @@ import { StudioTextField } from '../../../../components/ui/StudioTextField';
 import { StudioChipTrigger, StudioDropdownMenu } from '../../../../components/ui/StudioMenu';
 import { StudioTooltip } from '../../../../components/ui/StudioTooltip';
 import { modelDisplayName } from './latencyDialogHelpers';
-import { fillTemplate } from '../../../../domain/model/providerUtils';
+import { fillTemplate } from '../../../../i18n/interpolate';
 import {
   cleanModelId,
   formatLatencyDuration,
