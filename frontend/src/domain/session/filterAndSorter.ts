@@ -116,44 +116,31 @@ export function emptySourceCounts(): SourceCounts {
   };
 }
 
+/** 分面顺序与计数字段共用同一张表，旧宿主仅用于展示历史来源。 */
+export const SESSION_SOURCE_COUNTS: ReadonlyMap<SessionSourceType, keyof SourceCounts> = new Map([
+  ['STANDALONE_APP', 'appCount'],
+  ['IDE', 'ideCount'],
+  ['CLI', 'cliCount'],
+  ['VSCODE', 'vscodeCount'],
+  ['INTELLIJ_IDEA', 'intellijCount'],
+  ['ANDROID_STUDIO', 'androidStudioCount'],
+  ['XCODE', 'xcodeCount'],
+  ['JETBRAINS', 'jetbrainsCount'],
+  ['ZED', 'zedCount'],
+]);
+
 /** 计算各来源会话数量。 */
 export function computeSourceCounts(sessions: SessionSummary[]): SourceCounts {
   const counts = emptySourceCounts();
-
-  for (const s of sessions) {
-    for (const source of new Set(getSessionSources(s))) {
-      switch (source) {
-        case 'IDE':
-          counts.ideCount++;
-          break;
-        case 'STANDALONE_APP':
-          counts.appCount++;
-          break;
-        case 'CLI':
-          counts.cliCount++;
-          break;
-        case 'VSCODE':
-          counts.vscodeCount++;
-          break;
-        case 'INTELLIJ_IDEA':
-          counts.intellijCount++;
-          break;
-        case 'ANDROID_STUDIO':
-          counts.androidStudioCount++;
-          break;
-        case 'XCODE':
-          counts.xcodeCount++;
-          break;
-        case 'JETBRAINS':
-          counts.jetbrainsCount++;
-          break;
-        case 'ZED':
-          counts.zedCount++;
-          break;
-      }
+  for (const session of sessions) {
+    const sources = getSessionSources(session);
+    for (let i = 0; i < sources.length; i++) {
+      const source = sources[i];
+      if (i > 0 && sources.indexOf(source) !== i) continue;
+      const field = SESSION_SOURCE_COUNTS.get(source);
+      if (field) counts[field]++;
     }
   }
-
   return counts;
 }
 
