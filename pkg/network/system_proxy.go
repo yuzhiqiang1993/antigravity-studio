@@ -18,13 +18,26 @@ import (
 func detectNativeSystemProxies() []model.NetworkProxyEndpoint {
 	switch runtime.GOOS {
 	case "darwin":
-		return parseMacSystemProxies(runProxyCommand("/usr/sbin/scutil", "--proxy"))
+		return parseMacSystemProxies(nativeProxyCommandOutput())
 	case "windows":
-		return parseWindowsSystemProxies(runProxyCommand("reg", "query", `HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`))
+		return parseWindowsSystemProxies(nativeProxyCommandOutput())
 	case "linux":
-		return parseLinuxGSettingsProxies(runProxyCommand("gsettings", "list-recursively", "org.gnome.system.proxy"))
+		return parseLinuxGSettingsProxies(nativeProxyCommandOutput())
 	default:
 		return nil
+	}
+}
+
+func nativeProxyCommandOutput() string {
+	switch runtime.GOOS {
+	case "darwin":
+		return runProxyCommand("/usr/sbin/scutil", "--proxy")
+	case "windows":
+		return runProxyCommand("reg", "query", `HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`)
+	case "linux":
+		return runProxyCommand("gsettings", "list-recursively", "org.gnome.system.proxy")
+	default:
+		return ""
 	}
 }
 
@@ -37,11 +50,43 @@ func runProxyCommand(name string, args ...string) string {
 	if err != nil {
 		return ""
 	}
-	return strings.TrimSpace(string(bytes.TrimSpace(out)))
+	return string(bytes.TrimSpace(out))
+}
+
+// 原生命令只描述配置。出站路由按顺序去重并保留 SOCKS，宿主启动只读取分协议的 HTTP 端点。
+type systemProxyEndpoints struct {
+	launch nativeLaunchProxyEndpoints
+	socks  *model.NetworkProxyEndpoint
+}
+
+func (p *systemProxyEndpoints) all() []model.NetworkProxyEndpoint {
+	if p == nil {
+		return nil
+	}
+	var out []model.NetworkProxyEndpoint
+	for _, ep := range []*model.NetworkProxyEndpoint{p.launch.httpEndpoint, p.launch.httpsEndpoint, p.socks} {
+		if ep != nil {
+			out = append(out, *ep)
+		}
+	}
+	return dedupeEndpoints(out)
+}
+
+func systemProxyEndpoint(protocol model.OutboundProxyProtocol, host, portText string) *model.NetworkProxyEndpoint {
+	host = strings.TrimSpace(host)
+	port, err := strconv.Atoi(portText)
+	if err != nil || host == "" || port < 1 || port > 65535 {
+		return nil
+	}
+	return &model.NetworkProxyEndpoint{Protocol: protocol, Host: host, Port: port}
 }
 
 // parseMacSystemProxies 解析 `scutil --proxy`，启用项才作为系统代理候选。
 func parseMacSystemProxies(output string) []model.NetworkProxyEndpoint {
+	return parseMacProxySettings(output).all()
+}
+
+func parseMacProxySettings(output string) *systemProxyEndpoints {
 	values := map[string]string{}
 	for _, line := range strings.Split(output, "\n") {
 		key, value, ok := strings.Cut(strings.TrimSpace(line), ":")
@@ -50,33 +95,24 @@ func parseMacSystemProxies(output string) []model.NetworkProxyEndpoint {
 		}
 		values[strings.TrimSpace(key)] = strings.TrimSpace(value)
 	}
-	var out []model.NetworkProxyEndpoint
-	appendEndpoint := func(enableKey, hostKey, portKey string, protocol model.OutboundProxyProtocol) {
-		if values[enableKey] != "1" {
-			return
+	read := func(key string, protocol model.OutboundProxyProtocol) *model.NetworkProxyEndpoint {
+		if values[key+"Enable"] != "1" {
+			return nil
 		}
-		port, err := strconv.Atoi(values[portKey])
-		if err != nil || port < 1 || port > 65535 {
-			return
-		}
-		host := values[hostKey]
-		if host != "" {
-			out = append(out, model.NetworkProxyEndpoint{Protocol: protocol, Host: host, Port: port})
-		}
+		return systemProxyEndpoint(protocol, values[key+"Proxy"], values[key+"Port"])
 	}
-	appendEndpoint("HTTPEnable", "HTTPProxy", "HTTPPort", model.OutboundProxyProtocolHTTP)
-	appendEndpoint("HTTPSEnable", "HTTPSProxy", "HTTPSPort", model.OutboundProxyProtocolHTTP)
-	appendEndpoint("SOCKSEnable", "SOCKSProxy", "SOCKSPort", model.OutboundProxyProtocolSOCKS5)
-	return dedupeEndpoints(out)
+	return &systemProxyEndpoints{
+		launch: nativeLaunchProxyEndpoints{
+			httpEndpoint:  read("HTTP", model.OutboundProxyProtocolHTTP),
+			httpsEndpoint: read("HTTPS", model.OutboundProxyProtocolHTTP),
+		},
+		socks: read("SOCKS", model.OutboundProxyProtocolSOCKS5),
+	}
 }
 
 // parseWindowsSystemProxies 解析 reg query；支持统一代理、带协议前缀与分协议格式。
 func parseWindowsSystemProxies(output string) []model.NetworkProxyEndpoint {
-	values := parseWindowsRegValues(output)
-	if values["ProxyEnable"] != "0x1" && values["ProxyEnable"] != "1" {
-		return nil
-	}
-	raw := strings.TrimSpace(values["ProxyServer"])
+	raw := windowsProxyServer(output)
 	if raw == "" {
 		return nil
 	}
@@ -110,7 +146,7 @@ func parseWindowsSystemProxies(output string) []model.NetworkProxyEndpoint {
 	return dedupeEndpoints(out)
 }
 
-func parseWindowsRegValues(output string) map[string]string {
+func windowsProxyServer(output string) string {
 	values := map[string]string{}
 	for _, line := range strings.Split(output, "\n") {
 		fields := strings.Fields(strings.TrimSpace(line))
@@ -118,7 +154,10 @@ func parseWindowsRegValues(output string) map[string]string {
 			values[fields[0]] = strings.Join(fields[2:], " ")
 		}
 	}
-	return values
+	if values["ProxyEnable"] != "0x1" && values["ProxyEnable"] != "1" {
+		return ""
+	}
+	return strings.TrimSpace(values["ProxyServer"])
 }
 
 func parseWindowsProxyValue(raw string, defaultProtocol model.OutboundProxyProtocol) *model.NetworkProxyEndpoint {
@@ -141,27 +180,22 @@ func parseWindowsProxyValue(raw string, defaultProtocol model.OutboundProxyProto
 		default:
 			return nil
 		}
-		host := strings.TrimSpace(parsed.Hostname())
-		port, err := strconv.Atoi(parsed.Port())
-		if err != nil || host == "" || port < 1 || port > 65535 {
-			return nil
-		}
-		return &model.NetworkProxyEndpoint{Protocol: protocol, Host: host, Port: port}
+		return systemProxyEndpoint(protocol, parsed.Hostname(), parsed.Port())
 	}
 	host, portText, err := net.SplitHostPort(trimmed)
 	if err != nil {
 		return nil
 	}
-	port, err := strconv.Atoi(portText)
-	if err != nil || strings.TrimSpace(host) == "" || port < 1 || port > 65535 {
-		return nil
-	}
-	return &model.NetworkProxyEndpoint{Protocol: protocol, Host: strings.TrimSpace(host), Port: port}
+	return systemProxyEndpoint(protocol, host, portText)
 }
 
 // parseLinuxGSettingsProxies 解析 `gsettings list-recursively org.gnome.system.proxy`。
 // 仅在 mode 为 manual 时提取已配置的 HTTP / HTTPS / SOCKS 代理。
 func parseLinuxGSettingsProxies(output string) []model.NetworkProxyEndpoint {
+	return parseLinuxProxySettings(output).all()
+}
+
+func parseLinuxProxySettings(output string) *systemProxyEndpoints {
 	if strings.TrimSpace(output) == "" {
 		return nil
 	}
@@ -178,19 +212,16 @@ func parseLinuxGSettingsProxies(output string) []model.NetworkProxyEndpoint {
 	if values["org.gnome.system.proxy mode"] != "manual" {
 		return nil
 	}
-	var out []model.NetworkProxyEndpoint
-	appendEndpoint := func(schema string, protocol model.OutboundProxyProtocol) {
-		host := values[schema+" host"]
-		port, err := strconv.Atoi(values[schema+" port"])
-		if err != nil || host == "" || port < 1 || port > 65535 {
-			return
-		}
-		out = append(out, model.NetworkProxyEndpoint{Protocol: protocol, Host: host, Port: port})
+	read := func(schema string, protocol model.OutboundProxyProtocol) *model.NetworkProxyEndpoint {
+		return systemProxyEndpoint(protocol, values[schema+" host"], values[schema+" port"])
 	}
-	appendEndpoint("org.gnome.system.proxy.http", model.OutboundProxyProtocolHTTP)
-	appendEndpoint("org.gnome.system.proxy.https", model.OutboundProxyProtocolHTTP)
-	appendEndpoint("org.gnome.system.proxy.socks", model.OutboundProxyProtocolSOCKS5)
-	return dedupeEndpoints(out)
+	return &systemProxyEndpoints{
+		launch: nativeLaunchProxyEndpoints{
+			httpEndpoint:  read("org.gnome.system.proxy.http", model.OutboundProxyProtocolHTTP),
+			httpsEndpoint: read("org.gnome.system.proxy.https", model.OutboundProxyProtocolHTTP),
+		},
+		socks: read("org.gnome.system.proxy.socks", model.OutboundProxyProtocolSOCKS5),
+	}
 }
 
 // systemProxyCacheTTL 系统代理探测结果的缓存时长。

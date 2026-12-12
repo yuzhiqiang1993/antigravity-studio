@@ -175,47 +175,22 @@ func resolveHostLaunchProxyTargets(
 func detectNativeLaunchProxyEndpoints() nativeLaunchProxyEndpoints {
 	switch runtime.GOOS {
 	case "darwin":
-		return parseMacLaunchProxyEndpoints(runProxyCommand("/usr/sbin/scutil", "--proxy"))
+		return parseMacLaunchProxyEndpoints(nativeProxyCommandOutput())
 	case "windows":
-		return parseWindowsLaunchProxyEndpoints(runProxyCommand("reg", "query", `HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`))
+		return parseWindowsLaunchProxyEndpoints(nativeProxyCommandOutput())
 	case "linux":
-		return parseLinuxLaunchProxyEndpoints(runProxyCommand("gsettings", "list-recursively", "org.gnome.system.proxy"))
+		return parseLinuxLaunchProxyEndpoints(nativeProxyCommandOutput())
 	default:
 		return nativeLaunchProxyEndpoints{}
 	}
 }
 
 func parseMacLaunchProxyEndpoints(output string) nativeLaunchProxyEndpoints {
-	values := map[string]string{}
-	for _, line := range strings.Split(output, "\n") {
-		key, value, ok := strings.Cut(strings.TrimSpace(line), ":")
-		if ok {
-			values[strings.TrimSpace(key)] = strings.TrimSpace(value)
-		}
-	}
-	readHTTP := func(enableKey, hostKey, portKey string) *model.NetworkProxyEndpoint {
-		if values[enableKey] != "1" {
-			return nil
-		}
-		host := strings.TrimSpace(values[hostKey])
-		port, err := strconv.Atoi(values[portKey])
-		if err != nil || host == "" || port < 1 || port > 65535 {
-			return nil
-		}
-		return &model.NetworkProxyEndpoint{Protocol: model.OutboundProxyProtocolHTTP, Host: host, Port: port}
-	}
-	return nativeLaunchProxyEndpoints{
-		httpEndpoint:  readHTTP("HTTPEnable", "HTTPProxy", "HTTPPort"),
-		httpsEndpoint: readHTTP("HTTPSEnable", "HTTPSProxy", "HTTPSPort"),
-	}
+	return parseMacProxySettings(output).launch
 }
 
 func parseWindowsLaunchProxyEndpoints(output string) nativeLaunchProxyEndpoints {
-	values := parseWindowsRegValues(output)
-	if values["ProxyEnable"] != "0x1" && values["ProxyEnable"] != "1" {
-		return nativeLaunchProxyEndpoints{}
-	}
-	raw := strings.TrimSpace(values["ProxyServer"])
+	raw := windowsProxyServer(output)
 	if raw == "" {
 		return nativeLaunchProxyEndpoints{}
 	}
@@ -248,33 +223,10 @@ func parseWindowsLaunchProxyEndpoints(output string) nativeLaunchProxyEndpoints 
 }
 
 func parseLinuxLaunchProxyEndpoints(output string) nativeLaunchProxyEndpoints {
-	if strings.TrimSpace(output) == "" {
-		return nativeLaunchProxyEndpoints{}
+	if settings := parseLinuxProxySettings(output); settings != nil {
+		return settings.launch
 	}
-	values := map[string]string{}
-	for _, line := range strings.Split(output, "\n") {
-		fields := strings.Fields(strings.TrimSpace(line))
-		if len(fields) < 3 {
-			continue
-		}
-		key := fields[0] + " " + fields[1]
-		values[key] = strings.TrimSpace(strings.Trim(strings.Join(fields[2:], " "), "'\""))
-	}
-	if values["org.gnome.system.proxy mode"] != "manual" {
-		return nativeLaunchProxyEndpoints{}
-	}
-	readSchema := func(schema string) *model.NetworkProxyEndpoint {
-		host := strings.TrimSpace(values[schema+" host"])
-		port, err := strconv.Atoi(values[schema+" port"])
-		if err != nil || host == "" || port < 1 || port > 65535 {
-			return nil
-		}
-		return &model.NetworkProxyEndpoint{Protocol: model.OutboundProxyProtocolHTTP, Host: host, Port: port}
-	}
-	return nativeLaunchProxyEndpoints{
-		httpEndpoint:  readSchema("org.gnome.system.proxy.http"),
-		httpsEndpoint: readSchema("org.gnome.system.proxy.https"),
-	}
+	return nativeLaunchProxyEndpoints{}
 }
 
 func parseEnvHTTPProxy(environment map[string]string, keys ...string) *model.NetworkProxyEndpoint {
