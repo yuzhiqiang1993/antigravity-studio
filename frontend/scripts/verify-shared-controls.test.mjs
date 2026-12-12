@@ -339,7 +339,7 @@ test('slider renders a visible focus-within outline outside the transparent nati
   const wrapper = markup.match(/^<div class="([^"]+)"/)[1];
   assert.match(wrapper, /focus-within:outline-2/);
   assert.match(wrapper, /focus-within:outline-offset-4/);
-  assert.match(wrapper, /focus-within:outline-\[var\(--md-sys-color-primary,#0284C7\)\]/);
+  assert.match(wrapper, /focus-within:outline-\[var\(--md-sys-color-primary\)\]/);
   assert.match(markup, /<input[^>]*type="range"/);
   assert.match(markup, /aria-label="Days"/);
   assert.doesNotMatch(markup, /tabindex="-1"/);

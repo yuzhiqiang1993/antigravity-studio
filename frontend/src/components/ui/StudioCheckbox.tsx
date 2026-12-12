@@ -57,18 +57,18 @@ export const StudioCheckbox: React.FC<StudioCheckboxProps> = ({
         height: size,
         borderRadius: radius,
         backgroundColor: checked
-          ? 'var(--md-sys-color-primary, #0284C7)'
+          ? 'var(--md-sys-color-primary)'
           : 'transparent',
         border: checked
-          ? '1px solid var(--md-sys-color-primary, #0284C7)'
-          : '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 90%, transparent)',
+          ? '1px solid var(--md-sys-color-primary)'
+          : '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 90%, transparent)',
       }}
     >
       {checked && (
         <Check
           size={Math.round(size * 0.72)}
           strokeWidth={3.2}
-          style={{ color: 'var(--md-sys-color-on-primary, #FFFFFF)' }}
+          style={{ color: 'var(--md-sys-color-on-primary)' }}
         />
       )}
     </button>
@@ -93,7 +93,7 @@ export const StudioCheckbox: React.FC<StudioCheckboxProps> = ({
       }}
     >
       {box}
-      <span className="text-xs font-medium text-[var(--md-sys-color-on-surface,#0F172A)]">
+      <span className="text-xs font-medium text-[var(--md-sys-color-on-surface)]">
         {label}
       </span>
     </label>

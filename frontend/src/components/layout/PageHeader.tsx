@@ -37,7 +37,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
           {badge}
         </div>
         {subtitle && (
-          <p className="text-xs text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] leading-4">
+          <p className="text-xs text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)] leading-4">
             {subtitle}
           </p>
         )}

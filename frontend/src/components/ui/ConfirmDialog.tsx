@@ -64,7 +64,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
       onDismiss={onDismiss}
       icon={
         isDestructive ? (
-          <AlertTriangle size={18} style={{ color: 'var(--studio-status-error, #B91C1C)' }} />
+          <AlertTriangle size={18} style={{ color: 'var(--studio-status-error)' }} />
         ) : undefined
       }
       maxWidth={420}
@@ -90,7 +90,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
     >
       <div
         className="text-sm leading-relaxed whitespace-pre-line break-words"
-        style={{ color: 'var(--studio-text-secondary, #334155)' }}
+        style={{ color: 'var(--studio-text-secondary)' }}
       >
         {message}
       </div>

@@ -85,8 +85,8 @@ export const StudioDropdownMenu: React.FC<StudioDropdownMenuProps> = ({
                 left: position.left,
                 minWidth,
                 maxHeight: position.maxHeight,
-                backgroundColor: 'var(--md-sys-color-surface-container-high, #FFFFFF)',
-                borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+                backgroundColor: 'var(--md-sys-color-surface-container-high)',
+                borderColor: 'var(--md-sys-color-outline-variant)',
                 boxShadow: '0 16px 36px -8px rgba(15, 23, 42, 0.22), 0 0 0 1px rgba(15, 23, 42, 0.05)',
                 opacity: visible ? 1 : 0,
                 transform: visible ? 'scale(1)' : 'scale(0.97)',
@@ -110,7 +110,7 @@ export const StudioDropdownMenu: React.FC<StudioDropdownMenuProps> = ({
 export const StudioMenuSectionLabel: React.FC<{ text: string }> = ({ text }) => (
   <div
     className="px-3 py-1.5 text-[11px] font-semibold leading-none tracking-wide"
-    style={{ color: 'var(--studio-text-muted, #4B5B70)' }}
+    style={{ color: 'var(--studio-text-muted)' }}
   >
     {text}
   </div>
@@ -122,7 +122,7 @@ export const StudioMenuDivider: React.FC<{ className?: string }> = ({ className 
     className={`my-1 h-px w-full ${className ?? ''}`}
     style={{
       backgroundColor:
-        'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
+        'color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)',
     }}
   />
 );
@@ -177,12 +177,12 @@ export const StudioDropdownMenuItem: React.FC<StudioDropdownMenuItemProps> = ({
   const slot = showCheckSlot || renderCheck;
 
   const color = disabled
-    ? 'color-mix(in srgb, var(--md-sys-color-on-surface, #0F172A) 38%, transparent)'
+    ? 'color-mix(in srgb, var(--md-sys-color-on-surface) 38%, transparent)'
     : isDestructive
-      ? 'var(--studio-status-error, #B91C1C)'
+      ? 'var(--studio-status-error)'
       : isSelected
-        ? 'var(--studio-text-accent, #075985)'
-        : 'var(--studio-text-primary, #0F172A)';
+        ? 'var(--studio-text-accent)'
+        : 'var(--studio-text-primary)';
 
   const renderContent = (events: Partial<EventProps> = {}, animatedIconNode?: React.ReactNode) => (
     <button
@@ -201,8 +201,8 @@ export const StudioDropdownMenuItem: React.FC<StudioDropdownMenuItemProps> = ({
             ? 'cursor-not-allowed opacity-75'
             : 'cursor-not-allowed opacity-40'
           : isSelected
-            ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_10%,transparent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_16%,transparent)] cursor-pointer'
-            : 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface,#0F172A)_6%,transparent)] cursor-pointer'
+            ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_16%,transparent)] cursor-pointer'
+            : 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_6%,transparent)] cursor-pointer'
       } ${className ?? ''}`}
       style={{ color, fontWeight: isSelected ? 600 : 500 }}
     >
@@ -224,7 +224,7 @@ export const StudioDropdownMenuItem: React.FC<StudioDropdownMenuItemProps> = ({
       ) : trailingText != null && trailingText !== '' ? (
         <span
           className="shrink-0 font-mono text-[11px]"
-          style={{ color: 'var(--studio-text-muted, #4B5B70)' }}
+          style={{ color: 'var(--studio-text-muted)' }}
         >
           {trailingText}
         </span>
@@ -272,14 +272,14 @@ export const StudioChipTrigger: React.FC<{
     style={{
       height,
       backgroundColor: active
-        ? 'var(--md-sys-color-primary-container, #E0F2FE)'
-        : 'color-mix(in srgb, var(--md-sys-color-surface-container, #F8FAFC) 80%, transparent)',
+        ? 'var(--md-sys-color-primary-container)'
+        : 'color-mix(in srgb, var(--md-sys-color-surface-container) 80%, transparent)',
       borderColor: active
-        ? 'var(--md-sys-color-primary, #0284C7)'
-        : 'var(--md-sys-color-outline-variant, #CBD5E1)',
+        ? 'var(--md-sys-color-primary)'
+        : 'var(--md-sys-color-outline-variant)',
       color: active
-        ? 'var(--md-sys-color-on-primary-container, #075985)'
-        : 'var(--studio-text-primary, #0F172A)',
+        ? 'var(--md-sys-color-on-primary-container)'
+        : 'var(--studio-text-primary)',
       fontSize: 12,
       fontWeight: active ? 600 : 500,
     }}

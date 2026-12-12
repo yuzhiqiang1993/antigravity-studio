@@ -170,7 +170,7 @@ function SidebarBrand({isCollapsed, onToggleCollapse}: {
           className="text-[15px] font-bold tracking-tight text-center leading-none whitespace-nowrap"
           style={{
             backgroundImage:
-              'linear-gradient(to right, var(--studio-text-accent, #075985), var(--md-sys-color-on-tertiary-container, #134E4A), var(--studio-text-primary, #0F172A))',
+              'linear-gradient(to right, var(--studio-text-accent), var(--md-sys-color-on-tertiary-container), var(--studio-text-primary))',
             WebkitBackgroundClip: 'text',
             WebkitTextFillColor: 'transparent',
           }}
@@ -209,7 +209,7 @@ function SidebarFooter({isCollapsed, onSelectTab, isSettingsActive}: {
                 className={`flex items-center justify-center w-full rounded-[10px] transition-colors duration-150 cursor-pointer h-[46px] select-none ${
                   isSettingsActive
                     ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)] font-semibold shadow-xs'
-                    : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] hover:bg-[var(--md-sys-color-surface-container)] font-medium'
+                    : 'text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)] hover:bg-[var(--md-sys-color-surface-container)] font-medium'
                 }`}
                 aria-label={t('navSettings')}
               >
@@ -217,7 +217,7 @@ function SidebarFooter({isCollapsed, onSelectTab, isSettingsActive}: {
                   className={`flex items-center justify-center shrink-0 transition-colors ${
                     isSettingsActive
                       ? 'text-[var(--md-sys-color-on-primary-container)]'
-                      : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]'
+                      : 'text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)]'
                   }`}
                 >
                   {icon}
@@ -240,14 +240,14 @@ function SidebarFooter({isCollapsed, onSelectTab, isSettingsActive}: {
               className={`flex items-center w-full rounded-[10px] transition-colors duration-150 cursor-pointer h-[46px] px-3 space-x-3 select-none ${
                 isSettingsActive
                   ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)] font-semibold shadow-xs'
-                  : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] hover:bg-[var(--md-sys-color-surface-container)] font-medium'
+                  : 'text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)] hover:bg-[var(--md-sys-color-surface-container)] font-medium'
               }`}
             >
               <span
                 className={`flex items-center justify-center shrink-0 transition-colors ${
                   isSettingsActive
                     ? 'text-[var(--md-sys-color-on-primary-container)]'
-                    : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]'
+                    : 'text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)]'
                 }`}
               >
                 {icon}
@@ -334,7 +334,7 @@ function SidebarNavigation({ currentTab, isCollapsed, onSelectTab }: Omit<Sideba
                 } ${
                   isActive
                     ? 'text-[var(--md-sys-color-on-primary-container)] font-semibold'
-                    : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] font-medium hover:bg-[var(--md-sys-color-surface-container)]/50'
+                    : 'text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)] font-medium hover:bg-[var(--md-sys-color-surface-container)]/50'
                 }`}
                 aria-label={item.label}
                 aria-current={isActive ? 'page' : undefined}
@@ -343,7 +343,7 @@ function SidebarNavigation({ currentTab, isCollapsed, onSelectTab }: Omit<Sideba
                   className={`flex items-center justify-center shrink-0 transition-colors ${
                     isActive
                       ? 'text-[var(--md-sys-color-on-primary-container)]'
-                      : 'text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]'
+                      : 'text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)]'
                   }`}
                 >
                   {icon}
