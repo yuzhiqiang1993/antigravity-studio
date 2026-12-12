@@ -147,11 +147,6 @@ func cleanVersionTag(v string) string {
 	return strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(v), "v"), "V")
 }
 
-// cmdGenerateLatest 根据已上传或已收集的 assets 列表生成 latest.json
-func cmdGenerateLatest(tagName, bodyContent, repo, outPath string, assetsJSON []byte, prerelease bool) error {
-	return generateLatestWithOptions(tagName, bodyContent, repo, outPath, assetsJSON, prerelease, "", "", nil, releaseSigningPublicKeyPEM)
-}
-
 func generateLatestWithOptions(
 	tagName, bodyContent, repo, outPath string,
 	assetsJSON []byte,
