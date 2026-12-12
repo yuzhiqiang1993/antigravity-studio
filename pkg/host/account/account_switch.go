@@ -17,14 +17,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
-func getSwitchVerifyTimeout() time.Duration {
-	return host.SwitchVerifyTimeout()
-}
-
-func getSwitchVerifyPollInterval() time.Duration {
-	return host.SwitchVerifyPollInterval()
-}
-
 // ErrSwitchRollbackIncomplete 表示宿主凭据未完整恢复，自动同步须暂停至后续切号成功。
 var ErrSwitchRollbackIncomplete = errors.New("切号回滚不完整")
 
@@ -194,13 +186,6 @@ func (c *AccountSwitchCoordinator) ExecuteSwitchContext(ctx context.Context, req
 	return c.executeSwitchLocked(ctx, req, onProgress)
 }
 
-type switchHostTargetSpec struct {
-	key     string
-	host    model.HostType
-	apply   bool
-	restart bool
-}
-
 // executeSwitchLocked 保留互斥，但等待可取消；外部凭据不参与全局事务。
 func (c *AccountSwitchCoordinator) executeSwitchLocked(ctx context.Context, req model.AccountSwitchRequest, onProgress func(string)) (report *model.AccountSwitchReport, resultErr error) {
 	if err := c.mu.LockContext(ctx); err != nil {
@@ -224,10 +209,9 @@ func (c *AccountSwitchCoordinator) executeSwitchLocked(ctx context.Context, req 
 	report = initSwitchReport(account, req)
 	// 只有独立写入项仍处于有效状态时才能触发主账号提交，运行态/共享回退不重复计数。
 	dbUpdated := false
-	updated := false
 	var rollbackErr, interruptErr error
 	defer func() {
-		updated = dbUpdated || sharedSwitchTargetsUpdated(report)
+		updated := dbUpdated || sharedSwitchTargetsUpdated(report)
 		report.IDE = report.Targets["ide"]
 		if req.ApplyToAppCli {
 			report.AppCli = summarizeSwitchTargets(report.Targets, []string{"shared_file", "system", "app", "cli", "extension"})
@@ -251,7 +235,7 @@ func (c *AccountSwitchCoordinator) executeSwitchLocked(ctx context.Context, req 
 	}
 
 	// 先写一次共享凭据，再逐宿主停止 -> 原生 DB -> 重开，避免新进程读到旧共享认证。
-	_, sharedRollbackErr, err := c.applySharedSwitchCredentials(ctx, req, account, report)
+	sharedRollbackErr, err := c.applySharedSwitchCredentials(ctx, req, account, report)
 	rollbackErr = errors.Join(rollbackErr, sharedRollbackErr)
 	if err != nil {
 		interruptErr = err
@@ -287,8 +271,7 @@ func (c *AccountSwitchCoordinator) executeSwitchLocked(ctx context.Context, req 
 		interruptErr = err
 		return report, nil
 	}
-	updated = dbUpdated || sharedSwitchTargetsUpdated(report)
-	if updated {
+	if dbUpdated || sharedSwitchTargetsUpdated(report) {
 		c.commitSwitchedPrimaryAccount(ctx, account, report)
 	}
 	interruptErr = ctx.Err()
@@ -338,172 +321,18 @@ func (c *AccountSwitchCoordinator) applySharedSwitchCredentials(
 	req model.AccountSwitchRequest,
 	account model.AccountInfo,
 	report *model.AccountSwitchReport,
-) (bool, error, error) {
+) (rollbackErr, interruptErr error) {
 	if !req.ApplyToAppCli {
-		return false, nil, nil
+		return nil, nil
 	}
-	fileRes, fileWritten, fileRbErr := c.updateSwitchSharedFile(ctx, account)
+	fileRes, _, fileRbErr := c.updateSwitchSharedFile(ctx, account)
 	report.Targets["shared_file"] = fileRes
 	if err := ctx.Err(); err != nil {
-		return fileWritten, fileRbErr, err
+		return fileRbErr, err
 	}
-	sysRes, sysWritten, sysRbErr := updateSwitchSystemCredential(ctx, account)
+	sysRes, sysRbErr := updateSwitchSystemCredential(ctx, account)
 	report.Targets["system"] = sysRes
-	return fileWritten || sysWritten, errors.Join(fileRbErr, sysRbErr), nil
-}
-
-func (c *AccountSwitchCoordinator) processSwitchHostTarget(
-	ctx context.Context,
-	target switchHostTargetSpec,
-	account model.AccountInfo,
-	initialErr error,
-	report *model.AccountSwitchReport,
-	progress func(string),
-) (bool, error, error) {
-	if err := ctx.Err(); err != nil {
-		return false, nil, err
-	}
-	progress("3/4 正在处理 " + host.HostTypeLabel(target.host) + "...")
-	processes, controlErr := c.processManager.FindSwitchHostProcessesContext(ctx, target.host)
-	scan, scanErr := c.switchHosts().ScanHostsContext(ctx)
-	running := len(processes) > 0 || (scanErr == nil && len(scan.PidsFor(target.host)) > 0)
-	if target.host == model.HostTypeIDE {
-		report.IDEWasRunning = report.IDEWasRunning || running
-	} else if target.host == model.HostTypeApp {
-		report.AppWasRunning = report.AppWasRunning || running
-	}
-
-	var notes []string
-	if err := errors.Join(initialErr, scanErr, controlErr); err != nil {
-		notes = append(notes, "进程状态/归属无法完全确认，未知进程未终止，请手动重新启动: "+err.Error())
-	}
-	var rollbackErr error
-	stopped := false
-	if target.restart && len(processes) > 0 {
-		var stopErr error
-		stopped, stopErr = c.processManager.TerminateSwitchHostContext(ctx, target.host)
-		if stopErr != nil {
-			notes = append(notes, "自动停止未完全完成，请手动重新启动: "+stopErr.Error())
-		}
-		if stopped {
-			rollbackErr = c.repairSharedCredentialsAfterHostStop(ctx, account, report)
-		}
-	} else if running {
-		if target.host == model.HostTypeCLI {
-			notes = append(notes, "CLI 未终止，请在终端手动重新启动")
-		} else {
-			notes = append(notes, "未确认重启此运行宿主，未自动重启，请手动重新启动")
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		return false, rollbackErr, err
-	}
-
-	shared := sharedSwitchTargetsUpdated(report)
-	item := switchTargetResult(model.SwitchTargetNotAvailable, "此宿主无单独认证库")
-	written := false
-	if target.host == model.HostTypeIDE || target.host == model.HostTypeApp {
-		item, written = c.updateSwitchStateDB(ctx, target.host, account)
-	}
-	// 不用共享回退掩盖原生 DB 的失败；缺失 DB 不算独立写入成功。
-	if item.Status == model.SwitchTargetNotAvailable && shared {
-		if running || initialErr != nil || scanErr != nil || controlErr != nil {
-			item = switchTargetResult(model.SwitchTargetConfigured, "未写入单独认证库；共享认证已更新，运行账号尚未确认")
-		} else {
-			item = switchTargetResult(model.SwitchTargetNotAvailable, "未检测到运行宿主或单独认证库；共享认证已更新，未启动宿主")
-		}
-	}
-	report.Targets[target.key] = item
-	if err := ctx.Err(); err != nil {
-		return written, rollbackErr, err
-	}
-	if stopped {
-		// 仅重开本次确实安全停止的宿主；停止失败或未运行的应用不启动。
-		if err := c.processManager.LaunchHostContext(ctx, target.host); err != nil {
-			notes = append(notes, "启动失败，请手动重新启动: "+err.Error())
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		return written, rollbackErr, err
-	}
-	if len(notes) > 0 && (shared || written) {
-		if item.Status != model.SwitchTargetFailed {
-			item.Status = model.SwitchTargetPendingRestart
-		}
-	} else if shared || written {
-		item, notes = c.verifySwitchHostRuntime(ctx, target.host, account.Profile.Email, stopped, item, notes)
-	}
-	if len(notes) > 0 {
-		if item.Message != nil {
-			notes = append([]string{*item.Message}, notes...)
-		}
-		message := strings.Join(notes, "；")
-		item.Message = &message
-	}
-	report.Targets[target.key] = item
-	return written, rollbackErr, nil
-}
-
-// verifySwitchHostRuntime 只认独立运行态证据，刚重启的宿主在 verifyCtx 窗口内轮询等待就绪。
-func (c *AccountSwitchCoordinator) verifySwitchHostRuntime(
-	ctx context.Context,
-	hostType model.HostType,
-	targetEmail string,
-	stopped bool,
-	item model.AccountSwitchTargetResult,
-	notes []string,
-) (model.AccountSwitchTargetResult, []string) {
-	verifyCtx, cancel := context.WithTimeout(ctx, getSwitchVerifyTimeout())
-	defer cancel()
-
-	pollInterval := getSwitchVerifyPollInterval()
-	var lastScanErr error
-	var sawRunning bool
-	for {
-		current, err := c.switchHosts().ScanHostsContext(verifyCtx)
-		lastScanErr = err
-		if err == nil && len(current.PidsFor(hostType)) > 0 {
-			sawRunning = true
-			email, probeErr := c.switchHosts().ReadHostActiveEmailContext(verifyCtx, hostType, current)
-			if probeErr == nil && email != nil && strings.EqualFold(strings.TrimSpace(*email), targetEmail) && item.Status != model.SwitchTargetFailed {
-				confirmed := switchTargetResult(model.SwitchTargetConfirmed, "已通过运行态确认此宿主使用目标账号")
-				confirmed.ActualEmail = email
-				return confirmed, notes
-			}
-		} else if err == nil && !stopped {
-			// 宿主原本未运行且本次未启动，直接结束核验不等待。
-			return item, notes
-		}
-		if verifyCtx.Err() != nil {
-			break
-		}
-		timer := time.NewTimer(pollInterval)
-		select {
-		case <-verifyCtx.Done():
-			timer.Stop()
-		case <-timer.C:
-		}
-		if verifyCtx.Err() != nil {
-			break
-		}
-	}
-
-	var note string
-	switch {
-	case sawRunning:
-		note = "运行账号尚未确认，请检查账号并在必要时手动重新启动"
-	case lastScanErr != nil:
-		note = "无法复核运行状态，请手动重新启动: " + lastScanErr.Error()
-	case stopped:
-		note = "重开后尚未检测到运行进程，请检查或手动重新启动"
-	}
-	if note != "" {
-		notes = append(notes, note)
-		if item.Status != model.SwitchTargetFailed {
-			item.Status = model.SwitchTargetPendingRestart
-		}
-	}
-	return item, notes
+	return errors.Join(fileRbErr, sysRbErr), nil
 }
 
 func (c *AccountSwitchCoordinator) commitSwitchedPrimaryAccount(ctx context.Context, account model.AccountInfo, report *model.AccountSwitchReport) {
