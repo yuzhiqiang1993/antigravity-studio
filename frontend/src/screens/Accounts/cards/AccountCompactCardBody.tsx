@@ -2,69 +2,27 @@ import React from 'react';
 import { TriangleAlert, Ban, LogIn, ShieldAlert, CircleAlert, ChevronDown } from 'lucide-react';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { StudioTierBadge } from '../../../components/ui/StudioTierBadge';
-import type {
-  AccountAnomaly,
-  AccountCardActions,
-  AccountCardState,
-} from '../../../domain/quota/types';
+import type { AccountAnomaly } from '../../../domain/quota/types';
 import { AccountEmailCopyButton } from './AccountCardBadges';
-import { AccountAssetBelt } from './AccountAssetBelt';
-import { AccountCardActionsCluster } from './AccountCardActionsCluster';
-import { AccountCardFooterStatus } from './AccountCardFooterStatus';
 import { CompactQuotaBar } from './AccountQuotaViews';
 import type { AccountCardViewModel } from './useAccountCardViewModel';
 
-export interface AccountCompactCardBodyProps {
+interface AccountCompactCardBodyProps {
   vm: AccountCardViewModel;
-  state: AccountCardState;
-  actions: AccountCardActions;
   onOpenAnomaly?: () => void;
-  menuOpen: boolean;
-  setMenuOpen: (open: boolean) => void;
 }
 
 export const AccountCompactCardBody: React.FC<AccountCompactCardBodyProps> = (props) => {
   return (
-    <div className="flex w-full flex-1 flex-col justify-between gap-1.5 px-3 py-2.5">
+    <>
       {/* 1. Header: 状态指示点 + 邮箱/备注 + Tier */}
       {renderCompactIdentity(props)}
 
       {/* 2. 紧凑配额条列表 / 异常卡片 */}
       {renderCompactQuota(props)}
-
-      {/* 3. 紧凑底部资产与备注腰带 */}
-      <AccountAssetBelt
-        accountId={props.vm.account.id}
-        bankedResetSummary={props.vm.bankedResetSummary}
-        proxy={props.vm.proxy}
-        proxyEgress={props.state.proxyEgress}
-        customNote={props.vm.account.customNote}
-        isDark={props.vm.isDark}
-        compact
-        onOpenBankedResets={props.actions.onOpenBankedResets}
-        onConfigureProxy={props.actions.onConfigureProxy}
-        onEditNote={props.actions.onEditNote}
-      />
-
-      {/* 4. Footer: 刷新时间 + 下次倒计时 + 切换/刷新/更多操作 */}
-      {renderCompactFooter(props)}
-    </div>
+    </>
   );
 };
-
-function formatCompactSyncTime(timeStr: string): string {
-  const parts = timeStr.trim().split(/\s+/);
-  if (parts.length !== 2) return timeStr;
-  const [datePart, clockPart] = parts;
-  const now = new Date();
-  const today = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')}`;
-  if (datePart === today) return clockPart;
-  const dateSegments = datePart.split('/');
-  if (dateSegments.length === 3) {
-    return `${dateSegments[1]}/${dateSegments[2]} ${clockPart}`;
-  }
-  return timeStr;
-}
 
 function renderCompactAnomalyIcon(anomaly: AccountAnomaly, anomalyTone: 'error' | 'warning') {
   if (anomaly.kind === 'suspended') return <Ban size={11} className="shrink-0" />;
@@ -194,44 +152,6 @@ function renderCompactQuota({ onOpenAnomaly, vm }: AccountCompactCardBodyProps) 
       <CompactQuotaBar
         label={t('accountsQuotaWeeklyShort')}
         quota={weekly}
-      />
-    </div>
-  );
-}
-
-function renderCompactFooter({ actions, menuOpen, setMenuOpen, state, vm }: AccountCompactCardBodyProps) {
-  const {
-    account, operationFeedback, t, timeStr, feedbackColor, isRefreshingNow,
-  } = vm;
-  const { quotaRefreshState } = state;
-
-  return (
-    <div
-      className="mt-auto flex h-7 w-full shrink-0 items-center justify-between gap-1.5 border-t pt-1.5"
-      style={{
-        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
-      }}
-    >
-      <AccountCardFooterStatus
-        accountId={account.id}
-        operationFeedback={operationFeedback}
-        syncTimeText={formatCompactSyncTime(timeStr)}
-        syncTimeTooltip={t('accountsLastSyncTime', { time: timeStr })}
-        syncTimeColor="var(--studio-text-muted)"
-        feedbackColor={feedbackColor}
-        quotaRefreshState={quotaRefreshState}
-        isRefreshingNow={isRefreshingNow}
-        compact
-      />
-
-      <AccountCardActionsCluster
-        actions={actions}
-        menuOpen={menuOpen}
-        setMenuOpen={setMenuOpen}
-        state={state}
-        vm={vm}
-        iconSize={13}
-        buttonSize="sm"
       />
     </div>
   );
