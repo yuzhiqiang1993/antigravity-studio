@@ -174,7 +174,7 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 		if entry.ServiceTierSuffix != "" {
 			entry.ModelID += entry.ServiceTierSuffix
 			entry.DisplayName += " Fast"
-			if entry.ServiceTierSuffix == "#fast-unconfirmed" {
+			if entry.ServiceTierSuffix == model.BYOKUnconfirmedFastSuffix {
 				entry.DisplayName += " (?)"
 			}
 		}
