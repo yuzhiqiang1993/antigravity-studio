@@ -405,7 +405,7 @@ export const ZH_ACCOUNTS = {
   quotaRefreshAutoToggle: "启用自动刷新",
   quotaRefreshToggleHint: "关闭后需手动点刷新按钮同步额度",
   quotaRefreshActiveTitle: "活跃账号刷新间隔",
-  quotaRefreshActiveSectionDesc: "正在跑请求的账号会按这个频率查额度；余量接近换号阈值时会自动加密到 15 秒，减少切号延迟。间隔越短越准，但查额度请求也会变多。",
+  quotaRefreshActiveSectionDesc: "正在处理请求的账号按此间隔查询额度。余量接近换号阈值时，系统会按需加快刷新，不会延长已设间隔。间隔越短，查询次数越多。",
   quotaRefreshBackgroundTitle: "闲置账号刷新间隔",
   quotaRefreshBackgroundSectionDesc: "当前没有会话的账号平时不消耗额度，主要用来等 5 小时周期恢复，建议设长一点避免触发限流。",
   accountsAnomalyBadge: "异常",
