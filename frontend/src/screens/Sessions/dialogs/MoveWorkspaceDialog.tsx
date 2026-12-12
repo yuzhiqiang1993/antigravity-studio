@@ -138,10 +138,10 @@ function WorkspacePathField({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-baseline justify-between gap-3">
-        <label className="text-[11px] font-semibold tracking-wide text-[var(--studio-text-secondary,#475569)]">
+        <label className="text-[11px] font-semibold tracking-wide text-[var(--studio-text-secondary)]">
           {t('sessionsSelectTargetWorkspace') || '选择或输入目标工作区工程目录'}
         </label>
-        <span className="shrink-0 text-[11px] text-[var(--studio-text-muted,#4B5B70)]">
+        <span className="shrink-0 text-[11px] text-[var(--studio-text-muted)]">
           支持粘贴绝对路径
         </span>
       </div>
@@ -154,7 +154,7 @@ function WorkspacePathField({
           setSelectedWorkspace(null);
         }}
         placeholder={t('sessionsMoveWorkspaceSearchPlaceholder') || '搜索工程名称，或粘贴绝对路径…'}
-        leadingIcon={<Search size={14} style={{ color: 'var(--studio-text-muted, #64748B)' }} />}
+        leadingIcon={<Search size={14} style={{ color: 'var(--studio-text-muted)' }} />}
         trailingIcon={
           searchQuery ? (
             <button
@@ -163,7 +163,7 @@ function WorkspacePathField({
                 setSearchQuery('');
                 setCustomPath('');
               }}
-              className="rounded p-0.5 text-[var(--studio-text-muted,#64748B)] transition-colors hover:text-[var(--md-sys-color-primary,#0284C7)]"
+              className="rounded p-0.5 text-[var(--studio-text-muted)] transition-colors hover:text-[var(--md-sys-color-primary)]"
               aria-label={t('commonClear') || '清空'}
             >
               <X size={13} />
@@ -177,7 +177,7 @@ function WorkspacePathField({
 
       {/* 命中现有工程时不再提示自定义路径，避免和列表重复表达 */}
       {customPath && !selectedWorkspace && sanitizeWorkspacePath(customPath) && (
-        <div className="flex items-center gap-1.5 rounded-lg bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_8%,transparent)] px-2.5 py-1.5 text-[11px] text-[var(--studio-text-accent)]">
+        <div className="flex items-center gap-1.5 rounded-lg bg-[color-mix(in_srgb,var(--md-sys-color-primary)_8%,transparent)] px-2.5 py-1.5 text-[11px] text-[var(--studio-text-accent)]">
           <CornerDownRight size={12} className="shrink-0" />
           <span className="shrink-0">将迁至新路径</span>
           <span className="truncate font-mono">{sanitizeWorkspacePath(customPath)}</span>
@@ -215,18 +215,18 @@ function WorkspaceChoices({
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between px-0.5">
-        <span className="text-[11px] font-semibold tracking-wide text-[var(--studio-text-secondary,#475569)]">
+        <span className="text-[11px] font-semibold tracking-wide text-[var(--studio-text-secondary)]">
           现有工程
         </span>
-        <span className="text-[11px] tabular-nums text-[var(--studio-text-muted,#4B5B70)]">
+        <span className="text-[11px] tabular-nums text-[var(--studio-text-muted)]">
           {filteredWorkspaces.length}
         </span>
       </div>
 
-      <div className="max-h-[260px] overflow-y-auto rounded-xl border border-[var(--md-sys-color-outline-variant,#CBD5E1)]/60 bg-[var(--md-sys-color-surface-container-low,#F8FAFC)]/60 p-1">
+      <div className="max-h-[260px] overflow-y-auto rounded-xl border border-[var(--md-sys-color-outline-variant)]/60 bg-[var(--md-sys-color-surface-container-low)]/60 p-1">
         {filteredWorkspaces.length === 0 && (
           <div className="flex flex-col items-center justify-center gap-1 py-8 text-center">
-            <span className="text-xs text-[var(--studio-text-muted,#4B5B70)]">
+            <span className="text-xs text-[var(--studio-text-muted)]">
               {t('commonNoMatches') || '没有匹配的现有工程'}
             </span>
             {sanitizeWorkspacePath(customPath) && (
@@ -253,15 +253,15 @@ function WorkspaceChoices({
               disabled={isSubmitting}
               className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors ${
                 isSelected
-                  ? 'bg-[var(--md-sys-color-primary-container,#E0F2FE)] ring-1 ring-inset ring-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_25%,transparent)]'
-                  : 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface,#0F172A)_5%,transparent)]'
+                  ? 'bg-[var(--md-sys-color-primary-container)] ring-1 ring-inset ring-[color-mix(in_srgb,var(--md-sys-color-primary)_25%,transparent)]'
+                  : 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_5%,transparent)]'
               }`}
             >
               <span
                 className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md ${
                   isSelected
-                    ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_14%,transparent)] text-[var(--md-sys-color-on-primary-container)]'
-                    : 'bg-[var(--md-sys-color-surface-container-highest,#E2E8F0)] text-[var(--studio-text-secondary,#475569)]'
+                    ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_14%,transparent)] text-[var(--md-sys-color-on-primary-container)]'
+                    : 'bg-[var(--md-sys-color-surface-container-highest)] text-[var(--studio-text-secondary)]'
                 }`}
               >
                 <Folder size={13} />
@@ -271,18 +271,18 @@ function WorkspaceChoices({
                 <span
                   className={`truncate text-xs font-semibold ${
                     isSelected
-                      ? 'text-[var(--md-sys-color-on-primary-container,#0369A1)]'
-                      : 'text-[var(--studio-text-primary,#0F172A)]'
+                      ? 'text-[var(--md-sys-color-on-primary-container)]'
+                      : 'text-[var(--studio-text-primary)]'
                   }`}
                 >
                   {workspaceFileName(ws) || ws}
                 </span>
-                <span className="truncate text-[10px] text-[var(--studio-text-muted,#4B5B70)]">{ws}</span>
+                <span className="truncate text-[10px] text-[var(--studio-text-muted)]">{ws}</span>
               </span>
 
               <span className="flex shrink-0 items-center gap-2">
                 {isCurrent && (
-                  <span className="rounded-full bg-[var(--md-sys-color-surface-container-highest,#E2E8F0)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--studio-text-muted,#64748B)]">
+                  <span className="rounded-full bg-[var(--md-sys-color-surface-container-highest)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--studio-text-muted)]">
                     当前
                   </span>
                 )}
@@ -290,14 +290,14 @@ function WorkspaceChoices({
                   <span
                     className={`rounded-full px-2 py-0.5 text-[10px] font-medium tabular-nums ${
                       isSelected
-                        ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_16%,transparent)] text-[var(--md-sys-color-on-primary-container)]'
-                        : 'bg-[var(--md-sys-color-surface-container-highest,#E2E8F0)] text-[var(--studio-text-secondary,#475569)]'
+                        ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_16%,transparent)] text-[var(--md-sys-color-on-primary-container)]'
+                        : 'bg-[var(--md-sys-color-surface-container-highest)] text-[var(--studio-text-secondary)]'
                     }`}
                   >
                     {count}
                   </span>
                 )}
-                {isSelected && <Check size={14} className="text-[var(--md-sys-color-primary,#0284C7)]" />}
+                {isSelected && <Check size={14} className="text-[var(--md-sys-color-primary)]" />}
               </span>
             </button>
           );

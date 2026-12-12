@@ -82,7 +82,7 @@ export const SessionScreen: React.FC = () => {
         badge={
           <AnimatedCount
             value={countBadge}
-            className="rounded-full bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_10%,transparent)] px-2.5 py-0.5 text-sm font-semibold tabular-nums text-[var(--studio-text-accent)]"
+            className="rounded-full bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] px-2.5 py-0.5 text-sm font-semibold tabular-nums text-[var(--studio-text-accent)]"
           />
         }
       />
