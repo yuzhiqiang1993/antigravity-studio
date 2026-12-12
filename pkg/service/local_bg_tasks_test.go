@@ -220,8 +220,13 @@ func TestBackgroundTaskOverviewHUDTrayAndIsolation(t *testing.T) {
 		!node.IsOfficial || node.FlowPhase != model.PhaseStreamingBack {
 		t.Fatalf("unexpected overview bg node: %+v", node)
 	}
-	if ov.ActiveChannelsCount < 1 || svc.GetSummary().ActiveReqs < 1 {
-		t.Fatalf("expected ActiveChannelsCount & Summary.ActiveReqs >= 1, got %d / %d", ov.ActiveChannelsCount, svc.GetSummary().ActiveReqs)
+	summary := svc.GetSummary()
+	if ov.ActiveChannelsCount != 1 || summary.ActiveReqs != ov.ActiveChannelsCount {
+		t.Fatalf("expected one active background task, got %d / %d", ov.ActiveChannelsCount, summary.ActiveReqs)
+	}
+	if summary.TodayRequests != ov.TotalRequestsToday || summary.AvgLatency != ov.AvgLatencyText ||
+		summary.ProxyPort != ov.GatewayPort || summary.IsRunning != ov.IsGatewayRunning || summary.Strategy != ov.RoutingStrategyName {
+		t.Fatal("summary and overview disagree on the same gateway state")
 	}
 	if quotaAccs := activeQuotaAccounts(svc.accountStore, ov.TopologySessions); len(quotaAccs) != 0 {
 		t.Fatalf("expected background_task not to trigger quota polling, got %+v", quotaAccs)
