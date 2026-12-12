@@ -337,7 +337,7 @@ func (p *officialPipeline) selectInitialAccount() bool {
 		if !p.relayDisabled && s.accountPool != nil && (p.routingDenied || p.relayCfg.Enabled) && p.account == nil {
 			if p.r.Context().Err() != nil || p.poolPolicyChanged() {
 				p.registerInFlightAndPending()
-				p.abortBeforeDelivery(http.StatusConflict, "账号调度已变更，请重试", model.ErrorSourceStudioProxy)
+				p.abortPoolPolicyChange()
 				p.finalizeInFlight()
 				return true
 			}
