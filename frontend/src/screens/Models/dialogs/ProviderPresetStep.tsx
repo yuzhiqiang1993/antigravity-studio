@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowRight, Plus, Search, X } from 'lucide-react';
+import { Palettes } from '../../../theme/palettes';
 import { useTranslation } from '../../../i18n';
 import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import type { PresetTagType } from '../../../domain/model/types';
@@ -124,7 +125,7 @@ function renderPresetGrid(props: ProviderPresetStepProps, search: ReturnType<typ
                 style={{
                   backgroundColor: isCustomCard
                     ? 'color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent)'
-                    : `color-mix(in srgb, ${preset.icon_color || '#0284C7'} 15%, transparent)`,
+                    : `color-mix(in srgb, ${preset.icon_color || Palettes.white.light.primary} 15%, transparent)`,
                   color: isCustomCard ? 'var(--studio-badge-active-fg)' : preset.icon_color || 'var(--studio-text-accent)',
                 }}
               >

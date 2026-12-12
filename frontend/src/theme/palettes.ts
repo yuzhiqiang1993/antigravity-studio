@@ -1,4 +1,4 @@
-import { ThemePaletteId, ThemePaletteDefinition } from './tokens';
+import type { ThemePaletteId, ThemePaletteDefinition } from './tokens';
 
 /**
  * 4 套主题预设（白曜 / 赤霞 / 绿岚 / 蓝海），各含浅色与深色两套 MD3 色板。

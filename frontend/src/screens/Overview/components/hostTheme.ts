@@ -1,139 +1,17 @@
-/**
- * 宿主品牌色与拓扑光缆色彩规范，确保明暗双主题下四大宿主色系独立、不近色混淆。
- */
-
 import type { HostKey } from '../../../domain/topology/types';
 
-export interface HostTopologyColors {
-  /** 发流穿透期光缆主管道颜色（从左到右） */
-  forwardPipe: string;
-  /** 发流穿透期微柔光外晕 */
-  forwardGlow: string;
-  /** 发流穿透期高能流光球粒子颜色 */
-  forwardBall: string;
-  /** 模型思考期端点聚能呼吸光环色 */
-  thinking: string;
-  /** 响应回传期光缆主管道颜色（从右到左） */
-  returnPipe: string;
-  /** 响应回传期微柔光外晕 */
-  returnGlow: string;
-  /** 响应回传期高能流光球粒子颜色 */
-  returnBall: string;
-  /** 该宿主静息时的底层占位虚线颜色 */
-  passiveDash: string;
-}
-
-function rgba(hex: string, alpha: number): string {
-  const normalized = hex.replace('#', '');
-  const r = Number.parseInt(normalized.slice(0, 2), 16);
-  const g = Number.parseInt(normalized.slice(2, 4), 16);
-  const b = Number.parseInt(normalized.slice(4, 6), 16);
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
-
-/**
- * 获取指定宿主的拓扑大盘光缆与流光球色彩配置
- *
- * 色彩设计原则（四分独立大色系，杜绝近色混淆）：
- * 1. APP (Antigravity App)：经典科技蓝 (Blue)，发流 60A5FA/2563EB，回传 柔光冰蓝 93C5FD/1D4ED8；
- * 2. EXTENSION (VS Code 插件)：炫彩亮紫 (Purple/Violet)，发流 A855F7/7C3AED，回传 极光亮紫 C084FC/6D28D9；
- * 3. CLI (命令行终端)：极客终端绿 (Emerald)，发流 34D399/059669，回传 极光薄荷 6EE7B7/047857；
- * 4. IDE (核心 IDE)：活力暖橙 (Orange)，发流 FB923C/EA580C，回传 晨曦暖橙 FDBA74/C2410C。
- */
-export function hostTopologyColors(hostType: HostKey | null, isDark: boolean): HostTopologyColors {
+/** 未分配会话色时，光缆和会话卡片共用各宿主的回传色。未知来源沿用 IDE 橙色。 */
+export function hostReturnColor(hostType: HostKey | null, isDark: boolean): string {
   switch (hostType) {
     case 'app':
-      return isDark
-        ? {
-            forwardPipe: '#60A5FA',
-            forwardGlow: rgba('#60A5FA', 0.35),
-            forwardBall: '#60A5FA',
-            thinking: '#60A5FA',
-            returnPipe: '#93C5FD',
-            returnGlow: rgba('#93C5FD', 0.35),
-            returnBall: '#93C5FD',
-            passiveDash: rgba('#60A5FA', 0.48),
-          }
-        : {
-            forwardPipe: '#2563EB',
-            forwardGlow: rgba('#2563EB', 0.25),
-            forwardBall: '#2563EB',
-            thinking: '#2563EB',
-            returnPipe: '#1D4ED8',
-            returnGlow: rgba('#1D4ED8', 0.25),
-            returnBall: '#1D4ED8',
-            passiveDash: rgba('#2563EB', 0.52),
-          };
-
+      return isDark ? '#93C5FD' : '#1D4ED8';
     case 'extension':
-      return isDark
-        ? {
-            forwardPipe: '#A855F7',
-            forwardGlow: rgba('#A855F7', 0.35),
-            forwardBall: '#A855F7',
-            thinking: '#A855F7',
-            returnPipe: '#C084FC',
-            returnGlow: rgba('#C084FC', 0.35),
-            returnBall: '#C084FC',
-            passiveDash: rgba('#A855F7', 0.48),
-          }
-        : {
-            forwardPipe: '#7C3AED',
-            forwardGlow: rgba('#7C3AED', 0.25),
-            forwardBall: '#7C3AED',
-            thinking: '#7C3AED',
-            returnPipe: '#6D28D9',
-            returnGlow: rgba('#6D28D9', 0.25),
-            returnBall: '#6D28D9',
-            passiveDash: rgba('#7C3AED', 0.52),
-          };
-
+      return isDark ? '#C084FC' : '#6D28D9';
     case 'cli':
-      return isDark
-        ? {
-            forwardPipe: '#34D399',
-            forwardGlow: rgba('#34D399', 0.35),
-            forwardBall: '#34D399',
-            thinking: '#34D399',
-            returnPipe: '#6EE7B7',
-            returnGlow: rgba('#6EE7B7', 0.35),
-            returnBall: '#6EE7B7',
-            passiveDash: rgba('#34D399', 0.48),
-          }
-        : {
-            forwardPipe: '#059669',
-            forwardGlow: rgba('#059669', 0.25),
-            forwardBall: '#059669',
-            thinking: '#059669',
-            returnPipe: '#047857',
-            returnGlow: rgba('#047857', 0.25),
-            returnBall: '#047857',
-            passiveDash: rgba('#059669', 0.52),
-          };
-
+      return isDark ? '#6EE7B7' : '#047857';
     case 'ide':
     default:
-      return isDark
-        ? {
-            forwardPipe: '#FB923C',
-            forwardGlow: rgba('#FB923C', 0.35),
-            forwardBall: '#FB923C',
-            thinking: '#FB923C',
-            returnPipe: '#FDBA74',
-            returnGlow: rgba('#FDBA74', 0.35),
-            returnBall: '#FDBA74',
-            passiveDash: rgba('#FB923C', 0.48),
-          }
-        : {
-            forwardPipe: '#EA580C',
-            forwardGlow: rgba('#EA580C', 0.25),
-            forwardBall: '#EA580C',
-            thinking: '#EA580C',
-            returnPipe: '#C2410C',
-            returnGlow: rgba('#C2410C', 0.25),
-            returnBall: '#C2410C',
-            passiveDash: rgba('#EA580C', 0.52),
-          };
+      return isDark ? '#FDBA74' : '#C2410C';
   }
 }
 

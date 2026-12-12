@@ -12,7 +12,7 @@ import {
 } from '../../../domain/topology/types';
 import { formatQuotaPercent } from '../../../domain/quota/quotaFormat';
 import { bindElementResizeReport } from './bindElementResizeReport';
-import { deeperServingStreamerColor, hostTopologyColors } from './hostTheme';
+import { deeperServingStreamerColor, hostReturnColor } from './hostTheme';
 import {
   useTopologyAppear,
   useTopologyCardMotion,
@@ -354,13 +354,13 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
     [card.key, onAnchorPositioned, layoutKey],
   );
 
-  const topologyColors = hostTopologyColors(card.sourceHost, isDark);
+  const returnColor = hostReturnColor(card.sourceHost, isDark);
 
   // 提取接入当前目标卡片的光缆连线实际颜色（与 TopologyCanvas / TopologyPin 严格 1:1 同源）
   const primaryRequestId = card.requestIds[0];
   const cableColor =
     (primaryRequestId ? (sessionColors?.get(primaryRequestId) ?? pinSnapshot.current.sessionColors?.get(primaryRequestId)) : undefined)
-    ?? topologyColors.returnPipe;
+    ?? returnColor;
 
   // 边框色：跟随左侧光缆连线的实际颜色（cableColor），实现全链路拓扑色彩贯通
   const borderColor = targetBorderColor(card, cableColor, isDark);
@@ -410,7 +410,7 @@ const TargetCardItem: React.FC<TargetCardItemProps> = ({
       {/* 左边缘：每个活跃请求一枚独立端点半圆（与宿主卡片保持同一几何） */}
       {card.requestIds.map((requestId) => {
         const offset = pinSnapshot.current.anchorOffsets?.get(requestId) ?? 0;
-        const color = pinSnapshot.current.sessionColors?.get(requestId) ?? topologyColors.returnPipe;
+        const color = pinSnapshot.current.sessionColors?.get(requestId) ?? returnColor;
         return (
           <TopologyPin
             key={requestId}

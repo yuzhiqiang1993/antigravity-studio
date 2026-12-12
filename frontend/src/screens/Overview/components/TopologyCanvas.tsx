@@ -4,7 +4,8 @@ import {
   targetCardKey,
   toStableLocalBounds,
 } from '../../../domain/topology/types';
-import { hostTopologyColors } from './hostTheme';
+import { Palettes } from '../../../theme/palettes';
+import { hostReturnColor } from './hostTheme';
 import {
   TopologyFlightPackets,
   packetProgress,
@@ -110,7 +111,7 @@ function createCableTracks(canvas: HTMLCanvasElement) {
         ...track,
         color:
           input.sessionColors.get(track.requestId) ??
-          hostTopologyColors(track.sourceHost, input.isDark).returnPipe,
+          hostReturnColor(track.sourceHost, input.isDark),
       }));
       liveRequests.clear();
       for (const track of liveTracks) liveRequests.add(track.requestId);
@@ -262,7 +263,7 @@ function drawCableFrame(
     const track = packetTracks.get(packet.requestId);
     const path = buildCablePath(track ?? packet);
     const distance = (packet.isForward ? progress : 1 - progress) * path.length;
-    const baseColor = track?.color ?? hostTopologyColors(packet.host, input.isDark).returnPipe;
+    const baseColor = track?.color ?? hostReturnColor(packet.host, input.isDark);
     const isDimmed = input.highlightedRequestId != null && input.highlightedRequestId !== packet.requestId;
     drawCometPacket(ctx, path, distance, baseColor, isDimmed ? 0.16 : 1, packet.isForward, input.isDark);
   }
@@ -312,13 +313,11 @@ function mountCableCanvas(
   };
 
   const themeRoot = document.documentElement;
-  let themePrimaryColor = '#0284C7';
-  const readTheme = () => {
-    themePrimaryColor = getComputedStyle(themeRoot).getPropertyValue('--md-sys-color-primary').trim() || '#0284C7';
-  };
-  readTheme();
+  const readTheme = () =>
+    getComputedStyle(themeRoot).getPropertyValue('--md-sys-color-primary').trim() || Palettes.white.light.primary;
+  let themePrimaryColor = readTheme();
   const themeObserver = new MutationObserver(() => {
-    readTheme();
+    themePrimaryColor = readTheme();
     invalidate();
   });
   themeObserver.observe(themeRoot, {
