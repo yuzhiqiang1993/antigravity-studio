@@ -2,15 +2,15 @@ import { useCallback, useRef, useState, type MutableRefObject } from 'react';
 import { StudioApi } from '../ipc/bindings';
 import { useThemeStore } from '../stores/useThemeStore';
 import type { AppConfig } from '../types';
-import type { AccountPoolRelayConfig } from '../types/ipc';
 import { normalizeRelayConfig } from '../domain/quota/accountPoolRelayLogic';
 import { enforceTransparentViewport } from './transparentViewport';
+
+const DEFAULT_RELAY_CONFIG = normalizeRelayConfig();
 
 type SummarySnapshot = Awaited<ReturnType<typeof StudioApi.getSummary>>;
 
 export interface UseTrayCoreStateOptions {
   mountedRef: MutableRefObject<boolean>;
-  onLightweightRollback?: () => void;
 }
 
 function useTrayProxyState() {
@@ -63,10 +63,7 @@ export function releaseTraySubscriptions(unsubs: ReadonlyArray<() => void>) {
   }
 }
 
-export function useTrayCoreState({
-  mountedRef,
-  onLightweightRollback,
-}: UseTrayCoreStateOptions) {
+export function useTrayCoreState({ mountedRef }: UseTrayCoreStateOptions) {
   const {
     proxyRunning, proxyRunningRef, proxyPort, setProxyPort, inFlightCount, setInFlightCount,
     windowVisible, setWindowVisible, applySummaryBase, applyProxyStatusEvent,
@@ -77,12 +74,11 @@ export function useTrayCoreState({
   const configSyncSeqRef = useRef<number>(0);
   const appliedConfigSeqRef = useRef<number>(0);
 
-  const [relayConfig, setRelayConfig] = useState<AccountPoolRelayConfig>(() => normalizeRelayConfig());
-  const [lightweightMode, setLightweightMode] = useState<boolean>(false);
+  const lightweightPending = useRef(false);
   const [lightweightSaving, setLightweightSaving] = useState<boolean>(false);
 
   const applyAppConfig = useCallback(
-    (cfg: AppConfig | null | undefined, seq: number) => {
+    (cfg: AppConfig | null | undefined, seq = ++configSyncSeqRef.current) => {
       if (!cfg || !mountedRef.current) return;
       const revision = cfg.config_revision ?? 0;
       const currentRevision = appConfigRef.current?.config_revision ?? 0;
@@ -97,10 +93,6 @@ export function useTrayCoreState({
       useThemeStore.getState().syncFromConfig(cfg);
       enforceTransparentViewport();
       setAppConfig(cfg);
-      setLightweightMode(Boolean(cfg.lightweight_mode));
-      if (cfg.account_pool_relay_config) {
-        setRelayConfig(cfg.account_pool_relay_config);
-      }
       const cfgPort = cfg.go_proxy_port || cfg.proxy_port;
       if (!proxyRunningRef.current && typeof cfgPort === 'number' && cfgPort > 0) {
         setProxyPort(cfgPort);
@@ -114,30 +106,31 @@ export function useTrayCoreState({
     try {
       const cfg = await StudioApi.getConfig();
       applyAppConfig(cfg, seq);
+      return appConfigRef.current;
     } catch {
-      // 忽略轻量配置查询异常
+      return null;
     }
   }, [applyAppConfig]);
 
   const handleToggleLightweight = useCallback(
     async (nextEnabled: boolean) => {
-      if (lightweightSaving) return;
-      const prev = lightweightMode;
-      setLightweightMode(nextEnabled);
-      if (nextEnabled) {
-        setWindowVisible(false);
-      }
+      if (lightweightPending.current) return;
+      lightweightPending.current = true;
       setLightweightSaving(true);
       try {
         await StudioApi.setLightweightMode(nextEnabled);
+        if (appConfigRef.current?.lightweight_mode !== nextEnabled) await fetchLatestConfig();
+        if (mountedRef.current && nextEnabled && appConfigRef.current?.lightweight_mode) {
+          setWindowVisible(false);
+        }
       } catch {
-        setLightweightMode(appConfigRef.current?.lightweight_mode ?? prev);
-        onLightweightRollback?.();
+        await fetchLatestConfig();
       } finally {
-        setLightweightSaving(false);
+        lightweightPending.current = false;
+        if (mountedRef.current) setLightweightSaving(false);
       }
     },
-    [lightweightMode, lightweightSaving, onLightweightRollback]
+    [fetchLatestConfig, mountedRef, setWindowVisible]
   );
 
   const handleQuitApp = useCallback(() => {
@@ -147,19 +140,14 @@ export function useTrayCoreState({
   const isOnline = proxyRunning && proxyPort > 0;
 
   return {
-    proxyRunning,
-    proxyRunningRef,
     proxyPort,
     inFlightCount,
     setInFlightCount,
     windowVisible,
-    setWindowVisible,
     appConfig,
     appConfigRef,
-    configSyncSeqRef,
-    relayConfig,
-    setRelayConfig,
-    lightweightMode,
+    relayConfig: appConfig?.account_pool_relay_config ?? DEFAULT_RELAY_CONFIG,
+    lightweightMode: Boolean(appConfig?.lightweight_mode),
     lightweightSaving,
     isOnline,
     applyAppConfig,

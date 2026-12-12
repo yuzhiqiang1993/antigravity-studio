@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { StudioApi } from '../ipc/bindings';
 import { StudioEvents } from '../ipc/events';
 import type { AccountPoolRelayConfig } from '../types/ipc';
-import type { AppConfig } from '../types';
 import {
   normalizeAccountPoolStrategy,
   type AccountPoolRelayStrategy,
@@ -19,13 +18,13 @@ function useMenuEvents(
   fetchSummary: () => Promise<void>,
   setAccountCount: (count: number) => void,
 ) {
-  const { applyAppConfig, configSyncSeqRef, applyProxyStatusEvent, setInFlightCount } = core;
+  const { applyAppConfig, applyProxyStatusEvent, setInFlightCount } = core;
   const delayedSummaryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     const unsubs: Array<() => void> = [
       StudioEvents.onConfigUpdated((nextCfg) => {
         if (!nextCfg) return;
-        applyAppConfig(nextCfg as AppConfig, ++configSyncSeqRef.current);
+        applyAppConfig(nextCfg);
         if (isTrayDocumentHidden()) return;
         if (delayedSummaryTimerRef.current) {
           clearTimeout(delayedSummaryTimerRef.current);
@@ -62,7 +61,6 @@ function useMenuEvents(
   }, [
     applyAppConfig,
     applyProxyStatusEvent,
-    configSyncSeqRef,
     fetchSummary,
     setAccountCount,
     setInFlightCount,
@@ -84,13 +82,7 @@ function useMenuSnapshot() {
     throttleMs: 150,
   });
 
-  const fetchSummaryRef = useRef<() => Promise<void>>(async () => {});
-  const core = useTrayCoreState({
-    mountedRef,
-    onLightweightRollback: () => {
-      void fetchSummaryRef.current();
-    },
-  });
+  const core = useTrayCoreState({ mountedRef });
   const { applySummaryBase, fetchLatestConfig } = core;
   const fetchSummary = useCallback(async () => {
     try {
@@ -114,7 +106,6 @@ function useMenuSnapshot() {
       // 忽略轻量摘要查询异常
     }
   }, [applySummaryBase]);
-  fetchSummaryRef.current = fetchSummary;
 
   const syncMenuState = useCallback(async () => {
     await Promise.all([fetchSummary(), fetchLatestConfig()]);
@@ -131,54 +122,36 @@ function useMenuSnapshot() {
 }
 
 function useRelayCommit(core: ReturnType<typeof useTrayCoreState>) {
-  const { appConfigRef, applyAppConfig, configSyncSeqRef, fetchLatestConfig, relayConfig, setRelayConfig } = core;
-  const [relaySaving, setRelaySaving] = useState<boolean>(false);
+  const { appConfigRef, applyAppConfig, fetchLatestConfig } = core;
+  const [relaySaving, setRelaySaving] = useState(false);
+  const relayPending = useRef(false);
   const commitRelayUpdate = useCallback(
     async (mutate: (prev: AccountPoolRelayConfig) => AccountPoolRelayConfig) => {
-      if (relaySaving) return;
+      if (relayPending.current) return;
+      relayPending.current = true;
       setRelaySaving(true);
-      const prevRelay = relayConfig;
-      setRelayConfig(mutate(prevRelay));
-
       try {
-        let currentCfg = appConfigRef.current;
-        if (!currentCfg || typeof currentCfg.config_revision !== 'number') {
-          const seq = ++configSyncSeqRef.current;
-          const cfg = await StudioApi.getConfig();
-          applyAppConfig(cfg, seq);
-          currentCfg = appConfigRef.current;
+        const current = appConfigRef.current?.config_revision == null
+          ? await fetchLatestConfig()
+          : appConfigRef.current;
+        if (!current?.account_pool_relay_config) return;
+
+        const expectedRevision = current.config_revision ?? 0;
+        const next = mutate(current.account_pool_relay_config);
+        await StudioApi.setRelayConfig(next, expectedRevision);
+        // 保存成功恰好推进一版。若配置广播先到，保留后端已归一化的快照。
+        if ((appConfigRef.current?.config_revision ?? 0) === expectedRevision) {
+          applyAppConfig({ ...current, config_revision: expectedRevision + 1, account_pool_relay_config: next });
         }
-        if (!currentCfg?.account_pool_relay_config) {
-          throw new Error('Relay configuration unavailable');
-        }
-        const expectedRevision = currentCfg.config_revision ?? 0;
-        const nextRelay = mutate(currentCfg.account_pool_relay_config);
-        setRelayConfig(nextRelay);
-        await StudioApi.setRelayConfig(nextRelay, expectedRevision);
-        if (appConfigRef.current && appConfigRef.current.config_revision === expectedRevision) {
-          appConfigRef.current = {
-            ...appConfigRef.current,
-            config_revision: expectedRevision + 1,
-            account_pool_relay_config: nextRelay,
-          };
-        }
-      } catch (err) {
-        console.warn('[TrayContextMenu] Failed to update relay config:', err);
-        setRelayConfig(appConfigRef.current?.account_pool_relay_config ?? prevRelay);
+      } catch (error) {
+        console.warn('[TrayContextMenu] Failed to update relay config:', error);
         await fetchLatestConfig();
       } finally {
+        relayPending.current = false;
         setRelaySaving(false);
       }
     },
-    [
-      appConfigRef,
-      applyAppConfig,
-      configSyncSeqRef,
-      fetchLatestConfig,
-      relayConfig,
-      relaySaving,
-      setRelayConfig,
-    ]
+    [appConfigRef, applyAppConfig, fetchLatestConfig]
   );
   return { relaySaving, commitRelayUpdate };
 }
@@ -207,20 +180,15 @@ export function useTrayMenuRuntime() {
     [commitRelayUpdate, insufficientAccounts]
   );
 
+  const activeStrategy = normalizeAccountPoolStrategy(relayConfig.strategy);
   const handleSelectStrategy = useCallback(
     (strategy: AccountPoolRelayStrategy) => {
-      const currentStrategy = normalizeAccountPoolStrategy(relayConfig.strategy);
-      if (insufficientAccounts) {
-        if (currentStrategy === strategy && !relayConfig.enabled) return;
-        void commitRelayUpdate((prev) => ({ ...prev, enabled: false, strategy }));
-        return;
-      }
-      if (relayConfig.enabled && currentStrategy === strategy) return;
-      void commitRelayUpdate((prev) => ({ ...prev, enabled: true, strategy }));
+      const enabled = !insufficientAccounts;
+      if (activeStrategy === strategy && relayConfig.enabled === enabled) return;
+      void commitRelayUpdate((prev) => ({ ...prev, enabled, strategy }));
     },
-    [commitRelayUpdate, insufficientAccounts, relayConfig]
+    [activeStrategy, commitRelayUpdate, insufficientAccounts, relayConfig.enabled]
   );
-  const activeStrategy = normalizeAccountPoolStrategy(relayConfig.strategy);
   return { ...snapshot, activeStrategy, relaySaving, effectiveDisableReason, insufficientAccounts,
     effectiveRelayEnabled, handleSelectStrategy, handleToggleRelay };
 }

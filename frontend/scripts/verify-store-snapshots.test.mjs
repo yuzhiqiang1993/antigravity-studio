@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { StudioApi } from '../src/ipc/bindings.ts';
 import { StudioService, events } from '../src/mygo.ts';
 import { StudioEvents } from '../src/ipc/events.ts';
+import { useTrayMenuRuntime } from '../src/tray/useTrayMenuRuntime.ts';
 import { useUpstreamHealthStore } from '../src/stores/useUpstreamHealthStore.ts';
 import { useConfigStore } from '../src/stores/useConfigStore.ts';
 import { useModelStore } from '../src/stores/useModelStore.ts';
@@ -48,6 +49,37 @@ const config = (config_revision, excluded_account_ids = []) => ({
 });
 
 const catalog = (id) => ({ models: [{ catalog_model_id: id }] });
+
+test('托盘同一轮触发两次开关时，每项设置只提交一次', async () => {
+  let menu;
+  function Harness() {
+    menu = useTrayMenuRuntime();
+    return null;
+  }
+  renderToStaticMarkup(React.createElement(Harness));
+  const saved = config(7);
+  menu.core.appConfigRef.current = saved;
+  const pending = deferred();
+  const writes = [];
+  StudioApi.getConfig = async () => saved;
+  StudioApi.setRelayConfig = (relay, revision) => {
+    writes.push(['relay', relay.enabled, revision]);
+    return pending.promise;
+  };
+  StudioApi.setLightweightMode = (enabled) => {
+    writes.push(['lightweight', enabled]);
+    return pending.promise;
+  };
+  menu.handleToggleRelay(false);
+  menu.handleToggleRelay(false);
+  const first = menu.core.handleToggleLightweight(true);
+  const second = menu.core.handleToggleLightweight(true);
+  const pendingConfig = menu.core.appConfigRef.current;
+  pending.resolve();
+  await Promise.all([first, second]);
+  assert.equal(pendingConfig, saved);
+  assert.deepEqual(writes, [['relay', false, 7], ['lightweight', true]]);
+});
 
 test('上游健康事件和新读取不被晚返回的旧快照覆盖', async () => {
   const store = useUpstreamHealthStore.getState;
