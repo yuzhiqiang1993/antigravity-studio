@@ -25,7 +25,7 @@ func inspectOutboundProxy(
 	nativeSystemProxyProvider func() []model.NetworkProxyEndpoint,
 ) model.OutboundProxyInspection {
 	req, _ := http.NewRequest(http.MethodGet, DefaultCloudCodeBaseURL, nil)
-	systemProxies := excludeSelfProxy(detectSystemProxies(req, environment, nativeSystemProxyProvider), actualProxyPort)
+	systemProxies := excludeSelfProxy(detectSystemProxies(req, nativeSystemProxyProvider), actualProxyPort)
 	environmentProxy := resolveEnvironmentProxy(environment)
 	if environmentProxy != nil && isSelfProxy(*environmentProxy, actualProxyPort) {
 		environmentProxy = nil
@@ -69,20 +69,18 @@ func isSelfProxy(endpoint model.NetworkProxyEndpoint, actualProxyPort int) bool 
 
 func detectSystemProxies(
 	req *http.Request,
-	environment map[string]string,
 	nativeSystemProxyProvider func() []model.NetworkProxyEndpoint,
 ) []model.NetworkProxyEndpoint {
 	native := nativeSystemProxyProvider()
 	if len(native) > 0 {
 		return native
 	}
-	out := []model.NetworkProxyEndpoint{}
 	if req != nil {
 		if proxyURL, err := http.ProxyFromEnvironment(req); err == nil && proxyURL != nil {
-			out = append(out, endpointFromURL(proxyURL))
+			return []model.NetworkProxyEndpoint{endpointFromURL(proxyURL)}
 		}
 	}
-	return dedupeEndpoints(out)
+	return []model.NetworkProxyEndpoint{}
 }
 
 // noProxyBypass 判断请求目标是否命中 NO_PROXY，只用于环境变量代理回退。
@@ -118,48 +116,46 @@ func noProxyBypass(req *http.Request, environment map[string]string) bool {
 			port = "443"
 		}
 	}
-	for _, entry := range strings.Split(raw, ",") {
-		entry = strings.ToLower(strings.TrimSpace(entry))
-		if entry == "" {
-			continue
-		}
-		if entry == "*" {
-			return true
-		}
-		if _, block, err := net.ParseCIDR(entry); err == nil {
-			if ip != nil && block.Contains(ip) {
-				return true
-			}
-			continue
-		}
-		entryHost, entryPort := entry, ""
-		if h, p, err := net.SplitHostPort(entry); err == nil {
-			entryHost, entryPort = h, p
-		}
-		entryHost = strings.Trim(entryHost, "[]")
-		if entryHost == "" || isNonASCII(entryHost) || (entryPort != "" && entryPort != port) {
-			continue
-		}
-		if entryIP := net.ParseIP(entryHost); entryIP != nil {
-			if entryIP.Equal(ip) {
-				return true
-			}
-			continue
-		}
-		if ip != nil {
-			continue
-		}
-		if strings.HasPrefix(entryHost, ".") {
-			if strings.HasSuffix(host, entryHost) {
-				return true
-			}
-			continue
-		}
-		if host == entryHost || strings.HasSuffix(host, "."+entryHost) {
+	for entry := range strings.SplitSeq(raw, ",") {
+		if matchesNoProxyEntry(host, port, ip, strings.ToLower(strings.TrimSpace(entry))) {
 			return true
 		}
 	}
 	return false
+}
+
+func matchesNoProxyEntry(host, port string, ip net.IP, entry string) bool {
+	if entry == "" {
+		return false
+	}
+	if entry == "*" {
+		return true
+	}
+	if strings.Contains(entry, "/") {
+		if _, block, err := net.ParseCIDR(entry); err == nil {
+			return ip != nil && block.Contains(ip)
+		}
+	}
+	entryHost, entryPort := entry, ""
+	if strings.Contains(entry, ":") {
+		if h, p, err := net.SplitHostPort(entry); err == nil {
+			entryHost, entryPort = h, p
+		}
+	}
+	entryHost = strings.Trim(entryHost, "[]")
+	if entryHost == "" || isNonASCII(entryHost) || (entryPort != "" && entryPort != port) {
+		return false
+	}
+	if entryIP := net.ParseIP(entryHost); entryIP != nil {
+		return entryIP.Equal(ip)
+	}
+	if ip != nil {
+		return false
+	}
+	if strings.HasPrefix(entryHost, ".") {
+		return strings.HasSuffix(host, entryHost)
+	}
+	return host == entryHost || strings.HasSuffix(host, "."+entryHost)
 }
 
 func isNonASCII(value string) bool {
@@ -267,14 +263,17 @@ func resolveGlobalProxyURL(req *http.Request, cfg model.OutboundProxyConfig, gat
 		if isSelfProxy(endpoint, gatewayPort) {
 			return nil
 		}
-		return ProxyURL(model.AccountProxyConfig{
+		proxy := model.AccountProxyConfig{
 			Enabled:  true,
 			Protocol: endpoint.Protocol,
 			Host:     endpoint.Host,
 			Port:     endpoint.Port,
-			Username: authUsername(cfg.Auth),
-			Password: authPassword(cfg.Auth),
-		})
+		}
+		if cfg.Auth != nil {
+			proxy.Username = &cfg.Auth.Username
+			proxy.Password = &cfg.Auth.Password
+		}
+		return ProxyURL(proxy)
 	}
 
 	switch cfg.Mode {
@@ -285,44 +284,25 @@ func resolveGlobalProxyURL(req *http.Request, cfg model.OutboundProxyConfig, gat
 			return nil
 		}
 		return pick(model.NetworkProxyEndpoint{Protocol: cfg.Protocol, Host: cfg.Host, Port: cfg.Port})
-	case model.OutboundProxyModeSystem:
-		for _, endpoint := range detectSystemProxies(req, nil, detectNativeSystemProxiesCached) {
-			if proxyURL := pick(endpoint); proxyURL != nil {
-				return proxyURL
-			}
-		}
-		return nil
-	default: // auto
-		for _, endpoint := range detectSystemProxies(req, nil, detectNativeSystemProxiesCached) {
-			if proxyURL := pick(endpoint); proxyURL != nil {
-				return proxyURL
-			}
-		}
-		// 走到这里说明没有原生系统代理，且 Go 未对环境代理返回路由（含 NO_PROXY 命中）。
-		// 环境代理回退同样必须遵守 NO_PROXY，否则本应直连的地址会被送到代理。
-		environment := environmentMapForProxy()
-		if noProxyBypass(req, environment) {
-			return nil
-		}
-		if envProxy := resolveEnvironmentProxy(environment); envProxy != nil {
-			return pick(*envProxy)
-		}
-		return nil
 	}
-}
 
-func authUsername(auth *model.ProxyAuth) *string {
-	if auth == nil {
+	for _, endpoint := range detectSystemProxies(req, detectNativeSystemProxiesCached) {
+		if proxyURL := pick(endpoint); proxyURL != nil {
+			return proxyURL
+		}
+	}
+	if cfg.Mode == model.OutboundProxyModeSystem {
 		return nil
 	}
-	return &auth.Username
-}
-
-func authPassword(auth *model.ProxyAuth) *string {
-	if auth == nil {
+	// auto 的额外环境代理回退也必须遵守 NO_PROXY。
+	environment := environmentMapForProxy()
+	if noProxyBypass(req, environment) {
 		return nil
 	}
-	return &auth.Password
+	if envProxy := resolveEnvironmentProxy(environment); envProxy != nil {
+		return pick(*envProxy)
+	}
+	return nil
 }
 
 // environmentMapForProxy 快照当前进程环境变量（只读）。
