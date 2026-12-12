@@ -5,6 +5,13 @@
  * 自定义端口由后端实际监听值或配置值覆盖。
  */
 export const DEFAULT_GATEWAY_PORT = 8321;
+export const MIN_GATEWAY_PORT = 1024;
+export const MAX_GATEWAY_PORT = 65535;
+
+/** 与后端 model.ValidGoProxyPort 保持一致。 */
+export function isValidGatewayPort(port?: number | null): port is number {
+  return typeof port === 'number' && Number.isInteger(port) && port >= MIN_GATEWAY_PORT && port <= MAX_GATEWAY_PORT;
+}
 
 /**
  * 解析当前生效的网关端口。
@@ -17,10 +24,10 @@ export function resolveGatewayPort(
   actualPort?: number | null,
   configuredPort?: number | null
 ): number {
-  if (typeof actualPort === 'number' && Number.isFinite(actualPort) && actualPort > 0) {
+  if (isValidGatewayPort(actualPort)) {
     return actualPort;
   }
-  if (typeof configuredPort === 'number' && Number.isFinite(configuredPort) && configuredPort > 0) {
+  if (isValidGatewayPort(configuredPort)) {
     return configuredPort;
   }
   return DEFAULT_GATEWAY_PORT;

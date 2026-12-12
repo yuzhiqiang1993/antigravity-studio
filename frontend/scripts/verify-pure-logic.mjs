@@ -2075,6 +2075,9 @@ async function main() {
   check('gateway default fallback', gw.resolveGatewayPort(undefined, undefined), 8321);
   check('gateway rejects negative', gw.resolveGatewayPort(-1, 0), 8321);
   check('gateway rejects NaN', gw.resolveGatewayPort(NaN, NaN), 8321);
+  check('gateway listening range', [1023, 1024, 9000.5, 65535, 65536].map(gw.isValidGatewayPort),
+    [false, true, false, true, false]);
+  check('gateway invalid actual falls back to config', gw.resolveGatewayPort(70000, 9200), 9200);
 
   // ---------- Models 官方模型分组（M2 同名跨家族复合键隔离） ----------
   const grouping = await loadModule('src/domain/model/grouping.ts');

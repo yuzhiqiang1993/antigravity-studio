@@ -177,18 +177,26 @@ func (s *StudioService) GetSummary() model.SystemSummaryDTO {
 	}
 }
 
-// RestartProxy 重启代理服务并同步广播代理状态变更事件。
+// RestartProxy 切换网关监听并持久化实际端口，失败时保留原监听和配置。
 func (s *StudioService) RestartProxy(desiredPort int) (int, error) {
-	_ = s.proxyServer.Stop()
-	newPort, err := s.proxyServer.Start(desiredPort)
+	newPort, err := s.proxyServer.RebindPort(desiredPort, func(port int) error {
+		if s.configStore.ReadOnlySnapshot().GoProxyPort == port {
+			return nil
+		}
+		_, err := s.updateConfig(func(cfg *model.AppConfig) error {
+			cfg.GoProxyPort = port
+			return nil
+		})
+		return err
+	})
 	if s.eventBus != nil {
 		errMsg := ""
 		if err != nil {
 			errMsg = err.Error()
 		}
 		s.eventBus.EmitProxyStatusChanged(model.ProxyStatusEvent{
-			IsRunning: err == nil,
-			Port:      newPort,
+			IsRunning: s.proxyServer.IsRunning(),
+			Port:      s.proxyServer.GetActualPort(),
 			Error:     errMsg,
 		})
 	}

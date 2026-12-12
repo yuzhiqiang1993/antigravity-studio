@@ -2384,7 +2384,7 @@ export const StudioService = {
   resolveModelContextProfiles(modelIDs: string[]): Promise<Record<string, EffectiveContextProfile>> {
     return call("StudioService.ResolveModelContextProfiles", modelIDs);
   },
-  /** RestartProxy 重启代理服务并同步广播代理状态变更事件。 */
+  /** RestartProxy 切换网关监听并持久化实际端口，失败时保留原监听和配置。 */
   restartProxy(desiredPort: number): Promise<number> {
     return call("StudioService.RestartProxy", desiredPort);
   },

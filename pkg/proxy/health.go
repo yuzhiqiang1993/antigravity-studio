@@ -78,7 +78,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		Status:     "ok",
 		Product:    StudioProductID,
 		Version:    model.AppVersion,
-		Port:       s.actualPort,
+		Port:       s.GetActualPort(),
 		Accounts:   accountsCount,
 		ActiveReqs: s.activeReqs.Load(),
 		Capabilities: map[string]bool{

@@ -126,7 +126,6 @@ export interface OverviewState {
   applyActivityLog: (log: ActivityLog) => void;
   toggleHostProxy: (hostType: string, enabled: boolean) => Promise<HostProxyToggleResult | null>;
   handleHostStatusChanged: (event: HostStatusUpdate) => void;
-  restartProxy: (desiredPort: number) => Promise<number>;
 }
 
 interface OverviewStoreGuards {
@@ -334,7 +333,7 @@ function applyHostStatusEventToItem(
 }
 
 const createHostActions: ActionSlice<OverviewState,
-  'handleHostStatusChanged' | 'toggleHostProxy' | 'restartProxy'
+  'handleHostStatusChanged' | 'toggleHostProxy'
 > = (set, get) => {
   const hostProxyTokens = new Map<string, number>();
   let nextHostProxyToken = 0;
@@ -434,12 +433,6 @@ const createHostActions: ActionSlice<OverviewState,
           void get().fetchHosts();
         }
       }
-    },
-
-    restartProxy: async (desiredPort: number) => {
-      const actualPort = await StudioApi.restartProxy(desiredPort);
-      await get().fetchSummary();
-      return actualPort;
     },
   };
 };

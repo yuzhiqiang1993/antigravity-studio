@@ -9,9 +9,14 @@ import (
 // DefaultGoProxyPort Go 版默认代理端口。
 const DefaultGoProxyPort = 8321
 
+// ValidGoProxyPort 与本地网关可绑定的非特权端口区间保持一致。
+func ValidGoProxyPort(port int) bool {
+	return port >= 1024 && port <= 65535
+}
+
 // EffectiveGoProxyPort 返回 Go 版实际使用的代理端口。
 func (c AppConfig) EffectiveGoProxyPort() int {
-	if c.GoProxyPort > 0 {
+	if ValidGoProxyPort(c.GoProxyPort) {
 		return c.GoProxyPort
 	}
 	return DefaultGoProxyPort

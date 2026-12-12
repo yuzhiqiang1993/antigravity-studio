@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -36,6 +37,52 @@ func isolateTestHostProcesses(manager *host.HostManager) {
 	manager.SetProcessScanner(func(ctx context.Context) ([]host.ProcessSnapshot, error) {
 		return nil, ctx.Err()
 	})
+}
+
+func TestRestartProxyCommitsOnlyBoundPortAndPreservesOldListenerOnFailure(t *testing.T) {
+	svc, paths := newRelayConfigService(t)
+	server := proxy.NewServer(svc.configStore, svc.accountStore, nil, svc.accountPool, nil, nil)
+	svc.proxyServer = server
+	t.Cleanup(func() { _ = server.Stop() })
+
+	// 仅占用测试自己的回环端口。目标端口已被占用时应保存顺延后的实际端口。
+	occupied := httptest.NewServer(http.NotFoundHandler())
+	defer occupied.Close()
+	desired := occupied.Listener.Addr().(*net.TCPAddr).Port
+	if desired == 65535 {
+		t.Skip("no higher fallback port")
+	}
+	actual, err := svc.RestartProxy(desired)
+	if err != nil || actual <= desired || actual > desired+20 || !proxy.IsStudioProxyServing(actual) {
+		t.Fatalf("cannot acquire fallback port: desired=%d actual=%d err=%v", desired, actual, err)
+	}
+	reloaded, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved := reloaded.Get().GoProxyPort; saved != actual {
+		t.Errorf("saved port %d, want actual listener %d", saved, actual)
+	}
+
+	before := svc.GetConfig()
+	if err := os.Rename(paths.ConfigFile(), paths.ConfigFile()+".bak"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(paths.ConfigFile(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	occupied.Close()
+	if _, err := svc.RestartProxy(desired); err == nil {
+		t.Error("config write failure was reported as success")
+	}
+	if !proxy.IsStudioProxyServing(actual) || server.GetActualPort() != actual || !reflect.DeepEqual(before, svc.GetConfig()) {
+		t.Fatal("failed rebind changed the live gateway or committed config")
+	}
+	released, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", desired))
+	if err != nil {
+		t.Fatalf("failed rebind leaked listener: %v", err)
+	}
+	_ = released.Close()
 }
 
 func TestAccountIPCProjectionCredentials(t *testing.T) {
