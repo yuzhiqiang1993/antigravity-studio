@@ -2,6 +2,7 @@ package pool
 
 import (
 	"log"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -156,6 +157,13 @@ func (p *AccountPool) reserveDirectDecision(decision *model.AccountSelectionDeci
 	return p.reserveDecision(decision, ResolveQuotaFamily(routingID))
 }
 
+const (
+	forbiddenCooldown        = 30 * time.Minute
+	unsupportedModelCooldown = 15 * time.Minute
+	maxTransientRetryAfter   = 5 * time.Minute
+	minLocationCooldown      = time.Minute
+)
+
 // RelayAttempt freezes scope and quota evidence before I/O. Complete is idempotent,
 // including concurrent retry/terminal cleanup, and never consults a newer snapshot.
 type RelayAttempt struct {
@@ -304,54 +312,60 @@ func (a *RelayAttempt) Complete(result *model.RelayResult) {
 			return
 		}
 		transportFailure := result.FailureKind == model.RelayFailureUpstreamTransport
-		p.telemetryTracker.RecordObservation(a.accountID, result.DurationMs, result.IsSuccess && !transportFailure, a.group)
-		if transportFailure {
-			// No upstream HTTP response exists: trip the breaker, never infer any denial scope.
-			if consecutive := p.telemetryTracker.RecordFailureSignal(a.accountID, "transport"); consecutive >= proxyRiskConsecutiveTransportThreshold {
-				log.Printf("[AccountPool] 账号 %s 连续发生 %d 次上游传输故障，建议检查专属出站代理节点连通性与 TLS 状态", a.accountID, consecutive)
-			}
-			if !skipBreaker {
-				p.circuitBreaker.RecordAttemptFailure(a.accountID, a.group, 502, model.RelayFailureUpstreamTransport, gen)
-			}
-			p.circuitBreaker.ReleaseLease(a.accountID, a.group, gen)
-			p.ScheduleRuntimeStateSave()
-			return
-		}
-		if result.IsSuccess {
+		success := result.IsSuccess && !transportFailure
+		p.telemetryTracker.RecordObservation(a.accountID, result.DurationMs, success, a.group)
+		if success {
 			p.circuitBreaker.RecordSuccess(a.accountID, a.group, gen)
 			if !softStart.IsZero() {
 				p.circuitBreaker.RecordSoftBypassSuccess(a.accountID, a.group, softStart)
 			}
 			return
 		}
-		if result.FailureKind == model.RelayFailureAccountUnavailable {
-			p.cooldownTracker.RecordForbidden(a.accountID, "", 30*time.Minute)
-		} else if result.StatusCode == 429 {
-			if result.FailureKind == model.RelayFailureQuotaExhausted || a.quotaExhausted {
-				if !a.cooldownDeadline.IsZero() {
-					p.cooldownTracker.record429Until(a.accountID, "quota/"+a.quotaScope, a.cooldownDeadline, a.version)
-				} else {
-					p.cooldownTracker.Record429(a.accountID, "quota/"+a.quotaScope, a.cooldown, a.version)
-				}
-			} else {
-				// 短时限流（rate_limited 或未明示的 RESOURCE_EXHAUSTED/429）仅标记模型族短冷却，不写入配额版本锁。
-				cooldown := a.transientCooldown
-				if result.FailureKind == model.RelayFailureRateLimited && retryAfter > 0 {
-					cooldown = min(retryAfter, 5*time.Minute)
-				}
-				p.cooldownTracker.MarkCooldown(a.accountID, cooldown, a.group)
+
+		code := result.StatusCode
+		if transportFailure {
+			// 没有上游 HTTP 响应，只记录传输故障，不推断账号、模型或额度拒绝。
+			code = http.StatusBadGateway
+			if consecutive := p.telemetryTracker.RecordFailureSignal(a.accountID, "transport"); consecutive >= proxyRiskConsecutiveTransportThreshold {
+				log.Printf("[AccountPool] 账号 %s 连续发生 %d 次上游传输故障，建议检查专属出站代理节点连通性与 TLS 状态", a.accountID, consecutive)
 			}
-		} else if result.FailureKind == model.RelayFailureLocationUnsupported {
-			p.MarkCooldown(a.accountID, max(a.transientCooldown, time.Minute))
-		} else if result.FailureKind == model.RelayFailureModelUnsupported {
-			p.cooldownTracker.RecordForbidden(a.accountID, modelCooldownScope(a.modelID), 15*time.Minute)
-		} else if result.StatusCode == 403 {
-			p.cooldownTracker.RecordForbidden(a.accountID, modelCooldownScope(a.modelID), 30*time.Minute)
+		} else {
+			a.applyFailureCooldown(result, retryAfter)
 		}
 		if !skipBreaker {
-			p.circuitBreaker.RecordAttemptFailure(a.accountID, a.group, result.StatusCode, result.FailureKind, gen)
+			p.circuitBreaker.RecordAttemptFailure(a.accountID, a.group, code, result.FailureKind, gen)
 		}
 		p.circuitBreaker.ReleaseLease(a.accountID, a.group, gen)
 		p.ScheduleRuntimeStateSave()
 	})
+}
+
+func (a *RelayAttempt) applyFailureCooldown(result *model.RelayResult, retryAfter time.Duration) {
+	tracker := a.pool.cooldownTracker
+	switch {
+	case result.FailureKind == model.RelayFailureAccountUnavailable:
+		tracker.RecordForbidden(a.accountID, "", forbiddenCooldown)
+	case result.StatusCode == http.StatusTooManyRequests:
+		if result.FailureKind == model.RelayFailureQuotaExhausted || a.quotaExhausted {
+			scope := "quota/" + a.quotaScope
+			if !a.cooldownDeadline.IsZero() {
+				tracker.record429Until(a.accountID, scope, a.cooldownDeadline, a.version)
+			} else {
+				tracker.Record429(a.accountID, scope, a.cooldown, a.version)
+			}
+			return
+		}
+		// 短时限流或未明示原因的 429 仅标记模型族冷却，不写入配额版本锁。
+		cooldown := a.transientCooldown
+		if result.FailureKind == model.RelayFailureRateLimited && retryAfter > 0 {
+			cooldown = min(retryAfter, maxTransientRetryAfter)
+		}
+		tracker.MarkCooldown(a.accountID, cooldown, a.group)
+	case result.FailureKind == model.RelayFailureLocationUnsupported:
+		a.pool.MarkCooldown(a.accountID, max(a.transientCooldown, minLocationCooldown))
+	case result.FailureKind == model.RelayFailureModelUnsupported:
+		tracker.RecordForbidden(a.accountID, modelCooldownScope(a.modelID), unsupportedModelCooldown)
+	case result.StatusCode == http.StatusForbidden:
+		tracker.RecordForbidden(a.accountID, modelCooldownScope(a.modelID), forbiddenCooldown)
+	}
 }
