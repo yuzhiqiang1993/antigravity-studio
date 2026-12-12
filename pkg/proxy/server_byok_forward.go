@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -63,11 +64,12 @@ type byokForwardInput struct {
 }
 
 type byokForwardResult struct {
-	statusCode   int
-	metrics      *sse.SSEMetrics
-	errorSource  *string
-	errorMessage *string
-	diagnostics  byokDiagnostics
+	statusCode           int
+	metrics              *sse.SSEMetrics
+	errorSource          *string
+	errorMessage         *string
+	diagnostics          byokDiagnostics
+	requestedServiceTier string
 }
 
 // 一次下游调用可以包含兼容重试和多轮工具纠偏。这里只保留计数、固定原因和本地前缀状态。
@@ -238,7 +240,7 @@ func (p *byokPipeline) prepareExecution() bool {
 	if !p.in.isAuxTask {
 		p.replaySessionID = p.in.prepared.sessionID
 	}
-	p.replayScope, err = byokReplayScope(p.in.r, route.Provider, upstreamURL, exec)
+	p.replayScope, err = byokReplayScope(p.in.r, route, upstreamURL, exec)
 	if err != nil {
 		return p.abortWithHTTP(http.StatusBadRequest, "STUDIO_PROXY", err, "无法解析请求的推理映射")
 	}
@@ -284,20 +286,15 @@ func validateFastRequest(root map[string]any, header http.Header, provider model
 	return nil
 }
 
-// 回放和工具目录只共享同一生成端点、身份与模型的历史。缓存只保存摘要，采样参数不参与计算。
-func byokReplayScope(r *http.Request, provider model.Provider, endpoint string, exec *codec.ResolvedExecution) ([32]byte, error) {
-	identity := make(http.Header)
-	if r != nil {
-		for _, key := range []string{"Authorization", "X-Api-Key", "X-Goog-Api-Key", "OpenAI-Organization", "OpenAI-Project", "Cookie"} {
-			if key == "Authorization" && codec.IsCloudCodeEnvelope(r.URL.Path) {
-				continue
-			}
-			for _, value := range r.Header.Values(key) {
-				identity.Add(key, value)
-			}
+// 回放和工具目录只共享同一生成端点、实际生效身份头与模型的历史。缓存只保存摘要，采样参数与每请求追踪头不参与计算。
+func byokReplayScope(r *http.Request, route *byok.BYOKRoute, endpoint string, exec *codec.ResolvedExecution) ([32]byte, error) {
+	provider := route.Provider
+	identity := buildBYOKOutboundHeaders(r, route, false, false)
+	for key := range identity {
+		if isBYOKNonIdentityReplayHeader(key) {
+			delete(identity, key)
 		}
 	}
-	network.ApplyProviderHeaders(identity, provider)
 	raw, err := json.Marshal([]any{provider.ID, provider.Protocol, provider.BaseURL, endpoint, identity,
 		provider.CredentialsFile, provider.GCPProjectID, provider.GCPLocation, exec.TargetUpstreamModelID, exec.ReasoningMapping})
 	if err != nil {
@@ -386,7 +383,7 @@ func (p *byokPipeline) promptOptions() codec.PromptStabilityOptions {
 
 // 阶段 3：解析服务账号鉴权、发送上游请求并执行被动降级重试（413 媒体剥离 / 思考签名清洗 / 不支持参数剔除）。
 func (p *byokPipeline) sendWithRetries() (*http.Response, bool) {
-	client := p.server.generationHTTPClient(nil)
+	client := network.ProviderGenerationClient(p.server.generationHTTPClient(nil))
 	upstreamURL, googleToken, err := network.ResolveGoogleServiceAccountAuth(p.in.r.Context(), client, p.route.Provider, p.upstreamURL)
 	if err != nil {
 		log.Printf("[ProxyServer] Provider 服务账号鉴权失败 provider=%s: %v", p.route.Provider.Name, requestLogValue(p.in.r, err))
@@ -423,7 +420,7 @@ func (p *byokPipeline) doSendUpstreamWithStream(bodyBytes []byte, stream bool, r
 	// 兼容重试可能已剥离媒体或签名，以实际发出的请求更新草稿。工具纠偏仍属于原轮次。
 	protocol := p.route.Provider.Protocol
 	if reason != "tool_correction" && p.replaySessionID != "" && !p.imageIntent &&
-		(!p.convertProtocol || protocol == model.ProtocolAnthropicMessages || protocol == model.ProtocolGeminiGenerateContent) {
+		(!p.convertProtocol || !p.promptDraft.Applied) {
 		p.promptDraft = p.server.promptStability.ObservePrefix(bodyBytes, p.promptOptions())
 	}
 	d := &p.result.diagnostics
@@ -435,7 +432,40 @@ func (p *byokPipeline) doSendUpstreamWithStream(bodyBytes []byte, stream bool, r
 	if reason != "" {
 		d.RetryReasons = append(d.RetryReasons, reason)
 	}
+	if p.result.requestedServiceTier == "" &&
+		(protocol == model.ProtocolOpenAIChatCompletions || protocol == model.ProtocolOpenAIResponses) {
+		if tier := outgoingFastServiceTier(bodyBytes, p.in.r, p.route); tier != "" {
+			p.result.requestedServiceTier = tier
+		}
+	}
 	return sendBYOKUpstreamRequest(p.client, p.in.r, req, p.route, stream, p.googleToken, p.in.prepared.sessionID, p.in.isAuxTask)
+}
+
+func outgoingFastServiceTier(bodyBytes []byte, inboundReq *http.Request, route *byok.BYOKRoute) string {
+	if route != nil && route.Variant != nil && route.Variant.Fast {
+		return codec.OpenAIFastTier
+	}
+	if bytes.Contains(bodyBytes, []byte(`"service_tier"`)) {
+		if fields, ok := codec.IndexTopObjectSpans(bodyBytes, 0); ok {
+			if span, exists := fields["service_tier"]; exists {
+				var tier string
+				if json.Unmarshal(span.Raw, &tier) == nil {
+					switch strings.ToLower(strings.TrimSpace(tier)) {
+					case "priority", "fast":
+						return codec.OpenAIFastTier
+					}
+				}
+			}
+		}
+	}
+	headers := buildBYOKOutboundHeaders(inboundReq, route, false, false)
+	for _, tier := range headers.Values("OpenAI-Service-Tier") {
+		switch strings.ToLower(strings.TrimSpace(tier)) {
+		case "priority", "fast":
+			return codec.OpenAIFastTier
+		}
+	}
+	return ""
 }
 
 func (p *byokPipeline) sendUpstreamWithBody(bodyBytes []byte) (*http.Response, bool) {

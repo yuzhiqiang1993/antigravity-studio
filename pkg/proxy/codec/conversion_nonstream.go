@@ -2,6 +2,7 @@ package codec
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -62,6 +63,10 @@ func ConvertNonStreamRaw(
 	}
 	result, err := EncodeNeutralNonStreamRaw(chunks, downstream, cloudCode, modelID)
 	if err != nil {
+		var convErr *ConversionFailure
+		if errors.As(err, &convErr) {
+			return nil, err
+		}
 		return nil, NewConversionFailure("STUDIO_ADAPTER", err)
 	}
 	result.ResponseModelID = responseModelID
@@ -86,6 +91,9 @@ func EncodeNeutralNonStreamRaw(
 	if agg.modelID == "" {
 		agg.modelID = modelID
 	}
+	if err := validateAggregatedNeutral(agg); err != nil {
+		return nil, err
+	}
 
 	var payload []byte
 	var err error
@@ -103,18 +111,11 @@ func EncodeNeutralNonStreamRaw(
 		return nil, err
 	}
 
-	respErr := false
-	for _, chunk := range chunks {
-		if chunk.Kind == NeutralChunkError {
-			respErr = true
-			break
-		}
-	}
 	return &NonStreamResult{
 		Payload:       payload,
 		Usage:         agg.usage,
-		OutputChars:   utf8.RuneCountInString(agg.text.String()),
-		ResponseError: respErr,
+		OutputChars:   agg.totalOutputChars(),
+		ResponseError: false,
 	}, nil
 }
 
@@ -127,22 +128,58 @@ type neutralImage struct {
 	data     string
 }
 
-type aggregatedNeutral struct {
-	modelID    string
-	responseID string
-	text       strings.Builder
-	// reasoning 供 OpenAI / Anthropic / Responses 非流式聚合
-	reasoning strings.Builder
-	// geminiParts 保留逐 delta 的 parts 顺序
+type aggregatedCandidate struct {
+	index        int
+	text         strings.Builder
+	reasoning    strings.Builder
 	geminiParts  []any
 	images       []neutralImage
 	toolCalls    map[int]*geminiPendingTool
 	finishReason *string
-	usage        *NeutralUsage
+}
+
+type aggregatedNeutral struct {
+	modelID    string
+	responseID string
+	candidates map[int]*aggregatedCandidate
+	usage      *NeutralUsage
+}
+
+func (a *aggregatedNeutral) candidate(index int) *aggregatedCandidate {
+	cand, ok := a.candidates[index]
+	if !ok {
+		cand = &aggregatedCandidate{index: index, toolCalls: make(map[int]*geminiPendingTool)}
+		a.candidates[index] = cand
+	}
+	return cand
+}
+
+func (a *aggregatedNeutral) sortedCandidates() []*aggregatedCandidate {
+	if len(a.candidates) == 0 {
+		return []*aggregatedCandidate{{index: 0, toolCalls: make(map[int]*geminiPendingTool)}}
+	}
+	indexes := make([]int, 0, len(a.candidates))
+	for index := range a.candidates {
+		indexes = append(indexes, index)
+	}
+	slices.Sort(indexes)
+	out := make([]*aggregatedCandidate, 0, len(indexes))
+	for _, index := range indexes {
+		out = append(out, a.candidates[index])
+	}
+	return out
+}
+
+func (a *aggregatedNeutral) totalOutputChars() int {
+	total := 0
+	for _, cand := range a.candidates {
+		total += utf8.RuneCountInString(cand.text.String())
+	}
+	return total
 }
 
 func aggregateNeutralChunks(chunks []NeutralChunk) *aggregatedNeutral {
-	agg := &aggregatedNeutral{toolCalls: make(map[int]*geminiPendingTool)}
+	agg := &aggregatedNeutral{candidates: make(map[int]*aggregatedCandidate)}
 	for _, chunk := range chunks {
 		switch chunk.Kind {
 		case NeutralChunkMetadata:
@@ -153,24 +190,28 @@ func aggregateNeutralChunks(chunks []NeutralChunk) *aggregatedNeutral {
 				agg.responseID = id
 			}
 		case NeutralChunkText:
-			agg.text.WriteString(chunk.Text)
-			agg.geminiParts = append(agg.geminiParts, map[string]any{"text": chunk.Text})
+			cand := agg.candidate(chunk.Index)
+			cand.text.WriteString(chunk.Text)
+			cand.geminiParts = append(cand.geminiParts, map[string]any{"text": chunk.Text})
 		case NeutralChunkReasoning:
-			agg.reasoning.WriteString(chunk.Text)
+			cand := agg.candidate(chunk.Index)
+			cand.reasoning.WriteString(chunk.Text)
 			part := map[string]any{"text": chunk.Text, "thought": true}
 			if chunk.Signature != nil && *chunk.Signature != "" {
 				part["thoughtSignature"] = *chunk.Signature
 			}
-			agg.geminiParts = append(agg.geminiParts, part)
+			cand.geminiParts = append(cand.geminiParts, part)
 		case NeutralChunkInlineData:
 			if chunk.Data != "" {
-				agg.images = append(agg.images, neutralImage{mimeType: chunk.MimeType, data: chunk.Data})
+				cand := agg.candidate(chunk.Index)
+				cand.images = append(cand.images, neutralImage{mimeType: chunk.MimeType, data: chunk.Data})
 			}
 		case NeutralChunkToolCall:
-			tool, ok := agg.toolCalls[chunk.ToolIndex]
+			cand := agg.candidate(chunk.Index)
+			tool, ok := cand.toolCalls[chunk.ToolIndex]
 			if !ok {
 				tool = &geminiPendingTool{}
-				agg.toolCalls[chunk.ToolIndex] = tool
+				cand.toolCalls[chunk.ToolIndex] = tool
 			}
 			if chunk.ToolID != "" {
 				tool.id = chunk.ToolID
@@ -182,49 +223,68 @@ func aggregateNeutralChunks(chunks []NeutralChunk) *aggregatedNeutral {
 		case NeutralChunkCompleted:
 			agg.usage = agg.usage.Merge(chunk.Usage)
 			if chunk.FinishReason != nil {
-				agg.finishReason = chunk.FinishReason
+				agg.candidate(chunk.Index).finishReason = chunk.FinishReason
 			}
 		}
 	}
 	return agg
 }
 
+func validateAggregatedNeutral(agg *aggregatedNeutral) error {
+	for _, cand := range agg.sortedCandidates() {
+		restricted := IsRestrictedFinishReason(cand.finishReason)
+		validTools := 0
+		for _, index := range sortedToolIndexes(cand.toolCalls) {
+			tool := cand.toolCalls[index]
+			if strings.TrimSpace(tool.name) == "" {
+				continue
+			}
+			if _, err := ParseToolArgumentsObject(tool.arguments); err != nil {
+				return NewConversionFailure("UPSTREAM_PROTOCOL", fmt.Errorf("工具 %s 参数无效: %w", tool.name, err))
+			}
+			validTools++
+		}
+		if !restricted && NeutralFinishReason(cand.finishReason) == "TOOL_CALL" && validTools == 0 {
+			return NewConversionFailure("UPSTREAM_PROTOCOL", fmt.Errorf("上游声称返回工具调用，但未提供有效工具"))
+		}
+	}
+	return nil
+}
+
 func encodeGeminiNonStream(agg *aggregatedNeutral, cloudCode bool) ([]byte, error) {
-	// Gemini 非流式保留逐 delta 的 parts 顺序
-	parts := make([]any, 0, len(agg.geminiParts)+len(agg.images)+len(agg.toolCalls))
-	parts = append(parts, agg.geminiParts...)
-	for _, image := range agg.images {
-		parts = append(parts, map[string]any{
-			"inlineData": map[string]any{"mimeType": image.mimeType, "data": image.data},
+	cands := agg.sortedCandidates()
+	candidates := make([]any, 0, len(cands))
+	for _, cand := range cands {
+		parts := make([]any, 0, len(cand.geminiParts)+len(cand.images)+len(cand.toolCalls))
+		parts = append(parts, cand.geminiParts...)
+		for _, image := range cand.images {
+			parts = append(parts, map[string]any{
+				"inlineData": map[string]any{"mimeType": image.mimeType, "data": image.data},
+			})
+		}
+		for _, index := range sortedToolIndexes(cand.toolCalls) {
+			tool := cand.toolCalls[index]
+			if strings.TrimSpace(tool.name) == "" {
+				continue
+			}
+			args, err := ParseToolArgumentsObject(tool.arguments)
+			if err != nil {
+				return nil, NewConversionFailure("UPSTREAM_PROTOCOL", fmt.Errorf("工具 %s 参数无效: %w", tool.name, err))
+			}
+			functionCall := map[string]any{"name": tool.name, "args": args}
+			if tool.id != "" {
+				functionCall["id"] = tool.id
+			}
+			parts = append(parts, map[string]any{"functionCall": functionCall})
+		}
+		candidates = append(candidates, map[string]any{
+			"index":        cand.index,
+			"content":      map[string]any{"role": "model", "parts": parts},
+			"finishReason": geminiFinishReasonFor(cand),
 		})
 	}
-	for _, index := range sortedToolIndexes(agg.toolCalls) {
-		tool := agg.toolCalls[index]
-		if tool.name == "" {
-			continue
-		}
-		args := map[string]any{}
-		if tool.arguments != "" {
-			if err := json.Unmarshal([]byte(tool.arguments), &args); err != nil {
-				args = map[string]any{"_raw": tool.arguments}
-			}
-		}
-		functionCall := map[string]any{"name": tool.name, "args": args}
-		if tool.id != "" {
-			functionCall["id"] = tool.id
-		}
-		parts = append(parts, map[string]any{"functionCall": functionCall})
-	}
 
-	payload := map[string]any{
-		"candidates": []any{
-			map[string]any{
-				"index":        0,
-				"content":      map[string]any{"role": "model", "parts": parts},
-				"finishReason": geminiFinishReasonFor(agg),
-			},
-		},
-	}
+	payload := map[string]any{"candidates": candidates}
 	if agg.modelID != "" {
 		payload["modelVersion"] = agg.modelID
 	}
@@ -243,32 +303,45 @@ func encodeGeminiNonStream(agg *aggregatedNeutral, cloudCode bool) ([]byte, erro
 }
 
 func encodeOpenAINonStream(agg *aggregatedNeutral) ([]byte, error) {
-	message := map[string]any{"role": "assistant", "content": agg.text.String()}
-	if agg.reasoning.Len() > 0 {
-		message["reasoning_content"] = agg.reasoning.String()
-	}
-	if len(agg.toolCalls) > 0 {
-		calls := make([]any, 0, len(agg.toolCalls))
-		for _, index := range sortedToolIndexes(agg.toolCalls) {
-			tool := agg.toolCalls[index]
-			if tool.name == "" {
-				continue
-			}
-			calls = append(calls, map[string]any{
-				"id":   tool.id,
-				"type": "function",
-				"function": map[string]any{
-					"name":      tool.name,
-					"arguments": tool.arguments,
-				},
-			})
+	cands := agg.sortedCandidates()
+	choices := make([]any, 0, len(cands))
+	for _, cand := range cands {
+		message := map[string]any{"role": "assistant", "content": cand.text.String()}
+		if cand.reasoning.Len() > 0 {
+			message["reasoning_content"] = cand.reasoning.String()
 		}
-		if len(calls) > 0 {
-			message["tool_calls"] = calls
-			if agg.text.Len() == 0 {
-				message["content"] = nil
+		if len(cand.toolCalls) > 0 {
+			calls := make([]any, 0, len(cand.toolCalls))
+			for _, index := range sortedToolIndexes(cand.toolCalls) {
+				tool := cand.toolCalls[index]
+				if strings.TrimSpace(tool.name) == "" {
+					continue
+				}
+				argsText := strings.TrimSpace(tool.arguments)
+				if argsText == "" {
+					argsText = "{}"
+				}
+				calls = append(calls, map[string]any{
+					"id":   tool.id,
+					"type": "function",
+					"function": map[string]any{
+						"name":      tool.name,
+						"arguments": argsText,
+					},
+				})
+			}
+			if len(calls) > 0 {
+				message["tool_calls"] = calls
+				if cand.text.Len() == 0 {
+					message["content"] = nil
+				}
 			}
 		}
+		choices = append(choices, map[string]any{
+			"index":         cand.index,
+			"message":       message,
+			"finish_reason": openAIFinishReason(cand.finishReason),
+		})
 	}
 
 	payload := map[string]any{
@@ -276,13 +349,7 @@ func encodeOpenAINonStream(agg *aggregatedNeutral) ([]byte, error) {
 		"object":  "chat.completion",
 		"created": time.Now().Unix(),
 		"model":   agg.modelID,
-		"choices": []any{
-			map[string]any{
-				"index":         0,
-				"message":       message,
-				"finish_reason": openAIFinishReason(agg.finishReason),
-			},
-		},
+		"choices": choices,
 	}
 	if agg.usage != nil {
 		payload["usage"] = openAIUsagePayload(agg.usage)
@@ -292,26 +359,29 @@ func encodeOpenAINonStream(agg *aggregatedNeutral) ([]byte, error) {
 
 // encodeAnthropicNonStream 生成 Anthropic Messages 非流式响应体。
 func encodeAnthropicNonStream(agg *aggregatedNeutral) ([]byte, error) {
+	cands := agg.sortedCandidates()
+	if len(cands) > 1 {
+		return nil, fmt.Errorf("下游 Anthropic Messages 协议不支持多候选响应 (%d 个候选)", len(cands))
+	}
+	cand := cands[0]
 	content := make([]any, 0, 4)
-	if agg.reasoning.Len() > 0 {
+	if cand.reasoning.Len() > 0 {
 		return nil, fmt.Errorf("无法合成可回放的 Anthropic thinking（缺少有效签名）")
 	}
-	if agg.text.Len() > 0 {
+	if cand.text.Len() > 0 {
 		content = append(content, map[string]any{
 			"type": "text",
-			"text": agg.text.String(),
+			"text": cand.text.String(),
 		})
 	}
-	for _, index := range sortedToolIndexes(agg.toolCalls) {
-		tool := agg.toolCalls[index]
-		if tool.name == "" {
+	for _, index := range sortedToolIndexes(cand.toolCalls) {
+		tool := cand.toolCalls[index]
+		if strings.TrimSpace(tool.name) == "" {
 			continue
 		}
-		input := map[string]any{}
-		if tool.arguments != "" {
-			if err := json.Unmarshal([]byte(tool.arguments), &input); err != nil {
-				input = map[string]any{"_raw": tool.arguments}
-			}
+		input, err := ParseToolArgumentsObject(tool.arguments)
+		if err != nil {
+			return nil, NewConversionFailure("UPSTREAM_PROTOCOL", fmt.Errorf("工具 %s 参数无效: %w", tool.name, err))
 		}
 		content = append(content, map[string]any{
 			"type":  "tool_use",
@@ -352,7 +422,7 @@ func encodeAnthropicNonStream(agg *aggregatedNeutral) ([]byte, error) {
 		"role":          "assistant",
 		"model":         agg.modelID,
 		"content":       content,
-		"stop_reason":   anthropicStopReason(agg.finishReason, len(agg.toolCalls) > 0, "stop"),
+		"stop_reason":   anthropicStopReason(cand.finishReason, len(cand.toolCalls) > 0, "stop"),
 		"stop_sequence": nil,
 		"usage":         usage,
 	}
@@ -361,26 +431,31 @@ func encodeAnthropicNonStream(agg *aggregatedNeutral) ([]byte, error) {
 
 // encodeResponsesNonStream 生成 Responses 非流式响应体。
 func encodeResponsesNonStream(agg *aggregatedNeutral) ([]byte, error) {
+	cands := agg.sortedCandidates()
+	if len(cands) > 1 {
+		return nil, fmt.Errorf("下游 OpenAI Responses 协议不支持多候选响应 (%d 个候选)", len(cands))
+	}
+	cand := cands[0]
 	output := make([]any, 0, 2)
-	if agg.reasoning.Len() > 0 {
+	if cand.reasoning.Len() > 0 {
 		output = append(output, map[string]any{
 			"id": fmt.Sprintf("rs_%d", time.Now().UnixNano()), "type": "reasoning",
-			"summary": []any{map[string]any{"type": "summary_text", "text": agg.reasoning.String()}},
+			"summary": []any{map[string]any{"type": "summary_text", "text": cand.reasoning.String()}},
 		})
 	}
-	if agg.text.Len() > 0 {
+	if cand.text.Len() > 0 {
 		output = append(output, map[string]any{
 			"id":   fmt.Sprintf("msg_%d", time.Now().UnixNano()),
 			"type": "message",
 			"role": "assistant",
 			"content": []any{
-				map[string]any{"type": "output_text", "text": agg.text.String()},
+				map[string]any{"type": "output_text", "text": cand.text.String()},
 			},
 		})
 	}
-	for _, index := range sortedToolIndexes(agg.toolCalls) {
-		tool := agg.toolCalls[index]
-		if tool.name == "" {
+	for _, index := range sortedToolIndexes(cand.toolCalls) {
+		tool := cand.toolCalls[index]
+		if strings.TrimSpace(tool.name) == "" {
 			continue
 		}
 		name, namespace := splitNamespacedTool(tool.name, "")
@@ -388,12 +463,16 @@ func encodeResponsesNonStream(agg *aggregatedNeutral) ([]byte, error) {
 		if callID == "" {
 			callID = fmt.Sprintf("call_%d", index)
 		}
+		argsText := strings.TrimSpace(tool.arguments)
+		if argsText == "" {
+			argsText = "{}"
+		}
 		item := map[string]any{
 			"id":        fmt.Sprintf("fc_%d_%d", time.Now().UnixNano(), index),
 			"call_id":   callID,
 			"type":      "function_call",
 			"name":      name,
-			"arguments": tool.arguments,
+			"arguments": argsText,
 			"status":    "completed",
 		}
 		if namespace != "" {
@@ -430,10 +509,10 @@ func encodeResponsesNonStream(agg *aggregatedNeutral) ([]byte, error) {
 	if len(usage) > 0 {
 		payload["usage"] = usage
 	}
-	if agg.finishReason != nil && !IsNormalNeutralFinishReason(agg.finishReason) {
+	if cand.finishReason != nil && !IsNormalNeutralFinishReason(cand.finishReason) {
 		payload["status"] = "incomplete"
 		reason := "unknown"
-		switch NeutralFinishReason(agg.finishReason) {
+		switch NeutralFinishReason(cand.finishReason) {
 		case "MAX_TOKENS":
 			reason = "max_output_tokens"
 		case "SAFETY":
@@ -444,11 +523,11 @@ func encodeResponsesNonStream(agg *aggregatedNeutral) ([]byte, error) {
 	return json.Marshal(payload)
 }
 
-func geminiFinishReasonFor(agg *aggregatedNeutral) string {
-	if len(agg.toolCalls) > 0 && IsNormalNeutralFinishReason(agg.finishReason) {
+func geminiFinishReasonFor(cand *aggregatedCandidate) string {
+	if len(cand.toolCalls) > 0 && IsNormalNeutralFinishReason(cand.finishReason) {
 		return "TOOL_CALL"
 	}
-	return NeutralFinishReason(agg.finishReason)
+	return NeutralFinishReason(cand.finishReason)
 }
 
 func sortedToolIndexes(tools map[int]*geminiPendingTool) []int {

@@ -3,6 +3,7 @@ package codec
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 // 上游响应解码：OpenAI Chat Completions → 中立分片。
@@ -51,6 +52,7 @@ func DecodeOpenAIChatChunk(data []byte) ([]NeutralChunk, error) {
 
 		if delta != nil {
 			chunks = appendTextDelta(chunks, delta["content"], choiceIndex)
+			chunks = appendTextDelta(chunks, delta["refusal"], choiceIndex)
 			for _, key := range []string{"reasoning_content", "reasoning"} {
 				if text, ok := delta[key].(string); ok && text != "" {
 					chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoning, Text: text, Index: choiceIndex})
@@ -152,6 +154,7 @@ func DecodeOpenAIChatResponse(data []byte) ([]NeutralChunk, error) {
 				}
 			}
 			chunks = appendTextDelta(chunks, message["content"], choiceIndex)
+			chunks = appendTextDelta(chunks, message["refusal"], choiceIndex)
 			// Chat 没有单项完成标记，受限结束时无法确认工具及参数完整。
 			if reason := stringValue(choice, "finish_reason"); IsRestrictedFinishReason(&reason) {
 				chunks, _ = appendOpenAIFinishReason(chunks, choice, choiceIndex, usage)
@@ -232,6 +235,11 @@ func parseOpenAIUsage(root map[string]any) *NeutralUsage {
 			result.CacheReadTokens = &v
 		}
 	}
+	if result.CacheReadTokens == nil {
+		if v, ok := int64Value(usage, "prompt_cache_hit_tokens"); ok {
+			result.CacheReadTokens = &v
+		}
+	}
 	if details, ok := mapValue(usage, "completion_tokens_details", "output_tokens_details"); ok {
 		if v, ok := int64Value(details, "reasoning_tokens"); ok {
 			result.ReasoningTokens = &v
@@ -301,4 +309,20 @@ func int64Value(m map[string]any, keys ...string) (int64, bool) {
 // ParseOpenAIUsage 解析 OpenAI 兼容响应的 usage 明细。
 func ParseOpenAIUsage(root map[string]any) *NeutralUsage {
 	return parseOpenAIUsage(root)
+}
+
+// ParseToolArgumentsObject 校验并解析工具调用参数为 JSON 对象；空串归一为空对象，拒绝损坏 JSON 或非对象值。
+func ParseToolArgumentsObject(raw string) (map[string]any, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return map[string]any{}, nil
+	}
+	if !strings.HasPrefix(trimmed, "{") || !json.Valid([]byte(trimmed)) {
+		return nil, fmt.Errorf("工具调用参数不是合法 JSON 对象")
+	}
+	var args map[string]any
+	if err := json.Unmarshal([]byte(trimmed), &args); err != nil || args == nil {
+		return nil, fmt.Errorf("工具调用参数不是合法 JSON 对象")
+	}
+	return args, nil
 }

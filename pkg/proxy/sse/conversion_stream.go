@@ -2,9 +2,7 @@ package sse
 
 import (
 	"bufio"
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -147,6 +145,9 @@ func ConvertStreamWithHooks(
 		metrics: &SSEMetrics{SpeedMetricsVersion: SpeedMetricsVersionGeneration}, replayObserver: codec.NewHistoryReplayObserver(),
 		responsesObserver: codec.NewResponsesReasoningObserver(),
 		screener:          newToolCallScreener(hooks.OfferedTools),
+		candidateFinish:   make(map[int]string),
+		candidateTools:    make(map[int]int),
+		seenToolKeys:      make(map[[2]int]bool),
 	}
 	reader := bufio.NewReaderSize(body, 16*1024)
 
@@ -198,6 +199,12 @@ type conversionStream struct {
 	deferredInitialKeepAlive               bool
 	dataEvents, decodedEvents              int
 	sawDone                                bool
+	hasNonEmptyText                        bool
+	hasInlineData                          bool
+	restricted                             bool
+	candidateFinish                        map[int]string
+	candidateTools                         map[int]int
+	seenToolKeys                           map[[2]int]bool
 }
 
 func (c *conversionStream) writeFrames(frames []string) {
@@ -337,38 +344,6 @@ func (c *conversionStream) consume(readRes sseEventReadResult) (bool, error) {
 	return end == codec.StreamEnded, nil
 }
 
-// NormalizeUpstreamEvent 补齐 Anthropic 与 Responses 仅在 SSE event 字段声明的事件类型。
-func NormalizeUpstreamEvent(providerProtocol, event string, payloadBytes []byte) []byte {
-	if providerProtocol == model.ProtocolOpenAIResponses || providerProtocol == model.ProtocolAnthropicMessages {
-		if (event == "" || event == "message") && !bytes.Contains(payloadBytes, []byte(`"error"`)) {
-			return payloadBytes
-		}
-		var root map[string]json.RawMessage
-		if json.Unmarshal(payloadBytes, &root) == nil && root != nil {
-			hasType := hasNonNullJSONField(root, "type")
-			hasError := hasNonNullJSONField(root, "error")
-			// 显式非 null type 不覆盖；非 null 错误负载优先于 event 中的完成标记。
-			if !hasType && (hasError || (event != "" && event != "message")) {
-				if hasError {
-					event = "error"
-				}
-				root["type"], _ = json.Marshal(event)
-				payloadBytes, _ = json.Marshal(root)
-			}
-		}
-	}
-	return payloadBytes
-}
-
-func hasNonNullJSONField(root map[string]json.RawMessage, key string) bool {
-	raw, ok := root[key]
-	if !ok {
-		return false
-	}
-	trimmed := bytes.TrimSpace(raw)
-	return len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null"))
-}
-
 func (c *conversionStream) deliverChunk(chunk codec.NeutralChunk) error {
 	// 先按原顺序绑定推理与工具。观察器立即执行整轮预算，筛选器不持有密文。
 	c.responsesObserver.Observe(chunk)
@@ -391,10 +366,11 @@ func (c *conversionStream) deliverChunk(chunk codec.NeutralChunk) error {
 		c.responseModelID = chunk.ModelID
 		NotifyResponseModel(c.responseModelID, c.hooks.OnModel)
 	}
-	if c.screener != nil && c.hooks.DeferFinish && !c.sawFirst && (chunk.Kind == codec.NeutralChunkText || chunk.Kind == codec.NeutralChunkReasoning) {
-		// 仅给可纠偏流的短前言留一个窗口，超时或超量后恢复正常增量交付。
+	c.trackDeliveryEvidence(chunk)
+	if c.shouldBufferDraft(chunk) {
+		// 仅给可纠偏流短前言或开头的纯空白留一个有界窗口，超时或超量后恢复正常增量交付。
 		if len(c.draft) < 32 && len(chunk.Text) <= maxGuardTextBytes-c.draftBytes {
-			if len(c.draft) == 0 {
+			if len(c.draft) == 0 && c.screener != nil && c.hooks.DeferFinish {
 				c.flush = pendingFlush{deadline: time.After(100 * time.Millisecond), emit: c.flushDraft}
 			}
 			c.draft = append(c.draft, chunk)
@@ -404,9 +380,85 @@ func (c *conversionStream) deliverChunk(chunk codec.NeutralChunk) error {
 		if err := c.flushDraft(); err != nil {
 			return err
 		}
+	} else if len(c.draft) > 0 && (c.screener == nil || !c.hooks.DeferFinish) {
+		if err := c.flushDraft(); err != nil {
+			return err
+		}
 	}
 	c.observeOutput(chunk)
 	return c.writeEncoded(c.encoder.Encode(chunk))
+}
+
+func (c *conversionStream) shouldBufferDraft(chunk codec.NeutralChunk) bool {
+	if c.sawFirst {
+		return false
+	}
+	if c.screener != nil && c.hooks.DeferFinish && (chunk.Kind == codec.NeutralChunkText || chunk.Kind == codec.NeutralChunkReasoning) {
+		return true
+	}
+	return c.providerProtocol == model.ProtocolOpenAIChatCompletions &&
+		chunk.Kind == codec.NeutralChunkText && !c.hasNonEmptyText && strings.TrimSpace(chunk.Text) == ""
+}
+
+func (c *conversionStream) trackDeliveryEvidence(chunk codec.NeutralChunk) {
+	switch chunk.Kind {
+	case codec.NeutralChunkText:
+		if strings.TrimSpace(chunk.Text) != "" {
+			c.hasNonEmptyText = true
+		}
+	case codec.NeutralChunkInlineData:
+		if chunk.Data != "" {
+			c.hasInlineData = true
+		}
+	case codec.NeutralChunkToolCall:
+		if strings.TrimSpace(chunk.ToolName) != "" {
+			if c.seenToolKeys == nil {
+				c.seenToolKeys = make(map[[2]int]bool)
+				c.candidateTools = make(map[int]int)
+			}
+			key := [2]int{chunk.Index, chunk.ToolIndex}
+			if !c.seenToolKeys[key] {
+				c.seenToolKeys[key] = true
+				c.candidateTools[chunk.Index]++
+			}
+		}
+	case codec.NeutralChunkCompleted:
+		if chunk.FinishReason != nil {
+			if c.candidateFinish == nil {
+				c.candidateFinish = make(map[int]string)
+			}
+			reason := codec.NeutralFinishReason(chunk.FinishReason)
+			if !codec.IsRestrictedFinishReason(&reason) {
+				if prev, ok := c.candidateFinish[chunk.Index]; !ok || !codec.IsRestrictedFinishReason(&prev) {
+					c.candidateFinish[chunk.Index] = reason
+				}
+			} else {
+				c.candidateFinish[chunk.Index] = reason
+				c.restricted = true
+			}
+		}
+	}
+}
+
+func (c *conversionStream) validateDelivery() error {
+	totalTools := 0
+	hasStop := false
+	for idx, reason := range c.candidateFinish {
+		if reason == "TOOL_CALL" && c.candidateTools[idx] == 0 {
+			return fmt.Errorf("上游声称返回工具调用，但未提供有效工具")
+		}
+		if reason == "STOP" {
+			hasStop = true
+		}
+	}
+	for _, count := range c.candidateTools {
+		totalTools += count
+	}
+	if c.providerProtocol == model.ProtocolOpenAIChatCompletions && hasStop && !c.restricted &&
+		!c.hasNonEmptyText && !c.hasInlineData && totalTools == 0 {
+		return fmt.Errorf("上游正常结束但未返回任何可见内容或工具调用")
+	}
+	return nil
 }
 
 func (c *conversionStream) flushDraft() error {
@@ -470,6 +522,19 @@ func (c *conversionStream) finish() (*SSEMetrics, error) {
 			c.hooks.OnScreenOutcome(ToolScreenOutcome{RejectedCalls: rejected, DraftText: text.String(), Encoder: c.encoder})
 			return c.metrics, nil
 		}
+		for _, item := range kept {
+			if _, err := codec.ParseToolArgumentsObject(item.ArgsText); err != nil {
+				return c.failStream("UPSTREAM_PROTOCOL", fmt.Errorf("工具 %s 参数无效: %w", item.ToolName, err))
+			}
+			c.trackDeliveryEvidence(item)
+		}
+		finishChunks := c.screener.finishChunks(c.hooks.AccumulatedUsage)
+		for _, chunk := range finishChunks {
+			c.trackDeliveryEvidence(chunk)
+		}
+		if err := c.validateDelivery(); err != nil {
+			return c.failStream("UPSTREAM_PROTOCOL", err)
+		}
 		if err := c.flushDraft(); err != nil {
 			return c.metrics, err
 		}
@@ -480,10 +545,17 @@ func (c *conversionStream) finish() (*SSEMetrics, error) {
 				return c.metrics, err
 			}
 		}
-		for _, chunk := range c.screener.finishChunks(c.hooks.AccumulatedUsage) {
+		for _, chunk := range finishChunks {
 			if err := c.writeEncoded(c.encoder.Encode(chunk)); err != nil {
 				return c.metrics, err
 			}
+		}
+	} else {
+		if err := c.validateDelivery(); err != nil {
+			return c.failStream("UPSTREAM_PROTOCOL", err)
+		}
+		if err := c.flushDraft(); err != nil {
+			return c.metrics, err
 		}
 	}
 	if err := c.writeEncoded(c.encoder.Finish()); err != nil {

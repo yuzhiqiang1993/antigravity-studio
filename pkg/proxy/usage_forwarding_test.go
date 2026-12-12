@@ -29,7 +29,7 @@ func TestUsageActivityForwarding(t *testing.T) {
 		{"byok chat converted", model.ProtocolOpenAIChatCompletions, "/v1beta/models/custom:generateContent", chat, false, false, false, 30, 0, 10, "priced-model", false},
 		{"byok vendor price", model.ProtocolOpenAIChatCompletions, "/v1/chat/completions", chat, false, false, false, 30, 0, 10, "vendor/priced-model", false},
 		{"byok unknown vendor stays unpriced", model.ProtocolOpenAIChatCompletions, "/v1/chat/completions", chat, false, false, false, 30, 0, 10, "unknown-vendor/priced-model", false},
-		{"byok stream converted", model.ProtocolOpenAIChatCompletions, "/v1beta/models/custom:streamGenerateContent", "data: " + chat + "\n\ndata: [DONE]\n\n", true, false, false, 30, 0, 10, "priced-model", false},
+		{"byok stream converted", model.ProtocolOpenAIChatCompletions, "/v1beta/models/custom:streamGenerateContent", "data: " + `{"id":"chat-upstream","model":"priced-model","choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"ping","arguments":"{}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":100,"completion_tokens":40,"prompt_tokens_details":{"cached_tokens":30},"completion_tokens_details":{"reasoning_tokens":10},"total_tokens":140}}` + "\n\ndata: [DONE]\n\n", true, false, false, 30, 0, 10, "priced-model", false},
 		{
 			"byok chat stream text",
 			model.ProtocolOpenAIChatCompletions, "/v1/chat/completions",
