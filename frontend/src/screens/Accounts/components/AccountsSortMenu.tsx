@@ -6,7 +6,6 @@ import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import {
   AccountsSortDirection,
   AccountsSortMode,
-  SORT_MODE_DEFAULT_DIRECTION,
   directionLabel,
   sortTabAwareFieldLabel,
   type AccountModelTab,
@@ -51,7 +50,7 @@ export const AccountsSortMenuContent: React.FC<AccountsSortMenuProps> = ({
   const renderMode = (mode: AccountsSortMode) => (
     <StudioDropdownMenuItem
       key={mode}
-      text={sortTabAwareFieldLabel(mode, s as unknown as Record<string, string>)}
+      text={sortTabAwareFieldLabel(mode, s)}
       isSelected={sortMode === mode}
       showCheckSlot
       onClick={() => onSortModeChange(mode)}
@@ -89,12 +88,12 @@ export const AccountsSortMenuContent: React.FC<AccountsSortMenuProps> = ({
           options={[
             {
               value: 'ASC',
-              label: directionLabel('ASC', s as unknown as Record<string, string>),
+              label: directionLabel('ASC', s),
               icon: <ArrowUp size={13} />,
             },
             {
               value: 'DESC',
-              label: directionLabel('DESC', s as unknown as Record<string, string>),
+              label: directionLabel('DESC', s),
               icon: <ArrowDown size={13} />,
             },
           ]}
@@ -103,6 +102,3 @@ export const AccountsSortMenuContent: React.FC<AccountsSortMenuProps> = ({
     </div>
   );
 };
-
-/** 排序模式默认方向（供顶栏快速反转判断使用） */
-export { SORT_MODE_DEFAULT_DIRECTION };

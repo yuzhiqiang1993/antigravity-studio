@@ -204,11 +204,7 @@ export function useToolbarState(
   const validAccountCount = exportAccountCount;
 
   const hasPreference = hasDisplayPreference(sortMode, direction, modelTab);
-  const sortLabel = sortTabAwareChipLabel(
-    sortMode,
-    direction,
-    s as unknown as Record<string, string>
-  );
+  const sortLabel = sortTabAwareChipLabel(sortMode, direction, s);
   const sortHint = buildSortHint(sortMode, direction, modelTab, t);
   const sortTooltip = [sortLabel, sortHint, t('accountsDisplayOnlyHint')]
     .filter((v) => v && v.trim() !== '')
@@ -217,7 +213,7 @@ export function useToolbarState(
   const reverseTooltip =
     sortMode === 'DEFAULT' || sortMode === 'CLAUDE_PRIORITY'
       ? t('accountsRoutingDirectionHint')
-      : `${t('accountsDirectionSection')}: ${directionLabel(direction, t as unknown as Record<string, string>)} → ${directionLabel(oppositeDirection(direction), t as unknown as Record<string, string>)}`;
+      : `${t('accountsDirectionSection')}: ${directionLabel(direction, s)} → ${directionLabel(oppositeDirection(direction), s)}`;
 
   const isAutoRefreshActive =
     quotaAutoRefreshEnabled &&
