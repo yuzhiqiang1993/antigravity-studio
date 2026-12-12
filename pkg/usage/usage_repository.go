@@ -75,6 +75,7 @@ type ParsedEntry struct {
 	ModelID, DisplayName, RawModelID, RawDisplayName                           string
 	PricingKeys                                                                []string
 	PricingTargetKey, PricingResponseKey                                       string
+	ServiceTierSuffix                                                          string
 	IdentityUncertain, UsageIncomplete, TimeEstimated                          bool
 	EpochMillis                                                                int64
 	Timestamp                                                                  string

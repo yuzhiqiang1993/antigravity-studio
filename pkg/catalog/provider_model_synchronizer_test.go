@@ -260,3 +260,58 @@ func TestCustomRuntimeModelIDHighRangeDescendingAndDynamicAvoidance(t *testing.T
 		t.Fatalf("expected idempotent migration: changed=%t err=%v", changed, err)
 	}
 }
+
+func TestSynchronizeGPTFastPreservesOrdinaryRoutes(t *testing.T) {
+	provider := model.Provider{ID: "provider", Protocol: model.ProtocolOpenAIResponses, Enabled: true}
+	cfg := model.AppConfig{Providers: []model.Provider{provider}}
+	binding := model.ProviderModelBinding{
+		BindingID: "bind", ProviderModelID: "openai/gpt-6.2-sol", DisplayName: "Sol", Enabled: true,
+		Capabilities: model.ModelCapabilities{
+			Roles:     []string{model.ModelRoleAgent},
+			Reasoning: model.ReasoningCapability{Levels: map[string]any{"high": nil, "low": nil}},
+		},
+	}
+	save := func(showFast bool, count int) []model.ModelRouteVariant {
+		t.Helper()
+		binding.ShowFast = showFast
+		result, err := SynchronizeProviderModels(&cfg, provider, []model.ProviderModelBinding{binding})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.ProviderModelBindings, cfg.ModelRouteVariants = result.ProviderModelBindings, result.ModelRouteVariants
+		cfg.CustomRuntimeModelSlots = result.CustomRuntimeModelSlots
+		if len(cfg.ProviderModelBindings) != 1 || len(cfg.ModelRouteVariants) != count ||
+			len(model.ResolveEffectiveRuntimeModelIDs(&cfg)) != count {
+			t.Fatalf("unexpected routes: %+v", result)
+		}
+		if changed, err := model.MigrateCustomRuntimeModelIDs(&cfg); changed || err != nil {
+			t.Fatalf("unexpected migration: changed=%v err=%v", changed, err)
+		}
+		return cfg.ModelRouteVariants
+	}
+
+	original := save(false, 2)
+	both := save(true, 4)
+	if !reflect.DeepEqual(both[:2], original) || !both[2].Fast || !strings.HasSuffix(both[2].CatalogModelID, "-fast-high") ||
+		both[2].DisplayName != "Sol Fast (HIGH)" || both[2].RuntimeModelID == original[0].RuntimeModelID {
+		t.Fatalf("unexpected Fast routes: %+v", both)
+	}
+	_, groups := buildLocalCatalogEntriesWithGroups(&cfg, nil, false)
+	if len(groups) != 2 || groups[0].DisplayName != "Sol" || groups[1].DisplayName != "Sol Fast" ||
+		groups[1].GroupKey != groups[0].GroupKey+"-fast" || !reflect.DeepEqual(groups[1].Levels, groups[0].Levels) {
+		t.Fatalf("unexpected picker groups: %+v", groups)
+	}
+	if !reflect.DeepEqual(save(true, 4), both) || !reflect.DeepEqual(save(false, 2), original) ||
+		!reflect.DeepEqual(save(true, 4), both) {
+		t.Fatal("toggling Fast changed saved route identities")
+	}
+	for _, invalid := range []struct{ protocol, id string }{
+		{model.ProtocolAnthropicMessages, "gpt-5.4"}, {model.ProtocolOpenAIChatCompletions, "claude-opus-5-5"},
+		{model.ProtocolOpenAIResponses, "gpt-image-1"}, {model.ProtocolOpenAIChatCompletions, "gpt-4o-realtime-preview"},
+	} {
+		provider.Protocol, binding.ProviderModelID = invalid.protocol, invalid.id
+		if _, err := SynchronizeProviderModels(&cfg, provider, []model.ProviderModelBinding{binding}); err == nil {
+			t.Fatalf("accepted Fast for %+v", invalid)
+		}
+	}
+}

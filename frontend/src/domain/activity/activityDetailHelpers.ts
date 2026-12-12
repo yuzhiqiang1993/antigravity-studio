@@ -458,6 +458,8 @@ export function resolveActivityRouteMeta(
   return {
     modelRoute,
     byokDiagnostics: extraMetadata?.byok_diagnostics,
+    requestedFast: identity?.requested_service_tier === 'priority' || identity?.requested_service_tier === 'fast',
+    reportedTier: identity?.response_service_tier,
     requestedModel,
     responseModel,
     strategy,

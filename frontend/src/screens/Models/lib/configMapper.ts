@@ -1,4 +1,4 @@
-import { createBindingId } from '../../../domain/model/providerUtils';
+import { canOfferFast, createBindingId } from '../../../domain/model/providerUtils';
 import { normalizeLimitSource } from '../../../domain/model/policyUtils';
 import {
   customMapping,
@@ -104,6 +104,7 @@ export function toCatalogModelConfig(model: ProviderModelBinding): CatalogModelC
     isReasoning: reasoningDraft.enabled,
     reasoningDraft,
     isTools: model.capabilities?.tools ?? false,
+    showFast: model.show_fast ?? false,
     isUnavailable: false,
   };
 }
@@ -252,6 +253,7 @@ export function buildFinalProviderModelBindings(
           confidence: 'unknown',
         },
         source: 'byok',
+        show_fast: config.showFast && canOfferFast(protocol, config) ? true : undefined,
         capabilities: {
           roles: effectiveRoles,
           input_modalities: inputModalities,

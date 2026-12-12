@@ -209,6 +209,11 @@ func (p *byokPipeline) prepareExecution() bool {
 	}
 
 	controlRoot := decodeJSONControlRoot(p.in.bodyBytes)
+	if route.Variant.Fast {
+		if err := validateFastRequest(controlRoot, p.in.r.Header, route.Provider, wantsImageOutput); err != nil {
+			return p.abortWithHTTP(http.StatusBadRequest, "STUDIO_PROXY", err, err.Error())
+		}
+	}
 	exec, err := codec.ResolveExecution(cfg, route.Variant, byok.ExtractParameterOverridesFromRoot(controlRoot, wantsImageOutput))
 	if err != nil {
 		log.Printf("[ProxyServer] 执行参数解析失败 variant=%s: %v", route.VariantID, requestLogValue(p.in.r, err))
@@ -252,6 +257,31 @@ func (p *byokPipeline) prepareExecution() bool {
 		p.convertProtocol && route.Provider.Protocol == model.ProtocolOpenAIResponses)
 	p.thoughtScopeKey = "byok:" + route.Provider.ID + ":" + exec.TargetUpstreamModelID
 	return true
+}
+
+// Fast 变体明确申请付费档。遇到相冲突的显式设置时，在发送前告知调用方。
+func validateFastRequest(root map[string]any, header http.Header, provider model.Provider, image bool) error {
+	if root == nil || image {
+		return errors.New("Fast 版本仅支持 GPT 对话请求")
+	}
+	payload, _ := root["request"].(map[string]any)
+	for _, src := range []map[string]any{root, payload} {
+		extra, _ := src["extra_body"].(map[string]any)
+		camel, _ := src["extraBody"].(map[string]any)
+		for _, obj := range []map[string]any{src, extra, camel} {
+			if tier := obj["service_tier"]; tier != nil && tier != "fast" && tier != codec.OpenAIFastTier {
+				return errors.New("service_tier 与所选 Fast 版本冲突")
+			}
+		}
+	}
+	effective := header.Clone()
+	network.ApplyProviderHeaders(effective, provider)
+	for _, tier := range effective.Values("OpenAI-Service-Tier") {
+		if tier != "fast" && tier != codec.OpenAIFastTier {
+			return errors.New("OpenAI-Service-Tier 与所选 Fast 版本冲突")
+		}
+	}
+	return nil
 }
 
 // 回放和工具目录只共享同一生成端点、身份与模型的历史。缓存只保存摘要，采样参数不参与计算。

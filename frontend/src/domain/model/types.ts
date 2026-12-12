@@ -124,6 +124,7 @@ export interface UniversalModelCardUiState {
   supportsTools: boolean;
   supportsReasoning: boolean;
   reasoningVariants: string[];
+  showFast?: boolean;
   compressionLabel: string;
   isCompressionCustom: boolean;
   onEditCompressionPolicy: () => void;
@@ -186,6 +187,7 @@ export interface CatalogModelConfig {
   isReasoning: boolean;
   reasoningDraft: ReasoningConfigDraft;
   isTools: boolean;
+  showFast?: boolean;
   isUnavailable: boolean;
   testStatusText?: string | null;
   isTestSuccess?: boolean;

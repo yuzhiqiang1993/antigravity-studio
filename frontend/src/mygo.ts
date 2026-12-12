@@ -641,6 +641,7 @@ export interface CustomRuntimeModelSlot {
   provider_config_id: string;
   provider_model_id: string;
   reasoning_level?: string;
+  fast?: boolean;
   retired?: boolean;
   retired_at?: number;
 }
@@ -1068,6 +1069,7 @@ export interface ModelRouteVariant {
   runtime_model_id: string;
   display_name: string;
   kind: string;
+  fast?: boolean;
   reasoning_profile?: ReasoningProfile;
   tier_member_variant_ids: string[];
   enabled: boolean;
@@ -1352,6 +1354,8 @@ export interface ProviderModelBinding {
   token_limits: ModelTokenLimits;
   compression_policy?: ModelCompressionPolicy;
   tokenizer?: unknown;
+  /** 额外公布 Fast 变体，保持普通变体不变。 */
+  show_fast?: boolean;
   enabled: boolean;
 }
 

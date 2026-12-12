@@ -113,6 +113,7 @@ func BuildOpenAIChatRequestBody(req *NeutralRequest, exec *ResolvedExecution, di
 	}
 
 	mergeExtraBodyWithProtection(body, req.ExtraBody, openAIChatProtectedKeys)
+	exec.ApplyOpenAIServiceTier(body)
 	if choice != nil && (choice.Mode == NeutralToolChoiceNone || choice.Mode == NeutralToolChoiceTool || choice.AllowedNames != nil) {
 		delete(body, "web_search_options")
 	}

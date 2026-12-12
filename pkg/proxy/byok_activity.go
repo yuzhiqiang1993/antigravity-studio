@@ -140,6 +140,10 @@ func (a *byokActivity) settle(r *http.Request, bodyBytes []byte, forwardRes byok
 	upstreamErrorSource := forwardRes.errorSource
 	upstreamErrorMessage := forwardRes.errorMessage
 	a.metrics = metrics
+	if metrics != nil && a.identity != nil && (a.route.Variant.Fast ||
+		(metrics.ServiceTier != "" && metrics.ServiceTier != "default" && a.route.Binding.CanOfferFast(a.route.Provider.Protocol))) {
+		a.identity.ResponseServiceTier = metrics.ServiceTier
+	}
 	a.attribution.StatusCode = statusCode
 	if errors.Is(r.Context().Err(), context.Canceled) {
 		a.phase = model.PhaseCancelled

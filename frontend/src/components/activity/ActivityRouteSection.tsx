@@ -50,6 +50,24 @@ function ModelRouteRows({ routeMeta, en, isDebugMode }: {
   );
 }
 
+function ServiceTierRows({ routeMeta, label }: {
+  routeMeta: ReturnType<typeof resolveActivityRouteMeta>;
+  label: (key: string, fallback: string) => string;
+}) {
+  if (!routeMeta.requestedFast && !routeMeta.reportedTier) return null;
+  const tier = routeMeta.reportedTier;
+  const tierLabel = tier === 'priority' || tier === 'fast' ? 'Fast'
+    : tier === 'default' ? label('activityStandardTier', '标准档')
+    : tier === 'mixed' ? label('activityMixedTiers', '各轮档位不同')
+    : label('activityUnconfirmedTier', '未确认');
+  return (
+    <>
+      {routeMeta.requestedFast && <DetailRow name={label('activityRequestedTier', '申请档位')} value="Fast" />}
+      <DetailRow name={label('activityReportedTier', '服务商回报档位')} value={tierLabel} />
+    </>
+  );
+}
+
 /** 3. 路由与调用信息板块 */
 export const ActivityRouteSection: React.FC<{
   log: ActivityLog;
@@ -171,6 +189,7 @@ export const ActivityRouteSection: React.FC<{
         }
       />
       <ModelRouteRows routeMeta={routeMeta} en={en} isDebugMode={isDebugMode} />
+      {!log.is_official_passthrough && <ServiceTierRows routeMeta={routeMeta} label={label} />}
       {!log.is_official_passthrough && log.provider_name && (
         <DetailRow name={label('activityDetailProvider', '服务商')} value={log.provider_name} />
       )}

@@ -166,6 +166,7 @@ export function createCustomCardState(
       : null,
     supportsVision: model.capabilities?.input_modalities?.includes('image') ?? false,
     supportsTools: model.capabilities?.tools ?? false,
+    showFast: model.show_fast,
     supportsReasoning:
       (model.capabilities?.reasoning?.supported ?? false) || reasoningLevels.length > 0,
     reasoningVariants: reasoningLevels,

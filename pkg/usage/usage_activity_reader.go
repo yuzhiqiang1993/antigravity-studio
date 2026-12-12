@@ -159,12 +159,13 @@ func readUsageActivityRows(rows *sql.Rows, related map[usageRespKey]bool) ([]Par
 		responseModel := store.FirstUsageString(identity.ResponseModelID)
 		if !official && provider != "" {
 			// A BYOK binding does not acquire another provider's price just because its model name matches.
-			entry.PricingKeys = store.BYOKUsagePriceKeys(provider, providerModel, responseModel)
+			entry.ServiceTierSuffix = identity.BYOKPriceSuffix()
+			entry.PricingKeys = store.UsagePriceKeys(entry.RawModelID, false, &identity)
 			if providerModel != "" {
-				entry.PricingTargetKey = provider + "/" + providerModel
+				entry.PricingTargetKey = provider + "/" + providerModel + entry.ServiceTierSuffix
 			}
 			if responseModel != "" && responseModel != providerModel {
-				entry.PricingResponseKey = provider + "/" + responseModel
+				entry.PricingResponseKey = provider + "/" + responseModel + entry.ServiceTierSuffix
 			}
 		} else {
 			entry.PricingTargetKey = entry.ModelID

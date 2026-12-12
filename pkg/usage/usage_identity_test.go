@@ -2320,3 +2320,34 @@ func TestConversationChangeSignatureIgnoresSHMChanges(t *testing.T) {
 		t.Fatalf("updating -wal did not change signature: %d", afterWAL)
 	}
 }
+
+func TestUsageBYOKFastSeparatesConfirmedAndUnconfirmedRates(t *testing.T) {
+	repo, db, _, custom, at := usageQueryTestRepository(t)
+	for _, tier := range []string{"priority", "fast", "default", "mixed", ""} {
+		id := "request-" + tier
+		usageQueryTestInsert(t, db, id, at, 1_000_000)
+		identity, _ := json.Marshal(model.ActivityModelIdentity{
+			ProviderConfigID: new("p"), ProviderModelID: new("gpt-5.4"),
+			RequestedServiceTier: "priority", ResponseServiceTier: tier,
+		})
+		if _, err := db.Exec(`UPDATE activity_logs SET model_identity_json=?, is_official_passthrough=0 WHERE id=?`, string(identity), id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		rates    string
+		cost     float64
+		unpriced int
+	}{
+		{`{"p/gpt-5.4":{"input":2,"output":10}}`, 2, 4},
+		{`{"p/gpt-5.4":{"input":2,"output":10},"p/gpt-5.4#fast":{"input":4,"output":20}}`, 10, 2},
+	} {
+		stats, err := repo.QueryUsageStatsWithPricing("custom", custom, nil, pricingTestCatalog(t, tc.rates).Snapshot(), true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(stats.ModelBuckets) != 3 || stats.EstimatedCostUsd != tc.cost || int(stats.UnpricedCalls) != tc.unpriced {
+			t.Fatalf("Fast price isolation: cost=%v unpriced=%v buckets=%+v", stats.EstimatedCostUsd, stats.UnpricedCalls, stats.ModelBuckets)
+		}
+	}
+}

@@ -56,6 +56,8 @@ export interface ParsedModelIdentity {
   upstream_model_id?: string | null;
   response_model_id?: string | null;
   requested_model_id?: string | null;
+  requested_service_tier?: string;
+  response_service_tier?: string;
   reasoning_profile?: { level?: string | null } | null;
 }
 

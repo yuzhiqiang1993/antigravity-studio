@@ -58,6 +58,15 @@ type ResolvedExecution struct {
 	Diagnostics *model.DiagnosticCollector
 }
 
+// OpenAIFastTier 与 fast 等价，兼容仍使用旧枚举的 OpenAI 兼容服务。
+const OpenAIFastTier = "priority"
+
+func (e *ResolvedExecution) ApplyOpenAIServiceTier(body map[string]any) {
+	if e != nil && e.Variant.Fast {
+		body["service_tier"] = OpenAIFastTier
+	}
+}
+
 // ResolveExecution 在基础路由之上解析完整执行参数。
 func ResolveExecution(
 	cfg model.AppConfig,

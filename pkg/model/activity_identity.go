@@ -27,7 +27,28 @@ type ActivityModelIdentity struct {
 	ProviderVendor   *string `json:"provider_vendor,omitempty"`
 	DisplayName      *string `json:"display_name,omitempty"`
 
-	ReasoningProfile *ActivityReasoningProfile `json:"reasoning_profile,omitempty"`
+	ReasoningProfile     *ActivityReasoningProfile `json:"reasoning_profile,omitempty"`
+	RequestedServiceTier string                    `json:"requested_service_tier,omitempty"`
+	ResponseServiceTier  string                    `json:"response_service_tier,omitempty"`
+}
+
+// BYOKPriceSuffix 区分服务商报价。同一轮工具调用未确认或出现多档时，不套用普通或 Fast 单价。
+func (i *ActivityModelIdentity) BYOKPriceSuffix() string {
+	if i == nil {
+		return ""
+	}
+	switch i.ResponseServiceTier {
+	case "priority", "fast":
+		return "#fast"
+	case "mixed":
+		return "#fast-unconfirmed"
+	case "default":
+		return ""
+	}
+	if i.RequestedServiceTier != "" {
+		return "#fast-unconfirmed"
+	}
+	return ""
 }
 
 // PrimaryModelID 返回最贴近用户可读的主模型 ID。

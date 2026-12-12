@@ -10,7 +10,9 @@ import {
   Trash2,
   Pencil,
   Check,
+  Zap,
 } from 'lucide-react';
+import { canOfferFast } from '../../../domain/model/providerUtils';
 import { useTranslation } from '../../../i18n';
 import { usePrivacyStore } from '../../../stores/usePrivacyStore';
 import { maskTextEmails } from '../../../utils/privacy';
@@ -276,6 +278,18 @@ function CatalogCapabilityControls(props: CatalogModelRowCardProps) {
       >
         {reasoningLabel}
       </button>
+      {canOfferFast(protocol, config) && (
+        <button
+          type="button"
+          aria-pressed={!!config.showFast}
+          title={s.modelsFastHint}
+          onClick={() => onUpdateModelConfig({ ...config, showFast: !config.showFast })}
+          className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-variant)]/40 px-2 text-[10px] text-[var(--studio-text-muted)] transition-colors hover:brightness-[1.04] aria-pressed:border-[var(--md-sys-color-primary)]/40 aria-pressed:bg-[var(--md-sys-color-primary-container)] aria-pressed:font-semibold aria-pressed:text-[var(--md-sys-color-on-primary-container)]"
+        >
+          <Zap size={12} aria-hidden />
+          {s.modelsShowFast}
+        </button>
+      )}
     </div>
   );
 }
@@ -359,6 +373,9 @@ export const CatalogModelRowCard: React.FC<CatalogModelRowCardProps> = (props) =
         <CatalogCapabilityControls {...props} />
       </div>
 
+      {config.showFast && canOfferFast(props.protocol, config) && (
+        <p className="text-xs leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">{tokens.s.modelsFastHint}</p>
+      )}
       {renderTokenDialog(props, tokens)}
     </div>
   );

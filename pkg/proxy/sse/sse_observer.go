@@ -25,6 +25,7 @@ type SSEMetrics struct {
 	ResponsesReasoning          []codec.ResponsesReasoningBundle
 	ResponseError               bool
 	ResponseID                  string
+	ServiceTier                 string
 	UsageComplete               bool
 	FirstTokenMs                int64
 	FirstTextMs                 int64
@@ -62,6 +63,7 @@ type turnUsage struct {
 	totalTokens              int
 	hasUpstreamUsage         bool
 	responseID               string
+	serviceTier              string
 	usage                    *codec.NeutralUsage
 	usageProtocol            string
 	usageInvalid             bool

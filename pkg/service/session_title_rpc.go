@@ -321,7 +321,7 @@ func resolvePreferredAdviceModelID(s *StudioService, preferred string) string {
 		}
 		cfg := *snap
 		for _, variant := range cfg.ModelRouteVariants {
-			if !variant.Enabled {
+			if !variant.Enabled || variant.Fast {
 				continue
 			}
 			if key := strings.TrimSpace(model.CatalogKey(variant)); key != "" {

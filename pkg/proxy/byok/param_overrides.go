@@ -43,6 +43,18 @@ func ApplyParamOverrides(upstreamBody []byte, exec *codec.ResolvedExecution, dia
 	}
 
 	mergeExtraBody(root, exec.ExtraBody)
+	if exec.Variant.Fast {
+		// 直通请求可能还保留客户端的扩展参数包装，避免重复声明付费档。
+		for _, key := range []string{"extra_body", "extraBody"} {
+			extra, _ := root[key].(map[string]any)
+			if _, ok := extra["service_tier"]; ok {
+				delete(extra, "service_tier")
+				if len(extra) == 0 {
+					delete(root, key)
+				}
+			}
+		}
+	}
 
 	switch exec.Provider.Protocol {
 	case model.ProtocolAnthropicMessages:
@@ -51,8 +63,10 @@ func ApplyParamOverrides(upstreamBody []byte, exec *codec.ResolvedExecution, dia
 		applyGeminiParams(root, exec, exec.TargetUpstreamModelID, diag)
 	case model.ProtocolOpenAIResponses:
 		applyOpenAIResponsesParams(root, exec)
+		exec.ApplyOpenAIServiceTier(root)
 	default: // model.ProtocolOpenAIChatCompletions
 		applyOpenAIChatParams(root, exec)
+		exec.ApplyOpenAIServiceTier(root)
 	}
 
 	out := make(map[string]any, len(root)+len(preservedRaw))

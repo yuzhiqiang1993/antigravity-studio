@@ -171,6 +171,20 @@ func (limits ModelTokenLimits) CLIGatewayWindow(configured int64) (input, workin
 	return input, working
 }
 
+var gptModelID = regexp.MustCompile(`(?i)^(?:models/)?(?:openai/)?gpt-[0-9]`)
+var nonChatGPTModelID = regexp.MustCompile(`(?i)-(?:audio|realtime|transcribe|tts|image|embeddings?)(?:-|$)`)
+
+// CanOfferFast 只筛选可申请 Fast 的 GPT 对话模型。是否实际加速取决于服务商的回报。
+func (b ProviderModelBinding) CanOfferFast(protocol ProviderProtocol) bool {
+	if protocol != ProtocolOpenAIChatCompletions && protocol != ProtocolOpenAIResponses {
+		return false
+	}
+	id := StripContextWindowSuffix(b.ProviderModelID)
+	return b.Source != "official" && gptModelID.MatchString(id) && !nonChatGPTModelID.MatchString(id) &&
+		(len(b.Capabilities.OutputModalities) == 0 || slices.Contains(b.Capabilities.OutputModalities, "text")) &&
+		(len(b.Capabilities.Roles) == 0 || slices.Contains(b.Capabilities.Roles, ModelRoleAgent))
+}
+
 // EffectiveDisplayName 返回绑定的有效展示名。
 func (b ProviderModelBinding) EffectiveDisplayName() string {
 	if strings.TrimSpace(b.DisplayName) != "" {

@@ -144,7 +144,7 @@ func evaluateBYOKAuxiliaryRoute(
 	route *byok.BYOKRoute,
 	listed map[string]listedModel,
 ) (model.TitleModelOption, bool) {
-	if route == nil || route.Variant == nil || !route.Variant.Enabled || route.Variant.Kind == model.ModelVariantTiered {
+	if route == nil || route.Variant == nil || !route.Variant.Enabled || route.Variant.Fast || route.Variant.Kind == model.ModelVariantTiered {
 		return model.TitleModelOption{}, false
 	}
 	reported, found := listed[route.ProviderModelID]

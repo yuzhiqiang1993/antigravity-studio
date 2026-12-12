@@ -103,6 +103,7 @@ func BuildOpenAIResponsesRequestBody(req *NeutralRequest, exec *ResolvedExecutio
 	}
 
 	mergeExtraBodyWithProtection(body, req.ExtraBody, responsesProtectedKeys)
+	exec.ApplyOpenAIServiceTier(body)
 
 	raw, err := json.Marshal(body)
 	if err != nil {
