@@ -139,7 +139,7 @@ function renderCompactIdentity({ actions, vm }: AccountCompactCardBodyProps) {
 }
 
 function renderCompactQuota({ onOpenAnomaly, vm }: AccountCompactCardBodyProps) {
-  const { t, fiveHour, isGeminiServing, isClaudeServing, weekly, showAnomalyPanel, anomaly, anomalyTone, isDark } = vm;
+  const { t, fiveHour, activeStatusLabel, primaryColor, weekly, showAnomalyPanel, anomaly, anomalyTone, isDark } = vm;
   if (showAnomalyPanel && anomaly) {
     const isErrorTone = anomalyTone === 'error';
     const containerBg = isErrorTone
@@ -189,20 +189,8 @@ function renderCompactQuota({ onOpenAnomaly, vm }: AccountCompactCardBodyProps) 
       <CompactQuotaBar
         label={t('accountsQuotaFiveHourShort')}
         quota={fiveHour}
-        activeColor={
-          isGeminiServing
-            ? 'var(--studio-model-gemini)'
-            : isClaudeServing
-              ? 'var(--studio-model-claude)'
-              : undefined
-        }
-        activeStatusLabel={
-          isGeminiServing
-            ? t('accountsServingGroupTooltip', { group: 'Gemini' })
-            : isClaudeServing
-              ? t('accountsServingGroupTooltip', { group: 'Claude' })
-              : undefined
-        }
+        activeColor={activeStatusLabel ? primaryColor : undefined}
+        activeStatusLabel={activeStatusLabel}
       />
       <CompactQuotaBar
         label={t('accountsQuotaWeeklyShort')}

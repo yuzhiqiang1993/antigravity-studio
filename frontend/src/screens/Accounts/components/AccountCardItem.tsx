@@ -3,7 +3,6 @@ import type { AccountInfo, AccountQuotaSnapshot, ModelQuotaInfo } from '../../..
 import type { QuotaRefreshState, EgressRegionResult } from '../../../types/ipc';
 import type { I18nDictionary } from '../../../i18n';
 import { AccountCard } from './AccountCard';
-import { runtimeSchedulingGroup } from '../../../domain/quota/modelCapabilities';
 import type { AccountRuntimeSession } from '../../../domain/quota/accountActivity';
 import {
   toUiModel,
@@ -53,8 +52,7 @@ interface AccountCardItemProps {
   isSwitching: boolean;
   switchFeedback: AccountOperationFeedback | null;
   relayByGroup: NonNullable<AccountCardState['relayByGroup']>;
-  rawAccountSessions: AccountRuntimeSession[];
-  isInPool: boolean;
+  activeSessions: AccountRuntimeSession[];
   isActivelyServing: boolean;
   servingModelFamily: string;
   isGeminiActive: boolean;
@@ -69,11 +67,11 @@ interface AccountCardItemProps {
   s: I18nDictionary;
 }
 
-function useAccountCardState(props: AccountCardItemProps, accSessions: AccountRuntimeSession[]) {
+function useAccountCardState(props: AccountCardItemProps) {
   const {
     acc, isSingleRefreshing, isCheckingAvailability, quotaRefreshState, quotaRefreshFailed, availabilityNowSeconds,
     isPrivacyMode, isIdeActive, isAppCliActive, isAppActive, isSwitching, switchFeedback,
-    relayByGroup, isInPool, isActivelyServing, servingModelFamily, isGeminiActive,
+    relayByGroup, activeSessions, isActivelyServing, servingModelFamily, isGeminiActive,
     isClaudeActive, isDebugMode, modelTab, proxyEgress,
   } = props;
   return useMemo<AccountCardState>(() => ({
@@ -89,8 +87,7 @@ function useAccountCardState(props: AccountCardItemProps, accSessions: AccountRu
     isSwitching,
     switchFeedback,
     relayByGroup,
-    activeSessions: accSessions,
-    isInPool,
+    activeSessions,
     isActivelyServing,
     servingModelFamily,
     isGeminiActive,
@@ -102,30 +99,20 @@ function useAccountCardState(props: AccountCardItemProps, accSessions: AccountRu
   }), [
     isSingleRefreshing, isCheckingAvailability, quotaRefreshState, quotaRefreshFailed, availabilityNowSeconds,
     isPrivacyMode, isIdeActive, isAppCliActive, isAppActive, isSwitching, switchFeedback,
-    relayByGroup, accSessions, isInPool, isActivelyServing, servingModelFamily,
+    relayByGroup, activeSessions, isActivelyServing, servingModelFamily,
     isGeminiActive, isClaudeActive, acc.is_pinned,
     isDebugMode, proxyEgress, modelTab,
   ]);
 }
 
 export const AccountCardItem = React.memo<AccountCardItemProps>((props) => {
-  const { acc, snap, rawAccountSessions, modelTab, isDark, isCompactMode, hasNavigateToSession, isDebugMode, handlers, s } = props;
+  const { acc, snap, isDark, isCompactMode, hasNavigateToSession, isDebugMode, handlers, s } = props;
   const cardUiModel = useMemo(() => toUiModel(acc), [acc]);
   const anomaly = useMemo(
     () => resolveAccountAnomaly(cardUiModel, snap, s),
     [cardUiModel, snap, s]
   );
-  const accSessions = useMemo(() => {
-    if (rawAccountSessions.length === 0) return EMPTY_SESSIONS;
-    const filtered = rawAccountSessions.filter((session) =>
-      modelTab === 'CLAUDE'
-        ? runtimeSchedulingGroup(session) === 'claude'
-        : runtimeSchedulingGroup(session) !== 'claude'
-    );
-    return filtered.length === 0 ? EMPTY_SESSIONS : filtered;
-  }, [rawAccountSessions, modelTab]);
-
-  const cardState = useAccountCardState(props, accSessions);
+  const cardState = useAccountCardState(props);
   const cardActions = useAccountCardActions(handlers, acc, hasNavigateToSession, isDebugMode);
   const onOpenAnomaly = useMemo(() => () => handlers.onOpenAnomaly(acc), [acc, handlers]);
 

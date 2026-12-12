@@ -340,10 +340,6 @@ export interface AccountCardState {
     suspendedBadgeLabel?: string;
     suspendedTooltip?: string;
   }>>;
-  strategy?: AccountServingStrategy | null;
-  boundSessionCount?: number;
-  boundSessions?: [string, string][];
-  isInPool?: boolean;
   isActivelyServing?: boolean;
   servingModelFamily?: string | null;
   isGeminiActive?: boolean;
