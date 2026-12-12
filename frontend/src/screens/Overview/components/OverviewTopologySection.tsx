@@ -141,7 +141,6 @@ const OverviewTopologyStage: React.FC<OverviewTopologyStageProps> = React.memo((
         <TopologyCanvas
           {...canvasAnchors}
           sessions={normalizedSessions}
-          sessionSlotKeys={model.sessionSlotKeys}
           idleSessionAnchor={measured.idleAnchor}
           isDark={isDark}
           activeHostIndices={model.activeHostIndices}

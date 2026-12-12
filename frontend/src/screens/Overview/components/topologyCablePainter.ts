@@ -1,5 +1,5 @@
 import type { HostKey, Point, TopologySession } from '../../../domain/topology/types';
-import { isPhaseInFlight, isZeroPoint, normalizeHostKey } from '../../../domain/topology/types';
+import { hasDeliveredReply, isPhaseInFlight, isZeroPoint, normalizeHostKey } from '../../../domain/topology/types';
 import type { CableTrack } from './TopologyFlightPackets';
 import { cachedLightenColor, isTransparent, withAlpha } from './canvasColorUtils';
 import { DP_TO_PX, buildStrokePath } from './topologyBezierMath';
@@ -12,7 +12,6 @@ export interface TopologyCanvasProps {
   hubRightAnchors: Point[];
   sessionAnchors: Point[];
   sessions: TopologySession[];
-  sessionSlotKeys: string[];
   idleSessionAnchor: Point | null;
   isDark: boolean;
   activeHostIndices: Set<number>;
@@ -94,7 +93,7 @@ export function paintCables(
       input.highlightedRequestId != null && input.highlightedRequestId !== track.requestId;
     const isHighlighted = input.highlightedRequestId === track.requestId;
     const focusAlpha = isDimmed ? 0.16 : 1;
-    const isResponsePhase = track.phase === 'STREAMING_BACK' || track.phase === 'COMPLETED';
+    const isResponsePhase = hasDeliveredReply(track.phase);
     const isForwardFlying = forwardFlyingRequests.has(track.requestId);
     const isStreamingBack = track.phase === 'STREAMING_BACK';
     const isThinking = isPhaseInFlight(track.phase) && !isForwardFlying && !isResponsePhase;

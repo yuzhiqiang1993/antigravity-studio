@@ -107,7 +107,6 @@ function createCableTracks(canvas: HTMLCanvasElement) {
         input.sessionAnchors,
         input.sessionHubLeftAnchors,
         input.hubRightAnchors,
-        packets,
       ).map((track) => ({
         ...track,
         color:
@@ -209,7 +208,6 @@ function drawCableFrame(
     input.sessionAnchors,
     input.sessionHubLeftAnchors,
     input.hubRightAnchors,
-    input.sessionSlotKeys,
     nowMs,
     animate,
   );

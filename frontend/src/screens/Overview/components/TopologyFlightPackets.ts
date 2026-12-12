@@ -6,7 +6,7 @@
  */
 
 import type { HostKey, Point, SessionFlowPhase, TopologySession } from '../../../domain/topology/types';
-import { ZERO_POINT } from '../../../domain/topology/types';
+import { ZERO_POINT, hasDeliveredReply, isPhaseInFlight } from '../../../domain/topology/types';
 import { TOPOLOGY_FADE_OUT_MS } from './TopologyMotionLifecycle';
 
 /** 去程飞行时长（ms，调快至 1500ms 呈现轻盈流畅的数据流穿梭） */
@@ -63,7 +63,6 @@ export function topologyCableTracks(
   targetAnchors: Point[],
   hubLeftAnchors: Point[],
   hubRightAnchors: Point[],
-  _packets: FlightPacket[]
 ): CableTrack[] {
   const tracks: CableTrack[] = [];
   sessions.forEach((session, index) => {
@@ -85,8 +84,11 @@ export function topologyCableTracks(
     });
   });
 
-  // Packets must not override retirement alpha or resurrect a removed request.
   return tracks;
+}
+
+function isLocalAction(session: TopologySession): boolean {
+  return session.actionKind === 'local_tool' || session.actionKind === 'background_task';
 }
 
 interface LaunchState {
@@ -112,7 +114,7 @@ export class TopologyFlightPackets {
   initialize(sessions: TopologySession[], nowMs: number): void {
     this.reset();
     for (const session of sessions) {
-      const delivered = session.phase === 'STREAMING_BACK' || session.phase === 'COMPLETED';
+      const delivered = !isLocalAction(session) && hasDeliveredReply(session.phase);
       this.requests.set(session.requestId, {
         forwardLaunched: true,
         nextReplyAtMs: delivered ? nowMs + RETURN_DURATION_MS : null,
@@ -127,7 +129,6 @@ export class TopologyFlightPackets {
     targetAnchors: Point[],
     hubLeftAnchors: Point[],
     hubRightAnchors: Point[],
-    _slotKeys: string[],
     nowMs: number,
     animate: boolean
   ): FlightPacket[] {
@@ -190,28 +191,22 @@ export class TopologyFlightPackets {
         });
       };
 
-      const isLocalTool = session.actionKind === 'local_tool' || session.actionKind === 'background_task';
-      const isInFlight = !isLocalTool && (session.phase === 'DISPATCHING' || session.phase === 'THINKING' || session.phase === 'STREAMING_BACK');
-      const delivered = !isLocalTool && (session.phase === 'STREAMING_BACK' || session.phase === 'COMPLETED');
-
+      const local = isLocalAction(session);
+      const delivered = !local && hasDeliveredReply(session.phase);
       if (!launch.forwardLaunched) {
         launch.forwardLaunched = true;
         // 基线之外的新请求从起点完整播放，不按轮询时的请求年龄跳过路程。
-        if (animate && session.exitAlpha >= 1 && (isInFlight || delivered)) {
+        if (animate && session.exitAlpha >= 1 && !local && (isPhaseInFlight(session.phase) || delivered)) {
           launchPacket(true, nowMs);
         }
       }
 
-      if (delivered && launch.nextReplyAtMs === null) {
+      if (!delivered) return;
+      const next = launch.nextReplyAtMs;
+      if (next === null || (session.phase === 'STREAMING_BACK' && nowMs >= next)) {
+        // 不补发后台积压周期，也不倒填起飞时间：新球始终从起点出发。
         if (animate && session.exitAlpha >= 1) launchPacket(false, nowMs);
         launch.nextReplyAtMs = nowMs + RETURN_DURATION_MS;
-      } else if (session.phase === 'STREAMING_BACK') {
-        const next = launch.nextReplyAtMs;
-        if (next !== null && nowMs >= next) {
-          // 不补发后台积压周期，也不倒填起飞时间：新球始终从起点出发。
-          if (animate && session.exitAlpha >= 1) launchPacket(false, nowMs);
-          launch.nextReplyAtMs = nowMs + RETURN_DURATION_MS;
-        }
       }
     });
 

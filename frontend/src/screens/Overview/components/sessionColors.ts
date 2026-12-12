@@ -71,19 +71,19 @@ function isTooCloseToColor(candidate: string, anchor: string): boolean {
  * 传入 themeAccentHex 时，首位/单条活跃会话优先跟随当前主题色，其余并发会话自动避开近色冲突。
  */
 export function resolveSessionColorMap(
-  entries: Array<{ key: string }>,
+  sessions: readonly { requestId: string }[],
   isDark: boolean,
   themeAccentHex?: string,
 ): Map<string, string> {
   const basePalette = isDark ? DARK_PALETTE : LIGHT_PALETTE;
   const result = new Map<string, string>();
-  const sorted = [...entries].sort((a, b) => a.key.localeCompare(b.key));
+  const sorted = sessions.map((session) => session.requestId).sort((a, b) => a.localeCompare(b));
   if (sorted.length === 0) return result;
 
   const accent = themeAccentHex?.trim() || '';
   const startIndex = accent ? 1 : 0;
   if (accent) {
-    result.set(sorted[0].key, accent);
+    result.set(sorted[0], accent);
   }
 
   const secondaryPalette = accent
@@ -93,15 +93,15 @@ export function resolveSessionColorMap(
   const used = new Set<number>();
 
   for (let i = startIndex; i < sorted.length; i += 1) {
-    const entry = sorted[i];
-    let index = hashKey(entry.key) % palette.length;
+    const requestId = sorted[i];
+    let index = hashKey(requestId) % palette.length;
     let probe = 0;
     while (used.has(index) && probe < palette.length) {
       index = (index + 1) % palette.length;
       probe += 1;
     }
     used.add(index);
-    result.set(entry.key, palette[index]);
+    result.set(requestId, palette[index]);
   }
   return result;
 }

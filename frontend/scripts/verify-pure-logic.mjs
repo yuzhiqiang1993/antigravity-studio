@@ -571,7 +571,7 @@ async function main() {
 
   // ---------- 拓扑会话配色 ----------
   const sc = await loadModule('src/screens/Overview/components/sessionColors.ts');
-  const colorEntries = ['s1', 's2', 's3', 's4', 's5', 's6'].map((key) => ({ key }));
+  const colorEntries = ['s1', 's2', 's3', 's4', 's5', 's6'].map((requestId) => ({ requestId }));
   const lightColors = sc.resolveSessionColorMap(colorEntries, false);
   const darkColors = sc.resolveSessionColorMap(colorEntries, true);
   check('session colors cover all sessions', lightColors.size, 6);
@@ -581,7 +581,7 @@ async function main() {
     JSON.stringify([...lightColors.entries()].sort()));
   check('session dark palette differs',
     [...lightColors.values()].some((color) => [...darkColors.values()].includes(color)), false);
-  const themedSingle = sc.resolveSessionColorMap([{ key: 's1' }], false, '#BE123C');
+  const themedSingle = sc.resolveSessionColorMap([{ requestId: 's1' }], false, '#BE123C');
   check('single active session follows theme accent', themedSingle.get('s1'), '#BE123C');
   const themedMulti = sc.resolveSessionColorMap(colorEntries, false, '#BE123C');
   check('themed multi-sessions stay unique', new Set(themedMulti.values()).size, 6);

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import ts from 'typescript';
+import { hasDeliveredReply, isPhaseInFlight, isZeroPoint, ZERO_POINT } from '../src/domain/topology/types.ts';
 
 // Run the actual geometry, flight engine and canvas with a deterministic clock.
 // The canvas double checks lifecycle/coordinates, not browser visual appearance.
@@ -136,9 +137,7 @@ function setup(component = 'TopologyCanvas') {
     getComputedStyle: () => ({ getPropertyValue: () => theme }),
     MutationObserver: Observer, ResizeObserver: Observer, Path2D,
     performance: { now: () => now }, Date: { now: () => now },
-    ZERO_POINT: { x: 0, y: 0 },
-    isZeroPoint: (point) => point.x === 0 && point.y === 0,
-    isPhaseInFlight: (phase) => ['DISPATCHING', 'THINKING', 'STREAMING_BACK'].includes(phase),
+    ZERO_POINT, isZeroPoint, isPhaseInFlight, hasDeliveredReply,
     normalizeHostKey: (host) => host,
     hostTopologyColors: () => ({ returnPipe: '#0284C7' }),
     lightenColor: (color) => color,
@@ -195,7 +194,7 @@ const track = {
 const session = (requestId, phase = 'STREAMING_BACK', exitAlpha = 1) => ({ requestId, phase, exitAlpha, sourceHost: 'extension' });
 function update(engine, sessions, now, animate = true) {
   return engine.update(sessions, sessions.map(() => track.from), sessions.map(() => track.to),
-    sessions.map(() => track.hubLeft), sessions.map(() => track.hubRight), sessions.map(() => 'shared-slot'), now, animate);
+    sessions.map(() => track.hubLeft), sessions.map(() => track.hubRight), now, animate);
 }
 const near = (actual, expected, tolerance = 0.02) => assert.ok(Math.abs(actual - expected) < tolerance, `${actual} ≈ ${expected}`);
 
@@ -279,7 +278,7 @@ test('baseline survives missing anchors; new requests and subsequent replies sti
   const engine = new TopologyFlightPackets();
   const sessions = [session('old', 'THINKING'), session('done', 'COMPLETED')];
   engine.initialize(sessions, 0);
-  assert.deepEqual(engine.update(sessions, [], [], [], [], [], 0, true), []);
+  assert.deepEqual(engine.update(sessions, [], [], [], [], 0, true), []);
   assert.deepEqual(update(engine, sessions, 100), []);
   sessions[0] = session('old', 'COMPLETED');
   sessions.push(session('new', 'DISPATCHING'));
@@ -296,7 +295,7 @@ test('canvas re-entry and StrictMode effect replay do not launch historical ball
       hostAnchors: [], hubLeftAnchors: [], hostTypes: [], activeHostIndices: new Set(),
       sessionHostAnchors: [track.from], sessionHubLeftAnchors: [track.hubLeft],
       hubRightAnchors: [track.hubRight], sessionAnchors: [track.to],
-      sessions: [session('done', 'COMPLETED')], sessionSlotKeys: ['slot'],
+      sessions: [session('done', 'COMPLETED')],
       idleSessionAnchor: null, isDark: false, sessionColors: new Map([['done', '#FF0000']]),
     });
     const hasBall = () => api.arcs.some((arc) => arc.radius === 3.8);
@@ -317,7 +316,7 @@ function mountScene(api, overrides = {}) {
     hostAnchors: [], hubLeftAnchors: [], hostTypes: [], activeHostIndices: new Set(),
     sessionHostAnchors: [track.from], sessionHubLeftAnchors: [track.hubLeft],
     hubRightAnchors: [track.hubRight], sessionAnchors: [track.to],
-    sessions: [session('a', 'THINKING')], sessionSlotKeys: ['slot'],
+    sessions: [session('a', 'THINKING')],
     idleSessionAnchor: null, isDark: false, sessionColors: new Map([['a', '#FF0000']]),
     ...overrides,
   });
@@ -457,7 +456,7 @@ test('requests observed without anchors during reduced motion are not replayed a
   const engine = new TopologyFlightPackets();
   engine.initialize([], 0);
   const sessions = [session('paused', 'COMPLETED')];
-  engine.update(sessions, [], [], [], [], [], 100, false);
+  engine.update(sessions, [], [], [], [], 100, false);
   assert.deepEqual(update(engine, sessions, 500, true), []);
 });
 
@@ -700,7 +699,7 @@ test('canvas keeps rendering a retired request through its endpoint without cabl
     hostAnchors: [], hubLeftAnchors: [], hostTypes: [], activeHostIndices: new Set(),
     sessionHostAnchors: [track.from], sessionHubLeftAnchors: [track.hubLeft],
     hubRightAnchors: [track.hubRight], sessionAnchors: [track.to],
-    sessions, sessionSlotKeys: ['slot'], idleSessionAnchor: null, isDark: false,
+    sessions, idleSessionAnchor: null, isDark: false,
     sessionColors: new Map([['a', '#FF0000']]),
   });
   const head = () => api.arcs.find((arc) => arc.radius === 3.8);
@@ -722,11 +721,15 @@ test('canvas keeps rendering a retired request through its endpoint without cabl
 test('background_task sessions render active cables without launching HTTP flight packets', () => {
   const api = setup();
   const bgSession = { ...session('local_bg_1', 'STREAMING_BACK'), actionKind: 'background_task' };
+  const localSessions = [bgSession, { ...session('local_tool_1'), actionKind: 'local_tool' }];
+  const engine = new api.TopologyFlightPackets();
+  engine.initialize(localSessions, 0);
+  assert.deepEqual(update(engine, localSessions, 1700), [], 'reopening the stage must not start periodic HTTP replies');
   api.TopologyCanvas({
     hostAnchors: [], hubLeftAnchors: [], hostTypes: [], activeHostIndices: new Set(),
     sessionHostAnchors: [track.from], sessionHubLeftAnchors: [track.hubLeft],
     hubRightAnchors: [track.hubRight], sessionAnchors: [track.to],
-    sessions: [bgSession], sessionSlotKeys: ['slot-bg'], idleSessionAnchor: null, isDark: false,
+    sessions: [bgSession], idleSessionAnchor: null, isDark: false,
     sessionColors: new Map([['local_bg_1', '#0284C7']]),
   });
   api.tick(0);
