@@ -202,30 +202,82 @@ func wakeFallbackModelRank(target model.AccountWakeTarget, m model.OfficialCatal
 	}
 }
 
-func sortWakeOfficialModels(target model.AccountWakeTarget, models []model.OfficialCatalogModel, hasSnapshotModels bool) {
-	sort.SliceStable(models, func(i, j int) bool {
-		if !hasSnapshotModels {
-			ri, rj := wakeFallbackModelRank(target, models[i]), wakeFallbackModelRank(target, models[j])
-			if ri != rj {
-				return ri < rj
-			}
+func wakeModelKey(id string) string {
+	return strings.ToLower(model.NormalizeModelID(id))
+}
+
+// nil 表示没有可用的模型列表。非 nil 空集合表示快照中的模型全被禁用。
+func wakeSnapshotModels(snap *model.AccountQuotaSnapshot) map[string]bool {
+	if snap == nil || snap.IsForbidden || snap.IsError || len(snap.Models) == 0 {
+		return nil
+	}
+	allowed := make(map[string]bool, len(snap.Models))
+	for _, q := range snap.Models {
+		if isWakeModelDisabled(q.ID, q.Disabled) {
+			continue
 		}
-		ai, aj := hasAgentRole(models[i]), hasAgentRole(models[j])
-		if ai != aj {
-			return ai
+		allowed[wakeModelKey(q.ID)] = true
+		if q.RuntimeModelID != "" {
+			allowed[wakeModelKey(q.RuntimeModelID)] = true
 		}
-		vi, vj := int64(999999), int64(999999)
-		if models[i].AgentSortOrder != nil {
-			vi = *models[i].AgentSortOrder
+	}
+	return allowed
+}
+
+type wakeCandidate struct {
+	catalogID, runtimeID string
+	rank                 int
+	agent                bool
+	order                int64
+}
+
+// 仅排序当前目标可用的候选，已知目录 ID 仍覆盖弃用及不匹配的模型，防止快照回退绕过过滤。
+func officialWakeCandidates(official []model.OfficialCatalogModel, target model.AccountWakeTarget, allowed map[string]bool) ([]wakeCandidate, map[string]bool) {
+	const missingAgentOrder = 999_999
+	known := make(map[string]bool, len(official))
+	var candidates []wakeCandidate
+	for i := range official {
+		m := &official[i]
+		id, runtimeID := wakeModelKey(m.CatalogModelID), wakeModelKey(m.RuntimeModelID)
+		if id != "" {
+			known[id] = true
 		}
-		if models[j].AgentSortOrder != nil {
-			vj = *models[j].AgentSortOrder
+		if runtimeID != "" {
+			known[runtimeID] = true
 		}
-		if vi != vj {
-			return vi < vj
+		if m.IsDeprecated || !isWakeEligibleOfficialModel(*m) ||
+			!matchesWakeTargetIDs(target, m.CatalogModelID, m.CanonicalModelID, m.RuntimeModelID) {
+			continue
 		}
-		return models[i].CatalogModelID < models[j].CatalogModelID
+		if allowed != nil && !allowed[id] && (runtimeID == "" || !allowed[runtimeID]) {
+			continue
+		}
+		candidate := wakeCandidate{
+			catalogID: m.CatalogModelID, runtimeID: m.RuntimeModelID,
+			agent: hasAgentRole(*m), order: missingAgentOrder,
+		}
+		if allowed == nil {
+			candidate.rank = wakeFallbackModelRank(target, *m)
+		}
+		if m.AgentSortOrder != nil {
+			candidate.order = *m.AgentSortOrder
+		}
+		candidates = append(candidates, candidate)
+	}
+	sort.SliceStable(candidates, func(i, j int) bool {
+		a, b := candidates[i], candidates[j]
+		if a.rank != b.rank {
+			return a.rank < b.rank
+		}
+		if a.agent != b.agent {
+			return a.agent
+		}
+		if a.order != b.order {
+			return a.order < b.order
+		}
+		return a.catalogID < b.catalogID
 	})
+	return candidates, known
 }
 
 // resolveAccountWakeCandidates 动态获取账号在特定目标族下实际可用的候选模型链（拒绝硬编码模型）
@@ -248,72 +300,30 @@ func (r *AccountWakeRunner) resolveAccountWakeCandidates(
 		return nil
 	}
 
-	accountAllowed := make(map[string]bool)
-	hasSnapshotModels := false
-	if snap != nil && !snap.IsForbidden && !snap.IsError && len(snap.Models) > 0 {
-		hasSnapshotModels = true
-		for _, q := range snap.Models {
-			if isWakeModelDisabled(q.ID, q.Disabled) {
-				continue
-			}
-			accountAllowed[strings.ToLower(model.NormalizeModelID(q.ID))] = true
-			if q.RuntimeModelID != "" {
-				accountAllowed[strings.ToLower(model.NormalizeModelID(q.RuntimeModelID))] = true
-			}
-		}
-	}
-
-	knownOfficial := make(map[string]bool, len(official))
-	var familyOfficial []model.OfficialCatalogModel
-	for _, m := range official {
-		if norm := strings.ToLower(model.NormalizeModelID(m.CatalogModelID)); norm != "" {
-			knownOfficial[norm] = true
-		}
-		if normRuntime := strings.ToLower(model.NormalizeModelID(m.RuntimeModelID)); normRuntime != "" {
-			knownOfficial[normRuntime] = true
-		}
-		if !m.IsDeprecated && isWakeEligibleOfficialModel(m) &&
-			matchesWakeTargetIDs(target, m.CatalogModelID, m.CanonicalModelID, m.RuntimeModelID) {
-			familyOfficial = append(familyOfficial, m)
-		}
-	}
-	sortWakeOfficialModels(target, familyOfficial, hasSnapshotModels)
+	familyOfficial, knownOfficial := officialWakeCandidates(official, target, wakeSnapshotModels(snap))
 
 	var candidates []string
 	seen := make(map[string]bool)
 	addCandidate := func(id string) {
 		trimmed := strings.TrimSpace(id)
-		if norm := strings.ToLower(model.NormalizeModelID(trimmed)); norm != "" && !seen[norm] {
+		if norm := wakeModelKey(trimmed); norm != "" && !seen[norm] {
 			seen[norm] = true
 			candidates = append(candidates, trimmed)
 		}
 	}
 
 	for _, om := range familyOfficial {
-		norm := strings.ToLower(model.NormalizeModelID(om.CatalogModelID))
-		normRuntime := strings.ToLower(model.NormalizeModelID(om.RuntimeModelID))
-		if hasSnapshotModels && !accountAllowed[norm] && (normRuntime == "" || !accountAllowed[normRuntime]) {
-			continue
-		}
-		addCandidate(om.CatalogModelID)
-		addCandidate(om.RuntimeModelID)
+		addCandidate(om.catalogID)
+		addCandidate(om.runtimeID)
 	}
-
 	if snap != nil {
 		for _, q := range snap.Models {
-			normID := strings.ToLower(model.NormalizeModelID(q.ID))
+			normID := wakeModelKey(q.ID)
 			if !isWakeModelDisabled(q.ID, q.Disabled) && !knownOfficial[normID] &&
 				matchesWakeTargetIDs(target, q.ID, "", q.RuntimeModelID) {
 				addCandidate(q.ID)
 				addCandidate(q.RuntimeModelID)
 			}
-		}
-	}
-
-	if len(candidates) == 0 && !hasSnapshotModels {
-		for _, om := range familyOfficial {
-			addCandidate(om.CatalogModelID)
-			addCandidate(om.RuntimeModelID)
 		}
 	}
 	return candidates
