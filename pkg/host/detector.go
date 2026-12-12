@@ -433,12 +433,6 @@ func (m *HostManager) InvalidateDetectCache() {
 	clearCliVersionCache()
 }
 
-func (m *HostManager) detectAll(actualPort int, fresh bool) []model.HostDetailedStatus {
-	results, err := m.detectAllContext(context.Background(), actualPort, fresh)
-	logProbeError("detect hosts", err)
-	return results
-}
-
 func (m *HostManager) DetectAllContext(ctx context.Context, actualPort int) ([]model.HostDetailedStatus, error) {
 	return m.detectAllContext(ctx, actualPort, false)
 }

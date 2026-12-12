@@ -118,10 +118,6 @@ func parsePrivateKey(keyStr string) (ed25519.PrivateKey, error) {
 	return nil, errors.New("无法识别私钥格式（支持 PKCS#8 PEM、Base64 或 Hex）")
 }
 
-func verifyPublicKey(payload, sig []byte) error {
-	return verifyPublicKeyPEM(payload, sig, releaseSigningPublicKeyPEM)
-}
-
 func verifyPublicKeyPEM(payload, sig []byte, publicKeyPEM string) error {
 	block, _ := pem.Decode([]byte(publicKeyPEM))
 	if block == nil {

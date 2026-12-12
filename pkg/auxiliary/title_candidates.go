@@ -15,10 +15,8 @@ var (
 	titleCodeBlockRegex        = regexp.MustCompile("(?s)```.*?```")
 	titleConsecutiveNewlinesRe = regexp.MustCompile(`\n{3,}`)
 	titleListMarkerRe          = regexp.MustCompile(`^\s*(?:[0-9]{1,2}\s*[.)、]\s*|[-*•·]\s+|\d+[、]\s*)`)
-	titleSpaceRe               = regexp.MustCompile(`\s+`)
 	titleCompareStripRe        = regexp.MustCompile(`[\s\p{P}]+`)
 	titleWordsRe               = regexp.MustCompile(`\S+`)
-	titleClauseTrimRe          = regexp.MustCompile(`[，,、；;：:]+$`)
 	trivialCandidateFillerRe   = regexp.MustCompile(`^(嗯|恩|好|好的|可以|行|开始吧|开始|继续|收到|确认|没问题|ok|okay|yes|go|done|please)+$`)
 	trivialCandidateReplacer   = strings.NewReplacer("，", "", ",", "", " ", "", "、", "", "吧", "")
 	trivialCandidatePrompts    = map[string]bool{
@@ -119,61 +117,6 @@ func containsLatinLetter(text string) bool {
 		}
 	}
 	return false
-}
-
-// formatTitleCandidate 清洗单条标题并按长度规则收敛。
-func formatTitleCandidate(raw string, isZh bool) string {
-	title := strings.TrimSpace(sanitizeUTF8(raw))
-	if title == "" {
-		return ""
-	}
-	title = titleListMarkerRe.ReplaceAllString(title, "")
-	title = stripMarkdownNoise(title)
-	title = strings.Trim(title, "\"'`“”‘’《》 ")
-	title = titleSpaceRe.ReplaceAllString(title, " ")
-
-	// 只保留第一句，避免模型附带解释
-	if idx := strings.IndexAny(title, "。！？!?"); idx > 0 {
-		title = strings.TrimSpace(title[:idx])
-	}
-	title = strings.Trim(title, "。．.!！?？,，;；:： ")
-	title = titleClauseTrimRe.ReplaceAllString(title, "")
-	if title == "" {
-		return ""
-	}
-
-	if isZh {
-		return trimTitleByRunes(title, maxTitleRunesZh)
-	}
-	return trimTitleByWords(title, maxTitleWordsEn)
-}
-
-// trimTitleByRunes 中文超长时优先在分句标点处收尾，保证语义完整。
-func trimTitleByRunes(title string, maxRunes int) string {
-	runes := []rune(title)
-	if len(runes) <= maxRunes {
-		return title
-	}
-	head := runes[:maxRunes+1]
-	cut := -1
-	for index, ch := range head {
-		if ch == '，' || ch == ',' || ch == '；' || ch == ';' || ch == '：' || ch == ':' {
-			cut = index
-		}
-	}
-	if cut >= 8 {
-		return strings.TrimSpace(string(runes[:cut]))
-	}
-	return strings.TrimSpace(string(runes[:maxRunes]))
-}
-
-// trimTitleByWords 英文按单词边界收尾。
-func trimTitleByWords(title string, maxWords int) string {
-	matches := titleWordsRe.FindAllStringIndex(title, -1)
-	if len(matches) <= maxWords {
-		return title
-	}
-	return strings.TrimSpace(title[:matches[maxWords-1][1]])
 }
 
 // normalizeTitleForComparison 忽略大小写、空白与标点差异后比较。
