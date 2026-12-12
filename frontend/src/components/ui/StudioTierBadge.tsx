@@ -1,33 +1,16 @@
 import React from 'react';
+import type { TierBadgeStyle, TierBadgeVariant } from '../../domain/quota/tierBadgeStyle';
 
-export type TierBadgeVisualVariant =
-  | 'ultra'
-  | 'pro-advanced'
-  | 'enterprise'
-  | 'pro-standard'
-  | 'pro-gemini'
-  | 'free';
-
-export interface TierBadgeVisualStyle {
-  bg: string;
-  bgImage?: string;
-  text: string;
-  border: string;
-  shadow?: string;
-  variant?: TierBadgeVisualVariant;
-  isUltra?: boolean;
-}
-
-export interface StudioTierBadgeProps {
+interface StudioTierBadgeProps {
   tier: string;
   label: string;
-  style: TierBadgeVisualStyle;
+  style: TierBadgeStyle;
   size?: 'xs' | 'sm' | 'md';
   title?: string;
   className?: string;
 }
 
-function resolveBadgeVariant(tier: string, style: TierBadgeVisualStyle): TierBadgeVisualVariant {
+function resolveBadgeVariant(tier: string, style: TierBadgeStyle): TierBadgeVariant {
   if (style.variant) return style.variant;
   if (tier === 'ULTRA' || style.isUltra) return 'ultra';
   if (tier === 'ENTERPRISE') return 'enterprise';
@@ -35,12 +18,10 @@ function resolveBadgeVariant(tier: string, style: TierBadgeVisualStyle): TierBad
   return 'free';
 }
 
-function resolveBadgeSizeClasses(variant: TierBadgeVisualVariant, size: 'xs' | 'sm' | 'md'): string {
+function resolveBadgeSizeClasses(variant: TierBadgeVariant, size: 'xs' | 'sm' | 'md'): string {
   const isUltra = variant === 'ultra';
   if (size === 'xs') {
-    return isUltra
-      ? 'h-[17px] rounded-[4.5px] px-1.5 text-[9.5px]'
-      : 'h-[17px] rounded-[4.5px] px-1.5 text-[9.5px]';
+    return 'h-[17px] rounded-[4.5px] px-1.5 text-[9.5px]';
   }
   if (size === 'md') {
     return isUltra

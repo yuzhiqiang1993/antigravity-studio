@@ -26,12 +26,29 @@ import {
   type FeatureModelCapability,
 } from '../../../domain/quota/modelCapabilities';
 import type { AccountModelAvailability } from '../../../domain/quota/accountModelAvailability';
-import type { TierBadgeStyle } from '../../../domain/quota/tierBadgeStyle';
+import { StudioTierBadge } from '../../../components/ui/StudioTierBadge';
+import type { AccountTierBadgeMeta, TierBadgeStyle as BadgeStyle } from '../../../domain/quota/tierBadgeStyle';
 import { AccountEmailCopyButton, CardActionButton } from './AccountCardActionButtons';
 
 export { AccountEmailCopyButton, CardActionButton };
 
-export type BadgeStyle = TierBadgeStyle;
+export function AccountTierBadge({ badge, s, compact = false }: {
+  badge: AccountTierBadgeMeta;
+  s: I18nDictionary;
+  compact?: boolean;
+}) {
+  const tooltip = badge.tooltipKey ? s[badge.tooltipKey] : undefined;
+  const badgeView = (
+    <StudioTierBadge
+      tier={badge.tier}
+      label={s[badge.labelKey]}
+      style={badge.style}
+      size={compact ? 'sm' : 'md'}
+      title={compact ? tooltip : undefined}
+    />
+  );
+  return tooltip ? <StudioTooltip text={tooltip} position="below">{badgeView}</StudioTooltip> : badgeView;
+}
 
 export function proxyBadgeStyle(isDark: boolean): BadgeStyle {
   return {

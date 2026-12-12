@@ -97,7 +97,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
   });
 
   const isHealthyUltra =
-    vm.tier === 'ULTRA' && !vm.isSuspended && !vm.isAuthFailed;
+    vm.tierBadge?.tier === 'ULTRA' && !vm.isSuspended && !vm.isAuthFailed;
 
   return (
     <StudioMarqueeBorder
