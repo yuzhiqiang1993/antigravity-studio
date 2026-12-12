@@ -17,14 +17,13 @@ type DeleteResult struct {
 	Err   error
 }
 
-// LoadDeletedSessionIDs 读取根目录下的删除墓碑清单。
-func LoadDeletedSessionIDs(rootDir string) map[string]bool {
+func deletedSessionsPath(rootDir string) string {
+	return filepath.Join(rootDir, ".trash", "deleted_sessions.txt")
+}
+
+func parseDeletedSessionIDs(raw []byte) map[string]bool {
 	deleted := make(map[string]bool)
-	raw, err := os.ReadFile(filepath.Join(rootDir, ".trash", "deleted_sessions.txt"))
-	if err != nil || len(raw) == 0 {
-		return deleted
-	}
-	for _, line := range strings.Split(string(raw), "\n") {
+	for line := range strings.SplitSeq(string(raw), "\n") {
 		if id := strings.TrimSpace(line); id != "" {
 			deleted[id] = true
 		}
@@ -32,22 +31,26 @@ func LoadDeletedSessionIDs(rootDir string) map[string]bool {
 	return deleted
 }
 
+// LoadDeletedSessionIDs 读取根目录下的删除墓碑清单。
+func LoadDeletedSessionIDs(rootDir string) map[string]bool {
+	raw, err := os.ReadFile(deletedSessionsPath(rootDir))
+	if err != nil {
+		return map[string]bool{}
+	}
+	return parseDeletedSessionIDs(raw)
+}
+
 // MarkSessionsDeleted 原子写入删除墓碑，防止宿主索引或 brain 目录残留导致会话死灰复燃。
 func MarkSessionsDeleted(rootDir string, sessionIDs []string, writeAtomic AtomicWriteFunc) error {
 	if writeAtomic == nil {
 		return fmt.Errorf("missing atomic write callback")
 	}
-	markerPath := filepath.Join(rootDir, ".trash", "deleted_sessions.txt")
+	markerPath := deletedSessionsPath(rootDir)
 	raw, err := os.ReadFile(markerPath)
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	existing := make(map[string]bool)
-	for _, line := range strings.Split(string(raw), "\n") {
-		if id := strings.TrimSpace(line); id != "" {
-			existing[id] = true
-		}
-	}
+	existing := parseDeletedSessionIDs(raw)
 
 	var builder strings.Builder
 	for id := range existing {
@@ -127,7 +130,7 @@ func DeleteSessionsFromRoot(rootDir string, sessionIDs []string, writeAtomic Ato
 	} else if err != nil {
 		return results, err
 	}
-	markerPath := filepath.Join(rootDir, ".trash", "deleted_sessions.txt")
+	markerPath := deletedSessionsPath(rootDir)
 	for _, path := range []string{
 		filepath.Join(rootDir, "conversations"),
 		markerPath,
