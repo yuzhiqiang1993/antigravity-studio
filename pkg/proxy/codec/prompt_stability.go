@@ -167,7 +167,7 @@ func (c *PromptStabilityCache) Apply(req *NeutralRequest, opts PromptStabilityOp
 	history := draft.lanes[lane]
 	history.updates = slices.Clone(history.updates)
 	preserveUnavailable := len(allowedSet) == 0
-	applyHistoryDelta(&history, req, res.PlanLane, unavailable, preserveUnavailable, opts.NormalizeToolJSON)
+	applyHistoryDelta(&history, req, res.PlanLane, unavailable, preserveUnavailable, opts)
 	draft.lanes = maps.Clone(draft.lanes)
 	if draft.lanes == nil {
 		draft.lanes = make(map[string]promptSessionState)
@@ -230,10 +230,20 @@ func applyHistoryDelta(
 	planTools bool,
 	unavailable []string,
 	preserveUnavailable bool,
-	normalizeToolJSON bool,
+	opts PromptStabilityOptions,
 ) {
+	// 只有官方 Responses 能以 developer 同级更新指令。Chat 和第三方 Responses
+	// 原样发送本轮系统提示，历史只记录工具可用性，避免把指令降为 user。
+	var systemPrompt string
+	if opts.ServerLimitsTools {
+		systemPrompt = req.SystemPrompt
+	} else if state.openingSystem != "" {
+		// 同一缓存键不再支持 developer 时，丢弃旧指令和增量。
+		*state = promptSessionState{}
+	}
+
 	msgLen := len(req.Messages)
-	hasher := newMessagePrefixHasher(req.Messages, normalizeToolJSON)
+	hasher := newMessagePrefixHasher(req.Messages, opts.NormalizeToolJSON)
 	hashAt := hasher.at
 
 	if state.hasInitialized {
@@ -250,7 +260,7 @@ func applyHistoryDelta(
 	}
 
 	current := promptSnapshot{
-		paragraphs:  SplitPromptParagraphs(req.SystemPrompt),
+		paragraphs:  SplitPromptParagraphs(systemPrompt),
 		unavailable: slices.Clone(unavailable),
 	}
 	if state.hasInitialized && ((len(state.initialSnap.paragraphs) == 0 && len(current.paragraphs) > 0) ||
@@ -260,7 +270,7 @@ func applyHistoryDelta(
 	}
 
 	if !state.hasInitialized {
-		initOpeningState(state, req.SystemPrompt, planTools, msgLen, hashAt, current.paragraphs)
+		initOpeningState(state, systemPrompt, planTools, msgLen, hashAt, current.paragraphs)
 	}
 	if preserveUnavailable {
 		lastSnap := state.initialSnap
@@ -272,7 +282,7 @@ func applyHistoryDelta(
 
 	recordPromptUpdate(state, msgLen, hashAt, current)
 	if exceedsUpdateBudget(state.updates) {
-		initOpeningState(state, req.SystemPrompt, planTools, msgLen, hashAt, current.paragraphs)
+		initOpeningState(state, systemPrompt, planTools, msgLen, hashAt, current.paragraphs)
 		if !preserveUnavailable && len(current.unavailable) > 0 {
 			recordPromptUpdate(state, msgLen, hashAt, current)
 		}
@@ -287,7 +297,9 @@ func applyHistoryDelta(
 	} else {
 		req.HistoryUpdates = nil
 	}
-	req.SystemPrompt = state.openingSystem
+	if opts.ServerLimitsTools {
+		req.SystemPrompt = state.openingSystem
+	}
 }
 
 func initOpeningState(
