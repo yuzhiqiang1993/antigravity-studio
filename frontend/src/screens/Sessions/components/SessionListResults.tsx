@@ -151,9 +151,9 @@ function SessionEmptyState({
   const { t } = useTranslation();
 
   return (
-    <div className="flex h-64 flex-col items-center justify-center gap-2.5 text-center text-[var(--studio-text-muted,#64748B)]">
+    <div className="flex h-64 flex-col items-center justify-center gap-2.5 text-center text-[var(--studio-text-muted)]">
       <Inbox ref={emptyIconRef} size={42} strokeWidth={1.5} className="opacity-60" />
-      <div className="text-sm font-semibold text-[var(--studio-text-primary,#0F172A)]">
+      <div className="text-sm font-semibold text-[var(--studio-text-primary)]">
         {sessionsError && state.sessions.length === 0
           ? t('sessionsLoadFailed')
           : sourceDetectionIncomplete && state.sessions.length === 0
@@ -162,7 +162,7 @@ function SessionEmptyState({
           ? t('sessionsNoMatchingSessions') || '未找到匹配的会话记录'
           : t('sessionsNoSessions') || '暂无会话历史'}
       </div>
-      <p className="max-w-md text-xs text-[var(--studio-text-muted,#4B5B70)]">
+      <p className="max-w-md text-xs text-[var(--studio-text-muted)]">
         {sessionsError && state.sessions.length === 0
           ? sessionsError
           : sourceDetectionIncomplete && state.sessions.length === 0
@@ -253,7 +253,7 @@ export function SessionListResults({
       {/* 有数据时的刷新指示：细进度条，不挤占布局 */}
       {isRefreshing && state.sessions.length > 0 && (
         <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-[2px] overflow-hidden">
-          <div className="studio-progress-indeterminate h-full w-1/3 rounded-full bg-[var(--md-sys-color-primary,#0284C7)]" />
+          <div className="studio-progress-indeterminate h-full w-1/3 rounded-full bg-[var(--md-sys-color-primary)]" />
         </div>
       )}
 

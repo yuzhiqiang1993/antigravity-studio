@@ -80,14 +80,14 @@ export const RenameDialog: React.FC<RenameDialogProps> = ({
     >
       <form onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
         {/* 会话上下文与工程徽章提示 */}
-        <div className="flex items-center gap-2.5 rounded-xl border px-3 py-2 border-[var(--md-sys-color-outline-variant,#CBD5E1)]/40 bg-[var(--md-sys-color-surface-container-high,#F8FAFC)] dark:bg-[var(--md-sys-color-surface-container-high,#1E293B)]">
-          <div className="flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold bg-[var(--md-sys-color-primary,#0284C7)]/10 text-[var(--studio-text-accent)] border border-[var(--md-sys-color-primary,#0284C7)]/20">
+        <div className="flex items-center gap-2.5 rounded-xl border px-3 py-2 border-[var(--md-sys-color-outline-variant)]/40 bg-[var(--md-sys-color-surface-container-high)] dark:bg-[var(--md-sys-color-surface-container-high)]">
+          <div className="flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold bg-[var(--md-sys-color-primary)]/10 text-[var(--studio-text-accent)] border border-[var(--md-sys-color-primary)]/20">
             <Folder size={12} />
             <span className="max-w-[140px] truncate">
               {session.workspaceName || workspaceFileName(session.workspacePath) || t('sessionsGeneralWorkspace') || '通用工程'}
             </span>
           </div>
-          <span className="truncate text-xs text-[var(--studio-text-muted,#64748B)]">
+          <span className="truncate text-xs text-[var(--studio-text-muted)]">
             {t('sessionsRenameOriginalLabel', {
               original: cleanDisplayTitle(session.title, session.id, true, session.workspacePath),
             }) ||
@@ -97,7 +97,7 @@ export const RenameDialog: React.FC<RenameDialogProps> = ({
 
         {/* 输入框 */}
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-semibold text-[var(--md-sys-color-on-surface,#0F172A)]">
+          <label className="text-xs font-semibold text-[var(--md-sys-color-on-surface)]">
             {t('sessionsRenameInputLabel') || '会话标题'}
           </label>
           <StudioTextField
@@ -112,7 +112,7 @@ export const RenameDialog: React.FC<RenameDialogProps> = ({
                 <button
                   type="button"
                   onClick={() => setTitle('')}
-                  className="rounded p-0.5 text-[var(--studio-text-muted,#64748B)] transition-colors hover:text-[var(--studio-text-primary,#0F172A)]"
+                  className="rounded p-0.5 text-[var(--studio-text-muted)] transition-colors hover:text-[var(--studio-text-primary)]"
                   aria-label={t('commonClear') || '清空'}
                 >
                   <X size={14} />
@@ -285,8 +285,8 @@ function TitleSuggestionsPanel({
       } bg-[color-mix(in_srgb,var(--md-sys-color-primary)_4%,transparent)]`}
     >
       {/* 顶部提示行（只提示，不放操作按钮） */}
-      <div className="flex items-center gap-1.5 text-xs text-[var(--md-sys-color-on-surface,#0F172A)]">
-        <Sparkles size={14} className="shrink-0 text-[var(--md-sys-color-primary,#0284C7)]" />
+      <div className="flex items-center gap-1.5 text-xs text-[var(--md-sys-color-on-surface)]">
+        <Sparkles size={14} className="shrink-0 text-[var(--md-sys-color-primary)]" />
         <span>
           {isAiGenerating
             ? '正在生成候选标题…'
@@ -311,7 +311,7 @@ function TitleSuggestionsPanel({
 
       {!isAiGenerating && aiSuggestions.length > 0 && (
         <div className="flex flex-col gap-2">
-          <span className="text-[11px] text-[var(--studio-text-muted,#64748B)]">
+          <span className="text-[11px] text-[var(--studio-text-muted)]">
             共 {aiSuggestions.length} 个候选，点选后可直接确认
           </span>
           {aiSuggestions.map((suggestion, idx) => {
@@ -323,12 +323,12 @@ function TitleSuggestionsPanel({
                 onClick={() => setTitle(suggestion)}
                 className={`flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-xs transition-colors ${
                   isPicked
-                    ? 'border-[var(--md-sys-color-primary,#0284C7)] bg-[var(--md-sys-color-primary-container,#E0F2FE)] font-semibold text-[var(--md-sys-color-on-primary-container,#0369A1)]'
-                    : 'border-[var(--md-sys-color-outline-variant,#CBD5E1)] bg-[var(--md-sys-color-surface,#FFFFFF)] text-[var(--md-sys-color-on-surface,#0F172A)] hover:border-[var(--md-sys-color-primary,#0284C7)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_8%,transparent)]'
+                    ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)] font-semibold text-[var(--md-sys-color-on-primary-container)]'
+                    : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] text-[var(--md-sys-color-on-surface)] hover:border-[var(--md-sys-color-primary)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_8%,transparent)]'
                 }`}
               >
                 <span className="min-w-0 flex-1">{suggestion}</span>
-                {isPicked && <Check size={15} className="shrink-0 text-[var(--md-sys-color-primary,#0284C7)]" />}
+                {isPicked && <Check size={15} className="shrink-0 text-[var(--md-sys-color-primary)]" />}
               </button>
             );
           })}
@@ -355,7 +355,7 @@ function TitleSuggestionsPanel({
             type="button"
             onClick={() => triggerAiSuggest(aiSuggestions)}
             disabled={isAiGenerating || isSavingModel}
-            className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_35%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_10%,transparent)] px-3 text-xs font-semibold text-[var(--studio-text-accent)] transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_18%,transparent)] disabled:opacity-50"
+            className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--md-sys-color-primary)_35%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] px-3 text-xs font-semibold text-[var(--studio-text-accent)] transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_18%,transparent)] disabled:opacity-50"
           >
             <RefreshCw size={12} className={isAiGenerating ? 'animate-spin' : undefined} />
             <span>{isAiGenerating ? '生成中…' : aiSuggestions.length > 0 ? '换一批' : '生成标题'}</span>
