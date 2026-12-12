@@ -3,12 +3,14 @@ package codec_test
 import (
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"unicode/utf16"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
 )
 
@@ -56,6 +58,50 @@ func TestDiffPromptParagraphsAnchorsAndReordering(t *testing.T) {
 	}
 }
 
+func TestPromptStabilityCurrentSystemOnWire(t *testing.T) {
+	const base = "a\n\nb\n\nc"
+	msgs := []codec.NeutralMessage{
+		{Role: codec.NeutralRoleUser, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText, Text: "first"}}},
+		{Role: codec.NeutralRoleUser, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText, Text: "second"}}},
+	}
+	type message struct{ Role, Content string }
+	for _, protocol := range []string{model.ProtocolOpenAIChatCompletions, model.ProtocolOpenAIResponses} {
+		var cache codec.PromptStabilityCache
+		opts := codec.PromptStabilityOptions{Enabled: true, CatalogKey: protocol, SessionID: "current"}
+		// 官方 Chat 也不能用 developer 发送增量。
+		chat := protocol == model.ProtocolOpenAIChatCompletions
+		first := &codec.NeutralRequest{SystemPrompt: base + "\n\nReply in English", Messages: msgs[:1], OfficialOpenAI: chat, PreferDeveloperRole: chat}
+		cache.Apply(first, opts).Commit()
+		for _, prompt := range []string{base + "\n\nReply in Chinese", base, base + "\n\nd", base + "\r\n \r\nd\n", "", " \t", base} {
+			req := &codec.NeutralRequest{SystemPrompt: prompt, Messages: msgs, OfficialOpenAI: chat, PreferDeveloperRole: chat}
+			cache.Apply(req, opts).Commit()
+			body, err := codec.BuildUpstreamBody(protocol, req, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got struct {
+				Messages     []message
+				Instructions string
+				Input        []struct{ Role string }
+			}
+			if err := json.Unmarshal(body, &got); err != nil {
+				t.Fatal(err)
+			}
+			if chat {
+				want := []message{{"user", "first"}, {"user", "second"}}
+				if prompt != "" {
+					want = append([]message{{"system", prompt}}, want...)
+				}
+				if !slices.Equal(got.Messages, want) {
+					t.Fatalf("Chat 系统提示 %q 或用户消息被改写: %s", prompt, body)
+				}
+			} else if got.Instructions != prompt || len(got.Input) != 2 || got.Input[0].Role != "user" || got.Input[1].Role != "user" {
+				t.Fatalf("第三方 Responses 系统提示 %q 或用户消息被改写: %s", prompt, body)
+			}
+		}
+	}
+}
+
 func TestPromptStabilityCacheLanesRewindAndShiftReset(t *testing.T) {
 	var cache codec.PromptStabilityCache
 
@@ -72,11 +118,11 @@ func TestPromptStabilityCacheLanesRewindAndShiftReset(t *testing.T) {
 		Enabled: true, CatalogKey: "chat:p1:m1", SessionID: "s1", NormalizeToolJSON: true,
 	})
 	res1.Commit()
-	if !res1.Applied || !res1.PlanLane || !strings.Contains(req1.SystemPrompt, "core rules") || res1.OfferedTools != nil {
+	if !res1.Applied || !res1.PlanLane || req1.SystemPrompt != "core rules\n\nplan step 1" || res1.OfferedTools != nil {
 		t.Fatalf("unexpected initial plan result: res=%+v sys=%q", res1, req1.SystemPrompt)
 	}
 
-	// 第 2 轮减少一个工具（只提供 read_file），并修改第二段系统指令
+	// 第 2 轮反转工具顺序、只允许 read_file，并修改第二段系统指令。
 	req2 := &codec.NeutralRequest{
 		SystemPrompt: "core rules\n\nexec step 2",
 		Messages: []codec.NeutralMessage{
@@ -84,7 +130,7 @@ func TestPromptStabilityCacheLanesRewindAndShiftReset(t *testing.T) {
 			{Role: codec.NeutralRoleAssistant, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText, Text: "ok"}}},
 			{Role: codec.NeutralRoleUser, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText, Text: "go"}}},
 		},
-		Tools: []codec.NeutralToolDefinition{{Name: "enter_plan_mode"}, {Name: "read_file"}},
+		Tools: []codec.NeutralToolDefinition{{Name: "read_file"}, {Name: "enter_plan_mode"}},
 		ToolChoice: &codec.NeutralToolChoice{
 			Mode:         codec.NeutralToolChoiceAuto,
 			AllowedNames: []string{"read_file"},
@@ -97,10 +143,11 @@ func TestPromptStabilityCacheLanesRewindAndShiftReset(t *testing.T) {
 	if !res2.Applied || len(res2.OfferedTools) != 1 || len(req2.Tools) != 2 || req2.Tools[0].Name != "enter_plan_mode" || req2.Tools[1].Name != "read_file" {
 		t.Fatalf("stable tools order or offeredTools lost: res=%+v tools=%+v", res2, req2.Tools)
 	}
-	if !strings.HasPrefix(req2.SystemPrompt, "core rules\n\nplan step 1") {
-		t.Fatalf("opening system prompt drifted: %q", req2.SystemPrompt)
+	if _, ok := res2.OfferedTools["read_file"]; !ok || req2.SystemPrompt != "core rules\n\nexec step 2" {
+		t.Fatalf("本轮工具权限或计划指令不正确: tools=%v sys=%q", res2.OfferedTools, req2.SystemPrompt)
 	}
-	if len(req2.HistoryUpdates) != 1 || req2.HistoryUpdates[0].AfterIndex != 3 || !strings.Contains(req2.HistoryUpdates[0].Text, "exec step 2") {
+	if len(req2.HistoryUpdates) != 1 || req2.HistoryUpdates[0].AfterIndex != 3 ||
+		req2.HistoryUpdates[0].Text != codec.FormatToolAvailabilityDelta([]string{"enter_plan_mode"}) {
 		t.Fatalf("unexpected history updates: %+v", req2.HistoryUpdates)
 	}
 
@@ -117,13 +164,14 @@ func TestPromptStabilityCacheLanesRewindAndShiftReset(t *testing.T) {
 		t.Fatalf("expected rewound history updates to be empty, got %+v", reqRewind.HistoryUpdates)
 	}
 
-	// 4. 非 Plan 轨道系统提示变化超过 50% -> 自动重建起点
+	// 4. 官方 Responses 的非 Plan 轨道系统提示变化超过 50% 时重建起点。
+	opts := codec.PromptStabilityOptions{Enabled: true, CatalogKey: "responses", SessionID: "s2", ServerLimitsTools: true}
 	reqTools1 := &codec.NeutralRequest{
 		SystemPrompt: "p1\n\np2\n\np3",
 		Messages:     []codec.NeutralMessage{{Role: codec.NeutralRoleUser, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText, Text: "a"}}}},
 		Tools:        []codec.NeutralToolDefinition{{Name: "read_file"}},
 	}
-	cache.Apply(reqTools1, codec.PromptStabilityOptions{Enabled: true, CatalogKey: "chat:p2:m2", SessionID: "s2"}).Commit()
+	cache.Apply(reqTools1, opts).Commit()
 
 	reqTools2 := &codec.NeutralRequest{
 		SystemPrompt: "q1\n\nq2\n\nq3",
@@ -133,7 +181,7 @@ func TestPromptStabilityCacheLanesRewindAndShiftReset(t *testing.T) {
 		},
 		Tools: []codec.NeutralToolDefinition{{Name: "read_file"}},
 	}
-	cache.Apply(reqTools2, codec.PromptStabilityOptions{Enabled: true, CatalogKey: "chat:p2:m2", SessionID: "s2"})
+	cache.Apply(reqTools2, opts)
 	if reqTools2.SystemPrompt != "q1\n\nq2\n\nq3" || len(reqTools2.HistoryUpdates) != 0 {
 		t.Fatalf("expected >50%% shift to reset opening prompt, got sys=%q updates=%+v", reqTools2.SystemPrompt, reqTools2.HistoryUpdates)
 	}
@@ -310,12 +358,15 @@ func TestPromptStabilityHardLimitsPlainEmptyAndToolChoiceNone(t *testing.T) {
 		cache.Apply(r1, opts).Commit()
 		msgs = append(msgs, codec.NeutralMessage{Role: codec.NeutralRoleAssistant, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText, Text: "ok"}}})
 		r2 := &codec.NeutralRequest{
-			SystemPrompt: "s1\n\ns2",
+			SystemPrompt: "s1\n\ns2-updated",
 			Messages:     msgs,
 			Tools:        []codec.NeutralToolDefinition{{Name: "a"}, {Name: "b"}},
 			ToolChoice:   &codec.NeutralToolChoice{Mode: codec.NeutralToolChoiceNone},
 		}
 		cache.Apply(r2, opts).Commit()
+		if r2.SystemPrompt != "s1\n\ns2-updated" || len(r2.HistoryUpdates) != 1 || !slices.Equal(r2.HistoryUpdates, r1.HistoryUpdates) {
+			t.Fatalf("系统指令变化不应重写工具可用性历史: %+v", r2)
+		}
 		for _, u := range r2.HistoryUpdates {
 			if strings.Contains(u.Text, "no longer applies") {
 				t.Fatalf("ToolChoice=NONE emitted contradictory notice: %+v", r2.HistoryUpdates)
@@ -325,7 +376,7 @@ func TestPromptStabilityHardLimitsPlainEmptyAndToolChoiceNone(t *testing.T) {
 
 	t.Run("plain lane ignores thinking omission and hashes images", func(t *testing.T) {
 		var cache codec.PromptStabilityCache
-		opts := codec.PromptStabilityOptions{Enabled: true, CatalogKey: "chat", SessionID: "plain-think-img"}
+		opts := codec.PromptStabilityOptions{Enabled: true, CatalogKey: "responses", SessionID: "plain-think-img", ServerLimitsTools: true}
 		sig := "sig-1"
 		r1 := &codec.NeutralRequest{
 			SystemPrompt: "p1\n\np2\n\np3\n\np4",
@@ -347,7 +398,9 @@ func TestPromptStabilityHardLimitsPlainEmptyAndToolChoiceNone(t *testing.T) {
 		}
 		// 下一轮宿主省略了历史 thinking 块，但增量前缀哈希仍应命中缓存，保留 openingSystem。
 		r2 := &codec.NeutralRequest{
-			SystemPrompt: "p1\n\np2\n\np3\n\np4-updated",
+			OfficialOpenAI:      true,
+			PreferDeveloperRole: true,
+			SystemPrompt:        "p1\n\np2\n\np3\n\np4-updated",
 			Messages: []codec.NeutralMessage{
 				{Role: codec.NeutralRoleUser, Contents: []codec.NeutralContent{
 					{Kind: codec.NeutralContentText, Text: "look"},
@@ -363,11 +416,29 @@ func TestPromptStabilityHardLimitsPlainEmptyAndToolChoiceNone(t *testing.T) {
 		if r2.SystemPrompt != "p1\n\np2\n\np3\n\np4" || len(r2.HistoryUpdates) != 1 || !strings.Contains(r2.HistoryUpdates[0].Text, "p4-updated") {
 			t.Fatalf("thinking omission busted prefix cache: sys=%q updates=%+v", r2.SystemPrompt, r2.HistoryUpdates)
 		}
+		body, err := codec.BuildOpenAIResponsesRequestBody(r2, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got struct{ Input []struct{ Role string } }
+		if err := json.Unmarshal(body, &got); err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Input) != len(r2.Messages)+2 || got.Input[0].Role != "developer" || got.Input[len(got.Input)-1].Role != "developer" {
+			t.Fatal("官方 Responses 的原始指令和增量必须同为 developer")
+		}
+
+		opts.ServerLimitsTools = false
+		compat := &codec.NeutralRequest{SystemPrompt: r1.SystemPrompt, Messages: r2.Messages}
+		cache.Apply(compat, opts)
+		if compat.SystemPrompt != r1.SystemPrompt || len(compat.HistoryUpdates) != 0 {
+			t.Fatalf("切到第三方 Responses 后仍有旧系统增量: %+v", compat.HistoryUpdates)
+		}
 	})
 
 	t.Run("update count and bytes caps reset opening", func(t *testing.T) {
 		var cache codec.PromptStabilityCache
-		opts := codec.PromptStabilityOptions{Enabled: true, CatalogKey: "chat", SessionID: "cap-plan"}
+		opts := codec.PromptStabilityOptions{Enabled: true, CatalogKey: "responses", SessionID: "cap-plan", ServerLimitsTools: true}
 		msgs := []codec.NeutralMessage{{Role: codec.NeutralRoleUser, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText, Text: "start"}}}}
 		baseParas := make([]string, 20)
 		for i := range baseParas {
@@ -385,10 +456,19 @@ func TestPromptStabilityHardLimitsPlainEmptyAndToolChoiceNone(t *testing.T) {
 			paras[0] = fmt.Sprintf("para-0-v%d", step)
 			req := &codec.NeutralRequest{SystemPrompt: strings.Join(paras, "\n\n"), Messages: slices.Clone(msgs), Tools: planTools}
 			cache.Apply(req, opts).Commit()
+			if step <= 16 && len(req.HistoryUpdates) != step {
+				t.Fatalf("第 %d 轮提前丢失 developer 增量: %d", step, len(req.HistoryUpdates))
+			}
 			lastReq = req
 		}
 		if len(lastReq.HistoryUpdates) != 0 || !strings.Contains(lastReq.SystemPrompt, "para-0-v17") {
 			t.Fatalf("expected hard cap reset at 17th update, got updates=%d sys=%q", len(lastReq.HistoryUpdates), lastReq.SystemPrompt)
+		}
+		large := strings.Repeat("x", 32<<10)
+		req := &codec.NeutralRequest{SystemPrompt: large, Messages: msgs, Tools: planTools}
+		cache.Apply(req, opts)
+		if len(req.HistoryUpdates) != 0 || !strings.HasPrefix(req.SystemPrompt, large) {
+			t.Fatal("超过 32 KiB 的 developer 增量未重建系统提示")
 		}
 	})
 }
