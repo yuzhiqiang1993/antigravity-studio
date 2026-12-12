@@ -3,6 +3,7 @@ import type { AccountInfo, HostDetailedStatus } from '../../../types';
 import { StudioApi } from '../../../ipc/bindings';
 import { useAccountStore } from '../../../stores/useAccountStore';
 import { useConfigStore } from '../../../stores/useConfigStore';
+import { useQuotaRefreshSettings } from './useQuotaRefreshSettings';
 import { usePrivacyStore } from '../../../stores/usePrivacyStore';
 import { useAccountViewStore } from '../../../stores/useAccountViewStore';
 import { useTranslation } from '../../../i18n';
@@ -81,9 +82,7 @@ export function useAccountsView() {
   const checkingAvailabilityAccountIds = useAccountStore((state) => state.checkingAvailabilityAccountIds);
   const isRefreshingAll = useAccountStore((state) => state.isRefreshingAll);
   const quotaRefreshStates = useAccountStore((state) => state.quotaRefreshStates);
-  const quotaAutoRefreshEnabled = useConfigStore((state) => state.config?.quota_auto_refresh_enabled ?? true);
-  const quotaActiveIntervalSeconds = useConfigStore((state) => state.config?.quota_active_interval_seconds ?? 60);
-  const quotaBackgroundIntervalSeconds = useConfigStore((state) => state.config?.quota_background_interval_seconds ?? 1800);
+  const { quotaAutoRefreshEnabled, quotaActiveIntervalSeconds, quotaBackgroundIntervalSeconds } = useQuotaRefreshSettings();
   return {
     isDebugMode, isDark, t, accounts, suppressedHostSyncEmails, quotaAutoRefreshEnabled,
     quotaActiveIntervalSeconds, quotaBackgroundIntervalSeconds, quotas, modelTab, language, customTags,
