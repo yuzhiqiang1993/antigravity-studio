@@ -15,8 +15,6 @@ import { useUsageStore } from '../../stores/useUsageStore';
 import { UsageToolbar } from './components/UsageToolbar';
 import { useUsageQuery } from './hooks/useUsageQuery';
 
-export { preloadDefaultUsageStats } from './hooks/useUsageQuery';
-
 export const UsageScreen: React.FC = () => {
   const { language } = useTranslation();
   const isEnglish = language === 'en-US';
