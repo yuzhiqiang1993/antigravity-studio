@@ -218,7 +218,7 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = (props) => {
         }
       />
 
-      <StudioGlassSurface className="w-full shrink-0 rounded-2xl border px-4 py-2" variant="card">
+      <StudioGlassSurface className="w-full shrink-0 rounded-2xl border px-4 py-2">
         <SegmentedTab
           items={tabItems}
           selectedId={selectedTabId}

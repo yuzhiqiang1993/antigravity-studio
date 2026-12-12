@@ -54,11 +54,6 @@ import type {
 /** 账号列表模型族视图 Tab */
 export type AccountModelTab = 'GEMINI' | 'CLAUDE';
 
-export const AccountModelTab = {
-  GEMINI: 'GEMINI' as AccountModelTab,
-  CLAUDE: 'CLAUDE' as AccountModelTab,
-};
-
 export function modelTabFamilyKey(tab: AccountModelTab): 'gemini' | 'claude' {
   return tab === 'GEMINI' ? 'gemini' : 'claude';
 }

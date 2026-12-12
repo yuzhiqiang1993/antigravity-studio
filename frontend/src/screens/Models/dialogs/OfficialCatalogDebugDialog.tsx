@@ -13,7 +13,6 @@ export interface DebugJsonDialogProps {
   onCopy: () => void;
   /** 复制成功反馈（由调用方控制短暂提示） */
   copied?: boolean;
-  className?: string;
 }
 
 /**

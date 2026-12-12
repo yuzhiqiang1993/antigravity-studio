@@ -473,7 +473,7 @@ function ViewControls({ filter, stats, setFilter, density, onDensityChange, list
  * 2. 下行（统计与视图交互）：全部/异常状态切片 + 耗时/速率/缓存摘要条 + 精简/完整 & 按会话/流水切换
  */
 export const ActivityMasterHeader: React.FC<ActivityMasterHeaderProps> = (props) => (
-  <StudioGlassSurface variant="card" className="flex min-w-0 flex-col overflow-visible select-none shrink-0">
+  <StudioGlassSurface className="flex min-w-0 flex-col overflow-visible select-none shrink-0">
     {/* 1. 上行：时间范围分段器 + 紧凑搜索框 + 筛选与数据流操作 */}
     <div className="flex flex-wrap items-center gap-2.5 px-3.5 py-2.5">
       <TimeRangeControl {...props} />

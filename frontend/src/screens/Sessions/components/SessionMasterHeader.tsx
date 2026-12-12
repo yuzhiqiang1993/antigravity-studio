@@ -58,7 +58,7 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
   const isGrouped = state.currentFilter.groupByPath;
 
   return (
-    <StudioGlassSurface variant="card" className="@container flex flex-col overflow-visible select-none">
+    <StudioGlassSurface className="@container flex flex-col overflow-visible select-none">
       {/* 1. 第一行：检索、工作区、排序、视图组织、批量、刷新组合控件（统一 32px，宽度恒定不跳动） */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5">
         {/* 左侧控制组：搜索框 + 规范工程选择器 */}
