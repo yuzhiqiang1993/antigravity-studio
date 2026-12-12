@@ -15,17 +15,14 @@ import { HOST_ICON_SRC, type HostKey } from '../../../domain/topology/types';
 import { getHostMeta } from '../../../domain/topology/hostMeta';
 import type { HostTraffic } from '../../../domain/topology/hostTraffic';
 import type { TopologyMotionScheduler } from './TopologyCardMotion';
+import type { HostChannelActionHandlers } from './HostChannelActions';
 import { HostChannelBayItem } from './HostChannelBayItem';
 import { HostUpdateBadge } from './HostUpdateBadge';
 import { IdleHostDrawer } from './IdleHostDrawer';
 
-export interface HostChannelControls {
+export interface HostChannelControls extends HostChannelActionHandlers {
   operatingHost?: string | null;
   refreshingHost?: string | null;
-  onToggleProxy: (hostKey: HostKey, currentActive: boolean) => void;
-  onControlHost: (hostKey: HostKey, action: string) => void;
-  onRefreshHost: (hostKey: HostKey) => void;
-  onConfigurePath?: (hostKey: HostKey) => void;
   onClearLocalApiKey?: (hostKey: HostKey) => void;
 }
 
