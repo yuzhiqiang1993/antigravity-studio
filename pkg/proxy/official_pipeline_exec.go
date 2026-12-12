@@ -94,7 +94,7 @@ func (p *officialPipeline) completeProjectResolveAttempt(code int, kind string) 
 		return
 	}
 	if p.r.Context().Err() != nil {
-		code, kind = 499, "client_cancelled"
+		code, kind = model.StatusClientClosedRequest, model.RelayFailureClientCancelled
 	}
 	p.finalAttempt.Complete(&model.RelayResult{
 		StatusCode:  code,
@@ -123,21 +123,21 @@ func (p *officialPipeline) handleRelayedProjectResolveFailure(attempt int, err e
 			errMsg := httpErr.Body
 			_ = p.server.accountStore.MarkAccountStatus(p.finalAccount.ID, model.AccountStatusError, &errMsg)
 		}
-		p.completeProjectResolveAttempt(http.StatusForbidden, "account_unavailable")
+		p.completeProjectResolveAttempt(http.StatusForbidden, model.RelayFailureAccountUnavailable)
 		if p.accountUnavailableFailovers >= maxAccountUnavailableFailovers {
 			return abort()
 		}
 	case isForbidden:
 		kind := ""
 		if httpErr.InsufficientScope {
-			kind = "insufficient_scope"
+			kind = model.RelayFailureInsufficientScope
 		}
 		p.completeProjectResolveAttempt(http.StatusForbidden, kind)
 		return abort()
 	case hasHTTP && httpErr.StatusCode >= 500 && httpErr.StatusCode < 600:
 		p.completeProjectResolveAttempt(httpErr.StatusCode, "")
 	case errors.Is(resolveErr, network.ErrCloudCodeProjectTransport):
-		p.completeProjectResolveAttempt(http.StatusBadGateway, "upstream_transport")
+		p.completeProjectResolveAttempt(http.StatusBadGateway, model.RelayFailureUpstreamTransport)
 	default:
 		// project 查询的其他 HTTP/格式/缺项目错误仍可换号，但不是生成模型的额度或网络反馈。
 		p.finalAttempt.Cancel()
@@ -212,7 +212,7 @@ func (p *officialPipeline) executeRetryLoop() (upstreamResp *http.Response, abor
 		}
 		p.lastInspection = inspectRelayResponse(resp)
 		if p.r.Context().Err() == nil && resp.StatusCode != http.StatusForbidden &&
-			p.lastInspection.FailureKind != "account_unavailable" && p.handlePayloadSanitizeRetry(attempt, resp) {
+			p.lastInspection.FailureKind != model.RelayFailureAccountUnavailable && p.handlePayloadSanitizeRetry(attempt, resp) {
 			_ = resp.Body.Close()
 			continue
 		}
@@ -225,8 +225,8 @@ func (p *officialPipeline) executeRetryLoop() (upstreamResp *http.Response, abor
 			}
 		}
 
-		if p.lastInspection.FailureKind == "context_overflow" || p.lastInspection.FailureKind == "client_cancelled" {
-			if p.lastInspection.FailureKind == "context_overflow" {
+		if p.lastInspection.FailureKind == model.RelayFailureContextOverflow || p.lastInspection.FailureKind == model.RelayFailureClientCancelled {
+			if p.lastInspection.FailureKind == model.RelayFailureContextOverflow {
 				log.Printf("[ProxyServer] 上游返回上下文超限 (status=%d, limit=%d tokens)，禁止故障转移并直接返回客户端",
 					resp.StatusCode, p.lastInspection.ContextLimit)
 			}
@@ -301,7 +301,7 @@ func (p *officialPipeline) handlePostResponseRetry(attempt int, resp *http.Respo
 		return false
 	}
 	// 单号明确不可用（封禁/停用/ToS）：最多允许 1 次兜底切换绕开旧死号；若切换后再次命中 403/封禁则立即双命中熔断。
-	if p.lastInspection.FailureKind == "account_unavailable" {
+	if p.lastInspection.FailureKind == model.RelayFailureAccountUnavailable {
 		if p.isAiChat && p.relayEnabled && p.finalAccount != nil && p.accountUnavailableFailovers < maxAccountUnavailableFailovers && p.tryFailoverNextAccount() {
 			p.accountUnavailableFailovers++
 			return true
@@ -312,10 +312,10 @@ func (p *officialPipeline) handlePostResponseRetry(attempt int, resp *http.Respo
 	if p.lastInspection.stopRetry {
 		return false
 	}
-	if p.lastInspection.FailureKind == "location_unsupported" {
+	if p.lastInspection.FailureKind == model.RelayFailureLocationUnsupported {
 		return p.isAiChat && p.relayEnabled && p.finalAccount != nil && p.tryFailoverNextAccount()
 	}
-	if p.lastInspection.FailureKind == "model_unsupported" {
+	if p.lastInspection.FailureKind == model.RelayFailureModelUnsupported {
 		return p.isAiChat && p.relayEnabled && p.finalAccount != nil && p.tryFailoverNextAccount(true)
 	}
 	if resp.StatusCode == http.StatusUnauthorized {
@@ -362,16 +362,16 @@ func (p *officialPipeline) handleAttemptTransportError(attempt int, resp *http.R
 	if resp != nil && resp.Body != nil {
 		_ = resp.Body.Close()
 	}
-	code, kind := http.StatusBadGateway, "upstream_transport"
+	code, kind := http.StatusBadGateway, model.RelayFailureUpstreamTransport
 	if p.r.Context().Err() != nil {
-		code, kind = 499, "client_cancelled"
+		code, kind = model.StatusClientClosedRequest, model.RelayFailureClientCancelled
 	}
 	p.finalAttempt.Complete(&model.RelayResult{
 		StatusCode:  code,
 		DurationMs:  time.Since(p.attemptStart).Milliseconds(),
 		FailureKind: kind,
 	})
-	if kind == "upstream_transport" {
+	if kind == model.RelayFailureUpstreamTransport {
 		p.markCurrentAccountBreakerPenalized()
 	}
 	p.lastErr = doErr
@@ -429,12 +429,12 @@ func (p *officialPipeline) recordAttemptErrorFeedback(resp *http.Response) {
 	}
 	s := p.server
 	inspection := p.lastInspection
-	if p.r.Context().Err() != nil || resp.StatusCode == 499 {
-		inspection.FailureKind = "client_cancelled"
+	if p.r.Context().Err() != nil || resp.StatusCode == model.StatusClientClosedRequest {
+		inspection.FailureKind = model.RelayFailureClientCancelled
 	}
 	p.lastInspection = inspection
 	if p.finalAttempt != nil {
-		if inspection.FailureKind == "rate_limited" && inspection.RetryAfterMs > 0 {
+		if inspection.FailureKind == model.RelayFailureRateLimited && inspection.RetryAfterMs > 0 {
 			p.finalAttempt.SetRetryAfter(time.Duration(inspection.RetryAfterMs) * time.Millisecond)
 		}
 		p.finalAttempt.Complete(&model.RelayResult{
@@ -446,7 +446,7 @@ func (p *officialPipeline) recordAttemptErrorFeedback(resp *http.Response) {
 			p.markCurrentAccountBreakerPenalized()
 		}
 	}
-	if inspection.FailureKind == "account_unavailable" && p.finalAccount != nil && s.accountStore != nil {
+	if inspection.FailureKind == model.RelayFailureAccountUnavailable && p.finalAccount != nil && s.accountStore != nil {
 		errMsg := inspection.Message
 		if model.IsAccountSuspendedMessage(inspection.RawBody) {
 			errMsg = inspection.RawBody
@@ -457,11 +457,11 @@ func (p *officialPipeline) recordAttemptErrorFeedback(resp *http.Response) {
 		_ = s.accountStore.MarkAccountStatus(p.finalAccount.ID, model.AccountStatusError, &errMsg)
 	}
 	if p.isAiChat && resp.StatusCode == http.StatusTooManyRequests && p.finalAccount != nil &&
-		inspection.FailureKind != "context_overflow" && inspection.FailureKind != "client_cancelled" &&
-		inspection.FailureKind != "server_overloaded" {
+		inspection.FailureKind != model.RelayFailureContextOverflow && inspection.FailureKind != model.RelayFailureClientCancelled &&
+		inspection.FailureKind != model.RelayFailureServerOverloaded {
 		s.triggerQuotaRefreshOn429(p.finalAccount.ID, p.modelID, p.attemptStart)
 	}
-	if inspection.FailureKind == "location_unsupported" && network.UsesGlobalOutboundRoute(p.finalAccount) {
+	if inspection.FailureKind == model.RelayFailureLocationUnsupported && network.UsesGlobalOutboundRoute(p.finalAccount) {
 		msg := strings.TrimSpace(inspection.Message)
 		if msg == "" {
 			msg = "当前代理节点所在地区不支持 Antigravity 服务"
@@ -475,10 +475,10 @@ func (p *officialPipeline) recordAttemptErrorFeedback(resp *http.Response) {
 		})
 	}
 	if p.isAiChat && p.finalAccount != nil &&
-		inspection.FailureKind != "account_unavailable" &&
-		inspection.FailureKind != "location_unsupported" &&
-		inspection.FailureKind != "insufficient_scope" &&
-		(inspection.FailureKind == "model_unsupported" || resp.StatusCode == http.StatusForbidden) {
+		inspection.FailureKind != model.RelayFailureAccountUnavailable &&
+		inspection.FailureKind != model.RelayFailureLocationUnsupported &&
+		inspection.FailureKind != model.RelayFailureInsufficientScope &&
+		(inspection.FailureKind == model.RelayFailureModelUnsupported || resp.StatusCode == http.StatusForbidden) {
 		s.emitQuotaRefresh(p.finalAccount.ID, p.attemptStart)
 	}
 }

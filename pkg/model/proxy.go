@@ -174,6 +174,22 @@ type AccountSelectionDecision struct {
 	Reservation     *RelayReservation        `json:"-"`
 }
 
+// RelayResult 的失败分类与非标准取消状态。分类依赖明确证据，不能只按 HTTP 状态推断。
+const (
+	StatusClientClosedRequest       = 499
+	RelayFailureClientCancelled     = "client_cancelled"
+	RelayFailureUpstreamTransport   = "upstream_transport"
+	RelayFailureDownstreamError     = "downstream_error"
+	RelayFailureAccountUnavailable  = "account_unavailable"
+	RelayFailureInsufficientScope   = "insufficient_scope"
+	RelayFailureLocationUnsupported = "location_unsupported"
+	RelayFailureModelUnsupported    = "model_unsupported"
+	RelayFailureContextOverflow     = "context_overflow"
+	RelayFailureRateLimited         = "rate_limited"
+	RelayFailureQuotaExhausted      = "quota_exhausted"
+	RelayFailureServerOverloaded    = "server_overloaded"
+)
+
 // RelayResult 中继执行结果回调
 type RelayResult struct {
 	AccountID  string `json:"account_id"`

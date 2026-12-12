@@ -46,7 +46,7 @@ func (p *officialPipeline) writeNoUpstreamResponse() {
 
 func (p *officialPipeline) abortBeforeDelivery(statusCode int, msg, errorSource string) {
 	if p.r.Context().Err() != nil {
-		statusCode, msg, errorSource = 499, "客户端取消了请求", "REQUEST_CANCELLED"
+		statusCode, msg, errorSource = model.StatusClientClosedRequest, "客户端取消了请求", "REQUEST_CANCELLED"
 	}
 	p.attribution.StatusCode = statusCode
 	http.Error(p.w, msg, statusCode)
@@ -77,15 +77,15 @@ func (p *officialPipeline) deliverAndRecord(upstreamResp *http.Response) {
 	}
 	if p.isAiChat && upstreamResp.StatusCode == http.StatusTooManyRequests && p.finalAccount != nil {
 		switch p.lastInspection.FailureKind {
-		case "quota_exhausted":
+		case model.RelayFailureQuotaExhausted:
 			log.Printf("[ProxyServer] 账号 %s 遭遇 429 配额耗尽 (quota_exhausted)", p.finalAccount.Profile.Email)
-		case "rate_limited":
+		case model.RelayFailureRateLimited:
 			if p.lastInspection.RetryAfterMs > 0 {
 				log.Printf("[ProxyServer] 账号 %s 遭遇 429 短时限流 (rate_limited, retry_after=%dms)，已触发冷却", p.finalAccount.Profile.Email, p.lastInspection.RetryAfterMs)
 			} else {
 				log.Printf("[ProxyServer] 账号 %s 遭遇 429 短时限流 (rate_limited)，已触发冷却", p.finalAccount.Profile.Email)
 			}
-		case "context_overflow":
+		case model.RelayFailureContextOverflow:
 			// 上下文超限由请求体触发，不记录限流冷却日志
 		default:
 			log.Printf("[ProxyServer] 账号 %s 遭遇 429 限流，已标记冷却", p.finalAccount.Profile.Email)
@@ -140,21 +140,21 @@ func (p *officialPipeline) settleDelivery(statusCode int, responseBody *response
 	s := p.server
 	duration := time.Since(p.start).Milliseconds()
 	terminalFailureKind := p.lastInspection.FailureKind
-	if p.r.Context().Err() != nil || statusCode == 499 {
+	if p.r.Context().Err() != nil || statusCode == model.StatusClientClosedRequest {
 		// 下游可能已经收到响应头；仅修正日志、在途状态和结算，不重写 HTTP 响应。
-		statusCode, p.attribution.StatusCode = 499, 499
+		statusCode, p.attribution.StatusCode = model.StatusClientClosedRequest, model.StatusClientClosedRequest
 		p.terminalPhase = model.PhaseCancelled
-		terminalFailureKind = "client_cancelled"
+		terminalFailureKind = model.RelayFailureClientCancelled
 	} else if p.responseErr != nil {
 		if responseBody.errorSource(p.responseErr) == "UPSTREAM_TRANSPORT" {
-			terminalFailureKind = "upstream_transport"
+			terminalFailureKind = model.RelayFailureUpstreamTransport
 			if p.isAiChat {
 				evictClientIdleConnections(s.generationHTTPClient(p.finalAccount))
 			} else {
 				evictClientIdleConnections(s.apiHTTPClient(p.finalAccount))
 			}
 		} else {
-			terminalFailureKind = "downstream_error"
+			terminalFailureKind = model.RelayFailureDownstreamError
 		}
 	}
 
@@ -238,19 +238,19 @@ func (p *officialPipeline) deliveryError(statusCode int, errorCapture *officialE
 		if errorCapture != nil && p.r.Context().Err() == nil {
 			if summary := errorCapture.message(); summary != "" {
 				errMsg = summary
-			} else if p.lastInspection.FailureKind == "context_overflow" {
+			} else if p.lastInspection.FailureKind == model.RelayFailureContextOverflow {
 				if p.lastInspection.ContextLimit > 0 {
 					errMsg = fmt.Sprintf("请求上下文长度超出模型限制 (%d tokens)", p.lastInspection.ContextLimit)
 				} else {
 					errMsg = "请求上下文长度超出模型限制"
 				}
-			} else if p.lastInspection.FailureKind == "quota_exhausted" {
+			} else if p.lastInspection.FailureKind == model.RelayFailureQuotaExhausted {
 				errMsg = "当前账号配额已耗尽 (quota_exhausted)"
-			} else if p.lastInspection.FailureKind == "rate_limited" {
+			} else if p.lastInspection.FailureKind == model.RelayFailureRateLimited {
 				errMsg = "上游触发短时限流 (rate_limited)"
-			} else if p.lastInspection.FailureKind == "server_overloaded" {
+			} else if p.lastInspection.FailureKind == model.RelayFailureServerOverloaded {
 				errMsg = "上游模型算力暂时不足 (server_overloaded)"
-			} else if p.lastInspection.FailureKind == "model_unsupported" {
+			} else if p.lastInspection.FailureKind == model.RelayFailureModelUnsupported {
 				errMsg = "当前账号暂不支持所选模型或思考档位 (model_unsupported)"
 			}
 		}
