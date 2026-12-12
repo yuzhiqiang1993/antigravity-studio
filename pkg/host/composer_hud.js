@@ -3050,49 +3050,7 @@
     var activeSub = Math.max(0, numVal(opts.activeSubagentCount, 0));
     var hostRunning = Boolean(opts.hostRunning);
     var subLiveText = activeSub === 1 ? tHud("subagentRunning") : tHud("subagentParallel", { count: activeSub });
-    if (!opts.hasPerf) {
-      if (activeSub > 0) {
-        return {
-          showChip: true,
-          idle: false,
-          isSubagentLive: true,
-          isHostLive: false,
-          topText: subLiveText,
-          popBadge: subLiveText,
-          title: tHud("subagentLiveTitle", { label: subLiveText }),
-          routeFallback: srcLabel || subLiveText
-        };
-      }
-      if (hostRunning) {
-        var runText = tHud("running");
-        return {
-          showChip: true,
-          idle: false,
-          isSubagentLive: false,
-          isHostLive: true,
-          topText: runText,
-          popBadge: runText,
-          title: srcLabel ? tHud("runningFrom", { src: srcLabel }) : tHud("runningFallback"),
-          routeFallback: srcLabel || runText
-        };
-      }
-      if (!opts.hasCtx || opts.rootSrcKind === "empty") {
-        var emptyLabel = srcLabel || tHud("newChat");
-        return { showChip: true, idle: false, isSubagentLive: false, isHostLive: false, topText: emptyLabel, popBadge: emptyLabel, title: "", routeFallback: emptyLabel };
-      }
-      var idleText = tHud("idle");
-      return {
-        showChip: true,
-        idle: true,
-        isSubagentLive: false,
-        isHostLive: false,
-        topText: idleText,
-        popBadge: srcLabel || idleText,
-        title: srcLabel ? tHud("idleFrom", { src: srcLabel }) : idleText,
-        routeFallback: srcLabel || idleText
-      };
-    }
-    if (status === "streaming") {
+    if (opts.hasPerf && status === "streaming") {
       var liveLabel = opts.actionLabel || (srcLabel && !SOURCE_ORIGIN_LABELS[srcLabel] ? srcLabel : tHud("replying"));
       return {
         showChip: true,
@@ -3105,7 +3063,7 @@
         routeFallback: liveLabel
       };
     }
-    var alertLabel = resolveTopAlertLabel(status);
+    var alertLabel = opts.hasPerf && resolveTopAlertLabel(status);
     if (alertLabel) {
       var baseTitle = opts.errHint || alertLabel;
       if (RECOVERABLE_ALERT_STATUSES[status] && opts.hasCtx) {
@@ -3147,6 +3105,10 @@
         routeFallback: srcLabel || runLabel
       };
     }
+    if (!opts.hasPerf && (!opts.hasCtx || opts.rootSrcKind === "empty")) {
+      var emptyLabel = srcLabel || tHud("newChat");
+      return { showChip: true, idle: false, isSubagentLive: false, isHostLive: false, topText: emptyLabel, popBadge: emptyLabel, title: "", routeFallback: emptyLabel };
+    }
     var idleFallback = tHud("idle");
     return {
       showChip: true,
@@ -3155,7 +3117,7 @@
       isHostLive: false,
       topText: idleFallback,
       popBadge: srcLabel || idleFallback,
-      title: opts.errHint || (srcLabel ? tHud("idleFrom", { src: srcLabel }) : idleFallback),
+      title: (opts.hasPerf && opts.errHint) || (srcLabel ? tHud("idleFrom", { src: srcLabel }) : idleFallback),
       routeFallback: srcLabel || idleFallback
     };
   }
