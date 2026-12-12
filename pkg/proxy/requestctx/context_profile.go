@@ -90,8 +90,9 @@ func resolveConfiguredBYOKProfile(
 	if cfg == nil {
 		return ModelContextProfile{}, nil, false
 	}
-	bindingByID := make(map[string]model.ProviderModelBinding, len(cfg.ProviderModelBindings))
-	for _, b := range cfg.ProviderModelBindings {
+	bindingByID := make(map[string]*model.ProviderModelBinding, len(cfg.ProviderModelBindings))
+	for i := range cfg.ProviderModelBindings {
+		b := &cfg.ProviderModelBindings[i]
 		if b.BindingID != "" {
 			bindingByID[b.BindingID] = b
 		}
@@ -100,19 +101,17 @@ func resolveConfiguredBYOKProfile(
 	var fallbackOfficialBinding *model.ProviderModelBinding
 	matchedBYOK := false
 	for _, c := range validCandidates {
+		matches := contextCandidateMatcher(c)
 		for i := range cfg.ModelRouteVariants {
 			v := &cfg.ModelRouteVariants[i]
-			if !variantMatchesCandidate(c, v) {
+			if !matches(v.VariantID, v.RuntimeModelID, v.CatalogModelID, v.DisplayName) && !matches(model.AcceptedIDs(*v)...) {
 				continue
 			}
 			var boundPtr *model.ProviderModelBinding
 			bindingID := ""
 			if v.BindingID != nil {
 				bindingID = *v.BindingID
-				if b, ok := bindingByID[bindingID]; ok {
-					bCopy := b
-					boundPtr = &bCopy
-				}
+				boundPtr = bindingByID[bindingID]
 			}
 			isOfficial := strings.EqualFold(v.VariantID, "official") || (boundPtr != nil && strings.EqualFold(boundPtr.Source, "official"))
 			if !isOfficial {
@@ -127,32 +126,20 @@ func resolveConfiguredBYOKProfile(
 
 		for i := range cfg.ProviderModelBindings {
 			b := &cfg.ProviderModelBindings[i]
-			if matchesCandidate(c, b.BindingID) || matchesCandidate(c, b.ProviderModelID) || (b.CanonicalModelID != nil && matchesCandidate(c, *b.CanonicalModelID)) || matchesCandidate(c, b.DisplayName) {
-				if !strings.EqualFold(b.Source, "official") {
-					matchedBYOK = true
-					if profile := resolveBYOKCompressionProfile(cfg, nil, b, "", b.BindingID); profile.WorkingLimit > 0 {
-						return profile, nil, true
-					}
-				} else if fallbackOfficialBinding == nil && tokenLimitsContextWindow(b.TokenLimits) > 0 {
-					bCopy := *b
-					fallbackOfficialBinding = &bCopy
+			if !matches(b.BindingID, b.ProviderModelID, b.DisplayName) && (b.CanonicalModelID == nil || !matches(*b.CanonicalModelID)) {
+				continue
+			}
+			if !strings.EqualFold(b.Source, "official") {
+				matchedBYOK = true
+				if profile := resolveBYOKCompressionProfile(cfg, nil, b, "", b.BindingID); profile.WorkingLimit > 0 {
+					return profile, nil, true
 				}
+			} else if fallbackOfficialBinding == nil && tokenLimitsContextWindow(b.TokenLimits) > 0 {
+				fallbackOfficialBinding = b
 			}
 		}
 	}
 	return ModelContextProfile{}, fallbackOfficialBinding, matchedBYOK
-}
-
-func variantMatchesCandidate(c string, v *model.ModelRouteVariant) bool {
-	for _, acc := range model.AcceptedIDs(*v) {
-		if matchesCandidate(c, acc) {
-			return true
-		}
-	}
-	return matchesCandidate(c, v.VariantID) ||
-		matchesCandidate(c, v.RuntimeModelID) ||
-		matchesCandidate(c, v.CatalogModelID) ||
-		matchesCandidate(c, v.DisplayName)
 }
 
 func resolveExplicitBYOKRouteProfile(cfg *model.AppConfig, route BYOKRouteRef) ModelContextProfile {
@@ -162,8 +149,7 @@ func resolveExplicitBYOKRouteProfile(cfg *model.AppConfig, route BYOKRouteRef) M
 		if variant == nil && strings.TrimSpace(route.VariantID) != "" {
 			for i := range cfg.ModelRouteVariants {
 				if strings.EqualFold(cfg.ModelRouteVariants[i].VariantID, strings.TrimSpace(route.VariantID)) {
-					vCopy := cfg.ModelRouteVariants[i]
-					variant = &vCopy
+					variant = &cfg.ModelRouteVariants[i]
 					break
 				}
 			}
@@ -171,8 +157,7 @@ func resolveExplicitBYOKRouteProfile(cfg *model.AppConfig, route BYOKRouteRef) M
 		if binding == nil && strings.TrimSpace(route.BindingID) != "" {
 			for i := range cfg.ProviderModelBindings {
 				if strings.EqualFold(cfg.ProviderModelBindings[i].BindingID, strings.TrimSpace(route.BindingID)) {
-					bCopy := cfg.ProviderModelBindings[i]
-					binding = &bCopy
+					binding = &cfg.ProviderModelBindings[i]
 					break
 				}
 			}
@@ -339,7 +324,7 @@ func findOfficialCompressionAssignment(cfg *model.AppConfig, ids ...string) *mod
 	return nil
 }
 
-func officialCatalogContextLimit(m model.OfficialCatalogModel) int64 {
+func officialCatalogContextLimit(m *model.OfficialCatalogModel) int64 {
 	if m.ContextWindow != nil && *m.ContextWindow > 0 {
 		return *m.ContextWindow
 	}
@@ -375,30 +360,42 @@ func ResolveModelContextWindow(modelID string) int64 {
 	return ResolveModelContextLimit([]string{modelID}, nil, nil)
 }
 
-func matchesCandidate(candidate, target string) bool {
-	cNorm := strings.ToLower(model.NormalizeModelID(candidate))
-	cStripped := strings.ToLower(model.StripContextWindowSuffix(model.NormalizeModelID(candidate)))
-	t := strings.TrimSpace(target)
-	if t == "" {
+// 同一候选会与目录中多个身份字段比较，只计算一次完整 ID 和去掉上下文窗口标记的 ID。
+func contextCandidateMatcher(candidate string) func(...string) bool {
+	normalized := model.NormalizeModelID(candidate)
+	full := strings.ToLower(normalized)
+	base := strings.ToLower(model.StripContextWindowSuffix(normalized))
+	return func(targets ...string) bool {
+		for _, target := range targets {
+			if strings.TrimSpace(target) == "" {
+				continue
+			}
+			id := model.NormalizeModelID(target)
+			if name := strings.ToLower(id); name == full || name == base {
+				return true
+			}
+			if stripped := model.StripContextWindowSuffix(id); stripped != id {
+				if name := strings.ToLower(stripped); name == full || name == base {
+					return true
+				}
+			}
+		}
 		return false
 	}
-	tNorm := strings.ToLower(model.NormalizeModelID(t))
-	tStripped := strings.ToLower(model.StripContextWindowSuffix(model.NormalizeModelID(t)))
-	return cNorm == tNorm || cNorm == tStripped || cStripped == tNorm || cStripped == tStripped
 }
 
 func resolveOfficialCandidateProfile(cfg *model.AppConfig, visibleModels, identityModels []model.OfficialCatalogModel, validCandidates []string, fallbackOfficialBinding *model.ProviderModelBinding) ModelContextProfile {
-	if len(visibleModels) > 0 || len(identityModels) > 0 {
-		for _, models := range [][]model.OfficialCatalogModel{visibleModels, identityModels} {
-			for _, c := range validCandidates {
-				for _, m := range models {
-					if matchesCandidate(c, m.CatalogModelID) || matchesCandidate(c, m.RuntimeModelID) || matchesCandidate(c, m.ProviderModelID) ||
-						matchesCandidate(c, m.CanonicalModelID) || matchesCandidate(c, m.BaseModelID) || matchesCandidate(c, m.DisplayName) {
-						if physical := officialCatalogContextLimit(m); physical > 0 {
-							mCopy := m
-							return resolveOfficialProfile(cfg, physical, m.OutputTokenLimit, &mCopy, validCandidates)
-						}
-					}
+	for _, models := range [][]model.OfficialCatalogModel{visibleModels, identityModels} {
+		if len(models) == 0 {
+			continue
+		}
+		for _, c := range validCandidates {
+			matches := contextCandidateMatcher(c)
+			for i := range models {
+				m := &models[i]
+				physical := officialCatalogContextLimit(m)
+				if physical > 0 && matches(m.CatalogModelID, m.RuntimeModelID, m.ProviderModelID, m.CanonicalModelID, m.BaseModelID, m.DisplayName) {
+					return resolveOfficialProfile(cfg, physical, m.OutputTokenLimit, m, validCandidates)
 				}
 			}
 		}

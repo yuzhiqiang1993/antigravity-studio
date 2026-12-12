@@ -162,7 +162,10 @@ var contextWindowSuffixRegex = regexp.MustCompile(`(?i)\[\s*\d+(?:\.\d+)?[kmgt]?
 //
 // 例："gpt-4o[128k]" -> "gpt-4o"；"claude[1m]" -> "claude"。
 func StripContextWindowSuffix(modelID string) string {
-	return strings.TrimSpace(contextWindowSuffixRegex.ReplaceAllString(modelID, ""))
+	if strings.Contains(modelID, "[") {
+		modelID = contextWindowSuffixRegex.ReplaceAllString(modelID, "")
+	}
+	return strings.TrimSpace(modelID)
 }
 
 // AcceptedIDs 返回变体可被请求命中的全部 ID 形式。
