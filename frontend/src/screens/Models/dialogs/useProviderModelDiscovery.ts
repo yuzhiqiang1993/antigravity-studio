@@ -3,6 +3,7 @@ import { isMissingTokenLimit, MAX_AUTO_SELECTED_MODELS } from '../../../domain/m
 import { StudioApi } from '../../../ipc/bindings';
 import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
+import type { I18nDictionary } from '../../../i18n';
 import { fillTemplate } from '../../../i18n/interpolate';
 import {
   createManualCatalogConfigs,
@@ -24,7 +25,7 @@ interface DiscoveryParams {
   buildDraftProvider: (target?: 'models' | 'generate') => Provider;
   markDirty: () => void;
   setCurrentStep: (step: ProviderEditStep) => void;
-  selectionHintTemplate: string;
+  s: I18nDictionary;
   onViewModelCatalog?: (rawBody: string) => void;
 }
 
@@ -61,7 +62,7 @@ function useCatalogSelectionDraft(params: DiscoveryParams) {
 function useFetchCatalogModels(params: DiscoveryParams, draft: ReturnType<typeof useCatalogSelectionDraft>) {
   const {
     initialModels, baseUrl, protocol, buildDraftProvider, markDirty, setCurrentStep,
-    selectionHintTemplate,
+    s,
   } = params;
   const {
     fetchedModelConfigs, setFetchedModelConfigs, selectedModelIds, setSelectedModelIds,
@@ -79,7 +80,7 @@ function useFetchCatalogModels(params: DiscoveryParams, draft: ReturnType<typeof
 
   const handleFetchModels = useCallback(async () => {
     if (!baseUrl.trim()) {
-      setFetchError('请输入基础接口地址 (Base URL)');
+      setFetchError(s.providerBaseUrlRequired);
       return;
     }
     setIsFetching(true);
@@ -88,16 +89,17 @@ function useFetchCatalogModels(params: DiscoveryParams, draft: ReturnType<typeof
       const tempProvider = buildDraftProvider('models');
       const result = await StudioApi.fetchProviderModels(tempProvider);
       if (result?.error_message) {
-        setFetchError(
-          `${result.error_message}${result.endpoint ? `（${result.endpoint}）` : ''}` +
-            (result.error_hint ? ` — ${result.error_hint}` : '')
-        );
+        const message = result.endpoint
+          ? fillTemplate(s.providerCatalogEndpointError, { error: result.error_message, endpoint: result.endpoint })
+          : result.error_message;
+        setFetchError(result.error_hint ? `${message} — ${result.error_hint}` : message);
         return;
       }
 
       const discovered = (result?.models || []).filter((item) => item.id);
       if (discovered.length === 0) {
-        setFetchError('上游未返回任何模型，可点击「跳过」手动添加');
+        const action = initialModels.length > 0 ? s.providerStepManageExistingModels : s.providerSkipFetchManualAdd;
+        setFetchError(fillTemplate(s.providerCatalogEmpty, { action }));
         return;
       }
 
@@ -116,19 +118,15 @@ function useFetchCatalogModels(params: DiscoveryParams, draft: ReturnType<typeof
         setSelectedModelIds(needsManualSelection ? [] : discovered.map((item) => item.id));
       }
       if (needsManualSelection) {
-        notify.info(
-          fillTemplate(selectionHintTemplate, { total: discovered.length })
-        );
+        notify.info(fillTemplate(s.providerModelSelectionHint, { total: discovered.length }));
       } else {
-        notify.success(
-          `已从上游拉取 ${discovered.length} 个模型` +
-            (preservedCount > 0 ? `，保留 ${preservedCount} 个本地模型` : '')
-        );
+        const template = preservedCount > 0 ? s.providerCatalogMerged : s.providerCatalogFetched;
+        notify.success(fillTemplate(template, { count: discovered.length, kept: preservedCount }));
       }
       markDirty();
       setCurrentStep('SELECT_MODELS');
     } catch (err: unknown) {
-      setFetchError(readErrorMessage(err) || '拉取模型失败，请检查网络或地址');
+      setFetchError(readErrorMessage(err) || s.providerCatalogFetchFailed);
     } finally {
       setIsFetching(false);
     }
@@ -136,9 +134,10 @@ function useFetchCatalogModels(params: DiscoveryParams, draft: ReturnType<typeof
     baseUrl,
     buildDraftProvider,
     fetchedModelConfigs,
+    initialModels.length,
     protocol,
     selectedModelIds,
-    selectionHintTemplate,
+    s,
     markDirty,
     setCurrentStep,
   ]);
@@ -147,7 +146,7 @@ function useFetchCatalogModels(params: DiscoveryParams, draft: ReturnType<typeof
 }
 
 function useCatalogProbes(params: DiscoveryParams, draft: ReturnType<typeof useCatalogSelectionDraft>) {
-  const { buildDraftProvider, onViewModelCatalog } = params;
+  const { buildDraftProvider, onViewModelCatalog, s } = params;
   const { setIsDebugFetching } = draft;
 
   const handleDebugCatalog = useCallback(async () => {
@@ -159,14 +158,14 @@ function useCatalogProbes(params: DiscoveryParams, draft: ReturnType<typeof useC
       onViewModelCatalog(
         raw && String(raw).trim() !== ''
           ? String(raw)
-          : `无法获取模型列表原始响应：${result?.error_message || '未知错误'}`,
+          : fillTemplate(s.providerCatalogRawFailure, { error: result?.error_message || s.commonUnknownError }),
       );
     } catch (err: unknown) {
-      onViewModelCatalog(readErrorMessage(err) || '无法获取模型列表原始响应');
+      onViewModelCatalog(readErrorMessage(err) || s.providerCatalogRawMissing);
     } finally {
       setIsDebugFetching(false);
     }
-  }, [buildDraftProvider, onViewModelCatalog]);
+  }, [buildDraftProvider, onViewModelCatalog, s]);
 
   const handleTestModel = useCallback(
     async (modelId: string) => {
@@ -185,11 +184,11 @@ function useCatalogProbes(params: DiscoveryParams, draft: ReturnType<typeof useC
         return {
           success: false,
           latencyMs: Math.round(performance.now() - startTime),
-          error: readErrorMessage(err) || '连通性测试超时',
+          error: readErrorMessage(err) || s.providerInlineTestTimeout,
         };
       }
     },
-    [buildDraftProvider],
+    [buildDraftProvider, s.providerInlineTestTimeout],
   );
 
   return { handleDebugCatalog, handleTestModel };
