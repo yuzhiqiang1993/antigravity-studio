@@ -1,35 +1,27 @@
 import assert from 'node:assert/strict';
-import { afterAll, afterEach, mock, test } from 'bun:test';
+import { afterAll, afterEach, spyOn, test } from 'bun:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ZH_SETTINGS as s } from '../src/i18n/locales/zh-CN/settings.ts';
-
-const languageDescriptor = Object.getOwnPropertyDescriptor(navigator, 'language');
-Object.defineProperty(navigator, 'language', { configurable: true, value: 'zh-CN' });
-afterAll(() => {
-  if (languageDescriptor) Object.defineProperty(navigator, 'language', languageDescriptor);
-  else delete navigator.language;
-  mock.restore();
-});
-
-// Render real dialog decisions without a DOM portal, IPC, downloads or installers.
-let lastScaffoldProps = null;
-mock.module('../src/components/ui/StudioDialogScaffold.tsx', () => ({
-  StudioDialogScaffold: (props) => {
-    lastScaffoldProps = props;
-    return React.createElement(React.Fragment, null, props.children, props.actions);
-  },
-}));
-mock.module('../src/i18n/index.ts', () => ({ useTranslation: () => ({ s }) }));
-const { UpdateDialog, getUpdateAssetPresentation } = await import('../src/components/update/UpdateDialog.tsx');
-const { useUpdateStore } = await import('../src/stores/useUpdateStore.ts');
-const { StudioApi } = await import('../src/ipc/bindings.ts');
-const {
+import * as scaffold from '../src/components/ui/StudioDialogScaffold.tsx';
+import { UpdateDialog, getUpdateAssetPresentation } from '../src/components/update/UpdateDialog.tsx';
+import { useUpdateStore } from '../src/stores/useUpdateStore.ts';
+import { StudioApi } from '../src/ipc/bindings.ts';
+import {
   buildUpdateMetaParts,
   countLiveInFlightSessions,
   getDownloadProgressInfo,
   isDownloadConnecting,
-} = await import('../src/domain/update/updatePresentation.ts');
+} from '../src/domain/update/updatePresentation.ts';
+
+// Render the real content without a DOM portal.
+let lastScaffoldProps = null;
+const dialog = spyOn(scaffold, 'StudioDialogScaffold').mockImplementation((props) => {
+  lastScaffoldProps = props;
+  return React.createElement(React.Fragment, null, props.children, props.actions);
+});
+afterAll(() => dialog.mockRestore());
+
 const updateApi = {
   getUpdateSnapshot: StudioApi.getUpdateSnapshot,
   ignoreUpdateVersion: StudioApi.ignoreUpdateVersion,

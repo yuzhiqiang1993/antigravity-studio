@@ -1,17 +1,16 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { afterAll, mock, test } from 'bun:test';
+import { afterAll, spyOn, test } from 'bun:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { zhCN } from '../src/i18n/locales/zh-CN/index.ts';
 import { enUS } from '../src/i18n/locales/en-US/index.ts';
+import * as scaffold from '../src/components/ui/StudioDialogScaffold.tsx';
+import * as dialogs from '../src/screens/Accounts/dialogs/AccountSwitchDialog.tsx';
 
-mock.module('../src/components/ui/StudioDialogScaffold.tsx', () => ({
-  StudioDialogScaffold: ({ title, children, actions }) => React.createElement(React.Fragment, null, title, children, actions),
-}));
-mock.module('../src/i18n/index.ts', () => ({ useTranslation: () => ({ t: (key) => zhCN[key] ?? key }) }));
-afterAll(() => mock.restore());
-const dialogs = await import('../src/screens/Accounts/dialogs/AccountSwitchDialog.tsx');
+const dialog = spyOn(scaffold, 'StudioDialogScaffold').mockImplementation(({ title, children, actions }) =>
+  React.createElement(React.Fragment, null, title, children, actions));
+afterAll(() => dialog.mockRestore());
 
 test('only the pre-switch confirmation dialog remains', () => {
   assert.equal(dialogs.AccountSwitchResultDialog, undefined);
