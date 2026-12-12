@@ -71,7 +71,7 @@ export const AuxiliaryModelSelector: React.FC<AuxiliaryModelSelectorProps> = ({
         )}
       >
         <span className="flex min-w-0 items-center gap-1.5">
-          {icon ?? <Zap size={12} className="shrink-0 text-[var(--studio-text-accent,#075985)]" />}
+          {icon ?? <Zap size={12} className="shrink-0 text-[var(--studio-text-accent)]" />}
           <span className="min-w-0 wrap-anywhere text-xs font-medium text-[var(--md-sys-color-on-surface)]">
             {currentModelDisplay}
           </span>

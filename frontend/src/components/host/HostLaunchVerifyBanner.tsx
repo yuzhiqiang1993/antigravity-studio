@@ -34,7 +34,7 @@ function statusPalette(status: string) {
       return {
         bg: 'var(--studio-badge-warning-bg, color-mix(in srgb, #D97706 10%, transparent))',
         border: 'var(--studio-badge-warning-border, color-mix(in srgb, #D97706 32%, transparent))',
-        fg: 'var(--studio-badge-warning-fg, #B45309)',
+        fg: 'var(--studio-badge-warning-fg)',
         Icon: AlertTriangle,
       };
     case 'skipped':

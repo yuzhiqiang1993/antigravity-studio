@@ -33,19 +33,19 @@ export const OutboundProxyStatusBar: React.FC<{
   const dotColor = isTesting
     ? 'var(--md-sys-color-primary)'
     : isSuccess
-      ? 'var(--studio-badge-success-dot, #065F46)'
+      ? 'var(--studio-badge-success-dot)'
       : isFallback || isWarning
-        ? 'var(--studio-badge-warning-dot, #92400E)'
+        ? 'var(--studio-badge-warning-dot)'
         : isFailed
-          ? 'var(--studio-badge-error-dot, #B91C1C)'
-          : 'var(--studio-badge-neutral-dot, #475569)';
+          ? 'var(--studio-badge-error-dot)'
+          : 'var(--studio-badge-neutral-dot)';
 
   const containerBg = isSuccess
-    ? 'var(--studio-badge-success-bg, #E6F2EC)'
+    ? 'var(--studio-badge-success-bg)'
     : isFallback || isWarning
-      ? 'var(--studio-badge-warning-bg, #FBF0D9)'
+      ? 'var(--studio-badge-warning-bg)'
       : isFailed
-        ? 'var(--studio-badge-error-bg, #FDECEC)'
+        ? 'var(--studio-badge-error-bg)'
         : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 32%, transparent)';
 
   const borderColor = isSuccess
@@ -57,11 +57,11 @@ export const OutboundProxyStatusBar: React.FC<{
         : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)';
 
   const textColor = isSuccess
-    ? 'var(--studio-badge-success-fg, #064E3B)'
+    ? 'var(--studio-badge-success-fg)'
     : isFallback || isWarning
-      ? 'var(--studio-badge-warning-fg, #78350F)'
+      ? 'var(--studio-badge-warning-fg)'
       : isFailed
-        ? 'var(--studio-badge-error-fg, #7F1D1D)'
+        ? 'var(--studio-badge-error-fg)'
         : 'var(--md-sys-color-on-surface-variant)';
 
   const { invalid } = validateManualProxy(draft);

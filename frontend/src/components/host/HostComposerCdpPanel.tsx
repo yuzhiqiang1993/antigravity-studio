@@ -210,11 +210,11 @@ export const HostComposerCdpDialogContent: React.FC<HostComposerCdpSharedActionP
       )}
       <section aria-label={s.composerHudDialogPrefsSection}>
         <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
-          <h4 className="text-xs font-semibold tracking-tight text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary)]">
+          <h4 className="text-xs font-semibold tracking-tight text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)]">
             {s.composerHudDialogPrefsSection}
           </h4>
           {isSavingConfig && (
-            <div className="flex items-center gap-1.5 text-[11px] text-[var(--studio-text-muted,#4B5B70)]">
+            <div className="flex items-center gap-1.5 text-[11px] text-[var(--studio-text-muted)]">
               <Loader2 size={12} className="shrink-0 animate-spin" />
               <span>{s.composerHudDialogSavingHint}</span>
             </div>
@@ -243,7 +243,7 @@ export const HostComposerCdpDialog: React.FC<HostComposerCdpDialogProps> = ({ on
     <StudioDialogScaffold
       title={s.composerHudDialogTitle}
       subtitle={s.composerHudSubtitle}
-      icon={<Sparkles size={18} className="text-[var(--studio-text-accent,#075985)]" />}
+      icon={<Sparkles size={18} className="text-[var(--studio-text-accent)]" />}
       maxWidth={580}
       maxHeight="90vh"
       contentClassName="pb-6 scroll-pb-4"
@@ -288,7 +288,7 @@ export const HostComposerCdpPanelView: React.FC<HostComposerCdpSharedActionProps
           <div className="flex min-w-0 items-center gap-2.5">
             <span
               className="shrink-0"
-              style={{ color: 'var(--studio-text-accent, #075985)' }}
+              style={{ color: 'var(--studio-text-accent)' }}
             >
               <Sparkles size={18} />
             </span>
@@ -303,7 +303,7 @@ export const HostComposerCdpPanelView: React.FC<HostComposerCdpSharedActionProps
                 ping={Boolean(summary.hasInjected && !reducedMotion)}
               />
             )}
-            <span className="inline-flex items-center rounded-full border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_75%,transparent)] bg-[var(--md-sys-color-surface-container-low)] px-2 py-0.5 text-[11px] font-medium text-[var(--studio-text-muted,#4B5B70)]">
+            <span className="inline-flex items-center rounded-full border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_75%,transparent)] bg-[var(--md-sys-color-surface-container-low)] px-2 py-0.5 text-[11px] font-medium text-[var(--studio-text-muted)]">
               {s.composerHudConcisePolicyBadge}
             </span>
           </div>

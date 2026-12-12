@@ -398,7 +398,7 @@ function useDeleteAccountAction(isPrivacyMode: boolean, resolvedHostEmails: Reco
               {parts[0]}
               <span
                 className="font-medium select-all"
-                style={{ color: 'var(--studio-text-accent, #075985)' }}
+                style={{ color: 'var(--studio-text-accent)' }}
               >
                 {email}
               </span>
@@ -408,9 +408,9 @@ function useDeleteAccountAction(isPrivacyMode: boolean, resolvedHostEmails: Reco
               <div
                 className="flex items-start gap-2 rounded-lg border px-3 py-2.5 text-xs leading-relaxed"
                 style={{
-                  backgroundColor: 'color-mix(in srgb, var(--studio-status-warning-container, #FBF0D9) 70%, transparent)',
-                  borderColor: 'var(--studio-badge-warning-border, color-mix(in srgb, var(--studio-status-warning, #92400E) 30%, transparent))',
-                  color: 'var(--studio-status-warning, #92400E)',
+                  backgroundColor: 'color-mix(in srgb, var(--studio-status-warning-container) 70%, transparent)',
+                  borderColor: 'var(--studio-badge-warning-border, color-mix(in srgb, var(--studio-status-warning) 30%, transparent))',
+                  color: 'var(--studio-status-warning)',
                 }}
               >
                 <AlertTriangle size={15} className="mt-0.5 shrink-0" />

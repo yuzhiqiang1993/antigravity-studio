@@ -174,10 +174,10 @@ export const ContextUsageIndicator: React.FC<ContextUsageIndicatorProps> = ({
   const ringStroke = !hasLimit
     ? 'currentColor'
     : usage.totalPct >= 90
-      ? 'var(--studio-status-error, #B91C1C)'
+      ? 'var(--studio-status-error)'
       : usage.totalPct >= 75
-        ? 'var(--studio-status-warning, #92400E)'
-        : 'var(--studio-text-tertiary, #475569)';
+        ? 'var(--studio-status-warning)'
+        : 'var(--studio-text-tertiary)';
 
   return (
     <>

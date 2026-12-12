@@ -106,7 +106,7 @@ function PricingEditor({ target, pricingOverrides, onSaved, onDismiss }: EditorP
     <StudioDialogScaffold
       title={s.usagePricingDialogTitle}
       subtitle={s.usagePricingDialogSubtitle}
-      icon={<DollarSign size={18} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />}
+      icon={<DollarSign size={18} style={{ color: 'var(--md-sys-color-primary)' }} />}
       maxWidth={560}
       zIndex={10100}
       onDismiss={onDismiss}
@@ -160,8 +160,8 @@ function PricingEditor({ target, pricingOverrides, onSaved, onDismiss }: EditorP
         <div
           className="rounded-xl border px-3.5 py-3 text-xs leading-relaxed text-[var(--studio-text-secondary)]"
           style={{
-            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 6%, transparent)',
-            borderColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 25%, transparent)',
+            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary) 6%, transparent)',
+            borderColor: 'color-mix(in srgb, var(--md-sys-color-primary) 25%, transparent)',
           }}
         >
           {s.usagePricingFreeDesc}
@@ -169,7 +169,7 @@ function PricingEditor({ target, pricingOverrides, onSaved, onDismiss }: EditorP
       )}
 
       {errorMsg && (
-        <div role="alert" className="text-xs font-medium text-[var(--md-sys-color-error,#B91C1C)]">{errorMsg}</div>
+        <div role="alert" className="text-xs font-medium text-[var(--md-sys-color-error)]">{errorMsg}</div>
       )}
     </StudioDialogScaffold>
   );
@@ -187,8 +187,8 @@ function PricingScope({target, scopeKey, setScopeKey}: {
       <div
         className="rounded-xl border px-3.5 py-2.5 space-y-1"
         style={{
-          backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 50%, transparent)',
-          borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+          backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 50%, transparent)',
+          borderColor: 'var(--md-sys-color-outline-variant)',
         }}
       >
         <div className="flex items-center justify-between gap-2">
@@ -236,10 +236,10 @@ function PricingScope({target, scopeKey, setScopeKey}: {
                   className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer"
                   style={{
                     borderColor: selected
-                      ? 'var(--md-sys-color-primary, #0284C7)'
-                      : 'var(--md-sys-color-outline-variant, #CBD5E1)',
+                      ? 'var(--md-sys-color-primary)'
+                      : 'var(--md-sys-color-outline-variant)',
                     backgroundColor: selected
-                      ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 8%, transparent)'
+                      ? 'color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent)'
                       : 'transparent',
                   }}
                 >
@@ -251,7 +251,7 @@ function PricingScope({target, scopeKey, setScopeKey}: {
                       <div className="text-[11px] text-[var(--studio-text-muted)] mt-0.5">{opt.hint}</div>
                     )}
                   </div>
-                  {selected && <Check size={14} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} className="shrink-0" />}
+                  {selected && <Check size={14} style={{ color: 'var(--md-sys-color-primary)' }} className="shrink-0" />}
                 </button>
               );
             })}
@@ -317,7 +317,7 @@ function PricingAliasPicker({ draft: { searchQuery, selectedAliasKey }, edit }: 
       <div
         className="max-h-[220px] overflow-y-auto rounded-xl border divide-y"
         style={{
-          borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
+          borderColor: 'var(--md-sys-color-outline-variant)',
         }}
       >
         {candidates.length === 0 ? (
@@ -343,7 +343,7 @@ function PricingAliasPicker({ draft: { searchQuery, selectedAliasKey }, edit }: 
                 className="w-full flex items-center justify-between gap-2 px-3 py-2 text-left transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_50%,transparent)] cursor-pointer"
                 style={{
                   backgroundColor: isSelected
-                    ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 10%, transparent)'
+                    ? 'color-mix(in srgb, var(--md-sys-color-primary) 10%, transparent)'
                     : undefined,
                 }}
               >
@@ -363,7 +363,7 @@ function PricingAliasPicker({ draft: { searchQuery, selectedAliasKey }, edit }: 
                   </div>
                 </div>
                 {isSelected && (
-                  <Check size={15} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} className="shrink-0" />
+                  <Check size={15} style={{ color: 'var(--md-sys-color-primary)' }} className="shrink-0" />
                 )}
               </button>
             );
