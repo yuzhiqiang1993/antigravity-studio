@@ -3,7 +3,7 @@ import { StudioApi } from '../ipc/bindings';
 import { useThemeStore } from '../stores/useThemeStore';
 import type { AppConfig } from '../types';
 import type { AccountPoolRelayConfig } from '../types/ipc';
-import { DEFAULT_RELAY_CONFIG } from './trayTokens';
+import { normalizeRelayConfig } from '../domain/quota/accountPoolRelayLogic';
 import { enforceTransparentViewport } from './transparentViewport';
 
 type SummarySnapshot = Awaited<ReturnType<typeof StudioApi.getSummary>>;
@@ -77,7 +77,7 @@ export function useTrayCoreState({
   const configSyncSeqRef = useRef<number>(0);
   const appliedConfigSeqRef = useRef<number>(0);
 
-  const [relayConfig, setRelayConfig] = useState<AccountPoolRelayConfig>(DEFAULT_RELAY_CONFIG);
+  const [relayConfig, setRelayConfig] = useState<AccountPoolRelayConfig>(() => normalizeRelayConfig());
   const [lightweightMode, setLightweightMode] = useState<boolean>(false);
   const [lightweightSaving, setLightweightSaving] = useState<boolean>(false);
 

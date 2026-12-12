@@ -1,5 +1,10 @@
 import type { AccountInfo, AccountQuotaSnapshot } from '../../types';
+import type { AccountPoolRelayConfig as RelayConfigSnapshot } from '../../types/ipc';
+import { normalizeAccountPoolStrategy } from './accountPoolStrategy.ts';
 import {
+  type AccountPoolRelayConfig,
+  DEFAULT_CANDIDATE_MIN_PERCENT,
+  DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS,
   isAccountPoolMember,
   normalizedDisplayGroups,
   resolveQuotaPercent,
@@ -7,6 +12,19 @@ import {
 import { representativeQuotaWindows } from './quotaBuckets.ts';
 import type { SchedulingGroup } from './modelCapabilities.ts';
 import { isPaidTier, resolveAccountTier } from './tierResolver.ts';
+
+/** 兼容旧配置的缺省值，阈值和冷却时间与 Go NormalizeAccountPoolRelayConfig 一致。 */
+export function normalizeRelayConfig(config?: RelayConfigSnapshot): AccountPoolRelayConfig {
+  const threshold = config?.candidate_min_percent ?? 0;
+  const cooldown = config?.rate_limit_cooldown_seconds ?? 0;
+  return {
+    enabled: config?.enabled ?? true,
+    strategy: normalizeAccountPoolStrategy(config?.strategy),
+    excluded_account_ids: config?.excluded_account_ids ?? [],
+    candidate_min_percent: threshold >= 1 ? threshold : DEFAULT_CANDIDATE_MIN_PERCENT,
+    rate_limit_cooldown_seconds: cooldown > 0 ? cooldown : DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS,
+  };
+}
 
 export function normalizeExcludedAccountIDs(
   ids: string[] | undefined,
