@@ -66,13 +66,15 @@ export const MoveWorkspaceDialog: React.FC<MoveWorkspaceDialogProps> = ({
     <StudioDialogScaffold
       title={
         isMultiple
-          ? `${t('sessionsBatchMove') || '批量迁移工作区'} (${sessions.length})`
-          : t('sessionsMoveWorkspace') || '迁移所属工作区'
+          ? `${t('sessionsBatchMove')} (${sessions.length})`
+          : t('sessionsMoveWorkspace')
       }
       subtitle={
         isMultiple
-          ? `将已选中的 ${sessions.length} 个会话迁移归档至指定的工作区工程目录`
-          : `当前位于：${workspaceFileName(currentWorkspace) || currentWorkspace || '未归类工作区'}`
+          ? t('sessionsMoveBatchHint', { count: sessions.length })
+          : t('sessionsMoveCurrentLocation', {
+              workspace: workspaceFileName(currentWorkspace) || currentWorkspace || t('sessionsMoveUnassigned'),
+            })
       }
       icon={<FolderInput size={20} />}
       maxWidth={560}
@@ -80,10 +82,10 @@ export const MoveWorkspaceDialog: React.FC<MoveWorkspaceDialogProps> = ({
       actions={
         <div className="flex w-full items-center justify-end gap-2">
           <StudioButton variant="outlined" onClick={onDismiss}>
-            {t('commonCancel') || '取消'}
+            {t('commonCancel')}
           </StudioButton>
           <StudioButton onClick={handleSubmit} disabled={!isValidTarget} loading={isSubmitting}>
-            {isSubmitting ? '迁移中...' : t('commonConfirm') || '确认迁移'}
+            {isSubmitting ? t('sessionsMovePending') : t('commonConfirm')}
           </StudioButton>
         </div>
       }
@@ -139,10 +141,10 @@ function WorkspacePathField({
     <div className="flex flex-col gap-2">
       <div className="flex items-baseline justify-between gap-3">
         <label className="text-[11px] font-semibold tracking-wide text-[var(--studio-text-secondary)]">
-          {t('sessionsSelectTargetWorkspace') || '选择或输入目标工作区工程目录'}
+          {t('sessionsSelectTargetWorkspace')}
         </label>
         <span className="shrink-0 text-[11px] text-[var(--studio-text-muted)]">
-          支持粘贴绝对路径
+          {t('sessionsMoveAbsolutePath')}
         </span>
       </div>
 
@@ -153,7 +155,7 @@ function WorkspacePathField({
           setCustomPath(value);
           setSelectedWorkspace(null);
         }}
-        placeholder={t('sessionsMoveWorkspaceSearchPlaceholder') || '搜索工程名称，或粘贴绝对路径…'}
+        placeholder={t('sessionsMoveWorkspaceSearchPlaceholder')}
         leadingIcon={<Search size={14} style={{ color: 'var(--studio-text-muted)' }} />}
         trailingIcon={
           searchQuery ? (
@@ -164,7 +166,7 @@ function WorkspacePathField({
                 setCustomPath('');
               }}
               className="rounded p-0.5 text-[var(--studio-text-muted)] transition-colors hover:text-[var(--md-sys-color-primary)]"
-              aria-label={t('commonClear') || '清空'}
+              aria-label={t('commonClear')}
             >
               <X size={13} />
             </button>
@@ -179,7 +181,7 @@ function WorkspacePathField({
       {customPath && !selectedWorkspace && sanitizeWorkspacePath(customPath) && (
         <div className="flex items-center gap-1.5 rounded-lg bg-[color-mix(in_srgb,var(--md-sys-color-primary)_8%,transparent)] px-2.5 py-1.5 text-[11px] text-[var(--studio-text-accent)]">
           <CornerDownRight size={12} className="shrink-0" />
-          <span className="shrink-0">将迁至新路径</span>
+          <span className="shrink-0">{t('sessionsMoveNewPath')}</span>
           <span className="truncate font-mono">{sanitizeWorkspacePath(customPath)}</span>
         </div>
       )}
@@ -216,7 +218,7 @@ function WorkspaceChoices({
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between px-0.5">
         <span className="text-[11px] font-semibold tracking-wide text-[var(--studio-text-secondary)]">
-          现有工程
+          {t('sessionsMoveExisting')}
         </span>
         <span className="text-[11px] tabular-nums text-[var(--studio-text-muted)]">
           {filteredWorkspaces.length}
@@ -227,11 +229,11 @@ function WorkspaceChoices({
         {filteredWorkspaces.length === 0 && (
           <div className="flex flex-col items-center justify-center gap-1 py-8 text-center">
             <span className="text-xs text-[var(--studio-text-muted)]">
-              {t('commonNoMatches') || '没有匹配的现有工程'}
+              {t('commonNoMatches')}
             </span>
             {sanitizeWorkspacePath(customPath) && (
               <span className="text-[11px] text-[var(--studio-text-accent)]">
-                确认后将按新路径归类
+                {t('sessionsMovePathHint')}
               </span>
             )}
           </div>
@@ -283,7 +285,7 @@ function WorkspaceChoices({
               <span className="flex shrink-0 items-center gap-2">
                 {isCurrent && (
                   <span className="rounded-full bg-[var(--md-sys-color-surface-container-highest)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--studio-text-muted)]">
-                    当前
+                    {t('sessionsMoveCurrent')}
                   </span>
                 )}
                 {count > 0 && (
