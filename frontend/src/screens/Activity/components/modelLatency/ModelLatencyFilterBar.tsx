@@ -5,10 +5,10 @@ import { StudioSegmented } from '../../../../components/ui/StudioSegmented';
 import { StudioTextField } from '../../../../components/ui/StudioTextField';
 import { StudioChipTrigger, StudioDropdownMenu } from '../../../../components/ui/StudioMenu';
 import { StudioTooltip } from '../../../../components/ui/StudioTooltip';
-import { modelDisplayName } from './latencyDialogHelpers';
+import { modelDisplayName, modelLatencySearchText } from './latencyDialogHelpers';
 import { fillTemplate } from '../../../../i18n/interpolate';
 import {
-  cleanModelId,
+  formatTpsNumber,
   formatLatencyDuration,
   formatLatencyTps,
   getDurationLatencyTier,
@@ -19,10 +19,6 @@ import {
   type ModelLatencyStat,
   type SplitTpsOverview,
 } from '../../../../domain/model/latencyStats';
-
-function formatTpsNum(val: number): string {
-  return String(Math.round(val * 10) / 10);
-}
 
 function buildSplitSummaryTexts(
   summaryHidden: boolean,
@@ -57,7 +53,7 @@ function buildSplitSummaryTexts(
     : undefined;
   const splitDetail =
     !summaryHidden && hasDualSplit
-      ? `${s.activitySplitP50ExactLabel.replace(/\s*P50$/i, '')} ${formatTpsNum(splitTpsSummary.exactP50!)} (${splitTpsSummary.exactSamples}) · ${s.activitySplitP50EstimatedLabel.replace(/\s*P50$/i, '')} ≈${formatTpsNum(splitTpsSummary.estimatedP50!)} (${splitTpsSummary.estimatedSamples})`
+      ? `${s.activitySplitP50ExactLabel.replace(/\s*P50$/i, '')} ${formatTpsNumber(splitTpsSummary.exactP50!)} (${splitTpsSummary.exactSamples}) · ${s.activitySplitP50EstimatedLabel.replace(/\s*P50$/i, '')} ≈${formatTpsNumber(splitTpsSummary.estimatedP50!)} (${splitTpsSummary.estimatedSamples})`
       : null;
 
   return {
@@ -445,9 +441,7 @@ function ModelSelectDropdown({
   const filtered = useMemo(() => {
     const q = innerQuery.trim().toLowerCase();
     if (!q) return allStats;
-    return allStats.filter((stat) =>
-      `${stat.displayName ?? ''} ${stat.modelId} ${cleanModelId(stat.modelId)}`.toLowerCase().includes(q),
-    );
+    return allStats.filter((stat) => modelLatencySearchText(stat).includes(q));
   }, [allStats, innerQuery]);
 
   const triggerLabel = isFiltered
