@@ -14,7 +14,7 @@ function useMenuEvents(
   fetchSummary: () => Promise<void>,
   setAccountCount: (count: number) => void,
 ) {
-  const { applyAppConfig, applyProxyStatusEvent, setInFlightCount } = core;
+  const { applyAppConfig, applyProxyStatusEvent, applyActiveSessions } = core;
   const delayedSummaryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     const unsubs: Array<() => void> = [
@@ -36,7 +36,7 @@ function useMenuEvents(
       }),
       StudioEvents.onActiveSessions((sessions) => {
         if (isTrayDocumentHidden() || !Array.isArray(sessions)) return;
-        setInFlightCount(sessions.filter((s) => s && !s.is_retiring).length);
+        applyActiveSessions(sessions);
       }),
       StudioEvents.onAccountListUpdated((accounts) => {
         setAccountCount(Array.isArray(accounts) ? accounts.length : 0);
@@ -59,7 +59,7 @@ function useMenuEvents(
     applyProxyStatusEvent,
     fetchSummary,
     setAccountCount,
-    setInFlightCount,
+    applyActiveSessions,
   ]);
 }
 
@@ -67,52 +67,28 @@ function useMenuSnapshot() {
   const [accountCount, setAccountCount] = useState<number | null>(null);
   const [relayDisableReason, setRelayDisableReason] = useState<string | null | undefined>(undefined);
 
-  const syncMenuStateRef = useRef<() => void>(() => {});
-
-  const handleWindowSync = useCallback(() => {
-    syncMenuStateRef.current();
-  }, []);
-
   const { language, isDark, mountedRef } = useTrayWindowLifecycle({
-    onSync: handleWindowSync,
+    onSync: () => syncMenuState(),
     throttleMs: 150,
   });
 
   const core = useTrayCoreState({ mountedRef });
-  const { applySummaryBase, fetchLatestConfig } = core;
+  const { fetchSummary: readSummary, fetchLatestConfig } = core;
   const fetchSummary = useCallback(async () => {
-    try {
-      const summary = await StudioApi.getSummary();
-      if (!summary) return;
-      applySummaryBase(summary);
-      if (typeof summary.account_count === 'number') {
-        setAccountCount(summary.account_count);
-      }
-      if ('relay_pool_disabled_reason' in summary) {
-        const reason =
-          typeof summary.relay_pool_disabled_reason === 'string' &&
-          summary.relay_pool_disabled_reason !== ''
-            ? summary.relay_pool_disabled_reason
-            : null;
-        setRelayDisableReason(reason);
-      } else {
-        setRelayDisableReason(undefined);
-      }
-    } catch {
-      // 忽略轻量摘要查询异常
-    }
-  }, [applySummaryBase]);
+    const summary = await readSummary();
+    if (!summary) return;
+    if (typeof summary.account_count === 'number') setAccountCount(summary.account_count);
+    setRelayDisableReason('relay_pool_disabled_reason' in summary
+      ? summary.relay_pool_disabled_reason || null
+      : undefined);
+  }, [readSummary]);
 
-  const syncMenuState = useCallback(async () => {
-    await Promise.all([fetchSummary(), fetchLatestConfig()]);
+  const syncMenuState = useCallback(() => {
+    void fetchSummary();
+    void fetchLatestConfig();
   }, [fetchLatestConfig, fetchSummary]);
-  syncMenuStateRef.current = () => {
-    void syncMenuState();
-  };
 
-  useEffect(() => {
-    void syncMenuState();
-  }, [syncMenuState]);
+  useEffect(syncMenuState, [syncMenuState]);
   useMenuEvents(core, fetchSummary, setAccountCount);
   return { language, isDark, core, accountCount, relayDisableReason };
 }
