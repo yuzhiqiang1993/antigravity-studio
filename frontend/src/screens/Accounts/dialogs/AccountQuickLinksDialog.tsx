@@ -245,22 +245,22 @@ function QuickLinkCard({
   const { Icon, isCaution, url } = item;
   const iconTone = isCaution
     ? {
-        backgroundColor: 'color-mix(in srgb, var(--studio-status-error, #DC2626) 10%, transparent)',
-        color: 'var(--studio-status-error, #DC2626)',
+        backgroundColor: 'color-mix(in srgb, var(--studio-status-error) 10%, transparent)',
+        color: 'var(--studio-status-error)',
       }
     : {
-        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 10%, transparent)',
-        color: 'var(--studio-text-accent, #075985)',
+        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary) 10%, transparent)',
+        color: 'var(--studio-text-accent)',
       };
 
   return (
     <div
       className="group flex items-stretch rounded-xl border transition-colors"
       style={{
-        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container, #F8FAFC) 65%, transparent)',
+        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container) 65%, transparent)',
         borderColor: copied
-          ? 'var(--studio-status-success, #16A34A)'
-          : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 65%, transparent)',
+          ? 'var(--studio-status-success)'
+          : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent)',
       }}
     >
       <button
@@ -296,8 +296,8 @@ function QuickLinkCard({
             className="flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_8%,transparent)] cursor-pointer"
             style={{
               color: copied
-                ? 'var(--studio-status-success, #16A34A)'
-                : 'var(--studio-text-muted, #64748B)',
+                ? 'var(--studio-status-success)'
+                : 'var(--studio-text-muted)',
             }}
           >
             {copied ? <Check size={14} /> : <Copy size={14} />}
@@ -340,7 +340,7 @@ export const AccountQuickLinksDialog: React.FC<AccountQuickLinksDialogProps> = (
     <StudioDialogScaffold
       title={t('accountsQuickLinksTitle')}
       subtitle={t('accountsQuickLinksSubtitle')}
-      icon={<Link2 size={18} style={{ color: 'var(--studio-text-accent, #075985)' }} />}
+      icon={<Link2 size={18} style={{ color: 'var(--studio-text-accent)' }} />}
       maxWidth={680}
       maxHeight="84vh"
       onDismiss={onClose}

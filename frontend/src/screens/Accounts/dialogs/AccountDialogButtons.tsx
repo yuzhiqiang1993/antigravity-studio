@@ -33,8 +33,8 @@ export function AccountDialogOutlineButton({
       onClick={onClick}
       className={`h-8 cursor-pointer rounded-md border px-3 text-[12px] font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10${className ? ` ${className}` : ''}`}
       style={{
-        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 65%, transparent)',
-        color: 'var(--md-sys-color-on-surface, #0F172A)',
+        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent)',
+        color: 'var(--md-sys-color-on-surface)',
       }}
     >
       {children}
@@ -61,8 +61,8 @@ export function AccountDialogPrimaryButton({
       onClick={onClick}
       className={`h-8 rounded-md px-3.5 text-[12px] font-semibold transition-all ${disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer active:scale-[0.98]'}${className ? ` ${className}` : ''}`}
       style={{
-        backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
-        color: 'var(--md-sys-color-on-primary, #FFFFFF)',
+        backgroundColor: 'var(--md-sys-color-primary)',
+        color: 'var(--md-sys-color-on-primary)',
       }}
     >
       {children}

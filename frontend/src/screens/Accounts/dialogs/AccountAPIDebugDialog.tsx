@@ -99,10 +99,10 @@ export const AccountAPIDebugDialog: React.FC<AccountAPIDebugDialogProps> = (prop
       <div className="flex min-h-0 flex-col gap-3 pb-1 select-text" aria-busy={loading}>
         {renderDebugForm(debugModelSelectionState, debugRequestState)}
 
-        <div className="flex items-start gap-2 text-[11px] leading-5" style={{ color: 'var(--studio-text-tertiary, #475569)' }}>
+        <div className="flex items-start gap-2 text-[11px] leading-5" style={{ color: 'var(--studio-text-tertiary)' }}>
           <Info size={13} className="mt-0.75 shrink-0" />
           <p className="min-w-0 flex-1">
-            <code className="font-mono font-semibold" style={{ color: 'var(--studio-text-secondary, #334155)' }}>
+            <code className="font-mono font-semibold" style={{ color: 'var(--studio-text-secondary)' }}>
               {endpoint}
             </code>
             <span className="mx-1.5 opacity-50">·</span>
@@ -129,7 +129,7 @@ export const AccountAPIDebugDialog: React.FC<AccountAPIDebugDialogProps> = (prop
 
         <p
           className="line-clamp-2 text-[10px] leading-4"
-          style={{ color: 'var(--studio-text-muted, #64748B)' }}
+          style={{ color: 'var(--studio-text-muted)' }}
           title={t('accountsDebugApiNotice')}
         >
           {t('accountsDebugApiNotice')}
@@ -324,7 +324,7 @@ function renderDebugForm(
       </div>
       {endpoint === 'streamGenerateContent' && (
         <div className={`flex items-center gap-1.5 transition-opacity ${loading ? 'pointer-events-none opacity-60' : ''}`}>
-          <span className="text-[11px] font-medium" style={{ color: 'var(--studio-text-secondary, #334155)' }}>
+          <span className="text-[11px] font-medium" style={{ color: 'var(--studio-text-secondary)' }}>
             {t('accountsDebugApiModelSelect')}:
           </span>
           <select
@@ -334,9 +334,9 @@ function renderDebugForm(
             disabled={loading}
             className="h-7.5 max-w-[220px] rounded-lg border px-2 py-0 font-mono text-[11px] transition-colors focus:outline-none focus:ring-1 focus:ring-(--md-sys-color-primary)"
             style={{
-              backgroundColor: 'var(--md-sys-color-surface-container-low, #F8FAFC)',
-              borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-              color: 'var(--studio-text-primary, #0F172A)',
+              backgroundColor: 'var(--md-sys-color-surface-container-low)',
+              borderColor: 'var(--md-sys-color-outline-variant)',
+              color: 'var(--studio-text-primary)',
             }}
           >
             {availableModels.map((m) => (

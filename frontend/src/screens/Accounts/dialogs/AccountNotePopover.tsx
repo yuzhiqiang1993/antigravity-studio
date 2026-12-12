@@ -101,7 +101,7 @@ function NotePopoverFooter({
   return (
     <div
       className="mt-2.5 flex items-center justify-between gap-2 border-t pt-2.5"
-      style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 48%, transparent)' }}
+      style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 48%, transparent)' }}
     >
       <div className="flex items-center gap-2">
         {hasSavedNote && (
@@ -109,8 +109,8 @@ function NotePopoverFooter({
             type="button"
             disabled={isSaving}
             onClick={onDelete}
-            className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-[7px] px-2 text-[12px] font-semibold transition-colors hover:bg-[color-mix(in_srgb,var(--studio-status-error,#B91C1C)_12%,transparent)] disabled:opacity-45"
-            style={{ color: 'var(--studio-status-error, #B91C1C)' }}
+            className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-[7px] px-2 text-[12px] font-semibold transition-colors hover:bg-[color-mix(in_srgb,var(--studio-status-error)_12%,transparent)] disabled:opacity-45"
+            style={{ color: 'var(--studio-status-error)' }}
           >
             <Trash2 size={13} />
             <span>{t('accountsNoteDeleteShort')}</span>
@@ -120,10 +120,10 @@ function NotePopoverFooter({
           className={`font-mono text-[11px] tabular-nums ${nearLimit || overLimit ? 'font-bold' : ''}`}
           style={{
             color: overLimit
-              ? 'var(--studio-status-error, #B91C1C)'
+              ? 'var(--studio-status-error)'
               : nearLimit
-                ? 'var(--studio-status-warning, #92400E)'
-                : 'var(--studio-text-muted, #4B5B70)',
+                ? 'var(--studio-status-warning)'
+                : 'var(--studio-text-muted)',
           }}
         >
           {draftLength} / {ACCOUNT_NOTE_MAX_LENGTH}
@@ -137,9 +137,9 @@ function NotePopoverFooter({
           onClick={onDismiss}
           className="h-7 cursor-pointer rounded-lg border px-2.5 text-[12px] font-semibold transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_6%,transparent)] disabled:opacity-45"
           style={{
-            backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
-            borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 85%, transparent)',
-            color: 'var(--studio-text-secondary, #334155)',
+            backgroundColor: 'var(--md-sys-color-surface)',
+            borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 85%, transparent)',
+            color: 'var(--studio-text-secondary)',
           }}
         >
           {t('commonCancel')}
@@ -153,12 +153,12 @@ function NotePopoverFooter({
           style={
             canSave
               ? {
-                  backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
-                  color: 'var(--md-sys-color-on-primary, #FFFFFF)',
+                  backgroundColor: 'var(--md-sys-color-primary)',
+                  color: 'var(--md-sys-color-on-primary)',
                 }
               : {
-                  backgroundColor: 'var(--md-sys-color-surface-container-highest, #E2E8F0)',
-                  color: 'var(--studio-text-muted, #64748B)',
+                  backgroundColor: 'var(--md-sys-color-surface-container-highest)',
+                  color: 'var(--studio-text-muted)',
                 }
           }
         >
@@ -211,11 +211,11 @@ function NotePopoverHeader({
   return (
     <div className="mb-2 flex items-center justify-between gap-2">
       <div className="flex min-w-0 flex-1 items-center gap-1.5 text-[12px]">
-        <span className="shrink-0 font-bold" style={{ color: 'var(--studio-text-primary, #0F172A)' }}>
+        <span className="shrink-0 font-bold" style={{ color: 'var(--studio-text-primary)' }}>
           {title}
         </span>
-        <span style={{ color: 'var(--md-sys-color-outline, #94A3B8)' }}>·</span>
-        <span className="truncate" style={{ color: 'var(--studio-text-muted, #4B5B70)' }}>
+        <span style={{ color: 'var(--md-sys-color-outline)' }}>·</span>
+        <span className="truncate" style={{ color: 'var(--studio-text-muted)' }}>
           {displayEmail}
         </span>
       </div>
@@ -225,7 +225,7 @@ function NotePopoverHeader({
         aria-label={closeLabel}
         onClick={onDismiss}
         className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_8%,transparent)] disabled:opacity-45"
-        style={{ color: 'var(--studio-text-muted, #4B5B70)' }}
+        style={{ color: 'var(--studio-text-muted)' }}
       >
         <X size={14} />
       </button>
@@ -250,11 +250,11 @@ function NoteQuickPhrases({
           type="button"
           disabled={disabled}
           onClick={() => onSelect(phrase)}
-          className="h-[23px] cursor-pointer rounded-full border px-2 text-[11px] font-semibold transition-colors hover:border-[var(--md-sys-color-primary,#0284C7)] hover:text-[var(--md-sys-color-primary,#0284C7)] disabled:opacity-45"
+          className="h-[23px] cursor-pointer rounded-full border px-2 text-[11px] font-semibold transition-colors hover:border-[var(--md-sys-color-primary)] hover:text-[var(--md-sys-color-primary)] disabled:opacity-45"
           style={{
-            backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
-            borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 76%, transparent)',
-            color: 'var(--studio-text-secondary, #334155)',
+            backgroundColor: 'var(--md-sys-color-surface)',
+            borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 76%, transparent)',
+            color: 'var(--studio-text-secondary)',
           }}
         >
           {phrase}
@@ -399,9 +399,9 @@ export const AccountNotePopover: React.FC<AccountNotePopoverProps> = ({
         left: pos.left,
         top: pos.top,
         backgroundColor: isDark
-          ? 'var(--md-sys-color-surface-container-high, #162032)'
-          : 'var(--md-sys-color-surface, #FFFFFF)',
-        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 92%, transparent)',
+          ? 'var(--md-sys-color-surface-container-high)'
+          : 'var(--md-sys-color-surface)',
+        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 92%, transparent)',
         boxShadow: isDark
           ? '0 22px 48px -12px rgba(0, 0, 0, 0.65), 0 4px 14px -2px rgba(0, 0, 0, 0.45)'
           : '0 18px 40px -12px rgba(15, 23, 42, 0.22), 0 4px 12px -2px rgba(15, 23, 42, 0.08)',
@@ -428,11 +428,11 @@ export const AccountNotePopover: React.FC<AccountNotePopoverProps> = ({
           }
         }}
         placeholder={t('accountsNoteInputPlaceholder')}
-        className="w-full min-h-[68px] max-h-[136px] resize-none rounded-[10px] border px-2.5 py-2 text-[13px] leading-[1.55] outline-none transition-colors select-text focus:border-[var(--md-sys-color-primary,#0284C7)]"
+        className="w-full min-h-[68px] max-h-[136px] resize-none rounded-[10px] border px-2.5 py-2 text-[13px] leading-[1.55] outline-none transition-colors select-text focus:border-[var(--md-sys-color-primary)]"
         style={{
-          backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 65%, transparent)',
-          borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 88%, transparent)',
-          color: 'var(--studio-text-primary, #0F172A)',
+          backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 65%, transparent)',
+          borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 88%, transparent)',
+          color: 'var(--studio-text-primary)',
         }}
       />
 

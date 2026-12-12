@@ -90,26 +90,26 @@ export const AccountProxyConfigDialog: React.FC<AccountProxyConfigDialogProps> =
             className="flex w-full flex-col gap-2.5 rounded-xl border p-3.5"
             style={{
               backgroundColor:
-                'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 40%, transparent)',
+                'color-mix(in srgb, var(--md-sys-color-surface-variant) 40%, transparent)',
               borderColor:
-                'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 55%, transparent)',
+                'color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)',
             }}
           >
             {/* 第一行：协议 + 主机 + 端口 */}
             {renderProxyAddress(proxyDraftState)}
 
             {!isPortValid && portText !== '' && (
-              <span className="text-[11px]" style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}>
+              <span className="text-[11px]" style={{ color: 'var(--md-sys-color-error)' }}>
                 {t('accountsProxyPortInvalid')}
               </span>
             )}
             {isHostEmpty && (
-              <span className="text-[11px]" style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}>
+              <span className="text-[11px]" style={{ color: 'var(--md-sys-color-error)' }}>
                 {t('accountsProxyHostRequired')}
               </span>
             )}
             {isHostFormatInvalid && (
-              <span className="text-[11px]" style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}>
+              <span className="text-[11px]" style={{ color: 'var(--md-sys-color-error)' }}>
                 {t('accountsProxyHostInvalid')}
               </span>
             )}
@@ -123,7 +123,7 @@ export const AccountProxyConfigDialog: React.FC<AccountProxyConfigDialogProps> =
                   setTestResult(null);
                 }}
                 placeholder={t('accountsProxyUsername')}
-                leadingIcon={<User size={16} style={{ color: 'var(--studio-text-muted, #64748B)' }} />}
+                leadingIcon={<User size={16} style={{ color: 'var(--studio-text-muted)' }} />}
                 className="flex-1"
               />
               <StudioTextField
@@ -135,7 +135,7 @@ export const AccountProxyConfigDialog: React.FC<AccountProxyConfigDialogProps> =
                   setTestResult(null);
                 }}
                 placeholder={t('accountsProxyPassword')}
-                leadingIcon={<Lock size={16} style={{ color: 'var(--studio-text-muted, #64748B)' }} />}
+                leadingIcon={<Lock size={16} style={{ color: 'var(--studio-text-muted)' }} />}
                 className="flex-1"
               />
             </div>
@@ -269,30 +269,30 @@ function renderSystemProxy(
       className="flex w-full items-center gap-3 rounded-xl border px-3.5 py-3"
       style={{
         backgroundColor:
-          'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 45%, transparent)',
+          'color-mix(in srgb, var(--md-sys-color-surface-variant) 45%, transparent)',
         borderColor:
-          'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 55%, transparent)',
+          'color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)',
       }}
     >
       <span
         className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
         style={{
           backgroundColor:
-            'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 10%, transparent)',
+            'color-mix(in srgb, var(--md-sys-color-primary) 10%, transparent)',
         }}
       >
-        <Globe size={20} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />
+        <Globe size={20} style={{ color: 'var(--md-sys-color-primary)' }} />
       </span>
       <div className="flex min-w-0 flex-col gap-0.5">
         <span
           className="text-[14px] font-semibold"
-          style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+          style={{ color: 'var(--md-sys-color-on-surface)' }}
         >
           {t('accountsProxyInheritGlobal')}
         </span>
         <span
           className="text-[12px]"
-          style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
+          style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
         >
           {t('accountsProxyInheritGlobalDesc')}
         </span>
@@ -314,14 +314,14 @@ function renderProxyAddress(
           className="flex h-9 w-full cursor-pointer items-center justify-between rounded-md border px-2.5 text-[12px] font-medium transition-colors"
           style={{
             backgroundColor:
-              'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 55%, transparent)',
+              'color-mix(in srgb, var(--md-sys-color-surface-variant) 55%, transparent)',
             borderColor:
-              'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 65%, transparent)',
-            color: 'var(--md-sys-color-on-surface, #0F172A)',
+              'color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent)',
+            color: 'var(--md-sys-color-on-surface)',
           }}
         >
           <span>{protocolLabel}</span>
-          <ChevronDown size={14} style={{ color: 'var(--studio-text-muted, #64748B)' }} />
+          <ChevronDown size={14} style={{ color: 'var(--studio-text-muted)' }} />
         </button>
         <StudioDropdownMenu
           open={protocolMenuOpen}
@@ -352,7 +352,7 @@ function renderProxyAddress(
         }}
         placeholder={t('accountsProxyHost')}
         isError={isHostFormatInvalid}
-        leadingIcon={<Network size={16} style={{ color: 'var(--studio-text-muted, #64748B)' }} />}
+        leadingIcon={<Network size={16} style={{ color: 'var(--studio-text-muted)' }} />}
         className="flex-1"
       />
 
@@ -389,8 +389,8 @@ function renderProxyTest(
             }`}
           style={{
             borderColor:
-              'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 65%, transparent)',
-            color: 'var(--md-sys-color-on-surface, #0F172A)',
+              'color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent)',
+            color: 'var(--md-sys-color-on-surface)',
           }}
         >
           <RefreshCw size={14} className={isTesting ? 'animate-spin' : undefined} />
@@ -404,20 +404,20 @@ function renderProxyTest(
             className="flex max-w-[240px] items-center gap-1 rounded border px-2 py-1 text-[12px] font-medium"
             style={{
               backgroundColor: testResult.status === 'success'
-                ? 'color-mix(in srgb, var(--studio-status-success-container, #DCFCE7) 45%, transparent)'
+                ? 'color-mix(in srgb, var(--studio-status-success-container) 45%, transparent)'
                 : testResult.status === 'warning'
-                  ? 'color-mix(in srgb, var(--studio-status-warning-container, #FEF3C7) 55%, transparent)'
-                  : 'color-mix(in srgb, var(--studio-status-error-container, #FEE2E2) 45%, transparent)',
+                  ? 'color-mix(in srgb, var(--studio-status-warning-container) 55%, transparent)'
+                  : 'color-mix(in srgb, var(--studio-status-error-container) 45%, transparent)',
               borderColor: testResult.status === 'success'
-                ? 'color-mix(in srgb, var(--studio-status-success, #047857) 30%, transparent)'
+                ? 'color-mix(in srgb, var(--studio-status-success) 30%, transparent)'
                 : testResult.status === 'warning'
-                  ? 'color-mix(in srgb, var(--studio-status-warning, #B45309) 35%, transparent)'
-                  : 'color-mix(in srgb, var(--studio-status-error, #B91C1C) 30%, transparent)',
+                  ? 'color-mix(in srgb, var(--studio-status-warning) 35%, transparent)'
+                  : 'color-mix(in srgb, var(--studio-status-error) 30%, transparent)',
               color: testResult.status === 'success'
-                ? 'var(--studio-status-success, #047857)'
+                ? 'var(--studio-status-success)'
                 : testResult.status === 'warning'
-                  ? 'var(--studio-status-warning, #B45309)'
-                  : 'var(--studio-status-error, #B91C1C)',
+                  ? 'var(--studio-status-warning)'
+                  : 'var(--studio-status-error)',
             }}
           >
             {testResult.status === 'success' ? <CheckCircle2 size={14} className="shrink-0" /> : <CircleAlert size={14} className="shrink-0" />}
