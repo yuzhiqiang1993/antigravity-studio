@@ -87,7 +87,7 @@ export function AccountWakeStepResultsView(props: AccountWakeStepResultsViewProp
             ? undefined
             : {
               borderColor:
-                'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 25%, transparent)',
+                'color-mix(in srgb, var(--md-sys-color-outline-variant) 25%, transparent)',
             }
         }
       >
@@ -107,11 +107,11 @@ function renderWakeProgress({ wakeGemini, wakeClaude, isSingleMode, progress, el
       className="flex w-full flex-col gap-2 rounded-xl border px-3.5 py-2.5"
       style={{
         backgroundColor: isRunning
-          ? 'color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) 22%, transparent)'
-          : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 40%, transparent)',
+          ? 'color-mix(in srgb, var(--md-sys-color-primary-container) 22%, transparent)'
+          : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 40%, transparent)',
         borderColor: isRunning
-          ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 35%, transparent)'
-          : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 30%, transparent)',
+          ? 'color-mix(in srgb, var(--md-sys-color-primary) 35%, transparent)'
+          : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 30%, transparent)',
       }}
     >
       <div className="flex w-full items-center justify-between gap-2">
@@ -121,11 +121,11 @@ function renderWakeProgress({ wakeGemini, wakeClaude, isSingleMode, progress, el
               <Loader2
                 size={16}
                 className="shrink-0 animate-spin"
-                style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
+                style={{ color: 'var(--md-sys-color-primary)' }}
               />
               <span
                 className="truncate text-[12px] font-semibold"
-                style={{ color: 'var(--studio-text-accent, #075985)' }}
+                style={{ color: 'var(--studio-text-accent)' }}
               >
                 {t('accountsWakeStep3RunningHint')}
               </span>
@@ -143,11 +143,11 @@ function renderWakeProgress({ wakeGemini, wakeClaude, isSingleMode, progress, el
               <CheckCircle2
                 size={16}
                 className="shrink-0"
-                style={{ color: 'var(--studio-status-success, #047857)' }}
+                style={{ color: 'var(--studio-status-success)' }}
               />
               <span
                 className="truncate text-[12px] font-semibold"
-                style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+                style={{ color: 'var(--md-sys-color-on-surface)' }}
               >
                 {t('accountsWakeStep3FinishedSummary', {
                   success: successCount,
@@ -171,12 +171,12 @@ function renderWakeProgress({ wakeGemini, wakeClaude, isSingleMode, progress, el
             className="shrink-0 rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold"
             style={{
               backgroundColor:
-                'color-mix(in srgb, var(--md-sys-color-surface, #FFFFFF) 70%, transparent)',
+                'color-mix(in srgb, var(--md-sys-color-surface) 70%, transparent)',
               borderColor:
-                'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 40%, transparent)',
+                'color-mix(in srgb, var(--md-sys-color-outline-variant) 40%, transparent)',
               color: isRunning
-                ? 'var(--studio-text-accent, #075985)'
-                : 'var(--md-sys-color-on-surface, #0F172A)',
+                ? 'var(--studio-text-accent)'
+                : 'var(--md-sys-color-on-surface)',
             }}
           >
             {isSingleMode
@@ -188,17 +188,17 @@ function renderWakeProgress({ wakeGemini, wakeClaude, isSingleMode, progress, el
 
       <div
         className="h-1.5 w-full overflow-hidden rounded-full"
-        style={{ backgroundColor: 'var(--md-sys-color-surface-variant, #F1F5F9)' }}
+        style={{ backgroundColor: 'var(--md-sys-color-surface-variant)' }}
       >
         <div
           className="h-full rounded-full transition-all duration-300"
           style={{
             width: `${progressRatio * 100}%`,
             backgroundColor: isRunning
-              ? 'var(--md-sys-color-primary, #0284C7)'
+              ? 'var(--md-sys-color-primary)'
               : isSingleMode && (singleStatus === 'FAILED' || singleStatus === 'RATE_LIMITED')
-                ? 'var(--md-sys-color-error, #B91C1C)'
-                : 'var(--studio-status-success, #047857)',
+                ? 'var(--md-sys-color-error)'
+                : 'var(--studio-status-success)',
           }}
         />
       </div>
@@ -268,33 +268,33 @@ function useWakeCardState(
     switch (status) {
       case 'SUCCESS':
         return {
-          bg: 'color-mix(in srgb, var(--studio-status-success, #047857) 8%, transparent)',
-          border: 'color-mix(in srgb, var(--studio-status-success, #047857) 35%, transparent)',
+          bg: 'color-mix(in srgb, var(--studio-status-success) 8%, transparent)',
+          border: 'color-mix(in srgb, var(--studio-status-success) 35%, transparent)',
         };
       case 'PARTIAL_SUCCESS':
         return {
-          bg: 'color-mix(in srgb, var(--studio-status-warning, #92400E) 8%, transparent)',
-          border: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 25%, transparent)',
+          bg: 'color-mix(in srgb, var(--studio-status-warning) 8%, transparent)',
+          border: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 25%, transparent)',
         };
       case 'RATE_LIMITED':
         return {
-          bg: 'color-mix(in srgb, var(--studio-status-warning, #92400E) 10%, transparent)',
-          border: 'color-mix(in srgb, var(--studio-status-warning, #92400E) 45%, transparent)',
+          bg: 'color-mix(in srgb, var(--studio-status-warning) 10%, transparent)',
+          border: 'color-mix(in srgb, var(--studio-status-warning) 45%, transparent)',
         };
       case 'FAILED':
         return {
-          bg: 'color-mix(in srgb, var(--md-sys-color-error, #B91C1C) 8%, transparent)',
-          border: 'color-mix(in srgb, var(--md-sys-color-error, #B91C1C) 35%, transparent)',
+          bg: 'color-mix(in srgb, var(--md-sys-color-error) 8%, transparent)',
+          border: 'color-mix(in srgb, var(--md-sys-color-error) 35%, transparent)',
         };
       case 'RUNNING':
         return {
-          bg: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 8%, transparent)',
-          border: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 45%, transparent)',
+          bg: 'color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent)',
+          border: 'color-mix(in srgb, var(--md-sys-color-primary) 45%, transparent)',
         };
       default:
         return {
-          bg: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 28%, transparent)',
-          border: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 25%, transparent)',
+          bg: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 28%, transparent)',
+          border: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 25%, transparent)',
         };
     }
   })();
@@ -333,23 +333,23 @@ function renderTargetDetails(
       style={{
         backgroundColor: isSingleMode
           ? cardStyle.bg
-          : 'color-mix(in srgb, var(--md-sys-color-surface, #FFFFFF) 90%, transparent)',
+          : 'color-mix(in srgb, var(--md-sys-color-surface) 90%, transparent)',
         borderColor: isSingleMode
           ? cardStyle.border
-          : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)',
+          : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 35%, transparent)',
       }}
     >
       {/* 提示词行 */}
-      <div className="flex w-full items-start gap-3 pb-1 border-b" style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 25%, transparent)' }}>
+      <div className="flex w-full items-start gap-3 pb-1 border-b" style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 25%, transparent)' }}>
         <span
           className="w-[68px] shrink-0 text-[12px] font-semibold"
-          style={{ color: 'var(--studio-text-secondary, #334155)' }}
+          style={{ color: 'var(--studio-text-secondary)' }}
         >
           {t('accountsWakeDetailsRequest')}
         </span>
         <span
           className="min-w-0 flex-1 text-[12px]"
-          style={{ color: 'var(--studio-text-tertiary, #475569)' }}
+          style={{ color: 'var(--studio-text-tertiary)' }}
         >
           {itemState?.prompt ?? wakePrompt}
         </span>
@@ -388,13 +388,13 @@ function renderTargetDetails(
         <div className="flex w-full items-start gap-2">
           <span
             className="w-[72px] shrink-0 text-[11px] font-bold"
-            style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}
+            style={{ color: 'var(--md-sys-color-error)' }}
           >
             {t('commonError')}:
           </span>
           <span
             className="min-w-0 flex-1 break-words text-[12px]"
-            style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}
+            style={{ color: 'var(--md-sys-color-error)' }}
           >
             {itemState.errorMessage}
           </span>
@@ -417,7 +417,7 @@ function renderResultCardHeader(
       <div className="flex min-w-0 flex-1 items-center gap-1.5">
         <span
           className="truncate text-[14px] font-semibold"
-          style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+          style={{ color: 'var(--md-sys-color-on-surface)' }}
         >
           {displayEmail}
         </span>
@@ -437,13 +437,13 @@ function renderResultCardHeader(
           <ChevronUp
             size={16}
             style={{
-              color: 'var(--studio-text-accent, #075985)',
+              color: 'var(--studio-text-accent)',
             }}
           />
         ) : (
           <ChevronDown
             size={16}
-            style={{ color: 'var(--studio-icon-base, #334155)' }}
+            style={{ color: 'var(--studio-icon-base)' }}
           />
         )}
       </div>

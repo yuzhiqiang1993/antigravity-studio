@@ -96,23 +96,23 @@ export const AccountWakeStepSelectView: React.FC<AccountWakeStepSelectViewProps>
           className="flex w-full flex-1 flex-col items-center justify-center gap-2.5 rounded-2xl border"
           style={{
             borderColor:
-              'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 25%, transparent)',
+              'color-mix(in srgb, var(--md-sys-color-outline-variant) 25%, transparent)',
             backgroundColor:
-              'color-mix(in srgb, var(--md-sys-color-surface-container-low, #F8FAFC) 40%, transparent)',
+              'color-mix(in srgb, var(--md-sys-color-surface-container-low) 40%, transparent)',
           }}
         >
           <div
             className="flex h-12 w-12 items-center justify-center rounded-2xl border"
             style={{
               backgroundColor:
-                'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 60%, transparent)',
+                'color-mix(in srgb, var(--md-sys-color-surface-variant) 60%, transparent)',
               borderColor:
-                'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 30%, transparent)',
+                'color-mix(in srgb, var(--md-sys-color-outline-variant) 30%, transparent)',
             }}
           >
-            <UserSearch size={24} style={{ color: 'var(--studio-icon-muted, #4B5B70)' }} />
+            <UserSearch size={24} style={{ color: 'var(--studio-icon-muted)' }} />
           </div>
-          <span className="text-[13px] font-medium" style={{ color: 'var(--studio-text-secondary, #334155)' }}>
+          <span className="text-[13px] font-medium" style={{ color: 'var(--studio-text-secondary)' }}>
             {t('accountsWakeFilterEmpty')}
           </span>
           {hasActiveFilter && (
@@ -125,9 +125,9 @@ export const AccountWakeStepSelectView: React.FC<AccountWakeStepSelectViewProps>
               }}
               className="rounded-lg border px-3 py-1 text-[12px] font-medium transition-colors hover:brightness-95"
               style={{
-                backgroundColor: 'var(--md-sys-color-surface-container-high, #FFFFFF)',
-                borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-                color: 'var(--studio-text-accent, #075985)',
+                backgroundColor: 'var(--md-sys-color-surface-container-high)',
+                borderColor: 'var(--md-sys-color-outline-variant)',
+                color: 'var(--studio-text-accent)',
               }}
             >
               {t('accountsWakeResetFilter')}
@@ -159,16 +159,16 @@ const FilterActionButton: React.FC<{
       }`}
     style={{
       backgroundColor: active
-        ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 12%, transparent)'
+        ? 'color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent)'
         : highlight
-          ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 6%, transparent)'
-          : 'color-mix(in srgb, var(--md-sys-color-surface-container, #F8FAFC) 80%, transparent)',
+          ? 'color-mix(in srgb, var(--md-sys-color-primary) 6%, transparent)'
+          : 'color-mix(in srgb, var(--md-sys-color-surface-container) 80%, transparent)',
       borderColor: active
-        ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 40%, transparent)'
-        : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)',
+        ? 'color-mix(in srgb, var(--md-sys-color-primary) 40%, transparent)'
+        : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 35%, transparent)',
       color: active || highlight
-        ? 'var(--studio-text-accent, #075985)'
-        : 'var(--studio-text-secondary, #334155)',
+        ? 'var(--studio-text-accent)'
+        : 'var(--studio-text-secondary)',
     }}
   >
     {label}
@@ -222,8 +222,8 @@ function renderWakeAccounts(filteredAccounts: AccountInfo[], progress: AccountWa
   return <div
     className="flex w-full flex-1 flex-col gap-2 overflow-y-auto rounded-2xl border p-2.5 transition-all"
     style={{
-      borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 25%, transparent)',
-      backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container-low, #F8FAFC) 55%, transparent)',
+      borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 25%, transparent)',
+      backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container-low) 55%, transparent)',
     }}
   >
     {filteredAccounts.map((account) => {
@@ -245,13 +245,13 @@ function renderWakeAccounts(filteredAccounts: AccountInfo[], progress: AccountWa
           className={`group relative flex w-full flex-col gap-1.5 rounded-xl border px-3.5 py-2.5 transition-all duration-150 ${isRunning ? 'cursor-not-allowed' : 'cursor-pointer hover:shadow-xs'}`}
           style={{
             backgroundColor: isSelected
-              ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 7%, transparent)'
-              : 'color-mix(in srgb, var(--md-sys-color-surface-container-low, #F8FAFC) 65%, transparent)',
+              ? 'color-mix(in srgb, var(--md-sys-color-primary) 7%, transparent)'
+              : 'color-mix(in srgb, var(--md-sys-color-surface-container-low) 65%, transparent)',
             borderColor: isSelected
-              ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 45%, transparent)'
-              : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 25%, transparent)',
+              ? 'color-mix(in srgb, var(--md-sys-color-primary) 45%, transparent)'
+              : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 25%, transparent)',
             boxShadow: isSelected
-              ? '0 1px 3px color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 14%, transparent)'
+              ? '0 1px 3px color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent)'
               : 'none',
           }}
         >
@@ -271,8 +271,8 @@ function renderWakeAccounts(filteredAccounts: AccountInfo[], progress: AccountWa
                 className="truncate text-[13.5px] leading-tight transition-colors"
                 style={{
                   color: isSelected
-                    ? 'var(--studio-text-accent, #0369A1)'
-                    : 'var(--studio-text-primary, #0F172A)',
+                    ? 'var(--studio-text-accent)'
+                    : 'var(--studio-text-primary)',
                   fontWeight: isSelected ? 600 : 500,
                 }}
               >

@@ -53,7 +53,7 @@ export function RelayWorkspaceHeader({ draft, pool }: HeaderProps) {
   return (
     <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_45%,transparent)] pb-2">
       <div className="flex items-center gap-2">
-        <span className="text-xs font-semibold text-[var(--studio-text-primary,#0F172A)]">
+        <span className="text-xs font-semibold text-[var(--studio-text-primary)]">
           {t('relayDialogCandidateSectionTitle')}
         </span>
         {candidateCountPill}

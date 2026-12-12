@@ -24,14 +24,14 @@ interface QuotaIntervalFieldProps {
 export function QuotaIntervalField({ title, description, seconds, presets, onChange, className = 'space-y-2' }: QuotaIntervalFieldProps) {
   return <div className={className}>
     <div className="flex items-center justify-between">
-      <span className="text-xs font-semibold text-[var(--studio-text-primary,#0F172A)] dark:text-[var(--studio-text-primary,#F8FAFC)]">
+      <span className="text-xs font-semibold text-[var(--studio-text-primary)] dark:text-[var(--studio-text-primary)]">
         {title}
       </span>
       <span className="text-[11px] font-mono text-[var(--studio-text-accent)] font-semibold">
         {formatIntervalDisplay(seconds, presets)}
       </span>
     </div>
-    <p className="text-[11px] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
+    <p className="text-[11px] text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)]">
       {description}
     </p>
     <div className="grid grid-cols-5 gap-1.5 pt-1">
@@ -44,13 +44,13 @@ export function QuotaIntervalField({ title, description, seconds, presets, onCha
             onClick={() => onChange(p.seconds)}
             className={`flex flex-col items-center justify-center py-2 px-1 rounded-xl border text-xs transition-all cursor-pointer ${isSel
               ? 'bg-[var(--md-sys-color-primary-container)] border-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary-container)] font-semibold shadow-xs'
-              : 'border-[var(--md-sys-color-outline-variant,rgba(148,163,184,0.3))] hover:bg-[var(--md-sys-color-surface-container)] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]'}`}
+              : 'border-[var(--md-sys-color-outline-variant,rgba(148,163,184,0.3))] hover:bg-[var(--md-sys-color-surface-container)] text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)]'}`}
           >
             <span>{p.label}</span>
             <span
               className={`text-[10px] mt-0.5 ${isSel
                 ? 'text-[var(--md-sys-color-on-primary-container)] opacity-90'
-                : 'text-[var(--studio-text-muted,#4B5B70)]'}`}
+                : 'text-[var(--studio-text-muted)]'}`}
             >
               {p.desc}
             </span>

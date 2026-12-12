@@ -58,7 +58,7 @@ export const AccountWakeDialogHeader: React.FC<AccountWakeDialogHeaderProps> = (
       className="flex w-full items-center justify-between pb-3.5 border-b shrink-0"
       style={{
         borderColor:
-          'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 30%, transparent)',
+          'color-mix(in srgb, var(--md-sys-color-outline-variant) 30%, transparent)',
       }}
     >
       <div className="flex items-center gap-3.5">
@@ -66,27 +66,27 @@ export const AccountWakeDialogHeader: React.FC<AccountWakeDialogHeaderProps> = (
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border shadow-xs transition-transform"
           style={{
             background:
-              'linear-gradient(135deg, color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) 85%, transparent) 0%, color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 12%, transparent) 100%)',
+              'linear-gradient(135deg, color-mix(in srgb, var(--md-sys-color-primary-container) 85%, transparent) 0%, color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent) 100%)',
             borderColor:
-              'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 35%, transparent)',
+              'color-mix(in srgb, var(--md-sys-color-primary) 35%, transparent)',
           }}
         >
           <Zap
             size={22}
             className="stroke-[2.2]"
-            style={{ color: 'var(--md-sys-color-on-primary-container, #075985)' }}
+            style={{ color: 'var(--md-sys-color-on-primary-container)' }}
           />
         </span>
         <div className="flex flex-col gap-0.5">
           <div className="flex items-center gap-2">
-            <h2 className="text-[18px] font-bold tracking-tight text-[var(--studio-text-primary,#0F172A)]">
+            <h2 className="text-[18px] font-bold tracking-tight text-[var(--studio-text-primary)]">
               {isSingleMode ? t('accountsWakeSingleTitle') : t('accountsWakeTitle')}
             </h2>
             <span className="rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-wide border select-none studio-badge-active">
               {t('accountsWakeBadgeWindow')}
             </span>
           </div>
-          <p className="text-[12px] text-[var(--studio-text-tertiary,#475569)]">
+          <p className="text-[12px] text-[var(--studio-text-tertiary)]">
             {t('accountsWakeDesc')}
           </p>
         </div>
@@ -137,9 +137,9 @@ export const AccountWakeNavigationBar: React.FC<AccountWakeNavigationBarProps> =
           className="flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5"
           style={{
             backgroundColor:
-              'color-mix(in srgb, var(--md-sys-color-surface-container-low, #F8FAFC) 80%, transparent)',
+              'color-mix(in srgb, var(--md-sys-color-surface-container-low) 80%, transparent)',
             borderColor:
-              'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 38%, transparent)',
+              'color-mix(in srgb, var(--md-sys-color-outline-variant) 38%, transparent)',
           }}
         >
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
@@ -147,21 +147,21 @@ export const AccountWakeNavigationBar: React.FC<AccountWakeNavigationBarProps> =
               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full"
               style={{
                 backgroundColor:
-                  'color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) 75%, transparent)',
+                  'color-mix(in srgb, var(--md-sys-color-primary-container) 75%, transparent)',
               }}
             >
               <UserCircle2
                 size={16}
-                style={{ color: 'var(--md-sys-color-on-primary-container, #075985)' }}
+                style={{ color: 'var(--md-sys-color-on-primary-container)' }}
               />
             </span>
-            <span className="truncate text-[13.5px] font-semibold leading-snug text-[var(--studio-text-primary,#0F172A)]">
+            <span className="truncate text-[13.5px] font-semibold leading-snug text-[var(--studio-text-primary)]">
               {isPrivacyMode
                 ? maskEmail(targetAccount.profile?.email || '')
                 : targetAccount.profile?.email || ''}
             </span>
             {targetAccount.custom_note && (
-              <span className="truncate text-[11.5px] font-medium text-[var(--studio-text-tertiary,#475569)]">
+              <span className="truncate text-[11.5px] font-medium text-[var(--studio-text-tertiary)]">
                 ({targetAccount.custom_note})
               </span>
             )}
@@ -344,7 +344,7 @@ export const AccountWakeDialogFooter: React.FC<AccountWakeDialogFooterProps> = (
       className="flex w-full items-center justify-between pt-3.5 mt-2 border-t shrink-0"
       style={{
         borderColor:
-          'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 30%, transparent)',
+          'color-mix(in srgb, var(--md-sys-color-outline-variant) 30%, transparent)',
       }}
     >
       {/* 左区 */}
@@ -421,17 +421,17 @@ function renderWakeSelectionSummary(isSingleMode: boolean, currentStep: string, 
       <div
         className="flex items-center gap-2 rounded-lg border px-2.5 py-1 text-[12px] font-medium"
         style={{
-          backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container, #F8FAFC) 85%, transparent)',
-          borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)',
-          color: 'var(--studio-text-secondary, #334155)',
+          backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container) 85%, transparent)',
+          borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 35%, transparent)',
+          color: 'var(--studio-text-secondary)',
         }}
       >
-        <span className="flex items-center gap-1.5 font-semibold text-[var(--studio-text-primary,#0F172A)]">
-          <Check size={14} className="text-[var(--studio-text-accent,#075985)]" />
+        <span className="flex items-center gap-1.5 font-semibold text-[var(--studio-text-primary)]">
+          <Check size={14} className="text-[var(--studio-text-accent)]" />
           {t('accountsWakeSelectedStats', { count: selectedCount })}
         </span>
         <span className="text-[var(--studio-text-muted)]">·</span>
-        <span className="text-[var(--studio-text-muted,#4B5B70)]">
+        <span className="text-[var(--studio-text-muted)]">
           {t('accountsWakeConcurrencyStats', { count: effectiveConcurrency })}
         </span>
       </div>

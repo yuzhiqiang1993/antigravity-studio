@@ -26,7 +26,7 @@ export const StatusBadge: React.FC<{
     return (
       <span
         className="flex h-6 w-6 items-center justify-center"
-        style={{ color: 'var(--studio-text-muted, #4B5B70)' }}
+        style={{ color: 'var(--studio-text-muted)' }}
       >
         <Clock size={16} />
       </span>
@@ -157,7 +157,7 @@ export const FamilyTargetRow: React.FC<{
       <div className="flex w-full items-start gap-3">
         <span
           className="w-[68px] shrink-0 pt-0.5 text-[12px] font-semibold"
-          style={{ color: 'var(--studio-text-primary, #0F172A)' }}
+          style={{ color: 'var(--studio-text-primary)' }}
         >
           {label}
         </span>
@@ -167,10 +167,10 @@ export const FamilyTargetRow: React.FC<{
               className="inline-flex w-fit items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium"
               style={{
                 backgroundColor:
-                  'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 60%, transparent)',
+                  'color-mix(in srgb, var(--md-sys-color-surface-variant) 60%, transparent)',
                 borderColor:
-                  'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)',
-                color: 'var(--studio-text-muted, #4B5B70)',
+                  'color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
+                color: 'var(--studio-text-muted)',
               }}
             >
               <MinusCircle size={11} />
@@ -184,10 +184,10 @@ export const FamilyTargetRow: React.FC<{
                     className="inline-flex items-center rounded-md border px-2 py-0.5 font-mono text-[11px] font-medium"
                     style={{
                       backgroundColor:
-                        'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 55%, transparent)',
+                        'color-mix(in srgb, var(--md-sys-color-surface-variant) 55%, transparent)',
                       borderColor:
-                        'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)',
-                      color: 'var(--studio-text-secondary, #334155)',
+                        'color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
+                      color: 'var(--studio-text-secondary)',
                     }}
                   >
                     {modelName}
@@ -196,19 +196,19 @@ export const FamilyTargetRow: React.FC<{
                     <Loader2
                       size={12}
                       className="animate-spin"
-                      style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
+                      style={{ color: 'var(--md-sys-color-primary)' }}
                     />
                   )}
                   {success === true && (
                     <CheckCircle2
                       size={13}
-                      style={{ color: 'var(--studio-status-success, #047857)' }}
+                      style={{ color: 'var(--studio-status-success)' }}
                     />
                   )}
                   {success === false && (
                     <CircleAlert
                       size={13}
-                      style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}
+                      style={{ color: 'var(--md-sys-color-error)' }}
                     />
                   )}
                 </div>
@@ -218,7 +218,7 @@ export const FamilyTargetRow: React.FC<{
                   <Loader2
                     size={12}
                     className="shrink-0 animate-spin"
-                    style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
+                    style={{ color: 'var(--md-sys-color-primary)' }}
                   />
                 )}
                 <span
@@ -226,8 +226,8 @@ export const FamilyTargetRow: React.FC<{
                   style={{
                     color:
                       success === false
-                        ? 'var(--md-sys-color-error, #B91C1C)'
-                        : 'var(--studio-text-tertiary, #475569)',
+                        ? 'var(--md-sys-color-error)'
+                        : 'var(--studio-text-tertiary)',
                   }}
                 >
                   {text}
@@ -274,10 +274,10 @@ export const WakeElapsedBadge: React.FC<{
       className="rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold"
       style={{
         backgroundColor:
-          'color-mix(in srgb, var(--md-sys-color-surface, #FFFFFF) 70%, transparent)',
+          'color-mix(in srgb, var(--md-sys-color-surface) 70%, transparent)',
         borderColor:
-          'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 40%, transparent)',
-        color: 'var(--studio-text-secondary, #475569)',
+          'color-mix(in srgb, var(--md-sys-color-outline-variant) 40%, transparent)',
+        color: 'var(--studio-text-secondary)',
       }}
     >
       {(liveElapsedMs / 1000).toFixed(1)}s

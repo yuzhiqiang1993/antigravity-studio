@@ -56,7 +56,7 @@ export const RelayCandidatePoolSection: React.FC<RelayCandidatePoolSectionProps>
 
       {candidateTags.length > 0 && (
         <div className="flex shrink-0 flex-wrap items-center gap-1.5 text-[11px] text-[var(--studio-text-secondary)]">
-          <span className="shrink-0 text-[var(--studio-text-muted,#64748B)]">
+          <span className="shrink-0 text-[var(--studio-text-muted)]">
             {t('accountsTagSection')}:
           </span>
           <FilterChip
@@ -79,7 +79,7 @@ export const RelayCandidatePoolSection: React.FC<RelayCandidatePoolSectionProps>
         className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[var(--studio-text-secondary)]"
         title={t('accountsUnifiedPoolHint')}
       >
-        <span className="shrink-0 text-[var(--studio-text-muted,#64748B)]">
+        <span className="shrink-0 text-[var(--studio-text-muted)]">
           {t('relayDialogPreviewGroup')}
         </span>
         <StudioSelect
@@ -102,10 +102,10 @@ export const RelayCandidatePoolSection: React.FC<RelayCandidatePoolSectionProps>
           className="flex shrink-0 items-center gap-2 rounded-lg border px-3 py-2 text-[11px]"
           style={{
             backgroundColor:
-              'color-mix(in srgb, var(--studio-status-warning-container, #FEF3C7) 55%, transparent)',
+              'color-mix(in srgb, var(--studio-status-warning-container) 55%, transparent)',
             borderColor:
-              'color-mix(in srgb, var(--studio-status-warning, #92400E) 40%, transparent)',
-            color: 'var(--studio-status-on-warning-container, #78350F)',
+              'color-mix(in srgb, var(--studio-status-warning) 40%, transparent)',
+            color: 'var(--studio-status-on-warning-container)',
           }}
         >
           <TriangleAlert size={14} />
@@ -134,14 +134,14 @@ const FilterChip: React.FC<{
     className="inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-lg border px-2.5 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-sys-color-primary)] disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none"
     style={{
       backgroundColor: selected
-        ? 'var(--md-sys-color-primary, #0284C7)'
-        : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 45%, transparent)',
+        ? 'var(--md-sys-color-primary)'
+        : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 45%, transparent)',
       borderColor: selected
-        ? 'var(--md-sys-color-primary, #0284C7)'
-        : 'var(--md-sys-color-outline-variant, #CBD5E1)',
+        ? 'var(--md-sys-color-primary)'
+        : 'var(--md-sys-color-outline-variant)',
       color: selected
-        ? 'var(--md-sys-color-on-primary, #FFFFFF)'
-        : 'var(--studio-text-secondary, #334155)',
+        ? 'var(--md-sys-color-on-primary)'
+        : 'var(--studio-text-secondary)',
     }}
   >
     <span aria-hidden="true" className="flex w-3 shrink-0 justify-center">
@@ -152,7 +152,7 @@ const FilterChip: React.FC<{
 );
 
 const EmptyCandidate: React.FC<{ text: string }> = ({ text }) => (
-  <div className="flex min-h-[72px] items-center justify-center px-4 text-center text-[11px] text-[var(--studio-text-muted,#64748B)]">
+  <div className="flex min-h-[72px] items-center justify-center px-4 text-center text-[11px] text-[var(--studio-text-muted)]">
     {text}
   </div>
 );
@@ -205,18 +205,18 @@ function renderCandidateSearch(
     <label
       className="flex h-7 min-w-[180px] flex-1 items-center gap-1.5 rounded-lg border px-2.5 transition-colors focus-within:border-[var(--md-sys-color-primary)]"
       style={{
-        borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-        backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
+        borderColor: 'var(--md-sys-color-outline-variant)',
+        backgroundColor: 'var(--md-sys-color-surface)',
       }}
     >
-      <Search size={13} style={{ color: 'var(--studio-text-muted, #64748B)' }} />
+      <Search size={13} style={{ color: 'var(--studio-text-muted)' }} />
       <input
         value={searchQuery}
         onChange={(event) => onSearchQueryChange(event.target.value)}
         placeholder={t('relayDialogSearchPlaceholder')}
         aria-label={t('relayDialogSearchPlaceholder')}
-        className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-[var(--studio-text-muted,#64748B)]"
-        style={{ color: 'var(--studio-text-primary, #0F172A)' }} />
+        className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-[var(--studio-text-muted)]"
+        style={{ color: 'var(--studio-text-primary)' }} />
     </label>
     <FilterChip
       label={t('relayDialogSelectAll')}
@@ -244,8 +244,8 @@ function renderPoolMembers(props: RelayCandidatePoolSectionProps, t: Translation
     role="group"
     aria-label={t('relayDialogCandidateSectionTitle')}
     style={{
-      borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)',
-      backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
+      borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
+      backgroundColor: 'var(--md-sys-color-surface)',
     }}
   >
     {candidates.length === 0 ? (
@@ -282,7 +282,7 @@ function renderPoolMembers(props: RelayCandidatePoolSectionProps, t: Translation
             <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-32px)]">
               <div className="flex min-w-0 items-center gap-2">
                 <span
-                  className="truncate font-mono text-[12px] text-[var(--studio-text-primary,#0F172A)]"
+                  className="truncate font-mono text-[12px] text-[var(--studio-text-primary)]"
                   title={displayEmail}
                 >
                   {displayEmail}
@@ -290,7 +290,7 @@ function renderPoolMembers(props: RelayCandidatePoolSectionProps, t: Translation
                 {account.custom_note && (
                   <span
                     title={account.custom_note}
-                    className="min-w-0 max-w-[35%] truncate text-[11px] text-[var(--studio-text-secondary,#334155)]"
+                    className="min-w-0 max-w-[35%] truncate text-[11px] text-[var(--studio-text-secondary)]"
                   >
                     {account.custom_note}
                   </span>

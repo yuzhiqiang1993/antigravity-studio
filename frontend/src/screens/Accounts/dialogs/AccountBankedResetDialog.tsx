@@ -72,9 +72,9 @@ const ResetVoucherSpareNotice: React.FC<{
   <div
     className="flex flex-col gap-2 rounded-lg border px-2.5 py-2 text-[11px]"
     style={{
-      backgroundColor: `color-mix(in srgb, var(--studio-status-warning-container, #FBF0D9) ${isDark ? 35 : 70}%, transparent)`,
-      borderColor: 'color-mix(in srgb, var(--studio-status-warning, #92400E) 30%, transparent)',
-      color: 'var(--studio-status-on-warning-container, #78350F)',
+      backgroundColor: `color-mix(in srgb, var(--studio-status-warning-container) ${isDark ? 35 : 70}%, transparent)`,
+      borderColor: 'color-mix(in srgb, var(--studio-status-warning) 30%, transparent)',
+      color: 'var(--studio-status-on-warning-container)',
     }}
   >
     <div className="flex items-start gap-1.5">
@@ -123,11 +123,11 @@ const ResetVoucherRow: React.FC<ResetVoucherRowProps> = ({
       className="flex flex-col gap-2.5 rounded-xl border p-3.5"
       style={{
         backgroundColor: reset.claimable
-          ? `color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) ${isDark ? 18 : 30}%, var(--md-sys-color-surface, #FFFFFF))`
-          : 'var(--md-sys-color-surface-container-low, #F8FAFC)',
+          ? `color-mix(in srgb, var(--md-sys-color-primary-container) ${isDark ? 18 : 30}%, var(--md-sys-color-surface))`
+          : 'var(--md-sys-color-surface-container-low)',
         borderColor: reset.claimable
-          ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 30%, transparent)'
-          : 'var(--md-sys-color-outline-variant, #CBD5E1)',
+          ? 'color-mix(in srgb, var(--md-sys-color-primary) 30%, transparent)'
+          : 'var(--md-sys-color-outline-variant)',
       }}
     >
       <div className="flex items-start justify-between gap-3">
@@ -135,15 +135,15 @@ const ResetVoucherRow: React.FC<ResetVoucherRowProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <span
               className="truncate text-[13px] font-semibold"
-              style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+              style={{ color: 'var(--md-sys-color-on-surface)' }}
             >
               {reset.displayLabel?.trim() || reset.resetId}
             </span>
             <span
               className="inline-flex h-5 items-center rounded-full px-2 text-[11px] font-semibold"
               style={{
-                backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 12%, transparent)',
-                color: 'var(--md-sys-color-primary, #0284C7)',
+                backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent)',
+                color: 'var(--md-sys-color-primary)',
               }}
             >
               {remainingLabel}
@@ -176,7 +176,7 @@ const ResetVoucherRow: React.FC<ResetVoucherRowProps> = ({
         <div
           className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px]"
           style={{
-            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 55%, transparent)',
+            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 55%, transparent)',
             color: 'var(--studio-text-secondary)',
           }}
         >
@@ -238,7 +238,7 @@ export const AccountBankedResetDialog: React.FC<AccountBankedResetDialogProps> =
     <StudioDialogScaffold
       title={s.accountsBankedResetModalTitle}
       subtitle={displayEmail}
-      icon={<Ticket size={18} style={{ color: 'var(--studio-text-accent, #075985)' }} />}
+      icon={<Ticket size={18} style={{ color: 'var(--studio-text-accent)' }} />}
       maxWidth={540}
       maxHeight="80vh"
       onDismiss={() => {
@@ -259,9 +259,9 @@ export const AccountBankedResetDialog: React.FC<AccountBankedResetDialogProps> =
           <div
             className="flex items-center gap-2 rounded-lg border px-3 py-2 text-xs"
             style={{
-              backgroundColor: 'color-mix(in srgb, var(--studio-status-warning-container, #FBF0D9) 70%, transparent)',
-              borderColor: 'color-mix(in srgb, var(--studio-status-warning, #92400E) 30%, transparent)',
-              color: 'var(--studio-status-on-warning-container, #78350F)',
+              backgroundColor: 'color-mix(in srgb, var(--studio-status-warning-container) 70%, transparent)',
+              borderColor: 'color-mix(in srgb, var(--studio-status-warning) 30%, transparent)',
+              color: 'var(--studio-status-on-warning-container)',
             }}
           >
             <AlertTriangle size={14} className="shrink-0" />

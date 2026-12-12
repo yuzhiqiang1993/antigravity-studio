@@ -97,22 +97,22 @@ const QuotaStatusPill: React.FC<{
       className="inline-flex h-[22px] items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium leading-none tabular-nums select-none transition-colors"
       style={{
         backgroundColor: active
-          ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 9%, transparent)'
-          : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 55%, transparent)',
+          ? 'color-mix(in srgb, var(--md-sys-color-primary) 9%, transparent)'
+          : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 55%, transparent)',
         borderColor: active
-          ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 26%, transparent)'
-          : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)',
+          ? 'color-mix(in srgb, var(--md-sys-color-primary) 26%, transparent)'
+          : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
         color: active
-          ? 'var(--studio-text-accent, var(--md-sys-color-primary, #0284C7))'
-          : 'var(--studio-text-tertiary, var(--md-sys-color-on-surface-variant, #475569))',
+          ? 'var(--studio-text-accent, var(--md-sys-color-primary))'
+          : 'var(--studio-text-tertiary, var(--md-sys-color-on-surface-variant))',
       }}
     >
       <span
         className="h-1.5 w-1.5 shrink-0 rounded-full transition-all"
         style={{
           backgroundColor: active
-            ? 'var(--md-sys-color-primary, #0284C7)'
-            : 'color-mix(in srgb, var(--md-sys-color-outline, #94A3B8) 55%, transparent)',
+            ? 'var(--md-sys-color-primary)'
+            : 'color-mix(in srgb, var(--md-sys-color-outline) 55%, transparent)',
         }}
       />
       <span className="whitespace-nowrap tracking-tight">
@@ -202,43 +202,43 @@ export const FooterButton: React.FC<{
         backgroundColor:
           variant === 'outlined'
             ? 'transparent'
-            : 'color-mix(in srgb, var(--md-sys-color-on-surface, #0F172A) 8%, transparent)',
-        color: 'color-mix(in srgb, var(--md-sys-color-on-surface, #0F172A) 35%, transparent)',
+            : 'color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent)',
+        color: 'color-mix(in srgb, var(--md-sys-color-on-surface) 35%, transparent)',
         borderColor:
           variant === 'outlined'
-            ? 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 30%, transparent)'
+            ? 'color-mix(in srgb, var(--md-sys-color-outline-variant) 30%, transparent)'
             : 'transparent',
       };
     }
     if (isDestructive) {
       return {
-        backgroundColor: 'var(--studio-status-destructive, #B91C1C)',
-        color: 'var(--studio-status-on-destructive, #FFFFFF)',
+        backgroundColor: 'var(--studio-status-destructive)',
+        color: 'var(--studio-status-on-destructive)',
         borderColor: 'var(--studio-status-destructive-border, rgba(185,28,28,0.40))',
       };
     }
     switch (variant) {
       case 'primary':
         return {
-          backgroundColor: 'var(--md-sys-color-primary, #0284C7)',
-          color: 'var(--md-sys-color-on-primary, #FFFFFF)',
+          backgroundColor: 'var(--md-sys-color-primary)',
+          color: 'var(--md-sys-color-on-primary)',
           borderColor: 'transparent',
-          boxShadow: '0 1px 3px color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 25%, transparent)',
+          boxShadow: '0 1px 3px color-mix(in srgb, var(--md-sys-color-primary) 25%, transparent)',
         };
       case 'tonal':
         return {
           backgroundColor:
-            'color-mix(in srgb, var(--md-sys-color-surface-container, #F8FAFC) 85%, transparent)',
-          color: 'var(--studio-text-primary, #0F172A)',
+            'color-mix(in srgb, var(--md-sys-color-surface-container) 85%, transparent)',
+          color: 'var(--studio-text-primary)',
           borderColor:
-            'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 40%, transparent)',
+            'color-mix(in srgb, var(--md-sys-color-outline-variant) 40%, transparent)',
         };
       default:
         return {
           backgroundColor: 'transparent',
-          color: 'var(--studio-text-secondary, #334155)',
+          color: 'var(--studio-text-secondary)',
           borderColor:
-            'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
+            'color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)',
         };
     }
   })();
@@ -267,7 +267,7 @@ export function AccountWakeCustomNote({ note }: { note?: string | null }) {
   return (
     <span
       className="truncate text-[12px] font-medium"
-      style={{ color: 'var(--studio-text-secondary, #334155)' }}
+      style={{ color: 'var(--studio-text-secondary)' }}
     >
       ({note})
     </span>
