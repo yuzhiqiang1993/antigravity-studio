@@ -208,11 +208,6 @@ export async function mergeCredentialFiles(files: ReadonlyArray<{ text: () => Pr
   })), null, 2);
 }
 
-/** 兼容只需要凭据列表的调用方；歧义输入不返回部分结果。 */
-export function parseRefreshTokens(input: string): RefreshTokenEntry[] {
-  return parseRefreshTokenInput(input).entries;
-}
-
 function dedupeByToken(entries: RefreshTokenEntry[]): RefreshTokenEntry[] {
   const seen = new Set<string>();
   const out: RefreshTokenEntry[] = [];

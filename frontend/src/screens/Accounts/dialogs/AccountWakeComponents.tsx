@@ -21,7 +21,6 @@ export {
   type AccountWakeStatus,
   type AccountWakeStep,
   type AccountWakeTarget,
-  type WakeModelOption,
 } from './accountWakeDefaults';
 
 /** 解析与账号卡片一致的 Tier 徽章元数据；认证失效或既无快照又无资料档位时不展示 */
