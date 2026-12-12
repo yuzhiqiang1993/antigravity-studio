@@ -2,7 +2,6 @@ import React, { useCallback } from 'react';
 import { AlertCircle, CheckCircle2, Play, Square, Wrench } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useTranslation } from '../../i18n';
-import type { HostCDPStatus } from '../../types/ipc';
 import { StatusBadge, type StatusBadgeVariant } from '../ui/StatusBadge';
 import { StudioButton } from '../ui/StudioButton';
 import { StudioTooltip } from '../ui/StudioTooltip';
@@ -11,10 +10,9 @@ import {
   CDP_HOST_ICON_SRC,
   type CdpHostKey,
   type CdpHostState,
+  type OrderedHostItem,
   supportsArgvDebugEnable,
 } from '../../domain/host/cdpLogic';
-
-export type OrderedHostItem = HostCDPStatus & { hostKey: CdpHostKey; resolvedState: CdpHostState };
 
 function useHostBadgeMapper() {
   const { s } = useTranslation();
@@ -45,7 +43,7 @@ function useHostBadgeMapper() {
   );
 }
 
-export interface HostCdpEndpointListProps {
+interface HostCdpEndpointListProps {
   orderedHosts: OrderedHostItem[];
   pendingActionHost: string | null;
   pendingActionKind?: HostCdpActionKind | null;

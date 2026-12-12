@@ -12,13 +12,6 @@ import { StudioSwitch } from '../ui/StudioSwitch';
 import { StudioTooltip } from '../ui/StudioTooltip';
 import type { HostCdpOverviewSummary } from '../../domain/host/cdpLogic';
 import type { HostCdpActionKind } from '../../stores/useHostCdpStore';
-import {
-  HostCdpEndpointList,
-  type HostCdpEndpointListProps,
-  type OrderedHostItem,
-} from './HostCdpEndpointList';
-
-export { HostCdpEndpointList, type HostCdpEndpointListProps, type OrderedHostItem };
 
 /** 汇总所有宿主状态并返回顶部/弹窗共用的状态徽章文案与样式变体。 */
 export function useSummaryBadgeMeta(summary: HostCdpOverviewSummary) {
@@ -98,7 +91,7 @@ export function useHeaderControlVisualState(isBusy: boolean, summary: HostCdpOve
   }, [isBusy, summary, s, t]);
 }
 
-export interface OptimizeModelSelectorProps {
+interface OptimizeModelSelectorProps {
   activeModel: string;
   optimizeModelOptions: TitleModelOption[] | null;
   isSavingConfig: boolean;
@@ -157,7 +150,7 @@ export const HostCdpAutoInjectControl: React.FC<
   );
 };
 
-export interface HostCdpPreferenceRowsProps {
+interface HostCdpPreferenceRowsProps {
   config: ComposerHUDConfig;
   optimizeModelOptions: TitleModelOption[] | null;
   isSavingConfig: boolean;
@@ -232,13 +225,11 @@ export const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = ({
   );
 };
 
-export interface HostGlobalCtaButtonsProps {
+interface HostGlobalCtaButtonsProps {
   summary: HostCdpOverviewSummary;
   isProbing: boolean;
   pendingActionHost: string | null;
   pendingActionKind?: HostCdpActionKind | null;
-  size?: 'xs' | 'sm';
-  showRefresh?: boolean;
   onRefresh?: () => void;
   onInject: (hostType?: string) => void | Promise<void>;
   onStop: (hostType?: string) => void | Promise<void>;
@@ -249,8 +240,6 @@ export const HostGlobalCtaButtons: React.FC<HostGlobalCtaButtonsProps> = ({
   isProbing,
   pendingActionHost,
   pendingActionKind = null,
-  size = 'xs',
-  showRefresh = true,
   onRefresh,
   onInject,
   onStop,
@@ -263,13 +252,12 @@ export const HostGlobalCtaButtons: React.FC<HostGlobalCtaButtonsProps> = ({
   const isStopAllLoading = pendingActionHost === 'all'
     && pendingActionKind !== 'inject'
     && (pendingActionKind === 'stop' || summary.hasInjected);
-  const iconSize = size === 'sm' ? 12 : 11;
 
   const injectAllBtn = (
     <StudioButton
       variant={summary.hasReady ? 'primary' : 'neutral'}
-      size={size}
-      icon={<Play size={iconSize} />}
+      size="xs"
+      icon={<Play size={11} />}
       loading={isInjectAllLoading}
       disabled={isBusy || !summary.hasReady}
       className={isInjectAllLoading ? 'disabled:opacity-80' : undefined}
@@ -284,8 +272,8 @@ export const HostGlobalCtaButtons: React.FC<HostGlobalCtaButtonsProps> = ({
       {summary.hasInjected && (
         <StudioButton
           variant="destructive-outline"
-          size={size}
-          icon={<Square size={iconSize} />}
+          size="xs"
+          icon={<Square size={11} />}
           loading={isStopAllLoading}
           disabled={isBusy}
           className={isStopAllLoading ? 'disabled:opacity-80' : undefined}
@@ -304,12 +292,12 @@ export const HostGlobalCtaButtons: React.FC<HostGlobalCtaButtonsProps> = ({
           injectAllBtn
         ))}
 
-      {showRefresh && onRefresh && (
+      {onRefresh && (
         <StudioIconButton
           icon={<RefreshCw size={13.5} className={isProbing ? 'animate-spin' : ''} />}
-          size={size === 'sm' ? 'sm' : 'xs'}
+          size="xs"
           variant="outlined"
-          className={size === 'xs' ? '!h-[26px] !w-[26px]' : undefined}
+          className="!h-[26px] !w-[26px]"
           tooltip={s.composerHudRefreshStatus}
           disabled={isProbing || isBusy}
           onClick={onRefresh}
