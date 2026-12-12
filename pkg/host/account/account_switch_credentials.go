@@ -233,22 +233,12 @@ func resolveJetskiStandaloneTokenFile(home string) string {
 	return filepath.Join(dataDir, "jetski-standalone-oauth-token")
 }
 
-// 只更新 Antigravity 已识别的文件凭据，不投影到通用 Gemini CLI OAuth 文件。
-func appCliCredentialFiles(home string) []string {
-	return []string{resolveJetskiStandaloneTokenFile(home)}
-}
-
 // readCredentialFileEmail 读取凭据文件中的账号邮箱，用于写入后校验。
 func readCredentialFileEmail(path string) (string, error) {
-	raw, err := os.ReadFile(path)
+	root, tokenObj, err := readAppCliCredential(path)
 	if err != nil {
 		return "", err
 	}
-	var root map[string]any
-	if err := json.Unmarshal(raw, &root); err != nil {
-		return "", err
-	}
-	tokenObj, _ := root["token"].(map[string]any)
 	return nestedStringField(root, tokenObj, "email", "id_token_email", "user_email", "antigravity_cockpit_active_email"), nil
 }
 

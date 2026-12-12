@@ -41,7 +41,7 @@ func seedHostAccountSyncSnapshot(s *HostAccountSyncService, hosts ...model.HostD
 
 func writeHostAccountSyncCredential(t *testing.T, home, email string) {
 	t.Helper()
-	path := appCliCredentialFiles(home)[0]
+	path := resolveJetskiStandaloneTokenFile(home)
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}

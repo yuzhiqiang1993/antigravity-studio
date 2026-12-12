@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -130,13 +129,7 @@ func detectAppCliEvidence(hosts []model.HostDetailedStatus) HostAccountEvidence 
 	if evidence.RuntimeProfile == nil {
 		evidence.RuntimeProfile = cliProfile
 	}
-	if profile := readAppCliCredentialProfile(); profile != nil {
-		evidence.ConfiguredProfile = profile
-	} else if home, err := os.UserHomeDir(); err == nil {
-		if profile := readAppCliCredentialProfileFromPath(resolveJetskiStandaloneTokenFile(home)); profile != nil {
-			evidence.ConfiguredProfile = profile
-		}
-	}
+	evidence.ConfiguredProfile = readAppCliCredentialProfile()
 	return evidence
 }
 
@@ -178,12 +171,7 @@ func readAppCliCredentialProfile() *model.AccountProfile {
 	if err != nil {
 		return nil
 	}
-	for _, path := range appCliCredentialFiles(home) {
-		if profile := readAppCliCredentialProfileFromPath(path); profile != nil {
-			return profile
-		}
-	}
-	return nil
+	return readAppCliCredentialProfileFromPath(resolveJetskiStandaloneTokenFile(home))
 }
 
 // readAppCliCredentialProfileFromPath 读取指定共享凭据文件（测试与自定义数据目录使用）。
@@ -207,20 +195,31 @@ func readAppCliCredentialProfileFromPath(path string) *model.AccountProfile {
 	return profile
 }
 
-func parseAppCliCredentialProfile(path string) *model.AccountProfile {
+func readAppCliCredential(path string) (root, tokenObj map[string]any, err error) {
 	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := json.Unmarshal(raw, &root); err != nil {
+		return nil, nil, err
+	}
+	tokenObj, _ = root["token"].(map[string]any)
+	return root, tokenObj, nil
+}
+
+func appCliCredentialEmail(root, tokenObj map[string]any) string {
+	if email := stringField(root, "email", "id_token_email", "user_email", "antigravity_cockpit_active_email"); email != "" {
+		return email
+	}
+	return stringField(tokenObj, "email", "id_token_email", "user_email")
+}
+
+func parseAppCliCredentialProfile(path string) *model.AccountProfile {
+	root, tokenObj, err := readAppCliCredential(path)
 	if err != nil {
 		return nil
 	}
-	var root map[string]any
-	if json.Unmarshal(raw, &root) != nil {
-		return nil
-	}
-	tokenObj, _ := root["token"].(map[string]any)
-	email := stringField(root, "email", "id_token_email", "user_email", "antigravity_cockpit_active_email")
-	if email == "" && tokenObj != nil {
-		email = stringField(tokenObj, "email", "id_token_email", "user_email")
-	}
+	email := appCliCredentialEmail(root, tokenObj)
 	accessToken := nestedStringField(root, tokenObj, "access_token")
 	idToken := nestedStringField(root, tokenObj, "id_token")
 	if !model.IsValidAccountEmail(email) {
@@ -355,71 +354,36 @@ func findAvailableRefreshToken(email string) string {
 	if err != nil {
 		return ""
 	}
-	target := strings.ToLower(strings.TrimSpace(email))
-	dataDir := strings.TrimSpace(os.Getenv("ANTIGRAVITY_DATA_DIR"))
-	if dataDir == "" {
-		dataDir = strings.TrimSpace(os.Getenv("GEMINI_DATA_DIR"))
+	root, tokenObj, err := readAppCliCredential(resolveJetskiStandaloneTokenFile(home))
+	if err != nil {
+		return ""
 	}
-
-	for _, path := range appCliCredentialFiles(home) {
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			continue
+	target := strings.TrimSpace(email)
+	refresh := nestedStringField(root, tokenObj, "refresh_token")
+	if target == "" || refresh == "" {
+		return ""
+	}
+	fileEmail := appCliCredentialEmail(root, tokenObj)
+	if strings.EqualFold(fileEmail, target) {
+		return refresh
+	}
+	if fileEmail == "" {
+		for _, fields := range []map[string]any{root, tokenObj} {
+			profile := profileFromCredentialToken(stringField(fields, "access_token"))
+			if profile != nil && strings.EqualFold(profile.Email, target) {
+				return refresh
+			}
 		}
-		var root map[string]any
-		if err := json.Unmarshal(raw, &root); err != nil {
-			continue
-		}
-		fileEmail := stringField(root, "email", "id_token_email", "user_email", "antigravity_cockpit_active_email")
-		tokenObj, _ := root["token"].(map[string]any)
-		if fileEmail == "" && tokenObj != nil {
-			fileEmail = stringField(tokenObj, "email", "id_token_email", "user_email")
-		}
-		refresh := nestedStringField(root, tokenObj, "refresh_token")
-		if refresh == "" {
-			continue
-		}
-		if strings.EqualFold(fileEmail, target) {
+	}
+	// 凭据文件可能内嵌多账号文本，交给解析器识别。
+	for _, entry := range auth.Parse(refresh) {
+		if strings.EqualFold(entry.Email, target) {
 			return refresh
 		}
-		if fileEmail == "" {
-			if profile := profileFromCredentialToken(stringField(root, "access_token")); profile != nil &&
-				strings.EqualFold(profile.Email, target) {
-				return refresh
-			}
-			if tokenObj != nil {
-				if profile := profileFromCredentialToken(stringField(tokenObj, "access_token")); profile != nil &&
-					strings.EqualFold(profile.Email, target) {
-					return refresh
-				}
-			}
-		}
-		// 凭据文件可能内嵌多账号文本，交给解析器识别
-		for _, entry := range auth.Parse(refresh) {
-			if strings.EqualFold(entry.Email, target) {
-				return refresh
-			}
-		}
 	}
-
-	// 回退到 App/CLI 的 jetski 独立凭据
-	jetski := filepath.Join(home, ".gemini", "jetski-standalone-oauth-token")
-	if dataDir != "" {
-		jetski = filepath.Join(dataDir, "jetski-standalone-oauth-token")
-	}
-	if raw, err := os.ReadFile(jetski); err == nil {
-		var root map[string]any
-		if json.Unmarshal(raw, &root) == nil {
-			fileEmail := stringField(root, "email", "id_token_email", "user_email")
-			tokenObj, _ := root["token"].(map[string]any)
-			if fileEmail == "" && tokenObj != nil {
-				fileEmail = stringField(tokenObj, "email", "id_token_email", "user_email")
-			}
-			refresh := nestedStringField(root, tokenObj, "refresh_token")
-			if refresh != "" && fileEmail != "" && strings.EqualFold(fileEmail, target) {
-				return refresh
-			}
-		}
+	// 旧版独立凭据只认邮箱字段，忽略 cockpit 的活动账号标记。沿用同一份文件快照。
+	if strings.EqualFold(nestedStringField(root, tokenObj, "email", "id_token_email", "user_email"), target) {
+		return refresh
 	}
 	return ""
 }
@@ -430,14 +394,7 @@ func profileFromCredentialToken(token string) *model.AccountProfile {
 	if len(parts) != 3 {
 		return nil
 	}
-	payload := parts[1]
-	switch len(payload) % 4 {
-	case 2:
-		payload += "=="
-	case 3:
-		payload += "="
-	}
-	decoded, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(payload, "="))
+	decoded, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(parts[1], "="))
 	if err != nil {
 		return nil
 	}

@@ -184,6 +184,16 @@ func TestSharedRefreshTokenRequiresMatchingIdentity(t *testing.T) {
 	if email, err := readCredentialFileEmail(path); err != nil || email != "target@example.com" {
 		t.Fatalf("readCredentialFileEmail failed on id_token_email: %q %v", email, err)
 	}
+	t.Setenv("ANTIGRAVITY_DATA_DIR", filepath.Join(home, "custom"))
+	custom := resolveJetskiStandaloneTokenFile(home)
+	writeCredentialFixture(t, custom, []byte(`{"token":{"user_email":"Other@example.com","refresh_token":"custom"}}`))
+	if findAvailableRefreshToken("target@example.com") != "" || findAvailableRefreshToken("other@example.com") != "custom" {
+		t.Fatal("shared credential lookup ignored the configured directory or nested identity")
+	}
+	writeCredentialFixture(t, custom, []byte(`{"antigravity_cockpit_active_email":"legacy@example.com","refresh_token":"legacy"}`))
+	if findAvailableRefreshToken("legacy@example.com") != "legacy" {
+		t.Fatal("legacy credential identity was ignored")
+	}
 }
 
 func TestSwitchRepairsSharedCredentialsOverwrittenOnHostExit(t *testing.T) {
