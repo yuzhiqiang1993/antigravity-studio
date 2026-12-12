@@ -167,69 +167,41 @@ var sseBufferPool = sync.Pool{
 }
 
 func (o *DefaultStreamObserver) processEvent(now time.Time) {
-	raw := o.eventBuffer.Bytes()
+	raw := bytes.TrimSpace(o.eventBuffer.Bytes())
 	o.previousByte = 0
 	o.beforePreviousByte = 0
 	o.thirdPreviousByte = 0
 
-	raw = bytes.TrimSpace(raw)
-	if bytes.Equal(raw, []byte("data: [DONE]")) || bytes.Equal(raw, []byte("[DONE]")) {
-		o.observeDoneMarker()
-	}
-	if len(raw) == 0 || bytes.Equal(raw, []byte("data: [DONE]")) || bytes.Equal(raw, []byte("[DONE]")) {
-		o.eventBuffer.Reset()
-		return
-	}
-
-	// 零拷贝直接提取 data: 载荷，单行直接切片复用，避免任何字符串分配与 Join 开销
 	var payload []byte
-	multiLine := false
-
-	for len(raw) > 0 {
-		var line []byte
-		idx := bytes.IndexByte(raw, '\n')
-		if idx >= 0 {
-			line = raw[:idx]
-			raw = raw[idx+1:]
-		} else {
-			line = raw
-			raw = nil
-		}
-		line = bytes.TrimSpace(line)
-		if data, ok := bytes.CutPrefix(line, []byte("data:")); ok {
-			data = bytes.TrimSpace(data)
-			if len(data) > 0 {
-				if payload == nil {
-					payload = data
-				} else {
-					if !multiLine {
-						newPayload := make([]byte, 0, len(payload)+1+len(data))
-						newPayload = append(newPayload, payload...)
-						newPayload = append(newPayload, '\n')
-						newPayload = append(newPayload, data...)
-						payload = newPayload
-						multiLine = true
-					} else {
-						payload = append(payload, '\n')
-						payload = append(payload, data...)
-					}
-				}
+	if bytes.Equal(raw, []byte("[DONE]")) {
+		payload = raw
+	} else {
+		for len(raw) > 0 {
+			line, rest, _ := bytes.Cut(raw, []byte("\n"))
+			raw = rest
+			data, ok := bytes.CutPrefix(bytes.TrimSpace(line), []byte("data:"))
+			if !ok {
+				continue
 			}
+			data = bytes.TrimSpace(data)
+			if len(data) == 0 {
+				continue
+			}
+			if payload == nil {
+				payload = data
+				continue
+			}
+			// eventBuffer 是观测器的私有副本；去掉 data: 前缀后可向前合并，不会覆盖尚未读取的行。
+			payload = append(payload, '\n')
+			payload = append(payload, data...)
 		}
 	}
-
-	// 提取完数据后，重置 eventBuffer 供下一个 SSE 帧复用底层切片
 	o.eventBuffer.Reset()
-
 	if bytes.Equal(payload, []byte("[DONE]")) {
 		o.observeDoneMarker()
-		return
+	} else if len(payload) > 0 {
+		o.parsePayloadBytes(payload, now)
 	}
-	if len(payload) == 0 {
-		return
-	}
-
-	o.parsePayloadBytes(payload, now)
 }
 
 // FeedPayloadBytes 直接投喂单帧已提取的 JSON 载荷（供协议转换流复用单次 SSE 拆帧，消除 TeeReader 双重拆帧）。
