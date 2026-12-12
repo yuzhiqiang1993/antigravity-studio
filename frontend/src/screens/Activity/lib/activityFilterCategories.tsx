@@ -93,7 +93,7 @@ function resolveModelPresentation(
   const sourceDesc = providerName ? `${providerName} · BYOK` : /^byok-/i.test(raw) || binding
     ? 'BYOK' : s.activityFilterOfficialChannel;
   return {
-    displayName: name || s.activityFilterUnknownModel,
+    displayName: name || s.modelsUnknownName,
     family: getModelFamily(name),
     sourceDesc,
   };

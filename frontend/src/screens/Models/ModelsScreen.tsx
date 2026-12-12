@@ -213,7 +213,7 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = (props) => {
   return (
     <div className="flex h-full w-full flex-col gap-3.5 overflow-hidden px-6 pb-6 select-none bg-transparent">
       <PageHeader
-        title={s.modelsTitle || '模型管理'}
+        title={s.modelsTitle}
         className="-mx-6 px-6 pt-6"
         badge={
           <span className="rounded-full px-2 py-0.5 text-xs font-bold border font-mono transition-colors studio-badge-active">
@@ -247,7 +247,7 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = (props) => {
               }}
             >
               <Plus size={16} />
-              <span>{s.modelsAddProvider || '添加服务商'}</span>
+              <span>{s.modelsAddProvider}</span>
             </button>
           }
         />
@@ -261,7 +261,7 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = (props) => {
         ) : (
           <div className="flex h-64 flex-col items-center justify-center gap-2 text-[var(--studio-text-muted)]">
             <AlertTriangle size={32} />
-            <span className="text-xs">未找到该服务商配置</span>
+            <span className="text-xs">{s.modelsProviderNotFound}</span>
           </div>
         )}
       </div>

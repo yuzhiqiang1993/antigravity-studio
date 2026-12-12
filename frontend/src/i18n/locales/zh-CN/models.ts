@@ -1,5 +1,7 @@
 export const ZH_MODELS = {
   modelsTitle: "模型管理",
+  modelsProviderNotFound: "未找到该服务商配置",
+  modelsUnknownName: "未知模型",
   modelsAddProvider: "添加服务商",
   modelsDeleteProvider: "删除服务商",
   modelsTestConnection: "模型连通性测试",

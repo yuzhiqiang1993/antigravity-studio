@@ -1,6 +1,13 @@
+import { ZH_MODELS } from '../../i18n/locales/zh-CN/models.ts';
+import { EN_MODELS } from '../../i18n/locales/en-US/models.ts';
 import type { AppConfig } from '../../types';
 
 export type ModelDisplayNameConfig = Pick<AppConfig, 'model_route_variants' | 'provider_model_bindings'>;
+
+/** 仅用于展示。解析与匹配仍以空字符串表示没有可用名称。 */
+export function unknownModelName(isEnglish: boolean): string {
+  return isEnglish ? EN_MODELS.modelsUnknownName : ZH_MODELS.modelsUnknownName;
+}
 
 function unwrapModelName(value: string): string {
   return value.trim().replace(/^(?:(?:(?:official-)?(?:variant|binding)|catalog|runtime):\s*|models\/)+/i, '');

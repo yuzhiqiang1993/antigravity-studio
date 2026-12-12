@@ -1,4 +1,4 @@
-import type { ModelDisplayNameConfig } from '../model/modelDisplayName';
+import { unknownModelName, type ModelDisplayNameConfig } from '../model/modelDisplayName';
 import type { ActivityLog } from '../../types';
 import type { ContextBreakdown } from '../../types/ipc';
 import { accountPoolStrategyLabel } from '../quota/accountPoolStrategy';
@@ -265,7 +265,7 @@ function dispatchModels(metadata: Record<string, unknown>, session: TopologySess
   const display = identityDisplayName({ ...identity, display_name: capturedText(metadata.display_name, session?.modelName) },
     config, log?.model_id ?? '');
   return { requestedModel, requestedModelLabel, runtimeModel, upstreamModel, responseModel,
-    displayModel: composeModelLabel(display, tier) || (en ? 'Unknown model' : '未知模型') };
+    displayModel: composeModelLabel(display, tier) || unknownModelName(en) };
 }
 
 function describeDispatch(id: string, session: TopologySession | undefined, log: ActivityLog | undefined,

@@ -21,6 +21,7 @@ export const ZH_OVERVIEW = {
   hostCheckAction: "检测",
   hostCheckingBadge: "检测中",
   hostIdleReady: "待命就绪",
+  overviewIdleListening: "待命监听",
   hostOtherTools: "接入其他工具",
   hostOtherToolsHint: "接入其他未接入的开发工具",
   hostOtherToolsUpdate: "有新版本",
