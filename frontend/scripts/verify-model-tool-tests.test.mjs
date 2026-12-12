@@ -45,12 +45,7 @@ const config = {
   outbound_proxy: { mode: 'manual', protocol: 'http', host: 'proxy.example.invalid', port: 3128,
     auth: { username: 'fixture', password: 'fixture-password' } },
 };
-const labels = {
-  modelsTestSuccess: ZH_DICT.modelsTestSuccess,
-  modelsTestFailed: ZH_DICT.modelsTestFailed,
-  modelsToolTestNoResult: 'No conclusive result',
-  modelsToolTestFailed: ZH_DICT.modelsToolTestFailed,
-};
+const labels = { ...ZH_DICT, modelsToolTestNoResult: 'No conclusive result' };
 const success = { status: 'success', latency_ms: 1200 };
 const missingTool = { status: 'error', status_code: 200, message: 'Missing tool call' };
 const toolRequest = (model) => ['StudioService.TestModelConnection', {
