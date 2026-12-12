@@ -22,8 +22,6 @@ import { IdleHostDrawer } from './IdleHostDrawer';
 export interface HostChannelControls {
   operatingHost?: string | null;
   refreshingHost?: string | null;
-  selectedHost?: HostKey | null;
-  onSelectHost?: (key: HostKey) => void;
   onToggleProxy: (hostKey: HostKey, currentActive: boolean) => void;
   onControlHost: (hostKey: HostKey, action: string) => void;
   onRefreshHost: (hostKey: HostKey) => void;
@@ -115,8 +113,6 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
   isDark,
   operatingHost,
   refreshingHost,
-  selectedHost,
-  onSelectHost,
   onToggleProxy,
   onControlHost,
   onRefreshHost,
@@ -186,11 +182,9 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                 missingHostStatus={missingHostStatus}
                 actualPort={actualPort}
                 isDark={isDark}
-                isSelected={selectedHost === key}
                 isLoading={operatingHost === key}
                 actionsDisabled={isBusy}
                 isRefreshing={refreshingHost === key}
-                onSelect={() => onSelectHost?.(key)}
                 onToggleProxy={onToggleProxy}
                 onControlHost={onControlHost}
                 onRefreshHost={onRefreshHost}

@@ -232,8 +232,6 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
   actualPort = 8321,
   operatingHost,
   refreshingHost,
-  selectedHost,
-  onSelectHost,
   onToggleProxy = NOOP_TOGGLE_PROXY,
   onControlHost = NOOP_CONTROL_HOST,
   onRefreshHost = NOOP_REFRESH_HOST,
@@ -295,8 +293,6 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
         actualPort={actualPort}
         operatingHost={operatingHost}
         refreshingHost={refreshingHost}
-        selectedHost={selectedHost}
-        onSelectHost={onSelectHost}
         onToggleProxy={onToggleProxy}
         onControlHost={onControlHost}
         onRefreshHost={onRefreshHost}
