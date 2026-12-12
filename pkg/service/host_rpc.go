@@ -362,7 +362,7 @@ func (s *StudioService) InjectHostProxy(hostType string) (*model.HostProxyToggle
 		s.hostRoutes.ClearPendingRestart(norm)
 		res.Effect = model.HostToggleEffectHotManaged
 	default:
-		s.hostRoutes.MarkPendingRestart(norm, pids)
+		s.hostRoutes.MarkPendingRestart(norm)
 		res.RuntimeRouteState = model.HostRuntimeRouteRestartRequired
 		res.Effect = model.HostToggleEffectRestartRequired
 		res.RestartRequired = true
