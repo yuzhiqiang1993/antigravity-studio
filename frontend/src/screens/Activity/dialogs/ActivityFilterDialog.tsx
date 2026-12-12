@@ -3,6 +3,7 @@ import { RotateCcw, Filter, Sparkles, X } from 'lucide-react';
 import { clsx } from 'clsx';
 import { StudioApi } from '../../../ipc/bindings';
 import type { ActivityLogFilter } from '../../../types/ipc';
+import { fillTemplate } from '../../../i18n/interpolate';
 import { useTranslation } from '../../../i18n';
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { StudioButton } from '../../../components/ui/StudioButton';
@@ -111,7 +112,6 @@ function useFilterDraft({ open, filter, query }: ActivityFilterDialogProps) {
   const currentDescriptor =
     categories.find((cat) => cat.id === activeCategory) || categories[0];
   return {
-    en,
     s,
     facets,
     draft,
@@ -132,13 +132,13 @@ function useFilterDraft({ open, filter, query }: ActivityFilterDialogProps) {
 
 type FilterDraft = ReturnType<typeof useFilterDraft>;
 
-function FacetChoices({ facets, en, categorySearch, setCategorySearch, currentDescriptor, draft,
+function FacetChoices({ facets, s, categorySearch, setCategorySearch, currentDescriptor, draft,
   selectAll, clearDimension, toggle }: FilterDraft) {
   if (!facets) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center text-xs text-[var(--studio-text-muted)] gap-2">
         <div className="size-5 border-2 border-[var(--md-sys-color-primary)] border-t-transparent rounded-full animate-spin" />
-        <span>{en ? 'Loading filter facets...' : '正在加载筛选项...'}</span>
+        <span>{s.activityFilterLoading}</span>
       </div>
     );
   }
@@ -153,6 +153,7 @@ function FacetChoices({ facets, en, categorySearch, setCategorySearch, currentDe
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
       <CategoryHeader
+        s={s}
         title={currentDescriptor.headerTitle}
         subtitle={currentDescriptor.headerSubtitle}
         search={categorySearch}
@@ -165,7 +166,7 @@ function FacetChoices({ facets, en, categorySearch, setCategorySearch, currentDe
       />
       <div className="flex-1 overflow-y-auto space-y-1.5 p-1 studio-scrollbar">
         {filtered.length === 0 ? (
-          <EmptyFacetHint message={currentDescriptor.emptyMessage} />
+          <EmptyFacetHint message={currentDescriptor.emptyMessage ?? s.activityFilterNoMatches} />
         ) : (
           filtered.map((entry) => (
             <FacetItemRow
@@ -184,7 +185,7 @@ function FacetChoices({ facets, en, categorySearch, setCategorySearch, currentDe
   );
 }
 
-function CategorySidebar({ categories, activeCategory, handleSelectCategory, draft, toggleOnlyAiChat, en }: FilterDraft) {
+function CategorySidebar({ categories, activeCategory, handleSelectCategory, draft, toggleOnlyAiChat, s }: FilterDraft) {
   return (
     <div className="w-52 shrink-0 border-r border-[var(--md-sys-color-outline-variant)]/40 bg-[var(--md-sys-color-surface-container-low)]/30 flex flex-col justify-between p-2">
       <div className="space-y-1">
@@ -217,7 +218,7 @@ function CategorySidebar({ categories, activeCategory, handleSelectCategory, dra
             )}
           />
           <span className="text-xs font-semibold text-[var(--studio-text-primary)] truncate">
-            {en ? 'Only AI Chat' : '仅看核心会话'}
+            {s.activityFilterCoreChat}
           </span>
         </div>
         <StudioCheckbox checked={draft.onlyAiChat} onChange={toggleOnlyAiChat} size={14} />
@@ -226,13 +227,13 @@ function CategorySidebar({ categories, activeCategory, handleSelectCategory, dra
   );
 }
 
-function SelectedPills({ en, activePills, toggle }: FilterDraft) {
+function SelectedPills({ s, activePills, toggle }: FilterDraft) {
   if (activePills.length === 0) return null;
   return (
     <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--md-sys-color-outline-variant)]/30 bg-[var(--md-sys-color-surface-container-low)]/40 overflow-x-auto studio-scrollbar">
       <span className="text-[11px] font-semibold text-[var(--studio-text-muted)] shrink-0 flex items-center gap-1">
         <Filter size={11} className="text-[var(--md-sys-color-primary)]" />
-        <span>{en ? 'Selected Filters:' : '已选条件:'}</span>
+        <span>{s.activityFilterSelected}</span>
       </span>
       <div className="flex items-center gap-1.5 min-w-0">
         {activePills.map((pill) => (
@@ -262,17 +263,16 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = (props)
   const state = useFilterDraft(props);
   if (!props.open) return null;
   const { onDismiss, onResetAll, onChange, totalCount, matchingCount } = props;
-  const { s, en, draft, totalActiveCount } = state;
+  const { s, draft, totalActiveCount } = state;
   const hasAnyFilter = isFilterActive(draft);
 
   return (
     <StudioDialogScaffold
-      title={s.activityFilterTitle || (en ? 'Activity Filters' : '日志筛选')}
+      title={s.activityFilterTitle}
       subtitle={
-        (en ? 'Matching $matching of $total' : '匹配 $matching / $total 条')
-          .replace('$matching', matchingCount.toLocaleString())
-          .replace('$total', totalCount.toLocaleString()) +
-        (totalActiveCount > 0 ? (en ? ` · ${totalActiveCount} selected` : ` · 已选 ${totalActiveCount} 项`) : '')
+        fillTemplate(s.activityFilterMatching, {
+          matching: matchingCount.toLocaleString(), total: totalCount.toLocaleString(),
+        }) + (totalActiveCount > 0 ? ` · ${fillTemplate(s.activityFilterSelectedCount, { count: totalActiveCount })}` : '')
       }
       icon={<Filter size={18} className="text-[var(--md-sys-color-primary)]" />}
       maxWidth={800}
@@ -288,15 +288,15 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = (props)
             icon={<RotateCcw size={13} />}
             className="text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)]"
           >
-            {s.activityFilterResetAll || (en ? 'Reset All' : '重置全部')}
+            {s.activityFilterResetAll}
           </StudioButton>
 
           <div className="flex items-center gap-2">
             <StudioButton type="button" variant="neutral" size="sm" onClick={onDismiss}>
-              {s.commonCancel || (en ? 'Cancel' : '取消')}
+              {s.commonCancel}
             </StudioButton>
             <StudioButton type="button" variant="primary" size="sm" onClick={() => onChange(draft)}>
-              {s.commonApply || (en ? 'Apply Filters' : '应用筛选')}
+              {s.commonApply}
             </StudioButton>
           </div>
         </div>
