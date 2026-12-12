@@ -20,10 +20,23 @@ import (
 )
 
 const (
-	exitURL       = "https://api64.ipify.org/"
-	transferURL   = "https://speed.cloudflare.com/__down?bytes=2097152"
-	transferBytes = 2 << 20
-	probeRounds   = 10
+	exitURL        = "https://api64.ipify.org/"
+	transferURL    = "https://speed.cloudflare.com/__down?bytes=2097152"
+	transferBytes  = 2 << 20
+	probeRounds    = 10
+	transferRounds = 2
+
+	// 建连、握手、短请求与完整传输的时限分别生效。
+	probeDialTimeout      = 5 * time.Second
+	probeHandshakeTimeout = 5 * time.Second
+	probeHeaderTimeout    = 5 * time.Second
+	probeQuickTimeout     = 5 * time.Second
+	probeRequestTimeout   = 15 * time.Second
+	probeIdleTimeout      = 15 * time.Second
+	probeTCPKeepAlive     = 15 * time.Second
+
+	maxReachBodyBytes = 32 << 10
+	maxExitBodyBytes  = 64
 )
 
 var reachURLs = [...]string{network.DefaultCloudCodeBaseURL + "/", "https://cloudcode-pa.googleapis.com/"}
@@ -43,7 +56,7 @@ func NewProbe(endpoint string, gatewayPort int) (*Probe, error) {
 	}
 	p := anonymousProbe()
 	p.transport.Proxy = http.ProxyURL(u)
-	p.transport.DialContext = (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 15 * time.Second}).DialContext
+	p.transport.DialContext = (&net.Dialer{Timeout: probeDialTimeout, KeepAlive: probeTCPKeepAlive}).DialContext
 	return p, nil
 }
 
@@ -65,7 +78,7 @@ func newNodeProbe(ctx context.Context, node Node, gateway int, directAllowed fun
 	life, cancel := context.WithCancel(ctx)
 	p.cancel = cancel
 	p.transport.DialContext = func(parent context.Context, network, target string) (net.Conn, error) {
-		dialCtx, stop := context.WithTimeout(parent, 5*time.Second)
+		dialCtx, stop := context.WithTimeout(parent, probeDialTimeout)
 		defer stop()
 		if life.Err() != nil {
 			return nil, life.Err()
@@ -79,15 +92,15 @@ func newNodeProbe(ctx context.Context, node Node, gateway int, directAllowed fun
 
 func anonymousProbe() *Probe {
 	tr := &http.Transport{
-		TLSHandshakeTimeout:   5 * time.Second,
-		ResponseHeaderTimeout: 5 * time.Second,
+		TLSHandshakeTimeout:   probeHandshakeTimeout,
+		ResponseHeaderTimeout: probeHeaderTimeout,
 		ForceAttemptHTTP2:     true,
 		DisableCompression:    true,
 		MaxConnsPerHost:       1,
-		IdleConnTimeout:       15 * time.Second,
+		IdleConnTimeout:       probeIdleTimeout,
 	}
 	return &Probe{transport: tr, client: &http.Client{
-		Transport: anonymousTransport{next: tr}, Timeout: 15 * time.Second,
+		Transport: anonymousTransport{next: tr}, Timeout: probeRequestTimeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
 }
@@ -163,7 +176,7 @@ func probeFailure(err error) string {
 }
 
 func (p *Probe) reachOne(ctx context.Context, target string) (int64, string) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, probeQuickTimeout)
 	defer cancel()
 	start := time.Now()
 	resp, err := p.get(ctx, target)
@@ -171,12 +184,12 @@ func (p *Probe) reachOne(ctx context.Context, target string) (int64, string) {
 		return time.Since(start).Milliseconds(), probeFailure(err)
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, (32<<10)+1))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxReachBodyBytes+1))
 	ms := time.Since(start).Milliseconds()
 	if resp.StatusCode == http.StatusTooManyRequests {
 		return ms, "rate_limited"
 	}
-	if err != nil || len(body) > 32<<10 || !validAnonymousResponse(resp.StatusCode, body) {
+	if err != nil || len(body) > maxReachBodyBytes || !validAnonymousResponse(resp.StatusCode, body) {
 		return ms, "unreachable"
 	}
 	return ms, ""
@@ -219,15 +232,15 @@ func (p *Probe) Exit(ctx context.Context, key []byte) string {
 	if len(key) < 16 {
 		return ""
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, probeQuickTimeout)
 	defer cancel()
 	resp, err := p.get(ctx, exitURL)
 	if err != nil {
 		return ""
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 65))
-	if err != nil || resp.StatusCode != 200 || len(body) > 64 {
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxExitBodyBytes+1))
+	if err != nil || resp.StatusCode != http.StatusOK || len(body) > maxExitBodyBytes {
 		return ""
 	}
 	ip := net.ParseIP(strings.TrimSpace(string(body)))

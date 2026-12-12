@@ -28,7 +28,7 @@ func (p *Probe) Deep(ctx context.Context, beforeTransfer func() bool) (Stats, st
 		elapsed += ms
 	}
 	stats.MeanMS = elapsed / int64(stats.Success)
-	for range 2 {
+	for range transferRounds {
 		if beforeTransfer != nil && !beforeTransfer() {
 			return stats, "busy"
 		}
@@ -46,7 +46,7 @@ func (p *Probe) Deep(ctx context.Context, beforeTransfer func() bool) (Stats, st
 
 // transfer consumes the entire body with a one-byte overrun bound. HTTP 200 alone never passes.
 func (p *Probe) transfer(ctx context.Context) (int64, string) {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, probeRequestTimeout)
 	defer cancel()
 	start := time.Now()
 	resp, err := p.get(ctx, transferURL)

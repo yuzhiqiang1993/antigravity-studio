@@ -60,7 +60,7 @@ func hy2NodeDialerWithRoots(node Node, address string, roots *x509.CertPool) dia
 }
 
 func dialHY2(ctx context.Context, family, address, target, password string, tlsConfig *tls.Config) (net.Conn, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, probeDialTimeout)
 	defer cancel()
 	host, port, err := net.SplitHostPort(address)
 	if err != nil {
@@ -79,7 +79,7 @@ func dialHY2(ctx context.Context, family, address, target, password string, tlsC
 		return nil, errNativeHY2
 	}
 	tr := &quic.Transport{Conn: pc}
-	qc, err := tr.Dial(ctx, remote, tlsConfig, &quic.Config{EnableDatagrams: true, HandshakeIdleTimeout: 5 * time.Second, MaxIdleTimeout: 15 * time.Second})
+	qc, err := tr.Dial(ctx, remote, tlsConfig, &quic.Config{EnableDatagrams: true, HandshakeIdleTimeout: probeHandshakeTimeout, MaxIdleTimeout: probeIdleTimeout})
 	if err != nil {
 		tr.Close()
 		pc.Close()

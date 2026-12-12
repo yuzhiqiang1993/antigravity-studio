@@ -102,7 +102,7 @@ func recommendations(all []*candidate) []model.NodeCheckResult {
 			}
 			c.result.ExitGroup = groups[c.exit]
 		}
-		if c.result.Status == "passed" && c.result.Success == probeRounds && c.result.Transfers == 2 {
+		if c.result.Status == "passed" && c.result.Success == probeRounds && c.result.Transfers == transferRounds {
 			passed = append(passed, c)
 		}
 	}

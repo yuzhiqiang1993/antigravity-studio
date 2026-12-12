@@ -227,7 +227,7 @@ func (r *run) load(ctx context.Context) ([]Node, string) {
 		if r.DirectAllowed == nil || !r.DirectAllowed() || len(r.Sources) != 0 || r.Ports != "" || r.Kernel != "" {
 			return nil, "direct_blocked"
 		}
-		return []Node{{Protocol: "direct", dial: (&net.Dialer{Timeout: 5 * time.Second}).DialContext}}, ""
+		return []Node{{Protocol: "direct", dial: (&net.Dialer{Timeout: probeDialTimeout}).DialContext}}, ""
 	}
 	if len(r.Sources) == 0 {
 		nodes := localPorts(r.Ports, r.GatewayPort())
