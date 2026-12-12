@@ -114,10 +114,10 @@ function renderPolicyActions(
       <div className="min-w-0 flex-1 pr-3">
         {validationError ? (
           <div className="flex items-center gap-1.5">
-            <AlertCircle size={16} className="shrink-0" style={{ color: 'var(--md-sys-color-error, #B91C1C)' }} />
+            <AlertCircle size={16} className="shrink-0" style={{ color: 'var(--md-sys-color-error)' }} />
             <span
               className="text-[12px] leading-relaxed"
-              style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}
+              style={{ color: 'var(--md-sys-color-error)' }}
               title={validationError}
             >
               {validationError}
@@ -130,16 +130,16 @@ function renderPolicyActions(
               className="shrink-0"
               style={{
                 color: hasChanges
-                  ? 'var(--studio-text-warning, #78350F)'
-                  : 'var(--md-sys-color-on-surface-variant, #475569)',
+                  ? 'var(--studio-text-warning)'
+                  : 'var(--md-sys-color-on-surface-variant)',
               }}
             />
             <span
               className={`truncate text-[12px] ${hasChanges ? 'font-medium' : ''}`}
               style={{
                 color: hasChanges
-                  ? 'var(--studio-text-warning, #78350F)'
-                  : 'var(--md-sys-color-on-surface-variant, #475569)',
+                  ? 'var(--studio-text-warning)'
+                  : 'var(--md-sys-color-on-surface-variant)',
               }}
               title={hasChanges ? s.policyRestartHostModifiedHint : s.policyRestartHostHint}
             >
@@ -312,7 +312,7 @@ export const PolicyEditorDialog: React.FC<PolicyEditorDialogProps> = (props) => 
           }))}
         />
 
-        <span className="text-[12px] leading-relaxed" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+        <span className="text-[12px] leading-relaxed" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
           {isDefaultMode && isExactDefault
             ? s.policyDefaultDesc
             : isCustomMode
@@ -339,12 +339,12 @@ export const PolicyEditorDialog: React.FC<PolicyEditorDialogProps> = (props) => 
         <div
           className="flex items-start gap-2 rounded-lg border px-3 py-2"
           style={{
-            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 40%, transparent)',
-            borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)',
+            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 40%, transparent)',
+            borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
           }}
         >
-          <Gauge size={14} className="mt-0.5 shrink-0" style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />
-          <span className="text-[12px] leading-relaxed" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+          <Gauge size={14} className="mt-0.5 shrink-0" style={{ color: 'var(--md-sys-color-primary)' }} />
+          <span className="text-[12px] leading-relaxed" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
             {s.modelsReasoningConfig}
           </span>
         </div>

@@ -2,11 +2,11 @@ import type React from 'react';
 
 export const FieldLabel: React.FC<{ text: string; required?: boolean }> = ({ text, required }) => (
   <div className="flex items-center gap-1">
-    <span className="text-[13.5px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
+    <span className="text-[13.5px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
       {text}
     </span>
     {required && (
-      <span className="text-[13.5px] font-bold" style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}>
+      <span className="text-[13.5px] font-bold" style={{ color: 'var(--md-sys-color-error)' }}>
         *
       </span>
     )}
@@ -19,8 +19,8 @@ export function OptionalFieldBadge({ label }: { label: string }) {
     <span
       className="rounded px-1.5 py-0.5 text-[10px] font-medium"
       style={{
-        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-on-surface, #0F172A) 6%, transparent)',
-        color: 'var(--md-sys-color-on-surface-variant, #475569)',
+        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-on-surface) 6%, transparent)',
+        color: 'var(--md-sys-color-on-surface-variant)',
       }}
     >
       {label}

@@ -58,22 +58,22 @@ const DetailItem: React.FC<{
     className="flex w-full items-center gap-3 rounded-xl border px-3.5 py-3"
     style={{
       backgroundColor: enabled
-        ? 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 45%, transparent)'
-        : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 22%, transparent)',
+        ? 'color-mix(in srgb, var(--md-sys-color-surface-variant) 45%, transparent)'
+        : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 22%, transparent)',
       borderColor: enabled
-        ? 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)'
-        : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 18%, transparent)',
+        ? 'color-mix(in srgb, var(--md-sys-color-outline-variant) 35%, transparent)'
+        : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 18%, transparent)',
     }}
   >
     <div
       className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-lg"
       style={{
         backgroundColor: enabled
-          ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 10%, transparent)'
-          : 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 8%, transparent)',
+          ? 'color-mix(in srgb, var(--md-sys-color-primary) 10%, transparent)'
+          : 'color-mix(in srgb, var(--md-sys-color-on-surface-variant) 8%, transparent)',
         color: enabled
-          ? 'var(--md-sys-color-primary, #0284C7)'
-          : 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 40%, transparent)',
+          ? 'var(--md-sys-color-primary)'
+          : 'color-mix(in srgb, var(--md-sys-color-on-surface-variant) 40%, transparent)',
       }}
     >
       {icon}
@@ -84,8 +84,8 @@ const DetailItem: React.FC<{
         className="text-[14px] font-semibold"
         style={{
           color: enabled
-            ? 'var(--md-sys-color-on-surface, #0F172A)'
-            : 'color-mix(in srgb, var(--md-sys-color-on-surface, #0F172A) 40%, transparent)',
+            ? 'var(--md-sys-color-on-surface)'
+            : 'color-mix(in srgb, var(--md-sys-color-on-surface) 40%, transparent)',
         }}
       >
         {title}
@@ -94,8 +94,8 @@ const DetailItem: React.FC<{
         className="text-[12px]"
         style={{
           color: enabled
-            ? 'var(--md-sys-color-on-surface-variant, #475569)'
-            : 'color-mix(in srgb, var(--md-sys-color-on-surface-variant, #475569) 40%, transparent)',
+            ? 'var(--md-sys-color-on-surface-variant)'
+            : 'color-mix(in srgb, var(--md-sys-color-on-surface-variant) 40%, transparent)',
         }}
       >
         {desc}
@@ -141,7 +141,7 @@ export const ReasoningDetailDialog: React.FC<ReasoningDetailDialogProps> = ({
       modelName={modelName}
       onDismiss={onDismiss}
     >
-      <span className="text-[14px]" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+      <span className="text-[14px]" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
         {s.modelReasoningDesc}
       </span>
 
@@ -151,19 +151,19 @@ export const ReasoningDetailDialog: React.FC<ReasoningDetailDialogProps> = ({
             key={level}
             className="flex w-full items-center gap-2.5 rounded-xl border px-3.5 py-3"
             style={{
-              backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 45%, transparent)',
-              borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 35%, transparent)',
+              backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 45%, transparent)',
+              borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 35%, transparent)',
             }}
           >
             <span
               className="h-2 w-2 shrink-0 rounded-full"
-              style={{ backgroundColor: 'var(--md-sys-color-primary, #0284C7)' }}
+              style={{ backgroundColor: 'var(--md-sys-color-primary)' }}
             />
             <div className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-[14px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
+              <span className="text-[14px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
                 {s.modelReasoningLevel.replace('$level', level)}
               </span>
-              <span className="text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+              <span className="text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
                 {levelDescription(level)}
               </span>
             </div>
@@ -195,7 +195,7 @@ export const MultimodalDetailDialog: React.FC<MultimodalDetailDialogProps> = ({
       modelName={modelName}
       onDismiss={onDismiss}
     >
-      <span className="text-[14px]" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+      <span className="text-[14px]" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
         {s.modelVisionDesc}
       </span>
 

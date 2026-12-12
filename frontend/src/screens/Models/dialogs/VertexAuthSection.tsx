@@ -48,7 +48,7 @@ function useCredentialDrop(props: VertexAuthSectionProps) {
 
   const { s } = useTranslation();
   const [isDraggingJson, setIsDraggingJson] = useState(false);
-  const hintColor = 'var(--studio-text-muted, #4B5B70)';
+  const hintColor = 'var(--studio-text-muted)';
   const handleDropCredentials = (event: React.DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     event.stopPropagation();
@@ -99,9 +99,9 @@ function renderCredentialFile(props: VertexAuthSectionProps, drop: ReturnType<ty
           onClick={gcp.onPickCredentialsFile}
           className="flex h-[38px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-[13px] font-medium transition-colors hover:bg-black/[0.03] disabled:cursor-not-allowed disabled:opacity-60 dark:hover:bg-white/[0.06]"
           style={{
-            backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
-            borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-            color: 'var(--md-sys-color-on-surface, #0F172A)',
+            backgroundColor: 'var(--md-sys-color-surface)',
+            borderColor: 'var(--md-sys-color-outline-variant)',
+            color: 'var(--md-sys-color-on-surface)',
           }}
         >
           <FileKey size={14} />
@@ -148,7 +148,7 @@ function VertexProjectFields(props: VertexAuthSectionProps) {
   const { gcp, baseUrl, isFetching, onSubmit } = props;
 
   const { s } = useTranslation();
-  const hintColor = 'var(--studio-text-muted, #4B5B70)';
+  const hintColor = 'var(--studio-text-muted)';
   const activeLocation = (gcp.location ?? '').trim() || 'global';
   const endpointPreview = vertexEndpointPreview(baseUrl, gcp.projectId, gcp.location);
   return (
@@ -211,9 +211,9 @@ function VertexProjectFields(props: VertexAuthSectionProps) {
 
       <div
         className="flex min-w-0 items-baseline gap-2 border-t pt-2.5"
-        style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 40%, transparent)' }}
+        style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 40%, transparent)' }}
       >
-        <span className="shrink-0 text-[11.5px] font-medium" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+        <span className="shrink-0 text-[11.5px] font-medium" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
           {s.providerGcpEndpointPreview}
         </span>
         <code
@@ -250,15 +250,15 @@ export const VertexAuthSection: React.FC<VertexAuthSectionProps> = (props) => {
           ? undefined
           : {
               backgroundColor:
-                'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 28%, var(--md-sys-color-surface, #FFFFFF))',
+                'color-mix(in srgb, var(--md-sys-color-surface-variant) 28%, var(--md-sys-color-surface))',
               borderColor:
-                'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 65%, transparent)',
+                'color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent)',
             }
       }
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-col gap-0.5">
-          <span className="text-[13px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
+          <span className="text-[13px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
             {s.providerGcpAuthModeLabel}
           </span>
           <span className="text-[11.5px]" style={{ color: hintColor }}>

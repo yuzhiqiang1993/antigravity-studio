@@ -38,7 +38,7 @@ function ProviderProtocolFields(props: ProviderConnectionStepProps) {
 
   const { s } = useTranslation();
   const [protocolMenuOpen, setProtocolMenuOpen] = useState(false);
-  const hintColor = 'var(--studio-text-muted, #4B5B70)';
+  const hintColor = 'var(--studio-text-muted)';
   const selectedProtocolLabel =
     PROTOCOL_OPTIONS.find((option) => option.protocol === protocol)?.label ?? '';
 
@@ -70,16 +70,16 @@ function ProviderProtocolFields(props: ProviderConnectionStepProps) {
             onClick={() => setProtocolMenuOpen((open) => !open)}
             className="flex h-[38px] w-full cursor-pointer items-center justify-between gap-2 rounded-lg border px-3 text-left text-[13.5px] transition-colors hover:brightness-[1.02] disabled:cursor-not-allowed disabled:opacity-60"
             style={{
-              backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
-              borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-              color: 'var(--md-sys-color-on-surface, #0F172A)',
+              backgroundColor: 'var(--md-sys-color-surface)',
+              borderColor: 'var(--md-sys-color-outline-variant)',
+              color: 'var(--md-sys-color-on-surface)',
             }}
           >
             <span className="truncate">{selectedProtocolLabel}</span>
             <ChevronRight
               size={15}
               className={`shrink-0 transition-transform duration-150 ${protocolMenuOpen ? 'rotate-90' : ''}`}
-              style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
+              style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
             />
           </button>
 
@@ -162,7 +162,7 @@ function ProviderEndpointFields(props: ProviderConnectionStepProps) {
     );
   }
 
-  const hintColor = 'var(--studio-text-muted, #4B5B70)';
+  const hintColor = 'var(--studio-text-muted)';
   return (
     <div className="flex flex-col gap-3.5 sm:flex-row">
       <div className="flex flex-1 flex-col gap-1.5">

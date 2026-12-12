@@ -63,17 +63,17 @@ export const CustomTokenInputDialog: React.FC<{
           placeholder={s.providerCustomTokenPlaceholder}
           className="h-10 w-full rounded-lg border px-3 text-[13px] outline-none"
           style={{
-            backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
-            borderColor: 'var(--md-sys-color-outline-variant, #CBD5E1)',
-            color: 'var(--md-sys-color-on-surface, #0F172A)',
+            backgroundColor: 'var(--md-sys-color-surface)',
+            borderColor: 'var(--md-sys-color-outline-variant)',
+            color: 'var(--md-sys-color-on-surface)',
           }}
         />
         <div className="flex w-full items-center justify-between gap-2">
-          <span className="text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+          <span className="text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
             {s.providerCustomTokenHint}
           </span>
           {parsed !== null && parsed > 0 && (
-            <span className="text-[12px] font-medium" style={{ color: 'var(--studio-text-accent, #075985)' }}>
+            <span className="text-[12px] font-medium" style={{ color: 'var(--studio-text-accent)' }}>
               {fillTemplate(s.providerCustomTokenParsed, { tokens: parsed })}
             </span>
           )}

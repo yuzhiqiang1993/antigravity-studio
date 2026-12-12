@@ -123,9 +123,9 @@ function renderPresetGrid(props: ProviderPresetStepProps, search: ReturnType<typ
                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[13px] font-bold"
                 style={{
                   backgroundColor: isCustomCard
-                    ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 14%, transparent)'
+                    ? 'color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent)'
                     : `color-mix(in srgb, ${preset.icon_color || '#0284C7'} 15%, transparent)`,
-                  color: isCustomCard ? 'var(--studio-badge-active-fg, #075985)' : preset.icon_color || 'var(--studio-text-accent, #075985)',
+                  color: isCustomCard ? 'var(--studio-badge-active-fg)' : preset.icon_color || 'var(--studio-text-accent)',
                 }}
               >
                 {isCustomCard ? <Plus size={16} /> : iconChar}
@@ -158,7 +158,7 @@ function renderPresetGrid(props: ProviderPresetStepProps, search: ReturnType<typ
 
       {filteredPresets.length === 0 && (
         <div className="flex w-full flex-col items-center gap-3 py-14">
-          <span className="text-[13px]" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+          <span className="text-[13px]" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
             {s.providerNoModelsFound.replace('$query', query)}
           </span>
           {query.trim() !== '' && (

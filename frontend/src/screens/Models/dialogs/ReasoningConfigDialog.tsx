@@ -186,7 +186,7 @@ function renderReasoningLevels(draft: ReturnType<typeof useReasoningDraft>) {
 
   return (
     <div className="flex flex-col gap-2">
-      <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
+      <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
         {s.reasoningAvailableLevels}
       </span>
 
@@ -208,24 +208,24 @@ function renderReasoningLevels(draft: ReturnType<typeof useReasoningDraft>) {
               }`}
               style={{
                 backgroundColor: isSelected
-                  ? 'color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) 85%, transparent)'
-                  : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 40%, transparent)',
+                  ? 'color-mix(in srgb, var(--md-sys-color-primary-container) 85%, transparent)'
+                  : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 40%, transparent)',
                 borderColor: isSelected
-                  ? 'var(--md-sys-color-primary, #0284C7)'
-                  : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
+                  ? 'var(--md-sys-color-primary)'
+                  : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)',
                 borderWidth: isSelected ? 2 : 1,
                 color: isSelected
-                  ? 'var(--md-sys-color-on-primary-container, #075985)'
-                  : 'var(--md-sys-color-on-surface, #0F172A)',
+                  ? 'var(--md-sys-color-on-primary-container)'
+                  : 'var(--md-sys-color-on-surface)',
               }}
             >
               <span className="truncate">{levelLabel(level)}</span>
               {isSelected && (
                 <span
                   className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full"
-                  style={{ backgroundColor: 'var(--md-sys-color-primary, #0284C7)' }}
+                  style={{ backgroundColor: 'var(--md-sys-color-primary)' }}
                 >
-                  <Check size={12} style={{ color: 'var(--md-sys-color-on-primary, #FFFFFF)' }} />
+                  <Check size={12} style={{ color: 'var(--md-sys-color-on-primary)' }} />
                 </span>
               )}
             </button>
@@ -248,7 +248,7 @@ function renderReasoningParameters(props: ReasoningConfigDialogProps, draft: Ret
       {/* 自定义推理参数 */}
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center gap-1.5">
-          <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
+          <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
             {s.reasoningCustomValue}
           </span>
           <OptionalFieldBadge label={s.reasoningOptional} />
@@ -263,7 +263,7 @@ function renderReasoningParameters(props: ReasoningConfigDialogProps, draft: Ret
           placeholder={customPlaceholder}
         />
 
-        <span className="text-[12px]" style={{ color: 'var(--studio-text-muted, #4B5B70)' }}>
+        <span className="text-[12px]" style={{ color: 'var(--studio-text-muted)' }}>
           {s.reasoningCustomValueDesc}
         </span>
       </div>
@@ -272,7 +272,7 @@ function renderReasoningParameters(props: ReasoningConfigDialogProps, draft: Ret
       {protocol === 'gemini_generate_content' && (
         <div className="flex flex-col gap-2.5 sm:flex-row">
           <div className="flex flex-1 flex-col gap-1.5">
-            <span className="text-[12px] font-medium" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+            <span className="text-[12px] font-medium" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
               {s.reasoningDefaultBudget}
             </span>
             <DialogInputField
@@ -285,7 +285,7 @@ function renderReasoningParameters(props: ReasoningConfigDialogProps, draft: Ret
             />
           </div>
           <div className="flex flex-1 flex-col gap-1.5">
-            <span className="text-[12px] font-medium" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+            <span className="text-[12px] font-medium" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
               {s.reasoningMinBudgetTitle}
             </span>
             <DialogInputField
@@ -305,12 +305,12 @@ function renderReasoningParameters(props: ReasoningConfigDialogProps, draft: Ret
         <div
           className="flex w-full items-center gap-1.5 rounded-md border px-2.5 py-2"
           style={{
-            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-error-container, #FEE2E2) 50%, transparent)',
-            borderColor: 'color-mix(in srgb, var(--md-sys-color-error, #B91C1C) 35%, transparent)',
+            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-error-container) 50%, transparent)',
+            borderColor: 'color-mix(in srgb, var(--md-sys-color-error) 35%, transparent)',
           }}
         >
-          <AlertCircle size={16} className="shrink-0" style={{ color: 'var(--md-sys-color-error, #B91C1C)' }} />
-          <span className="text-[12px]" style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}>
+          <AlertCircle size={16} className="shrink-0" style={{ color: 'var(--md-sys-color-error)' }} />
+          <span className="text-[12px]" style={{ color: 'var(--md-sys-color-error)' }}>
             {validationError}
           </span>
         </div>
@@ -349,18 +349,18 @@ export const ReasoningConfigDialog: React.FC<ReasoningConfigDialogProps> = (prop
             className="flex w-full items-center justify-between gap-3 rounded-[10px] border px-3.5 py-2.5"
             style={{
               backgroundColor: enabled
-                ? 'color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) 55%, transparent)'
-                : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) 45%, transparent)',
+                ? 'color-mix(in srgb, var(--md-sys-color-primary-container) 55%, transparent)'
+                : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 45%, transparent)',
               borderColor: enabled
-                ? 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 40%, transparent)'
-                : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
+                ? 'color-mix(in srgb, var(--md-sys-color-primary) 40%, transparent)'
+                : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)',
             }}
           >
             <div className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-[14px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
+              <span className="text-[14px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
                 {s.reasoningEnableTitle}
               </span>
-              <span className="text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}>
+              <span className="text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
                 {s.reasoningEnableSubtitle}
               </span>
             </div>
@@ -402,12 +402,12 @@ const DialogInputField: React.FC<{
       onBlur={() => setFocused(false)}
       className="h-9 w-full rounded-lg border px-2.5 text-[12px] outline-none transition-colors"
       style={{
-        backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
+        backgroundColor: 'var(--md-sys-color-surface)',
         borderColor: focused
-          ? 'var(--md-sys-color-primary, #0284C7)'
-          : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 55%, transparent)',
+          ? 'var(--md-sys-color-primary)'
+          : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)',
         borderWidth: focused ? 2 : 1,
-        color: 'var(--md-sys-color-on-surface, #0F172A)',
+        color: 'var(--md-sys-color-on-surface)',
       }}
     />
   );

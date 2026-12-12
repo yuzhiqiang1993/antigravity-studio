@@ -48,8 +48,8 @@ export const DebugJsonDialog: React.FC<DebugJsonDialogProps> = ({
           className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-black/5 dark:hover:bg-white/10"
           style={{
             color: copied
-              ? 'var(--studio-status-success, #047857)'
-              : 'var(--studio-text-tertiary, #475569)',
+              ? 'var(--studio-status-success)'
+              : 'var(--studio-text-tertiary)',
           }}
         >
           {icon}
@@ -91,9 +91,9 @@ export const DebugJsonDialog: React.FC<DebugJsonDialogProps> = ({
                 className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-all hover:brightness-[1.05] active:scale-[0.98]"
                 style={{
                   backgroundColor: copied
-                    ? 'var(--studio-status-success, #047857)'
-                    : 'var(--md-sys-color-primary, #0284C7)',
-                  color: 'var(--md-sys-color-on-primary, #FFFFFF)',
+                    ? 'var(--studio-status-success)'
+                    : 'var(--md-sys-color-primary)',
+                  color: 'var(--md-sys-color-on-primary)',
                 }}
               >
                 {icon}
@@ -108,8 +108,8 @@ export const DebugJsonDialog: React.FC<DebugJsonDialogProps> = ({
       <div
         className="studio-scroll-visible mx-6 my-2 min-h-0 flex-1 overflow-auto overscroll-contain rounded-lg px-4 py-3"
         style={{
-          backgroundColor: 'var(--md-sys-color-inverse-surface, #0F172A)',
-          color: 'var(--md-sys-color-inverse-on-surface, #F8FAFC)',
+          backgroundColor: 'var(--md-sys-color-inverse-surface)',
+          color: 'var(--md-sys-color-inverse-on-surface)',
         }}
         tabIndex={0}
         role="region"
