@@ -369,7 +369,7 @@ func TestCrossProcessAccountSwitchLockGuardSerializesReplacement(t *testing.T) {
 				case "release":
 					lock.release("old")
 				case "reclaim":
-					done <- lock.acquire("contender", "contender", pid)
+					done <- lock.acquireContext(t.Context(), "contender", "contender", pid)
 					return
 				}
 				done <- nil
@@ -412,7 +412,7 @@ func TestCrossProcessAccountSwitchLockGuardTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := time.Now()
-	if err := lock.acquire("contender", "contender", int64(os.Getpid())); err == nil {
+	if err := lock.acquireContext(t.Context(), "contender", "contender", int64(os.Getpid())); err == nil {
 		t.Fatal("busy guard must fail closed")
 	}
 	if elapsed := time.Since(start); elapsed > 3*time.Second {
@@ -585,7 +585,7 @@ func TestCrossProcessAccountSwitchLockConcurrentReclaim(t *testing.T) {
 	for range cap(results) {
 		wg.Go(func() {
 			<-start
-			results <- NewCrossProcessAccountSwitchLock(dir).acquire("contender", "new", int64(os.Getpid()))
+			results <- NewCrossProcessAccountSwitchLock(dir).acquireContext(t.Context(), "contender", "new", int64(os.Getpid()))
 		})
 	}
 	close(start)
@@ -625,7 +625,7 @@ func TestCrossProcessAccountSwitchLockHolderExit(t *testing.T) {
 			lock := NewCrossProcessAccountSwitchLock(dir)
 			done := make(chan error, 1)
 			if mode == "guard" {
-				go func() { done <- lock.acquire("parent", "parent", int64(os.Getpid())) }()
+				go func() { done <- lock.acquireContext(t.Context(), "parent", "parent", int64(os.Getpid())) }()
 				select {
 				case err := <-done:
 					t.Fatalf("child guard bypassed: %v", err)
@@ -654,7 +654,7 @@ func TestCrossProcessAccountSwitchLockHolderExit(t *testing.T) {
 				payload.RestartPending = false
 				payload.LastHeartbeat = time.Now().UnixMilli()
 				writeAccountSwitchPayload(t, lock, payload)
-				go func() { done <- lock.acquire("parent", "parent", int64(os.Getpid())) }()
+				go func() { done <- lock.acquireContext(t.Context(), "parent", "parent", int64(os.Getpid())) }()
 			}
 			select {
 			case err := <-done:

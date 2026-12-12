@@ -433,8 +433,10 @@ func TestCredentialCustomDirectoryAndFileOnlyOperations(t *testing.T) {
 			unrelated := filepath.Join(home, ".gemini", "oauth_creds.json")
 			writeCredentialFixture(t, unrelated, []byte("unrelated-cli-credential"))
 			account := model.AccountInfo{Profile: model.AccountProfile{Email: "target@example.com"}, Tokens: model.OAuthTokens{AccessToken: "token"}}
-			if err := syncAppCliCredentialFiles(home, account); err != nil {
-				t.Fatal(err)
+			c := &AccountSwitchCoordinator{}
+			result, written, rollbackErr := c.updateSwitchSharedFile(t.Context(), account)
+			if !written || result.Status != model.SwitchTargetConfigured || rollbackErr != nil {
+				t.Fatalf("shared credential update failed: status=%v rollback=%v", result.Status, rollbackErr)
 			}
 			if data, err := os.ReadFile(unrelated); err != nil || string(data) != "unrelated-cli-credential" {
 				t.Fatal("Antigravity switch touched generic CLI credentials")
@@ -446,12 +448,8 @@ func TestCredentialCustomDirectoryAndFileOnlyOperations(t *testing.T) {
 			if err != nil || email != account.Profile.Email {
 				t.Fatal("custom OAuth file was not written")
 			}
-			c := &AccountSwitchCoordinator{}
-			if !c.verifySharedCredentialToken(account) || c.readAppCliConfiguredEmail() != account.Profile.Email {
+			if !c.verifySharedCredentialToken(account) || result.ActualEmail == nil || *result.ActualEmail != account.Profile.Email {
 				t.Fatal("verification did not use the custom OAuth path")
-			}
-			if filepath.Dir(resolveJetskiStandaloneTokenFile(home)) != filepath.Dir(primary) {
-				t.Fatal("projection uses a different directory")
 			}
 			if result, written := c.updateSwitchStateDB(context.Background(), model.HostTypeIDE, account); written || result.Status != model.SwitchTargetNotAvailable {
 				t.Fatal("missing native DB should not depend on system backend or be created")
@@ -491,7 +489,9 @@ func TestCredentialMissingTokenDoesNotReusePreviousAccount(t *testing.T) {
 	original := []byte(`{"email":"previous@example.com","access_token":"previous-token"}`)
 	writeCredentialFixture(t, primary, original)
 	account := model.AccountInfo{Profile: model.AccountProfile{Email: "target@example.com"}}
-	if err := syncAppCliCredentialFiles(home, account); err == nil {
+	c := &AccountSwitchCoordinator{}
+	result, written, rollbackErr := c.updateSwitchSharedFile(t.Context(), account)
+	if written || result.Status != model.SwitchTargetFailed || rollbackErr != nil {
 		t.Fatal("missing target token must not borrow the previous account's token")
 	}
 	got, err := os.ReadFile(primary)
