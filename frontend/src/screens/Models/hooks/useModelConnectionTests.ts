@@ -1,5 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { shallow } from 'zustand/shallow';
+import { useCallback, useState } from 'react';
 import type { I18nDictionary } from '../../../i18n';
 import { StudioApi } from '../../../ipc/bindings';
 import type { ModelTestResult } from '../../../types/ipc';
@@ -8,18 +7,18 @@ import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
 import { usePrivacyStore } from '../../../stores/usePrivacyStore';
 import { maskTextEmails } from '../../../utils/privacy';
-import { stripContextWindowSuffix } from '../../../domain/model/grouping';
 import { fillTemplate } from '../../../i18n/interpolate';
-import { useFastModelTest } from './useFastModelTest';
+import {
+  sameFastProbeInput,
+  sameProbeInput,
+  useProviderProbeState,
+  type ProbeConfig,
+  type ProbeState,
+} from './useProviderProbeState';
 import type {
-  AppConfig,
-  ModelTestFailureDetail,
   ModelTestStatus,
   ProviderModelBinding,
-  ToolTestStatuses,
 } from '../../../domain/model/types';
-
-type ProbeConfig = Pick<AppConfig, 'providers' | 'provider_model_bindings' | 'outbound_proxy'>;
 
 function maskTestNotice(message: string) {
   return maskTextEmails(message, usePrivacyStore.getState().isPrivacyMode);
@@ -47,160 +46,6 @@ function toModelTestStatus(
       : isSuccess ? undefined : result?.error || fallbackError,
   };
 }
-
-function buildProbeInputs(config: ProbeConfig | null) {
-  const proxy = config?.outbound_proxy;
-  const outboundKey = JSON.stringify({
-    mode: proxy?.mode || 'auto',
-    protocol: proxy?.protocol || '',
-    host: proxy?.host?.trim() || '',
-    port: proxy?.port ?? 0,
-    username: proxy?.auth?.username?.trim() || '',
-    password: proxy?.auth?.password ?? '',
-    fallback: Boolean(proxy?.fallback_to_direct),
-  });
-  const providerMap = new Map((config?.providers ?? []).map((provider) => [provider.id, {
-    fields: [
-      provider.protocol,
-      provider.base_url.trim().replace(/\/+$/, ''),
-      provider.generate_endpoint?.trim() || '',
-      provider.api_key?.trim() || '',
-      provider.credentials_file?.trim() || '',
-      provider.gcp_project_id?.trim() || '',
-      provider.gcp_location?.trim() || '',
-      provider.request_timeout_ms ?? 0,
-    ],
-    headers: provider.headers ?? {},
-    headerOverrides: provider.header_overrides ?? {},
-  }]));
-  const byBinding = new Map((config?.provider_model_bindings ?? []).flatMap((binding) => {
-    const provider = providerMap.get(binding.provider_config_id);
-    return provider ? [[binding.binding_id, {
-      providerId: binding.provider_config_id,
-      modelId: stripContextWindowSuffix(binding.provider_model_id),
-      showFast: Boolean(binding.show_fast),
-      provider,
-    }] as const] : [];
-  }));
-  return { byBinding, outboundKey };
-}
-
-type ProbeInputs = ReturnType<typeof buildProbeInputs>;
-
-function sameProbeInput(before: ProbeInputs, after: ProbeInputs, bindingId: string): boolean {
-  const prev = before.byBinding.get(bindingId);
-  const next = after.byBinding.get(bindingId);
-  return Boolean(
-    prev && next &&
-    before.outboundKey === after.outboundKey &&
-    prev.providerId === next.providerId &&
-    prev.modelId === next.modelId &&
-    shallow(prev.provider.fields, next.provider.fields) &&
-    shallow(prev.provider.headers, next.provider.headers) &&
-    shallow(prev.provider.headerOverrides, next.provider.headerOverrides),
-  );
-}
-
-function sameFastProbeInput(before: ProbeInputs, after: ProbeInputs, bindingId: string): boolean {
-  const next = after.byBinding.get(bindingId);
-  return Boolean(next?.showFast && sameProbeInput(before, after, bindingId));
-}
-
-function filterValidStatuses(
-  statuses: Record<string, ModelTestStatus>,
-  previous: ProbeInputs,
-  next: ProbeInputs,
-): Record<string, ModelTestStatus> | null {
-  const entries = Object.entries(statuses);
-  const kept = entries.filter(([bindingId]) => sameProbeInput(previous, next, bindingId));
-  return kept.length === entries.length ? null : Object.fromEntries(kept);
-}
-
-function useProviderProbeState(config: ProbeConfig | null) {
-  const hasConfig = Boolean(config);
-  const providers = config?.providers;
-  const bindings = config?.provider_model_bindings;
-  const proxy = config?.outbound_proxy;
-  const inputs = useMemo(
-    () => buildProbeInputs(hasConfig ? { providers: providers ?? [], provider_model_bindings: bindings ?? [], outbound_proxy: proxy! } : null),
-    [hasConfig, providers, bindings, proxy],
-  );
-  const currentInputsRef = useRef(inputs);
-
-  const [modelTestStatuses, setModelTestStatusesState] = useState<Record<string, ModelTestStatus>>({});
-  const modelStatusesRef = useRef(modelTestStatuses);
-  const setModelTestStatuses = useCallback(
-    (updater: (prev: Record<string, ModelTestStatus>) => Record<string, ModelTestStatus>) => {
-      const next = updater(modelStatusesRef.current);
-      if (next !== modelStatusesRef.current) {
-        modelStatusesRef.current = next;
-        setModelTestStatusesState(next);
-      }
-    },
-    [],
-  );
-
-  const [toolTestStatuses, setToolTestStatusesState] = useState<ToolTestStatuses>({});
-  const toolStatusesRef = useRef(toolTestStatuses);
-  const setToolTestStatuses = useCallback((updater: (prev: ToolTestStatuses) => ToolTestStatuses) => {
-    const next = updater(toolStatusesRef.current);
-    if (next !== toolStatusesRef.current) {
-      toolStatusesRef.current = next;
-      setToolTestStatusesState(next);
-    }
-  }, []);
-
-  const [providerTestingIds, setProviderTestingIdsState] = useState<Set<string>>(new Set());
-  const providerTestingIdsRef = useRef(providerTestingIds);
-  const setProviderTestingIds = useCallback((updater: (prev: Set<string>) => Set<string>) => {
-    const next = updater(providerTestingIdsRef.current);
-    if (next !== providerTestingIdsRef.current) {
-      providerTestingIdsRef.current = next;
-      setProviderTestingIdsState(next);
-    }
-  }, []);
-
-  const [providerRetryProgress, setProviderRetryProgress] = useState<Record<string, { done: number; total: number }>>({});
-  const [failureDetail, setFailureDetailState] = useState<ModelTestFailureDetail | null>(null);
-  const failureDetailRef = useRef<ModelTestFailureDetail | null>(null);
-  const setFailureDetail = useCallback((detail: ModelTestFailureDetail | null) => {
-    failureDetailRef.current = detail;
-    setFailureDetailState(detail);
-  }, []);
-
-  useLayoutEffect(() => {
-    const previous = currentInputsRef.current;
-    if (previous === inputs) return;
-    currentInputsRef.current = inputs;
-
-    const keptModels = filterValidStatuses(modelStatusesRef.current, previous, inputs);
-    if (keptModels) {
-      modelStatusesRef.current = keptModels;
-      setModelTestStatusesState(keptModels);
-    }
-    const keptTools = filterValidStatuses(toolStatusesRef.current, previous, inputs);
-    if (keptTools) {
-      toolStatusesRef.current = keptTools;
-      setToolTestStatusesState(keptTools);
-    }
-    const detail = failureDetailRef.current;
-    if (detail && !sameProbeInput(previous, inputs, detail.bindingId)) {
-      failureDetailRef.current = null;
-      setFailureDetailState(null);
-    }
-  }, [inputs]);
-
-  return {
-    inputs, currentInputsRef,
-    modelTestStatuses, modelStatusesRef, setModelTestStatuses,
-    toolTestStatuses, toolStatusesRef, setToolTestStatuses,
-    providerTestingIds, setProviderTestingIds,
-    providerRetryProgress, setProviderRetryProgress,
-    failureDetail, failureDetailRef, setFailureDetail,
-  };
-}
-
-type ProbeState = ReturnType<typeof useProviderProbeState>;
 
 function useOfficialConnectionTest(s: Pick<I18nDictionary, 'modelsTestSuccess' | 'modelsTestFailed'>) {
   const [isTestingOfficial, setIsTestingOfficial] = useState(false);
@@ -468,6 +313,90 @@ function useToolCallTest(
   return { handleTestTools, handleOpenToolTestFailure };
 }
 
+function useFastModelTest(
+  s: Partial<Pick<I18nDictionary, 'modelsFastTestFailed' | 'modelsFastTestNoResult'>>,
+  probes: ProbeState,
+) {
+  const { inputs, currentInputsRef, fastStatusesRef, setFastTestStatuses, failureDetailRef, setFailureDetail } = probes;
+
+  const handleTestFast = useCallback(async (model: ProviderModelBinding) => {
+    const bindingId = model.binding_id;
+    if (
+      !sameFastProbeInput(inputs, currentInputsRef.current, bindingId) ||
+      fastStatusesRef.current[bindingId]?.status === 'PENDING'
+    ) {
+      return;
+    }
+    if (failureDetailRef.current?.bindingId === bindingId && failureDetailRef.current.isFastTest) {
+      setFailureDetail(null);
+    }
+    const pending: ModelTestStatus = { bindingId, status: 'PENDING' };
+    setFastTestStatuses((prev) => ({ ...prev, [bindingId]: pending }));
+
+    const fallbackError = s.modelsFastTestNoResult || 'Fast 档位测试未返回明确结果。';
+    const startTime = performance.now();
+    let status: ModelTestStatus;
+    try {
+      const res = await StudioApi.testModelConnection({
+        binding_id: bindingId,
+        check_fast: true,
+      });
+      const elapsed = Math.round(performance.now() - startTime);
+      status = toModelTestStatus(bindingId, res, elapsed, res?.message || fallbackError);
+    } catch (err: unknown) {
+      status = {
+        bindingId,
+        status: 'ERROR',
+        latencyMs: Math.round(performance.now() - startTime),
+        error: readErrorMessage(err) || fallbackError,
+      };
+    }
+
+    if (fastStatusesRef.current[bindingId] !== pending) return;
+    setFastTestStatuses((prev) => ({ ...prev, [bindingId]: status }));
+    const modelLabel = model.display_name || model.provider_model_id;
+    if (status.status === 'SUCCESS') {
+      const summary = status.message || 'Fast 已确认';
+      if (status.serviceTierStatus === 'confirmed') {
+        notify.success(maskTestNotice(`${modelLabel} · ${summary}`));
+      } else {
+        notify.warning(maskTestNotice(`${modelLabel} · ${summary}`));
+      }
+      return;
+    }
+    const failedLabel = s.modelsFastTestFailed || 'Fast 测试失败';
+    notify.error(maskTestNotice(`${modelLabel} · ${failedLabel}：${status.error || fallbackError}`));
+  }, [
+    currentInputsRef,
+    failureDetailRef,
+    inputs,
+    fastStatusesRef,
+    s.modelsFastTestFailed,
+    s.modelsFastTestNoResult,
+    setFailureDetail,
+    setFastTestStatuses,
+  ]);
+
+  const handleOpenFastTestFailure = useCallback((model: ProviderModelBinding, status: ModelTestStatus) => {
+    const bindingId = model.binding_id;
+    if (status.status !== 'ERROR' || fastStatusesRef.current[bindingId] !== status) return;
+    const fallbackError = s.modelsFastTestNoResult || 'Fast 档位测试未返回明确结果。';
+    setFailureDetail({
+      bindingId,
+      modelName: model.display_name || model.provider_model_id,
+      errorMessage: status.error || fallbackError,
+      statusCode: status.statusCode ?? undefined,
+      latencyMs: status.latencyMs ?? undefined,
+      isFastTest: true,
+      onRetry: () => {
+        if (fastStatusesRef.current[bindingId] === status) return handleTestFast(model);
+      },
+    });
+  }, [fastStatusesRef, handleTestFast, s.modelsFastTestNoResult, setFailureDetail]);
+
+  return { handleTestFast, handleOpenFastTestFailure };
+}
+
 function useFailedModelRetry(probes: ProbeState) {
   const { modelStatusesRef, setModelTestStatuses, setProviderTestingIds, setProviderRetryProgress } = probes;
 
@@ -564,20 +493,13 @@ export function useModelConnectionTests(
   const testProvider = useProviderBatchTest(probes);
   const single = useSingleModelTest(probes);
   const toolCall = useToolCallTest(s, probes);
-  const fastTest = useFastModelTest(s, {
-    inputs: probes.inputs,
-    currentInputsRef: probes.currentInputsRef,
-    isFastInputValid: sameFastProbeInput,
-    toStatus: toModelTestStatus,
-    failureDetailRef: probes.failureDetailRef,
-    setFailureDetail: probes.setFailureDetail,
-  });
+  const fastTest = useFastModelTest(s, probes);
   const retryFailedModels = useFailedModelRetry(probes);
 
   return {
     modelTestStatuses: probes.modelTestStatuses,
     toolTestStatuses: probes.toolTestStatuses,
-    fastTestStatuses: fastTest.fastTestStatuses,
+    fastTestStatuses: probes.fastTestStatuses,
     providerTestingIds: probes.providerTestingIds,
     providerRetryProgress: probes.providerRetryProgress,
     failureDetail: probes.failureDetail,
@@ -585,8 +507,7 @@ export function useModelConnectionTests(
     ...official,
     ...single,
     ...toolCall,
-    handleTestFast: fastTest.handleTestFast,
-    handleOpenFastTestFailure: fastTest.handleOpenFastTestFailure,
+    ...fastTest,
     handleTestProvider: testProvider,
     handleRetryFailedModels: retryFailedModels,
   };
