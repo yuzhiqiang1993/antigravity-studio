@@ -1328,7 +1328,7 @@ async function main() {
     const connectionTestsSource = ts.createSourceFile('useModelConnectionTests.ts',
       readFileSync(join(FRONTEND, 'src/screens/Models/hooks/useModelConnectionTests.ts'), 'utf8'),
       ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-    const testHelpers = ['toModelTestStatus', 'maskTestNotice'].map((name) => {
+    const testHelpers = ['toModelTestStatus', 'maskTestNotice', 'testModelBinding', 'beginProviderTest'].map((name) => {
       const helper = connectionTestsSource.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === name);
       if (!helper) throw new Error('useModelConnectionTests.' + name + ' not found');
       return helper.getText(connectionTestsSource);

@@ -83,17 +83,28 @@ function useOfficialConnectionTest(s: Pick<I18nDictionary, 'modelsTestSuccess' |
   };
 }
 
+// 批量连通测试与失败重试互斥，结束时只移除本次占用的服务商。
+function beginProviderTest(providerId: string, update: ProbeState['setProviderTestingIds']) {
+  let acquired = false;
+  update((prev) => {
+    if (prev.has(providerId)) return prev;
+    acquired = true;
+    return new Set(prev).add(providerId);
+  });
+  if (!acquired) return null;
+  return () => update((prev) => {
+    const next = new Set(prev);
+    next.delete(providerId);
+    return next;
+  });
+}
+
 function useProviderBatchTest(probes: ProbeState) {
   const { setModelTestStatuses, setProviderTestingIds } = probes;
 
   const handleTestProvider = useCallback(async (providerId: string, pendingBindingIds: string[] = []) => {
-    let acquired = false;
-    setProviderTestingIds((prev) => {
-      if (prev.has(providerId)) return prev;
-      acquired = true;
-      return new Set(prev).add(providerId);
-    });
-    if (!acquired) return;
+    const finish = beginProviderTest(providerId, setProviderTestingIds);
+    if (!finish) return;
 
     const previousStatuses: Record<string, ModelTestStatus> = {};
     const pendingMarkers = new Map<string, ModelTestStatus>();
@@ -158,15 +169,31 @@ function useProviderBatchTest(probes: ProbeState) {
           return changed ? next : prev;
         });
       }
-      setProviderTestingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(providerId);
-        return next;
-      });
+      finish();
     }
   }, [setModelTestStatuses, setProviderTestingIds]);
 
   return handleTestProvider;
+}
+
+// 手动测试与失败重试共用同一请求和耗时回退。批量 API 的原始结果单独保留。
+async function testModelBinding(model: ProviderModelBinding): Promise<ModelTestStatus> {
+  const bindingId = model.binding_id;
+  const startTime = performance.now();
+  try {
+    const result = await StudioApi.testModelConnection({
+      binding_id: bindingId,
+      model_id: model.provider_model_id,
+    });
+    return toModelTestStatus(bindingId, result, Math.round(performance.now() - startTime));
+  } catch (err: unknown) {
+    return {
+      bindingId,
+      status: 'ERROR',
+      latencyMs: Math.round(performance.now() - startTime),
+      error: readErrorMessage(err) || '网络连接中断',
+    };
+  }
 }
 
 function useSingleModelTest(probes: ProbeState) {
@@ -184,23 +211,7 @@ function useSingleModelTest(probes: ProbeState) {
 
     const modelLabel = model.display_name || model.provider_model_id;
     setFailureDetail(null);
-    const startTime = performance.now();
-    let status: ModelTestStatus;
-    try {
-      const res = await StudioApi.testModelConnection({
-        binding_id: bindingId,
-        model_id: model.provider_model_id,
-      });
-      const elapsed = Math.round(performance.now() - startTime);
-      status = toModelTestStatus(bindingId, res, elapsed);
-    } catch (err: unknown) {
-      status = {
-        bindingId,
-        status: 'ERROR',
-        latencyMs: Math.round(performance.now() - startTime),
-        error: readErrorMessage(err) || '网络连接中断',
-      };
-    }
+    const status = await testModelBinding(model);
 
     let applied = false;
     setModelTestStatuses((prev) => {
@@ -322,13 +333,8 @@ function useFailedModelRetry(probes: ProbeState) {
 
   const handleRetryFailedModels = useCallback(async (providerId: string, failedModels: ProviderModelBinding[]) => {
     if (failedModels.length === 0) return;
-    let acquired = false;
-    setProviderTestingIds((prev) => {
-      if (prev.has(providerId)) return prev;
-      acquired = true;
-      return new Set(prev).add(providerId);
-    });
-    if (!acquired) return;
+    const finish = beginProviderTest(providerId, setProviderTestingIds);
+    if (!finish) return;
 
     const total = failedModels.length;
     setProviderRetryProgress((prev) => ({ ...prev, [providerId]: { done: 0, total } }));
@@ -345,22 +351,9 @@ function useFailedModelRetry(probes: ProbeState) {
 
     try {
       const results = await Promise.allSettled(failedModels.map(async (model) => {
-        const startTime = performance.now();
         let status: ModelTestStatus;
         try {
-          const res = await StudioApi.testModelConnection({
-            binding_id: model.binding_id,
-            model_id: model.provider_model_id,
-          });
-          const elapsed = Math.round(performance.now() - startTime);
-          status = toModelTestStatus(model.binding_id, res, elapsed);
-        } catch (err: unknown) {
-          status = {
-            bindingId: model.binding_id,
-            status: 'ERROR',
-            latencyMs: Math.round(performance.now() - startTime),
-            error: readErrorMessage(err) || '网络连接中断',
-          };
+          status = await testModelBinding(model);
         } finally {
           setProviderRetryProgress((prev) => {
             const cur = prev[providerId];
@@ -392,11 +385,7 @@ function useFailedModelRetry(probes: ProbeState) {
         delete next[providerId];
         return next;
       });
-      setProviderTestingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(providerId);
-        return next;
-      });
+      finish();
     }
   }, [modelStatusesRef, setModelTestStatuses, setProviderRetryProgress, setProviderTestingIds]);
 
