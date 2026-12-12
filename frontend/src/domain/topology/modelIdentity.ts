@@ -123,12 +123,26 @@ export function requestedModelDisplayName(
   return identityDisplayName({ ...identity, upstream_model_id: null, provider_model_id: null, response_model_id: null }, config);
 }
 
+interface LogModelFields {
+  model_identity_json?: string | null;
+  extra_metadata_json?: string | null;
+  model_id?: string | null;
+}
+
+/** 旧日志的模型字段散落在扩展元数据中，独立身份快照优先。 */
+export function resolveLogModelIdentity(
+  log: LogModelFields | null,
+  extra: unknown = log?.extra_metadata_json,
+): ParsedModelIdentity {
+  return { ...parseModelIdentity(extra), ...parseModelIdentity(log?.model_identity_json) };
+}
+
 /** 活动日志优先使用请求当时记录的展示名和实际推理档位。 */
 export function resolveLogModelLabel(
-  log: { model_identity_json?: string | null; extra_metadata_json?: string | null; model_id?: string | null } | null,
+  log: LogModelFields | null,
   config: ModelDisplayNameConfig | null = null,
+  identity = resolveLogModelIdentity(log),
 ): string {
-  const identity = { ...parseModelIdentity(log?.extra_metadata_json), ...parseModelIdentity(log?.model_identity_json) };
   return identityDisplayName(identity, config, log?.model_id ?? '');
 }
 
