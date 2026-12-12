@@ -13,7 +13,7 @@ import {
 } from '../../../components/ui/StudioMenu';
 import type { I18nDictionary } from '../../../i18n';
 import { fillTemplate } from '../../../i18n/interpolate';
-import { INPUT_TOKEN_LIMIT_OPTIONS, OUTPUT_TOKEN_LIMIT_OPTIONS } from '../../../domain/model/providerUtils';
+import { INPUT_TOKEN_LIMIT_OPTIONS, MAX_AUTO_SELECTED_MODELS, OUTPUT_TOKEN_LIMIT_OPTIONS } from '../../../domain/model/providerUtils';
 import type { CatalogModelConfig, ModelSelectionFilter } from '../../../domain/model/types';
 
 interface SelectionToolbarProps {
@@ -31,7 +31,7 @@ interface SelectionToolbarFilter {
   filterTab: ModelSelectionFilter;
   setFilterTab: Dispatch<SetStateAction<ModelSelectionFilter>>;
   selectedSet: Set<string>;
-  incompleteModels: CatalogModelConfig[];
+  incompleteCount: number;
   visibleIds: string[];
   isAllVisibleSelected: boolean;
   filterTabs: { filter: ModelSelectionFilter; label: string; isWarning?: boolean }[];
@@ -90,6 +90,15 @@ export function renderSelectionToolbar(
   } = filter;
   const { setShowAddDialog, setAddDialogInitialId } = manual;
 
+  const toggleVisible = () => {
+    if (isAllVisibleSelected) {
+      const visible = new Set(visibleIds);
+      onSelectedModelIdsChange(selectedModelIds.filter((id) => !visible.has(id)));
+    } else {
+      onSelectedModelIdsChange(Array.from(new Set([...selectedModelIds, ...visibleIds])));
+    }
+  };
+
   return (
     <div className="flex w-full flex-wrap items-center justify-between gap-3">
       <div className="flex flex-wrap items-center gap-2.5">
@@ -138,13 +147,7 @@ export function renderSelectionToolbar(
       <div className="flex items-center gap-2">
         <button
           type="button"
-          onClick={() =>
-            onSelectedModelIdsChange(
-              isAllVisibleSelected
-                ? selectedModelIds.filter((id) => !visibleIds.includes(id))
-                : Array.from(new Set([...selectedModelIds, ...visibleIds])),
-            )
-          }
+          onClick={toggleVisible}
           className="h-[30px] cursor-pointer rounded-lg border px-2.5 text-[12px] transition-colors hover:bg-black/5 dark:hover:bg-white/10"
           style={{
             borderColor: 'var(--md-sys-color-outline-variant)',
@@ -179,12 +182,12 @@ export function renderSelectionWarnings(
   filter: SelectionToolbarFilter,
 ) {
   const { fetchedModelConfigs, selectedModelIds, isSingleModelMode } = props;
-  const { s, setFilterTab, incompleteModels } = filter;
+  const { s, setFilterTab, incompleteCount } = filter;
 
   return (
     <>
       {/* 大量模型未预选时给出轻量提示 */}
-      {!isSingleModelMode && fetchedModelConfigs.length > 8 && selectedModelIds.length === 0 && (
+      {!isSingleModelMode && fetchedModelConfigs.length > MAX_AUTO_SELECTED_MODELS && selectedModelIds.length === 0 && (
         <div
           className="flex w-full items-center gap-2 rounded-lg border px-3 py-1.5"
           style={{
@@ -200,7 +203,7 @@ export function renderSelectionWarnings(
       )}
 
       {/* 待完善告警条 */}
-      {!isSingleModelMode && incompleteModels.length > 0 && (
+      {!isSingleModelMode && incompleteCount > 0 && (
         <div
           className="flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-2"
           style={{
@@ -211,7 +214,7 @@ export function renderSelectionWarnings(
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <Info size={16} className="shrink-0" style={{ color: 'var(--studio-badge-warning-dot)' }} />
             <span className="text-[12px]" style={{ color: 'var(--studio-badge-warning-fg)' }}>
-              {fillTemplate(s.providerIncompleteWarningMessage, { count: incompleteModels.length })}
+              {fillTemplate(s.providerIncompleteWarningMessage, { count: incompleteCount })}
             </span>
           </div>
           <button
@@ -220,7 +223,7 @@ export function renderSelectionWarnings(
             className="h-[26px] shrink-0 cursor-pointer rounded px-2 text-[12px] font-bold transition-colors hover:bg-black/5 dark:hover:bg-white/10"
             style={{ color: 'var(--studio-badge-warning-fg)' }}
           >
-            {fillTemplate(s.providerFilterIncomplete, { count: incompleteModels.length })}
+            {fillTemplate(s.providerFilterIncomplete, { count: incompleteCount })}
           </button>
         </div>
       )}

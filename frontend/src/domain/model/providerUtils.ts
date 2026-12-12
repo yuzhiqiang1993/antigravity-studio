@@ -10,6 +10,13 @@ export function canOfferFast(protocol: ProviderProtocol, config: CatalogModelCon
     && !config.isImageGeneration && (!config.roles?.length || config.roles.includes('agent'));
 }
 
+/** 首次发现少量模型时全选。已有选择时始终保留仍存在的项。 */
+export const MAX_AUTO_SELECTED_MODELS = 8;
+
+export function isMissingTokenLimit(limit?: number | null): boolean {
+  return !limit || limit <= 0;
+}
+
 /** 输入上下文窗口快捷选项。 */
 export const INPUT_TOKEN_LIMIT_OPTIONS: TokenLimitOption[] = [
   { limit: 131_072, label: '128K' },
