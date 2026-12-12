@@ -100,7 +100,7 @@ export const StudioTierBadge: React.FC<StudioTierBadgeProps> = ({
           <span
             aria-hidden="true"
             className={`pointer-events-none absolute inset-y-0 -left-full w-[140%] -skew-x-24 bg-gradient-to-r from-transparent ${
-              isUltra ? 'via-[#FFFBEB]/28' : 'via-white/50 dark:via-[#FFFBEB]/18'
+              isUltra ? 'via-tier-sheen/28' : 'via-white/50 dark:via-tier-sheen/18'
             } to-transparent transition-transform duration-700 ease-out group-hover/card:translate-x-[175%] group-hover/tier:translate-x-[175%] motion-reduce:hidden`}
           />
           <span className="relative z-10">{label}</span>

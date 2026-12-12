@@ -108,7 +108,7 @@ function buildMarqueeSvg(params: {
               stroke="currentColor" strokeWidth={strokeWidth + 0.6} strokeLinecap="round"
               strokeDasharray={`${headLength} ${Math.max(0, perimeter - headLength)}`} style={headStyle} />
             <path d={outlinePath} className="studio-marquee-slice studio-marquee-head-core"
-              stroke="#FFFFFF" strokeWidth={Math.max(1.0, strokeWidth * 0.6)}
+              stroke="var(--color-white)" strokeWidth={Math.max(1.0, strokeWidth * 0.6)}
               strokeLinecap="round" strokeDasharray={`${headLength} ${Math.max(0, perimeter - headLength)}`} style={headStyle} />
           </g>
         );

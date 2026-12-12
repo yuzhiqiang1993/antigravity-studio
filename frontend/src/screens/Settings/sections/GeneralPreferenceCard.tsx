@@ -126,7 +126,7 @@ function AppearancePreferences({ onUpdateConfig }: AppearancePreferencesProps) {
                   <span
                     className="h-2 w-2 shrink-0 rounded-full border"
                     style={{
-                      backgroundColor: isSelected && paletteId !== 'white' ? '#FFFFFF' : definition.previewColor,
+                      backgroundColor: isSelected && paletteId !== 'white' ? 'var(--color-white)' : definition.previewColor,
                       borderColor: isSelected
                         ? 'color-mix(in srgb, var(--md-sys-color-on-primary) 80%, transparent)'
                         : 'color-mix(in srgb, var(--md-sys-color-outline) 50%, transparent)',

@@ -9,6 +9,11 @@
  */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* 徽章扫光保留固定暖色，由 Tailwind 在构建时合成透明度。 */
+@theme inline {
+  --color-tier-sheen: #FFFBEB;
+}
+
 @font-face {
   font-family: 'Inter';
   src: url('/Inter-Medium.ttf') format('truetype');
@@ -135,6 +140,10 @@
   --studio-badge-warning-dot: var(--studio-status-warning, #92400E);
   --studio-tier-ultra-accent: #B45309;
   --studio-tier-pro-accent: #4338CA;
+
+  /* 活跃子代理标记和深色代码块的复制反馈在各色板下保持原色。 */
+  --studio-status-success-fg: #10B981;
+  --studio-text-success-inverse: #A7F3D0;
 
   --studio-badge-error-bg: color-mix(in srgb, var(--studio-status-error-container, #FDECEC) 88%, var(--md-sys-color-surface-container-lowest, #FFFFFF));
   --studio-badge-error-hover-bg: var(--studio-status-error-container, #FDECEC);

@@ -338,7 +338,7 @@ function ModelSelectOptionRow({
               : '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 95%, transparent)',
           }}
         >
-          {selected && <Check size={9.5} strokeWidth={3.2} color="#FFFFFF" />}
+          {selected && <Check size={9.5} strokeWidth={3.2} color="var(--color-white)" />}
         </span>
         <span className="truncate" title={label}>
           {label}
