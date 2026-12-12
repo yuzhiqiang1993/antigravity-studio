@@ -65,7 +65,7 @@ export function renderModePicker({ setMode, mode, t }: AddAccountDraftViewProps)
           }`}
       >
         <Globe size={14} />
-        <span>{t('accountsAddTabOAuth') || '浏览器官方授权'}</span>
+        <span>{t('accountsAddTabOAuth')}</span>
       </button>
 
       <button
@@ -77,7 +77,7 @@ export function renderModePicker({ setMode, mode, t }: AddAccountDraftViewProps)
           }`}
       >
         <Key size={14} />
-        <span>{t('accountsAddTabTokenImport') || 'Token 批量导入'}</span>
+        <span>{t('accountsAddTabTokenImport')}</span>
       </button>
     </div>
   );
@@ -90,8 +90,7 @@ export function renderAuthorization(
   return (
     <div className="space-y-4 pt-1">
       <p className="text-xs text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)] leading-relaxed">
-        {t('accountsAddDialogBrowserDesc') ||
-          '点击下方按钮将在您的默认浏览器中打开 Google 授权页面。在浏览器中完成登录并同意授权后，账号将自动保存到 Antigravity Studio。'}
+        {t('accountsAddDialogBrowserDesc')}
       </p>
 
       <div className="flex items-center gap-2.5">
@@ -104,8 +103,8 @@ export function renderAuthorization(
         >
           <span>
             {isAuthorizing
-              ? t('accountsAddReopenBrowser') || '重新打开授权页面'
-              : t('accountsAddOpenBrowser') || '在浏览器中打开授权'}
+              ? t('accountsAddReopenBrowser')
+              : t('accountsAddOpenBrowser')}
           </span>
         </StudioButton>
 
@@ -117,7 +116,7 @@ export function renderAuthorization(
           className="flex-1"
           icon={urlCopied ? <Check size={14} className="text-[var(--studio-status-success)]" /> : <Copy size={14} />}
         >
-          <span>{urlCopied ? '已复制链接' : t('accountsAddCopyAuthUrl') || '复制授权链接'}</span>
+          <span>{urlCopied ? t('accountsAddLinkCopied') : t('accountsAddCopyAuthUrl')}</span>
         </StudioButton>
       </div>
 
@@ -132,7 +131,7 @@ export function renderAuthorization(
           <div className="flex items-center gap-2.5">
             <Loader2 size={16} className="text-[var(--studio-text-accent)] animate-spin" />
             <span className="text-xs font-bold text-[var(--studio-text-accent)]">
-              {t('accountsWaitingBrowserAuth') || '等待浏览器完成授权并回调...'}
+              {t('accountsWaitingBrowserAuth')}
             </span>
           </div>
 
@@ -141,7 +140,7 @@ export function renderAuthorization(
             onClick={handleCancelAuth}
             className="px-2.5 py-1 text-xs text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] rounded-lg transition-colors cursor-pointer"
           >
-            {t('accountsAddCancelAuth') || '取消授权'}
+            {t('accountsAddCancelAuth')}
           </button>
         </div>
       )}
@@ -154,17 +153,13 @@ export function renderAuthorization(
         }}
       >
         <label className="text-[11px] font-medium text-[var(--studio-text-secondary)] block">
-          {t('accountsAddFallbackManualHint') ||
-            '若浏览器无法自动跳转，可将浏览器地址栏中的完整 URL 或 code 粘贴到下方：'}
+          {t('accountsAddFallbackManualHint')}
         </label>
 
         <div className="flex items-center gap-2">
           <input
             type="text"
-            placeholder={
-              t('accountsAddFallbackManualPlaceholder') ||
-              'http://localhost:.../auth/callback?code=...'
-            }
+            placeholder={t('accountsAddFallbackManualPlaceholder')}
             value={manualCallback}
             onChange={(e) => setManualCallback(e.target.value)}
             className="flex-1 px-3 py-2 bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)] rounded-lg text-xs text-[var(--studio-text-primary)] placeholder-[var(--studio-text-muted)] focus:outline-none focus:border-[var(--md-sys-color-primary)]"
@@ -175,7 +170,7 @@ export function renderAuthorization(
             disabled={!manualCallback.trim() || isSubmittingCallback}
             onClick={submitManualCallback}
           >
-            {isSubmittingCallback ? '提交中...' : t('accountsAddSubmit') || '提交'}
+            {isSubmittingCallback ? t('accountsAddSubmitting') : t('accountsAddSubmit')}
           </StudioButton>
         </div>
       </div>
@@ -191,8 +186,7 @@ export function renderCredentialImport(
   return (
     <div className="space-y-3 pt-1">
       <p className="text-xs text-[var(--studio-text-secondary)] leading-relaxed">
-        {t('accountsAddTokenBatchDesc') ||
-          '支持粘贴纯 Refresh Token、多行 Token、email:token 格式、JSON 数组或完整 accounts.json 备份数据。'}
+        {t('accountsAddTokenBatchDesc')}
       </p>
 
       <div className="flex items-center justify-between">
@@ -204,7 +198,7 @@ export function renderCredentialImport(
             icon={<FileUp size={14} />}
             onClick={() => fileInputRef.current?.click()}
           >
-            <span>{t('accountsAddImportJsonFile') || '导入 JSON 文件'}</span>
+            <span>{t('accountsAddImportJsonFile')}</span>
           </StudioButton>
 
           <StudioButton
@@ -214,7 +208,7 @@ export function renderCredentialImport(
             icon={<ClipboardPaste size={14} />}
             onClick={handlePasteFromClipboard}
           >
-            <span>{t('accountsAddPasteClipboard') || '从剪贴板粘贴'}</span>
+            <span>{t('accountsAddPasteClipboard')}</span>
           </StudioButton>
         </div>
 
@@ -225,17 +219,14 @@ export function renderCredentialImport(
             className="flex items-center gap-1 px-2.5 py-1 text-xs text-[var(--studio-text-muted)] hover:text-[var(--studio-status-error)] transition-colors cursor-pointer"
           >
             <X size={14} />
-            <span>{t('commonClear') || '清空'}</span>
+            <span>{t('commonClear')}</span>
           </button>
         )}
       </div>
 
       <textarea
         rows={7}
-        placeholder={
-          t('accountsAddTokenPlaceholder') ||
-          '支持以下格式：\n1. 纯 refresh_token（每行一个）\n2. 包含邮箱：user@example.com----1//xxxx\n3. JSON 数组：[{"email": "...", "refresh_token": "..."}]\n4. accounts.v1.json 备份文件内容'
-        }
+        placeholder={t('accountsAddTokenPlaceholder')}
         value={tokenInput}
         onChange={(e) => setTokenInput(e.target.value)}
         className="w-full p-3 font-mono text-[11px] bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)] rounded-xl text-[var(--studio-text-primary)] placeholder-[var(--studio-text-muted)] focus:outline-none focus:border-[var(--md-sys-color-primary)] resize-none leading-relaxed"
@@ -260,13 +251,13 @@ export function renderCredentialImport(
             <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--studio-text-accent)]">
               <CheckCircle2 size={15} />
               <span>
-                已成功识别 {recognizedCount} 个账号{previewText}
+                {t('accountsAddRecognized', { count: recognizedCount })}{previewText}
               </span>
             </div>
           ) : (
             <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--studio-text-error)]">
               <AlertTriangle size={15} />
-              <span>{tokenInputError || t('accountsAddUnrecognizedTokens') || '未能识别出有效的 Refresh Token'}</span>
+              <span>{tokenInputError || t('accountsAddUnrecognizedTokens')}</span>
             </div>
           )}
         </div>
@@ -281,9 +272,7 @@ export function renderCredentialImport(
         className="w-full h-10 mt-1"
       >
         <span>
-          {recognizedCount > 0
-            ? `确认导入 (${recognizedCount})`
-            : t('accountsAddConfirmImport') || '确认导入'}
+          {t(recognizedCount > 0 ? 'accountsAddConfirmSelection' : 'accountsAddConfirmImport', { count: recognizedCount })}
         </span>
       </StudioButton>
     </div>

@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Key } from 'lucide-react';
 import { StudioApi } from '../../../ipc/bindings';
 import { StudioEvents } from '../../../ipc/events';
-import { useTranslation } from '../../../i18n';
+import { translateMessage, useTranslation } from '../../../i18n';
+import { useThemeStore } from '../../../stores/useThemeStore';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
@@ -36,8 +37,8 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = (props) => {
 
   return (
     <StudioDialogScaffold
-      title={t('accountsAddDialogTitle') || '添加 Google 账号'}
-      subtitle={t('accountsSubtitle') || '管理并调度您的 Google AI Pro 账号'}
+      title={t('accountsAddDialogTitle')}
+      subtitle={t('accountsSubtitle')}
       icon={<Key size={18} style={{ color: 'var(--md-sys-color-primary)' }} />}
       maxWidth={560}
       onDismiss={handleClose}
@@ -51,7 +52,7 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = (props) => {
             disabled={isSubmittingManual}
             onClick={handleClose}
           >
-            {t('commonCancel') || '取消'}
+            {t('commonCancel')}
           </StudioButton>
         </div>
       }
@@ -135,16 +136,16 @@ function useAuthorizationFlow(
 
         if (!openBrowser) {
           if (await triggerUrlCopy('url', res.auth_url)) {
-            notify.success(t('noticeAuthLinkCopiedBrowser') || '授权链接已复制到剪贴板，请在浏览器中打开');
+            notify.success(t('noticeAuthLinkCopiedBrowser'));
           } else {
-            notify.info(t('noticeAuthLinkCopied') || '授权链接已生成，请点击复制');
+            notify.info(t('accountsAddAuthLinkReady'));
           }
         }
 
         StudioApi.waitForOAuthResult(180)
           .then((acc) => {
             if (acc) {
-              notify.success(t('accountsAuthSuccess') || '账号已添加');
+              notify.success(t('accountsAuthSuccess'));
               setIsAuthorizing(false);
               onSuccess();
               onClose();
@@ -155,25 +156,27 @@ function useAuthorizationFlow(
             if (msg.includes('取消')) return;
             setIsAuthorizing(false);
             if (msg) {
-              notify.error(`授权未完成：${msg}`);
+              notify.error(t('accountsAddAuthIncomplete', { error: msg }));
             } else {
               console.warn('[AddAccountModal] waitForOAuthResult error:', waitErr);
             }
           });
       } else {
-        notify.error(t('accountsAuthFailed') || '启动 Google 授权失败');
+        notify.error(t('accountsAuthFailed'));
       }
     } catch (err: unknown) {
-      notify.error(`${t('accountsAuthFailed') || '启动授权失败'}：${readErrorMessage(err) || '未知错误'}`);
+      notify.error(t('accountsAddErrorDetail', {
+        summary: t('accountsAuthFailed'), error: readErrorMessage(err) || t('commonUnknownError'),
+      }));
     }
   };
 
   const handleCopyAuthUrl = async () => {
     if (authUrl && authUrl.trim() !== '') {
       if (await triggerUrlCopy('url', authUrl)) {
-        notify.success('授权链接已复制到剪贴板');
+        notify.success(t('noticeAuthLinkCopied'));
       } else {
-        notify.error('复制失败，请手动选择复制');
+        notify.error(t('accountsAddCopyFailed'));
       }
     } else {
       await startOAuth(false);
@@ -192,12 +195,12 @@ function useAuthorizationFlow(
     setIsSubmittingCallback(true);
     try {
       await StudioApi.submitOAuthCode(manualCallback.trim());
-      notify.success('账号已授权并加入列表');
+      notify.success(t('accountsAddAuthorized'));
       resetAll();
       onSuccess();
       onClose();
     } catch (err: unknown) {
-      notify.error(`授权码无效：${readErrorMessage(err) || '请确认粘贴了完整的回调 URL 或 code'}`);
+      notify.error(t('accountsAddCodeInvalid', { error: readErrorMessage(err) || t('accountsAddCheckCallback') }));
     } finally {
       setIsSubmittingCallback(false);
     }
@@ -215,23 +218,23 @@ function useCredentialImport(
     try {
       const res = await StudioApi.importBatchInput(tokenInput);
       if (res && res.success_count > 0 && res.failed_count === 0) {
-        notify.success(`已导入 ${res.success_count} 个账号`);
+        notify.success(t('accountsAddImported', { count: res.success_count }));
         resetAll();
         onSuccess();
         onClose();
       } else if (res && res.success_count > 0 && res.failed_count > 0) {
-        notify.success(`部分导入成功（成功 ${res.success_count} 个，失败 ${res.failed_count} 个）`);
+        notify.success(t('accountsAddImportedPartial', { success: res.success_count, failed: res.failed_count }));
         resetAll();
         onSuccess();
         onClose();
       } else if (res && res.failed_count > 0) {
-        const detail = res.errors && res.errors.length > 0 ? `：${res.errors[0]}` : '';
-        notify.error(`批量导入失败，凭据均无法兑换${detail}`);
+        const summary = t('accountsAddImportRejected');
+        notify.error(res.errors?.length ? t('accountsAddErrorDetail', { summary, error: res.errors[0] }) : summary);
       } else {
-        notify.error('未能识别或兑换有效的账号凭据');
+        notify.error(t('accountsAddNoCredentials'));
       }
     } catch (err: unknown) {
-      notify.error(`导入失败：${readErrorMessage(err) || '请检查 Token 有效性'}`);
+      notify.error(t('accountsAddImportFailed', { error: readErrorMessage(err) || t('accountsAddCheckToken') }));
     } finally {
       setIsSubmittingManual(false);
     }
@@ -255,17 +258,17 @@ function useCredentialImport(
       if (text && text.trim() !== '') {
         setTokenInput(text);
       } else {
-        notify.info('剪贴板中无有效文本内容');
+        notify.info(t('accountsAddClipboardEmpty'));
       }
     } catch {
-      notify.error('无法读取剪贴板，请直接在文本框中粘贴');
+      notify.error(t('accountsAddClipboardFailed'));
     }
   };
   return { handlePasteFromClipboard, handlePickJsonFiles, handleImportTokens };
 }
 
 function importPreview(
-  { parsedEntries, recognizedCount }: ReturnType<typeof useAccountEntryDraft>
+  { parsedEntries, recognizedCount, t }: ReturnType<typeof useAccountEntryDraft>
 ) {
   const emails = parsedEntries
     .map((e) => e.email)
@@ -273,7 +276,7 @@ function importPreview(
 
   const previewText =
     emails.length > 0
-      ? ` (${emails.slice(0, 2).join(', ')}${recognizedCount > 2 ? ' 等' : ''})`
+      ? ` (${emails.slice(0, 2).join(', ')}${recognizedCount > 2 ? ` ${t('accountsAddMore')}` : ''})`
       : '';
   return { previewText };
 }
@@ -283,13 +286,14 @@ function useOAuthCompletion(isOpen: boolean, onSuccess: () => void, onClose: () 
     if (!isOpen) return;
 
     const unlisten = StudioEvents.onOAuthCompleted((event) => {
+      const language = useThemeStore.getState().language;
       if (event.success) {
-        notify.success('账号已添加');
+        notify.success(translateMessage(language, 'accountsAddCompleted'));
         setIsAuthorizing(false);
         onSuccess();
         onClose();
       } else if (event.error) {
-        notify.error(`授权未完成：${event.error}`);
+        notify.error(translateMessage(language, 'accountsAddAuthIncomplete', { error: event.error }));
         setIsAuthorizing(false);
       }
     });
