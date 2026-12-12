@@ -141,6 +141,8 @@ export const ZH_ACTIVITY = {
   activityPrefixMode: "模式切换",
   activityPrefixSystem: "系统指令变化",
   activityPrefixTools: "工具声明或权限变化",
+  activityPrefixToolDecls: "工具声明变化",
+  activityPrefixToolPerms: "工具权限变化",
   activityPrefixShorter: "历史缩短",
   activityPrefixMatch: "历史前缀匹配 $matched/$compared 条",
   activityPrefixRewind: "回退到较早的指令",

@@ -141,6 +141,8 @@ export const EN_ACTIVITY = {
   activityPrefixMode: "Mode changed",
   activityPrefixSystem: "System instructions changed",
   activityPrefixTools: "Tool definitions or permissions changed",
+  activityPrefixToolDecls: "Tool definitions changed",
+  activityPrefixToolPerms: "Tool permissions changed",
   activityPrefixShorter: "Shorter history",
   activityPrefixMatch: "Matching history prefix $matched/$compared",
   activityPrefixRewind: "Reverted to earlier instructions",

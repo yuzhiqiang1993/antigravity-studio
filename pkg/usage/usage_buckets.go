@@ -26,6 +26,29 @@ func addUsageTotals(stats *model.UsageStats, entry ParsedEntry, estimate store.P
 	}
 }
 
+func addUsageCacheCoverage(stats *model.UsageStats, reportedCacheRead *int64, entry ParsedEntry) {
+	if entry.CacheCoverageTracked {
+		*reportedCacheRead += entry.CacheReportedRead
+		stats.CacheReportedInput += entry.CacheReportedInput
+		stats.CacheUnreportedInput += entry.CacheUnreportedInput
+		return
+	}
+	*reportedCacheRead += entry.CacheRead
+	stats.CacheReportedInput += entry.Input + entry.CacheRead + entry.CacheWrite
+}
+
+func finalizeUsageCacheCoverage(stats *model.UsageStats, reportedCacheRead int64) {
+	stats.CacheHitRateIncomplete = stats.UncertainCalls > 0 || stats.TotalUnattributed > 0 || stats.ExcludedCalls > 0 || stats.CacheUnreportedInput > 0
+	if stats.CacheReportedInput > 0 {
+		ratio := float64(reportedCacheRead) / float64(stats.CacheReportedInput)
+		stats.PromptCacheHitRatio = &ratio
+	}
+	if totalCacheInput := stats.CacheReportedInput + stats.CacheUnreportedInput; totalCacheInput > 0 {
+		coverage := float64(stats.CacheReportedInput) / float64(totalCacheInput)
+		stats.CacheCoverageRatio = &coverage
+	}
+}
+
 func addUsageModel(models map[string]*model.UsageModelBucket, entry ParsedEntry, estimate store.PricingEstimate, uncertain, costUncertain, unpriced bool) {
 	mb := models[entry.ModelID]
 	if mb == nil {

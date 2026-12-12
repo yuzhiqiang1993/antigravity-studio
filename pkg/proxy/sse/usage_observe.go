@@ -181,6 +181,7 @@ func validUsageNumbers(usage map[string]any) bool {
 		switch key {
 		case "prompt_tokens", "input_tokens", "completion_tokens", "output_tokens", "total_tokens",
 			"cached_tokens", "cache_read_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "reasoning_tokens",
+			"prompt_cache_hit_tokens", "prompt_cache_miss_tokens",
 			"promptTokenCount", "candidatesTokenCount", "cachedContentTokenCount", "thoughtsTokenCount", "totalTokenCount",
 			"prompt_token_count", "candidates_token_count", "cached_content_token_count", "thoughts_token_count", "total_token_count":
 			n, ok := value.(float64)
@@ -209,6 +210,7 @@ func (o *DefaultStreamObserver) usageComplete() bool {
 func (o *DefaultStreamObserver) BeginContinuation() {
 	o.previousTurns = o.ApplyUsage(nil, true)
 	o.turnUsage = turnUsage{}
+	o.responseModelID = ""
 	o.toolCalls = nil
 	o.toolCallName = ""
 	o.outputText.Reset()
@@ -224,12 +226,27 @@ func (o *DefaultStreamObserver) AccumulatedUsage() *codec.NeutralUsage {
 	return o.ApplyUsage(nil, true).UpstreamUsage
 }
 
+func (m *SSEMetrics) generation() model.GenerationUsage {
+	return model.GenerationUsage{
+		ModelID: m.ResponseModelID, ServiceTier: m.ServiceTier,
+		Input: int64(m.InputTokens), Output: int64(m.OutputTokens), Reasoning: int64(m.ReasoningTokens),
+		CacheRead: int64(m.CacheReadTokens), CacheWrite: int64(m.CacheWriteTokens),
+		CacheReported: m.UpstreamUsage != nil && m.UpstreamUsage.CacheReadTokens != nil && m.UpstreamUsage.InputTokens != nil,
+		Reported:      m.UsageReports > 0, Complete: m.UsageComplete,
+	}
+}
+
 // AddPreviousUsage 只对独立上游请求相加，同一请求内的事件使用累计快照。
 func (m *SSEMetrics) AddPreviousUsage(previous *SSEMetrics) {
 	if previous == nil {
 		return
 	}
 	current := m.ContextTokens()
+	turns := previous.Generations
+	if len(turns) == 0 {
+		turns = []model.GenerationUsage{previous.generation()}
+	}
+	m.Generations = append(turns[:len(turns):len(turns)], m.generation())
 	m.lastTurnContext = &current
 	m.InputTokens += previous.InputTokens
 	m.OutputTokens += previous.OutputTokens
@@ -311,6 +328,8 @@ func (o *DefaultStreamObserver) ApplyUsageWithSpeed(metrics *SSEMetrics, speed *
 	metrics.UsageReports = o.usageReportCount()
 	metrics.ResponseID = o.responseID
 	metrics.ServiceTier = o.serviceTier
+	metrics.ResponseModelID = o.responseModelID
+	metrics.Generations = nil
 	metrics.ResponseError = metrics.ResponseError || o.responseError
 	metrics.UsageComplete = complete && o.usageComplete() && !metrics.ResponseError
 	metrics.InputTokens, metrics.OutputTokens = o.inputTokens, o.outputTokens

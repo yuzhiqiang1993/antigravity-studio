@@ -296,6 +296,18 @@ function UsageCacheMetric({ stats, isDark, colors, isEnglish }: UsageCacheMetric
       : `${stats.cache_hit_rate_incomplete ? '≈' : ''}${formatPercent(ratio * 100)}%`;
 
   const cacheReadTokens = stats.total_cache_read ?? 0;
+  const coverageRatio = stats.cache_coverage_ratio;
+  const hasPartialCoverage = coverageRatio != null && coverageRatio < 1;
+  const coveragePct = hasPartialCoverage ? formatPercent(coverageRatio * 100) : '';
+  const coverageText = hasPartialCoverage
+    ? t('usageCacheCoverageLabel', { pct: coveragePct })
+    : undefined;
+  const coverageTooltip = hasPartialCoverage
+    ? t('usageCacheCoverageTooltip', {
+        reported: formatTokens(stats.cache_reported_input ?? 0, isEnglish),
+        unreported: formatTokens(stats.cache_unreported_input ?? 0, isEnglish),
+      })
+    : undefined;
 
   return (
     <UsageMetricCard
@@ -307,7 +319,7 @@ function UsageCacheMetric({ stats, isDark, colors, isEnglish }: UsageCacheMetric
       value={cacheReadTokens}
       isEnglish={isEnglish}
     >
-      <div className="flex items-center gap-3 text-[11px] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
+      <div className="flex items-center flex-wrap gap-x-3 gap-y-1 text-[11px] text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)]">
         <div className="flex items-center gap-1">
           <span className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/5 dark:ring-white/10" style={{ background: colors.cacheRead }} />
           <span>{t('usageCacheHitLabel')}: {formatTokens(cacheReadTokens, isEnglish)}</span>
@@ -316,6 +328,13 @@ function UsageCacheMetric({ stats, isDark, colors, isEnglish }: UsageCacheMetric
           <div className="flex items-center gap-1 text-[var(--studio-text-success,#064E3B)] font-semibold">
             <span>{s.usageSavedAmountLabel} ${formatUsdAmount(stats.estimated_savings_usd ?? 0)}</span>
           </div>
+        )}
+        {coverageText && (
+          <StudioTooltip text={coverageTooltip}>
+            <span tabIndex={0} className="font-mono text-[10px] opacity-85 underline decoration-dotted underline-offset-2">
+              {coverageText}
+            </span>
+          </StudioTooltip>
         )}
       </div>
     </UsageMetricCard>

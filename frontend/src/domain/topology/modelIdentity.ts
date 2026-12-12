@@ -44,6 +44,19 @@ function formatModelTier(name: string, label: string): string {
   return `${stripDisplayLevelSuffix(name)} (${label})`;
 }
 
+export interface ParsedGenerationUsage {
+  model_id?: string;
+  service_tier?: string;
+  input?: number;
+  output?: number;
+  cache_read?: number;
+  cache_write?: number;
+  reasoning?: number;
+  cache_reported?: boolean;
+  reported?: boolean;
+  complete?: boolean;
+}
+
 export interface ParsedModelIdentity {
   detailed_display_name?: string | null;
   primary_model_id?: string | null;
@@ -59,6 +72,7 @@ export interface ParsedModelIdentity {
   requested_service_tier?: string;
   response_service_tier?: string;
   reasoning_profile?: { level?: string | null } | null;
+  generations?: ParsedGenerationUsage[];
 }
 
 /** 解析活动日志的 model_identity_json，失败返回 null。 */
@@ -70,7 +84,13 @@ export function parseModelIdentity(raw: unknown): ParsedModelIdentity | null {
     const result: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(parsed)) {
       const normalized = key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
-      if (normalized === 'reasoning_profile' ? typeof value === 'object' : typeof value === 'string') {
+      const keep =
+        normalized === 'generations'
+          ? Array.isArray(value)
+          : normalized === 'reasoning_profile'
+            ? typeof value === 'object'
+            : typeof value === 'string';
+      if (keep) {
         if (key === normalized || !(normalized in result)) result[normalized] = value;
       }
     }

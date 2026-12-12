@@ -392,6 +392,10 @@ type modelIdentityDoc struct {
 	DisplayNameSnake         string                          `json:"display_name"`
 	DetailedDisplayName      string                          `json:"detailedDisplayName"`
 	DetailedDisplayNameSnake string                          `json:"detailed_display_name"`
+	RequestedServiceTier     string                          `json:"requested_service_tier"`
+	RequestedServiceTierCam  string                          `json:"requestedServiceTier"`
+	ResponseServiceTier      string                          `json:"response_service_tier"`
+	ResponseServiceTierCam   string                          `json:"responseServiceTier"`
 }
 
 func resolveModelIdentityDoc(rawJSON, fallbackModelID string) (primaryID string, displayName *string) {
@@ -438,6 +442,7 @@ func resolveModelIdentityDoc(rawJSON, fallbackModelID string) (primaryID string,
 				} else if doc.ReasoningProfile != nil || doc.ReasoningProfileCamel != nil {
 					name = model.StripDisplayLevelSuffix(name)
 				}
+				id, name = applyLatencyServiceTierGroup(id, name, doc)
 				var ptr *string
 				if name != "" {
 					ptr = &name
@@ -458,6 +463,26 @@ func resolveModelIdentityDoc(rawJSON, fallbackModelID string) (primaryID string,
 		return fallback, nil
 	}
 	return "", nil
+}
+
+func applyLatencyServiceTierGroup(id, name string, doc modelIdentityDoc) (string, string) {
+	tierIdentity := model.ActivityModelIdentity{
+		RequestedServiceTier: model.FirstNonEmptyTrimmed(doc.RequestedServiceTier, doc.RequestedServiceTierCam),
+		ResponseServiceTier:  model.FirstNonEmptyTrimmed(doc.ResponseServiceTier, doc.ResponseServiceTierCam),
+	}
+	switch tierIdentity.BYOKPriceSuffix() {
+	case "#fast":
+		id += "#fast"
+		if name != "" && !strings.Contains(strings.ToLower(name), "fast") {
+			name += " Fast"
+		}
+	case "#fast-unconfirmed":
+		id += "#fast-unconfirmed"
+		if name != "" && !strings.Contains(strings.ToLower(name), "fast") {
+			name += " Fast (Unconfirmed)"
+		}
+	}
+	return id, name
 }
 
 // FirstNonInternalModelCandidate 返回首个适合展示的模型名，跳过内部标识。

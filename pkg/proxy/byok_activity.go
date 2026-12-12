@@ -140,7 +140,13 @@ func (a *byokActivity) settle(r *http.Request, bodyBytes []byte, forwardRes byok
 	upstreamErrorSource := forwardRes.errorSource
 	upstreamErrorMessage := forwardRes.errorMessage
 	a.metrics = metrics
-	if metrics != nil && a.identity != nil && (a.route.Variant.Fast ||
+	if a.identity != nil && forwardRes.requestedServiceTier != "" && a.identity.RequestedServiceTier == "" {
+		a.identity.RequestedServiceTier = forwardRes.requestedServiceTier
+	}
+	if a.identity != nil && metrics != nil {
+		a.identity.Generations = metrics.Generations
+	}
+	if metrics != nil && a.identity != nil && (a.route.Variant.Fast || a.identity.RequestedServiceTier != "" ||
 		(metrics.ServiceTier != "" && metrics.ServiceTier != "default" && a.route.Binding.CanOfferFast(a.route.Provider.Protocol))) {
 		a.identity.ResponseServiceTier = metrics.ServiceTier
 	}

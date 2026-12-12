@@ -283,6 +283,9 @@ type UsageStats struct {
 	CostLowerBound bool `json:"cost_lower_bound"`
 	// PromptCacheHitRatio 提示词缓存命中率（0~1）；nil 表示无缓存数据。
 	PromptCacheHitRatio *float64 `json:"prompt_cache_hit_ratio"`
+	CacheReportedInput int64 `json:"cache_reported_input"`
+	CacheUnreportedInput int64 `json:"cache_unreported_input"`
+	CacheCoverageRatio *float64 `json:"cache_coverage_ratio"`
 	// CacheHitRateIncomplete 为真表示命中率因缺少输入侧数据而不完整。
 	CacheHitRateIncomplete bool `json:"cache_hit_rate_incomplete"`
 	// CnyRate 美元兑人民币汇率，用于成本的人民币折算展示。

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -142,6 +143,8 @@ func (s *ActivityStore) queryLogStatistics(statsWhereSQL string, statsArgs []any
 	const ttftEligible = success + " and first_token_ms > 0"
 	const durationEligible = success + " and duration_ms > 0"
 	const cacheEligible = "input_tokens >= 0 and cache_read_tokens >= 0 and coalesce(cache_write_tokens, 0) >= 0"
+	const noGenerationsSQL = `(model_identity_json IS NULL OR instr(model_identity_json, '"generations"') = 0)`
+	const baseCacheEligible = cacheEligible + " and " + noGenerationsSQL
 
 	statsQuery := fmt.Sprintf(`SELECT count(*),
 	                      coalesce(count(case when %s then 1 end), 0),
@@ -153,28 +156,75 @@ func (s *ActivityStore) queryLogStatistics(statsWhereSQL string, statsArgs []any
 	                      coalesce(count(case when %s then 1 end), 0),
 	                      coalesce(avg(case when %s then duration_ms end), 0),
 	                      coalesce(count(case when %s then 1 end), 0),
-	                      coalesce(sum(case when %s then cache_read_tokens end) * 100.0 /
-	                        nullif(sum(case when %s then coalesce(input_tokens, 0) + cache_read_tokens + coalesce(cache_write_tokens, 0) end), 0), 0),
+	                      coalesce(sum(case when %s then cache_read_tokens end), 0),
+	                      coalesce(sum(case when %s then coalesce(input_tokens, 0) + cache_read_tokens + coalesce(cache_write_tokens, 0) end), 0),
 	                      coalesce(count(case when %s then 1 end), 0)
 	               FROM activity_logs%s`,
 		activityFailedSQL, ttftEligible, ttftEligible, tpsEligible, tpsEligible, e2eEligible, totalGeneratedSQL, e2eEligible,
-		durationEligible, durationEligible, cacheEligible, cacheEligible, cacheEligible, statsWhereSQL)
+		durationEligible, durationEligible, baseCacheEligible, baseCacheEligible, baseCacheEligible, statsWhereSQL)
 	var stats model.ActivityStatistics
+	var baseCacheRead, baseCacheInput int64
+	var baseCacheSamples int
 	err := s.db.QueryRow(statsQuery, statsArgs...).Scan(
 		&stats.TotalCount, &stats.FailedCount,
 		&stats.AverageFirstTokenMs, &stats.FirstTokenSamples,
 		&stats.AverageTps, &stats.TpsSamples,
 		&stats.AverageE2eTps, &stats.E2eTpsSamples,
 		&stats.AverageDuration, &stats.DurationSamples,
-		&stats.CacheHitRate, &stats.CacheSamples,
+		&baseCacheRead, &baseCacheInput, &baseCacheSamples,
 	)
 	if err != nil {
 		return stats, err
+	}
+	genRead, genInput, genSamples := s.queryGenerationCacheStats(statsWhereSQL, statsArgs)
+	totalCacheRead := baseCacheRead + genRead
+	totalCacheInput := baseCacheInput + genInput
+	stats.CacheSamples = baseCacheSamples + genSamples
+	if totalCacheInput > 0 {
+		stats.CacheHitRate = float64(totalCacheRead) * 100.0 / float64(totalCacheInput)
 	}
 	if stats.TpsSamples > 0 || stats.E2eTpsSamples > 0 {
 		s.populateActivitySpeedPercentiles(&stats, statsWhereSQL, statsArgs)
 	}
 	return stats, nil
+}
+
+// queryGenerationCacheStats 对多轮工具纠偏记录按轮汇总已回报缓存，避免缺报轮次稀释命中率。
+func (s *ActivityStore) queryGenerationCacheStats(statsWhereSQL string, statsArgs []any) (read, input int64, samples int) {
+	const cond = `model_identity_json IS NOT NULL AND instr(model_identity_json, '"generations"') > 0`
+	whereClause := " WHERE " + cond
+	if statsWhereSQL != "" {
+		whereClause = statsWhereSQL + " AND " + cond
+	}
+	rows, err := s.db.Query(`SELECT input_tokens, cache_read_tokens, cache_write_tokens, model_identity_json FROM activity_logs`+whereClause, statsArgs...)
+	if err != nil {
+		return 0, 0, 0
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var inTok, readTok, writeTok sql.NullInt64
+		var identityJSON string
+		if rows.Scan(&inTok, &readTok, &writeTok, &identityJSON) != nil {
+			continue
+		}
+		var identity model.ActivityModelIdentity
+		if json.Unmarshal([]byte(identityJSON), &identity) == nil {
+			if r, in, _, hasReported, ok := identity.GenerationCacheCoverage(); ok {
+				if hasReported {
+					read += r
+					input += in
+					samples++
+				}
+				continue
+			}
+		}
+		if inTok.Valid && readTok.Valid && inTok.Int64 >= 0 && readTok.Int64 >= 0 && (!writeTok.Valid || writeTok.Int64 >= 0) {
+			read += readTok.Int64
+			input += inTok.Int64 + readTok.Int64 + writeTok.Int64
+			samples++
+		}
+	}
+	return read, input, samples
 }
 
 func (s *ActivityStore) populateActivitySpeedPercentiles(stats *model.ActivityStatistics, statsWhereSQL string, statsArgs []any) {

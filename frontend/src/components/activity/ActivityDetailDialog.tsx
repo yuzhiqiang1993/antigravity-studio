@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { AlertTriangle, Braces, Check, Copy, Router, Terminal } from 'lucide-react';
+import { AlertTriangle, Braces, Check, Copy, Router, ShieldCheck, Terminal } from 'lucide-react';
 import type { ActivityLog, ActivityPayload } from '../../types';
 import { StudioDialogScaffold } from '../ui/StudioDialogScaffold';
 import { StudioButton } from '../ui/StudioButton';
@@ -7,6 +7,7 @@ import { StatusBadge } from '../ui/StatusBadge';
 import { useCopyFeedback } from '../../hooks/useCopyFeedback';
 import { extractToolCalls } from '../../domain/activity/endpointClassifier';
 import { extractActionTarget } from './ActivityStreamRow';
+import { buildSanitizedActivityDiagnostics } from '../../domain/activity/sanitizedDiagnostics';
 import {
   buildActivityExportDoc,
   buildCurlCommand,
@@ -49,6 +50,16 @@ function DialogActions({
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
+        <StudioButton
+          size="sm"
+          variant="outlined"
+          icon={copiedField === 'sanitized-diag' ? <Check size={14} /> : <ShieldCheck size={14} />}
+          onClick={() => handleCopy(buildSanitizedActivityDiagnostics(log), 'sanitized-diag')}
+        >
+          {copiedField === 'sanitized-diag'
+            ? label('commonCopied', '已复制')
+            : label('activityDetailCopySanitizedDiag', '复制脱敏诊断')}
+        </StudioButton>
         {isDebugMode && (
           <>
             <StudioButton

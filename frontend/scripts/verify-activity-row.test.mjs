@@ -17,7 +17,13 @@ import { ActivityDetailDialog } from '../src/components/activity/ActivityDetailD
 import * as studioTooltip from '../src/components/ui/StudioTooltip.tsx';
 import * as dialogScaffold from '../src/components/ui/StudioDialogScaffold.tsx';
 import { ActivityFilterDialog, EMPTY_FILTER, isFilterActive } from '../src/screens/Activity/dialogs/ActivityFilterDialog.tsx';
-import { resolveActivityPurposeMeta, resolveActivityTokenMetrics } from '../src/domain/activity/activityDetailHelpers.ts';
+import {
+  calculateActivityCacheHitRate,
+  resolveActivityPurposeMeta,
+  resolveActivityTokenMetrics,
+  resolveByokDiagnostics,
+} from '../src/domain/activity/activityDetailHelpers.ts';
+import { buildSanitizedActivityDiagnostics } from '../src/domain/activity/sanitizedDiagnostics.ts';
 import { calculateModelLatencyStats, summarizeModelLatencyStats } from '../src/domain/model/latencyStats.ts';
 import { useConfigStore } from '../src/stores/useConfigStore.ts';
 import { useThemeStore } from '../src/stores/useThemeStore.ts';
@@ -1619,6 +1625,93 @@ test('compact table adapts column header, width tier, BYOK marker, and secondary
   assert.doesNotMatch(officialHtml, />BYOK</);
 });
 
+test('sanitized activity diagnostics strips secrets and preserves safe protocol/cache/prefix metadata', () => {
+  const dirtyLog = log({
+    id: 'req-secret-1',
+    timestamp: 1_700_000_000_000,
+    method: 'POST',
+    path: '/v1beta/models/custom-secret-slot:streamGenerateContent?key=AIzaSySecretKey123456789012345',
+    status_code: 502,
+    duration_ms: 1234,
+    first_token_ms: 320,
+    tokens_per_second: 42.567,
+    speed_metrics_version: 5,
+    client_source: 'ide',
+    session_id: 'private-session-uuid-123',
+    provider_name: 'CorpInternalProxy.local',
+    host_account_email: 'host@private.corp',
+    routed_account_email: 'routed@private.corp',
+    routed_account_id: 'acc-secret-id',
+    tool_call_name: 'secret_tool',
+    input_tokens: 120,
+    output_tokens: 2,
+    cache_read_tokens: 80,
+    total_tokens: 202,
+    retry_count: 1,
+    error_source: 'UPSTREAM_RESPONSE',
+    error_message:
+      'Bearer tok_secret_abc failed for alice@example.com at https://relay.internal/v1/chat?api_key=sk-proj-1234567890abcdef and /Users/alice/secret.env',
+    model_identity_json: JSON.stringify({
+      requested_model_id: 'gpt-5.4-fast',
+      provider_model_id: 'gpt-5.4',
+      response_model_id: 'gpt-5.4-2026',
+      requested_service_tier: 'priority',
+      response_service_tier: 'priority',
+      reasoning_profile: { level: 'high' },
+      generations: [
+        { input: 20, output: 1, cache_read: 80, cache_write: 0, reasoning: 0, cache_reported: true, reported: true, complete: true },
+        { input: 100, output: 1, cache_read: 0, cache_write: 0, reasoning: 0, cache_reported: false, reported: true, complete: true },
+      ],
+    }),
+    extra_metadata_json: JSON.stringify({
+      response_id: 'resp_safe_01',
+      usage_complete: true,
+      failure_kind: 'upstream_5xx',
+      tool_calls: [{ name: 'secret_tool', target: '/Users/alice/private.txt' }],
+      byok_diagnostics: {
+        post_attempts: 2,
+        generations: 2,
+        usage_reports: 2,
+        retry_reasons: ['tool_correction'],
+        prefix: {
+          tool_declarations_changed: false,
+          tool_permissions_changed: true,
+          tools_changed: true,
+          matched: 1,
+          compared: 1,
+        },
+      },
+    }),
+  });
 
+  const text = buildSanitizedActivityDiagnostics(dirtyLog);
+  for (const forbidden of [
+    'AIzaSySecretKey',
+    'tok_secret_abc',
+    'sk-proj-1234567890abcdef',
+    'alice@example.com',
+    'host@private.corp',
+    'routed@private.corp',
+    'acc-secret-id',
+    'private-session-uuid-123',
+    'CorpInternalProxy.local',
+    '/Users/alice',
+    'secret_tool',
+    'custom-secret-slot',
+  ]) {
+    assert.ok(!text.includes(forbidden), `sanitized diagnostics leaked ${forbidden}: ${text}`);
+  }
+  const parsed = JSON.parse(text);
+  assert.equal(parsed.protocol_route.path_kind, '/v1beta/models/:model:streamGenerateContent');
+  assert.equal(parsed.model.requested_service_tier, 'priority');
+  assert.equal(parsed.model.response_service_tier, 'priority');
+  assert.equal(parsed.usage.cache_hit_rate_pct, 80);
+  assert.equal(parsed.upstream_response_id, 'resp_safe_01');
+  assert.equal(parsed.byok_diagnostics.prefix.tool_permissions_changed, true);
+  assert.equal(parsed.byok_diagnostics.prefix.tool_declarations_changed, false);
 
+  assert.equal(calculateActivityCacheHitRate(dirtyLog), 80);
+  const diag = resolveByokDiagnostics(JSON.parse(dirtyLog.extra_metadata_json).byok_diagnostics, (k, fb) => ZH_ACTIVITY[k] || fb);
+  assert.ok(diag?.prefix.includes('工具权限变化') && !diag.prefix.includes('工具声明或权限变化'));
+});
 

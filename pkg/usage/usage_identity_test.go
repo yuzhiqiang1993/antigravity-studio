@@ -837,8 +837,8 @@ func usageQueryTestRepository(t testing.TB) (*UsageRepository, *sql.DB, *store.P
 func usageQueryTestInsert(t testing.TB, db *sql.DB, id string, at, input int64) {
 	t.Helper()
 	_, err := db.Exec(`INSERT INTO activity_logs
-		(id,timestamp,method,path,status_code,duration_ms,session_id,client_source,model_id,input_tokens,output_tokens,total_tokens,extra_metadata_json)
-		VALUES (?,?,'POST','/generate',200,1,'log-session','ide','m',?,0,?, '{"usage_semantics_version":1,"usage_complete":true}')`, id, at, input, input)
+		(id,timestamp,method,path,status_code,duration_ms,session_id,client_source,model_id,input_tokens,output_tokens,cache_read_tokens,total_tokens,extra_metadata_json)
+		VALUES (?,?,'POST','/generate',200,1,'log-session','ide','m',?,0,0,?, '{"usage_semantics_version":1,"usage_complete":true}')`, id, at, input, input)
 	if err != nil {
 		t.Fatal(err)
 	}
