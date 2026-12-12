@@ -171,17 +171,15 @@ export const StrategyServingBadge: React.FC<{
 /** 会话绑定徽章（支持悬浮展示会话标题与点击跳转） */
 export const SessionBoundBadge: React.FC<{
   boundSessions: [string, string][];
-  boundSessionCount: number;
   isDark: boolean;
   onNavigateToSession?: ((sessionId: string) => void) | null;
-}> = ({ boundSessions, boundSessionCount, isDark, onNavigateToSession }) => {
+}> = ({ boundSessions, isDark, onNavigateToSession }) => {
   const { t } = useTranslation();
-  const count = boundSessions.length > 0 ? boundSessions.length : boundSessionCount;
-  if (count <= 0) return null;
+  const count = boundSessions.length;
+  if (count === 0) return null;
 
   const tooltipText = (() => {
-    if (boundSessions.length === 0) return t('accountsBadgeSessionBoundTooltip', { count });
-    if (boundSessions.length === 1) {
+    if (count === 1) {
       const [sid, title] = boundSessions[0];
       const displayTitle = title.trim() !== '' ? title : sid;
       return onNavigateToSession
@@ -190,12 +188,12 @@ export const SessionBoundBadge: React.FC<{
     }
     const parts = [t('accountsBadgeSessionBoundTooltip', { count }) + ':'];
     boundSessions.slice(0, 5).forEach(([, title]) => parts.push(`• ${title.slice(0, 30)}`));
-    if (boundSessions.length > 5) parts.push(t('accountsBadgeSessionBoundMore', { count: boundSessions.length }));
+    if (count > 5) parts.push(t('accountsBadgeSessionBoundMore', { count }));
     if (onNavigateToSession) parts.push(t('accountsClickToViewSession'));
     return parts.join('\n');
   })();
 
-  const isClickable = !!onNavigateToSession && boundSessions.length > 0;
+  const isClickable = !!onNavigateToSession;
 
   return (
     <StudioTooltip text={tooltipText} position="below">

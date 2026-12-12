@@ -2,7 +2,7 @@ import React from 'react';
 import { RefreshCw } from 'lucide-react';
 import { AccountCardItem, EMPTY_SESSIONS, type AccountCardHandlers } from './AccountCardItem';
 import { resolveAccountHostActivity } from '../lib/accountRelayBadges';
-import { type AccountCardState, type AccountOperationFeedback, isAccountPoolMember } from '../../../domain/quota/types';
+import type { AccountCardState, AccountOperationFeedback } from '../../../domain/quota/types';
 import { isSameProxyConfig } from '../../../stores/accountRecordEquality';
 import { useEgressRegionStore } from '../../../stores/useEgressRegionStore';
 import type { useAccountsView, useScreenRelay, useAccountList } from '../hooks/useAccountsScreenModel';
@@ -65,7 +65,7 @@ export const AccountsGridSection: React.FC<AccountsGridSectionProps> = ({
     quotas, quotaRefreshStates, refreshingAccountIds, checkingAvailabilityAccountIds, modelTab, quotaRefreshFailures,
     availabilityNowSeconds, isPrivacyMode, isDebugMode,
   } = view;
-  const { unimportedHostEmail, resolvedHostEmails, excludedAccountSet } = relay;
+  const { unimportedHostEmail, resolvedHostEmails } = relay;
   const { transitionRef, visibleAccounts, gridContainerRef, setIsGridHovered, renderedAccounts, accountActivity, targetFamily, relayByGroupByAccountId } = list;
   const accountEgressById = useEgressRegionStore((st) => st.accountEgressById);
 
@@ -111,7 +111,6 @@ export const AccountsGridSection: React.FC<AccountsGridSectionProps> = ({
               const isClaudeActive = activity?.claude ?? false;
               const isActivelyServing = modelTab === 'GEMINI' ? isGeminiActive : isClaudeActive;
               const servingModelFamily = targetFamily;
-              const isInPool = isAccountPoolMember(acc, snap ?? undefined, excludedAccountSet);
               const quotaRefreshFailed =
                 quotaRefreshFailures[acc.id] !== undefined &&
                 (!snap || snap.fetchedAt <= quotaRefreshFailures[acc.id]);
@@ -137,8 +136,7 @@ export const AccountsGridSection: React.FC<AccountsGridSectionProps> = ({
                   isSwitching={switchingAccountId === acc.id}
                   switchFeedback={switchFeedbackByAccountId[acc.id] ?? null}
                   relayByGroup={relayByGroupByAccountId.get(acc.id) ?? EMPTY_RELAY_BY_GROUP}
-                  rawAccountSessions={activity?.sessions ?? EMPTY_SESSIONS}
-                  isInPool={isInPool}
+                  activeSessions={activity?.sessions ?? EMPTY_SESSIONS}
                   isActivelyServing={isActivelyServing}
                   servingModelFamily={servingModelFamily}
                   isGeminiActive={isGeminiActive}
