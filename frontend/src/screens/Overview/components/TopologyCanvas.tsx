@@ -1,16 +1,12 @@
 import React, { useEffect, useLayoutEffect, useRef } from 'react';
-import type { Bounds, Point, TopologySession } from '../../../domain/topology/types';
+import type { Bounds, Point } from '../../../domain/topology/types';
 import {
-  ZERO_POINT,
-  hasDeliveredReply,
   normalizeHostKey,
   targetCardKey,
   toStableLocalBounds,
 } from '../../../domain/topology/types';
 import { hostTopologyColors } from './hostTheme';
 import {
-  FORWARD_DURATION_MS,
-  RETURN_DURATION_MS,
   TopologyFlightPackets,
   packetProgress,
   topologyCableTracks,
@@ -395,85 +391,40 @@ function mountCableCanvas(
 }
 
 export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
-  hostAnchors,
-  sessionHostAnchors,
-  hubLeftAnchors,
-  sessionHubLeftAnchors,
-  hubRightAnchors,
-  sessionAnchors,
-  sessions,
-  sessionSlotKeys,
-  idleSessionAnchor,
-  isDark,
-  activeHostIndices,
-  hostTypes,
-  motionEnabled = true,
-  sessionColors,
-  highlightedRequestId = null,
   className,
+  motionEnabled = true,
+  highlightedRequestId = null,
+  ...inputs
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const flightPacketsRef = useRef(new TopologyFlightPackets());
   const invalidateRef = useRef<(() => void) | null>(null);
-
-  const frameInputRef = useRef({
-    hostAnchors,
-    sessionHostAnchors,
-    hubLeftAnchors,
-    sessionHubLeftAnchors,
-    hubRightAnchors,
-    sessionAnchors,
-    sessions,
-    sessionSlotKeys,
-    idleSessionAnchor,
-    isDark,
-    activeHostIndices,
-    hostTypes,
-    motionEnabled,
-    sessionColors,
-    highlightedRequestId,
-  });
+  const frameInput: FrameInput = { ...inputs, motionEnabled, highlightedRequestId };
+  const frameInputRef = useRef(frameInput);
 
   useLayoutEffect(() => {
-    frameInputRef.current = {
-      hostAnchors,
-      sessionHostAnchors,
-      hubLeftAnchors,
-      sessionHubLeftAnchors,
-      hubRightAnchors,
-      sessionAnchors,
-      sessions,
-      sessionSlotKeys,
-      idleSessionAnchor,
-      isDark,
-      activeHostIndices,
-      hostTypes,
-      motionEnabled,
-      sessionColors,
-      highlightedRequestId,
-    };
+    frameInputRef.current = frameInput;
     invalidateRef.current?.();
   });
 
-  if (import.meta.env.DEV && typeof window !== 'undefined') {
-    (window as unknown as { __topologyDebug?: unknown }).__topologyDebug = {
-      frame: frameInputRef,
-      packets: flightPacketsRef,
-    };
-  }
-
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return undefined;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return undefined;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
 
-    return mountCableCanvas(canvas, ctx, frameInputRef, flightPacketsRef.current, invalidateRef);
-  }, []);
+    const packets = new TopologyFlightPackets();
+    const unmount = mountCableCanvas(canvas, ctx, frameInputRef, packets, invalidateRef);
+    const debugWindow = window as Window & { __topologyDebug?: { frame: typeof frameInputRef; packets: { current: TopologyFlightPackets } } };
+    if (import.meta.env.DEV) {
+      debugWindow.__topologyDebug = { frame: frameInputRef, packets: { current: packets } };
+    }
 
-  useEffect(() => {
-    const flightPackets = flightPacketsRef.current;
-    return () => flightPackets.reset();
+    return () => {
+      unmount();
+      packets.reset();
+      if (import.meta.env.DEV && debugWindow.__topologyDebug?.frame === frameInputRef) {
+        delete debugWindow.__topologyDebug;
+      }
+    };
   }, []);
 
   return (
@@ -485,7 +436,3 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
     />
   );
 };
-
-export { FORWARD_DURATION_MS, RETURN_DURATION_MS };
-export type { TopologySession };
-export { ZERO_POINT, hasDeliveredReply };
