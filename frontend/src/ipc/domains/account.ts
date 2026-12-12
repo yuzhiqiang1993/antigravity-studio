@@ -7,6 +7,7 @@ import type {
   AccountProxyConfig,
   AccountQuotaSnapshot,
   AccountSwitchReport,
+  AccountSwitchRequest,
   AccountWakeItemState,
   AccountWakeProgress,
   AccountWakeRequest,
@@ -128,14 +129,7 @@ export const accountApi = {
     await StudioService.togglePinAccount(id);
   },
 
-  switchAccount: async (req: {
-    targetAccountId: string;
-    applyToIde: boolean;
-    applyToAppCli: boolean;
-    restartIde: boolean;
-    restartApp: boolean;
-    restartVsCode: boolean;
-  }): Promise<AccountSwitchReport | null> => {
+  switchAccount: async (req: AccountSwitchRequest): Promise<AccountSwitchReport | null> => {
     return await StudioService.switchAccount(req);
   },
 
