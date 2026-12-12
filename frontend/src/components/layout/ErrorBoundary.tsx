@@ -1,16 +1,18 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
+import type { I18nDictionary } from '../../i18n/types';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
   fallbackTitle?: string;
+  // 入口模块也使用此边界，未加载业务词典时仍能独立显示错误和重试。
+  labels?: Pick<I18nDictionary, 'renderErrorDetail' | 'retryLoading'>;
   onReset?: () => void;
 }
 
 interface ErrorBoundaryState {
   hasError: boolean;
   error: Error | null;
-  errorInfo: ErrorInfo | null;
 }
 
 /**
@@ -23,7 +25,6 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     this.state = {
       hasError: false,
       error: null,
-      errorInfo: null,
     };
   }
 
@@ -33,11 +34,10 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error('[ErrorBoundary] Caught render exception:', error, errorInfo);
-    this.setState({ errorInfo });
   }
 
   handleReset = () => {
-    this.setState({ hasError: false, error: null, errorInfo: null });
+    this.setState({ hasError: false, error: null });
     this.props.onReset?.();
   };
 
@@ -52,7 +52,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           </div>
 
           <p className="text-xs text-[var(--studio-text-secondary)] mb-4 text-center max-w-md">
-            {this.state.error?.message || '组件渲染过程中发生未捕获的错误。'}
+            {this.state.error?.message || this.props.labels?.renderErrorDetail || '组件渲染过程中发生未捕获的错误。'}
           </p>
 
           {this.state.error?.stack && (
@@ -67,7 +67,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[var(--md-sys-color-primary)] hover:brightness-95 text-[var(--md-sys-color-on-primary)] text-xs font-bold transition-all shadow-xs cursor-pointer active:scale-95"
           >
             <RefreshCw size={13} />
-            <span>重试加载</span>
+            <span>{this.props.labels?.retryLoading || '重试加载'}</span>
           </button>
         </div>
       );
