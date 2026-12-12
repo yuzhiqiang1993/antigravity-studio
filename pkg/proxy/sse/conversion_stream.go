@@ -150,9 +150,6 @@ func ConvertStreamWithHooks(
 		metrics: &SSEMetrics{SpeedMetricsVersion: SpeedMetricsVersionGeneration}, replayObserver: codec.NewHistoryReplayObserver(),
 		responsesObserver: codec.NewResponsesReasoningObserver(),
 		screener:          newToolCallScreener(hooks.OfferedTools),
-		candidateFinish:   make(map[int]string),
-		candidateTools:    make(map[int]int),
-		seenToolKeys:      make(map[[2]int]bool),
 	}
 	reader := bufio.NewReaderSize(body, conversionReadBufferBytes)
 
@@ -208,8 +205,7 @@ type conversionStream struct {
 	hasInlineData                          bool
 	restricted                             bool
 	candidateFinish                        map[int]string
-	candidateTools                         map[int]int
-	seenToolKeys                           map[[2]int]bool
+	candidateHasTool                       map[int]bool
 }
 
 func (c *conversionStream) consume(readRes sseEventReadResult) (bool, error) {
@@ -334,15 +330,11 @@ func (c *conversionStream) trackDeliveryEvidence(chunk codec.NeutralChunk) {
 		if strings.TrimSpace(chunk.ToolName) == "" {
 			return
 		}
-		if c.seenToolKeys == nil {
-			c.seenToolKeys = make(map[[2]int]bool)
-			c.candidateTools = make(map[int]int)
+		// 结束校验只关心各候选是否交付过有效工具，不按工具索引累计分片。
+		if c.candidateHasTool == nil {
+			c.candidateHasTool = make(map[int]bool)
 		}
-		key := [2]int{chunk.Index, chunk.ToolIndex}
-		if !c.seenToolKeys[key] {
-			c.seenToolKeys[key] = true
-			c.candidateTools[chunk.Index]++
-		}
+		c.candidateHasTool[chunk.Index] = true
 	case codec.NeutralChunkCompleted:
 		if chunk.FinishReason == nil {
 			return
@@ -361,21 +353,17 @@ func (c *conversionStream) trackDeliveryEvidence(chunk codec.NeutralChunk) {
 }
 
 func (c *conversionStream) validateDelivery() error {
-	totalTools := 0
 	hasStop := false
 	for idx, reason := range c.candidateFinish {
-		if reason == "TOOL_CALL" && c.candidateTools[idx] == 0 {
+		if reason == "TOOL_CALL" && !c.candidateHasTool[idx] {
 			return fmt.Errorf("上游声称返回工具调用，但未提供有效工具")
 		}
 		if reason == "STOP" {
 			hasStop = true
 		}
 	}
-	for _, count := range c.candidateTools {
-		totalTools += count
-	}
 	if c.providerProtocol == model.ProtocolOpenAIChatCompletions && hasStop && !c.restricted &&
-		!c.hasNonEmptyText && !c.hasInlineData && totalTools == 0 {
+		!c.hasNonEmptyText && !c.hasInlineData && len(c.candidateHasTool) == 0 {
 		return fmt.Errorf("上游正常结束但未返回任何可见内容或工具调用")
 	}
 	return nil
