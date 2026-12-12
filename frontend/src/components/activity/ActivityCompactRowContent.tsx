@@ -9,17 +9,21 @@ import {
   ActivityErrorBanner,
   ActivityTimelineSpine,
   ActivityTimelineTimeCell,
+} from './ActivityRowCells';
+import {
   buildCompactRowTooltips,
   compactDuration,
   formatCacheHitPct,
-  resolveCompactGridLayout,
-  visibleActivityResponseModel,
   type ActivityRowFrameProps,
   type ActivityRowVisualMeta,
+} from './activityRowPresentation';
+import {
+  resolveCompactGridLayout,
   type CompactAccountWidthTier,
   type CompactActionWidthTier,
   type CompactRouteProfile,
-} from './activityStreamRowHelpers';
+} from './activityRowLayout';
+import { visibleActivityResponseModel } from '../../domain/activity/activityRow';
 
 export interface ActivityCompactRowContentProps extends ActivityRowFrameProps {
   isClustered: boolean;
