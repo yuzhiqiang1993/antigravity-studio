@@ -12,6 +12,10 @@ export const EN_GLOBAL = {
 
   // ── Store notices & background task messages ──
   storeFetchSessionsFailed: 'Failed to load sessions',
+  pageLoadFailed: "Could not load the page",
+  usagePageLoadFailed: "Could not load the usage page",
+  renderErrorDetail: "An unexpected error occurred while rendering this view.",
+  retryLoading: "Retry",
   storeSaveThemeFailed: 'Failed to save theme: $error',
   storeSavePaletteFailed: 'Failed to save palette: $error',
   storeSaveLanguageFailed: 'Failed to save language: $error',

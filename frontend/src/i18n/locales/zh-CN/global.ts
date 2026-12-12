@@ -13,6 +13,10 @@ export const ZH_GLOBAL = {
 
   // ── Store 状态与后台任务提示 ──
   storeFetchSessionsFailed: '获取会话列表失败',
+  pageLoadFailed: "页面加载异常",
+  usagePageLoadFailed: "用量页加载异常",
+  renderErrorDetail: "组件渲染过程中发生未捕获的错误。",
+  retryLoading: "重试加载",
   storeSaveThemeFailed: '保存主题失败：$error',
   storeSavePaletteFailed: '保存配色失败：$error',
   storeSaveLanguageFailed: '保存语言失败：$error',

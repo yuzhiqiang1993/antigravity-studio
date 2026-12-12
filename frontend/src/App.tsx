@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useTranslation } from './i18n';
 import { Sidebar } from './components/layout/Sidebar';
 import { OverviewScreen } from './screens/Overview/OverviewScreen';
 import { AccountsScreen } from './screens/Accounts/AccountsScreen';
@@ -24,6 +25,7 @@ import { UpdateDialogHost } from './components/update/UpdateDialogHost';
 // 换来的是切 Tab 无骨架、无加载过程。真正的重型弹窗仍按需加载。
 
 export default function App() {
+  const { s } = useTranslation();
   const [currentTab, setCurrentTab] = useState<NavTab>('overview');
   const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSectionId | undefined>();
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
@@ -60,7 +62,7 @@ export default function App() {
               {/* 错误边界保留：兑住渲染异常与弹窗 chunk 拉取失败（白屏）。
                   重试走整页重载：lazy 的 rejected promise 会被 React 缓存，原地重试无法恢复，
                   重载可重新拉取 index.html 与最新 hash 分包（升级后旧缓存引用的典型场景）。 */}
-              <ErrorBoundary fallbackTitle="页面加载异常" onReset={() => window.location.reload()}>
+              <ErrorBoundary fallbackTitle={s.pageLoadFailed} labels={s} onReset={() => window.location.reload()}>
                 {currentTab === 'overview' && (
                   <OverviewScreen
                     onRefresh={loadData}
@@ -89,7 +91,7 @@ export default function App() {
                 {currentTab === 'sessions' && <SessionScreen />}
 
                 {currentTab === 'usage' && (
-                  <ErrorBoundary fallbackTitle="用量页加载异常">
+                  <ErrorBoundary fallbackTitle={s.usagePageLoadFailed} labels={s}>
                     <UsageScreen />
                   </ErrorBoundary>
                 )}
