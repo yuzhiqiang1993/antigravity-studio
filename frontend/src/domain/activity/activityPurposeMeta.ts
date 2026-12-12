@@ -4,6 +4,7 @@ import {
   activityCompressionMetrics,
   parseActivityPurposeDetail,
 } from './activityRow.ts';
+import type { ActivityMetadata } from './activityMetadata';
 import { parseCompressionState } from './endpointClassifier.ts';
 
 export type ActivityLabelLookup = (key: string, fallback: string) => string;
@@ -75,8 +76,9 @@ export function resolveActivityPurposeMeta(
   storeSessions: SessionItem[],
   en: boolean,
   label: ActivityLabelLookup,
+  extra?: ActivityMetadata,
 ) {
-  const purpose = parseActivityPurposeDetail(log);
+  const purpose = parseActivityPurposeDetail(log, extra);
   const compressionMetrics = activityCompressionMetrics(log, en, purpose);
   const compression = parseCompressionState(log.compression_state);
   const sessionLookupId = (log.session_id || purpose?.parentSessionId || '').trim();

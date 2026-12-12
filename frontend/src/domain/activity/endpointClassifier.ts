@@ -330,15 +330,7 @@ export interface ActivityToolCall {
 }
 
 /** 从 extra_metadata_json 解析出完整的 tool_calls 列表。 */
-export function extractToolCalls(extraJson?: string | null): ActivityToolCall[] {
-  if (!extraJson) return [];
-  try {
-    const extra = typeof extraJson === 'string' ? JSON.parse(extraJson) : extraJson;
-    if (extra && Array.isArray(extra.tool_calls)) {
-      return extra.tool_calls;
-    }
-  } catch {
-    // ignore
-  }
-  return [];
+export function extractToolCalls(metadata?: string | ActivityMetadata): ActivityToolCall[] {
+  const extra = typeof metadata === 'string' ? parseActivityExtraMetadata(metadata) : metadata;
+  return Array.isArray(extra?.tool_calls) ? extra.tool_calls : [];
 }

@@ -5,8 +5,6 @@ import { StudioDialogScaffold } from '../ui/StudioDialogScaffold';
 import { StudioButton } from '../ui/StudioButton';
 import { StatusBadge } from '../ui/StatusBadge';
 import { useCopyFeedback } from '../../hooks/useCopyFeedback';
-import { extractToolCalls } from '../../domain/activity/endpointClassifier';
-import { extractActionTarget } from './ActivityStreamRow';
 import { buildSanitizedActivityDiagnostics } from '../../domain/activity/sanitizedDiagnostics';
 import {
   buildActivityExportDoc,
@@ -195,9 +193,9 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
       />
 
       <ToolProgressBlock
-        toolCalls={extractToolCalls(log.extra_metadata_json)}
+        toolCalls={detailVm.toolCalls}
         toolCallName={log.tool_call_name}
-        actionTarget={extractActionTarget(log)}
+        actionTarget={detailVm.actionTarget}
         isPrivacyMode={isPrivacyMode}
         onCopy={handleCopy}
         copiedField={copiedField}

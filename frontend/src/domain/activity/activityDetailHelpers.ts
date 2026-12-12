@@ -4,7 +4,7 @@ import type { StatusBadgeVariant } from '../../components/ui/StatusBadge';
 import { DEFAULT_GATEWAY_PORT } from '../../utils/gatewayPort';
 import { parseContextBreakdownFromMetadata, recordedContextProfile, resolveContextUsage } from '../model/contextBreakdown';
 import { resolveModelContextProfile } from '../model/contextWindow';
-import { parseModelIdentity } from '../topology/types';
+import { parseModelIdentity, resolveLogModelIdentity } from '../topology/types';
 import {
   activityContextTokens,
   activityCost,
@@ -246,8 +246,11 @@ export function resolveByokDiagnostics(raw: unknown, label: ActivityLabelLookup)
 }
 
 /** 计算缓存命中率：分母含缓存写入；多轮工具纠偏仅统计已回报缓存的轮次。 */
-export function calculateActivityCacheHitRate(log: ActivityLog): number | null {
-  const generations = parseModelIdentity(log.model_identity_json)?.generations;
+export function calculateActivityCacheHitRate(
+  log: ActivityLog,
+  identity = parseModelIdentity(log.model_identity_json),
+): number | null {
+  const generations = identity?.generations;
   if (Array.isArray(generations) && generations.length > 0) {
     let reportedRead = 0;
     let reportedDenom = 0;
@@ -278,12 +281,12 @@ export function resolveActivityTokenMetrics(
   appConfig: AppConfig | null,
   officialCatalog: OfficialCatalogSnapshot | null,
   en: boolean,
-  extraMetadata?: Record<string, unknown> | null,
+  extraMetadata = parseActivityExtraMetadata(log.extra_metadata_json),
 ) {
-  const cost = activityCost(log, en);
+  const cost = activityCost(log, en, extraMetadata);
   const displayTotalTokens = activityTotalTokens(log);
   const identity = parseModelIdentity(log.model_identity_json);
-  const savedBreakdown = parseContextBreakdownFromMetadata(log.extra_metadata_json);
+  const savedBreakdown = parseContextBreakdownFromMetadata(extraMetadata);
   const displayContextTokens = savedBreakdown?.total_tokens || activityContextTokens(log);
   const contextProfile = recordedContextProfile(savedBreakdown) ?? resolveModelContextProfile(
     [
@@ -320,9 +323,8 @@ export function resolveActivityTokenMetrics(
     log.cache_write_tokens != null ||
     log.reasoning_tokens != null ||
     log.unattributed_tokens != null;
-  const resolvedExtra = extraMetadata !== undefined ? extraMetadata : parseActivityExtraMetadata(log.extra_metadata_json);
-  const savingsUsd = typeof resolvedExtra?.savings_usd === 'number' ? resolvedExtra.savings_usd : null;
-  const cacheHitRate = calculateActivityCacheHitRate(log);
+  const savingsUsd = typeof extraMetadata?.savings_usd === 'number' ? extraMetadata.savings_usd : null;
+  const cacheHitRate = calculateActivityCacheHitRate(log, identity);
 
   return {
     cost,
@@ -431,7 +433,8 @@ export function resolveActivityRouteMeta(
   extraMetadata?: Record<string, unknown> | null,
   config: AppConfig | null = null,
 ) {
-  const modelRoute = activityModelRoute(log, config);
+  const routeIdentity = extraMetadata === undefined ? undefined : resolveLogModelIdentity(log, extraMetadata, identity);
+  const modelRoute = activityModelRoute(log, config, routeIdentity);
   const requestedModel =
     typeof identity?.requested_model_id === 'string' ? identity.requested_model_id.trim() : '';
   const responseModel =
@@ -461,12 +464,7 @@ export function resolveActivityRouteMeta(
   // BYOK 没有账号池调度时，不把“主号稳定响应”这种账号池语义套到服务商转发上。
   const showRouteStatus = Boolean(strategy) || log.is_official_passthrough;
   const accountEmail = log.routed_account_email || log.host_account_email;
-  const decisionReasonText =
-    extraMetadata !== undefined
-      ? typeof extraMetadata?.decision_reason === 'string'
-        ? extraMetadata.decision_reason.trim()
-        : ''
-      : activityRoutingReason(log);
+  const decisionReasonText = activityRoutingReason(log, extraMetadata);
 
   return {
     modelRoute,

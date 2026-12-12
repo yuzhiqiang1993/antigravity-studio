@@ -4,7 +4,6 @@ import type { ActivityListDensity } from '../../domain/activity/activityCluster'
 import {
   type ActivityStreamLabels,
   type ActivityStreamRowItem,
-  extractActionTarget,
   buildStreamRowFromActivityLog,
 } from '../../domain/activity/streamRowBuilders';
 import { buildStreamRowFromTickerDispatch } from '../../domain/activity/tickerStreamRow';
@@ -38,7 +37,6 @@ export {
   type CompactActionWidthTier,
   type CompactRouteLayout,
   type CompactRouteProfile,
-  extractActionTarget,
   buildStreamRowFromActivityLog,
   buildStreamRowFromTickerDispatch,
   resolveCompactActionTier,
