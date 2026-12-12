@@ -2,16 +2,18 @@ import React from 'react';
 import { ChevronLeft, ChevronRight, Clock, Eye, EyeOff, SearchX, Trash2, X, Zap } from 'lucide-react';
 import { PageHeader } from '../../../components/layout/PageHeader';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
+import { activityFilterStatusLabel } from '../lib/activityFilterCategories';
+import { fillTemplate } from '../../../i18n/interpolate';
 import type { I18nDictionary } from '../../../i18n';
 import type { CustomDateRange } from '../../../types/ipc';
-import { ActivityFilterState } from '../dialogs/ActivityFilterDialog';
+import type { ActivityFilterState } from '../../../domain/activity/activityFilters';
 import { ActivityLatencyStrip, ActivityMasterHeader } from './ActivityMasterHeader';
 import type { ActivityListDensity, ActivityListMode } from '../../../domain/activity/activityCluster';
 import { classifyClientSource } from '../../../domain/activity/clientClassifier';
 import { buildCompressionFilterLabels } from '../../../domain/activity/endpointClassifier';
 import { type ActivityStatsSnapshot, resolveActivitySummaryMetrics } from '../../../domain/activity/activitySummary';
 
-export interface ActivityTopHeaderProps {
+interface ActivityTopHeaderProps {
   hasPageData: boolean;
   totalCount: number;
   isLoading: boolean;
@@ -77,8 +79,8 @@ export const ActivityTopHeader: React.FC<ActivityTopHeaderProps> = ({
           position="below"
           text={
             isPrivacyMode
-              ? (s.privacyModeTooltipOn || '退出隐私模式（显示完整项目、会话与账号）')
-              : (s.privacyModeTooltipOff || '开启隐私脱敏模式（脱敏项目、会话与账号，方便截图分享）')
+              ? s.privacyModeTooltipOn
+              : s.privacyModeTooltipOff
           }
         >
           <button
@@ -95,7 +97,7 @@ export const ActivityTopHeader: React.FC<ActivityTopHeaderProps> = ({
             ) : (
               <Eye size={14} className="shrink-0" />
             )}
-            <span>{isPrivacyMode ? (s.privacyModeOn || '隐私模式已开') : (s.privacyModeOff || '开启隐私模式')}</span>
+            <span>{isPrivacyMode ? s.privacyModeOn : s.privacyModeOff}</span>
           </button>
         </StudioTooltip>
       </>
@@ -104,7 +106,7 @@ export const ActivityTopHeader: React.FC<ActivityTopHeaderProps> = ({
   />
 );
 
-export interface ActivitySummaryStripProps {
+interface ActivitySummaryStripProps {
   stats: ActivityStatsSnapshot;
   timeRange: string;
   customRange: CustomDateRange | null;
@@ -206,7 +208,7 @@ export const ActivitySummaryStrip: React.FC<ActivitySummaryStripProps> = ({
   );
 };
 
-export interface ActivityActiveFilterChipsProps {
+interface ActivityActiveFilterChipsProps {
   searchTerm: string;
   filter: ActivityFilterState;
   total: number;
@@ -238,12 +240,17 @@ export const ActivityActiveFilterChips: React.FC<ActivityActiveFilterChipsProps>
   setFilter,
   onResetAll,
 }) => {
-  const statusLabels: Record<string, string> = {
-    success: s.activityFilterSuccess,
-    failed: s.activityFilterFailedStatus,
-    pending: s.activityPending,
-    retried: s.activityFilterRetried,
+  const renderFacet = (
+    dimension: Exclude<keyof ActivityFilterState, 'onlyAiChat'>,
+    group: string,
+    single?: (key: string) => string,
+  ) => {
+    const values = filter[dimension];
+    if (!values.length) return null;
+    const label = values.length === 1 ? single?.(values[0]) || values[0] : `${group} (${values.length})`;
+    return <FilterChip label={label} onClear={() => setFilter((prev) => ({ ...prev, [dimension]: [] }))} />;
   };
+
   const routeLabel = (key: string) =>
     key === '__official_passthrough__'
       ? s.activityPassthrough
@@ -251,83 +258,39 @@ export const ActivityActiveFilterChips: React.FC<ActivityActiveFilterChipsProps>
         ? s.activityUnknownProvider
         : key;
 
-  const compLabels = buildCompressionFilterLabels(language === 'en-US');
-
   return (
     <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--md-sys-color-outline-variant)]/65 bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_26%,var(--md-sys-color-surface))] px-3.5 py-1.5 shrink-0">
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         {searchTerm.trim() && (
-          <FilterChip label={`搜索: ${searchTerm.trim()}`} onClear={onClearSearch} />
+          <FilterChip label={fillTemplate(s.activityFilterSearchChip, { term: searchTerm.trim() })} onClear={onClearSearch} />
         )}
         {filter.onlyAiChat && (
           <FilterChip
-            label="仅 AI 对话"
+            label={s.activityFilterChatChip}
             onClear={() => setFilter((prev) => ({ ...prev, onlyAiChat: false }))}
           />
         )}
-        {filter.clients.length > 0 && (
-          <FilterChip
-            label={
-              filter.clients.length === 1
-                ? classifyClientSource(filter.clients[0]).label
-                : `客户端 (${filter.clients.length})`
-            }
-            onClear={() => setFilter((prev) => ({ ...prev, clients: [] }))}
-          />
-        )}
-        {filter.statuses.length > 0 && (
-          <FilterChip
-            label={
-              filter.statuses.length === 1
-                ? statusLabels[filter.statuses[0]] || filter.statuses[0]
-                : `状态 (${filter.statuses.length})`
-            }
-            onClear={() => setFilter((prev) => ({ ...prev, statuses: [] }))}
-          />
-        )}
-        {filter.routes.length > 0 && (
-          <FilterChip
-            label={
-              filter.routes.length === 1 ? routeLabel(filter.routes[0]) : `路由 (${filter.routes.length})`
-            }
-            onClear={() => setFilter((prev) => ({ ...prev, routes: [] }))}
-          />
-        )}
-        {filter.endpoints.length > 0 && (
-          <FilterChip
-            label={
-              filter.endpoints.length === 1
-                ? filter.endpoints[0]
-                : `接口 (${filter.endpoints.length})`
-            }
-            onClear={() => setFilter((prev) => ({ ...prev, endpoints: [] }))}
-          />
-        )}
-        {filter.compressionStates.length > 0 && (
-          <FilterChip
-            label={
-              filter.compressionStates.length === 1
-                ? compLabels[filter.compressionStates[0]] || filter.compressionStates[0]
-                : `${s.activityFilterCompressionStates} (${filter.compressionStates.length})`
-            }
-            onClear={() => setFilter((prev) => ({ ...prev, compressionStates: [] }))}
-          />
-        )}
+        {renderFacet('clients', s.activityFilterClients, (key) => classifyClientSource(key).label)}
+        {renderFacet('statuses', s.activityFilterStatus, (key) => activityFilterStatusLabel(key, s))}
+        {renderFacet('routes', s.activityFilterRoutes, routeLabel)}
+        {renderFacet('endpoints', s.activityFilterEndpoints)}
+        {renderFacet('compressionStates', s.activityFilterCompressionStates,
+          (key) => buildCompressionFilterLabels(language === 'en-US')[key])}
       </div>
       <div className="flex shrink-0 items-center gap-3 text-xs text-[var(--md-sys-color-on-surface-variant)]">
-        <span>匹配 {total} 条</span>
+        <span>{fillTemplate(s.activityFilterMatched, { count: total })}</span>
         <button
           onClick={onResetAll}
           className="font-semibold text-[var(--studio-text-accent)] cursor-pointer"
         >
-          重置全部
+          {s.activityFilterResetAll}
         </button>
       </div>
     </div>
   );
 };
 
-export interface ActivityPaginationBarProps {
+interface ActivityPaginationBarProps {
   total: number;
   currentPage: number;
   totalPages: number;
@@ -351,7 +314,7 @@ export const ActivityPaginationBar: React.FC<ActivityPaginationBarProps> = ({
 }) => (
   <div className="flex items-center justify-between pt-2.5 pb-6 border-t border-[var(--md-sys-color-outline-variant)]/70 text-xs text-[var(--studio-text-secondary)] font-medium">
     <div>
-      共 <strong className="text-[var(--studio-text-primary)] font-mono font-bold">{total}</strong> 条
+      {s.activityTotalLabel} <strong className="text-[var(--studio-text-primary)] font-mono font-bold">{total}</strong> {total === 1 ? s.activityEntryUnit : s.activityEntriesUnit}
       {currentPage > 1 && (
         <button
           onClick={() => onPageChange(1)}
@@ -378,7 +341,7 @@ export const ActivityPaginationBar: React.FC<ActivityPaginationBarProps> = ({
             {sz}
           </button>
         ))}
-        <span className="text-[var(--studio-text-muted)] text-xs">条/页</span>
+        <span className="text-[var(--studio-text-muted)] text-xs">{s.activityPerPage}</span>
       </div>
 
       <div className="flex items-center space-x-2">

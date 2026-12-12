@@ -265,6 +265,11 @@ function sessionCategory(s: I18nDictionary, storeSessions: SessionItem[]): Facet
   };
 }
 
+export function activityFilterStatusLabel(status: string, s: I18nDictionary): string {
+  const key = STATUS_CONFIG[status]?.label;
+  return key ? s[key] : status;
+}
+
 function statusCategory(s: I18nDictionary): FacetCategoryDescriptor {
   return {
     id: 'statuses',
@@ -277,13 +282,12 @@ function statusCategory(s: I18nDictionary): FacetCategoryDescriptor {
     resolveEntries: (fc) =>
       (fc.statuses || []).map((it) => {
         const cfg = STATUS_CONFIG[it.key];
-        const title = cfg?.label ? s[cfg.label] : it.key;
         // 旧版两种语言都能按中文状态名和原始键检索。
         const searchLabel = cfg?.label ? ZH_DICT[cfg.label] : it.key;
         return {
           key: it.key,
           count: it.count,
-          title,
+          title: activityFilterStatusLabel(it.key, s),
           subtitle: cfg?.desc ? s[cfg.desc] : undefined,
           searchText: `${searchLabel} ${it.key}`.toLowerCase(),
           icon: (
@@ -291,7 +295,7 @@ function statusCategory(s: I18nDictionary): FacetCategoryDescriptor {
           ),
         };
       }),
-    resolvePillLabel: (k) => STATUS_CONFIG[k]?.label ? s[STATUS_CONFIG[k].label] : k,
+    resolvePillLabel: (k) => activityFilterStatusLabel(k, s),
   };
 }
 
