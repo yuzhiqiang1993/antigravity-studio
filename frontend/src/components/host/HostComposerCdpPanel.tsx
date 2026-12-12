@@ -28,10 +28,6 @@ import {
   useSummaryBadgeMeta,
 } from './HostComposerCdpSections';
 
-export interface HostComposerCdpPanelProps {
-  onConfigSaved?: (config: ComposerHUDConfig) => void;
-}
-
 export interface HostComposerCdpSharedActionProps {
   statuses: HostCDPStatus[];
   statusesLoaded?: boolean;
@@ -365,7 +361,7 @@ export const HostComposerCdpPanelView: React.FC<HostComposerCdpSharedActionProps
   );
 };
 
-export const HostComposerCdpPanel: React.FC<HostComposerCdpPanelProps> = ({ onConfigSaved }) => {
-  const controller = useHostCdpController(onConfigSaved);
+export const HostComposerCdpPanel: React.FC = () => {
+  const controller = useHostCdpController();
   return <HostComposerCdpPanelView {...controller} />;
 };

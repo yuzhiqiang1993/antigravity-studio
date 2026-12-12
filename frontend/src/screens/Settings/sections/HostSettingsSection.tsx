@@ -3,7 +3,6 @@ import { clsx } from 'clsx';
 import { FolderCog, Monitor } from 'lucide-react';
 import type { AppConfig } from '../../../types';
 import { useTranslation } from '../../../i18n';
-import { useConfigStore } from '../../../stores/useConfigStore';
 import { SettingRow, SettingsCard } from '../../../components/ui/SettingRow';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { HostComposerCdpPanel } from '../../../components/host/HostComposerCdpPanel';
@@ -34,9 +33,7 @@ export const HostSettingsSection: React.FC<HostSettingsSectionProps> = ({
   return (
     <div className="flex w-full flex-col gap-4">
       <HostDeveloperModeCard config={config} />
-      <HostComposerCdpPanel
-        onConfigSaved={(cfg) => useConfigStore.getState().patchConfig({ composer_hud: cfg })}
-      />
+      <HostComposerCdpPanel />
       <HostPathSettingsCard config={config} onConfigureHostPath={onConfigureHostPath} />
     </div>
   );

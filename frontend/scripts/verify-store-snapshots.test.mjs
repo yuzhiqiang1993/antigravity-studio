@@ -728,27 +728,59 @@ test('useAccountStore resetRuntime epoch isolates late-settling batch and single
   assert.equal(useAccountStore.getState().singleRefreshingAccountIds.size, 0);
 });
 
-test('bindHostCdpEvents binds CDP listeners cleanly and releases all subscriptions on cleanup', () => {
+test('bindHostCdpEvents follows committed snapshots and releases all subscriptions on cleanup', async () => {
   const origStatusOn = StudioEvents.onHostCDPStatusChanged;
   const origHostOn = StudioEvents.onHostStatusChanged;
-  const origConfigOn = StudioEvents.onConfigUpdated;
-  const unbinds = { status: false, host: false, config: false };
-  let onStatusCb, onConfigCb;
+  const unbinds = { status: false, host: false };
+  let onStatusCb;
   StudioEvents.onHostCDPStatusChanged = (cb) => { onStatusCb = cb; return () => { unbinds.status = true; }; };
   StudioEvents.onHostStatusChanged = () => () => { unbinds.host = true; };
-  StudioEvents.onConfigUpdated = (cb) => { onConfigCb = cb; return () => { unbinds.config = true; }; };
+  const cleanup = bindHostCdpEvents();
   try {
-    const cleanup = bindHostCdpEvents();
     onStatusCb([{ host_type: 'app', debug_enabled: true, is_injected: false }]);
     assert.equal(useHostCdpStore.getState().statuses.length, 1);
-    onConfigCb({ composer_hud: { enabled: true } });
+    const deliver = (config_revision, optimize_model) => {
+      const next = { config_revision, composer_hud: { auto_inject: true, optimize_style: 'concise', optimize_model } };
+      useConfigStore.getState().applyConfig(next);
+    };
+    deliver(2, 'latest');
+    deliver(1, 'stale');
     assert.equal(useHostCdpStore.getState().configLoaded, true);
-    cleanup();
-    assert.deepEqual(unbinds, { status: true, host: true, config: true });
+    assert.equal(useHostCdpStore.getState().config.optimize_model, 'latest');
+    let reads = 0;
+    StudioApi.saveComposerConfig = async (cfg) => deliver(3, cfg.optimize_model);
+    StudioApi.getComposerConfig = async () => { reads++; return {}; };
+    const saved = await useHostCdpStore.getState().saveConfig({ optimize_model: 'confirmed' });
+    assert.equal(saved.ok, true);
+    assert.equal(reads, 0, 'the accepted save event already confirmed the new configuration');
   } finally {
+    cleanup();
     StudioEvents.onHostCDPStatusChanged = origStatusOn;
     StudioEvents.onHostStatusChanged = origHostOn;
-    StudioEvents.onConfigUpdated = origConfigOn;
+  }
+  useConfigStore.getState().applyConfig({ config_revision: 4, composer_hud: { optimize_model: 'after cleanup' } });
+  assert.equal(useHostCdpStore.getState().config.optimize_model, 'confirmed');
+  assert.deepEqual(unbinds, { status: true, host: true });
+});
+
+test('a newer Composer HUD snapshot wins against an older save confirmation or read failure', async () => {
+  for (const failed of [false, true]) {
+    const read = deferred();
+    const started = deferred();
+    const store = useHostCdpStore.getState();
+    store.applyComposerConfig({ optimize_model: 'initial' });
+    StudioApi.saveComposerConfig = async () => {};
+    StudioApi.getComposerConfig = () => { started.resolve(); return read.promise; };
+    const saving = store.saveConfig({ optimize_model: 'requested' });
+    await started.promise;
+    store.applyComposerConfig({ optimize_model: 'newest' });
+    if (failed) read.reject(new Error('superseded'));
+    else read.resolve({ optimize_model: 'requested' });
+    assert.equal((await saving).ok, true);
+    const latest = useHostCdpStore.getState();
+    assert.equal(latest.config.optimize_model, 'newest');
+    assert.equal(latest.configLoaded, true);
+    assert.equal(latest.isSavingConfig, false);
   }
 });
 

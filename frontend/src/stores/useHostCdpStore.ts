@@ -1,5 +1,7 @@
 import type { ActionSlice } from './actionSlice';
 import { create } from 'zustand';
+import { shallow } from 'zustand/shallow';
+import { useConfigStore } from './useConfigStore';
 import { StudioApi } from '../ipc/bindings';
 import { StudioEvents } from '../ipc/events';
 import type { ComposerHUDConfig, HostCDPStatus, TitleModelOption } from '../types/ipc';
@@ -69,7 +71,7 @@ interface HostCdpStoreState {
   enableDebug: (hostType: string) => Promise<HostCdpActionResult>;
   injectHost: (hostType?: string) => Promise<HostCdpActionResult>;
   stopHost: (hostType?: string) => Promise<HostCdpActionResult>;
-  saveConfig: (patch: Partial<ComposerHUDConfig>) => Promise<{ ok: boolean; config: ComposerHUDConfig; error?: string; writtenButUnconfirmed?: boolean }>;
+  saveConfig: (patch: Partial<ComposerHUDConfig>) => Promise<{ ok: boolean; error?: string; writtenButUnconfirmed?: boolean }>;
 }
 
 interface HostCdpStoreGuards {
@@ -265,42 +267,45 @@ const createComposerActions = (
   applyComposerConfig: (cfg) => {
     if (!cfg) return;
     guards.configGuard.invalidate();
-    set({
-      config: normalizeComposerConfig(cfg),
-      configLoaded: true,
-    });
+    const config = normalizeComposerConfig(cfg);
+    if (get().configLoaded && shallow(config, get().config)) return;
+    set({ config, configLoaded: true });
   },
 
   saveConfig: async (patch) => {
     const { config: prevConfig, configLoaded, isSavingConfig } = get();
     if (!configLoaded || isSavingConfig) {
-      return { ok: false, config: prevConfig, error: 'Composer HUD configuration is not ready for editing' };
+      return { ok: false, error: 'Composer HUD configuration is not ready for editing' };
     }
     const nextConfig = normalizeComposerConfig({ ...prevConfig, ...patch });
-    guards.configGuard.invalidate();
-    // HUD 使用后端已保存的模型；写入完成前不要将新 ID 展示为已选。
+    let request = guards.configGuard.next();
     set({ isSavingConfig: true, lastError: null });
     let written = false;
     try {
       await StudioApi.saveComposerConfig(nextConfig);
       written = true;
-      // 回读一次后端规范化结果，确保前后端一致
-      const confirmed = normalizeComposerConfig(await StudioApi.getComposerConfig());
-      set({
-        config: confirmed,
-        configLoaded: true,
-        isSavingConfig: false,
-      });
-      return { ok: true, config: confirmed };
+      // 已收到本次提交的版本化快照时无需回读。回读期间的新快照优先。
+      if (guards.configGuard.isCurrent(request) || !shallow(get().config, nextConfig)) {
+        request = guards.configGuard.next();
+        const confirmed = await StudioApi.getComposerConfig();
+        if (guards.configGuard.isCurrent(request)) get().applyComposerConfig(confirmed);
+      }
     } catch (err) {
-      const message = formatErrorMessage(err, 'Unknown error');
-      set({
-        configLoaded: !written,
-        isSavingConfig: false,
-        lastError: message,
-      });
-      return { ok: false, config: prevConfig, error: message, writtenButUnconfirmed: written };
+      if (!written || guards.configGuard.isCurrent(request)) {
+        const message = formatErrorMessage(err, 'Unknown error');
+        set({ configLoaded: !written, isSavingConfig: false, lastError: message });
+        return { ok: false, error: message, writtenButUnconfirmed: written };
+      }
     }
+
+    set({ isSavingConfig: false });
+    const confirmed = get().config;
+    const store = useConfigStore.getState();
+    if (store.config && !shallow(store.config.composer_hud, confirmed)) {
+      // 漏收配置事件时连同版本号一起补齐，避免在旧版本上局部打补丁。
+      void store.fetchConfig();
+    }
+    return { ok: true };
   },
 });
 
@@ -341,10 +346,10 @@ export function bindHostCdpEvents(): () => void {
       void store.fetchStatus(true);
     }
   });
-  const unbindConfig = StudioEvents.onConfigUpdated((nextConfig) => {
-    if (nextConfig?.composer_hud && !useHostCdpStore.getState().isSavingConfig) {
-      useHostCdpStore.getState().applyComposerConfig(nextConfig.composer_hud);
-    }
+  // 全局配置仓库已拒绝旧版本，也覆盖窗口重新可见时的主动回读。
+  const unbindConfig = useConfigStore.subscribe(({ config }, previous) => {
+    const hud = config?.composer_hud;
+    if (hud && hud !== previous.config?.composer_hud) useHostCdpStore.getState().applyComposerConfig(hud);
   });
   return () => {
     unbindStatus();
