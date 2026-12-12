@@ -244,6 +244,54 @@ func TestResponsesEncryptedReasoningReplayAndScopeIsolation(t *testing.T) {
 	}
 }
 
+func TestBYOKReplayBoundToGenerationEndpointAndIdentity(t *testing.T) {
+	const first = `{"model":"studio-custom-model","session_id":"same","request":{"contents":[{"role":"user","parts":[{"text":"start"}]}],"tools":[{"functionDeclarations":[{"name":"lookup"},{"name":"old_tool"}]}]}}`
+	const next = `{"model":"studio-custom-model","session_id":"same","request":{"contents":[{"role":"user","parts":[{"text":"start"}]},{"role":"model","parts":[{"functionCall":{"name":"lookup","id":"c1","args":{}}}]},{"role":"user","parts":[{"functionResponse":{"name":"lookup","id":"c1","response":{"ok":true}}}]}],"tools":[{"functionDeclarations":[{"name":"lookup"}]}]}}`
+	for _, change := range []string{"endpoint", "api-key", "tenant-header", "project"} {
+		t.Run(change, func(t *testing.T) {
+			var calls atomic.Int32
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if calls.Add(1) == 1 {
+					_, _ = io.WriteString(w, `{"status":"completed","output":[{"type":"reasoning","encrypted_content":"previous-state"},{"type":"function_call","status":"completed","call_id":"c1","name":"lookup","arguments":"{}"}]}`)
+					return
+				}
+				raw, _ := io.ReadAll(r.Body)
+				if strings.Contains(string(raw), "previous-state") || strings.Contains(string(raw), "old_tool") {
+					t.Error("新端点或身份收到了旧推理状态或历史工具")
+				}
+				_, _ = io.WriteString(w, `{"status":"completed","output":[]}`)
+			}))
+			defer upstream.Close()
+			cfg, _, _, server := newSandboxServer(t)
+			configureProvider(t, cfg, model.ProtocolOpenAIResponses, upstream.URL, "m")
+			url := proxyURL(startProxy(t, server), "/v1internal:generateContent")
+			if resp, _ := requestJSON(t, http.MethodPost, url, first, nil); resp.StatusCode != 200 {
+				t.Fatal(resp.StatusCode)
+			}
+			if err := cfg.Update(func(c *model.AppConfig) error {
+				p := &c.Providers[0]
+				switch change {
+				case "endpoint":
+					p.GenerateEndpoint = strPtr(upstream.URL + "/other/responses")
+				case "api-key":
+					p.APIKey = strPtr("new-fixture")
+				case "tenant-header":
+					p.HeaderOverrides = map[string]string{"X-Tenant": "changed"}
+				case "project":
+					p.GCPProjectID = strPtr("different")
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if resp, _ := requestJSON(t, http.MethodPost, url, next, nil); resp.StatusCode != 200 || calls.Load() != 2 {
+				t.Fatalf("status=%d calls=%d", resp.StatusCode, calls.Load())
+			}
+		})
+	}
+}
+
 func TestBYOKUnofferedToolLocalGuardStreamAndNonStream(t *testing.T) {
 	var upstreamCalls atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

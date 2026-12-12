@@ -199,7 +199,7 @@ func (p *byokPipeline) applyStabilityAndReplay(neutralReq *codec.NeutralRequest)
 		p.server.responsesReasoning.Attach(neutralReq, p.replaySessionID, p.replayScope, p.reasoningGeneration)
 	}
 
-	catalogKey := codec.DigestShortHex(string(p.downstream), protocol, p.route.Provider.ID, p.route.Provider.BaseURL, p.exec.TargetUpstreamModelID)
+	catalogKey := fmt.Sprintf("%s:%x", p.downstream, p.replayScope)
 	serverLimitsTools := officialOpenAI && p.route.Provider.Protocol == model.ProtocolOpenAIResponses
 	p.promptDraft = p.server.promptStability.Apply(neutralReq, codec.PromptStabilityOptions{
 		Generation:        p.promptGeneration,
