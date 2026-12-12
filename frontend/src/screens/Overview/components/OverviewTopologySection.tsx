@@ -43,7 +43,6 @@ const ConnectedTopologyTickerBar: React.FC<{
   activeSessions: TopologySession[];
   propRecentLogs?: ActivityLog[];
   summaryRecentLogs?: ActivityLog[];
-  proxyPort: number;
   isGatewayRunning?: boolean;
   isDark: boolean;
   isPrivacy: boolean;
@@ -108,6 +107,7 @@ const OverviewTopologyStage: React.FC<OverviewTopologyStageProps> = React.memo((
   isPrivacy,
   isTickerCollapsed,
   reducedMotion,
+  actualPort,
   onCopyAddress,
   ...hostControls
 }) => {
@@ -126,7 +126,6 @@ const OverviewTopologyStage: React.FC<OverviewTopologyStageProps> = React.memo((
   const [hoveredRequestId, setHoveredRequestId] = useState<string | null>(null);
 
   const relayEnabled = useConfigStore((st) => st.config?.account_pool_relay_config?.enabled);
-  const gatewayPort = resolveGatewayPort(summary?.proxy_port);
   const isGatewayRunning = summary?.is_running ?? true;
   const totalRequestsToday = summary?.today_requests ?? (summary?.total_requests ?? 0);
   const avgLatencyText = summary?.avg_latency || '--';
@@ -157,6 +156,7 @@ const OverviewTopologyStage: React.FC<OverviewTopologyStageProps> = React.memo((
           <HostChannelColumn
             traffic={traffic}
             isDark={isDark}
+            actualPort={actualPort}
             {...hostControls}
             onAnchorPositioned={measured.handleHostPositioned}
             anchorOffsets={hostOffsetByRequest}
@@ -169,7 +169,7 @@ const OverviewTopologyStage: React.FC<OverviewTopologyStageProps> = React.memo((
 
         <div className="justify-self-center">
           <StudioGatewayHub
-            gatewayPort={gatewayPort}
+            gatewayPort={actualPort}
             isGatewayRunning={isGatewayRunning}
             totalRequestsToday={totalRequestsToday}
             avgLatencyText={avgLatencyText}
@@ -229,7 +229,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
   isTickerCollapsed = false,
   onTickerCollapseChange,
   onCopyAddress,
-  actualPort = 8321,
+  actualPort = resolveGatewayPort(summary?.proxy_port),
   operatingHost,
   refreshingHost,
   onToggleProxy = NOOP_TOGGLE_PROXY,
@@ -251,7 +251,6 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
   const containerRef = useRef<HTMLDivElement | null>(null);
   const motionSyncRef = useRef<((durationMs: number) => void) | null>(null);
 
-  const gatewayPort = resolveGatewayPort(summary?.proxy_port);
 
   const handleLayoutMotion = useCallback((durationMs: number) => {
     motionSyncRef.current?.(durationMs);
@@ -318,7 +317,6 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
           activeSessions={normalizedSessions}
           propRecentLogs={recentLogs}
           summaryRecentLogs={summary?.recent_logs}
-          proxyPort={gatewayPort}
           isGatewayRunning={summary?.is_running}
           isDark={isDark}
           isPrivacy={isPrivacy}

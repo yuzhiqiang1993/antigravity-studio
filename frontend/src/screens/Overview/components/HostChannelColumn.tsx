@@ -181,7 +181,6 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                 host={hostMap[key]}
                 missingHostStatus={missingHostStatus}
                 actualPort={actualPort}
-                isDark={isDark}
                 isLoading={operatingHost === key}
                 actionsDisabled={isBusy}
                 isRefreshing={refreshingHost === key}

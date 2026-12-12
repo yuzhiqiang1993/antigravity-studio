@@ -25,7 +25,6 @@ export { TOPOLOGY_TICKER_HEIGHT };
 export interface TopologyTickerBarProps {
   activeSessions?: TopologySession[];
   recentLogs: ActivityLog[];
-  proxyPort?: number;
   isGatewayRunning?: boolean;
   isDark?: boolean;
   isPrivacy?: boolean;

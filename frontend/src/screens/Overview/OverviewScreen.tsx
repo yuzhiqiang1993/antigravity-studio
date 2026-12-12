@@ -1,8 +1,7 @@
-import React, { useCallback, useState, useRef } from "react";
+import React, { useCallback, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { Eye, EyeOff } from "lucide-react";
 import type {
-  AccountInfo,
   ActivityLog,
   HostDetailedStatus,
   SystemSummary,
@@ -14,6 +13,7 @@ import { StudioApi } from "../../ipc/bindings";
 import { notify } from "../../stores/useNotificationStore";
 import { dragRegionStyle, noDragStyle } from "../../utils/windowControls";
 import { readErrorMessage } from "../../utils/errorMessage";
+import { copyTextToClipboard } from "../../utils/clipboard";
 import { resolveGatewayPort } from "../../utils/gatewayPort";
 
 import { OverviewTopologySection } from "./components/OverviewTopologySection";
@@ -34,7 +34,6 @@ import { useTranslation } from "../../i18n";
 
 interface OverviewScreenProps {
   summary?: SystemSummary | null;
-  accounts?: AccountInfo[];
   recentLogs?: ActivityLog[];
   hosts?: HostDetailedStatus[];
   activeSessions?: ActiveSessionTrack[];
@@ -185,7 +184,6 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
 
   const [tickerCollapsed, setTickerCollapsed] = useState(false);
   const [showComposerCdpDialog, setShowComposerCdpDialog] = useState(false);
-  const contentRef = useRef<HTMLDivElement | null>(null);
   // 端口口径统一走 resolveGatewayPort：真实监听端口 > 配置端口 > Go 版默认端口
   const port = resolveGatewayPort(summary?.proxy_port, config?.go_proxy_port);
   const { hostMap, externalEndpoints, refreshingHost, handleRefreshHost } = useHostDetection(hosts, onRefresh, t);
@@ -201,12 +199,9 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
     }
   };
 
-  const tRef = useRef(t);
-  tRef.current = t;
   const handleCopyAddress = useCallback(() => {
-    navigator.clipboard.writeText(`http://127.0.0.1:${port}`);
-    notify.success(tRef.current('overviewProxyAddressCopied'));
-  }, [port]);
+    void copyTextToClipboard(`http://127.0.0.1:${port}`, s.overviewProxyAddressCopied);
+  }, [port, s.overviewProxyAddressCopied]);
 
   const handleOpenComposerDialog = useCallback(() => setShowComposerCdpDialog(true), []);
   const handleViewAllLogs = useCallback(() => onNavigateTab?.('activity'), [onNavigateTab]);
@@ -224,7 +219,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
       />
 
       {/* 主体内容滚动容器 */}
-      <div ref={contentRef} className="flex-1 min-h-0 overflow-y-auto px-8 pb-12 space-y-6">
+      <div className="flex-1 min-h-0 overflow-y-auto px-8 pb-12 space-y-6">
         {/* 核心调度拓扑大盘：左侧宿主接驳通道 + 中央网关中枢 + 右侧目标模型 + 底部调度信息 */}
         <OverviewTopologySection
           hosts={hosts}
