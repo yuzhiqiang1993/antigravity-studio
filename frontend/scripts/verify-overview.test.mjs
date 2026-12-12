@@ -1079,9 +1079,9 @@ test('model options arriving first cannot overwrite an unread HUD configuration'
   await store.fetchOptimizeModelOptions();
   assert.equal((await store.saveConfig({ optimize_model: 'chosen' })).ok, false);
   assert.equal(saved, undefined);
-  for (const variant of ['settings', 'modal']) {
-    const html = renderToStaticMarkup(React.createElement(HostComposerCdpPanelView, {
-      variant, statuses: [], config: store.config, configLoaded: false, optimizeModelOptions: options,
+  for (const View of [HostComposerCdpPanelView, HostComposerCdpDialogContent]) {
+    const html = renderToStaticMarkup(React.createElement(View, {
+      statuses: [], config: store.config, configLoaded: false, optimizeModelOptions: options,
     }));
     assert.ok(html.includes(zhCN.composerHudConfigNotReady));
     assert.ok(!html.includes('aria-haspopup="menu"') && !html.includes('role="switch"'));

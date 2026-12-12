@@ -26,7 +26,7 @@ export function useHostCdpHeaderStatus() {
 /**
  * 统一连接 `useHostCdpStore` 与用户操作反馈，避免顶栏入口、配置弹窗与设置卡片重复实现逻辑。
  */
-export function useHostCdpController(onConfigSaved?: (config: ComposerHUDConfig) => void) {
+export function useHostCdpController() {
   const { s, t } = useTranslation();
 
   const statuses = useHostCdpStore((state) => state.statuses);
@@ -98,7 +98,6 @@ export function useHostCdpController(onConfigSaved?: (config: ComposerHUDConfig)
     async (patch: Partial<ComposerHUDConfig>) => {
       const res = await useHostCdpStore.getState().saveConfig(patch);
       if (res.ok) {
-        onConfigSaved?.(res.config);
         notify.success(s.composerHudConfigSaved);
       } else if (res.writtenButUnconfirmed) {
         notify.warning(s.composerHudConfigUnconfirmed);
@@ -106,7 +105,7 @@ export function useHostCdpController(onConfigSaved?: (config: ComposerHUDConfig)
         notify.error(t('composerHudConfigSaveFailed', { error: res.error || 'Unknown error' }));
       }
     },
-    [onConfigSaved, s.composerHudConfigSaved, s.composerHudConfigUnconfirmed, t],
+    [s.composerHudConfigSaved, s.composerHudConfigUnconfirmed, t],
   );
 
   return {
