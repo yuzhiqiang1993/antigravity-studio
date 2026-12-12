@@ -138,7 +138,6 @@ function setup(component = 'TopologyCanvas') {
     MutationObserver: Observer, ResizeObserver: Observer, Path2D,
     performance: { now: () => now }, Date: { now: () => now },
     ZERO_POINT, isZeroPoint, isPhaseInFlight, hasDeliveredReply,
-    normalizeHostKey: (host) => host,
     hostTopologyColors: () => ({ returnPipe: '#0284C7' }),
     lightenColor: (color) => color,
   };

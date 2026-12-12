@@ -1,5 +1,5 @@
 import type { HostKey, Point, TopologySession } from '../../../domain/topology/types';
-import { hasDeliveredReply, isPhaseInFlight, isZeroPoint, normalizeHostKey } from '../../../domain/topology/types';
+import { hasDeliveredReply, isPhaseInFlight, isZeroPoint } from '../../../domain/topology/types';
 import type { CableTrack } from './TopologyFlightPackets';
 import { cachedLightenColor, isTransparent, withAlpha } from './canvasColorUtils';
 import { DP_TO_PX, buildStrokePath } from './topologyBezierMath';
@@ -35,17 +35,13 @@ export type ColoredTrack = CableTrack & { color: string };
 export function passiveCablePaths(input: FrameInput, cableTracks: ColoredTrack[]): Path2D[] {
   const passivePaths: Path2D[] = [];
   const hostCount = Math.min(input.hostAnchors.length, input.hubLeftAnchors.length);
-  const hasUnattributedSession = input.sessions.some((session) => !session.sourceHost);
+  if (input.sessions.some((session) => !session.sourceHost)) return passivePaths;
   for (let i = 0; i < hostCount; i += 1) {
+    if (input.activeHostIndices.has(i)) continue;
     const hostType = input.hostTypes[i] ?? null;
-    const hasActiveCable = cableTracks.some(
-      (track) => (normalizeHostKey(track.sourceHost) ?? track.sourceHost) === hostType,
-    );
-    const hasPendingSession = input.sessions.some(
-      (session) => (normalizeHostKey(session.sourceHost) ?? session.sourceHost) === hostType,
-    );
-    if (input.activeHostIndices.has(i) || hasActiveCable || hasPendingSession) continue;
-    if (hasUnattributedSession) continue;
+    // 退场中的轨道暂时占用原宿主，避免被待机线覆盖。
+    if (cableTracks.some((track) => track.sourceHost === hostType)) continue;
+    if (input.sessions.some((session) => session.sourceHost === hostType)) continue;
 
     const p0 = input.hostAnchors[i];
     const p1 = input.hubLeftAnchors[i];

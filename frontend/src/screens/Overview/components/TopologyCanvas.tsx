@@ -1,7 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import type { Bounds, Point } from '../../../domain/topology/types';
 import {
-  normalizeHostKey,
   targetCardKey,
   toStableLocalBounds,
 } from '../../../domain/topology/types';
@@ -52,7 +51,7 @@ function syncCableAttachments(
       [
         'from',
         section.querySelector<HTMLElement>(
-          `[data-topo-host="${CSS.escape(normalizeHostKey(session.sourceHost) ?? session.sourceHost ?? '')}"]`,
+          `[data-topo-host="${CSS.escape(session.sourceHost ?? '')}"]`,
         ),
         true,
       ],
