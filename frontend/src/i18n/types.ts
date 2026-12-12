@@ -15,7 +15,7 @@ type RawZhDictionary = typeof zhCN &
   typeof ZH_TRAY;
 
 /**
- * 完整字典类型（10 大按域模块合并 + 编译期双向 key 对齐校验）。
+ * 完整字典类型（按域合并词典 + 编译期双向 key 对齐校验）。
  */
 export type I18nDictionary = {
   readonly [K in keyof RawZhDictionary]: string;
