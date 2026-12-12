@@ -10,6 +10,7 @@ import { SettingRow, SettingsCard } from '../../../components/ui/SettingRow';
 import { StudioSwitch } from '../../../components/ui/StudioSwitch';
 import { fillTemplate } from '../../../i18n/interpolate';
 import { configSaveErrorMessage } from '../../../utils/configSave';
+import { createLatestRequestGuard } from '../../../utils/latestRequestGuard';
 
 const HOST_DEV_MODE_FLAG = 'enable-developer-mode';
 
@@ -29,18 +30,21 @@ export const HostDeveloperModeCard: React.FC<HostDeveloperModeCardProps> = ({ co
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<HostExperimentsStatus | null>(null);
 
+  const [statusReads] = useState(createLatestRequestGuard);
   const refreshStatus = useCallback(async () => {
+    const token = statusReads.next();
     try {
       const next = await StudioApi.getHostExperimentsStatus();
-      setStatus(next);
+      if (statusReads.isCurrent(token)) setStatus(next);
     } catch {
       // 忽略单次遥测查询失败，不影响配置展示。
     }
-  }, []);
+  }, [statusReads]);
 
   useEffect(() => {
     void refreshStatus();
-  }, [refreshStatus]);
+    return () => { statusReads.invalidate(); };
+  }, [refreshStatus, statusReads, enabled]);
 
   const handleToggle = async (next: boolean) => {
     if (saving) return;
@@ -50,9 +54,12 @@ export const HostDeveloperModeCard: React.FC<HostDeveloperModeCardProps> = ({ co
       : { enabled: false, overrides: {} };
     try {
       await StudioApi.saveHostExperimentsConfig(nextConfig);
-      useConfigStore.getState().patchConfig({ host_experiments: nextConfig });
+      const store = useConfigStore.getState();
+      const receivedUpdate = (store.config?.config_revision ?? 0) > (config?.config_revision ?? 0);
+      if (!receivedUpdate || isHostDeveloperModeEnabled(store.config) !== next) {
+        await store.fetchConfig();
+      }
       notify.success(next ? s.settingsHostDevModeEnabledNotice : s.settingsHostDevModeDisabledNotice);
-      await refreshStatus();
     } catch (error) {
       notify.error(fillTemplate(s.settingsHostDevModeSaveFailed, { error: configSaveErrorMessage(error) }));
     } finally {

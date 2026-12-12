@@ -16,8 +16,6 @@ export interface ConfigState {
   deleteProvider: (providerId: string) => Promise<void>;
   /** 按配置版本归并后端推送或已持久化的快照（不触发额外 RPC，并自动同步主题与语言）。 */
   applyConfig: (cfg: AppConfig) => void;
-  /** 已确认提交后的局部字段同步，禁止写入未确认的乐观草稿（以免污染全量保存底稿）。 */
-  patchConfig: (patch: Partial<AppConfig>) => void;
 }
 
 /**
@@ -32,11 +30,13 @@ export const useConfigStore = create<ConfigState>()((set, get) => ({
     const token = configReadGuard.next();
     try {
       const config = await StudioApi.getConfig();
-      if (!configReadGuard.isCurrent(token)) return get().config;
-      if (config) {
-        get().applyConfig(config);
+      const current = get().config;
+      if (!configReadGuard.isCurrent(token) && (config?.config_revision ?? 0) <= (current?.config_revision ?? 0)) {
+        return current;
       }
-      return config ?? null;
+      if (!config) return null;
+      get().applyConfig(config);
+      return get().config;
     } catch (e) {
       console.error('[useConfigStore] fetchConfig error:', e);
       return null;
@@ -87,18 +87,6 @@ export const useConfigStore = create<ConfigState>()((set, get) => ({
     });
     if (applied) {
       useThemeStore.getState().syncFromConfig(cfg);
-    }
-  },
-
-  patchConfig: (patch: Partial<AppConfig>) => {
-    let nextConfig: AppConfig | null = null;
-    set((state) => {
-      if (!state.config) return state;
-      nextConfig = { ...state.config, ...patch };
-      return { config: nextConfig };
-    });
-    if (nextConfig) {
-      useThemeStore.getState().syncFromConfig(nextConfig);
     }
   },
 }));

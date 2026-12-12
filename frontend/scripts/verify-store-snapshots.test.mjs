@@ -345,7 +345,7 @@ test('config RPCs and events never roll back a newer revision or its JSON projec
   const committed = config(12, ['excluded']);
   store.applyConfig(committed);
   old.resolve(config(11));
-  await read;
+  assert.equal(await read, committed, 'the caller receives the accepted version even if the RPC is stale');
   store.applyConfig(config(10));
   store.applyConfig({}); // A failed native read's unversioned fallback is not a newer config.
   assert.equal(useConfigStore.getState().config, committed);
@@ -353,9 +353,18 @@ test('config RPCs and events never roll back a newer revision or its JSON projec
   StudioApi.getConfig = async () => config(13, ['excluded', 'second']);
   await store.fetchConfig();
   assert.equal(useConfigStore.getState().config.config_revision, 13);
-  store.patchConfig({ theme_mode: 'dark' });
+  store.applyConfig({ ...config(13, ['excluded', 'second']), theme_mode: 'dark' });
   store.applyConfig(config(13, ['excluded', 'second']));
   assert.equal(useConfigStore.getState().config.theme_mode, undefined);
+
+  const slow = deferred();
+  StudioApi.getConfig = () => slow.promise;
+  const first = store.fetchConfig();
+  StudioApi.getConfig = async () => config(14);
+  await store.fetchConfig();
+  slow.resolve(config(15));
+  assert.equal((await first).config_revision, 15, 'a higher snapshot revision takes priority over request order');
+  assert.equal(useConfigStore.getState().config.config_revision, 15);
 });
 
 test('initial config hydration preserves concurrent official catalog load, while later source edits invalidate it', async () => {
