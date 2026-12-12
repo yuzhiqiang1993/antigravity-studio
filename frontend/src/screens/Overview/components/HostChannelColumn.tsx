@@ -44,11 +44,38 @@ export interface HostChannelColumnProps extends HostChannelControls {
   className?: string;
 }
 
-function HostDiscoveryPanel({ isDetecting, onRefresh, children }: {
+function HostDetectionButton({ isDetecting, title, onRefresh }: {
   isDetecting: boolean;
+  title: string;
   onRefresh: () => void;
+}) {
+  const { s } = useTranslation();
+  return (
+    <button
+      type="button"
+      disabled={isDetecting}
+      onClick={(e) => {
+        e.stopPropagation();
+        onRefresh();
+      }}
+      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] text-[var(--studio-text-tertiary)] hover:text-[var(--studio-text-accent)] hover:bg-[var(--md-sys-color-surface-variant)] transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+      title={title}
+    >
+      <RotateCw
+        size={10}
+        className={isDetecting ? 'animate-spin text-[var(--studio-text-accent)]' : ''}
+      />
+      <span>{isDetecting ? s.hostStatusChecking : s.hostCheckAction}</span>
+    </button>
+  );
+}
+
+function HostDiscoveryPanel({ isDetecting, refreshButton, children }: {
+  isDetecting: boolean;
+  refreshButton: React.ReactNode;
   children: React.ReactNode;
 }) {
+  const { s } = useTranslation();
   return (
     <div
       className="rounded-xl border border-dashed border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-low)_84%,transparent)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container)_78%,transparent)] p-2.5 select-none shadow-2xs relative overflow-hidden"
@@ -57,28 +84,16 @@ function HostDiscoveryPanel({ isDetecting, onRefresh, children }: {
         <div className="flex items-center gap-1.5">
           <Link size={13} className="text-[var(--studio-text-accent)]" />
           <span className="text-xs font-semibold text-[var(--studio-text-primary)]">
-            接入本地开发工具
+            {s.hostDiscoveryTitle}
           </span>
           {isDetecting && (
             <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-semibold studio-badge-info border">
               <Loader2 size={8} className="animate-spin text-[var(--studio-badge-info-fg)]" />
-              <span>检测中</span>
+              <span>{s.hostCheckingBadge}</span>
             </span>
           )}
         </div>
-        <button
-          type="button"
-          disabled={isDetecting}
-          onClick={onRefresh}
-          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] text-[var(--studio-text-tertiary)] hover:text-[var(--studio-text-accent)] hover:bg-[var(--md-sys-color-surface-variant)] transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-          title="重新检测本地开发工具安装状态"
-        >
-          <RotateCw
-            size={10}
-            className={isDetecting ? 'animate-spin text-[var(--studio-text-accent)]' : ''}
-          />
-          <span>{isDetecting ? '检测中…' : '检测'}</span>
-        </button>
+        {refreshButton}
       </div>
 
       {isDetecting && (
@@ -124,6 +139,14 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
 
   const { hostMap, activeHostKeys: connectedKeys, idleKeys, activeRequestsByHost } = traffic;
 
+  const refreshButton = (
+    <HostDetectionButton
+      isDetecting={isDetecting}
+      title={connectedKeys.length ? s.hostCheckVersionsHint : s.hostDiscoveryHint}
+      onRefresh={() => onRefreshHost(connectedKeys.length ? idleKeys[0] : 'cli')}
+    />
+  );
+
   const renderIdleRow = (key: HostKey, compact = false) => (
     <HostIdleRow
       key={key}
@@ -150,7 +173,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
       {/* 活跃接入通道机架列表 */}
       <div>
         {connectedKeys.length === 0 ? (
-          <HostDiscoveryPanel isDetecting={isDetecting} onRefresh={() => onRefreshHost('cli')}>
+          <HostDiscoveryPanel isDetecting={isDetecting} refreshButton={refreshButton}>
             {idleKeys.map((key) => renderIdleRow(key))}
           </HostDiscoveryPanel>
         ) : (
@@ -189,8 +212,7 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
       <IdleHostDrawer
         idleKeys={connectedKeys.length ? idleKeys : []}
         hostMap={hostMap}
-        isDetecting={isDetecting}
-        onRefreshHost={onRefreshHost}
+        refreshButton={refreshButton}
         onMotion={onMotion}
       >
         {connectedKeys.length > 0 && idleKeys.map((key) => renderIdleRow(key, true))}
@@ -289,7 +311,7 @@ function IdleHostStatusLine({
       {isChecking ? (
         <span className="inline-flex items-center gap-1 text-[var(--studio-text-info)] font-medium whitespace-nowrap">
           <Loader2 size={9} className="animate-spin shrink-0 text-[var(--studio-text-info)]" />
-          <span>{s.hostStatusChecking || '探测中...'}</span>
+          <span>{s.hostStatusChecking}</span>
         </span>
       ) : (
         <span
@@ -317,8 +339,8 @@ function IdleHostStatusLine({
                 : isPassthrough
                   ? s.hostPassthroughRunningStatus
                   : isRunning
-                    ? `${s.hostStatusRunning || '运行中'} · 官方直连`
-                    : '待命就绪'}
+                    ? `${s.hostStatusRunning} · ${s.hostDirectLabel}`
+                    : s.hostIdleReady}
           </span>
         </span>
       )}

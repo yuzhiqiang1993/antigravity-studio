@@ -5,7 +5,6 @@ import { useTranslation } from '../../../i18n';
 export interface ExternalEnvironmentNoticeBannerProps {
   endpoint: string;
   onMigrate: () => void;
-  isDark?: boolean;
   className?: string;
 }
 
@@ -16,17 +15,9 @@ export interface ExternalEnvironmentNoticeBannerProps {
 export const ExternalEnvironmentNoticeBanner: React.FC<ExternalEnvironmentNoticeBannerProps> = ({
   endpoint,
   onMigrate,
-  isDark: _isDark = false,
   className,
 }) => {
-  const { s } = useTranslation();
-
-  const noticeText = (
-    s.hostExternalEnvironmentNotice ||
-    '检测到系统环境变量残留 CLOUD_CODE_URL=$endpoint。直接从系统打开的 Antigravity App 和 CLI 会被强制走该代理，在 Studio 里关闭接入也无法覆盖。'
-  ).replace('$endpoint', endpoint);
-
-  const btnText = s.hostMigrateSharedEnvironment || '清除系统残留变量';
+  const { s, t } = useTranslation();
 
   return (
     <div
@@ -38,7 +29,7 @@ export const ExternalEnvironmentNoticeBanner: React.FC<ExternalEnvironmentNotice
           className="shrink-0 text-[var(--studio-badge-warning-fg)]"
         />
         <p className="text-xs leading-relaxed font-medium">
-          {noticeText}
+          {t('hostExternalEnvironmentNotice', { endpoint })}
         </p>
       </div>
 
@@ -48,7 +39,7 @@ export const ExternalEnvironmentNoticeBanner: React.FC<ExternalEnvironmentNotice
         className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--studio-badge-warning-border)] bg-[color-mix(in_srgb,var(--studio-badge-warning-hover-bg)_85%,var(--md-sys-color-surface-container-lowest))] hover:bg-[var(--studio-badge-warning-hover-bg)] text-xs font-semibold text-[var(--studio-badge-warning-fg)] transition-colors cursor-pointer shadow-2xs"
       >
         <ArrowRightLeft size={13} />
-        <span>{btnText}</span>
+        <span>{s.hostMigrateSharedEnvironment}</span>
       </button>
     </div>
   );

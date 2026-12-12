@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { webMotion } from '../../../utils/webMotion';
-import { ChevronDown, Plus, RotateCw } from 'lucide-react';
+import { ChevronDown, Plus } from 'lucide-react';
+import { useTranslation } from '../../../i18n';
 import { HOST_DISPLAY_NAME, type HostKey } from '../../../domain/topology/types';
 import type { HostDetailedStatus } from '../../../types';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
@@ -9,8 +10,7 @@ import type { TopologyMotionScheduler } from './TopologyCardMotion';
 interface IdleHostDrawerProps {
   idleKeys: HostKey[];
   hostMap: Record<string, HostDetailedStatus | undefined>;
-  isDetecting: boolean;
-  onRefreshHost: (hostKey: HostKey) => void;
+  refreshButton: React.ReactNode;
   onMotion?: TopologyMotionScheduler;
   children: React.ReactNode;
 }
@@ -104,7 +104,8 @@ function useDrawerMotion(expanded: boolean, onMotion?: TopologyMotionScheduler) 
   return { drawerRef, drawerContentRef, arrowIconRef };
 }
 
-export function IdleHostDrawer({ idleKeys, hostMap, isDetecting, onRefreshHost, onMotion, children }: IdleHostDrawerProps) {
+export function IdleHostDrawer({ idleKeys, hostMap, refreshButton, onMotion, children }: IdleHostDrawerProps) {
+  const { s } = useTranslation();
   const [expanded, setExpanded] = useState(false);
   const { drawerRef, drawerContentRef, arrowIconRef } = useDrawerMotion(expanded, onMotion);
   if (!idleKeys.length) return null;
@@ -116,18 +117,18 @@ export function IdleHostDrawer({ idleKeys, hostMap, isDetecting, onRefreshHost, 
           type="button"
           onClick={() => setExpanded((prev) => !prev)}
           className="flex-1 flex items-center gap-1.5 min-w-0 overflow-hidden text-left text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)] text-[11px] font-medium cursor-pointer group"
-          title="接入其他未接入的开发工具"
+          title={s.hostOtherToolsHint}
         >
           <Plus size={12} className="text-[var(--studio-text-tertiary)] group-hover:text-[var(--studio-text-accent)] transition-colors shrink-0" />
-          <span className="shrink-0 whitespace-nowrap">接入其他工具</span>
+          <span className="shrink-0 whitespace-nowrap">{s.hostOtherTools}</span>
           {idleKeys.some((k) => hostMap[k]?.has_update) ? (
             <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-semibold studio-badge-warning border shrink-0 whitespace-nowrap">
-              <span>↑ 有新版本</span>
+              <span>↑ {s.hostOtherToolsUpdate}</span>
             </span>
           ) : idleKeys.some((k) => hostMap[k]?.is_running) ? (
             <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-semibold studio-badge-active border shrink-0 whitespace-nowrap">
               <span className="w-1.5 h-1.5 rounded-full bg-[var(--studio-badge-active-dot)]" />
-              <span>有运行中工具</span>
+              <span>{s.hostOtherToolsRunning}</span>
             </span>
           ) : (
             <span className="min-w-0 truncate text-[10px] text-[var(--studio-text-muted)] font-mono">
@@ -136,27 +137,12 @@ export function IdleHostDrawer({ idleKeys, hostMap, isDetecting, onRefreshHost, 
           )}
         </button>
         <div className="flex items-center gap-1 shrink-0 ml-1">
-          <button
-            type="button"
-            disabled={isDetecting}
-            onClick={(e) => {
-              e.stopPropagation();
-              onRefreshHost(idleKeys[0] ?? 'cli');
-            }}
-            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] text-[var(--studio-text-tertiary)] hover:text-[var(--studio-text-accent)] hover:bg-[var(--md-sys-color-surface-variant)] transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-            title="重新检测宿主安装与版本更新状态"
-          >
-            <RotateCw
-              size={10}
-              className={isDetecting ? 'animate-spin text-[var(--studio-text-accent)]' : ''}
-            />
-            <span>{isDetecting ? '检测中…' : '检测'}</span>
-          </button>
+          {refreshButton}
           <button
             type="button"
             onClick={() => setExpanded((prev) => !prev)}
             className="p-0.5 text-[var(--studio-text-tertiary)] hover:text-[var(--studio-text-accent)] transition-colors cursor-pointer"
-            aria-label="展开或收起其他工具"
+            aria-label={s.hostOtherToolsToggle}
           >
             <ChevronDown
               ref={arrowIconRef}

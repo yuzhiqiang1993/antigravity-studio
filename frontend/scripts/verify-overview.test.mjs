@@ -300,6 +300,10 @@ test('missing host records show checking or unknown, never uninstalled or downlo
   assert.doesNotMatch(retained, /未安装|未检测到|下载/);
   const english = renderHosts([], { hostsLoaded: true, hostsError: 'bridge unavailable' }, 'en-US');
   assert.ok(english.includes(EN_GLOBAL.hostStatusCheckFailed.replace('$error', 'bridge unavailable')));
+  assert.doesNotMatch(english, /接入本地开发工具|检测/);
+  const drawer = renderHosts([{ ...installedHosts[0], integration_state: 'MANAGED' }, installedHosts[1]],
+    { hostsLoaded: true }, 'en-US');
+  assert.doesNotMatch(drawer, /接入其他工具|待命就绪|检测/);
 });
 
 test('dispatch table uses captured identity, handles missing fields and masks accounts', () => {
