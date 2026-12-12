@@ -240,47 +240,31 @@ func AccountSupportsModel(acc model.AccountInfo, snap *model.AccountQuotaSnapsho
 }
 
 func passStage1ProviderMatch(acc model.AccountInfo, snap *model.AccountQuotaSnapshot, modelID string) bool {
-	family := ResolveModelFamily(modelID)
-
-	if family == "gemini" {
-		if acc.GeminiStatus == model.ProviderStatusRestricted {
+	if ResolveModelFamily(modelID) != "claude" {
+		return acc.GeminiStatus != model.ProviderStatusRestricted
+	}
+	if acc.ClaudeStatus == model.ProviderStatusRestricted {
+		return false
+	}
+	// 具体模型由快照证据判断，仅模型族查询沿用旧标签与套餐限制。
+	if model.NormalizeModelID(modelID) != "claude" {
+		return true
+	}
+	for _, tag := range acc.Tags {
+		if strings.EqualFold(tag, "jio") {
 			return false
 		}
 	}
-
-	if family == "claude" {
-		if acc.ClaudeStatus == model.ProviderStatusRestricted {
-			return false
-		}
-		// Concrete requests use exact model evidence, not legacy tier/tag inference.
-		if model.NormalizeModelID(modelID) != "claude" {
-			return true
-		}
-		for _, tag := range acc.Tags {
-			if strings.EqualFold(tag, "jio") {
-				return false
-			}
-		}
-		if snap != nil {
-			if snap.ProChannelTier == model.ProChannelPromoGemini {
-				return false
-			}
-			// 若账号配额组非空且完全没有任何 claude 组，则判定该账号无 Claude 权限
-			if len(snap.Groups) > 0 {
-				hasClaudeGroup := false
-				for _, g := range snap.Groups {
-					if strings.EqualFold(g.Family, "claude") {
-						hasClaudeGroup = true
-						break
-					}
-				}
-				if !hasClaudeGroup {
-					return false
-				}
-			}
-		}
+	if snap == nil {
+		return true
 	}
-	return true
+	if snap.ProChannelTier == model.ProChannelPromoGemini {
+		return false
+	}
+	// 非空配额组必须明确包含 Claude。
+	return len(snap.Groups) == 0 || slices.ContainsFunc(snap.Groups, func(group model.QuotaGroup) bool {
+		return strings.EqualFold(group.Family, "claude")
+	})
 }
 
 func passStage2Credential(acc model.AccountInfo, snap *model.AccountQuotaSnapshot) bool {
