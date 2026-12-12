@@ -2,23 +2,25 @@ package model
 
 import (
 	"fmt"
+	"maps"
+	"strings"
 	"testing"
 )
 
-func TestCustomRuntimeModelAllocatorReclaimsOrphanBeforeLowRangeAndOnExhaustion(t *testing.T) {
-	t.Run("reclaims oldest high orphan slot before spilling below 800", func(t *testing.T) {
+func TestCustomRuntimeModelAllocatorProtectsIssuedSlots(t *testing.T) {
+	t.Run("uses free low slots before any retired high slot", func(t *testing.T) {
 		cfg := AppConfig{
-			Providers: []Provider{{ID: "p-alive", Enabled: true}},
+			Providers:               []Provider{{ID: "p-alive", Enabled: true}},
 			CustomRuntimeModelSlots: make(map[string]CustomRuntimeModelSlot),
 		}
-		// 占满整个高位段 [800, 1650]：默认全部属于现存 Provider（不可回收）
+		// 占满整个高位段 [800, 1650]。
 		for i := 800; i <= 1650; i++ {
 			cfg.CustomRuntimeModelSlots[fmt.Sprintf("MODEL_PLACEHOLDER_M%d", i)] = CustomRuntimeModelSlot{
 				ProviderConfigID: "p-alive",
 				ProviderModelID:  fmt.Sprintf("alive-%d", i),
 			}
 		}
-		// 放置两个已删除 Provider 的高位孤儿槽，RetiredAt 较旧的应优先被回收
+		// 删除时间不同的两个历史槽位都要保留。
 		cfg.CustomRuntimeModelSlots["MODEL_PLACEHOLDER_M920"] = CustomRuntimeModelSlot{
 			ProviderConfigID: "p-deleted", ProviderModelID: "old-2", Retired: true, RetiredAt: 200,
 		}
@@ -26,7 +28,7 @@ func TestCustomRuntimeModelAllocatorReclaimsOrphanBeforeLowRangeAndOnExhaustion(
 			ProviderConfigID: "p-deleted", ProviderModelID: "old-1", Retired: true, RetiredAt: 100,
 		}
 
-		a := NewCustomRuntimeModelAllocator(&cfg)
+		a := NewCustomRuntimeModelAllocator(&cfg, map[string]bool{"models/MODEL_PLACEHOLDER_M799": true})
 		binding := ProviderModelBinding{BindingID: "b-new", ProviderConfigID: "p-alive", ProviderModelID: "new-model"}
 		variant := ModelRouteVariant{VariantID: "v-new", BindingID: &binding.BindingID, Kind: ModelVariantDirect}
 
@@ -34,15 +36,20 @@ func TestCustomRuntimeModelAllocatorReclaimsOrphanBeforeLowRangeAndOnExhaustion(
 		if err != nil {
 			t.Fatalf("Assign failed: %v", err)
 		}
-		if got != "MODEL_PLACEHOLDER_M910" {
-			t.Fatalf("Assign = %q, want oldest high orphan MODEL_PLACEHOLDER_M910 (must not spill < 800)", got)
+		if got != "MODEL_PLACEHOLDER_M798" {
+			t.Fatalf("Assign = %q, want first free low slot M798", got)
 		}
 		if slot := a.Slots[got]; slot.Retired || slot.ProviderConfigID != "p-alive" || slot.ProviderModelID != "new-model" {
-			t.Fatalf("reclaimed slot ownership not updated: %+v", slot)
+			t.Fatalf("unexpected new slot ownership: %+v", slot)
+		}
+		for id, old := range cfg.CustomRuntimeModelSlots {
+			if a.Slots[id] != old {
+				t.Fatalf("slot %s changed from %+v to %+v", id, old, a.Slots[id])
+			}
 		}
 	})
 
-	t.Run("reclaims oldest unreferenced retired slot as last resort without touching official or active", func(t *testing.T) {
+	t.Run("exhaustion preserves all slots and still allows the same owner", func(t *testing.T) {
 		cfg := AppConfig{
 			Providers: []Provider{{ID: "p-alive", Enabled: true}},
 			ProviderModelBindings: []ProviderModelBinding{
@@ -62,7 +69,7 @@ func TestCustomRuntimeModelAllocatorReclaimsOrphanBeforeLowRangeAndOnExhaustion(
 				RetiredAt:        int64(1000 + i),
 			}
 		}
-		// M801 为活跃变体；M800 为官方冲突槽（虽然 RetiredAt 最小，但不可回收）；M802 为最旧可回收 Retired 槽
+		// M801 为活跃变体，M800 与官方冲突，M802 是其余槽位中最早退役的。
 		cfg.CustomRuntimeModelSlots["MODEL_PLACEHOLDER_M801"] = CustomRuntimeModelSlot{
 			ProviderConfigID: "p-alive", ProviderModelID: "active-m", Retired: false,
 		}
@@ -78,12 +85,14 @@ func TestCustomRuntimeModelAllocatorReclaimsOrphanBeforeLowRangeAndOnExhaustion(
 		binding := ProviderModelBinding{BindingID: "b-new", ProviderConfigID: "p-alive", ProviderModelID: "brand-new"}
 		variant := ModelRouteVariant{VariantID: "v-new", BindingID: &binding.BindingID, Kind: ModelVariantDirect}
 
-		got, err := a.Assign(binding, variant, "")
-		if err != nil {
-			t.Fatalf("Assign failed despite reclaimable retired slots: %v", err)
+		if got, err := a.Assign(binding, variant, ""); got != "" || err == nil || !strings.Contains(err.Error(), "槽位已耗尽") {
+			t.Fatalf("Assign = %q, %v, want exhaustion", got, err)
 		}
-		if got != "MODEL_PLACEHOLDER_M802" {
-			t.Fatalf("Assign = %q, want oldest unreferenced retired slot MODEL_PLACEHOLDER_M802", got)
+		if !maps.Equal(a.Slots, cfg.CustomRuntimeModelSlots) {
+			t.Fatal("exhaustion changed slot ownership or retirement history")
+		}
+		if got, err := a.Assign(cfg.ProviderModelBindings[0], cfg.ModelRouteVariants[0], ""); err != nil || got != "MODEL_PLACEHOLDER_M801" {
+			t.Fatalf("same owner got %q, %v, want M801", got, err)
 		}
 	})
 

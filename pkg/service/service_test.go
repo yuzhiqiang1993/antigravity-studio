@@ -1198,7 +1198,7 @@ func TestResolveLocalCandidateHostCanonicalDisplayNames(t *testing.T) {
 	}
 }
 
-func TestDeleteProviderRetiresSlotsAndAllowsReclaimWhenFull(t *testing.T) {
+func TestDeleteProviderRetiresSlotsWithoutCrossOwnerReuse(t *testing.T) {
 	paths := store.NewAppDataPaths(t.TempDir())
 	configStore, err := store.NewConfigStore(paths)
 	if err != nil {
@@ -1229,13 +1229,13 @@ func TestDeleteProviderRetiresSlotsAndAllowsReclaimWhenFull(t *testing.T) {
 		t.Fatalf("retired slot did not persist across restart: %+v", got)
 	}
 
-	// 填满其余 1599 个现存 Provider 的槽位，仅剩该已删 Provider 的孤儿槽可回收，验证不死锁且能成功落盘。
+	// 只留 M799 未发放，旧供应商的高位槽是唯一退役槽。
 	other := model.Provider{ID: "prov-alive", Protocol: model.ProtocolOpenAIChatCompletions, Enabled: true}
 	if err := configStore.Update(func(cfg *model.AppConfig) error {
 		cfg.Providers = []model.Provider{other}
 		for i := 51; i <= 1650; i++ {
 			id := fmt.Sprintf("MODEL_PLACEHOLDER_M%d", i)
-			if id == slot {
+			if id == slot || i == 799 {
 				continue
 			}
 			cfg.CustomRuntimeModelSlots[id] = model.CustomRuntimeModelSlot{
@@ -1249,13 +1249,24 @@ func TestDeleteProviderRetiresSlotsAndAllowsReclaimWhenFull(t *testing.T) {
 	}
 	newBinding := model.ProviderModelBinding{BindingID: "b-new", ProviderModelID: "brand-new", Enabled: true}
 	if err := svc.SaveProviderWithBindings(other, []model.ProviderModelBinding{newBinding}); err != nil {
-		t.Fatalf("SaveProviderWithBindings deadlocked instead of reclaiming deleted provider slot: %v", err)
+		t.Fatalf("SaveProviderWithBindings should use free low slot: %v", err)
 	}
 	committed := svc.GetConfig()
-	if got := committed.ModelRouteVariants[0].RuntimeModelID; got != slot {
-		t.Fatalf("reclaimed slot = %q, want %q", got, slot)
+	if route, ok := byok.ResolveBYOKRouteWithIntent(committed, "MODEL_PLACEHOLDER_M799", false); !ok || route.ProviderModelID != newBinding.ProviderModelID {
+		t.Fatalf("expected new model on M799, got %+v", route)
 	}
-	if owner := committed.CustomRuntimeModelSlots[slot]; owner.Retired || owner.ProviderConfigID != other.ID || owner.ProviderModelID != newBinding.ProviderModelID {
-		t.Fatalf("reclaimed slot ownership not persisted: %+v", owner)
+	if owner := committed.CustomRuntimeModelSlots[slot]; owner != retiredSlot {
+		t.Fatalf("deleted provider slot changed: %+v, want %+v", owner, retiredSlot)
+	}
+	if route, ok := byok.ResolveBYOKRouteWithIntent(committed, slot, false); ok {
+		t.Fatalf("retired slot %q unexpectedly routed to %+v", slot, route)
+	}
+
+	extra := model.ProviderModelBinding{BindingID: "b-extra", ProviderModelID: "extra-model", Enabled: true}
+	if err := svc.SaveProviderWithBindings(other, []model.ProviderModelBinding{newBinding, extra}); err == nil || !strings.Contains(err.Error(), "槽位已耗尽") {
+		t.Fatalf("expected exhaustion error on full pool, got %v", err)
+	}
+	if !reflect.DeepEqual(svc.GetConfig(), committed) {
+		t.Fatal("exhausted SaveProviderWithBindings modified committed config")
 	}
 }

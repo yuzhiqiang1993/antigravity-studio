@@ -22,8 +22,7 @@ const (
 	customRuntimeIDMaxSlot        = 1650
 )
 
-// CustomRuntimeModelSlot 保存运行期 ID 的逻辑归属。停用的槽位优先保留，避免旧会话误转，
-// 仅在槽位紧张或耗尽时按最旧优先回收孤儿或已退役槽位。
+// CustomRuntimeModelSlot 保存运行期 ID 的逻辑归属。旧会话只携带 ID，槽位退役后仍保留原归属。
 type CustomRuntimeModelSlot struct {
 	ProviderConfigID string         `json:"provider_config_id"`
 	ProviderModelID  string         `json:"provider_model_id"`
@@ -53,14 +52,11 @@ func (s CustomRuntimeModelSlot) SameOwner(other CustomRuntimeModelSlot) bool {
 
 // CustomRuntimeModelAllocator 使用同一份槽位归属执行旧配置迁移和服务商模型同步。
 type CustomRuntimeModelAllocator struct {
-	Slots           map[string]CustomRuntimeModelSlot
-	occupied        map[string]bool
-	official        map[string]bool
-	activeProviders map[string]bool
-	activeSlotIDs   map[string]bool
-	available       map[runtimeSlotOwnerKey]string
-	legacy          map[string]string
-	assigned        map[string]bool
+	Slots     map[string]CustomRuntimeModelSlot
+	occupied  map[string]bool
+	available map[runtimeSlotOwnerKey]string
+	legacy    map[string]string
+	assigned  map[string]bool
 }
 
 // NewCustomRuntimeModelAllocator 复制历史归属，并从存量变体回填可识别的槽位。
@@ -72,14 +68,11 @@ func NewCustomRuntimeModelAllocator(cfg *AppConfig, officialOccupiedOpt ...map[s
 	activeSlotIDs, activeOwners := collectActiveVariantSlots(cfg.ModelRouteVariants, bindings, official)
 
 	a := &CustomRuntimeModelAllocator{
-		Slots:           maps.Clone(cfg.CustomRuntimeModelSlots),
-		occupied:        NormalizeModelIDSet(official),
-		official:        official,
-		activeProviders: activeProviders,
-		activeSlotIDs:   activeSlotIDs,
-		available:       make(map[runtimeSlotOwnerKey]string),
-		legacy:          make(map[string]string),
-		assigned:        make(map[string]bool),
+		Slots:     maps.Clone(cfg.CustomRuntimeModelSlots),
+		occupied:  maps.Clone(official),
+		available: make(map[runtimeSlotOwnerKey]string),
+		legacy:    make(map[string]string),
+		assigned:  make(map[string]bool),
 	}
 	if a.Slots == nil {
 		a.Slots = make(map[string]CustomRuntimeModelSlot)
@@ -146,7 +139,7 @@ func NewCustomRuntimeModelAllocator(cfg *AppConfig, officialOccupiedOpt ...map[s
 	return a
 }
 
-// Assign 优先恢复同一逻辑变体的可用槽位；新分配优先跳过历史槽位，仅在即将溢出官方区或耗尽时回收最旧孤儿/退役槽。
+// Assign 优先恢复同一逻辑变体的可用槽位，新变体只能使用未发放的槽位。
 func (a *CustomRuntimeModelAllocator) Assign(binding ProviderModelBinding, variant ModelRouteVariant, seed string) (string, error) {
 	owner := runtimeSlotOwner(binding, variant)
 	id := a.legacy[variant.VariantID]
@@ -160,7 +153,7 @@ func (a *CustomRuntimeModelAllocator) Assign(binding ProviderModelBinding, varia
 		a.assigned[id] = true
 		return id, nil
 	}
-	id, err := a.allocateFreshOrReclaim(seed)
+	id, err := a.allocateFresh(seed)
 	if err != nil {
 		return "", err
 	}
@@ -169,13 +162,11 @@ func (a *CustomRuntimeModelAllocator) Assign(binding ProviderModelBinding, varia
 	if owner.ProviderConfigID != "" {
 		a.Slots[id] = owner
 		a.available[owner.ownerKey()] = id
-	} else {
-		delete(a.Slots, id)
 	}
 	return id, nil
 }
 
-func (a *CustomRuntimeModelAllocator) allocateFreshOrReclaim(seed string) (string, error) {
+func (a *CustomRuntimeModelAllocator) allocateFresh(seed string) (string, error) {
 	if seed != "" {
 		if candidate := hashedRuntimeModelID(seed); !a.occupied[candidate] {
 			return candidate, nil
@@ -184,66 +175,11 @@ func (a *CustomRuntimeModelAllocator) allocateFreshOrReclaim(seed string) (strin
 	if candidate, ok := firstUnoccupiedSlot(a.occupied, [][2]int{
 		{customRuntimeIDPreferredEnd - 1, customRuntimeIDPreferredStart},
 		{customRuntimeIDMaxSlot, customRuntimeIDPreferredEnd},
-	}); ok {
-		return candidate, nil
-	}
-	// 高位段已满、即将溢出到 < 800 低位官方区之前，优先回收高位已删除 Provider 的孤儿槽。
-	if candidate, ok := a.reclaimSlot(true, false); ok {
-		return candidate, nil
-	}
-	if candidate, ok := firstUnoccupiedSlot(a.occupied, [][2]int{
 		{customRuntimeIDPreferredStart - 1, customRuntimeIDMinSlot},
 	}); ok {
 		return candidate, nil
 	}
-	// 全量 1600 槽已占满：先回收最旧的孤儿槽，再作为最后防线回收最旧的未引用 Retired 槽位。
-	if candidate, ok := a.reclaimSlot(false, false); ok {
-		return candidate, nil
-	}
-	if candidate, ok := a.reclaimSlot(false, true); ok {
-		return candidate, nil
-	}
-	return "", fmt.Errorf("自定义模型 Runtime Model ID 槽位已耗尽")
-}
-
-func (a *CustomRuntimeModelAllocator) reclaimSlot(highOnly bool, allowAnyRetired bool) (string, bool) {
-	bestID := ""
-	bestRank := 0
-	bestSlotNum := 0
-	var bestRetiredAt int64
-	for id, slot := range a.Slots {
-		if a.official[id] || a.assigned[id] || a.activeSlotIDs[id] {
-			continue
-		}
-		slotNum, ok := parsePlaceholderSlot(id)
-		if !ok || !isValidPlaceholderSlot(slotNum) {
-			continue
-		}
-		if highOnly && !isHighSlot(slotNum) {
-			continue
-		}
-		isOrphan := slot.ProviderConfigID != "" && !a.activeProviders[slot.ProviderConfigID]
-		if !isOrphan && (!allowAnyRetired || !slot.Retired) {
-			continue
-		}
-		rank := slotRangeRank(slotNum)
-		if bestID == "" ||
-			slot.RetiredAt < bestRetiredAt ||
-			(slot.RetiredAt == bestRetiredAt && (rank < bestRank || (rank == bestRank && slotNum > bestSlotNum))) {
-			bestID = id
-			bestRetiredAt = slot.RetiredAt
-			bestRank = rank
-			bestSlotNum = slotNum
-		}
-	}
-	if bestID == "" {
-		return "", false
-	}
-	old := a.Slots[bestID]
-	if !old.Retired && a.available[old.ownerKey()] == bestID {
-		delete(a.available, old.ownerKey())
-	}
-	return bestID, true
+	return "", fmt.Errorf("自定义模型运行期槽位已耗尽。请减少本次新增的模型或推理档位。为保护旧会话，删除已有模型不会释放槽位")
 }
 
 func collectActiveProviderIDs(cfg *AppConfig) map[string]bool {
@@ -285,56 +221,15 @@ func collectActiveVariantSlots(
 	return slotIDs, owners
 }
 
-func slotRangeRank(slot int) int {
-	switch {
-	case slot >= customRuntimeIDPreferredStart && slot < customRuntimeIDPreferredEnd:
-		return 0
-	case slot >= customRuntimeIDPreferredEnd && slot <= customRuntimeIDMaxSlot:
-		return 1
-	default:
-		return 2
-	}
-}
-
-// MergeProtectedCustomRuntimeSlots 在保留历史槽位防误删的前提下，放行合法退役与面向活跃变体的槽位回收。
+// MergeProtectedCustomRuntimeSlots 保留已发放槽位的归属，只允许同一归属退役或补全退役时间。
 func MergeProtectedCustomRuntimeSlots(existing map[string]CustomRuntimeModelSlot, cfg *AppConfig) map[string]CustomRuntimeModelSlot {
-	slots := make(map[string]CustomRuntimeModelSlot, len(cfg.CustomRuntimeModelSlots)+len(existing))
+	slots := make(map[string]CustomRuntimeModelSlot, max(len(cfg.CustomRuntimeModelSlots), len(existing)))
 	maps.Copy(slots, cfg.CustomRuntimeModelSlots)
-	if len(existing) == 0 {
-		return slots
-	}
-	bindings := runtimeSlotBindings(cfg.ProviderModelBindings)
-	activeOwners := make(map[string]CustomRuntimeModelSlot, len(cfg.ModelRouteVariants))
-	for _, v := range cfg.ModelRouteVariants {
-		if v.Kind == ModelVariantTiered {
-			continue
-		}
-		id := NormalizeModelID(v.RuntimeModelID)
-		if id == "" {
-			continue
-		}
-		if owner := runtimeSlotOwner(bindings[variantBindingID(v)], v); owner.ProviderConfigID != "" {
-			activeOwners[id] = owner
-		}
-	}
 	for id, old := range existing {
-		next, exists := slots[id]
-		if !exists {
-			slots[id] = old
-			continue
-		}
-		if next.SameOwner(old) {
-			if old.Retired && !next.Retired {
-				slots[id] = old
-			} else if old.Retired && next.Retired && old.RetiredAt > 0 && next.RetiredAt == 0 {
-				next.RetiredAt = old.RetiredAt
-				slots[id] = next
-			}
-			continue
-		}
-		if !next.Retired && next.ProviderConfigID != "" {
-			if owner, ok := activeOwners[id]; ok && next.SameOwner(owner) {
-				continue
+		if next := slots[id]; next.Retired && next.SameOwner(old) {
+			old.Retired = true
+			if old.RetiredAt == 0 {
+				old.RetiredAt = next.RetiredAt
 			}
 		}
 		slots[id] = old

@@ -636,10 +636,7 @@ export interface CustomModelCheckpointRetryConfig {
   include_error_feedback: boolean;
 }
 
-/**
- * CustomRuntimeModelSlot 保存运行期 ID 的逻辑归属。停用的槽位优先保留，避免旧会话误转，
- * 仅在槽位紧张或耗尽时按最旧优先回收孤儿或已退役槽位。
- */
+/** CustomRuntimeModelSlot 保存运行期 ID 的逻辑归属。旧会话只携带 ID，槽位退役后仍保留原归属。 */
 export interface CustomRuntimeModelSlot {
   provider_config_id: string;
   provider_model_id: string;
