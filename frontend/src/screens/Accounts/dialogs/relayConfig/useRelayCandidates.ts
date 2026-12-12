@@ -16,34 +16,6 @@ import {
   type RelayDialogDraftAction,
 } from './relayDraft';
 
-function useRelayHosts({ accounts, activeHostEmails, ideActiveEmail, appCliActiveEmail }: AccountPoolRelayConfigDialogProps) {
-  const confirmedHostAccountIDs = useMemo(() => {
-    const emails = new Set(
-      (activeHostEmails ?? [ideActiveEmail, appCliActiveEmail])
-        .map((email) => String(email || '').trim().toLowerCase())
-        .filter(Boolean)
-    );
-    return new Set(
-      accounts
-        .filter((account) => emails.has(String(account.profile?.email || '').toLowerCase()))
-        .map((account) => account.id)
-    );
-  }, [accounts, activeHostEmails, ideActiveEmail, appCliActiveEmail]);
-
-  const hostAccountIDs = useMemo(() => {
-    if (confirmedHostAccountIDs.size > 0 || activeHostEmails !== undefined) {
-      return confirmedHostAccountIDs;
-    }
-    const ids = new Set<string>();
-    const active = accounts.find((account) => account.is_active);
-    if (active) ids.add(active.id);
-    return ids;
-  }, [accounts, activeHostEmails, confirmedHostAccountIDs]);
-
-  // 单宿主保护仅认已确认的运行态宿主，绝不回退过期的 is_active 主账号。
-  return { hostAccountIDs, relayDisableHostIDs: confirmedHostAccountIDs };
-}
-
 function useCandidateFilter(props: AccountPoolRelayConfigDialogProps) {
   const { accounts, quotas } = props;
   const [searchQuery, setSearchQuery] = useState('');
@@ -90,7 +62,7 @@ export function useRelayCandidates(props: AccountPoolRelayConfigDialogProps, dra
   const { excludedIDs, enabled } = draft;
   const filter = useCandidateFilter(props);
   const { candidates, filteredCandidates } = filter;
-  const { hostAccountIDs, relayDisableHostIDs } = useRelayHosts(props);
+  const { relayHostAccountIDs } = props;
   const previewMatchesDraft = relayPreviewMatchesDraft(draft, props.config, props.configRevision, accounts);
   const hasClaudeAccounts = useMemo(
     () => accounts.some((account) => isClaudeEligibleAccount(account, quotas[account.id])),
@@ -100,7 +72,7 @@ export function useRelayCandidates(props: AccountPoolRelayConfigDialogProps, dra
     quotas,
     schedulingGroup: previewMatchesDraft ? previewGroup : undefined,
     excludedIDs,
-    servingIDs: hostAccountIDs,
+    servingIDs: relayHostAccountIDs,
     topRelayAccountIDs: topRelayAccounts.map((account) => account.id),
   };
   const orderedCandidateIDs = relayCandidateIDsInPriority(candidates, relayContext);
@@ -138,7 +110,7 @@ export function useRelayCandidates(props: AccountPoolRelayConfigDialogProps, dra
     });
   };
 
-  const relayDisableReason = resolveRelayPoolDisableReason(accounts, quotas, excludedIDs, relayDisableHostIDs);
+  const relayDisableReason = resolveRelayPoolDisableReason(accounts, quotas, excludedIDs, relayHostAccountIDs);
   return {
     relayDisableReason,
     pool: { ...filter, relayContext, primaryStandbyID, hasClaudeAccounts, visibleSelection,

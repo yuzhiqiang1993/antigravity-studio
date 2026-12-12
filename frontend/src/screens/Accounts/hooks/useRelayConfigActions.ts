@@ -102,35 +102,13 @@ function useRelayQuickHandlers(
 }
 
 export function useRelayConfigActions(props: UseRelayConfigActionsOptions) {
-  const relaySettingsSnapshotState = useRelaySettingsSnapshot(props.accounts);
-  const { configRevision, relayConfig, excludedAccountSet } = relaySettingsSnapshotState;
+  const snapshot = useRelaySettingsSnapshot(props.accounts);
+  const membership = useRelayMembership(props, snapshot);
+  const preview = useRelayPreview(props, snapshot, props.showRelayConfigModal ? membership.dashboardHostAccount?.id : undefined);
+  const persistence = useRelayPersistence(props, snapshot.configRevision);
+  const quickHandlers = useRelayQuickHandlers(props, snapshot.relayConfig, membership.relayDisableReason, persistence.handleQuickRelaySave);
 
-  const relayMembershipState = useRelayMembership(props, relaySettingsSnapshotState);
-  const { relayDisableReason, poolAccountCount, dashboardHostAccount } = relayMembershipState;
-
-  const relayPreviewState = useRelayPreview(
-    props,
-    relaySettingsSnapshotState,
-    props.showRelayConfigModal ? relayMembershipState : { ...relayMembershipState, dashboardHostAccount: null },
-  );
-  const { relayPreviewGroup, setRelayPreviewGroup, topRelayAccounts } = relayPreviewState;
-
-  const persistence = useRelayPersistence(props, configRevision);
-  const quickHandlers = useRelayQuickHandlers(props, relayConfig, relayDisableReason, persistence.handleQuickRelaySave);
-
-  return {
-    configRevision,
-    relayConfig,
-    excludedAccountSet,
-    poolAccountCount,
-    relayDisableReason,
-    dashboardHostAccount,
-    relayPreviewGroup,
-    setRelayPreviewGroup,
-    topRelayAccounts,
-    ...persistence,
-    ...quickHandlers,
-  };
+  return { ...snapshot, ...membership, ...preview, ...persistence, ...quickHandlers };
 }
 
 type UseRelayConfigActionsOptions = {
@@ -194,13 +172,13 @@ function useRelayMembership(
     () => accounts.find((account) => account.is_active) ?? accounts[0] ?? null,
     [accounts]
   );
-  return { dashboardHostAccount, relayDisableReason, poolAccountCount };
+  return { dashboardHostAccount, relayHostAccountIDs, relayDisableReason, poolAccountCount };
 }
 
 function useRelayPreview(
   { modelTab, accounts, quotas }: UseRelayConfigActionsOptions,
   { configRevision, relayConfig }: ReturnType<typeof useRelaySettingsSnapshot>,
-  { dashboardHostAccount }: { dashboardHostAccount: AccountInfo | null }
+  hostAccountID: string | undefined,
 ) {
   const [relayPreviewGroup, setRelayPreviewGroup] = useState<SchedulingGroup>(modelTabFamilyKey(modelTab));
   const [relayPreview, setRelayPreview] = useState<{
@@ -218,14 +196,14 @@ function useRelayPreview(
   }, [modelTab]);
 
   useEffect(() => {
-    if (!relayConfig.enabled || !dashboardHostAccount || configRevision === null) {
+    if (!relayConfig.enabled || !hostAccountID || configRevision === null) {
       setRelayPreview(null);
       return;
     }
     let cancelled = false;
     setRelayPreview(null);
     StudioApi.getTopRelayBackupAccounts(
-      dashboardHostAccount.id,
+      hostAccountID,
       relayPreviewGroup
     )
       .then((accounts) => {
@@ -239,7 +217,7 @@ function useRelayPreview(
     };
   }, [
     accounts,
-    dashboardHostAccount?.id,
+    hostAccountID,
     relayPreviewGroup,
     configRevision,
     quotas,
