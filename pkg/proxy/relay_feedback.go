@@ -88,9 +88,9 @@ func inspectRelayResponse(resp *http.Response) relayResponseInspection {
 	if resp.Body == nil || resp.StatusCode < 400 {
 		return relayResponseInspection{RetryAfterMs: headerRetryAfterMs}
 	}
-	if resp.StatusCode == 499 {
+	if resp.StatusCode == model.StatusClientClosedRequest {
 		return relayResponseInspection{
-			FailureKind:  "client_cancelled",
+			FailureKind:  model.RelayFailureClientCancelled,
 			RetryAfterMs: headerRetryAfterMs,
 		}
 	}
@@ -114,11 +114,11 @@ func inspectRelayResponse(resp *http.Response) relayResponseInspection {
 		}
 	} else if (resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusForbidden) &&
 		network.HasLocationUnsupportedPhrase(raw) {
-		res.FailureKind = "location_unsupported"
+		res.FailureKind = model.RelayFailureLocationUnsupported
 		res.RawBody = strings.TrimSpace(raw)
 	}
 	if model.IsAccountSuspendedMessage(raw) {
-		res.FailureKind = "account_unavailable"
+		res.FailureKind = model.RelayFailureAccountUnavailable
 		res.stopRetry = true
 	}
 	if resp.StatusCode == http.StatusForbidden {
@@ -127,10 +127,10 @@ func inspectRelayResponse(resp *http.Response) relayResponseInspection {
 	if (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusUnauthorized) && hasAccessDenial(raw) {
 		res.stopRetry = true
 	}
-	if res.FailureKind == "location_unsupported" {
+	if res.FailureKind == model.RelayFailureLocationUnsupported {
 		res.stopRetry = false
 	}
-	if res.FailureKind == "account_unavailable" {
+	if res.FailureKind == model.RelayFailureAccountUnavailable {
 		res.stopRetry = true
 	}
 	return res
@@ -171,15 +171,15 @@ func classifyRelayError(status int, payload officialErrorPayload, headerRetryAft
 		case "ACCOUNT_DISABLED", "ACCOUNT_BANNED", "CREDENTIALS_REVOKED",
 			"TOS_VIOLATION", "PROJECT_SUSPENDED", "CONSUMER_SUSPENDED",
 			"SERVICE_DISABLED", "BILLING_DISABLED", "USER_PROJECT_DENIED":
-			result.FailureKind = "account_unavailable"
+			result.FailureKind = model.RelayFailureAccountUnavailable
 			return result
 		case "ACCESS_TOKEN_SCOPE_INSUFFICIENT":
 			// 令牌缺少当前接口权限不代表账号被封禁，终止本次请求但不触发封号式切号或整号标红。
-			result.FailureKind = "insufficient_scope"
+			result.FailureKind = model.RelayFailureInsufficientScope
 			result.stopRetry = true
 			return result
 		case "UNSUPPORTED_LOCATION", "USER_LOCATION_NOT_SUPPORTED", "LOCATION_NOT_SUPPORTED":
-			result.FailureKind = "location_unsupported"
+			result.FailureKind = model.RelayFailureLocationUnsupported
 			return result
 		}
 	}
@@ -191,14 +191,14 @@ func classifyRelayError(status int, payload officialErrorPayload, headerRetryAft
 
 	if (status == http.StatusBadRequest || status == http.StatusForbidden) &&
 		!model.IsAccountSuspendedMessage(lowerMsg) && network.HasLocationUnsupportedPhrase(lowerMsg) {
-		result.FailureKind = "location_unsupported"
+		result.FailureKind = model.RelayFailureLocationUnsupported
 		return result
 	}
 
 	// 上下文超限识别（显式排除网络/流超时，防止误拦截正常故障转移）
 	if isContextOverflowStatus(status) && !isTimeoutExclusion(lowerMsg, errorCode, errorStatus) {
 		if matchesContextOverflow(lowerMsg, errorCode, errorType) {
-			result.FailureKind = "context_overflow"
+			result.FailureKind = model.RelayFailureContextOverflow
 			result.ContextLimit = extractContextLimitTokens(payload.Error.Message)
 			return result
 		}
@@ -212,14 +212,14 @@ func classifyRelayError(status int, payload officialErrorPayload, headerRetryAft
 		for _, detail := range payload.Error.Details {
 			switch strings.ToUpper(detail.Reason) {
 			case "MODEL_CAPACITY_EXCEEDED", "OVERLOADED":
-				result.FailureKind = "server_overloaded"
+				result.FailureKind = model.RelayFailureServerOverloaded
 				return result
 			}
 		}
 		if errorCode == "overloaded_error" || errorCode == "model_capacity_exceeded" ||
 			errorType == "overloaded_error" || errorType == "model_capacity_exceeded" ||
 			matchesServerOverloadedMessage(lowerMsg) {
-			result.FailureKind = "server_overloaded"
+			result.FailureKind = model.RelayFailureServerOverloaded
 			return result
 		}
 	}
@@ -243,7 +243,7 @@ func classifyExplicitErrorMessage(status int, lowerMsg string) (string, bool) {
 			"tos_violation",
 		} {
 			if strings.Contains(lowerMsg, explicit) {
-				return "account_unavailable", true
+				return model.RelayFailureAccountUnavailable, true
 			}
 		}
 	}
@@ -259,7 +259,7 @@ func classifyExplicitErrorMessage(status int, lowerMsg string) (string, bool) {
 			"unsupported model",
 		} {
 			if strings.Contains(lowerMsg, explicit) {
-				return "model_unsupported", true
+				return model.RelayFailureModelUnsupported, true
 			}
 		}
 	}
@@ -410,7 +410,7 @@ func matchesServerOverloadedMessage(lowerMsg string) bool {
 func inspectUnparsedError(status int, headerRetryAfterMs int64) relayResponseInspection {
 	if status == 429 && headerRetryAfterMs > 0 {
 		return relayResponseInspection{
-			FailureKind:  "rate_limited",
+			FailureKind:  model.RelayFailureRateLimited,
 			RetryAfterMs: headerRetryAfterMs,
 		}
 	}
@@ -421,12 +421,12 @@ func classifyRateLimit(result relayResponseInspection, payload officialErrorPayl
 	for _, detail := range payload.Error.Details {
 		switch strings.ToUpper(detail.Reason) {
 		case "QUOTA_EXHAUSTED", "WEEKLY_QUOTA_EXHAUSTED":
-			result.FailureKind = "quota_exhausted"
+			result.FailureKind = model.RelayFailureQuotaExhausted
 			return result
 		}
 	}
 	if errorCode == "insufficient_quota" || errorType == "insufficient_quota" {
-		result.FailureKind = "quota_exhausted"
+		result.FailureKind = model.RelayFailureQuotaExhausted
 		return result
 	}
 	for _, explicit := range []string{
@@ -442,7 +442,7 @@ func classifyRateLimit(result relayResponseInspection, payload officialErrorPayl
 		"quota has been exhausted",
 	} {
 		if strings.Contains(lowerMsg, explicit) {
-			result.FailureKind = "quota_exhausted"
+			result.FailureKind = model.RelayFailureQuotaExhausted
 			return result
 		}
 	}
@@ -450,34 +450,34 @@ func classifyRateLimit(result relayResponseInspection, payload officialErrorPayl
 	for _, detail := range payload.Error.Details {
 		switch strings.ToUpper(detail.Reason) {
 		case "MODEL_CAPACITY_EXCEEDED":
-			result.FailureKind = "server_overloaded"
+			result.FailureKind = model.RelayFailureServerOverloaded
 			return result
 		}
 	}
 	if errorCode == "overloaded_error" || errorType == "overloaded_error" || matchesServerOverloadedMessage(lowerMsg) {
-		result.FailureKind = "server_overloaded"
+		result.FailureKind = model.RelayFailureServerOverloaded
 		return result
 	}
 
 	for _, detail := range payload.Error.Details {
 		switch strings.ToUpper(detail.Reason) {
 		case "RATE_LIMIT_EXCEEDED", "TOO_MANY_REQUESTS":
-			result.FailureKind = "rate_limited"
+			result.FailureKind = model.RelayFailureRateLimited
 			return result
 		}
 	}
 	switch errorCode {
-	case "rate_limit_exceeded", "too_many_requests", "rate_limited":
-		result.FailureKind = "rate_limited"
+	case "rate_limit_exceeded", "too_many_requests", model.RelayFailureRateLimited:
+		result.FailureKind = model.RelayFailureRateLimited
 		return result
 	}
 	switch errorType {
 	case "rate_limit_error", "rate_limit_exceeded", "tokens_limit_exceeded":
-		result.FailureKind = "rate_limited"
+		result.FailureKind = model.RelayFailureRateLimited
 		return result
 	}
 	if result.RetryAfterMs > 0 || matchesRateLimitMessage(lowerMsg) {
-		result.FailureKind = "rate_limited"
+		result.FailureKind = model.RelayFailureRateLimited
 		return result
 	}
 	return result
