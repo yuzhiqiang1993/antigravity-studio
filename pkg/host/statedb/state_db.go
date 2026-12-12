@@ -17,6 +17,13 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+const (
+	userStatusKey      = "antigravityUnifiedStateSync.userStatus"
+	oauthTokenKey      = "antigravityUnifiedStateSync.oauthToken"
+	userStatusSentinel = "userStatusSentinelKey"
+	oauthTokenSentinel = "oauthTokenInfoSentinelKey"
+)
+
 // SQLiteStateDbInjector 宿主 state.vscdb SQLite 状态注入器。
 type SQLiteStateDbInjector struct {
 	codec *ProtobufCodec
@@ -154,7 +161,6 @@ func (s *SQLiteStateDbInjector) injectOAuthCredentials(ctx context.Context, db *
 		idToken = *tokens.IDToken
 	}
 
-	// 1. 生成 OAuth 二进制并封装 Topic
 	// Antigravity IDE 的 OAuthTokenInfo.expiry 是 google.protobuf.Timestamp（秒级），
 	// 而 Studio 账号库统一使用毫秒；此处必须归一化，否则 IDE 会把毫秒当成秒，
 	// 误判 Token 数千年后才过期而永不刷新，最终在 AccessToken 到期后掉登录。
@@ -165,15 +171,16 @@ func (s *SQLiteStateDbInjector) injectOAuthCredentials(ctx context.Context, db *
 		idToken,
 		false,
 	)
-	oauthTopic := s.codec.CreateUnifiedStateEntry("oauthTokenInfoSentinelKey", oauthPayload)
 
-	// 2. 生成 UserStatus 二进制并封装 Topic
-	// name 留空时由 CreateMinimalUserStatus 回退为邮箱。
-	userStatusPayload := s.codec.CreateMinimalUserStatus(email, "")
-	userStatusTopic := s.codec.CreateUnifiedStateEntry("userStatusSentinelKey", userStatusPayload)
-
-	// 3. 只更新当前版本的原生 USS 键，不增写历史别名。
-	entries := stateDbCredentialEntries(oauthTopic, userStatusTopic)
+	// 先处理用户资料，确保旧状态可解析后再更新令牌。两项都在提交前回读。
+	entries := []struct {
+		key, sentinel string
+		payload       []byte
+		expected      string
+	}{
+		{key: userStatusKey, sentinel: userStatusSentinel, payload: s.codec.CreateMinimalUserStatus(email, "")},
+		{key: oauthTokenKey, sentinel: oauthTokenSentinel, payload: oauthPayload},
+	}
 
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -190,52 +197,39 @@ func (s *SQLiteStateDbInjector) injectOAuthCredentials(ctx context.Context, db *
 	}
 	defer stmt.Close()
 
-	var previousStatus string
-	statusErr := tx.QueryRowContext(ctx, "SELECT value FROM ItemTable WHERE key = ?", "antigravityUnifiedStateSync.userStatus").Scan(&previousStatus)
-	if statusErr != nil && !errors.Is(statusErr, sql.ErrNoRows) {
-		return fmt.Errorf("读取原生账号状态失败: %w", statusErr)
-	}
-	keepStatus := false
-	if previousStatus != "" {
-		profile, err := s.parseProfileFromUserStatusRaw(previousStatus)
-		if err != nil {
-			return fmt.Errorf("无法安全更新原生账号状态: %w", err)
-		}
-		keepStatus = profile != nil && strings.EqualFold(profile.Email, email)
-	}
-	for k, v := range entries {
-		if k == "antigravityUnifiedStateSync.userStatus" && keepStatus {
-			entries[k] = previousStatus
-			continue
-		}
+	for i := range entries {
+		entry := &entries[i]
 		var previous string
-		readErr := tx.QueryRowContext(ctx, "SELECT value FROM ItemTable WHERE key = ?", k).Scan(&previous)
+		readErr := tx.QueryRowContext(ctx, "SELECT value FROM ItemTable WHERE key = ?", entry.key).Scan(&previous)
 		if readErr != nil && !errors.Is(readErr, sql.ErrNoRows) {
 			return fmt.Errorf("读取原生状态失败: %w", readErr)
 		}
-		if previous != "" {
-			sentinel, payload := "oauthTokenInfoSentinelKey", oauthPayload
-			if k == "antigravityUnifiedStateSync.userStatus" {
-				sentinel, payload = "userStatusSentinelKey", userStatusPayload
-			}
-			v, err = s.replaceUnifiedEntry(previous, sentinel, payload)
+		if entry.key == userStatusKey && previous != "" {
+			profile, err := s.parseProfileFromUserStatusRaw(previous)
 			if err != nil {
-				return fmt.Errorf("无法安全更新原生状态: %w", err)
+				return fmt.Errorf("无法安全更新原生账号状态: %w", err)
+			}
+			if profile != nil && strings.EqualFold(profile.Email, email) {
+				entry.expected = previous
+				continue
 			}
 		}
-		entries[k] = v
-		if _, err := stmt.ExecContext(ctx, k, v); err != nil {
-			return fmt.Errorf("failed to insert key %s: %w", k, err)
+		entry.expected, err = s.replaceUnifiedEntry(previous, entry.sentinel, entry.payload)
+		if err != nil {
+			return fmt.Errorf("无法安全更新原生状态: %w", err)
+		}
+		if _, err := stmt.ExecContext(ctx, entry.key, entry.expected); err != nil {
+			return fmt.Errorf("failed to insert key %s: %w", entry.key, err)
 		}
 	}
 
-	for key, expected := range entries {
+	for _, entry := range entries {
 		var actual string
-		if err := tx.QueryRowContext(ctx, "SELECT value FROM ItemTable WHERE key = ?", key).Scan(&actual); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT value FROM ItemTable WHERE key = ?", entry.key).Scan(&actual); err != nil {
 			return fmt.Errorf("原生认证回读失败: %w", err)
 		}
-		if actual != expected {
-			return fmt.Errorf("原生认证回读校验失败: %s", key)
+		if actual != entry.expected {
+			return fmt.Errorf("原生认证回读校验失败: %s", entry.key)
 		}
 	}
 
@@ -243,10 +237,14 @@ func (s *SQLiteStateDbInjector) injectOAuthCredentials(ctx context.Context, db *
 }
 
 func (s *SQLiteStateDbInjector) replaceUnifiedEntry(raw, sentinel string, payload []byte) (string, error) {
+	if raw == "" {
+		return s.codec.CreateUnifiedStateEntry(sentinel, payload), nil
+	}
 	data, err := base64.StdEncoding.DecodeString(raw)
 	if err != nil {
 		return "", err
 	}
+	base64Payload := base64.StdEncoding.EncodeToString(payload)
 	found := false
 	updated, err := rewriteProtoBytes(data, 1, func(entry []byte) ([]byte, error) {
 		fields, err := s.codec.ReadFields(entry)
@@ -270,15 +268,15 @@ func (s *SQLiteStateDbInjector) replaceUnifiedEntry(raw, sentinel string, payloa
 			valueFound := false
 			updatedRow, err := rewriteProtoBytes(row, 1, func([]byte) ([]byte, error) {
 				valueFound = true
-				return []byte(base64.StdEncoding.EncodeToString(payload)), nil
+				return []byte(base64Payload), nil
 			})
 			if err == nil && !valueFound {
-				updatedRow = append(updatedRow, s.codec.EncodeStringField(1, base64.StdEncoding.EncodeToString(payload))...)
+				updatedRow = append(updatedRow, s.codec.EncodeStringField(1, base64Payload)...)
 			}
 			return updatedRow, err
 		})
 		if err == nil && !rowFound {
-			row := s.codec.EncodeStringField(1, base64.StdEncoding.EncodeToString(payload))
+			row := s.codec.EncodeStringField(1, base64Payload)
 			updatedEntry = append(updatedEntry, s.codec.EncodeLengthDelimited(2, row)...)
 		}
 		return updatedEntry, err
@@ -287,18 +285,9 @@ func (s *SQLiteStateDbInjector) replaceUnifiedEntry(raw, sentinel string, payloa
 		return "", err
 	}
 	if !found {
-		entry, _ := base64.StdEncoding.DecodeString(s.codec.CreateUnifiedStateEntry(sentinel, payload))
-		updated = append(updated, entry...)
+		updated = append(updated, s.codec.encodeUnifiedStateEntry(sentinel, base64Payload)...)
 	}
 	return base64.StdEncoding.EncodeToString(updated), nil
-}
-
-// 注入与快照共用当前版本的键集合。
-func stateDbCredentialEntries(oauthTopic, userStatusTopic string) map[string]string {
-	return map[string]string{
-		"antigravityUnifiedStateSync.oauthToken": oauthTopic,
-		"antigravityUnifiedStateSync.userStatus": userStatusTopic,
-	}
 }
 
 func openExistingStateDb(path, mode string) (*sql.DB, error) {
@@ -334,7 +323,7 @@ func (s *SQLiteStateDbInjector) ReadProfile(ctx context.Context, dbPath string) 
 	defer db.Close()
 
 	var rawValue string
-	row := db.QueryRowContext(ctx, "SELECT value FROM ItemTable WHERE key = ? LIMIT 1;", "antigravityUnifiedStateSync.userStatus")
+	row := db.QueryRowContext(ctx, "SELECT value FROM ItemTable WHERE key = ? LIMIT 1;", userStatusKey)
 	err = row.Scan(&rawValue)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -383,7 +372,7 @@ func (s *SQLiteStateDbInjector) ReadVsCodeExtensionEmail(ctx context.Context, db
 
 func (s *SQLiteStateDbInjector) parseProfileFromUserStatusRaw(raw string) (*model.AccountProfile, error) {
 	var matched *model.AccountProfile
-	if err := s.codec.forEachUnifiedEntryPayload(raw, "userStatusSentinelKey", func(l4Fields []ProtoField) bool {
+	if err := s.codec.forEachUnifiedEntryPayload(raw, userStatusSentinel, func(l4Fields []ProtoField) bool {
 		profile := &model.AccountProfile{Tier: model.TierPro}
 		for _, f4 := range l4Fields {
 			switch f4.FieldNumber {
@@ -432,13 +421,13 @@ func (s *SQLiteStateDbInjector) readOAuthTokensRaw(ctx context.Context, dbPath s
 	defer db.Close()
 
 	var rawValue string
-	row := db.QueryRowContext(ctx, "SELECT value FROM ItemTable WHERE key = ? LIMIT 1;", "antigravityUnifiedStateSync.oauthToken")
+	row := db.QueryRowContext(ctx, "SELECT value FROM ItemTable WHERE key = ? LIMIT 1;", oauthTokenKey)
 	if err := row.Scan(&rawValue); err != nil {
 		return nil, 0, err
 	}
 
 	var matched *model.OAuthTokens
-	if err := s.codec.forEachUnifiedEntryPayload(rawValue, "oauthTokenInfoSentinelKey", func(l4Fields []ProtoField) bool {
+	if err := s.codec.forEachUnifiedEntryPayload(rawValue, oauthTokenSentinel, func(l4Fields []ProtoField) bool {
 		tokens := &model.OAuthTokens{TokenType: "Bearer"}
 		for _, f4 := range l4Fields {
 			switch f4.FieldNumber {

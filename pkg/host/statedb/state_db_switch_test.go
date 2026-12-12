@@ -112,18 +112,25 @@ func TestStateDbReadProfileMissingAndInvalidRecords(t *testing.T) {
 }
 
 func TestNativeStateSyncPreservesUnrelatedEntriesAndSameAccountStatus(t *testing.T) {
-	for _, existingOnly := range []bool{false, true} {
-		name := "injector"
-		if existingOnly {
-			name = "switch existing DB"
-		}
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		existingOnly bool
+		missingToken bool
+	}{
+		{"injector", false, false},
+		{"switch existing DB", true, false},
+		{"append missing token entry", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "state.vscdb")
 			db := openSwitchTestDatabase(t, path)
 			execSwitchTestSQL(t, db, "CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)")
 			codec := &ProtobufCodec{}
 			otherTopic, _ := base64.StdEncoding.DecodeString(codec.CreateUnifiedStateEntry("other-entry", []byte("keep-other-account-metadata")))
 			oauth, _ := base64.StdEncoding.DecodeString(codec.CreateUnifiedStateEntry("oauthTokenInfoSentinelKey", codec.CreateOAuthInfo("old", "old", 1, "", false)))
+			if tc.missingToken {
+				oauth = nil
+			}
 			oauth = append(oauth, otherTopic...)
 			// Fixed-width unknown fields must survive byte-for-byte as well.
 			unknown := append(codec.EncodeTag(33, 5), []byte{1, 2, 3, 4}...)
@@ -133,13 +140,17 @@ func TestNativeStateSyncPreservesUnrelatedEntriesAndSameAccountStatus(t *testing
 			execSwitchTestSQL(t, db, "INSERT INTO ItemTable VALUES (?, ?)", "antigravityUnifiedStateSync.userStatus", status)
 			tokens := model.OAuthTokens{AccessToken: "new", RefreshToken: "new"}
 			var injectErr error
-			if existingOnly {
+			if tc.existingOnly {
 				injectErr = NewSQLiteStateDbInjector().InjectExistingOAuthCredentials(context.Background(), path, tokens, "same@example.com")
 			} else {
 				injectErr = NewSQLiteStateDbInjector().InjectOAuthCredentials(context.Background(), path, tokens, "same@example.com")
 			}
 			if injectErr != nil {
 				t.Fatal(injectErr)
+			}
+			got, err := NewSQLiteStateDbInjector().ReadOAuthTokens(t.Context(), path)
+			if err != nil || got == nil || got.AccessToken != tokens.AccessToken || got.RefreshToken != tokens.RefreshToken {
+				t.Fatal("native sync did not persist the expected credentials")
 			}
 			rows := readSwitchTestRows(t, db)
 			if rows["antigravityUnifiedStateSync.userStatus"] != status {
@@ -154,6 +165,10 @@ func TestNativeStateSyncPreservesUnrelatedEntriesAndSameAccountStatus(t *testing
 			}
 		})
 	}
+}
+
+func stateDbCredentialEntries(oauthTopic, userStatusTopic string) map[string]string {
+	return map[string]string{oauthTokenKey: oauthTopic, userStatusKey: userStatusTopic}
 }
 
 // 仅供回滚场景构造历史凭据快照，生产写入由 injectOAuthCredentials 的事务保证原子性。
