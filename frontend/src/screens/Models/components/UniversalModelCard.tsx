@@ -23,13 +23,15 @@ import {
   StudioMenuDivider,
 } from '../../../components/ui/StudioMenu';
 import { useTranslation } from '../../../i18n';
+import { usePrivacyStore } from '../../../stores/usePrivacyStore';
+import { maskTextEmails } from '../../../utils/privacy';
 import type { ModelTestStatus, UniversalModelCardUiState } from '../../../domain/model/types';
 
 export interface UniversalModelCardProps {
   state: UniversalModelCardUiState;
   /** 测试状态（由卡片状态携带，单独传入便于外部订阅） */
   testStatus?: ModelTestStatus | null;
-  toolTest?: Omit<ToolCallTestControlProps, 'modelName'> | null;
+  toolTest?: Omit<ToolCallTestControlProps, 'modelName' | 'isPrivacyMode'> | null;
   className?: string;
 }
 
@@ -92,6 +94,7 @@ export function useModelCardState(props: UniversalModelCardProps) {
   const { state, testStatus } = props;
 
   const { s } = useTranslation();
+  const isPrivacyMode = usePrivacyStore((store) => store.isPrivacyMode);
   const [menuOpen, setMenuOpen] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
 
@@ -116,7 +119,9 @@ export function useModelCardState(props: UniversalModelCardProps) {
   })();
 
   return {
-    s, menuOpen, setMenuOpen, isHovered, setIsHovered, effectiveTestStatus, isTesting,
+    s, isPrivacyMode, menuOpen, setMenuOpen, isHovered, setIsHovered, effectiveTestStatus, isTesting,
+    title: maskTextEmails(state.title, isPrivacyMode),
+    subtitle: maskTextEmails(state.subtitle ?? '', isPrivacyMode),
     hasConnectivitySlot, hasMoreActions, contextLabel, borderColor,
   };
 }
@@ -231,7 +236,7 @@ function renderAvailabilityBadge(
 
 function renderCardHeader(props: UniversalModelCardProps, card: ReturnType<typeof useModelCardState>) {
   const { state } = props;
-  const { s } = card;
+  const { s, title, subtitle } = card;
 
   return (
     <div className="flex items-start justify-between gap-3">
@@ -240,18 +245,18 @@ function renderCardHeader(props: UniversalModelCardProps, card: ReturnType<typeo
 
         <div className="flex min-w-0 flex-col gap-0.5">
           <div className="flex min-w-0 items-center gap-1.5">
-            <span className="min-w-0 truncate text-[15px] font-semibold leading-snug" title={state.title}>
-              {state.title}
+            <span className="min-w-0 truncate text-[15px] font-semibold leading-snug" title={title}>
+              {title}
             </span>
             {renderAvailabilityBadge(state.availabilityState, s)}
           </div>
-          {state.subtitle && state.subtitle !== state.title && (
+          {subtitle && subtitle !== title && (
             <span
               className="truncate font-mono text-xs leading-snug"
               style={{ color: 'var(--studio-text-tertiary, #475569)' }}
-              title={state.subtitle}
+              title={subtitle}
             >
-              {state.subtitle}
+              {subtitle}
             </span>
           )}
         </div>
@@ -434,7 +439,7 @@ function renderCardFooter(props: UniversalModelCardProps, card: ReturnType<typeo
             >
               {s.modelsTools}
             </span>
-            <ToolCallTestControl modelName={state.title} {...props.toolTest} />
+            <ToolCallTestControl modelName={card.title} isPrivacyMode={card.isPrivacyMode} {...props.toolTest} />
           </div>
         )}
       </div>

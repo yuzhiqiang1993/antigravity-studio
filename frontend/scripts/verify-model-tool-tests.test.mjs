@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
-import { afterEach, test } from 'bun:test';
+import { afterEach, spyOn, test } from 'bun:test';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { CustomProviderView } from '../src/screens/Models/components/CustomProviderView';
-import { resolveFailureDiagnosis } from '../src/screens/Models/dialogs/ModelTestFailureDetailDialog';
+import { ModelTestFailureDetailDialog, resolveFailureDiagnosis } from '../src/screens/Models/dialogs/ModelTestFailureDetailDialog';
+import { CatalogModelRowCard } from '../src/screens/Models/dialogs/CatalogModelRowCard';
+import * as tooltip from '../src/components/ui/StudioTooltip';
+import * as backdrop from '../src/components/ui/StudioModalBackdrop';
+import { usePrivacyStore } from '../src/stores/usePrivacyStore';
 import { EN_DICT, ZH_DICT } from '../src/i18n';
 import { useNotificationStore } from '../src/stores/useNotificationStore';
 import { useModelConnectionTests } from '../src/screens/Models/hooks/useModelConnectionTests';
@@ -20,6 +24,7 @@ afterEach(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = originalAct;
   globalThis.mygo = originalRuntime;
   useNotificationStore.getState().reset();
+  usePrivacyStore.setState(usePrivacyStore.getInitialState());
 });
 
 const provider = {
@@ -174,6 +179,73 @@ test('卡片收口为单一工具测试入口、按模型能力过滤且顶部�
   const failureHtml = ui.renderCards([target]);
   assert.ok(failureHtml.includes(ZH_DICT.modelsToolTestFailureDetails));
   assert.ok(failureHtml.includes(ZH_DICT.modelsRetryToolTestTooltip));
+});
+
+test('工具、普通和批量测试在请求返回时按最新隐私开关发送通知', async () => {
+  const ui = await mount();
+  const error = 'Denied demo@example.invalid';
+  const checkNotice = () => {
+    const { notice, dismissNotice } = useNotificationStore.getState();
+    assert.equal(notice.kind, 'ERROR');
+    assert.ok(notice.message.includes('Denied dem***@example.invalid'));
+    assert.ok(!notice.message.includes('demo@example.invalid'));
+    dismissNotice();
+  };
+  await ui.probe(target);
+  await ui.testConnection(target);
+  usePrivacyStore.setState({ isPrivacyMode: true });
+  await act(() => ui.calls[0].resolve({ ...missingTool, message: error }));
+  checkNotice();
+  await act(() => ui.calls[1].resolve({ status: 'error', error }));
+  checkNotice();
+  await ui.testProvider();
+  await act(() => ui.calls[2].reject(new Error(error)));
+  checkNotice();
+  await ui.probe(target);
+  usePrivacyStore.setState({ isPrivacyMode: false });
+  await act(() => ui.calls[3].reject(new Error(error)));
+  assert.ok(useNotificationStore.getState().notice.message.includes(error));
+});
+
+test('切换隐私开关时已有错误的提示、详情和编辑器内联提示同步脱敏', async () => {
+  const ui = await mount();
+  const email = 'demo@example.invalid';
+  const model = { ...target, display_name: `model ${email}` };
+  await ui.testConnection(model);
+  await ui.probe(model);
+  await act(() => {
+    ui.calls[0].reject(new Error(`conn ${email}`));
+    ui.calls[1].resolve({ status: 'error', error: `tool ${email}` });
+  });
+  const connection = ui.detail;
+  await ui.open(model, ui.status());
+  // 静态渲染从 Zustand 初始快照取值，直接渲染浮层内容以检查实际文案。
+  const snapshot = usePrivacyStore.getInitialState();
+  const original = snapshot.isPrivacyMode;
+  const tip = spyOn(tooltip, 'StudioTooltip').mockImplementation(({ text, children }) => React.createElement('span', { title: text }, children));
+  const modal = spyOn(backdrop, 'StudioModalBackdrop').mockImplementation(({ children }) => children);
+  try {
+    for (const isPrivacyMode of [true, false]) {
+      snapshot.isPrivacyMode = isPrivacyMode;
+      const shown = isPrivacyMode ? 'dem***@example.invalid' : email;
+      const cards = ui.renderCards([model]);
+      assert.ok(cards.includes(`异常模型：model ${shown}`));
+      const row = renderToStaticMarkup(React.createElement(CatalogModelRowCard, {
+        config: { id: 'a', name: 'A', testErrorMessage: `inline ${email}` },
+      }));
+      assert.ok(row.includes(`inline ${shown}`));
+      for (const [label, detail] of [['conn', connection], ['tool', ui.detail]]) {
+        const dialog = renderToStaticMarkup(React.createElement(ModelTestFailureDetailDialog, detail));
+        assert.ok(cards.includes(`title="${label} ${shown}`));
+        assert.ok(dialog.includes(`${label} ${shown}`));
+        if (isPrivacyMode) assert.ok(!(cards + dialog + row).includes(email));
+      }
+    }
+  } finally {
+    snapshot.isPrivacyMode = original;
+    tip.mockRestore();
+    modal.mockRestore();
+  }
 });
 
 test('普通连通性测试防重入、配置变化自动失效且与工具测试互不覆盖', async () => {

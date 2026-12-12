@@ -10,6 +10,7 @@ import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { useTranslation, type I18nDictionary } from '../../../i18n';
 import type { ModelTestStatus, UniversalModelCardUiState } from '../../../domain/model/types';
 import { formatDuration } from '../../../utils/format';
+import { maskTextEmails } from '../../../utils/privacy';
 import { fillTemplate } from '../../../domain/model/providerUtils';
 
 interface ConnectivityCardProps {
@@ -18,12 +19,14 @@ interface ConnectivityCardProps {
 
 interface ConnectivityCardState {
   s: I18nDictionary;
+  isPrivacyMode: boolean;
   effectiveTestStatus: ModelTestStatus | null;
   hasConnectivitySlot: boolean;
 }
 
 export interface ToolCallTestControlProps {
   modelName: string;
+  isPrivacyMode: boolean;
   status?: ModelTestStatus | null;
   onTest: () => void;
   onOpenFailure?: () => void;
@@ -35,11 +38,11 @@ function renderToolCallFailure(
   onTest: () => void,
   onOpenFailure: (() => void) | undefined,
   s: I18nDictionary,
+  isPrivacyMode: boolean,
 ) {
   const primaryAction = onOpenFailure ?? onTest;
-  const tooltip = onOpenFailure
-    ? fillTemplate(s.modelsTestClickForDetails, { error: status.error || s.modelsToolTestFailed })
-    : status.error || s.modelsToolTestFailed;
+  const error = maskTextEmails(status.error || s.modelsToolTestFailed, isPrivacyMode);
+  const tooltip = onOpenFailure ? fillTemplate(s.modelsTestClickForDetails, { error }) : error;
   const label =
     status.statusCode && status.statusCode > 0 && (status.statusCode < 200 || status.statusCode >= 300)
       ? `${status.statusCode} ${s.modelsToolTestFailed}`
@@ -85,7 +88,7 @@ function renderToolCallFailure(
   );
 }
 
-export function ToolCallTestControl({ modelName, status, onTest, onOpenFailure }: ToolCallTestControlProps) {
+export function ToolCallTestControl({ modelName, status, onTest, onOpenFailure, isPrivacyMode }: ToolCallTestControlProps) {
   const { s } = useTranslation();
 
   switch (status?.status) {
@@ -139,7 +142,7 @@ export function ToolCallTestControl({ modelName, status, onTest, onOpenFailure }
       );
     }
     case 'ERROR':
-      return renderToolCallFailure(modelName, status, onTest, onOpenFailure, s);
+      return renderToolCallFailure(modelName, status, onTest, onOpenFailure, s, isPrivacyMode);
     default:
       return (
         <StudioTooltip text={s.modelsTestTools} position="above">
@@ -159,18 +162,15 @@ export function ToolCallTestControl({ modelName, status, onTest, onOpenFailure }
 
 function renderFailedConnection(props: ConnectivityCardProps, card: ConnectivityCardState) {
   const { state } = props;
-  const { s, effectiveTestStatus } = card;
+  const { s, effectiveTestStatus, isPrivacyMode } = card;
 
   if (!effectiveTestStatus) return null;
   const statusCode = effectiveTestStatus.statusCode;
   const errorLabel =
     statusCode && statusCode > 0 ? `${statusCode} ${s.providerTestFailed}` : s.modelsTestFailed;
   const primaryAction = state.onOpenTestFailure ?? state.onTest ?? null;
-  const primaryTooltip = state.onOpenTestFailure
-    ? fillTemplate(s.modelsTestClickForDetails, {
-        error: effectiveTestStatus.error ?? s.modelsTestFailed,
-      })
-    : effectiveTestStatus.error ?? s.modelsTestFailed;
+  const error = maskTextEmails(effectiveTestStatus.error ?? s.modelsTestFailed, isPrivacyMode);
+  const primaryTooltip = state.onOpenTestFailure ? fillTemplate(s.modelsTestClickForDetails, { error }) : error;
   const showSplitRetry = Boolean(state.onOpenTestFailure && state.onTest);
 
   return (
