@@ -213,31 +213,6 @@ export function normalizeAlignedInputMimeTypes(
   return Array.from(aligned);
 }
 
-/** 全量编辑按选择替换；单模型编辑只替换目标，兄弟绑定原样交给后端同步以保留路由和策略。 */
-export function resolveProviderBindingsForSave(
-  providerId: string,
-  submittedBindings: ProviderModelBinding[],
-  currentBindings: ProviderModelBinding[],
-  editingSingleModel: ProviderModelBinding | null,
-): ProviderModelBinding[] {
-  if (!editingSingleModel) return submittedBindings;
-
-  const providerBindings = currentBindings.filter((binding) => binding.provider_config_id === providerId);
-  const updated = submittedBindings.find((binding) =>
-    binding.binding_id === editingSingleModel.binding_id &&
-    binding.provider_config_id === providerId &&
-    binding.provider_model_id === editingSingleModel.provider_model_id,
-  );
-  if (editingSingleModel.provider_config_id !== providerId || !updated ||
-    !providerBindings.some((binding) => binding.binding_id === editingSingleModel.binding_id)) {
-    throw new Error('待编辑模型不存在或编辑结果不匹配，请关闭编辑器后重试');
-  }
-
-  return providerBindings.map((binding) =>
-    binding.binding_id === editingSingleModel.binding_id ? updated : binding,
-  );
-}
-
 /** 编辑器配置项 → 最终绑定。 */
 export function buildFinalProviderModelBindings(
   fetchedModelConfigs: CatalogModelConfig[],
