@@ -149,15 +149,6 @@ type byokVariantRecord struct {
 	groupDisplayName string
 }
 
-func buildLocalCatalogEntriesWithGroups(
-	cfg *model.AppConfig,
-	officialIcons map[string]catalogIconDetails,
-	cliGateway bool,
-	officialOccupiedOpt ...map[string]bool,
-) ([]map[string]any, []byokModelGroup) {
-	return buildLocalCatalogEntriesForContainer(cfg, nil, officialIcons, cliGateway, officialOccupiedOpt...)
-}
-
 func buildLocalCatalogEntriesForContainer(
 	cfg *model.AppConfig,
 	container map[string]any,

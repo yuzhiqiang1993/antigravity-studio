@@ -296,7 +296,7 @@ func TestSynchronizeGPTFastPreservesOrdinaryRoutes(t *testing.T) {
 		both[2].DisplayName != "Sol Fast (HIGH)" || both[2].RuntimeModelID == original[0].RuntimeModelID {
 		t.Fatalf("unexpected Fast routes: %+v", both)
 	}
-	_, groups := buildLocalCatalogEntriesWithGroups(&cfg, nil, false)
+	_, groups := buildLocalCatalogEntriesForContainer(&cfg, nil, nil, false)
 	if len(groups) != 2 || groups[0].DisplayName != "Sol" || groups[1].DisplayName != "Sol Fast" ||
 		groups[1].GroupKey != groups[0].GroupKey+"-fast" || !reflect.DeepEqual(groups[1].Levels, groups[0].Levels) {
 		t.Fatalf("unexpected picker groups: %+v", groups)
