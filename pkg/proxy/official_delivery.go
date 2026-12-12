@@ -44,6 +44,24 @@ func (p *officialPipeline) writeNoUpstreamResponse() {
 	p.abortBeforeDelivery(statusCode, msg, errorSource)
 }
 
+// terminalActivity 只填充请求本身的字段。预检拒绝尚无上游账号，重试与用量由实际执行路径补充。
+func (p *officialPipeline) terminalActivity(reqID string, statusCode int, durationMs int64) terminalActivityParams {
+	return terminalActivityParams{
+		ReqID:            reqID,
+		Request:          p.r,
+		Path:             p.cleanPath,
+		BodyBytes:        p.bodyBytes,
+		Start:            p.start,
+		DurationMs:       durationMs,
+		Session:          p.sess,
+		ModelID:          p.modelID,
+		HostAccountEmail: p.dCtx.HostAccountEmail,
+		IsOfficial:       true,
+		Attribution:      p.attribution,
+		StatusCode:       statusCode,
+	}
+}
+
 func (p *officialPipeline) abortBeforeDelivery(statusCode int, msg, errorSource string) {
 	if p.r.Context().Err() != nil {
 		statusCode, msg, errorSource = model.StatusClientClosedRequest, "客户端取消了请求", model.ErrorSourceRequestCancelled
@@ -181,39 +199,27 @@ func (p *officialPipeline) settleDelivery(statusCode int, responseBody *response
 			loggedStrategy = p.routingStrategy
 		}
 		requestSucceeded := statusCode >= 200 && statusCode < 400 && !p.responseFailed && p.responseErr == nil && p.r.Context().Err() == nil
-		s.activityRecorder().RecordTerminal(terminalActivityParams{
-			ReqID:               p.reqID,
-			Request:             p.r,
-			Path:                p.cleanPath,
-			BodyBytes:           p.bodyBytes,
-			Start:               p.start,
-			DurationMs:          duration,
-			Session:             p.sess,
-			ModelID:             p.modelID,
-			PricingModelID:      p.modelID,
-			AccountID:           p.accountID,
-			AccountEmail:        p.accountEmail,
-			HostAccountEmail:    p.dCtx.HostAccountEmail,
-			IsOfficial:          true,
-			IsRelayed:           p.isRelayed,
-			RoutingStrategy:     loggedStrategy,
-			Attribution:         p.attribution,
-			StatusCode:          statusCode,
-			Metrics:             p.metrics,
-			UsageComplete:       p.upstreamAttempts == 1 && p.responseErr == nil && statusCode < 400 && p.r.Context().Err() == nil,
-			RequestSucceeded:    requestSucceeded,
-			RecordedTTFT:        recordedTTFT,
-			RetryCount:          max(0, p.upstreamAttempts-1),
-			ContextWeights:      p.contextWeights,
-			ContextProfile:      s.ResolveModelContextProfile(p.attribution.UpstreamModelID, p.attribution.RuntimeModelID, p.attribution.ResponseModelID, p.attribution.RequestedModelID, p.modelID),
-			ErrorMessage:        errMsg,
-			ErrorSource:         errSrc,
-			ResponseErrorSource: responseErrorSource,
-			ResponseErrorMsg:    responseErrorMessage,
-			FailureKind:         terminalFailureKind,
-			ContextLimitTokens:  p.lastInspection.ContextLimit,
-			RetryAfterMs:        p.lastInspection.RetryAfterMs,
-		})
+		params := p.terminalActivity(p.reqID, statusCode, duration)
+		params.PricingModelID = p.modelID
+		params.AccountID = p.accountID
+		params.AccountEmail = p.accountEmail
+		params.IsRelayed = p.isRelayed
+		params.RoutingStrategy = loggedStrategy
+		params.Metrics = p.metrics
+		params.UsageComplete = p.upstreamAttempts == 1 && p.responseErr == nil && statusCode < 400 && p.r.Context().Err() == nil
+		params.RequestSucceeded = requestSucceeded
+		params.RecordedTTFT = recordedTTFT
+		params.RetryCount = max(0, p.upstreamAttempts-1)
+		params.ContextWeights = p.contextWeights
+		params.ContextProfile = s.ResolveModelContextProfile(p.attribution.UpstreamModelID, p.attribution.RuntimeModelID, p.attribution.ResponseModelID, p.attribution.RequestedModelID, p.modelID)
+		params.ErrorMessage = errMsg
+		params.ErrorSource = errSrc
+		params.ResponseErrorSource = responseErrorSource
+		params.ResponseErrorMsg = responseErrorMessage
+		params.FailureKind = terminalFailureKind
+		params.ContextLimitTokens = p.lastInspection.ContextLimit
+		params.RetryAfterMs = p.lastInspection.RetryAfterMs
+		s.activityRecorder().RecordTerminal(params)
 	}
 
 	p.finalAttempt.Complete(&model.RelayResult{

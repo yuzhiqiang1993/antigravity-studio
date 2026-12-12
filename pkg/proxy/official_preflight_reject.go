@@ -54,24 +54,11 @@ func (p *officialPipeline) handlePreflightRejected() {
 		s.inFlightRegistry.FailSession(preReqID, model.PhaseFailed)
 	}
 
-	recorder.RecordFailure(terminalActivityParams{
-		ReqID:            preReqID,
-		Request:          p.r,
-		Path:             p.cleanPath,
-		BodyBytes:        p.bodyBytes,
-		Start:            p.start,
-		DurationMs:       time.Since(p.start).Milliseconds(),
-		Session:          p.sess,
-		ModelID:          p.modelID,
-		HostAccountEmail: p.dCtx.HostAccountEmail,
-		IsOfficial:       true,
-		IsRelayed:        false,
-		RoutingStrategy:  p.routingStrategy,
-		Attribution:      p.attribution,
-		StatusCode:       statusCode,
-		ErrorMessage:     errorMessage,
-		ErrorSource:      errorSource,
-	})
+	params := p.terminalActivity(preReqID, statusCode, time.Since(p.start).Milliseconds())
+	params.RoutingStrategy = p.routingStrategy
+	params.ErrorMessage = errorMessage
+	params.ErrorSource = errorSource
+	recorder.RecordFailure(params)
 	recorder.EmitTopologyEnd(preReqID, p.modelID, time.Since(p.start).Milliseconds())
 }
 
