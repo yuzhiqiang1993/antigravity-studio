@@ -4,7 +4,7 @@ import { useTranslation } from '../../../i18n';
 import { fillTemplate } from '../../../domain/model/providerUtils';
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { DialogDismissActions } from './DialogDismissActions';
-import { OptionalFieldBadge } from './VertexAuthSection';
+import { OptionalFieldBadge } from './ModelFormFields';
 import { StudioSwitch } from '../../../components/ui/StudioSwitch';
 import {
   customMapping,

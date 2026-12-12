@@ -10,16 +10,9 @@ import {
   protocolDescriptionKey,
 } from '../../../domain/model/providerUtils';
 import type { ProviderProtocol } from '../../../domain/model/types';
-import {
-  FieldLabel,
-  OptionalFieldBadge,
-  VertexAuthSection,
-  type GoogleCloudFieldsProps,
-  type VertexAuthMode,
-} from './VertexAuthSection';
+import { FieldLabel, OptionalFieldBadge } from './ModelFormFields';
+import { VertexAuthSection, type GoogleCloudFieldsProps } from './VertexAuthSection';
 import { ProviderAdvancedSection, type ProviderAdvancedFields } from './ProviderAdvancedSection';
-
-export type { GoogleCloudFieldsProps, VertexAuthMode };
 
 export interface ProviderConnectionStepProps extends ProviderAdvancedFields {
   name: string;
@@ -124,82 +117,71 @@ function ProviderEndpointFields(props: ProviderConnectionStepProps) {
   } = props;
 
   const { s } = useTranslation();
-  const isVertex = Boolean(gcp) && isVertexProvider(baseUrl, protocol);
+  const baseUrlField = (
+    <>
+      <FieldLabel text={s.providerBaseUrlLabel} required />
+      <StudioTextField
+        surface="card"
+        height={38}
+        fontSize={13.5}
+        value={baseUrl}
+        onValueChange={onBaseUrlChange}
+        placeholder={s.providerBaseUrlPlaceholder}
+        disabled={isFetching}
+        onBlur={() => onBaseUrlBlur(baseUrl)}
+        onEnter={onSubmit}
+      />
+    </>
+  );
+  const apiKeyField = (
+    <StudioTextField
+      surface="card"
+      height={38}
+      fontSize={13.5}
+      value={apiKey}
+      onValueChange={onApiKeyChange}
+      placeholder={s.providerApiKeyPlaceholder}
+      disabled={isFetching}
+      passwordToggle
+      onEnter={onSubmit}
+    />
+  );
+
+  if (gcp && isVertexProvider(baseUrl, protocol)) {
+    return (
+      <>
+        <div className="flex flex-col gap-1.5">{baseUrlField}</div>
+        <VertexAuthSection
+          gcp={gcp}
+          baseUrl={baseUrl}
+          apiKeyField={apiKeyField}
+          isFetching={isFetching}
+          onSubmit={onSubmit}
+        />
+      </>
+    );
+  }
+
   const hintColor = 'var(--studio-text-muted, #4B5B70)';
   return (
-    <>
-      {/* 行 2：非 Vertex 展示 Base URL + API Key；Vertex 单独占整行 Base URL 并把认证统一到下方区块 */}
-      {!isVertex ? (
-        <div className="flex flex-col gap-3.5 sm:flex-row">
-          <div className="flex flex-1 flex-col gap-1.5">
-            <FieldLabel text={s.providerBaseUrlLabel} required />
-            <StudioTextField
-              surface="card"
-              height={38}
-              fontSize={13.5}
-              value={baseUrl}
-              onValueChange={onBaseUrlChange}
-              placeholder={s.providerBaseUrlPlaceholder}
-              disabled={isFetching}
-              onBlur={() => onBaseUrlBlur(baseUrl)}
-              onEnter={onSubmit}
-            />
-            <span className="text-[11.5px]" style={{ color: hintColor }}>
-              {s.providerBaseUrlDesc}
-            </span>
-          </div>
-
-          <div className="flex flex-1 flex-col gap-1.5">
-            <div className="flex items-center gap-1.5">
-              <FieldLabel text={s.providerApiKeyLabel} />
-              <OptionalFieldBadge label={s.reasoningOptional} />
-            </div>
-            <StudioTextField
-              surface="card"
-              height={38}
-              fontSize={13.5}
-              value={apiKey}
-              onValueChange={onApiKeyChange}
-              placeholder={s.providerApiKeyPlaceholder}
-              disabled={isFetching}
-              passwordToggle
-              onEnter={onSubmit}
-            />
-            <span className="text-[11.5px]" style={{ color: hintColor }}>
-              {s.providerApiKeyDesc}
-            </span>
-          </div>
+    <div className="flex flex-col gap-3.5 sm:flex-row">
+      <div className="flex flex-1 flex-col gap-1.5">
+        {baseUrlField}
+        <span className="text-[11.5px]" style={{ color: hintColor }}>
+          {s.providerBaseUrlDesc}
+        </span>
+      </div>
+      <div className="flex flex-1 flex-col gap-1.5">
+        <div className="flex items-center gap-1.5">
+          <FieldLabel text={s.providerApiKeyLabel} />
+          <OptionalFieldBadge label={s.reasoningOptional} />
         </div>
-      ) : (
-        <>
-          <div className="flex flex-col gap-1.5">
-            <FieldLabel text={s.providerBaseUrlLabel} required />
-            <StudioTextField
-              surface="card"
-              height={38}
-              fontSize={13.5}
-              value={baseUrl}
-              onValueChange={onBaseUrlChange}
-              placeholder={s.providerBaseUrlPlaceholder}
-              disabled={isFetching}
-              onBlur={() => onBaseUrlBlur(baseUrl)}
-              onEnter={onSubmit}
-            />
-          </div>
-
-          {gcp && (
-            <VertexAuthSection
-              gcp={gcp}
-              baseUrl={baseUrl}
-              apiKey={apiKey}
-              onApiKeyChange={onApiKeyChange}
-              isFetching={isFetching}
-              onSubmit={onSubmit}
-            />
-          )}
-        </>
-      )}
-    </>
+        {apiKeyField}
+        <span className="text-[11.5px]" style={{ color: hintColor }}>
+          {s.providerApiKeyDesc}
+        </span>
+      </div>
+    </div>
   );
 }
 

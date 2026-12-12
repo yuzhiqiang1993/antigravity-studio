@@ -4,6 +4,7 @@ import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import { StudioTextField } from '../../../components/ui/StudioTextField';
 import { useTranslation } from '../../../i18n';
 import { vertexEndpointPreview } from '../../../domain/model/providerUtils';
+import { FieldLabel } from './ModelFormFields';
 
 export type VertexAuthMode = 'service_account' | 'api_key';
 
@@ -34,39 +35,10 @@ const VERTEX_LOCATION_PRESETS = [
   { value: 'asia-northeast1', recommended: false },
 ];
 
-export const FieldLabel: React.FC<{ text: string; required?: boolean }> = ({ text, required }) => (
-  <div className="flex items-center gap-1">
-    <span className="text-[13.5px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}>
-      {text}
-    </span>
-    {required && (
-      <span className="text-[13.5px] font-bold" style={{ color: 'var(--md-sys-color-error, #B91C1C)' }}>
-        *
-      </span>
-    )}
-  </div>
-);
-
-/** 字段标题旁的浅色选填标记。 */
-export function OptionalFieldBadge({ label }: { label: string }) {
-  return (
-    <span
-      className="rounded px-1.5 py-0.5 text-[10px] font-medium"
-      style={{
-        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-on-surface, #0F172A) 6%, transparent)',
-        color: 'var(--md-sys-color-on-surface-variant, #475569)',
-      }}
-    >
-      {label}
-    </span>
-  );
-}
-
-export interface VertexAuthSectionProps {
+interface VertexAuthSectionProps {
   gcp: GoogleCloudFieldsProps;
   baseUrl: string;
-  apiKey: string;
-  onApiKeyChange: (value: string) => void;
+  apiKeyField: React.ReactNode;
   isFetching: boolean;
   onSubmit?: () => void;
 }
@@ -178,6 +150,7 @@ function VertexProjectFields(props: VertexAuthSectionProps) {
   const { s } = useTranslation();
   const hintColor = 'var(--studio-text-muted, #4B5B70)';
   const activeLocation = (gcp.location ?? '').trim() || 'global';
+  const endpointPreview = vertexEndpointPreview(baseUrl, gcp.projectId, gcp.location);
   return (
     <>
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
@@ -245,10 +218,10 @@ function VertexProjectFields(props: VertexAuthSectionProps) {
         </span>
         <code
           className="min-w-0 truncate text-[11.5px] font-mono"
-          title={vertexEndpointPreview(baseUrl, gcp.projectId, gcp.location)}
+          title={endpointPreview}
           style={{ color: hintColor }}
         >
-          {vertexEndpointPreview(baseUrl, gcp.projectId, gcp.location)}
+          {endpointPreview}
         </code>
       </div>
     </>
@@ -256,7 +229,7 @@ function VertexProjectFields(props: VertexAuthSectionProps) {
 }
 
 export const VertexAuthSection: React.FC<VertexAuthSectionProps> = (props) => {
-  const { gcp, apiKey, onApiKeyChange, isFetching, onSubmit } = props;
+  const { gcp, apiKeyField, isFetching } = props;
 
   const drop = useCredentialDrop(props);
   const { s, isDraggingJson, setIsDraggingJson, hintColor, handleDropCredentials } = drop;
@@ -312,17 +285,7 @@ export const VertexAuthSection: React.FC<VertexAuthSectionProps> = (props) => {
       ) : (
         <div className="flex flex-col gap-1.5">
           <FieldLabel text={s.providerApiKeyLabel} />
-          <StudioTextField
-            surface="card"
-            height={38}
-            fontSize={13.5}
-            value={apiKey}
-            onValueChange={onApiKeyChange}
-            placeholder={s.providerApiKeyPlaceholder}
-            disabled={isFetching}
-            passwordToggle
-            onEnter={onSubmit}
-          />
+          {apiKeyField}
         </div>
       )}
     </div>
