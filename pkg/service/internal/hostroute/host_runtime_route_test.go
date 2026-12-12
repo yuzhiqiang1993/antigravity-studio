@@ -20,7 +20,7 @@ func TestHostRuntimeRouteTrackerLifecycleAndPersistence(t *testing.T) {
 		PIDs:             []int{9101},
 		IntegrationState: model.IntegrationManaged,
 	}}
-	tracker.MarkPendingRestart(model.HostTypeApp, []int{9101})
+	tracker.MarkPendingRestart(model.HostTypeApp)
 	tracker.EnrichAndSync(hosts, 8321)
 	if !hosts[0].RestartRequired || hosts[0].RuntimeRouteState != model.HostRuntimeRouteRestartRequired {
 		t.Fatalf("expected restart_required, got %+v", hosts[0])
