@@ -458,7 +458,7 @@ function useToolCallTest(
 }
 
 function useFailedModelRetry(probes: ProbeState) {
-  const { setModelTestStatuses, setProviderTestingIds, setProviderRetryProgress } = probes;
+  const { modelStatusesRef, setModelTestStatuses, setProviderTestingIds, setProviderRetryProgress } = probes;
 
   const handleRetryFailedModels = useCallback(async (providerId: string, failedModels: ProviderModelBinding[]) => {
     if (failedModels.length === 0) return;
@@ -483,10 +483,8 @@ function useFailedModelRetry(probes: ProbeState) {
       return next;
     });
 
-    let recoveredCount = 0;
-    let appliedCount = 0;
     try {
-      await Promise.allSettled(failedModels.map(async (model) => {
+      const results = await Promise.allSettled(failedModels.map(async (model) => {
         const startTime = performance.now();
         let status: ModelTestStatus;
         try {
@@ -512,18 +510,21 @@ function useFailedModelRetry(probes: ProbeState) {
         }
         setModelTestStatuses((prev) => {
           if (prev[model.binding_id] !== pendingMarkers.get(model.binding_id)) return prev;
-          appliedCount += 1;
-          if (status.status === 'SUCCESS') recoveredCount += 1;
           return { ...prev, [model.binding_id]: status };
         });
+        return status;
       }));
 
-      if (appliedCount > 0) {
-        if (recoveredCount === appliedCount) {
-          notify.success(`全部 ${appliedCount} 款异常模型已恢复连通`);
-        } else {
-          notify.warning(`重试完成：${recoveredCount} 款恢复，${appliedCount - recoveredCount} 款仍异常`);
-        }
+      // 先完成的结果也可能已因改配置或重新测试而失效，整批仍有效才汇总。
+      let recoveredCount = 0;
+      for (const result of results) {
+        if (result.status === 'rejected' || modelStatusesRef.current[result.value.bindingId] !== result.value) return;
+        if (result.value.status === 'SUCCESS') recoveredCount++;
+      }
+      if (recoveredCount === total) {
+        notify.success(`全部 ${total} 款异常模型已恢复连通`);
+      } else {
+        notify.warning(`重试完成：${recoveredCount} 款恢复，${total - recoveredCount} 款仍异常`);
       }
     } finally {
       setProviderRetryProgress((prev) => {
@@ -537,7 +538,7 @@ function useFailedModelRetry(probes: ProbeState) {
         return next;
       });
     }
-  }, [setModelTestStatuses, setProviderRetryProgress, setProviderTestingIds]);
+  }, [modelStatusesRef, setModelTestStatuses, setProviderRetryProgress, setProviderTestingIds]);
 
   return handleRetryFailedModels;
 }
