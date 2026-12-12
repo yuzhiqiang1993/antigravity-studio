@@ -146,7 +146,8 @@ func reportAuxiliaryUpstreamFeedback(s *StudioService, attempt auxiliary.Auxilia
 		return
 	}
 	rawBody := string(attempt.ResponseBody)
-	if quota.IsFatalAccountProbeError(rawBody, attempt.StatusCode) {
+	fatal := quota.IsFatalAccountProbeError(rawBody, attempt.StatusCode)
+	if fatal {
 		persistAuxiliaryAccountSuspended(s, accountID, rawBody)
 	}
 	if s.accountPool == nil {
@@ -158,77 +159,41 @@ func reportAuxiliaryUpstreamFeedback(s *StudioService, attempt auxiliary.Auxilia
 	} else {
 		ra = s.accountPool.BeginRelayAttempt(accountID, attempt.ModelID)
 	}
-	if attempt.StatusCode == model.StatusClientClosedRequest || errors.Is(attempt.Err, context.Canceled) {
-		ra.Complete(&model.RelayResult{
-			StatusCode:  model.StatusClientClosedRequest,
-			FailureKind: model.RelayFailureClientCancelled,
-			ModelID:     attempt.ModelID,
-			DurationMs:  attempt.DurationMs,
-		})
-		return
+	result := model.RelayResult{
+		StatusCode: attempt.StatusCode,
+		ModelID:    attempt.ModelID,
+		DurationMs: attempt.DurationMs,
 	}
-	if attempt.StatusCode >= 200 && attempt.StatusCode < 300 && attempt.Err == nil {
-		ra.Complete(&model.RelayResult{
-			IsSuccess:  true,
-			StatusCode: attempt.StatusCode,
-			ModelID:    attempt.ModelID,
-			DurationMs: attempt.DurationMs,
-		})
-		return
-	}
-	if attempt.StatusCode == http.StatusTooManyRequests {
-		lower := strings.ToLower(string(attempt.ResponseBody))
-		kind := model.RelayFailureRateLimited
+	switch {
+	case attempt.StatusCode == model.StatusClientClosedRequest || errors.Is(attempt.Err, context.Canceled):
+		result.StatusCode = model.StatusClientClosedRequest
+		result.FailureKind = model.RelayFailureClientCancelled
+	case attempt.StatusCode >= 200 && attempt.StatusCode < 300 && attempt.Err == nil:
+		result.IsSuccess = true
+	case attempt.StatusCode == http.StatusTooManyRequests:
+		lower := strings.ToLower(rawBody)
+		result.FailureKind = model.RelayFailureRateLimited
 		if strings.Contains(lower, "quota") || strings.Contains(lower, "exhausted") {
-			kind = model.RelayFailureQuotaExhausted
+			result.FailureKind = model.RelayFailureQuotaExhausted
 		}
 		if attempt.RetryAfterMs > 0 {
 			ra.SetRetryAfter(time.Duration(attempt.RetryAfterMs) * time.Millisecond)
 		}
-		ra.Complete(&model.RelayResult{
-			StatusCode:  http.StatusTooManyRequests,
-			FailureKind: kind,
-			ModelID:     attempt.ModelID,
-			DurationMs:  attempt.DurationMs,
-		})
-		return
-	}
-	if attempt.StatusCode == http.StatusForbidden || attempt.StatusCode == http.StatusUnauthorized ||
-		quota.IsFatalAccountProbeError(rawBody, attempt.StatusCode) {
-		kind := model.RelayFailureAuthError
-		if isAuxiliaryAccountUnavailableBody(rawBody) {
-			kind = model.RelayFailureAccountUnavailable
+	case attempt.StatusCode == http.StatusForbidden || attempt.StatusCode == http.StatusUnauthorized || fatal:
+		result.FailureKind = model.RelayFailureAuthError
+		if fatal || model.IsAccountSuspendedMessage(rawBody) {
+			result.FailureKind = model.RelayFailureAccountUnavailable
 		}
-		ra.Complete(&model.RelayResult{
-			StatusCode:  attempt.StatusCode,
-			FailureKind: kind,
-			ModelID:     attempt.ModelID,
-			DurationMs:  attempt.DurationMs,
-		})
+	case attempt.StatusCode >= 500 && attempt.StatusCode < 600:
+		// 保留上游状态码，普通 5xx 不推断账号或额度原因。
+	case attempt.StatusCode == 0 && attempt.Err != nil:
+		result.StatusCode = http.StatusBadGateway
+		result.FailureKind = model.RelayFailureUpstreamTransport
+	default:
+		ra.Cancel()
 		return
 	}
-	if attempt.StatusCode >= 500 && attempt.StatusCode < 600 {
-		ra.Complete(&model.RelayResult{
-			StatusCode: attempt.StatusCode,
-			ModelID:    attempt.ModelID,
-			DurationMs: attempt.DurationMs,
-		})
-		return
-	}
-	if attempt.StatusCode == 0 && attempt.Err != nil {
-		ra.Complete(&model.RelayResult{
-			StatusCode:  http.StatusBadGateway,
-			FailureKind: model.RelayFailureUpstreamTransport,
-			ModelID:     attempt.ModelID,
-			DurationMs:  attempt.DurationMs,
-		})
-		return
-	}
-	ra.Cancel()
-}
-
-func isAuxiliaryAccountUnavailableBody(raw string) bool {
-	return model.IsAccountSuspendedMessage(raw)
+	ra.Complete(&result)
 }
 
 func persistAuxiliaryAccountSuspended(s *StudioService, accountID, rawBody string) {
