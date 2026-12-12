@@ -99,16 +99,7 @@ export function useScreenRelay(
     quotaBackgroundIntervalSeconds, quotas, modelTab, t, language }: ReturnType<typeof useAccountsView>,
   { hosts, showRelayConfigModal }: AccountRelayDialogBridge
 ) {
-  const {
-    activeSessions,
-    resolvedHostEmails,
-    refreshHostActiveEmails,
-    claudeScreeningProgress,
-    accountWakeProgress,
-    activeRelayAssignments,
-    refreshServingState,
-    unimportedHostEmail,
-  } = useAccountsRuntimeSync({
+  const runtime = useAccountsRuntimeSync({
     accounts,
     hosts,
     suppressedHostSyncEmails,
@@ -116,43 +107,17 @@ export function useScreenRelay(
     quotaActiveIntervalSeconds,
     quotaBackgroundIntervalSeconds,
   });
-
-  // 6. 账号池接力与调度操作
-  const {
-    configRevision,
-    relayConfig,
-    excludedAccountSet,
-    relaySavePending,
-    relaySaving,
-    poolAccountCount,
-    relayDisableReason,
-    dashboardHostAccount,
-    relayPreviewGroup,
-    setRelayPreviewGroup,
-    topRelayAccounts,
-    saveRelayConfig,
-    refreshRelayConfig,
-    handleSelectStrategy,
-    handleToggleRelayEnabled,
-    handleUpdateCandidateMinPercent,
-  } = useRelayConfigActions({
+  const relay = useRelayConfigActions({
     accounts,
     quotas,
     modelTab,
-    resolvedHostEmails,
-    refreshServingState,
+    resolvedHostEmails: runtime.resolvedHostEmails,
+    refreshServingState: runtime.refreshServingState,
     showRelayConfigModal,
     t,
     language,
   });
-  return {
-    activeSessions, activeRelayAssignments, resolvedHostEmails, relayConfig, dashboardHostAccount,
-    relaySavePending, accountWakeProgress, claudeScreeningProgress, relaySaving, poolAccountCount,
-    relayDisableReason, handleToggleRelayEnabled, handleSelectStrategy,
-    handleUpdateCandidateMinPercent, unimportedHostEmail, excludedAccountSet,
-    refreshHostActiveEmails, refreshServingState, configRevision,
-    refreshRelayConfig, topRelayAccounts, relayPreviewGroup, setRelayPreviewGroup, saveRelayConfig
-  };
+  return { ...runtime, ...relay };
 }
 
 export function useAccountList(

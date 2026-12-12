@@ -8,12 +8,11 @@ import { useAccountViewStore } from '../../../stores/useAccountViewStore';
 import { useIsDarkTheme } from '../../../hooks/useIsDarkTheme';
 import { computeAccountTagStats } from '../../../domain/quota/accountTagStats';
 import {
-  AccountPoolRelayConfig,
   isClaudeEligibleAccount,
   resolveAccountAnomaly,
   toUiModel,
 } from '../../../domain/quota/types';
-import type { SchedulingGroup } from '../../../domain/quota/modelCapabilities';
+import type { useScreenRelay } from '../hooks/useAccountsScreenModel';
 import type { useAccountsDialogState } from '../hooks/useAccountsDialogState';
 import {
   useAccountDialogMutations,
@@ -39,18 +38,7 @@ const AccountNotePopover = React.lazy(() => import('./AccountNotePopover').then(
 
 export interface AccountsDialogsHostProps {
   dialogs: ReturnType<typeof useAccountsDialogState> & ReturnType<typeof useAccountSwitchAction>;
-  relay: {
-    relayConfig: AccountPoolRelayConfig;
-    configRevision: number | null;
-    refreshRelayConfig: () => Promise<{ config: AccountPoolRelayConfig; revision: number }>;
-    topRelayAccounts: AccountInfo[];
-    relayPreviewGroup: SchedulingGroup;
-    setRelayPreviewGroup: (group: SchedulingGroup) => void;
-    resolvedHostEmails: Record<string, string>;
-    saveRelayConfig: (next: AccountPoolRelayConfig, expectedRevision: number, successMessage?: string) => Promise<boolean>;
-    refreshHostActiveEmails: () => Promise<void>;
-    refreshServingState: () => Promise<void>;
-  };
+  relay: ReturnType<typeof useScreenRelay>;
   commands: {
     onRefresh: () => void;
     onRefreshAllQuotas: (checkAvailability?: boolean) => void;
@@ -279,7 +267,7 @@ function AccountPoolDialogs({
           topRelayAccounts={relay.topRelayAccounts}
           previewGroup={relay.relayPreviewGroup}
           onPreviewGroupChange={relay.setRelayPreviewGroup}
-          activeHostEmails={Object.values(relay.resolvedHostEmails)}
+          relayHostAccountIDs={relay.relayHostAccountIDs}
           isPrivacyMode={storeCtx.isPrivacyMode}
           onSave={relay.saveRelayConfig}
           isDark={storeCtx.isDark}

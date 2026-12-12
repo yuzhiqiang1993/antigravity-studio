@@ -13,9 +13,7 @@ export interface AccountPoolRelayConfigDialogProps {
   topRelayAccounts: AccountInfo[];
   previewGroup: SchedulingGroup;
   onPreviewGroupChange: (group: SchedulingGroup) => void;
-  activeHostEmails?: string[];
-  ideActiveEmail?: string;
-  appCliActiveEmail?: string;
+  relayHostAccountIDs: Set<string>;
   isPrivacyMode: boolean;
   onSave: (config: AccountPoolRelayConfig, expectedRevision: number) => Promise<void | boolean>;
   isDark: boolean;
