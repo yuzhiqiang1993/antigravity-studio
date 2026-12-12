@@ -1,5 +1,6 @@
 import type { ActionSlice } from './actionSlice';
 import { create } from 'zustand';
+import { shallow } from 'zustand/shallow';
 import type {
   SystemSummary,
   HostDetailedStatus,
@@ -143,6 +144,12 @@ function hostEmailsEqual(a: Record<string, string>, b: Record<string, string>): 
   return keysA.every((key) => a[key] === b[key]);
 }
 
+function applyHostEmails(state: OverviewState, emails: Record<string, string>) {
+  return state.hostActiveEmailsLoaded && hostEmailsEqual(state.hostActiveEmails, emails)
+    ? state
+    : { hostActiveEmails: emails, hostActiveEmailsLoaded: true };
+}
+
 function commitHosts(
   set: (updater: (state: OverviewState) => Partial<OverviewState> | OverviewState) => void,
   hosts: HostDetailedStatus[],
@@ -215,23 +222,14 @@ const createSnapshotActions = (
     const request = guards.hostActiveEmailsGuard.next();
     const emails = (await StudioApi.getHostActiveEmails()) || {};
     if (guards.hostActiveEmailsGuard.isCurrent(request)) {
-      set((state) =>
-        state.hostActiveEmailsLoaded && hostEmailsEqual(state.hostActiveEmails, emails)
-          ? state
-          : { hostActiveEmails: emails, hostActiveEmailsLoaded: true }
-      );
+      set((state) => applyHostEmails(state, emails));
     }
     return emails;
   },
 
   setHostActiveEmails: (emails: Record<string, string>) => {
     guards.hostActiveEmailsGuard.invalidate();
-    const next = emails || {};
-    set((state) =>
-      state.hostActiveEmailsLoaded && hostEmailsEqual(state.hostActiveEmails, next)
-        ? state
-        : { hostActiveEmails: next, hostActiveEmailsLoaded: true }
-    );
+    set((state) => applyHostEmails(state, emails || {}));
   },
 
   checkHostVersions: async (force: boolean = false) => {
@@ -350,15 +348,20 @@ const createHostActions: ActionSlice<OverviewState,
         return;
       }
       let shouldFetchFull = false;
-      set((state) => ({
-        hosts: state.hosts.map((h) => {
-          if (hostProxyKey(h.type) !== targetKey) return h;
-          const operating = Boolean(state._hostProxyOperations[hostProxyKey(h.type)]);
-          const updated = applyHostStatusEventToItem(h, event, nextState, operating);
+      set((state) => {
+        const operating = Boolean(state._hostProxyOperations[targetKey]);
+        let changed = false;
+        const hosts = state.hosts.map((host) => {
+          if (hostProxyKey(host.type) !== targetKey) return host;
+          const updated = applyHostStatusEventToItem(host, event, nextState, operating);
           if (updated.shouldFetchFull) shouldFetchFull = true;
+          // 增量事件沿用原有 PID 列表，只比较实际写入的状态，保留可选字段的缺失与显式 false 之别。
+          if (shallow(host, updated.host)) return host;
+          changed = true;
           return updated.host;
-        }),
-      }));
+        });
+        return changed ? { hosts } : state;
+      });
       if (shouldFetchFull) {
         void get().fetchHosts();
       }
