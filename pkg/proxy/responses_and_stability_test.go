@@ -77,10 +77,9 @@ func TestResponsesRequestFieldsAndOfficialOpenAIStability(t *testing.T) {
 		t.Fatalf("compatible gateway input[0] = %+v", first)
 	}
 	tools := arrayField(t, got["tools"], "tools")
-	if len(tools) != 2 ||
-		objectField(t, tools[0], "tool[0]")["name"] != "tool_a" || objectField(t, tools[0], "tool[0]")["strict"] != false ||
-		objectField(t, tools[1], "tool[1]")["name"] != "tool_b" || objectField(t, tools[1], "tool[1]")["strict"] != false {
-		t.Fatalf("expected stable tool superset with strict=false, got %+v", tools)
+	if len(tools) != 1 || got["tool_choice"] != "required" ||
+		objectField(t, tools[0], "tool[0]")["name"] != "tool_a" || objectField(t, tools[0], "tool[0]")["strict"] != false {
+		t.Fatalf("兼容端点只能收到本轮白名单内的声明: %+v", tools)
 	}
 
 	// 官方 OpenAI 直连模式应保留完整 tools 超集并通过 tool_choice.allowed_tools 限定子集

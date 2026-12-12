@@ -462,9 +462,7 @@ func parseInboundToolChoice(raw any) *NeutralToolChoice {
 					name = firstStringValue([]string{"name"}, fn)
 				}
 			}
-			if name != "" {
-				return &NeutralToolChoice{Mode: NeutralToolChoiceTool, ToolName: name}
-			}
+			return &NeutralToolChoice{Mode: NeutralToolChoiceTool, ToolName: name}
 		case "allowed_tools":
 			return parseAllowedToolsChoice(value)
 		}
@@ -491,7 +489,7 @@ func parseAllowedToolsChoice(obj map[string]any) *NeutralToolChoice {
 		src = nested
 	}
 	mode := parseToolChoiceMode(stringValue(src, "mode"))
-	var allowed []string
+	allowed := []string{}
 	for _, item := range arrayValue(src, "tools") {
 		tool, ok := item.(map[string]any)
 		if !ok {
@@ -506,9 +504,6 @@ func parseAllowedToolsChoice(obj map[string]any) *NeutralToolChoice {
 		if name != "" {
 			allowed = append(allowed, name)
 		}
-	}
-	if mode == "" && len(allowed) == 0 {
-		return nil
 	}
 	if mode == "" {
 		mode = NeutralToolChoiceAuto

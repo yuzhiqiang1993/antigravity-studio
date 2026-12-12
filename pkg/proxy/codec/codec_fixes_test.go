@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -32,6 +33,9 @@ func TestAdaptersOmitOrphanToolChoiceNoneAndFixResponses(t *testing.T) {
 		}
 		if _, hasChoice := body["tool_choice"]; hasChoice {
 			t.Fatalf("%s emitted orphan tool_choice without tools: %s", name, raw)
+		}
+		if _, hasSearch := body["web_search_options"]; hasSearch {
+			t.Fatalf("%s enabled hosted search despite tool_choice=none: %s", name, raw)
 		}
 	}
 
@@ -177,6 +181,12 @@ func TestInboundToolChoiceParsing(t *testing.T) {
 		wantTool string
 		wantList []string
 	}{
+		{"gemini unrestricted", DownstreamGemini, `{"contents":[],"toolConfig":{"functionCallingConfig":{"mode":"ANY"}}}`, NeutralToolChoiceRequired, "", nil},
+		{"gemini empty", DownstreamGemini, `{"contents":[],"toolConfig":{"functionCallingConfig":{"mode":"ANY","allowedFunctionNames":[]}}}`, NeutralToolChoiceRequired, "", []string{}},
+		{"gemini implicit auto", DownstreamGemini, `{"contents":[],"tool_config":{"function_calling_config":{"allowed_function_names":[" "]}}}`, NeutralToolChoiceAuto, "", []string{}},
+		{"chat empty", DownstreamOpenAIChat, `{"messages":[],"tool_choice":{"type":"allowed_tools","allowed_tools":{"mode":"required","tools":[]}}}`, NeutralToolChoiceRequired, "", []string{}},
+		{"responses empty", DownstreamOpenAIResponses, `{"input":"hi","tool_choice":{"type":"allowed_tools","tools":[]}}`, NeutralToolChoiceAuto, "", []string{}},
+		{"missing name", DownstreamAnthropic, `{"messages":[],"tool_choice":{"type":"tool","name":" "}}`, NeutralToolChoiceTool, "", nil},
 		{"chat none", DownstreamOpenAIChat, `{"messages":[{"role":"user","content":"hi"}],"tool_choice":"none"}`, NeutralToolChoiceNone, "", nil},
 		{"chat specific", DownstreamOpenAIChat, `{"messages":[{"role":"user","content":"hi"}],"tool_choice":{"type":"function","function":{"name":"lookup"}}}`, NeutralToolChoiceTool, "lookup", nil},
 		{"chat allowed_tools", DownstreamOpenAIChat, `{"messages":[{"role":"user","content":"hi"}],"tool_choice":{"type":"allowed_tools","allowed_tools":{"mode":"required","tools":[{"type":"function","function":{"name":"a"}},{"type":"function","function":{"name":"b"}}]}}}`, NeutralToolChoiceRequired, "", []string{"a", "b"}},
@@ -193,9 +203,97 @@ func TestInboundToolChoiceParsing(t *testing.T) {
 				t.Fatalf("ParseInboundRequestWithDiagnostics: %v", err)
 			}
 			if req.ToolChoice == nil || req.ToolChoice.Mode != tc.wantMode || req.ToolChoice.ToolName != tc.wantTool ||
-				strings.Join(req.ToolChoice.AllowedNames, ",") != strings.Join(tc.wantList, ",") {
+				!reflect.DeepEqual(req.ToolChoice.AllowedNames, tc.wantList) {
 				t.Fatalf("ToolChoice = %+v, want mode=%q tool=%q allowed=%v", req.ToolChoice, tc.wantMode, tc.wantTool, tc.wantList)
 			}
 		})
+	}
+}
+
+func TestToolChoiceEmptySelection(t *testing.T) {
+	tools := []NeutralToolDefinition{{Name: "lookup"}, {Name: "custom", Kind: NeutralToolCustom}}
+	for _, tc := range []struct {
+		name   string
+		tools  []NeutralToolDefinition
+		choice NeutralToolChoice
+	}{
+		{"auto empty", tools, NeutralToolChoice{Mode: NeutralToolChoiceAuto, AllowedNames: []string{}}},
+		{"auto disjoint", tools, NeutralToolChoice{Mode: NeutralToolChoiceAuto, AllowedNames: []string{"removed"}}},
+		{"required empty", tools, NeutralToolChoice{Mode: NeutralToolChoiceRequired, AllowedNames: []string{}}},
+		{"required disjoint", tools, NeutralToolChoice{Mode: NeutralToolChoiceRequired, AllowedNames: []string{"removed"}}},
+		{"required without tools", nil, NeutralToolChoice{Mode: NeutralToolChoiceRequired}},
+		{"required unsupported", tools, NeutralToolChoice{Mode: NeutralToolChoiceRequired, AllowedNames: []string{"custom"}}},
+		{"missing name", tools, NeutralToolChoice{Mode: NeutralToolChoiceTool}},
+		{"undeclared", tools, NeutralToolChoice{Mode: NeutralToolChoiceTool, ToolName: "removed"}},
+		{"excluded", tools, NeutralToolChoice{Mode: NeutralToolChoiceTool, ToolName: "lookup", AllowedNames: []string{"other"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wantErr := tc.choice.Mode != NeutralToolChoiceAuto
+			for _, dst := range []struct {
+				protocol, disabled string
+				official           bool
+			}{
+				{model.ProtocolGeminiGenerateContent, `"functionCallingConfig":{"mode":"NONE"}`, false},
+				{model.ProtocolOpenAIChatCompletions, `"tool_choice":"none"`, false},
+				{model.ProtocolAnthropicMessages, `"tool_choice":{"type":"none"}`, false},
+				{model.ProtocolOpenAIResponses, `"tool_choice":"none"`, false},
+				{model.ProtocolOpenAIResponses, `"tool_choice":"none"`, true},
+			} {
+				req := &NeutralRequest{Tools: tc.tools, ToolChoice: &tc.choice, OfficialOpenAI: dst.official}
+				raw, err := protocolAdapters[dst.protocol].BuildUpstreamBody(req, nil, nil)
+				if (err != nil) != wantErr || (!wantErr && !strings.Contains(string(raw), dst.disabled)) {
+					t.Errorf("%s official=%t: body=%s err=%v", dst.protocol, dst.official, raw, err)
+				}
+			}
+			req := &NeutralRequest{Tools: tc.tools, ToolChoice: &tc.choice}
+			if err := ValidateToolChoice(req); (err != nil) != wantErr || (!wantErr && req.ToolChoice.Mode != NeutralToolChoiceNone) {
+				t.Fatalf("预校验后 choice=%+v err=%v", req.ToolChoice, err)
+			}
+		})
+	}
+}
+
+func TestValidateToolChoiceKeepsOnlyCallableNames(t *testing.T) {
+	req := &NeutralRequest{
+		Tools: []NeutralToolDefinition{{Name: "lookup"}, {Name: "custom", Kind: NeutralToolCustom}},
+		ToolChoice: &NeutralToolChoice{
+			Mode:         NeutralToolChoiceRequired,
+			AllowedNames: []string{"custom", "missing", "lookup", "lookup"},
+		},
+	}
+	if err := ValidateToolChoice(req); err != nil || !reflect.DeepEqual(req.ToolChoice.AllowedNames, []string{"lookup"}) {
+		t.Fatalf("预校验后 choice=%+v err=%v", req.ToolChoice, err)
+	}
+}
+
+func TestGeminiToolChoiceFromChat(t *testing.T) {
+	for _, tc := range []struct {
+		choice, config string
+		filtered       bool
+	}{
+		{`"none"`, `{"mode":"NONE"}`, false},
+		{`"required"`, `{"mode":"ANY"}`, false},
+		{`{"type":"function","function":{"name":"lookup"}}`, `{"allowedFunctionNames":["lookup"],"mode":"ANY"}`, true},
+		{`{"type":"allowed_tools","allowed_tools":{"mode":"required","tools":[{"name":"lookup"},{"name":"removed"},{"name":"lookup"}]}}`, `{"allowedFunctionNames":["lookup"],"mode":"ANY"}`, true},
+		{`{"type":"allowed_tools","allowed_tools":{"mode":"auto","tools":[{"name":"lookup"}]}}`, `{"mode":"AUTO"}`, true},
+	} {
+		raw := `{"messages":[],"tools":[{"type":"function","function":{"name":"lookup"}},{"type":"function","function":{"name":"other"}}],"tool_choice":` + tc.choice + `}`
+		req, err := ParseInboundRequestWithDiagnostics([]byte(raw), false, nil, DownstreamOpenAIChat)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.ExtraBody = map[string]any{"toolConfig": "override", "tool_config": "override"}
+		if err := ValidateToolChoice(req); err != nil {
+			t.Fatal(err)
+		}
+		body, err := BuildGeminiRequestBody(req, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := string(body)
+		if !strings.Contains(got, `"toolConfig":{"functionCallingConfig":`+tc.config+`}`) || strings.Contains(got, "override") ||
+			!strings.Contains(got, `"name":"lookup"`) || strings.Contains(got, `"name":"other"`) == tc.filtered {
+			t.Errorf("tool_choice=%s, Gemini=%s", tc.choice, got)
+		}
 	}
 }

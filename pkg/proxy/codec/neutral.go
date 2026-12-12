@@ -141,6 +141,16 @@ type NeutralRequest struct {
 	HistoryUpdates []NeutralHistoryUpdate
 }
 
+// RestrictedToolNames 在合并历史工具前保留客户端的显式约束。空集合表示全部禁用。
+func (r *NeutralRequest) RestrictedToolNames() map[string]struct{} {
+	choice := r.ToolChoice
+	if choice == nil || (choice.Mode != NeutralToolChoiceNone && choice.Mode != NeutralToolChoiceTool && choice.AllowedNames == nil) {
+		return nil
+	}
+	_, allowed := resolveAllowedToolNames(r.Tools, choice)
+	return allowed
+}
+
 // NeutralUsage 上游汇报的用量。
 type NeutralUsage struct {
 	InputTokens      *int64

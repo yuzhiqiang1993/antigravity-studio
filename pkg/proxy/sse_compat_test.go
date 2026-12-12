@@ -186,6 +186,38 @@ func TestBYOKStreamHTTPDelivery(t *testing.T) {
 	}
 }
 
+func TestBYOKGeminiHonorsExplicitToolRestriction(t *testing.T) {
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		body, _ := io.ReadAll(r.Body)
+		if !strings.Contains(string(body), `"functionCallingConfig":{"mode":"NONE"}`) {
+			t.Errorf("上游未收到工具限制: %s", body)
+		}
+		out := `{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"lookup","id":"c1","args":{}}}]},"finishReason":"STOP"}]}`
+		if r.URL.Query().Get("alt") == "sse" {
+			w.Header().Set("Content-Type", "text/event-stream")
+			out = "data: " + out + "\n\n"
+		}
+		_, _ = io.WriteString(w, out)
+	}))
+	defer upstream.Close()
+	cfg, _, _, server := newSandboxServer(t)
+	configureProvider(t, cfg, model.ProtocolGeminiGenerateContent, upstream.URL, "m")
+	url := proxyURL(startProxy(t, server), "/v1/chat/completions")
+	const body = `{"model":"studio-custom-model","messages":[{"role":"user","content":"hello"}],"tools":[{"type":"function","function":{"name":"lookup"}}],"tool_choice":`
+	for _, tail := range []string{`"none"}`, `"none","stream":true,"session_id":"fixture"}`} {
+		resp, raw := requestJSON(t, http.MethodPost, url, body+tail, nil)
+		if resp.StatusCode != http.StatusBadGateway || strings.Contains(string(raw), `"tool_calls"`) || !strings.Contains(string(raw), `"error"`) {
+			t.Fatalf("禁用工具被下发: %d %s", resp.StatusCode, raw)
+		}
+	}
+	resp, raw := requestJSON(t, http.MethodPost, url, body+`{"type":"function","function":{"name":"unknown"}}}`, nil)
+	if resp.StatusCode != http.StatusUnprocessableEntity || calls.Load() != 2 || !strings.Contains(string(raw), `"error"`) {
+		t.Fatalf("无合法工具时应在本地拒绝: %d %s calls=%d", resp.StatusCode, raw, calls.Load())
+	}
+}
+
 func TestBYOKResponsesIncompleteDelivery(t *testing.T) {
 	for _, tc := range []struct{ reason, finish string }{
 		{"max_output_tokens", "MAX_TOKENS"},
