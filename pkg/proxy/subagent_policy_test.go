@@ -166,95 +166,84 @@ func TestSubagentModelPolicyGatewayRoutingMatrix(t *testing.T) {
 	configureSubagentBYOK(t, cfgStore, byokUpstream.URL)
 
 	sendCloudCode := cloudCodeSender(t, srv)
+	setPolicy := func(policy model.SubagentModelPolicy) {
+		t.Helper()
+		if err := cfgStore.Update(func(cfg *model.AppConfig) error {
+			cfg.SubagentModelPolicy = policy
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkOfficial := func(rec *httptest.ResponseRecorder, count int, wantModel string) map[string]any {
+		t.Helper()
+		if rec.Code != http.StatusOK || len(officialBodies) != count {
+			t.Fatalf("official %s: code=%d calls=%d, want 200 and %d calls", wantModel, rec.Code, len(officialBodies), count)
+		}
+		body := officialBodies[count-1]
+		if body["model"] != wantModel {
+			t.Fatalf("expected official model %s, got %v", wantModel, body["model"])
+		}
+		request, _ := body["request"].(map[string]any)
+		generation, _ := request["generationConfig"].(map[string]any)
+		thinking, _ := generation["thinkingConfig"].(map[string]any)
+		return thinking
+	}
 
 	// 1. Custom 官方模型（Argon Medium -> Flash High），同时验证思考档位从 MEDIUM 校准为 HIGH，且不误伤 agent_monitoring。
-	flashTarget := "gemini-3.8-flash-high"
-	if err := cfgStore.Update(func(cfg *model.AppConfig) error {
-		cfg.SubagentModelPolicy = model.SubagentModelPolicy{Mode: model.SubagentModelModeCustom, ModelID: &flashTarget}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	flashPolicy := model.SubagentModelPolicy{Mode: model.SubagentModelModeCustom, ModelID: new("gemini-3.8-flash-high")}
+	setPolicy(flashPolicy)
 
 	// 1a. 后台 agent_monitoring 携带子代理特征词：不得被重写
 	rec := sendCloudCode("", "gemini-3.5-flash-lite", "agent_monitoring", "agent_monitoring/1", "thinkingLevel", "MINIMAL", "You are a specialized agent. reply to your parent.")
-	if rec.Code != http.StatusOK || len(officialBodies) != 1 || officialBodies[0]["model"] != "gemini-3.5-flash-lite" {
-		t.Fatalf("agent_monitoring was unexpectedly rewritten: code=%d bodies=%+v", rec.Code, officialBodies)
-	}
+	checkOfficial(rec, 1, "gemini-3.5-flash-lite")
 
 	// 1b. 主会话请求：不得被重写，且记录主会话当前模型
 	rec = sendCloudCode(parentSID, "gemini-4-argon-medium", "agent", "agent/"+parentSID+"/1", "thinkingLevel", "MEDIUM", "spawn subagent")
-	if rec.Code != http.StatusOK || officialBodies[1]["model"] != "gemini-4-argon-medium" {
-		t.Fatalf("parent session rewritten: code=%d body=%+v", rec.Code, officialBodies[1])
-	}
+	checkOfficial(rec, 2, "gemini-4-argon-medium")
 
 	// 1c. 子代理请求（默认 inherit 携带父模型 Argon Medium）：网关实时重写为 gemini-3.8-flash-high 并校准 thinkingLevel=HIGH
 	rec = sendCloudCode(childSID, "gemini-4-argon-medium", "agent", "agent/"+childSID+"/1", "thinkingLevel", "MEDIUM", "hello from subagent")
-	if rec.Code != http.StatusOK || officialBodies[2]["model"] != "gemini-3.8-flash-high" {
-		t.Fatalf("subagent official->official failed: code=%d body=%+v", rec.Code, officialBodies[2])
-	}
-	reqMap := officialBodies[2]["request"].(map[string]any)
-	genMap := reqMap["generationConfig"].(map[string]any)
-	tcMap := genMap["thinkingConfig"].(map[string]any)
+	tcMap := checkOfficial(rec, 3, "gemini-3.8-flash-high")
 	if tcMap["thinkingLevel"] != "HIGH" {
 		t.Fatalf("expected thinkingLevel calibrated to HIGH, got %+v", tcMap)
 	}
 
 	// 1d. Custom 官方预算型模型（gemini-2.5-pro）：thinkingLevel 应切换为 thinkingBudget=1024
-	pro25 := "gemini-2.5-pro"
-	_ = cfgStore.Update(func(cfg *model.AppConfig) error {
-		cfg.SubagentModelPolicy = model.SubagentModelPolicy{Mode: model.SubagentModelModeCustom, ModelID: &pro25}
-		return nil
-	})
+	setPolicy(model.SubagentModelPolicy{Mode: model.SubagentModelModeCustom, ModelID: new("gemini-2.5-pro")})
 	rec = sendCloudCode(childSID, "gemini-4-argon-medium", "agent", "agent/"+childSID+"/2", "thinkingLevel", "MEDIUM", "budget model test")
-	tcPro := officialBodies[3]["request"].(map[string]any)["generationConfig"].(map[string]any)["thinkingConfig"].(map[string]any)
-	if officialBodies[3]["model"] != "gemini-2.5-pro" || tcPro["thinkingLevel"] != nil || tcPro["thinkingBudget"] != float64(1024) {
-		t.Fatalf("expected thinkingBudget=1024 without thinkingLevel, got model=%v tc=%+v", officialBodies[3]["model"], tcPro)
+	tcPro := checkOfficial(rec, 4, "gemini-2.5-pro")
+	if tcPro["thinkingLevel"] != nil || tcPro["thinkingBudget"] != float64(1024) {
+		t.Fatalf("expected thinkingBudget=1024 without thinkingLevel, got %+v", tcPro)
 	}
 
 	// 2. Custom BYOK 模型（主会话官方 Argon Medium -> 子代理不支持推理的 BYOK DeepSeek V3）：
 	// 源模型遗留的 thinkingLevel 必须被剥离，否则 ResolveExecution 会因不支持推理返回 400。
-	byokTarget := "byok-deepseek-v3"
-	_ = cfgStore.Update(func(cfg *model.AppConfig) error {
-		cfg.SubagentModelPolicy = model.SubagentModelPolicy{Mode: model.SubagentModelModeCustom, ModelID: &byokTarget}
-		return nil
-	})
+	setPolicy(model.SubagentModelPolicy{Mode: model.SubagentModelModeCustom, ModelID: new("byok-deepseek-v3")})
 	rec = sendCloudCode(childSID, "gemini-4-argon-medium", "agent", "agent/"+childSID+"/3", "thinkingLevel", "MEDIUM", "official to byok")
 	if rec.Code != http.StatusOK || len(byokBodies) != 1 || byokBodies[0]["model"] != "deepseek-v3" {
 		t.Fatalf("subagent official->BYOK failed: code=%d resp=%s byokBodies=%+v", rec.Code, rec.Body.String(), byokBodies)
 	}
 
 	// 3. 主会话 BYOK (byok-deepseek-v3) -> 子代理全局指定官方模型 (gemini-3.8-flash-high)：应留在官方链路
-	_ = cfgStore.Update(func(cfg *model.AppConfig) error {
-		cfg.SubagentModelPolicy = model.SubagentModelPolicy{Mode: model.SubagentModelModeCustom, ModelID: &flashTarget}
-		return nil
-	})
+	setPolicy(flashPolicy)
 	rec = sendCloudCode(childSID, "byok-deepseek-v3", "agent", "agent/"+childSID+"/4", "thinkingBudget", -1, "byok to official")
-	tcFromBYOK := officialBodies[4]["request"].(map[string]any)["generationConfig"].(map[string]any)["thinkingConfig"].(map[string]any)
-	if rec.Code != http.StatusOK || officialBodies[4]["model"] != "gemini-3.8-flash-high" || tcFromBYOK["thinkingBudget"] != nil || tcFromBYOK["thinkingLevel"] != "HIGH" {
-		t.Fatalf("subagent BYOK->official failed: code=%d body=%+v", rec.Code, officialBodies[4])
+	tcFromBYOK := checkOfficial(rec, 5, "gemini-3.8-flash-high")
+	if tcFromBYOK["thinkingBudget"] != nil || tcFromBYOK["thinkingLevel"] != "HIGH" {
+		t.Fatalf("expected HIGH without thinkingBudget, got %+v", tcFromBYOK)
 	}
 
 	// 4. 目标模型已失效（已删除/禁用的 byok-* 或本地禁用的官方模型）：自动回退原请求模型，绝不把失效 byok ID 漏给官方上游
-	deadBYOK := "byok-deleted-variant"
-	_ = cfgStore.Update(func(cfg *model.AppConfig) error {
-		cfg.SubagentModelPolicy = model.SubagentModelPolicy{Mode: model.SubagentModelModeCustom, ModelID: &deadBYOK}
-		return nil
-	})
+	setPolicy(model.SubagentModelPolicy{Mode: model.SubagentModelModeCustom, ModelID: new("byok-deleted-variant")})
 	rec = sendCloudCode(childSID, "gemini-4-argon-medium", "agent", "agent/"+childSID+"/5", "thinkingLevel", "MEDIUM", "fallback test")
-	if rec.Code != http.StatusOK || officialBodies[5]["model"] != "gemini-4-argon-medium" {
-		t.Fatalf("expected fallback to original model on dead BYOK target, got code=%d body=%+v", rec.Code, officialBodies[5])
-	}
+	checkOfficial(rec, 6, "gemini-4-argon-medium")
 
 	// 5. Inherit（跟随主模型）：子代理若因显式档位发来 gemini-3.8-flash-tiered，网关强制对齐回父会话的 gemini-4-argon-medium
-	_ = cfgStore.Update(func(cfg *model.AppConfig) error {
-		cfg.SubagentModelPolicy = model.SubagentModelPolicy{Mode: model.SubagentModelModeInherit}
-		return nil
-	})
+	setPolicy(model.SubagentModelPolicy{Mode: model.SubagentModelModeInherit})
 	rec = sendCloudCode(childSID, "gemini-3.8-flash-tiered", "agent", "agent/"+childSID+"/6", "thinkingLevel", "HIGH", "inherit align test")
-	tcInherit := officialBodies[6]["request"].(map[string]any)["generationConfig"].(map[string]any)["thinkingConfig"].(map[string]any)
-	if rec.Code != http.StatusOK || officialBodies[6]["model"] != "gemini-4-argon-medium" || tcInherit["thinkingLevel"] != "MEDIUM" {
-		t.Fatalf("inherit mode failed to align with parent model: code=%d body=%+v", rec.Code, officialBodies[6])
+	tcInherit := checkOfficial(rec, 7, "gemini-4-argon-medium")
+	if tcInherit["thinkingLevel"] != "MEDIUM" {
+		t.Fatalf("expected inherited MEDIUM thinking level, got %+v", tcInherit)
 	}
 
 	checkRewrittenSubagentLog(t, actStore, childSID)

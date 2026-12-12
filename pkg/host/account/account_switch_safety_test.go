@@ -298,15 +298,13 @@ func TestSwitchPartialWriteRollbackReportsErrors(t *testing.T) {
 	if api.injections != 1 || api.restores != 1 {
 		t.Fatal("failed write attempt was not restored")
 	}
-	got, _ := os.ReadFile(primary)
 	if !c.verifySharedCredentialToken(account) {
 		t.Fatal("system failure rolled back the successful shared file")
 	}
 	if api.restoreContextErr != nil {
 		t.Fatal("local restore used a cancelled context")
 	}
-	got, _ = os.ReadFile(active)
-	if string(got) != "external change" {
+	if got, err := os.ReadFile(active); err != nil || string(got) != "external change" {
 		t.Fatal("rollback touched an unattempted active-account file")
 	}
 }
