@@ -158,10 +158,10 @@ func reportAuxiliaryUpstreamFeedback(s *StudioService, attempt auxiliary.Auxilia
 	} else {
 		ra = s.accountPool.BeginRelayAttempt(accountID, attempt.ModelID)
 	}
-	if attempt.StatusCode == 499 || errors.Is(attempt.Err, context.Canceled) {
+	if attempt.StatusCode == model.StatusClientClosedRequest || errors.Is(attempt.Err, context.Canceled) {
 		ra.Complete(&model.RelayResult{
-			StatusCode:  499,
-			FailureKind: "client_cancelled",
+			StatusCode:  model.StatusClientClosedRequest,
+			FailureKind: model.RelayFailureClientCancelled,
 			ModelID:     attempt.ModelID,
 			DurationMs:  attempt.DurationMs,
 		})
@@ -178,9 +178,9 @@ func reportAuxiliaryUpstreamFeedback(s *StudioService, attempt auxiliary.Auxilia
 	}
 	if attempt.StatusCode == http.StatusTooManyRequests {
 		lower := strings.ToLower(string(attempt.ResponseBody))
-		kind := "rate_limited"
+		kind := model.RelayFailureRateLimited
 		if strings.Contains(lower, "quota") || strings.Contains(lower, "exhausted") {
-			kind = "quota_exhausted"
+			kind = model.RelayFailureQuotaExhausted
 		}
 		if attempt.RetryAfterMs > 0 {
 			ra.SetRetryAfter(time.Duration(attempt.RetryAfterMs) * time.Millisecond)
@@ -195,9 +195,9 @@ func reportAuxiliaryUpstreamFeedback(s *StudioService, attempt auxiliary.Auxilia
 	}
 	if attempt.StatusCode == http.StatusForbidden || attempt.StatusCode == http.StatusUnauthorized ||
 		quota.IsFatalAccountProbeError(rawBody, attempt.StatusCode) {
-		kind := "auth_error"
+		kind := model.RelayFailureAuthError
 		if isAuxiliaryAccountUnavailableBody(rawBody) {
-			kind = "account_unavailable"
+			kind = model.RelayFailureAccountUnavailable
 		}
 		ra.Complete(&model.RelayResult{
 			StatusCode:  attempt.StatusCode,
@@ -218,7 +218,7 @@ func reportAuxiliaryUpstreamFeedback(s *StudioService, attempt auxiliary.Auxilia
 	if attempt.StatusCode == 0 && attempt.Err != nil {
 		ra.Complete(&model.RelayResult{
 			StatusCode:  http.StatusBadGateway,
-			FailureKind: "upstream_transport",
+			FailureKind: model.RelayFailureUpstreamTransport,
 			ModelID:     attempt.ModelID,
 			DurationMs:  attempt.DurationMs,
 		})

@@ -294,7 +294,7 @@ func ClassifyHUDErrorStatus(statusCode int, errorSource, errorMsg string) string
 		return "auth_error"
 	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
 		return "service_unavailable"
-	case 499:
+	case model.StatusClientClosedRequest:
 		return "canceled"
 	}
 
