@@ -3,6 +3,10 @@ import { useThemeStore } from '../stores/useThemeStore';
 import { applyTheme } from '../theme/applyTheme';
 import { enforceTransparentViewport } from './transparentViewport';
 
+export function isTrayDocumentHidden(): boolean {
+  return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+}
+
 function snapshotAndEnforceTransparentViewport(): () => void {
   const html = document.documentElement;
   const body = document.body;
@@ -100,7 +104,7 @@ export function useTrayWindowLifecycle({
   // 3. 可见性与焦点同步（按节流窗口合并唤醒/聚焦脉冲）
   useEffect(() => {
     const triggerSync = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      if (isTrayDocumentHidden()) {
         return;
       }
       const now = Date.now();

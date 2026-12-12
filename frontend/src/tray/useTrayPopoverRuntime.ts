@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StudioApi } from '../ipc/bindings';
 import { StudioEvents } from '../ipc/events';
 import { useUpdateStore } from '../stores/useUpdateStore';
@@ -6,16 +6,16 @@ import { normalizeTopologySessionsWithCache } from '../domain/topology/types';
 import { useAccountStore } from '../stores/useAccountStore';
 import { useInFlightSessionStore } from '../stores/useInFlightSessionStore';
 import { useOverviewStore } from '../stores/useOverviewStore';
-import { createLatestRequestGuard } from '../utils/latestRequestGuard';
+import { UsageStatsController, usageQueryKey } from '../domain/usage/usageStatsController';
 import { usePrivacyStore } from '../stores/usePrivacyStore';
-import type { AppConfig, UsageStats } from '../types';
+import type { AppConfig } from '../types';
 import {
   TRAY_ACTIVE_TAB_STORAGE_KEY,
   type TrayMainTab,
   type TrayTimeRange,
 } from './trayTokens';
 import { releaseTraySubscriptions, useTrayCoreState } from './useTrayCoreState';
-import { useTrayWindowLifecycle } from './useTrayWindowLifecycle';
+import { isTrayDocumentHidden, useTrayWindowLifecycle } from './useTrayWindowLifecycle';
 
 function readInitialTab(): TrayMainTab {
   try {
@@ -43,159 +43,121 @@ function useDispatchData(config: AppConfig | null) {
   return { accounts, quotas, hostActiveEmails, activeSessions, recentLogs };
 }
 
-function useUsageData(mountedRef: RefObject<boolean>) {
+function useUsageData(activeTab: TrayMainTab) {
   const [timeRange, setTimeRange] = useState<TrayTimeRange>('today');
-  const [usageStats, setUsageStats] = useState<UsageStats | null>(null);
-  const [usageLoading, setUsageLoading] = useState<boolean>(false);
-  const usageGuardRef = useRef(createLatestRequestGuard());
-  const timeRangeRef = useRef<TrayTimeRange>(timeRange);
-  timeRangeRef.current = timeRange;
-  const logUsageDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const clearLogUsageDebounce = useCallback(() => {
-    if (logUsageDebounceRef.current !== null) {
-      clearTimeout(logUsageDebounceRef.current);
-      logUsageDebounceRef.current = null;
-    }
+  const [controller] = useState(() => new UsageStatsController((query) =>
+    StudioApi.getUsageStats(query.timeRange, query.custom, query.filter)
+  ));
+  const [view, setView] = useState(() => controller.getView());
+  const current = useRef({ activeTab, timeRange });
+  current.current = { activeTab, timeRange };
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearTimer = useCallback(() => {
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = null;
   }, []);
 
-  const fetchUsageForRange = useCallback(
-    async (targetRange: TrayTimeRange, forceRefresh = false) => {
-      const seq = usageGuardRef.current.next();
-      setUsageLoading(true);
-      try {
-        const result = forceRefresh
-          ? await StudioApi.refreshUsageStats(targetRange, null, null)
-          : await StudioApi.getUsageStats(targetRange, null, null);
-        if (mountedRef.current && usageGuardRef.current.isCurrent(seq) && result) {
-          setUsageStats(result);
-        }
-      } catch (err) {
-        console.warn('[TrayPopover] Failed to load usage stats:', err);
-      } finally {
-        if (mountedRef.current && usageGuardRef.current.isCurrent(seq)) {
-          setUsageLoading(false);
-        }
-      }
-    },
-    [mountedRef]
-  );
-  return { timeRange, setTimeRange, usageStats, usageLoading, timeRangeRef, logUsageDebounceRef,
-    fetchUsageForRange, clearLogUsageDebounce };
-}
+  const refreshUsage = useCallback(() => {
+    clearTimer();
+    if (current.current.activeTab !== 'usage' || isTrayDocumentHidden()) return;
+    void controller.request({ timeRange: current.current.timeRange, custom: null, filter: null });
+  }, [controller, clearTimer]);
 
-interface PopoverSources {
-  core: ReturnType<typeof useTrayCoreState>;
-  usage: ReturnType<typeof useUsageData>;
-}
+  const scheduleUsageRefresh = useCallback(() => {
+    if (current.current.activeTab !== 'usage') return;
+    clearTimer();
+    timer.current = setTimeout(refreshUsage, 700);
+  }, [clearTimer, refreshUsage]);
 
-function useSyncPopover({ core, usage }: PopoverSources) {
-  const { applySummaryBase, fetchLatestConfig } = core;
-  const { fetchUsageForRange, timeRangeRef } = usage;
-  const syncAllCoreState = useCallback(
-    async (includeUsage = true, forceUsage = false) => {
-      const accounts = useAccountStore.getState();
-      const overview = useOverviewStore.getState();
-      const tasks: Promise<unknown>[] = [
-        StudioApi.getSummary().then(applySummaryBase).catch(() => {}),
-        overview.fetchOverviewData(),
-        overview.fetchHostActiveEmails().catch(() => {}),
-        overview.fetchRecentLogs(),
-        accounts.fetchAccounts(),
-        accounts.fetchQuotas(),
-        fetchLatestConfig(),
-        useUpdateStore.getState().syncFromSnapshot().catch(() => {}),
-      ];
-
-      if (includeUsage) {
-        tasks.push(fetchUsageForRange(timeRangeRef.current, forceUsage));
-      }
-
-      await Promise.all(tasks);
-    },
-    [applySummaryBase, fetchLatestConfig, fetchUsageForRange, timeRangeRef]
-  );
-  return syncAllCoreState;
-}
-
-function usePopoverEvents({ core, usage }: PopoverSources, mountedRef: RefObject<boolean>, activeTabRef: RefObject<TrayMainTab>) {
-  const { applyAppConfig, applyProxyStatusEvent, setInFlightCount, fetchLatestConfig } = core;
-  const { fetchUsageForRange, timeRangeRef, clearLogUsageDebounce, logUsageDebounceRef } = usage;
   useEffect(() => {
-    const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    controller.connect(setView);
+    return () => controller.dispose();
+  }, [controller]);
+
+  useEffect(() => {
+    controller.setVisible(activeTab === 'usage');
+    refreshUsage();
+    return clearTimer;
+  }, [activeTab, timeRange, controller, refreshUsage, clearTimer]);
+
+  // 不在切换区间或读取失败后把上个范围的统计标成当前范围。
+  const usageStats = useMemo(() => {
+    if (activeTab !== 'usage') return null;
+    const key = usageQueryKey({ timeRange, custom: null, filter: null });
+    return key === view.key ? view.stats : controller.peek(key);
+  }, [activeTab, timeRange, controller, view]);
+  return { timeRange, setTimeRange, usageStats, usageLoading: view.loading, refreshUsage, scheduleUsageRefresh };
+}
+
+function useSyncPopover({ applySummaryBase, fetchLatestConfig }: ReturnType<typeof useTrayCoreState>) {
+  return useCallback(() => {
+    const accounts = useAccountStore.getState();
+    const overview = useOverviewStore.getState();
+    void StudioApi.getSummary().then(applySummaryBase).catch(() => {});
+    void overview.fetchOverviewData();
+    void overview.fetchHostActiveEmails().catch(() => {});
+    void overview.fetchRecentLogs();
+    void accounts.fetchAccounts();
+    void accounts.fetchQuotas();
+    void fetchLatestConfig();
+    void useUpdateStore.getState().syncFromSnapshot().catch(() => {});
+  }, [applySummaryBase, fetchLatestConfig]);
+}
+
+function usePopoverEvents(core: ReturnType<typeof useTrayCoreState>, scheduleUsageRefresh: () => void) {
+  const { applyAppConfig, applyProxyStatusEvent, setInFlightCount, fetchLatestConfig } = core;
+  useEffect(() => {
     const unsubs: Array<() => void> = [
       StudioEvents.onConfigUpdated((nextCfg) => {
         if (!nextCfg) return;
         applyAppConfig(nextCfg);
       }),
       StudioEvents.onAccountListUpdated((nextAccounts) => {
-        if (isHidden()) return;
+        if (isTrayDocumentHidden()) return;
         if (Array.isArray(nextAccounts)) useAccountStore.getState().applyAccountList(nextAccounts);
       }),
       StudioEvents.onQuotaUpdated((evt) => {
-        if (isHidden() || !evt?.account_id || !evt?.quota) return;
+        if (isTrayDocumentHidden() || !evt?.account_id || !evt?.quota) return;
         useAccountStore.getState().applyQuotaSnapshot(evt.account_id, evt.quota);
       }),
       StudioEvents.onHostActiveEmailsChanged((emails) => {
-        if (isHidden()) return;
+        if (isTrayDocumentHidden()) return;
         if (emails && typeof emails === 'object') useOverviewStore.getState().setHostActiveEmails(emails);
       }),
       StudioEvents.onProxyStatusChanged((evt) => {
-        if (isHidden()) return;
+        if (isTrayDocumentHidden()) return;
         applyProxyStatusEvent(evt);
       }),
       StudioEvents.onActiveSessions((sessions) => {
-        if (isHidden() || !Array.isArray(sessions)) return;
+        if (isTrayDocumentHidden() || !Array.isArray(sessions)) return;
         setInFlightCount(sessions.filter((s) => s && !s.is_retiring).length);
         useInFlightSessionStore.getState().setActiveSessions(sessions);
       }),
       StudioEvents.onAccountPoolServingChanged(() => {
-        if (isHidden()) return;
+        if (isTrayDocumentHidden()) return;
         void fetchLatestConfig();
       }),
       StudioEvents.onUpdateAvailable((info) => {
         useUpdateStore.getState().applyEvent(info);
       }),
       StudioEvents.onUpdateDownloadProgress((state) => {
-        if (isHidden()) return;
+        if (isTrayDocumentHidden()) return;
         if (state?.status) useUpdateStore.getState().setDownloadState(state);
       }),
       StudioEvents.onActivityLogAppended((newLog) => {
-        if (isHidden()) return;
+        if (isTrayDocumentHidden()) return;
         useOverviewStore.getState().applyActivityLog(newLog);
-        clearLogUsageDebounce();
-        logUsageDebounceRef.current = setTimeout(() => {
-          logUsageDebounceRef.current = null;
-          if (
-            mountedRef.current &&
-            activeTabRef.current === 'usage' &&
-            !isHidden()
-          ) {
-            void fetchUsageForRange(timeRangeRef.current, false);
-          }
-        }, 700);
+        scheduleUsageRefresh();
       }),
     ];
-
-    return () => {
-      releaseTraySubscriptions(unsubs);
-      clearLogUsageDebounce();
-    };
-  }, [
-    applyAppConfig,
-    applyProxyStatusEvent,
-    clearLogUsageDebounce,
-    fetchLatestConfig,
-    fetchUsageForRange,
-    mountedRef,
-    setInFlightCount,
-  ]);
+    return () => releaseTraySubscriptions(unsubs);
+  }, [applyAppConfig, applyProxyStatusEvent, fetchLatestConfig, setInFlightCount, scheduleUsageRefresh]);
 }
 
 export function useTrayPopoverRuntime() {
   const isPrivacyMode = usePrivacyStore((s) => s.isPrivacyMode);
 
   const [activeTab, setActiveTab] = useState<TrayMainTab>(readInitialTab);
-  const activeTabRef = useRef<TrayMainTab>(activeTab);
   const syncAllCoreStateRef = useRef<() => void>(() => {});
 
   const handleWindowSync = useCallback(() => {
@@ -209,36 +171,18 @@ export function useTrayPopoverRuntime() {
 
   const core = useTrayCoreState({ mountedRef });
   const dispatch = useDispatchData(core.appConfig);
-  const usage = useUsageData(mountedRef);
-  const sources = { core, usage };
-  const { fetchUsageForRange, timeRange, timeRangeRef } = usage;
-  const syncAllCoreState = useSyncPopover(sources);
+  const usage = useUsageData(activeTab);
+  const syncAllCoreState = useSyncPopover(core);
   syncAllCoreStateRef.current = () => {
-    void syncAllCoreState(true, false);
+    syncAllCoreState();
+    usage.refreshUsage();
   };
 
-  useEffect(() => {
-    void syncAllCoreState(false, false);
-  }, [syncAllCoreState]);
-
-  useEffect(() => {
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-    void fetchUsageForRange(timeRange, false);
-  }, [timeRange, fetchUsageForRange]);
-
-  usePopoverEvents(sources, mountedRef, activeTabRef);
+  useEffect(syncAllCoreState, [syncAllCoreState]);
+  usePopoverEvents(core, usage.scheduleUsageRefresh);
 
   const handleTabChange = useCallback(
     (nextTab: TrayMainTab) => {
-      const previousTab = activeTabRef.current;
-      activeTabRef.current = nextTab;
-      if (
-        nextTab !== previousTab &&
-        nextTab === 'usage' &&
-        (typeof document === 'undefined' || document.visibilityState !== 'hidden')
-      ) {
-        void fetchUsageForRange(timeRangeRef.current, false);
-      }
       setActiveTab(nextTab);
       try {
         window.localStorage.setItem(TRAY_ACTIVE_TAB_STORAGE_KEY, nextTab);
@@ -246,7 +190,7 @@ export function useTrayPopoverRuntime() {
         // 忽略存储写入异常
       }
     },
-    [fetchUsageForRange]
+    []
   );
   return { language, isDark, isPrivacyMode, activeTab, handleTabChange, core, dispatch, usage };
 }
