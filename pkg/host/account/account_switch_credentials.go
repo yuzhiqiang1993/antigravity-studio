@@ -51,26 +51,26 @@ func (c *AccountSwitchCoordinator) updateSwitchSharedFile(ctx context.Context, a
 	return item, true, nil
 }
 
-func updateSwitchSystemCredential(ctx context.Context, account model.AccountInfo) (model.AccountSwitchTargetResult, bool, error) {
+func updateSwitchSystemCredential(ctx context.Context, account model.AccountInfo) (model.AccountSwitchTargetResult, error) {
 	snapshot := &SwitchOriginalState{credentialStore: DefaultSystemCredentialStore}
 	defer snapshot.clear()
 	var err error
 	snapshot.SystemCredential, err = snapshot.credentialStore.Capture(ctx)
 	if err != nil || snapshot.SystemCredential == nil {
-		return switchTargetResult(model.SwitchTargetFailed, fmt.Sprintf("系统凭据快照不可用，仅跳过系统项: %v", err)), false, nil
+		return switchTargetResult(model.SwitchTargetFailed, fmt.Sprintf("系统凭据快照不可用，仅跳过系统项: %v", err)), nil
 	}
 	if err := ctx.Err(); err != nil {
-		return switchTargetResult(model.SwitchTargetFailed, err.Error()), false, nil
+		return switchTargetResult(model.SwitchTargetFailed, err.Error()), nil
 	}
 	snapshot.SystemWriteAttempted = true
 	if err := snapshot.credentialStore.Inject(ctx, account); err != nil {
 		rollbackErr := snapshot.Rollback()
 		err = errors.Join(err, rollbackErr)
 		InvalidateSystemCredentialEmailCache()
-		return switchTargetResult(model.SwitchTargetFailed, "系统认证更新失败: "+err.Error()), false, rollbackErr
+		return switchTargetResult(model.SwitchTargetFailed, "系统认证更新失败: "+err.Error()), rollbackErr
 	}
 	InvalidateSystemCredentialEmailCache()
-	return switchTargetResult(model.SwitchTargetConfigured, "系统认证已更新，运行账号尚未确认"), true, nil
+	return switchTargetResult(model.SwitchTargetConfigured, "系统认证已更新，运行账号尚未确认"), nil
 }
 
 func (c *AccountSwitchCoordinator) updateSwitchStateDB(ctx context.Context, host model.HostType, account model.AccountInfo) (model.AccountSwitchTargetResult, bool) {
