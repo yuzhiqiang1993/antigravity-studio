@@ -20,13 +20,22 @@ import (
 // 层级判据来自真实上游样本：所有层级的 name 都可能是 "Antigravity"，
 // 因此必须读 currentTier.id 与 paidTier.id。
 
+func mustParseLoadCodeAssist(t *testing.T, body string) loadCodeAssistResult {
+	t.Helper()
+	got, ok := tryParseLoadCodeAssist(body)
+	if !ok {
+		t.Fatal("valid loadCodeAssist response rejected")
+	}
+	return got
+}
+
 func TestParseLoadCodeAssistPaidPro(t *testing.T) {
 	body := `{
 	  "currentTier": {"id": "free-tier", "name": "Antigravity"},
 	  "paidTier": {"id": "g1-pro-tier", "name": "Google AI Pro", "availableCredits": [{"creditType": "GOOGLE_ONE_AI"}]},
 	  "cloudaicompanionProject": "aicode-consumers"
 	}`
-	got := parseLoadCodeAssist(body)
+	got := mustParseLoadCodeAssist(t, body)
 	if got.CurrentTierID != "free-tier" || got.PaidTierID != "g1-pro-tier" || got.PaidTierName != "Google AI Pro" {
 		t.Fatalf("tier evidence: %+v", got)
 	}
@@ -44,7 +53,7 @@ func TestParseLoadCodeAssistStandardWithPaidPro(t *testing.T) {
 	  "paidTier": {"id": "g1-pro-tier", "name": "Google AI Pro"},
 	  "cloudaicompanionProject": {"id": "custom-project"}
 	}`
-	got := parseLoadCodeAssist(body)
+	got := mustParseLoadCodeAssist(t, body)
 	if got.Tier != model.TierPro || !got.IsPro {
 		t.Fatalf("standard + paid pro: %+v", got)
 	}
@@ -59,7 +68,7 @@ func TestParseLoadCodeAssistFreeTier(t *testing.T) {
 	  "paidTier": {"id": "free-tier", "name": "Antigravity Starter Quota"},
 	  "cloudaicompanionProject": "aicode-consumers"
 	}`
-	got := parseLoadCodeAssist(body)
+	got := mustParseLoadCodeAssist(t, body)
 	if got.Tier != model.TierFree || got.IsPro {
 		t.Fatalf("free plan must not be PRO: %+v", got)
 	}
@@ -78,7 +87,7 @@ func TestParseLoadCodeAssistNoEntitlement(t *testing.T) {
 	    "reasonMessage": "Your current account is not eligible for Antigravity, because it is not currently available in your location."
 	  }]
 	}`
-	got := parseLoadCodeAssist(body)
+	got := mustParseLoadCodeAssist(t, body)
 	if got.CurrentTierID != "" || got.PaidTierID != "" {
 		t.Fatalf("must not invent a tier from allowedTiers: %+v", got)
 	}
@@ -102,7 +111,7 @@ func TestParseLoadCodeAssistNoEntitlement(t *testing.T) {
 func TestParseLoadCodeAssistLegacyNameOnlyIsNotPro(t *testing.T) {
 	// 旧报文只有 name="Antigravity"，没有任何套餐证据：不能判定为 PRO。
 	body := `{"currentTier": {"name": "Antigravity"}, "cloudaicompanionProject": "p"}`
-	got := parseLoadCodeAssist(body)
+	got := mustParseLoadCodeAssist(t, body)
 	if got.Tier != model.TierFree || got.IsPro {
 		t.Fatalf("name-only payload must not be PRO: %+v", got)
 	}
