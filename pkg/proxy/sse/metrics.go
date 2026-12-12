@@ -7,6 +7,45 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
 )
 
+// SSEMetrics 流式性能指标结构体
+type SSEMetrics struct {
+	UpstreamUsage               *codec.NeutralUsage
+	UsageReports                int // 有实际用量回报的上游轮数，同一轮的流式快照只计一次。
+	lastTurnContext             *int64
+	HistoryReplay               *codec.HistoryReplayReceipt
+	ResponsesReasoning          []codec.ResponsesReasoningBundle
+	ResponseError               bool
+	ResponseID                  string
+	ServiceTier                 string
+	ResponseModelID             string
+	Generations                 []model.GenerationUsage
+	UsageComplete               bool
+	FirstTokenMs                int64
+	FirstTextMs                 int64
+	LastTokenMs                 int64
+	TotalTokens                 int
+	TokensPerSecond             float64
+	GenerationDurationMs        int64
+	TimePerOutputTokenMs        *float64
+	PerformanceOutputTokens     int
+	FirstChunkPerformanceTokens int
+	SpeedMetricsVersion         int
+	SpeedPrecision              string
+	SpeedUnmeasurableReason     *string
+	MaxChunkGapMs               int64
+	StallCount                  int
+	StallDurationMs             int64
+	InputTokens                 int
+	OutputTokens                int
+	CacheReadTokens             int
+	CacheWriteTokens            int
+	ReasoningTokens             int
+	ToolCallName                string
+	ToolCalls                   []model.ActivityToolCall
+	ThoughtSignatures           []string
+	OutputText                  string
+}
+
 // Speed Metrics Version 5 常量定义
 const (
 	SpeedMetricsVersionGeneration = 5
@@ -220,5 +259,75 @@ func FillUsageMetrics(metrics *SSEMetrics, usage *codec.NeutralUsage, outputChar
 	}
 	if durationMs > 0 && metrics.OutputTokens > 0 {
 		metrics.TokensPerSecond = float64(metrics.OutputTokens) / (float64(durationMs) / 1000.0)
+	}
+}
+
+// Finalize 最终计算流式指标，生成 model.StreamMetrics
+func (o *DefaultStreamObserver) Finalize(durationMs int64, statusCode int) *model.StreamMetrics {
+	o.finishEvents()
+
+	hasTrustedUsage := o.hasUpstreamUsage && !o.usageInvalid && !o.usageInconsistent && o.hasFinalUsage()
+	outputTokens, reasoningTokens := o.outputTokens, o.reasoningTokens
+	if prev := o.previousTurns; prev != nil {
+		hasTrustedUsage = hasTrustedUsage && prev.UsageComplete
+		outputTokens += prev.OutputTokens
+		reasoningTokens += prev.ReasoningTokens
+	}
+	speedInputs := ResolveStreamSpeedInputs(
+		hasTrustedUsage,
+		outputTokens,
+		reasoningTokens,
+		o.performanceTokens,
+		o.firstChunkTokens,
+		o.meaningfulChunkCount,
+		o.sawThinkingChunk,
+		o.sawBatchedToolChunk,
+	)
+
+	metrics := CalculateSpeedMetrics(
+		speedInputs.OutTokens,
+		speedInputs.FirstChunkTokens,
+		o.firstTokenMs,
+		o.lastTokenMs,
+		durationMs,
+		true,
+		o.meaningfulChunkCount,
+		speedInputs.Precision,
+	)
+
+	total := o.totalTokens
+	if total == 0 {
+		total = o.inputTokens + o.outputTokens + o.cacheReadTokens + o.cacheWriteTokens + o.reasoningTokens
+	}
+
+	inputTokens := o.inputTokens
+	if prev := o.previousTurns; prev != nil {
+		inputTokens += prev.InputTokens
+		total += prev.TotalTokens
+	}
+	millis := func(value *int64) int64 {
+		if value == nil {
+			return 0
+		}
+		return *value
+	}
+	return &model.StreamMetrics{
+		FirstTokenMs:                millis(o.firstTokenMs),
+		FirstTextMs:                 millis(o.firstTextMs),
+		LastTokenMs:                 millis(o.lastTokenMs),
+		GenerationDurationMs:        millis(metrics.GenerationDurationMs),
+		TokensPerSecond:             metrics.TokensPerSecond,
+		TimePerOutputTokenMs:        metrics.TimePerOutputTokenMs,
+		PerformanceOutputTokens:     speedInputs.OutTokens,
+		FirstChunkPerformanceTokens: speedInputs.FirstChunkTokens,
+		SpeedMetricsVersion:         metrics.SpeedMetricsVersion,
+		SpeedPrecision:              metrics.SpeedPrecision,
+		SpeedUnmeasurableReason:     metrics.UnmeasurableReason,
+		MaxChunkGapMs:               o.maxChunkGapMs,
+		StallCount:                  o.stallCount,
+		StallDurationMs:             o.stallDurationMs,
+		InputTokens:                 inputTokens,
+		OutputTokens:                outputTokens,
+		TotalTokens:                 total,
 	}
 }
