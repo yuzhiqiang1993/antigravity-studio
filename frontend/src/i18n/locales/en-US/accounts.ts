@@ -405,7 +405,7 @@ export const EN_ACCOUNTS = {
   quotaRefreshAutoToggle: "Enable auto refresh",
   quotaRefreshToggleHint: "Applies to the active account and background polling",
   quotaRefreshActiveTitle: "Active Interval",
-  quotaRefreshActiveSectionDesc: "Accounts with active requests sync on this interval, automatically speeding up to 15s when quota nears the switch threshold. Shorter intervals switch faster but send more quota checks.",
+  quotaRefreshActiveSectionDesc: "Studio checks quota on this schedule for accounts with active requests. Near the switch threshold, it may check more often. An already shorter interval stays in effect.",
   quotaRefreshBackgroundTitle: "Other Accounts Interval",
   quotaRefreshBackgroundSectionDesc: "Idle standby accounts with no active requests. Quotas only change upon the 5-hour reset window; longer intervals help prevent rate limiting.",
   accountsAnomalyBadge: "Anomaly",

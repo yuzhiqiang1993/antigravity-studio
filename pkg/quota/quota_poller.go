@@ -225,9 +225,9 @@ func (qp *QuotaPoller) activeIDs() map[string]bool {
 
 func quotaInterval(cfg model.AppConfig, active bool) time.Duration {
 	seconds := cfg.QuotaBackgroundIntervalSeconds
-	fallback := 1800
+	fallback := model.DefaultQuotaBackgroundIntervalSeconds
 	if active {
-		seconds, fallback = cfg.QuotaActiveIntervalSeconds, 60
+		seconds, fallback = cfg.QuotaActiveIntervalSeconds, model.DefaultQuotaActiveIntervalSeconds
 	}
 	if seconds <= 0 {
 		seconds = fallback
@@ -264,10 +264,7 @@ func isNearRelayThreshold(snap *model.AccountQuotaSnapshot, candidateMinPercent 
 	if snap == nil || snap.IsForbidden || snap.IsError {
 		return false
 	}
-	threshold := candidateMinPercent
-	if threshold < 1 {
-		threshold = 5
-	}
+	threshold := model.EffectiveCandidateMinPercent(candidateMinPercent)
 	ceiling := float64(min(threshold+lowQuotaHeadroomPercent, 100)) / 100.0
 	near := func(q model.ModelQuotaInfo) bool {
 		return !q.Disabled && !q.IsExhausted && q.RemainingFraction > 0 && q.RemainingFraction <= ceiling
