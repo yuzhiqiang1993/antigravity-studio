@@ -103,7 +103,7 @@ func probeProviderTools(ctx context.Context, provider model.Provider, modelID st
 		return status, fmt.Errorf("第 1 轮工具调用: %w", err)
 	}
 
-	setToolProbeChoice(req, provider.Protocol, codec.NeutralToolChoiceNone)
+	req.ToolChoice = &codec.NeutralToolChoice{Mode: codec.NeutralToolChoiceNone}
 	req.Messages = append(req.Messages,
 		codec.NeutralMessage{Role: codec.NeutralRoleAssistant, Contents: []codec.NeutralContent{{
 			Kind: codec.NeutralContentToolCall, ToolCallID: call.ToolID, ToolName: call.ToolName, Arguments: call.ArgsText,
@@ -162,7 +162,7 @@ func executeToolProbeFirstTurn(
 	req *codec.NeutralRequest,
 	stream bool,
 ) ([]byte, int, error) {
-	setToolProbeChoice(req, provider.Protocol, codec.NeutralToolChoiceRequired)
+	req.ToolChoice = &codec.NeutralToolChoice{Mode: codec.NeutralToolChoiceRequired}
 	body, err := adapter.BuildUpstreamBody(req, nil, nil)
 	if err != nil {
 		return nil, 0, fmt.Errorf("构造工具调用请求失败: %w", err)
@@ -170,7 +170,7 @@ func executeToolProbeFirstTurn(
 	first, status, err := sendToolProbeTurn(ctx, client, provider, endpoint, bearer, body, stream, "")
 	if err != nil && status == http.StatusBadRequest {
 		// 开启思考/推理或部分兼容网关不支持强制 tool_choice，遇 400 自动降级为 auto 重试一次。
-		setToolProbeChoice(req, provider.Protocol, codec.NeutralToolChoiceAuto)
+		req.ToolChoice = &codec.NeutralToolChoice{Mode: codec.NeutralToolChoiceAuto}
 		retryBody, buildErr := adapter.BuildUpstreamBody(req, nil, nil)
 		if buildErr != nil {
 			return nil, 0, fmt.Errorf("构造工具调用请求失败: %w", buildErr)
@@ -210,22 +210,6 @@ func toolProbeGeminiEndpoint(endpoint string, stream bool) (string, error) {
 		parsed.RawQuery = query.Encode()
 	}
 	return parsed.String(), nil
-}
-
-func setToolProbeChoice(req *codec.NeutralRequest, protocol string, mode codec.NeutralToolChoiceMode) {
-	req.ToolChoice = &codec.NeutralToolChoice{Mode: mode}
-	if protocol != model.ProtocolGeminiGenerateContent {
-		req.ExtraBody = nil
-		return
-	}
-	switch mode {
-	case codec.NeutralToolChoiceRequired:
-		req.ExtraBody = map[string]any{"toolConfig": map[string]any{"functionCallingConfig": map[string]string{"mode": "ANY"}}}
-	case codec.NeutralToolChoiceNone:
-		req.ExtraBody = map[string]any{"toolConfig": map[string]any{"functionCallingConfig": map[string]string{"mode": "NONE"}}}
-	default:
-		req.ExtraBody = nil
-	}
 }
 
 func sendToolProbeTurn(ctx context.Context, client *http.Client, provider model.Provider, endpoint, bearer string, body []byte, stream bool, sample string) ([]byte, int, error) {

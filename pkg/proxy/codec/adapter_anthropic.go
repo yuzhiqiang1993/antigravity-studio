@@ -79,11 +79,14 @@ func BuildAnthropicRequestBody(req *NeutralRequest, exec *ResolvedExecution, dia
 	hasThinking := applyAnthropicThinkingAndMaxTokens(body, req, exec, diag)
 	applyAnthropicSampling(body, req, exec, hasThinking, diag)
 
-	filteredTools := filterToolsByAllowedNames(req.Tools, req.ToolChoice)
-	if tools := buildAnthropicTools(filteredTools); len(tools) > 0 {
+	selected, choice, err := resolveToolChoice(req)
+	if err != nil {
+		return nil, err
+	}
+	if tools := buildAnthropicTools(selected); len(tools) > 0 {
 		body["tools"] = tools
-		if choice := anthropicToolChoice(req.ToolChoice, hasThinking, diag); choice != nil {
-			body["tool_choice"] = choice
+		if encoded := anthropicToolChoice(choice, hasThinking, diag); encoded != nil {
+			body["tool_choice"] = encoded
 		}
 	}
 

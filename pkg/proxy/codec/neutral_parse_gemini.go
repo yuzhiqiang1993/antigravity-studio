@@ -443,23 +443,17 @@ func readGeminiToolChoice(payload, root map[string]any) *NeutralToolChoice {
 	if !ok {
 		return nil
 	}
-	rawMode := strings.ToUpper(stringValue(fc, "mode"))
+	mode := parseToolChoiceMode(stringValue(fc, "mode"))
 	var allowed []string
-	for _, item := range arrayValue(fc, "allowedFunctionNames", "allowed_function_names") {
-		if name, ok := item.(string); ok && strings.TrimSpace(name) != "" {
-			allowed = append(allowed, strings.TrimSpace(name))
+	if names := arrayValue(fc, "allowedFunctionNames", "allowed_function_names"); names != nil {
+		allowed = make([]string, 0, len(names))
+		for _, item := range names {
+			if name, ok := item.(string); ok && strings.TrimSpace(name) != "" {
+				allowed = append(allowed, strings.TrimSpace(name))
+			}
 		}
 	}
-	var mode NeutralToolChoiceMode
-	switch rawMode {
-	case "AUTO":
-		mode = NeutralToolChoiceAuto
-	case "ANY":
-		mode = NeutralToolChoiceRequired
-	case "NONE":
-		mode = NeutralToolChoiceNone
-	}
-	if mode == "" && len(allowed) == 0 {
+	if mode == "" && allowed == nil {
 		return nil
 	}
 	if mode == "" {

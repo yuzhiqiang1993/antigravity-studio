@@ -17,6 +17,8 @@ var geminiProtectedKeys = map[string]struct{}{
 	"systemInstruction":  {},
 	"system_instruction": {},
 	"tools":              {},
+	"toolConfig":         {},
+	"tool_config":        {},
 	"generationConfig":   {},
 	"generation_config":  {},
 }
@@ -48,8 +50,15 @@ func BuildGeminiRequestBody(req *NeutralRequest, exec *ResolvedExecution) ([]byt
 			"parts": []any{map[string]any{"text": req.SystemPrompt}},
 		}
 	}
-	if tools := buildGeminiTools(req.Tools); len(tools) > 0 {
+	selected, choice, err := resolveToolChoice(req)
+	if err != nil {
+		return nil, err
+	}
+	if tools := buildGeminiTools(selected); len(tools) > 0 {
 		body["tools"] = tools
+		if choice != nil {
+			body["toolConfig"] = map[string]any{"functionCallingConfig": geminiToolChoice(choice)}
+		}
 	}
 
 	generation := map[string]any{}
@@ -169,6 +178,21 @@ func encodeGeminiMessage(message NeutralMessage) (map[string]any, error) {
 		return nil, nil
 	}
 	return map[string]any{"role": role, "parts": parts}, nil
+}
+
+func geminiToolChoice(choice *NeutralToolChoice) map[string]any {
+	// allowedFunctionNames 仅适用于 ANY，AUTO 通过裁剪函数声明限制范围。
+	config := map[string]any{"mode": "AUTO"}
+	switch choice.Mode {
+	case NeutralToolChoiceNone:
+		config["mode"] = "NONE"
+	case NeutralToolChoiceTool, NeutralToolChoiceRequired:
+		config["mode"] = "ANY"
+		if choice.AllowedNames != nil {
+			config["allowedFunctionNames"] = choice.AllowedNames
+		}
+	}
+	return config
 }
 
 func buildGeminiTools(tools []NeutralToolDefinition) []any {

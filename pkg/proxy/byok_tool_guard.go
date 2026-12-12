@@ -172,6 +172,8 @@ func (p *byokPipeline) applyStabilityAndReplay(neutralReq *codec.NeutralRequest)
 	if neutralReq == nil {
 		return
 	}
+	// 显式工具限制独立于缓存，对缺少 session 的请求和非 OpenAI 上游同样生效。
+	p.offeredTools = neutralReq.RestrictedToolNames()
 	protocol := p.route.Provider.Protocol
 	if protocol != model.ProtocolOpenAIChatCompletions && protocol != model.ProtocolOpenAIResponses {
 		return
@@ -184,10 +186,6 @@ func (p *byokPipeline) applyStabilityAndReplay(neutralReq *codec.NeutralRequest)
 	}
 	sessionID := p.in.prepared.sessionID
 	neutralReq.PromptCacheKey = providerSessionPromptCacheKey(p.route.Provider.ID, p.exec.TargetUpstreamModelID, sessionID)
-	if neutralReq.ToolChoice != nil && neutralReq.ToolChoice.Mode == codec.NeutralToolChoiceNone {
-		p.offeredTools = map[string]struct{}{}
-		p.neutralReq = neutralReq
-	}
 	if sessionID == "" {
 		return
 	}
@@ -207,7 +205,9 @@ func (p *byokPipeline) applyStabilityAndReplay(neutralReq *codec.NeutralRequest)
 	})
 	if p.promptDraft.OfferedTools != nil {
 		p.offeredTools = p.promptDraft.OfferedTools
-		p.neutralReq = neutralReq
+		if len(p.offeredTools) > 0 {
+			p.neutralReq = neutralReq
+		}
 	}
 }
 

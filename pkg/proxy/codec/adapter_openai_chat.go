@@ -93,16 +93,19 @@ func BuildOpenAIChatRequestBody(req *NeutralRequest, exec *ResolvedExecution, di
 		}
 	}
 
-	filteredTools := filterToolsByAllowedNames(req.Tools, req.ToolChoice)
-	if tools := buildOpenAIChatTools(filteredTools, diag); len(tools) > 0 {
+	selected, choice, err := resolveToolChoice(req)
+	if err != nil {
+		return nil, err
+	}
+	if tools := buildOpenAIChatTools(selected, diag); len(tools) > 0 {
 		body["tools"] = tools
-		if choice := openAIChatToolChoice(req.ToolChoice); choice != nil {
-			body["tool_choice"] = choice
+		if encoded := openAIChatToolChoice(choice); encoded != nil {
+			body["tool_choice"] = encoded
 		}
 	}
 
 	// 托管搜索工具映射为 web_search_options
-	for _, tool := range req.Tools {
+	for _, tool := range selected {
 		if tool.Kind == NeutralToolHostedWebSearch {
 			body["web_search_options"] = map[string]any{}
 			break
@@ -110,6 +113,9 @@ func BuildOpenAIChatRequestBody(req *NeutralRequest, exec *ResolvedExecution, di
 	}
 
 	mergeExtraBodyWithProtection(body, req.ExtraBody, openAIChatProtectedKeys)
+	if choice != nil && (choice.Mode == NeutralToolChoiceNone || choice.Mode == NeutralToolChoiceTool || choice.AllowedNames != nil) {
+		delete(body, "web_search_options")
+	}
 
 	raw, err := json.Marshal(body)
 	if err != nil {
@@ -266,27 +272,6 @@ func openAIChatToolChoice(choice *NeutralToolChoice) any {
 		}
 	}
 	return nil
-}
-
-func filterToolsByAllowedNames(tools []NeutralToolDefinition, choice *NeutralToolChoice) []NeutralToolDefinition {
-	if choice == nil || len(choice.AllowedNames) == 0 {
-		return tools
-	}
-	allowed := make(map[string]struct{}, len(choice.AllowedNames))
-	for _, name := range choice.AllowedNames {
-		allowed[name] = struct{}{}
-	}
-	filtered := make([]NeutralToolDefinition, 0, len(tools))
-	for _, tool := range tools {
-		if tool.Kind != "" && tool.Kind != NeutralToolFunction {
-			filtered = append(filtered, tool)
-			continue
-		}
-		if _, ok := allowed[tool.Name]; ok {
-			filtered = append(filtered, tool)
-		}
-	}
-	return filtered
 }
 
 func applyHistoryUpdatesAt(next int, updates []NeutralHistoryUpdate, boundary int, emit func(string)) int {

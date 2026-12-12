@@ -188,8 +188,9 @@ func (c *PromptStabilityCache) Apply(req *NeutralRequest, opts PromptStabilityOp
 		}
 		req.ToolChoice.AllowedNames = allowedNames
 	default:
-		if req.ToolChoice != nil {
-			req.ToolChoice.AllowedNames = nil
+		// 兼容端点没有原生 allowed_tools。保留显式限制，由适配器裁剪合并后的声明。
+		if req.ToolChoice != nil && req.ToolChoice.AllowedNames != nil {
+			req.ToolChoice.AllowedNames = allowedNames
 		}
 		if len(unavailable) > 0 {
 			res.OfferedTools = allowedSet
@@ -499,7 +500,7 @@ func resolveAllowedToolNames(tools []NeutralToolDefinition, choice *NeutralToolC
 		return nil, map[string]struct{}{}
 	}
 	var allowedFilter map[string]struct{}
-	if choice != nil && len(choice.AllowedNames) > 0 {
+	if choice != nil && choice.AllowedNames != nil {
 		allowedFilter = make(map[string]struct{}, len(choice.AllowedNames))
 		for _, name := range choice.AllowedNames {
 			allowedFilter[name] = struct{}{}

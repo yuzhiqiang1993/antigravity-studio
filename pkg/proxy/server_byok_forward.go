@@ -282,6 +282,12 @@ func (p *byokPipeline) buildUpstreamPayload() bool {
 			neutralReq.TargetModelID = route.ProviderModelID
 		}
 		neutralReq.Stream = p.in.stream
+		if err := codec.ValidateToolChoice(neutralReq); err != nil {
+			p.result.statusCode = http.StatusUnprocessableEntity
+			p.markFailure("STUDIO_ADAPTER", err)
+			_ = p.writeBYOKStreamHTTPError(p.result.statusCode, err)
+			return false
+		}
 		if route.Provider.Protocol == model.ProtocolOpenAIChatCompletions {
 			p.server.historyReplay.Allow(neutralReq, p.replaySessionID, p.replayScope)
 		} else {

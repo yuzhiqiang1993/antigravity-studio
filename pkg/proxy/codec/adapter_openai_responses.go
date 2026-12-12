@@ -98,7 +98,9 @@ func BuildOpenAIResponsesRequestBody(req *NeutralRequest, exec *ResolvedExecutio
 		}
 	}
 
-	applyResponsesTools(body, req, diag)
+	if err := applyResponsesTools(body, req, diag); err != nil {
+		return nil, err
+	}
 
 	mergeExtraBodyWithProtection(body, req.ExtraBody, responsesProtectedKeys)
 
@@ -109,85 +111,48 @@ func BuildOpenAIResponsesRequestBody(req *NeutralRequest, exec *ResolvedExecutio
 	return raw, nil
 }
 
-func applyResponsesTools(body map[string]any, req *NeutralRequest, diag *model.DiagnosticCollector) {
-	allTools := buildResponsesTools(req.Tools, diag)
-	if len(allTools) == 0 {
-		return
+func applyResponsesTools(body map[string]any, req *NeutralRequest, diag *model.DiagnosticCollector) error {
+	selected, choice, err := resolveToolChoice(req)
+	if err != nil {
+		return err
 	}
-	choice := req.ToolChoice
+	declarations := selected
+	if req.OfficialOpenAI {
+		// 官方端点支持 allowed_tools，保留完整声明以复用缓存前缀。
+		declarations = req.Tools
+	}
+	tools := buildResponsesTools(declarations, diag)
+	if len(tools) == 0 {
+		return nil
+	}
+	body["tools"] = tools
 	if req.SingleToolCall || req.HasStrippedToolIDs {
 		body["parallel_tool_calls"] = false
 	}
 	if choice == nil {
-		body["tools"] = allTools
-		return
+		return nil
 	}
-	if choice.Mode == NeutralToolChoiceNone {
-		body["tools"] = allTools
+	switch choice.Mode {
+	case NeutralToolChoiceNone:
 		body["tool_choice"] = "none"
-		return
-	}
-	if choice.Mode == NeutralToolChoiceTool && choice.ToolName != "" {
-		body["tools"] = allTools
+	case NeutralToolChoiceTool:
 		body["tool_choice"] = map[string]any{"type": "function", "name": choice.ToolName}
-		return
-	}
-	mode := "auto"
-	if choice.Mode == NeutralToolChoiceRequired {
-		mode = "required"
-	}
-	if len(choice.AllowedNames) > 0 {
-		allowedNames, fnCount := intersectAllowedFunctionTools(req.Tools, choice.AllowedNames)
-		if len(allowedNames) > 0 && len(allowedNames) < fnCount {
-			if req.OfficialOpenAI {
-				allowedRefs := make([]any, 0, len(allowedNames))
-				for _, name := range allowedNames {
-					allowedRefs = append(allowedRefs, map[string]any{"type": "function", "name": name})
-				}
-				body["tools"] = allTools
-				body["tool_choice"] = map[string]any{
-					"type":  "allowed_tools",
-					"mode":  mode,
-					"tools": allowedRefs,
-				}
-				return
+	default:
+		mode := "auto"
+		if choice.Mode == NeutralToolChoiceRequired {
+			mode = "required"
+		}
+		if req.OfficialOpenAI && len(selected) < len(tools) {
+			refs := make([]any, 0, len(selected))
+			for _, tool := range selected {
+				refs = append(refs, map[string]any{"type": "function", "name": tool.Name})
 			}
-			filtered := buildResponsesTools(filterToolsByAllowedNames(req.Tools, choice), diag)
-			if len(filtered) > 0 {
-				body["tools"] = filtered
-				if mode == "required" {
-					body["tool_choice"] = "required"
-				}
-				return
-			}
+			body["tool_choice"] = map[string]any{"type": "allowed_tools", "mode": mode, "tools": refs}
+		} else if mode == "required" {
+			body["tool_choice"] = mode
 		}
 	}
-	body["tools"] = allTools
-	if mode == "required" {
-		body["tool_choice"] = "required"
-	}
-}
-
-func intersectAllowedFunctionTools(tools []NeutralToolDefinition, allowedNames []string) ([]string, int) {
-	declared := make(map[string]struct{}, len(tools))
-	for _, t := range tools {
-		if t.Kind == "" || t.Kind == NeutralToolFunction {
-			declared[t.Name] = struct{}{}
-		}
-	}
-	seen := make(map[string]struct{}, len(allowedNames))
-	matched := make([]string, 0, len(allowedNames))
-	for _, name := range allowedNames {
-		if _, ok := declared[name]; !ok {
-			continue
-		}
-		if _, dup := seen[name]; dup {
-			continue
-		}
-		seen[name] = struct{}{}
-		matched = append(matched, name)
-	}
-	return matched, len(declared)
+	return nil
 }
 
 // encodeResponsesMessage 把单条中立消息编码为 Responses input 条目。

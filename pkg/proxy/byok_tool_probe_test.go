@@ -41,7 +41,8 @@ func TestProviderToolProbeRoundTrip(t *testing.T) {
 			`{"content":[{"type":"text","text":%q}],"stop_reason":"end_turn"}`,
 		},
 		{
-			model.ProtocolGeminiGenerateContent, "/v1beta/models/probe-model:generateContent", `"mode":"ANY"`, `"mode":"NONE"`,
+			model.ProtocolGeminiGenerateContent, "/v1beta/models/probe-model:generateContent",
+			`"toolConfig":{"functionCallingConfig":{"mode":"ANY"}}`, `"toolConfig":{"functionCallingConfig":{"mode":"NONE"}}`,
 			`{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"studio_read_sample","args":{"mode":"sample"}},"thoughtSignature":"native-signature"}]},"finishReason":"STOP"}]}`,
 			`"functionCall":{"name":"studio_read_sample","args":{"mode":"sample"}},"thoughtSignature":"native-signature"`, `"functionResponse":{"name":"studio_read_sample","response":`,
 			`{"candidates":[{"content":{"role":"model","parts":[{"text":%q}]},"finishReason":"STOP"}]}`,
