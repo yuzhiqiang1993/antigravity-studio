@@ -47,7 +47,7 @@ func passModelSupport(snap *model.AccountQuotaSnapshot, modelID string, poolQuot
 	if id == "" || id == "claude" || id == "gemini" {
 		return true
 	}
-	if snap == nil || snap.IsForbidden || snap.IsError {
+	if !quotaSnapshotAvailable(snap) {
 		return false
 	}
 	targetBase := model.CapabilityModelBaseKey(routingID)

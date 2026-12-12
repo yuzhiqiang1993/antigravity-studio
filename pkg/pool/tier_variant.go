@@ -137,7 +137,7 @@ func ResolveAccountEquivalentModel(
 	modelID string,
 	poolQuotas ...map[string]model.AccountQuotaSnapshot,
 ) (model.ModelQuotaInfo, bool) {
-	if snap == nil || snap.IsForbidden || snap.IsError || len(snap.Models) == 0 {
+	if !quotaSnapshotAvailable(snap) || len(snap.Models) == 0 {
 		return model.ModelQuotaInfo{}, false
 	}
 	id := model.NormalizeModelID(modelID)

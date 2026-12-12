@@ -141,41 +141,48 @@ func QuotaExhausted(q model.ModelQuotaInfo) bool {
 	return q.IsExhausted || q.Percentage <= 0 || q.RemainingFraction <= 0
 }
 
-func hasPositiveQuotaBalance(q model.ModelQuotaInfo) bool {
-	return !q.Disabled && !q.IsExhausted && isFiniteFraction(q.RemainingFraction) && q.RemainingFraction > 0
+// 允许读取快照与实际存在可用窗口是两项独立条件。
+func quotaSnapshotAvailable(snap *model.AccountQuotaSnapshot) bool {
+	return snap != nil && !snap.IsForbidden && !snap.IsError
+}
+
+func candidateMinFraction(percent int) float64 {
+	return float64(model.EffectiveCandidateMinPercent(percent)) / 100
+}
+
+func quotaAboveFraction(q model.ModelQuotaInfo, minimum float64) bool {
+	return !q.Disabled && !q.IsExhausted && isFiniteFraction(q.RemainingFraction) && q.RemainingFraction > minimum
 }
 
 // QuotaIsLow 判定槽位是否低于阈值（含禁用或耗尽），统一使用真实 RemainingFraction。
 func QuotaIsLow(q model.ModelQuotaInfo, thresholdPercent int) bool {
-	thresholdFraction := float64(model.EffectiveCandidateMinPercent(thresholdPercent)) / 100.0
-	return q.Disabled || q.IsExhausted || !isFiniteFraction(q.RemainingFraction) || q.RemainingFraction <= thresholdFraction
+	return !quotaAboveFraction(q, candidateMinFraction(thresholdPercent))
 }
 
-// IsQuotaZero 判定账号在指定模型族上的配额是否按真实余量确认清零 (0%)
-func IsQuotaZero(snap *model.AccountQuotaSnapshot, family string) bool {
-	if snap == nil || snap.IsForbidden || snap.IsError {
+// familyQuotaAbove 要求至少有一个真实窗口，代表周桶和全部 5h 桶均须严格高于下限。
+func familyQuotaAbove(snap *model.AccountQuotaSnapshot, family string, minimum float64) bool {
+	weekly := FamilyWeeklyQuota(snap, family)
+	if weekly != nil && !quotaAboveFraction(*weekly, minimum) {
 		return false
 	}
-	weekly := FamilyWeeklyQuota(snap, family)
 	fiveHours := FamilyFiveHourQuotas(snap, family)
-	if weekly == nil && len(fiveHours) == 0 {
-		return true
-	}
-	if weekly != nil && !hasPositiveQuotaBalance(*weekly) {
-		return true
-	}
 	for _, q := range fiveHours {
-		if !hasPositiveQuotaBalance(q) {
-			return true
+		if !quotaAboveFraction(q, minimum) {
+			return false
 		}
 	}
-	return false
+	return weekly != nil || len(fiveHours) > 0
+}
+
+// IsQuotaZero 按真实余量判定清零。没有有效快照时不作清零结论。
+func IsQuotaZero(snap *model.AccountQuotaSnapshot, family string) bool {
+	return quotaSnapshotAvailable(snap) && !familyQuotaAbove(snap, family, 0)
 }
 
 // HasDepletedQuotaBucket 按真实 RemainingFraction 判定目标额度池是否已有桶确认清零。
 // 与严格准入同口径：展示取整为 0% 的正余额不算清零，仍需刷新确认。
 func HasDepletedQuotaBucket(snap *model.AccountQuotaSnapshot, family string) bool {
-	if snap == nil || snap.IsForbidden || snap.IsError {
+	if !quotaSnapshotAvailable(snap) {
 		return false
 	}
 	buckets := FamilyFiveHourQuotas(snap, family)
@@ -192,23 +199,7 @@ func HasDepletedQuotaBucket(snap *model.AccountQuotaSnapshot, family string) boo
 
 // IsAccountBelowThreshold 判定账号在指定模型族上的配额是否低于安全门槛
 func IsAccountBelowThreshold(snap *model.AccountQuotaSnapshot, family string, thresholdPercent int) bool {
-	if snap == nil || snap.IsForbidden || snap.IsError {
-		return false
-	}
-	weekly := FamilyWeeklyQuota(snap, family)
-	fiveHours := FamilyFiveHourQuotas(snap, family)
-	if weekly == nil && len(fiveHours) == 0 {
-		return true
-	}
-	if weekly != nil && QuotaIsLow(*weekly, thresholdPercent) {
-		return true
-	}
-	for _, q := range fiveHours {
-		if QuotaIsLow(q, thresholdPercent) {
-			return true
-		}
-	}
-	return false
+	return quotaSnapshotAvailable(snap) && !familyQuotaAbove(snap, family, candidateMinFraction(thresholdPercent))
 }
 
 // ResetSeconds 返回距离重置的秒数；无有效未来重置时间返回 nil。
@@ -243,32 +234,8 @@ func HasUsableCredential(acc model.AccountInfo) bool {
 // hasHealthyOrdinaryQuota 判定普通模型族（Gemini / Claude）是否存在健康的可用配额：
 //   - 至少存在周桶或 5h 桶之一，不因缺失某一窗口或上游未下发/刚过期的 resetTime 拒之门外；
 //   - 周桶与 5h 桶只要存在，均须未禁用、未耗尽且真实余量严格高于配置阈值。
-func hasHealthyOrdinaryQuota(
-	snap *model.AccountQuotaSnapshot,
-	family string,
-	thresholdPercent int,
-) bool {
-	if snap == nil || snap.IsForbidden || snap.IsError {
-		return false
-	}
-	weekly := FamilyWeeklyQuota(snap, family)
-	fiveHours := FamilyFiveHourQuotas(snap, family)
-	if weekly == nil && len(fiveHours) == 0 {
-		return false
-	}
-	thresholdFraction := float64(model.EffectiveCandidateMinPercent(thresholdPercent)) / 100.0
-	if weekly != nil {
-		if weekly.Disabled || weekly.IsExhausted ||
-			!isFiniteFraction(weekly.RemainingFraction) || weekly.RemainingFraction <= thresholdFraction {
-			return false
-		}
-	}
-	for _, q := range fiveHours {
-		if q.Disabled || q.IsExhausted || !isFiniteFraction(q.RemainingFraction) || q.RemainingFraction <= thresholdFraction {
-			return false
-		}
-	}
-	return true
+func hasHealthyOrdinaryQuota(snap *model.AccountQuotaSnapshot, family string, thresholdPercent int) bool {
+	return quotaSnapshotAvailable(snap) && familyQuotaAbove(snap, family, candidateMinFraction(thresholdPercent))
 }
 
 // IsEligibleForWeeklyResetSelection 严格策略（故障转移 / 重置优先）的配额准入。
@@ -305,34 +272,20 @@ func HasFiveHourQuotaRemaining(
 	family string,
 	isRateLimited bool,
 ) bool {
-	if isRateLimited {
+	if isRateLimited || !quotaSnapshotAvailable(snap) {
 		return false
 	}
-	if snap == nil {
+	weekly := FamilyWeeklyQuota(snap, family)
+	if weekly != nil && !quotaAboveFraction(*weekly, 0) {
 		return false
 	}
-	if snap.IsForbidden || snap.IsError {
-		return false
-	}
-
-	if weekly := FamilyWeeklyQuota(snap, family); weekly != nil && !hasPositiveQuotaBalance(*weekly) {
-		return false
-	}
-
 	fiveHours := FamilyFiveHourQuotas(snap, family)
-	if len(fiveHours) > 0 {
-		for _, q := range fiveHours {
-			if hasPositiveQuotaBalance(q) {
-				return true
-			}
+	for _, q := range fiveHours {
+		if quotaAboveFraction(q, 0) {
+			return true
 		}
-		return false
 	}
-
-	if weekly := FamilyWeeklyQuota(snap, family); weekly != nil {
-		return hasPositiveQuotaBalance(*weekly)
-	}
-	return false
+	return len(fiveHours) == 0 && weekly != nil
 }
 
 // IsNearDeath 判定账号是否处于濒死状态（效用排序与 SWRR 加速的输入）。
@@ -347,7 +300,7 @@ func IsNearDeath(
 	if CredentialExpired(acc, snap) {
 		return true
 	}
-	if snap == nil || snap.IsForbidden || snap.IsError {
+	if !quotaSnapshotAvailable(snap) {
 		return true
 	}
 
@@ -371,7 +324,7 @@ func allQuotaBalancesPositive(buckets []model.ModelQuotaInfo) bool {
 		return false
 	}
 	for _, q := range buckets {
-		if q.Disabled || q.IsExhausted || !isFiniteFraction(q.RemainingFraction) || q.RemainingFraction <= 0 {
+		if !quotaAboveFraction(q, 0) {
 			return false
 		}
 	}
