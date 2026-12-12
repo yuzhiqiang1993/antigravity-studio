@@ -1,7 +1,6 @@
 import React from 'react';
 import { useTranslation } from '../../../i18n';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
-import { notify } from '../../../stores/useNotificationStore';
 import type {
   CompressionPolicyTargetType,
   ModelCompressionPolicy,
@@ -133,11 +132,7 @@ export const ModelsDialogsHost: React.FC<ModelsDialogsHostProps> = ({
             setDebugJsonState(null);
             clear();
           }}
-          onCopy={() => {
-            void triggerCopy('debug_json', debugJsonState.json).then((ok) => {
-              if (ok) notify.info(s.modelsCopiedJson || '报文已复制至剪贴板');
-            });
-          }}
+          onCopy={() => void triggerCopy('debug_json', debugJsonState.json, s.modelsCopiedJson)}
         />
       )}
 

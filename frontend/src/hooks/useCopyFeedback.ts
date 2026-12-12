@@ -18,22 +18,6 @@ export function useCopyFeedback<K extends string = string>(durationMs = 1800) {
     }
   }, []);
 
-  const scheduleCopied = useCallback(
-    (key: K, token: number): boolean => {
-      if (!mountedRef.current || token !== seqRef.current) return false;
-      setCopiedKey(key);
-      clearTimer();
-      timerRef.current = setTimeout(() => {
-        timerRef.current = null;
-        if (mountedRef.current && token === seqRef.current) {
-          setCopiedKey(null);
-        }
-      }, durationMs);
-      return true;
-    },
-    [clearTimer, durationMs],
-  );
-
   const clear = useCallback(() => {
     seqRef.current += 1;
     clearTimer();
@@ -51,14 +35,6 @@ export function useCopyFeedback<K extends string = string>(durationMs = 1800) {
     };
   }, [clearTimer]);
 
-  const markCopied = useCallback(
-    (key: K) => {
-      const token = ++seqRef.current;
-      scheduleCopied(key, token);
-    },
-    [scheduleCopied],
-  );
-
   const triggerCopy = useCallback(
     async (key: K, text: string, successNotice?: string): Promise<boolean> => {
       const token = ++seqRef.current;
@@ -66,14 +42,17 @@ export function useCopyFeedback<K extends string = string>(durationMs = 1800) {
       const isCurrent = () => mountedRef.current && token === seqRef.current;
       const ok = await copyTextToClipboard(text, successNotice, isCurrent);
       if (!isCurrent()) return false;
-      if (!ok) {
-        setCopiedKey(null);
-        return false;
+      setCopiedKey(ok ? key : null);
+      if (ok) {
+        timerRef.current = setTimeout(() => {
+          timerRef.current = null;
+          if (isCurrent()) setCopiedKey(null);
+        }, durationMs);
       }
-      return scheduleCopied(key, token);
+      return ok;
     },
-    [clearTimer, scheduleCopied],
+    [clearTimer, durationMs],
   );
 
-  return { copiedKey, triggerCopy, markCopied, clear };
+  return { copiedKey, triggerCopy, clear };
 }

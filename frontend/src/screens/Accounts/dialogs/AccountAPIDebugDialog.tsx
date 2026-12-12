@@ -10,7 +10,6 @@ import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { StudioInlineAlert } from '../../../components/ui/StudioInlineAlert';
 import { useTranslation } from '../../../i18n';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
-import { copyTextToClipboard } from '../../../utils/clipboard';
 import { useAccountStore } from '../../../stores/useAccountStore';
 import { useModelStore } from '../../../stores/useModelStore';
 import { extractAppealUrl } from '../../../domain/quota/types';
@@ -87,7 +86,7 @@ export const AccountAPIDebugDialog: React.FC<AccountAPIDebugDialogProps> = (prop
             size="sm"
             icon={copied === 'trace' ? <Check size={14} /> : <Copy size={14} />}
             disabled={!canCopy}
-            onClick={() => void copyResult('trace')}
+            onClick={() => copyResult('trace')}
           >
             {t(copied === 'trace' ? 'accountsDebugApiCopied' : 'accountsDebugApiCopyTrace')}
           </StudioButton>
@@ -209,7 +208,7 @@ function useDebugRequest(
   const [attemptIndex, setAttemptIndex] = useState(0);
   const [detailTab, setDetailTab] = useState<'response' | 'request'>('response');
   const [formatted, setFormatted] = useState(true);
-  const { copiedKey: copied, markCopied, clear: clearCopied } = useCopyFeedback<'body' | 'trace'>(1800);
+  const { copiedKey: copied, triggerCopy, clear: clearCopied } = useCopyFeedback<'body' | 'trace'>(1800);
   const requestSequence = useRef(0);
   const busy = useRef(false);
   const selectedModelRef = useRef(selectedModel);
@@ -279,14 +278,10 @@ function useDebugRequest(
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const copyResult = async (kind: 'body' | 'trace') => {
+  const copyResult = (kind: 'body' | 'trace') => {
     if (!result) return;
-    const sequence = requestSequence.current;
     const text = kind === 'trace' ? JSON.stringify(result, null, 2) : detailBody;
-    if (await copyTextToClipboard(text)) {
-      if (sequence !== requestSequence.current) return;
-      markCopied(kind);
-    }
+    void triggerCopy(kind, text);
   };
 
   const changeEndpoint = (next: AccountDebugEndpoint) => {
@@ -401,7 +396,7 @@ function renderDebugAttempts(
           clearCopied();
         }}
         onChangeFormatted={setFormatted}
-        onCopyBody={() => void copyResult('body')}
+        onCopyBody={() => copyResult('body')}
         onSend={() => void sendRequest()}
       />
     </div>

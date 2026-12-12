@@ -73,10 +73,12 @@ test('account email stays masked in the button and tooltip until explicitly copi
 test('feedback only confirms the latest successful clipboard write', async () => {
   const old = Promise.withResolvers();
   const staleError = Promise.withResolvers();
+  const cancelled = Promise.withResolvers();
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
     writeText: async (value) => {
       if (value === 'pending') return old.promise;
       if (value === 'stale') return staleError.promise;
+      if (value === 'cancelled') return cancelled.promise;
       if (value === 'denied') throw new Error('denied');
     },
   } });
@@ -91,8 +93,17 @@ test('feedback only confirms the latest successful clipboard write', async () =>
   await act(() => { pending = ui.triggerCopy('old', 'pending', 'old copied'); });
   await act(async () => { await ui.triggerCopy('new', 'ok', 'new copied'); });
   await act(async () => { old.resolve(); await pending; });
+  let fallbackWrites = 0;
+  globalThis.document = { createElement() { fallbackWrites++; throw new Error('unexpected fallback'); } };
   await act(async () => { staleError.reject(new Error('stale')); await rejected; });
+  assert.equal(fallbackWrites, 0);
+  globalThis.document = originalDocument;
   assert.equal(ui.copiedKey, 'new');
+  assert.equal(useNotificationStore.getState().notice.message, 'new copied');
+  await act(() => { pending = ui.triggerCopy('trace', 'cancelled', 'old trace copied'); });
+  await act(() => ui.clear());
+  await act(async () => { cancelled.resolve(); await pending; });
+  assert.equal(ui.copiedKey, null);
   assert.equal(useNotificationStore.getState().notice.message, 'new copied');
   await act(async () => { await ui.triggerCopy('failed', 'denied', 'false success'); });
   assert.equal(ui.copiedKey, null);

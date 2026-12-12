@@ -17,7 +17,6 @@ import { useTranslation } from '../../../i18n';
 import { bindElementResizeReport } from './bindElementResizeReport';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { StudioApi } from '../../../ipc/bindings';
-import { notify } from '../../../stores/useNotificationStore';
 import {
   StudioDropdownMenu,
   StudioDropdownMenuItem,
@@ -80,12 +79,7 @@ function useBayControls({ hostKey, actualPort, onAnchorPositioned, host }: HostC
 
   const handleCopyCliLaunch = (e: React.MouseEvent) => {
     e.stopPropagation();
-    const cmd = getCliLaunchCommand(actualPort);
-    void triggerCopy('cli', cmd).then((ok) => {
-      if (ok) {
-        notify.success(s.hostCliLaunchCommandCopied || '启动命令已复制，在终端直接粘贴运行即可');
-      }
-    });
+    void triggerCopy('cli', getCliLaunchCommand(actualPort), s.hostCliLaunchCommandCopied);
   };
   return { s, t, bayRef, copied, showMenu, setShowMenu, isInstalled, isRunning, isConnected, restartRequired, localApiKeyConflict, needsUpdate,
     version, hasUpdate, latestVersion, meta, updateUrl, handleCopyCliLaunch };
