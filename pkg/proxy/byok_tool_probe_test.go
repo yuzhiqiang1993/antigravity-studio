@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/byok"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
 )
 
@@ -345,9 +346,27 @@ func TestToolProbeGeminiEndpoint(t *testing.T) {
 			stream:   true,
 			want:     "https://generativelanguage.googleapis.com/v1beta/models/m:streamGenerateContent?alt=sse&foo=bar",
 		},
+		{
+			name:     "non-stream probe drops SSE even on a custom path",
+			endpoint: "https://custom.example.invalid/proxy?alt=sse&foo=bar",
+			want:     "https://custom.example.invalid/proxy?foo=bar",
+		},
+		{
+			name:     "stream probe recognizes a method inside a custom path",
+			endpoint: "https://custom.example.invalid/m:streamGenerateContent/route?x=1",
+			stream:   true,
+			want:     "https://custom.example.invalid/m:streamGenerateContent/route?alt=sse&x=1",
+		},
+		{
+			name:     "preserve escaped model path and repeated query parameters",
+			endpoint: "https://custom.example.invalid/models/a%2Fb:generateContent?x=1&x=2",
+			stream:   true,
+			want:     "https://custom.example.invalid/models/a%2Fb:streamGenerateContent?alt=sse&x=1&x=2",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := toolProbeGeminiEndpoint(tc.endpoint, tc.stream)
+			provider := model.Provider{Protocol: model.ProtocolGeminiGenerateContent, GenerateEndpoint: &tc.endpoint}
+			got, err := byok.BuildToolProbeURL(provider, "probe-model", tc.stream)
 			if err != nil || got != tc.want {
 				t.Fatalf("got=(%q, %v), want %q", got, err, tc.want)
 			}

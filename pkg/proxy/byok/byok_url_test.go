@@ -71,6 +71,23 @@ func TestBuildUpstreamURLPresets(t *testing.T) {
 			want:   "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-carbon:generateContent?key=secret-key",
 		},
 		{
+			name: "Gemini 非标准路径保留服务商自定义参数",
+			provider: model.Provider{
+				Protocol:         model.ProtocolGeminiGenerateContent,
+				GenerateEndpoint: strPtr("https://custom.example.invalid/proxy?alt=sse&foo=bar"),
+			},
+			want: "https://custom.example.invalid/proxy?alt=sse&foo=bar",
+		},
+		{
+			name: "Gemini 自定义路径中部的方法名不触发流式改写",
+			provider: model.Provider{
+				Protocol:         model.ProtocolGeminiGenerateContent,
+				GenerateEndpoint: strPtr("https://custom.example.invalid/m:streamGenerateContent/route?x=1"),
+			},
+			stream: true,
+			want:   "https://custom.example.invalid/m:streamGenerateContent/route?x=1",
+		},
+		{
 			name: "Gemini 无占位符完整端点带 query 流式切换 SSE",
 			provider: model.Provider{
 				Protocol:         model.ProtocolGeminiGenerateContent,
