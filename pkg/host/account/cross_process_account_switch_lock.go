@@ -190,11 +190,7 @@ func (l *CrossProcessAccountSwitchLock) WithLockContext(ctx context.Context, own
 	return block()
 }
 
-// acquire 排他创建锁文件（CREATE_NEW 语义）。
-func (l *CrossProcessAccountSwitchLock) acquire(owner, sessionID string, pid int64) error {
-	return l.acquireContext(context.Background(), owner, sessionID, pid)
-}
-
+// acquireContext 排他创建锁文件（CREATE_NEW 语义）。
 func (l *CrossProcessAccountSwitchLock) acquireContext(ctx context.Context, owner, sessionID string, pid int64) error {
 	if err := ctx.Err(); err != nil {
 		return err

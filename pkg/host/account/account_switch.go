@@ -109,7 +109,6 @@ type SwitchOriginalState struct {
 	SystemCredential     *SystemCredentialSnapshot
 	SystemWriteAttempted bool
 	credentialStore      SystemCredentialStore
-	credentialFiles      []string
 }
 
 func (s *SwitchOriginalState) Rollback() error {

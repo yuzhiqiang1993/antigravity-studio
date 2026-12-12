@@ -119,36 +119,6 @@ func (c *AccountSwitchCoordinator) verifySharedCredentialToken(acc model.Account
 	return written != "" && written == acc.Tokens.AccessToken
 }
 
-// syncAppCliCredentialFiles 仅同步文件，不隐式调用系统凭据后端。
-func syncAppCliCredentialFiles(home string, acc model.AccountInfo) (err error) {
-	snapshot := &SwitchOriginalState{credentialFiles: appCliCredentialFiles(home)}
-	defer snapshot.clear()
-	for _, path := range snapshot.credentialFiles {
-		file, captureErr := captureFile(path)
-		if captureErr != nil {
-			return captureErr
-		}
-		snapshot.Files = append(snapshot.Files, file)
-	}
-	defer func() {
-		if err != nil {
-			if rollbackErr := snapshot.Rollback(); rollbackErr != nil {
-				err = errors.Join(err, rollbackErr)
-			}
-		}
-	}()
-	return writeAppCliCredentialFiles(context.Background(), home, acc, snapshot)
-}
-
-func writeAppCliCredentialFiles(ctx context.Context, home string, acc model.AccountInfo, snapshot *SwitchOriginalState) error {
-	for _, path := range snapshot.credentialFiles {
-		if err := writeAppCliCredentialFile(ctx, path, acc, snapshot); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func writeAppCliCredentialFile(ctx context.Context, primary string, acc model.AccountInfo, snapshot *SwitchOriginalState) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -170,9 +140,6 @@ func writeAppCliCredentialFile(ctx context.Context, primary string, acc model.Ac
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("读取凭据文件失败 %s: %w", primary, err)
-	}
-	if fields == nil {
-		fields = make(map[string]any)
 	}
 
 	expirySeconds := acc.Tokens.ExpiryTimestamp
@@ -248,20 +215,6 @@ func writeAppCliCredentialFile(ctx context.Context, primary string, acc model.Ac
 		return fmt.Errorf("写入凭据文件失败 %s: %w", primary, err)
 	}
 	return nil
-}
-
-// readAppCliConfiguredEmail 读取 App/CLI 共享凭据文件中的邮箱。
-func (c *AccountSwitchCoordinator) readAppCliConfiguredEmail() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
-	}
-	for _, path := range appCliCredentialFiles(home) {
-		if email, err := readCredentialFileEmail(path); err == nil && email != "" {
-			return email
-		}
-	}
-	return ""
 }
 
 func customOAuthDataDir() string {
