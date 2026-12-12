@@ -536,7 +536,7 @@ func TestAppSummaryNotificationEvidence(t *testing.T) {
 			}, nil
 		},
 		func(_ context.Context, pid int) ([]int, error) { return []int{10000 + pid}, nil },
-		&http.Client{Transport: deleteRPCTestTransport(func(r *http.Request) (*http.Response, error) {
+		&http.Client{Transport: serviceRoundTripFunc(func(r *http.Request) (*http.Response, error) {
 			if strings.HasSuffix(r.URL.Path, "/DeleteCascadeTrajectory") {
 				mu.Lock()
 				calls = append(calls, r.URL.Port()+":"+filepath.Base(r.URL.Path))
@@ -598,7 +598,7 @@ func TestDeleteSharedRootVSCodeSessionDoesNotNotifyApp(t *testing.T) {
 			}, nil
 		},
 		func(_ context.Context, pid int) ([]int, error) { return []int{10000 + pid}, nil },
-		&http.Client{Transport: deleteRPCTestTransport(func(r *http.Request) (*http.Response, error) {
+		&http.Client{Transport: serviceRoundTripFunc(func(r *http.Request) (*http.Response, error) {
 			if strings.HasSuffix(r.URL.Path, "/DeleteCascadeTrajectory") {
 				mu.Lock()
 				calls = append(calls, r.URL.Port()+":"+filepath.Base(r.URL.Path))
@@ -656,7 +656,7 @@ func TestDeleteConflictingHostEvidenceDoesNotNotifyGuessedHost(t *testing.T) {
 			}, nil
 		},
 		func(_ context.Context, pid int) ([]int, error) { return []int{10000 + pid}, nil },
-		&http.Client{Transport: deleteRPCTestTransport(func(r *http.Request) (*http.Response, error) {
+		&http.Client{Transport: serviceRoundTripFunc(func(r *http.Request) (*http.Response, error) {
 			if strings.HasSuffix(r.URL.Path, "/DeleteCascadeTrajectory") {
 				mu.Lock()
 				calls = append(calls, r.URL.Port()+":"+filepath.Base(r.URL.Path))
@@ -682,10 +682,6 @@ func TestDeleteConflictingHostEvidenceDoesNotNotifyGuessedHost(t *testing.T) {
 		t.Fatalf("conflicting host evidence must not dispatch guessed delete RPC: %v", calls)
 	}
 }
-
-type deleteRPCTestTransport func(*http.Request) (*http.Response, error)
-
-func (f deleteRPCTestTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // TestBatchDeleteIgnoresUnreachableHostRPCNotification 验证新版宿主缺少 --csrf_token
 // 导致语言服务探活 HTTP 401 时，批量删除正常完成不误报错误，且仅探测一次端点。
@@ -715,7 +711,7 @@ func TestBatchDeleteIgnoresUnreachableHostRPCNotification(t *testing.T) {
 			portCalls.Add(1)
 			return []int{51511, 51512}, nil
 		},
-		&http.Client{Transport: deleteRPCTestTransport(func(r *http.Request) (*http.Response, error) {
+		&http.Client{Transport: serviceRoundTripFunc(func(r *http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: http.StatusUnauthorized, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
 		})},
 	)

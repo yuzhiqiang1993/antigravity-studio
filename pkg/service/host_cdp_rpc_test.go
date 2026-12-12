@@ -1943,9 +1943,9 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 	reg := proxySrv.GetInFlightRegistry()
 	subReqID := reg.RegisterSession(nil, "sub-live-gateway-3", "app", "", "GPT-6.2-Astra (Max)", true, false, "", model.SessionAttribution{
 		RequestedModelID: "byok-gpt-6-2-astra-ed9e8edc-max",
-		RuntimeModelID: "MODEL_PLACEHOLDER_M995",
-		UpstreamModelID: "provider/actual-target",
-		ProviderName: "Magpie",
+		RuntimeModelID:   "MODEL_PLACEHOLDER_M995",
+		UpstreamModelID:  "provider/actual-target",
+		ProviderName:     "Magpie",
 	})
 	reg.SetLiveAction(subReqID, "tool_call", "replace_file_content", "/repo/pkg/service/host_cdp_rpc.go", false)
 	reg.RecordChunk(subReqID, 240, true, 180)
@@ -2703,7 +2703,7 @@ func TestPromptOptimizeHostIsolationFeedbackAndThrottle(t *testing.T) {
 		t.Fatal(err)
 	}
 	origTransport := svc.clientRegistry.GetAPIClient(&model.AccountInfo{ID: "acc-host"}).Transport
-	svc.clientRegistry.GetAPIClient(&model.AccountInfo{ID: "acc-host"}).Transport = roundTripFuncForServiceTest(func(req *http.Request) (*http.Response, error) {
+	svc.clientRegistry.GetAPIClient(&model.AccountInfo{ID: "acc-host"}).Transport = serviceRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		if req.URL.String() == auth.GoogleTokenURL {
 			return &http.Response{
 				StatusCode: http.StatusOK,
@@ -2898,12 +2898,6 @@ func TestPromptOptimizeHostIsolationFeedbackAndThrottle(t *testing.T) {
 	if rejected != 1 {
 		t.Fatalf("expected exactly 1 of 3 concurrent official requests rejected by concurrency cap, got %d", rejected)
 	}
-}
-
-type roundTripFuncForServiceTest func(*http.Request) (*http.Response, error)
-
-func (f roundTripFuncForServiceTest) RoundTrip(r *http.Request) (*http.Response, error) {
-	return f(r)
 }
 
 func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testing.T) {

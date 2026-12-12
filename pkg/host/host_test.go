@@ -24,6 +24,10 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
+type hostTestTransport func(*http.Request) (*http.Response, error)
+
+func (f hostTestTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
 func TestHostManagerSharesInjectedProcessScanner(t *testing.T) {
 	manager := NewHostManager()
 	scans := 0
@@ -361,7 +365,7 @@ func TestHostRestoreSerializesWithReconciliation(t *testing.T) {
 			h.findListeningPorts = func(context.Context, int) ([]int, error) { return []int{10011}, nil }
 			var endpoint atomic.Value
 			endpoint.Store("http://127.0.0.1:8321")
-			h.httpClient = &http.Client{Transport: lsTestTransport(func(r *http.Request) (*http.Response, error) {
+			h.httpClient = &http.Client{Transport: hostTestTransport(func(r *http.Request) (*http.Response, error) {
 				if strings.HasSuffix(r.URL.Path, "/SetCloudCodeURL") {
 					var payload struct {
 						URL string `json:"url"`

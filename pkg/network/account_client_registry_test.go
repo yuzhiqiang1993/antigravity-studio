@@ -15,6 +15,10 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
+type networkTestTransport func(*http.Request) (*http.Response, error)
+
+func (f networkTestTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
 func TestAccountClientsAreIsolatedByProxyConfig(t *testing.T) {
 	registry := NewRegistry()
 	defer registry.CloseAll()

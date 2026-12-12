@@ -25,7 +25,7 @@ func TestAntigravityRegionsRefresh(t *testing.T) {
 	complete := page.String() + `<h2>Google One plans</h2><details><li>Unrelated territory</li></details>`
 	body := complete
 	calls := 0
-	client := &http.Client{Transport: regionTestTransport(func(req *http.Request) (*http.Response, error) {
+	client := &http.Client{Transport: networkTestTransport(func(req *http.Request) (*http.Response, error) {
 		calls++
 		if req.URL.String() != antigravityRegionsURL || req.Header.Get("Authorization") != "" || req.Header.Get("Cookie") != "" {
 			t.Error("unexpected official list request")
@@ -51,7 +51,3 @@ func TestAntigravityRegionsRefresh(t *testing.T) {
 		t.Fatalf("refresh discarded cached list or retried early: count=%d, calls=%d, error=%s", len(failed.Countries), calls, failed.Error)
 	}
 }
-
-type regionTestTransport func(*http.Request) (*http.Response, error)
-
-func (fn regionTestTransport) RoundTrip(req *http.Request) (*http.Response, error) { return fn(req) }

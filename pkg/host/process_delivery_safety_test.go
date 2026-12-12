@@ -37,7 +37,7 @@ func fakeTargetProxyDelivery(t *testing.T, manager *HostManager, targetPID int) 
 	}
 	var mu sync.Mutex
 	var deliveries []string
-	h.httpClient = &http.Client{Transport: lsTestTransport(func(r *http.Request) (*http.Response, error) {
+	h.httpClient = &http.Client{Transport: hostTestTransport(func(r *http.Request) (*http.Response, error) {
 		if targetPID == 0 || r.URL.Hostname() != "127.0.0.1" || r.URL.Port() != strconv.Itoa(port) {
 			t.Errorf("request reached non-target endpoint %s", r.URL)
 			return nil, fmt.Errorf("unexpected endpoint %s", r.URL)
@@ -306,7 +306,7 @@ func TestCachedLanguageServerPortsRequireCurrentPIDListener(t *testing.T) {
 	h.scanProcesses = func(context.Context) ([]ProcessSnapshot, error) { return []ProcessSnapshot{snapshot}, nil }
 	h.findListeningPorts = func(context.Context, int) ([]int, error) { return listeners, discoveryErr }
 	var requests []int
-	h.httpClient = &http.Client{Transport: lsTestTransport(func(r *http.Request) (*http.Response, error) {
+	h.httpClient = &http.Client{Transport: hostTestTransport(func(r *http.Request) (*http.Response, error) {
 		port, err := strconv.Atoi(r.URL.Port())
 		if err != nil {
 			return nil, err
