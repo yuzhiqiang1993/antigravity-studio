@@ -19,8 +19,8 @@ export const HostLocalApiKeyNotice: React.FC<HostLocalApiKeyNoticeProps> = ({
       className="mt-1.5 flex items-start justify-between gap-2 rounded-lg border px-2 py-1.5 text-[10px] leading-snug"
       style={{
         borderColor: 'var(--studio-badge-warning-border)',
-        backgroundColor: 'color-mix(in srgb, var(--studio-badge-warning-bg, #FEF3C7) 55%, transparent)',
-        color: 'var(--studio-badge-warning-fg, #B45309)',
+        backgroundColor: 'color-mix(in srgb, var(--studio-badge-warning-bg) 55%, transparent)',
+        color: 'var(--studio-badge-warning-fg)',
       }}
       onClick={(e) => e.stopPropagation()}
     >
@@ -40,7 +40,7 @@ export const HostLocalApiKeyNotice: React.FC<HostLocalApiKeyNoticeProps> = ({
           style={{
             borderColor: 'var(--studio-badge-warning-border)',
             backgroundColor: 'var(--md-sys-color-surface)',
-            color: 'var(--studio-badge-warning-fg, #B45309)',
+            color: 'var(--studio-badge-warning-fg)',
           }}
         >
           <Trash2 size={10} />

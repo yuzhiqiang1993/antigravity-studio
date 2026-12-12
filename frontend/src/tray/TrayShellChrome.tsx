@@ -47,8 +47,8 @@ export const TrayGatewayStatusPill: React.FC<TrayGatewayStatusPillProps> = ({
       }`}
       style={{
         backgroundColor: isOnline
-          ? 'var(--studio-badge-success-dot, #065F46)'
-          : 'var(--studio-badge-error-dot, #B91C1C)',
+          ? 'var(--studio-badge-success-dot)'
+          : 'var(--studio-badge-error-dot)',
       }}
     />
     {isOnline ? (

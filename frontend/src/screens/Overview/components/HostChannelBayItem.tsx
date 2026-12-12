@@ -212,7 +212,7 @@ function bayConnectionStatus({ host, missingHostStatus, isLoading, activeRequest
           {isLoading ? (
             <RotateCw size={10} className="animate-spin text-[var(--studio-badge-warning-fg)] shrink-0" />
           ) : (
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--studio-badge-warning-dot,var(--studio-status-warning,#D97706))] shrink-0" />
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--studio-badge-warning-dot,var(--studio-status-warning))] shrink-0" />
           )}
           <span className="text-[var(--studio-badge-warning-fg)] font-bold truncate">
             {s.hostRestartRequiredLabel}
@@ -227,7 +227,7 @@ function bayConnectionStatus({ host, missingHostStatus, isLoading, activeRequest
               className="w-1.5 h-1.5 rounded-full shrink-0"
               style={{
                 backgroundColor: localApiKeyConflict
-                  ? 'var(--studio-badge-warning-dot, var(--studio-status-warning, #D97706))'
+                  ? 'var(--studio-badge-warning-dot, var(--studio-status-warning))'
                   : 'var(--studio-text-accent)',
               }}
             />
@@ -236,14 +236,14 @@ function bayConnectionStatus({ host, missingHostStatus, isLoading, activeRequest
             className="font-bold shrink-0"
             style={{
               color: localApiKeyConflict
-                ? 'var(--studio-badge-warning-fg, #B45309)'
+                ? 'var(--studio-badge-warning-fg)'
                 : 'var(--studio-text-accent)',
             }}
           >
             {s.hostConnectedLabel}
           </span>
           {localApiKeyConflict ? (
-            <span className="text-[10px] font-medium truncate" style={{ color: 'var(--studio-badge-warning-fg, #B45309)' }}>
+            <span className="text-[10px] font-medium truncate" style={{ color: 'var(--studio-badge-warning-fg)' }}>
               {s.hostLocalApiKeyInline}
             </span>
           ) : activeRequests.length > 0 ? (
@@ -509,9 +509,9 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = (props) => 
             side="right"
             top="50%"
             ringColor={hasWarningState
-              ? 'color-mix(in srgb, var(--studio-status-warning, #D97706) 70%, transparent)'
+              ? 'color-mix(in srgb, var(--studio-status-warning) 70%, transparent)'
               : 'color-mix(in srgb, var(--md-sys-color-primary) 70%, transparent)'}
-            dotColor={hasWarningState ? 'var(--studio-status-warning, #D97706)' : 'var(--md-sys-color-primary)'}
+            dotColor={hasWarningState ? 'var(--studio-status-warning)' : 'var(--md-sys-color-primary)'}
             isActive={false}
           />
         )

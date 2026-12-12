@@ -61,8 +61,8 @@ const CatalogPopoverHeader: React.FC<{
             className="h-1.5 w-1.5 rounded-full"
             style={{
               backgroundColor: healthCopy.isWarning
-                ? 'var(--studio-badge-warning-dot, #D97706)'
-                : 'var(--studio-badge-error-dot, #DC2626)',
+                ? 'var(--studio-badge-warning-dot)'
+                : 'var(--studio-badge-error-dot)',
             }}
           />
           {healthCopy.pillLabel}
@@ -72,7 +72,7 @@ const CatalogPopoverHeader: React.FC<{
     if (summary.mode === 'disk_cache') {
       return (
         <span className="inline-flex items-center gap-1 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] px-2 py-0.5 text-[10px] font-semibold text-[var(--studio-text-secondary)]">
-          <span className="h-1.5 w-1.5 rounded-full bg-[var(--studio-badge-neutral-dot,#64748B)]" />
+          <span className="h-1.5 w-1.5 rounded-full bg-[var(--studio-badge-neutral-dot)]" />
           {s.catalogHeaderStatusDiskCache}
         </span>
       );
@@ -80,7 +80,7 @@ const CatalogPopoverHeader: React.FC<{
     if (summary.mode === 'online') {
       return (
         <span className="inline-flex items-center gap-1 rounded-full border border-[var(--studio-badge-success-border)] bg-[var(--studio-badge-success-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--studio-badge-success-fg)]">
-          <span className="h-1.5 w-1.5 rounded-full bg-[var(--studio-badge-success-dot,#10B981)]" />
+          <span className="h-1.5 w-1.5 rounded-full bg-[var(--studio-badge-success-dot)]" />
           {s.catalogHeaderStatusOnline}
         </span>
       );
@@ -176,8 +176,8 @@ const CatalogSourcePanel: React.FC<{ summary: CatalogHeaderSummary }> = ({ summa
                 className="h-1.5 w-1.5 shrink-0 rounded-full"
                 style={{
                   backgroundColor: summary.hostIsRunning
-                    ? 'var(--studio-badge-success-dot, #10B981)'
-                    : 'var(--studio-text-muted, #64748B)',
+                    ? 'var(--studio-badge-success-dot)'
+                    : 'var(--studio-text-muted)',
                   opacity: summary.hostIsRunning ? 1 : 0.45,
                 }}
               />
@@ -342,10 +342,10 @@ const CatalogPopoverFooter: React.FC<{
           className="h-1.5 w-1.5 shrink-0 rounded-full"
           style={{
             backgroundColor: summary.fromDiskCache
-              ? 'var(--studio-badge-neutral-dot, #64748B)'
+              ? 'var(--studio-badge-neutral-dot)'
               : summary.lastOnlineSyncAt > 0
-                ? 'var(--studio-badge-success-dot, #10B981)'
-                : 'var(--studio-badge-warning-dot, #D97706)',
+                ? 'var(--studio-badge-success-dot)'
+                : 'var(--studio-badge-warning-dot)',
           }}
         />
         <span className="truncate">{footerText}</span>

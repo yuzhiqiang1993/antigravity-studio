@@ -89,7 +89,7 @@ function PoolQuotaRows({ copy, geminiPool, claudePool }: ReturnType<typeof usePo
           <span className="inline-flex items-center gap-1.5 shrink-0 font-semibold text-[var(--studio-text-primary)]">
             <span
               className="w-1.5 h-1.5 rounded-full shrink-0"
-              style={{ backgroundColor: 'var(--studio-brand-gemini, #4338CA)' }}
+              style={{ backgroundColor: 'var(--studio-brand-gemini)' }}
             />
             <span>Gemini</span>
           </span>
@@ -118,7 +118,7 @@ function PoolQuotaRows({ copy, geminiPool, claudePool }: ReturnType<typeof usePo
           <span className="inline-flex items-center gap-1.5 shrink-0 font-semibold text-[var(--studio-text-primary)]">
             <span
               className="w-1.5 h-1.5 rounded-full shrink-0"
-              style={{ backgroundColor: 'var(--studio-brand-claude, #C2410C)' }}
+              style={{ backgroundColor: 'var(--studio-brand-claude)' }}
             />
             <span>Claude</span>
           </span>

@@ -317,7 +317,7 @@ function IdleHostStatusLine({
                 !isInstalled
                   ? 'border border-[var(--md-sys-color-outline)]'
                   : isPassthrough
-                    ? 'bg-[var(--studio-badge-warning-dot,var(--studio-status-warning,#D97706))]'
+                    ? 'bg-[var(--studio-badge-warning-dot,var(--studio-status-warning))]'
                     : isRunning
                       ? 'bg-[var(--studio-badge-active-dot)]'
                       : 'bg-[var(--studio-badge-neutral-dot)]'

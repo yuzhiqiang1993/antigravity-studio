@@ -41,8 +41,8 @@ function resolvePillVisual(
         ? 'border-[var(--studio-badge-warning-border)] bg-[var(--studio-badge-warning-bg)] text-[var(--studio-badge-warning-fg)] hover:bg-[var(--studio-badge-warning-hover-bg)] shadow-2xs'
         : 'border-[var(--studio-badge-error-border)] bg-[var(--studio-badge-error-bg)] text-[var(--studio-badge-error-fg)] hover:bg-[var(--studio-badge-error-hover-bg)] shadow-2xs',
       dotColor: healthCopy.isWarning
-        ? 'var(--studio-badge-warning-dot, #D97706)'
-        : 'var(--studio-badge-error-dot, #DC2626)',
+        ? 'var(--studio-badge-warning-dot)'
+        : 'var(--studio-badge-error-dot)',
       pulse: true,
       leftMain: isRefreshing ? s.upstreamHealthPillChecking : `${healthCopy.pillLabel} · ${healthCopy.pillSub}`,
       leftAccount: '',
@@ -71,10 +71,10 @@ function resolvePillVisual(
 
   const dotColor =
     summary.mode === 'online'
-      ? 'var(--studio-badge-success-dot, #10B981)'
+      ? 'var(--studio-badge-success-dot)'
       : summary.mode === 'unauthenticated'
-        ? 'var(--studio-badge-warning-dot, #D97706)'
-        : 'var(--studio-badge-neutral-dot, #64748B)';
+        ? 'var(--studio-badge-warning-dot)'
+        : 'var(--studio-badge-neutral-dot)';
 
   return {
     toneClass:

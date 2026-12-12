@@ -103,7 +103,7 @@ function useDispatchFilter({ allDispatches, en, s }: TopologyRecentDispatchesPan
         errorCount === 0 && effectiveFilterMode !== 'error'
           ? (s.dispatchTableNoErrors || (en ? 'No errors in recent dispatches' : '近 20 条暂无异常记录'))
           : undefined,
-      activeColor: errorCount > 0 ? 'var(--studio-text-error, #7F1D1D)' : undefined,
+      activeColor: errorCount > 0 ? 'var(--studio-text-error)' : undefined,
       badge:
         errorCount > 0 ? (
           <span ref={errorBadgeRef} className="inline-block size-1.5 rounded-full bg-[var(--studio-badge-error-dot)]" />

@@ -411,8 +411,8 @@ export const TopologyLiveTickerStrip: React.FC<TopologyLiveTickerStripProps> = (
         opacity: isCollapsed ? 0 : 1,
         borderTopWidth: isCollapsed ? 0 : 1,
         borderColor: isDark
-          ? 'color-mix(in srgb, var(--md-sys-color-outline, #475569) 40%, transparent)'
-          : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 60%, transparent)',
+          ? 'color-mix(in srgb, var(--md-sys-color-outline) 40%, transparent)'
+          : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 60%, transparent)',
         backgroundColor: isHovered
           ? 'color-mix(in srgb, var(--md-sys-color-surface-container) 85%, transparent)'
           : 'color-mix(in srgb, var(--md-sys-color-surface-container-low) 50%, transparent)',

@@ -125,7 +125,7 @@ function UsageBilling({ stats, cnyRate, copy, coverage }: {
           </span>
           <span
             className="font-semibold"
-            style={{ color: 'var(--studio-text-success, #064E3B)' }}
+            style={{ color: 'var(--studio-text-success)' }}
           >
             {cacheHitText}
           </span>
