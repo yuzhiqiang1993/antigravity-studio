@@ -79,6 +79,10 @@ async function mount(initial = config) {
     calls, render,
     status: (model = target) => latest.toolTestStatuses[model.binding_id],
     connStatus: (model = target) => latest.modelTestStatuses[model.binding_id],
+    fastStatus: () => latest.fastTestStatuses[target.binding_id],
+    testFast: (...bindings) => act(async () => {
+      for (const binding of bindings) void latest.handleTestFast(binding);
+    }),
     get detail() { return latest.failureDetail; },
     probe: (...bindings) => act(async () => {
       for (const binding of bindings) void latest.handleTestTools(binding);
@@ -137,6 +141,37 @@ test('显示 Fast 版本仅对 GPT 对话协议开放，重新探测与编辑可
     assert.ok(!render(item, protocol).includes(ZH_DICT.modelsShowFast));
     assert.ok(!save(item, protocol).show_fast);
   }
+});
+
+test('关闭 Fast 只清理加速档状态，重新开启后迟到的结果不会覆盖新探测', async () => {
+  const fast = { ...target, show_fast: true };
+  const enabled = { ...config, provider_model_bindings: [fast, other] };
+  const ui = await mount(enabled);
+  await ui.testFast(fast, fast);
+  await ui.probe(fast);
+  await ui.testConnection(fast);
+  assert.equal(ui.calls.length, 3);
+  assert.deepEqual(ui.calls[0].args, ['StudioService.TestModelConnection', { binding_id: 'a', check_fast: true }]);
+  const tool = ui.status();
+  const connection = ui.connStatus();
+  await ui.render(config);
+  assert.equal(ui.fastStatus(), undefined);
+  assert.equal(ui.status(), tool);
+  assert.equal(ui.connStatus(), connection);
+
+  await ui.render(enabled);
+  await ui.testFast(fast);
+  const current = ui.fastStatus();
+  await act(() => ui.calls[0].resolve(success));
+  assert.equal(ui.fastStatus(), current);
+  await act(() => {
+    ui.calls[1].resolve(success);
+    ui.calls[2].resolve(success);
+    ui.calls[3].resolve({ ...success, service_tier_status: 'confirmed' });
+  });
+  assert.equal(ui.fastStatus().serviceTierStatus, 'confirmed');
+  assert.equal(ui.status().status, 'SUCCESS');
+  assert.equal(ui.connStatus().status, 'SUCCESS');
 });
 
 test('单一流式工具探测去重、失败通知、配置刷新保留结果与失败重试', async () => {
