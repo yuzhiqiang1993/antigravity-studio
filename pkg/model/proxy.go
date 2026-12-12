@@ -181,6 +181,7 @@ const (
 	RelayFailureUpstreamTransport   = "upstream_transport"
 	RelayFailureDownstreamError     = "downstream_error"
 	RelayFailureAccountUnavailable  = "account_unavailable"
+	RelayFailureAuthError           = "auth_error"
 	RelayFailureInsufficientScope   = "insufficient_scope"
 	RelayFailureLocationUnsupported = "location_unsupported"
 	RelayFailureModelUnsupported    = "model_unsupported"

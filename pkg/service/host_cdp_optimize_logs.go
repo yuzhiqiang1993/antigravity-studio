@@ -69,15 +69,15 @@ func optimizeActivityError(err error, status int) (source, message string) {
 func auxiliaryActivityError(spec studioAuxiliaryLogSpec, err error, status int) (source, message string) {
 	switch {
 	case errors.Is(err, context.Canceled):
-		return "REQUEST_CANCELLED", spec.actionEn + " was canceled"
+		return model.ErrorSourceRequestCancelled, spec.actionEn + " was canceled"
 	case errors.Is(err, context.DeadlineExceeded):
-		return "UPSTREAM_TIMEOUT", spec.actionEn + " timed out"
+		return model.ErrorSourceUpstreamTimeout, spec.actionEn + " timed out"
 	case status >= 400:
-		return "UPSTREAM_RESPONSE", fmt.Sprintf("%s returned HTTP %d", spec.actionEn, status)
+		return model.ErrorSourceUpstreamResponse, fmt.Sprintf("%s returned HTTP %d", spec.actionEn, status)
 	case err != nil:
 		var networkErr net.Error
 		if errors.As(err, &networkErr) && networkErr.Timeout() {
-			return "UPSTREAM_TIMEOUT", spec.actionEn + " timed out"
+			return model.ErrorSourceUpstreamTimeout, spec.actionEn + " timed out"
 		}
 		// 错误可能携带上游响应或 URL；默认日志不保存提示词、凭据或原始错误正文。
 		return spec.errorSourceFallback, spec.actionEn + " failed; inspect the response in developer mode for details"
