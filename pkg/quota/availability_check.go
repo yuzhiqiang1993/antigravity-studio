@@ -63,10 +63,8 @@ func (f *Fetcher) runDirectProbeAttempts(
 	host, token, projectID, modelID string,
 ) (outcome directProbeOutcome, unauthorized bool, err error) {
 	var lastMsg string
-	for attempt := 0; attempt < 2; attempt++ {
-		probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		body, status, reqErr := f.probeAccountInference(probeCtx, client, host, token, projectID, modelID)
-		cancel()
+	for range maxInferenceProbeAttempts {
+		body, status, reqErr := f.probeAccountInference(ctx, client, host, token, projectID, modelID)
 		if reqErr != nil {
 			if ctx.Err() != nil {
 				return directProbeOutcome{}, false, ctx.Err()
@@ -85,7 +83,7 @@ func (f *Fetcher) runDirectProbeAttempts(
 		if status == http.StatusUnauthorized {
 			return directProbeOutcome{}, true, nil
 		}
-		if status == http.StatusForbidden && !network.IsCloudCodeInsufficientScope(body) && hasValidationChallengeMarker(body) {
+		if isInferenceProbeChallenge(status, body) {
 			st := classifyForbiddenProbeReason("", body)
 			return directProbeOutcome{
 				Status:   st,

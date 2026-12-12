@@ -19,6 +19,7 @@ const (
 	// fetchTimeout 单次上游请求超时
 	fetchTimeout = 30 * time.Second
 
+	maxQuotaStageAttempts = 2
 	maxQuotaResponseBytes = 8 << 20
 
 	// backgroundTierSyncTTL 后台自动轮询复用已缓存真实 projectID 与订阅层级元数据的窗口。

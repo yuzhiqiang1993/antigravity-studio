@@ -9,10 +9,16 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+)
+
+const (
+	maxInferenceProbeAttempts = 2
+	inferenceProbeTimeout     = 15 * time.Second
 )
 
 type inferenceProbeContextKey struct{}
@@ -174,6 +180,9 @@ func summarizeInconclusiveHTTPStatus(statusCode int, body string) string {
 // probeAccountInference 使用与官方客户端一致的 SSE 请求信封执行轻量短流解封复核，
 // 并完整读取响应体至 EOF，避免半途断流触发服务端 RST_STREAM 统计。
 func (f *Fetcher) probeAccountInference(ctx context.Context, client *http.Client, host, token, projectID, modelID string) (string, int, error) {
+	ctx, cancel := context.WithTimeout(ctx, inferenceProbeTimeout)
+	defer cancel()
+
 	ua, err := network.ResolveCloudCodeUserAgentStrict(f.userAgentProvider)
 	if err != nil {
 		return "", 0, err
@@ -210,6 +219,10 @@ func (f *Fetcher) probeAccountInference(ctx context.Context, client *http.Client
 		return "", resp.StatusCode, err
 	}
 	return string(data), resp.StatusCode, nil
+}
+
+func isInferenceProbeChallenge(status int, body string) bool {
+	return status == http.StatusForbidden && !network.IsCloudCodeInsufficientScope(body) && hasValidationChallengeMarker(body)
 }
 
 // IsFatalAccountProbeError 判定响应是否属于账号级封号/禁用（如 ToS Violation / Project Suspended）。
