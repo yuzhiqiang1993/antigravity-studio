@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, spyOn, test } from 'bun:test';
 import React, { act } from 'react';
-import { createRoot } from 'react-dom/client';
+import { createHookRenderer } from './react-hook-harness.mjs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { CustomProviderView } from '../src/screens/Models/components/CustomProviderView';
 import { ModelTestFailureDetailDialog, resolveFailureDiagnosis } from '../src/screens/Models/dialogs/ModelTestFailureDetailDialog';
@@ -13,15 +13,9 @@ import { EN_DICT, ZH_DICT } from '../src/i18n';
 import { useNotificationStore } from '../src/stores/useNotificationStore';
 import { useModelConnectionTests } from '../src/screens/Models/hooks/useModelConnectionTests';
 
-const originalWindow = globalThis.window;
-const originalAct = globalThis.IS_REACT_ACT_ENVIRONMENT;
+const renderHook = createHookRenderer();
 const originalRuntime = globalThis.mygo;
-let root;
-afterEach(async () => {
-  if (root) await act(() => root.unmount());
-  root = null;
-  globalThis.window = originalWindow;
-  globalThis.IS_REACT_ACT_ENVIRONMENT = originalAct;
+afterEach(() => {
   globalThis.mygo = originalRuntime;
   useNotificationStore.getState().reset();
   usePrivacyStore.setState(usePrivacyStore.getInitialState());
@@ -65,9 +59,6 @@ const toolRequest = (model) => ['StudioService.TestModelConnection', {
 }];
 
 async function mount(initial = config) {
-  globalThis.window = { HTMLIFrameElement: class {} };
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-  root = createRoot({ nodeType: 1, tagName: 'DIV', nodeName: 'DIV', ownerDocument: { addEventListener() {} }, addEventListener() {} });
   const calls = [];
   globalThis.mygo = {
     call: (method, request) => {
@@ -81,7 +72,7 @@ async function mount(initial = config) {
     latest = useModelConnectionTests(labels, snapshot);
     return null;
   }
-  const render = (snapshot) => act(() => root.render(React.createElement(TestHook, { snapshot })));
+  const render = (snapshot) => renderHook(TestHook, { snapshot });
   await render(initial);
   return {
     calls, render,

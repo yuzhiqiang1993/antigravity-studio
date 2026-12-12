@@ -1,20 +1,14 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'bun:test';
 import React, { act } from 'react';
-import { createRoot } from 'react-dom/client';
+import { createHookRenderer } from './react-hook-harness.mjs';
 import { StudioApi } from '../src/ipc/bindings';
 import { ProviderEditorDialog } from '../src/screens/Models/dialogs/ProviderEditorDialog';
 
 const originalApi = { ...StudioApi };
-const originalWindow = globalThis.window;
-const originalAct = globalThis.IS_REACT_ACT_ENVIRONMENT;
-let root;
-afterEach(async () => {
-  if (root) await act(() => root.unmount());
-  root = null;
+const renderHook = createHookRenderer();
+afterEach(() => {
   Object.assign(StudioApi, originalApi);
-  globalThis.window = originalWindow;
-  globalThis.IS_REACT_ACT_ENVIRONMENT = originalAct;
 });
 
 const vertexHost = 'aiplatform.googleapis.com';
@@ -27,9 +21,6 @@ const model = { binding_id: 'b', provider_model_id: 'fixture', display_name: 'fi
 // Mount the real editor and exercise the callbacks passed to its step/footer components.
 // Only the DOM leaves and the desktop/upstream side of IPC are omitted.
 async function mount(initialProvider = null) {
-  globalThis.window = { HTMLIFrameElement: class {} };
-  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-  root = createRoot({ nodeType: 1, tagName: 'DIV', nodeName: 'DIV', ownerDocument: { addEventListener() {} }, addEventListener() {} });
   const calls = { catalog: [], generate: [], save: [], debug: [] };
   StudioApi.getProviderPresets = async () => [];
   StudioApi.fetchProviderModels = async p => { calls.catalog.push(p); return { models: [], raw_body: 'fixture' }; };
@@ -42,7 +33,7 @@ async function mount(initialProvider = null) {
     ui.step = React.Children.toArray(ui.chrome.children)[0].props;
     return null;
   }
-  await act(() => root.render(React.createElement(Editor)));
+  await renderHook(Editor);
   return ui;
 }
 
