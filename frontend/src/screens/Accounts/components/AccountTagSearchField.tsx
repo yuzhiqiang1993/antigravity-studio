@@ -17,7 +17,7 @@ export interface AccountTagFilterMenuProps {
   onManageTags?: () => void;
 }
 
-export const AccountTagFilterMenuContent: React.FC<AccountTagFilterMenuProps> = ({
+const AccountTagFilterMenuContent: React.FC<AccountTagFilterMenuProps> = ({
   selectedTag,
   onSelectTag,
   allAvailableTags,

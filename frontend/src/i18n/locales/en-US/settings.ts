@@ -269,7 +269,6 @@ export const EN_SETTINGS = {
   nodeCheckComponentIssue: "Inspection component errors",
   nodeCheckNotTestedHelp: "These routes were not fully checked and are not counted as measured failures.",
   nodeCheckPending: "Needs confirmation / retest",
-  nodeCheckFailed: "Failed checks",
   nodeCheckPassed: "Checks passed",
   nodeCheckCandidate: "Screened, awaiting deep check",
   nodeCheckUnknownRegion: "Google region unconfirmed",

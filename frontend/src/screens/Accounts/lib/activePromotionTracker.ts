@@ -6,11 +6,11 @@ import type { AccountModelTab } from '../../../domain/quota/types';
  * 请求释放后卡片留在首屏的热滞留窗口（毫秒）。
  * 覆盖多步 Agent 工具调用、思考与连续对话的常见空档，避免卡片在释放与重选之间来回折返。
  */
-export const ACTIVE_PROMOTION_HOLD_MS = 18_000;
+const ACTIVE_PROMOTION_HOLD_MS = 18_000;
 
-export const EMPTY_PROMOTED_ORDER: ReadonlyMap<string, number> = new Map();
+const EMPTY_PROMOTED_ORDER: ReadonlyMap<string, number> = new Map();
 
-export interface ActivePromotionEntry {
+interface ActivePromotionEntry {
   /** 首次进入活跃区分配的单调递增序号（保证活跃区 FIFO 稳定排位，多账号并发不互换） */
   readonly orderSeq: number;
   /** 当前是否仍有真实在途请求 */
@@ -19,19 +19,19 @@ export interface ActivePromotionEntry {
   readonly releasedAtMs: number | null;
 }
 
-export interface ActivePromotionState {
+interface ActivePromotionState {
   readonly tab: AccountModelTab;
   readonly entries: ReadonlyMap<string, ActivePromotionEntry>;
   readonly nextSeq: number;
 }
 
-export interface ReconcilePromotionOptions {
+interface ReconcilePromotionOptions {
   holdMs?: number;
   freezeDemotion?: boolean;
   validAccountIds?: ReadonlySet<string>;
 }
 
-export function createEmptyPromotionState(tab: AccountModelTab): ActivePromotionState {
+function createEmptyPromotionState(tab: AccountModelTab): ActivePromotionState {
   return {
     tab,
     entries: new Map(),
@@ -40,7 +40,7 @@ export function createEmptyPromotionState(tab: AccountModelTab): ActivePromotion
 }
 
 /** 提取指定模型 Tab 当前正在执行请求的账号 ID 集合。 */
-export function collectTabActiveAccountIds(
+function collectTabActiveAccountIds(
   accountActivity: ReadonlyMap<string, AccountModelActivity>,
   modelTab: AccountModelTab
 ): Set<string> {
@@ -64,7 +64,7 @@ export function collectTabActiveAccountIds(
  * - 刚释放账号：记录 `releasedAtMs`，进入 `holdMs` 热滞留期；
  * - 滞留到期：若未开启 `freezeDemotion`，平滑移出活跃提升区；开启冻结时暂缓退回。
  */
-export function reconcileActivePromotionState(
+function reconcileActivePromotionState(
   prev: ActivePromotionState,
   activeIds: ReadonlySet<string>,
   nowMs: number,
@@ -136,7 +136,7 @@ export function reconcileActivePromotionState(
 }
 
 /** 计算最近一个热滞留条目的剩余等待毫秒数；无待到期条目时返回 null。 */
-export function nextPromotionExpiryMs(
+function nextPromotionExpiryMs(
   state: ActivePromotionState,
   nowMs: number,
   holdMs: number = ACTIVE_PROMOTION_HOLD_MS
@@ -153,7 +153,7 @@ export function nextPromotionExpiryMs(
 }
 
 /** 导出给排序分区器的「账号 ID -> 首次上浮序号」只读映射。 */
-export function buildPromotedOrderMap(state: ActivePromotionState): ReadonlyMap<string, number> {
+function buildPromotedOrderMap(state: ActivePromotionState): ReadonlyMap<string, number> {
   if (state.entries.size === 0) return EMPTY_PROMOTED_ORDER;
   const order = new Map<string, number>();
   for (const [id, entry] of state.entries) {

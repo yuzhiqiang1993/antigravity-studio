@@ -26,7 +26,7 @@ import { maskEmail } from '../../../domain/quota/types';
 export { type WakeTranslator, computeWakeTierCounts, buildWakeTierFilterOptions, collectWakeTagStats, filterWakeAccounts } from './wakeSelection';
 
 /** 解析步骤分段控件徽章文案。 */
-export function resolveWakeStepBadge(
+function resolveWakeStepBadge(
   step: AccountWakeStep,
   selectedCount: number,
   progress: AccountWakeProgress,

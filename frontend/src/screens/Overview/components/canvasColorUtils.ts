@@ -12,7 +12,7 @@ export function cachedLightenColor(color: string, ratio: number): string {
   return val;
 }
 
-export function parseColor(color: string): { r: number; g: number; b: number } | null {
+function parseColor(color: string): { r: number; g: number; b: number } | null {
   if (colorCache.has(color)) return colorCache.get(color) ?? null;
   let parsed: { r: number; g: number; b: number } | null = null;
 

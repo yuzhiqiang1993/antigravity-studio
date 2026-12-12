@@ -47,7 +47,7 @@ export interface AccountQuickLinkGroup {
   items: readonly AccountQuickLinkItem[];
 }
 
-export const ACCOUNT_QUICK_LINK_GROUPS: readonly AccountQuickLinkGroup[] = [
+const ACCOUNT_QUICK_LINK_GROUPS: readonly AccountQuickLinkGroup[] = [
   {
     id: 'eligibility',
     titleKey: 'accountsQuickLinksGroupEligibility',

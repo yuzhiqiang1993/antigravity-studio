@@ -42,7 +42,7 @@ export interface ProviderModelSelectionStepProps {
  * - 列表：每行可勾选、可测试连通性、可切换多模态 / 工具调用、可配置推理档位与 Token 上限。
  */
 
-export function useModelSelectionFilter(props: ProviderModelSelectionStepProps) {
+function useModelSelectionFilter(props: ProviderModelSelectionStepProps) {
   const { fetchedModelConfigs, selectedModelIds } = props;
 
   const { s } = useTranslation();
@@ -120,14 +120,14 @@ export function useModelSelectionFilter(props: ProviderModelSelectionStepProps) 
   };
 }
 
-export function useCatalogAddDialog() {
+function useCatalogAddDialog() {
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [addDialogInitialId, setAddDialogInitialId] = useState('');
 
   return { showAddDialog, setShowAddDialog, addDialogInitialId, setAddDialogInitialId };
 }
 
-export function useSelectionProbes(
+function useSelectionProbes(
   props: ProviderModelSelectionStepProps,
   filter: ReturnType<typeof useModelSelectionFilter>,
 ) {

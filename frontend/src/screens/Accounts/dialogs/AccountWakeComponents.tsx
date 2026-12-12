@@ -24,7 +24,7 @@ export {
 } from './accountWakeDefaults';
 
 /** 解析与账号卡片一致的 Tier 徽章元数据；认证失效或既无快照又无资料档位时不展示 */
-export function resolveWakeAccountTierBadge(
+function resolveWakeAccountTierBadge(
   account: AccountInfo,
   snapshot: AccountQuotaSnapshot | null | undefined,
   isDark: boolean,
@@ -70,7 +70,7 @@ export const AccountWakeTierBadge: React.FC<{
 };
 
 /** 配额状态药丸（遵循 App M3 低饱和语义令牌：已激活采用主题色，未激活采用中性表面色，拒绝多色杂乱堆叠） */
-export const QuotaStatusPill: React.FC<{
+const QuotaStatusPill: React.FC<{
   label: string;
   windowLabel?: string;
   valueText?: string | null;

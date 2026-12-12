@@ -21,7 +21,7 @@ export const SOURCE_LABELS: Record<string, { label: string; desc: string }> = {
   windsurf: { label: 'Windsurf', desc: '编辑器接入' },
 };
 
-export function getModelFamily(modelId: string): { name: string; badgeClass: string } {
+function getModelFamily(modelId: string): { name: string; badgeClass: string } {
   const lower = modelId.toLowerCase();
   if (lower.includes('gemini')) {
     return { name: 'Gemini', badgeClass: 'studio-badge-info' };
