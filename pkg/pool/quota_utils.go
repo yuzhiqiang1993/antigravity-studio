@@ -297,26 +297,18 @@ func IsNearDeath(
 	family string,
 	thresholdPercent int,
 ) bool {
-	if CredentialExpired(acc, snap) {
+	if CredentialExpired(acc, snap) || !quotaSnapshotAvailable(snap) {
 		return true
 	}
-	if !quotaSnapshotAvailable(snap) {
-		return true
-	}
+	weekly, fiveHour := ExtractFamilyQuotaInfo(snap, family)
+	return quotaWindowsLow(weekly, fiveHour, thresholdPercent)
+}
 
-	weekly := FamilyWeeklyQuota(snap, family)
-	fiveHours := FamilyFiveHourQuotas(snap, family)
-	if weekly == nil && len(fiveHours) == 0 {
-		return true
-	}
-
-	if minQuota := pickLowestQuota(fiveHours); minQuota != nil && QuotaIsLow(*minQuota, thresholdPercent) {
-		return true
-	}
-	if weekly != nil && QuotaIsLow(*weekly, thresholdPercent) {
-		return true
-	}
-	return false
+// 效用排序和轮询加权看代表桶。严格准入仍需检查全部 5h 桶。
+func quotaWindowsLow(weekly, fiveHour *model.ModelQuotaInfo, thresholdPercent int) bool {
+	return weekly == nil && fiveHour == nil ||
+		fiveHour != nil && QuotaIsLow(*fiveHour, thresholdPercent) ||
+		weekly != nil && QuotaIsLow(*weekly, thresholdPercent)
 }
 
 func allQuotaBalancesPositive(buckets []model.ModelQuotaInfo) bool {

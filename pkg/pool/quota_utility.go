@@ -10,12 +10,17 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
+const (
+	weeklyScoreBaselineSeconds   = 24 * 60 * 60
+	fiveHourScoreBaselineSeconds = 60 * 60
+)
+
 // WeeklyUrgencyScore 周配额紧迫分：剩余比例 * 100 * 86400 / max(距周重置秒数, 60)。
 func WeeklyUrgencyScore(snap *model.AccountQuotaSnapshot, family string, nowSec int64) float64 {
 	if !quotaSnapshotAvailable(snap) {
 		return 0
 	}
-	return quotaUrgencyScore(FamilyWeeklyQuota(snap, family), nowSec, 86400)
+	return quotaUrgencyScore(FamilyWeeklyQuota(snap, family), nowSec, weeklyScoreBaselineSeconds)
 }
 
 // FiveHourUrgencyScore 5 小时窗口紧迫分：剩余比例 * 100 * 3600 / max(距 5h 重置秒数, 60)。
@@ -23,15 +28,15 @@ func FiveHourUrgencyScore(snap *model.AccountQuotaSnapshot, family string, nowSe
 	if !quotaSnapshotAvailable(snap) {
 		return 0
 	}
-	return quotaUrgencyScore(pickLowestQuota(FamilyFiveHourQuotas(snap, family)), nowSec, 3600)
+	return quotaUrgencyScore(pickLowestQuota(FamilyFiveHourQuotas(snap, family)), nowSec, fiveHourScoreBaselineSeconds)
 }
 
 func quotaUrgencyScore(quota *model.ModelQuotaInfo, nowSec int64, baselineSeconds float64) float64 {
 	if quota == nil || QuotaExhausted(*quota) || !isFiniteFraction(quota.RemainingFraction) {
 		return 0
 	}
-	sec := ResetSeconds(quota, nowSec)
-	if sec == nil || *sec <= 0 {
+	sec := futureResetSeconds(quota, nowSec)
+	if sec == nil {
 		return 0
 	}
 	return quota.RemainingFraction * 100 * baselineSeconds / float64(max(*sec, 60))
@@ -39,7 +44,18 @@ func quotaUrgencyScore(quota *model.ModelQuotaInfo, nowSec int64, baselineSecond
 
 // CombinedUrgencyScore 双窗口综合紧迫度：5h 紧迫分 + 周紧迫分 * 1.5。
 func CombinedUrgencyScore(snap *model.AccountQuotaSnapshot, family string, nowSec int64) float64 {
-	return FiveHourUrgencyScore(snap, family, nowSec) + WeeklyUrgencyScore(snap, family, nowSec)*WeeklyWeightMultiplier
+	if !quotaSnapshotAvailable(snap) {
+		return 0
+	}
+	weekly, fiveHour := ExtractFamilyQuotaInfo(snap, family)
+	_, combined := windowUrgencyScores(weekly, fiveHour, nowSec)
+	return combined
+}
+
+func windowUrgencyScores(weekly, fiveHour *model.ModelQuotaInfo, nowSec int64) (fiveHourScore, combinedScore float64) {
+	fiveHourScore = quotaUrgencyScore(fiveHour, nowSec, fiveHourScoreBaselineSeconds)
+	weeklyScore := quotaUrgencyScore(weekly, nowSec, weeklyScoreBaselineSeconds)
+	return fiveHourScore, fiveHourScore + weeklyScore*WeeklyWeightMultiplier
 }
 
 // IsWeeklyUrgent 周配额是否高于阈值且处于 24 小时临期窗口。
@@ -104,32 +120,32 @@ type accountUtilityMetrics struct {
 
 func computeUtilityMetrics(acc model.AccountInfo, snap *model.AccountQuotaSnapshot, family string, thresholdPercent int, nowSec int64) accountUtilityMetrics {
 	weekly := FamilyWeeklyQuota(snap, family)
-	fiveHour := pickLowestQuota(FamilyFiveHourQuotas(snap, family))
-
+	fiveHours := FamilyFiveHourQuotas(snap, family)
+	fiveHour := pickLowestQuota(fiveHours)
+	available := quotaSnapshotAvailable(snap)
 	m := accountUtilityMetrics{
-		nearDeath:        IsNearDeath(acc, snap, family, thresholdPercent),
-		combinedScore:    CombinedUrgencyScore(snap, family, nowSec),
-		fiveHourFraction: FiveHourFraction(snap, family),
+		nearDeath:        !available || CredentialExpired(acc, snap) || quotaWindowsLow(weekly, fiveHour, thresholdPercent),
+		weeklyResetSec:   futureResetSeconds(weekly, nowSec),
+		fiveHourResetSec: futureResetSeconds(fiveHour, nowSec),
+		fiveHourFraction: fiveHourFractionOf(fiveHours),
 	}
-	if weekly != nil {
-		m.weeklyFraction = weekly.RemainingFraction
-		if weekly.IsExhausted {
-			m.weeklyFraction = 0
-		}
-		m.weeklyResetSec = ResetSeconds(weekly, nowSec)
-		if m.weeklyResetSec != nil && *m.weeklyResetSec <= 0 {
-			m.weeklyResetSec = nil
-		}
-	} else {
+	if available {
+		_, m.combinedScore = windowUrgencyScores(weekly, fiveHour, nowSec)
+	}
+	if weekly == nil {
 		m.weeklyFraction = m.fiveHourFraction
-	}
-	if fiveHour != nil {
-		m.fiveHourResetSec = ResetSeconds(fiveHour, nowSec)
-		if m.fiveHourResetSec != nil && *m.fiveHourResetSec <= 0 {
-			m.fiveHourResetSec = nil
-		}
+	} else if !weekly.IsExhausted {
+		m.weeklyFraction = weekly.RemainingFraction
 	}
 	return m
+}
+
+func futureResetSeconds(quota *model.ModelQuotaInfo, nowSec int64) *int64 {
+	sec := ResetSeconds(quota, nowSec)
+	if sec == nil || *sec <= 0 {
+		return nil
+	}
+	return sec
 }
 
 func resetSortValue(seconds *int64) int64 {
@@ -223,11 +239,8 @@ func SortAccountsByUtility(
 	metrics := make(map[string]accountUtilityMetrics, len(sorted))
 	for i := range sorted {
 		var snap *model.AccountQuotaSnapshot
-		if quotas != nil {
-			if v, ok := quotas[sorted[i].ID]; ok {
-				cp := v
-				snap = &cp
-			}
+		if v, ok := quotas[sorted[i].ID]; ok {
+			snap = &v
 		}
 		metrics[sorted[i].ID] = computeUtilityMetrics(sorted[i], snap, family, thresholdPercent, nowSec)
 	}
