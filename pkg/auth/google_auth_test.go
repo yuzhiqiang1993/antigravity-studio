@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -679,6 +680,62 @@ func TestRefreshAccessTokenSingleflightAndCancelIsolation(t *testing.T) {
 	if got := upstreamHits.Load(); got != 1 {
 		t.Fatalf("expected 1 coalesced upstream token refresh, got %d", got)
 	}
+}
+
+func TestRefreshAfterLastWaiterCanceled(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		mgr := &OAuthFlowManager{
+			tokenURL:          "https://refresh.invalid/token",
+			userAgentProvider: func() string { return "test" },
+		}
+		var calls atomic.Int32
+		oldReturning, releaseNew := make(chan struct{}), make(chan struct{})
+		client := &http.Client{Transport: refreshContextTransport(func(req *http.Request) (*http.Response, error) {
+			if calls.Add(1) == 1 {
+				<-req.Context().Done()
+				<-oldReturning
+				return nil, req.Context().Err()
+			}
+			<-releaseNew
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{"access_token":"renewed","expires_in":3600}`)),
+			}, nil
+		})}
+
+		results := make(chan error, 3)
+		refresh := func(ctx context.Context) {
+			tok, _, err := mgr.refreshAccessTokenWithClient(ctx, "fixture", client)
+			if err == nil && tok != "renewed" {
+				err = errors.New("unexpected refresh result")
+			}
+			results <- err
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		go refresh(ctx)
+		synctest.Wait()
+		cancel()
+		if err := <-results; !errors.Is(err, context.Canceled) {
+			t.Fatalf("first caller: %v", err)
+		}
+
+		// 旧请求收到取消但尚未退出。新请求应独立发起，旧请求退出后仍可合并。
+		go refresh(context.Background())
+		synctest.Wait()
+		close(oldReturning)
+		synctest.Wait()
+		go refresh(context.Background())
+		synctest.Wait()
+		close(releaseNew)
+		for range 2 {
+			if err := <-results; err != nil {
+				t.Errorf("new caller inherited stale failure: %v", err)
+			}
+		}
+		if got := calls.Load(); got != 2 {
+			t.Errorf("upstream requests = %d, want 2", got)
+		}
+	})
 }
 
 func TestDoOAuthRequestWithRetryHandlesTwoConsecutiveEOFs(t *testing.T) {
