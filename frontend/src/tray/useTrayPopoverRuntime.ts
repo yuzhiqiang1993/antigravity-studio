@@ -1,10 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { StudioApi } from '../ipc/bindings';
 import { StudioEvents } from '../ipc/events';
-import type {
-  UpdateCheckResult,
-  UpdateDownloadState,
-} from '../types/ipc';
+import { useUpdateStore } from '../stores/useUpdateStore';
 import {
   normalizeTopologySessionsWithCache,
   type TopologySession,
@@ -103,30 +100,16 @@ function useUsageData(mountedRef: RefObject<boolean>) {
     fetchUsageForRange, clearLogUsageDebounce };
 }
 
-function useUpdateData() {
-  const [updateRelease, setUpdateRelease] = useState<UpdateCheckResult | null>(null);
-  const [updateDownloadState, setUpdateDownloadState] = useState<UpdateDownloadState>({
-    status: 'idle',
-    bytes_downloaded: 0,
-    total_bytes: 0,
-    progress_ratio: 0,
-    speed_bytes_per_sec: 0,
-  });
-  return { updateRelease, setUpdateRelease, updateDownloadState, setUpdateDownloadState };
-}
-
 interface PopoverSources {
   core: ReturnType<typeof useTrayCoreState>;
   dispatch: ReturnType<typeof useDispatchData>;
   usage: ReturnType<typeof useUsageData>;
-  update: ReturnType<typeof useUpdateData>;
 }
 
-function useSyncPopover({ core, dispatch, usage, update }: PopoverSources) {
+function useSyncPopover({ core, dispatch, usage }: PopoverSources) {
   const { applySummaryBase, fetchLatestConfig } = core;
   const { setActiveSessions, toNormalizedSessions, setAccounts, setQuotas, setHostActiveEmails, fetchRecentDispatchLogs } = dispatch;
   const { fetchUsageForRange, timeRangeRef } = usage;
-  const { setUpdateRelease, setUpdateDownloadState } = update;
   const syncAllCoreState = useCallback(
     async (includeUsage = true, forceUsage = false) => {
       const tasks: Promise<unknown>[] = [
@@ -158,15 +141,7 @@ function useSyncPopover({ core, dispatch, usage, update }: PopoverSources) {
             if (emails && typeof emails === 'object') setHostActiveEmails(emails);
           })
           .catch(() => {}),
-        StudioApi.getUpdateSnapshot()
-          .then((snapshot) => {
-            if (!snapshot) return;
-            setUpdateRelease(snapshot.release?.has_update ? snapshot.release : null);
-            if (snapshot.download_state?.status) {
-              setUpdateDownloadState(snapshot.download_state);
-            }
-          })
-          .catch(() => {}),
+        useUpdateStore.getState().syncFromSnapshot().catch(() => {}),
         fetchRecentDispatchLogs(),
       ];
 
@@ -187,11 +162,10 @@ function useSyncPopover({ core, dispatch, usage, update }: PopoverSources) {
   return syncAllCoreState;
 }
 
-function usePopoverEvents({ core, dispatch, usage, update }: PopoverSources, mountedRef: RefObject<boolean>, activeTabRef: RefObject<TrayMainTab>) {
+function usePopoverEvents({ core, dispatch, usage }: PopoverSources, mountedRef: RefObject<boolean>, activeTabRef: RefObject<TrayMainTab>) {
   const { applyAppConfig, applyProxyStatusEvent, setInFlightCount, fetchLatestConfig } = core;
   const { setActiveSessions, toNormalizedSessions, setAccounts, setQuotas, setHostActiveEmails, setRecentLogs } = dispatch;
   const { fetchUsageForRange, timeRangeRef, clearLogUsageDebounce, logUsageDebounceRef } = usage;
-  const { setUpdateRelease, setUpdateDownloadState } = update;
   useEffect(() => {
     const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
     const unsubs: Array<() => void> = [
@@ -225,11 +199,11 @@ function usePopoverEvents({ core, dispatch, usage, update }: PopoverSources, mou
         void fetchLatestConfig();
       }),
       StudioEvents.onUpdateAvailable((info) => {
-        setUpdateRelease(info && info.has_update ? info : null);
+        useUpdateStore.getState().applyEvent(info);
       }),
       StudioEvents.onUpdateDownloadProgress((state) => {
         if (isHidden()) return;
-        if (state && typeof state === 'object') setUpdateDownloadState(state);
+        if (state?.status) useUpdateStore.getState().setDownloadState(state);
       }),
       StudioEvents.onActivityLogAppended((newLog) => {
         if (isHidden()) return;
@@ -285,8 +259,7 @@ export function useTrayPopoverRuntime() {
   const core = useTrayCoreState({ mountedRef });
   const dispatch = useDispatchData();
   const usage = useUsageData(mountedRef);
-  const update = useUpdateData();
-  const sources = { core, dispatch, usage, update };
+  const sources = { core, dispatch, usage };
   const { fetchUsageForRange, timeRange, timeRangeRef } = usage;
   const syncAllCoreState = useSyncPopover(sources);
   syncAllCoreStateRef.current = () => {
@@ -324,5 +297,5 @@ export function useTrayPopoverRuntime() {
     },
     [fetchUsageForRange]
   );
-  return { language, isDark, isPrivacyMode, activeTab, handleTabChange, core, dispatch, usage, update };
+  return { language, isDark, isPrivacyMode, activeTab, handleTabChange, core, dispatch, usage };
 }

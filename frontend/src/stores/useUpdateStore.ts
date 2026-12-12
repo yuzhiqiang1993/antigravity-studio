@@ -5,6 +5,7 @@ import { StudioApi } from '../ipc/bindings';
 import { notify } from './useNotificationStore';
 import { useThemeStore } from './useThemeStore';
 import { translateMessage } from '../i18n/lookup';
+import { createLatestRequestGuard } from '../utils/latestRequestGuard';
 import { formatErrorMessage } from '../utils/errorMessage';
 import { getUpdateAssetPresentation } from '../domain/update/updatePresentation';
 
@@ -81,6 +82,8 @@ const initialUpdateFields: UpdateFields = {
 // 版本通知与下载进度可以独立到达。旧快照不能覆盖新版本，进度先到时仍可补齐版本信息。
 let releaseSeq = 0;
 let downloadStateSeq = 0;
+const snapshotReads = createLatestRequestGuard();
+const downloadReads = createLatestRequestGuard();
 
 function downloadFields(downloadState: UpdateDownloadState) {
   const { status } = downloadState;
@@ -206,29 +209,34 @@ const createDownloadActions: ActionSlice<UpdateStore,
   'refreshDownloadState' | 'syncFromSnapshot' | 'startDownload' | 'cancelDownload'
 > = (set, get) => ({
   refreshDownloadState: async () => {
+    const request = downloadReads.next();
     const seq = downloadStateSeq;
     const state = await StudioApi.getUpdateDownloadState();
-    if (state && seq === downloadStateSeq) {
+    if (state && downloadReads.isCurrent(request) && seq === downloadStateSeq) {
       get().setDownloadState(state);
     }
   },
 
   syncFromSnapshot: async () => {
+    const request = snapshotReads.next();
+    const downloadRequest = downloadReads.next();
     const releaseAtStart = releaseSeq;
     const downloadAtStart = downloadStateSeq;
     const snapshot = await StudioApi.getUpdateSnapshot();
-    if (!snapshot) return;
+    if (!snapshot || !snapshotReads.isCurrent(request)) return;
 
     const release = snapshot.release?.has_update ? snapshot.release : null;
     const download = snapshot.download_state?.status ? snapshot.download_state : IDLE_DOWNLOAD_STATE;
-    const freshDownload = downloadAtStart === downloadStateSeq;
+    const freshDownload = downloadReads.isCurrent(downloadRequest) && downloadAtStart === downloadStateSeq;
     if (releaseAtStart !== releaseSeq) {
       if (freshDownload && release && release.latest_version === get().activeRelease?.latest_version) {
         get().setDownloadState(download);
       }
       return;
     }
-    if (release || freshDownload) get().applyEvent(release, freshDownload ? download : undefined);
+    if (release || downloadAtStart === downloadStateSeq) {
+      get().applyEvent(release, freshDownload ? download : undefined);
+    }
   },
 
   startDownload: async () => {
