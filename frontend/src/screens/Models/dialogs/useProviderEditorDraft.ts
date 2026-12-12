@@ -446,7 +446,7 @@ export function useEditorDiscovery(props: EditorOptions, form: ReturnType<typeof
     buildDraftProvider,
     markDirty,
     setCurrentStep: (step) => patchDraft({ currentStep: step }),
-    selectionHintTemplate: s.providerModelSelectionHint,
+    s,
     onViewModelCatalog,
   });
   setFetchErrorRef.current = discovery.setFetchError;

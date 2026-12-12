@@ -149,7 +149,7 @@ test('编辑中模型的连通测试只把明确成功的响应显示为通过',
   };
   let probe;
   function TestDiscovery() {
-    probe = useProviderModelDiscovery({ initialModels: [], buildDraftProvider: () => provider });
+    probe = useProviderModelDiscovery({ s: ZH_DICT, initialModels: [], buildDraftProvider: () => provider });
     return null;
   }
   await renderHook(TestDiscovery, {});
