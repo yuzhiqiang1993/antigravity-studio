@@ -61,8 +61,8 @@ export const RenameDialog: React.FC<RenameDialogProps> = ({
 
   return (
     <StudioDialogScaffold
-      title={t('sessionsRenameDialogTitle') || '重命名会话'}
-      subtitle={t('sessionsRenameDialogSubtitle') || '手动修改标题或选用 Gemini AI 智能提炼生成的标题建议'}
+      title={t('sessionsRenameDialogTitle')}
+      subtitle={t('sessionsRenameDialogSubtitle')}
       icon={<Pencil size={20} />}
       maxWidth={580}
       onDismiss={onDismiss}
@@ -84,26 +84,25 @@ export const RenameDialog: React.FC<RenameDialogProps> = ({
           <div className="flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold bg-[var(--md-sys-color-primary)]/10 text-[var(--studio-text-accent)] border border-[var(--md-sys-color-primary)]/20">
             <Folder size={12} />
             <span className="max-w-[140px] truncate">
-              {session.workspaceName || workspaceFileName(session.workspacePath) || t('sessionsGeneralWorkspace') || '通用工程'}
+              {session.workspaceName || workspaceFileName(session.workspacePath) || t('sessionsGeneralWorkspace')}
             </span>
           </div>
           <span className="truncate text-xs text-[var(--studio-text-muted)]">
             {t('sessionsRenameOriginalLabel', {
               original: cleanDisplayTitle(session.title, session.id, true, session.workspacePath),
-            }) ||
-              `原标题: ${cleanDisplayTitle(session.title, session.id, true, session.workspacePath)}`}
+            })}
           </span>
         </div>
 
         {/* 输入框 */}
         <div className="flex flex-col gap-1.5">
           <label className="text-xs font-semibold text-[var(--md-sys-color-on-surface)]">
-            {t('sessionsRenameInputLabel') || '会话标题'}
+            {t('sessionsRenameInputLabel')}
           </label>
           <StudioTextField
             value={title}
             onValueChange={setTitle}
-            placeholder={t('sessionsRenameInputPlaceholder') || '输入会话标题…'}
+            placeholder={t('sessionsRenameInputPlaceholder')}
             height={40}
             fontSize={14}
             autoFocus
@@ -113,7 +112,7 @@ export const RenameDialog: React.FC<RenameDialogProps> = ({
                   type="button"
                   onClick={() => setTitle('')}
                   className="rounded p-0.5 text-[var(--studio-text-muted)] transition-colors hover:text-[var(--studio-text-primary)]"
-                  aria-label={t('commonClear') || '清空'}
+                  aria-label={t('commonClear')}
                 >
                   <X size={14} />
                 </button>
@@ -174,7 +173,7 @@ function useTitleSuggestions(session: SessionSummary) {
         if (suggestions && suggestions.length > 0) {
           setAiSuggestions(suggestions);
         } else {
-          setAiError(tRef.current('sessionsAiNoSuggestions') || '未生成有效标题建议');
+          setAiError(tRef.current('sessionsAiNoSuggestions'));
         }
       } catch (err: unknown) {
         if (reqIdRef.current === currentReqId) {
@@ -289,8 +288,8 @@ function TitleSuggestionsPanel({
         <Sparkles size={14} className="shrink-0 text-[var(--md-sys-color-primary)]" />
         <span>
           {isAiGenerating
-            ? '正在生成候选标题…'
-            : `让 AI 生成 4 个候选标题，点击即可填入微调`}
+            ? s.sessionsRenameGeneratingHint
+            : s.sessionsRenameSuggestHint}
         </span>
       </div>
 
@@ -312,7 +311,7 @@ function TitleSuggestionsPanel({
       {!isAiGenerating && aiSuggestions.length > 0 && (
         <div className="flex flex-col gap-2">
           <span className="text-[11px] text-[var(--studio-text-muted)]">
-            共 {aiSuggestions.length} 个候选，点选后可直接确认
+            {t('sessionsRenameCandidates', { count: aiSuggestions.length })}
           </span>
           {aiSuggestions.map((suggestion, idx) => {
             const isPicked = title.trim() === suggestion.trim();
@@ -358,7 +357,7 @@ function TitleSuggestionsPanel({
             className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--md-sys-color-primary)_35%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] px-3 text-xs font-semibold text-[var(--studio-text-accent)] transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_18%,transparent)] disabled:opacity-50"
           >
             <RefreshCw size={12} className={isAiGenerating ? 'animate-spin' : undefined} />
-            <span>{isAiGenerating ? '生成中…' : aiSuggestions.length > 0 ? '换一批' : '生成标题'}</span>
+            <span>{isAiGenerating ? s.sessionsRenameGenerating : aiSuggestions.length > 0 ? s.sessionsRenameMore : s.sessionsRenameGenerate}</span>
           </button>
         </div>
         {modelOptions !== null && activeModel.trim() !== '' && !activeModelMatched && (
@@ -402,7 +401,7 @@ function RenameActions({
             className="flex items-center gap-1 rounded px-2 py-1 text-xs text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)]"
           >
             <RotateCcw size={12} />
-            <span>{t('sessionsRenameRestoreOriginal') || '恢复原标题'}</span>
+            <span>{t('sessionsRenameRestoreOriginal')}</span>
           </button>
         )}
       </div>
@@ -412,7 +411,7 @@ function RenameActions({
           onClick={onDismiss}
           className="rounded-lg border border-[var(--md-sys-color-outline-variant)] px-4 py-2 text-xs font-semibold text-[var(--md-sys-color-on-surface)] transition-colors hover:bg-black/5 dark:hover:bg-white/10"
         >
-          {t('commonCancel') || '取消'}
+          {t('commonCancel')}
         </button>
         <StudioButton
           onClick={handleSubmit}
@@ -421,10 +420,10 @@ function RenameActions({
           {isSubmitting ? (
             <div className="flex items-center gap-1.5">
               <RefreshCw size={14} className="animate-spin" />
-              <span>{t('commonSaving') || '保存中...'}</span>
+              <span>{t('commonSaving')}</span>
             </div>
           ) : (
-            <span>{t('sessionsRenameConfirm') || '确认修改'}</span>
+            <span>{t('sessionsRenameConfirm')}</span>
           )}
         </StudioButton>
       </div>
