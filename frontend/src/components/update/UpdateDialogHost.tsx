@@ -1,12 +1,16 @@
 import React from 'react';
+import { useTranslation } from '../../i18n';
 import { StudioApi } from '../../ipc/bindings';
 import { UpdateDialog } from './UpdateDialog';
 import { useUpdateStore } from '../../stores/useUpdateStore';
 import { StudioDialogScaffold } from '../ui/StudioDialogScaffold';
 import { StudioButton } from '../ui/StudioButton';
 
+const RELEASES_PAGE_URL = 'https://github.com/yuzhiqiang1993/antigravity-studio/releases';
+
 /** 全局更新弹窗宿主，保证启动静默检查、侧栏红点和关于页共享同一份状态。 */
 export const UpdateDialogHost: React.FC = () => {
+  const { s } = useTranslation();
   const activeRelease = useUpdateStore((state) => state.activeRelease);
   const downloadState = useUpdateStore((state) => state.downloadState);
   const showUpdateDialog = useUpdateStore((state) => state.showUpdateDialog);
@@ -30,8 +34,8 @@ export const UpdateDialogHost: React.FC = () => {
 
   return (
     <StudioDialogScaffold
-      title="更新检查受限"
-      subtitle="暂时连不上更新服务，可能是触发了 GitHub 限流或网络波动，也可以直接去 Releases 页面看看。"
+      title={s.updateCheckRestrictedTitle}
+      subtitle={s.updateCheckRestrictedHint}
       maxWidth={480}
       onDismiss={() => setShowUpdateRestrictedDialog(false)}
       actions={
@@ -39,11 +43,11 @@ export const UpdateDialogHost: React.FC = () => {
           variant="outlined"
           size="sm"
           onClick={() => {
-            void StudioApi.openExternalURL('https://github.com/yuzhiqiang1993/antigravity-studio/releases');
+            void StudioApi.openExternalURL(RELEASES_PAGE_URL);
             setShowUpdateRestrictedDialog(false);
           }}
         >
-          查看 Releases
+          {s.updateDialogRestrictedOpenReleases}
         </StudioButton>
       }
     >

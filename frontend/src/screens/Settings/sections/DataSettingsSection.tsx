@@ -14,6 +14,9 @@ import { type ModelPricingTarget } from '../../../domain/usage/pricingOverrideUt
 import { StorageDirectories } from './StorageDirectories';
 import { PricingFileSetting, PricingOverrideSettings } from './PricingSettings';
 
+const DEFAULT_RETENTION_DAYS = 7;
+const RETENTION_DAY_OPTIONS = [3, DEFAULT_RETENTION_DAYS, 14, 30];
+
 export interface DataSettingsSectionProps {
   config: AppConfig | null;
   onUpdateConfig: (patch: Partial<AppConfig> & Record<string, unknown>) => void;
@@ -31,7 +34,7 @@ export const DataSettingsSection: React.FC<DataSettingsSectionProps> = ({
   return (
     <div className="flex w-full flex-col gap-4">
       {/* ── 卡片 1：数据存储与目录 ── */}
-      <SettingsCard title={s.settingsStorageCardTitle || '数据存储'} icon={<Folder size={18} />}>
+      <SettingsCard title={s.settingsStorageCardTitle} icon={<Folder size={18} />}>
         <StorageDirectories />
 
         <SettingsDivider />
@@ -76,17 +79,17 @@ function LogRetentionSetting({
   refreshDbSize,
   handleClearLogs,
 }: LogRetentionSettingProps) {
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
 
   return (
     <div className="py-1">
       <SettingRow
         icon={<Database size={18} />}
-        title={s.settingsActivityRetentionTitle || '日志最多保留天数'}
-        description={s.settingsActivityRetentionDesc.replace('$databaseSize', formatBytes(dbSizeBytes))}
+        title={s.settingsActivityRetentionTitle}
+        description={t('settingsActivityRetentionDesc', { databaseSize: formatBytes(dbSizeBytes) })}
       >
         <div className="flex items-center gap-1.5">
-          {[3, 7, 14, 30].map((days) => {
+          {RETENTION_DAY_OPTIONS.map((days) => {
             const isSelected = retentionDays === days;
             return (
               <button
@@ -106,14 +109,14 @@ function LogRetentionSetting({
                     : 'var(--md-sys-color-on-surface)',
                 }}
               >
-                {days} 天
+                {t('formatCountdownDays', { days })}
               </button>
             );
           })}
           <button
             type="button"
             onClick={() => void refreshDbSize()}
-            title={s.commonReload || '刷新'}
+            title={s.commonReload}
             className="flex h-[30px] w-[30px] items-center justify-center rounded-lg border cursor-pointer"
             style={{
               borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
@@ -132,7 +135,7 @@ function LogRetentionSetting({
             }}
           >
             <Trash2 size={12} />
-            <span>{s.settingsDataClearLogs || s.commonClear || '清空日志'}</span>
+            <span>{s.settingsDataClearLogs}</span>
           </button>
         </div>
       </SettingRow>
@@ -155,14 +158,14 @@ function useActivityLogStorage() {
 
   const handleClearLogs = () => {
     notify.confirm({
-      title: s.settingsDataClearLogsConfirmTitle || '清空历史调用日志',
-      message: s.settingsDataClearLogsConfirmMsg || '确定要清空全部本地历史日志与请求报文吗？此操作不可逆。',
-      confirmLabel: s.commonClear || '清空',
+      title: s.settingsDataClearLogsConfirmTitle,
+      message: s.settingsDataClearLogsConfirmMsg,
+      confirmLabel: s.commonClear,
       isDestructive: true,
       onConfirm: async () => {
         try {
           await StudioApi.clearLogs();
-          notify.success(s.settingsDataClearLogsSuccess || '已清空全部调用日志');
+          notify.success(s.settingsDataClearLogsSuccess);
           // 清空会触发 WAL checkpoint，体积需要重新采样才能反映真实占用
           void refreshDbSize();
         } catch (err: unknown) {
@@ -184,18 +187,18 @@ function ActivityLogSettings({ config, onUpdateConfig }: ActivityLogSettingsProp
   const { s } = useTranslation();
   const activityPersistence = config?.activity_persistence_enabled !== false;
   const collectNonChat = Boolean(config?.collect_non_chat_logs);
-  const retentionDays = config?.activity_retention_days || 7;
+  const retentionDays = config?.activity_retention_days || DEFAULT_RETENTION_DAYS;
 
   const { dbSizeBytes, refreshDbSize, handleClearLogs } = useActivityLogStorage();
 
   return (
-    <SettingsCard title={s.settingsUsageAndLogsTitle || '用量与日志'} icon={<Database size={18} />}>
+    <SettingsCard title={s.settingsUsageAndLogsTitle} icon={<Database size={18} />}>
       {/* 收集非会话接口日志 */}
       <div className="py-1">
         <SettingRow
           icon={<FileText size={18} />}
-          title={s.settingsCollectNonChatLogs || '收集非会话接口日志'}
-          description={s.settingsCollectNonChatLogsDesc || s.settingsDataCollectNonChatDesc}
+          title={s.settingsCollectNonChatLogs}
+          description={s.settingsCollectNonChatLogsDesc}
         >
           <StudioSwitch
             checked={collectNonChat}
@@ -210,8 +213,8 @@ function ActivityLogSettings({ config, onUpdateConfig }: ActivityLogSettingsProp
       <div className="py-1">
         <SettingRow
           icon={<BarChart2 size={18} />}
-          title={s.settingsActivityPersistenceTitle || '启用本地历史持久化'}
-          description={s.settingsActivityPersistenceDesc || s.settingsDataPersistenceDesc}
+          title={s.settingsActivityPersistenceTitle}
+          description={s.settingsActivityPersistenceDesc}
         >
           <StudioSwitch
             checked={activityPersistence}

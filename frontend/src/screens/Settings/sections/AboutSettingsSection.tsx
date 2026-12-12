@@ -29,6 +29,8 @@ export interface AboutSettingsSectionProps {
 }
 
 const BRAND_CLICKS_TO_UNLOCK = 8;
+const BRAND_CLICK_INTERVAL_MS = 600;
+const UPDATE_BADGE_FRESHNESS_MS = 7 * 24 * 60 * 60 * 1000;
 
 interface AboutActionCardProps {
   icon: React.ReactNode;
@@ -156,7 +158,7 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
   // 最近 7 天内检查过更新，才显示"最新版本"徽章；未检查过时不误导用户
   const hasCheckedRecently = Boolean(
     config?.last_check_update_timestamp &&
-    Date.now() - config.last_check_update_timestamp < 7 * 24 * 60 * 60 * 1000,
+    Date.now() - config.last_check_update_timestamp < UPDATE_BADGE_FRESHNESS_MS,
   );
 
   return (
@@ -167,8 +169,8 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
           <button
             type="button"
             onClick={handleLogoClick}
-            aria-label={s.settingsDeveloperHint || '连续点击应用图标 8 次可打开开发者模式入口'}
-            title={s.settingsDeveloperHint || '连续点击应用图标 8 次可打开开发者模式入口'}
+            aria-label={s.settingsDeveloperHint}
+            title={s.settingsDeveloperHint}
             className="shrink-0 cursor-pointer rounded-xl p-0.5 transition-transform duration-200 ease-[cubic-bezier(0.2,0,0,1)] hover:scale-[1.04] active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-sys-color-primary)]"
           >
             <StudioBrandMark className="h-12 w-12" />
@@ -210,10 +212,10 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
           >
             <div className="flex items-center gap-1.5 font-bold text-[var(--md-sys-color-tertiary)]">
               <ShieldCheck size={14} />
-              <span>开发者模式已开启</span>
+              <span>{s.settingsDeveloperActiveTitle}</span>
             </div>
             <p className="text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
-              可在「模型」页查看官方原始 JSON 与改写后的 JSON，并记录完整请求与响应报文。
+              {s.settingsDeveloperActiveHint}
             </p>
           </div>
         )}
@@ -250,29 +252,29 @@ function AboutLinks({ repoURL, issuesURL, dataDir }: AboutLinksProps) {
   const actionCards: AboutActionCardProps[] = [
     {
       icon: <BookOpen size={16} />,
-      title: s.settingsUserGuide || '使用说明',
-      subtitle: s.settingsUserGuideDesc || '查看功能说明、配置方法与常见问题',
+      title: s.settingsUserGuide,
+      subtitle: s.settingsUserGuideDesc,
       onClick: () => void StudioApi.openExternalURL(guideURL),
       disabled: !guideURL,
     },
     {
       icon: <Code2 size={16} />,
-      title: s.settingsRepo || '开源仓库',
+      title: s.settingsRepo,
       subtitle: repoURL ? repoURL.replace(/^https?:\/\//, '') : 'GitHub',
       onClick: () => void StudioApi.openExternalURL(repoURL),
       disabled: !repoURL,
     },
     {
       icon: <MessageSquareWarning size={16} />,
-      title: s.settingsFeedback || '反馈建议',
-      subtitle: s.settingsFeedbackDesc || '提交 Issue 或加入交流群',
+      title: s.settingsFeedback,
+      subtitle: s.settingsFeedbackDesc,
       onClick: () => void StudioApi.openExternalURL(issuesURL),
       disabled: !issuesURL,
     },
     {
       icon: <FolderCog size={16} />,
-      title: s.settingsConfigDir || '配置目录',
-      subtitle: s.settingsOpenConfigDir || '打开数据与模型配置文件',
+      title: s.settingsConfigDir,
+      subtitle: s.settingsOpenConfigDir,
       onClick: () => {
         void StudioApi.revealInFileManager(dataDir).catch((err: unknown) => {
           const message = err instanceof Error ? err.message : s.commonUnknownError;
@@ -339,7 +341,7 @@ function useDeveloperModeGesture({ config, onUpdateConfig }: UseDeveloperModeGes
 
   const handleLogoClick = async () => {
     const now = Date.now();
-    if (now - lastClickTime < 600) {
+    if (now - lastClickTime < BRAND_CLICK_INTERVAL_MS) {
       const nextCount = clickCount + 1;
       setClickCount(nextCount);
       if (nextCount >= BRAND_CLICKS_TO_UNLOCK) {
@@ -347,9 +349,9 @@ function useDeveloperModeGesture({ config, onUpdateConfig }: UseDeveloperModeGes
         setClickCount(0);
         if (!await onUpdateConfig({ developer_mode: nextDev })) return;
         if (nextDev) {
-          notify.success(s.settingsDeveloperEnabled || '开发者模式已启用');
+          notify.success(s.settingsDeveloperEnabled);
         } else {
-          notify.info(s.settingsDeveloperDisabled || '开发者模式已关闭');
+          notify.info(s.settingsDeveloperDisabled);
         }
       }
     } else {
@@ -412,10 +414,10 @@ function AboutVersionDetails({
             className={`${isUpdateReady ? 'studio-badge-success' : 'studio-badge-active'} rounded-full border px-2 py-0.5 font-mono text-[11px] font-bold leading-none transition-opacity hover:opacity-85 cursor-pointer`}
           >
             {isUpdateReady
-              ? `${s.settingsUpdateReadyBadge || '已就绪'} v${activeRelease.latest_version}`
+              ? `${s.settingsUpdateReadyBadge} v${activeRelease.latest_version}`
               : isDownloading
-                ? `${s.settingsUpdateDownloadingBadge || '下载中'}${downloadPercent !== null ? ` ${downloadPercent}%` : '…'}`
-                : `${s.settingsNewVersionBadge || '可更新'} v${activeRelease.latest_version}`}
+                ? `${s.settingsUpdateDownloadingBadge}${downloadPercent !== null ? ` ${downloadPercent}%` : '…'}`
+                : `${s.settingsNewVersionBadge} v${activeRelease.latest_version}`}
           </button>
         ) : config?.ignored_version ? (
           !isChecking && (
@@ -438,7 +440,7 @@ function AboutVersionDetails({
         ) : (
           !isChecking && appVersion && hasCheckedRecently && (
             <span className="rounded-full bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_80%,transparent)] px-2 py-0.5 text-[11px] leading-none text-[var(--md-sys-color-on-surface-variant)]">
-              {s.settingsLatestVersionBadge || '最新版本'}
+              {s.settingsLatestVersionBadge}
             </span>
           )
         )}
@@ -457,7 +459,7 @@ function AboutVersionDetails({
         )}
       </div>
       <p className="mt-1 truncate text-xs leading-snug text-[var(--md-sys-color-on-surface-variant)]">
-        {s.appSubtitle || 'Antigravity 账号管理、本地代理与自定义模型工具'}
+        {s.appSubtitle}
       </p>
     </div>
   );
@@ -504,16 +506,16 @@ function AboutUpdateAction({
       )}
       <span>
         {isChecking
-          ? (s.settingsCheckingUpdate || '正在检测...')
+          ? s.settingsCheckingUpdate
           : installing
-            ? (s.updateDialogInstalling || '正在安装…')
+            ? s.updateDialogInstalling
             : isDownloading
-              ? (s.settingsViewDownloadProgress || '查看进度')
+              ? s.settingsViewDownloadProgress
               : canAutoInstallReady
-                ? (s.updateDialogAutoInstall || '安装并重启')
+                ? s.updateDialogAutoInstall
                 : hasUpdate
-                  ? (s.updateBeaconReview || '查看更新')
-                  : (s.settingsCheckUpdateBtn || '检查更新')}
+                  ? s.updateBeaconReview
+                  : s.settingsCheckUpdateBtn}
       </span>
     </button>
   );
