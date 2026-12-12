@@ -65,7 +65,7 @@ func tlsNodeDialerWithRoots(node Node, address string, roots *x509.CertPool) dia
 			return nil, nativeCertificateError(err, errNativeTLS)
 		}
 		stop := context.AfterFunc(ctx, func() { conn.Close() })
-		deadline := time.Now().Add(5 * time.Second)
+		deadline := time.Now().Add(probeHandshakeTimeout)
 		if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
 			deadline = d
 		}
@@ -161,12 +161,12 @@ func nativeCertificateError(err, fallback error) error {
 }
 
 func openTLSNode(ctx context.Context, network, address string, config *tls.Config) (*tls.Conn, error) {
-	raw, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, network, address)
+	raw, err := (&net.Dialer{Timeout: probeDialTimeout}).DialContext(ctx, network, address)
 	if err != nil {
 		return nil, err
 	}
 	conn := tls.Client(raw, config.Clone())
-	handshake, cancel := context.WithTimeout(ctx, 5*time.Second)
+	handshake, cancel := context.WithTimeout(ctx, probeHandshakeTimeout)
 	defer cancel()
 	if err = conn.HandshakeContext(handshake); err != nil {
 		conn.Close()

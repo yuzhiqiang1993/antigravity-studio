@@ -7,7 +7,6 @@ import (
 	"net"
 	"strconv"
 	"strings"
-	"time"
 
 	"golang.getoutline.org/sdk/transport"
 	"golang.getoutline.org/sdk/transport/shadowsocks"
@@ -75,7 +74,7 @@ func ssNodeDialer(node Node, address string) dialFunc {
 		return nil
 	}
 	endpoint := transport.FuncStreamEndpoint(func(ctx context.Context) (transport.StreamConn, error) {
-		conn, err := (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 15 * time.Second}).DialContext(ctx, network, address)
+		conn, err := (&net.Dialer{Timeout: probeDialTimeout, KeepAlive: probeTCPKeepAlive}).DialContext(ctx, network, address)
 		if err != nil {
 			return nil, err
 		}
