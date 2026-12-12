@@ -86,27 +86,10 @@ func (m controlProcessMatcher) classifyCandidate(s ProcessSnapshot) controlCandi
 		}
 		return controlCandidateVerdict{}
 	}
-	if m.switchOnly && m.hostType == model.HostTypeCLI && isLanguageServerProcess(s) {
-		if _, known := languageServerHost(s); !known {
-			return controlCandidateVerdict{warning: fmt.Errorf("语言服务进程 PID %d 的 CLI 归属未知，未终止，请在终端手动重新启动 CLI", s.PID)}
+	if isLanguageServerProcess(s) {
+		if verdict, handled := m.classifyLanguageServer(s, configured); handled {
+			return verdict
 		}
-	}
-	if uncertainLanguageServerTarget(s, m.hostType) {
-		if m.switchOnly {
-			return controlCandidateVerdict{warning: fmt.Errorf("无法确认语言服务进程 PID %d 的宿主归属，未终止 %s", s.PID, hostTypeLabel(m.hostType))}
-		}
-		return controlCandidateVerdict{}
-	}
-	// A language server is not an independent termination target, but it
-	// must not be mistaken for an already stopped host.
-	if m.hostType != model.HostTypeCLI && isLanguageServerProcess(s) {
-		if owner, known := languageServerHost(s); known && owner == m.hostType {
-			return controlCandidateVerdict{languageServerPID: s.PID}
-		}
-		if configured {
-			return controlCandidateVerdict{warning: fmt.Errorf("配置的 %s 进程 PID %d 是无法安全控制的语言服务", hostTypeLabel(m.hostType), s.PID)}
-		}
-		return controlCandidateVerdict{}
 	}
 	if m.hostType != model.HostTypeCLI && hasCommandFlag(s.CommandLine, "--type") {
 		return controlCandidateVerdict{}
@@ -124,6 +107,35 @@ func (m controlProcessMatcher) classifyCandidate(s ProcessSnapshot) controlCandi
 		matches = trustedEditorMain(candidate) == m.hostType || trustedDefaultControlPath(candidate, m.hostType)
 	}
 
+	return m.verifyControlTarget(s, matches)
+}
+
+// 语言服务可证明宿主仍在运行。只有 CLI 还需继续检查主程序安装路径和进程身份。
+func (m controlProcessMatcher) classifyLanguageServer(s ProcessSnapshot, configured bool) (controlCandidateVerdict, bool) {
+	owner, known := languageServerHost(s)
+	if m.switchOnly && m.hostType == model.HostTypeCLI && !known {
+		return controlCandidateVerdict{warning: fmt.Errorf("语言服务进程 PID %d 的 CLI 归属未知，未终止，请在终端手动重新启动 CLI", s.PID)}, true
+	}
+	if !known && uncertainLanguageServerTarget(s, m.hostType) {
+		if m.switchOnly {
+			return controlCandidateVerdict{warning: fmt.Errorf("无法确认语言服务进程 PID %d 的宿主归属，未终止 %s", s.PID, hostTypeLabel(m.hostType))}, true
+		}
+		return controlCandidateVerdict{}, true
+	}
+	if m.hostType == model.HostTypeCLI {
+		return controlCandidateVerdict{}, false
+	}
+	if known && owner == m.hostType {
+		return controlCandidateVerdict{languageServerPID: s.PID}, true
+	}
+	if configured {
+		return controlCandidateVerdict{warning: fmt.Errorf("配置的 %s 进程 PID %d 是无法安全控制的语言服务", hostTypeLabel(m.hostType), s.PID)}, true
+	}
+	return controlCandidateVerdict{}, true
+}
+
+// 最后只使用原始快照核验 PID、可执行路径和启动时间。命令行推断不得补足缺失证据。
+func (m controlProcessMatcher) verifyControlTarget(s ProcessSnapshot, matches bool) controlCandidateVerdict {
 	cliArgv := ""
 	if m.hostType == model.HostTypeCLI {
 		cliArgv = commandExecutable(s.CommandLine)
