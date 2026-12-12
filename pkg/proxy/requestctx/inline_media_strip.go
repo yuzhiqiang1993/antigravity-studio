@@ -10,7 +10,11 @@ import (
 	"strings"
 )
 
-const minInlineMediaStripBytes = 4096
+const (
+	minInlineMediaStripBytes = 4096
+	payloadHintPrefixBytes   = 4096
+	omittedInlineMediaText   = "[Historical inline media omitted after upstream 413 payload limit]"
+)
 
 var payloadTooLargeHints = []string{
 	"request payload size exceeds",
@@ -36,7 +40,7 @@ func IsPayloadTooLargeResponse(resp *http.Response) bool {
 		return false
 	}
 	body := resp.Body
-	prefix, _ := io.ReadAll(io.LimitReader(body, 4096))
+	prefix, _ := io.ReadAll(io.LimitReader(body, payloadHintPrefixBytes))
 	RestoreResponsePrefix(resp, prefix)
 	return hasPayloadTooLargeHint(prefix)
 }
@@ -135,46 +139,27 @@ func stripContainerInlineMedia(container map[string]json.RawMessage, isCompressi
 }
 
 func stripTurnsProgressive(turns []json.RawMessage, kind string, isCompressionTask bool) ([]json.RawMessage, int) {
+	var out []json.RawMessage
+	total := 0
 	n := len(turns)
-	// 第 1 档：保留最后 2 个轮次不动；若只有 <=2 轮则跳过第 1 档直接进第 2 档。
-	// 第 2 档：保留最后 1 个轮次不动。
-	var cutoffs []int
-	if n >= 3 {
-		cutoffs = append(cutoffs, n-2)
-	}
-	if n >= 2 {
-		cutoffs = append(cutoffs, n-1)
-	}
-
-	for _, limit := range cutoffs {
-		out := slices.Clone(turns)
-		totalStripped := 0
-		for i := 0; i < limit; i++ {
-			if len(out[i]) < minInlineMediaStripBytes || !mayContainInlineMedia(out[i]) {
-				continue
+	for i, turn := range turns {
+		// 依次尝试较早历史、倒数第二轮、最后一轮。前一档有可剥离媒体就保留后续轮次。
+		if i >= n-2 && total > 0 {
+			break
+		}
+		if len(turn) < minInlineMediaStripBytes || !mayContainInlineMedia(turn) {
+			continue
+		}
+		keepLast := i == n-1 && !isCompressionTask
+		if rewritten, count := stripSingleTurn(turn, kind, keepLast); count > 0 {
+			if out == nil {
+				out = slices.Clone(turns)
 			}
-			if rewritten, count := stripSingleTurn(out[i], kind, false); count > 0 {
-				out[i] = rewritten
-				totalStripped += count
-			}
-		}
-		if totalStripped > 0 {
-			return out, totalStripped
+			out[i] = rewritten
+			total += count
 		}
 	}
-
-	// 第 3 档：历史轮次中无可剥离媒体（如单轮多图或上下文压缩请求），尝试裁剪最后一轮。
-	// 普通对话在最后一轮至少保留最后 1 处内联媒体；上下文压缩任务允许全部剥离。
-	lastIdx := n - 1
-	if len(turns[lastIdx]) >= minInlineMediaStripBytes && mayContainInlineMedia(turns[lastIdx]) {
-		keepLastOne := !isCompressionTask
-		if rewritten, count := stripSingleTurn(turns[lastIdx], kind, keepLastOne); count > 0 {
-			out := slices.Clone(turns)
-			out[lastIdx] = rewritten
-			return out, count
-		}
-	}
-	return nil, 0
+	return out, total
 }
 
 func stripSingleTurn(turnRaw json.RawMessage, kind string, keepLastMediaInTurn bool) (json.RawMessage, int) {
@@ -192,22 +177,10 @@ func stripSingleTurn(turnRaw json.RawMessage, kind string, keepLastMediaInTurn b
 		return nil, 0
 	}
 
+	field := "content"
 	if kind == "contents" {
-		return stripTurnArrayField(turn, "parts", func(parts []json.RawMessage) ([]json.RawMessage, int) {
-			return stripGeminiParts(parts, keepLastMediaInTurn)
-		})
+		field = "parts"
 	}
-
-	return stripTurnArrayField(turn, "content", func(blocks []json.RawMessage) ([]json.RawMessage, int) {
-		return stripMessageContentBlocks(blocks, kind == "input", keepLastMediaInTurn)
-	})
-}
-
-func stripTurnArrayField(
-	turn map[string]json.RawMessage,
-	field string,
-	stripFn func([]json.RawMessage) ([]json.RawMessage, int),
-) (json.RawMessage, int) {
 	raw, ok := turn[field]
 	if !ok || len(raw) < minInlineMediaStripBytes {
 		return nil, 0
@@ -216,11 +189,11 @@ func stripTurnArrayField(
 	if err := json.Unmarshal(raw, &items); err != nil || len(items) == 0 {
 		return nil, 0
 	}
-	updated, stripped := stripFn(items)
+	stripped := stripMediaBlocks(items, kind, keepLastMediaInTurn)
 	if stripped == 0 {
 		return nil, 0
 	}
-	encodedField, err := json.Marshal(updated)
+	encodedField, err := json.Marshal(items)
 	if err != nil {
 		return nil, 0
 	}
@@ -232,37 +205,32 @@ func stripTurnArrayField(
 	return encodedTurn, stripped
 }
 
-func stripGeminiParts(parts []json.RawMessage, keepLast bool) ([]json.RawMessage, int) {
-	type candidate struct {
-		index       int
-		rewritten   json.RawMessage
-		subStripped int
-	}
-	var candidates []candidate
-	for i, partRaw := range parts {
-		if len(partRaw) < minInlineMediaStripBytes || !mayContainInlineMedia(partRaw) {
+// items 为当前轮次独立解码的切片。倒序扫描即可保留最后一个可裁剪块，无需另存候选列表。
+func stripMediaBlocks(items []json.RawMessage, kind string, keepLast bool) int {
+	total := 0
+	for i := len(items) - 1; i >= 0; i-- {
+		raw := items[i]
+		if len(raw) < minInlineMediaStripBytes || !mayContainInlineMedia(raw) {
 			continue
 		}
-		if rewritten, count := stripSingleGeminiPart(partRaw); count > 0 {
-			candidates = append(candidates, candidate{index: i, rewritten: rewritten, subStripped: count})
+		var rewritten json.RawMessage
+		var count int
+		if kind == "contents" {
+			rewritten, count = stripSingleGeminiPart(raw)
+		} else {
+			rewritten, count = stripSingleContentBlock(raw, kind == "input")
 		}
-	}
-	if len(candidates) == 0 {
-		return nil, 0
-	}
-	if keepLast {
-		if len(candidates) <= 1 {
-			return nil, 0
+		if count == 0 {
+			continue
 		}
-		candidates = candidates[:len(candidates)-1]
+		if keepLast {
+			keepLast = false
+			continue
+		}
+		items[i] = rewritten
+		total += count
 	}
-	out := slices.Clone(parts)
-	total := 0
-	for _, c := range candidates {
-		out[c.index] = c.rewritten
-		total += c.subStripped
-	}
-	return out, total
+	return total
 }
 
 func stripSingleGeminiPart(partRaw json.RawMessage) (json.RawMessage, int) {
@@ -375,7 +343,7 @@ func stripLargeBase64InStruct(v any) int {
 			if inner, ok := node[k].(map[string]any); ok {
 				if data, ok := inner["data"].(string); ok && len(data) >= minInlineMediaStripBytes {
 					delete(node, k)
-					node["omitted_inline_media"] = "[Historical inline media omitted after upstream 413 payload limit]"
+					node["omitted_inline_media"] = omittedInlineMediaText
 					count++
 				}
 			}
@@ -385,7 +353,7 @@ func stripLargeBase64InStruct(v any) int {
 			_, hasMime1 := node["mimeType"]
 			_, hasMime2 := node["mime_type"]
 			if strings.EqualFold(t, "image") || strings.EqualFold(t, "audio") || strings.EqualFold(t, "resource") || hasMime1 || hasMime2 {
-				node["data"] = "[Historical inline media omitted after upstream 413 payload limit]"
+				node["data"] = omittedInlineMediaText
 				count++
 			}
 		}
@@ -403,37 +371,7 @@ func stripLargeBase64InStruct(v any) int {
 	return 0
 }
 
-func stripMessageContentBlocks(blocks []json.RawMessage, isResponsesInput bool, keepLast bool) ([]json.RawMessage, int) {
-	type candidate struct {
-		index     int
-		rewritten json.RawMessage
-	}
-	var candidates []candidate
-	for i, blockRaw := range blocks {
-		if len(blockRaw) < minInlineMediaStripBytes || !mayContainInlineMedia(blockRaw) {
-			continue
-		}
-		if rewritten, ok := stripSingleContentBlock(blockRaw, isResponsesInput); ok {
-			candidates = append(candidates, candidate{index: i, rewritten: rewritten})
-		}
-	}
-	if len(candidates) == 0 {
-		return nil, 0
-	}
-	if keepLast {
-		if len(candidates) <= 1 {
-			return nil, 0
-		}
-		candidates = candidates[:len(candidates)-1]
-	}
-	out := slices.Clone(blocks)
-	for _, c := range candidates {
-		out[c.index] = c.rewritten
-	}
-	return out, len(candidates)
-}
-
-func stripSingleContentBlock(blockRaw json.RawMessage, isResponsesInput bool) (json.RawMessage, bool) {
+func stripSingleContentBlock(blockRaw json.RawMessage, isResponsesInput bool) (json.RawMessage, int) {
 	var b struct {
 		Type     string `json:"type"`
 		ImageURL any    `json:"image_url"`
@@ -448,7 +386,7 @@ func stripSingleContentBlock(blockRaw json.RawMessage, isResponsesInput bool) (j
 		} `json:"file"`
 	}
 	if json.Unmarshal(blockRaw, &b) != nil {
-		return nil, false
+		return nil, 0
 	}
 
 	isLarge := false
@@ -469,7 +407,7 @@ func stripSingleContentBlock(blockRaw json.RawMessage, isResponsesInput bool) (j
 		}
 	}
 	if !isLarge {
-		return nil, false
+		return nil, 0
 	}
 
 	textType := "text"
@@ -478,9 +416,9 @@ func stripSingleContentBlock(blockRaw json.RawMessage, isResponsesInput bool) (j
 	}
 	placeholder, _ := json.Marshal(map[string]string{
 		"type": textType,
-		"text": "[Historical inline media omitted after upstream 413 payload limit]",
+		"text": omittedInlineMediaText,
 	})
-	return placeholder, true
+	return placeholder, 1
 }
 
 // RestoreResponsePrefix 把已读出的前缀接回响应体，并保留原来的 Close。
