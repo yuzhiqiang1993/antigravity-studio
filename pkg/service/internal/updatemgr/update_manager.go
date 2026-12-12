@@ -61,10 +61,14 @@ func (m *Manager) EnsureChecker(transport http.RoundTripper) *update.Checker {
 	return m.checker
 }
 
+func isIgnoredRelease(release *model.ReleaseInfo, ignoredVersion *string) bool {
+	return release != nil && ignoredVersion != nil && release.CleanVersion() == strings.TrimSpace(*ignoredVersion)
+}
+
 func (m *Manager) CheckForUpdate(
 	ctx context.Context,
 	transport http.RoundTripper,
-	ignoredVersion *string,
+	ignoredVersion func() *string,
 	saveTimestamp func(ts int64) error,
 	eventBus EventEmitter,
 ) (*model.UpdateCheckResult, error) {
@@ -75,10 +79,6 @@ func (m *Manager) CheckForUpdate(
 	release, err := checker.Check(checkCtx, model.AppVersion, "")
 	if err != nil {
 		return nil, classifyUpdateError(err)
-	}
-	if release != nil && ignoredVersion != nil &&
-		strings.TrimSpace(*ignoredVersion) == release.CleanVersion() {
-		release = nil
 	}
 	result := update.BuildResult(release, model.AppVersion)
 
@@ -93,6 +93,11 @@ func (m *Manager) CheckForUpdate(
 	if m.closed {
 		m.mu.Unlock()
 		return nil, context.Canceled
+	}
+	// 查询期间用户可能忽略了当前版本。提交时只读取配置快照，不在锁内执行网络或落盘操作。
+	if ignoredVersion != nil && isIgnoredRelease(release, ignoredVersion()) {
+		release = nil
+		result = update.BuildResult(nil, model.AppVersion)
 	}
 	prevVersion := ""
 	if m.release != nil {
@@ -139,8 +144,7 @@ func (m *Manager) Snapshot(ignoredVersion *string) model.UpdateSnapshot {
 	if downloadState.Status == "" {
 		downloadState.Status = "idle"
 	}
-	if release != nil && ignoredVersion != nil &&
-		strings.TrimSpace(*ignoredVersion) == release.CleanVersion() {
+	if isIgnoredRelease(release, ignoredVersion) {
 		release = nil
 		downloadState = model.UpdateDownloadState{Status: "idle"}
 	}
@@ -421,7 +425,7 @@ func (m *Manager) ArtifactPath() (string, error) {
 
 func (m *Manager) ResetForIgnoredVersion(version string, eventBus EventEmitter) {
 	m.mu.Lock()
-	if m.release != nil && m.release.CleanVersion() != version {
+	if m.release != nil && !isIgnoredRelease(m.release, &version) {
 		m.mu.Unlock()
 		return
 	}

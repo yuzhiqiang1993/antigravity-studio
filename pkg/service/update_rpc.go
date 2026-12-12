@@ -35,18 +35,21 @@ func updateTransport(clientRegistry *network.Registry) http.RoundTripper {
 	return nil
 }
 
+func (s *StudioService) ignoredUpdateVersion() *string {
+	if cfg := s.configStore.ReadOnlySnapshot(); cfg != nil {
+		return cfg.IgnoredVersion
+	}
+	return nil
+}
+
 // CheckForUpdate 检查是否有可用新版本。
 //
 // 拉取静态 release 元数据比对 SemVer；结果写回 last_check_update_timestamp 并广播事件。
 func (s *StudioService) CheckForUpdate() (*model.UpdateCheckResult, error) {
-	var ignoredVersion *string
-	if s.configStore != nil {
-		ignoredVersion = s.configStore.Get().IgnoredVersion
-	}
 	return getUpdater(s).CheckForUpdate(
 		s.operationContext(),
 		updateTransport(s.clientRegistry),
-		ignoredVersion,
+		s.ignoredUpdateVersion,
 		func(ts int64) error {
 			_, err := s.updateConfig(func(cfg *model.AppConfig) error {
 				cfg.LastCheckUpdateTimestamp = ts
@@ -65,11 +68,7 @@ func (s *StudioService) GetUpdateDownloadState() model.UpdateDownloadState {
 
 // GetUpdateSnapshot 返回后端当前缓存的更新检查结果与下载状态（纯只读，无网络请求，不消费待开窗标志）。
 func (s *StudioService) GetUpdateSnapshot() model.UpdateSnapshot {
-	var ignoredVersion *string
-	if s.configStore != nil {
-		ignoredVersion = s.configStore.Get().IgnoredVersion
-	}
-	return getUpdater(s).Snapshot(ignoredVersion)
+	return getUpdater(s).Snapshot(s.ignoredUpdateVersion())
 }
 
 // ConsumePendingUpdateDialog 消费并返回是否存在待打开的更新弹窗请求（仅由主窗口调用，托盘不调用）。

@@ -2,8 +2,10 @@ package service
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -74,6 +76,30 @@ func TestUpdateSnapshotReadOnlyAndIgnoreClearsCache(t *testing.T) {
 	}
 	if afterIgnore.DownloadState.Status != "idle" {
 		t.Fatalf("expected idle download state after ignore, got %+v", afterIgnore.DownloadState)
+	}
+}
+
+func TestUpdateCheckRespectsIgnoreWhileFetching(t *testing.T) {
+	cfg, err := store.NewConfigStore(store.NewAppDataPaths(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &StudioService{configStore: cfg}
+	svc.updater = updatemgr.NewManager(serviceRoundTripFunc(func(*http.Request) (*http.Response, error) {
+		if err := svc.IgnoreUpdateVersion("v99.0.0"); err != nil {
+			t.Fatal(err)
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader(`{"tag_name":"v99.0.0"}`)),
+		}, nil
+	}))
+	result, err := svc.CheckForUpdate()
+	if err != nil || result == nil || result.HasUpdate {
+		t.Fatalf("check re-advertised an ignored version: %+v err=%v", result, err)
+	}
+	if svc.updater.Snapshot(nil).Release != nil {
+		t.Fatal("ignored version was restored to the update cache")
 	}
 }
 
