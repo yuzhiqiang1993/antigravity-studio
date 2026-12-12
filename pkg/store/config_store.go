@@ -336,10 +336,11 @@ func (s *ConfigStore) saveLocked(cfg model.AppConfig, mergeExistingSlots bool) e
 		return err
 	}
 	cfg.HostExperiments = experiments
-	if mergeExistingSlots && !maps.Equal(s.config.CustomRuntimeModelSlots, cfg.CustomRuntimeModelSlots) {
+	slotsChanged := mergeExistingSlots && !maps.Equal(s.config.CustomRuntimeModelSlots, cfg.CustomRuntimeModelSlots)
+	if slotsChanged {
 		cfg.CustomRuntimeModelSlots = model.MergeProtectedCustomRuntimeSlots(s.config.CustomRuntimeModelSlots, &cfg)
 	}
-	if mergeExistingSlots && (!reflect.DeepEqual(s.config.ModelRouteVariants, cfg.ModelRouteVariants) ||
+	if mergeExistingSlots && (slotsChanged || !reflect.DeepEqual(s.config.ModelRouteVariants, cfg.ModelRouteVariants) ||
 		!reflect.DeepEqual(s.config.ProviderModelBindings, cfg.ProviderModelBindings) ||
 		!reflect.DeepEqual(s.config.Providers, cfg.Providers)) {
 		if _, err := model.MigrateCustomRuntimeModelIDs(&cfg); err != nil {

@@ -162,7 +162,7 @@ func TestSynchronizeProviderModelsFailsWhenActiveSlotsFillThePool(t *testing.T) 
 	}
 }
 
-func TestSynchronizeProviderModelsReclaimsOldestRetiredSlotWhenPoolFull(t *testing.T) {
+func TestSynchronizeProviderModelsPreservesRetiredSlotsWhenPoolFull(t *testing.T) {
 	provider := model.Provider{ID: "provider"}
 	binding := model.ProviderModelBinding{BindingID: "new", ProviderModelID: "new"}
 	cfg := model.AppConfig{
@@ -178,12 +178,13 @@ func TestSynchronizeProviderModelsReclaimsOldestRetiredSlotWhenPoolFull(t *testi
 			ProviderConfigID: provider.ID, ProviderModelID: fmt.Sprintf("removed-%d", i), Retired: true, RetiredAt: retiredAt,
 		}
 	}
+	oldest := cfg.CustomRuntimeModelSlots["MODEL_PLACEHOLDER_M888"]
 	res, err := SynchronizeProviderModels(&cfg, provider, []model.ProviderModelBinding{binding})
-	if err != nil {
-		t.Fatalf("SynchronizeProviderModels should reclaim oldest retired slot, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "槽位已耗尽") {
+		t.Fatalf("expected exhaustion despite retired slots, got %v", err)
 	}
-	if len(res.ModelRouteVariants) != 1 || res.ModelRouteVariants[0].RuntimeModelID != "MODEL_PLACEHOLDER_M888" {
-		t.Fatalf("reclaimed slot = %+v, want MODEL_PLACEHOLDER_M888", res.ModelRouteVariants)
+	if !reflect.DeepEqual(res, ProviderSyncResult{}) || cfg.CustomRuntimeModelSlots["MODEL_PLACEHOLDER_M888"] != oldest {
+		t.Fatal("failed sync returned a partial result or replaced the oldest retired slot")
 	}
 }
 

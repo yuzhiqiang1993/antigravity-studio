@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -306,6 +307,58 @@ func TestSaveRejectsExhaustedRuntimeSlotsWithoutCommitting(t *testing.T) {
 	diskAfter, err := os.ReadFile(paths.ConfigFile())
 	if err != nil || !bytes.Equal(diskBefore, diskAfter) || !reflect.DeepEqual(cs.Get(), before) {
 		t.Fatalf("failed slot allocation changed committed configuration: %v", err)
+	}
+}
+
+func TestSaveNeverReassignsIssuedRuntimeSlotToAnotherOwner(t *testing.T) {
+	paths := NewAppDataPaths(t.TempDir())
+	cs, err := NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const issued, free = "MODEL_PLACEHOLDER_M800", "MODEL_PLACEHOLDER_M1650"
+	cfg := cs.Get()
+	cfg.CustomRuntimeModelSlots = make(map[string]model.CustomRuntimeModelSlot)
+	for i := 51; i < 1650; i++ {
+		cfg.CustomRuntimeModelSlots[fmt.Sprintf("MODEL_PLACEHOLDER_M%d", i)] = model.CustomRuntimeModelSlot{
+			ProviderConfigID: "old", ProviderModelID: fmt.Sprint(i), Retired: true, RetiredAt: int64(i),
+		}
+	}
+	if err := cs.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	// 草稿的路由和槽位表同时声明 M800 属于新模型，保存时必须改用唯一的空槽。
+	binding := model.ProviderModelBinding{BindingID: "b", ProviderConfigID: "new", ProviderModelID: "m"}
+	owner := model.CustomRuntimeModelSlot{ProviderConfigID: binding.ProviderConfigID, ProviderModelID: binding.ProviderModelID}
+	draft := cs.Get()
+	draft.Providers = []model.Provider{{ID: binding.ProviderConfigID}}
+	draft.ProviderModelBindings = []model.ProviderModelBinding{binding}
+	draft.ModelRouteVariants = []model.ModelRouteVariant{{VariantID: "v", BindingID: &binding.BindingID, RuntimeModelID: issued}}
+	draft.CustomRuntimeModelSlots[issued] = owner
+	if err := cs.Save(draft); err != nil {
+		t.Fatal(err)
+	}
+	before := cs.Get()
+	if before.CustomRuntimeModelSlots[issued] != cfg.CustomRuntimeModelSlots[issued] ||
+		before.ModelRouteVariants[0].RuntimeModelID != free || before.CustomRuntimeModelSlots[free] != owner {
+		t.Fatalf("unexpected slots: M800=%+v M1650=%+v", before.CustomRuntimeModelSlots[issued], before.CustomRuntimeModelSlots[free])
+	}
+
+	// 只把现用槽标记为退役，也需要先分配替代槽，耗尽时不能写盘。
+	diskBefore, err := os.ReadFile(paths.ConfigFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft = cs.Get()
+	owner.Retired = true
+	draft.CustomRuntimeModelSlots[free] = owner
+	if err := cs.Save(draft); err == nil || !strings.Contains(err.Error(), "槽位已耗尽") {
+		t.Fatalf("expected exhaustion when retiring active slot on full pool, got %v", err)
+	}
+	diskAfter, err := os.ReadFile(paths.ConfigFile())
+	if err != nil || !bytes.Equal(diskBefore, diskAfter) || !reflect.DeepEqual(cs.Get(), before) {
+		t.Fatalf("failed slot-only save changed committed configuration: %v", err)
 	}
 }
 
