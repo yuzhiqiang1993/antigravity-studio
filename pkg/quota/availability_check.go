@@ -229,15 +229,9 @@ func (r *Refresher) commitDirectAvailabilityOutcome(
 		}
 		if r.broadcaster != nil {
 			if snap, ok := r.accountStore.GetQuotaSnapshot(account.ID); ok {
-				r.broadcaster.EmitQuotaUpdated(model.QuotaUpdateEvent{
-					AccountID: account.ID,
-					Email:     account.Profile.Email,
-					Quota:     snap,
-				})
+				r.emitQuotaUpdated(account.ID, account.Profile.Email, &snap)
 			}
-			if b, ok := r.broadcaster.(interface{ EmitAccountStatusChanged() }); ok {
-				b.EmitAccountStatusChanged()
-			}
+			r.emitAccountStatusChanged()
 		}
 	case model.AvailabilityProbeVerificationRequired, model.AvailabilityProbeRestricted:
 		raw := outcome.RawError
@@ -265,20 +259,12 @@ func (r *Refresher) commitDirectAvailabilityOutcome(
 		if err := r.accountStore.SaveQuotaSnapshot(account.ID, snap); err != nil {
 			return nil, err
 		}
-		if r.broadcaster != nil {
-			r.broadcaster.EmitQuotaUpdated(model.QuotaUpdateEvent{
-				AccountID: account.ID,
-				Email:     account.Profile.Email,
-				Quota:     snap,
-			})
-		}
+		r.emitQuotaUpdated(account.ID, account.Profile.Email, &snap)
 	case model.AvailabilityProbeAvailable:
 		if account.Status == model.AccountStatusExpired &&
 			(account.LastErrorMessage == nil || IsCredentialFailure(fmt.Errorf("%s", *account.LastErrorMessage))) {
-			if r.accountStore.MarkAccountStatus(account.ID, model.AccountStatusActive, nil) == nil && r.broadcaster != nil {
-				if b, ok := r.broadcaster.(interface{ EmitAccountStatusChanged() }); ok {
-					b.EmitAccountStatusChanged()
-				}
+			if r.accountStore.MarkAccountStatus(account.ID, model.AccountStatusActive, nil) == nil {
+				r.emitAccountStatusChanged()
 			}
 		}
 	}
