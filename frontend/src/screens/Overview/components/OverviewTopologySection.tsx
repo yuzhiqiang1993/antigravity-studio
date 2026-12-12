@@ -113,7 +113,8 @@ const OverviewTopologyStage: React.FC<OverviewTopologyStageProps> = React.memo((
 }) => {
   const { s } = useTranslation();
   const model = useTopologyStageModel(hosts, normalizedSessions, isDark);
-  const { activeHostKeys, targetCards, activeSessionCounts, activeRequestsByHost, sessionColorMap, sessionAlphaMap } = model;
+  const { traffic, targetCards, sessionColorMap, sessionAlphaMap } = model;
+  const { activeHostKeys } = traffic;
   const measured = usePositionedStage({
     containerRef, motionSyncRef, reducedMotion, isTickerCollapsed,
     activeHostKeysSig: activeHostKeys.join(','),
@@ -143,7 +144,7 @@ const OverviewTopologyStage: React.FC<OverviewTopologyStageProps> = React.memo((
           sessions={normalizedSessions}
           idleSessionAnchor={measured.idleAnchor}
           isDark={isDark}
-          activeHostIndices={model.activeHostIndices}
+          activeHostIndices={traffic.activeHostIndices}
           hostTypes={activeHostKeys}
           motionEnabled={!reducedMotion}
           sessionColors={sessionColorMap}
@@ -154,15 +155,13 @@ const OverviewTopologyStage: React.FC<OverviewTopologyStageProps> = React.memo((
       <div ref={measured.gridRef} className="relative z-10 flex-1 grid grid-cols-[1fr_auto_1fr] items-center px-6 py-6 xl:py-7 min-h-[360px] xl:min-h-[380px] max-w-[1360px] 2xl:max-w-[1480px] mx-auto w-full">
         <div ref={measured.hostColumnRef} className="justify-self-start">
           <HostChannelColumn
-            hosts={hosts}
-            activeSessionCounts={activeSessionCounts}
+            traffic={traffic}
             isDark={isDark}
             {...hostControls}
             onAnchorPositioned={measured.handleHostPositioned}
             anchorOffsets={hostOffsetByRequest}
             sessionColors={sessionColorMap}
             sessionAlphas={sessionAlphaMap}
-            activeRequestsByHost={activeRequestsByHost}
             onRequestHover={setHoveredRequestId}
             onMotion={measured.requestMotionSync}
           />

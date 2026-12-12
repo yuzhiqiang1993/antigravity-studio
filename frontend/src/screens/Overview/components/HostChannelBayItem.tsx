@@ -36,7 +36,6 @@ export interface HostChannelBayItemProps {
   hostKey: HostKey;
   host?: HostDetailedStatus;
   missingHostStatus: string;
-  activeCount: number;
   actualPort: number;
   isDark: boolean;
   isSelected: boolean;
@@ -50,7 +49,7 @@ export interface HostChannelBayItemProps {
   onConfigurePath?: (hostKey: HostKey) => void;
   onClearLocalApiKey?: (hostKey: HostKey) => void;
   onAnchorPositioned: (hostKey: HostKey, element: HTMLElement) => void;
-  activeRequests?: string[];
+  activeRequests: string[];
   anchorOffsets?: Map<string, number>;
   sessionColors?: Map<string, string>;
   sessionAlphas?: Map<string, number>;
@@ -58,7 +57,7 @@ export interface HostChannelBayItemProps {
 }
 
 function useBayControls({ hostKey, actualPort, onAnchorPositioned, host }: HostChannelBayItemProps) {
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
   const bayRef = useRef<HTMLDivElement | null>(null);
   const { copiedKey, triggerCopy } = useCopyFeedback<'cli'>(2000);
   const copied = copiedKey === 'cli';
@@ -91,7 +90,7 @@ function useBayControls({ hostKey, actualPort, onAnchorPositioned, host }: HostC
       }
     });
   };
-  return { s, bayRef, copied, showMenu, setShowMenu, isInstalled, isRunning, isConnected, restartRequired, localApiKeyConflict, needsUpdate,
+  return { s, t, bayRef, copied, showMenu, setShowMenu, isInstalled, isRunning, isConnected, restartRequired, localApiKeyConflict, needsUpdate,
     version, hasUpdate, latestVersion, meta, updateUrl, handleCopyCliLaunch };
 }
 
@@ -200,7 +199,7 @@ function bayIdentity(props: HostChannelBayItemProps, view: BayView) {
   );
 }
 
-function bayConnectionStatus({ host, missingHostStatus, isLoading, activeCount }: HostChannelBayItemProps, { s, isInstalled, isConnected, restartRequired, localApiKeyConflict, meta }: BayView) {
+function bayConnectionStatus({ host, missingHostStatus, isLoading, activeRequests }: HostChannelBayItemProps, { s, t, isInstalled, isConnected, restartRequired, localApiKeyConflict, meta }: BayView) {
   return (
     <div className={`flex items-center gap-1.5 min-w-0 overflow-hidden ${isInstalled ? 'shrink-0' : 'flex-1'}`}>
       {!isInstalled ? (
@@ -256,9 +255,9 @@ function bayConnectionStatus({ host, missingHostStatus, isLoading, activeCount }
             <span className="text-[10px] font-medium truncate" style={{ color: 'var(--studio-badge-warning-fg, #B45309)' }}>
               {s.hostLocalApiKeyInline}
             </span>
-          ) : activeCount > 0 ? (
+          ) : activeRequests.length > 0 ? (
             <span className="font-mono text-[var(--studio-text-secondary)] text-[10px] shrink-0">
-              {s.hostActiveSessionsLabel.replace('$count', String(activeCount))}
+              {t('hostActiveSessionsLabel', { count: activeRequests.length })}
             </span>
           ) : (
             <span className="text-[var(--studio-text-muted)] text-[10px] shrink-0">
@@ -476,7 +475,7 @@ function baySettingsMenu({ hostKey, isRefreshing, actionsDisabled, onRefreshHost
 }
 
 export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = (props) => {
-  const { hostKey, isSelected, onSelect, onClearLocalApiKey, actionsDisabled, isLoading, activeRequests = [], anchorOffsets, sessionColors, sessionAlphas, onRequestHover } = props;
+  const { hostKey, isSelected, onSelect, onClearLocalApiKey, actionsDisabled, isLoading, activeRequests, anchorOffsets, sessionColors, sessionAlphas, onRequestHover } = props;
   const view = useBayControls(props);
   const { bayRef, isInstalled, isConnected, restartRequired, localApiKeyConflict } = view;
   const hasWarningState = restartRequired || localApiKeyConflict;
