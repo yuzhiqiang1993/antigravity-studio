@@ -124,12 +124,12 @@ func TestOfficialModelSupportCannotBeRelaxed(t *testing.T) {
 	if len(got) != 1 || got[0].ID != backup.ID {
 		t.Fatalf("unsupported healthy account blocked matching relaxed candidate: %+v", got)
 	}
-	fallback := p.selectLastGaspFallback(&host, accounts, quotas, "claude", cfg, dCtx)
+	fallback := p.lastGaspForTest(&host, accounts, quotas, cfg, dCtx)
 	if fallback == nil || fallback.SelectedAccount.ID != backup.ID {
 		t.Fatalf("last-gasp bypassed permissions: %+v", fallback)
 	}
 	delete(quotas, backup.ID)
-	if got := p.selectLastGaspFallback(&host, accounts, quotas, "claude", cfg, dCtx); got != nil {
+	if got := p.lastGaspForTest(&host, accounts, quotas, cfg, dCtx); got != nil {
 		t.Fatal("no exact support must not fall back to family-only evidence")
 	}
 }

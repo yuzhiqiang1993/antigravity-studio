@@ -108,19 +108,13 @@ func (p *AccountPool) AcquireRetryLease(accountID string, dCtx model.AccountDeci
 		return nil, false
 	}
 	strategy := effectivePoolStrategy(cfg, p.GetStrategy())
-	relaxed := strategyAllowsRelaxed(strategy)
-	excludeActiveHosts := strategy != model.StrategyResetFirst
-	candidates := filterEligibleCandidates(accounts, quotas, dCtx, cfg, p.cooldownTracker, p.circuitBreaker, relaxed, excludeActiveHosts)
-	for _, account := range candidates {
-		if account.ID == accountID {
-			routingID, valid := routingModelID(excludeFailedAccounts(accounts, dCtx), quotas, dCtx.ModelID)
-			if !valid {
-				return nil, false
-			}
-			return p.circuitBreaker.AcquireLease(accountID, ResolveQuotaFamily(routingID))
-		}
+	remaining, opts, valid := prepareCandidateAdmission(
+		accounts, quotas, dCtx, cfg, p.cooldownTracker, p.circuitBreaker, strategyAllowsRelaxed(strategy), strategy != model.StrategyResetFirst,
+	)
+	if !valid || findAccountByID(admittedCandidates(remaining, opts), accountID) == nil {
+		return nil, false
 	}
-	return nil, false
+	return p.circuitBreaker.AcquireLease(accountID, opts.QuotaFamily)
 }
 
 func (p *AccountPool) reserveDecision(decision *model.AccountSelectionDecision, group string) bool {

@@ -191,7 +191,7 @@ func TestOfficialGuardsAcrossSelectionPaths(t *testing.T) {
 				if got, err := p.SelectNextAfterFailure(context.Background(), host.ID, dCtx); err != nil || got != nil {
 					t.Fatalf("reselection bypassed %s: %+v, %v", guard, got, err)
 				}
-				if got := p.selectLastGaspFallback(&host, accounts, quotas, "gemini", p.getRelayConfig(), dCtx); got != nil {
+				if got := p.lastGaspForTest(&host, accounts, quotas, p.getRelayConfig(), dCtx); got != nil {
 					t.Fatalf("last-gasp bypassed %s: %+v", guard, got)
 				}
 				if got := p.GetRankedBackupCandidates(host.ID, testGeminiModel); len(got) != 0 {
@@ -676,7 +676,7 @@ func TestDelayedAttemptCannotAdoptReplacementReservation(t *testing.T) {
 					case "reselection":
 						decision, err = p.SelectNextAfterFailure(context.Background(), "other", dctx)
 					case "fallback":
-						decision = p.selectLastGaspFallback(&acc, accounts, quotas, "gemini", p.getRelayConfig(), dctx)
+						decision = p.lastGaspForTest(&acc, accounts, quotas, p.getRelayConfig(), dctx)
 					default:
 						decision, err = p.SelectAccountWithContext(context.Background(), dctx)
 					}
