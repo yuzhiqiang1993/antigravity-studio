@@ -18,7 +18,7 @@ test('5 小时额度受周额度限制时显示剩余时间，缺失重置时间
     const weekly = { id: 'w', window: 'weekly', remainingFraction: 0, resetTimeEpochSeconds };
     return renderToStaticMarkup(createElement(RingQuotaMatrixBlock, {
       modelTab: 'GEMINI', availability: { state: 'unavailable', reason: 'exhausted' },
-      groups: [{ family: 'gemini', buckets: [fiveHour, weekly] }],
+      hasQuotaGroup: true, fiveHour, weekly,
     }));
   }
   const reset = Math.floor(Date.now() / 1000) + 26 * 3600 + 1800;

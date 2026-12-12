@@ -17,6 +17,7 @@ import {
   isServingInCurrentTab,
   isSnapshotCredentialExpired,
   maskEmail,
+  modelTabFamilyKey,
   normalizedDisplayGroups,
   resolveAccountTier,
 } from '../../../domain/quota/types';
@@ -68,9 +69,9 @@ export interface AccountCardViewModel {
   tierStyle: BadgeStyle | null;
   tierTooltip: string | null;
   tierLabelMap: Record<string, string>;
-  groups: QuotaGroup[];
-  fiveHour: ModelQuotaInfo | null | undefined;
-  weekly: ModelQuotaInfo | null | undefined;
+  hasQuotaGroup: boolean;
+  fiveHour: ModelQuotaInfo | null;
+  weekly: ModelQuotaInfo | null;
   geminiAvailability: AccountModelAvailability;
   claudeAvailability: AccountModelAvailability;
   features: FeatureModelCapability[];
@@ -124,7 +125,7 @@ export function useAccountCardViewModel(params: {
         ? t('accountsHostTooltipIde')
         : t('accountsHostTooltipAppCli');
 
-  const currentFamily = state.modelTab === 'GEMINI' ? 'gemini' : 'claude';
+  const currentFamily = modelTabFamilyKey(state.modelTab);
   const { capabilities, primaryColor, groups, fiveHour, weekly, geminiAvailability, claudeAvailability, diagnosis } = useCardQuotaPresentation(quotaSnapshot, account, state, currentFamily);
   const { currentRuntimeBadges, isServingNow, effectiveBoundCount, relayBadges } = buildCardRuntimeBadges(state, isDark, actions, currentFamily);
   const bankedResetSummary = useMemo(() => countAvailableBankedResets(quotaSnapshot), [quotaSnapshot]);
@@ -173,7 +174,7 @@ export function useAccountCardViewModel(params: {
     tierStyle,
     tierTooltip,
     tierLabelMap,
-    groups,
+    hasQuotaGroup: groups.some((group) => group.family?.toLowerCase() === currentFamily),
     fiveHour,
     weekly,
     geminiAvailability,
@@ -304,7 +305,7 @@ function buildCardRuntimeBadges(
   return { currentRuntimeBadges, isServingNow, effectiveBoundCount, relayBadges };
 }
 
-function useCardQuotaPresentation(quotaSnapshot: AccountQuotaSnapshot | null | undefined, account: AccountCardUiModel, state: AccountCardState, currentFamily: string) {
+function useCardQuotaPresentation(quotaSnapshot: AccountQuotaSnapshot | null | undefined, account: AccountCardUiModel, state: AccountCardState, currentFamily: SchedulingGroup) {
   const groups = useMemo(() => normalizedDisplayGroups(quotaSnapshot), [quotaSnapshot]);
   const capabilities = accountCapabilities(quotaSnapshot);
 
@@ -323,7 +324,7 @@ function useCardQuotaPresentation(quotaSnapshot: AccountQuotaSnapshot | null | u
   const scoreSnapshot = state.quotaRefreshFailed ? null : quotaSnapshot;
   const scoreNowSeconds = Math.floor(Date.now() / 1000);
   const diagnosis = state.isDebugMode
-    ? calculateAccountDiagnosis(scoreSnapshot, state.modelTab === 'CLAUDE' ? 'claude' : 'gemini', scoreNowSeconds)
+    ? calculateAccountDiagnosis(scoreSnapshot, currentFamily, scoreNowSeconds)
     : null;
 
   const primaryColor = state.modelTab === 'CLAUDE'
