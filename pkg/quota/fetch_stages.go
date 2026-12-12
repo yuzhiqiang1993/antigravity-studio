@@ -121,26 +121,30 @@ func (q *quotaFetch) resetForFullLoadTier() {
 	q.lastErr = nil
 }
 
+func (q *quotaFetch) newTierSnapshot() *model.AccountQuotaSnapshot {
+	snapshot := &model.AccountQuotaSnapshot{
+		AccountID:      q.account.ID,
+		Email:          q.account.Profile.Email,
+		FetchedAt:      time.Now().UnixMilli(),
+		TierName:       q.tierName,
+		Tier:           q.lead.Tier,
+		IsPro:          q.lead.IsPro,
+		ProChannelTier: proChannelTierOf(q.lead.IsPro),
+		AICredits:      q.lead.AICredits,
+	}
+	applyTierEvidence(snapshot, q.lead)
+	return snapshot
+}
+
 func (q *quotaFetch) forbidden(body string) *model.AccountQuotaSnapshot {
 	raw := formatRawErrorResponse(body)
 	hasAdvancedCohort := len(q.models) > 0 && (&model.AccountQuotaSnapshot{Models: q.models}).DetectAdvancedModelsCohort()
-	snapshot := &model.AccountQuotaSnapshot{
-		AccountID:               q.account.ID,
-		Email:                   q.account.Profile.Email,
-		FetchedAt:               time.Now().UnixMilli(),
-		TierName:                q.tierName,
-		Tier:                    q.lead.Tier,
-		IsPro:                   q.lead.IsPro,
-		ProChannelTier:          proChannelTierOf(q.lead.IsPro),
-		HasAdvancedModelsCohort: hasAdvancedCohort,
-		AICredits:               q.lead.AICredits,
-		Models:                  []model.ModelQuotaInfo{},
-		Groups:                  []model.QuotaGroup{},
-		IsForbidden:             true,
-		IsError:                 false,
-		ErrorMessage:            &raw,
-	}
-	applyTierEvidence(snapshot, q.lead)
+	snapshot := q.newTierSnapshot()
+	snapshot.HasAdvancedModelsCohort = hasAdvancedCohort
+	snapshot.Models = []model.ModelQuotaInfo{}
+	snapshot.Groups = []model.QuotaGroup{}
+	snapshot.IsForbidden = true
+	snapshot.ErrorMessage = &raw
 	if snapshot.ValidationURL == "" {
 		snapshot.ValidationURL = extractValidationURLFromErrorBody(body)
 	}
@@ -456,117 +460,13 @@ func (q *quotaFetch) finish(ctx context.Context) (*model.AccountQuotaSnapshot, e
 	sortQuotaBuckets(q.groups)
 	sortModelQuotaWindows(q.models)
 
-	snapshot := &model.AccountQuotaSnapshot{
-		AccountID:           q.account.ID,
-		Email:               q.account.Profile.Email,
-		FetchedAt:           time.Now().UnixMilli(),
-		TierName:            q.tierName,
-		Tier:                q.lead.Tier,
-		IsPro:               q.lead.IsPro,
-		ProChannelTier:      proChannelTierOf(q.lead.IsPro),
-		AICredits:           q.lead.AICredits,
-		Models:              q.models,
-		Groups:              q.groups,
-		BankedResets:        q.bankedResets,
-		ModelAvailabilities: q.modelAvailabilities,
-	}
-	applyTierEvidence(snapshot, q.lead)
+	snapshot := q.newTierSnapshot()
+	snapshot.Models = q.models
+	snapshot.Groups = q.groups
+	snapshot.BankedResets = q.bankedResets
+	snapshot.ModelAvailabilities = q.modelAvailabilities
 	snapshot.HasAdvancedModelsCohort = snapshot.DetectAdvancedModelsCohort()
 	// 模型身份来自上游观测，不依赖账号额度快照是否随后提交。
 	store.DefaultOfficialIdentityRegistry().LearnFromQuotaSnapshot(*snapshot)
 	return snapshot, nil
-}
-
-func (q *quotaFetch) runStage4InferenceProbe(ctx context.Context) (*model.AccountQuotaSnapshot, error) {
-	probeModel := selectProbeModel(q.models)
-	if probeModel == "" {
-		recordInferenceProbeOutcome(ctx, ProbeOutcome{
-			Executed: false,
-			Status:   model.AvailabilityProbeInconclusive,
-			Message:  "未找到可用于探测的轻量文本模型",
-		})
-		return nil, nil
-	}
-	host := network.EffectiveCloudCodeBaseURL()
-	var lastMsg string
-	for attempt := range maxInferenceProbeAttempts {
-		body, status, err := q.fetcher.probeAccountInference(ctx, q.client, host, q.token, q.projectID, probeModel)
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			lastMsg = fmt.Sprintf("推理探针请求异常: %v", err)
-			log.Printf("[Quota] %s (%s) streamGenerateContent 探针异常 (%s, model=%s, attempt=%d): %v",
-				q.account.Profile.Email, q.account.ID, host, probeModel, attempt+1, err)
-			evictIdleConnections(q.client)
-			continue
-		}
-		if IsFatalAccountProbeError(body, status) {
-			snap := q.forbidden(body)
-			recordInferenceProbeOutcome(ctx, ProbeOutcome{
-				Executed: true,
-				Status:   model.AvailabilityProbeSuspended,
-				ModelID:  probeModel,
-				Message:  defaultProbeMessage(model.AvailabilityProbeSuspended),
-				RawError: derefString(snap.ErrorMessage),
-			})
-			return snap, nil
-		}
-		if status == http.StatusUnauthorized {
-			return nil, errQuotaUnauthorized()
-		}
-		if isInferenceProbeChallenge(status, body) {
-			snap := q.forbidden(body)
-			st := classifyForbiddenProbeReason(snap.IneligibleReason, body)
-			recordInferenceProbeOutcome(ctx, ProbeOutcome{
-				Executed: true,
-				Status:   st,
-				ModelID:  probeModel,
-				Message:  defaultProbeMessage(st),
-				RawError: derefString(snap.ErrorMessage),
-			})
-			return snap, nil
-		}
-		if status == http.StatusOK {
-			if network.CompletedCloudCodeProbe(body) {
-				markInferenceProbeVerified(ctx)
-				recordInferenceProbeOutcome(ctx, ProbeOutcome{
-					Executed: true,
-					Status:   model.AvailabilityProbeAvailable,
-					ModelID:  probeModel,
-					Message:  defaultProbeMessage(model.AvailabilityProbeAvailable),
-				})
-			} else {
-				lastMsg = "推理探针流式响应未正常完成"
-				log.Printf("[Quota] %s (%s) streamGenerateContent 探针响应未完成 (%s, model=%s): %s",
-					q.account.Profile.Email, q.account.ID, host, probeModel, network.SummarizeCloudCodeErrorBody(body, 200))
-			}
-			break
-		}
-		lastMsg = summarizeInconclusiveHTTPStatus(status, body)
-		log.Printf("[Quota] %s (%s) streamGenerateContent 探针 HTTP %d (%s, model=%s, attempt=%d): %s",
-			q.account.Profile.Email, q.account.ID, status, host, probeModel, attempt+1, network.SummarizeCloudCodeErrorBody(body, 200))
-		if status >= http.StatusBadRequest && status < http.StatusInternalServerError {
-			break
-		}
-	}
-	if !isInferenceProbeVerified(ctx) {
-		if lastMsg == "" {
-			lastMsg = defaultProbeMessage(model.AvailabilityProbeInconclusive)
-		}
-		recordInferenceProbeOutcome(ctx, ProbeOutcome{
-			Executed: true,
-			Status:   model.AvailabilityProbeInconclusive,
-			ModelID:  probeModel,
-			Message:  lastMsg,
-		})
-	}
-	return nil, nil
-}
-
-func derefString(ptr *string) string {
-	if ptr == nil {
-		return ""
-	}
-	return *ptr
 }
