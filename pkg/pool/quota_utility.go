@@ -12,7 +12,7 @@ import (
 
 // WeeklyUrgencyScore 周配额紧迫分：剩余比例 * 100 * 86400 / max(距周重置秒数, 60)。
 func WeeklyUrgencyScore(snap *model.AccountQuotaSnapshot, family string, nowSec int64) float64 {
-	if snap == nil || snap.IsForbidden || snap.IsError {
+	if !quotaSnapshotAvailable(snap) {
 		return 0
 	}
 	return quotaUrgencyScore(FamilyWeeklyQuota(snap, family), nowSec, 86400)
@@ -20,7 +20,7 @@ func WeeklyUrgencyScore(snap *model.AccountQuotaSnapshot, family string, nowSec 
 
 // FiveHourUrgencyScore 5 小时窗口紧迫分：剩余比例 * 100 * 3600 / max(距 5h 重置秒数, 60)。
 func FiveHourUrgencyScore(snap *model.AccountQuotaSnapshot, family string, nowSec int64) float64 {
-	if snap == nil || snap.IsForbidden || snap.IsError {
+	if !quotaSnapshotAvailable(snap) {
 		return 0
 	}
 	return quotaUrgencyScore(pickLowestQuota(FamilyFiveHourQuotas(snap, family)), nowSec, 3600)
