@@ -15,16 +15,13 @@ import {
   TEXT_PRIMARY,
   TEXT_TERTIARY,
 } from '../../domain/activity/activityDetailHelpers';
-import {
-  ActivityCostSection,
-  ActivityDebugSection,
-  ActivityErrorSection,
-  ActivityPurposeSection,
-  ActivityRouteSection,
-  ActivityTimingSection,
-  ActivityTokenSection,
-  ToolProgressBlock,
-} from './ActivityDetailSections';
+import { ActivityCostSection, ActivityTokenSection } from './ActivityUsageSections';
+import { ActivityDebugSection } from './ActivityPayloadSections';
+import { ActivityErrorSection } from './ActivityErrorSection';
+import { ActivityPurposeSection } from './ActivityPurposeSection';
+import { ActivityRouteSection } from './ActivityRouteSection';
+import { ActivityTimingSection } from './ActivityTimingSection';
+import { ToolProgressBlock } from './ActivityToolProgress';
 import { useActivityDetailModel } from './useActivityDetailModel';
 
 interface ActivityDetailDialogProps {
@@ -243,7 +240,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
         payload={payload}
         copiedField={copiedField}
         onCopy={handleCopy}
-        label={label}
+        s={s}
       />
     </StudioDialogScaffold>
   );

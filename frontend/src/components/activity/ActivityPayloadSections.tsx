@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { Check, Copy, FileCode } from 'lucide-react';
+import type { I18nDictionary } from '../../i18n';
+import { fillTemplate } from '../../i18n/interpolate';
 import type { ActivityPayload } from '../../types';
 import {
   MAX_SAFE_RENDER_CHARS,
@@ -14,13 +16,33 @@ import { SectionCard } from './ActivityDetailPrimitives';
 
 const MAX_AUTO_PRETTY_CHARS = 256_000;
 
-/** 请求/响应报文块：JSON 美化切换 + 超长截断保护。 */
-export const PayloadBodyBlock: React.FC<{
-  label: string;
-  raw: string;
+interface PayloadActions {
+  s: I18nDictionary;
   onCopy: (text: string, field: string) => void;
   copiedField: string | null;
-}> = ({ label, raw, onCopy, copiedField }) => {
+}
+
+interface PayloadBlockProps extends PayloadActions {
+  title: string;
+  raw: string;
+}
+
+function PayloadCopyButton({ s, copied, onClick }: { s: I18nDictionary; copied: boolean; onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      className="flex cursor-pointer items-center gap-1 text-[10px]"
+      style={{ color: TEXT_TERTIARY }}
+      title={s.activityPayloadCopySection}
+    >
+      {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+      <span>{copied ? s.activityPayloadCopied : s.commonCopy}</span>
+    </button>
+  );
+}
+
+/** 请求/响应报文块：JSON 美化切换 + 超长截断保护。 */
+function PayloadBodyBlock({ title, raw, onCopy, copiedField, s }: PayloadBlockProps) {
   const [prettyMode, setPrettyMode] = useState(true);
   const [showFull, setShowFull] = useState(false);
 
@@ -37,13 +59,13 @@ export const PayloadBodyBlock: React.FC<{
   const rendered = !skipEagerPretty && prettyMode && isJson ? pretty : raw;
   const truncated = rendered.length > MAX_SAFE_RENDER_CHARS && !showFull;
   const display = truncated ? rendered.slice(0, MAX_SAFE_RENDER_CHARS) : rendered;
-  const copyField = `body-${label}`;
+  const copyField = `body-${title}`;
 
   return (
     <div>
       <div className="mb-1 flex items-center justify-between gap-2">
         <div className="text-[11px] font-medium" style={{ color: TEXT_SECONDARY }}>
-          {label}
+          {title}
         </div>
         <div className="flex items-center gap-1.5">
           {isJson && (
@@ -59,20 +81,16 @@ export const PayloadBodyBlock: React.FC<{
                       : { backgroundColor: 'transparent', color: TEXT_TERTIARY }
                   }
                 >
-                  {prettyValue ? '美化' : '原始'}
+                  {prettyValue ? s.activityPayloadPretty : s.activityPayloadRaw}
                 </button>
               ))}
             </div>
           )}
-          <button
-            onClick={() => onCopy(prettyMode && raw.length <= MAX_AUTO_PRETTY_CHARS ? tryPrettyJson(raw) : raw, copyField)}
-            className="flex cursor-pointer items-center gap-1 text-[10px]"
-            style={{ color: TEXT_TERTIARY }}
-            title="复制该段内容"
-          >
-            {copiedField === copyField ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-            <span>{copiedField === copyField ? '已复制' : '复制'}</span>
-          </button>
+          <PayloadCopyButton
+            s={s}
+            copied={copiedField === copyField}
+            onClick={() => onCopy(prettyMode && raw.length <= MAX_AUTO_PRETTY_CHARS ? pretty : raw, copyField)}
+          />
         </div>
       </div>
       <pre
@@ -80,7 +98,7 @@ export const PayloadBodyBlock: React.FC<{
         style={{ backgroundColor: SURFACE_SUNKEN, borderColor: OUTLINE, color: TEXT_SECONDARY }}
       >
         {display}
-        {truncated && `\n...（已截断，共 ${rendered.length} 字符）`}
+        {truncated && `\n${fillTemplate(s.activityPayloadTruncated, { count: rendered.length })}`}
       </pre>
       {truncated && (
         <button
@@ -88,21 +106,16 @@ export const PayloadBodyBlock: React.FC<{
           className="mt-1 cursor-pointer text-[10px]"
           style={{ color: 'var(--studio-text-accent)' }}
         >
-          显示全文（{rendered.length} 字符）
+          {fillTemplate(s.activityPayloadShowFull, { count: rendered.length })}
         </button>
       )}
     </div>
   );
-};
+}
 
 /** 请求/响应 Headers 展示块：键值对列表 + 原始文本回退 + 复制。 */
-export const PayloadHeaderBlock: React.FC<{
-  title: string;
-  raw?: string | null;
-  onCopy: (text: string, field: string) => void;
-  copiedField: string | null;
-}> = ({ title, raw, onCopy, copiedField }) => {
-  if (!raw || raw.trim() === '') return null;
+function PayloadHeaderBlock({ title, raw, onCopy, copiedField, s }: PayloadBlockProps) {
+  if (raw.trim() === '') return null;
   const entries = parseHeaderEntries(raw);
   const copyField = `hdr-${title}`;
 
@@ -112,15 +125,7 @@ export const PayloadHeaderBlock: React.FC<{
         <div className="text-[11px] font-medium" style={{ color: TEXT_SECONDARY }}>
           {title}
         </div>
-        <button
-          onClick={() => onCopy(tryPrettyJson(raw), copyField)}
-          className="flex cursor-pointer items-center gap-1 text-[10px]"
-          style={{ color: TEXT_TERTIARY }}
-          title="复制该段内容"
-        >
-          {copiedField === copyField ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-          <span>{copiedField === copyField ? '已复制' : '复制'}</span>
-        </button>
+        <PayloadCopyButton s={s} copied={copiedField === copyField} onClick={() => onCopy(tryPrettyJson(raw), copyField)} />
       </div>
       {entries.length > 0 ? (
         <div
@@ -148,65 +153,45 @@ export const PayloadHeaderBlock: React.FC<{
       )}
     </div>
   );
-};
+}
 
-/** 7. 调试明细板块 */
-export const ActivityDebugSection: React.FC<{
+interface ActivityDebugSectionProps extends PayloadActions {
   isDebugMode: boolean;
   loadingPayload: boolean;
   payload: ActivityPayload | null;
-  copiedField: string | null;
-  onCopy: (text: string, field: string) => void;
-  label: (key: string, fallback: string) => string;
-}> = ({ isDebugMode, loadingPayload, payload, copiedField, onCopy, label }) => {
+}
+
+/** 7. 调试明细板块 */
+export function ActivityDebugSection({ isDebugMode, loadingPayload, payload, ...actions }: ActivityDebugSectionProps) {
   if (!isDebugMode) return null;
+  const { s } = actions;
 
   return (
     <SectionCard
       title={
         <span className="flex items-center gap-1.5">
           <FileCode className="h-3.5 w-3.5" style={{ color: 'var(--md-sys-color-primary)' }} />
-          {label('activityDetailDebugSection', '调试明细 (Debug)')}
+          {s.activityDetailDebugSection}
         </span>
       }
     >
       {loadingPayload ? (
         <div className="py-6 text-center text-xs" style={{ color: TEXT_TERTIARY }}>
-          {label('activityDetailPayloadLoading', '正在读取请求报文…')}
+          {s.activityDetailPayloadLoading}
         </div>
       ) : (
         <>
           {payload?.request_headers_json && (
-            <PayloadHeaderBlock
-              title={label('activityDetailRequestHeaders', '请求 Headers')}
-              raw={payload.request_headers_json}
-              onCopy={onCopy}
-              copiedField={copiedField}
-            />
+            <PayloadHeaderBlock {...actions} title={s.activityDetailRequestHeaders} raw={payload.request_headers_json} />
           )}
           {payload?.response_headers_json && (
-            <PayloadHeaderBlock
-              title={label('activityDetailResponseHeaders', '响应 Headers')}
-              raw={payload.response_headers_json}
-              onCopy={onCopy}
-              copiedField={copiedField}
-            />
+            <PayloadHeaderBlock {...actions} title={s.activityDetailResponseHeaders} raw={payload.response_headers_json} />
           )}
           {payload?.request_body && (
-            <PayloadBodyBlock
-              label={label('activityDetailRequestBody', '请求内容 (Request Body)')}
-              raw={payload.request_body}
-              onCopy={onCopy}
-              copiedField={copiedField}
-            />
+            <PayloadBodyBlock {...actions} title={s.activityDetailRequestBody} raw={payload.request_body} />
           )}
           {payload?.response_body && (
-            <PayloadBodyBlock
-              label={label('activityDetailResponseBody', '响应内容 (Response Body)')}
-              raw={payload.response_body}
-              onCopy={onCopy}
-              copiedField={copiedField}
-            />
+            <PayloadBodyBlock {...actions} title={s.activityDetailResponseBody} raw={payload.response_body} />
           )}
           {!payload?.request_headers_json &&
             !payload?.response_headers_json &&
@@ -216,14 +201,11 @@ export const ActivityDebugSection: React.FC<{
                 className="rounded-lg border border-dashed p-4 text-center text-xs"
                 style={{ borderColor: OUTLINE, color: TEXT_TERTIARY }}
               >
-                {label(
-                  'activityDetailPayloadDisabled',
-                  '该请求没有保存的报文（可能已超保留期被清理）',
-                )}
+                {s.activityDetailPayloadDisabled}
               </div>
             )}
         </>
       )}
     </SectionCard>
   );
-};
+}
