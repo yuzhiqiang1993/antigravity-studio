@@ -216,6 +216,10 @@ func (p *byokPipeline) prepareExecution() bool {
 	if !p.in.isAuxTask {
 		p.replaySessionID = p.in.prepared.sessionID
 	}
+	p.replayScope, err = byokReplayScope(p.in.r, route.Provider, upstreamURL, exec)
+	if err != nil {
+		return p.abortWithHTTP(http.StatusBadRequest, "STUDIO_PROXY", err, "无法解析请求的推理映射")
+	}
 	releaseReplay, replayGeneration, replayErr := p.server.historyReplay.Acquire(p.in.r.Context(), p.replaySessionID)
 	if replayErr != nil {
 		status, source := http.StatusServiceUnavailable, "STUDIO_PROXY"
@@ -227,24 +231,32 @@ func (p *byokPipeline) prepareExecution() bool {
 	p.releaseReplay = releaseReplay
 	p.replayGeneration = replayGeneration
 
-	scopeJSON, _ := json.Marshal(struct {
-		ProviderID       string                  `json:"provider_id"`
-		Protocol         model.ProviderProtocol  `json:"protocol"`
-		BaseURL          string                  `json:"base_url"`
-		UpstreamModelID  string                  `json:"upstream_model_id"`
-		ReasoningMapping *model.ReasoningMapping `json:"reasoning_mapping,omitempty"`
-	}{
-		ProviderID:       route.Provider.ID,
-		Protocol:         route.Provider.Protocol,
-		BaseURL:          route.Provider.BaseURL,
-		UpstreamModelID:  exec.TargetUpstreamModelID,
-		ReasoningMapping: exec.ReasoningMapping,
-	})
-	p.replayScope = sha256.Sum256(scopeJSON)
 	p.reasoningGeneration = p.server.responsesReasoning.Begin(p.replaySessionID, p.replayScope,
 		p.convertProtocol && route.Provider.Protocol == model.ProtocolOpenAIResponses)
 	p.thoughtScopeKey = "byok:" + route.Provider.ID + ":" + exec.TargetUpstreamModelID
 	return true
+}
+
+// 回放和工具目录只共享同一生成端点、身份与模型的历史。缓存只保存摘要，采样参数不参与计算。
+func byokReplayScope(r *http.Request, provider model.Provider, endpoint string, exec *codec.ResolvedExecution) ([32]byte, error) {
+	identity := make(http.Header)
+	if r != nil {
+		for _, key := range []string{"Authorization", "X-Api-Key", "X-Goog-Api-Key", "OpenAI-Organization", "OpenAI-Project", "Cookie"} {
+			if key == "Authorization" && codec.IsCloudCodeEnvelope(r.URL.Path) {
+				continue
+			}
+			for _, value := range r.Header.Values(key) {
+				identity.Add(key, value)
+			}
+		}
+	}
+	network.ApplyProviderHeaders(identity, provider)
+	raw, err := json.Marshal([]any{provider.ID, provider.Protocol, provider.BaseURL, endpoint, identity,
+		provider.CredentialsFile, provider.GCPProjectID, provider.GCPLocation, exec.TargetUpstreamModelID, exec.ReasoningMapping})
+	if err != nil {
+		return [32]byte{}, err
+	}
+	return sha256.Sum256(raw), nil
 }
 
 // 阶段 2：按直通或协议转换路径组装上游请求体，执行工具/参数丢失门禁并剔除已缓存的不支持参数。
