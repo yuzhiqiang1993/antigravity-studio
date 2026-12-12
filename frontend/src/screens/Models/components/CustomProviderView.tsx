@@ -15,21 +15,20 @@ import { StatusBadge } from '../../../components/ui/StatusBadge';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { useTranslation } from '../../../i18n';
 import { createCustomCardState, buildCustomMetaInfo, resolveCustomReasoningLevels } from '../lib/stateFactory';
+import { normalizedModalities } from '../lib/discoveredCatalogMerge';
 import { protocolShortLabel } from '../../../domain/model/providerUtils';
 import { defaultForCustomModel, isSamePolicy } from '../../../domain/model/policyUtils';
 import type { ProviderModelBinding } from '../../../domain/model/types';
 
 export type { CustomProviderViewProps };
 
-/** 判定自定义模型是否具备工具调用能力（隐藏明确关闭 tools 或纯生图模型）。 */
-function supportsToolCallTest(model: ProviderModelBinding): boolean {
-  if (model.capabilities?.tools === false) return false;
-  const roles = model.capabilities?.roles ?? [];
-  const isImageOnly =
-    roles.includes('image_generation') &&
-    !roles.includes('agent') &&
-    !roles.includes('chat');
-  return !(isImageOnly && !model.capabilities?.tools);
+/** 工具测试要求模型用文本复述工具结果，未声明输出类型时按角色判断。 */
+function supportsToolCallTest({ capabilities }: ProviderModelBinding): boolean {
+  if (capabilities?.tools !== true) return false;
+  const outputs = normalizedModalities(capabilities.output_modalities);
+  if (outputs.length) return outputs.includes('text');
+  const roles = capabilities.roles ?? [];
+  return !roles.includes('image_generation') || roles.includes('agent') || roles.includes('chat');
 }
 
 /**

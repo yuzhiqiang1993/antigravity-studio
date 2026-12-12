@@ -182,6 +182,23 @@ test('卡片收口为单一工具测试入口、按模型能力过滤且顶部�
   assert.ok(failureHtml.includes(ZH_DICT.modelsRetryToolTestTooltip));
 });
 
+test('tools=true 时工具测试需要文本输出，未声明输出时区分生图与聊天角色', async () => {
+  const ui = await mount();
+  for (const [roles, output_modalities, visible] of [
+    [['image_generation'], ['image'], false],
+    [['image_generation'], [], false],
+    [[], ['image'], false],
+    [['image_generation'], ['image', 'text'], true],
+    [['image_generation', 'agent'], [], true],
+    [['chat'], ['text'], true],
+    [['image_generation', 'chat'], [], true],
+  ]) {
+    const capabilities = { ...target.capabilities, roles, output_modalities };
+    const html = ui.renderCards([{ ...target, capabilities }]);
+    assert.equal(html.includes(`${ZH_DICT.modelsTestTools} · model-a`), visible, JSON.stringify([roles, output_modalities]));
+  }
+});
+
 test('工具、普通和批量测试在请求返回时按最新隐私开关发送通知', async () => {
   const ui = await mount();
   const error = 'Denied demo@example.invalid';
