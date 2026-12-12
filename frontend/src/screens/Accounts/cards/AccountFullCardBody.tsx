@@ -11,19 +11,14 @@ import {
   AccountAnomalyBadge,
   AccountEmailCopyButton,
 } from './AccountCardBadges';
-import { AccountAssetBelt } from './AccountAssetBelt';
-import { AccountCardActionsCluster } from './AccountCardActionsCluster';
-import { AccountCardFooterStatus } from './AccountCardFooterStatus';
 import { RingQuotaMatrixBlock } from './AccountQuotaViews';
 import type { AccountCardViewModel } from './useAccountCardViewModel';
 
-export interface AccountFullCardBodyProps {
+interface AccountFullCardBodyProps {
   vm: AccountCardViewModel;
   state: AccountCardState;
   actions: AccountCardActions;
   onOpenAnomaly?: () => void;
-  menuOpen: boolean;
-  setMenuOpen: (open: boolean) => void;
 }
 
 export const AccountFullCardBody: React.FC<AccountFullCardBodyProps> = (props) => {
@@ -31,7 +26,7 @@ export const AccountFullCardBody: React.FC<AccountFullCardBodyProps> = (props) =
   const { showAnomalyPanel } = props.vm;
 
   return (
-    <div className="flex w-full flex-1 flex-col gap-2 px-4 py-3.5">
+    <>
       {/* 1. 身份行：邮箱 + 备注（左） + 订阅徽章（右） */}
       {renderCardIdentity(props)}
 
@@ -45,21 +40,7 @@ export const AccountFullCardBody: React.FC<AccountFullCardBodyProps> = (props) =
           {isDebugMode && renderQuotaDiagnostics(props)}
         </>
       )}
-
-      {/* 3. 底部资产腰带 + 元数据与操作栏 */}
-      <AccountAssetBelt
-        accountId={props.vm.account.id}
-        bankedResetSummary={props.vm.bankedResetSummary}
-        proxy={props.vm.proxy}
-        proxyEgress={props.state.proxyEgress}
-        customNote={props.vm.account.customNote}
-        isDark={props.vm.isDark}
-        onOpenBankedResets={props.actions.onOpenBankedResets}
-        onConfigureProxy={props.actions.onConfigureProxy}
-        onEditNote={props.actions.onEditNote}
-      />
-      {renderCardActions(props)}
-    </div>
+    </>
   );
 };
 
@@ -318,34 +299,6 @@ function renderQuotaDiagnostics({ state, vm }: AccountFullCardBodyProps) {
           </tr>
         </tbody>
       </table>
-    </div>
-  );
-}
-
-function renderCardActions({ actions, menuOpen, setMenuOpen, state, vm }: AccountFullCardBodyProps) {
-  const { account, operationFeedback, t, timeStr, feedbackColor, isRefreshingNow } = vm;
-  const { quotaRefreshState } = state;
-  return (
-    <div className="flex h-[30px] w-full shrink-0 items-center justify-between gap-2">
-      <AccountCardFooterStatus
-        accountId={account.id}
-        operationFeedback={operationFeedback}
-        syncTimeText={timeStr}
-        syncTimeTooltip={t('accountsLastSyncTime', { time: timeStr })}
-        syncTimeColor={feedbackColor}
-        feedbackColor={feedbackColor}
-        quotaRefreshState={quotaRefreshState}
-        isRefreshingNow={isRefreshingNow}
-      />
-
-      <AccountCardActionsCluster
-        actions={actions}
-        menuOpen={menuOpen}
-        setMenuOpen={setMenuOpen}
-        state={state}
-        vm={vm}
-        iconSize={14}
-      />
     </div>
   );
 }

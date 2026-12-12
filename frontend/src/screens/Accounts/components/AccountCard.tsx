@@ -8,6 +8,7 @@ import type {
   AccountCardUiModel,
 } from '../../../domain/quota/types';
 import { useAccountCardViewModel } from '../cards/useAccountCardViewModel';
+import { AccountCardFooter } from '../cards/AccountCardFooter';
 import { AccountFullCardBody } from '../cards/AccountFullCardBody';
 import { AccountCompactCardBody } from '../cards/AccountCompactCardBody';
 
@@ -143,25 +144,24 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
         key={isCompact ? 'compact' : 'full'}
         className="relative flex flex-1 flex-col studio-card-content-fade"
       >
-        {isCompact ? (
-          <AccountCompactCardBody
+        <div className={isCompact
+          ? 'flex w-full flex-1 flex-col justify-between gap-1.5 px-3 py-2.5'
+          : 'flex w-full flex-1 flex-col gap-2 px-4 py-3.5'}
+        >
+          {isCompact ? (
+            <AccountCompactCardBody vm={vm} onOpenAnomaly={onOpenAnomaly} />
+          ) : (
+            <AccountFullCardBody vm={vm} state={state} actions={actions} onOpenAnomaly={onOpenAnomaly} />
+          )}
+          <AccountCardFooter
             vm={vm}
             state={state}
             actions={actions}
-            onOpenAnomaly={onOpenAnomaly}
+            compact={isCompact}
             menuOpen={menuOpen}
             setMenuOpen={setMenuOpen}
           />
-        ) : (
-          <AccountFullCardBody
-            vm={vm}
-            state={state}
-            actions={actions}
-            onOpenAnomaly={onOpenAnomaly}
-            menuOpen={menuOpen}
-            setMenuOpen={setMenuOpen}
-          />
-        )}
+        </div>
       </div>
     </StudioMarqueeBorder>
   );

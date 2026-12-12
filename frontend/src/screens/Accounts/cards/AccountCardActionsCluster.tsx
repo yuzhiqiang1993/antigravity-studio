@@ -8,24 +8,19 @@ import { CardActionButton } from './AccountCardBadges';
 import { AccountCardMenu } from './AccountCardMenu';
 import type { AccountCardViewModel } from './useAccountCardViewModel';
 
-/** 账号卡片右侧的切换、刷新和更多操作。紧凑卡用 13px，完整卡用 14px。 */
-export function AccountCardActionsCluster({
-  actions,
-  menuOpen,
-  setMenuOpen,
-  state,
-  vm,
-  iconSize,
-  buttonSize,
-}: {
+export interface AccountCardControlsProps {
   actions: AccountCardActions;
   menuOpen: boolean;
   setMenuOpen: (open: boolean) => void;
   state: AccountCardState;
   vm: AccountCardViewModel;
-  iconSize: number;
-  buttonSize?: 'sm' | 'md';
-}) {
+  compact: boolean;
+}
+
+/** 账号卡片右侧的切换、刷新和更多操作。紧凑卡用 13px，完整卡用 14px。 */
+export function AccountCardActionsCluster({
+  actions, menuOpen, setMenuOpen, state, vm, compact,
+}: AccountCardControlsProps) {
   const {
     t,
     isRefreshingNow,
@@ -38,7 +33,7 @@ export function AccountCardActionsCluster({
     refreshFeedback,
     s,
   } = vm;
-  const compact = buttonSize === 'sm';
+  const iconSize = compact ? 13 : 14;
 
   return (
     <div
