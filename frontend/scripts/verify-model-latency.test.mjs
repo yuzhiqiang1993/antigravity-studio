@@ -82,6 +82,18 @@ test('local log summary excludes failed and unidentified requests and invalid sp
   });
 });
 
+test('a broken identity without a fallback cannot inflate the averages or the split TPS samples', () => {
+  const known = log({
+    model_id: 'alpha', model_identity_json: '{', duration_ms: 500, first_token_ms: 5,
+    tokens_per_second: 12, speed_metrics_version: 5, extra_metadata_json: '{"speed_precision":"exact"}',
+  });
+  const unknown = { ...known, model_id: null, duration_ms: 1800, first_token_ms: 105, tokens_per_second: 32 };
+  const summary = summarizeModelLatencyStats(null, [known, unknown]);
+  assert.deepEqual(summary, summarizeModelLatencyStats(null, [known]));
+  const split = resolveSplitTpsSummary(null, summary.validStats, false, [known, unknown]);
+  assert.deepEqual([split.exactSamples, split.exactP50], [1, 12]);
+});
+
 test('filtered summaries weight each metric by its own valid sample count', () => {
   const [alpha, beta] = calculateModelLatencyStats(logs);
   assert.deepEqual(aggregateModelLatencyStats([alpha, beta]), {
