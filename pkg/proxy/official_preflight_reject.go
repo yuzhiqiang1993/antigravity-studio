@@ -26,10 +26,7 @@ func (p *officialPipeline) handlePreflightRejected() {
 	}
 	diag := s.accountPool.DiagnosePreflight(family, p.modelID)
 	reason := diag.Reason
-	threshold := 5
-	if p.relayCfg.CandidateMinPercent >= 1 {
-		threshold = p.relayCfg.CandidateMinPercent
-	}
+	threshold := model.EffectiveCandidateMinPercent(p.relayCfg.CandidateMinPercent)
 	errorMessage := formatPreflightErrorMessage(diag, familyName, p.modelID, threshold)
 	errorSource := resolvePreflightErrorSource(diag)
 	log.Printf("[ProxyServer] 预检拦截: 账号池无法为 [%s] 分配可用账号 (原因=%s): %s", familyName, reason, errorMessage)
@@ -168,11 +165,7 @@ func (p *officialPipeline) writePreflightRejection(reason, errorMessage string) 
 		p.w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		if retryablePreflight {
 			retryAfterSec := int((retryWait + time.Second - 1) / time.Second)
-			if retryAfterSec < 5 {
-				retryAfterSec = 5
-			} else if retryAfterSec > 30 {
-				retryAfterSec = 30
-			}
+			retryAfterSec = min(max(retryAfterSec, minPreflightRetryAfterSec), maxPreflightRetryAfterSec)
 			p.w.Header().Set("Retry-After", fmt.Sprintf("%d", retryAfterSec))
 		}
 		p.w.WriteHeader(statusCode)

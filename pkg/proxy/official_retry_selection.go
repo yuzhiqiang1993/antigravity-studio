@@ -261,7 +261,7 @@ func (p *officialPipeline) handleRateLimitOrBackoffRetry(attempt int, resp *http
 	// 服务端模型级算力过载属于上游全局拥塞而非单账号故障：禁止遍历扫池连坐健康备用号，
 	// 仅做有限次短退避原地重试；仍过载则透传真实 503/429 由客户端原生重试接管。
 	if p.lastInspection.FailureKind == "server_overloaded" {
-		if attempt >= maxServerOverloadedRetries || retryAfterMs > 10*maxInPlaceBackoffMs {
+		if attempt >= maxServerOverloadedRetries || retryAfterMs > maxRetryAfterForLocalRetryMs {
 			log.Printf("[ProxyServer] 上游模型算力暂时不足 (%d, server_overloaded)，结束本地重试并透传客户端", resp.StatusCode)
 			return false
 		}
@@ -313,7 +313,7 @@ func (p *officialPipeline) handleRateLimitOrBackoffRetry(attempt int, resp *http
 			log.Printf("[ProxyServer] 账号 %s 遭遇 429 配额耗尽 (quota_exhausted)，跳过无效原地重试", accountEmailOf(p.finalAccount))
 			return false
 		}
-		if p.lastInspection.FailureKind == "rate_limited" && retryAfterMs > 10*maxInPlaceBackoffMs {
+		if p.lastInspection.FailureKind == "rate_limited" && retryAfterMs > maxRetryAfterForLocalRetryMs {
 			log.Printf("[ProxyServer] 上游 429 建议退避 %dms 超过单次请求等待上限，结束原地重试", retryAfterMs)
 			return false
 		}

@@ -310,7 +310,7 @@ func (p *officialPipeline) selectInitialAccount() bool {
 	s := p.server
 	p.resolveHostAccountContext()
 
-	p.relayCfg = model.AccountPoolRelayConfig{Enabled: true, Strategy: model.StrategyFailoverRelay, CandidateMinPercent: 5}
+	p.relayCfg = model.AccountPoolRelayConfig{Enabled: true, Strategy: model.StrategyFailoverRelay, CandidateMinPercent: model.DefaultCandidateMinPercent}
 	if s.configStore != nil {
 		p.relayCfg = p.requestCfg.AccountPoolRelayConfig
 	}
@@ -318,7 +318,7 @@ func (p *officialPipeline) selectInitialAccount() bool {
 	if !p.relayDisabled && p.requestStrategy == "" && s.accountPool != nil {
 		p.requestStrategy = s.accountPool.GetStrategy()
 	}
-	p.relayEnabled = s.accountPool != nil && s.accountStore != nil && p.relayCfg.Enabled && len(s.accountStore.AccountsSnapshotReadOnly()) >= 2
+	p.relayEnabled = s.accountPool != nil && s.accountStore != nil && p.relayCfg.Enabled && len(s.accountStore.AccountsSnapshotReadOnly()) >= minAccountsForFailover
 
 	if p.isAiChat {
 		if p.relayDisabled {
@@ -438,7 +438,7 @@ func (p *officialPipeline) releaseReservation(token *model.RelayReservation) {
 
 func (p *officialPipeline) relayModeActive() bool {
 	s := p.server
-	return s.accountStore != nil && len(s.accountStore.AccountsSnapshotReadOnly()) >= 2 && p.relayPolicyCurrent()
+	return s.accountStore != nil && len(s.accountStore.AccountsSnapshotReadOnly()) >= minAccountsForFailover && p.relayPolicyCurrent()
 }
 
 func (p *officialPipeline) poolPolicyChanged() bool {

@@ -124,7 +124,7 @@ func (p *officialPipeline) handleRelayedProjectResolveFailure(attempt int, err e
 			_ = p.server.accountStore.MarkAccountStatus(p.finalAccount.ID, model.AccountStatusError, &errMsg)
 		}
 		p.completeProjectResolveAttempt(http.StatusForbidden, "account_unavailable")
-		if p.accountUnavailableFailovers >= 1 {
+		if p.accountUnavailableFailovers >= maxAccountUnavailableFailovers {
 			return abort()
 		}
 	case isForbidden:
@@ -302,7 +302,7 @@ func (p *officialPipeline) handlePostResponseRetry(attempt int, resp *http.Respo
 	}
 	// 单号明确不可用（封禁/停用/ToS）：最多允许 1 次兜底切换绕开旧死号；若切换后再次命中 403/封禁则立即双命中熔断。
 	if p.lastInspection.FailureKind == "account_unavailable" {
-		if p.isAiChat && p.relayEnabled && p.finalAccount != nil && p.accountUnavailableFailovers < 1 && p.tryFailoverNextAccount() {
+		if p.isAiChat && p.relayEnabled && p.finalAccount != nil && p.accountUnavailableFailovers < maxAccountUnavailableFailovers && p.tryFailoverNextAccount() {
 			p.accountUnavailableFailovers++
 			return true
 		}
