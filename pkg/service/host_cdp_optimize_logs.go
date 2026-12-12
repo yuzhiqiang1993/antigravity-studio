@@ -62,10 +62,6 @@ var (
 	}
 )
 
-func optimizeActivityError(err error, status int) (source, message string) {
-	return auxiliaryActivityError(studioAuxLogSpecPromptOptimize, err, status)
-}
-
 func auxiliaryActivityError(spec studioAuxiliaryLogSpec, err error, status int) (source, message string) {
 	switch {
 	case errors.Is(err, context.Canceled):
@@ -86,10 +82,6 @@ func auxiliaryActivityError(spec studioAuxiliaryLogSpec, err error, status int) 
 	}
 }
 
-func shouldRecordPromptOptimizeAttempt(attempt auxiliary.PromptOptimizeAttempt) bool {
-	return shouldRecordAuxiliaryAttempt(attempt)
-}
-
 func shouldRecordAuxiliaryAttempt(attempt auxiliary.AuxiliaryTextAttempt) bool {
 	if !attempt.LocalProxy {
 		return true
@@ -103,7 +95,8 @@ func optimizeBodyExcerpt(body []byte) *string {
 	if len(body) == 0 {
 		return nil
 	}
-	n := min(len(body), 16*1024)
+	const maxExcerptBytes = 16 << 10
+	n := min(len(body), maxExcerptBytes)
 	text := strings.ToValidUTF8(string(body[:n]), "")
 	return &text
 }
@@ -148,7 +141,7 @@ func recordStudioAuxiliaryAttempt(
 	decision *model.AccountSelectionDecision,
 	hostAccountEmail string,
 ) {
-	if s.activityStore == nil || (s.configStore != nil && !s.configStore.Get().ActivityPersistenceEnabled) {
+	if s.activityStore == nil || (s.configStore != nil && !s.configStore.ReadOnlySnapshot().ActivityPersistenceEnabled) {
 		return
 	}
 	purpose := spec.compressionState
@@ -171,28 +164,22 @@ func recordStudioAuxiliaryAttempt(
 	if trimmedHost := strings.TrimSpace(hostAccountEmail); trimmedHost != "" {
 		row.HostAccountEmail = &trimmedHost
 	}
-	if decision != nil {
-		row.IsRelayed = decision.IsRelayed
-		if strat := strings.TrimSpace(string(decision.Strategy)); strat != "" {
-			row.RoutingStrategy = &strat
-		}
-	}
 	source, message := auxiliaryActivityError(spec, attempt.Err, attempt.StatusCode)
 	if source != "" {
 		row.ErrorSource, row.ErrorMessage = &source, &message
 	}
-	usage, complete := sse.ObserveResponseUsage(attempt.ResponseBody)
-	complete = complete && attempt.Err == nil && attempt.StatusCode >= 200 && attempt.StatusCode < 400
+	success := attempt.Err == nil && attempt.StatusCode >= http.StatusOK && attempt.StatusCode < http.StatusBadRequest
 	meta := map[string]any{
 		"purpose_subtype":         spec.purposeSubtype,
 		spec.operationIDKey:       operationID,
 		"usage_semantics_version": 1,
-		"usage_complete":          complete,
 		"pricing_matched":         false,
 		"cost_lower_bound":        true,
 	}
 	if decision != nil {
+		row.IsRelayed = decision.IsRelayed
 		if strat := strings.TrimSpace(string(decision.Strategy)); strat != "" {
+			row.RoutingStrategy = &strat
 			meta["routing_strategy"] = strat
 		}
 		if code := strings.TrimSpace(decision.ReasonCode); code != "" {
@@ -202,48 +189,15 @@ func recordStudioAuxiliaryAttempt(
 			meta["decision_reason"] = reason
 		}
 	}
-	if title := truncateLogTitle(generatedTitle); title != "" && attempt.Err == nil && attempt.StatusCode >= 200 && attempt.StatusCode < 400 {
+	if title := truncateLogTitle(generatedTitle); title != "" && success {
 		meta["generated_title"] = title
 	}
-	if usage != nil {
-		toInt := func(value *int64) *int {
-			if value == nil {
-				return nil
-			}
-			v := int(*value)
-			return &v
-		}
-		row.InputTokens, row.OutputTokens = toInt(usage.InputTokens), toInt(usage.OutputTokens)
-		row.CacheReadTokens, row.CacheWriteTokens = toInt(usage.CacheReadTokens), toInt(usage.CacheWriteTokens)
-		row.ReasoningTokens, row.TotalTokens = toInt(usage.ReasoningTokens), toInt(usage.TotalTokens)
-		// 此处只记录官方直连：promptTokenCount 包含缓存，candidatesTokenCount 不含思考。
-		if row.InputTokens != nil && row.CacheReadTokens != nil {
-			*row.InputTokens = max(0, *row.InputTokens-*row.CacheReadTokens)
-		}
-		// 与网关一致：空 usage 或仅有总量不计价，显式零分项仍是已知用量。
-		hasPricedUsage := usage.InputTokens != nil || usage.OutputTokens != nil ||
-			usage.CacheReadTokens != nil || usage.CacheWriteTokens != nil || usage.ReasoningTokens != nil
-		if snapshot := s.pricing.currentSnapshot(); snapshot != nil && hasPricedUsage {
-			value := func(p *int) int64 {
-				if p == nil {
-					return 0
-				}
-				return int64(*p)
-			}
-			estimate := snapshot.EstimateCostWithKeys(store.UsagePriceKeys(attempt.ModelID, row.IsOfficialPassthrough, nil),
-				value(row.InputTokens), value(row.OutputTokens), value(row.CacheReadTokens), value(row.CacheWriteTokens), value(row.ReasoningTokens))
-			meta["pricing_revision"], meta["pricing_matched"] = snapshot.Revision(), estimate.Matched
-			meta["cost_lower_bound"] = !complete || !estimate.Complete
-			if estimate.Matched {
-				meta["pricing_key"], meta["cost_usd"], meta["savings_usd"] = estimate.Key, estimate.CostUSD, estimate.SavingsUSD
-			}
-		}
-	}
+	applyAuxiliaryUsage(s, row, meta, &attempt, success)
 	encoded, _ := json.Marshal(meta)
 	metadata := string(encoded)
 	row.ExtraMetadataJSON = &metadata
 	var payload *model.ActivityPayload
-	if s.configStore != nil && s.configStore.Get().DeveloperMode {
+	if s.configStore != nil && s.configStore.ReadOnlySnapshot().DeveloperMode {
 		payload = &model.ActivityPayload{
 			LogID: row.ID, RequestBody: optimizeBodyExcerpt(attempt.RequestBody), ResponseBody: optimizeBodyExcerpt(attempt.ResponseBody),
 		}
@@ -253,4 +207,50 @@ func recordStudioAuxiliaryAttempt(
 		}
 	}
 	s.activityStore.Enqueue(row, payload)
+}
+
+func applyAuxiliaryUsage(
+	s *StudioService, row *model.ActivityLog, meta map[string]any,
+	attempt *auxiliary.AuxiliaryTextAttempt, success bool,
+) {
+	usage, complete := sse.ObserveResponseUsage(attempt.ResponseBody)
+	complete = complete && success
+	meta["usage_complete"] = complete
+	if usage == nil {
+		return
+	}
+	toInt := func(value *int64) *int {
+		if value == nil {
+			return nil
+		}
+		v := int(*value)
+		return &v
+	}
+	row.InputTokens, row.OutputTokens = toInt(usage.InputTokens), toInt(usage.OutputTokens)
+	row.CacheReadTokens, row.CacheWriteTokens = toInt(usage.CacheReadTokens), toInt(usage.CacheWriteTokens)
+	row.ReasoningTokens, row.TotalTokens = toInt(usage.ReasoningTokens), toInt(usage.TotalTokens)
+	// 此处只记录官方直连：promptTokenCount 包含缓存，candidatesTokenCount 不含思考。
+	if row.InputTokens != nil && row.CacheReadTokens != nil {
+		*row.InputTokens = max(0, *row.InputTokens-*row.CacheReadTokens)
+	}
+	// 与网关一致：空 usage 或仅有总量不计价，显式零分项仍是已知用量。
+	hasPricedUsage := usage.InputTokens != nil || usage.OutputTokens != nil ||
+		usage.CacheReadTokens != nil || usage.CacheWriteTokens != nil || usage.ReasoningTokens != nil
+	snapshot := s.pricing.currentSnapshot()
+	if snapshot == nil || !hasPricedUsage {
+		return
+	}
+	value := func(p *int) int64 {
+		if p == nil {
+			return 0
+		}
+		return int64(*p)
+	}
+	estimate := snapshot.EstimateCostWithKeys(store.UsagePriceKeys(attempt.ModelID, row.IsOfficialPassthrough, nil),
+		value(row.InputTokens), value(row.OutputTokens), value(row.CacheReadTokens), value(row.CacheWriteTokens), value(row.ReasoningTokens))
+	meta["pricing_revision"], meta["pricing_matched"] = snapshot.Revision(), estimate.Matched
+	meta["cost_lower_bound"] = !complete || !estimate.Complete
+	if estimate.Matched {
+		meta["pricing_key"], meta["cost_usd"], meta["savings_usd"] = estimate.Key, estimate.CostUSD, estimate.SavingsUSD
+	}
 }
