@@ -583,7 +583,7 @@ func TestListenerDiscoveryRequiresIPv4LoopbackCoverage(t *testing.T) {
 		return discoverListeningPorts(ctx, "darwin", pid, onlyIPv6)
 	}
 	requests := 0
-	h.httpClient = &http.Client{Transport: lsTestTransport(func(*http.Request) (*http.Response, error) {
+	h.httpClient = &http.Client{Transport: hostTestTransport(func(*http.Request) (*http.Response, error) {
 		requests++
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
 	})}

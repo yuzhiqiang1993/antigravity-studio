@@ -154,12 +154,6 @@ func TestEditorAloneCannotSupplyExtensionIdentity(t *testing.T) {
 	check("1.8.0")
 }
 
-type vcRoundTripFunc func(*http.Request) (*http.Response, error)
-
-func (fn vcRoundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
-	return fn(req)
-}
-
 func TestHostVersionCheckerTransportAndNotifyResolvedVersion(t *testing.T) {
 	var resolved []model.HostVersionInfo
 	checker := NewHostVersionChecker()
@@ -173,7 +167,7 @@ func TestHostVersionCheckerTransportAndNotifyResolvedVersion(t *testing.T) {
 	}
 
 	var transportHits int
-	checker.SetHTTPTransport(vcRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+	checker.SetHTTPTransport(hostTestTransport(func(req *http.Request) (*http.Response, error) {
 		transportHits++
 		if strings.Contains(req.UserAgent(), "AntigravityStudio") {
 			t.Errorf("version check leaked custom third-party UA: %q", req.UserAgent())

@@ -304,7 +304,7 @@ func TestSharedAgyNativeEvidenceAndCache(t *testing.T) {
 	h.scanProcesses = func(context.Context) ([]ProcessSnapshot, error) { return snapshots, nil }
 	finds := 0
 	h.findListeningPorts = func(context.Context, int) ([]int, error) { finds++; return []int{12345}, nil }
-	h.httpClient = &http.Client{Transport: lsTestTransport(func(*http.Request) (*http.Response, error) {
+	h.httpClient = &http.Client{Transport: hostTestTransport(func(*http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
 	})}
 	if n, err := h.BroadcastProxyURLForHost(context.Background(), 8321, model.HostTypeIDE); n != 1 || err != nil {
@@ -361,7 +361,7 @@ func TestSharedAgyDeliveryAndPortIsolation(t *testing.T) {
 	h.scanProcesses = func(context.Context) ([]ProcessSnapshot, error) { return snapshots, nil }
 	finds, deliveries := 0, 0
 	h.findListeningPorts = func(context.Context, int) ([]int, error) { finds++; return []int{12345}, nil }
-	h.httpClient = &http.Client{Transport: lsTestTransport(func(r *http.Request) (*http.Response, error) {
+	h.httpClient = &http.Client{Transport: hostTestTransport(func(r *http.Request) (*http.Response, error) {
 		if strings.HasSuffix(r.URL.Path, "/SetCloudCodeURL") {
 			deliveries++
 		}

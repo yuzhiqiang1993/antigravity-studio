@@ -171,7 +171,7 @@ func TestLSPlatformExecutableIdentityDelivery(t *testing.T) {
 	resolutions := 0
 	h.findListeningPorts = func(context.Context, int) ([]int, error) { resolutions++; return []int{50400}, nil }
 	deliveries := 0
-	h.httpClient = &http.Client{Transport: lsTestTransport(func(r *http.Request) (*http.Response, error) {
+	h.httpClient = &http.Client{Transport: hostTestTransport(func(r *http.Request) (*http.Response, error) {
 		if strings.HasSuffix(r.URL.Path, "/SetCloudCodeURL") {
 			deliveries++
 		}
@@ -230,7 +230,7 @@ func TestLSPlatformReadinessRetry(t *testing.T) {
 				}
 				return []int{10000 + pid}, nil
 			}
-			h.httpClient = &http.Client{Transport: lsTestTransport(func(*http.Request) (*http.Response, error) {
+			h.httpClient = &http.Client{Transport: hostTestTransport(func(*http.Request) (*http.Response, error) {
 				status := 200
 				if scenario == "heartbeat" && scans.Load() == 1 {
 					status = 503
@@ -278,7 +278,7 @@ func TestLSPlatformConfirmedDeliveryDoesNotRetryOrReprobeProtocol(t *testing.T) 
 		return []ProcessSnapshot{{PID: 11, CommandLine: `/opt/antigravity/resources/bin/language_server --csrf_token=fixture`}}, nil
 	}
 	h.findListeningPorts = func(context.Context, int) ([]int, error) { return []int{10011}, nil }
-	h.httpClient = &http.Client{Transport: lsTestTransport(func(r *http.Request) (*http.Response, error) {
+	h.httpClient = &http.Client{Transport: hostTestTransport(func(r *http.Request) (*http.Response, error) {
 		if strings.HasSuffix(r.URL.Path, "/SetCloudCodeURL") {
 			if r.URL.Scheme != "https" {
 				t.Error("delivery discarded the confirmed HTTPS protocol")
@@ -312,7 +312,7 @@ func TestLSPlatformProbeFailureRetainsCauseAndStopsOnTimeout(t *testing.T) {
 				return []ProcessSnapshot{{PID: 11, CommandLine: `/opt/antigravity/resources/bin/language_server --csrf_token=private-fixture-token`}}, nil
 			}
 			h.findListeningPorts = func(context.Context, int) ([]int, error) { return []int{10011}, nil }
-			h.httpClient = &http.Client{Timeout: 20 * time.Millisecond, Transport: lsTestTransport(func(r *http.Request) (*http.Response, error) {
+			h.httpClient = &http.Client{Timeout: 20 * time.Millisecond, Transport: hostTestTransport(func(r *http.Request) (*http.Response, error) {
 				if timeout {
 					<-r.Context().Done()
 					return nil, r.Context().Err()
@@ -383,7 +383,7 @@ func TestLSPlatformFailedDeliveryKeepsReceipts(t *testing.T) {
 						return nil, os.ErrPermission
 					}
 					var deliveries atomic.Int32
-					h.httpClient = &http.Client{Transport: lsTestTransport(func(r *http.Request) (*http.Response, error) {
+					h.httpClient = &http.Client{Transport: hostTestTransport(func(r *http.Request) (*http.Response, error) {
 						if strings.HasSuffix(r.URL.Path, "/SetCloudCodeURL") {
 							deliveries.Add(1)
 						}
@@ -410,10 +410,6 @@ func TestLSPlatformFailedDeliveryKeepsReceipts(t *testing.T) {
 	}
 }
 
-type lsTestTransport func(*http.Request) (*http.Response, error)
-
-func (f lsTestTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
-
 func TestLSPlatformBroadcastAndCacheIsolation(t *testing.T) {
 	h := NewConnectRPCHandler()
 	snapshots := []ProcessSnapshot{
@@ -428,7 +424,7 @@ func TestLSPlatformBroadcastAndCacheIsolation(t *testing.T) {
 	h.findListeningPorts = func(_ context.Context, pid int) ([]int, error) { resolutions.Add(1); return []int{10000 + pid}, nil }
 	var mu sync.Mutex
 	var deliveries []string
-	h.httpClient = &http.Client{Transport: lsTestTransport(func(r *http.Request) (*http.Response, error) {
+	h.httpClient = &http.Client{Transport: hostTestTransport(func(r *http.Request) (*http.Response, error) {
 		if err := r.Context().Err(); err != nil {
 			return nil, err
 		}
@@ -589,7 +585,7 @@ func TestLSPlatformEmailFailurePropagation(t *testing.T) {
 				cancel()
 			}
 			var requests int
-			client := &http.Client{Transport: lsTestTransport(func(r *http.Request) (*http.Response, error) {
+			client := &http.Client{Transport: hostTestTransport(func(r *http.Request) (*http.Response, error) {
 				requests++
 				if scenario == "transport" || scenario == "fallback" && r.URL.Port() == "10011" {
 					return nil, io.ErrUnexpectedEOF

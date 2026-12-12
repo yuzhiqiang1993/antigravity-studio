@@ -166,12 +166,6 @@ func TestDebugAccountAPIDoesNotWriteQuotaOrTier(t *testing.T) {
 	}
 }
 
-type accountDebugRoundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f accountDebugRoundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
-	return f(req)
-}
-
 func TestDebugAccountAPIRealRefreshDoesNotWriteQuotaOrTier(t *testing.T) {
 	isolateCloudCodeHosts(t, fixtureInstalledApp())
 	svc, paths := newAccountDebugTestService(t)
@@ -242,7 +236,7 @@ func TestDebugAccountAPIRealRefreshDoesNotWriteQuotaOrTier(t *testing.T) {
 	transport := client.Transport
 	// 仅改本测试实例的传输层，真实 refreshAccountToken/OAuth/持久化路径不替换；
 	// 任何非本地、非预期 OAuth 目的地都拒绝，不能访问真实上游。
-	client.Transport = accountDebugRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+	client.Transport = serviceRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		if req.URL.String() == auth.GoogleTokenURL {
 			clone := req.Clone(req.Context())
 			target := *req.URL

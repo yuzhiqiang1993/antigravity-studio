@@ -22,10 +22,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
-type catalogAccountTransport func(*http.Request) (*http.Response, error)
-
-func (f catalogAccountTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
-
 func TestOfficialCatalogAccountSelectionAndScopedClient(t *testing.T) {
 	isolateCloudCodeHosts(t)
 	paths := store.NewAppDataPaths(t.TempDir())
@@ -73,7 +69,7 @@ func TestOfficialCatalogAccountSelectionAndScopedClient(t *testing.T) {
 		t.Fatalf("selection: %v %v", a, err)
 	}
 	calls := 0
-	registry.GetAPIClient(a).Transport = catalogAccountTransport(func(r *http.Request) (*http.Response, error) {
+	registry.GetAPIClient(a).Transport = serviceRoundTripFunc(func(r *http.Request) (*http.Response, error) {
 		calls++
 		if r.Header.Get("Authorization") != "Bearer selected-token" {
 			t.Error("wrong account token")
@@ -195,7 +191,7 @@ func TestSelectedCatalogGatewayMatchesStudioModifiedCatalog(t *testing.T) {
 	for iter, body := range []string{raw, `{"response":` + raw + `}`} {
 		s.catalogProbe.Clear()
 		loadCalls, fetchCalls := 0, 0
-		registry.GetAPIClient(account).Transport = catalogAccountTransport(func(r *http.Request) (*http.Response, error) {
+		registry.GetAPIClient(account).Transport = serviceRoundTripFunc(func(r *http.Request) (*http.Response, error) {
 			if r.Header.Get("Authorization") != "Bearer a-token" {
 				t.Error("host B changed selected fetch identity")
 			}
@@ -353,7 +349,7 @@ func TestEnsureOfficialCatalogSingleFlightDiskFallbackAndHostReconcile(t *testin
 	}
 
 	var requests atomic.Int32
-	registry.GetAPIClient(&account).Transport = catalogAccountTransport(func(r *http.Request) (*http.Response, error) {
+	registry.GetAPIClient(&account).Transport = serviceRoundTripFunc(func(r *http.Request) (*http.Response, error) {
 		requests.Add(1)
 		body := `{"models":{"selected-model":{"displayName":"Selected"}}}`
 		if strings.HasSuffix(r.URL.Path, "loadCodeAssist") {

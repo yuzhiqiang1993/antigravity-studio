@@ -13,10 +13,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
-type projectTransport func(*http.Request) (*http.Response, error)
-
-func (f projectTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
-
 func projectResponse(project string) *http.Response {
 	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"cloudaicompanionProject":"` + project + `"}`))}
 }
@@ -28,7 +24,7 @@ func TestProjectQuerySharedResult(t *testing.T) {
 				release := make(chan struct{})
 				upstreamErr := errors.New("fixture transport failed")
 				calls := 0
-				client := &http.Client{Transport: projectTransport(func(r *http.Request) (*http.Response, error) {
+				client := &http.Client{Transport: networkTestTransport(func(r *http.Request) (*http.Response, error) {
 					calls++
 					select {
 					case <-r.Context().Done():
@@ -98,7 +94,7 @@ func TestProjectHTTPFailureIsNotTransport(t *testing.T) {
 		t.Run(http.StatusText(status), func(t *testing.T) {
 			client := &http.Client{
 				CheckRedirect: func(*http.Request, []*http.Request) error { return io.ErrUnexpectedEOF },
-				Transport: projectTransport(func(*http.Request) (*http.Response, error) {
+				Transport: networkTestTransport(func(*http.Request) (*http.Response, error) {
 					return &http.Response{StatusCode: status, Header: http.Header{"Location": {"/other"}}, Body: io.NopCloser(iotest.ErrReader(io.ErrUnexpectedEOF))}, nil
 				}),
 			}
@@ -119,7 +115,7 @@ func TestProjectQueryDoesNotReuseRetiredCredential(t *testing.T) {
 		stopOld := make(chan struct{})
 		upstreamCanceled := false
 		calls := 0
-		client := &http.Client{Transport: projectTransport(func(r *http.Request) (*http.Response, error) {
+		client := &http.Client{Transport: networkTestTransport(func(r *http.Request) (*http.Response, error) {
 			calls++
 			if r.Header.Get("Authorization") == "Bearer old" {
 				<-r.Context().Done()

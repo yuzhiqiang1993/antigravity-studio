@@ -28,6 +28,10 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/usage"
 )
 
+type serviceRoundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f serviceRoundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
 func isolateTestHostProcesses(manager *host.HostManager) {
 	manager.SetProcessScanner(func(ctx context.Context) ([]host.ProcessSnapshot, error) {
 		return nil, ctx.Err()

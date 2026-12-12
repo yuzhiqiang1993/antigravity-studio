@@ -32,12 +32,6 @@ func sessionAttemptFixture(accID, modelID string, status int, body string) auxil
 	}
 }
 
-type serviceRoundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f serviceRoundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
-	return f(req)
-}
-
 func TestQuotaServiceRefreshAllDisablesInferenceProbeAndCapsConcurrency(t *testing.T) {
 
 	var inFlight atomic.Int32

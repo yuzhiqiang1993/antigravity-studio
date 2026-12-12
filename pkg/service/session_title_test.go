@@ -27,12 +27,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
-type sessionTitleRoundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f sessionTitleRoundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
-	return f(req)
-}
-
 func newTestTitleCatalogProbe(t *testing.T, raw string) *catalog.Probe {
 	t.Helper()
 	probe := catalog.NewProbe()
@@ -98,7 +92,7 @@ func TestGenerateSessionTitlesPhysicalRootAndNoLocalFallback(t *testing.T) {
 	probe := newTestTitleCatalogProbe(t, `{"response":{"models":{"gemini-test":{"displayName":"Gemini Test"}},"commitMessageModelIds":["gemini-test"]}}`)
 	registry := network.NewRegistry()
 	calls, loads := 0, 0
-	registry.GetAPIClient(nil).Transport = sessionTitleRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+	registry.GetAPIClient(nil).Transport = serviceRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		if strings.Contains(req.URL.Path, "loadCodeAssist") {
 			loads++
 			return &http.Response{
@@ -287,7 +281,7 @@ func TestGenerateSessionTitlesRefresh(t *testing.T) {
 			probe := newTestTitleCatalogProbe(t, `{"response":{"models":{"gemini-test":{"displayName":"Gemini Test"}},"commitMessageModelIds":["gemini-test"]}}`)
 			registry := network.NewRegistry()
 			refreshCalls, titleCalls := 0, 0
-			registry.GetAPIClient(nil).Transport = sessionTitleRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+			registry.GetAPIClient(nil).Transport = serviceRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 				status, body := http.StatusOK, ""
 				switch {
 				case req.URL.String() == auth.GoogleTokenURL:
@@ -404,7 +398,7 @@ func TestGenerateSessionTitlesRejectsStaleRefresh(t *testing.T) {
 				latestProxy := &model.AccountProxyConfig{Enabled: true, Protocol: model.OutboundProxyProtocolHTTP, Host: "proxy.invalid", Port: 8123}
 				registry := network.NewRegistry()
 				latestClient := registry.GetAPIClient(&model.AccountInfo{ID: original.ID, ProxyConfig: latestProxy})
-				latestClient.Transport = sessionTitleRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+				latestClient.Transport = serviceRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 					if req.URL.Host != "daily-cloudcode-pa.googleapis.com" {
 						return nil, fmt.Errorf("unexpected latest-client request: %s", req.URL)
 					}
@@ -416,7 +410,7 @@ func TestGenerateSessionTitlesRejectsStaleRefresh(t *testing.T) {
 					body := "data: {\"response\":{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"{\\\"titles\\\":[\\\"排查代理超时原因\\\"]}\"}]}}]}}\n\ndata: [DONE]\n"
 					return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
 				})
-				registry.GetAPIClient(nil).Transport = sessionTitleRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+				registry.GetAPIClient(nil).Transport = serviceRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 					var body string
 					switch {
 					case req.URL.String() == auth.GoogleTokenURL:
@@ -625,7 +619,7 @@ func TestGenerateSessionTitlesBYOKWithoutGoogleToken(t *testing.T) {
 			if res := svc.FetchProviderModels(provider); res.ErrorMessage != "" {
 				t.Fatalf("FetchProviderModels failed: %s", res.ErrorMessage)
 			}
-			registry.GlobalAPIClient().Transport = sessionTitleRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+			registry.GlobalAPIClient().Transport = serviceRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 				status, body := http.StatusOK, ""
 				switch {
 				case req.URL.String() == auth.GoogleTokenURL:
@@ -803,7 +797,7 @@ func TestGenerateSessionTitlesUsesDefaultModelMultiAccountRetryAndColdStartError
 	var mu sync.Mutex
 	var returnRateLimit atomic.Bool
 	registry := network.NewRegistry()
-	registry.GetAPIClient(nil).Transport = sessionTitleRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+	registry.GetAPIClient(nil).Transport = serviceRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		if strings.Contains(req.URL.Path, "loadCodeAssist") {
 			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"cloudaicompanionProject":"test-project"}`)), Request: req}, nil
 		}
