@@ -1,22 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { TranslationContext } from '../../../i18n';
 import { useShallow } from 'zustand/react/shallow';
+import type { TranslationContext } from '../../../i18n';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { StudioApi } from '../../../ipc/bindings';
 import { notify } from '../../../stores/useNotificationStore';
 import { useConfigStore } from '../../../stores/useConfigStore';
 import {
-  DEFAULT_CANDIDATE_MIN_PERCENT,
-  DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS,
   modelTabFamilyKey,
   type AccountModelTab,
   type AccountPoolRelayConfig,
   type AccountPoolRelayStrategy,
 } from '../../../domain/quota/types';
 import type { SchedulingGroup } from '../../../domain/quota/modelCapabilities';
-import { accountPoolStrategyLabel, normalizeAccountPoolStrategy } from '../../../domain/quota/accountPoolStrategy';
+import { accountPoolStrategyLabel } from '../../../domain/quota/accountPoolStrategy';
 import {
   normalizeExcludedAccountIDs,
+  normalizeRelayConfig,
   relayCandidateSelectionState,
   resolveRelayPoolDisableReason,
 } from '../../../domain/quota/accountPoolRelayLogic';
@@ -60,7 +59,7 @@ function useRelayPersistence(
     if (!latest?.account_pool_relay_config || latest.config_revision == null) {
       throw new Error(t('accountsRelayConfigUnavailable'));
     }
-    return { config: latest.account_pool_relay_config as AccountPoolRelayConfig, revision: latest.config_revision };
+    return { config: normalizeRelayConfig(latest.account_pool_relay_config), revision: latest.config_revision };
   };
 
   const handleQuickRelaySave = (next: AccountPoolRelayConfig, successMessage?: string) =>
@@ -147,36 +146,17 @@ type UseRelayConfigActionsOptions = {
 
 function useRelaySettingsSnapshot(accounts: AccountInfo[]) {
   const configRevision = useConfigStore((state) => state.config?.config_revision ?? null);
-  const relayEnabled = useConfigStore((state) => state.config?.account_pool_relay_config?.enabled ?? true);
-  const relayStrategy = useConfigStore((state) =>
-    normalizeAccountPoolStrategy(state.config?.account_pool_relay_config?.strategy)
-  );
-  const candidateMinPercent = useConfigStore(
-    (state) => state.config?.account_pool_relay_config?.candidate_min_percent ?? DEFAULT_CANDIDATE_MIN_PERCENT
-  );
-  const rateLimitCooldownSeconds = useConfigStore(
-    (state) => state.config?.account_pool_relay_config?.rate_limit_cooldown_seconds || DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS
-  );
-  const excludedAccountIds = useConfigStore(
+  // 后端重发同一份配置时保持排除列表引用，避免重复请求候选预览。
+  const excludedIDs = useConfigStore(
     useShallow((state) => state.config?.account_pool_relay_config?.excluded_account_ids ?? [])
   );
-
-  const relayConfig = useMemo<AccountPoolRelayConfig>(() => ({
-    enabled: relayEnabled,
-    strategy: relayStrategy,
-    candidate_min_percent: candidateMinPercent,
-    rate_limit_cooldown_seconds: rateLimitCooldownSeconds,
-    excluded_account_ids: excludedAccountIds,
-  }), [
-    relayEnabled,
-    relayStrategy,
-    candidateMinPercent,
-    rateLimitCooldownSeconds,
-    excludedAccountIds,
-  ]);
+  const relayConfig = useConfigStore(useShallow((state) => ({
+    ...normalizeRelayConfig(state.config?.account_pool_relay_config),
+    excluded_account_ids: excludedIDs,
+  })));
   const excludedAccountSet = useMemo(
-    () => normalizeExcludedAccountIDs(excludedAccountIds, accounts),
-    [excludedAccountIds, accounts]
+    () => normalizeExcludedAccountIDs(relayConfig.excluded_account_ids, accounts),
+    [relayConfig.excluded_account_ids, accounts]
   );
 
   return { relayConfig, excludedAccountSet, configRevision };

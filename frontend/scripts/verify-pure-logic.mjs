@@ -1226,6 +1226,10 @@ async function main() {
       const alert = (root) => findElement(root.props.actions, (node) => node.props?.role === 'alert');
       let tree = renderDialog();
       check('relay default cooldown shared with backend', relayTypes.DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS, 60);
+      const previewHint = (tree) => findElement(tree, (node) =>
+        node.props?.children?.some((child) => child === 'relayDialogPreviewHint' || child === 'relayDialogPreviewDraftHint')
+      )?.props.children[0];
+      check('relay missing cooldown keeps saved preview', previewHint(tree), 'relayDialogPreviewHint');
       const threshold = findElement(tree, (node) => (node.type === 'StudioSelect' || node.type === 'select') && node.props.value === 5);
       if (threshold.type === 'StudioSelect') {
         threshold.props.onChange(15);
@@ -1233,6 +1237,7 @@ async function main() {
         threshold.props.onChange({ target: { value: '15' } });
       }
       tree = renderDialog();
+      check('relay edited threshold suspends saved preview', previewHint(tree), 'relayDialogPreviewDraftHint');
       const pendingDialog = saveButton(tree).props.onClick();
       tree.props.onDismiss(); // 同一 tick，ref 必须已阻止关闭和重复提交。
       cancelButton(tree).props.onClick();

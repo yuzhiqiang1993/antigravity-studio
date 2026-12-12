@@ -1,13 +1,7 @@
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../../types';
 import type { SchedulingGroup } from '../../../../domain/quota/modelCapabilities';
-import {
-  DEFAULT_CANDIDATE_MIN_PERCENT,
-  DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS,
-  type AccountPoolRelayConfig,
-  type AccountPoolRelayStrategy,
-} from '../../../../domain/quota/types';
-import { normalizeExcludedAccountIDs } from '../../../../domain/quota/accountPoolRelayLogic';
-import { normalizeAccountPoolStrategy } from '../../../../domain/quota/accountPoolStrategy';
+import type { AccountPoolRelayConfig, AccountPoolRelayStrategy } from '../../../../domain/quota/types';
+import { normalizeExcludedAccountIDs, normalizeRelayConfig } from '../../../../domain/quota/accountPoolRelayLogic';
 
 export interface AccountPoolRelayConfigDialogProps {
   open: boolean;
@@ -27,8 +21,6 @@ export interface AccountPoolRelayConfigDialogProps {
   onSave: (config: AccountPoolRelayConfig, expectedRevision: number) => Promise<void | boolean>;
   isDark: boolean;
 }
-
-export { normalizeExcludedAccountIDs as normalizeExcludedIDs };
 
 export interface RelayDialogDraftState {
   baseRevision: number | null;
@@ -58,13 +50,14 @@ export function createInitialRelayDialogDraft(
   revision: number | null,
   accounts: AccountInfo[],
 ): RelayDialogDraftState {
+  const saved = normalizeRelayConfig(config);
   return {
     baseRevision: revision,
-    enabled: config.enabled ?? true,
-    strategy: normalizeAccountPoolStrategy(config.strategy),
-    candidateMinPercent: config.candidate_min_percent ?? DEFAULT_CANDIDATE_MIN_PERCENT,
-    cooldownSeconds: config.rate_limit_cooldown_seconds || DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS,
-    excludedIDs: normalizeExcludedAccountIDs(config.excluded_account_ids, accounts),
+    enabled: saved.enabled,
+    strategy: saved.strategy,
+    candidateMinPercent: saved.candidate_min_percent,
+    cooldownSeconds: saved.rate_limit_cooldown_seconds,
+    excludedIDs: normalizeExcludedAccountIDs(saved.excluded_account_ids, accounts),
     saveError: '',
   };
 }
@@ -92,11 +85,12 @@ export function relayDialogDraftReducer(
 export function relayPreviewMatchesDraft(
   draft: RelayDialogDraftState, config: AccountPoolRelayConfig, revision: number | null, accounts: AccountInfo[],
 ) {
-  const saved = normalizeExcludedAccountIDs(config.excluded_account_ids, accounts);
-  return draft.baseRevision !== null && draft.baseRevision === revision &&
-    draft.enabled === config.enabled &&
-    draft.strategy === normalizeAccountPoolStrategy(config.strategy) &&
-    draft.candidateMinPercent === config.candidate_min_percent &&
-    draft.cooldownSeconds === config.rate_limit_cooldown_seconds && draft.excludedIDs.size === saved.size &&
-    [...draft.excludedIDs].every((id) => saved.has(id));
+  if (draft.baseRevision === null || draft.baseRevision !== revision) return false;
+  const saved = createInitialRelayDialogDraft(config, revision, accounts);
+  return draft.enabled === saved.enabled &&
+    draft.strategy === saved.strategy &&
+    draft.candidateMinPercent === saved.candidateMinPercent &&
+    draft.cooldownSeconds === saved.cooldownSeconds &&
+    draft.excludedIDs.size === saved.excludedIDs.size &&
+    [...draft.excludedIDs].every((id) => saved.excludedIDs.has(id));
 }

@@ -8,13 +8,7 @@ import { RelaySaveActions } from './relayConfig/RelaySaveActions';
 import { RelayWorkspaceHeader } from './relayConfig/RelayWorkspaceHeader';
 import { useRelayCandidates } from './relayConfig/useRelayCandidates';
 import { useRelayDraft, useRelayDraftSave } from './relayConfig/useRelayDraft';
-import {
-  normalizeExcludedIDs,
-  type AccountPoolRelayConfigDialogProps,
-} from './relayConfig/relayDraft';
-
-export { STRATEGY_DETAILS, COOLDOWNS } from './RelayStrategySidebar';
-export { normalizeExcludedIDs, type AccountPoolRelayConfigDialogProps };
+import type { AccountPoolRelayConfigDialogProps } from './relayConfig/relayDraft';
 
 export function AccountPoolRelayConfigDialog(props: AccountPoolRelayConfigDialogProps) {
   const { t } = useTranslation();

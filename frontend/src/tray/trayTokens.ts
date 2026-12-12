@@ -1,21 +1,11 @@
 import type React from 'react';
-import type { AccountPoolRelayConfig } from '../types/ipc';
 import { translateMessage } from '../i18n/lookup';
 import type { I18nKey } from '../i18n/types';
 import {
-  DEFAULT_ACCOUNT_POOL_STRATEGY,
   accountPoolStrategyLabel,
   normalizeAccountPoolStrategy,
   type AccountPoolRelayStrategy,
 } from '../domain/quota/accountPoolStrategy';
-
-export const DEFAULT_RELAY_CONFIG: AccountPoolRelayConfig = {
-  enabled: true,
-  strategy: DEFAULT_ACCOUNT_POOL_STRATEGY,
-  excluded_account_ids: [],
-  candidate_min_percent: 5,
-  rate_limit_cooldown_seconds: 60,
-};
 
 export type TrayMainTab = 'dispatch' | 'usage';
 export type TrayTimeRange = 'today' | '7d' | '30d';
