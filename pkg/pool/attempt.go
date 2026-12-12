@@ -226,7 +226,9 @@ func (p *AccountPool) BeginRelayAttempt(accountID, modelID string, reservation .
 // SetRetryAfter 记录上游返回的显式短时限流退避时长，供 rate_limited 场景细粒度控制冷却窗口。
 func (a *RelayAttempt) SetRetryAfter(d time.Duration) {
 	if a != nil && d > 0 {
+		a.mu.Lock()
 		a.retryAfter = d
+		a.mu.Unlock()
 	}
 }
 
@@ -294,6 +296,7 @@ func (a *RelayAttempt) Complete(result *model.RelayResult) {
 		gen := a.breakerGeneration
 		skipBreaker := a.skipBreakerFailure
 		softStart := a.softBypassStart
+		retryAfter := a.retryAfter
 		a.mu.Unlock()
 
 		if result.StatusCode == model.StatusClientClosedRequest || IsNonAccountFailureKind(result.FailureKind) || result.FailureKind == model.RelayFailureInsufficientScope {
@@ -333,8 +336,8 @@ func (a *RelayAttempt) Complete(result *model.RelayResult) {
 			} else {
 				// 短时限流（rate_limited 或未明示的 RESOURCE_EXHAUSTED/429）仅标记模型族短冷却，不写入配额版本锁。
 				cooldown := a.transientCooldown
-				if result.FailureKind == model.RelayFailureRateLimited && a.retryAfter > 0 {
-					cooldown = min(a.retryAfter, 5*time.Minute)
+				if result.FailureKind == model.RelayFailureRateLimited && retryAfter > 0 {
+					cooldown = min(retryAfter, 5*time.Minute)
 				}
 				p.cooldownTracker.MarkCooldown(a.accountID, cooldown, a.group)
 			}
