@@ -11,14 +11,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
-// NotifyActivityLogged 在网关完成并落盘一条活动日志后由应用组合根调用，异步触发 CDP HUD 指标推送（不暴露为 MyGo RPC）。
-func NotifyActivityLogged(s *Deps, record *model.ActivityLog) {
-	if s == nil {
-		return
-	}
-	notifyActivityLogged(s, record)
-}
-
 func StartPushWorker(s *Deps, ctx context.Context) {
 	s.HUD.EnsureChannels()
 	ch := s.HUD.pushCh
@@ -28,37 +20,8 @@ func StartPushWorker(s *Deps, ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case firstID := <-ch:
-				queuedIDs := make([]string, 0, 4)
-				seenIDs := make(map[string]struct{}, 4)
-				hasRefreshSignal := false
-				recordQueued := func(raw string) {
-					clean, ok := NormalizeConversationID(raw)
-					if !ok || clean == "" {
-						hasRefreshSignal = true
-						return
-					}
-					if _, dup := seenIDs[clean]; !dup {
-						seenIDs[clean] = struct{}{}
-						queuedIDs = append(queuedIDs, clean)
-					}
-				}
-				recordQueued(firstID)
-			drainLoop:
-				for {
-					select {
-					case nextID := <-ch:
-						recordQueued(nextID)
-					default:
-						break drainLoop
-					}
-				}
+				queuedIDs, hasRefreshSignal := drainHUDPushQueue(ch, firstID)
 				if ctx.Err() != nil || s.CDPManager == nil || !s.CDPManager.HasActiveTargets() {
-					continue
-				}
-				if len(queuedIDs) == 0 {
-					if hasRefreshSignal {
-						broadcastHUDRefreshSignal(s)
-					}
 					continue
 				}
 				for _, convID := range queuedIDs {
@@ -88,6 +51,31 @@ func StartPushWorker(s *Deps, ctx context.Context) {
 	})
 }
 
+func drainHUDPushQueue(ch <-chan string, firstID string) (queuedIDs []string, hasRefreshSignal bool) {
+	queuedIDs = make([]string, 0, 4)
+	seenIDs := make(map[string]struct{}, 4)
+	recordQueued := func(raw string) {
+		clean, ok := NormalizeConversationID(raw)
+		if !ok || clean == "" {
+			hasRefreshSignal = true
+			return
+		}
+		if _, dup := seenIDs[clean]; !dup {
+			seenIDs[clean] = struct{}{}
+			queuedIDs = append(queuedIDs, clean)
+		}
+	}
+	recordQueued(firstID)
+	for {
+		select {
+		case nextID := <-ch:
+			recordQueued(nextID)
+		default:
+			return queuedIDs, hasRefreshSignal
+		}
+	}
+}
+
 func broadcastHUDRefreshSignal(s *Deps) {
 	refreshPayload, err := json.Marshal(&model.ComposerHUDMetrics{
 		Language:       CurrentLanguage(s.ConfigStore),
@@ -101,7 +89,8 @@ func broadcastHUDRefreshSignal(s *Deps) {
 	}
 }
 
-func notifyActivityLogged(s *Deps, record *model.ActivityLog) {
+// NotifyActivityLogged 在网关完成并落盘一条活动日志后由应用组合根调用，异步触发 CDP HUD 指标推送（不暴露为 MyGo RPC）。
+func NotifyActivityLogged(s *Deps, record *model.ActivityLog) {
 	if s == nil || record == nil {
 		return
 	}
@@ -137,7 +126,10 @@ func notifyActivityLogged(s *Deps, record *model.ActivityLog) {
 	s.HUD.EnqueuePush(s.CDPManager, convID)
 }
 
-type hudInFlightPushState struct {
+const hudProgressPushInterval = 110 * time.Millisecond
+
+// 路由、动作或上下文变化必须立即推送，计量增量单独节流。
+type hudInFlightDetails struct {
 	reqID              string
 	phase              model.SessionFlowPhase
 	actionKind         string
@@ -152,19 +144,67 @@ type hudInFlightPushState struct {
 	decisionReasonCode model.SelectionReasonCode
 	decisionReason     string
 	quotaBadge         string
-	ttftMs             int64
 	ctxTokens          int64
-	tokenCount         int64
-	tpsDeci            int64
-	subagentSig        string
-	subagentTokens     int64
-	subagentTpsDeci    int64
-	pushedAt           time.Time
+}
+
+type hudInFlightPushState struct {
+	hudInFlightDetails
+	ttftMs          int64
+	tokenCount      int64
+	tpsDeci         int64
+	subagentSig     string
+	subagentTokens  int64
+	subagentTpsDeci int64
+	pushedAt        time.Time
 }
 
 type hudGroupedInFlightSession struct {
 	parent   *model.ActiveSessionNodeState
 	children []*model.ActiveSessionNodeState
+}
+
+func (g *hudGroupedInFlightSession) pushState(now time.Time) hudInFlightPushState {
+	state := hudInFlightPushState{pushedAt: now}
+	state.subagentSig, state.subagentTokens, state.subagentTpsDeci = buildHUDInFlightSubagentDigest(g.children)
+	if sess := g.parent; sess != nil {
+		state.hudInFlightDetails = hudInFlightDetails{
+			reqID:              sess.RequestID,
+			phase:              sess.FlowPhase,
+			actionKind:         sess.ActionKind,
+			actionLabel:        sess.ActionLabel,
+			bgTaskCount:        sess.BackgroundTaskCount,
+			toolCallName:       sess.ToolCallName,
+			actionTarget:       sess.ActionTarget,
+			routingStrategy:    sess.RoutingStrategy,
+			accountID:          sess.AccountID,
+			accountEmail:       sess.AccountEmail,
+			upstreamModelID:    sess.UpstreamModelID,
+			decisionReasonCode: sess.DecisionReasonCode,
+			decisionReason:     sess.DecisionReason,
+			quotaBadge:         sess.QuotaBadgeText,
+			ctxTokens:          sess.ContextTokens,
+		}
+		state.ttftMs = sess.TimeToFirstTokenMs
+		state.tokenCount = sess.TokenCount
+		state.tpsDeci = int64(math.Round(sess.TokensPerSecond * 10))
+	}
+	return state
+}
+
+func (next *hudInFlightPushState) shouldPush(prev *hudInFlightPushState, hasParent bool) bool {
+	if prev.subagentSig != next.subagentSig {
+		return true
+	}
+	progress := prev.subagentTokens != next.subagentTokens || prev.subagentTpsDeci != next.subagentTpsDeci
+	if hasParent {
+		if prev.hudInFlightDetails != next.hudInFlightDetails || (prev.ttftMs == 0 && next.ttftMs > 0) {
+			return true
+		}
+		progress = progress || prev.tokenCount != next.tokenCount || prev.tpsDeci != next.tpsDeci
+	} else if prev.reqID != "" {
+		return true
+	}
+	return progress && next.pushedAt.Sub(prev.pushedAt) >= hudProgressPushInterval
 }
 
 func NotifyInFlightHUD(s *Deps, sessions []model.ActiveSessionNodeState) {
@@ -180,66 +220,9 @@ func NotifyInFlightHUD(s *Deps, sessions []model.ActiveSessionNodeState) {
 		s.HUD.inFlightCache = make(map[string]hudInFlightPushState)
 	}
 	for convID, g := range grouped {
-		subSig, subTok, subTpsDeci := buildHUDInFlightSubagentDigest(g.children)
+		nextState := g.pushState(now)
 		prev, existed := s.HUD.inFlightCache[convID]
-
-		nextState := hudInFlightPushState{
-			subagentSig:     subSig,
-			subagentTokens:  subTok,
-			subagentTpsDeci: subTpsDeci,
-			pushedAt:        now,
-		}
-		immediate := !existed || prev.subagentSig != subSig
-		throttledDelta := (prev.subagentTokens != subTok || prev.subagentTpsDeci != subTpsDeci) &&
-			now.Sub(prev.pushedAt) >= 110*time.Millisecond
-
-		if sess := g.parent; sess != nil {
-			tpsDeci := int64(math.Round(sess.TokensPerSecond * 10))
-			if prev.reqID != sess.RequestID ||
-				prev.phase != sess.FlowPhase ||
-				prev.actionKind != sess.ActionKind ||
-				prev.actionLabel != sess.ActionLabel ||
-				prev.bgTaskCount != sess.BackgroundTaskCount ||
-				prev.toolCallName != sess.ToolCallName ||
-				prev.actionTarget != sess.ActionTarget ||
-				prev.routingStrategy != sess.RoutingStrategy ||
-				prev.accountID != sess.AccountID ||
-				prev.accountEmail != sess.AccountEmail ||
-				prev.upstreamModelID != sess.UpstreamModelID ||
-				prev.decisionReasonCode != sess.DecisionReasonCode ||
-				prev.decisionReason != sess.DecisionReason ||
-				prev.quotaBadge != sess.QuotaBadgeText ||
-				(prev.ttftMs == 0 && sess.TimeToFirstTokenMs > 0) ||
-				prev.ctxTokens != sess.ContextTokens {
-				immediate = true
-			}
-			if (prev.tokenCount != sess.TokenCount || prev.tpsDeci != tpsDeci) &&
-				now.Sub(prev.pushedAt) >= 110*time.Millisecond {
-				throttledDelta = true
-			}
-			nextState.reqID = sess.RequestID
-			nextState.phase = sess.FlowPhase
-			nextState.actionKind = sess.ActionKind
-			nextState.actionLabel = sess.ActionLabel
-			nextState.bgTaskCount = sess.BackgroundTaskCount
-			nextState.toolCallName = sess.ToolCallName
-			nextState.actionTarget = sess.ActionTarget
-			nextState.routingStrategy = sess.RoutingStrategy
-			nextState.accountID = sess.AccountID
-			nextState.accountEmail = sess.AccountEmail
-			nextState.upstreamModelID = sess.UpstreamModelID
-			nextState.decisionReasonCode = sess.DecisionReasonCode
-			nextState.decisionReason = sess.DecisionReason
-			nextState.quotaBadge = sess.QuotaBadgeText
-			nextState.ttftMs = sess.TimeToFirstTokenMs
-			nextState.ctxTokens = sess.ContextTokens
-			nextState.tokenCount = sess.TokenCount
-			nextState.tpsDeci = tpsDeci
-		} else if prev.reqID != "" {
-			immediate = true
-		}
-
-		if !immediate && !throttledDelta {
+		if existed && !nextState.shouldPush(&prev, g.parent != nil) {
 			continue
 		}
 		s.HUD.inFlightCache[convID] = nextState
