@@ -52,19 +52,20 @@ export function classifyAgentAction(toolCallName?: string | null): AgentActionTy
 
 /** 解析压缩状态字符串（1:1 对齐 ContextCompressionState.fromString）。 */
 export function parseCompressionState(value?: string | null): ContextCompressionState {
-  if (!value || value.trim() === '') return 'none';
-  const lookup: Record<string, ContextCompressionState> = {
-    none: 'none',
-    compressed: 'compressed',
-    compression_task: 'compression_task',
-    prompt_optimize: 'prompt_optimize',
-    title_generation: 'title_generation',
-    chapter_title: 'chapter_title',
-    agent_monitoring: 'agent_monitoring',
-    terminal_classifier: 'terminal_classifier',
-    web_search: 'web_search',
-  };
-  return lookup[value.trim().toLowerCase()] ?? 'none';
+  const state = value?.trim().toLowerCase();
+  switch (state) {
+    case 'compressed':
+    case 'compression_task':
+    case 'prompt_optimize':
+    case 'title_generation':
+    case 'chapter_title':
+    case 'agent_monitoring':
+    case 'terminal_classifier':
+    case 'web_search':
+      return state;
+    default:
+      return 'none';
+  }
 }
 
 /** 获取筛选器与活跃筛选条共用的任务/上下文状态展示名。 */
@@ -273,44 +274,10 @@ export function resolveEndpointVisualCategory(log: {
   extra_metadata_json?: string | null;
 }): ActivityEndpointVisualCategory {
   const state = parseCompressionState(log.compression_state);
-  switch (state) {
-    case 'agent_monitoring':
-      return 'agent_monitoring';
-    case 'compression_task':
-      return 'compression_task';
-    case 'prompt_optimize':
-      return 'prompt_optimize';
-    case 'title_generation':
-      return 'title_generation';
-    case 'chapter_title':
-      return 'chapter_title';
-    case 'terminal_classifier':
-      return 'terminal_classifier';
-    case 'web_search':
-      return 'web_search';
-    default:
-      break;
-  }
+  if (state !== 'none' && state !== 'compressed') return state;
 
   const action = classifyAgentAction(log.tool_call_name);
-  switch (action) {
-    case 'code_search':
-      return 'code_search';
-    case 'file_read':
-      return 'file_read';
-    case 'code_edit':
-      return 'code_edit';
-    case 'command_exec':
-      return 'command_exec';
-    case 'web_search':
-      return 'web_search';
-    case 'subagent':
-      return 'subagent';
-    case 'custom_tool':
-      return 'custom_tool';
-    default:
-      break;
-  }
+  if (action !== 'chat_response') return action;
 
   if (isTabAutocompleteModel(log.model_id, log.extra_metadata_json)) {
     return 'code_edit';
