@@ -35,10 +35,13 @@ function resolveRuntimePlatform(): Promise<string | undefined> {
   if (!platformRequest) {
     platformRequest = StudioApi.getAppInfo()
       .then((info) => {
-        cachedRuntimePlatform = info?.platform || undefined;
+        cachedRuntimePlatform = info?.platform?.trim() || undefined;
         return cachedRuntimePlatform;
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => {
+        platformRequest = null;
+      });
   }
   return platformRequest;
 }
