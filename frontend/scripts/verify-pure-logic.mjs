@@ -536,6 +536,12 @@ async function main() {
   check('ep clean path', ep.cleanEndpointDisplayPath('/v1internal/abc:streamGenerateContent'), 'streamGenerateContent');
   check('ep cs task', ep.parseCompressionState('compression_task'), 'compression_task');
   check('ep cs unknown', ep.parseCompressionState('bogus'), 'none');
+  for (const key of ['constructor', '__proto__']) {
+    const log = { compression_state: key, tool_call_name: key };
+    check(`ep unknown state ${key}`, ep.parseCompressionState(key), 'none');
+    check(`ep unknown tool ${key}`, ep.resolveEndpointVisualCategory(log), 'custom_tool');
+    check(`ep unknown label ${key}`, ep.resolveEndpointPhaseLabel(log, true), 'Tool Call');
+  }
   check('ep phase compression', ep.resolveEndpointPhaseLabel({ path: '/x', compression_state: 'compression_task' }), '上下文压缩');
   check('ep phase tool edit', ep.resolveEndpointPhaseLabel({ path: '/x', tool_call_name: 'replace_file_content' }), '编辑文件');
   check('ep phase tool edit_file', ep.resolveEndpointPhaseLabel({ path: '/x', tool_call_name: 'edit_file' }), '编辑文件');

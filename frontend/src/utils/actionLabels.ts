@@ -130,8 +130,7 @@ export const FLOW_PHASE_LABELS: Record<string, { zh: string; en: string }> = {
 export function resolveToolActionSpec(toolCallName?: string | null): ActionLabelSpec {
   const clean = (toolCallName ?? '').trim().toLowerCase();
   if (!clean) return CHAT_RESPONSE_SPEC;
-  const matched = TOOL_ACTION_SPECS[clean];
-  if (matched) return matched;
+  if (Object.prototype.hasOwnProperty.call(TOOL_ACTION_SPECS, clean)) return TOOL_ACTION_SPECS[clean];
   if (
     clean.startsWith('browser_') ||
     clean.includes('playwright') ||
@@ -160,8 +159,9 @@ export function resolveAuxiliaryActionLabel(
   if (clean === 'agent_monitoring' && isSecondReview) {
     return isEnglish ? AUXILIARY_ACTION_LABELS.agent_review.en : AUXILIARY_ACTION_LABELS.agent_review.zh;
   }
+  if (!Object.prototype.hasOwnProperty.call(AUXILIARY_ACTION_LABELS, clean)) return null;
   const hit = AUXILIARY_ACTION_LABELS[clean];
-  return hit ? (isEnglish ? hit.en : hit.zh) : null;
+  return isEnglish ? hit.en : hit.zh;
 }
 
 /** 统一解析在途会话 / 卡片 / 播报 / 托盘的实时动作标签（1:1 对齐 pkg/model/action_label.go）。 */
