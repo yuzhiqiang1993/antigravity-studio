@@ -1,13 +1,10 @@
 package hud
 
 import (
-	"context"
 	"fmt"
 	"os"
-	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
@@ -235,72 +232,4 @@ func buildLocalBackgroundTopologyNode(
 		elapsedSec:      int(max(0, nowMs-summary.EarliestStartedAtMs) / 1000),
 		requestID:       fmt.Sprintf("local_bg_%s", cand.convID),
 	})
-}
-
-func mergeNotFullyIdleCandidates(
-	s *Deps,
-	base []localSessionCandidate,
-	summaryStates map[string]session.SummaryDBConversationState,
-) []localSessionCandidate {
-	if s == nil || s.ActivityStore == nil || len(summaryStates) == 0 {
-		return base
-	}
-	inBase := make(map[string]bool, len(base))
-	for i := range base {
-		inBase[base[i].convID] = true
-	}
-	var missing []string
-	for cid, row := range summaryStates {
-		if row.Killed || !row.NotFullyIdle {
-			continue
-		}
-		norm, ok := NormalizeConversationID(cid)
-		if !ok || norm == "" || inBase[norm] {
-			continue
-		}
-		missing = append(missing, norm)
-	}
-	if len(missing) == 0 {
-		return base
-	}
-	sort.Strings(missing)
-	summaryKey := strings.Join(missing, ",")
-	currentVer := s.ActivityStore.Version()
-
-	s.HUD.localStepMu.Lock()
-	c := &s.HUD.localStepCache
-	if c.extraSummaryKey == summaryKey && c.extraActivityVer == currentVer {
-		extra := append([]localSessionCandidate(nil), c.extraCandidates...)
-		s.HUD.localStepMu.Unlock()
-		if len(extra) == 0 {
-			return base
-		}
-		return append(append([]localSessionCandidate(nil), base...), extra...)
-	}
-	s.HUD.localStepMu.Unlock()
-
-	ctx, cancel := context.WithTimeout(s.operationContext(), 200*time.Millisecond)
-	rows, err := s.ActivityStore.ListLatestLocalStepCandidatesBySessions(ctx, missing)
-	cancel()
-	if err != nil {
-		return base
-	}
-
-	extra := make([]localSessionCandidate, 0, len(rows))
-	for _, row := range rows {
-		if _, cand, ok := localCandidateFromActivityRow(row); ok {
-			extra = append(extra, cand)
-		}
-	}
-
-	s.HUD.localStepMu.Lock()
-	s.HUD.localStepCache.extraActivityVer = currentVer
-	s.HUD.localStepCache.extraSummaryKey = summaryKey
-	s.HUD.localStepCache.extraCandidates = extra
-	s.HUD.localStepMu.Unlock()
-
-	if len(extra) == 0 {
-		return base
-	}
-	return append(append([]localSessionCandidate(nil), base...), extra...)
 }
