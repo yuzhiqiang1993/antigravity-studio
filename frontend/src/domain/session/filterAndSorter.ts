@@ -433,7 +433,6 @@ export function toggleGroupExpanded(state: SessionUiState, groupKey: string): Se
   return {
     ...state,
     collapsedGroupKeys: updated,
-    expandedGroupKeys: new Set(newGroups.filter((g) => g.isExpanded).map((g) => g.groupKey)),
     groups: newGroups,
   };
 }
@@ -456,7 +455,6 @@ export function toggleAllGroupsExpanded(state: SessionUiState): SessionUiState {
   return {
     ...state,
     collapsedGroupKeys: newCollapsed,
-    expandedGroupKeys: new Set(newGroups.filter((g) => g.isExpanded).map((g) => g.groupKey)),
     groups: newGroups,
   };
 }

@@ -93,7 +93,6 @@ export const SessionScreen: React.FC = () => {
           state={uiState}
           sourceDetectionIncomplete={sourceDetectionIncomplete}
           sessionsError={sessionsError}
-          countBadge={countBadge}
           workspaceSessionCounts={workspaceSessionCounts}
           isRefreshing={isRefreshing}
           onFilterChange={handleFilterChange}

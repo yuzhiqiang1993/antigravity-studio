@@ -19,7 +19,6 @@ interface SessionMasterListProps {
   state: SessionUiState;
   sourceDetectionIncomplete: boolean;
   sessionsError: string | null;
-  countBadge: string;
   workspaceSessionCounts?: Record<string, number>;
   isRefreshing: boolean;
   onFilterChange: (filter: SessionFilter) => void;
