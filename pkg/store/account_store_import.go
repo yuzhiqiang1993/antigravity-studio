@@ -77,7 +77,7 @@ func (s *AccountStore) saveAccountWithMode(acc model.AccountInfo, authentication
 	defer s.accountWriteMu.Unlock()
 
 	s.mu.RLock()
-	oldAccounts := snapshotAccountList(s.accounts)
+	oldAccounts := s.accounts
 	oldActive := s.activeAccountID
 	customTags := append([]string{}, s.customTags...)
 	oldSuppressed := slices.Clone(s.suppressedHostSyncEmails)
@@ -93,9 +93,8 @@ func (s *AccountStore) saveAccountWithMode(acc model.AccountInfo, authentication
 	}
 	s.mu.RUnlock()
 
-	accounts := snapshotAccountList(oldAccounts)
 	email := strings.TrimSpace(acc.Profile.Email)
-	existingIndex, err := prepareImportedAccount(accounts, &acc)
+	existingIndex, err := prepareImportedAccount(oldAccounts, &acc)
 	if err != nil {
 		return false, err
 	}
@@ -103,49 +102,18 @@ func (s *AccountStore) saveAccountWithMode(acc model.AccountInfo, authentication
 		return false, nil
 	}
 
-	if existingIndex >= 0 {
-		existing := accounts[existingIndex]
-
-		if authenticationImport {
-			merged := mergeImportedAccount(existing, acc)
-
-			if msg, ok := suspendedByID[existing.ID]; ok && respectHostSyncSuppression {
-				merged.Status = model.AccountStatusError
-				copied := msg
-				merged.LastErrorMessage = &copied
-			}
-			accounts[existingIndex] = merged
-		} else {
-
-			accounts[existingIndex] = acc
+	if authenticationImport && existingIndex >= 0 {
+		acc = mergeImportedAccount(oldAccounts[existingIndex], acc)
+		if msg, ok := suspendedByID[acc.ID]; ok {
+			acc.Status = model.AccountStatusError
+			acc.LastErrorMessage = &msg
 		}
-	} else {
-		accounts = append(accounts, acc)
 	}
 
+	accounts, nextActiveID := applyImportedAccount(oldAccounts, oldActive, existingIndex, acc)
 	nextSuppressed := oldSuppressed
 	if !respectHostSyncSuppression {
 		nextSuppressed = removeSuppressedEmails(oldSuppressed, email)
-	}
-
-	nextActiveID := oldActive
-	makeActive := acc.IsActive || (existingIndex >= 0 && accounts[existingIndex].IsActive) ||
-		(oldActive == "" && (existingIndex < 0 || len(accounts) == 1))
-	if makeActive {
-		activeID := accounts[len(accounts)-1].ID
-		if existingIndex >= 0 {
-			activeID = accounts[existingIndex].ID
-		}
-		for i := range accounts {
-			accounts[i].IsActive = accounts[i].ID == activeID
-		}
-		nextActiveID = activeID
-	} else {
-		for i := range accounts {
-			if accounts[i].ID != oldActive {
-				accounts[i].IsActive = false
-			}
-		}
 	}
 
 	// 认证导入可能由宿主周期性触发；仅在状态未变且账号文件仍为普通文件时跳过落盘。
@@ -162,6 +130,28 @@ func (s *AccountStore) saveAccountWithMode(acc model.AccountInfo, authentication
 		return false, err
 	}
 	return true, nil
+}
+
+// 只替换整条记录和 IsActive，嵌套字段沿用只读快照，落盘发布前再深拷贝。
+func applyImportedAccount(old []model.AccountInfo, activeID string, index int, acc model.AccountInfo) ([]model.AccountInfo, string) {
+	accounts := slices.Clone(old)
+	if index < 0 {
+		accounts = append(accounts, acc)
+	} else {
+		accounts[index] = acc
+	}
+	activate := acc.IsActive || (activeID == "" && (index < 0 || len(accounts) == 1))
+	if activate {
+		activeID = acc.ID
+	}
+	for i := range accounts {
+		if accounts[i].ID != activeID {
+			accounts[i].IsActive = false
+		} else if activate {
+			accounts[i].IsActive = true
+		}
+	}
+	return accounts, activeID
 }
 
 // mergeImportedAccount 将新导入的认证结果合并到已有账号。
