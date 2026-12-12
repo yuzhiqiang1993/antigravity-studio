@@ -7,7 +7,7 @@ import { StudioDateRangePicker } from '../../components/ui/StudioDateRangePicker
 import { TopModelsBreakdownCard } from './components/TopModelsBreakdownCard';
 import { ModelPricingOverrideDialog } from '../../components/shared/ModelPricingOverrideDialog';
 import type { ModelPricingTarget } from '../../domain/usage/pricingOverrideUtils';
-import type { UsageStats, DailyUsageBucket, UsageModelBucket } from '../../types';
+import type { UsageModelBucket } from '../../types';
 import { useConfigStore } from '../../stores/useConfigStore';
 import { useTranslation } from '../../i18n';
 import { useIsDarkTheme } from '../../hooks/useIsDarkTheme';
@@ -16,15 +16,6 @@ import { UsageToolbar } from './components/UsageToolbar';
 import { useUsageQuery } from './hooks/useUsageQuery';
 
 export { preloadDefaultUsageStats } from './hooks/useUsageQuery';
-
-/**
- * 后端 GetUsageStats 返回的扩展统计。
- *
- * mygo 绑定（src/mygo.ts）的 `UsageStats` 已含成本下界、命中率、
- * 模型/来源聚合与 CNY 汇率等全部扩展字段，这里直接复用同一类型，
- * 避免与生成类型产生可选性冲突。
- */
-type UsageStatsExt = UsageStats;
 
 export const UsageScreen: React.FC = () => {
   const { language } = useTranslation();
@@ -75,16 +66,15 @@ export const UsageScreen: React.FC = () => {
 
             {/* B. 每日/每小时消耗走势平滑面积图 */}
             <UsageTrendChart
-              buckets={((stats?.daily_buckets ?? []) as DailyUsageBucket[])}
+              buckets={stats.daily_buckets ?? []}
               isDark={isDark}
               timeRange={chartTimeRange}
-              costsIncomplete={!stats || stats.cost_lower_bound || stats.unpriced_calls > 0 || stats.unpriced_tokens > 0 || stats.uncertain_calls > 0}
             />
 
             {/* C. 热门模型消耗排行榜 */}
             <TopModelsBreakdownCard
-              buckets={stats?.model_buckets ?? []}
-              cnyRate={(stats as UsageStatsExt | null)?.cny_rate ?? 7.25}
+              buckets={stats.model_buckets ?? []}
+              cnyRate={stats.cny_rate ?? 7.25}
               isDark={isDark}
               pricingOverrides={pricingOverrides}
               onConfigurePricing={handleOpenPricingModal}

@@ -7,6 +7,7 @@ import {
   formatCurrencyTwoDecimals,
   formatPercent,
   formatUsdSubtitle,
+  usageCostCoverage,
 } from '../domain/usage/usageNumberFormatter';
 import { usageTokenColors } from '../domain/usage/usageTokens';
 import {
@@ -21,7 +22,7 @@ import { TrayUsageTrendTab } from './TrayUsageTrendTab';
 interface TrayUsageViewProps {
   copy: TrayCopy;
   stats: UsageStats | null;
-  loading: boolean;
+  loadFailed: boolean;
   isDark: boolean;
   timeRange: TrayTimeRange;
   onTimeRangeChange: (next: TrayTimeRange) => void;
@@ -43,7 +44,7 @@ function UsageRangeHeader({ isEn, timeRange, onTimeRangeChange, totalConversatio
   isEn: boolean;
   timeRange: TrayTimeRange;
   onTimeRangeChange: TrayUsageViewProps['onTimeRangeChange'];
-  totalConversations: number;
+  totalConversations?: number;
 }) {
   return (
     <div className="flex items-center justify-between gap-2">
@@ -57,9 +58,11 @@ function UsageRangeHeader({ isEn, timeRange, onTimeRangeChange, totalConversatio
         <span className="text-[12px] font-semibold text-[var(--studio-text-primary)] whitespace-nowrap">
           {isEn ? 'Usage Summary' : '用量总览'}
         </span>
-        <span className="text-[11px] font-medium text-[var(--studio-text-secondary)] tabular-nums whitespace-nowrap">
-          · {isEn ? `${formatCount(totalConversations)} sess` : `${formatCount(totalConversations)} 个会话`}
-        </span>
+        {totalConversations != null && (
+          <span className="text-[11px] font-medium text-[var(--studio-text-secondary)] tabular-nums whitespace-nowrap">
+            · {isEn ? `${formatCount(totalConversations)} sess` : `${formatCount(totalConversations)} 个会话`}
+          </span>
+        )}
       </div>
 
       <TrayInlineSegment
@@ -74,10 +77,12 @@ function UsageRangeHeader({ isEn, timeRange, onTimeRangeChange, totalConversatio
   );
 }
 
-function UsageBilling({ stats, cnyRate, isEn }: {
-  stats: UsageStats | null; cnyRate: number; isEn: boolean;
+function UsageBilling({ stats, cnyRate, copy, coverage }: {
+  stats: UsageStats; cnyRate: number; copy: TrayCopy; coverage: ReturnType<typeof usageCostCoverage>;
 }) {
-  const costUsd = stats?.estimated_cost_usd ?? 0;
+  const isEn = copy.isEn;
+  const prefix = coverage.incomplete ? '≥' : '';
+  const costUsd = stats.estimated_cost_usd ?? 0;
   const costCny = costUsd * cnyRate;
   const cnyFormatted = formatCurrencyTwoDecimals(costCny);
   const usdFormatted =
@@ -85,14 +90,14 @@ function UsageBilling({ stats, cnyRate, isEn }: {
       ? formatCount(Math.round(costUsd))
       : formatUsdSubtitle(costUsd);
 
-  const totalCalls = stats?.total_calls ?? 0;
+  const totalCalls = stats.total_calls ?? 0;
   const callsFormatted =
     totalCalls >= 10_000 ? compactTokens(totalCalls) : formatCount(totalCalls);
-  const cacheHitRatio = stats?.prompt_cache_hit_ratio ?? null;
+  const cacheHitRatio = stats.prompt_cache_hit_ratio ?? null;
   const cacheHitText =
     cacheHitRatio == null
       ? '—'
-      : `${stats?.cache_hit_rate_incomplete ? '≈' : ''}${formatPercent(cacheHitRatio * 100)}%`;
+      : `${stats.cache_hit_rate_incomplete ? '≈' : ''}${formatPercent(cacheHitRatio * 100)}%`;
   return (
     <div className="flex items-baseline justify-between gap-2 min-w-0 pt-0.5">
       <div className="flex items-baseline gap-1.5 min-w-0 shrink-0 tabular-nums">
@@ -105,11 +110,13 @@ function UsageBilling({ stats, cnyRate, isEn }: {
                 : 'var(--studio-text-primary)',
           }}
         >
-          ¥{cnyFormatted}
+          {coverage.pricingMatched ? `${prefix}¥${cnyFormatted}` : copy.usage.unpriced}
         </span>
-        <span className="font-mono text-[11px] font-normal text-[var(--studio-text-secondary)]">
-          (${usdFormatted})
-        </span>
+        {coverage.pricingMatched && (
+          <span className="font-mono text-[11px] font-normal text-[var(--studio-text-secondary)]">
+            ({prefix}${usdFormatted})
+          </span>
+        )}
       </div>
 
       <div
@@ -142,13 +149,13 @@ function UsageBilling({ stats, cnyRate, isEn }: {
 }
 
 function UsageTokenSummary({ stats, isDark, isEn, tokenColors }: {
-  stats: UsageStats | null; isDark: boolean; isEn: boolean; tokenColors: ReturnType<typeof usageTokenColors>;
+  stats: UsageStats; isDark: boolean; isEn: boolean; tokenColors: ReturnType<typeof usageTokenColors>;
 }) {
-  const totalTokens = stats?.total_tokens ?? 0;
-  const totalInput = (stats?.total_input ?? 0) + (stats?.total_cache_write ?? 0);
-  const totalCacheRead = stats?.total_cache_read ?? 0;
-  const totalOutput = stats?.total_output ?? 0;
-  const totalReasoning = stats?.total_reasoning ?? 0;
+  const totalTokens = stats.total_tokens ?? 0;
+  const totalInput = (stats.total_input ?? 0) + (stats.total_cache_write ?? 0);
+  const totalCacheRead = stats.total_cache_read ?? 0;
+  const totalOutput = stats.total_output ?? 0;
+  const totalReasoning = stats.total_reasoning ?? 0;
   const totalOutCombined = totalOutput + totalReasoning;
   return (
     <div className="space-y-1 pt-0.5 min-w-0 overflow-hidden">
@@ -253,7 +260,7 @@ function UsageTokenSummary({ stats, isDark, isEn, tokenColors }: {
 export const TrayUsageView: React.FC<TrayUsageViewProps> = ({
   copy,
   stats,
-  loading,
+  loadFailed,
   isDark,
   timeRange,
   onTimeRangeChange,
@@ -265,7 +272,7 @@ export const TrayUsageView: React.FC<TrayUsageViewProps> = ({
   const bentoStyle = useMemo(() => getTrayBentoCardStyle(isDark), [isDark]);
 
   const cnyRate = stats && stats.cny_rate > 0 ? stats.cny_rate : 7.25;
-  const totalConversations = stats?.total_conversations ?? 0;
+  const totalConversations = stats?.total_conversations;
 
   // 热门模型排行数据（过滤掉无消耗项）
   const modelBuckets = useMemo(
@@ -275,6 +282,18 @@ export const TrayUsageView: React.FC<TrayUsageViewProps> = ({
       ),
     [stats?.model_buckets]
   );
+
+  if (!stats) {
+    return (
+      <div className="px-3.5 flex-1 flex flex-col gap-2">
+        <UsageRangeHeader {...{ isEn, timeRange, onTimeRangeChange }} />
+        <p role="status" className="m-auto text-xs text-[var(--studio-text-secondary)]">
+          {loadFailed ? copy.usage.refreshFailed : copy.usage.loadingTrend}
+        </p>
+      </div>
+    );
+  }
+  const coverage = usageCostCoverage(stats);
 
   return (
     <div className="px-3.5 flex-1 min-h-0 flex flex-col gap-2 pb-2">
@@ -287,7 +306,10 @@ export const TrayUsageView: React.FC<TrayUsageViewProps> = ({
         <UsageRangeHeader {...{ isEn, timeRange, onTimeRangeChange, totalConversations }} />
 
         {/* 第 2 行：视觉主角大字总成本 | 请求次数 & 缓存命中率 */}
-        <UsageBilling {...{ stats, cnyRate, isEn }} />
+        <UsageBilling {...{ stats, cnyRate, copy, coverage }} />
+        {loadFailed && (
+          <p role="status" className="text-xs text-[var(--md-sys-color-error)]">{copy.usage.refreshFailed}</p>
+        )}
 
         {/* 第 3 行：三色 Token 构成比例尺 + 构成明细读数（使用 compactTokens 自动进位 K/M/B，严防长数字越界） */}
         <UsageTokenSummary {...{ stats, isDark, isEn, tokenColors }} />
@@ -297,8 +319,7 @@ export const TrayUsageView: React.FC<TrayUsageViewProps> = ({
       <TrayUsageTrendTab
         copy={copy}
         stats={stats}
-        loading={loading}
-        isDark={isDark}
+        coverage={coverage}
         isEn={isEn}
         bentoStyle={bentoStyle}
         cnyRate={cnyRate}
@@ -327,11 +348,8 @@ export const TrayUsageView: React.FC<TrayUsageViewProps> = ({
 
       <TrayUsageModelsTab
         copy={copy}
-        stats={stats}
-        loading={loading}
         isDark={isDark}
         isEn={isEn}
-        bentoStyle={bentoStyle}
         cnyRate={cnyRate}
         modelBuckets={modelBuckets}
         expandedModelId={expandedModelId}

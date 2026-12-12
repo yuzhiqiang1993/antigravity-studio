@@ -121,7 +121,7 @@ export const TrayPopoverApp: React.FC = () => {
   const { language, isDark, isPrivacyMode, activeTab, handleTabChange, core, dispatch, usage } = useTrayPopoverRuntime();
   const { isOnline, proxyPort, inFlightCount, relayConfig, appConfig } = core;
   const { accounts, quotas, hostActiveEmails, activeSessions, recentLogs } = dispatch;
-  const { timeRange, setTimeRange, usageStats, usageLoading } = usage;
+  const { timeRange, setTimeRange, usageStats, loadFailed } = usage;
   const copy = useMemo(() => getTrayCopy(language), [language]);
   const handleOpenMainWindow = useCallback(() => {
     void StudioApi.showWindow();
@@ -156,7 +156,7 @@ export const TrayPopoverApp: React.FC = () => {
           <TrayUsageView
             copy={copy}
             stats={usageStats}
-            loading={usageLoading}
+            loadFailed={loadFailed}
             isDark={isDark}
             timeRange={timeRange}
             onTimeRangeChange={setTimeRange}

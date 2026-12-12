@@ -1,12 +1,12 @@
 import { readableModelName } from '../domain/model/modelDisplayName';
 import React, { useMemo } from 'react';
-import type { UsageStats } from '../types';
 import type { UsageModelBucket } from '../types/ipc';
 import {
   compactTokens,
   formatCnyAmount,
   formatCount,
   formatUsdAmount,
+  modelCostCoverage,
 } from '../domain/usage/usageNumberFormatter';
 import type { usageTokenColors } from '../domain/usage/usageTokens';
 import { TrayExpandDetail } from './TrayExpandDetail';
@@ -17,11 +17,8 @@ import {
 
 export interface TrayUsageModelsTabProps {
   copy: TrayCopy;
-  stats: UsageStats | null;
-  loading: boolean;
   isDark: boolean;
   isEn: boolean;
-  bentoStyle: React.CSSProperties;
   cnyRate: number;
   modelBuckets: UsageModelBucket[];
   expandedModelId: string | null;
@@ -48,11 +45,11 @@ function modelRowValues({ b, idx, expandedModelId, cnyRate, maxModelTokens, isDa
       ? Math.round((cacheReadTokens / promptTotal) * 100)
       : null;
 
-  const isUnpriced =
-    b.pricing_status === 'unpriced' || (!b.pricing_matched && (b.cost_usd ?? 0) <= 0);
+  const { pricingMatched, incomplete } = modelCostCoverage(b);
+  const isUnpriced = !pricingMatched;
   const usdVal = b.cost_usd ?? 0;
   const cnyVal = usdVal * cnyRate;
-  const costPrefix = b.cost_lower_bound ? '≥' : '';
+  const costPrefix = incomplete ? '≥' : '';
 
   const sharePct =
     maxModelTokens > 0 && modelTokens > 0
@@ -74,7 +71,7 @@ function modelRowValues({ b, idx, expandedModelId, cnyRate, maxModelTokens, isDa
 
 type ModelRowView = ModelRowProps & ReturnType<typeof modelRowValues>;
 
-function ModelRowSummary({ idx, b, modelName, modelTokens, isEn, isUnpriced, costPrefix, cnyVal, sharePct, isDark }: ModelRowView) {
+function ModelRowSummary({ idx, b, modelName, modelTokens, isEn, copy, isUnpriced, costPrefix, cnyVal, sharePct, isDark }: ModelRowView) {
   return (
     <div className="px-3 pt-1.5 pb-1.5 flex flex-col gap-1">
       <div className="flex items-center gap-2 min-w-0">
@@ -111,7 +108,7 @@ function ModelRowSummary({ idx, b, modelName, modelTokens, isEn, isUnpriced, cos
         <div className="w-[62px] shrink-0 font-mono text-[11.5px] tabular-nums text-right whitespace-nowrap">
           {isUnpriced ? (
             <span className="text-[11px] font-sans text-[var(--studio-text-secondary)]">
-              {isEn ? 'N/A' : '未定价'}
+              {copy.usage.unpriced}
             </span>
           ) : (
             <span className="font-semibold text-[var(--studio-text-primary)]">
@@ -180,7 +177,7 @@ function TokenBreakdown({ inputTokens, cacheReadTokens, outputTokens, reasoningT
 
 function ModelRow(props: ModelRowProps) {
   const row = { ...props, ...modelRowValues(props) };
-  const { cardKey, isExpanded, onToggleExpandModel, rowBg, b, isEn, isUnpriced, usdVal, cachePct, copy } = row;
+  const { cardKey, isExpanded, onToggleExpandModel, rowBg, b, isEn, isUnpriced, usdVal, costPrefix, cachePct, copy } = row;
   return (
     <div
       onClick={() => onToggleExpandModel(isExpanded ? null : cardKey)}
@@ -200,7 +197,7 @@ function ModelRow(props: ModelRowProps) {
           </span>
           <div className="flex items-center gap-2 shrink-0 font-mono tabular-nums">
             {!isUnpriced && (
-              <span>${formatUsdAmount(usdVal)}</span>
+              <span>{costPrefix}${formatUsdAmount(usdVal)}</span>
             )}
             {cachePct !== null && cachePct > 0 && (
               <span
@@ -226,8 +223,6 @@ function ModelRow(props: ModelRowProps) {
  */
 export const TrayUsageModelsTab: React.FC<TrayUsageModelsTabProps> = ({
   copy,
-  stats,
-  loading,
   isDark,
   isEn,
   cnyRate,
@@ -250,11 +245,7 @@ export const TrayUsageModelsTab: React.FC<TrayUsageModelsTabProps> = ({
         style={ledgerStyle}
       >
         <span className="text-[11.5px] text-[var(--studio-text-secondary)] leading-relaxed">
-          {loading && !stats
-            ? copy.usage.loadingTrend
-            : isEn
-              ? 'No model usage in this period'
-              : '当前时间段暂无模型使用记录'}
+          {isEn ? 'No model usage in this period' : '当前时间段暂无模型使用记录'}
         </span>
       </div>
     );

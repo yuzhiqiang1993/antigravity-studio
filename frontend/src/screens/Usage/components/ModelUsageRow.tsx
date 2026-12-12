@@ -6,6 +6,7 @@ import {
   formatCount,
   formatCnyAmount,
   usageCostLabel,
+  modelCostCoverage,
 } from '../../../domain/usage/usageNumberFormatter';
 import type { ModelPricingOverride, UsageModelBucket } from '../../../types/ipc';
 import {
@@ -24,10 +25,11 @@ interface ModelCostProps {
 
 function ModelCost({ b, isEnglish, onConfigurePricing, cnyRate }: ModelCostProps) {
   const { s } = useTranslation();
-  const isUnpriced = b.pricing_status === 'unpriced';
+  const { pricingMatched, incomplete } = modelCostCoverage(b);
+  const isUnpriced = !pricingMatched;
   const costText = isUnpriced
     ? s.usageCostUnavailable
-    : usageCostLabel(b.cost_usd ?? 0, b.pricing_matched === true, false, s);
+    : usageCostLabel(b.cost_usd ?? 0, pricingMatched, incomplete, s);
 
   return (
     <div className="flex items-center gap-2.5 flex-wrap">
@@ -61,7 +63,7 @@ function ModelCost({ b, isEnglish, onConfigurePricing, cnyRate }: ModelCostProps
               className="text-sm font-bold font-mono"
               style={{
                 color:
-                  !isUnpriced && b.pricing_matched && (b.cost_usd ?? 0) > 0
+                  pricingMatched && (b.cost_usd ?? 0) > 0
                     ? 'var(--studio-text-accent, #075985)'
                     : 'var(--studio-text-secondary)',
               }}
@@ -69,9 +71,9 @@ function ModelCost({ b, isEnglish, onConfigurePricing, cnyRate }: ModelCostProps
             >
               {costText}
             </span>
-            {!isEnglish && !isUnpriced && b.pricing_matched && (b.cost_usd ?? 0) > 0 && (
+            {!isEnglish && pricingMatched && (b.cost_usd ?? 0) > 0 && (
               <span className="text-[11px] font-semibold text-[var(--studio-text-muted)] font-mono">
-                ≈ ¥{formatCnyAmount((b.cost_usd ?? 0) * cnyRate)}
+                {incomplete ? '≥' : '≈'} ¥{formatCnyAmount((b.cost_usd ?? 0) * cnyRate)}
               </span>
             )}
           </div>

@@ -12,6 +12,7 @@ import {
   formatCnyAmount,
   formatPercent,
   usageCostLabel,
+  usageCostCoverage,
 } from '../../../domain/usage/usageNumberFormatter';
 import { usageTokenColors, CardPadding } from '../../../domain/usage/usageTokens';
 
@@ -25,10 +26,8 @@ import { usageTokenColors, CardPadding } from '../../../domain/usage/usageTokens
  * 5. 费用仅供估算，缺少价格时保留未定价状态，不在看板展开诊断说明。
  */
 
-export type UsageKpiStats = UsageStats;
-
 interface UsageKpiGridProps {
-  stats: UsageKpiStats;
+  stats: UsageStats;
   isDark?: boolean;
 }
 
@@ -98,27 +97,18 @@ interface UsageCostSummaryProps {
 }
 
 function UsageCostSummary({ stats, isEnglish }: UsageCostSummaryProps) {
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
   const cnyRate = stats.cny_rate && stats.cny_rate > 0 ? stats.cny_rate : 7.25;
 
-  const unpricedCalls = stats.unpriced_calls ?? 0;
-  const unpricedTokens = stats.unpriced_tokens ?? 0;
-  const uncertainCalls = stats.uncertain_calls ?? 0;
-  const incomplete = stats.cost_lower_bound || unpricedCalls > 0 || unpricedTokens > 0 || uncertainCalls > 0;
-  // 单次请求也可能只有部分价格匹配，不能仅凭 unpriced_calls == total_calls 判断全未定价。
-  const pricingMatched = (stats.model_buckets ?? []).some((b) => b.pricing_matched)
-    || stats.total_calls > unpricedCalls
-    || !incomplete;
-  const costValue = usageCostLabel(stats.estimated_cost_usd ?? 0, pricingMatched, false, s);
+  const { pricingMatched, incomplete } = usageCostCoverage(stats);
+  const costValue = usageCostLabel(stats.estimated_cost_usd ?? 0, pricingMatched, incomplete, s);
   const pricingRevision = stats.pricing_revision
-    ? s.usagePricingRevision.replace('$revision', stats.pricing_revision)
+    ? t('usagePricingRevision', { revision: stats.pricing_revision })
     : undefined;
   const pricingCoverageHint = (() => {
     const totalCalls = stats.total_calls ?? 0;
-    if (totalCalls <= 0 || (!incomplete && unpricedCalls <= 0 && uncertainCalls <= 0)) {
-      return undefined;
-    }
-    const pricedCalls = Math.max(0, totalCalls - unpricedCalls);
+    if (totalCalls <= 0 || !incomplete) return undefined;
+    const pricedCalls = Math.max(0, totalCalls - (stats.unpriced_calls ?? 0));
     const pct = ((pricedCalls / totalCalls) * 100).toFixed(1).replace(/\.0$/, '');
     const unpricedModels = (stats.model_buckets ?? [])
       .filter((b) => !b.pricing_matched || b.pricing_status === 'unpriced')
@@ -156,7 +146,7 @@ function UsageCostSummary({ stats, isEnglish }: UsageCostSummaryProps) {
         </span>
         {isEnglish === false && (stats.estimated_cost_usd ?? 0) > 0 && (
           <span className="text-xs text-[var(--studio-text-secondary,#334155)] dark:text-[var(--studio-text-secondary,#CBD5E1)] font-mono">
-            ≈ ¥{formatCnyAmount((stats.estimated_cost_usd ?? 0) * cnyRate)}
+            {incomplete ? '≥' : '≈'} ¥{formatCnyAmount((stats.estimated_cost_usd ?? 0) * cnyRate)}
           </span>
         )}
       </div>

@@ -12,6 +12,7 @@ import {
   formatCurrencyTwoDecimals,
   formatShortDate,
   formatUsageAxisLabel,
+  type usageCostCoverage,
 } from '../domain/usage/usageNumberFormatter';
 import type { usageTokenColors } from '../domain/usage/usageTokens';
 import { TrayInlineSegment } from './TrayShellChrome';
@@ -40,9 +41,8 @@ function formatHoverBucketLabel(rawDate: string, isHourly: boolean, isEn: boolea
 
 export interface TrayUsageTrendTabProps {
   copy: TrayCopy;
-  stats: UsageStats | null;
-  loading: boolean;
-  isDark: boolean;
+  stats: UsageStats;
+  coverage: ReturnType<typeof usageCostCoverage>;
   isEn: boolean;
   bentoStyle: React.CSSProperties;
   cnyRate: number;
@@ -81,8 +81,8 @@ function useTrendChartSize() {
 
 function useTrendGeometry({ stats, timeRange, cnyRate }: TrayUsageTrendTabProps, metric: TrayTrendMetric, chartSize: { width: number; height: number }) {
   const buckets = useMemo(
-    () => prepareUsageTrendBuckets(stats?.daily_buckets ?? [], timeRange),
-    [stats?.daily_buckets, timeRange]
+    () => prepareUsageTrendBuckets(stats.daily_buckets ?? [], timeRange),
+    [stats.daily_buckets, timeRange]
   );
 
   const values = useMemo(
@@ -265,13 +265,18 @@ function TrendBars({ bars, plotHeight, peakIndex, hoverIndex }: TrendGeometry & 
   );
 }
 
-function TrendHeader({ copy, isEn, cnyRate, isHourly, metric, setMetric, geometry, hoverIndex }: {
-  copy: TrayCopy; isEn: boolean; cnyRate: number; isHourly: boolean; metric: TrayTrendMetric;
+function TrendHeader({ copy, coverage, isEn, cnyRate, isHourly, metric, setMetric, geometry, hoverIndex }: {
+  copy: TrayCopy; coverage: TrayUsageTrendTabProps['coverage']; isEn: boolean; cnyRate: number; isHourly: boolean; metric: TrayTrendMetric;
   setMetric: (metric: TrayTrendMetric) => void; geometry: TrendGeometry; hoverIndex: number | null;
 }) {
   const { buckets, rawMax, peakIndex } = geometry;
+  const costLabel = (value: number, exact = false) => {
+    if (!coverage.pricingMatched) return copy.usage.unpriced;
+    const amount = exact ? formatCurrencyTwoDecimals(value) : formatCnyAmount(value);
+    return `${coverage.incomplete ? '≥' : ''}¥${amount}`;
+  };
   const formatPeakBriefValue = (val: number): string => {
-    if (metric === 'cost') return `¥${formatCnyAmount(val)}`;
+    if (metric === 'cost') return costLabel(val);
     if (metric === 'calls')
       return isEn ? `${formatCount(Math.round(val))} reqs` : `${formatCount(Math.round(val))}次`;
     return compactTokens(val);
@@ -302,7 +307,7 @@ function TrendHeader({ copy, isEn, cnyRate, isHourly, metric, setMetric, geometr
             <span className="text-[var(--studio-text-muted)] shrink-0">·</span>
             <span className="font-mono font-bold text-[var(--studio-text-accent)] shrink-0">
               {metric === 'cost'
-                ? `¥${formatCurrencyTwoDecimals(hoverCny)}`
+                ? costLabel(hoverCny, true)
                 : metric === 'calls'
                   ? copy.usage.hoverCalls(formatCount(hoverCalls))
                   : compactTokens(hoverTokens)}
@@ -312,7 +317,7 @@ function TrendHeader({ copy, isEn, cnyRate, isHourly, metric, setMetric, geometr
                 ·{' '}
                 {metric === 'cost'
                   ? compactTokens(hoverTokens)
-                  : `¥${formatCnyAmount(hoverCny)}`}
+                  : costLabel(hoverCny)}
               </span>
             )}
           </>
@@ -356,7 +361,7 @@ function TrendHeader({ copy, isEn, cnyRate, isHourly, metric, setMetric, geometr
  * - 未悬停时顶栏固定展示当前周期的峰值时段与活跃时段数。
  */
 export const TrayUsageTrendTab: React.FC<TrayUsageTrendTabProps> = (props) => {
-  const { copy, stats, loading, bentoStyle, cnyRate, timeRange, isEn } = props;
+  const { copy, coverage, bentoStyle, cnyRate, timeRange, isEn } = props;
   const [metric, setMetric] = useState<TrayTrendMetric>('tokens');
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const { chartBoxRef, chartSize } = useTrendChartSize();
@@ -367,6 +372,7 @@ export const TrayUsageTrendTab: React.FC<TrayUsageTrendTabProps> = (props) => {
   const isHourly = timeRange === 'today';
 
   const geometry = useTrendGeometry(props, metric, chartSize);
+  const unpriced = metric === 'cost' && !coverage.pricingMatched;
   const { buckets, bars, visibleXIndices, svgW, svgH, plotRight, plotWidth } = geometry;
   const handleSvgMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
     if (bars.length === 0) return;
@@ -388,13 +394,13 @@ export const TrayUsageTrendTab: React.FC<TrayUsageTrendTabProps> = (props) => {
       style={bentoStyle}
     >
       {/* 顶栏：左侧示波器式联动读数区（精简双数值展示，杜绝窄栏末尾数字被截断） | 右侧维度切换 */}
-      <TrendHeader {...{ copy, isEn, cnyRate, isHourly, metric, setMetric, geometry, hoverIndex }} />
+      <TrendHeader {...{ copy, coverage, isEn, cnyRate, isHourly, metric, setMetric, geometry, hoverIndex }} />
 
       {/* 紧凑脉冲柱状图 */}
       <div ref={chartBoxRef} className="relative h-[62px] w-full overflow-hidden">
-        {buckets.length === 0 ? (
+        {unpriced || buckets.length === 0 ? (
           <div className="w-full h-full flex items-center justify-center text-[11px] text-[var(--studio-text-secondary)]">
-            {loading && !stats ? copy.usage.loadingTrend : copy.usage.emptyTrend}
+            {unpriced ? copy.usage.unpriced : copy.usage.emptyTrend}
           </div>
         ) : (
           <svg

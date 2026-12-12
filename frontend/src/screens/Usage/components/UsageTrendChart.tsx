@@ -10,13 +10,10 @@ import { PLOT_LEFT } from './trendDimensions';
 import { TrendAxisLabels, TrendPlot } from './UsageTrendLayers';
 import { useTrendGeometry } from './useTrendGeometry';
 
-export type TrendBucket = DailyUsageBucket;
-
 interface UsageTrendChartProps {
-  buckets: TrendBucket[];
+  buckets: DailyUsageBucket[];
   isDark?: boolean;
   timeRange?: string;
-  costsIncomplete?: boolean;
 }
 
 export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
