@@ -316,10 +316,17 @@ func (t *RuntimeRouteTracker) isGatewayRoutedLocked(norm model.HostType, port in
 	if len(rec.PIDs) > 0 {
 		return hasPIDIntersection(rec.PIDs, runningPIDs)
 	}
-	if !rec.LaunchGraceTo.IsZero() && now.Before(rec.LaunchGraceTo) {
-		return true
-	}
-	return !rec.ObservedAt.IsZero() && now.Sub(rec.ObservedAt) <= hostTrafficBindGracePeriod
+	return rec.canBindPIDs(now)
+}
+
+func (rec hostGatewayRouteEntry) inLaunchGrace(now time.Time) bool {
+	return !rec.LaunchGraceTo.IsZero() && now.Before(rec.LaunchGraceTo)
+}
+
+func (rec hostGatewayRouteEntry) canBindPIDs(now time.Time) bool {
+	// 流量只能为尚未绑定 PID 的记录提供证据；跨进程重绑必须处于启动宽限期内。
+	return rec.inLaunchGrace(now) || (len(rec.PIDs) == 0 && !rec.ObservedAt.IsZero() &&
+		now.Sub(rec.ObservedAt) <= hostTrafficBindGracePeriod)
 }
 
 // EnrichAndSync 用运行态路由证据校准并回填各宿主的 RuntimeRouteState / RestartRequired / PassthroughActive。
@@ -374,100 +381,63 @@ func (t *RuntimeRouteTracker) enrichOneLocked(item *model.HostDetailedStatus, po
 		t.managed[norm] = managed
 	}
 
+	item.RestartRequired = false
+	item.PassthroughActive = false
+	item.RuntimeRouteState = model.HostRuntimeRouteDirect
+	if managed {
+		item.RuntimeRouteState = model.HostRuntimeRouteManaged
+	}
 	if norm == model.HostTypeCLI {
-		item.RestartRequired = false
-		item.PassthroughActive = false
-		if managed {
-			item.RuntimeRouteState = model.HostRuntimeRouteManaged
-		} else {
-			item.RuntimeRouteState = model.HostRuntimeRouteDirect
+		return false
+	}
+
+	pids := CloneSortedPIDs(item.PIDs)
+	if !item.IsRunning || len(pids) == 0 {
+		delete(t.lastKnownPIDs, norm)
+		delete(t.pendingRestart, norm)
+		if rec, ok := t.routed[norm]; ok && !rec.inLaunchGrace(now) {
+			delete(t.routed, norm)
+			return true
 		}
 		return false
 	}
 
-	dirty := false
-	pids := CloneSortedPIDs(item.PIDs)
-	if !item.IsRunning || len(pids) == 0 {
-		delete(t.lastKnownPIDs, norm)
-		if t.pendingRestart != nil {
-			delete(t.pendingRestart, norm)
-		}
-		if rec, ok := t.routed[norm]; ok {
-			if rec.LaunchGraceTo.IsZero() || !now.Before(rec.LaunchGraceTo) {
-				delete(t.routed, norm)
-				dirty = true
-			}
-		}
-		item.RestartRequired = false
-		item.PassthroughActive = false
-		if managed {
-			item.RuntimeRouteState = model.HostRuntimeRouteManaged
-		} else {
-			item.RuntimeRouteState = model.HostRuntimeRouteDirect
-		}
-		return dirty
-	}
-
 	t.lastKnownPIDs[norm] = pids
-	if rec, ok := t.routed[norm]; ok {
-		inLaunchGrace := !rec.LaunchGraceTo.IsZero() && now.Before(rec.LaunchGraceTo)
-		switch {
-		case port > 0 && rec.Port != port:
-			delete(t.routed, norm)
-			dirty = true
-		case len(rec.PIDs) == 0:
-			if inLaunchGrace || (!rec.ObservedAt.IsZero() && now.Sub(rec.ObservedAt) <= hostTrafficBindGracePeriod) {
-				rec.PIDs = pids
-				rec.ObservedAtMs = rec.ObservedAt.UnixMilli()
-				t.routed[norm] = rec
-				dirty = true
-			} else {
-				delete(t.routed, norm)
-				dirty = true
-			}
-		case !hasPIDIntersection(rec.PIDs, pids):
-			if inLaunchGrace {
-				rec.PIDs = pids
-				rec.ObservedAtMs = rec.ObservedAt.UnixMilli()
-				t.routed[norm] = rec
-				dirty = true
-			} else {
-				delete(t.routed, norm)
-				dirty = true
-			}
-		}
+	routed, dirty := t.syncRunningRouteLocked(norm, port, pids, now)
+	if !managed || routed {
+		delete(t.pendingRestart, norm)
 	}
-
-	routedNow := t.isGatewayRoutedLocked(norm, port, pids, now)
-	if !managed || routedNow {
-		if t.pendingRestart != nil {
-			delete(t.pendingRestart, norm)
-		}
-	}
-
-	if managed {
-		if _, pending := t.pendingRestart[norm]; pending {
-			item.RuntimeRouteState = model.HostRuntimeRouteRestartRequired
-			item.RestartRequired = true
-			item.PassthroughActive = false
-		} else {
-			item.RuntimeRouteState = model.HostRuntimeRouteManaged
-			item.RestartRequired = false
-			item.PassthroughActive = false
-		}
-		return dirty
-	}
-
-	if routedNow {
+	if _, pending := t.pendingRestart[norm]; managed && pending {
+		item.RuntimeRouteState = model.HostRuntimeRouteRestartRequired
+		item.RestartRequired = true
+	} else if !managed && routed {
 		item.RuntimeRouteState = model.HostRuntimeRouteDirectPassthrough
-		item.RestartRequired = false
 		item.PassthroughActive = true
-	} else {
-		item.RuntimeRouteState = model.HostRuntimeRouteDirect
-		item.RestartRequired = false
-		item.PassthroughActive = false
 	}
 	return dirty
+}
+
+// syncRunningRouteLocked 核对非空运行进程列表，返回当前路由是否生效、是否需要落盘。
+func (t *RuntimeRouteTracker) syncRunningRouteLocked(norm model.HostType, port int, pids []int, now time.Time) (routed, dirty bool) {
+	rec, ok := t.routed[norm]
+	if !ok {
+		return false, false
+	}
+	if port > 0 && rec.Port != port {
+		delete(t.routed, norm)
+		return false, true
+	}
+	if hasPIDIntersection(rec.PIDs, pids) {
+		return true, false
+	}
+	if !rec.canBindPIDs(now) {
+		delete(t.routed, norm)
+		return false, true
+	}
+	rec.PIDs = pids
+	rec.ObservedAtMs = rec.ObservedAt.UnixMilli()
+	t.routed[norm] = rec
+	return true, true
 }
 
 func (t *RuntimeRouteTracker) persist() {
