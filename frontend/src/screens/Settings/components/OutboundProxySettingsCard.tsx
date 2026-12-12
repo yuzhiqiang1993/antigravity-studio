@@ -3,7 +3,7 @@ import { clsx } from 'clsx';
 import type { AppConfig } from '../../../types';
 import type { OutboundProxyInspection } from '../../../types/ipc';
 import { useTranslation } from '../../../i18n';
-import { StudioPillGroup } from './StudioPillGroup';
+import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import {
   OutboundProxyStatusBar,
   type OutboundProxyDraft,
@@ -62,30 +62,6 @@ export function writeOutboundProxy(config: AppConfig, draft: OutboundProxyDraft)
 }
 
 /**
- * 出站代理模式胶囊组。
- *
- * AUTO 带「推荐」角标。
- */
-const OutboundProxyModePillGroup: React.FC<{
-  selectedMode: OutboundProxyMode;
-  onSelectMode: (mode: OutboundProxyMode) => void;
-}> = ({ selectedMode, onSelectMode }) => {
-  const { s } = useTranslation();
-  return (
-    <StudioPillGroup<OutboundProxyMode>
-      selectedValue={selectedMode}
-      onSelect={onSelectMode}
-      options={[
-        { value: 'auto', label: s.settingsOutboundAuto, badge: s.settingsOutboundRecommended },
-        { value: 'direct', label: s.settingsOutboundDirect },
-        { value: 'system', label: s.settingsOutboundSystem },
-        { value: 'manual', label: s.settingsOutboundManual },
-      ]}
-    />
-  );
-};
-
-/**
  * 手动代理紧凑表单。
  *
  * 结构：`[HTTP|SOCKS5]  host : port  [保存]`，整条包裹在
@@ -119,11 +95,10 @@ const CompactManualProxyForm: React.FC<{
         )}
       >
         {/* 协议切换胶囊 (HTTP / SOCKS5) */}
-        <StudioPillGroup<OutboundProxyProtocol>
-          selectedValue={draft.protocol}
-          onSelect={onProtocolChange}
-          itemPaddingX={8}
-          fontSize={11}
+        <StudioSegmented<OutboundProxyProtocol>
+          size="xs"
+          value={draft.protocol}
+          onChange={onProtocolChange}
           options={[
             { value: 'http', label: 'HTTP' },
             { value: 'socks5', label: 'SOCKS5' },
@@ -226,7 +201,6 @@ export const OutboundProxySettingsCard: React.FC<{
   onTest: (draft: OutboundProxyDraft) => void;
   title: React.ReactNode;
   icon: React.ReactNode;
-  children?: React.ReactNode;
   footer?: React.ReactNode;
 }> = ({
   savedConfig,
@@ -239,7 +213,6 @@ export const OutboundProxySettingsCard: React.FC<{
   onTest,
   title,
   icon,
-  children,
   footer,
 }) => {
   const { s } = useTranslation();
@@ -265,12 +238,17 @@ export const OutboundProxySettingsCard: React.FC<{
           }}
         />
         <div className="flex flex-col gap-1 pt-1">
-          {children ?? (
-            <OutboundProxyModePillGroup
-              selectedMode={draft.mode}
-              onSelectMode={handleSelectMode}
-            />
-          )}
+          <StudioSegmented<OutboundProxyMode>
+            size="xs"
+            value={draft.mode}
+            onChange={handleSelectMode}
+            options={[
+              { value: 'auto', label: s.settingsOutboundAuto, badge: s.settingsOutboundRecommended },
+              { value: 'direct', label: s.settingsOutboundDirect },
+              { value: 'system', label: s.settingsOutboundSystem },
+              { value: 'manual', label: s.settingsOutboundManual },
+            ]}
+          />
         </div>
 
         {/* 直连回退开关（仅在系统代理或手动代理模式下显示） */}

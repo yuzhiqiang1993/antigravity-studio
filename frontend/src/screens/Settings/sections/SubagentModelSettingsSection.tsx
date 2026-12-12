@@ -6,7 +6,7 @@ import { AuxiliaryModelSelector } from '../../../components/shared/AuxiliaryMode
 import { useModelStore } from '../../../stores/useModelStore';
 import { useTranslation } from '../../../i18n';
 import { SettingsCard, SettingsDivider, SettingRow } from '../../../components/ui/SettingRow';
-import { StudioPillGroup } from '../components/StudioPillGroup';
+import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import { toFrontendOfficialModel } from '../../../domain/model/catalogModelMapper';
 import type { OfficialCatalogModel } from '../../../domain/model/types';
 import {
@@ -101,9 +101,10 @@ export const SubagentModelSettingsSection: React.FC<SubagentModelSettingsSection
             title={s.settingsSubagentModeTitle}
             description={s.settingsSubagentModeDesc}
           >
-            <StudioPillGroup<SubagentModelMode>
-              selectedValue={selectedMode}
-              onSelect={(mode) =>
+            <StudioSegmented<SubagentModelMode>
+              size="xs"
+              value={selectedMode}
+              onChange={(mode) =>
                 updatePolicy(
                   mode,
                   mode === 'custom' ? selectedModelId || candidates[0]?.id || null : selectedModelId,

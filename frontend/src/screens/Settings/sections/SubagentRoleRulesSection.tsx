@@ -14,7 +14,7 @@ import {
 import type { SubagentRoleRule } from '../../../types/ipc';
 import { useTranslation } from '../../../i18n';
 import { StudioSwitch } from '../../../components/ui/StudioSwitch';
-import { StudioPillGroup } from '../components/StudioPillGroup';
+import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import { SubagentModelDropdown } from './SubagentModelDropdown';
 import {
   SUBAGENT_ROLE_BUCKETS,
@@ -214,9 +214,10 @@ const SubagentRuleRow: React.FC<SubagentRuleRowProps> = ({
       <div className="flex flex-wrap items-center justify-end gap-2">
         {enabled ? (
           <>
-            <StudioPillGroup<SubagentModelMode>
-              selectedValue={mode}
-              onSelect={onSelectMode}
+            <StudioSegmented<SubagentModelMode>
+              size="xs"
+              value={mode}
+              onChange={onSelectMode}
               options={[
                 { value: 'official_default', label: s.settingsSubagentRuleStrategyOfficial },
                 { value: 'inherit', label: s.settingsSubagentRuleStrategyInherit },
