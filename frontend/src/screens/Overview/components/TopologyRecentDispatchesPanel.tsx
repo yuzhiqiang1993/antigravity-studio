@@ -32,9 +32,7 @@ export interface TopologyRecentDispatchesPanelProps {
   effectivePrivacy: boolean;
   config: AppConfig | null;
   officialCatalog: OfficialCatalogSnapshot | null;
-  copiedSessionId: string | null;
   s: I18nDictionary;
-  onCopySessionId: (sessionId: string, e: React.MouseEvent) => void;
   onInspectLog: (logId: string) => void;
   onViewAllLogs?: () => void;
   onLayoutMotion?: (durationMs: number) => void;
@@ -326,7 +324,7 @@ function dispatchHeader({ density, onDensityChange, listMode, onListModeChange, 
 
 export const TopologyRecentDispatchesPanel: React.FC<TopologyRecentDispatchesPanelProps> = (props) => {
   const { logMap, sessionTitleMap, sessionWorkspaceMap, streamLabels, density, listMode, en, effectivePrivacy,
-    config, officialCatalog, copiedSessionId, s, onCopySessionId, onInspectLog, onLayoutMotion } = props;
+    config, officialCatalog, s, onInspectLog, onLayoutMotion } = props;
   const reducedMotion = useReducedMotion();
   const [isTableExpanded, setIsTableExpanded] = useState(true);
   const filter = useDispatchFilter(props);
@@ -388,9 +386,7 @@ export const TopologyRecentDispatchesPanel: React.FC<TopologyRecentDispatchesPan
                 mode={listMode}
                 density={density}
                 embedded
-                copiedSessionId={copiedSessionId}
                 labels={streamLabels}
-                onCopySessionId={onCopySessionId}
               />
             </div>
           ) : (

@@ -20,7 +20,7 @@ import type { SessionSourceType, SessionSummary } from '../../../domain/session/
 import { cleanDisplayTitle, workspaceFileName } from '../../../domain/session/filterAndSorter';
 import { getSessionSources, resolveSourceDisplayName } from '../../../domain/session/types';
 import { popElement } from '../../../components/motion/motionPrimitives';
-import { copySessionIdToClipboard } from '../../../utils/sessionCopy';
+import { formatSessionCopyText } from '../../../utils/sessionCopy';
 
 function resolveSourceIcon(source: SessionSourceType) {
   switch (source) {
@@ -43,30 +43,20 @@ function resolveSourceIcon(source: SessionSourceType) {
 }
 
 interface SessionCopyButtonProps {
-  onCopySessionId: ((id: string) => void) | undefined;
   session: SessionSummary;
   isZh: boolean;
 }
 
-function SessionCopyButton({ onCopySessionId, session, isZh }: SessionCopyButtonProps) {
+function SessionCopyButton({ session, isZh }: SessionCopyButtonProps) {
   const { t } = useTranslation();
-  const { copiedKey, markCopied } = useCopyFeedback<'id'>(1800);
+  const { copiedKey, triggerCopy } = useCopyFeedback<'id'>(1800);
   const copied = copiedKey === 'id';
   const copyBtnRef = useRef<HTMLButtonElement | null>(null);
 
-  const handleCopyId = (e: React.MouseEvent) => {
+  const handleCopyId = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (onCopySessionId) {
-      onCopySessionId(session.id);
-    } else {
-      void copySessionIdToClipboard(session.id, {
-        explicitPath: session.directoryPath,
-        en: !isZh,
-        notifySuccess: false,
-      });
-    }
-    markCopied('id');
-    popElement(copyBtnRef.current, 1.08);
+    const text = formatSessionCopyText(session.id, session.directoryPath);
+    if (await triggerCopy('id', text)) popElement(copyBtnRef.current, 1.08);
   };
 
   return (
@@ -100,14 +90,12 @@ function SessionCopyButton({ onCopySessionId, session, isZh }: SessionCopyButton
 interface SessionIdentityProps {
   session: SessionSummary;
   showWorkspaceBadge: boolean;
-  onCopySessionId: ((id: string) => void) | undefined;
   isZh: boolean;
 }
 
 export function SessionIdentity({
   session,
   showWorkspaceBadge,
-  onCopySessionId,
   isZh,
 }: SessionIdentityProps) {
   const { t } = useTranslation();
@@ -171,11 +159,7 @@ export function SessionIdentity({
 
       {/* 会话短 ID 微按钮（定宽防抖，复制完成后立即收起黑底 Tooltip 避免遮挡标题） */}
       <span className="text-[var(--studio-text-muted)] opacity-60 shrink-0">·</span>
-      <SessionCopyButton
-        onCopySessionId={onCopySessionId}
-        session={session}
-        isZh={isZh}
-      />
+      <SessionCopyButton session={session} isZh={isZh} />
     </div>
   );
 }

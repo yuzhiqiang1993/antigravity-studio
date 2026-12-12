@@ -1,4 +1,5 @@
-import { resolveClusterSessionId, type ActivityStreamRowItem } from './streamRowBuilders';
+import { resolveClusterSessionId } from './streamRowSession';
+import type { ActivityStreamRowItem } from './streamRowTypes';
 
 export type ActivityListMode = 'cluster' | 'timeline';
 export type ActivityListDensity = 'detailed' | 'compact';

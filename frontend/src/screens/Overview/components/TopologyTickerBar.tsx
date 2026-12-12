@@ -12,8 +12,6 @@ import { useActivityViewStore } from '../../../stores/useActivityViewStore';
 import { useActivityLogPayload } from '../../../hooks/useActivityLogPayload';
 import { buildActivityStreamLabels } from '../../../domain/activity/activitySummary';
 import { useActivitySessionMaps } from '../../../hooks/useActivitySessionMaps';
-import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
-import { copySessionIdToClipboard } from '../../../utils/sessionCopy';
 import {
   TopologyLiveTickerStrip,
   TOPOLOGY_TICKER_HEIGHT,
@@ -57,18 +55,6 @@ function useTickerLogInspection(recentLogs: ActivityLog[], developerMode: boolea
     setInspectingLog(null);
   }, []);
   return { inspectingLog, inspectingPayload, loadingPayload, logMap, handleInspectLog, handleCloseInspect };
-}
-
-function useTickerSessionCopy(en: boolean) {
-  const { copiedKey: copiedSessionId, markCopied } = useCopyFeedback<string>(1500);
-
-  const handleCopySessionId = useCallback((sessionId: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    void copySessionIdToClipboard(sessionId, { en }).then((ok) => {
-      if (ok) markCopied(sessionId);
-    });
-  }, [en, markCopied]);
-  return { copiedSessionId, handleCopySessionId };
 }
 
 function useDispatchQueue(
@@ -137,7 +123,6 @@ const TopologyTickerBarComponent: React.FC<TopologyTickerBarProps> = ({
     recentLogs,
     Boolean(config?.developer_mode),
   );
-  const { copiedSessionId, handleCopySessionId } = useTickerSessionCopy(en);
   const { allDispatches, currentItem, queuedCount } = useDispatchQueue(
     activeSessions,
     recentLogs,
@@ -190,9 +175,7 @@ const TopologyTickerBarComponent: React.FC<TopologyTickerBarProps> = ({
         effectivePrivacy={effectivePrivacy}
         config={config}
         officialCatalog={officialCatalog}
-        copiedSessionId={copiedSessionId}
         s={s}
-        onCopySessionId={handleCopySessionId}
         onInspectLog={handleInspectLog}
         onViewAllLogs={onViewAllLogs}
         onLayoutMotion={onLayoutMotion}

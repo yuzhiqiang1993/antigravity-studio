@@ -6,7 +6,6 @@ import {
   type ActivityStreamRowItem,
   extractActionTarget,
   buildStreamRowFromActivityLog,
-  resolveParentSessionId,
 } from '../../domain/activity/streamRowBuilders';
 import { buildStreamRowFromTickerDispatch } from '../../domain/activity/tickerStreamRow';
 import {
@@ -41,7 +40,6 @@ export {
   extractActionTarget,
   buildStreamRowFromActivityLog,
   buildStreamRowFromTickerDispatch,
-  resolveParentSessionId,
   resolveCompactActionTier,
   resolveCompactGridLayout,
   resolveCompactRouteLayout,

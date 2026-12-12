@@ -4,7 +4,7 @@ import type { ActivityPurposeDetail } from './activityRow';
 import { type ActivityStreamRowItem } from './streamRowTypes';
 
 /** 解析子代理对应的根父会话 ID：优先显式 `parentSessionId`，次之拆解 `"parent::child"` 复合格式。 */
-export function resolveParentSessionId(
+function resolveParentSessionId(
   sessionId?: string | null,
   explicitParentId?: string | null,
 ): string | undefined {

@@ -1,7 +1,6 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect } from 'react';
 import { AlertTriangle, Braces, Check, Copy, Router, Terminal } from 'lucide-react';
 import type { ActivityLog, ActivityPayload } from '../../types';
-import { copyTextToClipboard } from '../../utils/clipboard';
 import { StudioDialogScaffold } from '../ui/StudioDialogScaffold';
 import { StudioButton } from '../ui/StudioButton';
 import { StatusBadge } from '../ui/StatusBadge';
@@ -116,29 +115,11 @@ function DialogActions({
 }
 
 function useDetailCopyFeedback(logId: string | undefined, label: DialogActionsProps['label']) {
-  const { copiedKey: copiedField, markCopied, clear } = useCopyFeedback(1500);
-  const activeLogIdRef = useRef<string | undefined>(logId);
-  const copySeqRef = useRef(0);
-
-  useEffect(() => {
-    activeLogIdRef.current = logId;
-    copySeqRef.current += 1;
-    clear();
-    return () => {
-      activeLogIdRef.current = undefined;
-      copySeqRef.current += 1;
-    };
-  }, [logId, clear]);
+  const { copiedKey: copiedField, triggerCopy, clear } = useCopyFeedback(1500);
+  useEffect(() => { clear(); }, [logId, clear]);
 
   const handleCopy = (text: string, field: string) => {
-    if (!logId) return;
-    const targetLogId = logId;
-    const seq = ++copySeqRef.current;
-    void copyTextToClipboard(text, label('commonCopied', '已复制到剪贴板')).then((ok) => {
-      if (ok && activeLogIdRef.current === targetLogId && copySeqRef.current === seq) {
-        markCopied(field);
-      }
-    });
+    if (logId) void triggerCopy(field, text, label('commonCopied', '已复制到剪贴板'));
   };
   return { handleCopy, copiedField };
 }

@@ -22,7 +22,6 @@ export interface CompactSessionCardProps {
   onReveal: (session: SessionSummary) => void;
   onDelete: (session: SessionSummary) => void;
   onTogglePin?: (session: SessionSummary) => void;
-  onCopySessionId?: (id: string) => void;
   showWorkspaceBadge?: boolean;
 }
 
@@ -46,7 +45,6 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
   onReveal,
   onDelete,
   onTogglePin,
-  onCopySessionId,
   showWorkspaceBadge = true,
 }) => {
   const { language } = useTranslation();
@@ -125,7 +123,6 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
             <SessionIdentity
               session={session}
               showWorkspaceBadge={showWorkspaceBadge}
-              onCopySessionId={onCopySessionId}
               isZh={isZh}
             />
 
@@ -139,7 +136,6 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
         <SessionSubagentTreePanel
           sessionId={session.id}
           activeSubagentCount={session.activeSubagentCount}
-          onCopySubagentId={onCopySessionId}
         />
       )}
     </div>

@@ -1,6 +1,9 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { Bot, ChevronDown, Folder, MessageSquare } from 'lucide-react';
-import { StudioTooltip } from '../ui/StudioTooltip';
+import { useCopyFeedback } from '../../hooks/useCopyFeedback';
+import { useTranslation } from '../../i18n';
+import { formatSessionCopyText } from '../../utils/sessionCopy';
+import { resolveClusterSessionId } from '../../domain/activity/streamRowSession';
 import { useActivityViewStore } from '../../stores/useActivityViewStore';
 import {
   ActivityStreamRow,
@@ -9,7 +12,6 @@ import {
   resolveCompactActionTier,
   resolveCompactGridLayout,
   resolveCompactRouteLayout,
-  resolveParentSessionId,
   type ActivityStreamLabels,
   type ActivityStreamRowItem,
   type ActivityStreamRowProps,
@@ -40,15 +42,17 @@ export interface ActivityClusterListProps {
   density?: ActivityListDensity;
   embedded?: boolean;
   searchTerm?: string;
-  copiedSessionId?: string | null;
   labels?: ActivityStreamLabels;
   onSelectEntry?: (key: string) => void;
-  onCopySessionId?: (sessionId: string, e: React.MouseEvent) => void;
 }
 
 type RowOptions = Pick<ActivityClusterListProps,
-  'density' | 'en' | 'labels' | 'searchTerm' | 'copiedSessionId' | 'onCopySessionId' | 'onSelectEntry'
-> & { hasDatePrefix: boolean };
+  'density' | 'en' | 'labels' | 'searchTerm' | 'onSelectEntry'
+> & {
+  hasDatePrefix: boolean;
+  copiedSessionId: string | null;
+  onCopySessionId: (sessionId: string, e: React.MouseEvent) => void;
+};
 
 type Group = ActivityClusterGroup<ActivityClusterEntryInput>;
 
@@ -118,7 +122,7 @@ function CompactHeader({ options, isClusterHead, actionTier, routeLayout, embedd
 
 function ClusterSessionTitle({ header, options }: { header: ActivityStreamRowItem; options: RowOptions }) {
   const { en, searchTerm = '', copiedSessionId, onCopySessionId } = options;
-  const headerSessionId = resolveParentSessionId(header.sessionId, header.parentSessionId) || header.sessionId;
+  const headerSessionId = resolveClusterSessionId(header);
   const sessionTitleNode = header.sessionTitle ? (
     <>
       <MessageSquare size={13.5} className="shrink-0 text-[var(--studio-text-accent)]" />
@@ -126,42 +130,28 @@ function ClusterSessionTitle({ header, options }: { header: ActivityStreamRowIte
         {highlightMatch(header.sessionTitle, searchTerm)}
       </span>
     </>
-  ) : headerSessionId ? (
+  ) : (
     <>
       <MessageSquare size={13.5} className="shrink-0 text-[var(--studio-icon-muted)]" />
       <span className="truncate font-medium text-[12.5px] text-[var(--studio-text-secondary)]">
         {en ? 'Untitled session' : '未命名会话'}
       </span>
     </>
-  ) : null;
-  if (!sessionTitleNode) return null;
+  );
   return (
     <>
       <span className="text-[var(--studio-text-muted)] font-bold select-none shrink-0">·</span>
       <div className="min-w-0 flex-1 overflow-hidden">
-        {headerSessionId && onCopySessionId ? (
-          <ActivitySessionCopyButton
-            sessionId={headerSessionId}
-            en={en}
-            copied={copiedSessionId === headerSessionId}
-            isPrivacyMode={header.isPrivacyMode}
-            sessionTitle={header.sessionTitle}
-            titleNode={sessionTitleNode}
-            spanClassName="inline-flex items-center gap-1.5"
-            onCopySessionId={onCopySessionId}
-          />
-        ) : header.sessionTitle ? (
-          <StudioTooltip
-            position="above"
-            maxWidth={460}
-            className="min-w-0 flex items-center overflow-hidden"
-            text={header.sessionTitle}
-          >
-            <div className="inline-flex items-center gap-1.5 max-w-full">{sessionTitleNode}</div>
-          </StudioTooltip>
-        ) : (
-          <div className="inline-flex items-center gap-1.5 max-w-full">{sessionTitleNode}</div>
-        )}
+        <ActivitySessionCopyButton
+          sessionId={headerSessionId}
+          en={en}
+          copied={copiedSessionId === headerSessionId}
+          isPrivacyMode={header.isPrivacyMode}
+          sessionTitle={header.sessionTitle}
+          titleNode={sessionTitleNode}
+          spanClassName="inline-flex items-center gap-1.5"
+          onCopySessionId={onCopySessionId}
+        />
       </div>
     </>
   );
@@ -330,11 +320,15 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
   density = 'compact',
   embedded = false,
   searchTerm = '',
-  copiedSessionId,
   labels,
   onSelectEntry,
-  onCopySessionId,
 }) => {
+  const { s } = useTranslation();
+  const { copiedKey: copiedSessionId, triggerCopy } = useCopyFeedback(1500);
+  const onCopySessionId = useCallback((id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    void triggerCopy(id, formatSessionCopyText(id), s.commonCopied);
+  }, [triggerCopy, s.commonCopied]);
   const view = useMemo(() => {
     if (mode !== 'timeline') return { mode, groups: groupActivityStreamRows(entries, mode) };
     const items = entries.map((entry) => entry.item);
