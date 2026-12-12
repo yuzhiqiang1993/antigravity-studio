@@ -20,6 +20,9 @@ import { useUpdateStore } from '../stores/useUpdateStore';
 import { resolveThemeAppearance } from '../theme/applyTheme';
 import { EN_DICT, ZH_DICT } from '../i18n';
 
+const OVERVIEW_POLL_INTERVAL_MS = 5_000;
+const WINDOW_FOCUS_DEBOUNCE_MS = 800;
+const USAGE_PRELOAD_DELAY_MS = 400;
 
 interface AppRuntimeOptions {
   preloadDefaultUsageStats: () => void;
@@ -33,113 +36,100 @@ function isDocumentHidden(): boolean {
 }
 
 function bindStoreEvents() {
-  // Bind the MyGo 'topology_event' event channel（直接注入独立流式 Store，窗口隐藏时跳过高频重绘）
-  const cancelTopology = StudioEvents.onTopologyEvent((event) => {
-    if (isDocumentHidden()) return;
-    useInFlightSessionStore.getState().setLatestEvent(event);
-  });
+  const subscriptions = [
+    // Bind the MyGo 'topology_event' event channel（直接注入独立流式 Store，窗口隐藏时跳过高频重绘）
+    StudioEvents.onTopologyEvent((event) => {
+      if (isDocumentHidden()) return;
+      useInFlightSessionStore.getState().setLatestEvent(event);
+    }),
 
-  // 在途会话节点状态：后端代理注册表实时广播，驱动拓扑图真实在途渲染（恢复可见时由 fetchSummary 补齐快照）
-  const cancelActiveSessions = StudioEvents.onActiveSessions((sessions) => {
-    if (isDocumentHidden()) return;
-    if (Array.isArray(sessions)) useInFlightSessionStore.getState().setActiveSessions(sessions);
-  });
-  const cancelActivityLog = StudioEvents.onActivityLogAppended((log) => {
-    if (isDocumentHidden()) return;
-    useOverviewStore.getState().applyActivityLog(log);
-  });
+    // 在途会话节点状态：后端代理注册表实时广播，驱动拓扑图真实在途渲染（恢复可见时由 fetchSummary 补齐快照）
+    StudioEvents.onActiveSessions((sessions) => {
+      if (isDocumentHidden()) return;
+      if (Array.isArray(sessions)) useInFlightSessionStore.getState().setActiveSessions(sessions);
+    }),
+    StudioEvents.onActivityLogAppended((log) => {
+      if (isDocumentHidden()) return;
+      useOverviewStore.getState().applyActivityLog(log);
+    }),
 
-  const cancelQuota = StudioEvents.onQuotaUpdated((event) => {
-    useAccountStore.getState().applyQuotaSnapshot(event.account_id, event.quota);
-  });
-  const cancelQuotaRefresh = StudioEvents.onQuotaRefreshState((state) => {
-    useAccountStore.getState().applyQuotaRefreshState(state);
-  });
+    StudioEvents.onQuotaUpdated((event) => {
+      useAccountStore.getState().applyQuotaSnapshot(event.account_id, event.quota);
+    }),
+    StudioEvents.onQuotaRefreshState((state) => {
+      useAccountStore.getState().applyQuotaRefreshState(state);
+    }),
 
-  // 系统配置变更直接归并到唯一真源 useConfigStore（内部自动同步主题/语言与模型目录）
-  const cancelConfig = StudioEvents.onConfigUpdated((nextConfig) => {
-    if (nextConfig && typeof nextConfig === 'object') {
-      useConfigStore.getState().applyConfig(nextConfig);
-      if (!isDocumentHidden()) {
-        void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
-        const modelState = useModelStore.getState();
-        if (!modelState.officialCatalog && !modelState.catalogSuspended) {
-          void modelState.fetchOfficialCatalog().catch(() => {});
+    // 系统配置变更直接归并到唯一真源 useConfigStore（内部自动同步主题/语言与模型目录）
+    StudioEvents.onConfigUpdated((nextConfig) => {
+      if (nextConfig && typeof nextConfig === 'object') {
+        useConfigStore.getState().applyConfig(nextConfig);
+        if (!isDocumentHidden()) {
+          void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
+          const modelState = useModelStore.getState();
+          if (!modelState.officialCatalog && !modelState.catalogSuspended) {
+            void modelState.fetchOfficialCatalog().catch(() => {});
+          }
         }
       }
-    }
-  });
-  const cancelModelCatalog = StudioEvents.onModelCatalogUpdated(() => {
-    if (isDocumentHidden()) return;
-    void useModelStore.getState().fetchOfficialCatalog().catch(console.error);
-    void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
-  });
+    }),
+    StudioEvents.onModelCatalogUpdated(() => {
+      if (isDocumentHidden()) return;
+      void useModelStore.getState().fetchOfficialCatalog().catch(console.error);
+      void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
+    }),
 
-  // 账号列表变更（OAuth 入库 / 切号 / 清理失效 / 标签修改）
-  const cancelAccountList = StudioEvents.onAccountListUpdated((next) => {
-    useAccountStore.getState().applyAccountList(next);
-    if (isDocumentHidden()) return;
-    useAccountStore.getState().fetchCustomTags();
-    useAccountStore.getState().fetchSuppressedHostSyncEmails();
-  });
+    // 账号列表变更（OAuth 入库 / 切号 / 清理失效 / 标签修改）
+    StudioEvents.onAccountListUpdated((next) => {
+      useAccountStore.getState().applyAccountList(next);
+      if (isDocumentHidden()) return;
+      useAccountStore.getState().fetchCustomTags();
+      useAccountStore.getState().fetchSuppressedHostSyncEmails();
+    }),
 
-  // 宿主活跃邮箱变更事件（实时推送 60s 宽限期结算后的真实宿主登录态）
-  const cancelHostEmails = StudioEvents.onHostActiveEmailsChanged((emails) => {
-    useOverviewStore.getState().setHostActiveEmails(emails);
-    if (isDocumentHidden()) return;
-    useOverviewStore.getState().fetchSummary();
-    void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
-  });
+    // 宿主活跃邮箱变更事件（实时推送 60s 宽限期结算后的真实宿主登录态）
+    StudioEvents.onHostActiveEmailsChanged((emails) => {
+      useOverviewStore.getState().setHostActiveEmails(emails);
+      if (isDocumentHidden()) return;
+      useOverviewStore.getState().fetchSummary();
+      void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
+    }),
 
-  // 宿主代理接管状态变更事件
-  const cancelHostStatus = StudioEvents.onHostStatusChanged((event) => {
-    if (isDocumentHidden()) return;
-    useOverviewStore.getState().handleHostStatusChanged(event);
-    void useOverviewStore.getState().fetchHostActiveEmails().catch(() => {});
-    void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
-  });
+    // 宿主代理接管状态变更事件
+    StudioEvents.onHostStatusChanged((event) => {
+      if (isDocumentHidden()) return;
+      useOverviewStore.getState().handleHostStatusChanged(event);
+      void useOverviewStore.getState().fetchHostActiveEmails().catch(() => {});
+      void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
+    }),
 
-  // 本地网关代理运行态/端口变更事件
-  const cancelProxyStatus = StudioEvents.onProxyStatusChanged(() => {
-    if (isDocumentHidden()) return;
-    useOverviewStore.getState().fetchSummary();
-  });
+    // 本地网关代理运行态/端口变更事件
+    StudioEvents.onProxyStatusChanged(() => {
+      if (isDocumentHidden()) return;
+      useOverviewStore.getState().fetchSummary();
+    }),
 
-  const cancelUpdate = StudioEvents.onUpdateAvailable((info) => {
-    if (info) {
-      useUpdateStore.getState().applyEvent(info);
-    }
-  });
+    StudioEvents.onUpdateAvailable((info) => {
+      if (info) {
+        useUpdateStore.getState().applyEvent(info);
+      }
+    }),
 
-  const cancelUpdateDownload = StudioEvents.onUpdateDownloadProgress((state) => {
-    useUpdateStore.getState().setDownloadState(state);
-  });
+    StudioEvents.onUpdateDownloadProgress((state) => {
+      useUpdateStore.getState().setDownloadState(state);
+    }),
 
-  const cancelUpstreamHealth = StudioEvents.onUpstreamHealthChanged((status) => {
-    useUpstreamHealthStore.getState().applyStatus(status);
-  });
+    StudioEvents.onUpstreamHealthChanged((status) => {
+      useUpstreamHealthStore.getState().applyStatus(status);
+    }),
 
-  const cancelHostCdp = bindHostCdpEvents();
-  const cancelNodeCheck = StudioEvents.onNodeCheckProgress((value) => useNodeCheckStore.getState().apply(value));
+    bindHostCdpEvents(),
+    StudioEvents.onNodeCheckProgress((value) => useNodeCheckStore.getState().apply(value)),
+  ];
   if (isMyGo()) void useNodeCheckStore.getState().restore();
 
   return () => {
-    cancelTopology();
-    cancelActiveSessions();
-    cancelActivityLog();
-    cancelQuota();
-    cancelQuotaRefresh();
-    cancelConfig();
-    cancelModelCatalog();
-    cancelAccountList();
-    cancelHostEmails();
-    cancelHostStatus();
-    cancelProxyStatus();
-    cancelUpdate();
-    cancelUpdateDownload();
-    cancelUpstreamHealth();
-    cancelHostCdp();
-    cancelNodeCheck();
+    for (const unsubscribe of subscriptions) unsubscribe();
   };
 }
 
@@ -169,7 +159,7 @@ function bindWindowActivation(onVisibilityChanged?: (visible: boolean) => void) 
 
   const handleWindowActive = () => {
     const now = Date.now();
-    if (now - lastFocusTrigger < 800) return;
+    if (now - lastFocusTrigger < WINDOW_FOCUS_DEBOUNCE_MS) return;
     lastFocusTrigger = now;
     StudioApi.syncHostAccounts().catch(() => {});
     void useAccountStore.getState().fetchQuotaRefreshStates();
@@ -248,10 +238,10 @@ function useOverviewPolling(
       }
     };
     const startPolling = () => {
-      if (!interval) interval = setInterval(tick, 5000);
+      if (interval === null) interval = setInterval(tick, OVERVIEW_POLL_INTERVAL_MS);
     };
     const stopPolling = () => {
-      if (interval) {
+      if (interval !== null) {
         clearInterval(interval);
         interval = null;
       }
@@ -268,7 +258,7 @@ function useOverviewPolling(
       useOverviewStore.getState().fetchRecentLogs();
     }
     hasPolledRef.current = true;
-    startPolling();
+    if (!isDocumentHidden()) startPolling();
 
     return () => {
       visibilityHandlerRef.current = null;
@@ -355,7 +345,7 @@ export function useAppRuntime({
         useUpdateStore.getState().openUpdateDialog();
       }
     })();
-    const usagePreloadTimer = window.setTimeout(preloadDefaultUsageStats, 400);
+    const usagePreloadTimer = window.setTimeout(preloadDefaultUsageStats, USAGE_PRELOAD_DELAY_MS);
 
     return () => {
       window.clearTimeout(usagePreloadTimer);
