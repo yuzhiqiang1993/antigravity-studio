@@ -23,6 +23,7 @@ import { sameStringList } from '../../utils/sameStringList';
 export { normalizeWorkspaceKey, sanitizeWorkspacePath, workspaceFileName };
 
 const MS_PER_DAY = 86_400_000;
+const SESSION_TITLE_ORDER = new Intl.Collator(undefined, { sensitivity: 'base' });
 
 /** 浅交互测试会话的防误杀豁免阈值：达到任一指标视为深度工作会话。 */
 export const LOW_INTERACTION_GUARD_TOTAL_TOKENS = 50_000;
@@ -234,13 +235,11 @@ export function filterSessionsWithoutSource(
   const cleanFilterWs = filter.selectedWorkspace ? sanitizeWorkspacePath(filter.selectedWorkspace) : null;
 
   return sessions.filter((session) => {
-    if (cleanFilterWs !== null) {
-      const matchesPrimary = sanitizeWorkspacePath(session.workspacePath) === cleanFilterWs;
-      const matchesAny = session.workspacePaths.some(
-        (p) => sanitizeWorkspacePath(p) === cleanFilterWs
-      );
-      if (!matchesPrimary && !matchesAny) return false;
-    }
+    if (
+      cleanFilterWs !== null &&
+      sanitizeWorkspacePath(session.workspacePath) !== cleanFilterWs &&
+      !session.workspacePaths.some((p) => sanitizeWorkspacePath(p) === cleanFilterWs)
+    ) return false;
 
     if (query !== '') {
       const matchQuery =
@@ -251,9 +250,7 @@ export function filterSessionsWithoutSource(
       if (!matchQuery) return false;
     }
 
-    if (!matchesCleanupRule(session, rule, now)) return false;
-
-    return true;
+    return matchesCleanupRule(session, rule, now);
   });
 }
 
@@ -277,8 +274,8 @@ export function applyFilterAndSort(
       ? baseFiltered
       : baseFiltered.filter((session) => getSessionSources(session).includes(activeSource));
 
-  // 排序：置顶优先
-  return [...filtered].sort((a, b) => {
+  // 上面的筛选已生成独立数组，排序不会修改传入的会话列表。
+  return filtered.sort((a, b) => {
     if (a.isPinned !== b.isPinned) {
       return a.isPinned ? -1 : 1;
     }
@@ -292,7 +289,7 @@ export function applyFilterAndSort(
       case 'SIZE':
         return ((b.sizeBytes ?? 0) - (a.sizeBytes ?? 0)) || (b.updatedAtEpochMillis - a.updatedAtEpochMillis);
       case 'TITLE':
-        return a.title.localeCompare(b.title, undefined, { sensitivity: 'base' });
+        return SESSION_TITLE_ORDER.compare(a.title, b.title);
       default:
         return 0;
     }
@@ -306,41 +303,45 @@ export function applyFilterAndSort(
  * - 未归类工作区使用 i18n 文案；
  * - 搜索状态下强制展开全部分组。
  */
-export function computeGroups(
+function computeGroups(
   sessions: SessionSummary[],
   collapsedKeys: Set<string>,
   isSearching: boolean,
   uncategorizedLabel: string
 ): SessionGroup[] {
-  const map = new Map<string, SessionSummary[]>();
-  for (const s of sessions) {
-    const key = normalizeWorkspaceKey(s.workspacePath);
-    const bucket = map.get(key);
-    if (bucket) {
-      bucket.push(s);
-    } else {
-      map.set(key, [s]);
+  const groups = new Map<string, SessionGroup>();
+  for (const session of sessions) {
+    const key = normalizeWorkspaceKey(session.workspacePath);
+    let group = groups.get(key);
+    if (!group) {
+      group = {
+        groupKey: key,
+        label: key === UNCATEGORIZED_WORKSPACE_KEY ? uncategorizedLabel : workspaceFileName(key) || key,
+        fullPath: key,
+        items: [],
+        totalSizeBytes: 0,
+        isExpanded: isSearching || !collapsedKeys.has(key),
+      };
+      groups.set(key, group);
     }
+    group.items.push(session);
+    group.totalSizeBytes += session.sizeBytes || 0;
   }
+  return Array.from(groups.values());
+}
 
-  const groups: SessionGroup[] = [];
-  for (const [key, items] of map.entries()) {
-    const label =
-      key === UNCATEGORIZED_WORKSPACE_KEY
-        ? uncategorizedLabel
-        : workspaceFileName(key) || key;
-    const totalSize = items.reduce((sum, it) => sum + (it.sizeBytes || 0), 0);
-    const isExpanded = isSearching || !collapsedKeys.has(key);
-    groups.push({
-      groupKey: key,
-      label,
-      fullPath: key,
-      items,
-      totalSizeBytes: totalSize,
-      isExpanded,
-    });
-  }
-  return groups;
+function visibleSessionList(
+  sessions: SessionSummary[],
+  source: SessionSourceType | null,
+  filter: SessionFilter,
+  collapsedKeys: Set<string>,
+  uncategorizedLabel: string
+) {
+  const filteredSessions = applyFilterAndSort(sessions, source, filter);
+  const groups = filter.groupByPath
+    ? computeGroups(filteredSessions, collapsedKeys, filter.query.trim() !== '', uncategorizedLabel)
+    : [];
+  return { filteredSessions, groups };
 }
 
 /** 用新的会话原始列表重建状态。 */
@@ -352,11 +353,9 @@ export function updateWithSessions(
   // 子代理会话不进主列表
   const mainSessions = rawSessions.filter((s) => !s.isSubagent);
   const counts = computeSourceCounts(mainSessions);
-  const filtered = applyFilterAndSort(mainSessions, state.activeSourceTab, state.currentFilter);
-  const isSearching = state.currentFilter.query.trim() !== '';
-  const groups = state.currentFilter.groupByPath
-    ? computeGroups(filtered, state.collapsedGroupKeys, isSearching, uncategorizedLabel)
-    : [];
+  const visible = visibleSessionList(
+    mainSessions, state.activeSourceTab, state.currentFilter, state.collapsedGroupKeys, uncategorizedLabel
+  );
 
   // 收集全部可用工作区
   const workspaceSet = new Set<string>();
@@ -373,8 +372,7 @@ export function updateWithSessions(
     ...state,
     ...counts,
     sessions: mainSessions,
-    filteredSessions: filtered,
-    groups,
+    ...visible,
     availableWorkspaces: Array.from(workspaceSet).sort(),
   };
 }
@@ -387,18 +385,12 @@ export function updateFilter(
   clearSelection = false,
   uncategorizedLabel = ''
 ): SessionUiState {
-  const filtered = applyFilterAndSort(state.sessions, newSourceTab, newFilter);
-  const isSearching = newFilter.query.trim() !== '';
-  const groups = newFilter.groupByPath
-    ? computeGroups(filtered, state.collapsedGroupKeys, isSearching, uncategorizedLabel)
-    : [];
-
+  const visible = visibleSessionList(state.sessions, newSourceTab, newFilter, state.collapsedGroupKeys, uncategorizedLabel);
   return {
     ...state,
     activeSourceTab: newSourceTab,
     currentFilter: newFilter,
-    filteredSessions: filtered,
-    groups,
+    ...visible,
     selectedSessionIds: clearSelection ? new Set<string>() : state.selectedSessionIds,
   };
 }
