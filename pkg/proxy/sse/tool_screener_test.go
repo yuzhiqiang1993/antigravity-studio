@@ -1,6 +1,8 @@
 package sse
 
 import (
+	"fmt"
+	"io"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -19,14 +21,6 @@ func TestToolGuardBufferLimits(t *testing.T) {
 		t.Fatal("empty whitelist must reject every call")
 	}
 	observe := func(c codec.NeutralChunk) error { _, err := gate.ObserveChunk(c); return err }
-	if err := observe(codec.NeutralChunk{Kind: codec.NeutralChunkText, Text: strings.Repeat("x", maxGuardTextBytes)}); err != nil || gate.emittedText.Len() != maxGuardTextBytes {
-		t.Fatal("text limit should be inclusive")
-	}
-	for range 2 {
-		if err := observe(codec.NeutralChunk{Kind: codec.NeutralChunkText, Text: "more"}); err != nil || gate.emittedText.Len() != 0 || !gate.textOverflow {
-			t.Fatal("long ordinary text must stream without retaining correction history")
-		}
-	}
 	const name = "forbidden"
 	if err := observe(codec.NeutralChunk{Kind: codec.NeutralChunkToolCall, ToolName: name, ArgsText: strings.Repeat("x", maxGuardToolBytes-len(name))}); err != nil {
 		t.Fatal(err)
@@ -35,9 +29,87 @@ func TestToolGuardBufferLimits(t *testing.T) {
 		t.Fatal("tool byte budget must cover all calls")
 	}
 	recorder := httptest.NewRecorder()
-	c := conversionStream{w: recorder, completed: true, metrics: &SSEMetrics{}, screener: gate, encoder: codec.NewDownstreamEncoder(codec.DownstreamGemini, false, "model"), hooks: ConvertStreamHooks{DeferFinish: true}}
-	if _, err := c.finish(); err == nil || !strings.Contains(recorder.Body.String(), "工具纠偏需要的文本超过") {
-		t.Fatalf("oversized correction must produce an error frame: %v", err)
+	c := conversionStream{w: recorder, completed: true, metrics: &SSEMetrics{}, screener: gate, start: time.Now(),
+		replayObserver: codec.NewHistoryReplayObserver(), encoder: codec.NewDownstreamEncoder(codec.DownstreamGemini, false, "model"),
+		hooks: ConvertStreamHooks{DeferFinish: true, OnScreenOutcome: func(ToolScreenOutcome) { t.Fatal("已输出正文仍发起纠偏") }}}
+	if err := c.deliverChunk(codec.NeutralChunk{Kind: codec.NeutralChunkText, Text: strings.Repeat("x", maxGuardTextBytes)}); err != nil || recorder.Body.Len() != 0 {
+		t.Fatal("短草稿超出预期窗口")
+	}
+	if err := c.deliverChunk(codec.NeutralChunk{Kind: codec.NeutralChunkText, Text: "more"}); err != nil || len(c.draft) != 0 || !strings.Contains(recorder.Body.String(), "more") {
+		t.Fatal("超过窗口后应恢复增量输出并释放草稿")
+	}
+	if _, err := c.finish(); err == nil || !strings.Contains(recorder.Body.String(), `"error"`) {
+		t.Fatalf("已提交的流应返回错误帧: %v", err)
+	}
+}
+
+func TestGuardFlushesShortTextWhileUpstreamIsIdle(t *testing.T) {
+	reader, writer := io.Pipe()
+	defer reader.Close()
+	defer writer.Close()
+	first := make(chan struct{}, 1)
+	result := make(chan error, 1)
+	w := httptest.NewRecorder()
+	go func() {
+		_, err := ConvertStreamWithHooks(w, reader, model.ProtocolOpenAIChatCompletions, codec.DownstreamGemini, false, "m", time.Time{}, ConvertStreamHooks{
+			OfferedTools: map[string]struct{}{"ok": {}}, DeferFinish: true,
+			OnChunk: func(_ int, initial bool) {
+				if initial {
+					first <- struct{}{}
+				}
+			},
+		})
+		result <- err
+	}()
+	_, _ = io.WriteString(writer, `data: {"choices":[{"delta":{"content":"hello"}}]}`+"\n\n")
+	select {
+	case <-first:
+	case <-time.After(2 * time.Second):
+		t.Fatal("首段正文不应等到下一帧才输出")
+	}
+	_, _ = io.WriteString(writer, "data: [DONE]\n\n")
+	if err := <-result; err != nil || strings.Count(w.Body.String(), "hello") != 1 {
+		t.Fatalf("流式输出异常: %v %s", err, w.Body.String())
+	}
+}
+
+func TestRestrictedChoiceKeepsOtherGeminiStreamTools(t *testing.T) {
+	input := `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"partial","arguments":"{"}}]}},{"index":1,"delta":{"tool_calls":[{"index":0,"function":{"name":"lookup","arguments":"{}"}}]}}]}` + "\n\n" +
+		`data: {"choices":[{"index":0,"finish_reason":"length"},{"index":1,"finish_reason":"tool_calls"}]}` + "\n\ndata: [DONE]\n\n"
+	for _, offered := range []map[string]struct{}{nil, {"lookup": {}, "partial": {}}} {
+		w := httptest.NewRecorder()
+		_, err := ConvertStreamWithHooks(w, strings.NewReader(input), model.ProtocolOpenAIChatCompletions, codec.DownstreamGemini, false, "m", time.Time{}, ConvertStreamHooks{OfferedTools: offered})
+		body := w.Body.String()
+		if err != nil || strings.Count(body, `"functionCall"`) != 1 || strings.Contains(body, "partial") || !strings.Contains(body, `"name":"lookup"`) ||
+			!strings.Contains(body, `"finishReason":"MAX_TOKENS","index":0`) || !strings.Contains(body, `"finishReason":"TOOL_CALL","index":1`) {
+			t.Fatalf("候选之间的工具和结束原因相互干扰: %v %s", err, body)
+		}
+	}
+}
+
+func TestGuardBoundsReasoningBeforeToolResolution(t *testing.T) {
+	// 每项都在单项限额内，累计超过整轮回放预算时仍需正常交付工具。
+	const count = 5
+	c := conversionStream{w: httptest.NewRecorder(), completed: true, metrics: &SSEMetrics{}, start: time.Now(),
+		replayObserver: codec.NewHistoryReplayObserver(), responsesObserver: codec.NewResponsesReasoningObserver(),
+		screener: newToolCallScreener(map[string]struct{}{"lookup": {}}), encoder: codec.NewGeminiStreamEncoder(false)}
+	for i := range count {
+		if err := c.deliverChunk(codec.NeutralChunk{Kind: codec.NeutralChunkReasoningState, RawItem: map[string]any{"encrypted_content": strings.Repeat("x", 220<<10)}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.deliverChunk(codec.NeutralChunk{Kind: codec.NeutralChunkToolCall, ToolIndex: i, ToolID: fmt.Sprint(i), ToolName: "lookup", ArgsText: "{}", IsComplete: true}); err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 && len(c.responsesObserver.Bundles()) != 1 {
+			t.Fatal("推理必须在工具筛选阶段就纳入预算")
+		}
+	}
+	if len(c.responsesObserver.Bundles()) != 0 {
+		t.Fatal("超限后应释放本轮回放")
+	}
+	metrics, err := c.finish()
+	if err != nil || len(metrics.ResponsesReasoning) != 0 || strings.Count(c.w.(*httptest.ResponseRecorder).Body.String(), `"functionCall"`) != count {
+		t.Fatalf("超限不应影响工具交付: %v", err)
 	}
 }
 
@@ -60,11 +132,11 @@ func TestToolScreenerFragmentNameEmptySkipReindexAndReasoningOrder(t *testing.T)
 		if len(rejected) != 0 || len(kept) != 2 {
 			t.Fatalf("kept=%+v rejected=%+v", kept, rejected)
 		}
-		if kept[0].chunk.ToolName != "read_file" || kept[0].chunk.ToolIndex != 0 || kept[0].chunk.ArgsText != `{"a":1}` {
-			t.Fatalf("kept[0] = %+v", kept[0].chunk)
+		if kept[0].ToolName != "read_file" || kept[0].ToolIndex != 0 || kept[0].ArgsText != `{"a":1}` {
+			t.Fatalf("kept[0] = %+v", kept[0])
 		}
-		if kept[1].chunk.ToolName != "write_file" || kept[1].chunk.ToolIndex != 1 {
-			t.Fatalf("kept[1] = %+v", kept[1].chunk)
+		if kept[1].ToolName != "write_file" || kept[1].ToolIndex != 1 {
+			t.Fatalf("kept[1] = %+v", kept[1])
 		}
 
 		// 仅有空名残缺工具时不触发续发。

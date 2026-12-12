@@ -2,6 +2,7 @@ package sse
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -16,45 +17,38 @@ type ScreenedToolCall struct {
 	Index     int
 }
 
-// ToolScreenOutcome 汇总单次流式筛选的文字回声、被拒绝的工具调用与可复用的编码器。
+// ToolScreenOutcome 仅在本轮业务内容尚未交付时提供纠偏上下文。
 type ToolScreenOutcome struct {
 	RejectedCalls []ScreenedToolCall
-	EmittedText   string
+	DraftText     string
 	Encoder       codec.NeutralEncoder
 }
 
 const (
-	maxGuardTextBytes           = 4 << 20
-	maxGuardToolBytes           = 4 << 20
-	maxGuardCalls               = 1024
-	maxScreenerPendingReasoning = 8
+	maxGuardTextBytes = 8 << 10
+	maxGuardToolBytes = 4 << 20
+	maxGuardCalls     = 1024
 )
 
 type bufferedToolCall struct {
-	order           int
-	toolIndex       int
-	choiceIdx       int
-	id              string
-	name            string
-	args            strings.Builder
-	complete        bool
-	prefixReasoning []codec.NeutralChunk
-}
-
-type screenedAllowedCall struct {
-	chunk           codec.NeutralChunk
-	prefixReasoning []codec.NeutralChunk
+	order     int
+	toolIndex int
+	choiceIdx int
+	id        string
+	name      string
+	args      strings.Builder
+	complete  bool
 }
 
 // toolCallScreener 在上游流式转换期间缓存工具调用，直至流结束确认合法/非法组合后再决定下发或纠偏。
 type toolCallScreener struct {
-	offered          map[string]struct{}
-	calls            map[[2]int]*bufferedToolCall
-	pendingReasoning []codec.NeutralChunk
-	toolBytes        int
-	textOverflow     bool
-	nextOrder        int
-	emittedText      strings.Builder
+	offered       map[string]struct{}
+	calls         map[[2]int]*bufferedToolCall
+	toolBytes     int
+	nextOrder     int
+	finishReasons map[int]*string
+	usage         *codec.NeutralUsage
+	restricted    bool
 }
 
 func newToolCallScreener(offered map[string]struct{}) *toolCallScreener {
@@ -62,8 +56,9 @@ func newToolCallScreener(offered map[string]struct{}) *toolCallScreener {
 		return nil
 	}
 	return &toolCallScreener{
-		offered: offered,
-		calls:   make(map[[2]int]*bufferedToolCall),
+		offered:       offered,
+		calls:         make(map[[2]int]*bufferedToolCall),
+		finishReasons: make(map[int]*string),
 	}
 }
 
@@ -73,17 +68,17 @@ func (s *toolCallScreener) ObserveChunk(chunk codec.NeutralChunk) (bool, error) 
 		return false, nil
 	}
 	switch chunk.Kind {
-	case codec.NeutralChunkText:
-		if len(chunk.Text) > maxGuardTextBytes-s.emittedText.Len() {
-			s.textOverflow = true
-			s.emittedText.Reset()
-		} else if !s.textOverflow {
-			s.emittedText.WriteString(chunk.Text)
-		}
-		return false, nil
-	case codec.NeutralChunkReasoningState:
-		if len(s.pendingReasoning) <= maxScreenerPendingReasoning {
-			s.pendingReasoning = append(s.pendingReasoning, chunk)
+	case codec.NeutralChunkCompleted:
+		s.usage = s.usage.Merge(chunk.Usage)
+		if chunk.FinishReason != nil {
+			if len(s.finishReasons) >= maxGuardCalls && s.finishReasons[chunk.Index] == nil {
+				return true, fmt.Errorf("流式候选超过 %d 个", maxGuardCalls)
+			}
+			if !codec.IsRestrictedFinishReason(s.finishReasons[chunk.Index]) {
+				finish := codec.NeutralFinishReason(chunk.FinishReason)
+				s.finishReasons[chunk.Index] = &finish
+				s.restricted = s.restricted || codec.IsRestrictedFinishReason(&finish)
+			}
 		}
 		return true, nil
 	case codec.NeutralChunkToolCall:
@@ -95,12 +90,10 @@ func (s *toolCallScreener) ObserveChunk(chunk codec.NeutralChunk) (bool, error) 
 			}
 			s.nextOrder++
 			entry = &bufferedToolCall{
-				order:           s.nextOrder,
-				toolIndex:       chunk.ToolIndex,
-				choiceIdx:       chunk.Index,
-				prefixReasoning: s.pendingReasoning,
+				order:     s.nextOrder,
+				toolIndex: chunk.ToolIndex,
+				choiceIdx: chunk.Index,
 			}
-			s.pendingReasoning = nil
 			s.calls[key] = entry
 		}
 		nextName := mergeScreenedToolName(entry.name, chunk.ToolName, chunk.IsComplete)
@@ -123,9 +116,6 @@ func (s *toolCallScreener) ObserveChunk(chunk codec.NeutralChunk) (bool, error) 
 			entry.complete = true
 		}
 		return true, nil
-	case codec.NeutralChunkCompleted:
-		// 工具可能全部被拦截，需延后到 finish() 再统一决定是否发送终止帧。
-		return false, nil
 	default:
 		return false, nil
 	}
@@ -144,23 +134,26 @@ func mergeScreenedToolName(existing, incoming string, complete bool) string {
 	return existing + incoming
 }
 
-// dropTruncatedOrDisallowed 在 MAX_TOKENS / SAFETY 受限终帧时丢弃残缺或未提供的工具调用，
-// 仅保留此前已完成（IsComplete）且合法的工具，避免吞掉已完成工具或触发纠偏续发。
-func (s *toolCallScreener) dropTruncatedOrDisallowed() {
-	if s == nil {
-		return
-	}
-	s.pendingReasoning = nil
-	for key, entry := range s.calls {
-		_, allowed := s.offered[entry.name]
-		if !entry.complete || !allowed || strings.TrimSpace(entry.name) == "" {
-			delete(s.calls, key)
+// 工具确认后再按候选发出结束原因。用量属于整轮，续发时使用累计值。
+func (s *toolCallScreener) finishChunks(accumulated func() *codec.NeutralUsage) []codec.NeutralChunk {
+	usage := s.usage
+	if accumulated != nil {
+		if total := accumulated(); total != nil {
+			usage = total
 		}
 	}
+	var chunks []codec.NeutralChunk
+	for _, index := range slices.Sorted(maps.Keys(s.finishReasons)) {
+		chunks = append(chunks, codec.NeutralChunk{Kind: codec.NeutralChunkCompleted, Index: index, FinishReason: s.finishReasons[index], Usage: usage})
+	}
+	if len(chunks) == 0 && usage != nil {
+		chunks = append(chunks, codec.NeutralChunk{Kind: codec.NeutralChunkCompleted, Usage: usage})
+	}
+	return chunks
 }
 
 // Resolve 在上游流正常完成时分拣合法与未提供的工具调用。
-func (s *toolCallScreener) Resolve() (allowed []screenedAllowedCall, rejected []ScreenedToolCall) {
+func (s *toolCallScreener) Resolve() (allowed []codec.NeutralChunk, rejected []ScreenedToolCall) {
 	if s == nil || len(s.calls) == 0 {
 		return nil, nil
 	}
@@ -175,27 +168,24 @@ func (s *toolCallScreener) Resolve() (allowed []screenedAllowedCall, rejected []
 		return a.toolIndex - b.toolIndex
 	})
 
-	var kept []screenedAllowedCall
+	var kept []codec.NeutralChunk
 	var disallowed []ScreenedToolCall
 	nextToolIdx := make(map[int]int)
 	for _, entry := range ordered {
-		if strings.TrimSpace(entry.name) == "" {
+		if strings.TrimSpace(entry.name) == "" || (!entry.complete && codec.IsRestrictedFinishReason(s.finishReasons[entry.choiceIdx])) {
 			continue
 		}
 		if _, ok := s.offered[entry.name]; ok {
 			reindexed := nextToolIdx[entry.choiceIdx]
 			nextToolIdx[entry.choiceIdx] = reindexed + 1
-			kept = append(kept, screenedAllowedCall{
-				chunk: codec.NeutralChunk{
-					Kind:       codec.NeutralChunkToolCall,
-					Index:      entry.choiceIdx,
-					ToolIndex:  reindexed,
-					ToolID:     entry.id,
-					ToolName:   entry.name,
-					ArgsText:   entry.args.String(),
-					IsComplete: true,
-				},
-				prefixReasoning: entry.prefixReasoning,
+			kept = append(kept, codec.NeutralChunk{
+				Kind:       codec.NeutralChunkToolCall,
+				Index:      entry.choiceIdx,
+				ToolIndex:  reindexed,
+				ToolID:     entry.id,
+				ToolName:   entry.name,
+				ArgsText:   entry.args.String(),
+				IsComplete: true,
 			})
 			continue
 		}
@@ -207,9 +197,8 @@ func (s *toolCallScreener) Resolve() (allowed []screenedAllowedCall, rejected []
 		})
 	}
 
-	// 混杂合法与非法调用时：只放行合法调用并直接结束本轮，静默丢弃非法调用；
-	// 仅当全部调用均非法时才触发本地纠偏续跑。
-	if len(kept) > 0 {
+	// 存在受限候选或已放行调用时，不能以另一轮请求替换本轮响应。
+	if s.restricted || len(kept) > 0 {
 		return kept, nil
 	}
 	return nil, disallowed

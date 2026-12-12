@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -83,7 +84,6 @@ type ConvertStreamHooks struct {
 	OnTruncatedTail    func()
 	OnModel            []func(string)
 	OfferedTools       map[string]struct{}
-	ReuseEncoder       codec.NeutralEncoder
 	AccumulatedUsage   func() *codec.NeutralUsage
 	DeferFinish        bool
 	OnBeforeFirstWrite func()
@@ -135,10 +135,7 @@ func ConvertStreamWithHooks(
 	if start.IsZero() {
 		start = time.Now()
 	}
-	encoder := hooks.ReuseEncoder
-	if encoder == nil {
-		encoder = codec.NewDownstreamEncoder(downstream, cloudCode, modelID)
-	}
+	encoder := codec.NewDownstreamEncoder(downstream, cloudCode, modelID)
 	c := conversionStream{
 		w: w, flusher: flusher, body: body,
 		providerProtocol: providerProtocol, downstream: downstream, start: start, hooks: hooks,
@@ -161,7 +158,7 @@ func ConvertStreamWithHooks(
 			}
 		},
 		c.keepAlive, c.consume,
-		nil,
+		&c.flush,
 	)
 	if pumpErr != nil {
 		return c.metrics, pumpErr
@@ -190,7 +187,9 @@ type conversionStream struct {
 	replayObserver                         *codec.HistoryReplayObserver
 	responsesObserver                      *codec.ResponsesReasoningObserver
 	screener                               *toolCallScreener
-	screenerFinishChunk                    *codec.NeutralChunk
+	flush                                  pendingFlush
+	draft                                  []codec.NeutralChunk
+	draftBytes                             int
 	wroteAny                               bool
 	deferredInitialKeepAlive               bool
 	dataEvents, decodedEvents              int
@@ -367,6 +366,8 @@ func hasNonNullJSONField(root map[string]json.RawMessage, key string) bool {
 }
 
 func (c *conversionStream) deliverChunk(chunk codec.NeutralChunk) error {
+	// 先按原顺序绑定推理与工具。观察器立即执行整轮预算，筛选器不持有密文。
+	c.responsesObserver.Observe(chunk)
 	if handled, err := c.screener.ObserveChunk(chunk); err != nil {
 		_, failure := c.failStream("UPSTREAM_PROTOCOL", err)
 		return failure
@@ -374,26 +375,6 @@ func (c *conversionStream) deliverChunk(chunk codec.NeutralChunk) error {
 		return nil
 	}
 	c.replayObserver.Observe(chunk)
-	c.responsesObserver.Observe(chunk)
-	if c.screener != nil && chunk.Kind == codec.NeutralChunkCompleted {
-		if chunk.FinishReason != nil {
-			switch codec.NeutralFinishReason(chunk.FinishReason) {
-			case "MAX_TOKENS", "SAFETY":
-				// 全协议受限终帧保留可用正文、用量及此前已完成的合法工具，丢弃残缺/未提供工具且不启动纠偏。
-				c.screener.dropTruncatedOrDisallowed()
-			}
-		}
-		if c.screenerFinishChunk == nil {
-			c.screenerFinishChunk = &chunk
-		} else {
-			usage := c.screenerFinishChunk.Usage.Merge(chunk.Usage)
-			if chunk.FinishReason != nil {
-				c.screenerFinishChunk = &chunk
-			}
-			c.screenerFinishChunk.Usage = usage
-		}
-		return nil
-	}
 	chunk, keep := codec.NormalizeChunkForDownstream(chunk, c.providerProtocol, c.downstream)
 	if !keep {
 		return nil
@@ -406,8 +387,34 @@ func (c *conversionStream) deliverChunk(chunk codec.NeutralChunk) error {
 		c.responseModelID = chunk.ModelID
 		NotifyResponseModel(c.responseModelID, c.hooks.OnModel)
 	}
+	if c.screener != nil && c.hooks.DeferFinish && !c.sawFirst && (chunk.Kind == codec.NeutralChunkText || chunk.Kind == codec.NeutralChunkReasoning) {
+		// 仅给可纠偏流的短前言留一个窗口，超时或超量后恢复正常增量交付。
+		if len(c.draft) < 32 && len(chunk.Text) <= maxGuardTextBytes-c.draftBytes {
+			if len(c.draft) == 0 {
+				c.flush = pendingFlush{deadline: time.After(100 * time.Millisecond), emit: c.flushDraft}
+			}
+			c.draft = append(c.draft, chunk)
+			c.draftBytes += len(chunk.Text)
+			return nil
+		}
+		if err := c.flushDraft(); err != nil {
+			return err
+		}
+	}
 	c.observeOutput(chunk)
 	return c.writeEncoded(c.encoder.Encode(chunk))
+}
+
+func (c *conversionStream) flushDraft() error {
+	c.flush = pendingFlush{}
+	for _, chunk := range c.draft {
+		c.observeOutput(chunk)
+		if err := c.writeEncoded(c.encoder.Encode(chunk)); err != nil {
+			return err
+		}
+	}
+	c.draft = nil
+	return nil
 }
 
 func (c *conversionStream) observeOutput(chunk codec.NeutralChunk) {
@@ -445,52 +452,32 @@ func (c *conversionStream) finish() (*SSEMetrics, error) {
 	}
 	if c.screener != nil {
 		kept, rejected := c.screener.Resolve()
-		for _, item := range kept {
-			for _, reasoning := range item.prefixReasoning {
-				c.responsesObserver.Observe(reasoning)
+		if len(rejected) > 0 {
+			// 已输出的正文或思考无法撤回，禁止再把另一轮的回答拼到当前流。
+			if c.sawFirst || !c.hooks.DeferFinish || c.hooks.OnScreenOutcome == nil {
+				return c.failStream("UPSTREAM_PROTOCOL", fmt.Errorf("模型调用了本轮未提供的工具 (%s)", rejected[0].Name))
 			}
-			c.replayObserver.Observe(item.chunk)
-			c.responsesObserver.Observe(item.chunk)
-			c.observeOutput(item.chunk)
-			if err := c.writeEncoded(c.encoder.Encode(item.chunk)); err != nil {
+			var text strings.Builder
+			for _, chunk := range c.draft {
+				if chunk.Kind == codec.NeutralChunkText {
+					text.WriteString(chunk.Text)
+				}
+			}
+			c.hooks.OnScreenOutcome(ToolScreenOutcome{RejectedCalls: rejected, DraftText: text.String(), Encoder: c.encoder})
+			return c.metrics, nil
+		}
+		if err := c.flushDraft(); err != nil {
+			return c.metrics, err
+		}
+		for _, item := range kept {
+			c.replayObserver.Observe(item)
+			c.observeOutput(item)
+			if err := c.writeEncoded(c.encoder.Encode(item)); err != nil {
 				return c.metrics, err
 			}
 		}
-		if len(rejected) > 0 {
-			if c.hooks.DeferFinish {
-				if c.screener.textOverflow {
-					return c.failStream("UPSTREAM_PROTOCOL", fmt.Errorf("工具纠偏需要的文本超过 %d 字节", maxGuardTextBytes))
-				}
-				if c.hooks.OnScreenOutcome != nil {
-					c.hooks.OnScreenOutcome(ToolScreenOutcome{
-						RejectedCalls: rejected,
-						EmittedText:   c.screener.emittedText.String(),
-						Encoder:       c.encoder,
-					})
-				}
-				totalDuration := time.Since(c.start).Milliseconds()
-				c.metrics.FirstTokenMs = c.firstTokenMs
-				c.metrics.FirstTextMs = c.firstTextMs
-				c.metrics.LastTokenMs = c.lastTokenMs
-				c.metrics.GenerationDurationMs = totalDuration
-				FillUsageMetrics(c.metrics, c.encoder.Usage(), c.outputChars, totalDuration)
-				return c.metrics, nil
-			}
-			// 未启用纠偏续跑时也拦截未提供工具并回传明确错误。
-			return c.failStream("UPSTREAM_PROTOCOL", fmt.Errorf("模型调用了本轮未提供的工具 (%s)", rejected[0].Name))
-		}
-		if c.hooks.AccumulatedUsage != nil {
-			if usage := c.hooks.AccumulatedUsage(); usage != nil {
-				if c.screenerFinishChunk == nil {
-					c.screenerFinishChunk = &codec.NeutralChunk{Kind: codec.NeutralChunkCompleted}
-				}
-				c.screenerFinishChunk.Usage = usage
-			}
-		}
-		if c.screenerFinishChunk != nil {
-			c.replayObserver.Observe(*c.screenerFinishChunk)
-			c.responsesObserver.Observe(*c.screenerFinishChunk)
-			if err := c.writeEncoded(c.encoder.Encode(*c.screenerFinishChunk)); err != nil {
+		for _, chunk := range c.screener.finishChunks(c.hooks.AccumulatedUsage) {
+			if err := c.writeEncoded(c.encoder.Encode(chunk)); err != nil {
 				return c.metrics, err
 			}
 		}
@@ -507,7 +494,7 @@ func (c *conversionStream) finish() (*SSEMetrics, error) {
 	if c.replayObserver != nil {
 		c.metrics.HistoryReplay = c.replayObserver.Receipt()
 	}
-	c.metrics.ResponsesReasoning = c.responsesObserver.Bundles()
+	c.metrics.ResponsesReasoning = c.responsesObserver.BundlesForTools(c.hooks.OfferedTools)
 	return c.metrics, nil
 }
 

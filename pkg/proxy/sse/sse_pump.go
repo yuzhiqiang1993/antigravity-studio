@@ -141,6 +141,12 @@ func readBoundedSSELineWithState(reader *bufio.Reader) (string, bool, error) {
 	}
 }
 
+// pendingFlush 由消费协程设置并触发，确保短暂延后的首帧不会等待上游下一次写入。
+type pendingFlush struct {
+	deadline <-chan time.Time
+	emit     func() error
+}
+
 // pumpWithKeepAlive 运行「背压单步读协程 + 定时保活帧」通用泵循环，
 // 供字节直通流（StreamSSEThroughWithHooks）与协议转换流（ConvertStreamWithHooks）共用。
 func pumpWithKeepAlive[T any](
@@ -148,7 +154,7 @@ func pumpWithKeepAlive[T any](
 	produce func(emit func(item T, waitNext bool) bool),
 	onKeepAlive func() error,
 	onItem func(item T) (stop bool, err error),
-	onEOF func() error,
+	flush *pendingFlush,
 ) error {
 	type pumpItem struct {
 		item     T
@@ -204,14 +210,18 @@ func pumpWithKeepAlive[T any](
 		keepAliveTimer.Reset(keepAliveInterval)
 	}
 
+	if flush == nil {
+		flush = &pendingFlush{}
+	}
 	for {
 		select {
+		case <-flush.deadline:
+			if err := flush.emit(); err != nil {
+				return err
+			}
 		case wrapped, ok := <-itemCh:
 			resetKeepAlive()
 			if !ok {
-				if onEOF != nil {
-					return onEOF()
-				}
 				return nil
 			}
 			stop, err := onItem(wrapped.item)
