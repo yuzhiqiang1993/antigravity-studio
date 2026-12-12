@@ -188,59 +188,43 @@ func filterEligibleCandidates(
 	return admittedCandidates(remaining, opts)
 }
 
+// admittedCandidates 返回独立的候选切片，调用方可以调整展示或选举顺序。
 func admittedCandidates(accounts []model.AccountInfo, opts AdmissionOptions) []model.AccountInfo {
-	allowRelaxed := !opts.StrictWeeklySelection
-	// 记录各阶段存活账号
-	var stage3Pass []model.AccountInfo
-	var stage4Pass []model.AccountInfo
-
-	for _, acc := range accounts {
-		res := EvaluateAccountAdmission(acc, opts)
-		if allowRelaxed && res.PassedStage3 {
-			stage3Pass = append(stage3Pass, acc)
-		}
+	var eligible []model.AccountInfo
+	var relaxedIndexes []int
+	for i := range accounts {
+		res := EvaluateAccountAdmission(accounts[i], opts)
 		if res.Eligible {
-			stage4Pass = append(stage4Pass, acc)
+			if eligible == nil {
+				eligible = make([]model.AccountInfo, 0, len(accounts)-i)
+			}
+			eligible = append(eligible, accounts[i])
+		} else if eligible == nil && !opts.StrictWeeklySelection && res.PassedStage3 && !opts.ExcludedMap[accounts[i].ID] {
+			// 一旦有健康账号，就不再需要记录降级候选。
+			relaxedIndexes = append(relaxedIndexes, i)
 		}
 	}
-
-	// 若 Stage 4 有合格账号，直接返回
-	if len(stage4Pass) > 0 {
-		return stage4Pass
+	if len(eligible) > 0 {
+		return eligible
 	}
 
-	// 严格策略不允许阈值降级，交由上层返回无可用账号。
-	if !allowRelaxed {
-		return nil
-	}
-
-	// === 降级阶梯 ===
-	// 放宽阈值至“仍有正余额”，但仍要求未冷却/未熔断、现存窗口未耗尽；
-	// 存在可用备用号时优先返回备用号，避免过早把宿主主号榨干至 0% 触发客户端锁死。
-	var relaxedBackups []model.AccountInfo
-	var relaxedHost []model.AccountInfo
-	for _, acc := range stage3Pass {
-		if opts.ExcludedMap[acc.ID] {
+	// 健康池枯竭时只接纳仍有正余额的账号，优先备用号，最后才回退宿主主号。
+	var backups, host []model.AccountInfo
+	for _, i := range relaxedIndexes {
+		acc := &accounts[i]
+		if !HasFiveHourQuotaRemaining(snapshotForAccount(opts.PoolQuotas, acc.ID), opts.QuotaFamily, false) {
 			continue
 		}
-		if HasFiveHourQuotaRemaining(snapshotForAccount(opts.PoolQuotas, acc.ID), opts.QuotaFamily, false) {
-			if opts.HostAccountID != "" && acc.ID == opts.HostAccountID {
-				relaxedHost = append(relaxedHost, acc)
-			} else {
-				relaxedBackups = append(relaxedBackups, acc)
-			}
+		if opts.HostAccountID != "" && acc.ID == opts.HostAccountID {
+			host = append(host, *acc)
+		} else {
+			backups = append(backups, *acc)
 		}
 	}
-	if len(relaxedBackups) > 0 {
-		return relaxedBackups
+	if len(backups) > 0 {
+		return backups
 	}
-	if len(relaxedHost) > 0 {
-		return relaxedHost
-	}
-
-	// 健康池枯竭后不再无条件返回冷却/零额度账号；
-	// 绝境保底由 AccountPool.selectLastGaspFallback 统一处理。
-	return nil
+	return host
 }
 
 // CanServeModelFamily 判断账号凭据、状态与配额快照是否允许服务指定模型族（"gemini" 或 "claude"）。

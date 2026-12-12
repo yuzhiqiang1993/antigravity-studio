@@ -237,42 +237,26 @@ func (p *AccountPool) selectControlPlaneAccount(dCtx model.AccountDecisionContex
 	return host, false
 }
 
-// prioritizeHostCandidate 将 effective host 移到候选首位。
-// 宿主主号优先加入健康池，
-// 从而在 SWRR / 效用比较完全平局时优先保持主号。
-func prioritizeHostCandidate(candidates []model.AccountInfo, hostID string) []model.AccountInfo {
-	if hostID == "" || len(candidates) <= 1 {
-		return candidates
+// prioritizeKnownCandidates 仅调整本次准入新建的候选切片。冷启动无快照时保留全部候选，
+// 已有配额数据时只保留有快照的账号，再将宿主移到首位以打破同分平局。
+func prioritizeKnownCandidates(candidates []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot, hostID string) []model.AccountInfo {
+	if len(quotas) > 0 {
+		candidates = slices.DeleteFunc(candidates, func(acc model.AccountInfo) bool {
+			_, known := quotas[acc.ID]
+			return !known
+		})
 	}
-	for i := range candidates {
-		if candidates[i].ID != hostID {
-			continue
+	if hostID != "" {
+		for i := range candidates {
+			if candidates[i].ID == hostID {
+				host := candidates[i]
+				copy(candidates[1:i+1], candidates[:i])
+				candidates[0] = host
+				break
+			}
 		}
-		if i == 0 {
-			return candidates
-		}
-		out := make([]model.AccountInfo, 0, len(candidates))
-		out = append(out, candidates[i])
-		out = append(out, candidates[:i]...)
-		out = append(out, candidates[i+1:]...)
-		return out
 	}
 	return candidates
-}
-
-// filterCandidatesWithKnownQuota 在已有配额数据时，剔除尚未拿到快照的账号。
-// 若全池完全没有配额数据，则保留候选，避免启动初期无号可用。
-func filterCandidatesWithKnownQuota(candidates []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot) []model.AccountInfo {
-	if len(quotas) == 0 {
-		return candidates
-	}
-	filtered := make([]model.AccountInfo, 0, len(candidates))
-	for _, acc := range candidates {
-		if _, ok := quotas[acc.ID]; ok {
-			filtered = append(filtered, acc)
-		}
-	}
-	return filtered
 }
 
 // SelectNextAfterFailure 在账号遭遇 429/403/5xx 后重新选号。
