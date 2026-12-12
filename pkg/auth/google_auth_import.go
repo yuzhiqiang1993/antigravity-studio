@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -142,18 +141,6 @@ func (m *OAuthFlowManager) doRefreshAccessToken(ctx context.Context, refreshToke
 	return tokenResp.AccessToken, expiresAt, nil
 }
 
-func readGoogleOAuthResponse(body io.Reader) ([]byte, error) {
-	const maxOAuthResponseBytes = 1 << 20
-	data, err := io.ReadAll(io.LimitReader(body, maxOAuthResponseBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(data) > maxOAuthResponseBytes {
-		return nil, fmt.Errorf("Google OAuth 响应超过 %d 字节限制", maxOAuthResponseBytes)
-	}
-	return data, nil
-}
-
 // tokenRefreshError 把 Google token 端点的错误翻译成用户能照做的提示。
 //
 // invalid_grant 保留原文：上游还有按这个标记判定凭据失效的逻辑，不能吞掉。
@@ -186,16 +173,6 @@ func (m *OAuthFlowManager) ImportEntryViaRefreshTokenContext(ctx context.Context
 		ctx = context.Background()
 	}
 	return m.importEntryWithClient(ctx, entry, m.resolveHTTPClient(nil, nil))
-}
-
-func (m *OAuthFlowManager) newBatchImportClient() (*http.Client, func()) {
-	m.mu.Lock()
-	reg := m.clientRegistry
-	m.mu.Unlock()
-	if reg != nil {
-		return reg.NewEphemeralAPIClient(15 * time.Second)
-	}
-	return m.resolveHTTPClient(nil, nil), func() {}
 }
 
 func (m *OAuthFlowManager) importEntryWithClient(ctx context.Context, entry RefreshTokenEntry, client *http.Client) (*model.AccountInfo, error) {
