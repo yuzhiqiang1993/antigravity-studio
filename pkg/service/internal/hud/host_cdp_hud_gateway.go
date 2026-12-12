@@ -312,24 +312,12 @@ func queryConversationSessionAggregatesWithPricing(activityStore *store.Activity
 			}
 		}
 	}
-	if ttftCount > 0 {
-		v := int64(math.Round(float64(ttftSum) / float64(ttftCount)))
-		out.AvgFirstTokenMs = &v
-	}
-	if durCount > 0 {
-		v := int64(math.Round(float64(durSum) / float64(durCount)))
-		out.AvgDurationMs = &v
-	}
+	out.AvgFirstTokenMs = model.MeanDurationMs(ttftSum, ttftCount)
+	out.AvgDurationMs = model.MeanDurationMs(durSum, durCount)
 	out.ExactTpsSamples = len(exactTpsList)
-	if p50, ok := store.MedianFloat64(exactTpsList); ok {
-		rounded := math.Round(p50*10) / 10
-		out.ExactP50Tps = &rounded
-	}
+	out.ExactP50Tps = model.SessionMedianTPS(exactTpsList)
 	out.EstimatedTpsSamples = len(estTpsList)
-	if p50, ok := store.MedianFloat64(estTpsList); ok {
-		rounded := math.Round(p50*10) / 10
-		out.EstimatedP50Tps = &rounded
-	}
+	out.EstimatedP50Tps = model.SessionMedianTPS(estTpsList)
 	if primary, isEst := store.PrimarySplitP50Tps(out.ExactP50Tps, out.ExactTpsSamples, out.EstimatedP50Tps, out.EstimatedTpsSamples); primary != nil {
 		v := *primary
 		out.AvgTPS = &v
