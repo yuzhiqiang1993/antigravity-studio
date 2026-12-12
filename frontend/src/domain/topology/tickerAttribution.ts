@@ -4,6 +4,7 @@ import type { ContextBreakdown } from '../../types/ipc';
 import { accountPoolStrategyLabel } from '../quota/accountPoolStrategy';
 import { resolveLiveSessionActionLabel } from '../../utils/actionLabels.ts';
 import { activityFirstOutputMs, activityGenerationTps, selectionReason } from '../activity/activityPresentation';
+import { parseActivityExtraMetadata } from '../activity/activityMetadata';
 import { activityCacheHitPercent } from '../activity/activityRow';
 import {
   formatClockTime,
@@ -67,17 +68,6 @@ export interface TickerAttribution extends TickerQueueItem {
   toolCallName?: string;
   actionTarget?: string;
   backgroundTaskCount?: number;
-}
-
-function parseMetadata(raw: string | null | undefined): Record<string, unknown> {
-  try {
-    const value: unknown = JSON.parse(raw || '{}');
-    return value && typeof value === 'object' && !Array.isArray(value)
-      ? value as Record<string, unknown>
-      : {};
-  } catch {
-    return {};
-  }
 }
 
 // Empty strings are captured values, not permission to reuse an older snapshot.
@@ -268,10 +258,48 @@ function dispatchModels(metadata: Record<string, unknown>, session: TopologySess
     displayModel: composeModelLabel(display, tier) || unknownModelName(en) };
 }
 
+/** 成功或在途时说明选择原因，失败时先报告实际结果，再标注承接方。 */
+function dispatchReason(
+  log: ActivityLog | undefined,
+  status: ReturnType<typeof requestStatus>,
+  official: boolean,
+  target: string,
+  rawReason: string,
+  en: boolean,
+): string {
+  const outcome = outcomeReason(log, status, en);
+  if (!official) {
+    if (outcome) {
+      const serving = target
+        ? (en ? `Provider ${target}` : `服务商 ${target}`)
+        : (en ? 'Provider not recorded' : '服务商未记录');
+      return `${outcome} · ${serving}`;
+    }
+    if (!target) return en ? 'Provider not recorded' : '未记录服务商';
+    return status.isPending
+      ? (en ? `Calling via ${target}` : `正在通过 ${target} 发起请求`)
+      : (en ? `Call completed via ${target}` : `已通过 ${target} 完成调用`);
+  }
+
+  const direct = isRelayDisabledReason(rawReason);
+  if (outcome) {
+    const serving = target
+      ? (en ? `Account ${target}` : `账号 ${target}`)
+      : direct
+        ? (en ? 'Client direct passthrough' : '客户端凭据直连')
+        : (en ? 'Serving account not recorded' : '账号未记录');
+    return `${outcome} · ${serving}`;
+  }
+  if (target) return selectionReason(rawReason, target, en);
+  return direct
+    ? (en ? 'Relay disabled, passing through client credentials' : '未开启账号轮换，按客户端凭据直连')
+    : (en ? 'Serving account not recorded' : '尚未记录账号');
+}
+
 function describeDispatch(id: string, session: TopologySession | undefined, log: ActivityLog | undefined,
   en: boolean, mask: (text: string) => string, config: ModelDisplayNameConfig | null): TickerAttribution {
   const metadata: Record<string, unknown> = {
-    ...parseMetadata(log?.extra_metadata_json),
+    ...parseActivityExtraMetadata(log?.extra_metadata_json),
     ...parseModelIdentity(log?.model_identity_json),
   };
   const rawProvider = capturedText(log?.provider_name, session?.providerName);
@@ -286,44 +314,19 @@ function describeDispatch(id: string, session: TopologySession | undefined, log:
   const account = mask(accountKnown ? rawAccount : (en ? 'Account unconfirmed' : '账号待确认'));
   const provider = mask(rawProvider);
   const official = log?.is_official_passthrough ?? session?.isOfficial ?? false;
-  const target = official ? account : provider;
+  const target = official ? (accountKnown ? account : '') : provider;
   const rawReason = capturedText(metadata.decision_reason, session?.decisionReason);
-  const relayDisabled = isRelayDisabledReason(rawReason);
   const strategy = capturedText(metadata.routing_strategy, log?.routing_strategy, session?.routingStrategy);
   const source = capturedText(log?.client_source, session?.clientSourceName,
     session?.sourceHost ? HOST_DISPLAY_NAME[session.sourceHost] : undefined);
   const timestamp = nonnegative(log?.timestamp) ?? nonnegative(session?.startedAtMs) ?? 0;
   const status = requestStatus(session, log, en);
-  const outcome = outcomeReason(log, status, en);
-  const serving = official
-    ? accountKnown
-      ? (en ? `Account ${account}` : `账号 ${account}`)
-      : relayDisabled
-        ? (en ? 'Client direct passthrough' : '客户端凭据直连')
-        : (en ? 'Serving account not recorded' : '账号未记录')
-    : provider ? (en ? `Provider ${provider}` : `服务商 ${provider}`) : (en ? 'Provider not recorded' : '服务商未记录');
-  const reason = outcome
-    ? `${outcome} · ${serving}`
-    : official
-      ? accountKnown
-        ? selectionReason(rawReason, target, en)
-        : relayDisabled
-          ? (en ? 'Relay disabled, passing through client credentials' : '未开启账号轮换，按客户端凭据直连')
-          : (en ? 'Serving account not recorded' : '尚未记录账号')
-      : provider
-        ? status.isPending
-          ? (en ? `Calling via ${provider}` : `正在通过 ${provider} 发起请求`)
-          : (en ? `Call completed via ${provider}` : `已通过 ${provider} 完成调用`)
-        : (en ? 'Provider not recorded' : '未记录服务商');
+  const reason = dispatchReason(log, status, official, target, rawReason, en);
 
-  const parentSessionId = [metadata.parent_session_id, session?.parentSessionId]
-    .find((value): value is string => typeof value === 'string' && value.trim() !== '')?.trim();
-  const subagentTask = [metadata.subagent_task, session?.subagentTask]
-    .find((value): value is string => typeof value === 'string' && value.trim() !== '')?.trim();
-  const sessionId = [log?.session_id, session?.sessionId, parentSessionId]
-    .find((value): value is string => typeof value === 'string' && value.trim() !== '')?.trim();
-  const sessionTitle = [log?.session_title, session?.sessionTitle]
-    .find((value): value is string => typeof value === 'string' && value.trim() !== '')?.trim();
+  const parentSessionId = firstNonBlankText(metadata.parent_session_id, session?.parentSessionId).trim() || undefined;
+  const subagentTask = firstNonBlankText(metadata.subagent_task, session?.subagentTask).trim() || undefined;
+  const sessionId = firstNonBlankText(log?.session_id, session?.sessionId, parentSessionId).trim() || undefined;
+  const sessionTitle = firstNonBlankText(log?.session_title, session?.sessionTitle).trim() || undefined;
 
   return {
     id,
