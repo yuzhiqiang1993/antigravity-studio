@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -96,19 +97,14 @@ func HasCustomModels(cfg *model.AppConfig) bool {
 		return false
 	}
 	effectiveRuntimeIDs := model.ResolveEffectiveRuntimeModelIDs(cfg)
-	for i := range cfg.ModelRouteVariants {
-		variant := cfg.ModelRouteVariants[i]
+	for _, variant := range cfg.ModelRouteVariants {
 		if variant.Kind == model.ModelVariantTiered || variant.BindingID == nil || !variant.Enabled {
 			continue
 		}
 		if effectiveRuntimeIDs[variant.VariantID] == "" {
 			continue
 		}
-		binding, ok := findBindingByID(cfg, *variant.BindingID)
-		if !ok || !binding.Enabled {
-			continue
-		}
-		if _, ok := findEnabledProviderByID(cfg, binding.ProviderConfigID); ok {
+		if hasCatalogBinding(cfg, *variant.BindingID) {
 			return true
 		}
 	}
@@ -143,8 +139,8 @@ func buildLocalCatalogFromRoot(root map[string]any, cfg *model.AppConfig, cliGat
 
 type byokVariantRecord struct {
 	variant          model.ModelRouteVariant
-	binding          model.ProviderModelBinding
-	provider         model.Provider
+	binding          *model.ProviderModelBinding
+	provider         *model.Provider
 	entry            map[string]any
 	groupDisplayName string
 }
@@ -157,82 +153,111 @@ func buildLocalCatalogEntriesForContainer(
 	officialOccupiedOpt ...map[string]bool,
 ) ([]map[string]any, []byokModelGroup) {
 	effectiveRuntimeIDs := model.ResolveEffectiveRuntimeModelIDs(cfg, officialOccupiedOpt...)
-
+	if len(effectiveRuntimeIDs) == 0 {
+		return nil, []byokModelGroup{}
+	}
+	bindings := indexCatalogBindings(cfg)
+	policies := indexCatalogPolicies(cfg.CompressionPolicyAssignments)
 	var entries []map[string]any
 	var records []byokVariantRecord
-	for i := range cfg.ModelRouteVariants {
-		variant := cfg.ModelRouteVariants[i]
-		if variant.Kind == model.ModelVariantTiered {
+	for _, variant := range cfg.ModelRouteVariants {
+		if !variant.Enabled || variant.Kind == model.ModelVariantTiered || variant.BindingID == nil {
 			continue
 		}
-		if variant.BindingID == nil {
-			continue
-		}
-		binding, ok := findBindingByID(cfg, *variant.BindingID)
-		if !ok {
-			continue
-		}
-		provider, ok := findEnabledProviderByID(cfg, binding.ProviderConfigID)
-		if !ok {
-			continue
-		}
-		if !variant.Enabled || !binding.Enabled {
+		source, ok := bindings[*variant.BindingID]
+		if !ok || !source.binding.Enabled || source.provider == nil {
 			continue
 		}
 		variant.RuntimeModelID = effectiveRuntimeIDs[variant.VariantID]
 		if variant.RuntimeModelID == "" {
 			continue
 		}
-		policy := policyForVariant(cfg, variant, binding)
-		entry := buildCatalogEntry(variant, binding, provider, policy, officialIcons)
+		policy := policies.forVariant(variant.VariantID, source.binding)
+		entry := buildCatalogEntry(variant, *source.binding, *source.provider, policy, officialIcons)
 		if cliGateway && policy != nil && entry["modelExperiments"] != nil {
-			if input, _ := binding.TokenLimits.CLIGatewayWindow(policy.MaxTokenLimit); input > 0 {
+			if input, _ := source.binding.TokenLimits.CLIGatewayWindow(policy.MaxTokenLimit); input > 0 {
 				entry["inputTokenLimit"] = input
 			}
 		}
 		entries = append(entries, entry)
-		records = append(records, byokVariantRecord{variant: variant, binding: binding, provider: provider, entry: entry})
+		records = append(records, byokVariantRecord{
+			variant: variant, binding: source.binding, provider: source.provider, entry: entry,
+		})
 	}
 
 	disambiguateBYOKCatalogDisplayNames(records, container, customCatalogKeys(cfg))
 	return entries, buildBYOKGroupedModels(records)
 }
 
-// findBindingByID 按 bindingId 查找 Provider 模型绑定。
-func findBindingByID(cfg *model.AppConfig, bindingID string) (model.ProviderModelBinding, bool) {
-	for _, b := range cfg.ProviderModelBindings {
-		if b.BindingID == bindingID {
-			return b, true
+// 存在性检查通常首项即命中，直接短路，避免为一次查找构造完整索引。
+func hasCatalogBinding(cfg *model.AppConfig, id string) bool {
+	for i := range cfg.ProviderModelBindings {
+		binding := &cfg.ProviderModelBindings[i]
+		if binding.BindingID != id {
+			continue
 		}
+		if !binding.Enabled {
+			return false
+		}
+		for j := range cfg.Providers {
+			provider := &cfg.Providers[j]
+			if provider.Enabled && provider.ID == binding.ProviderConfigID {
+				return true
+			}
+		}
+		return false
 	}
-	return model.ProviderModelBinding{}, false
+	return false
 }
 
-// findEnabledProviderByID 按 id 查找已启用的 Provider。
-func findEnabledProviderByID(cfg *model.AppConfig, providerID string) (model.Provider, bool) {
-	for _, p := range cfg.Providers {
-		if p.ID == providerID && p.Enabled {
-			return p, true
-		}
-	}
-	return model.Provider{}, false
+// 目录按配置中的首个绑定及首个已启用服务商查找。倒序填表保留旧配置里重复 ID 的优先级。
+type catalogBinding struct {
+	binding  *model.ProviderModelBinding
+	provider *model.Provider
 }
 
-// policyForVariant 解析变体生效的压缩策略。
-//
-// 优先级：变体级指派 > 绑定级指派 > 绑定自带策略。
-func policyForVariant(cfg *model.AppConfig, variant model.ModelRouteVariant, binding model.ProviderModelBinding) *model.ModelCompressionPolicy {
-	for _, assignment := range cfg.CompressionPolicyAssignments {
-		if assignment.TargetType == model.CompressionTargetModelRoute && assignment.TargetID == variant.VariantID {
-			return &assignment.Policy
+func indexCatalogBindings(cfg *model.AppConfig) map[string]catalogBinding {
+	providers := make(map[string]*model.Provider, len(cfg.Providers))
+	for i := len(cfg.Providers) - 1; i >= 0; i-- {
+		p := &cfg.Providers[i]
+		if p.Enabled {
+			providers[p.ID] = p
 		}
 	}
-	for _, assignment := range cfg.CompressionPolicyAssignments {
-		if assignment.TargetType == model.CompressionTargetProviderBinding && assignment.TargetID == binding.BindingID {
-			return &assignment.Policy
+	bindings := make(map[string]catalogBinding, len(cfg.ProviderModelBindings))
+	for i := len(cfg.ProviderModelBindings) - 1; i >= 0; i-- {
+		b := &cfg.ProviderModelBindings[i]
+		bindings[b.BindingID] = catalogBinding{binding: b, provider: providers[b.ProviderConfigID]}
+	}
+	return bindings
+}
+
+// 目录与 CLI 共享同一优先级。变体级指派优先，随后是绑定级指派和绑定自带策略。
+type catalogPolicies struct {
+	byVariant, byBinding map[string]*model.ModelCompressionPolicy
+}
+
+func indexCatalogPolicies(assignments []model.ModelCompressionPolicyAssignment) catalogPolicies {
+	var policies catalogPolicies
+	if len(assignments) == 0 {
+		return policies
+	}
+	policies.byVariant = make(map[string]*model.ModelCompressionPolicy)
+	policies.byBinding = make(map[string]*model.ModelCompressionPolicy)
+	for i := len(assignments) - 1; i >= 0; i-- {
+		a := &assignments[i]
+		switch a.TargetType {
+		case model.CompressionTargetModelRoute:
+			policies.byVariant[a.TargetID] = &a.Policy
+		case model.CompressionTargetProviderBinding:
+			policies.byBinding[a.TargetID] = &a.Policy
 		}
 	}
-	return binding.CompressionPolicy
+	return policies
+}
+
+func (p catalogPolicies) forVariant(id string, binding *model.ProviderModelBinding) *model.ModelCompressionPolicy {
+	return cmp.Or(p.byVariant[id], p.byBinding[binding.BindingID], binding.CompressionPolicy)
 }
 
 // buildCatalogEntry 构造单条目录条目。
@@ -247,25 +272,9 @@ func buildCatalogEntry(
 	runtimeModelID := model.EffectiveRuntimeModelID(variant)
 	limits := binding.TokenLimits
 
-	var contextWindow, inputLimit, outputLimit *int64
-	if limits.ContextWindow != nil {
-		v := *limits.ContextWindow
-		contextWindow = &v
-	} else if limits.InputTokenLimit != nil {
-		v := *limits.InputTokenLimit
-		contextWindow = &v
-	}
-	if limits.InputTokenLimit != nil {
-		v := *limits.InputTokenLimit
-		inputLimit = &v
-	} else if limits.ContextWindow != nil {
-		v := *limits.ContextWindow
-		inputLimit = &v
-	}
-	if limits.OutputTokenLimit != nil {
-		v := *limits.OutputTokenLimit
-		outputLimit = &v
-	}
+	contextWindow := cmp.Or(limits.ContextWindow, limits.InputTokenLimit)
+	inputLimit := cmp.Or(limits.InputTokenLimit, limits.ContextWindow)
+	outputLimit := limits.OutputTokenLimit
 
 	capabilities := binding.Capabilities
 	displayName := variant.DisplayName
