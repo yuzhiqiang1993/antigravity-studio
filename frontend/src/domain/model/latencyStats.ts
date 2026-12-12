@@ -75,6 +75,11 @@ export function resolveModelIdentity(log: LatencyLogLike): ResolvedModelIdentity
   return null;
 }
 
+// 汇总与分组使用相同的模型范围。损坏或空的身份 JSON 本身不能证明模型可识别。
+function hasLatencyIdentity(log: LatencyLogLike): boolean {
+  return Boolean(log.model_id?.trim()) || resolveModelIdentity(log) !== null;
+}
+
 function pickString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value : null;
 }
@@ -276,11 +281,7 @@ export function summarizeModelLatencyStats(overview: ModelLatencyOverview | null
     const valid = stats.filter((stat) => stat.sampleCount > 0 || stat.completedCount > 0);
     const totalCompleted = valid.reduce((sum, stat) => sum + stat.completedCount, 0);
 
-    const modelLatencyLogs = logs.filter((log) => {
-      const identity = log.model_identity_json;
-      if (identity && identity.trim() !== '') return true;
-      return Boolean(log.model_id && log.model_id.trim() !== '');
-    });
+    const modelLatencyLogs = logs.filter(hasLatencyIdentity);
 
     const ttftSamples = firstTokenSamples(modelLatencyLogs);
     const overallAvgTtft =
@@ -499,9 +500,7 @@ export function resolveSplitTpsSummary(
   }
 
   if (!isFiltered && !overview && logs && logs.length > 0) {
-    const { exact, estimated } = splitThroughputSamples(
-      logs.filter((l) => Boolean(l.model_identity_json?.trim() || l.model_id?.trim())),
-    );
+    const { exact, estimated } = splitThroughputSamples(logs.filter(hasLatencyIdentity));
     const exactP50 = medianOfNumbers(exact);
     const estimatedP50 = medianOfNumbers(estimated);
     return {
