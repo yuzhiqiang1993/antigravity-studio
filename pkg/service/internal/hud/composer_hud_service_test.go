@@ -111,7 +111,7 @@ func TestHUDContextPreservesWorkingLimitOverPhysicalFallback(t *testing.T) {
 		CompressionThreshold: 120_000,
 		LimitKind:            requestctx.LimitKindOfficialCompression,
 	}
-	l1Ctx := buildGatewayContextMetrics(cfgStore, probe, "gemini-4-neon-high", "本地记录", 92_700, cb, 47, 1_000_000)
+	l1Ctx := buildGatewayContextMetricsWithCandidates(cfgStore, probe, "gemini-4-neon-high", nil, "本地记录", 92_700, cb, 47, 1_000_000)
 	if l1Ctx.LimitTokens != 896_000 || l1Ctx.PhysicalContextLimit != phys ||
 		l1Ctx.CompressionThreshold != 120_000 || l1Ctx.LimitKind != requestctx.LimitKindOfficialCompression {
 		t.Fatalf("L1 fallback overwrote working limit with physical: %+v", l1Ctx)
@@ -124,7 +124,7 @@ func TestHUDContextPreservesWorkingLimitOverPhysicalFallback(t *testing.T) {
 		CompressionThreshold: 100_000,
 		LimitKind:            requestctx.LimitKindCustomCompression,
 	}
-	removedCtx := buildGatewayContextMetrics(cfgStore, probe, "gemini-4-neon-high", "本地记录", 92_700, cbRemovedCustom, 47, 0)
+	removedCtx := buildGatewayContextMetricsWithCandidates(cfgStore, probe, "gemini-4-neon-high", nil, "本地记录", 92_700, cbRemovedCustom, 47, 0)
 	if removedCtx.LimitTokens != 0 || removedCtx.PhysicalContextLimit != phys || removedCtx.LimitKind != "" || removedCtx.CompressionThreshold != 0 {
 		t.Fatalf("stale custom_compression should not survive config removal: %+v", removedCtx)
 	}
@@ -238,7 +238,7 @@ func TestHUDWorkingWindowAcrossSnapshots(t *testing.T) {
 		t.Fatalf("working window exceeds new capacity: %+v", smaller)
 	}
 	cb := &model.ContextBreakdown{ContextLimit: physical, PhysicalContextLimit: physical, LimitKind: requestctx.LimitKindPhysical}
-	if ctx := buildGatewayContextMetrics(nil, nil, id, "", 89_600, cb, 0, 0); ctx.LimitTokens != 0 || ctx.PhysicalContextLimit != physical {
+	if ctx := buildGatewayContextMetricsWithCandidates(nil, nil, id, nil, "", 89_600, cb, 0, 0); ctx.LimitTokens != 0 || ctx.PhysicalContextLimit != physical {
 		t.Fatalf("unverified gateway physical limit used as working limit: %+v", ctx)
 	}
 }

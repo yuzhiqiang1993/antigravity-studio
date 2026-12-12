@@ -10,7 +10,8 @@ import (
 
 func init() {
 	host.EnableTestIsolationPolicy()
-	disableAutoBackgroundTasksForTest()
+	// 禁止测试进程启动官方目录预热、用量预热、计价轮询与 CDP 自动注入。
+	autoBackgroundTasksDisabled.Store(true)
 	manualBatchJitterFn = nil
 	catalogBackfillJitterFn = nil
 }

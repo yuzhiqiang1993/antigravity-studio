@@ -11,11 +11,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
 )
 
-const (
-	maxSessionStateBytes = statedb.MaxSessionStateBytes
-	layoutKeyPrefix      = statedb.LayoutKeyPrefix
-)
-
 type sessionReferences struct {
 	byID       map[string]map[string]bool
 	incomplete bool

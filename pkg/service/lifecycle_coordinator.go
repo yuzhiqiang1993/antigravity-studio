@@ -8,12 +8,6 @@ import (
 
 var autoBackgroundTasksDisabled atomic.Bool
 
-// disableAutoBackgroundTasksForTest 在测试进程中关闭无人值守后台任务（官方目录预热、用量预热、远端计价/汇率轮询、CDP 自动注入），
-// 替代生产代码里散落的 flag.Lookup("test.v")。
-func disableAutoBackgroundTasksForTest() {
-	autoBackgroundTasksDisabled.Store(true)
-}
-
 func shouldSkipAutoBackgroundTasks() bool {
 	return autoBackgroundTasksDisabled.Load()
 }
