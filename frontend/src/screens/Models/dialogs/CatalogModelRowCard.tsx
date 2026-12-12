@@ -12,6 +12,8 @@ import {
   Check,
 } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
+import { usePrivacyStore } from '../../../stores/usePrivacyStore';
+import { maskTextEmails } from '../../../utils/privacy';
 
 export type { CatalogModelRowCardProps };
 
@@ -282,6 +284,7 @@ export const CatalogModelRowCard: React.FC<CatalogModelRowCardProps> = (props) =
   const { config, isChecked, isSingleMode, onToggleCheck } = props;
 
   const tokens = useCatalogTokenInputs(props);
+  const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
   return (
     <div
       className="flex w-full flex-col gap-2.5 rounded-xl border px-3.5 py-3 transition-colors duration-150"
@@ -338,7 +341,7 @@ export const CatalogModelRowCard: React.FC<CatalogModelRowCardProps> = (props) =
 
       {config.testErrorMessage && (
         <p role="status" className="line-clamp-3 break-words text-xs text-[var(--studio-text-error)]">
-          {config.testErrorMessage}
+          {maskTextEmails(config.testErrorMessage, isPrivacyMode)}
         </p>
       )}
 

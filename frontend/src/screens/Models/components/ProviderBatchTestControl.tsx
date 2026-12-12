@@ -10,6 +10,8 @@ import { StudioIconButton } from '../../../components/ui/StudioIconButton';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { useTranslation } from '../../../i18n';
 import { formatDuration } from '../../../utils/format';
+import { usePrivacyStore } from '../../../stores/usePrivacyStore';
+import { maskTextEmails } from '../../../utils/privacy';
 import { fillTemplate } from '../../../domain/model/providerUtils';
 import type { ModelCompressionPolicyAssignment } from '../../../types/ipc';
 import type {
@@ -51,6 +53,7 @@ function useProviderTestSummary(props: CustomProviderViewProps) {
   const { models, modelTestStatuses, toolTestStatuses, isProviderTesting } = props;
 
   const { s } = useTranslation();
+  const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
   const passedModels = models.filter(
     (model) => modelTestStatuses[model.binding_id]?.status === 'SUCCESS',
   );
@@ -88,7 +91,7 @@ function useProviderTestSummary(props: CustomProviderViewProps) {
     });
   }, [passedModels, modelTestStatuses, s.modelsTestLatencyAvgRangeTooltip, s.modelsTestLatencySingleTooltip]);
 
-  return { s, failedModels, passedCount, failedCount, hasTested, isAnyTesting, latencyTooltip };
+  return { s, isPrivacyMode, failedModels, passedCount, failedCount, hasTested, isAnyTesting, latencyTooltip };
 }
 
 function renderFailedTests(
@@ -102,7 +105,7 @@ function renderFailedTests(
   const failedNames = failedModels
     .map((model) => model.display_name || model.provider_model_id)
     .join('、');
-  const failedTooltip = fillTemplate(s.modelsFailedSummaryTooltip, { models: failedNames });
+  const failedTooltip = fillTemplate(s.modelsFailedSummaryTooltip, { models: maskTextEmails(failedNames, summary.isPrivacyMode) });
   const summaryLabel = fillTemplate(s.modelsSummaryWithFailed, {
     passed: passedCount,
     total: models.length,

@@ -6,6 +6,8 @@ import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { fillTemplate } from '../../../domain/model/providerUtils';
 import { formatDuration } from '../../../utils/format';
+import { usePrivacyStore } from '../../../stores/usePrivacyStore';
+import { maskTextEmails } from '../../../utils/privacy';
 
 export interface ModelTestFailureDetailDialogProps {
   modelName: string;
@@ -50,15 +52,17 @@ export const ModelTestFailureDetailDialog: React.FC<ModelTestFailureDetailDialog
   const { copiedKey, triggerCopy } = useCopyFeedback<'err'>(2000);
   const copied = copiedKey === 'err';
   const diagnosis = resolveFailureDiagnosis(statusCode, s);
+  const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
+  const displayError = maskTextEmails(errorMessage || s.modelsTestUnknownError, isPrivacyMode);
 
   const handleCopy = () => {
-    void triggerCopy('err', errorMessage);
+    void triggerCopy('err', displayError);
   };
 
   return (
     <StudioDialogScaffold
       title={isToolTest ? s.modelsToolTestFailureDetails : s.modelsTestFailureDetails}
-      subtitle={modelName}
+      subtitle={maskTextEmails(modelName, isPrivacyMode)}
       icon={<AlertCircle size={18} className="text-[var(--studio-badge-error-dot)]" />}
       maxWidth={520}
       onDismiss={onDismiss}
@@ -107,7 +111,7 @@ export const ModelTestFailureDetailDialog: React.FC<ModelTestFailureDetailDialog
         {/* Error Code Box */}
         <div className="relative">
           <pre className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 text-rose-200 font-mono text-xs max-h-56 overflow-y-auto whitespace-pre-wrap break-all select-text">
-            {errorMessage || s.modelsTestUnknownError}
+            {displayError}
           </pre>
           <button
             type="button"

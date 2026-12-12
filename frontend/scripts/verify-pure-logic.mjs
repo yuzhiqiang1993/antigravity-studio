@@ -11,6 +11,8 @@ import { readdirSync, statSync, readFileSync, existsSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { loadRelayDialog } from './account-dialog-harness.mjs';
 import { readErrorMessage } from '../src/utils/errorMessage.ts';
+import { maskTextEmails } from '../src/utils/privacy.ts';
+import { usePrivacyStore } from '../src/stores/usePrivacyStore.ts';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -1342,9 +1344,11 @@ async function main() {
     const connectionTestsSource = ts.createSourceFile('useModelConnectionTests.ts',
       readFileSync(join(FRONTEND, 'src/screens/Models/hooks/useModelConnectionTests.ts'), 'utf8'),
       ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
-    const statusMapper = connectionTestsSource.statements.find((node) =>
-      ts.isFunctionDeclaration(node) && node.name?.text === 'toModelTestStatus');
-    if (!statusMapper) throw new Error('useModelConnectionTests.toModelTestStatus not found');
+    const testHelpers = ['toModelTestStatus', 'maskTestNotice'].map((name) => {
+      const helper = connectionTestsSource.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === name);
+      if (!helper) throw new Error('useModelConnectionTests.' + name + ' not found');
+      return helper.getText(connectionTestsSource);
+    }).join('\n');
     const makeModelTestHandler = (name, context) => {
       let initializer;
       const findHandler = (node) => {
@@ -1355,7 +1359,7 @@ async function main() {
       };
       findHandler(connectionTestsSource);
       if (!initializer) throw new Error('useModelConnectionTests.' + name + ' not found');
-      const code = ts.transpileModule(`${statusMapper.getText(connectionTestsSource)}\nconst ${name} = ${initializer};`, {
+      const code = ts.transpileModule(`${testHelpers}\nconst ${name} = ${initializer};`, {
         compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
       }).outputText;
       return new Function('readErrorMessage', ...Object.keys(context), code + `\nreturn ${name};`)(readErrorMessage, ...Object.values(context));
@@ -1381,7 +1385,7 @@ async function main() {
       const handler = makeModelTestHandler(batch ? 'handleTestProvider' : 'handleTestSingleModel', {
         useCallback: (callback) => callback,
         performance: { now: () => { now += 1234; return now; } },
-        StudioApi,
+        StudioApi, maskTextEmails, usePrivacyStore,
         notify: Object.fromEntries(['info', 'success', 'warning', 'error'].map((kind) =>
           [kind, (message) => notices.push({ kind, message })])),
         setModelTestStatuses: (update) => { statuses = update(statuses); },

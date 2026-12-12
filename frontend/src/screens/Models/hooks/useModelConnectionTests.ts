@@ -20,6 +20,10 @@ import type {
 
 type ProbeConfig = Pick<AppConfig, 'providers' | 'provider_model_bindings' | 'outbound_proxy'>;
 
+function maskTestNotice(message: string) {
+  return maskTextEmails(message, usePrivacyStore.getState().isPrivacyMode);
+}
+
 function toModelTestStatus(
   bindingId: string,
   result: ModelTestResult | null | undefined,
@@ -211,7 +215,7 @@ function useOfficialConnectionTest(s: Pick<I18nDictionary, 'modelsTestSuccess' |
       const failedText = s.modelsTestFailed || '连通失败';
       setOfficialTestSummaryText(failedText);
       setIsOfficialTestSuccess(false);
-      notify.error(maskTextEmails(`${failedText}: ${readErrorMessage(err) || '未知异常'}`, usePrivacyStore.getState().isPrivacyMode));
+      notify.error(maskTestNotice(`${failedText}: ${readErrorMessage(err) || '未知异常'}`));
     } finally {
       setIsTestingOfficial(false);
     }
@@ -282,7 +286,7 @@ function useProviderBatchTest(probes: ProbeState) {
         }
       }
     } catch (err: unknown) {
-      notify.error(`批量测试失败：${readErrorMessage(err) || '未知错误'}`);
+      notify.error(maskTestNotice(`批量测试失败：${readErrorMessage(err) || '未知错误'}`));
     } finally {
       if (pendingMarkers.size > 0) {
         setModelTestStatuses((prev) => {
@@ -353,7 +357,7 @@ function useSingleModelTest(probes: ProbeState) {
     if (status.status === 'SUCCESS') {
       const latencyMs = status.latencyMs ?? 0;
       const latencyLabel = latencyMs < 1000 ? `${latencyMs}ms` : `${(latencyMs / 1000).toFixed(2)}s`;
-      notify.success(`模型「${modelLabel}」连通正常 (${latencyLabel})`);
+      notify.success(maskTestNotice(`模型「${modelLabel}」连通正常 (${latencyLabel})`));
     } else {
       const errorMessage = status.error || '测试未返回明确结果';
       setFailureDetail({
@@ -364,7 +368,7 @@ function useSingleModelTest(probes: ProbeState) {
         latencyMs: status.latencyMs ?? undefined,
         onRetry: () => handleTestSingleModel(model),
       });
-      notify.error(`模型「${modelLabel}」连通失败：${errorMessage}`);
+      notify.error(maskTestNotice(`模型「${modelLabel}」连通失败：${errorMessage}`));
     }
   }, [setFailureDetail, setModelTestStatuses]);
 
@@ -430,7 +434,7 @@ function useToolCallTest(
     if (status.status === 'ERROR') {
       const modelLabel = model.display_name || model.provider_model_id;
       const failedLabel = s.modelsToolTestFailed || '工具调用失败';
-      notify.error(`${modelLabel} · ${failedLabel}：${status.error || s.modelsToolTestNoResult}`);
+      notify.error(maskTestNotice(`${modelLabel} · ${failedLabel}：${status.error || s.modelsToolTestNoResult}`));
     }
   }, [currentInputsRef, failureDetailRef, inputs, s.modelsToolTestFailed, s.modelsToolTestNoResult, setFailureDetail, setToolTestStatuses, toolStatusesRef]);
 
