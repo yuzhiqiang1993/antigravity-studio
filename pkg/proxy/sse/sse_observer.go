@@ -103,39 +103,48 @@ func NewStreamObserverWithStartTime(startTime time.Time, onChunk func(tokens int
 
 // FeedBytes 喂入上游返回的 TCP 原始字节分片（支持跨 Chunk 双换行与多字节 UTF-8 切帧）
 func (o *DefaultStreamObserver) FeedBytes(chunk []byte) error {
-	chunkLen := len(chunk)
-	if chunkLen == 0 {
+	if len(chunk) == 0 {
 		return nil
 	}
 
 	now := time.Now()
-	var chunkStart int
-	for idx := 0; idx < chunkLen; idx++ {
-		val := chunk[idx]
-		// 检测 \n\n (10, 10) 或 \r\n\r\n (13, 10, 13, 10)
-		boundary := val == 10 && (o.previousByte == 10 ||
-			(o.previousByte == 13 && o.beforePreviousByte == 10 && o.thirdPreviousByte == 13))
+	eventStart := 0
+	for pos := 0; pos < len(chunk); {
+		idx := bytes.IndexByte(chunk[pos:], '\n')
+		if idx < 0 {
+			o.rememberEventTail(chunk[pos:])
+			break
+		}
+		idx += pos
+		o.rememberEventTail(chunk[pos:idx])
+		pos = idx + 1
 
-		o.thirdPreviousByte = o.beforePreviousByte
-		o.beforePreviousByte = o.previousByte
-		o.previousByte = val
-
-		if boundary {
-			writeLen := idx - chunkStart + 1
-			o.appendEventBytes(chunk[chunkStart : chunkStart+writeLen])
-			chunkStart = idx + 1
-			if o.eventOverflow {
-				o.dropEvent()
-			} else {
-				o.processEvent(now)
-			}
+		// 只识别 LF LF 或 CRLF CRLF，分隔符可以跨多个读缓冲区。
+		boundary := o.previousByte == '\n' ||
+			(o.previousByte == '\r' && o.beforePreviousByte == '\n' && o.thirdPreviousByte == '\r')
+		if !boundary {
+			o.rememberEventTail(chunk[idx:pos])
+			continue
+		}
+		o.appendEventBytes(chunk[eventStart:pos])
+		eventStart = pos
+		if o.eventOverflow {
+			o.dropEvent()
+		} else {
+			o.processEvent(now)
 		}
 	}
-
-	if chunkStart < chunkLen {
-		o.appendEventBytes(chunk[chunkStart:])
+	if eventStart < len(chunk) {
+		o.appendEventBytes(chunk[eventStart:])
 	}
 	return nil
+}
+
+// 下一次遇到 LF 时，边界判断最多需要其前面的三个字节。
+func (o *DefaultStreamObserver) rememberEventTail(data []byte) {
+	for _, b := range data[max(0, len(data)-3):] {
+		o.thirdPreviousByte, o.beforePreviousByte, o.previousByte = o.beforePreviousByte, o.previousByte, b
+	}
 }
 
 func (o *DefaultStreamObserver) appendEventBytes(data []byte) {
