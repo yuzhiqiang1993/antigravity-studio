@@ -44,10 +44,10 @@ const STRATEGY_BRIEF_KEYS = {
 } as const satisfies Record<AccountPoolRelayStrategy, string>;
 
 const neutralChipStyle = (isDark: boolean, surfaceMix?: { dark: number; light: number }) => ({
-  backgroundColor: `color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) ${
+  backgroundColor: `color-mix(in srgb, var(--md-sys-color-surface-variant) ${
     isDark ? (surfaceMix?.dark ?? 45) : (surfaceMix?.light ?? 65)
   }%, transparent)`,
-  borderColor: `color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) ${isDark ? 40 : 50}%, transparent)`,
+  borderColor: `color-mix(in srgb, var(--md-sys-color-outline-variant) ${isDark ? 40 : 50}%, transparent)`,
 });
 
 /** 显性账号池总开关胶囊：直接暴露开关状态，避免藏进二级菜单 */
@@ -62,8 +62,8 @@ const PoolMasterSwitch: React.FC<{
 
   const containerStyle = relayEnabled
     ? {
-        backgroundColor: `color-mix(in srgb, var(--md-sys-color-primary, #0284C7) ${isDark ? 16 : 10}%, transparent)`,
-        borderColor: `color-mix(in srgb, var(--md-sys-color-primary, #0284C7) ${isDark ? 38 : 28}%, transparent)`,
+        backgroundColor: `color-mix(in srgb, var(--md-sys-color-primary) ${isDark ? 16 : 10}%, transparent)`,
+        borderColor: `color-mix(in srgb, var(--md-sys-color-primary) ${isDark ? 38 : 28}%, transparent)`,
       }
     : neutralChipStyle(isDark);
 
@@ -84,8 +84,8 @@ const PoolMasterSwitch: React.FC<{
               className="whitespace-nowrap text-[12px] font-semibold"
               style={{
                 color: relayEnabled
-                  ? 'var(--studio-text-accent, #075985)'
-                  : 'var(--md-sys-color-on-surface, #0F172A)',
+                  ? 'var(--studio-text-accent)'
+                  : 'var(--md-sys-color-on-surface)',
               }}
             >
               {t('accountsPoolShortLabel')}
@@ -122,13 +122,13 @@ const PoolStrategySelector: React.FC<{
         >
           <span
             className="text-[12px] font-medium"
-            style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
+            style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
           >
             {t('accountsPoolStrategyPrefix')}
           </span>
           <span
             className="flex items-center gap-0.5 text-[12px] font-semibold"
-            style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+            style={{ color: 'var(--md-sys-color-on-surface)' }}
           >
             <span className="max-w-[120px] truncate">{strategyName}</span>
             <ChevronDownIcon size={13} />
@@ -149,13 +149,13 @@ const PoolStrategySelector: React.FC<{
                 }}
                 className={`mx-1 flex cursor-pointer items-start gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors ${
                   isSelected
-                    ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_10%,transparent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_16%,transparent)]'
-                    : 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface,#0F172A)_6%,transparent)]'
+                    ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_16%,transparent)]'
+                    : 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_6%,transparent)]'
                 }`}
               >
                 <span
                   className="mt-0.5 flex w-3.5 shrink-0 items-center justify-center"
-                  style={{ color: 'var(--studio-text-accent, #075985)' }}
+                  style={{ color: 'var(--studio-text-accent)' }}
                 >
                   {isSelected && <Check size={12} strokeWidth={3} />}
                 </span>
@@ -164,8 +164,8 @@ const PoolStrategySelector: React.FC<{
                     className={`block text-xs ${isSelected ? 'font-semibold' : 'font-medium'}`}
                     style={{
                       color: isSelected
-                        ? 'var(--studio-text-accent, #075985)'
-                        : 'var(--studio-text-primary, #0F172A)',
+                        ? 'var(--studio-text-accent)'
+                        : 'var(--studio-text-primary)',
                     }}
                   >
                     {relayStrategyLabel(strategy, t)}
@@ -204,20 +204,20 @@ const PoolThresholdBadge: React.FC<{
         >
           <span
             className="text-[12px] font-medium"
-            style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
+            style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
           >
             {t('accountsPoolThresholdPrefix')}
           </span>
           <span
             className="flex items-center gap-0.5 text-[12px] font-semibold"
-            style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+            style={{ color: 'var(--md-sys-color-on-surface)' }}
           >
             {relayConfig.candidate_min_percent}%
             <ChevronDownIcon size={13} />
           </span>
           <span
             className="text-[12px] font-medium"
-            style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
+            style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
           >
             {t('accountsPoolThresholdSuffix')}
           </span>
@@ -257,18 +257,18 @@ const PoolConfigureButton: React.FC<{
 
   const btnStyle = needsMemberConfig
     ? {
-        backgroundColor: `color-mix(in srgb, var(--md-sys-color-primary, #0284C7) ${isDark ? 14 : 8}%, transparent)`,
-        borderColor: `color-mix(in srgb, var(--md-sys-color-primary, #0284C7) ${isDark ? 45 : 35}%, transparent)`,
-        color: 'var(--studio-text-accent, #075985)',
+        backgroundColor: `color-mix(in srgb, var(--md-sys-color-primary) ${isDark ? 14 : 8}%, transparent)`,
+        borderColor: `color-mix(in srgb, var(--md-sys-color-primary) ${isDark ? 45 : 35}%, transparent)`,
+        color: 'var(--studio-text-accent)',
       }
     : {
         ...neutralChipStyle(isDark, { dark: 35, light: 50 }),
-        color: 'var(--md-sys-color-on-surface, #0F172A)',
+        color: 'var(--md-sys-color-on-surface)',
       };
 
   const iconColor = needsMemberConfig
-    ? 'var(--studio-text-accent, #075985)'
-    : 'var(--studio-icon-base, #334155)';
+    ? 'var(--studio-text-accent)'
+    : 'var(--studio-icon-base)';
 
   return (
     <StudioAnimatedIcon
@@ -297,8 +297,8 @@ const PoolConfigureButton: React.FC<{
               className="tabular-nums"
               style={{
                 color: needsMemberConfig
-                  ? 'var(--studio-text-accent, #075985)'
-                  : 'var(--studio-text-secondary, #475569)',
+                  ? 'var(--studio-text-accent)'
+                  : 'var(--studio-text-secondary)',
               }}
             >
               {t('accountsPoolQuotaSampleCount', { count: poolAccountCount })}
@@ -345,13 +345,13 @@ const GlobalEgressBadge: React.FC<{
 
   const badgeStyle = restricted
     ? {
-        backgroundColor: `color-mix(in srgb, var(--studio-status-error-container, #FDECEC) ${isDark ? 42 : 78}%, transparent)`,
-        borderColor: `color-mix(in srgb, var(--studio-status-error, #B91C1C) ${isDark ? 45 : 32}%, transparent)`,
-        color: 'var(--studio-status-on-error-container, #7F1D1D)',
+        backgroundColor: `color-mix(in srgb, var(--studio-status-error-container) ${isDark ? 42 : 78}%, transparent)`,
+        borderColor: `color-mix(in srgb, var(--studio-status-error) ${isDark ? 45 : 32}%, transparent)`,
+        color: 'var(--studio-status-on-error-container)',
       }
     : {
         ...neutralChipStyle(isDark, { dark: 35, light: 50 }),
-        color: 'var(--md-sys-color-on-surface, #0F172A)',
+        color: 'var(--md-sys-color-on-surface)',
       };
 
   return (
@@ -373,8 +373,8 @@ const GlobalEgressBadge: React.FC<{
           className="font-medium"
           style={{
             color: restricted
-              ? 'var(--studio-status-on-error-container, #7F1D1D)'
-              : 'var(--md-sys-color-on-surface-variant, #475569)',
+              ? 'var(--studio-status-on-error-container)'
+              : 'var(--md-sys-color-on-surface-variant)',
           }}
         >
           {t('accountsGlobalEgressPrefix')}
@@ -457,8 +457,8 @@ export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = (props)
             value={modelTab}
             onChange={onSelectModelTab}
             options={[
-              { value: 'GEMINI', label: 'Gemini', count: geminiCount, activeColor: 'var(--md-sys-color-primary, #0284C7)' },
-              { value: 'CLAUDE', label: 'Claude', count: claudeCount, activeColor: 'var(--studio-brand-claude, #C2410C)' },
+              { value: 'GEMINI', label: 'Gemini', count: geminiCount, activeColor: 'var(--md-sys-color-primary)' },
+              { value: 'CLAUDE', label: 'Claude', count: claudeCount, activeColor: 'var(--studio-brand-claude)' },
             ]}
           />
           <span aria-hidden="true" className="mx-0.5 ml-2 h-3.5 w-px bg-[var(--md-sys-color-outline-variant)]" />

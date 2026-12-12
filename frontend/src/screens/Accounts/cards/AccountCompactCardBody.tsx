@@ -87,16 +87,16 @@ function renderCompactIdentity({ vm }: AccountCompactCardBodyProps) {
             className="relative flex h-2.5 w-2.5 shrink-0 cursor-pointer items-center justify-center rounded-full transition-transform hover:scale-125"
             style={{
               backgroundColor: isAnyActive
-                ? 'var(--studio-badge-success-dot, #065F46)'
+                ? 'var(--studio-badge-success-dot)'
                 : isServingNow
                   ? primaryColor
                   : isAnomaly
                     ? anomalyTone === 'error'
-                      ? 'var(--studio-status-error, #B91C1C)'
-                      : 'var(--studio-badge-warning-dot, #92400E)'
-                    : 'var(--studio-icon-muted, #4B5B70)',
+                      ? 'var(--studio-status-error)'
+                      : 'var(--studio-badge-warning-dot)'
+                    : 'var(--studio-icon-muted)',
               boxShadow: isAnyActive
-                ? '0 0 0 2px color-mix(in srgb, var(--studio-badge-success-dot, #065F46) 24%, transparent)'
+                ? '0 0 0 2px color-mix(in srgb, var(--studio-badge-success-dot) 24%, transparent)'
                 : isServingNow
                   ? `0 0 0 2px color-mix(in srgb, ${primaryColor} 24%, transparent)`
                   : undefined,
@@ -142,14 +142,14 @@ function renderCompactQuota({ onOpenAnomaly, vm }: AccountCompactCardBodyProps) 
   if (showAnomalyPanel && anomaly) {
     const isErrorTone = anomalyTone === 'error';
     const containerBg = isErrorTone
-      ? `color-mix(in srgb, var(--studio-status-error-container, #FDECEC) ${isDark ? 32 : 55}%, transparent)`
-      : `color-mix(in srgb, var(--studio-status-warning-container, #FBF0D9) ${isDark ? 32 : 55}%, transparent)`;
+      ? `color-mix(in srgb, var(--studio-status-error-container) ${isDark ? 32 : 55}%, transparent)`
+      : `color-mix(in srgb, var(--studio-status-warning-container) ${isDark ? 32 : 55}%, transparent)`;
     const borderColor = isErrorTone
-      ? `color-mix(in srgb, var(--studio-status-error, #B91C1C) ${isDark ? 32 : 20}%, transparent)`
-      : `color-mix(in srgb, var(--studio-status-warning, #92400E) ${isDark ? 32 : 20}%, transparent)`;
+      ? `color-mix(in srgb, var(--studio-status-error) ${isDark ? 32 : 20}%, transparent)`
+      : `color-mix(in srgb, var(--studio-status-warning) ${isDark ? 32 : 20}%, transparent)`;
     const titleColor = isErrorTone
-      ? 'var(--studio-text-error, #7F1D1D)'
-      : 'var(--studio-text-warning, #78350F)';
+      ? 'var(--studio-text-error)'
+      : 'var(--studio-text-warning)';
     return (
       <div className="flex min-h-[44px] w-full flex-1 items-center py-0.5">
         <button
@@ -169,7 +169,7 @@ function renderCompactQuota({ onOpenAnomaly, vm }: AccountCompactCardBodyProps) 
             </span>
             <span
               className="line-clamp-2 text-[10.5px] font-medium leading-[14px]"
-              style={{ color: 'var(--studio-text-secondary, #334155)' }}
+              style={{ color: 'var(--studio-text-secondary)' }}
             >
               {anomaly.summary}
             </span>
@@ -177,7 +177,7 @@ function renderCompactQuota({ onOpenAnomaly, vm }: AccountCompactCardBodyProps) 
           <ChevronDown
             size={12}
             className="-rotate-90 shrink-0 opacity-45 transition-transform duration-150 group-hover/anom:translate-x-0.5 group-hover/anom:opacity-85"
-            style={{ color: 'var(--studio-text-secondary, #334155)' }}
+            style={{ color: 'var(--studio-text-secondary)' }}
           />
         </button>
       </div>
@@ -209,7 +209,7 @@ function renderCompactFooter({ actions, menuOpen, setMenuOpen, state, vm }: Acco
     <div
       className="mt-auto flex h-7 w-full shrink-0 items-center justify-between gap-1.5 border-t pt-1.5"
       style={{
-        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 45%, transparent)',
+        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
       }}
     >
       <AccountCardFooterStatus
@@ -217,7 +217,7 @@ function renderCompactFooter({ actions, menuOpen, setMenuOpen, state, vm }: Acco
         operationFeedback={operationFeedback}
         syncTimeText={formatCompactSyncTime(timeStr)}
         syncTimeTooltip={t('accountsLastSyncTime', { time: timeStr })}
-        syncTimeColor="var(--studio-text-muted, #4B5B70)"
+        syncTimeColor="var(--studio-text-muted)"
         feedbackColor={feedbackColor}
         quotaRefreshState={quotaRefreshState}
         isRefreshingNow={isRefreshingNow}

@@ -85,9 +85,9 @@ function renderCardIdentity({ vm }: AccountFullCardBodyProps) {
               <span
                 className="inline-flex h-5 shrink-0 items-center rounded border px-1.5 text-[11px] font-bold leading-none tracking-wide whitespace-nowrap select-none"
                 style={{
-                  backgroundColor: 'color-mix(in srgb, var(--studio-status-success-container, #E6F2EC) 85%, transparent)',
-                  color: 'var(--studio-status-on-success-container, #064E3B)',
-                  borderColor: 'color-mix(in srgb, var(--studio-status-success, #065F46) 30%, transparent)',
+                  backgroundColor: 'color-mix(in srgb, var(--studio-status-success-container) 85%, transparent)',
+                  color: 'var(--studio-status-on-success-container)',
+                  borderColor: 'color-mix(in srgb, var(--studio-status-success) 30%, transparent)',
                 }}
               >
                 {t('accountsHostBadgeCurrent')}
@@ -158,17 +158,17 @@ function renderAnomalyCardPanel(props: AccountFullCardBodyProps) {
 
   const isErrorTone = anomalyTone === 'error';
   const accentColor = isErrorTone
-    ? 'var(--studio-status-error, #B91C1C)'
-    : 'var(--studio-status-warning, #92400E)';
+    ? 'var(--studio-status-error)'
+    : 'var(--studio-status-warning)';
   const containerBg = isErrorTone
-    ? `color-mix(in srgb, var(--studio-status-error-container, #FDECEC) ${isDark ? 34 : 58}%, transparent)`
-    : `color-mix(in srgb, var(--studio-status-warning-container, #FBF0D9) ${isDark ? 34 : 58}%, transparent)`;
+    ? `color-mix(in srgb, var(--studio-status-error-container) ${isDark ? 34 : 58}%, transparent)`
+    : `color-mix(in srgb, var(--studio-status-warning-container) ${isDark ? 34 : 58}%, transparent)`;
   const borderColor = isErrorTone
-    ? `color-mix(in srgb, var(--studio-status-error, #B91C1C) ${isDark ? 34 : 22}%, transparent)`
-    : `color-mix(in srgb, var(--studio-status-warning, #92400E) ${isDark ? 34 : 22}%, transparent)`;
+    ? `color-mix(in srgb, var(--studio-status-error) ${isDark ? 34 : 22}%, transparent)`
+    : `color-mix(in srgb, var(--studio-status-warning) ${isDark ? 34 : 22}%, transparent)`;
   const titleColor = isErrorTone
-    ? 'var(--studio-status-on-error-container, #7F1D1D)'
-    : 'var(--studio-status-on-warning-container, #78350F)';
+    ? 'var(--studio-status-on-error-container)'
+    : 'var(--studio-status-on-warning-container)';
 
   const statusIcon =
     anomaly.kind === 'suspended' ? (
@@ -213,7 +213,7 @@ function renderAnomalyCardPanel(props: AccountFullCardBodyProps) {
 
           <p
             className="m-0 text-[12px] leading-[19px]"
-            style={{ color: 'var(--studio-text-secondary, #334155)' }}
+            style={{ color: 'var(--studio-text-secondary)' }}
           >
             {anomaly.summary}
           </p>
@@ -227,7 +227,7 @@ function renderAnomalyCardPanel(props: AccountFullCardBodyProps) {
               onClick={primaryAction.onClick}
               className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold shadow-2xs transition-all hover:brightness-95 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
               style={{
-                backgroundColor: 'var(--md-sys-color-surface, #FFFFFF)',
+                backgroundColor: 'var(--md-sys-color-surface)',
                 borderColor: `color-mix(in srgb, ${accentColor} 32%, transparent)`,
                 color: titleColor,
               }}
@@ -240,7 +240,7 @@ function renderAnomalyCardPanel(props: AccountFullCardBodyProps) {
             type="button"
             onClick={() => onOpenAnomaly?.()}
             className="inline-flex h-7 cursor-pointer items-center rounded-lg px-2 text-[11px] font-medium transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_6%,transparent)]"
-            style={{ color: 'var(--studio-text-secondary, #334155)' }}
+            style={{ color: 'var(--studio-text-secondary)' }}
           >
             {t('accountsAnomalyViewDetails')}
           </button>

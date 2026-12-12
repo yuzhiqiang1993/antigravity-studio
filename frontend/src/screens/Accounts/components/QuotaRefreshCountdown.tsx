@@ -92,10 +92,10 @@ export function QuotaRefreshCountdown({ state, isRefreshing, compact = false }: 
 
   const compactBg = compact
     ? state?.lastError
-      ? 'color-mix(in srgb, var(--studio-status-warning-container, #FBF0D9) 55%, transparent)'
+      ? 'color-mix(in srgb, var(--studio-status-warning-container) 55%, transparent)'
       : isRefreshing || state?.isActive
-        ? 'color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) 50%, transparent)'
-        : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 75%, transparent)'
+        ? 'color-mix(in srgb, var(--md-sys-color-primary-container) 50%, transparent)'
+        : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 75%, transparent)'
     : undefined;
 
   return (

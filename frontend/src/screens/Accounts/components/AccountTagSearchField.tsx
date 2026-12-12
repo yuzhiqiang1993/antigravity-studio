@@ -109,12 +109,12 @@ export const AccountTagSearchField: React.FC<AccountTagSearchFieldProps> = ({
         width,
         height,
         borderColor:
-          'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 65%, transparent)',
+          'color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent)',
         backgroundColor:
-          'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 55%, transparent)',
+          'color-mix(in srgb, var(--md-sys-color-surface-variant) 55%, transparent)',
       }}
     >
-      <SearchIcon size={16} className="shrink-0" style={{ color: 'var(--studio-icon-base, #334155)' }} />
+      <SearchIcon size={16} className="shrink-0" style={{ color: 'var(--studio-icon-base)' }} />
 
       {selectedTag != null && (
         renderSelectedTag(selectedTag, disabled, t, onSelectTag)
@@ -126,8 +126,8 @@ export const AccountTagSearchField: React.FC<AccountTagSearchFieldProps> = ({
         disabled={disabled}
         onChange={(e) => onSearchQueryChange(e.target.value)}
         placeholder={placeholder ?? t('accountsSearchPlaceholder')}
-        className="min-w-0 flex-1 bg-transparent text-[12px] outline-none placeholder:text-[var(--studio-text-muted,#4B5B70)] disabled:cursor-not-allowed"
-        style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+        className="min-w-0 flex-1 bg-transparent text-[12px] outline-none placeholder:text-[var(--studio-text-muted)] disabled:cursor-not-allowed"
+        style={{ color: 'var(--md-sys-color-on-surface)' }}
       />
 
       {showClearButton && searchQuery && !disabled && (
@@ -147,7 +147,7 @@ export const AccountTagSearchField: React.FC<AccountTagSearchFieldProps> = ({
             className="h-5 w-px shrink-0"
             style={{
               backgroundColor:
-                'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 70%, transparent)',
+                'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
             }}
           />
 
@@ -156,11 +156,11 @@ export const AccountTagSearchField: React.FC<AccountTagSearchFieldProps> = ({
             disabled={disabled}
             onClick={() => setMenuOpen(true)}
             className="flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 text-[12px] font-medium transition-colors hover:bg-black/5 disabled:cursor-not-allowed dark:hover:bg-white/10"
-            style={{ color: 'var(--md-sys-color-on-surface, #0F172A)' }}
+            style={{ color: 'var(--md-sys-color-on-surface)' }}
           >
-            <LocalOfferIcon size={15} style={{ color: 'var(--studio-icon-base, #334155)' }} />
+            <LocalOfferIcon size={15} style={{ color: 'var(--studio-icon-base)' }} />
             <span>{t('accountsTagFilter')}</span>
-            <ChevronDownIcon size={14} style={{ color: 'var(--studio-icon-base, #334155)' }} />
+            <ChevronDownIcon size={14} style={{ color: 'var(--studio-icon-base)' }} />
           </button>
 
           <StudioDropdownMenu
@@ -198,8 +198,8 @@ function renderSelectedTag(selectedTag: string, disabled: boolean, t: (key: I18n
   return <span
     className="flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] font-medium"
     style={{
-      backgroundColor: 'var(--md-sys-color-primary-container, #E0F2FE)',
-      color: 'var(--md-sys-color-on-primary-container, #075985)',
+      backgroundColor: 'var(--md-sys-color-primary-container)',
+      color: 'var(--md-sys-color-on-primary-container)',
     }}
   >
     <span className="max-w-[80px] truncate">{selectedTag}</span>

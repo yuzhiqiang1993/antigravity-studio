@@ -344,13 +344,13 @@ function buildCardFeedback(switchFeedback: AccountOperationFeedback | null, refr
   const feedbackColor = (() => {
     switch (operationFeedback?.kind) {
       case 'SUCCESS':
-        return 'var(--studio-text-success, #064E3B)';
+        return 'var(--studio-text-success)';
       case 'WARNING':
-        return 'var(--studio-text-warning, #78350F)';
+        return 'var(--studio-text-warning)';
       case 'ERROR':
-        return 'var(--studio-text-error, #7F1D1D)';
+        return 'var(--studio-text-error)';
       default:
-        return 'var(--md-sys-color-on-surface-variant, #475569)';
+        return 'var(--md-sys-color-on-surface-variant)';
     }
   })();
 

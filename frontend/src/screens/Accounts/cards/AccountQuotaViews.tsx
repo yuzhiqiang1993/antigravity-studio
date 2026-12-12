@@ -25,7 +25,7 @@ const RingQuotaRow: React.FC<{
 }> = ({ title, quota, blockingWeekly, isDark }) => {
     const { t } = useTranslation();
     const pct = resolveQuotaPercent(quota);
-    const barColor = blockingWeekly ? 'var(--studio-text-muted, #4B5B70)' : quotaColorVar(pct);
+    const barColor = blockingWeekly ? 'var(--studio-text-muted)' : quotaColorVar(pct);
     let [description, formattedDate] = resetDisplayText(quota, t);
     if (blockingWeekly && !formattedDate) {
       const countdown = formattedCountdown(blockingWeekly, t);
@@ -39,7 +39,7 @@ const RingQuotaRow: React.FC<{
             <span
               title={title}
               className="text-[12px] font-medium"
-              style={{ color: 'var(--md-sys-color-on-surface-variant, #475569)' }}
+              style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
             >
               {title}
             </span>
@@ -47,11 +47,11 @@ const RingQuotaRow: React.FC<{
               <span
                 className="rounded-[3px] border px-1 text-[10px] font-medium leading-[14px]"
                 style={{
-                  backgroundColor: `color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) ${isDark ? 50 : 80
+                  backgroundColor: `color-mix(in srgb, var(--md-sys-color-surface-variant) ${isDark ? 50 : 80
                     }%, transparent)`,
                   borderColor:
-                    'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
-                  color: 'var(--studio-text-muted, #4B5B70)',
+                    'color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)',
+                  color: 'var(--studio-text-muted)',
                 }}
               >
                 {t('accountsQuotaWeeklyExhaustedBadge')}
@@ -63,13 +63,13 @@ const RingQuotaRow: React.FC<{
             style={{
               color:
                 blockingWeekly
-                  ? 'var(--studio-text-muted, #4B5B70)'
-                  : 'var(--md-sys-color-on-surface-variant, #475569)',
+                  ? 'var(--studio-text-muted)'
+                  : 'var(--md-sys-color-on-surface-variant)',
             }}
           >
             {description}
             {formattedDate && (
-              <span className="font-mono" style={{ color: 'var(--studio-text-muted, #4B5B70)' }}>
+              <span className="font-mono" style={{ color: 'var(--studio-text-muted)' }}>
                 {' '}
                 ({formattedDate})
               </span>
@@ -144,8 +144,8 @@ export const RingQuotaMatrixBlock: React.FC<{
             className="text-[14px] font-bold"
             style={{
               color: hasQuotaGroup
-                ? 'var(--md-sys-color-on-surface, #0F172A)'
-                : 'var(--studio-text-muted, #4B5B70)',
+                ? 'var(--md-sys-color-on-surface)'
+                : 'var(--studio-text-muted)',
             }}
           >
             {t('accountsModelFamily', { label: familyLabel })}
@@ -213,7 +213,7 @@ export const CompactQuotaBar: React.FC<{
 }> = ({ label, quota, activeColor, activeStatusLabel }) => {
     const { t } = useTranslation();
     const pct = resolveQuotaPercent(quota);
-    const barColor = quota ? quotaColorVar(pct) : 'var(--studio-text-muted, #4B5B70)';
+    const barColor = quota ? quotaColorVar(pct) : 'var(--studio-text-muted)';
     const [description, formattedDate] = quota ? resetDisplayText(quota, t) : [t('accountsQuotaUnknown'), null];
     const percentLabel = quota ? `${formatQuotaPercent(pct)}%` : '--%';
     const tooltipText = `${label}: ${description}${formattedDate ? ` (${formattedDate})` : ''} · ${percentLabel}${activeStatusLabel ? ` · ${activeStatusLabel}` : ''}`;
@@ -224,7 +224,7 @@ export const CompactQuotaBar: React.FC<{
           <span
             className={`flex w-11 shrink-0 items-center gap-1 text-[11px] ${activeColor ? 'font-semibold' : 'font-medium'
               }`}
-            style={{ color: activeColor ?? 'var(--studio-text-secondary,#334155)' }}
+            style={{ color: activeColor ?? 'var(--studio-text-secondary)' }}
           >
             <span className="truncate">{label}</span>
             {activeColor && (
@@ -258,15 +258,15 @@ export const CompactQuotaBar: React.FC<{
 const MissingGroupRow: React.FC<{ label: string; description: string; isError: boolean }> = ({ label, description, isError }) => (
   <div className="flex h-11 w-full items-center justify-between">
     <div className="flex min-w-0 flex-1 flex-col gap-0.5 pr-2">
-      <span className="text-[12px] font-semibold" style={{ color: 'var(--studio-text-muted, #4B5B70)' }}>
+      <span className="text-[12px] font-semibold" style={{ color: 'var(--studio-text-muted)' }}>
         {label}
       </span>
       <span
         className="truncate text-[11px]"
         style={{
           color: isError
-            ? 'var(--studio-text-error, #7F1D1D)'
-            : 'var(--md-sys-color-on-surface-variant, #475569)',
+            ? 'var(--studio-text-error)'
+            : 'var(--md-sys-color-on-surface-variant)',
         }}
       >
         {description}
@@ -275,7 +275,7 @@ const MissingGroupRow: React.FC<{ label: string; description: string; isError: b
     <div className="flex shrink-0 items-center gap-1.5">
       <span
         className="min-w-[64px] text-right font-mono text-[15.5px] font-bold tabular-nums whitespace-nowrap"
-        style={{ color: 'var(--studio-text-muted, #4B5B70)' }}
+        style={{ color: 'var(--studio-text-muted)' }}
       >
         --%
       </span>

@@ -28,7 +28,7 @@ export const StudioCircularGauge: React.FC<StudioCircularGaugeProps> = ({
   barColor,
   size = 26,
   strokeWidth = 4.5,
-  trackColor = 'var(--md-sys-color-surface-container-highest, #E2E8F0)',
+  trackColor = 'var(--md-sys-color-surface-container-highest)',
   className,
 }) => {
   const reducedMotion = useReducedMotion();

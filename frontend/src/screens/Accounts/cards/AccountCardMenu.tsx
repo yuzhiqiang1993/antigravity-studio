@@ -213,7 +213,7 @@ function renderRefreshMenuItem(isRefreshing: boolean, t: TranslationContext['t']
       size={16}
       className={isRefreshing ? 'animate-spin' : undefined}
       style={{
-        color: isRefreshing ? 'var(--md-sys-color-primary, #0284C7)' : undefined,
+        color: isRefreshing ? 'var(--md-sys-color-primary)' : undefined,
       }} />}
     disabled={isRefreshing}
     onClick={() => {

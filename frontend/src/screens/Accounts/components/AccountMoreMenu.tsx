@@ -55,19 +55,19 @@ export function renderMoreTrigger(
       playing={isWakeRunning}
       strokeColor={
         moreMenuOpen || isWakeRunning
-          ? 'var(--md-sys-color-primary, #0284C7)'
-          : 'var(--studio-icon-base, #334155)'
+          ? 'var(--md-sys-color-primary)'
+          : 'var(--studio-icon-base)'
       }
       icon={
         isWakeRunning ? (
-          <RefreshIcon size={16} className="animate-spin" style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />
+          <RefreshIcon size={16} className="animate-spin" style={{ color: 'var(--md-sys-color-primary)' }} />
         ) : (
           <MoreVertIcon
             size={18}
             style={{
               color: moreMenuOpen
-                ? 'var(--md-sys-color-primary, #0284C7)'
-                : 'var(--studio-icon-base, #334155)',
+                ? 'var(--md-sys-color-primary)'
+                : 'var(--studio-icon-base)',
             }}
           />
         )
@@ -90,7 +90,7 @@ export function renderMoreMenu(
     >
       <StudioDropdownMenuItem
         text={t('accountsWakeTitle')}
-        leadingIcon={<Zap size={16} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />}
+        leadingIcon={<Zap size={16} style={{ color: 'var(--md-sys-color-primary)' }} />}
         trailingText={
           isWakeRunning ? `${wakeFinishedCount}/${wakeTotalCount}` : null
         }

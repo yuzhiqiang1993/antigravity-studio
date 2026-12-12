@@ -112,11 +112,11 @@ export function AccountCardFooterStatus({
               event.stopPropagation();
               onEditNote?.(event.currentTarget);
             }}
-            className={`inline-flex shrink-0 items-center justify-center rounded-md text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary,#0284C7)_12%,transparent)] hover:text-[var(--md-sys-color-primary,#0284C7)] focus-visible:outline-2 focus-visible:outline-[var(--md-sys-color-primary)] ${
+            className={`inline-flex shrink-0 items-center justify-center rounded-md text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_12%,transparent)] hover:text-[var(--md-sys-color-primary)] focus-visible:outline-2 focus-visible:outline-[var(--md-sys-color-primary)] ${
               onEditNote ? 'cursor-pointer' : 'cursor-default'
             } ${
               compact
-                ? 'h-[18px] w-[18px] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant,#F1F5F9)_75%,transparent)]'
+                ? 'h-[18px] w-[18px] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_75%,transparent)]'
                 : 'h-5 w-5'
             }`}
           >

@@ -35,11 +35,11 @@ export type BadgeStyle = TierBadgeStyle;
 
 export function proxyBadgeStyle(isDark: boolean): BadgeStyle {
   return {
-    bg: `color-mix(in srgb, var(--md-sys-color-primary-container, #E0F2FE) ${
+    bg: `color-mix(in srgb, var(--md-sys-color-primary-container) ${
       isDark ? 65 : 85
     }%, transparent)`,
-    text: 'var(--md-sys-color-on-primary-container, #075985)',
-    border: `color-mix(in srgb, var(--md-sys-color-primary, #0284C7) ${
+    text: 'var(--md-sys-color-on-primary-container)',
+    border: `color-mix(in srgb, var(--md-sys-color-primary) ${
       isDark ? 40 : 25
     }%, transparent)`,
   };
@@ -47,11 +47,11 @@ export function proxyBadgeStyle(isDark: boolean): BadgeStyle {
 
 function suspendedBadgeStyle(isDark: boolean): BadgeStyle {
   return {
-    bg: `color-mix(in srgb, var(--studio-status-warning-container, #FBF0D9) ${
+    bg: `color-mix(in srgb, var(--studio-status-warning-container) ${
       isDark ? 55 : 85
     }%, transparent)`,
-    text: 'var(--studio-status-on-warning-container, #78350F)',
-    border: `color-mix(in srgb, var(--studio-status-warning, #92400E) ${
+    text: 'var(--studio-status-on-warning-container)',
+    border: `color-mix(in srgb, var(--studio-status-warning) ${
       isDark ? 45 : 32
     }%, transparent)`,
   };
@@ -59,11 +59,11 @@ function suspendedBadgeStyle(isDark: boolean): BadgeStyle {
 
 export function errorBadgeStyle(isDark: boolean): BadgeStyle {
   return {
-    bg: `color-mix(in srgb, var(--studio-status-error-container, #FDECEC) ${
+    bg: `color-mix(in srgb, var(--studio-status-error-container) ${
       isDark ? 55 : 85
     }%, transparent)`,
-    text: 'var(--studio-status-on-error-container, #7F1D1D)',
-    border: `color-mix(in srgb, var(--studio-status-error, #B91C1C) ${
+    text: 'var(--studio-status-on-error-container)',
+    border: `color-mix(in srgb, var(--studio-status-error) ${
       isDark ? 45 : 32
     }%, transparent)`,
   };
@@ -71,7 +71,7 @@ export function errorBadgeStyle(isDark: boolean): BadgeStyle {
 
 const ACTIVE_SERVING_BADGE_STYLE: BadgeStyle = {
   bg: 'var(--studio-badge-active-bg)',
-  text: 'var(--studio-badge-active-fg, #075985)',
+  text: 'var(--studio-badge-active-fg)',
   border: 'var(--studio-badge-active-border)',
 };
 
@@ -206,10 +206,10 @@ export const SessionBoundBadge: React.FC<{
           isClickable ? 'cursor-pointer' : ''
         }`}
         style={{
-          backgroundColor: `color-mix(in srgb, var(--md-sys-color-secondary-container, #E0E7FF) ${
+          backgroundColor: `color-mix(in srgb, var(--md-sys-color-secondary-container) ${
             isDark ? 42 : 60
           }%, transparent)`,
-          color: 'var(--md-sys-color-on-secondary-container, #3730A3)',
+          color: 'var(--md-sys-color-on-secondary-container)',
         }}
       >
         <Link2 size={10} />
@@ -308,12 +308,12 @@ export const ModelStatusDot: React.FC<{
   const isActive = availability.state === 'active';
   const color =
     availability.state === 'error'
-      ? 'var(--studio-status-error, #B91C1C)'
+      ? 'var(--studio-status-error)'
       : isActive
         ? `var(--studio-model-${modelFamily.toLowerCase()}, var(--md-sys-color-primary))`
         : availability.state === 'available'
-          ? 'var(--studio-status-success, #065F46)'
-          : 'var(--studio-text-muted, #4B5B70)';
+          ? 'var(--studio-status-success)'
+          : 'var(--studio-text-muted)';
   const statusLabel = t(isActive ? 'accountsModelUsing' : labels[availability.reason]);
   const tooltip = `${modelFamily} · ${statusLabel}`;
   return (
@@ -358,7 +358,7 @@ export const FeatureCapabilityBadges: React.FC<{
   if (features.length === 0) {
     return (
       <div className="flex min-h-[22px] w-full items-center">
-        <span className="truncate text-[11px] font-medium text-[var(--studio-text-muted,#4B5B70)] select-none">
+        <span className="truncate text-[11px] font-medium text-[var(--studio-text-muted)] select-none">
           {emptyLabel}
         </span>
       </div>
@@ -375,18 +375,18 @@ export const FeatureCapabilityBadges: React.FC<{
 
         const bg = isDisabled
           ? 'transparent'
-          : `color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) ${isDark ? 56 : 72}%, transparent)`;
+          : `color-mix(in srgb, var(--md-sys-color-surface-variant) ${isDark ? 56 : 72}%, transparent)`;
         const text = isDisabled
-          ? 'var(--studio-text-muted, #4B5B70)'
-          : 'var(--md-sys-color-on-surface, #0F172A)';
+          ? 'var(--studio-text-muted)'
+          : 'var(--md-sys-color-on-surface)';
         const border = isDisabled
-          ? `color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) ${isDark ? 55 : 75}%, transparent)`
-          : `color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) ${isDark ? 24 : 32}%, transparent)`;
+          ? `color-mix(in srgb, var(--md-sys-color-outline-variant) ${isDark ? 55 : 75}%, transparent)`
+          : `color-mix(in srgb, var(--md-sys-color-outline-variant) ${isDark ? 24 : 32}%, transparent)`;
         const dotBg = isDisabled
-          ? 'var(--studio-badge-error-dot, #B91C1C)'
+          ? 'var(--studio-badge-error-dot)'
           : isNotice
-            ? 'var(--studio-badge-warning-dot, #92400E)'
-            : 'var(--studio-badge-success-dot, #065F46)';
+            ? 'var(--studio-badge-warning-dot)'
+            : 'var(--studio-badge-success-dot)';
 
         return (
           <StudioTooltip key={feat.key} text={tooltip} position="below" className="max-w-full">
@@ -425,9 +425,9 @@ export const BankedResetBadge: React.FC<{
   const style: BadgeStyle = hasClaimable
     ? proxyBadgeStyle(isDark)
     : {
-        bg: `color-mix(in srgb, var(--md-sys-color-surface-variant, #E2E8F0) ${isDark ? 45 : 75}%, transparent)`,
-        text: 'var(--studio-text-secondary, #334155)',
-        border: `color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) ${isDark ? 45 : 65}%, transparent)`,
+        bg: `color-mix(in srgb, var(--md-sys-color-surface-variant) ${isDark ? 45 : 75}%, transparent)`,
+        text: 'var(--studio-text-secondary)',
+        border: `color-mix(in srgb, var(--md-sys-color-outline-variant) ${isDark ? 45 : 65}%, transparent)`,
       };
 
   return (

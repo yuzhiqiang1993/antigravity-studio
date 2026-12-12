@@ -30,7 +30,7 @@ function AccountsToolbarHeading({ title, children }: { title: string; children: 
       <div className="flex min-w-0 items-center gap-3">
         <h1
           className="shrink-0 text-2xl font-bold tracking-tight"
-          style={{ color: 'var(--studio-text-accent, #075985)' }}
+          style={{ color: 'var(--studio-text-accent)' }}
         >
           {title}
         </h1>
