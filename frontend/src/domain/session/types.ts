@@ -23,7 +23,6 @@ export type SessionSortOrder = 'RECENT' | 'INTERACTIONS' | 'CONTEXT' | 'SIZE' | 
 export interface SessionSummary {
   id: string;
   title: string;
-  preview: string;
   stepCount: number;
   /** 模型交互调用次数（物理会话库 gen_metadata 与主会话成功请求去重融合） */
   modelCallCount?: number;
@@ -139,7 +138,6 @@ export interface SessionUiState extends SourceCounts {
   currentFilter: SessionFilter;
   selectedSessionIds: Set<string>;
   collapsedGroupKeys: Set<string>;
-  expandedGroupKeys: Set<string>;
   /** 全部可用工作区路径 */
   availableWorkspaces: string[];
   /** 批量管理模式是否激活（激活时卡片展开复选框并展示浮动操作栏） */

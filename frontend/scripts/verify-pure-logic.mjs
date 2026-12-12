@@ -1854,7 +1854,6 @@ async function main() {
   const mkCleanupSession = (overrides = {}) => ({
     id: 'session-1',
     title: '会话 session-1',
-    preview: '',
     stepCount: 1,
     sizeBytes: 57344,
     updatedAtEpochMillis: Date.now(),

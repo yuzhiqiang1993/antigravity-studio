@@ -43,13 +43,13 @@ function renderList(incomplete, language = 'zh-CN', sessions = [], sessionsError
   const state = {
     sessions, filteredSessions, groups: [], activeSourceTab: null,
     currentFilter: { ...DEFAULT_SESSION_FILTER, query }, selectedSessionIds: new Set(), collapsedGroupKeys: new Set(),
-    expandedGroupKeys: new Set(), ideCount: 0, appCount: 0, cliCount: 0, vscodeCount: 0,
+    ideCount: 0, appCount: 0, cliCount: 0, vscodeCount: 0,
     intellijCount: 0, androidStudioCount: 0, xcodeCount: 0, jetbrainsCount: 0, zedCount: 0,
     availableWorkspaces: [], isSelectionMode: false, autoRefreshIntervalSeconds: 60,
   };
   try {
     return renderToStaticMarkup(React.createElement(SessionMasterList, {
-      state, sourceDetectionIncomplete: incomplete, sessionsError, countBadge: '0', isRefreshing,
+      state, sourceDetectionIncomplete: incomplete, sessionsError, isRefreshing,
       onFilterChange() {}, onSourceTabChange() {}, onRefresh() {}, onToggleBatchMode() {},
       onToggleAllGroups() {}, onToggleGroupExpanded() {}, onToggleSelectGroup() {},
       onToggleSelectSession() {}, onSelectAllVisible() {}, onClearSelection() {},
@@ -204,7 +204,6 @@ test('session title cleaning, context/size sorting and faceted source counts wor
         currentFilter: { ...DEFAULT_SESSION_FILTER, selectedWorkspace: ws },
         selectedSessionIds: new Set(),
         collapsedGroupKeys: new Set(),
-        expandedGroupKeys: new Set(),
         ...counts,
         availableWorkspaces: [ws, '/Users/fixture/workspaces/sample-lib'],
         isSelectionMode: false,
@@ -212,7 +211,6 @@ test('session title cleaning, context/size sorting and faceted source counts wor
       },
       sourceDetectionIncomplete: false,
       sessionsError: null,
-      countBadge: '2 / 3',
       workspaceSessionCounts: { [ws]: 2 },
       isRefreshing: false,
       onFilterChange() {}, onSourceTabChange() {}, onRefresh() {}, onToggleBatchMode() {},

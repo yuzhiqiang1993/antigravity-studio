@@ -25,7 +25,6 @@ export function mapSessionItemToSummary(item: SessionItem): SessionSummary {
   return {
     id: item.id,
     title: item.title || `会话 (${item.id.slice(0, 8)})`,
-    preview: '',
     stepCount: item.step_count || 0,
     modelCallCount: item.model_call_count || 0,
     totalTokens: item.total_tokens || 0,

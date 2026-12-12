@@ -144,7 +144,6 @@ export function useSessionPageState({
     currentFilter: DEFAULT_SESSION_FILTER,
     selectedSessionIds: new Set(),
     collapsedGroupKeys: new Set(),
-    expandedGroupKeys: new Set(),
     ...emptySourceCounts(),
     availableWorkspaces: [],
     isSelectionMode: false,
