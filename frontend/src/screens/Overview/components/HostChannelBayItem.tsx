@@ -38,11 +38,9 @@ export interface HostChannelBayItemProps {
   missingHostStatus: string;
   actualPort: number;
   isDark: boolean;
-  isSelected: boolean;
   isLoading?: boolean;
   actionsDisabled: boolean;
   isRefreshing: boolean;
-  onSelect: () => void;
   onToggleProxy: (hostKey: HostKey, currentActive: boolean) => void;
   onControlHost: (hostKey: HostKey, action: string) => void;
   onRefreshHost: (hostKey: HostKey) => void;
@@ -475,7 +473,7 @@ function baySettingsMenu({ hostKey, isRefreshing, actionsDisabled, onRefreshHost
 }
 
 export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = (props) => {
-  const { hostKey, isSelected, onSelect, onClearLocalApiKey, actionsDisabled, isLoading, activeRequests, anchorOffsets, sessionColors, sessionAlphas, onRequestHover } = props;
+  const { hostKey, onClearLocalApiKey, actionsDisabled, isLoading, activeRequests, anchorOffsets, sessionColors, sessionAlphas, onRequestHover } = props;
   const view = useBayControls(props);
   const { bayRef, isInstalled, isConnected, restartRequired, localApiKeyConflict } = view;
   const hasWarningState = restartRequired || localApiKeyConflict;
@@ -483,17 +481,14 @@ export const HostChannelBayItem: React.FC<HostChannelBayItemProps> = (props) => 
     <div
       ref={bayRef}
       data-topo-host={hostKey}
-      onClick={onSelect}
       className={`group relative w-full min-w-0 rounded-xl border px-2.5 py-2 select-none shadow-[0_2px_8px_-2px_rgba(15,23,42,0.06)] hover:shadow-md transition-all duration-200 ${
         !isInstalled
           ? 'border-dashed border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-low)_72%,transparent)]'
           : hasWarningState
             ? 'border-[var(--studio-badge-warning-border)] bg-[var(--md-sys-color-surface-container-low)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-high)_84%,transparent)] hover:border-[var(--studio-badge-warning-fg)]'
-            : isSelected
-              ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-surface-container-low)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,var(--md-sys-color-surface-container-high))] shadow-xs'
-              : isConnected
-                ? 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_85%,transparent)] bg-[var(--md-sys-color-surface-container-low)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-high)_84%,transparent)] hover:border-[var(--md-sys-color-primary)]'
-                : 'border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-low)_92%,transparent)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container)_80%,transparent)] hover:border-[var(--md-sys-color-outline)]'
+            : isConnected
+              ? 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_85%,transparent)] bg-[var(--md-sys-color-surface-container-low)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-high)_84%,transparent)] hover:border-[var(--md-sys-color-primary)]'
+              : 'border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-low)_92%,transparent)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container)_80%,transparent)] hover:border-[var(--md-sys-color-outline)]'
       }`}
     >
       {/* 物理接驳端口端子 (Jack Pin - 严格跟随连线，无连线时不展示无头半圆) */}
