@@ -195,8 +195,6 @@ export const ZH_ACCOUNTS = {
   relayDialogStandbyInvalidToken: "需重新登录",
   relayDialogStandbyExcluded: "未启用",
   relayDialogHostAccount: "宿主账号",
-  accountsAggregatePoolShortTitle: "Gemini 调度",
-  accountsAggregatePoolClaudeShortTitle: "Claude 调度",
   accountsPoolShortLabel: "账号池",
   accountsPoolSwitchTooltip: "开启后自动在池内多账号间调度与切换；关闭则直连当前应用登录账号",
   accountsPoolStrategyPrefix: "策略",

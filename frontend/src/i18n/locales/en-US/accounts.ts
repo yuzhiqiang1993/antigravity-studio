@@ -195,8 +195,6 @@ export const EN_ACCOUNTS = {
   relayDialogStandbyInvalidToken: "Sign in again",
   relayDialogStandbyExcluded: "Excluded",
   relayDialogHostAccount: "Host Account",
-  accountsAggregatePoolShortTitle: "Gemini Dispatch",
-  accountsAggregatePoolClaudeShortTitle: "Claude Dispatch",
   accountsPoolShortLabel: "Account Pool",
   accountsPoolSwitchTooltip: "Auto-dispatch and switch across pool accounts when on; use the app's signed-in account directly when off",
   accountsPoolStrategyPrefix: "Strategy",

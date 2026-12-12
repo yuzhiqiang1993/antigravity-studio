@@ -13,7 +13,7 @@ import {
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { StudioSwitch } from '../../../components/ui/StudioSwitch';
 import { StudioDropdownMenu, StudioDropdownMenuItem } from '../../../components/ui/StudioMenu';
-import { AccountModelTabBar } from './AccountModelTabBar';
+import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import { useEgressRegionStore } from '../../../stores/useEgressRegionStore';
 import { useTranslation } from '../../../i18n';
 import {
@@ -35,8 +35,6 @@ import {
   type AccountModelTab,
 } from '../../../domain/quota/types';
 import { PoolQuotaAction } from './PoolQuotaRunway';
-
-export { accountPoolStrategyLabel as relayStrategyLabel } from '../../../domain/quota/accountPoolStrategy';
 
 const STRATEGY_BRIEF_KEYS = {
   FAILOVER_RELAY: 'relayDialogStrategyFailoverBrief',
@@ -406,14 +404,13 @@ export interface AccountPoolDashboardProps {
   onSelectStrategy: (strategy: AccountPoolRelayStrategy) => void;
   onUpdateCandidateMinPercent: (percent: number) => void;
   modelTab: AccountModelTab;
-  onSelectModelTab?: (tab: AccountModelTab) => void;
-  geminiCount?: number;
-  claudeCount?: number;
+  onSelectModelTab: (tab: AccountModelTab) => void;
+  geminiCount: number;
+  claudeCount: number;
   globalEgress?: EgressRegionResult | null;
   isDetectingGlobalEgress?: boolean;
   onRefreshEgress?: () => void;
   isDark: boolean;
-  containerWidth?: number;
 }
 
 export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = (props) => {
@@ -439,7 +436,6 @@ export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = (props)
   const effectiveDisableReason = resolveEffectiveDisableReason(relayDisableReason, effectiveTotal);
   const insufficientAccounts = effectiveDisableReason !== null;
   const relayEnabled = !insufficientAccounts && relayConfig.enabled;
-  const hasClaudeAccounts = (claudeCount ?? 0) > 0;
   const needsMemberConfig =
     effectiveDisableReason === 'empty_pool' || effectiveDisableReason === 'host_only_pool';
   const disabledTooltip = effectiveDisableReason
@@ -454,15 +450,16 @@ export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = (props)
 
   return (
     <div className="flex w-full flex-wrap items-center gap-x-1.5 gap-y-1.5 px-4 py-1.5">
-      {hasClaudeAccounts && onSelectModelTab && (
+      {claudeCount > 0 && (
         <div className="flex items-center">
-          <AccountModelTabBar
+          <StudioSegmented<AccountModelTab>
             size="xs"
-            selectedTab={modelTab}
-            onSelectTab={onSelectModelTab}
-            geminiCount={geminiCount ?? accounts.length}
-            claudeCount={claudeCount ?? 0}
-            isDark={isDark}
+            value={modelTab}
+            onChange={onSelectModelTab}
+            options={[
+              { value: 'GEMINI', label: 'Gemini', count: geminiCount, activeColor: 'var(--md-sys-color-primary, #0284C7)' },
+              { value: 'CLAUDE', label: 'Claude', count: claudeCount, activeColor: 'var(--studio-brand-claude, #C2410C)' },
+            ]}
           />
           <span aria-hidden="true" className="mx-0.5 ml-2 h-3.5 w-px bg-[var(--md-sys-color-outline-variant)]" />
         </div>
