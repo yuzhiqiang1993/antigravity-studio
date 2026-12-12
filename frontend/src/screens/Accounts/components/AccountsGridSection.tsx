@@ -76,12 +76,12 @@ export const AccountsGridSection: React.FC<AccountsGridSectionProps> = ({
           <div
             className="mb-3 flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-medium"
             style={{
-              backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 8%, transparent)',
-              borderColor: 'color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 25%, transparent)',
-              color: 'var(--studio-text-primary, #0F172A)',
+              backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent)',
+              borderColor: 'color-mix(in srgb, var(--md-sys-color-primary) 25%, transparent)',
+              color: 'var(--studio-text-primary)',
             }}
           >
-            <RefreshCw size={14} className="animate-spin shrink-0 text-[var(--md-sys-color-primary,#0284C7)]" />
+            <RefreshCw size={14} className="animate-spin shrink-0 text-[var(--md-sys-color-primary)]" />
             <span>{t('accountsHostUnimportedNotice', { email: unimportedHostEmail })}</span>
           </div>
         )}

@@ -130,7 +130,7 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = (props) => {
       style={{
         borderColor: isDark
           ? 'rgba(255, 255, 255, 0.1)'
-          : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 65%, transparent)',
+          : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent)',
       }}
     >
       {/* 第一行：检索工具栏 */}
@@ -144,22 +144,22 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = (props) => {
             className="flex h-9 items-center gap-0.5 rounded-lg border px-1"
             style={{
               backgroundColor:
-                'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 40%, transparent)',
+                'color-mix(in srgb, var(--md-sys-color-surface-variant) 40%, transparent)',
               borderColor:
-                'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
+                'color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)',
             }}
           >
             {renderRefreshTools(props, toolbarStateState)}
             <span
               aria-hidden="true"
               className="mx-0.5 h-4 w-px shrink-0"
-              style={{ backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 60%, transparent)' }}
+              style={{ backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 60%, transparent)' }}
             />
             {renderVisibilityTools(props, toolbarStateState)}
             <span
               aria-hidden="true"
               className="mx-0.5 h-4 w-px shrink-0"
-              style={{ backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 60%, transparent)' }}
+              style={{ backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 60%, transparent)' }}
             />
 
             {/* 5. 更多操作 */}
@@ -180,7 +180,7 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = (props) => {
             style={{
               backgroundColor: isDark
                 ? 'rgba(255, 255, 255, 0.08)'
-                : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)',
+                : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)',
             }}
           />
           <div className="w-full">
@@ -236,17 +236,17 @@ export function useToolbarState(
     : t('accountsAutoRefreshDisabledTooltip');
 
   const chipContainer = hasPreference
-    ? 'var(--md-sys-color-primary-container, #E0F2FE)'
-    : 'color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 40%, transparent)';
+    ? 'var(--md-sys-color-primary-container)'
+    : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 40%, transparent)';
   const chipBorder = hasPreference
-    ? 'var(--md-sys-color-primary, #0284C7)'
-    : 'color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 50%, transparent)';
+    ? 'var(--md-sys-color-primary)'
+    : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)';
   const chipContent = hasPreference
-    ? 'var(--md-sys-color-on-primary-container, #075985)'
-    : 'var(--md-sys-color-on-surface, #0F172A)';
+    ? 'var(--md-sys-color-on-primary-container)'
+    : 'var(--md-sys-color-on-surface)';
   const chipIcon = hasPreference
-    ? 'var(--md-sys-color-on-primary-container, #075985)'
-    : 'var(--studio-icon-base, #334155)';
+    ? 'var(--md-sys-color-on-primary-container)'
+    : 'var(--studio-icon-base)';
   return {
     chipContainer, chipBorder, sortTooltip, setSortMenuOpen, chipIcon, chipContent, hasPreference,
     sortLabel, reverseTooltip, sortMenuOpen, t, autoRefreshTooltip, isAutoRefreshActive,
@@ -287,7 +287,7 @@ function renderAccountSearch(
               {sortMode === 'CLAUDE_AVAILABILITY' ? (
                 <span
                   className="h-3.5 w-3.5 shrink-0 rounded-full"
-                  style={{ backgroundColor: 'var(--studio-brand-claude, #C2410C)' }}
+                  style={{ backgroundColor: 'var(--studio-brand-claude)' }}
                 />
               ) : sortMode === 'EMAIL_ASC' ? (
                 <Mail size={16} style={{ color: chipIcon }} />
@@ -359,11 +359,11 @@ function renderRefreshTools(
         tooltip={t('accountsAddAccountTooltip')}
         animation={userPlus}
         interaction="hover"
-        strokeColor="var(--md-sys-color-primary, #0284C7)"
+        strokeColor="var(--md-sys-color-primary)"
         icon={
           <UserPlus
             size={18}
-            style={{ color: 'var(--md-sys-color-primary, #0284C7)' }}
+            style={{ color: 'var(--md-sys-color-primary)' }}
           />
         }
       />
@@ -379,8 +379,8 @@ function renderRefreshTools(
         playing={isRefreshingQuotas}
         strokeColor={
           isRefreshingQuotas
-            ? 'var(--md-sys-color-primary, #0284C7)'
-            : 'var(--studio-icon-base, #334155)'
+            ? 'var(--md-sys-color-primary)'
+            : 'var(--studio-icon-base)'
         }
         icon={
           <RefreshIcon
@@ -388,8 +388,8 @@ function renderRefreshTools(
             className={isRefreshingQuotas ? 'animate-spin' : undefined}
             style={{
               color: isRefreshingQuotas
-                ? 'var(--md-sys-color-primary, #0284C7)'
-                : 'var(--studio-icon-base, #334155)',
+                ? 'var(--md-sys-color-primary)'
+                : 'var(--studio-icon-base)',
             }}
           />
         }
@@ -404,16 +404,16 @@ function renderRefreshTools(
         animation={clock}
         strokeColor={
           isAutoRefreshActive
-            ? 'var(--md-sys-color-primary, #0284C7)'
-            : 'var(--studio-icon-base, #334155)'
+            ? 'var(--md-sys-color-primary)'
+            : 'var(--studio-icon-base)'
         }
         icon={
           <TimerIcon
             size={18}
             style={{
               color: isAutoRefreshActive
-                ? 'var(--md-sys-color-primary, #0284C7)'
-                : 'var(--studio-icon-base, #334155)',
+                ? 'var(--md-sys-color-primary)'
+                : 'var(--studio-icon-base)',
             }}
           />
         }
@@ -439,14 +439,14 @@ function renderVisibilityTools(
         animation={isCompactMode ? list : grid}
         strokeColor={
           isCompactMode
-            ? 'var(--md-sys-color-primary, #0284C7)'
-            : 'var(--studio-icon-base, #334155)'
+            ? 'var(--md-sys-color-primary)'
+            : 'var(--studio-icon-base)'
         }
         icon={
           isCompactMode ? (
-            <Rows3 size={18} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />
+            <Rows3 size={18} style={{ color: 'var(--md-sys-color-primary)' }} />
           ) : (
-            <LayoutGrid size={18} style={{ color: 'var(--studio-icon-base, #334155)' }} />
+            <LayoutGrid size={18} style={{ color: 'var(--studio-icon-base)' }} />
           )
         }
       />
@@ -462,14 +462,14 @@ function renderVisibilityTools(
         active={isPrivacyMode}
         strokeColor={
           isPrivacyMode
-            ? 'var(--md-sys-color-primary, #0284C7)'
-            : 'var(--studio-icon-base, #334155)'
+            ? 'var(--md-sys-color-primary)'
+            : 'var(--studio-icon-base)'
         }
         icon={
           isPrivacyMode ? (
-            <EyeOffIcon size={18} style={{ color: 'var(--md-sys-color-primary, #0284C7)' }} />
+            <EyeOffIcon size={18} style={{ color: 'var(--md-sys-color-primary)' }} />
           ) : (
-            <EyeIcon size={18} style={{ color: 'var(--studio-icon-base, #334155)' }} />
+            <EyeIcon size={18} style={{ color: 'var(--studio-icon-base)' }} />
           )
         }
       />
@@ -487,8 +487,8 @@ function renderVisibilityTools(
           className="border studio-badge-active"
           animation={refresh}
           playing={true}
-          strokeColor="var(--studio-badge-active-fg, #075985)"
-          icon={<RefreshIcon size={16} className="animate-spin" style={{ color: 'var(--studio-badge-active-fg, #075985)' }} />}
+          strokeColor="var(--studio-badge-active-fg)"
+          icon={<RefreshIcon size={16} className="animate-spin" style={{ color: 'var(--studio-badge-active-fg)' }} />}
         />
       )}
     </>

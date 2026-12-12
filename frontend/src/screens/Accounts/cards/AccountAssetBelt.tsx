@@ -130,8 +130,8 @@ export const AccountAssetBelt: React.FC<AccountAssetBeltProps> = ({
           : 'mt-auto h-[26px] gap-1.5 rounded-[7px] px-2'
       }`}
       style={{
-        backgroundColor: `color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) ${isDark ? 42 : 62}%, transparent)`,
-        borderColor: `color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) ${isDark ? 45 : 70}%, transparent)`,
+        backgroundColor: `color-mix(in srgb, var(--md-sys-color-surface-variant) ${isDark ? 42 : 62}%, transparent)`,
+        borderColor: `color-mix(in srgb, var(--md-sys-color-outline-variant) ${isDark ? 45 : 70}%, transparent)`,
       }}
     >
       {hasTickets && (
@@ -145,8 +145,8 @@ export const AccountAssetBelt: React.FC<AccountAssetBeltProps> = ({
               }}
               className="inline-flex h-[16px] shrink-0 cursor-pointer items-center gap-0.5 rounded px-1 text-[9.5px] font-semibold transition-opacity hover:opacity-85"
               style={{
-                backgroundColor: `color-mix(in srgb, var(--studio-status-warning-container, #FBF0D9) ${isDark ? 55 : 85}%, transparent)`,
-                color: 'var(--studio-status-on-warning-container, #78350F)',
+                backgroundColor: `color-mix(in srgb, var(--studio-status-warning-container) ${isDark ? 55 : 85}%, transparent)`,
+                color: 'var(--studio-status-on-warning-container)',
               }}
             >
               <span>{compactTicketLabel}</span>
@@ -173,13 +173,13 @@ export const AccountAssetBelt: React.FC<AccountAssetBeltProps> = ({
               e.stopPropagation();
               onEditNote?.(e.currentTarget);
             }}
-            className={`flex w-full min-w-0 cursor-pointer items-center text-left transition-colors hover:text-[var(--md-sys-color-on-surface,#0F172A)] ${
+            className={`flex w-full min-w-0 cursor-pointer items-center text-left transition-colors hover:text-[var(--md-sys-color-on-surface)] ${
               compact ? 'text-[10px]' : 'text-[11px]'
             }`}
             style={{
               color: hasNote
-                ? 'var(--studio-text-secondary, #475569)'
-                : 'var(--studio-text-muted, #94A3B8)',
+                ? 'var(--studio-text-secondary)'
+                : 'var(--studio-text-muted)',
             }}
           >
             <span className="truncate">

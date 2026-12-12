@@ -123,11 +123,11 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
               : 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_85%,transparent)] shadow-[0_1px_2px_rgba(15,23,42,0.05),0_4px_10px_-2px_rgba(15,23,42,0.07)] hover:border-[var(--md-sys-color-outline)] hover:shadow-[0_8px_20px_-4px_rgba(15,23,42,0.13),0_2px_6px_rgba(15,23,42,0.06)]'
       }`}
       style={{
-        backgroundColor: 'var(--md-sys-color-surface-container, #FFFFFF)',
+        backgroundColor: 'var(--md-sys-color-surface-container)',
         borderColor: vm.isServingNow
           ? `color-mix(in srgb, ${vm.primaryColor} 45%, transparent)`
           : vm.isSuspended
-            ? `color-mix(in srgb, var(--studio-status-error, #B91C1C) ${isDark ? 36 : 24}%, var(--md-sys-color-outline-variant))`
+            ? `color-mix(in srgb, var(--studio-status-error) ${isDark ? 36 : 24}%, var(--md-sys-color-outline-variant))`
             : isHealthyUltra
               ? isDark
                 ? 'rgba(245, 158, 11, 0.44)'

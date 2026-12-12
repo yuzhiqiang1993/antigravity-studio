@@ -35,11 +35,11 @@ export const CardActionButton: React.FC<{
   const [hovered, setHovered] = useState(false);
   const [everHovered, setEverHovered] = useState(false);
   const baseTint = isDestructive
-    ? 'var(--studio-status-error, #B91C1C)'
-    : 'var(--studio-icon-base, #334155)';
+    ? 'var(--studio-status-error)'
+    : 'var(--studio-icon-base)';
   const hoverTint = isDestructive
-    ? 'var(--studio-status-error, #B91C1C)'
-    : 'var(--studio-icon-hover, #0284C7)';
+    ? 'var(--studio-status-error)'
+    : 'var(--studio-icon-hover)';
 
   const sizeClass = size === 'sm' ? 'h-6.5 w-6.5' : 'h-8 w-8';
   const effectiveStrokeColor = hovered && enabled ? hoverTint : baseTint;
@@ -123,7 +123,7 @@ export const AccountEmailCopyButton: React.FC<{
       >
         <span
           className={`truncate font-semibold ${compact ? 'text-[13px]' : 'text-[14px]'}`}
-          style={{ color: 'var(--studio-text-primary, #0F172A)' }}
+          style={{ color: 'var(--studio-text-primary)' }}
         >
           {displayEmail}
         </span>
@@ -131,8 +131,8 @@ export const AccountEmailCopyButton: React.FC<{
           aria-hidden="true"
           className={`inline-flex shrink-0 items-center transition-opacity duration-150 ${
             copied
-              ? 'opacity-100 text-[var(--studio-status-success,#065F46)]'
-              : 'opacity-0 text-[var(--studio-icon-muted,#4B5B70)] group-hover/email:opacity-85 group-focus-visible/email:opacity-85'
+              ? 'opacity-100 text-[var(--studio-status-success)]'
+              : 'opacity-0 text-[var(--studio-icon-muted)] group-hover/email:opacity-85 group-focus-visible/email:opacity-85'
           }`}
         >
           {copied ? (
