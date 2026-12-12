@@ -551,6 +551,25 @@ test('overview snapshots preserve in-flight proxy state while updating host deta
   await operation;
 });
 
+test('failed host operation rolls back across a snapshot alias change without losing new details', async () => {
+  const rpc = deferred();
+  const refresh = deferred();
+  useOverviewStore.setState({ hosts: [{ type: 'vscode', integration_state: 'DIRECT', version: '1' }] });
+  StudioApi.injectHostProxy = () => rpc.promise;
+  StudioApi.getHosts = () => refresh.promise;
+  const snapshot = { type: 'extension', integration_state: 'DIRECT', version: '2' };
+  StudioApi.getOverviewData = async () => ({ hosts: [snapshot] });
+  const store = useOverviewStore.getState();
+  const operation = store.toggleHostProxy('vscode', true);
+  await store.fetchOverviewData();
+  assert.equal(useOverviewStore.getState().hosts[0].integration_state, 'MANAGED');
+  rpc.reject(new Error('proxy failed'));
+  await assert.rejects(operation, /proxy failed/);
+  assert.deepEqual(useOverviewStore.getState().hosts[0], snapshot);
+  refresh.resolve([snapshot]);
+  await refresh.promise;
+});
+
 test('host events preserve in-flight proxy state, allow rollback, and apply normally after success', async () => {
   for (const [type, alias, enabled] of [['app', 'standalone_app', true], ['extension', 'vscode', false]]) {
     for (const fails of [false, true]) {
