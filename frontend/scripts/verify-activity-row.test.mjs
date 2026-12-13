@@ -20,6 +20,7 @@ import * as dialogScaffold from '../src/components/ui/StudioDialogScaffold.tsx';
 import { ActivityFilterDialog, EMPTY_FILTER, isFilterActive } from '../src/screens/Activity/dialogs/ActivityFilterDialog.tsx';
 import {
   buildActivityTimingSegments,
+  resolveSpeedReasonText,
   calculateActivityCacheHitRate,
   resolveActivityPurposeMeta,
   resolveActivityRouteMeta,
@@ -28,6 +29,7 @@ import {
 } from '../src/domain/activity/activityDetailHelpers.ts';
 import { buildSanitizedActivityDiagnostics } from '../src/domain/activity/sanitizedDiagnostics.ts';
 import { calculateModelLatencyStats, summarizeModelLatencyStats } from '../src/domain/model/latencyStats.ts';
+import { formatLatencyDuration } from '../src/domain/model/latencyPresentation.ts';
 import { useConfigStore } from '../src/stores/useConfigStore.ts';
 import { useThemeStore } from '../src/stores/useThemeStore.ts';
 import {
@@ -194,6 +196,15 @@ test('activity timing keeps missing, bounded and exact delivery boundaries', () 
   assert.deepEqual(names(buildActivityTimingSegments(100, 30, 70, ZH_DICT)), [['首批内容前', 30], ['内容交付', 70]]);
   assert.deepEqual(names(buildActivityTimingSegments(100, 30, 80, ZH_DICT)), [['首批内容前', 30], ['内容交付', 70]]);
   assert.deepEqual(names(buildActivityTimingSegments(100, 20, 50, EN_DICT)), [['Before first content', 20], ['Content delivery', 50], ['Completion', 30]]);
+});
+
+test('latency seconds keep two decimals and unknown speed reasons stay raw', () => {
+  assert.equal(formatLatencyDuration(999), '999 ms');
+  assert.equal(formatLatencyDuration(1550), '1.55s');
+  assert.equal(formatLatencyDuration(65050), '65.05s');
+  assert.equal(resolveSpeedReasonText('buffered_burst', ZH_DICT), ZH_DICT.activitySpeedReasonBufferedBurst);
+  assert.equal(resolveSpeedReasonText('upstream_new_code', ZH_DICT), 'upstream_new_code');
+  assert.equal(resolveSpeedReasonText('', ZH_DICT), '');
 });
 
 test('clock and duration formatting keep CMP list boundaries', () => {
@@ -1621,7 +1632,7 @@ test('compact table adapts column header, width tier, BYOK marker, and secondary
   const officialMasked = mkItem('o2', {
     isOfficial: true,
     providerName: undefined,
-    routedAccount: 'dem***@lab.test',
+    routedAccount: 'lon***@lab.test',
     routedAccountRaw: 'long.account.demo@lab.test',
     displayModel: 'Gemini 4 Neon (X-High)',
     timestamp: 2500,
@@ -1657,7 +1668,7 @@ test('compact table adapts column header, width tier, BYOK marker, and secondary
           item: mkItem('equiv', {
             isOfficial: true,
             providerName: undefined,
-            routedAccount: 'dem***@lab.test',
+            routedAccount: 'lon***@lab.test',
             displayModel: 'Gemini 4 Neon (X-High)',
             modelRoute: { requested: 'Gemini 4 Neon (X-High)', upstream: 'gemini-4-neon-xhigh', response: 'gemini-4-neon-xhigh' },
           }),
