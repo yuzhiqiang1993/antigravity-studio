@@ -7,12 +7,24 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
+// LowQuotaScope 描述导致全部候选账号低于阈值的配额窗口范围。
+type LowQuotaScope string
+
+const (
+	LowQuotaScopeUnknown  LowQuotaScope = ""
+	LowQuotaScopeFiveHour LowQuotaScope = "five_hour"
+	LowQuotaScopeWeekly   LowQuotaScope = "weekly"
+	LowQuotaScopeBoth     LowQuotaScope = "both"
+	LowQuotaScopeEither   LowQuotaScope = "either"
+)
+
 // PreflightDiagnosis 汇总预检无号根因及池内模型支持度上下文，供网关精准生成免误导错误说明。
 type PreflightDiagnosis struct {
 	Reason                  string
 	TotalUsableAccounts     int
 	ModelSupportedAccounts  int
 	BreakerTransportInduced bool
+	BelowThresholdScope     LowQuotaScope
 }
 
 // ResolvePreflightNoAccountReason 诊断预检无可用账号的深层根因
@@ -101,8 +113,11 @@ func (p *AccountPool) DiagnosePreflight(family, modelID string) PreflightDiagnos
 	}
 
 	diag.Reason = p.classifyPreflightRejections(supported, results, opts)
-	if diag.Reason == model.PreflightNoAccountReasonAllCircuitBroken {
+	switch diag.Reason {
+	case model.PreflightNoAccountReasonAllCircuitBroken:
 		diag.BreakerTransportInduced = p.allBlockedBreakersFromTransport(supported, quotaFamily)
+	case model.PreflightNoAccountReasonAllBelowThreshold:
+		diag.BelowThresholdScope = classifyBelowThresholdScope(results, quotaFamily, minPercent)
 	}
 	return diag
 }
@@ -203,5 +218,49 @@ func (p *AccountPool) classifyPreflightRejections(supported []model.AccountInfo,
 		return model.PreflightNoAccountReasonModelUnsupported
 	default:
 		return model.PreflightNoAccountReasonGeneric
+	}
+}
+
+func classifyBelowThresholdScope(results []AdmissionResult, family string, thresholdPercent int) LowQuotaScope {
+	minimum := candidateMinFraction(thresholdPercent)
+	checked := 0
+	anyFiveHour, anyWeekly := false, false
+	allFiveHour, allWeekly := true, true
+
+	for i := range results {
+		res := results[i]
+		if res.Rejection == AdmissionRejectedCredential || !quotaSnapshotAvailable(res.Snapshot) {
+			continue
+		}
+		fiveHourLow := false
+		for _, q := range FamilyFiveHourQuotas(res.Snapshot, family) {
+			if !quotaAboveFraction(q, minimum) {
+				fiveHourLow = true
+				break
+			}
+		}
+		weekly := FamilyWeeklyQuota(res.Snapshot, family)
+		weeklyLow := weekly != nil && !quotaAboveFraction(*weekly, minimum)
+		if !fiveHourLow && !weeklyLow {
+			continue
+		}
+		checked++
+		anyFiveHour = anyFiveHour || fiveHourLow
+		anyWeekly = anyWeekly || weeklyLow
+		allFiveHour = allFiveHour && fiveHourLow
+		allWeekly = allWeekly && weeklyLow
+	}
+
+	switch {
+	case checked == 0:
+		return LowQuotaScopeUnknown
+	case allFiveHour && allWeekly:
+		return LowQuotaScopeBoth
+	case anyFiveHour && !anyWeekly:
+		return LowQuotaScopeFiveHour
+	case !anyFiveHour && anyWeekly:
+		return LowQuotaScopeWeekly
+	default:
+		return LowQuotaScopeEither
 	}
 }

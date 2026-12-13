@@ -48,8 +48,9 @@ func TestOfficialPreflightReportsConfiguredThreshold(t *testing.T) {
 			if want < 1 {
 				want = 5
 			}
-			if response.Code != http.StatusTooManyRequests || !strings.Contains(response.Body.String(), fmt.Sprintf("当前 %d%%", want)) {
-				t.Fatalf("status=%d body=%s, want threshold=%d%%", response.Code, response.Body.String(), want)
+			wantMsg := fmt.Sprintf("5 小时额度都低于 %d%% 阈值", want)
+			if response.Code != http.StatusTooManyRequests || !strings.Contains(response.Body.String(), wantMsg) {
+				t.Fatalf("status=%d body=%s, want %q", response.Code, response.Body.String(), wantMsg)
 			}
 		})
 	}
@@ -129,15 +130,15 @@ func TestTransportCircuitSoftBypassAndEarlyHalfOpenRelease(t *testing.T) {
 		return rec
 	}
 
-	// 1. 单次请求遭遇连接 unexpected EOF 原地重试失败时：最多记 1 次断路器失败（不自爆 OPEN），且报错写明网络中断与其余账号无权限
+	// 1. 单次请求遭遇连接 unexpected EOF 原地重试失败时：最多记 1 次断路器失败（不自爆 OPEN），且报错精简明确
 	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(*http.Request) (*http.Response, error) {
 		return nil, io.ErrUnexpectedEOF
 	})}
 	recEOF := sendCarbon("/v1internal:streamGenerateContent")
 	if recEOF.Code != http.StatusBadGateway ||
-		!strings.Contains(recEOF.Body.String(), "网络传输中断") ||
-		!strings.Contains(recEOF.Body.String(), "非 Studio 内部故障") ||
-		!strings.Contains(recEOF.Body.String(), "其余 1 个账号不支持此模型") {
+		!strings.Contains(recEOF.Body.String(), "上游连接中断") ||
+		strings.Contains(recEOF.Body.String(), "其余") ||
+		strings.Contains(recEOF.Body.String(), "非 Studio") {
 		t.Fatalf("unexpected transport error body: status=%d body=%s", recEOF.Code, recEOF.Body.String())
 	}
 	breaker := s.accountPool.GetCircuitBreaker()
@@ -194,5 +195,114 @@ func TestTransportCircuitSoftBypassAndEarlyHalfOpenRelease(t *testing.T) {
 	}
 	if state, failures, _ := breaker.GetState("primary", "gemini"); state != model.CircuitBreakerClosed || failures != 1 {
 		t.Fatalf("tail EOF after stream progress tripped breaker: state=%s failures=%d, want CLOSED/1", state, failures)
+	}
+}
+
+func TestOfficialPreflightBelowThresholdMessageScopes(t *testing.T) {
+	runGeminiReq := func(t *testing.T, s *Server, modelID string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/v1internal:generateContent",
+			strings.NewReader(fmt.Sprintf(`{"model":%q,"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`, modelID)))
+		req.Header.Set("Authorization", "Bearer primary-token")
+		rec := httptest.NewRecorder()
+		s.handleOfficialRequest(rec, req)
+		return rec
+	}
+
+	t.Run("partial-model-both-windows-low", func(t *testing.T) {
+		s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+		if err := s.configStore.Update(func(cfg *model.AppConfig) error {
+			cfg.AccountPoolRelayConfig.CandidateMinPercent = 5
+			cfg.AccountPoolRelayConfig.ExcludedAccountIDs = nil
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var accounts []model.AccountInfo
+		for i := range 6 {
+			id := fmt.Sprintf("acc-%d", i)
+			if i == 0 {
+				id = "primary"
+			}
+			accounts = append(accounts, model.AccountInfo{
+				ID: id, IsActive: i == 0, Status: model.AccountStatusActive,
+				Profile: model.AccountProfile{Email: id + "@example.invalid"},
+				Tokens:  model.OAuthTokens{AccessToken: id + "-token", RefreshToken: id + "-refresh", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()},
+			})
+		}
+		if err := s.accountStore.SaveAccounts(accounts); err != nil {
+			t.Fatal(err)
+		}
+		family, reset := "gemini", time.Now().Add(time.Hour).Unix()
+		for i, acc := range accounts {
+			neon := model.ModelQuotaInfo{ID: "gemini-4-neon-xhigh", Family: &family, Window: model.QuotaWindowFiveHour, RemainingFraction: 0.02, Percentage: 2}
+			if i >= 3 {
+				neon = model.ModelQuotaInfo{ID: "gemini-4-neon-xhigh", Family: &family, Disabled: true}
+			}
+			if err := s.accountStore.SaveQuotaSnapshot(acc.ID, model.AccountQuotaSnapshot{
+				AccountID: acc.ID, FetchedAt: time.Now().UnixMilli(),
+				Models: []model.ModelQuotaInfo{
+					neon,
+					{ID: "gemini-weekly", Family: &family, Window: model.QuotaWindowWeekly, RemainingFraction: 0.01, Percentage: 1, ResetTimeEpochSeconds: &reset},
+					{ID: "gemini-5h", Family: &family, Window: model.QuotaWindowFiveHour, RemainingFraction: 0.02, Percentage: 2, ResetTimeEpochSeconds: &reset},
+				},
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rec := runGeminiReq(t, s, "gemini-4-neon-xhigh")
+		want := "账号池内支持 gemini-4-neon-xhigh 的 3 个账号，5 小时和周额度都低于 5% 阈值，请检查。"
+		if rec.Code != http.StatusTooManyRequests ||
+			!strings.Contains(rec.Body.String(), want) ||
+			strings.Contains(rec.Body.String(), "其余") ||
+			strings.Contains(rec.Body.String(), "不支持此模型") {
+			t.Fatalf("status=%d body=%s, want %q", rec.Code, rec.Body.String(), want)
+		}
+	})
+
+	for _, tc := range []struct {
+		name     string
+		quotas   [2][2]float64 // [account][5h, weekly]
+		wantText string
+	}{
+		{
+			name:     "weekly-only-low",
+			quotas:   [2][2]float64{{0.8, 0.02}, {0.7, 0.03}},
+			wantText: "账号池内支持 gemini-4-neon-xhigh 的 2 个账号，周额度都低于 5% 阈值，请检查。",
+		},
+		{
+			name:     "either-window-low",
+			quotas:   [2][2]float64{{0.02, 0.8}, {0.8, 0.02}},
+			wantText: "账号池内支持 gemini-4-neon-xhigh 的 2 个账号，5 小时或周额度低于 5% 阈值，请检查。",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+			if err := s.configStore.Update(func(cfg *model.AppConfig) error {
+				cfg.AccountPoolRelayConfig.CandidateMinPercent = 5
+				cfg.AccountPoolRelayConfig.ExcludedAccountIDs = nil
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			family, reset := "gemini", time.Now().Add(time.Hour).Unix()
+			for i, id := range []string{"primary", "backup"} {
+				fh, wk := tc.quotas[i][0], tc.quotas[i][1]
+				if err := s.accountStore.SaveQuotaSnapshot(id, model.AccountQuotaSnapshot{
+					AccountID: id, FetchedAt: time.Now().UnixMilli(),
+					Models: []model.ModelQuotaInfo{
+						{ID: "gemini-4-neon-xhigh", Family: &family, Window: model.QuotaWindowFiveHour, RemainingFraction: fh, Percentage: int(fh * 100)},
+						{ID: "gemini-5h", Family: &family, Window: model.QuotaWindowFiveHour, RemainingFraction: fh, Percentage: int(fh * 100), ResetTimeEpochSeconds: &reset},
+						{ID: "gemini-weekly", Family: &family, Window: model.QuotaWindowWeekly, RemainingFraction: wk, Percentage: int(wk * 100), ResetTimeEpochSeconds: &reset},
+					},
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rec := runGeminiReq(t, s, "gemini-4-neon-xhigh")
+			if rec.Code != http.StatusTooManyRequests || !strings.Contains(rec.Body.String(), tc.wantText) {
+				t.Fatalf("status=%d body=%s, want %q", rec.Code, rec.Body.String(), tc.wantText)
+			}
+		})
 	}
 }

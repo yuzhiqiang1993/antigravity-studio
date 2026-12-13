@@ -119,7 +119,7 @@ func (p *officialPipeline) checkAttemptState() officialAttemptAction {
 func (p *officialPipeline) handleRelayedProjectResolveFailure(attempt int, err error) officialAttemptAction {
 	var resolveErr *relayedProjectResolveError
 	abort := func() officialAttemptAction {
-		p.abortBeforeDelivery(http.StatusBadGateway, "无法确认所选账号的 project，已停止转发: "+err.Error(), model.ErrorSourceStudioProxy)
+		p.abortBeforeDelivery(http.StatusBadGateway, "无法获取所选账号的 project: "+err.Error(), model.ErrorSourceStudioProxy)
 		return attemptAborted
 	}
 	if p.r.Context().Err() != nil || !errors.As(err, &resolveErr) || !p.isAiChat || !p.relayEnabled || p.finalAccount == nil {
@@ -334,9 +334,9 @@ func (p *officialPipeline) applyUpstreamAuth(upstreamReq *http.Request) bool {
 	)
 	if (p.relayDisabled || !p.isAiChat || p.finalAccount != nil) && overrideToken == "" {
 
-		message := "无法获取所选账号的上游凭据，已停止转发"
+		message := "所选账号凭据不可用，请重新登录"
 		if p.relayDisabled || !p.isAiChat {
-			message = "宿主未提供可用凭据，已停止转发"
+			message = "宿主未提供可用凭据，请重新登录"
 		}
 		p.abortBeforeDelivery(http.StatusBadGateway, message, model.ErrorSourceStudioProxy)
 		return false

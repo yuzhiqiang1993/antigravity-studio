@@ -72,38 +72,88 @@ func resolvePreflightErrorSource(diag pool.PreflightDiagnosis) string {
 	return "ACCOUNT_POOL_PREFLIGHT"
 }
 
-func formatPreflightModelScopeNote(diag pool.PreflightDiagnosis, modelID string) string {
-	unsupported := diag.TotalUsableAccounts - diag.ModelSupportedAccounts
-	if modelID == "" || diag.ModelSupportedAccounts <= 0 || unsupported <= 0 {
-		return ""
+func formatPreflightSubject(diag pool.PreflightDiagnosis, familyName, modelID string) string {
+	if modelID != "" && diag.ModelSupportedAccounts > 0 {
+		return fmt.Sprintf("账号池内支持 %s 的 %d 个账号", modelID, diag.ModelSupportedAccounts)
 	}
-	return fmt.Sprintf("（池内仅 %d 个账号拥有模型 %s 权限，其余 %d 个账号不支持此模型）",
-		diag.ModelSupportedAccounts, modelID, unsupported)
+	return fmt.Sprintf("账号池内支持 %s 的可用账号", familyName)
+}
+
+func formatPreflightMultiAccount(diag pool.PreflightDiagnosis) bool {
+	if diag.ModelSupportedAccounts > 0 {
+		return diag.ModelSupportedAccounts > 1
+	}
+	return diag.TotalUsableAccounts > 1
 }
 
 func formatPreflightErrorMessage(diag pool.PreflightDiagnosis, familyName, modelID string, threshold int) string {
-	scopeNote := formatPreflightModelScopeNote(diag, modelID)
+	subject := formatPreflightSubject(diag, familyName, modelID)
+	multi := formatPreflightMultiAccount(diag)
 	switch diag.Reason {
 	case model.PreflightNoAccountReasonNoAccounts:
-		return fmt.Sprintf("账号池中没有可用于 %s 的有效账号，请先添加或重新登录账号。", familyName)
+		return fmt.Sprintf("账号池内没有可用于 %s 的有效账号，请先添加或重新登录。", familyName)
 	case model.PreflightNoAccountReasonClaudeRestricted:
-		return "池内所有账号的 Claude 访问权限均被上游限制，已停止重试（非 Studio 故障）。"
+		return "账号池内所有账号的 Claude 权限均被上游限制，请检查账号状态。"
 	case model.PreflightNoAccountReasonModelUnsupported:
-		return fmt.Sprintf("账号池中没有拥有模型 %s 权限的账号（如套餐等级不支持或权限未同步），请切换模型或刷新账号额度。", modelID)
+		target := modelID
+		if target == "" {
+			target = familyName
+		}
+		return fmt.Sprintf("账号池内没有支持 %s 的账号，请切换模型或刷新额度。", target)
 	case model.PreflightNoAccountReasonAllTrulyExhausted:
-		return fmt.Sprintf("支持 %s 的可用账号官方额度已耗尽%s，已停止重试。若页面仍显示有余量，请刷新额度同步最新状态。", familyName, scopeNote)
+		return fmt.Sprintf("%s额度已耗尽，请等待重置或刷新额度。", subject)
 	case model.PreflightNoAccountReasonAllRateLimited:
-		return fmt.Sprintf("支持 %s 的可用账号当前均处于 Google 官方 429 限流冷却中%s，请稍后重试（非 Studio 故障）。", familyName, scopeNote)
+		if multi {
+			return fmt.Sprintf("%s均被上游 429 限流冷却，请稍后重试。", subject)
+		}
+		return fmt.Sprintf("%s被上游 429 限流冷却，请稍后重试。", subject)
 	case model.PreflightNoAccountReasonAllCircuitBroken:
 		if diag.BreakerTransportInduced {
-			return fmt.Sprintf("[外部网络异常] 支持 %s 的可用账号连接 Google 官方接口时连续断开（如本机代理/VPN 闪断）%s，当前处于熔断保护中并自动重连恢复，请检查网络或稍后重试（非 Studio 故障）。", familyName, scopeNote)
+			return fmt.Sprintf("%s连接上游连续断开，熔断保护中，请检查网络或代理后重试。", subject)
 		}
-		return fmt.Sprintf("[Google 上游异常] Google 官方接口针对 %s 连续返回服务端异常%s，当前处于熔断保护中，请稍后重试（非 Studio 故障）。", familyName, scopeNote)
+		target := modelID
+		if target == "" {
+			target = familyName
+		}
+		return fmt.Sprintf("上游针对 %s 连续返回服务异常，熔断保护中，请稍后重试。", target)
 	case model.PreflightNoAccountReasonAllBelowThreshold:
-		return fmt.Sprintf("支持 %s 的可用账号剩余额度均低于设定安全门槛（当前 %d%%）%s，已停止重试。", familyName, threshold, scopeNote)
+		return formatBelowThresholdMessage(diag, familyName, modelID, threshold)
 	default:
-		return fmt.Sprintf("账号池中暂无符合 %s 调度条件的账号%s，已停止重试。若页面仍显示有余量，请刷新额度后再试。", familyName, scopeNote)
+		return fmt.Sprintf("账号池内暂无符合 %s 调度条件的账号，请检查账号状态或刷新额度。", familyName)
 	}
+}
+
+func formatBelowThresholdMessage(diag pool.PreflightDiagnosis, familyName, modelID string, threshold int) string {
+	subject := formatPreflightSubject(diag, familyName, modelID)
+	multi := formatPreflightMultiAccount(diag)
+
+	var quotaDesc string
+	switch diag.BelowThresholdScope {
+	case pool.LowQuotaScopeBoth:
+		quotaDesc = fmt.Sprintf("5 小时和周额度都低于 %d%% 阈值", threshold)
+	case pool.LowQuotaScopeFiveHour:
+		if multi {
+			quotaDesc = fmt.Sprintf("5 小时额度都低于 %d%% 阈值", threshold)
+		} else {
+			quotaDesc = fmt.Sprintf("5 小时额度低于 %d%% 阈值", threshold)
+		}
+	case pool.LowQuotaScopeWeekly:
+		if multi {
+			quotaDesc = fmt.Sprintf("周额度都低于 %d%% 阈值", threshold)
+		} else {
+			quotaDesc = fmt.Sprintf("周额度低于 %d%% 阈值", threshold)
+		}
+	case pool.LowQuotaScopeEither:
+		quotaDesc = fmt.Sprintf("5 小时或周额度低于 %d%% 阈值", threshold)
+	default:
+		if multi {
+			quotaDesc = fmt.Sprintf("剩余额度都低于 %d%% 阈值", threshold)
+		} else {
+			quotaDesc = fmt.Sprintf("剩余额度低于 %d%% 阈值", threshold)
+		}
+	}
+
+	return fmt.Sprintf("%s，%s，请检查。", subject, quotaDesc)
 }
 
 func (p *officialPipeline) writePreflightRejection(reason, errorMessage string) int {
