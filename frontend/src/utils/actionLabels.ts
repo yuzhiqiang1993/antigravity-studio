@@ -10,6 +10,7 @@ export type AgentActionType =
   | 'code_edit'
   | 'command_exec'
   | 'web_search'
+  | 'image_generation'
   | 'subagent'
   | 'custom_tool';
 
@@ -22,7 +23,8 @@ export type ContextCompressionState =
   | 'chapter_title'
   | 'agent_monitoring'
   | 'terminal_classifier'
-  | 'web_search';
+  | 'web_search'
+  | 'image_generation';
 
 export interface ActionLabelSpec {
   category: AgentActionType;
@@ -86,6 +88,7 @@ export const TOOL_ACTION_SPECS: Record<string, ActionLabelSpec> = {
   schedule: { category: 'custom_tool', zh: '规划任务', en: 'Plan Task' },
   ask_question: { category: 'custom_tool', zh: '等待确认', en: 'Wait Confirm' },
   notify_user: { category: 'chat_response', zh: '生成回复', en: 'Replying' },
+  generate_image: { category: 'image_generation', zh: '生成图片', en: 'Generate Image' },
   // 子代理与蜂群协作（精细分类）
   invoke_subagent: { category: 'subagent', zh: '唤起子代理', en: 'Invoke Subagent' },
   agent: { category: 'subagent', zh: '唤起子代理', en: 'Invoke Subagent' },
@@ -112,6 +115,7 @@ export const AUXILIARY_ACTION_LABELS: Record<string, { zh: string; en: string }>
   terminal_classifier: { zh: '终端检测', en: 'Terminal Check' },
   title_generation: { zh: '生成标题', en: 'Session Title' },
   chapter_title: { zh: '章节标题', en: 'Chapter Title' },
+  image_generation: { zh: '图像生成', en: 'Image Generation' },
 };
 
 export const FLOW_PHASE_LABELS: Record<string, { zh: string; en: string }> = {

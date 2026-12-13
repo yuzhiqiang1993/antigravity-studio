@@ -67,6 +67,7 @@ export const ZH_COMMON = {
   activityContextTitleGenDesc: "自动生成会话标题",
   activityContextTerminalClassifierDesc: "检测终端命令是否在等待输入",
   activityContextWebSearchDesc: "后台联网检索任务",
+  activityContextImageGenDesc: "多模态图像生成任务",
   activityDetailCacheHitRate: "缓存命中率",
   activityUnknownProvider: "未知服务商",
   activityDetailTitle: "调用详情",

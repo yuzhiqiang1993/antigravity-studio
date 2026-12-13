@@ -5,6 +5,7 @@ import {
   Bookmark,
   Braces,
   Globe,
+  Image as ImageIcon,
   Terminal,
   Pencil,
   Search,
@@ -54,6 +55,11 @@ export const ENDPOINT_VISUAL_STYLES: Record<
   },
   web_search: {
     icon: Globe,
+    className: 'studio-badge-info',
+    bold: true,
+  },
+  image_generation: {
+    icon: ImageIcon,
     className: 'studio-badge-info',
     bold: true,
   },

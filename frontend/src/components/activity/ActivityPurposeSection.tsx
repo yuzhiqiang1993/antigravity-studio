@@ -136,6 +136,25 @@ function InspectionResult({ purposeMeta, s, isPrivacyMode, copiedField, onCopy }
           value={maskActivityTextEmails(purpose.searchQuery, isPrivacyMode)}
         />
       )}
+      {(purpose?.imageMode || purpose?.imageAspectRatio || (purpose?.generatedImageCount != null && purpose.generatedImageCount > 0)) && (
+        <DetailRow
+          name={s.activityDetailImageSpec}
+          value={[
+            purpose.imageMode === 'img2img'
+              ? s.activityImageModeImg2Img
+              : purpose.imageMode === 'text2img'
+                ? s.activityImageModeText2Img
+                : '',
+            purpose.imageAspectRatio || '',
+            purpose.generatedImageCount != null && purpose.generatedImageCount > 0
+              ? s.activityImageOutputCount.replace('$count', String(purpose.generatedImageCount))
+              : '',
+            purpose.generatedImageMimeType ? purpose.generatedImageMimeType.replace(/^image\//i, '').toUpperCase() : '',
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        />
+      )}
       {purpose?.subagentTask && (
         <DetailRow
           name={s.activityDetailSubagentTask}

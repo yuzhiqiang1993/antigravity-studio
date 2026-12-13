@@ -63,6 +63,7 @@ export function parseCompressionState(value?: string | null): ContextCompression
     case 'agent_monitoring':
     case 'terminal_classifier':
     case 'web_search':
+    case 'image_generation':
       return state;
     default:
       return 'none';
@@ -81,6 +82,7 @@ export function buildCompressionFilterLabels(isEnglish = false): Record<string, 
     chapter_title: pick('chapter_title'),
     terminal_classifier: pick('terminal_classifier'),
     web_search: pick('web_search'),
+    image_generation: pick('image_generation'),
     compressed: isEnglish ? 'Compressed' : '已压缩',
     none: isEnglish ? 'Normal Context' : '无压缩',
   };
@@ -232,6 +234,7 @@ export type ActivityEndpointVisualCategory =
   | 'chapter_title'
   | 'terminal_classifier'
   | 'web_search'
+  | 'image_generation'
   | 'command_exec'
   | 'code_edit'
   | 'code_search'
