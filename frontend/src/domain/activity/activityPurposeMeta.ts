@@ -23,43 +23,38 @@ function resolveTriggerAndVerdict(
   compression: ReturnType<typeof parseCompressionState>,
   isStudioTitleGen: boolean,
   purpose: ReturnType<typeof parseActivityPurposeDetail>,
-  en: boolean,
   s: I18nDictionary,
 ): { purposeTriggerReason: string; verdictText: string } {
+  const triggerByCompression: Partial<Record<string, string>> = {
+    title_generation: s.activityTriggerTitleGeneration,
+    chapter_title: s.activityTriggerChapterTitle,
+    compression_task: s.activityTriggerCompression,
+    web_search: s.activityTriggerWebSearch,
+    terminal_classifier: s.activityTriggerTerminal,
+  };
   let purposeTriggerReason = '';
   if (compression === 'agent_monitoring') {
     const base = purpose?.pendingTool
-      ? (en
-          ? `Triggered before calling ${purpose.pendingTool}`
-          : `主代理准备调用 ${purpose.pendingTool} 前自动触发护栏评估`)
-      : (en ? 'Background tool safety evaluation' : '后台安全护栏自动触发');
-    purposeTriggerReason =
-      purpose?.stepNumber != null
-        ? `${base} · ${en ? `Step #${purpose.stepNumber}` : `步 #${purpose.stepNumber}`}`
-        : base;
+      ? s.activityTriggerBeforeTool.replace('$tool', purpose.pendingTool)
+      : s.activityTriggerSafetyEvaluation;
+    purposeTriggerReason = purpose?.stepNumber != null
+      ? `${base} · ${s.activityTriggerStep.replace('$step', String(purpose.stepNumber))}`
+      : base;
   } else if (compression === 'prompt_optimize') {
     purposeTriggerReason = s.activityPromptOptimizeTrigger;
   } else if (isStudioTitleGen) {
     purposeTriggerReason = s.activitySessionTitleTrigger;
-  } else if (compression === 'title_generation') {
-    purposeTriggerReason = en ? 'Automatic naming after first conversation turn' : '新会话首轮完成后自动生成标题';
-  } else if (compression === 'chapter_title') {
-    purposeTriggerReason = en ? 'Automatic chapter naming for trajectory segment' : '对话阶段片段自动提取章节标题';
-  } else if (compression === 'compression_task') {
-    purposeTriggerReason = en ? 'Checkpointer context summarization task' : '对话达到阈值时触发 Checkpointer 上下文压缩';
-  } else if (compression === 'web_search') {
-    purposeTriggerReason = en ? 'Background search engine query for assistant' : '辅助主代理执行的后台搜索引擎检索';
-  } else if (compression === 'terminal_classifier') {
-    purposeTriggerReason = en ? 'Detect whether terminal command awaits stdin' : '检测终端命令是否在等待交互输入';
+  } else {
+    purposeTriggerReason = triggerByCompression[compression] ?? '';
   }
 
   let verdictText = '';
   if (compression === 'agent_monitoring' && purpose?.severity != null) {
-    const outcome = purpose.severity <= 3 ? (en ? 'Passed' : '通过') : (en ? 'Needs review' : '需确认');
+    const outcome = purpose.severity <= 3 ? s.activityVerdictPassed : s.activityVerdictReview;
     verdictText = [
       outcome,
-      `${en ? 'Risk' : '风险'} ${purpose.severity}/10`,
-      purpose.confidence != null ? `${en ? 'Confidence' : '置信度'} ${purpose.confidence}/10` : '',
+      `${s.activityVerdictRisk} ${purpose.severity}/10`,
+      purpose.confidence != null ? `${s.activityVerdictConfidence} ${purpose.confidence}/10` : '',
     ]
       .filter(Boolean)
       .join(' · ');
@@ -106,7 +101,6 @@ export function resolveActivityPurposeMeta(
     compression,
     isStudioTitleGen,
     purpose,
-    en,
     s,
   );
 

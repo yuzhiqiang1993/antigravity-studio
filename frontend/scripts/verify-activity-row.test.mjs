@@ -93,6 +93,18 @@ test('activity route status keeps same-account, switched-account and unknown str
   assert.equal(route(null), 'activityDetailStatusDirect');
 });
 
+test('activity purpose triggers and verdicts follow the active dictionary', () => {
+  const request = log({
+    compression_state: 'agent_monitoring',
+    extra_metadata_json: JSON.stringify({ pending_tool: 'search', step_number: 2, severity: 8, confidence: 7 }),
+  });
+  const zh = resolveActivityPurposeMeta(request, '', false, ZH_DICT);
+  assert.equal(zh.purposeTriggerReason, '主代理准备调用 search 前自动触发护栏评估 · 步 #2');
+  assert.equal(zh.verdictText, '需确认 · 风险 8/10 · 置信度 7/10');
+  const en = resolveActivityPurposeMeta({ ...request, compression_state: 'web_search' }, '', true, EN_DICT);
+  assert.equal(en.purposeTriggerReason, 'Background search engine query for assistant');
+});
+
 test('model cells keep request, sent model and observed response distinct in both densities', () => {
   const tooltip = spyOn(studioTooltip, 'StudioTooltip').mockImplementation(({ children, text }) =>
     React.createElement('span', { title: text }, children));
