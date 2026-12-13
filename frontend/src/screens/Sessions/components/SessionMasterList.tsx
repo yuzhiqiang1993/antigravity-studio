@@ -1,7 +1,7 @@
 import React, { useCallback, useDeferredValue, useLayoutEffect, useMemo, useRef } from 'react';
 import { CompactSessionCard } from './CompactSessionCard';
 import { SessionMasterHeader } from './SessionMasterHeader';
-import { useTranslation } from '../../../i18n';
+import { useTranslation, type TranslationContext } from '../../../i18n';
 import { useSessionListReveal } from '../motion/useSessionListReveal';
 import { useEnterOnMount } from '../../../components/motion/useEnterOnMount';
 import { useModelContextSources } from '../../../hooks/useModelContextSources';
@@ -56,7 +56,7 @@ interface SessionMasterListProps {
  */
 export const SessionMasterList: React.FC<SessionMasterListProps> = (props) => {
   const { state, sessionsError, sourceDetectionIncomplete } = props;
-  const { t } = useTranslation();
+  const translation = useTranslation();
   const { batchBarRef, cleanupBannerRef, emptyIconRef, listRef } = useSessionListMotion(state);
 
   const isSelectionMode = state.isSelectionMode;
@@ -70,7 +70,7 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = (props) => {
     deferredSessions,
     state.currentFilter.groupByPath ? deferredGroups : null
   );
-  const renderSession = useSessionRowRenderer(props, profiles);
+  const renderSession = useSessionRowRenderer(props, profiles, translation);
 
   const selectedSessions = useMemo(
     () => state.sessions.filter((s) => state.selectedSessionIds.has(s.id)),
@@ -84,7 +84,7 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = (props) => {
 
       {sessionsError && state.sessions.length > 0 && (
         <div role="alert" className="rounded-xl border border-[var(--md-sys-color-error)] bg-[var(--md-sys-color-error-container)] px-4 py-2 text-xs text-[var(--md-sys-color-on-error-container)]">
-          {t('sessionsLoadFailedStaleNotice')}
+          {translation.t('sessionsLoadFailedStaleNotice')}
         </div>
       )}
 
@@ -192,15 +192,12 @@ function useSessionContextProfiles(sessions: SessionSummary[], groups: SessionGr
   }, [sessions, groups, modelConfig, officialCatalog]);
 }
 
-function useSessionRowRenderer({
-  state,
-  onToggleSelectSession,
-  onRename,
-  onMove,
-  onReveal,
-  onDelete,
-  onTogglePin,
-}: SessionMasterListProps, profiles: ReadonlyMap<string, ModelContextProfile>) {
+function useSessionRowRenderer(
+  props: SessionMasterListProps,
+  profiles: ReadonlyMap<string, ModelContextProfile>,
+  { t, language }: TranslationContext
+) {
+  const { state, onToggleSelectSession, onRename, onMove, onReveal, onDelete, onTogglePin } = props;
   // 列表内只保留一份回调，避免给每张卡片现造闭包（否则 memo 永远失效）
   const handleToggleSelect = useCallback(
     (session: SessionSummary) => onToggleSelectSession(session.id),
@@ -216,6 +213,8 @@ function useSessionRowRenderer({
       <CompactSessionCard
         key={session.id}
         session={session}
+        t={t}
+        isZh={language !== 'en-US'}
         contextProfile={session.lastModelId ? profiles.get(session.lastModelId) : undefined}
         isActive={activeActionLabel !== undefined}
         activeActionLabel={activeActionLabel}
@@ -233,6 +232,8 @@ function useSessionRowRenderer({
     ),
     [
       profiles,
+      t,
+      language,
       state.isSelectionMode,
       state.selectedSessionIds,
       handleToggleSelect,

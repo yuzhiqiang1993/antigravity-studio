@@ -1,62 +1,52 @@
 import React, { useMemo } from 'react';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
+import type { TranslationContext } from '../../../i18n';
 import type { SessionSummary } from '../../../domain/session/types';
 import { formatCompactTokens, type ModelContextProfile } from '../../../domain/model/contextWindow';
 import { ContextUsageIndicator } from '../../../components/shared/ContextUsageIndicator';
 import { formatBytes } from '../../../utils/format';
 
+const LARGE_SESSION_MB = 50;
+
 interface SessionCallsProps {
   session: SessionSummary;
-  isZh: boolean;
+  t: TranslationContext['t'];
 }
 
-function SessionCalls({ session, isZh }: SessionCallsProps) {
+function SessionCalls({ session, t }: SessionCallsProps) {
   const { callsDisplay, callsTooltip } = useMemo(() => {
     const calls = session.modelCallCount || 0;
     const steps = session.stepCount || 0;
+    const showBoth = steps > 0 && calls > 0 && calls !== steps;
     let tooltip: string;
-    if (steps > 0 && calls > 0 && calls !== steps) {
-      tooltip = isZh
-        ? `对话 ${steps} 轮 · 模型调用 ${calls} 次`
-        : `${steps} user turns · ${calls} model calls`;
-    } else if (steps > 0) {
-      tooltip = isZh ? `对话 ${steps} 轮` : `${steps} user turns`;
-    } else if (calls > 0) {
-      tooltip = isZh ? `模型调用 ${calls} 次` : `${calls} model calls`;
-    } else {
-      tooltip = isZh ? '暂无对话轮次记录' : 'No recorded turns';
-    }
+    if (showBoth) tooltip = t('sessionsTurnsAndCalls', { steps, calls });
+    else if (steps > 0) tooltip = t('sessionsTurnsOnly', { steps });
+    else if (calls > 0) tooltip = t('sessionsCallsOnly', { calls });
+    else tooltip = t('sessionsNoTurns');
 
     let node: React.ReactNode;
-    if (steps > 0 && calls > 0 && calls !== steps) {
+    if (showBoth) {
       node = (
         <span className="text-[var(--studio-text-muted)]">
           <strong className="font-semibold text-[var(--studio-text-secondary)]">{steps}</strong>
-          <span className="font-sans mx-0.5">{isZh ? '轮' : 't'}</span>
+          <span className="font-sans mx-0.5">{t('sessionsTurnAbbr')}</span>
           <span className="mx-1 opacity-60">·</span>
           <strong className="font-semibold text-[var(--studio-text-secondary)]">{calls}</strong>
-          <span className="font-sans ml-0.5">{isZh ? '次' : 'c'}</span>
+          <span className="font-sans ml-0.5">{t('sessionsCallAbbr')}</span>
         </span>
       );
-    } else if (calls > 0 && steps === 0) {
+    } else if (steps > 0 || (calls > 0 && steps === 0)) {
       node = (
         <span className="text-[var(--studio-text-muted)]">
-          <strong className="font-semibold text-[var(--studio-text-secondary)]">{calls}</strong>
-          <span className="font-sans ml-0.5">{isZh ? '次调用' : ' calls'}</span>
-        </span>
-      );
-    } else if (steps > 0) {
-      node = (
-        <span className="text-[var(--studio-text-muted)]">
-          <strong className="font-semibold text-[var(--studio-text-secondary)]">{steps}</strong>
-          <span className="font-sans ml-0.5">{isZh ? '轮对话' : ' turns'}</span>
+          <strong className="font-semibold text-[var(--studio-text-secondary)]">{steps || calls}</strong>
+          <span className="font-sans ml-0.5">{t(steps ? 'sessionsTurnsUnit' : 'sessionsCallsUnit')}</span>
         </span>
       );
     } else {
       node = <span className="text-[var(--studio-text-muted)] opacity-60">—</span>;
     }
     return { callsDisplay: node, callsTooltip: tooltip };
-  }, [session.stepCount, session.modelCallCount, isZh]);
+  }, [session.stepCount, session.modelCallCount, t]);
 
   return (
     <StudioTooltip text={callsTooltip} delay={380} className="inline-flex shrink-0">
@@ -71,7 +61,7 @@ interface SessionCardTelemetryProps extends SessionCallsProps {
   contextProfile?: ModelContextProfile;
 }
 
-function SessionContextUsage({ session, contextProfile, isZh }: SessionCardTelemetryProps) {
+function SessionContextUsage({ session, contextProfile, t }: SessionCardTelemetryProps) {
   const ctxTokens = session.contextTokens || 0;
   const totalTokens = session.totalTokens || 0;
   const limit = contextProfile?.workingLimit ?? session.contextBreakdown?.context_limit;
@@ -103,7 +93,7 @@ function SessionContextUsage({ session, contextProfile, isZh }: SessionCardTelem
       ) : totalTokens > 0 ? (
         <span
           className={`text-[11.5px] font-mono tabular-nums ${contextToneClass}`}
-          title={`${isZh ? '累计消耗' : 'Cumulative'}: ${totalTokens.toLocaleString()} Tokens`}
+          title={t('sessionsCumulativeTokens', { tokens: totalTokens.toLocaleString() })}
         >
           {formatCompactTokens(totalTokens)} tok
         </span>
@@ -114,27 +104,21 @@ function SessionContextUsage({ session, contextProfile, isZh }: SessionCardTelem
   );
 }
 
-export function SessionCardTelemetry({ session, contextProfile, isZh }: SessionCardTelemetryProps) {
+export function SessionCardTelemetry({ session, contextProfile, t }: SessionCardTelemetryProps) {
   const sizeText = useMemo(() => formatBytes(session.sizeBytes), [session.sizeBytes]);
   const hasSize = (session.sizeBytes || 0) > 0;
-  const isLargeFile = (session.sizeBytes || 0) >= 50 * 1024 * 1024;
+  const isLargeFile = (session.sizeBytes || 0) >= LARGE_SESSION_MB * 1024 * 1024;
   const sizeTooltip = hasSize
-    ? isLargeFile
-      ? isZh
-        ? `本地存储：${sizeText}（超过 50 MB，可按需清理）`
-        : `Local storage: ${sizeText} (over 50 MB)`
-      : isZh
-        ? `本地存储：${sizeText}`
-        : `Local storage: ${sizeText}`
+    ? t(isLargeFile ? 'sessionsStorageLarge' : 'sessionsStorage', { size: sizeText, limit: LARGE_SESSION_MB })
     : '';
 
   return (
     <div className="flex items-center shrink-0 font-mono text-[11.5px] tabular-nums whitespace-nowrap">
       {/* 1. 对话轮次 · 模型调用 */}
-      <SessionCalls session={session} isZh={isZh} />
+      <SessionCalls session={session} t={t} />
 
       {/* 2. 上下文水位（圆环右置与日志页同源，对称间距避免贴线） */}
-      <SessionContextUsage session={session} contextProfile={contextProfile} isZh={isZh} />
+      <SessionContextUsage session={session} contextProfile={contextProfile} t={t} />
 
       {/* 3. 文件体积 */}
       <StudioTooltip text={sizeTooltip} enabled={hasSize} delay={380} className="inline-flex shrink-0">

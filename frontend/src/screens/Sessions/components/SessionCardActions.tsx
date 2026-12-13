@@ -1,12 +1,12 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { Pin, FolderInput, Pencil, ExternalLink, Trash2, MoreHorizontal } from 'lucide-react';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
-import { useTranslation } from '../../../i18n';
+import type { TranslationContext } from '../../../i18n';
 import type { SessionSummary } from '../../../domain/session/types';
 
 interface SessionActionButtonsProps {
   session: SessionSummary;
-  isZh: boolean;
+  t: TranslationContext['t'];
   actionsOpen: boolean;
   onTogglePin: ((session: SessionSummary) => void) | undefined;
   firstActionRef: React.RefObject<HTMLButtonElement | null>;
@@ -18,7 +18,7 @@ interface SessionActionButtonsProps {
 
 function SessionActionButtons({
   session,
-  isZh,
+  t,
   actionsOpen,
   onTogglePin,
   firstActionRef,
@@ -27,10 +27,7 @@ function SessionActionButtons({
   onReveal,
   onDelete,
 }: SessionActionButtonsProps) {
-  const { t } = useTranslation();
-  const pinActionLabel = session.isPinned
-    ? isZh ? '取消置顶' : 'Unpin'
-    : t('sessionsTogglePin');
+  const pinActionLabel = t(session.isPinned ? 'sessionsUnpin' : 'sessionsTogglePin');
   const moveLabel = t('sessionsMoveWorkspace');
   const renameLabel = t('sessionsRenameAiHint');
   const revealLabel = t('sessionsOpenWorkspace');
@@ -116,42 +113,30 @@ function SessionActionButtons({
 }
 
 interface SessionUpdatedTimeProps {
-  session: SessionSummary;
-  isZh: boolean;
+  updatedAt: number;
+  t: TranslationContext['t'];
 }
 
-function SessionUpdatedTime({ session, isZh }: SessionUpdatedTimeProps) {
-  const { t } = useTranslation();
+function SessionUpdatedTime({ updatedAt, t }: SessionUpdatedTimeProps) {
   const { timeText, absoluteTimeText } = useMemo(() => {
-    if (!session.updatedAtEpochMillis) {
-      return { timeText: '--', absoluteTimeText: '' };
-    }
-    const now = Date.now();
-    const diffMs = Math.max(0, now - session.updatedAtEpochMillis);
-    const diffMin = Math.floor(diffMs / 60000);
-    let rel: string;
-    if (diffMin < 1) rel = t('sessionsJustNow');
-    else if (diffMin < 60) rel = t('sessionsMinutesAgo', { count: diffMin });
-    else {
-      const diffHour = Math.floor(diffMin / 60);
-      if (diffHour < 24) rel = t('sessionsHoursAgo', { count: diffHour });
-      else {
-        const diffDay = Math.floor(diffHour / 24);
-        if (diffDay < 30) rel = t('sessionsDaysAgo', { count: diffDay });
-        else {
-          const d = new Date(session.updatedAtEpochMillis);
-          rel = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-        }
-      }
-    }
-    const d = new Date(session.updatedAtEpochMillis);
+    if (!updatedAt) return { timeText: '--', absoluteTimeText: '' };
+
+    const minutes = Math.floor(Math.max(0, Date.now() - updatedAt) / 60_000);
+    const hours = Math.floor(minutes / 60);
+    const days = Math.floor(hours / 24);
+    const date = new Date(updatedAt);
     const pad = (n: number) => String(n).padStart(2, '0');
-    const abs = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-    return {
-      timeText: rel,
-      absoluteTimeText: `${isZh ? '最近更新' : 'Last updated'}: ${abs}`,
-    };
-  }, [session.updatedAtEpochMillis, t, isZh]);
+    const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+    const time = `${day} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+
+    let timeText = day;
+    if (minutes < 1) timeText = t('sessionsJustNow');
+    else if (minutes < 60) timeText = t('sessionsMinutesAgo', { count: minutes });
+    else if (hours < 24) timeText = t('sessionsHoursAgo', { count: hours });
+    else if (days < 30) timeText = t('sessionsDaysAgo', { count: days });
+
+    return { timeText, absoluteTimeText: t('sessionsUpdatedAt', { time }) };
+  }, [updatedAt, t]);
 
   return (
     <StudioTooltip text={absoluteTimeText} delay={380} className="inline-flex shrink-0">
@@ -162,31 +147,17 @@ function SessionUpdatedTime({ session, isZh }: SessionUpdatedTimeProps) {
   );
 }
 
-interface SessionCardActionsProps {
+interface SessionCardActionsProps extends Omit<SessionActionButtonsProps, 'firstActionRef'> {
   isSelectionMode: boolean;
   setActionsOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  actionsOpen: boolean;
-  isZh: boolean;
-  session: SessionSummary;
-  onTogglePin: ((session: SessionSummary) => void) | undefined;
-  onMove: (session: SessionSummary) => void;
-  onRename: (session: SessionSummary) => void;
-  onReveal: (session: SessionSummary) => void;
-  onDelete: (session: SessionSummary) => void;
 }
 
 export function SessionCardActions({
   isSelectionMode,
   setActionsOpen,
-  actionsOpen,
-  isZh,
-  session,
-  onTogglePin,
-  onMove,
-  onRename,
-  onReveal,
-  onDelete,
+  ...actions
 }: SessionCardActionsProps) {
+  const { actionsOpen, session, t } = actions;
   const actionsWrapRef = useRef<HTMLDivElement | null>(null);
   const firstActionRef = useRef<HTMLButtonElement | null>(null);
 
@@ -218,7 +189,7 @@ export function SessionCardActions({
         <div ref={actionsWrapRef} className="flex items-center">
           <button
             type="button"
-            aria-label={isZh ? '更多会话操作' : 'Session actions'}
+            aria-label={t('sessionsActions')}
             aria-expanded={actionsOpen}
             onClick={() => {
               setActionsOpen(true);
@@ -233,21 +204,11 @@ export function SessionCardActions({
             <MoreHorizontal size={14} />
           </button>
 
-          <SessionActionButtons
-            session={session}
-            isZh={isZh}
-            actionsOpen={actionsOpen}
-            onTogglePin={onTogglePin}
-            firstActionRef={firstActionRef}
-            onMove={onMove}
-            onRename={onRename}
-            onReveal={onReveal}
-            onDelete={onDelete}
-          />
+          <SessionActionButtons {...actions} firstActionRef={firstActionRef} />
         </div>
       )}
 
-      <SessionUpdatedTime session={session} isZh={isZh} />
+      <SessionUpdatedTime updatedAt={session.updatedAtEpochMillis} t={t} />
     </div>
   );
 }
