@@ -18,6 +18,46 @@ import (
 
 const antigravityRegionsURL = AntigravityRegionsFAQURL
 
+// 与前端 egressRegions.ts 的 Google Terms / FAQ 地区拼写兼容规则保持一致。
+var antigravityRegionAliases = map[string]string{
+	"macao":               "macau",
+	"hong kong sar china": "hong kong",
+	"macao sar china":     "macau",
+	"korea":               "south korea",
+	"turkey":              "türkiye",
+	"bahamas":             "the bahamas",
+	"gambia":              "the gambia",
+	"czech republic":      "czechia",
+}
+
+func normalizeAntigravityRegionKey(name string) string {
+	key := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(name)), "’", "'")
+	if alias := antigravityRegionAliases[key]; alias != "" {
+		return alias
+	}
+	return key
+}
+
+// MatchAntigravityRegion 对照官方地理可用性名单判定出口地区归属（listed / unlisted / unknown）。
+func MatchAntigravityRegion(code, country string, countries []string) string {
+	key := normalizeAntigravityRegionKey(country)
+	if key == "" || len(countries) == 0 {
+		return model.RegionStatusUnknown
+	}
+	for _, entry := range countries {
+		switch normalizeAntigravityRegionKey(entry) {
+		case key:
+			return model.RegionStatusListed
+		case key + " (supported territories)":
+			return model.RegionStatusUnknown
+		}
+	}
+	if strings.TrimSpace(code) == "" {
+		return model.RegionStatusUnknown
+	}
+	return model.RegionStatusUnlisted
+}
+
 // AntigravityRegionCache 缓存官方名单，合并并发刷新，失败时保留最近一次完整结果。
 type AntigravityRegionCache struct {
 	mu          sync.Mutex

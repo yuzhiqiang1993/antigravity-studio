@@ -5,13 +5,11 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -189,34 +187,10 @@ func (p *Probe) reachOne(ctx context.Context, target string) (int64, string) {
 	if resp.StatusCode == http.StatusTooManyRequests {
 		return ms, "rate_limited"
 	}
-	if err != nil || len(body) > maxReachBodyBytes || !validAnonymousResponse(resp.StatusCode, body) {
+	if err != nil || len(body) > maxReachBodyBytes || !network.ValidAnonymousCloudCodeResponse(resp.StatusCode, body) {
 		return ms, "unreachable"
 	}
 	return ms, ""
-}
-
-var googleNotFoundTitle = regexp.MustCompile(`(?is)<title>\s*(?:error\s+)?404[^<]*</title>`)
-
-func validAnonymousResponse(status int, body []byte) bool {
-	if status == http.StatusNoContent {
-		return len(strings.TrimSpace(string(body))) == 0
-	}
-	if status < 200 || status >= 500 || status == 429 || (status >= 300 && status != 400 && status != 401 && status != 403 && status != 404) {
-		return false
-	}
-	var object map[string]json.RawMessage
-	if json.Unmarshal(body, &object) == nil && len(object) > 0 {
-		if status >= 200 && status < 300 {
-			return true
-		}
-		var rejection struct {
-			Code int `json:"code"`
-		}
-		return json.Unmarshal(object["error"], &rejection) == nil && rejection.Code == status
-	}
-	lower := strings.ToLower(string(body))
-	return status == 404 && googleNotFoundTitle.Match(body) && strings.Contains(lower, "google.com") &&
-		(strings.Contains(lower, "not found") || strings.Contains(lower, "not be found") || strings.Contains(lower, "that's an error") || strings.Contains(lower, "that’s an error"))
 }
 
 func (p *Probe) get(ctx context.Context, target string) (*http.Response, error) {

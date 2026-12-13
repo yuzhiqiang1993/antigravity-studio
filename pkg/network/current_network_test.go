@@ -1,0 +1,198 @@
+package network
+
+import (
+	"context"
+	"crypto/x509"
+	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+func startHealthyLocalGateway(t *testing.T) int {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"status":"ok"}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(srv.Close)
+	_, rawPort, err := net.SplitHostPort(srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatalf("split gateway addr: %v", err)
+	}
+	port, err := strconv.Atoi(rawPort)
+	if err != nil {
+		t.Fatalf("parse gateway port: %v", err)
+	}
+	return port
+}
+
+func newTestRegionCache(countries ...string) *AntigravityRegionCache {
+	return &AntigravityRegionCache{
+		lastAttempt: time.Now(),
+		snapshot: model.AntigravityRegions{
+			Countries: countries,
+			CheckedAt: time.Now().UnixMilli(),
+		},
+	}
+}
+
+func TestProbeCurrentNetwork(t *testing.T) {
+	gwPort := startHealthyLocalGateway(t)
+
+	t.Run("available when endpoint reachable, region listed and gateway healthy", func(t *testing.T) {
+		agSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
+				t.Fatalf("unexpected credentials leaked: auth=%q cookie=%q", r.Header.Get("Authorization"), r.Header.Get("Cookie"))
+			}
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`<html><title>Error 404 (Not Found)!!1</title><a href="//www.google.com/">Google</a><p>That’s an error.</p></html>`))
+		}))
+		defer agSrv.Close()
+
+		termsSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`<a>Country version:</a> United States</p>`))
+		}))
+		defer termsSrv.Close()
+
+		res := ProbeCurrentNetwork(context.Background(), CurrentNetworkOptions{
+			Client:         agSrv.Client(),
+			OutboundConfig: model.OutboundProxyConfig{Mode: model.OutboundProxyModeDirect},
+			GatewayPort:    gwPort,
+			Regions:        newTestRegionCache("United States", "Japan"),
+			AntigravityURL: agSrv.URL,
+			EgressURL:      termsSrv.URL,
+		})
+		if res.Status != model.CurrentNetworkAvailable ||
+			res.AntigravityStatus != model.AntigravityReachable ||
+			res.RegionStatus != model.RegionStatusListed ||
+			!res.GatewayOK ||
+			res.Egress == nil || res.Egress.RegionCode != "US" {
+			t.Fatalf("unexpected result: %+v", res)
+		}
+	})
+
+	t.Run("restricted when endpoint reachable but region unlisted", func(t *testing.T) {
+		agSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":{"code":401,"message":"unauthenticated"}}`))
+		}))
+		defer agSrv.Close()
+
+		termsSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`<a>Country version:</a> Hong Kong</p>`))
+		}))
+		defer termsSrv.Close()
+
+		res := ProbeCurrentNetwork(context.Background(), CurrentNetworkOptions{
+			Client:         agSrv.Client(),
+			OutboundConfig: model.OutboundProxyConfig{Mode: model.OutboundProxyModeDirect},
+			GatewayPort:    gwPort,
+			Regions:        newTestRegionCache("United States", "Japan"),
+			AntigravityURL: agSrv.URL,
+			EgressURL:      termsSrv.URL,
+		})
+		if res.Status != model.CurrentNetworkRestricted ||
+			res.AntigravityStatus != model.AntigravityReachable ||
+			res.RegionStatus != model.RegionStatusUnlisted {
+			t.Fatalf("expected restricted status, got %+v", res)
+		}
+	})
+
+	t.Run("degraded when rate limited or region unknown", func(t *testing.T) {
+		agSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusTooManyRequests)
+		}))
+		defer agSrv.Close()
+
+		termsSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`<a>Country version:</a> Japan</p>`))
+		}))
+		defer termsSrv.Close()
+
+		res := ProbeCurrentNetwork(context.Background(), CurrentNetworkOptions{
+			Client:         agSrv.Client(),
+			OutboundConfig: model.OutboundProxyConfig{Mode: model.OutboundProxyModeDirect},
+			GatewayPort:    gwPort,
+			Regions:        newTestRegionCache("Japan"),
+			AntigravityURL: agSrv.URL,
+			EgressURL:      termsSrv.URL,
+		})
+		if res.Status != model.CurrentNetworkDegraded || res.AntigravityStatus != model.AntigravityRateLimited {
+			t.Fatalf("expected degraded on 429, got %+v", res)
+		}
+	})
+
+	t.Run("unavailable on captive portal HTML or TLS certificate error", func(t *testing.T) {
+		portalSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`<html><body>Sign in to Wi-Fi</body></html>`))
+		}))
+		defer portalSrv.Close()
+
+		res := ProbeCurrentNetwork(context.Background(), CurrentNetworkOptions{
+			Client:         portalSrv.Client(),
+			OutboundConfig: model.OutboundProxyConfig{Mode: model.OutboundProxyModeDirect},
+			GatewayPort:    gwPort,
+			Regions:        newTestRegionCache("United States"),
+			AntigravityURL: portalSrv.URL,
+			EgressURL:      portalSrv.URL,
+		})
+		if res.Status != model.CurrentNetworkUnavailable || res.AntigravityStatus != model.AntigravityUnreachable {
+			t.Fatalf("expected portal hijack to be unavailable, got %+v", res)
+		}
+
+		certClient := &http.Client{
+			Transport: networkTestTransport(func(req *http.Request) (*http.Response, error) {
+				return nil, x509.UnknownAuthorityError{}
+			}),
+		}
+		certRes := ProbeCurrentNetwork(context.Background(), CurrentNetworkOptions{
+			Client:         certClient,
+			OutboundConfig: model.OutboundProxyConfig{Mode: model.OutboundProxyModeDirect},
+			GatewayPort:    gwPort,
+			Regions:        newTestRegionCache("United States"),
+			AntigravityURL: "https://example.invalid/",
+			EgressURL:      "https://example.invalid/terms",
+		})
+		if certRes.Status != model.CurrentNetworkUnavailable || certRes.AntigravityStatus != model.AntigravityCertificate {
+			t.Fatalf("expected certificate failure, got %+v", certRes)
+		}
+	})
+
+	t.Run("blocked strict proxy does not leak external probes", func(t *testing.T) {
+		touched := false
+		client := &http.Client{
+			Transport: networkTestTransport(func(req *http.Request) (*http.Response, error) {
+				touched = true
+				return nil, errors.New("should not dial")
+			}),
+		}
+		res := ProbeCurrentNetwork(context.Background(), CurrentNetworkOptions{
+			Client: client,
+			OutboundConfig: model.OutboundProxyConfig{
+				Mode:             model.OutboundProxyModeManual,
+				FallbackToDirect: false,
+			},
+			GatewayPort: gwPort,
+		})
+		if touched {
+			t.Fatal("blocked strict proxy must not send outbound probe requests")
+		}
+		if res.Status != model.CurrentNetworkUnavailable || res.AntigravityStatus != model.AntigravityBlocked || !res.GatewayOK {
+			t.Fatalf("unexpected blocked status: %+v", res)
+		}
+	})
+}

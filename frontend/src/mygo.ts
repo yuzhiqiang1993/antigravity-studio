@@ -614,6 +614,35 @@ export interface ContextBreakdown {
 }
 
 /**
+ * CurrentNetworkStatus 是当前全局出站链路与 Antigravity 可用性的匿名快速探测结果。
+ * 全程不携带任何 Google 账号凭据。
+ */
+export interface CurrentNetworkStatus {
+  /** Status 综合状态：available / restricted / degraded / unavailable。 */
+  status: string;
+  /** AntigravityStatus 官方服务端点可达性：reachable / rate_limited / certificate / blocked / unreachable。 */
+  antigravity_status: string;
+  /** AntigravityLatencyMs 到官方端点的探测耗时（毫秒）。 */
+  antigravity_latency_ms: number;
+  /** AntigravityError 官方端点探测失败时的简短摘要。 */
+  antigravity_error?: string;
+  /** Egress 通过 Google 条款页探测到的当前出口地区。 */
+  egress?: EgressRegionResult;
+  /** RegionStatus 对照官方地区名单的归属结果：listed / unlisted / unknown。 */
+  region_status: string;
+  /** OutboundEndpoint 当前生效的出站路由标签（代理地址、direct 或 blocked）。 */
+  outbound_endpoint?: string;
+  /** ProxyMode 当前配置的出站代理模式。 */
+  proxy_mode?: string;
+  /** GatewayOK 本地网关健康检查是否通过。 */
+  gateway_ok: boolean;
+  /** GatewayDetail 本地网关异常时的简短说明。 */
+  gateway_detail?: string;
+  /** CheckedAt 本次探测完成时间（Unix 毫秒）。 */
+  checked_at: number;
+}
+
+/**
  * UsageStats 用量统计走势聚合实体
  * CustomDateRange 自定义日期区间。
  *
@@ -2068,7 +2097,7 @@ export const StudioService = {
   /**
    * DiagnoseNetwork 执行一次网络体检：分层探测后只返回命中的规则 ID。
    *
-   * 判定在前端本地化，因此这里不返回任何文案；探测本身在 10 秒内完成。
+   * 判定在前端本地化，因此这里不返回任何文案；探测本身在 12 秒内完成。
    */
   diagnoseNetwork(): Promise<NetworkDiagnosis> {
     return call("StudioService.DiagnoseNetwork");
@@ -2423,6 +2452,13 @@ export const StudioService = {
    */
   prepareHostLaunch(hostType: string): Promise<HostLaunchPreflightResult> {
     return call("StudioService.PrepareHostLaunch", hostType);
+  },
+  /**
+   * ProbeCurrentNetwork 匿名探测当前全局出站路由的 Antigravity 可用性、出口地区与本地网关健康。
+   * 全程不携带任何 Google 账号凭据，也不复用旧连接池中的空闲隧道。
+   */
+  probeCurrentNetwork(): Promise<CurrentNetworkStatus> {
+    return call("StudioService.ProbeCurrentNetwork");
   },
   /** QuickWakeAccount 快捷唤醒指定单账号（支持 targets 并发探测与独立生命周期）。 */
   quickWakeAccount(accountID: string, targets: AccountWakeTarget[], prompt: string): Promise<AccountWakeItemState | null> {
