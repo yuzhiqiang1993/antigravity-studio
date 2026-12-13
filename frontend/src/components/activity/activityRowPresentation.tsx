@@ -6,8 +6,7 @@ import { activityDuration, activityTokenLabel } from '../../domain/activity/acti
 import { resolveSpeedReasonText } from '../../domain/activity/activityDetailHelpers';
 import { maskActivitySessionId } from '../../domain/activity/displayPrivacy';
 import type { ActivityStreamRowItem } from '../../domain/activity/streamRowBuilders';
-import { translateMessage } from '../../i18n/lookup';
-import type { I18nKey } from '../../i18n/types';
+import { dictionaryFor } from '../../i18n/lookup';
 import { shouldShowActivityStatusBadge } from './activityRowLayout';
 
 export function formatCompactTimeLabel(mainTime: string): string {
@@ -293,10 +292,7 @@ export function buildRowSpeedTooltip(
     }
   } else if (item.speedUnmeasurableReason) {
     const lang = en ? 'en-US' : 'zh-CN';
-    const reasonText = resolveSpeedReasonText(
-      item.speedUnmeasurableReason,
-      (key, fallback) => translateMessage(lang, key as I18nKey) || fallback,
-    );
+    const reasonText = resolveSpeedReasonText(item.speedUnmeasurableReason, dictionaryFor(lang));
     parts.push(
       en
         ? `Stream rate unavailable (${reasonText})`
