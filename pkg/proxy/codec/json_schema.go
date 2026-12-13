@@ -246,14 +246,98 @@ func defaultObjectToolSchema() map[string]any {
 	return map[string]any{"type": "object", "properties": map[string]any{}}
 }
 
+// ensureObjectToolSchema 确保工具顶层参数 Schema 包含合法的 type 字段（缺省补 "object"），
+// 避免 Anthropic 等严格上游返回 input_schema.type: Field required。
+func ensureObjectToolSchema(schema map[string]any) map[string]any {
+	if schema == nil {
+		return defaultObjectToolSchema()
+	}
+	rawType, hasType := schema["type"]
+	missingType := !hasType || rawType == nil
+	if !missingType {
+		if text, ok := rawType.(string); ok && strings.TrimSpace(text) == "" {
+			missingType = true
+		}
+	}
+	if !missingType {
+		return schema
+	}
+	out := make(map[string]any, len(schema)+2)
+	for k, v := range schema {
+		out[k] = v
+	}
+	out["type"] = "object"
+	_, hasProps := out["properties"]
+	_, hasAllOf := out["allOf"]
+	_, hasAnyOf := out["anyOf"]
+	_, hasOneOf := out["oneOf"]
+	_, hasRef := out["$ref"]
+	if !hasProps && !hasAllOf && !hasAnyOf && !hasOneOf && !hasRef {
+		out["properties"] = map[string]any{}
+	}
+	return out
+}
+
+// lowercaseSchemaTypes 仅递归将 schema 位置上的大写 type 枚举转为小写，
+// 完整保留 $ref、$defs、definitions、prefixItems、数值约束字符串及 enum/default 实例值。
+func lowercaseSchemaTypes(value any) any {
+	object, ok := value.(map[string]any)
+	if !ok {
+		return value
+	}
+	out := make(map[string]any, len(object))
+	for key, child := range object {
+		switch {
+		case key == "type":
+			out[key] = normalizeSchemaType(child)
+		case isSchemaMapKey(key) || key == "dependencies":
+			if nested, ok := child.(map[string]any); ok {
+				mapped := make(map[string]any, len(nested))
+				for name, sub := range nested {
+					mapped[name] = lowercaseSchemaTypes(sub)
+				}
+				out[key] = mapped
+			} else {
+				out[key] = child
+			}
+		case isSchemaArrayKey(key):
+			if items, ok := child.([]any); ok {
+				mapped := make([]any, len(items))
+				for i, item := range items {
+					mapped[i] = lowercaseSchemaTypes(item)
+				}
+				out[key] = mapped
+			} else {
+				out[key] = child
+			}
+		case key == "items":
+			if items, ok := child.([]any); ok {
+				mapped := make([]any, len(items))
+				for i, item := range items {
+					mapped[i] = lowercaseSchemaTypes(item)
+				}
+				out[key] = mapped
+			} else {
+				out[key] = lowercaseSchemaTypes(child)
+			}
+		case isSchemaSingleKey(key):
+			out[key] = lowercaseSchemaTypes(child)
+		default:
+			out[key] = child
+		}
+	}
+	return out
+}
+
 func normalizeToolDefinitionParameters(tool NeutralToolDefinition, protocol string, diag *model.DiagnosticCollector) map[string]any {
 	if tool.RawJSONSchema {
 		if tool.Parameters == nil {
 			return defaultObjectToolSchema()
 		}
-		return tool.Parameters
+		normalized, _ := lowercaseSchemaTypes(tool.Parameters).(map[string]any)
+		return ensureObjectToolSchema(normalized)
 	}
-	return normalizeToolParameters(tool.Name, tool.Parameters, protocol, diag)
+	return ensureObjectToolSchema(normalizeToolParameters(tool.Name, tool.Parameters, protocol, diag))
 }
 
 func normalizeToolParameters(toolName string, params map[string]any, protocol string, diag *model.DiagnosticCollector) map[string]any {

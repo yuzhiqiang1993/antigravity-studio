@@ -132,11 +132,11 @@ func (c *PromptStabilityCache) ObservePrefix(body []byte, opts PromptStabilityOp
 	next := promptPrefix{mode: "raw"}
 	for _, key := range []string{"system", "instructions", "systemInstruction", "system_instruction"} {
 		if raw := fields[key].Raw; len(raw) > 0 {
-			next.system = sha256.Sum256(raw)
+			next.system = sha256.Sum256(stripCacheControlForDigest(raw))
 			break
 		}
 	}
-	next.toolDecls = sha256.Sum256(fields["tools"].Raw)
+	next.toolDecls = sha256.Sum256(stripCacheControlForDigest(fields["tools"].Raw))
 	hChoice := sha256.New()
 	for _, key := range []string{"tool_choice", "toolConfig", "tool_config"} {
 		hChoice.Write(fields[key].Raw)
@@ -156,7 +156,7 @@ func (c *PromptStabilityCache) ObservePrefix(body []byte, opts PromptStabilityOp
 			if next.length > maxComparedMessages {
 				return
 			}
-			digest := sha256.Sum256(msg)
+			digest := sha256.Sum256(stripCacheControlForDigest(msg))
 			next.messages = append(next.messages, digest)
 			if next.length == 1 && key != "contents" {
 				part, _ := IndexTopObjectSpans(msg, i)
@@ -171,6 +171,38 @@ func (c *PromptStabilityCache) ObservePrefix(body []byte, opts PromptStabilityOp
 		return PromptStabilityResult{Diagnostics: draft.prefix.compare(next), commit: commit}
 	}
 	return PromptStabilityResult{}
+}
+
+// stripCacheControlForDigest 在计算原始前缀摘要前剥除纯 cache_control 断点标记，
+// 避免 Anthropic 多轮滑动断点或降级剥离造成本地前缀匹配诊断误报变化。
+func stripCacheControlForDigest(raw []byte) []byte {
+	if !bytes.Contains(raw, []byte(`"cache_control"`)) {
+		return raw
+	}
+	var decoded any
+	if json.Unmarshal(raw, &decoded) != nil {
+		return raw
+	}
+	stripCacheControlValue(decoded)
+	cleaned, err := json.Marshal(decoded)
+	if err != nil {
+		return raw
+	}
+	return cleaned
+}
+
+func stripCacheControlValue(v any) {
+	switch node := v.(type) {
+	case map[string]any:
+		delete(node, "cache_control")
+		for _, child := range node {
+			stripCacheControlValue(child)
+		}
+	case []any:
+		for _, item := range node {
+			stripCacheControlValue(item)
+		}
+	}
 }
 
 func (prev *promptPrefix) compare(next promptPrefix) *PromptDiagnostics {

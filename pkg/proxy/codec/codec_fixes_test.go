@@ -297,3 +297,136 @@ func TestGeminiToolChoiceFromChat(t *testing.T) {
 		}
 	}
 }
+
+func TestAnthropicToolSchemaAndPromptCacheBreakpoints(t *testing.T) {
+	// 1. 覆盖 Gemini parameters 大写枚举、缺失顶层 type、以及 parametersJsonSchema 含大写 + $ref。
+	inbound := `{
+		"model":"claude",
+		"request":{
+			"systemInstruction":{"parts":[{"text":"sys prompt"}]},
+			"contents":[
+				{"role":"user","parts":[{"text":"u1"}]},
+				{"role":"model","parts":[{"functionCall":{"id":"c1","name":"t_upper","args":{"a":"x"}}}]},
+				{"role":"user","parts":[{"functionResponse":{"id":"c1","name":"t_upper","response":{"ok":true}}}]},
+				{"role":"model","parts":[{"text":"a2"}]},
+				{"role":"user","parts":[{"text":"u3"}]}
+			],
+			"tools":[{
+				"functionDeclarations":[
+					{"name":"t_upper","parameters":{"type":"OBJECT","properties":{"a":{"type":"STRING"}}}},
+					{"name":"t_no_type","parameters":{"properties":{"b":{"type":"INTEGER"}}}},
+					{"name":"t_empty","parameters":{}},
+					{"name":"t_raw","parametersJsonSchema":{"type":"OBJECT","properties":{"name":{"$ref":"#/definitions/Nm"}},"definitions":{"Nm":{"type":"STRING"}}}}
+				]
+			}]
+		}
+	}`
+	req, err := ParseInboundRequestWithDiagnostics([]byte(inbound), false, nil, DownstreamGemini)
+	if err != nil {
+		t.Fatalf("ParseInboundRequestWithDiagnostics: %v", err)
+	}
+	req.TargetModelID = "claude-opus"
+
+	// EnablePromptCache=false 时保持字符串 system 且不注入 cache_control（如工具探测/辅助任务）。
+	plainRaw, err := BuildAnthropicRequestBody(req, nil, nil)
+	if err != nil {
+		t.Fatalf("BuildAnthropicRequestBody(plain): %v", err)
+	}
+	if strings.Contains(string(plainRaw), `"cache_control"`) || !strings.Contains(string(plainRaw), `"system":"sys prompt"`) {
+		t.Fatalf("plain Anthropic body unexpectedly injected cache_control: %s", plainRaw)
+	}
+
+	// EnablePromptCache=true 时注入最多 4 个断点（tools 末项 + system + 最近 2 条 user 消息）。
+	req.EnablePromptCache = true
+	cachedRaw, err := BuildAnthropicRequestBody(req, nil, nil)
+	if err != nil {
+		t.Fatalf("BuildAnthropicRequestBody(cached): %v", err)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(cachedRaw, &body); err != nil {
+		t.Fatal(err)
+	}
+	tools := body["tools"].([]any)
+	if len(tools) != 4 {
+		t.Fatalf("tools len = %d", len(tools))
+	}
+	// 检查每个工具的 input_schema
+	for idx, want := range []struct {
+		name string
+		check func(schema map[string]any)
+	}{
+		{"t_upper", func(s map[string]any) {
+			if s["type"] != "object" || s["properties"].(map[string]any)["a"].(map[string]any)["type"] != "string" {
+				t.Errorf("t_upper schema = %+v", s)
+			}
+		}},
+		{"t_no_type", func(s map[string]any) {
+			if s["type"] != "object" || s["properties"].(map[string]any)["b"].(map[string]any)["type"] != "integer" {
+				t.Errorf("t_no_type schema = %+v", s)
+			}
+		}},
+		{"t_empty", func(s map[string]any) {
+			if s["type"] != "object" {
+				t.Errorf("t_empty schema = %+v", s)
+			}
+			if _, ok := s["properties"].(map[string]any); !ok {
+				t.Errorf("t_empty missing properties: %+v", s)
+			}
+		}},
+		{"t_raw", func(s map[string]any) {
+			if s["type"] != "object" {
+				t.Errorf("t_raw type = %v, want object", s["type"])
+			}
+			if ref := s["properties"].(map[string]any)["name"].(map[string]any)["$ref"]; ref != "#/definitions/Nm" {
+				t.Errorf("t_raw lost $ref: %+v", s)
+			}
+			if defType := s["definitions"].(map[string]any)["Nm"].(map[string]any)["type"]; defType != "string" {
+				t.Errorf("t_raw definition type = %v, want string", defType)
+			}
+		}},
+	} {
+		toolObj := tools[idx].(map[string]any)
+		if toolObj["name"] != want.name {
+			t.Fatalf("tools[%d].name = %v, want %s", idx, toolObj["name"], want.name)
+		}
+		want.check(toolObj["input_schema"].(map[string]any))
+		_, hasCC := toolObj["cache_control"]
+		if (idx == len(tools)-1) != hasCC {
+			t.Errorf("tools[%d] cache_control presence = %t", idx, hasCC)
+		}
+	}
+
+	// 检查总断点数恰好为 4：tools[-1](1) + system[0](1) + messages[2](tool_result,1) + messages[4](u3,1)，messages[0](u1) 不再打断点。
+	if gotCount := strings.Count(string(cachedRaw), `"cache_control"`); gotCount != 4 {
+		t.Fatalf("cache_control count = %d, want 4: %s", gotCount, cachedRaw)
+	}
+	msgs := body["messages"].([]any)
+	u1Block := msgs[0].(map[string]any)["content"].([]any)[0].(map[string]any)
+	u2Block := msgs[2].(map[string]any)["content"].([]any)[0].(map[string]any)
+	u3Block := msgs[4].(map[string]any)["content"].([]any)[0].(map[string]any)
+	if _, has := u1Block["cache_control"]; has {
+		t.Fatalf("oldest user message should not carry cache_control: %+v", u1Block)
+	}
+	if u2Block["type"] != "tool_result" || u2Block["cache_control"] == nil || u3Block["cache_control"] == nil {
+		t.Fatalf("expected cache_control on last 2 user messages (including tool_result): u2=%+v u3=%+v", u2Block, u3Block)
+	}
+
+	// 2. ObservePrefix 在多轮滑动 cache_control 断点时应保持前缀匹配数正确。
+	var cache PromptStabilityCache
+	opts := PromptStabilityOptions{Enabled: true, CatalogKey: "anthropic", SessionID: "s1"}
+	turn1Req := &NeutralRequest{
+		TargetModelID:     "claude-opus",
+		SystemPrompt:      "sys prompt",
+		EnablePromptCache: true,
+		Messages:          []NeutralMessage{{Role: NeutralRoleUser, Contents: []NeutralContent{{Kind: NeutralContentText, Text: "u1"}}}},
+	}
+	turn1Raw, err := BuildAnthropicRequestBody(turn1Req, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache.ObservePrefix(turn1Raw, opts).Commit()
+	turn2Res := cache.ObservePrefix(cachedRaw, opts)
+	if turn2Res.Diagnostics == nil || turn2Res.Diagnostics.SystemChanged || turn2Res.Diagnostics.Matched != 1 {
+		t.Fatalf("ObservePrefix misclassified sliding cache_control: %+v", turn2Res.Diagnostics)
+	}
+}

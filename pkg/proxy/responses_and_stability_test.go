@@ -495,9 +495,19 @@ func TestBYOKToolCatalogCommitsOnlySuccessfulSessionTurns(t *testing.T) {
 }
 
 func TestBYOKAnthropicKeepsCurrentSystemAndTools(t *testing.T) {
+	type cacheControl struct {
+		Type string `json:"type"`
+	}
 	type wireRequest struct {
-		System string
-		Tools  []struct{ Name string }
+		System []struct {
+			Type         string        `json:"type"`
+			Text         string        `json:"text"`
+			CacheControl *cacheControl `json:"cache_control"`
+		}
+		Tools []struct {
+			Name         string        `json:"name"`
+			CacheControl *cacheControl `json:"cache_control"`
+		}
 	}
 	requests := make(chan wireRequest, 1)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -522,7 +532,10 @@ func TestBYOKAnthropicKeepsCurrentSystemAndTools(t *testing.T) {
 		}
 		select {
 		case got := <-requests:
-			if got.System != prompt || len(got.Tools) != 1 || got.Tools[0].Name != tool {
+			if len(got.System) != 1 || got.System[0].Text != prompt ||
+				got.System[0].CacheControl == nil || got.System[0].CacheControl.Type != "ephemeral" ||
+				len(got.Tools) != 1 || got.Tools[0].Name != tool ||
+				got.Tools[0].CacheControl == nil || got.Tools[0].CacheControl.Type != "ephemeral" {
 				t.Fatalf("tool=%s upstream payload=%+v", tool, got)
 			}
 		default:

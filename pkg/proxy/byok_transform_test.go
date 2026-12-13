@@ -299,3 +299,49 @@ func TestBYOKStripCacheAfterRetry(t *testing.T) {
 		t.Fatalf("late retry replaced current endpoint cache: %s", got)
 	}
 }
+
+func TestStripAnthropicCacheControlOnRejectAndCache(t *testing.T) {
+	body := []byte(`{"model":"claude","system":[{"type":"text","text":"be concise","cache_control":{"type":"ephemeral"}}],"tools":[{"name":"noop","input_schema":{"type":"object"},"cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral"}}]}]}`)
+
+	for _, tc := range []struct {
+		name    string
+		snippet string
+	}{
+		{
+			name:    "nested anthropic extra inputs error",
+			snippet: `{"error":{"type":"invalid_request_error","message":"system.0.cache_control: Extra inputs are not permitted"}}`,
+		},
+		{
+			name:    "pydantic detail with numeric index",
+			snippet: `{"detail":[{"type":"extra_forbidden","loc":["body","messages",0,"content",0,"cache_control"]}]}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := store.NewConfigStore(store.NewAppDataPaths(t.TempDir()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			provider := model.Provider{ID: "p-anth", Protocol: model.ProtocolAnthropicMessages, BaseURL: "https://example.invalid/v1"}
+			if err := cfg.Update(func(c *model.AppConfig) error { c.Providers = []model.Provider{provider}; return nil }); err != nil {
+				t.Fatal(err)
+			}
+			s := &Server{configStore: cfg}
+
+			original := &http.Response{StatusCode: 400, Body: io.NopCloser(strings.NewReader(tc.snippet))}
+			var retriedBody []byte
+			resp, _ := s.executeBYOKWithRetries(httptest.NewRequest(http.MethodPost, "/", nil), original, body, &byok.BYOKRoute{Provider: provider}, "claude", "", "", func(next []byte, _ string) (*http.Response, *byokSendError) {
+				retriedBody = next
+				return &http.Response{StatusCode: 200, Body: http.NoBody}, nil
+			})
+			resp.Body.Close()
+
+			if len(retriedBody) == 0 || strings.Contains(string(retriedBody), "cache_control") || !strings.Contains(string(retriedBody), `"system":"be concise"`) {
+				t.Fatalf("retry body did not strip cache_control cleanly: %s", retriedBody)
+			}
+			cached := s.stripCachedUnsupportedBYOKParams(provider, "claude", body)
+			if strings.Contains(string(cached), "cache_control") || !strings.Contains(string(cached), `"system":"be concise"`) {
+				t.Fatalf("cached strip did not apply to subsequent request: %s", cached)
+			}
+		})
+	}
+}
