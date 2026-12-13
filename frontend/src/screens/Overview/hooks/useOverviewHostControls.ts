@@ -270,7 +270,11 @@ function notifyHostToggleResult(
   const effect = result?.effect;
   const canRestart = Boolean(result?.can_one_click_restart);
   if (effect === 'restart_required' && canRestart) {
-    onOpenRestartGuide({ hostKey, hostTitle, mode: 'connect_required' });
+    onOpenRestartGuide({
+      hostKey,
+      hostTitle,
+      mode: targetEnabled ? 'connect_required' : 'disconnect_recommended',
+    });
     return;
   }
   if (effect === 'hot_managed' || (effect === 'hot_rpc' && targetEnabled)) {
@@ -287,6 +291,10 @@ function notifyHostToggleResult(
       return;
     }
     notify.success(cur.t('hostToggleHotPassthroughNotice', { host: hostTitle }));
+    return;
+  }
+  if (!targetEnabled && hostKey === 'cli' && effect === 'restart_required') {
+    notify.success(cur.s.hostToggleCliRestoreNotice);
     return;
   }
   if (effect === 'configured_offline') {

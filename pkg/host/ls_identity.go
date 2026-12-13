@@ -69,6 +69,22 @@ func commandExecutable(command string) string {
 	return first
 }
 
+func vscodeTrustedExecutable(executable string) bool {
+	name := path.Base(executable)
+	installDir := path.Dir(executable)
+	if path.Base(installDir) == "_" {
+		installDir = path.Dir(installDir)
+	}
+	return strings.HasSuffix(executable, "/visual studio code.app/contents/macos/electron") ||
+		strings.HasSuffix(executable, "/visual studio code - insiders.app/contents/macos/electron") ||
+		strings.HasSuffix(executable, "/visual studio code.app/contents/macos/code") ||
+		strings.HasSuffix(executable, "/visual studio code - insiders.app/contents/macos/code - insiders") ||
+		((name == "code.exe" || name == "code-insiders.exe" || name == "code - insiders.exe") &&
+			(path.Base(installDir) == "microsoft vs code" || path.Base(installDir) == "microsoft vs code insiders")) ||
+		((name == "code" || name == "code-insiders") &&
+			(path.Dir(executable) == "/usr/share/code" || path.Dir(executable) == "/usr/share/code-insiders" || path.Dir(executable) == "/opt/visual studio code"))
+}
+
 func processExecutable(s ProcessSnapshot) string {
 	executable := s.executablePath
 	if executable == "" {
@@ -365,12 +381,7 @@ func trustedEditorMain(s ProcessSnapshot) model.HostType {
 		(name == "antigravity-ide" && path.Base(path.Dir(executable)) == "antigravity-ide") {
 		return model.HostTypeIDE
 	}
-	if isVsCodeMainProcess(s) && (strings.HasSuffix(executable, "/visual studio code.app/contents/macos/electron") ||
-		strings.HasSuffix(executable, "/visual studio code - insiders.app/contents/macos/electron") ||
-		strings.HasSuffix(executable, "/visual studio code.app/contents/macos/code") ||
-		strings.HasSuffix(executable, "/visual studio code - insiders.app/contents/macos/code - insiders") ||
-		((name == "code.exe" || name == "code-insiders.exe" || name == "code - insiders.exe") && (path.Base(installDir) == "microsoft vs code" || path.Base(installDir) == "microsoft vs code insiders")) ||
-		((name == "code" || name == "code-insiders") && (path.Dir(executable) == "/usr/share/code" || path.Dir(executable) == "/usr/share/code-insiders" || path.Dir(executable) == "/opt/visual studio code"))) {
+	if isVsCodeMainProcess(s) {
 		return model.HostTypeExtension
 	}
 	return ""

@@ -408,7 +408,7 @@ func (s *StudioService) RestoreHostProxy(hostType string) (*model.HostProxyToggl
 		CanOneClickRestart: norm != "" && norm != model.HostTypeCLI,
 	}
 	switch {
-	case norm == model.HostTypeCLI || !running:
+	case !running:
 		res.Effect = model.HostToggleEffectDirect
 	case hotRPC:
 		s.hostRoutes.RecordHotRPC(norm, false, port, pids)
@@ -418,7 +418,9 @@ func (s *StudioService) RestoreHostProxy(hostType string) (*model.HostProxyToggl
 		res.Effect = model.HostToggleEffectHotPassthrough
 		res.PassthroughActive = true
 	default:
-		res.Effect = model.HostToggleEffectDirect
+		res.RuntimeRouteState = model.HostRuntimeRouteRestartRequired
+		res.Effect = model.HostToggleEffectRestartRequired
+		res.RestartRequired = true
 	}
 
 	s.hud.MarkHostIntegrationState(model.HostType(hostType), model.IntegrationDirect, s.proxyServer, s.cdpManager)
@@ -428,7 +430,7 @@ func (s *StudioService) RestoreHostProxy(hostType string) (*model.HostProxyToggl
 			IsRunning:         running,
 			IntegrationState:  model.IntegrationDirect,
 			RuntimeRouteState: string(res.RuntimeRouteState),
-			RestartRequired:   false,
+			RestartRequired:   res.RestartRequired,
 			PassthroughActive: res.PassthroughActive,
 			Port:              port,
 		})

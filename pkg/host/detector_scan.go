@@ -82,7 +82,20 @@ func (s *hostScan) pidsFor(hostType model.HostType) []int {
 	if s == nil {
 		return nil
 	}
-	return s.pidsByType[hostType]
+	if hostType != model.HostTypeExtension {
+		return s.pidsByType[hostType]
+	}
+	editor := s.pidsByType[model.HostTypeVSCode]
+	extension := s.pidsByType[model.HostTypeExtension]
+	if len(editor) == 0 {
+		return extension
+	}
+	if len(extension) == 0 {
+		return editor
+	}
+	merged := make([]int, 0, len(extension)+len(editor))
+	merged = append(merged, extension...)
+	return append(merged, editor...)
 }
 
 func hostScanTimeout() time.Duration {
