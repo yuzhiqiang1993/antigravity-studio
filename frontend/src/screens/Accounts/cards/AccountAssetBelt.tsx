@@ -2,7 +2,6 @@ import { useEgressRegionStore } from '../../../stores/useEgressRegionStore';
 import React from 'react';
 import { Network } from 'lucide-react';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
-import { fillTemplate } from '../../../i18n/interpolate';
 import { isProxyValid, type AccountProxyConfig } from '../../../domain/quota/types';
 import type { EgressRegionResult } from '../../../types/ipc';
 import {
@@ -112,16 +111,6 @@ export const AccountAssetBelt: React.FC<AccountAssetBeltProps> = ({
   }
 
   const noteTooltip = hasNote ? note : t('accountsBeltEditNoteTooltip');
-  const compactTicketLabel = hasTickets
-    ? fillTemplate(s.accountsBankedResetBadge, {
-        count: String(
-          bankedResetSummary.claimableCount > 0
-            ? bankedResetSummary.claimableCount
-            : bankedResetSummary.activeCount,
-        ),
-      })
-    : '';
-
   return (
     <div
       className={`flex w-full shrink-0 items-center border ${
@@ -135,31 +124,14 @@ export const AccountAssetBelt: React.FC<AccountAssetBeltProps> = ({
       }}
     >
       {hasTickets && (
-        compact ? (
-          <StudioTooltip text={compactTicketLabel}>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onOpenBankedResets?.();
-              }}
-              className="inline-flex h-[16px] shrink-0 cursor-pointer items-center gap-0.5 rounded px-1 text-[9.5px] font-semibold transition-opacity hover:opacity-85"
-              style={{
-                backgroundColor: `color-mix(in srgb, var(--studio-status-warning-container) ${isDark ? 55 : 85}%, transparent)`,
-                color: 'var(--studio-status-on-warning-container)',
-              }}
-            >
-              <span>{compactTicketLabel}</span>
-            </button>
-          </StudioTooltip>
-        ) : (
-          <BankedResetBadge
-            claimableCount={bankedResetSummary.claimableCount}
-            activeCount={bankedResetSummary.activeCount}
-            isDark={isDark}
-            onClick={onOpenBankedResets}
-          />
-        )
+        <BankedResetBadge
+          claimableCount={bankedResetSummary.claimableCount}
+          activeCount={bankedResetSummary.activeCount}
+          isDark={isDark}
+          s={s}
+          compact={compact}
+          onClick={onOpenBankedResets}
+        />
       )}
 
       {hasProxy && <BeltProxyChip {...{ proxy, proxyEgress, isDark, compact, onConfigureProxy }} />}

@@ -99,8 +99,7 @@ const PillBadge: React.FC<{
   dot?: boolean;
   children: React.ReactNode;
   onClick?: () => void;
-  isDark: boolean;
-}> = ({ style, icon, dot, children, onClick, isDark }) => (
+}> = ({ style, icon, dot, children, onClick }) => (
   <div
     role={onClick ? 'button' : undefined}
     onClick={onClick}
@@ -108,7 +107,7 @@ const PillBadge: React.FC<{
       onClick ? 'cursor-pointer' : ''
     }`}
     style={{
-      backgroundColor: `color-mix(in srgb, ${style.bg} ${isDark ? 100 : 100}%, transparent)`,
+      backgroundColor: `color-mix(in srgb, ${style.bg} 100%, transparent)`,
       color: style.text,
       border: `1px solid ${style.border}`,
     }}
@@ -133,7 +132,7 @@ export const SuspendedBadge: React.FC<{
   const style = suspendedBadgeStyle(isDark);
   return (
     <StudioTooltip text={tooltip} position="below">
-      <PillBadge style={style} isDark={isDark}>
+      <PillBadge style={style}>
         {label}
       </PillBadge>
     </StudioTooltip>
@@ -167,8 +166,7 @@ const STRATEGY_SERVING_BADGE_META: Record<
 /** 统一的调度策略服务中徽章 */
 export const StrategyServingBadge: React.FC<{
   kind: StrategyServingBadgeKind;
-  isDark: boolean;
-}> = ({ kind, isDark }) => {
+}> = ({ kind }) => {
   const { t } = useTranslation();
   const meta = STRATEGY_SERVING_BADGE_META[kind];
   return (
@@ -177,7 +175,6 @@ export const StrategyServingBadge: React.FC<{
         style={ACTIVE_SERVING_BADGE_STYLE}
         icon={meta.useRepeatIcon ? <Repeat size={10} /> : undefined}
         dot={!meta.useRepeatIcon}
-        isDark={isDark}
       >
         {t(meta.labelKey)}
       </PillBadge>
@@ -267,7 +264,6 @@ export const ProxyConfigBadge: React.FC<{
         style={restricted ? style : { ...style, bg: `color-mix(in srgb, ${style.bg} ${isDark ? 45 : 65}%, transparent)` }}
         icon={<Network size={10} />}
         onClick={onConfigureProxy ?? undefined}
-        isDark={isDark}
       >
         {protocol.toUpperCase()} {port}
         {shortCode ? ` · ${shortCode}` : ''}
@@ -300,7 +296,7 @@ export const AccountAnomalyBadge: React.FC<{
   const tooltip = `${summaryLine}\n${t('accountsAnomalyViewMoreHint')}`;
   return (
     <StudioTooltip text={tooltip} position="below" maxWidth={320}>
-      <PillBadge style={style} icon={icon} onClick={onClick} isDark={isDark}>
+      <PillBadge style={style} icon={icon} onClick={onClick}>
         {anomaly.badgeLabel}
       </PillBadge>
     </StudioTooltip>
@@ -429,16 +425,37 @@ export const BankedResetBadge: React.FC<{
   claimableCount: number;
   activeCount: number;
   isDark: boolean;
-  compact?: boolean;
+  s: I18nDictionary;
+  compact: boolean;
   onClick?: (() => void) | null;
-}> = ({ claimableCount, activeCount, isDark, compact = false, onClick }) => {
-  const { s } = useTranslation();
+}> = ({ claimableCount, activeCount, isDark, s, compact, onClick }) => {
   if (activeCount <= 0) return null;
 
   const hasClaimable = claimableCount > 0;
   const label = fillTemplate(s.accountsBankedResetBadge, {
     count: String(hasClaimable ? claimableCount : activeCount),
   });
+  if (compact) {
+    return (
+      <StudioTooltip text={label}>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onClick?.();
+          }}
+          className="inline-flex h-[16px] shrink-0 cursor-pointer items-center gap-0.5 rounded px-1 text-[9.5px] font-semibold transition-opacity hover:opacity-85"
+          style={{
+            backgroundColor: `color-mix(in srgb, var(--studio-status-warning-container) ${isDark ? 55 : 85}%, transparent)`,
+            color: 'var(--studio-status-on-warning-container)',
+          }}
+        >
+          <span>{label}</span>
+        </button>
+      </StudioTooltip>
+    );
+  }
+
   const style: BadgeStyle = hasClaimable
     ? proxyBadgeStyle(isDark)
     : {
@@ -449,26 +466,9 @@ export const BankedResetBadge: React.FC<{
 
   return (
     <StudioTooltip text={s.accountsBankedResetAction} position="below">
-      {compact ? (
-        <button
-          type="button"
-          onClick={() => onClick?.()}
-          className="inline-flex cursor-pointer items-center gap-0.5 rounded px-1 py-0.5 text-[10px] font-semibold transition-opacity hover:opacity-85"
-          style={{ backgroundColor: style.bg, color: style.text, border: `1px solid ${style.border}` }}
-        >
-          <Ticket size={10} className="shrink-0" />
-          <span>{label}</span>
-        </button>
-      ) : (
-        <PillBadge
-          style={style}
-          icon={<Ticket size={10} />}
-          onClick={onClick ?? undefined}
-          isDark={isDark}
-        >
-          {label}
-        </PillBadge>
-      )}
+      <PillBadge style={style} icon={<Ticket size={10} />} onClick={onClick ?? undefined}>
+        {label}
+      </PillBadge>
     </StudioTooltip>
   );
 };

@@ -17,7 +17,6 @@ export const CardActionButton: React.FC<{
   onClick?: () => void;
   enabled?: boolean;
   rotating?: boolean;
-  isDestructive?: boolean;
   size?: 'sm' | 'md';
 }> = ({
   icon,
@@ -29,20 +28,14 @@ export const CardActionButton: React.FC<{
   onClick,
   enabled = true,
   rotating = false,
-  isDestructive = false,
   size = 'md',
 }) => {
   const [hovered, setHovered] = useState(false);
   const [everHovered, setEverHovered] = useState(false);
-  const baseTint = isDestructive
-    ? 'var(--studio-status-error)'
-    : 'var(--studio-icon-base)';
-  const hoverTint = isDestructive
-    ? 'var(--studio-status-error)'
-    : 'var(--studio-icon-hover)';
-
   const sizeClass = size === 'sm' ? 'h-6.5 w-6.5' : 'h-8 w-8';
-  const effectiveStrokeColor = hovered && enabled ? hoverTint : baseTint;
+  const effectiveStrokeColor = hovered && enabled
+    ? 'var(--studio-icon-hover)'
+    : 'var(--studio-icon-base)';
   const defaultSize = size === 'sm' ? 10 : 12;
 
   const renderContent = (
