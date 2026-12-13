@@ -246,9 +246,9 @@ function buildCardRuntimeBadges(
   return (
     <>
       {suspended}
-      {strategies.includes('FAILOVER_RELAY') && <StrategyServingBadge kind="FAILOVER_RELAY" isDark={isDark} />}
-      {strategies.includes('RESET_FIRST') && <StrategyServingBadge kind="RESET_FIRST" isDark={isDark} />}
-      {roundRobin && <StrategyServingBadge kind="ROUND_ROBIN" isDark={isDark} />}
+      {strategies.includes('FAILOVER_RELAY') && <StrategyServingBadge kind="FAILOVER_RELAY" />}
+      {strategies.includes('RESET_FIRST') && <StrategyServingBadge kind="RESET_FIRST" />}
+      {roundRobin && <StrategyServingBadge kind="ROUND_ROBIN" />}
       {sticky.size > 0 && (
         <SessionBoundBadge
           boundSessions={Array.from(sticky)}
