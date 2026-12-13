@@ -11,9 +11,13 @@ export type AccountServingStrategy = AccountPoolRelayStrategy;
 
 export const DEFAULT_ACCOUNT_POOL_STRATEGY: AccountPoolRelayStrategy = 'FAILOVER_RELAY';
 
-export function normalizeAccountPoolStrategy(raw: unknown): AccountPoolRelayStrategy {
+export function canonicalAccountPoolStrategy(raw: unknown): string {
   const value = String(raw ?? '').trim().toUpperCase();
-  if (value === 'SWRR') return 'ROUND_ROBIN';
+  return value === 'SWRR' ? 'ROUND_ROBIN' : value;
+}
+
+export function normalizeAccountPoolStrategy(raw: unknown): AccountPoolRelayStrategy {
+  const value = canonicalAccountPoolStrategy(raw);
   return (ACCOUNT_POOL_STRATEGIES as readonly string[]).includes(value)
     ? (value as AccountPoolRelayStrategy)
     : DEFAULT_ACCOUNT_POOL_STRATEGY;
@@ -35,7 +39,7 @@ export function accountPoolStrategyLabel(
   language = 'zh-CN',
 ): string {
   const value = strategy ?? DEFAULT_ACCOUNT_POOL_STRATEGY;
-  const key = value.trim().toUpperCase() === 'SWRR' ? 'ROUND_ROBIN' : value.trim().toUpperCase();
+  const key = canonicalAccountPoolStrategy(value);
   const entry = Object.prototype.hasOwnProperty.call(STRATEGY_LABELS, key)
     ? STRATEGY_LABELS[key as AccountServingStrategy]
     : Object.values(STRATEGY_LABELS).find((item) => item.label === value.trim());
