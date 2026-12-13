@@ -1,14 +1,14 @@
 import { test, expect, mock } from 'bun:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { NodeCheckResults, nodeResultGroup } from '../src/screens/Settings/dialogs/NodeCheckResults.tsx';
+import { NodeCheckResults, nodeResultGroup } from '../src/components/network/NodeCheckResults.tsx';
 import { useNodeCheckStore } from '../src/stores/useNodeCheckStore.ts';
 import { useThemeStore } from '../src/stores/useThemeStore.ts';
 
 mock.module('../src/components/ui/StudioDialogScaffold.tsx', () => ({
   StudioDialogScaffold: ({ children, actions }) => createElement('div', null, children, actions),
 }));
-const { NodeCheckDialog } = await import('../src/screens/Settings/dialogs/NodeCheckDialog.tsx');
+const { NodeCheckDialog } = await import('../src/components/network/NodeCheckDialog.tsx');
 const { NodeCheckCard } = await import('../src/screens/Settings/components/NodeCheckCard.tsx');
 
 const result = (status, extra = {}) => ({

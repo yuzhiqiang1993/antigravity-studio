@@ -58,7 +58,7 @@ export const AccountsToolbarSection: React.FC<AccountsToolbarSectionProps> = ({
     quotaActiveIntervalSeconds, quotaBackgroundIntervalSeconds, isPrivacyMode, togglePrivacyMode,
     isCompactMode, toggleCompactMode, selectedTag, setSelectedTag, accounts, quotas,
   } = view;
-  const { globalEgress, isDetectingEgress } = useAccountsEgress();
+  useAccountProxyEgress();
 
   return (
     <div className="shrink-0 px-8 pb-1.5 space-y-3 z-20">
@@ -135,9 +135,6 @@ export const AccountsToolbarSection: React.FC<AccountsToolbarSectionProps> = ({
               onSelectModelTab={list.handleSelectModelTab}
               geminiCount={list.geminiCount}
               claudeCount={list.claudeCount}
-              globalEgress={globalEgress}
-              isDetectingGlobalEgress={isDetectingEgress}
-              onRefreshEgress={() => void useEgressRegionStore.getState().refreshAllEgress()}
               accounts={list.targetScopeAccounts}
               quotas={quotas}
               isDark={isDark}
@@ -149,46 +146,10 @@ export const AccountsToolbarSection: React.FC<AccountsToolbarSectionProps> = ({
   );
 };
 
-function useVisibleEgressRefresh() {
-  useEffect(() => {
-    const refresh = () => {
-      if (document.visibilityState === 'visible') {
-        void useEgressRegionStore.getState().refreshAntigravityRegions();
-      }
-    };
-    let lastProbeAt = Number.NEGATIVE_INFINITY;
-    const refreshOnActivation = () => {
-      if (document.visibilityState === 'hidden') {
-        lastProbeAt = Number.NEGATIVE_INFINITY;
-        return;
-      }
-      const now = performance.now();
-      // 窗口恢复可能同时触发 focus 和 visibilitychange。
-      if (now - lastProbeAt < 800) return;
-      lastProbeAt = now;
-      void useEgressRegionStore.getState().detectGlobalEgress();
-      refresh();
-    };
-    refreshOnActivation();
-    const interval = window.setInterval(refresh, 15 * 60_000);
-    document.addEventListener('visibilitychange', refreshOnActivation);
-    window.addEventListener('focus', refreshOnActivation);
-    return () => {
-      window.clearInterval(interval);
-      document.removeEventListener('visibilitychange', refreshOnActivation);
-      window.removeEventListener('focus', refreshOnActivation);
-    };
-  }, []);
-}
-
-function useAccountsEgress() {
-  const globalEgress = useEgressRegionStore((st) => st.globalEgress);
-  const isDetectingGlobal = useEgressRegionStore((st) => st.isDetectingGlobal);
-  const isDetectingAccounts = useEgressRegionStore((st) => st.isDetectingAccounts);
-  useVisibleEgressRefresh();
-
+function useAccountProxyEgress() {
   useEffect(() => {
     const store = useEgressRegionStore.getState();
+    void store.refreshAntigravityRegions();
     void store.detectAccountProxyEgress();
     return useAccountStore.subscribe((current, previous) => {
       if (current.accounts !== previous.accounts && !sameProxyConfigs(
@@ -198,6 +159,4 @@ function useAccountsEgress() {
       }
     });
   }, []);
-
-  return { globalEgress, isDetectingEgress: isDetectingGlobal || isDetectingAccounts };
 }

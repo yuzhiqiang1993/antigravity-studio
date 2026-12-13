@@ -31,12 +31,14 @@ interface SettingsScreenProps {
   config?: AppConfig | null;
   onRefresh?: () => void;
   initialSection?: SettingsSectionId;
+  initialSectionNonce?: number;
 }
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   config: propConfig,
   onRefresh = () => {},
   initialSection = "general",
+  initialSectionNonce = 0,
 }) => {
   const storeConfig = useConfigStore((s) => s.config);
   const activeConfig = propConfig ?? storeConfig;
@@ -45,7 +47,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
   useEffect(() => {
     setActiveTab(initialSection);
-  }, [initialSection]);
+  }, [initialSection, initialSectionNonce]);
 
   const handleUpdateConfig = useSaveConfig(activeConfig);
   const gateway = useGatewayPort(activeConfig);

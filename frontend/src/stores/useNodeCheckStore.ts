@@ -6,6 +6,9 @@ interface NodeCheckState {
   sources: NodeCheckSources;
   snapshot: NodeCheckSnapshot;
   loading: boolean;
+  dialogOpen: boolean;
+  openDialog: () => void;
+  closeDialog: () => void;
   apply: (snapshot: NodeCheckSnapshot) => void;
   restore: () => Promise<void>;
   discover: () => Promise<void>;
@@ -27,6 +30,9 @@ export const useNodeCheckStore = create<NodeCheckState>((set, get) => ({
     qualified: 0, skipped: 0, notices: 0, error: '', results: [],
   },
   loading: false,
+  dialogOpen: false,
+  openDialog: () => set({ dialogOpen: true }),
+  closeDialog: () => set({ dialogOpen: false }),
   apply: (snapshot) => {
     const current = get().snapshot;
     if (snapshot.run_id < current.run_id ||

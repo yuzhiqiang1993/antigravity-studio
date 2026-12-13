@@ -5,6 +5,7 @@ import type {
   AppConfig,
   AppInfo,
   AntigravityRegions,
+  CurrentNetworkStatus,
   EgressRegionResult,
   NetworkDiagnosis,
   NodeCheckRequest,
@@ -62,6 +63,11 @@ export const systemApi = {
   /** 网络体检：后端完成判定，前端按 issue 本地化文案。 */
   diagnoseNetwork: async (): Promise<NetworkDiagnosis> => {
     return await StudioService.diagnoseNetwork();
+  },
+
+  /** 匿名快速探测当前出站节点的 Antigravity 可用性、出口地区与本地网关健康。 */
+  probeCurrentNetwork: async (): Promise<CurrentNetworkStatus> => {
+    return await StudioService.probeCurrentNetwork();
   },
 
   /** 可选的大模型润色建议；失败返回空串，不阻断体检结果展示。 */

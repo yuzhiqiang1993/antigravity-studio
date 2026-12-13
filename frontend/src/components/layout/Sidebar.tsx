@@ -16,6 +16,7 @@ import { useTranslation } from '../../i18n';
 import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
 import { StudioTooltip } from '../ui/StudioTooltip';
 import { UpdateBeacon } from '../update/UpdateBeacon';
+import { SidebarNetworkBeacon } from '../network/SidebarNetworkBeacon';
 import { useIsDarkTheme } from '../../hooks/useIsDarkTheme';
 
 const collapseTransition = '280ms cubic-bezier(0.4, 0.0, 0.2, 1.0)';
@@ -30,6 +31,7 @@ interface SidebarItem {
 interface SidebarProps {
   currentTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
+  onOpenNetworkSettings: () => void;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
 }
@@ -46,6 +48,7 @@ interface SidebarProps {
 export const Sidebar: React.FC<SidebarProps> = ({
   currentTab,
   onSelectTab,
+  onOpenNetworkSettings,
   isCollapsed,
   onToggleCollapse,
 }) => {
@@ -125,8 +128,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <SidebarNavigation currentTab={currentTab} isCollapsed={isCollapsed} onSelectTab={onSelectTab} />
       </div>
 
-      {/* 底部：升级信标槽（自然留白区停靠） + 设置入口（告别错误红点） */}
-      <SidebarFooter isCollapsed={isCollapsed} onSelectTab={onSelectTab} isSettingsActive={isSettingsActive} />
+      {/* 底部：升级信标槽 + 常驻网络状态槽 + 设置入口 */}
+      <SidebarFooter
+        isCollapsed={isCollapsed}
+        onSelectTab={onSelectTab}
+        onOpenNetworkSettings={onOpenNetworkSettings}
+        isSettingsActive={isSettingsActive}
+      />
     </aside>
   );
 };
@@ -190,15 +198,17 @@ function SidebarBrand({isCollapsed, onToggleCollapse}: {
 }
 
 
-function SidebarFooter({isCollapsed, onSelectTab, isSettingsActive}: {
+function SidebarFooter({isCollapsed, onSelectTab, onOpenNetworkSettings, isSettingsActive}: {
   isCollapsed: boolean;
   onSelectTab: (tab: NavTab) => void;
+  onOpenNetworkSettings: () => void;
   isSettingsActive: boolean;
 }) {
   const { t } = useTranslation();
   return (
     <div className="w-full shrink-0 flex flex-col items-center pt-2">
       <UpdateBeacon isCollapsed={isCollapsed} />
+      <SidebarNetworkBeacon isCollapsed={isCollapsed} onOpenNetworkSettings={onOpenNetworkSettings} />
       {/* 设置项上方分割线 (间距 8px) */}
       <div className="w-full h-px bg-[var(--md-sys-color-outline-variant)]/40 mb-2" />
       <SidebarButton
@@ -269,7 +279,7 @@ function SidebarButton({ item, isActive, isCollapsed, onSelectTab, buttonRef }: 
   ) : button;
 }
 
-function SidebarNavigation({ currentTab, isCollapsed, onSelectTab }: Omit<SidebarProps, "onToggleCollapse">) {
+function SidebarNavigation({ currentTab, isCollapsed, onSelectTab }: Pick<SidebarProps, "currentTab" | "isCollapsed" | "onSelectTab">) {
   const { t } = useTranslation();
   const isDark = useIsDarkTheme();
 

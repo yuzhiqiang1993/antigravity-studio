@@ -6,6 +6,7 @@ import { useOverviewStore } from '../stores/useOverviewStore';
 import { useInFlightSessionStore } from '../stores/useInFlightSessionStore';
 import { useAccountStore } from '../stores/useAccountStore';
 import { useModelStore } from '../stores/useModelStore';
+import { useNetworkStatusStore } from '../stores/useNetworkStatusStore';
 import { useNodeCheckStore } from '../stores/useNodeCheckStore';
 import { useThemeStore } from '../stores/useThemeStore';
 import { useUpstreamHealthStore } from '../stores/useUpstreamHealthStore';
@@ -182,6 +183,12 @@ function bindWindowActivation(onVisibilityChanged?: (visible: boolean) => void) 
       autoCheckUpdate: currentConfig?.auto_check_update,
       lastCheckTimestamp: currentConfig?.last_check_update_timestamp,
     });
+    // 窗口回前台或从隐藏恢复可见时，按冷却自动匿名探测当前节点 Antigravity 可用性与出口地区；
+    // 检测到不可达时自动静默补跑分层网络体检定位根因。
+    void useNetworkStatusStore
+      .getState()
+      .probeCurrentNetwork({ autoDiagnoseOnFailure: true })
+      .catch(() => {});
     // 若当前处于代理节点异常态，窗口回前台时自动静默复检一次（10s 防抖），切好节点即可自动恢复
     void useUpstreamHealthStore
       .getState()
@@ -305,6 +312,10 @@ export function useAppRuntime({
     void useConfigStore.getState().fetchConfig();
     void useModelStore.getState().fetchOfficialCatalog().catch(console.error);
     void useUpstreamHealthStore.getState().fetchStatus().catch(() => {});
+    void useNetworkStatusStore
+      .getState()
+      .probeCurrentNetwork({ autoDiagnoseOnFailure: true })
+      .catch(() => {});
   }, []);
 
   const overviewVisibilityRef = useRef<((visible: boolean) => void) | null>(null);
@@ -315,6 +326,10 @@ export function useAppRuntime({
   const handleGlobalRefresh = useCallback(() => {
     loadData();
     void useOverviewStore.getState().checkHostVersions(true).catch(() => {});
+    void useNetworkStatusStore
+      .getState()
+      .probeCurrentNetwork({ force: true, refreshRegions: true, autoDiagnoseOnFailure: true })
+      .catch(() => {});
   }, [loadData]);
 
   // 全局快捷键：Cmd/Ctrl + 1..7 切页、+B 折叠侧栏、+R 刷新
