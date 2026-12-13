@@ -176,26 +176,27 @@ const FilterActionButton: React.FC<{
 );
 
 function renderWakeFilters(isAllFilteredSelected: boolean, onSelectAll: () => void, onDeselectAll: () => void, isRunning: boolean, filteredAccounts: AccountInfo[], t: (key: I18nKey, params?: TranslationParams) => string, onSelectOnlyInactive: () => void, searchQuery: string, onSearchQueryChanged: (query: string) => void, selectedTagFilter: string | null, onTagFilterChanged: (tag: string | null) => void, allAvailableTags: string[], tagCounts: Record<string, number>, totalAccountCount: number) {
+  const canSelect = !isRunning && filteredAccounts.length > 0;
   return <div className="flex w-full items-center justify-between gap-3">
     <div className="flex items-center gap-1.5">
       <div className="flex items-center pr-1">
         <StudioCheckbox
           checked={isAllFilteredSelected}
           onCheckedChange={(checked) => (checked ? onSelectAll() : onDeselectAll())}
-          enabled={!isRunning && filteredAccounts.length > 0} />
+          enabled={canSelect} />
       </div>
       <FilterActionButton
         label={`${t('accountsWakeSelectAll')} (${filteredAccounts.length})`}
-        enabled={!isRunning && filteredAccounts.length > 0}
+        enabled={canSelect}
         active={isAllFilteredSelected}
         onClick={onSelectAll} />
       <FilterActionButton
         label={t('accountsWakeDeselectAll')}
-        enabled={!isRunning}
+        enabled={canSelect}
         onClick={onDeselectAll} />
       <FilterActionButton
         label={t('accountsWakeSelectOnlyInactive')}
-        enabled={!isRunning}
+        enabled={canSelect}
         onClick={onSelectOnlyInactive}
         highlight />
     </div>

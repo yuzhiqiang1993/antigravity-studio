@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { StudioApi } from '../src/ipc/bindings.ts';
 import { StudioService, events } from '../src/mygo.ts';
 import { StudioEvents } from '../src/ipc/events.ts';
+import { useBatchAccountWakeSession } from '../src/screens/Accounts/dialogs/useBatchAccountWakeSession.ts';
 import { useAccountsRuntimeSync } from '../src/screens/Accounts/hooks/useAccountsRuntimeSync.ts';
 import { useAccountDialogMutations } from '../src/screens/Accounts/hooks/useAccountDialogMutations.ts';
 import { useNotificationStore } from '../src/stores/useNotificationStore.ts';
@@ -62,6 +63,40 @@ test('活动日志自动滚动写入失败时将原始错误交给界面', async
   const failure = new Error('write failed');
   StudioService.setActivityAutoScroll = async () => { throw failure; };
   await assert.rejects(StudioApi.setActivityAutoScroll(false), (error) => error === failure);
+});
+
+test('唤醒筛选不得把空集合发成全选，连续勾选按操作顺序保存', async () => {
+  const accounts = [{ id: 'active' }, { id: 'other' }];
+  const progress = { states: {}, is_running: false };
+  const quotas = { active: { groups: [{ family: 'gemini', buckets: [
+    { id: 'gemini', window: '5h', resetTimeEpochSeconds: Date.now() / 1000 + 300 },
+  ] }] } };
+  const writes = [];
+  let session;
+  function Harness() {
+    session = useBatchAccountWakeSession({ enabled: true, accounts, quotas, onResetCustomConcurrency() {} });
+    return null;
+  }
+  StudioApi.getAccountWakeProgress = StudioApi.prepareAccountWake = async () => progress;
+  StudioApi.setAccountWakeSelection = async (ids, selected) => {
+    if (!selected) await Promise.resolve();
+    writes.push([ids, selected]);
+    return progress;
+  };
+  const original = StudioEvents.onAccountWakeProgress;
+  StudioEvents.onAccountWakeProgress = () => () => {};
+  try {
+    await renderHook(Harness);
+  } finally {
+    StudioEvents.onAccountWakeProgress = original;
+  }
+  await act(async () => {
+    session.setSelection([], false);
+    session.selectOnlyInactive([accounts[0]], { wakeGemini: true, wakeClaude: false });
+    session.setSelection(['active'], true);
+  });
+  assert.deepEqual(writes, [[['active'], false], [['active'], true]]);
+  assert.deepEqual([...session.selectedIds], ['active']);
 });
 
 test('账号页晚到的快照不能覆盖实时筛查、唤醒和接力分配', async () => {
