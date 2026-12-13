@@ -239,11 +239,11 @@ function resolveAccountTierClassification(
           ? 'PRO'
           : 'FREE');
 
-  const capabilities = accountCapabilities(snapshot);
-  const channelTier = effectiveProChannelTier(snapshot);
-  const liveCohortEnabled = tier === 'PRO' && capabilities.cohort === 'enabled';
-  const cohortEnabled = tier === 'PRO' && hasProAdvancedCohortBadge(snapshot, capabilities);
-  const isGeminiOnly = tier === 'PRO' && !cohortEnabled && channelTier === 'PROMO_GEMINI_ONLY';
+  const capabilities = tier === 'PRO' ? accountCapabilities(snapshot) : null;
+  const channelTier = tier === 'PRO' ? effectiveProChannelTier(snapshot) : null;
+  const liveCohortEnabled = capabilities?.cohort === 'enabled';
+  const cohortEnabled = capabilities !== null && hasProAdvancedCohortBadge(snapshot, capabilities);
+  const isGeminiOnly = !cohortEnabled && channelTier === 'PROMO_GEMINI_ONLY';
 
   return { tier, channelTier, cohortEnabled, liveCohortEnabled, isGeminiOnly };
 }
@@ -273,16 +273,16 @@ export function resolveAccountTierSortRank(
 export function sortAccountsByTier<
   T extends { id: string; profile?: { email?: string | null; tier?: string | null } | null },
 >(accounts: readonly T[], quotas: Record<string, AccountQuotaSnapshot | undefined>): T[] {
-  return [...accounts].sort((a, b) => {
-    const rankA = resolveAccountTierSortRank(quotas[a.id], a.profile?.tier);
-    const rankB = resolveAccountTierSortRank(quotas[b.id], b.profile?.tier);
-    if (rankA !== rankB) return rankA - rankB;
-    const emailA = (a.profile?.email || a.id).toLowerCase();
-    const emailB = (b.profile?.email || b.id).toLowerCase();
-    const cmp = emailA.localeCompare(emailB);
-    if (cmp !== 0) return cmp;
-    return a.id.localeCompare(b.id);
-  });
+  if (accounts.length < 2) return [...accounts];
+  // Pro 等级需要扫描模型权限，按条目预先计算，避免在每次比较时重复扫描。
+  const ranked = accounts.map((account) => ({
+    account,
+    rank: resolveAccountTierSortRank(quotas[account.id], account.profile?.tier),
+    email: (account.profile?.email || account.id).toLowerCase(),
+  }));
+  ranked.sort((a, b) =>
+    a.rank - b.rank || a.email.localeCompare(b.email) || a.account.id.localeCompare(b.account.id));
+  return ranked.map(({ account }) => account);
 }
 
 /**

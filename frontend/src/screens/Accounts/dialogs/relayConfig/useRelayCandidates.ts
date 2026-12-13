@@ -21,12 +21,13 @@ function useCandidateFilter(props: AccountPoolRelayConfigDialogProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const candidates = useMemo(() => {
-    const tierSorted = sortAccountsByTier(accounts, quotas);
-    return tierSorted.sort((a, b) => {
-      const invalidA = isRelayTokenInvalid(a, quotas[a.id]) ? 1 : 0;
-      const invalidB = isRelayTokenInvalid(b, quotas[b.id]) ? 1 : 0;
-      return invalidA - invalidB;
-    });
+    const valid = [];
+    const invalid = [];
+    for (const account of sortAccountsByTier(accounts, quotas)) {
+      if (isRelayTokenInvalid(account, quotas[account.id])) invalid.push(account);
+      else valid.push(account);
+    }
+    return valid.concat(invalid);
   }, [accounts, quotas]);
 
   // 单次 O(N) 遍历同时构建排好序的唯一标签列表与各标签计数 Map
