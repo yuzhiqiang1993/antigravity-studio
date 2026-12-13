@@ -271,7 +271,7 @@ function tickerRoute({ currentItem, s, isPrivacy }: ActiveTickerProps,
       {(response || upstream) && (
         <StudioTooltip position="above" maxWidth={560} className="min-w-0 shrink" text={details}>
           <span className="block truncate rounded-md border border-[var(--md-sys-color-outline-variant)] px-2 py-0.5 font-mono text-xs text-[var(--studio-text-secondary)]">
-            {response ? s.topologyTickerResponse : s.topologyTickerUpstream} {response || upstream}
+            {response ? s.modelsRouteResponse : s.modelsRouteSent} {response || upstream}
           </span>
         </StudioTooltip>
       )}

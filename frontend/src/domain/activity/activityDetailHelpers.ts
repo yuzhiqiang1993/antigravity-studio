@@ -436,7 +436,7 @@ export function resolveActivityRouteMeta(
     !!log.routed_account_email &&
     !!log.host_account_email &&
     log.routed_account_email !== log.host_account_email;
-  const routeStatusKey =
+  const routeStatusKey: I18nKey =
     strategy === 'RESET_FIRST'
       ? isDifferentAccount
         ? 'activityDetailStatusExpiring'

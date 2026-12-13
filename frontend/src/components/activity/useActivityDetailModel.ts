@@ -18,6 +18,7 @@ import {
   resolveActivityRouteMeta,
   resolveActivityStatusMeta,
   resolveActivityTokenMetrics,
+  resolveByokDiagnostics,
   resolveSpeedReasonText,
 } from '../../domain/activity/activityDetailHelpers';
 
@@ -69,6 +70,7 @@ export function useActivityDetailModel(log: ActivityLog | null) {
       phaseLabel,
       purposeMeta,
       routeMeta,
+      byok: log.is_official_passthrough ? null : resolveByokDiagnostics(routeMeta.byokDiagnostics, label),
       toolCalls: extractToolCalls(extraMetadata),
       actionTarget: extractActionTarget(log, extraMetadata),
     };

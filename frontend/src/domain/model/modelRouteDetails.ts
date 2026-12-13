@@ -1,3 +1,5 @@
+import { EN_MODELS } from '../../i18n/locales/en-US/models.ts';
+import { ZH_MODELS } from '../../i18n/locales/zh-CN/models.ts';
 import { readableModelName } from './modelDisplayName.ts';
 
 export interface ModelRouteDetails {
@@ -9,13 +11,14 @@ export interface ModelRouteDetails {
 /** 三个字段分别来自调用、转发与回包快照；缺少回包时不能用转发目标代替。 */
 export function modelRouteDetails(route: ModelRouteDetails, en: boolean): string {
   const visible = (value?: string | null) => readableModelName('', value || '', null);
-  const missing = en ? 'Not recorded' : '未记录';
+  const s = en ? EN_MODELS : ZH_MODELS;
+  const separator = en ? ': ' : '：';
   const requested = visible(route.requested);
   const upstream = visible(route.upstream);
   const response = visible(route.response);
   return [
-    `${en ? 'Requested model: ' : '调用模型：'}${requested || missing}`,
-    upstream && `${en ? 'Sent to provider: ' : '发给服务商：'}${upstream}`,
-    `${en ? 'Response model: ' : '实际响应模型：'}${response || missing}`,
+    `${s.modelsRouteRequested}${separator}${requested || s.modelsRouteNotRecorded}`,
+    upstream && `${s.modelsRouteSent}${separator}${upstream}`,
+    `${s.modelsRouteResponse}${separator}${response || s.modelsRouteNotRecorded}`,
   ].filter(Boolean).join('\n');
 }
