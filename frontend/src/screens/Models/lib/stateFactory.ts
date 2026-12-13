@@ -60,7 +60,9 @@ export function createOfficialCardState(
     : null;
 
   return {
+    isOfficial: true,
     title: group.baseName,
+    subtitle: item.canonicalModelId || item.providerModelId || null,
     availabilityState: params.availabilityState ?? null,
     brand: resolveModelBrand(group.baseName, {
       vendor: item.providerVendor,
@@ -106,6 +108,9 @@ export interface CustomCardStateParams {
   onTestModel: () => void;
   onOpenTestFailure?: () => void;
   onToggleEnabled: () => void;
+  canToggleFast?: boolean;
+  isFastSaving?: boolean;
+  onToggleFast?: () => void;
   onEditPolicy: () => void;
   onOpenVisionDetail: () => void;
   onOpenReasoningDetail: () => void;
@@ -163,6 +168,10 @@ export function createCustomCardState(
     supportsVision: model.capabilities?.input_modalities?.includes('image') ?? false,
     supportsTools: model.capabilities?.tools ?? false,
     showFast: model.show_fast,
+    canToggleFast: params.canToggleFast,
+    isFastSaving: params.isFastSaving,
+    onToggleFast: params.onToggleFast ?? null,
+    isOfficial: false,
     supportsReasoning:
       (model.capabilities?.reasoning?.supported ?? false) || reasoningLevels.length > 0,
     reasoningVariants: reasoningLevels,

@@ -6,7 +6,6 @@ import {
 } from 'lucide-react';
 import activity from 'react-useanimations/lib/activity';
 import { ModernToolButton } from './ModernToolButton';
-import { StudioIconButton } from '../../../components/ui/StudioIconButton';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { useTranslation } from '../../../i18n';
 import { formatDuration } from '../../../utils/format';
@@ -45,6 +44,8 @@ export interface CustomProviderViewProps {
   onTestFast?: (model: ProviderModelBinding) => void;
   onOpenFastTestFailure?: (model: ProviderModelBinding, status: ModelTestStatus) => void;
   onToggleModelEnabled: (model: ProviderModelBinding) => void;
+  onToggleModelFast?: (model: ProviderModelBinding) => void;
+  savingFastBindingIds?: ReadonlySet<string>;
   onEditPolicy: (bindingId: string) => void;
   onOpenVisionDetail: (name: string, supportsVision: boolean) => void;
   onOpenReasoningDetail: (name: string, levels: string[]) => void;
@@ -172,14 +173,22 @@ function renderFailedTests(
         </StudioTooltip>
       </div>
 
-      <StudioIconButton
-        variant="outlined"
-        size={32}
-        icon={<Activity size={14} />}
-        tooltip={s.modelsRetestAll}
-        tooltipPosition="above"
-        onClick={onTestProvider}
-      />
+      <StudioTooltip text={s.modelsRetestAll} position="above">
+        <button
+          type="button"
+          onClick={onTestProvider}
+          aria-label={s.modelsRetestAll}
+          className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-lg border px-2 text-xs font-semibold transition-colors hover:border-[var(--studio-badge-active-border)] hover:bg-[var(--studio-badge-active-bg)] hover:text-[var(--studio-badge-active-fg)] active:scale-[0.97]"
+          style={{
+            backgroundColor: 'var(--md-sys-color-surface)',
+            borderColor: 'var(--md-sys-color-outline-variant)',
+            color: 'var(--studio-text-secondary)',
+          }}
+        >
+          <Activity size={13} className="shrink-0" aria-hidden="true" />
+          <span className="whitespace-nowrap">{s.modelsRetestAllShort}</span>
+        </button>
+      </StudioTooltip>
     </div>
   );
 }

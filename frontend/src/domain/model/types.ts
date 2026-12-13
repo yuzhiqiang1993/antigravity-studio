@@ -130,6 +130,10 @@ export interface UniversalModelCardUiState {
   supportsReasoning: boolean;
   reasoningVariants: string[];
   showFast?: boolean;
+  canToggleFast?: boolean;
+  isFastSaving?: boolean;
+  onToggleFast?: (() => void) | null;
+  isOfficial?: boolean;
   compressionLabel: string;
   isCompressionCustom: boolean;
   onEditCompressionPolicy: () => void;

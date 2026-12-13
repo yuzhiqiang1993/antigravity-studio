@@ -147,6 +147,7 @@ function useProviderTabs(
   config: ReturnType<typeof useModelsConfig>,
   officialGroupCount: number,
   pendingBindingEnabled: Record<string, boolean>,
+  pendingBindingFast: Record<string, boolean>,
 ) {
   const { s, selectedTabId, providers, bindingsByProvider } = config;
 
@@ -185,12 +186,17 @@ function useProviderTabs(
   const currentProviderModels = useMemo(() => {
     if (!currentProvider) return [];
     const bindings = bindingsByProvider.get(currentProvider.id) ?? [];
-    return bindings.map((binding) =>
-      binding.binding_id in pendingBindingEnabled
-        ? { ...binding, enabled: pendingBindingEnabled[binding.binding_id] }
-        : binding
-    );
-  }, [currentProvider, bindingsByProvider, pendingBindingEnabled]);
+    return bindings.map((binding) => {
+      const hasEnabled = binding.binding_id in pendingBindingEnabled;
+      const hasFast = binding.binding_id in pendingBindingFast;
+      if (!hasEnabled && !hasFast) return binding;
+      return {
+        ...binding,
+        ...(hasEnabled ? { enabled: pendingBindingEnabled[binding.binding_id] } : {}),
+        ...(hasFast ? { show_fast: pendingBindingFast[binding.binding_id] ? true : undefined } : {}),
+      };
+    });
+  }, [currentProvider, bindingsByProvider, pendingBindingEnabled, pendingBindingFast]);
 
   return { tabItems, totalModelsCount, tabContentRef, currentProvider, currentProviderModels };
 }
@@ -208,7 +214,12 @@ export function useModelsScreenState(props: ModelsScreenProps) {
     setPolicyEditingTarget: dialogs.setPolicyEditingTarget,
     onSaveConfig: props.onSaveConfig,
   });
-  const tabs = useProviderTabs(config, source.groupedOfficial.length, changes.pendingBindingEnabled);
+  const tabs = useProviderTabs(
+    config,
+    source.groupedOfficial.length,
+    changes.pendingBindingEnabled,
+    changes.pendingBindingFast,
+  );
   return { config, tests, source, dialogs, changes, tabs };
 }
 

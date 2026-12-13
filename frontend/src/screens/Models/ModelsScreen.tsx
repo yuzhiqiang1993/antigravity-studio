@@ -6,7 +6,6 @@ import {
 import React from 'react';
 import { Plus, AlertTriangle } from 'lucide-react';
 import { PageHeader } from '../../components/layout/PageHeader';
-import { StudioGlassSurface } from '../../components/ui/StudioGlassSurface';
 import { SegmentedTab } from './components/SegmentedTab';
 import { OfficialModelsView } from './components/OfficialModelsView';
 import { CustomProviderView } from './components/CustomProviderView';
@@ -99,7 +98,13 @@ function renderCustomProvider({ config, tests, dialogs, changes, tabs }: ModelsS
     setShowProviderEditor, setEditingProvider, setEditingSingleModel, setPolicyEditingTarget,
     setActiveReasoningModelInfo, setActiveMultimodalModelInfo, setActiveModelMetaInfo,
   } = dialogs;
-  const { handleDeleteProvider, handleToggleCustomModel, handleDeleteSingleModel } = changes;
+  const {
+    handleDeleteProvider,
+    handleToggleCustomModel,
+    handleToggleCustomModelFast,
+    handleDeleteSingleModel,
+    savingFastBindingIds,
+  } = changes;
   const { currentProvider, currentProviderModels } = tabs;
 
   if (!currentProvider) return null;
@@ -141,6 +146,8 @@ function renderCustomProvider({ config, tests, dialogs, changes, tabs }: ModelsS
       onTestFast={handleTestFast}
       onOpenFastTestFailure={handleOpenFastTestFailure}
       onToggleModelEnabled={handleToggleCustomModel}
+      onToggleModelFast={handleToggleCustomModelFast}
+      savingFastBindingIds={savingFastBindingIds}
       onEditPolicy={(bindingId) => {
         setPolicyEditingTarget({
           targetType: 'provider_model_binding',
@@ -222,7 +229,7 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = (props) => {
         }
       />
 
-      <StudioGlassSurface className="w-full shrink-0 rounded-2xl border px-4 py-2">
+      <div className="w-full shrink-0">
         <SegmentedTab
           items={tabItems}
           selectedId={selectedTabId}
@@ -251,7 +258,7 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = (props) => {
             </button>
           }
         />
-      </StudioGlassSurface>
+      </div>
 
       <div ref={tabContentRef} className="flex-1 overflow-y-auto pr-1">
         {selectedTabId === 'official' ? (

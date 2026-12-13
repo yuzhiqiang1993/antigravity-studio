@@ -208,13 +208,13 @@ function OfficialCatalogStatus(props: OfficialCatalogToolbarProps) {
     return 'var(--studio-badge-neutral-dot)';
   })();
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-2">
+    <div className="flex min-w-[148px] flex-1 items-center gap-2">
       <span
         className={`h-2 w-2 shrink-0 rounded-full ${isTesting || isFetching ? 'studio-dot-gentle' : ''}`}
         style={{ backgroundColor: statusColor }}
       />
       <span
-        className="truncate text-[14px]"
+        className="truncate text-[13px] font-medium"
         style={{ color: hasError ? 'var(--studio-text-error)' : 'var(--studio-text-primary)' }}
         title={statusText}
       >
@@ -290,10 +290,10 @@ export const OfficialCatalogToolbar: React.FC<OfficialCatalogToolbarProps> = (pr
   } = useOfficialHostOptions(props);
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 px-1 py-0.5">
+    <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 py-0.5">
       <OfficialCatalogStatus {...props} />
 
-      <div className="flex shrink-0 flex-wrap items-center gap-2">
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
         <StudioTooltip
           text={
             !hostResolution.canSwitch && effectiveHostItem?.version
@@ -312,6 +312,7 @@ export const OfficialCatalogToolbar: React.FC<OfficialCatalogToolbarProps> = (pr
               disabled={isUpdatingHost || isFetching || isTesting}
               size="sm"
               triggerHeight={32}
+              triggerClassName="max-w-[196px] xl:max-w-[240px]"
               align="right"
               minWidth={240}
             />
@@ -337,6 +338,7 @@ export const OfficialCatalogToolbar: React.FC<OfficialCatalogToolbarProps> = (pr
             disabled={isUpdatingHost || isFetching || isTesting}
             size="sm"
             triggerHeight={32}
+            triggerClassName="max-w-[240px] lg:max-w-[350px] xl:max-w-[440px]"
             align="right"
             minWidth={288}
           />
