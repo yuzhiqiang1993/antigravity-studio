@@ -3,8 +3,6 @@ package auth
 import (
 	"context"
 	"math/rand/v2"
-	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -57,16 +55,8 @@ func parseRetryAfterDuration(headerVal string, fallback time.Duration) time.Dura
 		minRetryAfter = time.Second
 		maxRetryAfter = 30 * time.Second
 	)
-	raw := strings.TrimSpace(headerVal)
-	if raw != "" {
-		if secs, err := strconv.Atoi(raw); err == nil && secs > 0 {
-			return min(max(time.Duration(secs)*time.Second, minRetryAfter), maxRetryAfter)
-		}
-		if at, err := http.ParseTime(raw); err == nil {
-			if d := time.Until(at); d > 0 {
-				return min(max(d, minRetryAfter), maxRetryAfter)
-			}
-		}
+	if d, ok := network.ParseRetryAfterHeader(headerVal); ok {
+		return min(max(d, minRetryAfter), maxRetryAfter)
 	}
 	jitter := time.Duration(rand.IntN(1501)) * time.Millisecond
 	return min(max(fallback+jitter, minRetryAfter), maxRetryAfter)

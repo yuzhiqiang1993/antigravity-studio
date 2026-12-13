@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -358,16 +357,4 @@ func LookupHostLaunchNoProxyEnv() string {
 		}
 	}
 	return HostLaunchNoProxyPreview(combined)
-}
-
-// ParseHostPortFromEndpoint 提取形如 http://127.0.0.1:8321 的 host:port，解析失败返回空串。
-func ParseHostPortFromEndpoint(endpoint string) string {
-	parsed, err := url.Parse(strings.TrimSpace(endpoint))
-	if err != nil || parsed.Host == "" {
-		return ""
-	}
-	if _, _, err := net.SplitHostPort(parsed.Host); err != nil {
-		return ""
-	}
-	return parsed.Host
 }

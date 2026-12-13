@@ -20,6 +20,18 @@ const DefaultCloudCodeHost = "daily-cloudcode-pa.googleapis.com"
 // DefaultCloudCodeBaseURL 是官方 CloudCode 默认基地址。
 const DefaultCloudCodeBaseURL = "https://" + DefaultCloudCodeHost
 
+// 官方 CloudCode 公共路径与外部探测端点常量。
+const (
+	CloudCodeStreamGeneratePath       = "/v1internal:streamGenerateContent?alt=sse"
+	CloudCodeLoadCodeAssistPath       = "/v1internal:loadCodeAssist"
+	CloudCodeFetchAvailableModelsPath = "/v1internal:fetchAvailableModels"
+
+	GoogleOAuthTokenURL      = "https://oauth2.googleapis.com/token"
+	GoogleCloudPlatformScope = "https://www.googleapis.com/auth/cloud-platform"
+	AntigravityRegionsFAQURL = "https://antigravity.google/docs/faq/"
+	GoogleTermsRegionURL     = "https://policies.google.com/terms?hl=en"
+)
+
 // EffectiveCloudCodeBaseURL 返回生效的 CloudCode 基地址（环境变量优先，回退默认地址）。
 func EffectiveCloudCodeBaseURL() string {
 	if envURL := CloudCodeEnvBaseURL(); envURL != "" {

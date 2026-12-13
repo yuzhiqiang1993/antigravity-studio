@@ -23,12 +23,12 @@ const (
 	GoogleClientID     = "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com"
 	GoogleClientSecret = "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"
 	GoogleAuthURL      = "https://accounts.google.com/o/oauth2/auth"
-	GoogleTokenURL     = "https://oauth2.googleapis.com/token"
+	GoogleTokenURL     = network.GoogleOAuthTokenURL
 	GoogleUserInfoURL  = "https://www.googleapis.com/oauth2/v2/userinfo"
 )
 
 var GoogleOAuthScopes = []string{
-	"https://www.googleapis.com/auth/cloud-platform",
+	network.GoogleCloudPlatformScope,
 	"https://www.googleapis.com/auth/userinfo.email",
 	"https://www.googleapis.com/auth/userinfo.profile",
 	"https://www.googleapis.com/auth/cclog",

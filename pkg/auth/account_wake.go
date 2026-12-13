@@ -129,7 +129,7 @@ func (p wakeProbeRequest) request(ctx context.Context, cand string) (*http.Reque
 	req, err := http.NewRequestWithContext(
 		ctx,
 		http.MethodPost,
-		p.baseURL+"/v1internal:streamGenerateContent?alt=sse",
+		p.baseURL+network.CloudCodeStreamGeneratePath,
 		bytes.NewReader(bodyBytes),
 	)
 	if err != nil {

@@ -143,7 +143,7 @@ func allowedProbeTarget(u *url.URL) bool {
 			return true
 		}
 	}
-	return u.String() == exitURL || u.String() == transferURL || u.String() == "https://policies.google.com/terms?hl=en" || u.String() == "https://antigravity.google/docs/faq/"
+	return u.String() == exitURL || u.String() == transferURL || u.String() == network.GoogleTermsRegionURL || u.String() == network.AntigravityRegionsFAQURL
 }
 
 func (p *Probe) Close() {

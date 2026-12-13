@@ -441,7 +441,6 @@ func (p *Probe) applyRawCatalogWithMode(body string, excludedModelIDs []string, 
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.modifiedCache = modifiedCatalogCacheEntry{}
 
 	if p.sourceProvider != nil && (source.AccountID == "" || source != p.Source()) {
 		return false, fmt.Errorf("官方目录账号或宿主已变更，请重新同步")
@@ -472,6 +471,7 @@ func (p *Probe) applyRawCatalogWithMode(body string, excludedModelIDs []string, 
 		return false, nil
 	}
 
+	p.modifiedCache = modifiedCatalogCacheEntry{}
 	p.rawBody = body
 	p.recordRuntimeIDsLocked(observedRuntimeIDs)
 	for _, m := range incoming {

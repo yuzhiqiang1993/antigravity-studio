@@ -191,7 +191,7 @@ func (q *quotaFetch) loadTier(ctx context.Context) (*model.AccountQuotaSnapshot,
 
 	// ===== 阶段 1：loadCodeAssist 获取项目 ID、订阅层级与 Google One AI 积分 =====
 	for attempt := range maxQuotaStageAttempts {
-		body, status, err := q.fetcher.postJSON(ctx, q.client, host+"/v1internal:loadCodeAssist", q.token, `{"metadata":{"ideType":"ANTIGRAVITY"}}`)
+		body, status, err := q.fetcher.postJSON(ctx, q.client, host+network.CloudCodeLoadCodeAssistPath, q.token, `{"metadata":{"ideType":"ANTIGRAVITY"}}`)
 		if err != nil {
 			if ctxErr := q.noteTransportFailure(ctx, err); ctxErr != nil {
 				return nil, ctxErr
@@ -364,7 +364,7 @@ func (q *quotaFetch) loadModels(ctx context.Context) (*model.AccountQuotaSnapsho
 	host := network.EffectiveCloudCodeBaseURL()
 	reqBody := network.BuildFetchAvailableModelsRequestBody(q.projectID)
 	for attempt := range maxQuotaStageAttempts {
-		body, status, err := q.fetcher.postJSON(ctx, q.client, host+"/v1internal:fetchAvailableModels", q.token, reqBody)
+		body, status, err := q.fetcher.postJSON(ctx, q.client, host+network.CloudCodeFetchAvailableModelsPath, q.token, reqBody)
 		if err != nil {
 			if ctxErr := q.noteTransportFailure(ctx, err); ctxErr != nil {
 				return nil, ctxErr
