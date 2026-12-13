@@ -128,7 +128,6 @@ func userKernelCandidates(home string) []string {
 	}
 	return []string{
 		filepath.Join(home, ".local", "bin", "mihomo"),
-		filepath.Join(home, ".cache", "flclash-node-curator", "mihomo"),
 	}
 }
 
