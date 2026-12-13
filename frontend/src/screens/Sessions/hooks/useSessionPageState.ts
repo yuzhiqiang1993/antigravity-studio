@@ -49,14 +49,14 @@ function useSessionStoreSync({
   uiState,
   loadSessions,
 }: UseSessionStoreSyncProps) {
-  // 消费从账号页卡片跳转带来的检索关键字
+  // 消费从账号页 / 用量页跳转带来的检索关键字，同步清除工作区与来源筛选防止挡住精准定位
   useEffect(() => {
     if (pendingSearchQuery && pendingSearchQuery.trim()) {
       setUiState((prev) =>
         updateFilter(
           prev,
-          { ...prev.currentFilter, query: pendingSearchQuery.trim() },
-          prev.activeSourceTab,
+          { ...DEFAULT_SESSION_FILTER, query: pendingSearchQuery.trim() },
+          null,
           false,
           uncategorizedLabel
         )

@@ -71,3 +71,45 @@ const DARK_TOKEN_COLORS: UsageTokenColors = {
 export function usageTokenColors(isDark: boolean): UsageTokenColors {
   return isDark ? DARK_TOKEN_COLORS : LIGHT_TOKEN_COLORS;
 }
+
+/**
+ * 用量工作台五维独立数据光谱色板（与 4 套 MD3 主题色板解耦）。
+ *
+ * 独立色相确保在白曜 / 赤霞 / 绿岚 / 蓝海的浅/深 8 种组合下均无同色相撞车：
+ * - input: 天蓝（常规输入）
+ * - cacheRead: 翡翠绿（缓存读取，呼应缓存省钱正面效率语义）
+ * - cacheWrite: 松石青（缓存写入）
+ * - output: 琥珀金（高单价模型输出）
+ * - reasoning: 紫罗兰（思考推理链）
+ * - unattributed: 中性冷灰（未归因）
+ */
+export interface UsageSpectrumColors {
+  input: string;
+  cacheRead: string;
+  cacheWrite: string;
+  output: string;
+  reasoning: string;
+  unattributed: string;
+}
+
+const LIGHT_SPECTRUM_COLORS: UsageSpectrumColors = {
+  input: '#0284C7',
+  cacheRead: '#059669',
+  cacheWrite: '#0D9488',
+  output: '#D97706',
+  reasoning: '#7C3AED',
+  unattributed: '#64748B',
+};
+
+const DARK_SPECTRUM_COLORS: UsageSpectrumColors = {
+  input: '#38BDF8',
+  cacheRead: '#34D399',
+  cacheWrite: '#2DD4BF',
+  output: '#FBBF24',
+  reasoning: '#A78BFA',
+  unattributed: '#94A3B8',
+};
+
+export function usageSpectrumColors(isDark: boolean): UsageSpectrumColors {
+  return isDark ? DARK_SPECTRUM_COLORS : LIGHT_SPECTRUM_COLORS;
+}

@@ -96,7 +96,12 @@ export default function App() {
 
                 {currentTab === 'usage' && (
                   <ErrorBoundary fallbackTitle={s.usagePageLoadFailed} labels={s}>
-                    <UsageScreen />
+                    <UsageScreen
+                      onNavigateToSession={(sessionId) => {
+                        useSessionStore.getState().setSearchQuery(sessionId);
+                        setCurrentTab('sessions');
+                      }}
+                    />
                   </ErrorBoundary>
                 )}
 
