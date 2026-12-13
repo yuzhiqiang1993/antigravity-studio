@@ -58,6 +58,29 @@ const (
 	TierEnterprise AccountTier = "ENTERPRISE"
 )
 
+// UltraTier 表示用户手动标记的 Ultra 套餐倍率档位（空串表示按快照自动推断）。
+type UltraTier = string
+
+const (
+	UltraTierAuto UltraTier = ""
+	UltraTier5x   UltraTier = "5x"
+	UltraTier20x  UltraTier = "20x"
+)
+
+// NormalizeUltraTier 规范化 Ultra 档位标记；空串恢复自动推断，其余仅接受 "5x" 或 "20x"。
+func NormalizeUltraTier(raw string) (UltraTier, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "":
+		return UltraTierAuto, true
+	case "5x":
+		return UltraTier5x, true
+	case "20x":
+		return UltraTier20x, true
+	default:
+		return "", false
+	}
+}
+
 type ProviderStatus = string
 
 const (
@@ -81,7 +104,9 @@ type AccountInfo struct {
 	CustomNote       *string             `json:"custom_note"`
 	Tags             []string            `json:"tags"`
 	ProxyConfig      *AccountProxyConfig `json:"proxy_config"`
-	GeminiStatus     ProviderStatus      `json:"gemini_status"` // AVAILABLE, RATE_LIMITED, RESTRICTED, UNTESTED
+	// UltraTier 记录用户手动标记的 Ultra 倍率档位（"5x" | "20x"，空表示按快照自动推断）。
+	UltraTier    UltraTier      `json:"ultra_tier,omitempty"`
+	GeminiStatus ProviderStatus `json:"gemini_status"` // AVAILABLE, RATE_LIMITED, RESTRICTED, UNTESTED
 	ClaudeStatus     ProviderStatus      `json:"claude_status"` // AVAILABLE, RATE_LIMITED, RESTRICTED, UNTESTED
 	// CloudCodeProjectID 记录该账号经 loadCodeAssist 返回的真实 cloudaicompanionProject，供跨号接力与主动控制面请求复用。
 	CloudCodeProjectID string `json:"cloud_code_project_id,omitempty"`

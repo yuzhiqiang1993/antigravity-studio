@@ -214,6 +214,15 @@ func (s *StudioService) UpdateAccountNote(id string, note string) error {
 	return nil
 }
 
+// UpdateAccountUltraTier 更新账号的 Ultra 倍率档位标记（"5x" | "20x" | ""，空串恢复自动识别）
+func (s *StudioService) UpdateAccountUltraTier(id string, ultraTier string) error {
+	if err := s.accountStore.UpdateAccountUltraTier(id, ultraTier); err != nil {
+		return err
+	}
+	emitAccountStoreAndPoolChanged(s)
+	return nil
+}
+
 // UpdateAccountProxyConfig 更新单个账号的专属出站代理配置
 func (s *StudioService) UpdateAccountProxyConfig(id string, proxyConfig *model.AccountProxyConfig) error {
 	normalized, err := normalizeAccountProxyConfig(proxyConfig, s.gatewayPort())

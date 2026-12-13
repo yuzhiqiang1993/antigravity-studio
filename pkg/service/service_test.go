@@ -815,6 +815,39 @@ func TestStudioServiceCoreAccountLifecycle(t *testing.T) {
 		t.Fatalf("UpdateAccountNote clear should unset note and keep tags: %+v", got[0])
 	}
 
+	if err := svc.UpdateAccountUltraTier("backup", "10x"); err == nil {
+		t.Fatal("UpdateAccountUltraTier should reject unsupported multiplier")
+	}
+	if err := svc.UpdateAccountUltraTier("backup", " 20X "); err != nil {
+		t.Fatalf("UpdateAccountUltraTier(20x): %v", err)
+	}
+	if got := svc.GetAccounts(); got[0].UltraTier != model.UltraTier20x {
+		t.Fatalf("UpdateAccountUltraTier should normalize and persist 20x: %+v", got[0])
+	}
+	if _, err := accountStore.ImportHostSyncedAccount(model.AccountInfo{
+		ID:      "backup",
+		Profile: model.AccountProfile{Email: got[0].Profile.Email, Tier: model.TierPro},
+		Tokens:  model.OAuthTokens{AccessToken: "fresh-at", RefreshToken: "fresh-rt"},
+		Status:  model.AccountStatusActive,
+	}); err != nil {
+		t.Fatalf("ImportHostSyncedAccount: %v", err)
+	}
+	if got := svc.GetAccounts(); got[0].UltraTier != model.UltraTier20x {
+		t.Fatalf("host sync should preserve manual ultra_tier: %+v", got[0])
+	}
+	if err := svc.UpdateAccountUltraTier("backup", "5x"); err != nil {
+		t.Fatalf("UpdateAccountUltraTier(5x): %v", err)
+	}
+	if err := svc.UpdateAccountUltraTier("backup", ""); err != nil {
+		t.Fatalf("UpdateAccountUltraTier(auto): %v", err)
+	}
+	if got := svc.GetAccounts(); got[0].UltraTier != model.UltraTierAuto {
+		t.Fatalf("UpdateAccountUltraTier('') should reset to auto: %+v", got[0])
+	}
+	if err := svc.UpdateAccountUltraTier("backup", "20x"); err != nil {
+		t.Fatalf("UpdateAccountUltraTier(20x before reload): %v", err)
+	}
+
 	reloadedConfig, err := store.NewConfigStore(paths)
 	if err != nil {
 		t.Fatal(err)
@@ -826,7 +859,7 @@ func TestStudioServiceCoreAccountLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if persisted := reloadedAccounts.GetAccounts(); len(persisted) != 1 || persisted[0].ID != "backup" || !persisted[0].IsActive {
+	if persisted := reloadedAccounts.GetAccounts(); len(persisted) != 1 || persisted[0].ID != "backup" || !persisted[0].IsActive || persisted[0].UltraTier != model.UltraTier20x {
 		t.Fatalf("accounts were not persisted: %+v", persisted)
 	}
 }
