@@ -4,6 +4,12 @@ import {
   toggleMultiFilterItem,
   toggleMultiFilterBatch,
 } from '../domain/usage/usageStatsController';
+import type {
+  UsageCurrency,
+  UsageLedgerDimension,
+  UsageModelSortKey,
+  UsageTrendMetric,
+} from '../domain/usage/usageWorkbench';
 
 export interface UsageState {
   timeRange: string;
@@ -13,6 +19,11 @@ export interface UsageState {
   knownModelNames: Record<string, string>;
   autoRefreshInterval: number;
   lastFinishedAt: number | null;
+  displayCurrency: UsageCurrency | null;
+  trendMetric: UsageTrendMetric;
+  modelSortBy: UsageModelSortKey;
+  ledgerDimension: UsageLedgerDimension;
+  collapseIdleGaps: boolean;
 
   setTimeRange: (timeRange: string) => void;
   setCustomRange: (customRange: CustomDateRange | null) => void;
@@ -24,6 +35,11 @@ export interface UsageState {
   rememberModels: (models: readonly UsageModelFilterOption[]) => void;
   setAutoRefreshInterval: (interval: number) => void;
   setLastFinishedAt: (ts: number | null) => void;
+  setDisplayCurrency: (currency: UsageCurrency | null) => void;
+  setTrendMetric: (metric: UsageTrendMetric) => void;
+  setModelSortBy: (sortBy: UsageModelSortKey) => void;
+  setLedgerDimension: (dimension: UsageLedgerDimension) => void;
+  setCollapseIdleGaps: (collapse: boolean) => void;
 }
 
 export const useUsageStore = create<UsageState>()((set) => ({
@@ -35,6 +51,11 @@ export const useUsageStore = create<UsageState>()((set) => ({
   knownModelNames: Object.create(null),
   autoRefreshInterval: 60,
   lastFinishedAt: null,
+  displayCurrency: null,
+  trendMetric: 'cost',
+  modelSortBy: 'cost',
+  ledgerDimension: 'model',
+  collapseIdleGaps: true,
 
   setTimeRange: (timeRange) => set({ timeRange }),
   setCustomRange: (customRange) => set({ customRange }),
@@ -61,4 +82,9 @@ export const useUsageStore = create<UsageState>()((set) => ({
     }),
   setAutoRefreshInterval: (autoRefreshInterval) => set({ autoRefreshInterval }),
   setLastFinishedAt: (lastFinishedAt) => set({ lastFinishedAt }),
+  setDisplayCurrency: (displayCurrency) => set({ displayCurrency }),
+  setTrendMetric: (trendMetric) => set({ trendMetric }),
+  setModelSortBy: (modelSortBy) => set({ modelSortBy }),
+  setLedgerDimension: (ledgerDimension) => set({ ledgerDimension }),
+  setCollapseIdleGaps: (collapseIdleGaps) => set({ collapseIdleGaps }),
 }));
