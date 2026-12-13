@@ -27,9 +27,14 @@ export interface AccountNotePopoverProps {
 
 function resolveAnchorRect(accountId: string, fallback: PopoverRectLike | null): PopoverRectLike {
   if (typeof document !== 'undefined') {
-    const el = document.querySelector<HTMLElement>(`[data-account-note-anchor="${accountId}"]`);
-    if (el) {
-      const rect = el.getBoundingClientRect();
+    const noteEl = document.querySelector<HTMLElement>(`[data-account-note-anchor="${accountId}"]`);
+    if (noteEl) {
+      const rect = noteEl.getBoundingClientRect();
+      if (rect.width > 0 || rect.height > 0) return rect;
+    }
+    const cardEl = document.querySelector<HTMLElement>(`[data-account-card-id="${accountId}"]`);
+    if (cardEl) {
+      const rect = cardEl.getBoundingClientRect();
       if (rect.width > 0 || rect.height > 0) return rect;
     }
   }

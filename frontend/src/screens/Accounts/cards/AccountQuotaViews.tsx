@@ -12,218 +12,176 @@ import {
   resetDisplayText,
   type AccountModelTab,
 } from '../../../domain/quota/types';
-import type { FeatureModelCapability } from '../../../domain/quota/modelCapabilities';
+import type {
+  AccountCardFeatureModelsMode,
+  AccountCardQuotaStyle,
+  AccountCardResetTimeMode,
+} from '../../../domain/quota/cardViewConfig';
+import {
+  formatCompactFeatureLabel,
+  formatFeatureCapabilityTooltip,
+  type FeatureModelCapability,
+} from '../../../domain/quota/modelCapabilities';
 import type { AccountModelAvailability } from '../../../domain/quota/accountModelAvailability';
 import { FeatureCapabilityBadges, ModelStatusDot } from './AccountCardBadges';
+
+function resolveResetSubline(
+  quota: ModelQuotaInfo,
+  resetTimeMode: AccountCardResetTimeMode,
+  blockingWeekly: ModelQuotaInfo | null | undefined,
+  t: ReturnType<typeof useTranslation>['t'],
+): { description: string; formattedDate: string | null } | null {
+  if (resetTimeMode === 'hidden') return null;
+  let [description, formattedDate] = resetDisplayText(quota, t);
+  if (blockingWeekly && !formattedDate) {
+    const countdown = formattedCountdown(blockingWeekly, t);
+    description = countdown ? t('accountsQuotaWaitWeeklyReset', { countdown }) : t('accountsQuotaResetSoon');
+  }
+  return {
+    description,
+    formattedDate: resetTimeMode === 'full' ? formattedDate : null,
+  };
+}
 
 /** 单条环形配额行 */
 const RingQuotaRow: React.FC<{
   title: string;
   quota: ModelQuotaInfo;
   blockingWeekly?: ModelQuotaInfo | null;
+  resetTimeMode: AccountCardResetTimeMode;
+  compact: boolean;
   isDark: boolean;
-}> = ({ title, quota, blockingWeekly, isDark }) => {
-    const { t } = useTranslation();
-    const pct = resolveQuotaPercent(quota);
-    const barColor = blockingWeekly ? 'var(--studio-text-muted)' : quotaColorVar(pct);
-    let [description, formattedDate] = resetDisplayText(quota, t);
-    if (blockingWeekly && !formattedDate) {
-      const countdown = formattedCountdown(blockingWeekly, t);
-      description = countdown ? t('accountsQuotaWaitWeeklyReset', { countdown }) : t('accountsQuotaResetSoon');
-    }
+}> = ({ title, quota, blockingWeekly, resetTimeMode, compact, isDark }) => {
+  const { t } = useTranslation();
+  const pct = resolveQuotaPercent(quota);
+  const barColor = blockingWeekly ? 'var(--studio-text-muted)' : quotaColorVar(pct);
+  const resetSubline = resolveResetSubline(quota, resetTimeMode, blockingWeekly, t);
+  const showSubline = resetSubline !== null;
 
-    return (
-      <div className="flex h-11 w-full items-center justify-between">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5 pr-1">
-          <div className="flex items-center gap-1">
+  return (
+    <div className={`flex w-full items-center justify-between ${showSubline ? (compact ? 'min-h-[38px]' : 'h-11') : 'h-7'}`}>
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5 pr-1">
+        <div className="flex items-center gap-1">
+          <span
+            title={title}
+            className="text-[12px] font-medium"
+            style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
+          >
+            {title}
+          </span>
+          {blockingWeekly && (
             <span
-              title={title}
-              className="text-[12px] font-medium"
-              style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
+              className="rounded-[3px] border px-1 text-[10px] font-medium leading-[14px]"
+              style={{
+                backgroundColor: `color-mix(in srgb, var(--md-sys-color-surface-variant) ${isDark ? 50 : 80}%, transparent)`,
+                borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)',
+                color: 'var(--studio-text-muted)',
+              }}
             >
-              {title}
+              {t('accountsQuotaWeeklyExhaustedBadge')}
             </span>
-            {blockingWeekly && (
-              <span
-                className="rounded-[3px] border px-1 text-[10px] font-medium leading-[14px]"
-                style={{
-                  backgroundColor: `color-mix(in srgb, var(--md-sys-color-surface-variant) ${isDark ? 50 : 80
-                    }%, transparent)`,
-                  borderColor:
-                    'color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)',
-                  color: 'var(--studio-text-muted)',
-                }}
-              >
-                {t('accountsQuotaWeeklyExhaustedBadge')}
-              </span>
-            )}
-          </div>
+          )}
+        </div>
+        {resetSubline && (
           <span
             className="truncate text-[11px] leading-tight"
             style={{
-              color:
-                blockingWeekly
-                  ? 'var(--studio-text-muted)'
-                  : 'var(--md-sys-color-on-surface-variant)',
+              color: blockingWeekly
+                ? 'var(--studio-text-muted)'
+                : 'var(--md-sys-color-on-surface-variant)',
             }}
           >
-            {description}
-            {formattedDate && (
+            {resetSubline.description}
+            {resetSubline.formattedDate && (
               <span className="font-mono" style={{ color: 'var(--studio-text-muted)' }}>
                 {' '}
-                ({formattedDate})
+                ({resetSubline.formattedDate})
               </span>
             )}
           </span>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1.5">
-          <span
-            className="min-w-[64px] text-right font-mono text-[15.5px] font-bold tabular-nums whitespace-nowrap"
-            style={{ color: barColor }}
-          >
-            {formatQuotaPercent(pct)}%
-          </span>
-          <StudioCircularGauge percentage={pct} barColor={barColor} size={24} strokeWidth={4} />
-        </div>
+        )}
       </div>
-    );
-  };
 
-const MissingQuotaRow: React.FC<{ label: string; description: string }> = ({ label, description }) => (
-  <div className="flex h-11 w-full items-center justify-between">
+      <div className="flex shrink-0 items-center gap-1.5">
+        <span
+          className={`text-right font-mono font-bold tabular-nums whitespace-nowrap ${
+            compact ? 'min-w-[50px] text-[13.5px]' : 'min-w-[64px] text-[15.5px]'
+          }`}
+          style={{ color: barColor }}
+        >
+          {formatQuotaPercent(pct)}%
+        </span>
+        <StudioCircularGauge
+          percentage={pct}
+          barColor={barColor}
+          size={compact ? 20 : 24}
+          strokeWidth={compact ? 3.4 : 4}
+        />
+      </div>
+    </div>
+  );
+};
+
+const MissingQuotaRow: React.FC<{
+  label: string;
+  description: string;
+  isError?: boolean;
+  hideSubline?: boolean;
+  compact?: boolean;
+}> = ({ label, description, isError = false, hideSubline = false, compact = false }) => (
+  <div className={`flex w-full items-center justify-between ${hideSubline ? 'h-7' : compact ? 'min-h-[38px]' : 'h-11'}`}>
     <div className="flex min-w-0 flex-1 flex-col gap-0.5 pr-2">
-      <span className="text-[12px] font-semibold text-[var(--studio-text-tertiary)]">{label}</span>
-      <span className="text-[11px] text-[var(--studio-text-muted)]">{description}</span>
+      <span className="text-[12px] font-semibold" style={{ color: 'var(--studio-text-muted)' }}>
+        {label}
+      </span>
+      {!hideSubline && (
+        <span
+          className="truncate text-[11px]"
+          style={{
+            color: isError ? 'var(--studio-text-error)' : 'var(--studio-text-muted)',
+          }}
+        >
+          {description}
+        </span>
+      )}
     </div>
     <div className="flex shrink-0 items-center gap-1.5">
-      <span className="min-w-[64px] text-right font-mono text-[15.5px] font-bold tabular-nums whitespace-nowrap text-[var(--studio-text-muted)]">
+      <span
+        className={`text-right font-mono font-bold tabular-nums whitespace-nowrap ${
+          compact ? 'min-w-[50px] text-[13.5px]' : 'min-w-[64px] text-[15.5px]'
+        }`}
+        style={{ color: 'var(--studio-text-muted)' }}
+      >
         --%
       </span>
-      <StudioCircularGauge percentage={0} barColor="transparent" size={24} strokeWidth={4} />
+      <StudioCircularGauge percentage={0} barColor="transparent" size={compact ? 20 : 24} strokeWidth={compact ? 3.4 : 4} />
     </div>
   </div>
 );
 
-/** 环形配额矩阵区块 */
-export const RingQuotaMatrixBlock: React.FC<{
-  hasQuotaGroup: boolean;
-  fiveHour: ModelQuotaInfo | null;
-  weekly: ModelQuotaInfo | null;
-  isDark: boolean;
-  modelTab: AccountModelTab;
-  isRefreshing: boolean;
-  availability: AccountModelAvailability;
-  isForbidden: boolean;
-  isError: boolean;
-  statusLabel?: string | null;
-  headerTrailing?: React.ReactNode;
-  features?: FeatureModelCapability[];
-  onScreenClaude?: (() => void) | null;
-}> = ({
-  hasQuotaGroup,
-  fiveHour,
-  weekly,
-  isDark,
-  modelTab,
-  isRefreshing,
-  availability,
-  isForbidden,
-  isError,
-  statusLabel,
-  headerTrailing,
-  features,
-  onScreenClaude,
-}) => {
-    const { t } = useTranslation();
-    const familyLabel = modelTab === 'GEMINI' ? 'Gemini' : 'Claude';
-    const header = (
-      <div className="flex h-6 w-full items-center justify-between">
-        <div className="flex items-center gap-1.5">
-          <span
-            className="text-[14px] font-bold"
-            style={{
-              color: hasQuotaGroup
-                ? 'var(--md-sys-color-on-surface)'
-                : 'var(--studio-text-muted)',
-            }}
-          >
-            {t('accountsModelFamily', { label: familyLabel })}
-          </span>
-          <button
-            type="button"
-            onClick={(e) => {
-              if (modelTab === 'CLAUDE' && onScreenClaude) {
-                e.stopPropagation();
-                onScreenClaude();
-              }
-            }}
-            className={`inline-flex items-center ${modelTab === 'CLAUDE' && onScreenClaude
-                ? 'cursor-pointer transition-transform hover:scale-105 active:scale-95'
-                : 'cursor-default'
-              }`}
-            title={modelTab === 'CLAUDE' && onScreenClaude ? t('claudeScreeningTitle') : undefined}
-          >
-            <ModelStatusDot availability={availability} modelFamily={familyLabel} isDark={isDark} />
-          </button>
-        </div>
-        {headerTrailing && <div className="flex items-center gap-1">{headerTrailing}</div>}
-      </div>
-    );
-
-    const renderRow = (label: string, quota: ModelQuotaInfo | null, blockingWeekly?: ModelQuotaInfo | null) => {
-      if (quota) {
-        return <RingQuotaRow title={label} quota={quota} blockingWeekly={blockingWeekly} isDark={isDark} />;
-      }
-      if (hasQuotaGroup) {
-        return <MissingQuotaRow label={label} description={t('accountsNoQuotaData')} />;
-      }
-      const statusText = statusLabel || t(isForbidden ? 'accountsQuotaRestricted' : isError ? 'accountsQuotaFetchFailed' : 'accountsNoQuotaData');
-      return (
-        <MissingGroupRow
-          label={label}
-          description={isRefreshing ? t('accountsFetchingQuota') : statusText}
-          isError={isForbidden || isError}
-        />
-      );
-    };
-
-    return (
-      <div className="flex w-full flex-col gap-1.5 py-0.5">
-        {header}
-        {renderRow(t('accountsQuotaFiveHour'), fiveHour, isQuotaTrulyExhausted(weekly) ? weekly : null)}
-        {renderRow(t('accountsQuotaWeekly'), weekly)}
-        <div className="pt-0.5">
-          <FeatureCapabilityBadges
-            features={features ?? []}
-            isDark={isDark}
-            emptyLabel={t('accountsNoFeatureModels')}
-          />
-        </div>
-      </div>
-    );
-  };
-
-/** 紧凑配额横条（精简模式专用） */
+/** 条形配额行（重置时间隐藏时保持单行 16px；开启倒计时/完整时自动切换双行微结构防爆行） */
 export const CompactQuotaBar: React.FC<{
   label: string;
   quota: ModelQuotaInfo | null;
+  blockingWeekly?: ModelQuotaInfo | null;
+  resetTimeMode?: AccountCardResetTimeMode;
   activeColor?: string;
   activeStatusLabel?: string;
-}> = ({ label, quota, activeColor, activeStatusLabel }) => {
-    const { t } = useTranslation();
-    const pct = resolveQuotaPercent(quota);
-    const barColor = quota ? quotaColorVar(pct) : 'var(--studio-text-muted)';
-    const [description, formattedDate] = quota ? resetDisplayText(quota, t) : [t('accountsQuotaUnknown'), null];
-    const percentLabel = quota ? `${formatQuotaPercent(pct)}%` : '--%';
-    const tooltipText = `${label}: ${description}${formattedDate ? ` (${formattedDate})` : ''} · ${percentLabel}${activeStatusLabel ? ` · ${activeStatusLabel}` : ''}`;
+}> = ({ label, quota, blockingWeekly, resetTimeMode = 'hidden', activeColor, activeStatusLabel }) => {
+  const { t } = useTranslation();
+  const pct = resolveQuotaPercent(quota);
+  const barColor = !quota || blockingWeekly ? 'var(--studio-text-muted)' : quotaColorVar(pct);
+  const [fullDesc, fullDate] = quota ? resetDisplayText(quota, t) : [t('accountsQuotaUnknown'), null];
+  const percentLabel = quota ? `${formatQuotaPercent(pct)}%` : '--%';
+  const tooltipText = `${label}: ${fullDesc}${fullDate ? ` (${fullDate})` : ''} · ${percentLabel}${activeStatusLabel ? ` · ${activeStatusLabel}` : ''}`;
+  const resetSubline = quota ? resolveResetSubline(quota, resetTimeMode, blockingWeekly, t) : null;
 
-    return (
-      <StudioTooltip text={tooltipText} position="below">
-        <div className="flex h-4 w-full cursor-pointer items-center gap-2">
+  return (
+    <StudioTooltip text={tooltipText} position="below" className="w-full">
+      <div className="flex w-full cursor-pointer flex-col gap-0.5">
+        <div className="flex h-4 w-full items-center gap-2">
           <span
-            className={`flex w-11 shrink-0 items-center gap-1 text-[11px] ${activeColor ? 'font-semibold' : 'font-medium'
-              }`}
+            className={`flex w-11 shrink-0 items-center gap-1 text-[11px] ${activeColor ? 'font-semibold' : 'font-medium'}`}
             style={{ color: activeColor ?? 'var(--studio-text-secondary)' }}
           >
             <span className="truncate">{label}</span>
@@ -251,35 +209,254 @@ export const CompactQuotaBar: React.FC<{
             {percentLabel}
           </span>
         </div>
+        {resetSubline && (
+          <div
+            className="truncate pl-[52px] text-[11px] leading-[14px]"
+            style={{ color: 'var(--studio-text-muted)' }}
+          >
+            {resetSubline.description}
+            {resetSubline.formattedDate && (
+              <span className="font-mono"> · {resetSubline.formattedDate}</span>
+            )}
+          </div>
+        )}
+      </div>
+    </StudioTooltip>
+  );
+};
+
+/** 特性模型单行摘要微粒（悬停展示全量模型权限明细） */
+const FeatureCapabilitySummaryChip: React.FC<{
+  features: FeatureModelCapability[];
+  isDark: boolean;
+}> = ({ features, isDark }) => {
+  const { t } = useTranslation();
+  if (features.length === 0) return null;
+
+  const okCount = features.filter((f) => f.status === 'supported').length;
+  const issueCount = features.length - okCount;
+  const dotBg =
+    okCount === 0
+      ? 'var(--studio-badge-error-dot)'
+      : issueCount > 0
+        ? 'var(--studio-badge-warning-dot)'
+        : 'var(--studio-badge-success-dot)';
+  const label =
+    issueCount === 0
+      ? t('accountsFeatureSummaryAvailable', { count: okCount })
+      : okCount === 0
+        ? t('accountsFeatureSummaryUnavailable', { count: issueCount })
+        : t('accountsFeatureSummaryMixed', { ok: okCount, issue: issueCount });
+  const tooltip = features
+    .map((f) => {
+      const marker = f.status === 'supported' ? '●' : f.status === 'notice' ? '◐' : '○';
+      return `${marker} ${formatFeatureCapabilityTooltip(f)} (${formatCompactFeatureLabel(f)})`;
+    })
+    .join('\n');
+
+  return (
+    <div className="flex min-h-[22px] w-full items-center">
+      <StudioTooltip text={tooltip} position="below" maxWidth={320} className="max-w-full">
+        <span
+          className="inline-flex h-[22px] max-w-full cursor-help items-center gap-1.5 rounded-md border px-2 text-[11px] font-medium leading-none whitespace-nowrap select-none"
+          style={{
+            backgroundColor: `color-mix(in srgb, var(--md-sys-color-surface-variant) ${isDark ? 56 : 70}%, transparent)`,
+            color: 'var(--md-sys-color-on-surface)',
+            borderColor: `color-mix(in srgb, var(--md-sys-color-outline-variant) ${isDark ? 36 : 45}%, transparent)`,
+          }}
+        >
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: dotBg }} />
+          <span className="truncate">{label}</span>
+        </span>
       </StudioTooltip>
+    </div>
+  );
+};
+
+const QuotaFamilyHeader: React.FC<{
+  familyLabel: string;
+  hasQuotaGroup: boolean;
+  compact: boolean;
+  modelTab: AccountModelTab;
+  availability: AccountModelAvailability;
+  isDark: boolean;
+  onScreenClaude?: (() => void) | null;
+  headerTrailing?: React.ReactNode;
+}> = ({
+  familyLabel,
+  hasQuotaGroup,
+  compact,
+  modelTab,
+  availability,
+  isDark,
+  onScreenClaude,
+  headerTrailing,
+}) => {
+  const { t } = useTranslation();
+  const canScreen = modelTab === 'CLAUDE' && Boolean(onScreenClaude);
+  return (
+    <div className="flex h-6 w-full items-center justify-between gap-1.5">
+      <div className="flex min-w-0 items-center gap-1.5">
+        <span
+          className={compact ? 'text-[12.5px] font-bold' : 'text-[14px] font-bold'}
+          style={{
+            color: hasQuotaGroup
+              ? 'var(--md-sys-color-on-surface)'
+              : 'var(--studio-text-muted)',
+          }}
+        >
+          {t('accountsModelFamily', { label: familyLabel })}
+        </span>
+        <button
+          type="button"
+          onClick={(e) => {
+            if (canScreen) {
+              e.stopPropagation();
+              onScreenClaude?.();
+            }
+          }}
+          className={`inline-flex items-center ${
+            canScreen
+              ? 'cursor-pointer transition-transform hover:scale-105 active:scale-95'
+              : 'cursor-default'
+          }`}
+          title={canScreen ? t('claudeScreeningTitle') : undefined}
+        >
+          <ModelStatusDot availability={availability} modelFamily={familyLabel} isDark={isDark} />
+        </button>
+      </div>
+      {headerTrailing && <div className="flex shrink-0 items-center gap-1">{headerTrailing}</div>}
+    </div>
+  );
+};
+
+/** 统一配额与特性能力区块（响应环形/条形、重置时间、调度行显隐、特性模型三态） */
+export const RingQuotaMatrixBlock: React.FC<{
+  hasQuotaGroup: boolean;
+  fiveHour: ModelQuotaInfo | null;
+  weekly: ModelQuotaInfo | null;
+  isDark: boolean;
+  modelTab: AccountModelTab;
+  isRefreshing: boolean;
+  availability: AccountModelAvailability;
+  isForbidden: boolean;
+  isError: boolean;
+  statusLabel?: string | null;
+  headerTrailing?: React.ReactNode;
+  features?: FeatureModelCapability[];
+  onScreenClaude?: (() => void) | null;
+  showRuntimeRow?: boolean;
+  quotaStyle?: AccountCardQuotaStyle;
+  resetTimeMode?: AccountCardResetTimeMode;
+  featureModelsMode?: AccountCardFeatureModelsMode;
+  compact?: boolean;
+  activeColor?: string;
+  activeStatusLabel?: string;
+}> = ({
+  hasQuotaGroup,
+  fiveHour,
+  weekly,
+  isDark,
+  modelTab,
+  isRefreshing,
+  availability,
+  isForbidden,
+  isError,
+  statusLabel,
+  headerTrailing,
+  features = [],
+  onScreenClaude,
+  showRuntimeRow = true,
+  quotaStyle = 'ring',
+  resetTimeMode = 'countdown',
+  featureModelsMode = 'summary',
+  compact = false,
+  activeColor,
+  activeStatusLabel,
+}) => {
+  const { t } = useTranslation();
+  const familyLabel = modelTab === 'GEMINI' ? 'Gemini' : 'Claude';
+  const blockingWeekly = isQuotaTrulyExhausted(weekly) ? weekly : null;
+  const fallbackStatus =
+    statusLabel ||
+    t(isForbidden ? 'accountsQuotaRestricted' : isError ? 'accountsQuotaFetchFailed' : 'accountsNoQuotaData');
+
+  const renderRingRow = (label: string, quota: ModelQuotaInfo | null, blocking?: ModelQuotaInfo | null) => {
+    if (quota) {
+      return (
+        <RingQuotaRow
+          title={label}
+          quota={quota}
+          blockingWeekly={blocking}
+          resetTimeMode={resetTimeMode}
+          compact={compact}
+          isDark={isDark}
+        />
+      );
+    }
+    return (
+      <MissingQuotaRow
+        label={label}
+        description={hasQuotaGroup ? t('accountsNoQuotaData') : isRefreshing ? t('accountsFetchingQuota') : fallbackStatus}
+        isError={!hasQuotaGroup && (isForbidden || isError)}
+        hideSubline={resetTimeMode === 'hidden'}
+        compact={compact}
+      />
     );
   };
 
-const MissingGroupRow: React.FC<{ label: string; description: string; isError: boolean }> = ({ label, description, isError }) => (
-  <div className="flex h-11 w-full items-center justify-between">
-    <div className="flex min-w-0 flex-1 flex-col gap-0.5 pr-2">
-      <span className="text-[12px] font-semibold" style={{ color: 'var(--studio-text-muted)' }}>
-        {label}
-      </span>
-      <span
-        className="truncate text-[11px]"
-        style={{
-          color: isError
-            ? 'var(--studio-text-error)'
-            : 'var(--md-sys-color-on-surface-variant)',
-        }}
-      >
-        {description}
-      </span>
+  return (
+    <div className={`flex w-full flex-col ${compact ? 'gap-1.5' : 'gap-1.5 py-0.5'}`}>
+      {showRuntimeRow && (
+        <QuotaFamilyHeader
+          familyLabel={familyLabel}
+          hasQuotaGroup={hasQuotaGroup}
+          compact={compact}
+          modelTab={modelTab}
+          availability={availability}
+          isDark={isDark}
+          onScreenClaude={onScreenClaude}
+          headerTrailing={headerTrailing}
+        />
+      )}
+
+      {quotaStyle === 'bar' ? (
+        <div className="flex flex-col gap-1.5 py-0.5">
+          <CompactQuotaBar
+            label={t('accountsQuotaFiveHourShort')}
+            quota={fiveHour}
+            blockingWeekly={blockingWeekly}
+            resetTimeMode={resetTimeMode}
+            activeColor={activeStatusLabel ? activeColor : undefined}
+            activeStatusLabel={activeStatusLabel}
+          />
+          <CompactQuotaBar
+            label={t('accountsQuotaWeeklyShort')}
+            quota={weekly}
+            resetTimeMode={resetTimeMode}
+          />
+        </div>
+      ) : (
+        <>
+          {renderRingRow(t('accountsQuotaFiveHour'), fiveHour, blockingWeekly)}
+          {renderRingRow(t('accountsQuotaWeekly'), weekly)}
+        </>
+      )}
+
+      {featureModelsMode === 'summary' && features.length > 0 && (
+        <div className="pt-0.5">
+          <FeatureCapabilitySummaryChip features={features} isDark={isDark} />
+        </div>
+      )}
+      {featureModelsMode === 'all' && (
+        <div className="pt-0.5">
+          <FeatureCapabilityBadges
+            features={features}
+            isDark={isDark}
+            emptyLabel={t('accountsNoFeatureModels')}
+          />
+        </div>
+      )}
     </div>
-    <div className="flex shrink-0 items-center gap-1.5">
-      <span
-        className="min-w-[64px] text-right font-mono text-[15.5px] font-bold tabular-nums whitespace-nowrap"
-        style={{ color: 'var(--studio-text-muted)' }}
-      >
-        --%
-      </span>
-      <StudioCircularGauge percentage={0} barColor="transparent" size={24} strokeWidth={4} />
-    </div>
-  </div>
-);
+  );
+};

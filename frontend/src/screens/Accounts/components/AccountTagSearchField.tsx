@@ -90,7 +90,7 @@ export const AccountTagSearchField: React.FC<AccountTagSearchFieldProps> = ({
   tagCounts,
   totalCount,
   onManageTags,
-  width = 340,
+  width,
   height = 40,
   showTagFilter = true,
   showClearButton = false,
@@ -104,9 +104,9 @@ export const AccountTagSearchField: React.FC<AccountTagSearchFieldProps> = ({
   return (
     <div
       className={`relative flex items-center gap-2 rounded-md border pl-3 pr-1 transition-colors ${disabled ? 'opacity-60' : ''
-        } ${className}`}
+        } ${width === undefined ? 'w-full min-w-[180px] max-w-[340px]' : ''} ${className}`}
       style={{
-        width,
+        ...(width !== undefined ? { width } : {}),
         height,
         borderColor:
           'color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent)',

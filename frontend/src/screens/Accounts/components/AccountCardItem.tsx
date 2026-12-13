@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import type { AccountInfo, AccountQuotaSnapshot, ModelQuotaInfo } from '../../../types';
 import type { QuotaRefreshState, EgressRegionResult } from '../../../types/ipc';
 import type { I18nDictionary } from '../../../i18n';
+import type { AccountCardViewConfig } from '../../../domain/quota/cardViewConfig';
 import { AccountCard } from './AccountCard';
 import type { AccountRuntimeSession } from '../../../domain/quota/accountActivity';
 import {
@@ -59,7 +60,7 @@ interface AccountCardItemProps {
   isDebugMode: boolean;
   modelTab: AccountModelTab;
   isDark: boolean;
-  isCompactMode: boolean;
+  cardViewConfig: AccountCardViewConfig;
   proxyEgress: EgressRegionResult | null;
   hasNavigateToSession: boolean;
   handlers: AccountCardHandlers;
@@ -105,7 +106,7 @@ function useAccountCardState(props: AccountCardItemProps) {
 }
 
 export const AccountCardItem = React.memo<AccountCardItemProps>((props) => {
-  const { acc, snap, isDark, isCompactMode, hasNavigateToSession, isDebugMode, handlers, s } = props;
+  const { acc, snap, isDark, cardViewConfig, hasNavigateToSession, isDebugMode, handlers, s } = props;
   const cardUiModel = useMemo(() => toUiModel(acc), [acc]);
   const anomaly = useMemo(
     () => resolveAccountAnomaly(cardUiModel, snap, s),
@@ -128,7 +129,7 @@ export const AccountCardItem = React.memo<AccountCardItemProps>((props) => {
         anomaly={anomaly}
         onOpenAnomaly={onOpenAnomaly}
         isDark={isDark}
-        isCompact={isCompactMode}
+        viewConfig={cardViewConfig}
       />
     </div>
   );

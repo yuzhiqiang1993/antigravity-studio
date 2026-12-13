@@ -74,8 +74,10 @@ export function useAccountsView() {
   const setSortDirection = useAccountViewStore((s) => s.setSortDirection);
   const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
   const togglePrivacyMode = usePrivacyStore((state) => state.togglePrivacyMode);
-  const isCompactMode = useAccountViewStore((state) => state.isCompactMode);
-  const toggleCompactMode = useAccountViewStore((state) => state.toggleCompactMode);
+  const cardViewConfig = useAccountViewStore((state) => state.cardViewConfig);
+  const updateCardViewConfig = useAccountViewStore((state) => state.updateCardViewConfig);
+  const resetCardViewConfig = useAccountViewStore((state) => state.resetCardViewConfig);
+  const isCompactMode = cardViewConfig.density === 'compact';
 
   // 2. 刷新进度与自动刷新配置
   const refreshingAccountIds = useAccountStore((state) => state.refreshingAccountIds);
@@ -87,8 +89,9 @@ export function useAccountsView() {
     isDebugMode, isDark, t, accounts, suppressedHostSyncEmails, quotaAutoRefreshEnabled,
     quotaActiveIntervalSeconds, quotaBackgroundIntervalSeconds, quotas, modelTab, language, customTags,
     setModelTab, searchQuery, selectedTag, tierFilter, setTierFilter, sortMode, setSortMode,
-    sortDirection, setSortDirection, isCompactMode, isPrivacyMode, availabilityNowSeconds, s,
-    setSearchQuery, isRefreshingAll, togglePrivacyMode, toggleCompactMode, setSelectedTag,
+    sortDirection, setSortDirection, cardViewConfig, updateCardViewConfig, resetCardViewConfig,
+    isCompactMode, isPrivacyMode, availabilityNowSeconds, s,
+    setSearchQuery, isRefreshingAll, togglePrivacyMode, setSelectedTag,
     quotaRefreshStates, refreshingAccountIds, checkingAvailabilityAccountIds, quotaRefreshFailures
   };
 }
