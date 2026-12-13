@@ -32,7 +32,8 @@ func (r *UsageRepository) aggregateUsageStatsLocked(start, end int64, loc *time.
 func emptyUsageStats(rate float64, revision string) *model.UsageStats {
 	return &model.UsageStats{CnyRate: rate, PricingRevision: revision,
 		DailyBuckets: []model.DailyUsageBucket{}, ModelBuckets: []model.UsageModelBucket{},
-		SourceBuckets: []model.UsageSourceBucket{}, AvailableModels: []model.UsageModelFilterOption{}}
+		SourceBuckets: []model.UsageSourceBucket{}, SessionBuckets: []model.UsageSessionBucket{},
+		ProjectBuckets: []model.UsageProjectBucket{}, AvailableModels: []model.UsageModelFilterOption{}}
 }
 
 type cachedPricingLookup struct {
@@ -144,7 +145,7 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 	sources := map[string]*model.UsageSourceBucket{}
 	candidates := map[string]*model.UsageModelFilterOption{}
 	days := map[usageTimeBucketKey]*model.DailyUsageBucket{}
-	conversations := map[usageConvKey]bool{}
+	sessions := map[usageConvKey]*usageSessionAgg{}
 	var reportedCacheRead int64
 	lookupPriceKeys := usagePriceLookup(pricing)
 	lookupOverrideKeys := usageOverrideLookup(pricing)
@@ -195,13 +196,14 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 		addUsageTotals(stats, entry, estimate, uncertain, costUncertain, unpriced)
 		addUsageCacheCoverage(stats, &reportedCacheRead, entry)
 		if key, ok := entry.convKey(); ok {
-			conversations[key] = true
+			addUsageSession(sessions, key, entry, estimate, costUncertain, unpriced)
 		}
 		addUsageModel(models, entry, estimate, uncertain, costUncertain, unpriced)
 		addUsageSource(sources, entry, estimate)
 		addUsageTime(days, calendar.key(time.UnixMilli(entry.EpochMillis).In(loc)), entry, estimate)
 	}
-	stats.TotalConversations = int64(len(conversations))
+	stats.TotalConversations = int64(len(sessions))
+	stats.SessionBuckets = finalizeUsageSessions(sessions)
 	stats.CostLowerBound = stats.CostLowerBound || stats.ExcludedCalls > 0
 	finalizeUsageCacheCoverage(stats, reportedCacheRead)
 	for _, mb := range models {
@@ -229,6 +231,9 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 		return compareUsageTokensDescID(a.TotalTokens, a.ID, b.TotalTokens, b.ID)
 	})
 	slices.SortFunc(stats.SourceBuckets, func(a, b model.UsageSourceBucket) int {
+		return compareUsageTokensDescID(a.TotalTokens, a.ID, b.TotalTokens, b.ID)
+	})
+	slices.SortFunc(stats.SessionBuckets, func(a, b model.UsageSessionBucket) int {
 		return compareUsageTokensDescID(a.TotalTokens, a.ID, b.TotalTokens, b.ID)
 	})
 	slices.SortFunc(stats.AvailableModels, func(a, b model.UsageModelFilterOption) int {

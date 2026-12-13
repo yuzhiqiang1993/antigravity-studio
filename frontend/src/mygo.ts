@@ -1937,6 +1937,54 @@ export interface UsageModelFilterOption {
   total_tokens: number;
 }
 
+/** UsageProjectBucket 单项目（工作区目录）聚合桶。 */
+export interface UsageProjectBucket {
+  id: string;
+  name: string;
+  workspace_path?: string;
+  session_count: number;
+  last_active_ms: number;
+  total_tokens: number;
+  input: number;
+  output: number;
+  cache_read: number;
+  cache_write: number;
+  reasoning: number;
+  unattributed: number;
+  calls: number;
+  cost_usd: number;
+  savings_usd: number;
+  pricing_matched: boolean;
+  cost_lower_bound: boolean;
+  unpriced_calls: number;
+}
+
+/** UsageSessionBucket 单会话聚合桶。 */
+export interface UsageSessionBucket {
+  id: string;
+  title: string;
+  source: string;
+  workspace_path?: string;
+  workspace_name?: string;
+  primary_model_id?: string;
+  primary_model_name?: string;
+  model_count: number;
+  last_active_ms: number;
+  total_tokens: number;
+  input: number;
+  output: number;
+  cache_read: number;
+  cache_write: number;
+  reasoning: number;
+  unattributed: number;
+  calls: number;
+  cost_usd: number;
+  savings_usd: number;
+  pricing_matched: boolean;
+  cost_lower_bound: boolean;
+  unpriced_calls: number;
+}
+
 /** UsageSourceBucket 单来源客户端聚合桶。 */
 export interface UsageSourceBucket {
   id: string;
@@ -1982,6 +2030,10 @@ export interface UsageStats {
   model_buckets: UsageModelBucket[];
   /** SourceBuckets 按来源客户端的聚合明细。 */
   source_buckets: UsageSourceBucket[];
+  /** SessionBuckets 按会话的聚合明细（经服务层回填标题与项目归属并按展示上限收敛）。 */
+  session_buckets?: UsageSessionBucket[];
+  /** ProjectBuckets 按项目（工作区目录）的聚合明细。 */
+  project_buckets?: UsageProjectBucket[];
 }
 
 export interface WindowState {

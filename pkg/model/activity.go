@@ -316,6 +316,10 @@ type UsageStats struct {
 	ModelBuckets []UsageModelBucket `json:"model_buckets"`
 	// SourceBuckets 按来源客户端的聚合明细。
 	SourceBuckets []UsageSourceBucket `json:"source_buckets"`
+	// SessionBuckets 按会话的聚合明细（经服务层回填标题与项目归属并按展示上限收敛）。
+	SessionBuckets []UsageSessionBucket `json:"session_buckets,omitempty"`
+	// ProjectBuckets 按项目（工作区目录）的聚合明细。
+	ProjectBuckets []UsageProjectBucket `json:"project_buckets,omitempty"`
 }
 
 // UsageModelBucket 单模型聚合桶。
@@ -376,6 +380,54 @@ type UsageSourceBucket struct {
 	TotalTokens int64   `json:"total_tokens"`
 	Calls       int64   `json:"calls"`
 	CostUsd     float64 `json:"cost_usd"`
+}
+
+// UsageSessionBucket 单会话聚合桶。
+type UsageSessionBucket struct {
+	ID               string  `json:"id"`
+	Title            string  `json:"title"`
+	Source           string  `json:"source"`
+	WorkspacePath    string  `json:"workspace_path,omitempty"`
+	WorkspaceName    string  `json:"workspace_name,omitempty"`
+	PrimaryModelID   string  `json:"primary_model_id,omitempty"`
+	PrimaryModelName string  `json:"primary_model_name,omitempty"`
+	ModelCount       int     `json:"model_count"`
+	LastActiveMs     int64   `json:"last_active_ms"`
+	TotalTokens      int64   `json:"total_tokens"`
+	Input            int64   `json:"input"`
+	Output           int64   `json:"output"`
+	CacheRead        int64   `json:"cache_read"`
+	CacheWrite       int64   `json:"cache_write"`
+	Reasoning        int64   `json:"reasoning"`
+	Unattributed     int64   `json:"unattributed"`
+	Calls            int64   `json:"calls"`
+	CostUsd          float64 `json:"cost_usd"`
+	SavingsUsd       float64 `json:"savings_usd"`
+	PricingMatched   bool    `json:"pricing_matched"`
+	CostLowerBound   bool    `json:"cost_lower_bound"`
+	UnpricedCalls    int64   `json:"unpriced_calls"`
+}
+
+// UsageProjectBucket 单项目（工作区目录）聚合桶。
+type UsageProjectBucket struct {
+	ID             string  `json:"id"`
+	Name           string  `json:"name"`
+	WorkspacePath  string  `json:"workspace_path,omitempty"`
+	SessionCount   int64   `json:"session_count"`
+	LastActiveMs   int64   `json:"last_active_ms"`
+	TotalTokens    int64   `json:"total_tokens"`
+	Input          int64   `json:"input"`
+	Output         int64   `json:"output"`
+	CacheRead      int64   `json:"cache_read"`
+	CacheWrite     int64   `json:"cache_write"`
+	Reasoning      int64   `json:"reasoning"`
+	Unattributed   int64   `json:"unattributed"`
+	Calls          int64   `json:"calls"`
+	CostUsd        float64 `json:"cost_usd"`
+	SavingsUsd     float64 `json:"savings_usd"`
+	PricingMatched bool    `json:"pricing_matched"`
+	CostLowerBound bool    `json:"cost_lower_bound"`
+	UnpricedCalls  int64   `json:"unpriced_calls"`
 }
 
 // UsageFilter 用量统计的筛选条件。

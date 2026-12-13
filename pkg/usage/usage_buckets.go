@@ -121,3 +121,81 @@ func addUsageTime(days map[usageTimeBucketKey]*model.DailyUsageBucket, tKey usag
 	db.UnattributedTokens += entry.Unattributed
 	db.CostUsd += estimate.CostUSD
 }
+
+type usageSessionAgg struct {
+	bucket      model.UsageSessionBucket
+	modelTokens map[string]int64
+	modelNames  map[string]string
+}
+
+func addUsageSession(
+	sessions map[usageConvKey]*usageSessionAgg,
+	key usageConvKey,
+	entry ParsedEntry,
+	estimate store.PricingEstimate,
+	costUncertain, unpriced bool,
+) {
+	agg := sessions[key]
+	if agg == nil {
+		agg = &usageSessionAgg{
+			bucket: model.UsageSessionBucket{
+				ID:     entry.ConversationID,
+				Source: normalizeSource(entry.AppSource),
+			},
+			modelTokens: make(map[string]int64, 2),
+			modelNames:  make(map[string]string, 2),
+		}
+		sessions[key] = agg
+	}
+	b := &agg.bucket
+	if b.Title == "" && entry.conversationTitle != "" {
+		b.Title = entry.conversationTitle
+	}
+	if entry.EpochMillis > b.LastActiveMs {
+		b.LastActiveMs = entry.EpochMillis
+	}
+	b.Calls++
+	b.TotalTokens += entry.TotalTokens
+	b.Input += entry.Input
+	b.Output += entry.Output
+	b.CacheRead += entry.CacheRead
+	b.CacheWrite += entry.CacheWrite
+	b.Reasoning += entry.Reasoning
+	b.Unattributed += entry.Unattributed
+	b.CostUsd += estimate.CostUSD
+	b.SavingsUsd += estimate.SavingsUSD
+	b.PricingMatched = b.PricingMatched || estimate.Matched
+	b.CostLowerBound = b.CostLowerBound || unpriced || costUncertain
+	if unpriced {
+		b.UnpricedCalls++
+	}
+	if entry.ModelID != "" {
+		agg.modelTokens[entry.ModelID] += entry.TotalTokens
+		if agg.modelNames[entry.ModelID] == "" {
+			agg.modelNames[entry.ModelID] = entry.DisplayName
+		}
+	}
+}
+
+func finalizeUsageSessions(sessions map[usageConvKey]*usageSessionAgg) []model.UsageSessionBucket {
+	out := make([]model.UsageSessionBucket, 0, len(sessions))
+	for _, agg := range sessions {
+		b := agg.bucket
+		if b.TotalTokens <= 0 && b.Calls <= 0 {
+			continue
+		}
+		b.ModelCount = len(agg.modelTokens)
+		var bestID string
+		var bestTokens int64 = -1
+		for modelID, tokens := range agg.modelTokens {
+			if tokens > bestTokens || (tokens == bestTokens && modelID < bestID) {
+				bestID = modelID
+				bestTokens = tokens
+			}
+		}
+		b.PrimaryModelID = bestID
+		b.PrimaryModelName = agg.modelNames[bestID]
+		out = append(out, b)
+	}
+	return out
+}

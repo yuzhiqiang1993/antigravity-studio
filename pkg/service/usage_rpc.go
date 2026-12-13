@@ -101,7 +101,12 @@ func queryUsageStats(s *StudioService, timeRange string, customRange *model.Cust
 		}
 		defer repo.Close()
 	}
-	return repo.QueryUsageStatsWithPricing(timeRange, customRange, filters, pricing, force)
+	stats, err := repo.QueryUsageStatsWithPricing(timeRange, customRange, filters, pricing, force)
+	if err != nil {
+		return nil, err
+	}
+	enrichUsageSessionAndProjectBuckets(s, stats)
+	return stats, nil
 }
 
 func pricingSnapshot(s *StudioService) (*store.PricingCatalog, error) {
