@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { StudioCheckbox } from '../../../components/ui/StudioCheckbox';
 import { useTranslation } from '../../../i18n';
+import type { ModelContextProfile } from '../../../domain/model/contextWindow';
 import type { SessionSummary } from '../../../domain/session/types';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
 import { SessionIdentity, SessionTitle } from './SessionCardIdentity';
@@ -10,6 +11,7 @@ import { SessionSubagentTreePanel } from './SessionSubagentTreePanel';
 
 export interface CompactSessionCardProps {
   session: SessionSummary;
+  contextProfile?: ModelContextProfile;
   isActive?: boolean;
   activeActionLabel?: string;
   isSelectionMode?: boolean;
@@ -33,6 +35,7 @@ export interface CompactSessionCardProps {
  */
 const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
   session,
+  contextProfile,
   isActive = false,
   activeActionLabel,
   isSelectionMode = false,
@@ -127,7 +130,7 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
             />
 
             {/* 右侧：定宽 3 列纵向对齐遥测轨道（对称左右留白，总宽 302px） */}
-            <SessionCardTelemetry session={session} isZh={isZh} />
+            <SessionCardTelemetry session={session} contextProfile={contextProfile} isZh={isZh} />
           </div>
         </div>
       </div>

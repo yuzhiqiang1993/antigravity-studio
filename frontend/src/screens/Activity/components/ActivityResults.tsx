@@ -1,5 +1,4 @@
 import { useEffect, useCallback, useMemo, useRef } from 'react';
-import { useShallow } from 'zustand/react/shallow';
 import { buildStreamRowFromActivityLog, buildStreamRowFromTickerDispatch } from '../../../components/activity/ActivityStreamRow';
 import { ActivityClusterList } from '../../../components/activity/ActivityClusterList';
 import { ActivityEmptyState, ActivityLoadErrorBanner } from './ActivitySummaryStrip';
@@ -8,8 +7,7 @@ import { useReducedMotion } from '../../../hooks/useReducedMotion';
 import { useSmoothListMotion } from '../../../hooks/useSmoothListMotion';
 import { useActivitySessionMaps } from '../../../hooks/useActivitySessionMaps';
 import { useTranslation } from '../../../i18n';
-import { useConfigStore } from '../../../stores/useConfigStore';
-import { useModelStore } from '../../../stores/useModelStore';
+import { useModelContextSources } from '../../../hooks/useModelContextSources';
 import { useInFlightSessionStore } from '../../../stores/useInFlightSessionStore';
 import { useActivityViewStore } from '../../../stores/useActivityViewStore';
 import { type ActivityLogsQuery } from '../hooks/useActivityLogsQuery';
@@ -34,17 +32,7 @@ function isPendingActivityLog(log: ActivityLog): boolean {
 function useStreamEntries({ data: { logs, timeRange }, selectedLogId, setSelectedLog, isPrivacyMode }: ResultsProps) {
   const { s, language } = useTranslation();
   const en = language === 'en-US';
-  const modelConfig = useConfigStore(
-    useShallow((state) =>
-      state.config
-        ? {
-            model_route_variants: state.config.model_route_variants,
-            provider_model_bindings: state.config.provider_model_bindings,
-          }
-        : null
-    )
-  );
-  const officialCatalog = useModelStore((state) => state.officialCatalog);
+  const { modelConfig, officialCatalog } = useModelContextSources();
   const { sessionTitleMap, sessionWorkspaceMap } = useActivitySessionMaps(logs);
   const streamLabels = useMemo(() => buildActivityStreamLabels(s), [s]);
   const hasPendingLog = useMemo(() => logs.some(isPendingActivityLog), [logs]);
