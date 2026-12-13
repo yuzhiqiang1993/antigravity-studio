@@ -44,8 +44,10 @@ function useActivityPreferences(t: TranslationContext['t']) {
   return { autoScroll, retentionDays, handleToggleAutoScroll };
 }
 
-function useLogSelection({ logs, changeTimeRange: rawChangeTimeRange, resetAfterClear }: ActivityLogsQuery) {
-  const { t } = useTranslation();
+function useLogSelection(
+  { logs, changeTimeRange: rawChangeTimeRange, resetAfterClear }: ActivityLogsQuery,
+  t: TranslationContext['t'],
+) {
   const [selectedLog, setSelectedLog] = useState<ActivityLog | null>(null);
   const changeTimeRange = useCallback(
     (next: string, custom: CustomDateRange | null = null) => {
@@ -56,18 +58,18 @@ function useLogSelection({ logs, changeTimeRange: rawChangeTimeRange, resetAfter
 
   const handleClearLogs = () => {
     notify.confirm({
-      title: t('activityClearConfirmTitle') || '清空日志记录',
+      title: t('activityClearConfirmTitle'),
       message: t('activityClearAllConfirmMessage'),
-      confirmLabel: t('commonClear') || '确认清空',
+      confirmLabel: t('commonClear'),
       isDestructive: true,
       onConfirm: async () => {
         try {
           await StudioApi.clearLogs();
-          notify.success(t('activityClearSuccess') || '调用日志已清空');
+          notify.success(t('activityClearSuccess'));
           setSelectedLog(null);
           resetAfterClear();
         } catch (err) {
-          notify.error(readErrorMessage(err) || '清空日志失败');
+          notify.error(readErrorMessage(err) || t('activityClearFailed'));
         }
       },
     });
@@ -98,7 +100,7 @@ export const ActivityScreen: React.FC<ActivityScreenProps> = ({ onOpenNetworkSet
     timeRange,
   } = data;
   const { t, s } = useTranslation();
-  const { selectedLog, setSelectedLog, changeTimeRange, handleClearLogs } = useLogSelection(data);
+  const { selectedLog, setSelectedLog, changeTimeRange, handleClearLogs } = useLogSelection(data, t);
   const { autoScroll, retentionDays, handleToggleAutoScroll } = useActivityPreferences(t);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showFilterDialog, setShowFilterDialog] = useState(false);

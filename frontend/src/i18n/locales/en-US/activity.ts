@@ -67,6 +67,7 @@ export const EN_ACTIVITY = {
   activityClearLogsButton: "Clear Logs",
   activityClearLogsEmptyHint: "No logs to clear",
   activityClearAllConfirmMessage: "This will delete all activity logs and payloads, including records outside the selected time range and filters. This cannot be undone.",
+  activityClearFailed: "Failed to clear logs",
   activityTimeRangeLabel: "Log time range",
   activityTimeAll: "All Time",
   activityTimeNow: "Now",

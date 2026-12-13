@@ -38,15 +38,8 @@ export const ActivityViewMenuButton: React.FC<ActivityViewMenuButtonProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
 
-  const viewLabel = s.activityViewLabel || (en ? 'View' : '视图');
-  const densityLabel =
-    density === 'compact'
-      ? (s.activityDensityCompact || (en ? 'Compact' : '精简'))
-      : (s.activityDensityDetailed || (en ? 'Detailed' : '完整'));
-  const modeLabel =
-    listMode === 'cluster'
-      ? (s.activityModeCluster || (en ? 'Sessions' : '按会话'))
-      : (s.activityModeTimeline || (en ? 'Timeline' : '时间流水'));
+  const densityLabel = density === 'compact' ? s.activityDensityCompact : s.activityDensityDetailed;
+  const modeLabel = listMode === 'cluster' ? s.activityModeCluster : s.activityModeTimeline;
 
   return (
     <div className="relative inline-flex shrink-0">
@@ -63,7 +56,7 @@ export const ActivityViewMenuButton: React.FC<ActivityViewMenuButtonProps> = ({
       >
         <SlidersHorizontal size={13} className="shrink-0" />
         <span>
-          {viewLabel}
+          {s.activityViewLabel}
           {en ? ': ' : '：'}
           <strong className="font-semibold text-[var(--studio-text-primary)]">
             {densityLabel} · {modeLabel}
@@ -81,33 +74,29 @@ export const ActivityViewMenuButton: React.FC<ActivityViewMenuButtonProps> = ({
         align={align}
         minWidth={208}
       >
-        <StudioMenuSectionLabel
-          text={s.activityViewDensityLabel || (en ? 'Density' : '展示密度')}
-        />
+        <StudioMenuSectionLabel text={s.activityViewDensityLabel} />
         <StudioDropdownMenuItem
-          text={s.activityDensityCompact || (en ? 'Compact' : '精简')}
+          text={s.activityDensityCompact}
           isSelected={density === 'compact'}
           showCheckSlot
           onClick={() => onDensityChange('compact')}
         />
         <StudioDropdownMenuItem
-          text={s.activityDensityDetailed || (en ? 'Detailed' : '完整')}
+          text={s.activityDensityDetailed}
           isSelected={density === 'detailed'}
           showCheckSlot
           onClick={() => onDensityChange('detailed')}
         />
         <StudioMenuDivider />
-        <StudioMenuSectionLabel
-          text={s.activityViewModeLabel || (en ? 'Layout' : '列表组织')}
-        />
+        <StudioMenuSectionLabel text={s.activityViewModeLabel} />
         <StudioDropdownMenuItem
-          text={s.activityModeCluster || (en ? 'Sessions' : '按会话')}
+          text={s.activityModeCluster}
           isSelected={listMode === 'cluster'}
           showCheckSlot
           onClick={() => onListModeChange('cluster')}
         />
         <StudioDropdownMenuItem
-          text={s.activityModeTimeline || (en ? 'Timeline' : '时间流水')}
+          text={s.activityModeTimeline}
           isSelected={listMode === 'timeline'}
           showCheckSlot
           onClick={() => onListModeChange('timeline')}
