@@ -32,3 +32,8 @@ export function resolveGatewayPort(
   }
   return DEFAULT_GATEWAY_PORT;
 }
+
+/** 构造本地回环网关 Origin（唯一格式化入口）。 */
+export function formatGatewayOrigin(port: number = DEFAULT_GATEWAY_PORT): string {
+  return `http://127.0.0.1:${isValidGatewayPort(port) ? port : DEFAULT_GATEWAY_PORT}`;
+}

@@ -425,7 +425,7 @@ function AboutVersionDetails({
               type="button"
               onClick={async () => {
                 await StudioApi.clearIgnoredVersion();
-                notify.info('已取消忽略，正在重新检查…');
+                notify.info(s.settingsClearIgnoredVersionNotice);
                 void checkForUpdates(true);
               }}
               className="rounded-full px-2 py-0.5 text-[11px] leading-none transition-opacity hover:opacity-80 cursor-pointer"
@@ -434,7 +434,7 @@ function AboutVersionDetails({
                 color: 'var(--md-sys-color-on-surface-variant)',
               }}
             >
-              {`已忽略 v${config.ignored_version}`}
+              {s.settingsIgnoredVersionBadge.replace('$version', config.ignored_version)}
             </button>
           )
         ) : (

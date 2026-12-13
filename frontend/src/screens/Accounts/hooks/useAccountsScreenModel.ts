@@ -177,13 +177,18 @@ export function useAccountList(
   };
 }
 
+const NOOP = () => {};
+
 export function useAccountCommands(
-  { onRefresh = () => { } }: AccountsScreenProps,
+  { onRefresh = NOOP }: AccountsScreenProps,
   { accounts, isPrivacyMode }: ReturnType<typeof useAccountsView>,
   { exportMode }: { exportMode: 'copy' | 'file' | null },
   { resolvedHostEmails }: ReturnType<typeof useScreenRelay>
 ) {
-  const exportAccountCount = accounts.filter((account) => account.has_refresh_token === true).length;
+  const exportAccountCount = useMemo(
+    () => accounts.filter((account) => account.has_refresh_token === true).length,
+    [accounts],
+  );
   const {
     handleRefreshAllQuotas,
     handleRefreshSingleAccount,

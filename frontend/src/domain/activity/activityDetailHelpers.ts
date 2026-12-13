@@ -4,7 +4,7 @@ import type { ModelContextConfigSlice } from '../model/contextWindow';
 import { canonicalAccountPoolStrategy } from '../quota/accountPoolStrategy';
 import type { OfficialCatalogSnapshot } from '../../types/ipc';
 import type { StatusBadgeVariant } from '../../components/ui/StatusBadge';
-import { DEFAULT_GATEWAY_PORT } from '../../utils/gatewayPort';
+import { DEFAULT_GATEWAY_PORT, formatGatewayOrigin } from '../../utils/gatewayPort';
 import { parseContextBreakdownFromMetadata, recordedContextProfile, resolveContextUsage } from '../model/contextBreakdown';
 import { resolveModelContextProfile } from '../model/contextWindow';
 import { parseModelIdentity, resolveLogModelIdentity } from '../topology/types';
@@ -71,8 +71,8 @@ export function shellQuote(value: string): string {
  * 组装可离线复现的 cURL 命令：
  * 本地代理地址 + 原始方法与路径 + 脱敏后的请求头 + 请求体。
  */
-export function buildCurlCommand(log: ActivityLog, payload: ActivityPayload | null): string {
-  const url = `http://127.0.0.1:${DEFAULT_GATEWAY_PORT}${log.path || ''}`;
+export function buildCurlCommand(log: ActivityLog, payload: ActivityPayload | null, en = false): string {
+  const url = `${formatGatewayOrigin(DEFAULT_GATEWAY_PORT)}${log.path || ''}`;
   const parts: string[] = [`curl -X ${log.method || 'POST'} ${shellQuote(url)}`];
   parts.push(`-H ${shellQuote('Content-Type: application/json')}`);
 
@@ -92,7 +92,11 @@ export function buildCurlCommand(log: ActivityLog, payload: ActivityPayload | nu
   const body = payload?.request_body;
   if (body && body.trim() !== '') {
     if (body.length > MAX_INLINE_BODY_CHARS) {
-      parts.push(`# 请求体过长（${body.length} 字符），已省略；可用 --data @file.json 从文件注入`);
+      parts.push(
+        en
+          ? `# Request body too large (${body.length} chars), omitted; pass --data @file.json to load from file`
+          : `# 请求体过长（${body.length} 字符），已省略；可用 --data @file.json 从文件注入`,
+      );
       parts.push(`--data @-`);
     } else {
       parts.push(`--data-raw ${shellQuote(body)}`);

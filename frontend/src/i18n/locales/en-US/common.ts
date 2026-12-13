@@ -25,6 +25,7 @@ export const EN_COMMON = {
   commonClear: "Clear",
   commonNotSet: "Not Set",
   commonUnknown: "Unknown",
+  commonAll: "All",
   activityClearConfirmTitle: "Clear Activity Logs",
   activityEmpty: "No activity recorded",
   activityEmptyDesc: "When Antigravity routes requests through the proxy, detailed logs will appear here in real-time",
