@@ -8,6 +8,15 @@ import (
 )
 
 func (p *Probe) Deep(ctx context.Context, beforeTransfer func() bool) (Stats, string) {
+	return p.deepWithProgress(ctx, beforeTransfer, nil, nil)
+}
+
+func (p *Probe) deepWithProgress(
+	ctx context.Context,
+	beforeTransfer func() bool,
+	withTransferLock func(func()),
+	onStep func(step string, current, total int, latencyMs int64),
+) (Stats, string) {
 	var stats Stats
 	var elapsed int64
 	for i := range probeRounds {
@@ -16,6 +25,9 @@ func (p *Probe) Deep(ctx context.Context, beforeTransfer func() bool) (Stats, st
 		}
 		if i%3 == 0 {
 			p.closeIdle()
+		}
+		if onStep != nil {
+			onStep("requests", i+1, probeRounds, stats.WorstMS)
 		}
 		ms, failure := p.reachOne(ctx, reachURLs[0])
 		if ms > stats.WorstMS {
@@ -26,22 +38,43 @@ func (p *Probe) Deep(ctx context.Context, beforeTransfer func() bool) (Stats, st
 		}
 		stats.Success++
 		elapsed += ms
+		if onStep != nil {
+			onStep("requests", stats.Success, probeRounds, ms)
+		}
 	}
 	stats.MeanMS = elapsed / int64(stats.Success)
-	for range transferRounds {
-		if beforeTransfer != nil && !beforeTransfer() {
-			return stats, "busy"
-		}
-		bps, failure := p.transfer(ctx)
-		if failure != "" {
-			return stats, failure
-		}
-		stats.Transfers++
-		if stats.BytesPerSec == 0 || bps < stats.BytesPerSec {
-			stats.BytesPerSec = bps
+	var transferFailure string
+	runTransfers := func() {
+		for i := range transferRounds {
+			if ctx.Err() != nil {
+				transferFailure = "unstable"
+				return
+			}
+			if beforeTransfer != nil && !beforeTransfer() {
+				transferFailure = "busy"
+				return
+			}
+			if onStep != nil {
+				onStep("transfer", i+1, transferRounds, 0)
+			}
+			bps, failure := p.transfer(ctx)
+			if failure != "" {
+				transferFailure = failure
+				return
+			}
+			stats.Transfers++
+			if stats.BytesPerSec == 0 || bps < stats.BytesPerSec {
+				stats.BytesPerSec = bps
+			}
 		}
 	}
-	return stats, ""
+	// 并发复测时只对下载测速阶段加锁错峰，避免多节点同时下载互相抢占带宽。
+	if withTransferLock != nil {
+		withTransferLock(runTransfers)
+	} else {
+		runTransfers()
+	}
+	return stats, transferFailure
 }
 
 // transfer consumes the entire body with a one-byte overrun bound. HTTP 200 alone never passes.

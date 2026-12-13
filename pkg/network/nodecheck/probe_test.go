@@ -180,7 +180,7 @@ func TestProbeDeepAndExitPrivacy(t *testing.T) {
 		}
 	})
 	stats, failure := p.Deep(context.Background(), func() bool { return true })
-	if failure != "" || stats.Success != 10 || stats.Transfers != 2 || stats.BytesPerSec <= 0 || transfers != 2 {
+	if failure != "" || stats.Success != probeRounds || stats.Transfers != transferRounds || stats.BytesPerSec <= 0 || transfers != transferRounds {
 		t.Fatalf("stats %+v, failure %s", stats, failure)
 	}
 	key := []byte("0123456789abcdef0123456789abcdef")
@@ -231,7 +231,7 @@ func TestProbeRuntimeEndpointIsTheOnlyRequirement(t *testing.T) {
 		t.Fatal("legacy endpoint vetoed the runtime route", failure)
 	}
 	stats, failure := p.Deep(t.Context(), nil)
-	if failure != "" || stats.Success != 10 || calls[reachURLs[0]] != 11 || calls[reachURLs[1]] != 1 {
+	if failure != "" || stats.Success != probeRounds || calls[reachURLs[0]] != probeRounds+1 || calls[reachURLs[1]] != 1 {
 		t.Fatalf("wrong endpoint requirements: %+v %s %+v", stats, failure, calls)
 	}
 	p = fakeProbe(func(r *http.Request) (*http.Response, error) {

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
 func TestNodeCheckCancellationAndIsolation(t *testing.T) {
@@ -59,4 +60,36 @@ func TestNodeCheckCancellationAndIsolation(t *testing.T) {
 		time.Sleep(time.Millisecond * 10)
 	}
 	t.Fatal("probe did not stop promptly")
+}
+
+func TestNodeCheckSnapshotPersistsCompletedResultsAcrossRestart(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	first := &StudioService{paths: paths}
+	first.lifecycle.beginStart()
+	defer CloseStudioService(first)
+
+	first.nodeChecks.snapshot = model.NodeCheckSnapshot{RunID: 2, Revision: 1, Stage: "deep"}
+	first.reportNodeCheck(model.NodeCheckSnapshot{
+		Total:     2,
+		Completed: 2,
+		Qualified: 1,
+		Results: []model.NodeCheckResult{
+			{Provider: "AirportA", Name: "US-01", Protocol: "trojan", Region: "US", Status: "passed", Rank: 1, WorstMS: 180, Success: 10, Transfers: 2},
+			{Provider: "AirportA", Name: "HK-01", Protocol: "trojan", Region: "HK", Status: "unsupported"},
+		},
+	}, true)
+
+	restarted := &StudioService{paths: paths}
+	restored := restarted.GetNodeCheckSnapshot()
+	if restored.Stage != "completed" || restored.CheckedAt <= 0 || len(restored.Results) != 2 || restored.Results[0].Name != "US-01" {
+		t.Fatalf("unexpected restored snapshot: %+v", restored)
+	}
+
+	// 后续任务取消或失败不得覆盖磁盘中最近一次完整体检报告。
+	restarted.nodeChecks.snapshot = model.NodeCheckSnapshot{RunID: restored.RunID + 1, Revision: 1, Stage: "cancelling"}
+	restarted.reportNodeCheck(model.NodeCheckSnapshot{}, true)
+	afterCancel := (&StudioService{paths: paths}).GetNodeCheckSnapshot()
+	if afterCancel.Stage != "completed" || len(afterCancel.Results) != 2 {
+		t.Fatalf("cancelled run overwrote persisted report: %+v", afterCancel)
+	}
 }
