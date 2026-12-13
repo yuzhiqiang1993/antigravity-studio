@@ -114,9 +114,8 @@ export function useProviderSave(
       patchDraft({ saveError: s.providerTokenLimitRequiredPrompt });
       return;
     }
-    const unknownModels = discovery.selectedModelIds.filter(
-      (id) => !discovery.fetchedModelConfigs.some((model) => model.id === id)
-    );
+    const available = new Set(discovery.fetchedModelConfigs.map((model) => model.id));
+    const unknownModels = discovery.selectedModelIds.filter((id) => !available.has(id));
     if (unknownModels.length > 0) {
       patchDraft({ saveError: t('providerModelsMissing', { models: unknownModels.join(language === 'en-US' ? ', ' : '、') }) });
       return;

@@ -75,6 +75,16 @@ function useModelsConfig(props: ModelsScreenProps) {
     () => activeConfig?.provider_model_bindings || [],
     [activeConfig?.provider_model_bindings]
   );
+  const bindingsByProvider = useMemo(() => {
+    const groups = new Map<string, ProviderModelBinding[]>();
+    for (const binding of providerModelBindings) {
+      const id = binding.provider_config_id;
+      const group = groups.get(id);
+      if (group) group.push(binding);
+      else groups.set(id, [binding]);
+    }
+    return groups;
+  }, [providerModelBindings]);
   const disabledCatalogModelIds = useMemo(
     () => activeConfig?.disabled_official_catalog_model_ids || [],
     [activeConfig?.disabled_official_catalog_model_ids]
@@ -86,7 +96,7 @@ function useModelsConfig(props: ModelsScreenProps) {
 
   return {
     s, t, activeConfig, accounts, quotas, hosts, hostsLoaded, isPrivacyMode, selectedTabId,
-    setSelectedTabId, providers, providerModelBindings, disabledCatalogModelIds,
+    setSelectedTabId, providers, providerModelBindings, bindingsByProvider, disabledCatalogModelIds,
     compressionPolicyAssignments,
   };
 }
@@ -138,7 +148,7 @@ function useProviderTabs(
   officialGroupCount: number,
   pendingBindingEnabled: Record<string, boolean>,
 ) {
-  const { s, selectedTabId, providers, providerModelBindings } = config;
+  const { s, selectedTabId, providers, bindingsByProvider } = config;
 
   const tabItems: ProviderTabItem[] = useMemo(() => {
     const list: ProviderTabItem[] = [
@@ -150,16 +160,15 @@ function useProviderTabs(
       },
     ];
     providers.forEach((provider) => {
-      const count = providerModelBindings.filter((b) => b.provider_config_id === provider.id).length;
       list.push({
         id: provider.id,
         title: provider.name,
         iconKind: 'provider',
-        count,
+        count: bindingsByProvider.get(provider.id)?.length ?? 0,
       });
     });
     return list;
-  }, [s.modelsOfficialDefault, officialGroupCount, providers, providerModelBindings]);
+  }, [s.modelsOfficialDefault, officialGroupCount, providers, bindingsByProvider]);
 
   const totalModelsCount = useMemo(
     () => tabItems.reduce((acc, cur) => acc + cur.count, 0),
@@ -175,14 +184,13 @@ function useProviderTabs(
 
   const currentProviderModels = useMemo(() => {
     if (!currentProvider) return [];
-    return providerModelBindings
-      .filter((b) => b.provider_config_id === currentProvider.id)
-      .map((binding) =>
-        binding.binding_id in pendingBindingEnabled
-          ? { ...binding, enabled: pendingBindingEnabled[binding.binding_id] }
-          : binding
-      );
-  }, [currentProvider, providerModelBindings, pendingBindingEnabled]);
+    const bindings = bindingsByProvider.get(currentProvider.id) ?? [];
+    return bindings.map((binding) =>
+      binding.binding_id in pendingBindingEnabled
+        ? { ...binding, enabled: pendingBindingEnabled[binding.binding_id] }
+        : binding
+    );
+  }, [currentProvider, bindingsByProvider, pendingBindingEnabled]);
 
   return { tabItems, totalModelsCount, tabContentRef, currentProvider, currentProviderModels };
 }
