@@ -85,10 +85,10 @@ function OverviewHeader({ s, isPrivacyMode, togglePrivacyMode, onOpen, onOpenNet
                 ? 'bg-[var(--studio-badge-active-bg)] text-[var(--studio-badge-active-fg)] border-[var(--studio-badge-active-border)] shadow-2xs hover:bg-[var(--studio-badge-active-hover-bg)]'
                 : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] dark:bg-[var(--md-sys-color-surface-container)] text-[var(--studio-text-secondary)] hover:border-[var(--md-sys-color-outline)] hover:bg-[var(--md-sys-color-surface-container-high)] hover:text-[var(--studio-text-primary)]'
             }`}
-            title={isPrivacyMode ? (s.privacyModeTooltipOn || '退出隐私模式（显示完整项目、会话与账号）') : (s.privacyModeTooltipOff || '开启隐私脱敏模式（脱敏项目、会话与账号，方便截图分享）')}
+            title={isPrivacyMode ? s.privacyModeTooltipOn : s.privacyModeTooltipOff}
           >
             {isPrivacyMode ? <EyeOff size={14} className="text-[var(--studio-badge-active-fg)]" /> : <Eye size={14} />}
-            <span>{isPrivacyMode ? (s.privacyModeOn || '隐私模式已开') : (s.privacyModeOff || '隐私模式')}</span>
+            <span>{isPrivacyMode ? s.privacyModeOn : s.privacyModeOff}</span>
           </button>
         </div>
       </div>
@@ -193,7 +193,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
       notify.success(t('overviewEnvMigratedSuccess'));
       onRefresh();
     } catch (err) {
-      notify.error(t('overviewEnvMigrateFailed', { error: readErrorMessage(err) || s.commonUnknownError || "未知错误" }));
+      notify.error(t('overviewEnvMigrateFailed', { error: readErrorMessage(err) || s.commonUnknownError }));
     }
   };
 

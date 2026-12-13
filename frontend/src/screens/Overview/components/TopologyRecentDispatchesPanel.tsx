@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { ChevronDown, GitBranch } from 'lucide-react';
 import { webMotion } from '../../../utils/webMotion';
 import type { ActivityLog } from '../../../types';
-import type { I18nDictionary } from '../../../i18n';
+import { interpolateMessage, type I18nDictionary } from '../../../i18n';
 import { StudioSegmented, type StudioSegmentedOption } from '../../../components/ui/StudioSegmented';
 import { popElement } from '../../../components/motion/motionPrimitives';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
@@ -39,38 +39,40 @@ export interface TopologyRecentDispatchesPanelProps {
   onLayoutMotion?: (durationMs: number) => void;
 }
 
-function useDispatchFilter({ allDispatches, en, s }: TopologyRecentDispatchesPanelProps) {
+// 缺名服务商沿用历史分组键，切换语言时只更新标签。
+function dispatchFilterKey(item: TickerAttribution) {
+  return item.official ? item.strategyLabel : item.provider || '第三方服务';
+}
+
+function useDispatchFilter({ allDispatches, s }: TopologyRecentDispatchesPanelProps) {
   const [filterMode, setFilterMode] = useState<string>('all');
   const errorBadgeRef = useRef<HTMLSpanElement | null>(null);
-  const strategyFacets = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const d of allDispatches) {
-      const label = d.official ? d.strategyLabel : (d.provider || '第三方服务');
-      if (label && label !== '策略未记录' && label !== 'Strategy not recorded') {
-        counts.set(label, (counts.get(label) || 0) + 1);
-      }
+  const { strategyFacets, errorCount } = useMemo(() => {
+    const facets = new Map<string, { value: string; label: string; count: number }>();
+    let errorCount = 0;
+    for (const item of allDispatches) {
+      if (item.statusTone === 'error') errorCount++;
+      const value = dispatchFilterKey(item);
+      if (!value || value === '策略未记录' || value === 'Strategy not recorded') continue;
+      const facet = facets.get(value) ?? { value, label: s.topologyTickerThirdPartyService, count: 0 };
+      if (item.official || item.provider) facet.label = value;
+      facet.count++;
+      facets.set(value, facet);
     }
-    return Array.from(counts.entries()).map(([label, count]) => ({ label, count }));
-  }, [allDispatches]);
+    return { strategyFacets: Array.from(facets.values()), errorCount };
+  }, [allDispatches, s.topologyTickerThirdPartyService]);
 
   const effectiveFilterMode = useMemo(() => {
     if (filterMode === 'all' || filterMode === 'error') return filterMode;
-    return strategyFacets.some((facet) => facet.label === filterMode) ? filterMode : 'all';
+    return strategyFacets.some((facet) => facet.value === filterMode) ? filterMode : 'all';
   }, [filterMode, strategyFacets]);
-
-  const errorCount = useMemo(
-    () => allDispatches.filter((d) => d.statusTone === 'error').length,
-    [allDispatches],
-  );
 
   const displayDispatches = useMemo(() => {
     let list = allDispatches;
     if (effectiveFilterMode === 'error') {
       list = list.filter((d) => d.statusTone === 'error');
     } else if (effectiveFilterMode !== 'all') {
-      list = list.filter(
-        (d) => (d.official ? d.strategyLabel : (d.provider || '第三方服务')) === effectiveFilterMode,
-      );
+      list = list.filter((item) => dispatchFilterKey(item) === effectiveFilterMode);
     }
     return list.length > RECENT_LOG_LIMIT ? list.slice(0, RECENT_LOG_LIMIT) : list;
   }, [allDispatches, effectiveFilterMode]);
@@ -82,27 +84,19 @@ function useDispatchFilter({ allDispatches, en, s }: TopologyRecentDispatchesPan
     const opts: StudioSegmentedOption<string>[] = [
       {
         value: 'all',
-        label: s.dispatchTableFilterAll || (en ? 'All' : '全部'),
+        label: s.dispatchTableFilterAll,
         count: allDispatches.length,
       },
     ];
-    if (showStrategyFacetsInFilter) {
-      for (const facet of strategyFacets) {
-        opts.push({
-          value: facet.label,
-          label: facet.label,
-          count: facet.count,
-        });
-      }
-    }
+    if (showStrategyFacetsInFilter) opts.push(...strategyFacets);
     opts.push({
       value: 'error',
-      label: s.dispatchTableFilterErrors || (en ? 'Errors' : '异常与限流'),
+      label: s.dispatchTableFilterErrors,
       count: errorCount,
       disabled: errorCount === 0 && effectiveFilterMode !== 'error',
       title:
         errorCount === 0 && effectiveFilterMode !== 'error'
-          ? (s.dispatchTableNoErrors || (en ? 'No errors in recent dispatches' : '近 20 条暂无异常记录'))
+          ? s.dispatchTableNoErrors
           : undefined,
       activeColor: errorCount > 0 ? 'var(--studio-text-error)' : undefined,
       badge:
@@ -111,7 +105,7 @@ function useDispatchFilter({ allDispatches, en, s }: TopologyRecentDispatchesPan
         ) : undefined,
     });
     return opts;
-  }, [allDispatches.length, effectiveFilterMode, en, errorCount, s, showStrategyFacetsInFilter, strategyFacets]);
+  }, [allDispatches.length, effectiveFilterMode, errorCount, s, showStrategyFacetsInFilter, strategyFacets]);
 
   return { strategyFacets, effectiveFilterMode, errorCount, displayDispatches, showStrategyFacetsInFilter,
     filterSegmentOptions, errorBadgeRef, setFilterMode };
@@ -250,8 +244,8 @@ function dispatchHeader({ density, onDensityChange, listMode, onListModeChange, 
       className="shrink-0 flex size-8 items-center justify-center rounded-xl border border-transparent text-[var(--studio-text-tertiary)] hover:border-[var(--md-sys-color-outline-variant)]/80 hover:bg-[var(--md-sys-color-surface-variant)]/55 hover:text-[var(--studio-text-primary)] cursor-pointer transition-colors active:scale-95"
       title={
         isTableExpanded
-          ? (s.dispatchTableCollapse || (en ? 'Collapse dispatch details' : '收起调度记录'))
-          : (s.dispatchTableExpand || (en ? 'Expand dispatch details' : '展开调度记录'))
+          ? s.dispatchTableCollapse
+          : s.dispatchTableExpand
       }
     >
       <span ref={tableArrowIconRef} className="inline-flex items-center justify-center w-3.5 h-3.5">
@@ -268,24 +262,20 @@ function dispatchHeader({ density, onDensityChange, listMode, onListModeChange, 
     >
       <div className="flex flex-wrap items-center gap-2.5 min-w-0">
         <span className="font-bold text-[var(--studio-text-primary)] text-[13px] tracking-tight shrink-0">
-          {s.dispatchTableTitle || '最近调度记录'}
+          {s.dispatchTableTitle}
         </span>
 
         <StudioSegmented<string>
           size="sm"
           value={effectiveFilterMode}
           onChange={handleFilterSelect}
-          aria-label={s.dispatchTableTitle || '最近调度记录筛选'}
+          aria-label={s.dispatchTableTitle}
           options={filterSegmentOptions}
         />
 
         {!showStrategyFacetsInFilter && strategyFacets.length === 1 && (
           <span
-            title={
-              en
-                ? `Current routing strategy: ${strategyFacets[0].label}`
-                : `当前调度策略：${strategyFacets[0].label}`
-            }
+            title={interpolateMessage(s.dispatchTableCurrentStrategy, { strategy: strategyFacets[0].label })}
             className="inline-flex items-center gap-1 rounded-md bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_48%,transparent)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--studio-text-tertiary)] select-none"
           >
             <GitBranch size={11} className="shrink-0 opacity-75" />
@@ -313,7 +303,7 @@ function dispatchHeader({ density, onDensityChange, listMode, onListModeChange, 
               onClick={onViewAllLogs}
               className="flex h-8 items-center gap-1 rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_80%,transparent)] bg-[var(--md-sys-color-surface)] px-2.5 text-xs font-semibold text-[var(--studio-text-accent)] hover:border-[color-mix(in_srgb,var(--md-sys-color-primary)_48%,transparent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_6%,var(--md-sys-color-surface))] transition-colors cursor-pointer active:scale-95"
             >
-              <span>{s.dispatchTableOpenAll || '查看更多日志 ↗'}</span>
+              <span>{s.dispatchTableOpenAll}</span>
             </button>
           </>
         )}
@@ -378,7 +368,7 @@ export const TopologyRecentDispatchesPanel: React.FC<TopologyRecentDispatchesPan
                     }),
                     clickable: hasLogDetail,
                     ariaLabel: hasLogDetail
-                      ? (s.dispatchTableClickDetailHint || '点击查看本次调度完整决策与报文')
+                      ? s.dispatchTableClickDetailHint
                       : undefined,
                     onClick: () => hasLogDetail && onInspectLog(dispatch.id),
                   };
@@ -392,7 +382,7 @@ export const TopologyRecentDispatchesPanel: React.FC<TopologyRecentDispatchesPan
             </div>
           ) : (
             <div className="py-6 text-center text-xs text-[var(--studio-text-muted)]">
-              {s.dispatchTableEmpty || '暂无流转记录 · 在编辑器里发条消息即可在此看到调度过程'}
+              {s.dispatchTableEmpty}
             </div>
           )}
         </div>

@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { interpolateMessage, type I18nDictionary } from '../../../i18n';
 import { webMotion } from '../../../utils/webMotion';
 import { ChevronDown, Clock, GitBranch } from 'lucide-react';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
@@ -166,26 +167,25 @@ export interface TopologyLiveTickerStripProps {
   isHovered?: boolean;
   onHoverChange?: (hovered: boolean) => void;
   language: string;
-  en: boolean;
   config: ModelContextConfigSlice | null;
   officialCatalog: OfficialCatalogSnapshot | null;
-  s: Record<string, string>;
+  s: I18nDictionary;
   onCollapseClick?: () => void;
   onLayoutMotion?: (durationMs: number) => void;
 }
 
 type ActiveTickerProps = TopologyLiveTickerStripProps & { currentItem: TickerAttribution };
 
-function tickerModel({ currentItem, isPrivacy, en }: ActiveTickerProps) {
+function tickerModel({ currentItem, isPrivacy, language }: ActiveTickerProps) {
   const display = (text: string) => maskOverviewTextEmails(text, isPrivacy);
 
   const upstream = readableModelName('', currentItem.upstreamModel, null);
   const response = readableModelName('', currentItem.responseModel, null);
-  const details = modelRouteDetails({ requested: currentItem.requestedModelLabel, upstream, response }, en);
+  const details = modelRouteDetails({ requested: currentItem.requestedModelLabel, upstream, response }, language === 'en-US');
   return { modelName: currentItem.displayModel, display, details, upstream, response };
 }
 
-function tickerHeading({ currentItem, en, s, queuedCount }: ActiveTickerProps,
+function tickerHeading({ currentItem, s, queuedCount }: ActiveTickerProps,
   { modelName, display, details }: ReturnType<typeof tickerModel>) {
   const statusClass =
     currentItem?.statusTone === 'pending'
@@ -205,9 +205,9 @@ function tickerHeading({ currentItem, en, s, queuedCount }: ActiveTickerProps,
         </span>
         <StudioTooltip position="above" maxWidth={560} className="min-w-0 flex-1" text={details}>
           <span tabIndex={0} aria-description={details} className="block truncate text-[var(--studio-text-secondary)] text-xs">
-            {en ? 'Session from ' : '来自 '}
+            {s.topologyTickerSessionFrom}
             <span className="font-bold text-[var(--studio-text-primary)]">{display(currentItem.source)}</span>
-            {currentItem.isSubagent ? (en ? ' (subagent)' : '（子代理）') : ''}
+            {currentItem.isSubagent ? s.topologyTickerSubagentSuffix : ''}
             {' · '}
             <span className="font-bold font-mono text-[var(--studio-text-accent)]">{modelName}</span>
           </span>
@@ -217,9 +217,9 @@ function tickerHeading({ currentItem, en, s, queuedCount }: ActiveTickerProps,
         {queuedCount > 0 && (
           <span
             className="text-xs font-medium text-[var(--studio-text-secondary)]"
-            title={en ? `${queuedCount} dispatches waiting` : `${queuedCount} 条调度等待展示`}
+            title={interpolateMessage(s.topologyTickerQueueHint, { count: queuedCount })}
           >
-            {en ? 'Queued' : '待展示'}{' '}
+            {s.topologyTickerQueued}{' '}
             <span className="font-bold font-mono text-[var(--studio-text-primary)]">{queuedCount}</span>
           </span>
         )}
@@ -238,13 +238,15 @@ function tickerHeading({ currentItem, en, s, queuedCount }: ActiveTickerProps,
   );
 }
 
-function tickerRoute({ currentItem, en, s, isPrivacy }: ActiveTickerProps,
+function tickerRoute({ currentItem, s, isPrivacy }: ActiveTickerProps,
   { display, details, upstream, response }: ReturnType<typeof tickerModel>) {
+  const strategy = currentItem.official ? currentItem.strategyLabel : s.topologyTickerThirdPartyService;
+  const reason = display(currentItem.reason);
   return (
     <div className="flex min-w-0 items-center gap-2">
       {currentItem.official && (
         <span className="shrink-0 text-[var(--studio-text-muted)] font-medium">
-          {en ? 'Routing strategy:' : '调度策略'}
+          {s.topologyTickerRoute}
         </span>
       )}
       <StudioTooltip
@@ -252,10 +254,10 @@ function tickerRoute({ currentItem, en, s, isPrivacy }: ActiveTickerProps,
         maxWidth={560}
         text={display(
           [
-            currentItem.official ? currentItem.strategyLabel : s.topologyTickerThirdPartyService,
+            strategy,
             currentItem.reason && maskActivityTextEmails(currentItem.reason, isPrivacy),
             currentItem.official && currentItem.hostAccount &&
-              `${en ? 'Host account' : '宿主账号'}: ${displayActivityEmail(currentItem.hostAccount, isPrivacy, '')}`,
+              `${s.topologyTickerHostAccount}: ${displayActivityEmail(currentItem.hostAccount, isPrivacy, '')}`,
             currentItem.reasonDetail && maskActivityTextEmails(currentItem.reasonDetail, isPrivacy),
           ]
             .filter(Boolean)
@@ -263,31 +265,31 @@ function tickerRoute({ currentItem, en, s, isPrivacy }: ActiveTickerProps,
         )}
       >
         <span className="inline-flex shrink-0 items-center rounded-md border border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_60%,transparent)] px-2 py-0.5 font-semibold text-xs text-[var(--studio-text-primary)]">
-          {currentItem.official ? currentItem.strategyLabel : s.topologyTickerThirdPartyService}
+          {strategy}
         </span>
       </StudioTooltip>
       {(response || upstream) && (
         <StudioTooltip position="above" maxWidth={560} className="min-w-0 shrink" text={details}>
           <span className="block truncate rounded-md border border-[var(--md-sys-color-outline-variant)] px-2 py-0.5 font-mono text-xs text-[var(--studio-text-secondary)]">
-            {response ? (en ? 'Response model' : '实际响应模型') : (en ? 'Sent to provider' : '发给服务商')} {response || upstream}
+            {response ? s.topologyTickerResponse : s.topologyTickerUpstream} {response || upstream}
           </span>
         </StudioTooltip>
       )}
       <span
         className="min-w-0 truncate text-[var(--studio-text-secondary)] font-normal text-xs"
-        title={display(currentItem.reason)}
+        title={reason}
       >
-        {display(currentItem.reason)}
+        {reason}
       </span>
     </div>
   );
 }
 
-function tickerUsageMetrics({ currentItem, en, config, officialCatalog }: ActiveTickerProps) {
+function tickerUsageMetrics({ currentItem, s, config, officialCatalog }: ActiveTickerProps) {
   return (
     <div className="flex shrink-0 items-center gap-2.5 font-mono text-xs tabular-nums text-[var(--studio-text-secondary)]">
       <span>
-        {currentItem.isPending ? (en ? 'Elapsed' : '已用') : (en ? 'Duration' : '耗时')}{' '}
+        {currentItem.isPending ? s.topologyTickerElapsed : s.topologyTickerDuration}{' '}
         <span className="font-bold text-[var(--studio-text-primary)]">
           {formatDuration(currentItem.durationMs)}
         </span>
@@ -323,17 +325,17 @@ function tickerUsageMetrics({ currentItem, en, config, officialCatalog }: Active
       )}
       {currentItem.inputTokens != null && currentItem.inputTokens > 0 && (
         <span className="font-bold text-[var(--studio-text-secondary)]">
-          {en ? 'In' : '输入'} {formatTokens(currentItem.inputTokens)}
+          {s.topologyTickerInput} {formatTokens(currentItem.inputTokens)}
         </span>
       )}
       {currentItem.outputTokens != null && currentItem.outputTokens > 0 && (
         <span className="font-bold text-[var(--studio-text-secondary)]">
-          {en ? 'Out' : '输出'} {formatTokens(currentItem.outputTokens)}
+          {s.topologyTickerOutput} {formatTokens(currentItem.outputTokens)}
         </span>
       )}
       {currentItem.cacheHitPercent != null && (
         <span className="font-bold text-[var(--studio-text-success)]">
-          {en ? 'Cache' : '缓存'} {Number(currentItem.cacheHitPercent.toFixed(1))}%
+          {s.topologyTickerCache} {Number(currentItem.cacheHitPercent.toFixed(1))}%
         </span>
       )}
     </div>
@@ -356,7 +358,7 @@ function activeTicker(props: ActiveTickerProps) {
 export const TopologyLiveTickerStrip: React.FC<TopologyLiveTickerStripProps> = (props) => {
   const {
     currentItem, isGatewayRunning, isDark, isPrivacy, isCollapsed, isHovered: hoveredProp,
-    onHoverChange, language, en, s, onCollapseClick, onLayoutMotion,
+    onHoverChange, language, s, onCollapseClick, onLayoutMotion,
   } = props;
   const [localHovered, setLocalHovered] = useState(false);
   const isHovered = hoveredProp ?? localHovered;
@@ -370,8 +372,8 @@ export const TopologyLiveTickerStrip: React.FC<TopologyLiveTickerStripProps> = (
     isGatewayRunning === true
       ? s.topologyTickerGatewayReady
       : isGatewayRunning === false
-        ? (en ? 'Proxy service is stopped' : '代理服务未启动')
-        : (en ? 'Loading proxy status…' : '正在读取代理状态…');
+        ? s.topologyTickerStopped
+        : s.topologyTickerLoading;
 
   const collapseButton = onCollapseClick ? (
     <button
@@ -379,11 +381,7 @@ export const TopologyLiveTickerStrip: React.FC<TopologyLiveTickerStripProps> = (
       onClick={onCollapseClick}
       aria-expanded={!isCollapsed}
       className="shrink-0 flex size-7 items-center justify-center rounded-lg text-[var(--studio-text-tertiary)] hover:bg-[var(--md-sys-color-surface-variant)] hover:text-[var(--studio-text-primary)] cursor-pointer transition-colors active:scale-95"
-      title={
-        isCollapsed
-          ? (s.topologyTickerExpand || (en ? 'Expand dispatch details' : '展开调度信息'))
-          : (s.topologyTickerCollapse || (en ? 'Collapse dispatch details' : '折叠调度信息'))
-      }
+      title={isCollapsed ? s.topologyTickerExpand : s.topologyTickerCollapse}
     >
       <ChevronDown size={14} className={`transition-transform duration-200 ${isCollapsed ? 'rotate-180' : ''}`} />
     </button>
