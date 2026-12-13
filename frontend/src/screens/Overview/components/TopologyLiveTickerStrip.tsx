@@ -9,8 +9,7 @@ import type { TickerAttribution } from '../../../domain/topology/tickerAttributi
 import { displayActivityEmail, maskActivityTextEmails } from '../../../domain/activity/displayPrivacy';
 import { modelRouteDetails } from '../../../domain/model/modelRouteDetails';
 import { readableModelName } from '../../../domain/model/modelDisplayName';
-import { resolveModelContextProfile } from '../../../domain/model/contextWindow';
-import type { AppConfig } from '../../../types';
+import { resolveModelContextProfile, type ModelContextConfigSlice } from '../../../domain/model/contextWindow';
 import type { OfficialCatalogSnapshot } from '../../../types/ipc';
 import { formatDuration, formatTokens } from '../../../utils/format';
 
@@ -168,7 +167,7 @@ export interface TopologyLiveTickerStripProps {
   onHoverChange?: (hovered: boolean) => void;
   language: string;
   en: boolean;
-  config: AppConfig | null;
+  config: ModelContextConfigSlice | null;
   officialCatalog: OfficialCatalogSnapshot | null;
   s: Record<string, string>;
   onCollapseClick?: () => void;

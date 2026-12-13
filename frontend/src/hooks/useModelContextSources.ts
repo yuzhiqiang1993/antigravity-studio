@@ -2,8 +2,8 @@ import { useShallow } from 'zustand/react/shallow';
 import { useConfigStore } from '../stores/useConfigStore';
 import { useModelStore } from '../stores/useModelStore';
 
-export function useModelContextSources() {
-  const modelConfig = useConfigStore(
+export function useModelRouteConfig() {
+  return useConfigStore(
     useShallow((state) =>
       state.config
         ? {
@@ -13,6 +13,10 @@ export function useModelContextSources() {
         : null
     )
   );
+}
+
+export function useModelContextSources() {
+  const modelConfig = useModelRouteConfig();
   const officialCatalog = useModelStore((state) => state.officialCatalog);
   return { modelConfig, officialCatalog };
 }

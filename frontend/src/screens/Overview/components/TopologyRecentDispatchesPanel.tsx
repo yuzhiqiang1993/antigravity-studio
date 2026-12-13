@@ -8,7 +8,8 @@ import { popElement } from '../../../components/motion/motionPrimitives';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
 import { useSmoothListMotion } from '../../../hooks/useSmoothListMotion';
 import type { TickerAttribution } from '../../../domain/topology/tickerAttribution';
-import type { AppConfig } from '../../../types';
+import type { ModelDisplayNameConfig } from '../../../domain/model/modelDisplayName';
+import { RECENT_LOG_LIMIT } from '../../../domain/activity/recentLogs';
 import type { OfficialCatalogSnapshot } from '../../../types/ipc';
 import type { ActivityListDensity, ActivityListMode } from '../../../domain/activity/activityCluster';
 import {
@@ -30,7 +31,7 @@ export interface TopologyRecentDispatchesPanelProps {
   onListModeChange: (mode: ActivityListMode) => void;
   en: boolean;
   effectivePrivacy: boolean;
-  config: AppConfig | null;
+  config: ModelDisplayNameConfig | null;
   officialCatalog: OfficialCatalogSnapshot | null;
   s: I18nDictionary;
   onInspectLog: (logId: string) => void;
@@ -71,7 +72,7 @@ function useDispatchFilter({ allDispatches, en, s }: TopologyRecentDispatchesPan
         (d) => (d.official ? d.strategyLabel : (d.provider || '第三方服务')) === effectiveFilterMode,
       );
     }
-    return list.slice(0, 20);
+    return list.length > RECENT_LOG_LIMIT ? list.slice(0, RECENT_LOG_LIMIT) : list;
   }, [allDispatches, effectiveFilterMode]);
 
   const showStrategyFacetsInFilter =

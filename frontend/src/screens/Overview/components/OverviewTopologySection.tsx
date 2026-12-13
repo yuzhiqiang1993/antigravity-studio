@@ -17,6 +17,7 @@ import { SessionCompactColumn } from './SessionCompactColumn';
 import { TopologyTickerBar } from './TopologyTickerBar';
 import { resolveGatewayPort } from '../../../utils/gatewayPort';
 import { DEFAULT_ACCOUNT_POOL_STRATEGY } from '../../../domain/quota/accountPoolStrategy';
+import { useModelRouteConfig } from '../../../hooks/useModelContextSources';
 import { useConfigStore } from '../../../stores/useConfigStore';
 import { useOverviewStore } from '../../../stores/useOverviewStore';
 import { useInFlightSessionStore } from '../../../stores/useInFlightSessionStore';
@@ -209,7 +210,7 @@ const NOOP_REFRESH_HOST = () => {};
 
 function useOverviewSessions(rawSessionsProp: OverviewTopologySectionProps['activeSessions']) {
   const storeActiveSessions = useInFlightSessionStore((st) => st.activeSessions);
-  const config = useConfigStore((st) => st.config);
+  const config = useModelRouteConfig();
   const rawSessions = rawSessionsProp ?? storeActiveSessions;
   const startedAtMapRef = useRef<Map<string, number>>(new Map());
 
