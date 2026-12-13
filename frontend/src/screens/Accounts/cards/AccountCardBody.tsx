@@ -2,10 +2,11 @@ import React from 'react';
 import { Ban, LogIn, ShieldAlert, CircleAlert, ExternalLink, TriangleAlert } from 'lucide-react';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { RefreshIcon } from '../../../components/icons/StudioIcons';
-import type {
-  AccountAnomaly,
-  AccountCardActions,
-  AccountCardState,
+import {
+  inferUltraTierFromSnapshot,
+  type AccountAnomaly,
+  type AccountCardActions,
+  type AccountCardState,
 } from '../../../domain/quota/types';
 import type { AccountCardViewConfig } from '../../../domain/quota/cardViewConfig';
 import {
@@ -84,11 +85,12 @@ function renderInlineStatusDot({ vm, state, actions }: AccountCardBodyProps) {
 }
 
 function renderCardIdentity(props: AccountCardBodyProps) {
-  const { vm, viewConfig, onOpenAnomaly } = props;
+  const { actions, vm, viewConfig, onOpenAnomaly } = props;
   const { t, displayEmail, isAnyActive, hostTooltip, isAuthFailed, tierBadge, showAnomalyPanel, anomaly, isDark } = vm;
   const isCompact = viewConfig.density === 'compact';
   const showTier = viewConfig.showTierBadge && !isAuthFailed && tierBadge != null;
   const showFallbackAnomaly = !viewConfig.showRuntimeRow && !showAnomalyPanel && anomaly != null;
+  const inferredUltraTier = tierBadge?.tier === 'ULTRA' ? inferUltraTierFromSnapshot(vm.quotaSnapshot) : null;
 
   return (
     <div className="flex h-6 w-full items-center justify-between gap-1.5">
@@ -120,7 +122,15 @@ function renderCardIdentity(props: AccountCardBodyProps) {
           {showFallbackAnomaly && (
             <AccountAnomalyBadge anomaly={anomaly} isDark={isDark} onClick={onOpenAnomaly || (() => {})} />
           )}
-          {showTier && <AccountTierBadge badge={tierBadge} s={vm.s} compact={isCompact} />}
+          {showTier && (
+            <AccountTierBadge
+              badge={tierBadge}
+              s={vm.s}
+              compact={isCompact}
+              inferredUltraTier={inferredUltraTier}
+              onSelectUltraTier={actions.onSelectUltraTier}
+            />
+          )}
         </div>
       )}
     </div>

@@ -102,6 +102,7 @@ export function AccountCardActionsCluster({
           isSuspended={isSuspended}
           hasNote={Boolean(vm.account.customNote?.trim())}
           bankedResetCount={vm.bankedResetSummary.activeCount}
+          ultraTier={vm.tierBadge?.tier === 'ULTRA' ? (vm.tierBadge.ultraTier ?? null) : null}
         />
       </div>
     </div>

@@ -122,8 +122,8 @@ export function useAccountCardViewModel(params: {
   const bankedResetSummary = useMemo(() => countAvailableBankedResets(quotaSnapshot), [quotaSnapshot]);
 
   const tierBadge = useMemo(
-    () => quotaSnapshot ? resolveAccountTierBadge(quotaSnapshot, null, isDark) : null,
-    [quotaSnapshot, isDark],
+    () => quotaSnapshot ? resolveAccountTierBadge(quotaSnapshot, null, isDark, account.ultraTier) : null,
+    [quotaSnapshot, isDark, account.ultraTier],
   );
   const proxy = account.proxyConfig;
   const hasRuntimeBadges = Boolean(currentRuntimeBadges || anomaly != null);

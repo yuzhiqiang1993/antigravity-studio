@@ -261,7 +261,7 @@ function renderPoolMembers(props: RelayCandidatePoolSectionProps, t: Translation
         const rank = relayCandidateRank(account, relayContext, primaryStandbyID);
         const invalidToken = rank === 'INVALID_TOKEN';
         const included = !invalidToken && rank !== 'EXCLUDED';
-        const tierBadge = resolveAccountTierBadge(snapshot, account.profile?.tier, isDark);
+        const tierBadge = resolveAccountTierBadge(snapshot, account.profile?.tier, isDark, account.ultra_tier);
         const displayEmail = isPrivacyMode
           ? maskEmail(account.profile?.email || '')
           : account.profile?.email || account.id;

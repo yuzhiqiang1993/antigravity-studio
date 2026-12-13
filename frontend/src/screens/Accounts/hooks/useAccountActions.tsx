@@ -12,7 +12,7 @@ import { copyTextToClipboard } from '../../../utils/clipboard';
 import { configSaveErrorMessage } from '../../../utils/configSave';
 import { resolveActiveHostNamesForAccount } from '../../../domain/quota/accountActivity';
 import { isAccountNeedsReauth } from '../../../domain/quota/accountAnomaly';
-import { maskEmail } from '../../../domain/quota/types';
+import { maskEmail, type UltraTierPreference } from '../../../domain/quota/types';
 
 export interface UseAccountActionsParams {
   isPrivacyMode: boolean;
@@ -42,6 +42,26 @@ export function useAccountActions({
 
   const handleDeleteAccount = useDeleteAccountAction(isPrivacyMode, resolvedHostEmails, language, t, onRefresh);
   const { handleSaveAccountNote, handleDeleteAccountNote } = useAccountNoteActions(isPrivacyMode, t, onRefresh);
+
+  const handleUpdateAccountUltraTier = useCallback(
+    async (acc: AccountInfo, ultraTier: UltraTierPreference) => {
+      const rawEmail = acc.profile?.email || acc.id;
+      const email = isPrivacyMode ? maskEmail(rawEmail) : rawEmail;
+      try {
+        await StudioApi.updateAccountUltraTier(acc.id, ultraTier);
+        await useAccountStore.getState().fetchAccounts();
+        onRefresh();
+        if (ultraTier === '') {
+          notify.success(t('accountsUltraTierResetAutoNotice', { email }));
+        } else {
+          notify.success(t('accountsUltraTierSavedNotice', { email, tier: ultraTier === '20x' ? '20×' : '5×' }));
+        }
+      } catch (err: unknown) {
+        notify.error(t('accountsUltraTierSaveFailedNotice', { error: readErrorMessage(err) || t('commonError') }));
+      }
+    },
+    [isPrivacyMode, onRefresh, t],
+  );
 
   const handleTogglePin = useCallback(
     async (accountId: string) => {
@@ -114,6 +134,7 @@ export function useAccountActions({
     handleDeleteAccount,
     handleSaveAccountNote,
     handleDeleteAccountNote,
+    handleUpdateAccountUltraTier,
     handleTogglePin,
     handleCleanInvalidAccounts,
     handleAccountExport,

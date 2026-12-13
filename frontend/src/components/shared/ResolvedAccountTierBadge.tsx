@@ -65,7 +65,12 @@ export const ResolvedAccountTierBadge: React.FC<ResolvedAccountTierBadgeProps> =
   const snapshot = directSnapshot !== undefined ? directSnapshot : storeSnapshot;
   if (!snapshot && !resolvedAccount.profile?.tier) return null;
 
-  const badge = resolveAccountTierBadge(snapshot, resolvedAccount.profile?.tier, isDark);
+  const badge = resolveAccountTierBadge(
+    snapshot,
+    resolvedAccount.profile?.tier,
+    isDark,
+    resolvedAccount.ultra_tier,
+  );
   const tooltip = badge.tooltipKey ? t(badge.tooltipKey) : undefined;
   const pill = (
     <StudioTierBadge

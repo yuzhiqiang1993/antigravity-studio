@@ -106,6 +106,10 @@ export const accountApi = {
     await StudioService.updateAccountNote(id, note);
   },
 
+  updateAccountUltraTier: async (id: string, ultraTier: string): Promise<void> => {
+    await StudioService.updateAccountUltraTier(id, ultraTier);
+  },
+
   updateAccountProxyConfig: async (id: string, proxyConfig: AccountProxyConfig | null): Promise<void> => {
     await StudioService.updateAccountProxyConfig(id, proxyConfig);
   },

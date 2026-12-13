@@ -155,7 +155,9 @@ function SwitchTarget({ targetAccount, snapshot, isDark, isPrivacyMode }:
   const { copiedKey, triggerCopy } = useCopyFeedback<'email'>(2000);
   const email = targetAccount.profile?.email || '';
   const displayEmail = isPrivacyMode ? maskEmail(email) : email;
-  const badge = snapshot ? resolveAccountTierBadge(snapshot, targetAccount.profile?.tier, isDark) : null;
+  const badge = snapshot
+    ? resolveAccountTierBadge(snapshot, targetAccount.profile?.tier, isDark, targetAccount.ultra_tier)
+    : null;
   return <div
     className="flex w-full items-center justify-between rounded-[10px] border px-3 py-2.5"
     style={{

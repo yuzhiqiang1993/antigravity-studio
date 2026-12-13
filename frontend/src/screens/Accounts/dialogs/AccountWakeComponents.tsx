@@ -35,7 +35,7 @@ function resolveWakeAccountTierBadge(
   if (isAuthFailed) return null;
   if (!snapshot && !account.profile?.tier) return null;
 
-  const badge = resolveAccountTierBadge(snapshot, account.profile?.tier, isDark);
+  const badge = resolveAccountTierBadge(snapshot, account.profile?.tier, isDark, account.ultra_tier);
   if (!snapshot && badge.tier === 'PRO' && account.claude_status === 'RESTRICTED') {
     return {
       ...badge,

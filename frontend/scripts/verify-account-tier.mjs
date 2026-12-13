@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-const { resolveAccountTier, isPaidTier, resolveTierGroup } = await import(
+const {
+  resolveAccountTier,
+  isPaidTier,
+  resolveTierGroup,
+  resolveUltraTier,
+  resolveAccountQuotaWeight,
+} = await import(
   '../src/domain/quota/tierResolver.ts'
 );
 const { resolveAccountTierSortRank, sortAccountsByTier } = await import(
@@ -164,4 +170,49 @@ test('sortAccountsByTier orders Ultra > Enterprise > high Pro > regular Pro > Ge
     'free-a',
     'free-b',
   ]);
+});
+
+test('ultra tier inference prefers manual mark, then paidTierId, then defaults to 5x, and weights only ULTRA accounts', () => {
+  assert.deepEqual(resolveUltraTier({ paidTierId: 'g1-ultra-lite-tier' }), {
+    tier: '5x',
+    multiplier: 5,
+    source: 'inferred',
+  });
+  assert.deepEqual(resolveUltraTier({ paidTierId: 'g1-ultra-tier' }), {
+    tier: '20x',
+    multiplier: 20,
+    source: 'inferred',
+  });
+  assert.deepEqual(resolveUltraTier({ tier: 'ULTRA' }), {
+    tier: '5x',
+    multiplier: 5,
+    source: 'default',
+  });
+  assert.deepEqual(resolveUltraTier({ paidTierId: 'g1-ultra-tier' }, '5x'), {
+    tier: '5x',
+    multiplier: 5,
+    source: 'manual',
+  });
+  assert.deepEqual(resolveUltraTier({ paidTierId: 'g1-ultra-lite-tier' }, '20x'), {
+    tier: '20x',
+    multiplier: 20,
+    source: 'manual',
+  });
+
+  assert.equal(resolveAccountQuotaWeight({ paidTierId: 'g1-ultra-lite-tier' }, 'ULTRA'), 5);
+  assert.equal(resolveAccountQuotaWeight({ paidTierId: 'g1-ultra-tier' }, 'ULTRA'), 20);
+  assert.equal(resolveAccountQuotaWeight({ paidTierId: 'g1-pro-tier' }, 'PRO', '20x'), 1);
+  assert.equal(resolveAccountQuotaWeight({ paidTierId: 'free-tier' }, 'FREE', '5x'), 1);
+
+  const ordered = sortAccountsByTier(
+    [
+      { id: 'u5-a', ultra_tier: '5x', profile: { email: 'a@dev.test', tier: 'ULTRA' } },
+      { id: 'u20-z', ultra_tier: '20x', profile: { email: 'z@dev.test', tier: 'ULTRA' } },
+    ],
+    {
+      'u5-a': { paidTierId: 'g1-ultra-tier' },
+      'u20-z': { paidTierId: 'g1-ultra-lite-tier' },
+    },
+  ).map((acc) => acc.id);
+  assert.deepEqual(ordered, ['u20-z', 'u5-a']);
 });

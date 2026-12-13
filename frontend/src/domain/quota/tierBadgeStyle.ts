@@ -3,10 +3,15 @@ import { accountCapabilities } from './modelCapabilities.ts';
 import {
   effectiveProChannelTier,
   resolveAccountTier,
+  resolveUltraTier,
   type AccountProChannelTier,
+  type UltraTier,
+  type UltraTierSource,
 } from './types.ts';
 
 export type TierBadgeVariant =
+  | 'ultra-20x'
+  | 'ultra-5x'
   | 'ultra'
   | 'pro-advanced'
   | 'enterprise'
@@ -27,10 +32,16 @@ export interface TierBadgeStyle {
 export type TierBadgeTooltipKey =
   | 'accountsNewModelsHint'
   | 'accountsNewModelsHistoricalHint'
-  | 'accountsTierProGeminiOnlyTooltip';
+  | 'accountsTierProGeminiOnlyTooltip'
+  | 'accountsTierUltra5xAutoTooltip'
+  | 'accountsTierUltra5xManualTooltip'
+  | 'accountsTierUltra20xAutoTooltip'
+  | 'accountsTierUltra20xManualTooltip';
 
 export type TierBadgeLabelKey =
   | 'accountsTierUltra'
+  | 'accountsTierUltra5x'
+  | 'accountsTierUltra20x'
   | 'accountsTierPro'
   | 'accountsTierEnterprise'
   | 'accountsTierFree';
@@ -40,6 +51,8 @@ export interface AccountTierBadgeMeta {
   labelKey: TierBadgeLabelKey;
   style: TierBadgeStyle;
   tooltipKey: TierBadgeTooltipKey | null;
+  ultraTier?: UltraTier | null;
+  ultraTierSource?: UltraTierSource | null;
 }
 
 /**
@@ -147,28 +160,62 @@ export function freeBadgeStyle(isDark: boolean): TierBadgeStyle {
       };
 }
 
+/**
+ * Ultra 5x（$99 · 5 倍 Pro 额度）：
+ * 经典黑曜鎏金深底实心铭牌 + 暖金倒角高光。
+ */
+export function ultra5xBadgeStyle(isDark: boolean): TierBadgeStyle {
+  return isDark
+    ? {
+        bg: '#1A140C',
+        bgImage: 'linear-gradient(135deg, #14100B 0%, #2D2111 52%, #473214 100%)',
+        text: '#FEF08A',
+        border: 'rgba(251,191,36,0.82)',
+        shadow: 'inset 0 1px 0 rgba(255,251,235,0.34), 0 0 12px rgba(245,158,11,0.26)',
+        variant: 'ultra-5x',
+        isUltra: true,
+      }
+    : {
+        bg: '#1C1712',
+        bgImage: 'linear-gradient(135deg, #181411 0%, #2C2113 52%, #422F15 100%)',
+        text: '#FDE68A',
+        border: 'rgba(217,164,65,0.88)',
+        shadow: 'inset 0 1px 0 rgba(255,248,220,0.30), 0 2px 6px -1px rgba(146,92,14,0.28)',
+        variant: 'ultra-5x',
+        isUltra: true,
+      };
+}
+
+/**
+ * Ultra 20x（$199 · 20 倍 Pro 额度）：
+ * 顶阶曜黑铂紫鎏光实心铭牌 + 紫晶高光倒角与柔和紫辉，与 5x 黑曜鎏金形成直观区分。
+ */
+export function ultra20xBadgeStyle(isDark: boolean): TierBadgeStyle {
+  return isDark
+    ? {
+        bg: '#160E28',
+        bgImage: 'linear-gradient(135deg, #10091E 0%, #2B1456 50%, #581C87 84%, #7C3AED 100%)',
+        text: '#FAE8FF',
+        border: 'rgba(216,180,254,0.85)',
+        shadow: 'inset 0 1px 0 rgba(250,232,255,0.42), 0 0 14px rgba(168,85,247,0.34)',
+        variant: 'ultra-20x',
+        isUltra: true,
+      }
+    : {
+        bg: '#1A102E',
+        bgImage: 'linear-gradient(135deg, #130B24 0%, #2D1659 50%, #521E7D 84%, #6D28D9 100%)',
+        text: '#F5D0FE',
+        border: 'rgba(192,132,252,0.88)',
+        shadow: 'inset 0 1px 0 rgba(250,232,255,0.36), 0 2px 8px -1px rgba(109,40,217,0.34)',
+        variant: 'ultra-20x',
+        isUltra: true,
+      };
+}
+
 export function tierBadgeStyle(tier: string, isDark: boolean): TierBadgeStyle {
   switch (tier) {
     case 'ULTRA':
-      return isDark
-        ? {
-            bg: '#1A140C',
-            bgImage: 'linear-gradient(135deg, #14100B 0%, #2D2111 52%, #473214 100%)',
-            text: '#FEF08A',
-            border: 'rgba(251,191,36,0.82)',
-            shadow: 'inset 0 1px 0 rgba(255,251,235,0.34), 0 0 12px rgba(245,158,11,0.26)',
-            variant: 'ultra',
-            isUltra: true,
-          }
-        : {
-            bg: '#1C1712',
-            bgImage: 'linear-gradient(135deg, #181411 0%, #2C2113 52%, #422F15 100%)',
-            text: '#FDE68A',
-            border: 'rgba(217,164,65,0.88)',
-            shadow: 'inset 0 1px 0 rgba(255,248,220,0.30), 0 2px 6px -1px rgba(146,92,14,0.28)',
-            variant: 'ultra',
-            isUltra: true,
-          };
+      return ultra5xBadgeStyle(isDark);
     case 'ENTERPRISE':
       return isDark
         ? {
@@ -199,8 +246,15 @@ export function tierBadgeStyle(tier: string, isDark: boolean): TierBadgeStyle {
 export function resolveAccountTierStyle(
   tier: string,
   isDark: boolean,
-  options?: { cohortEnabled?: boolean; proChannelTier?: AccountProChannelTier | string | null },
+  options?: {
+    cohortEnabled?: boolean;
+    proChannelTier?: AccountProChannelTier | string | null;
+    ultraTier?: UltraTier | null;
+  },
 ): TierBadgeStyle {
+  if (tier === 'ULTRA') {
+    return options?.ultraTier === '20x' ? ultra20xBadgeStyle(isDark) : ultra5xBadgeStyle(isDark);
+  }
   if (tier === 'PRO') {
     if (options?.cohortEnabled) return proNewModelsBadgeStyle(isDark);
     if (options?.proChannelTier === 'PROMO_GEMINI_ONLY') return proStandardBadgeStyle(isDark);
@@ -250,14 +304,17 @@ function resolveAccountTierClassification(
 
 /**
  * 返回账号用于选号列表分组排序的等级优先级（数值越小越靠前）：
- * Ultra > Enterprise > 高级 Pro（香槟金星钻，支持新模型）> 普通商业 Pro（蓝宝石）> 仅限 Gemini 的 Pro（青钛钢）> Free。
+ * Ultra 20x > Ultra 5x > Enterprise > 高级 Pro（香槟金星钻，支持新模型）> 普通商业 Pro（蓝宝石）> 仅限 Gemini 的 Pro（青钛钢）> Free。
  */
 export function resolveAccountTierSortRank(
   snapshot: AccountQuotaSnapshot | undefined | null,
   fallbackTier?: string | null,
+  manualUltraTier?: string | null,
 ): number {
   const { tier, cohortEnabled, isGeminiOnly } = resolveAccountTierClassification(snapshot, fallbackTier);
-  if (tier === 'ULTRA') return 0;
+  if (tier === 'ULTRA') {
+    return resolveUltraTier(snapshot, manualUltraTier).tier === '20x' ? 0 : 0.5;
+  }
   if (tier === 'ENTERPRISE') return 1;
   if (tier === 'PRO') {
     if (cohortEnabled) return 2;
@@ -271,13 +328,13 @@ export function resolveAccountTierSortRank(
  * 按账号订阅等级从高到低排序，同等级内按邮箱字母升序排列（不修改原数组）。
  */
 export function sortAccountsByTier<
-  T extends { id: string; profile?: { email?: string | null; tier?: string | null } | null },
+  T extends { id: string; ultra_tier?: string | null; profile?: { email?: string | null; tier?: string | null } | null },
 >(accounts: readonly T[], quotas: Record<string, AccountQuotaSnapshot | undefined>): T[] {
   if (accounts.length < 2) return [...accounts];
   // Pro 等级需要扫描模型权限，按条目预先计算，避免在每次比较时重复扫描。
   const ranked = accounts.map((account) => ({
     account,
-    rank: resolveAccountTierSortRank(quotas[account.id], account.profile?.tier),
+    rank: resolveAccountTierSortRank(quotas[account.id], account.profile?.tier, account.ultra_tier),
     email: (account.profile?.email || account.id).toLowerCase(),
   }));
   ranked.sort((a, b) =>
@@ -292,28 +349,42 @@ export function resolveAccountTierBadge(
   snapshot: AccountQuotaSnapshot | undefined | null,
   fallbackTier: string | undefined | null,
   isDark: boolean,
+  manualUltraTier?: string | null,
 ): AccountTierBadgeMeta {
   const { tier, channelTier, cohortEnabled, liveCohortEnabled, isGeminiOnly } = resolveAccountTierClassification(
     snapshot,
     fallbackTier,
   );
 
+  const resolvedUltra = tier === 'ULTRA' ? resolveUltraTier(snapshot, manualUltraTier) : null;
+
   const labelKey: TierBadgeLabelKey =
     tier === 'ULTRA'
-      ? 'accountsTierUltra'
+      ? resolvedUltra?.tier === '20x'
+        ? 'accountsTierUltra20x'
+        : 'accountsTierUltra5x'
       : tier === 'ENTERPRISE'
         ? 'accountsTierEnterprise'
         : tier === 'PRO'
           ? 'accountsTierPro'
           : 'accountsTierFree';
 
-  const tooltipKey: TierBadgeTooltipKey | null = liveCohortEnabled
-    ? 'accountsNewModelsHint'
-    : cohortEnabled
-      ? 'accountsNewModelsHistoricalHint'
-      : isGeminiOnly
-        ? 'accountsTierProGeminiOnlyTooltip'
-        : null;
+  const tooltipKey: TierBadgeTooltipKey | null =
+    resolvedUltra != null
+      ? resolvedUltra.tier === '20x'
+        ? resolvedUltra.source === 'manual'
+          ? 'accountsTierUltra20xManualTooltip'
+          : 'accountsTierUltra20xAutoTooltip'
+        : resolvedUltra.source === 'manual'
+          ? 'accountsTierUltra5xManualTooltip'
+          : 'accountsTierUltra5xAutoTooltip'
+      : liveCohortEnabled
+        ? 'accountsNewModelsHint'
+        : cohortEnabled
+          ? 'accountsNewModelsHistoricalHint'
+          : isGeminiOnly
+            ? 'accountsTierProGeminiOnlyTooltip'
+            : null;
 
   return {
     tier,
@@ -321,7 +392,10 @@ export function resolveAccountTierBadge(
     style: resolveAccountTierStyle(tier, isDark, {
       cohortEnabled,
       proChannelTier: channelTier,
+      ultraTier: resolvedUltra?.tier ?? null,
     }),
     tooltipKey,
+    ultraTier: resolvedUltra?.tier ?? null,
+    ultraTierSource: resolvedUltra?.source ?? null,
   };
 }

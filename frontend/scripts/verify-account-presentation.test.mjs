@@ -68,3 +68,44 @@ test('账号徽标仅统计当前模型组正在工作的会话，同一粘性�
   expect(claude).toContain('均衡池');
   expect(claude).not.toContain('个会话');
 });
+
+test('号池额度按 Pro=1x、Ultra 5x=5x、Ultra 20x=20x 加权计算并输出等效容量', () => {
+  const pro = { id: 'pro', profile: { tier: 'PRO' }, has_usable_credential: true };
+  const ultraAutoLite = { id: 'ultra', profile: { tier: 'ULTRA' }, has_usable_credential: true };
+  const quotas = {
+    pro: {
+      paidTierId: 'g1-pro-tier',
+      groups: [{
+        family: 'gemini',
+        buckets: [
+          { id: 'f', family: 'gemini', window: '5h', remainingFraction: 0.2254 },
+          { id: 'w', family: 'gemini', window: 'weekly', remainingFraction: 0.0424 },
+        ],
+      }],
+    },
+    ultra: {
+      paidTierId: 'g1-ultra-lite-tier',
+      groups: [{
+        family: 'gemini',
+        buckets: [
+          { id: 'f', family: 'gemini', window: '5h', remainingFraction: 0.913 },
+          { id: 'w', family: 'gemini', window: 'weekly', remainingFraction: 0.8722 },
+        ],
+      }],
+    },
+  };
+
+  const [as5x] = calculatePoolQuotaSummaries([pro, ultraAutoLite], quotas, new Set());
+  expect(as5x.fiveHour.validAccounts).toBe(2);
+  expect(as5x.fiveHour.totalWeight).toBe(6);
+  expect(as5x.fiveHour.overallPercentage).toBe(79.84);
+  expect(as5x.weekly.totalWeight).toBe(6);
+  expect(as5x.weekly.overallPercentage).toBe(73.39);
+
+  const [as20x] = calculatePoolQuotaSummaries([pro, { ...ultraAutoLite, ultra_tier: '20x' }], quotas, new Set());
+  expect(as20x.fiveHour.validAccounts).toBe(2);
+  expect(as20x.fiveHour.totalWeight).toBe(21);
+  expect(as20x.fiveHour.overallPercentage).toBe(88.03);
+  expect(as20x.weekly.totalWeight).toBe(21);
+  expect(as20x.weekly.overallPercentage).toBe(83.27);
+});

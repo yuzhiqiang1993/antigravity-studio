@@ -1,6 +1,6 @@
 import React from 'react';
 import type { TranslationContext } from '../../../i18n';
-import { Key, Zap, Network, Trash2, Tags, Pin, Braces, Ticket, ShieldCheck, NotebookPen } from 'lucide-react';
+import { Key, Zap, Network, Trash2, Tags, Pin, Braces, Ticket, ShieldCheck, NotebookPen, Sparkles } from 'lucide-react';
 import bookmark from 'react-useanimations/lib/bookmark';
 import tag from 'react-useanimations/lib/tag';
 import key from 'react-useanimations/lib/key';
@@ -9,7 +9,7 @@ import globe from 'react-useanimations/lib/globe';
 import trash2 from 'react-useanimations/lib/trash2';
 import code from 'react-useanimations/lib/code';
 import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuDivider } from '../../../components/ui/StudioMenu';
-import type { AccountCardActions, AccountCardState } from '../../../domain/quota/types';
+import type { AccountCardActions, AccountCardState, UltraTier } from '../../../domain/quota/types';
 
 function closeThen(onClose: () => void, action: () => void) {
   return () => {
@@ -30,7 +30,8 @@ export const AccountCardMenu: React.FC<{
   isSuspended?: boolean;
   hasNote?: boolean;
   bankedResetCount?: number;
-}> = ({ open, onClose, actions, state, s, t, isAuthFailed = false, isSuspended = false, hasNote = false, bankedResetCount = 0 }) => {
+  ultraTier?: UltraTier | null;
+}> = ({ open, onClose, actions, state, s, t, isAuthFailed = false, isSuspended = false, hasNote = false, bankedResetCount = 0, ultraTier = null }) => {
   if (!open) return <StudioDropdownMenu open={false} onClose={onClose}>{null}</StudioDropdownMenu>;
   const isRefreshing = state.isRefreshing ?? false;
   const isCheckingAvailability = state.isCheckingAvailability ?? false;
@@ -56,6 +57,13 @@ export const AccountCardMenu: React.FC<{
         />
       )}
       {renderNoteMenuItems({ hasNote, t, onClose, actions })}
+      {ultraTier && actions.onSelectUltraTier && (
+        <StudioDropdownMenuItem
+          text={t(ultraTier === '20x' ? 'accountsUltraTierSwitchTo5xMenu' : 'accountsUltraTierSwitchTo20xMenu')}
+          leadingIcon={<Sparkles size={16} />}
+          onClick={closeThen(onClose, () => actions.onSelectUltraTier?.(ultraTier === '20x' ? '5x' : '20x'))}
+        />
+      )}
       <StudioDropdownMenuItem
         text={s.accountsCopyToken}
         animation={key}

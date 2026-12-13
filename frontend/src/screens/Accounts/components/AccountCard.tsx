@@ -29,6 +29,7 @@ export interface AccountCardProps {
 function renderCardTopSheen(
   isServingNow: boolean,
   isHealthyUltra: boolean,
+  isUltra20x: boolean,
   isCompact: boolean,
   isDark: boolean,
   primaryColor: string,
@@ -46,6 +47,9 @@ function renderCardTopSheen(
     );
   }
   if (!isHealthyUltra) return null;
+  const accentVar = isUltra20x
+    ? 'var(--studio-tier-ultra-20x-accent)'
+    : 'var(--studio-tier-ultra-accent)';
   return (
     <div
       aria-hidden="true"
@@ -56,16 +60,17 @@ function renderCardTopSheen(
       <div
         className="h-[1.5px] w-full"
         style={{
-          background:
-            'linear-gradient(90deg, transparent 6%, color-mix(in srgb, var(--studio-tier-ultra-accent) 72%, transparent) 50%, transparent 94%)',
+          background: `linear-gradient(90deg, transparent 6%, color-mix(in srgb, ${accentVar} ${
+            isUltra20x ? 82 : 72
+          }%, transparent) 50%, transparent 94%)`,
         }}
       />
       <div
         className="h-9 w-full"
         style={{
           background: isDark
-            ? 'linear-gradient(180deg, color-mix(in srgb, var(--studio-tier-ultra-accent) 9%, transparent) 0%, transparent 100%)'
-            : 'linear-gradient(180deg, color-mix(in srgb, var(--studio-tier-ultra-accent) 6%, transparent) 0%, transparent 100%)',
+            ? `linear-gradient(180deg, color-mix(in srgb, ${accentVar} ${isUltra20x ? 12 : 9}%, transparent) 0%, transparent 100%)`
+            : `linear-gradient(180deg, color-mix(in srgb, ${accentVar} ${isUltra20x ? 8 : 6}%, transparent) 0%, transparent 100%)`,
         }}
       />
     </div>
@@ -99,6 +104,10 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
   const isCompact = viewConfig.density === 'compact';
   const isHealthyUltra =
     vm.tierBadge?.tier === 'ULTRA' && !vm.isSuspended && !vm.isAuthFailed;
+  const isUltra20x = isHealthyUltra && vm.tierBadge?.ultraTier === '20x';
+  const ultraAccentVar = isUltra20x
+    ? 'var(--studio-tier-ultra-20x-accent)'
+    : 'var(--studio-tier-ultra-accent)';
 
   return (
     <StudioMarqueeBorder
@@ -116,13 +125,17 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
       } ${
         vm.isServingNow
           ? 'hover:shadow-[0_6px_22px_-4px_color-mix(in_srgb,var(--marquee-primary)_26%,transparent)]'
-          : isHealthyUltra
+          : isUltra20x
             ? isDark
-              ? 'shadow-[0_2px_14px_-3px_rgba(245,158,11,0.16)] hover:shadow-[0_8px_22px_-4px_rgba(245,158,11,0.28)]'
-              : 'shadow-[0_2px_12px_-2px_rgba(180,120,24,0.14),0_1px_2px_rgba(15,23,42,0.05)] hover:shadow-[0_8px_22px_-4px_rgba(180,120,24,0.22),0_2px_6px_rgba(15,23,42,0.06)]'
-            : vm.isAnomaly
-              ? 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_72%,transparent)] shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:border-[var(--md-sys-color-outline)] hover:shadow-[0_6px_16px_-4px_rgba(15,23,42,0.1)]'
-              : 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_85%,transparent)] shadow-[0_1px_2px_rgba(15,23,42,0.05),0_4px_10px_-2px_rgba(15,23,42,0.07)] hover:border-[var(--md-sys-color-outline)] hover:shadow-[0_8px_20px_-4px_rgba(15,23,42,0.13),0_2px_6px_rgba(15,23,42,0.06)]'
+              ? 'shadow-[0_2px_16px_-3px_rgba(168,85,247,0.22)] hover:shadow-[0_8px_24px_-4px_rgba(168,85,247,0.34)]'
+              : 'shadow-[0_2px_14px_-2px_rgba(124,58,237,0.16),0_1px_2px_rgba(15,23,42,0.05)] hover:shadow-[0_8px_24px_-4px_rgba(124,58,237,0.26),0_2px_6px_rgba(15,23,42,0.06)]'
+            : isHealthyUltra
+              ? isDark
+                ? 'shadow-[0_2px_14px_-3px_rgba(245,158,11,0.16)] hover:shadow-[0_8px_22px_-4px_rgba(245,158,11,0.28)]'
+                : 'shadow-[0_2px_12px_-2px_rgba(180,120,24,0.14),0_1px_2px_rgba(15,23,42,0.05)] hover:shadow-[0_8px_22px_-4px_rgba(180,120,24,0.22),0_2px_6px_rgba(15,23,42,0.06)]'
+              : vm.isAnomaly
+                ? 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_72%,transparent)] shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:border-[var(--md-sys-color-outline)] hover:shadow-[0_6px_16px_-4px_rgba(15,23,42,0.1)]'
+                : 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_85%,transparent)] shadow-[0_1px_2px_rgba(15,23,42,0.05),0_4px_10px_-2px_rgba(15,23,42,0.07)] hover:border-[var(--md-sys-color-outline)] hover:shadow-[0_8px_20px_-4px_rgba(15,23,42,0.13),0_2px_6px_rgba(15,23,42,0.06)]'
       }`}
       style={{
         backgroundColor: 'var(--md-sys-color-surface-container)',
@@ -131,14 +144,14 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
           : vm.isSuspended
             ? `color-mix(in srgb, var(--studio-status-error) ${isDark ? 36 : 24}%, var(--md-sys-color-outline-variant))`
             : isHealthyUltra
-              ? `color-mix(in srgb, var(--studio-tier-ultra-accent) ${isDark ? 44 : 56}%, transparent)`
+              ? `color-mix(in srgb, ${ultraAccentVar} ${isDark ? 46 : 56}%, transparent)`
               : undefined,
         boxShadow: vm.isServingNow
           ? `0 4px 16px color-mix(in srgb, ${vm.primaryColor} 18%, transparent)`
           : undefined,
       }}
     >
-      {renderCardTopSheen(vm.isServingNow, isHealthyUltra, isCompact, isDark, vm.primaryColor)}
+      {renderCardTopSheen(vm.isServingNow, isHealthyUltra, isUltra20x, isCompact, isDark, vm.primaryColor)}
       <div
         data-account-card-id={account.id}
         className="relative flex flex-1 flex-col"
