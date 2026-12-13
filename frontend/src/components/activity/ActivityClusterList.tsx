@@ -25,6 +25,7 @@ import {
   type ActivityListMode,
 } from '../../domain/activity/activityCluster';
 import { ActivitySessionCopyButton } from './ActivityRowCells';
+import { WorkspacePathActions } from '../shared/WorkspacePathActions';
 
 export interface ActivityClusterEntryInput {
   key: string;
@@ -185,16 +186,25 @@ function ClusterHeader({ group, options, isCollapsed, onToggle }: {
         {header.workspaceName && (
           <>
             <span className="text-[var(--studio-text-muted)] font-bold select-none shrink-0">·</span>
-            <span
-              className="inline-flex items-center gap-1 text-[var(--studio-text-secondary)] font-medium shrink min-w-0 max-w-[160px] @[900px]:max-w-[240px] @[1200px]:max-w-[320px] @[1480px]:max-w-[440px] truncate"
-              title={
-                header.workspacePath
-                  ? `${header.workspaceName}\n${header.workspacePath}`
-                  : header.workspaceName
-              }
-            >
-              <Folder size={12} className="shrink-0 text-[var(--studio-icon-muted)]" />
-              <span className="truncate">{highlightMatch(header.workspaceName, searchTerm)}</span>
+            <span className="group/ws inline-flex items-center gap-0.5 shrink min-w-0 max-w-[200px] @[900px]:max-w-[280px] @[1200px]:max-w-[360px] @[1480px]:max-w-[480px]">
+              <span
+                className="inline-flex items-center gap-1 text-[var(--studio-text-secondary)] font-medium min-w-0 truncate"
+                title={
+                  header.workspacePath
+                    ? `${header.workspaceName}\n${header.workspacePath}`
+                    : header.workspaceName
+                }
+              >
+                <Folder size={12} className="shrink-0 text-[var(--studio-icon-muted)]" />
+                <span className="truncate">{highlightMatch(header.workspaceName, searchTerm)}</span>
+              </span>
+              {header.workspacePath && (
+                <WorkspacePathActions
+                  workspacePath={header.workspacePath}
+                  iconSize={11.5}
+                  className="opacity-65 group-hover/ws:opacity-100 focus-within:opacity-100 transition-opacity"
+                />
+              )}
             </span>
           </>
         )}

@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { Folder, ChevronDown, Inbox } from 'lucide-react';
 import { StudioCheckbox } from '../../../components/ui/StudioCheckbox';
+import { WorkspacePathActions } from '../../../components/shared/WorkspacePathActions';
 import { useTranslation, type TranslationContext } from '../../../i18n';
 import { useInFlightSessionStore } from '../../../stores/useInFlightSessionStore';
 import { resolveLiveSessionActionLabel } from '../../../utils/actionLabels.ts';
@@ -125,13 +126,18 @@ const SessionGroupHeading = React.memo(function SessionGroupHeading({
         )}
       </div>
 
-      {parentPath && (
-        <span
-          className="min-w-0 max-w-[45%] truncate font-mono text-[11px] text-[var(--studio-text-muted)]"
-          title={group.fullPath}
-        >
-          {parentPath}
-        </span>
+      {group.fullPath && group.fullPath !== UNCATEGORIZED_WORKSPACE_KEY && (
+        <div className="flex min-w-0 max-w-[50%] items-center gap-1 shrink">
+          {parentPath && (
+            <span
+              className="min-w-0 truncate font-mono text-[11px] text-[var(--studio-text-muted)]"
+              title={group.fullPath}
+            >
+              {parentPath}
+            </span>
+          )}
+          <WorkspacePathActions workspacePath={group.fullPath} iconSize={12} />
+        </div>
       )}
     </div>
   );
