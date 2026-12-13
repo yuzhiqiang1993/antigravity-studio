@@ -1,3 +1,4 @@
+import type { I18nKey } from '../../i18n/types';
 import type { ActivityLog, ActivityPayload, AppConfig } from '../../types';
 import type { OfficialCatalogSnapshot } from '../../types/ipc';
 import type { StatusBadgeVariant } from '../../components/ui/StatusBadge';
@@ -23,32 +24,20 @@ export const MAX_SAFE_RENDER_CHARS = 24_000;
 /** cURL 中请求体命令行长度上限：超过则改用 --data @-（避免命令行过长）。 */
 export const MAX_INLINE_BODY_CHARS = 2000;
 
-/** error_source 语义中文化。 */
-export const ERROR_SOURCE_LABELS: Record<string, string> = {
-  UPSTREAM_RESPONSE: '上游响应错误',
-  UPSTREAM_TRANSPORT: '上游网络传输错误',
-  UPSTREAM_PROTOCOL: '上游协议错误',
-  ACCOUNT_POOL_PREFLIGHT: '账号配额与权限预检',
-  STUDIO_ADAPTER: 'Studio 协议适配错误',
-  STUDIO_PROXY: 'Studio 代理错误',
-  REQUEST_CANCELLED: '客户端取消',
-  DOWNSTREAM_TRANSPORT: '客户端网络传输错误',
-  TRANSPORT: '网络传输错误',
-  PROTOCOL: '协议解析错误',
-  TIMEOUT: '请求超时',
-};
-
-/** error_source 到 i18n key 的映射（值缺失时回退到中文兜底）。 */
-export const ERROR_SOURCE_KEYS: Record<string, string> = {
-  UPSTREAM_RESPONSE: 'activityErrorSourceUpstreamResponse',
-  UPSTREAM_TRANSPORT: 'activityErrorSourceUpstreamTransport',
-  UPSTREAM_PROTOCOL: 'activityErrorSourceUpstreamProtocol',
-  ACCOUNT_POOL_PREFLIGHT: 'activityErrorSourceAccountPoolPreflight',
-  STUDIO_ADAPTER: 'activityErrorSourceStudioAdapter',
-  STUDIO_PROXY: 'activityErrorSourceStudioProxy',
-  REQUEST_CANCELLED: 'activityRequestCancelled',
-  DOWNSTREAM_TRANSPORT: 'activityErrorSourceDownstreamTransport',
-};
+/** 包含历史日志中的 TRANSPORT、PROTOCOL 与 TIMEOUT。 */
+export const ERROR_SOURCE_KEYS = new Map<string, I18nKey>([
+  ['UPSTREAM_RESPONSE', 'activityErrorSourceUpstreamResponse'],
+  ['UPSTREAM_TRANSPORT', 'activityErrorSourceUpstreamTransport'],
+  ['UPSTREAM_PROTOCOL', 'activityErrorSourceUpstreamProtocol'],
+  ['ACCOUNT_POOL_PREFLIGHT', 'activityErrorSourceAccountPoolPreflight'],
+  ['STUDIO_ADAPTER', 'activityErrorSourceStudioAdapter'],
+  ['STUDIO_PROXY', 'activityErrorSourceStudioProxy'],
+  ['REQUEST_CANCELLED', 'activityRequestCancelled'],
+  ['DOWNSTREAM_TRANSPORT', 'activityErrorSourceDownstreamTransport'],
+  ['TRANSPORT', 'activityErrorSourceTransport'],
+  ['PROTOCOL', 'activityErrorSourceProtocol'],
+  ['TIMEOUT', 'activityErrorSourceTimeout'],
+]);
 
 /** 尝试把字符串按 JSON 美化，失败时原样返回。 */
 export function tryPrettyJson(raw: string): string {
@@ -340,23 +329,23 @@ export function resolveActivityTokenMetrics(
   };
 }
 
-export const SPEED_REASON_KEYS: Record<string, string> = {
-  single_chunk: 'activitySpeedReasonSingleChunk',
-  buffered_burst: 'activitySpeedReasonBufferedBurst',
-  non_streaming: 'activitySpeedReasonNonStreaming',
-  zero_time_span: 'activitySpeedReasonZeroTimeSpan',
-  zero_duration: 'activitySpeedReasonZeroDuration',
-  missing_observation: 'activitySpeedReasonMissingObservation',
-  insufficient_tokens: 'activitySpeedReasonInsufficientTokens',
-  unsupported_content: 'activitySpeedReasonUnsupportedContent',
-};
+const SPEED_REASON_KEYS = new Map<string, I18nKey>([
+  ['single_chunk', 'activitySpeedReasonSingleChunk'],
+  ['buffered_burst', 'activitySpeedReasonBufferedBurst'],
+  ['non_streaming', 'activitySpeedReasonNonStreaming'],
+  ['zero_time_span', 'activitySpeedReasonZeroTimeSpan'],
+  ['zero_duration', 'activitySpeedReasonZeroDuration'],
+  ['missing_observation', 'activitySpeedReasonMissingObservation'],
+  ['insufficient_tokens', 'activitySpeedReasonInsufficientTokens'],
+  ['unsupported_content', 'activitySpeedReasonUnsupportedContent'],
+]);
 
 export function resolveSpeedReasonText(
   reason: string | null | undefined,
   label: ActivityLabelLookup,
 ): string {
   if (!reason) return '';
-  return label(SPEED_REASON_KEYS[reason] ?? 'activitySpeedReasonUnknown', reason);
+  return label(SPEED_REASON_KEYS.get(reason) ?? 'activitySpeedReasonUnknown', reason);
 }
 
 export interface ActivityTimingSegment {
