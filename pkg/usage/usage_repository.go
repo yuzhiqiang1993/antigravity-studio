@@ -232,11 +232,13 @@ func (r *UsageRepository) getDB() (*sql.DB, error) {
 	return db, nil
 }
 
+const defaultUSDToCNYRate = 7.25
+
 func (r *UsageRepository) GetExchangeRate() float64 {
 	cacheFile := r.paths.ExchangeRateCacheFile()
 	info, err := os.Stat(cacheFile)
 	if err != nil {
-		return 7.25
+		return defaultUSDToCNYRate
 	}
 	r.rateMu.RLock()
 	if !r.rateMtime.IsZero() && r.rateMtime.Equal(info.ModTime()) && r.rateCached > 0 {
@@ -260,8 +262,8 @@ func (r *UsageRepository) GetExchangeRate() float64 {
 		}
 	}
 	r.rateMtime = info.ModTime()
-	r.rateCached = 7.25
-	return 7.25
+	r.rateCached = defaultUSDToCNYRate
+	return defaultUSDToCNYRate
 }
 
 // GetUsageStats deliberately does not reuse the legacy summary: it has neither

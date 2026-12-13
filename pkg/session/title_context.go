@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 // 会话标题上下文提取。
@@ -53,15 +55,6 @@ var (
 	titleSlashCommandRe = regexp.MustCompile(`^\s*/[A-Za-z][A-Za-z0-9_-]*\s*`)
 	titleStepIndexRe    = regexp.MustCompile(`"step_index"\s*:\s*(\d+)`)
 )
-
-var trivialPrompts = map[string]bool{
-	"开始": true, "继续": true, "好的": true, "确认": true, "启动": true, "确定": true,
-	"运行": true, "收到": true, "同意": true, "执行": true, "提交": true, "开始吧": true,
-	"可以": true, "行": true, "没问题": true, "你好": true, "hi": true, "hello": true,
-	"在吗": true, "测试": true, "go": true, "yes": true, "ok": true, "run": true,
-	"start": true, "continue": true, "proceed": true, "done": true, "push": true,
-	"commit": true,
-}
 
 // ExtractTitleContext 收集用于生成标题的会话上下文；没有可用用户诉求时返回空串。
 func ExtractTitleContext(opts TitleContextOptions) string {
@@ -394,19 +387,8 @@ func summarizeRequest(input string, budget int) string {
 	return strings.Join(parts, "\n")
 }
 
-var (
-	fillerOnlyRegex = regexp.MustCompile(`^(嗯|恩|好|好的|可以|行|开始吧|开始|继续|收到|确认|没问题|ok|okay|yes|go|done|please)+$`)
-	fillerReplacer  = strings.NewReplacer("，", "", ",", "", " ", "", "、", "", "吧", "")
-)
-
 func isTrivialPrompt(text string) bool {
-	normalized := strings.ToLower(strings.TrimSpace(text))
-	normalized = strings.Trim(normalized, "。！？!?.,，、~～ ")
-	if trivialPrompts[normalized] {
-		return true
-	}
-	// 「嗯好，开始吧」这类纯寒暄没有信息量，按填充词判定
-	return fillerOnlyRegex.MatchString(fillerReplacer.Replace(normalized))
+	return model.IsTrivialPrompt(text)
 }
 
 func fileNameOf(path string) string {

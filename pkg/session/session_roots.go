@@ -246,15 +246,6 @@ func ReadFirstStepUserPrompt(brainDir string) string {
 	return ""
 }
 
-// SessionPhysicalSize 统计会话物理占用：conversation db + wal + pb + 当前 transcript 文件。
-func SessionPhysicalSize(runtimeDir, sessionID string) int64 {
-	if strings.TrimSpace(sessionID) == "" || filepath.Base(sessionID) != sessionID {
-		return 0
-	}
-	transcriptPath := ResolveTranscriptPath(filepath.Join(runtimeDir, "brain", sessionID))
-	return SessionPhysicalSizeWithTranscript(runtimeDir, sessionID, transcriptPath)
-}
-
 // SessionPhysicalSizeWithTranscript 使用已解析的 transcriptPath 统计会话物理占用，避免重复定位转录文件。
 func SessionPhysicalSizeWithTranscript(runtimeDir, sessionID, transcriptPath string) int64 {
 	if strings.TrimSpace(sessionID) == "" || filepath.Base(sessionID) != sessionID {

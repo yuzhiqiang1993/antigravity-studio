@@ -60,17 +60,6 @@ func windowUrgencyScores(weekly, fiveHour *model.ModelQuotaInfo, nowSec int64) (
 	return fiveHourScore, fiveHourScore + weeklyScore*WeeklyWeightMultiplier
 }
 
-// IsWeeklyUrgent 周配额是否高于阈值且处于 24 小时临期窗口。
-func IsWeeklyUrgent(snap *model.AccountQuotaSnapshot, family string, thresholdPercent int, nowSec int64) bool {
-	return quotaWindowUrgent(FamilyWeeklyQuota(snap, family), thresholdPercent, nowSec, weeklyUrgentWindowSeconds)
-}
-
-// IsFiveHourUrgent 5 小时配额是否高于阈值且处于滚动窗口临期区间。
-func IsFiveHourUrgent(snap *model.AccountQuotaSnapshot, family string, thresholdPercent int, nowSec int64) bool {
-	fiveHour := pickLowestQuota(FamilyFiveHourQuotas(snap, family))
-	return quotaWindowUrgent(fiveHour, thresholdPercent, nowSec, fiveHourUrgentWindowSeconds)
-}
-
 func quotaWindowUrgent(quota *model.ModelQuotaInfo, thresholdPercent int, nowSec, windowSeconds int64) bool {
 	if quota == nil || QuotaIsLow(*quota, thresholdPercent) {
 		return false
