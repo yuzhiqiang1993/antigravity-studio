@@ -1,4 +1,5 @@
 import React from 'react';
+import type { I18nDictionary } from '../../i18n';
 import type { ActivityLog } from '../../types';
 import { formatCompactTokens } from '../../domain/model/contextWindow';
 import { ContextUsageCardBody } from '../shared/ContextUsageIndicator';
@@ -10,8 +11,8 @@ import { type resolveActivityTokenMetrics } from '../../domain/activity/activity
 export const ActivityTokenSection: React.FC<{
   log: ActivityLog;
   tokenMetrics: ReturnType<typeof resolveActivityTokenMetrics>;
-  label: (key: string, fallback: string) => string;
-}> = ({ log, tokenMetrics, label }) => {
+  s: I18nDictionary;
+}> = ({ log, tokenMetrics, s }) => {
   const {
     displayTotalTokens,
     displayContextTokens,
@@ -25,11 +26,11 @@ export const ActivityTokenSection: React.FC<{
   if (!hasTokenInfo) return null;
 
   return (
-    <SectionCard title={label('activityDetailTokenSection', 'Token 消耗明细')}>
+    <SectionCard title={s.activityDetailTokenSection}>
       <div className="grid grid-cols-3 gap-2">
         {displayContextTokens != null && (
           <MetricTile
-            label={label('activityDetailContextTokens', '上下文 (Ctx)')}
+            label={s.activityDetailContextTokens}
             value={
               contextUsagePercent != null && modelContextWindow != null && modelContextWindow > 0
                 ? `${formatTokens(displayContextTokens)} (${contextUsagePercent.toFixed(1)}% / ${formatCompactTokens(modelContextWindow)})`
@@ -38,13 +39,13 @@ export const ActivityTokenSection: React.FC<{
             emphasis
           />
         )}
-        <MetricTile label={label('activityDetailPromptTokens', '输入 (Prompt)')} value={formatTokens(log.input_tokens)} />
+        <MetricTile label={s.activityDetailPromptTokens} value={formatTokens(log.input_tokens)} />
         <MetricTile
-          label={label('activityDetailCompletionTokens', '输出 (Completion)')}
+          label={s.activityDetailCompletionTokens}
           value={formatTokens(log.output_tokens)}
         />
         <MetricTile
-          label={label('activityDetailTotalTokens', '总计 (Total)')}
+          label={s.activityDetailTotalTokens}
           value={formatTokens(displayTotalTokens)}
           emphasis={displayContextTokens == null}
         />
@@ -54,7 +55,7 @@ export const ActivityTokenSection: React.FC<{
           <ContextUsageCardBody usage={resolvedContextUsage} embedded />
           {!!resolvedContextUsage.compressionThreshold && (
             <DetailRow
-              name={label('policyCheckpoint', '压缩预备线')}
+              name={s.policyCheckpoint}
               value={formatTokens(resolvedContextUsage.compressionThreshold)}
             />
           )}
@@ -67,27 +68,27 @@ export const ActivityTokenSection: React.FC<{
         cacheHitRate != null) && (
         <div className="grid grid-cols-3 gap-2">
           <MetricTile
-            label={label('activityDetailReasoningTokens', '推理 (Thinking)')}
+            label={s.activityDetailReasoningTokens}
             value={formatTokens(log.reasoning_tokens)}
           />
           <MetricTile
-            label={label('activityDetailCacheReadTokens', '缓存读取 (Read)')}
+            label={s.activityDetailCacheReadTokens}
             value={log.cache_read_tokens == null && !log.is_official_passthrough
-              ? label('activityCacheUnreported', '上游未回报')
+              ? s.activityCacheUnreported
               : formatTokens(log.cache_read_tokens)}
           />
           {log.cache_write_tokens != null && (
-            <MetricTile label={label('activityCacheWriteLabel', '缓存写入')} value={formatTokens(log.cache_write_tokens)} />
+            <MetricTile label={s.activityCacheWriteLabel} value={formatTokens(log.cache_write_tokens)} />
           )}
           {log.unattributed_tokens != null && (
             <MetricTile
-              label={label('activityDetailUnattributedTokens', '未归因')}
+              label={s.activityDetailUnattributedTokens}
               value={formatTokens(log.unattributed_tokens)}
             />
           )}
           {cacheHitRate != null && (
             <MetricTile
-              label={label('activityDetailCacheHitRate', '缓存命中率')}
+              label={s.activityDetailCacheHitRate}
               value={`${cacheHitRate.toFixed(1)}%`}
               tone="var(--studio-text-accent)"
             />
@@ -101,29 +102,29 @@ export const ActivityTokenSection: React.FC<{
 /** 5. 估算费用板块 */
 export const ActivityCostSection: React.FC<{
   tokenMetrics: ReturnType<typeof resolveActivityTokenMetrics>;
-  label: (key: string, fallback: string) => string;
-}> = ({ tokenMetrics, label }) => {
+  s: I18nDictionary;
+}> = ({ tokenMetrics, s }) => {
   const { cost, savingsUsd, cacheHitRate } = tokenMetrics;
   if (!cost) return null;
 
   return (
-    <SectionCard title={label('activityCostLabel', '估算费用')}>
+    <SectionCard title={s.activityCostLabel}>
       <div className="grid grid-cols-3 gap-2">
         <MetricTile
-          label={label('activityCostLabel', '估算费用')}
+          label={s.activityCostLabel}
           value={cost.label}
           tone="var(--studio-text-warning)"
         />
         {savingsUsd != null && savingsUsd > 0 && (
           <MetricTile
-            label={label('activityDetailSavings', '缓存节省')}
+            label={s.activityDetailSavings}
             value={savingsUsd < 0.001 ? '<$0.001' : `≈$${savingsUsd.toFixed(3)}`}
             tone="var(--studio-text-success)"
           />
         )}
         {cacheHitRate != null && (
           <MetricTile
-            label={label('activityDetailCacheHitRate', '缓存命中率')}
+            label={s.activityDetailCacheHitRate}
             value={`${cacheHitRate.toFixed(1)}%`}
           />
         )}

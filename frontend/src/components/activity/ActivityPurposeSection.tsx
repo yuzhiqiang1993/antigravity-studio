@@ -1,4 +1,5 @@
 import React from 'react';
+import type { I18nDictionary } from '../../i18n';
 import { maskActivityTextEmails } from '../../domain/activity/displayPrivacy';
 import { activityTokenLabel } from '../../domain/activity/activityRow';
 import { SURFACE_SUNKEN, OUTLINE, TEXT_PRIMARY, TEXT_SECONDARY, TEXT_TERTIARY } from '../../domain/activity/activityDetailHelpers';
@@ -9,26 +10,24 @@ interface PurposeProps {
   purposeMeta: ReturnType<typeof resolveActivityPurposeMeta>;
   phaseLabel: string | null;
   isPrivacyMode: boolean;
-  en: boolean;
-  s: Record<string, string>;
-  label: (key: string, fallback: string) => string;
+  s: I18nDictionary;
   copiedField: string | null;
   onCopy: (text: string, field: string) => void;
 }
 
-function CompressionRows({ purposeMeta, en, label }: PurposeProps) {
+function CompressionRows({ purposeMeta, s }: PurposeProps) {
   const { purpose, compressionMetrics } = purposeMeta;
   if (!compressionMetrics) return null;
   return (
     <>
       {compressionMetrics.beforeTokens != null && (
         <DetailRow
-          name={label('activityDetailCompressionBefore', '压缩前上下文')}
+          name={s.activityDetailCompressionBefore}
           value={
             <span>
               {compressionMetrics.beforeTokens.toLocaleString()} tokens ({activityTokenLabel(compressionMetrics.beforeTokens)})
               {compressionMetrics.isEstimatedBefore && (
-                <span className="ml-1.5 text-[10.5px] text-[var(--studio-text-muted)]">({en ? 'Estimated' : '参考上轮估算'})</span>
+                <span className="ml-1.5 text-[10.5px] text-[var(--studio-text-muted)]">({s.activityCompressionEstimated})</span>
               )}
             </span>
           }
@@ -36,13 +35,13 @@ function CompressionRows({ purposeMeta, en, label }: PurposeProps) {
         />
       )}
       <DetailRow
-        name={label('activityDetailCompressionAfter', '压缩后上下文')}
+        name={s.activityDetailCompressionAfter}
         value={
           compressionMetrics.afterTokens != null ? (
             `${compressionMetrics.afterTokens.toLocaleString()} tokens (${activityTokenLabel(compressionMetrics.afterTokens)})`
           ) : (
             <span className="text-[var(--studio-text-warning)]">
-              {label('activityDetailCompressionAwaiting', '等待下轮续接请求确认...')}
+              {s.activityDetailCompressionAwaiting}
             </span>
           )
         }
@@ -50,7 +49,7 @@ function CompressionRows({ purposeMeta, en, label }: PurposeProps) {
       />
       {compressionMetrics.savedTokens != null && compressionMetrics.savedTokens > 0 && (
         <DetailRow
-          name={label('activityDetailCompressionReleased', '释放 / 压缩率')}
+          name={s.activityDetailCompressionReleased}
           value={`${compressionMetrics.savedTokens.toLocaleString()} tokens (${activityTokenLabel(compressionMetrics.savedTokens)})${compressionMetrics.reductionPercent != null ? ` · -${compressionMetrics.reductionPercent}%` : ''}`}
           tone="var(--studio-text-success)"
           mono
@@ -58,14 +57,14 @@ function CompressionRows({ purposeMeta, en, label }: PurposeProps) {
       )}
       {compressionMetrics.summaryTokens != null && compressionMetrics.summaryTokens > 0 && (
         <DetailRow
-          name={label('activityDetailCompressionSummaryOut', '生成摘要输出')}
+          name={s.activityDetailCompressionSummaryOut}
           value={`${compressionMetrics.summaryTokens.toLocaleString()} tokens`}
           mono
         />
       )}
       {purpose?.compressionTaskLogId && (
         <DetailRow
-          name={label('activityDetailCompressionLinkedTask', '关联压缩任务')}
+          name={s.activityDetailCompressionLinkedTask}
           value={purpose.compressionTaskLogId}
           mono
         />
@@ -74,14 +73,14 @@ function CompressionRows({ purposeMeta, en, label }: PurposeProps) {
   );
 }
 
-function InspectionResult({ purposeMeta, en, label, isPrivacyMode, copiedField, onCopy }: PurposeProps) {
+function InspectionResult({ purposeMeta, s, isPrivacyMode, copiedField, onCopy }: PurposeProps) {
   const { purpose, inspectTargetText, verdictText } = purposeMeta;
   return (
     <>
       {inspectTargetText && (
         <div className="space-y-1.5 pt-0.5">
           <div className="flex items-center justify-between text-xs">
-            <span style={{ color: TEXT_TERTIARY }}>{label('activityDetailInspectTarget', '处理对象')}</span>
+            <span style={{ color: TEXT_TERTIARY }}>{s.activityDetailInspectTarget}</span>
             {purpose?.pendingTool && (
               <span
                 className="rounded border px-1.5 py-0.5 font-mono text-[11px] font-semibold"
@@ -98,9 +97,9 @@ function InspectionResult({ purposeMeta, en, label, isPrivacyMode, copiedField, 
           {purpose?.pendingTarget ? (
             <CopyableTarget
               text={maskActivityTextEmails(purpose.pendingTarget, isPrivacyMode)}
-              copyTitle={en ? 'Copy' : '复制'}
+              copyTitle={s.commonCopy}
               copied={copiedField === 'inspect-target'}
-              buttonLabel={copiedField === 'inspect-target' ? label('commonCopied', '已复制') : en ? 'Copy' : '复制'}
+              buttonLabel={copiedField === 'inspect-target' ? s.commonCopied : s.commonCopy}
               onCopy={(text) => onCopy(text, 'inspect-target')}
             />
           ) : (
@@ -115,37 +114,37 @@ function InspectionResult({ purposeMeta, en, label, isPrivacyMode, copiedField, 
       )}
       {verdictText && (
         <DetailRow
-          name={label('activityDetailVerdict', '判定结果')}
+          name={s.activityDetailVerdict}
           value={verdictText}
         />
       )}
       {purpose?.reason && (
         <DetailRow
-          name={label('activityDetailReasonDesc', '判定说明')}
+          name={s.activityDetailReasonDesc}
           value={maskActivityTextEmails(purpose.reason, isPrivacyMode)}
         />
       )}
       {purpose?.generatedTitle && (
         <DetailRow
-          name={label('activityDetailGeneratedTitle', '生成结果')}
+          name={s.activityDetailGeneratedTitle}
           value={maskActivityTextEmails(purpose.generatedTitle, isPrivacyMode)}
         />
       )}
       {purpose?.searchQuery && (
         <DetailRow
-          name={label('activityDetailSearchQuery', '检索词')}
+          name={s.activityDetailSearchQuery}
           value={maskActivityTextEmails(purpose.searchQuery, isPrivacyMode)}
         />
       )}
       {purpose?.subagentTask && (
         <DetailRow
-          name={label('activityDetailSubagentTask', '子代理任务')}
+          name={s.activityDetailSubagentTask}
           value={maskActivityTextEmails(purpose.subagentTask, isPrivacyMode)}
         />
       )}
       {purpose?.parentSessionId && (
         <DetailRow
-          name={label('activityDetailParentSession', '关联父会话')}
+          name={s.activityDetailParentSession}
           value={purpose.parentSessionId}
           mono
         />
@@ -156,7 +155,7 @@ function InspectionResult({ purposeMeta, en, label, isPrivacyMode, copiedField, 
 
 /** 0. 调用用途与结果板块 */
 export const ActivityPurposeSection: React.FC<PurposeProps> = (props) => {
-  const { purposeMeta, phaseLabel, isPrivacyMode, s, label } = props;
+  const { purposeMeta, phaseLabel, isPrivacyMode, s } = props;
   const {
     purpose,
     compression,
@@ -169,14 +168,14 @@ export const ActivityPurposeSection: React.FC<PurposeProps> = (props) => {
   if (!showPurposeSection) return null;
 
   return (
-    <SectionCard title={label('activityDetailPurposeSection', '调用用途与结果')}>
+    <SectionCard title={s.activityDetailPurposeSection}>
       <DetailRow
-        name={label('activityDetailPurposeType', '调用用途')}
+        name={s.activityDetailPurposeType}
         value={compression !== 'none' ? compressionText : phaseLabel}
       />
       {purposeTriggerReason && (
         <DetailRow
-          name={label('activityDetailTriggerReason', '触发原因')}
+          name={s.activityDetailTriggerReason}
           value={maskActivityTextEmails(purposeTriggerReason, isPrivacyMode)}
         />
       )}
