@@ -23,8 +23,6 @@ import type {
 import type { ReasoningCapability } from '../../../types/ipc';
 
 export {
-  type DiscoveredModelInfo,
-  buildDiscoveredReasoningDraft,
   createManualCatalogModel,
   mergeDiscoveredCatalogModels,
   mergeDiscoveredTokenLimit,

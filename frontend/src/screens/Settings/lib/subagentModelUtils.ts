@@ -8,9 +8,6 @@ export type SubagentModelMode = 'official_default' | 'inherit' | 'custom';
 export const SUBAGENT_ROLE_BUCKETS = ['research', 'coder', 'auditor', 'browser', 'image', 'self'] as const;
 export type SubagentRoleBucket = (typeof SUBAGENT_ROLE_BUCKETS)[number];
 
-/** Antigravity 客户端读取的三个子代理档位键。 */
-const SUBAGENT_TIER_KEYS = ['flash', 'pro', 'flashLite'] as const;
-
 export function normalizeSubagentMode(raw?: string | null): SubagentModelMode {
   if (raw === 'custom' || raw === 'inherit' || raw === 'official_default') return raw;
   return 'official_default';
@@ -150,19 +147,4 @@ export function resolveHostVisibleSubagentCandidates(
     seen.add(candidate.id);
     return true;
   });
-}
-
-/**
- * 从实时官方目录解析官方档位当前指向的模型名。
- * 同一档位命中多个模型时只取第一个，避免展示过长。
- */
-export function resolveOfficialTierModelNames(officialModels: OfficialCatalogModel[]): string[] {
-  if (officialModels.length === 0) return [];
-  const names = SUBAGENT_TIER_KEYS.map((tier) => {
-    const model = officialModels.find((item) =>
-      item.tierGroupIds.some((group) => group.toLowerCase() === tier.toLowerCase()),
-    );
-    return model ? model.displayName.trim() || model.catalogModelId : null;
-  }).filter((name): name is string => name !== null);
-  return Array.from(new Set(names));
 }

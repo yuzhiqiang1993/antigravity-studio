@@ -5,7 +5,7 @@
 .studio-ambient-background {
   /* 页面底读 background 而非 surface：surface 是卡片/弹窗的浅色，
      两者同值时页面和卡片会糊成一片。 */
-  background-color: var(--md-sys-color-background, #FAF4F6);
+  background-color: var(--md-sys-color-background);
   background-image: linear-gradient(
     135deg,
     var(--md-sys-color-background) 0%,

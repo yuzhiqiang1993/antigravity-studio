@@ -2,8 +2,6 @@ import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { webMotion, type MotionHandle } from '../../utils/webMotion';
 import { prefersReducedMotion, useReducedMotion } from '../../hooks/useReducedMotion';
 
-export { prefersReducedMotion } from '../../hooks/useReducedMotion';
-
 /**
  * 与 App 现有动效语言对齐的参数（见 index.css 的 navigationEnter / cardEnter / containerEnter）。
  *
