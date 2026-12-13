@@ -306,6 +306,51 @@ func TestOAuthExchangeUsesClientRegistryAndRetriesEOF(t *testing.T) {
 	}
 }
 
+func TestOAuthShutdownReleasesManagerLock(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		close(started)
+		<-release
+	}))
+	defer server.Close()
+	closing := make(chan struct{})
+	server.Config.RegisterOnShutdown(func() { close(closing) })
+	manager := &OAuthFlowManager{activeFlow: &activeOAuthFlow{server: server.Config}}
+	request := make(chan error, 1)
+	go func() {
+		resp, err := server.Client().Get(server.URL)
+		if err == nil {
+			resp.Body.Close()
+		}
+		request <- err
+	}()
+	select {
+	case <-started:
+	case err := <-request:
+		t.Fatalf("callback failed to start: %v", err)
+	}
+	done := make(chan struct{})
+	go func() {
+		manager.CancelAuthorization()
+		close(done)
+	}()
+	select {
+	case <-closing:
+	case <-done:
+		t.Error("shutdown did not wait for the active callback")
+	}
+	if manager.mu.TryLock() {
+		manager.mu.Unlock()
+	} else {
+		t.Error("callback shutdown blocks unrelated token refreshes")
+	}
+	close(release)
+	<-done
+	if err := <-request; err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestReplacedOAuthCallbackCannotExchangeOnNewFlow(t *testing.T) {
 	var calls atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
