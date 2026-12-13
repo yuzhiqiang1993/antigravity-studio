@@ -11,6 +11,7 @@ import { useNotificationStore } from '../src/stores/useNotificationStore.ts';
 import { useTrayMenuRuntime } from '../src/tray/useTrayMenuRuntime.ts';
 import { useUpstreamHealthStore } from '../src/stores/useUpstreamHealthStore.ts';
 import { useConfigStore } from '../src/stores/useConfigStore.ts';
+import { useUsageStore } from '../src/stores/useUsageStore.ts';
 import { useModelStore } from '../src/stores/useModelStore.ts';
 import { useAccountStore, isSameAccountRecord } from '../src/stores/useAccountStore.ts';
 import { useEgressRegionStore } from '../src/stores/useEgressRegionStore.ts';
@@ -28,7 +29,7 @@ import { OutboundProxyStatusBar } from '../src/screens/Settings/components/Outbo
 const renderHook = createHookRenderer();
 const originalApi = { ...StudioApi };
 const originalService = { ...StudioService };
-const stores = [useConfigStore, useModelStore, useAccountStore, useOverviewStore, useInFlightSessionStore, useHostCdpStore, useEgressRegionStore, useUpstreamHealthStore];
+const stores = [useConfigStore, useUsageStore, useModelStore, useAccountStore, useOverviewStore, useInFlightSessionStore, useHostCdpStore, useEgressRegionStore, useUpstreamHealthStore];
 const initialStates = stores.map((store) => store.getState());
 afterEach(() => {
   Object.assign(StudioApi, originalApi);
@@ -56,6 +57,23 @@ const config = (config_revision, excluded_account_ids = []) => ({
 });
 
 const catalog = (id) => ({ models: [{ catalog_model_id: id }] });
+
+test('用量筛选切换时间后按原始模型 ID 取名，不能读到继承属性', () => {
+  const { rememberModels, knownModelNames } = useUsageStore.getState();
+  const models = [
+    { id: 'constructor', display_name: 'First' },
+    { id: '__proto__', display_name: 'Second' },
+  ];
+  for (const { id } of models) assert.equal(knownModelNames[id], undefined);
+  rememberModels(models);
+  const saved = useUsageStore.getState();
+  for (const { id, display_name } of models) {
+    assert.equal(saved.knownModelNames[id], display_name);
+    assert.equal(knownModelNames[id], undefined);
+  }
+  rememberModels(models);
+  assert.equal(useUsageStore.getState(), saved);
+});
 
 test('活动日志自动滚动写入失败时将原始错误交给界面', async () => {
   const failure = new Error('write failed');
