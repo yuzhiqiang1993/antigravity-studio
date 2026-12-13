@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { StudioApi } from '../src/ipc/bindings.ts';
 import { StudioService, events } from '../src/mygo.ts';
 import { StudioEvents } from '../src/ipc/events.ts';
+import { useSingleAccountWakeSession } from '../src/screens/Accounts/dialogs/useSingleAccountWakeSession.ts';
 import { useBatchAccountWakeSession } from '../src/screens/Accounts/dialogs/useBatchAccountWakeSession.ts';
 import { useAccountsRuntimeSync } from '../src/screens/Accounts/hooks/useAccountsRuntimeSync.ts';
 import { useAccountDialogMutations } from '../src/screens/Accounts/hooks/useAccountDialogMutations.ts';
@@ -63,6 +64,41 @@ test('活动日志自动滚动写入失败时将原始错误交给界面', async
   const failure = new Error('write failed');
   StudioService.setActivityAutoScroll = async () => { throw failure; };
   await assert.rejects(StudioApi.setActivityAutoScroll(false), (error) => error === failure);
+});
+
+test('同号重新唤醒后丢弃旧任务的返回结果和批量进度', async () => {
+  const first = deferred(), next = deferred();
+  const account = { id: 'a' };
+  const original = StudioEvents.onAccountWakeProgress;
+  const options = { enabled: true, accountId: account.id, targetAccount: account, t: (key) => key };
+  const config = { wakeGemini: true, wakeClaude: false, wakePrompt: 'demo' };
+  let session, onProgress;
+  function Harness() {
+    session = useSingleAccountWakeSession(options);
+    return null;
+  }
+  StudioEvents.onAccountWakeProgress = (cb) => { onProgress = cb; return () => {}; };
+  StudioApi.stopQuickWakeAccount = async () => {};
+  try {
+    await renderHook(Harness);
+    StudioApi.quickWakeAccount = () => first.promise;
+    await act(async () => { void session.startSingleWake(['GEMINI'], config); });
+    await act(async () => session.stopSingleWake());
+    StudioApi.quickWakeAccount = () => next.promise;
+    await act(async () => { void session.startSingleWake(['GEMINI'], config); });
+    const current = session.progress;
+    await act(async () => {
+      onProgress({ is_running: true, states: { a: { status: 'RUNNING' } } });
+      first.reject(new Error('late'));
+    });
+    assert.equal(session.progress, current);
+    await act(async () => next.resolve(null));
+    assert.equal(session.progress.isRunning, false);
+    assert.equal(session.progress.failedCount, 1);
+  } finally {
+    StudioEvents.onAccountWakeProgress = original;
+    useNotificationStore.getState().reset();
+  }
 });
 
 test('唤醒筛选不得把空集合发成全选，连续勾选按操作顺序保存', async () => {
