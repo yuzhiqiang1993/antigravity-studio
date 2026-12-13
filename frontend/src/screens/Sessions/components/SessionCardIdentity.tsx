@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { StatusBadge } from '../../../components/ui/StatusBadge';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
+import { WorkspacePathActions } from '../../../components/shared/WorkspacePathActions';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import type { TranslationContext } from '../../../i18n';
 import type { SessionSourceType, SessionSummary } from '../../../domain/session/types';
@@ -144,12 +145,21 @@ export function SessionIdentity({
       {showWorkspaceBadge && (
         <>
           <span className="text-[var(--studio-text-muted)] opacity-60 shrink-0">·</span>
-          <span
-            className="inline-flex items-center gap-1 min-w-0 max-w-[200px] @[960px]:max-w-[260px] text-[var(--studio-text-secondary)]"
-            title={session.workspacePath || workspaceLabel}
-          >
-            <Folder size={11.5} className="shrink-0 text-[var(--studio-icon-muted)]" />
-            <span className="truncate">{workspaceLabel}</span>
+          <span className="inline-flex items-center gap-0.5 min-w-0 max-w-[240px] @[960px]:max-w-[300px]">
+            <span
+              className="inline-flex items-center gap-1 min-w-0 text-[var(--studio-text-secondary)]"
+              title={session.workspacePath || workspaceLabel}
+            >
+              <Folder size={11.5} className="shrink-0 text-[var(--studio-icon-muted)]" />
+              <span className="truncate">{workspaceLabel}</span>
+            </span>
+            {session.workspacePath && (
+              <WorkspacePathActions
+                workspacePath={session.workspacePath}
+                iconSize={11}
+                className="opacity-65 group-hover:opacity-100 focus-within:opacity-100 transition-opacity"
+              />
+            )}
           </span>
         </>
       )}

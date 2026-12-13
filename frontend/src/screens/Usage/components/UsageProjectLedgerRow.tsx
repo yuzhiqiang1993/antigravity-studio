@@ -13,6 +13,7 @@ import {
 } from '../../../domain/usage/usageWorkbench';
 import { StudioAnimatedCounter } from './StudioAnimatedCounter';
 import { UsageTokenBreakdownStrip } from './UsageTokenBreakdownStrip';
+import { WorkspacePathBar } from '../../../components/shared/WorkspacePathActions';
 import { useTranslation } from '../../../i18n';
 
 // 精确适配 1360×760 左栏内宽：排名 / 项目 / 占比 / 会话 / 调用 / Token / 费用 / 缓存节省
@@ -43,7 +44,6 @@ function ProjectExpandedDetail({
     () => sortSessionBuckets(projectSessions, sortBy).slice(0, 4),
     [projectSessions, sortBy],
   );
-  const pathText = bucket.workspace_path || s.usageWbProjectUnassignedHint;
 
   return (
     <div
@@ -55,9 +55,10 @@ function ProjectExpandedDetail({
         borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent)',
       }}
     >
-      <div className="text-[11px] font-mono text-[var(--studio-text-secondary)] break-all leading-snug">
-        {pathText}
-      </div>
+      <WorkspacePathBar
+        workspacePath={bucket.workspace_path}
+        fallbackText={s.usageWbProjectUnassignedHint}
+      />
 
       <UsageTokenBreakdownStrip bucket={bucket} isDark={isDark} isEnglish={isEnglish} />
 

@@ -15,6 +15,7 @@ import {
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { StudioAnimatedCounter } from './StudioAnimatedCounter';
 import { UsageTokenBreakdownStrip } from './UsageTokenBreakdownStrip';
+import { WorkspacePathBar } from '../../../components/shared/WorkspacePathActions';
 import { useTranslation } from '../../../i18n';
 
 // 精确适配 1360×760 左栏内宽：排名 / 会话 / 占比 / 调用 / Token / 费用 / 缓存节省 / 打开
@@ -85,9 +86,7 @@ function SessionExpandedDetail({
             <span className="font-mono text-[var(--studio-text-muted)]">({shortSessionIdLabel(bucket.id)})</span>
           </div>
           {bucket.workspace_path && (
-            <div className="text-[11px] font-mono text-[var(--studio-text-muted)] break-all">
-              {bucket.workspace_path}
-            </div>
+            <WorkspacePathBar workspacePath={bucket.workspace_path} />
           )}
         </div>
 
