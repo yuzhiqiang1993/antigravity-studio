@@ -111,6 +111,7 @@ type ClaudeScreeningService struct {
 	// models 由外部（官方目录探针）注入的候选模型集合。
 	models []ClaudeModelOption
 
+	runID  uint64
 	cancel context.CancelFunc
 
 	notifyMu       sync.Mutex
@@ -234,7 +235,7 @@ type ScreeningOptions struct {
 // StartScreening 启动筛查。
 //
 // accounts 为候选账号全集，实际只跑其中被选中的账号。
-// 返回 nil 表示未能启动（已在运行 / 无候选模型 / 无选中账号）。
+// 已在运行、无候选模型或无选中账号时返回错误。
 func (s *ClaudeScreeningService) StartScreening(ctx context.Context, accounts []model.AccountInfo, opts ScreeningOptions) error {
 	s.mu.Lock()
 	if s.progress.IsRunning {
@@ -279,26 +280,34 @@ func (s *ClaudeScreeningService) StartScreening(ctx context.Context, accounts []
 
 	runCtx, cancel := context.WithCancel(ctx)
 	s.cancel = cancel
+	s.runID++
+	runID := s.runID
 	prog, seq, ok := s.snapshotProgressLocked()
 	s.mu.Unlock()
 	s.emitProgress(prog, seq, ok)
 
-	go s.run(runCtx, targets, models, opts.Rounds, opts.Concurrency, totalSteps)
+	go s.run(runCtx, runID, targets, models, opts.Rounds, opts.Concurrency, totalSteps)
 	return nil
 }
 
-// StopScreening 中止筛查。
+// StopScreening 中止调用时正在执行的筛查。
 func (s *ClaudeScreeningService) StopScreening() {
 	s.mu.Lock()
+	runID := s.runID
+	s.mu.Unlock()
+	s.finishScreening(runID)
+}
+
+// 只有本轮可以清理自己的进度和取消句柄，主动停止与自然结束只发布一次终态。
+func (s *ClaudeScreeningService) finishScreening(runID uint64) {
+	s.mu.Lock()
+	if runID != s.runID || !s.progress.IsRunning {
+		s.mu.Unlock()
+		return
+	}
+	s.runID++
 	cancel := s.cancel
 	s.cancel = nil
-	s.mu.Unlock()
-
-	if cancel != nil {
-		cancel()
-	}
-
-	s.mu.Lock()
 	for id, state := range s.progress.States {
 		if state.Status == ClaudeScreeningTesting {
 			state.Status = ClaudeScreeningPending
@@ -309,16 +318,14 @@ func (s *ClaudeScreeningService) StopScreening() {
 	s.progress.IsRunning = false
 	prog, seq, ok := s.snapshotProgressLocked()
 	s.mu.Unlock()
+
+	cancel()
 	s.emitProgress(prog, seq, ok)
 }
 
 // run 执行并发筛查主循环。
-func (s *ClaudeScreeningService) run(ctx context.Context, targets []model.AccountInfo, models []ClaudeModelOption, rounds, concurrency, totalSteps int) {
-	defer func() {
-		s.mu.Lock()
-		s.progress.IsRunning = false
-		s.mu.Unlock()
-	}()
+func (s *ClaudeScreeningService) run(ctx context.Context, runID uint64, targets []model.AccountInfo, models []ClaudeModelOption, rounds, concurrency, totalSteps int) {
+	defer s.finishScreening(runID)
 
 	sem := make(chan struct{}, concurrency)
 	breaker := newBatchRiskBreaker()
@@ -333,7 +340,7 @@ func (s *ClaudeScreeningService) run(ctx context.Context, targets []model.Accoun
 
 			routeKey := accountRouteKey(acc)
 			if reason := breaker.TrippedReason(routeKey); reason != "" {
-				s.markScreeningTripped(acc.ID, reason)
+				s.markScreeningTripped(runID, acc.ID, reason)
 				return
 			}
 			if idx > 0 && len(targets) > 1 && !waitAuthPacing(ctx, claudeAccountJitterFn) {
@@ -343,30 +350,30 @@ func (s *ClaudeScreeningService) run(ctx context.Context, targets []model.Accoun
 				return
 			}
 			if reason := breaker.TrippedReason(routeKey); reason != "" {
-				s.markScreeningTripped(acc.ID, reason)
+				s.markScreeningTripped(runID, acc.ID, reason)
 				return
 			}
-			s.screenOneWithBreaker(ctx, acc, models, rounds, totalSteps, breaker, routeKey)
+			s.screenOneWithBreaker(ctx, runID, acc, models, rounds, totalSteps, breaker, routeKey)
 		}(i, acc)
 	}
 	wg.Wait()
 }
 
-func (s *ClaudeScreeningService) markScreeningTripped(accountID, reason string) {
-	s.updateState(accountID, func(st AccountClaudeScreeningState) AccountClaudeScreeningState {
+func (s *ClaudeScreeningService) markScreeningTripped(runID uint64, accountID, reason string) {
+	s.updateState(runID, accountID, func(st AccountClaudeScreeningState) AccountClaudeScreeningState {
 		st.Status = ClaudeScreeningPending
 		st.Message = reason
 		return st
 	})
 }
 
-func (s *ClaudeScreeningService) screenOneWithBreaker(ctx context.Context, acc model.AccountInfo, models []ClaudeModelOption, rounds, totalSteps int, breaker *batchRiskBreaker, routeKey string) {
+func (s *ClaudeScreeningService) screenOneWithBreaker(ctx context.Context, runID uint64, acc model.AccountInfo, models []ClaudeModelOption, rounds, totalSteps int, breaker *batchRiskBreaker, routeKey string) {
 	effectiveModels := s.resolveAccountClaudeModels(acc, models)
 	effectiveTotalSteps := max(len(effectiveModels)*rounds, 1)
 	if len(models) == 0 {
 		effectiveTotalSteps = totalSteps
 	}
-	s.updateState(acc.ID, func(st AccountClaudeScreeningState) AccountClaudeScreeningState {
+	if !s.updateState(runID, acc.ID, func(st AccountClaudeScreeningState) AccountClaudeScreeningState {
 		st.Status = ClaudeScreeningTesting
 		st.CurrentAttempt = 0
 		st.IsRateLimited = false
@@ -374,10 +381,12 @@ func (s *ClaudeScreeningService) screenOneWithBreaker(ctx context.Context, acc m
 		st.TotalAttempts = effectiveTotalSteps
 		st.Message = "准备测试..."
 		return st
-	})
+	}) {
+		return
+	}
 
 	onProgress := func(step, total int, msg string) {
-		s.updateState(acc.ID, func(st AccountClaudeScreeningState) AccountClaudeScreeningState {
+		s.updateState(runID, acc.ID, func(st AccountClaudeScreeningState) AccountClaudeScreeningState {
 			st.CurrentAttempt = step
 			st.TotalAttempts = total
 			st.Message = msg
@@ -394,7 +403,7 @@ func (s *ClaudeScreeningService) screenOneWithBreaker(ctx context.Context, acc m
 	}
 
 	if ctx.Err() != nil || errors.Is(err, context.Canceled) {
-		s.updateState(acc.ID, func(st AccountClaudeScreeningState) AccountClaudeScreeningState {
+		s.updateState(runID, acc.ID, func(st AccountClaudeScreeningState) AccountClaudeScreeningState {
 			st.Status = ClaudeScreeningPending
 			st.Message = "测试已中止"
 			return st
@@ -416,7 +425,7 @@ func (s *ClaudeScreeningService) screenOneWithBreaker(ctx context.Context, acc m
 		case assigned == model.ProviderStatusRateLimited:
 			breaker.RecordRateLimit(routeKey)
 		}
-		s.updateState(acc.ID, func(st AccountClaudeScreeningState) AccountClaudeScreeningState {
+		s.updateState(runID, acc.ID, func(st AccountClaudeScreeningState) AccountClaudeScreeningState {
 			st.Status = ClaudeScreeningFailed
 			st.Message = err.Error()
 			st.IsRateLimited = assigned == model.ProviderStatusRateLimited
@@ -427,7 +436,7 @@ func (s *ClaudeScreeningService) screenOneWithBreaker(ctx context.Context, acc m
 	}
 
 	breaker.RecordSuccess(routeKey)
-	s.updateState(acc.ID, func(st AccountClaudeScreeningState) AccountClaudeScreeningState {
+	s.updateState(runID, acc.ID, func(st AccountClaudeScreeningState) AccountClaudeScreeningState {
 		st.Status = ClaudeScreeningSuccess
 		st.CurrentAttempt = effectiveTotalSteps
 		st.TotalAttempts = effectiveTotalSteps
@@ -454,12 +463,12 @@ func isClaudeQualification(status model.ProviderStatus) bool {
 	return status == model.ProviderStatusAvailable || status == model.ProviderStatusRestricted
 }
 
-func (s *ClaudeScreeningService) updateState(accountID string, transform func(AccountClaudeScreeningState) AccountClaudeScreeningState) {
+func (s *ClaudeScreeningService) updateState(runID uint64, accountID string, transform func(AccountClaudeScreeningState) AccountClaudeScreeningState) bool {
 	s.mu.Lock()
 	state, ok := s.progress.States[accountID]
-	if !ok {
+	if runID != s.runID || !ok {
 		s.mu.Unlock()
-		return
+		return false
 	}
 	s.progress.States[accountID] = transform(state)
 
@@ -480,6 +489,7 @@ func (s *ClaudeScreeningService) updateState(accountID string, transform func(Ac
 	prog, seq, emitOk := s.snapshotProgressLocked()
 	s.mu.Unlock()
 	s.emitProgress(prog, seq, emitOk)
+	return true
 }
 
 func (s *ClaudeScreeningService) cloneProgressLocked() ClaudeScreeningProgress {

@@ -112,7 +112,7 @@ func TestClaudeScreeningOnlyCommitsModelEvidence(t *testing.T) {
 			})}
 			svc.PrepareScreening([]model.AccountInfo{acc}, 1, 1)
 			run := func(t *testing.T) {
-				svc.screenOneWithBreaker(t.Context(), acc, []ClaudeModelOption{{DisplayName: "Claude", CandidateIDs: []string{"claude"}}}, 1, 1, nil, "")
+				svc.screenOneWithBreaker(t.Context(), svc.runID, acc, []ClaudeModelOption{{DisplayName: "Claude", CandidateIDs: []string{"claude"}}}, 1, 1, nil, "")
 			}
 			if tc.want == model.ProviderStatusRateLimited {
 				synctest.Test(t, run) // 真实执行原有限流分支，退避只推进虚拟时间。
@@ -197,7 +197,7 @@ func TestAuthStrictUAAndMissingProjectGuards(t *testing.T) {
 			Tokens: model.OAuthTokens{AccessToken: "tok", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()},
 		}
 		svc.PrepareScreening([]model.AccountInfo{acc}, 1, 1)
-		svc.screenOneWithBreaker(context.Background(), acc, []ClaudeModelOption{{ID: "claude-sonnet", DisplayName: "Claude Sonnet", CandidateIDs: []string{"claude-sonnet"}}}, 1, 1, nil, "")
+		svc.screenOneWithBreaker(context.Background(), svc.runID, acc, []ClaudeModelOption{{ID: "claude-sonnet", DisplayName: "Claude Sonnet", CandidateIDs: []string{"claude-sonnet"}}}, 1, 1, nil, "")
 		st := svc.GetProgress().States[acc.ID]
 		if st.Status != ClaudeScreeningFailed || st.AssignedStatus != model.ProviderStatusUntested {
 			t.Fatalf("missing project must keep UNTESTED instead of RESTRICTED: %+v", st)
@@ -399,7 +399,7 @@ func TestAuthStrictUAAndMissingProjectGuards(t *testing.T) {
 		if screenSvc.GetProgress().States["sus"].IsSelected {
 			t.Fatal("expected suspended account unselected in Claude screening")
 		}
-		screenSvc.screenOneWithBreaker(context.Background(), accToTest, []ClaudeModelOption{
+		screenSvc.screenOneWithBreaker(context.Background(), screenSvc.runID, accToTest, []ClaudeModelOption{
 			{ID: "claude-sonnet-4", DisplayName: "Sonnet", CandidateIDs: []string{"claude-sonnet-4", "claude-sonnet-fallback"}},
 			{ID: "claude-opus-4", DisplayName: "Opus", CandidateIDs: []string{"claude-opus-4"}},
 		}, 3, 6, nil, "")
@@ -479,4 +479,56 @@ func TestBatchRiskBreakerTripsPerRouteAndRespectsRetryAfter(t *testing.T) {
 	if pausedCount != 2 || failedCount != 3 {
 		t.Fatalf("expected 3 failed and 2 paused global accounts, got failed=%d paused=%d states=%+v", failedCount, pausedCount, prog.States)
 	}
+}
+
+func TestScreeningRestartIgnoresPreviousRun(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		accounts := []model.AccountInfo{{ID: "a", Tokens: model.OAuthTokens{RefreshToken: "fixture"}}}
+		opts := ScreeningOptions{Models: []ClaudeModelOption{{ID: "claude", DisplayName: "Claude"}}, Rounds: 1, Concurrency: 1}
+		first, second := make(chan struct{}), make(chan struct{})
+		var contexts []context.Context
+		var events []ClaudeScreeningProgress
+		var statuses []model.ProviderStatus
+		svc := NewClaudeScreeningService(ClaudeScreeningDeps{
+			ScreenAccount: func(ctx context.Context, _ model.AccountInfo, _ []ClaudeModelOption, _ int, report func(int, int, string)) error {
+				contexts = append(contexts, ctx)
+				if len(contexts) == 1 {
+					<-first
+					report(1, 1, "late")
+					return ctx.Err()
+				}
+				report(1, 1, "current")
+				<-second
+				return nil
+			},
+			OnProgress:         func(snapshot ClaudeScreeningProgress) { events = append(events, snapshot) },
+			UpdateClaudeStatus: func(_ string, status model.ProviderStatus) error { statuses = append(statuses, status); return nil },
+		})
+		start := func() {
+			t.Helper()
+			if err := svc.StartScreening(t.Context(), accounts, opts); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+		}
+		svc.PrepareScreening(accounts, 1, 1)
+		start()
+		svc.StopScreening()
+		start()
+		prev := len(events)
+		close(first)
+		synctest.Wait()
+		if got := svc.GetProgress(); !got.IsRunning || got.States["a"].Message != "current" || len(events) != prev {
+			t.Errorf("old progress overwrote current run: %+v, events=%d", got, len(events)-prev)
+		}
+		close(second)
+		synctest.Wait()
+		last := events[len(events)-1]
+		if last.IsRunning || last.FinishedCount != 1 || last.SuccessCount != 1 || len(statuses) != 1 || statuses[0] != model.ProviderStatusAvailable {
+			t.Errorf("terminal progress missing: %+v statuses=%v", last, statuses)
+		}
+		if len(contexts) != 2 || contexts[0].Err() == nil || contexts[1].Err() == nil {
+			t.Error("screening retained run contexts")
+		}
+	})
 }
