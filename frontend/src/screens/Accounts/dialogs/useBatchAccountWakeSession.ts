@@ -4,6 +4,7 @@ import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { StudioApi } from '../../../ipc/bindings';
 import { StudioEvents } from '../../../ipc/events';
 import { readErrorMessage } from '../../../utils/errorMessage';
+import { createLatestRequestGuard, type LatestRequestGuard } from '../../../utils/latestRequestGuard';
 import { notify } from '../../../stores/useNotificationStore';
 import {
   EMPTY_WAKE_PROGRESS,
@@ -42,7 +43,10 @@ export function useBatchAccountWakeSession(params: {
   progressRef.current = progress;
   initialAccountsRef.current = accounts;
 
-  const saveSelection = useBatchWakeSubscription(enabled, setProgress, setSelectedIds, onEnterResults, initialAccountsRef, progressRef, t);
+  const [progressReads] = useState(createLatestRequestGuard);
+  const saveSelection = useBatchWakeSubscription(
+    enabled, setProgress, setSelectedIds, onEnterResults, initialAccountsRef, progressRef, progressReads, t,
+  );
 
   const applySelection = useCallback(
     (select: string[], deselect: string[]) => {
@@ -97,13 +101,14 @@ export function useBatchAccountWakeSession(params: {
   );
 
   const stopBatchWake = useCallback(async () => {
+    const request = progressReads.next();
     try {
       const stopped = await StudioApi.stopAccountWake();
-      setProgress(mapBackendWakeProgress(stopped));
+      if (progressReads.isCurrent(request)) setProgress(mapBackendWakeProgress(stopped));
     } catch (err: unknown) {
       notify.error(readErrorMessage(err) || t('accountsWakeStatusFailed'));
     }
-  }, [t]);
+  }, [progressReads, t]);
 
   return {
     selectedIds,
@@ -122,6 +127,7 @@ function useBatchWakeSubscription(
   onEnterResults: () => void,
   initialAccountsRef: RefObject<AccountInfo[]>,
   progressRef: RefObject<AccountWakeProgress>,
+  progressReads: LatestRequestGuard,
   t: TranslationContext['t'],
 ) {
   const saveSelection = useRef<((ids: string[], selected: boolean) => void) | null>(null);
@@ -133,13 +139,16 @@ function useBatchWakeSubscription(
     saveSelection.current = (ids, selected) => {
       pending = pending.then(async () => {
         if (!active) return;
+        const request = progressReads.next();
         const next = await StudioApi.setAccountWakeSelection(ids, selected);
-        if (active) setProgress(mapBackendWakeProgress(next));
+        if (active && progressReads.isCurrent(request)) setProgress(mapBackendWakeProgress(next));
       }).catch(() => {});
     };
     const applyProgress = (next: AccountWakeProgress) => {
-      if (!active) return;
+      const wasRunning = progressRef.current.isRunning;
+      progressRef.current = next;
       setProgress(next);
+      if (next.isRunning && !wasRunning) onEnterResults();
       setSelectedIds(
         new Set(
           Object.entries(next.states)
@@ -151,11 +160,11 @@ function useBatchWakeSubscription(
 
     const initialize = async () => {
       try {
+        const request = progressReads.next();
         const current = await StudioApi.getAccountWakeProgress();
-        if (!active) return;
+        if (!active || !progressReads.isCurrent(request)) return;
         if (current && current.is_running) {
           applyProgress(mapBackendWakeProgress(current));
-          onEnterResults();
           return;
         }
         const prepared = await StudioApi.prepareAccountWake(
@@ -164,14 +173,16 @@ function useBatchWakeSubscription(
             email: account.profile?.email || '',
           }))
         );
-        applyProgress(mapBackendWakeProgress(prepared));
+        if (active && progressReads.isCurrent(request)) applyProgress(mapBackendWakeProgress(prepared));
       } catch (err) {
         console.error('Failed to prepare account wake:', err);
       }
     };
-    void initialize();
-
     const unbind = StudioEvents.onAccountWakeProgress((next) => {
+      if (!active || !next) return;
+      // 快捷唤醒也复用该事件，但只在非批量快照里临时附带运行中的单号明细。
+      if (!next.is_running && Object.values(next.states || {}).some((item) => item.status === 'RUNNING')) return;
+      progressReads.invalidate();
       const mapped = mapBackendWakeProgress(next);
       const wasRunning = progressRef.current.isRunning;
       applyProgress(mapped);
@@ -181,13 +192,15 @@ function useBatchWakeSubscription(
         );
       }
     });
+    void initialize();
 
     return () => {
       active = false;
+      progressReads.invalidate();
       saveSelection.current = null;
       unbind();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, t]);
+  }, [enabled, progressReads, t]);
   return saveSelection;
 }
