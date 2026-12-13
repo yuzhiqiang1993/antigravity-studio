@@ -1,6 +1,6 @@
 import React from 'react';
 import { Check, Copy, Terminal } from 'lucide-react';
-import { useTranslation } from '../../i18n';
+import { interpolateMessage, type I18nDictionary } from '../../i18n';
 import { maskActivityTextEmails } from '../../domain/activity/displayPrivacy';
 import { type ActivityToolCall } from '../../domain/activity/endpointClassifier';
 import { resolveToolActionSpec } from '../../utils/actionLabels.ts';
@@ -15,11 +15,9 @@ export const ToolProgressBlock: React.FC<{
   isPrivacyMode: boolean;
   onCopy: (text: string, field: string) => void;
   copiedField: string | null;
-}> = ({ toolCalls, toolCallName, actionTarget, isPrivacyMode, onCopy, copiedField }) => {
-  const { s, language } = useTranslation();
-  const en = language === 'en-US';
-  const dict: Record<string, string> = s;
-  const label = (key: string, fallback: string) => dict[key] || fallback;
+  s: I18nDictionary;
+  en: boolean;
+}> = ({ toolCalls, toolCallName, actionTarget, isPrivacyMode, onCopy, copiedField, s, en }) => {
   const displayToolText = (text: string) => maskActivityTextEmails(text, isPrivacyMode);
   const items: ActivityToolCall[] =
     toolCalls.length > 0
@@ -36,10 +34,10 @@ export const ToolProgressBlock: React.FC<{
         <span className="flex items-center justify-between gap-2">
           <span className="flex items-center gap-1.5">
             <Terminal className="h-3.5 w-3.5" style={{ color: 'var(--md-sys-color-primary)' }} />
-            {label('activityToolProgressTitle', '工具执行')}
+            {s.activityToolProgressTitle}
           </span>
           <span className="text-[11px] font-normal" style={{ color: TEXT_TERTIARY }}>
-            {label('activityToolCount', '共 $count 个动作').replace('$count', String(items.length))}
+            {interpolateMessage(s.activityToolCount, { count: items.length })}
           </span>
         </span>
       }
@@ -50,6 +48,7 @@ export const ToolProgressBlock: React.FC<{
         const friendlyAction = en ? spec.en : spec.zh;
 
         const copyKey = `tool-target-${idx}`;
+        const target = tool.target ? displayToolText(tool.target) : '';
         const displayId = tool.id ? displayToolText(tool.id) : '';
 
         return (
@@ -78,11 +77,11 @@ export const ToolProgressBlock: React.FC<{
               <div>
                 {action === 'command_exec' ? (
                   <CopyableTarget
-                    text={displayToolText(tool.target)}
+                    text={target}
                     prefix="$ "
-                    copyTitle={en ? 'Copy command' : '复制命令'}
+                    copyTitle={s.activityCopyCommand}
                     copied={copiedField === copyKey}
-                    buttonLabel={copiedField === copyKey ? label('commonCopied', '已复制') : en ? 'Copy' : '复制'}
+                    buttonLabel={copiedField === copyKey ? s.commonCopied : s.commonCopy}
                     onCopy={(text) => onCopy(text, copyKey)}
                   />
                 ) : (
@@ -90,13 +89,13 @@ export const ToolProgressBlock: React.FC<{
                     className="flex select-text items-center justify-between gap-2 rounded-md border p-2 font-mono text-xs"
                     style={{ backgroundColor: SURFACE_SUNKEN, borderColor: OUTLINE, color: TEXT_SECONDARY }}
                   >
-                    <span className="truncate">{displayToolText(tool.target)}</span>
+                    <span className="truncate">{target}</span>
                     <button
                       type="button"
-                      onClick={() => onCopy(displayToolText(tool.target!), copyKey)}
+                      onClick={() => onCopy(target, copyKey)}
                       className="shrink-0 cursor-pointer"
                       style={{ color: TEXT_TERTIARY }}
-                      title={en ? 'Copy target' : '复制目标'}
+                      title={s.activityCopyTarget}
                     >
                       {copiedField === copyKey ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
                     </button>

@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { AlertTriangle, Braces, Check, Copy, Router, ShieldCheck, Terminal } from 'lucide-react';
+import type { I18nDictionary } from '../../i18n';
 import type { ActivityLog, ActivityPayload } from '../../types';
 import { StudioDialogScaffold } from '../ui/StudioDialogScaffold';
 import { StudioButton } from '../ui/StudioButton';
@@ -36,11 +37,11 @@ type DialogActionsProps = Pick<ActivityDetailDialogProps, 'payload' | 'onClose' 
   isDebugMode: boolean;
   copiedField: string | null;
   handleCopy: (text: string, field: string) => void;
-  label: (key: string, fallback: string) => string;
+  s: I18nDictionary;
 };
 
 function DialogActions({
-  log, payload, onClose, onOpenNetworkSettings, isDebugMode, copiedField, handleCopy, label,
+  log, payload, onClose, onOpenNetworkSettings, isDebugMode, copiedField, handleCopy, s,
 }: DialogActionsProps) {
   return (
     <>
@@ -52,8 +53,8 @@ function DialogActions({
           onClick={() => handleCopy(buildSanitizedActivityDiagnostics(log), 'sanitized-diag')}
         >
           {copiedField === 'sanitized-diag'
-            ? label('commonCopied', '已复制')
-            : label('activityDetailCopySanitizedDiag', '复制脱敏诊断')}
+            ? s.commonCopied
+            : s.activityDetailCopySanitizedDiag}
         </StudioButton>
         {isDebugMode && (
           <>
@@ -64,8 +65,8 @@ function DialogActions({
               onClick={() => handleCopy(buildCurlCommand(log, payload), 'curl')}
             >
               {copiedField === 'curl'
-                ? label('commonCopied', '已复制')
-                : label('activityDetailCopyCurl', '复制 cURL')}
+                ? s.commonCopied
+                : s.activityDetailCopyCurl}
             </StudioButton>
             <StudioButton
               size="sm"
@@ -74,8 +75,8 @@ function DialogActions({
               onClick={() => handleCopy(buildActivityExportDoc(log, payload), 'json-doc')}
             >
               {copiedField === 'json-doc'
-                ? label('commonCopied', '已复制')
-                : label('activityDetailCopyJson', '复制完整 JSON')}
+                ? s.commonCopied
+                : s.activityDetailCopyJson}
             </StudioButton>
             <StudioButton
               size="sm"
@@ -95,8 +96,8 @@ function DialogActions({
             onClick={() => handleCopy(log.error_message!, 'error-msg')}
           >
             {copiedField === 'error-msg'
-              ? label('commonCopied', '已复制')
-              : label('activityDetailCopyError', '复制错误信息')}
+              ? s.commonCopied
+              : s.activityDetailCopyError}
           </StudioButton>
         )}
         {log.error_source === 'UPSTREAM_TRANSPORT' && onOpenNetworkSettings && (
@@ -109,23 +110,23 @@ function DialogActions({
               onOpenNetworkSettings();
             }}
           >
-            {label('activityDetailOpenNetworkSettings', '打开网络设置')}
+            {s.activityDetailOpenNetworkSettings}
           </StudioButton>
         )}
       </div>
       <StudioButton size="sm" variant="primary" onClick={onClose}>
-        {label('commonClose', '关闭')}
+        {s.commonClose}
       </StudioButton>
     </>
   );
 }
 
-function useDetailCopyFeedback(logId: string | undefined, label: DialogActionsProps['label']) {
+function useDetailCopyFeedback(logId: string | undefined, copiedMessage: string) {
   const { copiedKey: copiedField, triggerCopy, clear } = useCopyFeedback(1500);
   useEffect(() => { clear(); }, [logId, clear]);
 
   const handleCopy = (text: string, field: string) => {
-    if (logId) void triggerCopy(field, text, label('commonCopied', '已复制到剪贴板'));
+    if (logId) void triggerCopy(field, text, copiedMessage);
   };
   return { handleCopy, copiedField };
 }
@@ -139,7 +140,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
   onOpenNetworkSettings,
 }) => {
   const { detailVm, en, s, label, isDebugMode } = useActivityDetailModel(log);
-  const { handleCopy, copiedField } = useDetailCopyFeedback(log?.id, label);
+  const { handleCopy, copiedField } = useDetailCopyFeedback(log?.id, s.commonCopied);
 
   if (!log || !detailVm) return null;
 
@@ -158,7 +159,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex min-w-0 items-center gap-2">
             <h2 className="truncate text-base font-bold leading-tight" style={{ color: TEXT_PRIMARY }}>
-              {label('activityDetailTitle', '调用详情')}
+              {s.activityDetailTitle}
             </h2>
             <StatusBadge variant={statusVariant} label={statusText} showDot={isPending} ping={isPending} size="sm" />
             {phaseLabel && <StatusBadge variant="neutral" label={phaseLabel} size="sm" />}
@@ -177,7 +178,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
           isDebugMode={isDebugMode}
           copiedField={copiedField}
           handleCopy={handleCopy}
-          label={label}
+          s={s}
         />
       }
     >
@@ -185,14 +186,14 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
         purposeMeta={purposeMeta}
         phaseLabel={phaseLabel}
         isPrivacyMode={isPrivacyMode}
-        en={en}
         s={s}
-        label={label}
         copiedField={copiedField}
         onCopy={handleCopy}
       />
 
       <ToolProgressBlock
+        s={s}
+        en={en}
         toolCalls={detailVm.toolCalls}
         toolCallName={log.tool_call_name}
         actionTarget={detailVm.actionTarget}
@@ -216,12 +217,12 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
       <ActivityTokenSection
         log={log}
         tokenMetrics={tokenMetrics}
-        label={label}
+        s={s}
       />
 
       <ActivityCostSection
         tokenMetrics={tokenMetrics}
-        label={label}
+        s={s}
       />
 
       <ActivityErrorSection
