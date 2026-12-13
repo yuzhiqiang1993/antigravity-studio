@@ -96,7 +96,6 @@ function useModelCardState(props: UniversalModelCardProps) {
   const { s } = useTranslation();
   const isPrivacyMode = usePrivacyStore((store) => store.isPrivacyMode);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [isHovered, setIsHovered] = useState(false);
 
   const isTesting = effectiveTestStatus?.status === 'PENDING';
   const hasConnectivitySlot = Boolean(state.onTest || effectiveTestStatus);
@@ -106,22 +105,11 @@ function useModelCardState(props: UniversalModelCardProps) {
     ? `${state.contextLimitText} · ${state.outputLimitText}`
     : state.contextLimitText;
 
-  // hover 时高亮为对应品牌的 accent 颜色 (50%)
-  const borderColor = (() => {
-    if (!state.isEnabled) {
-      return 'color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)';
-    }
-    if (isHovered) {
-      return `color-mix(in srgb, ${brand.colorVar} 50%, transparent)`;
-    }
-    return 'color-mix(in srgb, var(--md-sys-color-outline-variant) 80%, transparent)';
-  })();
-
   return {
-    s, isPrivacyMode, menuOpen, setMenuOpen, isHovered, setIsHovered, effectiveTestStatus, isTesting,
+    s, isPrivacyMode, menuOpen, setMenuOpen, effectiveTestStatus, isTesting,
     title: maskTextEmails(state.title, isPrivacyMode),
     subtitle: maskTextEmails(state.subtitle ?? '', isPrivacyMode),
-    hasConnectivitySlot, hasMoreActions, contextLabel, borderColor,
+    hasConnectivitySlot, hasMoreActions, contextLabel, brandColorVar: brand.colorVar,
   };
 }
 
@@ -493,27 +481,22 @@ function renderCardFooter(props: UniversalModelCardProps, card: ReturnType<typeo
   );
 }
 
-export const UniversalModelCard: React.FC<UniversalModelCardProps> = (props) => {
+const UniversalModelCardComponent: React.FC<UniversalModelCardProps> = (props) => {
   const { state } = props;
 
   const card = useModelCardState(props);
-  const { isHovered, setIsHovered, borderColor } = card;
   return (
     <div
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
       className={`relative flex min-w-0 w-full flex-col gap-3.5 rounded-2xl border p-4 transition-all duration-200 ${
         state.isEnabled
-          ? isHovered
-            ? '-translate-y-0.5 shadow-[0_4px_16px_rgba(15,23,42,0.06)]'
-            : 'shadow-none'
-          : 'opacity-55'
+          ? 'shadow-none border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_80%,transparent)] hover:-translate-y-0.5 hover:shadow-[0_4px_16px_rgba(15,23,42,0.06)] hover:border-[color-mix(in_srgb,var(--model-card-brand)_50%,transparent)]'
+          : 'opacity-55 border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_45%,transparent)]'
       }`}
       style={{
         backgroundColor: 'var(--md-sys-color-surface)',
-        borderColor,
         color: 'var(--studio-text-primary)',
-      }}
+        '--model-card-brand': card.brandColorVar,
+      } as React.CSSProperties}
     >
       {/* 1. Header：品牌图标 + 标题/副标题 + 右侧动作栏 */}
       {renderCardHeader(props, card)}
@@ -525,6 +508,8 @@ export const UniversalModelCard: React.FC<UniversalModelCardProps> = (props) => 
     </div>
   );
 };
+
+export const UniversalModelCard = React.memo(UniversalModelCardComponent);
 
 /** 模型页卡片网格：最小卡宽 310px，列数随容器变化。 */
 export function ModelCardGrid({ children }: { children: React.ReactNode }) {

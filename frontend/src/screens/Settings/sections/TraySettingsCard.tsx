@@ -113,7 +113,7 @@ export function TraySettingsCard({ config, onUpdateConfig, currentModel }: TrayS
       parts.push(sampleModel);
     }
     return parts.join(' · ');
-  }, [language, trayConfig]);
+  }, [language, trayConfig, currentModel]);
 
   return (
     <SettingsCard title={t('settingsTrayCardTitle')} icon={<Activity size={18} />}>

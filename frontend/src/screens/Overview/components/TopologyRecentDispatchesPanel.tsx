@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, GitBranch } from 'lucide-react';
 import { webMotion } from '../../../utils/webMotion';
 import type { ActivityLog } from '../../../types';
@@ -338,6 +338,46 @@ export const TopologyRecentDispatchesPanel: React.FC<TopologyRecentDispatchesPan
     }
   };
 
+  const handleSelectDispatch = useCallback((id: string) => {
+    if (logMap.has(id)) onInspectLog(id);
+  }, [logMap, onInspectLog]);
+
+  const clusterEntries = useMemo(
+    () =>
+      displayDispatches.map((dispatch) => {
+        const hasLogDetail = logMap.has(dispatch.id);
+        const rawLog = logMap.get(dispatch.id);
+        return {
+          key: dispatch.id,
+          item: buildStreamRowFromTickerDispatch({
+            dispatch,
+            rawLog,
+            en,
+            isPrivacyMode: effectivePrivacy,
+            modelConfig: config,
+            officialCatalog,
+            sessionTitleMap,
+            sessionWorkspaceMap,
+            labels: streamLabels,
+          }),
+          clickable: hasLogDetail,
+          ariaLabel: hasLogDetail ? s.dispatchTableClickDetailHint : undefined,
+        };
+      }),
+    [
+      displayDispatches,
+      logMap,
+      en,
+      effectivePrivacy,
+      config,
+      officialCatalog,
+      sessionTitleMap,
+      sessionWorkspaceMap,
+      streamLabels,
+      s.dispatchTableClickDetailHint,
+    ],
+  );
+
   return (
     <div
       data-dispatch-table="true"
@@ -350,34 +390,13 @@ export const TopologyRecentDispatchesPanel: React.FC<TopologyRecentDispatchesPan
           {displayDispatches.length > 0 ? (
             <div ref={tableBodyRef} className={listMode === 'timeline' ? 'p-0' : 'px-4 py-2.5'}>
               <ActivityClusterList
-                entries={displayDispatches.map((dispatch) => {
-                  const hasLogDetail = logMap.has(dispatch.id);
-                  const rawLog = logMap.get(dispatch.id);
-                  return {
-                    key: dispatch.id,
-                    item: buildStreamRowFromTickerDispatch({
-                      dispatch,
-                      rawLog,
-                      en,
-                      isPrivacyMode: effectivePrivacy,
-                      modelConfig: config,
-                      officialCatalog,
-                      sessionTitleMap,
-                      sessionWorkspaceMap,
-                      labels: streamLabels,
-                    }),
-                    clickable: hasLogDetail,
-                    ariaLabel: hasLogDetail
-                      ? s.dispatchTableClickDetailHint
-                      : undefined,
-                    onClick: () => hasLogDetail && onInspectLog(dispatch.id),
-                  };
-                })}
+                entries={clusterEntries}
                 en={en}
                 mode={listMode}
                 density={density}
                 embedded
                 labels={streamLabels}
+                onSelectEntry={handleSelectDispatch}
               />
             </div>
           ) : (

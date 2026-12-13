@@ -54,7 +54,7 @@ export interface ActivityStreamRowProps {
   isSelected?: boolean;
   clickable?: boolean;
   searchTerm?: string;
-  copiedSessionId?: string | null;
+  isSessionCopied?: boolean;
   ariaLabel?: string;
   labels?: ActivityStreamLabels;
   variant?: 'clustered' | 'standalone' | 'timeline';
@@ -73,8 +73,8 @@ export interface ActivityStreamRowProps {
   onCopySessionId?: (sessionId: string, e: React.MouseEvent) => void;
 }
 
-function CompactSessionTitle({ item, en, copiedSessionId, onCopySessionId, shortClientLabel, highlight, showClientPrefix }:
-  Pick<ActivityStreamRowProps, 'item' | 'en' | 'copiedSessionId' | 'onCopySessionId'> & {
+function CompactSessionTitle({ item, en, isSessionCopied, onCopySessionId, shortClientLabel, highlight, showClientPrefix }:
+  Pick<ActivityStreamRowProps, 'item' | 'en' | 'isSessionCopied' | 'onCopySessionId'> & {
     shortClientLabel: string;
     highlight: (text: string) => React.ReactNode;
     showClientPrefix: boolean;
@@ -97,7 +97,7 @@ function CompactSessionTitle({ item, en, copiedSessionId, onCopySessionId, short
       <ActivitySessionCopyButton
         sessionId={item.sessionId}
         en={en}
-        copied={copiedSessionId === item.sessionId}
+        copied={Boolean(isSessionCopied)}
         isPrivacyMode={item.isPrivacyMode}
         sessionTitle={item.sessionTitle}
         hoverWorkspace={hoverWorkspace}
@@ -145,7 +145,7 @@ function RowBody(props: ActivityStreamRowProps) {
     item,
     en,
     searchTerm = '',
-    copiedSessionId,
+    isSessionCopied = false,
     variant = 'standalone',
     density = 'compact',
     compactActionTier = 'status',
@@ -226,7 +226,7 @@ function RowBody(props: ActivityStreamRowProps) {
   ) : (
     <ActivityDetailedRowContent
       {...shared}
-      copiedSessionId={copiedSessionId}
+      isSessionCopied={isSessionCopied}
       shortClientLabel={shortClientLabel}
       showSourceAndRoute={showSourceAndRoute}
       showSpineOrDot={showSpineOrDot}

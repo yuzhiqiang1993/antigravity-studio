@@ -38,18 +38,18 @@ export function useSessionSelection({
     setUiState((prev) => toggleAllGroupsExpanded(prev));
   };
 
-  const handleToggleGroupExpanded = (groupKey: string) => {
+  const handleToggleGroupExpanded = useCallback((groupKey: string) => {
     setUiState((prev) => toggleGroupExpanded(prev, groupKey));
-  };
+  }, [setUiState]);
 
   // 批量选择
-  const handleToggleSelectGroup = (groupKey: string) => {
+  const handleToggleSelectGroup = useCallback((groupKey: string) => {
     setUiState((prev) => toggleSelectGroup(prev, groupKey));
-  };
+  }, [setUiState]);
 
   const handleToggleSelectSession = useCallback((id: string) => {
     setUiState((prev) => toggleSelectSession(prev, id));
-  }, []);
+  }, [setUiState]);
 
   // 批量模式切换
   const handleToggleBatchMode = () => {

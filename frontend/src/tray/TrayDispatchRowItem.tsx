@@ -1,7 +1,9 @@
 import React from 'react';
 import type { TickerAttribution } from '../domain/topology/tickerAttribution';
+import type { AccountInfo, AccountQuotaSnapshot } from '../types';
 import { formatDuration, formatTokens } from '../utils/format';
 import { modelRouteDetails } from '../domain/model/modelRouteDetails';
+import { ResolvedAccountTierBadge } from '../components/shared/ResolvedAccountTierBadge';
 import { TrayExpandDetail } from './TrayExpandDetail';
 import type { TrayCopy } from './trayTokens';
 
@@ -59,8 +61,9 @@ export interface TrayDispatchRowItemProps {
   isExpanded: boolean;
   isDark: boolean;
   copy: TrayCopy;
-  accountTierBadge?: React.ReactNode;
-  onToggle: () => void;
+  account?: AccountInfo;
+  quotaSnapshot?: AccountQuotaSnapshot | null;
+  onToggle: (id: string) => void;
 }
 
 function dispatchRowValues({ dispatch, copy, isDark, isExpanded }: TrayDispatchRowItemProps) {
@@ -305,7 +308,9 @@ function DispatchReceipt({
   hasDifferentHost,
   accountDisplay,
   routeDetails,
-  accountTierBadge,
+  account,
+  quotaSnapshot,
+  isDark,
 }: DispatchRowView) {
   return (
     <TrayExpandDetail isExpanded={isExpanded} spacingClassName="space-y-1">
@@ -352,7 +357,14 @@ function DispatchReceipt({
         <span className="font-mono font-semibold text-[var(--studio-text-primary)] truncate">
           {accountDisplay}
         </span>
-        {accountTierBadge}
+        {account && (
+          <ResolvedAccountTierBadge
+            account={account}
+            snapshot={quotaSnapshot ?? null}
+            isDark={isDark}
+            size="xs"
+          />
+        )}
       </div>
 
       <div className="whitespace-pre-line [overflow-wrap:anywhere] text-[var(--studio-text-secondary)]">
@@ -385,11 +397,11 @@ function DispatchReceipt({
  * - 折叠态固定为 37px 单行三列对齐（状态点+完整模型名 | 自适应状态/耗时 | 38px 时间），主行不展示账号；
  * - 点击原地滑出带左侧 2px 主题色导轨的内嵌归因票据，完整呈现实际调度账号、来源、策略、模型路由及 Token/速率指标。
  */
-export const TrayDispatchRowItem: React.FC<TrayDispatchRowItemProps> = (props) => {
+const TrayDispatchRowItemComponent: React.FC<TrayDispatchRowItemProps> = (props) => {
   const row = { ...props, ...dispatchRowValues(props) };
   return (
     <div
-      onClick={row.onToggle}
+      onClick={() => row.onToggle(row.dispatch.id)}
       className="transition-colors cursor-pointer group hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_6%,transparent)]"
       style={{ background: row.rowBg }}
     >
@@ -398,3 +410,5 @@ export const TrayDispatchRowItem: React.FC<TrayDispatchRowItemProps> = (props) =
     </div>
   );
 };
+
+export const TrayDispatchRowItem = React.memo(TrayDispatchRowItemComponent);

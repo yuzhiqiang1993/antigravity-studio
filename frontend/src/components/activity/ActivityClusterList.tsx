@@ -61,11 +61,13 @@ function EntryRow({ entry, options, ...layout }: {
   options: RowOptions;
 } & Pick<ActivityStreamRowProps, 'variant' | 'embedded' | 'compactActionTier' | 'compactRouteProfile' | 'compactAccountTier' |
   'hasTimelineSpine' | 'isFirstInCluster' | 'isLastInCluster'>) {
-  const { onSelectEntry, ...shared } = options;
+  const { onSelectEntry, copiedSessionId, ...shared } = options;
+  const isSessionCopied = Boolean(copiedSessionId && entry.item.sessionId && copiedSessionId === entry.item.sessionId);
   return (
     <ActivityStreamRow
       {...shared}
       {...layout}
+      isSessionCopied={isSessionCopied}
       item={entry.item}
       motionKey={entry.key}
       selectKey={entry.key}
