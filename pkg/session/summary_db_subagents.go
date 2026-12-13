@@ -33,11 +33,6 @@ var (
 
 const maxSummaryDBSubagentCacheSize = 16
 
-// SessionDBModTimeMillis 返回会话物理库（含 -wal）的最新修改时间毫秒值。
-func SessionDBModTimeMillis(dbFile string) (int64, bool) {
-	return sessionDBModTimeMillis(dbFile)
-}
-
 // ReadSummaryDBSubagentStates 只读扫描宿主 conversation_summaries.db 中的子代理血缘与运行状态
 // （带 .db/.db-wal 签名缓存，兼容缺少扩展列的旧版表结构）。
 func ReadSummaryDBSubagentStates(dbFile string) (map[string]SummaryDBConversationState, bool) {
@@ -50,7 +45,7 @@ func readSummaryDBSubagentStatesWithCap(dbFile string) (map[string]SummaryDBConv
 	ConversationFilesMu.RLock()
 	defer ConversationFilesMu.RUnlock()
 
-	sig, hasSig := sessionDBFileSignature(dbFile)
+	sig, _, _, hasSig := sessionDBFileMeta(dbFile)
 	if !hasSig {
 		return nil, false, false
 	}
