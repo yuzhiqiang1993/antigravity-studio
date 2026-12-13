@@ -158,7 +158,7 @@ const CatalogSourcePanel: React.FC<{ summary: CatalogHeaderSummary }> = ({ summa
       <div
         className="overflow-hidden rounded-xl border divide-y"
         style={{
-          backgroundColor: 'var(--md-sys-color-surface-container-low, var(--md-sys-color-surface))',
+          backgroundColor: 'var(--md-sys-color-surface-container-low)',
           borderColor: 'var(--md-sys-color-outline-variant)',
         }}
       >
@@ -334,7 +334,7 @@ const CatalogPopoverFooter: React.FC<{
       className="flex items-center justify-between gap-2 border-t px-4 py-2.5"
       style={{
         borderColor: 'var(--md-sys-color-outline-variant)',
-        backgroundColor: 'var(--md-sys-color-surface-container-low, var(--md-sys-color-surface))',
+        backgroundColor: 'var(--md-sys-color-surface-container-low)',
       }}
     >
       <span className="inline-flex min-w-0 items-center gap-1.5 text-[11px] text-[var(--studio-text-muted)]" title={footerText}>
@@ -386,7 +386,7 @@ export const CatalogHeaderPopover: React.FC<CatalogHeaderPopoverProps> = ({
       aria-label={s.catalogHeaderPopoverTitle}
       className="absolute right-0 top-[36px] z-50 w-[468px] max-w-[calc(100vw-32px)] overflow-hidden rounded-2xl border shadow-[0_20px_50px_-14px_rgba(15,23,42,0.22),0_4px_16px_-4px_rgba(15,23,42,0.08)] backdrop-blur-md"
       style={{
-        backgroundColor: 'var(--md-sys-color-surface-container-high, var(--md-sys-color-surface))',
+        backgroundColor: 'var(--md-sys-color-surface-container-high)',
         borderColor: 'var(--md-sys-color-outline-variant)',
       }}
     >

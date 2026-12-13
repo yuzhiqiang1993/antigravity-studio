@@ -28,8 +28,8 @@ export const UsageTrendTooltip: React.FC<UsageTrendTooltipProps> = ({
     <div
       className="rounded-lg border px-3 py-2 shadow-2xl backdrop-blur-md"
       style={{
-        backgroundColor: 'rgba(15, 23, 42, 0.96)',
-        borderColor: 'rgba(255, 255, 255, 0.18)',
+        backgroundColor: TooltipTokens.backgroundColor,
+        borderColor: TooltipTokens.borderColor,
       }}
     >
       <div className="text-[12px] font-bold text-white border-b border-white/10 pb-1 mb-1.5 flex items-center justify-between">
@@ -108,12 +108,15 @@ export const UsageTrendTooltip: React.FC<UsageTrendTooltipProps> = ({
     </div>
 
     <svg
-      width={10}
-      height={6}
+      width={TooltipTokens.arrowWidth}
+      height={TooltipTokens.arrowHeight}
       style={{ marginLeft: `${arrowOffset}px`, marginTop: -1 }}
       className="shrink-0"
     >
-      <polygon points="0,0 10,0 5,6" fill="rgba(15, 23, 42, 0.96)" />
+      <polygon
+        points={`0,0 ${TooltipTokens.arrowWidth},0 ${TooltipTokens.arrowWidth / 2},${TooltipTokens.arrowHeight}`}
+        fill={TooltipTokens.backgroundColor}
+      />
     </svg>
   </div>
 );

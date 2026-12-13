@@ -161,7 +161,7 @@ function bayConnectionStatus({ host, missingHostStatus, isLoading, activeRequest
           {isLoading ? (
             <RotateCw size={10} className="animate-spin text-[var(--studio-badge-warning-fg)] shrink-0" />
           ) : (
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--studio-badge-warning-dot,var(--studio-status-warning))] shrink-0" />
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--studio-badge-warning-dot)] shrink-0" />
           )}
           <span className="text-[var(--studio-badge-warning-fg)] font-bold truncate">
             {s.hostRestartRequiredLabel}
@@ -176,7 +176,7 @@ function bayConnectionStatus({ host, missingHostStatus, isLoading, activeRequest
               className="w-1.5 h-1.5 rounded-full shrink-0"
               style={{
                 backgroundColor: localApiKeyConflict
-                  ? 'var(--studio-badge-warning-dot, var(--studio-status-warning))'
+                  ? 'var(--studio-badge-warning-dot)'
                   : 'var(--studio-text-accent)',
               }}
             />

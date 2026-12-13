@@ -8,6 +8,9 @@ import { fillTemplate } from '../../i18n/interpolate.ts';
  * 1 万以上使用"万"，1 亿以上使用"亿"，最多两位小数并去掉尾零。
  */
 
+/** 后端汇率缓存不可用时的默认 USD→CNY 汇率（与 Go 侧 defaultUSDToCNYRate 对齐）。 */
+export const DEFAULT_CNY_RATE = 7.25;
+
 const MONTH_NAMES_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** 固定小数位。 */

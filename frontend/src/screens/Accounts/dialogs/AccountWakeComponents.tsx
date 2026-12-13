@@ -87,8 +87,8 @@ const QuotaStatusPill: React.FC<{
           ? 'color-mix(in srgb, var(--md-sys-color-primary) 26%, transparent)'
           : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
         color: active
-          ? 'var(--studio-text-accent, var(--md-sys-color-primary))'
-          : 'var(--studio-text-tertiary, var(--md-sys-color-on-surface-variant))',
+          ? 'var(--studio-text-accent)'
+          : 'var(--studio-text-tertiary)',
       }}
     >
       <span
@@ -207,7 +207,7 @@ export const FooterButton: React.FC<{
       return {
         backgroundColor: 'var(--studio-status-destructive)',
         color: 'var(--studio-status-on-destructive)',
-        borderColor: 'var(--studio-status-destructive-border, rgba(185,28,28,0.40))',
+        borderColor: 'var(--studio-status-destructive-border)',
       };
     }
     switch (variant) {

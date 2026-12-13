@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import type { ModelPricingOverride, UsageModelBucket } from '../../../types/ipc';
 import { usageTokenColors, TypographyTokens, CardPadding } from '../../../domain/usage/usageTokens';
+import { DEFAULT_CNY_RATE } from '../../../domain/usage/usageNumberFormatter';
 import { ModelUsageRow } from './ModelUsageRow';
 
 /**
@@ -28,7 +29,7 @@ const MAX_ROWS = 8;
 
 export const TopModelsBreakdownCard: React.FC<TopModelsBreakdownCardProps> = ({
   buckets,
-  cnyRate = 7.25,
+  cnyRate = DEFAULT_CNY_RATE,
   isDark = false,
   pricingOverrides,
   onConfigurePricing,

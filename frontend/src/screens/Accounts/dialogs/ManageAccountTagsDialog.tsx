@@ -272,10 +272,10 @@ function renderTagDeleteConfirmation(tag: string, count: number, busy: boolean, 
 function renderTagRow(tag: string, count: number, t: (key: I18nKey, params?: TranslationParams) => string, setEditingTag: React.Dispatch<React.SetStateAction<string | null>>, setEditingNewName: React.Dispatch<React.SetStateAction<string>>, setDeletingTag: React.Dispatch<React.SetStateAction<string | null>>): React.JSX.Element {
   return <div
     key={tag}
-    className="flex items-center justify-between px-3 py-2 rounded-xl border border-[var(--md-sys-color-outline-variant,rgba(148,163,184,0.3))] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container)_60%,transparent)] hover:bg-[var(--md-sys-color-surface-container)] transition-colors"
+    className="flex items-center justify-between px-3 py-2 rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container)_60%,transparent)] hover:bg-[var(--md-sys-color-surface-container)] transition-colors"
   >
     <div className="flex items-center gap-2 min-w-0 flex-1">
-      <span className="w-1.5 h-1.5 rounded-full bg-[var(--studio-badge-active-dot,var(--studio-text-accent))] shrink-0" />
+      <span className="w-1.5 h-1.5 rounded-full bg-[var(--studio-badge-active-dot)] shrink-0" />
       <span className="text-xs font-medium text-[var(--studio-text-primary)] truncate">
         {tag}
       </span>

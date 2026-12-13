@@ -409,7 +409,7 @@ function useDeleteAccountAction(isPrivacyMode: boolean, resolvedHostEmails: Reco
                 className="flex items-start gap-2 rounded-lg border px-3 py-2.5 text-xs leading-relaxed"
                 style={{
                   backgroundColor: 'color-mix(in srgb, var(--studio-status-warning-container) 70%, transparent)',
-                  borderColor: 'var(--studio-badge-warning-border, color-mix(in srgb, var(--studio-status-warning) 30%, transparent))',
+                  borderColor: 'var(--studio-badge-warning-border)',
                   color: 'var(--studio-status-warning)',
                 }}
               >

@@ -185,7 +185,7 @@ const FamilyDeckCard: React.FC<{
             style={{
               color:
                 status.tone === 'active'
-                  ? 'var(--studio-text-accent, var(--md-sys-color-primary))'
+                  ? 'var(--studio-text-accent)'
                   : 'var(--studio-text-muted)',
             }}
           >
@@ -281,7 +281,7 @@ function renderWakePrompt(t: (key: I18nKey, params?: TranslationParams) => strin
           type="button"
           onClick={onResetPrompt}
           className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-2 text-[11.5px] font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-          style={{ color: 'var(--studio-text-accent, var(--md-sys-color-primary))' }}
+          style={{ color: 'var(--studio-text-accent)' }}
         >
           <RotateCcw size={11} />
           {t('accountsWakePromptReset')}

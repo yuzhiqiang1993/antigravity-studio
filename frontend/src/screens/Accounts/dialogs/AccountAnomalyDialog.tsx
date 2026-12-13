@@ -261,7 +261,7 @@ function renderVerificationLink(
           className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2.5 py-1.5 text-[10px] font-semibold transition-all active:scale-[0.97]"
           style={{
             backgroundColor: urlCopied
-              ? 'var(--studio-badge-success-bg, rgba(16, 185, 129, 0.14))'
+              ? 'var(--studio-badge-success-bg)'
               : 'var(--md-sys-color-primary)',
             color: urlCopied
               ? 'var(--studio-badge-success-fg)'

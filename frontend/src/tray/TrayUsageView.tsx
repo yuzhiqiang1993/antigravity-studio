@@ -3,6 +3,7 @@ import { BarChart3, Coins } from 'lucide-react';
 import type { UsageStats } from '../types';
 import {
   compactTokens,
+  DEFAULT_CNY_RATE,
   formatCount,
   formatCurrencyTwoDecimals,
   formatPercent,
@@ -135,8 +136,8 @@ function UsageBilling({ stats, cnyRate, copy, coverage }: {
   );
 }
 
-function UsageTokenSummary({ stats, isDark, isEn, tokenColors }: {
-  stats: UsageStats; isDark: boolean; isEn: boolean; tokenColors: ReturnType<typeof usageTokenColors>;
+function UsageTokenSummary({ stats, isEn, tokenColors }: {
+  stats: UsageStats; isEn: boolean; tokenColors: ReturnType<typeof usageTokenColors>;
 }) {
   const totalTokens = stats.total_tokens ?? 0;
   const totalInput = (stats.total_input ?? 0) + (stats.total_cache_write ?? 0);
@@ -149,7 +150,7 @@ function UsageTokenSummary({ stats, isDark, isEn, tokenColors }: {
       <div
         className="flex w-full overflow-hidden rounded-full h-1.5"
         style={{
-          background: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.07)',
+          background: 'color-mix(in srgb, var(--md-sys-color-on-surface) 7%, transparent)',
         }}
       >
         {totalTokens > 0 && (
@@ -258,7 +259,7 @@ export const TrayUsageView: React.FC<TrayUsageViewProps> = ({
   const tokenColors = useMemo(() => usageTokenColors(isDark), [isDark]);
   const bentoStyle = useMemo(() => getTrayBentoCardStyle(isDark), [isDark]);
 
-  const cnyRate = stats && stats.cny_rate > 0 ? stats.cny_rate : 7.25;
+  const cnyRate = stats && stats.cny_rate > 0 ? stats.cny_rate : DEFAULT_CNY_RATE;
   const totalConversations = stats?.total_conversations;
 
   // 热门模型排行数据（过滤掉无消耗项）
@@ -299,7 +300,7 @@ export const TrayUsageView: React.FC<TrayUsageViewProps> = ({
         )}
 
         {/* 第 3 行：三色 Token 构成比例尺 + 构成明细读数（使用 compactTokens 自动进位 K/M/B，严防长数字越界） */}
-        <UsageTokenSummary {...{ stats, isDark, isEn, tokenColors }} />
+        <UsageTokenSummary {...{ stats, isEn, tokenColors }} />
       </div>
 
       {/* 2. 中部交互式悬停示波趋势卡 */}
