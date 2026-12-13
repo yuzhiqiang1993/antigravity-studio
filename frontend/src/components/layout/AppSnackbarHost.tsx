@@ -7,7 +7,7 @@ import { useNotificationStore, type NoticeKind } from '../../stores/useNotificat
 const AUTO_DISMISS_MS = 4000;
 
 /** 各通知类型的图标与配色 */
-const KIND_STYLE: Record<NoticeKind, { icon: React.ReactNode; bg: string; fg: string }> = {
+const KIND_STYLE: Record<NoticeKind, { icon: React.ReactNode; bg: string; fg: string; border?: string }> = {
   SUCCESS: {
     icon: <CheckCircle2 size={20} />,
     bg: 'var(--studio-status-success)',
@@ -20,8 +20,9 @@ const KIND_STYLE: Record<NoticeKind, { icon: React.ReactNode; bg: string; fg: st
   },
   WARNING: {
     icon: <AlertTriangle size={20} />,
-    bg: 'var(--studio-status-warning)',
-    fg: 'var(--studio-status-on-warning)',
+    bg: 'var(--studio-toast-warning-bg)',
+    fg: 'var(--studio-toast-warning-fg)',
+    border: 'var(--studio-toast-warning-border)',
   },
   INFO: {
     icon: <Info size={20} />,
@@ -84,10 +85,11 @@ export const AppSnackbarHost: React.FC = () => {
   return createPortal(
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[9999] flex justify-center px-6 pb-4">
       <div
-        className="pointer-events-auto flex max-h-[40vh] max-w-[min(560px,90vw)] items-start gap-2 rounded-xl px-4 py-3 shadow-lg transition-all duration-200 ease-out"
+        className="pointer-events-auto flex max-h-[40vh] max-w-[min(560px,90vw)] items-start gap-2 rounded-xl border px-4 py-3 shadow-lg transition-all duration-200 ease-out"
         style={{
           backgroundColor: style.bg,
           color: style.fg,
+          borderColor: style.border ?? 'transparent',
           transform: visible ? 'translateY(0)' : 'translateY(50%)',
           opacity: visible ? 1 : 0,
         }}
