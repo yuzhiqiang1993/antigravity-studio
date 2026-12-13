@@ -52,7 +52,7 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
         }}
       >
         <div className="text-xs text-[var(--studio-text-muted)] text-center py-12">
-          {s.usageTrendChartEmpty || '当前时间范围暂无 Token 消耗数据'}
+          {s.usageTrendChartEmpty}
         </div>
       </div>
     );
@@ -79,8 +79,8 @@ export const UsageTrendChart: React.FC<UsageTrendChartProps> = ({
       <div className="flex items-center justify-between mb-2">
         <h4 className="text-sm font-bold text-[var(--studio-text-primary)]">
           {isHourlyTrend
-            ? s.usageHourlyTrendChartTitle || '每小时消耗走势'
-            : s.usageTrendChartTitle || '每日消耗走势'}
+            ? s.usageHourlyTrendChartTitle
+            : s.usageTrendChartTitle}
         </h4>
 
         <div
