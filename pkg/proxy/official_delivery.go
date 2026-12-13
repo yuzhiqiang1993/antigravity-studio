@@ -11,7 +11,6 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
 )
@@ -21,11 +20,7 @@ func (p *officialPipeline) writeNoUpstreamResponse() {
 	statusCode := http.StatusBadGateway
 	errorSource := model.ErrorSourceUpstreamTransport
 	if p.lastErr != nil {
-		var diag pool.PreflightDiagnosis
-		if p.isAiChat && !p.relayDisabled && p.server.accountPool != nil {
-			diag = p.server.accountPool.DiagnosePreflight(pool.ResolveModelFamily(p.modelID), p.modelID)
-		}
-		msg = formatOfficialUpstreamTransportError(p.lastErr, p.modelID, diag)
+		msg = formatOfficialUpstreamTransportError(p.lastErr)
 	}
 	log.Printf("[ProxyServer] 上游请求转发异常: %v (lastStatus=%d)", requestLogValue(p.r, p.lastErr), p.lastStatusCode)
 	if p.lastErr == nil {
@@ -246,18 +241,18 @@ func (p *officialPipeline) deliveryError(statusCode int, errorCapture *officialE
 				errMsg = summary
 			} else if p.lastInspection.FailureKind == model.RelayFailureContextOverflow {
 				if p.lastInspection.ContextLimit > 0 {
-					errMsg = fmt.Sprintf("请求上下文长度超出模型限制 (%d tokens)", p.lastInspection.ContextLimit)
+					errMsg = fmt.Sprintf("上下文超出模型限制（上限 %d tokens）", p.lastInspection.ContextLimit)
 				} else {
-					errMsg = "请求上下文长度超出模型限制"
+					errMsg = "上下文超出模型限制"
 				}
 			} else if p.lastInspection.FailureKind == model.RelayFailureQuotaExhausted {
-				errMsg = "当前账号配额已耗尽 (quota_exhausted)"
+				errMsg = "当前账号额度已耗尽"
 			} else if p.lastInspection.FailureKind == model.RelayFailureRateLimited {
-				errMsg = "上游触发短时限流 (rate_limited)"
+				errMsg = "上游触发限流，请稍后重试"
 			} else if p.lastInspection.FailureKind == model.RelayFailureServerOverloaded {
-				errMsg = "上游模型算力暂时不足 (server_overloaded)"
+				errMsg = "上游服务繁忙，请稍后重试"
 			} else if p.lastInspection.FailureKind == model.RelayFailureModelUnsupported {
-				errMsg = "当前账号暂不支持所选模型或思考档位 (model_unsupported)"
+				errMsg = "当前账号不支持所选模型或思考档位"
 			}
 		}
 		errSrc = model.ErrorSourceUpstreamResponse

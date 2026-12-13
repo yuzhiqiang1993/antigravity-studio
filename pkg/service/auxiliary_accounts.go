@@ -67,8 +67,8 @@ func selectAuxiliaryOfficialAccount(
 				quotas:           quotas,
 				hostAccountEmail: hostEmail,
 				noAccountReason: model.LocalizedText(lang,
-					"当前宿主账号凭据已过期或不可用（已关闭账号调度），请重新登录后重试",
-					"Current host account credentials expired or unavailable (relay disabled); sign in again and retry"),
+					"账号调度已关闭，当前宿主账号凭据失效，请重新登录。",
+					"Relay is off and the host account credentials expired; sign in again."),
 			}
 		}
 		return auxiliaryAccountSelection{
@@ -131,8 +131,8 @@ func selectAuxiliaryAccountViaPool(
 			quotas:           quotas,
 			hostAccountEmail: dCtx.HostAccountEmail,
 			noAccountReason: model.LocalizedText(lang,
-				"当前调度账号凭据已过期且续期失败，请检查账号凭据后重试",
-				"The scheduled account credentials expired and could not be refreshed; check account credentials and retry"),
+				"调度账号凭据已过期且续期失败，请重新登录。",
+				"Selected account credentials expired and refresh failed; sign in again."),
 		}
 	}
 	decision.SelectedAccount = &freshAcc
@@ -231,21 +231,21 @@ func formatAuxiliaryPoolNoAccountReason(s *StudioService, modelID, lang string) 
 		switch diag.Reason {
 		case model.PreflightNoAccountReasonModelUnsupported:
 			return model.LocalizedText(lang,
-				fmt.Sprintf("当前账号池中没有账号具备模型 %s 的可用权限，请更换模型或改用 BYOK 模型", modelID),
-				fmt.Sprintf("No account in the relay pool has permission for model %s; switch models or use a BYOK model", modelID))
+				fmt.Sprintf("账号池内没有支持 %s 的账号，请切换模型或改用 BYOK。", modelID),
+				fmt.Sprintf("No account in the pool supports %s; switch models or use BYOK.", modelID))
 		case model.PreflightNoAccountReasonAllTrulyExhausted:
 			return model.LocalizedText(lang,
-				"当前账号池中所有可用账号额度已耗尽，请等待重置、补充账号或改用 BYOK 模型",
-				"All eligible accounts in the relay pool have exhausted quota; wait for reset, add accounts, or use a BYOK model")
+				"账号池内可用账号额度已耗尽，请等待重置或改用 BYOK。",
+				"All eligible accounts are out of quota; wait for reset or use BYOK.")
 		case model.PreflightNoAccountReasonAllBelowThreshold:
 			return model.LocalizedText(lang,
-				"当前账号池中所有可用账号额度均低于准入阈值，请调低阈值、等待恢复或改用 BYOK 模型",
-				"All eligible accounts in the relay pool are below the admission threshold; lower the threshold, wait, or use a BYOK model")
+				"账号池内可用账号额度均低于阈值，请检查或改用 BYOK。",
+				"All eligible accounts are below the quota threshold; check accounts or use BYOK.")
 		}
 	}
 	return model.LocalizedText(lang,
-		"当前账号池中所有可用账号已被排除或处于冷却期，请调整排除设置、等待冷却或改用 BYOK 模型",
-		"All accounts in the relay pool are excluded or cooling down; adjust exclusions, wait, or switch to a BYOK model")
+		"账号池内暂无可用账号（已排除或冷却中），请检查或改用 BYOK。",
+		"No eligible account available (excluded or cooling down); check accounts or use BYOK.")
 }
 
 func needsAuxiliaryRefresh(tokens model.OAuthTokens) bool {
@@ -292,15 +292,15 @@ func filterHostLockedOptimizeAccounts(
 		}
 		if len(matched) == 0 {
 			return nil, model.LocalizedText(lang,
-				fmt.Sprintf("当前宿主账号 %s 未录入或不可用（已关闭账号调度），请同步账号、开启账号调度或切换 BYOK 模型", hostEmail),
-				fmt.Sprintf("Current host account %s is not saved or unavailable (relay disabled); sync the account, enable relay, or switch to a BYOK model", hostEmail))
+				fmt.Sprintf("账号调度已关闭，宿主账号 %s 未录入或不可用，请同步账号或开启调度。", hostEmail),
+				fmt.Sprintf("Relay is off and host account %s is missing or unavailable; sync it or enable relay.", hostEmail))
 		}
 		return matched, ""
 	}
 	if hostKnown {
 		return nil, model.LocalizedText(lang,
-			"当前宿主尚未登录账号（已关闭账号调度），请先在宿主中登录、开启账号调度或切换 BYOK 模型",
-			"No account is signed in to the current host (relay disabled); sign in, enable relay, or switch to a BYOK model")
+			"账号调度已关闭且宿主未登录账号，请先登录或开启调度。",
+			"Relay is off and no host account is signed in; sign in or enable relay.")
 	}
 
 	matched := make([]model.AccountInfo, 0, len(accounts))
