@@ -4,10 +4,12 @@ import { clsx } from 'clsx';
 
 import { ZH_DICT, type I18nDictionary, type I18nKey } from '../../../i18n';
 import { useSessionStore } from '../../../stores/useSessionStore';
-import { useConfigStore } from '../../../stores/useConfigStore';
+import { useModelFilterConfig } from '../../../hooks/useModelContextSources';
 import { buildCompressionFilterLabels } from '../../../domain/activity/endpointClassifier';
 import { readableModelName } from '../../../domain/model/modelDisplayName';
 import type { ActivityFilterFacet, ActivityFilterFacets, AppConfig, SessionItem } from '../../../types/ipc';
+
+type ModelFilterConfig = Pick<AppConfig, 'model_route_variants' | 'provider_model_bindings' | 'providers'> | null;
 
 export type Facets = ActivityFilterFacets;
 
@@ -77,7 +79,7 @@ function getModelFamily(modelId: string): { name: string; badgeClass: string } {
 /** 深度美化并解析模型选项，彻底消除内部 raw id（如 byok-gemini-4-argon-85033c7b-high）。 */
 function resolveModelPresentation(
   rawModelId: string,
-  config: AppConfig | null,
+  config: ModelFilterConfig,
   s: I18nDictionary,
   capturedLabel = '',
 ): { displayName: string; family: { name: string; badgeClass: string }; sourceDesc: string } {
@@ -156,7 +158,7 @@ function clientCategory(s: I18nDictionary): FacetCategoryDescriptor {
   };
 }
 
-function modelCategory(s: I18nDictionary, modelConfig: AppConfig | null): FacetCategoryDescriptor {
+function modelCategory(s: I18nDictionary, modelConfig: ModelFilterConfig): FacetCategoryDescriptor {
   return {
     id: 'models',
     sidebarIcon: <Cpu size={15} />,
@@ -326,7 +328,7 @@ function purposeCategory(en: boolean, s: I18nDictionary): FacetCategoryDescripto
 
 export function useFilterCategories(en: boolean, s: I18nDictionary) {
   const storeSessions = useSessionStore((state) => state.sessions);
-  const modelConfig = useConfigStore((state) => state.config);
+  const modelConfig = useModelFilterConfig();
   return useMemo(() => [
     clientCategory(s),
     modelCategory(s, modelConfig),

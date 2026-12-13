@@ -2,7 +2,7 @@ import React, { useMemo, useState, useEffect } from 'react';
 import { Timer, TimerOff, Loader2, ListFilter, Columns3, ListOrdered, Trophy } from 'lucide-react';
 import { useTranslation } from '../../../../i18n';
 import { readableModelName } from '../../../../domain/model/modelDisplayName';
-import { useConfigStore } from '../../../../stores/useConfigStore';
+import { useModelRouteConfig } from '../../../../hooks/useModelContextSources';
 import { StudioApi } from '../../../../ipc/bindings';
 
 import { StudioDialogScaffold } from '../../../../components/ui/StudioDialogScaffold';
@@ -288,7 +288,7 @@ function useComparisonSelection(summary: ReturnType<typeof summarizeModelLatency
   const [viewMode, setViewMode] = useState<LatencyViewMode>('cards');
   // 跨区域高亮：悬停 chip 或对比表某一列时，两边同步强调同一个模型。
   const [hoveredModelId, setHoveredModelId] = useState<string | null>(null);
-  const modelConfig = useConfigStore((state) => state.config);
+  const modelConfig = useModelRouteConfig();
   const allStats = useMemo(() => summary.validStats.map((stat) => ({
     ...stat,
     displayName: readableModelName(stat.modelId, stat.displayName || '', modelConfig) || '—',

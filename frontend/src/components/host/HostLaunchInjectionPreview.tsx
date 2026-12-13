@@ -190,14 +190,13 @@ function ProxyEnvQuickToggle({ checked, disabled, onChange }: ProxyEnvQuickToggl
 /** 宿主启动弹窗内的透明预览区块：紧贴检测按钮展示实测反馈，并支持按项移除与恢复自动注入配置。 */
 export const HostLaunchInjectionPreview: React.FC<HostLaunchInjectionPreviewProps> = ({ hostKey }) => {
   const { t, s } = useTranslation();
-  const config = useConfigStore((state) => state.config);
+  const proxyEnvEnabled = useConfigStore((state) => state.config?.host_launch_proxy_env_enabled !== false);
   const { preview, setPreview, loading, reload } = useHostLaunchPreview(hostKey);
   const [mutating, setMutating] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [verifyResult, setVerifyResult] = useState<HostLaunchVerificationResult | null>(null);
   const [verifyError, setVerifyError] = useState<string | null>(null);
 
-  const proxyEnvEnabled = config?.host_launch_proxy_env_enabled !== false;
   const displayEnv = useMemo(
     () => deduplicateDisplayEnv(preview?.auto_env ?? []),
     [preview?.auto_env],

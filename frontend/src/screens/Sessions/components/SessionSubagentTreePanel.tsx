@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowRight, Bot, Copy, GitBranch, Loader2, RefreshCw } from 'lucide-react';
 import { readableModelName } from '../../../domain/model/modelDisplayName';
-import { useConfigStore } from '../../../stores/useConfigStore';
+import { useModelRouteConfig } from '../../../hooks/useModelContextSources';
 import { StudioApi } from '../../../ipc/bindings';
 import type { SessionSubagentNode, SessionSubagentTree } from '../../../types/ipc';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
@@ -164,7 +164,7 @@ const SubagentTreeNodeRow: React.FC<{ node: SessionSubagentNode }> = ({ node }) 
   const copied = copiedKey === 'id';
   const indentPx = Math.max(0, Math.min(node.depth - 1, 5)) * 16;
   const title = node.role?.trim() || node.type_name?.trim() || node.id.slice(0, 8);
-  const config = useConfigStore((state) => state.config);
+  const config = useModelRouteConfig();
   const actualModel = readableModelName(node.model_id || '', node.display_model || '', config);
   const requestedModel = readableModelName(node.requested_model_id || '', '', config);
   const isRewritten = Boolean(node.policy_match && requestedModel && actualModel
