@@ -53,17 +53,16 @@ function renderCardTopSheen(
       <div
         className="h-[1.5px] w-full"
         style={{
-          background: isDark
-            ? 'linear-gradient(90deg, transparent 6%, rgba(251, 191, 36, 0.72) 50%, transparent 94%)'
-            : 'linear-gradient(90deg, transparent 6%, rgba(217, 154, 38, 0.72) 50%, transparent 94%)',
+          background:
+            'linear-gradient(90deg, transparent 6%, color-mix(in srgb, var(--studio-tier-ultra-accent) 72%, transparent) 50%, transparent 94%)',
         }}
       />
       <div
         className="h-9 w-full"
         style={{
           background: isDark
-            ? 'linear-gradient(180deg, rgba(245, 158, 11, 0.09) 0%, transparent 100%)'
-            : 'linear-gradient(180deg, rgba(245, 158, 11, 0.06) 0%, transparent 100%)',
+            ? 'linear-gradient(180deg, color-mix(in srgb, var(--studio-tier-ultra-accent) 9%, transparent) 0%, transparent 100%)'
+            : 'linear-gradient(180deg, color-mix(in srgb, var(--studio-tier-ultra-accent) 6%, transparent) 0%, transparent 100%)',
         }}
       />
     </div>
@@ -128,9 +127,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
           : vm.isSuspended
             ? `color-mix(in srgb, var(--studio-status-error) ${isDark ? 36 : 24}%, var(--md-sys-color-outline-variant))`
             : isHealthyUltra
-              ? isDark
-                ? 'rgba(245, 158, 11, 0.44)'
-                : 'rgba(202, 148, 48, 0.56)'
+              ? `color-mix(in srgb, var(--studio-tier-ultra-accent) ${isDark ? 44 : 56}%, transparent)`
               : undefined,
         boxShadow: vm.isServingNow
           ? `0 4px 16px color-mix(in srgb, ${vm.primaryColor} 18%, transparent)`

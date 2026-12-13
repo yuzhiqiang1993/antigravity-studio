@@ -163,7 +163,7 @@ const CatalogFilterBar: React.FC<{
       <div
         className="inline-flex items-center rounded-lg border p-0.5"
         style={{
-          backgroundColor: 'var(--md-sys-color-surface-container-low, var(--md-sys-color-surface))',
+          backgroundColor: 'var(--md-sys-color-surface-container-low)',
           borderColor: 'var(--md-sys-color-outline-variant)',
         }}
       >

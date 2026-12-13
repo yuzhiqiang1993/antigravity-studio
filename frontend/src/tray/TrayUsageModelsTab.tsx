@@ -71,7 +71,7 @@ function modelRowValues({ b, idx, expandedModelId, cnyRate, maxModelTokens, isDa
 
 type ModelRowView = ModelRowProps & ReturnType<typeof modelRowValues>;
 
-function ModelRowSummary({ idx, b, modelName, modelTokens, isEn, copy, isUnpriced, costPrefix, cnyVal, sharePct, isDark }: ModelRowView) {
+function ModelRowSummary({ idx, b, modelName, modelTokens, isEn, copy, isUnpriced, costPrefix, cnyVal, sharePct }: ModelRowView) {
   return (
     <div className="px-3 pt-1.5 pb-1.5 flex flex-col gap-1">
       <div className="flex items-center gap-2 min-w-0">
@@ -123,7 +123,7 @@ function ModelRowSummary({ idx, b, modelName, modelTokens, isEn, copy, isUnprice
         <div
           className="ml-7 h-[2.5px] rounded-full overflow-hidden"
           style={{
-            background: isDark ? 'rgba(255,255,255,0.07)' : 'rgba(15,23,42,0.06)',
+            background: 'color-mix(in srgb, var(--md-sys-color-on-surface) 7%, transparent)',
           }}
         >
           <div
@@ -143,7 +143,7 @@ function ModelRowSummary({ idx, b, modelName, modelTokens, isEn, copy, isUnprice
 }
 
 function TokenBreakdown({ inputTokens, cacheReadTokens, outputTokens, reasoningTokens, unattributedTokens,
-  modelTokens, isDark, isEn, tokenColors }: ModelRowView) {
+  modelTokens, isEn, tokenColors }: ModelRowView) {
   const tokens = [
     { key: 'input', amount: inputTokens, color: tokenColors.input, label: isEn ? 'In' : '输入' },
     { key: 'cacheRead', amount: cacheReadTokens, color: tokenColors.cacheRead, label: isEn ? 'Hit' : '缓存' },
@@ -155,7 +155,7 @@ function TokenBreakdown({ inputTokens, cacheReadTokens, outputTokens, reasoningT
     <>
       {modelTokens > 0 && (
         <div className="flex w-full overflow-hidden rounded-full h-1.5"
-          style={{ background: isDark ? 'rgba(255,255,255,0.07)' : 'rgba(15,23,42,0.06)' }}>
+          style={{ background: 'color-mix(in srgb, var(--md-sys-color-on-surface) 7%, transparent)' }}>
           {tokens.map(({ key, amount, color, label }) => amount > 0 && (
             <div key={key} style={{ width: `${(amount / modelTokens) * 100}%`, backgroundColor: color }}
               className={label ? 'h-full min-w-[4px] border-r border-[var(--md-sys-color-surface)] last:border-r-0' : 'h-full min-w-[4px] last:border-r-0'} />

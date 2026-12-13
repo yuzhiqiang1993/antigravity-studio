@@ -296,7 +296,7 @@ function TrendHeader({ copy, coverage, isEn, cnyRate, isHourly, metric, setMetri
             <span
               className="w-1.5 h-1.5 rounded-full shrink-0"
               style={{
-                backgroundColor: 'var(--studio-badge-active-dot, var(--studio-text-accent))',
+                backgroundColor: 'var(--studio-badge-active-dot)',
               }}
             />
             <span className="font-mono font-semibold text-[var(--studio-text-primary)] shrink-0">

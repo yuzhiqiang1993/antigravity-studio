@@ -1,4 +1,5 @@
 import { readableModelName } from '../../domain/model/modelDisplayName';
+import { DEFAULT_CNY_RATE } from '../../domain/usage/usageNumberFormatter';
 import React, { useState, useCallback } from 'react';
 import { UsageTrendChart } from './components/UsageTrendChart';
 import { UsageKpiGrid } from './components/UsageKpiGrid';
@@ -67,7 +68,7 @@ export const UsageScreen: React.FC = () => {
             {/* C. 热门模型消耗排行榜 */}
             <TopModelsBreakdownCard
               buckets={stats.model_buckets ?? []}
-              cnyRate={stats.cny_rate ?? 7.25}
+              cnyRate={stats.cny_rate ?? DEFAULT_CNY_RATE}
               isDark={isDark}
               pricingOverrides={pricingOverrides}
               onConfigurePricing={handleOpenPricingModal}

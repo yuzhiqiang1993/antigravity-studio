@@ -40,7 +40,7 @@ export function QuotaIntervalField({ s, kind, seconds, onChange, className = 'sp
             onClick={() => onChange(p.seconds)}
             className={`flex flex-col items-center justify-center py-2 px-1 rounded-xl border text-xs transition-all cursor-pointer ${isSel
               ? 'bg-[var(--md-sys-color-primary-container)] border-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary-container)] font-semibold shadow-xs'
-              : 'border-[var(--md-sys-color-outline-variant,rgba(148,163,184,0.3))] hover:bg-[var(--md-sys-color-surface-container)] text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)]'}`}
+              : 'border-[var(--md-sys-color-outline-variant)] hover:bg-[var(--md-sys-color-surface-container)] text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)]'}`}
           >
             <span>{formatQuotaInterval(p.seconds, s)}</span>
             <span

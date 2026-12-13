@@ -6,6 +6,7 @@ import { StudioAnimatedCounter } from './StudioAnimatedCounter';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import type { UsageStats } from '../../../types/ipc';
 import {
+  DEFAULT_CNY_RATE,
   formatTokens,
   formatCount,
   formatUsdAmount,
@@ -98,7 +99,7 @@ interface UsageCostSummaryProps {
 
 function UsageCostSummary({ stats, isEnglish }: UsageCostSummaryProps) {
   const { s, t } = useTranslation();
-  const cnyRate = stats.cny_rate && stats.cny_rate > 0 ? stats.cny_rate : 7.25;
+  const cnyRate = stats.cny_rate && stats.cny_rate > 0 ? stats.cny_rate : DEFAULT_CNY_RATE;
 
   const { pricingMatched, incomplete } = usageCostCoverage(stats);
   const costValue = usageCostLabel(stats.estimated_cost_usd ?? 0, pricingMatched, incomplete, s);
@@ -220,7 +221,7 @@ function UsageHeroMetrics({ totalTokens, isEnglish, isDark, stats }: UsageHeroMe
           </div>
         </div>
 
-        <div className="w-px h-8 bg-[var(--md-sys-color-outline-variant,rgba(148,163,184,0.3))]" />
+        <div className="w-px h-8 bg-[var(--md-sys-color-outline-variant)]" />
 
         {/* 预估总成本（无额外美元图标，主色高亮） */}
         <UsageCostSummary stats={stats} isEnglish={isEnglish} />

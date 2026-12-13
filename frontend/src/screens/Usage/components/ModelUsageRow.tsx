@@ -100,11 +100,9 @@ function ModelCost({ b, isEnglish, onConfigurePricing, cnyRate }: ModelCostProps
 
 interface ModelTokenSegmentsProps extends ModelTokenLegendProps {
   modelTokens: number;
-  isDark: boolean;
 }
 
 function ModelTokenSegments({
-  isDark,
   modelTokens,
   inputTokens,
   isEnglish,
@@ -120,7 +118,7 @@ function ModelTokenSegments({
     <div
       className="flex w-full overflow-hidden rounded-full h-2 group-hover:h-2.5 transition-all duration-200"
       style={{
-        background: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.06)',
+        background: 'color-mix(in srgb, var(--md-sys-color-on-surface) 6%, transparent)',
       }}
     >
       {modelTokens > 0 ? (
@@ -369,7 +367,7 @@ export function ModelUsageRow({
       </div>
 
       {/* 占比多维色彩切片进度条 */}
-      <ModelTokenSegments {...composition} isDark={isDark} modelTokens={b.total_tokens ?? 0} />
+      <ModelTokenSegments {...composition} modelTokens={b.total_tokens ?? 0} />
 
       {/* 底部：结构化 Token 分项构成指标（仅展示 > 0 的维度） */}
       <ModelTokenLegend {...composition} />
