@@ -6,10 +6,11 @@ import { StudioEvents } from '../../../ipc/events';
 import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
 import { useAccountStore } from '../../../stores/useAccountStore';
-import type { AccountWakeProgress, AccountWakeStep, AccountWakeTarget } from './AccountWakeComponents';
+import type { AccountWakeProgress, AccountWakeTarget } from './AccountWakeComponents';
 import {
   mapBackendWakeItemState,
   singleWakeSessions,
+  type SingleWakeSession,
   updateSingleWakeProgress,
 } from './accountWakeDefaults';
 
@@ -18,6 +19,10 @@ export interface SingleAccountWakeConfig {
   wakeClaude: boolean;
   wakePrompt: string;
   defaultPrompt: string;
+}
+
+function isCurrentWake(id: string, run: SingleWakeSession) {
+  return singleWakeSessions.get(id) === run && run.progress.isRunning;
 }
 
 /**
@@ -68,10 +73,13 @@ export function useSingleAccountWakeSession(params: {
   const stopSingleWake = useCallback(async () => {
     if (!targetAccount) return;
     const id = targetAccount.id;
+    const run = singleWakeSessions.get(id);
+    if (!run?.progress.isRunning) return;
     try {
       await StudioApi.stopQuickWakeAccount(id);
+      if (!isCurrentWake(id, run)) return;
       updateSingleWakeProgress(id, {
-        ...progressRef.current,
+        ...run.progress,
         isRunning: false,
         finishedCount: 1,
         failedCount: 1,
@@ -84,7 +92,7 @@ export function useSingleAccountWakeSession(params: {
         },
       });
     } catch (err: unknown) {
-      notify.error(readErrorMessage(err) || t('accountsWakeStatusFailed'));
+      if (isCurrentWake(id, run)) notify.error(readErrorMessage(err) || t('accountsWakeStatusFailed'));
     }
   }, [targetAccount, t]);
 
@@ -96,7 +104,6 @@ export function useSingleAccountWakeSession(params: {
     startedAtMs,
     startSingleWake,
     stopSingleWake,
-    initialStep: (resumeRunning ? 'EXECUTION_RESULTS' : 'CONFIGURE_MODELS') as AccountWakeStep,
   };
 }
 
@@ -141,7 +148,9 @@ function useSingleWakeSubscription(
     const unbindEvents = StudioEvents.onAccountWakeProgress((next) => {
       const currentSession = singleWakeSessions.get(accountId);
       const item = next?.states?.[accountId];
-      if (!currentSession || !currentSession.progress.isRunning || !item) return;
+      // 快捷唤醒只推送非批量快照中的 RUNNING 明细，最终结果由本轮 RPC 返回。
+      if (!currentSession?.progress.isRunning || next?.is_running || item?.status !== 'RUNNING') return;
+      if (item.prompt && item.prompt !== currentSession.wakePrompt) return;
       const prevItem = currentSession.progress.states[accountId];
       updateSingleWakeProgress(accountId, {
         ...currentSession.progress,
@@ -190,7 +199,7 @@ function useStartSingleWake(
       };
       const existing = singleWakeSessions.get(id);
       setStartedAtMs(started);
-      singleWakeSessions.set(id, {
+      const run: SingleWakeSession = {
         progress: runningProgress,
         wakeGemini: cfg.wakeGemini,
         wakeClaude: cfg.wakeClaude,
@@ -198,34 +207,35 @@ function useStartSingleWake(
         startedAtMs: started,
         elapsedMs: 0,
         listeners: existing?.listeners ?? new Set(),
-      });
+      };
+      singleWakeSessions.set(id, run);
       updateSingleWakeProgress(id, runningProgress, 0);
 
       try {
         const res = await StudioApi.quickWakeAccount(id, targets, effectivePrompt);
-        if (!singleWakeSessions.get(id)?.progress.isRunning) return;
-        if (res) {
-          const isSuccess = res.status === 'SUCCESS' || res.status === 'PARTIAL_SUCCESS';
-          updateSingleWakeProgress(id, {
-            isRunning: false,
-            totalCount: 1,
-            finishedCount: 1,
-            successCount: isSuccess ? 1 : 0,
-            failedCount: isSuccess ? 0 : 1,
-            states: { [id]: mapBackendWakeItemState(res, { isSelected: true }) },
-          });
-          if (isSuccess) {
-            notify.success(t('accountsWakeSingleSuccessNotice'));
-            void useAccountStore.getState().refreshAccountQuota(id).catch(() => { });
-          } else if (res.status === 'RATE_LIMITED') {
-            notify.warning(t('accountsWakeStatusRateLimited'));
-          } else {
-            notify.error(res.error_message || t('accountsWakeStatusFailed'));
-          }
-          void useAccountStore.getState().fetchAccounts().catch(() => { });
+        if (!isCurrentWake(id, run)) return;
+        if (!res) throw new Error(t('accountsWakeStatusFailed'));
+
+        const isSuccess = res.status === 'SUCCESS' || res.status === 'PARTIAL_SUCCESS';
+        updateSingleWakeProgress(id, {
+          isRunning: false,
+          totalCount: 1,
+          finishedCount: 1,
+          successCount: isSuccess ? 1 : 0,
+          failedCount: isSuccess ? 0 : 1,
+          states: { [id]: mapBackendWakeItemState(res, { isSelected: true }) },
+        });
+        if (isSuccess) {
+          notify.success(t('accountsWakeSingleSuccessNotice'));
+          void useAccountStore.getState().refreshAccountQuota(id).catch(() => { });
+        } else if (res.status === 'RATE_LIMITED') {
+          notify.warning(t('accountsWakeStatusRateLimited'));
+        } else {
+          notify.error(res.error_message || t('accountsWakeStatusFailed'));
         }
+        void useAccountStore.getState().fetchAccounts().catch(() => { });
       } catch (err: unknown) {
-        if (!singleWakeSessions.get(id)?.progress.isRunning) return;
+        if (!isCurrentWake(id, run)) return;
         notify.error(readErrorMessage(err) || t('accountsWakeStatusFailed'));
         updateSingleWakeProgress(id, {
           isRunning: false,
