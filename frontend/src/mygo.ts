@@ -502,6 +502,7 @@ export interface AppConfig {
   lightweight_mode: boolean;
   tray_config: TrayTitleConfig;
   subagent_model_policy: SubagentModelPolicy;
+  policy_guardian_model_policy: PolicyGuardianModelPolicy;
   composer_hud: ComposerHUDConfig;
   host_experiments?: HostExperimentsConfig;
   /** HostLaunchProxyEnvEnabled 控制通过 Studio 启动或重启桌面宿主时，是否将当前可达的无认证 HTTP 出站代理透传到子进程环境变量；nil 视为默认开启。 */
@@ -1389,6 +1390,16 @@ export interface OverviewData {
   hosts: HostDetailedStatus[];
   active_sessions: SessionItem[];
   topology_sessions?: ActiveSessionNodeState[];
+}
+
+/**
+ * PolicyGuardianModelPolicy 控制工具调用安全审查（PolicyGuardian）的模型路由策略。
+ * 独立于子代理策略，默认 official_default 保留宿主原生审查模型；
+ * 支持 inherit（跟随主会话模型）与 custom（指定模型），BYOK 失败时自动回退官方模型。
+ */
+export interface PolicyGuardianModelPolicy {
+  mode: string;
+  model_id: string | null;
 }
 
 /** PresetCategory 预设分类 */
