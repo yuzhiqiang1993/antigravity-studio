@@ -22,6 +22,7 @@ import {
   buildActivityTimingSegments,
   calculateActivityCacheHitRate,
   resolveActivityPurposeMeta,
+  resolveActivityRouteMeta,
   resolveActivityTokenMetrics,
   resolveByokDiagnostics,
 } from '../src/domain/activity/activityDetailHelpers.ts';
@@ -71,6 +72,25 @@ test('CMP list model title and upstream tag have distinct sources', () => {
   assert.equal(activityModelRoute({ ...item, model_identity_json: '{}' }, null).response, '', 'requested ID is not a response');
   assert.equal(activityRoutingReason(log({ extra_metadata_json: '{"decision_reason":"quota exhausted"}' })), 'quota exhausted');
   assert.equal(activityRoutingReason(log({ extra_metadata_json: '{broken' })), '');
+});
+
+test('activity route status keeps same-account, switched-account and unknown strategy results', () => {
+  const route = (strategy, relayed = false, switched = false) => resolveActivityRouteMeta(log({
+    routing_strategy: strategy,
+    is_relayed: relayed,
+    host_account_email: 'host@example.test',
+    routed_account_email: switched ? 'pool@example.test' : 'host@example.test',
+  }), null).routeStatusKey;
+  assert.equal(route('RESET_FIRST'), 'activityDetailStatusDirect');
+  assert.equal(route('RESET_FIRST', false, true), 'activityDetailStatusExpiring');
+  assert.equal(route('FAILOVER_RELAY'), 'activityDetailStatusDirect');
+  assert.equal(route('FAILOVER_RELAY', false, true), 'activityDetailStatusRelayed');
+  assert.equal(route('SWRR'), 'activityDetailStatusRoundRobin');
+  assert.equal(route('STICKY_SESSION', false, true), 'activityDetailStatusSticky');
+  assert.equal(route('', true), 'activityDetailStatusDirect');
+  assert.equal(route('', true, true), 'activityDetailStatusRelayed');
+  assert.equal(route('UNKNOWN'), 'activityDetailStatusDirect');
+  assert.equal(route(null), 'activityDetailStatusDirect');
 });
 
 test('model cells keep request, sent model and observed response distinct in both densities', () => {
