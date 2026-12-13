@@ -369,6 +369,8 @@ func (o *DefaultStreamObserver) ApplyUsageWithSpeed(metrics *SSEMetrics, speed *
 	metrics.ToolCalls = o.toolCalls
 	metrics.ThoughtSignatures = o.thoughtSignatures
 	metrics.OutputText = o.outputText.String()
+	metrics.GeneratedImageCount = o.generatedImageCount
+	metrics.GeneratedImageMimeType = o.generatedImageMimeType
 	if speed != nil && (speed.FirstTokenMs > 0 || speed.PerformanceOutputTokens > 0) {
 		if speed.FirstTokenMs > 0 {
 			metrics.FirstTokenMs = speed.FirstTokenMs

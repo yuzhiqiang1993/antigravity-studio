@@ -40,12 +40,14 @@ type DefaultStreamObserver struct {
 	turnUsage
 	previousTurns     *SSEMetrics
 	toolCallName      string
-	toolCalls         []model.ActivityToolCall
-	thoughtSignatures []string
-	responseModelID   string
-	responseError     bool
-	outputText        strings.Builder
-	lastActivityKey   string
+	toolCalls              []model.ActivityToolCall
+	thoughtSignatures      []string
+	responseModelID        string
+	responseError          bool
+	outputText             strings.Builder
+	generatedImageCount    int
+	generatedImageMimeType string
+	lastActivityKey        string
 
 	onChunk    func(tokens int, isFirst bool)
 	onContext  func(contextTokens int64)

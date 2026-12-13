@@ -105,38 +105,156 @@ func NotifyResponseModel(modelID string, callbacks []func(string)) {
 	}
 }
 
-const MaxResponseIdentityBytes = 64 * 1024
+const (
+	MaxResponseIdentityBytes   = 64 * 1024
+	maxObservedJSONStringBytes = 8 * 1024
+)
 
 // ObserveResponseModel 从有界非流式响应中探测真实模型 ID 与错误状态。
+// 超大 JSON 响应（如携带 Base64 图片）会在有界缓冲内自动裁剪超长字符串，不因体积超限丢失元数据。
 func ObserveResponseModel(body []byte, callbacks ...func(string)) bool {
-	if len(body) > MaxResponseIdentityBytes {
-		return false
+	payload := body
+	if len(payload) > MaxResponseIdentityBytes {
+		capture := &responseIdentityCapture{}
+		_, _ = capture.Write(payload)
+		if capture.overflow {
+			return false
+		}
+		payload = capture.Bytes()
 	}
 	var value any
-	if json.Unmarshal(body, &value) == nil {
+	if json.Unmarshal(payload, &value) == nil {
 		NotifyResponseModel(rawResponseModelID(value), callbacks)
 		return rawResponseFailed(value)
 	}
 	return false
 }
 
+// responseIdentityCapture 在严格 64KB 内存上限内流式捕获非流式响应骨架。
+// 对 JSON 响应会自动将超过 8KB 的超长字符串值（如 Base64 图片）裁剪为 ""，
+// 保持语法完整以观测尾部的 usageMetadata、modelVersion、responseId 与错误字段。
 type responseIdentityCapture struct {
 	bytes.Buffer
-	overflow bool
+	overflow    bool
+	decided     bool
+	jsonMode    bool
+	inString    bool
+	escaped     bool
+	strSkipping bool
+	strStartIdx int
+	strLen      int
 }
 
 func (c *responseIdentityCapture) Write(p []byte) (int, error) {
 	n := len(p)
-	remaining := MaxResponseIdentityBytes - c.Len()
-	if n > remaining {
-		c.overflow = true
-		p = p[:remaining]
+	if c.overflow || n == 0 {
+		return n, nil
 	}
-	_, _ = c.Buffer.Write(p)
+	i := 0
+	if !c.decided {
+		for i < n {
+			b := p[i]
+			if b == ' ' || b == '\t' || b == '\r' || b == '\n' {
+				if c.Buffer.Len() >= MaxResponseIdentityBytes {
+					c.overflow = true
+					return n, nil
+				}
+				_ = c.Buffer.WriteByte(b)
+				i++
+				continue
+			}
+			// 跳过 UTF-8 BOM 前导字节
+			if c.Buffer.Len() == 0 && (b == 0xEF || b == 0xBB || b == 0xBF) {
+				i++
+				continue
+			}
+			c.decided = true
+			c.jsonMode = b == '{' || b == '['
+			break
+		}
+		if !c.decided {
+			return n, nil
+		}
+	}
+	if !c.jsonMode {
+		remaining := MaxResponseIdentityBytes - c.Buffer.Len()
+		if n-i > remaining {
+			c.overflow = true
+			p = p[i : i+remaining]
+		} else {
+			p = p[i:]
+		}
+		_, _ = c.Buffer.Write(p)
+		return n, nil
+	}
+	c.writeJSON(p[i:])
 	return n, nil
 }
 
-// CopyResponseWithUsageObservation 流式拷贝非流式响应并在缓冲上限内观测用量与模型 ID。
+func (c *responseIdentityCapture) writeJSON(p []byte) {
+	for i := 0; i < len(p); i++ {
+		if c.inString && c.strSkipping && !c.escaped {
+			j := i
+			for j < len(p) && p[j] != '"' && p[j] != '\\' {
+				j++
+			}
+			if j > i {
+				i = j - 1
+				continue
+			}
+		}
+		b := p[i]
+		if !c.inString {
+			if c.Buffer.Len() >= MaxResponseIdentityBytes {
+				c.overflow = true
+				return
+			}
+			_ = c.Buffer.WriteByte(b)
+			if b == '"' {
+				c.inString = true
+				c.escaped = false
+				c.strSkipping = false
+				c.strStartIdx = c.Buffer.Len() - 1
+				c.strLen = 0
+			}
+			continue
+		}
+		if c.escaped {
+			c.escaped = false
+			c.writeJSONStringByte(b)
+			continue
+		}
+		if b == '"' {
+			if c.Buffer.Len() >= MaxResponseIdentityBytes {
+				c.overflow = true
+				return
+			}
+			_ = c.Buffer.WriteByte('"')
+			c.inString = false
+			c.strSkipping = false
+			continue
+		}
+		if b == '\\' {
+			c.escaped = true
+		}
+		c.writeJSONStringByte(b)
+	}
+}
+
+func (c *responseIdentityCapture) writeJSONStringByte(b byte) {
+	if c.strSkipping {
+		return
+	}
+	c.strLen++
+	if c.strLen > maxObservedJSONStringBytes || c.Buffer.Len()+1 >= MaxResponseIdentityBytes {
+		c.Buffer.Truncate(c.strStartIdx + 1)
+		c.strSkipping = true
+		return
+	}
+	_ = c.Buffer.WriteByte(b)
+}
+
+// CopyResponseWithUsageObservation 流式拷贝非流式响应并在有界缓冲内观测用量与模型 ID。
 func CopyResponseWithUsageObservation(w io.Writer, body io.Reader, onModel func(string)) (*SSEMetrics, error) {
 	capture := &responseIdentityCapture{}
 	_, err := io.Copy(w, io.TeeReader(body, capture))
