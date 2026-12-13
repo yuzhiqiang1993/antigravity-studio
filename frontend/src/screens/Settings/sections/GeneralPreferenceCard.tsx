@@ -199,11 +199,8 @@ export function SystemPreferenceCard({ config, onUpdateConfig }: SystemPreferenc
       {/* 桌面通知：控制账号切换等长耗时操作的系统级通知 */}
       <SettingRow
         icon={<Bell size={18} />}
-        title={s.settingsDesktopNotifications || '桌面通知'}
-        description={
-          s.settingsDesktopNotificationsDesc ||
-          '切号等耗时后台操作跑完后，发一条系统通知提醒你。'
-        }
+        title={s.settingsDesktopNotifications}
+        description={s.settingsDesktopNotificationsDesc}
       >
         <StudioSwitch
           checked={config?.desktop_notifications_enabled !== false}

@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { StudioApi } from '../../../ipc/bindings';
 import type { NetworkCheck, NetworkDiagnosis } from '../../../types/ipc';
-import { useTranslation, type I18nDictionary, type I18nKey } from '../../../i18n';
+import { interpolateMessage, useTranslation, type I18nDictionary, type I18nKey } from '../../../i18n';
 import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
 import { copyTextToClipboard } from '../../../utils/clipboard';
@@ -115,7 +115,7 @@ export const NetworkDiagnosisCard: React.FC = () => {
       if (token !== runToken.current) return;
       const message = readErrorMessage(e) || String(e);
       setError(message);
-      notify.error(`${str.settingsNetworkDiagTitle || '网络体检'}：${message}`);
+      notify.error(`${str.settingsNetworkDiagTitle}：${message}`);
     } finally {
       if (token === runToken.current) setRunning(false);
     }
@@ -123,7 +123,7 @@ export const NetworkDiagnosisCard: React.FC = () => {
 
   return (
     <SettingsCard
-      title={str.settingsNetworkDiagTitle || '网络体检'}
+      title={str.settingsNetworkDiagTitle}
       icon={<Activity size={18} />}
       trailing={
         <button
@@ -139,22 +139,21 @@ export const NetworkDiagnosisCard: React.FC = () => {
           {running ? <Loader2 size={12} className="animate-spin" /> : <Activity size={12} />}
           <span>
             {running
-              ? str.settingsNetworkDiagRunning || '检测中…'
+              ? str.settingsNetworkDiagRunning
               : result
-                ? str.settingsNetworkDiagRerun || '重新体检'
-                : str.settingsNetworkDiagRun || '开始体检'}
+                ? str.settingsNetworkDiagRerun
+                : str.settingsNetworkDiagRun}
           </span>
         </button>
       }
     >
       <p className="text-xs leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
-        {str.settingsNetworkDiagSubtitle ||
-          '分层检测系统 DNS、直连出网与本地网关，排查网络故障环节。'}
+        {str.settingsNetworkDiagSubtitle}
       </p>
 
       {error && (
         <p className="mt-2 text-xs text-[var(--md-sys-color-error)] break-words">
-          {str.settingsNetworkDiagFailed || '体检未能完成'}：{error}
+          {str.settingsNetworkDiagFailed}：{error}
         </p>
       )}
 
@@ -233,12 +232,12 @@ function DiagnosisConclusion({ str, result, aiAdvice }: DiagnosisConclusionProps
               <button
                 type="button"
                 onClick={() => void copyTextToClipboard(command, str.settingsNetworkDiagCopied)}
-                title={str.settingsNetworkDiagCopyCommand || '复制命令'}
+                title={str.settingsNetworkDiagCopyCommand}
                 className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium cursor-pointer transition-opacity hover:opacity-70"
                 style={{ color: style.fg }}
               >
                 <Copy size={11} />
-                {str.settingsNetworkDiagCopyCommand || '复制命令'}
+                {str.settingsNetworkDiagCopyCommand}
               </button>
             </div>
           )}
@@ -257,11 +256,11 @@ interface DiagnosisChecksProps {
 
 function DiagnosisChecks({ result, str, setExpanded, expanded }: DiagnosisChecksProps) {
   const checks = result?.checks ?? [];
-  const passed = checks.filter((check) => check.status === 'ok').length;
-  const allPassed = checks.length > 0 && passed === checks.length;
-  const toggleLabel = allPassed
-    ? (str.settingsNetworkDiagChecksAll || '全部 $count 项正常').replace('$count', String(checks.length))
-    : (str.settingsNetworkDiagChecksDetails || '查看 $count 项检测明细').replace('$count', String(checks.length));
+  const allPassed = checks.length > 0 && checks.every((check) => check.status === 'ok');
+  const toggleLabel = interpolateMessage(
+    allPassed ? str.settingsNetworkDiagChecksAll : str.settingsNetworkDiagChecksDetails,
+    { count: checks.length }
+  );
 
   return (
     <div>

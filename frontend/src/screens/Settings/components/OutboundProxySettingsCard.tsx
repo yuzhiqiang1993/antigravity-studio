@@ -108,12 +108,12 @@ const CompactManualProxyForm: React.FC<{
       {/* 代理认证（可选）：留空表示该代理无需鉴权 */}
       <div className="flex w-full items-center gap-2 rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_28%,transparent)] px-4 py-2">
         <span className="shrink-0 text-[11px] font-semibold text-[var(--md-sys-color-on-surface-variant)]">
-          {t('settingsOutboundAuthTitle') || '代理认证（可选）'}
+          {t('settingsOutboundAuthTitle')}
         </span>
         <input
           type="text"
           value={draft.username ?? ''}
-          placeholder={t('settingsOutboundAuthUsername') || '用户名'}
+          placeholder={t('settingsOutboundAuthUsername')}
           autoComplete="off"
           onChange={(e) => onAuthChange({ username: e.target.value, password: draft.password ?? '' })}
           className={clsx(inputBase, 'min-w-0 flex-1')}
@@ -121,7 +121,7 @@ const CompactManualProxyForm: React.FC<{
         <input
           type="password"
           value={draft.password ?? ''}
-          placeholder={t('settingsOutboundAuthPassword') || '密码'}
+          placeholder={t('settingsOutboundAuthPassword')}
           autoComplete="new-password"
           onChange={(e) => onAuthChange({ username: draft.username ?? '', password: e.target.value })}
           className={clsx(inputBase, 'min-w-0 flex-1 font-mono')}

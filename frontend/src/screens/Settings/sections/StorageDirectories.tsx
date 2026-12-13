@@ -7,30 +7,35 @@ import { notify } from '../../../stores/useNotificationStore';
 
 export function StorageDirectories() {
   const { t, s } = useTranslation();
-  const handleOpenDir = async () => {
-    try {
-      const dir = await StudioApi.getActivityDbDirectory();
-      if (dir) {
-        await StudioApi.revealInFileManager(dir);
-      } else {
-        notify.warning(s.settingsDataStorageUnavailable);
+  const openDirectoryButton = (target: 'config' | 'activity') => {
+    const open = async () => {
+      try {
+        const dir = target === 'config'
+          ? (await StudioApi.getAppInfo())?.data_dir
+          : await StudioApi.getActivityDbDirectory();
+        if (dir) {
+          await StudioApi.revealInFileManager(dir);
+        } else {
+          notify.warning(s.settingsDataStorageUnavailable);
+        }
+      } catch (err: unknown) {
+        notify.error(t('settingsDataOpenDirFailed', { error: readErrorMessage(err) || s.commonUnknownError }));
       }
-    } catch (err: unknown) {
-      notify.error(t('settingsDataOpenDirFailed', { error: readErrorMessage(err) || s.commonUnknownError }));
-    }
-  };
+    };
 
-  const handleOpenConfigDir = async () => {
-    try {
-      const info = await StudioApi.getAppInfo();
-      if (info?.data_dir) {
-        await StudioApi.revealInFileManager(info.data_dir);
-      } else {
-        notify.warning(s.settingsDataStorageUnavailable);
-      }
-    } catch (err: unknown) {
-      notify.error(t('settingsDataOpenDirFailed', { error: readErrorMessage(err) || s.commonUnknownError }));
-    }
+    return (
+      <button
+        type="button"
+        onClick={open}
+        className="px-3.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-colors"
+        style={{
+          borderColor: 'var(--md-sys-color-outline-variant)',
+          color: 'var(--md-sys-color-on-surface)',
+        }}
+      >
+        {s.settingsOpenDirectory}
+      </button>
+    );
   };
 
   return (
@@ -38,20 +43,10 @@ export function StorageDirectories() {
       <div className="py-1">
         <SettingRow
           icon={<FolderCog size={18} />}
-          title={s.settingsConfigDir || '应用配置目录'}
+          title={s.settingsConfigDir}
           description={s.settingsDataConfigDirDesc}
         >
-          <button
-            type="button"
-            onClick={handleOpenConfigDir}
-            className="px-3.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-colors"
-            style={{
-              borderColor: 'var(--md-sys-color-outline-variant)',
-              color: 'var(--md-sys-color-on-surface)',
-            }}
-          >
-            {s.settingsOpenDirectory || '打开目录'}
-          </button>
+          {openDirectoryButton('config')}
         </SettingRow>
       </div>
 
@@ -60,20 +55,10 @@ export function StorageDirectories() {
       <div className="py-1">
         <SettingRow
           icon={<Folder size={18} />}
-          title={s.settingsActivityDbDirTitle || 'SQLite 本地数据库目录'}
-          description={s.settingsStorageDescription || '存储所有调用审计日志、报文体与测速指标'}
+          title={s.settingsActivityDbDirTitle}
+          description={s.settingsStorageDescription}
         >
-          <button
-            type="button"
-            onClick={handleOpenDir}
-            className="px-3.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-colors"
-            style={{
-              borderColor: 'var(--md-sys-color-outline-variant)',
-              color: 'var(--md-sys-color-on-surface)',
-            }}
-          >
-            {s.settingsOpenDirectory || '打开目录'}
-          </button>
+          {openDirectoryButton('activity')}
         </SettingRow>
       </div>
     </>

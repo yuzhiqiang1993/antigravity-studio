@@ -88,7 +88,7 @@ export function NetworkSettingsTab({ config, onUpdateConfig, gateway, onRefresh 
 
       {/* 出站代理设置卡片 (真实探测与网络配置) */}
       <OutboundProxySettingsCard
-        title={s.settingsOutboundCardTitle || "出站网络代理"}
+        title={s.settingsOutboundCardTitle}
         icon={<Network size={18} />}
         savedConfig={outbound.savedOutboundConfig}
         inspection={outboundInspection}

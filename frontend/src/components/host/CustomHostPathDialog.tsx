@@ -174,9 +174,9 @@ export const CustomHostPathDialog: React.FC<CustomHostPathDialogProps> = ({
       actions={
         <>
           <StudioButton size="sm" variant="text" className="mr-auto" onClick={handleReset}>
-            {supportsLaunchArgs ? s.settingsHostLaunchReset : s.settingsHostPathClear || '恢复默认检测路径'}
+            {supportsLaunchArgs ? s.settingsHostLaunchReset : s.settingsHostPathClear}
           </StudioButton>
-          <StudioButton size="sm" variant="outlined" onClick={onDismiss}>{s.commonCancel || '取消'}</StudioButton>
+          <StudioButton size="sm" variant="outlined" onClick={onDismiss}>{s.commonCancel}</StudioButton>
           <StudioButton
             size="sm"
             variant="primary"
@@ -185,7 +185,7 @@ export const CustomHostPathDialog: React.FC<CustomHostPathDialogProps> = ({
             disabled={!!launchArgsError}
             onClick={handleSave}
           >
-            {s.commonSave || '保存配置'}
+            {s.commonSave}
           </StudioButton>
         </>
       }
