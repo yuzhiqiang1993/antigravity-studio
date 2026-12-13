@@ -15,7 +15,7 @@ import { formatErrorMessage } from '../utils/errorMessage';
 import { createLatestRequestGuard } from '../utils/latestRequestGuard';
 import { useInFlightSessionStore } from './useInFlightSessionStore';
 
-import { RECENT_LOG_LIMIT, mergeRecentLogs } from '../domain/activity/recentLogs';
+import { RECENT_LOG_LIMIT, mergeRecentLogs, upsertRecentLog } from '../domain/activity/recentLogs';
 
 function hostProxyKey(hostType: string): string {
   return normalizeHostKey(hostType) ?? String(hostType ?? '').trim().toLowerCase();
@@ -273,12 +273,13 @@ const createRecentLogActions = (
   applyActivityLog: (log) => {
     if (!log?.id || log.status_code === 0) return;
     // 旧列表可能已满；未进入旧列表的事件仍可能属于新快照的前 20 条。
-    set((state) => ({
-      recentLogs: mergeRecentLogs([...state.recentLogs, log]),
-      _logsDuringRefresh: state._logsDuringRefresh
-        ? mergeRecentLogs([...state._logsDuringRefresh, log])
-        : null,
-    }));
+    set((state) => {
+      const recentLogs = upsertRecentLog(state.recentLogs, log);
+      const buffered = state._logsDuringRefresh ? upsertRecentLog(state._logsDuringRefresh, log) : null;
+      return recentLogs === state.recentLogs && buffered === state._logsDuringRefresh
+        ? state
+        : { recentLogs, _logsDuringRefresh: buffered };
+    });
   },
 });
 

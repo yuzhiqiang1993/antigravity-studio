@@ -431,6 +431,12 @@ test('recent logs keep live completions across stale fetches and remain bounded'
   assert.equal(logs.length, 20);
   assert.equal(logs[0].id, 'new-24');
   assert.equal(new Set(logs.map((item) => item.id)).size, 20);
+  store.applyActivityLog(log('late', { timestamp: 1000 }));
+  assert.equal(useOverviewStore.getState().recentLogs, logs);
+
+  const corrected = log('new-24', { timestamp: 2023, duration_ms: 12345 });
+  store.applyActivityLog(corrected);
+  assert.deepEqual(useOverviewStore.getState().recentLogs.slice(0, 2), [corrected, logs[1]]);
 });
 
 test('recent logs retain a completion outside the old top 20 when a refresh removes history', async () => {
