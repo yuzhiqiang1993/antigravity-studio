@@ -228,7 +228,13 @@ func assertResponsesToAnthropic(t *testing.T, got capturedUpstreamRequest) {
 	if got.path != "/messages" || got.header.Get("x-api-key") != "test-key" || got.header.Get("anthropic-version") == "" {
 		t.Fatalf("route/auth = %s %q version=%q", got.path, got.header.Get("x-api-key"), got.header.Get("anthropic-version"))
 	}
-	if got.body["model"] != "claude-upstream" || got.body["system"] != "be concise" || got.body["max_tokens"] != float64(12000) {
+	sysBlocks := arrayField(t, got.body["system"], "system")
+	if len(sysBlocks) != 1 {
+		t.Fatalf("Anthropic system blocks = %+v", sysBlocks)
+	}
+	sysBlock := objectField(t, sysBlocks[0], "system[0]")
+	sysCC := objectField(t, sysBlock["cache_control"], "system[0].cache_control")
+	if got.body["model"] != "claude-upstream" || sysBlock["type"] != "text" || sysBlock["text"] != "be concise" || sysCC["type"] != "ephemeral" || got.body["max_tokens"] != float64(12000) {
 		t.Fatalf("Anthropic request = %+v", got.body)
 	}
 	thinking := objectField(t, got.body["thinking"], "thinking")
@@ -238,8 +244,16 @@ func assertResponsesToAnthropic(t *testing.T, got capturedUpstreamRequest) {
 	if _, exists := got.body["temperature"]; exists {
 		t.Fatalf("temperature must be stripped while thinking: %+v", got.body)
 	}
-	if _, exists := got.body["top_p"]; exists || len(arrayField(t, got.body["messages"], "messages")) == 0 || len(arrayField(t, got.body["tools"], "tools")) != 1 {
+	tools := arrayField(t, got.body["tools"], "tools")
+	messages := arrayField(t, got.body["messages"], "messages")
+	if _, exists := got.body["top_p"]; exists || len(messages) == 0 || len(tools) != 1 {
 		t.Fatalf("Anthropic messages/tools = %+v", got.body)
+	}
+	toolCC := objectField(t, objectField(t, tools[0], "tools[0]")["cache_control"], "tools[0].cache_control")
+	msgContent := arrayField(t, objectField(t, messages[0], "messages[0]")["content"], "messages[0].content")
+	msgCC := objectField(t, objectField(t, msgContent[0], "messages[0].content[0]")["cache_control"], "messages[0].content[0].cache_control")
+	if toolCC["type"] != "ephemeral" || msgCC["type"] != "ephemeral" {
+		t.Fatalf("Anthropic cache_control missing: tools=%+v messages=%+v", tools, messages)
 	}
 }
 

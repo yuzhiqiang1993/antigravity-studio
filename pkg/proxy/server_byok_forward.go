@@ -326,6 +326,7 @@ func (p *byokPipeline) buildUpstreamPayload() bool {
 			neutralReq.TargetModelID = route.ProviderModelID
 		}
 		neutralReq.Stream = p.in.stream
+		neutralReq.EnablePromptCache = !p.in.isAuxTask
 		if err := codec.ValidateToolChoice(neutralReq); err != nil {
 			p.result.statusCode = http.StatusUnprocessableEntity
 			p.markFailure(model.ErrorSourceStudioAdapter, err)

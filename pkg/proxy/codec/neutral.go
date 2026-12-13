@@ -137,6 +137,8 @@ type NeutralRequest struct {
 	SingleToolCall bool
 	// PromptCacheKey 路由与前缀缓存稳定标识。
 	PromptCacheKey string
+	// EnablePromptCache 允许上游适配器注入显式 Prompt Caching 断点（如 Anthropic cache_control）。
+	EnablePromptCache bool
 	// HistoryUpdates 按消息下标边界插入的系统提示或工具可用性增量更新。
 	HistoryUpdates []NeutralHistoryUpdate
 }

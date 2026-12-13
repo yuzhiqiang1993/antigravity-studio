@@ -73,7 +73,15 @@ func BuildAnthropicRequestBody(req *NeutralRequest, exec *ResolvedExecution, dia
 		"stream":   req.Stream,
 	}
 	if req.SystemPrompt != "" {
-		body["system"] = req.SystemPrompt
+		if req.EnablePromptCache {
+			body["system"] = []any{map[string]any{
+				"type":          "text",
+				"text":          req.SystemPrompt,
+				"cache_control": anthropicEphemeralCacheControl(),
+			}}
+		} else {
+			body["system"] = req.SystemPrompt
+		}
 	}
 
 	hasThinking := applyAnthropicThinkingAndMaxTokens(body, req, exec, diag)
@@ -83,11 +91,17 @@ func BuildAnthropicRequestBody(req *NeutralRequest, exec *ResolvedExecution, dia
 	if err != nil {
 		return nil, err
 	}
-	if tools := buildAnthropicTools(selected); len(tools) > 0 {
+	if tools := buildAnthropicTools(selected, diag); len(tools) > 0 {
+		if req.EnablePromptCache {
+			tools[len(tools)-1].(map[string]any)["cache_control"] = anthropicEphemeralCacheControl()
+		}
 		body["tools"] = tools
 		if encoded := anthropicToolChoice(choice, hasThinking, diag); encoded != nil {
 			body["tool_choice"] = encoded
 		}
+	}
+	if req.EnablePromptCache {
+		markAnthropicUserCacheBreakpoints(messages, 2)
 	}
 
 	mergeExtraBodyWithProtection(body, req.ExtraBody, anthropicProtectedKeys)
@@ -243,21 +257,13 @@ func firstToolResult(contents []NeutralContent) *NeutralContent {
 	return nil
 }
 
-func buildAnthropicTools(tools []NeutralToolDefinition) []any {
+func buildAnthropicTools(tools []NeutralToolDefinition, diag *model.DiagnosticCollector) []any {
 	result := make([]any, 0, len(tools))
 	for _, tool := range tools {
 		if tool.Kind != "" && tool.Kind != NeutralToolFunction {
 			continue
 		}
-		var schema map[string]any
-		if tool.RawJSONSchema {
-			schema = tool.Parameters
-		} else {
-			schema = normalizeToolParameters(tool.Name, tool.Parameters, model.ProtocolAnthropicMessages, nil)
-		}
-		if schema == nil {
-			schema = defaultObjectToolSchema()
-		}
+		schema := normalizeToolDefinitionParameters(tool, model.ProtocolAnthropicMessages, diag)
 		result = append(result, map[string]any{
 			"name":         tool.Name,
 			"description":  tool.Description,
@@ -265,6 +271,48 @@ func buildAnthropicTools(tools []NeutralToolDefinition) []any {
 		})
 	}
 	return result
+}
+
+func anthropicEphemeralCacheControl() map[string]any {
+	return map[string]any{"type": "ephemeral"}
+}
+
+// markAnthropicUserCacheBreakpoints 为最近最多 maxBreakpoints 条 user 消息的最后一个可缓存内容块
+// 注入 cache_control: {type: ephemeral}，配合 tools 末项与 system 块，总断点严格不超过 Anthropic 的 4 个上限。
+func markAnthropicUserCacheBreakpoints(messages []any, maxBreakpoints int) {
+	marked := 0
+	for i := len(messages) - 1; i >= 0 && marked < maxBreakpoints; i-- {
+		msg, ok := messages[i].(map[string]any)
+		if !ok || msg["role"] != "user" {
+			continue
+		}
+		blocks, ok := msg["content"].([]any)
+		if !ok {
+			continue
+		}
+		for j := len(blocks) - 1; j >= 0; j-- {
+			block, ok := blocks[j].(map[string]any)
+			if !ok || !isAnthropicCacheableBlock(block) {
+				continue
+			}
+			block["cache_control"] = anthropicEphemeralCacheControl()
+			marked++
+			break
+		}
+	}
+}
+
+func isAnthropicCacheableBlock(block map[string]any) bool {
+	blockType, _ := block["type"].(string)
+	switch blockType {
+	case "text":
+		text, _ := block["text"].(string)
+		return text != ""
+	case "tool_result", "image", "document":
+		return true
+	default:
+		return false
+	}
 }
 
 func anthropicToolChoice(choice *NeutralToolChoice, hasThinking bool, diag *model.DiagnosticCollector) any {

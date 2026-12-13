@@ -22,6 +22,7 @@ var optionalBYOKStripCandidates = []string{
 	"web_search_options",
 	"prompt_cache_key",
 	"parallel_tool_calls",
+	"cache_control",
 }
 
 // 只匹配拒绝语句直接指向的参数，不扫描请求回显、建议值或其他诊断字段。
@@ -115,15 +116,28 @@ func rejectedBYOKParams(snippet []byte) (paths []string, valueOnly bool) {
 	}
 	if param == "" && len(problem.Detail) != 0 && problem.Detail[0] == '[' {
 		var items []struct {
-			Type string   `json:"type"`
-			Loc  []string `json:"loc"`
+			Type string `json:"type"`
+			Loc  []any  `json:"loc"`
 		}
 		if json.Unmarshal(problem.Detail, &items) != nil {
 			return nil, false
 		}
 		for _, item := range items {
-			if item.Type == "extra_forbidden" && len(item.Loc) == 2 && item.Loc[0] == "body" {
-				paths = append(paths, item.Loc[1])
+			if item.Type != "extra_forbidden" || len(item.Loc) < 2 {
+				continue
+			}
+			first, _ := item.Loc[0].(string)
+			if first != "body" {
+				continue
+			}
+			if len(item.Loc) == 2 {
+				if field, ok := item.Loc[1].(string); ok && field != "" {
+					paths = append(paths, field)
+				}
+				continue
+			}
+			if last, ok := item.Loc[len(item.Loc)-1].(string); ok && last == "cache_control" {
+				paths = append(paths, "cache_control")
 			}
 		}
 		return paths, code == "unsupported_value"
@@ -148,8 +162,22 @@ type byokParamRule struct {
 	value string
 }
 
+func normalizeOptionalBYOKParamPath(path string) string {
+	if path == "cache_control" || strings.HasSuffix(path, ".cache_control") {
+		return "cache_control"
+	}
+	return path
+}
+
 // 首次重试按上游指明的路径删除。复用缓存时还需匹配字段或实际出站值。
 func stripBYOKParam(root map[string]json.RawMessage, path string, rules []byokParamRule) json.RawMessage {
+	path = normalizeOptionalBYOKParamPath(path)
+	if path == "cache_control" {
+		if rules != nil && !slices.Contains(rules, byokParamRule{path: "cache_control"}) {
+			return nil
+		}
+		return stripAnthropicCacheControl(root)
+	}
 	obj, key := root, path
 	if path == "reasoning.effort" {
 		obj, key = nil, "effort"
@@ -175,6 +203,80 @@ func stripBYOKParam(root map[string]json.RawMessage, path string, rules []byokPa
 	return raw
 }
 
+// stripAnthropicCacheControl 递归移除 Anthropic system/tools/messages 内的 cache_control 断点；
+// 若 system 剥离后退化为单块纯文本，顺带还原为字符串以兼容简易代理。
+func stripAnthropicCacheControl(root map[string]json.RawMessage) json.RawMessage {
+	changed := false
+	if rawSys := root["system"]; bytes.Contains(rawSys, []byte(`"cache_control"`)) {
+		var blocks []map[string]any
+		if json.Unmarshal(rawSys, &blocks) == nil {
+			sysChanged := false
+			for _, block := range blocks {
+				if _, ok := block["cache_control"]; ok {
+					delete(block, "cache_control")
+					sysChanged = true
+				}
+			}
+			if sysChanged {
+				changed = true
+				if len(blocks) == 1 && len(blocks[0]) == 2 && blocks[0]["type"] == "text" {
+					if text, ok := blocks[0]["text"].(string); ok {
+						root["system"], _ = json.Marshal(text)
+					} else {
+						root["system"], _ = json.Marshal(blocks)
+					}
+				} else {
+					root["system"], _ = json.Marshal(blocks)
+				}
+			}
+		}
+	}
+	if rawTools := root["tools"]; bytes.Contains(rawTools, []byte(`"cache_control"`)) {
+		var tools []map[string]any
+		if json.Unmarshal(rawTools, &tools) == nil {
+			toolsChanged := false
+			for _, tool := range tools {
+				if _, ok := tool["cache_control"]; ok {
+					delete(tool, "cache_control")
+					toolsChanged = true
+				}
+			}
+			if toolsChanged {
+				changed = true
+				root["tools"], _ = json.Marshal(tools)
+			}
+		}
+	}
+	if rawMsgs := root["messages"]; bytes.Contains(rawMsgs, []byte(`"cache_control"`)) {
+		var msgs []map[string]any
+		if json.Unmarshal(rawMsgs, &msgs) == nil {
+			msgsChanged := false
+			for _, msg := range msgs {
+				blocks, ok := msg["content"].([]any)
+				if !ok {
+					continue
+				}
+				for _, item := range blocks {
+					if block, ok := item.(map[string]any); ok {
+						if _, hasCC := block["cache_control"]; hasCC {
+							delete(block, "cache_control")
+							msgsChanged = true
+						}
+					}
+				}
+			}
+			if msgsChanged {
+				changed = true
+				root["messages"], _ = json.Marshal(msgs)
+			}
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return json.RawMessage("true")
+}
+
 func tryStripUnsupportedBYOKParams(body, snippet []byte) ([]byte, []string, []byokParamRule) {
 	paths, valueOnly := rejectedBYOKParams(snippet)
 	var root map[string]json.RawMessage
@@ -183,13 +285,19 @@ func tryStripUnsupportedBYOKParams(body, snippet []byte) ([]byte, []string, []by
 	}
 	var stripped []string
 	var rules []byokParamRule
-	for _, path := range paths {
+	seen := make(map[string]bool, len(paths))
+	for _, rawPath := range paths {
+		path := normalizeOptionalBYOKParamPath(rawPath)
+		if seen[path] {
+			continue
+		}
+		seen[path] = true
 		raw := stripBYOKParam(root, path, nil)
 		if len(raw) == 0 {
 			continue
 		}
 		rule := byokParamRule{path: path}
-		if valueOnly {
+		if valueOnly && path != "cache_control" {
 			rule.value = codec.DigestShortHex(string(raw))
 		}
 		stripped = append(stripped, path)
