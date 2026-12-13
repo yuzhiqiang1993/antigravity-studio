@@ -4,10 +4,13 @@ import { SessionMasterHeader } from './SessionMasterHeader';
 import { useTranslation } from '../../../i18n';
 import { useSessionListReveal } from '../motion/useSessionListReveal';
 import { useEnterOnMount } from '../../../components/motion/useEnterOnMount';
+import { useModelContextSources } from '../../../hooks/useModelContextSources';
+import { resolveModelContextProfile, type ModelContextProfile } from '../../../domain/model/contextWindow';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
 import { webMotion } from '../../../utils/webMotion';
 import {
   type SessionFilter,
+  type SessionGroup,
   type SessionSourceType,
   type SessionSummary,
   type SessionUiState,
@@ -55,7 +58,6 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = (props) => {
   const { state, sessionsError, sourceDetectionIncomplete } = props;
   const { t } = useTranslation();
   const { batchBarRef, cleanupBannerRef, emptyIconRef, listRef } = useSessionListMotion(state);
-  const renderSession = useSessionRowRenderer(props);
 
   const isSelectionMode = state.isSelectionMode;
   const isCustomRuleActive = state.currentFilter.cleanupRule.isCustomActive;
@@ -64,6 +66,11 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = (props) => {
   // 按钮和胶囊先落地，卡片列表随后用一帧补上。
   const deferredSessions = useDeferredValue(state.filteredSessions);
   const deferredGroups = useDeferredValue(state.groups);
+  const profiles = useSessionContextProfiles(
+    deferredSessions,
+    state.currentFilter.groupByPath ? deferredGroups : null
+  );
+  const renderSession = useSessionRowRenderer(props, profiles);
 
   const selectedSessions = useMemo(
     () => state.sessions.filter((s) => state.selectedSessionIds.has(s.id)),
@@ -165,6 +172,26 @@ function useSessionListMotion(state: SessionUiState) {
   return { batchBarRef, cleanupBannerRef, emptyIconRef, listRef };
 }
 
+function useSessionContextProfiles(sessions: SessionSummary[], groups: SessionGroup[] | null) {
+  const { modelConfig, officialCatalog } = useModelContextSources();
+  return useMemo(() => {
+    // 只解析实际展示的上下文，同一模型在本次列表快照内共用窗口。
+    const profiles = new Map<string, ModelContextProfile>();
+    const add = ({ lastModelId, contextTokens = 0 }: SessionSummary) => {
+      if (!lastModelId || contextTokens <= 0 || profiles.has(lastModelId)) return;
+      profiles.set(lastModelId, resolveModelContextProfile(lastModelId, modelConfig, officialCatalog));
+    };
+    if (groups) {
+      for (const group of groups) {
+        if (group.isExpanded) group.items.forEach(add);
+      }
+    } else {
+      sessions.forEach(add);
+    }
+    return profiles;
+  }, [sessions, groups, modelConfig, officialCatalog]);
+}
+
 function useSessionRowRenderer({
   state,
   onToggleSelectSession,
@@ -173,7 +200,7 @@ function useSessionRowRenderer({
   onReveal,
   onDelete,
   onTogglePin,
-}: SessionMasterListProps) {
+}: SessionMasterListProps, profiles: ReadonlyMap<string, ModelContextProfile>) {
   // 列表内只保留一份回调，避免给每张卡片现造闭包（否则 memo 永远失效）
   const handleToggleSelect = useCallback(
     (session: SessionSummary) => onToggleSelectSession(session.id),
@@ -189,6 +216,7 @@ function useSessionRowRenderer({
       <CompactSessionCard
         key={session.id}
         session={session}
+        contextProfile={session.lastModelId ? profiles.get(session.lastModelId) : undefined}
         isActive={activeActionLabel !== undefined}
         activeActionLabel={activeActionLabel}
         isSelectionMode={state.isSelectionMode}
@@ -204,6 +232,7 @@ function useSessionRowRenderer({
       />
     ),
     [
+      profiles,
       state.isSelectionMode,
       state.selectedSessionIds,
       handleToggleSelect,

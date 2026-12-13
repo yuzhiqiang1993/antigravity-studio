@@ -1,12 +1,7 @@
 import React, { useMemo } from 'react';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import type { SessionSummary } from '../../../domain/session/types';
-import {
-  formatCompactTokens,
-  resolveModelContextProfile,
-} from '../../../domain/model/contextWindow';
-import { useConfigStore } from '../../../stores/useConfigStore';
-import { useModelStore } from '../../../stores/useModelStore';
+import { formatCompactTokens, type ModelContextProfile } from '../../../domain/model/contextWindow';
 import { ContextUsageIndicator } from '../../../components/shared/ContextUsageIndicator';
 import { formatBytes } from '../../../utils/format';
 
@@ -72,82 +67,18 @@ function SessionCalls({ session, isZh }: SessionCallsProps) {
   );
 }
 
-interface SessionContextUsageProps {
-  session: SessionSummary;
-  isZh: boolean;
+interface SessionCardTelemetryProps extends SessionCallsProps {
+  contextProfile?: ModelContextProfile;
 }
 
-function SessionContextUsage({ session, isZh }: SessionContextUsageProps) {
-  const config = useConfigStore((state) => state.config);
-  const officialCatalog = useModelStore((state) => state.officialCatalog);
-
-  const contextProfile = useMemo(
-    () => resolveModelContextProfile(session.lastModelId, config, officialCatalog),
-    [session.lastModelId, config, officialCatalog]
-  );
-
-  const { tokenText, tokenTooltip, isHighContext, isCriticalContext } = useMemo(() => {
-    const ctxTokens = session.contextTokens || 0;
-    const totalTokens = session.totalTokens || 0;
-    const ctxWindow =
-      contextProfile.workingLimit ??
-      (session.contextBreakdown?.context_limit && session.contextBreakdown.context_limit > 0
-        ? session.contextBreakdown.context_limit
-        : null);
-    const ctxPhysical =
-      contextProfile.physicalLimit ??
-      (session.contextBreakdown?.physical_context_limit &&
-      session.contextBreakdown.physical_context_limit > 0
-        ? session.contextBreakdown.physical_context_limit
-        : null);
-    const ctxRatio = ctxTokens > 0 && ctxWindow ? (ctxTokens / ctxWindow) * 100 : null;
-    if (ctxTokens > 0) {
-      const ratioPart =
-        ctxRatio != null && ctxWindow
-          ? ` (${ctxRatio.toFixed(1)}% / ${formatCompactTokens(ctxWindow)})`
-          : '';
-      const tipLines = [
-        `${isZh ? '当前上下文 (Ctx)' : 'Context (Ctx)'}: ${ctxTokens.toLocaleString()} Tokens${ratioPart}`,
-      ];
-      if (ctxWindow) {
-        const remaining = ctxWindow - ctxTokens;
-        tipLines.push(
-          remaining >= 0
-            ? `${isZh ? '剩余可用' : 'Remaining'}: ${formatCompactTokens(remaining)}`
-            : `${isZh ? '超出上限' : 'Over limit'}: ${formatCompactTokens(-remaining)}`
-        );
-      }
-      if (ctxPhysical && ctxWindow && ctxPhysical !== ctxWindow) {
-        tipLines.push(
-          `${isZh ? '物理窗口' : 'Physical Window'}: ${formatCompactTokens(ctxPhysical)}`
-        );
-      }
-      if (totalTokens > 0) {
-        tipLines.push(
-          `${isZh ? '累计消耗' : 'Cumulative'}: ${totalTokens.toLocaleString()} Tokens`
-        );
-      }
-      return {
-        tokenText: `Ctx ${formatCompactTokens(ctxTokens)}`,
-        tokenTooltip: tipLines.join(' · '),
-        isHighContext: ctxRatio != null && ctxRatio >= 75 && ctxRatio < 90,
-        isCriticalContext: ctxRatio != null && ctxRatio >= 90,
-      };
-    }
-    if (totalTokens <= 0) {
-      return { tokenText: '', tokenTooltip: '', isHighContext: false, isCriticalContext: false };
-    }
-    return {
-      tokenText: `${formatCompactTokens(totalTokens)} tok`,
-      tokenTooltip: `${isZh ? '累计消耗' : 'Cumulative'}: ${totalTokens.toLocaleString()} Tokens`,
-      isHighContext: false,
-      isCriticalContext: false,
-    };
-  }, [session.contextTokens, session.totalTokens, session.contextBreakdown, contextProfile, isZh]);
-
-  const contextToneClass = isCriticalContext
+function SessionContextUsage({ session, contextProfile, isZh }: SessionCardTelemetryProps) {
+  const ctxTokens = session.contextTokens || 0;
+  const totalTokens = session.totalTokens || 0;
+  const limit = contextProfile?.workingLimit ?? session.contextBreakdown?.context_limit;
+  const percent = limit && limit > 0 ? (ctxTokens / limit) * 100 : 0;
+  const contextToneClass = percent >= 90
     ? 'font-semibold text-[var(--studio-text-error)]'
-    : isHighContext
+    : percent >= 75
       ? 'font-semibold text-[var(--studio-text-warning)]'
       : 'font-medium text-[var(--studio-text-secondary)]';
 
@@ -156,25 +87,26 @@ function SessionContextUsage({ session, isZh }: SessionContextUsageProps) {
       className="w-auto @[720px]:w-[116px] px-2.5 border-r border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_50%,transparent)] flex items-center justify-end shrink-0"
       onClick={(e) => e.stopPropagation()}
     >
-      {tokenText ? (
-        (session.contextTokens || 0) > 0 ? (
-          <ContextUsageIndicator
-            contextTokens={session.contextTokens}
-            contextLimit={contextProfile}
-            breakdown={session.contextBreakdown}
-            size="xs"
-            tooltipDelay={380}
-            className="flex-row-reverse !px-0.5 !py-0.5 rounded-md hover:bg-[var(--md-sys-color-surface-variant)]/80"
-          >
-            <span className={`text-[11.5px] font-mono tabular-nums leading-none ${contextToneClass}`}>
-              {tokenText}
-            </span>
-          </ContextUsageIndicator>
-        ) : (
-          <span className={`text-[11.5px] font-mono tabular-nums ${contextToneClass}`} title={tokenTooltip}>
-            {tokenText}
+      {ctxTokens > 0 ? (
+        <ContextUsageIndicator
+          contextTokens={ctxTokens}
+          contextLimit={contextProfile}
+          breakdown={session.contextBreakdown}
+          size="xs"
+          tooltipDelay={380}
+          className="flex-row-reverse !px-0.5 !py-0.5 rounded-md hover:bg-[var(--md-sys-color-surface-variant)]/80"
+        >
+          <span className={`text-[11.5px] font-mono tabular-nums leading-none ${contextToneClass}`}>
+            Ctx {formatCompactTokens(ctxTokens)}
           </span>
-        )
+        </ContextUsageIndicator>
+      ) : totalTokens > 0 ? (
+        <span
+          className={`text-[11.5px] font-mono tabular-nums ${contextToneClass}`}
+          title={`${isZh ? '累计消耗' : 'Cumulative'}: ${totalTokens.toLocaleString()} Tokens`}
+        >
+          {formatCompactTokens(totalTokens)} tok
+        </span>
       ) : (
         <span className="text-[var(--studio-text-muted)] opacity-60">—</span>
       )}
@@ -182,12 +114,7 @@ function SessionContextUsage({ session, isZh }: SessionContextUsageProps) {
   );
 }
 
-interface SessionCardTelemetryProps {
-  session: SessionSummary;
-  isZh: boolean;
-}
-
-export function SessionCardTelemetry({ session, isZh }: SessionCardTelemetryProps) {
+export function SessionCardTelemetry({ session, contextProfile, isZh }: SessionCardTelemetryProps) {
   const sizeText = useMemo(() => formatBytes(session.sizeBytes), [session.sizeBytes]);
   const hasSize = (session.sizeBytes || 0) > 0;
   const isLargeFile = (session.sizeBytes || 0) >= 50 * 1024 * 1024;
@@ -207,7 +134,7 @@ export function SessionCardTelemetry({ session, isZh }: SessionCardTelemetryProp
       <SessionCalls session={session} isZh={isZh} />
 
       {/* 2. 上下文水位（圆环右置与日志页同源，对称间距避免贴线） */}
-      <SessionContextUsage session={session} isZh={isZh} />
+      <SessionContextUsage session={session} contextProfile={contextProfile} isZh={isZh} />
 
       {/* 3. 文件体积 */}
       <StudioTooltip text={sizeTooltip} enabled={hasSize} delay={380} className="inline-flex shrink-0">
