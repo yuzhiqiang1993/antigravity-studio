@@ -23,7 +23,7 @@ import {
 } from './activityRowPresentation';
 
 export interface ActivityDetailedRowContentProps extends ActivityRowFrameProps {
-  copiedSessionId?: string | null;
+  isSessionCopied?: boolean;
   shortClientLabel: string;
   showSourceAndRoute: boolean;
   showSpineOrDot: boolean;
@@ -201,7 +201,7 @@ function RowIdentity(props: ActivityDetailedRowContentProps) {
     showSourceAndRoute,
     shortClientLabel,
     highlight,
-    copiedSessionId,
+    isSessionCopied,
     onCopySessionId,
   } = props;
   return (
@@ -263,7 +263,7 @@ function RowIdentity(props: ActivityDetailedRowContentProps) {
             <ActivitySessionCopyButton
               sessionId={item.sessionId}
               en={en}
-              copied={copiedSessionId === item.sessionId}
+              copied={Boolean(isSessionCopied)}
               isPrivacyMode={item.isPrivacyMode}
               sessionTitle={item.sessionTitle}
               titleNode={highlight(item.sessionTitle)}

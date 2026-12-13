@@ -195,7 +195,7 @@ function drawCableFrame(
   },
   width: number,
   height: number,
-): boolean {
+): void {
   const passiveDashColor = withAlpha(themePrimaryColor, input.isDark ? 0.32 : 0.34);
 
   const dashCyclePx = 9 * DP_TO_PX;
@@ -217,7 +217,7 @@ function drawCableFrame(
     cache.lastPaintInput === input &&
     cache.lastPaintTheme === themePrimaryColor
   ) {
-    return false;
+    return;
   }
   const { cableTracks, packetTracks, forwardFlyingRequests } = resolveTracks(input, packets, nowMs, animate);
   let passivePaths = cache.passivePaths;
@@ -228,9 +228,9 @@ function drawCableFrame(
     cache.passivePaths = passivePaths;
   }
   const hasTransitioningCables = cableTracks.some((track) => track.exitAlpha > 0 && track.exitAlpha < 1);
-  const needsNextFrame = animate && (passivePaths.length > 0 || packets.length > 0 || hasTransitioningCables);
   if (
     !(animate && passivePaths.length > 0) &&
+    !hasTransitioningCables &&
     packets.length === 0 &&
     !cache.hadPackets &&
     cache.lastPaintInput === input &&
@@ -238,7 +238,7 @@ function drawCableFrame(
     cache.lastPaintAnimated === animate &&
     samePaintedTracks(cache.lastPaintTracks, cableTracks)
   ) {
-    return needsNextFrame;
+    return;
   }
   cache.lastPaintInput = input;
   cache.lastPaintTheme = themePrimaryColor;
@@ -267,7 +267,6 @@ function drawCableFrame(
     const isDimmed = input.highlightedRequestId != null && input.highlightedRequestId !== packet.requestId;
     drawCometPacket(ctx, path, distance, baseColor, isDimmed ? 0.16 : 1, packet.isForward, input.isDark);
   }
-  return needsNextFrame;
 }
 
 function mountCableCanvas(

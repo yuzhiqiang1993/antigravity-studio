@@ -46,29 +46,41 @@ function useStreamEntries({ data: { logs, timeRange }, selectedLogId, setSelecte
     return new Map(dispatches.filter((dispatch) => dispatch.isPending).map((dispatch) => [dispatch.id, dispatch]));
   }, [liveActiveSessions, modelConfig, language, isPrivacyMode]);
 
+  const rowOptions = useMemo(
+    () => ({
+      en,
+      includeDate: timeRange !== 'today',
+      isPrivacyMode,
+      modelConfig,
+      officialCatalog,
+      sessionTitleMap,
+      sessionWorkspaceMap,
+      labels: streamLabels,
+    }),
+    [en, timeRange, isPrivacyMode, modelConfig, officialCatalog, sessionTitleMap, sessionWorkspaceMap, streamLabels],
+  );
+
+  // 已完成历史行与在途覆盖层分离：在途会话每秒心跳只重建 pending 行，不击穿历史行的 React.memo。
+  const baseStreamItems = useMemo(
+    () => logs.map((log) => ({ log, item: buildStreamRowFromActivityLog({ ...rowOptions, log }) })),
+    [logs, rowOptions],
+  );
+
   const streamItems = useMemo(() => {
-    const includeDate = timeRange !== 'today';
-    const options = { en, includeDate, isPrivacyMode, modelConfig, officialCatalog, sessionTitleMap,
-      sessionWorkspaceMap, labels: streamLabels };
-    return logs.map((log) => {
-      const dispatch = isPendingActivityLog(log) ? pendingDispatchById.get(log.id) : undefined;
-      const item = dispatch
-        ? buildStreamRowFromTickerDispatch({ ...options, dispatch, rawLog: log })
-        : buildStreamRowFromActivityLog({ ...options, log });
-      return { log, item };
+    if (!hasPendingLog || pendingDispatchById.size === 0) return baseStreamItems;
+    let changed = false;
+    const next = baseStreamItems.map((entry) => {
+      if (!isPendingActivityLog(entry.log)) return entry;
+      const dispatch = pendingDispatchById.get(entry.log.id);
+      if (!dispatch) return entry;
+      changed = true;
+      return {
+        log: entry.log,
+        item: buildStreamRowFromTickerDispatch({ ...rowOptions, dispatch, rawLog: entry.log }),
+      };
     });
-  }, [
-    logs,
-    en,
-    timeRange,
-    isPrivacyMode,
-    modelConfig,
-    officialCatalog,
-    sessionTitleMap,
-    sessionWorkspaceMap,
-    streamLabels,
-    pendingDispatchById,
-  ]);
+    return changed ? next : baseStreamItems;
+  }, [baseStreamItems, hasPendingLog, pendingDispatchById, rowOptions]);
   const logByIdMap = useMemo(() => {
     const map = new Map<string, ActivityLog>();
     for (const { log } of streamItems) {

@@ -34,23 +34,15 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
   onResetRule,
 }) => {
   const { s, t } = useTranslation();
-
-  const {
-    draftRule, matchedSessionIds, ruleCounts, protectedCount,
-    matchMode, setMatchMode,
-    inactiveEnabled, setInactiveEnabled, inactiveDays, setInactiveDays,
-    lowInteractionEnabled, setLowInteractionEnabled, maxInteractions, setMaxInteractions,
-    abnormalEnabled, setAbnormalEnabled, emptySessionsEnabled, setEmptySessionsEnabled,
-    excludeProtected, setExcludeProtected,
-  } = useCleanupRuleDraft({ currentRule, allSessions });
+  const draft = useCleanupRuleDraft({ currentRule, allSessions });
 
   const handleApply = () => {
-    onApplyRule(draftRule);
+    onApplyRule(draft.draftRule);
     onDismiss();
   };
 
   const handleApplyAndSelect = () => {
-    onApplyAndBatchSelect(draftRule, matchedSessionIds);
+    onApplyAndBatchSelect(draft.draftRule, draft.matchedSessionIds);
     onDismiss();
   };
 
@@ -70,7 +62,7 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
         <CleanupDialogActions
           handleReset={handleReset}
           onDismiss={onDismiss}
-          matchedSessionIds={matchedSessionIds}
+          matchedSessionIds={draft.matchedSessionIds}
           handleApplyAndSelect={handleApplyAndSelect}
           handleApply={handleApply}
         />
@@ -79,62 +71,87 @@ export const SessionCleanupRuleDialog: React.FC<SessionCleanupRuleDialogProps> =
       <div className="flex flex-col gap-3.5 py-2">
         {/* 命中统计看板与条件组合方式 */}
         <CleanupMatchSummaryCard
-          matchedCount={matchedSessionIds.size}
+          matchedCount={draft.matchedSessionIds.size}
           totalCount={allSessions.length}
-          matchMode={matchMode}
-          onChangeMatchMode={setMatchMode}
+          matchMode={draft.matchMode}
+          onChangeMatchMode={draft.setMatchMode}
         />
 
-        {/* 规则 1：陈旧未活动天数 */}
-        <InactiveDaysRule
-          inactiveEnabled={inactiveEnabled}
-          setInactiveEnabled={setInactiveEnabled}
-          inactiveDays={inactiveDays}
-          setInactiveDays={setInactiveDays}
-          matchCount={ruleCounts.inactive}
+        {/* 规则 1 & 2：阈值类滑块规则 */}
+        <CleanupSliderRuleCard
+          checked={draft.inactiveEnabled}
+          onCheckedChange={draft.setInactiveEnabled}
+          icon={<Calendar size={14} />}
+          title={s.sessionsCleanupRuleInactiveTitle}
+          matchCountText={t('sessionsCleanupCountUnit', { count: draft.ruleCounts.inactive })}
+          valueLabel={t('sessionsCleanupInactiveDaysUnit', { days: draft.inactiveDays })}
+          min={7}
+          max={180}
+          value={draft.inactiveDays}
+          onChange={draft.setInactiveDays}
+          sliderAriaLabel={s.sessionsCleanupInactiveSliderLabel}
+          presets={[14, 30, 60, 90]}
+          formatPreset={(days) => t('sessionsCleanupDaysShort', { days })}
+        />
+        <CleanupSliderRuleCard
+          checked={draft.lowInteractionEnabled}
+          onCheckedChange={draft.setLowInteractionEnabled}
+          icon={<Zap size={14} />}
+          title={s.sessionsCleanupRuleLowInteractionTitle}
+          matchCountText={t('sessionsCleanupCountUnit', { count: draft.ruleCounts.lowInteraction })}
+          valueLabel={t('sessionsCleanupMaxCallsUnit', { calls: draft.maxInteractions })}
+          min={1}
+          max={20}
+          value={draft.maxInteractions}
+          onChange={draft.setMaxInteractions}
+          sliderAriaLabel={s.sessionsCleanupMaxCallsSliderLabel}
+          presets={[1, 3, 5, 10]}
+          formatPreset={(calls) => t('sessionsCleanupCallsShort', { calls })}
+          hint={s.sessionsCleanupLowInteractionGuardHint}
         />
 
-        {/* 规则 2：浅交互测试会话（按模型调用次数 + 深度会话护栏） */}
-        <InteractionCountRule
-          lowInteractionEnabled={lowInteractionEnabled}
-          setLowInteractionEnabled={setLowInteractionEnabled}
-          maxInteractions={maxInteractions}
-          setMaxInteractions={setMaxInteractions}
-          matchCount={ruleCounts.lowInteraction}
-        />
-
-        {/* 规则 3：异常或无法解析的会话 */}
-        <CleanupToggleRow
-          checked={abnormalEnabled}
-          onCheckedChange={setAbnormalEnabled}
-          icon={<AlertTriangle size={14} style={{ color: 'var(--studio-status-warning)' }} />}
-          label={s.sessionsCleanupRuleAbnormalTitle}
-          trailing={t('sessionsCleanupCountUnit', { count: ruleCounts.abnormal })}
-        />
-
-        {/* 规则 4：空壳会话（无对话内容） */}
-        <CleanupToggleRow
-          checked={emptySessionsEnabled}
-          onCheckedChange={setEmptySessionsEnabled}
-          icon={<Ban size={14} style={{ color: 'var(--studio-text-muted)' }} />}
-          label={s.sessionsCleanupEmptyTitle}
-          trailing={t('sessionsCleanupCountUnit', { count: ruleCounts.empty })}
-        />
-
-        {/* 全局保护：默认跳过已置顶与运行中的会话 */}
-        <CleanupToggleRow
-          checked={excludeProtected}
-          onCheckedChange={setExcludeProtected}
-          icon={<ShieldCheck size={14} className="text-[var(--studio-text-accent)]" />}
-          label={s.sessionsCleanupExcludeProtectedTitle}
-          trailing={t('sessionsCleanupProtectedCountUnit', { count: protectedCount })}
-          trailingAccent={excludeProtected && protectedCount > 0}
-          variant="subtle"
-        />
+        {/* 规则 3 & 4 & 保护项：开关规则 */}
+        <CleanupToggleRulesSection draft={draft} />
       </div>
     </StudioDialogScaffold>
   );
 };
+
+function CleanupToggleRulesSection({
+  draft,
+}: {
+  draft: ReturnType<typeof useCleanupRuleDraft>;
+}) {
+  const { s, t } = useTranslation();
+
+  return (
+    <>
+      <CleanupToggleRow
+        checked={draft.abnormalEnabled}
+        onCheckedChange={draft.setAbnormalEnabled}
+        icon={<AlertTriangle size={14} style={{ color: 'var(--studio-status-warning)' }} />}
+        label={s.sessionsCleanupRuleAbnormalTitle}
+        trailing={t('sessionsCleanupCountUnit', { count: draft.ruleCounts.abnormal })}
+      />
+      <CleanupToggleRow
+        checked={draft.emptySessionsEnabled}
+        onCheckedChange={draft.setEmptySessionsEnabled}
+        icon={<Ban size={14} style={{ color: 'var(--studio-text-muted)' }} />}
+        label={s.sessionsCleanupEmptyTitle}
+        trailing={t('sessionsCleanupCountUnit', { count: draft.ruleCounts.empty })}
+      />
+      <CleanupToggleRow
+        checked={draft.excludeProtected}
+        onCheckedChange={draft.setExcludeProtected}
+        icon={<ShieldCheck size={14} className="text-[var(--studio-text-accent)]" />}
+        label={s.sessionsCleanupExcludeProtectedTitle}
+        trailing={t('sessionsCleanupProtectedCountUnit', { count: draft.protectedCount })}
+        trailingAccent={draft.excludeProtected && draft.protectedCount > 0}
+        variant="subtle"
+      />
+    </>
+  );
+}
 
 interface CleanupToggleRowProps {
   checked: boolean;
@@ -230,145 +247,90 @@ function CleanupMatchSummaryCard({
   );
 }
 
-interface InactiveDaysRuleProps {
-  inactiveEnabled: boolean;
-  setInactiveEnabled: React.Dispatch<React.SetStateAction<boolean>>;
-  inactiveDays: number;
-  setInactiveDays: React.Dispatch<React.SetStateAction<number>>;
-  matchCount: number;
+interface CleanupSliderRuleCardProps {
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+  icon: React.ReactNode;
+  title: string;
+  matchCountText: string;
+  valueLabel: string;
+  min: number;
+  max: number;
+  value: number;
+  onChange: (value: number) => void;
+  sliderAriaLabel: string;
+  presets: readonly number[];
+  formatPreset: (preset: number) => string;
+  hint?: string;
 }
 
-function InactiveDaysRule({
-  inactiveEnabled,
-  setInactiveEnabled,
-  inactiveDays,
-  setInactiveDays,
-  matchCount,
-}: InactiveDaysRuleProps) {
-  const { s, t } = useTranslation();
-
+function CleanupSliderRuleCard({
+  checked,
+  onCheckedChange,
+  icon,
+  title,
+  matchCountText,
+  valueLabel,
+  min,
+  max,
+  value,
+  onChange,
+  sliderAriaLabel,
+  presets,
+  formatPreset,
+  hint,
+}: CleanupSliderRuleCardProps) {
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-[var(--md-sys-color-outline-variant)] p-3.5">
       <div className="flex items-center justify-between gap-2">
         <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[var(--md-sys-color-on-surface)]">
-          <StudioCheckbox
-            checked={inactiveEnabled}
-            onCheckedChange={setInactiveEnabled}
-          />
-          <Calendar size={14} />
-          <span>{s.sessionsCleanupRuleInactiveTitle}</span>
+          <StudioCheckbox checked={checked} onCheckedChange={onCheckedChange} />
+          {icon}
+          <span>{title}</span>
         </label>
         <div className="flex items-center gap-2.5 shrink-0">
           <span className="text-[11px] tabular-nums text-[var(--studio-text-muted)]">
-            {t('sessionsCleanupCountUnit', { count: matchCount })}
+            {matchCountText}
           </span>
           <span className="text-xs font-semibold tabular-nums text-[var(--studio-text-accent)]">
-            {t('sessionsCleanupInactiveDaysUnit', { days: inactiveDays })}
+            {valueLabel}
           </span>
         </div>
       </div>
-      {inactiveEnabled && (
-        <div className="flex items-center gap-3 pt-1">
-          <StudioSlider
-            min={7}
-            max={180}
-            step={1}
-            value={inactiveDays}
-            onChange={setInactiveDays}
-            className="flex-1"
-            ariaLabel={s.sessionsCleanupInactiveSliderLabel}
-          />
-          <div className="flex gap-1.5 text-[10px]">
-            {[14, 30, 60, 90].map((d) => (
-              <button
-                key={d}
-                type="button"
-                onClick={() => setInactiveDays(d)}
-                className={`rounded-lg px-2 py-0.5 border text-xs font-medium transition-all active:scale-95 cursor-pointer ${
-                  inactiveDays === d
-                    ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] border-[var(--md-sys-color-primary)]'
-                    : 'border-[var(--md-sys-color-outline-variant)] text-[var(--studio-text-muted)] hover:bg-black/5 dark:hover:bg-white/10'
-                }`}
-              >
-                {t('sessionsCleanupDaysShort', { days: d })}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-interface InteractionCountRuleProps {
-  lowInteractionEnabled: boolean;
-  setLowInteractionEnabled: React.Dispatch<React.SetStateAction<boolean>>;
-  maxInteractions: number;
-  setMaxInteractions: React.Dispatch<React.SetStateAction<number>>;
-  matchCount: number;
-}
-
-function InteractionCountRule({
-  lowInteractionEnabled,
-  setLowInteractionEnabled,
-  maxInteractions,
-  setMaxInteractions,
-  matchCount,
-}: InteractionCountRuleProps) {
-  const { s, t } = useTranslation();
-
-  return (
-    <div className="flex flex-col gap-2 rounded-xl border border-[var(--md-sys-color-outline-variant)] p-3.5">
-      <div className="flex items-center justify-between gap-2">
-        <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[var(--md-sys-color-on-surface)]">
-          <StudioCheckbox
-            checked={lowInteractionEnabled}
-            onCheckedChange={setLowInteractionEnabled}
-          />
-          <Zap size={14} />
-          <span>{s.sessionsCleanupRuleLowInteractionTitle}</span>
-        </label>
-        <div className="flex items-center gap-2.5 shrink-0">
-          <span className="text-[11px] tabular-nums text-[var(--studio-text-muted)]">
-            {t('sessionsCleanupCountUnit', { count: matchCount })}
-          </span>
-          <span className="text-xs font-semibold tabular-nums text-[var(--studio-text-accent)]">
-            {t('sessionsCleanupMaxCallsUnit', { calls: maxInteractions })}
-          </span>
-        </div>
-      </div>
-      {lowInteractionEnabled && (
+      {checked && (
         <div className="flex flex-col gap-2 pt-1">
           <div className="flex items-center gap-3">
             <StudioSlider
-              min={1}
-              max={20}
+              min={min}
+              max={max}
               step={1}
-              value={maxInteractions}
-              onChange={setMaxInteractions}
+              value={value}
+              onChange={onChange}
               className="flex-1"
-              ariaLabel={s.sessionsCleanupMaxCallsSliderLabel}
+              ariaLabel={sliderAriaLabel}
             />
             <div className="flex gap-1.5 text-[10px]">
-              {[1, 3, 5, 10].map((calls) => (
+              {presets.map((preset) => (
                 <button
-                  key={calls}
+                  key={preset}
                   type="button"
-                  onClick={() => setMaxInteractions(calls)}
+                  onClick={() => onChange(preset)}
                   className={`rounded-lg px-2 py-0.5 border text-xs font-medium transition-all active:scale-95 cursor-pointer ${
-                    maxInteractions === calls
+                    value === preset
                       ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] border-[var(--md-sys-color-primary)]'
                       : 'border-[var(--md-sys-color-outline-variant)] text-[var(--studio-text-muted)] hover:bg-black/5 dark:hover:bg-white/10'
                   }`}
                 >
-                  {t('sessionsCleanupCallsShort', { calls })}
+                  {formatPreset(preset)}
                 </button>
               ))}
             </div>
           </div>
-          <p className="text-[11px] leading-relaxed text-[var(--studio-text-muted)]">
-            {s.sessionsCleanupLowInteractionGuardHint}
-          </p>
+          {hint && (
+            <p className="text-[11px] leading-relaxed text-[var(--studio-text-muted)]">
+              {hint}
+            </p>
+          )}
         </div>
       )}
     </div>

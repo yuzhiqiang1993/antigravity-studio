@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Activity, Info, Layers } from 'lucide-react';
 import { ResolvedAccountTierBadge } from '../components/shared/ResolvedAccountTierBadge';
 import {
@@ -186,7 +186,7 @@ function HostQuotaRow({ copy, isDark, isPrivacy, accounts, quotas, hostActiveEma
           className="w-1.5 h-1.5 rounded-full shrink-0"
           style={{
             backgroundColor: hostAccount
-              ? 'var(--studio-badge-active-dot, var(--studio-text-accent))'
+              ? 'var(--studio-badge-active-dot)'
               : 'var(--studio-text-muted)',
           }}
         />
@@ -265,7 +265,11 @@ function SchedulingCard(props: TrayDispatchViewProps) {
               </span>
               <button
                 type="button"
-                title={`${strategyDisplay.summary}（${copy.dispatch.strategyNoteToggle}）`}
+                title={
+                  copy.isEn
+                    ? `${strategyDisplay.summary} (${copy.dispatch.strategyNoteToggle})`
+                    : `${strategyDisplay.summary}（${copy.dispatch.strategyNoteToggle}）`
+                }
                 onClick={() => setShowStrategyNote((v) => !v)}
                 className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors"
                 style={{
@@ -379,40 +383,33 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = (props) => {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const ledgerStyle = useMemo(() => getTrayLedgerContainerStyle(isDark), [isDark]);
 
-  const resolveDispatchTierBadge = (dispatch: { official: boolean; accountId?: string; accountRaw?: string }) => {
-    if (!dispatch.official) return null;
-    const rawEmail = dispatch.accountRaw?.trim().toLowerCase();
-    const matched =
-      (dispatch.accountId ? accounts.find((a) => a.id === dispatch.accountId) : undefined) ??
-      (rawEmail ? accounts.find((a) => a.profile?.email?.trim().toLowerCase() === rawEmail) : undefined);
-    if (!matched) return null;
-    return (
-      <ResolvedAccountTierBadge
-        account={matched}
-        snapshot={quotas[matched.id] ?? null}
-        isDark={isDark}
-        size="xs"
-      />
-    );
-  };
+  const accountLookup = useMemo(() => {
+    const byId = new Map<string, AccountInfo>();
+    const byEmail = new Map<string, AccountInfo>();
+    for (const acc of accounts) {
+      byId.set(acc.id, acc);
+      const email = acc.profile?.email?.trim().toLowerCase();
+      if (email && !byEmail.has(email)) byEmail.set(email, acc);
+    }
+    return { byId, byEmail };
+  }, [accounts]);
+
+  const handleToggleRow = useCallback((id: string) => {
+    setExpandedId((prev) => (prev === id ? null : id));
+  }, []);
 
   // 复用 Overview 权威调度归因构建器（融合在途会话与最近已完成日志，按时间倒序）
-  const allDispatches = useMemo(() => {
+  const { allDispatches, errorDispatches } = useMemo(() => {
     const items = buildTickerAttributions(activeSessions, recentLogs, language, isPrivacy, appConfig);
-    return [...items].reverse().slice(0, 20);
+    const reversed = [...items].reverse().slice(0, 20);
+    return {
+      allDispatches: reversed,
+      errorDispatches: reversed.filter((d) => d.statusTone === 'error'),
+    };
   }, [activeSessions, recentLogs, language, isPrivacy, appConfig]);
 
-  const errorCount = useMemo(
-    () => allDispatches.filter((d) => d.statusTone === 'error').length,
-    [allDispatches]
-  );
-
-  const displayDispatches = useMemo(() => {
-    if (filterMode === 'error') {
-      return allDispatches.filter((d) => d.statusTone === 'error');
-    }
-    return allDispatches;
-  }, [allDispatches, filterMode]);
+  const errorCount = errorDispatches.length;
+  const displayDispatches = filterMode === 'error' ? errorDispatches : allDispatches;
   return (
     <div className="px-3.5 flex-1 min-h-0 flex flex-col gap-2 pb-2">
       {/* 1. 只读：账号池调度状态态势卡 */}
@@ -439,17 +436,24 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = (props) => {
           style={ledgerStyle}
         >
           <div className="min-h-0 overflow-y-auto pb-1 divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)] select-text">
-            {displayDispatches.map((dispatch) => (
-              <TrayDispatchRowItem
-                key={dispatch.id}
-                dispatch={dispatch}
-                isExpanded={expandedId === dispatch.id}
-                isDark={isDark}
-                copy={copy}
-                accountTierBadge={resolveDispatchTierBadge(dispatch)}
-                onToggle={() => setExpandedId(expandedId === dispatch.id ? null : dispatch.id)}
-              />
-            ))}
+            {displayDispatches.map((dispatch) => {
+              const matched = dispatch.official
+                ? (dispatch.accountId ? accountLookup.byId.get(dispatch.accountId) : undefined) ??
+                  (dispatch.accountRaw ? accountLookup.byEmail.get(dispatch.accountRaw.trim().toLowerCase()) : undefined)
+                : undefined;
+              return (
+                <TrayDispatchRowItem
+                  key={dispatch.id}
+                  dispatch={dispatch}
+                  isExpanded={expandedId === dispatch.id}
+                  isDark={isDark}
+                  copy={copy}
+                  account={matched}
+                  quotaSnapshot={matched ? quotas[matched.id] ?? null : null}
+                  onToggle={handleToggleRow}
+                />
+              );
+            })}
           </div>
         </div>
       )}
