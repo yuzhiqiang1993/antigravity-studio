@@ -162,7 +162,7 @@ func LoadSummaryRows(dbPath string) (map[string]SummaryRow, error) {
 	return rows, nil
 }
 
-// QuerySummaryTitlesBatch 批量定向查询指定会话 ID 的摘要标题与修改时间。
+// QuerySummaryTitlesBatch 批量定向查询指定会话 ID 的摘要标题、工作区与修改时间。
 func QuerySummaryTitlesBatch(dbPath string, ids []string) (map[string]SummaryRow, int64) {
 	rowsMap := make(map[string]SummaryRow)
 	if len(ids) == 0 || !FileExists(dbPath) {
@@ -179,13 +179,20 @@ func QuerySummaryTitlesBatch(dbPath string, ids []string) (map[string]SummaryRow
 	}
 	defer db.Close()
 
+	cols, _ := querySummaryDBColumnsWithErr(db)
+	hasWorkspaces := cols["workspace_uris"]
+
 	placeholders := make([]string, len(ids))
 	args := make([]any, len(ids))
 	for i, id := range ids {
 		placeholders[i] = "?"
 		args[i] = id
 	}
-	query := "SELECT conversation_id, title, preview, last_modified_time FROM conversation_summaries WHERE conversation_id IN (" + strings.Join(placeholders, ",") + ")"
+	projection := "conversation_id, title, preview, last_modified_time, NULL"
+	if hasWorkspaces {
+		projection = "conversation_id, title, preview, last_modified_time, workspace_uris"
+	}
+	query := "SELECT " + projection + " FROM conversation_summaries WHERE conversation_id IN (" + strings.Join(placeholders, ",") + ")"
 	res, err := db.Query(query, args...)
 	if err != nil {
 		return rowsMap, modMs
@@ -194,15 +201,26 @@ func QuerySummaryTitlesBatch(dbPath string, ids []string) (map[string]SummaryRow
 
 	for res.Next() {
 		var id string
-		var title, preview, lastMod sql.NullString
-		if err := res.Scan(&id, &title, &preview, &lastMod); err != nil {
+		var title, preview, lastMod, urisJSON sql.NullString
+		if err := res.Scan(&id, &title, &preview, &lastMod, &urisJSON); err != nil {
 			continue
 		}
-		rowsMap[id] = SummaryRow{
+		row := SummaryRow{
 			Title:       title.String,
 			Preview:     preview.String,
 			LastModTime: lastMod.String,
 		}
+		if hasWorkspaces && urisJSON.Valid && strings.TrimSpace(urisJSON.String) != "" {
+			var uris []string
+			if json.Unmarshal([]byte(urisJSON.String), &uris) == nil {
+				for _, uri := range uris {
+					if cleaned := SanitizeWorkspacePath(uri); cleaned != "" {
+						row.Workspaces = append(row.Workspaces, cleaned)
+					}
+				}
+			}
+		}
+		rowsMap[id] = row
 	}
 	return rowsMap, modMs
 }
