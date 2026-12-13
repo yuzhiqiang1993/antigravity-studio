@@ -67,6 +67,7 @@ var compressionSearchGroups = []searchGroup{
 	{terms: []string{"章节标题", "章节标题生成", "章节", "chapter", "chapter_title"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"chapter_title"}},
 	{terms: []string{"终端检测", "终端交互检测", "终端交互", "终端输入", "终端", "terminal", "stdin", "interaction"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"terminal_classifier"}},
 	{terms: []string{"联网搜索", "搜索", "search"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"web_search"}},
+	{terms: []string{"图像生成", "图片生成", "生图", "画图", "image generation", "image_generation", "image_gen", "nano banana"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"image_generation"}},
 }
 
 // endpointSearchGroups 把端点展示名/描述映射到路径片段；
@@ -110,6 +111,7 @@ var actionSearchGroups = []searchGroup{
 	{terms: []string{"规划任务", "task_boundary", "todo", "schedule"}, clauses: []string{"lower(coalesce(tool_call_name, '')) IN ('task_boundary', 'todo_write', 'update_task', 'schedule')"}},
 	{terms: []string{"等待确认", "ask_question"}, clauses: []string{"lower(coalesce(tool_call_name, '')) = 'ask_question'"}},
 	{terms: []string{"生成回复", "notify_user"}, clauses: []string{"lower(coalesce(tool_call_name, '')) = 'notify_user'"}},
+	{terms: []string{"生成图片", "图像生成", "生图", "画图", "generate_image", "image_generation"}, clauses: []string{"lower(coalesce(tool_call_name, '')) = 'generate_image' OR lower(coalesce(compression_state, '')) = 'image_generation'"}},
 	{terms: []string{"唤起子代理", "管理子代理", "定义子代理", "发送消息", "蜂群调度", "读取看板", "等待协作", "委派代理", "子代理", "多代理", "蜂群", "subagent", "swarm"}, clauses: []string{"is_subagent = 1 OR lower(coalesce(tool_call_name, '')) IN ('invoke_subagent', 'agent', 'task', 'manage_subagents', 'send_message', 'define_subagent', 'swarm', 'read_board', 'post_message', 'swarm_wait')"}},
 }
 

@@ -310,6 +310,12 @@ func (s *Server) activityUsageMetadataWithIdentity(modelID string, identity *mod
 	if id := sse.SafeResponseID(metrics.ResponseID); id != "" {
 		metadata["response_id"] = id
 	}
+	if metrics.GeneratedImageCount > 0 {
+		metadata["generated_image_count"] = metrics.GeneratedImageCount
+	}
+	if metrics.GeneratedImageMimeType != "" {
+		metadata["generated_image_mime_type"] = metrics.GeneratedImageMimeType
+	}
 	if requestctx.IsStudioAuxiliaryPurposeInfo(purpose) {
 		usage := metrics.UpstreamUsage
 		// 空 usage 或仅有总量不能计价；字段指针非 nil 的显式零仍是已知用量。

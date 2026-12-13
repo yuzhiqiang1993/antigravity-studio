@@ -67,6 +67,12 @@ func ApplyPurposeToMetadata(meta map[string]any, info RequestPurposeInfo) {
 	if info.SubagentPolicyMatch != "" {
 		meta["subagent_policy_match"] = info.SubagentPolicyMatch
 	}
+	if info.ImageMode != "" {
+		meta["image_mode"] = info.ImageMode
+	}
+	if info.ImageAspectRatio != "" {
+		meta["image_aspect_ratio"] = info.ImageAspectRatio
+	}
 	if info.PolicyGuardianFallback {
 		meta["policy_guardian_fallback"] = true
 		if info.PolicyGuardianFallbackFrom != "" {
