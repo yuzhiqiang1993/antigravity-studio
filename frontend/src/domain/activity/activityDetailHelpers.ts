@@ -346,7 +346,8 @@ export function resolveSpeedReasonText(
   s: I18nDictionary,
 ): string {
   if (!reason) return '';
-  return s[SPEED_REASON_KEYS.get(reason) ?? 'activitySpeedReasonUnknown'] || reason;
+  const key = SPEED_REASON_KEYS.get(reason);
+  return key ? s[key] || reason : reason;
 }
 
 export interface ActivityTimingSegment {

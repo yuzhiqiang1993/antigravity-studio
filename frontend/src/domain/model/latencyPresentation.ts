@@ -76,17 +76,11 @@ export function latencyTierColor(tier: LatencyTier | null): string | undefined {
   }
 }
 
-/** 格式化耗时：<1s 显示 ms，<60s 显示 s，否则 m+s。 */
+/** 格式化耗时：不足 1 秒显示毫秒，否则与活动汇总一样保留 2 位小数秒。 */
 export function formatLatencyDuration(durationMs?: number | null): string {
   if (durationMs === undefined || durationMs === null || durationMs < 0) return '--';
   if (durationMs < 1000) return `${durationMs} ms`;
-  if (durationMs < 60_000) {
-    const seconds = Math.round((durationMs / 1000) * 10) / 10;
-    return `${seconds}s`;
-  }
-  const minutes = Math.floor(durationMs / 60_000);
-  const remaining = Math.floor((durationMs % 60_000) / 1000);
-  return remaining > 0 ? `${minutes}m ${remaining}s` : `${minutes}m`;
+  return `${(durationMs / 1000).toFixed(2)}s`;
 }
 
 /** 解析单模型的主展示 P50 输出速率、估算标记与样本数。 */
