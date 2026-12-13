@@ -101,6 +101,26 @@ func TestUtilitySortingHealthyPoolPermutations(t *testing.T) {
 	}
 }
 
+func TestNearDeathUtilityKeepsMissingWeeklyFractionAtZero(t *testing.T) {
+	withWeekly := relayTestAccount("A", false)
+	fiveHourOnly := relayTestAccount("B", false)
+	weeklySnap := relayTestQuota(withWeekly.ID, "gemini", .02, .80)
+	fiveHourSnap := relayTestQuota(fiveHourOnly.ID, "gemini", 0, .04)
+	fiveHourSnap.Groups[0].Buckets = fiveHourSnap.Groups[0].Buckets[1:]
+	if !IsNearDeath(withWeekly, &weeklySnap, "gemini", 5) || !IsNearDeath(fiveHourOnly, &fiveHourSnap, "gemini", 5) {
+		t.Fatal("both accounts must be in the near-death tier")
+	}
+	got := SortAccountsByUtility(
+		[]model.AccountInfo{fiveHourOnly, withWeekly},
+		map[string]model.AccountQuotaSnapshot{withWeekly.ID: weeklySnap, fiveHourOnly.ID: fiveHourSnap},
+		"gemini",
+		5,
+	)
+	if len(got) != 2 || got[0].ID != withWeekly.ID || got[1].ID != fiveHourOnly.ID {
+		t.Fatalf("sorted=%v, want weekly remainder before a missing weekly bucket", []string{got[0].ID, got[1].ID})
+	}
+}
+
 func TestHealthyPoolUsesRealFiveHourThreshold(t *testing.T) {
 	for _, tc := range []struct {
 		name      string

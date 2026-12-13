@@ -133,9 +133,7 @@ func computeUtilityMetrics(acc model.AccountInfo, snap *model.AccountQuotaSnapsh
 	if available {
 		_, m.combinedScore = windowUrgencyScores(weekly, fiveHour, nowSec)
 	}
-	if weekly == nil {
-		m.weeklyFraction = m.fiveHourFraction
-	} else if !weekly.IsExhausted {
+	if weekly != nil && !weekly.IsExhausted {
 		m.weeklyFraction = weekly.RemainingFraction
 	}
 	return m
