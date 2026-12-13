@@ -1,7 +1,7 @@
 import { readableModelName } from '../../../domain/model/modelDisplayName';
 import type { useUsageQuery } from '../hooks/useUsageQuery';
 import type { CustomDateRange } from '../../../types/ipc';
-import React, { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import refresh from 'react-useanimations/lib/refresh';
 import { StudioIconButton } from '../../../components/ui/StudioIconButton';
 import { Calendar, ChevronDown, RefreshCw } from 'lucide-react';
@@ -98,22 +98,23 @@ function UsageTimePresets({
   );
 }
 
-interface UsageModelFilterProps {
+type UsageFilter = 'model' | 'source';
+
+interface MenuProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+interface UsageModelFilterProps extends MenuProps {
   stats: UsageStats | null;
   selectedModels: string[];
-  showModelDropdown: boolean;
-  setShowModelDropdown: React.Dispatch<React.SetStateAction<boolean>>;
-  setShowSourceDropdown: React.Dispatch<React.SetStateAction<boolean>>;
-  setShowAutoRefreshDropdown: React.Dispatch<React.SetStateAction<boolean>>;
 }
 
 function UsageModelFilter({
   stats,
   selectedModels,
-  showModelDropdown,
-  setShowModelDropdown,
-  setShowSourceDropdown,
-  setShowAutoRefreshDropdown,
+  open,
+  onOpenChange,
 }: UsageModelFilterProps) {
   const { s } = useTranslation();
   const setSelectedModels = useUsageStore((st) => st.setSelectedModels);
@@ -156,33 +157,21 @@ function UsageModelFilter({
       onToggle={toggleModel}
       onToggleBatch={toggleModelsBatch}
       onReset={() => setSelectedModels(['all'])}
-      open={showModelDropdown}
-      onOpenChange={(next) => {
-        setShowModelDropdown(next);
-        if (next) {
-          setShowSourceDropdown(false);
-          setShowAutoRefreshDropdown(false);
-        }
-      }}
+      open={open}
+      onOpenChange={onOpenChange}
       minWidth={260}
     />
   );
 }
 
-interface UsageSourceFilterProps {
+interface UsageSourceFilterProps extends MenuProps {
   selectedSources: string[];
-  showSourceDropdown: boolean;
-  setShowSourceDropdown: React.Dispatch<React.SetStateAction<boolean>>;
-  setShowModelDropdown: React.Dispatch<React.SetStateAction<boolean>>;
-  setShowAutoRefreshDropdown: React.Dispatch<React.SetStateAction<boolean>>;
 }
 
 function UsageSourceFilter({
   selectedSources,
-  showSourceDropdown,
-  setShowSourceDropdown,
-  setShowModelDropdown,
-  setShowAutoRefreshDropdown,
+  open,
+  onOpenChange,
 }: UsageSourceFilterProps) {
   const { s } = useTranslation();
   const setSelectedSources = useUsageStore((st) => st.setSelectedSources);
@@ -205,38 +194,30 @@ function UsageSourceFilter({
       selectedIds={selectedSources}
       onToggle={toggleSource}
       onReset={() => setSelectedSources(['all'])}
-      open={showSourceDropdown}
-      onOpenChange={(next) => {
-        setShowSourceDropdown(next);
-        if (next) {
-          setShowModelDropdown(false);
-          setShowAutoRefreshDropdown(false);
-        }
-      }}
+      open={open}
+      onOpenChange={onOpenChange}
       minWidth={196}
     />
   );
 }
 
 interface UsageRefreshMenuProps {
+  open: boolean;
+  onToggle: () => void;
+  onClose: () => void;
   autoRefreshInterval: number;
-  setShowAutoRefreshDropdown: React.Dispatch<React.SetStateAction<boolean>>;
-  setShowModelDropdown: React.Dispatch<React.SetStateAction<boolean>>;
-  setShowSourceDropdown: React.Dispatch<React.SetStateAction<boolean>>;
   isLoading: boolean;
   isEnglish: boolean;
-  showAutoRefreshDropdown: boolean;
   fetchStats: (force?: boolean) => Promise<void>;
 }
 
 function UsageRefreshMenu({
   autoRefreshInterval,
-  setShowAutoRefreshDropdown,
-  setShowModelDropdown,
-  setShowSourceDropdown,
   isLoading,
   isEnglish,
-  showAutoRefreshDropdown,
+  open,
+  onToggle,
+  onClose,
   fetchStats,
 }: UsageRefreshMenuProps) {
   const { s } = useTranslation();
@@ -248,16 +229,7 @@ function UsageRefreshMenu({
         <StudioChipTrigger
           height={32}
           active={autoRefreshInterval > 0}
-          onClick={() => {
-            setShowAutoRefreshDropdown((v) => {
-              const next = !v;
-              if (next) {
-                setShowModelDropdown(false);
-                setShowSourceDropdown(false);
-              }
-              return next;
-            });
-          }}
+          onClick={onToggle}
         >
           <span className="flex items-center gap-1.5">
             {autoRefreshInterval > 0 && (
@@ -274,8 +246,8 @@ function UsageRefreshMenu({
       </StudioTooltip>
 
       <StudioDropdownMenu
-        open={showAutoRefreshDropdown}
-        onClose={() => setShowAutoRefreshDropdown(false)}
+        open={open}
+        onClose={onClose}
         align="right"
         minWidth={130}
       >
@@ -286,7 +258,7 @@ function UsageRefreshMenu({
             isSelected={autoRefreshInterval === sec}
             onClick={() => {
               setAutoRefreshInterval(sec);
-              setShowAutoRefreshDropdown(false);
+              onClose();
               if (sec > 0) void fetchStats(true);
             }}
           />
@@ -360,18 +332,33 @@ export function UsageToolbar({
     autoRefreshInterval, isLoading, fetchStats, loadError,
   } = query;
   const { s } = useTranslation();
-  const [showModelDropdown, setShowModelDropdown] = useState<boolean>(false);
-  const [showSourceDropdown, setShowSourceDropdown] = useState<boolean>(false);
-
-  const [showAutoRefreshDropdown, setShowAutoRefreshDropdown] = useState(false);
+  const [openFilter, setOpenFilter] = useState<UsageFilter | null>(null);
+  const [refreshOpen, setRefreshOpen] = useState(false);
 
   useEffect(() => {
     if (!isPageVisible) {
-      setShowModelDropdown(false);
-      setShowSourceDropdown(false);
-      setShowAutoRefreshDropdown(false);
+      setOpenFilter(null);
+      setRefreshOpen(false);
     }
   }, [isPageVisible]);
+
+  const filterProps = (name: UsageFilter): MenuProps => ({
+    open: openFilter === name,
+    onOpenChange: (open) => {
+      if (open) {
+        setOpenFilter(name);
+        setRefreshOpen(false);
+      } else {
+        // 旧菜单关闭时，保留已切换到的新筛选菜单。
+        setOpenFilter((current) => current === name ? null : current);
+      }
+    },
+  });
+
+  const toggleRefresh = () => setRefreshOpen((open) => {
+    if (!open) setOpenFilter(null);
+    return !open;
+  });
 
   return (
     <div className="shrink-0 px-8 pb-2 space-y-3 z-20">
@@ -410,30 +397,23 @@ export function UsageToolbar({
           <UsageModelFilter
             stats={stats}
             selectedModels={selectedModels}
-            showModelDropdown={showModelDropdown}
-            setShowModelDropdown={setShowModelDropdown}
-            setShowSourceDropdown={setShowSourceDropdown}
-            setShowAutoRefreshDropdown={setShowAutoRefreshDropdown}
+            {...filterProps('model')}
           />
 
           {/* 2. 来源多选筛选下拉 */}
           <UsageSourceFilter
             selectedSources={selectedSources}
-            showSourceDropdown={showSourceDropdown}
-            setShowSourceDropdown={setShowSourceDropdown}
-            setShowModelDropdown={setShowModelDropdown}
-            setShowAutoRefreshDropdown={setShowAutoRefreshDropdown}
+            {...filterProps('source')}
           />
 
           {/* 3. 定时自动刷新下拉 */}
           <UsageRefreshMenu
             autoRefreshInterval={autoRefreshInterval}
-            setShowAutoRefreshDropdown={setShowAutoRefreshDropdown}
-            setShowModelDropdown={setShowModelDropdown}
-            setShowSourceDropdown={setShowSourceDropdown}
             isLoading={isLoading}
             isEnglish={isEnglish}
-            showAutoRefreshDropdown={showAutoRefreshDropdown}
+            open={refreshOpen}
+            onToggle={toggleRefresh}
+            onClose={() => setRefreshOpen(false)}
             fetchStats={fetchStats}
           />
 
