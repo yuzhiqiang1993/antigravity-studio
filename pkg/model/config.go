@@ -88,6 +88,7 @@ type AppConfig struct {
 	LightweightMode                 bool                               `json:"lightweight_mode"`
 	TrayConfig                      TrayTitleConfig                    `json:"tray_config"`
 	SubagentModelPolicy             SubagentModelPolicy                `json:"subagent_model_policy"`
+	PolicyGuardianModelPolicy       PolicyGuardianModelPolicy          `json:"policy_guardian_model_policy"`
 	ComposerHUD                     ComposerHUDConfig                  `json:"composer_hud"`
 	HostExperiments                 HostExperimentsConfig              `json:"host_experiments,omitempty"`
 	// HostLaunchProxyEnvEnabled 控制通过 Studio 启动或重启桌面宿主时，是否将当前可达的无认证 HTTP 出站代理透传到子进程环境变量；nil 视为默认开启。
@@ -348,6 +349,14 @@ type SubagentModelPolicy struct {
 	Mode      SubagentModelMode  `json:"mode"`
 	ModelID   *string            `json:"model_id"`
 	RoleRules []SubagentRoleRule `json:"role_rules,omitempty"`
+}
+
+// PolicyGuardianModelPolicy 控制工具调用安全审查（PolicyGuardian）的模型路由策略。
+// 独立于子代理策略，默认 official_default 保留宿主原生审查模型；
+// 支持 inherit（跟随主会话模型）与 custom（指定模型），BYOK 失败时自动回退官方模型。
+type PolicyGuardianModelPolicy struct {
+	Mode    SubagentModelMode `json:"mode"`
+	ModelID *string           `json:"model_id"`
 }
 
 // TrayTitleStyle 控制状态栏指标文字的排布风格

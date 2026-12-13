@@ -50,17 +50,18 @@ func (e *byokSendError) Unwrap() error {
 }
 
 type byokForwardInput struct {
-	w                http.ResponseWriter
-	r                *http.Request
-	bodyBytes        []byte
-	requestedModelID string
-	stream           bool
-	reqID            string
-	clientSource     string
-	isAuxTask        bool
-	start            time.Time
-	prepared         byokPrepared
-	observations     []byokObservation
+	w                 http.ResponseWriter
+	r                 *http.Request
+	bodyBytes         []byte
+	requestedModelID  string
+	stream            bool
+	reqID             string
+	clientSource      string
+	isAuxTask         bool
+	start             time.Time
+	prepared          byokPrepared
+	deferFailureWrite bool
+	observations      []byokObservation
 }
 
 type byokForwardResult struct {
@@ -70,6 +71,7 @@ type byokForwardResult struct {
 	errorMessage         *string
 	diagnostics          byokDiagnostics
 	requestedServiceTier string
+	fallbackEligible     bool
 }
 
 // 一次下游调用可以包含兼容重试和多轮工具纠偏。这里只保留计数、固定原因和本地前缀状态。
@@ -184,8 +186,12 @@ func (p *byokPipeline) markFailure(source string, err error) {
 
 func (p *byokPipeline) abortWithHTTP(status int, source string, err error, httpMsg string) bool {
 	p.markFailure(source, err)
-	http.Error(p.in.w, httpMsg, status)
 	p.result.statusCode = status
+	if p.in.deferFailureWrite && status != model.StatusClientClosedRequest {
+		p.result.fallbackEligible = true
+		return false
+	}
+	http.Error(p.in.w, httpMsg, status)
 	return false
 }
 

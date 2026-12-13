@@ -67,6 +67,15 @@ func ApplyPurposeToMetadata(meta map[string]any, info RequestPurposeInfo) {
 	if info.SubagentPolicyMatch != "" {
 		meta["subagent_policy_match"] = info.SubagentPolicyMatch
 	}
+	if info.PolicyGuardianFallback {
+		meta["policy_guardian_fallback"] = true
+		if info.PolicyGuardianFallbackFrom != "" {
+			meta["policy_guardian_fallback_from"] = info.PolicyGuardianFallbackFrom
+		}
+		if info.PolicyGuardianFallbackReason != "" {
+			meta["policy_guardian_fallback_reason"] = truncateRunes(info.PolicyGuardianFallbackReason, 160)
+		}
+	}
 }
 
 // ExtractResponsePurpose 解析模型输出的文本/JSON结果并沉淀到 extra_metadata_json。

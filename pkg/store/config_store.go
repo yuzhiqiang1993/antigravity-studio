@@ -116,6 +116,9 @@ func DefaultAppConfig() model.AppConfig {
 		SubagentModelPolicy: model.SubagentModelPolicy{
 			Mode: model.SubagentModelModeOfficialDefault,
 		},
+		PolicyGuardianModelPolicy: model.PolicyGuardianModelPolicy{
+			Mode: model.SubagentModelModeOfficialDefault,
+		},
 	}
 }
 

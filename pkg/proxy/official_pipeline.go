@@ -194,6 +194,12 @@ func (p *officialPipeline) prepareRequest() bool {
 		}
 	}
 
+	if nextModelID, handled := p.tryRoutePolicyGuardian(explicitModelID); handled {
+		return true
+	} else {
+		explicitModelID = nextModelID
+	}
+
 	// 若生效模型命中已配置的 BYOK 自定义模型变体，转交 BYOK 转发链路处理；
 	// 若命中已停用或已删除的历史 BYOK 槽位（且未被官方占用），直接返回 404，绝不流入官方账号池与 Google 上游。
 	if p.tryDispatchOrRejectBYOK(explicitModelID) {

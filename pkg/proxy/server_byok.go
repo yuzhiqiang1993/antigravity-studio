@@ -49,17 +49,18 @@ func isGatewayCheckpoint(body []byte) bool {
 }
 
 type preparedBYOKDispatch struct {
-	w                http.ResponseWriter
-	r                *http.Request
-	start            time.Time
-	bodyBytes        []byte
-	modelID          string
-	requestedModelID string
-	isStream         bool
-	sess             requestSessionContext
-	cfg              model.AppConfig
-	officialIDs      map[string]bool
-	prepared         byokPrepared
+	w                 http.ResponseWriter
+	r                 *http.Request
+	start             time.Time
+	bodyBytes         []byte
+	modelID           string
+	requestedModelID  string
+	isStream          bool
+	sess              requestSessionContext
+	cfg               model.AppConfig
+	officialIDs       map[string]bool
+	prepared          byokPrepared
+	deferFailureWrite bool
 }
 
 func isBYOKStreamRequest(r *http.Request, bodyBytes []byte) bool {
@@ -158,6 +159,10 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleBYOKWithPrepared(d preparedBYOKDispatch) {
+	_ = s.handleBYOKWithPreparedResult(d)
+}
+
+func (s *Server) handleBYOKWithPreparedResult(d preparedBYOKDispatch) byokForwardResult {
 	var hostAccountEmail string
 	if d.r != nil {
 		incomingToken := extractBearerToken(d.r.Header.Get("Authorization"))
@@ -173,10 +178,12 @@ func (s *Server) handleBYOKWithPrepared(d preparedBYOKDispatch) {
 	recorder.RecordPending(activity.reqID, d.r, d.r.URL.Path, d.sess, d.modelID, d.start.UnixMilli(), false, activity.route)
 	result := s.runBYOKPipeline(byokForwardInput{
 		w: d.w, r: d.r, bodyBytes: d.bodyBytes, requestedModelID: d.modelID, stream: d.isStream,
-		reqID: activity.reqID, clientSource: d.sess.ClientSource, isAuxTask: d.sess.IsAuxTask, start: d.start, prepared: d.prepared,
+		reqID: activity.reqID, clientSource: d.sess.ClientSource, isAuxTask: d.sess.IsAuxTask, start: d.start,
+		prepared: d.prepared, deferFailureWrite: d.deferFailureWrite,
 		observations: []byokObservation{activity.observation()},
 	})
 	activity.settle(d.r, d.bodyBytes, result)
+	return result
 }
 
 type byokObservation struct {
