@@ -689,6 +689,14 @@ func TestLSPlatformProcessScanFixtures(t *testing.T) {
 			t.Fatalf("missing %s command line treated as a complete process scan", name)
 		}
 	}
+	p.runCommand = func(context.Context, string, ...string) ([]byte, error) {
+		return []byte("42\t1\tCode.exe\t2026-10-26T10:00:01Z\tC:\\Other\\Code.exe\t\r\n"), nil
+	}
+	if nonVSCode, err := p.scanProcessesWindows(context.Background()); err != nil || len(nonVSCode) != 1 {
+		t.Fatalf("non-VSCode Code.exe without command line should not fail scan: %v %v", nonVSCode, err)
+	} else if owner, ok := ClassifyHost(nonVSCode[0]); ok {
+		t.Fatalf("non-VSCode Code.exe misclassified as %s", owner)
+	}
 	for _, name := range []string{"language_server.exe", "language_server_backup.exe", "notepad.exe", "VSCodium.exe", "Cursor.exe", "Windsurf.exe", "Trae.exe"} {
 		p.runCommand = func(context.Context, string, ...string) ([]byte, error) {
 			return []byte("42\t1\t" + name + "\t\r\n"), nil

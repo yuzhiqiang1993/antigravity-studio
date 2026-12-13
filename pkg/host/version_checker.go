@@ -23,8 +23,10 @@ const (
 	officialAppURL     = "https://antigravity-hub-auto-updater-974169037036.us-central1.run.app/"
 	officialIdeURL     = "https://antigravity-ide-auto-updater-974169037036.us-central1.run.app/"
 	vsMarketplaceURL   = "https://marketplace.visualstudio.com/_apis/public/gallery/extensionquery"
-	defaultCacheTTL    = 30 * time.Minute
-	fallbackCacheTTL   = 5 * time.Minute
+	defaultCacheTTL         = 30 * time.Minute
+	fallbackCacheTTL        = 5 * time.Minute
+	versionCheckHTTPTimeout = 8 * time.Second
+	maxVersionResponseBytes = 2 << 20
 )
 
 var (
@@ -90,7 +92,7 @@ func NewHostVersionChecker(onUpdate ...func(hostKey string, info model.HostVersi
 		cacheTTL:      defaultCacheTTL,
 		fallbackTTL:   fallbackCacheTTL,
 		httpClient: &http.Client{
-			Timeout: 8 * time.Second,
+			Timeout: versionCheckHTTPTimeout,
 		},
 		onUpdate: cb,
 	}
@@ -110,10 +112,14 @@ func (c *HostVersionChecker) SetHTTPTransport(transport http.RoundTripper) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.httpClient == nil {
-		c.httpClient = &http.Client{Timeout: 8 * time.Second}
+	timeout := versionCheckHTTPTimeout
+	if c.httpClient != nil && c.httpClient.Timeout > 0 {
+		timeout = c.httpClient.Timeout
 	}
-	c.httpClient.Transport = transport
+	c.httpClient = &http.Client{
+		Timeout:   timeout,
+		Transport: transport,
+	}
 }
 
 // NotifyResolvedVersion 在读取到宿主本地有效版本时立即触发版本解析回调（仅推进非 UI 消费方，如进程级 UA）。
@@ -283,6 +289,7 @@ func (c *HostVersionChecker) checkOfficialThenCask(ctx context.Context, hostKey,
 }
 
 func (c *HostVersionChecker) checkCLI(ctx context.Context, currentVersion string) model.HostVersionInfo {
+	const releaseURL = "https://antigravity.google/download#antigravity-cli"
 	manifestURL := c.getCliManifestURL()
 	body, err := c.fetch(ctx, manifestURL, http.MethodGet, nil, "")
 	if err == nil && body != "" {
@@ -296,14 +303,14 @@ func (c *HostVersionChecker) checkCLI(ctx context.Context, currentVersion string
 					CurrentVersion: currentVersion,
 					LatestVersion:  latest,
 					HasUpdate:      hasUpdate,
-					ReleaseURL:     "https://antigravity.google/download#antigravity-cli",
+					ReleaseURL:     releaseURL,
 				}
 			}
 		}
 	}
 
 	// 2. 备选：从官方更新服务根端点纯文本提取
-	return c.checkOfficialUpdaterRoot(ctx, "cli", officialCLIBaseURL+"/", currentVersion, "https://antigravity.google/download#antigravity-cli")
+	return c.checkOfficialUpdaterRoot(ctx, "cli", officialCLIBaseURL+"/", currentVersion, releaseURL)
 }
 
 func (c *HostVersionChecker) checkExtension(ctx context.Context, currentVersion string) model.HostVersionInfo {
@@ -446,7 +453,7 @@ func (c *HostVersionChecker) fetch(ctx context.Context, url, method string, head
 		return customFetcher(ctx, url, method, headers, body)
 	}
 	if client == nil {
-		client = http.DefaultClient
+		client = &http.Client{Timeout: versionCheckHTTPTimeout}
 	}
 
 	var bodyReader io.Reader
@@ -478,9 +485,12 @@ func (c *HostVersionChecker) fetch(ctx context.Context, url, method string, head
 		return "", fmt.Errorf("HTTP %d for %s", resp.StatusCode, url)
 	}
 
-	data, err := io.ReadAll(resp.Body)
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxVersionResponseBytes+1))
 	if err != nil {
 		return "", err
+	}
+	if len(data) > maxVersionResponseBytes {
+		return "", fmt.Errorf("response body too large for %s", url)
 	}
 	return string(bytes.TrimSpace(data)), nil
 }

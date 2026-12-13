@@ -235,10 +235,12 @@ func (m *HostManager) applyEndpointContext(ctx context.Context, hostType model.H
 			return total, err
 		}
 		if i < attempts-1 {
+			timer := time.NewTimer(300 * time.Millisecond)
 			select {
 			case <-ctx.Done():
+				timer.Stop()
 				return total, ctx.Err()
-			case <-time.After(300 * time.Millisecond):
+			case <-timer.C:
 			}
 		}
 	}

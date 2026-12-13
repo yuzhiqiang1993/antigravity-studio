@@ -10,8 +10,6 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
-
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 // processesCommandLineInformation 是 NtQueryInformationProcess 的命令行信息类（Windows 8.1+）。
@@ -82,13 +80,8 @@ func scanWindowsProcessesNative(ctx context.Context) ([]ProcessSnapshot, error) 
 			// 决定它是主进程还是 --type 子进程。这里沿用 PowerShell 实现的保守
 			// 口径——仅对仍存活但读不到命令行的产品进程让整次扫描失败并回退，
 			// 已退出的短命进程已在上面跳过，避免频繁误回退到 PowerShell。
-			if s.CommandLine == "" {
-				probe := ProcessSnapshot{Executable: s.Executable, executablePath: s.executablePath}
-				if !isLanguageServerProcess(probe) {
-					if host, ok := ClassifyHost(probe); ok && host != model.HostTypeExtension {
-						return nil, fmt.Errorf("Windows process command line unavailable for PID %d", pid)
-					}
-				}
+			if s.CommandLine == "" && windowsMissingCommandLineFailsScan(s.Executable, s.executablePath) {
+				return nil, fmt.Errorf("Windows process command line unavailable for PID %d", pid)
 			}
 			snapshots = append(snapshots, s)
 		}
@@ -152,11 +145,6 @@ func windowsProcessExited(handle windows.Handle, cmdStatus uintptr) bool {
 		return true
 	}
 	return false
-}
-
-func windowsProcessCommandLine(handle windows.Handle) string {
-	cmdLine, _ := windowsProcessCommandLineWithStatus(handle)
-	return cmdLine
 }
 
 // windowsProcessCommandLineWithStatus 通过 NtQueryInformationProcess 读取命令行及 NTSTATUS。
