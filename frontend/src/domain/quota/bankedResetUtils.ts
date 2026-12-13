@@ -91,10 +91,27 @@ export function hasQuotaToSpareForReset(
   return candidates.every((bucket) => !bucket.isExhausted && bucket.remainingFraction >= threshold);
 }
 
+type AvailabilityIndex = Map<Record<string, string>, Map<string, string>>;
+
+/** 同一批快照只在需要忽略大小写时建立索引，保持原有的首条命中顺序。 */
+function lookupCaseInsensitive(states: Record<string, string>, lower: string, index: AvailabilityIndex) {
+  let folded = index.get(states);
+  if (!folded) {
+    folded = new Map();
+    for (const [key, value] of Object.entries(states)) {
+      const normalized = key.toLowerCase();
+      if (!folded.has(normalized)) folded.set(normalized, value);
+    }
+    index.set(states, folded);
+  }
+  return folded.get(lower);
+}
+
 /** 汇总所有账号快照中指定官方模型的最高拥堵级别；仅用于展示，不影响调度选号。 */
 export function resolveModelCongestionState(
   modelId: string,
   snapshots: AccountQuotaSnapshot[],
+  index: AvailabilityIndex = new Map(),
 ): ModelCongestionLevel | null {
   const target = modelId.trim();
   if (!target || snapshots.length === 0) return null;
@@ -106,15 +123,8 @@ export function resolveModelCongestionState(
     const availabilities = snapshot.modelAvailabilities;
     if (!availabilities) continue;
 
-    let rawState = availabilities[target];
-    if (!rawState) {
-      for (const [key, val] of Object.entries(availabilities)) {
-        if (key.toLowerCase() === targetLower) {
-          rawState = val;
-          break;
-        }
-      }
-    }
+    const exact = Object.prototype.hasOwnProperty.call(availabilities, target) && availabilities[target];
+    const rawState = exact || lookupCaseInsensitive(availabilities, targetLower, index);
     const normalized = rawState ? rawState.trim().toUpperCase() : '';
     if (normalized === 'CONGESTED') {
       return 'CONGESTED';
@@ -131,6 +141,7 @@ export function resolveModelCongestionState(
 export function resolveGroupCongestionState(
   modelIds: Array<string | null | undefined>,
   snapshots: AccountQuotaSnapshot[],
+  index: AvailabilityIndex = new Map(),
 ): ModelCongestionLevel | null {
   let hasHighTraffic = false;
   const seen = new Set<string>();
@@ -138,9 +149,15 @@ export function resolveGroupCongestionState(
     const id = rawId?.trim();
     if (!id || seen.has(id)) continue;
     seen.add(id);
-    const state = resolveModelCongestionState(id, snapshots);
+    const state = resolveModelCongestionState(id, snapshots, index);
     if (state === 'CONGESTED') return 'CONGESTED';
     if (state === 'HIGH_TRAFFIC') hasHighTraffic = true;
   }
   return hasHighTraffic ? 'HIGH_TRAFFIC' : null;
+}
+
+/** 用于同一批官方模型卡片，额度快照更新后重新创建。 */
+export function createCongestionLookup(snapshots: AccountQuotaSnapshot[]) {
+  const index: AvailabilityIndex = new Map();
+  return (modelIds: Array<string | null | undefined>) => resolveGroupCongestionState(modelIds, snapshots, index);
 }

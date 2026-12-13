@@ -12,7 +12,7 @@ import { useTranslation } from '../../../i18n';
 import { isUpstreamHealthIssue, useUpstreamHealthStore } from '../../../stores/useUpstreamHealthStore';
 import { useAccountStore } from '../../../stores/useAccountStore';
 import { indexOfficialCompressionAssignments } from '../../../domain/model/grouping';
-import { resolveGroupCongestionState } from '../../../domain/quota/bankedResetUtils';
+import { createCongestionLookup } from '../../../domain/quota/bankedResetUtils';
 import { fillTemplate } from '../../../i18n/interpolate';
 import type { OfficialCatalogAccountStatusTone } from '../../../domain/model/officialCatalogAccounts';
 import { createOfficialCardState, buildOfficialMetaInfo } from '../lib/stateFactory';
@@ -86,7 +86,21 @@ function useOfficialModelCards(props: OfficialModelsViewProps) {
 
   const { s } = useTranslation();
   const quotas = useAccountStore((st) => st.quotas);
-  const quotaSnapshots = useMemo(() => Object.values(quotas), [quotas]);
+  const availability = useMemo(() => {
+    const lookup = createCongestionLookup(Object.values(quotas));
+    return groupedModels.map((group) => lookup([
+      group.baseItem.catalogModelId,
+      group.baseItem.runtimeModelId,
+      group.baseItem.canonicalModelId,
+      group.baseItem.providerModelId,
+      ...group.variants.flatMap((v) => [
+        v.model.catalogModelId,
+        v.model.runtimeModelId,
+        v.model.canonicalModelId,
+        v.model.providerModelId,
+      ]),
+    ]));
+  }, [groupedModels, quotas]);
   const disabledIds = useMemo(() => new Set(disabledCatalogModelIds), [disabledCatalogModelIds]);
   const policyIndex = useMemo(
     () => indexOfficialCompressionAssignments(compressionPolicyAssignments),
@@ -94,28 +108,14 @@ function useOfficialModelCards(props: OfficialModelsViewProps) {
   );
   const cards = useMemo(
     () =>
-      groupedModels.map((group) => ({
+      groupedModels.map((group, index) => ({
         key: group.baseItem.catalogModelId,
         state: createOfficialCardState(
           {
             group,
             disabledCatalogModelIds: disabledIds,
             policyIndex,
-            availabilityState: resolveGroupCongestionState(
-              [
-                group.baseItem.catalogModelId,
-                group.baseItem.runtimeModelId,
-                group.baseItem.canonicalModelId,
-                group.baseItem.providerModelId,
-                ...group.variants.flatMap((v) => [
-                  v.model.catalogModelId,
-                  v.model.runtimeModelId,
-                  v.model.canonicalModelId,
-                  v.model.providerModelId,
-                ]),
-              ],
-              quotaSnapshots,
-            ),
+            availabilityState: availability[index],
             onToggle: () => onToggleGroup(group),
             onEditPolicy: () => onEditPolicy(group.baseItem.catalogModelId),
             onOpenVisionDetail: () => onOpenVisionDetail(group.baseName, group.baseItem.supportsVision),
@@ -131,7 +131,7 @@ function useOfficialModelCards(props: OfficialModelsViewProps) {
       groupedModels,
       disabledIds,
       policyIndex,
-      quotaSnapshots,
+      availability,
       modelTestStatuses,
       onToggleGroup,
       onEditPolicy,

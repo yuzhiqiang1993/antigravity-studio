@@ -110,6 +110,22 @@ test('hasQuotaToSpareForReset warns only when all covered buckets have >= 20% re
   );
 });
 
+test('拥堵状态忽略继承属性，优先精确模型 ID，大小写回退取首条', () => {
+  const snapshots = [makeSnapshot({
+    modelAvailabilities: {
+      CONSTRUCTOR: 'HIGH_TRAFFIC',
+      __PROTO__: 'CONGESTED',
+      'Model-A': 'HIGH_TRAFFIC',
+      'model-a': 'CONGESTED',
+    },
+  })];
+  assert.equal(resolveModelCongestionState('constructor', snapshots), 'HIGH_TRAFFIC');
+  assert.equal(resolveModelCongestionState('__proto__', snapshots), 'CONGESTED');
+  assert.equal(resolveModelCongestionState('toString', snapshots), null);
+  assert.equal(resolveModelCongestionState('MODEL-A', snapshots), 'HIGH_TRAFFIC');
+  assert.equal(resolveModelCongestionState('model-a', snapshots), 'CONGESTED');
+});
+
 test('resolveModelCongestionState & resolveGroupCongestionState prioritize CONGESTED over HIGH_TRAFFIC and skip error/forbidden snapshots', () => {
   const snapshots = [
     makeSnapshot({
