@@ -31,7 +31,8 @@ export const useUsageStore = create<UsageState>()((set) => ({
   customRange: null,
   selectedModels: ['all'],
   selectedSources: ['all'],
-  knownModelNames: {},
+  // 模型 ID 是原始数据，不能与 Object.prototype 的成员混用。
+  knownModelNames: Object.create(null),
   autoRefreshInterval: 60,
   lastFinishedAt: null,
 
@@ -50,15 +51,13 @@ export const useUsageStore = create<UsageState>()((set) => ({
   rememberModels: (models) =>
     set((st) => {
       if (!models || models.length === 0) return st;
-      let changed = false;
-      const next = { ...st.knownModelNames };
-      for (const m of models) {
-        if (m.id && m.display_name && next[m.id] !== m.display_name) {
-          next[m.id] = m.display_name;
-          changed = true;
-        }
+      let next = st.knownModelNames;
+      for (const { id, display_name } of models) {
+        if (!id || !display_name || next[id] === display_name) continue;
+        if (next === st.knownModelNames) next = Object.assign(Object.create(null), next);
+        next[id] = display_name;
       }
-      return changed ? { knownModelNames: next } : st;
+      return next === st.knownModelNames ? st : { knownModelNames: next };
     }),
   setAutoRefreshInterval: (autoRefreshInterval) => set({ autoRefreshInterval }),
   setLastFinishedAt: (lastFinishedAt) => set({ lastFinishedAt }),
