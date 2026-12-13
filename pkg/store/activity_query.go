@@ -94,20 +94,29 @@ func (s *ActivityStore) listRecent(limit int, completedOnly bool) ([]model.Activ
 	return results, nil
 }
 
+const recentSessionActivitySQL = `
+	FROM activity_logs
+	WHERE session_id = ?
+	  AND (
+	      is_subagent = 0
+	      OR NOT (json_valid(extra_metadata_json) AND coalesce(json_extract(extra_metadata_json, '$.parent_session_id'), '') <> '')
+	  )
+	  AND ` + hudNonAuxCompressionWhereSQL + `
+	ORDER BY timestamp DESC, rowid DESC`
+
+// LatestSessionClientSource 按会话活动顺序读取最新一条来源，空来源不回退到更早的宿主。
+func (s *ActivityStore) LatestSessionClientSource(ctx context.Context, sessionID string) (string, error) {
+	var source sql.NullString
+	err := s.db.QueryRowContext(ctx, "SELECT client_source "+recentSessionActivitySQL+" LIMIT 1", sessionID).Scan(&source)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return source.String, err
+}
+
 // ListRecentSessionActivity 获取会话最近 30 条活动，排除辅助任务和带父会话关联的子代理请求。
 func (s *ActivityStore) ListRecentSessionActivity(ctx context.Context, sessionID string) ([]model.ActivityLog, error) {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT `+fullActivityLogColumns+`
-		FROM activity_logs
-		WHERE session_id = ?
-		  AND (
-		      is_subagent = 0
-		      OR NOT (json_valid(extra_metadata_json) AND coalesce(json_extract(extra_metadata_json, '$.parent_session_id'), '') <> '')
-		  )
-		  AND lower(coalesce(compression_state, '')) NOT IN (`+activityAuxiliaryCompressionStatesSQL+`)
-		ORDER BY timestamp DESC, rowid DESC
-		LIMIT 30
-	`, sessionID)
+	rows, err := s.db.QueryContext(ctx, "SELECT "+fullActivityLogColumns+recentSessionActivitySQL+" LIMIT 30", sessionID)
 	if err != nil {
 		return nil, err
 	}
