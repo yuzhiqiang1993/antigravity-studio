@@ -15,6 +15,7 @@ import { FLOW_PHASE_LABELS, resolveLiveSessionActionLabel } from '../../utils/ac
 import {
   activityCompressionMetrics,
   activityCost,
+  formatDispatchAccountTooltip,
   activityThroughputTps,
   activityTimeParts,
   isActivitySpeedEstimated,
@@ -148,19 +149,15 @@ function resolveTickerRoute({ dispatch, rawLog, en, labels, isPrivacyMode = fals
   const hasDifferentHost = Boolean(
     dispatch.official && dispatch.hostAccount && dispatch.account && dispatch.hostAccount !== dispatch.account,
   );
-  const accountTooltip = hasDifferentHost
-    ? [
-        en ? '【Relayed Dispatch】' : '【代跑调度】',
-        hostDisplay && `${en ? 'Host Account' : '宿主账号'}: ${hostDisplay}`,
-        `${en ? 'Serving Account' : '承接账号'}: ${accountDisplay}`,
-        dispatch.strategyLabel && `${en ? 'Strategy' : '调度策略'}: ${dispatch.strategyLabel}`,
-        dispatch.reason && `${en ? 'Reason' : '选号原因'}: ${dispatch.reason}`,
-      ].filter(Boolean).join('\n')
-    : [
-        `${en ? 'Serving Account' : '承接账号'}: ${accountDisplay}`,
-        dispatch.strategyLabel && `${en ? 'Strategy' : '调度策略'}: ${dispatch.strategyLabel}`,
-        dispatch.reason && dispatch.reason !== dispatch.strategyLabel && `${en ? 'Reason' : '选号原因'}: ${dispatch.reason}`,
-      ].filter(Boolean).join('\n');
+  const accountTooltip = formatDispatchAccountTooltip({
+    en,
+    relayed: hasDifferentHost,
+    hostAccount: hostDisplay,
+    servingAccount: accountDisplay,
+    showServing: true,
+    strategyLabel: dispatch.strategyLabel,
+    reason: dispatch.reason,
+  });
 
   const conciseReason = extractConciseDispatchReason(dispatch.reason, dispatch.isPending, dispatch.statusTone);
   return {
