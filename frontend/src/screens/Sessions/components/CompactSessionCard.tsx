@@ -3,7 +3,6 @@ import { StudioCheckbox } from '../../../components/ui/StudioCheckbox';
 import type { TranslationContext } from '../../../i18n';
 import type { ModelContextProfile } from '../../../domain/model/contextWindow';
 import type { SessionSummary } from '../../../domain/session/types';
-import { useReducedMotion } from '../../../hooks/useReducedMotion';
 import { SessionIdentity, SessionTitle } from './SessionCardIdentity';
 import { SessionCardTelemetry } from './SessionCardTelemetry';
 import { SessionCardActions } from './SessionCardActions';
@@ -19,7 +18,7 @@ export interface CompactSessionCardProps {
   isSelectionMode?: boolean;
   isSelected?: boolean;
   isGroupedChild?: boolean;
-  onCardClick?: () => void;
+  reducedMotion: boolean;
   onToggleSelect: (session: SessionSummary) => void;
   onRename: (session: SessionSummary) => void;
   onMove: (session: SessionSummary) => void;
@@ -45,7 +44,7 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
   isSelectionMode = false,
   isSelected = false,
   isGroupedChild = false,
-  onCardClick,
+  reducedMotion,
   onToggleSelect,
   onRename,
   onMove,
@@ -54,7 +53,7 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
   onTogglePin,
   showWorkspaceBadge = true,
 }) => {
-  const cardRef = useSessionRowFlash(session);
+  const cardRef = useSessionRowFlash(session, reducedMotion);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [subagentsExpanded, setSubagentsExpanded] = useState(false);
   const hasSubagents = Math.max(session.subagentCount ?? 0, session.activeSubagentCount ?? 0) > 0;
@@ -65,20 +64,20 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
       ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_5%,var(--md-sys-color-surface))] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_9%,var(--md-sys-color-surface))]'
       : session.isAbnormal
         ? 'bg-[color-mix(in_srgb,var(--studio-status-warning-container)_14%,var(--md-sys-color-surface))] hover:bg-[color-mix(in_srgb,var(--studio-status-warning-container)_26%,var(--md-sys-color-surface))]'
-        : isSelectionMode || onCardClick
+        : isSelectionMode
           ? 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_38%,var(--md-sys-color-surface))]'
           : 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_22%,var(--md-sys-color-surface))]';
 
   return (
     <div ref={cardRef} className="flex flex-col">
       <div
-        onClick={isSelectionMode ? () => onToggleSelect(session) : onCardClick}
+        onClick={isSelectionMode ? () => onToggleSelect(session) : undefined}
         onMouseLeave={() => {
           if (actionsOpen) setActionsOpen(false);
         }}
         className={`group relative flex items-center gap-3 py-2.5 select-none transition-colors duration-150 ${
           isGroupedChild ? 'pl-10 pr-4' : 'px-4'
-        } ${isSelectionMode || onCardClick ? 'cursor-pointer' : ''} ${rowSurfaceClass}`}
+        } ${isSelectionMode ? 'cursor-pointer' : ''} ${rowSurfaceClass}`}
       >
         {/* 批量模式复选框 */}
         {isSelectionMode && (
@@ -153,9 +152,7 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
  */
 export const CompactSessionCard = React.memo(CompactSessionCardInner);
 
-function useSessionRowFlash(session: SessionSummary) {
-  const reducedMotion = useReducedMotion();
-
+function useSessionRowFlash(session: SessionSummary, reducedMotion: boolean) {
   // 数据更新时给条目一次轻微高亮，让刷新带来的变化可见但不过分
   const cardRef = useRef<HTMLDivElement | null>(null);
   const previousUpdatedAt = useRef(session.updatedAtEpochMillis);
