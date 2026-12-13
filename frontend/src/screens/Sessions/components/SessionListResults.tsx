@@ -159,15 +159,15 @@ function SessionEmptyState({
           : sourceDetectionIncomplete && state.sessions.length === 0
           ? t('sessionsSourceIncompleteEmpty')
           : state.currentFilter.query || state.activeSourceTab || state.currentFilter.selectedWorkspace
-          ? t('sessionsNoMatchingSessions') || '未找到匹配的会话记录'
-          : t('sessionsNoSessions') || '暂无会话历史'}
+          ? t('sessionsNoMatchingSessions')
+          : t('sessionsNoSessions')}
       </div>
       <p className="max-w-md text-xs text-[var(--studio-text-muted)]">
         {sessionsError && state.sessions.length === 0
           ? sessionsError
           : sourceDetectionIncomplete && state.sessions.length === 0
           ? t('sessionsSourceIncompleteNotice')
-          : t('sessionsSearchNoResultsDesc') || '请尝试更换关键词，或重置筛选条件重新检索'}
+          : t('sessionsSearchNoResultsDesc')}
       </p>
     </div>
   );
