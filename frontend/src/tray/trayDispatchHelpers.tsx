@@ -1,6 +1,11 @@
 import React from 'react';
 import { representativeQuotaWindows } from '../domain/quota/quotaBuckets';
-import { normalizedDisplayGroups, quotaColorVar, type PoolWindowQuota } from '../domain/quota/types';
+import {
+  formatPoolCapacityPercent,
+  normalizedDisplayGroups,
+  quotaColorVar,
+  type PoolWindowQuota,
+} from '../domain/quota/types';
 import type {
   AccountInfo,
   AccountQuotaSnapshot,
@@ -97,18 +102,11 @@ export function buildAccountQuotaDisplay(
   };
 }
 
-export function formatCompactPoolPercent(rawPercent: number): string {
-  if (!Number.isFinite(rawPercent) || rawPercent <= 0) return '0%';
-  const clamped = Math.min(100, rawPercent);
-  const rounded = Math.round(clamped);
-  return `${rounded === 0 ? 1 : rounded}%`;
-}
-
 export const PoolWindowValue: React.FC<{
   label: string;
   quota: PoolWindowQuota | null;
 }> = ({ label, quota }) => {
-  const pct = quota?.overallPercentage ?? 0;
+  const ratioPct = quota?.overallPercentage ?? 0;
   return (
     <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
       <span className="text-[11px] font-medium text-[var(--studio-text-secondary)]">
@@ -117,10 +115,10 @@ export const PoolWindowValue: React.FC<{
       <span
         className="font-mono text-[11.5px] font-bold tabular-nums"
         style={{
-          color: quota != null ? quotaColorVar(pct) : 'var(--studio-text-muted)',
+          color: quota != null ? quotaColorVar(ratioPct) : 'var(--studio-text-muted)',
         }}
       >
-        {quota != null ? formatCompactPoolPercent(pct) : '--'}
+        {quota != null ? `${formatPoolCapacityPercent(quota)}%` : '--'}
       </span>
     </span>
   );

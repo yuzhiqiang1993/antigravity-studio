@@ -143,7 +143,13 @@ export function resolveUltraTier(
   return { tier: '5x', multiplier: 5, source: 'default' };
 }
 
-/** 计算账号在号池额度聚合中的容量倍率（Pro 等常规账号为 1，Ultra 按 5x / 20x 折算）。 */
+/**
+ * 计算账号在号池额度聚合中的容量倍率（以 Pro = 1× 为基准）：
+ * - Free：0.25× Pro（Pro 为 Free 的 4 倍，且 Free 仅周重置）；
+ * - Pro / Enterprise：1× Pro；
+ * - Ultra 5×（$99）：5× Pro；
+ * - Ultra 20×（$199）：20× Pro。
+ */
 export function resolveAccountQuotaWeight(
   snapshot?: TierEvidence | null,
   fallbackTier?: string | null,
@@ -162,6 +168,9 @@ export function resolveAccountQuotaWeight(
           : 'FREE');
   if (effectiveTier === 'ULTRA') {
     return resolveUltraTier(snapshot, manualUltraTier).multiplier;
+  }
+  if (effectiveTier === 'FREE') {
+    return 0.25;
   }
   return 1;
 }

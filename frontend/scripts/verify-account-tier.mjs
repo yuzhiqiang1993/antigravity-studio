@@ -202,7 +202,7 @@ test('ultra tier inference prefers manual mark, then paidTierId, then defaults t
   assert.equal(resolveAccountQuotaWeight({ paidTierId: 'g1-ultra-lite-tier' }, 'ULTRA'), 5);
   assert.equal(resolveAccountQuotaWeight({ paidTierId: 'g1-ultra-tier' }, 'ULTRA'), 20);
   assert.equal(resolveAccountQuotaWeight({ paidTierId: 'g1-pro-tier' }, 'PRO', '20x'), 1);
-  assert.equal(resolveAccountQuotaWeight({ paidTierId: 'free-tier' }, 'FREE', '5x'), 1);
+  assert.equal(resolveAccountQuotaWeight({ paidTierId: 'free-tier' }, 'FREE', '5x'), 0.25);
 
   const ordered = sortAccountsByTier(
     [
