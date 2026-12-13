@@ -4,7 +4,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
 // 官方透传原地重试与退避策略常量
@@ -41,15 +42,8 @@ func ParseRetryAfterMs(h http.Header) (int64, bool) {
 		}
 	}
 
-	if raw := strings.TrimSpace(h.Get("Retry-After")); raw != "" {
-		if secs, err := strconv.ParseInt(raw, 10, 64); err == nil && secs > 0 {
-			return secs * 1000, true
-		}
-		if ts, err := http.ParseTime(raw); err == nil {
-			if diff := time.Until(ts).Milliseconds(); diff > 0 {
-				return diff, true
-			}
-		}
+	if d, ok := network.ParseRetryAfterHeader(h.Get("Retry-After")); ok {
+		return d.Milliseconds(), true
 	}
 
 	for _, key := range []string{"x-ratelimit-reset-requests", "x-ratelimit-reset-tokens", "x-ratelimit-reset"} {

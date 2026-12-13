@@ -27,7 +27,7 @@ func isStudioAuxiliaryHeader(r *http.Request) (string, bool) {
 	if r == nil {
 		return "", false
 	}
-	switch p := strings.TrimSpace(r.Header.Get("X-Studio-Request-Purpose")); p {
+	switch p := strings.TrimSpace(r.Header.Get(model.HeaderStudioRequestPurpose)); p {
 	case string(requestctx.CompressionStatePromptOptimize), string(requestctx.CompressionStateTitleGeneration):
 		return p, true
 	default:

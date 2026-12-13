@@ -37,6 +37,13 @@ type officialErrorPayload struct {
 	} `json:"error"`
 }
 
+var bodyRetryUnitReplacer = strings.NewReplacer(
+	"milliseconds", "ms", "millisecond", "ms",
+	"hours", "h", "hour", "h", "hrs", "h", "hr", "h",
+	"minutes", "m", "minute", "m", "mins", "m", "min", "m",
+	"seconds", "s", "second", "s", "secs", "s", "sec", "s",
+)
+
 var (
 	contextOverflowPatterns = []*regexp.Regexp{
 		regexp.MustCompile(`input\s+token\s+count(?:\s*\(\s*[\d,]+\s*\))?\s+exceed\w*`),
@@ -352,13 +359,7 @@ func extractBodyRetryAfterMs(message string) int64 {
 		return 0
 	}
 	normalized := strings.ToLower(strings.ReplaceAll(m[1], " ", ""))
-	replacer := strings.NewReplacer(
-		"milliseconds", "ms", "millisecond", "ms",
-		"hours", "h", "hour", "h", "hrs", "h", "hr", "h",
-		"minutes", "m", "minute", "m", "mins", "m", "min", "m",
-		"seconds", "s", "second", "s", "secs", "s", "sec", "s",
-	)
-	if d, err := time.ParseDuration(replacer.Replace(normalized)); err == nil && d > 0 {
+	if d, err := time.ParseDuration(bodyRetryUnitReplacer.Replace(normalized)); err == nil && d > 0 {
 		return d.Milliseconds()
 	}
 	return 0

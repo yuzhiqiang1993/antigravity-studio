@@ -112,6 +112,29 @@ func (c *geminiThoughtSignatureCache) RecordIssued(scopeKey string, signatures [
 	}
 }
 
+func (c *geminiThoughtSignatureCache) markSanitizeAllLocked(sessionID, scopeKey string) {
+	if c.sanitizeAll == nil {
+		c.sanitizeAll = make(map[string]bool)
+	}
+	if len(c.sanitizeAll) >= maxTrackedSessionScopes*2 {
+		c.sanitizeAll = make(map[string]bool)
+	}
+	c.sanitizeAll[sessionID+"\x00"+scopeKey] = true
+}
+
+func (c *geminiThoughtSignatureCache) setSessionScopeLocked(sessionID, scopeKey string) {
+	if c.sessionScope == nil {
+		c.sessionScope = make(map[string]string)
+	}
+	if _, exists := c.sessionScope[sessionID]; !exists && len(c.sessionScope) >= maxTrackedSessionScopes {
+		for k := range c.sessionScope {
+			delete(c.sessionScope, k)
+			break
+		}
+	}
+	c.sessionScope[sessionID] = scopeKey
+}
+
 // PrepareRequest 在请求发往 Gemini / Vertex AI / Cloud Code 上游前检查会话是否发生跨模型/跨通道切换，
 // 并按需清洗已被目标端拒绝或来自异源的历史 thoughtSignature，同时保留当前目标自己签发的思考签名。
 func (c *geminiThoughtSignatureCache) PrepareRequest(sessionID, scopeKey string, body []byte) ([]byte, int) {
@@ -121,26 +144,11 @@ func (c *geminiThoughtSignatureCache) PrepareRequest(sessionID, scopeKey string,
 
 	c.mu.Lock()
 	if sessionID != "" && len(sessionID) <= 512 {
-		if c.sessionScope == nil {
-			c.sessionScope = make(map[string]string)
-		}
 		prevScope := c.sessionScope[sessionID]
 		if prevScope != "" && prevScope != scopeKey {
-			if c.sanitizeAll == nil {
-				c.sanitizeAll = make(map[string]bool)
-			}
-			if len(c.sanitizeAll) >= maxTrackedSessionScopes*2 {
-				c.sanitizeAll = make(map[string]bool)
-			}
-			c.sanitizeAll[sessionID+"\x00"+scopeKey] = true
+			c.markSanitizeAllLocked(sessionID, scopeKey)
 		}
-		if _, exists := c.sessionScope[sessionID]; !exists && len(c.sessionScope) >= maxTrackedSessionScopes {
-			for k := range c.sessionScope {
-				delete(c.sessionScope, k)
-				break
-			}
-		}
-		c.sessionScope[sessionID] = scopeKey
+		c.setSessionScopeLocked(sessionID, scopeKey)
 	}
 	forceUnowned := sessionID != "" && c.sanitizeAll != nil && c.sanitizeAll[sessionID+"\x00"+scopeKey]
 	hasRejected := c.rejected != nil && len(c.rejected[scopeKey]) > 0
@@ -162,14 +170,8 @@ func (c *geminiThoughtSignatureCache) SanitizeOnError(sessionID, scopeKey string
 	}
 	c.mu.Lock()
 	if sessionID != "" && len(sessionID) <= 512 {
-		if c.sanitizeAll == nil {
-			c.sanitizeAll = make(map[string]bool)
-		}
-		c.sanitizeAll[sessionID+"\x00"+scopeKey] = true
-		if c.sessionScope == nil {
-			c.sessionScope = make(map[string]string)
-		}
-		c.sessionScope[sessionID] = scopeKey
+		c.markSanitizeAllLocked(sessionID, scopeKey)
+		c.setSessionScopeLocked(sessionID, scopeKey)
 	}
 	c.mu.Unlock()
 
