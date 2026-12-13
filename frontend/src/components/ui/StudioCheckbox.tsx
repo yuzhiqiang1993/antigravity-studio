@@ -13,6 +13,7 @@ export interface StudioCheckboxProps {
   className?: string;
   label?: React.ReactNode;
   id?: string;
+  'aria-label'?: string;
 }
 
 export const StudioCheckbox: React.FC<StudioCheckboxProps> = ({
@@ -25,6 +26,7 @@ export const StudioCheckbox: React.FC<StudioCheckboxProps> = ({
   className,
   label,
   id,
+  'aria-label': ariaLabel,
 }) => {
   const isEnabled = enabled && !disabled;
   const radius = Math.max(4, Math.round(size * 0.25));
@@ -43,6 +45,7 @@ export const StudioCheckbox: React.FC<StudioCheckboxProps> = ({
       type="button"
       role="checkbox"
       aria-checked={checked}
+      aria-label={ariaLabel}
       disabled={!isEnabled}
       onClick={toggle}
       className={twMerge(

@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { Folder, ChevronDown, Inbox } from 'lucide-react';
 import { StudioCheckbox } from '../../../components/ui/StudioCheckbox';
-import { useTranslation } from '../../../i18n';
+import { useTranslation, type TranslationContext } from '../../../i18n';
 import { useInFlightSessionStore } from '../../../stores/useInFlightSessionStore';
 import { resolveLiveSessionActionLabel } from '../../../utils/actionLabels.ts';
 import { formatBytes } from '../../../utils/format';
@@ -58,6 +58,7 @@ const SessionListSkeleton: React.FC = () => (
 
 interface SessionGroupHeadingProps {
   group: SessionGroup;
+  t: TranslationContext['t'];
   isGroupAllSelected: boolean;
   onToggleGroupExpanded: (groupKey: string) => void;
   isSelectionMode: boolean;
@@ -66,6 +67,7 @@ interface SessionGroupHeadingProps {
 
 const SessionGroupHeading = React.memo(function SessionGroupHeading({
   group,
+  t,
   isGroupAllSelected,
   onToggleGroupExpanded,
   isSelectionMode,
@@ -89,7 +91,7 @@ const SessionGroupHeading = React.memo(function SessionGroupHeading({
             e.stopPropagation();
             onToggleGroupExpanded(group.groupKey);
           }}
-          aria-label={group.isExpanded ? '折叠分组' : '展开分组'}
+          aria-label={t(group.isExpanded ? 'sessionsGroupCollapse' : 'sessionsGroupExpand')}
           className="rounded p-0.5 text-[var(--studio-icon-muted)] hover:text-[var(--studio-text-primary)] cursor-pointer"
         >
           <ChevronDown
@@ -104,7 +106,7 @@ const SessionGroupHeading = React.memo(function SessionGroupHeading({
               checked={isGroupAllSelected}
               onChange={() => onToggleSelectGroup(group.groupKey)}
               size={16}
-              aria-label={`Select group ${group.label}`}
+              aria-label={t('sessionsSelectGroup', { group: group.label })}
             />
           </div>
         )}
@@ -173,9 +175,7 @@ function SessionEmptyState({
   );
 }
 
-function useActiveSessionMap() {
-  const { language } = useTranslation();
-  const en = language === 'en-US';
+function useActiveSessionMap(en: boolean) {
   // 只订阅序列化后的 sid->label 签名：无关心跳（tokens/bytes/耗时）变化时字符串全等，Zustand 不触发重渲染
   const signature = useInFlightSessionStore((st) => {
     const parts: string[] = [];
@@ -246,7 +246,8 @@ export function SessionListResults({
   onToggleSelectGroup,
   renderSession,
 }: SessionListResultsProps) {
-  const activeSessionMap = useActiveSessionMap();
+  const { t, language } = useTranslation();
+  const activeSessionMap = useActiveSessionMap(language === 'en-US');
 
   return (
     <div className="relative flex-1 overflow-hidden">
@@ -284,6 +285,7 @@ export function SessionListResults({
                   {/* 分组头部 */}
                   <SessionGroupHeading
                     group={group}
+                    t={t}
                     isGroupAllSelected={isGroupAllSelected}
                     onToggleGroupExpanded={onToggleGroupExpanded}
                     isSelectionMode={isSelectionMode}
