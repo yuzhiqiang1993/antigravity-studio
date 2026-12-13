@@ -13,6 +13,7 @@ import {
 } from '../src/components/activity/ActivityStreamRow.tsx';
 import { ZH_ACTIVITY } from '../src/i18n/locales/zh-CN/activity.ts';
 import { EN_ACTIVITY } from '../src/i18n/locales/en-US/activity.ts';
+import { EN_DICT, ZH_DICT } from '../src/i18n/lookup.ts';
 import { ActivityDetailDialog } from '../src/components/activity/ActivityDetailDialog.tsx';
 import * as studioTooltip from '../src/components/ui/StudioTooltip.tsx';
 import * as dialogScaffold from '../src/components/ui/StudioDialogScaffold.tsx';
@@ -153,20 +154,14 @@ test('unknown metrics stay absent, known zero stays visible', () => {
 });
 
 test('activity timing keeps missing, bounded and exact delivery boundaries', () => {
-  const label = (key, fallback) => ({
-    activityTimingWait: '首批内容前',
-    activityTimingDelivery: '内容交付',
-    activityTimingFinish: '收尾',
-    activityTimingEndToEnd: '端到端',
-  })[key] || fallback;
   const names = (segments) => segments.map((item) => [item.label, item.ms]);
-  assert.deepEqual(names(buildActivityTimingSegments(0, 10, 10, false, label)), []);
-  assert.deepEqual(names(buildActivityTimingSegments(100, null, 40, false, label)), [['端到端', 100]]);
-  assert.deepEqual(names(buildActivityTimingSegments(100, 0, 40, false, label)), [['端到端', 100]]);
-  assert.deepEqual(names(buildActivityTimingSegments(100, 100, 40, false, label)), [['端到端', 100]]);
-  assert.deepEqual(names(buildActivityTimingSegments(100, 30, 70, false, label)), [['首批内容前', 30], ['内容交付', 70]]);
-  assert.deepEqual(names(buildActivityTimingSegments(100, 30, 80, false, label)), [['首批内容前', 30], ['内容交付', 70]]);
-  assert.deepEqual(names(buildActivityTimingSegments(100, 20, 50, true, label)), [['首批内容前', 20], ['内容交付', 50], ['收尾', 30]]);
+  assert.deepEqual(names(buildActivityTimingSegments(0, 10, 10, ZH_DICT)), []);
+  assert.deepEqual(names(buildActivityTimingSegments(100, null, 40, ZH_DICT)), [['端到端', 100]]);
+  assert.deepEqual(names(buildActivityTimingSegments(100, 0, 40, ZH_DICT)), [['端到端', 100]]);
+  assert.deepEqual(names(buildActivityTimingSegments(100, 100, 40, ZH_DICT)), [['端到端', 100]]);
+  assert.deepEqual(names(buildActivityTimingSegments(100, 30, 70, ZH_DICT)), [['首批内容前', 30], ['内容交付', 70]]);
+  assert.deepEqual(names(buildActivityTimingSegments(100, 30, 80, ZH_DICT)), [['首批内容前', 30], ['内容交付', 70]]);
+  assert.deepEqual(names(buildActivityTimingSegments(100, 20, 50, EN_DICT)), [['Before first content', 20], ['Content delivery', 50], ['Completion', 30]]);
 });
 
 test('clock and duration formatting keep CMP list boundaries', () => {
@@ -221,14 +216,14 @@ test('prompt optimization uses the same purpose, badge and session for official 
       assert.match(row.tokenTooltip, en ? /Total: —/ : /总计: —/);
       assert.equal(buildCompressionFilterLabels(en).prompt_optimize, expected);
       assert.match(activityPurposeSummary(request, en), en ? /Prompt optimization/ : /提示词优化/);
-      const purpose = resolveActivityPurposeMeta(request, '', en, (key, fallback) => dict[key] || fallback);
+      const purpose = resolveActivityPurposeMeta(request, '', en, en ? EN_DICT : ZH_DICT);
       assert.equal(purpose.showPurposeSection, true);
       assert.equal(purpose.compressionText, dict.activityContextPromptOptimizeDesc);
       assert.equal(purpose.sessionTitle, '');
       const titled = { ...request, session_title: '  当前会话  ' };
-      assert.equal(resolveActivityPurposeMeta(titled, '父会话', en, (key, fallback) => dict[key] || fallback).sessionTitle, '当前会话');
+      assert.equal(resolveActivityPurposeMeta(titled, '父会话', en, en ? EN_DICT : ZH_DICT).sessionTitle, '当前会话');
       const inherited = { ...request, session_title: ' ', extra_metadata_json: JSON.stringify({ parent_session_id: 'parent' }) };
-      assert.equal(resolveActivityPurposeMeta(inherited, ' 父会话 ', en, (key, fallback) => dict[key] || fallback).sessionTitle, '父会话');
+      assert.equal(resolveActivityPurposeMeta(inherited, ' 父会话 ', en, en ? EN_DICT : ZH_DICT).sessionTitle, '父会话');
       assert.equal(resolveActivityTokenMetrics(request, null, null, en).displayTotalTokens, null);
       assert.equal(buildStreamRowFromActivityLog({
         ...rowParams, log: { ...request, status_code: 0 },
@@ -1754,7 +1749,7 @@ test('sanitized activity diagnostics strips secrets and preserves safe protocol/
   assert.equal(parsed.byok_diagnostics.prefix.tool_declarations_changed, false);
 
   assert.equal(calculateActivityCacheHitRate(dirtyLog), 80);
-  const diag = resolveByokDiagnostics(JSON.parse(dirtyLog.extra_metadata_json).byok_diagnostics, (k, fb) => ZH_ACTIVITY[k] || fb);
+  const diag = resolveByokDiagnostics(JSON.parse(dirtyLog.extra_metadata_json).byok_diagnostics, ZH_DICT);
   assert.ok(diag?.prefix.includes('工具权限变化') && !diag.prefix.includes('工具声明或权限变化'));
 });
 

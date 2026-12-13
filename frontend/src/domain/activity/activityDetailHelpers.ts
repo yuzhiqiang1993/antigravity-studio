@@ -1,4 +1,4 @@
-import type { I18nKey } from '../../i18n/types';
+import type { I18nDictionary, I18nKey } from '../../i18n/types';
 import type { ActivityLog, ActivityPayload } from '../../types';
 import type { ModelContextConfigSlice } from '../model/contextWindow';
 import type { OfficialCatalogSnapshot } from '../../types/ipc';
@@ -15,9 +15,9 @@ import {
   activityTotalTokens,
 } from './activityRow';
 import { parseActivityExtraMetadata } from './activityMetadata.ts';
-import { resolveActivityPurposeMeta, type ActivityLabelLookup } from './activityPurposeMeta.ts';
+import { resolveActivityPurposeMeta } from './activityPurposeMeta.ts';
 
-export { parseActivityExtraMetadata, resolveActivityPurposeMeta, type ActivityLabelLookup };
+export { parseActivityExtraMetadata, resolveActivityPurposeMeta };
 
 /** 超长报文渲染保护阈值。 */
 export const MAX_SAFE_RENDER_CHARS = 24_000;
@@ -128,8 +128,7 @@ export interface ActivityStatusMeta {
 /** 计算详情弹窗顶部状态徽章与错误卡语义展示元数据。 */
 export function resolveActivityStatusMeta(
   log: ActivityLog,
-  label: ActivityLabelLookup,
-  statusFailedLabel: string,
+  s: I18nDictionary,
 ): ActivityStatusMeta {
   const statusCode = log.status_code ?? 0;
   const hasError = Boolean(log.error_message || log.error_source) || statusCode >= 400;
@@ -146,15 +145,15 @@ export function resolveActivityStatusMeta(
           ? 'success'
           : 'warning';
   const statusText = isPending
-    ? label('activityPending', '请求中')
+    ? s.activityPending
     : isCancelled
-      ? label('activityRequestCancelled', '请求已取消')
+      ? s.activityRequestCancelled
       : isBodyError
-        ? `${statusFailedLabel}${statusCode > 0 ? ` (${statusCode})` : ''}`
+        ? `${s.activityStatusFailed}${statusCode > 0 ? ` (${statusCode})` : ''}`
         : String(statusCode);
   const errorMessage =
     log.error_message ||
-    (statusCode >= 400 ? `${label('activityDetailStatusPrefix', '上游返回状态码')} ${statusCode}` : '');
+    (statusCode >= 400 ? `${s.activityDetailStatusPrefix} ${statusCode}` : '');
   const errorTone = isCancelled
     ? TEXT_SECONDARY
     : 'var(--studio-text-error)';
@@ -176,13 +175,13 @@ export function resolveActivityStatusMeta(
   };
 }
 
-const retryLabels = new Map([
+const retryLabels = new Map<string, I18nKey>([
   ['historical_media', 'activityRetryMedia'],
   ['thought_signature', 'activityRetrySignature'],
   ['unsupported_parameters', 'activityRetryParameters'],
   ['tool_correction', 'activityRetryTool'],
 ]);
-const resetLabels = new Map([
+const resetLabels = new Map<string, I18nKey>([
   ['rewind', 'activityPrefixRewind'],
   ['history_reset', 'activityPrefixReset'],
   ['system_shift', 'activityPrefixSystemReset'],
@@ -191,12 +190,12 @@ const resetLabels = new Map([
 ]);
 
 /** 只展示已知的原因和计数，不渲染日志中的自由文本。 */
-export function resolveByokDiagnostics(raw: unknown, label: ActivityLabelLookup) {
+export function resolveByokDiagnostics(raw: unknown, s: I18nDictionary) {
   if (!raw || typeof raw !== 'object') return null;
   const d = raw as Record<string, unknown>;
   const count = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
   if (!count(d.post_attempts) || !d.post_attempts || !count(d.generations) || !count(d.usage_reports)) return null;
-  const attempts = label('activityByokCounts', '发送 $posts 次 · 生成 $rounds 轮 · 用量回报 $reports 次')
+  const attempts = s.activityByokCounts
     .replace('$posts', String(d.post_attempts))
     .replace('$rounds', String(d.generations))
     .replace('$reports', String(d.usage_reports));
@@ -204,31 +203,31 @@ export function resolveByokDiagnostics(raw: unknown, label: ActivityLabelLookup)
   if (Array.isArray(d.retry_reasons)) {
     for (const reason of d.retry_reasons) {
       const key = retryLabels.get(reason);
-      if (key) reasons.push(label(key, ''));
+      if (key) reasons.push(s[key]);
     }
   }
   const changes: string[] = [];
   if (d.prefix && typeof d.prefix === 'object') {
     const p = d.prefix as Record<string, unknown>;
-    if (p.first === true) changes.push(label('activityPrefixFirst', '暂无上一轮记录'));
-    if (p.mode_changed === true) changes.push(label('activityPrefixMode', '模式切换'));
-    if (p.system_changed === true) changes.push(label('activityPrefixSystem', '系统指令变化'));
+    if (p.first === true) changes.push(s.activityPrefixFirst);
+    if (p.mode_changed === true) changes.push(s.activityPrefixMode);
+    if (p.system_changed === true) changes.push(s.activityPrefixSystem);
     const declChanged = p.tool_declarations_changed === true;
     const permChanged = p.tool_permissions_changed === true;
     if (declChanged && permChanged) {
-      changes.push(label('activityPrefixTools', '工具声明或权限变化'));
+      changes.push(s.activityPrefixTools);
     } else if (declChanged) {
-      changes.push(label('activityPrefixToolDecls', '工具声明变化'));
+      changes.push(s.activityPrefixToolDecls);
     } else if (permChanged) {
-      changes.push(label('activityPrefixToolPerms', '工具权限变化'));
+      changes.push(s.activityPrefixToolPerms);
     } else if (p.tools_changed === true) {
-      changes.push(label('activityPrefixTools', '工具声明或权限变化'));
+      changes.push(s.activityPrefixTools);
     }
-    if (p.shortened === true) changes.push(label('activityPrefixShorter', '历史缩短'));
+    if (p.shortened === true) changes.push(s.activityPrefixShorter);
     const reset = typeof p.reset_reason === 'string' && resetLabels.get(p.reset_reason);
-    if (reset) changes.push(label(reset, ''));
+    if (reset) changes.push(s[reset]);
     if (count(p.matched) && count(p.compared) && p.compared > 0 && p.matched <= p.compared) {
-      changes.push(label('activityPrefixMatch', '历史前缀匹配 $matched/$compared 条')
+      changes.push(s.activityPrefixMatch
         .replace('$matched', String(p.matched)).replace('$compared', String(p.compared)));
     }
   }
@@ -343,10 +342,10 @@ const SPEED_REASON_KEYS = new Map<string, I18nKey>([
 
 export function resolveSpeedReasonText(
   reason: string | null | undefined,
-  label: ActivityLabelLookup,
+  s: I18nDictionary,
 ): string {
   if (!reason) return '';
-  return label(SPEED_REASON_KEYS.get(reason) ?? 'activitySpeedReasonUnknown', reason);
+  return s[SPEED_REASON_KEYS.get(reason) ?? 'activitySpeedReasonUnknown'] || reason;
 }
 
 export interface ActivityTimingSegment {
@@ -368,13 +367,12 @@ export function buildActivityTimingSegments(
   durationMs: number,
   firstTokenMs: number | null,
   generationMs: number | null,
-  en: boolean,
-  label: ActivityLabelLookup,
+  s: I18nDictionary,
 ): ActivityTimingSegment[] {
   if (durationMs <= 0) return [];
 
-  const wait = label('activityTimingWait', '首批内容前');
-  const delivery = label('activityTimingDelivery', '内容交付');
+  const wait = s.activityTimingWait;
+  const delivery = s.activityTimingDelivery;
   const hasWait = firstTokenMs != null && firstTokenMs > 0 && firstTokenMs < durationMs;
   const hasDelivery = generationMs != null && generationMs > 0 && hasWait &&
     firstTokenMs + generationMs <= durationMs;
@@ -383,7 +381,7 @@ export function buildActivityTimingSegments(
     return [
       timingSegment(wait, firstTokenMs, TIMING_WAIT),
       timingSegment(delivery, generationMs, TIMING_DELIVERY),
-      ...(rest > 0 ? [timingSegment(label('activityTimingFinish', '收尾'), rest, TIMING_FINISH)] : []),
+      ...(rest > 0 ? [timingSegment(s.activityTimingFinish, rest, TIMING_FINISH)] : []),
     ];
   }
   if (hasWait) {
@@ -392,7 +390,7 @@ export function buildActivityTimingSegments(
       timingSegment(delivery, durationMs - firstTokenMs, TIMING_DELIVERY),
     ];
   }
-  return [timingSegment(label('activityTimingEndToEnd', en ? 'End to end' : '端到端'), durationMs, TIMING_WAIT)];
+  return [timingSegment(s.activityTimingEndToEnd, durationMs, TIMING_WAIT)];
 }
 
 /** 解析路由状态、出口账号、模型名称及选号决策原因。 */

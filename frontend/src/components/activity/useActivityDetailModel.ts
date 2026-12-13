@@ -35,11 +35,9 @@ export function useActivityDetailModel(log: ActivityLog | null) {
     return state.sessions.find((item) => item.id === sessionLookupId)?.title?.trim() ?? '';
   });
   const en = language === 'en-US';
-  const dict: Record<string, string> = s;
-  const label = (key: string, fallback: string) => dict[key] || fallback;
   const detailVm = useMemo(() => {
     if (!log) return null;
-    const statusMeta = resolveActivityStatusMeta(log, label, s.activityStatusFailed);
+    const statusMeta = resolveActivityStatusMeta(log, s);
     const extraMetadata = parseActivityExtraMetadata(log.extra_metadata_json);
     const tokenMetrics = resolveActivityTokenMetrics(
       log,
@@ -55,10 +53,10 @@ export function useActivityDetailModel(log: ActivityLog | null) {
     const generationTps = activityGenerationTps(log);
     const isSpeedEstimated = generationTps != null ? isActivitySpeedEstimated(log, extraMetadata) : false;
     const throughputTps = activityThroughputTps(log, extraMetadata);
-    const speedReasonText = resolveSpeedReasonText(log.speed_unmeasurable_reason, label);
-    const segments = buildActivityTimingSegments(durationMs, firstTokenMs, generationMs, en, label);
+    const speedReasonText = resolveSpeedReasonText(log.speed_unmeasurable_reason, s);
+    const segments = buildActivityTimingSegments(durationMs, firstTokenMs, generationMs, s);
     const phaseLabel = resolveEndpointPhaseLabel(log, en, extraMetadata);
-    const purposeMeta = resolveActivityPurposeMeta(log, sessionTitle, en, label, extraMetadata);
+    const purposeMeta = resolveActivityPurposeMeta(log, sessionTitle, en, s, extraMetadata);
     const routeMeta = resolveActivityRouteMeta(log, tokenMetrics.identity, extraMetadata, modelConfig);
 
     return {
@@ -76,11 +74,11 @@ export function useActivityDetailModel(log: ActivityLog | null) {
       phaseLabel,
       purposeMeta,
       routeMeta,
-      byok: log.is_official_passthrough ? null : resolveByokDiagnostics(routeMeta.byokDiagnostics, label),
+      byok: log.is_official_passthrough ? null : resolveByokDiagnostics(routeMeta.byokDiagnostics, s),
       toolCalls: extractToolCalls(extraMetadata),
       actionTarget: extractActionTarget(log, extraMetadata),
     };
   }, [log, modelConfig, officialCatalog, sessionTitle, en, s]);
 
-  return { detailVm, en, s, label, isDebugMode };
+  return { detailVm, en, s, isDebugMode };
 }
