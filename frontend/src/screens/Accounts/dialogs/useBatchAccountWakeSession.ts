@@ -42,48 +42,36 @@ export function useBatchAccountWakeSession(params: {
   progressRef.current = progress;
   initialAccountsRef.current = accounts;
 
-  useBatchWakeSubscription(enabled, setProgress, setSelectedIds, onEnterResults, initialAccountsRef, progressRef, t);
+  const saveSelection = useBatchWakeSubscription(enabled, setProgress, setSelectedIds, onEnterResults, initialAccountsRef, progressRef, t);
 
-  const setSelection = useCallback(
-    (ids: string[], selected: boolean) => {
+  const applySelection = useCallback(
+    (select: string[], deselect: string[]) => {
+      if (!select.length && !deselect.length) return;
       setSelectedIds((prev) => {
         const next = new Set(prev);
-        ids.forEach((id) => (selected ? next.add(id) : next.delete(id)));
+        deselect.forEach((id) => next.delete(id));
+        select.forEach((id) => next.add(id));
         return next;
       });
       onResetCustomConcurrency();
-      StudioApi.setAccountWakeSelection(ids, selected)
-        .then((next) => setProgress(mapBackendWakeProgress(next)))
-        .catch(() => undefined);
+      if (deselect.length) saveSelection.current?.(deselect, false);
+      if (select.length) saveSelection.current?.(select, true);
     },
-    [onResetCustomConcurrency],
+    [onResetCustomConcurrency, saveSelection],
+  );
+
+  const setSelection = useCallback(
+    (ids: string[], selected: boolean) => selected ? applySelection(ids, []) : applySelection([], ids),
+    [applySelection],
   );
 
   const selectOnlyInactive = useCallback(
-    (
-      filteredAccounts: AccountInfo[],
-      flags: { wakeGemini: boolean; wakeClaude: boolean },
-    ) => {
-      const inactiveIds = collectInactiveWakeAccountIds(filteredAccounts, quotas, flags);
-      const scope = new Set(filteredAccounts.map((a) => a.id));
-      const scopeIDs = Array.from(scope);
-      setSelectedIds((prev) => {
-        const next = new Set(prev);
-        scope.forEach((id) => {
-          if (inactiveIds.includes(id)) next.add(id);
-          else next.delete(id);
-        });
-        return next;
-      });
-      Promise.all([
-        StudioApi.setAccountWakeSelection(scopeIDs, false),
-        StudioApi.setAccountWakeSelection(inactiveIds, true),
-      ])
-        .then(([, next]) => setProgress(mapBackendWakeProgress(next)))
-        .catch(() => undefined);
-      onResetCustomConcurrency();
+    (filteredAccounts: AccountInfo[], flags: { wakeGemini: boolean; wakeClaude: boolean }) => {
+      const inactive = new Set(collectInactiveWakeAccountIds(filteredAccounts, quotas, flags));
+      const scope = new Set(filteredAccounts.map((account) => account.id));
+      applySelection([...inactive], [...scope].filter((id) => !inactive.has(id)));
     },
-    [quotas, onResetCustomConcurrency],
+    [quotas, applySelection],
   );
 
   const startBatchWake = useCallback(
@@ -136,9 +124,19 @@ function useBatchWakeSubscription(
   progressRef: RefObject<AccountWakeProgress>,
   t: TranslationContext['t'],
 ) {
+  const saveSelection = useRef<((ids: string[], selected: boolean) => void) | null>(null);
   useEffect(() => {
     if (!enabled) return;
     let active = true;
+    // 空 ID 列表在 RPC 中表示全部账号。只串行提交本次筛选内的非空变更。
+    let pending = Promise.resolve();
+    saveSelection.current = (ids, selected) => {
+      pending = pending.then(async () => {
+        if (!active) return;
+        const next = await StudioApi.setAccountWakeSelection(ids, selected);
+        if (active) setProgress(mapBackendWakeProgress(next));
+      }).catch(() => {});
+    };
     const applyProgress = (next: AccountWakeProgress) => {
       if (!active) return;
       setProgress(next);
@@ -186,8 +184,10 @@ function useBatchWakeSubscription(
 
     return () => {
       active = false;
+      saveSelection.current = null;
       unbind();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, t]);
+  return saveSelection;
 }
