@@ -30,6 +30,7 @@ import {
 import { type ActivityStreamRowItem, type ActivityStreamLabels } from './streamRowTypes';
 import { extractActionTarget } from './streamRowActionTarget';
 import { resolveRowSessionFields, type ActivitySubagentInput } from './streamRowSession';
+import { canonicalAccountPoolStrategy } from '../quota/accountPoolStrategy';
 
 /** 调度策略微标解析 */
 function resolveStrategyLabel(
@@ -37,8 +38,7 @@ function resolveStrategyLabel(
   isRelayed?: boolean | null,
   labels?: ActivityStreamLabels,
 ): string | null {
-  const raw = (routingStrategy || '').trim().toUpperCase();
-  const strategy = raw === 'SWRR' ? 'ROUND_ROBIN' : raw;
+  const strategy = canonicalAccountPoolStrategy(routingStrategy);
   const relay = labels?.relay ?? '故障转移';
   const sticky = labels?.sticky ?? '粘性会话';
   const roundRobin = labels?.roundRobin ?? '负载均衡';

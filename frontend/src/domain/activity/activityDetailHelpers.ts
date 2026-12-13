@@ -1,6 +1,7 @@
 import type { I18nDictionary, I18nKey } from '../../i18n/types';
 import type { ActivityLog, ActivityPayload } from '../../types';
 import type { ModelContextConfigSlice } from '../model/contextWindow';
+import { canonicalAccountPoolStrategy } from '../quota/accountPoolStrategy';
 import type { OfficialCatalogSnapshot } from '../../types/ipc';
 import type { StatusBadgeVariant } from '../../components/ui/StatusBadge';
 import { DEFAULT_GATEWAY_PORT } from '../../utils/gatewayPort';
@@ -407,9 +408,8 @@ export function resolveActivityRouteMeta(
   const responseModel =
     typeof identity?.response_model_id === 'string' ? identity.response_model_id.trim() : '';
 
-  const rawStrategy = (log.routing_strategy || '').trim().toUpperCase();
-  const strategy =
-    rawStrategy === 'SWRR' ? 'ROUND_ROBIN' : rawStrategy || (log.is_relayed ? 'FAILOVER_RELAY' : '');
+  const rawStrategy = canonicalAccountPoolStrategy(log.routing_strategy);
+  const strategy = rawStrategy || (log.is_relayed ? 'FAILOVER_RELAY' : '');
   const isDifferentAccount =
     !!log.routed_account_email &&
     !!log.host_account_email &&
