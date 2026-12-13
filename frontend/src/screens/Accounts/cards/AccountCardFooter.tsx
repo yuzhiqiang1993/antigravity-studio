@@ -1,7 +1,12 @@
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
+import type { AccountCardViewConfig } from '../../../domain/quota/cardViewConfig';
 import { QuotaRefreshCountdown } from '../components/QuotaRefreshCountdown';
 import { AccountAssetBelt } from './AccountAssetBelt';
 import { AccountCardActionsCluster, type AccountCardControlsProps } from './AccountCardActionsCluster';
+
+export interface AccountCardFooterProps extends AccountCardControlsProps {
+  viewConfig: AccountCardViewConfig;
+}
 
 function formatCompactSyncTime(timeStr: string): string {
   const parts = timeStr.trim().split(/\s+/);
@@ -17,8 +22,8 @@ function formatCompactSyncTime(timeStr: string): string {
   return timeStr;
 }
 
-export function AccountCardFooter(props: AccountCardControlsProps) {
-  const { actions, state, vm, compact } = props;
+export function AccountCardFooter(props: AccountCardFooterProps) {
+  const { actions, state, vm, compact, viewConfig } = props;
   const { account, operationFeedback, t, timeStr, feedbackColor, isRefreshingNow } = vm;
   const gapClass = compact ? 'gap-1.5' : 'gap-2';
   const textClass = compact ? 'text-[10.5px]' : 'text-[11px]';
@@ -33,6 +38,9 @@ export function AccountCardFooter(props: AccountCardControlsProps) {
         customNote={account.customNote}
         isDark={vm.isDark}
         compact={compact}
+        showBankedReset={viewConfig.showBankedReset}
+        showProxy={viewConfig.showProxy}
+        noteMode={viewConfig.noteMode}
         onOpenBankedResets={actions.onOpenBankedResets}
         onConfigureProxy={actions.onConfigureProxy}
         onEditNote={actions.onEditNote}
@@ -40,10 +48,10 @@ export function AccountCardFooter(props: AccountCardControlsProps) {
       <div
         className={compact
           ? 'mt-auto flex h-7 w-full shrink-0 items-center justify-between gap-1.5 border-t pt-1.5'
-          : 'flex h-[30px] w-full shrink-0 items-center justify-between gap-2'}
-        style={compact ? {
-          borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
-        } : undefined}
+          : 'mt-auto flex h-[30px] w-full shrink-0 items-center justify-between gap-2 border-t pt-1.5'}
+        style={{
+          borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 42%, transparent)',
+        }}
       >
         <div
           className={`flex min-w-0 flex-1 items-center overflow-hidden ${gapClass} ${compact ? '' : 'pr-1'}`}
@@ -60,17 +68,19 @@ export function AccountCardFooter(props: AccountCardControlsProps) {
                   {operationFeedback.message}
                 </span>
               </StudioTooltip>
-            ) : (
-              <StudioTooltip text={t('accountsLastSyncTime', { time: timeStr })} className="shrink-0">
-                <span
-                  className={`block whitespace-nowrap font-mono font-medium tabular-nums ${textClass}`}
-                  style={{ color: compact ? 'var(--studio-text-muted)' : feedbackColor }}
-                >
-                  {compact ? formatCompactSyncTime(timeStr) : timeStr}
-                </span>
-              </StudioTooltip>
-            )}
-            <QuotaRefreshCountdown state={state.quotaRefreshState} isRefreshing={isRefreshingNow} compact={compact} />
+            ) : viewConfig.showSyncTime ? (
+              <>
+                <StudioTooltip text={t('accountsLastSyncTime', { time: timeStr })} className="shrink-0">
+                  <span
+                    className={`block whitespace-nowrap font-mono font-medium tabular-nums ${textClass}`}
+                    style={{ color: compact ? 'var(--studio-text-muted)' : feedbackColor }}
+                  >
+                    {compact ? formatCompactSyncTime(timeStr) : timeStr}
+                  </span>
+                </StudioTooltip>
+                <QuotaRefreshCountdown state={state.quotaRefreshState} isRefreshing={isRefreshingNow} compact={compact} />
+              </>
+            ) : null}
           </div>
         </div>
         <AccountCardActionsCluster {...props} />

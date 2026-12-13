@@ -1,8 +1,9 @@
-import { useEgressRegionStore } from '../../../stores/useEgressRegionStore';
 import React from 'react';
 import { Network } from 'lucide-react';
+import { useEgressRegionStore } from '../../../stores/useEgressRegionStore';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { isProxyValid, type AccountProxyConfig } from '../../../domain/quota/types';
+import type { AccountCardNoteMode } from '../../../domain/quota/cardViewConfig';
 import type { EgressRegionResult } from '../../../types/ipc';
 import {
   egressShortCode,
@@ -25,33 +26,23 @@ export interface AccountAssetBeltProps {
   customNote?: string | null;
   isDark: boolean;
   compact?: boolean;
+  showBankedReset?: boolean;
+  showProxy?: boolean;
+  noteMode?: AccountCardNoteMode;
   onOpenBankedResets?: (() => void) | null;
   onConfigureProxy?: (() => void) | null;
   onEditNote?: ((anchorEl?: HTMLElement | null) => void) | null;
 }
 
-function BeltProxyChip(params: {
+function CompactProxyChip(params: {
   proxy: AccountProxyConfig;
   proxyEgress?: EgressRegionResult | null;
   isDark: boolean;
-  compact: boolean;
   onConfigureProxy?: (() => void) | null;
 }) {
-  const { proxy, proxyEgress, isDark, compact, onConfigureProxy } = params;
+  const { proxy, proxyEgress, isDark, onConfigureProxy } = params;
   const { t, language } = useTranslation();
   const regions = useEgressRegionStore((state) => state.antigravityRegions);
-  if (!compact) {
-    return (
-      <ProxyConfigBadge
-        protocol={proxy.protocol}
-        host={proxy.host}
-        port={proxy.port}
-        isDark={isDark}
-        egressRegion={proxyEgress}
-        onConfigureProxy={onConfigureProxy}
-      />
-    );
-  }
   const isEn = language === 'en-US';
   const shortCode = egressShortCode(proxyEgress);
   const availability = egressAvailability(proxyEgress, regions?.countries);
@@ -61,8 +52,13 @@ function BeltProxyChip(params: {
   const baseTooltip = `${t('accountsProxyConfigTitle')}: ${proxy.protocol}://${proxy.host}:${proxy.port}`;
   const tooltip = fullRegion
     ? `${baseTooltip}${t('accountsProxyEgressTooltipSuffix', { region: fullRegion })}${
-        t(availability === 'unknown' ? 'accountsEgressAvailabilityUnknown' : restricted ? 'accountsProxyEgressRestrictedHint' : 'accountsEgressAvailabilityListed')
-        + (regions?.error && regions.checked_at ? t('accountsEgressCached') : '')
+        t(
+          availability === 'unknown'
+            ? 'accountsEgressAvailabilityUnknown'
+            : restricted
+              ? 'accountsProxyEgressRestrictedHint'
+              : 'accountsEgressAvailabilityListed',
+        ) + (regions?.error && regions.checked_at ? t('accountsEgressCached') : '')
       }`
     : baseTooltip;
 
@@ -74,12 +70,12 @@ function BeltProxyChip(params: {
           e.stopPropagation();
           onConfigureProxy?.();
         }}
-        className="inline-flex h-[16px] shrink-0 cursor-pointer items-center gap-0.5 rounded px-1 font-mono text-[9.5px] font-semibold transition-opacity hover:opacity-85"
+        className="inline-flex h-[19px] shrink-0 cursor-pointer items-center gap-1 rounded-[5px] px-1.5 font-mono text-[10.5px] font-semibold transition-opacity hover:opacity-85"
         style={{ backgroundColor: style.bg, color: style.text, border: `1px solid ${style.border}` }}
       >
-        <Network size={9} className="shrink-0" />
+        <Network size={10} className="shrink-0" />
         <span>
-          {proxy.port}
+          {proxy.protocol.toUpperCase()} {proxy.port}
           {shortCode ? ` · ${shortCode}` : ''}
         </span>
       </button>
@@ -87,7 +83,12 @@ function BeltProxyChip(params: {
   );
 }
 
-/** 方案 C 底部资产与元信息腰带：统一展示重置券、专属代理（含出口地区）与单行备注 */
+/**
+ * 卡片元数据胶囊流（重置券、专属代理及出口）与独立账号备注条。
+ *
+ * 二者在视觉容器上彻底解耦：只读元数据以无大灰底框的轻量胶囊流呈现，
+ * 账号备注独占整行灰底槽，确保无备注时不留空框、紧凑态下备注不被徽章挤窄。
+ */
 export const AccountAssetBelt: React.FC<AccountAssetBeltProps> = ({
   accountId,
   bankedResetSummary,
@@ -96,48 +97,64 @@ export const AccountAssetBelt: React.FC<AccountAssetBeltProps> = ({
   customNote,
   isDark,
   compact = false,
+  showBankedReset = true,
+  showProxy = true,
+  noteMode = 'filled',
   onOpenBankedResets,
   onConfigureProxy,
   onEditNote,
 }) => {
   const { t, s } = useTranslation();
-  const hasTickets = bankedResetSummary.activeCount > 0;
-  const hasProxy = isProxyValid(proxy) && proxy != null;
+  const hasTickets = showBankedReset && bankedResetSummary.activeCount > 0;
+  const hasProxy = showProxy && isProxyValid(proxy) && proxy != null;
   const note = (customNote ?? '').trim();
   const hasNote = note.length > 0;
+  const showNote = noteMode === 'always' || (noteMode === 'filled' && hasNote);
 
-  if (compact && !hasTickets && !hasProxy && !hasNote) {
+  if (!hasTickets && !hasProxy && !showNote) {
     return null;
   }
 
   const noteTooltip = hasNote ? note : t('accountsBeltEditNoteTooltip');
+
   return (
-    <div
-      className={`flex w-full shrink-0 items-center border ${
-        compact
-          ? 'h-[20px] gap-1 rounded-[5px] px-1.5'
-          : 'mt-auto h-[26px] gap-1.5 rounded-[7px] px-2'
-      }`}
-      style={{
-        backgroundColor: `color-mix(in srgb, var(--md-sys-color-surface-variant) ${isDark ? 42 : 62}%, transparent)`,
-        borderColor: `color-mix(in srgb, var(--md-sys-color-outline-variant) ${isDark ? 45 : 70}%, transparent)`,
-      }}
-    >
-      {hasTickets && (
-        <BankedResetBadge
-          claimableCount={bankedResetSummary.claimableCount}
-          activeCount={bankedResetSummary.activeCount}
-          isDark={isDark}
-          s={s}
-          compact={compact}
-          onClick={onOpenBankedResets}
-        />
+    <div className="flex w-full shrink-0 flex-col gap-1.5">
+      {(hasTickets || hasProxy) && (
+        <div className="flex w-full flex-wrap items-center gap-1.5">
+          {hasTickets && (
+            <BankedResetBadge
+              claimableCount={bankedResetSummary.claimableCount}
+              activeCount={bankedResetSummary.activeCount}
+              isDark={isDark}
+              s={s}
+              compact={compact}
+              onClick={onOpenBankedResets}
+            />
+          )}
+          {hasProxy && (
+            compact ? (
+              <CompactProxyChip
+                proxy={proxy}
+                proxyEgress={proxyEgress}
+                isDark={isDark}
+                onConfigureProxy={onConfigureProxy}
+              />
+            ) : (
+              <ProxyConfigBadge
+                protocol={proxy.protocol}
+                host={proxy.host}
+                port={proxy.port}
+                isDark={isDark}
+                egressRegion={proxyEgress}
+                onConfigureProxy={onConfigureProxy}
+              />
+            )
+          )}
+        </div>
       )}
 
-      {hasProxy && <BeltProxyChip {...{ proxy, proxyEgress, isDark, compact, onConfigureProxy }} />}
-
-      {(hasNote || !compact) && (
-        <StudioTooltip text={noteTooltip} maxWidth={320} delay={150} className="min-w-0 flex-1">
+      {showNote && (
+        <StudioTooltip text={noteTooltip} maxWidth={320} delay={150} className="w-full">
           <button
             type="button"
             data-account-note-anchor={accountId}
@@ -145,16 +162,18 @@ export const AccountAssetBelt: React.FC<AccountAssetBeltProps> = ({
               e.stopPropagation();
               onEditNote?.(e.currentTarget);
             }}
-            className={`flex w-full min-w-0 cursor-pointer items-center text-left transition-colors hover:text-[var(--md-sys-color-on-surface)] ${
-              compact ? 'text-[10px]' : 'text-[11px]'
+            className={`flex w-full min-w-0 cursor-pointer items-center border text-left transition-colors hover:border-[var(--md-sys-color-outline)] hover:text-[var(--md-sys-color-on-surface)] ${
+              compact
+                ? 'h-[24px] rounded-[6px] px-2 text-[11px]'
+                : 'h-[27px] rounded-[7px] px-2.5 text-[11.5px]'
             }`}
             style={{
-              color: hasNote
-                ? 'var(--studio-text-secondary)'
-                : 'var(--studio-text-muted)',
+              backgroundColor: `color-mix(in srgb, var(--md-sys-color-surface-variant) ${isDark ? 45 : 64}%, transparent)`,
+              borderColor: `color-mix(in srgb, var(--md-sys-color-outline-variant) ${isDark ? 48 : 66}%, transparent)`,
+              color: hasNote ? 'var(--studio-text-secondary)' : 'var(--studio-text-muted)',
             }}
           >
-            <span className="truncate">
+            <span className="w-full truncate">
               {hasNote ? note : t('accountsBeltEmptyNotePlaceholder')}
             </span>
           </button>

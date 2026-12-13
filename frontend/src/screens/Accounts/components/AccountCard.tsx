@@ -7,10 +7,13 @@ import type {
   AccountAnomaly,
   AccountCardUiModel,
 } from '../../../domain/quota/types';
+import {
+  DEFAULT_ACCOUNT_CARD_VIEW_CONFIG,
+  type AccountCardViewConfig,
+} from '../../../domain/quota/cardViewConfig';
 import { useAccountCardViewModel } from '../cards/useAccountCardViewModel';
 import { AccountCardFooter } from '../cards/AccountCardFooter';
-import { AccountFullCardBody } from '../cards/AccountFullCardBody';
-import { AccountCompactCardBody } from '../cards/AccountCompactCardBody';
+import { AccountCardBody } from '../cards/AccountCardBody';
 
 export interface AccountCardProps {
   account: AccountCardUiModel;
@@ -20,7 +23,7 @@ export interface AccountCardProps {
   anomaly: AccountAnomaly | null;
   onOpenAnomaly: () => void;
   isDark: boolean;
-  isCompact?: boolean;
+  viewConfig?: AccountCardViewConfig;
 }
 
 function renderCardTopSheen(
@@ -70,8 +73,8 @@ function renderCardTopSheen(
 }
 
 /**
- * Antigravity Studio 账号卡片入口外壳（2,149 行巨型组件已按职责拆解至 `./cards/*`）。
- * 常规与精简双视图共享统一的 ViewModel 与活跃流光边框。
+ * Antigravity Studio 账号卡片入口外壳。
+ * 统一消费配置驱动的 `AccountCardBody` 与 `AccountCardFooter`，切换显示项零卸载闪烁。
  */
 const AccountCardComponent: React.FC<AccountCardProps> = ({
   account,
@@ -81,7 +84,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
   anomaly,
   onOpenAnomaly,
   isDark,
-  isCompact = false,
+  viewConfig = DEFAULT_ACCOUNT_CARD_VIEW_CONFIG,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const vm = useAccountCardViewModel({
@@ -93,6 +96,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
     isDark,
   });
 
+  const isCompact = viewConfig.density === 'compact';
   const isHealthyUltra =
     vm.tierBadge?.tier === 'ULTRA' && !vm.isSuspended && !vm.isAuthFailed;
 
@@ -104,7 +108,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
       primaryColor={vm.primaryColor}
       beamRatio={0.48}
       className={`group/card relative flex ${
-        isCompact ? 'h-full min-h-[116px]' : 'h-full'
+        isCompact ? 'h-full min-h-[112px]' : 'h-full'
       } w-full flex-col ${
         isCompact ? 'rounded-xl' : 'rounded-2xl'
       } border transition-[border-color,box-shadow,background-color] duration-200 ease-out select-none ${
@@ -136,23 +140,29 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
     >
       {renderCardTopSheen(vm.isServingNow, isHealthyUltra, isCompact, isDark, vm.primaryColor)}
       <div
-        key={isCompact ? 'compact' : 'full'}
-        className="relative flex flex-1 flex-col studio-card-content-fade"
+        data-account-card-id={account.id}
+        className="relative flex flex-1 flex-col"
       >
-        <div className={isCompact
-          ? 'flex w-full flex-1 flex-col justify-between gap-1.5 px-3 py-2.5'
-          : 'flex w-full flex-1 flex-col gap-2 px-4 py-3.5'}
+        <div
+          className={
+            isCompact
+              ? 'flex w-full flex-1 flex-col gap-1.5 px-3 py-2.5'
+              : 'flex w-full flex-1 flex-col gap-2 px-4 py-3.5'
+          }
         >
-          {isCompact ? (
-            <AccountCompactCardBody vm={vm} onOpenAnomaly={onOpenAnomaly} />
-          ) : (
-            <AccountFullCardBody vm={vm} state={state} actions={actions} onOpenAnomaly={onOpenAnomaly} />
-          )}
+          <AccountCardBody
+            vm={vm}
+            state={state}
+            actions={actions}
+            viewConfig={viewConfig}
+            onOpenAnomaly={onOpenAnomaly}
+          />
           <AccountCardFooter
             vm={vm}
             state={state}
             actions={actions}
             compact={isCompact}
+            viewConfig={viewConfig}
             menuOpen={menuOpen}
             setMenuOpen={setMenuOpen}
           />

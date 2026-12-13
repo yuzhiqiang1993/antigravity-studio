@@ -53,10 +53,10 @@ export const AccountsToolbarSection: React.FC<AccountsToolbarSectionProps> = ({
   onExportAccountsToFile,
 }) => {
   const {
-    s, isDark, tierFilter, setTierFilter, searchQuery, setSearchQuery, sortMode, setSortMode,
+    s, isDark, isDebugMode, tierFilter, setTierFilter, searchQuery, setSearchQuery, sortMode, setSortMode,
     setSortDirection, sortDirection, modelTab, isRefreshingAll, quotaAutoRefreshEnabled,
     quotaActiveIntervalSeconds, quotaBackgroundIntervalSeconds, isPrivacyMode, togglePrivacyMode,
-    isCompactMode, toggleCompactMode, selectedTag, setSelectedTag, accounts, quotas,
+    cardViewConfig, updateCardViewConfig, resetCardViewConfig, selectedTag, setSelectedTag, accounts, quotas,
   } = view;
   useAccountProxyEgress();
 
@@ -88,8 +88,10 @@ export const AccountsToolbarSection: React.FC<AccountsToolbarSectionProps> = ({
         onOpenQuotaRefreshConfigDialog={() => dialogs.setShowQuotaRefreshModal(true)}
         isPrivacyMode={isPrivacyMode}
         onTogglePrivacyMode={togglePrivacyMode}
-        isCompactMode={isCompactMode}
-        onToggleCompactMode={toggleCompactMode}
+        cardViewConfig={cardViewConfig}
+        onUpdateCardViewConfig={updateCardViewConfig}
+        onResetCardViewConfig={resetCardViewConfig}
+        isDebugMode={isDebugMode}
         accounts={list.targetScopeAccounts}
         allAvailableTags={list.allAvailableTags}
         tagCounts={list.tagCounts}

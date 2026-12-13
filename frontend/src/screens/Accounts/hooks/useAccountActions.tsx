@@ -4,6 +4,7 @@ import type { AccountInfo } from '../../../types';
 import type { AccountAvailabilityCheckResult, QuotaRefreshResult } from '../../../types/ipc';
 import { StudioApi, type AccountExportFormat } from '../../../ipc/bindings';
 import { useAccountStore } from '../../../stores/useAccountStore';
+import { useAccountViewStore } from '../../../stores/useAccountViewStore';
 import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
@@ -140,7 +141,12 @@ function useAccountNoteActions(
         await StudioApi.updateAccountNote(acc.id, trimmed);
         await useAccountStore.getState().fetchAccounts();
         onRefresh();
-        notify.success(t('accountsNoteSavedNotice', { email: formatEmail(acc) }));
+        const isNoteHidden = useAccountViewStore.getState().cardViewConfig.noteMode === 'hidden';
+        if (trimmed && isNoteHidden) {
+          notify.info(t('accountsNoteSavedHiddenNotice', { email: formatEmail(acc) }));
+        } else {
+          notify.success(t('accountsNoteSavedNotice', { email: formatEmail(acc) }));
+        }
       } catch (err: unknown) {
         notify.error(t('accountsNoteSaveFailedNotice', { error: readErrorMessage(err) || t('commonError') }));
         throw err;

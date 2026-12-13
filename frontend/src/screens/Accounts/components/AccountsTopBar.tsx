@@ -1,14 +1,12 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import refresh from 'react-useanimations/lib/refresh';
 import clock from 'react-useanimations/lib/clock';
 import visibility from 'react-useanimations/lib/visibility';
-import grid from 'react-useanimations/lib/grid';
-import list from 'react-useanimations/lib/list';
 import userPlus from 'react-useanimations/lib/userPlus';
 import {
-  Mail, LayoutGrid,
-  Rows3,
-  UserPlus
+  Mail,
+  SlidersHorizontal,
+  UserPlus,
 } from 'lucide-react';
 import {
   RefreshIcon,
@@ -26,6 +24,11 @@ import { StudioGlassSurface } from '../../../components/ui/StudioGlassSurface';
 import { StudioDropdownMenu } from '../../../components/ui/StudioMenu';
 import { AccountTagSearchField } from './AccountTagSearchField';
 import { AccountsSortMenuContent } from './AccountsSortMenu';
+import { AccountCardViewPopover } from './AccountCardViewPopover';
+import {
+  isAccountCardViewModified,
+  type AccountCardViewConfig,
+} from '../../../domain/quota/cardViewConfig';
 import { formatQuotaInterval } from '../../../domain/quota/refreshInterval';
 import { useTranslation, type TranslationContext } from '../../../i18n';
 import {
@@ -89,8 +92,10 @@ export interface AccountsTopBarProps {
   onOpenQuotaRefreshConfigDialog: () => void;
   isPrivacyMode: boolean;
   onTogglePrivacyMode: () => void;
-  isCompactMode: boolean;
-  onToggleCompactMode: () => void;
+  cardViewConfig: AccountCardViewConfig;
+  onUpdateCardViewConfig: (patch: Partial<AccountCardViewConfig>) => void;
+  onResetCardViewConfig: () => void;
+  isDebugMode: boolean;
   accounts: AccountInfo[];
   allAvailableTags: string[];
   tagCounts: Record<string, number>;
@@ -123,73 +128,75 @@ export interface AccountsTopBarProps {
 export const AccountsTopBar: React.FC<AccountsTopBarProps> = (props) => {
   const { isDark, poolRelayContent } = props;
 
-  const toolbarStateState = useToolbarState(props);
+  const toolbarState = useToolbarState(props);
 
   return (
-    <StudioGlassSurface
-      className="w-full overflow-visible rounded-2xl border shadow-xs"
-      style={{
-        borderColor: isDark
-          ? 'rgba(255, 255, 255, 0.1)'
-          : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent)',
-      }}
-    >
-      {/* 第一行：检索工具栏 */}
-      <div className="flex w-full items-center justify-between gap-3 px-4 py-2.5">
-        {/* 左侧：搜索 + 排序胶囊 */}
-        {renderAccountSearch(props, toolbarStateState)}
+    <div ref={toolbarState.toolbarRef} className="@container w-full">
+      <StudioGlassSurface
+        className="w-full overflow-visible rounded-2xl border shadow-xs"
+        style={{
+          borderColor: isDark
+            ? 'rgba(255, 255, 255, 0.1)'
+            : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent)',
+        }}
+      >
+        {/* 第一行：检索工具栏 */}
+        <div className="flex w-full items-center justify-between gap-2.5 px-4 py-2.5">
+          {/* 左侧：搜索 + 排序胶囊 */}
+          {renderAccountSearch(props, toolbarState)}
 
-        {/* 右侧：操作图标组 */}
-        <div className="flex shrink-0 items-center">
-          <div
-            className="flex h-9 items-center gap-0.5 rounded-lg border px-1"
-            style={{
-              backgroundColor:
-                'color-mix(in srgb, var(--md-sys-color-surface-variant) 40%, transparent)',
-              borderColor:
-                'color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)',
-            }}
-          >
-            {renderRefreshTools(props, toolbarStateState)}
-            <span
-              aria-hidden="true"
-              className="mx-0.5 h-4 w-px shrink-0"
-              style={{ backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 60%, transparent)' }}
-            />
-            {renderVisibilityTools(props, toolbarStateState)}
-            <span
-              aria-hidden="true"
-              className="mx-0.5 h-4 w-px shrink-0"
-              style={{ backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 60%, transparent)' }}
-            />
+          {/* 右侧：操作图标组 */}
+          <div className="flex shrink-0 items-center">
+            <div
+              className="flex h-9 items-center gap-0.5 rounded-lg border px-1"
+              style={{
+                backgroundColor:
+                  'color-mix(in srgb, var(--md-sys-color-surface-variant) 40%, transparent)',
+                borderColor:
+                  'color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)',
+              }}
+            >
+              {renderRefreshTools(props, toolbarState)}
+              <span
+                aria-hidden="true"
+                className="mx-0.5 h-3.5 w-px shrink-0"
+                style={{ backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 52%, transparent)' }}
+              />
+              {renderVisibilityTools(props, toolbarState)}
+              <span
+                aria-hidden="true"
+                className="mx-0.5 h-3.5 w-px shrink-0"
+                style={{ backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 52%, transparent)' }}
+              />
 
-            {/* 5. 更多操作 */}
-            <div className="relative">
-              {renderMoreTrigger(props, toolbarStateState)}
+              {/* 5. 更多操作 */}
+              <div className="relative">
+                {renderMoreTrigger(props, toolbarState)}
 
-              {renderMoreMenu(props, toolbarStateState)}
+                {renderMoreMenu(props, toolbarState)}
+              </div>
             </div>
           </div>
         </div>
-      </div>
 
-      {/* 第二行：调度池看板 (1:1 嵌合在一体化卡片内部，通过极细分割线过渡) */}
-      {poolRelayContent && (
-        <>
-          <div
-            className="h-px w-full"
-            style={{
-              backgroundColor: isDark
-                ? 'rgba(255, 255, 255, 0.08)'
-                : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)',
-            }}
-          />
-          <div className="w-full">
-            {poolRelayContent}
-          </div>
-        </>
-      )}
-    </StudioGlassSurface>
+        {/* 第二行：调度池看板 (1:1 嵌合在一体化卡片内部，通过极细分割线过渡) */}
+        {poolRelayContent && (
+          <>
+            <div
+              className="h-px w-full"
+              style={{
+                backgroundColor: isDark
+                  ? 'rgba(255, 255, 255, 0.08)'
+                  : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)',
+              }}
+            />
+            <div className="w-full">
+              {poolRelayContent}
+            </div>
+          </>
+        )}
+      </StudioGlassSurface>
+    </div>
   );
 };
 
@@ -200,6 +207,9 @@ export function useToolbarState(
   const { t, s } = useTranslation();
   const [sortMenuOpen, setSortMenuOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [cardViewOpen, setCardViewOpen] = useState(false);
+  const cardViewTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
 
   const validAccountCount = exportAccountCount;
 
@@ -241,7 +251,8 @@ export function useToolbarState(
   return {
     chipContainer, chipBorder, sortTooltip, setSortMenuOpen, chipIcon, chipContent, hasPreference,
     sortLabel, reverseTooltip, sortMenuOpen, t, autoRefreshTooltip, isAutoRefreshActive,
-    setMoreMenuOpen, moreMenuOpen, validAccountCount
+    setMoreMenuOpen, moreMenuOpen, validAccountCount,
+    cardViewOpen, setCardViewOpen, cardViewTriggerRef, toolbarRef,
   };
 }
 
@@ -252,7 +263,7 @@ function renderAccountSearch(
     sortLabel, reverseTooltip, sortMenuOpen }: ReturnType<typeof useToolbarState>
 ) {
   return (
-    <div className="flex min-w-0 items-center gap-2">
+    <div className="flex min-w-0 flex-1 items-center gap-2">
       <AccountTagSearchField
         searchQuery={searchQuery}
         onSearchQueryChange={onSearchQueryChange}
@@ -262,6 +273,8 @@ function renderAccountSearch(
         tagCounts={tagCounts}
         totalCount={accounts.length}
         onManageTags={onManageTags}
+        height={36}
+        className="flex-1"
       />
 
       <div className="relative">
@@ -414,38 +427,70 @@ function renderRefreshTools(
 }
 
 function renderVisibilityTools(
-  { onToggleCompactMode, isCompactMode, onTogglePrivacyMode, isPrivacyMode,
+  {
+    cardViewConfig, onUpdateCardViewConfig, onResetCardViewConfig, isDebugMode, isDark,
+    onTogglePrivacyMode, isPrivacyMode,
     isClaudeScreeningRunning = false, onOpenClaudeScreening, claudeScreeningFinishedCount = 0,
-    claudeScreeningTotalCount = 0 }: AccountsTopBarProps,
-  { t }: ReturnType<typeof useToolbarState>
+    claudeScreeningTotalCount = 0,
+  }: AccountsTopBarProps,
+  { t, cardViewOpen, setCardViewOpen, cardViewTriggerRef, toolbarRef }: ReturnType<typeof useToolbarState>,
 ) {
+  const isCustomized = isAccountCardViewModified(cardViewConfig, isDebugMode);
+  const highlightTrigger = cardViewOpen || isCustomized;
   return (
     <>
-      {/* 3. 视图模式切换：常规卡片 vs 精简模式 */}
-      <StudioIconButton
-        variant="text"
-        size={36}
-        onClick={onToggleCompactMode}
-        tooltip={isCompactMode ? t('accountsViewModeNormalTooltip') : t('accountsViewModeCompactTooltip')}
-        animation={isCompactMode ? list : grid}
-        strokeColor={
-          isCompactMode
-            ? 'var(--md-sys-color-primary)'
-            : 'var(--studio-icon-base)'
-        }
-        icon={
-          isCompactMode ? (
-            <Rows3 size={18} style={{ color: 'var(--md-sys-color-primary)' }} />
-          ) : (
-            <LayoutGrid size={18} style={{ color: 'var(--studio-icon-base)' }} />
-          )
-        }
+      {/* 3. 灵活配置卡片显示入口（@container 窄宽自动收折为纯图标+蓝点） */}
+      <StudioTooltip text={cardViewOpen ? '' : t('accountsCardViewTooltip')}>
+        <button
+          ref={cardViewTriggerRef}
+          type="button"
+          aria-label={t('accountsCardViewTooltip')}
+          aria-haspopup="dialog"
+          aria-expanded={cardViewOpen}
+          onClick={() => setCardViewOpen((prev) => !prev)}
+          className="relative flex h-7 w-7.5 cursor-pointer items-center justify-center gap-1 rounded-[7px] border px-0 text-[12px] transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] @[820px]:w-auto @[820px]:px-2"
+          style={{
+            backgroundColor: highlightTrigger
+              ? 'color-mix(in srgb, var(--md-sys-color-primary-container) 88%, transparent)'
+              : 'transparent',
+            borderColor: highlightTrigger
+              ? 'color-mix(in srgb, var(--md-sys-color-primary) 38%, transparent)'
+              : 'transparent',
+            color: highlightTrigger
+              ? 'var(--md-sys-color-on-primary-container)'
+              : 'var(--studio-icon-base)',
+            fontWeight: highlightTrigger ? 600 : 500,
+          }}
+        >
+          <SlidersHorizontal size={15} className="shrink-0" />
+          <span className="hidden whitespace-nowrap @[820px]:inline">{t('accountsCardViewButton')}</span>
+          {isCustomized && (
+            <span
+              aria-hidden="true"
+              className="absolute right-0.5 top-0.5 h-[5px] w-[5px] shrink-0 rounded-full @[820px]:static"
+              style={{ backgroundColor: 'var(--studio-text-accent)' }}
+            />
+          )}
+          <ChevronDownIcon size={11} className="hidden shrink-0 @[820px]:inline" />
+        </button>
+      </StudioTooltip>
+
+      <AccountCardViewPopover
+        open={cardViewOpen}
+        onClose={() => setCardViewOpen(false)}
+        triggerRef={cardViewTriggerRef}
+        toolbarRef={toolbarRef}
+        config={cardViewConfig}
+        isDebugMode={isDebugMode}
+        isDark={isDark}
+        onUpdateConfig={onUpdateCardViewConfig}
+        onResetConfig={onResetCardViewConfig}
       />
 
       {/* 4. 隐私脱敏开关 */}
       <StudioIconButton
         variant="text"
-        size={36}
+        size={32}
         onClick={onTogglePrivacyMode}
         tooltip={isPrivacyMode ? t('accountsPrivacyShowTooltip') : t('accountsPrivacyHideTooltip')}
         animation={visibility}
@@ -458,9 +503,9 @@ function renderVisibilityTools(
         }
         icon={
           isPrivacyMode ? (
-            <EyeOffIcon size={18} style={{ color: 'var(--md-sys-color-primary)' }} />
+            <EyeOffIcon size={17} style={{ color: 'var(--md-sys-color-primary)' }} />
           ) : (
-            <EyeIcon size={18} style={{ color: 'var(--studio-icon-base)' }} />
+            <EyeIcon size={17} style={{ color: 'var(--studio-icon-base)' }} />
           )
         }
       />
@@ -469,7 +514,7 @@ function renderVisibilityTools(
       {isClaudeScreeningRunning && (
         <StudioIconButton
           variant="text"
-          size={36}
+          size={32}
           onClick={() => onOpenClaudeScreening?.()}
           tooltip={t('accountsClaudeScreeningRunningTooltip', {
             finished: claudeScreeningFinishedCount,
