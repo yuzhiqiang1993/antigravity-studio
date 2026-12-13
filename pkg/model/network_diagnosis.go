@@ -8,6 +8,24 @@ const (
 	NetworkCheckSkip = "skip"
 )
 
+// 当前全局节点快速探测的综合状态与细分枚举。
+const (
+	CurrentNetworkAvailable   = "available"
+	CurrentNetworkRestricted  = "restricted"
+	CurrentNetworkDegraded    = "degraded"
+	CurrentNetworkUnavailable = "unavailable"
+
+	AntigravityReachable   = "reachable"
+	AntigravityRateLimited = "rate_limited"
+	AntigravityCertificate = "certificate"
+	AntigravityBlocked     = "blocked"
+	AntigravityUnreachable = "unreachable"
+
+	RegionStatusListed   = "listed"
+	RegionStatusUnlisted = "unlisted"
+	RegionStatusUnknown  = "unknown"
+)
+
 // NetworkCheck 是体检中的一个分层探测项。
 // 用户可见文案由前端按 ID 本地化，这里只承载状态与证据。
 type NetworkCheck struct {
@@ -33,4 +51,31 @@ type NetworkDiagnosis struct {
 	// AIAdvice 是可选的模型润色建议，为空表示未启用或调用失败。
 	AIAdvice  string `json:"ai_advice,omitempty"`
 	CheckedAt int64  `json:"checked_at"`
+}
+
+// CurrentNetworkStatus 是当前全局出站链路与 Antigravity 可用性的匿名快速探测结果。
+// 全程不携带任何 Google 账号凭据。
+type CurrentNetworkStatus struct {
+	// Status 综合状态：available / restricted / degraded / unavailable。
+	Status string `json:"status"`
+	// AntigravityStatus 官方服务端点可达性：reachable / rate_limited / certificate / blocked / unreachable。
+	AntigravityStatus string `json:"antigravity_status"`
+	// AntigravityLatencyMs 到官方端点的探测耗时（毫秒）。
+	AntigravityLatencyMs int64 `json:"antigravity_latency_ms"`
+	// AntigravityError 官方端点探测失败时的简短摘要。
+	AntigravityError string `json:"antigravity_error,omitempty"`
+	// Egress 通过 Google 条款页探测到的当前出口地区。
+	Egress *EgressRegionResult `json:"egress,omitempty"`
+	// RegionStatus 对照官方地区名单的归属结果：listed / unlisted / unknown。
+	RegionStatus string `json:"region_status"`
+	// OutboundEndpoint 当前生效的出站路由标签（代理地址、direct 或 blocked）。
+	OutboundEndpoint string `json:"outbound_endpoint,omitempty"`
+	// ProxyMode 当前配置的出站代理模式。
+	ProxyMode OutboundProxyMode `json:"proxy_mode,omitempty"`
+	// GatewayOK 本地网关健康检查是否通过。
+	GatewayOK bool `json:"gateway_ok"`
+	// GatewayDetail 本地网关异常时的简短说明。
+	GatewayDetail string `json:"gateway_detail,omitempty"`
+	// CheckedAt 本次探测完成时间（Unix 毫秒）。
+	CheckedAt int64 `json:"checked_at"`
 }

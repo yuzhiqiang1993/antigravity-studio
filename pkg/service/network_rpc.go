@@ -155,8 +155,9 @@ func environmentMap() map[string]string {
 
 // DiagnoseNetwork 执行一次网络体检：分层探测后只返回命中的规则 ID。
 //
-// 判定在前端本地化，因此这里不返回任何文案；探测本身在 10 秒内完成。
+// 判定在前端本地化，因此这里不返回任何文案；探测本身在 12 秒内完成。
 func (s *StudioService) DiagnoseNetwork() model.NetworkDiagnosis {
+	network.InvalidateSystemProxyCache()
 	port := s.gatewayPort()
 	proxiesConfigured := false
 	if s.configStore != nil {
@@ -165,7 +166,18 @@ func (s *StudioService) DiagnoseNetwork() model.NetworkDiagnosis {
 	}
 	ctx, cancel := context.WithTimeout(s.operationContext(), 12*time.Second)
 	defer cancel()
-	return network.Diagnose(ctx, network.DiagnosisOptions{GatewayPort: port, ProxiesConfigured: proxiesConfigured})
+
+	var proxyClient *http.Client
+	if proxiesConfigured && s.clientRegistry != nil {
+		var cleanup func()
+		proxyClient, cleanup = s.clientRegistry.NewEphemeralAPIClient(6 * time.Second)
+		defer cleanup()
+	}
+	return network.Diagnose(ctx, network.DiagnosisOptions{
+		GatewayPort:       port,
+		ProxiesConfigured: proxiesConfigured,
+		ProxyClient:       proxyClient,
+	})
 }
 
 // ExplainNetworkDiagnosis 让 AI 标题模型把体检结论润色成一句建议。
@@ -284,4 +296,31 @@ func (s *StudioService) GetAntigravityRegions(force bool) model.AntigravityRegio
 		return model.AntigravityRegions{Error: "出站网络尚未初始化"}
 	}
 	return s.antigravityRegions.Get(s.operationContext(), s.clientRegistry.GetAPIClient(nil), force)
+}
+
+// ProbeCurrentNetwork 匿名探测当前全局出站路由的 Antigravity 可用性、出口地区与本地网关健康。
+// 全程不携带任何 Google 账号凭据，也不复用旧连接池中的空闲隧道。
+func (s *StudioService) ProbeCurrentNetwork() model.CurrentNetworkStatus {
+	network.InvalidateSystemProxyCache()
+	ctx, cancel := context.WithTimeout(s.operationContext(), 10*time.Second)
+	defer cancel()
+
+	cfg := model.OutboundProxyConfig{Mode: model.OutboundProxyModeAuto}
+	if s.configStore != nil {
+		cfg = s.configStore.Get().OutboundProxy
+	}
+
+	var client *http.Client
+	if s.clientRegistry != nil {
+		var cleanup func()
+		client, cleanup = s.clientRegistry.NewEphemeralAPIClient(8 * time.Second)
+		defer cleanup()
+	}
+
+	return network.ProbeCurrentNetwork(ctx, network.CurrentNetworkOptions{
+		Client:         client,
+		OutboundConfig: cfg,
+		GatewayPort:    s.gatewayPort(),
+		Regions:        &s.antigravityRegions,
+	})
 }

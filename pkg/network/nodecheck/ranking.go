@@ -4,9 +4,9 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
 )
 
 type candidate struct {
@@ -15,38 +15,15 @@ type candidate struct {
 	exit   string // 任务内 HMAC，不进入事件和 RPC
 }
 
-// 与 frontend/src/domain/quota/egressRegions.ts 的 Terms / FAQ 拼写兼容规则保持一致。
-var regionAliases = map[string]string{
-	"macao": "macau", "hong kong sar china": "hong kong", "macao sar china": "macau",
-	"korea": "south korea", "turkey": "türkiye", "bahamas": "the bahamas",
-	"gambia": "the gambia", "czech republic": "czechia",
-}
-
-func countryKey(name string) string {
-	key := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(name)), "’", "'")
-	if alias := regionAliases[key]; alias != "" {
-		return alias
-	}
-	return key
-}
-
 func regionStatus(code, country string, countries []string) string {
-	key := countryKey(country)
-	if key == "" || len(countries) == 0 {
+	switch network.MatchAntigravityRegion(code, country, countries) {
+	case model.RegionStatusListed:
+		return "candidate"
+	case model.RegionStatusUnlisted:
+		return "unsupported"
+	default:
 		return "region_unknown"
 	}
-	for _, entry := range countries {
-		switch countryKey(entry) {
-		case key:
-			return "candidate"
-		case key + " (supported territories)":
-			return "region_unknown"
-		}
-	}
-	if code == "" {
-		return "region_unknown"
-	}
-	return "unsupported"
 }
 
 func shortlist(all []*candidate) []*candidate {

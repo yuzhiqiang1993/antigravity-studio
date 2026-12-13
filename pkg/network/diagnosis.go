@@ -34,6 +34,9 @@ const (
 const (
 	IssueSystemDNSIntercepted = "system_dns_intercepted"
 	IssueDNSMisconfigured     = "dns_misconfigured"
+	IssueProxyReady           = "proxy_ready"
+	IssueProxyRateLimited     = "proxy_rate_limited"
+	IssueProxyUnreachable     = "proxy_unreachable"
 	IssueNeedsProxy           = "needs_proxy"
 	IssueNoOutbound           = "no_outbound"
 	IssueGatewayDown          = "gateway_down"
@@ -45,6 +48,10 @@ type DiagnosisOptions struct {
 	GatewayPort int
 	// ProxiesConfigured 表示用户已配置出站代理，用于区分「需要代理」与「完全出不去」。
 	ProxiesConfigured bool
+	// ProxyClient 可选：走当前生效出站代理的匿名客户端，用于验证代理访问 Antigravity 是否正常。
+	ProxyClient *http.Client
+	// AntigravityURL 可选：覆盖官方端点地址（测试用）。
+	AntigravityURL string
 }
 
 type checkOutcome struct {
@@ -61,10 +68,11 @@ func (o checkOutcome) check(id string) model.NetworkCheck {
 }
 
 type probeSet struct {
-	systemDNS checkOutcome
-	directDNS checkOutcome
-	directTLS checkOutcome
-	gateway   checkOutcome
+	systemDNS     checkOutcome
+	directDNS     checkOutcome
+	directTLS     checkOutcome
+	proxyOutbound checkOutcome
+	gateway       checkOutcome
 }
 
 // Diagnose 执行一次网络体检，返回结论与全部探测明细。
@@ -76,20 +84,33 @@ func Diagnose(ctx context.Context, opts DiagnosisOptions) model.NetworkDiagnosis
 	go func() { defer wg.Done(); probes.directDNS = probeDirectDNS(ctx) }()
 	go func() { defer wg.Done(); probes.directTLS = probeDirectTLS(ctx) }()
 	go func() { defer wg.Done(); probes.gateway = probeGateway(ctx, opts.GatewayPort) }()
+	if opts.ProxiesConfigured && opts.ProxyClient != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			probes.proxyOutbound = probeProxyOutbound(ctx, opts.ProxyClient, opts.AntigravityURL)
+		}()
+	}
 	wg.Wait()
 	return conclude(probes, opts.ProxiesConfigured, time.Now().UnixMilli())
 }
 
 // conclude 是纯判定逻辑：给定各层结果，得出唯一结论。
 func conclude(probes probeSet, proxiesConfigured bool, now int64) model.NetworkDiagnosis {
+	checks := []model.NetworkCheck{
+		probes.systemDNS.check("system_dns"),
+		probes.directDNS.check("direct_dns"),
+		probes.directTLS.check("direct_tls"),
+	}
+	hasProxyProbe := probes.proxyOutbound.status != ""
+	if hasProxyProbe {
+		checks = append(checks, probes.proxyOutbound.check("proxy_outbound"))
+	}
+	checks = append(checks, probes.gateway.check("gateway"))
+
 	diag := model.NetworkDiagnosis{
-		Status: model.NetworkCheckOK,
-		Checks: []model.NetworkCheck{
-			probes.systemDNS.check("system_dns"),
-			probes.directDNS.check("direct_dns"),
-			probes.directTLS.check("direct_tls"),
-			probes.gateway.check("gateway"),
-		},
+		Status:    model.NetworkCheckOK,
+		Checks:    checks,
 		CheckedAt: now,
 	}
 
@@ -97,20 +118,59 @@ func conclude(probes probeSet, proxiesConfigured bool, now int64) model.NetworkD
 	// 系统解析失败但直连 DNS 正常：解析请求被本机代理/过滤器拦掉了。
 	case probes.systemDNS.failed() && probes.directDNS.ok():
 		diag.Issue, diag.Status = IssueSystemDNSIntercepted, model.NetworkCheckFail
-	// 系统解析失败、直连 DNS 也不可用，但直连 HTTPS 能通：DNS 配置本身坏了。
-	case probes.systemDNS.failed() && probes.directTLS.ok():
+	// 系统解析失败、直连 DNS 也不可用，但直连 HTTPS 或代理能通：DNS 配置本身坏了。
+	case probes.systemDNS.failed() && (probes.directTLS.ok() || probes.proxyOutbound.ok()):
 		diag.Issue, diag.Status = IssueDNSMisconfigured, model.NetworkCheckFail
-	// 直连出不去且用户配了代理：这是预期行为，提示切换/检查代理即可。
+	// 直连出不去但已配代理且实测代理访问 Antigravity 正常：优先检查本地网关，均通则为健康代理环境。
+	case probes.directTLS.failed() && proxiesConfigured && hasProxyProbe && probes.proxyOutbound.ok():
+		if probes.gateway.failed() {
+			diag.Issue, diag.Status = IssueGatewayDown, model.NetworkCheckFail
+		} else {
+			diag.Issue, diag.Status = IssueProxyReady, model.NetworkCheckOK
+		}
+	// 直连出不去且代理被限流（HTTP 429）。
+	case probes.directTLS.failed() && proxiesConfigured && hasProxyProbe && probes.proxyOutbound.status == model.NetworkCheckWarn:
+		diag.Issue, diag.Status = IssueProxyRateLimited, model.NetworkCheckWarn
+	// 直连出不去且实测出站代理同样不可达。
+	case probes.directTLS.failed() && proxiesConfigured && hasProxyProbe && probes.proxyOutbound.failed():
+		diag.Issue, diag.Status = IssueProxyUnreachable, model.NetworkCheckFail
+	// 直连出不去且已配代理（未提供代理实测结果时兜底提示）。
 	case probes.directTLS.failed() && proxiesConfigured:
 		diag.Issue, diag.Status = IssueNeedsProxy, model.NetworkCheckWarn
 	// 直连出不去又没配代理：需要用户介入。
 	case probes.directTLS.failed():
 		diag.Issue, diag.Status = IssueNoOutbound, model.NetworkCheckFail
+	// 直连可用但已配的出站代理自身不可达或被限流（运行时会走该代理）。
+	case proxiesConfigured && hasProxyProbe && probes.proxyOutbound.failed():
+		diag.Issue, diag.Status = IssueProxyUnreachable, model.NetworkCheckFail
+	case proxiesConfigured && hasProxyProbe && probes.proxyOutbound.status == model.NetworkCheckWarn:
+		diag.Issue, diag.Status = IssueProxyRateLimited, model.NetworkCheckWarn
 	// 外网都正常但本地网关不可用：问题在 Studio 自身。
 	case probes.gateway.failed():
 		diag.Issue, diag.Status = IssueGatewayDown, model.NetworkCheckFail
 	}
 	return diag
+}
+
+// probeProxyOutbound 通过当前生效出站代理匿名探测官方 Antigravity 端点（不带账号凭据）。
+func probeProxyOutbound(ctx context.Context, client *http.Client, targetURL string) checkOutcome {
+	anonClient := *client
+	anonClient.Jar = nil
+	anonClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	target := strings.TrimSpace(targetURL)
+	if target == "" {
+		target = EffectiveCloudCodeBaseURL() + "/"
+	}
+	status, latencyMs, errDetail := probeAntigravityEndpoint(ctx, &anonClient, target)
+	latency := time.Duration(latencyMs) * time.Millisecond
+	switch status {
+	case model.AntigravityReachable:
+		return checkOutcome{status: model.NetworkCheckOK, latency: latency}
+	case model.AntigravityRateLimited:
+		return checkOutcome{status: model.NetworkCheckWarn, latency: latency, detail: errDetail}
+	default:
+		return checkOutcome{status: model.NetworkCheckFail, latency: latency, detail: errDetail}
+	}
 }
 
 // probeSystemDNS 走操作系统解析守护（macOS 为 mDNSResponder）。

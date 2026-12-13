@@ -92,6 +92,56 @@ func TestNetworkDiagnosisRules(t *testing.T) {
 	}
 }
 
+func TestNetworkDiagnosisProxyOutboundRules(t *testing.T) {
+	ok := checkOutcome{status: model.NetworkCheckOK, latency: 42 * time.Millisecond}
+	warn := checkOutcome{status: model.NetworkCheckWarn, latency: 50 * time.Millisecond, detail: "HTTP 429"}
+	fail := checkOutcome{status: model.NetworkCheckFail, detail: "timeout"}
+
+	cases := []struct {
+		name      string
+		probes    probeSet
+		wantIssue string
+		wantState string
+	}{
+		{
+			name:      "direct blocked but proxy reaches Antigravity is ok",
+			probes:    probeSet{systemDNS: ok, directDNS: ok, directTLS: fail, proxyOutbound: ok, gateway: ok},
+			wantIssue: IssueProxyReady,
+			wantState: model.NetworkCheckOK,
+		},
+		{
+			name:      "direct blocked and proxy unreachable fails",
+			probes:    probeSet{systemDNS: ok, directDNS: ok, directTLS: fail, proxyOutbound: fail, gateway: ok},
+			wantIssue: IssueProxyUnreachable,
+			wantState: model.NetworkCheckFail,
+		},
+		{
+			name:      "direct blocked and proxy rate limited warns",
+			probes:    probeSet{systemDNS: ok, directDNS: ok, directTLS: fail, proxyOutbound: warn, gateway: ok},
+			wantIssue: IssueProxyRateLimited,
+			wantState: model.NetworkCheckWarn,
+		},
+		{
+			name:      "proxy ok but local gateway down reports gateway failure",
+			probes:    probeSet{systemDNS: ok, directDNS: ok, directTLS: fail, proxyOutbound: ok, gateway: fail},
+			wantIssue: IssueGatewayDown,
+			wantState: model.NetworkCheckFail,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := conclude(tc.probes, true, 1000)
+			if got.Issue != tc.wantIssue || got.Status != tc.wantState {
+				t.Fatalf("issue=%q status=%q, want %q %q", got.Issue, got.Status, tc.wantIssue, tc.wantState)
+			}
+			if len(got.Checks) != 5 || got.Checks[3].ID != "proxy_outbound" || got.Checks[4].ID != "gateway" {
+				t.Fatalf("unexpected checks layout: %+v", got.Checks)
+			}
+		})
+	}
+}
+
 func TestNetworkDiagnosisGatewayPortMissingIsFailure(t *testing.T) {
 	if outcome := probeGateway(t.Context(), 0); outcome.status != model.NetworkCheckFail {
 		t.Fatalf("missing gateway port should fail, got %+v", outcome)
