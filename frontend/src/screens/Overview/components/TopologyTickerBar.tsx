@@ -1,12 +1,14 @@
 import React, { useState, useMemo, useCallback } from 'react';
-import type { ActivityLog, AppConfig } from '../../../types';
+import { RECENT_LOG_LIMIT } from '../../../domain/activity/recentLogs';
+import type { ModelDisplayNameConfig } from '../../../domain/model/modelDisplayName';
+import type { ActivityLog } from '../../../types';
 import { ActivityDetailDialog } from '../../../components/activity/ActivityDetailDialog';
 import { isPhaseInFlight, type TopologySession } from '../../../domain/topology/types';
 import { useTickerQueue } from '../hooks/useTickerQueue';
 import { buildTickerAttributions } from '../../../domain/topology/tickerAttribution';
 import { useTranslation } from '../../../i18n';
 import { useConfigStore } from '../../../stores/useConfigStore';
-import { useModelStore } from '../../../stores/useModelStore';
+import { useModelContextSources } from '../../../hooks/useModelContextSources';
 import { useActivityViewStore } from '../../../stores/useActivityViewStore';
 import { useActivityLogPayload } from '../../../hooks/useActivityLogPayload';
 import { buildActivityStreamLabels } from '../../../domain/activity/activitySummary';
@@ -64,7 +66,7 @@ function useDispatchQueue(
   logMap: Map<string, ActivityLog>,
   isCollapsed: boolean,
   isHovered: boolean,
-  config: AppConfig | null,
+  config: ModelDisplayNameConfig | null,
 ) {
   const liveIds = useMemo(
     () =>
@@ -84,12 +86,15 @@ function useDispatchQueue(
   });
 
   const allDispatches = useMemo(() => {
-    const filtered = [...candidates].reverse().filter((d) => {
-      if (logMap.get(d.id)?.compression_state === 'agent_monitoring') return false;
-      if (d.actionKind === 'agent_monitoring' || d.actionKind === 'agent_review') return false;
-      return true;
-    });
-    return filtered.slice(0, 20);
+    // 实时调度条保留完整队列，表格按时间倒序跳过监控与复核请求后再截断。
+    const recent: typeof candidates = [];
+    for (let i = candidates.length - 1; i >= 0 && recent.length < RECENT_LOG_LIMIT; i--) {
+      const item = candidates[i];
+      if (logMap.get(item.id)?.compression_state === 'agent_monitoring') continue;
+      if (item.actionKind === 'agent_monitoring' || item.actionKind === 'agent_review') continue;
+      recent.push(item);
+    }
+    return recent;
   }, [candidates, logMap]);
   return { allDispatches, currentItem, queuedCount };
 }
@@ -107,8 +112,8 @@ const TopologyTickerBarComponent: React.FC<TopologyTickerBarProps> = ({
 }) => {
   const { s, language } = useTranslation();
   const en = language === 'en-US';
-  const config = useConfigStore((state) => state.config);
-  const officialCatalog = useModelStore((state) => state.officialCatalog);
+  const developerMode = useConfigStore((state) => Boolean(state.config?.developer_mode));
+  const { modelConfig: config, officialCatalog } = useModelContextSources();
   const density = useActivityViewStore((st) => st.density);
   const setDensity = useActivityViewStore((st) => st.setDensity);
   const listMode = useActivityViewStore((st) => st.overviewListMode);
@@ -118,7 +123,7 @@ const TopologyTickerBarComponent: React.FC<TopologyTickerBarProps> = ({
 
   const { inspectingLog, inspectingPayload, loadingPayload, logMap, handleInspectLog, handleCloseInspect } = useTickerLogInspection(
     recentLogs,
-    Boolean(config?.developer_mode),
+    developerMode,
   );
   const { allDispatches, currentItem, queuedCount } = useDispatchQueue(
     activeSessions,
