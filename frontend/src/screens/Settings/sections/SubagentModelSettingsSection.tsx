@@ -16,6 +16,7 @@ import {
 } from '../lib/subagentModelUtils';
 import { SubagentModelDropdown } from './SubagentModelDropdown';
 import { SubagentRoleRulesSection } from './SubagentRoleRulesSection';
+import { PolicyGuardianSettingsCard } from './PolicyGuardianSettingsCard';
 
 export interface SubagentModelSettingsSectionProps {
   config: AppConfig | null;
@@ -152,6 +153,14 @@ export const SubagentModelSettingsSection: React.FC<SubagentModelSettingsSection
           onChangeRules={(nextRules) => updatePolicy(selectedMode, selectedModelId, nextRules)}
         />
       </SettingsCard>
+
+      <PolicyGuardianSettingsCard
+        policy={config?.policy_guardian_model_policy}
+        candidates={candidates}
+        groupedCandidates={groupedCandidates}
+        isCatalogLoading={isCatalogLoading}
+        onUpdateConfig={onUpdateConfig}
+      />
 
       <AuxiliaryModelCard
         currentModel={currentTitleModel}

@@ -354,7 +354,10 @@ export function activityPurposeSummary(
           ? (en ? `Passed (risk ${detail.severity}/10)` : `通过 (风险 ${detail.severity}/10)`)
           : (en ? `Needs review (risk ${detail.severity}/10)` : `需确认 (风险 ${detail.severity}/10)`)
         : null;
-    const parts = [head, stepPart, verdictPart].filter(Boolean);
+    const fallbackPart = detail?.policyGuardianFallback
+      ? (en ? 'Fallback to official' : '已回退官方')
+      : null;
+    const parts = [head, stepPart, verdictPart, fallbackPart].filter(Boolean);
     return parts.length > 0 ? parts.join(' · ') : (en ? 'Background safety guard evaluation' : '工具安全审查 (后台护栏)');
   }
 

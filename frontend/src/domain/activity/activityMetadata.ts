@@ -36,6 +36,9 @@ export interface ActivityPurposeDetail {
   subagentRole?: string;
   subagentRoleBucket?: string;
   subagentPolicyMatch?: string;
+  policyGuardianFallback?: boolean;
+  policyGuardianFallbackFrom?: string;
+  policyGuardianFallbackReason?: string;
   compressionBeforeTokens?: number | null;
   compressionAfterTokens?: number | null;
   compressionSummaryTokens?: number | null;
@@ -81,6 +84,9 @@ export function parseActivityPurposeDetail(
     subagentRole: str('subagent_role'),
     subagentRoleBucket: str('subagent_role_bucket'),
     subagentPolicyMatch: str('subagent_policy_match'),
+    policyGuardianFallback: raw.policy_guardian_fallback === true ? true : undefined,
+    policyGuardianFallbackFrom: str('policy_guardian_fallback_from'),
+    policyGuardianFallbackReason: str('policy_guardian_fallback_reason'),
     compressionBeforeTokens: num('compression_before_tokens'),
     compressionAfterTokens: num('compression_after_tokens'),
     compressionSummaryTokens: num('compression_summary_tokens'),
