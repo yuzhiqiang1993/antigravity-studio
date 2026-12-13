@@ -188,6 +188,9 @@ func mergeImportedAccount(existing, incoming model.AccountInfo) model.AccountInf
 	if merged.ProxyConfig == nil {
 		merged.ProxyConfig = existing.ProxyConfig
 	}
+	if strings.TrimSpace(merged.UltraTier) == "" {
+		merged.UltraTier = existing.UltraTier
+	}
 	if merged.AddedAt == 0 {
 		merged.AddedAt = existing.AddedAt
 	}

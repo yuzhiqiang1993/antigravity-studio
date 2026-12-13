@@ -440,3 +440,22 @@ func (s *AccountStore) UpdateAccountProxyConfig(id string, proxyConfig *model.Ac
 		return accounts, activeID, customTags, true, nil
 	})
 }
+
+// UpdateAccountUltraTier 更新用户手动标记的 Ultra 倍率档位（"5x" | "20x" | ""，空串恢复按快照自动推断）。
+func (s *AccountStore) UpdateAccountUltraTier(idOrEmail string, ultraTier model.UltraTier) error {
+	normalized, ok := model.NormalizeUltraTier(ultraTier)
+	if !ok {
+		return fmt.Errorf("无效的 Ultra 档位: %s（仅支持 5x、20x 或留空自动识别）", ultraTier)
+	}
+	return s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+		idx := findAccountIndex(accounts, idOrEmail, accountLookupByIDOrTrimmedEmail)
+		if idx < 0 {
+			return nil, "", nil, false, fmt.Errorf("未找到账号: %s", idOrEmail)
+		}
+		if accounts[idx].UltraTier == normalized {
+			return nil, "", nil, false, nil
+		}
+		accounts[idx].UltraTier = normalized
+		return accounts, activeID, customTags, true, nil
+	})
+}
