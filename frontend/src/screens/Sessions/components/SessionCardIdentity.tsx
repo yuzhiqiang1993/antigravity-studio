@@ -62,14 +62,14 @@ function SessionCopyButton({ session, isZh }: SessionCopyButtonProps) {
   return (
     <StudioTooltip
       enabled={!copied}
-      text={`${t('sessionsCopySessionId') || '复制会话 ID'}\n${session.id}`}
+      text={`${t('sessionsCopySessionId')}\n${session.id}`}
       className="inline-flex shrink-0"
     >
       <button
         ref={copyBtnRef}
         type="button"
         onClick={handleCopyId}
-        aria-label={t('sessionsCopySessionId') || '复制会话 ID'}
+        aria-label={t('sessionsCopySessionId')}
         className={`inline-flex min-w-[74px] items-center gap-1 rounded py-[1px] font-mono text-[11px] transition-colors duration-150 cursor-pointer active:scale-95 ${
           copied
             ? 'justify-center px-1.5 studio-badge-success border font-semibold'
@@ -102,8 +102,7 @@ export function SessionIdentity({
   const workspaceLabel =
     session.workspaceName ||
     workspaceFileName(session.workspacePath) ||
-    t('sessionsGeneralWorkspace') ||
-    '通用工程';
+    t('sessionsGeneralWorkspace');
 
   const sources = getSessionSources(session);
 
@@ -190,7 +189,7 @@ export function SessionTitle({
   );
 
   const nativeTitle = onRename
-    ? `${session.title}\n(${t('sessionsDoubleClickRenameHint') || '双击修改标题或使用 AI 提炼'})`
+    ? `${session.title}\n(${t('sessionsDoubleClickRenameHint')})`
     : session.title;
 
   return (
@@ -233,7 +232,7 @@ export function SessionTitle({
       {session.isAbnormal && (
         <StatusBadge
           variant="warning"
-          label={t('sessionsCleanupAbnormal') || '损坏会话'}
+          label={t('sessionsCleanupAbnormal')}
           size="sm"
           className="shrink-0"
         />

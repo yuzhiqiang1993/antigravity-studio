@@ -38,21 +38,20 @@ export function SessionBatchBar({
       <div className="flex items-center gap-2.5">
         <CheckSquare size={15} className="text-[var(--md-sys-color-on-primary-container)]" />
         <span className="text-xs font-semibold tabular-nums">
-          {t('sessionsBatchSelectedCount', { count: state.selectedSessionIds.size }) ||
-            `已选择 ${state.selectedSessionIds.size} 项`}
+          {t('sessionsBatchSelectedCount', { count: state.selectedSessionIds.size })}
         </span>
 
         {/* 快速筛选生效微胶囊 */}
         {isCustomRuleActive && (
           <div className="flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold studio-badge-active">
             <Filter size={11} />
-            <span>{t('sessionsQuickFilterActiveBadge') || '已启用快速筛选'}</span>
+            <span>{t('sessionsQuickFilterActiveBadge')}</span>
             {onResetCleanupRule && (
               <button
                 type="button"
                 onClick={onResetCleanupRule}
                 className="ml-0.5 rounded-full p-0.5 hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
-                title={t('sessionsClearFilter') || '清除筛选'}
+                title={t('sessionsClearFilter')}
               >
                 <X size={10} />
               </button>
@@ -69,11 +68,11 @@ export function SessionBatchBar({
           icon={<Filter size={12} />}
           onClick={onOpenCleanupRuleDialog}
         >
-          {t('sessionsQuickFilter') || '快速筛选'}
+          {t('sessionsQuickFilter')}
         </StudioButton>
 
         <StudioButton variant="text" size="xs" onClick={onSelectAllVisible}>
-          {t('sessionsBatchSelectAll') || '全选当前结果'}
+          {t('sessionsBatchSelectAll')}
         </StudioButton>
 
         <StudioButton
@@ -84,9 +83,8 @@ export function SessionBatchBar({
           onClick={() => onBatchMove(selectedSessions)}
         >
           {state.selectedSessionIds.size > 0
-            ? t('sessionsBatchMoveCount', { count: state.selectedSessionIds.size }) ||
-              `迁移 (${state.selectedSessionIds.size})`
-            : t('sessionsBatchMoveShort') || '迁移'}
+            ? t('sessionsBatchMoveCount', { count: state.selectedSessionIds.size })
+            : t('sessionsBatchMoveShort')}
         </StudioButton>
 
         <StudioButton
@@ -97,9 +95,8 @@ export function SessionBatchBar({
           onClick={() => onBatchDelete(Array.from(state.selectedSessionIds))}
         >
           {state.selectedSessionIds.size > 0
-            ? t('sessionsBatchDeleteCount', { count: state.selectedSessionIds.size }) ||
-              `删除 (${state.selectedSessionIds.size})`
-            : t('commonDelete') || '删除'}
+            ? t('sessionsBatchDeleteCount', { count: state.selectedSessionIds.size })
+            : t('commonDelete')}
         </StudioButton>
       </div>
     </div>
@@ -129,14 +126,14 @@ export function SessionCleanupBanner({
       <div className="flex items-center gap-2">
         <Filter size={14} className="text-[var(--studio-text-accent)]" />
         <span className="text-xs font-medium">
-          {t('sessionsCleanupActiveBanner') || '已筛选出符合清理条件的会话'} ({state.filteredSessions.length})
+          {t('sessionsCleanupActiveBanner')} ({state.filteredSessions.length})
         </span>
       </div>
 
       <div className="flex items-center gap-2">
         {onResetCleanupRule && (
           <StudioButton variant="text" size="xs" onClick={onResetCleanupRule}>
-            {t('sessionsClearFilter') || '清除筛选'}
+            {t('sessionsClearFilter')}
           </StudioButton>
         )}
 
@@ -147,7 +144,7 @@ export function SessionCleanupBanner({
             icon={<CheckSquare size={12.5} />}
             onClick={onApplyCleanupAndSelectAll}
           >
-            {t('sessionsCleanupSelectAllPrompt') || '一键全选并批量清理'}
+            {t('sessionsCleanupSelectAllPrompt')}
           </StudioButton>
         )}
       </div>

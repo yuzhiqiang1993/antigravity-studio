@@ -49,14 +49,14 @@ function WorkspaceFilterSearch({
           type="text"
           value={workspaceSearch}
           onChange={(e) => setWorkspaceSearch(e.target.value)}
-          placeholder={t('sessionsSearchWorkspacePlaceholder') || '搜索工程名称或路径...'}
+          placeholder={t('sessionsSearchWorkspacePlaceholder')}
           className="flex-1 bg-transparent text-[11px] outline-none text-[var(--studio-text-primary)] placeholder:text-[var(--studio-text-muted)]"
         />
         {workspaceSearch && (
           <button
             type="button"
             onClick={() => setWorkspaceSearch('')}
-            aria-label={t('commonClear') || '清空'}
+            aria-label={t('commonClear')}
             className="rounded p-0.5 text-[var(--studio-icon-muted)] hover:text-[var(--studio-text-primary)] cursor-pointer"
           >
             <X size={11} />
@@ -93,7 +93,7 @@ export function SessionWorkspaceFilter({
   const selectedWsCount = selectedWs ? workspaceSessionCounts[sanitizeWorkspacePath(selectedWs)] || 0 : 0;
   const wsLabel = selectedWs
     ? `${selectedWsName} (${selectedWsCount})`
-    : t('sessionsAllProjects') || '全部工程';
+    : t('sessionsAllProjects');
 
   // 过滤工作区列表
   const filteredWorkspaces = useMemo(() => {
@@ -137,7 +137,7 @@ export function SessionWorkspaceFilter({
 
         {/* 全部工程选项 */}
         <StudioDropdownMenuItem
-          text={t('sessionsAllProjects') || '全部工程'}
+          text={t('sessionsAllProjects')}
           isSelected={!selectedWs}
           showCheckSlot
           trailingText={String(state.sessions.length)}
@@ -194,11 +194,11 @@ export function SessionCleanupFilterButton({
   if (!onOpenCleanupRuleDialog) return null;
 
   const isActive = state.currentFilter.cleanupRule.isCustomActive;
-  const label = t('sessionsQuickFilter') || '快速筛选';
+  const label = t('sessionsQuickFilter');
 
   return (
     <div className="inline-flex items-center shrink-0">
-      <StudioTooltip text={t('sessionsQuickFilterTooltip') || '按未活动天数、模型调用深度、空壳或损坏状态筛选会话'}>
+      <StudioTooltip text={t('sessionsQuickFilterTooltip')}>
         <button
           type="button"
           onClick={onOpenCleanupRuleDialog}
@@ -215,10 +215,10 @@ export function SessionCleanupFilterButton({
         </button>
       </StudioTooltip>
       {isActive && onResetCleanupRule && (
-        <StudioTooltip text={t('sessionsClearFilter') || '清除筛选'}>
+        <StudioTooltip text={t('sessionsClearFilter')}>
           <button
             type="button"
-            aria-label={t('sessionsClearFilter') || '清除筛选'}
+            aria-label={t('sessionsClearFilter')}
             onClick={onResetCleanupRule}
             className="flex h-8 w-6 items-center justify-center rounded-r-lg border border-l-[color-mix(in_srgb,var(--md-sys-color-primary)_25%,transparent)] border-[color-mix(in_srgb,var(--md-sys-color-primary)_50%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_55%,var(--md-sys-color-surface-container-high))] text-[var(--studio-text-accent)] transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_18%,transparent)] cursor-pointer"
           >
@@ -248,11 +248,11 @@ export function SessionSortFilter({
   const { t } = useTranslation();
   // 排序文案
   const currentSortKey = SORT_LABEL_KEYS[state.currentFilter.sortOrder] || 'sessionsSortRecent';
-  const sortLabel = t(currentSortKey) || '最近更新';
+  const sortLabel = t(currentSortKey);
 
   return (
     <div className="relative">
-      <StudioTooltip text={t('sessionsSortTooltip', { sort: sortLabel }) || `排序：${sortLabel}`}>
+      <StudioTooltip text={t('sessionsSortTooltip', { sort: sortLabel })}>
         <button
           type="button"
           onClick={() => {
@@ -320,15 +320,15 @@ export function SessionViewControls({
         options={[
           {
             value: 'flat',
-            label: t('sessionsViewFlat') || '平铺列表',
+            label: t('sessionsViewFlat'),
             icon: <List size={13} />,
-            title: t('sessionsViewFlatTooltip') || '当前平铺展示，点击按工程目录分组',
+            title: t('sessionsViewFlatTooltip'),
           },
           {
             value: 'grouped',
-            label: t('sessionsViewGrouped') || '目录分组',
+            label: t('sessionsViewGrouped'),
             icon: <ListTree size={13} />,
-            title: t('sessionsViewGroupedTooltip') || '当前按工程目录分组，点击切换平铺列表',
+            title: t('sessionsViewGroupedTooltip'),
           },
         ]}
       />
@@ -342,19 +342,19 @@ export function SessionViewControls({
           onClick={onToggleBatchMode}
           className="border border-[color-mix(in_srgb,var(--md-sys-color-primary)_40%,transparent)] px-2.5"
         >
-          {t('sessionsBatchModeExit') || '退出批量'}
+          {t('sessionsBatchModeExit')}
           {state.selectedSessionIds.size > 0 && ` (${state.selectedSessionIds.size})`}
         </StudioButton>
       ) : (
-        <StudioTooltip text={t('sessionsBatchMode') || '批量管理'}>
+        <StudioTooltip text={t('sessionsBatchMode')}>
           <button
             type="button"
-            aria-label={t('sessionsBatchMode') || '批量管理'}
+            aria-label={t('sessionsBatchMode')}
             onClick={onToggleBatchMode}
             className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors cursor-pointer ${surfaceControlBg} ${surfaceControlBorder} text-[var(--studio-text-secondary)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_5%,var(--md-sys-color-surface-container-high))]`}
           >
             <CheckSquare size={13} />
-            <span>{t('sessionsBatchMode') || '批量管理'}</span>
+            <span>{t('sessionsBatchMode')}</span>
           </button>
         </StudioTooltip>
       )}

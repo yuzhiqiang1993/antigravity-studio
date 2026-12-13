@@ -77,7 +77,7 @@ export const SessionScreen: React.FC = () => {
     <div className="flex h-full w-full flex-col gap-3 overflow-hidden px-4 sm:px-5 pb-2">
       {/* 1. 顶部大标题与 Badge 计数 */}
       <PageHeader
-        title={t('sessionsTitle') || '会话管理'}
+        title={t('sessionsTitle')}
         className="-mx-4 px-4 pt-4 pb-0 sm:-mx-5 sm:px-5"
         badge={
           <AnimatedCount

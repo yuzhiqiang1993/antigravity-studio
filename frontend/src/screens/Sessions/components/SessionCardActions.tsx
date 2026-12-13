@@ -30,11 +30,11 @@ function SessionActionButtons({
   const { t } = useTranslation();
   const pinActionLabel = session.isPinned
     ? isZh ? '取消置顶' : 'Unpin'
-    : t('sessionsTogglePin') || '置顶会话';
-  const moveLabel = t('sessionsMoveWorkspace') || '迁移工作区';
-  const renameLabel = t('sessionsRenameAiHint') || '重命名 / AI 提炼标题';
-  const revealLabel = t('sessionsOpenWorkspace') || '打开所属项目目录';
-  const deleteLabel = t('sessionsDelete') || '删除会话';
+    : t('sessionsTogglePin');
+  const moveLabel = t('sessionsMoveWorkspace');
+  const renameLabel = t('sessionsRenameAiHint');
+  const revealLabel = t('sessionsOpenWorkspace');
+  const deleteLabel = t('sessionsDelete');
 
   return (
     <div
@@ -130,14 +130,14 @@ function SessionUpdatedTime({ session, isZh }: SessionUpdatedTimeProps) {
     const diffMs = Math.max(0, now - session.updatedAtEpochMillis);
     const diffMin = Math.floor(diffMs / 60000);
     let rel: string;
-    if (diffMin < 1) rel = t('sessionsJustNow') || '刚刚';
-    else if (diffMin < 60) rel = t('sessionsMinutesAgo', { count: diffMin }) || `${diffMin} 分钟前`;
+    if (diffMin < 1) rel = t('sessionsJustNow');
+    else if (diffMin < 60) rel = t('sessionsMinutesAgo', { count: diffMin });
     else {
       const diffHour = Math.floor(diffMin / 60);
-      if (diffHour < 24) rel = t('sessionsHoursAgo', { count: diffHour }) || `${diffHour} 小时前`;
+      if (diffHour < 24) rel = t('sessionsHoursAgo', { count: diffHour });
       else {
         const diffDay = Math.floor(diffHour / 24);
-        if (diffDay < 30) rel = t('sessionsDaysAgo', { count: diffDay }) || `${diffDay} 天前`;
+        if (diffDay < 30) rel = t('sessionsDaysAgo', { count: diffDay });
         else {
           const d = new Date(session.updatedAtEpochMillis);
           rel = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

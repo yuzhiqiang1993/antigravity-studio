@@ -72,7 +72,7 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
               type="text"
               value={state.currentFilter.query}
               onChange={(e) => onFilterChange({ ...state.currentFilter, query: e.target.value })}
-              placeholder={t('sessionsSearchPlaceholder') || '搜索标题、ID 或项目...'}
+              placeholder={t('sessionsSearchPlaceholder')}
               className="flex-1 bg-transparent text-xs outline-none text-[var(--studio-text-primary)] placeholder:text-[var(--studio-text-muted)]"
             />
             {state.currentFilter.query !== '' && (
@@ -80,7 +80,7 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
                 type="button"
                 onClick={() => onFilterChange({ ...state.currentFilter, query: '' })}
                 className="rounded p-0.5 opacity-60 transition-opacity hover:opacity-100 cursor-pointer"
-                aria-label={t('commonClear') || '清空'}
+                aria-label={t('commonClear')}
               >
                 <X size={13} />
               </button>
