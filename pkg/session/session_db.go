@@ -107,19 +107,19 @@ func ReadSessionDBMetadata(dbFile string, needStepCount, needWorkspace, needToke
 	ConversationFilesMu.RLock()
 	defer ConversationFilesMu.RUnlock()
 
-	if !FileExists(dbFile) {
+	info, err := os.Stat(dbFile)
+	if err != nil || info.IsDir() {
 		return result
 	}
 
-	sig, hasSig := sessionDBFileSignature(dbFile)
-	var cached sessionDBMetaCacheEntry
-	var hasCached bool
+	sig, _, _, hasSig := sessionDBFileMetaFromInfo(dbFile, info)
+	updated := sessionDBMetaCacheEntry{sig: sig}
 	if hasSig {
 		sessionDBMetaMu.Lock()
 		entry, hit := sessionDBMetaCache[dbFile]
+		sessionDBMetaMu.Unlock()
 		if hit && entry.sig == sig {
-			cached = entry
-			hasCached = true
+			updated = entry
 			if needStepCount && entry.hasStepCount {
 				result.StepCount = entry.stepCount
 				result.ModelCallCount = entry.modelCallCount
@@ -134,7 +134,6 @@ func ReadSessionDBMetadata(dbFile string, needStepCount, needWorkspace, needToke
 				needTokens = false
 			}
 		}
-		sessionDBMetaMu.Unlock()
 	}
 
 	if !needStepCount && !needWorkspace && !needTokens {
@@ -146,11 +145,6 @@ func ReadSessionDBMetadata(dbFile string, needStepCount, needWorkspace, needToke
 		return result
 	}
 	defer db.Close()
-
-	updated := sessionDBMetaCacheEntry{sig: sig}
-	if hasCached {
-		updated = cached
-	}
 
 	if needStepCount {
 		var count int
@@ -262,43 +256,43 @@ func ReadSessionDBTokenStats(dbFile string) SessionDBTokenStats {
 	return ReadSessionDBMetadata(dbFile, false, false, true).TokenStats
 }
 
-func sessionDBModTimeMillis(dbFile string) (int64, bool) {
+// SessionDBModTimeMillis 返回会话物理库（含 -wal）的最新修改时间毫秒值。
+func SessionDBModTimeMillis(dbFile string) (int64, bool) {
 	info, err := os.Stat(dbFile)
 	if err != nil || info.IsDir() || info.Size() <= 0 {
 		return 0, false
 	}
-	modMs := info.ModTime().UnixMilli()
-	if walInfo, walErr := os.Stat(dbFile + "-wal"); walErr == nil && !walInfo.IsDir() {
-		if walMs := walInfo.ModTime().UnixMilli(); walMs > modMs {
-			modMs = walMs
-		}
-	}
-	return modMs, true
+	updatedAtMs, _, _ := sessionDBWALMeta(dbFile, info)
+	return updatedAtMs, true
 }
 
-func sessionDBFileSignature(dbFile string) (int64, bool) {
-	sig, _, _, ok := sessionDBFileMeta(dbFile)
-	return sig, ok
+func sessionDBWALMeta(dbFile string, info os.FileInfo) (updatedAtMs, walMtime, walSize int64) {
+	updatedAtMs = info.ModTime().UnixMilli()
+	if walInfo, err := os.Stat(dbFile + "-wal"); err == nil && !walInfo.IsDir() {
+		updatedAtMs = max(updatedAtMs, walInfo.ModTime().UnixMilli())
+		walMtime = walInfo.ModTime().UnixNano()
+		walSize = walInfo.Size()
+	}
+	return updatedAtMs, walMtime, walSize
 }
 
 // sessionDBFileMeta 单次 stat 同时返回 .db/.db-wal 的内容签名、最新修改时间毫秒值与 WAL 体积，
 // 供会话 HUD 与活步骤缓存避免重复 stat 及按 WAL 体积实施冷却节流。
 func sessionDBFileMeta(dbFile string) (sig int64, updatedAtMs int64, walSize int64, ok bool) {
 	info, err := os.Stat(dbFile)
-	if err != nil || info.IsDir() || info.Size() <= 0 {
+	if err != nil || info.IsDir() {
+		return 0, 0, 0, false
+	}
+	return sessionDBFileMetaFromInfo(dbFile, info)
+}
+
+func sessionDBFileMetaFromInfo(dbFile string, info os.FileInfo) (sig, updatedAtMs, walSize int64, ok bool) {
+	if info.Size() <= 0 {
 		return 0, 0, 0, false
 	}
 	dbMtime := info.ModTime().UnixNano()
 	dbSize := info.Size()
-	updatedAtMs = info.ModTime().UnixMilli()
-	var walMtime int64
-	if walInfo, walErr := os.Stat(dbFile + "-wal"); walErr == nil && !walInfo.IsDir() {
-		walMtime = walInfo.ModTime().UnixNano()
-		walSize = walInfo.Size()
-		if walMs := walInfo.ModTime().UnixMilli(); walMs > updatedAtMs {
-			updatedAtMs = walMs
-		}
-	}
+	updatedAtMs, walMtime, walSize := sessionDBWALMeta(dbFile, info)
 
 	sessionDBSigMu.Lock()
 	if cached, hit := sessionDBSigCache[dbFile]; hit &&

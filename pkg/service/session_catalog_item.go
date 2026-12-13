@@ -25,14 +25,14 @@ func resolveSessionCandidate(
 	dbFile := session.ConversationDBPath(root.rootDir, id)
 	pbFile := session.ConversationStoreFilePath(root.rootDir, id, ".pb")
 	brainDir := filepath.Join(root.rootDir, "brain", id)
-	hasPhysicalDB := session.FileExists(dbFile) || session.FileExists(pbFile)
-	hasBrainDir := session.DirExists(brainDir)
+	hasSQLiteDB := session.FileExists(dbFile)
+	hasPhysicalDB := hasSQLiteDB || session.FileExists(pbFile)
 
 	hasTranscript := transcriptPath != ""
 	inIndex := candidate.index != nil || candidate.cli != nil || candidate.row != nil
 
 	// 幽灵行防线：无物理库、无转录、且索引未指向有效 brain 目录时坚决丢弃。
-	if !hasPhysicalDB && !hasTranscript && !(inIndex && hasBrainDir) {
+	if !hasPhysicalDB && !hasTranscript && !(inIndex && session.DirExists(brainDir)) {
 		return model.SessionItem{}, sessionCustomMeta{}, false, false
 	}
 
@@ -44,7 +44,6 @@ func resolveSessionCandidate(
 		return model.SessionItem{}, sessionCustomMeta{}, false, false
 	}
 
-	hasSQLiteDB := session.FileExists(dbFile)
 	hasWorkspaceFromMemory := custom.Workspace != "" ||
 		(candidate.index != nil && candidate.index.WorkspacePath != "") ||
 		(candidate.cli != nil && candidate.cli.WorkspacePath != "") ||
@@ -59,8 +58,8 @@ func resolveSessionCandidate(
 	}
 
 	var dbMeta session.SessionDBMetadata
-	if hasSQLiteDB || needDBWorkspace || needDBTokens {
-		dbMeta = session.ReadSessionDBMetadata(dbFile, hasSQLiteDB, needDBWorkspace, needDBTokens)
+	if hasSQLiteDB {
+		dbMeta = session.ReadSessionDBMetadata(dbFile, true, needDBWorkspace, needDBTokens)
 	}
 
 	annotationTitle, annotationModMs := session.ReadAnnotationTitle(root.rootDir, id)
