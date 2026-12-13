@@ -243,6 +243,53 @@ func TestWakeSingleReplacementKeepsCancellation(t *testing.T) {
 	}
 }
 
+func TestBatchStopLeavesQuickWakeRunning(t *testing.T) {
+	runner, acc := newSingleWakeTestRunner(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	entered := make(chan context.Context, 1)
+	runner.wake = func(probe context.Context, _ *model.AccountInfo, _ string, _ []string, _ string, _ *network.Registry, _ network.ProjectIDWriter) (*AccountWakeResult, error) {
+		entered <- probe
+		<-probe.Done()
+		return &AccountWakeResult{Success: false}, probe.Err()
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := runner.WakeSingle(ctx, acc.ID, []model.AccountWakeTarget{model.AccountWakeTargetGemini}, "ping")
+		done <- err
+	}()
+	var probe context.Context
+	select {
+	case probe = <-entered:
+	case err := <-done:
+		t.Fatalf("wake ended before the probe: %v", err)
+	}
+	runner.Stop()
+	if probe.Err() != nil {
+		t.Fatal("batch stop canceled the quick wake")
+	}
+	runner.StopSingle(acc.ID)
+	if probe.Err() == nil {
+		t.Fatal("StopSingle did not cancel the quick wake")
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStaleWakeProgressIsDropped(t *testing.T) {
+	runner, _ := newSingleWakeTestRunner(t)
+	var seen []bool
+	runner.onProgress = func(progress model.AccountWakeProgress) {
+		seen = append(seen, progress.IsRunning)
+	}
+	runner.emitProgress(model.AccountWakeProgress{IsRunning: true}, 2)
+	runner.emitProgress(model.AccountWakeProgress{IsRunning: false}, 1)
+	if len(seen) != 1 || !seen[0] {
+		t.Fatalf("progress events=%v, want only the newer running snapshot", seen)
+	}
+}
+
 func TestWakeSingleAccount(t *testing.T) {
 	runner, acc := newSingleWakeTestRunner(t)
 	// mock runner 的 wake 函数
