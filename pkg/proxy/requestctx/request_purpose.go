@@ -22,10 +22,14 @@ type RequestPurposeInfo struct {
 	IsSecondReview      bool
 	ParentSessionID     string
 	SubagentTask        string
-	SubagentTypeName    string
-	SubagentRole        string
-	SubagentRoleBucket  string
-	SubagentPolicyMatch string
+	SubagentTypeName             string
+	SubagentRole                 string
+	SubagentRoleBucket           string
+	SubagentPolicyMatch          string
+	GuardianCascadeID            string
+	PolicyGuardianFallback       bool
+	PolicyGuardianFallbackFrom   string
+	PolicyGuardianFallbackReason string
 }
 
 var (
@@ -59,6 +63,12 @@ func DetectRequestPurpose(bodyBytes []byte, path string, requestedModel string) 
 	//    优先级高于对话正文文本检测，避免长对话历史中引用护栏/标题/搜索关键词时误判。
 	if m := matchFiveSegmentCheckpoint(bodyBytes, snippet); len(m) >= 3 {
 		return populateCompressionTaskInfo(bodyBytes, m)
+	}
+
+	// 2.5 新版 PolicyGuardian 工具调用安全审查：虽然复用 agent/<主会话ID>/... 请求前缀，
+	//     但结构化 tools/systemInstruction 明确声明 submit_verdict 裁决器，须优先于普通 agent 路径识别。
+	if pgInfo, ok := detectPolicyGuardianInfo(bodyBytes, snippet); ok {
+		return pgInfo
 	}
 
 	// 3. 主会话正常请求（requestId 包含 agent/）：不受历史消息正文关键词干扰

@@ -32,6 +32,18 @@ func (p *byokPipeline) deliverResponse(upstreamResp *http.Response) {
 		if payload, ok := parseOfficialErrorPayload(snippet); ok && strings.TrimSpace(payload.Error.Message) != "" {
 			p.markFailure(model.ErrorSourceUpstreamResponse, errors.New(strings.TrimSpace(payload.Error.Message)))
 		}
+		if p.in.deferFailureWrite {
+			if p.result.errorSource == nil {
+				msg := strings.TrimSpace(truncateForLog(snippet, 240))
+				if msg == "" {
+					msg = fmt.Sprintf("HTTP %d", upstreamResp.StatusCode)
+				}
+				p.markFailure(model.ErrorSourceUpstreamResponse, errors.New(msg))
+			}
+			p.result.statusCode = upstreamResp.StatusCode
+			p.result.fallbackEligible = true
+			return
+		}
 		prependResponseBody(upstreamResp, snippet)
 	}
 
@@ -263,6 +275,10 @@ func (p *byokPipeline) deliverPassthroughResponse(upstreamResp *http.Response, i
 
 // writeBYOKStreamHTTPError 仅在下游尚未收到响应头时使用普通协议错误体。
 func (p *byokPipeline) writeBYOKStreamHTTPError(status int, cause error) error {
+	if p.in.deferFailureWrite && status != model.StatusClientClosedRequest {
+		p.result.fallbackEligible = true
+		return cause
+	}
 	w := p.in.w
 	for _, key := range upstreamRepresentationHeaders {
 		w.Header().Del(key)

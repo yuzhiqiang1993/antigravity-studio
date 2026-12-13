@@ -172,6 +172,7 @@ func cloneAppConfigStruct(cfg model.AppConfig) model.AppConfig {
 		}
 		cfg.SubagentModelPolicy.RoleRules = rules
 	}
+	cfg.PolicyGuardianModelPolicy.ModelID = clonePtr(cfg.PolicyGuardianModelPolicy.ModelID)
 	cfg.HostExperiments.Overrides = maps.Clone(cfg.HostExperiments.Overrides)
 	cfg.HostLaunchProxyEnvEnabled = clonePtr(cfg.HostLaunchProxyEnvEnabled)
 	cfg.HostLaunchExcludedInjections = cloneStringSliceMap(cfg.HostLaunchExcludedInjections)
