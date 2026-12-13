@@ -414,20 +414,17 @@ export function resolveActivityRouteMeta(
     !!log.routed_account_email &&
     !!log.host_account_email &&
     log.routed_account_email !== log.host_account_email;
-  const routeStatusKey: I18nKey =
-    strategy === 'RESET_FIRST'
-      ? isDifferentAccount
-        ? 'activityDetailStatusExpiring'
-        : 'activityDetailStatusDirect'
-      : strategy === 'FAILOVER_RELAY'
-        ? isDifferentAccount
-          ? 'activityDetailStatusRelayed'
-          : 'activityDetailStatusDirect'
-        : strategy === 'ROUND_ROBIN'
-          ? 'activityDetailStatusRoundRobin'
-          : strategy === 'STICKY_SESSION'
-            ? 'activityDetailStatusSticky'
-            : 'activityDetailStatusDirect';
+  const sameAccountStatus: Partial<Record<string, I18nKey>> = {
+    ROUND_ROBIN: 'activityDetailStatusRoundRobin',
+    STICKY_SESSION: 'activityDetailStatusSticky',
+  };
+  const differentAccountStatus: Partial<Record<string, I18nKey>> = {
+    RESET_FIRST: 'activityDetailStatusExpiring',
+    FAILOVER_RELAY: 'activityDetailStatusRelayed',
+  };
+  const routeStatusKey = (isDifferentAccount ? differentAccountStatus[strategy] : undefined)
+    ?? sameAccountStatus[strategy]
+    ?? 'activityDetailStatusDirect';
   // BYOK 没有账号池调度时，不把“主号稳定响应”这种账号池语义套到服务商转发上。
   const showRouteStatus = Boolean(strategy) || log.is_official_passthrough;
   const accountEmail = log.routed_account_email || log.host_account_email;
