@@ -89,6 +89,15 @@ func ResolveModelIdentityCached(rawModelID string) ResolvedModelIdentity {
 		if !strings.HasSuffix(lowerCanon, "-preview") && !strings.HasPrefix(lowerCanon, "tab_") && !strings.HasPrefix(lowerCanon, "chat_") {
 			addOfficialWithVendor(canonicalID + "-preview")
 		}
+		// 官方直连命名空间暂未收录的新型号（如 gemini-nano-banana-3），在直连键之后按确定顺序
+		// 回退到 Google Vertex 及主流原价聚合目录镜像；一旦直连目录收录则自动优先命中直连键。
+		if vendor := officialVendorPrefix(canonicalID); vendor != "" && !strings.HasPrefix(lowerCanon, "tab_") && !strings.HasPrefix(lowerCanon, "chat_") {
+			if vendor == "google" {
+				keys = appendUniqueTrimmedKey(keys, "google-vertex/"+canonicalID)
+			}
+			keys = appendUniqueTrimmedKey(keys, "vercel/"+vendor+"/"+canonicalID)
+			keys = appendUniqueTrimmedKey(keys, "openrouter/"+vendor+"/"+canonicalID)
+		}
 	}
 	info := ResolvedModelIdentity{
 		revision:     rev,

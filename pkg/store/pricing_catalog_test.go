@@ -611,3 +611,32 @@ func TestPricingCatalogPromotesPrimaryFileOverHostFallback(t *testing.T) {
 	}
 	assertPricingAmount(t, est.CostUSD, 18)
 }
+
+func TestOfficialNanoBananaPricingFallbackAndDirectPreference(t *testing.T) {
+	keys := UsagePriceKeys("gemini-nano-banana-3", true, nil)
+	if !IsKnownOfficialModelIdentity("gemini-nano-banana-3") {
+		t.Fatal("expected gemini-nano-banana-3 to match official grammar without cache")
+	}
+
+	// 官方 google 节点尚未收录时，按确定顺序命中 vercel/google 镜像费率（含 cache_read）。
+	fallbackCat := pricingTestCatalog(t, `{
+		"vercel":{"models":{"google/gemini-nano-banana-3":{"cost":{"input":1.5,"output":7.5,"cache_read":0.15}}}},
+		"openrouter":{"models":{"google/gemini-nano-banana-3":{"cost":{"input":1.5,"output":7.5}}}}
+	}`)
+	est := fallbackCat.EstimateCostWithKeys(keys, 1e6, 1e6, 1e6, 0, 0)
+	if !est.Matched || !est.Complete || est.Key != "vercel/google/gemini-nano-banana-3" {
+		t.Fatalf("expected vercel mirror fallback, got %+v", est)
+	}
+	assertPricingAmount(t, est.CostUSD, 9.15)
+
+	// 官方 google 节点收录后，必须优先命中官方直连键。
+	directCat := pricingTestCatalog(t, `{
+		"google":{"models":{"gemini-nano-banana-3":{"cost":{"input":1.2,"output":6.0,"cache_read":0.12}}}},
+		"vercel":{"models":{"google/gemini-nano-banana-3":{"cost":{"input":1.5,"output":7.5,"cache_read":0.15}}}}
+	}`)
+	estDirect := directCat.EstimateCostWithKeys(keys, 1e6, 1e6, 0, 0, 0)
+	if !estDirect.Matched || !estDirect.Complete || estDirect.Key != "google/gemini-nano-banana-3" {
+		t.Fatalf("expected direct google rate to take priority, got %+v", estDirect)
+	}
+	assertPricingAmount(t, estDirect.CostUSD, 7.2)
+}
