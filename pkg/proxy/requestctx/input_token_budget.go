@@ -94,28 +94,14 @@ func bindingSupportsTokenEstimate(binding model.ProviderModelBinding) bool {
 // Responses 协议则用 input_image。这里同时覆盖两种形态。
 func bodyHasImageContent(root map[string]any) bool {
 	for _, key := range []string{"messages", "input"} {
-		list, ok := root[key].([]any)
-		if !ok {
-			continue
-		}
+		list, _ := root[key].([]any)
 		for _, item := range list {
-			msg, ok := item.(map[string]any)
-			if !ok {
-				continue
-			}
-			content, ok := msg["content"].([]any)
-			if !ok {
-				continue
-			}
+			msg, _ := item.(map[string]any)
+			content, _ := msg["content"].([]any)
 			for _, part := range content {
 				block, ok := part.(map[string]any)
-				if !ok {
-					continue
-				}
-				for _, imageKey := range []string{"image_url", "input_image", "imageUrl"} {
-					if _, exists := block[imageKey]; exists {
-						return true
-					}
+				if ok && hasAnyKey(block, "image_url", "input_image", "imageUrl") {
+					return true
 				}
 			}
 		}
@@ -130,14 +116,14 @@ func bodyHasImageContent(root map[string]any) bool {
 //	messages: tokens += 4 + 各 content 估算
 //	tools:   tokens += 8 + estimate(name) + estimate(description) + estimateJson(parameters)
 //
-// 其中 Thinking 在 Responses 协议下记 0，其余记 8 + estimate(text)。
+// 调用方已排除图片，thinking 和 reasoning 块按 8 + estimate(thinking) 计。
 func estimateInputTokens(root map[string]any) int64 {
 	tokens := int64(3)
 
-	if s, ok := stringOf(root["instructions"]); ok && s != "" {
+	if s, ok := root["instructions"].(string); ok && s != "" {
 		tokens += 4 + estimateText(s)
 	}
-	if s, ok := stringOf(root["system"]); ok && s != "" {
+	if s, ok := root["system"].(string); ok && s != "" {
 		tokens += 4 + estimateText(s)
 	}
 
@@ -163,12 +149,12 @@ func estimateInputTokens(root map[string]any) int64 {
 				continue
 			}
 			tokens += 8
-			tokens += estimateText(firstNonEmptyString(tool, "name"))
-			tokens += estimateText(firstNonEmptyString(tool, "description"))
+			tokens += estimateText(model.FirstTrimmedMapString(tool, "name"))
+			tokens += estimateText(model.FirstTrimmedMapString(tool, "description"))
 			// tools 的 schema 可能嵌在 function / parameters / input_schema 中
 			if fn, ok := tool["function"].(map[string]any); ok {
-				tokens += estimateText(firstNonEmptyString(fn, "name"))
-				tokens += estimateText(firstNonEmptyString(fn, "description"))
+				tokens += estimateText(model.FirstTrimmedMapString(fn, "name"))
+				tokens += estimateText(model.FirstTrimmedMapString(fn, "description"))
 				if params, ok := fn["parameters"]; ok {
 					tokens += estimateJSONValue(params)
 				}
@@ -191,13 +177,11 @@ func estimateMessageContent(msg map[string]any) int64 {
 			if !ok {
 				continue
 			}
-			switch {
-			case hasAnyKey(block, "image_url", "input_image", "imageUrl"):
-				// 图片内容无法按字符估算，贡献 0
-			case block["type"] == "thinking" || block["type"] == "reasoning":
-				tokens += 8 + estimateText(firstNonEmptyString(block, "thinking"))
+			switch block["type"] {
+			case "thinking", "reasoning":
+				tokens += 8 + estimateText(model.FirstTrimmedMapString(block, "thinking"))
 			default:
-				tokens += estimateText(firstNonEmptyString(block, "text"))
+				tokens += estimateText(model.FirstTrimmedMapString(block, "text"))
 			}
 		}
 	}
@@ -243,18 +227,4 @@ func hasAnyKey(obj map[string]any, keys ...string) bool {
 		}
 	}
 	return false
-}
-
-func stringOf(v any) (string, bool) {
-	s, ok := v.(string)
-	return s, ok
-}
-
-func firstNonEmptyString(m map[string]any, keys ...string) string {
-	for _, k := range keys {
-		if v, ok := m[k].(string); ok && strings.TrimSpace(v) != "" {
-			return strings.TrimSpace(v)
-		}
-	}
-	return ""
 }
