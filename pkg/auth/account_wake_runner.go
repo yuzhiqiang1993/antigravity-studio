@@ -42,6 +42,9 @@ type AccountWakeRunner struct {
 	cancel            context.CancelFunc
 	runID             uint64
 	singleRuns        map[string]*singleWakeRun
+	notifyMu          sync.Mutex
+	progressSeq       uint64
+	lastEmittedSeq    uint64
 }
 
 func NewAccountWakeRunner(
@@ -118,9 +121,9 @@ func (r *AccountWakeRunner) Prepare(accounts []model.AccountInfo) model.AccountW
 		TotalCount: selected,
 		States:     states,
 	}
-	snap := r.snapshotLocked()
+	snap, seq := r.takeProgressLocked()
 	r.mu.Unlock()
-	r.emitProgress(snap)
+	r.emitProgress(snap, seq)
 	return snap
 }
 
@@ -149,9 +152,9 @@ func (r *AccountWakeRunner) SetSelected(accountIDs []string, selected bool) mode
 		}
 	}
 	r.recountLocked()
-	snap := r.snapshotLocked()
+	snap, seq := r.takeProgressLocked()
 	r.mu.Unlock()
-	r.emitProgress(snap)
+	r.emitProgress(snap, seq)
 	return snap
 }
 
@@ -199,10 +202,10 @@ func (r *AccountWakeRunner) Start(parentCtx context.Context, req model.AccountWa
 		TotalCount: len(targetAccounts),
 		States:     states,
 	}
-	snap := r.snapshotLocked()
+	snap, seq := r.takeProgressLocked()
 	deferredUnlock = false
 	r.mu.Unlock()
-	r.emitProgress(snap)
+	r.emitProgress(snap, seq)
 
 	go r.run(ctx, runID, targetAccounts, targets, req, concurrency)
 	return nil
@@ -212,7 +215,6 @@ func (r *AccountWakeRunner) Stop() model.AccountWakeProgress {
 	r.mu.Lock()
 	cancel := r.cancel
 	r.cancel = nil
-	singles := maps.Clone(r.singleRuns)
 	r.runID++
 	r.progress.IsRunning = false
 	for id, state := range r.progress.States {
@@ -221,17 +223,13 @@ func (r *AccountWakeRunner) Stop() model.AccountWakeProgress {
 			r.progress.States[id] = state
 		}
 	}
-	snap := r.snapshotLocked()
+	snap, seq := r.takeProgressLocked()
 	r.mu.Unlock()
 
 	if cancel != nil {
 		cancel()
 	}
-	for _, run := range singles {
-		run.stop()
-	}
-
-	r.emitProgress(snap)
+	r.emitProgress(snap, seq)
 	return snap
 }
 
@@ -290,10 +288,10 @@ func (r *AccountWakeRunner) WakeSingle(
 			r.mu.Unlock()
 			return
 		}
-		out := r.snapshotLocked()
+		out, seq := r.takeProgressLocked()
 		r.mu.Unlock()
 		out.States[accountID] = partial
-		r.emitProgress(out)
+		r.emitProgress(out, seq)
 	})
 
 	r.persistWakeAccountStatuses(ownerCtx, accountID, state)
@@ -350,10 +348,10 @@ func (r *AccountWakeRunner) run(
 	}
 	cancel := r.cancel
 	r.cancel = nil
-	snap := r.snapshotLocked()
+	snap, seq := r.takeProgressLocked()
 	r.mu.Unlock()
 	cancel()
-	r.emitProgress(snap)
+	r.emitProgress(snap, seq)
 }
 
 func (r *AccountWakeRunner) markWakeTripped(runID uint64, accountID, reason string) {
@@ -432,9 +430,9 @@ func (r *AccountWakeRunner) updateState(
 		update(&state)
 	}
 	r.progress.States[accountID] = state
-	snap := r.snapshotLocked()
+	snap, seq := r.takeProgressLocked()
 	r.mu.Unlock()
-	r.emitProgress(snap)
+	r.emitProgress(snap, seq)
 	return true
 }
 
@@ -457,10 +455,10 @@ func (r *AccountWakeRunner) applyState(
 	} else {
 		r.progress.FailedCount++
 	}
-	snap := r.snapshotLocked()
+	snap, seq := r.takeProgressLocked()
 	r.mu.Unlock()
 
-	r.emitProgress(snap)
+	r.emitProgress(snap, seq)
 	r.persistWakeAccountStatuses(ctx, accountID, state)
 }
 
@@ -474,6 +472,11 @@ func (r *AccountWakeRunner) recountLocked() {
 	r.progress.TotalCount = selected
 }
 
+func (r *AccountWakeRunner) takeProgressLocked() (model.AccountWakeProgress, uint64) {
+	r.progressSeq++
+	return r.snapshotLocked(), r.progressSeq
+}
+
 func (r *AccountWakeRunner) snapshotLocked() model.AccountWakeProgress {
 	states := maps.Clone(r.progress.States)
 	if states == nil {
@@ -484,8 +487,15 @@ func (r *AccountWakeRunner) snapshotLocked() model.AccountWakeProgress {
 	return out
 }
 
-func (r *AccountWakeRunner) emitProgress(snap model.AccountWakeProgress) {
-	if r.onProgress != nil {
-		r.onProgress(snap)
+func (r *AccountWakeRunner) emitProgress(snap model.AccountWakeProgress, seq uint64) {
+	if r.onProgress == nil {
+		return
 	}
+	r.notifyMu.Lock()
+	defer r.notifyMu.Unlock()
+	if seq <= r.lastEmittedSeq {
+		return
+	}
+	r.lastEmittedSeq = seq
+	r.onProgress(snap)
 }
