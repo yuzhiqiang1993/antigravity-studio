@@ -215,7 +215,7 @@ func fetchCloudCodeProject(ctx context.Context, client *http.Client, base, token
 		client = &http.Client{Timeout: 8 * time.Second}
 	}
 	trimmed, err := postCloudCodeJSON(
-		ctx, client, base+"/v1internal:loadCodeAssist", token, ua,
+		ctx, client, base+CloudCodeLoadCodeAssistPath, token, ua,
 		[]byte(`{"metadata":{"ideType":"ANTIGRAVITY"}}`),
 		"loadCodeAssist", maxLoadCodeAssistResponseBytes, "不是有效 JSON 对象",
 	)

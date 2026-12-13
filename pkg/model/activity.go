@@ -6,12 +6,21 @@ import "strings"
 const (
 	ErrorSourceStudioProxy         = "STUDIO_PROXY"
 	ErrorSourceStudioAdapter       = "STUDIO_ADAPTER"
+	ErrorSourceUpstreamAuth        = "UPSTREAM_AUTH"
 	ErrorSourceUpstreamTransport   = "UPSTREAM_TRANSPORT"
 	ErrorSourceUpstreamResponse    = "UPSTREAM_RESPONSE"
 	ErrorSourceUpstreamProtocol    = "UPSTREAM_PROTOCOL"
 	ErrorSourceDownstreamTransport = "DOWNSTREAM_TRANSPORT"
 	ErrorSourceRequestCancelled    = "REQUEST_CANCELLED"
 	ErrorSourceUpstreamTimeout     = "UPSTREAM_TIMEOUT"
+)
+
+// Studio 本地网关与辅助推理模块之间约定的内部 HTTP 请求头名。
+const (
+	HeaderSessionID            = "X-Session-Id"
+	HeaderClientSource         = "X-Client-Source"
+	HeaderStudioRequestPurpose = "X-Studio-Request-Purpose"
+	HeaderStudioOperationID    = "X-Studio-Operation-Id"
 )
 
 // ActivityLog 映射 activity_logs SQLite 表。

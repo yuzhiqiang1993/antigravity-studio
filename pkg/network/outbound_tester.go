@@ -107,7 +107,7 @@ type OutboundProbe struct {
 
 const (
 	// outboundProbePath Cloud Code 会话引导端点：宿主与网关都靠它加载模型与套餐。
-	outboundProbePath = "/v1internal:loadCodeAssist"
+	outboundProbePath = CloudCodeLoadCodeAssistPath
 	// outboundProbeBody 与网关控制面请求保持一致的会话引导请求体。
 	outboundProbeBody = `{"metadata":{"ideType":"ANTIGRAVITY"}}`
 	// outboundProbeTimeout 单条路由的探测超时。

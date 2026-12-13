@@ -417,7 +417,7 @@ func TestOfficialModelWithProjectWriter(
 }
 
 func probeLoadCodeAssist(ctx context.Context, client *http.Client, baseURL, accessToken, userAgent, modelID string, start time.Time) ([]byte, int, *model.ModelTestResult) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/v1internal:loadCodeAssist", strings.NewReader(`{"metadata":{"ideType":"ANTIGRAVITY"}}`))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+CloudCodeLoadCodeAssistPath, strings.NewReader(`{"metadata":{"ideType":"ANTIGRAVITY"}}`))
 	if err != nil {
 		return nil, 0, &model.ModelTestResult{BindingID: modelID, Status: "error", Error: err.Error()}
 	}
@@ -463,7 +463,7 @@ func probeOfficialGeneration(ctx context.Context, client *http.Client, account *
 		}
 	}
 
-	probeReq, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/v1internal:streamGenerateContent?alt=sse", bytes.NewReader(probePayload))
+	probeReq, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+CloudCodeStreamGeneratePath, bytes.NewReader(probePayload))
 	if err != nil {
 		return &model.ModelTestResult{
 			BindingID:  modelID,

@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	defaultGoogleTermsRegionURL = "https://policies.google.com/terms?hl=en"
+	defaultGoogleTermsRegionURL = GoogleTermsRegionURL
 	egressRegionBodyLimit       = 512 * 1024
 	egressRegionProbeTimeout    = 8 * time.Second
 )

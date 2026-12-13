@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	cloudCodeStreamGenerateSuffix = "/v1internal:streamGenerateContent?alt=sse"
+	cloudCodeStreamGenerateSuffix = network.CloudCodeStreamGeneratePath
 	promptOptimizeMaxOutputTokens = 4096
 	maxAuxiliaryResponseBytes     = 1 << 20
 )

@@ -16,7 +16,7 @@ import (
 	"golang.org/x/net/html"
 )
 
-const antigravityRegionsURL = "https://antigravity.google/docs/faq/"
+const antigravityRegionsURL = AntigravityRegionsFAQURL
 
 // AntigravityRegionCache 缓存官方名单，合并并发刷新，失败时保留最近一次完整结果。
 type AntigravityRegionCache struct {

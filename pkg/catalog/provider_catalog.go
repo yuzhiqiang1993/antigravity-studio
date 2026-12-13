@@ -19,7 +19,10 @@ import (
 // 按协议选择端点与鉴权头，宽容解析 OpenAI / Anthropic / Gemini / OpenRouter / Ollama 等
 // 主流响应结构，返回真实模型元数据（而不是硬编码候选）。
 
-const providerCatalogTimeout = 15 * time.Second
+const (
+	providerCatalogTimeout  = 15 * time.Second
+	maxProviderCatalogBytes = 8 << 20
+)
 
 // FetchProviderModelsWithClient 使用指定 HTTP 客户端（如全局出站代理客户端）拉取上游模型列表。
 func FetchProviderModelsWithClient(ctx context.Context, provider model.Provider, baseClient *http.Client) model.ProviderModelCatalogResult {
@@ -71,7 +74,14 @@ func FetchProviderModelsWithClient(ctx context.Context, provider model.Provider,
 	}
 	defer resp.Body.Close()
 
-	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxProviderCatalogBytes+1))
+	if readErr == nil && len(body) > maxProviderCatalogBytes {
+		return model.ProviderModelCatalogResult{
+			Endpoint:     endpoint,
+			StatusCode:   resp.StatusCode,
+			ErrorMessage: fmt.Sprintf("模型列表响应体积超过 %d MiB 上限", maxProviderCatalogBytes>>20),
+		}
+	}
 	result := model.ProviderModelCatalogResult{
 		Endpoint:   endpoint,
 		StatusCode: resp.StatusCode,

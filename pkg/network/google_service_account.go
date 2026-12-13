@@ -27,8 +27,8 @@ import (
 // 本地按 JWT Bearer 流程签名换取 OAuth access token，并把 Vertex AI 地址补全为项目级路径。
 
 const (
-	googleDefaultTokenURI = "https://oauth2.googleapis.com/token"
-	googleCloudScope      = "https://www.googleapis.com/auth/cloud-platform"
+	googleDefaultTokenURI = GoogleOAuthTokenURL
+	googleCloudScope      = GoogleCloudPlatformScope
 	// 提前续期，避免请求途中令牌过期
 	googleTokenRefreshSkew = 5 * time.Minute
 )

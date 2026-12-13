@@ -192,7 +192,7 @@ func (f *Fetcher) probeAccountInference(ctx context.Context, client *http.Client
 	if err != nil {
 		return "", 0, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, host+"/v1internal:streamGenerateContent?alt=sse", bytes.NewReader(payloadBytes))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, host+network.CloudCodeStreamGeneratePath, bytes.NewReader(payloadBytes))
 	if err != nil {
 		return "", 0, err
 	}

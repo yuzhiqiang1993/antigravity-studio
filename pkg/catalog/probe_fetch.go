@@ -142,7 +142,7 @@ func (p *Probe) resolveProjectID(ctx context.Context, host, token, initialProjec
 	if initialProjectID != "" {
 		return initialProjectID, nil
 	}
-	url := host + "/v1internal:loadCodeAssist"
+	url := host + network.CloudCodeLoadCodeAssistPath
 	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {
 		body, status, err := p.postJSON(ctx, url, token, `{"metadata":{"ideType":"ANTIGRAVITY"}}`)
@@ -233,7 +233,7 @@ func (p *Probe) onboardMissingProject(ctx context.Context, host, token, loadBody
 
 func (p *Probe) fetchCatalogModels(ctx context.Context, host, token, projectID string, excludedModelIDs []string) (*FetchResult, error) {
 	// 请求 fetchAvailableModels 获取官方模型列表（与宿主一致仅传 project，避免 CCPA 返回 400 INVALID_ARGUMENT）
-	url := host + "/v1internal:fetchAvailableModels"
+	url := host + network.CloudCodeFetchAvailableModelsPath
 	reqBody := network.BuildFetchAvailableModelsRequestBody(projectID)
 	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {

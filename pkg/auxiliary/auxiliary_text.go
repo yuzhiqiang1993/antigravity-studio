@@ -9,7 +9,6 @@ import (
 	"io"
 	"math/rand/v2"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -367,10 +366,10 @@ func callLocalProxyAuxiliaryText[T any](
 		return result, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Session-Id", auxReq.ConversationID)
-	req.Header.Set("X-Client-Source", auxReq.ClientSource)
-	req.Header.Set("X-Studio-Request-Purpose", spec.Purpose)
-	req.Header.Set("X-Studio-Operation-Id", auxReq.OperationID)
+	req.Header.Set(model.HeaderSessionID, auxReq.ConversationID)
+	req.Header.Set(model.HeaderClientSource, auxReq.ClientSource)
+	req.Header.Set(model.HeaderStudioRequestPurpose, spec.Purpose)
+	req.Header.Set(model.HeaderStudioOperationID, auxReq.OperationID)
 
 	attempt.RequestBody = body
 	attempt.StartedAt = time.Now()
@@ -467,21 +466,8 @@ func postCloudCodeJSONAttemptWithAction(
 }
 
 func parseHTTPHeaderRetryAfterMs(raw string) int64 {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return 0
-	}
-	if secs, err := strconv.Atoi(raw); err == nil {
-		if secs <= 0 {
-			return 0
-		}
-		return int64(secs) * 1000
-	}
-	if at, err := http.ParseTime(raw); err == nil {
-		ms := time.Until(at).Milliseconds()
-		if ms > 0 {
-			return ms
-		}
+	if d, ok := network.ParseRetryAfterHeader(raw); ok {
+		return d.Milliseconds()
 	}
 	return 0
 }

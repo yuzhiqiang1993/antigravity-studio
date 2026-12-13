@@ -140,10 +140,12 @@ func (s *ClaudeScreeningService) executeRound(ctx context.Context, account model
 					if rateLimitRetries < claudeRateLimitRetries {
 						rateLimitRetries++
 						backoff := claudeRateLimitBackoffFn(rateLimitRetries, retryAfter)
+						timer := time.NewTimer(backoff)
 						select {
 						case <-ctx.Done():
+							timer.Stop()
 							return ctx.Err()
-						case <-time.After(backoff):
+						case <-timer.C:
 						}
 						attempt--
 						continue
@@ -242,9 +244,9 @@ var defaultHTTPClient = &http.Client{Timeout: 30 * time.Second}
 
 // claudeEndpoints 返回待尝试的上游端点。
 func claudeEndpoints() []string {
-	const defaultEndpoint = network.DefaultCloudCodeBaseURL + "/v1internal:streamGenerateContent?alt=sse"
+	const defaultEndpoint = network.DefaultCloudCodeBaseURL + network.CloudCodeStreamGeneratePath
 	if envURL := network.CloudCodeEnvBaseURL(); envURL != "" {
-		primary := envURL + "/v1internal:streamGenerateContent?alt=sse"
+		primary := envURL + network.CloudCodeStreamGeneratePath
 		if primary != defaultEndpoint {
 			return []string{primary, defaultEndpoint}
 		}
