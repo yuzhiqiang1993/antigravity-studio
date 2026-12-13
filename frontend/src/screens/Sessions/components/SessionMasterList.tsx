@@ -57,7 +57,7 @@ interface SessionMasterListProps {
 export const SessionMasterList: React.FC<SessionMasterListProps> = (props) => {
   const { state, sessionsError, sourceDetectionIncomplete } = props;
   const translation = useTranslation();
-  const { batchBarRef, cleanupBannerRef, emptyIconRef, listRef } = useSessionListMotion(state);
+  const { batchBarRef, cleanupBannerRef, emptyIconRef, listRef, reducedMotion } = useSessionListMotion(state);
 
   const isSelectionMode = state.isSelectionMode;
   const isCustomRuleActive = state.currentFilter.cleanupRule.isCustomActive;
@@ -70,7 +70,7 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = (props) => {
     deferredSessions,
     state.currentFilter.groupByPath ? deferredGroups : null
   );
-  const renderSession = useSessionRowRenderer(props, profiles, translation);
+  const renderSession = useSessionRowRenderer(props, profiles, translation, reducedMotion);
 
   const selectedSessions = useMemo(
     () => state.sessions.filter((s) => state.selectedSessionIds.has(s.id)),
@@ -169,7 +169,7 @@ function useSessionListMotion(state: SessionUiState) {
     };
   }, [state.filteredSessions.length, reducedMotion]);
 
-  return { batchBarRef, cleanupBannerRef, emptyIconRef, listRef };
+  return { batchBarRef, cleanupBannerRef, emptyIconRef, listRef, reducedMotion };
 }
 
 function useSessionContextProfiles(sessions: SessionSummary[], groups: SessionGroup[] | null) {
@@ -195,7 +195,8 @@ function useSessionContextProfiles(sessions: SessionSummary[], groups: SessionGr
 function useSessionRowRenderer(
   props: SessionMasterListProps,
   profiles: ReadonlyMap<string, ModelContextProfile>,
-  { t, language }: TranslationContext
+  { t, language }: TranslationContext,
+  reducedMotion: boolean
 ) {
   const { state, onToggleSelectSession, onRename, onMove, onReveal, onDelete, onTogglePin } = props;
   // 列表内只保留一份回调，避免给每张卡片现造闭包（否则 memo 永远失效）
@@ -215,6 +216,7 @@ function useSessionRowRenderer(
         session={session}
         t={t}
         isZh={language !== 'en-US'}
+        reducedMotion={reducedMotion}
         contextProfile={session.lastModelId ? profiles.get(session.lastModelId) : undefined}
         isActive={activeActionLabel !== undefined}
         activeActionLabel={activeActionLabel}
@@ -234,6 +236,7 @@ function useSessionRowRenderer(
       profiles,
       t,
       language,
+      reducedMotion,
       state.isSelectionMode,
       state.selectedSessionIds,
       handleToggleSelect,

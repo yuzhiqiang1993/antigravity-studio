@@ -163,10 +163,11 @@ export function SessionCardActions({
 
   useEffect(() => {
     if (isSelectionMode) setActionsOpen(false);
-  }, [isSelectionMode]);
+  }, [isSelectionMode, setActionsOpen]);
 
   useEffect(() => {
-    if (!actionsOpen) return;
+    if (!actionsOpen || isSelectionMode) return;
+    const focusFrame = requestAnimationFrame(() => firstActionRef.current?.focus());
     const onDocPointerDown = (e: MouseEvent) => {
       if (actionsWrapRef.current && !actionsWrapRef.current.contains(e.target as Node)) {
         setActionsOpen(false);
@@ -178,10 +179,11 @@ export function SessionCardActions({
     document.addEventListener('mousedown', onDocPointerDown);
     document.addEventListener('keydown', onKeyDown);
     return () => {
+      cancelAnimationFrame(focusFrame);
       document.removeEventListener('mousedown', onDocPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [actionsOpen]);
+  }, [actionsOpen, isSelectionMode, setActionsOpen]);
 
   return (
     <div className="flex shrink-0 items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
@@ -191,10 +193,7 @@ export function SessionCardActions({
             type="button"
             aria-label={t('sessionsActions')}
             aria-expanded={actionsOpen}
-            onClick={() => {
-              setActionsOpen(true);
-              requestAnimationFrame(() => firstActionRef.current?.focus());
-            }}
+            onClick={() => setActionsOpen(true)}
             className={`${
               actionsOpen
                 ? 'hidden'
