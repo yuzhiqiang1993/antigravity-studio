@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { Copy, Trophy } from 'lucide-react';
 import { useTranslation, type I18nDictionary } from '../../../i18n';
 import type { NodeCheckResult, NodeCheckSnapshot } from '../../../types/ipc';
@@ -39,15 +40,32 @@ function resultGroups(s: I18nDictionary) {
   ] as const;
 }
 
-export function NodeCheckResults({ snapshot }: { snapshot: NodeCheckSnapshot }) {
-  const { s } = useTranslation();
-  const recommendations = snapshot.results.filter((result) => result.rank > 0).sort((a, b) => a.rank - b.rank);
-  const directResult = snapshot.results.find((result) => result.protocol === 'direct');
+function summarizeResults(results: NodeCheckResult[], s: I18nDictionary) {
+  const recommendations: NodeCheckResult[] = [];
+  let directResult: NodeCheckResult | undefined;
+  const grouped: Record<ResultGroup, NodeCheckResult[]> = {
+    failed: [], pending: [], passed: [], region: [], unsupported: [], component: [],
+  };
+  for (const result of results) {
+    if (result.rank > 0) recommendations.push(result);
+    if (!directResult && result.protocol === 'direct') directResult = result;
+    grouped[nodeResultGroup(result.status)].push(result);
+  }
+  recommendations.sort((a, b) => a.rank - b.rank);
   const groups = resultGroups(s).map((group) => ({
     ...group,
-    results: snapshot.results.filter((result) => nodeResultGroup(result.status) === group.id)
-      .sort((a, b) => Number(b.success > 0 || b.transfers > 0) - Number(a.success > 0 || a.transfers > 0)),
+    results: grouped[group.id].sort((a, b) =>
+      Number(b.success > 0 || b.transfers > 0) - Number(a.success > 0 || a.transfers > 0)),
   })).filter((group) => group.results.length > 0);
+  return { recommendations, directResult, groups };
+}
+
+export function NodeCheckResults({ snapshot }: { snapshot: NodeCheckSnapshot }) {
+  const { s } = useTranslation();
+  const { recommendations, directResult, groups } = useMemo(
+    () => summarizeResults(snapshot.results, s),
+    [snapshot.results, s],
+  );
   return (
     <div className="space-y-4">
       {recommendations.length > 0 ? (
