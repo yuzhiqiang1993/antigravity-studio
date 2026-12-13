@@ -161,7 +161,7 @@ function renderCustomProvider({ config, tests, dialogs, changes, tabs }: ModelsS
 }
 
 function renderModelsDialogs({ config, tests, dialogs, changes }: ModelsScreenState) {
-  const { activeConfig, providerModelBindings } = config;
+  const { activeConfig, bindingsByProvider } = config;
   const { failureDetail, setFailureDetail } = tests;
   const {
     showProviderEditor, setShowProviderEditor, editingProvider, setEditingProvider,
@@ -177,7 +177,7 @@ function renderModelsDialogs({ config, tests, dialogs, changes }: ModelsScreenSt
       showProviderEditor={showProviderEditor}
       editingProvider={editingProvider}
       editingSingleModel={editingSingleModel}
-      providerModelBindings={providerModelBindings}
+      initialModels={editingProvider ? bindingsByProvider.get(editingProvider.id) ?? [] : []}
       isDebugMode={Boolean(activeConfig?.developer_mode)}
       onDismissProviderEditor={() => {
         setShowProviderEditor(false);

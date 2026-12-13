@@ -222,14 +222,21 @@ export function buildFinalProviderModelBindings(
   providerId: string,
   protocol: ProviderProtocol,
 ): ProviderModelBinding[] {
+  if (!selectedModelIds.length) return [];
   const selectedSet = new Set(selectedModelIds);
+  const existingById = new Map<string, ProviderModelBinding>();
+  // 旧配置可能包含同名绑定，沿用原先按服务商匹配后取第一条的规则。
+  for (const binding of initialModels) {
+    const id = binding.provider_model_id;
+    if (binding.provider_config_id !== providerId || !selectedSet.has(id) || existingById.has(id)) continue;
+    existingById.set(id, binding);
+    if (existingById.size === selectedSet.size) break;
+  }
 
   return fetchedModelConfigs
     .filter((config) => selectedSet.has(config.id))
     .map((config) => {
-      const existing = initialModels.find(
-        (model) => model.provider_config_id === providerId && model.provider_model_id === config.id,
-      );
+      const existing = existingById.get(config.id);
       const bindingId = existing?.binding_id ?? createBindingId();
       const inputModalities = draftInputs(config);
       const inputMimeTypes = normalizeAlignedInputMimeTypes(config.inputMimeTypes, inputModalities);

@@ -23,7 +23,7 @@ export interface ModelsDialogsHostProps {
   showProviderEditor: boolean;
   editingProvider: Provider | null;
   editingSingleModel: ProviderModelBinding | null;
-  providerModelBindings: ProviderModelBinding[];
+  initialModels: ProviderModelBinding[];
   isDebugMode: boolean;
   onDismissProviderEditor: () => void;
   onSaveProvider: (provider: Provider, models: ProviderModelBinding[]) => Promise<string | null>;
@@ -64,7 +64,7 @@ export const ModelsDialogsHost: React.FC<ModelsDialogsHostProps> = ({
   showProviderEditor,
   editingProvider,
   editingSingleModel,
-  providerModelBindings,
+  initialModels,
   isDebugMode,
   onDismissProviderEditor,
   onSaveProvider,
@@ -92,11 +92,7 @@ export const ModelsDialogsHost: React.FC<ModelsDialogsHostProps> = ({
       {showProviderEditor && (
         <ProviderEditorDialog
           initialProvider={editingProvider}
-          initialModels={
-            editingProvider
-              ? providerModelBindings.filter((b) => b.provider_config_id === editingProvider.id)
-              : []
-          }
+          initialModels={initialModels}
           editingSingleModel={editingSingleModel}
           isDebugMode={isDebugMode}
           onDismiss={onDismissProviderEditor}
