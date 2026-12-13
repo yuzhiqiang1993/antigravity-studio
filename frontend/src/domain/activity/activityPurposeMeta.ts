@@ -1,4 +1,4 @@
-import type { ActivityLog, SessionItem } from '../../types';
+import type { ActivityLog } from '../../types';
 import { resolveToolActionLabel } from '../../utils/actionLabels.ts';
 import {
   activityCompressionMetrics,
@@ -73,7 +73,7 @@ function resolveTriggerAndVerdict(
 /** 解析调用用途、触发原因、处理对象、判定结论与上下文压缩展示数据。 */
 export function resolveActivityPurposeMeta(
   log: ActivityLog,
-  storeSessions: SessionItem[],
+  fallbackSessionTitle: string,
   en: boolean,
   label: ActivityLabelLookup,
   extra?: ActivityMetadata,
@@ -81,11 +81,7 @@ export function resolveActivityPurposeMeta(
   const purpose = parseActivityPurposeDetail(log, extra);
   const compressionMetrics = activityCompressionMetrics(log, en, purpose);
   const compression = parseCompressionState(log.compression_state);
-  const sessionLookupId = (log.session_id || purpose?.parentSessionId || '').trim();
-  const sessionTitle =
-    log.session_title?.trim() ||
-    (sessionLookupId ? storeSessions.find((item) => item.id === sessionLookupId)?.title?.trim() : '') ||
-    '';
+  const sessionTitle = log.session_title?.trim() || fallbackSessionTitle.trim();
 
   const isStudioTitleGen =
     compression === 'title_generation' &&

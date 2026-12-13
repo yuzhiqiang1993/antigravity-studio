@@ -34,6 +34,7 @@ export const EN_COMMON = {
   activityTimingWait: "Before first content",
   activityTimingDelivery: "Content delivery",
   activityTimingFinish: "Completion",
+  activityTimingEndToEnd: "End to end",
   activityTimingExplanation: "Based on content delivery at the proxy, including reasoning, answers and tool calls. Queueing, prefill and reasoning times cannot currently be separated.",
   activityModelLatencyDialogTitle: "Model Speed & Latency",
   activityModelLatencyDialogSubtitle: "TTFT, P50 output speed, and total duration for completed streaming calls",

@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle } from 'lucide-react';
+import type { I18nDictionary } from '../../i18n';
 import type { ActivityLog } from '../../types';
 import { formatDuration } from '../../utils/format';
 import { SURFACE_SUNKEN, TEXT_TERTIARY } from '../../domain/activity/activityDetailHelpers';
@@ -18,10 +19,14 @@ interface TimingProps {
   throughputTps: number | null;
   speedReasonText: string;
   segments: Array<{ label: string; ms: number; color: string }>;
-  label: (key: string, fallback: string) => string;
+  s: I18nDictionary;
 }
 
-function TimingBreakdown({ segments, durationMs, label }: TimingProps) {
+function timingNote(template: string, windowLabel: string | null): string {
+  return windowLabel ? template.replace('$window', windowLabel) : template;
+}
+
+function TimingBreakdown({ segments, durationMs, s }: TimingProps) {
   if (!segments.length) return null;
   return (
     <div className="space-y-1.5 pt-1">
@@ -43,10 +48,7 @@ function TimingBreakdown({ segments, durationMs, label }: TimingProps) {
         ))}
       </div>
       <p className="text-[10px] leading-relaxed" style={{ color: TEXT_TERTIARY }}>
-        {label(
-          'activityTimingExplanation',
-          '按代理实际交付时间划分，内容可能包含思考、正文和工具调用；目前无法单独区分排队、预填充与思考耗时。',
-        )}
+        {s.activityTimingExplanation}
       </p>
     </div>
   );
@@ -56,28 +58,16 @@ function resolveTimingSpeedNote(
   generationTps: number | null,
   isSpeedEstimated: boolean,
   generationMs: number | null,
-  label: (key: string, fallback: string) => string,
+  s: I18nDictionary,
 ): string | null {
   if (generationTps == null) return null;
-  const windowLabel =
-    generationMs != null && generationMs > 0 ? `${(generationMs / 1000).toFixed(3)}s` : null;
-  if (isSpeedEstimated) {
-    return windowLabel
-      ? label('activitySpeedEstimatedNote', '首块后交付速率估算 · 观测窗口 $window').replace(
-          '$window',
-          windowLabel,
-        )
-      : label('activitySpeedEstimatedNoteNoWindow', '首块后交付速率估算');
-  }
-  return windowLabel
-    ? label('activitySpeedExactNote', '精确逐 Token 解码速率 · 首字后观测窗口 $window').replace(
-        '$window',
-        windowLabel,
-      )
-    : label('activitySpeedExactNoteNoWindow', '精确逐 Token 解码速率 (剔除首 Token)');
+  const windowLabel = generationMs != null && generationMs > 0 ? `${(generationMs / 1000).toFixed(3)}s` : null;
+  return isSpeedEstimated
+    ? timingNote(windowLabel ? s.activitySpeedEstimatedNote : s.activitySpeedEstimatedNoteNoWindow, windowLabel)
+    : timingNote(windowLabel ? s.activitySpeedExactNote : s.activitySpeedExactNoteNoWindow, windowLabel);
 }
 
-function TimingStallAlert({ log, label }: Pick<TimingProps, 'log' | 'label'>) {
+function TimingStallAlert({ log, s }: Pick<TimingProps, 'log' | 's'>) {
   if ((log.stall_count ?? 0) <= 0) return null;
   return (
     <div
@@ -91,13 +81,10 @@ function TimingStallAlert({ log, label }: Pick<TimingProps, 'log' | 'label'>) {
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
       <div className="space-y-0.5">
         <div className="font-semibold">
-          {label('activityDetailStallDetected', '流式传输卡顿 $count 次').replace(
-            '$count',
-            String(log.stall_count),
-          )}
+          {s.activityDetailStallDetected.replace('$count', String(log.stall_count))}
         </div>
         <div className="text-[11px]">
-          {label('activityDetailStallDetail', '累计卡顿 $duration · 最大分片间隔 $gap')
+          {s.activityDetailStallDetail
             .replace('$duration', formatDuration(log.stall_duration_ms ?? 0))
             .replace('$gap', `${log.max_chunk_gap_ms ?? 0}ms`)}
         </div>
@@ -117,33 +104,34 @@ export const ActivityTimingSection: React.FC<TimingProps> = (props) => {
     isSpeedEstimated = false,
     throughputTps,
     speedReasonText,
-    label,
+    s,
   } = props;
-  const speedNote = resolveTimingSpeedNote(generationTps, isSpeedEstimated, generationMs, label);
+  const speedNote = resolveTimingSpeedNote(generationTps, isSpeedEstimated, generationMs, s);
+  const pending = s.activityProcessing;
 
   return (
-    <SectionCard title={label('activityDetailTimingTitle', '时延与速率细分')}>
+    <SectionCard title={s.activityDetailTimingTitle}>
       <div className="grid grid-cols-2 gap-2">
         <MetricTile
-          label={label('activityDetailDuration', '总耗时')}
-          value={isPending ? label('activityProcessing', '处理中...') : formatDuration(log.duration_ms)}
+          label={s.activityDetailDuration}
+          value={isPending ? pending : formatDuration(log.duration_ms)}
           tone="var(--studio-text-info)"
         />
         <MetricTile
-          label={label('activityDetailFirstToken', '首字耗时 (TTFT)')}
+          label={s.activityDetailFirstToken}
           value={firstTokenMs != null ? formatDuration(firstTokenMs) : '—'}
           tone="var(--studio-text-accent)"
         />
         <MetricTile
-          label={label('activityDetailGenerationDuration', '内容生成耗时')}
+          label={s.activityDetailGenerationDuration}
           value={generationMs != null ? formatDuration(generationMs) : '—'}
           tone="var(--studio-text-secondary)"
         />
         <MetricTile
-          label={label('activityDetailTps', '输出速率 (TPS)')}
+          label={s.activityDetailTps}
           value={
             isPending
-              ? label('activityProcessing', '处理中...')
+              ? pending
               : generationTps != null
                 ? `${isSpeedEstimated ? '≈' : ''}${generationTps.toFixed(1)} tok/s`
                 : speedReasonText
@@ -153,47 +141,27 @@ export const ActivityTimingSection: React.FC<TimingProps> = (props) => {
           tone="var(--studio-text-accent)"
         />
         <MetricTile
-          label={label('activityDetailThroughput', '端到端有效速率')}
-          value={
-            isPending
-              ? label('activityProcessing', '处理中...')
-              : throughputTps != null
-                ? `${throughputTps.toFixed(1)} tok/s`
-                : '--'
-          }
+          label={s.activityDetailThroughput}
+          value={isPending ? pending : throughputTps != null ? `${throughputTps.toFixed(1)} tok/s` : '--'}
         />
       </div>
 
       {(speedNote || throughputTps != null) && (
         <div className="space-y-0.5 text-[10px] leading-relaxed" style={{ color: TEXT_TERTIARY }}>
           {speedNote && <p>{speedNote}</p>}
-          {throughputTps != null && (
-            <p>
-              {label(
-                'activityEffectiveRateNote',
-                '端到端有效速率：(输出 + 推理 Token) ÷ 总耗时，含首字等待',
-              )}
-            </p>
-          )}
+          {throughputTps != null && <p>{s.activityEffectiveRateNote}</p>}
         </div>
       )}
 
       {firstTextMs != null && (
-        <DetailRow
-          name={label('activityFirstTextLabel', '首字')}
-          value={formatDuration(firstTextMs)}
-          mono
-        />
+        <DetailRow name={s.activityFirstTextLabel} value={formatDuration(firstTextMs)} mono />
       )}
       <p className="text-[10px] leading-relaxed" style={{ color: TEXT_TERTIARY }}>
-        {label(
-          'activityFirstTextExplanation',
-          '从发起请求到收到首批有效内容的耗时 (TTFT)。',
-        )}
+        {s.activityFirstTextExplanation}
       </p>
 
       <TimingBreakdown {...props} />
-      <TimingStallAlert log={log} label={label} />
+      <TimingStallAlert log={log} s={s} />
     </SectionCard>
   );
 };

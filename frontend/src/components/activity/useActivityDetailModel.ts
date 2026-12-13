@@ -1,8 +1,9 @@
 import { useMemo } from 'react';
 import type { ActivityLog } from '../../types';
 import { useConfigStore } from '../../stores/useConfigStore';
-import { useModelStore } from '../../stores/useModelStore';
+import { useModelContextSources } from '../../hooks/useModelContextSources';
 import { useSessionStore } from '../../stores/useSessionStore';
+import { parseActivityPurposeDetail } from '../../domain/activity/activityMetadata';
 import {
   activityGenerationTps,
   activityThroughputTps,
@@ -25,9 +26,14 @@ import {
 export function useActivityDetailModel(log: ActivityLog | null) {
   const { s, language } = useTranslation();
   const isDebugMode = useConfigStore((state) => Boolean(state.config?.developer_mode));
-  const appConfig = useConfigStore((state) => state.config);
-  const officialCatalog = useModelStore((state) => state.officialCatalog);
-  const storeSessions = useSessionStore((state) => state.sessions);
+  const { modelConfig, officialCatalog } = useModelContextSources();
+  const sessionLookupId = log
+    ? log.session_id?.trim() || parseActivityPurposeDetail(log)?.parentSessionId?.trim() || ''
+    : '';
+  const sessionTitle = useSessionStore((state) => {
+    if (!sessionLookupId || log?.session_title?.trim()) return '';
+    return state.sessions.find((item) => item.id === sessionLookupId)?.title?.trim() ?? '';
+  });
   const en = language === 'en-US';
   const dict: Record<string, string> = s;
   const label = (key: string, fallback: string) => dict[key] || fallback;
@@ -37,7 +43,7 @@ export function useActivityDetailModel(log: ActivityLog | null) {
     const extraMetadata = parseActivityExtraMetadata(log.extra_metadata_json);
     const tokenMetrics = resolveActivityTokenMetrics(
       log,
-      appConfig,
+      modelConfig,
       officialCatalog,
       en,
       extraMetadata,
@@ -52,8 +58,8 @@ export function useActivityDetailModel(log: ActivityLog | null) {
     const speedReasonText = resolveSpeedReasonText(log.speed_unmeasurable_reason, label);
     const segments = buildActivityTimingSegments(durationMs, firstTokenMs, generationMs, en, label);
     const phaseLabel = resolveEndpointPhaseLabel(log, en, extraMetadata);
-    const purposeMeta = resolveActivityPurposeMeta(log, storeSessions, en, label, extraMetadata);
-    const routeMeta = resolveActivityRouteMeta(log, tokenMetrics.identity, extraMetadata, appConfig);
+    const purposeMeta = resolveActivityPurposeMeta(log, sessionTitle, en, label, extraMetadata);
+    const routeMeta = resolveActivityRouteMeta(log, tokenMetrics.identity, extraMetadata, modelConfig);
 
     return {
       statusMeta,
@@ -74,7 +80,7 @@ export function useActivityDetailModel(log: ActivityLog | null) {
       toolCalls: extractToolCalls(extraMetadata),
       actionTarget: extractActionTarget(log, extraMetadata),
     };
-  }, [log, appConfig, officialCatalog, storeSessions, en, s]);
+  }, [log, modelConfig, officialCatalog, sessionTitle, en, s]);
 
   return { detailVm, en, s, label, isDebugMode };
 }
