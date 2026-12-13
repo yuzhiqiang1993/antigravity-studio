@@ -16,6 +16,10 @@ const StudioProductID = "antigravity-studio"
 func IsStudioProxyServing(port int) bool {
 	client := &http.Client{
 		Timeout: 1 * time.Second,
+		Transport: &http.Transport{
+			Proxy:             nil,
+			DisableKeepAlives: true,
+		},
 	}
 	url := fmt.Sprintf("http://127.0.0.1:%d/health", port)
 	req, err := http.NewRequest(http.MethodGet, url, nil)
@@ -71,7 +75,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 
 	accountsCount := 0
 	if s.accountStore != nil {
-		accountsCount = len(s.accountStore.GetAccounts())
+		accountsCount = len(s.accountStore.AccountsSnapshotReadOnly())
 	}
 
 	resp := HealthResponse{

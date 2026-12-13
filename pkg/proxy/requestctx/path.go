@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
@@ -276,7 +277,7 @@ func ExtractSessionID(r *http.Request, bodyBytes []byte) string {
 	if r != nil {
 		headers := []string{
 			"X-Conversation-Id",
-			"X-Session-Id",
+			model.HeaderSessionID,
 			"conversation-id",
 			"session-id",
 			"X-Antigravity-Session-Id",

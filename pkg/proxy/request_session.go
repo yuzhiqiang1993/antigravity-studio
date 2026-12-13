@@ -44,7 +44,7 @@ func resolveRequestPurpose(r *http.Request, body []byte, path, modelID string) r
 		return requestctx.RequestPurposeInfo{
 			CompressionState: state,
 			PurposeSubtype:   subtype,
-			OperationID:      strings.TrimSpace(r.Header.Get("X-Studio-Operation-Id")),
+			OperationID:      strings.TrimSpace(r.Header.Get(model.HeaderStudioOperationID)),
 		}
 	}
 	purpose := requestctx.DetectRequestPurpose(body, path, modelID)
@@ -72,7 +72,7 @@ func (s *Server) resolveRequestSessionContext(
 
 	clientSource := ""
 	if requestctx.IsStudioAuxiliaryPurposeInfo(purpose) && r != nil {
-		clientSource = requestctx.NormalizeClientName(r.Header.Get("X-Client-Source"))
+		clientSource = requestctx.NormalizeClientName(r.Header.Get(model.HeaderClientSource))
 	}
 	if clientSource == "" {
 		clientSource = s.detectClientSource(r, sessionID)

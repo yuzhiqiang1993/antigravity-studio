@@ -273,7 +273,7 @@ func (r *Registry) resolveSessionHostIdentityLocked(req *http.Request, sessID, h
 		}
 		sourceHost = requestctx.HostKeyFromClientSource(detected)
 		if sourceHost == "" && req != nil {
-			sourceHost = requestctx.HostKeyFromClientSource(req.Header.Get("X-Client-Source"))
+			sourceHost = requestctx.HostKeyFromClientSource(req.Header.Get(model.HeaderClientSource))
 		}
 		if sourceHost == "" {
 			sourceHost = "app"
@@ -299,7 +299,7 @@ func (r *Registry) RegisterSessionWithParams(params RegisterSessionParams) strin
 	}
 	sessID := params.SessionID
 	if sessID == "" && req != nil {
-		sessID = req.Header.Get("X-Session-Id")
+		sessID = req.Header.Get(model.HeaderSessionID)
 	}
 	if sessID == "" {
 		sessID = "sess_" + reqID

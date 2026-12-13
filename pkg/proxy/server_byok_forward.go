@@ -387,7 +387,7 @@ func (p *byokPipeline) sendWithRetries() (*http.Response, bool) {
 	upstreamURL, googleToken, err := network.ResolveGoogleServiceAccountAuth(p.in.r.Context(), client, p.route.Provider, p.upstreamURL)
 	if err != nil {
 		log.Printf("[ProxyServer] Provider 服务账号鉴权失败 provider=%s: %v", p.route.Provider.Name, requestLogValue(p.in.r, err))
-		return nil, p.abortWithHTTP(http.StatusBadGateway, "UPSTREAM_AUTH", err, err.Error())
+		return nil, p.abortWithHTTP(http.StatusBadGateway, model.ErrorSourceUpstreamAuth, err, err.Error())
 	}
 	p.upstreamURL = upstreamURL
 	p.client = client
@@ -458,14 +458,36 @@ func outgoingFastServiceTier(bodyBytes []byte, inboundReq *http.Request, route *
 			}
 		}
 	}
-	headers := buildBYOKOutboundHeaders(inboundReq, route, false, false)
-	for _, tier := range headers.Values("OpenAI-Service-Tier") {
-		switch strings.ToLower(strings.TrimSpace(tier)) {
-		case "priority", "fast":
-			return codec.OpenAIFastTier
+	if hasServiceTierHeaderCandidate(inboundReq, route) {
+		headers := buildBYOKOutboundHeaders(inboundReq, route, false, false)
+		for _, tier := range headers.Values("OpenAI-Service-Tier") {
+			switch strings.ToLower(strings.TrimSpace(tier)) {
+			case "priority", "fast":
+				return codec.OpenAIFastTier
+			}
 		}
 	}
 	return ""
+}
+
+func hasServiceTierHeaderCandidate(inboundReq *http.Request, route *byok.BYOKRoute) bool {
+	if inboundReq != nil && len(inboundReq.Header.Values("OpenAI-Service-Tier")) > 0 {
+		return true
+	}
+	if route == nil {
+		return false
+	}
+	for k := range route.Provider.Headers {
+		if strings.EqualFold(strings.TrimSpace(k), "OpenAI-Service-Tier") {
+			return true
+		}
+	}
+	for k := range route.Provider.HeaderOverrides {
+		if strings.EqualFold(strings.TrimSpace(k), "OpenAI-Service-Tier") {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *byokPipeline) sendUpstreamWithBody(bodyBytes []byte) (*http.Response, bool) {
@@ -493,6 +515,10 @@ func decodeJSONControlRoot(body []byte) map[string]any {
 	if !json.Valid(body) {
 		return nil
 	}
+	return decodeJSONControlRootValidated(body)
+}
+
+func decodeJSONControlRootValidated(body []byte) map[string]any {
 	fields, ok := codec.IndexTopObjectSpans(body, 0)
 	if !ok {
 		return nil
@@ -503,7 +529,7 @@ func decodeJSONControlRoot(body []byte) map[string]any {
 			continue
 		}
 		if key == "request" {
-			if sub := decodeJSONControlRoot(span.Raw); sub != nil {
+			if sub := decodeJSONControlRootValidated(span.Raw); sub != nil {
 				out[key] = sub
 				continue
 			}
