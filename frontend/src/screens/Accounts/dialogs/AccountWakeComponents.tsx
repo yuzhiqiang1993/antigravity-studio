@@ -2,7 +2,7 @@ import React from 'react';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { StudioTierBadge } from '../../../components/ui/StudioTierBadge';
-import { useTranslation } from '../../../i18n';
+import { useTranslation, type TranslationContext } from '../../../i18n';
 import { familyQuotaBuckets, lowestQuota } from '../../../domain/quota/quotaBuckets';
 import {
   proStandardBadgeStyle,
@@ -72,25 +72,9 @@ export const AccountWakeTierBadge: React.FC<{
 /** 配额状态药丸（遵循 App M3 低饱和语义令牌：已激活采用主题色，未激活采用中性表面色，拒绝多色杂乱堆叠） */
 const QuotaStatusPill: React.FC<{
   label: string;
-  windowLabel?: string;
-  valueText?: string | null;
-  countdown?: string | null;
-  inactiveText?: string;
-  isActive?: boolean;
-}> = ({
-  label,
-  windowLabel = '5H',
-  valueText,
-  countdown,
-  inactiveText = '未激活',
-  isActive: explicitActive,
-}) => {
-  const active = explicitActive ?? (countdown != null || Boolean(valueText));
-  const displayText =
-    valueText ??
-    (countdown != null
-      ? `${windowLabel} · ${countdown}`
-      : `${windowLabel} · ${inactiveText}`);
+  status: FamilyStatusMeta;
+}> = ({ label, status }) => {
+  const active = status.tone === 'active';
 
   return (
     <span
@@ -117,7 +101,7 @@ const QuotaStatusPill: React.FC<{
       />
       <span className="whitespace-nowrap tracking-tight">
         <strong className="font-semibold">{label}</strong>{' '}
-        <span className="opacity-90">{displayText}</span>
+        <span className="opacity-90">{status.text}</span>
       </span>
     </span>
   );
@@ -131,22 +115,11 @@ export const AccountWakeQuotaPills: React.FC<{
   showClaude?: boolean;
 }> = ({ account, snapshot, now, showClaude = true }) => {
   const { t } = useTranslation();
-
+  const { gemini, claude } = wakeWindowStatuses(account, snapshot, now, t, showClaude);
   return (
     <>
-      <QuotaStatusPill
-        label="Gemini"
-        countdown={familyFiveHourCountdown(snapshot, 'gemini', now)}
-        inactiveText={t('accountsWakeWindowInactive')}
-      />
-
-      {showClaude && isClaudeEligibleAccount(account, snapshot) && (
-        <QuotaStatusPill
-          label="Claude"
-          countdown={familyFiveHourCountdown(snapshot, 'claude', now)}
-          inactiveText={t('accountsWakeWindowInactive')}
-        />
-      )}
+      <QuotaStatusPill label="Gemini" status={gemini} />
+      {claude.tone !== 'unavailable' && <QuotaStatusPill label="Claude" status={claude} />}
     </>
   );
 };
@@ -169,22 +142,42 @@ function formatCompactCountdown(
   return '< 1m';
 }
 
-/**
- * 计算指定普通模型族的 5 小时窗口倒计时文本（复用账号卡片的 groups/models 归并口径）。
- * 有未来重置时间时返回紧凑倒计时；否则返回 null（视为未激活）。
- */
-export function familyFiveHourCountdown(
+export interface FamilyStatusMeta {
+  text: string;
+  tone: 'active' | 'inactive' | 'unavailable';
+}
+
+/** 向导各步共用真实的 5H 窗口，单次显示只归并一次额度分组。 */
+export function wakeWindowStatuses(
+  account: AccountInfo | null | undefined,
   snapshot: AccountQuotaSnapshot | null | undefined,
-  family: string,
-  nowEpochSeconds: number
-): string | null {
-  if (!snapshot) return null;
+  now: number,
+  t: TranslationContext['t'],
+  showClaude = true,
+): { gemini: FamilyStatusMeta; claude: FamilyStatusMeta } {
+  if (!account) {
+    const automatic: FamilyStatusMeta = { text: `5H · ${t('accountsWakeTargetAutoDetectBadge')}`, tone: 'inactive' };
+    return { gemini: automatic, claude: automatic };
+  }
+
   const groups = normalizedDisplayGroups(snapshot);
-  const activeBuckets = familyQuotaBuckets(groups, family, '5h').filter(
-    (b) => (b.resetTimeEpochSeconds ?? 0) > nowEpochSeconds
-  );
-  const match = lowestQuota(activeBuckets);
-  return match ? formatCompactCountdown(match.resetTimeEpochSeconds, nowEpochSeconds) : null;
+  const status = (family: 'gemini' | 'claude'): FamilyStatusMeta => {
+    const active = familyQuotaBuckets(groups, family, '5h').filter(
+      (bucket) => (bucket.resetTimeEpochSeconds ?? 0) > now
+    );
+    const countdown = formatCompactCountdown(lowestQuota(active)?.resetTimeEpochSeconds, now);
+    return {
+      text: `5H · ${countdown ?? t('accountsWakeWindowInactive')}`,
+      tone: countdown ? 'active' : 'inactive',
+    };
+  };
+
+  return {
+    gemini: status('gemini'),
+    claude: showClaude && isClaudeEligibleAccount(account, snapshot)
+      ? status('claude')
+      : { text: t('accountsWakeTargetSkippedReason'), tone: 'unavailable' },
+  };
 }
 
 /** 唤醒向导底部按钮（对齐 App M3 现代设计语言） */
