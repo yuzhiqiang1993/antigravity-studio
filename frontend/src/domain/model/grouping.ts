@@ -1,3 +1,4 @@
+import type { ModelCompressionPolicyAssignment } from '../../types/ipc';
 import type { GroupedOfficialModel, ModelCompressionPolicy, OfficialCatalogModel, OfficialModelVariant } from './types';
 
 /**
@@ -163,10 +164,10 @@ export function collectGroupCatalogIds(group: GroupedOfficialModel): string[] {
 /** 判定分组是否处于禁用态。 */
 export function isGroupDisabled(
   group: GroupedOfficialModel,
-  disabledCatalogModelIds: string[],
+  disabledCatalogModelIds: ReadonlySet<string> | string[],
 ): boolean {
-  const disabledSet = new Set(disabledCatalogModelIds);
-  return collectGroupCatalogIds(group).some((id) => disabledSet.has(id));
+  const disabled = Array.isArray(disabledCatalogModelIds) ? new Set(disabledCatalogModelIds) : disabledCatalogModelIds;
+  return group.variants.some(({ model }) => disabled.has(model.catalogModelId));
 }
 
 export const REASONING_LEVEL_SUFFIXES = [
@@ -196,34 +197,52 @@ export function modelFamilyBase(value: string): string {
   return stripped.endsWith('-tiered') ? stripped.slice(0, -'-tiered'.length) : stripped;
 }
 
-/** 按精确 ID → 同模型族基名 → 去窗宽后缀基名匹配官方压缩策略指派。 */
+const OFFICIAL_POLICY_KEYS = [
+  ['exact', (id: string) => id.trim().toLowerCase()],
+  ['family', modelFamilyBase],
+  ['withoutWindow', (id: string) => modelFamilyBase(stripContextWindowSuffix(id))],
+] as const;
+
+/** 目录批量展示时复用匹配表。同一层有多个指派时，保留配置顺序中的首条。 */
+export function indexOfficialCompressionAssignments(assignments: ModelCompressionPolicyAssignment[]) {
+  const index = {
+    exact: new Map<string, ModelCompressionPolicyAssignment>(),
+    family: new Map<string, ModelCompressionPolicyAssignment>(),
+    withoutWindow: new Map<string, ModelCompressionPolicyAssignment>(),
+  };
+  for (const item of assignments) {
+    if (item.target_type !== 'official_catalog_model') continue;
+    for (const [level, normalize] of OFFICIAL_POLICY_KEYS) {
+      const key = normalize(item.target_id);
+      if (key && !index[level].has(key)) index[level].set(key, item);
+    }
+  }
+  return index;
+}
+
+export type OfficialPolicyIndex = ReturnType<typeof indexOfficialCompressionAssignments>;
+
+/** 先比较所有候选的精确 ID，再比较模型族、去窗口后缀的模型族。单次编辑沿用按需查找。 */
 export function findOfficialCompressionAssignment(
   candidateIds: Array<string | null | undefined>,
-  assignments: { target_type: string; target_id: string; policy: ModelCompressionPolicy }[],
-): { target_type: string; target_id: string; policy: ModelCompressionPolicy } | null {
+  assignments: ModelCompressionPolicyAssignment[] | OfficialPolicyIndex,
+): ModelCompressionPolicyAssignment | null {
   const cleanIds = candidateIds.map((id) => (id ?? '').trim()).filter(Boolean);
-  if (cleanIds.length === 0 || assignments.length === 0) return null;
-  const officialAssignments = assignments.filter((a) => a.target_type === 'official_catalog_model');
-  if (officialAssignments.length === 0) return null;
+  if (cleanIds.length === 0) return null;
+  const official = Array.isArray(assignments)
+    ? assignments.filter((a) => a.target_type === 'official_catalog_model')
+    : assignments;
+  if (Array.isArray(official) ? !official.length : !official.exact.size) return null;
 
-  for (const id of cleanIds) {
-    const norm = id.toLowerCase();
-    const hit = officialAssignments.find((a) => a.target_id.trim().toLowerCase() === norm);
-    if (hit) return hit;
-  }
-  for (const id of cleanIds) {
-    const fam = modelFamilyBase(id);
-    if (!fam) continue;
-    const hit = officialAssignments.find((a) => modelFamilyBase(a.target_id) === fam);
-    if (hit) return hit;
-  }
-  for (const id of cleanIds) {
-    const fam = modelFamilyBase(stripContextWindowSuffix(id));
-    if (!fam) continue;
-    const hit = officialAssignments.find(
-      (a) => modelFamilyBase(stripContextWindowSuffix(a.target_id)) === fam,
-    );
-    if (hit) return hit;
+  for (const [level, normalize] of OFFICIAL_POLICY_KEYS) {
+    for (const id of cleanIds) {
+      const key = normalize(id);
+      if (!key) continue;
+      const hit = Array.isArray(official)
+        ? official.find((a) => normalize(a.target_id) === key)
+        : official[level].get(key);
+      if (hit) return hit;
+    }
   }
   return null;
 }
@@ -231,12 +250,9 @@ export function findOfficialCompressionAssignment(
 /** 取分组命中的压缩策略（支持同模型族变体共享策略）。 */
 export function resolveGroupPolicy(
   group: GroupedOfficialModel,
-  assignments: { target_type: string; target_id: string; policy: ModelCompressionPolicy }[],
+  assignments: ModelCompressionPolicyAssignment[] | OfficialPolicyIndex,
 ): ModelCompressionPolicy | null {
-  const ids = [
-    group.baseItem.catalogModelId,
-    ...group.variants.map((variant) => variant.model.catalogModelId),
-  ];
+  const ids = [group.baseItem.catalogModelId, ...collectGroupCatalogIds(group)];
   return findOfficialCompressionAssignment(ids, assignments)?.policy ?? null;
 }
 
