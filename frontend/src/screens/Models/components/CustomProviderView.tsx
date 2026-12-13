@@ -17,8 +17,7 @@ import { useTranslation } from '../../../i18n';
 import { createCustomCardState, buildCustomMetaInfo, resolveCustomReasoningLevels } from '../lib/stateFactory';
 import { normalizedModalities } from '../lib/discoveredCatalogMerge';
 import { protocolShortLabel } from '../../../domain/model/providerUtils';
-import { defaultForCustomModel, isSamePolicy } from '../../../domain/model/policyUtils';
-import type { ProviderModelBinding } from '../../../domain/model/types';
+import type { ModelCompressionPolicy, ProviderModelBinding } from '../../../domain/model/types';
 
 export type { CustomProviderViewProps };
 
@@ -72,15 +71,20 @@ function useProviderModelCards(props: CustomProviderViewProps) {
   } = props;
   const { s } = useTranslation();
 
+  // 历史配置可重复指派，同一绑定仍按配置顺序取首条。
+  const assignedPolicies = useMemo(() => {
+    const policies = new Map<string, ModelCompressionPolicy>();
+    for (const assignment of compressionPolicyAssignments) {
+      if (assignment.target_type !== 'provider_model_binding') continue;
+      const id = assignment.target_id;
+      if (!policies.has(id)) policies.set(id, assignment.policy);
+    }
+    return policies;
+  }, [compressionPolicyAssignments]);
+
   const cards = useMemo(
     () =>
       models.map((model) => {
-        const assignment = compressionPolicyAssignments.find(
-          (item) => item.target_type === 'provider_model_binding' && item.target_id === model.binding_id,
-        );
-        const contextWindow = model.token_limits?.context_window ?? model.token_limits?.input_token_limit ?? null;
-        const effectivePolicy = assignment?.policy ?? model.compression_policy ?? null;
-        const defaultPolicy = defaultForCustomModel(contextWindow, model.token_limits?.output_token_limit ?? null);
         const testStatus = modelTestStatuses[model.binding_id] ?? null;
         const toolStatus = toolTestStatuses[model.binding_id] ?? null;
         const fastStatus = fastTestStatuses?.[model.binding_id] ?? null;
@@ -110,8 +114,7 @@ function useProviderModelCards(props: CustomProviderViewProps) {
           state: createCustomCardState(
             {
               model,
-              hasPolicy: effectivePolicy !== null && !isSamePolicy(effectivePolicy, defaultPolicy),
-              policy: effectivePolicy,
+              policy: assignedPolicies.get(model.binding_id) ?? model.compression_policy,
               onEditModel: () => onEditSingleModel(model),
               onDeleteModel: () => onDeleteSingleModel(model),
               onTestModel: () => onTestSingleModel(model),
@@ -140,7 +143,7 @@ function useProviderModelCards(props: CustomProviderViewProps) {
     [
       models,
       modelTestStatuses,
-      compressionPolicyAssignments,
+      assignedPolicies,
       onEditSingleModel,
       onDeleteSingleModel,
       onTestSingleModel,
