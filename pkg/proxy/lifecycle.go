@@ -340,6 +340,8 @@ func (s *Server) seedInFlightLiveAction(reqID string, sess requestSessionContext
 		s.inFlightRegistry.SetLiveAction(reqID, "title_generation", "", "", true)
 	case requestctx.CompressionStatePromptOptimize:
 		s.inFlightRegistry.SetLiveAction(reqID, "prompt_optimize", "", "", true)
+	case requestctx.CompressionStateImageGeneration:
+		s.inFlightRegistry.SetLiveAction(reqID, "image_generation", "", sess.Purpose.ImageAspectRatio, true)
 	default:
 		s.inFlightRegistry.SetLiveAction(reqID, "thinking", "", "", false)
 	}

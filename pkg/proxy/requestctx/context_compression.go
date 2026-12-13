@@ -21,6 +21,7 @@ const (
 	CompressionStateTerminalClassifier ContextCompressionState = "terminal_classifier"
 	CompressionStateWebSearch          ContextCompressionState = "web_search"
 	CompressionStatePromptOptimize     ContextCompressionState = "prompt_optimize"
+	CompressionStateImageGeneration    ContextCompressionState = "image_generation"
 )
 
 const maxCompressionScanChars = 16384

@@ -30,10 +30,14 @@ type RequestPurposeInfo struct {
 	PolicyGuardianFallback       bool
 	PolicyGuardianFallbackFrom   string
 	PolicyGuardianFallbackReason string
+	ImageMode                    string
+	ImageAspectRatio             string
 }
 
 var (
 	agentMonitoringPattern     = regexp.MustCompile(`(?i)["'](?:requestId|requestType)["']\s*:\s*["']agent_monitoring(?:[/"'])`)
+	imageGenPattern            = regexp.MustCompile(`(?i)["'](?:requestId|requestType)["']\s*:\s*["']image_gen(?:[/"'])`)
+	imageAspectRatioRegex      = regexp.MustCompile(`(?i)["'](?:aspectRatio|aspect_ratio)["']\s*:\s*["']([0-9]+:[0-9]+)["']`)
 	checkpointFiveSegmentRegex = regexp.MustCompile(`(?i)["']requestId["']\s*:\s*["']checkpoint/([0-9a-fA-F\-]{36})/\d+/[0-9a-fA-F\-]{36}/(\d+)`)
 	subagentTaskRegex          = regexp.MustCompile(`(?m)^\*\*Task\*\*:\s*([^\r\n]+)`)
 )
@@ -63,6 +67,11 @@ func DetectRequestPurpose(bodyBytes []byte, path string, requestedModel string) 
 	//    优先级高于对话正文文本检测，避免长对话历史中引用护栏/标题/搜索关键词时误判。
 	if m := matchFiveSegmentCheckpoint(bodyBytes, snippet); len(m) >= 3 {
 		return populateCompressionTaskInfo(bodyBytes, m)
+	}
+
+	// 2.5 显式图像生成请求（requestType: "image_gen" 或 requestId: "image_gen/..."）
+	if hasExplicitImageGenMarker(bodyBytes, snippet, tailSnippet) {
+		return populateImageGenerationInfo(bodyBytes, snippet, tailSnippet)
 	}
 
 	// 2.5 新版 PolicyGuardian 工具调用安全审查：虽然复用 agent/<主会话ID>/... 请求前缀，
@@ -125,7 +134,12 @@ func DetectRequestPurpose(bodyBytes []byte, path string, requestedModel string) 
 		return populateAgentMonitoringInfo(bodyBytes, requestedModel)
 	}
 
-	// 8. 其它携带压缩摘要的请求
+	// 8. 原生 Gemini 生图配置兜底（携带 generationConfig.imageConfig 且非 agent/ 主对话）
+	if hasImageConfigMarker(snippet, tailSnippet) {
+		return populateImageGenerationInfo(bodyBytes, snippet, tailSnippet)
+	}
+
+	// 9. 其它携带压缩摘要的请求
 	if hasCompressedContextSummary(bodyBytes) {
 		info.CompressionState = CompressionStateCompressed
 		info.CheckpointIndex = ExtractCheckpointIndex(bodyBytes)
@@ -212,6 +226,51 @@ func hasExplicitAgentMonitoringMarker(bodyBytes, snippet []byte) bool {
 	}
 	return hasJSONStringFieldExact(bodyBytes, "requesttype", "agent_monitoring") ||
 		hasJSONStringFieldPrefix(bodyBytes, "requestid", "agent_monitoring/")
+}
+
+func hasExplicitImageGenMarker(bodyBytes, snippet, tailSnippet []byte) bool {
+	if imageGenPattern.Match(snippet) || (len(tailSnippet) > 0 && imageGenPattern.Match(tailSnippet)) {
+		return true
+	}
+	if len(bodyBytes) <= len(snippet)+len(tailSnippet) || !ContainsFoldASCII(bodyBytes, "image_gen") {
+		return false
+	}
+	return hasJSONStringFieldExact(bodyBytes, "requesttype", "image_gen") ||
+		hasJSONStringFieldPrefix(bodyBytes, "requestid", "image_gen/")
+}
+
+func hasImageConfigMarker(snippet, tailSnippet []byte) bool {
+	for _, region := range [][]byte{tailSnippet, snippet} {
+		if len(region) == 0 {
+			continue
+		}
+		if ContainsFoldASCII(region, `"imageconfig"`) || ContainsFoldASCII(region, `"image_config"`) {
+			return true
+		}
+	}
+	return false
+}
+
+func populateImageGenerationInfo(bodyBytes, snippet, tailSnippet []byte) RequestPurposeInfo {
+	info := RequestPurposeInfo{
+		CompressionState: CompressionStateImageGeneration,
+		PurposeSubtype:   "image_gen",
+		ImageMode:        "text2img",
+	}
+	// 图生图/改图在 contents[].parts[] 中携带参考图 inlineData；零分配扫描避免大请求体反序列化。
+	if ContainsFoldASCII(bodyBytes, `"inlinedata"`) || ContainsFoldASCII(bodyBytes, `"inline_data"`) {
+		info.ImageMode = "img2img"
+	}
+	for _, region := range [][]byte{tailSnippet, snippet} {
+		if len(region) == 0 {
+			continue
+		}
+		if m := imageAspectRatioRegex.FindSubmatch(region); len(m) >= 2 {
+			info.ImageAspectRatio = string(m[1])
+			break
+		}
+	}
+	return info
 }
 
 func matchFiveSegmentCheckpoint(bodyBytes, snippet []byte) [][]byte {

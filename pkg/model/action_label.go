@@ -61,8 +61,9 @@ var ToolActionLabels = map[string]string{
 	"todo_write":    "规划任务",
 	"update_task":   "规划任务",
 	"schedule":      "规划任务",
-	"ask_question":  "等待确认",
-	"notify_user":   "生成回复",
+	"ask_question":   "等待确认",
+	"notify_user":    "生成回复",
+	"generate_image": "生成图片",
 	// 子代理与蜂群协作（精细分类）
 	"invoke_subagent":  "唤起子代理",
 	"agent":            "唤起子代理",
@@ -131,8 +132,9 @@ var ToolActionLabelsEN = map[string]string{
 	"todo_write":    "Plan Task",
 	"update_task":   "Plan Task",
 	"schedule":      "Plan Task",
-	"ask_question":  "Wait Confirm",
-	"notify_user":   "Replying",
+	"ask_question":   "Wait Confirm",
+	"notify_user":    "Replying",
+	"generate_image": "Generate Image",
 	// 子代理与蜂群协作
 	"invoke_subagent":  "Invoke Subagent",
 	"agent":            "Invoke Subagent",
@@ -261,6 +263,8 @@ func ResolveActionLabelForLang(flowPhase SessionFlowPhase, actionKind, toolCallN
 	switch kind {
 	case "prompt_optimize":
 		return kind, localizedActionText(isEn, "提示词优化", "Prompt Optimization"), target
+	case "image_generation":
+		return kind, localizedActionText(isEn, "图像生成", "Image Generation"), target
 	case "compression_task":
 		return kind, localizedActionText(isEn, "上下文压缩", "Context Compression"), target
 	case "agent_monitoring":

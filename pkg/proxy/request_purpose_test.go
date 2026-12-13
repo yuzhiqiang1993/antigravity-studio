@@ -211,4 +211,28 @@ func TestDetectRequestPurposeBeyond16KBAndMetadata(t *testing.T) {
 			t.Fatalf("extracted meta = %+v", meta)
 		}
 	})
+
+	t.Run("image_gen detects text2img and large img2img requests without marking auxiliary", func(t *testing.T) {
+		text2imgBody := []byte(`{"project":"aicode-consumers","requestId":"image_gen/1796795127661/8681108a-3d51-4e56-8f81-2a05864f3962/2","request":{"contents":[{"role":"user","parts":[{"text":"isometric diorama"}]}],"generationConfig":{"candidateCount":1,"imageConfig":{"aspectRatio":"16:9"}}},"model":"gemini-nano-banana-3","requestType":"image_gen"}`)
+		info := requestctx.DetectRequestPurpose(text2imgBody, "/v1internal:generateContent", "gemini-nano-banana-3")
+		if info.CompressionState != requestctx.CompressionStateImageGeneration || info.ImageMode != "text2img" || info.ImageAspectRatio != "16:9" {
+			t.Fatalf("text2img info = %+v", info)
+		}
+		if requestctx.IsAuxiliaryTask(info.CompressionState) {
+			t.Fatalf("image_generation must remain visible as primary multimodal task, not auxiliary")
+		}
+
+		// 大参考图置于中间、imageConfig 与 requestType 位于尾部时仍可准确识别为 img2img 并提取比例。
+		largeRef := strings.Repeat("AAAA", 16000)
+		img2imgBody := []byte(`{"requestId":"image_gen/1796795213128/5e6b203e-e30b-400d-894b-9eeecdc37dc5/10","request":{"contents":[{"role":"user","parts":[{"text":"keep character consistent"},{"inlineData":{"mimeType":"image/png","data":"` + largeRef + `"}}]}],"generationConfig":{"imageConfig":{"aspectRatio":"4:3"}}},"model":"gemini-nano-banana-3","requestType":"image_gen"}`)
+		editInfo := requestctx.DetectRequestPurpose(img2imgBody, "/v1internal:generateContent", "gemini-nano-banana-3")
+		if editInfo.CompressionState != requestctx.CompressionStateImageGeneration || editInfo.ImageMode != "img2img" || editInfo.ImageAspectRatio != "4:3" {
+			t.Fatalf("img2img info = %+v", editInfo)
+		}
+		meta := map[string]any{}
+		requestctx.ApplyPurposeToMetadata(meta, editInfo)
+		if meta["image_mode"] != "img2img" || meta["image_aspect_ratio"] != "4:3" || meta["purpose_subtype"] != "image_gen" {
+			t.Fatalf("image purpose meta = %+v", meta)
+		}
+	})
 }
