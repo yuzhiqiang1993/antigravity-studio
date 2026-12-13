@@ -46,6 +46,10 @@ export interface ActivityPurposeDetail {
   compressionJustHappened?: boolean;
   compressionBeforeEstimated?: boolean;
   compressionTaskLogId?: string | null;
+  imageMode?: string;
+  imageAspectRatio?: string;
+  generatedImageCount?: number;
+  generatedImageMimeType?: string;
 }
 
 /** 解析后台与辅助请求在 extra_metadata_json 中携带的结构化用途与结果。 */
@@ -94,6 +98,10 @@ export function parseActivityPurposeDetail(
     compressionJustHappened: raw.compression_just_happened === true ? true : undefined,
     compressionBeforeEstimated: raw.compression_before_estimated === true ? true : undefined,
     compressionTaskLogId: str('compression_task_log_id'),
+    imageMode: str('image_mode'),
+    imageAspectRatio: str('image_aspect_ratio'),
+    generatedImageCount: num('generated_image_count'),
+    generatedImageMimeType: str('generated_image_mime_type'),
   };
   const hasAny = Object.values(detail).some((v) => v !== undefined);
   return hasAny ? detail : null;

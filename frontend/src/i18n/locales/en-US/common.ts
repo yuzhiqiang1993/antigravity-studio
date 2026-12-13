@@ -67,6 +67,7 @@ export const EN_COMMON = {
   activityContextTitleGenDesc: "Automatic Session Title Generation",
   activityContextTerminalClassifierDesc: "Terminal Stdin Wait Detection",
   activityContextWebSearchDesc: "Background Web Search Task",
+  activityContextImageGenDesc: "Multimodal Image Generation Task",
   activityDetailCacheHitRate: "Cache Hit Rate",
   activityUnknownProvider: "Unknown Provider",
   activityDetailTitle: "Request Activity Details",

@@ -389,6 +389,26 @@ export function activityPurposeSummary(
     return null;
   }
 
+  if (state === 'image_generation') {
+    const parts: string[] = [];
+    if (detail?.imageMode === 'img2img') {
+      parts.push(en ? 'Image-to-Image' : '图生图');
+    } else if (detail?.imageMode === 'text2img') {
+      parts.push(en ? 'Text-to-Image' : '文生图');
+    }
+    if (detail?.imageAspectRatio) {
+      parts.push(detail.imageAspectRatio);
+    }
+    if (detail?.generatedImageCount != null && detail.generatedImageCount > 0) {
+      parts.push(
+        en
+          ? `${detail.generatedImageCount} ${detail.generatedImageCount === 1 ? 'image' : 'images'}`
+          : `${detail.generatedImageCount} 张`,
+      );
+    }
+    return parts.length > 0 ? parts.join(' · ') : (en ? 'Multimodal image generation' : '多模态图像生成');
+  }
+
   if (state === 'compression_task') {
     const parts: string[] = [];
     if (log.checkpoint_index != null) {

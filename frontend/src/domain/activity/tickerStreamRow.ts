@@ -117,13 +117,14 @@ function resolveTickerStatus({ dispatch, rawLog, en, labels, includeDate }: Tick
             backgroundTaskCount: dispatch.backgroundTaskCount,
             isSecondReview,
           }, en))
-    : toolCallName || dispatch.actionKind
+    : toolCallName || rawAuxKind || dispatch.actionKind
       ? resolveLiveSessionActionLabel({
           phase: 'COMPLETED',
-          actionKind: dispatch.actionKind,
+          actionKind: rawAuxKind ?? dispatch.actionKind,
           toolCallName,
           actionLabel: dispatch.actionLabel,
           backgroundTaskCount: dispatch.backgroundTaskCount,
+          isSecondReview,
         }, en)
       : isTabAutocomplete
         ? (en ? 'Tab Autocomplete' : 'Tab 补全')

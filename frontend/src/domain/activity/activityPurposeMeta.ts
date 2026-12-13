@@ -16,6 +16,7 @@ const COMPRESSION_KEYS: Partial<Record<string, I18nKey>> = {
   chapter_title: 'activityContextChapterTitleDesc',
   terminal_classifier: 'activityContextTerminalClassifierDesc',
   web_search: 'activityContextWebSearchDesc',
+  image_generation: 'activityContextImageGenDesc',
   none: 'activityContextNormal',
 };
 
@@ -31,6 +32,7 @@ function resolveTriggerAndVerdict(
     compression_task: s.activityTriggerCompression,
     web_search: s.activityTriggerWebSearch,
     terminal_classifier: s.activityTriggerTerminal,
+    image_generation: s.activityTriggerImageGeneration,
   };
   let purposeTriggerReason = '';
   if (compression === 'agent_monitoring') {
@@ -115,6 +117,7 @@ export function resolveActivityPurposeMeta(
     compression === 'chapter_title' ||
     compression === 'title_generation' ||
     compression === 'web_search' ||
+    compression === 'image_generation' ||
     compression === 'terminal_classifier' ||
     compression === 'compression_task' ||
     compression === 'prompt_optimize' ||
