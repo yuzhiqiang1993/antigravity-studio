@@ -139,7 +139,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
   onClose,
   onOpenNetworkSettings,
 }) => {
-  const { detailVm, en, s, label, isDebugMode } = useActivityDetailModel(log);
+  const { detailVm, en, s, isDebugMode } = useActivityDetailModel(log);
   const { handleCopy, copiedField } = useDetailCopyFeedback(log?.id, s.commonCopied);
 
   if (!log || !detailVm) return null;
@@ -202,7 +202,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
         copiedField={copiedField}
       />
 
-      <ActivityTimingSection {...detailVm} log={log} isPending={isPending} label={label} />
+      <ActivityTimingSection {...detailVm} log={log} isPending={isPending} s={s} />
 
       <ActivityRouteSection
         log={log}

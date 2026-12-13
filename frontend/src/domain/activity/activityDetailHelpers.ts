@@ -1,5 +1,6 @@
 import type { I18nKey } from '../../i18n/types';
-import type { ActivityLog, ActivityPayload, AppConfig } from '../../types';
+import type { ActivityLog, ActivityPayload } from '../../types';
+import type { ModelContextConfigSlice } from '../model/contextWindow';
 import type { OfficialCatalogSnapshot } from '../../types/ipc';
 import type { StatusBadgeVariant } from '../../components/ui/StatusBadge';
 import { DEFAULT_GATEWAY_PORT } from '../../utils/gatewayPort';
@@ -267,7 +268,7 @@ export function calculateActivityCacheHitRate(
 /** 计算详情弹窗中的费用、上下文占用、Token 汇总与缓存命中率指标。 */
 export function resolveActivityTokenMetrics(
   log: ActivityLog,
-  appConfig: AppConfig | null,
+  appConfig: ModelContextConfigSlice | null,
   officialCatalog: OfficialCatalogSnapshot | null,
   en: boolean,
   extraMetadata = parseActivityExtraMetadata(log.extra_metadata_json),
@@ -354,6 +355,14 @@ export interface ActivityTimingSegment {
   color: string;
 }
 
+const TIMING_WAIT = 'var(--md-sys-color-tertiary)';
+const TIMING_DELIVERY = 'var(--md-sys-color-primary)';
+const TIMING_FINISH = 'var(--md-sys-color-secondary)';
+
+function timingSegment(label: string, ms: number, color: string): ActivityTimingSegment {
+  return { label, ms, color };
+}
+
 /** 分解请求总耗时为「首批内容前 / 内容交付 / 收尾」段。 */
 export function buildActivityTimingSegments(
   durationMs: number,
@@ -362,57 +371,28 @@ export function buildActivityTimingSegments(
   en: boolean,
   label: ActivityLabelLookup,
 ): ActivityTimingSegment[] {
-  const segments: ActivityTimingSegment[] = [];
-  if (durationMs <= 0) return segments;
+  if (durationMs <= 0) return [];
 
-  if (
-    firstTokenMs != null &&
-    firstTokenMs > 0 &&
-    generationMs != null &&
-    generationMs > 0 &&
-    firstTokenMs + generationMs <= durationMs
-  ) {
+  const wait = label('activityTimingWait', '首批内容前');
+  const delivery = label('activityTimingDelivery', '内容交付');
+  const hasWait = firstTokenMs != null && firstTokenMs > 0 && firstTokenMs < durationMs;
+  const hasDelivery = generationMs != null && generationMs > 0 && hasWait &&
+    firstTokenMs + generationMs <= durationMs;
+  if (hasDelivery) {
     const rest = durationMs - firstTokenMs - generationMs;
-    segments.push({
-      label: label('activityTimingWait', '首批内容前'),
-      ms: firstTokenMs,
-      color: 'var(--md-sys-color-tertiary)',
-    });
-    segments.push({
-      label: label('activityTimingDelivery', '内容交付'),
-      ms: generationMs,
-      color: 'var(--md-sys-color-primary)',
-    });
-    if (rest > 0) {
-      segments.push({
-        label: label('activityTimingFinish', '收尾'),
-        ms: rest,
-        color: 'var(--md-sys-color-secondary)',
-      });
-    }
-    return segments;
+    return [
+      timingSegment(wait, firstTokenMs, TIMING_WAIT),
+      timingSegment(delivery, generationMs, TIMING_DELIVERY),
+      ...(rest > 0 ? [timingSegment(label('activityTimingFinish', '收尾'), rest, TIMING_FINISH)] : []),
+    ];
   }
-
-  if (firstTokenMs != null && firstTokenMs > 0 && firstTokenMs < durationMs) {
-    segments.push({
-      label: label('activityTimingWait', '首批内容前'),
-      ms: firstTokenMs,
-      color: 'var(--md-sys-color-tertiary)',
-    });
-    segments.push({
-      label: label('activityTimingDelivery', '内容交付'),
-      ms: durationMs - firstTokenMs,
-      color: 'var(--md-sys-color-primary)',
-    });
-    return segments;
+  if (hasWait) {
+    return [
+      timingSegment(wait, firstTokenMs, TIMING_WAIT),
+      timingSegment(delivery, durationMs - firstTokenMs, TIMING_DELIVERY),
+    ];
   }
-
-  segments.push({
-    label: en ? 'End to end' : '端到端',
-    ms: durationMs,
-    color: 'var(--md-sys-color-tertiary)',
-  });
-  return segments;
+  return [timingSegment(label('activityTimingEndToEnd', en ? 'End to end' : '端到端'), durationMs, TIMING_WAIT)];
 }
 
 /** 解析路由状态、出口账号、模型名称及选号决策原因。 */
@@ -420,7 +400,7 @@ export function resolveActivityRouteMeta(
   log: ActivityLog,
   identity: ReturnType<typeof parseModelIdentity>,
   extraMetadata?: Record<string, unknown> | null,
-  config: AppConfig | null = null,
+  config: ModelContextConfigSlice | null = null,
 ) {
   const routeIdentity = extraMetadata === undefined ? undefined : resolveLogModelIdentity(log, extraMetadata, identity);
   const modelRoute = activityModelRoute(log, config, routeIdentity);

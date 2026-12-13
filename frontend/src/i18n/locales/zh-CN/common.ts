@@ -34,6 +34,7 @@ export const ZH_COMMON = {
   activityTimingWait: "首批内容前",
   activityTimingDelivery: "内容交付",
   activityTimingFinish: "收尾",
+  activityTimingEndToEnd: "端到端",
   activityTimingExplanation: "按代理实际交付时间划分，内容可能包含思考、正文和工具调用；目前无法单独区分排队、预填充与思考耗时。",
   activityModelLatencyDialogTitle: "模型速度与耗时统计",
   activityModelLatencyDialogSubtitle: "统计有效流式请求的首字响应、输出速率 P50 与会话总耗时",
