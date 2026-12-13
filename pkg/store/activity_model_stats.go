@@ -252,47 +252,51 @@ func summarizeFloat64Metrics(samples []float64) (avgPtr, minPtr, maxPtr *float64
 	return &avgVal, &minVal, &maxVal
 }
 
+func buildModelLatencyStat(b *modelLatencyBucket) model.ModelLatencyStat {
+	slices.Sort(b.firstTokenList)
+	slices.Sort(b.durationList)
+	slices.Sort(b.tpsList)
+	slices.Sort(b.exactTpsList)
+	slices.Sort(b.estTpsList)
+	slices.Sort(b.gapList)
+	avgTtft, minTtft, maxTtft := summarizeInt64Metrics(b.firstTokenList)
+	avgDuration, minDuration, maxDuration := summarizeInt64Metrics(b.durationList)
+	avgTpsPtr, minTpsPtr, maxTpsPtr := summarizeFloat64Metrics(b.tpsList)
+
+	return model.ModelLatencyStat{
+		ModelID:               b.identityModelID,
+		DisplayName:           b.displayName,
+		SampleCount:           len(b.firstTokenList),
+		AverageFirstTokenMs:   avgTtft,
+		MinFirstTokenMs:       minTtft,
+		MaxFirstTokenMs:       maxTtft,
+		P50FirstTokenMs:       percentileFromSortedInt(b.firstTokenList, 50),
+		P95FirstTokenMs:       percentileFromSortedInt(b.firstTokenList, 95),
+		AverageDurationMs:     avgDuration,
+		MinDurationMs:         minDuration,
+		MaxDurationMs:         maxDuration,
+		P50DurationMs:         percentileFromSortedInt(b.durationList, 50),
+		P95DurationMs:         percentileFromSortedInt(b.durationList, 95),
+		AverageTps:            avgTpsPtr,
+		MinTps:                minTpsPtr,
+		MaxTps:                maxTpsPtr,
+		P50Tps:                MedianSortedFloat64(b.tpsList),
+		ThroughputSampleCount: len(b.tpsList),
+		ExactP50Tps:           MedianSortedFloat64(b.exactTpsList),
+		ExactSampleCount:      len(b.exactTpsList),
+		EstimatedP50Tps:       MedianSortedFloat64(b.estTpsList),
+		EstimatedSampleCount:  len(b.estTpsList),
+		P95MaxChunkGapMs:      percentileFromSortedInt(b.gapList, 95),
+		TotalStallCount:       b.totalStallCount,
+		CompletedCount:        b.completedCount,
+		TotalRequests:         b.totalRequests,
+	}
+}
+
 func (a *modelLatencyAccumulator) finalize() model.ModelLatencyOverview {
 	statsList := make([]model.ModelLatencyStat, 0, len(a.buckets))
 	for _, b := range a.buckets {
-		slices.Sort(b.firstTokenList)
-		slices.Sort(b.durationList)
-		slices.Sort(b.tpsList)
-		slices.Sort(b.exactTpsList)
-		slices.Sort(b.estTpsList)
-		slices.Sort(b.gapList)
-		avgTtft, minTtft, maxTtft := summarizeInt64Metrics(b.firstTokenList)
-		avgDuration, minDuration, maxDuration := summarizeInt64Metrics(b.durationList)
-		avgTpsPtr, minTpsPtr, maxTpsPtr := summarizeFloat64Metrics(b.tpsList)
-
-		statsList = append(statsList, model.ModelLatencyStat{
-			ModelID:               b.identityModelID,
-			DisplayName:           b.displayName,
-			SampleCount:           len(b.firstTokenList),
-			AverageFirstTokenMs:   avgTtft,
-			MinFirstTokenMs:       minTtft,
-			MaxFirstTokenMs:       maxTtft,
-			P50FirstTokenMs:       percentileFromSortedInt(b.firstTokenList, 50),
-			P95FirstTokenMs:       percentileFromSortedInt(b.firstTokenList, 95),
-			AverageDurationMs:     avgDuration,
-			MinDurationMs:         minDuration,
-			MaxDurationMs:         maxDuration,
-			P50DurationMs:         percentileFromSortedInt(b.durationList, 50),
-			P95DurationMs:         percentileFromSortedInt(b.durationList, 95),
-			AverageTps:            avgTpsPtr,
-			MinTps:                minTpsPtr,
-			MaxTps:                maxTpsPtr,
-			P50Tps:                MedianSortedFloat64(b.tpsList),
-			ThroughputSampleCount: len(b.tpsList),
-			ExactP50Tps:           MedianSortedFloat64(b.exactTpsList),
-			ExactSampleCount:      len(b.exactTpsList),
-			EstimatedP50Tps:       MedianSortedFloat64(b.estTpsList),
-			EstimatedSampleCount:  len(b.estTpsList),
-			P95MaxChunkGapMs:      percentileFromSortedInt(b.gapList, 95),
-			TotalStallCount:       b.totalStallCount,
-			CompletedCount:        b.completedCount,
-			TotalRequests:         b.totalRequests,
-		})
+		statsList = append(statsList, buildModelLatencyStat(b))
 	}
 
 	// 排序逻辑与前端 1:1 对齐：有数据优先 -> 请求数降序 -> 均值升序

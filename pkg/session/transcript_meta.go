@@ -30,8 +30,9 @@ type transcriptMetaCacheEntry struct {
 }
 
 var (
-	transcriptMetaCacheMu sync.Mutex
-	transcriptMetaCache   = make(map[string]transcriptMetaCacheEntry)
+	transcriptMetaCacheMu  sync.Mutex
+	transcriptMetaCache    = make(map[string]transcriptMetaCacheEntry)
+	userRequestTagStripper = strings.NewReplacer("<USER_REQUEST>", "", "</USER_REQUEST>", "")
 )
 
 const (
@@ -196,7 +197,7 @@ func extractTranscriptTitle(obj map[string]any) string {
 	content := stringValueOf(obj["content"])
 	cleaned := CleanRawPrompt(content)
 	if cleaned == "" {
-		cleaned = strings.TrimSpace(strings.NewReplacer("<USER_REQUEST>", "", "</USER_REQUEST>", "").Replace(content))
+		cleaned = strings.TrimSpace(userRequestTagStripper.Replace(content))
 	}
 	for _, line := range strings.Split(cleaned, "\n") {
 		line = strings.TrimSpace(line)

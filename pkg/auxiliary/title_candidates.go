@@ -5,6 +5,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 const titleContextTotalBudget = 6000
@@ -17,29 +19,15 @@ var (
 	titleListMarkerRe          = regexp.MustCompile(`^\s*(?:[0-9]{1,2}\s*[.)、]\s*|[-*•·]\s+|\d+[、]\s*)`)
 	titleCompareStripRe        = regexp.MustCompile(`[\s\p{P}]+`)
 	titleWordsRe               = regexp.MustCompile(`\S+`)
-	trivialCandidateFillerRe   = regexp.MustCompile(`^(嗯|恩|好|好的|可以|行|开始吧|开始|继续|收到|确认|没问题|ok|okay|yes|go|done|please)+$`)
-	trivialCandidateReplacer   = strings.NewReplacer("，", "", ",", "", " ", "", "、", "", "吧", "")
-	trivialCandidatePrompts    = map[string]bool{
-		"开始": true, "继续": true, "好的": true, "确认": true, "启动": true, "确定": true,
-		"运行": true, "收到": true, "同意": true, "执行": true, "提交": true, "开始吧": true,
-		"可以": true, "行": true, "没问题": true, "你好": true, "hi": true, "hello": true,
-		"在吗": true, "测试": true, "go": true, "yes": true, "ok": true, "run": true,
-		"start": true, "continue": true, "proceed": true, "done": true, "push": true,
-		"commit": true,
-	}
+	markdownNoiseStripper      = strings.NewReplacer("**", "", "__", "", "`", "", "###", "", "##", "", "#", "")
 )
 
 func isTrivialPrompt(text string) bool {
-	normalized := strings.ToLower(strings.TrimSpace(text))
-	normalized = strings.Trim(normalized, "。！？!?.,，、~～ ")
-	if trivialCandidatePrompts[normalized] {
-		return true
-	}
-	return trivialCandidateFillerRe.MatchString(trivialCandidateReplacer.Replace(normalized))
+	return model.IsTrivialPrompt(text)
 }
 
 func stripMarkdownNoise(text string) string {
-	cleaned := strings.NewReplacer("**", "", "__", "", "`", "", "###", "", "##", "", "#", "").Replace(text)
+	cleaned := markdownNoiseStripper.Replace(text)
 	cleaned = strings.TrimSpace(cleaned)
 	cleaned = strings.TrimPrefix(cleaned, ">")
 	return strings.TrimSpace(cleaned)
