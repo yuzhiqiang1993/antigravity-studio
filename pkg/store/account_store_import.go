@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"reflect"
@@ -335,9 +336,17 @@ func (s *AccountStore) ImportAuthenticatedAccountsBatch(incoming []model.Account
 // UpdateWakeStatuses 批量更新账号状态、错误信息及 Gemini/Claude 渠道状态，仅执行单次写盘。
 // 返回 (changed, error)，供 accountWakeRunner 等批量巡检调度使用。
 func (s *AccountStore) UpdateWakeStatuses(accountID string, status *model.AccountStatus, errorMessage *string, gemini *model.ProviderStatus, claude *model.ProviderStatus) (bool, error) {
+	return s.UpdateWakeStatusesContext(context.Background(), accountID, status, errorMessage, gemini, claude)
+}
+
+// UpdateWakeStatusesContext 在取得账号写锁后再次检查任务是否已被取代。
+func (s *AccountStore) UpdateWakeStatusesContext(ctx context.Context, accountID string, status *model.AccountStatus, errorMessage *string, gemini *model.ProviderStatus, claude *model.ProviderStatus) (bool, error) {
 	changed := false
 	var targetID, targetEmail string
 	err := s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, "", nil, false, err
+		}
 		idx := findAccountIndex(accounts, accountID, accountLookupByIDOrTrimmedEmail)
 		if idx < 0 {
 			return nil, "", nil, false, fmt.Errorf("未找到账号: %s", accountID)

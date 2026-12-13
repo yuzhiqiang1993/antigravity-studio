@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strings"
@@ -418,8 +419,8 @@ func finalizeAccountWakeItemState(
 	}
 }
 
-func (r *AccountWakeRunner) persistWakeAccountStatuses(accountID string, state model.AccountWakeItemState) {
-	if r.account == nil {
+func (r *AccountWakeRunner) persistWakeAccountStatuses(ctx context.Context, accountID string, state model.AccountWakeItemState) {
+	if r.account == nil || ctx.Err() != nil {
 		return
 	}
 	var status *model.AccountStatus
@@ -429,7 +430,7 @@ func (r *AccountWakeRunner) persistWakeAccountStatuses(accountID string, state m
 		status = &errStatus
 		fatalErrPtr = &fatalErr
 	}
-	if changed, err := r.account.UpdateWakeStatuses(accountID, status, fatalErrPtr, state.GeminiAssignedStatus, state.ClaudeAssignedStatus); err == nil && changed {
+	if changed, err := r.account.UpdateWakeStatusesContext(ctx, accountID, status, fatalErrPtr, state.GeminiAssignedStatus, state.ClaudeAssignedStatus); err == nil && changed {
 		if r.onChanged != nil {
 			r.onChanged()
 		}

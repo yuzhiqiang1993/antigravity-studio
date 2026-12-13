@@ -22,6 +22,12 @@ type accountWakeCandidatesFn func(
 	writeProject network.ProjectIDWriter,
 ) (*AccountWakeResult, error)
 
+// 手动停止仅取消后续探测，保留已取得的结果。同号新任务还会阻止旧结果回写。
+type singleWakeRun struct {
+	stop      context.CancelFunc
+	supersede context.CancelFunc
+}
+
 type AccountWakeRunner struct {
 	mu                sync.Mutex
 	account           *store.AccountStore
@@ -35,9 +41,7 @@ type AccountWakeRunner struct {
 	progress          model.AccountWakeProgress
 	cancel            context.CancelFunc
 	runID             uint64
-
-	singleMu      sync.Mutex
-	singleCancels map[string]context.CancelFunc
+	singleRuns        map[string]*singleWakeRun
 }
 
 func NewAccountWakeRunner(
@@ -59,7 +63,7 @@ func NewAccountWakeRunner(
 		progress: model.AccountWakeProgress{
 			States: map[string]model.AccountWakeItemState{},
 		},
-		singleCancels: make(map[string]context.CancelFunc),
+		singleRuns: make(map[string]*singleWakeRun),
 	}
 }
 
@@ -206,10 +210,9 @@ func (r *AccountWakeRunner) Start(parentCtx context.Context, req model.AccountWa
 
 func (r *AccountWakeRunner) Stop() model.AccountWakeProgress {
 	r.mu.Lock()
-	if r.cancel != nil {
-		r.cancel()
-		r.cancel = nil
-	}
+	cancel := r.cancel
+	r.cancel = nil
+	singles := maps.Clone(r.singleRuns)
 	r.runID++
 	r.progress.IsRunning = false
 	for id, state := range r.progress.States {
@@ -221,14 +224,12 @@ func (r *AccountWakeRunner) Stop() model.AccountWakeProgress {
 	snap := r.snapshotLocked()
 	r.mu.Unlock()
 
-	r.singleMu.Lock()
-	for _, c := range r.singleCancels {
-		if c != nil {
-			c()
-		}
+	if cancel != nil {
+		cancel()
 	}
-	r.singleCancels = make(map[string]context.CancelFunc)
-	r.singleMu.Unlock()
+	for _, run := range singles {
+		run.stop()
+	}
 
 	r.emitProgress(snap)
 	return snap
@@ -236,14 +237,11 @@ func (r *AccountWakeRunner) Stop() model.AccountWakeProgress {
 
 // StopSingle 中止指定账号的快捷唤醒任务。
 func (r *AccountWakeRunner) StopSingle(accountID string) {
-	r.singleMu.Lock()
-	cancel, ok := r.singleCancels[accountID]
-	if ok {
-		delete(r.singleCancels, accountID)
-	}
-	r.singleMu.Unlock()
-	if ok && cancel != nil {
-		cancel()
+	r.mu.Lock()
+	run := r.singleRuns[accountID]
+	r.mu.Unlock()
+	if run != nil {
+		run.stop()
 	}
 }
 
@@ -266,34 +264,39 @@ func (r *AccountWakeRunner) WakeSingle(
 		return nil, err
 	}
 
-	subCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
-	r.singleMu.Lock()
-	if oldCancel, exists := r.singleCancels[accountID]; exists && oldCancel != nil {
-		oldCancel()
+	ownerCtx, supersede := context.WithCancel(ctx)
+	defer supersede()
+	subCtx, stop := context.WithCancel(ownerCtx)
+	defer stop()
+	run := &singleWakeRun{stop: stop, supersede: supersede}
+	r.mu.Lock()
+	if previous := r.singleRuns[accountID]; previous != nil {
+		previous.supersede()
 	}
-	r.singleCancels[accountID] = cancel
-	r.singleMu.Unlock()
-
+	r.singleRuns[accountID] = run
+	r.mu.Unlock()
 	defer func() {
-		r.singleMu.Lock()
-		delete(r.singleCancels, accountID)
-		r.singleMu.Unlock()
+		r.mu.Lock()
+		if r.singleRuns[accountID] == run {
+			delete(r.singleRuns, accountID)
+		}
+		r.mu.Unlock()
 	}()
 
 	token := r.accessToken(subCtx, *targetAccount)
 	state := r.executeSingleAccountWake(subCtx, *targetAccount, token, targetMap, prompt, func(partial model.AccountWakeItemState) {
 		r.mu.Lock()
-		if !r.progress.IsRunning && r.onProgress != nil {
-			out := r.snapshotLocked()
-			out.States[accountID] = partial
-			r.onProgress(out)
+		if r.progress.IsRunning || r.onProgress == nil || r.singleRuns[accountID] != run || subCtx.Err() != nil {
+			r.mu.Unlock()
+			return
 		}
+		out := r.snapshotLocked()
 		r.mu.Unlock()
+		out.States[accountID] = partial
+		r.emitProgress(out)
 	})
 
-	r.persistWakeAccountStatuses(accountID, state)
+	r.persistWakeAccountStatuses(ownerCtx, accountID, state)
 	return &state, nil
 }
 
@@ -389,7 +392,7 @@ func (r *AccountWakeRunner) wakeOne(
 	case isWakeRateLimitedFailure(state):
 		breaker.RecordRateLimit(routeKey)
 	}
-	r.applyState(runID, account.ID, state, succeeded)
+	r.applyState(ctx, runID, account.ID, state, succeeded)
 }
 
 func (r *AccountWakeRunner) accessToken(ctx context.Context, account model.AccountInfo) string {
@@ -434,6 +437,7 @@ func (r *AccountWakeRunner) updateState(
 }
 
 func (r *AccountWakeRunner) applyState(
+	ctx context.Context,
 	runID uint64,
 	accountID string,
 	state model.AccountWakeItemState,
@@ -455,7 +459,7 @@ func (r *AccountWakeRunner) applyState(
 	r.mu.Unlock()
 
 	r.emitProgress(snap)
-	r.persistWakeAccountStatuses(accountID, state)
+	r.persistWakeAccountStatuses(ctx, accountID, state)
 }
 
 func (r *AccountWakeRunner) recountLocked() {
