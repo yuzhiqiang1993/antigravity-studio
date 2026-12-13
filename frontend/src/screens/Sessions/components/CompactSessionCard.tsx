@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { StudioCheckbox } from '../../../components/ui/StudioCheckbox';
-import { useTranslation } from '../../../i18n';
+import type { TranslationContext } from '../../../i18n';
 import type { ModelContextProfile } from '../../../domain/model/contextWindow';
 import type { SessionSummary } from '../../../domain/session/types';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
@@ -11,6 +11,8 @@ import { SessionSubagentTreePanel } from './SessionSubagentTreePanel';
 
 export interface CompactSessionCardProps {
   session: SessionSummary;
+  t: TranslationContext['t'];
+  isZh: boolean;
   contextProfile?: ModelContextProfile;
   isActive?: boolean;
   activeActionLabel?: string;
@@ -35,6 +37,8 @@ export interface CompactSessionCardProps {
  */
 const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
   session,
+  t,
+  isZh,
   contextProfile,
   isActive = false,
   activeActionLabel,
@@ -50,13 +54,10 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
   onTogglePin,
   showWorkspaceBadge = true,
 }) => {
-  const { language } = useTranslation();
   const cardRef = useSessionRowFlash(session);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [subagentsExpanded, setSubagentsExpanded] = useState(false);
   const hasSubagents = Math.max(session.subagentCount ?? 0, session.activeSubagentCount ?? 0) > 0;
-
-  const isZh = language !== 'en-US';
 
   const rowSurfaceClass = isSelected
     ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_32%,var(--md-sys-color-surface))] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_42%,var(--md-sys-color-surface))]'
@@ -97,6 +98,7 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
           <div className="flex items-center justify-between gap-3 min-w-0">
             <SessionTitle
               session={session}
+              t={t}
               isZh={isZh}
               isActive={isActive}
               activeActionLabel={activeActionLabel}
@@ -110,7 +112,7 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
               isSelectionMode={isSelectionMode}
               setActionsOpen={setActionsOpen}
               actionsOpen={actionsOpen}
-              isZh={isZh}
+              t={t}
               session={session}
               onTogglePin={onTogglePin}
               onMove={onMove}
@@ -126,11 +128,11 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
             <SessionIdentity
               session={session}
               showWorkspaceBadge={showWorkspaceBadge}
-              isZh={isZh}
+              t={t}
             />
 
             {/* 右侧：定宽 3 列纵向对齐遥测轨道（对称左右留白，总宽 302px） */}
-            <SessionCardTelemetry session={session} contextProfile={contextProfile} isZh={isZh} />
+            <SessionCardTelemetry session={session} contextProfile={contextProfile} t={t} />
           </div>
         </div>
       </div>

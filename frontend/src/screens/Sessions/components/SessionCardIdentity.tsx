@@ -15,7 +15,7 @@ import {
 import { StatusBadge } from '../../../components/ui/StatusBadge';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
-import { useTranslation } from '../../../i18n';
+import type { TranslationContext } from '../../../i18n';
 import type { SessionSourceType, SessionSummary } from '../../../domain/session/types';
 import { cleanDisplayTitle, workspaceFileName } from '../../../domain/session/filterAndSorter';
 import { getSessionSources, resolveSourceDisplayName } from '../../../domain/session/types';
@@ -44,11 +44,10 @@ function resolveSourceIcon(source: SessionSourceType) {
 
 interface SessionCopyButtonProps {
   session: SessionSummary;
-  isZh: boolean;
+  t: TranslationContext['t'];
 }
 
-function SessionCopyButton({ session, isZh }: SessionCopyButtonProps) {
-  const { t } = useTranslation();
+function SessionCopyButton({ session, t }: SessionCopyButtonProps) {
   const { copiedKey, triggerCopy } = useCopyFeedback<'id'>(1800);
   const copied = copiedKey === 'id';
   const copyBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -76,7 +75,7 @@ function SessionCopyButton({ session, isZh }: SessionCopyButtonProps) {
             : 'justify-start px-1 -ml-0.5 text-[var(--studio-text-muted)] hover:text-[var(--studio-text-accent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_8%,transparent)]'
         }`}
       >
-        <span>{copied ? (isZh ? '已复制' : 'Copied') : `#${session.id.slice(0, 8)}`}</span>
+        <span>{copied ? t('sessionsIdCopied') : `#${session.id.slice(0, 8)}`}</span>
         {copied ? (
           <Check size={10.5} className="shrink-0 text-[var(--studio-text-success)]" />
         ) : (
@@ -90,15 +89,14 @@ function SessionCopyButton({ session, isZh }: SessionCopyButtonProps) {
 interface SessionIdentityProps {
   session: SessionSummary;
   showWorkspaceBadge: boolean;
-  isZh: boolean;
+  t: TranslationContext['t'];
 }
 
 export function SessionIdentity({
   session,
   showWorkspaceBadge,
-  isZh,
+  t,
 }: SessionIdentityProps) {
-  const { t } = useTranslation();
   const workspaceLabel =
     session.workspaceName ||
     workspaceFileName(session.workspacePath) ||
@@ -158,13 +156,14 @@ export function SessionIdentity({
 
       {/* 会话短 ID 微按钮（定宽防抖，复制完成后立即收起黑底 Tooltip 避免遮挡标题） */}
       <span className="text-[var(--studio-text-muted)] opacity-60 shrink-0">·</span>
-      <SessionCopyButton session={session} isZh={isZh} />
+      <SessionCopyButton session={session} t={t} />
     </div>
   );
 }
 
 interface SessionTitleProps {
   session: SessionSummary;
+  t: TranslationContext['t'];
   isZh: boolean;
   isActive: boolean;
   activeActionLabel: string | undefined;
@@ -175,6 +174,7 @@ interface SessionTitleProps {
 
 export function SessionTitle({
   session,
+  t,
   isZh,
   isActive,
   activeActionLabel,
@@ -182,7 +182,6 @@ export function SessionTitle({
   onToggleSubagents,
   onRename,
 }: SessionTitleProps) {
-  const { t } = useTranslation();
   const displayTitle = useMemo(
     () => cleanDisplayTitle(session.title, session.id, isZh, session.workspacePath),
     [session.title, session.id, isZh, session.workspacePath]
@@ -195,7 +194,7 @@ export function SessionTitle({
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2">
       {session.isPinned && (
-        <StudioTooltip text={isZh ? '已置顶会话' : 'Pinned session'}>
+        <StudioTooltip text={t('sessionsPinned')}>
           <Pin size={12.5} className="shrink-0 text-[var(--studio-text-accent)] fill-current" />
         </StudioTooltip>
       )}
@@ -222,7 +221,7 @@ export function SessionTitle({
       {isActive && (
         <StatusBadge
           variant="active"
-          label={activeActionLabel || (isZh ? '运行中' : 'Running')}
+          label={activeActionLabel || t('sessionsRunning')}
           ping={true}
           size="sm"
           className="shrink-0"
