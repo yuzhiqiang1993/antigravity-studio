@@ -74,7 +74,7 @@ function CatalogModelName(props: CatalogModelRowCardProps) {
               borderColor: 'color-mix(in srgb, var(--md-sys-color-primary) 35%, transparent)',
               color: 'var(--studio-text-accent)',
             }}
-            title={s.commonSave || '保存'}
+            title={s.commonSave}
           >
             <Check size={13} />
           </button>
@@ -96,7 +96,7 @@ function CatalogModelName(props: CatalogModelRowCardProps) {
               setIsEditingName(true);
             }}
             className="flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded text-[var(--studio-icon-muted)] opacity-0 transition-opacity group-hover/name:opacity-100 hover:text-[var(--studio-text-accent)]"
-            title={s.providerModelNameEditTooltip || '修改模型显示名称'}
+            title={s.providerModelNameEditTooltip}
           >
             <Pencil size={12} />
           </button>

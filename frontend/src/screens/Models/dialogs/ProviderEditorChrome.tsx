@@ -21,16 +21,12 @@ const ProviderStepIndicator: React.FC<ProviderStepIndicatorProps> = ({
   isFetching,
   onSelectStep,
 }) => {
-  const stepItems: { key: ProviderEditStep; label: string }[] = hasInitialProvider
-    ? [
-        { key: 'CONFIG_CONNECTION', label: '连接' },
-        { key: 'SELECT_MODELS', label: '模型' },
-      ]
-    : [
-        { key: 'SELECT_PRESET', label: '预设' },
-        { key: 'CONFIG_CONNECTION', label: '连接' },
-        { key: 'SELECT_MODELS', label: '模型' },
-      ];
+  const { s } = useTranslation();
+  const stepItems: { key: ProviderEditStep; label: string }[] = [
+    { key: 'CONFIG_CONNECTION', label: s.providerStepConnection },
+    { key: 'SELECT_MODELS', label: s.providerStepModels },
+  ];
+  if (!hasInitialProvider) stepItems.unshift({ key: 'SELECT_PRESET', label: s.providerStepPreset });
   const activeIndex = stepItems.findIndex((item) => item.key === currentStep);
 
   return (
@@ -93,7 +89,8 @@ const ProviderStepIndicator: React.FC<ProviderStepIndicatorProps> = ({
 };
 
 interface ProviderEditorHeaderProps {
-  initialProvider?: Provider | null;
+  title: string;
+  hasInitialProvider: boolean;
   isSingleModelMode: boolean;
   currentStep: ProviderEditStep;
   isFetching: boolean;
@@ -104,7 +101,8 @@ interface ProviderEditorHeaderProps {
 
 /** 顶部标题栏 + 步骤指示器。 */
 const ProviderEditorHeader: React.FC<ProviderEditorHeaderProps> = ({
-  initialProvider = null,
+  title,
+  hasInitialProvider,
   isSingleModelMode,
   currentStep,
   isFetching,
@@ -115,13 +113,13 @@ const ProviderEditorHeader: React.FC<ProviderEditorHeaderProps> = ({
   <div className="flex min-h-[58px] shrink-0 items-center justify-between border-b border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)] px-[22px] py-3">
     <div className="flex items-center gap-3 min-w-0 flex-1">
       <h2 className="text-base font-bold text-[var(--studio-text-primary)] truncate">
-        {initialProvider ? `编辑模型服务商 · ${initialProvider.name}` : '添加模型服务商'}
+        {title}
       </h2>
     </div>
 
     {!isSingleModelMode && (
       <ProviderStepIndicator
-        hasInitialProvider={Boolean(initialProvider)}
+        hasInitialProvider={hasInitialProvider}
         currentStep={currentStep}
         isFetching={isFetching}
         onSelectStep={onSelectStep}
@@ -313,7 +311,7 @@ export const ProviderEditorChrome: React.FC<ProviderEditorChromeProps> = ({
   children,
   ...footerProps
 }) => {
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
 
   return (
     <>
@@ -328,7 +326,8 @@ export const ProviderEditorChrome: React.FC<ProviderEditorChromeProps> = ({
         cardClassName="select-none"
       >
         <ProviderEditorHeader
-          initialProvider={initialProvider}
+          title={initialProvider ? t('providerEditTitle', { name: initialProvider.name }) : s.providerAddTitle}
+          hasInitialProvider={Boolean(initialProvider)}
           isSingleModelMode={footerProps.isSingleModelMode}
           currentStep={footerProps.currentStep}
           isFetching={footerProps.isFetching}

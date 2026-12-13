@@ -45,7 +45,7 @@ interface ProviderActionsParams {
 }
 
 function useProviderChanges(params: ProviderActionsParams, applyConfig: ApplyConfig) {
-  const { providerModelBindings, editingSingleModel, setSelectedTabId, onSaveConfig, s } = params;
+  const { providerModelBindings, editingSingleModel, setSelectedTabId, onSaveConfig, s, t } = params;
 
   const handleSaveProvider = useCallback(
     async (provider: Provider, bindings: ProviderModelBinding[]) => {
@@ -57,7 +57,7 @@ function useProviderChanges(params: ProviderActionsParams, applyConfig: ApplyCon
             binding.provider_model_id === editingSingleModel.provider_model_id;
           const updated = bindings.find(matchesTarget);
           if (editingSingleModel.provider_config_id !== provider.id || !updated || !providerModelBindings.some(matchesTarget)) {
-            throw new Error('待编辑模型不存在或编辑结果不匹配，请关闭编辑器后重试');
+            throw new Error(s.providerModelChanged);
           }
           // 单模型保存走后端锁内原子更新，未编辑的兄弟绑定沿用后端当前已提交状态。
           await StudioApi.saveSingleProviderModel(updated);
@@ -72,18 +72,18 @@ function useProviderChanges(params: ProviderActionsParams, applyConfig: ApplyCon
         setSelectedTabId(provider.id);
         return null;
       } catch (err: unknown) {
-        return readErrorMessage(err) || '保存服务商失败';
+        return readErrorMessage(err) || s.providerSaveFailed;
       }
     },
-    [onSaveConfig, applyConfig, providerModelBindings, editingSingleModel, setSelectedTabId]
+    [onSaveConfig, applyConfig, providerModelBindings, editingSingleModel, setSelectedTabId, s]
   );
 
   const handleDeleteProvider = useCallback(
     (provider: Provider) => {
       notify.confirm({
-        title: s.modelsDeleteProviderConfirmTitle || '删除服务商',
-        message: `确定删除服务商「${provider.name}」吗？名下绑定的模型和路由配置会一并移除。`,
-        confirmLabel: s.commonDelete || '删除',
+        title: s.modelsDeleteProviderConfirmTitle,
+        message: t('modelsRemoveProviderMessage', { name: provider.name }),
+        confirmLabel: s.commonDelete,
         isDestructive: true,
         onConfirm: async () => {
           try {
@@ -94,21 +94,21 @@ function useProviderChanges(params: ProviderActionsParams, applyConfig: ApplyCon
               if (onSaveConfig) onSaveConfig(cfg);
             }
             setSelectedTabId('official');
-            notify.success(`已删除服务商「${provider.name}」`);
+            notify.success(t('modelsProviderDeleted', { name: provider.name }));
           } catch (err: unknown) {
-            notify.error(`删除服务商失败：${readErrorMessage(err) || '未知错误'}`);
+            notify.error(t('modelsDeleteProviderFailed', { error: readErrorMessage(err) || s.commonUnknownError }));
           }
         },
       });
     },
-    [s.modelsDeleteProviderConfirmTitle, s.commonDelete, onSaveConfig, applyConfig, setSelectedTabId]
+    [s, t, onSaveConfig, applyConfig, setSelectedTabId]
   );
 
   return { handleSaveProvider, handleDeleteProvider };
 }
 
 function useBindingChanges(params: ProviderActionsParams, applyConfig: ApplyConfig) {
-  const { s } = params;
+  const { s, t } = params;
   const [pendingBindingEnabled, setPendingBindingEnabled] = useState<Record<string, boolean>>({});
   const toggleSeqRef = useRef<Record<string, number>>({});
 
@@ -130,7 +130,7 @@ function useBindingChanges(params: ProviderActionsParams, applyConfig: ApplyConf
           // 后端已提交，后续 config_changed 事件仍会完成对账。
         }
       } catch (err: unknown) {
-        notify.error(`切换模型状态失败：${readErrorMessage(err) || '未知错误'}`);
+        notify.error(t('modelsToggleFailed', { error: readErrorMessage(err) || s.commonUnknownError }));
       } finally {
         if (toggleSeqRef.current[bindingId] === seq) {
           setPendingBindingEnabled((prev) => {
@@ -142,29 +142,29 @@ function useBindingChanges(params: ProviderActionsParams, applyConfig: ApplyConf
         }
       }
     },
-    [applyConfig]
+    [applyConfig, s.commonUnknownError, t]
   );
 
   const handleDeleteSingleModel = useCallback(
     (model: ProviderModelBinding) => {
       notify.confirm({
-        title: s.modelsDeleteModelConfirmTitle || '删除模型',
-        message: `确定从当前服务商删除模型「${model.display_name}」吗？`,
-        confirmLabel: s.commonDelete || '删除',
+        title: s.modelsDeleteModelConfirmTitle,
+        message: t('modelsRemoveModelMessage', { name: model.display_name }),
+        confirmLabel: s.commonDelete,
         isDestructive: true,
         onConfirm: async () => {
           try {
             await StudioApi.deleteSingleModel(model.binding_id);
             const cfg = await StudioApi.getConfig();
             if (cfg) applyConfig(cfg);
-            notify.success(`已删除模型「${model.display_name}」`);
+            notify.success(t('modelsModelDeleted', { name: model.display_name }));
           } catch (err: unknown) {
-            notify.error(`删除模型失败：${readErrorMessage(err) || '未知错误'}`);
+            notify.error(t('modelsDeleteModelFailed', { error: readErrorMessage(err) || s.commonUnknownError }));
           }
         },
       });
     },
-    [s.modelsDeleteModelConfirmTitle, s.commonDelete, applyConfig]
+    [s, t, applyConfig]
   );
 
   return { handleToggleCustomModel, handleDeleteSingleModel, pendingBindingEnabled };
