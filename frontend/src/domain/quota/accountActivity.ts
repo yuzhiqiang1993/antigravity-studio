@@ -1,6 +1,6 @@
 import type { AccountInfo, HostDetailedStatus } from '../../types';
 import { runtimeSchedulingGroup } from './modelCapabilities.ts';
-import type { AccountPoolRelayStrategy } from './accountPoolStrategy.ts';
+import { canonicalAccountPoolStrategy, type AccountPoolRelayStrategy } from './accountPoolStrategy.ts';
 
 /** Present keys, including empty values, are authoritative; never assign a legacy merged identity to one host. */
 export function resolveAccountHostEmails(emails: Record<string, string>, hosts: HostDetailedStatus[]) {
@@ -93,8 +93,7 @@ function accountEmail(session: AccountRuntimeSession): string {
 export function accountSessionStrategy(
   session: AccountRuntimeSession,
 ): AccountPoolRelayStrategy | null {
-  const strategy = String(session.routing_strategy || '').trim().toUpperCase();
-  if (strategy === 'SWRR') return 'ROUND_ROBIN';
+  const strategy = canonicalAccountPoolStrategy(session.routing_strategy);
   return strategy === 'FAILOVER_RELAY' || strategy === 'RESET_FIRST' ||
     strategy === 'STICKY_SESSION' || strategy === 'ROUND_ROBIN'
     ? strategy
