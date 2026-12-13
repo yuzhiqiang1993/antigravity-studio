@@ -15,31 +15,23 @@ import {
   StudioChipTrigger,
 } from '../../../components/ui/StudioMenu';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
-import { useTranslation, type I18nDictionary } from '../../../i18n';
+import { useTranslation } from '../../../i18n';
 import { useUsageStore } from '../../../stores/useUsageStore';
 import { formatShortDate } from '../../../domain/usage/usageNumberFormatter';
 import { dragRegionStyle, noDragStyle } from '../../../utils/windowControls';
 
 // 来源客户端选项（不含 'all'，全部态由 UsageMultiFilterMenu 头部统一承载）
 const SOURCE_OPTIONS = [
-  { key: 'standalone', labelKey: 'usageSourceApp', defaultLabel: 'Antigravity App' },
-  { key: 'ide', labelKey: 'usageSourceIde', defaultLabel: 'Antigravity IDE' },
-  { key: 'cli', labelKey: 'usageSourceCli', defaultLabel: 'Antigravity CLI' },
-  { key: 'vscode', labelKey: 'usageSourceVsCode', defaultLabel: 'VS Code' },
+  { key: 'standalone', labelKey: 'usageSourceApp' },
+  { key: 'ide', labelKey: 'usageSourceIde' },
+  { key: 'cli', labelKey: 'usageSourceCli' },
+  { key: 'vscode', labelKey: 'usageSourceVsCode' },
 ] as const;
 
 const AUTO_REFRESH_INTERVALS = [0, 5, 10, 30, 60];
 
-function formatAutoRefreshOption(sec: number, isEnglish: boolean, s: I18nDictionary): string {
-  if (sec === 0) return s.usageAutoRefreshOff || '停用';
-  if (sec < 60) return isEnglish ? `${sec}s` : `${sec} 秒`;
-  const mins = Math.round(sec / 60);
-  return isEnglish ? `${mins}m` : `${mins} 分钟`;
-}
-
 interface UsageTimePresetsProps {
   customRange: CustomDateRange | null;
-  isEnglish: boolean;
   timeRange: string;
   setShowDatePicker: (open: boolean) => void;
   setTimeRange: (timeRange: string) => void;
@@ -48,30 +40,30 @@ interface UsageTimePresetsProps {
 
 function UsageTimePresets({
   customRange,
-  isEnglish,
   timeRange,
   setShowDatePicker,
   setTimeRange,
   setCustomRange,
 }: UsageTimePresetsProps) {
-  const { s } = useTranslation();
+  const { s, language } = useTranslation();
+  const isEnglish = language === 'en-US';
   // 一体化滑动时间切换指示器
   const timePresets = useMemo(() => {
-    let customLabel: string = s.usageTimeRangeCustom || '日期选择';
+    let customLabel: string = s.usageTimeRangeCustom;
     if (customRange?.start_date) {
       const startFmt = formatShortDate(customRange.start_date, isEnglish);
       const endFmt =
         customRange.follow_now || !customRange.end_date
-          ? s.usagePresetToday || '今天'
+          ? s.usagePresetToday
           : formatShortDate(customRange.end_date, isEnglish);
       customLabel = `${startFmt}~${endFmt}`;
     }
     return [
-      { value: 'today', label: s.usagePresetToday || '今天' },
-      { value: '1d', label: s.usagePreset1Day || '1 天' },
-      { value: '7d', label: s.usagePreset7Days || '7 天' },
-      { value: '14d', label: s.usagePreset14Days || '14 天' },
-      { value: '30d', label: s.usagePreset30Days || '30 天' },
+      { value: 'today', label: s.usagePresetToday },
+      { value: '1d', label: s.usagePreset1Day },
+      { value: '7d', label: s.usagePreset7Days },
+      { value: '14d', label: s.usagePreset14Days },
+      { value: '30d', label: s.usagePreset30Days },
       {
         value: 'custom',
         label: customLabel,
@@ -116,7 +108,7 @@ function UsageModelFilter({
   open,
   onOpenChange,
 }: UsageModelFilterProps) {
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
   const setSelectedModels = useUsageStore((st) => st.setSelectedModels);
   const toggleModel = useUsageStore((st) => st.toggleModel);
   const toggleModelsBatch = useUsageStore((st) => st.toggleModelsBatch);
@@ -132,26 +124,26 @@ function UsageModelFilter({
       .map((id) => ({
         id,
         label: readableModelName(id, knownModelNames[id] || '', null) || '—',
-        trailingText: '0 calls',
+        trailingText: t('usageFilterCallCount', { count: 0 }),
       }));
     const current = avail.map((m) => ({
       id: m.id,
       label: readableModelName(m.id, m.display_name, null) || '—',
-      trailingText: m.call_count > 0 ? `${m.call_count} calls` : '0 calls',
+      trailingText: t('usageFilterCallCount', { count: m.call_count > 0 ? m.call_count : 0 }),
     }));
     return [...missingSelected, ...current];
-  }, [stats?.available_models, selectedModels, knownModelNames]);
+  }, [stats?.available_models, selectedModels, knownModelNames, t]);
 
   const allModelsTrailingText = useMemo(() => {
     const total = (stats?.available_models ?? []).reduce((sum, m) => sum + (m.call_count || 0), 0);
-    return total > 0 ? `${total} calls` : null;
-  }, [stats?.available_models]);
+    return total > 0 ? t('usageFilterCallCount', { count: total }) : null;
+  }, [stats?.available_models, t]);
 
   return (
     <UsageMultiFilterMenu
-      allLabel={s.usageModelAll || '全部模型'}
+      allLabel={s.usageModelAll}
       allTrailingText={allModelsTrailingText}
-      tooltip={s.usageFilterModelTooltip || '按调用的 AI 模型筛选用量'}
+      tooltip={s.usageFilterModelTooltip}
       options={modelFilterOptions}
       selectedIds={selectedModels}
       onToggle={toggleModel}
@@ -181,15 +173,15 @@ function UsageSourceFilter({
     () =>
       SOURCE_OPTIONS.map((opt) => ({
         id: opt.key,
-        label: s[opt.labelKey] || opt.defaultLabel,
+        label: s[opt.labelKey],
       })),
     [s]
   );
 
   return (
     <UsageMultiFilterMenu
-      allLabel={s.usageSourceAll || '全部来源'}
-      tooltip={s.usageFilterSourceTooltip || '按客户端来源筛选用量'}
+      allLabel={s.usageSourceAll}
+      tooltip={s.usageFilterSourceTooltip}
       options={sourceFilterOptions}
       selectedIds={selectedSources}
       onToggle={toggleSource}
@@ -207,25 +199,29 @@ interface UsageRefreshMenuProps {
   onClose: () => void;
   autoRefreshInterval: number;
   isLoading: boolean;
-  isEnglish: boolean;
   fetchStats: (force?: boolean) => Promise<void>;
 }
 
 function UsageRefreshMenu({
   autoRefreshInterval,
   isLoading,
-  isEnglish,
   open,
   onToggle,
   onClose,
   fetchStats,
 }: UsageRefreshMenuProps) {
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
   const setAutoRefreshInterval = useUsageStore((st) => st.setAutoRefreshInterval);
+  const formatAutoRefreshOption = (sec: number) => {
+    if (sec === 0) return s.usageAutoRefreshOff;
+    return sec < 60
+      ? t('usageRefreshSeconds', { count: sec })
+      : t('usageRefreshMinutes', { count: Math.round(sec / 60) });
+  };
 
   return (
     <div className="relative">
-      <StudioTooltip text={s.usageAutoRefreshTooltip || '设置用量大盘自动刷新频率'}>
+      <StudioTooltip text={s.usageAutoRefreshTooltip}>
         <StudioChipTrigger
           height={32}
           active={autoRefreshInterval > 0}
@@ -239,7 +235,7 @@ function UsageRefreshMenu({
               />
             )}
             <span>
-              {formatAutoRefreshOption(autoRefreshInterval, isEnglish, s)}
+              {formatAutoRefreshOption(autoRefreshInterval)}
             </span>
           </span>
         </StudioChipTrigger>
@@ -254,7 +250,7 @@ function UsageRefreshMenu({
         {AUTO_REFRESH_INTERVALS.map((sec) => (
           <StudioDropdownMenuItem
             key={sec}
-            text={formatAutoRefreshOption(sec, isEnglish, s)}
+            text={formatAutoRefreshOption(sec)}
             isSelected={autoRefreshInterval === sec}
             onClick={() => {
               setAutoRefreshInterval(sec);
@@ -314,7 +310,6 @@ function UsageRefreshButton({ isLoading, fetchStats }: UsageRefreshButtonProps) 
 
 interface UsageToolbarProps {
   query: ReturnType<typeof useUsageQuery>;
-  isEnglish: boolean;
   setShowDatePicker: (open: boolean) => void;
   setTimeRange: (timeRange: string) => void;
   setCustomRange: (customRange: CustomDateRange | null) => void;
@@ -322,7 +317,6 @@ interface UsageToolbarProps {
 
 export function UsageToolbar({
   query,
-  isEnglish,
   setShowDatePicker,
   setTimeRange,
   setCustomRange,
@@ -372,7 +366,7 @@ export function UsageToolbar({
           className="text-2xl font-bold tracking-tight"
           style={{ color: 'var(--studio-text-accent)' }}
         >
-          {s.navUsage || '用量'}
+          {s.navUsage}
         </h1>
       </div>
 
@@ -384,7 +378,6 @@ export function UsageToolbar({
         {/* 左侧：一体化平滑滑动时间选择器 (StudioSegmented) */}
         <UsageTimePresets
           customRange={customRange}
-          isEnglish={isEnglish}
           timeRange={timeRange}
           setShowDatePicker={setShowDatePicker}
           setTimeRange={setTimeRange}
@@ -410,7 +403,6 @@ export function UsageToolbar({
           <UsageRefreshMenu
             autoRefreshInterval={autoRefreshInterval}
             isLoading={isLoading}
-            isEnglish={isEnglish}
             open={refreshOpen}
             onToggle={toggleRefresh}
             onClose={() => setRefreshOpen(false)}

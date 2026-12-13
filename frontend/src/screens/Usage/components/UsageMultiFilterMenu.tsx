@@ -21,9 +21,6 @@ export interface UsageMultiFilterMenuProps {
   onReset: () => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  searchableThreshold?: number;
-  searchPlaceholder?: string;
-  noMatchLabel?: string;
   minWidth?: number;
 }
 
@@ -62,17 +59,12 @@ export const UsageMultiFilterMenu: React.FC<UsageMultiFilterMenuProps> = ({
   onReset,
   open,
   onOpenChange,
-  searchableThreshold = 6,
-  searchPlaceholder,
-  noMatchLabel,
   minWidth = 240,
 }) => {
-  const { language } = useTranslation();
-  const isEnglish = language === 'en-US';
   const {
     filteredOptions, showSearch, searchInputRef, searchQuery, setSearchQuery,
     trimmedQuery
-  } = useFilterSearch({ options, searchableThreshold, open });
+  } = useFilterSearch(options, open);
 
   const activeIds = useMemo(
     () => (selectedIds.includes('all') ? [] : selectedIds.filter(Boolean)),
@@ -92,7 +84,6 @@ export const UsageMultiFilterMenu: React.FC<UsageMultiFilterMenuProps> = ({
         allLabel={allLabel}
         activeIds={activeIds}
         tooltip={tooltip}
-        isEnglish={isEnglish}
         onOpenChange={onOpenChange}
         open={open}
         onReset={onReset}
@@ -112,7 +103,6 @@ export const UsageMultiFilterMenu: React.FC<UsageMultiFilterMenuProps> = ({
           searchInputRef={searchInputRef}
           searchQuery={searchQuery}
           setSearchQuery={setSearchQuery}
-          searchPlaceholder={searchPlaceholder}
           trimmedQuery={trimmedQuery}
           onToggleBatch={onToggleBatch}
           filteredOptions={filteredOptions}
@@ -128,7 +118,6 @@ export const UsageMultiFilterMenu: React.FC<UsageMultiFilterMenuProps> = ({
         {options.length > 0 && (
           <FilterOptionList
             filteredOptions={filteredOptions}
-            noMatchLabel={noMatchLabel}
             isFiltered={isFiltered}
             activeSet={activeSet}
             onToggle={onToggle}
@@ -143,14 +132,12 @@ interface FilterSearchFieldProps {
   searchInputRef: React.RefObject<HTMLInputElement | null>;
   searchQuery: string;
   setSearchQuery: React.Dispatch<React.SetStateAction<string>>;
-  searchPlaceholder: string | undefined;
 }
 
 function FilterSearchField({
   searchInputRef,
   searchQuery,
   setSearchQuery,
-  searchPlaceholder,
 }: FilterSearchFieldProps) {
   const { s } = useTranslation();
 
@@ -180,7 +167,7 @@ function FilterSearchField({
             setSearchQuery('');
           }
         }}
-        placeholder={searchPlaceholder || s.usageModelSearchPlaceholder}
+        placeholder={s.usageModelSearchPlaceholder}
         className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-[var(--studio-text-muted)]"
         style={{ color: 'var(--studio-text-primary)' }}
       />
@@ -207,7 +194,6 @@ interface FilterMenuHeaderProps {
   searchInputRef: React.RefObject<HTMLInputElement | null>;
   searchQuery: string;
   setSearchQuery: React.Dispatch<React.SetStateAction<string>>;
-  searchPlaceholder: string | undefined;
   trimmedQuery: string;
   onToggleBatch: ((ids: string[]) => void) | undefined;
   filteredOptions: UsageMultiFilterOption[];
@@ -224,7 +210,6 @@ function FilterMenuHeader({
   searchInputRef,
   searchQuery,
   setSearchQuery,
-  searchPlaceholder,
   trimmedQuery,
   onToggleBatch,
   filteredOptions,
@@ -250,7 +235,6 @@ function FilterMenuHeader({
           searchInputRef={searchInputRef}
           searchQuery={searchQuery}
           setSearchQuery={setSearchQuery}
-          searchPlaceholder={searchPlaceholder}
         />
       )}
 
@@ -322,7 +306,6 @@ interface FilterMenuTriggerProps {
   allLabel: string;
   activeIds: string[];
   tooltip: string;
-  isEnglish: boolean;
   onOpenChange: (open: boolean) => void;
   open: boolean;
   onReset: () => void;
@@ -334,12 +317,12 @@ function FilterMenuTrigger({
   allLabel,
   activeIds,
   tooltip,
-  isEnglish,
   onOpenChange,
   open,
   onReset,
 }: FilterMenuTriggerProps) {
-  const { t, s } = useTranslation();
+  const { t, s, language } = useTranslation();
+  const isEnglish = language === 'en-US';
   const optionLabelMap = useMemo(() => {
     const map = new Map<string, string>();
     for (const opt of options) {
@@ -412,7 +395,6 @@ function FilterMenuTrigger({
 
 interface FilterOptionListProps {
   filteredOptions: UsageMultiFilterOption[];
-  noMatchLabel: string | undefined;
   isFiltered: boolean;
   activeSet: Set<string>;
   onToggle: (id: string) => void;
@@ -420,7 +402,6 @@ interface FilterOptionListProps {
 
 function FilterOptionList({
   filteredOptions,
-  noMatchLabel,
   isFiltered,
   activeSet,
   onToggle,
@@ -434,7 +415,7 @@ function FilterOptionList({
           className="py-5 text-center text-xs"
           style={{ color: 'var(--studio-text-muted)' }}
         >
-          {noMatchLabel || s.usageFilterNoMatch}
+          {s.usageFilterNoMatch}
         </div>
       ) : (
         filteredOptions.map((opt) => {
@@ -478,17 +459,13 @@ function FilterOptionList({
   );
 }
 
-interface UseFilterSearchProps {
-  options: UsageMultiFilterOption[];
-  searchableThreshold: number;
-  open: boolean;
-}
+const SEARCH_THRESHOLD = 6;
 
-function useFilterSearch({ options, searchableThreshold, open }: UseFilterSearchProps) {
+function useFilterSearch(options: UsageMultiFilterOption[], open: boolean) {
   const [searchQuery, setSearchQuery] = useState('');
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
-  const showSearch = options.length >= searchableThreshold;
+  const showSearch = options.length >= SEARCH_THRESHOLD;
 
   useEffect(() => {
     if (!open) {

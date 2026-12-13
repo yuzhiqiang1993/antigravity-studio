@@ -1,4 +1,5 @@
 import React from 'react';
+import type { I18nDictionary } from '../../../i18n';
 import type { DailyUsageBucket } from '../../../types/ipc';
 import { formatCount, formatUsdAmount } from '../../../domain/usage/usageNumberFormatter';
 import { TooltipTokens } from '../../../domain/usage/usageTokens';
@@ -7,7 +8,7 @@ export interface UsageTrendTooltipProps {
   bucket: DailyUsageBucket;
   left: number;
   arrowOffset: number;
-  s: Record<string, string>;
+  s: I18nDictionary;
 }
 
 export const UsageTrendTooltip: React.FC<UsageTrendTooltipProps> = ({
@@ -45,14 +46,14 @@ export const UsageTrendTooltip: React.FC<UsageTrendTooltipProps> = ({
           </div>
         )}
         <div className="flex items-center justify-between">
-          <span className="text-slate-300">{s.usageKpiTotalTokensTitle || '总 Token 消耗'}:</span>
+          <span className="text-slate-300">{s.usageKpiTotalTokensTitle}:</span>
           <span className="font-mono font-bold" style={{ color: TooltipTokens.tokenHighlightColor }}>
             {formatCount(bucket.total_tokens ?? 0)}
           </span>
         </div>
 
         <div className="flex items-center justify-between">
-          <span className="text-slate-300">{s.usageKpiCallsTitle || 'API 调用次数'}:</span>
+          <span className="text-slate-300">{s.usageKpiCallsTitle}:</span>
           <span className="font-mono text-white">
             {formatCount(bucket.call_count)}
           </span>
@@ -74,14 +75,14 @@ export const UsageTrendTooltip: React.FC<UsageTrendTooltipProps> = ({
               </div>
             )}
             <div className="flex items-center justify-between">
-              <span className="text-slate-300">{s.usageTokenCacheRead || '缓存读取'}:</span>
+              <span className="text-slate-300">{s.usageTokenCacheRead}:</span>
               <span className="font-mono text-white/95">
                 {formatCount(bucket.cache_tokens ?? 0)}
               </span>
             </div>
 
             <div className="flex items-center justify-between">
-              <span className="text-slate-300">{s.usageTokenModelOutput || '模型输出'}:</span>
+              <span className="text-slate-300">{s.usageTokenModelOutput}:</span>
               <span className="font-mono text-white/95">
                 {formatCount(bucket.output_tokens ?? 0)}
               </span>
@@ -89,7 +90,7 @@ export const UsageTrendTooltip: React.FC<UsageTrendTooltipProps> = ({
 
             {(bucket.reasoning_tokens ?? 0) > 0 && (
               <div className="flex items-center justify-between">
-                <span className="text-slate-300">{s.usageTokenThinking || '思考推理'}:</span>
+                <span className="text-slate-300">{s.usageTokenThinking}:</span>
                 <span className="font-mono text-white/95">
                   {formatCount(bucket.reasoning_tokens ?? 0)}
                 </span>

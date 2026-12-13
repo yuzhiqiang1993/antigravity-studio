@@ -9,16 +9,12 @@ import { ModelPricingOverrideDialog } from '../../components/shared/ModelPricing
 import type { ModelPricingTarget } from '../../domain/usage/pricingOverrideUtils';
 import type { UsageModelBucket } from '../../types';
 import { useConfigStore } from '../../stores/useConfigStore';
-import { useTranslation } from '../../i18n';
 import { useIsDarkTheme } from '../../hooks/useIsDarkTheme';
 import { useUsageStore } from '../../stores/useUsageStore';
 import { UsageToolbar } from './components/UsageToolbar';
 import { useUsageQuery } from './hooks/useUsageQuery';
 
 export const UsageScreen: React.FC = () => {
-  const { language } = useTranslation();
-  const isEnglish = language === 'en-US';
-
   // 当前暗色模式（实时感知系统 prefers-color-scheme 切换）
   const isDark = useIsDarkTheme();
 
@@ -47,7 +43,6 @@ export const UsageScreen: React.FC = () => {
       {/* 1. 顶部固定吸顶区（PageHeader + 一体化浮岛顶栏，支持原生窗口拖拽与双击最大化） */}
       <UsageToolbar
         query={query}
-        isEnglish={isEnglish}
         setShowDatePicker={setShowDatePicker}
         setTimeRange={setTimeRange}
         setCustomRange={setCustomRange}
