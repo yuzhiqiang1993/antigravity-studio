@@ -443,4 +443,10 @@ func TestOptimizePromptSystemInstructionsAndChipBacktickCleaning(t *testing.T) {
 	if cleaned != wantCleaned {
 		t.Fatalf("CleanOptimizedPrompt = %q, want %q", cleaned, wantCleaned)
 	}
+
+	rawChips := "[[CHIP_3:Edit]] 改写 [[CHIP_5:a+b]] [[CHIP_3:重复]] [[CHIP_1:检查]]"
+	wantChips := "[[CHIP_3:Edit]] 保留 [CHIP_9]\n[[CHIP_5:a+b]]\n[[CHIP_1:检查]]"
+	if got := reconcilePromptChipTokens(rawChips, "Skill：`edit` 保留 [CHIP_9] skill: A+B"); got != wantChips {
+		t.Fatalf("reconcilePromptChipTokens missing chips = %q, want %q", got, wantChips)
+	}
 }

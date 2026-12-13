@@ -111,8 +111,8 @@ func OptimizePrompt(ctx context.Context, req PromptOptimizeRequest) (*PromptOpti
 
 	finishOptimized := func(rawOutput string) string {
 		cleaned := cleanOptimizedPromptWithTag(rawOutput, rawTag)
-		if cleaned == "" {
-			return ""
+		if cleaned == "" || !hasChips {
+			return cleaned
 		}
 		return reconcilePromptChipTokens(rawText, cleaned)
 	}
@@ -232,12 +232,16 @@ func cleanOptimizedPromptWithTag(raw, rawTag string) string {
 	}
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	text = strings.ReplaceAll(text, "\r", "\n")
-	text = stripOptimizeWrapperTags(text, rawTag)
+	wrappers := defaultOptimizeWrappers
+	if tag := strings.TrimSpace(rawTag); tag != "" && tag != "RAW_PROMPT" {
+		wrappers = newOptimizeWrappers(tag)
+	}
+	text = stripOptimizeWrapperTags(text, wrappers)
 	text = optimizeChipBacktickRe.ReplaceAllString(text, "$1")
 
 	for pass := 0; pass < 3; pass++ {
 		prev := text
-		text = stripOptimizeWrapperTags(text, rawTag)
+		text = stripOptimizeWrapperTags(text, wrappers)
 		text = stripOptimizePreamble(text)
 		text = unwrapOuterMarkdownFence(text)
 		text = unwrapMatchingQuotes(text)
@@ -249,18 +253,21 @@ func cleanOptimizedPromptWithTag(raw, rawTag string) string {
 	return text
 }
 
-func stripOptimizeWrapperTags(text, rawTag string) string {
-	text = optimizeThinkBlockRe.ReplaceAllString(text, "")
-	tag := strings.TrimSpace(rawTag)
-	if tag == "" {
-		tag = "RAW_PROMPT"
-	}
-	replacements := []string{
-		"<" + tag + ">", "", "</" + tag + ">", "",
+var defaultOptimizeWrappers = newOptimizeWrappers("RAW_PROMPT")
+
+func newOptimizeWrappers(tag string) *strings.Replacer {
+	return strings.NewReplacer(
+		"<"+tag+">", "", "</"+tag+">", "",
 		"<OPTIMIZED_PROMPT>", "", "</OPTIMIZED_PROMPT>", "",
 		"<optimized_prompt>", "", "</optimized_prompt>", "",
+	)
+}
+
+func stripOptimizeWrapperTags(text string, wrappers *strings.Replacer) string {
+	if !strings.Contains(text, "<") {
+		return strings.TrimSpace(text)
 	}
-	return strings.TrimSpace(strings.NewReplacer(replacements...).Replace(text))
+	return strings.TrimSpace(wrappers.Replace(optimizeThinkBlockRe.ReplaceAllString(text, "")))
 }
 
 func resolveOptimizeLanguage(lang, text string) bool {
@@ -397,9 +404,9 @@ func unwrapMatchingQuotes(text string) string {
 }
 
 type promptChipEntry struct {
-	id    string
 	token string
 	label string
+	seen  bool
 }
 
 var chipInlineGapRe = regexp.MustCompile(`(?m)([^ \t\n])[ \t]{2,}`)
@@ -409,67 +416,100 @@ func reconcilePromptChipTokens(rawText, optimized string) string {
 	if len(matches) == 0 {
 		return optimized
 	}
-	byID := make(map[string]promptChipEntry, len(matches))
+	byID := make(map[string]int, len(matches))
 	order := make([]promptChipEntry, 0, len(matches))
 	for _, m := range matches {
 		if _, exists := byID[m[1]]; exists {
 			continue
 		}
-		entry := promptChipEntry{id: m[1], token: m[0], label: strings.TrimSpace(m[2])}
-		byID[entry.id] = entry
-		order = append(order, entry)
+		byID[m[1]] = len(order)
+		order = append(order, promptChipEntry{token: m[0], label: strings.TrimSpace(m[2])})
 	}
 
-	seen := make(map[string]bool, len(order))
+	out := restorePromptChipTokens(optimized, byID, order)
+	return appendMissingPromptChips(rawText, out, order)
+}
+
+// 同一次匹配中恢复原占位符并标记已见 ID，未识别的编号原样保留。
+func restorePromptChipTokens(optimized string, byID map[string]int, order []promptChipEntry) string {
+	var restored strings.Builder
+	last := 0
 	removedDup := false
-	out := promptChipLooseRe.ReplaceAllStringFunc(optimized, func(match string) string {
-		sub := promptChipLooseRe.FindStringSubmatch(match)
-		if len(sub) < 3 {
-			return match
+	for _, match := range promptChipLooseRe.FindAllStringSubmatchIndex(optimized, -1) {
+		start, end := match[2], match[3]
+		if start < 0 {
+			start, end = match[4], match[5]
 		}
-		id := sub[1]
-		if id == "" {
-			id = sub[2]
-		}
-		orig, ok := byID[id]
+		idx, ok := byID[optimized[start:end]]
 		if !ok {
-			return match
+			continue
 		}
-		if seen[id] {
+		entry := &order[idx]
+		replacement := entry.token
+		if entry.seen {
 			removedDup = true
-			return ""
+			replacement = ""
 		}
-		seen[id] = true
-		return orig.token
-	})
+		entry.seen = true
+		if optimized[match[0]:match[1]] == replacement {
+			continue
+		}
+		restored.WriteString(optimized[last:match[0]])
+		restored.WriteString(replacement)
+		last = match[1]
+	}
+	out := optimized
+	if last > 0 {
+		restored.WriteString(optimized[last:])
+		out = restored.String()
+	}
 	if removedDup {
 		out = chipInlineGapRe.ReplaceAllString(out, "$1 ")
 	}
-	out = strings.TrimSpace(out)
+	return strings.TrimSpace(out)
+}
 
-	rawTrimmed := strings.TrimSpace(rawText)
+func appendMissingPromptChips(rawText, out string, order []promptChipEntry) string {
+	first := &order[0]
+	if !first.seen && strings.HasPrefix(strings.TrimSpace(rawText), first.token) {
+		out = trimPromptChipLabel(out, first.label, true)
+		out = strings.TrimSpace(first.token + " " + out)
+		first.seen = true
+	}
+	var lines []string
 	for _, entry := range order {
-		if seen[entry.id] {
+		if entry.seen {
 			continue
 		}
-		atPrefix := strings.HasPrefix(rawTrimmed, entry.token)
-		if entry.label != "" {
-			quoted := regexp.QuoteMeta(entry.label)
-			if atPrefix {
-				leadRe := regexp.MustCompile(`(?i)^(?:\s*(?:skill\s*[:：]\s*)?` + "`?" + quoted + "`?" + `\s*)`)
-				out = strings.TrimSpace(leadRe.ReplaceAllString(out, ""))
-			} else {
-				tailRe := regexp.MustCompile(`(?i)(?:\s*(?:skill\s*[:：]\s*)?` + "`?" + quoted + "`?" + `\s*)$`)
-				out = strings.TrimSpace(tailRe.ReplaceAllString(out, ""))
+		// 标签不能包含 ]，首次补尾后文本以 ]] 结尾，后续标签不可能再匹配尾部。
+		if len(lines) == 0 {
+			out = trimPromptChipLabel(out, entry.label, false)
+			if out != "" {
+				lines = append(lines, out)
 			}
 		}
-		if out == "" {
-			out = entry.token
-		} else if atPrefix {
-			out = entry.token + " " + out
-		} else {
-			out = out + "\n" + entry.token
-		}
+		lines = append(lines, entry.token)
 	}
-	return strings.TrimSpace(out)
+	if len(lines) == 0 {
+		return out
+	}
+	return strings.Join(lines, "\n")
+}
+
+// 标签来自本次输入，只对缺失的首、尾各匹配一次，不跨请求缓存。
+func trimPromptChipLabel(text, label string, atPrefix bool) string {
+	if text == "" || label == "" || (!atPrefix && strings.HasSuffix(text, "]")) {
+		return text
+	}
+	pattern := `(?i)\s*(?:skill\s*[:：]\s*)?` + "`?" + regexp.QuoteMeta(label) + "`?" + `\s*`
+	if atPrefix {
+		pattern = "^" + pattern
+	} else {
+		pattern += "$"
+	}
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return text
+	}
+	return strings.TrimSpace(re.ReplaceAllString(text, ""))
 }
