@@ -180,6 +180,7 @@ func (o *DefaultStreamObserver) observeGeminiFrame(root, effectiveRoot map[strin
 	if !okCandidates || len(candidatesList) == 0 {
 		return
 	}
+	o.observeGeminiGeneratedImages(candidatesList)
 	firstCand, ok := candidatesList[0].(map[string]any)
 	if !ok {
 		return
@@ -242,6 +243,41 @@ func (o *DefaultStreamObserver) observeGeminiFrame(root, effectiveRoot map[strin
 	if chars > 0 {
 		obs.chunkTokens += max(1, chars/3)
 		obs.hasText = true
+	}
+}
+
+func (o *DefaultStreamObserver) observeGeminiGeneratedImages(candidatesList []any) {
+	for _, candRaw := range candidatesList {
+		cand, ok := candRaw.(map[string]any)
+		if !ok {
+			continue
+		}
+		content, ok := cand["content"].(map[string]any)
+		if !ok {
+			continue
+		}
+		parts, ok := content["parts"].([]any)
+		if !ok {
+			continue
+		}
+		for _, p := range parts {
+			partMap, ok := p.(map[string]any)
+			if !ok {
+				continue
+			}
+			inline, ok := codec.MapValue(partMap, "inlineData", "inline_data")
+			if !ok {
+				continue
+			}
+			mimeType := strings.ToLower(strings.TrimSpace(codec.FirstStringValue([]string{"mimeType", "mime_type"}, inline)))
+			_, hasData := inline["data"]
+			if strings.HasPrefix(mimeType, "image/") || (mimeType == "" && hasData) {
+				o.generatedImageCount++
+				if o.generatedImageMimeType == "" && mimeType != "" {
+					o.generatedImageMimeType = mimeType
+				}
+			}
+		}
 	}
 }
 

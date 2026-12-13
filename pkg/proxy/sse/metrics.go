@@ -44,6 +44,8 @@ type SSEMetrics struct {
 	ToolCalls                   []model.ActivityToolCall
 	ThoughtSignatures           []string
 	OutputText                  string
+	GeneratedImageCount         int
+	GeneratedImageMimeType      string
 }
 
 // Speed Metrics Version 5 常量定义

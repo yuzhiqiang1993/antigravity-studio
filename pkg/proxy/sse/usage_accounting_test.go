@@ -157,6 +157,33 @@ func TestUsageAccountingSnapshots(t *testing.T) {
 			}
 		}
 	})
+	t.Run("nonstream large base64 image response preserves usage model and image count", func(t *testing.T) {
+		imgB64 := strings.Repeat("iVBORw0KGgoAAAANSUhEUg==", 8000) // ~192KB > 64KB
+		body := `{"response":{"candidates":[{"content":{"role":"model","parts":[{"inlineData":{"mimeType":"image/png","data":"` + imgB64 + `"}},{"text":"rendered \"ok\" \\\\ done"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":120,"candidatesTokenCount":1290,"totalTokenCount":1410},"modelVersion":"gemini-nano-banana-3","responseId":"resp-img-01"}}`
+		var dst strings.Builder
+		var observedModel string
+		m, err := CopyResponseWithUsageObservation(&dst, strings.NewReader(body), func(mid string) {
+			observedModel = mid
+		})
+		if err != nil || dst.String() != body {
+			t.Fatalf("copy altered response: err=%v len=%d want=%d", err, dst.Len(), len(body))
+		}
+		if !m.UsageComplete || m.InputTokens != 120 || m.OutputTokens != 1290 || m.TotalTokens != 1410 {
+			t.Fatalf("unexpected usage metrics: %+v", m)
+		}
+		if observedModel != "gemini-nano-banana-3" || m.ResponseModelID != "gemini-nano-banana-3" || m.ResponseID != "resp-img-01" {
+			t.Fatalf("unexpected response identity: model=%q metrics=%+v", observedModel, m)
+		}
+		if m.GeneratedImageCount != 1 || m.GeneratedImageMimeType != "image/png" {
+			t.Fatalf("unexpected image metrics: count=%d mime=%q", m.GeneratedImageCount, m.GeneratedImageMimeType)
+		}
+		// 即使超过 64KB，ObserveResponseModel 也应正常识别模型与 blockReason。
+		blocked := `{"response":{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"image/jpeg","data":"` + imgB64 + `"}}]}}],"promptFeedback":{"blockReason":"SAFETY"},"modelVersion":"gemini-nano-banana-3"}}`
+		var blockedModel string
+		if !ObserveResponseModel([]byte(blocked), func(mid string) { blockedModel = mid }) || blockedModel != "gemini-nano-banana-3" {
+			t.Fatalf("ObserveResponseModel failed on large JSON: model=%q", blockedModel)
+		}
+	})
 }
 
 func checkResponseIDSafety(t *testing.T) {
