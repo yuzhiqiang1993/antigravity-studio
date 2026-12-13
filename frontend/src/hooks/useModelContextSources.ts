@@ -15,6 +15,20 @@ export function useModelRouteConfig() {
   );
 }
 
+export function useModelFilterConfig() {
+  return useConfigStore(
+    useShallow((state) =>
+      state.config
+        ? {
+            model_route_variants: state.config.model_route_variants,
+            provider_model_bindings: state.config.provider_model_bindings,
+            providers: state.config.providers,
+          }
+        : null
+    )
+  );
+}
+
 export function useModelContextSources() {
   const modelConfig = useModelRouteConfig();
   const officialCatalog = useModelStore((state) => state.officialCatalog);
