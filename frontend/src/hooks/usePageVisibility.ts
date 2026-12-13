@@ -59,102 +59,58 @@ export function useVisibilityAwarePolling(
   const { enabled = true, pollOnMount = false, getLastFinishedAt, onPollFinished } = options;
   const active = enabled && isVisible;
 
-  // 定时器始终调用最新回调，避免筛选条件/语言切换后持有旧闭包。
-  const pollRef = useRef(poll);
-  pollRef.current = poll;
-
-  const getLastFinishedAtRef = useRef(getLastFinishedAt);
-  getLastFinishedAtRef.current = getLastFinishedAt;
-
-  const onPollFinishedRef = useRef(onPollFinished);
-  onPollFinishedRef.current = onPollFinished;
-
-  const internalLastFinishedRef = useRef<number | null>(null);
-
-  // 默认与当前激活状态一致，保证挂载时不会重复首刷。
-  const wasActiveRef = useRef(pollOnMount ? false : active);
+  // 回调变更不重置计时，刷新完成后使用当前页面的间隔和可见性。
+  const callbacks = useRef({ poll, getLastFinishedAt, onPollFinished });
+  callbacks.current = { poll, getLastFinishedAt, onPollFinished };
+  const internalLastFinished = useRef<number | null>(null);
+  const wasActiveRef = useRef(!pollOnMount && active);
+  const inFlight = useRef(false);
+  const scheduleNext = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    if (!active) {
-      wasActiveRef.current = false;
-      return;
-    }
+    const wasActive = wasActiveRef.current;
+    wasActiveRef.current = active;
+    if (!active) return;
 
     let timer: number | null = null;
-    let cancelled = false;
-
-    const schedule = (delayMs: number) => {
-      if (cancelled || intervalMs <= 0) return;
-      timer = window.setTimeout(async () => {
-        try {
-          await pollRef.current();
-        } finally {
-          const finishedAt = Date.now();
-          internalLastFinishedRef.current = finishedAt;
-          onPollFinishedRef.current?.(finishedAt);
-          if (!cancelled) {
-            schedule(intervalMs);
-          }
-        }
-      }, delayMs);
+    const run = async () => {
+      if (inFlight.current || !scheduleNext.current) return;
+      inFlight.current = true;
+      try {
+        await callbacks.current.poll();
+      } catch (error) {
+        console.warn('[useVisibilityAwarePolling] poll failed:', error);
+      } finally {
+        inFlight.current = false;
+        const finishedAt = Date.now();
+        internalLastFinished.current = finishedAt;
+        callbacks.current.onPollFinished?.(finishedAt);
+        scheduleNext.current?.();
+      }
     };
+    const schedule = (delay: number) => {
+      if (intervalMs > 0) timer = window.setTimeout(run, delay);
+    };
+    scheduleNext.current = () => schedule(intervalMs);
 
-    const runRestoreOrSchedule = async () => {
-      const wasActive = wasActiveRef.current;
-      wasActiveRef.current = true;
-
+    // 上一轮仍在执行时，只接管完成后的调度，不再启动并行请求。
+    if (!inFlight.current) {
       if (intervalMs <= 0) {
-        if (!wasActive && pollOnMount) {
-          try {
-            await pollRef.current();
-          } finally {
-            const finishedAt = Date.now();
-            internalLastFinishedRef.current = finishedAt;
-            onPollFinishedRef.current?.(finishedAt);
-          }
-        }
-        return;
-      }
-
-      const last = getLastFinishedAtRef.current
-        ? getLastFinishedAtRef.current()
-        : internalLastFinishedRef.current;
-
-      if (last !== null) {
-        const elapsed = Date.now() - last;
-        if (elapsed < intervalMs) {
-          // 距离上次刷新结束未达到间隔时间：计算出下次刷新的时间点并开始刷新
-          const remaining = Math.max(0, intervalMs - elapsed);
-          schedule(remaining);
-          return;
-        }
-      }
-
-      // 距离上次结束已超过间隔时间，或尚无刷新记录（且处于恢复激活态）
-      if (!wasActive || last !== null) {
-        try {
-          await pollRef.current();
-        } finally {
-          const finishedAt = Date.now();
-          internalLastFinishedRef.current = finishedAt;
-          onPollFinishedRef.current?.(finishedAt);
-          if (!cancelled) {
-            schedule(intervalMs);
-          }
-        }
+        if (!wasActive && pollOnMount) void run();
       } else {
-        // 挂载初次调度（非恢复激活，且无历史完成记录）
-        schedule(intervalMs);
+        const readLast = callbacks.current.getLastFinishedAt;
+        const last = readLast ? readLast() : internalLastFinished.current;
+        const delay = last === null
+          ? (wasActive ? intervalMs : 0)
+          : intervalMs - (Date.now() - last);
+        if (delay > 0) schedule(delay);
+        else void run();
       }
-    };
-
-    void runRestoreOrSchedule();
+    }
 
     return () => {
-      cancelled = true;
-      if (timer !== null) {
-        window.clearTimeout(timer);
-      }
+      scheduleNext.current = null;
+      if (timer !== null) window.clearTimeout(timer);
     };
   }, [active, intervalMs]);
 }

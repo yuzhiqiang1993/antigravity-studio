@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'bun:test';
-import React from 'react';
+import React, { act } from 'react';
+import { createHookRenderer } from './react-hook-harness.mjs';
+import { useVisibilityAwarePolling } from '../src/hooks/usePageVisibility.ts';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ZH_DICT as s } from '../src/i18n';
 import { PerformanceResourcePanels } from '../src/screens/Settings/sections/PerformanceSettingsSection.tsx';
@@ -57,4 +59,28 @@ test('individual failures do not hide available samples or manufacture idle', ()
   assert.ok(missingSystem.includes(`${s.settingsSystemCpuLabel}: —`));
   assert.ok(missingSystem.includes(s.settingsCpuStatusActive));
   assert.equal(bars(missingSystem), 2);
+});
+
+const renderHook = createHookRenderer();
+
+test('性能采样跨隐藏和恢复只执行一次，完成后按最新间隔计时', async () => {
+  const pending = Promise.withResolvers();
+  const timers = new Map();
+  let calls = 0, completions = 0, nextTimer = 0;
+  function Harness({ visible, interval }) {
+    window.setTimeout = (_fn, delay) => { timers.set(++nextTimer, delay); return nextTimer; };
+    window.clearTimeout = (id) => timers.delete(id);
+    useVisibilityAwarePolling(visible, () => {
+      calls++;
+      return pending.promise;
+    }, interval, { pollOnMount: true, onPollFinished: () => { completions++; } });
+    return null;
+  }
+  await renderHook(Harness, { visible: true, interval: 2000 });
+  await renderHook(Harness, { visible: false, interval: 2000 });
+  await renderHook(Harness, { visible: true, interval: 5000 });
+  await act(async () => pending.resolve());
+  assert.deepEqual([calls, completions, ...timers.values()], [1, 1, 5000]);
+  await renderHook(() => null);
+  assert.equal(timers.size, 0);
 });
