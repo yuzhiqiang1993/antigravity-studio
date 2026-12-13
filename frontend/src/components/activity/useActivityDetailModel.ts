@@ -27,8 +27,12 @@ export function useActivityDetailModel(log: ActivityLog | null) {
   const { s, language } = useTranslation();
   const isDebugMode = useConfigStore((state) => Boolean(state.config?.developer_mode));
   const { modelConfig, officialCatalog } = useModelContextSources();
+  const extraMetadata = useMemo(
+    () => (log ? parseActivityExtraMetadata(log.extra_metadata_json) : null),
+    [log],
+  );
   const sessionLookupId = log
-    ? log.session_id?.trim() || parseActivityPurposeDetail(log)?.parentSessionId?.trim() || ''
+    ? log.session_id?.trim() || parseActivityPurposeDetail(log, extraMetadata)?.parentSessionId?.trim() || ''
     : '';
   const sessionTitle = useSessionStore((state) => {
     if (!sessionLookupId || log?.session_title?.trim()) return '';
@@ -38,13 +42,12 @@ export function useActivityDetailModel(log: ActivityLog | null) {
   const detailVm = useMemo(() => {
     if (!log) return null;
     const statusMeta = resolveActivityStatusMeta(log, s);
-    const extraMetadata = parseActivityExtraMetadata(log.extra_metadata_json);
     const tokenMetrics = resolveActivityTokenMetrics(
       log,
       modelConfig,
       officialCatalog,
       en,
-      extraMetadata,
+      extraMetadata ?? undefined,
     );
     const durationMs = log.duration_ms ?? 0;
     const firstTokenMs = log.first_token_ms != null ? Number(log.first_token_ms) : null;
@@ -78,7 +81,7 @@ export function useActivityDetailModel(log: ActivityLog | null) {
       toolCalls: extractToolCalls(extraMetadata),
       actionTarget: extractActionTarget(log, extraMetadata),
     };
-  }, [log, modelConfig, officialCatalog, sessionTitle, en, s]);
+  }, [log, extraMetadata, modelConfig, officialCatalog, sessionTitle, en, s]);
 
   return { detailVm, en, s, isDebugMode };
 }
