@@ -4,6 +4,7 @@
 import type { AccountProxyConfig } from '../../types/ipc';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../types';
 import { isCredentialFailureMessage } from './credentialFailure.ts';
+import type { UltraTier } from './tierResolver.ts';
 
 /** 模型可用性状态（1:1 对齐 ModelAvailabilityStatus / ClaudeStatus） */
 export type ModelAvailabilityStatus = 'AVAILABLE' | 'RATE_LIMITED' | 'RESTRICTED' | 'UNTESTED';
@@ -27,6 +28,7 @@ export interface AccountCardUiModel {
   name: string;
   avatarUrl?: string | null;
   tier: AccountTier;
+  ultraTier?: UltraTier | null;
   claudeStatus: ModelAvailabilityStatus;
   tags: string[];
   lastUpdated: number;

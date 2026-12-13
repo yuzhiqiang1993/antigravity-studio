@@ -136,6 +136,7 @@
   --studio-badge-warning-border: color-mix(in srgb, var(--studio-status-warning, #92400E) 30%, transparent);
   --studio-badge-warning-dot: var(--studio-status-warning, #92400E);
   --studio-tier-ultra-accent: #B45309;
+  --studio-tier-ultra-20x-accent: #7C3AED;
   --studio-tier-pro-accent: #4338CA;
 
   /* 活跃子代理标记和深色代码块的复制反馈在各色板下保持原色。 */
@@ -264,6 +265,7 @@ html.dark {
   --studio-modal-scrim: rgba(8, 12, 22, 0.72);
   --studio-modal-scrim-glow: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--md-sys-color-primary, #0284C7) 12%, transparent) 0%, transparent 72%);
   --studio-tier-ultra-accent: #FBBF24;
+  --studio-tier-ultra-20x-accent: #C084FC;
   --studio-tier-pro-accent: #818CF8;
 }
 

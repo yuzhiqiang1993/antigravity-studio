@@ -5,7 +5,7 @@
  * - `AccountQuotaSnapshot.kt` 扩展属性               —— 配额快照派生与分桶
  * - `./accountAnomaly.ts`                            —— 卡片基础枚举与异常诊断（重导出保持兼容）
  */
-import { isPaidTier, resolveAccountTier } from './tierResolver.ts';
+import { isPaidTier, resolveAccountQuotaWeight, resolveAccountTier } from './tierResolver.ts';
 import { representativeQuotaWindows } from './quotaBuckets.ts';
 import {
   clampQuotaPercent2,
@@ -106,6 +106,8 @@ export function normalizedDisplayGroups(snapshot?: AccountQuotaSnapshot | null):
 export interface PoolWindowQuota {
   remainingSum: number;
   validAccounts: number;
+  /** 按 Pro=1×、Ultra=5×/20× 折算后的等效总容量（权重之和） */
+  totalWeight: number;
   exhaustedAccounts: number;
   overallPercentage: number;
 }
@@ -118,60 +120,72 @@ export interface PoolFamilyQuotaSummary {
   effectiveCapacity: PoolWindowQuota | null;
 }
 
+interface PoolQuotaMember {
+  groups: QuotaGroup[];
+  weight: number;
+}
+
 function summarizeWindow(
-  remainingSum: number,
+  weightedRemainingSum: number,
   validAccounts: number,
+  totalWeight: number,
   exhaustedAccounts: number,
   fullAccounts: number,
 ): PoolWindowQuota | null {
-  if (validAccounts <= 0) return null;
+  if (validAccounts <= 0 || totalWeight <= 0) return null;
   return {
-    remainingSum: Math.round(remainingSum * 100) / 100,
+    remainingSum: Math.round(weightedRemainingSum * 100) / 100,
     validAccounts,
+    totalWeight,
     exhaustedAccounts,
-    overallPercentage: clampQuotaPercent2(remainingSum / validAccounts, {
+    overallPercentage: clampQuotaPercent2(weightedRemainingSum / totalWeight, {
       trulyFull: fullAccounts === validAccounts,
       trulyExhausted: exhaustedAccounts === validAccounts,
     }),
   };
 }
 
-/** 单模型族池配额聚合 */
+/** 单模型族池配额聚合（按账号容量倍率加权计算：Pro=1×，Ultra 5x=5×，Ultra 20x=20×） */
 function aggregateFamilyQuota(
   family: string,
   label: string,
-  memberGroups: QuotaGroup[][],
+  members: PoolQuotaMember[],
 ): PoolFamilyQuotaSummary | null {
   let fiveHourRemainingSum = 0;
   let fiveHourValidAccounts = 0;
+  let fiveHourTotalWeight = 0;
   let fiveHourExhaustedAccounts = 0;
   let fiveHourFullAccounts = 0;
 
   let weeklyRemainingSum = 0;
   let weeklyValidAccounts = 0;
+  let weeklyTotalWeight = 0;
   let weeklyExhaustedAccounts = 0;
   let weeklyFullAccounts = 0;
 
   let effectiveRemainingSum = 0;
   let effectiveValidAccounts = 0;
+  let effectiveTotalWeight = 0;
   let effectiveExhaustedAccounts = 0;
   let effectiveFullAccounts = 0;
 
-  for (const groups of memberGroups) {
+  for (const { groups, weight } of members) {
     const { fiveHour: fiveHourBucket, weekly: weeklyBucket } = representativeQuotaWindows(groups, family);
     const hasValidFiveHour = isValidQuotaItem(fiveHourBucket);
     const hasValidWeekly = isValidQuotaItem(weeklyBucket);
 
     if (hasValidFiveHour) {
-      fiveHourRemainingSum += resolveRawQuotaPercent(fiveHourBucket);
+      fiveHourRemainingSum += resolveRawQuotaPercent(fiveHourBucket) * weight;
       fiveHourValidAccounts += 1;
+      fiveHourTotalWeight += weight;
       if (isQuotaTrulyExhausted(fiveHourBucket)) fiveHourExhaustedAccounts += 1;
       if (isQuotaTrulyFull(fiveHourBucket)) fiveHourFullAccounts += 1;
     }
 
     if (hasValidWeekly) {
-      weeklyRemainingSum += resolveRawQuotaPercent(weeklyBucket);
+      weeklyRemainingSum += resolveRawQuotaPercent(weeklyBucket) * weight;
       weeklyValidAccounts += 1;
+      weeklyTotalWeight += weight;
       if (isQuotaTrulyExhausted(weeklyBucket)) weeklyExhaustedAccounts += 1;
       if (isQuotaTrulyFull(weeklyBucket)) weeklyFullAccounts += 1;
     }
@@ -186,8 +200,9 @@ function aggregateFamilyQuota(
       const isEffectiveFull =
         !isEffectiveExhausted && (!hasValidFiveHour || isQuotaTrulyFull(fiveHourBucket));
 
-      effectiveRemainingSum += effectiveContribution;
+      effectiveRemainingSum += effectiveContribution * weight;
       effectiveValidAccounts += 1;
+      effectiveTotalWeight += weight;
       if (isEffectiveExhausted) effectiveExhaustedAccounts += 1;
       if (isEffectiveFull) effectiveFullAccounts += 1;
     }
@@ -199,18 +214,21 @@ function aggregateFamilyQuota(
     fiveHour: summarizeWindow(
       fiveHourRemainingSum,
       fiveHourValidAccounts,
+      fiveHourTotalWeight,
       fiveHourExhaustedAccounts,
       fiveHourFullAccounts,
     ),
     weekly: summarizeWindow(
       weeklyRemainingSum,
       weeklyValidAccounts,
+      weeklyTotalWeight,
       weeklyExhaustedAccounts,
       weeklyFullAccounts,
     ),
     effectiveCapacity: summarizeWindow(
       effectiveRemainingSum,
       effectiveValidAccounts,
+      effectiveTotalWeight,
       effectiveExhaustedAccounts,
       effectiveFullAccounts,
     ),
@@ -220,18 +238,24 @@ function aggregateFamilyQuota(
   return summary;
 }
 
-/** 全池配额聚合（1:1 对齐 PoolQuotaAggregator.calculate） */
+/** 全池配额聚合（按 Pro=1×、Ultra=5×/20× 倍率加权计算） */
 export function calculatePoolQuotaSummaries(
   accounts: AccountInfo[],
   quotas: Record<string, AccountQuotaSnapshot>,
   excludedAccountIds: Set<string>,
 ): PoolFamilyQuotaSummary[] {
-  const memberGroups = accounts
+  const members: PoolQuotaMember[] = accounts
     .filter((acc) => isAccountPoolMember(acc, quotas[acc.id], excludedAccountIds))
-    .map((acc) => normalizedDisplayGroups(quotas[acc.id]));
+    .map((acc) => {
+      const snapshot = quotas[acc.id];
+      return {
+        groups: normalizedDisplayGroups(snapshot),
+        weight: resolveAccountQuotaWeight(snapshot, acc.profile?.tier, acc.ultra_tier),
+      };
+    });
   const result: PoolFamilyQuotaSummary[] = [];
   for (const [family, label] of DISPLAY_FAMILIES) {
-    const summary = aggregateFamilyQuota(family, label, memberGroups);
+    const summary = aggregateFamilyQuota(family, label, members);
     if (summary) result.push(summary);
   }
   return result;

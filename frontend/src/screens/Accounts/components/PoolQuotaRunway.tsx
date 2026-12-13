@@ -177,14 +177,19 @@ const PoolQuotaRunway: React.FC<{
               }}
             />
           </div>
-          <div className="flex items-center justify-between">
-            <span className="text-[11px]" style={{ color: 'var(--studio-text-muted)' }}>
-              {t('accountsPoolQuotaSampleCount', {
-                count: quota?.validAccounts ?? 0,
-              })}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] tabular-nums" style={{ color: 'var(--studio-text-muted)' }}>
+              {quota && quota.totalWeight > quota.validAccounts
+                ? t('accountsPoolQuotaWeightedCount', {
+                    count: quota.validAccounts,
+                    weight: quota.totalWeight,
+                  })
+                : t('accountsPoolQuotaSampleCount', {
+                    count: quota?.validAccounts ?? 0,
+                  })}
             </span>
             {(quota?.exhaustedAccounts ?? 0) > 0 && (
-              <span className="text-[11px]" style={{ color: 'var(--studio-text-error)' }}>
+              <span className="text-[11px] shrink-0" style={{ color: 'var(--studio-text-error)' }}>
                 {t(exhaustedKey, { count: quota?.exhaustedAccounts ?? 0 })}
               </span>
             )}

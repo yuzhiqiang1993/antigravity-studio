@@ -10,16 +10,20 @@ interface StudioTierBadgeProps {
   className?: string;
 }
 
+function isUltraVariant(variant: TierBadgeVariant): boolean {
+  return variant === 'ultra' || variant === 'ultra-5x' || variant === 'ultra-20x';
+}
+
 function resolveBadgeVariant(tier: string, style: TierBadgeStyle): TierBadgeVariant {
   if (style.variant) return style.variant;
-  if (tier === 'ULTRA' || style.isUltra) return 'ultra';
+  if (tier === 'ULTRA' || style.isUltra) return 'ultra-5x';
   if (tier === 'ENTERPRISE') return 'enterprise';
   if (tier === 'PRO') return 'pro-standard';
   return 'free';
 }
 
 function resolveBadgeSizeClasses(variant: TierBadgeVariant, size: 'xs' | 'sm' | 'md'): string {
-  const isUltra = variant === 'ultra';
+  const isUltra = isUltraVariant(variant);
   if (size === 'xs') {
     return 'h-[17px] rounded-[4.5px] px-1.5 text-[9.5px]';
   }
@@ -35,12 +39,13 @@ function resolveBadgeSizeClasses(variant: TierBadgeVariant, size: 'xs' | 'sm' | 
 
 /**
  * 全站统一订阅层级纯文字铭牌组件（无冗余前置图标，纯靠表面材质、光影倒角、色温与字重精准分层）：
- * 1. ULTRA：黑曜鎏金深底实心铭牌 + 800 大写宽字距 + 悬停斜切金光；
- * 2. PRO（含高级模型）：18K 拉丝暖香槟金凸起金属铭牌 + 700 粗体 + 柔和悬停珠光；
- * 3. PRO（标准商业）：皇家蓝宝石凸起珐琅铭牌 + 700 粗体；
- * 4. PRO（仅限 Gemini）：冷冽拉丝钛银钢凸起铭牌 + 700 粗体；
- * 5. ENTERPRISE：深海青金石凸起釉面铭牌 + 700 粗体；
- * 6. FREE：微内凹石英亚光压印铭牌 + 600 半粗体。
+ * 1. ULTRA 20x：曜黑铂紫鎏光深底实心铭牌 + 800 大写宽字距 + 悬停紫铂斜切流光；
+ * 2. ULTRA 5x：黑曜鎏金深底实心铭牌 + 800 大写宽字距 + 悬停暖金斜切流光；
+ * 3. PRO（含高级模型）：18K 拉丝暖香槟金凸起金属铭牌 + 700 粗体 + 柔和悬停珠光；
+ * 4. PRO（标准商业）：皇家蓝宝石凸起珐琅铭牌 + 700 粗体；
+ * 5. PRO（仅限 Gemini）：冷冽拉丝钛银钢凸起铭牌 + 700 粗体；
+ * 6. ENTERPRISE：深海青金石凸起釉面铭牌 + 700 粗体；
+ * 7. FREE：微内凹石英亚光压印铭牌 + 600 半粗体。
  */
 export const StudioTierBadge: React.FC<StudioTierBadgeProps> = ({
   tier,
@@ -51,7 +56,8 @@ export const StudioTierBadge: React.FC<StudioTierBadgeProps> = ({
   className = '',
 }) => {
   const variant = resolveBadgeVariant(tier, style);
-  const isUltra = variant === 'ultra';
+  const isUltra = isUltraVariant(variant);
+  const isUltra20x = variant === 'ultra-20x';
   const isProAdvanced = variant === 'pro-advanced';
   const isFree = variant === 'free';
 
@@ -61,6 +67,12 @@ export const StudioTierBadge: React.FC<StudioTierBadgeProps> = ({
     : isFree
       ? 'font-semibold tracking-[0.02em]'
       : 'font-bold tracking-[0.015em]';
+
+  const sheenClass = isUltra20x
+    ? 'via-fuchsia-200/35'
+    : isUltra
+      ? 'via-tier-sheen/28'
+      : 'via-white/50 dark:via-tier-sheen/18';
 
   return (
     <span
@@ -80,9 +92,7 @@ export const StudioTierBadge: React.FC<StudioTierBadgeProps> = ({
         <>
           <span
             aria-hidden="true"
-            className={`pointer-events-none absolute inset-y-0 -left-full w-[140%] -skew-x-24 bg-gradient-to-r from-transparent ${
-              isUltra ? 'via-tier-sheen/28' : 'via-white/50 dark:via-tier-sheen/18'
-            } to-transparent transition-transform duration-700 ease-out group-hover/card:translate-x-[175%] group-hover/tier:translate-x-[175%] motion-reduce:hidden`}
+            className={`pointer-events-none absolute inset-y-0 -left-full w-[140%] -skew-x-24 bg-gradient-to-r from-transparent ${sheenClass} to-transparent transition-transform duration-700 ease-out group-hover/card:translate-x-[175%] group-hover/tier:translate-x-[175%] motion-reduce:hidden`}
           />
           <span className="relative z-10">{label}</span>
         </>

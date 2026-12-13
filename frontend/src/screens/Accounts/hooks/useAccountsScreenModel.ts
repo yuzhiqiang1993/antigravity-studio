@@ -199,6 +199,7 @@ export function useAccountCommands(
     handleDeleteAccount,
     handleSaveAccountNote,
     handleDeleteAccountNote,
+    handleUpdateAccountUltraTier,
     handleTogglePin,
     handleCleanInvalidAccounts,
     handleAccountExport,
@@ -212,7 +213,7 @@ export function useAccountCommands(
   });
   return {
     handleRefreshSingleAccount, handleCheckAccountAvailability, handleCopyToken, handleDeleteAccount,
-    handleSaveAccountNote, handleDeleteAccountNote, handleTogglePin, handleRefreshAllQuotas,
+    handleSaveAccountNote, handleDeleteAccountNote, handleUpdateAccountUltraTier, handleTogglePin, handleRefreshAllQuotas,
     exportAccountCount, handleCleanInvalidAccounts, handleAccountExport
   };
 }
@@ -224,7 +225,7 @@ export function useCardHandlers(
     setClaudeScreeningAccountId, setShowClaudeScreeningModal, setDebugAccount, setAccountForAnomaly,
     setShowAnomalyModal, setAccountForBankedReset, setShowBankedResetModal, setShowAddModal,
     setRefreshConfirmTarget, setNoteEditorTarget }: AccountCardDialogBridge,
-  { handleCheckAccountAvailability, handleCopyToken, handleDeleteAccount, handleDeleteAccountNote, handleTogglePin }: ReturnType<typeof useAccountCommands>
+  { handleCheckAccountAvailability, handleCopyToken, handleDeleteAccount, handleDeleteAccountNote, handleUpdateAccountUltraTier, handleTogglePin }: ReturnType<typeof useAccountCommands>
 ) {
   const handlersRef = useRef<AccountCardHandlers>({} as AccountCardHandlers);
   handlersRef.current = {
@@ -267,6 +268,9 @@ export function useCardHandlers(
     onDeleteNote: (acc) => {
       void handleDeleteAccountNote(acc).catch(() => {});
     },
+    onSelectUltraTier: (acc, ultraTier) => {
+      void handleUpdateAccountUltraTier(acc, ultraTier);
+    },
     onScreenClaude: (accountId) => {
       setClaudeScreeningAccountId(accountId);
       setShowClaudeScreeningModal(true);
@@ -299,6 +303,7 @@ export function useCardHandlers(
     onManageTags: (acc) => handlersRef.current.onManageTags(acc),
     onEditNote: (acc, anchorEl) => handlersRef.current.onEditNote(acc, anchorEl),
     onDeleteNote: (acc) => handlersRef.current.onDeleteNote(acc),
+    onSelectUltraTier: (acc, ultraTier) => handlersRef.current.onSelectUltraTier(acc, ultraTier),
     onScreenClaude: (id) => handlersRef.current.onScreenClaude(id),
     onNavigateToSession: (sid) => handlersRef.current.onNavigateToSession(sid),
     onDebugAPI: (acc) => handlersRef.current.onDebugAPI(acc),

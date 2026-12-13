@@ -12,6 +12,7 @@ import {
   type AccountCardActions,
   type AccountCardState,
   type AccountOperationFeedback,
+  type UltraTierPreference,
 } from '../../../domain/quota/types';
 
 export const EMPTY_SESSIONS: AccountRuntimeSession[] = [];
@@ -28,6 +29,7 @@ export interface AccountCardHandlers {
   onManageTags: (acc: AccountInfo) => void;
   onEditNote: (acc: AccountInfo, anchorEl?: HTMLElement | null) => void;
   onDeleteNote: (acc: AccountInfo) => void;
+  onSelectUltraTier: (acc: AccountInfo, ultraTier: UltraTierPreference) => void;
   onScreenClaude: (accountId: string) => void;
   onNavigateToSession: (sessionId: string) => void;
   onDebugAPI: (acc: AccountInfo) => void;
@@ -179,6 +181,7 @@ function useAccountCardActions(handlers: AccountCardHandlers, acc: AccountInfo, 
     onManageTags: () => handlers.onManageTags(acc),
     onEditNote: (anchorEl) => handlers.onEditNote(acc, anchorEl),
     onDeleteNote: () => handlers.onDeleteNote(acc),
+    onSelectUltraTier: (ultraTier) => handlers.onSelectUltraTier(acc, ultraTier),
     onScreenClaude: () => handlers.onScreenClaude(acc.id),
     onOpenBankedResets: () => handlers.onOpenBankedResets(acc),
     onNavigateToSession: hasNavigateToSession ? handlers.onNavigateToSession : null,

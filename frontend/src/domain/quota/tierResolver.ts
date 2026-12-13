@@ -15,6 +15,21 @@ import { isCredentialFailureMessage } from './credentialFailure.ts';
 
 export type ResolvedTier = 'FREE' | 'PRO' | 'ULTRA' | 'ENTERPRISE';
 
+/** Ultra 套餐倍率档位（99 刀 5x / 199 刀 20x）。 */
+export type UltraTier = '5x' | '20x';
+
+/** 用户可提交的 Ultra 档位偏好（空串表示恢复按快照自动识别）。 */
+export type UltraTierPreference = UltraTier | '';
+
+/** Ultra 档位生效来源：手动标记、快照自动推断或默认回退。 */
+export type UltraTierSource = 'manual' | 'inferred' | 'default';
+
+export interface ResolvedUltraTier {
+  tier: UltraTier;
+  multiplier: 5 | 20;
+  source: UltraTierSource;
+}
+
 /** 解析所需的快照证据字段（结构兼容 AccountQuotaSnapshot）。 */
 export interface TierEvidence {
   paidTierId?: string | null;
@@ -75,6 +90,80 @@ export function resolveAccountTier(snapshot?: TierEvidence | null): ResolvedTier
 /** 是否具备付费计划证据（Pro / Ultra / Enterprise）。 */
 export function isPaidTier(tier: ResolvedTier | null | undefined): boolean {
   return tier === 'PRO' || tier === 'ULTRA' || tier === 'ENTERPRISE';
+}
+
+/** 规范化用户手动标记的 Ultra 档位。 */
+export function normalizeUltraTier(raw?: string | null): UltraTier | null {
+  const normalized = String(raw || '').trim().toLowerCase();
+  if (normalized === '5x') return '5x';
+  if (normalized === '20x') return '20x';
+  return null;
+}
+
+/**
+ * 从配额快照的订阅层级 ID / 名称自动推断 Ultra 档位：
+ * - 含 lite 或 5x（如 g1-ultra-lite-tier）判为 5x；
+ * - 含标准 Ultra ID（如 g1-ultra-tier、ultra-tier）或显式 20x 判为 20x；
+ * - 缺少可区分线索时返回 null，交由调用方回退默认 5x。
+ */
+export function inferUltraTierFromSnapshot(snapshot?: TierEvidence | null): UltraTier | null {
+  if (!snapshot) return null;
+  const ids = [snapshot.paidTierId, snapshot.currentTierId]
+    .map((v) => String(v || '').trim().toLowerCase())
+    .filter(Boolean);
+  for (const id of ids) {
+    if (!id.includes('ultra')) continue;
+    if (id.includes('lite') || id.includes('5x')) return '5x';
+    return '20x';
+  }
+  const names = [snapshot.paidTierName, snapshot.tierName]
+    .map((v) => String(v || '').trim().toLowerCase())
+    .filter(Boolean);
+  for (const name of names) {
+    if (!name.includes('ultra')) continue;
+    if (name.includes('lite') || name.includes('5x')) return '5x';
+    if (name.includes('20x')) return '20x';
+  }
+  return null;
+}
+
+/** 解析 Ultra 账号的最终生效倍率档位：手动标记优先 > 快照 paidTierId 自动推断 > 默认 5x。 */
+export function resolveUltraTier(
+  snapshot?: TierEvidence | null,
+  manualUltraTier?: string | null,
+): ResolvedUltraTier {
+  const manual = normalizeUltraTier(manualUltraTier);
+  if (manual) {
+    return { tier: manual, multiplier: manual === '20x' ? 20 : 5, source: 'manual' };
+  }
+  const inferred = inferUltraTierFromSnapshot(snapshot);
+  if (inferred) {
+    return { tier: inferred, multiplier: inferred === '20x' ? 20 : 5, source: 'inferred' };
+  }
+  return { tier: '5x', multiplier: 5, source: 'default' };
+}
+
+/** 计算账号在号池额度聚合中的容量倍率（Pro 等常规账号为 1，Ultra 按 5x / 20x 折算）。 */
+export function resolveAccountQuotaWeight(
+  snapshot?: TierEvidence | null,
+  fallbackTier?: string | null,
+  manualUltraTier?: string | null,
+): number {
+  const resolved = resolveAccountTier(snapshot);
+  const rawFallback = String(fallbackTier || '').trim().toUpperCase();
+  const effectiveTier: ResolvedTier =
+    resolved ??
+    (rawFallback === 'ULTRA'
+      ? 'ULTRA'
+      : rawFallback === 'ENTERPRISE'
+        ? 'ENTERPRISE'
+        : rawFallback === 'PRO'
+          ? 'PRO'
+          : 'FREE');
+  if (effectiveTier === 'ULTRA') {
+    return resolveUltraTier(snapshot, manualUltraTier).multiplier;
+  }
+  return 1;
 }
 
 /** 账号筛选分组：三档订阅 + 不可用 + 未拉取。 */

@@ -65,6 +65,8 @@ export interface AccountInfo {
   custom_note: string | null;
   tags: string[];
   proxy_config: AccountProxyConfig | null;
+  /** UltraTier 记录用户手动标记的 Ultra 倍率档位（"5x" | "20x"，空表示按快照自动推断）。 */
+  ultra_tier?: string;
   /** AVAILABLE, RATE_LIMITED, RESTRICTED, UNTESTED */
   gemini_status: string;
   /** AVAILABLE, RATE_LIMITED, RESTRICTED, UNTESTED */
@@ -2851,6 +2853,10 @@ export const StudioService = {
   /** UpdateAccountTags 更新账号标签与备注 */
   updateAccountTags(id: string, tags: string[], note: string): Promise<void> {
     return call("StudioService.UpdateAccountTags", id, tags, note);
+  },
+  /** UpdateAccountUltraTier 更新账号的 Ultra 倍率档位标记（"5x" | "20x" | ""，空串恢复自动识别） */
+  updateAccountUltraTier(id: string, ultraTier: string): Promise<void> {
+    return call("StudioService.UpdateAccountUltraTier", id, ultraTier);
   },
   /** UpdateAiTitleModel 更新会话 AI 标题使用的模型；传入空串表示恢复默认轻量模型。 */
   updateAiTitleModel(modelID: string): Promise<void> {

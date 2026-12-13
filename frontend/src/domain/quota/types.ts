@@ -21,8 +21,18 @@ export {
   isQuotaTrulyExhausted,
   resolveQuotaPercent,
 } from './quotaFormat.ts';
-import { isPaidTier } from './tierResolver.ts';
-export { resolveAccountTier } from './tierResolver.ts';
+import { isPaidTier, normalizeUltraTier, type UltraTierPreference } from './tierResolver.ts';
+export {
+  inferUltraTierFromSnapshot,
+  normalizeUltraTier,
+  resolveAccountQuotaWeight,
+  resolveAccountTier,
+  resolveUltraTier,
+  type ResolvedUltraTier,
+  type UltraTier,
+  type UltraTierPreference,
+  type UltraTierSource,
+} from './tierResolver.ts';
 export * from './poolQuotaAggregator.ts';
 import type {
   AccountCardUiModel,
@@ -149,6 +159,7 @@ export function toUiModel(account: AccountInfo): AccountCardUiModel {
     name: (account.profile?.name || '').trim() || email.split('@')[0] || email,
     avatarUrl: account.profile?.avatarUrl,
     tier,
+    ultraTier: normalizeUltraTier(account.ultra_tier),
     claudeStatus,
     tags,
     lastUpdated: account.last_refreshed_at || 0,
@@ -348,6 +359,7 @@ export interface AccountCardActions {
   onManageTags?: (() => void) | null;
   onEditNote?: ((anchorEl?: HTMLElement | null) => void) | null;
   onDeleteNote?: (() => void) | null;
+  onSelectUltraTier?: ((ultraTier: UltraTierPreference) => void) | null;
   onWake?: (() => void) | null;
   onScreenClaude?: (() => void) | null;
   onOpenBankedResets?: (() => void) | null;
