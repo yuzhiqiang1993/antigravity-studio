@@ -89,6 +89,18 @@ func TestRecentSessionActivityFiltersAndOrdering(t *testing.T) {
 			t.Fatalf("recent logs[%d] = %q, want %q", i, log.ID, want)
 		}
 	}
+	if _, err := reader.DB().Exec("UPDATE activity_logs SET client_source = id WHERE session_id = ?", sessionID); err != nil {
+		t.Fatal(err)
+	}
+	if source, err := reader.LatestSessionClientSource(t.Context(), sessionID); err != nil || source != logs[0].ID {
+		t.Fatalf("latest source = %q, %v, want %q", source, err, logs[0].ID)
+	}
+	if _, err := reader.DB().Exec("UPDATE activity_logs SET client_source = NULL WHERE id = ?", logs[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if source, err := reader.LatestSessionClientSource(t.Context(), sessionID); err != nil || source != "" {
+		t.Fatalf("latest NULL source must not inherit another host: %q, %v", source, err)
+	}
 	latest := logs[0]
 	if latest.InputTokens == nil || *latest.InputTokens != 0 || latest.OutputTokens != nil || latest.ModelID != nil || latest.RoutedAccountEmail != nil {
 		t.Fatalf("recent log lost explicit zero or NULL fields: %+v", latest)

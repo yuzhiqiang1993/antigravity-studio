@@ -55,12 +55,9 @@ func resolveHUDHostType(ctx context.Context, activityStore *store.ActivityStore,
 	if activityStore == nil || convID == "" {
 		return ""
 	}
-	list, err := activityStore.ListRecentSessionActivity(ctx, convID)
-	if err != nil || len(list) == 0 {
-		return ""
-	}
-	clientSrc := strings.TrimSpace(hudStringPtrVal(list[0].ClientSource))
-	if clientSrc == "" {
+	source, err := activityStore.LatestSessionClientSource(ctx, convID)
+	clientSrc := strings.TrimSpace(source)
+	if err != nil || clientSrc == "" {
 		return ""
 	}
 	srcHost, _ := ResolveLocalCandidateHost(clientSrc, "")
