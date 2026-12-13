@@ -16,7 +16,7 @@ var (
 	contextWindowSuffixRegex = regexp.MustCompile(`(?i)\[(\d+(?:\.\d+)?)([km])\]$`)
 
 	// 纯语法/词法级官方命名结构正则（绝不绑定任何具体型号或版本号）。
-	officialGeminiGrammarRegex = regexp.MustCompile(`^gemini-\d+(?:\.\d+)*-[a-z0-9]+(?:-[a-z0-9]+)*$`)
+	officialGeminiGrammarRegex = regexp.MustCompile(`^gemini-(?:\d+(?:\.\d+)*-[a-z0-9]+|nano-banana-\d+(?:\.\d+)*)(?:-[a-z0-9]+)*$`)
 	officialClaudeGrammarRegex = regexp.MustCompile(`^claude-(?:opus|sonnet|haiku)-\d+(?:[.-]\d+)*(?:-[a-z0-9]+)*$`)
 	officialGPTGrammarRegex    = regexp.MustCompile(`^gpt-(?:\d+[a-z]*(?:\.\d+)*|oss)(?:-[a-z0-9]+)*$`)
 	officialInternalNameRegex  = regexp.MustCompile(`^(?:tab_(?:jump_)?[a-z0-9_]+|chat_\d+)$`)
