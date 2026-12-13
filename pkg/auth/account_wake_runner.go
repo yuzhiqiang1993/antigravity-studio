@@ -348,9 +348,11 @@ func (r *AccountWakeRunner) run(
 			r.progress.States[id] = state
 		}
 	}
+	cancel := r.cancel
 	r.cancel = nil
 	snap := r.snapshotLocked()
 	r.mu.Unlock()
+	cancel()
 	r.emitProgress(snap)
 }
 

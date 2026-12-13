@@ -348,10 +348,12 @@ func TestAuthStrictUAAndMissingProjectGuards(t *testing.T) {
 		}
 
 		var wakeActive, wakeMax atomic.Int32
+		wakeContexts := make(chan context.Context, len(accounts))
 		runner := NewAccountWakeRunner(accStore, nil, nil, func() []model.OfficialCatalogModel {
 			return []model.OfficialCatalogModel{{CatalogModelID: "gemini-3-flash", Roles: []string{"agent"}}}
 		}, nil, nil)
-		runner.wake = func(_ context.Context, a *model.AccountInfo, _ string, cands []string, _ string, _ *network.Registry, _ network.ProjectIDWriter) (*AccountWakeResult, error) {
+		runner.wake = func(ctx context.Context, a *model.AccountInfo, _ string, cands []string, _ string, _ *network.Registry, _ network.ProjectIDWriter) (*AccountWakeResult, error) {
+			wakeContexts <- ctx
 			cur := wakeActive.Add(1)
 			defer wakeActive.Add(-1)
 			for {
@@ -367,11 +369,28 @@ func TestAuthStrictUAAndMissingProjectGuards(t *testing.T) {
 		if prep.States["sus"].IsSelected || prep.TotalCount != 3 {
 			t.Fatalf("expected suspended account unselected by default, got prep=%+v", prep)
 		}
-		if err := runner.Start(context.Background(), model.AccountWakeRequest{Concurrency: 8, Targets: []model.AccountWakeTarget{model.AccountWakeTargetGemini}}); err != nil {
+		finished := make(chan struct{})
+		runner.onProgress = func(progress model.AccountWakeProgress) {
+			if !progress.IsRunning {
+				close(finished)
+			}
+		}
+		if err := runner.Start(t.Context(), model.AccountWakeRequest{Concurrency: 8, Targets: []model.AccountWakeTarget{model.AccountWakeTargetGemini}}); err != nil {
 			t.Fatal(err)
 		}
-		for runner.GetProgress().IsRunning {
-			time.Sleep(5 * time.Millisecond)
+		select {
+		case <-finished:
+		case <-time.After(5 * time.Second):
+			t.Fatal("batch wake did not finish")
+		}
+		close(wakeContexts)
+		if len(wakeContexts) != prep.TotalCount {
+			t.Fatalf("expected %d wakes, got %d", prep.TotalCount, len(wakeContexts))
+		}
+		for ctx := range wakeContexts {
+			if ctx.Err() == nil {
+				t.Error("completed batch wake retained a live task context")
+			}
 		}
 		if wakeMax.Load() > 2 {
 			t.Fatalf("expected wake batch concurrency <= 2, got %d", wakeMax.Load())
