@@ -1,8 +1,9 @@
 import React from 'react';
 import { AlertTriangle, Router } from 'lucide-react';
+import type { I18nDictionary } from '../../i18n';
 import type { ActivityLog } from '../../types';
 import { StudioButton } from '../ui/StudioButton';
-import { ERROR_SOURCE_KEYS, ERROR_SOURCE_LABELS, tryPrettyJson } from '../../domain/activity/activityDetailHelpers';
+import { ERROR_SOURCE_KEYS, tryPrettyJson } from '../../domain/activity/activityDetailHelpers';
 import { SectionCard, DetailRow } from './ActivityDetailPrimitives';
 import { type resolveActivityStatusMeta } from '../../domain/activity/activityDetailHelpers';
 
@@ -10,12 +11,13 @@ import { type resolveActivityStatusMeta } from '../../domain/activity/activityDe
 export const ActivityErrorSection: React.FC<{
   log: ActivityLog;
   statusMeta: ReturnType<typeof resolveActivityStatusMeta>;
-  label: (key: string, fallback: string) => string;
+  s: I18nDictionary;
   onClose: () => void;
   onOpenNetworkSettings?: () => void;
-}> = ({ log, statusMeta, label, onClose, onOpenNetworkSettings }) => {
+}> = ({ log, statusMeta, s, onClose, onOpenNetworkSettings }) => {
   const { hasError, isCancelled, errorMessage, errorTone, errorSurface } = statusMeta;
   if (!hasError) return null;
+  const sourceKey = log.error_source && ERROR_SOURCE_KEYS.get(log.error_source);
 
   return (
     <SectionCard
@@ -23,18 +25,18 @@ export const ActivityErrorSection: React.FC<{
         <span className="flex items-center gap-1.5" style={{ color: errorTone }}>
           <AlertTriangle className="h-3.5 w-3.5" />
           {isCancelled
-            ? label('activityRequestCancelled', '请求已取消')
-            : label('activityDetailErrorSection', '错误详情')}
+            ? s.activityRequestCancelled
+            : s.activityDetailErrorSection}
         </span>
       }
       tone={errorTone}
     >
       {log.error_source && (
         <DetailRow
-          name={label('activityDetailErrorSource', '错误来源')}
+          name={s.activityDetailErrorSource}
           value={
             <span>
-              {label(ERROR_SOURCE_KEYS[log.error_source] ?? '', ERROR_SOURCE_LABELS[log.error_source] ?? log.error_source)}
+              {sourceKey ? s[sourceKey] : log.error_source}
               <span className="ml-1.5 font-mono text-[10px] text-[var(--studio-text-muted)]">{log.error_source}</span>
             </span>
           }
@@ -51,7 +53,7 @@ export const ActivityErrorSection: React.FC<{
             onOpenNetworkSettings();
           }}
         >
-          {label('activityDetailOpenNetworkSettings', '打开网络设置')}
+          {s.activityDetailOpenNetworkSettings}
         </StudioButton>
       )}
       <pre

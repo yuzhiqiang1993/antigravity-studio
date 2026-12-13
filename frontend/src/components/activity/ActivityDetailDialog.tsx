@@ -228,7 +228,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
       <ActivityErrorSection
         log={log}
         statusMeta={statusMeta}
-        label={label}
+        s={s}
         onClose={onClose}
         onOpenNetworkSettings={onOpenNetworkSettings}
       />

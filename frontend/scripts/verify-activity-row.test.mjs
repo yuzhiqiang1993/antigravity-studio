@@ -250,6 +250,26 @@ test('prompt optimization remains a request record without diluting local main-s
   assert.equal(summary.overallAvgTps, 25);
 });
 
+test('旧日志错误来源按当前语言展示，未识别的来源保留原始值', () => {
+  const theme = useThemeStore.getInitialState();
+  const previous = theme.language;
+  const scaffold = spyOn(dialogScaffold, 'StudioDialogScaffold').mockImplementation(({ children }) => children);
+  try {
+    for (const [language, expected] of [['zh-CN', '请求超时'], ['en-US', 'Request timed out']]) {
+      theme.language = language;
+      const render = (source) => renderToStaticMarkup(React.createElement(ActivityDetailDialog, {
+        log: log({ status_code: 500, error_source: source }),
+        loadingPayload: false, isPrivacyMode: false, onClose() {},
+      }));
+      assert.ok(render('__proto__').includes('__proto__'));
+      assert.ok(render('TIMEOUT').includes(expected));
+    }
+  } finally {
+    scaffold.mockRestore();
+    theme.language = previous;
+  }
+});
+
 test('BYOK activity keeps the request-time window and only renders known diagnostic fields', () => {
   const theme = useThemeStore.getInitialState();
   const previous = theme.language;
