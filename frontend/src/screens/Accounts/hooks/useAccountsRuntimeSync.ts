@@ -8,7 +8,7 @@ import {
 import { StudioEvents } from '../../../ipc/events';
 import { createLatestRequestGuard } from '../../../utils/latestRequestGuard';
 import { useAccountStore } from '../../../stores/useAccountStore';
-import { useInFlightSessionStore } from '../../../stores/useInFlightSessionStore';
+import { useInFlightSessionStore, type InFlightSessionState } from '../../../stores/useInFlightSessionStore';
 import { useOverviewStore } from '../../../stores/useOverviewStore';
 import {
   accountSessionSignature,
@@ -30,8 +30,8 @@ export function useAccountsRuntimeSync(props: UseAccountsRuntimeSyncOptions) {
     quotaBackgroundIntervalSeconds,
   ]);
 
-  const activeSessionSnapshotState = useActiveSessionSnapshot();
-  const { activeSessions } = activeSessionSnapshotState;
+  const [selectSessions] = useState(createAccountSessionSelector);
+  const activeSessions = useInFlightSessionStore(selectSessions);
 
   const hostActiveEmails = useOverviewStore((state) => state.hostActiveEmails);
   const refreshHostActiveEmails = useCallback(async () => {
@@ -143,31 +143,21 @@ type UseAccountsRuntimeSyncOptions = {
   quotaBackgroundIntervalSeconds: number;
 };
 
-function useActiveSessionSnapshot(
-
-) {
-  const [activeSessions, setActiveSessions] = useState<Readonly<ActiveSessionTrack>[]>(() =>
-    useInFlightSessionStore.getState().activeSessions
-  );
-
-  useEffect(() => {
-    const syncSessions = (sessions: Readonly<ActiveSessionTrack>[]) => {
-      setActiveSessions((prev) => {
-        if (prev.length !== sessions.length) return sessions;
-        for (let i = 0; i < sessions.length; i++) {
-          const a = prev[i];
-          const b = sessions[i];
-          if (!a || !b || accountSessionSignature(a) !== accountSessionSignature(b)) {
-            return sessions;
-          }
-        }
-        return prev;
-      });
-    };
-    syncSessions(useInFlightSessionStore.getState().activeSessions);
-    return useInFlightSessionStore.subscribe((state) => syncSessions(state.activeSessions));
-  }, []);
-  return { activeSessions };
+// 账号页只关心归属与活跃状态。按挂载实例缓存上一批签名，忽略拓扑事件和纯进度更新。
+function createAccountSessionSelector() {
+  let lastInput: ActiveSessionTrack[] | undefined;
+  let selected: Readonly<ActiveSessionTrack>[] = [];
+  let signatures: string[] = [];
+  return ({ activeSessions }: InFlightSessionState) => {
+    if (lastInput === activeSessions) return selected;
+    const next = activeSessions.map(accountSessionSignature);
+    if (!lastInput || next.length !== signatures.length || next.some((key, i) => key !== signatures[i])) {
+      selected = activeSessions;
+      signatures = next;
+    }
+    lastInput = activeSessions;
+    return selected;
+  };
 }
 
 function onAccountsResume(resume: () => void) {
