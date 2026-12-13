@@ -1,7 +1,7 @@
 import type { I18nDictionary } from '../../../i18n';
 import { resolveModelBrand } from '../components/ModelBrand';
 import { resolveGroupCatalogPolicy, resolveGroupPolicy, isGroupDisabled } from '../../../domain/model/grouping';
-import { defaultForCustomModel, resolveEffectivePolicy, resolveOfficialContextLimit } from '../../../domain/model/policyUtils';
+import { defaultForCustomModel, isSamePolicy, resolveEffectivePolicy, resolveOfficialContextLimit } from '../../../domain/model/policyUtils';
 import { configuredLevels, levelLabel, REASONING_LEVEL_ORDER } from './reasoningSupport';
 import { formatTokenDisplay } from '../../../domain/model/providerUtils';
 import type { ModelCompressionPolicyAssignment } from '../../../types/ipc';
@@ -101,7 +101,6 @@ export function buildOfficialMetaInfo(group: GroupedOfficialModel): ModelMetaInf
 /** 自定义模型卡片状态入参。 */
 export interface CustomCardStateParams {
   model: ProviderModelBinding;
-  hasPolicy: boolean;
   policy?: ModelCompressionPolicy | null;
   onEditModel: () => void;
   onDeleteModel: () => void;
@@ -138,7 +137,8 @@ export function createCustomCardState(
 
   const contextLimit = model.token_limits?.context_window ?? model.token_limits?.input_token_limit ?? null;
   const output = model.token_limits?.output_token_limit;
-  const policy = params.policy ?? defaultForCustomModel(contextLimit, output);
+  const defaultPolicy = defaultForCustomModel(contextLimit, output);
+  const policy = params.policy ?? defaultPolicy;
   const effectivePolicy = contextLimit && policy.enabled
     ? resolveEffectivePolicy(policy, contextLimit, output ?? policy.max_output_tokens) : policy;
 
@@ -168,7 +168,7 @@ export function createCustomCardState(
       (model.capabilities?.reasoning?.supported ?? false) || reasoningLevels.length > 0,
     reasoningVariants: reasoningLevels,
     compressionLabel: formatTokenDisplay(effectivePolicy?.max_token_limit, s.commonNotSet),
-    isCompressionCustom: params.hasPolicy,
+    isCompressionCustom: !isSamePolicy(policy, defaultPolicy),
     onEditCompressionPolicy: params.onEditPolicy,
     onOpenVisionDetail: params.onOpenVisionDetail,
     onOpenReasoningDetail: params.onOpenReasoningDetail,
