@@ -69,6 +69,10 @@ func commandExecutable(command string) string {
 	return first
 }
 
+func isWindowsVSCodeExecutableName(name string) bool {
+	return name == "code.exe" || name == "code-insiders.exe" || name == "code - insiders.exe"
+}
+
 func vscodeTrustedExecutable(executable string) bool {
 	name := path.Base(executable)
 	installDir := path.Dir(executable)
@@ -79,7 +83,7 @@ func vscodeTrustedExecutable(executable string) bool {
 		strings.HasSuffix(executable, "/visual studio code - insiders.app/contents/macos/electron") ||
 		strings.HasSuffix(executable, "/visual studio code.app/contents/macos/code") ||
 		strings.HasSuffix(executable, "/visual studio code - insiders.app/contents/macos/code - insiders") ||
-		((name == "code.exe" || name == "code-insiders.exe" || name == "code - insiders.exe") &&
+		(isWindowsVSCodeExecutableName(name) &&
 			(path.Base(installDir) == "microsoft vs code" || path.Base(installDir) == "microsoft vs code insiders")) ||
 		((name == "code" || name == "code-insiders") &&
 			(path.Dir(executable) == "/usr/share/code" || path.Dir(executable) == "/usr/share/code-insiders" || path.Dir(executable) == "/opt/visual studio code"))

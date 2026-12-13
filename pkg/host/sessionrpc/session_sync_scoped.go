@@ -20,7 +20,10 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
 )
 
-var pbtxtTitleRegex = regexp.MustCompile(`title:\s*"(?:\\.|[^"\\])*"`)
+var (
+	pbtxtTitleRegex   = regexp.MustCompile(`title:\s*"(?:\\.|[^"\\])*"`)
+	pbtxtTitleEscaper = strings.NewReplacer("\\", "\\\\", "\"", "\\\"", "\n", "\\n")
+)
 
 // ScopedSessionIndex identifies a physical source and its absolute data root.
 // IDEStateDB must be an explicit absolute path for IDE; paths are never inferred.
@@ -411,7 +414,7 @@ func scopedAnnotation(root, id, op, value string) (bool, error) {
 		}
 		return true, nil
 	}
-	escaped := strings.NewReplacer("\\", "\\\\", "\"", "\\\"", "\n", "\\n").Replace(value)
+	escaped := pbtxtTitleEscaper.Replace(value)
 	token := "title: \"" + escaped + "\""
 	updated := string(raw)
 	if pbtxtTitleRegex.Match(raw) {

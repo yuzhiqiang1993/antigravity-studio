@@ -433,11 +433,8 @@ func (p *ProcessProbe) scanProcessesWindowsPowerShell(ctx context.Context) ([]Pr
 			cmdLine = strings.TrimSpace(parts[5])
 		}
 		if cmdLine == "" {
-			s := ProcessSnapshot{Executable: name, executablePath: executablePath}
-			if !isLanguageServerProcess(s) {
-				if host, ok := ClassifyHost(s); ok && host != model.HostTypeExtension {
-					return nil, fmt.Errorf("Windows process command line unavailable for PID %d", pid)
-				}
+			if windowsMissingCommandLineFailsScan(name, executablePath) {
+				return nil, fmt.Errorf("Windows process command line unavailable for PID %d", pid)
 			}
 			// Keep unknown processes as ancestry evidence, not as product identity.
 		}
@@ -453,6 +450,22 @@ func (p *ProcessProbe) scanProcessesWindowsPowerShell(ctx context.Context) ([]Pr
 		})
 	}
 	return snapshots, scanner.Err()
+}
+
+// windowsMissingCommandLineFailsScan 判断 Windows 上缺失命令行的存活进程是否使扫描不完整。
+//
+// 权限受限（如提权运行）时 VS Code 主进程会同时缺失 ExecutablePath 与 CommandLine；
+// ClassifyHost 按严格路径规则不认归属，但扫描已丢失关键证据，不能按完整进程表放行。
+// 若已明确读到非 VS Code 安装目录路径（executablePath != ""），则不因同名进程阻塞扫描。
+func windowsMissingCommandLineFailsScan(name, executablePath string) bool {
+	s := ProcessSnapshot{Executable: name, executablePath: executablePath}
+	if isLanguageServerProcess(s) {
+		return false
+	}
+	if host, ok := ClassifyHost(s); ok && host != model.HostTypeExtension {
+		return true
+	}
+	return executablePath == "" && isWindowsVSCodeExecutableName(strings.ToLower(strings.TrimSpace(name)))
 }
 
 func (p *ProcessProbe) scanProcessesGeneric(ctx context.Context) ([]ProcessSnapshot, error) {

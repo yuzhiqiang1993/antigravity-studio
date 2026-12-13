@@ -369,11 +369,13 @@ func (p *ProcessManager) terminateHostProcessesContext(parent context.Context, h
 func (p *ProcessManager) waitHostLanguageServerSettled(parent context.Context, hostType model.HostType) ([]ProcessSnapshot, error) {
 	ctx, cancel := context.WithTimeout(parent, 1500*time.Millisecond)
 	defer cancel()
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return p.findControlHostProcessesContext(parent, hostType, true)
-		case <-time.After(50 * time.Millisecond):
+		case <-ticker.C:
 		}
 		remaining, err := p.findControlHostProcessesContext(ctx, hostType, true)
 		if len(remaining) > 0 || !errors.Is(err, errSwitchProcessUncertain) {
@@ -478,10 +480,12 @@ func waitHostProcessesExited(ctx context.Context, pids []int) error {
 		if allExited {
 			return nil
 		}
+		timer := time.NewTimer(50 * time.Millisecond)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return fmt.Errorf("waiting for host exit: %w", ctx.Err())
-		case <-time.After(50 * time.Millisecond):
+		case <-timer.C:
 		}
 	}
 }
