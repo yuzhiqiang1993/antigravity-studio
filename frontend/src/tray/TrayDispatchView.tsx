@@ -44,7 +44,7 @@ interface TrayDispatchViewProps {
   appConfig: AppConfig | null;
 }
 
-function usePoolQuota({ accounts, quotas, excludedAccountIds }: TrayDispatchViewProps) {
+function usePoolQuota({ accounts, quotas, excludedAccountIds, candidateMinPercent }: TrayDispatchViewProps) {
   const excludedSet = useMemo(
     () => normalizeExcludedAccountIDs(excludedAccountIds, accounts),
     [excludedAccountIds, accounts]
@@ -57,8 +57,8 @@ function usePoolQuota({ accounts, quotas, excludedAccountIds }: TrayDispatchView
   );
 
   const poolSummaries = useMemo(
-    () => calculatePoolQuotaSummaries(accounts, quotas, excludedSet),
-    [accounts, quotas, excludedSet]
+    () => calculatePoolQuotaSummaries(accounts, quotas, excludedSet, { candidateMinPercent }),
+    [accounts, quotas, excludedSet, candidateMinPercent]
   );
 
   const geminiPool = useMemo(
@@ -70,9 +70,11 @@ function usePoolQuota({ accounts, quotas, excludedAccountIds }: TrayDispatchView
     [poolSummaries]
   );
   const hasPoolQuotaData = Boolean(
-    geminiPool?.fiveHour ||
+    geminiPool?.effectiveFiveHour ||
+      geminiPool?.fiveHour ||
       geminiPool?.effectiveCapacity ||
       geminiPool?.weekly ||
+      claudePool?.effectiveFiveHour ||
       claudePool?.fiveHour ||
       claudePool?.effectiveCapacity ||
       claudePool?.weekly
@@ -96,7 +98,7 @@ function PoolQuotaRows({ copy, geminiPool, claudePool }: ReturnType<typeof usePo
           <div className="flex items-center gap-3 shrink-0">
             <PoolWindowValue
               label={copy.dispatch.fiveHourPrefix}
-              quota={geminiPool.fiveHour ?? geminiPool.effectiveCapacity ?? null}
+              quota={geminiPool.effectiveFiveHour ?? geminiPool.fiveHour ?? geminiPool.effectiveCapacity ?? null}
             />
             <PoolWindowValue
               label={copy.dispatch.weeklyPrefix}
@@ -125,7 +127,7 @@ function PoolQuotaRows({ copy, geminiPool, claudePool }: ReturnType<typeof usePo
           <div className="flex items-center gap-3 shrink-0">
             <PoolWindowValue
               label={copy.dispatch.fiveHourPrefix}
-              quota={claudePool.fiveHour ?? claudePool.effectiveCapacity ?? null}
+              quota={claudePool.effectiveFiveHour ?? claudePool.fiveHour ?? claudePool.effectiveCapacity ?? null}
             />
             <PoolWindowValue
               label={copy.dispatch.weeklyPrefix}

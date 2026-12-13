@@ -28,6 +28,7 @@ export {
   resolveAccountQuotaWeight,
   resolveAccountTier,
   resolveUltraTier,
+  type ResolvedTier,
   type ResolvedUltraTier,
   type UltraTier,
   type UltraTierPreference,

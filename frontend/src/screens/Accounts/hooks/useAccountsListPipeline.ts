@@ -154,7 +154,7 @@ function useAccountScope(
   );
   return {
     targetScopeAccounts, claudeEligibleAccounts, claudeCount, geminiCount, tierFilterOptions,
-    handleSelectModelTab
+    showPoolFilter, handleSelectModelTab
   };
 }
 

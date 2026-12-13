@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { AccountsTopBar } from './AccountsTopBar';
 import { AccountPoolDashboard } from './AccountPoolDashboard';
 import { TierFilterChips } from './TierFilterChips';
@@ -59,6 +59,7 @@ export const AccountsToolbarSection: React.FC<AccountsToolbarSectionProps> = ({
     cardViewConfig, updateCardViewConfig, resetCardViewConfig, selectedTag, setSelectedTag, accounts, quotas,
   } = view;
   useAccountProxyEgress();
+  const servingAccountIdsByFamily = useServingAccountIdsByFamily(list.relayByGroupByAccountId);
 
   return (
     <div className="shrink-0 px-8 pb-1.5 space-y-3 z-20">
@@ -137,8 +138,16 @@ export const AccountsToolbarSection: React.FC<AccountsToolbarSectionProps> = ({
               onSelectModelTab={list.handleSelectModelTab}
               geminiCount={list.geminiCount}
               claudeCount={list.claudeCount}
-              accounts={list.targetScopeAccounts}
+              accounts={accounts}
               quotas={quotas}
+              isPrivacyMode={isPrivacyMode}
+              canFilterPool={list.showPoolFilter}
+              isPoolFilterActive={tierFilter === 'POOL'}
+              servingAccountIdsByFamily={servingAccountIdsByFamily}
+              onFilterPool={() => setTierFilter(tierFilter === 'POOL' ? 'ALL' : 'POOL')}
+              onSelectUltraTier={(acc, tier) => {
+                void commands.handleUpdateAccountUltraTier(acc, tier);
+              }}
               isDark={isDark}
             />
           </fieldset>
@@ -147,6 +156,20 @@ export const AccountsToolbarSection: React.FC<AccountsToolbarSectionProps> = ({
     </div>
   );
 };
+
+function useServingAccountIdsByFamily(
+  relayByGroupByAccountId: ReturnType<typeof useAccountList>['relayByGroupByAccountId'],
+) {
+  return useMemo(() => {
+    const gemini = new Set<string>();
+    const claude = new Set<string>();
+    for (const [accountId, byGroup] of relayByGroupByAccountId.entries()) {
+      if (byGroup.gemini?.isServing) gemini.add(accountId);
+      if (byGroup.claude?.isServing) claude.add(accountId);
+    }
+    return { gemini, claude };
+  }, [relayByGroupByAccountId]);
+}
 
 function useAccountProxyEgress() {
   useEffect(() => {

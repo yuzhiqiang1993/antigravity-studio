@@ -136,6 +136,7 @@ export function useAccountList(
     geminiCount,
     targetScopeAccounts,
     tierFilterOptions,
+    showPoolFilter,
     handleSelectModelTab,
     allAvailableTags,
     tagCounts,
@@ -174,7 +175,7 @@ export function useAccountList(
     t,
   });
   return {
-    tierFilterOptions, targetScopeAccounts, allAvailableTags, tagCounts, handleSelectModelTab,
+    tierFilterOptions, showPoolFilter, targetScopeAccounts, allAvailableTags, tagCounts, handleSelectModelTab,
     geminiCount, claudeCount, transitionRef, visibleAccounts, gridContainerRef, setIsGridHovered,
     renderedAccounts, accountActivity, targetFamily, relayByGroupByAccountId
   };

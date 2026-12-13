@@ -2,7 +2,7 @@ import { test, expect } from 'bun:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { relayAccountPercents } from '../src/domain/quota/accountPoolRelayLogic.ts';
-import { calculatePoolQuotaSummaries } from '../src/domain/quota/poolQuotaAggregator.ts';
+import { calculatePoolQuotaSummaries, formatPoolCapacityPercent } from '../src/domain/quota/poolQuotaAggregator.ts';
 import { buildAccountQuotaDisplay } from '../src/tray/trayDispatchHelpers.tsx';
 import { ZH_DICT } from '../src/i18n/lookup.ts';
 import { AccountCardItem } from '../src/screens/Accounts/components/AccountCardItem.tsx';
@@ -106,6 +106,111 @@ test('号池额度按 Pro=1x、Ultra 5x=5x、Ultra 20x=20x 加权计算并输出
   expect(as20x.fiveHour.validAccounts).toBe(2);
   expect(as20x.fiveHour.totalWeight).toBe(21);
   expect(as20x.fiveHour.overallPercentage).toBe(88.03);
+  expect(as20x.effectiveFiveHour.overallPercentage).toBe(88.03);
   expect(as20x.weekly.totalWeight).toBe(21);
   expect(as20x.weekly.overallPercentage).toBe(83.27);
+  expect(as20x.tierBreakdown).toEqual({ ultra20x: 1, ultra5x: 0, pro: 1, enterprise: 0, free: 0 });
+});
+
+test('周耗尽锁死 5h、Free 0.25x 仅周窗口、阈值受限与凭据/Claude 过滤均按真实口径统计', () => {
+  const nowSec = 1_700_000_000;
+  const accounts = [
+    { id: 'u20', profile: { email: 'u20@test.dev', tier: 'ULTRA' }, has_usable_credential: true },
+    { id: 'pro-low', profile: { email: 'pro-low@test.dev', tier: 'PRO' }, claude_status: 'RESTRICTED', has_usable_credential: true },
+    { id: 'free', profile: { email: 'free@test.dev', tier: 'FREE' }, has_usable_credential: true },
+    { id: 'no-cred', profile: { email: 'nocred@test.dev', tier: 'PRO' }, has_usable_credential: false },
+  ];
+  const quotas = {
+    u20: {
+      paidTierId: 'g1-ultra-tier',
+      groups: [
+        {
+          family: 'gemini',
+          buckets: [
+            { id: 'g5', family: 'gemini', window: '5h', remainingFraction: 1, resetTimeEpochSeconds: nowSec + 3600 },
+            { id: 'gw', family: 'gemini', window: 'weekly', remainingFraction: 0, resetTimeEpochSeconds: nowSec + 7200 },
+          ],
+        },
+        {
+          family: 'claude',
+          buckets: [
+            { id: 'c5', family: 'claude', window: '5h', remainingFraction: 0.5, resetTimeEpochSeconds: nowSec + 1800 },
+            { id: 'cw', family: 'claude', window: 'weekly', remainingFraction: 0.8 },
+          ],
+        },
+      ],
+    },
+    'pro-low': {
+      paidTierId: 'g1-pro-tier',
+      groups: [
+        {
+          family: 'gemini',
+          buckets: [
+            { id: 'g5', family: 'gemini', window: '5h', remainingFraction: 0.04, resetTimeEpochSeconds: nowSec + 1200 },
+            { id: 'gw', family: 'gemini', window: 'weekly', remainingFraction: 0.5 },
+          ],
+        },
+        {
+          family: 'claude',
+          buckets: [{ id: 'c5', family: 'claude', window: '5h', remainingFraction: 1 }],
+        },
+      ],
+    },
+    free: {
+      paidTierId: 'free-tier',
+      groups: [{
+        family: 'gemini',
+        buckets: [{ id: 'gw', family: 'gemini', window: 'weekly', remainingFraction: 0.8 }],
+      }],
+    },
+    'no-cred': {
+      paidTierId: 'g1-pro-tier',
+      groups: [{
+        family: 'gemini',
+        buckets: [
+          { id: 'g5', family: 'gemini', window: '5h', remainingFraction: 1 },
+          { id: 'gw', family: 'gemini', window: 'weekly', remainingFraction: 1 },
+        ],
+      }],
+    },
+  };
+
+  const summaries = calculatePoolQuotaSummaries(accounts, quotas, new Set(), {
+    candidateMinPercent: 5,
+    nowEpochSeconds: nowSec,
+  });
+  const gemini = summaries.find((s) => s.family === 'gemini');
+  const claude = summaries.find((s) => s.family === 'claude');
+
+  // no-cred 被排除；Gemini 共 3 个入池账号（u20=20, pro-low=1, free=0.25）
+  expect(gemini.totalPoolMembers).toBe(3);
+  expect(gemini.schedulableMembers).toBe(1); // 仅 free 高于 5% 阈值
+  expect(gemini.tierBreakdown).toEqual({ ultra20x: 1, ultra5x: 0, pro: 1, enterprise: 0, free: 1 });
+  // 有效 5h 仅含 u20(周耗尽锁死→0) 与 pro-low(4%<=5%阈值)：(0*20 + 4*1)/21 = 0.19%
+  expect(gemini.effectiveFiveHour.validAccounts).toBe(2);
+  expect(gemini.effectiveFiveHour.totalWeight).toBe(21);
+  expect(gemini.effectiveFiveHour.overallPercentage).toBe(0.19);
+  expect(gemini.effectiveFiveHour.weeklyLockedAccounts).toBe(1);
+  expect(gemini.effectiveFiveHour.belowThresholdAccounts).toBe(1);
+  expect(gemini.effectiveFiveHour.schedulableAccounts).toBe(0);
+  expect(gemini.effectiveFiveHour.earliestResetAt).toBe(nowSec + 1200);
+  // 周额度含 Free(0.25×80%=0.20) + pro-low(1×50%=0.50) + u20(20×0%=0) => 0.70 / 21.25 = 3.29%
+  expect(gemini.weekly.totalWeight).toBe(21.25);
+  expect(gemini.weekly.remainingWeight).toBe(0.7);
+  expect(gemini.weekly.overallPercentage).toBe(3.29);
+  // Claude 池过滤掉 RESTRICTED 的 pro-low 与 Free，只剩 u20
+  expect(claude.totalPoolMembers).toBe(1);
+  expect(claude.totalCapacityPercent).toBe(2000);
+  expect(claude.effectiveFiveHour.totalWeight).toBe(20);
+  expect(claude.effectiveFiveHour.remainingWeight).toBe(10);
+  expect(claude.effectiveFiveHour.remainingCapacityPercent).toBe(1000);
+  expect(claude.effectiveFiveHour.totalCapacityPercent).toBe(2000);
+  expect(claude.effectiveFiveHour.overallPercentage).toBe(50);
+
+  // Pro=100% 累加百分比格式化边界：满额、零、微弱正余量、接近满额不伪装满额
+  expect(formatPoolCapacityPercent({ remainingCapacityPercent: 1970.68, totalCapacityPercent: 2300, overallPercentage: 85.68 })).toBe('1971');
+  expect(formatPoolCapacityPercent({ remainingCapacityPercent: 2299.8, totalCapacityPercent: 2300, overallPercentage: 99.99 })).toBe('2299');
+  expect(formatPoolCapacityPercent({ remainingCapacityPercent: 2300, totalCapacityPercent: 2300, overallPercentage: 100 })).toBe('2300');
+  expect(formatPoolCapacityPercent({ remainingCapacityPercent: 0.25, totalCapacityPercent: 25, overallPercentage: 1 })).toBe('0.25');
+  expect(formatPoolCapacityPercent({ remainingCapacityPercent: 0, totalCapacityPercent: 2300, overallPercentage: 0 })).toBe('0');
 });

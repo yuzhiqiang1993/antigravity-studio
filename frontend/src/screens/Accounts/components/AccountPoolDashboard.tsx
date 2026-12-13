@@ -26,6 +26,7 @@ import {
   DEFAULT_CANDIDATE_MIN_PERCENT,
   calculatePoolQuotaSummaries,
   type AccountModelTab,
+  type UltraTierPreference,
 } from '../../../domain/quota/types';
 import { PoolQuotaAction } from './PoolQuotaRunway';
 
@@ -333,6 +334,12 @@ export interface AccountPoolDashboardProps {
   onSelectModelTab: (tab: AccountModelTab) => void;
   geminiCount: number;
   claudeCount: number;
+  isPrivacyMode?: boolean;
+  canFilterPool?: boolean;
+  isPoolFilterActive?: boolean;
+  servingAccountIdsByFamily?: Partial<Record<'gemini' | 'claude', ReadonlySet<string>>>;
+  onFilterPool?: (() => void) | null;
+  onSelectUltraTier?: ((acc: AccountInfo, ultraTier: UltraTierPreference) => void) | null;
   isDark: boolean;
 }
 
@@ -340,7 +347,8 @@ export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = (props)
   const {
     accounts, totalAccountCount, poolAccountCount, relayDisableReason, quotas, relayConfig,
     onOpenSettings, onToggleEnabled, onSelectStrategy, onUpdateCandidateMinPercent, modelTab,
-    onSelectModelTab, geminiCount, claudeCount, isDark,
+    onSelectModelTab, geminiCount, claudeCount, isPrivacyMode, canFilterPool, isPoolFilterActive,
+    servingAccountIdsByFamily, onFilterPool, onSelectUltraTier, isDark,
   } = props;
   const { t } = useTranslation();
 
@@ -349,9 +357,10 @@ export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = (props)
       calculatePoolQuotaSummaries(
         accounts,
         quotas,
-        normalizeExcludedAccountIDs(relayConfig.excluded_account_ids, accounts)
+        normalizeExcludedAccountIDs(relayConfig.excluded_account_ids, accounts),
+        { candidateMinPercent: relayConfig.candidate_min_percent },
       ),
-    [accounts, quotas, relayConfig.excluded_account_ids]
+    [accounts, quotas, relayConfig.excluded_account_ids, relayConfig.candidate_min_percent]
   );
 
   const effectiveTotal = totalAccountCount ?? accounts.length;
@@ -425,7 +434,22 @@ export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = (props)
       )}
 
       <div className="ml-auto flex max-w-full items-center gap-1.5">
-        <PoolQuotaAction summaries={summaries} modelTab={modelTab} isDark={isDark} />
+        <PoolQuotaAction
+          summaries={summaries}
+          accounts={accounts}
+          quotas={quotas}
+          modelTab={modelTab}
+          relayEnabled={relayEnabled}
+          candidateMinPercent={relayConfig.candidate_min_percent}
+          isPrivacyMode={isPrivacyMode}
+          isDark={isDark}
+          canFilterPool={canFilterPool}
+          isPoolFilterActive={isPoolFilterActive}
+          servingAccountIdsByFamily={servingAccountIdsByFamily}
+          onFilterPool={onFilterPool}
+          onOpenSettings={onOpenSettings}
+          onSelectUltraTier={onSelectUltraTier}
+        />
       </div>
     </div>
   );
