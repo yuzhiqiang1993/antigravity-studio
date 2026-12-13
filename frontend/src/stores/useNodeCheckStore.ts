@@ -15,6 +15,10 @@ interface NodeCheckState {
   cancel: () => Promise<void>;
 }
 
+export function isNodeCheckRunning(stage: string): boolean {
+  return ['preparing', 'screening', 'deep', 'waiting', 'cancelling'].includes(stage);
+}
+
 // 只保存本次桌面进程的脱敏结果；窗口重建后从后端取回进度。
 export const useNodeCheckStore = create<NodeCheckState>((set, get) => ({
   sources: { profiles: [], kernels: [], direct_allowed: false },
