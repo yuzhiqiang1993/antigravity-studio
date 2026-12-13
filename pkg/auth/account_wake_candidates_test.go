@@ -148,7 +148,8 @@ func TestResolveAccountWakeCandidatesDynamic(t *testing.T) {
 	}
 }
 
-func TestWakeSingleAccount(t *testing.T) {
+func newSingleWakeTestRunner(t *testing.T) (*AccountWakeRunner, model.AccountInfo) {
+	t.Helper()
 	tmpDir := t.TempDir()
 	paths := store.NewAppDataPaths(tmpDir)
 	accountStore, err := store.NewAccountStore(paths)
@@ -174,7 +175,9 @@ func TestWakeSingleAccount(t *testing.T) {
 			{ID: "claude-sonnet-4-6"},
 		},
 	}
-	_ = accountStore.SaveQuotaSnapshot(acc.ID, snap)
+	if err := accountStore.SaveQuotaSnapshot(acc.ID, snap); err != nil {
+		t.Fatal(err)
+	}
 
 	officialModels := []model.OfficialCatalogModel{
 		{CatalogModelID: "gemini-3.8-flash-high", Roles: []string{"agent"}},
@@ -190,6 +193,58 @@ func TestWakeSingleAccount(t *testing.T) {
 		nil,
 	)
 
+	return runner, acc
+}
+
+func TestWakeSingleReplacementKeepsCancellation(t *testing.T) {
+	runner, acc := newSingleWakeTestRunner(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	entered := make(chan context.Context)
+	runner.wake = func(ctx context.Context, _ *model.AccountInfo, _ string, _ []string, _ string, _ *network.Registry, _ network.ProjectIDWriter) (*AccountWakeResult, error) {
+		entered <- ctx
+		<-ctx.Done()
+		// 模拟取消与成功响应交错，旧任务仍拿到了结果。
+		return &AccountWakeResult{Success: true, ExecutedModelID: "gemini-3.8-flash-high"}, nil
+	}
+	start := func() (context.Context, <-chan error) {
+		done := make(chan error, 1)
+		go func() {
+			_, err := runner.WakeSingle(ctx, acc.ID, []model.AccountWakeTarget{model.AccountWakeTargetGemini}, "ping")
+			done <- err
+		}()
+		select {
+		case started := <-entered:
+			return started, done
+		case err := <-done:
+			t.Fatalf("wake ended before reaching the fake transport: %v", err)
+			return nil, nil
+		}
+	}
+
+	first, firstDone := start()
+	second, secondDone := start()
+	if first.Err() == nil || second.Err() != nil {
+		t.Fatal("replacement must cancel only the first wake")
+	}
+	if err := <-firstDone; err != nil {
+		t.Fatal(err)
+	}
+	if saved, err := runner.account.GetAccount(ctx, acc.ID); err != nil || saved.GeminiStatus == model.ProviderStatusAvailable {
+		t.Errorf("superseded wake must not update the account: %v", err)
+	}
+	runner.StopSingle(acc.ID)
+	if second.Err() == nil {
+		t.Error("first wake cleanup removed the replacement's cancellation")
+	}
+	cancel()
+	if err := <-secondDone; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWakeSingleAccount(t *testing.T) {
+	runner, acc := newSingleWakeTestRunner(t)
 	// mock runner 的 wake 函数
 	runner.wake = func(
 		ctx context.Context,
