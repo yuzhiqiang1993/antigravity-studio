@@ -6,6 +6,7 @@ import {
   type ClaudeScreeningProgress,
 } from '../../../ipc/bindings';
 import { StudioEvents } from '../../../ipc/events';
+import { createLatestRequestGuard } from '../../../utils/latestRequestGuard';
 import { useAccountStore } from '../../../stores/useAccountStore';
 import { useInFlightSessionStore } from '../../../stores/useInFlightSessionStore';
 import { useOverviewStore } from '../../../stores/useOverviewStore';
@@ -45,14 +46,16 @@ export function useAccountsRuntimeSync(props: UseAccountsRuntimeSyncOptions) {
   const [accountWakeProgress, setAccountWakeProgress] = useState<BackendWakeProgress | null>(null);
   const [activeRelayAssignments, setActiveRelayAssignments] = useState<RelayServingAssignment[]>([]);
 
+  const [servingReads] = useState(createLatestRequestGuard);
   const refreshServingState = useCallback(async () => {
+    const request = servingReads.next();
     try {
       const assignments = await StudioApi.getActiveRelayAssignments();
-      setActiveRelayAssignments(assignments || []);
+      if (servingReads.isCurrent(request)) setActiveRelayAssignments(assignments || []);
     } catch (err) {
       console.warn('[AccountsScreen] refreshServingState error:', err);
     }
-  }, []);
+  }, [servingReads]);
 
   // 配置与在途会话由 App 全局订阅统一写入共享 Store；本页仅同步宿主活跃邮箱、服务分配与后台任务进度。
   useEffect(() => {
@@ -73,34 +76,46 @@ export function useAccountsRuntimeSync(props: UseAccountsRuntimeSyncOptions) {
       .then(() => refreshHostsAndSessions())
       .catch(() => refreshHostsAndSessions());
 
-    const unlistenScreening = StudioEvents.onClaudeScreeningProgress((p: ClaudeScreeningProgress) => {
-      if (!disposed && p) setClaudeScreeningProgress(p);
+    // 筛查与唤醒互不覆盖。实时进度到达后，丢弃该任务更早发出的挂载或恢复快照。
+    const screeningReads = createLatestRequestGuard();
+    const wakeReads = createLatestRequestGuard();
+    const unlistenScreening = StudioEvents.onClaudeScreeningProgress((progress) => {
+      if (disposed || !progress) return;
+      screeningReads.invalidate();
+      setClaudeScreeningProgress(progress);
     });
-    const unlistenWake = StudioEvents.onAccountWakeProgress((p) => {
-      if (!disposed && p) setAccountWakeProgress(p);
+    const unlistenWake = StudioEvents.onAccountWakeProgress((progress) => {
+      if (disposed || !progress) return;
+      wakeReads.invalidate();
+      setAccountWakeProgress(progress);
     });
-    // 挂载时拉取一次当前筛查与唤醒状态
-    StudioApi.getClaudeScreeningProgress().then((p) => {
-      if (!disposed && p) setClaudeScreeningProgress(p);
-    }).catch(() => { });
-    StudioApi.getAccountWakeProgress().then((p) => {
-      if (!disposed && p) setAccountWakeProgress(p);
-    }).catch(() => { });
+    const readProgress = () => {
+      const screening = screeningReads.next();
+      const wake = wakeReads.next();
+      StudioApi.getClaudeScreeningProgress().then((progress) => {
+        if (!disposed && progress && screeningReads.isCurrent(screening)) setClaudeScreeningProgress(progress);
+      }).catch(() => {});
+      StudioApi.getAccountWakeProgress().then((progress) => {
+        if (!disposed && progress && wakeReads.isCurrent(wake)) setAccountWakeProgress(progress);
+      }).catch(() => {});
+    };
+    readProgress();
+
+    const unlistenResume = onAccountsResume(() => {
+      void refreshServingState();
+      void refreshHostActiveEmails().catch(() => {});
+      readProgress();
+    });
 
     return () => {
       disposed = true;
+      servingReads.invalidate();
+      unlistenResume();
       if (typeof unlistenServing === 'function') unlistenServing();
       if (typeof unlistenScreening === 'function') unlistenScreening();
       if (typeof unlistenWake === 'function') unlistenWake();
     };
-  }, []);
-
-  useAccountsVisibilityResume({
-    refreshServingState,
-    refreshHostActiveEmails,
-    setClaudeScreeningProgress,
-    setAccountWakeProgress,
-  });
+  }, [servingReads, refreshServingState, refreshHostActiveEmails]);
 
   const unimportedHostEmail = useMemo(
     () => resolveUnimportedHostEmail(resolvedHostEmails, accounts, suppressedHostSyncEmails),
@@ -155,39 +170,17 @@ function useActiveSessionSnapshot(
   return { activeSessions };
 }
 
-function useAccountsVisibilityResume(options: {
-  refreshServingState: () => Promise<void>;
-  refreshHostActiveEmails: () => Promise<void>;
-  setClaudeScreeningProgress: (progress: ClaudeScreeningProgress) => void;
-  setAccountWakeProgress: (progress: BackendWakeProgress) => void;
-}) {
-  const { refreshServingState, refreshHostActiveEmails, setClaudeScreeningProgress, setAccountWakeProgress } = options;
-
-  useEffect(() => {
-    if (typeof document === 'undefined') return undefined;
-    let disposed = false;
-    let wasHidden = document.visibilityState === 'hidden';
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') {
-        wasHidden = true;
-        return;
-      }
-      if (document.visibilityState === 'visible' && wasHidden) {
-        wasHidden = false;
-        void refreshServingState();
-        void refreshHostActiveEmails().catch(() => { });
-        StudioApi.getClaudeScreeningProgress().then((p) => {
-          if (!disposed && p) setClaudeScreeningProgress(p);
-        }).catch(() => { });
-        StudioApi.getAccountWakeProgress().then((p) => {
-          if (!disposed && p) setAccountWakeProgress(p);
-        }).catch(() => { });
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => {
-      disposed = true;
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-    };
-  }, [refreshServingState, refreshHostActiveEmails, setClaudeScreeningProgress, setAccountWakeProgress]);
+function onAccountsResume(resume: () => void) {
+  if (typeof document === 'undefined') return () => {};
+  let wasHidden = document.visibilityState === 'hidden';
+  const handleVisibilityChange = () => {
+    if (document.visibilityState === 'hidden') {
+      wasHidden = true;
+    } else if (document.visibilityState === 'visible' && wasHidden) {
+      wasHidden = false;
+      resume();
+    }
+  };
+  document.addEventListener('visibilitychange', handleVisibilityChange);
+  return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
 }

@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { StudioApi } from '../src/ipc/bindings.ts';
 import { StudioService, events } from '../src/mygo.ts';
 import { StudioEvents } from '../src/ipc/events.ts';
+import { useAccountsRuntimeSync } from '../src/screens/Accounts/hooks/useAccountsRuntimeSync.ts';
 import { useAccountDialogMutations } from '../src/screens/Accounts/hooks/useAccountDialogMutations.ts';
 import { useNotificationStore } from '../src/stores/useNotificationStore.ts';
 import { useTrayMenuRuntime } from '../src/tray/useTrayMenuRuntime.ts';
@@ -61,6 +62,47 @@ test('活动日志自动滚动写入失败时将原始错误交给界面', async
   const failure = new Error('write failed');
   StudioService.setActivityAutoScroll = async () => { throw failure; };
   await assert.rejects(StudioApi.setActivityAutoScroll(false), (error) => error === failure);
+});
+
+test('账号页晚到的快照不能覆盖实时筛查、唤醒和接力分配', async () => {
+  const screening = deferred(), wake = deferred(), serving = deferred();
+  const previous = { ...StudioEvents };
+  let onScreening, onWake, onServing, runtime;
+  const options = { accounts: [], hosts: [], suppressedHostSyncEmails: [] };
+  function Harness() {
+    runtime = useAccountsRuntimeSync(options);
+    return null;
+  }
+  try {
+    StudioEvents.onClaudeScreeningProgress = (cb) => { onScreening = cb; return () => {}; };
+    StudioEvents.onAccountWakeProgress = (cb) => { onWake = cb; return () => {}; };
+    StudioEvents.onAccountPoolServingChanged = (cb) => { onServing = cb; return () => {}; };
+    StudioApi.getClaudeScreeningProgress = () => screening.promise;
+    StudioApi.getAccountWakeProgress = () => wake.promise;
+    StudioApi.getActiveRelayAssignments = () => serving.promise;
+    StudioApi.syncHostAccounts = async () => [];
+    useAccountStore.setState({ fetchQuotaRefreshStates: async () => {} });
+    useOverviewStore.setState({ fetchOverviewData: async () => {}, fetchHostActiveEmails: async () => ({}) });
+    await renderHook(Harness);
+    StudioApi.getActiveRelayAssignments = async () => [{ serving_account_id: 'new' }];
+    await act(async () => {
+      onScreening({ finished_count: 3 });
+      onWake({ finished_count: 2 });
+      onServing(true);
+    });
+    await act(async () => {
+      screening.resolve({ finished_count: 1 });
+      wake.resolve({ finished_count: 0 });
+      serving.resolve([{ serving_account_id: 'old' }]);
+    });
+    assert.deepEqual([
+      runtime.claudeScreeningProgress.finished_count,
+      runtime.accountWakeProgress.finished_count,
+      runtime.activeRelayAssignments[0].serving_account_id,
+    ], [3, 2, 'new']);
+  } finally {
+    Object.assign(StudioEvents, previous);
+  }
 });
 
 test('重复确认只切号一次，后续刷新失败不会把已提交的切号改报失败', async () => {
