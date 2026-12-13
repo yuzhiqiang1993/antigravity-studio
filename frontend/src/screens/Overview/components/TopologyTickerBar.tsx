@@ -154,7 +154,6 @@ const TopologyTickerBarComponent: React.FC<TopologyTickerBarProps> = ({
         isHovered={isTickerHovered}
         onHoverChange={setIsTickerHovered}
         language={language}
-        en={en}
         config={config}
         officialCatalog={officialCatalog}
         s={s}
