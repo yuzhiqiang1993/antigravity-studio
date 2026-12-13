@@ -1,10 +1,10 @@
 import { Plus, RefreshCw, Globe } from 'lucide-react';
-import { useTranslation } from '../../../i18n';
-import { useNodeCheckStore } from '../../../stores/useNodeCheckStore';
-import { StudioButton } from '../../../components/ui/StudioButton';
-import { StudioCheckbox } from '../../../components/ui/StudioCheckbox';
-import { StudioSegmented } from '../../../components/ui/StudioSegmented';
-import { StudioInlineAlert } from '../../../components/ui/StudioInlineAlert';
+import { useTranslation } from '../../i18n';
+import { useNodeCheckStore } from '../../stores/useNodeCheckStore';
+import { StudioButton } from '../ui/StudioButton';
+import { StudioCheckbox } from '../ui/StudioCheckbox';
+import { StudioSegmented } from '../ui/StudioSegmented';
+import { StudioInlineAlert } from '../ui/StudioInlineAlert';
 
 const inputClass = 'w-full rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] p-3 text-xs outline-none focus:border-[var(--md-sys-color-primary)]';
 export type NodeCheckMode = 'profiles' | 'direct' | 'ports';

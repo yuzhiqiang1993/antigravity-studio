@@ -1,10 +1,10 @@
 import { useMemo } from 'react';
 import { Copy, Trophy } from 'lucide-react';
-import { useTranslation, type I18nDictionary } from '../../../i18n';
-import type { NodeCheckResult, NodeCheckSnapshot } from '../../../types/ipc';
-import { StudioButton } from '../../../components/ui/StudioButton';
-import { StudioInlineAlert } from '../../../components/ui/StudioInlineAlert';
-import { copyTextToClipboard } from '../../../utils/clipboard';
+import { useTranslation, type I18nDictionary } from '../../i18n';
+import type { NodeCheckResult, NodeCheckSnapshot } from '../../types/ipc';
+import { StudioButton } from '../ui/StudioButton';
+import { StudioInlineAlert } from '../ui/StudioInlineAlert';
+import { copyTextToClipboard } from '../../utils/clipboard';
 
 function nodeResultStatus(status: string, s: I18nDictionary): string {
   const labels: Record<string, string> = {

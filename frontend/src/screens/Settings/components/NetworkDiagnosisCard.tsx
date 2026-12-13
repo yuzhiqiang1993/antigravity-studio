@@ -1,74 +1,58 @@
-import React, { useRef, useState } from 'react';
+import React from 'react';
 import {
   Activity,
   AlertTriangle,
   CheckCircle2,
-  ChevronDown,
   Copy,
+  Info,
   Loader2,
+  MinusCircle,
+  ScanLine,
   Sparkles,
   XCircle,
 } from 'lucide-react';
-import { StudioApi } from '../../../ipc/bindings';
 import type { NetworkCheck, NetworkDiagnosis } from '../../../types/ipc';
-import { interpolateMessage, useTranslation, type I18nDictionary, type I18nKey } from '../../../i18n';
-import { readErrorMessage } from '../../../utils/errorMessage';
-import { notify } from '../../../stores/useNotificationStore';
+import { useTranslation, type I18nDictionary } from '../../../i18n';
 import { copyTextToClipboard } from '../../../utils/clipboard';
 import { SettingsCard } from '../../../components/ui/SettingRow';
+import { useNetworkStatusStore } from '../../../stores/useNetworkStatusStore';
+import { useNodeCheckStore } from '../../../stores/useNodeCheckStore';
+import {
+  DIAGNOSIS_CHECK_LABEL_KEY,
+  diagnosisToneOf,
+  formatNetworkLatency,
+  isDirectBypassedByProxy,
+  resolveDiagnosisConclusion,
+  type DiagnosisTone,
+} from '../../../domain/network/diagnosisPresentation';
 
 /**
  * 网络一键体检。
  *
- * 判定在后端完成，前端只负责按 issue 本地化结论与建议；
- * AI 润色是可选增强，任何失败都回退到规则文案。
+ * 与侧栏常驻网络面板共享 useNetworkStatusStore：
+ * - 显式静态词条映射，避免结论横幅缺文案；
+ * - 代理环境下实测出站代理连通性，直连受限但代理已通时给绿灯并标明「已由代理接管」；
+ * - 分层探测明细直接以紧凑网格展示，故障态提供一键打开「本机线路体检」闭环入口。
  */
 
-/** 各环节的本地化标题，与后端探测 ID 一一对应。 */
-const CHECK_LABEL_KEY: Partial<Record<string, I18nKey>> = {
-  system_dns: 'settingsNetworkDiagCheckSystemDNS',
-  direct_dns: 'settingsNetworkDiagCheckDirectDNS',
-  direct_tls: 'settingsNetworkDiagCheckDirectTLS',
-  gateway: 'settingsNetworkDiagCheckGateway',
-};
-
-/** 命中规则 → 文案键前缀，避免在组件里堆条件分支。 */
-const ISSUE_KEY: Partial<Record<string, `settingsNetworkDiagIssue${string}`>> = {
-  system_dns_intercepted: 'settingsNetworkDiagIssueSystemDNSIntercepted',
-  dns_misconfigured: 'settingsNetworkDiagIssueDNSMisconfigured',
-  needs_proxy: 'settingsNetworkDiagIssueNeedsProxy',
-  no_outbound: 'settingsNetworkDiagIssueNoOutbound',
-  gateway_down: 'settingsNetworkDiagIssueGatewayDown',
-};
-
-/** 只有确定能改善当前故障的命令才给出来；不自动执行。 */
-const ISSUE_COMMAND: Record<string, string> = {
-  system_dns_intercepted: 'sudo killall -HUP mDNSResponder',
-};
-
-type Tone = 'success' | 'warning' | 'error';
-
-const TONE_BY_STATUS: Record<string, Tone> = {
-  ok: 'success',
-  warn: 'warning',
-  fail: 'error',
-};
-
-const TONE_STYLE: Record<Tone, { fg: string; bg: string; onBg: string }> = {
+const TONE_STYLE: Record<DiagnosisTone, { fg: string; bg: string; onBg: string; border: string }> = {
   success: {
     fg: 'var(--studio-status-success)',
     bg: 'var(--studio-status-success-container)',
     onBg: 'var(--studio-status-on-success-container)',
+    border: 'color-mix(in srgb, var(--studio-status-success) 26%, transparent)',
   },
   warning: {
     fg: 'var(--studio-status-warning)',
     bg: 'var(--studio-status-warning-container)',
     onBg: 'var(--studio-status-on-warning-container)',
+    border: 'color-mix(in srgb, var(--studio-status-warning) 30%, transparent)',
   },
   error: {
     fg: 'var(--studio-status-error)',
     bg: 'var(--studio-status-error-container)',
     onBg: 'var(--studio-status-on-error-container)',
+    border: 'color-mix(in srgb, var(--studio-status-error) 28%, transparent)',
   },
 };
 
@@ -78,47 +62,27 @@ const TONE_ICON = {
   error: XCircle,
 } as const;
 
-/** 把毫秒压成便于扫读的形态：超过 1 秒改用秒。 */
-function formatLatency(ms: number): string {
-  if (ms <= 0) return '—';
-  return ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${ms}ms`;
-}
-
-function toneOf(status: string): Tone {
-  return TONE_BY_STATUS[status] || 'success';
+function formatCheckTime(timestampMs: number): string {
+  if (!timestampMs) return '';
+  return new Date(timestampMs).toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  });
 }
 
 export const NetworkDiagnosisCard: React.FC = () => {
   const { s: str } = useTranslation();
-  const [running, setRunning] = useState(false);
-  const [result, setResult] = useState<NetworkDiagnosis | null>(null);
-  const [aiAdvice, setAiAdvice] = useState('');
-  const [expanded, setExpanded] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // AI 建议可能比下一次体检更晚返回，用它丢弃过期结果。
-  const runToken = useRef(0);
+  const running = useNetworkStatusStore((st) => st.isDiagnosing);
+  const result = useNetworkStatusStore((st) => st.diagnosis);
+  const aiAdvice = useNetworkStatusStore((st) => st.diagnosisAiAdvice);
+  const error = useNetworkStatusStore((st) => st.diagnosisError);
 
-  const run = async () => {
-    const token = ++runToken.current;
-    setRunning(true);
-    setError(null);
-    setAiAdvice('');
-    try {
-      const diag = await StudioApi.diagnoseNetwork();
-      if (token !== runToken.current) return;
-      setResult(diag);
-      // 结果先展示，润色异步补上；网络故障时这条多半会失败。
-      void StudioApi.explainNetworkDiagnosis(diag).then((text) => {
-        if (text && token === runToken.current) setAiAdvice(text);
-      });
-    } catch (e: unknown) {
-      if (token !== runToken.current) return;
-      const message = readErrorMessage(e) || String(e);
-      setError(message);
-      notify.error(`${str.settingsNetworkDiagTitle}：${message}`);
-    } finally {
-      if (token === runToken.current) setRunning(false);
-    }
+  const run = () => {
+    void useNetworkStatusStore.getState().runDiagnosis({
+      errorTitlePrefix: str.settingsNetworkDiagTitle,
+    });
   };
 
   return (
@@ -151,93 +115,124 @@ export const NetworkDiagnosisCard: React.FC = () => {
         {str.settingsNetworkDiagSubtitle}
       </p>
 
+      {running && (
+        <div className="mt-3 flex items-center gap-2 rounded-xl bg-[var(--md-sys-color-surface-container)] px-3.5 py-2.5 text-xs text-[var(--studio-text-secondary)]">
+          <Loader2 size={14} className="shrink-0 animate-spin text-[var(--studio-text-accent)]" />
+          <span>{str.sidebarNetworkDiagRunning}</span>
+        </div>
+      )}
+
       {error && (
-        <p className="mt-2 text-xs text-[var(--md-sys-color-error)] break-words">
+        <p className="mt-2.5 text-xs text-[var(--md-sys-color-error)] break-words">
           {str.settingsNetworkDiagFailed}：{error}
         </p>
       )}
 
       {result && (
-        <div className="mt-3 flex flex-col gap-3">
-          {/* 结论横幅：状态色只出现在这一处，避免整页花花绿绿 */}
-          <DiagnosisConclusion
-            str={str}
-            result={result}
-            aiAdvice={aiAdvice}
-          />
-
-          {/* 检测明细：默认折叠，展开后逐项列出耗时与状态 */}
-          <DiagnosisChecks
-            result={result}
-            str={str}
-            setExpanded={setExpanded}
-            expanded={expanded}
-          />
+        <div className={`mt-3 flex flex-col gap-3 transition-opacity ${running ? 'opacity-60' : ''}`}>
+          <DiagnosisConclusion str={str} result={result} aiAdvice={aiAdvice} />
+          <DiagnosisChecksGrid result={result} str={str} />
         </div>
       )}
     </SettingsCard>
   );
 };
 
-function lookupIssueText(dict: I18nDictionary, key: string): string | undefined {
-  return Object.prototype.hasOwnProperty.call(dict, key) ? dict[key as I18nKey] : undefined;
-}
-
-interface DiagnosisConclusionProps {
+function DiagnosisConclusion({
+  str,
+  result,
+  aiAdvice,
+}: {
   str: I18nDictionary;
-  result: NetworkDiagnosis | null;
+  result: NetworkDiagnosis;
   aiAdvice: string;
-}
-
-function DiagnosisConclusion({ str, result, aiAdvice }: DiagnosisConclusionProps) {
-  const issue = result?.issue || '';
-  const prefix = ISSUE_KEY[issue];
-  const tone = toneOf(result?.status || 'ok');
-  const style = TONE_STYLE[tone];
-  const StatusIcon = TONE_ICON[tone];
-  const title = !result ? '' : prefix ? lookupIssueText(str, `${prefix}Title`) : str.settingsNetworkDiagOkTitle;
-  const evidence = prefix ? lookupIssueText(str, `${prefix}Evidence`) : '';
-  const advice = prefix ? lookupIssueText(str, `${prefix}Advice`) : str.settingsNetworkDiagOkAdvice;
-  const command = ISSUE_COMMAND[issue];
+}) {
+  const conclusion = resolveDiagnosisConclusion(result, str);
+  const style = TONE_STYLE[conclusion.tone];
+  const StatusIcon = TONE_ICON[conclusion.tone];
+  const checkedAt = formatCheckTime(result.checked_at);
 
   return (
     <div
-      className="rounded-xl px-3.5 py-3"
-      style={{ backgroundColor: style.bg, color: style.onBg }}
+      className="rounded-xl border px-3.5 py-3"
+      style={{ backgroundColor: style.bg, color: style.onBg, borderColor: style.border }}
     >
-      <div className="flex items-start gap-2">
-        <StatusIcon size={15} className="mt-0.5 shrink-0" style={{ color: style.fg }} />
+      <div className="flex items-start gap-2.5">
+        <span
+          className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg"
+          style={{ backgroundColor: 'color-mix(in srgb, currentColor 10%, transparent)', color: style.fg }}
+        >
+          <StatusIcon size={14} />
+        </span>
+
         <div className="min-w-0 flex-1">
-          <p className="text-[13px] font-semibold leading-snug">{title}</p>
-          {evidence && (
-            <p className="mt-1 text-[11.5px] leading-relaxed opacity-80">{evidence}</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[13px] font-semibold leading-snug">{conclusion.title}</p>
+            <div className="flex shrink-0 items-center gap-2">
+              <span
+                className="rounded-full px-2 py-0.5 text-[10.5px] font-semibold leading-none"
+                style={{ backgroundColor: 'color-mix(in srgb, currentColor 10%, transparent)', color: style.fg }}
+              >
+                {conclusion.statusLabel}
+              </span>
+              {checkedAt && (
+                <span className="font-mono text-[10.5px] tabular-nums opacity-65">{checkedAt}</span>
+              )}
+            </div>
+          </div>
+
+          {conclusion.evidence && (
+            <p className="mt-1.5 text-[11.5px] leading-relaxed opacity-85">{conclusion.evidence}</p>
           )}
-          {advice && (
-            <p className="mt-1.5 text-[11.5px] leading-relaxed">{advice}</p>
+          {conclusion.advice && (
+            <p className="mt-1 text-[11.5px] leading-relaxed font-medium">{conclusion.advice}</p>
           )}
+
           {aiAdvice && (
-            <p className="mt-2 flex items-start gap-1.5 text-[11.5px] leading-relaxed opacity-90">
+            <p
+              className="mt-2 flex items-start gap-1.5 border-t pt-2 text-[11.5px] leading-relaxed opacity-90"
+              style={{ borderColor: 'color-mix(in srgb, currentColor 14%, transparent)' }}
+            >
               <Sparkles size={12} className="mt-0.5 shrink-0" />
               <span>{aiAdvice}</span>
             </p>
           )}
-          {command && (
+
+          {conclusion.command && (
             <div className="mt-2.5 flex items-center gap-2">
               <code
-                className="min-w-0 flex-1 truncate rounded-md px-2 py-1 font-mono text-[11px]"
-                style={{ backgroundColor: 'color-mix(in srgb, currentColor 8%, transparent)' }}
+                className="min-w-0 flex-1 truncate rounded-lg px-2.5 py-1.5 font-mono text-[11px]"
+                style={{ backgroundColor: 'color-mix(in srgb, currentColor 9%, transparent)' }}
               >
-                {command}
+                {conclusion.command}
               </code>
               <button
                 type="button"
-                onClick={() => void copyTextToClipboard(command, str.settingsNetworkDiagCopied)}
+                onClick={() => void copyTextToClipboard(conclusion.command, str.settingsNetworkDiagCopied)}
                 title={str.settingsNetworkDiagCopyCommand}
-                className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium cursor-pointer transition-opacity hover:opacity-70"
-                style={{ color: style.fg }}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold cursor-pointer transition-opacity hover:opacity-75"
+                style={{ backgroundColor: 'color-mix(in srgb, currentColor 9%, transparent)', color: style.fg }}
               >
                 <Copy size={11} />
                 {str.settingsNetworkDiagCopyCommand}
+              </button>
+            </div>
+          )}
+
+          {conclusion.suggestNodeCheck && (
+            <div className="mt-2.5 flex items-center">
+              <button
+                type="button"
+                onClick={() => useNodeCheckStore.getState().openDialog()}
+                className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11.5px] font-semibold cursor-pointer transition-opacity hover:opacity-80"
+                style={{
+                  borderColor: style.border,
+                  backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface) 82%, transparent)',
+                  color: style.fg,
+                }}
+              >
+                <ScanLine size={12} />
+                <span>{str.settingsNetworkDiagOpenNodeCheck}</span>
               </button>
             </div>
           )}
@@ -247,75 +242,92 @@ function DiagnosisConclusion({ str, result, aiAdvice }: DiagnosisConclusionProps
   );
 }
 
-interface DiagnosisChecksProps {
-  result: NetworkDiagnosis | null;
-  str: I18nDictionary;
-  setExpanded: React.Dispatch<React.SetStateAction<boolean>>;
-  expanded: boolean;
-}
-
-function DiagnosisChecks({ result, str, setExpanded, expanded }: DiagnosisChecksProps) {
-  const checks = result?.checks ?? [];
-  const allPassed = checks.length > 0 && checks.every((check) => check.status === 'ok');
-  const toggleLabel = interpolateMessage(
-    allPassed ? str.settingsNetworkDiagChecksAll : str.settingsNetworkDiagChecksDetails,
-    { count: checks.length }
-  );
+function DiagnosisChecksGrid({ result, str }: { result: NetworkDiagnosis; str: I18nDictionary }) {
+  const checks = result.checks ?? [];
+  if (checks.length === 0) return null;
 
   return (
-    <div>
-      <button
-        type="button"
-        onClick={() => setExpanded((v) => !v)}
-        className="inline-flex items-center gap-1.5 text-[11.5px] text-[var(--md-sys-color-on-surface-variant)] cursor-pointer transition-opacity hover:opacity-70"
-      >
-        <ChevronDown
-          size={12}
-          className="transition-transform"
-          style={{ transform: expanded ? 'rotate(180deg)' : 'none' }}
-        />
-        <span>{toggleLabel}</span>
-      </button>
+    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      {checks.map((check) => (
+        <DiagnosisCheckTile key={check.id} result={result} check={check} str={str} />
+      ))}
+    </div>
+  );
+}
 
-      {expanded && (
-        <ul className="mt-2 flex flex-col gap-1">
-          {checks.map((check: NetworkCheck) => {
-            const labelKey = CHECK_LABEL_KEY[check.id];
-            const checkTone = toneOf(check.status);
-            const checkStyle = TONE_STYLE[checkTone];
-            return (
-              <li
-                key={check.id}
-                title={check.detail}
-                className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-[11.5px] odd:bg-[var(--md-sys-color-surface-variant)]/40"
-              >
-                <span
-                  className="h-1.5 w-1.5 shrink-0 rounded-full"
-                  style={{
-                    backgroundColor:
-                      check.status === 'skip'
-                        ? 'var(--md-sys-color-outline)'
-                        : checkStyle.fg,
-                  }}
-                />
-                <span className="min-w-0 flex-1 truncate text-[var(--md-sys-color-on-surface)]">
-                  {(labelKey && str[labelKey]) || check.id}
-                </span>
-                <span
-                  className="shrink-0 font-mono text-[11px] tabular-nums"
-                  style={{
-                    color:
-                      check.status === 'ok'
-                        ? 'var(--md-sys-color-on-surface-variant)'
-                        : checkStyle.fg,
-                  }}
-                >
-                  {formatLatency(check.latency_ms)}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
+function DiagnosisCheckTile({
+  result,
+  check,
+  str,
+}: {
+  result: NetworkDiagnosis;
+  check: NetworkCheck;
+  str: I18nDictionary;
+}) {
+  const labelKey = DIAGNOSIS_CHECK_LABEL_KEY[check.id];
+  const label = (labelKey && str[labelKey]) || check.id;
+  const bypassed = isDirectBypassedByProxy(result, check);
+  const skipped = check.status === 'skip';
+  const tone = diagnosisToneOf(check.status);
+  const toneStyle = TONE_STYLE[tone];
+
+  const icon = bypassed ? (
+    <Info size={13} className="shrink-0 text-[var(--studio-text-secondary)]" />
+  ) : skipped ? (
+    <MinusCircle size={13} className="shrink-0 text-[var(--md-sys-color-outline)]" />
+  ) : check.status === 'ok' ? (
+    <CheckCircle2 size={13} className="shrink-0" style={{ color: toneStyle.fg }} />
+  ) : check.status === 'warn' ? (
+    <AlertTriangle size={13} className="shrink-0" style={{ color: toneStyle.fg }} />
+  ) : (
+    <XCircle size={13} className="shrink-0" style={{ color: toneStyle.fg }} />
+  );
+
+  const rightText = bypassed
+    ? str.settingsNetworkDiagStatusBypassedByProxy
+    : skipped
+      ? str.settingsNetworkDiagStatusSkip
+      : check.latency_ms > 0
+        ? formatNetworkLatency(check.latency_ms)
+        : check.status === 'ok'
+          ? str.settingsNetworkDiagStatusOK
+          : str.settingsNetworkDiagStatusFail;
+
+  const showDetail = !bypassed && check.status !== 'ok' && Boolean(check.detail);
+
+  return (
+    <div
+      title={check.detail || undefined}
+      className="flex flex-col gap-1 rounded-xl border px-3 py-2"
+      style={{
+        backgroundColor: 'var(--md-sys-color-surface-container-low)',
+        borderColor:
+          !bypassed && !skipped && check.status !== 'ok'
+            ? toneStyle.border
+            : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
+      }}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex min-w-0 items-center gap-1.5 text-[11.5px] font-medium text-[var(--studio-text-primary)]">
+          {icon}
+          <span className="truncate">{label}</span>
+        </span>
+        <span
+          className="shrink-0 font-mono text-[11px] tabular-nums"
+          style={{
+            color:
+              bypassed || skipped || check.status === 'ok'
+                ? 'var(--studio-text-secondary)'
+                : toneStyle.fg,
+          }}
+        >
+          {rightText}
+        </span>
+      </div>
+      {showDetail && (
+        <p className="truncate pl-5 text-[10.5px] text-[var(--studio-text-muted)]">
+          {check.detail}
+        </p>
       )}
     </div>
   );

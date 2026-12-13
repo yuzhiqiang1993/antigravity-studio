@@ -15,6 +15,9 @@ import { useUsageStore } from '../src/stores/useUsageStore.ts';
 import { useModelStore } from '../src/stores/useModelStore.ts';
 import { useAccountStore, isSameAccountRecord } from '../src/stores/useAccountStore.ts';
 import { useEgressRegionStore } from '../src/stores/useEgressRegionStore.ts';
+import { useNetworkStatusStore } from '../src/stores/useNetworkStatusStore.ts';
+import { isDirectBypassedByProxy, resolveDiagnosisConclusion } from '../src/domain/network/diagnosisPresentation.ts';
+import { ZH_DICT, EN_DICT } from '../src/i18n/index.ts';
 import { useOverviewStore } from '../src/stores/useOverviewStore.ts';
 import { useInFlightSessionStore } from '../src/stores/useInFlightSessionStore.ts';
 import { useHostCdpStore, bindHostCdpEvents } from '../src/stores/useHostCdpStore.ts';
@@ -29,7 +32,7 @@ import { OutboundProxyStatusBar } from '../src/screens/Settings/components/Outbo
 const renderHook = createHookRenderer();
 const originalApi = { ...StudioApi };
 const originalService = { ...StudioService };
-const stores = [useConfigStore, useUsageStore, useModelStore, useAccountStore, useOverviewStore, useInFlightSessionStore, useHostCdpStore, useEgressRegionStore, useUpstreamHealthStore];
+const stores = [useConfigStore, useUsageStore, useModelStore, useAccountStore, useOverviewStore, useInFlightSessionStore, useHostCdpStore, useEgressRegionStore, useNetworkStatusStore, useUpstreamHealthStore];
 const initialStates = stores.map((store) => store.getState());
 afterEach(() => {
   Object.assign(StudioApi, originalApi);
@@ -1523,4 +1526,99 @@ test('global egress probes again after completion and clears a stale country whe
   assert.equal(calls, 2);
   assert.equal(probe().globalEgress, null);
   assert.equal(probe().isDetectingGlobal, false);
+});
+
+test('network status store honors probe cooldown, auto-diagnoses when unavailable, and clears stale diagnosis on recovery', async () => {
+  const net = useNetworkStatusStore.getState;
+  let probeCalls = 0;
+  let diagCalls = 0;
+
+  StudioApi.getAntigravityRegions = async () => ({ countries: ['United States'], checked_at: 100 });
+  StudioApi.explainNetworkDiagnosis = async () => '';
+  StudioApi.diagnoseNetwork = async () => {
+    diagCalls++;
+    return {
+      status: 'fail',
+      issue: 'no_outbound',
+      checks: [{ id: 'direct_tls', status: 'fail', latency_ms: 120, detail: 'timeout' }],
+      checked_at: 1000,
+    };
+  };
+  StudioApi.probeCurrentNetwork = async () => {
+    probeCalls++;
+    return {
+      status: 'unavailable',
+      antigravity_status: 'unreachable',
+      antigravity_latency_ms: 0,
+      antigravity_error: 'timeout',
+      region_status: 'unknown',
+      outbound_endpoint: 'http://127.0.0.1:7890',
+      proxy_mode: 'auto',
+      gateway_ok: true,
+      checked_at: 900,
+    };
+  };
+
+  await net().probeCurrentNetwork({ autoDiagnoseOnFailure: true });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(probeCalls, 1);
+  assert.equal(diagCalls, 1);
+  assert.equal(net().diagnosis?.issue, 'no_outbound');
+
+  // 冷却期内非强制触发不重复探测
+  await net().probeCurrentNetwork({ autoDiagnoseOnFailure: true });
+  assert.equal(probeCalls, 1);
+
+  // 强制重测恢复可用后，应自动清除早于本次检测的旧失败诊断
+  StudioApi.probeCurrentNetwork = async () => {
+    probeCalls++;
+    return {
+      status: 'available',
+      antigravity_status: 'reachable',
+      antigravity_latency_ms: 132,
+      egress: { region_code: 'US', country_name: 'United States', checked_at: 2000 },
+      region_status: 'listed',
+      outbound_endpoint: 'http://127.0.0.1:7890',
+      proxy_mode: 'auto',
+      gateway_ok: true,
+      checked_at: 2000,
+    };
+  };
+  await net().probeCurrentNetwork({ force: true, autoDiagnoseOnFailure: true });
+  assert.equal(probeCalls, 2);
+  assert.equal(net().current?.status, 'available');
+  assert.equal(net().diagnosis, null);
+});
+
+test('every network diagnosis issue resolves non-empty localized copy and marks direct TLS bypassed when proxy succeeds', () => {
+  const issues = [
+    ['', 'ok'],
+    ['system_dns_intercepted', 'fail'],
+    ['dns_misconfigured', 'fail'],
+    ['proxy_ready', 'ok'],
+    ['proxy_rate_limited', 'warn'],
+    ['proxy_unreachable', 'fail'],
+    ['needs_proxy', 'warn'],
+    ['no_outbound', 'fail'],
+    ['gateway_down', 'fail'],
+  ];
+  for (const [issue, status] of issues) {
+    for (const dict of [ZH_DICT, EN_DICT]) {
+      const view = resolveDiagnosisConclusion({ issue, status, checks: [], checked_at: 1 }, dict);
+      assert.ok(view.title.trim().length > 0, `empty title for ${issue}`);
+      assert.ok(view.advice.trim().length > 0, `empty advice for ${issue}`);
+    }
+  }
+  const proxyOkDiag = {
+    issue: 'proxy_ready',
+    status: 'ok',
+    checks: [
+      { id: 'direct_tls', status: 'fail', latency_ms: 4000, detail: 'timeout' },
+      { id: 'proxy_outbound', status: 'ok', latency_ms: 140 },
+    ],
+    checked_at: 1,
+  };
+  assert.equal(isDirectBypassedByProxy(proxyOkDiag, proxyOkDiag.checks[0]), true);
+  assert.equal(isDirectBypassedByProxy(proxyOkDiag, proxyOkDiag.checks[1]), false);
 });

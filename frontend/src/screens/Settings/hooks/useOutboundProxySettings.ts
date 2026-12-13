@@ -5,7 +5,7 @@ import { useTranslation } from "../../../i18n";
 import { readErrorMessage } from "../../../utils/errorMessage";
 import { StudioApi } from "../../../ipc/bindings";
 import { useConfigStore } from "../../../stores/useConfigStore";
-import { useEgressRegionStore } from "../../../stores/useEgressRegionStore";
+import { useNetworkStatusStore } from "../../../stores/useNetworkStatusStore";
 import { notify } from "../../../stores/useNotificationStore";
 import { configSaveErrorMessage, runConfigSave } from "../../../utils/configSave";
 import type { AppConfig, OutboundProxyInspection, OutboundProxyTestResult } from "../../../types/ipc";
@@ -104,7 +104,7 @@ export function useOutboundProxySettings({
       () => {
         notify.success(s.settingsOutboundProxySaved);
         onRefresh();
-        void useEgressRegionStore.getState().detectGlobalEgress();
+        void useNetworkStatusStore.getState().probeCurrentNetwork({ force: true, autoDiagnoseOnFailure: true });
       },
       (error) => {
         // 触发 savedConfig 同步，恢复卡片中已乐观修改的代理草稿。

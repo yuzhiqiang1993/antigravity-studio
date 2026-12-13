@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { Loader2, ScanLine } from 'lucide-react';
-import { useTranslation, type I18nDictionary } from '../../../i18n';
-import { isNodeCheckRunning, useNodeCheckStore } from '../../../stores/useNodeCheckStore';
-import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
-import { StudioButton } from '../../../components/ui/StudioButton';
-import { StudioInlineAlert } from '../../../components/ui/StudioInlineAlert';
+import { useTranslation, type I18nDictionary } from '../../i18n';
+import { isNodeCheckRunning, useNodeCheckStore } from '../../stores/useNodeCheckStore';
+import { StudioDialogScaffold } from '../ui/StudioDialogScaffold';
+import { StudioButton } from '../ui/StudioButton';
+import { StudioInlineAlert } from '../ui/StudioInlineAlert';
 import { NodeCheckResults } from './NodeCheckResults';
 import { NodeCheckSetup, type NodeCheckMode } from './NodeCheckSetup';
 
-function stageLabel(stage: string, s: I18nDictionary) {
+export function nodeCheckStageLabel(stage: string, s: I18nDictionary) {
   const labels: Record<string, string> = {
     idle: s.nodeCheckStageIdle, preparing: s.nodeCheckStagePreparing,
     screening: s.nodeCheckStageScreening, deep: s.nodeCheckStageDeep,
@@ -44,7 +44,7 @@ export function NodeCheckDialog({ onDismiss }: { onDismiss: () => void }) {
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const running = isNodeCheckRunning(snapshot.stage);
-  const stageTitle = stageLabel(snapshot.stage, s);
+  const stageTitle = nodeCheckStageLabel(snapshot.stage, s);
   const [editing, setEditing] = useState(snapshot.stage === 'idle');
   const progress = Math.min(100, Math.round(snapshot.completed / Math.max(snapshot.total, 1) * 100));
   const perform = async (action: () => Promise<void>) => {
