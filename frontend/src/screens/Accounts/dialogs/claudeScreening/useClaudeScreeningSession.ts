@@ -17,6 +17,15 @@ export function useClaudeScreeningSession(initialSelectedAccountId?: string | nu
 
   useEffect(() => {
     let active = true;
+    let eventVersion = 0;
+    let taskObserved = false;
+    const unbind = StudioEvents.onClaudeScreeningProgress((update) => {
+      if (!active || !update) return;
+      eventVersion++;
+      if (update.is_running || update.finished_count > 0) taskObserved = true;
+      setProgress(update);
+    });
+
     async function prepare() {
       const available = await StudioApi.getAvailableClaudeModels() || [];
       if (!active) return;
@@ -24,29 +33,32 @@ export function useClaudeScreeningSession(initialSelectedAccountId?: string | nu
       setModels(available);
       setSelectedModelIds(ids);
 
+      if (eventVersion > 0) return;
       const current = await StudioApi.getClaudeScreeningProgress();
-      if (!active) return;
+      if (!active || eventVersion > 0) return;
       if (current && (current.is_running || current.total_count > 0)) {
         setProgress(current);
         return;
       }
       const prepared = await StudioApi.prepareClaudeScreening(1, ids.size);
-      if (!active || !prepared) return;
-      setProgress(prepared);
-      if (initialSelectedAccountId) {
-        await StudioApi.setAllClaudeScreeningSelected(false);
-        await StudioApi.toggleClaudeScreeningAccount(initialSelectedAccountId, true);
-        const reloaded = await StudioApi.getClaudeScreeningProgress();
-        if (active && reloaded) setProgress(reloaded);
-      }
+      if (!active || !prepared || taskObserved) return;
+      // 准备本身会推送选择快照；已有真实运行进度时不能重新选择账号。
+      if (eventVersion === 0) setProgress(prepared);
+      if (!initialSelectedAccountId || prepared.is_running || prepared.finished_count > 0) return;
+      await StudioApi.setAllClaudeScreeningSelected(false);
+      if (!active || taskObserved) return;
+      await StudioApi.toggleClaudeScreeningAccount(initialSelectedAccountId, true);
+      if (!active || taskObserved) return;
+      const beforeReload = eventVersion;
+      const reloaded = await StudioApi.getClaudeScreeningProgress();
+      if (active && reloaded && eventVersion === beforeReload) setProgress(reloaded);
     }
     void prepare().catch((err: unknown) => console.error('Failed to prepare Claude screening:', err));
-    return () => { active = false; };
+    return () => {
+      active = false;
+      unbind();
+    };
   }, [initialSelectedAccountId]);
-
-  useEffect(() => StudioEvents.onClaudeScreeningProgress((update) => {
-    if (update) setProgress(update);
-  }), []);
 
   function toggleModel(id: string) {
     if (!progress.is_running) setSelectedModelIds((previous) => toggleScreeningModel(previous, id));

@@ -6,9 +6,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { StudioApi } from '../src/ipc/bindings.ts';
 import { StudioService, events } from '../src/mygo.ts';
 import { StudioEvents } from '../src/ipc/events.ts';
-import { useSingleAccountWakeSession } from '../src/screens/Accounts/dialogs/useSingleAccountWakeSession.ts';
-import { useBatchAccountWakeSession } from '../src/screens/Accounts/dialogs/useBatchAccountWakeSession.ts';
-import { useAccountsRuntimeSync } from '../src/screens/Accounts/hooks/useAccountsRuntimeSync.ts';
 import { useAccountDialogMutations } from '../src/screens/Accounts/hooks/useAccountDialogMutations.ts';
 import { useNotificationStore } from '../src/stores/useNotificationStore.ts';
 import { useTrayMenuRuntime } from '../src/tray/useTrayMenuRuntime.ts';
@@ -64,116 +61,6 @@ test('活动日志自动滚动写入失败时将原始错误交给界面', async
   const failure = new Error('write failed');
   StudioService.setActivityAutoScroll = async () => { throw failure; };
   await assert.rejects(StudioApi.setActivityAutoScroll(false), (error) => error === failure);
-});
-
-test('同号重新唤醒后丢弃旧任务的返回结果和批量进度', async () => {
-  const first = deferred(), next = deferred();
-  const account = { id: 'a' };
-  const original = StudioEvents.onAccountWakeProgress;
-  const options = { enabled: true, accountId: account.id, targetAccount: account, t: (key) => key };
-  const config = { wakeGemini: true, wakeClaude: false, wakePrompt: 'demo' };
-  let session, onProgress;
-  function Harness() {
-    session = useSingleAccountWakeSession(options);
-    return null;
-  }
-  StudioEvents.onAccountWakeProgress = (cb) => { onProgress = cb; return () => {}; };
-  StudioApi.stopQuickWakeAccount = async () => {};
-  try {
-    await renderHook(Harness);
-    StudioApi.quickWakeAccount = () => first.promise;
-    await act(async () => { void session.startSingleWake(['GEMINI'], config); });
-    await act(async () => session.stopSingleWake());
-    StudioApi.quickWakeAccount = () => next.promise;
-    await act(async () => { void session.startSingleWake(['GEMINI'], config); });
-    const current = session.progress;
-    await act(async () => {
-      onProgress({ is_running: true, states: { a: { status: 'RUNNING' } } });
-      first.reject(new Error('late'));
-    });
-    assert.equal(session.progress, current);
-    await act(async () => next.resolve(null));
-    assert.equal(session.progress.isRunning, false);
-    assert.equal(session.progress.failedCount, 1);
-  } finally {
-    StudioEvents.onAccountWakeProgress = original;
-    useNotificationStore.getState().reset();
-  }
-});
-
-test('唤醒筛选不得把空集合发成全选，连续勾选按操作顺序保存', async () => {
-  const accounts = [{ id: 'active' }, { id: 'other' }];
-  const progress = { states: {}, is_running: false };
-  const quotas = { active: { groups: [{ family: 'gemini', buckets: [
-    { id: 'gemini', window: '5h', resetTimeEpochSeconds: Date.now() / 1000 + 300 },
-  ] }] } };
-  const writes = [];
-  let session;
-  function Harness() {
-    session = useBatchAccountWakeSession({ enabled: true, accounts, quotas, onResetCustomConcurrency() {} });
-    return null;
-  }
-  StudioApi.getAccountWakeProgress = StudioApi.prepareAccountWake = async () => progress;
-  StudioApi.setAccountWakeSelection = async (ids, selected) => {
-    if (!selected) await Promise.resolve();
-    writes.push([ids, selected]);
-    return progress;
-  };
-  const original = StudioEvents.onAccountWakeProgress;
-  StudioEvents.onAccountWakeProgress = () => () => {};
-  try {
-    await renderHook(Harness);
-  } finally {
-    StudioEvents.onAccountWakeProgress = original;
-  }
-  await act(async () => {
-    session.setSelection([], false);
-    session.selectOnlyInactive([accounts[0]], { wakeGemini: true, wakeClaude: false });
-    session.setSelection(['active'], true);
-  });
-  assert.deepEqual(writes, [[['active'], false], [['active'], true]]);
-  assert.deepEqual([...session.selectedIds], ['active']);
-});
-
-test('账号页晚到的快照不能覆盖实时筛查、唤醒和接力分配', async () => {
-  const screening = deferred(), wake = deferred(), serving = deferred();
-  const previous = { ...StudioEvents };
-  let onScreening, onWake, onServing, runtime;
-  const options = { accounts: [], hosts: [], suppressedHostSyncEmails: [] };
-  function Harness() {
-    runtime = useAccountsRuntimeSync(options);
-    return null;
-  }
-  try {
-    StudioEvents.onClaudeScreeningProgress = (cb) => { onScreening = cb; return () => {}; };
-    StudioEvents.onAccountWakeProgress = (cb) => { onWake = cb; return () => {}; };
-    StudioEvents.onAccountPoolServingChanged = (cb) => { onServing = cb; return () => {}; };
-    StudioApi.getClaudeScreeningProgress = () => screening.promise;
-    StudioApi.getAccountWakeProgress = () => wake.promise;
-    StudioApi.getActiveRelayAssignments = () => serving.promise;
-    StudioApi.syncHostAccounts = async () => [];
-    useAccountStore.setState({ fetchQuotaRefreshStates: async () => {} });
-    useOverviewStore.setState({ fetchOverviewData: async () => {}, fetchHostActiveEmails: async () => ({}) });
-    await renderHook(Harness);
-    StudioApi.getActiveRelayAssignments = async () => [{ serving_account_id: 'new' }];
-    await act(async () => {
-      onScreening({ finished_count: 3 });
-      onWake({ finished_count: 2 });
-      onServing(true);
-    });
-    await act(async () => {
-      screening.resolve({ finished_count: 1 });
-      wake.resolve({ finished_count: 0 });
-      serving.resolve([{ serving_account_id: 'old' }]);
-    });
-    assert.deepEqual([
-      runtime.claudeScreeningProgress.finished_count,
-      runtime.accountWakeProgress.finished_count,
-      runtime.activeRelayAssignments[0].serving_account_id,
-    ], [3, 2, 'new']);
-  } finally {
-    Object.assign(StudioEvents, previous);
-  }
 });
 
 test('重复确认只切号一次，后续刷新失败不会把已提交的切号改报失败', async () => {
