@@ -5,8 +5,8 @@ import { StudioApi } from '../ipc/bindings';
 import { isAccountNeedsReauth } from '../domain/quota/accountAnomaly';
 import { formatErrorMessage } from '../utils/errorMessage';
 import {
+  batchRefreshIndicators,
   computeRefreshingIds,
-  releaseBatchBaselineEntry,
   type AccountState,
   type AccountStoreRuntime,
 } from './accountStoreState';
@@ -42,27 +42,22 @@ function trackAccountRefresh(
   request: () => Promise<QuotaRefreshResult | null>,
   set: Parameters<ActionSlice<AccountState, 'refreshQuotas'>>[0],
   get: Parameters<ActionSlice<AccountState, 'refreshQuotas'>>[1],
-  trackVisual = true,
 ): Promise<QuotaRefreshResult> {
   const existing = tasks.get(id);
   if (existing) return existing;
   const startEpoch = runtime.epoch;
   const isBatch = tasks === runtime.batchTasks;
   const failedVersionAtStart = get().quotaRefreshFailures[id];
-  const syncVisualIds = (removeBatchEntry: boolean) => {
-    if (runtime.epoch !== startEpoch) return;
+  const syncSingleIds = () => {
+    if (isBatch || runtime.epoch !== startEpoch) return;
     set((state) => {
-      const nextBaseline = removeBatchEntry
-        ? releaseBatchBaselineEntry(state._batchBaselineAttemptAt, id) ?? state._batchBaselineAttemptAt
-        : state._batchBaselineAttemptAt;
       const singleRefreshingAccountIds = new Set(runtime.singleTasks.keys());
       return {
-        ...(removeBatchEntry ? { _batchBaselineAttemptAt: nextBaseline } : null),
         singleRefreshingAccountIds,
         refreshingAccountIds: computeRefreshingIds(
           singleRefreshingAccountIds,
           state.checkingAvailabilityAccountIds,
-          nextBaseline,
+          state._batchBaselineAttemptAt,
         ),
       };
     });
@@ -97,31 +92,10 @@ function trackAccountRefresh(
   }).finally(() => {
     if (runtime.epoch !== startEpoch) return;
     tasks.delete(id);
-    syncVisualIds(isBatch);
+    syncSingleIds();
   });
   tasks.set(id, task);
-  if (isBatch) {
-    if (trackVisual) {
-      set((state) => {
-        const nextBaseline = {
-          ...state._batchBaselineAttemptAt,
-          [id]: state.quotaRefreshStates[id]?.lastAttemptAt ?? 0,
-        };
-        const singleRefreshingAccountIds = new Set(runtime.singleTasks.keys());
-        return {
-          _batchBaselineAttemptAt: nextBaseline,
-          singleRefreshingAccountIds,
-          refreshingAccountIds: computeRefreshingIds(
-            singleRefreshingAccountIds,
-            state.checkingAvailabilityAccountIds,
-            nextBaseline,
-          ),
-        };
-      });
-    }
-  } else {
-    syncVisualIds(false);
-  }
+  syncSingleIds();
   return task;
 }
 
@@ -203,11 +177,16 @@ export const createQuotaRefreshActions = (
         () => batch.then((results) => results[id]),
         set,
         get,
-        !skipVisualIds.has(id),
       ),
     );
     runtime.refreshAllProbe = checkAvailability === true;
     runtime.refreshAllTask = Promise.allSettled(tasks).then(async (settled) => {
+      // 逐号推送仍会提前释放各自的标记；同一次批量 RPC 收尾只更新一次集合。
+      if (runtime.epoch === startEpoch) {
+        set((state) => Object.keys(state._batchBaselineAttemptAt).length
+          ? batchRefreshIndicators(state, {})
+          : state);
+      }
       // Preserve a batch transport rejection rather than reporting an empty success.
       const results = { ...await batch };
       settled.forEach((result, index) => {
@@ -225,7 +204,12 @@ export const createQuotaRefreshActions = (
       runtime.refreshAllProbe = false;
       set({ isRefreshingAll: false });
     });
-    set({ isRefreshingAll: true });
+    set((state) => {
+      const baseline = Object.fromEntries(ids
+        .filter((id) => !skipVisualIds.has(id))
+        .map((id) => [id, state.quotaRefreshStates[id]?.lastAttemptAt ?? 0]));
+      return { isRefreshingAll: true, ...batchRefreshIndicators(state, baseline) };
+    });
     return runtime.refreshAllTask;
   },
 

@@ -77,14 +77,15 @@ export function computeRefreshingIds(
   return new Set([...singleKeys, ...checkingKeys, ...Object.keys(batchBaselineAttemptAt)]);
 }
 
-export function releaseBatchBaselineEntry(
-  baselineMap: Record<string, number>,
-  accountId: string,
-): Record<string, number> | null {
-  if (!(accountId in baselineMap)) return null;
-  const next = { ...baselineMap };
-  delete next[accountId];
-  return next;
+export function batchRefreshIndicators(state: AccountState, baseline: Record<string, number>) {
+  return {
+    _batchBaselineAttemptAt: baseline,
+    refreshingAccountIds: computeRefreshingIds(
+      state.singleRefreshingAccountIds,
+      state.checkingAvailabilityAccountIds,
+      baseline,
+    ),
+  };
 }
 
 export function initialRefreshIndicators() {

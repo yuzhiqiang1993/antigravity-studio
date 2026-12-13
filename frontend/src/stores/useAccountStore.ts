@@ -5,10 +5,9 @@ import type { ActionSlice } from './actionSlice';
 import { isSameAccountRecord, reconcileAccountsList } from './accountRecordEquality';
 import { createQuotaRefreshActions } from './accountQuotaRefresh';
 import {
-  computeRefreshingIds,
+  batchRefreshIndicators,
   createAccountStoreRuntime,
   initialRefreshIndicators,
-  releaseBatchBaselineEntry,
   resetAccountStoreRuntime,
   type AccountState,
   type AccountStoreRuntime,
@@ -122,16 +121,10 @@ function mergeQuotaSnapshots(
 }
 
 function releaseBatchIndicator(state: AccountState, accountId: string) {
-  const baseline = releaseBatchBaselineEntry(state._batchBaselineAttemptAt, accountId);
-  if (!baseline) return null;
-  return {
-    _batchBaselineAttemptAt: baseline,
-    refreshingAccountIds: computeRefreshingIds(
-      state.singleRefreshingAccountIds,
-      state.checkingAvailabilityAccountIds,
-      baseline,
-    ),
-  };
+  if (!(accountId in state._batchBaselineAttemptAt)) return null;
+  const baseline = { ...state._batchBaselineAttemptAt };
+  delete baseline[accountId];
+  return batchRefreshIndicators(state, baseline);
 }
 
 const createQuotaSnapshotActions = (

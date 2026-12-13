@@ -850,6 +850,36 @@ test('a newer Composer HUD snapshot wins against an older save confirmation or r
   }
 });
 
+test('批量刷新一次发布全部标记，单号完成事件和独立复查仍分别生效', async () => {
+  const batch = deferred(), single = deferred();
+  const accounts = ['a', 'b', 'c'].map((id) => ({ id, status: 'ACTIVE' }));
+  useAccountStore.setState({ accounts });
+  StudioApi.refreshQuotas = () => batch.promise;
+  StudioApi.refreshAccountQuota = () => single.promise;
+  StudioApi.getAccounts = async () => accounts;
+  StudioApi.getQuotas = async () => ({});
+  const changes = [];
+  const unsubscribe = useAccountStore.subscribe((state, prev) => {
+    if (state.refreshingAccountIds !== prev.refreshingAccountIds) changes.push([...state.refreshingAccountIds]);
+  });
+  try {
+    const store = useAccountStore.getState();
+    const all = store.refreshQuotas();
+    assert.deepEqual(changes, [['a', 'b', 'c']]);
+    store.applyQuotaRefreshState({ accountId: 'a', isRefreshing: false, lastAttemptAt: 1 });
+    assert.deepEqual(changes.at(-1), ['b', 'c']);
+    const recheck = store.refreshAccountQuota('b', true);
+    batch.resolve(Object.fromEntries(accounts.map(({ id }) => [id, { accountId: id, success: true }])));
+    await all;
+    assert.deepEqual([...useAccountStore.getState().refreshingAccountIds], ['b']);
+    single.resolve({ accountId: 'b', success: true });
+    await recheck;
+    assert.equal(useAccountStore.getState().refreshingAccountIds.size, 0);
+  } finally {
+    unsubscribe();
+  }
+});
+
 test('useAccountStore refreshQuotas skips visual spin and failure marks for accounts needing reauth', async () => {
   const initialAccountState = initialStates[stores.indexOf(useAccountStore)];
   const origRefreshQuotas = StudioApi.refreshQuotas;
