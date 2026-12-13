@@ -112,7 +112,7 @@ func TestClaudeScreeningCancellationDoesNotCommitStatus(t *testing.T) {
 				account.Tokens.AccessToken = ""
 			}
 			s.PrepareScreening([]model.AccountInfo{account}, 1, 1)
-			s.screenOneWithBreaker(ctx, account, []ClaudeModelOption{{DisplayName: "Claude", CandidateIDs: []string{"claude"}}}, 1, 1, nil, "")
+			s.screenOneWithBreaker(ctx, s.runID, account, []ClaudeModelOption{{DisplayName: "Claude", CandidateIDs: []string{"claude"}}}, 1, 1, nil, "")
 			if !errors.Is(probeErr, context.Canceled) || commits != 0 || s.GetProgress().States[account.ID].Status != ClaudeScreeningPending {
 				t.Fatalf("cancellation error=%v commits=%d state=%+v", probeErr, commits, s.GetProgress().States[account.ID])
 			}
@@ -139,7 +139,7 @@ func TestClaudeScreeningSkipsChangedCredentials(t *testing.T) {
 	})
 	account := model.AccountInfo{ID: "fixture", Tokens: model.OAuthTokens{RefreshToken: "refresh"}}
 	s.PrepareScreening([]model.AccountInfo{account}, 1, 1)
-	s.screenOneWithBreaker(context.Background(), account, []ClaudeModelOption{{DisplayName: "Claude", CandidateIDs: []string{"claude"}}}, 1, 1, nil, "")
+	s.screenOneWithBreaker(context.Background(), s.runID, account, []ClaudeModelOption{{DisplayName: "Claude", CandidateIDs: []string{"claude"}}}, 1, 1, nil, "")
 	state := s.GetProgress().States[account.ID]
 	if commits != 0 || state.Status != ClaudeScreeningFailed || state.AssignedStatus != model.ProviderStatusUntested {
 		t.Fatalf("local credential conflict changed model qualification: %+v", state)
