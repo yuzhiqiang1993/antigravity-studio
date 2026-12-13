@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo } from 'react';
 import {
-  Server, Settings,
+  Server,
+  Settings,
   Trash2,
   Layers,
   Copy,
@@ -15,9 +16,10 @@ import { StatusBadge } from '../../../components/ui/StatusBadge';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { useTranslation } from '../../../i18n';
 import { createCustomCardState, buildCustomMetaInfo, resolveCustomReasoningLevels } from '../lib/stateFactory';
+import { toCatalogModelConfig } from '../lib/configMapper';
 import { normalizedModalities } from '../lib/discoveredCatalogMerge';
-import { protocolShortLabel } from '../../../domain/model/providerUtils';
-import type { ModelCompressionPolicy, ProviderModelBinding } from '../../../domain/model/types';
+import { canOfferFast, protocolShortLabel } from '../../../domain/model/providerUtils';
+import type { ModelCompressionPolicy, ProviderModelBinding, ProviderProtocol } from '../../../domain/model/types';
 
 export type { CustomProviderViewProps };
 
@@ -30,13 +32,20 @@ function supportsToolCallTest({ capabilities }: ProviderModelBinding): boolean {
   return !roles.includes('image_generation') || roles.includes('agent') || roles.includes('chat');
 }
 
-/**
- * 自定义 Provider 模型视图。
- *
- * - 顶部服务商卡：品牌标记 + 名称 + 协议徽标 + 可复制 Base URL；
- * - 右侧工具区：批量测试结果徽标 / 批量测试按钮 / 编辑配置 / 删除服务商；
- * - 内容区：模型卡片网格（以 310px 最小卡宽自适应列数），空态引导「编辑配置」。
- */
+function supportsFastTierTest(providerProtocol: string, model: ProviderModelBinding): boolean {
+  return Boolean(
+    model.show_fast &&
+      (providerProtocol === 'openai_chat_completions' || providerProtocol === 'openai_responses'),
+  );
+}
+
+function canToggleModelFast(providerProtocol: string, model: ProviderModelBinding): boolean {
+  if (model.show_fast) return true;
+  if (providerProtocol !== 'openai_chat_completions' && providerProtocol !== 'openai_responses') {
+    return false;
+  }
+  return canOfferFast(providerProtocol as ProviderProtocol, toCatalogModelConfig(model));
+}
 
 function useProviderUrlCopy(props: CustomProviderViewProps) {
   const { provider } = props;
@@ -54,17 +63,11 @@ function useProviderUrlCopy(props: CustomProviderViewProps) {
   return { s, urlCopied: copiedKey === 'url', baseUrl, handleCopyUrl };
 }
 
-function supportsFastTierTest(providerProtocol: string, model: ProviderModelBinding): boolean {
-  return Boolean(
-    model.show_fast &&
-      (providerProtocol === 'openai_chat_completions' || providerProtocol === 'openai_responses'),
-  );
-}
-
 function useProviderModelCards(props: CustomProviderViewProps) {
   const {
     provider, models, modelTestStatuses, compressionPolicyAssignments, onEditSingleModel,
     onDeleteSingleModel, onTestSingleModel, onOpenTestFailure, onToggleModelEnabled,
+    onToggleModelFast, savingFastBindingIds,
     onEditPolicy, onOpenVisionDetail, onOpenReasoningDetail, onOpenInfoDetail,
     toolTestStatuses, onTestTools, onOpenToolTestFailure,
     fastTestStatuses, onTestFast, onOpenFastTestFailure,
@@ -82,12 +85,13 @@ function useProviderModelCards(props: CustomProviderViewProps) {
     return policies;
   }, [compressionPolicyAssignments]);
 
-  const cards = useMemo(
+  return useMemo(
     () =>
       models.map((model) => {
         const testStatus = modelTestStatuses[model.binding_id] ?? null;
         const toolStatus = toolTestStatuses[model.binding_id] ?? null;
         const fastStatus = fastTestStatuses?.[model.binding_id] ?? null;
+        const fastToggleable = canToggleModelFast(provider.protocol, model);
         return {
           key: model.binding_id,
           testStatus,
@@ -123,6 +127,12 @@ function useProviderModelCards(props: CustomProviderViewProps) {
                   ? () => onOpenTestFailure(model, testStatus)
                   : undefined,
               onToggleEnabled: () => onToggleModelEnabled(model),
+              canToggleFast: fastToggleable,
+              isFastSaving: Boolean(savingFastBindingIds?.has(model.binding_id)),
+              onToggleFast:
+                fastToggleable && onToggleModelFast
+                  ? () => onToggleModelFast(model)
+                  : undefined,
               onEditPolicy: () => onEditPolicy(model.binding_id),
               onOpenVisionDetail: () =>
                 onOpenVisionDetail(
@@ -149,6 +159,8 @@ function useProviderModelCards(props: CustomProviderViewProps) {
       onTestSingleModel,
       onOpenTestFailure,
       onToggleModelEnabled,
+      onToggleModelFast,
+      savingFastBindingIds,
       onEditPolicy,
       onOpenVisionDetail,
       onOpenReasoningDetail,
@@ -163,69 +175,64 @@ function useProviderModelCards(props: CustomProviderViewProps) {
       s,
     ],
   );
-
-  return cards;
 }
 
+/**
+ * 与官方目录工具条对齐的轻量服务商上下文栏：
+ * 去掉额外外层白盒套娃，左放品牌/名称/协议/URL，右放批量测试与配置操作。
+ */
 function ProviderHeader(props: CustomProviderViewProps) {
   const { provider, onEditProvider, onDeleteProvider } = props;
   const { s, urlCopied, baseUrl, handleCopyUrl } = useProviderUrlCopy(props);
 
   return (
-    <div
-      className="flex w-full flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3"
-      style={{
-        backgroundColor: 'var(--md-sys-color-surface)',
-        borderColor: 'var(--md-sys-color-outline-variant)',
-      }}
-    >
-      <div className="flex min-w-0 items-center gap-3">
+    <div className="flex w-full flex-wrap items-center justify-between gap-2 px-0.5 py-0.5">
+      <div className="flex min-w-[220px] flex-1 items-center gap-1.5 overflow-hidden">
         <div
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
           style={{
-            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent)',
+            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary) 11%, transparent)',
             color: 'var(--md-sys-color-primary)',
           }}
         >
-          <Server size={18} />
+          <Server size={16} />
         </div>
 
-        <div className="flex min-w-0 flex-col gap-1">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="truncate text-sm font-bold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
-              {provider.name}
-            </span>
-            <StatusBadge variant="info" label={protocolShortLabel(provider.protocol)} size="sm" showDot={false} />
-          </div>
+        <span className="shrink-0 truncate text-[14.5px] font-bold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
+          {provider.name}
+        </span>
 
-          {baseUrl !== '' && (
-            <button
-              type="button"
-              onClick={handleCopyUrl}
-              title={baseUrl}
-              className="inline-flex w-fit max-w-[420px] cursor-pointer items-center gap-1.5 rounded-md border px-2 py-0.5 transition-colors hover:brightness-[1.03]"
-              style={{
-                backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 60%, transparent)',
-                borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)',
-              }}
+        <span className="shrink-0 whitespace-nowrap">
+          <StatusBadge variant="info" label={protocolShortLabel(provider.protocol)} size="sm" showDot={false} />
+        </span>
+
+        {baseUrl !== '' && (
+          <button
+            type="button"
+            onClick={handleCopyUrl}
+            title={baseUrl}
+            className="inline-flex min-w-0 max-w-[260px] cursor-pointer items-center gap-1.5 rounded-md border px-2 py-0.5 transition-colors hover:brightness-[1.03]"
+            style={{
+              backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 55%, transparent)',
+              borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)',
+            }}
+          >
+            <span
+              className="truncate font-mono text-[11.5px]"
+              style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
             >
-              <span
-                className="truncate font-mono text-[12px]"
-                style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-              >
-                {baseUrl}
-              </span>
-              {urlCopied ? (
-                <Check size={12} className="shrink-0" style={{ color: 'var(--studio-badge-success-dot)' }} />
-              ) : (
-                <Copy size={12} className="shrink-0" style={{ color: 'var(--md-sys-color-on-surface-variant)' }} />
-              )}
-            </button>
-          )}
-        </div>
+              {baseUrl}
+            </span>
+            {urlCopied ? (
+              <Check size={12} className="shrink-0" style={{ color: 'var(--studio-badge-success-dot)' }} />
+            ) : (
+              <Copy size={12} className="shrink-0" style={{ color: 'var(--md-sys-color-on-surface-variant)' }} />
+            )}
+          </button>
+        )}
       </div>
 
-      <div className="flex flex-wrap shrink-0 items-center gap-2">
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
         <ProviderBatchTestControl {...props} />
 
         <span
@@ -256,15 +263,13 @@ function ProviderHeader(props: CustomProviderViewProps) {
 
 export const CustomProviderView: React.FC<CustomProviderViewProps> = (props) => {
   const { models, onEditProvider, className } = props;
-
   const { s } = useTranslation();
   const cards = useProviderModelCards(props);
+
   return (
-    <div className={`flex w-full flex-col gap-4 ${className ?? ''}`}>
-      {/* 服务商信息卡 */}
+    <div className={`flex w-full flex-col gap-3.5 ${className ?? ''}`}>
       <ProviderHeader {...props} />
 
-      {/* 模型列表 */}
       {models.length === 0 ? (
         <div
           className="flex w-full flex-col items-center gap-3 rounded-2xl border px-8 py-12"

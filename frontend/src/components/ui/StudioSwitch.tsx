@@ -11,6 +11,7 @@ export interface StudioSwitchProps {
   size?: 'sm' | 'md';
   label?: React.ReactNode;
   description?: React.ReactNode;
+  ariaLabel?: string;
   className?: string;
 }
 
@@ -23,6 +24,7 @@ export const StudioSwitch: React.FC<StudioSwitchProps> = ({
   size = 'md',
   label,
   description,
+  ariaLabel,
   className,
 }) => {
   const isInteractive = enabled && !disabled;
@@ -42,6 +44,7 @@ export const StudioSwitch: React.FC<StudioSwitchProps> = ({
       type="button"
       role="switch"
       aria-checked={checked}
+      aria-label={ariaLabel}
       disabled={!isInteractive}
       onClick={toggle}
       className={twMerge(
@@ -56,15 +59,21 @@ export const StudioSwitch: React.FC<StudioSwitchProps> = ({
         backgroundColor: checked
           ? 'var(--md-sys-color-primary)'
           : 'var(--md-sys-color-surface-container-highest)',
+        boxShadow: checked
+          ? 'none'
+          : 'inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline) 42%, transparent)',
       }}
     >
       <span
         className={clsx(
-          'pointer-events-none inline-block rounded-full bg-white shadow-sm transition-all duration-200 ease-out',
+          'pointer-events-none inline-block rounded-full shadow-xs transition-all duration-200 ease-out',
           'group-active:scale-x-125',
           isSm ? 'h-3.5 w-3.5' : 'h-4 w-4'
         )}
         style={{
+          backgroundColor: checked
+            ? 'var(--md-sys-color-on-primary)'
+            : 'var(--md-sys-color-outline)',
           transform: checked
             ? isSm
               ? 'translateX(16px)'

@@ -1,3 +1,4 @@
+import React from 'react';
 import {
   CheckCircle2,
   RefreshCw,
@@ -36,26 +37,38 @@ export interface ToolCallTestControlProps {
 
 type ProbeKind = 'tools' | 'fast';
 
-function renderProbeFailure(
-  { modelName, onTest, onOpenFailure, isPrivacyMode }: ToolCallTestControlProps,
-  status: ModelTestStatus,
-  kind: ProbeKind,
-  s: I18nDictionary,
-) {
-  const failed = kind === 'fast' ? s.modelsFastTestFailed : s.modelsToolTestFailed;
-  const details = kind === 'fast' ? s.modelsFastTestFailureDetails : s.modelsToolTestFailureDetails;
-  const retry = kind === 'fast' ? s.modelsRetryFastTestTooltip : s.modelsRetryToolTestTooltip;
-  const primaryAction = onOpenFailure ?? onTest;
-  const error = maskTextEmails(status.error || failed, isPrivacyMode);
-  const tooltip = onOpenFailure ? fillTemplate(s.modelsTestClickForDetails, { error }) : error;
-  const label =
-    status.statusCode && status.statusCode > 0 && (status.statusCode < 200 || status.statusCode >= 300)
-      ? `${status.statusCode} ${failed}`
-      : failed;
+const CHIP_BASE =
+  'inline-flex h-6 shrink-0 items-center gap-0.5 rounded-[7px] border px-1.5 text-[11px] font-semibold leading-none transition-all duration-150 whitespace-nowrap';
 
+function probeLatencyText(latencyMs: ModelTestStatus['latencyMs']): string | undefined {
+  return typeof latencyMs === 'number' && Number.isFinite(latencyMs) && latencyMs >= 0
+    ? formatDuration(latencyMs)
+    : undefined;
+}
+
+function shortFailureLabel(status: ModelTestStatus, kind: 'ping' | ProbeKind, s: I18nDictionary): string {
+  const code = status.statusCode;
+  if (code && code > 0) {
+    if (code < 200 || code >= 300) return String(code);
+    if (kind === 'tools') return s.modelsToolNotTriggeredShort;
+  }
+  return s.providerTestFailed;
+}
+
+function renderSplitFailureChip(params: {
+  label: string;
+  tooltip: string;
+  primaryAria: string;
+  retryAria: string;
+  retryTooltip: string;
+  primaryAction: (() => void) | null;
+  onRetry?: (() => void) | null;
+  hasDialog?: boolean;
+}) {
+  const { label, tooltip, primaryAria, retryAria, retryTooltip, primaryAction, onRetry, hasDialog } = params;
   return (
     <div
-      className="inline-flex h-[26px] max-w-full shrink-0 items-center overflow-hidden rounded-lg border"
+      className="inline-flex h-6 max-w-full shrink-0 items-center overflow-hidden rounded-[7px] border"
       style={{
         backgroundColor: 'var(--studio-badge-error-bg)',
         borderColor: 'var(--studio-badge-error-border)',
@@ -65,32 +78,103 @@ function renderProbeFailure(
       <StudioTooltip text={tooltip} position="above">
         <button
           type="button"
-          onClick={primaryAction}
-          aria-haspopup={onOpenFailure ? 'dialog' : undefined}
-          aria-label={`${failed} · ${modelName} · ${details}`}
-          className="inline-flex h-full min-w-0 cursor-pointer items-center gap-1.5 px-2 text-xs font-medium transition-colors hover:bg-[var(--studio-badge-error-hover-bg)] active:brightness-95"
+          disabled={!primaryAction}
+          onClick={primaryAction ?? undefined}
+          aria-haspopup={hasDialog ? 'dialog' : undefined}
+          aria-label={primaryAria}
+          className={`inline-flex h-full min-w-0 items-center gap-1 px-1.5 text-[11px] font-semibold leading-none transition-colors ${
+            primaryAction ? 'cursor-pointer hover:bg-[var(--studio-badge-error-hover-bg)] active:brightness-95' : 'cursor-default'
+          }`}
         >
-          <AlertCircle size={12.5} className="shrink-0" aria-hidden="true" />
-          <span className="truncate whitespace-nowrap">{label}</span>
+          <AlertCircle size={11.5} className="shrink-0" aria-hidden="true" />
+          <span className="truncate font-mono tabular-nums whitespace-nowrap">{label}</span>
         </button>
       </StudioTooltip>
-      <span
-        aria-hidden="true"
-        className="h-3.5 w-px shrink-0"
-        style={{ backgroundColor: 'var(--studio-badge-error-border)' }}
-      />
-      <StudioTooltip text={retry} position="above">
-        <button
-          type="button"
-          onClick={onTest}
-          aria-label={`${retry} · ${modelName}`}
-          className="inline-flex h-full w-6 shrink-0 cursor-pointer items-center justify-center transition-colors hover:bg-[var(--studio-badge-error-hover-bg)] active:brightness-95"
-        >
-          <RotateCw size={12} aria-hidden="true" />
-        </button>
-      </StudioTooltip>
+      {onRetry && (
+        <>
+          <span
+            aria-hidden="true"
+            className="h-3 w-px shrink-0"
+            style={{ backgroundColor: 'var(--studio-badge-error-border)' }}
+          />
+          <StudioTooltip text={retryTooltip} position="above">
+            <button
+              type="button"
+              onClick={onRetry}
+              aria-label={retryAria}
+              className="inline-flex h-full w-5 shrink-0 cursor-pointer items-center justify-center transition-colors hover:bg-[var(--studio-badge-error-hover-bg)] active:brightness-95"
+            >
+              <RotateCw size={11} aria-hidden="true" />
+            </button>
+          </StudioTooltip>
+        </>
+      )}
     </div>
   );
+}
+
+function renderPendingChip(tooltip: string, ariaLabel: string, shortText: string) {
+  return (
+    <StudioTooltip text={tooltip} position="above">
+      <span
+        role="status"
+        aria-label={ariaLabel}
+        className={`${CHIP_BASE} select-none`}
+        style={{
+          backgroundColor: 'var(--studio-badge-warning-bg)',
+          borderColor: 'var(--studio-badge-warning-border)',
+          color: 'var(--studio-badge-warning-fg)',
+        }}
+      >
+        <RefreshCw size={11} className="animate-spin shrink-0" aria-hidden="true" />
+        <span>{shortText}</span>
+      </span>
+    </StudioTooltip>
+  );
+}
+
+function renderIdleProbeChip(params: {
+  icon: React.ReactNode;
+  shortLabel: string;
+  tooltip: string;
+  ariaLabel: string;
+  onClick: () => void;
+}) {
+  return (
+    <StudioTooltip text={params.tooltip} position="above">
+      <button
+        type="button"
+        onClick={params.onClick}
+        aria-label={params.ariaLabel}
+        className={`${CHIP_BASE} cursor-pointer border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_68%,transparent)] bg-[var(--md-sys-color-surface)] text-[var(--studio-text-secondary)] hover:border-[var(--studio-badge-active-border)] hover:bg-[var(--studio-badge-active-bg)] hover:text-[var(--studio-badge-active-fg)] active:scale-[0.97]`}
+      >
+        {params.icon}
+        <span>{params.shortLabel}</span>
+      </button>
+    </StudioTooltip>
+  );
+}
+
+function renderProbeFailure(
+  { modelName, onTest, onOpenFailure, isPrivacyMode }: ToolCallTestControlProps,
+  status: ModelTestStatus,
+  kind: ProbeKind,
+  s: I18nDictionary,
+) {
+  const failed = kind === 'fast' ? s.modelsFastTestFailed : s.modelsToolTestFailed;
+  const details = kind === 'fast' ? s.modelsFastTestFailureDetails : s.modelsToolTestFailureDetails;
+  const retry = kind === 'fast' ? s.modelsRetryFastTestTooltip : s.modelsRetryToolTestTooltip;
+  const error = maskTextEmails(status.error || failed, isPrivacyMode);
+  return renderSplitFailureChip({
+    label: shortFailureLabel(status, kind, s),
+    tooltip: onOpenFailure ? fillTemplate(s.modelsTestClickForDetails, { error }) : error,
+    primaryAria: `${failed} · ${modelName} · ${details}`,
+    retryAria: `${retry} · ${modelName}`,
+    retryTooltip: retry,
+    primaryAction: onOpenFailure ?? onTest,
+    onRetry: onTest,
+    hasDialog: Boolean(onOpenFailure),
+  });
 }
 
 function renderProbeAction(props: ToolCallTestControlProps, kind: ProbeKind, s: I18nDictionary) {
@@ -99,46 +183,17 @@ function renderProbeAction(props: ToolCallTestControlProps, kind: ProbeKind, s: 
   if (status?.status === 'ERROR') return renderProbeFailure(props, status, kind, s);
   if (status?.status === 'PENDING') {
     const testing = fast ? s.modelsFastTesting : s.modelsToolTesting;
-    return (
-      <StudioTooltip text={testing} position="above">
-        <span
-          role="status"
-          aria-label={`${testing} · ${modelName}`}
-          className="inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-lg border px-2 text-xs font-medium select-none"
-          style={{
-            backgroundColor: 'var(--studio-badge-warning-bg)',
-            borderColor: 'var(--studio-badge-warning-border)',
-            color: 'var(--studio-badge-warning-fg)',
-          }}
-        >
-          <RefreshCw size={12} className="animate-spin shrink-0" aria-hidden="true" />
-          <span className="whitespace-nowrap">{testing}</span>
-        </span>
-      </StudioTooltip>
-    );
+    return renderPendingChip(testing, `${testing} · ${modelName}`, s.modelsProbeTestingShort);
   }
-
-  const label = fast ? s.modelsTestFast : s.modelsTestTools;
+  const fullLabel = fast ? s.modelsTestFast : s.modelsTestTools;
   const Icon = fast ? Zap : Wrench;
-  return (
-    <StudioTooltip text={fast ? s.modelsTestFastTooltip : label} position="above">
-      <button
-        type="button"
-        onClick={onTest}
-        aria-label={`${label} · ${modelName}`}
-        className="inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_70%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_35%,transparent)] px-2 text-xs font-medium text-[var(--studio-text-secondary)] transition-all duration-150 hover:border-[var(--studio-badge-active-border)] hover:bg-[var(--studio-badge-active-bg)] hover:text-[var(--studio-badge-active-fg)] active:scale-[0.98]"
-      >
-        <Icon size={12} className="shrink-0" aria-hidden="true" />
-        <span className="whitespace-nowrap">{label}</span>
-      </button>
-    </StudioTooltip>
-  );
-}
-
-function probeLatencyText(latencyMs: ModelTestStatus['latencyMs']): string | undefined {
-  return typeof latencyMs === 'number' && Number.isFinite(latencyMs) && latencyMs >= 0
-    ? formatDuration(latencyMs)
-    : undefined;
+  return renderIdleProbeChip({
+    icon: <Icon size={11.5} className="shrink-0" aria-hidden="true" />,
+    shortLabel: fast ? s.modelsFastProbeShort : s.modelsToolProbeShort,
+    tooltip: fast ? s.modelsTestFastTooltip : fullLabel,
+    ariaLabel: `${fullLabel} · ${modelName}`,
+    onClick: onTest,
+  });
 }
 
 export function ToolCallTestControl(props: ToolCallTestControlProps) {
@@ -156,27 +211,37 @@ export function ToolCallTestControl(props: ToolCallTestControlProps) {
         type="button"
         onClick={onTest}
         aria-label={`${s.modelsToolTestPassed} · ${modelName}`}
-        className="group/tool inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2 text-xs font-medium transition-all duration-150 hover:bg-[var(--studio-badge-success-hover-bg)] active:scale-[0.98]"
+        className={`group/tool ${CHIP_BASE} cursor-pointer hover:bg-[var(--studio-badge-success-hover-bg)] active:scale-[0.97]`}
         style={{
           backgroundColor: 'var(--studio-badge-success-bg)',
           borderColor: 'var(--studio-badge-success-border)',
           color: 'var(--studio-badge-success-fg)',
         }}
       >
-        <CheckCircle2 size={12.5} className="shrink-0 group-hover/tool:hidden group-focus-visible/tool:hidden" aria-hidden="true" />
-        <RotateCw size={12.5} className="hidden shrink-0 group-hover/tool:block group-focus-visible/tool:block" aria-hidden="true" />
-        <span role="status" className="whitespace-nowrap">
-          {s.modelsToolTestPassed}
-          {formattedLatency && (
-            <span className="ml-1 font-mono tabular-nums opacity-85">· {formattedLatency}</span>
-          )}
+        <Wrench size={11.5} className="shrink-0 group-hover/tool:hidden group-focus-visible/tool:hidden" aria-hidden="true" />
+        <RotateCw size={11.5} className="hidden shrink-0 group-hover/tool:block group-focus-visible/tool:block" aria-hidden="true" />
+        <span role="status" className="font-mono tabular-nums">
+          {formattedLatency ?? s.modelsToolProbeShort}
         </span>
       </button>
     </StudioTooltip>
   );
 }
 
-function fastTierLabel(status: ModelTestStatus, s: I18nDictionary): string {
+function fastTierShortLabel(status: ModelTestStatus, s: I18nDictionary): string {
+  switch (status.serviceTierStatus) {
+    case 'confirmed':
+      return probeLatencyText(status.latencyMs) ?? s.modelsFastTestConfirmed;
+    case 'default':
+      return 'default';
+    case 'other':
+      return status.responseServiceTier || 'other';
+    default:
+      return s.modelsFastTestUnreported;
+  }
+}
+
+function fastTierFullLabel(status: ModelTestStatus, s: I18nDictionary): string {
   switch (status.serviceTierStatus) {
     case 'confirmed':
       return s.modelsFastTestConfirmed;
@@ -195,19 +260,19 @@ export function FastTierTestControl(props: ToolCallTestControlProps) {
   if (status?.status !== 'SUCCESS') return renderProbeAction(props, 'fast', s);
 
   const confirmed = status.serviceTierStatus === 'confirmed';
-  const label = fastTierLabel(status, s);
+  const fullLabel = fastTierFullLabel(status, s);
+  const shortLabel = fastTierShortLabel(status, s);
   const formattedLatency = probeLatencyText(status.latencyMs);
-  const summary = status.message || label;
   const tooltip = formattedLatency !== undefined
-    ? fillTemplate(s.modelsFastTestClickToRetest, { summary, latency: formattedLatency })
-    : summary;
+    ? fillTemplate(s.modelsFastTestClickToRetest, { summary: fullLabel, latency: formattedLatency })
+    : fullLabel;
   return (
     <StudioTooltip text={tooltip} position="above">
       <button
         type="button"
         onClick={onTest}
-        aria-label={`${label} · ${modelName}`}
-        className="group/fast inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2 text-xs font-medium transition-all duration-150 hover:brightness-[0.97] active:scale-[0.98]"
+        aria-label={`${fullLabel} · ${modelName}`}
+        className={`group/fast ${CHIP_BASE} cursor-pointer hover:brightness-[0.97] active:scale-[0.97]`}
         style={confirmed ? {
           backgroundColor: 'var(--studio-badge-success-bg)',
           borderColor: 'var(--studio-badge-success-border)',
@@ -219,107 +284,27 @@ export function FastTierTestControl(props: ToolCallTestControlProps) {
         }}
       >
         {confirmed ? (
-          <CheckCircle2 size={12.5} className="shrink-0 group-hover/fast:hidden group-focus-visible/fast:hidden" aria-hidden="true" />
+          <Zap size={11.5} className="shrink-0 group-hover/fast:hidden group-focus-visible/fast:hidden" aria-hidden="true" />
         ) : (
-          <AlertTriangle size={12.5} className="shrink-0 group-hover/fast:hidden group-focus-visible/fast:hidden" aria-hidden="true" />
+          <AlertTriangle size={11.5} className="shrink-0 group-hover/fast:hidden group-focus-visible/fast:hidden" aria-hidden="true" />
         )}
-        <RotateCw size={12.5} className="hidden shrink-0 group-hover/fast:block group-focus-visible/fast:block" aria-hidden="true" />
-        <span role="status" className="whitespace-nowrap">
-          {label}
-          {formattedLatency && (
-            <span className="ml-1 font-mono tabular-nums opacity-85">· {formattedLatency}</span>
-          )}
+        <RotateCw size={11.5} className="hidden shrink-0 group-hover/fast:block group-focus-visible/fast:block" aria-hidden="true" />
+        <span role="status" className="max-w-[72px] truncate font-mono tabular-nums">
+          {shortLabel}
         </span>
       </button>
     </StudioTooltip>
   );
 }
 
-function renderFailedConnection(props: ConnectivityCardProps, card: ConnectivityCardState) {
-  const { state } = props;
-  const { s, effectiveTestStatus, isPrivacyMode } = card;
-
-  if (!effectiveTestStatus) return null;
-  const statusCode = effectiveTestStatus.statusCode;
-  const errorLabel =
-    statusCode && statusCode > 0 ? `${statusCode} ${s.providerTestFailed}` : s.modelsTestFailed;
-  const primaryAction = state.onOpenTestFailure ?? state.onTest ?? null;
-  const error = maskTextEmails(effectiveTestStatus.error ?? s.modelsTestFailed, isPrivacyMode);
-  const primaryTooltip = state.onOpenTestFailure ? fillTemplate(s.modelsTestClickForDetails, { error }) : error;
-  const showSplitRetry = Boolean(state.onOpenTestFailure && state.onTest);
-
-  return (
-    <div
-      className="inline-flex h-[26px] shrink-0 items-center overflow-hidden rounded-lg border"
-      style={{
-        backgroundColor: 'var(--studio-badge-error-bg)',
-        borderColor: 'var(--studio-badge-error-border)',
-        color: 'var(--studio-badge-error-fg)',
-      }}
-    >
-      <StudioTooltip text={primaryTooltip} position="above">
-        <button
-          type="button"
-          disabled={!primaryAction}
-          onClick={primaryAction ?? undefined}
-          aria-label={primaryTooltip}
-          className={`inline-flex h-full items-center gap-1.5 px-2 text-xs font-medium transition-colors ${
-            primaryAction
-              ? 'cursor-pointer hover:bg-[var(--studio-badge-error-hover-bg)] active:brightness-95'
-              : 'cursor-default'
-          }`}
-        >
-          <AlertCircle size={12.5} className="shrink-0" />
-          <span className="whitespace-nowrap">{errorLabel}</span>
-        </button>
-      </StudioTooltip>
-
-      {showSplitRetry && (
-        <>
-          <span
-            aria-hidden="true"
-            className="h-3.5 w-px shrink-0"
-            style={{ backgroundColor: 'var(--studio-badge-error-border)' }}
-          />
-          <StudioTooltip text={s.modelsRetrySingleTooltip} position="above">
-            <button
-              type="button"
-              onClick={state.onTest!}
-              aria-label={s.modelsRetrySingleTooltip}
-              className="inline-flex h-full w-6 cursor-pointer items-center justify-center transition-colors hover:bg-[var(--studio-badge-error-hover-bg)] active:brightness-95"
-            >
-              <RotateCw size={12} />
-            </button>
-          </StudioTooltip>
-        </>
-      )}
-    </div>
-  );
-}
-
 export function renderConnectivityControl(props: ConnectivityCardProps, card: ConnectivityCardState) {
   const { state } = props;
-  const { s, effectiveTestStatus, hasConnectivitySlot } = card;
-
+  const { s, effectiveTestStatus, hasConnectivitySlot, isPrivacyMode } = card;
   if (!hasConnectivitySlot) return null;
 
   switch (effectiveTestStatus?.status) {
     case 'PENDING':
-      return (
-        <StudioTooltip text={s.modelsTesting} position="above">
-          <span
-            className="inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-lg border px-2 text-xs font-medium select-none"
-            style={{
-              backgroundColor: 'var(--studio-badge-warning-bg)',
-              borderColor: 'var(--studio-badge-warning-border)',
-              color: 'var(--studio-badge-warning-fg)',
-            }}
-          >
-            <RefreshCw size={12} className="animate-spin shrink-0" />
-            <span className="whitespace-nowrap">{s.modelsTesting}</span>
-          </span>
-        </StudioTooltip>
-      );
+      return renderPendingChip(s.modelsTesting, s.modelsTesting, s.modelsProbeTestingShort);
     case 'SUCCESS': {
       const latencyMs = effectiveTestStatus.latencyMs ?? 0;
       const rawLatency = `${latencyMs}ms`;
@@ -334,10 +319,8 @@ export function renderConnectivityControl(props: ConnectivityCardProps, card: Co
             disabled={!state.onTest}
             onClick={state.onTest ?? undefined}
             aria-label={tooltip}
-            className={`group/test inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-lg border px-2 text-xs font-medium transition-all duration-150 ${
-              state.onTest
-                ? 'cursor-pointer hover:bg-[var(--studio-badge-success-hover-bg)] active:scale-[0.98]'
-                : 'cursor-default'
+            className={`group/test ${CHIP_BASE} ${
+              state.onTest ? 'cursor-pointer hover:bg-[var(--studio-badge-success-hover-bg)] active:scale-[0.97]' : 'cursor-default'
             }`}
             style={{
               backgroundColor: 'var(--studio-badge-success-bg)',
@@ -347,33 +330,118 @@ export function renderConnectivityControl(props: ConnectivityCardProps, card: Co
           >
             {state.onTest ? (
               <>
-                <CheckCircle2 size={12.5} className="shrink-0 group-hover/test:hidden group-focus-visible/test:hidden" />
-                <RotateCw size={12.5} className="hidden shrink-0 group-hover/test:block group-focus-visible/test:block" />
+                <CheckCircle2 size={11.5} className="shrink-0 group-hover/test:hidden group-focus-visible/test:hidden" />
+                <RotateCw size={11.5} className="hidden shrink-0 group-hover/test:block group-focus-visible/test:block" />
               </>
             ) : (
-              <CheckCircle2 size={12.5} className="shrink-0" />
+              <CheckCircle2 size={11.5} className="shrink-0" />
             )}
-            <span className="whitespace-nowrap font-mono tabular-nums">{formattedLatency}</span>
+            <span className="font-mono tabular-nums">{formattedLatency}</span>
           </button>
         </StudioTooltip>
       );
     }
     case 'ERROR': {
-      return renderFailedConnection(props, card);
+      const error = maskTextEmails(effectiveTestStatus.error ?? s.modelsTestFailed, isPrivacyMode);
+      const tooltip = state.onOpenTestFailure ? fillTemplate(s.modelsTestClickForDetails, { error }) : error;
+      return renderSplitFailureChip({
+        label: shortFailureLabel(effectiveTestStatus, 'ping', s),
+        tooltip,
+        primaryAria: tooltip,
+        retryAria: s.modelsRetrySingleTooltip,
+        retryTooltip: s.modelsRetrySingleTooltip,
+        primaryAction: state.onOpenTestFailure ?? state.onTest ?? null,
+        onRetry: state.onOpenTestFailure && state.onTest ? state.onTest : null,
+        hasDialog: Boolean(state.onOpenTestFailure),
+      });
     }
     default:
-      return state.onTest ? (
-        <StudioTooltip text={s.modelsTestConnection} position="above">
-          <button
-            type="button"
-            onClick={state.onTest}
-            aria-label={s.modelsTestConnection}
-            className="inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_70%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_35%,transparent)] px-2 text-xs font-medium text-[var(--studio-text-secondary)] transition-all duration-150 hover:border-[var(--studio-badge-active-border)] hover:bg-[var(--studio-badge-active-bg)] hover:text-[var(--studio-badge-active-fg)] active:scale-[0.98]"
-          >
-            <Activity size={12.5} className="shrink-0" />
-            <span className="whitespace-nowrap">{s.providerTestBtn}</span>
-          </button>
-        </StudioTooltip>
-      ) : null;
+      return state.onTest
+        ? renderIdleProbeChip({
+            icon: <Activity size={11.5} className="shrink-0" aria-hidden="true" />,
+            shortLabel: s.modelsPingProbeShort,
+            tooltip: s.modelsTestConnection,
+            ariaLabel: s.modelsTestConnection,
+            onClick: state.onTest,
+          })
+        : null;
   }
 }
+
+export interface FastModeToggleProps {
+  active: boolean;
+  saving?: boolean;
+  modelName: string;
+  onToggle?: (() => void) | null;
+}
+
+/** BYOK 卡片左下独立 Fast 档位微型拨动开关（与右侧探针动作物理分离）。 */
+export const FastModeToggle: React.FC<FastModeToggleProps> = ({
+  active,
+  saving = false,
+  modelName,
+  onToggle,
+}) => {
+  const { s } = useTranslation();
+  const interactive = Boolean(onToggle) && !saving;
+
+  return (
+    <StudioTooltip text={s.modelsFastHint} position="above">
+      <button
+        type="button"
+        disabled={!interactive}
+        aria-pressed={active}
+        aria-label={`${s.modelsShowFast} · ${modelName}`}
+        onClick={interactive ? () => onToggle!() : undefined}
+        className={`inline-flex h-6 shrink-0 items-center gap-1 rounded-[7px] border px-1.5 text-[11px] font-semibold leading-none transition-all duration-150 whitespace-nowrap ${
+          interactive
+            ? 'cursor-pointer hover:border-[var(--studio-badge-active-border)] active:scale-[0.97]'
+            : 'cursor-default opacity-80'
+        }`}
+        style={active ? {
+          backgroundColor: 'var(--studio-badge-active-bg)',
+          borderColor: 'var(--studio-badge-active-border)',
+          color: 'var(--studio-badge-active-fg)',
+        } : {
+          backgroundColor: 'var(--md-sys-color-surface)',
+          borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 78%, transparent)',
+          color: 'var(--studio-text-secondary)',
+        }}
+      >
+        {saving ? (
+          <RefreshCw size={10.5} className="animate-spin shrink-0" aria-hidden="true" />
+        ) : (
+          <Zap
+            size={11}
+            className="shrink-0"
+            style={{ color: active ? 'var(--studio-badge-active-fg)' : 'var(--studio-text-muted)' }}
+            aria-hidden="true"
+          />
+        )}
+        <span>Fast</span>
+        <span
+          aria-hidden="true"
+          className="relative inline-flex h-[10px] w-[18px] shrink-0 items-center rounded-full transition-colors duration-200 ease-out"
+          style={{
+            backgroundColor: active
+              ? 'var(--md-sys-color-primary)'
+              : 'var(--md-sys-color-surface-container-highest)',
+            boxShadow: active
+              ? 'none'
+              : 'inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline) 45%, transparent)',
+          }}
+        >
+          <span
+            className="inline-block h-[6px] w-[6px] rounded-full transition-transform duration-200 ease-out"
+            style={{
+              backgroundColor: active
+                ? 'var(--md-sys-color-on-primary)'
+                : 'var(--md-sys-color-outline)',
+              transform: active ? 'translateX(10px)' : 'translateX(2px)',
+            }}
+          />
+        </span>
+      </button>
+    </StudioTooltip>
+  );
+};

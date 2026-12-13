@@ -302,7 +302,20 @@ function useCapabilityTest(kind: 'tools' | 'fast', s: I18nDictionary, probes: Pr
         model: label, test: failedLabel, error: status.error || fallbackError,
       })));
     } else if (fast) {
-      const message = maskTestNotice(`${label} · ${status.message || s.modelsFastTestConfirmed}`);
+      const tierSummary = status.serviceTierStatus === 'confirmed'
+        ? s.modelsFastTestConfirmed
+        : status.serviceTierStatus === 'default'
+          ? s.modelsFastTestDefaultEcho
+          : status.serviceTierStatus === 'other' && status.responseServiceTier
+            ? fillTemplate(s.modelsFastTestOtherTier, { tier: status.responseServiceTier })
+            : status.serviceTierStatus === 'unreported'
+              ? s.modelsFastTestUnreported
+              : status.message || s.modelsFastTestConfirmed;
+      const tier = status.responseServiceTier;
+      const detail = tier && !tierSummary.toLowerCase().includes(tier.toLowerCase())
+        ? `${tierSummary} (${tier})`
+        : tierSummary;
+      const message = maskTestNotice(`${label} · ${detail}`);
       if (status.serviceTierStatus === 'confirmed') notify.success(message);
       else notify.warning(message);
     }

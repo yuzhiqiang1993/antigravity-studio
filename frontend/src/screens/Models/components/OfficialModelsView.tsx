@@ -127,7 +127,7 @@ export const OfficialModelsView: React.FC<OfficialModelsViewProps> = (props) => 
 
   const { cards, s } = useOfficialModelCards(props);
   return (
-    <div className={`flex w-full flex-col gap-4 ${className ?? ''}`}>
+    <div className={`flex w-full flex-col gap-3.5 ${className ?? ''}`}>
       {/* 状态条 + 工具栏 */}
       <OfficialCatalogToolbar {...props} groupedModelCount={groupedModels.length} />
 
@@ -135,7 +135,7 @@ export const OfficialModelsView: React.FC<OfficialModelsViewProps> = (props) => 
       {groupedModels.length === 0 && isFetching ? (
         <ModelCardGrid>
           {Array.from({ length: 6 }).map((_, index) => (
-            <SkeletonCard key={index} height={180} />
+            <SkeletonCard key={index} height={172} />
           ))}
         </ModelCardGrid>
       ) : groupedModels.length === 0 ? (
