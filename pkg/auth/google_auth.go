@@ -113,15 +113,14 @@ type OAuthURLResponse struct {
 func (m *OAuthFlowManager) StartOAuthFlow(openBrowser bool) (*OAuthURLResponse, error) {
 	m.mu.Lock()
 
-	// 若已有进行中的 flow，先优雅停止，并清理上一轮未消费的已完成 flow
+	// 原子切换当前授权，旧回调的退出等待放在锁外。
 	m.lastFinishedFlow = nil
-	if m.activeFlow != nil {
-		m.stopActiveFlowUnlocked()
-	}
+	previous := m.detachActiveFlowLocked()
 
 	listeners, port, err := listenOAuthCallback()
 	if err != nil {
 		m.mu.Unlock()
+		previous.shutdownCallback()
 		return nil, fmt.Errorf("无法找到可用的 OAuth 本地回调端口: %w", err)
 	}
 
@@ -165,9 +164,10 @@ func (m *OAuthFlowManager) StartOAuthFlow(openBrowser bool) (*OAuthURLResponse, 
 
 	authURL := fmt.Sprintf("%s?%s", GoogleAuthURL, params.Encode())
 	opener := m.openURL
-	m.mu.Unlock() // 外部 opener 等待期间，取消授权仍能取得锁并取消 flow.ctx。
+	m.mu.Unlock()
+	previous.shutdownCallback()
 
-	if openBrowser {
+	if openBrowser && flow.ctx.Err() == nil {
 		if opener == nil {
 			opener = openBrowserURL
 		}
@@ -240,13 +240,16 @@ func (m *OAuthFlowManager) WaitForOAuthResult(timeout time.Duration) (*model.Acc
 // finishFlow 结束指定流程；若它已被新流程取代则保持不动
 func (m *OAuthFlowManager) finishFlow(flow *activeOAuthFlow) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.activeFlow == flow {
-		m.stopActiveFlowUnlocked()
-		if len(flow.accountChan) > 0 || len(flow.errChan) > 0 {
-			m.lastFinishedFlow = flow
-		}
+	if m.activeFlow != flow {
+		m.mu.Unlock()
+		return
 	}
+	m.detachActiveFlowLocked()
+	if len(flow.accountChan) > 0 || len(flow.errChan) > 0 {
+		m.lastFinishedFlow = flow
+	}
+	m.mu.Unlock()
+	flow.shutdownCallback()
 }
 
 // ExchangeTokenAndFetchProfile 用 code 换取 tokens 并获取用户信息
@@ -362,29 +365,38 @@ func (m *OAuthFlowManager) exchangeTokenAndFetchProfile(flow *activeOAuthFlow, c
 	return account, nil
 }
 
-func (m *OAuthFlowManager) stopActiveFlowUnlocked() {
-	if m.activeFlow != nil {
-		if m.activeFlow.cancel != nil {
-			m.activeFlow.cancel()
-		}
-		if m.activeFlow.server != nil {
-			ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-			defer cancel()
-			_ = m.activeFlow.server.Shutdown(ctx)
-		}
-		for _, ln := range m.activeFlow.listeners {
-			_ = ln.Close()
-		}
-		m.activeFlow = nil
+// 注销时先取消换票，避免旧监听器在下一轮授权开始后继续工作。
+func (m *OAuthFlowManager) detachActiveFlowLocked() *activeOAuthFlow {
+	flow := m.activeFlow
+	m.activeFlow = nil
+	if flow != nil && flow.cancel != nil {
+		flow.cancel()
+	}
+	return flow
+}
+
+func (flow *activeOAuthFlow) shutdownCallback() {
+	if flow == nil {
+		return
+	}
+	if flow.server != nil {
+		const shutdownTimeout = 500 * time.Millisecond
+		ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancel()
+		_ = flow.server.Shutdown(ctx)
+	}
+	for _, ln := range flow.listeners {
+		_ = ln.Close()
 	}
 }
 
 // CancelAuthorization 取消当前进行中的 OAuth 授权流程并关闭回调监听
 func (m *OAuthFlowManager) CancelAuthorization() {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.lastFinishedFlow = nil
-	m.stopActiveFlowUnlocked()
+	flow := m.detachActiveFlowLocked()
+	m.mu.Unlock()
+	flow.shutdownCallback()
 }
 
 // --------------------------------------------------------------------------
