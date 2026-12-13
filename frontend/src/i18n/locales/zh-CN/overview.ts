@@ -13,8 +13,6 @@ export const ZH_OVERVIEW = {
   topologyTickerQueueHint: "$count 条调度等待展示",
   topologyTickerRoute: "调度策略",
   topologyTickerHostAccount: "宿主账号",
-  topologyTickerResponse: "实际响应模型",
-  topologyTickerUpstream: "发给服务商",
   topologyTickerElapsed: "已用",
   topologyTickerDuration: "耗时",
   topologyTickerInput: "输入",

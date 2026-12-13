@@ -13,8 +13,6 @@ export const EN_OVERVIEW = {
   topologyTickerQueueHint: "$count dispatches waiting",
   topologyTickerRoute: "Routing strategy:",
   topologyTickerHostAccount: "Host account",
-  topologyTickerResponse: "Response model",
-  topologyTickerUpstream: "Sent to provider",
   topologyTickerElapsed: "Elapsed",
   topologyTickerDuration: "Duration",
   topologyTickerInput: "In",

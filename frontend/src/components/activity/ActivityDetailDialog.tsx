@@ -208,10 +208,11 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
         log={log}
         purposeMeta={purposeMeta}
         routeMeta={routeMeta}
+        byok={detailVm.byok}
         isDebugMode={isDebugMode}
         isPrivacyMode={isPrivacyMode}
         en={en}
-        label={label}
+        s={s}
       />
 
       <ActivityTokenSection
