@@ -2,7 +2,7 @@ import type {
   AccountWakeItemState as BackendWakeItemState,
   AccountWakeProgress as BackendWakeProgress,
 } from '../../../ipc/bindings.ts';
-import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
+import type { AccountInfo, AccountQuotaSnapshot, QuotaGroup } from '../../../types';
 import { familyQuotaBuckets } from '../../../domain/quota/quotaBuckets.ts';
 import { isClaudeEligibleAccount, normalizedDisplayGroups } from '../../../domain/quota/types.ts';
 
@@ -135,11 +135,10 @@ export function mapBackendWakeProgress(progress: BackendWakeProgress): AccountWa
 }
 
 function hasActiveFamilyFiveHourWindow(
-  snapshot: AccountQuotaSnapshot,
-  family: string,
+  groups: QuotaGroup[],
+  family: 'gemini' | 'claude',
   nowEpochSeconds: number,
 ): boolean {
-  const groups = normalizedDisplayGroups(snapshot);
   return familyQuotaBuckets(groups, family, '5h').some(
     (bucket) => (bucket.resetTimeEpochSeconds ?? 0) > nowEpochSeconds,
   );
@@ -164,12 +163,11 @@ export function collectInactiveWakeAccountIds(
       inactiveIds.push(acc.id);
       continue;
     }
-    const geminiActive = hasActiveFamilyFiveHourWindow(snapshot, 'gemini', now);
-    const claudeActive = hasActiveFamilyFiveHourWindow(snapshot, 'claude', now);
-
+    const groups = normalizedDisplayGroups(snapshot);
     const inactive =
-      (options.wakeGemini && !geminiActive) ||
-      (options.wakeClaude && isClaudeEligibleAccount(acc, snapshot) && !claudeActive);
+      (options.wakeGemini && !hasActiveFamilyFiveHourWindow(groups, 'gemini', now)) ||
+      (options.wakeClaude && isClaudeEligibleAccount(acc, snapshot) &&
+        !hasActiveFamilyFiveHourWindow(groups, 'claude', now));
     if (inactive) inactiveIds.push(acc.id);
   }
 

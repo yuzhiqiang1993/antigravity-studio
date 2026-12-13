@@ -9,8 +9,7 @@ import {
 } from 'lucide-react';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
-import { isClaudeEligibleAccount } from '../../../domain/quota/types';
-import { familyFiveHourCountdown } from './AccountWakeComponents';
+import { wakeWindowStatuses, type FamilyStatusMeta } from './AccountWakeComponents';
 
 /**
  * 唤醒向导 Step 2：模型与参数
@@ -40,11 +39,6 @@ export interface AccountWakeStepConfigureViewProps extends AccountWakeModelConfi
   onConcurrencyChange: (value: number) => void;
 }
 
-interface FamilyStatusMeta {
-  text: string;
-  tone: 'active' | 'inactive' | 'unavailable';
-}
-
 export const AccountWakeStepConfigureView: React.FC<AccountWakeStepConfigureViewProps> = ({
   selectedCount,
   wakeGemini,
@@ -69,29 +63,7 @@ export const AccountWakeStepConfigureView: React.FC<AccountWakeStepConfigureView
   const activeCount = (wakeGemini ? 1 : 0) + (wakeClaude ? 1 : 0);
   const now = Math.floor(Date.now() / 1000);
 
-  // 解析单账号模式下各模型族的实时窗口状态，内聚到选择卡副行，避免与顶栏重复展示
-  const geminiStatus: FamilyStatusMeta = (() => {
-    if (!singleAccount) {
-      return { text: `5H · ${t('accountsWakeTargetAutoDetectBadge')}`, tone: 'inactive' };
-    }
-    const cd = familyFiveHourCountdown(singleSnapshot ?? undefined, 'gemini', now);
-    return cd
-      ? { text: `5H · ${cd}`, tone: 'active' }
-      : { text: `5H · ${t('accountsWakeWindowInactive')}`, tone: 'inactive' };
-  })();
-
-  const claudeStatus: FamilyStatusMeta = (() => {
-    if (!singleAccount) {
-      return { text: `5H · ${t('accountsWakeTargetAutoDetectBadge')}`, tone: 'inactive' };
-    }
-    if (!isClaudeEligibleAccount(singleAccount, singleSnapshot)) {
-      return { text: t('accountsWakeTargetSkippedReason'), tone: 'unavailable' };
-    }
-    const cd = familyFiveHourCountdown(singleSnapshot ?? undefined, 'claude', now);
-    return cd
-      ? { text: `5H · ${cd}`, tone: 'active' }
-      : { text: `5H · ${t('accountsWakeWindowInactive')}`, tone: 'inactive' };
-  })();
+  const { gemini, claude } = wakeWindowStatuses(singleAccount, singleSnapshot, now, t);
 
   return (
     <div className="flex h-full w-full flex-col gap-3.5">
@@ -100,14 +72,14 @@ export const AccountWakeStepConfigureView: React.FC<AccountWakeStepConfigureView
         <FamilyDeckCard
           checked={wakeGemini}
           title={t('accountsWakeTargetGemini')}
-          status={geminiStatus}
+          status={gemini}
           canToggle={!wakeGemini || activeCount > 1}
           onToggle={onToggleWakeGemini}
         />
         <FamilyDeckCard
           checked={wakeClaude}
           title={t('accountsWakeTargetClaude')}
-          status={claudeStatus}
+          status={claude}
           canToggle={!wakeClaude || activeCount > 1}
           onToggle={onToggleWakeClaude}
         />
