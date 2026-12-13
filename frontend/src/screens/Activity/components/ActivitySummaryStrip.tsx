@@ -270,7 +270,10 @@ export const ActivityActiveFilterChips: React.FC<ActivityActiveFilterChipsProps>
             onClear={() => setFilter((prev) => ({ ...prev, onlyAiChat: false }))}
           />
         )}
-        {renderFacet('clients', s.activityFilterClients, (key) => classifyClientSource(key).label)}
+        {renderFacet('clients', s.activityFilterClients, (key) => {
+          const info = classifyClientSource(key);
+          return language === 'en-US' ? info.labelEn : info.label;
+        })}
         {renderFacet('statuses', s.activityFilterStatus, (key) => activityFilterStatusLabel(key, s))}
         {renderFacet('routes', s.activityFilterRoutes, routeLabel)}
         {renderFacet('endpoints', s.activityFilterEndpoints)}

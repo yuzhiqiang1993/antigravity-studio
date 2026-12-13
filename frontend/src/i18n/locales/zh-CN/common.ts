@@ -25,6 +25,7 @@ export const ZH_COMMON = {
   commonClear: "清除",
   commonNotSet: "未设置",
   commonUnknown: "未知",
+  commonAll: "全部",
   activityClearConfirmTitle: "清空调用日志",
   activityEmpty: "暂无请求日志",
   activityEmptyDesc: "客户端发起模型请求后，这里会实时显示调用记录",

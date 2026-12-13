@@ -308,4 +308,6 @@ export const ZH_SETTINGS = {
   nodeCheckProtocolUnsupported: "协议参数暂不支持检测",
   nodeCheckDirectBudget: "直连检测会访问 Google 和 Cloudflare。完整传输检查下载两次 2 MiB 资源，另有基础探测流量。",
   nodeCheckDirectResultHelp: "本次匿名检测的连续请求与完整传输均已通过。",
+  settingsClearIgnoredVersionNotice: "已取消忽略，正在重新检查…",
+  settingsIgnoredVersionBadge: "已忽略 v$version",
 } as const;

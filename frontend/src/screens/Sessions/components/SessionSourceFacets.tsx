@@ -130,7 +130,7 @@ export function SessionSourceFacets({
             }}
             options={visibleSourceTabs.map(({ source, count }) => ({
               value: source ?? 'ALL',
-              label: getSourceDisplayName(source),
+              label: source === null ? t('commonAll') : getSourceDisplayName(source),
               count,
             }))}
           />

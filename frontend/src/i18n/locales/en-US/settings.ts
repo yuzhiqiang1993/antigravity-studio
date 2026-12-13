@@ -308,4 +308,6 @@ export const EN_SETTINGS = {
   nodeCheckProtocolUnsupported: "Protocol options not yet supported",
   nodeCheckDirectBudget: "Direct checks contact Google and Cloudflare. Transfer checks download two 2 MiB resources, plus basic probe traffic.",
   nodeCheckDirectResultHelp: "Repeated requests and complete transfers passed this anonymous check.",
+  settingsClearIgnoredVersionNotice: "Cleared ignored version, rechecking...",
+  settingsIgnoredVersionBadge: "Ignored v$version",
 } as const;

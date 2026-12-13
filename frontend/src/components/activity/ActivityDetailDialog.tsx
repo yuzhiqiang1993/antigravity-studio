@@ -37,11 +37,12 @@ type DialogActionsProps = Pick<ActivityDetailDialogProps, 'payload' | 'onClose' 
   isDebugMode: boolean;
   copiedField: string | null;
   handleCopy: (text: string, field: string) => void;
+  en: boolean;
   s: I18nDictionary;
 };
 
 function DialogActions({
-  log, payload, onClose, onOpenNetworkSettings, isDebugMode, copiedField, handleCopy, s,
+  log, payload, onClose, onOpenNetworkSettings, isDebugMode, copiedField, handleCopy, en, s,
 }: DialogActionsProps) {
   return (
     <>
@@ -62,7 +63,7 @@ function DialogActions({
               size="sm"
               variant="outlined"
               icon={copiedField === 'curl' ? <Check size={14} /> : <Terminal size={14} />}
-              onClick={() => handleCopy(buildCurlCommand(log, payload), 'curl')}
+              onClick={() => handleCopy(buildCurlCommand(log, payload, en), 'curl')}
             >
               {copiedField === 'curl'
                 ? s.commonCopied
@@ -178,6 +179,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
           isDebugMode={isDebugMode}
           copiedField={copiedField}
           handleCopy={handleCopy}
+          en={en}
           s={s}
         />
       }

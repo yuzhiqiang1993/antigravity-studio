@@ -75,7 +75,7 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = (props) => {
 function useAccountEntryDraft(
   { onClose }: AddAccountModalProps
 ) {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
 
   const [mode, setMode] = useState<AddAccountMode>('BROWSER_OAUTH');
   const [isAuthorizing, setIsAuthorizing] = useState(false);
@@ -90,7 +90,10 @@ function useAccountEntryDraft(
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const { entries: parsedEntries, error: tokenInputError } = useMemo(() => parseRefreshTokenInput(tokenInput), [tokenInput]);
+  const { entries: parsedEntries, error: tokenInputError } = useMemo(
+    () => parseRefreshTokenInput(tokenInput, language),
+    [tokenInput, language],
+  );
   const recognizedCount = parsedEntries.length;
 
   const resetAll = () => {
@@ -113,7 +116,7 @@ function useAccountEntryDraft(
     onClose();
   };
   return {
-    setIsAuthorizing, setAuthUrl, triggerUrlCopy: triggerCopy, t, authUrl, manualCallback,
+    setIsAuthorizing, setAuthUrl, triggerUrlCopy: triggerCopy, t, language, authUrl, manualCallback,
     setIsSubmittingCallback, resetAll, recognizedCount, isSubmittingManual, setIsSubmittingManual,
     tokenInput, setTokenInput, parsedEntries, handleClose, isAuthorizing, setMode, mode, urlCopied,
     setManualCallback, isSubmittingCallback, fileInputRef, tokenInputError
@@ -153,7 +156,7 @@ function useAuthorizationFlow(
           })
           .catch((waitErr: unknown) => {
             const msg = typeof waitErr === 'string' ? waitErr : (readErrorMessage(waitErr) || '');
-            if (msg.includes('取消')) return;
+            if (/取消|cancel/i.test(msg)) return;
             setIsAuthorizing(false);
             if (msg) {
               notify.error(t('accountsAddAuthIncomplete', { error: msg }));
@@ -210,7 +213,7 @@ function useAuthorizationFlow(
 
 function useCredentialImport(
   { onSuccess, onClose }: AddAccountModalProps,
-  { recognizedCount, isSubmittingManual, setIsSubmittingManual, tokenInput, resetAll, setTokenInput, t }: ReturnType<typeof useAccountEntryDraft>
+  { recognizedCount, isSubmittingManual, setIsSubmittingManual, tokenInput, resetAll, setTokenInput, t, language }: ReturnType<typeof useAccountEntryDraft>
 ) {
   const handleImportTokens = async () => {
     if (recognizedCount === 0 || isSubmittingManual) return;
@@ -242,7 +245,7 @@ function useCredentialImport(
 
   const handlePickJsonFiles = async (files: File[]) => {
     try {
-      const content = files.length === 1 ? await files[0].text() : await mergeCredentialFiles(files);
+      const content = files.length === 1 ? await files[0].text() : await mergeCredentialFiles(files, language);
       if (content.trim() !== '') {
         setTokenInput(content);
         notify.success(t('accountsImportFilesLoadedNotice', { count: files.length }));

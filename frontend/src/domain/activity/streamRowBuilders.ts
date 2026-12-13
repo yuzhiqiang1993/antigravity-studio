@@ -30,19 +30,21 @@ import {
 import { type ActivityStreamRowItem, type ActivityStreamLabels } from './streamRowTypes';
 import { extractActionTarget } from './streamRowActionTarget';
 import { resolveRowSessionFields, type ActivitySubagentInput } from './streamRowSession';
-import { canonicalAccountPoolStrategy } from '../quota/accountPoolStrategy';
+import { accountPoolStrategyLabel, canonicalAccountPoolStrategy } from '../quota/accountPoolStrategy';
 
 /** 调度策略微标解析 */
 function resolveStrategyLabel(
   routingStrategy?: string | null,
   isRelayed?: boolean | null,
   labels?: ActivityStreamLabels,
+  en = false,
 ): string | null {
   const strategy = canonicalAccountPoolStrategy(routingStrategy);
-  const relay = labels?.relay ?? '故障转移';
-  const sticky = labels?.sticky ?? '粘性会话';
-  const roundRobin = labels?.roundRobin ?? '负载均衡';
-  const resetFirst = labels?.resetFirst ?? '重置优先';
+  const lang = en ? 'en-US' : 'zh-CN';
+  const relay = labels?.relay ?? accountPoolStrategyLabel('FAILOVER_RELAY', undefined, lang);
+  const sticky = labels?.sticky ?? accountPoolStrategyLabel('STICKY_SESSION', undefined, lang);
+  const roundRobin = labels?.roundRobin ?? accountPoolStrategyLabel('ROUND_ROBIN', undefined, lang);
+  const resetFirst = labels?.resetFirst ?? accountPoolStrategyLabel('RESET_FIRST', undefined, lang);
   if (strategy) {
     switch (strategy) {
       case 'FAILOVER_RELAY':
@@ -138,7 +140,7 @@ function resolveLogRoute(
   const routingReason = activityRoutingReason(log, extra);
   const direct = isOfficial && !log.routing_strategy?.trim() && /^Relay disabled\b/i.test(routingReason.trim());
   const strategyLabel = isOfficial
-    ? resolveStrategyLabel(log.routing_strategy, log.is_relayed, labels) ?? (
+    ? resolveStrategyLabel(log.routing_strategy, log.is_relayed, labels, en) ?? (
       direct ? (en ? 'Direct' : '官方直连') :
       !isZero ? (en ? 'Strategy not recorded' : '策略未记录') : null
     )

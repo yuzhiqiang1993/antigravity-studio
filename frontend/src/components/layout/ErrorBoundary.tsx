@@ -43,7 +43,8 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   render() {
     if (this.state.hasError) {
-      const title = this.props.fallbackTitle || '界面渲染异常';
+      const isEn = typeof navigator !== 'undefined' && !navigator.language.toLowerCase().startsWith('zh');
+      const title = this.props.fallbackTitle || (isEn ? 'Render Error' : '界面渲染异常');
       return (
         <div className="flex flex-col items-center justify-center p-8 m-4 rounded-2xl border border-[var(--studio-badge-error-border)] bg-[var(--studio-badge-error-bg)] text-[var(--studio-text-primary)] select-none shadow-sm">
           <div className="flex items-center gap-2.5 text-[var(--studio-text-error)] font-bold text-base mb-2">
@@ -52,7 +53,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           </div>
 
           <p className="text-xs text-[var(--studio-text-secondary)] mb-4 text-center max-w-md">
-            {this.state.error?.message || this.props.labels?.renderErrorDetail || '组件渲染过程中发生未捕获的错误。'}
+            {this.state.error?.message || this.props.labels?.renderErrorDetail || (isEn ? 'An uncaught error occurred while rendering this view.' : '组件渲染过程中发生未捕获的错误。')}
           </p>
 
           {this.state.error?.stack && (
@@ -67,7 +68,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[var(--md-sys-color-primary)] hover:brightness-95 text-[var(--md-sys-color-on-primary)] text-xs font-bold transition-all shadow-xs cursor-pointer active:scale-95"
           >
             <RefreshCw size={13} />
-            <span>{this.props.labels?.retryLoading || '重试加载'}</span>
+            <span>{this.props.labels?.retryLoading || (isEn ? 'Retry' : '重试加载')}</span>
           </button>
         </div>
       );

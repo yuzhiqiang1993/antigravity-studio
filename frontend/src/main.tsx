@@ -24,17 +24,22 @@ function reloadCurrentView() {
   }
 }
 
+const isEnFallback =
+  typeof navigator !== 'undefined' && !navigator.language.toLowerCase().startsWith('zh');
+
 function renderEntryLoadFallback(title: string, error: unknown) {
   const detail = error instanceof Error && error.message
     ? error.message
-    : '前端模块加载失败，请点击下方按钮重新加载。';
+    : isEnFallback
+      ? 'Failed to load frontend module. Click below to reload.'
+      : '前端模块加载失败，请点击下方按钮重新加载。';
   console.error(`[Main] Failed to mount entry (${title}):`, error);
   root.render(
     <div
       className={
         isTrayWindow
-          ? 'flex flex-col items-center justify-center p-4 rounded-2xl border border-[var(--studio-badge-error-border)] bg-[var(--studio-surface-elevated,#ffffff)] text-[var(--studio-text-primary)] select-none shadow-sm'
-          : 'flex min-h-screen w-full items-center justify-center p-8 bg-[var(--studio-bg-canvas,#ffffff)] text-[var(--studio-text-primary)] select-none'
+          ? 'flex flex-col items-center justify-center p-4 rounded-2xl border border-[var(--studio-badge-error-border)] bg-[var(--md-sys-color-surface-container-high)] text-[var(--studio-text-primary)] select-none shadow-sm'
+          : 'flex min-h-screen w-full items-center justify-center p-8 bg-[var(--md-sys-color-background)] text-[var(--studio-text-primary)] select-none'
       }
     >
       <div className="flex flex-col items-center text-center max-w-md gap-3 p-6 rounded-2xl border border-[var(--studio-badge-error-border)] bg-[var(--studio-badge-error-bg)]">
@@ -45,7 +50,7 @@ function renderEntryLoadFallback(title: string, error: unknown) {
           onClick={reloadCurrentView}
           className="px-4 py-1.5 rounded-lg bg-[var(--md-sys-color-primary)] hover:brightness-95 text-[var(--md-sys-color-on-primary)] text-xs font-bold transition-all cursor-pointer active:scale-95"
         >
-          重新加载
+          {isEnFallback ? 'Reload' : '重新加载'}
         </button>
       </div>
     </div>,
@@ -74,16 +79,16 @@ function mountEntry(
 if (isTrayPopover) {
   mountEntry(
     () => import('./tray/TrayPopoverApp').then(({ TrayPopoverApp }) => TrayPopoverApp),
-    '托盘面板渲染异常',
+    isEnFallback ? 'Tray panel failed to render' : '托盘面板渲染异常',
   );
 } else if (isTrayContextMenu) {
   mountEntry(
     () => import('./tray/TrayContextMenuApp').then(({ TrayContextMenuApp }) => TrayContextMenuApp),
-    '托盘菜单渲染异常',
+    isEnFallback ? 'Tray menu failed to render' : '托盘菜单渲染异常',
   );
 } else {
   mountEntry(
     () => import('./App').then(({ default: App }) => App),
-    '应用渲染异常',
+    isEnFallback ? 'Application failed to render' : '应用渲染异常',
   );
 }

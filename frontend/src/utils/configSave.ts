@@ -14,10 +14,10 @@ export async function runConfigSave(
   return true;
 }
 
-export function configSaveErrorMessage(error: unknown): string {
+export function configSaveErrorMessage(error: unknown, fallback = '未知错误'): string {
   if (typeof error === 'string' && error) return error;
   if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string' && error.message) {
     return error.message;
   }
-  return '未知错误';
+  return fallback;
 }

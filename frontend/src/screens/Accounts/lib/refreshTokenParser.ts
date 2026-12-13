@@ -49,17 +49,39 @@ function extractEntryFromObject(input: unknown): RefreshTokenEntry | null {
   };
 }
 
-function parseCredentialRecord(input: unknown): RefreshTokenEntry | null {
+type ParserLanguage = 'zh-CN' | 'en-US';
+
+function parserMessage(en: boolean, zhText: string, enText: string): string {
+  return en ? enText : zhText;
+}
+
+function parseCredentialRecord(input: unknown, en: boolean): RefreshTokenEntry | null {
   const obj = asRecord(input);
   if (!obj) return null;
   if ('credentials' in obj || 'platform' in obj) {
     if (obj.platform !== 'antigravity' || obj.type !== 'oauth') {
-      throw new Error('仅支持 Antigravity OAuth 账号，请仅选择 Antigravity OAuth 后重新导出');
+      throw new Error(parserMessage(
+        en,
+        '仅支持 Antigravity OAuth 账号，请仅选择 Antigravity OAuth 后重新导出',
+        'Only Antigravity OAuth accounts are supported. Export Antigravity OAuth accounts only and try again.',
+      ));
     }
     const credentials = asRecord(obj.credentials);
-    if (!credentials) throw new Error('Antigravity OAuth 账号的 credentials 必须为对象');
+    if (!credentials) {
+      throw new Error(parserMessage(
+        en,
+        'Antigravity OAuth 账号的 credentials 必须为对象',
+        'Antigravity OAuth credentials must be an object.',
+      ));
+    }
     const entry = extractEntryFromObject(credentials);
-    if (!entry) throw new Error('Antigravity OAuth 账号缺少 Refresh Token，不能仅凭 Access Token 迁移');
+    if (!entry) {
+      throw new Error(parserMessage(
+        en,
+        'Antigravity OAuth 账号缺少 Refresh Token，不能仅凭 Access Token 迁移',
+        'Antigravity OAuth account is missing a Refresh Token and cannot be migrated with an Access Token alone.',
+      ));
+    }
     const email = credentialString(credentials.email);
     entry.email = email && EMAIL_REGEX.test(email) ? email : null;
     entry.name = null;
@@ -67,55 +89,80 @@ function parseCredentialRecord(input: unknown): RefreshTokenEntry | null {
     return entry;
   }
   if ('type' in obj && obj.type !== 'antigravity') {
-    throw new Error('仅支持 Antigravity OAuth 账号，请仅选择 Antigravity OAuth 后重新导出');
+    throw new Error(parserMessage(
+      en,
+      '仅支持 Antigravity OAuth 账号，请仅选择 Antigravity OAuth 后重新导出',
+      'Only Antigravity OAuth accounts are supported. Export Antigravity OAuth accounts only and try again.',
+    ));
   }
   const entry = extractEntryFromObject(obj);
-  if (obj.type === 'antigravity' && !entry) throw new Error('CPA Antigravity 账号缺少 Refresh Token，不能仅凭 Access Token 迁移');
+  if (obj.type === 'antigravity' && !entry) {
+    throw new Error(parserMessage(
+      en,
+      'CPA Antigravity 账号缺少 Refresh Token，不能仅凭 Access Token 迁移',
+      'CPA Antigravity account is missing a Refresh Token and cannot be migrated with an Access Token alone.',
+    ));
+  }
   return entry;
 }
 
-function validateCredentialContainer(obj: Record<string, unknown>): void {
+function validateCredentialContainer(obj: Record<string, unknown>, en: boolean): void {
+  const onlyOAuthError = parserMessage(
+    en,
+    '仅支持 Antigravity OAuth 账号，请仅选择 Antigravity OAuth 后重新导出',
+    'Only Antigravity OAuth accounts are supported. Export Antigravity OAuth accounts only and try again.',
+  );
   if ('platform' in obj && obj.platform !== 'antigravity') {
-    throw new Error('仅支持 Antigravity OAuth 账号，请仅选择 Antigravity OAuth 后重新导出');
+    throw new Error(onlyOAuthError);
   }
   if ('type' in obj && obj.type !== '' && obj.type !== 'antigravity' && obj.type !== 'sub2api-data' && obj.type !== 'sub2api-bundle' && !(obj.type === 'oauth' && obj.platform === 'antigravity')) {
-    throw new Error('仅支持 Antigravity OAuth 账号，请仅选择 Antigravity OAuth 后重新导出');
+    throw new Error(onlyOAuthError);
   }
 }
 
-function parseCredentialJson(input: unknown): RefreshTokenEntry[] {
+function parseCredentialJson(input: unknown, en: boolean): RefreshTokenEntry[] {
   let raw = input;
   let obj = asRecord(raw);
   if (obj) {
-    validateCredentialContainer(obj);
+    validateCredentialContainer(obj, en);
     const data = asRecord(obj.data);
     if (!('accounts' in obj) && data && 'accounts' in data) {
-      validateCredentialContainer(data);
+      validateCredentialContainer(data, en);
       obj = data;
     }
     if ('accounts' in obj) {
-      if (!Array.isArray(obj.accounts)) throw new Error('JSON accounts 必须为数组');
+      if (!Array.isArray(obj.accounts)) {
+        throw new Error(parserMessage(en, 'JSON accounts 必须为数组', 'JSON accounts must be an array.'));
+      }
       const sub2api = 'proxies' in obj || 'type' in obj ||
         obj.accounts.some((item) => { const record = asRecord(item); return record && ('credentials' in record || 'platform' in record); });
       if (sub2api) {
         if ('type' in obj && obj.type !== '' && obj.type !== 'sub2api-data' && obj.type !== 'sub2api-bundle') {
-          throw new Error('不支持的 Sub2API 导出类型');
+          throw new Error(parserMessage(en, '不支持的 Sub2API 导出类型', 'Unsupported Sub2API export type.'));
         }
         if ('version' in obj && obj.version !== 0 && obj.version !== 1) {
-          throw new Error('不支持的 Sub2API 导出版本，仅支持版本 0 或 1');
+          throw new Error(parserMessage(
+            en,
+            '不支持的 Sub2API 导出版本，仅支持版本 0 或 1',
+            'Unsupported Sub2API export version. Only version 0 or 1 is supported.',
+          ));
         }
-        if ('proxies' in obj && !Array.isArray(obj.proxies)) throw new Error('Sub2API proxies 必须为数组');
+        if ('proxies' in obj && !Array.isArray(obj.proxies)) {
+          throw new Error(parserMessage(en, 'Sub2API proxies 必须为数组', 'Sub2API proxies must be an array.'));
+        }
       }
       raw = obj.accounts;
     } else if ('trackedAccounts' in obj) {
-      if (!Array.isArray(obj.trackedAccounts)) throw new Error('JSON trackedAccounts 必须为数组');
+      if (!Array.isArray(obj.trackedAccounts)) {
+        throw new Error(parserMessage(en, 'JSON trackedAccounts 必须为数组', 'JSON trackedAccounts must be an array.'));
+      }
       raw = obj.trackedAccounts;
     } else {
       raw = [obj];
     }
   }
   return Array.isArray(raw)
-    ? raw.map(parseCredentialRecord).filter((entry): entry is RefreshTokenEntry => entry != null)
+    ? raw.map((item) => parseCredentialRecord(item, en)).filter((entry): entry is RefreshTokenEntry => entry != null)
     : [];
 }
 
@@ -156,20 +203,37 @@ function parseLines(input: string): RefreshTokenEntry[] {
 }
 
 /** 解析输入文本；无法区分 Token 续行与备注时，返回错误而不是猜测凭据。 */
-export function parseRefreshTokenInput(input: string): { entries: RefreshTokenEntry[]; error: string | null } {
+export function parseRefreshTokenInput(
+  input: string,
+  language: ParserLanguage = 'zh-CN',
+): { entries: RefreshTokenEntry[]; error: string | null } {
+  const en = language === 'en-US';
   const trimmed = (input || '').trim();
   if (trimmed === '') return { entries: [], error: null };
 
   try {
-    const jsonEntries = parseCredentialJson(JSON.parse(trimmed));
-    if (jsonEntries.length === 0) return { entries: [], error: 'JSON 中未找到可导入的 Refresh Token' };
+    const jsonEntries = parseCredentialJson(JSON.parse(trimmed), en);
+    if (jsonEntries.length === 0) {
+      return {
+        entries: [],
+        error: parserMessage(en, 'JSON 中未找到可导入的 Refresh Token', 'No importable Refresh Token found in JSON.'),
+      };
+    }
     return { entries: dedupeByToken(jsonEntries), error: null };
   } catch (error) {
     if (!(error instanceof SyntaxError)) {
-      return { entries: [], error: error instanceof Error ? error.message : '凭据 JSON 格式不受支持' };
+      return {
+        entries: [],
+        error: error instanceof Error
+          ? error.message
+          : parserMessage(en, '凭据 JSON 格式不受支持', 'Unsupported credential JSON format.'),
+      };
     }
     if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-      return { entries: [], error: 'JSON 格式无效，请检查后重新导入' };
+      return {
+        entries: [],
+        error: parserMessage(en, 'JSON 格式无效，请检查后重新导入', 'Invalid JSON format. Please check and try again.'),
+      };
     }
   }
 
@@ -180,7 +244,11 @@ export function parseRefreshTokenInput(input: string): { entries: RefreshTokenEn
     if (/^[A-Za-z0-9_-]+$/.test(lines[i + 1].trim())) {
       return {
         entries: [],
-        error: `第 ${i + 2} 行可能是 Token 续行或备注，无法安全识别。请将同一条 Token 放在一行；如果是备注，请在行首加 #`,
+        error: parserMessage(
+          en,
+          `第 ${i + 2} 行可能是 Token 续行或备注，无法安全识别。请将同一条 Token 放在一行；如果是备注，请在行首加 #`,
+          `Line ${i + 2} looks like a wrapped token or comment and cannot be parsed safely. Keep each token on a single line, or prefix comments with #.`,
+        ),
       };
     }
   }
@@ -195,12 +263,22 @@ export function parseRefreshTokenInput(input: string): { entries: RefreshTokenEn
 }
 
 /** 多个 CPA 文件先逐个校验再合并，任一文件不受支持时不返回部分凭据。 */
-export async function mergeCredentialFiles(files: ReadonlyArray<{ text: () => Promise<string> }>): Promise<string> {
+export async function mergeCredentialFiles(
+  files: ReadonlyArray<{ text: () => Promise<string> }>,
+  language: ParserLanguage = 'zh-CN',
+): Promise<string> {
+  const en = language === 'en-US';
   const entries: RefreshTokenEntry[] = [];
   for (const file of files) {
-    const parsed = parseRefreshTokenInput(await file.text());
+    const parsed = parseRefreshTokenInput(await file.text(), language);
     if (parsed.error) throw new Error(parsed.error);
-    if (parsed.entries.length === 0) throw new Error('凭据文件中未找到可导入的 Refresh Token');
+    if (parsed.entries.length === 0) {
+      throw new Error(parserMessage(
+        en,
+        '凭据文件中未找到可导入的 Refresh Token',
+        'No importable Refresh Token found in credential file.',
+      ));
+    }
     entries.push(...parsed.entries);
   }
   return JSON.stringify(dedupeByToken(entries).map((entry) => ({

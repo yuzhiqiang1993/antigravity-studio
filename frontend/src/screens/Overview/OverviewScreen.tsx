@@ -14,7 +14,7 @@ import { notify } from "../../stores/useNotificationStore";
 import { dragRegionStyle, noDragStyle } from "../../utils/windowControls";
 import { readErrorMessage } from "../../utils/errorMessage";
 import { copyTextToClipboard } from "../../utils/clipboard";
-import { resolveGatewayPort } from "../../utils/gatewayPort";
+import { formatGatewayOrigin, resolveGatewayPort } from "../../utils/gatewayPort";
 
 import { OverviewTopologySection } from "./components/OverviewTopologySection";
 import { ExternalEnvironmentNoticeBanner } from "./components/ExternalEnvironmentNoticeBanner";
@@ -157,13 +157,15 @@ function useOverviewConfigSlice() {
   );
 }
 
+const NOOP = () => {};
+
 export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   summary: propSummary,
   recentLogs: propRecentLogs,
   hosts: propHosts,
   activeSessions: propActiveSessions,
   config: propConfig,
-  onRefresh = () => {},
+  onRefresh = NOOP,
   onNavigateTab,
   onOpenNetworkSettings,
 }) => {
@@ -198,7 +200,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   };
 
   const handleCopyAddress = useCallback(() => {
-    void copyTextToClipboard(`http://127.0.0.1:${port}`, s.overviewProxyAddressCopied);
+    void copyTextToClipboard(formatGatewayOrigin(port), s.overviewProxyAddressCopied);
   }, [port, s.overviewProxyAddressCopied]);
 
   const handleOpenComposerDialog = useCallback(() => setShowComposerCdpDialog(true), []);

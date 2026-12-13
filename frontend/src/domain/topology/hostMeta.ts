@@ -1,5 +1,5 @@
 import type { I18nDictionary } from '../../i18n/types';
-import { DEFAULT_GATEWAY_PORT } from '../../utils/gatewayPort';
+import { DEFAULT_GATEWAY_PORT, formatGatewayOrigin } from '../../utils/gatewayPort';
 import { CLI_LAUNCH_COMMAND, HOST_DISPLAY_NAME, HOST_DOWNLOAD_URL, HOST_OFFICIAL_URL, type HostKey } from './types';
 
 export function getCliInstallCommand(platform?: string): string | null {
@@ -62,7 +62,7 @@ export function getCliUpgradeCommands(platform?: string): CliUpgradeCommandOptio
 
 export function getCliLaunchCommand(actualPort: number): string {
   return actualPort > 0 && actualPort !== DEFAULT_GATEWAY_PORT
-    ? `CLOUD_CODE_URL=http://127.0.0.1:${actualPort} agy-studio --dangerously-skip-permissions`
+    ? `CLOUD_CODE_URL=${formatGatewayOrigin(actualPort)} agy-studio --dangerously-skip-permissions`
     : CLI_LAUNCH_COMMAND;
 }
 

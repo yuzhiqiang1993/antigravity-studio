@@ -1,5 +1,6 @@
 import { resolveEditorTarget, tryParseUrl, type EditorOptions, type useEditorDraft, type useEditorDiscovery } from './useProviderEditorDraft';
 import { useCallback, useState } from 'react';
+import { useTranslation } from '../../../i18n';
 import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
 import { suggestedEndpoints } from '../../../domain/model/providerUtils';
@@ -12,6 +13,7 @@ import type {
 import type { ProviderPresetTemplate } from '../../../types/ipc';
 
 export function usePresetAndEndpointChanges(form: ReturnType<typeof useEditorDraft>) {
+  const { s } = useTranslation();
   const {
     name, protocol, baseUrl, gcpLocation, modelsEndpoint, generateEndpoint, patchDraft, commitTarget,
     lastAutoEndpointsRef,
@@ -51,13 +53,13 @@ export function usePresetAndEndpointChanges(form: ReturnType<typeof useEditorDra
       patchDraft(
         {
           selectedPresetId: null,
-          name: initialName && initialName.trim() ? initialName.trim() : name || '自定义服务商',
+          name: initialName && initialName.trim() ? initialName.trim() : name || s.settingsSubagentSourceCustom,
           currentStep: 'CONFIG_CONNECTION',
         },
         true,
       );
     },
-    [name, patchDraft],
+    [name, patchDraft, s.settingsSubagentSourceCustom],
   );
 
   const commitEndpoints = useCallback(
