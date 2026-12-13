@@ -67,6 +67,7 @@ export const ZH_ACTIVITY = {
   activityClearLogsButton: "清空日志",
   activityClearLogsEmptyHint: "当前暂无可清空的日志",
   activityClearAllConfirmMessage: "将删除全部调用日志和 Payload 报文，包括当前时间范围及筛选条件之外的记录。此操作不可恢复。",
+  activityClearFailed: "清空日志失败",
   activityTimeRangeLabel: "日志时间范围",
   activityTimeAll: "全部时间",
   activityTimeNow: "现在",

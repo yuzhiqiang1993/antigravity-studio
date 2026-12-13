@@ -358,10 +358,10 @@ function AutoScrollButton({ canAutoScroll = true, isFirstPage = true, autoScroll
         !canAutoScroll
           ? s.activityAutoScrollTimeHint
           : !isFirstPage
-            ? (s.activityAutoScrollFirstPageHint || '当前正在查看历史页码，点击回到第 1 页并恢复自动跟随最新日志')
+            ? s.activityAutoScrollFirstPageHint
             : autoScroll
-              ? (s.activityAutoScrollOnHint || '有新日志时自动置顶跟随（点击暂停）')
-              : (s.activityAutoScrollOffHint || '已暂停自动滚动（点击恢复实时跟随）')
+              ? s.activityAutoScrollOnHint
+              : s.activityAutoScrollOffHint
       }
     >
       <button
@@ -433,7 +433,7 @@ function ViewControls({ filter, stats, setFilter, density, onDensityChange, list
               disabled: stats.failed_count === 0 && !isFailedSelected,
               title:
                 stats.failed_count === 0 && !isFailedSelected
-                  ? (s.activityNoErrorsHint || '当前筛选范围暂无异常记录')
+                  ? s.activityNoErrorsHint
                   : undefined,
               activeColor: stats.failed_count > 0 ? "var(--studio-text-error)" : undefined,
               badge:

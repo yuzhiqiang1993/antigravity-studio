@@ -55,8 +55,8 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isDestructive, onConfirm]);
 
-  const resolvedConfirmLabel = confirmLabel ?? s.commonConfirm ?? '确认';
-  const resolvedCancelLabel = cancelLabel ?? s.commonCancel ?? '取消';
+  const resolvedConfirmLabel = confirmLabel ?? s.commonConfirm;
+  const resolvedCancelLabel = cancelLabel ?? s.commonCancel;
 
   return (
     <StudioDialogScaffold
