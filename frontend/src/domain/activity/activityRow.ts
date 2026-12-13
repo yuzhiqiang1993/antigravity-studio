@@ -165,6 +165,33 @@ export function activityCost(
 /**
  * 账号调度徽标 Tooltip 文案（1:1 对齐中枢模块 TopologyTickerBar 的调度浮层规范）
  */
+export function formatDispatchAccountTooltip({
+  en,
+  relayed,
+  hostAccount,
+  servingAccount,
+  showServing,
+  strategyLabel,
+  reason,
+}: {
+  en: boolean;
+  relayed: boolean;
+  hostAccount?: string | null;
+  servingAccount?: string | null;
+  showServing: boolean;
+  strategyLabel?: string | null;
+  reason?: string | null;
+}): string {
+  const showReason = Boolean(reason) && (relayed || reason !== strategyLabel);
+  return [
+    relayed ? (en ? '【Relayed Dispatch】' : '【代跑调度】') : '',
+    relayed && hostAccount ? `${en ? 'Host Account' : '宿主账号'}: ${hostAccount}` : '',
+    showServing ? `${en ? 'Serving Account' : '承接账号'}: ${servingAccount}` : '',
+    strategyLabel ? `${en ? 'Strategy' : '调度策略'}: ${strategyLabel}` : '',
+    showReason ? `${en ? 'Reason' : '选号原因'}: ${reason}` : '',
+  ].filter(Boolean).join('\n');
+}
+
 export function activityAccountTooltip(
   log: ActivityLog,
   strategyLabel?: string | null,
@@ -180,22 +207,15 @@ export function activityAccountTooltip(
   const reason = isPrivacy ? maskActivityTextEmails(reasonText, true) : reasonText;
 
   const hasDifferentHost = Boolean(hostAccount && accountDisplay && hostAccount !== accountDisplay);
-
-  if (hasDifferentHost) {
-    return [
-      en ? '【Relayed Dispatch】' : '【代跑调度】',
-      `${en ? 'Host Account' : '宿主账号'}: ${hostAccount}`,
-      `${en ? 'Serving Account' : '承接账号'}: ${accountDisplay}`,
-      strategyLabel && `${en ? 'Strategy' : '调度策略'}: ${strategyLabel}`,
-      reason && `${en ? 'Reason' : '选号原因'}: ${reason}`,
-    ].filter(Boolean).join('\n');
-  }
-
-  return [
-    accountDisplay && `${en ? 'Serving Account' : '承接账号'}: ${accountDisplay}`,
-    strategyLabel && `${en ? 'Strategy' : '调度策略'}: ${strategyLabel}`,
-    reason && reason !== strategyLabel && `${en ? 'Reason' : '选号原因'}: ${reason}`,
-  ].filter(Boolean).join('\n');
+  return formatDispatchAccountTooltip({
+    en,
+    relayed: hasDifferentHost,
+    hostAccount,
+    servingAccount: accountDisplay,
+    showServing: hasDifferentHost || Boolean(accountDisplay),
+    strategyLabel,
+    reason,
+  });
 }
 
 /** 结构化上下文压缩指标（包含前后对比与人类可读标签）。 */
