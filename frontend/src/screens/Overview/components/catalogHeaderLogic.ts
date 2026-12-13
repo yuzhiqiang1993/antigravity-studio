@@ -210,6 +210,7 @@ function buildOfficialItems(
   if (!officialCatalog?.models?.length) return [];
   const frontendModels = officialCatalog.models.map(toFrontendOfficialModel);
   const grouped = groupOfficialModels(frontendModels);
+  const disabled = new Set(disabledIds);
   const defaultId = (officialCatalog.default_agent_model_id ?? '').trim().toLowerCase();
 
   return grouped.map((group) => {
@@ -230,7 +231,7 @@ function buildOfficialItems(
       key: group.baseItem.catalogModelId,
       name: group.baseName,
       isDefault,
-      isDisabled: isGroupDisabled(group, disabledIds),
+      isDisabled: isGroupDisabled(group, disabled),
       variants,
       contextText: ctxLimit ? formatTokenDisplay(ctxLimit, '') : '',
     };

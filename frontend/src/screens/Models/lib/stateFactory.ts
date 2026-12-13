@@ -1,10 +1,9 @@
 import type { I18nDictionary } from '../../../i18n';
 import { resolveModelBrand } from '../components/ModelBrand';
-import { resolveGroupCatalogPolicy, resolveGroupPolicy, isGroupDisabled } from '../../../domain/model/grouping';
+import { resolveGroupCatalogPolicy, resolveGroupPolicy, isGroupDisabled, type OfficialPolicyIndex } from '../../../domain/model/grouping';
 import { defaultForCustomModel, isSamePolicy, resolveEffectivePolicy, resolveOfficialContextLimit } from '../../../domain/model/policyUtils';
 import { configuredLevels, levelLabel, REASONING_LEVEL_ORDER } from './reasoningSupport';
 import { formatTokenDisplay } from '../../../domain/model/providerUtils';
-import type { ModelCompressionPolicyAssignment } from '../../../types/ipc';
 import type {
   GroupedOfficialModel,
   ModelCompressionPolicy,
@@ -23,8 +22,8 @@ import type {
 /** 官方模型卡片状态入参。 */
 export interface OfficialCardStateParams {
   group: GroupedOfficialModel;
-  disabledCatalogModelIds: string[];
-  compressionPolicyAssignments: ModelCompressionPolicyAssignment[];
+  disabledCatalogModelIds: ReadonlySet<string>;
+  policyIndex: OfficialPolicyIndex;
   availabilityState?: 'CONGESTED' | 'HIGH_TRAFFIC' | null;
   onToggle: () => void;
   onEditPolicy: () => void;
@@ -38,9 +37,9 @@ export function createOfficialCardState(
   params: OfficialCardStateParams,
   s: I18nDictionary,
 ): UniversalModelCardUiState {
-  const { group, disabledCatalogModelIds, compressionPolicyAssignments } = params;
+  const { group, disabledCatalogModelIds, policyIndex } = params;
   const item = group.baseItem;
-  const policy = resolveGroupPolicy(group, compressionPolicyAssignments);
+  const policy = resolveGroupPolicy(group, policyIndex);
   const hasPolicy = policy !== null;
   const officialCatalogPolicy = resolveGroupCatalogPolicy(group);
 

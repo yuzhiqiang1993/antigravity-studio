@@ -11,6 +11,7 @@ import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { useTranslation } from '../../../i18n';
 import { isUpstreamHealthIssue, useUpstreamHealthStore } from '../../../stores/useUpstreamHealthStore';
 import { useAccountStore } from '../../../stores/useAccountStore';
+import { indexOfficialCompressionAssignments } from '../../../domain/model/grouping';
 import { resolveGroupCongestionState } from '../../../domain/quota/bankedResetUtils';
 import { fillTemplate } from '../../../i18n/interpolate';
 import type { OfficialCatalogAccountStatusTone } from '../../../domain/model/officialCatalogAccounts';
@@ -86,6 +87,11 @@ function useOfficialModelCards(props: OfficialModelsViewProps) {
   const { s } = useTranslation();
   const quotas = useAccountStore((st) => st.quotas);
   const quotaSnapshots = useMemo(() => Object.values(quotas), [quotas]);
+  const disabledIds = useMemo(() => new Set(disabledCatalogModelIds), [disabledCatalogModelIds]);
+  const policyIndex = useMemo(
+    () => indexOfficialCompressionAssignments(compressionPolicyAssignments),
+    [compressionPolicyAssignments],
+  );
   const cards = useMemo(
     () =>
       groupedModels.map((group) => ({
@@ -93,8 +99,8 @@ function useOfficialModelCards(props: OfficialModelsViewProps) {
         state: createOfficialCardState(
           {
             group,
-            disabledCatalogModelIds,
-            compressionPolicyAssignments,
+            disabledCatalogModelIds: disabledIds,
+            policyIndex,
             availabilityState: resolveGroupCongestionState(
               [
                 group.baseItem.catalogModelId,
@@ -123,8 +129,8 @@ function useOfficialModelCards(props: OfficialModelsViewProps) {
       })),
     [
       groupedModels,
-      disabledCatalogModelIds,
-      compressionPolicyAssignments,
+      disabledIds,
+      policyIndex,
       quotaSnapshots,
       modelTestStatuses,
       onToggleGroup,

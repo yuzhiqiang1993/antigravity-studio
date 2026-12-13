@@ -15,7 +15,9 @@ import {
 import { mergeDiscoveredTokenLimit } from '../src/screens/Models/lib/configMapper.ts';
 import { resolveModelContextProfile } from '../src/domain/model/contextWindow.ts';
 import { formatContextSummaryText, resolveContextLimitMeta, resolveContextUsage } from '../src/domain/model/contextBreakdown.ts';
-import { resolveGroupCatalogPolicy, resolveGroupPolicy } from '../src/domain/model/grouping.ts';
+import {
+  findOfficialCompressionAssignment, indexOfficialCompressionAssignments, resolveGroupCatalogPolicy, resolveGroupPolicy,
+} from '../src/domain/model/grouping.ts';
 
 const renderPolicy = createHookRenderer();
 
@@ -263,6 +265,18 @@ test('resolveContextUsage avoids simulated breakdowns and handles unknown limits
   assert.equal(resolved.categories[2].tokens, 150000);
 });
 
+test('官方压缩指派按匹配层级、候选顺序、配置顺序选择，列表和编辑器保持一致', () => {
+  const assignments = ['a-low', ' B-HIGH ', 'b-high', 'c[1m]-low'].map((target_id, i) => ({
+    target_type: 'official_catalog_model', target_id, policy: { max_token_limit: i + 1 },
+  }));
+  for (const source of [assignments, indexOfficialCompressionAssignments(assignments)]) {
+    assert.equal(findOfficialCompressionAssignment(['a-high', 'b-high'], source), assignments[1]);
+    assert.equal(findOfficialCompressionAssignment(['b-high', 'a-low'], source), assignments[1]);
+    assert.equal(findOfficialCompressionAssignment(['c[256k]-high', 'a-high'], source), assignments[0]);
+    assert.equal(findOfficialCompressionAssignment(['c[256k]-high'], source), assignments[3]);
+  }
+});
+
 test('Plan A resolves checkpointer working limit, physical window, threshold, and 1B family override', () => {
   const officialCatalog = {
     schema_version: 1,
@@ -407,6 +421,8 @@ test('Plan A resolves checkpointer working limit, physical window, threshold, an
   };
   const groupPolicy = resolveGroupPolicy(fakeGroup, customCfg.compression_policy_assignments);
   assert.equal(groupPolicy?.max_token_limit, 500000);
+  const index = indexOfficialCompressionAssignments(customCfg.compression_policy_assignments);
+  assert.equal(resolveGroupPolicy(fakeGroup, index), groupPolicy);
   const groupDefault = resolveGroupCatalogPolicy(fakeGroup);
   assert.equal(groupDefault.max_token_limit, 256000);
   assert.equal(groupDefault.token_threshold, 50000);
