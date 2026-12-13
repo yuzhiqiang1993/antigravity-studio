@@ -117,7 +117,6 @@ export interface UniversalModelCardUiState {
   brand: ModelBrandId;
   isEnabled: boolean;
   onToggleEnabled: () => void;
-  testStatus?: ModelTestStatus | null;
   onTest?: (() => void) | null;
   onOpenTestFailure?: (() => void) | null;
   onEdit?: (() => void) | null;

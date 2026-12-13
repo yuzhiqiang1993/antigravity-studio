@@ -9,7 +9,6 @@ import type {
   GroupedOfficialModel,
   ModelCompressionPolicy,
   ModelMetaInfo,
-  ModelTestStatus,
   ProviderModelBinding,
   UniversalModelCardUiState,
 } from '../../../domain/model/types';
@@ -17,7 +16,7 @@ import type {
 /**
  * 通用模型卡片状态工厂。
  *
- * 全部状态派生自真实后端数据：官方分组、压缩策略指派、BYOK 绑定与测试状态，
+ * 全部状态派生自真实后端数据：官方分组、压缩策略指派与 BYOK 绑定，
  * 不引入任何写死的展示值。
  */
 
@@ -102,7 +101,6 @@ export function buildOfficialMetaInfo(group: GroupedOfficialModel): ModelMetaInf
 /** 自定义模型卡片状态入参。 */
 export interface CustomCardStateParams {
   model: ProviderModelBinding;
-  testStatus?: ModelTestStatus | null;
   hasPolicy: boolean;
   policy?: ModelCompressionPolicy | null;
   onEditModel: () => void;
@@ -153,7 +151,6 @@ export function createCustomCardState(
     }),
     isEnabled: model.enabled,
     onToggleEnabled: params.onToggleEnabled,
-    testStatus: params.testStatus ?? null,
     onTest: params.onTestModel,
     onOpenTestFailure: params.onOpenTestFailure,
     onEdit: params.onEditModel,

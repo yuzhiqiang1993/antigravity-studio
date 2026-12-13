@@ -110,7 +110,6 @@ function useProviderModelCards(props: CustomProviderViewProps) {
           state: createCustomCardState(
             {
               model,
-              testStatus,
               hasPolicy: effectivePolicy !== null && !isSamePolicy(effectivePolicy, defaultPolicy),
               policy: effectivePolicy,
               onEditModel: () => onEditSingleModel(model),

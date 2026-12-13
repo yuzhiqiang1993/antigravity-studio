@@ -30,11 +30,9 @@ import type { ModelTestStatus, UniversalModelCardUiState } from '../../../domain
 
 export interface UniversalModelCardProps {
   state: UniversalModelCardUiState;
-  /** 测试状态（由卡片状态携带，单独传入便于外部订阅） */
-  testStatus?: ModelTestStatus | null;
+  testStatus: ModelTestStatus | null;
   toolTest?: Omit<ToolCallTestControlProps, 'modelName' | 'isPrivacyMode'> | null;
   fastTest?: Omit<ToolCallTestControlProps, 'modelName' | 'isPrivacyMode'> | null;
-  className?: string;
 }
 
 /** 能力胶囊。 */
@@ -93,14 +91,13 @@ function getAllocationBarStyle(ratio: number, isCustom: boolean): React.CSSPrope
 /** 通用模型卡片：模型与操作 → 能力和规格 → 推理档位 → 上下文配置。 */
 
 function useModelCardState(props: UniversalModelCardProps) {
-  const { state, testStatus } = props;
+  const { state, testStatus: effectiveTestStatus } = props;
 
   const { s } = useTranslation();
   const isPrivacyMode = usePrivacyStore((store) => store.isPrivacyMode);
   const [menuOpen, setMenuOpen] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
 
-  const effectiveTestStatus = testStatus ?? state.testStatus ?? null;
   const isTesting = effectiveTestStatus?.status === 'PENDING';
   const hasConnectivitySlot = Boolean(state.onTest || effectiveTestStatus);
   const brand = MODEL_BRANDS[state.brand] ?? MODEL_BRANDS.CUSTOM;
@@ -497,7 +494,7 @@ function renderCardFooter(props: UniversalModelCardProps, card: ReturnType<typeo
 }
 
 export const UniversalModelCard: React.FC<UniversalModelCardProps> = (props) => {
-  const { state, className } = props;
+  const { state } = props;
 
   const card = useModelCardState(props);
   const { isHovered, setIsHovered, borderColor } = card;
@@ -511,7 +508,7 @@ export const UniversalModelCard: React.FC<UniversalModelCardProps> = (props) => 
             ? '-translate-y-0.5 shadow-[0_4px_16px_rgba(15,23,42,0.06)]'
             : 'shadow-none'
           : 'opacity-55'
-      } ${className ?? ''}`}
+      }`}
       style={{
         backgroundColor: 'var(--md-sys-color-surface)',
         borderColor,
