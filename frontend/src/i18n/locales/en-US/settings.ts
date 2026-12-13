@@ -215,7 +215,7 @@ export const EN_SETTINGS = {
   settingsLightweightModeEnabledNotice: "Lightweight mode enabled; UI memory will be released when closing the main window",
   settingsLightweightModeDisabledNotice: "Lightweight mode disabled; main window cache stays warm when closed",
   nodeCheckTitle: "Find Available Nodes",
-  nodeCheckDescription: "Scan nodes from your local proxy profiles to find which ones work reliably with Antigravity.",
+  nodeCheckDescription: "Check direct access or scan local proxy profiles to find reliable routes for Antigravity.",
   nodeCheckOpen: "Find nodes",
   nodeCheckView: "View results",
   nodeCheckResume: "View progress",

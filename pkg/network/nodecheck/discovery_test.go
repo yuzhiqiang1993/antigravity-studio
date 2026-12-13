@@ -162,7 +162,7 @@ func TestUserKernelRequiresControlledPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := userKernelCandidates(home)[1]
+	path := userKernelCandidates(home)[0]
 	discoveryWrite(t, path, "this file is never executed")
 	if err = os.Chmod(path, 0700); err != nil {
 		t.Fatal(err)

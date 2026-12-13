@@ -215,7 +215,7 @@ export const ZH_SETTINGS = {
   settingsLightweightModeEnabledNotice: "已开启轻量模式，关闭主窗口后会自动释放界面内存",
   settingsLightweightModeDisabledNotice: "已关闭轻量模式，关闭主窗口会保留后台界面缓存",
   nodeCheckTitle: "可用节点筛选",
-  nodeCheckDescription: "从本机已有的代理配置里，挑出能用 Antigravity 且稳定的节点。",
+  nodeCheckDescription: "检查当前直连网络，或从本机已有代理配置里挑出能用 Antigravity 且稳定的节点。",
   nodeCheckOpen: "开始筛选",
   nodeCheckView: "查看结果",
   nodeCheckResume: "查看进度",
