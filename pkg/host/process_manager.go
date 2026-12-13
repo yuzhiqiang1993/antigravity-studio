@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path"
 	"runtime"
 	"strings"
 	"sync"
@@ -496,21 +495,6 @@ func isVsCodeMainProcess(s ProcessSnapshot) bool {
 		return false
 	}
 
-	// Inspect the executable, never a workspace/argument containing an editor path.
-	executable := processExecutable(s)
-	name := strings.TrimSuffix(path.Base(executable), ".exe")
-	switch name {
-	case "code", "code-insiders", "code - insiders":
-		return true
-	}
-	// macOS 的编辑器主程序可命名为 Electron，此时必须同时验证应用包归属。
-	for _, suffix := range []string{
-		"/visual studio code.app/contents/macos/electron",
-		"/visual studio code - insiders.app/contents/macos/electron",
-	} {
-		if strings.HasSuffix(executable, suffix) {
-			return true
-		}
-	}
-	return false
+	// 运行态和控制态使用同一套安装路径。裸文件名和 /usr/bin 包装脚本不算编辑器主进程。
+	return vscodeTrustedExecutable(processExecutable(s))
 }

@@ -190,6 +190,7 @@ export const EN_OVERVIEW = {
   hostToggleHotPassthroughNotice: "Disconnected $host from Studio proxy. Restart to ensure a clean direct connection",
   hostToggleOfflineConfiguredNotice: "Saved proxy takeover for $host. Launch from Studio to apply",
   hostToggleCliConfiguredNotice: "Enabled proxy takeover for Antigravity CLI. Run agy-studio in terminal to apply",
+  hostToggleCliRestoreNotice: "Restored the Antigravity CLI launch configuration. Restart agy in the terminal; the running process still uses the old endpoint",
   hostRestartGuideTitle: "Restart $hostName",
   hostRestartGuideRequiredTitle: "Restart $hostName to Apply",
   hostRestartGuideHeadline: "Configuration saved, but the running process is not connected yet",

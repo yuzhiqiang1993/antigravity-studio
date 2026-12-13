@@ -190,6 +190,7 @@ export const ZH_OVERVIEW = {
   hostToggleHotPassthroughNotice: "已断开 $host 代理接入，建议重启以恢复直连",
   hostToggleOfflineConfiguredNotice: "已为 $host 保存接入配置，通过 Studio 打开即可生效",
   hostToggleCliConfiguredNotice: "已为 Antigravity CLI 开启接入，在终端运行 agy-studio 启动即可生效",
+  hostToggleCliRestoreNotice: "已恢复 Antigravity CLI 的启动配置。请重新运行终端里的 agy，当前进程仍使用旧地址",
   hostRestartGuideTitle: "建议重启 $hostName",
   hostRestartGuideRequiredTitle: "重启 $hostName 使配置生效",
   hostRestartGuideHeadline: "接入配置已保存，当前进程尚未接入本地网关",
