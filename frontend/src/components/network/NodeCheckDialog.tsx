@@ -1,23 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { Loader2, ScanLine } from 'lucide-react';
+import { ScanLine } from 'lucide-react';
 import { useTranslation, type I18nDictionary } from '../../i18n';
-import { isNodeCheckRunning, useNodeCheckStore } from '../../stores/useNodeCheckStore';
+import {
+  isNodeCheckRunning,
+  useNodeCheckStore,
+  type NodeCheckDialogView,
+} from '../../stores/useNodeCheckStore';
+import { effectiveNodeCheckReport } from '../../domain/network/nodeCheckPresentation';
 import { StudioDialogScaffold } from '../ui/StudioDialogScaffold';
 import { StudioButton } from '../ui/StudioButton';
 import { StudioInlineAlert } from '../ui/StudioInlineAlert';
+import { StudioSegmented } from '../ui/StudioSegmented';
+import { NodeCheckProgressPane } from './NodeCheckProgressPane';
 import { NodeCheckResults } from './NodeCheckResults';
 import { NodeCheckSetup, type NodeCheckMode } from './NodeCheckSetup';
-
-export function nodeCheckStageLabel(stage: string, s: I18nDictionary) {
-  const labels: Record<string, string> = {
-    idle: s.nodeCheckStageIdle, preparing: s.nodeCheckStagePreparing,
-    screening: s.nodeCheckStageScreening, deep: s.nodeCheckStageDeep,
-    cancelling: s.nodeCheckStageCancelling, cancelled: s.nodeCheckStageCancelled,
-    completed: s.nodeCheckStageCompleted, failed: s.nodeCheckStageFailed, waiting: s.nodeCheckStageWaiting,
-  };
-  return labels[stage] || s.nodeCheckStageIdle;
-}
 
 function errorLabel(error: string, s: I18nDictionary) {
   const labels: Record<string, string> = {
@@ -29,34 +26,12 @@ function errorLabel(error: string, s: I18nDictionary) {
   return labels[error] || s.nodeCheckError;
 }
 
-export function NodeCheckDialog({ onDismiss }: { onDismiss: () => void }) {
-  const { s, t } = useTranslation();
-  const { snapshot, loading, profiles, directAllowed } = useNodeCheckStore(useShallow((state) => ({
-    snapshot: state.snapshot,
-    loading: state.loading,
-    profiles: state.sources.profiles,
-    directAllowed: state.sources.direct_allowed,
-  })));
+function useNodeCheckSetupDraft(profiles: ReadonlyArray<{ id: string }>, directAllowed: boolean) {
   const [modeChoice, setMode] = useState<NodeCheckMode | null>(null);
   const [excluded, setExcluded] = useState(() => new Set<string>());
   const [kernel, setKernel] = useState('');
   const [ports, setPorts] = useState('');
-  const [error, setError] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const running = isNodeCheckRunning(snapshot.stage);
-  const stageTitle = nodeCheckStageLabel(snapshot.stage, s);
-  const [editing, setEditing] = useState(snapshot.stage === 'idle');
-  const progress = Math.min(100, Math.round(snapshot.completed / Math.max(snapshot.total, 1) * 100));
-  const perform = async (action: () => Promise<void>) => {
-    setError('');
-    setSubmitting(true);
-    try { await action(); } catch { setError(s.nodeCheckError); } finally { setSubmitting(false); }
-  };
-  useEffect(() => {
-    let active = true;
-    void useNodeCheckStore.getState().discover().catch(() => { if (active) setError(s.nodeCheckError); });
-    return () => { active = false; };
-  }, [s.nodeCheckError]);
+
   const selectProfile = (id: string, checked: boolean) => setExcluded((current) => {
     const next = new Set(current);
     if (checked) next.delete(id);
@@ -70,45 +45,222 @@ export function NodeCheckDialog({ onDismiss }: { onDismiss: () => void }) {
   const mode = modeChoice ?? (profiles.length === 0 && directAllowed ? 'direct' : 'profiles');
   const canStart = mode === 'direct' ? directAllowed
     : mode === 'ports' ? ports.trim().length > 0 : selected.length > 0;
-  const start = () => perform(async () => {
-    await useNodeCheckStore.getState().start({
-      direct: mode === 'direct',
-      source_ids: mode === 'profiles' ? selected : [],
-      kernel_id: mode === 'profiles' ? kernel : '',
-      ports: mode === 'ports' ? ports : '',
-    });
-    setEditing(false);
+  const buildRequest = () => ({
+    direct: mode === 'direct',
+    source_ids: mode === 'profiles' ? selected : [],
+    kernel_id: mode === 'profiles' ? kernel : '',
+    ports: mode === 'ports' ? ports : '',
   });
+
+  return { mode, setMode, excluded, selectProfile, kernel, setKernel, ports, setPorts, canStart, buildRequest };
+}
+
+export function NodeCheckDialog({ onDismiss }: { onDismiss: () => void }) {
+  const { s } = useTranslation();
+  const { snapshot, lastCompleted, loading, profiles, directAllowed, dialogView } = useNodeCheckStore(
+    useShallow((state) => ({
+      snapshot: state.snapshot,
+      lastCompleted: state.lastCompletedSnapshot,
+      loading: state.loading,
+      profiles: state.sources.profiles,
+      directAllowed: state.sources.direct_allowed,
+      dialogView: state.dialogView,
+    })),
+  );
+  const draft = useNodeCheckSetupDraft(profiles, directAllowed);
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const running = isNodeCheckRunning(snapshot.stage);
+  const report = effectiveNodeCheckReport(snapshot, lastCompleted);
+  const hasReport = report !== null;
+  const showingSetup = !running && (!hasReport || dialogView === 'setup');
+  const setView = (next: NodeCheckDialogView) => {
+    setError('');
+    useNodeCheckStore.getState().setDialogView(next);
+  };
+
+  const perform = async (action: () => Promise<void>) => {
+    setError('');
+    setSubmitting(true);
+    try { await action(); } catch { setError(s.nodeCheckError); } finally { setSubmitting(false); }
+  };
+
+  useEffect(() => {
+    if (!showingSetup) return undefined;
+    let active = true;
+    void useNodeCheckStore.getState().discover().catch(() => { if (active) setError(s.nodeCheckError); });
+    return () => { active = false; };
+  }, [showingSetup, s.nodeCheckError]);
+
+  const start = () => perform(() => useNodeCheckStore.getState().start(draft.buildRequest()));
+
   return (
-    <StudioDialogScaffold title={s.nodeCheckTitle} subtitle={s.nodeCheckDescription} icon={<ScanLine size={20} />} maxWidth={780} maxHeight="90vh" onDismiss={onDismiss}
-      actions={<>
-        <StudioButton variant="text" onClick={onDismiss}>{running ? s.nodeCheckBackground : s.nodeCheckClose}</StudioButton>
-        {running ? <StudioButton variant="outlined" disabled={snapshot.stage === 'cancelling' || submitting} onClick={() => void perform(() => useNodeCheckStore.getState().cancel())}>{s.nodeCheckCancel}</StudioButton>
-          : editing ? <StudioButton disabled={!canStart || loading || submitting} loading={submitting} onClick={() => void start()}>{s.nodeCheckStart}</StudioButton>
-            : <StudioButton disabled={loading || submitting || snapshot.error === 'cleanup'} onClick={() => { setEditing(true); setError(''); }}>{s.nodeCheckAgain}</StudioButton>}
-      </>}>
+    <StudioDialogScaffold
+      title={s.nodeCheckTitle}
+      subtitle={s.nodeCheckDescription}
+      icon={<ScanLine size={20} />}
+      maxWidth={820}
+      maxHeight="90vh"
+      onDismiss={onDismiss}
+      actions={
+        <NodeCheckDialogActions
+          running={running}
+          showingSetup={showingSetup}
+          hasReport={hasReport}
+          stage={snapshot.stage}
+          snapshotError={snapshot.error}
+          canStart={draft.canStart}
+          loading={loading}
+          submitting={submitting}
+          onDismiss={onDismiss}
+          onCancel={() => void perform(() => useNodeCheckStore.getState().cancel())}
+          onStart={() => void start()}
+          onSetView={setView}
+        />
+      }
+    >
       <div className="space-y-4 py-2">
+        {!running && hasReport && (
+          <StudioSegmented<NodeCheckDialogView>
+            size="sm"
+            value={dialogView}
+            onChange={setView}
+            className="w-fit"
+            options={[
+              { value: 'results', label: s.nodeCheckTabResults, count: report.results.length },
+              { value: 'setup', label: s.nodeCheckTabSetup },
+            ]}
+          />
+        )}
+
         {error && <StudioInlineAlert variant="error">{error}</StudioInlineAlert>}
-        {!editing && snapshot.error && <StudioInlineAlert variant="error">{errorLabel(snapshot.error, s)}</StudioInlineAlert>}
-        {editing && !running ? <>
-          <NodeCheckSetup mode={mode} setMode={(value) => { setMode(value); setError(''); }} excluded={excluded}
-            selectProfile={selectProfile} kernel={kernel} setKernel={setKernel} ports={ports} setPorts={setPorts} perform={perform} />
-          <StudioInlineAlert compact variant="info">{s.nodeCheckPrivacy}</StudioInlineAlert>
-          <p className="text-[11px] leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">{mode === 'direct' ? s.nodeCheckDirectBudget : s.nodeCheckBudget}</p>
-          <p className="text-[11px] leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">{s.nodeCheckLimit}</p>
-        </> : <>
-          <div role="status" aria-live="polite" className="rounded-xl bg-[var(--md-sys-color-surface-container)] p-4">
-            <div className="flex items-center justify-between gap-3 text-xs font-semibold">
-              <span className="flex items-center gap-2">{running && <Loader2 size={14} className="animate-spin" />}{stageTitle}</span>
-              {running && <span className="tabular-nums">{snapshot.completed} / {snapshot.total}</span>}
-            </div>
-            {running && <progress value={progress} max={100} aria-label={stageTitle} className="mt-3 h-1.5 w-full accent-[var(--md-sys-color-primary)]" />}
-            <p className="mt-2 text-[11px] text-[var(--md-sys-color-on-surface-variant)]">{t('nodeCheckQualified', { count: snapshot.qualified })}{snapshot.skipped > 0 && ` · ${t('nodeCheckSkipped', { count: snapshot.skipped })}`}{snapshot.notices > 0 && ` · ${t('nodeCheckNotices', { count: snapshot.notices })}`}</p>
-          </div>
-          {!running && (snapshot.stage === 'completed' || snapshot.results.length > 0) && <NodeCheckResults snapshot={snapshot} />}
-        </>}
+        {!showingSetup && snapshot.error && (
+          <StudioInlineAlert variant="error">{errorLabel(snapshot.error, s)}</StudioInlineAlert>
+        )}
+        {!running && snapshot.stage === 'cancelled' && !showingSetup && hasReport && (
+          <StudioInlineAlert compact variant="info">{s.nodeCheckStageCancelled}</StudioInlineAlert>
+        )}
+
+        {showingSetup ? (
+          <NodeCheckSetupPane
+            hasReport={hasReport}
+            mode={draft.mode}
+            setMode={(value) => { draft.setMode(value); setError(''); }}
+            excluded={draft.excluded}
+            selectProfile={draft.selectProfile}
+            kernel={draft.kernel}
+            setKernel={draft.setKernel}
+            ports={draft.ports}
+            setPorts={draft.setPorts}
+            perform={perform}
+          />
+        ) : running ? (
+          <NodeCheckProgressPane snapshot={snapshot} />
+        ) : (
+          report && <NodeCheckResults snapshot={report} />
+        )}
+
         {loading && <span className="sr-only" role="status">{s.commonLoading}</span>}
       </div>
     </StudioDialogScaffold>
+  );
+}
+
+function NodeCheckSetupPane(props: {
+  hasReport: boolean;
+  mode: NodeCheckMode;
+  setMode: (mode: NodeCheckMode) => void;
+  excluded: ReadonlySet<string>;
+  selectProfile: (id: string, checked: boolean) => void;
+  kernel: string;
+  setKernel: (value: string) => void;
+  ports: string;
+  setPorts: (value: string) => void;
+  perform: (action: () => Promise<void>) => Promise<void>;
+}) {
+  const { s } = useTranslation();
+  return (
+    <>
+      {props.hasReport && (
+        <StudioInlineAlert compact variant="info">{s.nodeCheckKeepPreviousHint}</StudioInlineAlert>
+      )}
+      <NodeCheckSetup
+        mode={props.mode}
+        setMode={props.setMode}
+        excluded={props.excluded}
+        selectProfile={props.selectProfile}
+        kernel={props.kernel}
+        setKernel={props.setKernel}
+        ports={props.ports}
+        setPorts={props.setPorts}
+        perform={props.perform}
+      />
+      <StudioInlineAlert compact variant="info">{s.nodeCheckPrivacy}</StudioInlineAlert>
+      <p className="text-[11px] leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
+        {props.mode === 'direct' ? s.nodeCheckDirectBudget : s.nodeCheckBudget}
+      </p>
+      <p className="text-[11px] leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
+        {s.nodeCheckLimit}
+      </p>
+    </>
+  );
+}
+
+interface NodeCheckDialogActionsProps {
+  running: boolean;
+  showingSetup: boolean;
+  hasReport: boolean;
+  stage: string;
+  snapshotError: string;
+  canStart: boolean;
+  loading: boolean;
+  submitting: boolean;
+  onDismiss: () => void;
+  onCancel: () => void;
+  onStart: () => void;
+  onSetView: (view: NodeCheckDialogView) => void;
+}
+
+function NodeCheckDialogActions(props: NodeCheckDialogActionsProps) {
+  const { s } = useTranslation();
+  return (
+    <>
+      <StudioButton variant="text" onClick={props.onDismiss}>
+        {props.running ? s.nodeCheckBackground : s.nodeCheckClose}
+      </StudioButton>
+      {props.running ? (
+        <StudioButton
+          variant="outlined"
+          disabled={props.stage === 'cancelling' || props.submitting}
+          onClick={props.onCancel}
+        >
+          {s.nodeCheckCancel}
+        </StudioButton>
+      ) : props.showingSetup ? (
+        <>
+          {props.hasReport && (
+            <StudioButton variant="outlined" onClick={() => props.onSetView('results')}>
+              {s.nodeCheckBackToResults}
+            </StudioButton>
+          )}
+          <StudioButton
+            disabled={!props.canStart || props.loading || props.submitting}
+            loading={props.submitting}
+            onClick={props.onStart}
+          >
+            {s.nodeCheckStart}
+          </StudioButton>
+        </>
+      ) : (
+        <StudioButton
+          variant="tonal"
+          disabled={props.loading || props.submitting || props.snapshotError === 'cleanup'}
+          onClick={() => props.onSetView('setup')}
+        >
+          {s.nodeCheckAgain}
+        </StudioButton>
+      )}
+    </>
   );
 }

@@ -14,6 +14,7 @@ import {
 import { clsx } from 'clsx';
 import { useTranslation } from '../../i18n';
 import { formatNetworkLatency } from '../../domain/network/diagnosisPresentation';
+import { effectiveNodeCheckReport } from '../../domain/network/nodeCheckPresentation';
 import { useNetworkStatusStore } from '../../stores/useNetworkStatusStore';
 import { isNodeCheckRunning, useNodeCheckStore } from '../../stores/useNodeCheckStore';
 import { noDragStyle } from '../../utils/windowControls';
@@ -92,10 +93,12 @@ export const NetworkStatusPopover: React.FC<NetworkStatusPopoverProps> = ({
   const isDiagnosing = useNetworkStatusStore((st) => st.isDiagnosing);
   const diagnosisError = useNetworkStatusStore((st) => st.diagnosisError);
   const nodeCheckSnapshot = useNodeCheckStore((st) => st.snapshot);
+  const lastCompletedNodeCheck = useNodeCheckStore((st) => st.lastCompletedSnapshot);
 
   const overall = resolveOverallVisual(current, s);
   const nodeCheckRunning = isNodeCheckRunning(nodeCheckSnapshot.stage);
-  const bestNode = nodeCheckSnapshot.results.find((item) => item.rank === 1);
+  const nodeCheckReport = effectiveNodeCheckReport(nodeCheckSnapshot, lastCompletedNodeCheck);
+  const bestNode = nodeCheckReport?.results.find((item) => item.rank === 1);
 
   const handleRetest = () => {
     void useNetworkStatusStore.getState().probeCurrentNetwork({
@@ -109,7 +112,7 @@ export const NetworkStatusPopover: React.FC<NetworkStatusPopoverProps> = ({
   };
   const handleOpenNodeCheck = () => {
     onClose();
-    useNodeCheckStore.getState().openDialog();
+    useNodeCheckStore.getState().openDialog(nodeCheckReport || nodeCheckRunning ? 'results' : 'setup');
   };
   const handleOpenSettings = () => {
     onClose();
@@ -168,7 +171,7 @@ export const NetworkStatusPopover: React.FC<NetworkStatusPopoverProps> = ({
       <PopoverFooter
         isDiagnosing={isDiagnosing}
         nodeCheckRunning={nodeCheckRunning}
-        hasNodeCheckResults={nodeCheckSnapshot.results.length > 0}
+        hasNodeCheckResults={Boolean(nodeCheckReport)}
         onDiagnose={handleDiagnose}
         onOpenNodeCheck={handleOpenNodeCheck}
         onOpenSettings={handleOpenSettings}

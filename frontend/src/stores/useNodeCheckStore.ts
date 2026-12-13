@@ -1,13 +1,20 @@
 import { create } from 'zustand';
 import { StudioApi } from '../ipc/bindings';
 import type { NodeCheckRequest, NodeCheckSnapshot, NodeCheckSources } from '../types/ipc';
+import { effectiveNodeCheckReport } from '../domain/network/nodeCheckPresentation';
+
+export type NodeCheckDialogView = 'results' | 'setup';
 
 interface NodeCheckState {
   sources: NodeCheckSources;
   snapshot: NodeCheckSnapshot;
+  /** 最近一次包含有效明细的完整报告：新任务取消或失败时仍可回看，避免被迫重测。 */
+  lastCompletedSnapshot: NodeCheckSnapshot | null;
   loading: boolean;
   dialogOpen: boolean;
-  openDialog: () => void;
+  dialogView: NodeCheckDialogView;
+  openDialog: (view?: NodeCheckDialogView) => void;
+  setDialogView: (view: NodeCheckDialogView) => void;
   closeDialog: () => void;
   apply: (snapshot: NodeCheckSnapshot) => void;
   restore: () => Promise<void>;
@@ -22,22 +29,38 @@ export function isNodeCheckRunning(stage: string): boolean {
   return ['preparing', 'screening', 'deep', 'waiting', 'cancelling'].includes(stage);
 }
 
-// 只保存本次桌面进程的脱敏结果；窗口重建后从后端取回进度。
+// 启动与窗口重建时从后端取回最近一次已持久化的脱敏报告或当前进度。
 export const useNodeCheckStore = create<NodeCheckState>((set, get) => ({
   sources: { profiles: [], kernels: [], direct_allowed: false },
   snapshot: {
     run_id: 0, revision: 0, stage: 'idle', total: 0, completed: 0,
     qualified: 0, skipped: 0, notices: 0, error: '', results: [],
   },
+  lastCompletedSnapshot: null,
   loading: false,
   dialogOpen: false,
-  openDialog: () => set({ dialogOpen: true }),
+  dialogView: 'setup',
+  openDialog: (view) => {
+    const state = get();
+    const hasReport = effectiveNodeCheckReport(state.snapshot, state.lastCompletedSnapshot) !== null;
+    const nextView: NodeCheckDialogView =
+      view === 'setup' ? 'setup' : view === 'results' || hasReport ? 'results' : 'setup';
+    set({ dialogOpen: true, dialogView: nextView });
+  },
+  setDialogView: (view) => set({ dialogView: view }),
   closeDialog: () => set({ dialogOpen: false }),
   apply: (snapshot) => {
     const current = get().snapshot;
     if (snapshot.run_id < current.run_id ||
       (snapshot.run_id === current.run_id && snapshot.revision <= current.revision)) return;
-    set({ snapshot });
+    const hasResults = snapshot.results.length > 0;
+    const nextLastCompleted = hasResults ? snapshot : get().lastCompletedSnapshot;
+    const finishedNow = isNodeCheckRunning(current.stage) && !isNodeCheckRunning(snapshot.stage);
+    set({
+      snapshot,
+      lastCompletedSnapshot: nextLastCompleted,
+      ...(finishedNow && hasResults ? { dialogView: 'results' } : {}),
+    });
   },
   restore: async () => {
     await StudioApi.getNodeCheckSnapshot().then(get().apply).catch(() => {});
@@ -69,6 +92,10 @@ export const useNodeCheckStore = create<NodeCheckState>((set, get) => ({
     }
     return kernel.id;
   },
-  start: async (request) => get().apply(await StudioApi.startNodeCheck(request)),
+  start: async (request) => {
+    const next = await StudioApi.startNodeCheck(request);
+    get().apply(next);
+    set({ dialogView: 'results' });
+  },
   cancel: async () => get().apply(await StudioApi.cancelNodeCheck(get().snapshot.run_id)),
 }));

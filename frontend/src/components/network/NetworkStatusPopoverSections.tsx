@@ -22,7 +22,7 @@ import {
 } from '../../domain/network/diagnosisPresentation';
 import { formatEgressCountryDisplay } from '../../domain/quota/egressRegions';
 import { copyTextToClipboard } from '../../utils/clipboard';
-import { nodeCheckStageLabel } from './NodeCheckDialog';
+import { nodeCheckStageLabel } from '../../domain/network/nodeCheckPresentation';
 
 export type NetworkVisualTone = 'success' | 'warning' | 'error' | 'neutral';
 

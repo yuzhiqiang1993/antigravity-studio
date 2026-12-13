@@ -1184,6 +1184,18 @@ export interface NetworkProxyEndpoint {
   port: number;
 }
 
+/** NodeCheckActiveItem 描述体检过程中正在探测的单条线路及当前子步骤（仅含脱敏展示字段）。 */
+export interface NodeCheckActiveItem {
+  provider: string;
+  name: string;
+  protocol: string;
+  region?: string;
+  step: string;
+  current?: number;
+  total?: number;
+  latency_ms?: number;
+}
+
 export interface NodeCheckKernel {
   id: string;
   path: string;
@@ -1217,7 +1229,7 @@ export interface NodeCheckResult {
   transfers: number;
 }
 
-/** NodeCheckSnapshot 进度按阶段计数，结束后才携带结果。版本用于丢弃晚到事件。 */
+/** NodeCheckSnapshot 进度按阶段计数，运行中附带在途节点与近期完成流水，结束后携带完整结果。 */
 export interface NodeCheckSnapshot {
   run_id: number;
   revision: number;
@@ -1228,6 +1240,9 @@ export interface NodeCheckSnapshot {
   notices: number;
   qualified: number;
   error: string;
+  checked_at?: number;
+  active?: NodeCheckActiveItem[];
+  recent?: NodeCheckResult[];
   results: NodeCheckResult[];
 }
 
@@ -2256,7 +2271,7 @@ export const StudioService = {
   getModelLatencyStats(query: ActivityLogFilter | null): Promise<ModelLatencyOverview | null> {
     return call("StudioService.GetModelLatencyStats", query);
   },
-  /** GetNodeCheckSnapshot 恢复当前任务或最近一次脱敏结果，不触发探测。 */
+  /** GetNodeCheckSnapshot 恢复当前任务或最近一次已完成并持久化的脱敏结果，不触发探测。 */
   getNodeCheckSnapshot(): Promise<NodeCheckSnapshot> {
     return call("StudioService.GetNodeCheckSnapshot");
   },
