@@ -2162,7 +2162,6 @@ async function main() {
   check('subagent disabled provider filtered', gotCandidates.some((c) => c.id === 'disabled-provider-model'), false);
   check('subagent tiered filtered', gotCandidates.some((c) => c.id === 'tiered'), false);
   check('subagent same provider variants included', gotCandidates.some((c) => c.id === 'missing-provider'), true);
-  check('subagent tier names', subagent.resolveOfficialTierModelNames(officialModels), ['Tier Model']);
 
   // ---------- Accounts 唤醒后端进度映射 ----------
   const wakeDefaults = await loadModule('src/screens/Accounts/dialogs/accountWakeDefaults.ts');

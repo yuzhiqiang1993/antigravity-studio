@@ -8,20 +8,12 @@ import { updateApi } from "./domains/update";
 import { usageApi } from "./domains/usage";
 
 export type {
-  AccountSwitchReport,
   AccountWakeItemState,
   AccountWakeProgress,
-  ClaudeModelOption,
   ClaudeScreeningProgress,
 } from "../types/ipc";
 export type { AccountDebugEndpoint, AccountExportFormat } from "./domains/account";
 export { requireHostStatuses } from "./domains/host";
-export type {
-  SessionQueryFilter,
-  SessionsWithStatus,
-  SessionWorkspaceSyncStatus,
-  SessionWorkspaceMoveResult,
-} from "./domains/session";
 
 export {
   accountApi,

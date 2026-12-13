@@ -5,10 +5,6 @@ import type { I18nKey, TranslationParams, TranslationContext } from './types.ts'
 
 export * from './types.ts';
 export { ZH_DICT, EN_DICT, translateMessage, interpolateMessage } from './lookup.ts';
-export { zhCN } from './locales/zh-CN/index.ts';
-export { enUS } from './locales/en-US/index.ts';
-export { ZH_TRAY } from './locales/zh-CN/tray.ts';
-export { EN_TRAY } from './locales/en-US/tray.ts';
 
 /**
  * Reactive useTranslation Hook

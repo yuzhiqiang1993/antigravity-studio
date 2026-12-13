@@ -23,7 +23,7 @@ import {
   type AccountWakeStep,
 } from './AccountWakeComponents';
 import { maskEmail } from '../../../domain/quota/types';
-export { type WakeTranslator, computeWakeTierCounts, buildWakeTierFilterOptions, collectWakeTagStats, filterWakeAccounts } from './wakeSelection';
+export { computeWakeTierCounts, buildWakeTierFilterOptions, collectWakeTagStats, filterWakeAccounts } from './wakeSelection';
 
 /** 解析步骤分段控件徽章文案。 */
 function resolveWakeStepBadge(

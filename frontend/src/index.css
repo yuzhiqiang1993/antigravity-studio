@@ -101,12 +101,10 @@
   --studio-status-on-warning-container: #78350F;
 
   --studio-status-info: #075985;
-  --studio-status-on-info: #FFFFFF;
   --studio-status-info-container: #E8F3FA;
   --studio-status-on-info-container: #0C4A6E;
 
   --studio-status-error: #B91C1C;
-  --studio-status-on-error: #FFFFFF;
   --studio-status-error-container: #FDECEC;
   --studio-status-on-error-container: #7F1D1D;
 
@@ -128,7 +126,6 @@
   --studio-badge-success-dot: var(--studio-status-success, #065F46);
 
   --studio-badge-info-bg: color-mix(in srgb, var(--studio-status-info-container, #E8F3FA) 86%, var(--md-sys-color-surface-container-lowest, #FFFFFF));
-  --studio-badge-info-hover-bg: var(--studio-status-info-container, #E8F3FA);
   --studio-badge-info-fg: var(--studio-status-on-info-container, #0C4A6E);
   --studio-badge-info-border: color-mix(in srgb, var(--studio-status-info, #075985) 28%, transparent);
   --studio-badge-info-dot: var(--studio-status-info, #075985);
@@ -152,7 +149,6 @@
   --studio-badge-error-dot: var(--studio-status-error, #B91C1C);
 
   --studio-badge-neutral-bg: color-mix(in srgb, var(--md-sys-color-surface-variant, #F1F5F9) 78%, var(--md-sys-color-surface-container-lowest, #FFFFFF));
-  --studio-badge-neutral-hover-bg: var(--md-sys-color-surface-variant, #F1F5F9);
   --studio-badge-neutral-fg: var(--studio-text-secondary, #334155);
   --studio-badge-neutral-border: color-mix(in srgb, var(--md-sys-color-outline-variant, #CBD5E1) 82%, transparent);
   --studio-badge-neutral-dot: var(--studio-text-tertiary, #475569);
@@ -203,12 +199,10 @@ html.dark {
   --studio-status-on-warning-container: #FDE68A;
 
   --studio-status-info: #38BDF8;
-  --studio-status-on-info: #082F49;
   --studio-status-info-container: #0C2E45;
   --studio-status-on-info-container: #BAE6FD;
 
   --studio-status-error: #F87171;
-  --studio-status-on-error: #450A0A;
   --studio-status-error-container: #3B1215;
   --studio-status-on-error-container: #FECACA;
 
@@ -230,7 +224,6 @@ html.dark {
   --studio-badge-success-dot: #34D399;
 
   --studio-badge-info-bg: color-mix(in srgb, var(--studio-status-info-container, #0C2E45) 78%, var(--md-sys-color-surface-container, #111827));
-  --studio-badge-info-hover-bg: var(--studio-status-info-container, #0C2E45);
   --studio-badge-info-fg: var(--studio-status-on-info-container, #BAE6FD);
   --studio-badge-info-border: color-mix(in srgb, var(--studio-status-info, #38BDF8) 38%, transparent);
   --studio-badge-info-dot: var(--studio-status-info, #38BDF8);
@@ -248,7 +241,6 @@ html.dark {
   --studio-badge-error-dot: #F87171;
 
   --studio-badge-neutral-bg: color-mix(in srgb, var(--md-sys-color-surface-variant, #1E293B) 75%, transparent);
-  --studio-badge-neutral-hover-bg: var(--md-sys-color-surface-variant, #1E293B);
   --studio-badge-neutral-fg: var(--studio-text-secondary, #CBD5E1);
   --studio-badge-neutral-border: color-mix(in srgb, var(--md-sys-color-outline-variant, #475569) 70%, transparent);
   --studio-badge-neutral-dot: var(--studio-text-tertiary, #94A3B8);

@@ -17,26 +17,16 @@ export type { AccountPoolRelayStrategy, AccountServingStrategy } from './account
 import type { AccountPoolRelayStrategy, AccountServingStrategy } from './accountPoolStrategy.ts';
 import { isQuotaTrulyFull } from './quotaFormat.ts';
 export {
-  clampQuotaPercent2,
   formatQuotaPercent,
   isQuotaTrulyExhausted,
-  isQuotaTrulyFull,
-  isValidQuotaItem,
   resolveQuotaPercent,
-  resolveRawQuotaPercent,
 } from './quotaFormat.ts';
 import { isPaidTier } from './tierResolver.ts';
-export { isPaidTier, resolveAccountTier } from './tierResolver.ts';
-export type { ResolvedTier, TierEvidence } from './tierResolver.ts';
+export { resolveAccountTier } from './tierResolver.ts';
 export * from './poolQuotaAggregator.ts';
 import type {
   AccountCardUiModel,
   AccountProChannelTier,
-  AccountStatus,
-  AccountTier,
-  ModelAvailabilityStatus,
-} from './accountAnomaly.ts';
-export type {
   AccountStatus,
   AccountTier,
   ModelAvailabilityStatus,

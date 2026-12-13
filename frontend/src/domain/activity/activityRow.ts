@@ -11,8 +11,6 @@ export {
   activityGenerationTps,
   activityThroughputTps,
   isActivitySpeedEstimated,
-  medianOfNumbers,
-  pickPrimarySplitP50Tps,
 } from './activityPresentation';
 
 type ActivityTokenFields = Pick<ActivityLog,

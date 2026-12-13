@@ -227,10 +227,6 @@ html[data-reduced-motion="true"] .studio-beacon-ready-pulse {
   .studio-skeleton-shimmer,
   .studio-spin,
   .studio-card-content-fade,
-  [style*="hub-radar-pulse"],
-  [style*="hub-orbit-spin"],
-  [style*="hub-blast-wave"],
-  [style*="hub-dot-pulse"],
   .studio-beacon-enter {
     animation: none !important;
   }
