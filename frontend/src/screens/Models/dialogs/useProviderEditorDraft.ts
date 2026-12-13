@@ -217,7 +217,7 @@ function providerFormReducer(
 export function useEditorDraft(props: EditorOptions) {
   const { initialProvider, editingSingleModel } = props;
 
-  const { s } = useTranslation();
+  const { s, t, language } = useTranslation();
   const isSingleModelMode = editingSingleModel !== null;
   const [reasoningModelId, setReasoningModelId] = useState<string | null>(null);
   const [presets, setPresets] = useState<ProviderPresetTemplate[]>([]);
@@ -281,7 +281,7 @@ export function useEditorDraft(props: EditorOptions) {
   }, []);
 
   return {
-    s, isSingleModelMode, reasoningModelId, setReasoningModelId, presets, showDiscardConfirm,
+    s, t, language, isSingleModelMode, reasoningModelId, setReasoningModelId, presets, showDiscardConfirm,
     setShowDiscardConfirm, draft, currentStep, selectedPresetId, providerId, name, protocol,
     baseUrl, apiKey, gcpProjectId, gcpLocation, modelsEndpoint, generateEndpoint,
     connectTimeoutSeconds, streamIdleTimeoutSeconds, requestTimeoutSeconds, maxRetriesText,

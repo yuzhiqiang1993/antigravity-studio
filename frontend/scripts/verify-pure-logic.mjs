@@ -909,7 +909,7 @@ async function main() {
     }).outputText;
     const makeSaveHandler = new Function('context', `
       const { useCallback, StudioApi, applyConfig, onSaveConfig, setSelectedTabId,
-        editingSingleModel, providerModelBindings, readErrorMessage } = context;
+        editingSingleModel, providerModelBindings, readErrorMessage, s } = context;
       ${saveHandlerCode}
       return handler;
     `);
@@ -970,7 +970,7 @@ async function main() {
       const calls = [];
       const effects = [];
       const handler = makeSaveHandler({
-        readErrorMessage,
+        readErrorMessage, s: ZH_DICT,
         useCallback: (callback) => callback,
         StudioApi: {
           saveProviderWithBindings: async (provider, savedBindings) => {

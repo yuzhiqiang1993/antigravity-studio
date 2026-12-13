@@ -88,26 +88,26 @@ export function useProviderSave(
   catalog: ReturnType<typeof useEditorDiscovery>,
 ) {
   const { initialProvider, initialModels, onDismiss, onSave } = props;
-  const { s, providerId, name, protocol, submissionTarget: { baseUrl }, patchDraft } = form;
+  const { s, t, language, providerId, name, protocol, submissionTarget: { baseUrl }, patchDraft } = form;
   const { buildProviderPayload, discovery } = catalog;
 
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const handleFinalSave = useCallback(async () => {
     if (!name.trim()) {
-      patchDraft({ saveError: '服务商名称不能为空' });
+      patchDraft({ saveError: s.providerNameRequired });
       return;
     }
     if (!baseUrl) {
-      patchDraft({ saveError: '请填写基础接口地址 (Base URL)' });
+      patchDraft({ saveError: s.providerBaseUrlRequired });
       return;
     }
     const parsedBase = tryParseUrl(baseUrl);
     if (!parsedBase || (parsedBase.protocol !== 'http:' && parsedBase.protocol !== 'https:')) {
-      patchDraft({ saveError: 'Base URL 必须是有效的 HTTP 或 HTTPS 地址' });
+      patchDraft({ saveError: s.providerBaseUrlInvalid });
       return;
     }
     if (discovery.selectedModelIds.length === 0) {
-      patchDraft({ saveError: '请至少选择或配置一个模型' });
+      patchDraft({ saveError: s.providerModelsRequired });
       return;
     }
     if (discovery.hasIncompleteSelected) {
@@ -118,7 +118,7 @@ export function useProviderSave(
       (id) => !discovery.fetchedModelConfigs.some((model) => model.id === id)
     );
     if (unknownModels.length > 0) {
-      patchDraft({ saveError: `以下已选模型不在当前列表中：${unknownModels.join('、')}` });
+      patchDraft({ saveError: t('providerModelsMissing', { models: unknownModels.join(language === 'en-US' ? ', ' : '、') }) });
       return;
     }
 
@@ -140,11 +140,11 @@ export function useProviderSave(
       if (err) {
         patchDraft({ saveError: err });
       } else {
-        notify.success(`服务商「${finalProvider.name}」与 ${bindings.length} 款模型已保存`);
+        notify.success(t('providerSaved', { name: finalProvider.name, count: bindings.length }));
         onDismiss();
       }
     } catch (err: unknown) {
-      patchDraft({ saveError: readErrorMessage(err) || '保存服务商失败' });
+      patchDraft({ saveError: readErrorMessage(err) || s.providerSaveFailed });
     } finally {
       setIsSaving(false);
     }
@@ -160,6 +160,8 @@ export function useProviderSave(
     initialProvider,
     initialModels,
     s,
+    t,
+    language,
     onSave,
     onDismiss,
     patchDraft,

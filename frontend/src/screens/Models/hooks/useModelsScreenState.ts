@@ -109,29 +109,20 @@ function useModelsDialogs(s: ReturnType<typeof useTranslation>['s']) {
     supportsVision: boolean;
   } | null>(null);
   const [activeModelMetaInfo, setActiveModelMetaInfo] = useState<ModelMetaInfo | null>(null);
-  const handleViewRawJson = useCallback(async () => {
+  const viewCatalogJson = useCallback(async (kind: 'raw' | 'modified') => {
+    const raw = kind === 'raw';
     try {
-      const raw = await StudioApi.getOfficialCatalogRaw();
+      const json = await (raw ? StudioApi.getOfficialCatalogRaw() : StudioApi.getOfficialCatalogModified());
       setDebugJsonState({
-        title: s.modelsRawJsonTitle || '官方模型列表原始 JSON',
-        json: raw || '{\n  "models": []\n}',
+        title: raw ? s.modelsRawJsonTitle : s.modelsModifiedJsonTitle,
+        json: json || '{\n  "models": []\n}',
       });
     } catch {
-      notify.error('读取原始 JSON 失败');
+      notify.error(raw ? s.modelsReadRawJsonFailed : s.modelsReadModifiedJsonFailed);
     }
-  }, [s.modelsRawJsonTitle]);
-
-  const handleViewModifiedJson = useCallback(async () => {
-    try {
-      const modified = await StudioApi.getOfficialCatalogModified();
-      setDebugJsonState({
-        title: s.modelsModifiedJsonTitle || '下发给客户端的模型列表 JSON',
-        json: modified || '{\n  "models": []\n}',
-      });
-    } catch {
-      notify.error('读取修改后 JSON 失败');
-    }
-  }, [s.modelsModifiedJsonTitle]);
+  }, [s]);
+  const handleViewRawJson = useCallback(() => viewCatalogJson('raw'), [viewCatalogJson]);
+  const handleViewModifiedJson = useCallback(() => viewCatalogJson('modified'), [viewCatalogJson]);
 
   return {
     showProviderEditor, setShowProviderEditor, editingProvider, setEditingProvider,
@@ -153,7 +144,7 @@ function useProviderTabs(
     const list: ProviderTabItem[] = [
       {
         id: 'official',
-        title: s.modelsOfficialDefault || '官方默认',
+        title: s.modelsOfficialDefault,
         iconKind: 'official',
         count: officialGroupCount,
       },

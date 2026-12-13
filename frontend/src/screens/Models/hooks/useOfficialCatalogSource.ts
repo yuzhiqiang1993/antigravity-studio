@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { I18nDictionary } from '../../../i18n';
+import { fillTemplate } from '../../../i18n/interpolate';
 import { StudioApi } from '../../../ipc/bindings';
 import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
@@ -250,7 +251,7 @@ function useCatalogSourceChanges(params: CatalogSourceParams, snapshot: ReturnTy
 }
 
 function useOfficialGroupToggle(params: CatalogSourceParams, snapshot: ReturnType<typeof useCatalogSnapshot>) {
-  const { disabledCatalogModelIds } = params;
+  const { disabledCatalogModelIds, s } = params;
   const { applyConfig } = snapshot;
   const [pendingDisabledOverrides, setPendingDisabledOverrides] = useState<Record<string, boolean>>({});
   const toggleSeqRef = useRef<Record<string, number>>({});
@@ -294,13 +295,11 @@ function useOfficialGroupToggle(params: CatalogSourceParams, snapshot: ReturnTyp
         } catch {
           // 后端已提交，后续 config_changed 事件仍会完成对账。
         }
-        notify.success(
-          isCurrentlyDisabled
-            ? `已启用模型「${group.baseName}」`
-            : `已停用模型「${group.baseName}」`
-        );
+        notify.success(fillTemplate(isCurrentlyDisabled ? s.modelsModelEnabled : s.modelsModelDisabled, {
+          name: group.baseName,
+        }));
       } catch (err: unknown) {
-        notify.error(`切换模型状态失败：${readErrorMessage(err) || '未知错误'}`);
+        notify.error(fillTemplate(s.modelsToggleFailed, { error: readErrorMessage(err) || s.commonUnknownError }));
       } finally {
         setPendingDisabledOverrides((prev) => {
           let changed = false;
@@ -315,7 +314,7 @@ function useOfficialGroupToggle(params: CatalogSourceParams, snapshot: ReturnTyp
         });
       }
     },
-    [effectiveDisabledCatalogModelIds, applyConfig]
+    [effectiveDisabledCatalogModelIds, applyConfig, s]
   );
 
   return { effectiveDisabledCatalogModelIds, handleToggleOfficialGroup };
