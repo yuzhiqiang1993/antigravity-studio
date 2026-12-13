@@ -68,7 +68,8 @@ func exitPriority(c *candidate, used map[string]bool) int {
 	return 0
 }
 
-// 推荐主力严格按性能；备用优先独立出口，最慢耗时相差不超过 20% 时兼顾传输方式。
+// 推荐主力严格按性能；前两个备用优先独立出口，最慢耗时相差不超过 20% 时兼顾传输方式；
+// 其余通过完整复测的节点继续按综合质量顺延排名，未过复测的不赋予名次。
 func recommendations(all []*candidate) []model.NodeCheckResult {
 	groups := map[string]string{}
 	var passed []*candidate
@@ -86,9 +87,9 @@ func recommendations(all []*candidate) []model.NodeCheckResult {
 	slices.SortStableFunc(passed, compareQuality)
 	used, transports := map[string]bool{}, map[string]bool{}
 	out := make([]model.NodeCheckResult, 0, len(all))
-	for rank := 1; rank <= 3 && len(passed) > 0; rank++ {
+	for rank := 1; len(passed) > 0; rank++ {
 		best := 0
-		if rank > 1 {
+		if rank == 2 || rank == 3 {
 			for i, c := range passed {
 				if exitPriority(c, used) < exitPriority(passed[best], used) {
 					best = i

@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -29,19 +31,22 @@ func TestLocalPortsOnly(t *testing.T) {
 
 func TestNodeCheckRecommendations(t *testing.T) {
 	newCandidate := func(name, exit, transport string, worst int64) *candidate {
-		return &candidate{node: Node{Transport: transport}, exit: exit, result: model.NodeCheckResult{Provider: "青山", Name: name, Status: "passed", Success: 10, Transfers: 2, WorstMS: worst}}
+		return &candidate{node: Node{Transport: transport}, exit: exit, result: model.NodeCheckResult{Provider: "青山", Name: name, Status: "passed", Success: probeRounds, Transfers: transferRounds, WorstMS: worst}}
 	}
 	missed := newCandidate("断流", "Z", "udp", 1)
 	missed.result.Transfers = 1
 	missed.result.Status = "transfer"
 	all := []*candidate{missed, newCandidate("主力", "A", "udp", 100), newCandidate("别名", "A", "udp", 102), newCandidate("同协议", "B", "udp", 110), newCandidate("互补", "C", "tcp", 120), newCandidate("更慢", "D", "tcp", 400)}
 	result := recommendations(all)
-	for i, name := range []string{"主力", "互补", "同协议"} {
+	for i, name := range []string{"主力", "互补", "同协议", "别名", "更慢"} {
 		if result[i].Name != name || result[i].Rank != i+1 {
 			t.Fatalf("rank %d: %+v", i+1, result[i])
 		}
 	}
-	if result[0].ExitGroup != all[2].result.ExitGroup {
+	if result[5].Name != "断流" || result[5].Rank != 0 {
+		t.Fatalf("failed node should not be ranked: %+v", result[5])
+	}
+	if result[0].ExitGroup != result[3].ExitGroup {
 		t.Error("same exit not grouped")
 	}
 	if got := recommendations([]*candidate{missed, newCandidate("唯一", "A", "udp", 99)}); got[0].Rank != 1 || got[1].Rank != 0 {
@@ -119,7 +124,7 @@ func TestNodeCheckRecommendsProviderAndNode(t *testing.T) {
 		t.Fatalf("unexpected snapshot: %+v %v", result, phases)
 	}
 	rec := result.Results[0]
-	if rec.Provider != "青山机场" || rec.Name != "东京 03" || rec.Rank != 1 || rec.Region != "JP" || rec.Success != 10 || rec.Transfers != 2 {
+	if rec.Provider != "青山机场" || rec.Name != "东京 03" || rec.Rank != 1 || rec.Region != "JP" || rec.Success != probeRounds || rec.Transfers != transferRounds {
 		t.Fatalf("recommendation: %+v", rec)
 	}
 	raw, _ := json.Marshal(result)
@@ -240,7 +245,7 @@ func TestNodeCheckRetainsConfirmedCandidateAfterRegionLimit(t *testing.T) {
 		t.Fatal("region limit crossed routes")
 	}
 	r.retest(t.Context(), Node{}, a)
-	if a.result.Status != "passed" || a.result.Success != 10 || a.result.Transfers != 2 || termsCalls != 2 {
+	if a.result.Status != "passed" || a.result.Success != probeRounds || a.result.Transfers != transferRounds || termsCalls != 2 {
 		t.Fatalf("confirmed candidate was lost: %+v", a.result)
 	}
 	a.exit = "previous"
@@ -268,5 +273,137 @@ func TestNodeCheckWaitForActiveSession(t *testing.T) {
 	}
 	if r.waitIdle(ctx) {
 		t.Fatal("continued after cancellation")
+	}
+}
+
+func TestNodeCheckConcurrentRegionLookupsAndExitCache(t *testing.T) {
+	exitByPort := map[string]string{
+		"http://127.0.0.1:17001": "203.0.113.1",
+		"http://127.0.0.1:17002": "203.0.113.2",
+		"http://127.0.0.1:17003": "203.0.113.3",
+		"http://127.0.0.1:17004": "203.0.113.1",
+	}
+	var termsCalls atomic.Int32
+	var secondaryReachCalls atomic.Int32
+	allArrived := make(chan struct{})
+	var closeOnce sync.Once
+
+	r := run{
+		Plan: Plan{
+			Ports:       "17001 17002 17003 17004",
+			GatewayPort: func() int { return 8321 },
+			Active:      func() bool { return false },
+			Regions:     &network.AntigravityRegionCache{},
+			Progress:    func(model.NodeCheckSnapshot) {},
+		},
+		countries: []string{"Japan"},
+	}
+	r.probe = func(_ context.Context, node Node, _ int, _ func() bool) (*Probe, error) {
+		exitIP := exitByPort[node.Endpoint]
+		return fakeProbe(func(req *http.Request) (*http.Response, error) {
+			switch req.URL.Host {
+			case "cloudcode-pa.googleapis.com":
+				secondaryReachCalls.Add(1)
+				return probeResponse(404, `{"error":{"code":404}}`), nil
+			case "api64.ipify.org":
+				return probeResponse(200, exitIP), nil
+			case "policies.google.com":
+				if termsCalls.Add(1) >= 3 {
+					closeOnce.Do(func() { close(allArrived) })
+				}
+				select {
+				case <-allArrived:
+				case <-time.After(3 * time.Second):
+					t.Errorf("region lookups did not run concurrently")
+				}
+				return probeResponse(200, "Country version: Japan<"), nil
+			case "speed.cloudflare.com":
+				return probeResponse(200, strings.Repeat("a", transferBytes)), nil
+			default:
+				return probeResponse(404, `{"error":{"code":404}}`), nil
+			}
+		}), nil
+	}
+
+	result := r.execute(t.Context())
+	if result.Error != "" || result.Qualified != 4 {
+		t.Fatalf("unexpected snapshot: %+v", result)
+	}
+	if got := termsCalls.Load(); got != 3 {
+		t.Fatalf("expected 3 deduplicated region lookups (4 nodes, 3 exits), got %d", got)
+	}
+	if got := secondaryReachCalls.Load(); got != 0 {
+		t.Fatalf("screening should skip secondary reach URL, got %d calls", got)
+	}
+}
+
+func TestNodeCheckDeepRetestParallelRequestsSerializedTransfer(t *testing.T) {
+	var firstRoundArrived atomic.Int32
+	firstRoundRelease := make(chan struct{})
+	var releaseOnce sync.Once
+
+	var activeTransfers atomic.Int32
+	var maxTransfers atomic.Int32
+
+	r := run{
+		Plan: Plan{
+			GatewayPort: func() int { return 8321 },
+			Active:      func() bool { return false },
+			Progress:    func(model.NodeCheckSnapshot) {},
+		},
+		countries: []string{"Japan"},
+	}
+	r.probe = func(_ context.Context, node Node, _ int, _ func() bool) (*Probe, error) {
+		var nodeSeenFirst atomic.Bool
+		return fakeProbe(func(req *http.Request) (*http.Response, error) {
+			switch req.URL.Host {
+			case "daily-cloudcode-pa.googleapis.com":
+				if nodeSeenFirst.CompareAndSwap(false, true) {
+					if firstRoundArrived.Add(1) >= 4 {
+						releaseOnce.Do(func() { close(firstRoundRelease) })
+					}
+					select {
+					case <-firstRoundRelease:
+					case <-time.After(3 * time.Second):
+						t.Errorf("deep short requests did not run concurrently")
+					}
+				}
+				return probeResponse(404, `{"error":{"code":404}}`), nil
+			case "speed.cloudflare.com":
+				cur := activeTransfers.Add(1)
+				for {
+					prev := maxTransfers.Load()
+					if cur <= prev || maxTransfers.CompareAndSwap(prev, cur) {
+						break
+					}
+				}
+				time.Sleep(10 * time.Millisecond)
+				activeTransfers.Add(-1)
+				return probeResponse(200, strings.Repeat("a", transferBytes)), nil
+			case "api64.ipify.org":
+				return probeResponse(200, "203.0.113.99"), nil
+			default:
+				return probeResponse(404, `{"error":{"code":404}}`), nil
+			}
+		}), nil
+	}
+
+	batch := make([]*candidate, 4)
+	nodes := make([]Node, 4)
+	for i := range 4 {
+		nodes[i] = Node{Endpoint: fmt.Sprintf("http://127.0.0.1:%d", 17101+i), Name: fmt.Sprintf("Node-%d", i+1), Protocol: "http"}
+		batch[i] = &candidate{node: nodes[i], result: model.NodeCheckResult{Name: nodes[i].Name, Status: "candidate"}}
+	}
+
+	if failure := r.runDeepBatch(t.Context(), batch, nodes); failure != "" {
+		t.Fatalf("unexpected failure: %s", failure)
+	}
+	if maxTransfers.Load() != 1 {
+		t.Fatalf("expected transfer concurrency strictly 1, got %d", maxTransfers.Load())
+	}
+	for _, c := range batch {
+		if c.result.Status != "passed" || c.result.Success != probeRounds || c.result.Transfers != transferRounds {
+			t.Fatalf("candidate did not pass deep retest: %+v", c.result)
+		}
 	}
 }

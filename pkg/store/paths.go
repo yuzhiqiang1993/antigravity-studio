@@ -17,6 +17,7 @@ const (
 	PoolRuntimeStateFileName     = ".pool_runtime_state.json"
 	HostObservedStateFileName    = ".host_observed_state.json"
 	HostGatewayRoutesFileName    = ".host_gateway_routes.json"
+	NodeCheckSnapshotFileName    = ".node_check_snapshot.json"
 	GoAppLockFileName            = "app-go.lock" // Go 版单实例锁文件名
 )
 
@@ -170,6 +171,11 @@ func (p *AppDataPaths) HostObservedStateFile() string {
 // HostGatewayRoutesFile 返回已观测经由本机网关路由的宿主运行实例缓存路径。
 func (p *AppDataPaths) HostGatewayRoutesFile() string {
 	return filepath.Join(p.RootDir(), HostGatewayRoutesFileName)
+}
+
+// NodeCheckSnapshotFile 返回最近一次已完成且脱敏的本机线路体检报告缓存路径。
+func (p *AppDataPaths) NodeCheckSnapshotFile() string {
+	return filepath.Join(p.RootDir(), NodeCheckSnapshotFileName)
 }
 
 // GoAppLockFile 返回 Go 版专用实例锁路径。

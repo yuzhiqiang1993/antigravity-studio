@@ -46,16 +46,31 @@ type NodeCheckResult struct {
 	Transfers     int    `json:"transfers"`
 }
 
-// NodeCheckSnapshot 进度按阶段计数，结束后才携带结果。版本用于丢弃晚到事件。
+// NodeCheckActiveItem 描述体检过程中正在探测的单条线路及当前子步骤（仅含脱敏展示字段）。
+type NodeCheckActiveItem struct {
+	Provider  string `json:"provider"`
+	Name      string `json:"name"`
+	Protocol  string `json:"protocol"`
+	Region    string `json:"region,omitempty"`
+	Step      string `json:"step"`
+	Current   int    `json:"current,omitempty"`
+	Total     int    `json:"total,omitempty"`
+	LatencyMS int64  `json:"latency_ms,omitempty"`
+}
+
+// NodeCheckSnapshot 进度按阶段计数，运行中附带在途节点与近期完成流水，结束后携带完整结果。
 type NodeCheckSnapshot struct {
-	RunID     int64             `json:"run_id"`
-	Revision  int64             `json:"revision"`
-	Stage     string            `json:"stage"`
-	Total     int               `json:"total"`
-	Completed int               `json:"completed"`
-	Skipped   int               `json:"skipped"`
-	Notices   int               `json:"notices"`
-	Qualified int               `json:"qualified"`
-	Error     string            `json:"error"`
-	Results   []NodeCheckResult `json:"results"`
+	RunID     int64                 `json:"run_id"`
+	Revision  int64                 `json:"revision"`
+	Stage     string                `json:"stage"`
+	Total     int                   `json:"total"`
+	Completed int                   `json:"completed"`
+	Skipped   int                   `json:"skipped"`
+	Notices   int                   `json:"notices"`
+	Qualified int                   `json:"qualified"`
+	Error     string                `json:"error"`
+	CheckedAt int64                 `json:"checked_at,omitempty"`
+	Active    []NodeCheckActiveItem `json:"active,omitempty"`
+	Recent    []NodeCheckResult     `json:"recent,omitempty"`
+	Results   []NodeCheckResult     `json:"results"`
 }

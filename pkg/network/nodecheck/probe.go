@@ -21,7 +21,7 @@ const (
 	exitURL        = "https://api64.ipify.org/"
 	transferURL    = "https://speed.cloudflare.com/__down?bytes=2097152"
 	transferBytes  = 2 << 20
-	probeRounds    = 10
+	probeRounds    = 3
 	transferRounds = 2
 
 	// 建连、握手、短请求与完整传输的时限分别生效。
@@ -155,6 +155,11 @@ func (p *Probe) closeIdle() {
 	if p.transport != nil {
 		p.transport.CloseIdleConnections()
 	}
+}
+
+// ReachPrimary 只探测运行时实际使用的主端点，供初筛阶段提速，避免每次串行多测旧域名。
+func (p *Probe) ReachPrimary(ctx context.Context) (int64, string) {
+	return p.reachOne(ctx, reachURLs[0])
 }
 
 // Reach uses the same daily endpoint as the runtime. The older host is only a reference.

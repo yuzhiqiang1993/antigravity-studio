@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,6 +25,7 @@ func RunNodeCheckSupervisor() bool { return nodecheck.RunSupervisor() }
 
 type nodeCheckCoordinator struct {
 	mu              sync.Mutex
+	hydrated        bool
 	profiles        map[string]nodecheck.Source
 	kernels         map[string]model.NodeCheckKernel
 	automaticKernel string
@@ -31,6 +34,48 @@ type nodeCheckCoordinator struct {
 	cancel          context.CancelFunc
 	snapshot        model.NodeCheckSnapshot
 	lastEvent       time.Time
+}
+
+const maxPersistedNodeCheckBytes = 4 << 20
+
+func (n *nodeCheckCoordinator) hydrateLocked(paths *store.AppDataPaths) {
+	if n.hydrated {
+		return
+	}
+	n.hydrated = true
+	if n.snapshot.RunID != 0 || paths == nil {
+		return
+	}
+	raw, err := os.ReadFile(paths.NodeCheckSnapshotFile())
+	if err != nil || len(raw) == 0 || len(raw) > maxPersistedNodeCheckBytes {
+		return
+	}
+	var saved model.NodeCheckSnapshot
+	if json.Unmarshal(raw, &saved) != nil || saved.Stage != "completed" || len(saved.Results) == 0 {
+		return
+	}
+	if saved.RunID < 1 {
+		saved.RunID = 1
+	}
+	if saved.Revision < 1 {
+		saved.Revision = 1
+	}
+	saved.Error = ""
+	n.snapshot = saved
+}
+
+func persistNodeCheckSnapshot(paths *store.AppDataPaths, snapshot model.NodeCheckSnapshot) {
+	if paths == nil || snapshot.Stage != "completed" || len(snapshot.Results) == 0 {
+		return
+	}
+	payload, err := json.Marshal(snapshot)
+	if err != nil {
+		log.Printf("[NodeCheck] 序列化脱敏体检结果失败: %v", err)
+		return
+	}
+	if err := store.WriteFileAtomically(paths.NodeCheckSnapshotFile(), payload, true); err != nil {
+		log.Printf("[NodeCheck] 写入脱敏体检结果失败: %v", err)
+	}
 }
 
 func (n *nodeCheckCoordinator) addProfile(source nodecheck.Source) model.NodeCheckSource {
@@ -156,6 +201,7 @@ func (s *StudioService) StartNodeCheck(req model.NodeCheckRequest) (model.NodeCh
 	n := &s.nodeChecks
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	n.hydrateLocked(s.paths)
 	if n.cancel != nil || n.snapshot.Error == "cleanup" {
 		return n.snapshot, errors.New("node check unavailable")
 	}
@@ -217,6 +263,8 @@ func (s *StudioService) reportNodeCheck(next model.NodeCheckSnapshot, final bool
 	}
 	if final {
 		n.cancel = nil
+		next.Active = nil
+		next.Recent = nil
 		switch {
 		case next.Error == "cleanup":
 			next.Stage = "failed"
@@ -226,6 +274,7 @@ func (s *StudioService) reportNodeCheck(next model.NodeCheckSnapshot, final bool
 			next.Stage = "failed"
 		default:
 			next.Stage = "completed"
+			next.CheckedAt = time.Now().UnixMilli()
 		}
 	}
 	if next.Results == nil {
@@ -233,11 +282,15 @@ func (s *StudioService) reportNodeCheck(next model.NodeCheckSnapshot, final bool
 	}
 	next.RunID, next.Revision = prev.RunID, prev.Revision+1
 	n.snapshot = next
-	send := final || next.Stage != prev.Stage || time.Since(n.lastEvent) >= 250*time.Millisecond
+	shouldPersist := final && next.Stage == "completed" && len(next.Results) > 0
+	send := final || next.Stage != prev.Stage || next.Completed != prev.Completed || time.Since(n.lastEvent) >= 150*time.Millisecond
 	if send {
 		n.lastEvent = time.Now()
 	}
 	n.mu.Unlock()
+	if shouldPersist {
+		persistNodeCheckSnapshot(s.paths, next)
+	}
 	if send && s.eventBus != nil {
 		emitToMainWindow(s.eventBus, MyGoEventNodeCheckProgress, next)
 	}
@@ -256,11 +309,12 @@ func (s *StudioService) CancelNodeCheck(runID int64) model.NodeCheckSnapshot {
 	return n.snapshot
 }
 
-// GetNodeCheckSnapshot 恢复当前任务或最近一次脱敏结果，不触发探测。
+// GetNodeCheckSnapshot 恢复当前任务或最近一次已完成并持久化的脱敏结果，不触发探测。
 func (s *StudioService) GetNodeCheckSnapshot() model.NodeCheckSnapshot {
 	n := &s.nodeChecks
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	n.hydrateLocked(s.paths)
 	if n.snapshot.RunID == 0 {
 		return model.NodeCheckSnapshot{Stage: "idle", Results: []model.NodeCheckResult{}}
 	}
