@@ -1,0 +1,301 @@
+import type { AppConfig } from '../../../types';
+import type { HostExperimentsConfig } from '../../../types/ipc';
+import type { I18nKey } from '../../../i18n';
+
+export type HostExperimentGroupId = 'featured' | 'workspace' | 'editing' | 'browserRemote';
+
+export type HostExperimentIconId =
+  | 'flask'
+  | 'languages'
+  | 'cua'
+  | 'cookie'
+  | 'terminal'
+  | 'folderTree'
+  | 'activity'
+  | 'folderInput'
+  | 'split'
+  | 'inbox'
+  | 'externalLink'
+  | 'keyboard'
+  | 'fileCode'
+  | 'sparkles'
+  | 'scrollText'
+  | 'eyeOff'
+  | 'blocks'
+  | 'fileText'
+  | 'cast'
+  | 'import';
+
+export interface HostExperimentItem {
+  id: string;
+  group: HostExperimentGroupId;
+  flags: readonly string[];
+  /** 开启该开关时写入的值，默认为 true；减噪类反向开关设为 false。 */
+  applyValue?: boolean;
+  icon: HostExperimentIconId;
+  titleKey: I18nKey;
+  descKey: I18nKey;
+  requiresRestart?: boolean;
+}
+
+export interface HostExperimentGroup {
+  id: HostExperimentGroupId;
+  icon: HostExperimentIconId;
+  titleKey: I18nKey;
+  items: readonly HostExperimentItem[];
+}
+
+/** 面向已接管代理的 Antigravity App（2.41+）的精选实验开关清单。 */
+export const HOST_EXPERIMENT_ITEMS: readonly HostExperimentItem[] = [
+  // 常驻首屏（高频核心）
+  {
+    id: 'developer-mode',
+    group: 'featured',
+    flags: ['enable-developer-mode'],
+    icon: 'flask',
+    titleKey: 'settingsHostDevModeTitle',
+    descKey: 'settingsHostDevModeDesc',
+  },
+  {
+    id: 'native-i18n',
+    group: 'featured',
+    flags: ['enable-i18n'],
+    icon: 'languages',
+    titleKey: 'settingsHostI18nTitle',
+    descKey: 'settingsHostI18nDesc',
+  },
+  {
+    id: 'computer-use',
+    group: 'featured',
+    flags: ['enable-agy-hub-cua-macos', 'enable-agy-hub-cua-windows'],
+    icon: 'cua',
+    titleKey: 'settingsHostCuaTitle',
+    descKey: 'settingsHostCuaDesc',
+    requiresRestart: true,
+  },
+  {
+    id: 'chrome-cookie-import',
+    group: 'featured',
+    flags: ['enable-browser-chrome-cookie-import'],
+    icon: 'cookie',
+    titleKey: 'settingsHostChromeCookieTitle',
+    descKey: 'settingsHostChromeCookieDesc',
+  },
+
+  // 折叠区：界面布局与会话管理
+  {
+    id: 'bottom-terminal',
+    group: 'workspace',
+    flags: ['enable-bottom-terminal-panel'],
+    icon: 'terminal',
+    titleKey: 'settingsHostBottomTerminalTitle',
+    descKey: 'settingsHostBottomTerminalDesc',
+  },
+  {
+    id: 'file-explorer',
+    group: 'workspace',
+    flags: ['enable-file-explorer-tab'],
+    icon: 'folderTree',
+    titleKey: 'settingsHostFileExplorerTitle',
+    descKey: 'settingsHostFileExplorerDesc',
+  },
+  {
+    id: 'resource-manager',
+    group: 'workspace',
+    flags: ['enable-resource-manager'],
+    icon: 'activity',
+    titleKey: 'settingsHostResourceManagerTitle',
+    descKey: 'settingsHostResourceManagerDesc',
+  },
+  {
+    id: 'conversation-organization',
+    group: 'workspace',
+    flags: ['enable-move-conversation-to-project', 'enable-conversation-groups'],
+    icon: 'folderInput',
+    titleKey: 'settingsHostConvoOrgTitle',
+    descKey: 'settingsHostConvoOrgDesc',
+  },
+  {
+    id: 'side-question-rework',
+    group: 'workspace',
+    flags: ['enable-side-question-rework'],
+    icon: 'split',
+    titleKey: 'settingsHostSideQuestionTitle',
+    descKey: 'settingsHostSideQuestionDesc',
+  },
+  {
+    id: 'sidebar-inbox',
+    group: 'workspace',
+    flags: ['enable-sidebar-redesign', 'enable-sidebar-inbox-mode'],
+    icon: 'inbox',
+    titleKey: 'settingsHostSidebarInboxTitle',
+    descKey: 'settingsHostSidebarInboxDesc',
+  },
+  {
+    id: 'open-with',
+    group: 'workspace',
+    flags: ['enable-open-with'],
+    icon: 'externalLink',
+    titleKey: 'settingsHostOpenWithTitle',
+    descKey: 'settingsHostOpenWithDesc',
+  },
+
+  // 折叠区：输入、性能与减噪
+  {
+    id: 'keybinding-customization',
+    group: 'editing',
+    flags: ['enable-keybinding-customization'],
+    icon: 'keyboard',
+    titleKey: 'settingsHostKeybindingsTitle',
+    descKey: 'settingsHostKeybindingsDesc',
+  },
+  {
+    id: 'paste-snippet',
+    group: 'editing',
+    flags: ['enable-paste-text-as-snippet'],
+    icon: 'fileCode',
+    titleKey: 'settingsHostPasteSnippetTitle',
+    descKey: 'settingsHostPasteSnippetDesc',
+  },
+  {
+    id: 'input-autocomplete',
+    group: 'editing',
+    flags: ['enable-input-autocomplete'],
+    icon: 'sparkles',
+    titleKey: 'settingsHostInputAutocompleteTitle',
+    descKey: 'settingsHostInputAutocompleteDesc',
+  },
+  {
+    id: 'markdown-virtualize',
+    group: 'editing',
+    flags: ['markdown-virtualize-long-documents'],
+    icon: 'scrollText',
+    titleKey: 'settingsHostMarkdownVirtualizeTitle',
+    descKey: 'settingsHostMarkdownVirtualizeDesc',
+  },
+  {
+    id: 'hide-upgrade-prompts',
+    group: 'editing',
+    flags: ['enable-model-selector-upgrade-prompts'],
+    applyValue: false,
+    icon: 'eyeOff',
+    titleKey: 'settingsHostHideUpgradePromptsTitle',
+    descKey: 'settingsHostHideUpgradePromptsDesc',
+  },
+
+  // 折叠区：浏览器、远程与迁移
+  {
+    id: 'browser-webmcp',
+    group: 'browserRemote',
+    flags: ['enable-browser-subagent-webmcp'],
+    icon: 'blocks',
+    titleKey: 'settingsHostBrowserWebMcpTitle',
+    descKey: 'settingsHostBrowserWebMcpDesc',
+  },
+  {
+    id: 'browser-inline-pdf',
+    group: 'browserRemote',
+    flags: ['enable-browser-subagent-inline-pdf'],
+    icon: 'fileText',
+    titleKey: 'settingsHostBrowserInlinePdfTitle',
+    descKey: 'settingsHostBrowserInlinePdfDesc',
+  },
+  {
+    id: 'remote-browser-stream',
+    group: 'browserRemote',
+    flags: ['enable-remote-control-hub-browser-stream'],
+    icon: 'cast',
+    titleKey: 'settingsHostRemoteBrowserStreamTitle',
+    descKey: 'settingsHostRemoteBrowserStreamDesc',
+  },
+  {
+    id: 'external-agent-migration',
+    group: 'browserRemote',
+    flags: ['enable-external-agent-migration'],
+    icon: 'import',
+    titleKey: 'settingsHostExternalMigrationTitle',
+    descKey: 'settingsHostExternalMigrationDesc',
+  },
+];
+
+export const HOST_EXPERIMENT_GROUPS: readonly HostExperimentGroup[] = [
+  {
+    id: 'featured',
+    icon: 'flask',
+    titleKey: 'settingsHostFlagGroupFeatured',
+    items: HOST_EXPERIMENT_ITEMS.filter((item) => item.group === 'featured'),
+  },
+  {
+    id: 'workspace',
+    icon: 'folderTree',
+    titleKey: 'settingsHostFlagGroupWorkspace',
+    items: HOST_EXPERIMENT_ITEMS.filter((item) => item.group === 'workspace'),
+  },
+  {
+    id: 'editing',
+    icon: 'sparkles',
+    titleKey: 'settingsHostFlagGroupEditing',
+    items: HOST_EXPERIMENT_ITEMS.filter((item) => item.group === 'editing'),
+  },
+  {
+    id: 'browserRemote',
+    icon: 'cast',
+    titleKey: 'settingsHostFlagGroupBrowserRemote',
+    items: HOST_EXPERIMENT_ITEMS.filter((item) => item.group === 'browserRemote'),
+  },
+];
+
+export function isHostExperimentItemEnabled(
+  config: AppConfig | null,
+  item: HostExperimentItem,
+): boolean {
+  const exp = config?.host_experiments;
+  const expected = item.applyValue ?? true;
+  return Boolean(exp?.enabled && item.flags.every((flag) => exp.overrides?.[flag] === expected));
+}
+
+export function buildNextHostExperimentsConfig(
+  config: AppConfig | null,
+  item: HostExperimentItem,
+  next: boolean,
+): HostExperimentsConfig {
+  return buildBatchHostExperimentsConfig(config, [item], next);
+}
+
+export function buildBatchHostExperimentsConfig(
+  config: AppConfig | null,
+  items: readonly HostExperimentItem[],
+  next: boolean,
+): HostExperimentsConfig {
+  const current = config?.host_experiments;
+  const overrides: Record<string, boolean> =
+    current?.enabled && current.overrides ? { ...current.overrides } : {};
+  for (const item of items) {
+    const targetValue = item.applyValue ?? true;
+    for (const flag of item.flags) {
+      if (next) {
+        overrides[flag] = targetValue;
+      } else {
+        delete overrides[flag];
+      }
+    }
+  }
+  return {
+    enabled: Object.keys(overrides).length > 0,
+    overrides,
+  };
+}
+
+export function matchesHostExperimentQuery(
+  item: HostExperimentItem,
+  rawQuery: string,
+  title: string,
+  description: string,
+): boolean {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) return true;
+  if (title.toLowerCase().includes(q) || description.toLowerCase().includes(q)) {
+    return true;
+  }
+  return item.flags.some((flag) => flag.toLowerCase().includes(q));
+}

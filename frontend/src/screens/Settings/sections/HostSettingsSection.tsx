@@ -6,7 +6,6 @@ import { useTranslation } from '../../../i18n';
 import { SettingRow, SettingsCard } from '../../../components/ui/SettingRow';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { HostComposerCdpPanel } from '../../../components/host/HostComposerCdpPanel';
-import { HostDeveloperModeCard } from './HostDeveloperModeCard';
 
 /** 宿主路径键。 */
 const HOST_PATH_KEYS = ['ide', 'app', 'extension', 'cli'] as const;
@@ -22,9 +21,8 @@ export interface HostSettingsSectionProps {
  * 宿主增强分区。
  *
  * 集中管理面向外部宿主客户端的增强配置：
- * 1. 宿主开发者面板（向已接管代理的 Antigravity App 注入 enable-developer-mode）；
- * 2. 客户端界面增强（Composer HUD）；
- * 3. 宿主安装路径与启动参数。
+ * 1. 客户端界面增强（Composer HUD）；
+ * 2. 宿主安装路径与启动参数。
  */
 export const HostSettingsSection: React.FC<HostSettingsSectionProps> = ({
   config,
@@ -32,7 +30,6 @@ export const HostSettingsSection: React.FC<HostSettingsSectionProps> = ({
 }) => {
   return (
     <div className="flex w-full flex-col gap-4">
-      <HostDeveloperModeCard config={config} />
       <HostComposerCdpPanel />
       <HostPathSettingsCard config={config} onConfigureHostPath={onConfigureHostPath} />
     </div>
