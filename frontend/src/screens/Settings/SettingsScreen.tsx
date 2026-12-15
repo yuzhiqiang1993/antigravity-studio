@@ -10,6 +10,7 @@ import { useGatewayPort } from "./hooks/useGatewayPort";
 import { dragRegionStyle } from "../../utils/windowControls";
 import { GeneralSettingsSection } from "./sections/GeneralSettingsSection";
 import { HostSettingsSection, type HostPathKey } from "./sections/HostSettingsSection";
+import { HostDeveloperModeCard } from "./sections/HostDeveloperModeCard";
 import { DataSettingsSection } from "./sections/DataSettingsSection";
 import { SubagentModelSettingsSection } from "./sections/SubagentModelSettingsSection";
 import { PerformanceSettingsSection } from "./sections/PerformanceSettingsSection";
@@ -125,6 +126,8 @@ function SettingsTabBody({
           onConfigureHostPath={onConfigureHostPath}
         />
       );
+    case "experiments":
+      return <HostDeveloperModeCard config={activeConfig} />;
     case "network":
       return (
         <NetworkSettingsTab

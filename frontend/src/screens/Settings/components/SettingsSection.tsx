@@ -1,5 +1,5 @@
 import React from 'react';
-import { Settings, Monitor, Router, Bot, HardDrive, Gauge, Info } from 'lucide-react';
+import { Settings, Monitor, FlaskConical, Router, Bot, HardDrive, Gauge, Info } from 'lucide-react';
 import type { I18nDictionary } from '../../../i18n';
 
 /**
@@ -7,11 +7,20 @@ import type { I18nDictionary } from '../../../i18n';
  *
  * Tab 栏与方向感知动画依赖该声明顺序（用于判定滑动方向）。
  */
-export type SettingsSectionId = 'general' | 'host' | 'subagent' | 'network' | 'data' | 'performance' | 'about';
+export type SettingsSectionId =
+  | 'general'
+  | 'host'
+  | 'experiments'
+  | 'subagent'
+  | 'network'
+  | 'data'
+  | 'performance'
+  | 'about';
 
 export const SETTINGS_SECTION_ORDER: SettingsSectionId[] = [
   'general',
   'host',
+  'experiments',
   'subagent',
   'network',
   'data',
@@ -26,6 +35,8 @@ export const settingsSectionIcon = (section: SettingsSectionId, size = 15): Reac
       return <Settings size={size} />;
     case 'host':
       return <Monitor size={size} />;
+    case 'experiments':
+      return <FlaskConical size={size} />;
     case 'subagent':
       return <Bot size={size} />;
     case 'network':
@@ -51,6 +62,8 @@ export const settingsSectionTitle = (section: SettingsSectionId, s: I18nDictiona
       return s.settingsGeneral;
     case 'host':
       return s.settingsHost;
+    case 'experiments':
+      return s.settingsExperimentsTab;
     case 'subagent':
       return s.settingsAiPolicyTab;
     case 'network':
