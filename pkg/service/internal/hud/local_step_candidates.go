@@ -152,9 +152,9 @@ func parseLocalStepCandidateRow(row store.LocalStepActivityRow) (string, bool, l
 func mergeNotFullyIdleCandidates(
 	s *Deps,
 	base []localSessionCandidate,
-	summaryStates map[string]session.SummaryDBConversationState,
+	summarySnap *session.SummaryStatesSnapshot,
 ) []localSessionCandidate {
-	if s == nil || s.ActivityStore == nil || len(summaryStates) == 0 {
+	if s == nil || s.ActivityStore == nil || summarySnap == nil || summarySnap.Len() == 0 {
 		return base
 	}
 	inBase := make(map[string]bool, len(base))
@@ -162,16 +162,13 @@ func mergeNotFullyIdleCandidates(
 		inBase[base[i].convID] = true
 	}
 	var missing []string
-	for cid, row := range summaryStates {
-		if row.Killed || !row.NotFullyIdle {
-			continue
-		}
+	summarySnap.ForEachNotFullyIdle(func(cid string, _ session.SummaryDBConversationState) {
 		norm, ok := NormalizeConversationID(cid)
 		if !ok || norm == "" || inBase[norm] {
-			continue
+			return
 		}
 		missing = append(missing, norm)
-	}
+	})
 	if len(missing) == 0 {
 		return base
 	}

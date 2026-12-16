@@ -33,11 +33,11 @@ func IsLocalExecutionActionKind(kind string) bool {
 	return kind == "local_tool" || kind == "background_task"
 }
 
-func loadSummaryStatesForBackgroundTasks(s *Deps) (map[string]session.SummaryDBConversationState, bool) {
+func loadSummaryStatesForBackgroundTasks(s *Deps) *session.SummaryStatesSnapshot {
 	if s == nil {
-		return nil, false
+		return nil
 	}
-	return session.LoadMergedSummaryStatesWithCapabilities(SessionRootDirs(s.sessionRoots()))
+	return session.LoadMergedSummaryStatesSnapshot(SessionRootDirs(s.sessionRoots()))
 }
 
 func readSessionDBBackgroundTasks(
@@ -90,13 +90,13 @@ func findValidBackgroundTasks(
 	s *Deps,
 	convID string,
 	nowMs int64,
-	summaryStates map[string]session.SummaryDBConversationState,
-	hasNotIdleCap bool,
+	summarySnap *session.SummaryStatesSnapshot,
 ) ([]session.SessionDBBackgroundTask, model.SessionSourceType, string, bool) {
 	if s == nil || convID == "" {
 		return nil, "", "", false
 	}
-	if row, exists := summaryStates[convID]; exists {
+	hasNotIdleCap := summarySnap.HasNotIdleCap()
+	if row, exists := summarySnap.Lookup(convID); exists {
 		if row.Killed {
 			return nil, "", "", false
 		}
@@ -124,13 +124,21 @@ func findValidBackgroundTasks(
 	return valid, srcType, dbPath, true
 }
 
-func FindValidBackgroundTasksSummary(s *Deps, convID string, nowMs int64) (backgroundTaskSummary, bool) {
-	summaryStates, hasNotIdleCap := loadSummaryStatesForBackgroundTasks(s)
-	tasks, srcType, dbPath, ok := findValidBackgroundTasks(s, convID, nowMs, summaryStates, hasNotIdleCap)
+func findValidBackgroundTasksSummaryWithSnap(
+	s *Deps,
+	convID string,
+	nowMs int64,
+	summarySnap *session.SummaryStatesSnapshot,
+) (backgroundTaskSummary, bool) {
+	tasks, srcType, dbPath, ok := findValidBackgroundTasks(s, convID, nowMs, summarySnap)
 	if !ok || len(tasks) == 0 {
 		return backgroundTaskSummary{}, false
 	}
 	return summarizeBackgroundTasks(tasks, srcType, dbPath), true
+}
+
+func FindValidBackgroundTasksSummary(s *Deps, convID string, nowMs int64) (backgroundTaskSummary, bool) {
+	return findValidBackgroundTasksSummaryWithSnap(s, convID, nowMs, loadSummaryStatesForBackgroundTasks(s))
 }
 
 func isBackgroundTaskFresh(t session.SessionDBBackgroundTask, nowMs int64) bool {

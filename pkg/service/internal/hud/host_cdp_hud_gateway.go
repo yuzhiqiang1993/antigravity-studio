@@ -32,7 +32,7 @@ func loadOrQueryHUDGatewayData(
 	convID string,
 	pricingSnap *store.PricingCatalog,
 ) (agg hudSessionAggregates, list []model.ActivityLog, stepsCount int) {
-	activityVer := s.ActivityStore.Version()
+	activityVer := s.ActivityStore.SessionVersion(convID)
 	pricingRev := ""
 	if pricingSnap != nil {
 		pricingRev = pricingSnap.Revision()

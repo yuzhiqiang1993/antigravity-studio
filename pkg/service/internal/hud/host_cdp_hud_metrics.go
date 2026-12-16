@@ -45,10 +45,11 @@ func BuildMetrics(
 	}
 
 	domLimit := parseDOMContextWindow(domContextWindow)
-	inFlight := findActiveInFlightSession(s.ProxyServer, convID)
+	activeSessions := snapshotActiveInFlightSessions(s.ProxyServer)
+	inFlight := findActiveInFlightSessionFrom(activeSessions, convID)
 	hostDirect := inFlight == nil && isHUDHostDirect(s, ctx, hostType, convID)
 	base, sessionAgg := resolveCommittedComposerHUDMetrics(s, ctx, hostType, convID, style, domLimit, inFlight != nil && !inFlight.IsRetiring, hostDirect, lang)
-	subagents, inFlightSubTokens := collectHUDSubagentsSummary(s, ctx, convID, nowMs, lang)
+	subagents, inFlightSubTokens := collectHUDSubagentsSummary(s, ctx, convID, nowMs, lang, activeSessions)
 	subagentOverlayApplied := false
 	if inFlight == nil && !hostDirect {
 		subagentOverlayApplied = applyActiveSubagentHUDRouting(base, subagents)

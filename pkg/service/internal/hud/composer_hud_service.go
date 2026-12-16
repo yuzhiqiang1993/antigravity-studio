@@ -13,8 +13,10 @@ import (
 )
 
 const (
-	maxHUDL1SessionCacheEntries = 64
-	hudStreamingDBThrottleMs    = 1500
+	maxHUDL1SessionCacheEntries  = 64
+	hudStreamingDBThrottleMs     = 1500
+	hudSubagentDiskThrottleMs    = 1500
+	hudSubagentDiskThrottleFiles = 8
 )
 
 // retainBoundedCache 保证缓存已初始化。新键在达到上限时先清空再写入；已有键只覆盖，不触发清空。
@@ -67,8 +69,10 @@ type hudSubagentActFlight struct {
 }
 
 type hudSubagentDiskCacheEntry struct {
-	stamp  string
-	parsed []session.SubagentDiskEntry
+	stamp       string
+	quickStamp  string
+	checkedAtMs int64
+	parsed      []session.SubagentDiskEntry
 }
 
 // Coordinator 收口 CDP 状态广播、自动注入唤醒、HUD 推送节流及本地步骤观测状态。
@@ -320,7 +324,20 @@ func (h *Coordinator) storeStreamingDBCache(convID string, nowMs int64, detail s
 	}
 }
 
-func (h *Coordinator) loadSubagentDiskCache(convID, stamp string) ([]session.SubagentDiskEntry, bool) {
+func (h *Coordinator) loadSubagentDiskCacheFresh(convID, quickStamp string, nowMs int64) ([]session.SubagentDiskEntry, bool) {
+	h.l1CacheMu.Lock()
+	defer h.l1CacheMu.Unlock()
+	if h.subagentDiskCache == nil {
+		return nil, false
+	}
+	entry, ok := h.subagentDiskCache[convID]
+	if !ok || len(entry.parsed) < hudSubagentDiskThrottleFiles || entry.quickStamp != quickStamp || nowMs-entry.checkedAtMs > hudSubagentDiskThrottleMs {
+		return nil, false
+	}
+	return entry.parsed, true
+}
+
+func (h *Coordinator) loadSubagentDiskCache(convID, stamp, quickStamp string, nowMs int64) ([]session.SubagentDiskEntry, bool) {
 	h.l1CacheMu.Lock()
 	defer h.l1CacheMu.Unlock()
 	if h.subagentDiskCache == nil {
@@ -330,16 +347,21 @@ func (h *Coordinator) loadSubagentDiskCache(convID, stamp string) ([]session.Sub
 	if !ok || entry.stamp != stamp {
 		return nil, false
 	}
+	entry.quickStamp = quickStamp
+	entry.checkedAtMs = nowMs
+	h.subagentDiskCache[convID] = entry
 	return entry.parsed, true
 }
 
-func (h *Coordinator) storeSubagentDiskCache(convID, stamp string, parsed []session.SubagentDiskEntry) {
+func (h *Coordinator) storeSubagentDiskCache(convID, stamp, quickStamp string, nowMs int64, parsed []session.SubagentDiskEntry) {
 	h.l1CacheMu.Lock()
 	defer h.l1CacheMu.Unlock()
 	h.subagentDiskCache = retainBoundedCache(h.subagentDiskCache, convID, maxHUDL1SessionCacheEntries)
 	h.subagentDiskCache[convID] = hudSubagentDiskCacheEntry{
-		stamp:  stamp,
-		parsed: slices.Clone(parsed),
+		stamp:       stamp,
+		quickStamp:  quickStamp,
+		checkedAtMs: nowMs,
+		parsed:      slices.Clone(parsed),
 	}
 }
 

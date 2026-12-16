@@ -190,9 +190,9 @@ func CollectLocalRunningTopologySessions(
 	nowMs := now.UnixMilli()
 
 	activeInFlightBySession := activeTopologySessionIDs(inFlight)
-	summaryStates, hasNotIdleCap := loadSummaryStatesForBackgroundTasks(s)
+	summarySnap := loadSummaryStatesForBackgroundTasks(s)
 
-	candidates := mergeNotFullyIdleCandidates(s, getLocalSessionCandidates(s, now), summaryStates)
+	candidates := mergeNotFullyIdleCandidates(s, getLocalSessionCandidates(s, now), summarySnap)
 	if len(candidates) == 0 {
 		return nil
 	}
@@ -207,11 +207,11 @@ func CollectLocalRunningTopologySessions(
 		if lastTurnEndMs <= 0 {
 			lastTurnEndMs = cand.lastTimestamp
 		}
-		if node, ok := matchLocalLiveStepNode(s, cand, lastTurnEndMs, nowMs, summaryStates); ok {
+		if node, ok := matchLocalLiveStepNode(s, cand, lastTurnEndMs, nowMs, summarySnap); ok {
 			result = append(result, node)
 			continue
 		}
-		if node, ok := matchLocalBackgroundTaskNode(s, cand, lastTurnEndMs, nowMs, summaryStates, hasNotIdleCap); ok {
+		if node, ok := matchLocalBackgroundTaskNode(s, cand, lastTurnEndMs, nowMs, summarySnap); ok {
 			result = append(result, node)
 		}
 	}
@@ -222,9 +222,9 @@ func matchLocalLiveStepNode(
 	s *Deps,
 	cand *localSessionCandidate,
 	lastTurnEndMs, nowMs int64,
-	summaryStates map[string]session.SummaryDBConversationState,
+	summarySnap *session.SummaryStatesSnapshot,
 ) (model.ActiveSessionNodeState, bool) {
-	if sumRow, ok := summaryStates[cand.convID]; ok && sumRow.Killed {
+	if sumRow, ok := summarySnap.Lookup(cand.convID); ok && sumRow.Killed {
 		return model.ActiveSessionNodeState{}, false
 	}
 	step, srcType, dbPath, ok := FindValidLocalLiveStep(
@@ -259,10 +259,9 @@ func matchLocalBackgroundTaskNode(
 	s *Deps,
 	cand *localSessionCandidate,
 	lastTurnEndMs, nowMs int64,
-	summaryStates map[string]session.SummaryDBConversationState,
-	hasNotIdleCap bool,
+	summarySnap *session.SummaryStatesSnapshot,
 ) (model.ActiveSessionNodeState, bool) {
-	bgTasks, srcType, dbPath, ok := findValidBackgroundTasks(s, cand.convID, nowMs, summaryStates, hasNotIdleCap)
+	bgTasks, srcType, dbPath, ok := findValidBackgroundTasks(s, cand.convID, nowMs, summarySnap)
 	if !ok || len(bgTasks) == 0 {
 		return model.ActiveSessionNodeState{}, false
 	}
