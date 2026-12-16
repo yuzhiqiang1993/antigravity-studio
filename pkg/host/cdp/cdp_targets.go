@@ -210,7 +210,11 @@ func (s *cdpHostSession) spawnWorker(fn func()) {
 }
 
 func (s *cdpHostSession) registerTargetOnSession(parentSessionID, sessionID string, info cdpTargetInfo, reservation string) {
-	if sessionID == "" || !isCDPDocumentTarget(info.Type, info.URL) {
+	if sessionID == "" {
+		return
+	}
+	if !isCDPDocumentTarget(info.Type, info.URL) {
+		s.detachDuplicateSession(parentSessionID, sessionID)
 		return
 	}
 
@@ -360,8 +364,24 @@ func (s *cdpHostSession) handleTargetInfoChanged(info cdpTargetInfo) {
 		return
 	}
 
+	if target.injected.Load() && target.lastError.Load() == nil {
+		return
+	}
+	s.targetsMu.Lock()
+	if target.refreshPending {
+		s.targetsMu.Unlock()
+		return
+	}
+	target.refreshPending = true
+	s.targetsMu.Unlock()
+
 	s.spawnWorker(func() {
-		s.processTarget(target)
+		target.injectMu.Lock()
+		defer target.injectMu.Unlock()
+		s.targetsMu.Lock()
+		target.refreshPending = false
+		s.targetsMu.Unlock()
+		s.processTargetLocked(target.ctx, target)
 	})
 }
 

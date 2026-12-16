@@ -61,16 +61,12 @@ func dialCDPWebSocket(ctx context.Context, rawURL string) (*cdpWSConn, error) {
 		return nil, fmt.Errorf("连接 CDP WebSocket 失败: %w", err)
 	}
 
-	// 若建连后握手阶段上下文被取消，立即关闭底层连接解除阻塞
-	stopCancelWatch := make(chan struct{})
-	defer close(stopCancelWatch)
-	go func() {
-		select {
-		case <-ctx.Done():
-			_ = conn.Close()
-		case <-stopCancelWatch:
-		}
-	}()
+	// 若建连后握手阶段上下文被取消，立即关闭底层连接解除阻塞；
+	// 使用 context.AfterFunc 并在返回前同步摘除，避免与正常返回并发误关连接。
+	stopCancelWatch := context.AfterFunc(ctx, func() {
+		_ = conn.Close()
+	})
+	defer stopCancelWatch()
 
 	if deadline, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(deadline)
@@ -125,6 +121,14 @@ func dialCDPWebSocket(ctx context.Context, rawURL string) (*cdpWSConn, error) {
 	if strings.TrimSpace(resp.Header.Get("Sec-WebSocket-Accept")) != expectedAccept {
 		_ = conn.Close()
 		return nil, fmt.Errorf("WebSocket Sec-WebSocket-Accept 校验失败")
+	}
+
+	if !stopCancelWatch() {
+		_ = conn.Close()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, errors.New("WebSocket 握手连接已取消")
 	}
 
 	// 清除握手阶段设置的读写截止时间，交由上层生命周期控制

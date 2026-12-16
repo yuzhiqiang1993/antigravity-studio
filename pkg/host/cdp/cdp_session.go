@@ -41,6 +41,7 @@ type cdpHostSession struct {
 	targetsBySess   map[string]*cdpAttachedTarget
 	attachedTargets map[string]string // targetID -> owner sessionID 或主动 attach 的临时占位符。
 	discoveryError  atomic.Pointer[string]
+	bridgeSem       chan struct{}
 }
 
 type cdpAttachedTarget struct {
@@ -142,6 +143,7 @@ func newCDPHostSession(manager *CDPManager, parentCtx context.Context, hostType 
 		pending:         make(map[int64]chan cdpRPCResult),
 		targetsBySess:   make(map[string]*cdpAttachedTarget),
 		attachedTargets: make(map[string]string),
+		bridgeSem:       make(chan struct{}, maxConcurrentBridgeCalls),
 	}
 	s.alive.Store(true)
 	return s

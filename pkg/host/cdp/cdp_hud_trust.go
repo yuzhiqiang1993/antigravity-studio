@@ -74,7 +74,7 @@ func (s *cdpHostSession) trustedHUDFrame(ctx context.Context, frame cdpRootFrame
 	} // Windows 的 file URL 在盘符前有额外的斜杠。
 	for _, layout := range []string{"resources", "_/resources", "Contents/Resources"} {
 		for _, pkg := range []string{"app", "app.asar"} {
-			rel, ok := strings.CutPrefix(u.Path, base+"/"+layout+"/"+pkg+"/")
+			rel, ok := cutHUDInstallPrefix(u.Path, base+"/"+layout+"/"+pkg+"/")
 			if !ok {
 				continue
 			}
@@ -82,6 +82,19 @@ func (s *cdpHostSession) trustedHUDFrame(ctx context.Context, frame cdpRootFrame
 		}
 	}
 	return false
+}
+
+func cutHUDInstallPrefix(path, prefix string) (string, bool) {
+	if rel, ok := strings.CutPrefix(path, prefix); ok {
+		return rel, true
+	}
+	// Windows 的 file/vscode-file URL 盘符常为小写（/c:/...），EvalSymlinks 返回大写（/C:/...）。
+	if len(prefix) >= 3 && prefix[0] == '/' && prefix[2] == ':' && len(path) >= len(prefix) &&
+		path[0] == '/' && path[2] == ':' && strings.EqualFold(path[:2], prefix[:2]) &&
+		strings.HasPrefix(path[2:], prefix[2:]) {
+		return path[len(prefix):], true
+	}
+	return "", false
 }
 
 func trustedHUDResource(installRoot, layout, pkg, rel string) bool {

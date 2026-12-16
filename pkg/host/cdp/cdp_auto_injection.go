@@ -133,6 +133,12 @@ func (m *CDPManager) reconcileAutoInjection(ctx context.Context, withStatus bool
 				errs = append(errs, err)
 			} else {
 				started = true
+				m.mu.RLock()
+				created := m.sessions[st.HostType]
+				m.mu.RUnlock()
+				if created != nil && created.isAlive() {
+					created.startManualRetry()
+				}
 			}
 			changed = true
 		}

@@ -280,13 +280,29 @@ func (m *CDPManager) startSingleInjection(ctx context.Context, hostType model.Ho
 	if resolveInstall == nil {
 		resolveInstall = host.ResolveHostInstallation
 	}
+	// 先校验 /json/version 匹配 DevToolsActivePort 的 BrowserPath，避免直接将 UUID 发往未知监听者。
+	if !m.verifyCDPAlive(ctx, portInfo) {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		msg := fmt.Sprintf("%s CDP 调试端口校验未通过（端口 %d）", host.CDPHostDisplayName(hostType), portInfo.Port)
+		m.setHostError(hostType, msg)
+		return errors.New(msg)
+	}
 	// 安装目录仅用于识别打包页面；目录缺失不影响回环 Composer。
 	install, _ := resolveInstall(ctx, hostType, m.getCustomPath(hostType))
 	wsConn, err := dialCDPWebSocket(ctx, portInfo.WebSocketURL)
 	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		msg := fmt.Sprintf("连接 %s CDP 服务失败（端口 %d）: %v", host.CDPHostDisplayName(hostType), portInfo.Port, err)
 		m.setHostError(hostType, msg)
 		return errors.New(msg)
+	}
+	if ctx.Err() != nil {
+		_ = wsConn.Close()
+		return ctx.Err()
 	}
 
 	m.mu.Lock()
@@ -309,7 +325,9 @@ func (m *CDPManager) startSingleInjection(ctx context.Context, hostType model.Ho
 	sess.startReadLoop()
 
 	if err := sess.bootstrap(ctx); err != nil {
-		m.setHostError(hostType, err.Error())
+		if ctx.Err() == nil {
+			m.setHostError(hostType, err.Error())
+		}
 		m.removeSessionIfSame(hostType, sess)
 		sess.stop(false)
 		return err

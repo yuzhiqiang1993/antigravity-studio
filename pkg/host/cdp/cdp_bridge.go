@@ -15,6 +15,9 @@ import (
 const (
 	defaultBridgeCallTimeout = 60 * time.Second
 	bridgeReplyTimeout       = 3 * time.Second
+	maxBridgePayloadBytes    = 128 * 1024
+	maxBridgeReqIDLen        = 128
+	maxConcurrentBridgeCalls = 8
 )
 
 func (s *cdpHostSession) handleBridgeCall(sessionID string, contextID int64, payloadJSON string) {
@@ -27,12 +30,18 @@ func (s *cdpHostSession) handleBridgeCall(sessionID string, contextID int64, pay
 	world, install := target.world, target.world.install
 	s.targetsMu.Unlock()
 
+	if len(payloadJSON) > maxBridgePayloadBytes {
+		return
+	}
 	var envelope struct {
 		ReqID       string `json:"reqId"`
 		Action      string `json:"action"`
 		TargetReqID string `json:"targetReqId"`
 	}
 	if json.Unmarshal([]byte(payloadJSON), &envelope) != nil {
+		return
+	}
+	if len(envelope.ReqID) > maxBridgeReqIDLen {
 		return
 	}
 
@@ -57,6 +66,14 @@ func (s *cdpHostSession) handleBridgeCall(sessionID string, contextID int64, pay
 		defer s.wg.Done()
 		if finish != nil {
 			defer finish()
+		}
+		if s.bridgeSem != nil {
+			select {
+			case s.bridgeSem <- struct{}{}:
+				defer func() { <-s.bridgeSem }()
+			case <-reqCtx.Done():
+				return
+			}
 		}
 		select {
 		case <-reqCtx.Done():
