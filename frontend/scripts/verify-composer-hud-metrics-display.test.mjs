@@ -192,7 +192,7 @@ test('composer_hud shows active subagents, hides finished-only history pills, an
   assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-policy')?.textContent, '全局默认');
   assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-target')?.textContent, '↳ config.ts');
   assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-live-stats')?.textContent, '9.3s · 192 t/s');
-  assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-stats')?.textContent, '146K · $0.102');
+  assert.equal(firstCard?.querySelector('.agy-studio-hud-sa-stats')?.textContent, '146K · $0.10');
 
   assert.equal(secondCard?.querySelector('.agy-studio-hud-sa-name')?.textContent, 'frontend-ui');
   assert.equal(secondCard?.querySelector('.agy-studio-hud-sa-kind')?.textContent, 'worker');
@@ -287,7 +287,7 @@ test('composer_hud opens perf popover when hovering metrics row and displays ses
   const heroText = topHud.querySelector('.agy-studio-hud-hero-grid')?.textContent || '';
   assert.match(heroText, /总用量.*512K/);
   assert.match(heroText, /累计费用.*\$0\.34/);
-  assert.match(heroText, /本轮 \$0\.012/);
+  assert.match(heroText, /本轮 \$0\.01/);
 
   const ctxSeg = env.document.querySelector('.agy-studio-hud-seg');
   const ctxPop = ctxSeg?.querySelector('.agy-studio-hud-popover');
@@ -567,7 +567,7 @@ test('HUD keeps context popover pure and renders dual-window top quota trigger, 
       },
       performance: { status: 'ok', input_tokens: 384000, output_tokens: 600 },
       quota: {
-        account_email: 'demo076@lab.test',
+        account_email: 'quota.owner@example.test',
         is_relayed: true,
         active_family: 'gemini',
         families: [
@@ -617,7 +617,7 @@ test('HUD keeps context popover pure and renders dual-window top quota trigger, 
   assert.ok(quotaPop);
   quotaTrigger.click();
   assert.equal(quotaPop.classList.contains('is-open'), true);
-  assert.equal(quotaPop.querySelector('.agy-studio-hud-quota-acc').textContent, '⇄ dem***@lab.test');
+  assert.equal(quotaPop.querySelector('.agy-studio-hud-quota-acc').textContent, '⇄ quo***@example.test');
   assert.doesNotMatch(quotaPop.textContent, /quota\.owner/);
   assert.match(quotaPop.textContent, /Gemini/);
   assert.match(quotaPop.textContent, /Claude/);
