@@ -61,7 +61,7 @@ func TestComposerHUDStaticSafetyAndAnchors(t *testing.T) {
 		`.agy-studio-hud-opt-tip`,
 		`is-collapsed`,
 		`agy_studio_hud_top_collapsed`,
-		`实时生成与用量摘要`,
+		`会话概览`,
 		`backdrop-filter`,
 		`tabular-nums`,
 		`requestAnimationFrame`,
