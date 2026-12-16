@@ -1,10 +1,13 @@
 package session
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -12,23 +15,43 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 type transcriptBreakdownCacheEntry struct {
-	mtimeNano int64
-	size      int64
-	result    ContextBreakdownResult
+	mtimeNano    int64
+	size         int64
+	parsedOffset int64
+	headHash     uint64
+	checkedAt    time.Time
+	buckets      transcriptBuckets
+	sawToolCalls bool
+	committed    ContextBreakdownResult
+	result       ContextBreakdownResult
+}
+
+type transcriptBreakdownFlight struct {
+	done   chan struct{}
+	result ContextBreakdownResult
+	err    error
 }
 
 var (
 	transcriptBreakdownCacheMu sync.Mutex
 	transcriptBreakdownCache   = make(map[string]transcriptBreakdownCacheEntry)
+	transcriptBreakdownFlights = make(map[string]*transcriptBreakdownFlight)
+	transcriptBreakdownNowFunc = time.Now
 )
 
-const maxTranscriptBreakdownCacheSize = 32
+const (
+	maxTranscriptBreakdownCacheSize = 32
+	transcriptLargeFileBytes        = 2 << 20 // 2 MiB
+	transcriptLargeFileCooldown     = 2 * time.Second
+	transcriptHeadHashBytes         = 512
+)
 
 const (
 	// 未知/默认模型参考上下文上限（200K / 1M）
@@ -266,32 +289,139 @@ func AnalyzeTranscriptFile(ctx context.Context, conversationID string, transcrip
 	}
 	mtimeNano := fi.ModTime().UnixNano()
 	fileSize := fi.Size()
+	now := transcriptBreakdownNowFunc()
 
 	transcriptBreakdownCacheMu.Lock()
-	if cached, ok := transcriptBreakdownCache[res.TranscriptPath]; ok && cached.mtimeNano == mtimeNano && cached.size == fileSize {
+	cached, hasCached := transcriptBreakdownCache[res.TranscriptPath]
+	if hasCached && (cached.mtimeNano == mtimeNano && cached.size == fileSize ||
+		(fileSize >= transcriptLargeFileBytes && now.Sub(cached.checkedAt) < transcriptLargeFileCooldown)) {
 		cp := cached.result
 		cp.ConversationID = res.ConversationID
 		transcriptBreakdownCacheMu.Unlock()
 		return &cp, nil
 	}
+	if flight := transcriptBreakdownFlights[res.TranscriptPath]; flight != nil {
+		transcriptBreakdownCacheMu.Unlock()
+		select {
+		case <-flight.done:
+			if flight.err != nil {
+				return nil, flight.err
+			}
+			cp := flight.result
+			cp.ConversationID = res.ConversationID
+			return &cp, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	flight := &transcriptBreakdownFlight{done: make(chan struct{})}
+	transcriptBreakdownFlights[res.TranscriptPath] = flight
 	transcriptBreakdownCacheMu.Unlock()
 
-	file, err := os.Open(res.TranscriptPath)
+	var (
+		parsedRes ContextBreakdownResult
+		parseErr  error
+	)
+	defer func() {
+		transcriptBreakdownCacheMu.Lock()
+		flight.result = parsedRes
+		flight.err = parseErr
+		if transcriptBreakdownFlights[res.TranscriptPath] == flight {
+			delete(transcriptBreakdownFlights, res.TranscriptPath)
+		}
+		transcriptBreakdownCacheMu.Unlock()
+		close(flight.done)
+	}()
+
+	parsedRes, parseErr = analyzeTranscriptFileFromDisk(ctx, res.ConversationID, res.TranscriptPath, mtimeNano, fileSize, cached, hasCached)
+	if parseErr != nil {
+		return nil, parseErr
+	}
+	return &parsedRes, nil
+}
+
+func analyzeTranscriptFileFromDisk(
+	ctx context.Context,
+	conversationID string,
+	transcriptPath string,
+	mtimeNano int64,
+	fileSize int64,
+	cached transcriptBreakdownCacheEntry,
+	hasCached bool,
+) (ContextBreakdownResult, error) {
+	file, err := os.Open(transcriptPath)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			res.TranscriptPath = ""
-			res.ApplyBudgetLimit(defaultUnknownContextBudget)
-			return res, nil
+			empty := ContextBreakdownResult{ConversationID: conversationID}
+			empty.ApplyBudgetLimit(defaultUnknownContextBudget)
+			return empty, nil
 		}
-		return nil, fmt.Errorf("打开会话转录文件失败: %w", err)
+		return ContextBreakdownResult{}, fmt.Errorf("打开会话转录文件失败: %w", err)
 	}
 	defer file.Close()
 
-	buckets, err := parseTranscriptStream(ctx, file, res)
-	if err != nil {
-		return nil, err
+	headHash := readTranscriptHeadHash(file, fileSize)
+	incremental := hasCached && cached.parsedOffset > 0 && fileSize >= cached.parsedOffset && cached.headHash == headHash
+
+	var (
+		startOffset  int64
+		buckets      transcriptBuckets
+		sawToolCalls bool
+		committed    ContextBreakdownResult
+	)
+	if incremental {
+		startOffset = cached.parsedOffset
+		buckets = cached.buckets
+		sawToolCalls = cached.sawToolCalls
+		committed = cached.committed
+		committed.ConversationID = conversationID
+		committed.TranscriptPath = transcriptPath
+	} else {
+		committed = ContextBreakdownResult{
+			ConversationID: conversationID,
+			TranscriptPath: transcriptPath,
+		}
 	}
 
+	completeEnd := findTranscriptCompleteEnd(file, startOffset, fileSize)
+	if completeEnd > startOffset {
+		sr := io.NewSectionReader(file, startOffset, completeEnd-startOffset)
+		sawToolCalls, err = parseTranscriptStreamInto(ctx, sr, &committed, &buckets, sawToolCalls)
+		if err != nil {
+			return ContextBreakdownResult{}, err
+		}
+	}
+
+	finalRes := committed
+	finalBuckets := buckets
+	if fileSize > completeEnd {
+		tailReader := io.NewSectionReader(file, completeEnd, fileSize-completeEnd)
+		if _, err := parseTranscriptStreamInto(ctx, tailReader, &finalRes, &finalBuckets, sawToolCalls); err != nil {
+			return ContextBreakdownResult{}, err
+		}
+	}
+	applyTranscriptBuckets(&finalRes, finalBuckets)
+
+	transcriptBreakdownCacheMu.Lock()
+	if _, exists := transcriptBreakdownCache[transcriptPath]; !exists && len(transcriptBreakdownCache) >= maxTranscriptBreakdownCacheSize {
+		clear(transcriptBreakdownCache)
+	}
+	transcriptBreakdownCache[transcriptPath] = transcriptBreakdownCacheEntry{
+		mtimeNano:    mtimeNano,
+		size:         fileSize,
+		parsedOffset: completeEnd,
+		headHash:     headHash,
+		checkedAt:    transcriptBreakdownNowFunc(),
+		buckets:      buckets,
+		sawToolCalls: sawToolCalls,
+		committed:    committed,
+		result:       finalRes,
+	}
+	transcriptBreakdownCacheMu.Unlock()
+	return finalRes, nil
+}
+
+func applyTranscriptBuckets(res *ContextBreakdownResult, buckets transcriptBuckets) {
 	res.UserTokens = buckets.user.tokens()
 	res.AssistantTokens = buckets.assistant.tokens()
 	res.ThinkingTokens = buckets.thinking.tokens()
@@ -310,19 +440,48 @@ func AnalyzeTranscriptFile(ctx context.Context, conversationID string, transcrip
 		res.ToolsTokens +
 		res.SummariesTokens +
 		res.AttachmentsTokens
-
 	res.ApplyBudgetLimit(DefaultModelContextBudget(res.ModelID))
-	transcriptBreakdownCacheMu.Lock()
-	if _, exists := transcriptBreakdownCache[res.TranscriptPath]; !exists && len(transcriptBreakdownCache) >= maxTranscriptBreakdownCacheSize {
-		clear(transcriptBreakdownCache)
+}
+
+func readTranscriptHeadHash(file *os.File, fileSize int64) uint64 {
+	n := min(fileSize, int64(transcriptHeadHashBytes))
+	if n <= 0 {
+		return 0
 	}
-	transcriptBreakdownCache[res.TranscriptPath] = transcriptBreakdownCacheEntry{
-		mtimeNano: mtimeNano,
-		size:      fileSize,
-		result:    *res,
+	var buf [transcriptHeadHashBytes]byte
+	readN, err := file.ReadAt(buf[:n], 0)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return 0
 	}
-	transcriptBreakdownCacheMu.Unlock()
-	return res, nil
+	h := fnv.New64a()
+	_, _ = h.Write(buf[:readN])
+	return h.Sum64()
+}
+
+func findTranscriptCompleteEnd(file *os.File, startOffset, fileSize int64) int64 {
+	if fileSize <= startOffset {
+		return startOffset
+	}
+	var last [1]byte
+	if n, err := file.ReadAt(last[:], fileSize-1); (err == nil || errors.Is(err, io.EOF)) && n == 1 && last[0] == '\n' {
+		return fileSize
+	}
+	const chunkSize int64 = 4096
+	const maxBacktrack int64 = 64 * 1024
+	minPos := max(startOffset, fileSize-maxBacktrack)
+	var buf [chunkSize]byte
+	for end := fileSize; end > minPos; {
+		begin := max(minPos, end-chunkSize)
+		n, err := file.ReadAt(buf[:end-begin], begin)
+		if (err != nil && !errors.Is(err, io.EOF)) || n <= 0 {
+			break
+		}
+		if idx := bytes.LastIndexByte(buf[:n], '\n'); idx >= 0 {
+			return begin + int64(idx) + 1
+		}
+		end = begin
+	}
+	return startOffset
 }
 
 func hasPathTraversal(id string) bool {

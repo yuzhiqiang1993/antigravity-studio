@@ -19,16 +19,18 @@ type transcriptBuckets struct {
 	attachments attachmentTotals
 }
 
-func parseTranscriptStream(ctx context.Context, r io.Reader, res *ContextBreakdownResult) (transcriptBuckets, error) {
-	var (
-		buckets      transcriptBuckets
-		sawToolCalls bool
-	)
+func parseTranscriptStreamInto(
+	ctx context.Context,
+	r io.Reader,
+	res *ContextBreakdownResult,
+	buckets *transcriptBuckets,
+	sawToolCalls bool,
+) (bool, error) {
 	err := ForEachTranscriptJSONLine(ctx, r, func(_ int, trimmed []byte) error {
-		sawToolCalls = parseTranscriptEventLine(trimmed, res, &buckets, sawToolCalls)
+		sawToolCalls = parseTranscriptEventLine(trimmed, res, buckets, sawToolCalls)
 		return nil
 	})
-	return buckets, err
+	return sawToolCalls, err
 }
 
 type transcriptEvent struct {

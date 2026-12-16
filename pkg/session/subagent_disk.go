@@ -38,6 +38,27 @@ type SubagentLinkScan struct {
 	Incomplete bool
 }
 
+// ComputeSubagentDiskQuickStamp 仅对 swarm/members.json 与 subagents 目录本身做 O(roots) stat，
+// 供高频 HUD 轮询在子代理数量较多时的短节流窗口内快速探测新增/删除与 swarm 状态变更，避免展开 ReadDir + 64 次 stat。
+func ComputeSubagentDiskQuickStamp(rootDirs []string, convID string) string {
+	var b strings.Builder
+	for _, rootDir := range rootDirs {
+		if rootDir == "" {
+			continue
+		}
+		sysDir := filepath.Join(rootDir, "brain", convID, ".system_generated")
+		b.WriteString(rootDir)
+		if info, err := os.Stat(filepath.Join(sysDir, "swarm", "members.json")); err == nil {
+			fmt.Fprintf(&b, "|m:%d:%d", info.ModTime().UnixNano(), info.Size())
+		}
+		if info, err := os.Stat(filepath.Join(sysDir, "subagents")); err == nil && info.IsDir() {
+			fmt.Fprintf(&b, "|d:%d", info.ModTime().UnixNano())
+		}
+		b.WriteByte(';')
+	}
+	return b.String()
+}
+
 // ComputeSubagentDiskStamp 生成指定主会话在多个根目录下的 swarm/subagents 变更指纹。
 func ComputeSubagentDiskStamp(rootDirs []string, convID string, maxScan int) string {
 	var b strings.Builder

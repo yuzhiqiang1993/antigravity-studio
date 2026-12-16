@@ -270,3 +270,71 @@ func TestAnalyzeTranscriptImageDimensionsAndTileCalculation(t *testing.T) {
 		t.Fatalf("parseWebPDimensions = (%d, %d, %v), want (1201, 901, true)", w, h, ok)
 	}
 }
+
+func TestAnalyzeTranscriptFileIncrementalAppendAndTruncate(t *testing.T) {
+	transcriptPath := filepath.Join(t.TempDir(), "incremental.jsonl")
+	line1 := fmt.Sprintf(`{"type":"USER_INPUT","content":%q}`+"\n", strings.Repeat("a", 40))
+	if err := os.WriteFile(transcriptPath, []byte(line1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	r1, err := AnalyzeTranscriptFile(context.Background(), "conv-inc", transcriptPath)
+	if err != nil {
+		t.Fatalf("first analyze: %v", err)
+	}
+	if r1.StepsCount != 1 || r1.UserTokens != 10 {
+		t.Fatalf("first analyze = (steps=%d, user=%d), want (1, 10)", r1.StepsCount, r1.UserTokens)
+	}
+
+	// 追加一条不含换行符的末行，再补齐换行符与新行，确认半行不会被重复累计
+	line2 := fmt.Sprintf(`{"type":"PLANNER_RESPONSE","content":%q}`, strings.Repeat("b", 80))
+	f, err := os.OpenFile(transcriptPath, os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(line2); err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	_ = f.Close()
+
+	r2, err := AnalyzeTranscriptFile(context.Background(), "conv-inc", transcriptPath)
+	if err != nil {
+		t.Fatalf("partial tail analyze: %v", err)
+	}
+	if r2.StepsCount != 1 || r2.UserTokens != 10 || r2.AssistantTokens != 20 {
+		t.Fatalf("partial tail = (steps=%d, user=%d, asst=%d), want (1, 10, 20)", r2.StepsCount, r2.UserTokens, r2.AssistantTokens)
+	}
+
+	line3 := "\n" + fmt.Sprintf(`{"type":"USER_INPUT","content":%q}`+"\n", strings.Repeat("c", 40))
+	f, err = os.OpenFile(transcriptPath, os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(line3); err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	_ = f.Close()
+
+	r3, err := AnalyzeTranscriptFile(context.Background(), "conv-inc", transcriptPath)
+	if err != nil {
+		t.Fatalf("continued append analyze: %v", err)
+	}
+	if r3.StepsCount != 2 || r3.UserTokens != 20 || r3.AssistantTokens != 20 {
+		t.Fatalf("continued append = (steps=%d, user=%d, asst=%d), want (2, 20, 20)", r3.StepsCount, r3.UserTokens, r3.AssistantTokens)
+	}
+
+	// 截断覆写必须自动回退全量重读
+	rewritten := fmt.Sprintf(`{"type":"USER_INPUT","content":%q}`+"\n", strings.Repeat("d", 20))
+	if err := os.WriteFile(transcriptPath, []byte(rewritten), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r4, err := AnalyzeTranscriptFile(context.Background(), "conv-inc", transcriptPath)
+	if err != nil {
+		t.Fatalf("truncate analyze: %v", err)
+	}
+	if r4.StepsCount != 1 || r4.UserTokens != 5 || r4.AssistantTokens != 0 {
+		t.Fatalf("after truncate = (steps=%d, user=%d, asst=%d), want (1, 5, 0)", r4.StepsCount, r4.UserTokens, r4.AssistantTokens)
+	}
+}

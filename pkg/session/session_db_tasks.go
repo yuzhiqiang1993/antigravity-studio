@@ -50,8 +50,10 @@ func cloneSessionDBBackgroundTasks(src []SessionDBBackgroundTask) []SessionDBBac
 }
 
 func querySessionDBBackgroundTasks(db *sql.DB, fallbackUpdatedMs int64) []SessionDBBackgroundTask {
+	// 用 +step_type 阻止 SQLite 在缺乏统计信息时误选高占比的 idx_steps_step_type，
+	// 迫使优先走低基数的 idx_steps_status (status = 2)，避免大库回表扫描整张 steps 表。
 	rows, err := db.Query(
-		"SELECT idx, metadata, task_details FROM steps WHERE status = 2 AND step_type = 132 AND task_details IS NOT NULL AND length(task_details) > 0 ORDER BY idx DESC LIMIT 32",
+		"SELECT idx, metadata, task_details FROM steps WHERE status = 2 AND +step_type = 132 AND task_details IS NOT NULL AND length(task_details) > 0 ORDER BY idx DESC LIMIT 32",
 	)
 	if err != nil {
 		// 兼容旧版宿主数据库缺少 task_details 列的情况
