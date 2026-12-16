@@ -112,7 +112,7 @@ func ReadSessionDBMetadata(dbFile string, needStepCount, needWorkspace, needToke
 		return result
 	}
 
-	sig, _, _, hasSig := sessionDBFileMetaFromInfo(dbFile, info)
+	sig, _, _, _, hasSig := sessionDBFileMetaFromInfo(dbFile, info)
 	updated := sessionDBMetaCacheEntry{sig: sig}
 	if hasSig {
 		sessionDBMetaMu.Lock()
@@ -131,6 +131,14 @@ func ReadSessionDBMetadata(dbFile string, needStepCount, needWorkspace, needToke
 			}
 			if needTokens && entry.hasTokenStats {
 				result.TokenStats = entry.tokenStats
+				needTokens = false
+			}
+		}
+		if needTokens {
+			if stats, ok := lookupSessionDBHUDTokenStats(dbFile, sig); ok {
+				result.TokenStats = stats
+				updated.tokenStats = stats
+				updated.hasTokenStats = true
 				needTokens = false
 			}
 		}
@@ -279,19 +287,25 @@ func sessionDBWALMeta(dbFile string, info os.FileInfo) (updatedAtMs, walMtime, w
 // sessionDBFileMeta 单次 stat 同时返回 .db/.db-wal 的内容签名、最新修改时间毫秒值与 WAL 体积，
 // 供会话 HUD 与活步骤缓存避免重复 stat 及按 WAL 体积实施冷却节流。
 func sessionDBFileMeta(dbFile string) (sig int64, updatedAtMs int64, walSize int64, ok bool) {
+	sig, updatedAtMs, _, walSize, ok = sessionDBFileMetaWithSize(dbFile)
+	return sig, updatedAtMs, walSize, ok
+}
+
+// sessionDBFileMetaWithSize 在 sessionDBFileMeta 基础上额外返回主 .db 文件体积，供大库体积感知冷却使用。
+func sessionDBFileMetaWithSize(dbFile string) (sig, updatedAtMs, dbSize, walSize int64, ok bool) {
 	info, err := os.Stat(dbFile)
 	if err != nil || info.IsDir() {
-		return 0, 0, 0, false
+		return 0, 0, 0, 0, false
 	}
 	return sessionDBFileMetaFromInfo(dbFile, info)
 }
 
-func sessionDBFileMetaFromInfo(dbFile string, info os.FileInfo) (sig, updatedAtMs, walSize int64, ok bool) {
+func sessionDBFileMetaFromInfo(dbFile string, info os.FileInfo) (sig, updatedAtMs, dbSize, walSize int64, ok bool) {
 	if info.Size() <= 0 {
-		return 0, 0, 0, false
+		return 0, 0, 0, 0, false
 	}
 	dbMtime := info.ModTime().UnixNano()
-	dbSize := info.Size()
+	dbSize = info.Size()
 	updatedAtMs, walMtime, walSize := sessionDBWALMeta(dbFile, info)
 
 	sessionDBSigMu.Lock()
@@ -299,7 +313,7 @@ func sessionDBFileMetaFromInfo(dbFile string, info os.FileInfo) (sig, updatedAtM
 		cached.dbMtimeNano == dbMtime && cached.dbSize == dbSize &&
 		cached.walMtimeNano == walMtime && cached.walSize == walSize {
 		sessionDBSigMu.Unlock()
-		return cached.sig, updatedAtMs, walSize, true
+		return cached.sig, updatedAtMs, dbSize, walSize, true
 	}
 	sessionDBSigMu.Unlock()
 
@@ -328,5 +342,5 @@ func sessionDBFileMetaFromInfo(dbFile string, info os.FileInfo) (sig, updatedAtM
 		sig: sig,
 	}
 	sessionDBSigMu.Unlock()
-	return sig, updatedAtMs, walSize, true
+	return sig, updatedAtMs, dbSize, walSize, true
 }

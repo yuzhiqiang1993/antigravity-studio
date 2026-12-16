@@ -44,7 +44,7 @@ func ReadSessionDBHUDDetail(dbFile string) (SessionDBHUDDetail, bool) {
 	ConversationFilesMu.RLock()
 	defer ConversationFilesMu.RUnlock()
 
-	sig, updatedAtMs, walSize, ok := sessionDBFileMeta(dbFile)
+	sig, updatedAtMs, dbSize, walSize, ok := sessionDBFileMetaWithSize(dbFile)
 	if !ok {
 		return SessionDBHUDDetail{}, false
 	}
@@ -53,7 +53,7 @@ func ReadSessionDBHUDDetail(dbFile string) (SessionDBHUDDetail, bool) {
 	sessionDBHUDMu.Lock()
 	cached, hasCached := sessionDBHUDCache[dbFile]
 	// 活步骤轮询可以更新自己的缓存，但不能延长 HUD 用量快照的寿命。
-	if hasCached && (cached.sig == sig || now.Sub(cached.checkedAt) < sessionDBWALCooldown(walSize)) {
+	if hasCached && (cached.sig == sig || now.Sub(cached.checkedAt) < sessionDBCooldown(dbSize, walSize)) {
 		detail := cloneSessionDBHUDDetail(cached.detail)
 		detail.UpdatedAtMs = updatedAtMs
 		if cached.sig != sig {
@@ -134,16 +134,33 @@ func readSessionDBHUDDetailFromDisk(
 		work.detail.UpdatedAtMs = updatedAtMs
 	} else {
 		work = sessionDBHUDCacheEntry{
-			lastGenIdx: -1,
+			lastGenIdx:  -1,
+			lastStepIdx: -1,
 			detail: SessionDBHUDDetail{
 				UpdatedAtMs: updatedAtMs,
 			},
 		}
 	}
 
-	var stepCount int
-	if err := db.QueryRow("SELECT COUNT(*) FROM steps WHERE step_type = 14").Scan(&stepCount); err == nil {
-		work.detail.StepCount = stepCount
+	var maxStepIdx int64 = -1
+	stepMaxErr := db.QueryRow("SELECT COALESCE(MAX(idx), -1) FROM steps").Scan(&maxStepIdx)
+	switch {
+	case incremental && stepMaxErr == nil && cached.lastStepIdx >= 0 && maxStepIdx == cached.lastStepIdx:
+		// steps 表未新增行，直接沿用已缓存步数。
+	case incremental && stepMaxErr == nil && cached.lastStepIdx >= 0 && maxStepIdx > cached.lastStepIdx:
+		var delta int
+		if err := db.QueryRow("SELECT COUNT(*) FROM steps WHERE idx > ? AND +step_type = 14", cached.lastStepIdx).Scan(&delta); err == nil {
+			work.detail.StepCount += delta
+			work.lastStepIdx = maxStepIdx
+		}
+	default:
+		var stepCount int
+		if err := db.QueryRow("SELECT COUNT(*) FROM steps WHERE step_type = 14").Scan(&stepCount); err == nil {
+			work.detail.StepCount = stepCount
+			if stepMaxErr == nil {
+				work.lastStepIdx = maxStepIdx
+			}
+		}
 	}
 	work.detail.LiveStep = querySessionDBLiveStep(db, updatedAtMs)
 	work.detail.BackgroundTasks = querySessionDBBackgroundTasks(db, updatedAtMs)
@@ -262,7 +279,7 @@ func loadSessionDBLiveView[T any](
 	ConversationFilesMu.RLock()
 	defer ConversationFilesMu.RUnlock()
 
-	sig, updatedAtMs, walSize, ok := sessionDBFileMeta(dbFile)
+	sig, updatedAtMs, dbSize, walSize, ok := sessionDBFileMetaWithSize(dbFile)
 	if !ok {
 		return zero, false
 	}
@@ -281,7 +298,7 @@ func loadSessionDBLiveView[T any](
 		sessionDBHUDMu.Unlock()
 		return value, present
 	}
-	if isWithinSessionDBWALCooldownLocked(dbFile, walSize, now) {
+	if isWithinSessionDBCooldownLocked(dbFile, dbSize, walSize, now) {
 		switch {
 		case hasStep && (!hasHUD || !hudCached.checkedAt.After(stepCached.checkedAt)):
 			value, present := fromStep(stepCached)

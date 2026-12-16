@@ -6,11 +6,15 @@ import (
 )
 
 const (
-	maxSessionDBHUDCacheSize   = 128
-	sessionDBMediumWALBytes    = 4 << 20  // 4 MiB
-	sessionDBLargeWALBytes     = 16 << 20 // 16 MiB
-	sessionDBMediumWALCooldown = 2 * time.Second
-	sessionDBLargeWALCooldown  = 4 * time.Second
+	maxSessionDBHUDCacheSize    = 128
+	sessionDBMediumWALBytes     = 4 << 20  // 4 MiB
+	sessionDBLargeWALBytes      = 16 << 20 // 16 MiB
+	sessionDBMediumWALCooldown  = 2 * time.Second
+	sessionDBLargeWALCooldown   = 4 * time.Second
+	sessionDBMediumMainBytes    = 16 << 20 // 16 MiB
+	sessionDBLargeMainBytes     = 64 << 20 // 64 MiB
+	sessionDBMediumMainCooldown = 1500 * time.Millisecond
+	sessionDBLargeMainCooldown  = 3 * time.Second
 )
 
 type sessionDBLiveStepCacheEntry struct {
@@ -21,14 +25,15 @@ type sessionDBLiveStepCacheEntry struct {
 }
 
 type sessionDBHUDCacheEntry struct {
-	sig        int64
-	checkedAt  time.Time
-	lastGenIdx int64
-	detail     SessionDBHUDDetail
-	ttftSum    int64
-	ttftCount  int
-	durSum     int64
-	durCount   int
+	sig         int64
+	checkedAt   time.Time
+	lastGenIdx  int64
+	lastStepIdx int64
+	detail      SessionDBHUDDetail
+	ttftSum     int64
+	ttftCount   int
+	durSum      int64
+	durCount    int
 }
 
 type sessionDBHUDFlight struct {
@@ -65,13 +70,42 @@ func sessionDBWALCooldown(walSize int64) time.Duration {
 	}
 }
 
-func isWithinSessionDBWALCooldownLocked(dbFile string, walSize int64, now time.Time) bool {
-	cooldown := sessionDBWALCooldown(walSize)
+func sessionDBMainCooldown(dbSize int64) time.Duration {
+	switch {
+	case dbSize >= sessionDBLargeMainBytes:
+		return sessionDBLargeMainCooldown
+	case dbSize >= sessionDBMediumMainBytes:
+		return sessionDBMediumMainCooldown
+	default:
+		return 0
+	}
+}
+
+func sessionDBCooldown(dbSize, walSize int64) time.Duration {
+	return max(sessionDBWALCooldown(walSize), sessionDBMainCooldown(dbSize))
+}
+
+func isWithinSessionDBCooldownLocked(dbFile string, dbSize, walSize int64, now time.Time) bool {
+	cooldown := sessionDBCooldown(dbSize, walSize)
 	if cooldown <= 0 {
 		return false
 	}
 	lastOpen, ok := sessionDBLastOpenAt[dbFile]
 	return ok && now.Sub(lastOpen) < cooldown
+}
+
+func lookupSessionDBHUDTokenStats(dbFile string, sig int64) (SessionDBTokenStats, bool) {
+	sessionDBHUDMu.Lock()
+	entry, hit := sessionDBHUDCache[dbFile]
+	sessionDBHUDMu.Unlock()
+	if !hit || entry.sig != sig || (len(entry.detail.Rows) == 0 && entry.detail.TotalTokens == 0 && entry.detail.LastModelID == "") {
+		return SessionDBTokenStats{}, false
+	}
+	return SessionDBTokenStats{
+		TotalTokens:   entry.detail.TotalTokens,
+		ContextTokens: entry.detail.LastContextTokens,
+		LastModelID:   entry.detail.LastModelID,
+	}, true
 }
 
 func recordSessionDBOpenLocked(dbFile string, now time.Time) {

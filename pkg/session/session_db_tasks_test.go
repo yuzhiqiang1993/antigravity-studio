@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -293,5 +294,115 @@ func TestSessionDBHUDLargeWALCooldownAndTruncationFallback(t *testing.T) {
 	dTrunc, ok := ReadSessionDBHUDDetail(dbPath)
 	if !ok || dTrunc.TotalTokens != 100 || len(dTrunc.Rows) != 1 {
 		t.Fatalf("truncation fallback read = %+v (ok=%v), want total=100 rows=1", dTrunc, ok)
+	}
+}
+
+func TestBackgroundTasksQueryUsesStatusIndex(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "indexed.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	if _, err := db.Exec(`
+		CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, metadata BLOB, task_details BLOB);
+		CREATE INDEX idx_steps_step_type ON steps(step_type);
+		CREATE INDEX idx_steps_status ON steps(status);
+	`); err != nil {
+		t.Fatal(err)
+	}
+
+	rows, err := db.Query(`EXPLAIN QUERY PLAN SELECT idx, metadata, task_details FROM steps WHERE status = 2 AND +step_type = 132 AND task_details IS NOT NULL AND length(task_details) > 0 ORDER BY idx DESC LIMIT 32`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+
+	var plans []string
+	for rows.Next() {
+		var id, parent, notused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &notused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plans = append(plans, detail)
+	}
+	joined := strings.Join(plans, "\n")
+	if !strings.Contains(joined, "idx_steps_status") || strings.Contains(joined, "idx_steps_step_type") {
+		t.Fatalf("expected query plan to use idx_steps_status instead of idx_steps_step_type, got:\n%s", joined)
+	}
+}
+
+func TestSessionDBMainSizeCooldownIncrementalStepsAndSnapshotReuse(t *testing.T) {
+	if got := sessionDBCooldown(sessionDBMediumMainBytes, 0); got != sessionDBMediumMainCooldown {
+		t.Fatalf("medium main db cooldown = %v, want %v", got, sessionDBMediumMainCooldown)
+	}
+	if got := sessionDBCooldown(sessionDBLargeMainBytes, 0); got != sessionDBLargeMainCooldown {
+		t.Fatalf("large main db cooldown = %v, want %v", got, sessionDBLargeMainCooldown)
+	}
+	if got := sessionDBCooldown(sessionDBLargeMainBytes, sessionDBLargeWALBytes); got != sessionDBLargeWALCooldown {
+		t.Fatalf("large main+wal cooldown = %v, want %v", got, sessionDBLargeWALCooldown)
+	}
+
+	// 验证 steps 增量计数：新增 step_type=14 累加，清空重写回退
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "steps-inc.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+		CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, metadata BLOB);
+		CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);
+		INSERT INTO steps VALUES (1, 14, 3, NULL), (2, 15, 3, NULL);
+		INSERT INTO gen_metadata VALUES (1, ?);
+	`, encodeTestGenMetadataBlob("gemini-3-pro", 10, 5)); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+
+	d1, ok := ReadSessionDBHUDDetail(dbPath)
+	if !ok || d1.StepCount != 1 {
+		t.Fatalf("initial StepCount = %d (ok=%v), want 1", d1.StepCount, ok)
+	}
+
+	db, err = sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO steps VALUES (3, 14, 3, NULL), (4, 132, 3, NULL), (5, 14, 3, NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	t1 := time.Now().Add(2 * time.Second)
+	_ = os.Chtimes(dbPath, t1, t1)
+
+	d2, ok := ReadSessionDBHUDDetail(dbPath)
+	if !ok || d2.StepCount != 3 {
+		t.Fatalf("incremental StepCount = %d (ok=%v), want 3", d2.StepCount, ok)
+	}
+
+	// 验证摘要库合并只读快照缓存命中返回同一不可变指针，零复制
+	rootDir := t.TempDir()
+	createSummaryDBFixture(t, rootDir, `
+		CREATE TABLE conversation_summaries (
+			conversation_id TEXT PRIMARY KEY,
+			parent_conversation_id TEXT DEFAULT '',
+			status TEXT DEFAULT '',
+			not_fully_idle INTEGER DEFAULT 0,
+			killed INTEGER DEFAULT 0,
+			agent_name TEXT DEFAULT '',
+			last_modified_time TEXT DEFAULT ''
+		)
+	`, `INSERT INTO conversation_summaries VALUES ('child-1', 'parent-1', 'CASCADE_RUN_STATUS_RUNNING', 1, 0, 'research', '2026-12-16T10:00:00Z')`)
+
+	snap1 := LoadMergedSummaryStatesSnapshot([]string{rootDir})
+	snap2 := LoadMergedSummaryStatesSnapshot([]string{rootDir})
+	if snap1 == nil || snap1 != snap2 {
+		t.Fatalf("expected merged summary snapshot cache reuse, got %p vs %p", snap1, snap2)
+	}
+	if desc := snap1.Descendants("parent-1", nil, 4); desc["child-1"] != 1 {
+		t.Fatalf("expected Descendants to find child-1 at depth 1, got %+v", desc)
 	}
 }
