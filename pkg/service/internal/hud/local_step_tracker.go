@@ -207,7 +207,7 @@ func CollectLocalRunningTopologySessions(
 		if lastTurnEndMs <= 0 {
 			lastTurnEndMs = cand.lastTimestamp
 		}
-		if node, ok := matchLocalLiveStepNode(s, cand, lastTurnEndMs, nowMs); ok {
+		if node, ok := matchLocalLiveStepNode(s, cand, lastTurnEndMs, nowMs, summaryStates); ok {
 			result = append(result, node)
 			continue
 		}
@@ -222,7 +222,11 @@ func matchLocalLiveStepNode(
 	s *Deps,
 	cand *localSessionCandidate,
 	lastTurnEndMs, nowMs int64,
+	summaryStates map[string]session.SummaryDBConversationState,
 ) (model.ActiveSessionNodeState, bool) {
+	if sumRow, ok := summaryStates[cand.convID]; ok && sumRow.Killed {
+		return model.ActiveSessionNodeState{}, false
+	}
 	step, srcType, dbPath, ok := FindValidLocalLiveStep(
 		s,
 		cand.convID,
@@ -289,9 +293,6 @@ func resolveLocalCandidateNodeMeta(
 		if ctxTokens <= 0 && dbStats.ContextTokens > 0 {
 			ctxTokens = dbStats.ContextTokens
 		}
-	}
-	if modelID == "" {
-		modelID = "gemini-4-hydrogen"
 	}
 
 	isSub = cand.isSubagent

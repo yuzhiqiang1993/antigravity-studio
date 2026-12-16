@@ -138,8 +138,10 @@ func mergeHUDSubagentActivityLogs(
 		st.activityCount++
 		st.lastActivityTs = max(st.lastActivityTs, row.Timestamp)
 		idDoc, extraDoc := parseHUDActivityIdentityAndExtra(model.ActivityLog{ModelIdentityJSON: &row.ModelIdentityJSON, ExtraMetadataJSON: &row.ExtraMetadataJSON})
-		st.item.ModelID = model.FirstNonEmptyTrimmed(row.ModelID, idDoc.CatalogModelID, idDoc.RuntimeModelID, idDoc.RequestedModelID)
-		st.applyModelEvidence(activityHUDModels(row.ModelID, idDoc, extraDoc), idDoc.ReasoningProfile)
+		if candModel := model.FirstNonEmptyTrimmed(row.ModelID, idDoc.CatalogModelID, idDoc.RuntimeModelID, idDoc.RequestedModelID); candModel != "" {
+			st.item.ModelID = candModel
+			st.applyModelEvidence(activityHUDModels(row.ModelID, idDoc, extraDoc), idDoc.ReasoningProfile)
+		}
 		if hasSubagentRowRouting(row) {
 			applyActivityRowRoutingToSubagent(st, row, extraDoc)
 		}
@@ -185,7 +187,7 @@ func mergeHUDSubagentActivityLogs(
 		inVal, outVal := row.InputTokens, row.OutputTokens
 		crVal, cwVal, reasVal := row.CacheReadTokens, row.CacheWriteTokens, row.ReasoningTokens
 
-		st.item.TotalTokens += int64(inVal) + int64(outVal) + int64(crVal) + int64(cwVal)
+		st.item.TotalTokens += int64(inVal) + int64(outVal) + int64(crVal) + int64(cwVal) + int64(reasVal)
 		st.item.EstimatedCostUsd += EstimateActivityCostWithIdentity(s.Pricing, row.ModelID, row.IsOfficialPassthrough, row.ModelIdentityJSON, row.ExtraMetadataJSON, inVal, outVal, crVal, cwVal, reasVal)
 		if row.DurationMs > 0 {
 			d := row.DurationMs
@@ -231,7 +233,7 @@ func mergeHUDSubagentInFlight(
 			(sess.IsRetiring && sess.FlowPhase != model.PhaseCompleted) {
 			continue
 		}
-		parentID, childID := ResolveParentSessionID(s, sess.SessionID, "")
+		parentID, childID := ResolveParentSessionID(s, sess.SessionID, sess.ParentSessionID)
 		if parentID != convID || childID == "" {
 			continue
 		}
@@ -273,9 +275,17 @@ func applyInFlightSessionToSubagentState(
 	if st.subagentTaskHint == "" && strings.TrimSpace(sess.SubagentTask) != "" {
 		st.subagentTaskHint = strings.TrimSpace(sess.SubagentTask)
 	}
+	isSyntheticLocal := strings.HasPrefix(sess.RequestID, "local_step_") || strings.HasPrefix(sess.RequestID, "local_bg_")
+	if isSyntheticLocal && st.killed {
+		return 0
+	}
 	applyInFlightRoutingToSubagent(st, sess)
-	st.item.SourceKind = "gateway"
-	st.killed = false
+	if !isSyntheticLocal {
+		st.item.SourceKind = "gateway"
+		st.killed = false
+	} else if st.item.SourceKind == "" {
+		st.item.SourceKind = "disk"
+	}
 
 	if sess.IsRetiring {
 		if sess.TokensPerSecond > 0 {

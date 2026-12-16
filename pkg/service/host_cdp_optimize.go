@@ -81,13 +81,12 @@ func optimizePromptWithEndpoint(
 	}
 	selected := opt.ID
 	forceLocalProxy := opt.GroupName == "BYOK"
-	if !forceLocalProxy {
-		releaseSlot, guardErr := s.optimizeGuard.acquireOfficialOptimizeSlot(opCtx, convID, lang)
-		if guardErr != nil {
-			return nil, guardErr
-		}
-		defer releaseSlot()
+	releaseSlot, guardErr := s.optimizeGuard.acquireOfficialOptimizeSlot(opCtx, convID, lang)
+	if guardErr != nil {
+		return nil, guardErr
 	}
+	applyCooldown := false
+	defer func() { releaseSlot(applyCooldown) }()
 	started := time.Now()
 	operationID := uuid.NewString()
 	clientSource := promptOptimizeClientSource(ctx)
@@ -120,6 +119,9 @@ func optimizePromptWithEndpoint(
 		OnAttempt:          onAttempt,
 	})
 	if err != nil {
+		if attempts > 0 && !errors.Is(err, context.Canceled) && !errors.Is(opCtx.Err(), context.Canceled) {
+			applyCooldown = true
+		}
 		if attempts == 0 {
 			recordPromptOptimizeAttempt(s, convID, clientSource, operationID, auxiliary.PromptOptimizeAttempt{
 				StartedAt: started, DurationMs: time.Since(started).Milliseconds(), ModelID: selected, Err: auxiliaryUnattemptedCause(err, opCtx),
@@ -129,5 +131,6 @@ func optimizePromptWithEndpoint(
 		log.Printf("[ComposerHUD] 提示词优化失败 (%s): %s", source, message)
 		return nil, err
 	}
+	applyCooldown = true
 	return out.ToModel(), nil
 }

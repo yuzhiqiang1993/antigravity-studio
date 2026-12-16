@@ -293,6 +293,19 @@ func parseDOMContextWindow(raw string) int64 {
 	return int64(total)
 }
 
+func hudRealTurnDurationMs(perf *model.ComposerHUDPerfMetrics) int64 {
+	if perf == nil {
+		return 0
+	}
+	if perf.LastTurnDurationMs > 0 {
+		return perf.LastTurnDurationMs
+	}
+	if !perf.DurationFallbackUsed && perf.DurationMs != nil && *perf.DurationMs > 0 {
+		return *perf.DurationMs
+	}
+	return 0
+}
+
 func positiveInt64Ptr(v int64) *int {
 	if v <= 0 {
 		return nil

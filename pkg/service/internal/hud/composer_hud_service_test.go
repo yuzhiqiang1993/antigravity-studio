@@ -169,7 +169,7 @@ func TestHUDContextPreservesWorkingLimitOverPhysicalFallback(t *testing.T) {
 		},
 		Performance: &model.ComposerHUDPerfMetrics{ModelID: "gemini-4-neon-high"},
 	}
-	mergedL2a := mergeCascadeHUDMetrics(l1Metrics, l2aFallback, true, hudSessionAggregates{}, session.SessionDBHUDDetail{}, false, 0, false)
+	mergedL2a := mergeCascadeHUDMetrics(l1Metrics, l2aFallback, true, false, hudSessionAggregates{}, session.SessionDBHUDDetail{}, false, 0, false)
 	if mergedL2a.Context.LimitTokens != 896_000 || mergedL2a.Context.CompressionThreshold != 120_000 ||
 		mergedL2a.Context.LimitKind != requestctx.LimitKindOfficialCompression {
 		t.Fatalf("mergeCascadeHUDMetrics failed to inherit official working limit from L1: %+v", mergedL2a.Context)

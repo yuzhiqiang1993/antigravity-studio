@@ -263,7 +263,8 @@ func buildHUDMetricsFromSessionDB(
 			GenerationDurationMs:    genDurPtr,
 			EndToEndTokensPerSecond: e2ePtr,
 			DurationMs:              durPtr,
-			InputTokens:        positiveInt64Ptr(latestRow.InputTokens),
+			LastTurnDurationMs:      latestRow.DurationMs,
+			InputTokens:             positiveInt64Ptr(latestRow.InputTokens),
 			OutputTokens:       positiveInt64Ptr(latestRow.OutputTotal),
 			CacheReadTokens:    positiveInt64Ptr(latestRow.CacheRead),
 			CacheWriteTokens:   positiveInt64Ptr(latestRow.CacheWrite),
@@ -332,6 +333,8 @@ func sessionDBHUDUsage(pricing PricingProvider, detail session.SessionDBHUDDetai
 		c := EstimateSessionDBRowCost(pricing, r)
 		if c > 0 {
 			dbAgg.TotalCostUSD += c
+		}
+		if r.TotalTokens > 0 || r.ModelID != "" || i == len(detail.Rows)-1 {
 			latestCost = c
 		}
 	}

@@ -67,7 +67,16 @@ func applyInFlightHUDMetrics(
 	}
 	if isCompletedRetiring && base != nil && base.SourceKind == "gateway" {
 		ctxSynced := sess.ContextTokens <= 0 || (base.Context != nil && base.Context.UsedTokens == sess.ContextTokens)
-		outSynced := sess.TokenCount <= 0 || (base.Performance != nil && base.Performance.OutputTokens != nil && int64(*base.Performance.OutputTokens) == sess.TokenCount)
+		outSynced := sess.TokenCount <= 0
+		if !outSynced && base.Performance != nil {
+			baseOut := hudIntPtrVal(base.Performance.OutputTokens)
+			baseTurnTotal := hudIntPtrVal(base.Performance.InputTokens) +
+				hudIntPtrVal(base.Performance.CacheReadTokens) +
+				hudIntPtrVal(base.Performance.CacheWriteTokens) +
+				baseOut +
+				hudIntPtrVal(base.Performance.ReasoningTokens)
+			outSynced = baseOut == sess.TokenCount || baseTurnTotal == sess.TokenCount
+		}
 		if ctxSynced && outSynced {
 			base.UpdatedAt = nowMs
 			return base
@@ -112,7 +121,7 @@ func applyInFlightHUDMetrics(
 		}
 	}
 	applySessionAggregatesToPerf(&perf, effectiveAgg, prevStepsCount)
-	applyInFlightUsage(s.ProxyServer, &perf, sess, modelID)
+	applyInFlightUsage(s.ProxyServer, &perf, sess, modelID, isCompletedRetiring, lang)
 
 	var routing *model.ComposerHUDRoutingMetrics
 	if isAuxLive && !isCompletedRetiring && base != nil && base.Routing != nil {
@@ -338,22 +347,31 @@ func applyInFlightTiming(proxyServer *proxy.Server, perf *model.ComposerHUDPerfM
 	}
 }
 
-func applyInFlightUsage(proxyServer *proxy.Server, perf *model.ComposerHUDPerfMetrics, sess *model.ActiveSessionNodeState, modelID string) {
-	if sess.TokenCount > 0 {
-		perf.OutputTokens = positiveInt64Ptr(sess.TokenCount)
-	}
+func applyInFlightUsage(proxyServer *proxy.Server, perf *model.ComposerHUDPerfMetrics, sess *model.ActiveSessionNodeState, modelID string, isCompletedRetiring bool, lang string) {
 	if sess.ContextTokens > 0 {
 		perf.InputTokens = positiveInt64Ptr(sess.ContextTokens)
 	}
 	if sess.TokenCount > 0 {
-		perf.SessionTotalTokens += sess.TokenCount
-		perf.SessionOutputTokens += sess.TokenCount
+		// CompleteSession 写入的 sess.TokenCount 是整轮 TotalTokens（含上下文输入），
+		// 退场期必须剥离上下文输入，避免把输入 Token 覆写到本轮输出和会话输出累计。
+		if isCompletedRetiring && sess.ContextTokens > 0 && sess.TokenCount >= sess.ContextTokens {
+			estOut := sess.TokenCount - sess.ContextTokens
+			if estOut > 0 {
+				perf.OutputTokens = positiveInt64Ptr(estOut)
+				perf.SessionOutputTokens += estOut
+			}
+			perf.SessionTotalTokens += sess.TokenCount
+		} else {
+			perf.OutputTokens = positiveInt64Ptr(sess.TokenCount)
+			perf.SessionTotalTokens += sess.TokenCount
+			perf.SessionOutputTokens += sess.TokenCount
+		}
 	}
-	if quotaBadge := strings.TrimSpace(sess.QuotaBadgeText); quotaBadge != "" {
+	if quotaBadge := localizeHUDQuotaBadge(sess.QuotaBadgeText, lang); quotaBadge != "" {
 		perf.QuotaBadge = quotaBadge
 	} else if perf.QuotaBadge == "" {
 		if q := resolveHUDQuotaBadge(proxyServer, sess.AccountID, sess.AccountEmail, sess.IsOfficial, modelID); q != "" {
-			perf.QuotaBadge = q
+			perf.QuotaBadge = localizeHUDQuotaBadge(q, lang)
 		}
 	}
 }

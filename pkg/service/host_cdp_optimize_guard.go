@@ -42,10 +42,10 @@ type officialOptimizeGuard struct {
 	cooldown time.Duration
 }
 
-// acquireOfficialOptimizeSlot 为官方直连提示词优化施加并发上限与 HUD 来源短冷却防抖。
-func (h *officialOptimizeGuard) acquireOfficialOptimizeSlot(ctx context.Context, convID, lang string) (func(), error) {
+// acquireOfficialOptimizeSlot 为提示词优化施加并发上限与 HUD 来源短冷却防抖。
+func (h *officialOptimizeGuard) acquireOfficialOptimizeSlot(ctx context.Context, convID, lang string) (func(applyCooldown bool), error) {
 	if h == nil {
-		return func() {}, nil
+		return func(bool) {}, nil
 	}
 	rawHost, hasHost := ctx.Value(promptOptimizeHostKey{}).(model.HostType)
 	hostType := rawHost
@@ -79,13 +79,13 @@ func (h *officialOptimizeGuard) acquireOfficialOptimizeSlot(ctx context.Context,
 	h.mu.Unlock()
 
 	var once sync.Once
-	return func() {
+	return func(applyCooldown bool) {
 		once.Do(func() {
 			h.mu.Lock()
 			if h.inFlight > 0 {
 				h.inFlight--
 			}
-			if hasHost && cooldown > 0 {
+			if applyCooldown && hasHost && cooldown > 0 {
 				if h.lastAt == nil {
 					h.lastAt = make(map[string]time.Time, 8)
 				}

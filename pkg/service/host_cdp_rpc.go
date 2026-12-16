@@ -78,10 +78,10 @@ func (s *StudioService) InjectHostComposer(hostType string) error {
 	defer cancel()
 
 	if err := s.cdpManager.StartInjection(ctx, target); err != nil {
-		emitCDPStatusChanged(s, ctx)
+		emitCDPStatusChanged(s, s.operationContext())
 		return err
 	}
-	emitCDPStatusChanged(s, ctx)
+	emitCDPStatusChanged(s, s.operationContext())
 	s.hud.EnqueuePush(s.cdpManager, "")
 	return nil
 }
@@ -298,10 +298,21 @@ func handleCDPBridgeRequest(
 
 	case hudBridgeActionOptimize:
 		ctx = context.WithValue(ctx, promptOptimizeHostKey{}, hostType)
+		// 网页 Main World 调用不信任其自报的 modelId：始终使用设置中保存的模型，
+		// 避免默认空配置时被同源脚本任意指定高价或外部模型。
+		savedModel := ""
+		if cfgStore != nil {
+			savedModel = strings.TrimSpace(cfgStore.GetComposerConfig().OptimizeModel)
+		}
+		if modelID != "" && (savedModel == "" || modelID != savedModel) {
+			return "", hudLocalizedError(cfgStore,
+				"请求的模型与设置中的提示词优化模型不一致，请刷新后重试",
+				"The requested model differs from the saved optimization model; refresh and retry")
+		}
 		out, err := optimizePromptWithEndpoint(s, ctx, model.PromptOptimizeRequest{
 			Text:           req.Text,
 			Style:          req.Style,
-			ModelID:        modelID,
+			ModelID:        savedModel,
 			ConversationID: rawConvID,
 		}, "")
 		if err != nil {

@@ -196,26 +196,35 @@ func (h *Coordinator) loadOrRunL1SessionQuery(
 		h.l1QueryFlights[convID] = f
 		h.l1CacheMu.Unlock()
 
-		agg, list, steps, cacheable := queryFn()
-
-		h.l1CacheMu.Lock()
-		if cacheable && ctx.Err() == nil {
-			f.agg, f.list, f.stepsCount, f.ok = agg, slices.Clone(list), steps, true
-			h.l1QueryCache = retainBoundedCache(h.l1QueryCache, convID, maxHUDL1SessionCacheEntries)
-			h.l1QueryCache[convID] = hudGatewayQueryCacheEntry{
-				activityVer: activityVer,
-				pricingRev:  pricingRev,
-				identityRev: identityRev,
-				agg:         agg,
-				list:        slices.Clone(list),
-				stepsCount:  steps,
-			}
-		}
-		if h.l1QueryFlights[convID] == f {
-			delete(h.l1QueryFlights, convID)
-		}
-		h.l1CacheMu.Unlock()
-		close(f.done)
+		var (
+			agg       hudSessionAggregates
+			list      []model.ActivityLog
+			steps     int
+			cacheable bool
+		)
+		func() {
+			defer func() {
+				h.l1CacheMu.Lock()
+				if cacheable && ctx.Err() == nil {
+					f.agg, f.list, f.stepsCount, f.ok = agg, slices.Clone(list), steps, true
+					h.l1QueryCache = retainBoundedCache(h.l1QueryCache, convID, maxHUDL1SessionCacheEntries)
+					h.l1QueryCache[convID] = hudGatewayQueryCacheEntry{
+						activityVer: activityVer,
+						pricingRev:  pricingRev,
+						identityRev: identityRev,
+						agg:         agg,
+						list:        slices.Clone(list),
+						stepsCount:  steps,
+					}
+				}
+				if h.l1QueryFlights[convID] == f {
+					delete(h.l1QueryFlights, convID)
+				}
+				h.l1CacheMu.Unlock()
+				close(f.done)
+			}()
+			agg, list, steps, cacheable = queryFn()
+		}()
 		return agg, list, steps
 	}
 }
@@ -259,23 +268,30 @@ func (h *Coordinator) loadOrRunSubagentActivityQuery(
 		h.subagentActFlights[convID] = f
 		h.l1CacheMu.Unlock()
 
-		rows, err := queryFn()
-
-		h.l1CacheMu.Lock()
-		if err == nil && ctx.Err() == nil {
-			cloned := slices.Clone(rows)
-			f.rows, f.ok = cloned, true
-			h.subagentActCache = retainBoundedCache(h.subagentActCache, convID, maxHUDL1SessionCacheEntries)
-			h.subagentActCache[convID] = hudSubagentActivityCacheEntry{
-				activityVer: activityVer,
-				rows:        cloned,
-			}
-		}
-		if h.subagentActFlights[convID] == f {
-			delete(h.subagentActFlights, convID)
-		}
-		h.l1CacheMu.Unlock()
-		close(f.done)
+		var (
+			rows []store.SubagentActivityRow
+			err  error
+		)
+		func() {
+			defer func() {
+				h.l1CacheMu.Lock()
+				if err == nil && ctx.Err() == nil {
+					cloned := slices.Clone(rows)
+					f.rows, f.ok = cloned, true
+					h.subagentActCache = retainBoundedCache(h.subagentActCache, convID, maxHUDL1SessionCacheEntries)
+					h.subagentActCache[convID] = hudSubagentActivityCacheEntry{
+						activityVer: activityVer,
+						rows:        cloned,
+					}
+				}
+				if h.subagentActFlights[convID] == f {
+					delete(h.subagentActFlights, convID)
+				}
+				h.l1CacheMu.Unlock()
+				close(f.done)
+			}()
+			rows, err = queryFn()
+		}()
 		return rows, err
 	}
 }

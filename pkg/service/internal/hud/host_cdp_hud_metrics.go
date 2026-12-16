@@ -35,6 +35,11 @@ func BuildMetrics(
 	if !ok || convID == "" {
 		out := buildEmptyComposerHUDMetrics("", style, lang, nowMs)
 		out.Quota = buildComposerHUDQuotaSummary(s, ctx, hostType, "", out, nowMs/1000)
+		if out.Quota != nil && out.Quota.ActiveFamily == "" {
+			if domModel := resolveHUDDOMModelID(s.CatalogProbe, s.ConfigStore, domModelLabel); domModel != "" {
+				out.Quota.ActiveFamily = resolveHUDQuotaFamilyFromModel(domModel)
+			}
+		}
 		out.OptimizeModel = optModel
 		return out
 	}
@@ -63,8 +68,8 @@ func BuildMetrics(
 		if out.Performance != nil {
 			lastTs = out.Performance.Timestamp
 			lastEndMs = lastTs
-			if out.Performance.DurationMs != nil && *out.Performance.DurationMs > 0 {
-				lastEndMs += *out.Performance.DurationMs
+			if turnDurMs := hudRealTurnDurationMs(out.Performance); turnDurMs > 0 {
+				lastEndMs += turnDurMs
 			}
 		}
 		if step, _, _, ok := FindValidLocalLiveStep(s, convID, lastTs, lastEndMs, true, nowMs); ok && step != nil {
@@ -237,7 +242,7 @@ func resolveCommittedComposerHUDMetrics(
 	// 2. 查询 L2a（宿主语言服务 ConnectRPC GetCascadeTrajectoryGeneratorMetadata）。
 	if !skipSlowRPC {
 		if l2aMetrics := queryHUDCascadeRPCSnapshot(s, ctx, hostType, convID, style, domLimit, lang); l2aMetrics != nil {
-			return mergeCascadeHUDMetrics(l1Metrics, l2aMetrics, l1HasUsage, l1Agg, dbDetail, dbOK, dbSteps, hostDirect), l1Agg
+			return mergeCascadeHUDMetrics(l1Metrics, l2aMetrics, l1HasUsage, l1Stale, l1Agg, dbDetail, dbOK, dbSteps, hostDirect), l1Agg
 		}
 	}
 
@@ -259,8 +264,12 @@ func resolveCommittedComposerHUDMetrics(
 			} else if l1Metrics != nil {
 				inheritWorkingContextLimit(dbMetrics.Context, l1Metrics.Context, false, hudMetricsModelIDs(dbMetrics), hudMetricsModelIDs(l1Metrics))
 			}
-			applySessionPerfFallback(dbMetrics.Performance, l1Agg, false)
-			applySessionAggregatesToPerf(dbMetrics.Performance, l1Agg, dbDetail.StepCount)
+			if !hostDirect && !l1Stale {
+				applySessionPerfFallback(dbMetrics.Performance, l1Agg, false)
+				applySessionAggregatesToPerf(dbMetrics.Performance, l1Agg, dbDetail.StepCount)
+			} else if dbDetail.StepCount > 0 && dbMetrics.Performance != nil {
+				dbMetrics.Performance.SessionStepsCount = dbDetail.StepCount
+			}
 			return dbMetrics, l1Agg
 		}
 	}
@@ -282,7 +291,7 @@ func resolveCommittedComposerHUDMetrics(
 	return buildEmptyComposerHUDMetrics(convID, style, lang, time.Now().UnixMilli()), l1Agg
 }
 
-func mergeCascadeHUDMetrics(l1Metrics, l2aMetrics *model.ComposerHUDMetrics, l1HasUsage bool, l1Agg hudSessionAggregates, dbDetail session.SessionDBHUDDetail, dbOK bool, dbSteps int, hostDirect bool) *model.ComposerHUDMetrics {
+func mergeCascadeHUDMetrics(l1Metrics, l2aMetrics *model.ComposerHUDMetrics, l1HasUsage, l1Stale bool, l1Agg hudSessionAggregates, dbDetail session.SessionDBHUDDetail, dbOK bool, dbSteps int, hostDirect bool) *model.ComposerHUDMetrics {
 	if !hostDirect && l1Metrics != nil && l1HasUsage && IsL2aSameLatestTurn(l1Metrics, l2aMetrics) {
 		var mergedSteps int
 		if dbOK && dbDetail.StepCount > 0 {
@@ -310,8 +319,12 @@ func mergeCascadeHUDMetrics(l1Metrics, l2aMetrics *model.ComposerHUDMetrics, l1H
 	if l2aMetrics.Context != nil && l2aSteps > 0 && (l2aMetrics.Context.StepsCount == 0 || (dbOK && dbDetail.StepCount > 0)) {
 		l2aMetrics.Context.StepsCount = l2aSteps
 	}
-	applySessionPerfFallback(l2aMetrics.Performance, l1Agg, false)
-	applySessionAggregatesToPerf(l2aMetrics.Performance, l1Agg, l2aSteps)
+	if !hostDirect && !l1Stale {
+		applySessionPerfFallback(l2aMetrics.Performance, l1Agg, false)
+		applySessionAggregatesToPerf(l2aMetrics.Performance, l1Agg, l2aSteps)
+	} else if l2aSteps > 0 && l2aMetrics.Performance != nil {
+		l2aMetrics.Performance.SessionStepsCount = l2aSteps
+	}
 	if !hostDirect && l1Metrics != nil && l1Metrics.Performance != nil && l1Metrics.Performance.Status != "" &&
 		l1Metrics.Performance.Status != "ok" && l1Metrics.Performance.Timestamp > dbDetail.UpdatedAtMs &&
 		l2aMetrics.Performance != nil && (l2aMetrics.Performance.Status == "" || l2aMetrics.Performance.Status == "ok") {

@@ -77,7 +77,9 @@ func extractOptimizeResponseText(respBytes []byte) string {
 			return content
 		}
 	}
-	if !strings.HasPrefix(trimmed, "{") && !strings.HasPrefix(trimmed, "[") {
+	if !strings.HasPrefix(trimmed, "{") && !strings.HasPrefix(trimmed, "[") &&
+		!strings.HasPrefix(trimmed, "data:") && !strings.HasPrefix(trimmed, "event:") &&
+		!strings.HasPrefix(trimmed, "<") {
 		return trimmed
 	}
 	return ""
