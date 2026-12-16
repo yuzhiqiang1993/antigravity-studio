@@ -36,7 +36,9 @@ func (s *cdpHostSession) injectHUDLocked(ctx context.Context, target *cdpAttache
 	stop := context.AfterFunc(world.ctx, cancelWorld)
 	defer func() { stop(); cancelWorld() }()
 
-	if !s.confirmHUDDocument(probeCtx, target, world, frame) {
+	confirmCtx, cancelConfirm := context.WithTimeout(ctx, 2*time.Second)
+	defer cancelConfirm()
+	if !s.confirmHUDDocument(confirmCtx, target, world, frame) {
 		return
 	}
 	s.installHUDInWorld(ctx, target, world)
