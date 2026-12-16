@@ -634,9 +634,9 @@ test('HUD masks routed, host, and subagent emails when Antigravity Hide name and
       strategy: 'STICKY_SESSION',
       strategy_label: '粘性会话',
       is_relayed: true,
-      account_email: 'demo072@lab.test',
+      account_email: 'alice.secret@example.test',
       host_account_email: 'bob.host@example.com',
-      decision_reason: '沿用当前会话绑定账号: demo072@lab.test',
+      decision_reason: '沿用当前会话绑定账号: alice.secret@example.test',
       display_model: 'gemini-4-neon-high',
       quota_badge: '88%',
     },
@@ -649,7 +649,7 @@ test('HUD masks routed, host, and subagent emails when Antigravity Hide name and
         strategy: 'FAILOVER',
         strategy_label: '故障转移',
         is_relayed: true,
-        account_email: 'demo073@lab.test',
+        account_email: 'worker.pool@example.test',
         host_account_email: 'bob.host@example.com',
         quota_badge: '92%',
       }],
@@ -664,11 +664,11 @@ test('HUD masks routed, host, and subagent emails when Antigravity Hide name and
   const hopAccNodes = topHud.querySelectorAll('.agy-studio-hud-hop-node').filter((n) => n.classList.contains('is-acc'));
   const subAcc = topHud.querySelector('.agy-studio-hud-sa-acc');
 
-  assert.equal(accName.textContent, 'dem***@lab.test');
+  assert.equal(accName.textContent, 'ali***@example.test');
   assert.equal(hopAccNodes.length, 2);
-  assert.equal(hopAccNodes[0].textContent, 'dem***@lab.test');
-  assert.equal(hopAccNodes[1].textContent, 'dem***@lab.test');
-  assert.equal(subAcc.textContent, 'dem***@lab.test');
+  assert.equal(hopAccNodes[0].textContent, 'ali***@example.test');
+  assert.equal(hopAccNodes[1].textContent, 'ali***@example.test');
+  assert.equal(subAcc.textContent, 'wor***@example.test');
   assert.doesNotMatch(topHud.textContent, /alice\.secret|bob\.host|worker\.pool/);
   assert.doesNotMatch(accPill.title, /alice\.secret|bob\.host/);
   assert.doesNotMatch(subAcc.title, /worker\.pool|bob\.host/);
@@ -677,8 +677,25 @@ test('HUD masks routed, host, and subagent emails when Antigravity Hide name and
   hideAccountInfo = false;
   env.window.__studioOnMetricsUpdate(JSON.stringify({ ...payload, updated_at: 2100 }));
   env.flushRAF();
-  assert.equal(accName.textContent, 'demo072@lab.test');
-  assert.equal(topHud.querySelector('.agy-studio-hud-sa-acc').textContent, 'demo073@lab.test');
+  assert.equal(accName.textContent, 'alice.secret@example.test');
+  assert.equal(topHud.querySelector('.agy-studio-hud-sa-acc').textContent, 'worker.pool@example.test');
+
+  // 顶栏一键隐私按钮：点击即刻脱敏并持久化，再次点击恢复明文
+  const privacyBtn = topHud.querySelector('.agy-studio-hud-privacy-btn');
+  assert.ok(privacyBtn);
+  assert.equal(privacyBtn.getAttribute('aria-pressed'), 'false');
+  privacyBtn.click();
+  assert.equal(privacyBtn.getAttribute('aria-pressed'), 'true');
+  assert.equal(privacyBtn.classList.contains('is-active'), true);
+  assert.equal(env.storage.get('agy_studio_hud_privacy'), '1');
+  assert.equal(accName.textContent, 'ali***@example.test');
+  assert.equal(topHud.querySelector('.agy-studio-hud-sa-acc').textContent, 'wor***@example.test');
+  assert.doesNotMatch(topHud.textContent, /alice\.secret|bob\.host|worker\.pool/);
+
+  privacyBtn.click();
+  assert.equal(privacyBtn.getAttribute('aria-pressed'), 'false');
+  assert.equal(env.storage.get('agy_studio_hud_privacy'), '0');
+  assert.equal(accName.textContent, 'alice.secret@example.test');
 
   env.window.__studioHudUnmount();
 });
@@ -698,9 +715,9 @@ test('HUD perf popover refines decision reason copy without duplicate email in z
     routing: {
       strategy: 'RESET_FIRST',
       strategy_label: '重置优先',
-      account_email: 'demo078@lab.test',
+      account_email: 'reset.owner@example.test',
       display_model: 'gemini-4-hydrogen',
-      decision_reason: '按周额度重置时间优先分配给 demo078@lab.test',
+      decision_reason: '按周额度重置时间优先分配给 reset.owner@example.test',
     },
   });
   env.flushRAF();
@@ -720,9 +737,9 @@ test('HUD perf popover refines decision reason copy without duplicate email in z
     routing: {
       strategy: 'RESET_FIRST',
       strategy_label: 'Reset First',
-      account_email: 'demo078@lab.test',
+      account_email: 'reset.owner@example.test',
       display_model: 'gemini-4-hydrogen',
-      decision_reason: 'Prioritized by earliest weekly reset: demo078@lab.test',
+      decision_reason: 'Prioritized by earliest weekly reset: reset.owner@example.test',
     },
   });
   env.flushRAF();
