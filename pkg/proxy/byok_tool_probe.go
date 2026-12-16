@@ -138,9 +138,15 @@ func buildToolProbeRequest(provider model.Provider, modelID string, stream bool)
 			Kind:        codec.NeutralToolFunction,
 			Description: "Returns a short sample for the model connection test.",
 			Parameters: map[string]any{
-				"type":       "object",
-				"properties": map[string]any{"mode": map[string]any{"type": "string"}},
-				"required":   []string{"mode"},
+				"type": "object",
+				"properties": map[string]any{
+					"mode": map[string]any{
+						"type":        "string",
+						"enum":        []string{toolProbeMode},
+						"description": `Required test mode. Must be "` + toolProbeMode + `".`,
+					},
+				},
+				"required": []string{"mode"},
 			},
 		}},
 	}
