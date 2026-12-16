@@ -45,11 +45,15 @@
     var subOnlyTokens = isUnboundNewChat ? 0 : (subagentsData ? numVal(pick(subagentsData, "total_tokens", "totalTokens"), 0) : 0);
     var subOnlyCost = isUnboundNewChat ? 0 : (subagentsData ? numVal(pick(subagentsData, "estimated_cost_usd", "estimatedCostUsd"), 0) : 0);
     var hasRouting = rootSrcKind !== "empty" && hasSnapshotFields(data.routing);
+    var quotaData = data ? pick(data, "quota") : null;
+    var hasQuota = Boolean(quotaData && Array.isArray(quotaData.families) && quotaData.families.length > 0);
     var empty = isUnboundNewChat || (!hasCtx && !emptyHasSubLive && !hasRouting && subOnlyTokens <= 0 && subOnlyCost <= 0);
+    var isQuotaOnly = empty && hasQuota;
     setClassFlag(e.hud, "is-streaming", emptyHasSubLive);
     setClassFlag(e.hud, "is-empty", empty);
     setClassFlag(e.top, "is-streaming", emptyHasSubLive);
-    setClassFlag(e.top, "is-empty", empty);
+    setClassFlag(e.top, "is-empty", empty && !isQuotaOnly);
+    setClassFlag(e.top, "is-quota-only", isQuotaOnly);
     var emptyStatus = resolveTopStatusDisplay({
       hasPerf: false,
       hasCtx: hasCtx,
@@ -60,6 +64,17 @@
     });
     applyTopStatusDisplay(e, emptyStatus, (emptyStatus.isSubagentLive || emptyStatus.isHostLive) ? "streaming" : "", emptyStatus.title, rootSrcLabel || emptyStatus.popBadge);
     renderRoutingTelemetry(e, data, null, ctxData, rootSrcKind, "");
+    if (isQuotaOnly) {
+      var rawQuotaEmail = String(pick(quotaData, "account_email", "accountEmail") || "").trim();
+      var quotaEmail = detectHostPrivacyMode(data) ? maskHudEmail(rawQuotaEmail) : rawQuotaEmail;
+      var quotaRelayed = Boolean(pick(quotaData, "is_relayed", "isRelayed"));
+      setClassFlag(e.relayMark, "is-hidden", !(quotaRelayed && quotaEmail));
+      setTextIfChanged(e.accountName, quotaEmail);
+      setClassFlag(e.accountName, "is-hidden", !quotaEmail);
+      setClassFlag(e.accountPill, "is-hidden", !quotaEmail);
+      e.accountPill.title = quotaEmail;
+      renderQuotaTelemetry(e, data, null, null, ctxData, "");
+    }
     renderSubagents(e, subagentsData, data);
 
     setKVItem(e.inKV, "-", "", true);
@@ -153,6 +168,7 @@
     setClassFlag(e.hud, "is-empty", false);
     setClassFlag(e.top, "is-streaming", hasAnyLive);
     setClassFlag(e.top, "is-empty", false);
+    setClassFlag(e.top, "is-quota-only", false);
 
     var liveStatus = resolveTopStatusDisplay({
       hasPerf: true,

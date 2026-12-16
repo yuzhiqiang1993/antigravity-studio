@@ -1,10 +1,72 @@
+  function createQuotaPopoverWindowRow(labelKey) {
+    var row = el("div", "agy-studio-hud-quota-win is-hidden");
+    var top = el("div", "agy-studio-hud-quota-win-top");
+    var left = el("div", "agy-studio-hud-quota-win-l");
+    left.appendChild(bindI18n(el("span", "agy-studio-hud-quota-win-label", ""), labelKey));
+    var reset = el("span", "agy-studio-hud-quota-win-reset is-hidden", "");
+    left.appendChild(reset);
+    var pct = el("span", "agy-studio-hud-quota-win-pct", "");
+    top.appendChild(left);
+    top.appendChild(pct);
+    var bar = el("div", "agy-studio-hud-quota-bar");
+    var barFill = el("div", "agy-studio-hud-quota-bar-fill");
+    bar.appendChild(barFill);
+    row.appendChild(top);
+    row.appendChild(bar);
+    return { row: row, reset: reset, pct: pct, barFill: barFill };
+  }
+
+  function createQuotaPopoverPool(familyKey, titleKey) {
+    var block = el("div", "agy-studio-hud-quota-pool is-hidden");
+    block.setAttribute("data-family", familyKey);
+    var head = el("div", "agy-studio-hud-quota-pool-head");
+    head.appendChild(bindI18n(el("span", "agy-studio-hud-quota-pool-name", ""), titleKey));
+    var activeTag = bindI18n(el("span", "agy-studio-hud-quota-pool-active is-hidden", ""), "usageActivePool");
+    head.appendChild(activeTag);
+    var fiveHour = createQuotaPopoverWindowRow("usageFiveHourLimit");
+    var weekly = createQuotaPopoverWindowRow("usageWeeklyLimit");
+    block.appendChild(head);
+    block.appendChild(fiveHour.row);
+    block.appendChild(weekly.row);
+    return { family: familyKey, block: block, activeTag: activeTag, fiveHour: fiveHour, weekly: weekly };
+  }
+
+  function buildQuotaPopover() {
+    var quotaPop = el("div", "agy-studio-hud-popover agy-studio-hud-quota-pop");
+    quotaPop.setAttribute("role", "dialog");
+    var head = el("div", "agy-studio-hud-pop-head agy-studio-hud-quota-head");
+    head.appendChild(bindI18n(el("span", "agy-studio-hud-quota-title", ""), "quotaPopTitle"));
+    var quotaPopAcc = el("span", "agy-studio-hud-quota-acc is-hidden", "");
+    head.appendChild(quotaPopAcc);
+    var quotaPoolsWrap = el("div", "agy-studio-hud-quota-pools");
+    var gemini = createQuotaPopoverPool("gemini", "usageFamilyGemini");
+    var claude = createQuotaPopoverPool("claude", "usageFamilyClaude");
+    quotaPoolsWrap.appendChild(gemini.block);
+    quotaPoolsWrap.appendChild(claude.block);
+    var foot = el("div", "agy-studio-hud-quota-foot");
+    foot.appendChild(bindI18n(el("span", "", ""), "quotaPopFoot"));
+    var quotaJumpBtn = bindI18n(el("button", "agy-studio-hud-quota-jump is-hidden", ""), "quotaJumpDispatch");
+    quotaJumpBtn.type = "button";
+    foot.appendChild(quotaJumpBtn);
+    quotaPop.appendChild(head);
+    quotaPop.appendChild(quotaPoolsWrap);
+    quotaPop.appendChild(foot);
+    return {
+      quotaPop: quotaPop,
+      quotaPopAcc: quotaPopAcc,
+      quotaPoolsWrap: quotaPoolsWrap,
+      quotaPools: { gemini: gemini, claude: claude },
+      quotaJumpBtn: quotaJumpBtn
+    };
+  }
+
   function buildRouteTrigger() {
     var topTrigger = el("div", "agy-studio-hud-top-trigger");
     topTrigger.setAttribute("tabindex", "0");
 
     var topSourceChip = el("span", "agy-studio-hud-src-chip");
     var liveDot = el("span", "agy-studio-hud-live-dot");
-    var topSourceText = el("span", "", tHud("newChat"));
+    var topSourceText = el("span", "agy-studio-hud-src-text", tHud("newChat"));
     topSourceChip.appendChild(liveDot);
     topSourceChip.appendChild(topSourceText);
 
@@ -12,22 +74,37 @@
     var accountPill = el("span", "agy-studio-hud-account-pill is-hidden");
     var relayMark = el("span", "agy-studio-hud-relay-mark is-hidden", "⇄");
     var accountName = el("span", "agy-studio-hud-account-name is-hidden", "");
-    var quotaPill = el("span", "agy-studio-hud-quota-pill is-hidden", "");
     accountPill.appendChild(relayMark);
     accountPill.appendChild(accountName);
-    accountPill.appendChild(quotaPill);
-
-    var modelArrow = el("span", "agy-studio-hud-arrow-sep is-hidden", "›");
-    var modelChip = el("span", "agy-studio-hud-model-chip is-hidden", "");
 
     topTrigger.appendChild(topSourceChip);
     topTrigger.appendChild(strategyTag);
     topTrigger.appendChild(accountPill);
-    topTrigger.appendChild(modelArrow);
-    topTrigger.appendChild(modelChip);
+
+    var quotaTrigger = el("button", "agy-studio-hud-quota-trigger is-hidden");
+    quotaTrigger.type = "button";
+    quotaTrigger.setAttribute("aria-expanded", "false");
+    var quotaBars = el("span", "agy-studio-hud-quota-bars is-hidden");
+    quotaBars.setAttribute("aria-hidden", "true");
+    var qbar5hTrack = el("span", "agy-studio-hud-qbar-track is-hidden");
+    var qbar5hFill = el("span", "agy-studio-hud-qbar-fill");
+    qbar5hTrack.appendChild(qbar5hFill);
+    var qbarWkTrack = el("span", "agy-studio-hud-qbar-track is-hidden");
+    var qbarWkFill = el("span", "agy-studio-hud-qbar-fill");
+    qbarWkTrack.appendChild(qbarWkFill);
+    quotaBars.appendChild(qbar5hTrack);
+    quotaBars.appendChild(qbarWkTrack);
+    var quotaPill = el("span", "agy-studio-hud-quota-pill agy-studio-hud-quota-pair is-hidden", "");
+    quotaTrigger.appendChild(quotaBars);
+    quotaTrigger.appendChild(quotaPill);
+
+    var modelArrow = el("span", "agy-studio-hud-arrow-sep is-hidden", "›");
+    var modelChip = el("span", "agy-studio-hud-model-chip is-hidden", "");
+    modelChip.setAttribute("tabindex", "0");
     return {
       topTrigger, topSourceChip, topSourceText, strategyTag, accountPill, relayMark,
-      accountName, quotaPill, modelArrow, modelChip
+      accountName, quotaTrigger, quotaBars, qbar5hTrack, qbar5hFill, qbarWkTrack, qbarWkFill,
+      quotaPill, modelArrow, modelChip
     };
   }
 
@@ -52,7 +129,8 @@
     var hopAccNode = el("span", "agy-studio-hud-hop-node is-acc is-hidden", "");
     pipeLeft.appendChild(hopStratNode);
     pipeLeft.appendChild(hopAccNode);
-    var hopQuotaNode = el("span", "agy-studio-hud-pipe-quota is-hidden", "");
+    var hopQuotaNode = el("button", "agy-studio-hud-pipe-quota agy-studio-hud-quota-pair is-hidden", "");
+    hopQuotaNode.type = "button";
     pipeRow.appendChild(pipeLeft);
     pipeRow.appendChild(hopQuotaNode);
 
@@ -239,10 +317,12 @@
   }
 
   function buildFoldControl() {
-    // 顶部遥测信息条折叠态右上角展开耳标（与顶条收起按钮原地对应，带运行态圆点与悬停摘要浮层）
+    // 顶部遥测信息条折叠态右上角展开耳标（用独立 div 包裹同级 foldBtn 与 foldPop，避免点击摘要误触展开）
+    var foldWrap = el("div", "agy-studio-hud-fold-wrap");
     var foldBtn = el("button", "agy-studio-hud-fold-btn");
     foldBtn.type = "button";
     var foldDot = el("span", "agy-studio-hud-fold-dot");
+    var foldEarQuota = el("span", "agy-studio-hud-fold-ear-quota is-hidden", "");
     var foldChevron = svgEl("svg", {
       class: "agy-studio-hud-fold-chevron",
       width: 12,
@@ -257,13 +337,15 @@
     });
     foldChevron.appendChild(svgEl("path", { d: "M4.5 9.75 8 6.25l3.5 3.5" }));
     foldBtn.appendChild(foldDot);
+    foldBtn.appendChild(foldEarQuota);
     foldBtn.appendChild(foldChevron);
 
     var foldPop = el("div", "agy-studio-hud-popover agy-studio-hud-fold-pop align-right");
     var foldPopHead = el("div", "agy-studio-hud-pop-head");
     foldPopHead.appendChild(bindI18n(el("span", "", ""), "foldTitle"));
-    var foldPopSub = bindI18n(el("span", "agy-studio-hud-fold-tip", ""), "foldClickExpand");
-    foldPopHead.appendChild(foldPopSub);
+    var foldExpandBtn = bindI18n(el("button", "agy-studio-hud-fold-expand-btn", ""), "foldClickExpand");
+    foldExpandBtn.type = "button";
+    foldPopHead.appendChild(foldExpandBtn);
     foldPop.appendChild(foldPopHead);
 
     var foldRouteCard = el("div", "agy-studio-hud-fold-route");
@@ -273,7 +355,7 @@
     var foldRouteAcc = el("span", "agy-studio-hud-hop-node is-acc is-hidden", "");
     foldRouteTopLeft.appendChild(foldRouteStrat);
     foldRouteTopLeft.appendChild(foldRouteAcc);
-    var foldRouteQuota = el("span", "agy-studio-hud-pipe-quota is-hidden", "");
+    var foldRouteQuota = el("span", "agy-studio-hud-pipe-quota agy-studio-hud-quota-pair is-hidden", "");
     foldRouteTop.appendChild(foldRouteTopLeft);
     foldRouteTop.appendChild(foldRouteQuota);
     var foldRouteModel = el("span", "agy-studio-hud-fold-route-model is-hidden", "");
@@ -293,12 +375,96 @@
     foldGrid2.appendChild(foldSumLatency.row);
     foldGrid2.appendChild(foldSumUsage.row);
     foldPop.appendChild(foldGrid2);
-    foldBtn.appendChild(foldPop);
+    foldWrap.appendChild(foldBtn);
+    foldWrap.appendChild(foldPop);
     return {
-      foldPop, foldBtn, foldRouteTop, foldRouteStrat, foldRouteAcc, foldRouteQuota,
+      foldWrap, foldPop, foldBtn, foldExpandBtn, foldEarQuota, foldRouteTop, foldRouteStrat, foldRouteAcc, foldRouteQuota,
       foldRouteModel, foldRouteEmpty, foldSumIO: foldSumIO.val, foldSumCache: foldSumCache.val,
       foldSumLatency: foldSumLatency.val, foldSumUsage: foldSumUsage.val
     };
+  }
+
+  function clearFoldPopoverTimers() {
+    if (state.foldPopOpenTimer) {
+      clearTimeout(state.foldPopOpenTimer);
+      state.foldPopOpenTimer = null;
+    }
+    if (state.foldPopCloseTimer) {
+      clearTimeout(state.foldPopCloseTimer);
+      state.foldPopCloseTimer = null;
+    }
+  }
+
+  function closeFoldPopover() {
+    clearFoldPopoverTimers();
+    if (state.els && state.els.foldPop) {
+      state.els.foldPop.classList.remove("is-open");
+    }
+  }
+
+  function bindFoldPopoverInteractions(foldWrap, foldBtn, foldPop, foldExpandBtn) {
+    var openFoldPop = function () {
+      if (state.unmounted || !state.topCollapsed || state.suppressFoldHover) {
+        return;
+      }
+      adjustPopoverAlign(foldWrap, foldPop, 380);
+      closeAllHudPopovers(foldPop);
+      foldPop.classList.add("is-open");
+    };
+    foldWrap.addEventListener("mouseenter", function () {
+      if (state.unmounted || !state.topCollapsed) {
+        return;
+      }
+      if (state.suppressFoldHover) {
+        if (Date.now() - (state.collapsedAtMs || 0) < 450) {
+          return;
+        }
+        state.suppressFoldHover = false;
+      }
+      if (state.foldPopCloseTimer) {
+        clearTimeout(state.foldPopCloseTimer);
+        state.foldPopCloseTimer = null;
+      }
+      if (foldPop.classList.contains("is-open") || state.foldPopOpenTimer) {
+        return;
+      }
+      state.foldPopOpenTimer = setTimeout(function () {
+        state.foldPopOpenTimer = null;
+        openFoldPop();
+      }, 280);
+    });
+    foldWrap.addEventListener("mouseleave", function () {
+      if (state.foldPopOpenTimer) {
+        clearTimeout(state.foldPopOpenTimer);
+        state.foldPopOpenTimer = null;
+      }
+      state.suppressFoldHover = false;
+      if (!foldPop.classList.contains("is-open")) {
+        return;
+      }
+      if (state.foldPopCloseTimer) {
+        clearTimeout(state.foldPopCloseTimer);
+      }
+      state.foldPopCloseTimer = setTimeout(function () {
+        state.foldPopCloseTimer = null;
+        foldPop.classList.remove("is-open");
+      }, 140);
+    });
+    foldBtn.addEventListener("keyup", function (ev) {
+      if (ev && ev.key === "Tab" && state.topCollapsed && !state.suppressFoldHover) {
+        openFoldPop();
+      }
+    });
+    var expandFromFold = function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      closeAllHudPopovers();
+      toggleTopBarCollapse();
+    };
+    foldBtn.addEventListener("click", expandFromFold);
+    if (foldExpandBtn) {
+      foldExpandBtn.addEventListener("click", expandFromFold);
+    }
   }
 
   function buildTopBar() {
@@ -310,11 +476,16 @@
     var routeRow = el("div", "agy-studio-hud-route-row");
     var topLeft = el("div", "agy-studio-hud-top-left");
     var route = buildRouteTrigger();
-    var { topTrigger } = route;
+    var { topTrigger, quotaTrigger, modelArrow, modelChip } = route;
     var popover = buildRoutePopover();
-    var { perfPop, hopBox } = popover;
+    var { perfPop, hopBox, hopQuotaNode } = popover;
     var details = appendPerformanceDetails(perfPop, hopBox);
+    var quota = buildQuotaPopover();
+    var { quotaPop, quotaJumpBtn } = quota;
     topLeft.appendChild(topTrigger);
+    topLeft.appendChild(quotaTrigger);
+    topLeft.appendChild(modelArrow);
+    topLeft.appendChild(modelChip);
 
     var subagents = buildSubagentControl();
     var { subagentTrigger, subagentPop } = subagents;
@@ -329,14 +500,18 @@
     topInner.appendChild(routeRow);
     topInner.appendChild(metricsRow);
     topInner.appendChild(perfPop);
+    topInner.appendChild(quotaPop);
     topInner.appendChild(subagentPop);
     top.appendChild(topInner);
 
     var fold = buildFoldControl();
-    var { foldBtn, foldPop } = fold;
-    top.appendChild(foldBtn);
+    var { foldWrap, foldBtn, foldPop, foldExpandBtn } = fold;
+    top.appendChild(foldWrap);
 
     var alignSubagents = function () {
+      if (typeof flushPendingSubagentList === "function") {
+        flushPendingSubagentList();
+      }
       try {
         var innerRect = topInner.getBoundingClientRect();
         var trigRect = subagentTrigger.getBoundingClientRect();
@@ -355,8 +530,17 @@
       }
     };
     var canOpenPerfPopover = function () { return !state.topCollapsed; };
+    var canOpenQuotaPopover = function () { return !state.topCollapsed && Boolean(state.lastQuotaState && state.lastQuotaState.hasAny); };
     bindClickTogglePopover(topTrigger, perfPop, perfPop, null, canOpenPerfPopover);
+    bindClickTogglePopover(modelChip, perfPop, perfPop, null, canOpenPerfPopover);
     bindClickTogglePopover(metricsRow, perfPop, perfPop, null, canOpenPerfPopover);
+    bindClickTogglePopover(quotaTrigger, quotaPop, quotaPop, alignQuotaPopover, canOpenQuotaPopover);
+    bindClickTogglePopover(hopQuotaNode, quotaPop, quotaPop, alignQuotaPopover, canOpenQuotaPopover);
+    quotaJumpBtn.addEventListener("click", function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      togglePopoverState(null, perfPop, perfPop, null, canOpenPerfPopover);
+    });
     bindDeferredContextToggle(metrics.topCtxBtn);
     bindClickTogglePopover(subagentTrigger, subagentPop, subagentPop, alignSubagents);
     topFoldBtn.addEventListener("click", function (ev) {
@@ -365,17 +549,9 @@
       closeAllHudPopovers();
       toggleTopBarCollapse();
     });
-    var alignFold = function () { adjustPopoverAlign(foldBtn, foldPop, 380); };
-    foldBtn.addEventListener("mouseenter", alignFold);
-    foldBtn.addEventListener("focusin", alignFold);
-    foldBtn.addEventListener("click", function (ev) {
-      ev.preventDefault();
-      ev.stopPropagation();
-      closeAllHudPopovers();
-      toggleTopBarCollapse();
-    });
+    bindFoldPopoverInteractions(foldWrap, foldBtn, foldPop, foldExpandBtn);
 
-    state.els = Object.assign(state.els || {}, { top, topInner, usageKV, costKV }, route, popover, details, subagents, metrics, fold);
+    state.els = Object.assign(state.els || {}, { top, topInner, usageKV, costKV }, route, popover, quota, details, subagents, metrics, fold);
     state.topEl = top;
     return top;
   }

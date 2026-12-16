@@ -23,6 +23,7 @@ export const HUD_PART_FILES = [
   'hud_language.js',
   'hud_bridge.js',
   'styles.css',
+  'styles_quota.css',
   'ui.js',
   'ui_footer.js',
   'ui_top_bar.js',
@@ -30,6 +31,7 @@ export const HUD_PART_FILES = [
   'telemetry_status.js',
   'telemetry_subagents.js',
   'telemetry_context.js',
+  'telemetry_quota.js',
   'telemetry_routing.js',
   'telemetry_usage.js',
   'telemetry_latency.js',
@@ -134,21 +136,30 @@ function assertSafeJsChunk(code, label) {
 
 export function assembleHudSource() {
   const bodyChunks = [];
+  const cssParts = [];
+  let cssInsertIndex = -1;
 
   for (const filename of HUD_PART_FILES) {
     const fullPath = resolve(HUD_DIR, filename);
     const content = readFileSync(fullPath, 'utf8').replace(/\r\n/g, '\n');
 
     if (filename.endsWith('.css')) {
-      const compactCss = minifyHudCss(content);
-      const cssDecl = `  var CSS_TEXT = ${JSON.stringify(compactCss)};`;
-      assertSafeJsChunk(cssDecl, filename);
-      bodyChunks.push(cssDecl);
+      if (cssInsertIndex < 0) {
+        cssInsertIndex = bodyChunks.length;
+        bodyChunks.push('');
+      }
+      cssParts.push(minifyHudCss(content));
       continue;
     }
 
     assertSafeJsChunk(content, filename);
     bodyChunks.push(content.replace(/\s+$/, ''));
+  }
+
+  if (cssInsertIndex >= 0) {
+    const cssDecl = `  var CSS_TEXT = ${JSON.stringify(cssParts.join(''))};`;
+    assertSafeJsChunk(cssDecl, 'styles.css');
+    bodyChunks[cssInsertIndex] = cssDecl;
   }
 
   const assembled = [

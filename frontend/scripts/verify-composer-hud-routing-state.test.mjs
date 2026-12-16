@@ -134,10 +134,13 @@ test('composer_hud renders dual-tier routing brow, full routing popover drawer, 
 
   // Verify collapsed summary includes 调度路由
   const foldBtn = topHud.querySelector('.agy-studio-hud-fold-btn');
+  const foldPop = topHud.querySelector('.agy-studio-hud-fold-pop');
   foldBtn.click();
-  assert.match(foldBtn.textContent, /故障转移/);
-  assert.match(foldBtn.textContent, /backup@example\.com/);
-  assert.match(foldBtn.textContent, /Gemini 3 Pro \(High\)/);
+  assert.ok(foldPop);
+  assert.match(foldBtn.textContent, /5h 82%/);
+  assert.match(foldPop.textContent, /故障转移/);
+  assert.match(foldPop.textContent, /backup@example\.com/);
+  assert.match(foldPop.textContent, /Gemini 3 Pro \(High\)/);
 
   // Inactive RPC & local transcript snapshots show "空闲中" chip while preserving data source in popover badge and hiding "未经网关"
   env.window.__studioOnMetricsUpdate({
@@ -198,7 +201,7 @@ test('composer_hud renders dual-tier routing brow, full routing popover drawer, 
   const netChip = topHud.querySelector('.agy-studio-hud-src-chip');
   assert.equal(netChip?.textContent, '网络中断');
   assert.equal(netChip?.classList.contains('is-warn'), true);
-  assert.match(netChip?.title || '', /上下文安全/);
+  assert.match(netChip?.title || '', /已保留上轮上下文/);
 
   env.window.__studioOnMetricsUpdate({
     conversation_id: '11111111-1111-4111-8111-111111111111',

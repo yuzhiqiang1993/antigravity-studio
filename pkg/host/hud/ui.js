@@ -1,5 +1,5 @@
   function ensureStyles() {
-    if (document.getElementById(STYLE_ID)) {
+    if (document.getElementById(STYLE_ID) || state.styleSheet) {
       return;
     }
     try {
@@ -274,6 +274,19 @@
     if (els.subagentPop && els.subagentPop !== exceptOwner) {
       els.subagentPop.classList.remove("is-open");
     }
+    if (els.foldPop && els.foldPop !== exceptOwner && typeof closeFoldPopover === "function") {
+      closeFoldPopover();
+    }
+    if (els.quotaPop && els.quotaPop !== exceptOwner) {
+      els.quotaPop.classList.remove("is-open");
+      if (els.quotaTrigger) {
+        els.quotaTrigger.classList.remove("is-open");
+        els.quotaTrigger.setAttribute("aria-expanded", "false");
+      }
+      if (typeof stopQuotaRefreshTimer === "function") {
+        stopQuotaRefreshTimer();
+      }
+    }
   }
 
   function togglePopoverState(ev, popEl, ownerEl, alignFn, canOpenFn) {
@@ -285,10 +298,20 @@
       if (typeof ev.stopPropagation === "function") ev.stopPropagation();
     }
     var isCtxOwner = Boolean(state.els && ownerEl === state.els.ctxSeg);
+    var isQuotaOwner = Boolean(state.els && ownerEl === state.els.quotaPop);
     if (ownerEl.classList.contains("is-open")) {
       ownerEl.classList.remove("is-open");
       if (isCtxOwner) {
         restoreContextPopoverHome();
+      }
+      if (isQuotaOwner && state.els) {
+        if (state.els.quotaTrigger) {
+          state.els.quotaTrigger.classList.remove("is-open");
+          state.els.quotaTrigger.setAttribute("aria-expanded", "false");
+        }
+        if (typeof stopQuotaRefreshTimer === "function") {
+          stopQuotaRefreshTimer();
+        }
       }
       return;
     }
@@ -302,6 +325,18 @@
     ownerEl.classList.add("is-open");
     if (isCtxOwner && state.els && state.els.ctxPop) {
       state.els.ctxPop.classList.add("is-open");
+    }
+    if (isQuotaOwner && state.els) {
+      if (state.els.quotaTrigger) {
+        state.els.quotaTrigger.classList.add("is-open");
+        state.els.quotaTrigger.setAttribute("aria-expanded", "true");
+      }
+      if (state.metrics && typeof renderQuotaPopoverContent === "function") {
+        renderQuotaPopoverContent(state.els, state.metrics, state.lastQuotaState);
+      }
+      if (typeof ensureQuotaRefreshTimer === "function") {
+        ensureQuotaRefreshTimer();
+      }
     }
   }
 
@@ -339,8 +374,19 @@
 
   function applyCollapseState(collapsed) {
     var next = Boolean(collapsed);
-    if (next && !state.topCollapsed) {
+    var changed = next !== state.topCollapsed;
+    if (changed) {
       closeAllHudPopovers();
+      if (next) {
+        // 收起瞬间折叠耳标会落到原鼠标下方，抑制悬停弹出，直到鼠标先移出或收起动画后再主动移入。
+        state.suppressFoldHover = true;
+        state.collapsedAtMs = Date.now();
+      } else {
+        state.suppressFoldHover = false;
+        if (state.els && state.els.foldBtn && typeof state.els.foldBtn.blur === "function") {
+          state.els.foldBtn.blur();
+        }
+      }
     }
     state.topCollapsed = next;
     if (state.topEl) {

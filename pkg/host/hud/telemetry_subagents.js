@@ -45,12 +45,12 @@
     return s;
   }
 
-  function buildSubagentRenderKey(activeItems, popBadgeText, privacyMode) {
+  function buildSubagentRenderKey(activeItems, popBadgeText, privacyMode, includeLiveDuration) {
     var parts = [state.language, privacyMode ? "1" : "0", popBadgeText];
     for (var k = 0; k < activeItems.length; k++) {
       var it = activeItems[k];
       if (!it) continue;
-      var iDur = numVal(pick(it, "duration_ms", "durationMs"), 0);
+      var iDur = includeLiveDuration ? numVal(pick(it, "duration_ms", "durationMs"), 0) : 0;
       var iDurRound = iDur > 0 ? Math.floor(iDur / 100) : 0;
       parts.push([
         it.id || k,
@@ -72,7 +72,7 @@
         pick(it, "requested_model_id", "requestedModelId") || "",
         pick(it, "upstream_model_id", "upstreamModelId") || "",
         pick(it, "response_model_id", "responseModelId") || "",
-        numVal(pick(it, "tokens_per_second", "tokensPerSecond"), 0).toFixed(1),
+        includeLiveDuration ? numVal(pick(it, "tokens_per_second", "tokensPerSecond"), 0).toFixed(1) : "",
         pick(it, "tps_estimated", "tpsEstimated") ? "1" : "0",
         iDurRound,
         numVal(pick(it, "total_tokens", "totalTokens"), 0),
@@ -253,8 +253,10 @@
       if (e.subagentPop) {
         setClassFlag(e.subagentPop, "is-open", false);
       }
-      if (state.lastSubagentRenderKey !== "") {
+      if (state.lastSubagentRenderKey !== "" || state.lastSubagentStructKey !== "") {
         state.lastSubagentRenderKey = "";
+        state.lastSubagentStructKey = "";
+        state.pendingSubagentRender = null;
         while (e.subagentList.firstChild) {
           e.subagentList.removeChild(e.subagentList.firstChild);
         }
@@ -296,11 +298,20 @@
   }
 
   function renderSubagentList(e, activeItems, popBadgeText, privacyMode) {
-    var renderKey = buildSubagentRenderKey(activeItems, popBadgeText, privacyMode);
+    var isPopOpen = Boolean(e && e.subagentPop && e.subagentPop.classList.contains("is-open"));
+    var structKey = buildSubagentRenderKey(activeItems, popBadgeText, privacyMode, false);
+    if (!isPopOpen && structKey === state.lastSubagentStructKey) {
+      state.pendingSubagentRender = { activeItems: activeItems, popBadgeText: popBadgeText, privacyMode: privacyMode };
+      return;
+    }
+    var renderKey = buildSubagentRenderKey(activeItems, popBadgeText, privacyMode, true);
     if (renderKey === state.lastSubagentRenderKey) {
+      state.pendingSubagentRender = null;
       return;
     }
     state.lastSubagentRenderKey = renderKey;
+    state.lastSubagentStructKey = structKey;
+    state.pendingSubagentRender = null;
 
     while (e.subagentList.firstChild) {
       e.subagentList.removeChild(e.subagentList.firstChild);
@@ -310,4 +321,13 @@
       if (!sub) continue;
       e.subagentList.appendChild(buildSubagentCard(sub, privacyMode));
     }
+  }
+
+  function flushPendingSubagentList() {
+    if (!state.pendingSubagentRender || !state.els || !state.els.subagentList) {
+      return;
+    }
+    var p = state.pendingSubagentRender;
+    state.pendingSubagentRender = null;
+    renderSubagentList(state.els, p.activeItems, p.popBadgeText, p.privacyMode);
   }

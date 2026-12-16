@@ -48,7 +48,7 @@
     });
   }
 
-  window.__studioOnBridgeReply = function (reqId, resultJson) {
+  function studioOnBridgeReplyHandler(reqId, resultJson) {
     var entry = state.pending.get(reqId);
     if (!entry) {
       return;
@@ -70,9 +70,10 @@
       return;
     }
     entry.resolve(parsed || {});
-  };
+  }
+  window.__studioOnBridgeReply = studioOnBridgeReplyHandler;
 
-  window.__studioOnMetricsUpdate = function (payloadJson) {
+  function studioOnMetricsUpdateHandler(payloadJson) {
     if (state.unmounted) {
       return;
     }
@@ -114,4 +115,5 @@
     }
     state.metrics = parsed;
     scheduleRenderMetrics(parsed);
-  };
+  }
+  window.__studioOnMetricsUpdate = studioOnMetricsUpdateHandler;

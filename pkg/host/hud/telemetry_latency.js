@@ -115,7 +115,10 @@
     var isLiveDur = isStreaming || liveStatus.isHostLive;
     var durTurnDisplay = (durValid && !durFallback) ? formatDurationMs(durNum) : "-";
     if (isLiveDur && durRowText !== "-") durTurnDisplay = durRowText;
-    setTraceCell(e.mxDur.turn, durTurnDisplay, "", isLiveDur ? "live" : "", "");
+    var durTurnTip = isLiveDur
+      ? (durTurnDisplay !== "-" ? tHud("liveElapsed", { val: durTurnDisplay }) : "")
+      : ((durValid && !durFallback) ? tHud("durTip", { val: formatDurationMs(durNum) }) : "");
+    setTraceCell(e.mxDur.turn, durTurnDisplay, "", isLiveDur ? "live" : "", durTurnTip);
     setTraceCell(e.mxDur.sess, avgDurNum > 0 ? formatDurationMs(avgDurNum) : "-", "", "", avgDurNum > 0 ? tHud("sessAvgDurTip", { val: formatDurationMs(avgDurNum) }) : "");
 
     if (avgTpsNum <= 0 && tpsFallback && tpsValid) {

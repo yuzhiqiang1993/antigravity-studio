@@ -307,7 +307,7 @@
     return "none";
   }
 
-  function writeBackAroundChips(inputEl, optimizedText, expectedChips) {
+  function writeBackAroundChips(inputEl, optimizedText, expectedChips, canCommitFn) {
     var normalizedTarget = normalizeReturnedChipTokens(optimizedText, expectedChips);
     var segments = extractSegmentsByChips(normalizedTarget, expectedChips);
     if (!segments) {
@@ -315,7 +315,7 @@
     }
     var idx = 0;
     function step() {
-      if (state.unmounted || !inputEl.isConnected) {
+      if (!isWriteStillAllowed(inputEl, canCommitFn)) {
         return Promise.resolve(false);
       }
       if (idx >= segments.length) {
@@ -362,16 +362,18 @@
 
       return new Promise(function (resolve) {
         setTimeout(function () {
-          if (state.unmounted || !inputEl.isConnected) {
+          if (!isWriteStillAllowed(inputEl, canCommitFn)) {
             resolve(false);
             return;
           }
           // 确认选区文本与目标片段一致，防止选区意外落到或跨过 skill 胶囊导致吞掉芯片
+          var liveSel = null;
           var liveSelText = "";
           try {
-            var liveSel = window.getSelection();
+            liveSel = window.getSelection();
             liveSelText = liveSel ? String(liveSel.toString() || "") : "";
           } catch (_) {
+            liveSel = null;
             liveSelText = "";
           }
           if (!range.collapsed && curSeg && normalizeComparableInput(liveSelText) !== normalizeComparableInput(curSeg)) {
@@ -379,6 +381,10 @@
             return;
           }
           if (segText === "") {
+            if (!liveSel || liveSel.isCollapsed || !liveSelText) {
+              resolve(false);
+              return;
+            }
             document.execCommand("delete", false, null);
           } else {
             replaceCurrentSelectionAtomically(inputEl, segText);

@@ -26,6 +26,12 @@
           return;
         }
         updateCompactMode(footer);
+        if (state.els && state.els.ctxSeg && state.els.ctxSeg.classList.contains("is-open")) {
+          alignContextPopover();
+        }
+        if (state.els && state.els.quotaPop && state.els.quotaPop.classList.contains("is-open")) {
+          alignQuotaPopover();
+        }
       });
       state.resizeObserver.observe(footer);
     }
@@ -117,12 +123,14 @@
     if (!hasValidHud) {
       removeAllByAttr(HUD_ATTR);
       removeAllByAttr("data-studio-hud-portal");
+      pruneDetachedI18nBindings();
       var hud = buildHUD();
       insertHUDIntoFooter(footer, hud);
     }
 
     if (!hasValidTop) {
       removeAllByAttr(HUD_TOP_ATTR);
+      pruneDetachedI18nBindings();
       var topBar = buildTopBar();
       insertTopBarAboveComposer(topAnchor, topBar);
     }

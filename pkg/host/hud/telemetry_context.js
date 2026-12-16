@@ -20,132 +20,6 @@
     e.topCtxBtn.style.color = color === "var(--hud-ring-ok)" ? "" : color;
   }
 
-  function formatUsageResetDuration(resetAtSeconds) {
-    var sec = numVal(resetAtSeconds, 0);
-    if (sec <= 0) {
-      return "";
-    }
-    var diffSec = Math.floor(sec - Date.now() / 1000);
-    if (diffSec <= 0) {
-      return "";
-    }
-    if (diffSec < 60) {
-      return tHud("usageResetsSoon");
-    }
-    var totalMins = Math.floor(diffSec / 60);
-    var days = Math.floor(totalMins / 1440);
-    var hours = Math.floor((totalMins % 1440) / 60);
-    var mins = totalMins % 60;
-    var dur = "";
-    if (days > 0) {
-      dur = hours > 0 ? tHud("usageDurDayHour", { d: days, h: hours }) : tHud("usageDurDay", { d: days });
-    } else if (hours > 0) {
-      dur = mins > 0 ? tHud("usageDurHourMin", { h: hours, m: mins }) : tHud("usageDurHour", { h: hours });
-    } else {
-      dur = tHud("usageDurMin", { m: Math.max(1, mins) });
-    }
-    return tHud("usageResetsIn", { time: dur });
-  }
-
-  function formatHudQuotaPercent(pct, exhausted) {
-    if (exhausted || !Number.isFinite(pct) || pct <= 0) {
-      return "0%";
-    }
-    if (pct >= 100) {
-      return "100%";
-    }
-    var clamped = Math.min(Math.max(Math.round(pct * 100) / 100, 0.01), 99.99);
-    return clamped.toFixed(2) + "%";
-  }
-
-  function renderUsageWindowRow(slot, winData) {
-    if (!slot || !slot.row) {
-      return false;
-    }
-    if (!winData || typeof winData !== "object") {
-      setClassFlag(slot.row, "is-hidden", true);
-      return false;
-    }
-    var rawPct = numVal(pick(winData, "remaining_percent", "remainingPercent"), -1);
-    var exhausted = Boolean(pick(winData, "is_exhausted", "isExhausted"));
-    if (exhausted) {
-      rawPct = 0;
-    }
-    if (rawPct < 0) {
-      setClassFlag(slot.row, "is-hidden", true);
-      return false;
-    }
-    var pct = Math.max(0, Math.min(100, rawPct));
-    var pctStr = formatHudQuotaPercent(pct, exhausted);
-    var color = "var(--hud-ring-ok)";
-    var tone = "ok";
-    if (pct <= 5) {
-      color = "var(--hud-ring-danger)";
-      tone = "danger";
-    } else if (pct <= 20) {
-      color = "var(--hud-ring-warn)";
-      tone = "warn";
-    }
-
-    setClassFlag(slot.row, "is-hidden", false);
-    setTextIfChanged(slot.pctText, tHud("usageLeft", { pct: pctStr }));
-    applyQuotaTone(slot.pctText, tone);
-    if (slot.ringFill && slot.circumference) {
-      slot.ringFill.style.strokeDashoffset = (slot.circumference * (1 - pct / 100)).toFixed(2);
-      slot.ringFill.style.stroke = color;
-    }
-    var resetText = formatUsageResetDuration(pick(winData, "reset_at_seconds", "resetAtSeconds"));
-    setTextIfChanged(slot.reset, resetText);
-    setClassFlag(slot.reset, "is-hidden", !resetText);
-    return true;
-  }
-
-  function renderContextUsageQuota(e, rootData) {
-    if (!e || !e.usageSec || !e.usageFamilies) {
-      return;
-    }
-    var quotaData = rootData ? pick(rootData, "quota") : null;
-    var families = quotaData && Array.isArray(quotaData.families) ? quotaData.families : [];
-    var byKey = {};
-    for (var i = 0; i < families.length; i++) {
-      var item = families[i];
-      if (!item || !item.family) {
-        continue;
-      }
-      byKey[String(item.family).toLowerCase()] = item;
-    }
-
-    var anyVisible = false;
-    var order = ["gemini", "claude"];
-    for (var j = 0; j < order.length; j++) {
-      var key = order[j];
-      var blockObj = e.usageFamilies[key];
-      if (!blockObj) {
-        continue;
-      }
-      var famData = byKey[key];
-      var hasWeekly = renderUsageWindowRow(blockObj.weekly, famData ? pick(famData, "weekly") : null);
-      var hasFiveHour = renderUsageWindowRow(blockObj.fiveHour, famData ? pick(famData, "five_hour", "fiveHour") : null);
-      var showFam = hasWeekly || hasFiveHour;
-      setClassFlag(blockObj.block, "is-hidden", !showFam);
-      if (showFam) {
-        anyVisible = true;
-      }
-    }
-
-    setClassFlag(e.usageSec, "is-hidden", !anyVisible);
-    if (!anyVisible || !e.usageAccBadge) {
-      return;
-    }
-    var rawEmail = String(pick(quotaData, "account_email", "accountEmail") || "").trim();
-    var isRelayed = Boolean(pick(quotaData, "is_relayed", "isRelayed"));
-    var displayEmail = detectHostPrivacyMode(rootData) ? maskHudEmail(rawEmail) : rawEmail;
-    var badgeText = displayEmail ? (isRelayed ? "⇄ " + displayEmail : displayEmail) : "";
-    setTextIfChanged(e.usageAccBadge, badgeText);
-    setClassFlag(e.usageAccBadge, "is-hidden", !badgeText);
-    e.usageAccBadge.title = displayEmail && isRelayed ? tHud("usageRelayedTip", { acc: displayEmail }) : displayEmail;
-  }
-
   function renderStackedContextBar(e, segments, totalBase, fallbackPct, fallbackColor) {
     if (!e || !e.ctxBarSegsWrap || !e.ctxBarSegs) {
       return;
@@ -179,12 +53,12 @@
     }
   }
 
-  function renderContextRing(e, ctxData, perfData, hasCtx, rootSrcLabel, rootData) {
+  function renderContextRing(e, ctxData, perfData, hasCtx, rootSrcLabel) {
     setClassFlag(e.ctxSeg, "is-hidden", !hasCtx);
     syncHudSepVisibility(e);
-    renderContextUsageQuota(e, rootData);
     if (!hasCtx) {
       setClassFlag(e.ctxSeg, "is-open", false);
+      restoreContextPopoverHome();
       syncTopContextControl(e, false, 0, "--%", "var(--hud-ok)");
       e.ringFill.style.strokeDashoffset = e.circumference.toFixed(2);
       e.ringFill.style.stroke = "var(--hud-ok)";

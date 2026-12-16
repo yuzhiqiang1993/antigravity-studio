@@ -1,45 +1,3 @@
-  function createUsageWindowRow(labelKey) {
-    var row = el("div", "agy-studio-hud-usage-row is-hidden");
-    var left = el("div", "agy-studio-hud-usage-row-l");
-    var label = bindI18n(el("span", "agy-studio-hud-usage-label", ""), labelKey);
-    var reset = el("span", "agy-studio-hud-usage-reset is-hidden", "");
-    left.appendChild(label);
-    left.appendChild(reset);
-
-    var right = el("div", "agy-studio-hud-usage-row-r");
-    var pctText = el("span", "agy-studio-hud-usage-pct", "");
-    var ring = createContextRingSvg(6.2, "agy-studio-hud-usage-ring");
-    right.appendChild(pctText);
-    right.appendChild(ring.ringSvg);
-
-    row.appendChild(left);
-    row.appendChild(right);
-    return {
-      row: row,
-      reset: reset,
-      pctText: pctText,
-      ringFill: ring.fill,
-      circumference: ring.circumference
-    };
-  }
-
-  function createUsageFamilyBlock(familyKey, titleKey) {
-    var block = el("div", "agy-studio-hud-usage-family is-hidden");
-    block.setAttribute("data-family", familyKey);
-    var title = bindI18n(el("div", "agy-studio-hud-usage-family-title", ""), titleKey);
-    var weekly = createUsageWindowRow("usageWeeklyLimit");
-    var fiveHour = createUsageWindowRow("usageFiveHourLimit");
-    block.appendChild(title);
-    block.appendChild(weekly.row);
-    block.appendChild(fiveHour.row);
-    return {
-      family: familyKey,
-      block: block,
-      weekly: weekly,
-      fiveHour: fiveHour
-    };
-  }
-
   function buildContextControl() {
     // 1. 底部原生控件：上下文占用环 + 百分比 · 已用/上限（合并于此）
     var ctxSeg = el("div", "agy-studio-hud-seg is-hidden");
@@ -111,28 +69,12 @@
     bindI18n(ctxFreeRow.label, "ctxFree");
     ctxRows.appendChild(ctxFreeRow.row);
     ctxPop.appendChild(ctxRows);
-
-    var usageSec = el("div", "agy-studio-hud-usage-sec is-hidden");
-    var usageHead = el("div", "agy-studio-hud-usage-head");
-    usageHead.appendChild(bindI18n(el("span", "agy-studio-hud-usage-title", ""), "usageTitle"));
-    var usageAccBadge = el("span", "agy-studio-hud-usage-acc is-hidden", "");
-    usageHead.appendChild(usageAccBadge);
-    var usageList = el("div", "agy-studio-hud-usage-list");
-    var usageGemini = createUsageFamilyBlock("gemini", "usageFamilyGemini");
-    var usageClaude = createUsageFamilyBlock("claude", "usageFamilyClaude");
-    usageList.appendChild(usageGemini.block);
-    usageList.appendChild(usageClaude.block);
-    usageSec.appendChild(usageHead);
-    usageSec.appendChild(usageList);
-    ctxPop.appendChild(usageSec);
-
     ctxSeg.appendChild(ctxPop);
     return {
       ctxSeg, ctxPop, circumference, ringFill: fill, pctLabel, capSep, capLabel,
       ctxModelBadge, ctxPopPct, ctxPopRatio, ctxSourceBadge,
       ctxBarFill, ctxBarSegsWrap, ctxBarSegs, ctxBarThreshold,
-      ctxRows, ctxRowItems, ctxFreeRow,
-      usageSec, usageAccBadge, usageFamilies: { gemini: usageGemini, claude: usageClaude }
+      ctxRows, ctxRowItems, ctxFreeRow
     };
   }
 

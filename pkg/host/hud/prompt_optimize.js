@@ -138,6 +138,16 @@
     applyOptimizeBtnDOMState(mode, targetFooter);
   }
 
+  function pruneOptimizeSessionIfIdle(scopeKey) {
+    if (!scopeKey) {
+      return;
+    }
+    var entry = state.optimizeByConv.get(scopeKey);
+    if (entry && !entry.optimizing && !entry.resetTimer && entry.mode === "idle") {
+      state.optimizeByConv.delete(scopeKey);
+    }
+  }
+
   function setOptimizeSessionState(scopeKey, mode) {
     var entry = getOptimizeSession(scopeKey, mode !== "idle");
     if (entry) {
@@ -146,6 +156,7 @@
         entry.resetTimer = null;
       }
       entry.mode = mode;
+      pruneOptimizeSessionIfIdle(scopeKey);
     }
     if (getOptimizeScopeKey(state.observedFooter) === scopeKey) {
       applyOptimizeBtnDOMState(mode, state.observedFooter);
@@ -196,6 +207,9 @@
       if (pendingEntry && pendingEntry.timer) {
         clearTimeout(pendingEntry.timer);
       }
+      if (pendingEntry && typeof pendingEntry.reject === "function") {
+        pendingEntry.reject(new Error("canceled"));
+      }
     }
     if (reqId && typeof window.__studioBridge === "function") {
       try {
@@ -230,6 +244,7 @@
       entry.optimizing = false;
       entry.activeReqId = "";
       entry.mode = "idle";
+      pruneOptimizeSessionIfIdle(originKey);
       return;
     }
 
@@ -258,7 +273,7 @@
         return;
       }
       if (!written) {
-        return copyTextToClipboard(formatChipsForClipboard(optimizedText, originChips)).then(function (copied) {
+        return copyTextToClipboard(formatChipsForClipboard(optimizedText, liveSerialized.chips || originChips)).then(function (copied) {
           if (state.unmounted || myGen !== entry.gen) {
             return;
           }
@@ -293,7 +308,16 @@
       return finishSuccess(true);
     }
 
-    var writeResult = writeBackInputText(targetInput, optimizedText, originChips, liveSerialized.lexicalSnapshot);
+    var canCommitFn = function () {
+      if (state.unmounted || myGen !== entry.gen) {
+        return false;
+      }
+      if (getOptimizeScopeKey(state.observedFooter) !== originKey) {
+        return false;
+      }
+      return Boolean(targetInput && targetInput.isConnected);
+    };
+    var writeResult = writeBackInputText(targetInput, optimizedText, liveSerialized.chips, liveSerialized.lexicalSnapshot, canCommitFn);
     if (writeResult && typeof writeResult.then === "function") {
       return writeResult.then(finishSuccess);
     }
@@ -411,6 +435,7 @@
           if (entry.mode === "loading") {
             entry.mode = "idle";
           }
+          pruneOptimizeSessionIfIdle(originKey);
         }
         syncOptimizeButtonVisibility(state.observedFooter);
       });
