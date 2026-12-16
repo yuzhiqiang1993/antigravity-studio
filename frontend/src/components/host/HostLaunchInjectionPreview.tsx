@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Globe, Loader2, Lock, RefreshCw, RotateCcw, ShieldCheck, Terminal, X } from 'lucide-react';
 import type {
   HostLaunchArgItem,
@@ -88,34 +88,52 @@ function resolveProxyStatusNote(
 }
 
 function useHostLaunchPreview(hostKey: string) {
+  const { s } = useTranslation();
   const [preview, setPreview] = useState<HostLaunchPreview | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const reqSeqRef = useRef(0);
 
   const reload = useCallback(async () => {
+    const seq = ++reqSeqRef.current;
     setLoading(true);
+    setLoadError(null);
     try {
       const result = await StudioApi.getHostLaunchPreview(hostKey);
+      if (reqSeqRef.current !== seq) return;
       setPreview(result);
+    } catch (err: unknown) {
+      if (reqSeqRef.current !== seq) return;
+      setPreview(null);
+      setLoadError(readErrorMessage(err) || s.commonUnknownError);
     } finally {
-      setLoading(false);
+      if (reqSeqRef.current === seq) {
+        setLoading(false);
+      }
     }
-  }, [hostKey]);
+  }, [hostKey, s.commonUnknownError]);
 
   useEffect(() => {
+    setPreview(null);
+    setLoadError(null);
     void reload();
+    return () => {
+      reqSeqRef.current += 1;
+    };
   }, [reload]);
 
-  return { preview, setPreview, loading, reload };
+  return { preview, setPreview, loading, loadError, setLoadError, reload };
 }
 
 interface PreviewHeaderProps {
   loading: boolean;
   verifying: boolean;
+  mutating: boolean;
   onVerify: () => void;
   onReload: () => void;
 }
 
-function PreviewHeader({ loading, verifying, onVerify, onReload }: PreviewHeaderProps) {
+function PreviewHeader({ loading, verifying, mutating, onVerify, onReload }: PreviewHeaderProps) {
   const { s } = useTranslation();
 
   return (
@@ -128,7 +146,7 @@ function PreviewHeader({ loading, verifying, onVerify, onReload }: PreviewHeader
         <button
           type="button"
           onClick={onVerify}
-          disabled={verifying || loading}
+          disabled={verifying || loading || mutating}
           className="inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold transition-colors hover:brightness-95 disabled:opacity-50"
           style={{
             backgroundColor: 'var(--md-sys-color-surface)',
@@ -142,7 +160,7 @@ function PreviewHeader({ loading, verifying, onVerify, onReload }: PreviewHeader
         <button
           type="button"
           onClick={onReload}
-          disabled={loading || verifying}
+          disabled={loading || verifying || mutating}
           className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_8%,transparent)] disabled:opacity-50"
           style={{ color: 'var(--studio-text-accent)' }}
         >
@@ -187,15 +205,62 @@ function ProxyEnvQuickToggle({ checked, disabled, onChange }: ProxyEnvQuickToggl
   );
 }
 
+function useHostLaunchVerify(
+  hostKey: string,
+  setPreview: React.Dispatch<React.SetStateAction<HostLaunchPreview | null>>,
+  setLoadError: React.Dispatch<React.SetStateAction<string | null>>,
+) {
+  const { s } = useTranslation();
+  const [verifying, setVerifying] = useState(false);
+  const [verifyResult, setVerifyResult] = useState<HostLaunchVerificationResult | null>(null);
+  const [verifyError, setVerifyError] = useState<string | null>(null);
+  const verifySeqRef = useRef(0);
+
+  const resetVerify = useCallback(() => {
+    verifySeqRef.current += 1;
+    setVerifying(false);
+    setVerifyResult(null);
+    setVerifyError(null);
+  }, []);
+
+  useEffect(() => {
+    resetVerify();
+  }, [hostKey, resetVerify]);
+
+  const runVerify = useCallback(async (blocked: boolean) => {
+    if (verifying || blocked) return;
+    const seq = ++verifySeqRef.current;
+    setVerifying(true);
+    setVerifyError(null);
+    try {
+      const result = await StudioApi.verifyHostLaunchConfig(hostKey);
+      if (verifySeqRef.current !== seq) return;
+      setVerifyResult(result);
+      if (result.preview) {
+        setPreview(result.preview);
+        setLoadError(null);
+      }
+    } catch (err: unknown) {
+      if (verifySeqRef.current !== seq) return;
+      setVerifyResult(null);
+      setVerifyError(readErrorMessage(err) || s.commonUnknownError);
+    } finally {
+      if (verifySeqRef.current === seq) {
+        setVerifying(false);
+      }
+    }
+  }, [hostKey, verifying, s.commonUnknownError, setLoadError, setPreview]);
+
+  return { verifying, verifyResult, verifyError, resetVerify, runVerify };
+}
+
 /** 宿主启动弹窗内的透明预览区块：紧贴检测按钮展示实测反馈，并支持按项移除与恢复自动注入配置。 */
 export const HostLaunchInjectionPreview: React.FC<HostLaunchInjectionPreviewProps> = ({ hostKey }) => {
   const { t, s } = useTranslation();
   const proxyEnvEnabled = useConfigStore((state) => state.config?.host_launch_proxy_env_enabled !== false);
-  const { preview, setPreview, loading, reload } = useHostLaunchPreview(hostKey);
+  const { preview, setPreview, loading, loadError, setLoadError, reload } = useHostLaunchPreview(hostKey);
+  const { verifying, verifyResult, verifyError, resetVerify, runVerify } = useHostLaunchVerify(hostKey, setPreview, setLoadError);
   const [mutating, setMutating] = useState(false);
-  const [verifying, setVerifying] = useState(false);
-  const [verifyResult, setVerifyResult] = useState<HostLaunchVerificationResult | null>(null);
-  const [verifyError, setVerifyError] = useState<string | null>(null);
 
   const displayEnv = useMemo(
     () => deduplicateDisplayEnv(preview?.auto_env ?? []),
@@ -203,12 +268,12 @@ export const HostLaunchInjectionPreview: React.FC<HostLaunchInjectionPreviewProp
   );
   const autoArgs = preview?.auto_args ?? [];
   const proxyStatusNote = resolveProxyStatusNote(preview, s);
+  const controlsBusy = mutating || verifying;
 
   const runMutation = async (patch: Record<string, unknown>) => {
-    if (mutating) return;
+    if (controlsBusy) return;
     setMutating(true);
-    setVerifyResult(null);
-    setVerifyError(null);
+    resetVerify();
     try {
       const ok = await runConfigSave(
         () => useConfigStore.getState().patchAndSave(patch),
@@ -229,27 +294,9 @@ export const HostLaunchInjectionPreview: React.FC<HostLaunchInjectionPreviewProp
     void runMutation({ host_launch_excluded_injections: nextMap });
   };
 
-  const handleVerify = async () => {
-    if (verifying) return;
-    setVerifying(true);
-    setVerifyError(null);
-    try {
-      const result = await StudioApi.verifyHostLaunchConfig(hostKey);
-      setVerifyResult(result);
-      if (result.preview) {
-        setPreview(result.preview);
-      }
-    } catch (err: unknown) {
-      setVerifyResult(null);
-      setVerifyError(readErrorMessage(err) || s.commonUnknownError);
-    } finally {
-      setVerifying(false);
-    }
-  };
-
   const handleReload = () => {
-    setVerifyResult(null);
-    setVerifyError(null);
+    if (controlsBusy) return;
+    resetVerify();
     void reload();
   };
 
@@ -264,7 +311,8 @@ export const HostLaunchInjectionPreview: React.FC<HostLaunchInjectionPreviewProp
       <PreviewHeader
         loading={loading}
         verifying={verifying}
-        onVerify={() => void handleVerify()}
+        mutating={mutating}
+        onVerify={() => void runVerify(mutating)}
         onReload={handleReload}
       />
 
@@ -273,18 +321,20 @@ export const HostLaunchInjectionPreview: React.FC<HostLaunchInjectionPreviewProp
 
       <ProxyEnvQuickToggle
         checked={proxyEnvEnabled}
-        disabled={mutating}
+        disabled={controlsBusy}
         onChange={(checked) => void runMutation({ host_launch_proxy_env_enabled: checked })}
       />
 
       {loading && !preview ? (
         <p className="text-[11px] text-[var(--md-sys-color-on-surface-variant)]">{s.commonLoading}</p>
+      ) : loadError ? (
+        <p role="alert" className="text-[11px] text-[var(--md-sys-color-error)]">{loadError}</p>
       ) : (
         <PreviewEntryList
           autoArgs={autoArgs}
           displayEnv={displayEnv}
           proxyStatusNote={proxyStatusNote}
-          disabled={mutating}
+          disabled={controlsBusy}
           onToggleExclusion={handleToggleExclusion}
         />
       )}

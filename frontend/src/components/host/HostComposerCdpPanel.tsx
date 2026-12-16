@@ -40,6 +40,7 @@ interface HostComposerCdpSharedActionProps {
   pendingActionKind?: HostCdpActionKind | null;
   isSavingConfig?: boolean;
   restartNoticeHosts?: Record<string, boolean>;
+  lastError?: string | null;
   onRefresh: () => void;
   onEnableDebug: (hostKey: CdpHostKey, hostName: string) => void | Promise<void>;
   onInject: (hostType?: string) => void | Promise<void>;
@@ -132,7 +133,7 @@ export const HostComposerCdpHeaderControl: React.FC<HostComposerCdpHeaderControl
 function useHostCdpSections({
   statuses, statusesLoaded = true, configLoaded = true, config, optimizeModelOptions = [],
   isProbing = false, pendingActionHost = null, pendingActionKind = null, isSavingConfig = false,
-  restartNoticeHosts = {}, onRefresh, onEnableDebug, onInject, onStop, onSaveConfigPatch,
+  restartNoticeHosts = {}, lastError = null, onRefresh, onEnableDebug, onInject, onStop, onSaveConfigPatch,
 }: HostComposerCdpSharedActionProps) {
   const { s } = useTranslation();
   const reducedMotion = useReducedMotion();
@@ -147,8 +148,39 @@ function useHostCdpSections({
       reducedMotion, onEnableDebug, onInject, onStop,
     },
     preferences: configLoaded ? { config, optimizeModelOptions, isSavingConfig, onSaveConfigPatch } : null,
+    errorBanner: lastError && (
+      <div
+        role="alert"
+        className="flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-xs"
+        style={{
+          backgroundColor: 'color-mix(in srgb, var(--md-sys-color-error) 8%, transparent)',
+          borderColor: 'color-mix(in srgb, var(--md-sys-color-error) 30%, transparent)',
+          color: 'var(--md-sys-color-error)',
+        }}
+      >
+        <span className="min-w-0 flex-1 break-words">{lastError}</span>
+        <button
+          type="button"
+          onClick={onRefresh}
+          disabled={isProbing}
+          className="shrink-0 cursor-pointer rounded px-2 py-0.5 text-[11px] font-semibold transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-error)_12%,transparent)] disabled:opacity-50"
+        >
+          {s.commonRetry}
+        </button>
+      </div>
+    ),
     configNotReady: !configLoaded && (
-      <p role="status" className="text-xs text-[var(--md-sys-color-on-surface-variant)]">{s.composerHudConfigNotReady}</p>
+      <div role="status" className="flex items-center justify-between gap-2 text-xs text-[var(--md-sys-color-on-surface-variant)]">
+        <span>{s.composerHudConfigNotReady}</span>
+        <button
+          type="button"
+          onClick={onRefresh}
+          disabled={isProbing}
+          className="shrink-0 cursor-pointer rounded px-2 py-0.5 text-[11px] font-semibold text-[var(--studio-text-accent)] transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] disabled:opacity-50"
+        >
+          {s.commonRetry}
+        </button>
+      </div>
     ),
     badge: statusesLoaded && (
       <StatusBadge
@@ -182,9 +214,10 @@ function useHostCdpSections({
  * 自动连接优先，其次为实时客户端状态与手动操作，模型偏好置后。
  */
 export const HostComposerCdpDialogContent: React.FC<HostComposerCdpSharedActionProps> = (props) => {
-  const { s, endpointProps, preferences, configNotReady, badge, buttons, manualStopHint } = useHostCdpSections(props);
+  const { s, endpointProps, preferences, errorBanner, configNotReady, badge, buttons, manualStopHint } = useHostCdpSections(props);
   return (
     <div className="space-y-3.5">
+      {errorBanner}
       {preferences ? (
         <HostCdpAutoInjectControl
           config={preferences.config}
@@ -211,20 +244,22 @@ export const HostComposerCdpDialogContent: React.FC<HostComposerCdpSharedActionP
       </section>
 
       {manualStopHint}
-      <section aria-label={s.composerHudDialogPrefsSection}>
-        <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
-          <h4 className="text-xs font-semibold tracking-tight text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)]">
-            {s.composerHudDialogPrefsSection}
-          </h4>
-          {props.isSavingConfig && (
-            <div className="flex items-center gap-1.5 text-[11px] text-[var(--studio-text-muted)]">
-              <Loader2 size={12} className="shrink-0 animate-spin" />
-              <span>{s.composerHudDialogSavingHint}</span>
-            </div>
-          )}
-        </div>
-        {preferences && <HostCdpPreferenceRows {...preferences} layout="grid" />}
-      </section>
+      {preferences && (
+        <section aria-label={s.composerHudDialogPrefsSection}>
+          <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
+            <h4 className="text-xs font-semibold tracking-tight text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)]">
+              {s.composerHudDialogPrefsSection}
+            </h4>
+            {props.isSavingConfig && (
+              <div className="flex items-center gap-1.5 text-[11px] text-[var(--studio-text-muted)]">
+                <Loader2 size={12} className="shrink-0 animate-spin" />
+                <span>{s.composerHudDialogSavingHint}</span>
+              </div>
+            )}
+          </div>
+          <HostCdpPreferenceRows {...preferences} layout="grid" />
+        </section>
+      )}
     </div>
   );
 };
@@ -251,7 +286,7 @@ export const HostComposerCdpDialog: React.FC<HostComposerCdpDialogProps> = ({ on
 
 /** 宿主设置页的 Composer HUD 控制卡片。 */
 export const HostComposerCdpPanelView: React.FC<HostComposerCdpSharedActionProps> = (props) => {
-  const { s, endpointProps, preferences, configNotReady, badge, buttons, manualStopHint } = useHostCdpSections(props);
+  const { s, endpointProps, preferences, errorBanner, configNotReady, badge, buttons, manualStopHint } = useHostCdpSections(props);
   return (
     <section
       aria-label={s.composerHudTitle}
@@ -286,6 +321,7 @@ export const HostComposerCdpPanelView: React.FC<HostComposerCdpSharedActionProps
           }}
         />
 
+        {errorBanner}
         {preferences ? <HostCdpPreferenceRows {...preferences} /> : configNotReady}
 
         <HostCdpEndpointList

@@ -162,6 +162,7 @@ export const EN_OVERVIEW = {
   composerHudEnableDebugFailed: "Failed to enable debug: $error",
   composerHudAppDebugHint: "Turn on automatic HUD connection, save your work, and fully quit the app. Then launch it from Studio.",
   composerHudInjectSuccess: "Client HUD enabled",
+  composerHudInjectPending: "Enable triggered; waiting for the client to attach",
   composerHudInjectFailed: "Enable failed: $error",
   composerHudStopSuccess: "Client HUD disabled",
   composerHudStopFailed: "Disable failed: $error",
