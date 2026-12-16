@@ -43,11 +43,11 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   assert.equal(sparkEl.textContent, '', 'Optimize icon slot must not fall back to raw text');
   assert.equal(sparkSvg.getAttribute('width'), '13');
   assert.equal(sparkSvg.getAttribute('height'), '13');
-  assert.equal(optBtn.getAttribute('aria-label'), '优化提示词（跟随默认轻量模型）');
+  assert.equal(optBtn.getAttribute('aria-label'), '优化提示词（默认轻量模型）');
   const optTipTitle = optBtn.querySelector('.agy-studio-hud-opt-tip-title');
   const optTipModel = optBtn.querySelector('.agy-studio-hud-opt-tip-model');
   assert.equal(optTipTitle?.textContent, '优化提示词');
-  assert.equal(optTipModel?.textContent, '跟随默认轻量模型');
+  assert.equal(optTipModel?.textContent, '默认轻量模型');
   assert.equal(optBtn.classList.contains('is-hidden'), true, 'Optimize icon must stay hidden while input is empty');
   assert.ok(topHud.classList.contains('is-empty') && hud.classList.contains('is-empty'), 'Empty telemetry should not occupy either HUD slot');
   assert.ok(hud.querySelector('.agy-studio-hud-seg').classList.contains('is-hidden'), 'No context percentage placeholder before data arrives');
@@ -81,7 +81,7 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   // Clicking optimize button transitions tooltip & SVG icon across loading -> success
   optBtn.click();
   assert.equal(optBtn.classList.contains('is-loading'), true);
-  assert.equal(optTipTitle?.textContent, '正在优化 · 点击停止');
+  assert.equal(optTipTitle?.textContent, '优化中 · 点击停止');
   assert.equal(optTipModel?.classList.contains('is-hidden'), true);
   const optCalls = env.bridgeCalls.filter((c) => c.action === 'optimize_prompt');
   assert.equal(optCalls.length, 1, 'one click should start exactly one optimization');
@@ -378,12 +378,26 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   assert.equal(hud.classList.contains('is-collapsed'), true);
   assert.equal(foldBtn.classList.contains('is-expanded'), false);
   assert.equal(env.storage.get('agy_studio_hud_top_collapsed'), '1');
-  assert.match(foldBtn.textContent, /136K \/ 2\.5K/);
-  assert.match(foldBtn.textContent, /66%·90K/);
-  assert.match(foldBtn.textContent, /328K · \$0\.082/);
+  const foldWrap = topHud.querySelector('.agy-studio-hud-fold-wrap');
+  const foldPop = topHud.querySelector('.agy-studio-hud-fold-pop');
+  assert.ok(foldWrap);
+  assert.ok(foldPop);
+  assert.equal(foldPop.classList.contains('is-open'), false, '收起瞬间不得立刻弹出概览浮层');
+  foldWrap.dispatchEvent({ type: 'mouseenter' });
+  await new Promise((r) => setTimeout(r, 320));
+  assert.equal(foldPop.classList.contains('is-open'), false, '光标未移出时收起抑制必须持续生效');
+  foldWrap.dispatchEvent({ type: 'mouseleave' });
+  foldWrap.dispatchEvent({ type: 'mouseenter' });
+  assert.equal(foldPop.classList.contains('is-open'), false, '移入初期应有防误触延迟');
+  await new Promise((r) => setTimeout(r, 320));
+  assert.equal(foldPop.classList.contains('is-open'), true, '移出再悬停满延迟后应展示概览浮层');
+  assert.match(foldPop.textContent, /136K \/ 2\.5K/);
+  assert.match(foldPop.textContent, /66%·90K/);
+  assert.match(foldPop.textContent, /328K · \$0\.082/);
 
-  // Re-expand via bottom fold button
+  // Re-expand via fold button -> 立即关闭概览浮层且不再闪烁
   foldBtn.click();
+  assert.equal(foldPop.classList.contains('is-open'), false);
   assert.equal(topHud.classList.contains('is-collapsed'), false);
   assert.equal(hud.classList.contains('is-collapsed'), false);
   assert.equal(foldBtn.classList.contains('is-expanded'), true);

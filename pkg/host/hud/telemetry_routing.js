@@ -33,7 +33,9 @@
     "Single account admitted": "Single account",
     "Keeping backup relay account": "Keeping backup relay",
     "Retrying on next backup account": "Retry · next backup",
+    "Primary restored, switched back": "Primary restored",
     "Primary restored, switched back to": "Primary restored",
+    "Primary unavailable, failed over": "Failover · backup",
     "Auxiliary task routed without binding": "Lightweight · unbound",
     "Inherited parent session account": "Parent session binding",
     "Routed via round robin": "Load balanced",
@@ -188,25 +190,24 @@
     setClassFlag(e.relayMark, "is-hidden", !(isRelayed && carrierText));
     setTextIfChanged(e.accountName, carrierText);
     setClassFlag(e.accountName, "is-hidden", !carrierText);
-    var quotaTone = resolveQuotaTone(quotaText);
-    setTextIfChanged(e.quotaPill, quotaText);
-    setClassFlag(e.quotaPill, "is-hidden", !quotaText);
-    applyQuotaTone(e.quotaPill, quotaTone);
-    setClassFlag(e.accountPill, "is-hidden", !(carrierText || quotaText));
+    setClassFlag(e.accountPill, "is-hidden", !carrierText);
     if (isRelayed && hostEmail && accEmail && hostEmail !== accEmail) {
-      e.accountPill.title = tHud("relayAccountTip", { host: hostEmail, acc: accEmail }) + (quotaText ? " · " + quotaText : "");
+      e.accountPill.title = tHud("relayAccountTip", { host: hostEmail, acc: accEmail });
     } else {
-      e.accountPill.title = [carrierText, quotaText ? tHud("availableQuotaTip", { val: quotaText }) : ""].filter(Boolean).join(" · ");
+      e.accountPill.title = carrierText;
     }
+
+    renderQuotaTelemetry(e, data, routing, perfData, ctxData, quotaText);
+    var hasQuotaTrigger = Boolean(e.quotaTrigger && !e.quotaTrigger.classList.contains("is-hidden"));
 
     setTextIfChanged(e.modelChip, displayModel);
     setClassFlag(e.modelChip, "is-hidden", !displayModel);
     e.modelChip.title = displayModel;
-    setClassFlag(e.modelArrow, "is-hidden", !(displayModel && (stratLabel || carrierText || quotaText)));
+    setClassFlag(e.modelArrow, "is-hidden", !(displayModel && (stratLabel || carrierText || hasQuotaTrigger)));
 
     renderRouteDetails(e, {
       stratLabel, displayModel, upstreamModel, responseModel,
-      decisionReason, carrierText, quotaText, quotaTone, isRelayed, retryCount
+      decisionReason, carrierText, isRelayed, retryCount
     });
   }
 
@@ -218,11 +219,7 @@
     setClassFlag(e.relayMark, "is-hidden", true);
     setTextIfChanged(e.accountName, "");
     setClassFlag(e.accountName, "is-hidden", true);
-    setTextIfChanged(e.quotaPill, "");
-    setClassFlag(e.quotaPill, "is-hidden", true);
-    applyQuotaTone(e.quotaPill, "");
-    applyQuotaTone(e.hopQuotaNode, "");
-    applyQuotaTone(e.foldRouteQuota, "");
+    clearQuotaTelemetry(e);
     e.accountPill.title = "";
     setClassFlag(e.accountPill, "is-hidden", true);
     setClassFlag(e.modelArrow, "is-hidden", true);
@@ -230,12 +227,10 @@
     e.modelChip.title = "";
     setClassFlag(e.modelChip, "is-hidden", true);
     setClassFlag(e.hopBox, "is-hidden", true);
-    setClassFlag(e.hopQuotaNode, "is-hidden", true);
     setClassFlag(e.hopReason, "is-hidden", true);
     setClassFlag(e.foldRouteTop, "is-hidden", true);
     setTextIfChanged(e.foldRouteStrat, "");
     setTextIfChanged(e.foldRouteAcc, "");
-    setTextIfChanged(e.foldRouteQuota, "");
     setTextIfChanged(e.foldRouteModel, "");
     setClassFlag(e.foldRouteModel, "is-hidden", true);
     setTextIfChanged(e.foldRouteEmpty, "-");
@@ -244,8 +239,10 @@
 
   function renderRouteDetails(e, route) {
     var { stratLabel, displayModel, upstreamModel, responseModel,
-      decisionReason, carrierText, quotaText, quotaTone, isRelayed, retryCount } = route;
+      decisionReason, carrierText, isRelayed, retryCount } = route;
     var conciseReason = formatConciseDecisionReason(decisionReason, carrierText);
+    var hasHopQuota = Boolean(e.hopQuotaNode && !e.hopQuotaNode.classList.contains("is-hidden"));
+    var hasFoldQuota = Boolean(e.foldRouteQuota && !e.foldRouteQuota.classList.contains("is-hidden"));
 
     setTextIfChanged(e.hopStratNode, stratLabel);
     setClassFlag(e.hopStratNode, "is-hidden", !stratLabel);
@@ -254,10 +251,7 @@
     setTextIfChanged(e.hopAccNode, carrierText);
     e.hopAccNode.title = carrierText || "";
     setClassFlag(e.hopAccNode, "is-hidden", !carrierText);
-    setTextIfChanged(e.hopQuotaNode, quotaText);
-    setClassFlag(e.hopQuotaNode, "is-hidden", !quotaText);
-    applyQuotaTone(e.hopQuotaNode, quotaTone);
-    setClassFlag(e.pipeRow, "is-hidden", !(stratLabel || carrierText || quotaText));
+    setClassFlag(e.pipeRow, "is-hidden", !(stratLabel || carrierText || hasHopQuota));
 
     for (var [node, text] of [
       [e.hopModelNode, displayModel || tHud("routeUnknown")],
@@ -270,7 +264,7 @@
 
     setTextIfChanged(e.hopReason, conciseReason);
     setClassFlag(e.hopReason, "is-hidden", !conciseReason);
-    setClassFlag(e.hopBox, "is-hidden", !(stratLabel || carrierText || quotaText || displayModel || upstreamModel || responseModel || conciseReason));
+    setClassFlag(e.hopBox, "is-hidden", !(stratLabel || carrierText || hasHopQuota || displayModel || upstreamModel || responseModel || conciseReason));
 
     setTextIfChanged(e.foldRouteStrat, stratLabel);
     setClassFlag(e.foldRouteStrat, "is-hidden", !stratLabel);
@@ -278,10 +272,7 @@
     setClassFlag(e.foldRouteStrat, "is-warn", retryCount > 0);
     setTextIfChanged(e.foldRouteAcc, carrierText);
     setClassFlag(e.foldRouteAcc, "is-hidden", !carrierText);
-    setTextIfChanged(e.foldRouteQuota, quotaText);
-    setClassFlag(e.foldRouteQuota, "is-hidden", !quotaText);
-    applyQuotaTone(e.foldRouteQuota, quotaTone);
-    var hasFoldTop = Boolean(stratLabel || carrierText || quotaText);
+    var hasFoldTop = Boolean(stratLabel || carrierText || hasFoldQuota);
     setClassFlag(e.foldRouteTop, "is-hidden", !hasFoldTop);
     setTextIfChanged(e.foldRouteModel, displayModel);
     e.foldRouteModel.title = displayModel;

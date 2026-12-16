@@ -1,0 +1,346 @@
+/* 顶栏双窗口配额微组件（5h + 周额度）与专属「配额余量」浮层样式 */
+.agy-studio-hud-quota-trigger{
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5.5px;
+  height: 21px;
+  padding: 0 5.5px;
+  margin: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--hud-sec);
+  font: inherit;
+  cursor: pointer;
+  outline: none;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  transition: background-color 0.14s cubic-bezier(0.22, 1, 0.36, 1), color 0.14s ease;
+}
+.agy-studio-hud-quota-trigger:hover,
+.agy-studio-hud-quota-trigger:focus-visible,
+.agy-studio-hud-quota-trigger.is-open{
+  background: var(--hud-bg-hover);
+}
+.agy-studio-hud-quota-trigger.is-readonly{
+  cursor: default;
+}
+.agy-studio-hud-quota-trigger.is-readonly:hover{
+  background: transparent;
+}
+.agy-studio-hud-quota-trigger.is-hidden{ display: none; }
+
+.agy-studio-hud-quota-bars{
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2.5px;
+  width: 13px;
+  height: 10px;
+  flex-shrink: 0;
+}
+.agy-studio-hud-quota-bars.is-hidden{ display: none; }
+.agy-studio-hud-qbar-track{
+  display: block;
+  width: 13px;
+  height: 2.5px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--hud-fg) 12%, transparent);
+  overflow: hidden;
+}
+.agy-studio-hud-qbar-track.is-hidden{ display: none; }
+.agy-studio-hud-qbar-fill{
+  display: block;
+  height: 100%;
+  width: 0%;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--hud-ring-ok) 82%, transparent);
+  transition: width 0.24s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.18s ease;
+}
+.agy-studio-hud-qbar-fill.is-warn{ background: var(--hud-ring-warn); }
+.agy-studio-hud-qbar-fill.is-danger{ background: var(--hud-ring-danger); }
+
+.agy-studio-hud-quota-pair{
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4.5px;
+  line-height: 1;
+}
+  .agy-studio-hud-qwin{
+    display: inline-flex;
+    align-items: baseline;
+    gap: 3px;
+    line-height: 1;
+  }
+.agy-studio-hud-qwin.is-hidden{ display: none; }
+.agy-studio-hud-qwin-k{
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--hud-muted);
+}
+.agy-studio-hud-qwin-v{
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--hud-sec);
+  letter-spacing: -0.01em;
+}
+.agy-studio-hud-qwin.is-warn .agy-studio-hud-qwin-k{
+  color: color-mix(in srgb, var(--hud-warn) 82%, var(--hud-muted));
+}
+.agy-studio-hud-qwin.is-warn .agy-studio-hud-qwin-v{
+  color: var(--hud-warn);
+  font-weight: 550;
+}
+.agy-studio-hud-qwin.is-danger .agy-studio-hud-qwin-k{
+  color: color-mix(in srgb, var(--hud-danger) 85%, var(--hud-muted));
+}
+.agy-studio-hud-qwin.is-danger .agy-studio-hud-qwin-v{
+  color: var(--hud-danger);
+  font-weight: 580;
+}
+.agy-studio-hud-qwin-dot{
+  color: var(--hud-muted);
+  opacity: 0.42;
+  font-size: 10px;
+}
+.agy-studio-hud-qwin-dot.is-hidden{ display: none; }
+
+/* 专属「配额余量」浮层（无框套框，双池清晰分层） */
+.agy-studio-hud-top:has(.agy-studio-hud-quota-pop.is-open){ z-index: 95; }
+.agy-studio-hud-quota-pop{
+  width: min(100%, 332px);
+  max-width: 100%;
+  left: 0;
+  bottom: calc(100% + 7px);
+  padding: 14px 16px;
+  transform-origin: bottom center;
+}
+.agy-studio-hud-quota-pop.is-open{
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+.agy-studio-hud-quota-head{ margin-bottom: 11px; }
+.agy-studio-hud-quota-title{ font-size: 12px; font-weight: 600; color: var(--hud-fg-strong); letter-spacing: -0.01em; }
+.agy-studio-hud-quota-acc{
+  font-size: 10.5px;
+  font-weight: 450;
+  color: var(--hud-muted);
+  max-width: 196px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agy-studio-hud-quota-acc.is-hidden{ display: none; }
+.agy-studio-hud-quota-pools{ display: flex; flex-direction: column; }
+.agy-studio-hud-quota-pool{ display: flex; flex-direction: column; gap: 10px; }
+.agy-studio-hud-quota-pool.is-hidden{ display: none; }
+.agy-studio-hud-quota-pool.is-secondary{ opacity: 0.84; }
+.agy-studio-hud-quota-pool:not(.is-hidden) ~ .agy-studio-hud-quota-pool:not(.is-hidden){
+  margin-top: 13px;
+  padding-top: 13px;
+  border-top: 1px solid color-mix(in srgb, var(--hud-fg) 8%, transparent);
+}
+.agy-studio-hud-quota-pool-head{
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.agy-studio-hud-quota-pool-name{
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--hud-fg-strong);
+  letter-spacing: -0.01em;
+}
+.agy-studio-hud-quota-pool-active{
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--hud-accent);
+}
+.agy-studio-hud-quota-pool-active.is-hidden{ display: none; }
+.agy-studio-hud-quota-win{ display: flex; flex-direction: column; gap: 5px; }
+.agy-studio-hud-quota-win.is-hidden{ display: none; }
+.agy-studio-hud-quota-win-top{
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.agy-studio-hud-quota-win-l{
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+.agy-studio-hud-quota-win-label{
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--hud-fg-body);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.agy-studio-hud-quota-win-reset{
+  font-size: 10.5px;
+  font-weight: 400;
+  color: color-mix(in srgb, var(--hud-fg) 64%, var(--hud-host-surface, #181a20));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agy-studio-hud-quota-win-reset.is-hidden{ display: none; }
+.agy-studio-hud-quota-win-pct{
+  font-family: var(--hud-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--hud-fg-strong);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.agy-studio-hud-quota-win-pct.is-warn{ color: var(--hud-warn); }
+.agy-studio-hud-quota-win-pct.is-danger{ color: var(--hud-danger); }
+.agy-studio-hud-quota-bar{
+  width: 100%;
+  height: 4.5px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--hud-fg) 10%, transparent);
+  overflow: hidden;
+}
+.agy-studio-hud-quota-bar-fill{
+  height: 100%;
+  width: 0%;
+  border-radius: 9999px;
+  background: var(--hud-ring-ok);
+  transition: width 0.24s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.18s ease;
+}
+.agy-studio-hud-quota-bar-fill.is-warn{ background: var(--hud-ring-warn); }
+.agy-studio-hud-quota-bar-fill.is-danger{ background: var(--hud-ring-danger); }
+
+.agy-studio-hud-quota-foot{
+  margin-top: 12px;
+  padding-top: 9px;
+  border-top: 1px solid color-mix(in srgb, var(--hud-fg) 8%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10.5px;
+  color: var(--hud-muted);
+}
+.agy-studio-hud-quota-foot.is-hidden{ display: none; }
+.agy-studio-hud-quota-jump{
+  background: none;
+  border: none;
+  padding: 1px 0;
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--hud-sec);
+  cursor: pointer;
+  transition: color 0.14s ease;
+}
+.agy-studio-hud-quota-jump:hover,
+.agy-studio-hud-quota-jump:focus-visible{
+  color: var(--hud-accent);
+  outline: none;
+}
+.agy-studio-hud-quota-jump.is-hidden{ display: none; }
+
+/* 调度弹窗内双窗配额可点击跳转 */
+.agy-studio-hud-pipe-quota.is-clickable{
+  cursor: pointer;
+  padding: 1.5px 5px;
+  margin: -1.5px -5px;
+  border-radius: 5px;
+  transition: background-color 0.14s ease;
+}
+.agy-studio-hud-pipe-quota.is-clickable:hover,
+.agy-studio-hud-pipe-quota.is-clickable:focus-visible{
+  background: var(--hud-bg-hover);
+  outline: none;
+}
+
+/* 折叠耳标容器（同级挂接 foldBtn 与 foldPop，防止点击摘要冒泡误展开） */
+.agy-studio-hud-fold-wrap{
+  position: relative;
+  display: none;
+}
+.agy-studio-hud-top.is-collapsed:not(.is-empty) .agy-studio-hud-fold-wrap{
+  position: absolute;
+  top: 7px;
+  right: 10px;
+  display: inline-flex;
+  align-items: center;
+  z-index: 40;
+}
+.agy-studio-hud-top.is-collapsed:not(.is-empty) .agy-studio-hud-fold-wrap .agy-studio-hud-fold-btn{
+  position: relative;
+  top: auto;
+  right: auto;
+  display: inline-flex;
+}
+.agy-studio-hud-top.is-collapsed .agy-studio-hud-fold-pop.is-open{
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+.agy-studio-hud-fold-expand-btn{
+  background: none;
+  border: none;
+  padding: 1px 4px;
+  margin: -1px -4px;
+  border-radius: 5px;
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--hud-sec);
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.agy-studio-hud-fold-expand-btn:hover,
+.agy-studio-hud-fold-expand-btn:focus-visible{
+  background: var(--hud-bg-hover);
+  color: var(--hud-accent);
+  outline: none;
+}
+.agy-studio-hud-fold-ear-quota{
+  font-family: var(--hud-mono);
+  font-size: 10px;
+  font-weight: 550;
+  color: var(--hud-sec);
+  white-space: nowrap;
+}
+.agy-studio-hud-fold-ear-quota.is-hidden{ display: none; }
+.agy-studio-hud-fold-ear-quota.is-warn{ color: var(--hud-warn); }
+.agy-studio-hud-fold-ear-quota.is-danger{ color: var(--hud-danger); }
+
+/* 仅配额轻态（新会话无本轮指标但存在双池配额）：隐藏空的第 2 行与用量费用 */
+.agy-studio-hud-top.is-quota-only .agy-studio-hud-metrics-row,
+.agy-studio-hud-top.is-quota-only .agy-studio-hud-top-usage,
+.agy-studio-hud-top.is-quota-only .agy-studio-hud-top-cost{
+  display: none;
+}
+
+/* 窄屏与极窄屏下双窗配额紧排且永不丢失周额度 */
+.agy-studio-hud-top.is-narrow .agy-studio-hud-qwin-dot{ display: none; }
+.agy-studio-hud-top.is-narrow .agy-studio-hud-quota-pair{ gap: 4px; }
+.agy-studio-hud-top.is-compact .agy-studio-hud-top-trigger{
+  flex-shrink: 0;
+  padding: 2px 3px;
+  margin-left: 0;
+}
+.agy-studio-hud-top.is-compact .agy-studio-hud-quota-trigger{
+  padding: 0 4px;
+  gap: 4.5px;
+}
+.agy-studio-hud-top.is-compact .agy-studio-hud-top-left:has(.agy-studio-hud-quota-trigger:not(.is-hidden)) .agy-studio-hud-account-pill,
+.agy-studio-hud-top.is-compact .agy-studio-hud-top-left:has(.agy-studio-hud-quota-trigger:not(.is-hidden)) .agy-studio-hud-src-text{
+  display: none;
+}

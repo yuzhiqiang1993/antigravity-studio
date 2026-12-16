@@ -218,9 +218,18 @@
           }
         }
 
+        var preservedTop = typeof Set === "function" ? new Set(topMediaNodes) : null;
+        if (preservedTop) {
+          Object.keys(liveChipsByIdx).forEach(function (ck) { preservedTop.add(liveChipsByIdx[ck]); });
+          for (var im = 0; im < inlineMediaNodes.length; im++) preservedTop.add(inlineMediaNodes[im]);
+        }
         for (var oldIdx = 0; oldIdx < oldTopNodes.length; oldIdx++) {
-          if (typeof oldTopNodes[oldIdx].remove === "function") {
-            oldTopNodes[oldIdx].remove();
+          var oldNode = oldTopNodes[oldIdx];
+          if ((preservedTop && preservedTop.has(oldNode)) || topMediaNodes.indexOf(oldNode) >= 0) {
+            continue;
+          }
+          if (typeof oldNode.remove === "function") {
+            oldNode.remove();
           }
         }
         if (builtParaInstances.length > 0) {
@@ -250,12 +259,20 @@
     return verifyLexicalEditorContent(lexicalEditor, inputEl, built.normalizedTarget, chips);
   }
 
-  function writeBackWithLexical(inputEl, lexicalEditor, text, chips, lexicalSnapshot) {
+  function isWriteStillAllowed(inputEl, canCommitFn) {
+    return !state.unmounted && Boolean(inputEl && inputEl.isConnected) && (typeof canCommitFn !== "function" || Boolean(canCommitFn()));
+  }
+
+  function writeBackWithLexical(inputEl, lexicalEditor, text, chips, lexicalSnapshot, canCommitFn) {
     var built = buildLexicalParagraphNodes(text, chips, lexicalSnapshot);
 
     // 优先使用原生 Lexical update() 原子重建段落并迁移活体 Skill/Mention 节点（兼容无 parseEditorState 的宿主精简包并保留 Undo）
     if (applyLexicalUpdateTree(inputEl, lexicalEditor, built, chips, lexicalSnapshot)) {
       return true;
+    }
+    if (lexicalSnapshot && Array.isArray(lexicalSnapshot.preservedMediaKeys) && lexicalSnapshot.preservedMediaKeys.length > 0) {
+      // 含图片/附件节点时禁止回退到整树替换或粘贴，避免静默清空媒体附件。
+      return false;
     }
 
     var applySetEditorState = function () {
@@ -298,14 +315,14 @@
       selectAllInEditable(inputEl);
       return new Promise(function (resolve) {
         setTimeout(function () {
-          if (state.unmounted || !inputEl.isConnected) {
+          if (!isWriteStillAllowed(inputEl, canCommitFn)) {
             resolve(false);
             return;
           }
           var plain = formatChipsForClipboard(built.normalizedTarget, chips);
           if (tryPasteLexicalNodesOnce(inputEl, lexicalEditor, built.paragraphs, plain)) {
             setTimeout(function () {
-              if (state.unmounted || !inputEl.isConnected) {
+              if (!isWriteStillAllowed(inputEl, canCommitFn)) {
                 resolve(false);
                 return;
               }
@@ -326,7 +343,7 @@
     return applySetEditorState();
   }
 
-  function writeBackInputText(inputEl, text, chips, lexicalSnapshot) {
+  function writeBackInputText(inputEl, text, chips, lexicalSnapshot, canCommitFn) {
     if (!inputEl) {
       return false;
     }
@@ -356,12 +373,12 @@
 
     var lexicalEditor = findLexicalEditor(inputEl);
     if (lexicalEditor && lexicalSnapshot) {
-      return writeBackWithLexical(inputEl, lexicalEditor, text, chips, lexicalSnapshot);
+      return writeBackWithLexical(inputEl, lexicalEditor, text, chips, lexicalSnapshot, canCommitFn);
     }
 
     var hasNativeEditing = typeof document.execCommand === "function" && typeof window.getSelection === "function";
     if (hasNativeEditing && chips && chips.length > 0 && typeof document.createRange === "function") {
-      return writeBackAroundChips(inputEl, text, chips);
+      return writeBackAroundChips(inputEl, text, chips, canCommitFn);
     }
 
     // 真实浏览器下：先全选并等待选区同步，多行内容优先原子 paste（单次事务无换行丢失/列表错乱），严格校验全文完整性
@@ -371,7 +388,7 @@
       var settleAndReplace = function (retriedSelection) {
         return new Promise(function (resolve) {
           setTimeout(function () {
-            if (state.unmounted || !inputEl.isConnected) {
+            if (!isWriteStillAllowed(inputEl, canCommitFn)) {
               resolve(false);
               return;
             }
@@ -387,7 +404,7 @@
               mode = "none";
             }
             setTimeout(function () {
-              if (state.unmounted || !inputEl.isConnected) {
+              if (!isWriteStillAllowed(inputEl, canCommitFn)) {
                 resolve(false);
                 return;
               }
@@ -402,7 +419,7 @@
                 var backupWorked = mode === "paste" ? insertLinesViaExecCommand(text) : tryPasteFallbackOnce(inputEl, text);
                 if (backupWorked) {
                   setTimeout(function () {
-                    if (state.unmounted || !inputEl.isConnected) {
+                    if (!isWriteStillAllowed(inputEl, canCommitFn)) {
                       resolve(false);
                       return;
                     }

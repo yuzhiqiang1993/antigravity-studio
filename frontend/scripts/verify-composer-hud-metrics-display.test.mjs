@@ -387,7 +387,7 @@ test('composer_hud supports en-US initialization and hot language switching with
   env.flushRAF();
 
   assert.equal(hud.querySelector('.agy-studio-hud-opt-tip-title').textContent, 'Polish Prompt');
-  assert.equal(foldBtn.title, 'Collapse top live telemetry bar');
+  assert.equal(foldBtn.title, 'Collapse top bar');
 
   // 下发完整 en-US 指标与子代理
   env.window.__studioOnMetricsUpdate(
@@ -533,7 +533,7 @@ test('composer_hud supports en-US initialization and hot language switching with
   env.window.__studioHudUnmount();
 });
 
-test('HUD context popover renders stacked segments, Free row, and dual-pool Gemini/Claude Usage rings', () => {
+test('HUD keeps context popover pure and renders dual-window top quota trigger, dedicated dual-pool popover, and empty-chat quota-only mode', async () => {
   const convId = '44444444-4444-4444-8444-444444444444';
   const nowSec = Math.floor(1700000000000 / 1000);
   const env = createFakeDOMSandbox({
@@ -543,6 +543,7 @@ test('HUD context popover renders stacked segments, Free row, and dual-pool Gemi
   });
 
   const hud = env.hud();
+  const topHud = env.topHud();
   env.window.__studioOnMetricsUpdate(
     JSON.stringify({
       conversation_id: convId,
@@ -568,6 +569,7 @@ test('HUD context popover renders stacked segments, Free row, and dual-pool Gemi
       quota: {
         account_email: 'demo076@lab.test',
         is_relayed: true,
+        active_family: 'gemini',
         families: [
           {
             family: 'gemini',
@@ -585,40 +587,116 @@ test('HUD context popover renders stacked segments, Free row, and dual-pool Gemi
   );
   env.flushRAF();
 
+  // 1. 上下文浮层纯粹只展示堆叠条与 Free 余量，不再混排账号配额
   const ctxPop = hud.querySelector('.agy-studio-hud-ctx-pop');
   assert.equal(ctxPop.querySelector('.agy-studio-hud-ctx-model').textContent, 'GPT-6.2-Astra Max');
   assert.equal(ctxPop.querySelector('.agy-studio-hud-ctx-pct').textContent, '75% used');
   assert.equal(ctxPop.querySelector('.agy-studio-hud-ctx-ratio').textContent, '384K / 512K');
-
-  // 5 段彩色堆叠条生效，单色条隐藏
   assert.equal(ctxPop.querySelector('.agy-studio-hud-bar-segs').classList.contains('is-hidden'), false);
   assert.equal(ctxPop.querySelector('.agy-studio-hud-bar-fill').classList.contains('is-hidden'), true);
   const visibleSegs = ctxPop.querySelectorAll('.agy-studio-hud-bar-seg').filter((s) => !s.classList.contains('is-hidden'));
   assert.equal(visibleSegs.length, 5);
-
-  // Free 余量行与 Usage 双池额度均可见且隐私脱敏生效
-  const usageSec = ctxPop.querySelector('.agy-studio-hud-usage-sec');
-  assert.equal(usageSec.classList.contains('is-hidden'), false);
-  assert.equal(ctxPop.querySelector('.agy-studio-hud-usage-acc').textContent, '⇄ dem***@lab.test');
-  assert.doesNotMatch(ctxPop.textContent, /quota\.owner/);
   assert.match(ctxPop.textContent, /Free/);
   assert.match(ctxPop.textContent, /128K/);
-  assert.match(ctxPop.textContent, /Gemini/);
-  assert.match(ctxPop.textContent, /Claude/);
-  assert.match(ctxPop.textContent, /54\.12% left/);
-  assert.match(ctxPop.textContent, /Resets in 4d 4h/);
-  assert.match(ctxPop.textContent, /18\.69% left/);
-  assert.match(ctxPop.textContent, /Resets in 2h 30m/);
-  assert.match(ctxPop.textContent, /100% left/);
-  assert.match(ctxPop.textContent, /0% left/);
+  assert.equal(ctxPop.querySelector('.agy-studio-hud-usage-sec'), null);
 
-  // 18.69% 触发低余量警告色，0% 触发危急色
-  const warnPcts = ctxPop.querySelectorAll('.agy-studio-hud-usage-pct').filter((n) => n.classList.contains('is-warn'));
-  const dangerPcts = ctxPop.querySelectorAll('.agy-studio-hud-usage-pct').filter((n) => n.classList.contains('is-danger'));
+  // 2. 顶栏独立双窗配额触发器展示当前激活池 5h + Wk 并按窗口独立着色
+  const quotaTrigger = topHud.querySelector('.agy-studio-hud-quota-trigger');
+  assert.ok(quotaTrigger);
+  assert.equal(quotaTrigger.classList.contains('is-hidden'), false);
+  const quotaPill = topHud.querySelector('.agy-studio-hud-quota-pill');
+  assert.equal(quotaPill.classList.contains('is-hidden'), false);
+  assert.equal(quotaPill.textContent, '5h 19% · Wk 54%');
+  const qwins = quotaPill.querySelectorAll('.agy-studio-hud-qwin');
+  assert.equal(qwins.length, 2);
+  assert.equal(qwins[0].classList.contains('is-warn'), true);
+  assert.equal(qwins[1].classList.contains('is-ok'), true);
+
+  // 3. 点击触发器展开专属双池配额浮层，校验脱敏、倒计时、阈值着色与互斥跳转
+  const quotaPop = topHud.querySelector('.agy-studio-hud-quota-pop');
+  assert.ok(quotaPop);
+  quotaTrigger.click();
+  assert.equal(quotaPop.classList.contains('is-open'), true);
+  assert.equal(quotaPop.querySelector('.agy-studio-hud-quota-acc').textContent, '⇄ dem***@lab.test');
+  assert.doesNotMatch(quotaPop.textContent, /quota\.owner/);
+  assert.match(quotaPop.textContent, /Gemini/);
+  assert.match(quotaPop.textContent, /Claude/);
+  assert.match(quotaPop.textContent, /54\.12%/);
+  assert.match(quotaPop.textContent, /Resets in 4d 4h/);
+  assert.match(quotaPop.textContent, /18\.69%/);
+  assert.match(quotaPop.textContent, /Resets in 2h 30m/);
+  assert.match(quotaPop.textContent, /100%/);
+  assert.match(quotaPop.textContent, /0%/);
+
+  const warnPcts = quotaPop.querySelectorAll('.agy-studio-hud-quota-win-pct').filter((n) => n.classList.contains('is-warn'));
+  const dangerPcts = quotaPop.querySelectorAll('.agy-studio-hud-quota-win-pct').filter((n) => n.classList.contains('is-danger'));
   assert.equal(warnPcts.length, 1);
   assert.equal(dangerPcts.length, 1);
 
+  // 点击浮层底部跳转按钮，平滑切至调度详情浮层并关闭配额浮层
+  const jumpBtn = quotaPop.querySelector('.agy-studio-hud-quota-jump');
+  assert.ok(jumpBtn);
+  jumpBtn.click();
+  assert.equal(quotaPop.classList.contains('is-open'), false);
+  assert.equal(topHud.querySelector('.agy-studio-hud-perf-pop').classList.contains('is-open'), true);
+
+  // 4. 单窗场景绝不复制 5h 补造周额度
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: convId,
+    source_kind: 'gateway',
+    updated_at: 6000,
+    performance: { status: 'ok', input_tokens: 1000, output_tokens: 200 },
+    quota: {
+      account_email: 'single@example.com',
+      active_family: 'gemini',
+      families: [{ family: 'gemini', five_hour: { remaining_percent: 88, reset_at_seconds: nowSec + 3600 } }],
+    },
+  });
+  env.flushRAF();
+  assert.equal(quotaPill.textContent, '5h 88%');
+  const qTracks = topHud.querySelectorAll('.agy-studio-hud-qbar-track');
+  assert.equal(qTracks.length, 2);
+  assert.equal(qTracks[0].classList.contains('is-hidden'), false);
+  assert.equal(qTracks[1].classList.contains('is-hidden'), true);
+
+  // 5. 未发消息的新会话（source_kind=empty 且带 quota）进入轻态 is-quota-only，顶栏依然可读双窗配额
   env.window.__studioHudUnmount();
+  const emptyEnv = createFakeDOMSandbox({
+    cascadeId: '',
+    initialNowMs: 1700000000000,
+    language: 'en-US',
+  });
+  const initCall = emptyEnv.bridgeCalls.find((c) => c.action === 'get_metrics');
+  assert.ok(initCall);
+  emptyEnv.window.__studioOnBridgeReply(
+    initCall.reqId,
+    JSON.stringify({
+      conversation_id: '',
+      language: 'zh-CN',
+      source_kind: 'empty',
+      updated_at: 7000,
+      quota: {
+        account_email: 'fresh@example.com',
+        active_family: 'claude',
+        families: [
+          {
+            family: 'claude',
+            five_hour: { remaining_percent: 92, reset_at_seconds: nowSec + 7200 },
+            weekly: { remaining_percent: 71, reset_at_seconds: nowSec + 3 * 86400 },
+          },
+        ],
+      },
+    })
+  );
+  await Promise.resolve();
+  await Promise.resolve();
+  emptyEnv.flushRAF();
+  const emptyTop = emptyEnv.topHud();
+  assert.equal(emptyTop.classList.contains('is-empty'), false);
+  assert.equal(emptyTop.classList.contains('is-quota-only'), true);
+  assert.equal(emptyTop.querySelector('.agy-studio-hud-quota-pill')?.textContent, '5h 92% · 周 71%');
+  assert.equal(emptyTop.querySelector('.agy-studio-hud-account-name')?.textContent, 'fresh@example.com');
+  emptyEnv.window.__studioHudUnmount();
 });
 
 test('composer_hud renders ≈ prefix and window/split-P50 tooltips for estimated output speed', () => {

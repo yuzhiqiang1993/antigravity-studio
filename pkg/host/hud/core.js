@@ -69,6 +69,10 @@
     pending: new Map(),
     metrics: null,
     lastSubagentRenderKey: "",
+    lastSubagentStructKey: "",
+    pendingSubagentRender: null,
+    lastQuotaState: null,
+    quotaRefreshTimer: null,
     lastHostRunning: false,
     lastHostPrivacy: false,
     cachedAccountNavPrivacy: null,
@@ -83,6 +87,7 @@
     hostReservedSig: "",
     hudPieceWidths: null,
     lastCompactFooterW: 0,
+    lastWindowHeight: typeof window !== "undefined" ? (window.innerHeight || 0) : 0,
     topCollapsed: readCollapsedPref(),
     optimizeByConv: new Map(),
     remountTimer: null,
@@ -93,11 +98,17 @@
     statusTimer: null,
     retryBridgeTimer: null,
     perfPopTimer: null,
+    foldPopOpenTimer: null,
+    foldPopCloseTimer: null,
+    suppressFoldHover: false,
+    collapsedAtMs: 0,
     liveDurationTimer: null,
     liveTimerAnchor: null,
     liveLatencyBase: null,
     rafId: 0,
     rafFallback: false,
+    themeRafId: 0,
+    themeSyncDirty: false,
     pendingRenderData: null,
     observer: null,
     themeObserver: null,
@@ -111,7 +122,9 @@
     eventsBound: false,
     historyPatched: false,
     origPushState: null,
-    origReplaceState: null
+    origReplaceState: null,
+    patchedPushState: null,
+    patchedReplaceState: null
   };
 
 

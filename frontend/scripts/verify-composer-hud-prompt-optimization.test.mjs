@@ -163,7 +163,7 @@ test('composer_hud clears a stale optimization model and surfaces the server sel
   // Go may omit optimize_model when the configuration is empty.
   for (const empty of [{ optimize_model: ' ' }, {}]) {
     assert.equal(update({ optimize_model: 'fixture-model' }), '优化提示词（fixture-model）');
-    assert.equal(update(empty), '优化提示词（跟随默认轻量模型）');
+    assert.equal(update(empty), '优化提示词（默认轻量模型）');
   }
   const original = '测试输入';
   env.input.textContent = original;
@@ -201,7 +201,7 @@ test('composer_hud allows user to stop in-flight optimization immediately and ig
   // 优化进行中再次点击按钮主动停止
   optBtn.click();
   assert.equal(optBtn.classList.contains('is-loading'), false, 'clicking optimize button during loading should stop immediately');
-  assert.match(toast.textContent, /已停止提示词优化/);
+  assert.match(toast.textContent, /已停止优化/);
   const cancelCall = env.bridgeCalls.findLast((c) => c.action === 'cancel_optimize');
   assert.ok(cancelCall, 'stopping optimize should notify backend with cancel_optimize');
   assert.equal(cancelCall.targetReqId, optCall.reqId);
@@ -239,7 +239,7 @@ test('composer_hud isolates prompt optimization progress across conversation swi
   env.document.dispatchEvent({ type: 'input', target: env.input });
   optBtn.click();
   assert.equal(optBtn.classList.contains('is-loading'), true);
-  assert.equal(tipTitle.textContent, '正在优化 · 点击停止');
+  assert.equal(tipTitle.textContent, '优化中 · 点击停止');
   const optCallA = env.bridgeCalls.findLast((c) => c.action === 'optimize_prompt');
   assert.ok(optCallA);
 
@@ -275,7 +275,7 @@ test('composer_hud isolates prompt optimization progress across conversation swi
   env.input.textContent = '会话 A 待优化内容';
   env.triggerMutations();
   assert.equal(optBtn.classList.contains('is-loading'), true, 'returning to conv A while still in flight must restore conv A loading state');
-  assert.equal(tipTitle.textContent, '正在优化 · 点击停止');
+  assert.equal(tipTitle.textContent, '优化中 · 点击停止');
 
   // 5. 切到会话 B 后会话 A 在后台报错/超时，不得把会话 B 染红或弹会话 A 的提示
   env.convView.setAttribute('data-cascade-id', convB);
@@ -310,7 +310,7 @@ test('composer_hud short-circuits trivial inputs, blocks oversized prompts, and 
   const beforeSlashCalls = env.bridgeCalls.filter((c) => c.action === 'optimize_prompt').length;
   optBtn.click();
   assert.equal(env.bridgeCalls.filter((c) => c.action === 'optimize_prompt').length, beforeSlashCalls);
-  assert.match(toast.textContent, /已足够清晰/);
+  assert.match(toast.textContent, /挺清楚，不用改/);
 
   // 2. 超长文本（>24000 字符）在前端直接拦截，不发后端请求
   env.input.textContent = 'a'.repeat(24001);
@@ -331,7 +331,7 @@ test('composer_hud short-circuits trivial inputs, blocks oversized prompts, and 
   env.document.dispatchEvent({ type: 'input', target: env.input });
   optBtn.click();
   assert.equal(env.bridgeCalls.filter((c) => c.action === 'optimize_prompt').length, beforeSlashCalls);
-  assert.match(toast.textContent, /已足够清晰/);
+  assert.match(toast.textContent, /挺清楚，不用改/);
 
   // 4. Lexical 芯片回写兼容模型返回的全角冒号与重复芯片引用
   env.input.children = [];

@@ -207,6 +207,7 @@
     state.lastNativeCtxVisible = hasNativeCtx;
     if (nativeCtxChanged && hasNativeCtx && state.els && state.els.ctxSeg) {
       setClassFlag(state.els.ctxSeg, "is-open", false);
+      restoreContextPopoverHome();
     }
     var container = (hud.parentElement && readBoxWidth(hud.parentElement) > 0) ? hud.parentElement : footer;
     var containerW = readBoxWidth(container);

@@ -96,9 +96,12 @@
     state.liveLatencyBase = null;
     state.lastAppliedAt = 0;
     state.lastSubagentRenderKey = "";
+    state.lastSubagentStructKey = "";
+    state.pendingSubagentRender = null;
     state.lastHostRunning = false;
     state.hudFitTier = 0;
     state.hudFitInitialized = false;
+    state.hudPieceWidths = null;
     cancelPendingRenderRaf();
     state.metrics = {
       conversation_id: convId || "",
@@ -109,8 +112,10 @@
       context: null,
       performance: null,
       routing: null,
-      subagents: null
+      subagents: null,
+      quota: null
     };
+    clearQuotaTelemetry(state.els);
     closeAllHudPopovers();
     renderMetrics(state.metrics);
   }
@@ -247,7 +252,9 @@
         requested_model_id: fallbackModel,
         runtime_model_id: fallbackModel,
         display_model: fallbackModel
-      } : null
+      } : null,
+      subagents: null,
+      quota: null
     });
     if (prevPerf && typeof prevPerf === "object") {
       next.performance = Object.assign({}, prevPerf, {
@@ -281,10 +288,14 @@
     }
     var footer = findComposerFooter();
     var convId = detectConversationId(footer);
-    if (!force && state.metrics && convId === state.lastConversationId) {
+    var prevConv = state.lastConversationId;
+    if (!force && state.metrics && convId === prevConv) {
       return;
     }
     state.lastConversationId = convId;
+    if (convId !== prevConv) {
+      resetHUDToEmpty(convId);
+    }
     var reqGen = ++state.metricsGen;
     var domCtxWin = detectDOMContextWindow(footer);
     var domModelLabel = detectModelTriggerLabel(footer);
@@ -321,7 +332,7 @@
           return;
         }
         var msg = err && err.message ? String(err.message) : "";
-        if ((err && err.code === "BRIDGE_DISCONNECTED") || msg === tHud("errBridgeTimeout") || msg === tHud("errBridgeNotReady")) {
+        if ((err && err.code === "BRIDGE_DISCONNECTED") || msg === "请求 Studio 后端超时" || msg === tHud("errBridgeTimeout") || msg === tHud("errBridgeNotReady")) {
           sanitizeMetricsOnBridgeDisconnect(domModelLabel);
         }
       });
