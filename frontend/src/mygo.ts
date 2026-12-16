@@ -621,7 +621,7 @@ export interface ContextBreakdown {
  * 全程不携带任何 Google 账号凭据。
  */
 export interface CurrentNetworkStatus {
-  /** Status 综合状态：available / restricted / degraded / unavailable。 */
+  /** Status 综合状态：available / restricted / region_mismatch / degraded / unavailable。 */
   status: string;
   /** AntigravityStatus 官方服务端点可达性：reachable / rate_limited / certificate / blocked / unreachable。 */
   antigravity_status: string;
@@ -629,9 +629,11 @@ export interface CurrentNetworkStatus {
   antigravity_latency_ms: number;
   /** AntigravityError 官方端点探测失败时的简短摘要。 */
   antigravity_error?: string;
-  /** Egress 通过 Google 条款页探测到的当前出口地区。 */
+  /** PublicRegionCode 是 Cloudflare 识别的公网 IP 地区，只保留两位地区码。 */
+  public_region_code?: string;
+  /** Egress 保留 Google 条款页的国家版本，可能与公网 IP 地区不同。 */
   egress?: EgressRegionResult;
-  /** RegionStatus 对照官方地区名单的归属结果：listed / unlisted / unknown。 */
+  /** RegionStatus 对照 Google 条款地区和 Antigravity 支持名单，取 listed / unlisted / unknown。 */
   region_status: string;
   /** OutboundEndpoint 当前生效的出站路由标签（代理地址、direct 或 blocked）。 */
   outbound_endpoint?: string;

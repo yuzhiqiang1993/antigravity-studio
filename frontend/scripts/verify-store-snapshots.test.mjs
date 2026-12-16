@@ -16,6 +16,7 @@ import { useModelStore } from '../src/stores/useModelStore.ts';
 import { useAccountStore, isSameAccountRecord } from '../src/stores/useAccountStore.ts';
 import { useEgressRegionStore } from '../src/stores/useEgressRegionStore.ts';
 import { useNetworkStatusStore } from '../src/stores/useNetworkStatusStore.ts';
+import { NetworkMetricsCard, resolveOverallVisual } from '../src/components/network/NetworkStatusPopoverSections.tsx';
 import { isDirectBypassedByProxy, resolveDiagnosisConclusion } from '../src/domain/network/diagnosisPresentation.ts';
 import { ZH_DICT, EN_DICT } from '../src/i18n/index.ts';
 import { useOverviewStore } from '../src/stores/useOverviewStore.ts';
@@ -1526,6 +1527,21 @@ test('global egress probes again after completion and clears a stale country whe
   assert.equal(calls, 2);
   assert.equal(probe().globalEgress, null);
   assert.equal(probe().isDetectingGlobal, false);
+});
+
+test('network status separates the public IP region from the Google Terms country', () => {
+  const current = {
+    status: 'region_mismatch', public_region_code: 'US', region_status: 'unlisted',
+    egress: { region_code: 'CN', country_name: 'China' },
+    gateway_ok: true, antigravity_status: 'reachable', antigravity_latency_ms: 498,
+  };
+  const render = (status) => renderToStaticMarkup(React.createElement(NetworkMetricsCard, { current: status }));
+  assert.match(render(current), /Cloudflare.*\(US\).*Google.*\(CN\)/);
+  for (const dict of [ZH_DICT, EN_DICT]) {
+    assert.equal(resolveOverallVisual(current, dict).label, dict.sidebarNetworkRegionMismatch);
+  }
+  const noIP = render({ ...current, public_region_code: undefined, status: 'restricted' });
+  assert.equal(noIP.match(/\(CN\)/g)?.length, 1, 'Terms country must not fill the public IP row');
 });
 
 test('network status store honors probe cooldown, auto-diagnoses when unavailable, and clears stale diagnosis on recovery', async () => {

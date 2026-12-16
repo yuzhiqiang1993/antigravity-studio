@@ -10,10 +10,11 @@ const (
 
 // 当前全局节点快速探测的综合状态与细分枚举。
 const (
-	CurrentNetworkAvailable   = "available"
-	CurrentNetworkRestricted  = "restricted"
-	CurrentNetworkDegraded    = "degraded"
-	CurrentNetworkUnavailable = "unavailable"
+	CurrentNetworkAvailable      = "available"
+	CurrentNetworkRestricted     = "restricted"
+	CurrentNetworkRegionMismatch = "region_mismatch"
+	CurrentNetworkDegraded       = "degraded"
+	CurrentNetworkUnavailable    = "unavailable"
 
 	AntigravityReachable   = "reachable"
 	AntigravityRateLimited = "rate_limited"
@@ -56,7 +57,7 @@ type NetworkDiagnosis struct {
 // CurrentNetworkStatus 是当前全局出站链路与 Antigravity 可用性的匿名快速探测结果。
 // 全程不携带任何 Google 账号凭据。
 type CurrentNetworkStatus struct {
-	// Status 综合状态：available / restricted / degraded / unavailable。
+	// Status 综合状态：available / restricted / region_mismatch / degraded / unavailable。
 	Status string `json:"status"`
 	// AntigravityStatus 官方服务端点可达性：reachable / rate_limited / certificate / blocked / unreachable。
 	AntigravityStatus string `json:"antigravity_status"`
@@ -64,9 +65,11 @@ type CurrentNetworkStatus struct {
 	AntigravityLatencyMs int64 `json:"antigravity_latency_ms"`
 	// AntigravityError 官方端点探测失败时的简短摘要。
 	AntigravityError string `json:"antigravity_error,omitempty"`
-	// Egress 通过 Google 条款页探测到的当前出口地区。
+	// PublicRegionCode 是 Cloudflare 识别的公网 IP 地区，只保留两位地区码。
+	PublicRegionCode string `json:"public_region_code,omitempty"`
+	// Egress 保留 Google 条款页的国家版本，可能与公网 IP 地区不同。
 	Egress *EgressRegionResult `json:"egress,omitempty"`
-	// RegionStatus 对照官方地区名单的归属结果：listed / unlisted / unknown。
+	// RegionStatus 对照 Google 条款地区和 Antigravity 支持名单，取 listed / unlisted / unknown。
 	RegionStatus string `json:"region_status"`
 	// OutboundEndpoint 当前生效的出站路由标签（代理地址、direct 或 blocked）。
 	OutboundEndpoint string `json:"outbound_endpoint,omitempty"`

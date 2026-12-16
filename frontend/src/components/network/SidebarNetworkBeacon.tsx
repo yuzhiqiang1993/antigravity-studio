@@ -3,7 +3,7 @@ import { ChevronRight, Globe, Loader2 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useTranslation, type I18nDictionary } from '../../i18n';
 import type { CurrentNetworkStatus, NodeCheckSnapshot } from '../../types/ipc';
-import { egressShortCode, formatEgressCountryDisplay } from '../../domain/quota/egressRegions';
+import { formatEgressCountryDisplay } from '../../domain/quota/egressRegions';
 import { formatNetworkLatency } from '../../domain/network/diagnosisPresentation';
 import { useNetworkStatusStore } from '../../stores/useNetworkStatusStore';
 import { isNodeCheckRunning, useNodeCheckStore } from '../../stores/useNodeCheckStore';
@@ -35,8 +35,8 @@ function buildBeaconPresentation(
   s: I18nDictionary,
   t: ReturnType<typeof useTranslation>['t'],
 ): BeaconPresentation {
-  const shortCode = egressShortCode(current?.egress);
-  const fullRegion = formatEgressCountryDisplay(current?.egress, isEn);
+  const shortCode = current?.public_region_code || '';
+  const fullRegion = formatEgressCountryDisplay({ region_code: shortCode }, isEn);
 
   if (isNodeCheckRunning(nodeCheckSnapshot.stage)) {
     const runningLabel = t('sidebarNetworkPillNodeCheckRunning', {
@@ -65,7 +65,7 @@ function buildBeaconPresentation(
   }
 
   const latency = current.antigravity_latency_ms > 0 ? formatNetworkLatency(current.antigravity_latency_ms) : '';
-  const regionPart = fullRegion ? `${fullRegion} · ` : '';
+  const regionPart = fullRegion ? `${s.sidebarNetworkFieldEgress} ${fullRegion} · ` : '';
 
   switch (current.status) {
     case 'available':
@@ -77,15 +77,19 @@ function buildBeaconPresentation(
         tooltip: `${regionPart}${s.sidebarNetworkStatusAvailable}${latency ? ` (${latency})` : ''} · ${s.sidebarNetworkTooltipClickHint}`,
         pulse: false,
       };
-    case 'restricted':
+    case 'region_mismatch':
+    case 'restricted': {
+      const label = current.status === 'region_mismatch' ? s.sidebarNetworkRegionMismatch : s.sidebarNetworkPillRestricted;
+      const terms = formatEgressCountryDisplay(current.egress, isEn);
       return {
         tone: 'warning',
         shortCode,
-        primaryText: shortCode || s.sidebarNetworkPillRestricted,
-        secondaryText: shortCode ? s.sidebarNetworkPillRestricted : latency,
-        tooltip: `${regionPart}${s.sidebarNetworkStatusRestricted} · ${s.sidebarNetworkTooltipClickHint}`,
+        primaryText: shortCode || label,
+        secondaryText: shortCode ? label : latency,
+        tooltip: `${regionPart}${s.sidebarNetworkFieldTerms} ${terms} · ${label} · ${s.sidebarNetworkTooltipClickHint}`,
         pulse: false,
       };
+    }
     case 'degraded': {
       const sub = current.antigravity_status === 'rate_limited'
         ? s.sidebarNetworkPillRateLimited

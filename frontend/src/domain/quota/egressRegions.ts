@@ -92,6 +92,9 @@ export function formatEgressCountryDisplay(
   const code = normalizeEgressRegionCode(result.region_code);
   const countryName = (result.country_name ?? '').trim();
   if (!code) return countryName;
-  const displayName = isEn ? countryName : (EGRESS_REGION_ZH_NAMES[code] || countryName);
+  let displayName = isEn ? countryName : (EGRESS_REGION_ZH_NAMES[code] || countryName);
+  if (!displayName && /^[A-Z]{2}$/.test(code) && typeof Intl.DisplayNames === 'function') {
+    displayName = new Intl.DisplayNames(isEn ? 'en' : 'zh-CN', { type: 'region', fallback: 'none' }).of(code) ?? '';
+  }
   return displayName ? `${displayName} (${code})` : code;
 }

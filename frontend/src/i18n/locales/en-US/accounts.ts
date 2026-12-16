@@ -553,7 +553,7 @@ export const EN_ACCOUNTS = {
   accountsNoteRestoredNotice: "Restored note for $email",
   accountsBeltEmptyNotePlaceholder: "Add note...",
   accountsBeltEditNoteTooltip: "Click to add or edit note",
-  accountsProxyEgressTooltipSuffix: " · Exit $region",
+  accountsProxyEgressTooltipSuffix: " · Google Terms region $region",
   accountsProxyEgressRestrictedHint: " · Outside Antigravity’s published list",
   accountsEgressAvailabilityListed: " · On Antigravity’s published list",
   accountsEgressAvailabilityUnknown: " · Regional availability unconfirmed",
