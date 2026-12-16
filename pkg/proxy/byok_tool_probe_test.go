@@ -63,7 +63,10 @@ func TestProviderToolProbeRoundTrip(t *testing.T) {
 					if !strings.Contains(body, tc.firstChoice) || !strings.Contains(body, `"name":"studio_read_sample"`) || !strings.Contains(body, "4096") || samplePattern.Match(raw) {
 						t.Errorf("unexpected first request: %s", raw)
 					}
-					if tc.protocol == model.ProtocolGeminiGenerateContent && !strings.Contains(body, `"parameters":{"properties":{"mode":{"type":"string"}},"required":["mode"],"type":"object"}`) {
+					if !strings.Contains(body, `"enum":["sample"]`) || !strings.Contains(body, `"description":"Required test mode. Must be \"sample\"."`) {
+						t.Errorf("missing mode enum/description constraint: %s", raw)
+					}
+					if tc.protocol == model.ProtocolGeminiGenerateContent && !strings.Contains(body, `"parameters":{"properties":{"mode":{"description":"Required test mode. Must be \"sample\".","enum":["sample"],"type":"string"}},"required":["mode"],"type":"object"}`) {
 						t.Errorf("missing required Gemini string parameter: %s", raw)
 					}
 					_, _ = io.WriteString(w, tc.firstReply)
