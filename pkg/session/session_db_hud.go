@@ -80,17 +80,22 @@ func ReadSessionDBHUDDetail(dbFile string) (SessionDBHUDDetail, bool) {
 	sessionDBHUDFlights[dbFile] = flight
 	sessionDBHUDMu.Unlock()
 
-	detail, present := readSessionDBHUDDetailFromDisk(dbFile, sig, updatedAtMs, cached, hasCached)
+	var (
+		detail  SessionDBHUDDetail
+		present bool
+	)
+	defer func() {
+		sessionDBHUDMu.Lock()
+		flight.detail = cloneSessionDBHUDDetail(detail)
+		flight.ok = present
+		if sessionDBHUDFlights[dbFile] == flight {
+			delete(sessionDBHUDFlights, dbFile)
+		}
+		sessionDBHUDMu.Unlock()
+		close(flight.done)
+	}()
 
-	sessionDBHUDMu.Lock()
-	flight.detail = cloneSessionDBHUDDetail(detail)
-	flight.ok = present
-	if sessionDBHUDFlights[dbFile] == flight {
-		delete(sessionDBHUDFlights, dbFile)
-	}
-	sessionDBHUDMu.Unlock()
-	close(flight.done)
-
+	detail, present = readSessionDBHUDDetailFromDisk(dbFile, sig, updatedAtMs, cached, hasCached)
 	return detail, present
 }
 
@@ -305,6 +310,18 @@ func loadSessionDBLiveView[T any](
 		bgTasks  []SessionDBBackgroundTask
 		opened   bool
 	)
+	defer func() {
+		sessionDBHUDMu.Lock()
+		flight.liveStep = cloneSessionDBLiveStep(liveStep)
+		flight.bgTasks = cloneSessionDBBackgroundTasks(bgTasks)
+		flight.ok = opened
+		if sessionDBLiveFlights[dbFile] == flight {
+			delete(sessionDBLiveFlights, dbFile)
+		}
+		sessionDBHUDMu.Unlock()
+		close(flight.done)
+	}()
+
 	if db, err := OpenReadOnlySQLite(dbFile); err == nil {
 		liveStep = querySessionDBLiveStep(db, updatedAtMs)
 		bgTasks = querySessionDBBackgroundTasks(db, updatedAtMs)
@@ -312,16 +329,6 @@ func loadSessionDBLiveView[T any](
 		opened = true
 		storeSessionDBLiveStepCache(dbFile, sig, sessionDBNowFunc(), true, liveStep, bgTasks)
 	}
-
-	sessionDBHUDMu.Lock()
-	flight.liveStep = cloneSessionDBLiveStep(liveStep)
-	flight.bgTasks = cloneSessionDBBackgroundTasks(bgTasks)
-	flight.ok = opened
-	if sessionDBLiveFlights[dbFile] == flight {
-		delete(sessionDBLiveFlights, dbFile)
-	}
-	sessionDBHUDMu.Unlock()
-	close(flight.done)
 
 	if !opened {
 		return zero, false

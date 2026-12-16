@@ -52,8 +52,46 @@ func buildComposerHUDQuotaSummary(
 	return &model.ComposerHUDQuotaSummary{
 		AccountEmail: strings.TrimSpace(acc.Profile.Email),
 		IsRelayed:    isRelayed,
+		ActiveFamily: resolveHUDQuotaActiveFamily(metrics),
 		Families:     families,
 	}
+}
+
+func resolveHUDQuotaActiveFamily(metrics *model.ComposerHUDMetrics) string {
+	if metrics == nil {
+		return ""
+	}
+	if metrics.Routing != nil && !metrics.Routing.IsOfficial && strings.TrimSpace(metrics.Routing.ProviderName) != "" {
+		return ""
+	}
+	var raw string
+	if metrics.Routing != nil {
+		raw = model.FirstNonEmptyTrimmed(
+			metrics.Routing.RuntimeModelID,
+			metrics.Routing.UpstreamModelID,
+			metrics.Routing.ResponseModelID,
+			metrics.Routing.RequestedModelID,
+			metrics.Routing.DisplayModel,
+		)
+	}
+	if raw == "" && metrics.Performance != nil {
+		raw = strings.TrimSpace(metrics.Performance.ModelID)
+	}
+	if raw == "" && metrics.Context != nil {
+		raw = model.FirstNonEmptyTrimmed(metrics.Context.ModelID, metrics.Context.ModelDisplayName)
+	}
+	if raw == "" {
+		return ""
+	}
+	return resolveHUDQuotaFamilyFromModel(raw)
+}
+
+func resolveHUDQuotaFamilyFromModel(modelID string) string {
+	trimmed := strings.TrimSpace(modelID)
+	if trimmed == "" {
+		return ""
+	}
+	return pool.ResolveModelFamily(trimmed)
 }
 
 func resolveHUDQuotaAccount(

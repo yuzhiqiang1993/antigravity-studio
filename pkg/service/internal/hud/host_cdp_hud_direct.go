@@ -74,8 +74,8 @@ func isHUDGatewaySnapshotStale(
 		return false
 	}
 	l1EndMs := l1Metrics.Performance.Timestamp
-	if l1Metrics.Performance.DurationMs != nil && *l1Metrics.Performance.DurationMs > 0 {
-		l1EndMs += *l1Metrics.Performance.DurationMs
+	if turnDurMs := hudRealTurnDurationMs(l1Metrics.Performance); turnDurMs > 0 {
+		l1EndMs += turnDurMs
 	}
 	minLagMs := int64(8000)
 	if hostDirect {

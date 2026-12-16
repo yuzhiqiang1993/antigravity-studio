@@ -266,7 +266,7 @@ func groupHUDInFlightSessions(s *Deps, sessions []model.ActiveSessionNodeState) 
 			if model.IsAuxiliaryActionKind(sess.ActionKind) {
 				continue
 			}
-			parentID, _ := ResolveParentSessionID(s, sess.SessionID, "")
+			parentID, _ := ResolveParentSessionID(s, sess.SessionID, sess.ParentSessionID)
 			if parentID != "" {
 				g := ensureGroup(parentID)
 				g.children = append(g.children, sess)

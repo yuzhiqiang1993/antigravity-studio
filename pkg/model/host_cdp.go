@@ -144,6 +144,7 @@ type ComposerHUDPerfMetrics struct {
 	EndToEndTokensPerSecond    *float64 `json:"end_to_end_tokens_per_second,omitempty"`
 	DurationMs                 *int64   `json:"duration_ms,omitempty"`
 	DurationFallbackUsed       bool     `json:"duration_fallback_used,omitempty"`
+	LastTurnDurationMs         int64    `json:"-"`
 	StartedAtMs               int64    `json:"started_at_ms,omitempty"`
 	InputTokens               *int     `json:"input_tokens,omitempty"`
 	OutputTokens              *int     `json:"output_tokens,omitempty"`
@@ -262,10 +263,11 @@ type ComposerHUDQuotaFamily struct {
 	FiveHour *ComposerHUDQuotaWindow `json:"five_hour,omitempty"`
 }
 
-// ComposerHUDQuotaSummary 宿主 HUD 弹窗展示的双池配额摘要
+// ComposerHUDQuotaSummary 宿主 HUD 弹窗与顶栏展示的双池配额摘要
 type ComposerHUDQuotaSummary struct {
 	AccountEmail string                   `json:"account_email,omitempty"`
 	IsRelayed    bool                     `json:"is_relayed,omitempty"`
+	ActiveFamily string                   `json:"active_family,omitempty"`
 	Families     []ComposerHUDQuotaFamily `json:"families,omitempty"`
 }
 

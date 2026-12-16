@@ -66,6 +66,7 @@ func FormatRoutingStrategyLabel(strategy string, isOfficial bool, providerName, 
 		return "BYOK"
 	}
 	if strings.TrimSpace(reasonCode) == model.ReasonRelayDisabledKeepHost ||
+		strings.TrimSpace(reasonCode) == model.ReasonPoolDisabledUseHost ||
 		strings.HasPrefix(strings.ToLower(strings.TrimSpace(rawReason)), "relay disabled") ||
 		isOfficial {
 		if isEn {
@@ -333,7 +334,7 @@ func BuildRoutingFromSession(sess *model.ActiveSessionNodeState, quotaBadge, lan
 		AccountEmail:     accEmail,
 		HostAccountEmail: hostEmail,
 		ProviderName:     provider,
-		QuotaBadge:       strings.TrimSpace(quotaBadge),
+		QuotaBadge:       localizeHUDQuotaBadge(quotaBadge, lang),
 		RequestedModelID: reqModel,
 		RuntimeModelID:   runModel,
 		UpstreamModelID:  upModel,
@@ -497,7 +498,7 @@ func buildComposerHUDRoutingFromActivity(
 		AccountEmail:     accEmail,
 		HostAccountEmail: hostEmail,
 		ProviderName:     provider,
-		QuotaBadge:       strings.TrimSpace(quota),
+		QuotaBadge:       localizeHUDQuotaBadge(quota, lang),
 		RequestedModelID: route.RequestedModelID,
 		RuntimeModelID:   route.RuntimeModelID,
 		UpstreamModelID:  route.UpstreamModelID,

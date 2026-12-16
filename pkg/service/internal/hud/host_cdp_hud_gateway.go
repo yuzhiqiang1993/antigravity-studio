@@ -138,7 +138,7 @@ func buildHUDPerfFromGatewayAnchor(
 		sessionCostUSD = costUSD
 	}
 	if sessionTotalTokens == 0 {
-		sessionTotalTokens = int64(inVal) + int64(outVal) + int64(crVal) + int64(cwVal)
+		sessionTotalTokens = int64(inVal) + int64(outVal) + int64(crVal) + int64(cwVal) + int64(reasVal)
 		if agg.InputTokens == 0 && inVal > 0 {
 			agg.InputTokens = int64(inVal)
 		}
@@ -155,7 +155,7 @@ func buildHUDPerfFromGatewayAnchor(
 			agg.ReasoningTokens = int64(reasVal)
 		}
 	}
-	quotaBadge := resolveHUDQuotaBadge(s.ProxyServer, hudStringPtrVal(anchor.RoutedAccountID), hudStringPtrVal(anchor.RoutedAccountEmail), anchor.IsOfficialPassthrough, modelID)
+	quotaBadge := localizeHUDQuotaBadge(resolveHUDQuotaBadge(s.ProxyServer, hudStringPtrVal(anchor.RoutedAccountID), hudStringPtrVal(anchor.RoutedAccountEmail), anchor.IsOfficialPassthrough, modelID), lang)
 	srcLabel := model.LocalizedText(lang, "网关实时", "Gateway Live")
 	perf := &model.ComposerHUDPerfMetrics{
 		FirstTokenMs:            ttftPtr,
@@ -164,6 +164,7 @@ func buildHUDPerfFromGatewayAnchor(
 		GenerationDurationMs:    genDurPtr,
 		EndToEndTokensPerSecond: e2eTpsPtr,
 		DurationMs:              durPtr,
+		LastTurnDurationMs:      anchor.DurationMs,
 		InputTokens:             anchor.InputTokens,
 		OutputTokens:            anchor.OutputTokens,
 		CacheReadTokens:         anchor.CacheReadTokens,
@@ -291,7 +292,7 @@ func queryConversationSessionAggregatesWithPricing(activityStore *store.Activity
 		if row.ReasoningTokens > 0 {
 			out.ReasoningTokens += int64(row.ReasoningTokens)
 		}
-		out.TotalTokens += int64(row.InputTokens) + int64(row.OutputTokens) + int64(row.CacheReadTokens) + int64(row.CacheWriteTokens)
+		out.TotalTokens += int64(row.InputTokens) + int64(row.OutputTokens) + int64(row.CacheReadTokens) + int64(row.CacheWriteTokens) + int64(row.ReasoningTokens)
 
 		if row.SessionID == conversationID && !row.IsSubagent && !isAuxiliaryHUDCompressionState(row.CompressionState) {
 			out.RequestCount++
