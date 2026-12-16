@@ -324,12 +324,13 @@ export function useAppRuntime({
     [setIsSidebarCollapsed],
   );
   const handleGlobalRefresh = useCallback(() => {
-    loadData();
-    void useOverviewStore.getState().checkHostVersions(true).catch(() => {});
+    // 先发起强制探测，让 loadData 复用这次请求。
     void useNetworkStatusStore
       .getState()
       .probeCurrentNetwork({ force: true, refreshRegions: true, autoDiagnoseOnFailure: true })
       .catch(() => {});
+    loadData();
+    void useOverviewStore.getState().checkHostVersions(true).catch(() => {});
   }, [loadData]);
 
   // 全局快捷键：Cmd/Ctrl + 1..7 切页、+B 折叠侧栏、+R 刷新

@@ -11,6 +11,7 @@ export const AUTO_DIAGNOSE_COOLDOWN_MS = 60_000;
 
 export interface ProbeCurrentNetworkOptions {
   force?: boolean;
+  routeChanged?: boolean;
   autoDiagnoseOnFailure?: boolean;
   refreshRegions?: boolean;
 }
@@ -46,7 +47,7 @@ function probeCooldownMs(current: CurrentNetworkStatus | null): number {
   return ISSUE_AUTO_PROBE_COOLDOWN_MS;
 }
 
-export const useNetworkStatusStore = create<NetworkStatusState>((set, get) => ({
+const initialNetworkState = {
   current: null,
   isProbing: false,
   lastProbedAt: 0,
@@ -57,10 +58,15 @@ export const useNetworkStatusStore = create<NetworkStatusState>((set, get) => ({
   isDiagnosing: false,
   diagnosisError: null,
   lastAutoDiagnoseAt: 0,
+};
+
+export const useNetworkStatusStore = create<NetworkStatusState>((set, get) => ({
+  ...initialNetworkState,
 
   probeCurrentNetwork: (options = {}) => {
-    const { force = false, autoDiagnoseOnFailure = false, refreshRegions = false } = options;
-    if (inFlightProbe) return inFlightProbe;
+    const { routeChanged = false, autoDiagnoseOnFailure = false, refreshRegions = false } = options;
+    const force = options.force || routeChanged;
+    if (inFlightProbe && !force) return inFlightProbe;
 
     const state = get();
     const now = Date.now();
@@ -68,7 +74,9 @@ export const useNetworkStatusStore = create<NetworkStatusState>((set, get) => ({
       return Promise.resolve(state.current);
     }
 
-    set({ isProbing: true, probeError: null });
+    // 更换代理后同时作废旧路由的体检和异步建议。
+    if (routeChanged) diagnosisRunToken++;
+    set({ ...(routeChanged ? initialNetworkState : {}), isProbing: true, probeError: null });
     const regionSync = refreshRegions
       ? Promise.all([
           useEgressRegionStore.getState().refreshAntigravityRegions(true),
@@ -76,12 +84,13 @@ export const useNetworkStatusStore = create<NetworkStatusState>((set, get) => ({
         ]).catch(() => {})
       : Promise.resolve();
 
-    const task = StudioApi.probeCurrentNetwork()
+    const task: Promise<CurrentNetworkStatus | null> = StudioApi.probeCurrentNetwork()
       .then((res) => {
+        if (inFlightProbe !== task) return null;
         const finishedAt = Date.now();
         const prevDiag = get().diagnosis;
         const clearStaleFailureDiag =
-          res.status === 'available' &&
+          res.gateway_ok && res.antigravity_status === 'reachable' &&
           prevDiag !== null &&
           prevDiag.status !== 'ok' &&
           prevDiag.checked_at < res.checked_at;
@@ -111,11 +120,13 @@ export const useNetworkStatusStore = create<NetworkStatusState>((set, get) => ({
         return res;
       })
       .catch((err: unknown) => {
+        if (inFlightProbe !== task) return null;
         const message = readErrorMessage(err) || String(err);
-        set({ probeError: message, lastProbedAt: Date.now() });
+        set({ current: null, probeError: message, lastProbedAt: Date.now() });
         return null;
       })
       .finally(() => {
+        if (inFlightProbe !== task) return;
         void regionSync;
         inFlightProbe = null;
         set({ isProbing: false });
