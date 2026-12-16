@@ -103,8 +103,8 @@ export function useOutboundProxySettings({
       () => useConfigStore.getState().patchAndSave({ outbound_proxy: outboundProxyConfig(draft) }, activeConfig),
       () => {
         notify.success(s.settingsOutboundProxySaved);
+        void useNetworkStatusStore.getState().probeCurrentNetwork({ routeChanged: true, autoDiagnoseOnFailure: true });
         onRefresh();
-        void useNetworkStatusStore.getState().probeCurrentNetwork({ force: true, autoDiagnoseOnFailure: true });
       },
       (error) => {
         // 触发 savedConfig 同步，恢复卡片中已乐观修改的代理草稿。

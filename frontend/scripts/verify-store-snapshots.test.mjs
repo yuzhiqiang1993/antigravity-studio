@@ -1544,6 +1544,31 @@ test('network status separates the public IP region from the Google Terms countr
   assert.equal(noIP.match(/\(CN\)/g)?.length, 1, 'Terms country must not fill the public IP row');
 });
 
+test('network status ignores a late probe and diagnosis after the proxy changes', async () => {
+  const net = useNetworkStatusStore.getState;
+  const old = deferred();
+  const next = deferred();
+  const oldDiagnosis = deferred();
+  StudioApi.getAntigravityRegions = async () => ({ countries: ['United States'], checked_at: 1 });
+  StudioApi.diagnoseNetwork = () => oldDiagnosis.promise;
+  StudioApi.probeCurrentNetwork = () => old.promise;
+  const before = net().probeCurrentNetwork();
+  const diagnosis = net().runDiagnosis({ silent: true });
+  StudioApi.probeCurrentNetwork = () => next.promise;
+  const after = net().probeCurrentNetwork({ routeChanged: true });
+  assert.notEqual(after, before);
+  assert.equal(net().probeCurrentNetwork(), after);
+  next.resolve({ status: 'available', public_region_code: 'US', checked_at: 2 });
+  await after;
+  old.resolve({ status: 'restricted', public_region_code: 'CN', checked_at: 1 });
+  oldDiagnosis.resolve({ status: 'ok', issue: 'proxy_ready', checked_at: 1 });
+  await Promise.all([before, diagnosis]);
+  assert.equal(net().current.public_region_code, 'US');
+  assert.equal(net().diagnosis, null);
+  assert.equal(net().isDiagnosing, false);
+  assert.equal(net().isProbing, false);
+});
+
 test('network status store honors probe cooldown, auto-diagnoses when unavailable, and clears stale diagnosis on recovery', async () => {
   const net = useNetworkStatusStore.getState;
   let probeCalls = 0;
