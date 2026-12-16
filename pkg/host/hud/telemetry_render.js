@@ -1,8 +1,51 @@
+  function syncPrivacyButtonState(active) {
+    var e = state.els;
+    if (!e || !e.privacyBtn || !e.privacySvg) {
+      return;
+    }
+    var on = Boolean(active);
+    setClassFlag(e.privacyBtn, "is-active", on);
+    e.privacyBtn.setAttribute("aria-pressed", on ? "true" : "false");
+    var tip = tHud(on ? "privacyDisableTitle" : "privacyEnableTitle");
+    if (e.privacyBtn.title !== tip) {
+      e.privacyBtn.title = tip;
+      e.privacyBtn.setAttribute("aria-label", tip);
+    }
+    if (e.privacySvg.__hudPrivacyOn === on) {
+      return;
+    }
+    e.privacySvg.__hudPrivacyOn = on;
+    while (e.privacySvg.firstChild) {
+      e.privacySvg.removeChild(e.privacySvg.firstChild);
+    }
+    if (on) {
+      e.privacySvg.appendChild(svgEl("path", { d: "M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49" }));
+      e.privacySvg.appendChild(svgEl("path", { d: "M14.084 14.158a3 3 0 0 1-4.242-4.242" }));
+      e.privacySvg.appendChild(svgEl("path", { d: "M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" }));
+      e.privacySvg.appendChild(svgEl("path", { d: "m2 2 20 20" }));
+      return;
+    }
+    e.privacySvg.appendChild(svgEl("path", { d: "M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" }));
+    e.privacySvg.appendChild(svgEl("circle", { cx: 12, cy: 12, r: 3 }));
+  }
+
+  function toggleHudPrivacy() {
+    var next = !detectHostPrivacyMode(state.metrics);
+    state.manualPrivacy = next;
+    state.lastHostPrivacy = next;
+    writePrivacyPref(next);
+    syncPrivacyButtonState(next);
+    if (state.metrics) {
+      renderMetrics(state.metrics);
+    }
+  }
+
   function renderMetrics(data) {
     if (!state.els || !data) {
       return;
     }
     var e = state.els;
+    syncPrivacyButtonState(detectHostPrivacyMode(data));
     var ctxData = pick(data, "context", "breakdown");
     var perfData = pick(data, "performance", "metrics");
     var rootSrcKind = pick(data, "source_kind", "sourceKind") || "";

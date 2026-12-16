@@ -246,6 +246,22 @@
     usageKV.wrap.classList.add("agy-studio-hud-top-usage");
     var costKV = createKVItem("kvCost", "-");
     costKV.wrap.classList.add("agy-studio-hud-top-cost");
+    var privacyBtn = el("button", "agy-studio-hud-privacy-btn");
+    privacyBtn.type = "button";
+    privacyBtn.setAttribute("aria-pressed", "false");
+    var privacySvg = svgEl("svg", {
+      width: 12,
+      height: 12,
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": 1.9,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true"
+    });
+    privacyBtn.appendChild(privacySvg);
+
     var topFoldBtn = el("button", "agy-studio-hud-top-fold");
     topFoldBtn.type = "button";
     bindI18n(topFoldBtn, "topFoldTitle", "title");
@@ -263,11 +279,15 @@
     topFoldSvg.appendChild(svgEl("path", { d: "M4.5 6.25 8 9.75l3.5-3.5" }));
     topFoldBtn.appendChild(topFoldSvg);
 
+    var topActions = el("div", "agy-studio-hud-top-actions");
+    topActions.appendChild(privacyBtn);
+    topActions.appendChild(topFoldBtn);
+
     topRight.appendChild(usageKV.wrap);
     topRight.appendChild(costKV.wrap);
-    topRight.appendChild(topFoldBtn);
+    topRight.appendChild(topActions);
     return {
-      topRight, topFoldBtn, usageKV, costKV
+      topRight, privacyBtn, privacySvg, topFoldBtn, usageKV, costKV
     };
   }
 
@@ -490,7 +510,7 @@
     var subagents = buildSubagentControl();
     var { subagentTrigger, subagentPop } = subagents;
 
-    var { topRight, topFoldBtn, usageKV, costKV } = buildTopSummary();
+    var { topRight, privacyBtn, privacySvg, topFoldBtn, usageKV, costKV } = buildTopSummary();
     routeRow.appendChild(topLeft);
     routeRow.appendChild(topRight);
 
@@ -543,6 +563,11 @@
     });
     bindDeferredContextToggle(metrics.topCtxBtn);
     bindClickTogglePopover(subagentTrigger, subagentPop, subagentPop, alignSubagents);
+    privacyBtn.addEventListener("click", function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      toggleHudPrivacy();
+    });
     topFoldBtn.addEventListener("click", function (ev) {
       ev.preventDefault();
       ev.stopPropagation();
@@ -551,7 +576,8 @@
     });
     bindFoldPopoverInteractions(foldWrap, foldBtn, foldPop, foldExpandBtn);
 
-    state.els = Object.assign(state.els || {}, { top, topInner, usageKV, costKV }, route, popover, quota, details, subagents, metrics, fold);
+    state.els = Object.assign(state.els || {}, { top, topInner, privacyBtn, privacySvg, usageKV, costKV }, route, popover, quota, details, subagents, metrics, fold);
+    syncPrivacyButtonState(detectHostPrivacyMode(state.metrics));
     state.topEl = top;
     return top;
   }

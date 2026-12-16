@@ -2,6 +2,7 @@
   var HUD_TOP_ATTR = "data-studio-hud-top";
   var STYLE_ID = "agy-studio-hud-style";
   var COLLAPSE_STORAGE_KEY = "agy_studio_hud_top_collapsed";
+  var PRIVACY_STORAGE_KEY = "agy_studio_hud_privacy";
   var COMPACT_BREAKPOINT = 380;
   var NARROW_BREAKPOINT = 520;
   var MEDIUM_BREAKPOINT = 680;
@@ -24,6 +25,29 @@
     try {
       if (typeof window !== "undefined" && window.localStorage) {
         window.localStorage.setItem(COLLAPSE_STORAGE_KEY, collapsed ? "1" : "0");
+      }
+    } catch (_) {
+      // 忽略写入异常
+    }
+  }
+
+  function readPrivacyPref() {
+    try {
+      if (typeof window !== "undefined" && window.localStorage) {
+        var raw = window.localStorage.getItem(PRIVACY_STORAGE_KEY);
+        if (raw === "1" || raw === "true") return true;
+        if (raw === "0" || raw === "false") return false;
+      }
+    } catch (_) {
+      // 忽略受限环境 localStorage 读取异常，回退跟随宿主偏好
+    }
+    return null;
+  }
+
+  function writePrivacyPref(enabled) {
+    try {
+      if (typeof window !== "undefined" && window.localStorage) {
+        window.localStorage.setItem(PRIVACY_STORAGE_KEY, enabled ? "1" : "0");
       }
     } catch (_) {
       // 忽略写入异常
@@ -75,6 +99,7 @@
     quotaRefreshTimer: null,
     lastHostRunning: false,
     lastHostPrivacy: false,
+    manualPrivacy: readPrivacyPref(),
     cachedAccountNavPrivacy: null,
     lastNativeCtxVisible: false,
     lastConversationId: "",
@@ -218,6 +243,9 @@
   }
 
   function detectHostPrivacyMode(data) {
+    if (typeof state.manualPrivacy === "boolean") {
+      return state.manualPrivacy;
+    }
     var explicit = data ? pick(data, "privacy_mode", "privacyMode") : undefined;
     if (typeof explicit === "boolean") {
       return explicit;

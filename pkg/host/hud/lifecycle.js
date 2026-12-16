@@ -201,7 +201,7 @@
     if (!els || !target) {
       return false;
     }
-    var containers = [els.perfPop, els.subagentPop, els.quotaPop, els.foldPop, els.topTrigger, els.quotaTrigger, els.modelChip, els.metricsRow, els.ctxSeg, els.ctxPop, els.topCtxBtn, els.subagentTrigger, els.foldBtn];
+    var containers = [els.perfPop, els.subagentPop, els.quotaPop, els.foldPop, els.topTrigger, els.quotaTrigger, els.modelChip, els.metricsRow, els.ctxSeg, els.ctxPop, els.topCtxBtn, els.subagentTrigger, els.foldBtn, els.privacyBtn];
     for (var i = 0; i < containers.length; i += 1) {
       var node = containers[i];
       if (node && typeof node.contains === "function" && node.contains(target)) {

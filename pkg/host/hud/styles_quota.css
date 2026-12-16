@@ -344,3 +344,42 @@
 .agy-studio-hud-top.is-compact .agy-studio-hud-top-left:has(.agy-studio-hud-quota-trigger:not(.is-hidden)) .agy-studio-hud-src-text{
   display: none;
 }
+
+/* 顶栏右上角工具微图标组（隐私切换 + 收起） */
+.agy-studio-hud-top-actions{
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.agy-studio-hud-privacy-btn{
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--hud-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
+}
+.agy-studio-hud-privacy-btn:hover,
+.agy-studio-hud-privacy-btn:focus-visible{
+  background: var(--hud-bg-hover);
+  color: var(--hud-fg-strong);
+  outline: none;
+}
+.agy-studio-hud-privacy-btn:active{ transform: scale(0.92); }
+.agy-studio-hud-privacy-btn.is-active{
+  background: var(--hud-accent-soft);
+  color: var(--hud-accent);
+}
+.agy-studio-hud-privacy-btn.is-active:hover,
+.agy-studio-hud-privacy-btn.is-active:focus-visible{
+  background: color-mix(in srgb, var(--hud-accent) 18%, transparent);
+  color: var(--hud-accent);
+}

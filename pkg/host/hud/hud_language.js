@@ -82,6 +82,8 @@
       foldLatency: "首字 / 耗时 / 速率",
       foldUsageCost: "累计用量 / 费用",
       topFoldTitle: "收起顶栏",
+      privacyEnableTitle: "隐藏邮箱（一键隐私）",
+      privacyDisableTitle: "隐私已开，点此显示完整邮箱",
       dispatchAndUsage: "调度与用量",
       routeModelLabel: "调用模型",
       routeUpstream: "实际发往",
@@ -281,6 +283,8 @@
       foldLatency: "TTFT / Dur / Speed",
       foldUsageCost: "Total / Cost",
       topFoldTitle: "Collapse top bar",
+      privacyEnableTitle: "Hide account email (privacy)",
+      privacyDisableTitle: "Privacy on (click to show email)",
       dispatchAndUsage: "Dispatch & Usage",
       routeModelLabel: "Called model",
       routeUpstream: "Sent to",
@@ -465,6 +469,9 @@
     }
     if (typeof syncOptimizeBtnForCurrentConv === "function") {
       syncOptimizeBtnForCurrentConv(state.observedFooter);
+    }
+    if (typeof syncPrivacyButtonState === "function") {
+      syncPrivacyButtonState(detectHostPrivacyMode(state.metrics));
     }
   }
 

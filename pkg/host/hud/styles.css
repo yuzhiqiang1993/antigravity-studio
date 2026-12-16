@@ -314,7 +314,7 @@
 .agy-studio-hud-sa-label{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .agy-studio-hud-sa-meta{ font-family: var(--hud-mono); font-size: 9.5px; opacity: 0.78; flex-shrink: 0; white-space: nowrap; }
 .agy-studio-hud-src-chip.is-hidden, .agy-studio-hud-strategy-tag.is-hidden, .agy-studio-hud-account-pill.is-hidden, .agy-studio-hud-relay-mark.is-hidden, .agy-studio-hud-account-name.is-hidden, .agy-studio-hud-quota-pill.is-hidden, .agy-studio-hud-arrow-sep.is-hidden, .agy-studio-hud-model-chip.is-hidden, .agy-studio-hud-subagent-trigger.is-hidden, .agy-studio-hud-subagent-trigger .agy-studio-hud-live-dot.is-hidden, .agy-studio-hud-sa-count.is-hidden, .agy-studio-hud-sa-meta.is-hidden{ display: none; }
-.agy-studio-hud-sa-list{ display: flex; flex-direction: column; gap: 8px; max-height: 300px; overflow-y: auto; }
+.agy-studio-hud-sa-list{ display: flex; flex-direction: column; gap: 8px; }
 .agy-studio-hud-sa-item{ border-radius: 11px; background: var(--hud-soft); border: 1px solid var(--hud-hair); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
 .agy-studio-hud-sa-top{ display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; min-width: 0; }
 .agy-studio-hud-sa-name-wrap{ display: flex; align-items: flex-start; gap: 7px; min-width: 0; flex: 1; }
@@ -381,8 +381,6 @@
   left: 0;
   width: 320px;
   max-width: calc(100vw - 24px);
-  max-height: min(520px, calc(100vh - 28px));
-  overflow-y: auto;
   padding: 14px 16px;
   border-radius: 14px;
   background: var(--hud-pop-bg);
