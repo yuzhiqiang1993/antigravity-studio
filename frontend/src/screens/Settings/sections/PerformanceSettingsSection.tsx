@@ -1,5 +1,5 @@
-import React, { useCallback, useState } from 'react';
-import { Activity, Cpu, Feather, MemoryStick, RefreshCw, Settings2 } from 'lucide-react';
+import React, { useCallback, useMemo, useState } from 'react';
+import { Activity, Cpu, Feather, MemoryStick, RefreshCw, Settings2, Timer } from 'lucide-react';
 import type { RuntimePerformanceSnapshot } from '../../../types/ipc';
 import { StudioApi } from '../../../ipc/bindings';
 import { usePageVisibility, useVisibilityAwarePolling } from '../../../hooks/usePageVisibility';
@@ -8,11 +8,61 @@ import { readErrorMessage } from '../../../utils/errorMessage';
 import { useConfigStore } from '../../../stores/useConfigStore';
 import { notify } from '../../../stores/useNotificationStore';
 import { SettingRow, SettingsCard, SettingsDivider } from '../../../components/ui/SettingRow';
+import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import { StudioSwitch } from '../../../components/ui/StudioSwitch';
+
+const SESSION_AUTO_REFRESH_INTERVALS = [0, 10, 30, 60, 300];
 
 export interface PerformanceSettingsSectionProps {
   enabled: boolean;
 }
+
+const SessionAutoRefreshRow: React.FC = () => {
+  const { s, t } = useTranslation();
+  const [isSaving, setIsSaving] = useState(false);
+  const rawSeconds = useConfigStore((st) => st.config?.session_auto_refresh_seconds);
+  const currentSeconds = typeof rawSeconds === 'number' && rawSeconds >= 0 ? rawSeconds : 60;
+
+  const options = useMemo(() => {
+    const intervals = SESSION_AUTO_REFRESH_INTERVALS.includes(currentSeconds)
+      ? SESSION_AUTO_REFRESH_INTERVALS
+      : [...SESSION_AUTO_REFRESH_INTERVALS, currentSeconds].sort((a, b) => a - b);
+    return intervals.map((sec) => ({
+      value: sec,
+      label: sec === 0 ? s.settingsSessionAutoRefreshOff : t('sessionsAutoRefreshSeconds', { seconds: sec }),
+      disabled: isSaving,
+    }));
+  }, [currentSeconds, isSaving, s.settingsSessionAutoRefreshOff, t]);
+
+  const handleChange = async (nextSeconds: number) => {
+    if (isSaving || nextSeconds === currentSeconds) return;
+    setIsSaving(true);
+    try {
+      await useConfigStore.getState().patchAndSave({ session_auto_refresh_seconds: nextSeconds });
+    } catch (err: unknown) {
+      notify.error(readErrorMessage(err) || s.sessionsAutoRefreshSaveFailed);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <div className="py-1">
+      <SettingRow
+        icon={<Timer size={18} />}
+        title={s.settingsSessionAutoRefreshTitle}
+        description={s.settingsSessionAutoRefreshDesc}
+      >
+        <StudioSegmented<number>
+          size="sm"
+          value={currentSeconds}
+          onChange={(value) => void handleChange(value)}
+          options={options}
+        />
+      </SettingRow>
+    </div>
+  );
+};
 
 /** 性能与资源分区。 */
 export const PerformanceSettingsSection: React.FC<PerformanceSettingsSectionProps> = ({ enabled }) => {
@@ -89,6 +139,9 @@ export const PerformanceSettingsSection: React.FC<PerformanceSettingsSectionProp
           />
         </SettingRow>
       </div>
+
+      <SettingsDivider />
+      <SessionAutoRefreshRow />
 
       <SettingsDivider />
       <div className="py-1">
