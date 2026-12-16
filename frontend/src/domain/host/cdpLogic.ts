@@ -94,7 +94,7 @@ function createPlaceholderHostStatus(hostKey: CdpHostKey): HostCDPStatus {
     target_count: 0,
     injected_count: 0,
     is_injected: false,
-    state: 'not_running',
+    state: 'not_installed',
   };
 }
 

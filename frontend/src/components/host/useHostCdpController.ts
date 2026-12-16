@@ -39,6 +39,7 @@ export function useHostCdpController() {
   const pendingActionKind = useHostCdpStore((state) => state.pendingActionKind);
   const isSavingConfig = useHostCdpStore((state) => state.isSavingConfig);
   const restartNoticeHosts = useHostCdpStore((state) => state.restartNoticeHosts);
+  const lastError = useHostCdpStore((state) => state.lastError);
 
   useEffect(() => {
     const store = useHostCdpStore.getState();
@@ -74,12 +75,16 @@ export function useHostCdpController() {
     async (hostType = 'all') => {
       const res = await useHostCdpStore.getState().injectHost(hostType);
       if (res.ok) {
-        notify.success(s.composerHudInjectSuccess);
+        if (res.effective === false) {
+          notify.info(s.composerHudInjectPending);
+        } else {
+          notify.success(s.composerHudInjectSuccess);
+        }
       } else {
         notify.error(t('composerHudInjectFailed', { error: res.error || 'Unknown error' }));
       }
     },
-    [s.composerHudInjectSuccess, t],
+    [s.composerHudInjectPending, s.composerHudInjectSuccess, t],
   );
 
   const handleStop = useCallback(
@@ -119,6 +124,7 @@ export function useHostCdpController() {
     pendingActionKind,
     isSavingConfig,
     restartNoticeHosts,
+    lastError,
     onRefresh: handleRefresh,
     onEnableDebug: handleEnableDebug,
     onInject: handleInject,

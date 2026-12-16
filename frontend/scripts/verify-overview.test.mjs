@@ -1017,7 +1017,7 @@ test('host CDP helper orders three hosts, normalizes vscode alias, and guards ar
     ['app', 'ide', 'extension'],
   );
   assert.equal(ordered[0].resolvedState, 'injected');
-  assert.equal(ordered[1].resolvedState, 'not_running');
+  assert.equal(ordered[1].resolvedState, 'not_installed');
   assert.equal(ordered[2].resolvedState, 'debug_disabled');
 
   assert.equal(supportsArgvDebugEnable('app'), false);
@@ -1284,13 +1284,19 @@ test('HostComposerCdpPanelView renders host states, argv enable CTA, restart hin
   StudioApi.enableHostCDPDebug = async (host) => {
     enabledHost = host;
   };
-  StudioApi.getHostCDPStatus = async () => [sampleStatuses[1]];
+  StudioApi.getHostCDPStatus = async () => [{ ...sampleStatuses[1], argv_configured: true, needs_restart: true }];
   const enableRes = await useHostCdpStore.getState().enableDebug('ide');
   assert.equal(enableRes.ok, true);
   assert.equal(enabledHost, 'ide');
   assert.equal(useHostCdpStore.getState().restartNoticeHosts.ide, true);
 
   useHostCdpStore.getState().setStatuses([{ ...sampleStatuses[1], debug_enabled: true, state: 'ready' }]);
+  assert.equal(useHostCdpStore.getState().restartNoticeHosts.ide, undefined);
+
+  // 未运行宿主开启调试端口时不误弹重启提示
+  StudioApi.getHostCDPStatus = async () => [{ ...sampleStatuses[1], is_running: false, argv_configured: true, state: 'not_running' }];
+  const enableStoppedRes = await useHostCdpStore.getState().enableDebug('ide');
+  assert.equal(enableStoppedRes.ok, true);
   assert.equal(useHostCdpStore.getState().restartNoticeHosts.ide, undefined);
 
   let injected = '';

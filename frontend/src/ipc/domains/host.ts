@@ -64,12 +64,7 @@ export const hostApi = {
 
   /** 获取通过 Studio 启动宿主时自动注入的命令行参数与环境变量预览。 */
   getHostLaunchPreview: async (hostType: string): Promise<HostLaunchPreview | null> => {
-    try {
-      return (await StudioService.getHostLaunchPreview(hostType)) ?? null;
-    } catch (err) {
-      console.warn('[IPC] getHostLaunchPreview fallback:', err);
-      return null;
-    }
+    return (await StudioService.getHostLaunchPreview(hostType)) ?? null;
   },
 
   /** 一键真实检测宿主启动路径、回环放行、透传代理与 Google 认证链路。 */

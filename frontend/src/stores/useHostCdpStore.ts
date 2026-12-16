@@ -17,7 +17,7 @@ import { formatErrorMessage } from '../utils/errorMessage';
 export type HostCdpActionKind = 'enable_debug' | 'inject' | 'stop';
 
 const INJECT_EFFECTIVE_POLL_INTERVAL_MS = 350;
-const INJECT_EFFECTIVE_MAX_ATTEMPTS = 12;
+const INJECT_EFFECTIVE_TIMEOUT_MS = 4200;
 
 let statusUpdateWaiters: Array<() => void> = [];
 
@@ -47,6 +47,7 @@ function waitForNextStatusOrDelay(ms: number): Promise<void> {
 
 export interface HostCdpActionResult {
   ok: boolean;
+  effective?: boolean;
   error?: string;
 }
 
@@ -99,17 +100,20 @@ function isHostInjectPendingEffective(
 async function waitForInjectEffective(
   get: HostCdpStoreAccess[1],
   target: string,
-): Promise<void> {
-  for (let attempt = 0; attempt < INJECT_EFFECTIVE_MAX_ATTEMPTS; attempt += 1) {
+): Promise<boolean> {
+  const deadline = Date.now() + INJECT_EFFECTIVE_TIMEOUT_MS;
+  while (Date.now() < deadline) {
     if (!isHostInjectPendingEffective(get().statuses, target)) {
-      return;
+      return true;
     }
-    await waitForNextStatusOrDelay(INJECT_EFFECTIVE_POLL_INTERVAL_MS);
+    const remaining = Math.max(1, Math.min(INJECT_EFFECTIVE_POLL_INTERVAL_MS, deadline - Date.now()));
+    await waitForNextStatusOrDelay(remaining);
     if (!isHostInjectPendingEffective(get().statuses, target)) {
-      return;
+      return true;
     }
     await get().fetchStatus(true);
   }
+  return !isHostInjectPendingEffective(get().statuses, target);
 }
 
 async function runHostComposerAction(
@@ -119,16 +123,20 @@ async function runHostComposerAction(
   kind: HostCdpActionKind,
   run: (target: string) => Promise<void>,
 ): Promise<HostCdpActionResult> {
+  if (get().pendingActionHost !== null) {
+    return { ok: false, error: 'Another host action is already in progress' };
+  }
   const target = hostType === 'all' ? 'all' : normalizeCdpHostKey(hostType) ?? hostType;
   set({ pendingActionHost: target, pendingActionKind: kind, lastError: null });
   try {
     await run(target);
     await get().fetchStatus(true);
+    let effective = true;
     if (kind === 'inject') {
-      await waitForInjectEffective(get, target);
+      effective = await waitForInjectEffective(get, target);
     }
     set({ pendingActionHost: null, pendingActionKind: null });
-    return { ok: true };
+    return { ok: true, effective };
   } catch (err) {
     const message = formatErrorMessage(err, 'Unknown error');
     await get().fetchStatus(true);
@@ -146,7 +154,7 @@ function pruneResolvedRestartNotices(
   for (const item of statuses) {
     const key = normalizeCdpHostKey(item?.host_type);
     if (!key) continue;
-    if (next[key] && (item.debug_enabled || item.is_injected)) {
+    if (next[key] && (item.debug_enabled || item.is_injected || !item.is_running || item.argv_configured === false)) {
       delete next[key];
       changed = true;
     }
@@ -197,18 +205,25 @@ const createStatusActions = (
   },
 
   enableDebug: async (hostType) => {
+    if (get().pendingActionHost !== null) {
+      return { ok: false, error: 'Another host action is already in progress' };
+    }
     const hostKey = normalizeCdpHostKey(hostType) ?? hostType;
     set({ pendingActionHost: hostKey, pendingActionKind: 'enable_debug', lastError: null });
     try {
       await StudioApi.enableHostCDPDebug(hostKey);
-      set((state) => ({
-        restartNoticeHosts: {
-          ...state.restartNoticeHosts,
-          [hostKey]: true,
-        },
-      }));
       await get().fetchStatus(true);
-      set({ pendingActionHost: null, pendingActionKind: null });
+      const matched = get().statuses.find(
+        (item) => (normalizeCdpHostKey(item.host_type) ?? item.host_type) === hostKey,
+      );
+      const needsRestartNotice = !matched || (matched.is_running && !matched.debug_enabled && !matched.is_injected);
+      set((state) => ({
+        pendingActionHost: null,
+        pendingActionKind: null,
+        restartNoticeHosts: needsRestartNotice
+          ? { ...state.restartNoticeHosts, [hostKey]: true }
+          : state.restartNoticeHosts,
+      }));
       return { ok: true };
     } catch (err) {
       const message = formatErrorMessage(err, 'Unknown error');
@@ -351,9 +366,16 @@ export function bindHostCdpEvents(): () => void {
     const hud = config?.composer_hud;
     if (hud && hud !== previous.config?.composer_hud) useHostCdpStore.getState().applyComposerConfig(hud);
   });
+  const unbindCatalog = StudioEvents.onModelCatalogUpdated(() => {
+    const store = useHostCdpStore.getState();
+    if (store.optimizeModelOptions !== null) {
+      void store.fetchOptimizeModelOptions();
+    }
+  });
   return () => {
     unbindStatus();
     unbindHost();
     unbindConfig();
+    unbindCatalog();
   };
 }
