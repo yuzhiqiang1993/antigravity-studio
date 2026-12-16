@@ -355,7 +355,7 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   assert.equal(doneKV.get('耗时'), '21.50s');
   assert.equal(doneKV.get('速率'), '300 t/s');
   assert.equal(doneKV.get('用量'), '328K');
-  assert.equal(doneKV.get('费用'), '$0.082');
+  assert.equal(doneKV.get('费用'), '$0.08');
 
   assert.equal(hud.querySelector('.agy-studio-hud-ctx-pct')?.textContent, '已用 68%');
   assert.equal(hud.querySelector('.agy-studio-hud-ctx-ratio')?.textContent, '136K / 200K');
@@ -393,7 +393,7 @@ test('composer_hud renders v2 seamless dock layout, merged context ratio, and pe
   assert.equal(foldPop.classList.contains('is-open'), true, '移出再悬停满延迟后应展示概览浮层');
   assert.match(foldPop.textContent, /136K \/ 2\.5K/);
   assert.match(foldPop.textContent, /66%·90K/);
-  assert.match(foldPop.textContent, /328K · \$0\.082/);
+  assert.match(foldPop.textContent, /328K · \$0\.08/);
 
   // Re-expand via fold button -> 立即关闭概览浮层且不再闪烁
   foldBtn.click();
