@@ -60,35 +60,39 @@ func applyHUDSubagentDiskEntries(parsed []session.SubagentDiskEntry, ensureState
 	}
 }
 
-func scanHUDSubagentDiskMetadata(s *Deps, convID string, ensureState func(string) *hudSubagentWorkState) {
+func scanHUDSubagentDiskMetadata(s *Deps, convID string, nowMs int64, ensureState func(string) *hudSubagentWorkState) {
 	rootDirs := SessionRootDirs(s.sessionRoots())
+	quickStamp := session.ComputeSubagentDiskQuickStamp(rootDirs, convID)
+	if cached, ok := s.HUD.loadSubagentDiskCacheFresh(convID, quickStamp, nowMs); ok {
+		applyHUDSubagentDiskEntries(cached, ensureState)
+		return
+	}
 	stamp := session.ComputeSubagentDiskStamp(rootDirs, convID, hudSubagentMaxDiskScan)
-	if cached, ok := s.HUD.loadSubagentDiskCache(convID, stamp); ok {
+	if cached, ok := s.HUD.loadSubagentDiskCache(convID, stamp, quickStamp, nowMs); ok {
 		applyHUDSubagentDiskEntries(cached, ensureState)
 		return
 	}
 	parsed := session.ScanSubagentDiskEntries(rootDirs, convID, hudSubagentMaxDiskScan, 32)
-	s.HUD.storeSubagentDiskCache(convID, stamp, parsed)
+	s.HUD.storeSubagentDiskCache(convID, stamp, quickStamp, nowMs, parsed)
 	applyHUDSubagentDiskEntries(parsed, ensureState)
 }
 
 func mergeHUDSubagentSummaryStates(
-	s *Deps,
 	convID string,
+	summarySnap *session.SummaryStatesSnapshot,
 	ensureState func(string) *hudSubagentWorkState,
 	states map[string]*hudSubagentWorkState,
 ) {
-	summaryStates := session.LoadMergedSummarySubagentStates(SessionRootDirs(s.sessionRoots()))
-	if len(summaryStates) == 0 {
+	if summarySnap == nil || summarySnap.Len() == 0 {
 		return
 	}
 	seedIDs := make([]string, 0, len(states))
 	for cid := range states {
 		seedIDs = append(seedIDs, cid)
 	}
-	descendants := session.CollectSummarySubagentDescendants(convID, seedIDs, summaryStates, 8)
+	descendants := summarySnap.Descendants(convID, seedIDs, 8)
 	for cid := range descendants {
-		sumRow, ok := summaryStates[cid]
+		sumRow, ok := summarySnap.Lookup(cid)
 		if !ok {
 			continue
 		}
@@ -122,7 +126,7 @@ func mergeHUDSubagentActivityLogs(
 	if s == nil || s.ActivityStore == nil {
 		return
 	}
-	actVer := s.ActivityStore.Version()
+	actVer := s.ActivityStore.SessionVersion(convID)
 	rows, err := s.HUD.loadOrRunSubagentActivityQuery(ctx, convID, actVer, func() ([]store.SubagentActivityRow, error) {
 		return s.ActivityStore.ListSubagentActivities(ctx, convID, "")
 	})
@@ -215,6 +219,7 @@ func mergeHUDSubagentInFlight(
 	convID string,
 	nowMs int64,
 	lang string,
+	sessions []model.ActiveSessionNodeState,
 	ensureState func(string) *hudSubagentWorkState,
 ) int64 {
 	if s == nil || s.ProxyServer == nil {
@@ -224,7 +229,6 @@ func mergeHUDSubagentInFlight(
 	if reg == nil {
 		return 0
 	}
-	sessions := reg.GetActiveSessions()
 	var totalInFlightTokens int64
 	for i := range sessions {
 		sess := &sessions[i]

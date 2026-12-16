@@ -62,6 +62,7 @@ func (s *ActivityStore) PruneLogs(ctx context.Context, retentionDays int) (int64
 	commitErr := tx.Commit()
 	if deletedCount > 0 {
 		s.activityVersion.Add(1)
+		s.bumpSessionVersionEpoch()
 	}
 	if commitErr != nil {
 		return 0, fmt.Errorf("failed to commit pruning: %w", commitErr)
@@ -95,6 +96,7 @@ func (s *ActivityStore) ClearLogs() error {
 	wdb := s.writerHandle()
 	_, err := wdb.Exec(`DELETE FROM activity_logs; DELETE FROM activity_payloads;`)
 	s.activityVersion.Add(1)
+	s.bumpSessionVersionEpoch()
 	if err != nil {
 		return err
 	}

@@ -56,3 +56,71 @@ func TestClearLogsReclaimsDatabaseSize(t *testing.T) {
 		t.Fatalf("database size after clear = %d, before = %d: disk space was not reclaimed", after, before)
 	}
 }
+
+func TestActivityStoreSessionVersionIsolation(t *testing.T) {
+	paths := NewAppDataPaths(t.TempDir())
+	s, err := NewActivityStore(paths)
+	if err != nil {
+		t.Fatalf("new activity store: %v", err)
+	}
+	defer s.Close()
+
+	waitVersion := func(want uint64) {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for s.Version() < want {
+			if time.Now().After(deadline) {
+				t.Fatalf("timed out waiting for global version >= %d (got %d)", want, s.Version())
+			}
+			time.Sleep(15 * time.Millisecond)
+		}
+	}
+
+	convA := "conv-a"
+	convB := "conv-b"
+	childOfA := "child-of-a"
+	parentMeta := `{"parent_session_id":"conv-a"}`
+
+	baseA := s.SessionVersion(convA)
+	baseB := s.SessionVersion(convB)
+
+	s.Enqueue(&model.ActivityLog{
+		ID:        "log-b-1",
+		Timestamp: time.Now().UnixMilli(),
+		Method:    "POST",
+		Path:      "/v1/chat",
+		SessionID: &convB,
+	}, nil)
+	waitVersion(1)
+
+	if s.SessionVersion(convB) == baseB {
+		t.Fatalf("expected convB session version to advance")
+	}
+	if s.SessionVersion(convA) != baseA {
+		t.Fatalf("unrelated write to convB must not invalidate convA session version")
+	}
+
+	// 子代理写入（带 parent_session_id）必须同时递增父会话版本
+	s.Enqueue(&model.ActivityLog{
+		ID:                "log-sub-a-1",
+		Timestamp:         time.Now().UnixMilli(),
+		Method:            "POST",
+		Path:              "/v1/chat",
+		SessionID:         &childOfA,
+		ExtraMetadataJSON: &parentMeta,
+	}, nil)
+	waitVersion(2)
+
+	afterSubA := s.SessionVersion(convA)
+	if afterSubA == baseA {
+		t.Fatalf("expected subagent write with parent_session_id to bump convA session version")
+	}
+
+	// 清空日志必须递增全局 epoch，令所有会话版本失效
+	if err := s.ClearLogs(); err != nil {
+		t.Fatalf("clear logs: %v", err)
+	}
+	if s.SessionVersion(convA) == afterSubA {
+		t.Fatalf("expected ClearLogs to bump session version epoch for convA")
+	}
+}

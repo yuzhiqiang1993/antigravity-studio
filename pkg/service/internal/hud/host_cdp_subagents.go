@@ -226,6 +226,7 @@ func collectHUDSubagentsSummary(
 	convID string,
 	nowMs int64,
 	lang string,
+	activeSessions []model.ActiveSessionNodeState,
 ) (*model.ComposerHUDSubagentSummary, int64) {
 	if s == nil || convID == "" {
 		return nil, 0
@@ -250,21 +251,22 @@ func collectHUDSubagentsSummary(
 		return st
 	}
 
-	// 1. 磁盘 Swarm 成员、常规 Subagent 描述文件与宿主摘要库运行态
-	scanHUDSubagentDiskMetadata(s, convID, ensureState)
-	mergeHUDSubagentSummaryStates(s, convID, ensureState, states)
+	// 1. 磁盘 Swarm 成员、常规 Subagent 描述文件与宿主摘要库只读快照（一次读取同时供血缘合并与后台任务复用）
+	summarySnap := loadSummaryStatesForBackgroundTasks(s)
+	scanHUDSubagentDiskMetadata(s, convID, nowMs, ensureState)
+	mergeHUDSubagentSummaryStates(convID, summarySnap, ensureState, states)
 
 	// 2. 网关 SQLite activity_logs 活跃子代理上下文、最新模型与实时单次消耗
 	mergeHUDSubagentActivityLogs(s, ctx, convID, ensureState)
 
-	// 3. 实时网关 InFlightRegistry 叠加（精确捕获当前 LLM 流式阶段与工具调用动作）
-	inFlightTokensSum := mergeHUDSubagentInFlight(s, convID, nowMs, lang, ensureState)
+	// 3. 实时网关 InFlightRegistry 叠加（复用 BuildMetrics 单次快照，避免二次触发本地步骤全量采集）
+	inFlightTokensSum := mergeHUDSubagentInFlight(s, convID, nowMs, lang, activeSessions, ensureState)
 
 	if len(states) == 0 {
 		return nil, 0
 	}
 
-	activeList := activeHUDSubagents(s, states, nowMs, lang)
+	activeList := activeHUDSubagents(s, states, summarySnap, nowMs, lang)
 	if len(activeList) == 0 {
 		return nil, 0
 	}
@@ -283,7 +285,13 @@ func isHUDSubagentSummaryFresh(s *Deps, st *hudSubagentWorkState, nowMs int64) b
 	return nowMs-freshMs <= MaxLiveStepAgeMs && freshMs <= nowMs+60_000
 }
 
-func activeHUDSubagents(s *Deps, states map[string]*hudSubagentWorkState, nowMs int64, lang string) []*hudSubagentWorkState {
+func activeHUDSubagents(
+	s *Deps,
+	states map[string]*hudSubagentWorkState,
+	summarySnap *session.SummaryStatesSnapshot,
+	nowMs int64,
+	lang string,
+) []*hudSubagentWorkState {
 	hasLiveRegistry := s.ProxyServer != nil && s.ProxyServer.GetInFlightRegistry() != nil
 	activeList := make([]*hudSubagentWorkState, 0, len(states))
 	for _, st := range states {
@@ -305,7 +313,7 @@ func activeHUDSubagents(s *Deps, states map[string]*hudSubagentWorkState, nowMs 
 						st.item.DurationMs = &d
 					}
 				}
-			} else if bg, ok := FindValidBackgroundTasksSummary(s, st.item.ID, nowMs); ok && bg.Count > 0 {
+			} else if bg, ok := findValidBackgroundTasksSummaryWithSnap(s, st.item.ID, nowMs, summarySnap); ok && bg.Count > 0 {
 				st.hasInFlightActive = true
 				st.item.ActionKind = "background_task"
 				st.item.ActionLabel = model.FormatBackgroundTaskLabelForLang(bg.Count, lang)

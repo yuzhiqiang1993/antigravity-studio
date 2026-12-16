@@ -41,7 +41,7 @@ type ParentSessionResolver struct {
 
 const (
 	maxCacheSizeDefault = 5000
-	negativeCacheTTLMs  = 10000 // 10秒负缓存
+	negativeCacheTTLMs  = 60000 // 60秒负缓存，避免已知主会话高频重扫全部 brain 目录
 	parentAgentMarker   = "Message from Parent Agent"
 )
 

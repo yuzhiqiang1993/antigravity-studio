@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -27,6 +28,7 @@ type logItem struct {
 const (
 	maxRetainedActivityPayloads = 1500
 	payloadBackpressureQueueCap = 256
+	maxTrackedSessionVersions   = 2048
 )
 
 type ActivityStore struct {
@@ -41,6 +43,9 @@ type ActivityStore struct {
 	closed          bool
 	recordHandler   func(*model.ActivityLog)
 	activityVersion atomic.Uint64
+	sessionVerMu    sync.RWMutex
+	sessionVerEpoch uint64
+	sessionVersions map[string]uint64
 }
 
 // SetRecordListener 注入落库回调；注销返回时，已取得的回调也已完成。
@@ -372,6 +377,7 @@ func (s *ActivityStore) insertBatch(items []logItem) error {
 	}
 	if persistedCount > 0 {
 		s.activityVersion.Add(1)
+		s.bumpSessionVersions(items)
 	}
 	s.notifyRecorded(recorded)
 	return nil
@@ -408,6 +414,7 @@ func (s *ActivityStore) applyExtraMetadataPatch(logID string, patch map[string]a
 	}
 	updated.ExtraMetadataJSON = &encoded
 	s.activityVersion.Add(1)
+	s.bumpSessionVersions([]logItem{{log: &updated}})
 
 	s.mu.RLock()
 	handler := s.recordHandler
@@ -425,6 +432,70 @@ func (s *ActivityStore) Version() uint64 {
 		return 0
 	}
 	return s.activityVersion.Load()
+}
+
+// SessionVersion 返回指定会话（含其子代理日志）的局部写入版本号。
+// 无关会话写入不会使该值变化，避免多会话并发时 HUD L1 与子代理查询缓存互相误失效。
+func (s *ActivityStore) SessionVersion(convID string) uint64 {
+	if s == nil {
+		return 0
+	}
+	key := strings.ToLower(strings.TrimSpace(convID))
+	if key == "" {
+		return s.Version()
+	}
+	s.sessionVerMu.RLock()
+	epoch := s.sessionVerEpoch
+	ver := s.sessionVersions[key]
+	s.sessionVerMu.RUnlock()
+	return (epoch << 32) | (ver & 0xffffffff)
+}
+
+func (s *ActivityStore) bumpSessionVersionEpoch() {
+	s.sessionVerMu.Lock()
+	s.sessionVerEpoch++
+	clear(s.sessionVersions)
+	s.sessionVerMu.Unlock()
+}
+
+func (s *ActivityStore) bumpSessionVersions(items []logItem) {
+	s.sessionVerMu.Lock()
+	defer s.sessionVerMu.Unlock()
+	if s.sessionVersions == nil {
+		s.sessionVersions = make(map[string]uint64, 32)
+	}
+	bumpKey := func(raw string) {
+		key := strings.ToLower(strings.TrimSpace(raw))
+		if key == "" {
+			return
+		}
+		if _, exists := s.sessionVersions[key]; !exists && len(s.sessionVersions) >= maxTrackedSessionVersions {
+			s.sessionVerEpoch++
+			clear(s.sessionVersions)
+		}
+		s.sessionVersions[key]++
+	}
+	for _, item := range items {
+		if item.log == nil || item.transient {
+			continue
+		}
+		if item.log.SessionID != nil && *item.log.SessionID != "" {
+			sid := strings.TrimSpace(*item.log.SessionID)
+			bumpKey(sid)
+			if parent, child, found := strings.Cut(sid, "::"); found {
+				bumpKey(parent)
+				bumpKey(child)
+			}
+		}
+		if item.log.ExtraMetadataJSON != nil && strings.Contains(*item.log.ExtraMetadataJSON, "parent_session_id") {
+			var meta struct {
+				ParentSessionID string `json:"parent_session_id"`
+			}
+			if json.Unmarshal([]byte(*item.log.ExtraMetadataJSON), &meta) == nil && meta.ParentSessionID != "" {
+				bumpKey(meta.ParentSessionID)
+			}
+		}
+	}
 }
 
 // Close 优雅退出：先关闭队列通知 Worker Drain 所有积压日志，等待落盘完成后关闭数据库

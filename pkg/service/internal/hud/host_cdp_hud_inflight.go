@@ -8,15 +8,28 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
 )
 
-func findActiveInFlightSession(proxyServer *proxy.Server, convID string) *model.ActiveSessionNodeState {
-	if proxyServer == nil || convID == "" {
+func snapshotActiveInFlightSessions(proxyServer *proxy.Server) []model.ActiveSessionNodeState {
+	if proxyServer == nil {
 		return nil
 	}
 	reg := proxyServer.GetInFlightRegistry()
 	if reg == nil {
 		return nil
 	}
-	sessions := reg.GetActiveSessions()
+	return reg.GetActiveSessions()
+}
+
+func findActiveInFlightSession(proxyServer *proxy.Server, convID string) *model.ActiveSessionNodeState {
+	if proxyServer == nil || convID == "" {
+		return nil
+	}
+	return findActiveInFlightSessionFrom(snapshotActiveInFlightSessions(proxyServer), convID)
+}
+
+func findActiveInFlightSessionFrom(sessions []model.ActiveSessionNodeState, convID string) *model.ActiveSessionNodeState {
+	if convID == "" || len(sessions) == 0 {
+		return nil
+	}
 	var retiringMatch *model.ActiveSessionNodeState
 	for i := range sessions {
 		sess := &sessions[i]
