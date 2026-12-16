@@ -553,7 +553,7 @@ export const ZH_ACCOUNTS = {
   accountsNoteRestoredNotice: "已恢复 $email 的备注",
   accountsBeltEmptyNotePlaceholder: "添加备注...",
   accountsBeltEditNoteTooltip: "点击添加或编辑备注",
-  accountsProxyEgressTooltipSuffix: " · 出口 $region",
+  accountsProxyEgressTooltipSuffix: " · Google 条款地区 $region",
   accountsProxyEgressRestrictedHint: " · 未列入 Antigravity 官方支持地区",
   accountsEgressAvailabilityListed: " · 在 Antigravity 官方支持名单内",
   accountsEgressAvailabilityUnknown: " · 官方名单暂无法确认该地区",

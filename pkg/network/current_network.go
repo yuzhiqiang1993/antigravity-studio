@@ -7,15 +7,18 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/netip"
 	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"golang.org/x/text/language"
 )
 
 const (
+	CloudflareTraceURL            = "https://www.cloudflare.com/cdn-cgi/trace"
 	currentNetworkProbeTimeout    = 6 * time.Second
 	maxAnonymousCloudCodeBodySize = 32 << 10
 )
@@ -24,12 +27,13 @@ var googleAnonymousNotFoundTitle = regexp.MustCompile(`(?is)<title>\s*(?:error\s
 
 // CurrentNetworkOptions 控制当前全局出站与 Antigravity 可用性的匿名快速探测。
 type CurrentNetworkOptions struct {
-	Client         *http.Client
-	OutboundConfig model.OutboundProxyConfig
-	GatewayPort    int
-	Regions        *AntigravityRegionCache
-	AntigravityURL string
-	EgressURL      string
+	Client          *http.Client
+	OutboundConfig  model.OutboundProxyConfig
+	GatewayPort     int
+	Regions         *AntigravityRegionCache
+	AntigravityURL  string
+	EgressURL       string
+	PublicRegionURL string // 留空时不发起公网 IP 地区探测。
 }
 
 // ValidAnonymousCloudCodeResponse 校验未鉴权访问 Google CloudCode 端点时的合法响应形态。
@@ -134,6 +138,9 @@ func ProbeCurrentNetwork(ctx context.Context, opts CurrentNetworkOptions) model.
 		defer wg.Done()
 		gw = probeGateway(ctx, opts.GatewayPort)
 	}()
+	if opts.PublicRegionURL != "" {
+		wg.Go(func() { out.PublicRegionCode = probePublicRegion(ctx, &anonClient, opts.PublicRegionURL) })
+	}
 	if opts.Regions != nil {
 		wg.Add(1)
 		go func() {
@@ -154,9 +161,48 @@ func ProbeCurrentNetwork(ctx context.Context, opts CurrentNetworkOptions) model.
 	if egress != nil && egress.Error == "" {
 		out.RegionStatus = MatchAntigravityRegion(egress.RegionCode, egress.CountryName, regions.Countries)
 	}
-	out.Status = concludeCurrentNetworkStatus(out.GatewayOK, out.AntigravityStatus, out.RegionStatus)
+	out.Status = concludeCurrentNetworkStatus(out)
 	out.CheckedAt = time.Now().UnixMilli()
 	return out
+}
+
+// 只接受带公网地址的 Cloudflare Trace 结果。地址仅用于校验，不进入日志或 IPC。
+func probePublicRegion(ctx context.Context, client *http.Client, target string) string {
+	ctx, cancel := context.WithTimeout(ctx, currentNetworkProbeTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return ""
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return ""
+	}
+	const maxBytes = 4096
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
+	if err != nil || len(body) > maxBytes {
+		return ""
+	}
+	var ip netip.Addr
+	var code string
+	for line := range strings.SplitSeq(string(body), "\n") {
+		key, value, _ := strings.Cut(strings.TrimSpace(line), "=")
+		switch key {
+		case "ip":
+			ip, _ = netip.ParseAddr(value)
+		case "loc":
+			code = value
+		}
+	}
+	region, err := language.ParseRegion(code)
+	if !ip.IsGlobalUnicast() || ip.IsPrivate() || len(code) != 2 || err != nil || !region.IsCountry() {
+		return ""
+	}
+	return region.String()
 }
 
 func probeAntigravityEndpoint(ctx context.Context, client *http.Client, targetURL string) (string, int64, string) {
@@ -212,17 +258,20 @@ func isTLSCertificateError(err error) bool {
 	return strings.Contains(lower, "x509:") || strings.Contains(lower, "certificate")
 }
 
-func concludeCurrentNetworkStatus(gatewayOK bool, agStatus, regionStatus string) string {
-	if !gatewayOK {
+func concludeCurrentNetworkStatus(out model.CurrentNetworkStatus) string {
+	if !out.GatewayOK {
 		return model.CurrentNetworkUnavailable
 	}
-	switch agStatus {
+	switch out.AntigravityStatus {
 	case model.AntigravityBlocked, model.AntigravityCertificate, model.AntigravityUnreachable:
 		return model.CurrentNetworkUnavailable
 	case model.AntigravityRateLimited:
 		return model.CurrentNetworkDegraded
 	}
-	switch regionStatus {
+	if out.PublicRegionCode != "" && out.Egress != nil && out.Egress.RegionCode != "" && out.Egress.RegionCode != out.PublicRegionCode {
+		return model.CurrentNetworkRegionMismatch
+	}
+	switch out.RegionStatus {
 	case model.RegionStatusUnlisted:
 		return model.CurrentNetworkRestricted
 	case model.RegionStatusListed:

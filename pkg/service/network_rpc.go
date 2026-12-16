@@ -318,9 +318,10 @@ func (s *StudioService) ProbeCurrentNetwork() model.CurrentNetworkStatus {
 	}
 
 	return network.ProbeCurrentNetwork(ctx, network.CurrentNetworkOptions{
-		Client:         client,
-		OutboundConfig: cfg,
-		GatewayPort:    s.gatewayPort(),
-		Regions:        &s.antigravityRegions,
+		Client:          client,
+		OutboundConfig:  cfg,
+		PublicRegionURL: network.CloudflareTraceURL,
+		GatewayPort:     s.gatewayPort(),
+		Regions:         &s.antigravityRegions,
 	})
 }

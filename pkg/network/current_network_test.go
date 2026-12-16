@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/x509"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -43,6 +45,50 @@ func newTestRegionCache(countries ...string) *AntigravityRegionCache {
 			Countries: countries,
 			CheckedAt: time.Now().UnixMilli(),
 		},
+	}
+}
+
+func TestCurrentNetworkSeparatesIPAndGoogleTermsRegions(t *testing.T) {
+	gwPort := startHealthyLocalGateway(t)
+	for _, tc := range []struct {
+		name, trace          string
+		agStatus             int
+		wantCode, wantStatus string
+	}{
+		{"different regions", "ip=203.0.113.8\nloc=US\n", 401, "US", model.CurrentNetworkRegionMismatch},
+		{"matching regions", "ip=2001:db8::8\nloc=CN\n", 401, "CN", model.CurrentNetworkRestricted},
+		{"unknown public region", "ip=203.0.113.8\nloc=XX\n", 401, "", model.CurrentNetworkRestricted},
+		{"portal response", "<html>loc=US</html>", 401, "", model.CurrentNetworkRestricted},
+		{"rate limit takes precedence", "ip=203.0.113.8\nloc=US\n", 429, "US", model.CurrentNetworkDegraded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &http.Client{Transport: networkTestTransport(func(r *http.Request) (*http.Response, error) {
+				if r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
+					t.Error("anonymous probe sent credentials")
+				}
+				code, body := http.StatusOK, ""
+				switch r.URL.String() {
+				case CloudflareTraceURL:
+					body = tc.trace
+				case GoogleTermsRegionURL:
+					body = "Country version: China"
+				case DefaultCloudCodeBaseURL + "/":
+					code, body = tc.agStatus, `{"error":{"code":401}}`
+				default:
+					t.Errorf("unexpected URL %v", r.URL)
+				}
+				return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})}
+			res := ProbeCurrentNetwork(t.Context(), CurrentNetworkOptions{
+				Client: client, GatewayPort: gwPort, Regions: newTestRegionCache("United States"),
+				OutboundConfig: model.OutboundProxyConfig{Mode: model.OutboundProxyModeDirect},
+				AntigravityURL: DefaultCloudCodeBaseURL + "/", PublicRegionURL: CloudflareTraceURL,
+			})
+			if res.PublicRegionCode != tc.wantCode || res.Status != tc.wantStatus || res.Egress == nil ||
+				res.Egress.RegionCode != "CN" || res.RegionStatus != model.RegionStatusUnlisted {
+				t.Fatalf("unexpected probe result: %+v", res)
+			}
+		})
 	}
 }
 
@@ -186,7 +232,8 @@ func TestProbeCurrentNetwork(t *testing.T) {
 				Mode:             model.OutboundProxyModeManual,
 				FallbackToDirect: false,
 			},
-			GatewayPort: gwPort,
+			GatewayPort:     gwPort,
+			PublicRegionURL: CloudflareTraceURL,
 		})
 		if touched {
 			t.Fatal("blocked strict proxy must not send outbound probe requests")

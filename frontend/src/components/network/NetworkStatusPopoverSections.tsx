@@ -66,6 +66,8 @@ export function resolveOverallVisual(status: CurrentNetworkStatus | null, s: I18
   switch (status.status) {
     case 'available':
       return { tone: 'success', label: s.sidebarNetworkStatusAvailable };
+    case 'region_mismatch':
+      return { tone: 'warning', label: s.sidebarNetworkRegionMismatch };
     case 'restricted':
       return { tone: 'warning', label: s.sidebarNetworkStatusRestricted };
     case 'degraded':
@@ -99,7 +101,8 @@ function formatProxyModeLabel(mode: string | undefined, s: I18nDictionary): stri
 }
 
 function formatOutboundText(endpoint: string | undefined, s: I18nDictionary): string {
-  if (!endpoint || endpoint === 'direct') return s.upstreamHealthEndpointDirect;
+  if (!endpoint) return s.sidebarNetworkStatusUnknown;
+  if (endpoint === 'direct') return s.upstreamHealthEndpointDirect;
   if (endpoint === 'blocked') return s.upstreamHealthEndpointBlocked;
   return endpoint;
 }
@@ -155,9 +158,10 @@ export function NetworkMetricsCard({
   const isEn = language === 'en-US';
   const service = resolveServicePresentation(current, s);
   const region = resolveRegionPresentation(current, isEn, s);
+  const publicRegion = formatEgressCountryDisplay({ region_code: current?.public_region_code }, isEn);
   const checkedClock = current?.checked_at ? formatClock(current.checked_at) : '';
   const outboundText = formatOutboundText(current?.outbound_endpoint, s);
-  const proxyModeText = formatProxyModeLabel(current?.proxy_mode, s);
+  const proxyModeText = current?.proxy_mode && formatProxyModeLabel(current.proxy_mode, s);
   const gatewayTone: NetworkVisualTone = !current ? 'neutral' : current.gateway_ok ? 'success' : 'error';
 
   return (
@@ -185,6 +189,17 @@ export function NetworkMetricsCard({
           icon={<Globe size={12} />}
           label={s.sidebarNetworkFieldEgress}
           value={
+            <span className="truncate text-[11.5px] font-semibold text-[var(--studio-text-primary)]" title={publicRegion}>
+              {publicRegion || s.sidebarNetworkEgressUnknown}
+            </span>
+          }
+        />
+
+        <MetricRow
+          icon={<Globe size={12} />}
+          label={s.sidebarNetworkFieldTerms}
+          detail={current?.status === 'region_mismatch' ? s.sidebarNetworkRegionMismatchHint : undefined}
+          value={
             <span className="flex min-w-0 items-center gap-1.5">
               <span className="truncate text-[11.5px] font-semibold text-[var(--studio-text-primary)]">
                 {region.display}
@@ -209,9 +224,11 @@ export function NetworkMetricsCard({
               <span className="truncate font-mono text-[11px] text-[var(--studio-text-primary)]" title={outboundText}>
                 {outboundText}
               </span>
-              <span className="shrink-0 rounded-md bg-[var(--md-sys-color-surface-container)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--studio-text-secondary)]">
-                {proxyModeText}
-              </span>
+              {proxyModeText && (
+                <span className="shrink-0 rounded-md bg-[var(--md-sys-color-surface-container)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--studio-text-secondary)]">
+                  {proxyModeText}
+                </span>
+              )}
             </span>
           }
         />
