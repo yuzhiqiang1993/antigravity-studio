@@ -37,7 +37,7 @@ export const UsageDashboardSkeleton: React.FC = () => (
       <div className="lg:col-span-5 rounded-2xl border border-[var(--md-sys-color-outline-variant)]/70 bg-[color-mix(in_srgb,var(--md-sys-color-primary)_14%,var(--md-sys-color-surface-container))] p-5 space-y-4">
         <div className="flex items-center justify-between">
           <Bone width={84} height={12} />
-          <Bone width={92} height={18} radius={9} />
+          <Bone width={62} height={24} radius={12} />
         </div>
         <div className="space-y-2">
           <Bone width={140} height={30} radius={8} />
