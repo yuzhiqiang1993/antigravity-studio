@@ -65,6 +65,7 @@ export function useUsageWorkbenchState(query: ReturnType<typeof useUsageQuery>) 
   const setSelectedModels = useUsageStore((st) => st.setSelectedModels);
   const setSelectedSources = useUsageStore((st) => st.setSelectedSources);
   const displayCurrencyPref = useUsageStore((st) => st.displayCurrency);
+  const setDisplayCurrency = useUsageStore((st) => st.setDisplayCurrency);
   const trendMetric = useUsageStore((st) => st.trendMetric);
   const setTrendMetric = useUsageStore((st) => st.setTrendMetric);
   const modelSortBy = useUsageStore((st) => st.modelSortBy);
@@ -129,6 +130,7 @@ export function useUsageWorkbenchState(query: ReturnType<typeof useUsageQuery>) 
 
   return {
     currency,
+    setDisplayCurrency,
     trendMetric,
     setTrendMetric,
     modelSortBy,

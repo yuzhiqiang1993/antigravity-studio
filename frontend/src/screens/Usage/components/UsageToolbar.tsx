@@ -18,10 +18,6 @@ import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { useTranslation } from '../../../i18n';
 import { useUsageStore } from '../../../stores/useUsageStore';
 import { formatShortDate } from '../../../domain/usage/usageNumberFormatter';
-import {
-  resolveDisplayCurrency,
-  type UsageCurrency,
-} from '../../../domain/usage/usageWorkbench';
 import { dragRegionStyle, noDragStyle } from '../../../utils/windowControls';
 
 // 来源客户端选项（不含 'all'，全部态由 UsageMultiFilterMenu 头部统一承载）
@@ -320,53 +316,6 @@ interface UsageToolbarProps {
   onForceRefresh?: () => void;
 }
 
-function UsageCurrencySwitch() {
-  const { s, language } = useTranslation();
-  const isEnglish = language === 'en-US';
-  const displayCurrency = useUsageStore((st) => st.displayCurrency);
-  const setDisplayCurrency = useUsageStore((st) => st.setDisplayCurrency);
-  const activeCurrency: UsageCurrency = resolveDisplayCurrency(displayCurrency, isEnglish);
-
-  return (
-    <StudioTooltip text={s.usageWbCurrencyToggleTooltip}>
-      <div
-        className="inline-flex items-center rounded-lg border p-0.5 app-region-no-drag"
-        data-app-region="no-drag"
-        style={{
-          ...noDragStyle,
-          backgroundColor: 'var(--md-sys-color-surface-variant)',
-          borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 75%, transparent)',
-        }}
-      >
-        {(['cny', 'usd'] as const).map((code) => {
-          const isSelected = activeCurrency === code;
-          return (
-            <button
-              key={code}
-              type="button"
-              onClick={() => setDisplayCurrency(code)}
-              aria-pressed={isSelected}
-              aria-label={code === 'cny' ? s.usageWbCurrencyCny : s.usageWbCurrencyUsd}
-              className="rounded-md px-2 py-0.5 text-[11px] font-mono font-bold transition-all cursor-pointer"
-              style={
-                isSelected
-                  ? {
-                      backgroundColor: 'var(--md-sys-color-surface-container-lowest)',
-                      color: 'var(--studio-text-accent)',
-                      boxShadow: '0 1px 2px rgba(15, 23, 42, 0.08)',
-                    }
-                  : { color: 'var(--studio-text-secondary)' }
-              }
-            >
-              {code === 'cny' ? '¥' : '$'}
-            </button>
-          );
-        })}
-      </div>
-    </StudioTooltip>
-  );
-}
-
 export function UsageToolbar({
   query,
   setShowDatePicker,
@@ -414,7 +363,7 @@ export function UsageToolbar({
 
   return (
     <div className="shrink-0 px-6 pb-1.5 space-y-2 z-20">
-      {/* A. 顶部主标题行（保留大面积原生窗口拖拽区 + 最右端轻量币种切换） */}
+      {/* A. 顶部主标题行（保留大面积原生窗口拖拽区） */}
       <div
         className="-mx-6 flex items-center justify-between px-6 pt-3.5 app-region-drag cursor-default"
         data-app-region="drag"
@@ -426,7 +375,6 @@ export function UsageToolbar({
         >
           {s.navUsage}
         </h1>
-        <UsageCurrencySwitch />
       </div>
 
       {/* B. 现代毛玻璃浮岛顶栏操作栏 (与 AccountsScreen、ModelsScreen 统一使用 StudioGlassSurface) */}

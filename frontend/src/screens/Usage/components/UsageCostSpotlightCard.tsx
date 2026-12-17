@@ -20,8 +20,68 @@ import { useTranslation } from '../../../i18n';
 interface UsageCostSpotlightCardProps {
   stats: UsageStats;
   currency: UsageCurrency;
+  onCurrencyChange: (currency: UsageCurrency) => void;
   isDark: boolean;
   onQuickConfigureUnpriced?: () => void;
+}
+
+function SpotlightCurrencySwitch({
+  currency,
+  isDark,
+  onChange,
+}: {
+  currency: UsageCurrency;
+  isDark: boolean;
+  onChange: (next: UsageCurrency) => void;
+}) {
+  const { s } = useTranslation();
+
+  return (
+    <StudioTooltip text={s.usageWbCurrencyToggleTooltip}>
+      <div
+        role="radiogroup"
+        aria-label={s.usageWbCurrencyToggleTooltip}
+        className="relative inline-grid grid-cols-2 items-center rounded-full p-[2px] border shrink-0"
+        style={{
+          backgroundColor: isDark ? 'rgba(2, 6, 23, 0.32)' : 'rgba(2, 6, 23, 0.22)',
+          borderColor: 'rgba(255, 255, 255, 0.16)',
+          boxShadow: 'inset 0 1px 2px rgba(2, 6, 23, 0.2)',
+          backdropFilter: 'blur(8px)',
+        }}
+      >
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute top-[2px] bottom-[2px] left-[2px] w-[calc(50%-2px)] rounded-full border transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+          style={{
+            transform: currency === 'usd' ? 'translateX(100%)' : 'translateX(0%)',
+            background:
+              'linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.18) 100%)',
+            borderColor: 'rgba(255, 255, 255, 0.28)',
+            boxShadow:
+              '0 1px 2px rgba(2, 6, 23, 0.18), inset 0 0.5px 0 rgba(255, 255, 255, 0.28)',
+          }}
+        />
+        {(['cny', 'usd'] as const).map((code) => {
+          const isSelected = currency === code;
+          return (
+            <button
+              key={code}
+              type="button"
+              role="radio"
+              aria-checked={isSelected}
+              aria-label={code === 'cny' ? s.usageWbCurrencyCny : s.usageWbCurrencyUsd}
+              onClick={() => onChange(code)}
+              className={`relative z-10 flex h-5 w-7 items-center justify-center rounded-full font-mono text-[11px] leading-none transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/65 ${
+                isSelected ? 'font-bold text-white' : 'font-semibold text-white/58 hover:text-white/90'
+              }`}
+            >
+              {code === 'cny' ? '¥' : '$'}
+            </button>
+          );
+        })}
+      </div>
+    </StudioTooltip>
+  );
 }
 
 function buildCostTooltip(
@@ -64,6 +124,7 @@ function SpotlightCostHero({
   cnyRate,
   pricingMatched,
   incomplete,
+  onSwitchCurrency,
 }: {
   costUsd: number;
   totalCalls: number;
@@ -71,6 +132,7 @@ function SpotlightCostHero({
   cnyRate: number;
   pricingMatched: boolean;
   incomplete: boolean;
+  onSwitchCurrency: (next: UsageCurrency) => void;
 }) {
   const { s } = useTranslation();
   if (!pricingMatched) {
@@ -98,11 +160,19 @@ function SpotlightCostHero({
         />
       </div>
       <div className="mt-1 flex items-center flex-wrap gap-x-2 gap-y-0.5 text-xs text-white/85 font-mono tabular-nums">
-        <StudioAnimatedCounter
-          value={secondaryAmount}
-          round={false}
-          format={(v) => `≈${formatCurrencyAmount(v, secondaryCurrency)}`}
-        />
+        <button
+          type="button"
+          onClick={() => onSwitchCurrency(secondaryCurrency)}
+          aria-label={secondaryCurrency === 'cny' ? s.usageWbCurrencyCny : s.usageWbCurrencyUsd}
+          title={s.usageWbCurrencyToggleTooltip}
+          className="rounded px-1 -mx-1 py-px transition-colors duration-150 hover:bg-white/14 hover:text-white active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/60"
+        >
+          <StudioAnimatedCounter
+            value={secondaryAmount}
+            round={false}
+            format={(v) => `≈${formatCurrencyAmount(v, secondaryCurrency)}`}
+          />
+        </button>
         {hasAvgCost && (
           <>
             <span className="opacity-50">·</span>
@@ -118,6 +188,41 @@ function SpotlightCostHero({
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+function SpotlightProgressBar({
+  hasSavings,
+  savingsPct,
+  coveragePct,
+}: {
+  hasSavings: boolean;
+  savingsPct: number;
+  coveragePct: number;
+}) {
+  return (
+    <div
+      className="h-2 w-full rounded-full overflow-hidden flex gap-0.5 p-[2px]"
+      style={{ backgroundColor: 'rgba(255, 255, 255, 0.16)' }}
+    >
+      {hasSavings ? (
+        <>
+          <div
+            className="h-full rounded-l-full transition-[width] duration-300 ease-out"
+            style={{ width: `${savingsPct}%`, backgroundColor: 'rgba(255, 255, 255, 0.92)' }}
+          />
+          <div
+            className="h-full rounded-r-full transition-[width] duration-300 ease-out"
+            style={{ width: `${100 - savingsPct}%`, backgroundColor: 'rgba(255, 255, 255, 0.36)' }}
+          />
+        </>
+      ) : (
+        <div
+          className="h-full rounded-full transition-[width] duration-300 ease-out"
+          style={{ width: `${coveragePct}%`, backgroundColor: 'rgba(255, 255, 255, 0.88)' }}
+        />
+      )}
     </div>
   );
 }
@@ -157,36 +262,20 @@ function SpotlightFooter({
   }
 
   const prefix = incomplete ? '≈' : '';
+  const hasSavings = savingsUsd > 0 && savingsShare !== null;
   const savingsPct = savingsShare !== null ? Math.max(6, Math.min(94, savingsShare * 100)) : 0;
   const costSharePct = savingsShare !== null ? Math.max(0.1, (1 - savingsShare) * 100) : 100;
 
   return (
     <div className="space-y-2 pt-1.5">
-      <div
-        className="h-2 w-full rounded-full overflow-hidden flex gap-0.5 p-[2px]"
-        style={{ backgroundColor: 'rgba(255, 255, 255, 0.16)' }}
-      >
-        {savingsUsd > 0 && savingsShare !== null ? (
-          <>
-            <div
-              className="h-full rounded-l-full transition-[width] duration-300 ease-out"
-              style={{ width: `${savingsPct}%`, backgroundColor: 'rgba(255, 255, 255, 0.92)' }}
-            />
-            <div
-              className="h-full rounded-r-full transition-[width] duration-300 ease-out"
-              style={{ width: `${100 - savingsPct}%`, backgroundColor: 'rgba(255, 255, 255, 0.36)' }}
-            />
-          </>
-        ) : (
-          <div
-            className="h-full rounded-full transition-[width] duration-300 ease-out"
-            style={{ width: `${coveragePct}%`, backgroundColor: 'rgba(255, 255, 255, 0.88)' }}
-          />
-        )}
-      </div>
+      <SpotlightProgressBar
+        hasSavings={hasSavings}
+        savingsPct={savingsPct}
+        coveragePct={coveragePct}
+      />
 
-      <div className="flex items-center justify-between gap-3 text-[11px] leading-tight">
-        <div className="min-w-0 flex items-baseline gap-1.5">
+      <div className="flex items-center justify-between gap-2 text-[11px] leading-tight">
+        <div className="min-w-0 flex items-center gap-1.5">
           <span className="text-white/80 shrink-0">{s.usageWbCacheSavedLabel}</span>
           <span className="font-mono font-bold text-white tabular-nums truncate">
             {savingsUsd > 0 ? (
@@ -199,10 +288,25 @@ function SpotlightFooter({
               '—'
             )}
           </span>
+          {hasSavings && (
+            <span
+              className="inline-flex items-center rounded-full px-1.5 py-px text-[10px] font-mono font-semibold tabular-nums text-white/95 shrink-0 border"
+              style={{
+                backgroundColor: 'rgba(255, 255, 255, 0.14)',
+                borderColor: 'rgba(255, 255, 255, 0.22)',
+              }}
+            >
+              <StudioAnimatedCounter
+                value={savingsShare * 100}
+                round={false}
+                format={(v) => `${prefix}${formatPercent(v)}%`}
+              />
+            </span>
+          )}
         </div>
 
-        <div className="min-w-0 flex items-baseline gap-1.5 text-right">
-          {savingsUsd > 0 && savingsShare !== null ? (
+        <div className="shrink-0 flex items-center gap-1.5 text-right">
+          {hasSavings ? (
             <>
               <span className="text-white/80 shrink-0">{s.usageWbCostShareLabel}</span>
               <StudioAnimatedCounter
@@ -241,6 +345,7 @@ function SpotlightFooter({
 export const UsageCostSpotlightCard: React.FC<UsageCostSpotlightCardProps> = ({
   stats,
   currency,
+  onCurrencyChange,
   isDark,
   onQuickConfigureUnpriced,
 }) => {
@@ -248,7 +353,6 @@ export const UsageCostSpotlightCard: React.FC<UsageCostSpotlightCardProps> = ({
   const cnyRate = stats.cny_rate && stats.cny_rate > 0 ? stats.cny_rate : DEFAULT_CNY_RATE;
   const { pricingMatched, incomplete } = usageCostCoverage(stats);
   const costUsd = Math.max(0, stats.estimated_cost_usd ?? 0);
-  const savingsShare = computeSavingsShare(stats);
   const tooltipText = buildCostTooltip(stats, incomplete, t);
   const totalCalls = Math.max(0, stats.total_calls ?? 0);
   const pricedCalls = Math.max(0, totalCalls - (stats.unpriced_calls ?? 0));
@@ -284,44 +388,23 @@ export const UsageCostSpotlightCard: React.FC<UsageCostSpotlightCardProps> = ({
           </span>
         </StudioTooltip>
 
-        {!pricingMatched && onQuickConfigureUnpriced ? (
-          <button
-            type="button"
-            onClick={onQuickConfigureUnpriced}
-            className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold bg-white/18 hover:bg-white/28 text-white border border-white/30 transition-all active:scale-[0.97] cursor-pointer"
-          >
-            <SlidersHorizontal size={11} />
-            <span>{s.usageWbSetupPricingAction}</span>
-          </button>
-        ) : pricingMatched && savingsShare !== null ? (
-          <span
-            className="inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold font-mono tabular-nums border text-white"
-            style={{
-              backgroundColor: 'rgba(255, 255, 255, 0.16)',
-              borderColor: 'rgba(255, 255, 255, 0.28)',
-            }}
-          >
-            <StudioAnimatedCounter
-              value={savingsShare * 100}
-              round={false}
-              format={(v) =>
-                t(incomplete ? 'usageWbCacheSavedApproxBadge' : 'usageWbCacheSavedBadge', {
-                  pct: formatPercent(v),
-                })
-              }
-            />
-          </span>
-        ) : pricingMatched && incomplete ? (
-          <span
-            className="inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold font-mono tabular-nums border text-white"
-            style={{
-              backgroundColor: 'rgba(255, 255, 255, 0.16)',
-              borderColor: 'rgba(255, 255, 255, 0.28)',
-            }}
-          >
-            {s.usageWbPartialPricingBadge}
-          </span>
-        ) : null}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {!pricingMatched && onQuickConfigureUnpriced && (
+            <button
+              type="button"
+              onClick={onQuickConfigureUnpriced}
+              className="inline-flex items-center gap-1 h-[26px] rounded-full px-2.5 text-[11px] font-semibold bg-white/18 hover:bg-white/28 text-white border border-white/30 transition-all active:scale-[0.97] cursor-pointer"
+            >
+              <SlidersHorizontal size={11} />
+              <span>{s.usageWbSetupPricingAction}</span>
+            </button>
+          )}
+          <SpotlightCurrencySwitch
+            currency={currency}
+            isDark={isDark}
+            onChange={onCurrencyChange}
+          />
+        </div>
       </div>
 
       <SpotlightCostHero
@@ -331,6 +414,7 @@ export const UsageCostSpotlightCard: React.FC<UsageCostSpotlightCardProps> = ({
         cnyRate={cnyRate}
         pricingMatched={pricingMatched}
         incomplete={incomplete}
+        onSwitchCurrency={onCurrencyChange}
       />
 
       <SpotlightFooter

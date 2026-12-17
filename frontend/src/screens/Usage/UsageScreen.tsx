@@ -93,6 +93,7 @@ export const UsageScreen: React.FC<UsageScreenProps> = ({ onNavigateToSession })
                 <UsageCostSpotlightCard
                   stats={stats}
                   currency={wb.currency}
+                  onCurrencyChange={wb.setDisplayCurrency}
                   isDark={isDark}
                   onQuickConfigureUnpriced={wb.handleQuickConfigureUnpriced}
                 />
