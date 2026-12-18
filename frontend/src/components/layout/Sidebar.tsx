@@ -41,8 +41,8 @@ interface SidebarProps {
 /**
  * Antigravity Studio 侧边栏组件
  *
- * • 尺寸与间距：展开 228dp (px-3/12px) ↔ 折叠 72dp (px-2/8px)，top=36dp，bottom=16dp
- * • 贴边浮动手柄：以右上边缘为原点，translateX(0) ↔ translateX(20px)，旋转 0° ↔ 180°
+ * • 尺寸与间距：展开 228dp (px-3/12px) ↔ 折叠 92dp (px-4/16px)，保证 macOS 红绿灯完整落在侧栏内，bottom=16dp
+ * • 贴边浮动手柄：始终贴合侧栏右内边（不外凸侵入内容区），top=49dp 与折叠态 Logo 垂直居中，旋转 0° ↔ 180°
  * • Brand Header：Logo 64dp ↔ 44dp 平滑过渡，折叠点击展开；标题文字 22dp ↔ 0dp 高度收敛与横向三色渐变
  * • 滑动指示器胶囊：主导航条目间物理平滑滑动 (250ms spatial spring)，切换设置时优雅淡出
  * • 导航条目：高 46dp，图标 22dp，圆角 10dp，字体 14px 加粗/半加粗
@@ -57,14 +57,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const { t } = useTranslation();
   const isSettingsActive = currentTab === 'settings';
-  const gutter = isCollapsed ? 8 : 12;
+  const gutter = isCollapsed ? 16 : 12;
   const toggleLabel = isCollapsed ? t('sidebarExpand') : t('sidebarCollapse');
 
   return (
     <aside
       className="h-full flex flex-col justify-between bg-transparent border-r select-none relative z-20 shrink-0"
       style={{
-        width: isCollapsed ? '72px' : '228px',
+        width: isCollapsed ? '92px' : '228px',
         paddingInline: gutter,
         paddingTop: '0px',
         paddingBottom: '16px',
@@ -72,14 +72,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         transition: `width ${collapseTransition}, padding ${collapseTransition}`,
       }}
     >
-      {/* 统一贴边折叠/展开把手 */}
-      <div
-        className="absolute top-9 right-0 z-30 pointer-events-auto"
-        style={{
-          transform: isCollapsed ? 'translateX(20px)' : 'translateX(0px)',
-          transition: `transform ${collapseTransition}`,
-        }}
-      >
+      {/* 统一贴边折叠/展开把手（始终贴合右内边，折叠态不外凸） */}
+      <div className="absolute top-[49px] right-0 z-30 pointer-events-auto">
         <StudioTooltip
           text={toggleLabel}
           position={isCollapsed ? 'right' : 'left'}
@@ -89,15 +83,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onClick={onToggleCollapse}
             data-app-region="no-drag"
             style={noDragStyle}
-            className={`group w-[22px] h-[28px] flex items-center justify-center cursor-pointer border transition-colors duration-150 ${
-              isCollapsed
-                ? 'rounded-r-[6px] rounded-l-none border-l-0'
-                : 'rounded-l-[6px] rounded-r-none border-r-0'
-            } bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-high)_90%,transparent)] hover:bg-[var(--md-sys-color-primary-container)] border-[var(--md-sys-color-outline-variant)] hover:border-[var(--md-sys-color-primary)] shadow-2xs hover:shadow-xs`}
+            className="group w-[18px] h-[26px] flex items-center justify-center cursor-pointer border rounded-l-[6px] rounded-r-none border-r-0 transition-colors duration-150 bg-[color-mix(in_srgb,var(--md-sys-color-surface-container-high)_90%,transparent)] hover:bg-[var(--md-sys-color-primary-container)] border-[var(--md-sys-color-outline-variant)] hover:border-[var(--md-sys-color-primary)] shadow-2xs hover:shadow-xs"
             aria-label={toggleLabel}
           >
             <ChevronLeft
-              size={16}
+              size={14}
               style={{
                 transform: isCollapsed ? 'rotate(180deg)' : 'rotate(0deg)',
                 transition: `transform ${collapseTransition}, color 150ms ease-out`,
