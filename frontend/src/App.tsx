@@ -22,6 +22,7 @@ import { ErrorBoundary } from './components/layout/ErrorBoundary';
 import { useAppRuntime } from './hooks/useAppRuntime';
 import { UpdateDialogHost } from './components/update/UpdateDialogHost';
 import { NodeCheckDialogHost } from './components/network/NodeCheckDialogHost';
+import { WelcomeGuideHost } from './components/onboarding/WelcomeGuideHost';
 
 // 屏幕全部静态导入：本地内嵌资源没有网络往返，多解析约 500KB 只值几十毫秒，
 // 换来的是切 Tab 无骨架、无加载过程。真正的重型弹窗仍按需加载。
@@ -32,12 +33,19 @@ export default function App() {
   const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSectionId | undefined>();
   const [settingsSectionNonce, setSettingsSectionNonce] = useState(0);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [welcomeGuideOpen, setWelcomeGuideOpen] = useState(false);
   const loadData = useAppRuntime({
     currentTab, setCurrentTab, setIsSidebarCollapsed, preloadDefaultUsageStats,
   });
 
   const openNetworkSettings = () => {
     setSettingsInitialSection('network');
+    setSettingsSectionNonce((n) => n + 1);
+    setCurrentTab('settings');
+  };
+
+  const openGeneralSettings = () => {
+    setSettingsInitialSection('general');
     setSettingsSectionNonce((n) => n + 1);
     setCurrentTab('settings');
   };
@@ -55,6 +63,7 @@ export default function App() {
             setCurrentTab(tab);
           }}
           onOpenNetworkSettings={openNetworkSettings}
+          onOpenWelcomeGuide={() => setWelcomeGuideOpen(true)}
           isCollapsed={isSidebarCollapsed}
           onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
         />
@@ -124,11 +133,16 @@ export default function App() {
           </main>
         </div>
 
-        {/* 全局 UI 基础设施宿主（提示条、确认弹窗、更新弹窗、线路体检弹窗） */}
+        {/* 全局 UI 基础设施宿主（提示条、确认弹窗、更新弹窗、线路体检弹窗、首次上手引导） */}
         <AppSnackbarHost />
         <ConfirmDialogHost />
         <UpdateDialogHost />
         <NodeCheckDialogHost />
+        <WelcomeGuideHost
+          manualOpen={welcomeGuideOpen}
+          onCloseManual={() => setWelcomeGuideOpen(false)}
+          onOpenGeneralSettings={openGeneralSettings}
+        />
       </StudioAmbientBackground>
     </div>
   );

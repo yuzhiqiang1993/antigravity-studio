@@ -466,3 +466,28 @@ func BenchmarkComposerConfigRead(b *testing.B) {
 		}
 	})
 }
+
+func TestOnboardingFlagFreshInstallVsLegacyConfig(t *testing.T) {
+	// 1. 全新安装：config.v2.json 不存在时，默认尚未完成首次欢迎引导。
+	freshPaths := NewAppDataPaths(t.TempDir())
+	fresh, err := NewConfigStore(freshPaths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fresh.Get().HasCompletedOnboarding {
+		t.Fatalf("expected HasCompletedOnboarding=false on fresh install")
+	}
+
+	// 2. 老版本配置升级：磁盘已有 config.v2.json 但缺省该字段时，不重复弹窗打扰老用户。
+	legacyPaths := NewAppDataPaths(t.TempDir())
+	if err := os.WriteFile(legacyPaths.ConfigFile(), []byte(`{"schema_version":2,"go_proxy_port":8321}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := NewConfigStore(legacyPaths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !legacy.Get().HasCompletedOnboarding {
+		t.Fatalf("expected HasCompletedOnboarding=true when upgrading legacy config without field")
+	}
+}
