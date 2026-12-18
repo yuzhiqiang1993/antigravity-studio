@@ -92,8 +92,9 @@ func (s *StudioService) buildSyncTargetStatus() (model.SyncTargetStatus, error) 
 		skippedCreds = []string{}
 	}
 
+	isEncrypted := cfg.EncryptionMode != model.SyncEncryptionNone
 	return model.SyncTargetStatus{
-		Configured:                    configured && strings.TrimSpace(sec.Passphrase) != "",
+		Configured:                    configured && (!isEncrypted || strings.TrimSpace(sec.Passphrase) != ""),
 		HasSecret:                     strings.TrimSpace(sec.Secret) != "",
 		HasPassphrase:                 strings.TrimSpace(sec.Passphrase) != "",
 		Config:                        cfg,
@@ -130,8 +131,8 @@ func (s *StudioService) resolveTargetSecrets(req model.SyncTargetSaveRequest) (s
 }
 
 func validateTargetSaveInputs(cfg model.SyncTargetConfig, secret, passphrase string) error {
-	if strings.TrimSpace(passphrase) == "" {
-		return errors.New("未设置同步加密口令，为保护账号与 API Key 安全禁止明文同步")
+	if cfg.EncryptionMode != model.SyncEncryptionNone && strings.TrimSpace(passphrase) == "" {
+		return errors.New("已开启端到端加密，请设置同步加密口令（如不需要加密，可关闭加密开关）")
 	}
 	switch cfg.Backend {
 	case model.SyncBackendGitHub:
@@ -165,6 +166,19 @@ func validateTargetSaveInputs(cfg model.SyncTargetConfig, secret, passphrase str
 	return nil
 }
 
+func checkRemoteEncryptionMatch(header *syncvault.VaultHeader, wantEncrypted bool) error {
+	if header == nil {
+		return nil
+	}
+	if header.IsEncrypted() && !wantEncrypted {
+		return errors.New("远端已初始化为端到端加密仓库，请开启端到端加密并填写口令，或更换空目录/新前缀")
+	}
+	if !header.IsEncrypted() && wantEncrypted {
+		return errors.New("远端已有未加密备份数据，请关闭加密以匹配远端，或更换新目录前缀重新初始化加密仓库")
+	}
+	return nil
+}
+
 func (s *StudioService) openConfiguredBackend() (syncvault.StorageBackend, model.SyncTargetConfig, syncvault.LocalSecrets, error) {
 	localStore, err := s.syncLocalStore()
 	if err != nil {
@@ -178,8 +192,9 @@ func (s *StudioService) openConfiguredBackend() (syncvault.StorageBackend, model
 	if err != nil {
 		return nil, cfg, syncvault.LocalSecrets{}, err
 	}
-	if !configured || strings.TrimSpace(sec.Passphrase) == "" {
-		return nil, cfg, sec, errors.New("请先配置同步存储位置与加密口令")
+	isEncrypted := cfg.EncryptionMode != model.SyncEncryptionNone
+	if !configured || (isEncrypted && strings.TrimSpace(sec.Passphrase) == "") {
+		return nil, cfg, sec, errors.New("请先配置同步存储目标")
 	}
 	backend, err := syncvault.NewBackend(cfg, sec.Secret, s.syncHTTPClient(cfg.NetworkMode))
 	if err != nil {
@@ -208,6 +223,12 @@ func (s *StudioService) planSyncAgainstRemote(
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	wantEncrypted := cfg.EncryptionMode != model.SyncEncryptionNone
+	if remote.Initialized && remote.Header != nil {
+		if err := checkRemoteEncryptionMatch(remote.Header, wantEncrypted); err != nil {
+			return nil, nil, nil, err
+		}
+	}
 
 	var localAccounts []model.AccountInfo
 	var localTags, localSuppressed []string
@@ -228,6 +249,7 @@ func (s *StudioService) planSyncAgainstRemote(
 	plan := syncvault.BuildSyncPlan(syncvault.SyncPlanInput{
 		TargetLabel:          targetLabel,
 		Backend:              cfg.Backend,
+		Encrypted:            wantEncrypted,
 		Scope:                scope,
 		NowMillis:            time.Now().UnixMilli(),
 		LocalState:           state,

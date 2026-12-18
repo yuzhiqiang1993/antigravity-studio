@@ -13,6 +13,8 @@ import (
 
 	"golang.org/x/crypto/argon2"
 	"golang.org/x/crypto/chacha20poly1305"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
 
 const (
@@ -50,16 +52,31 @@ type Argon2Params struct {
 type VaultHeader struct {
 	FormatVersion int          `json:"format_version"`
 	VaultID       string       `json:"vault_id"`
-	KDF           Argon2Params `json:"kdf"`
-	WrappedDEK    string       `json:"wrapped_dek"`
+	Mode          string       `json:"mode,omitempty"` // encrypted | none（空值兼容旧版视为 encrypted）
+	KDF           Argon2Params `json:"kdf,omitempty"`
+	WrappedDEK    string       `json:"wrapped_dek,omitempty"`
 	CreatedAt     int64        `json:"created_at"`
 	UpdatedAt     int64        `json:"updated_at"`
 }
 
-// Cipher 持有已解封的 32 字节主密钥（DEK），用于加解密所有分片。
+// IsEncrypted 返回当前 Vault 是否启用端到端加密（空 Mode 向后兼容旧加密格式）。
+func (h VaultHeader) IsEncrypted() bool {
+	return !strings.EqualFold(strings.TrimSpace(h.Mode), model.SyncEncryptionNone)
+}
+
+// EffectiveMode 返回归一化后的加密模式枚举。
+func (h VaultHeader) EffectiveMode() string {
+	if !h.IsEncrypted() {
+		return model.SyncEncryptionNone
+	}
+	return model.SyncEncryptionEncrypted
+}
+
+// Cipher 持有已解封的 32 字节主密钥（DEK）或明文直通标记，用于读写所有分片。
 type Cipher struct {
 	vaultID string
 	dek     []byte
+	plain   bool
 }
 
 // VaultID 返回当前信封的唯一标识。
@@ -68,6 +85,36 @@ func (c *Cipher) VaultID() string {
 		return ""
 	}
 	return c.vaultID
+}
+
+// IsEncrypted 返回当前加解密器是否启用端到端加密。
+func (c *Cipher) IsEncrypted() bool {
+	return c != nil && !c.plain
+}
+
+// CreatePlainVault 创建一个不加密（明文 JSON）的同步仓头与直通处理器。
+func CreatePlainVault() (*VaultHeader, *Cipher, error) {
+	vaultIDBytes, err := randomBytes(16)
+	if err != nil {
+		return nil, nil, err
+	}
+	now := time.Now().UnixMilli()
+	header := &VaultHeader{
+		FormatVersion: VaultFormatVersion,
+		VaultID:       fmt.Sprintf("%x", vaultIDBytes),
+		Mode:          model.SyncEncryptionNone,
+		CreatedAt:     now,
+		UpdatedAt:     now,
+	}
+	return header, &Cipher{vaultID: header.VaultID, plain: true}, nil
+}
+
+// CreateVaultWithMode 按用户选择的加密模式创建远端同步仓头。
+func CreateVaultWithMode(mode, passphrase string) (*VaultHeader, *Cipher, error) {
+	if strings.EqualFold(strings.TrimSpace(mode), model.SyncEncryptionNone) {
+		return CreatePlainVault()
+	}
+	return CreateVault(passphrase)
 }
 
 // CreateVault 使用随机 DEK 和用户主口令创建全新的加密信封头与加解密器。
@@ -91,6 +138,7 @@ func CreateVault(passphrase string) (*VaultHeader, *Cipher, error) {
 	header := &VaultHeader{
 		FormatVersion: VaultFormatVersion,
 		VaultID:       fmt.Sprintf("%x", vaultIDBytes),
+		Mode:          model.SyncEncryptionEncrypted,
 		KDF: Argon2Params{
 			Algorithm: "argon2id",
 			Salt:      base64.StdEncoding.EncodeToString(salt),
@@ -110,10 +158,13 @@ func CreateVault(passphrase string) (*VaultHeader, *Cipher, error) {
 	return header, &Cipher{vaultID: header.VaultID, dek: dek}, nil
 }
 
-// OpenVault 使用用户主口令解封现有 VaultHeader，返回可用的加解密器。
+// OpenVault 使用用户主口令解封现有 VaultHeader；若远端为不加密模式则直接返回直通处理器。
 func OpenVault(header VaultHeader, passphrase string) (*Cipher, error) {
 	if header.FormatVersion != VaultFormatVersion {
 		return nil, fmt.Errorf("不支持的 Vault 版本: %d", header.FormatVersion)
+	}
+	if !header.IsEncrypted() {
+		return &Cipher{vaultID: header.VaultID, plain: true}, nil
 	}
 	if strings.TrimSpace(header.VaultID) == "" || strings.TrimSpace(header.WrappedDEK) == "" {
 		return nil, ErrInvalidPassphrase
@@ -159,9 +210,15 @@ func RewrapVault(header VaultHeader, oldPassphrase, newPassphrase string) (*Vaul
 	return &next, cipher, nil
 }
 
-// EncryptObject 使用 XChaCha20-Poly1305 加密对象，并以 vaultID + objectKey + 版本作为 AAD。
+// EncryptObject 使用 XChaCha20-Poly1305 加密对象（明文直通模式原样返回）。
 func (c *Cipher) EncryptObject(objectKey string, plaintext []byte) ([]byte, error) {
-	if c == nil || len(c.dek) != chacha20poly1305.KeySize {
+	if c == nil {
+		return nil, errors.New("加密上下文未就绪")
+	}
+	if c.plain {
+		return append([]byte(nil), plaintext...), nil
+	}
+	if len(c.dek) != chacha20poly1305.KeySize {
 		return nil, errors.New("加密上下文未就绪")
 	}
 	aead, err := chacha20poly1305.NewX(c.dek)
@@ -181,9 +238,15 @@ func (c *Cipher) EncryptObject(objectKey string, plaintext []byte) ([]byte, erro
 	return out, nil
 }
 
-// DecryptObject 解密并校验对象密文的完整性与归属键。
+// DecryptObject 解密并校验对象密文的完整性与归属键（明文直通模式原样返回）。
 func (c *Cipher) DecryptObject(objectKey string, blob []byte) ([]byte, error) {
-	if c == nil || len(c.dek) != chacha20poly1305.KeySize {
+	if c == nil {
+		return nil, errors.New("解密上下文未就绪")
+	}
+	if c.plain {
+		return append([]byte(nil), blob...), nil
+	}
+	if len(c.dek) != chacha20poly1305.KeySize {
 		return nil, errors.New("解密上下文未就绪")
 	}
 	minLen := len(objectMagic) + chacha20poly1305.NonceSizeX + chacha20poly1305.Overhead

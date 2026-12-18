@@ -74,21 +74,26 @@ func loadRemoteAccounts(ctx context.Context, backend StorageBackend, cipher *Cip
 	if err != nil {
 		return fmt.Errorf("列举远端账号分片失败: %w", err)
 	}
+	encrypted := cipher.IsEncrypted()
+	metaKey, ext := AccountMetaPlainKey, ".json"
+	if encrypted {
+		metaKey, ext = AccountMetaKey, ".enc"
+	}
 	var accountKeys []string
 	hasMeta := false
 	for _, obj := range objs {
 		snap.PayloadBytes += obj.Size
-		if obj.Key == AccountMetaKey {
+		if obj.Key == metaKey {
 			hasMeta = true
 			continue
 		}
-		if strings.HasPrefix(obj.Key, AccountsPrefix+"/") && strings.HasSuffix(obj.Key, ".enc") {
+		if strings.HasPrefix(obj.Key, AccountsPrefix+"/") && strings.HasSuffix(obj.Key, ext) {
 			accountKeys = append(accountKeys, obj.Key)
 		}
 	}
 	if hasMeta {
 		var meta AccountMetaShard
-		if err := getEncryptedJSON(ctx, backend, cipher, AccountMetaKey, &meta); err != nil && !errors.Is(err, ErrNotFound) {
+		if err := getEncryptedJSON(ctx, backend, cipher, metaKey, &meta); err != nil && !errors.Is(err, ErrNotFound) {
 			return err
 		} else if err == nil {
 			snap.Meta = &meta
@@ -119,7 +124,11 @@ func loadRemoteAccounts(ctx context.Context, backend StorageBackend, cipher *Cip
 }
 
 func loadRemoteBYOK(ctx context.Context, backend StorageBackend, cipher *Cipher, snap *RemoteSnapshot) error {
-	raw, err := backend.Get(ctx, BYOKConfigKey)
+	byokKey := BYOKConfigPlainKey
+	if cipher.IsEncrypted() {
+		byokKey = BYOKConfigKey
+	}
+	raw, err := backend.Get(ctx, byokKey)
 	if errors.Is(err, ErrNotFound) {
 		return nil
 	}
@@ -127,7 +136,7 @@ func loadRemoteBYOK(ctx context.Context, backend StorageBackend, cipher *Cipher,
 		return fmt.Errorf("读取远端 BYOK 配置失败: %w", err)
 	}
 	snap.PayloadBytes += int64(len(raw))
-	plain, err := cipher.DecryptObject(BYOKConfigKey, raw)
+	plain, err := cipher.DecryptObject(byokKey, raw)
 	if err != nil {
 		return fmt.Errorf("解密远端 BYOK 配置失败: %w", err)
 	}
@@ -145,9 +154,13 @@ func loadRemoteMachines(ctx context.Context, backend StorageBackend, cipher *Cip
 		// 设备水印仅用于展示最近同步来源，失败不阻断同步
 		return nil
 	}
+	ext := ".json"
+	if cipher.IsEncrypted() {
+		ext = ".enc"
+	}
 	var keys []string
 	for _, obj := range objs {
-		if strings.HasPrefix(obj.Key, MachinesPrefix+"/") && strings.HasSuffix(obj.Key, ".enc") {
+		if strings.HasPrefix(obj.Key, MachinesPrefix+"/") && strings.HasSuffix(obj.Key, ext) {
 			keys = append(keys, obj.Key)
 		}
 	}
@@ -201,12 +214,17 @@ func PushSyncChanges(
 }
 
 func encryptSyncBatch(cipher *Cipher, plan *SyncPlan, watermark MachineWatermarkShard) (map[string][]byte, error) {
+	encrypted := cipher.IsEncrypted()
+	metaKey, byokKey := AccountMetaPlainKey, BYOKConfigPlainKey
+	if encrypted {
+		metaKey, byokKey = AccountMetaKey, BYOKConfigKey
+	}
 	batch := make(map[string][]byte, len(plan.RemoteAccountsPut)+3)
 	for _, shard := range plan.RemoteAccountsPut {
-		key := AccountObjectKey(shard.AccountKey)
+		key := AccountObjectKeyForMode(shard.AccountKey, encrypted)
 		sealed, err := marshalAndEncrypt(cipher, key, shard)
 		if err != nil {
-			return nil, fmt.Errorf("加密账号分片 (%s) 失败: %w", shard.Email, err)
+			return nil, fmt.Errorf("编码账号分片 (%s) 失败: %w", shard.Email, err)
 		}
 		batch[key] = sealed
 	}
@@ -217,24 +235,24 @@ func encryptSyncBatch(cipher *Cipher, plan *SyncPlan, watermark MachineWatermark
 			UpdatedAt:                watermark.LastSyncAt,
 			UpdatedByMachine:         watermark.MachineName,
 		}
-		sealed, err := marshalAndEncrypt(cipher, AccountMetaKey, meta)
+		sealed, err := marshalAndEncrypt(cipher, metaKey, meta)
 		if err != nil {
-			return nil, fmt.Errorf("加密账号元数据失败: %w", err)
+			return nil, fmt.Errorf("编码账号元数据失败: %w", err)
 		}
-		batch[AccountMetaKey] = sealed
+		batch[metaKey] = sealed
 	}
 	if plan.BYOKPushToRemote != nil {
-		sealed, err := marshalAndEncrypt(cipher, BYOKConfigKey, plan.BYOKPushToRemote)
+		sealed, err := marshalAndEncrypt(cipher, byokKey, plan.BYOKPushToRemote)
 		if err != nil {
-			return nil, fmt.Errorf("加密 BYOK 配置失败: %w", err)
+			return nil, fmt.Errorf("编码 BYOK 配置失败: %w", err)
 		}
-		batch[BYOKConfigKey] = sealed
+		batch[byokKey] = sealed
 	}
 	if watermark.MachineID != "" {
-		key := MachineObjectKey(watermark.MachineID)
+		key := MachineObjectKeyForMode(watermark.MachineID, encrypted)
 		sealed, err := marshalAndEncrypt(cipher, key, watermark)
 		if err != nil {
-			return nil, fmt.Errorf("加密设备同步水印失败: %w", err)
+			return nil, fmt.Errorf("编码设备同步水印失败: %w", err)
 		}
 		batch[key] = sealed
 	}
@@ -242,6 +260,9 @@ func encryptSyncBatch(cipher *Cipher, plan *SyncPlan, watermark MachineWatermark
 }
 
 func marshalAndEncrypt(cipher *Cipher, key string, value any) ([]byte, error) {
+	if !cipher.IsEncrypted() {
+		return json.MarshalIndent(value, "", "  ")
+	}
 	plain, err := json.Marshal(value)
 	if err != nil {
 		return nil, err

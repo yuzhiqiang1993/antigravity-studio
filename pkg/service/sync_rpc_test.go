@@ -204,3 +204,109 @@ func TestSyncRPC_TwoDevicesEndToEndWithAntiResurrectionAndRewrap(t *testing.T) {
 		t.Fatalf("ImportEncryptedBackup failed: err=%v res=%+v", err, impRes)
 	}
 }
+
+func TestSyncRPC_PlainModeAndModeMismatchAndPlainArchive(t *testing.T) {
+	vaultDir := t.TempDir()
+	svcA, _ := newTestSyncStudioService(t)
+	svcB, _ := newTestSyncStudioService(t)
+
+	if err := svcA.SaveAccount(model.AccountInfo{
+		ID:      "acc_plain_1",
+		Profile: model.AccountProfile{Email: "plain@example.com", Name: "Plain", Tier: model.TierPro},
+		Tokens:  model.OAuthTokens{RefreshToken: "1//plain-rt"},
+	}); err != nil {
+		t.Fatalf("SaveAccount: %v", err)
+	}
+
+	plainCfg := model.SyncTargetConfig{
+		Backend:        model.SyncBackendLocal,
+		Preset:         "syncthing",
+		DisplayName:    "Local Plain Dir",
+		LocalPath:      vaultDir,
+		NetworkMode:    model.SyncNetworkDirect,
+		EncryptionMode: model.SyncEncryptionNone,
+		Scope:          model.DefaultSyncScopeConfig(),
+	}
+	statusA, err := svcA.SaveSyncTargetConfig(model.SyncTargetSaveRequest{
+		Config:         plainCfg,
+		TestConnection: true,
+	})
+	if err != nil || !statusA.Configured || statusA.HasPassphrase {
+		t.Fatalf("SaveSyncTargetConfig plain failed: err=%v status=%+v", err, statusA)
+	}
+
+	execA, err := svcA.ExecuteSync(model.SyncExecuteRequest{Scope: model.DefaultSyncScopeConfig()})
+	if err != nil || execA.AccountsPushed != 1 {
+		t.Fatalf("ExecuteSync plain A failed: err=%v res=%+v", err, execA)
+	}
+	// 确认所有同步文件统一落在 Antigravity-Studio-Backup 子目录下，不污染父目录，且不加密模式下为可读 .json 分片
+	if _, err := os.Stat(filepath.Join(vaultDir, "vault.json")); !os.IsNotExist(err) {
+		t.Fatalf("expected parent dir %s not to contain scattered vault.json", vaultDir)
+	}
+	backupRoot := filepath.Join(vaultDir, "Antigravity-Studio-Backup")
+	entries, err := os.ReadDir(filepath.Join(backupRoot, "accounts"))
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("expected readable json shards in %s/accounts: err=%v", backupRoot, err)
+	}
+	hasJSON := false
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".json") {
+			hasJSON = true
+		}
+	}
+	if !hasJSON {
+		t.Fatalf("expected .json shard files in plain mode")
+	}
+
+	// 远端是未加密时，另一台设备用加密模式接入必须报错阻止混写
+	encCfg := plainCfg
+	encCfg.EncryptionMode = model.SyncEncryptionEncrypted
+	if _, err := svcB.TestSyncTargetConfig(model.SyncTargetSaveRequest{
+		Config:         encCfg,
+		Passphrase:     "some-pass",
+		TestConnection: true,
+	}); err == nil {
+		t.Fatal("expected mode mismatch error when connecting encrypted client to plain vault")
+	}
+
+	// 设备 B 直接选中 Antigravity-Studio-Backup 子目录本身，不重复嵌套且能直接拉取成功
+	plainCfgSubdir := plainCfg
+	plainCfgSubdir.LocalPath = backupRoot
+	if _, err := svcB.SaveSyncTargetConfig(model.SyncTargetSaveRequest{
+		Config:         plainCfgSubdir,
+		TestConnection: true,
+	}); err != nil {
+		t.Fatalf("SaveSyncTargetConfig B plain subdir failed: %v", err)
+	}
+	execB, err := svcB.ExecuteSync(model.SyncExecuteRequest{Scope: model.DefaultSyncScopeConfig()})
+	if err != nil || execB.AccountsAdded != 1 {
+		t.Fatalf("ExecuteSync plain B failed: err=%v res=%+v", err, execB)
+	}
+
+	// 离线明文归档导出 + 免密预览 + 免密恢复
+	noEnc := false
+	plainArchivePath := filepath.Join(t.TempDir(), "plain.agysync")
+	expRes, err := svcA.exportEncryptedBackupToPath(plainArchivePath, model.EncryptedBackupExportRequest{
+		Scope:     model.DefaultSyncScopeConfig(),
+		Encrypted: &noEnc,
+	})
+	if err != nil || expRes.AccountCount != 1 {
+		t.Fatalf("export plain archive failed: err=%v res=%+v", err, expRes)
+	}
+
+	svcC, _ := newTestSyncStudioService(t)
+	inspectRes, err := svcC.InspectEncryptedBackup(model.EncryptedBackupInspectRequest{
+		FilePath: plainArchivePath,
+	})
+	if err != nil || inspectRes.Encrypted || inspectRes.AccountsAdded != 1 {
+		t.Fatalf("inspect plain archive failed: err=%v res=%+v", err, inspectRes)
+	}
+	impRes, err := svcC.ImportEncryptedBackup(model.EncryptedBackupImportRequest{
+		FilePath:       plainArchivePath,
+		ImportAccounts: true,
+		ImportBYOK:     false,
+	})
+	if err != nil || impRes.AccountsAdded != 1 {
+		t.Fatalf("import plain archive failed: err=%v res=%+v", err, impRes)
+	}
+}

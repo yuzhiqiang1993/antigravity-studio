@@ -23,6 +23,7 @@ type RemoteSnapshot struct {
 type SyncPlanInput struct {
 	TargetLabel          string
 	Backend              string
+	Encrypted            bool
 	Scope                model.SyncScopeConfig
 	NowMillis            int64
 	LocalState           LocalSyncState
@@ -64,6 +65,7 @@ func BuildSyncPlan(in SyncPlanInput) *SyncPlan {
 		Preview: model.SyncPreviewResult{
 			TargetLabel:       in.TargetLabel,
 			Backend:           in.Backend,
+			Encrypted:         in.Encrypted,
 			RemoteInitialized: in.Remote.Initialized,
 			Scope:             in.Scope,
 			Accounts:          []model.SyncAccountDiffItem{},

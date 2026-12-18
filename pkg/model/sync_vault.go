@@ -14,6 +14,12 @@ const (
 	SyncNetworkFollowStudio = "follow_studio"
 )
 
+// 同步数据加密模式（默认端到端加密，用户也可选择不加密直存可读 JSON）。
+const (
+	SyncEncryptionEncrypted = "encrypted"
+	SyncEncryptionNone      = "none"
+)
+
 // 单项与模块同步动作枚举。
 const (
 	SyncActionAddLocal     = "add_local"
@@ -61,9 +67,10 @@ type SyncTargetConfig struct {
 	Branch      string          `json:"branch,omitempty"` // GitHub 分支（留空自动取默认分支）
 	Prefix      string          `json:"prefix,omitempty"`
 	PathStyle   bool            `json:"path_style,omitempty"`
-	Username    string          `json:"username,omitempty"` // WebDAV 账号或 S3 Access Key
-	NetworkMode string          `json:"network_mode"`       // direct | follow_studio
-	Scope       SyncScopeConfig `json:"scope"`
+	Username       string          `json:"username,omitempty"` // WebDAV 账号或 S3 Access Key
+	NetworkMode    string          `json:"network_mode"`       // direct | follow_studio
+	EncryptionMode string          `json:"encryption_mode"`    // encrypted | none
+	Scope          SyncScopeConfig `json:"scope"`
 }
 
 // SyncTargetSaveRequest 表示前端提交的存储配置与加密口令保存/测试请求。
@@ -79,10 +86,11 @@ type SyncTargetSaveRequest struct {
 
 // SyncConnectionTestResult 描述测试远端/目录读写权限的结果。
 type SyncConnectionTestResult struct {
-	Success           bool   `json:"success"`
-	RemoteInitialized bool   `json:"remote_initialized"`
-	LatencyMs         int64  `json:"latency_ms"`
-	Message           string `json:"message,omitempty"`
+	Success              bool   `json:"success"`
+	RemoteInitialized    bool   `json:"remote_initialized"`
+	RemoteEncryptionMode string `json:"remote_encryption_mode,omitempty"`
+	LatencyMs            int64  `json:"latency_ms"`
+	Message              string `json:"message,omitempty"`
 }
 
 // SyncTargetStatus 向前端展示本机同步配置、上次同步摘要与本地资产统计（不含敏感凭据）。
@@ -143,6 +151,7 @@ type SyncBYOKPreview struct {
 type SyncPreviewResult struct {
 	TargetLabel           string                `json:"target_label"`
 	Backend               string                `json:"backend"`
+	Encrypted             bool                  `json:"encrypted"`
 	RemoteInitialized     bool                  `json:"remote_initialized"`
 	RemoteMachineName     string                `json:"remote_machine_name,omitempty"`
 	RemoteUpdatedAt       int64                 `json:"remote_updated_at,omitempty"`
@@ -179,9 +188,10 @@ type SyncExecuteResult struct {
 	Status          SyncTargetStatus `json:"status"`
 }
 
-// EncryptedBackupExportRequest 是导出本地加密备份 (.agysync) 的请求。
+// EncryptedBackupExportRequest 是导出本地备份 (.agysync) 的请求（支持用户选择是否加密）。
 type EncryptedBackupExportRequest struct {
 	Scope              SyncScopeConfig `json:"scope"`
+	Encrypted          *bool           `json:"encrypted,omitempty"`
 	Passphrase         string          `json:"passphrase,omitempty"`
 	UseVaultPassphrase bool            `json:"use_vault_passphrase"`
 	Title              string          `json:"title,omitempty"`
@@ -204,10 +214,11 @@ type EncryptedBackupInspectRequest struct {
 	UseVaultPassphrase bool   `json:"use_vault_passphrase"`
 }
 
-// EncryptedBackupInspectResult 是解密离线备份后与当前本机比对的预览结果。
+// EncryptedBackupInspectResult 是读取离线备份后与当前本机比对的预览结果。
 type EncryptedBackupInspectResult struct {
 	FilePath           string                `json:"file_path"`
 	FormatVersion      int                   `json:"format_version"`
+	Encrypted          bool                  `json:"encrypted"`
 	CreatedAt          int64                 `json:"created_at"`
 	SourceMachine      string                `json:"source_machine,omitempty"`
 	SizeBytes          int64                 `json:"size_bytes"`
