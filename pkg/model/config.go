@@ -28,6 +28,12 @@ func (c AppConfig) IsHostLaunchProxyEnvEnabled() bool {
 	return c.HostLaunchProxyEnvEnabled == nil || *c.HostLaunchProxyEnvEnabled
 }
 
+// IsLocalControlEnabled 返回是否启用本机 AI / CLI 控制面。
+// 未显式配置（nil）时默认开启，仅允许本机持有 0600 令牌文件的客户端访问。
+func (c AppConfig) IsLocalControlEnabled() bool {
+	return c.LocalControlEnabled == nil || *c.LocalControlEnabled
+}
+
 // NormalizeThemeMode 将应用主题模式归一为 "light" / "dark" / "system"；
 // 缺省或非法值回退默认深色 "dark"，与配置默认值及前端主题存储保持一致。
 func NormalizeThemeMode(mode string) string {
@@ -95,7 +101,9 @@ type AppConfig struct {
 	HostLaunchProxyEnvEnabled *bool `json:"host_launch_proxy_env_enabled,omitempty"`
 	// HostLaunchExcludedInjections 记录各桌面宿主被用户显式移除的自动注入项（按归一化宿主 key 分组，仅接受可移除项 ID）。
 	HostLaunchExcludedInjections map[string][]string `json:"host_launch_excluded_injections,omitempty"`
-	ModelPresets                 []ModelPreset       `json:"model_presets,omitempty"`
+	// LocalControlEnabled 控制是否开启仅供本机访问的 AI / CLI 控制面（nil 默认开启）。
+	LocalControlEnabled *bool         `json:"local_control_enabled,omitempty"`
+	ModelPresets        []ModelPreset `json:"model_presets,omitempty"`
 }
 
 // ModelPricingOverride 单模型用户自定义计价覆盖规则。

@@ -14,9 +14,12 @@ type DesktopHostBridge struct {
 	IsTrayAvailable        func() bool
 	SetLightweightMode     func(enabled bool)
 	SetThemeMode           func(mode string)
-	SyncSessionBroadcaster func()
-	BeforeQuit             func()
-	DesktopNotifier        func(ctx context.Context, title, message string)
+	SyncSessionBroadcaster  func()
+	BeforeQuit              func()
+	DesktopNotifier         func(ctx context.Context, title, message string)
+	LocalControlStatus      func() (running bool, port int)
+	SetLocalControlEnabled  func(enabled bool) error
+	RotateLocalControlToken func() error
 }
 
 // NotifySurfaceVisibilityChanged 在主窗口或托盘浮窗可见性变化时唤醒后台额度轮询器重新计算闲置间隔。

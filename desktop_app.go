@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/internal/control"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/internal/tray"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/internal/webview"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
@@ -31,6 +32,7 @@ type desktopApp struct {
 	accountPool   *pool.AccountPool
 	eventBus      *service.EventBus
 	proxyServer   *proxy.Server
+	controlServer *control.Server
 	studioService *service.StudioService
 
 	sessionBroadcaster *service.SessionBroadcaster
@@ -40,6 +42,7 @@ type desktopApp struct {
 	recordCh chan model.ActivityLog
 	recordWg sync.WaitGroup
 
+	startInBackground bool
 	isLightweight     atomic.Bool
 	isFlyoutVisible   atomic.Bool
 	isWindowVisible   atomic.Bool
@@ -134,6 +137,7 @@ func newDesktopApp(paths *store.AppDataPaths) (*desktopApp, error) {
 		},
 	)
 	service.RegisterProcessDefaultUserAgentProvider(app.studioService)
+	app.controlServer = control.NewServer(app.studioService, paths.ControlStateFile(), paths.RootDir())
 	app.startActivityEnricher()
 
 	app.sessionBroadcaster = service.NewSessionBroadcaster(proxyServer.GetInFlightRegistry(), app.eventBus)
@@ -180,6 +184,11 @@ func (a *desktopApp) startBackgroundServices() {
 		log.Printf("✅ Antigravity Studio 代理服务已就绪，端口: %d", actualPort)
 	}
 	service.StartStudioService(a.studioService)
+	if a.controlServer != nil && a.configStore.Get().IsLocalControlEnabled() {
+		if err := a.controlServer.Start(); err != nil {
+			log.Printf("⚠️ 本地 AI 控制面启动失败: %v", err)
+		}
+	}
 	a.syncSessionBroadcaster()
 
 	trimCtx, cancel := context.WithCancel(context.Background())
@@ -209,6 +218,28 @@ func (a *desktopApp) bindDesktopHooks() {
 		SetThemeMode:           applyNativeThemeMode,
 		SyncSessionBroadcaster: a.syncSessionBroadcaster,
 		BeforeQuit:             a.armQuitWatchdog,
+		LocalControlStatus: func() (bool, int) {
+			if a.controlServer == nil {
+				return false, 0
+			}
+			return a.controlServer.Status()
+		},
+		SetLocalControlEnabled: func(enabled bool) error {
+			if a.controlServer == nil {
+				return nil
+			}
+			if enabled {
+				return a.controlServer.Start()
+			}
+			a.controlServer.Stop()
+			return nil
+		},
+		RotateLocalControlToken: func() error {
+			if a.controlServer == nil {
+				return nil
+			}
+			return a.controlServer.RotateToken()
+		},
 	})
 
 	// 在 App.Run 初始化原生后端前预设外观源，确保首帧窗口、Windows 标题栏按钮与 WebView 与应用主题一致。
@@ -263,7 +294,7 @@ func (a *desktopApp) onAppReady() {
 	if err == nil && tc != nil {
 		a.trayCtrlPtr.Store(tc)
 		a.trayCreated.Store(true)
-		if !a.isLightweight.Load() {
+		if !a.isLightweight.Load() && !a.startInBackground {
 			if win := a.ensureMainWindow(); win != nil {
 				win.Show()
 			}
@@ -296,6 +327,9 @@ func (a *desktopApp) Close() {
 	}
 	if a.sessionBroadcaster != nil {
 		a.sessionBroadcaster.Stop()
+	}
+	if a.controlServer != nil {
+		a.controlServer.Stop()
 	}
 	if a.proxyServer != nil {
 		_ = a.proxyServer.Stop()

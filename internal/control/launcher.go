@@ -1,0 +1,86 @@
+package control
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+)
+
+func launchStudioBackground(stateHint *StateFile) error {
+	bin := resolveStudioExecutable(stateHint)
+	if bin == "" {
+		return errors.New("未找到 Antigravity Studio 安装路径，请手动打开一次 Antigravity Studio")
+	}
+	cmd := exec.Command(bin, "--background")
+	cmd.Stdin = nil
+	cmd.Stdout = nil
+	cmd.Stderr = nil
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	_ = cmd.Process.Release()
+	return nil
+}
+
+func resolveStudioExecutable(stateHint *StateFile) string {
+	candidates := []string{
+		strings.TrimSpace(os.Getenv("ANTIGRAVITY_STUDIO_BIN")),
+	}
+	if stateHint != nil && strings.TrimSpace(stateHint.Executable) != "" {
+		candidates = append(candidates, strings.TrimSpace(stateHint.Executable))
+	}
+	if selfExe, err := os.Executable(); err == nil && looksLikeStudioMainBinary(selfExe) {
+		candidates = append(candidates, selfExe)
+	}
+	candidates = append(candidates, defaultStudioInstallPaths()...)
+
+	for _, candidate := range candidates {
+		if candidate == "" {
+			continue
+		}
+		if fi, err := os.Stat(candidate); err == nil && !fi.IsDir() {
+			return candidate
+		}
+	}
+	if found, err := exec.LookPath("antigravity-studio"); err == nil && found != "" {
+		return found
+	}
+	return ""
+}
+
+func looksLikeStudioMainBinary(exePath string) bool {
+	base := strings.ToLower(filepath.Base(strings.TrimSpace(exePath)))
+	if base == "" || strings.HasPrefix(base, "studioctl") || strings.HasSuffix(base, ".test") {
+		return false
+	}
+	return strings.Contains(base, "antigravity") || strings.Contains(base, "studio")
+}
+
+func defaultStudioInstallPaths() []string {
+	home, _ := os.UserHomeDir()
+	switch runtime.GOOS {
+	case "darwin":
+		return []string{
+			"/Applications/Antigravity Studio.app/Contents/MacOS/Antigravity Studio",
+			filepath.Join(home, "Applications", "Antigravity Studio.app", "Contents", "MacOS", "Antigravity Studio"),
+		}
+	case "windows":
+		localAppData := strings.TrimSpace(os.Getenv("LOCALAPPDATA"))
+		if localAppData == "" {
+			localAppData = filepath.Join(home, "AppData", "Local")
+		}
+		return []string{
+			filepath.Join(localAppData, "Programs", "Antigravity Studio", "Antigravity Studio.exe"),
+			filepath.Join(os.Getenv("ProgramFiles"), "Antigravity Studio", "Antigravity Studio.exe"),
+		}
+	default:
+		return []string{
+			"/usr/bin/antigravity-studio",
+			"/usr/local/bin/antigravity-studio",
+			filepath.Join(home, ".local", "bin", "antigravity-studio"),
+		}
+	}
+}
