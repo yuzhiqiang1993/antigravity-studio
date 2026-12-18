@@ -1,0 +1,200 @@
+package syncvault
+
+import (
+	"bytes"
+	"compress/gzip"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+const archiveObjectKey = "archive/bundle.json.gz"
+
+// ArchivePayload 是离线加密备份文件 (.agysync) 内部明文结构。
+type ArchivePayload struct {
+	FormatVersion            int                   `json:"format_version"`
+	CreatedAt                int64                 `json:"created_at"`
+	SourceMachine            string                `json:"source_machine,omitempty"`
+	Scope                    model.SyncScopeConfig `json:"scope"`
+	Accounts                 []AccountShard        `json:"accounts,omitempty"`
+	Tombstones               []TombstoneRecord     `json:"tombstones,omitempty"`
+	CustomTags               []string              `json:"custom_tags,omitempty"`
+	SuppressedHostSyncEmails []string              `json:"suppressed_host_sync_emails,omitempty"`
+	BYOK                     *BYOKPayload          `json:"byok,omitempty"`
+}
+
+// EncryptedArchive 是落盘的 .agysync 单文件 JSON 信封容器。
+type EncryptedArchive struct {
+	FormatVersion int         `json:"format_version"`
+	Header        VaultHeader `json:"header"`
+	Ciphertext    string      `json:"ciphertext"`
+}
+
+// EncodeEncryptedArchive 将 ArchivePayload 进行 gzip 压缩并以 XChaCha20-Poly1305 信封加密。
+func EncodeEncryptedArchive(payload ArchivePayload, passphrase string) ([]byte, error) {
+	if strings.TrimSpace(passphrase) == "" {
+		return nil, errors.New("请设置备份加密口令")
+	}
+	if payload.FormatVersion == 0 {
+		payload.FormatVersion = VaultFormatVersion
+	}
+	if payload.CreatedAt == 0 {
+		payload.CreatedAt = time.Now().UnixMilli()
+	}
+	rawJSON, err := json.Marshal(payload)
+	if err != nil {
+		return nil, fmt.Errorf("序列化备份数据失败: %w", err)
+	}
+	var gzBuf bytes.Buffer
+	gzWriter := gzip.NewWriter(&gzBuf)
+	if _, err := gzWriter.Write(rawJSON); err != nil {
+		_ = gzWriter.Close()
+		return nil, fmt.Errorf("压缩备份数据失败: %w", err)
+	}
+	if err := gzWriter.Close(); err != nil {
+		return nil, fmt.Errorf("完成压缩备份数据失败: %w", err)
+	}
+
+	header, cipher, err := CreateVault(passphrase)
+	if err != nil {
+		return nil, err
+	}
+	sealed, err := cipher.EncryptObject(archiveObjectKey, gzBuf.Bytes())
+	if err != nil {
+		return nil, fmt.Errorf("加密备份数据失败: %w", err)
+	}
+	envelope := EncryptedArchive{
+		FormatVersion: VaultFormatVersion,
+		Header:        *header,
+		Ciphertext:    base64.StdEncoding.EncodeToString(sealed),
+	}
+	return json.MarshalIndent(envelope, "", "  ")
+}
+
+// DecodeEncryptedArchive 使用口令解密并解压 .agysync 文件字节。
+func DecodeEncryptedArchive(raw []byte, passphrase string) (*ArchivePayload, error) {
+	var envelope EncryptedArchive
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return nil, errors.New("无法识别的备份文件格式，请确认选择了有效的 .agysync 文件")
+	}
+	if envelope.FormatVersion != VaultFormatVersion {
+		return nil, fmt.Errorf("不支持的备份文件版本: %d", envelope.FormatVersion)
+	}
+	cipher, err := OpenVault(envelope.Header, passphrase)
+	if err != nil {
+		return nil, err
+	}
+	sealed, err := base64.StdEncoding.DecodeString(envelope.Ciphertext)
+	if err != nil {
+		return nil, ErrCiphertextCorrupted
+	}
+	gzData, err := cipher.DecryptObject(archiveObjectKey, sealed)
+	if err != nil {
+		return nil, err
+	}
+	gzReader, err := gzip.NewReader(bytes.NewReader(gzData))
+	if err != nil {
+		return nil, ErrCiphertextCorrupted
+	}
+	defer gzReader.Close()
+	// 限制最大解压 64MB 防止异常压缩炸弹
+	plain, err := io.ReadAll(io.LimitReader(gzReader, 64<<20))
+	if err != nil {
+		return nil, fmt.Errorf("解压备份文件失败: %w", err)
+	}
+	var payload ArchivePayload
+	if err := json.Unmarshal(plain, &payload); err != nil {
+		return nil, ErrCiphertextCorrupted
+	}
+	return &payload, nil
+}
+
+// PreviewEncryptedArchiveImport 将解封后的离线备份与本机现状对比，生成合并恢复预览。
+func PreviewEncryptedArchiveImport(
+	filePath string,
+	sizeBytes int64,
+	payload *ArchivePayload,
+	localAccounts []model.AccountInfo,
+	localCfg model.AppConfig,
+	includeProxy bool,
+) model.EncryptedBackupInspectResult {
+	res := model.EncryptedBackupInspectResult{
+		FilePath:      filePath,
+		FormatVersion: payload.FormatVersion,
+		CreatedAt:     payload.CreatedAt,
+		SourceMachine: payload.SourceMachine,
+		SizeBytes:     sizeBytes,
+		HasAccounts:   payload.Scope.Accounts && (len(payload.Accounts) > 0 || len(payload.Tombstones) > 0),
+		HasBYOK:       payload.Scope.BYOK && payload.BYOK != nil,
+		Accounts:      []model.SyncAccountDiffItem{},
+		Warnings:      []string{},
+	}
+
+	localByKey := make(map[string]AccountShard, len(localAccounts))
+	for _, acc := range localAccounts {
+		if shard, ok := ExtractAccountShard(acc, includeProxy, 0, ""); ok {
+			localByKey[shard.AccountKey] = shard
+		}
+	}
+	for _, shard := range payload.Accounts {
+		key := AccountKeyForEmail(shard.Email)
+		shard.AccountKey = key
+		localShard, exists := localByKey[key]
+		if !exists {
+			res.Accounts = append(res.Accounts, makeDiffItem(shard, model.SyncActionAddLocal, "将新增到本机账号池", 0, shard.UpdatedAt, false))
+			res.AccountsAdded++
+			continue
+		}
+		if AccountContentHash(localShard, includeProxy) == AccountContentHash(shard, includeProxy) {
+			res.Accounts = append(res.Accounts, makeDiffItem(shard, model.SyncActionUpToDate, "与本机当前账号一致", 0, shard.UpdatedAt, false))
+			res.AccountsUnchanged++
+			continue
+		}
+		credChanged := strings.TrimSpace(localShard.RefreshToken) != strings.TrimSpace(shard.RefreshToken)
+		res.Accounts = append(res.Accounts, makeDiffItem(shard, model.SyncActionUpdateLocal, describeAccountChange(localShard, shard, includeProxy), 0, shard.UpdatedAt, credChanged))
+		res.AccountsUpdated++
+	}
+	for _, tomb := range payload.Tombstones {
+		key := AccountKeyForEmail(tomb.Email)
+		if localShard, exists := localByKey[key]; exists {
+			res.Accounts = append(res.Accounts, makeDiffItem(localShard, model.SyncActionDeleteLocal, "备份中包含删除记录（勾选应用删除记录后才移除）", 0, tomb.DeletedAt, false))
+			res.AccountsTombstoned++
+		}
+	}
+	sortAccountDiffs(res.Accounts)
+
+	localBYOK, skippedCreds := ExtractBYOKPayload(localCfg, localAccounts)
+	byokPreview := model.SyncBYOKPreview{
+		ProvidersLocal:          len(localBYOK.Providers),
+		BindingsLocal:           len(localBYOK.ProviderModelBindings),
+		VariantsLocal:           len(localBYOK.ModelRouteVariants),
+		RelayStrategyLocal:      string(localBYOK.AccountPoolRelayConfig.Strategy),
+		SkippedCredentialsFiles: nonNilSlice(skippedCreds),
+		RemoteMachine:           payload.SourceMachine,
+		RemoteUpdatedAt:         payload.CreatedAt,
+	}
+	if payload.BYOK != nil {
+		byokPreview.ProvidersRemote = len(payload.BYOK.Providers)
+		byokPreview.BindingsRemote = len(payload.BYOK.ProviderModelBindings)
+		byokPreview.VariantsRemote = len(payload.BYOK.ModelRouteVariants)
+		byokPreview.RelayStrategyRemote = string(payload.BYOK.AccountPoolRelayConfig.Strategy)
+		if BYOKContentHash(localBYOK) == BYOKContentHash(*payload.BYOK) {
+			byokPreview.Action = model.SyncActionUpToDate
+			byokPreview.Summary = "备份中的 BYOK 配置与本机完全一致"
+		} else {
+			byokPreview.Action = model.SyncActionUpdateLocal
+			byokPreview.Summary = "恢复将使用备份中的 BYOK 服务商与路由策略（保留本机代理与路径设置）"
+		}
+	} else {
+		byokPreview.Action = model.SyncActionSkipped
+		byokPreview.Summary = "该备份文件未包含 BYOK 配置"
+	}
+	res.BYOK = byokPreview
+	return res
+}

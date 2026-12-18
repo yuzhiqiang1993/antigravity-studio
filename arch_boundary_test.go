@@ -28,8 +28,9 @@ func TestPackageDependencyBoundaries(t *testing.T) {
 		"pkg/quota":        {"pkg/auxiliary", "pkg/catalog", "pkg/host", "pkg/pool", "pkg/proxy", "pkg/service", "pkg/session", "pkg/update", "pkg/usage"},
 		"pkg/store":        {"pkg/auth", "pkg/auxiliary", "pkg/catalog", "pkg/host", "pkg/network", "pkg/pool", "pkg/proxy", "pkg/quota", "pkg/service", "pkg/session", "pkg/update", "pkg/usage"},
 		"pkg/usage":        {"pkg/auth", "pkg/auxiliary", "pkg/catalog", "pkg/host", "pkg/network", "pkg/pool", "pkg/proxy", "pkg/quota", "pkg/service", "pkg/update"},
-		"pkg/proxy":        {"pkg/auth", "pkg/auxiliary", "pkg/host", "pkg/quota", "pkg/service", "pkg/session", "pkg/update", "pkg/usage"},
-		"pkg/host":         {"pkg/auxiliary", "pkg/catalog", "pkg/pool", "pkg/proxy", "pkg/quota", "pkg/service", "pkg/update", "pkg/usage"},
+		"pkg/proxy":        {"pkg/auth", "pkg/auxiliary", "pkg/host", "pkg/quota", "pkg/service", "pkg/session", "pkg/syncvault", "pkg/update", "pkg/usage"},
+		"pkg/host":         {"pkg/auxiliary", "pkg/catalog", "pkg/pool", "pkg/proxy", "pkg/quota", "pkg/service", "pkg/syncvault", "pkg/update", "pkg/usage"},
+		"pkg/syncvault":    {"pkg/auth", "pkg/auxiliary", "pkg/catalog", "pkg/host", "pkg/network", "pkg/pool", "pkg/proxy", "pkg/quota", "pkg/service", "pkg/session", "pkg/store", "pkg/update", "pkg/usage"},
 	}
 	forbiddenExternal := map[string][]string{
 		"pkg/model":   {"os", "path/filepath", "runtime"},
