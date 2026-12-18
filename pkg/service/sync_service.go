@@ -1,0 +1,399 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/syncvault"
+)
+
+type syncCoordinator struct {
+	mu    sync.Mutex
+	store *syncvault.LocalStore
+}
+
+func (s *StudioService) syncLocalStore() (*syncvault.LocalStore, error) {
+	if s == nil || s.syncCoord.store == nil {
+		return nil, errors.New("同步存储未初始化")
+	}
+	return s.syncCoord.store, nil
+}
+
+func (s *StudioService) recordSyncAccountDeletions(emails ...string) {
+	if s == nil || s.syncCoord.store == nil || len(emails) == 0 {
+		return
+	}
+	_ = s.syncCoord.store.RecordAccountDeletion(emails...)
+}
+
+func (s *StudioService) clearSyncAccountTombstones(emails ...string) {
+	if s == nil || s.syncCoord.store == nil || len(emails) == 0 {
+		return
+	}
+	_ = s.syncCoord.store.ClearAccountTombstone(emails...)
+}
+
+func (s *StudioService) syncHTTPClient(networkMode string) *http.Client {
+	if networkMode == model.SyncNetworkFollowStudio && s != nil && s.clientRegistry != nil {
+		if tr := s.clientRegistry.GlobalTransport(); tr != nil {
+			return &http.Client{Timeout: 45 * time.Second, Transport: tr}
+		}
+	}
+	directTransport := &http.Transport{
+		Proxy: nil,
+		DialContext: (&net.Dialer{
+			Timeout:   15 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		TLSHandshakeTimeout:   15 * time.Second,
+		MaxIdleConns:          8,
+		IdleConnTimeout:       60 * time.Second,
+		ExpectContinueTimeout: 2 * time.Second,
+	}
+	return &http.Client{Timeout: 45 * time.Second, Transport: directTransport}
+}
+
+func (s *StudioService) buildSyncTargetStatus() (model.SyncTargetStatus, error) {
+	localStore, err := s.syncLocalStore()
+	if err != nil {
+		return model.SyncTargetStatus{}, err
+	}
+	cfg, configured, err := localStore.LoadTargetConfig()
+	if err != nil {
+		return model.SyncTargetStatus{}, err
+	}
+	sec, secErr := localStore.LoadSecrets()
+	if secErr != nil {
+		sec = syncvault.LocalSecrets{}
+	}
+	state, err := localStore.LoadState()
+	if err != nil {
+		return model.SyncTargetStatus{}, err
+	}
+
+	var accounts []model.AccountInfo
+	if s.accountStore != nil {
+		accounts = s.accountStore.GetAccounts()
+	}
+	var appCfg model.AppConfig
+	if s.configStore != nil {
+		appCfg = s.configStore.Get()
+	}
+	_, skippedCreds := syncvault.ExtractBYOKPayload(appCfg, accounts)
+	if skippedCreds == nil {
+		skippedCreds = []string{}
+	}
+
+	return model.SyncTargetStatus{
+		Configured:                    configured && strings.TrimSpace(sec.Passphrase) != "",
+		HasSecret:                     strings.TrimSpace(sec.Secret) != "",
+		HasPassphrase:                 strings.TrimSpace(sec.Passphrase) != "",
+		Config:                        cfg,
+		MachineID:                     state.MachineID,
+		MachineName:                   state.MachineName,
+		LastSyncAt:                    state.LastSyncAt,
+		LastSyncMachine:               state.LastSyncMachine,
+		LastSyncSummary:               state.LastSyncSummary,
+		LocalAccountCount:             len(accounts),
+		LocalProviderCount:            len(appCfg.Providers),
+		LocalBindingCount:             len(appCfg.ProviderModelBindings),
+		LocalVariantCount:             len(appCfg.ModelRouteVariants),
+		LocalPendingChanges:           syncvault.CountLocalPendingChanges(state, cfg.Scope, accounts, appCfg),
+		LocalCredentialsFileProviders: skippedCreds,
+		LastBackupDir:                 state.LastBackupDir,
+	}, nil
+}
+
+func (s *StudioService) resolveTargetSecrets(req model.SyncTargetSaveRequest) (secret string, passphrase string, oldPassphrase string, err error) {
+	localStore, err := s.syncLocalStore()
+	if err != nil {
+		return "", "", "", err
+	}
+	existing, _ := localStore.LoadSecrets()
+	secret = strings.TrimSpace(req.Secret)
+	if secret == "" && req.KeepExistingSecret {
+		secret = existing.Secret
+	}
+	passphrase = strings.TrimSpace(req.Passphrase)
+	if passphrase == "" && req.KeepExistingPassphrase {
+		passphrase = existing.Passphrase
+	}
+	return secret, passphrase, existing.Passphrase, nil
+}
+
+func validateTargetSaveInputs(cfg model.SyncTargetConfig, secret, passphrase string) error {
+	if strings.TrimSpace(passphrase) == "" {
+		return errors.New("未设置同步加密口令，为保护账号与 API Key 安全禁止明文同步")
+	}
+	switch cfg.Backend {
+	case model.SyncBackendGitHub:
+		if _, _, ok := syncvault.NormalizeGitHubRepo(cfg.Repo); !ok {
+			return errors.New("请填写有效的 GitHub 私有仓库（格式：owner/repo 或仓库链接）")
+		}
+		if strings.TrimSpace(secret) == "" {
+			return errors.New("请填写 GitHub Personal Access Token")
+		}
+	case model.SyncBackendLocal:
+		if strings.TrimSpace(cfg.LocalPath) == "" {
+			return errors.New("请选择或填写本地同步文件夹路径")
+		}
+	case model.SyncBackendWebDAV:
+		if strings.TrimSpace(cfg.Endpoint) == "" {
+			return errors.New("请填写 WebDAV 目录地址")
+		}
+		if strings.TrimSpace(cfg.Username) == "" || strings.TrimSpace(secret) == "" {
+			return errors.New("请填写 WebDAV 账号与应用专用密码")
+		}
+	case model.SyncBackendS3:
+		if strings.TrimSpace(cfg.Endpoint) == "" || strings.TrimSpace(cfg.Bucket) == "" {
+			return errors.New("请填写 S3 Endpoint 与 Bucket 名称")
+		}
+		if strings.TrimSpace(cfg.Username) == "" || strings.TrimSpace(secret) == "" {
+			return errors.New("请填写 S3 Access Key 与 Secret Key")
+		}
+	default:
+		return fmt.Errorf("不支持的同步存储类型: %q", cfg.Backend)
+	}
+	return nil
+}
+
+func (s *StudioService) openConfiguredBackend() (syncvault.StorageBackend, model.SyncTargetConfig, syncvault.LocalSecrets, error) {
+	localStore, err := s.syncLocalStore()
+	if err != nil {
+		return nil, model.SyncTargetConfig{}, syncvault.LocalSecrets{}, err
+	}
+	cfg, configured, err := localStore.LoadTargetConfig()
+	if err != nil {
+		return nil, cfg, syncvault.LocalSecrets{}, err
+	}
+	sec, err := localStore.LoadSecrets()
+	if err != nil {
+		return nil, cfg, syncvault.LocalSecrets{}, err
+	}
+	if !configured || strings.TrimSpace(sec.Passphrase) == "" {
+		return nil, cfg, sec, errors.New("请先配置同步存储位置与加密口令")
+	}
+	backend, err := syncvault.NewBackend(cfg, sec.Secret, s.syncHTTPClient(cfg.NetworkMode))
+	if err != nil {
+		return nil, cfg, sec, err
+	}
+	return backend, cfg, sec, nil
+}
+
+func (s *StudioService) planSyncAgainstRemote(
+	ctx context.Context,
+	backend syncvault.StorageBackend,
+	cfg model.SyncTargetConfig,
+	passphrase string,
+	scope model.SyncScopeConfig,
+	conflictResolution string,
+) (*syncvault.SyncPlan, *syncvault.RemoteSnapshot, *syncvault.Cipher, error) {
+	localStore, err := s.syncLocalStore()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	state, err := localStore.LoadState()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	remote, cipher, err := syncvault.FetchRemoteSnapshot(ctx, backend, passphrase)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+
+	var localAccounts []model.AccountInfo
+	var localTags, localSuppressed []string
+	if s.accountStore != nil {
+		localAccounts = s.accountStore.GetAccounts()
+		localTags = s.accountStore.GetCustomTags()
+		localSuppressed = s.accountStore.GetSuppressedHostSyncEmails()
+	}
+	var localCfg model.AppConfig
+	if s.configStore != nil {
+		localCfg = s.configStore.Get()
+	}
+
+	targetLabel := cfg.DisplayName
+	if targetLabel == "" {
+		targetLabel = defaultTargetLabel(cfg)
+	}
+	plan := syncvault.BuildSyncPlan(syncvault.SyncPlanInput{
+		TargetLabel:          targetLabel,
+		Backend:              cfg.Backend,
+		Scope:                scope,
+		NowMillis:            time.Now().UnixMilli(),
+		LocalState:           state,
+		LocalAccounts:        localAccounts,
+		LocalCustomTags:      localTags,
+		LocalSuppressed:      localSuppressed,
+		LocalConfig:          localCfg,
+		Remote:               *remote,
+		BYOKConflictOverride: conflictResolution,
+	})
+	return plan, remote, cipher, nil
+}
+
+func (s *StudioService) applySyncedAccountsToLocal(
+	shards []syncvault.AccountShard,
+	deleteEmails []string,
+	includeProxy bool,
+	customTags []string,
+	suppressedEmails []string,
+) (store.AccountSyncMergeResult, error) {
+	if s.accountStore == nil {
+		return store.AccountSyncMergeResult{}, nil
+	}
+	upserts := make([]model.AccountInfo, 0, len(shards))
+	for _, shard := range shards {
+		upserts = append(upserts, accountInfoFromShard(shard, includeProxy))
+	}
+	res, err := s.accountStore.ApplySyncedAccounts(store.AccountSyncMergeBatch{
+		Upserts:               upserts,
+		DeleteEmails:          deleteEmails,
+		IncludeProxy:          includeProxy,
+		MergeCustomTags:       customTags,
+		MergeSuppressedEmails: suppressedEmails,
+	})
+	if err != nil {
+		return store.AccountSyncMergeResult{}, err
+	}
+	if res.Added > 0 || res.Updated > 0 || res.Deleted > 0 {
+		pruneStaleAccountProxyClients(s)
+		emitAccountMutation(s, true)
+		for _, id := range res.AddedAccountID {
+			refreshAccountQuotaAsync(s, id, time.Now().Add(-5*time.Second))
+		}
+	}
+	return res, nil
+}
+
+func (s *StudioService) applySyncedBYOKToLocal(payload syncvault.BYOKPayload) error {
+	if s.configStore == nil {
+		return nil
+	}
+	if _, err := s.updateConfigWithAccounts(func(cfg *model.AppConfig, accounts []model.AccountInfo) error {
+		syncvault.ApplyBYOKPayload(cfg, payload, accounts)
+		if officialIDs := officialRuntimeModelIDs(s.catalogProbe); len(officialIDs) > 0 {
+			if _, err := model.MigrateCustomRuntimeModelIDs(cfg, officialIDs); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	s.catalogState.providerListings.Range(func(key, _ any) bool {
+		s.catalogState.providerListings.Delete(key)
+		return true
+	})
+	s.applyRelayConfig()
+	return nil
+}
+
+func (s *StudioService) createPreSyncBackup() (string, error) {
+	localStore, err := s.syncLocalStore()
+	if err != nil || s.paths == nil {
+		return "", err
+	}
+	return localStore.CreatePreSyncBackup(s.paths.AccountsFile(), s.paths.ConfigFile())
+}
+
+func (s *StudioService) resolveBackupPassphrase(explicit string, useVault bool) (string, error) {
+	trimmed := strings.TrimSpace(explicit)
+	if trimmed != "" {
+		return trimmed, nil
+	}
+	if useVault {
+		localStore, err := s.syncLocalStore()
+		if err != nil {
+			return "", err
+		}
+		sec, err := localStore.LoadSecrets()
+		if err != nil {
+			return "", err
+		}
+		if strings.TrimSpace(sec.Passphrase) != "" {
+			return sec.Passphrase, nil
+		}
+	}
+	return "", errors.New("请输入备份加密口令")
+}
+
+func accountInfoFromShard(shard syncvault.AccountShard, includeProxy bool) model.AccountInfo {
+	acc := model.AccountInfo{
+		ID: shard.AccountKey,
+		Profile: model.AccountProfile{
+			Email:     strings.TrimSpace(shard.Email),
+			Name:      strings.TrimSpace(shard.Name),
+			AvatarURL: strings.TrimSpace(shard.AvatarURL),
+			Tier:      shard.Tier,
+			PlanName:  shard.PlanName,
+		},
+		Tokens: model.OAuthTokens{
+			RefreshToken: strings.TrimSpace(shard.RefreshToken),
+			TokenType:    strings.TrimSpace(shard.TokenType),
+		},
+		IsPinned:   shard.IsPinned,
+		SortOrder:  shard.SortOrder,
+		AddedAt:    shard.AddedAt,
+		CustomNote: shard.CustomNote,
+		Tags:       shard.Tags,
+		UltraTier:  shard.UltraTier,
+	}
+	if includeProxy {
+		acc.ProxyConfig = shard.ProxyConfig
+	}
+	return acc
+}
+
+func defaultTargetLabel(cfg model.SyncTargetConfig) string {
+	switch cfg.Backend {
+	case model.SyncBackendGitHub:
+		if strings.TrimSpace(cfg.Repo) != "" {
+			return "GitHub · " + strings.TrimSpace(cfg.Repo)
+		}
+		return "GitHub 私有仓库"
+	case model.SyncBackendLocal:
+		return "本地同步目录"
+	case model.SyncBackendWebDAV:
+		return "WebDAV"
+	case model.SyncBackendS3:
+		return "S3 对象存储"
+	default:
+		return "未配置"
+	}
+}
+
+func formatSyncSummary(added, updated, deleted, pushed int, byokAction string) string {
+	var parts []string
+	if added > 0 {
+		parts = append(parts, fmt.Sprintf("+%d 新增", added))
+	}
+	if updated > 0 {
+		parts = append(parts, fmt.Sprintf("%d 更新", updated))
+	}
+	if deleted > 0 {
+		parts = append(parts, fmt.Sprintf("%d 移除", deleted))
+	}
+	if pushed > 0 {
+		parts = append(parts, fmt.Sprintf("%d 推送", pushed))
+	}
+	switch byokAction {
+	case model.SyncActionUpdateLocal:
+		parts = append(parts, "已拉取 BYOK")
+	case model.SyncActionPushRemote:
+		parts = append(parts, "已推送 BYOK")
+	}
+	if len(parts) == 0 {
+		return "双端已是最新"
+	}
+	return strings.Join(parts, " · ")
+}

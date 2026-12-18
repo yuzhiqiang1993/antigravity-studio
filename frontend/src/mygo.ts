@@ -734,6 +734,71 @@ export interface EgressRegionResult {
   error?: string;
 }
 
+/** EncryptedBackupExportRequest 是导出本地加密备份 (.agysync) 的请求。 */
+export interface EncryptedBackupExportRequest {
+  scope: SyncScopeConfig;
+  passphrase?: string;
+  use_vault_passphrase: boolean;
+  title?: string;
+}
+
+/** EncryptedBackupExportResult 是离线加密备份导出的结果。 */
+export interface EncryptedBackupExportResult {
+  file_path: string;
+  size_bytes: number;
+  account_count: number;
+  provider_count: number;
+  binding_count: number;
+  skipped_credentials_files: string[];
+}
+
+/** EncryptedBackupImportRequest 是合并恢复本地加密备份文件的请求。 */
+export interface EncryptedBackupImportRequest {
+  file_path: string;
+  passphrase?: string;
+  use_vault_passphrase: boolean;
+  import_accounts: boolean;
+  import_byok: boolean;
+  include_account_proxy: boolean;
+  apply_tombstones: boolean;
+}
+
+/** EncryptedBackupImportResult 是合并恢复离线备份的结果。 */
+export interface EncryptedBackupImportResult {
+  restored_at: number;
+  accounts_added: number;
+  accounts_updated: number;
+  accounts_deleted: number;
+  byok_restored: boolean;
+  backup_dir?: string;
+  warnings: string[];
+}
+
+/** EncryptedBackupInspectRequest 是解密预览离线备份文件的请求。 */
+export interface EncryptedBackupInspectRequest {
+  file_path: string;
+  passphrase?: string;
+  use_vault_passphrase: boolean;
+}
+
+/** EncryptedBackupInspectResult 是解密离线备份后与当前本机比对的预览结果。 */
+export interface EncryptedBackupInspectResult {
+  file_path: string;
+  format_version: number;
+  created_at: number;
+  source_machine?: string;
+  size_bytes: number;
+  has_accounts: boolean;
+  has_byok: boolean;
+  accounts: SyncAccountDiffItem[];
+  accounts_added: number;
+  accounts_updated: number;
+  accounts_tombstoned: number;
+  accounts_unchanged: number;
+  byok: SyncBYOKPreview;
+  warnings: string[];
+}
+
 /** GoogleCredentialsFileInfo 服务账号凭据文件的非敏感摘要，供配置界面自动填充（不含私钥）。 */
 export interface GoogleCredentialsFileInfo {
   path: string;
@@ -1804,6 +1869,149 @@ export interface SubagentRoleRule {
   enabled: boolean;
 }
 
+/** SyncAccountDiffItem 描述单个账号在同步或恢复预览中的变化明细。 */
+export interface SyncAccountDiffItem {
+  account_key: string;
+  email: string;
+  name?: string;
+  tier?: string;
+  tags: string[];
+  action: string;
+  detail?: string;
+  source_machine?: string;
+  local_updated_at?: number;
+  remote_updated_at?: number;
+  credential_changed?: boolean;
+}
+
+/** SyncBYOKPreview 描述 BYOK 服务商、路由绑定与调度策略的同步预览。 */
+export interface SyncBYOKPreview {
+  providers_local: number;
+  providers_remote: number;
+  bindings_local: number;
+  bindings_remote: number;
+  variants_local: number;
+  variants_remote: number;
+  relay_strategy_local?: string;
+  relay_strategy_remote?: string;
+  action: string;
+  conflict: boolean;
+  local_updated_at?: number;
+  remote_updated_at?: number;
+  remote_machine?: string;
+  summary?: string;
+  skipped_credentials_files: string[];
+}
+
+/** SyncConnectionTestResult 描述测试远端/目录读写权限的结果。 */
+export interface SyncConnectionTestResult {
+  success: boolean;
+  remote_initialized: boolean;
+  latency_ms: number;
+  message?: string;
+}
+
+/** SyncExecuteRequest 是用户确认后的同步执行参数。 */
+export interface SyncExecuteRequest {
+  scope: SyncScopeConfig;
+  byok_conflict_resolution?: string;
+}
+
+/** SyncExecuteResult 是同步执行完成后的汇总报告。 */
+export interface SyncExecuteResult {
+  synced_at: number;
+  accounts_added: number;
+  accounts_updated: number;
+  accounts_deleted: number;
+  accounts_pushed: number;
+  byok_action: string;
+  backup_dir?: string;
+  warnings: string[];
+  status: SyncTargetStatus;
+}
+
+/** SyncPreviewResult 是一次远端比对后的完整同步预览。 */
+export interface SyncPreviewResult {
+  target_label: string;
+  backend: string;
+  remote_initialized: boolean;
+  remote_machine_name?: string;
+  remote_updated_at?: number;
+  estimated_payload_bytes: number;
+  scope: SyncScopeConfig;
+  accounts: SyncAccountDiffItem[];
+  accounts_added_local: number;
+  accounts_updated_local: number;
+  accounts_deleted_local: number;
+  accounts_pushed_remote: number;
+  accounts_deleted_remote: number;
+  accounts_unchanged: number;
+  byok: SyncBYOKPreview;
+  warnings: string[];
+  has_changes: boolean;
+}
+
+/** SyncScopeConfig 定义一期同步范围（账号池与 BYOK 路由策略）。 */
+export interface SyncScopeConfig {
+  accounts: boolean;
+  byok: boolean;
+  include_account_proxy: boolean;
+}
+
+/** SyncTargetConfig 保存非敏感的同步目标配置（写入本机独立配置，不含密码/Secret/口令）。 */
+export interface SyncTargetConfig {
+  /** github | local | webdav | s3 */
+  backend: string;
+  preset: string;
+  display_name: string;
+  local_path?: string;
+  endpoint?: string;
+  bucket?: string;
+  region?: string;
+  /** GitHub 私有仓库 owner/repo */
+  repo?: string;
+  /** GitHub 分支（留空自动取默认分支） */
+  branch?: string;
+  prefix?: string;
+  path_style?: boolean;
+  /** WebDAV 账号或 S3 Access Key */
+  username?: string;
+  /** direct | follow_studio */
+  network_mode: string;
+  scope: SyncScopeConfig;
+}
+
+/** SyncTargetSaveRequest 表示前端提交的存储配置与加密口令保存/测试请求。 */
+export interface SyncTargetSaveRequest {
+  config: SyncTargetConfig;
+  secret?: string;
+  keep_existing_secret: boolean;
+  passphrase?: string;
+  keep_existing_passphrase: boolean;
+  change_passphrase?: boolean;
+  test_connection: boolean;
+}
+
+/** SyncTargetStatus 向前端展示本机同步配置、上次同步摘要与本地资产统计（不含敏感凭据）。 */
+export interface SyncTargetStatus {
+  configured: boolean;
+  has_secret: boolean;
+  has_passphrase: boolean;
+  config: SyncTargetConfig;
+  machine_id: string;
+  machine_name: string;
+  last_sync_at: number;
+  last_sync_machine?: string;
+  last_sync_summary?: string;
+  local_account_count: number;
+  local_provider_count: number;
+  local_binding_count: number;
+  local_variant_count: number;
+  local_pending_changes: number;
+  local_credentials_file_providers: string[];
+  last_backup_dir?: string;
+}
+
 /** SystemSummaryDTO 系统运行与网关概览汇总强类型契约。 */
 export interface SystemSummaryDTO {
   total_requests: number;
@@ -2300,6 +2508,10 @@ export const StudioService = {
   ensureOfficialCatalog(): Promise<void> {
     return call("StudioService.EnsureOfficialCatalog");
   },
+  /** ExecuteSync 执行一次端到端加密双向同步，合入前自动保留本机原文件回滚副本。 */
+  executeSync(req: SyncExecuteRequest): Promise<SyncExecuteResult> {
+    return call("StudioService.ExecuteSync", req);
+  },
   /**
    * ExplainNetworkDiagnosis 让 AI 标题模型把体检结论润色成一句建议。
    *
@@ -2319,6 +2531,10 @@ export const StudioService = {
   /** ExportAccountsToFile 安全导出凭据文件；CPA 多账号返回新建目录路径，取消时返回空路径。 */
   exportAccountsToFile(format: string, title: string): Promise<string> {
     return call("StudioService.ExportAccountsToFile", format, title);
+  },
+  /** ExportEncryptedBackup 弹出保存对话框并导出单文件端到端加密备份 (.agysync)。 */
+  exportEncryptedBackup(req: EncryptedBackupExportRequest): Promise<EncryptedBackupExportResult> {
+    return call("StudioService.ExportEncryptedBackup", req);
   },
   /**
    * FetchProviderModels 探测供应商真实模型列表（只读探测，不写入配置）。
@@ -2516,6 +2732,10 @@ export const StudioService = {
   getSuppressedHostSyncEmails(): Promise<string[]> {
     return call("StudioService.GetSuppressedHostSyncEmails");
   },
+  /** GetSyncStatus 返回当前同步目标配置摘要、本机资产统计与待同步变更计数（不含明文凭据）。 */
+  getSyncStatus(): Promise<SyncTargetStatus> {
+    return call("StudioService.GetSyncStatus");
+  },
   /** GetTopRelayBackupAccounts 返回模型或模型族的接力候选预览，不修改配置或服务绑定。 */
   getTopRelayBackupAccounts(hostAccountID: string, modelID: string): Promise<AccountInfo[]> {
     return call("StudioService.GetTopRelayBackupAccounts", hostAccountID, modelID);
@@ -2572,6 +2792,10 @@ export const StudioService = {
   importBatchInput(rawText: string): Promise<BatchImportResult | null> {
     return call("StudioService.ImportBatchInput", rawText);
   },
+  /** ImportEncryptedBackup 以合并模式恢复本地 .agysync 加密备份文件（写前自动备份本机原文件）。 */
+  importEncryptedBackup(req: EncryptedBackupImportRequest): Promise<EncryptedBackupImportResult> {
+    return call("StudioService.ImportEncryptedBackup", req);
+  },
   /** InjectHostComposer 启动对指定宿主（空串或 "all" 表示全部就绪宿主）的 CDP Composer HUD 热注入。 */
   injectHostComposer(hostType: string): Promise<void> {
     return call("StudioService.InjectHostComposer", hostType);
@@ -2579,6 +2803,10 @@ export const StudioService = {
   /** InjectHostProxy 注入宿主代理配置，并返回本次对运行中宿主的实际生效方式（热切换或待重启生效）。 */
   injectHostProxy(hostType: string): Promise<HostProxyToggleResult | null> {
     return call("StudioService.InjectHostProxy", hostType);
+  },
+  /** InspectEncryptedBackup 使用指定口令解密 .agysync 文件并生成与当前本机的合并预览。 */
+  inspectEncryptedBackup(req: EncryptedBackupInspectRequest): Promise<EncryptedBackupInspectResult> {
+    return call("StudioService.InspectEncryptedBackup", req);
   },
   /** InspectGoogleCredentialsFile 校验指定路径的服务账号凭据文件并返回非敏感摘要（不含私钥）。 */
   inspectGoogleCredentialsFile(path: string): Promise<GoogleCredentialsFileInfo | null> {
@@ -2635,6 +2863,14 @@ export const StudioService = {
   optimizePrompt(req: PromptOptimizeRequest): Promise<PromptOptimizeResult | null> {
     return call("StudioService.OptimizePrompt", req);
   },
+  /** PickEncryptedBackupFile 打开系统文件选择器，选取本地 .agysync 加密备份文件。 */
+  pickEncryptedBackupFile(title: string): Promise<string> {
+    return call("StudioService.PickEncryptedBackupFile", title);
+  },
+  /** PickSyncLocalDirectory 打开系统目录选择器，选取本地同步文件夹（如 iCloud / OneDrive / Syncthing）。 */
+  pickSyncLocalDirectory(title: string): Promise<string> {
+    return call("StudioService.PickSyncLocalDirectory", title);
+  },
   /**
    * PickWorkspaceImportDirectory 打开系统目录选择器，选取包含 .code-workspace 文件的目录。
    * 用户取消选择时返回空字符串与 nil 错误。
@@ -2663,6 +2899,10 @@ export const StudioService = {
    */
   prepareHostLaunch(hostType: string): Promise<HostLaunchPreflightResult> {
     return call("StudioService.PrepareHostLaunch", hostType);
+  },
+  /** PreviewSyncPlan 读取远端加密快照并与本机对比，返回可视化变更预览（不改写本机或远端）。 */
+  previewSyncPlan(scope: SyncScopeConfig): Promise<SyncPreviewResult> {
+    return call("StudioService.PreviewSyncPlan", scope);
   },
   /**
    * ProbeCurrentNetwork 匿名探测当前全局出站路由的 Antigravity 可用性、出口地区与本地网关健康。
@@ -2765,6 +3005,14 @@ export const StudioService = {
   /** SaveSingleProviderModel 仅编辑目标模型；服务商配置、兄弟模型和开关状态均以锁内的当前配置为准。 */
   saveSingleProviderModel(binding: ProviderModelBinding): Promise<void> {
     return call("StudioService.SaveSingleProviderModel", binding);
+  },
+  /** SaveSyncScope 持久化同步范围偏好（Google 账号池 / BYOK 策略 / 单账号代理开关）。 */
+  saveSyncScope(scope: SyncScopeConfig): Promise<SyncTargetStatus> {
+    return call("StudioService.SaveSyncScope", scope);
+  },
+  /** SaveSyncTargetConfig 保存同步存储目标与本机加密口令；支持保存前连通性校验与在线更换主口令。 */
+  saveSyncTargetConfig(req: SyncTargetSaveRequest): Promise<SyncTargetStatus> {
+    return call("StudioService.SaveSyncTargetConfig", req);
   },
   /**
    * ScanWorkspaceImportSource 扫描单个 .code-workspace 文件或目录下的所有工作区文件，
@@ -2955,6 +3203,10 @@ export const StudioService = {
    */
   testProviderModels(providerID: string): Promise<ModelTestResult[]> {
     return call("StudioService.TestProviderModels", providerID);
+  },
+  /** TestSyncTargetConfig 测试目标存储的连通性、写权限以及远端 Vault 加密口令是否匹配。 */
+  testSyncTargetConfig(req: SyncTargetSaveRequest): Promise<SyncConnectionTestResult> {
+    return call("StudioService.TestSyncTargetConfig", req);
   },
   /** ToggleClaudeScreeningAccount 切换筛查单个账号的选中态 */
   toggleClaudeScreeningAccount(accountID: string, isSelected: boolean): Promise<void> {

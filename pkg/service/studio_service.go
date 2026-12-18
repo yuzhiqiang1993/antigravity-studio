@@ -22,6 +22,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/sessionstate"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/updatemgr"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/syncvault"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/usage"
 )
 
@@ -73,6 +74,7 @@ type StudioService struct {
 	sessionMgr     sessionstate.SessionCoordinator
 	overviewStats  overviewStatsCache
 	updater        *updatemgr.Manager
+	syncCoord      syncCoordinator
 
 	// sessionRootsOverride 仅供测试注入沙箱会话根目录。
 	sessionRootsOverride []sessionRoot
@@ -293,6 +295,15 @@ func NewStudioServiceWithDependencies(
 		pricing:                  pricingCoordinator{catalog: pricingCatalog},
 		lifecycle:                serviceLifecycle{closeDone: make(chan struct{})},
 		hud:                      *hud.NewCoordinator(),
+		syncCoord: syncCoordinator{
+			store: syncvault.NewLocalStore(syncvault.LocalStorePaths{
+				RootDir:     p.RootDir(),
+				ConfigPath:  p.SyncVaultConfigFile(),
+				SecretsPath: p.SyncVaultSecretsFile(),
+				StatePath:   p.SyncStateFile(),
+				BackupsDir:  p.SyncBackupsDir(),
+			}, store.WriteFileAtomically),
+		},
 	}
 	svc.userAgentProvider = func() string { return resolveOfficialCloudCodeUserAgent(svc) }
 	svc.hostRoutes.Init(p.HostGatewayRoutesFile(), ownershipStore)
