@@ -348,8 +348,10 @@ func collectRootCandidates(root sessionRoot, summaries map[string]map[string]app
 	for id := range cliHistory {
 		ids = append(ids, id)
 	}
-	for id := range rows {
-		ids = append(ids, id)
+	for id, row := range rows {
+		if summaryRowBelongsToRoot(root, row) {
+			ids = append(ids, id)
+		}
 	}
 	physicalIDs, err := session.ListConversationSessionIDs(filepath.Join(root.rootDir, "conversations"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -381,7 +383,7 @@ func collectRootCandidates(root sessionRoot, summaries map[string]map[string]app
 			}
 		}
 		if rows != nil {
-			if entry, ok := rows[id]; ok {
+			if entry, ok := rows[id]; ok && summaryRowBelongsToRoot(root, entry) {
 				copied := entry
 				candidate.row = &copied
 			}

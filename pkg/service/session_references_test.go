@@ -751,3 +751,90 @@ func TestCollectSessionReferencesExternalContext(t *testing.T) {
 		t.Fatalf("expected context.Canceled from ReadCLIHistoryRefs with cancelled ctx, got %v", err)
 	}
 }
+
+func TestSessionReferencesIgnoreCrossRootSummaryMirrors(t *testing.T) {
+	home := t.TempDir()
+	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
+		t.Setenv(key, home)
+	}
+	appRoot, cliRoot := filepath.Join(home, "antigravity"), filepath.Join(home, "antigravity-cli")
+	appID := "11111111-2222-3333-4444-555555555555"
+	cliID := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+	legacyCLIID := "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
+
+	writeSessionFixture(t, filepath.Join(appRoot, "conversations", appID+".pb"), "physical")
+	writeSessionFixture(t, filepath.Join(cliRoot, "conversations", cliID+".pb"), "physical")
+	writeSessionFixture(t, filepath.Join(cliRoot, "conversations", legacyCLIID+".pb"), "physical")
+
+	createSummaryDB := func(path string, rows [][]any) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		db, err := sql.Open("sqlite", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		if _, err := db.Exec(`CREATE TABLE conversation_summaries (
+			conversation_id TEXT PRIMARY KEY,
+			title TEXT,
+			preview TEXT,
+			step_count INTEGER,
+			last_modified_time TEXT,
+			workspace_uris TEXT,
+			source TEXT,
+			app_data_dir TEXT
+		)`); err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range rows {
+			if _, err := db.Exec(`INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, r...); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	// CLI 摘要库中包含 App 的镜像缓存行（app_data_dir="antigravity"）、真 CLI 行和无 app_data_dir 的旧版 CLI 行。
+	createSummaryDB(filepath.Join(cliRoot, "conversation_summaries.db"), [][]any{
+		{appID, "App 会话", "", 5, "", "[]", "", "antigravity"},
+		{cliID, "CLI 会话", "", 3, "", "[]", "", "antigravity-cli"},
+		{legacyCLIID, "旧 CLI 会话", "", 2, "", "[]", "", ""},
+	})
+	// App 共享库中包含 CLI 的镜像缓存行（app_data_dir="antigravity-cli", source="CORTEX_TRAJECTORY_SOURCE_CLI"）。
+	createSummaryDB(filepath.Join(appRoot, "conversation_summaries.db"), [][]any{
+		{appID, "App 会话", "", 5, "", "[]", "", "antigravity"},
+		{cliID, "CLI 会话", "", 3, "", "[]", "CORTEX_TRAJECTORY_SOURCE_CLI", "antigravity-cli"},
+	})
+
+	svc := &StudioService{
+		paths: store.NewAppDataPaths(home),
+		sessionRootsOverride: []sessionRoot{
+			{model.SessionSourceStandaloneApp, appRoot},
+			{model.SessionSourceCLI, cliRoot},
+		},
+	}
+
+	refs := collectSessionReferences(svc)
+	if refs.byID[appID][model.SessionSourceCLI] {
+		t.Fatalf("App mirrored row in CLI summary DB must not mark session as CLI: %+v", refs.byID[appID])
+	}
+	if !refs.byID[cliID][model.SessionSourceCLI] || !refs.byID[legacyCLIID][model.SessionSourceCLI] {
+		t.Fatalf("native/legacy CLI rows must keep CLI reference: %+v", refs.byID)
+	}
+
+	items := buildSessionCatalog(svc)
+	byID := make(map[string]model.SessionItem, len(items))
+	for _, it := range items {
+		byID[it.ID] = it
+	}
+	if got := byID[appID].SourceHosts; !reflect.DeepEqual(got, []string{model.SessionSourceStandaloneApp}) {
+		t.Fatalf("app session SourceHosts = %+v, want [standalone_app]", got)
+	}
+	if got := byID[cliID].SourceHosts; !reflect.DeepEqual(got, []string{model.SessionSourceCLI}) {
+		t.Fatalf("cli session SourceHosts = %+v, want [cli]", got)
+	}
+	if got := byID[legacyCLIID].SourceHosts; !reflect.DeepEqual(got, []string{model.SessionSourceCLI}) {
+		t.Fatalf("legacy cli session SourceHosts = %+v, want [cli]", got)
+	}
+}

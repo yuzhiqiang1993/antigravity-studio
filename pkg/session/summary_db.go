@@ -18,6 +18,7 @@ type SummaryRow struct {
 	Title       string
 	Preview     string
 	Source      string
+	AppDataDir  string
 	StepCount   int
 	LastModTime string
 	Workspaces  []string
@@ -120,7 +121,11 @@ func LoadSummaryRows(dbPath string) (map[string]SummaryRow, error) {
 	}
 	defer db.Close()
 
-	result, err := db.Query(`SELECT conversation_id, title, preview, step_count, last_modified_time, workspace_uris, source
+	appDataDirExpr := "NULL"
+	if cols, colErr := querySummaryDBColumnsWithErr(db); colErr == nil && cols["app_data_dir"] {
+		appDataDirExpr = "app_data_dir"
+	}
+	result, err := db.Query(`SELECT conversation_id, title, preview, step_count, last_modified_time, workspace_uris, source, ` + appDataDirExpr + `
 	                         FROM conversation_summaries`)
 	if err != nil {
 		return rows, err
@@ -130,9 +135,9 @@ func LoadSummaryRows(dbPath string) (map[string]SummaryRow, error) {
 	invalid := false
 	for result.Next() {
 		var id string
-		var title, preview, lastMod, urisJSON, source sql.NullString
+		var title, preview, lastMod, urisJSON, source, appDataDir sql.NullString
 		var stepCount sql.NullInt64
-		if err := result.Scan(&id, &title, &preview, &stepCount, &lastMod, &urisJSON, &source); err != nil {
+		if err := result.Scan(&id, &title, &preview, &stepCount, &lastMod, &urisJSON, &source, &appDataDir); err != nil {
 			invalid = true
 			continue
 		}
@@ -140,6 +145,7 @@ func LoadSummaryRows(dbPath string) (map[string]SummaryRow, error) {
 			Title:       title.String,
 			Preview:     preview.String,
 			Source:      source.String,
+			AppDataDir:  appDataDir.String,
 			StepCount:   int(stepCount.Int64),
 			LastModTime: lastMod.String,
 		}

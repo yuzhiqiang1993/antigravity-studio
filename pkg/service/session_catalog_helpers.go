@@ -54,6 +54,20 @@ func sessionSourceCompatible(declared, physical model.SessionSourceType) bool {
 	}
 }
 
+// summaryRowBelongsToRoot 判定 conversation_summaries.db 单行是否归属当前物理根。
+// CLI 1.5+ / App 2.42+ 会把其他 app_data_dir 的会话镜像缓存进本根汇总库，
+// 必须过滤跨根镜像行，防止把 App / IDE / VS Code 会话误判为 CLI。
+func summaryRowBelongsToRoot(root sessionRoot, row appSessionRow) bool {
+	owner := parseFourHostSessionSource(row.AppDataDir)
+	if owner == "" {
+		owner = parseFourHostSessionSource(row.Source)
+	}
+	if owner == "" {
+		return true
+	}
+	return sessionSourceCompatible(owner, root.sourceType)
+}
+
 // declaredSessionSource accepts known four-host declarations only.
 func declaredSessionSource(raw string) model.SessionSourceType {
 	return parseFourHostSessionSource(raw)
