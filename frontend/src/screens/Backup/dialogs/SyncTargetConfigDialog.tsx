@@ -233,10 +233,10 @@ export const SyncTargetConfigDialog: React.FC<SyncTargetConfigDialogProps> = ({
           value={f.backend}
           onChange={f.applyBackend}
           options={[
+            { value: 'local', label: t('backupBackendLocal') },
             { value: 'github', label: t('backupBackendGitHub') },
             { value: 's3', label: t('backupBackendS3') },
             { value: 'webdav', label: t('backupBackendWebDAV') },
-            { value: 'local', label: t('backupBackendLocal') },
           ]}
         />
 

@@ -22,7 +22,7 @@ export const EN_BACKUP = {
   backupRailTargetTitle: "Sync Target",
   backupRailConnectedTitle: "Connected Target",
   backupRailScopeTitle: "Sync Scope",
-  backupQuickConnectRecommended: "Free",
+  backupQuickConnectRecommended: "Recommended",
   backupQuickConnectGitHubDesc: "Zero cost, private repo shards",
   backupQuickConnectS3Desc: "R2 / OSS / COS / MinIO",
   backupQuickConnectWebDAVDesc: "Nutstore / NAS / Nextcloud",

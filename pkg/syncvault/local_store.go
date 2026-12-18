@@ -313,7 +313,7 @@ func NormalizeTargetConfig(cfg model.SyncTargetConfig) model.SyncTargetConfig {
 		cfg.EncryptionMode = model.SyncEncryptionEncrypted
 	}
 	if cfg.Backend == "" {
-		cfg.Backend = model.SyncBackendGitHub
+		cfg.Backend = model.SyncBackendLocal
 	}
 	if cfg.Backend == model.SyncBackendGitHub {
 		if owner, repo, ok := NormalizeGitHubRepo(cfg.Repo); ok {
@@ -387,12 +387,12 @@ func EnsureWebDAVBackupURL(rawEndpoint string) string {
 
 func defaultSyncTargetConfig() model.SyncTargetConfig {
 	return model.SyncTargetConfig{
-		Backend:        model.SyncBackendGitHub,
-		Preset:         "github",
+		Backend:        model.SyncBackendLocal,
+		Preset:         "icloud",
 		DisplayName:    "",
 		Prefix:         DefaultSyncFolderName,
 		PathStyle:      true,
-		NetworkMode:    model.SyncNetworkFollowStudio,
+		NetworkMode:    model.SyncNetworkDirect,
 		EncryptionMode: model.SyncEncryptionEncrypted,
 		Scope:          model.DefaultSyncScopeConfig(),
 	}

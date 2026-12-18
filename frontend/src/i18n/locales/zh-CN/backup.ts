@@ -22,7 +22,7 @@ export const ZH_BACKUP = {
   backupRailTargetTitle: "选择同步目标",
   backupRailConnectedTitle: "当前同步目标",
   backupRailScopeTitle: "同步内容",
-  backupQuickConnectRecommended: "免费推荐",
+  backupQuickConnectRecommended: "推荐",
   backupQuickConnectGitHubDesc: "零成本，私有仓库按分片存储",
   backupQuickConnectS3Desc: "R2 / 阿里云 OSS / COS / MinIO",
   backupQuickConnectWebDAVDesc: "坚果云 / 群晖 NAS / Nextcloud",
