@@ -75,6 +75,7 @@ type StudioService struct {
 	overviewStats  overviewStatsCache
 	updater        *updatemgr.Manager
 	syncCoord      syncCoordinator
+	controlOAuth   controlOAuthCoordinator
 
 	// sessionRootsOverride 仅供测试注入沙箱会话根目录。
 	sessionRootsOverride []sessionRoot

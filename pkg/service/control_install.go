@@ -1,0 +1,325 @@
+package service
+
+import (
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+)
+
+//go:embed assets/SKILL.md
+var embeddedControlSkillMD []byte
+
+const (
+	controlCLIWrapperMarker = "ANTIGRAVITY_STUDIO_CTL_WRAPPER_V1"
+	controlSkillDirName     = "antigravity-studio"
+)
+
+// DefaultControlCLIPath 返回推荐的 studioctl 安装路径（与 agy-studio 共用用户本地 bin 目录）。
+func DefaultControlCLIPath() string {
+	home, _ := os.UserHomeDir()
+	if runtime.GOOS == "windows" {
+		localAppData := strings.TrimSpace(os.Getenv("LOCALAPPDATA"))
+		if localAppData == "" {
+			localAppData = filepath.Join(home, "AppData", "Local")
+		}
+		return filepath.Join(localAppData, "agy", "bin", "studioctl.cmd")
+	}
+	return filepath.Join(home, ".local", "bin", "studioctl")
+}
+
+// GetLocalControlInfo 返回本地 AI 控制面状态、CLI/Skill 安装状态与快捷引导语（不含访问令牌明文）。
+func (s *StudioService) GetLocalControlInfo() model.LocalControlInfo {
+	enabled := true
+	lang := "zh-CN"
+	if s.configStore != nil {
+		cfg := s.configStore.Get()
+		enabled = cfg.IsLocalControlEnabled()
+		lang = cfg.Language
+	}
+	running := false
+	port := 0
+	if fn := s.desktopHostBridge().LocalControlStatus; fn != nil {
+		running, port = fn()
+	}
+	cliPath := DefaultControlCLIPath()
+	cliInstalled := isControlCLIInstalled(cliPath)
+	_, lookErr := exec.LookPath("studioctl")
+	cliInPath := lookErr == nil
+	cliCmd := resolveDisplayedControlCLICommand(cliPath, cliInstalled, cliInPath)
+	return model.LocalControlInfo{
+		Enabled:         enabled,
+		Running:         running,
+		Port:            port,
+		StateFilePath:   ControlStateFilePath(s),
+		CLIPath:         cliPath,
+		CLIInstalled:    cliInstalled,
+		CLIInPath:       cliInPath,
+		CLICommand:      cliCmd,
+		MCPConfigJSON:   buildControlMCPConfigJSON(cliPath, cliInstalled, cliInPath),
+		SkillTargets:    detectControlSkillTargets(),
+		PromptTemplates: buildControlPromptTemplates(cliCmd, model.IsEnglishLanguage(lang)),
+	}
+}
+
+// SetLocalControlEnabled 启用或关闭本机 AI / CLI 控制面并立即启停监听。
+func (s *StudioService) SetLocalControlEnabled(enabled bool) (model.LocalControlInfo, error) {
+	if s.configStore == nil {
+		return model.LocalControlInfo{}, fmt.Errorf("配置存储未初始化")
+	}
+	val := enabled
+	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		cfg.LocalControlEnabled = &val
+		return nil
+	}); err != nil {
+		return model.LocalControlInfo{}, err
+	}
+	if hook := s.desktopHostBridge().SetLocalControlEnabled; hook != nil {
+		if err := hook(enabled); err != nil {
+			return s.GetLocalControlInfo(), err
+		}
+	}
+	return s.GetLocalControlInfo(), nil
+}
+
+// RotateLocalControlToken 轮换本地控制面访问令牌并原子刷新 control.json（旧令牌立即失效）。
+func (s *StudioService) RotateLocalControlToken() (model.LocalControlInfo, error) {
+	hook := s.desktopHostBridge().RotateLocalControlToken
+	if hook == nil {
+		return s.GetLocalControlInfo(), fmt.Errorf("本地控制面尚未初始化")
+	}
+	if err := hook(); err != nil {
+		return s.GetLocalControlInfo(), err
+	}
+	return s.GetLocalControlInfo(), nil
+}
+
+// InstallLocalControlCLI 将 studioctl 包装脚本安装到用户本地可执行目录。
+func (s *StudioService) InstallLocalControlCLI() (model.LocalControlInfo, error) {
+	exePath, err := os.Executable()
+	if err != nil || strings.TrimSpace(exePath) == "" {
+		return s.GetLocalControlInfo(), fmt.Errorf("无法解析 Studio 可执行文件路径: %w", err)
+	}
+	if resolved, rErr := filepath.EvalSymlinks(exePath); rErr == nil && resolved != "" {
+		exePath = resolved
+	}
+	target := DefaultControlCLIPath()
+	if err := writeControlCLIWrapper(target, exePath); err != nil {
+		return s.GetLocalControlInfo(), err
+	}
+	return s.GetLocalControlInfo(), nil
+}
+
+// InstallLocalControlSkills 将内嵌的 antigravity-studio Skill 安装到指定（或全部已检测到）本机 AI 工具目录。
+func (s *StudioService) InstallLocalControlSkills(targetIDs []string) (model.LocalControlInfo, error) {
+	targets := detectControlSkillTargets()
+	selected := make(map[string]bool, len(targetIDs))
+	for _, id := range targetIDs {
+		if trimmed := strings.TrimSpace(id); trimmed != "" {
+			selected[trimmed] = true
+		}
+	}
+	installedAny := false
+	for _, target := range targets {
+		if len(selected) > 0 {
+			if !selected[target.ID] {
+				continue
+			}
+		} else if !target.Detected {
+			continue
+		}
+		if err := store.WriteFileAtomically(target.SkillFile, embeddedControlSkillMD, true); err != nil {
+			return s.GetLocalControlInfo(), fmt.Errorf("写入 Skill (%s) 失败: %w", target.Name, err)
+		}
+		installedAny = true
+	}
+	if !installedAny && len(targets) > 0 {
+		// 若本机尚未创建任何工具目录，默认写入跨工具标准目录 ~/.agents/skills。
+		fallback := targets[0]
+		for _, t := range targets {
+			if t.ID == "agents" {
+				fallback = t
+				break
+			}
+		}
+		if err := store.WriteFileAtomically(fallback.SkillFile, embeddedControlSkillMD, true); err != nil {
+			return s.GetLocalControlInfo(), fmt.Errorf("写入默认 Skill 失败: %w", err)
+		}
+	}
+	return s.GetLocalControlInfo(), nil
+}
+
+func isControlCLIInstalled(path string) bool {
+	fi, err := os.Stat(path)
+	if err != nil || fi.IsDir() {
+		return false
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	return strings.Contains(string(data), controlCLIWrapperMarker)
+}
+
+func writeControlCLIWrapper(targetPath, studioExecutable string) error {
+	if runtime.GOOS == "windows" {
+		cmdBody := "@echo off\r\nrem " + controlCLIWrapperMarker + "\r\nsetlocal DisableDelayedExpansion\r\npowershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"%~f0.ps1\" %*\r\nexit /b %errorlevel%\r\n"
+		psLiteral := "'" + strings.ReplaceAll(studioExecutable, "'", "''") + "'"
+		psBody := "\ufeff# " + controlCLIWrapperMarker + "\n$ErrorActionPreference = 'Stop'\n& " + psLiteral + " ctl @args\nexit $LASTEXITCODE\n"
+		if err := store.WriteFileAtomically(targetPath+".ps1", []byte(psBody), true); err != nil {
+			return err
+		}
+		return store.WriteFileAtomically(targetPath, []byte(cmdBody), true)
+	}
+	quoted := "'" + strings.ReplaceAll(studioExecutable, "'", "'\"'\"'") + "'"
+	script := fmt.Sprintf("#!/bin/sh\n# %s\nexec %s ctl \"$@\"\n", controlCLIWrapperMarker, quoted)
+	if err := store.WriteFileAtomically(targetPath, []byte(script), true); err != nil {
+		return err
+	}
+	return os.Chmod(targetPath, 0o700)
+}
+
+func resolveDisplayedControlCLICommand(cliPath string, installed, inPath bool) string {
+	if inPath {
+		return "studioctl"
+	}
+	if installed {
+		return cliPath
+	}
+	if exe, err := os.Executable(); err == nil && strings.TrimSpace(exe) != "" {
+		return fmt.Sprintf("%q ctl", exe)
+	}
+	return "studioctl"
+}
+
+func buildControlMCPConfigJSON(cliPath string, installed, inPath bool) string {
+	command := "studioctl"
+	args := []string{"mcp"}
+	if !inPath {
+		if installed {
+			command = cliPath
+		} else if exe, err := os.Executable(); err == nil && strings.TrimSpace(exe) != "" {
+			command = exe
+			args = []string{"ctl", "mcp"}
+		}
+	}
+	cfg := map[string]any{
+		"mcpServers": map[string]any{
+			"antigravity-studio": map[string]any{
+				"command": command,
+				"args":    args,
+			},
+		},
+	}
+	raw, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return ""
+	}
+	return string(raw)
+}
+
+func detectControlSkillTargets() []model.LocalControlSkillTarget {
+	home, err := os.UserHomeDir()
+	if err != nil || strings.TrimSpace(home) == "" {
+		return []model.LocalControlSkillTarget{}
+	}
+	specs := []struct {
+		id         string
+		name       string
+		parentDir  string
+		skillsRoot string
+	}{
+		{
+			id:         "antigravity",
+			name:       "Antigravity / Gemini",
+			parentDir:  filepath.Join(home, ".gemini"),
+			skillsRoot: filepath.Join(home, ".gemini", "config", "skills"),
+		},
+		{
+			id:         "agents",
+			name:       "通用 Agent Skills (~/.agents)",
+			parentDir:  filepath.Join(home, ".agents"),
+			skillsRoot: filepath.Join(home, ".agents", "skills"),
+		},
+		{
+			id:         "claude",
+			name:       "Claude Code",
+			parentDir:  filepath.Join(home, ".claude"),
+			skillsRoot: filepath.Join(home, ".claude", "skills"),
+		},
+		{
+			id:         "codex",
+			name:       "Codex",
+			parentDir:  filepath.Join(home, ".codex"),
+			skillsRoot: filepath.Join(home, ".codex", "skills"),
+		},
+		{
+			id:         "cursor",
+			name:       "Cursor",
+			parentDir:  filepath.Join(home, ".cursor"),
+			skillsRoot: filepath.Join(home, ".cursor", "skills"),
+		},
+	}
+
+	out := make([]model.LocalControlSkillTarget, 0, len(specs))
+	for _, spec := range specs {
+		_, parentErr := os.Stat(spec.parentDir)
+		skillFile := filepath.Join(spec.skillsRoot, controlSkillDirName, "SKILL.md")
+		_, skillErr := os.Stat(skillFile)
+		out = append(out, model.LocalControlSkillTarget{
+			ID:        spec.id,
+			Name:      spec.name,
+			Dir:       filepath.Join(spec.skillsRoot, controlSkillDirName),
+			SkillFile: skillFile,
+			Detected:  parentErr == nil,
+			Installed: skillErr == nil,
+		})
+	}
+	return out
+}
+
+func buildControlPromptTemplates(cliCmd string, isEnglish bool) []model.LocalControlPromptTemplate {
+	if isEnglish {
+		return []model.LocalControlPromptTemplate{
+			{
+				ID:     "onboarding",
+				Title:  "First-time setup",
+				Prompt: fmt.Sprintf("I have Antigravity Studio installed locally. Run `%s --help` and `%s status --json` first, then help me sign in to Google, connect my Antigravity clients, and enable Composer HUD. Ask me before restarting any running editor.", cliCmd, cliCmd),
+			},
+			{
+				ID:     "byok",
+				Title:  "Add a BYOK provider",
+				Prompt: fmt.Sprintf("Use `%s byok presets --json` and `%s byok add` to help me add a third-party/local model provider (e.g. DeepSeek, OpenRouter, or Ollama) to Antigravity Studio and test the connection.", cliCmd, cliCmd),
+			},
+			{
+				ID:     "doctor",
+				Title:  "Troubleshoot connection issues",
+				Prompt: fmt.Sprintf("Run `%s status --json` and `%s doctor --json` to diagnose why Antigravity Studio is failing or not receiving requests, explain the root cause in plain language, and ask before applying any restart or destructive fix.", cliCmd, cliCmd),
+			},
+		}
+	}
+	return []model.LocalControlPromptTemplate{
+		{
+			ID:     "onboarding",
+			Title:  "首次快速上手",
+			Prompt: fmt.Sprintf("我本地装了 Antigravity Studio。请先运行 `%s --help` 和 `%s status --json` 了解当前状态，然后帮我完成账号登录、把客户端接入中枢，并开启界面增强。涉及登录请引导我在浏览器授权，涉及重启编辑器前先问我。", cliCmd, cliCmd),
+		},
+		{
+			ID:     "byok",
+			Title:  "接入第三方或本地模型",
+			Prompt: fmt.Sprintf("请用 `%s byok presets --json` 和 `%s byok add` 帮我往 Antigravity Studio 里添加一个自定义模型服务商（比如 DeepSeek、OpenRouter 或本地 Ollama），并顺手测试模型连通性。", cliCmd, cliCmd),
+		},
+		{
+			ID:     "doctor",
+			Title:  "排查连不上或报错",
+			Prompt: fmt.Sprintf("请先运行 `%s status --json` 和 `%s doctor --json` 帮我查一下 Antigravity Studio 现在为什么连不上或报错，用大白话告诉我卡在哪，并先征得我同意再帮我修复或重启客户端。", cliCmd, cliCmd),
+		},
+	}
+}

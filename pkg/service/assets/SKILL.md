@@ -1,0 +1,107 @@
+---
+name: antigravity-studio
+description: Control local Antigravity Studio via `studioctl` CLI or MCP to sign in Google accounts, configure account-pool scheduling, connect Antigravity hosts (App/IDE/VS Code/CLI), enable Composer HUD or host experiments, add/test BYOK model providers, and run diagnostics. Use whenever the user asks to configure, operate, or troubleshoot Antigravity Studio.
+---
+
+# Antigravity Studio 控制指南
+
+通过本机 `studioctl`（或 `antigravity-studio-mcp`）安全操作 Antigravity Studio。
+
+## 铁律（必须遵守）
+
+1. **禁止直接读写 Studio 配置文件**（`config.v2.json`、`accounts.v1.json`、`quotas.v1.json`）。所有变更必须经由 `studioctl` 或 MCP 完成，避免覆盖内存状态、破坏槽位/压缩策略关联或泄露凭据。
+2. **先看状态再动手**：执行写操作前，先跑 `studioctl status --json` 摸清当前网关、宿主、账号、HUD 和 BYOK 状态。
+3. **涉及影响工作区或不可逆操作，必须先征得用户明确同意**：
+   - 重启或停止正在运行的编辑器/客户端（`host restart` / `host stop`）：先提醒用户保存代码；
+   - 清除本地 Gemini API Key（`host clear-local-key`）、删除账号（`account delete`）、删除 BYOK 服务商（`byok remove`）：确认后再加 `--confirm`。
+4. **敏感凭据最小暴露**：添加 BYOK 优先通过环境变量（`--api-key-env`）或标准输入（`--api-key-stdin`）传入 Key；回复用户时不要复述完整 API Key。
+5. **只读命令带 `--json`**：始终优先传 `--json`，并认真读取返回中的 `warnings` 与 `next_actions`。
+
+## 常用任务速查
+
+### 1. 全局体检与排障
+```bash
+studioctl status --json
+studioctl doctor --json
+studioctl doctor --host app --json
+```
+如果 Studio 当前未启动，`studioctl` 会自动尝试在后台拉起并等待就绪。
+
+### 2. 登录 Google 账号与配置多账号调度
+```bash
+# 拉起系统浏览器登录并等待授权（最多等 120 秒）
+studioctl account login --wait 120 --json
+
+# 如果工具调用超时或用户手动复制了回调 URL
+studioctl account login-status --json
+studioctl account submit-code "<callback_url_or_code>" --json
+
+# 查看脱敏账号列表与 5h/周额度
+studioctl account list --json
+
+# 开启/调整账号池调度（策略：FAILOVER_RELAY | RESET_FIRST | STICKY_SESSION | ROUND_ROBIN）
+studioctl account pool set --enable --strategy RESET_FIRST --min-percent 5 --json
+```
+注意：开启账号池至少需要 2 个账号，且池中不能只有当前宿主自己的 1 个账号。
+
+### 3. 接入中枢（宿主代理接管）
+支持的宿主：`app`、`ide`、`vscode`（别名 `extension`）、`cli`、`all`。
+```bash
+studioctl host status --json
+studioctl host connect app --json
+studioctl host connect ide --json
+studioctl host connect cli --json
+
+# 若返回 restart_required=true，先提醒用户保存代码并确认后再执行：
+studioctl host restart ide --confirm --json
+
+# 若检测到本地 Gemini API Key 冲突导致绕过中枢，征得同意后清除：
+studioctl host clear-local-key app --confirm --json
+
+# 断开接管，恢复官方直连
+studioctl host disconnect app --json
+```
+
+### 4. 开启宿主增强（Composer HUD 与实验标志）
+```bash
+studioctl hud status --json
+# 打开自动注入、自动写入 IDE/VS Code 调试端口，并对已就绪宿主立即热注入
+studioctl hud enable --host all --json
+# 关闭自动注入
+studioctl hud disable --host all --json
+
+# 宿主实验特性覆写
+studioctl experiments get --json
+studioctl experiments set --enable --flag some_flag=true --json
+```
+提示：App 需从 Studio 打开/重启才能带上调试端口；IDE 和 VS Code 首次开启调试端口后需重启一次。
+
+### 5. 添加与测试 BYOK 第三方/本地模型
+```bash
+# 1. 先查内置预设 ID（如 deepseek / openai / anthropic / google_gemini / vertex_ai / openrouter / ollama / lmstudio 等）
+studioctl byok presets --json
+
+# 2. 按预设一键添加并自动拉取模型 + 连通测试
+printf '%s' "$DEEPSEEK_API_KEY" | studioctl byok add --preset deepseek --api-key-stdin --models deepseek-chat,deepseek-reasoner --test --json
+
+# 或直接按环境变量名读取 Key
+studioctl byok add --preset openrouter --api-key-env OPENROUTER_API_KEY --auto-fetch --limit 5 --test --json
+
+# 本地模型（如 Ollama，无需 API Key）
+studioctl byok add --preset ollama --auto-fetch --limit 5 --test --json
+
+# Vertex AI 服务账号 JSON 文件
+studioctl byok add --preset vertex_ai --credentials-file /path/to/sa.json --models gemini-2.5-pro --test --json
+
+# 查看 / 测试 / 开关 / 删除
+studioctl byok list --json
+studioctl byok test <provider_or_binding_or_model_id> --json
+studioctl byok toggle <binding_id> --json
+studioctl byok remove <provider_id> --confirm --json
+```
+
+## 交互汇报规范
+
+每完成一项操作后，用简明中文向用户汇报：
+1. 实际完成了什么（例如已接入哪个宿主、已添加哪个服务商和哪几个模型、测试延迟多少）；
+2. 是否需要用户配合下一步（例如在浏览器点授权、保存代码后是否允许重启编辑器、在终端运行 `agy-studio`）。

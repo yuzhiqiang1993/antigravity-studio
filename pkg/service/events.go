@@ -41,6 +41,7 @@ var (
 	MyGoEventOpenUpdateDialog          = mygo.NewEvent[bool]("open_update_dialog")
 	MyGoEventHostCDPStatusChanged      = mygo.NewEvent[[]model.HostCDPStatus]("host_cdp_status_changed")
 	MyGoEventUpstreamHealthChanged     = mygo.NewEvent[model.UpstreamHealthStatus]("upstream_health_changed")
+	MyGoEventExternalControlAction     = mygo.NewEvent[model.ExternalControlActionEvent]("external_control_action")
 )
 
 // EventBus 统一事件广播总线，按窗口可见性向前端页面派发事件，并驱动进程内托盘状态更新。
@@ -295,4 +296,9 @@ func (eb *EventBus) EmitHostCDPStatusChanged(statuses []model.HostCDPStatus) {
 // EmitUpstreamHealthChanged 派发上游代理节点与官方模型目录健康态变化事件。
 func (eb *EventBus) EmitUpstreamHealthChanged(status model.UpstreamHealthStatus) {
 	emitToVisibleWindows(eb, MyGoEventUpstreamHealthChanged, status)
+}
+
+// EmitExternalControlAction 派发外部 AI / CLI 通过本地控制面完成写操作后的轻量提示事件。
+func (eb *EventBus) EmitExternalControlAction(event model.ExternalControlActionEvent) {
+	emitToVisibleWindows(eb, MyGoEventExternalControlAction, event)
 }

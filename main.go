@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/egoist/mygo"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/internal/control"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
@@ -126,6 +127,9 @@ func main() {
 	if service.RunNodeCheckSupervisor() {
 		return
 	}
+	if handled, exitCode := control.MaybeRunCLI(os.Args); handled {
+		os.Exit(exitCode)
+	}
 
 	// 0. 桌面级单实例锁（先于存储目录与文件锁探测，转发唤醒命令）
 	if !mygo.App.RequestSingleInstanceLock() {
@@ -153,6 +157,10 @@ func main() {
 		log.Fatalf("初始化应用依赖失败: %v", err)
 	}
 	defer app.Close()
+	if hasBackgroundLaunchFlag(os.Args[1:]) {
+		app.startInBackground = true
+		app.isWindowVisible.Store(false)
+	}
 
 	app.startBackgroundServices()
 	app.bindDesktopHooks()
@@ -161,4 +169,13 @@ func main() {
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func hasBackgroundLaunchFlag(args []string) bool {
+	for _, arg := range args {
+		if arg == "--background" {
+			return true
+		}
+	}
+	return false
 }

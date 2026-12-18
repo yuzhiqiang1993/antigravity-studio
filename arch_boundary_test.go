@@ -17,6 +17,7 @@ func TestPackageDependencyBoundaries(t *testing.T) {
 		".":                {"pkg/auth", "pkg/auxiliary", "pkg/catalog", "pkg/network", "pkg/quota", "pkg/session", "pkg/update", "pkg/usage"},
 		"internal/webview": {"pkg/auth", "pkg/auxiliary", "pkg/catalog", "pkg/host", "pkg/model", "pkg/network", "pkg/pool", "pkg/proxy", "pkg/quota", "pkg/service", "pkg/session", "pkg/store", "pkg/update", "pkg/usage"},
 		"internal/tray":    {"pkg/auth", "pkg/auxiliary", "pkg/catalog", "pkg/host", "pkg/network", "pkg/quota", "pkg/session", "pkg/update", "pkg/usage"},
+		"internal/control": {"pkg/auth", "pkg/auxiliary", "pkg/catalog", "pkg/host", "pkg/network", "pkg/pool", "pkg/proxy", "pkg/quota", "pkg/session", "pkg/syncvault", "pkg/update", "pkg/usage"},
 		"pkg/model":        {"pkg/auth", "pkg/auxiliary", "pkg/catalog", "pkg/host", "pkg/network", "pkg/pool", "pkg/proxy", "pkg/quota", "pkg/service", "pkg/session", "pkg/store", "pkg/update", "pkg/usage"},
 		"pkg/network":      {"pkg/auth", "pkg/auxiliary", "pkg/catalog", "pkg/host", "pkg/pool", "pkg/proxy", "pkg/quota", "pkg/service", "pkg/session", "pkg/store", "pkg/update", "pkg/usage"},
 		"pkg/update":       {"pkg/auth", "pkg/auxiliary", "pkg/catalog", "pkg/host", "pkg/network", "pkg/pool", "pkg/proxy", "pkg/quota", "pkg/service", "pkg/session", "pkg/store", "pkg/usage"},

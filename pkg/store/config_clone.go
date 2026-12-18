@@ -176,6 +176,7 @@ func cloneAppConfigStruct(cfg model.AppConfig) model.AppConfig {
 	cfg.HostExperiments.Overrides = maps.Clone(cfg.HostExperiments.Overrides)
 	cfg.HostLaunchProxyEnvEnabled = clonePtr(cfg.HostLaunchProxyEnvEnabled)
 	cfg.HostLaunchExcludedInjections = cloneStringSliceMap(cfg.HostLaunchExcludedInjections)
+	cfg.LocalControlEnabled = clonePtr(cfg.LocalControlEnabled)
 	cfg.ModelPresets = slices.Clone(cfg.ModelPresets)
 	return cfg
 }

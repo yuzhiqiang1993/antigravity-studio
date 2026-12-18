@@ -88,6 +88,7 @@ func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 	relayChanged := false
 	previousOutbound := s.configStore.GetOutboundProxy()
 	lightweightChanged := false
+	localControlChanged := false
 	if _, err := s.updateConfigWithAccounts(func(current *model.AppConfig, accounts []model.AccountInfo) error {
 		if cfg.ConfigRevision != current.ConfigRevision {
 			return fmt.Errorf("%w (配置已更新，请重新加载后再保存)", ErrConfigConflict)
@@ -101,6 +102,7 @@ func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 			}
 		}
 		lightweightChanged = cfg.LightweightMode != current.LightweightMode
+		localControlChanged = cfg.IsLocalControlEnabled() != current.IsLocalControlEnabled()
 		if lightweightChanged && cfg.LightweightMode {
 			if err := s.requireLightweightTray(); err != nil {
 				return err
@@ -159,6 +161,11 @@ func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 		// 关闭偏好时若主窗口正处于轻量销毁态则恢复显示。即时销毁由托盘入口 SetLightweightMode 触发。
 		if hook := s.desktopHostBridge().SetLightweightMode; hook != nil {
 			hook(false)
+		}
+	}
+	if localControlChanged {
+		if hook := s.desktopHostBridge().SetLocalControlEnabled; hook != nil {
+			_ = hook(s.configStore.Get().IsLocalControlEnabled())
 		}
 	}
 	if s.quotaPoller != nil {

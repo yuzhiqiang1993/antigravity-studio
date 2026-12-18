@@ -1,0 +1,168 @@
+package control
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+)
+
+// Client 负责连接运行中的 Studio 本机控制面；未运行时可自动后台拉起 Studio。
+type Client struct {
+	statePath   string
+	autoStart   bool
+	httpClient  *http.Client
+	startStudio func(stateHint *StateFile) error
+}
+
+// ClientOption 配置本地控制面客户端行为。
+type ClientOption func(*Client)
+
+// WithStatePath 指定自定义 control.json 路径（主要用于测试隔离）。
+func WithStatePath(path string) ClientOption {
+	return func(c *Client) { c.statePath = path }
+}
+
+// WithAutoStart 控制当 Studio 未运行时是否尝试自动后台拉起。
+func WithAutoStart(enabled bool) ClientOption {
+	return func(c *Client) { c.autoStart = enabled }
+}
+
+// NewClient 创建本机控制面 HTTP 客户端（显式禁用外部代理，强制直连环回地址）。
+func NewClient(opts ...ClientOption) *Client {
+	c := &Client{
+		statePath: store.NewAppDataPaths().ControlStateFile(),
+		autoStart: true,
+		httpClient: &http.Client{
+			Timeout: 210 * time.Second,
+			Transport: &http.Transport{
+				Proxy:             nil,
+				DisableKeepAlives: false,
+			},
+		},
+		startStudio: launchStudioBackground,
+	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(c)
+		}
+	}
+	return c
+}
+
+// Do 向本机控制面发起一次带 Bearer Token 鉴权的请求，返回统一 Envelope。
+func (c *Client) Do(ctx context.Context, method, path string, payload any) (Envelope, int, error) {
+	state, err := c.ensureConnected(ctx)
+	if err != nil {
+		return Envelope{
+			OK:        false,
+			Error:     err.Error(),
+			ErrorCode: "STUDIO_UNREACHABLE",
+			NextActions: []string{
+				"请先启动 Antigravity Studio，并在设置中确认「本地 AI 控制」开关处于开启状态",
+			},
+		}, 0, err
+	}
+	env, statusCode, err := c.doWithState(ctx, state, method, path, payload)
+	if err == nil && statusCode == http.StatusUnauthorized {
+		// 令牌可能刚刚在设置页被轮换，重新读一次 control.json 后重试一次。
+		if refreshed, rErr := ReadStateFile(c.statePath); rErr == nil && refreshed.Token != state.Token {
+			return c.doWithState(ctx, refreshed, method, path, payload)
+		}
+	}
+	return env, statusCode, err
+}
+
+func (c *Client) ensureConnected(ctx context.Context) (*StateFile, error) {
+	state, readErr := ReadStateFile(c.statePath)
+	if readErr == nil && c.ping(ctx, state) {
+		return state, nil
+	}
+	if !c.autoStart || c.startStudio == nil {
+		if readErr != nil {
+			return nil, fmt.Errorf("未检测到运行中的 Antigravity Studio（%s 不存在或未启用本地控制）", c.statePath)
+		}
+		return nil, fmt.Errorf("无法连接到 Antigravity Studio 本机控制面（端口 %d 无响应）", state.Port)
+	}
+	if err := c.startStudio(state); err != nil {
+		return nil, fmt.Errorf("Antigravity Studio 未运行，尝试自动拉起失败: %w", err)
+	}
+	deadline := time.NewTimer(12 * time.Second)
+	defer deadline.Stop()
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-deadline.C:
+			return nil, errors.New("已尝试拉起 Antigravity Studio，但 12 秒内本地控制面尚未就绪；请确认应用已打开且未关闭本地控制开关")
+		case <-ticker.C:
+			if next, err := ReadStateFile(c.statePath); err == nil && c.ping(ctx, next) {
+				return next, nil
+			}
+		}
+	}
+}
+
+func (c *Client) ping(ctx context.Context, state *StateFile) bool {
+	if state == nil || state.Port <= 0 || strings.TrimSpace(state.Token) == "" {
+		return false
+	}
+	pingCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	defer cancel()
+	env, code, err := c.doWithState(pingCtx, state, http.MethodGet, "/v1/ping", nil)
+	return err == nil && code == http.StatusOK && env.OK
+}
+
+func (c *Client) doWithState(
+	ctx context.Context,
+	state *StateFile,
+	method, path string,
+	payload any,
+) (Envelope, int, error) {
+	var bodyReader io.Reader
+	if payload != nil {
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			return Envelope{}, 0, err
+		}
+		bodyReader = bytes.NewReader(raw)
+	}
+	endpoint := fmt.Sprintf("http://127.0.0.1:%d%s", state.Port, path)
+	req, err := http.NewRequestWithContext(ctx, method, endpoint, bodyReader)
+	if err != nil {
+		return Envelope{}, 0, err
+	}
+	req.Header.Set("Authorization", "Bearer "+state.Token)
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return Envelope{}, 0, err
+	}
+	defer resp.Body.Close()
+
+	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return Envelope{}, resp.StatusCode, err
+	}
+	var env Envelope
+	if err := json.Unmarshal(respBytes, &env); err != nil {
+		return Envelope{
+			OK:        false,
+			Error:     strings.TrimSpace(string(respBytes)),
+			ErrorCode: "INVALID_RESPONSE",
+		}, resp.StatusCode, nil
+	}
+	return env, resp.StatusCode, nil
+}

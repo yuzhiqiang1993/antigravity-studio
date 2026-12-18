@@ -21,6 +21,7 @@ const (
 	SyncVaultConfigFileName      = "sync_vault.v1.json"
 	SyncVaultSecretsFileName     = ".sync_vault_secrets.json"
 	SyncStateFileName            = "sync_state.v1.json"
+	ControlStateFileName         = "control.json"
 	GoAppLockFileName            = "app-go.lock" // Go 版单实例锁文件名
 )
 
@@ -186,6 +187,11 @@ func (p *AppDataPaths) NodeCheckSnapshotFile() string {
 // 只协调使用同一路径的实例，不保护共享数据免受其他进程写入。
 func (p *AppDataPaths) GoAppLockFile() string {
 	return filepath.Join(p.RootDir(), GoAppLockFileName)
+}
+
+// ControlStateFile 返回本机 AI / CLI 控制面运行态发现文件路径（0600 权限，含端口与随机令牌）。
+func (p *AppDataPaths) ControlStateFile() string {
+	return filepath.Join(p.RootDir(), ControlStateFileName)
 }
 
 // WorkspaceImportBackupsDir 返回导入 .code-workspace 写前原项目配置的隔离备份目录。

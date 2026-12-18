@@ -1,0 +1,425 @@
+package service
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+)
+
+// ControlAppDataDir 返回当前服务的数据根目录（供本地控制面定位状态文件）。
+func ControlAppDataDir(s *StudioService) string {
+	if s == nil || s.paths == nil {
+		return ""
+	}
+	return s.paths.RootDir()
+}
+
+// ControlStateFilePath 返回当前服务的 control.json 路径。
+func ControlStateFilePath(s *StudioService) string {
+	if s == nil || s.paths == nil {
+		return ""
+	}
+	return s.paths.ControlStateFile()
+}
+
+// EmitExternalControlAction 向可见前端窗口推送一条轻量外部 AI 控制操作提示。
+func EmitExternalControlAction(s *StudioService, action, summary, detail string) {
+	if s == nil || s.eventBus == nil || strings.TrimSpace(summary) == "" {
+		return
+	}
+	s.eventBus.EmitExternalControlAction(model.ExternalControlActionEvent{
+		Action:    strings.TrimSpace(action),
+		Summary:   strings.TrimSpace(summary),
+		Detail:    strings.TrimSpace(detail),
+		Timestamp: time.Now().UnixMilli(),
+	})
+}
+
+// BuildControlAccounts 返回全脱敏的账号与双池配额摘要（不含任何 OAuth Token）。
+func BuildControlAccounts(s *StudioService) []model.ControlAccountSummary {
+	if s == nil || s.accountStore == nil {
+		return []model.ControlAccountSummary{}
+	}
+	accounts := s.GetAccounts()
+	quotas := s.accountStore.GetQuotas()
+	cooldowns := s.GetAccountPoolCooldownScopes()
+	excluded := map[string]bool{}
+	if s.configStore != nil {
+		for _, id := range s.configStore.Get().AccountPoolRelayConfig.ExcludedAccountIDs {
+			excluded[id] = true
+		}
+	}
+
+	out := make([]model.ControlAccountSummary, 0, len(accounts))
+	for _, acc := range accounts {
+		item := model.ControlAccountSummary{
+			ID:                  acc.ID,
+			Email:               acc.Profile.Email,
+			Name:                acc.Profile.Name,
+			Tier:                acc.Profile.Tier,
+			Status:              acc.Status,
+			IsActive:            acc.IsActive,
+			HasUsableCredential: acc.HasUsableCredential,
+			HasRefreshToken:     acc.HasRefreshToken,
+			ExcludedFromPool:    excluded[acc.ID],
+			CooldownScopes:      cooldowns[acc.ID],
+		}
+		if snap, ok := quotas[acc.ID]; ok {
+			fillControlQuotaSummary(&item, snap)
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
+func fillControlQuotaSummary(item *model.ControlAccountSummary, snap model.AccountQuotaSnapshot) {
+	if snap.IsForbidden {
+		item.QuotaError = "account_forbidden"
+	} else if snap.IsError && snap.ErrorMessage != nil {
+		item.QuotaError = strings.TrimSpace(*snap.ErrorMessage)
+	}
+	for _, group := range snap.Groups {
+		if group.BucketMatchesScope("gemini") {
+			item.Gemini5h = minWindowSummary(group.Buckets, model.QuotaWindowFiveHour)
+			item.GeminiWeekly = minWindowSummary(group.Buckets, model.QuotaWindowWeekly)
+		} else if group.BucketMatchesScope("claude") {
+			item.Claude5h = minWindowSummary(group.Buckets, model.QuotaWindowFiveHour)
+			item.ClaudeWeekly = minWindowSummary(group.Buckets, model.QuotaWindowWeekly)
+		}
+	}
+}
+
+func minWindowSummary(buckets []model.ModelQuotaInfo, window model.QuotaWindow) *model.ControlQuotaWindowSummary {
+	var best *model.ModelQuotaInfo
+	for i := range buckets {
+		b := &buckets[i]
+		if b.Disabled || b.Window != window {
+			continue
+		}
+		if best == nil || b.RemainingFraction < best.RemainingFraction {
+			best = b
+		}
+	}
+	if best == nil {
+		return nil
+	}
+	out := &model.ControlQuotaWindowSummary{Percent: best.Percentage}
+	if best.ResetTimeIso != nil {
+		out.ResetTime = strings.TrimSpace(*best.ResetTimeIso)
+	}
+	return out
+}
+
+// BuildControlHosts 返回四个宿主的精简状态、冲突标记与 CLI 启动命令。
+func BuildControlHosts(s *StudioService, fresh bool) []model.ControlHostSummary {
+	if s == nil {
+		return []model.ControlHostSummary{}
+	}
+	var raw []model.HostDetailedStatus
+	if fresh {
+		raw = s.RefreshHosts()
+	} else {
+		raw = s.GetHosts()
+	}
+	port := s.gatewayPort()
+	out := make([]model.ControlHostSummary, 0, len(raw))
+	for _, h := range raw {
+		item := model.ControlHostSummary{
+			Type:                    h.Type,
+			Name:                    h.Name,
+			IsInstalled:             h.IsInstalled,
+			IsRunning:               h.IsRunning,
+			IntegrationState:        h.IntegrationState,
+			ConfigurationState:      h.ConfigurationState,
+			RuntimeRouteState:       h.RuntimeRouteState,
+			RestartRequired:         h.RestartRequired,
+			PassthroughActive:       h.PassthroughActive,
+			InstallPath:             h.InstallPath,
+			Version:                 h.Version,
+			LocalGeminiApiKeyActive: h.LocalGeminiApiKeyActive,
+			LocalGeminiApiKeySource: h.LocalGeminiApiKeySource,
+		}
+		if h.ActiveEmail != nil {
+			item.ActiveEmail = strings.TrimSpace(*h.ActiveEmail)
+		}
+		if h.ExternalEndpoint != nil {
+			item.ExternalEndpoint = strings.TrimSpace(*h.ExternalEndpoint)
+		}
+		if model.NormalizeCoreHostType(h.Type) == model.HostTypeCLI {
+			if port > 0 && port != model.DefaultGoProxyPort {
+				item.CLILaunchCommand = fmt.Sprintf("CLOUD_CODE_URL=http://127.0.0.1:%d agy-studio", port)
+			} else {
+				item.CLILaunchCommand = "agy-studio"
+			}
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
+// BuildControlBYOKProviders 返回全脱敏的 BYOK 服务商与已绑定模型列表（严禁返回明文 API Key）。
+func BuildControlBYOKProviders(s *StudioService) []model.ControlBYOKProviderSummary {
+	if s == nil || s.configStore == nil {
+		return []model.ControlBYOKProviderSummary{}
+	}
+	cfg := s.configStore.Get()
+	bindingsByProvider := make(map[string][]model.ControlBYOKModelSummary, len(cfg.Providers))
+	for _, b := range cfg.ProviderModelBindings {
+		bindingsByProvider[b.ProviderConfigID] = append(bindingsByProvider[b.ProviderConfigID], toControlBYOKModelSummary(b))
+	}
+	out := make([]model.ControlBYOKProviderSummary, 0, len(cfg.Providers))
+	for _, p := range cfg.Providers {
+		models := bindingsByProvider[p.ID]
+		if models == nil {
+			models = []model.ControlBYOKModelSummary{}
+		}
+		out = append(out, toControlBYOKProviderSummary(p, models))
+	}
+	return out
+}
+
+func toControlBYOKModelSummary(b model.ProviderModelBinding) model.ControlBYOKModelSummary {
+	vision := false
+	for _, m := range b.Capabilities.InputModalities {
+		if m == model.ModelModalityImage {
+			vision = true
+			break
+		}
+	}
+	reasoning := b.Capabilities.Reasoning.Supported != nil && *b.Capabilities.Reasoning.Supported
+	return model.ControlBYOKModelSummary{
+		BindingID:       b.BindingID,
+		ProviderModelID: b.ProviderModelID,
+		DisplayName:     b.EffectiveDisplayName(),
+		Enabled:         b.Enabled,
+		ContextWindow:   b.TokenLimits.ContextWindow,
+		OutputLimit:     b.TokenLimits.OutputTokenLimit,
+		Tools:           b.Capabilities.Tools,
+		Reasoning:       reasoning,
+		Vision:          vision,
+	}
+}
+
+func toControlBYOKProviderSummary(p model.Provider, models []model.ControlBYOKModelSummary) model.ControlBYOKProviderSummary {
+	apiKey := ""
+	if p.APIKey != nil {
+		apiKey = strings.TrimSpace(*p.APIKey)
+	}
+	credFile := ""
+	if p.CredentialsFile != nil {
+		credFile = strings.TrimSpace(*p.CredentialsFile)
+	}
+	return model.ControlBYOKProviderSummary{
+		ID:                 p.ID,
+		Name:               p.Name,
+		Protocol:           p.Protocol,
+		BaseURL:            p.BaseURL,
+		Enabled:            p.Enabled,
+		HasAPIKey:          apiKey != "",
+		APIKeyMask:         maskSecretTail(apiKey),
+		HasCredentialsFile: credFile != "",
+		GCPProjectID:       derefStr(p.GCPProjectID),
+		GCPLocation:        derefStr(p.GCPLocation),
+		Models:             models,
+	}
+}
+
+func maskSecretTail(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if strings.HasPrefix(trimmed, "{") {
+		return "service_account_json(redacted)"
+	}
+	if len(trimmed) <= 8 {
+		return "****"
+	}
+	return trimmed[:3] + "..." + trimmed[len(trimmed)-4:]
+}
+
+// BuildControlStatus 一次性聚合面向外部 AI 的全局只读状态快照（全脱敏）。
+func BuildControlStatus(s *StudioService) model.ControlStatusSnapshot {
+	cfg := s.GetConfig()
+	hosts := BuildControlHosts(s, false)
+	accounts := BuildControlAccounts(s)
+	providers := BuildControlBYOKProviders(s)
+	cdpStatuses, _ := s.GetHostCDPStatus()
+	hudCfg, _ := s.GetComposerConfig()
+	upstream := s.GetUpstreamHealth()
+
+	enabledBYOK := 0
+	for _, p := range providers {
+		for _, m := range p.Models {
+			if m.Enabled {
+				enabledBYOK++
+			}
+		}
+	}
+	snap := model.ControlStatusSnapshot{
+		App:                s.GetAppInfo(),
+		Summary:            s.GetSummary(),
+		UpstreamHealth:     upstream,
+		OutboundProxyMode:  cfg.OutboundProxy.Mode,
+		OutboundEndpoint:   network.EffectiveOutboundEndpointLabel(cfg.OutboundProxy, s.gatewayPort()),
+		RelayConfig:        cfg.AccountPoolRelayConfig,
+		Hosts:              hosts,
+		Accounts:           accounts,
+		BYOKProviders:      providers,
+		ComposerHUDConfig:  hudCfg,
+		HostCDPStatuses:    cdpStatuses,
+		HostExperiments:    s.GetHostExperimentsStatus(),
+		OfficialModelCount: upstream.CachedModelCount,
+		EnabledBYOKCount:   enabledBYOK,
+	}
+	snap.Warnings, snap.SuggestedNextAction = deriveControlStatusHints(snap)
+	return snap
+}
+
+func deriveControlStatusHints(snap model.ControlStatusSnapshot) ([]string, []string) {
+	var warnings, actions []string
+	if !snap.Summary.IsRunning {
+		warnings = append(warnings, "本地代理网关未运行")
+	}
+	if len(snap.Accounts) == 0 && snap.EnabledBYOKCount == 0 {
+		actions = append(actions, "尚未登录 Google 账号且未启用 BYOK 模型，可运行: studioctl account login --wait 120 或 studioctl byok add")
+	}
+	for _, h := range snap.Hosts {
+		if h.RestartRequired {
+			warnings = append(warnings, fmt.Sprintf("%s 已写入接管配置但需重启才能生效", h.Name))
+			actions = append(actions, fmt.Sprintf("提醒用户保存工作并确认后，运行: studioctl host restart %s --confirm", h.Type))
+		}
+		if h.LocalGeminiApiKeyActive {
+			warnings = append(warnings, fmt.Sprintf("%s 检测到本地 Gemini API Key，请求会绕过 Studio 账号池与自定义模型", h.Name))
+			actions = append(actions, fmt.Sprintf("征得用户同意后运行: studioctl host clear-local-key %s --confirm", h.Type))
+		}
+		if h.ExternalEndpoint != "" {
+			warnings = append(warnings, fmt.Sprintf("%s 检测到外部环境变量代理残留: %s", h.Name, h.ExternalEndpoint))
+		}
+	}
+	if snap.UpstreamHealth.Status != "" && snap.UpstreamHealth.Status != model.UpstreamStatusHealthy {
+		warnings = append(warnings, fmt.Sprintf("上游节点状态异常 (%s): %s", snap.UpstreamHealth.Kind, snap.UpstreamHealth.Message))
+		actions = append(actions, "运行 studioctl doctor --json 排查网络与节点健康")
+	}
+	return warnings, actions
+}
+
+// BuildControlDoctor 运行面向外部 AI 排障的综合网络、宿主与脱敏异常日志体检。
+func BuildControlDoctor(s *StudioService, hostType string) model.ControlDoctorReport {
+	report := model.ControlDoctorReport{
+		CheckedAt:        time.Now().UnixMilli(),
+		GatewayRunning:   s.proxyServer != nil && s.proxyServer.IsRunning(),
+		GatewayPort:      s.gatewayPort(),
+		UpstreamHealth:   s.GetUpstreamHealth(),
+		NetworkDiagnosis: s.DiagnoseNetwork(),
+		CurrentNetwork:   s.ProbeCurrentNetwork(),
+		Hosts:            BuildControlHosts(s, true),
+	}
+	if verify, err := s.VerifyHostLaunchConfig(strings.TrimSpace(hostType)); err == nil {
+		report.LaunchVerification = verify
+	}
+	report.RecentErrors = recentFailedLogSummaries(s, 10)
+	report.Issues, report.NextActions = summarizeDoctorIssues(report)
+	return report
+}
+
+func recentFailedLogSummaries(s *StudioService, limit int) []model.ControlDoctorLogEntry {
+	if s == nil || s.activityStore == nil || limit <= 0 {
+		return nil
+	}
+	page, err := s.GetActivityLogs(&model.ActivityQuery{
+		Page:     1,
+		PageSize: limit,
+		Statuses: []string{"failed"},
+	})
+	if err != nil || page == nil || len(page.Items) == 0 {
+		return nil
+	}
+	out := make([]model.ControlDoctorLogEntry, 0, len(page.Items))
+	for _, row := range page.Items {
+		out = append(out, model.ControlDoctorLogEntry{
+			Timestamp:     row.Timestamp,
+			ClientSource:  derefStr(row.ClientSource),
+			ModelID:       derefStr(row.ModelID),
+			StatusCode:    row.StatusCode,
+			DurationMs:    row.DurationMs,
+			ErrorSource:   derefStr(row.ErrorSource),
+			ErrorMessage:  truncateDiagnosticText(derefStr(row.ErrorMessage), 240),
+			AccountEmail:  derefStr(row.RoutedAccountEmail),
+			ProviderName:  derefStr(row.ProviderName),
+			RouteDecision: derefStr(row.RoutingStrategy),
+		})
+	}
+	return out
+}
+
+func truncateDiagnosticText(text string, limit int) string {
+	trimmed := strings.TrimSpace(text)
+	if len(trimmed) <= limit {
+		return trimmed
+	}
+	return trimmed[:limit] + "..."
+}
+
+func summarizeDoctorIssues(report model.ControlDoctorReport) ([]string, []string) {
+	var issues, actions []string
+	if !report.GatewayRunning {
+		issues = append(issues, "Studio 本地网关未运行")
+		actions = append(actions, "检查端口冲突或重启 Studio")
+	}
+	if report.NetworkDiagnosis.Issue != "" && report.NetworkDiagnosis.Issue != "ok" {
+		issues = append(issues, "网络体检异常: "+string(report.NetworkDiagnosis.Issue))
+	}
+	if report.LaunchVerification != nil && report.LaunchVerification.Overall != "ok" {
+		issues = append(issues, fmt.Sprintf("宿主启动链路检测(%s): %s", report.LaunchVerification.Overall, report.LaunchVerification.Summary))
+	}
+	for _, h := range report.Hosts {
+		if h.RestartRequired {
+			issues = append(issues, fmt.Sprintf("%s 待重启生效", h.Name))
+			actions = append(actions, fmt.Sprintf("确认保存工作后运行: studioctl host restart %s --confirm", h.Type))
+		}
+		if h.LocalGeminiApiKeyActive {
+			issues = append(issues, fmt.Sprintf("%s 存在本地 Gemini API Key 冲突", h.Name))
+			actions = append(actions, fmt.Sprintf("确认后运行: studioctl host clear-local-key %s --confirm", h.Type))
+		}
+	}
+	return issues, actions
+}
+
+// ApplyControlRelayConfig 在后端自动持有最新 ConfigRevision 执行账号池调度局部更新。
+func ApplyControlRelayConfig(
+	s *StudioService,
+	enabled *bool,
+	strategy *string,
+	minPercent *int,
+	cooldownSec *int,
+	excludeIDs *[]string,
+) (model.AccountPoolRelayConfig, error) {
+	if s == nil || s.configStore == nil {
+		return model.AccountPoolRelayConfig{}, fmt.Errorf("配置存储未初始化")
+	}
+	cfg := s.GetConfig()
+	next := cfg.AccountPoolRelayConfig
+	if enabled != nil {
+		next.Enabled = *enabled
+	}
+	if strategy != nil && strings.TrimSpace(*strategy) != "" {
+		next.Strategy = model.AccountSelectionStrategy(strings.ToUpper(strings.TrimSpace(*strategy)))
+	}
+	if minPercent != nil {
+		next.CandidateMinPercent = *minPercent
+	}
+	if cooldownSec != nil {
+		next.RateLimitCooldownSeconds = *cooldownSec
+	}
+	if excludeIDs != nil {
+		next.ExcludedAccountIDs = *excludeIDs
+	}
+	if err := s.SetRelayConfig(next, cfg.ConfigRevision); err != nil {
+		return model.AccountPoolRelayConfig{}, err
+	}
+	return s.GetConfig().AccountPoolRelayConfig, nil
+}

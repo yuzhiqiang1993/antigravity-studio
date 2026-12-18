@@ -1,0 +1,157 @@
+package control
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+)
+
+func (c *cliContext) cmdBYOK(args []string) int {
+	if len(args) == 0 || isHelpToken(args[0]) {
+		fmt.Fprintln(c.stdout, "用法: studioctl byok <presets|list|add|test|toggle|remove> [参数]")
+		return 0
+	}
+	sub := strings.ToLower(args[0])
+	rest := args[1:]
+	switch sub {
+	case "presets":
+		return c.callAndEmit(http.MethodGet, "/v1/byok/presets", nil)
+	case "list":
+		return c.callAndEmit(http.MethodGet, "/v1/byok/providers", nil)
+	case "add", "upsert":
+		return c.cmdBYOKAdd(rest)
+	case "test":
+		return c.cmdBYOKTest(rest)
+	case "toggle":
+		if len(rest) == 0 {
+			return c.emitArgError("用法: studioctl byok toggle <binding_id>")
+		}
+		return c.callAndEmit(http.MethodPost, "/v1/byok/toggle", map[string]any{"binding_id": rest[0]})
+	case "remove", "delete":
+		return c.cmdBYOKRemove(rest)
+	default:
+		return c.emitArgError(fmt.Sprintf("未知 byok 子命令 %q", sub))
+	}
+}
+
+func (c *cliContext) cmdBYOKAdd(args []string) int {
+	fs := newQuietFlagSet("byok add")
+	providerID := fs.String("id", "", "可选：更新指定 provider_id")
+	preset := fs.String("preset", "", "内置预设 ID（先运行 studioctl byok presets 查看）")
+	name := fs.String("name", "", "服务商显示名称")
+	protocol := fs.String("protocol", "", "协议 (openai_chat_completions|openai_responses|anthropic_messages|gemini_generate_content)")
+	baseURL := fs.String("base-url", "", "服务商接口基地址")
+	apiKey := fs.String("api-key", "", "API Key 明文（推荐优先用 --api-key-env 或 --api-key-stdin）")
+	apiKeyEnv := fs.String("api-key-env", "", "从指定环境变量名读取 API Key")
+	apiKeyStdin := fs.Bool("api-key-stdin", false, "从标准输入读取 API Key")
+	credFile := fs.String("credentials-file", "", "Vertex AI 服务账号 JSON 文件路径")
+	gcpProject := fs.String("gcp-project", "", "Vertex AI GCP Project ID")
+	gcpLocation := fs.String("gcp-location", "", "Vertex AI Location（如 global / us-central1）")
+	modelsCSV := fs.String("models", "", "逗号分隔的模型 ID 列表（例如 deepseek-chat,deepseek-reasoner）")
+	autoFetch := fs.Bool("auto-fetch", false, "自动从上游拉取模型列表并绑定")
+	limit := fs.Int("limit", 5, "--auto-fetch 最多自动绑定的模型数 (1~20)")
+	filter := fs.String("filter", "", "--auto-fetch 模型名过滤关键词")
+	replaceModels := fs.Bool("replace-models", false, "替换而非追加该服务商已有模型")
+	runTest := fs.Bool("test", false, "保存后自动测试连通性")
+	if err := fs.Parse(args); err != nil {
+		return c.emitFlagError(err)
+	}
+
+	resolvedKey, err := resolveCLIAPIKey(*apiKey, *apiKeyEnv, *apiKeyStdin, c.stdin)
+	if err != nil {
+		return c.emitArgError(err.Error())
+	}
+
+	var modelInputs []model.ControlBYOKModelInput
+	for _, raw := range strings.Split(*modelsCSV, ",") {
+		if id := strings.TrimSpace(raw); id != "" {
+			modelInputs = append(modelInputs, model.ControlBYOKModelInput{ID: id})
+		}
+	}
+
+	req := model.ControlBYOKUpsertRequest{
+		ProviderID:      strings.TrimSpace(*providerID),
+		PresetID:        strings.TrimSpace(*preset),
+		Name:            strings.TrimSpace(*name),
+		Protocol:        strings.TrimSpace(*protocol),
+		BaseURL:         strings.TrimSpace(*baseURL),
+		APIKey:          resolvedKey,
+		CredentialsFile: strings.TrimSpace(*credFile),
+		GCPProjectID:    strings.TrimSpace(*gcpProject),
+		GCPLocation:     strings.TrimSpace(*gcpLocation),
+		Models:          modelInputs,
+		AutoFetch:       *autoFetch,
+		AutoFetchLimit:  *limit,
+		ModelFilter:     strings.TrimSpace(*filter),
+		ReplaceModels:   *replaceModels,
+		TestConnection:  *runTest,
+	}
+	return c.callAndEmit(http.MethodPost, "/v1/byok/upsert", req)
+}
+
+func resolveCLIAPIKey(direct, envName string, fromStdin bool, stdin io.Reader) (string, error) {
+	if fromStdin {
+		if stdin == nil {
+			return "", fmt.Errorf("标准输入不可用，无法读取 API Key")
+		}
+		raw, err := io.ReadAll(io.LimitReader(stdin, 1<<20))
+		if err != nil {
+			return "", fmt.Errorf("从标准输入读取 API Key 失败: %w", err)
+		}
+		trimmed := strings.TrimSpace(string(raw))
+		if trimmed == "" {
+			return "", fmt.Errorf("标准输入中未读取到非空 API Key")
+		}
+		return trimmed, nil
+	}
+	if name := strings.TrimSpace(envName); name != "" {
+		val := strings.TrimSpace(os.Getenv(name))
+		if val == "" {
+			return "", fmt.Errorf("环境变量 %s 为空或未设置", name)
+		}
+		return val, nil
+	}
+	return strings.TrimSpace(direct), nil
+}
+
+func (c *cliContext) cmdBYOKTest(args []string) int {
+	target, flags := splitLeadingPositional(args)
+	fs := newQuietFlagSet("byok test")
+	checkTools := fs.Bool("tools", false, "执行两轮工具调用探测")
+	if err := fs.Parse(flags); err != nil {
+		return c.emitFlagError(err)
+	}
+	if target == "" && fs.NArg() > 0 {
+		target = fs.Arg(0)
+	}
+	if target == "" {
+		return c.emitArgError("用法: studioctl byok test <provider_id|binding_id|model_id> [--tools]")
+	}
+	return c.callAndEmit(http.MethodPost, "/v1/byok/test", map[string]any{
+		"target":      target,
+		"check_tools": *checkTools,
+	})
+}
+
+func (c *cliContext) cmdBYOKRemove(args []string) int {
+	target, flags := splitLeadingPositional(args)
+	fs := newQuietFlagSet("byok remove")
+	confirm := fs.Bool("confirm", false, "确认删除该服务商及全部绑定模型")
+	if err := fs.Parse(flags); err != nil {
+		return c.emitFlagError(err)
+	}
+	if target == "" && fs.NArg() > 0 {
+		target = fs.Arg(0)
+	}
+	if target == "" {
+		return c.emitArgError("用法: studioctl byok remove <provider_id> --confirm")
+	}
+	return c.callAndEmit(http.MethodPost, "/v1/byok/remove", map[string]any{
+		"provider_id": target,
+		"confirm":     *confirm,
+	})
+}
