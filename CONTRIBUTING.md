@@ -4,19 +4,25 @@
 
 ## 开始修改
 
-- 按 [README 的构建说明](README.md#技术栈与本地构建)安装工具链和两份冻结锁文件中的依赖。包职责、调度规则及宿主边界见 [AGENTS.md](AGENTS.md)。
-- 先找负责这项行为的包和已有用例。修改 RPC 时从 Go 契约开始，再运行 `task bindings` 并审查生成差异；不要直接编辑 `frontend/src/mygo.ts`。
+- 按 [README 的构建说明](README.md#技术栈与本地构建)安装工具链（Go 1.27.3、Bun 1.3.14、Node.js 22+）和两份冻结锁文件中的依赖。包职责、调度规则及宿主边界见 [AGENTS.md](AGENTS.md)。
+- 依赖统一由 Bun 管理，保持根目录与 `frontend/` 的 `bun.lock` 同步，不要引入 `package-lock.json`、`yarn.lock` 或 `pnpm-lock.yaml`；新增或升级前端依赖须通过 `node scripts/check-dep-age.mjs` 冷却检查（默认 7 天）。
+- 先找负责这项行为的包和已有用例。修改 RPC 时从 Go 契约开始，再运行 `task bindings`（无 Task 时运行 `bunx --no-install mygo generate && bun run --cwd frontend check:bindings`）并人工逐字段审查 `frontend/src/mygo.ts` 差异；不要直接编辑 `frontend/src/mygo.ts`。
+- 生产源码受物理行数门禁约束（单文件最多 600 行、单函数含闭包最多 120 行），大改动前注意拆分职责。
 - 测试使用一次性源码副本、独立的用户目录和共享数据目录。仅复制源码**不会**隔离本机账号、宿主配置或进程；需要验证切号、宿主启动或安装时，请用一次性虚拟机和测试数据，不要用日常账号。
 
 ## 选与改动对应的检查
 
-下表命令从隔离副本的根目录执行。[CI 配置](.github/workflows/ci.yml)列出了完整门禁，[Taskfile.yml](Taskfile.yml) 提供本地入口。
+下表命令从隔离副本的根目录执行。[CI 配置](.github/workflows/ci.yml)列出了完整门禁，[Taskfile.yml](Taskfile.yml) 提供本地快捷入口（未安装 Task 时可直接执行对应底层命令）。
 
 | 改了什么 | 优先验证 |
 | --- | --- |
-| Go 业务逻辑 | 先跑受影响的包，例如 `go test ./pkg/pool -count=1 -timeout=180s`；跨包变更再跑 `task test`。 |
-| 前端逻辑或页面 | `task frontend:verify` 检查逻辑、架构与绑定；`task frontend:build` 做类型检查、生产构建和资源检查。 |
+| Go 业务逻辑 | 先跑受影响的包，例如 `go test ./pkg/pool -count=1 -timeout=180s`；跨包变更再跑 `go test ./... -count=1 -timeout=180s`（或 `task test`）与 `go vet ./...`。 |
+| 本机控制面 / 加密同步 | `go test ./internal/control ./pkg/syncvault ./pkg/service -count=1 -timeout=180s`。 |
+| RPC / JSON 契约 | `task bindings` 后执行 `go run ./test/e2e/rpcprobe` 与 `task frontend:build`。 |
+| 前端逻辑或页面 | `bun run --cwd frontend verify` 与 `bun run --cwd frontend check:bindings`（即 `task frontend:verify`）；`task frontend:build` 做类型检查、生产构建与资源检查。 |
 | HUD 源分片 | `bun run --cwd frontend build:hud` 重新拼装，再用 `bun run --cwd frontend check:hud` 核对同步。 |
+| 生产源码体量门禁 | `go test ./scripts -run '^TestProductionSourceLines$' -count=1 -v`（即 `task check:lines`）。 |
+| 前端依赖锁文件 | `task deps:check-age`（或对两份 `bun.lock` 运行 `node scripts/check-dep-age.mjs --days 7`）。 |
 
 ### 改动文件的格式门禁
 
@@ -27,4 +33,4 @@
 
 CI 以深度 2 检出，在隔离源码副本中执行同一命令。PR 使用事件中的 `base.sha`，手动触发使用 `HEAD^1`；显式传入空值或无法解析到提交的基点都会失败，不回退到 `HEAD`。
 
-PR 中写清原有行为、改动后的行为、实际运行的检查和未验证的平台。能用临时目录、保留域名或合成会话说明的问题，不要附真实账号导出、数据库或私有会话截图。引入第三方代码、字体或图标时说明来源，保留原许可和署名；项目的 [MIT 许可证](LICENSE) 不替代第三方许可。
+PR 中写清原有行为、改动后的行为、实际运行的检查和未验证的平台（见 [PR 模板](.github/PULL_REQUEST_TEMPLATE.md)）。禁止将真实账号、个人邮箱、本机绝对路径、Token、API Key、私钥或私有会话数据写入测试夹具、提交信息或截图。引入第三方代码、字体或图标时说明来源，保留原许可和署名；项目的 [MIT 许可证](LICENSE) 不替代第三方许可。
