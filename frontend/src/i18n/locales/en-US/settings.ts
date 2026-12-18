@@ -272,7 +272,7 @@ export const EN_SETTINGS = {
   settingsHostLaunchPreviewRemoveBtn: "Remove",
   settingsHostLaunchPreviewRestoreBtn: "Restore",
   settingsHostLaunchPreviewRemovedTag: "Removed",
-  settingsHostLaunchPreviewLockedGateway: "Managed by local gateway integration; disconnect from Overview instead",
+  settingsHostLaunchPreviewLockedGateway: "Managed by local gateway integration; disconnect from Gateway Hub instead",
   settingsHostLaunchPreviewLockedNoProxy: "Required to keep login callbacks and the local gateway direct",
   settingsHostLaunchVerifyBtn: "Check",
   settingsHostLaunchVerifying: "Checking…",

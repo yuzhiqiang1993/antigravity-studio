@@ -9,6 +9,7 @@ export const EN_ACCOUNT_DIAGNOSTICS = {
   claudeScreeningRoundCount: "$count rounds",
   claudeScreeningSearch: "Search email or note...",
   claudeScreeningSelected: "Selected",
+  claudeScreeningAccountUnit: "accounts",
   claudeScreeningStartFailed: "Failed to start screening",
   claudeScreeningStopFailed: "Failed to stop screening",
   claudeScreeningApplyFailed: "Failed to apply screening results",

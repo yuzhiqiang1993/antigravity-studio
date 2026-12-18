@@ -272,7 +272,7 @@ export const ZH_SETTINGS = {
   settingsHostLaunchPreviewRemoveBtn: "移除",
   settingsHostLaunchPreviewRestoreBtn: "恢复",
   settingsHostLaunchPreviewRemovedTag: "已移除",
-  settingsHostLaunchPreviewLockedGateway: "由本地网关接管控制，需在「中枢」取消接入",
+  settingsHostLaunchPreviewLockedGateway: "由本地网关接管控制，需在「调度中枢」取消接入",
   settingsHostLaunchPreviewLockedNoProxy: "用来保住登录回调和本地网关直连，不能单独移除",
   settingsHostLaunchVerifyBtn: "检测配置",
   settingsHostLaunchVerifying: "检测中…",
