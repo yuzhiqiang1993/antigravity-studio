@@ -59,17 +59,29 @@ func (s *StudioService) TestSyncTargetConfig(req model.SyncTargetSaveRequest) (m
 	if err != nil {
 		return model.SyncConnectionTestResult{}, err
 	}
+	wantEncrypted := cfg.EncryptionMode != model.SyncEncryptionNone
 	res := model.SyncConnectionTestResult{
 		Success:           true,
 		RemoteInitialized: header != nil,
 		LatencyMs:         time.Since(start).Milliseconds(),
-		Message:           "存储可正常读写，首次同步将自动初始化加密 Vault",
+		Message:           "存储可正常读写，首次同步将自动初始化加密同步仓",
 	}
-	if header != nil && !req.ChangePassphrase {
-		if _, err := syncvault.OpenVault(*header, passphrase); err != nil {
+	if !wantEncrypted {
+		res.Message = "存储可正常读写，首次同步将初始化未加密 JSON 同步目录"
+	}
+	if header != nil {
+		res.RemoteEncryptionMode = header.EffectiveMode()
+		if err := checkRemoteEncryptionMatch(header, wantEncrypted); err != nil {
 			return model.SyncConnectionTestResult{}, err
 		}
-		res.Message = "存储可正常读写，同步加密口令验证通过"
+		if wantEncrypted && !req.ChangePassphrase {
+			if _, err := syncvault.OpenVault(*header, passphrase); err != nil {
+				return model.SyncConnectionTestResult{}, err
+			}
+			res.Message = "存储可正常读写，同步加密口令验证通过"
+		} else if !wantEncrypted {
+			res.Message = "存储可正常读写，已匹配远端未加密备份目录"
+		}
 	}
 	return res, nil
 }
@@ -89,7 +101,8 @@ func (s *StudioService) SaveSyncTargetConfig(req model.SyncTargetSaveRequest) (m
 		return model.SyncTargetStatus{}, err
 	}
 
-	if req.TestConnection || req.ChangePassphrase {
+	wantEncrypted := cfg.EncryptionMode != model.SyncEncryptionNone
+	if req.TestConnection || (wantEncrypted && req.ChangePassphrase) {
 		backend, err := syncvault.NewBackend(cfg, secret, s.syncHTTPClient(cfg.NetworkMode))
 		if err != nil {
 			return model.SyncTargetStatus{}, err
@@ -103,24 +116,33 @@ func (s *StudioService) SaveSyncTargetConfig(req model.SyncTargetSaveRequest) (m
 			return model.SyncTargetStatus{}, err
 		}
 		if header != nil {
-			if req.ChangePassphrase && oldPassphrase != "" && oldPassphrase != passphrase {
-				nextHeader, _, err := syncvault.RewrapVault(*header, oldPassphrase, passphrase)
-				if err != nil {
-					return model.SyncTargetStatus{}, fmt.Errorf("更换远端加密口令失败: %w", err)
-				}
-				if err := syncvault.SaveVaultHeader(ctx, backend, nextHeader); err != nil {
-					return model.SyncTargetStatus{}, fmt.Errorf("更新远端密钥信封失败: %w", err)
-				}
-			} else if _, err := syncvault.OpenVault(*header, passphrase); err != nil {
+			if err := checkRemoteEncryptionMatch(header, wantEncrypted); err != nil {
 				return model.SyncTargetStatus{}, err
+			}
+			if wantEncrypted {
+				if req.ChangePassphrase && oldPassphrase != "" && oldPassphrase != passphrase {
+					nextHeader, _, err := syncvault.RewrapVault(*header, oldPassphrase, passphrase)
+					if err != nil {
+						return model.SyncTargetStatus{}, fmt.Errorf("更换远端加密口令失败: %w", err)
+					}
+					if err := syncvault.SaveVaultHeader(ctx, backend, nextHeader); err != nil {
+						return model.SyncTargetStatus{}, fmt.Errorf("更新远端密钥信封失败: %w", err)
+					}
+				} else if _, err := syncvault.OpenVault(*header, passphrase); err != nil {
+					return model.SyncTargetStatus{}, err
+				}
 			}
 		}
 	}
 
+	storedPassphrase := passphrase
+	if !wantEncrypted {
+		storedPassphrase = ""
+	}
 	// 先落盘凭据与配置，再返回最新状态
 	if err := localStore.SaveSecrets(syncvault.LocalSecrets{
 		Secret:     secret,
-		Passphrase: passphrase,
+		Passphrase: storedPassphrase,
 	}); err != nil {
 		return model.SyncTargetStatus{}, err
 	}
@@ -165,12 +187,12 @@ func (s *StudioService) ExecuteSync(req model.SyncExecuteRequest) (model.SyncExe
 	}
 
 	if !remote.Initialized {
-		header, newCipher, err := syncvault.CreateVault(sec.Passphrase)
+		header, newCipher, err := syncvault.CreateVaultWithMode(cfg.EncryptionMode, sec.Passphrase)
 		if err != nil {
 			return model.SyncExecuteResult{}, err
 		}
 		if err := syncvault.SaveVaultHeader(ctx, backend, header); err != nil {
-			return model.SyncExecuteResult{}, fmt.Errorf("初始化远端加密 Vault 失败: %w", err)
+			return model.SyncExecuteResult{}, fmt.Errorf("初始化远端同步仓失败: %w", err)
 		}
 		cipher = newCipher
 	}
@@ -307,9 +329,14 @@ func (s *StudioService) exportEncryptedBackupToPath(targetPath string, req model
 	if !req.Scope.Accounts && !req.Scope.BYOK {
 		return model.EncryptedBackupExportResult{}, errors.New("请至少勾选一项要导出的内容")
 	}
-	passphrase, err := s.resolveBackupPassphrase(req.Passphrase, req.UseVaultPassphrase)
-	if err != nil {
-		return model.EncryptedBackupExportResult{}, err
+	encrypted := req.Encrypted == nil || *req.Encrypted
+	var passphrase string
+	if encrypted {
+		var err error
+		passphrase, err = s.resolveBackupPassphrase(req.Passphrase, req.UseVaultPassphrase)
+		if err != nil {
+			return model.EncryptedBackupExportResult{}, err
+		}
 	}
 	localStore, err := s.syncLocalStore()
 	if err != nil {
@@ -353,12 +380,12 @@ func (s *StudioService) exportEncryptedBackupToPath(targetPath string, req model
 		payload.BYOK = &byok
 		skippedCreds = skipped
 	}
-	encoded, err := syncvault.EncodeEncryptedArchive(payload, passphrase)
+	encoded, err := syncvault.EncodeArchive(payload, encrypted, passphrase)
 	if err != nil {
 		return model.EncryptedBackupExportResult{}, err
 	}
 	if err := store.WriteFileAtomically(targetPath, encoded, true); err != nil {
-		return model.EncryptedBackupExportResult{}, fmt.Errorf("写入加密备份文件失败: %w", err)
+		return model.EncryptedBackupExportResult{}, fmt.Errorf("写入备份文件失败: %w", err)
 	}
 	if skippedCreds == nil {
 		skippedCreds = []string{}
@@ -378,21 +405,28 @@ func (s *StudioService) exportEncryptedBackupToPath(targetPath string, req model
 	}, nil
 }
 
-// InspectEncryptedBackup 使用指定口令解密 .agysync 文件并生成与当前本机的合并预览。
+// InspectEncryptedBackup 读取 .agysync 文件（自动识别是否加密）并生成与当前本机的合并预览。
 func (s *StudioService) InspectEncryptedBackup(req model.EncryptedBackupInspectRequest) (model.EncryptedBackupInspectResult, error) {
 	filePath := strings.TrimSpace(req.FilePath)
 	if filePath == "" {
 		return model.EncryptedBackupInspectResult{}, errors.New("请先选择备份文件")
 	}
-	passphrase, err := s.resolveBackupPassphrase(req.Passphrase, req.UseVaultPassphrase)
-	if err != nil {
-		return model.EncryptedBackupInspectResult{}, err
-	}
 	raw, err := os.ReadFile(filePath)
 	if err != nil {
 		return model.EncryptedBackupInspectResult{}, fmt.Errorf("读取备份文件失败: %w", err)
 	}
-	payload, err := syncvault.DecodeEncryptedArchive(raw, passphrase)
+	isEnc, err := syncvault.IsArchiveEncrypted(raw)
+	if err != nil {
+		return model.EncryptedBackupInspectResult{}, err
+	}
+	var passphrase string
+	if isEnc {
+		passphrase, err = s.resolveBackupPassphrase(req.Passphrase, req.UseVaultPassphrase)
+		if err != nil {
+			return model.EncryptedBackupInspectResult{}, err
+		}
+	}
+	payload, encrypted, err := syncvault.DecodeArchive(raw, passphrase)
 	if err != nil {
 		return model.EncryptedBackupInspectResult{}, err
 	}
@@ -404,10 +438,12 @@ func (s *StudioService) InspectEncryptedBackup(req model.EncryptedBackupInspectR
 	if s.configStore != nil {
 		appCfg = s.configStore.Get()
 	}
-	return syncvault.PreviewEncryptedArchiveImport(filePath, int64(len(raw)), payload, accounts, appCfg, false), nil
+	res := syncvault.PreviewEncryptedArchiveImport(filePath, int64(len(raw)), payload, accounts, appCfg, false)
+	res.Encrypted = encrypted
+	return res, nil
 }
 
-// ImportEncryptedBackup 以合并模式恢复本地 .agysync 加密备份文件（写前自动备份本机原文件）。
+// ImportEncryptedBackup 以合并模式恢复本地 .agysync 备份文件（自动识别加密与未加密包，写前自动备份本机原文件）。
 func (s *StudioService) ImportEncryptedBackup(req model.EncryptedBackupImportRequest) (model.EncryptedBackupImportResult, error) {
 	s.syncCoord.mu.Lock()
 	defer s.syncCoord.mu.Unlock()
@@ -419,15 +455,22 @@ func (s *StudioService) ImportEncryptedBackup(req model.EncryptedBackupImportReq
 	if filePath == "" {
 		return model.EncryptedBackupImportResult{}, errors.New("请先选择备份文件")
 	}
-	passphrase, err := s.resolveBackupPassphrase(req.Passphrase, req.UseVaultPassphrase)
-	if err != nil {
-		return model.EncryptedBackupImportResult{}, err
-	}
 	raw, err := os.ReadFile(filePath)
 	if err != nil {
 		return model.EncryptedBackupImportResult{}, fmt.Errorf("读取备份文件失败: %w", err)
 	}
-	payload, err := syncvault.DecodeEncryptedArchive(raw, passphrase)
+	isEnc, err := syncvault.IsArchiveEncrypted(raw)
+	if err != nil {
+		return model.EncryptedBackupImportResult{}, err
+	}
+	var passphrase string
+	if isEnc {
+		passphrase, err = s.resolveBackupPassphrase(req.Passphrase, req.UseVaultPassphrase)
+		if err != nil {
+			return model.EncryptedBackupImportResult{}, err
+		}
+	}
+	payload, _, err := syncvault.DecodeArchive(raw, passphrase)
 	if err != nil {
 		return model.EncryptedBackupImportResult{}, err
 	}

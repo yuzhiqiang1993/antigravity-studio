@@ -16,10 +16,14 @@ import (
 const (
 	// VaultHeaderKey 远端明文信封头路径。
 	VaultHeaderKey = "vault.json"
-	// AccountMetaKey 远端账号全局元数据路径（自定义标签 + 宿主抑制名单）。
+	// AccountMetaKey 远端账号全局元数据路径（加密模式）。
 	AccountMetaKey = "accounts/meta.enc"
-	// BYOKConfigKey 远端 BYOK 与路由策略路径。
+	// AccountMetaPlainKey 远端账号全局元数据路径（明文 JSON 模式）。
+	AccountMetaPlainKey = "accounts/meta.json"
+	// BYOKConfigKey 远端 BYOK 与路由策略路径（加密模式）。
 	BYOKConfigKey = "byok/config.enc"
+	// BYOKConfigPlainKey 远端 BYOK 与路由策略路径（明文 JSON 模式）。
+	BYOKConfigPlainKey = "byok/config.json"
 	// AccountsPrefix 远端账号分片目录前缀。
 	AccountsPrefix = "accounts"
 	// MachinesPrefix 远端设备水印目录前缀。
@@ -33,14 +37,32 @@ func AccountKeyForEmail(email string) string {
 	return "acc_" + hex.EncodeToString(sum[:8])
 }
 
-// AccountObjectKey 返回单账号分片在远端存储的对象键。
+// AccountObjectKey 返回单账号分片在远端存储的对象键（默认 .enc）。
 func AccountObjectKey(accountKey string) string {
-	return AccountsPrefix + "/" + accountKey + ".enc"
+	return AccountObjectKeyForMode(accountKey, true)
 }
 
-// MachineObjectKey 返回设备同步水印在远端存储的对象键。
+// AccountObjectKeyForMode 按加密模式返回单账号分片键（加密用 .enc，不加密用 .json）。
+func AccountObjectKeyForMode(accountKey string, encrypted bool) string {
+	ext := ".json"
+	if encrypted {
+		ext = ".enc"
+	}
+	return AccountsPrefix + "/" + accountKey + ext
+}
+
+// MachineObjectKey 返回设备同步水印在远端存储的对象键（默认 .enc）。
 func MachineObjectKey(machineID string) string {
-	return MachinesPrefix + "/" + machineID + ".enc"
+	return MachineObjectKeyForMode(machineID, true)
+}
+
+// MachineObjectKeyForMode 按加密模式返回设备水印键（加密用 .enc，不加密用 .json）。
+func MachineObjectKeyForMode(machineID string, encrypted bool) string {
+	ext := ".json"
+	if encrypted {
+		ext = ".enc"
+	}
+	return MachinesPrefix + "/" + machineID + ext
 }
 
 // AccountShard 表示单账号的跨机同步分片（同时承载存活态或 DeletedAt 墓碑）。

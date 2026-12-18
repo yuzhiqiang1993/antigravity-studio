@@ -734,9 +734,10 @@ export interface EgressRegionResult {
   error?: string;
 }
 
-/** EncryptedBackupExportRequest 是导出本地加密备份 (.agysync) 的请求。 */
+/** EncryptedBackupExportRequest 是导出本地备份 (.agysync) 的请求（支持用户选择是否加密）。 */
 export interface EncryptedBackupExportRequest {
   scope: SyncScopeConfig;
+  encrypted?: boolean;
   passphrase?: string;
   use_vault_passphrase: boolean;
   title?: string;
@@ -781,10 +782,11 @@ export interface EncryptedBackupInspectRequest {
   use_vault_passphrase: boolean;
 }
 
-/** EncryptedBackupInspectResult 是解密离线备份后与当前本机比对的预览结果。 */
+/** EncryptedBackupInspectResult 是读取离线备份后与当前本机比对的预览结果。 */
 export interface EncryptedBackupInspectResult {
   file_path: string;
   format_version: number;
+  encrypted: boolean;
   created_at: number;
   source_machine?: string;
   size_bytes: number;
@@ -1907,6 +1909,7 @@ export interface SyncBYOKPreview {
 export interface SyncConnectionTestResult {
   success: boolean;
   remote_initialized: boolean;
+  remote_encryption_mode?: string;
   latency_ms: number;
   message?: string;
 }
@@ -1934,6 +1937,7 @@ export interface SyncExecuteResult {
 export interface SyncPreviewResult {
   target_label: string;
   backend: string;
+  encrypted: boolean;
   remote_initialized: boolean;
   remote_machine_name?: string;
   remote_updated_at?: number;
@@ -1978,6 +1982,8 @@ export interface SyncTargetConfig {
   username?: string;
   /** direct | follow_studio */
   network_mode: string;
+  /** encrypted | none */
+  encryption_mode: string;
   scope: SyncScopeConfig;
 }
 
@@ -2792,7 +2798,7 @@ export const StudioService = {
   importBatchInput(rawText: string): Promise<BatchImportResult | null> {
     return call("StudioService.ImportBatchInput", rawText);
   },
-  /** ImportEncryptedBackup 以合并模式恢复本地 .agysync 加密备份文件（写前自动备份本机原文件）。 */
+  /** ImportEncryptedBackup 以合并模式恢复本地 .agysync 备份文件（自动识别加密与未加密包，写前自动备份本机原文件）。 */
   importEncryptedBackup(req: EncryptedBackupImportRequest): Promise<EncryptedBackupImportResult> {
     return call("StudioService.ImportEncryptedBackup", req);
   },
@@ -2804,7 +2810,7 @@ export const StudioService = {
   injectHostProxy(hostType: string): Promise<HostProxyToggleResult | null> {
     return call("StudioService.InjectHostProxy", hostType);
   },
-  /** InspectEncryptedBackup 使用指定口令解密 .agysync 文件并生成与当前本机的合并预览。 */
+  /** InspectEncryptedBackup 读取 .agysync 文件（自动识别是否加密）并生成与当前本机的合并预览。 */
   inspectEncryptedBackup(req: EncryptedBackupInspectRequest): Promise<EncryptedBackupInspectResult> {
     return call("StudioService.InspectEncryptedBackup", req);
   },

@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -14,6 +16,9 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 )
+
+// DefaultSyncFolderName 所有存储介质统一使用的易读顶层备份目录名。
+const DefaultSyncFolderName = "Antigravity-Studio-Backup"
 
 // LocalSecrets 保存仅存于本机的敏感凭据（WebDAV 密码 / S3 SecretKey / Vault 口令）。
 // 独立于 config.v2.json，绝不上传或写入离线备份。
@@ -302,6 +307,11 @@ func NormalizeTargetConfig(cfg model.SyncTargetConfig) model.SyncTargetConfig {
 	if cfg.NetworkMode != model.SyncNetworkFollowStudio {
 		cfg.NetworkMode = model.SyncNetworkDirect
 	}
+	if strings.EqualFold(strings.TrimSpace(cfg.EncryptionMode), model.SyncEncryptionNone) {
+		cfg.EncryptionMode = model.SyncEncryptionNone
+	} else {
+		cfg.EncryptionMode = model.SyncEncryptionEncrypted
+	}
 	if cfg.Backend == "" {
 		cfg.Backend = model.SyncBackendGitHub
 	}
@@ -310,21 +320,81 @@ func NormalizeTargetConfig(cfg model.SyncTargetConfig) model.SyncTargetConfig {
 			cfg.Repo = owner + "/" + repo
 		}
 	}
+	if cfg.Backend == model.SyncBackendLocal && cfg.LocalPath != "" {
+		cfg.LocalPath = EnsureLocalBackupDir(cfg.LocalPath)
+	}
+	if cfg.Backend == model.SyncBackendWebDAV && cfg.Endpoint != "" {
+		cfg.Endpoint = EnsureWebDAVBackupURL(cfg.Endpoint)
+	}
 	if (cfg.Backend == model.SyncBackendS3 || cfg.Backend == model.SyncBackendGitHub) && cfg.Prefix == "" {
-		cfg.Prefix = "antigravity-studio"
+		cfg.Prefix = DefaultSyncFolderName
 	}
 	return cfg
 }
 
+// EnsureLocalBackupDir 保证本地同步路径统一收拢到 Antigravity-Studio-Backup 目录，避免文件散落在网盘根目录。
+// 若路径末尾已是该目录名（忽略大小写）则保持不变，防止重复嵌套。
+func EnsureLocalBackupDir(rawPath string) string {
+	trimmed := strings.TrimSpace(rawPath)
+	if trimmed == "" {
+		return ""
+	}
+	// 保留 ~/ 或 ~\ 写法，仅去除末尾多余斜杠
+	sep := string(filepath.Separator)
+	cleaned := strings.TrimRight(trimmed, `/\`)
+	if cleaned == "" {
+		return sep + DefaultSyncFolderName
+	}
+	lastSlash := strings.LastIndexAny(cleaned, `/\`)
+	base := cleaned
+	if lastSlash >= 0 {
+		base = cleaned[lastSlash+1:]
+	}
+	if strings.EqualFold(base, DefaultSyncFolderName) {
+		return cleaned
+	}
+	if strings.HasPrefix(cleaned, "~/") || strings.HasPrefix(cleaned, `~\`) || cleaned == "~" {
+		return strings.TrimRight(cleaned, `/\`) + "/" + DefaultSyncFolderName
+	}
+	return filepath.Join(cleaned, DefaultSyncFolderName)
+}
+
+// EnsureWebDAVBackupURL 保证 WebDAV 目标地址落到 Antigravity-Studio-Backup 子目录下（不重复嵌套）。
+func EnsureWebDAVBackupURL(rawEndpoint string) string {
+	trimmed := strings.TrimSpace(rawEndpoint)
+	if trimmed == "" {
+		return ""
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return trimmed
+	}
+	cleanPath := strings.TrimRight(parsed.Path, "/")
+	base := path.Base(cleanPath)
+	if strings.EqualFold(base, DefaultSyncFolderName) {
+		parsed.Path = cleanPath + "/"
+		parsed.RawPath = ""
+		return parsed.String()
+	}
+	if cleanPath == "" || cleanPath == "/" {
+		parsed.Path = "/" + DefaultSyncFolderName + "/"
+	} else {
+		parsed.Path = cleanPath + "/" + DefaultSyncFolderName + "/"
+	}
+	parsed.RawPath = ""
+	return parsed.String()
+}
+
 func defaultSyncTargetConfig() model.SyncTargetConfig {
 	return model.SyncTargetConfig{
-		Backend:     model.SyncBackendGitHub,
-		Preset:      "github",
-		DisplayName: "",
-		Prefix:      "antigravity-studio",
-		PathStyle:   true,
-		NetworkMode: model.SyncNetworkFollowStudio,
-		Scope:       model.DefaultSyncScopeConfig(),
+		Backend:        model.SyncBackendGitHub,
+		Preset:         "github",
+		DisplayName:    "",
+		Prefix:         DefaultSyncFolderName,
+		PathStyle:      true,
+		NetworkMode:    model.SyncNetworkFollowStudio,
+		EncryptionMode: model.SyncEncryptionEncrypted,
+		Scope:          model.DefaultSyncScopeConfig(),
 	}
 }
 

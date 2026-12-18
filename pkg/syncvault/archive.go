@@ -29,11 +29,47 @@ type ArchivePayload struct {
 	BYOK                     *BYOKPayload          `json:"byok,omitempty"`
 }
 
-// EncryptedArchive 是落盘的 .agysync 单文件 JSON 信封容器。
+// EncryptedArchive 是落盘的 .agysync 单文件 JSON 容器（支持端到端加密或明文 JSON 两种模式）。
 type EncryptedArchive struct {
-	FormatVersion int         `json:"format_version"`
-	Header        VaultHeader `json:"header"`
-	Ciphertext    string      `json:"ciphertext"`
+	FormatVersion int             `json:"format_version"`
+	Header        VaultHeader     `json:"header"`
+	Ciphertext    string          `json:"ciphertext,omitempty"`
+	Payload       *ArchivePayload `json:"payload,omitempty"`
+}
+
+// EncodeArchive 按用户选择编码 .agysync 文件：encrypted=true 时 gzip + XChaCha20-Poly1305 加密，否则直接输出可读 JSON。
+func EncodeArchive(payload ArchivePayload, encrypted bool, passphrase string) ([]byte, error) {
+	if encrypted {
+		return EncodeEncryptedArchive(payload, passphrase)
+	}
+	if payload.FormatVersion == 0 {
+		payload.FormatVersion = VaultFormatVersion
+	}
+	if payload.CreatedAt == 0 {
+		payload.CreatedAt = time.Now().UnixMilli()
+	}
+	header, _, err := CreatePlainVault()
+	if err != nil {
+		return nil, err
+	}
+	envelope := EncryptedArchive{
+		FormatVersion: VaultFormatVersion,
+		Header:        *header,
+		Payload:       &payload,
+	}
+	return json.MarshalIndent(envelope, "", "  ")
+}
+
+// IsArchiveEncrypted 检查 .agysync 文件是否需要解密口令。
+func IsArchiveEncrypted(raw []byte) (bool, error) {
+	var envelope EncryptedArchive
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return false, errors.New("无法识别的备份文件格式，请确认选择了有效的 .agysync 文件")
+	}
+	if envelope.FormatVersion != VaultFormatVersion {
+		return false, fmt.Errorf("不支持的备份文件版本: %d", envelope.FormatVersion)
+	}
+	return envelope.Header.IsEncrypted(), nil
 }
 
 // EncodeEncryptedArchive 将 ArchivePayload 进行 gzip 压缩并以 XChaCha20-Poly1305 信封加密。
@@ -77,42 +113,54 @@ func EncodeEncryptedArchive(payload ArchivePayload, passphrase string) ([]byte, 
 	return json.MarshalIndent(envelope, "", "  ")
 }
 
-// DecodeEncryptedArchive 使用口令解密并解压 .agysync 文件字节。
-func DecodeEncryptedArchive(raw []byte, passphrase string) (*ArchivePayload, error) {
+// DecodeArchive 读取 .agysync 文件并自动识别加密与明文模式，返回负载与是否加密标记。
+func DecodeArchive(raw []byte, passphrase string) (*ArchivePayload, bool, error) {
 	var envelope EncryptedArchive
 	if err := json.Unmarshal(raw, &envelope); err != nil {
-		return nil, errors.New("无法识别的备份文件格式，请确认选择了有效的 .agysync 文件")
+		return nil, false, errors.New("无法识别的备份文件格式，请确认选择了有效的 .agysync 文件")
 	}
 	if envelope.FormatVersion != VaultFormatVersion {
-		return nil, fmt.Errorf("不支持的备份文件版本: %d", envelope.FormatVersion)
+		return nil, false, fmt.Errorf("不支持的备份文件版本: %d", envelope.FormatVersion)
+	}
+	if !envelope.Header.IsEncrypted() {
+		if envelope.Payload == nil {
+			return nil, false, ErrCiphertextCorrupted
+		}
+		return envelope.Payload, false, nil
 	}
 	cipher, err := OpenVault(envelope.Header, passphrase)
 	if err != nil {
-		return nil, err
+		return nil, true, err
 	}
 	sealed, err := base64.StdEncoding.DecodeString(envelope.Ciphertext)
 	if err != nil {
-		return nil, ErrCiphertextCorrupted
+		return nil, true, ErrCiphertextCorrupted
 	}
 	gzData, err := cipher.DecryptObject(archiveObjectKey, sealed)
 	if err != nil {
-		return nil, err
+		return nil, true, err
 	}
 	gzReader, err := gzip.NewReader(bytes.NewReader(gzData))
 	if err != nil {
-		return nil, ErrCiphertextCorrupted
+		return nil, true, ErrCiphertextCorrupted
 	}
 	defer gzReader.Close()
 	// 限制最大解压 64MB 防止异常压缩炸弹
 	plain, err := io.ReadAll(io.LimitReader(gzReader, 64<<20))
 	if err != nil {
-		return nil, fmt.Errorf("解压备份文件失败: %w", err)
+		return nil, true, fmt.Errorf("解压备份文件失败: %w", err)
 	}
 	var payload ArchivePayload
 	if err := json.Unmarshal(plain, &payload); err != nil {
-		return nil, ErrCiphertextCorrupted
+		return nil, true, ErrCiphertextCorrupted
 	}
-	return &payload, nil
+	return &payload, true, nil
+}
+
+// DecodeEncryptedArchive 兼容旧签名，读取并解密/解析 .agysync 文件字节。
+func DecodeEncryptedArchive(raw []byte, passphrase string) (*ArchivePayload, error) {
+	payload, _, err := DecodeArchive(raw, passphrase)
+	return payload, err
 }
 
 // PreviewEncryptedArchiveImport 将解封后的离线备份与本机现状对比，生成合并恢复预览。
