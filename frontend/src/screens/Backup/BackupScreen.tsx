@@ -1,202 +1,174 @@
 import React from 'react';
-import { Download, FolderOpen, Lock, RefreshCw, Settings2, Upload } from 'lucide-react';
-import { PageHeader } from '../../components/layout/PageHeader';
+import { Eye, EyeOff, Lock, LockOpen, RefreshCw, Settings2 } from 'lucide-react';
+import refreshCcw from 'react-useanimations/lib/refreshCcw';
 import { StudioButton } from '../../components/ui/StudioButton';
 import { StudioInlineAlert } from '../../components/ui/StudioInlineAlert';
-import { StudioApi } from '../../ipc/bindings';
+import { StudioTooltip } from '../../components/ui/StudioTooltip';
+import { usePrivacyStore } from '../../stores/usePrivacyStore';
 import { useTranslation } from '../../i18n';
-import type { SyncPreviewResult, SyncTargetStatus } from '../../types/ipc';
+import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
+import type { SyncTargetStatus } from '../../types/ipc';
 import { useBackupWorkspace } from './hooks/useBackupWorkspace';
-import { BackupScopeCards } from './components/BackupScopeCards';
+import { BackupControlRail } from './components/BackupControlRail';
 import { BackupAccountsPanel } from './components/BackupAccountsPanel';
 import { BackupByokPanel } from './components/BackupByokPanel';
 import { SyncTargetConfigDialog } from './dialogs/SyncTargetConfigDialog';
 import { SyncConfirmDialog } from './dialogs/SyncConfirmDialog';
 import { ExportBackupDialog } from './dialogs/ExportBackupDialog';
 import { ImportBackupDialog } from './dialogs/ImportBackupDialog';
-import { formatSyncBytes, formatSyncTimestamp } from './lib/syncPresets';
 
 export const BackupScreen: React.FC = () => {
-  const { t } = useTranslation();
   const ws = useBackupWorkspace();
   const { status, scope, preview } = ws;
 
+  const totalAccounts = preview ? preview.accounts.length : (status?.local_account_count ?? 0);
+  const providerCount = status?.local_provider_count ?? 0;
+  const routeCount = (status?.local_variant_count ?? 0) || (status?.local_binding_count ?? 0);
+
   return (
     <div className="flex h-full w-full flex-col overflow-hidden select-none">
-      <div className="px-6 pt-6 shrink-0">
-        <PageHeader
-          title={t('backupPageTitle')}
-          subtitle={<BackupSubtitle status={status} onConfigure={() => ws.setShowConfigDialog(true)} />}
-          actions={
-            <BackupHeaderActions
-              configured={Boolean(status?.configured)}
-              isChecking={ws.isChecking}
-              isSyncing={ws.isSyncing}
-              onImport={() => ws.setShowImportDialog(true)}
-              onExport={() => ws.setShowExportDialog(true)}
-              onCheckDiff={() => void ws.runPreview(false)}
-              onPrimary={() => {
-                if (!status?.configured) ws.setShowConfigDialog(true);
-                else void ws.runPreview(true);
-              }}
-            />
-          }
-        />
+      <BackupTopBar
+        status={status}
+        isChecking={ws.isChecking}
+        isSyncing={ws.isSyncing}
+        onPrimary={() => {
+          if (!status?.configured) ws.openConfigDialog();
+          else void ws.runPreview(true);
+        }}
+      />
 
-        <BackupScopeCards
-          activeTab={ws.activeTab}
-          onSelectTab={ws.setActiveTab}
-          scope={scope}
-          onToggleScope={(patch) => void ws.updateScope(patch)}
+      <div className="flex-1 min-h-0 flex overflow-hidden">
+        <BackupControlRail
           status={status}
+          scope={scope}
           preview={preview}
+          isChecking={ws.isChecking}
+          isSyncing={ws.isSyncing}
+          onSelectBackend={(backend) => ws.openConfigDialog(backend)}
+          onToggleScope={(patch) => void ws.updateScope(patch)}
+          onCheckDiff={() => void ws.runPreview(false)}
+          onStartSync={() => void ws.runPreview(true)}
+          onImport={() => ws.setShowImportDialog(true)}
+          onExport={() => ws.setShowExportDialog(true)}
         />
+
+        <section className="flex-1 min-w-0 flex flex-col overflow-hidden bg-[var(--md-sys-color-surface)]">
+          {ws.errorMsg && (
+            <div className="px-6 pt-3 shrink-0">
+              <StudioInlineAlert variant="error" compact>{ws.errorMsg}</StudioInlineAlert>
+            </div>
+          )}
+
+          {ws.activeTab === 'accounts' ? (
+            <BackupAccountsPanel
+              preview={preview}
+              includeAccountProxy={scope.include_account_proxy}
+              activeTab={ws.activeTab}
+              onSelectTab={ws.setActiveTab}
+              totalAccounts={totalAccounts}
+              byokBadge={`${providerCount} · ${routeCount}`}
+            />
+          ) : (
+            <BackupByokPanel
+              status={status}
+              preview={preview}
+              activeTab={ws.activeTab}
+              onSelectTab={ws.setActiveTab}
+              totalAccounts={totalAccounts}
+              byokBadge={`${providerCount} · ${routeCount}`}
+            />
+          )}
+        </section>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-6 py-4 flex flex-col gap-3">
-        {ws.errorMsg && <StudioInlineAlert variant="error" compact>{ws.errorMsg}</StudioInlineAlert>}
-        {ws.activeTab === 'accounts' ? (
-          <BackupAccountsPanel
-            preview={preview}
-            includeAccountProxy={scope.include_account_proxy}
-            onToggleIncludeProxy={(next) => void ws.updateScope({ include_account_proxy: next })}
-          />
-        ) : (
-          <BackupByokPanel status={status} preview={preview} />
-        )}
-      </div>
-
-      <BackupFooterBar status={status} preview={preview} />
       <BackupDialogHost ws={ws} />
     </div>
   );
 };
 
-const BackupSubtitle: React.FC<{ status: SyncTargetStatus | null; onConfigure: () => void }> = ({
-  status,
-  onConfigure,
-}) => {
-  const { t, language } = useTranslation();
-  const targetName = status?.configured
-    ? status.config.display_name || status.config.backend.toUpperCase()
-    : t('backupNotConfigured');
-  const lastSyncText = status?.last_sync_at
-    ? status.last_sync_machine
-      ? t('backupLastSyncWithMachine', {
-          time: formatSyncTimestamp(status.last_sync_at, language),
-          machine: status.last_sync_machine,
-        })
-      : t('backupLastSyncAt', { time: formatSyncTimestamp(status.last_sync_at, language) })
-    : t('backupNeverSynced');
-
-  return (
-    <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
-      <strong className="font-semibold text-[var(--studio-text-primary)]">{targetName}</strong>
-      <span className="opacity-45">/</span>
-      <span className="inline-flex items-center gap-1">
-        <Lock size={11} className="text-[var(--studio-text-accent)]" />
-        {t('backupEncryptedBadge')}
-      </span>
-      <span className="opacity-45">/</span>
-      <span>{lastSyncText}</span>
-      {status && status.local_pending_changes > 0 && (
-        <>
-          <span className="opacity-45">/</span>
-          <span className="font-semibold text-[var(--studio-text-accent)] tabular-nums">
-            {t('backupPendingChangesBadge', { count: status.local_pending_changes })}
-          </span>
-        </>
-      )}
-      <span className="opacity-45">/</span>
-      <button
-        type="button"
-        onClick={onConfigure}
-        className="font-medium text-[var(--studio-text-accent)] hover:underline cursor-pointer"
-        data-app-region="no-drag"
-      >
-        {t('backupConfigureStorage')}
-      </button>
-    </span>
-  );
-};
-
-interface BackupHeaderActionsProps {
-  configured: boolean;
+const BackupTopBar: React.FC<{
+  status: SyncTargetStatus | null;
   isChecking: boolean;
   isSyncing: boolean;
-  onImport: () => void;
-  onExport: () => void;
-  onCheckDiff: () => void;
   onPrimary: () => void;
-}
-
-const BackupHeaderActions: React.FC<BackupHeaderActionsProps> = ({
-  configured,
-  isChecking,
-  isSyncing,
-  onImport,
-  onExport,
-  onCheckDiff,
-  onPrimary,
-}) => {
+}> = ({ status, isChecking, isSyncing, onPrimary }) => {
   const { t } = useTranslation();
-  return (
-    <div className="flex items-center gap-2">
-      <StudioButton variant="outlined" size="sm" icon={<Upload size={14} />} onClick={onImport}>
-        {t('backupOfflineImport')}
-      </StudioButton>
-      <StudioButton variant="outlined" size="sm" icon={<Download size={14} />} onClick={onExport}>
-        {t('backupOfflineExport')}
-      </StudioButton>
-      {configured && (
-        <StudioButton variant="neutral" size="sm" loading={isChecking} disabled={isSyncing} onClick={onCheckDiff}>
-          {isChecking ? t('backupCheckingDiff') : t('backupCheckDiff')}
-        </StudioButton>
-      )}
-      <StudioButton
-        size="sm"
-        icon={configured ? <RefreshCw size={14} /> : <Settings2 size={14} />}
-        loading={isChecking || isSyncing}
-        onClick={onPrimary}
-      >
-        {configured ? t('backupStartSync') : t('backupConfigureStorage')}
-      </StudioButton>
-    </div>
-  );
-};
+  const isPrivacyMode = usePrivacyStore((s) => s.isPrivacyMode);
+  const togglePrivacyMode = usePrivacyStore((s) => s.togglePrivacyMode);
+  const configured = Boolean(status?.configured);
+  const encrypted = status?.config?.encryption_mode !== 'none';
 
-const BackupFooterBar: React.FC<{ status: SyncTargetStatus | null; preview: SyncPreviewResult | null }> = ({
-  status,
-  preview,
-}) => {
-  const { t } = useTranslation();
   return (
-    <footer
-      className="shrink-0 border-t px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--studio-text-tertiary)]"
+    <header
+      className="h-[60px] shrink-0 border-b px-6 flex items-center justify-between gap-4 app-region-drag"
+      data-app-region="drag"
       style={{
-        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container) 65%, transparent)',
+        ...dragRegionStyle,
         borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
       }}
     >
-      <span>
-        {preview
-          ? t('backupFooterEstimate', { size: formatSyncBytes(preview.estimated_payload_bytes) })
-          : t('backupFooterDefault')}
-      </span>
-      <div className="flex items-center gap-3">
-        <span>{t('backupFooterRollbackHint')}</span>
-        {status?.last_backup_dir && (
+      <div className="flex items-baseline gap-3 min-w-0">
+        <h1 className="text-[20px] font-bold tracking-tight text-[var(--studio-text-accent)] shrink-0">
+          {t('backupPageTitle')}
+        </h1>
+        <span className="hidden sm:inline-flex items-center gap-1.5 text-xs text-[var(--studio-text-tertiary)] truncate">
+          {configured ? (
+            <>
+              {encrypted ? (
+                <Lock size={12} className="text-[var(--studio-text-accent)] shrink-0" />
+              ) : (
+                <LockOpen size={12} className="text-[var(--studio-text-muted)] shrink-0" />
+              )}
+              <span className="truncate">
+                {status?.config.display_name || status?.config.backend.toUpperCase()} ·{' '}
+                {encrypted ? t('backupEncryptedBadge') : t('backupPlaintextBadge')}
+              </span>
+            </>
+          ) : (
+            <>
+              <Lock size={12} className="text-[var(--studio-text-accent)] shrink-0" />
+              <span className="truncate">{t('backupNotConfiguredSubtitle')}</span>
+            </>
+          )}
+        </span>
+      </div>
+
+      <div className="flex items-center gap-2 shrink-0 app-region-no-drag" data-app-region="no-drag" style={noDragStyle}>
+        <StudioTooltip
+          position="below"
+          text={isPrivacyMode ? t('privacyModeTooltipOn') : t('privacyModeTooltipOff')}
+        >
           <button
             type="button"
-            onClick={() => void StudioApi.revealInFileManager(status.last_backup_dir ?? '')}
-            className="inline-flex items-center gap-1 font-medium text-[var(--studio-text-accent)] hover:underline cursor-pointer"
+            onClick={togglePrivacyMode}
+            aria-label={isPrivacyMode ? t('privacyModeTooltipOn') : t('privacyModeTooltipOff')}
+            className="flex h-8 w-8 items-center justify-center rounded-lg border cursor-pointer transition-[background-color,border-color,color] duration-150 active:scale-95"
+            style={{
+              backgroundColor: isPrivacyMode ? 'var(--md-sys-color-primary-container)' : 'transparent',
+              borderColor: isPrivacyMode
+                ? 'color-mix(in srgb, var(--md-sys-color-primary) 50%, transparent)'
+                : 'var(--md-sys-color-outline-variant)',
+              color: isPrivacyMode
+                ? 'var(--md-sys-color-on-primary-container)'
+                : 'var(--studio-text-secondary)',
+            }}
           >
-            <FolderOpen size={12} />
-            <span>{t('backupOpenRollbackDir')}</span>
+            {isPrivacyMode ? <EyeOff size={14} /> : <Eye size={14} />}
           </button>
-        )}
+        </StudioTooltip>
+
+        <StudioButton
+          size="sm"
+          animation={configured ? refreshCcw : undefined}
+          animationSize={15}
+          icon={configured ? <RefreshCw size={14} /> : <Settings2 size={14} />}
+          loading={isChecking || isSyncing}
+          onClick={onPrimary}
+        >
+          {configured ? t('backupStartSync') : t('backupConfigureStorage')}
+        </StudioButton>
       </div>
-    </footer>
+    </header>
   );
 };
 
@@ -205,7 +177,8 @@ const BackupDialogHost: React.FC<{ ws: ReturnType<typeof useBackupWorkspace> }> 
     {ws.showConfigDialog && (
       <SyncTargetConfigDialog
         status={ws.status}
-        onDismiss={() => ws.setShowConfigDialog(false)}
+        initialBackend={ws.configInitialBackend}
+        onDismiss={ws.closeConfigDialog}
         onSaved={ws.handleConfigSaved}
       />
     )}
@@ -221,6 +194,7 @@ const BackupDialogHost: React.FC<{ ws: ReturnType<typeof useBackupWorkspace> }> 
       <ExportBackupDialog
         initialScope={ws.scope}
         hasVaultPassphrase={Boolean(ws.status?.has_passphrase)}
+        defaultEncrypted={ws.status?.config?.encryption_mode !== 'none'}
         onDismiss={() => ws.setShowExportDialog(false)}
       />
     )}

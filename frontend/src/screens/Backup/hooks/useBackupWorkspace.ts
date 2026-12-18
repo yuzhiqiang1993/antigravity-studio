@@ -6,6 +6,7 @@ import { notify } from '../../../stores/useNotificationStore';
 import { useTranslation } from '../../../i18n';
 import { readErrorMessage } from '../../../utils/errorMessage';
 import type { SyncPreviewResult, SyncScopeConfig, SyncTargetStatus } from '../../../types/ipc';
+import type { SyncBackendKind } from '../lib/syncPresets';
 
 export type BackupDetailTab = 'accounts' | 'byok';
 
@@ -20,20 +21,39 @@ async function refreshAppStoresAfterSync() {
     useAccountStore.getState().fetchAccounts(),
     useAccountStore.getState().fetchCustomTags(),
     useAccountStore.getState().fetchSuppressedHostSyncEmails(),
+    useAccountStore.getState().fetchQuotas(),
     useConfigStore.getState().fetchConfig(),
   ]);
 }
 
 function useBackupDialogs() {
   const [showConfigDialog, setShowConfigDialog] = useState(false);
+  const [configInitialBackend, setConfigInitialBackend] = useState<SyncBackendKind | undefined>(undefined);
   const [showSyncConfirm, setShowSyncConfirm] = useState(false);
   const [showExportDialog, setShowExportDialog] = useState(false);
   const [showImportDialog, setShowImportDialog] = useState(false);
+
+  const openConfigDialog = useCallback((backend?: SyncBackendKind) => {
+    setConfigInitialBackend(backend);
+    setShowConfigDialog(true);
+  }, []);
+
+  const closeConfigDialog = useCallback(() => {
+    setShowConfigDialog(false);
+    setConfigInitialBackend(undefined);
+  }, []);
+
   return {
-    showConfigDialog, setShowConfigDialog,
-    showSyncConfirm, setShowSyncConfirm,
-    showExportDialog, setShowExportDialog,
-    showImportDialog, setShowImportDialog,
+    showConfigDialog,
+    configInitialBackend,
+    openConfigDialog,
+    closeConfigDialog,
+    showSyncConfirm,
+    setShowSyncConfirm,
+    showExportDialog,
+    setShowExportDialog,
+    showImportDialog,
+    setShowImportDialog,
   };
 }
 
@@ -65,6 +85,10 @@ export function useBackupWorkspace() {
 
   useEffect(() => {
     void refreshStatus();
+    const accountState = useAccountStore.getState();
+    if (accountState.accounts.length > 0 && Object.keys(accountState.quotas).length === 0) {
+      void accountState.fetchQuotas();
+    }
   }, [refreshStatus]);
 
   const updateScope = useCallback(async (patch: Partial<SyncScopeConfig>) => {
@@ -80,7 +104,7 @@ export function useBackupWorkspace() {
 
   const runPreview = useCallback(async (openConfirmAfter: boolean) => {
     if (!status?.configured) {
-      dialogs.setShowConfigDialog(true);
+      dialogs.openConfigDialog();
       return;
     }
     if (!scope.accounts && !scope.byok) {
@@ -128,7 +152,7 @@ export function useBackupWorkspace() {
     setStatus(nextStatus);
     setScope(nextStatus.config.scope ?? DEFAULT_SCOPE);
     setPreview(null);
-    dialogs.setShowConfigDialog(false);
+    dialogs.closeConfigDialog();
     notify.success(t('backupConfigSavedNotice'));
   }, [dialogs, t]);
 

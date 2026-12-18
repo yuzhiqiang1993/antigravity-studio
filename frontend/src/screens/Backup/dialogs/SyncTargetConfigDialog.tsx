@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Lock, ShieldCheck } from 'lucide-react';
+import { Lock, LockOpen, ShieldCheck } from 'lucide-react';
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import { StudioTextField } from '../../../components/ui/StudioTextField';
@@ -11,6 +11,8 @@ import { useTranslation } from '../../../i18n';
 import { readErrorMessage } from '../../../utils/errorMessage';
 import type { SyncTargetSaveRequest, SyncTargetStatus } from '../../../types/ipc';
 import {
+  DEFAULT_SYNC_FOLDER_NAME,
+  ensureLocalBackupFolder,
   findPreset,
   normalizeBackendKind,
   SYNC_STORAGE_PRESETS,
@@ -20,36 +22,77 @@ import { BackendFieldsSection } from './SyncBackendFields';
 
 interface SyncTargetConfigDialogProps {
   status: SyncTargetStatus | null;
+  initialBackend?: SyncBackendKind;
   onDismiss: () => void;
   onSaved: (next: SyncTargetStatus) => void;
 }
 
-function useSyncTargetForm(status: SyncTargetStatus | null, onSaved: (next: SyncTargetStatus) => void) {
-  const { t } = useTranslation();
-  const initialCfg = status?.config;
-  const initialBackend = normalizeBackendKind(initialCfg?.backend);
-  const defaultPreset = findPreset(initialBackend, initialCfg?.preset || '') ?? SYNC_STORAGE_PRESETS[initialBackend][0];
+interface InitialTargetForm {
+  backend: SyncBackendKind;
+  presetId: string;
+  displayName: string;
+  repo: string;
+  branch: string;
+  endpoint: string;
+  localPath: string;
+  bucket: string;
+  region: string;
+  prefix: string;
+  pathStyle: boolean;
+  username: string;
+  preferDirect: boolean;
+  enableEncryption: boolean;
+}
 
-  const [backend, setBackend] = useState<SyncBackendKind>(initialBackend);
-  const [presetId, setPresetId] = useState(defaultPreset.id);
-  const [displayName, setDisplayName] = useState(initialCfg?.display_name || defaultPreset.name);
-  const [repo, setRepo] = useState(initialCfg?.repo || '');
-  const [branch, setBranch] = useState(initialCfg?.branch || '');
-  const [endpoint, setEndpoint] = useState(
-    initialCfg?.endpoint || (initialBackend === 's3' || initialBackend === 'webdav' ? defaultPreset.endpointOrPath : ''),
-  );
-  const [localPath, setLocalPath] = useState(initialCfg?.local_path || (initialBackend === 'local' ? defaultPreset.endpointOrPath : ''));
-  const [bucket, setBucket] = useState(initialCfg?.bucket || '');
-  const [region, setRegion] = useState(initialCfg?.region || defaultPreset.region || '');
-  const [prefix, setPrefix] = useState(initialCfg?.prefix || 'antigravity-studio');
-  const [pathStyle, setPathStyle] = useState(initialCfg?.path_style ?? (defaultPreset.pathStyle ?? true));
-  const [username, setUsername] = useState(initialCfg?.username || '');
+function buildInitialTargetForm(status: SyncTargetStatus | null, preferredBackend?: SyncBackendKind): InitialTargetForm {
+  const cfg = status?.config;
+  const savedBackend = normalizeBackendKind(cfg?.backend);
+  const backend = preferredBackend ?? savedBackend;
+  const saved = Boolean(status?.configured && backend === savedBackend);
+  const preset = findPreset(backend, saved ? cfg?.preset || '' : '') ?? SYNC_STORAGE_PRESETS[backend][0];
+  return {
+    backend,
+    presetId: preset.id,
+    displayName: (saved && cfg?.display_name) || preset.name,
+    repo: saved ? cfg?.repo || '' : '',
+    branch: saved ? cfg?.branch || '' : '',
+    endpoint: (saved && cfg?.endpoint) || (backend === 's3' || backend === 'webdav' ? preset.endpointOrPath : ''),
+    localPath: (saved && cfg?.local_path) || (backend === 'local' ? preset.endpointOrPath : ''),
+    bucket: saved ? cfg?.bucket || '' : '',
+    region: (saved && cfg?.region) || preset.region || '',
+    prefix: (saved && cfg?.prefix) || DEFAULT_SYNC_FOLDER_NAME,
+    pathStyle: saved ? (cfg?.path_style ?? (preset.pathStyle ?? true)) : (preset.pathStyle ?? true),
+    username: saved ? cfg?.username || '' : '',
+    preferDirect: saved && cfg ? cfg.network_mode !== 'follow_studio' : preset.preferDirect,
+    enableEncryption: saved && cfg ? cfg.encryption_mode !== 'none' : true,
+  };
+}
+
+function useSyncTargetForm(
+  status: SyncTargetStatus | null,
+  preferredBackend: SyncBackendKind | undefined,
+  onSaved: (next: SyncTargetStatus) => void,
+) {
+  const { t } = useTranslation();
+  const init = buildInitialTargetForm(status, preferredBackend);
+
+  const [backend, setBackend] = useState<SyncBackendKind>(init.backend);
+  const [presetId, setPresetId] = useState(init.presetId);
+  const [displayName, setDisplayName] = useState(init.displayName);
+  const [repo, setRepo] = useState(init.repo);
+  const [branch, setBranch] = useState(init.branch);
+  const [endpoint, setEndpoint] = useState(init.endpoint);
+  const [localPath, setLocalPath] = useState(init.localPath);
+  const [bucket, setBucket] = useState(init.bucket);
+  const [region, setRegion] = useState(init.region);
+  const [prefix, setPrefix] = useState(init.prefix);
+  const [pathStyle, setPathStyle] = useState(init.pathStyle);
+  const [username, setUsername] = useState(init.username);
   const [secret, setSecret] = useState('');
+  const [enableEncryption, setEnableEncryption] = useState(init.enableEncryption);
   const [passphrase, setPassphrase] = useState('');
   const [changePassphrase, setChangePassphrase] = useState(false);
-  const [preferDirect, setPreferDirect] = useState(
-    initialCfg ? initialCfg.network_mode !== 'follow_studio' : defaultPreset.preferDirect,
-  );
+  const [preferDirect, setPreferDirect] = useState(init.preferDirect);
   const [isTesting, setIsTesting] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [testNotice, setTestNotice] = useState<string | null>(null);
@@ -90,13 +133,14 @@ function useSyncTargetForm(status: SyncTargetStatus | null, onSaved: (next: Sync
       path_style: backend === 's3' ? pathStyle : false,
       username: backend === 's3' || backend === 'webdav' ? username.trim() : '',
       network_mode: preferDirect ? 'direct' : 'follow_studio',
+      encryption_mode: enableEncryption ? 'encrypted' : 'none',
       scope: status?.config?.scope ?? { accounts: true, byok: true, include_account_proxy: false },
     },
     secret: secret.trim() || undefined,
     keep_existing_secret: !secret.trim() && hasSavedSecret,
-    passphrase: passphrase.trim() || undefined,
-    keep_existing_passphrase: !passphrase.trim() && hasSavedPass && !changePassphrase,
-    change_passphrase: changePassphrase && hasSavedPass,
+    passphrase: enableEncryption ? (passphrase.trim() || undefined) : undefined,
+    keep_existing_passphrase: enableEncryption && !passphrase.trim() && hasSavedPass && !changePassphrase,
+    change_passphrase: enableEncryption && changePassphrase && hasSavedPass,
     test_connection: testConn,
   });
 
@@ -131,9 +175,9 @@ function useSyncTargetForm(status: SyncTargetStatus | null, onSaved: (next: Sync
     backend, presetId, repo, setRepo, branch, setBranch, endpoint, setEndpoint,
     localPath, setLocalPath, bucket, setBucket, region, setRegion, prefix, setPrefix,
     pathStyle, setPathStyle, username, setUsername, secret, setSecret,
-    passphrase, setPassphrase, changePassphrase, setChangePassphrase,
-    preferDirect, setPreferDirect, hasSavedSecret, hasSavedPass,
-    isTesting, isSaving, testNotice, setTestNotice, errorMsg,
+    enableEncryption, setEnableEncryption, passphrase, setPassphrase,
+    changePassphrase, setChangePassphrase, preferDirect, setPreferDirect,
+    hasSavedSecret, hasSavedPass, isTesting, isSaving, testNotice, setTestNotice, errorMsg,
     applyBackend: (next: SyncBackendKind) => { setBackend(next); applyPresetValues(next, SYNC_STORAGE_PRESETS[next][0].id); },
     applyPreset: (id: string) => applyPresetValues(backend, id),
     handleTest, handleSave,
@@ -142,18 +186,19 @@ function useSyncTargetForm(status: SyncTargetStatus | null, onSaved: (next: Sync
 
 export const SyncTargetConfigDialog: React.FC<SyncTargetConfigDialogProps> = ({
   status,
+  initialBackend,
   onDismiss,
   onSaved,
 }) => {
   const { t } = useTranslation();
-  const f = useSyncTargetForm(status, onSaved);
+  const f = useSyncTargetForm(status, initialBackend, onSaved);
   const busy = f.isTesting || f.isSaving;
   const presets = SYNC_STORAGE_PRESETS[f.backend];
 
   const handlePickLocalDir = async () => {
     const picked = await StudioApi.pickSyncLocalDirectory(t('backupFieldLocalPath'));
     if (picked) {
-      f.setLocalPath(picked);
+      f.setLocalPath(ensureLocalBackupFolder(picked));
       f.setTestNotice(null);
     }
   };
@@ -162,7 +207,7 @@ export const SyncTargetConfigDialog: React.FC<SyncTargetConfigDialogProps> = ({
     <StudioDialogScaffold
       title={t('backupConfigTitle')}
       subtitle={t('backupConfigSubtitle')}
-      icon={<Lock size={18} />}
+      icon={f.enableEncryption ? <Lock size={18} /> : <LockOpen size={18} />}
       maxWidth={580}
       onDismiss={onDismiss}
       actionsClassName="justify-between"
@@ -227,7 +272,9 @@ export const SyncTargetConfigDialog: React.FC<SyncTargetConfigDialogProps> = ({
           onPreferDirectChange={f.setPreferDirect}
         />
 
-        <PassphraseSection
+        <EncryptionSection
+          enableEncryption={f.enableEncryption}
+          onEnableEncryptionChange={(v) => { f.setEnableEncryption(v); f.setTestNotice(null); }}
           passphrase={f.passphrase}
           onPassphraseChange={f.setPassphrase}
           hasSavedPass={f.hasSavedPass}
@@ -246,70 +293,105 @@ const PresetPickerRow: React.FC<{ backend: SyncBackendKind; presetId: string; on
   backend,
   presetId,
   onSelect,
-}) => (
-  <div className="flex flex-wrap gap-1.5">
-    {SYNC_STORAGE_PRESETS[backend].map((preset) => {
-      const active = preset.id === presetId;
-      return (
-        <button
-          key={preset.id}
-          type="button"
-          onClick={() => onSelect(preset.id)}
-          className="rounded-lg border px-2.5 py-1 text-xs font-medium cursor-pointer transition-colors"
-          style={{
-            backgroundColor: active ? 'var(--md-sys-color-primary-container)' : 'var(--md-sys-color-surface-container)',
-            borderColor: active
-              ? 'var(--md-sys-color-primary)'
-              : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 75%, transparent)',
-            color: active ? 'var(--md-sys-color-on-primary-container)' : 'var(--studio-text-secondary)',
-          }}
-        >
-          {preset.name}
-        </button>
-      );
-    })}
-  </div>
-);
+}) => {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <span className="text-[11px] font-medium text-[var(--studio-text-tertiary)] mr-1">
+        {t('backupPresetLabel')}
+      </span>
+      {SYNC_STORAGE_PRESETS[backend].map((preset) => {
+        const active = preset.id === presetId;
+        return (
+          <button
+            key={preset.id}
+            type="button"
+            onClick={() => onSelect(preset.id)}
+            className="rounded-lg border px-2.5 py-1 text-xs font-medium cursor-pointer transition-[background-color,border-color,color] duration-150"
+            style={{
+              backgroundColor: active ? 'var(--md-sys-color-primary-container)' : 'var(--md-sys-color-surface-container-low)',
+              borderColor: active
+                ? 'color-mix(in srgb, var(--md-sys-color-primary) 75%, transparent)'
+                : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
+              color: active ? 'var(--md-sys-color-on-primary-container)' : 'var(--studio-text-secondary)',
+            }}
+          >
+            {preset.name}
+          </button>
+        );
+      })}
+    </div>
+  );
+};
 
-const PassphraseSection: React.FC<{
+const EncryptionSection: React.FC<{
+  enableEncryption: boolean;
+  onEnableEncryptionChange: (v: boolean) => void;
   passphrase: string;
   onPassphraseChange: (v: string) => void;
   hasSavedPass: boolean;
   changePassphrase: boolean;
   onChangePassphraseToggle: (v: boolean) => void;
-}> = ({ passphrase, onPassphraseChange, hasSavedPass, changePassphrase, onChangePassphraseToggle }) => {
+}> = ({
+  enableEncryption,
+  onEnableEncryptionChange,
+  passphrase,
+  onPassphraseChange,
+  hasSavedPass,
+  changePassphrase,
+  onChangePassphraseToggle,
+}) => {
   const { t } = useTranslation();
   return (
     <div
-      className="flex flex-col gap-1.5 pt-1 border-t"
-      style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 60%, transparent)' }}
+      className="flex flex-col gap-2.5 rounded-xl border px-3.5 py-3"
+      style={{
+        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container-low) 85%, transparent)',
+        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent)',
+      }}
     >
-      <label className="text-xs font-semibold text-[var(--studio-text-primary)]">{t('backupFieldPassphrase')}</label>
-      <StudioTextField
-        passwordToggle
-        surface="card"
-        value={passphrase}
-        onValueChange={onPassphraseChange}
-        placeholder={
-          changePassphrase
-            ? t('backupNewPassphrasePlaceholder')
-            : hasSavedPass
-              ? t('backupFieldPassphraseSavedPlaceholder')
-              : t('backupFieldPassphrase')
-        }
+      <StudioSwitch
+        size="sm"
+        checked={enableEncryption}
+        onCheckedChange={onEnableEncryptionChange}
+        label={<span className="text-xs font-semibold text-[var(--studio-text-primary)]">{t('backupEnableEncryptionToggle')}</span>}
+        description={<span className="text-[11px] text-[var(--studio-text-tertiary)]">{t('backupEnableEncryptionDesc')}</span>}
       />
-      <p className="text-[11px] text-[var(--studio-text-tertiary)] flex items-center gap-1.5">
-        <ShieldCheck size={12} className="shrink-0 text-[var(--studio-text-accent)]" />
-        <span>{t('backupFieldPassphraseHint')}</span>
-      </p>
-      {hasSavedPass && (
-        <StudioSwitch
-          size="sm"
-          className="mt-1"
-          checked={changePassphrase}
-          onCheckedChange={onChangePassphraseToggle}
-          label={<span className="text-xs text-[var(--studio-text-secondary)]">{t('backupChangePassphraseToggle')}</span>}
-        />
+
+      {enableEncryption ? (
+        <div className="flex flex-col gap-1.5 pt-1">
+          <label className="text-xs font-semibold text-[var(--studio-text-primary)]">{t('backupFieldPassphrase')}</label>
+          <StudioTextField
+            passwordToggle
+            surface="card"
+            value={passphrase}
+            onValueChange={onPassphraseChange}
+            placeholder={
+              changePassphrase
+                ? t('backupNewPassphrasePlaceholder')
+                : hasSavedPass
+                  ? t('backupFieldPassphraseSavedPlaceholder')
+                  : t('backupFieldPassphrase')
+            }
+          />
+          <p className="text-[11px] text-[var(--studio-text-tertiary)] flex items-center gap-1.5">
+            <ShieldCheck size={12} className="shrink-0 text-[var(--studio-text-accent)]" />
+            <span>{t('backupFieldPassphraseHint')}</span>
+          </p>
+          {hasSavedPass && (
+            <StudioSwitch
+              size="sm"
+              className="mt-0.5"
+              checked={changePassphrase}
+              onCheckedChange={onChangePassphraseToggle}
+              label={<span className="text-xs text-[var(--studio-text-secondary)]">{t('backupChangePassphraseToggle')}</span>}
+            />
+          )}
+        </div>
+      ) : (
+        <StudioInlineAlert variant="warning" compact>
+          {t('backupPlaintextWarning')}
+        </StudioInlineAlert>
       )}
     </div>
   );

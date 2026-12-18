@@ -5,7 +5,7 @@ import { StudioSwitch } from '../../../components/ui/StudioSwitch';
 import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioApi } from '../../../ipc/bindings';
 import { useTranslation } from '../../../i18n';
-import { GITHUB_CREATE_PAT_URL, type SyncBackendKind } from '../lib/syncPresets';
+import { DEFAULT_SYNC_FOLDER_NAME, GITHUB_CREATE_PAT_URL, GITHUB_NEW_REPO_URL, type SyncBackendKind } from '../lib/syncPresets';
 
 export interface BackendFieldsSectionProps {
   backend: SyncBackendKind;
@@ -74,12 +74,15 @@ const LocalBackendFields: React.FC<{
           className="flex-1"
           value={localPath}
           onValueChange={onLocalPathChange}
-          placeholder="~/Sync/AntigravitySync"
+          placeholder={`~/Sync/${DEFAULT_SYNC_FOLDER_NAME}`}
         />
         <StudioButton variant="outlined" size="sm" icon={<FolderOpen size={14} />} onClick={onPickLocalDir}>
           {t('backupPickFolder')}
         </StudioButton>
       </div>
+      <p className="text-[11px] text-[var(--studio-text-tertiary)] leading-relaxed">
+        {t('backupFieldLocalPathHint')}
+      </p>
     </div>
   );
 };
@@ -104,7 +107,17 @@ const GitHubBackendFields: React.FC<{
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
-        <label className="text-xs font-semibold text-[var(--studio-text-primary)]">{t('backupFieldGitHubRepo')}</label>
+        <div className="flex items-center justify-between gap-2">
+          <label className="text-xs font-semibold text-[var(--studio-text-primary)]">{t('backupFieldGitHubRepo')}</label>
+          <button
+            type="button"
+            onClick={() => void StudioApi.openExternalURL(GITHUB_NEW_REPO_URL)}
+            className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--studio-text-accent)] hover:underline cursor-pointer"
+          >
+            <span>{t('backupFieldGitHubCreateRepo')}</span>
+            <ExternalLink size={11} />
+          </button>
+        </div>
         <StudioTextField
           surface="card"
           value={repo}
@@ -180,6 +193,11 @@ const RemoteObjectBackendFields: React.FC<BackendFieldsSectionProps> = (props) =
             {isS3 ? t('backupFieldEndpointS3') : t('backupFieldEndpointWebDAV')}
           </label>
           <StudioTextField surface="card" value={props.endpoint} onValueChange={props.onEndpointChange} />
+          {!isS3 && (
+            <p className="text-[11px] text-[var(--studio-text-tertiary)] leading-relaxed">
+              {t('backupFieldWebDAVHint')}
+            </p>
+          )}
         </div>
         {isS3 && (
           <div className="flex flex-col gap-1">
