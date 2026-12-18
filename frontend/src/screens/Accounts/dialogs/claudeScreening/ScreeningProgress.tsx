@@ -61,7 +61,7 @@ export function ScreeningFooter({ progress, actions, accountCount, modelCount }:
         <span className="font-semibold text-[var(--studio-text-accent)]">
           {actions.selectedCount}
         </span>
-        <span> / {accountCount} {t('navAccounts')}</span>
+        <span> / {accountCount} {t('claudeScreeningAccountUnit')}</span>
       </div>
 
       <div className="flex items-center gap-2.5">

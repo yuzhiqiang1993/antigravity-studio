@@ -9,6 +9,7 @@ export const ZH_ACCOUNT_DIAGNOSTICS = {
   claudeScreeningRoundCount: "$count 轮",
   claudeScreeningSearch: "搜索邮箱或备注...",
   claudeScreeningSelected: "已选",
+  claudeScreeningAccountUnit: "个账号",
   claudeScreeningStartFailed: "无法开始筛查",
   claudeScreeningStopFailed: "无法停止筛查",
   claudeScreeningApplyFailed: "无法应用筛查结果",
