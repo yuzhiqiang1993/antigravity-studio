@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { Pin, FolderInput, Pencil, ExternalLink, Trash2, MoreHorizontal } from 'lucide-react';
+import { Pin, FolderInput, Terminal, MonitorUp, Pencil, ExternalLink, Trash2, MoreHorizontal } from 'lucide-react';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import type { TranslationContext } from '../../../i18n';
 import type { SessionSummary } from '../../../domain/session/types';
@@ -11,6 +11,7 @@ interface SessionActionButtonsProps {
   onTogglePin: ((session: SessionSummary) => void) | undefined;
   firstActionRef: React.RefObject<HTMLButtonElement | null>;
   onMove: (session: SessionSummary) => void;
+  onHandoff?: (session: SessionSummary) => void;
   onRename: (session: SessionSummary) => void;
   onReveal: (session: SessionSummary) => void;
   onDelete: (session: SessionSummary) => void;
@@ -23,12 +24,15 @@ function SessionActionButtons({
   onTogglePin,
   firstActionRef,
   onMove,
+  onHandoff,
   onRename,
   onReveal,
   onDelete,
 }: SessionActionButtonsProps) {
   const pinActionLabel = t(session.isPinned ? 'sessionsUnpin' : 'sessionsTogglePin');
   const moveLabel = t('sessionsMoveWorkspace');
+  const isCLI = session.sourceType === 'CLI';
+  const handoffLabel = t(isCLI ? 'sessionsHandoffToApp' : 'sessionsHandoffToCLI');
   const renameLabel = t('sessionsRenameAiHint');
   const revealLabel = t('sessionsOpenWorkspace');
   const deleteLabel = t('sessionsDelete');
@@ -70,6 +74,19 @@ function SessionActionButtons({
           <FolderInput size={13} />
         </button>
       </StudioTooltip>
+
+      {onHandoff && (
+        <StudioTooltip text={handoffLabel}>
+          <button
+            type="button"
+            aria-label={handoffLabel}
+            onClick={() => onHandoff(session)}
+            className="flex h-5.5 w-5.5 items-center justify-center rounded text-[var(--studio-icon-muted)] transition-[scale,background-color,color] duration-150 hover:text-[var(--studio-text-accent)] hover:bg-[var(--md-sys-color-surface-variant)] active:scale-95 cursor-pointer"
+          >
+            {isCLI ? <MonitorUp size={12.5} /> : <Terminal size={12.5} />}
+          </button>
+        </StudioTooltip>
+      )}
 
       <StudioTooltip text={renameLabel}>
         <button

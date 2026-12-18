@@ -184,3 +184,8 @@ func (p *AppDataPaths) NodeCheckSnapshotFile() string {
 func (p *AppDataPaths) GoAppLockFile() string {
 	return filepath.Join(p.RootDir(), GoAppLockFileName)
 }
+
+// WorkspaceImportBackupsDir 返回导入 .code-workspace 写前原项目配置的隔离备份目录。
+func (p *AppDataPaths) WorkspaceImportBackupsDir() string {
+	return filepath.Join(p.RootDir(), "workspace_import_backups")
+}

@@ -1,10 +1,14 @@
 import React, { useState, useCallback, useMemo } from 'react';
+import { FolderPlus } from 'lucide-react';
 import { PageHeader } from '../../components/layout/PageHeader';
+import { StudioButton } from '../../components/ui/StudioButton';
 import { AnimatedCount } from '../../components/motion/AnimatedCount';
 import { SessionMasterList } from './components/SessionMasterList';
 import { RenameDialog } from './dialogs/RenameDialog';
 import { MoveWorkspaceDialog } from './dialogs/MoveWorkspaceDialog';
 import { SessionCleanupRuleDialog } from './dialogs/SessionCleanupRuleDialog';
+import { WorkspaceImportDialog } from './dialogs/WorkspaceImportDialog';
+import { SessionHandoffDialog } from './dialogs/SessionHandoffDialog';
 import {
   DEFAULT_SESSION_FILTER,
   type SessionFilter,
@@ -12,6 +16,7 @@ import {
   type SessionUiState,
 } from '../../domain/session/types';
 import { updateFilter, sanitizeWorkspacePath } from '../../domain/session/filterAndSorter';
+import { useConfigStore } from '../../stores/useConfigStore';
 import { useSessionPageState } from './hooks/useSessionPageState';
 import { useSessionSelection } from './hooks/useSessionSelection';
 import { useSessionMutations } from './hooks/useSessionMutations';
@@ -20,16 +25,22 @@ import { useSessionMutations } from './hooks/useSessionMutations';
  * Antigravity Studio 桌面端会话管理主屏 (SessionScreen)。
  */
 export const SessionScreen: React.FC = () => {
-  // 弹窗状态
+  const developerMode = useConfigStore((state) => Boolean(state.config?.developer_mode));
   const [renameTargetSession, setRenameTargetSession] = useState<SessionSummary | null>(null);
   const [moveTargetSessions, setMoveTargetSessions] = useState<SessionSummary[] | null>(null);
   const [showCleanupRuleDialog, setShowCleanupRuleDialog] = useState(false);
+  const [showWorkspaceImportDialog, setShowWorkspaceImportDialog] = useState(false);
+  const [handoffTargetSession, setHandoffTargetSession] = useState<SessionSummary | null>(null);
+  const workspaceImportDialogOpen = developerMode && showWorkspaceImportDialog;
 
   const {
     setUiState, uncategorizedLabel, uiState, loadSessionsAfterMutation, t,
     sourceDetectionIncomplete, sessionsError, isRefreshing, loadSessions,
     handleAutoRefreshIntervalChange
-  } = useSessionPageState({ renameTargetSession, moveTargetSessions, showCleanupRuleDialog });
+  } = useSessionPageState({
+    renameTargetSession, moveTargetSessions, showCleanupRuleDialog,
+    showWorkspaceImportDialog: workspaceImportDialogOpen, handoffTargetSession,
+  });
 
   const {
     handleFilterChange, handleSourceTabChange, handleToggleBatchMode,
@@ -39,14 +50,9 @@ export const SessionScreen: React.FC = () => {
     handleApplyCleanupAndSelectAll
   } = useSessionSelection({ setUiState, uncategorizedLabel, uiState });
   // 打开重命名 / 迁移弹窗：保持引用稳定，避免整列表重渲染
-  const handleOpenRename = useCallback((session: SessionSummary) => {
-    setRenameTargetSession(session);
-  }, []);
-
-  const handleOpenMove = useCallback((session: SessionSummary) => {
-    setMoveTargetSessions([session]);
-  }, []);
-
+  const handleOpenRename = useCallback((session: SessionSummary) => setRenameTargetSession(session), []);
+  const handleOpenMove = useCallback((session: SessionSummary) => setMoveTargetSessions([session]), []);
+  const handleOpenHandoff = useCallback((session: SessionSummary) => setHandoffTargetSession(session), []);
   const {
     handleReveal, handleDeleteSession, handleBatchDelete, handleTogglePin,
     handleConfirmRename, handleConfirmMove
@@ -56,14 +62,13 @@ export const SessionScreen: React.FC = () => {
     moveTargetSessions,
     sessions: uiState.sessions,
   });
-  // 标题总数 Badge
+
   const countBadge = useMemo(() => {
     const total = uiState.sessions.length;
     const filtered = uiState.filteredSessions.length;
     return filtered !== total ? `${filtered} / ${total}` : `${total}`;
   }, [uiState.sessions.length, uiState.filteredSessions.length]);
 
-  // 各工作区会话数统计
   const workspaceSessionCounts = useMemo(() => {
     const map: Record<string, number> = {};
     for (const s of uiState.sessions) {
@@ -75,16 +80,11 @@ export const SessionScreen: React.FC = () => {
 
   return (
     <div className="flex h-full w-full flex-col gap-3 overflow-hidden px-4 sm:px-5 pb-2">
-      {/* 1. 顶部大标题与 Badge 计数 */}
-      <PageHeader
+      <SessionPageHeader
         title={t('sessionsTitle')}
-        className="-mx-4 px-4 pt-4 pb-0 sm:-mx-5 sm:px-5"
-        badge={
-          <AnimatedCount
-            value={countBadge}
-            className="rounded-full bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] px-2.5 py-0.5 text-sm font-semibold tabular-nums text-[var(--studio-text-accent)]"
-          />
-        }
+        countBadge={countBadge}
+        importLabel={t('sessionsImportWorkspaceAction')}
+        onOpenImport={developerMode ? () => setShowWorkspaceImportDialog(true) : undefined}
       />
 
       {/* 2. 会话管理主列表 */}
@@ -108,6 +108,7 @@ export const SessionScreen: React.FC = () => {
           onClearSelection={handleClearSelection}
           onRename={handleOpenRename}
           onMove={handleOpenMove}
+          onHandoff={handleOpenHandoff}
           onBatchMove={(sessions) => setMoveTargetSessions(sessions)}
           onReveal={handleReveal}
           onDelete={handleDeleteSession}
@@ -130,6 +131,11 @@ export const SessionScreen: React.FC = () => {
         handleConfirmMove={handleConfirmMove}
         showCleanupRuleDialog={showCleanupRuleDialog}
         setShowCleanupRuleDialog={setShowCleanupRuleDialog}
+        showWorkspaceImportDialog={workspaceImportDialogOpen}
+        setShowWorkspaceImportDialog={setShowWorkspaceImportDialog}
+        handoffTargetSession={handoffTargetSession}
+        setHandoffTargetSession={setHandoffTargetSession}
+        loadSessionsAfterMutation={loadSessionsAfterMutation}
         handleFilterChange={handleFilterChange}
         setUiState={setUiState}
         uncategorizedLabel={uncategorizedLabel}
@@ -137,6 +143,38 @@ export const SessionScreen: React.FC = () => {
     </div>
   );
 };
+
+function SessionPageHeader({
+  title,
+  countBadge,
+  importLabel,
+  onOpenImport,
+}: {
+  title: string;
+  countBadge: string;
+  importLabel: string;
+  onOpenImport?: () => void;
+}) {
+  return (
+    <PageHeader
+      title={title}
+      className="-mx-4 px-4 pt-4 pb-0 sm:-mx-5 sm:px-5"
+      badge={
+        <AnimatedCount
+          value={countBadge}
+          className="rounded-full bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] px-2.5 py-0.5 text-sm font-semibold tabular-nums text-[var(--studio-text-accent)]"
+        />
+      }
+      actions={
+        onOpenImport ? (
+          <StudioButton variant="tonal" size="sm" icon={<FolderPlus size={14} />} onClick={onOpenImport}>
+            {importLabel}
+          </StudioButton>
+        ) : undefined
+      }
+    />
+  );
+}
 
 interface SessionPageDialogsProps {
   renameTargetSession: SessionSummary | null;
@@ -149,6 +187,11 @@ interface SessionPageDialogsProps {
   handleConfirmMove: (targetWorkspace: string) => Promise<void>;
   showCleanupRuleDialog: boolean;
   setShowCleanupRuleDialog: React.Dispatch<React.SetStateAction<boolean>>;
+  showWorkspaceImportDialog: boolean;
+  setShowWorkspaceImportDialog: React.Dispatch<React.SetStateAction<boolean>>;
+  handoffTargetSession: SessionSummary | null;
+  setHandoffTargetSession: React.Dispatch<React.SetStateAction<SessionSummary | null>>;
+  loadSessionsAfterMutation: () => Promise<void>;
   handleFilterChange: (newFilter: SessionFilter) => void;
   setUiState: React.Dispatch<React.SetStateAction<SessionUiState>>;
   uncategorizedLabel: string;
@@ -165,6 +208,11 @@ function SessionPageDialogs({
   handleConfirmMove,
   showCleanupRuleDialog,
   setShowCleanupRuleDialog,
+  showWorkspaceImportDialog,
+  setShowWorkspaceImportDialog,
+  handoffTargetSession,
+  setHandoffTargetSession,
+  loadSessionsAfterMutation,
   handleFilterChange,
   setUiState,
   uncategorizedLabel,
@@ -209,6 +257,23 @@ function SessionPageDialogs({
           onResetRule={() => {
             handleFilterChange({ ...uiState.currentFilter, cleanupRule: DEFAULT_SESSION_FILTER.cleanupRule });
           }}
+        />
+      )}
+
+      {/* 6. 导入 .code-workspace 工作区对话框 */}
+      {showWorkspaceImportDialog && (
+        <WorkspaceImportDialog
+          onDismiss={() => setShowWorkspaceImportDialog(false)}
+          onImported={loadSessionsAfterMutation}
+        />
+      )}
+
+      {/* 7. 跨端会话接力对话框 */}
+      {handoffTargetSession && (
+        <SessionHandoffDialog
+          session={handoffTargetSession}
+          onDismiss={() => setHandoffTargetSession(null)}
+          onCompleted={loadSessionsAfterMutation}
         />
       )}
     </>

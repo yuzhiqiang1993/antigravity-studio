@@ -21,6 +21,8 @@ interface UseSessionStoreSyncProps {
   renameTargetSession: SessionSummary | null;
   moveTargetSessions: SessionSummary[] | null;
   showCleanupRuleDialog: boolean;
+  showWorkspaceImportDialog: boolean;
+  handoffTargetSession: SessionSummary | null;
   sessions: SessionItem[];
   loading: boolean;
   lastFinishedAt: number | null;
@@ -40,6 +42,8 @@ function useSessionStoreSync({
   renameTargetSession,
   moveTargetSessions,
   showCleanupRuleDialog,
+  showWorkspaceImportDialog,
+  handoffTargetSession,
   sessions,
   loading,
   lastFinishedAt,
@@ -87,7 +91,7 @@ function useSessionStoreSync({
   useEffect(() => {
     if (!isPageVisible) {
       applied.current = null;
-      if (!renameTargetSession && !moveTargetSessions?.length && !showCleanupRuleDialog) {
+      if (!renameTargetSession && !moveTargetSessions?.length && !showCleanupRuleDialog && !showWorkspaceImportDialog && !handoffTargetSession) {
         setUiState((prev) => updateWithSessions(prev, [], uncategorizedLabel));
       }
       return;
@@ -115,7 +119,7 @@ function useSessionStoreSync({
       const selectedSessionIds = new Set([...prev.selectedSessionIds].filter((id) => existingIds.has(id)));
       return selectedSessionIds.size === prev.selectedSessionIds.size ? updated : { ...updated, selectedSessionIds };
     });
-  }, [snapshot, sessions, isPageVisible, renameTargetSession, moveTargetSessions, showCleanupRuleDialog, uncategorizedLabel, loading, lastFinishedAt, sessionsError, sourceDetectionIncomplete]);
+  }, [snapshot, sessions, isPageVisible, renameTargetSession, moveTargetSessions, showCleanupRuleDialog, showWorkspaceImportDialog, handoffTargetSession, uncategorizedLabel, loading, lastFinishedAt, sessionsError, sourceDetectionIncomplete]);
 
   // 等配置就绪后再调度，避免切页时默认周期覆盖“关闭”或更长的已保存周期。
   // 手动刷新也更新完成时间并重排定时器；在途期间不计时，成功/失败结束后再等待一周期。
@@ -132,12 +136,16 @@ interface UseSessionPageStateProps {
   renameTargetSession: SessionSummary | null;
   moveTargetSessions: SessionSummary[] | null;
   showCleanupRuleDialog: boolean;
+  showWorkspaceImportDialog: boolean;
+  handoffTargetSession: SessionSummary | null;
 }
 
 export function useSessionPageState({
   renameTargetSession,
   moveTargetSessions,
   showCleanupRuleDialog,
+  showWorkspaceImportDialog,
+  handoffTargetSession,
 }: UseSessionPageStateProps) {
   const { t } = useTranslation();
   const uncategorizedLabel = t('sessionsUncategorizedWorkspace');
@@ -173,6 +181,8 @@ export function useSessionPageState({
   useSessionStoreSync({
     pendingSearchQuery, setUiState, uncategorizedLabel, sessionAutoRefreshSeconds,
     isPageVisible, renameTargetSession, moveTargetSessions, showCleanupRuleDialog,
+    showWorkspaceImportDialog,
+    handoffTargetSession,
     sessions, loading, lastFinishedAt, sessionsError, sourceDetectionIncomplete,
     configLoaded, uiState, loadSessions
   });
