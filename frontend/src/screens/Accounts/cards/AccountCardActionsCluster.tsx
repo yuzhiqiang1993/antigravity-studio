@@ -1,8 +1,7 @@
-import { Repeat } from 'lucide-react';
+import { RefreshCw, Repeat } from 'lucide-react';
 import repeat from 'react-useanimations/lib/repeat';
-import refresh from 'react-useanimations/lib/refresh';
 import moreVertical from 'react-useanimations/lib/moreVertical';
-import { MoreVertIcon, RefreshIcon } from '../../../components/icons/StudioIcons';
+import { MoreVertIcon } from '../../../components/icons/StudioIcons';
 import type { AccountCardActions, AccountCardState } from '../../../domain/quota/types';
 import { CardActionButton } from './AccountCardBadges';
 import { AccountCardMenu } from './AccountCardMenu';
@@ -61,11 +60,7 @@ export function AccountCardActionsCluster({
 
       <CardActionButton
         size={compact ? 'sm' : undefined}
-        animationSize={compact ? iconSize : undefined}
-        animation={isRefreshingNow || refreshFeedback ? undefined : refresh}
-        interaction="click-replay"
-        icon={refreshFeedback ? feedbackIcon(refreshFeedback) : <RefreshIcon size={iconSize} />}
-        playing={isRefreshingNow}
+        icon={refreshFeedback ? feedbackIcon(refreshFeedback) : <RefreshCw size={iconSize} />}
         tooltip={
           refreshFeedback?.message ??
           (isRefreshingNow

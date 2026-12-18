@@ -1,15 +1,14 @@
 import React, { useRef, useState } from 'react';
-import refresh from 'react-useanimations/lib/refresh';
 import clock from 'react-useanimations/lib/clock';
 import visibility from 'react-useanimations/lib/visibility';
 import userPlus from 'react-useanimations/lib/userPlus';
 import {
   Mail,
+  RefreshCw,
   SlidersHorizontal,
   UserPlus,
 } from 'lucide-react';
 import {
-  RefreshIcon,
   TimerIcon,
   EyeIcon,
   EyeOffIcon, SortIcon,
@@ -379,16 +378,9 @@ function renderRefreshTools(
         disabled={isRefreshingQuotas}
         onClick={onRefreshAllQuotas}
         tooltip={t('accountsRefreshAllTooltip')}
-        animation={refresh}
-        playing={isRefreshingQuotas}
-        strokeColor={
-          isRefreshingQuotas
-            ? 'var(--md-sys-color-primary)'
-            : 'var(--studio-icon-base)'
-        }
         icon={
-          <RefreshIcon
-            size={18}
+          <RefreshCw
+            size={16}
             className={isRefreshingQuotas ? 'animate-spin' : undefined}
             style={{
               color: isRefreshingQuotas
@@ -521,10 +513,7 @@ function renderVisibilityTools(
             total: claudeScreeningTotalCount,
           })}
           className="border studio-badge-active"
-          animation={refresh}
-          playing={true}
-          strokeColor="var(--studio-badge-active-fg)"
-          icon={<RefreshIcon size={16} className="animate-spin" style={{ color: 'var(--studio-badge-active-fg)' }} />}
+          icon={<RefreshCw size={15} className="animate-spin" style={{ color: 'var(--studio-badge-active-fg)' }} />}
         />
       )}
     </>
