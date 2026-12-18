@@ -16,7 +16,6 @@ import {
   type SessionUiState,
 } from '../../domain/session/types';
 import { updateFilter, sanitizeWorkspacePath } from '../../domain/session/filterAndSorter';
-import { useConfigStore } from '../../stores/useConfigStore';
 import { useSessionPageState } from './hooks/useSessionPageState';
 import { useSessionSelection } from './hooks/useSessionSelection';
 import { useSessionMutations } from './hooks/useSessionMutations';
@@ -25,13 +24,11 @@ import { useSessionMutations } from './hooks/useSessionMutations';
  * Antigravity Studio 桌面端会话管理主屏 (SessionScreen)。
  */
 export const SessionScreen: React.FC = () => {
-  const developerMode = useConfigStore((state) => Boolean(state.config?.developer_mode));
   const [renameTargetSession, setRenameTargetSession] = useState<SessionSummary | null>(null);
   const [moveTargetSessions, setMoveTargetSessions] = useState<SessionSummary[] | null>(null);
   const [showCleanupRuleDialog, setShowCleanupRuleDialog] = useState(false);
   const [showWorkspaceImportDialog, setShowWorkspaceImportDialog] = useState(false);
   const [handoffTargetSession, setHandoffTargetSession] = useState<SessionSummary | null>(null);
-  const workspaceImportDialogOpen = developerMode && showWorkspaceImportDialog;
 
   const {
     setUiState, uncategorizedLabel, uiState, loadSessionsAfterMutation, t,
@@ -39,7 +36,7 @@ export const SessionScreen: React.FC = () => {
     handleAutoRefreshIntervalChange
   } = useSessionPageState({
     renameTargetSession, moveTargetSessions, showCleanupRuleDialog,
-    showWorkspaceImportDialog: workspaceImportDialogOpen, handoffTargetSession,
+    showWorkspaceImportDialog, handoffTargetSession,
   });
 
   const {
@@ -84,7 +81,7 @@ export const SessionScreen: React.FC = () => {
         title={t('sessionsTitle')}
         countBadge={countBadge}
         importLabel={t('sessionsImportWorkspaceAction')}
-        onOpenImport={developerMode ? () => setShowWorkspaceImportDialog(true) : undefined}
+        onOpenImport={() => setShowWorkspaceImportDialog(true)}
       />
 
       {/* 2. 会话管理主列表 */}
@@ -131,7 +128,7 @@ export const SessionScreen: React.FC = () => {
         handleConfirmMove={handleConfirmMove}
         showCleanupRuleDialog={showCleanupRuleDialog}
         setShowCleanupRuleDialog={setShowCleanupRuleDialog}
-        showWorkspaceImportDialog={workspaceImportDialogOpen}
+        showWorkspaceImportDialog={showWorkspaceImportDialog}
         setShowWorkspaceImportDialog={setShowWorkspaceImportDialog}
         handoffTargetSession={handoffTargetSession}
         setHandoffTargetSession={setHandoffTargetSession}
