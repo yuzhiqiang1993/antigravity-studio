@@ -18,6 +18,9 @@ const (
 	HostObservedStateFileName    = ".host_observed_state.json"
 	HostGatewayRoutesFileName    = ".host_gateway_routes.json"
 	NodeCheckSnapshotFileName    = ".node_check_snapshot.json"
+	SyncVaultConfigFileName      = "sync_vault.v1.json"
+	SyncVaultSecretsFileName     = ".sync_vault_secrets.json"
+	SyncStateFileName            = "sync_state.v1.json"
 	GoAppLockFileName            = "app-go.lock" // Go 版单实例锁文件名
 )
 
@@ -188,4 +191,24 @@ func (p *AppDataPaths) GoAppLockFile() string {
 // WorkspaceImportBackupsDir 返回导入 .code-workspace 写前原项目配置的隔离备份目录。
 func (p *AppDataPaths) WorkspaceImportBackupsDir() string {
 	return filepath.Join(p.RootDir(), "workspace_import_backups")
+}
+
+// SyncVaultConfigFile 返回本机非敏感同步目标配置文件路径（与 config.v2.json 隔离）。
+func (p *AppDataPaths) SyncVaultConfigFile() string {
+	return filepath.Join(p.RootDir(), SyncVaultConfigFileName)
+}
+
+// SyncVaultSecretsFile 返回本机私有同步凭据与加密口令文件路径（严格 0600 权限，不进备份）。
+func (p *AppDataPaths) SyncVaultSecretsFile() string {
+	return filepath.Join(p.RootDir(), SyncVaultSecretsFileName)
+}
+
+// SyncStateFile 返回本机同步水位线与账号删除墓碑文件路径。
+func (p *AppDataPaths) SyncStateFile() string {
+	return filepath.Join(p.RootDir(), SyncStateFileName)
+}
+
+// SyncBackupsDir 返回同步或恢复写前自动留存的本地账号/配置回滚目录。
+func (p *AppDataPaths) SyncBackupsDir() string {
+	return filepath.Join(p.RootDir(), "sync_backups")
 }
