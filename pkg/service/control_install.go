@@ -132,7 +132,7 @@ func (s *StudioService) InstallLocalControlSkills(targetIDs []string) (model.Loc
 			if !selected[target.ID] {
 				continue
 			}
-		} else if !target.Detected {
+		} else if !target.Detected && target.ID != "agents" {
 			continue
 		}
 		if err := store.WriteFileAtomically(target.SkillFile, embeddedControlSkillMD, true); err != nil {
@@ -187,16 +187,15 @@ func writeControlCLIWrapper(targetPath, studioExecutable string) error {
 }
 
 func resolveDisplayedControlCLICommand(cliPath string, installed, inPath bool) string {
-	if inPath {
+	if inPath || !installed {
 		return "studioctl"
 	}
-	if installed {
-		return cliPath
+	if runtime.GOOS != "windows" {
+		if home, err := os.UserHomeDir(); err == nil && home != "" && strings.HasPrefix(cliPath, home+string(filepath.Separator)) {
+			return "~" + strings.TrimPrefix(cliPath, home)
+		}
 	}
-	if exe, err := os.Executable(); err == nil && strings.TrimSpace(exe) != "" {
-		return fmt.Sprintf("%q ctl", exe)
-	}
-	return "studioctl"
+	return cliPath
 }
 
 func buildControlMCPConfigJSON(cliPath string, installed, inPath bool) string {
@@ -289,37 +288,47 @@ func buildControlPromptTemplates(cliCmd string, isEnglish bool) []model.LocalCon
 	if isEnglish {
 		return []model.LocalControlPromptTemplate{
 			{
+				ID:     "universal",
+				Title:  "Universal guide",
+				Prompt: fmt.Sprintf("I have Antigravity Studio installed locally. Run `%s --help` and `%s status --json` first to learn its commands and current state, then ask what I want to do (sign in, connect hosts, enable HUD, add BYOK models, or troubleshoot) and handle it for me. Ask before restarting any editor.", cliCmd, cliCmd),
+			},
+			{
 				ID:     "onboarding",
-				Title:  "First-time setup",
-				Prompt: fmt.Sprintf("I have Antigravity Studio installed locally. Run `%s --help` and `%s status --json` first, then help me sign in to Google, connect my Antigravity clients, and enable Composer HUD. Ask me before restarting any running editor.", cliCmd, cliCmd),
+				Title:  "Quick setup",
+				Prompt: fmt.Sprintf("Run `%s status --json` first, then help me sign in to Google, connect my Antigravity clients, and enable Composer HUD. Ask before restarting any editor.", cliCmd),
 			},
 			{
 				ID:     "byok",
-				Title:  "Add a BYOK provider",
-				Prompt: fmt.Sprintf("Use `%s byok presets --json` and `%s byok add` to help me add a third-party/local model provider (e.g. DeepSeek, OpenRouter, or Ollama) to Antigravity Studio and test the connection.", cliCmd, cliCmd),
+				Title:  "Add BYOK",
+				Prompt: fmt.Sprintf("Use `%s byok presets --json` and `%s byok add` to add a custom model provider (e.g. DeepSeek, OpenRouter, or Ollama) to Antigravity Studio and test it.", cliCmd, cliCmd),
 			},
 			{
 				ID:     "doctor",
-				Title:  "Troubleshoot connection issues",
-				Prompt: fmt.Sprintf("Run `%s status --json` and `%s doctor --json` to diagnose why Antigravity Studio is failing or not receiving requests, explain the root cause in plain language, and ask before applying any restart or destructive fix.", cliCmd, cliCmd),
+				Title:  "Troubleshoot",
+				Prompt: fmt.Sprintf("Run `%s status --json` and `%s doctor --json` to find why Antigravity Studio fails, explain the cause simply, and ask before restarting anything.", cliCmd, cliCmd),
 			},
 		}
 	}
 	return []model.LocalControlPromptTemplate{
 		{
+			ID:     "universal",
+			Title:  "通用引导",
+			Prompt: fmt.Sprintf("我本机装了 Antigravity Studio。请先运行 `%s --help` 和 `%s status --json` 熟悉命令与当前状态，再问我想做什么（登录账号、接入客户端、开界面增强、加第三方模型或排查报错等），按我的需求直接帮我操作；涉及重启编辑器前先问我。", cliCmd, cliCmd),
+		},
+		{
 			ID:     "onboarding",
-			Title:  "首次快速上手",
-			Prompt: fmt.Sprintf("我本地装了 Antigravity Studio。请先运行 `%s --help` 和 `%s status --json` 了解当前状态，然后帮我完成账号登录、把客户端接入中枢，并开启界面增强。涉及登录请引导我在浏览器授权，涉及重启编辑器前先问我。", cliCmd, cliCmd),
+			Title:  "首次上手",
+			Prompt: fmt.Sprintf("请先运行 `%s status --json` 了解当前状态，再帮我完成账号登录、把客户端接入中枢并开启界面增强。涉及重启编辑器前先问我。", cliCmd),
 		},
 		{
 			ID:     "byok",
-			Title:  "接入第三方或本地模型",
-			Prompt: fmt.Sprintf("请用 `%s byok presets --json` 和 `%s byok add` 帮我往 Antigravity Studio 里添加一个自定义模型服务商（比如 DeepSeek、OpenRouter 或本地 Ollama），并顺手测试模型连通性。", cliCmd, cliCmd),
+			Title:  "接第三方模型",
+			Prompt: fmt.Sprintf("请用 `%s byok presets --json` 和 `%s byok add` 帮我添加一个自定义模型服务商（如 DeepSeek、OpenRouter 或本地 Ollama）并测试连通。", cliCmd, cliCmd),
 		},
 		{
 			ID:     "doctor",
-			Title:  "排查连不上或报错",
-			Prompt: fmt.Sprintf("请先运行 `%s status --json` 和 `%s doctor --json` 帮我查一下 Antigravity Studio 现在为什么连不上或报错，用大白话告诉我卡在哪，并先征得我同意再帮我修复或重启客户端。", cliCmd, cliCmd),
+			Title:  "排查报错",
+			Prompt: fmt.Sprintf("请先运行 `%s status --json` 和 `%s doctor --json` 排查连不上或报错的原因，用大白话说明，征得我同意后再修复。", cliCmd, cliCmd),
 		},
 	}
 }
