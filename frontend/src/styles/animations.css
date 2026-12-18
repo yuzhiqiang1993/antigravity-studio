@@ -190,6 +190,14 @@ html[data-reduced-motion="true"] .studio-beacon-ready-pulse {
   box-shadow: none;
 }
 
+/* 窗口隐藏到托盘或最小化时暂停全部 CSS 动画，防止 Windows WebView2 后台空转。 */
+html[data-page-hidden="true"],
+html[data-page-hidden="true"] *,
+html[data-page-hidden="true"] *::before,
+html[data-page-hidden="true"] *::after {
+  animation-play-state: paused !important;
+}
+
 /* 统一的系统级 prefers-reduced-motion 规则 */
 @media (prefers-reduced-motion: reduce) {
   .studio-dot-gentle,

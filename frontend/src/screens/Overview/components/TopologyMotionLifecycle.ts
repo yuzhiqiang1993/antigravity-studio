@@ -60,6 +60,11 @@ function sample<T>(entry: LinearEntry<T>, nowMs: number): number {
 /** Canvas equivalent of CSS linear transitions, including interruptible exits. */
 export class TopologyLinearPresence<T> {
   private readonly entries = new Map<string, LinearEntry<T>>();
+  private transitioning = false;
+
+  isTransitioning(): boolean {
+    return this.transitioning;
+  }
 
   update(
     items: T[],
@@ -89,6 +94,7 @@ export class TopologyLinearPresence<T> {
     }
 
     const visible: Array<{ item: T; alpha: number }> = [];
+    this.transitioning = false;
     for (const [key, entry] of this.entries) {
       if (!live.has(key) && entry.to !== 0) {
         entry.from = sample(entry, nowMs);
@@ -96,8 +102,12 @@ export class TopologyLinearPresence<T> {
         entry.changedAtMs = nowMs;
       }
       const alpha = sample(entry, nowMs);
-      if (!live.has(key) && (!animate || alpha <= 0)) this.entries.delete(key);
-      else visible.push({ item: entry.item, alpha });
+      if (!live.has(key) && (!animate || alpha <= 0)) {
+        this.entries.delete(key);
+      } else {
+        if (animate && alpha !== entry.to) this.transitioning = true;
+        visible.push({ item: entry.item, alpha });
+      }
     }
     return visible;
   }
