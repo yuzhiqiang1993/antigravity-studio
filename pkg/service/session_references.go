@@ -74,8 +74,10 @@ func collectSessionReferencesWithSummaries(s *StudioService, summaries map[strin
 			}
 		}
 		if err == nil {
-			for id := range rows {
-				r.add(id, model.SessionSourceCLI)
+			for id, row := range rows {
+				if summaryRowBelongsToRoot(root, row) {
+					r.add(id, model.SessionSourceCLI)
+				}
 			}
 		}
 	}
