@@ -43,49 +43,55 @@ function compileInitializer(file, name, context) {
   return new Function(...Object.keys(context), `${outputText}\nreturn fn;`)(...Object.values(context));
 }
 
-test('marquee heads and tails share a closed contour, clock and half-lap color separation', () => {
+test('marquee renders exact rounded-rect canvas orbit with dual-comet geometry and color parsing', () => {
   const Marquee = compileComponent('ui/StudioMarqueeBorder.tsx', 'StudioMarqueeBorder', {
     React, ...marqueeGeometry,
     useReducedMotion: () => false,
+    useEffect: () => {},
     useRef: () => ({ current: null }), useLayoutEffect: () => {},
     useState: () => [{ width: 390, height: 450 }, () => {}],
   });
-  const tree = Marquee({ dualComet: true, primaryColor: 'blue', secondaryColor: 'purple', beamRatio: .36 });
-  const svg = tree.props.children[1];
-  const outline = marqueeGeometry.buildMarqueeOutline(390, 450, 12, 1.6);
-  assert.ok(outline.path.endsWith('Z'));
-  const [first, second] = svg.props.children;
-  assert.equal(first.props.style.color, 'blue');
-  assert.equal(second.props.style.color, 'purple');
-  for (const [index, group] of [first, second].entries()) {
-    const [tail, ...head] = group.props.children;
-    assert.equal(head.length, 3, 'halo, colored head and bright core');
-    assert.equal(tail.length, 32);
-    assert.ok(tail.reduce((sum, path) => sum + Number(path.props.strokeDasharray.split(' ')[0]), 0) > 450,
-      'account trail extends beyond one long edge');
-    for (const path of [...tail, ...head]) {
-      assert.equal(path.props.d, outline.path);
-      assert.match(path.props.className, /studio-marquee-slice/);
-    }
-    for (const path of head) {
-      assert.equal(Number.parseFloat(path.props.style['--marquee-start']), 8 - index * outline.perimeter / 2);
-    }
-  }
+  const tree = Marquee({ dualComet: true, primaryColor: '#0284C7', secondaryColor: '#9333EA', beamRatio: .36 });
+  const orbit = tree.props.children[1];
+  assert.ok(orbit);
+  assert.equal(orbit.props.width, 390);
+  assert.equal(orbit.props.height, 450);
+  assert.equal(orbit.props.dualComet, true);
+  assert.equal(orbit.props.primaryColor, '#0284C7');
+  assert.equal(orbit.props.secondaryColor, '#9333EA');
+  assert.ok(orbit.props.beamLength > 450, 'account trail extends beyond one long edge');
+
+  const geo = marqueeGeometry.buildMarqueeRectGeometry(380, 94, 12, 1.6, 3);
+  const outline = marqueeGeometry.buildMarqueeOutline(380, 94, 12, 1.6);
+  assert.ok(Math.abs(geo.perimeter - outline.perimeter) < 1e-6, 'canvas geometry matches SVG perimeter');
+  const ops = [];
+  const recorder = {
+    moveTo: (x, y) => ops.push(['M', x, y]),
+    lineTo: (x, y) => ops.push(['L', x, y]),
+    arc: (x, y, r, a0, a1) => ops.push(['A', x, y, r, a0, a1]),
+  };
+  // Trace across the top-left seam (wrapping from perimeter - 20 through 0 to +40)
+  marqueeGeometry.traceMarqueeArcSegment(recorder, geo, geo.perimeter - 20, 60);
+  assert.equal(ops[0][0], 'M');
+  assert.ok(ops.some((op) => op[0] === 'A'), 'traces corner arc smoothly');
+  assert.ok(ops.some((op) => op[0] === 'L'), 'continues along straight edge after wrap');
+
   const idle = Marquee({ enabled: false, children: 'preserved content' });
   assert.equal(idle.props.children[0], 'preserved content');
   assert.equal(idle.props.children[1], null);
 });
 
-test('marquee reduced motion removes SVG and observers while preserving card content and static status', () => {
+test('marquee reduced motion removes canvas and observers while preserving card content and static status', () => {
   let reduced = false;
   let cursor = 0;
   let observing = false;
   let cleanup;
-  const refs = [{ current: { clientWidth: 390, clientHeight: 450 } }, { current: null }];
+  const refs = [{ current: { clientWidth: 390, clientHeight: 450 } }];
   const child = React.createElement('button', null, 'Account');
   const Marquee = compileComponent('ui/StudioMarqueeBorder.tsx', 'StudioMarqueeBorder', {
     React, ...marqueeGeometry,
     useReducedMotion: () => reduced,
+    useEffect: () => {},
     useRef: () => refs[cursor++],
     useState: () => [{ width: 390, height: 450 }, () => {}],
     useLayoutEffect: (effect) => { cleanup?.(); cleanup = effect(); },

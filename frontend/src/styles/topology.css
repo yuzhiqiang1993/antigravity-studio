@@ -2,7 +2,7 @@
    Topology Marquee, Pin Ripples & Studio Gateway Hub
    ========================================================================== */
 
-/* One SVG contour, measured from the card; only the dash offset moves. */
+/* 精确圆角周长 Canvas 流光边框（零 SVG 滤镜，静态环境漫射光） */
 .studio-marquee {
   position: relative;
   min-width: 0;
@@ -10,7 +10,7 @@
   transition: box-shadow 500ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* 激活时赋予整张卡片未来科技感环境漫射光 */
+/* 激活时赋予整张卡片柔和静态环境漫射光（零动画、零滤镜重算） */
 .studio-marquee[data-marquee-enabled="true"] {
   box-shadow: 0 0 24px -4px color-mix(in srgb, var(--marquee-primary) 18%, transparent),
               0 0 8px -2px color-mix(in srgb, var(--marquee-primary) 12%, transparent);
@@ -18,57 +18,10 @@
 
 .studio-marquee-orbit {
   position: absolute;
-  inset: 0;
   z-index: 10;
   display: block;
-  overflow: visible;
   pointer-events: none;
-  transition: opacity 600ms cubic-bezier(0.16, 1, 0.3, 1);
-  filter: drop-shadow(0 0 2px color-mix(in srgb, var(--marquee-primary) 72%, transparent))
-          drop-shadow(0 0 6px color-mix(in srgb, var(--marquee-primary) 26%, transparent));
-}
-
-.studio-marquee-slice {
-  stroke-dashoffset: var(--marquee-start);
-  animation: studio-marquee-orbit var(--marquee-cycle) linear infinite;
-}
-
-/* 头部等离子光核与光晕呼吸律动，赋予粒子澎湃生命力 */
-.studio-marquee-head-core {
-  animation: studio-marquee-orbit var(--marquee-cycle) linear infinite,
-             studio-marquee-head-spark 2s ease-in-out infinite alternate;
-}
-
-.studio-marquee-head-glow {
-  animation: studio-marquee-orbit var(--marquee-cycle) linear infinite,
-             studio-marquee-head-corona 2s ease-in-out infinite alternate;
-}
-
-@keyframes studio-marquee-head-spark {
-  0% { filter: brightness(1); opacity: 0.92; }
-  100% { filter: brightness(1.35); opacity: 1; }
-}
-
-@keyframes studio-marquee-head-corona {
-  0% { opacity: 0.55; }
-  100% { opacity: 0.9; }
-}
-
-.studio-marquee[data-marquee-enabled="false"] .studio-marquee-orbit {
-  filter: none;
-}
-
-.studio-marquee[data-marquee-enabled="false"] .studio-marquee-slice,
-.studio-marquee[data-marquee-enabled="false"] .studio-marquee-head-core,
-.studio-marquee[data-marquee-enabled="false"] .studio-marquee-head-glow,
-.studio-marquee-orbit g[data-comet-active="false"] .studio-marquee-slice,
-.studio-marquee-orbit g[data-comet-active="false"] .studio-marquee-head-core,
-.studio-marquee-orbit g[data-comet-active="false"] .studio-marquee-head-glow {
-  animation: none;
-}
-
-@keyframes studio-marquee-orbit {
-  to { stroke-dashoffset: calc(var(--marquee-start) - var(--marquee-perimeter)); }
+  transition: opacity 400ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .studio-model-status-pulse {
@@ -121,21 +74,18 @@
   50% { transform: scale(1.08); opacity: 0.82; }
 }
 
-/* 活跃会话端点半圆波纹向外扩散动效 (极致轻柔微澜) */
+/* 活跃会话端点半圆波纹向外扩散动效（仅动画 transform/opacity，避免主线程 stroke-width 重绘） */
 @keyframes studio-semi-ripple {
   0% {
     transform: scale(0.72);
     opacity: 0.42;
-    stroke-width: 0.9px;
   }
   50% {
     opacity: 0.16;
-    stroke-width: 0.65px;
   }
   100% {
     transform: scale(1.85);
     opacity: 0;
-    stroke-width: 0.35px;
   }
 }
 

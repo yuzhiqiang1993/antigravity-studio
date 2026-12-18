@@ -30,10 +30,16 @@ const code = [
 function setup(component = 'TopologyCanvas') {
   let now = 0;
   const frames = new Map();
+  const timers = new Map();
   let frameId = 0;
+  let timerId = 0;
+  let focused = true;
   const visibilityListeners = new Set();
+  const focusListeners = new Set();
+  const blurListeners = new Set();
   const document = {
     documentElement: {}, hidden: false,
+    hasFocus: () => focused,
     addEventListener(type, listener) { if (type === 'visibilitychange') visibilityListeners.add(listener); },
     removeEventListener(type, listener) { if (type === 'visibilitychange') visibilityListeners.delete(listener); },
   };
@@ -83,7 +89,21 @@ function setup(component = 'TopologyCanvas') {
   const window = {
     devicePixelRatio: 1, matchMedia: () => media,
     requestAnimationFrame(callback) { stats.frames++; frames.set(++frameId, callback); return frameId; },
-    cancelAnimationFrame(id) { frames.delete(id); }, addEventListener() {}, removeEventListener() {},
+    cancelAnimationFrame(id) { frames.delete(id); },
+    setTimeout(callback, delay = 0) {
+      const id = ++timerId;
+      timers.set(id, { callback, dueAt: now + Math.max(0, delay) });
+      return id;
+    },
+    clearTimeout(id) { timers.delete(id); },
+    addEventListener(type, listener) {
+      if (type === 'focus') focusListeners.add(listener);
+      if (type === 'blur') blurListeners.add(listener);
+    },
+    removeEventListener(type, listener) {
+      if (type === 'focus') focusListeners.delete(listener);
+      if (type === 'blur') blurListeners.delete(listener);
+    },
   };
   const Observer = class {
     constructor(callback) { this.callback = callback; observers.push(this); }
@@ -163,9 +183,15 @@ function setup(component = 'TopologyCanvas') {
     render,
     TopologyCanvas: render,
     HubCenterVisual: render,
-    get pendingFrame() { return frames.size > 0; },
-    get pendingFrameCount() { return frames.size; },
+    get pendingFrame() { return frames.size + timers.size > 0; },
+    get pendingFrameCount() { return frames.size + timers.size; },
+    get pendingRafCount() { return frames.size; },
+    get pendingTimerCount() { return timers.size; },
     setHidden(hidden) { document.hidden = hidden; visibilityListeners.forEach((fn) => fn()); },
+    setFocused(value) {
+      focused = value;
+      (value ? focusListeners : blurListeners).forEach((fn) => fn());
+    },
     hover(value) { tree.props[value ? 'onMouseEnter' : 'onMouseLeave'](); },
     get subscriptions() { return motionListeners.size; },
     setReducedMotion(value) { appReducedMotion = value; motionListeners.forEach((fn) => fn()); },
@@ -177,6 +203,11 @@ function setup(component = 'TopologyCanvas') {
       for (const [id, callback] of [...frames]) {
         if (!frames.delete(id)) continue;
         callback(now);
+      }
+      for (const [id, timer] of [...timers]) {
+        if (timer.dueAt > now) continue;
+        if (!timers.delete(id)) continue;
+        timer.callback();
       }
     },
     replayEffects() {
@@ -336,62 +367,84 @@ test('native stroke paths keep the original curves, share geometry and bound lay
   assert.equal(api.strokePathCache.size, 128);
 });
 
-test('settled thinking cables stop repainting, but hover, geometry, theme and DPR still invalidate the frame', () => {
+test('settled thinking cables sleep without polling, while hover, geometry, theme and DPR still invalidate', () => {
   const api = setup();
   mountScene(api);
   api.tick(340);
   const settledPaints = api.stats.clears;
   const paths = api.stats.paths;
+  assert.equal(api.pendingFrame, false, 'settled thinking cable sleeps with zero pending RAF or timers');
   assert.ok(api.strokes.length > 1);
   assert.ok(api.strokes.every((stroke) => stroke.path === api.strokes[0].path));
   for (let i = 1; i <= 60; i++) api.tick(340 + i * 16);
   assert.equal(api.stats.clears, settledPaints, 'no repeated clear/stroke for an unchanged thinking frame');
   assert.equal(api.stats.paths, paths);
   api.rerender({ highlightedRequestId: 'a' });
-  api.tick(1400);
   assert.equal(api.stats.clears, settledPaints + 1);
   api.rerender({ sessionAnchors: [{ x: 710, y: 180 }] });
-  api.tick(1416);
   assert.equal(api.stats.paths, paths + 1);
   assert.deepEqual(api.strokes[0].path.commands.at(-1).slice(-2), [710, 180]);
   api.setTheme('#00FF00');
-  api.tick(1432);
   api.window.devicePixelRatio = 2;
-  api.tick(1448);
+  api.resize();
   assert.equal(api.stats.clears, settledPaints + 4);
   api.dispose();
   api.tick(1500);
   assert.equal(api.stats.clears, settledPaints + 4, 'unmount cancels drawing');
 });
 
-test('idle dashes retain frame-by-frame motion; reduced motion paints only on invalidation', () => {
+test('idle dashes use low-frequency timer throttling, pause on blur, and paint only on invalidation in reduced motion', () => {
   const api = setup();
   mountScene(api, { sessions: [], hostAnchors: [track.from], hubLeftAnchors: [track.hubLeft], hostTypes: ['extension'] });
   const path = api.strokes[0].path;
   const firstDash = api.strokes[0].dash;
   const initialPaints = api.stats.clears;
+  assert.equal(api.pendingRafCount, 0, 'idle dashes must not spin RAF every VSync');
+  assert.equal(api.pendingTimerCount, 1);
   api.tick(16);
   api.tick(32);
-  assert.equal(api.stats.clears, initialPaints + 2);
+  assert.equal(api.stats.clears, initialPaints, 'idle dashes skip intermediate sub-66ms ticks');
+  api.tick(66);
+  assert.equal(api.stats.clears, initialPaints + 1);
   assert.equal(api.strokes[0].path, path);
   assert.notEqual(api.strokes[0].dash, firstDash);
+  api.setFocused(false);
+  assert.equal(api.pendingFrame, false, 'blurred idle canvas pauses decorative dash timer');
+  api.tick(200);
+  assert.equal(api.stats.clears, initialPaints + 1);
+  api.setFocused(true);
+  assert.equal(api.pendingTimerCount, 1);
   api.media.matches = true;
-  assert.equal(api.pendingFrame, false, 'reduced motion cancels the RAF, not just the paint');
-  api.tick(48);
+  assert.equal(api.pendingFrame, false, 'reduced motion cancels all pending timers and RAF');
+  api.tick(266);
   const staticPaints = api.stats.clears;
-  api.tick(64);
-  api.tick(80);
+  api.tick(400);
   assert.equal(api.stats.clears, staticPaints);
   assert.equal(Math.abs(api.strokes[0].dash), 0);
   api.setTheme('#00FF00');
-  api.tick(96);
   assert.equal(api.stats.clears, staticPaints + 1);
   assert.equal(api.strokes[0].color, 'rgba(0, 255, 0, 0.34)');
   api.media.matches = false;
-  assert.equal(api.pendingFrame, true, 'normal motion restarts the RAF');
+  assert.equal(api.pendingTimerCount, 1, 'normal motion restarts idle dash timer');
   assert.equal(api.stats.clears, staticPaints + 2);
-  api.tick(112);
+  api.tick(466);
   assert.notEqual(api.strokes[0].dash, 0);
+  api.dispose();
+});
+
+test('high-refresh active flights cap painting at 60fps without missing endpoint delivery', () => {
+  const api = setup();
+  mountScene(api, { sessions: [] });
+  api.rerender({ sessions: [session('a', 'DISPATCHING')] });
+  const startClears = api.stats.clears;
+  // Simulate 144Hz ticks (~7ms): intermediate frames under 15ms should skip repainting.
+  api.tick(7);
+  api.tick(14);
+  assert.equal(api.stats.clears, startClears, 'sub-15ms high-refresh ticks skip redundant repaints');
+  api.tick(21);
+  assert.equal(api.stats.clears, startClears + 1);
+  api.tick(1517);
+  assert.ok(api.arcs.some((arc) => arc.radius === 3.8), 'endpoint frame is still delivered');
   api.dispose();
 });
 
@@ -441,11 +494,12 @@ test('static canvas consumes live events and invalidations without resetting the
   assert.equal(api.pendingFrame, false);
   assert.equal(api.stats.frames, frames);
   api.setReducedMotion(false);
-  assert.equal(api.pendingFrame, true);
+  assert.equal(api.pendingFrame, false, 'settled completed cable sleeps without spinning');
   assert.ok(!api.arcs.some((arc) => arc.radius === 3.8), 'completed request is not replayed on resume');
   api.rerender({ sessions: [session('new', 'COMPLETED'), session('fresh', 'DISPATCHING')],
     sessionHostAnchors: [track.from, track.from], sessionAnchors: [track.to, track.to],
     sessionHubLeftAnchors: [track.hubLeft, track.hubLeft], hubRightAnchors: [track.hubRight, track.hubRight] });
+  assert.equal(api.pendingFrame, true);
   assert.ok(api.arcs.some((arc) => arc.radius === 3.8), 'genuinely new requests still fly');
   api.dispose();
   assert.equal(api.subscriptions, 0);
@@ -507,7 +561,7 @@ test('hub stops RAF and settles SVG transforms immediately, then redraws static 
 
 test('hidden canvas consumes reduced-motion events before restoring visibility and motion', () => {
   const api = setup();
-  mountScene(api);
+  mountScene(api, { hostAnchors: [track.from], hubLeftAnchors: [track.hubLeft], hostTypes: ['cli'] });
   api.setHidden(true);
   api.setReducedMotion(true);
   api.rerender({ sessions: [session('hidden', 'COMPLETED')] });

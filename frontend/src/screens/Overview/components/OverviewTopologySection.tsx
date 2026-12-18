@@ -272,12 +272,11 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
       className={`relative w-full rounded-2xl border transition-all duration-300 overflow-hidden min-h-[440px] xl:min-h-[460px] flex flex-col justify-between shadow-2xs ${className ?? ''}`}
       style={{
         backgroundColor: isDark
-          ? 'color-mix(in srgb, var(--md-sys-color-surface-container) 70%, transparent)'
-          : 'color-mix(in srgb, var(--md-sys-color-surface-container-high) 88%, transparent)',
+          ? 'color-mix(in srgb, var(--md-sys-color-surface-container) 88%, transparent)'
+          : 'color-mix(in srgb, var(--md-sys-color-surface-container-high) 94%, transparent)',
         borderColor: isDark
           ? 'color-mix(in srgb, var(--md-sys-color-outline) 65%, transparent)'
           : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 80%, transparent)',
-        backdropFilter: 'blur(16px)',
       }}
     >
       <OverviewTopologyStage

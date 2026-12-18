@@ -89,3 +89,162 @@ export function calculateDampedMarqueeSpeed(
   if (!Number.isFinite(baseDurationSeconds) || baseDurationSeconds <= 0) return 0;
   return Math.sqrt(perimeter * basePerimeter) / baseDurationSeconds;
 }
+
+export interface MarqueeRectGeometry {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  radius: number;
+  straightX: number;
+  straightY: number;
+  cornerArc: number;
+  perimeter: number;
+}
+
+/** 计算与卡片圆角轮廓同心的精确矩形分段参数（用于 Canvas 零失真周长描边）。 */
+export function buildMarqueeRectGeometry(
+  width: number,
+  height: number,
+  cornerRadius: number,
+  strokeWidth: number,
+  pad = 0,
+): MarqueeRectGeometry {
+  if (![width, height, cornerRadius, strokeWidth, pad].every(Number.isFinite) || width <= 0 || height <= 0) {
+    return { left: 0, top: 0, right: 0, bottom: 0, radius: 0, straightX: 0, straightY: 0, cornerArc: 0, perimeter: 0 };
+  }
+  const inset = Math.min(Math.max(0, strokeWidth / 2), width / 2, height / 2);
+  const w = width - 2 * inset;
+  const h = height - 2 * inset;
+  const radius = Math.max(0, Math.min(cornerRadius - inset, w / 2, h / 2));
+  const straightX = Math.max(0, w - 2 * radius);
+  const straightY = Math.max(0, h - 2 * radius);
+  const cornerArc = (Math.PI / 2) * radius;
+  const perimeter = 2 * (straightX + straightY) + 4 * cornerArc;
+  return {
+    left: pad + inset,
+    top: pad + inset,
+    right: pad + width - inset,
+    bottom: pad + height - inset,
+    radius,
+    straightX,
+    straightY,
+    cornerArc,
+    perimeter,
+  };
+}
+
+export interface MarqueePathTarget {
+  moveTo(x: number, y: number): void;
+  lineTo(x: number, y: number): void;
+  arc(x: number, y: number, radius: number, startAngle: number, endAngle: number): void;
+}
+
+/**
+ * 沿圆角矩形顺时针周长描出 [startDist, startDist + segLength] 的连续弧段。
+ * 使用原生直线与圆弧命令，无折线近似锯齿，自动跨过圆角与周长零点。
+ */
+export function traceMarqueeArcSegment(
+  target: MarqueePathTarget,
+  geo: MarqueeRectGeometry,
+  startDist: number,
+  segLength: number,
+): void {
+  const { left, top, right, bottom, radius, straightX, straightY, cornerArc, perimeter } = geo;
+  if (perimeter <= 0 || segLength <= 0) return;
+  const clampedLen = Math.min(segLength, perimeter);
+  let cursor = ((startDist % perimeter) + perimeter) % perimeter;
+  let remaining = clampedLen;
+  let started = false;
+
+  const segments: Array<{
+    len: number;
+    draw: (from: number, to: number) => void;
+  }> = [
+    {
+      len: straightX,
+      draw: (a, b) => {
+        if (!started) target.moveTo(left + radius + a, top);
+        target.lineTo(left + radius + b, top);
+      },
+    },
+    {
+      len: cornerArc,
+      draw: (a, b) => {
+        const a0 = -Math.PI / 2 + a / radius;
+        const a1 = -Math.PI / 2 + b / radius;
+        if (!started) target.moveTo(right - radius + Math.cos(a0) * radius, top + radius + Math.sin(a0) * radius);
+        target.arc(right - radius, top + radius, radius, a0, a1);
+      },
+    },
+    {
+      len: straightY,
+      draw: (a, b) => {
+        if (!started) target.moveTo(right, top + radius + a);
+        target.lineTo(right, top + radius + b);
+      },
+    },
+    {
+      len: cornerArc,
+      draw: (a, b) => {
+        const a0 = a / radius;
+        const a1 = b / radius;
+        if (!started) target.moveTo(right - radius + Math.cos(a0) * radius, bottom - radius + Math.sin(a0) * radius);
+        target.arc(right - radius, bottom - radius, radius, a0, a1);
+      },
+    },
+    {
+      len: straightX,
+      draw: (a, b) => {
+        if (!started) target.moveTo(right - radius - a, bottom);
+        target.lineTo(right - radius - b, bottom);
+      },
+    },
+    {
+      len: cornerArc,
+      draw: (a, b) => {
+        const a0 = Math.PI / 2 + a / radius;
+        const a1 = Math.PI / 2 + b / radius;
+        if (!started) target.moveTo(left + radius + Math.cos(a0) * radius, bottom - radius + Math.sin(a0) * radius);
+        target.arc(left + radius, bottom - radius, radius, a0, a1);
+      },
+    },
+    {
+      len: straightY,
+      draw: (a, b) => {
+        if (!started) target.moveTo(left, bottom - radius - a);
+        target.lineTo(left, bottom - radius - b);
+      },
+    },
+    {
+      len: cornerArc,
+      draw: (a, b) => {
+        const a0 = Math.PI + a / radius;
+        const a1 = Math.PI + b / radius;
+        if (!started) target.moveTo(left + radius + Math.cos(a0) * radius, top + radius + Math.sin(a0) * radius);
+        target.arc(left + radius, top + radius, radius, a0, a1);
+      },
+    },
+  ];
+
+  // 最多绕两圈以覆盖跨 0 点续接
+  let guard = 0;
+  while (remaining > 1e-4 && guard < 2) {
+    guard += 1;
+    let offset = 0;
+    for (const seg of segments) {
+      if (remaining <= 1e-4) break;
+      const segEnd = offset + seg.len;
+      if (seg.len > 0 && cursor >= offset - 1e-6 && cursor < segEnd - 1e-6) {
+        const localStart = Math.max(0, cursor - offset);
+        const take = Math.min(remaining, seg.len - localStart);
+        seg.draw(localStart, localStart + take);
+        started = true;
+        remaining -= take;
+        cursor = offset + localStart + take;
+        if (cursor >= perimeter - 1e-6) cursor = 0;
+      }
+      offset = segEnd;
+    }
+  }
+}

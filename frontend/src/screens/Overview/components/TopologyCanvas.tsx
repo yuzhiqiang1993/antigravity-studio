@@ -30,6 +30,41 @@ import {
   type TopologyCanvasProps,
 } from './topologyCablePainter';
 
+/** 活跃飞包/过渡帧间隔下限（~60fps 封顶，避免 144Hz/240Hz 显示器重复光栅化）。 */
+const TOPOLOGY_ACTIVE_FRAME_MS = 15;
+/** 待机虚线移速仅 18px/s，约 15fps（每步 ~1.2px）即可平滑流动，避免待机 VSync 空转。 */
+const TOPOLOGY_IDLE_DASH_FRAME_MS = 66;
+/** 画布位图最大缩放倍数，防止超高 DPI 屏产生超大位图拖慢软件光栅化。 */
+const TOPOLOGY_MAX_PIXEL_RATIO = 2;
+
+type TopologyNextFrame =
+  | { mode: 'sleep' }
+  | { mode: 'active' }
+  | { mode: 'timer'; delayMs: number };
+
+function isTopologyWindowFocused(): boolean {
+  return typeof document.hasFocus === 'function' ? document.hasFocus() : true;
+}
+
+function resolveTopologyNextFrame(
+  animate: boolean,
+  hasPackets: boolean,
+  hasTransitioningCables: boolean,
+  hasPassivePaths: boolean,
+  hasFocus: boolean,
+  replyWakeupMs: number | null,
+): TopologyNextFrame {
+  if (!animate) return { mode: 'sleep' };
+  if (hasPackets || hasTransitioningCables) return { mode: 'active' };
+  const idleDelay = hasPassivePaths && hasFocus ? TOPOLOGY_IDLE_DASH_FRAME_MS : null;
+  if (replyWakeupMs !== null && idleDelay !== null) {
+    return { mode: 'timer', delayMs: Math.min(replyWakeupMs, idleDelay) };
+  }
+  if (replyWakeupMs !== null) return { mode: 'timer', delayMs: replyWakeupMs };
+  if (idleDelay !== null) return { mode: 'timer', delayMs: idleDelay };
+  return { mode: 'sleep' };
+}
+
 type Attachment = {
   key: 'from' | 'hubLeft' | 'hubRight' | 'to';
   element: HTMLElement;
@@ -171,7 +206,12 @@ function createCableTracks(canvas: HTMLCanvasElement) {
     for (const requestId of attachments.keys()) {
       if (!cableRequests.has(requestId)) attachments.delete(requestId);
     }
-    return { cableTracks, packetTracks, forwardFlyingRequests };
+    return {
+      cableTracks,
+      packetTracks,
+      forwardFlyingRequests,
+      hasTransitioningCables: cablePresence.isTransitioning(),
+    };
   };
 }
 
@@ -182,6 +222,7 @@ function drawCableFrame(
   resolveTracks: ReturnType<typeof createCableTracks>,
   themePrimaryColor: string,
   animate: boolean,
+  hasFocus: boolean,
   nowMs: number,
   cache: {
     lastPaintInput?: FrameInput;
@@ -195,7 +236,7 @@ function drawCableFrame(
   },
   width: number,
   height: number,
-): void {
+): TopologyNextFrame {
   const passiveDashColor = withAlpha(themePrimaryColor, input.isDark ? 0.32 : 0.34);
 
   const dashCyclePx = 9 * DP_TO_PX;
@@ -217,9 +258,10 @@ function drawCableFrame(
     cache.lastPaintInput === input &&
     cache.lastPaintTheme === themePrimaryColor
   ) {
-    return;
+    return { mode: 'sleep' };
   }
-  const { cableTracks, packetTracks, forwardFlyingRequests } = resolveTracks(input, packets, nowMs, animate);
+  const { cableTracks, packetTracks, forwardFlyingRequests, hasTransitioningCables } =
+    resolveTracks(input, packets, nowMs, animate);
   let passivePaths = cache.passivePaths;
   if (!passivePaths || cache.passiveInput !== input || cache.passiveTrackCount !== cableTracks.length) {
     passivePaths = passiveCablePaths(input, cableTracks);
@@ -227,9 +269,16 @@ function drawCableFrame(
     cache.passiveTrackCount = cableTracks.length;
     cache.passivePaths = passivePaths;
   }
-  const hasTransitioningCables = cableTracks.some((track) => track.exitAlpha > 0 && track.exitAlpha < 1);
+  const nextFrame = resolveTopologyNextFrame(
+    animate,
+    packets.length > 0,
+    hasTransitioningCables,
+    passivePaths.length > 0,
+    hasFocus,
+    animate ? flightPackets.nextReplyWakeupMs(input.sessions, nowMs) : null,
+  );
   if (
-    !(animate && passivePaths.length > 0) &&
+    !(animate && hasFocus && passivePaths.length > 0) &&
     !hasTransitioningCables &&
     packets.length === 0 &&
     !cache.hadPackets &&
@@ -238,7 +287,7 @@ function drawCableFrame(
     cache.lastPaintAnimated === animate &&
     samePaintedTracks(cache.lastPaintTracks, cableTracks)
   ) {
-    return;
+    return nextFrame;
   }
   cache.lastPaintInput = input;
   cache.lastPaintTheme = themePrimaryColor;
@@ -267,6 +316,69 @@ function drawCableFrame(
     const isDimmed = input.highlightedRequestId != null && input.highlightedRequestId !== packet.requestId;
     drawCometPacket(ctx, path, distance, baseColor, isDimmed ? 0.16 : 1, packet.isForward, input.isDark);
   }
+  return nextFrame;
+}
+
+function createCableResizer(
+  canvas: HTMLCanvasElement,
+  ctx: CanvasRenderingContext2D,
+  cache: { lastPaintInput?: FrameInput },
+) {
+  const state = { width: 0, height: 0, pixelRatio: 0 };
+  const resize = () => {
+    const rect = canvas.getBoundingClientRect();
+    const nextRatio = Math.min(window.devicePixelRatio || 1, TOPOLOGY_MAX_PIXEL_RATIO);
+    if (state.width !== rect.width || state.height !== rect.height || state.pixelRatio !== nextRatio) {
+      cache.lastPaintInput = undefined;
+    }
+    state.width = rect.width;
+    state.height = rect.height;
+    state.pixelRatio = nextRatio;
+    const bitmapWidth = Math.max(1, Math.round(state.width * nextRatio));
+    const bitmapHeight = Math.max(1, Math.round(state.height * nextRatio));
+    if (canvas.width !== bitmapWidth || canvas.height !== bitmapHeight) {
+      canvas.width = bitmapWidth;
+      canvas.height = bitmapHeight;
+      cache.lastPaintInput = undefined;
+    }
+    ctx.setTransform(nextRatio, 0, 0, nextRatio, 0, 0);
+  };
+  return { state, resize };
+}
+
+function bindCableObservers(
+  canvas: HTMLCanvasElement,
+  onThemeChange: (nextColor: string) => void,
+  onResize: () => void,
+  onInvalidate: () => void,
+) {
+  const themeRoot = document.documentElement;
+  const readTheme = () =>
+    getComputedStyle(themeRoot).getPropertyValue('--md-sys-color-primary').trim() || Palettes.white.light.primary;
+  const themeObserver = new MutationObserver(() => onThemeChange(readTheme()));
+  themeObserver.observe(themeRoot, {
+    attributes: true,
+    attributeFilter: ['class', 'style', 'data-theme', 'data-palette'],
+  });
+  const resizeObserver = new ResizeObserver(onResize);
+  resizeObserver.observe(canvas);
+  const unsubscribeMotion = subscribeReducedMotion(onInvalidate);
+  window.addEventListener('resize', onResize);
+  window.addEventListener('focus', onInvalidate);
+  window.addEventListener('blur', onInvalidate);
+  document.addEventListener('visibilitychange', onInvalidate);
+  return {
+    initialTheme: readTheme(),
+    dispose: () => {
+      unsubscribeMotion();
+      document.removeEventListener('visibilitychange', onInvalidate);
+      window.removeEventListener('focus', onInvalidate);
+      window.removeEventListener('blur', onInvalidate);
+      window.removeEventListener('resize', onResize);
+      resizeObserver.disconnect();
+      themeObserver.disconnect();
+    },
+  };
 }
 
 function mountCableCanvas(
@@ -277,6 +389,8 @@ function mountCableCanvas(
   invalidateRef: React.RefObject<(() => void) | null>,
 ) {
   let rafId = 0;
+  let timerId: ReturnType<typeof setTimeout> | null = null;
+  let lastDrawPerfMs = -Infinity;
   let disposed = false;
   const resolveTracks = createCableTracks(canvas);
   const cache = {
@@ -286,102 +400,83 @@ function mountCableCanvas(
     lastPaintAnimated: false,
     hadPackets: false,
   };
+  const { state: surface, resize } = createCableResizer(canvas, ctx, cache);
   const epochOffsetMs = Date.now() - performance.now();
   flightPackets.initialize(frameInputRef.current.sessions, epochOffsetMs + performance.now());
   let animated = frameInputRef.current.motionEnabled && !prefersReducedMotion() && !document.hidden;
-  let width = 0;
-  let height = 0;
-  let pixelRatio = 0;
+  let themePrimaryColor = Palettes.white.light.primary;
 
-  const resize = () => {
-    const rect = canvas.getBoundingClientRect();
-    if (width !== rect.width || height !== rect.height || pixelRatio !== (window.devicePixelRatio || 1)) {
-      cache.lastPaintInput = undefined;
-    }
-    width = rect.width;
-    height = rect.height;
-    pixelRatio = window.devicePixelRatio || 1;
-    const bitmapWidth = Math.max(1, Math.round(width * pixelRatio));
-    const bitmapHeight = Math.max(1, Math.round(height * pixelRatio));
-    if (canvas.width !== bitmapWidth || canvas.height !== bitmapHeight) {
-      canvas.width = bitmapWidth;
-      canvas.height = bitmapHeight;
-      cache.lastPaintInput = undefined;
-    }
-    ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+  const clearPending = () => {
+    if (rafId) window.cancelAnimationFrame(rafId);
+    rafId = 0;
+    if (timerId !== null) window.clearTimeout(timerId);
+    timerId = null;
   };
-
-  const themeRoot = document.documentElement;
-  const readTheme = () =>
-    getComputedStyle(themeRoot).getPropertyValue('--md-sys-color-primary').trim() || Palettes.white.light.primary;
-  let themePrimaryColor = readTheme();
-  const themeObserver = new MutationObserver(() => {
-    themePrimaryColor = readTheme();
-    invalidate();
-  });
-  themeObserver.observe(themeRoot, {
-    attributes: true,
-    attributeFilter: ['class', 'style', 'data-theme', 'data-palette'],
-  });
-
-  const draw = () => {
-    if (disposed) return;
-    const input = frameInputRef.current;
-    if (pixelRatio !== (window.devicePixelRatio || 1)) resize();
-    drawCableFrame(
+  const draw = (perfNow: number): TopologyNextFrame => {
+    if (disposed) return { mode: 'sleep' };
+    const nextRatio = Math.min(window.devicePixelRatio || 1, TOPOLOGY_MAX_PIXEL_RATIO);
+    if (surface.pixelRatio !== nextRatio) resize();
+    return drawCableFrame(
       ctx,
-      input,
+      frameInputRef.current,
       flightPackets,
       resolveTracks,
       themePrimaryColor,
       animated,
-      epochOffsetMs + performance.now(),
+      isTopologyWindowFocused(),
+      epochOffsetMs + perfNow,
       cache,
-      width,
-      height,
+      surface.width,
+      surface.height,
     );
   };
-  const loop = () => {
+  const scheduleNext = (next: TopologyNextFrame) => {
+    if (disposed || !animated || next.mode === 'sleep') return;
+    if (next.mode === 'active') {
+      rafId = window.requestAnimationFrame(() => loop(false));
+      return;
+    }
+    timerId = window.setTimeout(() => {
+      timerId = null;
+      loop(true);
+    }, next.delayMs);
+  };
+  const loop = (force: boolean) => {
     rafId = 0;
     if (disposed) return;
-    draw();
-    if (animated) rafId = window.requestAnimationFrame(loop);
+    const perfNow = performance.now();
+    if (!force && animated && perfNow - lastDrawPerfMs < TOPOLOGY_ACTIVE_FRAME_MS) {
+      rafId = window.requestAnimationFrame(() => loop(false));
+      return;
+    }
+    lastDrawPerfMs = perfNow;
+    scheduleNext(draw(perfNow));
   };
   const invalidate = () => {
     if (disposed) return;
-    if (rafId) window.cancelAnimationFrame(rafId);
-    rafId = 0;
+    clearPending();
     const nextAnimated = frameInputRef.current.motionEnabled && !prefersReducedMotion() && !document.hidden;
-    if (!animated && nextAnimated) {
-      draw();
-    }
+    if (!animated && nextAnimated) draw(performance.now());
     animated = nextAnimated;
-    loop();
+    loop(true);
   };
   invalidateRef.current = invalidate;
-  const unsubscribeMotion = subscribeReducedMotion(invalidate);
 
+  const observers = bindCableObservers(
+    canvas,
+    (nextColor) => { themePrimaryColor = nextColor; invalidate(); },
+    () => { resize(); invalidate(); },
+    invalidate,
+  );
+  themePrimaryColor = observers.initialTheme;
   resize();
-  loop();
-
-  const onResize = () => {
-    resize();
-    invalidate();
-  };
-  const resizeObserver = new ResizeObserver(onResize);
-  resizeObserver.observe(canvas);
-  window.addEventListener('resize', onResize);
-  document.addEventListener('visibilitychange', invalidate);
+  loop(true);
 
   return () => {
     disposed = true;
     invalidateRef.current = null;
-    unsubscribeMotion();
-    document.removeEventListener('visibilitychange', invalidate);
-    resizeObserver.disconnect();
-    themeObserver.disconnect();
-    window.removeEventListener('resize', onResize);
-    if (rafId) window.cancelAnimationFrame(rafId);
+    observers.dispose();
+    clearPending();
   };
 }
 

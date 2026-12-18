@@ -130,12 +130,11 @@ const IdleSessionCard: React.FC<{
       data-topo-idle-card="true"
       style={{
         backgroundColor: isDark
-          ? 'color-mix(in srgb, var(--md-sys-color-surface-container) 60%, transparent)'
-          : 'color-mix(in srgb, var(--md-sys-color-surface-container-high) 88%, transparent)',
+          ? 'color-mix(in srgb, var(--md-sys-color-surface-container) 82%, transparent)'
+          : 'color-mix(in srgb, var(--md-sys-color-surface-container-high) 94%, transparent)',
         borderColor: isDark
           ? 'color-mix(in srgb, var(--md-sys-color-outline) 45%, transparent)'
           : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
-        backdropFilter: 'blur(10px)',
       }}
     >
       {/* 左边缘物理接驳端口端子 (Jack Pin - 统一内半圆微环，待命态无工作波纹) */}

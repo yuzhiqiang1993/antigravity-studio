@@ -225,6 +225,19 @@ export class TopologyFlightPackets {
     });
   }
 
+  /** 返回距下一次流式回传光球发射的毫秒数；无需定时唤醒时返回 null。 */
+  nextReplyWakeupMs(sessions: TopologySession[], nowMs: number): number | null {
+    let minDelay: number | null = null;
+    for (const session of sessions) {
+      if (session.phase !== 'STREAMING_BACK' || session.exitAlpha < 1 || isLocalAction(session)) continue;
+      const next = this.requests.get(session.requestId)?.nextReplyAtMs;
+      if (next === null || next === undefined) continue;
+      const delay = Math.max(0, next - nowMs);
+      if (minDelay === null || delay < minDelay) minDelay = delay;
+    }
+    return minDelay;
+  }
+
   /** 清空光球及请求基线，仅用于重新挂载或卸载；动效关闭通过 update(..., false) 消费事件。 */
   reset(): void {
     this.flights = [];

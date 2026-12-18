@@ -201,13 +201,22 @@ function bindWindowActivation(onVisibilityChanged?: (visible: boolean) => void) 
       })
       .catch(() => {});
   };
+  const syncPageHiddenAttr = (hidden: boolean) => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.pageHidden = String(hidden);
+    }
+  };
+  syncPageHiddenAttr(wasHidden);
+
   const handleVisibilityChange = () => {
     if (document.visibilityState === 'hidden') {
       wasHidden = true;
+      syncPageHiddenAttr(true);
       onVisibilityChanged?.(false);
       return;
     }
     if (document.visibilityState === 'visible') {
+      syncPageHiddenAttr(false);
       if (wasHidden) {
         wasHidden = false;
         syncSnapshotsAfterHidden();
@@ -221,6 +230,9 @@ function bindWindowActivation(onVisibilityChanged?: (visible: boolean) => void) 
   return () => {
     window.removeEventListener('focus', handleWindowActive);
     document.removeEventListener('visibilitychange', handleVisibilityChange);
+    if (typeof document !== 'undefined') {
+      delete document.documentElement.dataset.pageHidden;
+    }
   };
 }
 

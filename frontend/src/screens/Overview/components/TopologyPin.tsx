@@ -91,6 +91,7 @@ export const TopologyPin: React.FC<TopologyPinProps> = ({
               r={rRing}
               fill="none"
               stroke={dotColor}
+              strokeWidth="0.75"
               className="studio-topology-pin-ripple"
               style={{ transformOrigin: origin }}
             />
@@ -100,6 +101,7 @@ export const TopologyPin: React.FC<TopologyPinProps> = ({
               r={rRing}
               fill="none"
               stroke={dotColor}
+              strokeWidth="0.75"
               className="studio-topology-pin-ripple"
               style={{ transformOrigin: origin, animationDelay: '1100ms' }}
             />
@@ -127,7 +129,6 @@ export const TopologyPin: React.FC<TopologyPinProps> = ({
           className={active ? 'studio-topology-pin-core' : undefined}
           style={{
             transformOrigin: origin,
-            filter: active ? `drop-shadow(0 0 1.2px ${dotColor})` : undefined,
           }}
         />
 

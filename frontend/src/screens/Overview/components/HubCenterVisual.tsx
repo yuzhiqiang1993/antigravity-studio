@@ -242,44 +242,47 @@ function syncHubDomTransforms(
   }
 }
 
+/** 工作态对齐触手节流间隔（~30fps），避免高刷屏无效重绘。 */
+const HUB_WORKING_FRAME_MS = 32;
+/** 待机态（90x90 小画布缓慢绕轨）采用 ~15fps 定时器驱动，不空转 rAF 唤醒 VSync。 */
+const HUB_IDLE_FRAME_MS = 66;
+const HUB_MAX_PIXEL_RATIO = 2;
+
+function isHubWindowFocused(): boolean {
+  return typeof document.hasFocus === 'function' ? document.hasFocus() : true;
+}
+
 function mountHubAnimation(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D, mark: SVGSVGElement | null,
   iconRef: HubCenterVisualProps['iconRef'], stateRef: React.RefObject<HubVisualState>, invalidateRef: React.RefObject<(() => void) | null>) {
   const tentacles = mark?.querySelectorAll<SVGGElement>('[data-hub-tentacle]');
   let disposed = false;
-  let rafId = 0;
+  let timerId: ReturnType<typeof setTimeout> | null = null;
   let lastTime = performance.now();
   let lastPrimary = '';
   let cachedThemeRgb = parseHexColor(stateRef.current.primary);
   const gradCache: IdleGradientCache = { key: '', gradient: null };
   const domCache = { lastTentacleTime: 0, tentaclesSettledZero: false, lastTentacleTransforms: [] as string[], lastIconTransform: '' };
 
-  const render = (now: number, force = false) => {
-    rafId = 0;
+  const clearScheduled = () => {
+    if (timerId !== null) window.clearTimeout(timerId);
+    timerId = null;
+  };
+
+  const render = (now: number) => {
+    timerId = null;
     if (disposed) return;
     const state = stateRef.current;
     const allowMotion = state.motionEnabled && !prefersReducedMotion() && !document.hidden;
     const targetWorking = state.isGatewayRunning && state.isWorking ? 1 : 0;
     const targetIdle = state.isGatewayRunning && !state.isWorking ? 1 : 0;
     const targetHoverScale = state.isHovered ? 1.04 : 1.0;
-    const blastElapsedCheck = now - state.blastStartTime;
-    const isSteadyIdle =
-      state.workingAlpha === targetWorking &&
-      state.workingAlpha === 0 &&
-      state.idleAlpha === targetIdle &&
-      Math.abs(targetHoverScale - state.hoverScale) < 0.0005 &&
-      (blastElapsedCheck < 0 || blastElapsedCheck >= 650);
-    const minFrameInterval = isSteadyIdle ? 50 : 15;
-    if (allowMotion && !force && now - lastTime < minFrameInterval) {
-      rafId = requestAnimationFrame(render);
-      return;
-    }
 
-    const dt = Math.min(100, now - lastTime);
+    const dt = Math.min(100, Math.max(0, now - lastTime));
     lastTime = now;
 
     advanceHubState(state, dt, allowMotion, targetWorking, targetIdle, targetHoverScale);
 
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(window.devicePixelRatio || 1, HUB_MAX_PIXEL_RATIO);
     if (canvas.width !== 90 * dpr || canvas.height !== 90 * dpr) {
       canvas.width = 90 * dpr;
       canvas.height = 90 * dpr;
@@ -302,13 +305,24 @@ function mountHubAnimation(canvas: HTMLCanvasElement, ctx: CanvasRenderingContex
     }
     syncHubDomTransforms(tentacles, iconRef.current, now, allowMotion, state.workingAlpha, state.hoverScale, domCache);
 
-    if (allowMotion) rafId = requestAnimationFrame(render);
+    if (!allowMotion) return;
+    const blastElapsed = now - state.blastStartTime;
+    const isSteadyIdle =
+      state.workingAlpha === targetWorking &&
+      state.workingAlpha === 0 &&
+      state.idleAlpha === targetIdle &&
+      Math.abs(targetHoverScale - state.hoverScale) < 0.0005 &&
+      (blastElapsed < 0 || blastElapsed >= 650);
+    // 网关关闭稳态或窗口失焦待机稳态直接休眠，不再后台定时唤醒。
+    if (isSteadyIdle && (targetIdle === 0 || !isHubWindowFocused())) return;
+    const delayMs = isSteadyIdle ? HUB_IDLE_FRAME_MS : HUB_WORKING_FRAME_MS;
+    timerId = window.setTimeout(() => render(performance.now()), delayMs);
   };
 
   const invalidate = () => {
     if (disposed) return;
-    if (rafId) cancelAnimationFrame(rafId);
-    render(performance.now(), true);
+    clearScheduled();
+    render(performance.now());
   };
   invalidateRef.current = invalidate;
   const unsubscribeMotion = subscribeReducedMotion(invalidate);
@@ -320,6 +334,8 @@ function mountHubAnimation(canvas: HTMLCanvasElement, ctx: CanvasRenderingContex
     attributeFilter: ['class', 'style', 'data-theme', 'data-palette'],
   });
   window.addEventListener('resize', invalidate);
+  window.addEventListener('focus', invalidate);
+  window.addEventListener('blur', invalidate);
   document.addEventListener('visibilitychange', invalidate);
   invalidate();
   return () => {
@@ -329,8 +345,10 @@ function mountHubAnimation(canvas: HTMLCanvasElement, ctx: CanvasRenderingContex
     resizeObserver.disconnect();
     themeObserver.disconnect();
     window.removeEventListener('resize', invalidate);
+    window.removeEventListener('focus', invalidate);
+    window.removeEventListener('blur', invalidate);
     document.removeEventListener('visibilitychange', invalidate);
-    if (rafId) cancelAnimationFrame(rafId);
+    clearScheduled();
   };
 }
 
