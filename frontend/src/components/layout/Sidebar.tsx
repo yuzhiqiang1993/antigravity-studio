@@ -1,6 +1,6 @@
 import React from 'react';
 import { clsx } from 'clsx';
-import { ChevronLeft, LayoutGrid, Users, Layers, MessageCircle, ChartColumn, FileText, Settings } from 'lucide-react';
+import { ChevronLeft, LayoutGrid, Users, Layers, MessageCircle, ChartColumn, FileText, RefreshCw, Settings } from 'lucide-react';
 import type { Animation } from 'react-useanimations';
 import grid from 'react-useanimations/lib/grid';
 import users from 'react-useanimations/lib/users';
@@ -8,6 +8,7 @@ import layers from 'react-useanimations/lib/layers';
 import messageCircle from 'react-useanimations/lib/messageCircle';
 import barChart from 'react-useanimations/lib/barChart';
 import fileText from 'react-useanimations/lib/fileText';
+import refreshCcw from 'react-useanimations/lib/refreshCcw';
 import settings from 'react-useanimations/lib/settings';
 import { StudioAnimatedIcon } from '../ui/StudioAnimatedIcon';
 import { StudioBrandMark } from '../ui/StudioBrandMark';
@@ -290,6 +291,7 @@ function SidebarNavigation({ currentTab, isCollapsed, onSelectTab }: Pick<Sideba
     { tab: 'sessions', label: t('navSessions'), animation: messageCircle, icon: <MessageCircle size={22} /> },
     { tab: 'usage', label: t('navUsage'), animation: barChart, icon: <ChartColumn size={22} /> },
     { tab: 'activity', label: t('navActivity'), animation: fileText, icon: <FileText size={22} /> },
+    { tab: 'backup', label: t('navBackup'), animation: refreshCcw, icon: <RefreshCw size={22} /> },
   ];
 
   const activeIndex = mainNavItems.findIndex((item) => item.tab === currentTab);

@@ -1,0 +1,186 @@
+import type { I18nKey } from '../../../i18n';
+import type { StatusBadgeVariant } from '../../../components/ui/StatusBadge';
+
+export type SyncBackendKind = 'github' | 's3' | 'webdav' | 'local';
+
+export const GITHUB_CREATE_PAT_URL = 'https://github.com/settings/personal-access-tokens/new';
+
+export interface SyncStoragePreset {
+  id: string;
+  backend: SyncBackendKind;
+  name: string;
+  endpointOrPath: string;
+  pathStyle?: boolean;
+  region?: string;
+  preferDirect: boolean;
+}
+
+export const SYNC_STORAGE_PRESETS: Record<SyncBackendKind, SyncStoragePreset[]> = {
+  github: [
+    {
+      id: 'github',
+      backend: 'github',
+      name: 'GitHub 私有仓库',
+      endpointOrPath: '',
+      preferDirect: false,
+    },
+  ],
+  s3: [
+    {
+      id: 'r2',
+      backend: 's3',
+      name: 'Cloudflare R2',
+      endpointOrPath: 'https://<account_id>.r2.cloudflarestorage.com',
+      pathStyle: true,
+      region: 'auto',
+      preferDirect: false,
+    },
+    {
+      id: 'oss',
+      backend: 's3',
+      name: '阿里云 OSS',
+      endpointOrPath: 'https://oss-cn-hangzhou.aliyuncs.com',
+      pathStyle: false,
+      region: '',
+      preferDirect: true,
+    },
+    {
+      id: 'cos',
+      backend: 's3',
+      name: '腾讯云 COS',
+      endpointOrPath: 'https://cos.ap-shanghai.myqcloud.com',
+      pathStyle: false,
+      region: '',
+      preferDirect: true,
+    },
+    {
+      id: 'minio',
+      backend: 's3',
+      name: '自建 MinIO',
+      endpointOrPath: 'http://192.168.1.10:9000',
+      pathStyle: true,
+      region: 'us-east-1',
+      preferDirect: true,
+    },
+    {
+      id: 'aws',
+      backend: 's3',
+      name: 'AWS S3',
+      endpointOrPath: 'https://s3.us-east-1.amazonaws.com',
+      pathStyle: false,
+      region: 'us-east-1',
+      preferDirect: false,
+    },
+  ],
+  webdav: [
+    {
+      id: 'nutstore',
+      backend: 'webdav',
+      name: '坚果云',
+      endpointOrPath: 'https://dav.jianguoyun.com/dav/AntigravityStudio/',
+      preferDirect: true,
+    },
+    {
+      id: 'nas',
+      backend: 'webdav',
+      name: '群晖 / 飞牛 NAS',
+      endpointOrPath: 'https://nas.local:5006/AntigravityStudio/',
+      preferDirect: true,
+    },
+    {
+      id: 'nextcloud',
+      backend: 'webdav',
+      name: 'Nextcloud',
+      endpointOrPath: 'https://cloud.example.com/remote.php/dav/files/user/AntigravityStudio/',
+      preferDirect: true,
+    },
+    {
+      id: 'alist',
+      backend: 'webdav',
+      name: 'Alist',
+      endpointOrPath: 'http://127.0.0.1:5244/dav/AntigravityStudio/',
+      preferDirect: true,
+    },
+  ],
+  local: [
+    {
+      id: 'icloud',
+      backend: 'local',
+      name: 'iCloud Drive',
+      endpointOrPath: '~/Library/Mobile Documents/com~apple~CloudDocs/AntigravitySync',
+      preferDirect: true,
+    },
+    {
+      id: 'onedrive',
+      backend: 'local',
+      name: 'OneDrive',
+      endpointOrPath: '~/OneDrive/AntigravitySync',
+      preferDirect: true,
+    },
+    {
+      id: 'syncthing',
+      backend: 'local',
+      name: 'Syncthing',
+      endpointOrPath: '~/Sync/AntigravitySync',
+      preferDirect: true,
+    },
+  ],
+};
+
+export function findPreset(backend: SyncBackendKind, id: string): SyncStoragePreset | undefined {
+  return SYNC_STORAGE_PRESETS[backend].find((p) => p.id === id);
+}
+
+export function normalizeBackendKind(raw?: string): SyncBackendKind {
+  if (raw === 'github' || raw === 'webdav' || raw === 'local' || raw === 's3') return raw;
+  return 'github';
+}
+
+export function formatSyncBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+export function formatSyncTimestamp(tsMs: number, language: string): string {
+  if (!tsMs || tsMs <= 0) return '';
+  try {
+    return new Intl.DateTimeFormat(language === 'en-US' ? 'en-US' : 'zh-CN', {
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date(tsMs));
+  } catch {
+    return new Date(tsMs).toLocaleString();
+  }
+}
+
+export interface SyncActionBadgeMeta {
+  variant: StatusBadgeVariant;
+  labelKey: I18nKey;
+}
+
+export function getSyncActionBadgeMeta(action: string): SyncActionBadgeMeta {
+  switch (action) {
+    case 'add_local':
+      return { variant: 'success', labelKey: 'backupActionAddLocal' };
+    case 'update_local':
+      return { variant: 'info', labelKey: 'backupActionUpdateLocal' };
+    case 'delete_local':
+      return { variant: 'warning', labelKey: 'backupActionDeleteLocal' };
+    case 'push_remote':
+      return { variant: 'active', labelKey: 'backupActionPushRemote' };
+    case 'delete_remote':
+      return { variant: 'warning', labelKey: 'backupActionDeleteRemote' };
+    case 'conflict':
+      return { variant: 'error', labelKey: 'backupActionConflict' };
+    case 'skipped':
+      return { variant: 'neutral', labelKey: 'backupActionSkipped' };
+    case 'up_to_date':
+      return { variant: 'neutral', labelKey: 'backupActionUpToDate' };
+    default:
+      return { variant: 'neutral', labelKey: 'backupActionLocalReady' };
+  }
+}

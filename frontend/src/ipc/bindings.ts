@@ -3,6 +3,7 @@ import { activityApi } from "./domains/activity";
 import { hostApi } from "./domains/host";
 import { modelApi } from "./domains/model";
 import { sessionApi } from "./domains/session";
+import { syncApi } from "./domains/sync";
 import { systemApi } from "./domains/system";
 import { updateApi } from "./domains/update";
 import { usageApi } from "./domains/usage";
@@ -21,6 +22,7 @@ export {
   hostApi,
   modelApi,
   sessionApi,
+  syncApi,
   systemApi,
   updateApi,
   usageApi,
@@ -36,6 +38,7 @@ export const StudioApi = {
   ...activityApi,
   ...hostApi,
   ...sessionApi,
+  ...syncApi,
   ...usageApi,
   ...modelApi,
   ...updateApi,

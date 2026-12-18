@@ -3,6 +3,7 @@ import type { ZH_SESSIONS } from './locales/zh-CN/sessions.ts';
 import type { ZH_ACTIVITY } from './locales/zh-CN/activity.ts';
 import type { ZH_USAGE } from './locales/zh-CN/usage.ts';
 import type { ZH_SETTINGS } from './locales/zh-CN/settings.ts';
+import type { ZH_BACKUP } from './locales/zh-CN/backup.ts';
 import type { ZH_GLOBAL } from './locales/zh-CN/global.ts';
 import type { ZH_TRAY } from './locales/zh-CN/tray.ts';
 
@@ -11,6 +12,7 @@ type RawZhDictionary = typeof zhCN &
   typeof ZH_ACTIVITY &
   typeof ZH_USAGE &
   typeof ZH_SETTINGS &
+  typeof ZH_BACKUP &
   typeof ZH_GLOBAL &
   typeof ZH_TRAY;
 

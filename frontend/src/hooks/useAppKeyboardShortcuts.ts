@@ -11,6 +11,7 @@ export type AppShortcutAction =
   | 'NAVIGATE_SESSIONS'
   | 'NAVIGATE_USAGE'
   | 'NAVIGATE_ACTIVITY'
+  | 'NAVIGATE_BACKUP'
   | 'NAVIGATE_SETTINGS'
   | 'TOGGLE_SIDEBAR'
   | 'GLOBAL_REFRESH';
@@ -21,7 +22,7 @@ export type AppShortcutAction =
  * - 仅响应 KeyDown；
  * - 必须按住 Ctrl 或 Cmd（Meta）；
  * - 按住 Alt 时不响应；
- * - `Cmd/Ctrl + 1..7` 切换 7 大主屏；
+ * - `Cmd/Ctrl + 1..8` 切换主屏与设置；
  * - `Cmd/Ctrl + ,` 打开设置；
  * - `Cmd/Ctrl + B` 折叠/展开侧边栏；
  * - `Cmd/Ctrl + R` 全局刷新。
@@ -45,6 +46,8 @@ export function resolveShortcutAction(e: KeyboardEvent): AppShortcutAction | nul
     case '6':
       return 'NAVIGATE_ACTIVITY';
     case '7':
+      return 'NAVIGATE_BACKUP';
+    case '8':
       return 'NAVIGATE_SETTINGS';
     case ',':
       return 'NAVIGATE_SETTINGS';
@@ -66,6 +69,7 @@ const ACTION_TO_TAB: Partial<Record<AppShortcutAction, NavTab>> = {
   NAVIGATE_SESSIONS: 'sessions',
   NAVIGATE_USAGE: 'usage',
   NAVIGATE_ACTIVITY: 'activity',
+  NAVIGATE_BACKUP: 'backup',
   NAVIGATE_SETTINGS: 'settings',
 };
 

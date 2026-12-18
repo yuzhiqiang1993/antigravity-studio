@@ -4,6 +4,7 @@ export const EN_COMMON = {
   navAccounts: "Accounts",
   navModels: "Models",
   navActivity: "Activity",
+  navBackup: "Backup",
   navSessions: "Sessions",
   navSettings: "Settings",
   sidebarCollapse: "Collapse sidebar",
