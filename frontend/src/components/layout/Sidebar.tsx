@@ -1,6 +1,6 @@
 import React from 'react';
 import { clsx } from 'clsx';
-import { ChevronLeft, LayoutGrid, Users, Layers, MessageCircle, ChartColumn, FileText, CloudUpload, Settings } from 'lucide-react';
+import { ChevronLeft, LayoutGrid, Users, Layers, MessageCircle, ChartColumn, FileText, CloudUpload, Settings, Sparkles } from 'lucide-react';
 import type { Animation } from 'react-useanimations';
 import grid from 'react-useanimations/lib/grid';
 import users from 'react-useanimations/lib/users';
@@ -33,6 +33,7 @@ interface SidebarProps {
   currentTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
   onOpenNetworkSettings: () => void;
+  onOpenWelcomeGuide: () => void;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
 }
@@ -50,6 +51,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   currentTab,
   onSelectTab,
   onOpenNetworkSettings,
+  onOpenWelcomeGuide,
   isCollapsed,
   onToggleCollapse,
 }) => {
@@ -129,11 +131,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <SidebarNavigation currentTab={currentTab} isCollapsed={isCollapsed} onSelectTab={onSelectTab} />
       </div>
 
-      {/* 底部：升级信标槽 + 常驻网络状态槽 + 设置入口 */}
+      {/* 底部：升级信标槽 + 快速上手入口 + 常驻网络状态槽 + 设置入口 */}
       <SidebarFooter
         isCollapsed={isCollapsed}
         onSelectTab={onSelectTab}
         onOpenNetworkSettings={onOpenNetworkSettings}
+        onOpenWelcomeGuide={onOpenWelcomeGuide}
         isSettingsActive={isSettingsActive}
       />
     </aside>
@@ -199,16 +202,41 @@ function SidebarBrand({isCollapsed, onToggleCollapse}: {
 }
 
 
-function SidebarFooter({isCollapsed, onSelectTab, onOpenNetworkSettings, isSettingsActive}: {
+function SidebarFooter({isCollapsed, onSelectTab, onOpenNetworkSettings, onOpenWelcomeGuide, isSettingsActive}: {
   isCollapsed: boolean;
   onSelectTab: (tab: NavTab) => void;
   onOpenNetworkSettings: () => void;
+  onOpenWelcomeGuide: () => void;
   isSettingsActive: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t, s } = useTranslation();
+  const guideButton = (
+    <button
+      type="button"
+      onClick={onOpenWelcomeGuide}
+      data-app-region="no-drag"
+      style={noDragStyle}
+      aria-label={s.sidebarGuideTrigger}
+      className={clsx(
+        'mb-2 flex h-[38px] w-full cursor-pointer items-center rounded-[10px] border transition-colors duration-150',
+        'border-[color-mix(in_srgb,var(--md-sys-color-primary)_26%,var(--md-sys-color-outline-variant))]',
+        'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_7%,var(--md-sys-color-surface-container-low))]',
+        'text-[var(--md-sys-color-primary)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_13%,var(--md-sys-color-surface-container))]',
+        isCollapsed ? 'justify-center px-0' : 'gap-2 px-2.5',
+      )}
+    >
+      <Sparkles size={15} className="shrink-0" />
+      {!isCollapsed && (
+        <span className="truncate text-xs font-semibold leading-none">{s.sidebarGuideTrigger}</span>
+      )}
+    </button>
+  );
   return (
     <div className="w-full shrink-0 flex flex-col items-center pt-2">
       <UpdateBeacon isCollapsed={isCollapsed} />
+      <StudioTooltip text={s.sidebarGuideTooltip} position="right" delay={isCollapsed ? 0 : 420} className="w-full">
+        {guideButton}
+      </StudioTooltip>
       <SidebarNetworkBeacon isCollapsed={isCollapsed} onOpenNetworkSettings={onOpenNetworkSettings} />
       {/* 设置项上方分割线 (间距 8px) */}
       <div className="w-full h-px bg-[var(--md-sys-color-outline-variant)]/40 mb-2" />

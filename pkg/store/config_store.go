@@ -96,7 +96,7 @@ func DefaultAppConfig() model.AppConfig {
 		QuotaActiveIntervalSeconds:     model.DefaultQuotaActiveIntervalSeconds,
 		QuotaBackgroundIntervalSeconds: model.DefaultQuotaBackgroundIntervalSeconds,
 		AITitleModel:                   "",
-		HasCompletedOnboarding:         true,
+		HasCompletedOnboarding:         false,
 		SessionAutoRefreshSeconds:      60,
 		WindowState: model.WindowState{
 			Width:       1280,
@@ -130,7 +130,9 @@ func (s *ConfigStore) load() error {
 	if err != nil {
 		return err
 	}
-	var cfg model.AppConfig
+	// 已有配置若缺少该历史字段，默认视为老用户已完成引导，不打扰升级用户；
+	// 全新安装（文件不存在走 DefaultAppConfig）或显式写入 false 时才触发首次欢迎弹窗。
+	cfg := model.AppConfig{HasCompletedOnboarding: true}
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return fmt.Errorf("failed to parse config.v2.json: %w", err)
 	}
