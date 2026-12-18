@@ -22,6 +22,7 @@ export interface CompactSessionCardProps {
   onToggleSelect: (session: SessionSummary) => void;
   onRename: (session: SessionSummary) => void;
   onMove: (session: SessionSummary) => void;
+  onHandoff?: (session: SessionSummary) => void;
   onReveal: (session: SessionSummary) => void;
   onDelete: (session: SessionSummary) => void;
   onTogglePin?: (session: SessionSummary) => void;
@@ -48,6 +49,7 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
   onToggleSelect,
   onRename,
   onMove,
+  onHandoff,
   onReveal,
   onDelete,
   onTogglePin,
@@ -115,6 +117,7 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
               session={session}
               onTogglePin={onTogglePin}
               onMove={onMove}
+              onHandoff={onHandoff}
               onRename={onRename}
               onReveal={onReveal}
               onDelete={onDelete}

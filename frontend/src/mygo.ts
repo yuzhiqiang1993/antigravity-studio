@@ -1670,6 +1670,34 @@ export interface SessionFilter {
 /** SessionFlowPhase 表示在途请求的状态机阶段 */
 export type SessionFlowPhase = "DISPATCHING" | "THINKING" | "STREAMING_BACK" | "COMPLETED" | "FINISHED" | "FAILED" | "CANCELLED" | "INTERRUPTED" | "UNKNOWN";
 
+/** SessionHandoffProjectOption 表示接力到 App / IDE / VS Code 时可选的目标原生项目。 */
+export interface SessionHandoffProjectOption {
+  project_id: string;
+  project_name: string;
+  folders: string[];
+  session_count: number;
+}
+
+/** SessionHandoffRequest 表示发起单条会话跨端克隆接力的参数。 */
+export interface SessionHandoffRequest {
+  session_id: string;
+  target: string;
+  target_project_id?: string;
+  new_title?: string;
+}
+
+/** SessionHandoffResult 表示跨端会话接力的执行结果。 */
+export interface SessionHandoffResult {
+  new_session_id: string;
+  target: string;
+  project_id?: string;
+  project_name?: string;
+  title: string;
+  cli_command?: string;
+  live_delivered: number;
+  needs_host_reload: boolean;
+}
+
 /** SessionItem 会话核心实体 */
 export interface SessionItem {
   id: string;
@@ -2059,6 +2087,75 @@ export interface WindowState {
   is_maximized: boolean;
 }
 
+/** WorkspaceImportAppliedItem 表示单条工作区同步的执行结果。 */
+export interface WorkspaceImportAppliedItem {
+  workspace_file: string;
+  action: string;
+  project_id: string;
+  project_name: string;
+  folder_count: number;
+  backup_path?: string;
+  error?: string;
+}
+
+/** WorkspaceImportApplyResult 表示整批工作区导入的执行汇总。 */
+export interface WorkspaceImportApplyResult {
+  applied: WorkspaceImportAppliedItem[];
+  succeeded: number;
+  failed: number;
+  backup_dir?: string;
+}
+
+/** WorkspaceImportCandidate 描述单个 .code-workspace 文件的扫描、目录校验与推荐方案。 */
+export interface WorkspaceImportCandidate {
+  workspace_file: string;
+  display_name: string;
+  folders: WorkspaceImportFolder[];
+  valid_folder_count: number;
+  missing_folders: string[];
+  recommended_action: string;
+  recommended_project_id?: string;
+  candidates: WorkspaceImportTargetCandidate[];
+  parse_error?: string;
+}
+
+/** WorkspaceImportFolder 描述 .code-workspace 解析后的单个本地目录条目。 */
+export interface WorkspaceImportFolder {
+  path: string;
+  name: string;
+  exists: boolean;
+  is_git_repo: boolean;
+}
+
+/** WorkspaceImportItemRequest 表示用户确认后提交的单条工作区同步请求。 */
+export interface WorkspaceImportItemRequest {
+  workspace_file: string;
+  action: string;
+  target_project_id?: string;
+  project_name?: string;
+}
+
+/** WorkspaceImportScanResult 是扫描单个文件或目录后的汇总预览结果。 */
+export interface WorkspaceImportScanResult {
+  source_path: string;
+  is_directory: boolean;
+  items: WorkspaceImportCandidate[];
+  warnings: string[];
+}
+
+/** WorkspaceImportTargetCandidate 描述可原地升级的已有 Antigravity App 原生项目候选。 */
+export interface WorkspaceImportTargetCandidate {
+  project_id: string;
+  project_name: string;
+  folder_count: number;
+  overlap_count: number;
+  first_folder_match: boolean;
+  session_count: number;
+  exact_match: boolean;
+  added_folders: string[];
+  removed_folders: string[];
+}
+
 // ---- Services ----
 
 /**
@@ -2069,6 +2166,13 @@ export const StudioService = {
   /** ApplyClaudeScreeningResults 将筛查出的状态结果批量持久化回写账号库 */
   applyClaudeScreeningResults(): Promise<number> {
     return call("StudioService.ApplyClaudeScreeningResults");
+  },
+  /**
+   * ApplyWorkspaceImport 将用户确认的工作区列表同步写入 Antigravity App 原生项目配置。
+   * 更新已有项目前自动在 Studio 数据目录保留原文件备份，写入后 App 自动热刷新生效。
+   */
+  applyWorkspaceImport(items: WorkspaceImportItemRequest[]): Promise<WorkspaceImportApplyResult> {
+    return call("StudioService.ApplyWorkspaceImport", items);
   },
   /** AutoInstallUpdate 自动覆盖安装并重启应用。 */
   autoInstallUpdate(): Promise<void> {
@@ -2437,6 +2541,13 @@ export const StudioService = {
   getUsageStats(timeRange: string, customRange: CustomDateRange | null, filters: UsageFilter | null): Promise<UsageStats | null> {
     return call("StudioService.GetUsageStats", timeRange, customRange, filters);
   },
+  /**
+   * HandoffSession 将指定会话以全新双 UUID 只读克隆至目标宿主池（App/IDE/VS Code 共享库或 CLI），
+   * 原会话保持完全只读不被修改，确保跨端续聊上下文完整且互不覆盖。
+   */
+  handoffSession(req: SessionHandoffRequest): Promise<SessionHandoffResult | null> {
+    return call("StudioService.HandoffSession", req);
+  },
   /** HideWindow 最小化/隐藏主窗口至系统托盘，并执行内存修剪 */
   hideWindow(): Promise<void> {
     return call("StudioService.HideWindow");
@@ -2485,6 +2596,10 @@ export const StudioService = {
   installUpdate(): Promise<void> {
     return call("StudioService.InstallUpdate");
   },
+  /** ListSessionHandoffProjects 列出当前所有 Antigravity App 原生多目录项目，供跨端接力弹窗选择归属项目。 */
+  listSessionHandoffProjects(): Promise<SessionHandoffProjectOption[]> {
+    return call("StudioService.ListSessionHandoffProjects");
+  },
   /** MigrateSharedHostEnvironment 仅按已有 ownership 收据安全恢复本应用托管的环境变量。 */
   migrateSharedHostEnvironment(): Promise<void> {
     return call("StudioService.MigrateSharedHostEnvironment");
@@ -2519,6 +2634,20 @@ export const StudioService = {
   /** OptimizePrompt 调用官方或本地 BYOK 模型对用户输入提示词进行结构化增强优化。 */
   optimizePrompt(req: PromptOptimizeRequest): Promise<PromptOptimizeResult | null> {
     return call("StudioService.OptimizePrompt", req);
+  },
+  /**
+   * PickWorkspaceImportDirectory 打开系统目录选择器，选取包含 .code-workspace 文件的目录。
+   * 用户取消选择时返回空字符串与 nil 错误。
+   */
+  pickWorkspaceImportDirectory(title: string): Promise<string> {
+    return call("StudioService.PickWorkspaceImportDirectory", title);
+  },
+  /**
+   * PickWorkspaceImportFile 打开系统文件选择器，选取单个 .code-workspace 工作区文件。
+   * 用户取消选择时返回空字符串与 nil 错误。
+   */
+  pickWorkspaceImportFile(title: string): Promise<string> {
+    return call("StudioService.PickWorkspaceImportFile", title);
   },
   /** PrepareAccountWake 初始化账号唤醒选择态与进度快照。 */
   prepareAccountWake(accounts: AccountWakeSelectionAccount[]): Promise<AccountWakeProgress> {
@@ -2636,6 +2765,13 @@ export const StudioService = {
   /** SaveSingleProviderModel 仅编辑目标模型；服务商配置、兄弟模型和开关状态均以锁内的当前配置为准。 */
   saveSingleProviderModel(binding: ProviderModelBinding): Promise<void> {
     return call("StudioService.SaveSingleProviderModel", binding);
+  },
+  /**
+   * ScanWorkspaceImportSource 扫描单个 .code-workspace 文件或目录下的所有工作区文件，
+   * 并匹配本机 Antigravity App 原生项目与历史会话数，返回预览推荐方案。
+   */
+  scanWorkspaceImportSource(sourcePath: string): Promise<WorkspaceImportScanResult> {
+    return call("StudioService.ScanWorkspaceImportSource", sourcePath);
   },
   /** SearchPricingCatalog 在当前生效的费率目录中搜索参考模型单价，供计费覆盖配置弹窗筛选。 */
   searchPricingCatalog(query: string, limit: number): Promise<PricingCatalogCandidate[]> {

@@ -37,6 +37,7 @@ interface SessionMasterListProps {
   onClearSelection: () => void;
   onRename: (session: SessionSummary) => void;
   onMove: (session: SessionSummary) => void;
+  onHandoff?: (session: SessionSummary) => void;
   onBatchMove: (sessions: SessionSummary[]) => void;
   onReveal: (session: SessionSummary) => void;
   onDelete: (session: SessionSummary) => void;
@@ -198,7 +199,7 @@ function useSessionRowRenderer(
   { t, language }: TranslationContext,
   reducedMotion: boolean
 ) {
-  const { state, onToggleSelectSession, onRename, onMove, onReveal, onDelete, onTogglePin } = props;
+  const { state, onToggleSelectSession, onRename, onMove, onHandoff, onReveal, onDelete, onTogglePin } = props;
   // 列表内只保留一份回调，避免给每张卡片现造闭包（否则 memo 永远失效）
   const handleToggleSelect = useCallback(
     (session: SessionSummary) => onToggleSelectSession(session.id),
@@ -227,6 +228,7 @@ function useSessionRowRenderer(
         onToggleSelect={handleToggleSelect}
         onRename={onRename}
         onMove={onMove}
+        onHandoff={onHandoff}
         onReveal={onReveal}
         onDelete={onDelete}
         onTogglePin={handleTogglePin}
@@ -242,6 +244,7 @@ function useSessionRowRenderer(
       handleToggleSelect,
       onRename,
       onMove,
+      onHandoff,
       onReveal,
       onDelete,
       handleTogglePin,

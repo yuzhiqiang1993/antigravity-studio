@@ -2,10 +2,16 @@ import { StudioService } from "../../mygo";
 import type {
   SessionCatalogResult,
   SessionFilter,
+  SessionHandoffProjectOption,
+  SessionHandoffRequest,
+  SessionHandoffResult,
   SessionItem,
   SessionSubagentTree,
   SessionWorkspaceMoveResult,
   TitleModelOption,
+  WorkspaceImportApplyResult,
+  WorkspaceImportItemRequest,
+  WorkspaceImportScanResult,
 } from "../../types/ipc";
 
 export interface SessionQueryFilter
@@ -121,5 +127,46 @@ export const sessionApi = {
   },
   updateSessionAutoRefresh: async (seconds: number): Promise<void> => {
     await StudioService.updateSessionAutoRefresh(seconds);
+  },
+
+  pickWorkspaceImportDirectory: async (title: string): Promise<string> => {
+    return (await StudioService.pickWorkspaceImportDirectory(title)) || '';
+  },
+
+  pickWorkspaceImportFile: async (title: string): Promise<string> => {
+    return (await StudioService.pickWorkspaceImportFile(title)) || '';
+  },
+
+  scanWorkspaceImportSource: async (sourcePath: string): Promise<WorkspaceImportScanResult> => {
+    const result = await StudioService.scanWorkspaceImportSource(sourcePath);
+    if (!result || !Array.isArray(result.items)) {
+      throw new Error('StudioService.ScanWorkspaceImportSource: invalid response');
+    }
+    return {
+      ...result,
+      items: result.items,
+      warnings: Array.isArray(result.warnings) ? result.warnings : [],
+    };
+  },
+
+  applyWorkspaceImport: async (items: WorkspaceImportItemRequest[]): Promise<WorkspaceImportApplyResult> => {
+    const result = await StudioService.applyWorkspaceImport(items);
+    if (!result || !Array.isArray(result.applied)) {
+      throw new Error('StudioService.ApplyWorkspaceImport: invalid response');
+    }
+    return result;
+  },
+
+  listSessionHandoffProjects: async (): Promise<SessionHandoffProjectOption[]> => {
+    const items = await StudioService.listSessionHandoffProjects();
+    return Array.isArray(items) ? items : [];
+  },
+
+  handoffSession: async (req: SessionHandoffRequest): Promise<SessionHandoffResult> => {
+    const result = await StudioService.handoffSession(req);
+    if (!result || typeof result.new_session_id !== 'string' || !result.new_session_id) {
+      throw new Error('StudioService.HandoffSession: invalid response');
+    }
+    return result;
   },
 };
