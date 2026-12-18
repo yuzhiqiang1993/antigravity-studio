@@ -1,7 +1,7 @@
 import type { I18nKey } from '../../../i18n';
 import type { StatusBadgeVariant } from '../../../components/ui/StatusBadge';
 
-export type SyncBackendKind = 'github' | 's3' | 'webdav' | 'local';
+export type SyncBackendKind = 'local' | 'github' | 's3' | 'webdav';
 
 export const GITHUB_CREATE_PAT_URL = 'https://github.com/settings/personal-access-tokens/new';
 export const GITHUB_NEW_REPO_URL = 'https://github.com/new';
@@ -145,8 +145,8 @@ export function findPreset(backend: SyncBackendKind, id: string): SyncStoragePre
 }
 
 export function normalizeBackendKind(raw?: string): SyncBackendKind {
-  if (raw === 'github' || raw === 'webdav' || raw === 'local' || raw === 's3') return raw;
-  return 'github';
+  if (raw === 'local' || raw === 'github' || raw === 'webdav' || raw === 's3') return raw;
+  return 'local';
 }
 
 export function formatSyncBytes(bytes: number): string {
