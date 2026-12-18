@@ -16,22 +16,27 @@ import { formatSyncBytes } from '../lib/syncPresets';
 interface ExportBackupDialogProps {
   initialScope: SyncScopeConfig;
   hasVaultPassphrase: boolean;
+  defaultEncrypted?: boolean;
   onDismiss: () => void;
 }
 
 export const ExportBackupDialog: React.FC<ExportBackupDialogProps> = ({
   initialScope,
   hasVaultPassphrase,
+  defaultEncrypted = true,
   onDismiss,
 }) => {
   const { t } = useTranslation();
   const [scope, setScope] = useState<SyncScopeConfig>({ ...initialScope });
+  const [encrypted, setEncrypted] = useState(defaultEncrypted);
   const [useVaultPass, setUseVaultPass] = useState(hasVaultPassphrase);
   const [passphrase, setPassphrase] = useState('');
   const [isExporting, setIsExporting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const canSubmit = (scope.accounts || scope.byok) && (useVaultPass || passphrase.trim().length > 0);
+  const canSubmit =
+    (scope.accounts || scope.byok) &&
+    (!encrypted || useVaultPass || passphrase.trim().length > 0);
 
   const handleExport = async () => {
     if (!canSubmit || isExporting) return;
@@ -40,13 +45,12 @@ export const ExportBackupDialog: React.FC<ExportBackupDialogProps> = ({
     try {
       const res = await StudioApi.exportEncryptedBackup({
         scope,
-        passphrase: useVaultPass ? undefined : passphrase.trim(),
-        use_vault_passphrase: useVaultPass,
+        encrypted,
+        passphrase: encrypted && !useVaultPass ? passphrase.trim() : undefined,
+        use_vault_passphrase: encrypted && useVaultPass,
         title: t('backupExportTitle'),
       });
-      if (!res.file_path) {
-        return; // 用户取消保存对话框
-      }
+      if (!res.file_path) return;
       notify.success(
         t('backupExportSuccessNotice', {
           size: formatSyncBytes(res.size_bytes),
@@ -109,30 +113,77 @@ export const ExportBackupDialog: React.FC<ExportBackupDialogProps> = ({
           )}
         </div>
 
-        {hasVaultPassphrase && (
-          <StudioSwitch
-            size="sm"
-            checked={useVaultPass}
-            onCheckedChange={setUseVaultPass}
-            label={<span className="text-xs font-medium text-[var(--studio-text-primary)]">{t('backupExportUseVaultPass')}</span>}
-          />
-        )}
-
-        {!useVaultPass && (
-          <div className="flex flex-col gap-1">
-            <label className="text-xs font-semibold text-[var(--studio-text-primary)]">{t('backupExportPassLabel')}</label>
-            <StudioTextField
-              passwordToggle
-              surface="card"
-              value={passphrase}
-              onValueChange={setPassphrase}
-              placeholder={t('backupExportPassPlaceholder')}
-            />
-          </div>
-        )}
+        <ExportEncryptionFields
+          encrypted={encrypted}
+          onEncryptedChange={setEncrypted}
+          hasVaultPassphrase={hasVaultPassphrase}
+          useVaultPass={useVaultPass}
+          onUseVaultPassChange={setUseVaultPass}
+          passphrase={passphrase}
+          onPassphraseChange={setPassphrase}
+        />
 
         {errorMsg && <StudioInlineAlert variant="error" compact>{errorMsg}</StudioInlineAlert>}
       </div>
     </StudioDialogScaffold>
+  );
+};
+
+const ExportEncryptionFields: React.FC<{
+  encrypted: boolean;
+  onEncryptedChange: (v: boolean) => void;
+  hasVaultPassphrase: boolean;
+  useVaultPass: boolean;
+  onUseVaultPassChange: (v: boolean) => void;
+  passphrase: string;
+  onPassphraseChange: (v: string) => void;
+}> = ({
+  encrypted,
+  onEncryptedChange,
+  hasVaultPassphrase,
+  useVaultPass,
+  onUseVaultPassChange,
+  passphrase,
+  onPassphraseChange,
+}) => {
+  const { t } = useTranslation();
+  return (
+    <>
+      <StudioSwitch
+        size="sm"
+        checked={encrypted}
+        onCheckedChange={onEncryptedChange}
+        label={<span className="text-xs font-semibold text-[var(--studio-text-primary)]">{t('backupExportEnableEncryption')}</span>}
+      />
+
+      {encrypted ? (
+        <>
+          {hasVaultPassphrase && (
+            <StudioSwitch
+              size="sm"
+              checked={useVaultPass}
+              onCheckedChange={onUseVaultPassChange}
+              label={<span className="text-xs font-medium text-[var(--studio-text-primary)]">{t('backupExportUseVaultPass')}</span>}
+            />
+          )}
+          {!useVaultPass && (
+            <div className="flex flex-col gap-1">
+              <label className="text-xs font-semibold text-[var(--studio-text-primary)]">{t('backupExportPassLabel')}</label>
+              <StudioTextField
+                passwordToggle
+                surface="card"
+                value={passphrase}
+                onValueChange={onPassphraseChange}
+                placeholder={t('backupExportPassPlaceholder')}
+              />
+            </div>
+          )}
+        </>
+      ) : (
+        <StudioInlineAlert variant="warning" compact>
+          {t('backupExportPlainWarning')}
+        </StudioInlineAlert>
+      )}
+    </>
   );
 };

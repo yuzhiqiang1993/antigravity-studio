@@ -9,6 +9,8 @@ import { StudioInlineAlert } from '../../../components/ui/StudioInlineAlert';
 import { StatusBadge } from '../../../components/ui/StatusBadge';
 import { StudioApi } from '../../../ipc/bindings';
 import { notify } from '../../../stores/useNotificationStore';
+import { usePrivacyStore } from '../../../stores/usePrivacyStore';
+import { maskEmail } from '../../../utils/privacy';
 import { useTranslation } from '../../../i18n';
 import { readErrorMessage } from '../../../utils/errorMessage';
 import type { EncryptedBackupInspectResult } from '../../../types/ipc';
@@ -23,6 +25,7 @@ interface ImportBackupDialogProps {
 function useImportBackupForm(hasVaultPassphrase: boolean, onDismiss: () => void, onImported: () => Promise<void>) {
   const { t } = useTranslation();
   const [filePath, setFilePath] = useState('');
+  const [needsPassphrase, setNeedsPassphrase] = useState(false);
   const [useVaultPass, setUseVaultPass] = useState(hasVaultPassphrase);
   const [passphrase, setPassphrase] = useState('');
   const [inspectRes, setInspectRes] = useState<EncryptedBackupInspectResult | null>(null);
@@ -34,33 +37,47 @@ function useImportBackupForm(hasVaultPassphrase: boolean, onDismiss: () => void,
   const [isImporting, setIsImporting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const handlePickFile = async () => {
-    const picked = await StudioApi.pickEncryptedBackupFile(t('backupImportPickFile'));
-    if (picked) {
-      setFilePath(picked);
-      setInspectRes(null);
-      setErrorMsg(null);
-    }
-  };
-
-  const handleInspect = async () => {
-    if (!filePath || isInspecting) return;
+  const inspectFile = async (targetPath: string, pass: string, tryVault: boolean, silentAuthFail: boolean) => {
+    if (!targetPath) return;
     setIsInspecting(true);
     setErrorMsg(null);
     try {
       const res = await StudioApi.inspectEncryptedBackup({
-        file_path: filePath,
-        passphrase: useVaultPass ? undefined : passphrase.trim(),
-        use_vault_passphrase: useVaultPass,
+        file_path: targetPath,
+        passphrase: tryVault ? undefined : (pass.trim() || undefined),
+        use_vault_passphrase: tryVault,
       });
       setInspectRes(res);
+      setNeedsPassphrase(res.encrypted);
       setImportAccounts(res.has_accounts);
       setImportBYOK(res.has_byok);
     } catch (err: unknown) {
-      setErrorMsg(t('backupInspectFailed', { error: readErrorMessage(err) || t('commonError') }));
+      const msg = readErrorMessage(err) || t('commonError');
+      if (silentAuthFail && (msg.includes('口令') || msg.includes('密码'))) {
+        setNeedsPassphrase(true);
+      } else {
+        setNeedsPassphrase(true);
+        setErrorMsg(t('backupInspectFailed', { error: msg }));
+      }
     } finally {
       setIsInspecting(false);
     }
+  };
+
+  const handlePickFile = async () => {
+    const picked = await StudioApi.pickEncryptedBackupFile(t('backupImportPickFile'));
+    if (!picked) return;
+    setFilePath(picked);
+    setInspectRes(null);
+    setNeedsPassphrase(false);
+    setErrorMsg(null);
+    // 自动探测：未加密文件直接展示预览；已配置同步密码时也自动尝试解封
+    await inspectFile(picked, passphrase, hasVaultPassphrase && useVaultPass, true);
+  };
+
+  const handleInspect = async () => {
+    if (!filePath || isInspecting) return;
+    await inspectFile(filePath, passphrase, useVaultPass, false);
   };
 
   const handleImport = async () => {
@@ -70,8 +87,8 @@ function useImportBackupForm(hasVaultPassphrase: boolean, onDismiss: () => void,
     try {
       const res = await StudioApi.importEncryptedBackup({
         file_path: filePath,
-        passphrase: useVaultPass ? undefined : passphrase.trim(),
-        use_vault_passphrase: useVaultPass,
+        passphrase: inspectRes.encrypted && !useVaultPass ? passphrase.trim() : undefined,
+        use_vault_passphrase: inspectRes.encrypted && useVaultPass,
         import_accounts: importAccounts,
         import_byok: importBYOK,
         include_account_proxy: includeProxy,
@@ -92,7 +109,8 @@ function useImportBackupForm(hasVaultPassphrase: boolean, onDismiss: () => void,
   };
 
   return {
-    filePath, setFilePath, useVaultPass, setUseVaultPass, passphrase, setPassphrase,
+    filePath, setFilePath, needsPassphrase, setNeedsPassphrase,
+    useVaultPass, setUseVaultPass, passphrase, setPassphrase,
     inspectRes, setInspectRes, importAccounts, setImportAccounts, importBYOK, setImportBYOK,
     applyTombstones, setApplyTombstones, includeProxy, setIncludeProxy,
     isInspecting, isImporting, errorMsg, handlePickFile, handleInspect, handleImport,
@@ -106,7 +124,7 @@ export const ImportBackupDialog: React.FC<ImportBackupDialogProps> = ({
 }) => {
   const { t, language } = useTranslation();
   const f = useImportBackupForm(hasVaultPassphrase, onDismiss, onImported);
-  const canInspect = Boolean(f.filePath) && (f.useVaultPass || f.passphrase.trim().length > 0);
+  const canInspect = Boolean(f.filePath) && (!f.needsPassphrase || f.useVaultPass || f.passphrase.trim().length > 0);
   const canImport = Boolean(f.inspectRes) && (f.importAccounts || f.importBYOK);
 
   return (
@@ -123,7 +141,11 @@ export const ImportBackupDialog: React.FC<ImportBackupDialogProps> = ({
           </StudioButton>
           {!f.inspectRes ? (
             <StudioButton size="sm" disabled={!canInspect} loading={f.isInspecting} onClick={() => void f.handleInspect()}>
-              {f.isInspecting ? t('backupImportInspecting') : t('backupImportInspectBtn')}
+              {f.isInspecting
+                ? t('backupImportInspecting')
+                : f.needsPassphrase
+                  ? t('backupImportDecryptBtn')
+                  : t('backupImportInspectBtn')}
             </StudioButton>
           ) : (
             <StudioButton size="sm" disabled={!canImport} loading={f.isImporting} onClick={() => void f.handleImport()}>
@@ -139,7 +161,7 @@ export const ImportBackupDialog: React.FC<ImportBackupDialogProps> = ({
             surface="card"
             className="flex-1"
             value={f.filePath}
-            onValueChange={(v) => { f.setFilePath(v); f.setInspectRes(null); }}
+            onValueChange={(v) => { f.setFilePath(v); f.setInspectRes(null); f.setNeedsPassphrase(false); }}
             placeholder={t('backupImportFilePlaceholder')}
           />
           <StudioButton variant="outlined" size="sm" icon={<FolderOpen size={14} />} onClick={() => void f.handlePickFile()}>
@@ -147,26 +169,33 @@ export const ImportBackupDialog: React.FC<ImportBackupDialogProps> = ({
           </StudioButton>
         </div>
 
-        {hasVaultPassphrase && (
-          <StudioSwitch
-            size="sm"
-            checked={f.useVaultPass}
-            onCheckedChange={(v) => { f.setUseVaultPass(v); f.setInspectRes(null); }}
-            label={<span className="text-xs font-medium text-[var(--studio-text-primary)]">{t('backupImportUseVaultPass')}</span>}
-          />
+        {f.needsPassphrase && !f.inspectRes && !f.errorMsg && (
+          <StudioInlineAlert variant="info" compact>{t('backupImportNeedPassPrompt')}</StudioInlineAlert>
         )}
 
-        {!f.useVaultPass && (
-          <div className="flex flex-col gap-1">
-            <label className="text-xs font-semibold text-[var(--studio-text-primary)]">{t('backupImportPassLabel')}</label>
-            <StudioTextField
-              passwordToggle
-              surface="card"
-              value={f.passphrase}
-              onValueChange={(v) => { f.setPassphrase(v); f.setInspectRes(null); }}
-              placeholder={t('backupImportPassPlaceholder')}
-            />
-          </div>
+        {f.needsPassphrase && !f.inspectRes && (
+          <>
+            {hasVaultPassphrase && (
+              <StudioSwitch
+                size="sm"
+                checked={f.useVaultPass}
+                onCheckedChange={(v) => { f.setUseVaultPass(v); f.setInspectRes(null); }}
+                label={<span className="text-xs font-medium text-[var(--studio-text-primary)]">{t('backupImportUseVaultPass')}</span>}
+              />
+            )}
+            {!f.useVaultPass && (
+              <div className="flex flex-col gap-1">
+                <label className="text-xs font-semibold text-[var(--studio-text-primary)]">{t('backupImportPassLabel')}</label>
+                <StudioTextField
+                  passwordToggle
+                  surface="card"
+                  value={f.passphrase}
+                  onValueChange={(v) => { f.setPassphrase(v); f.setInspectRes(null); }}
+                  placeholder={t('backupImportPassPlaceholder')}
+                />
+              </div>
+            )}
+          </>
         )}
 
         {f.inspectRes && (
@@ -216,6 +245,7 @@ const ImportPreviewSection: React.FC<ImportPreviewSectionProps> = ({
   onIncludeProxyChange,
 }) => {
   const { t } = useTranslation();
+  const isPrivacyMode = usePrivacyStore((s) => s.isPrivacyMode);
   return (
     <div className="flex flex-col gap-3">
       <div
@@ -230,6 +260,7 @@ const ImportPreviewSection: React.FC<ImportPreviewSectionProps> = ({
             machine: inspect.source_machine || 'Studio',
             time: formatSyncTimestamp(inspect.created_at, language),
             size: formatSyncBytes(inspect.size_bytes),
+            mode: inspect.encrypted ? t('backupEncryptedBadge') : t('backupPlaintextBadge'),
           })}
         </div>
         {inspect.has_accounts && (
@@ -274,10 +305,11 @@ const ImportPreviewSection: React.FC<ImportPreviewSectionProps> = ({
         >
           {inspect.accounts.map((acc) => {
             const badge = getSyncActionBadgeMeta(acc.action);
+            const displayEmail = isPrivacyMode ? maskEmail(acc.email) : acc.email;
             return (
               <div key={acc.account_key || acc.email} className="flex items-center justify-between gap-3 px-3 py-2 text-xs">
                 <div className="min-w-0">
-                  <div className="font-medium text-[var(--studio-text-primary)] truncate">{acc.email}</div>
+                  <div className="font-medium text-[var(--studio-text-primary)] truncate">{displayEmail}</div>
                   {acc.detail && <div className="text-[11px] text-[var(--studio-text-tertiary)] truncate">{acc.detail}</div>}
                 </div>
                 <StatusBadge variant={badge.variant} label={t(badge.labelKey)} size="sm" />

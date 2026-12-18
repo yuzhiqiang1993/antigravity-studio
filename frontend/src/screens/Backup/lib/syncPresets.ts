@@ -4,6 +4,19 @@ import type { StatusBadgeVariant } from '../../../components/ui/StatusBadge';
 export type SyncBackendKind = 'github' | 's3' | 'webdav' | 'local';
 
 export const GITHUB_CREATE_PAT_URL = 'https://github.com/settings/personal-access-tokens/new';
+export const GITHUB_NEW_REPO_URL = 'https://github.com/new';
+export const DEFAULT_SYNC_FOLDER_NAME = 'Antigravity-Studio-Backup';
+
+/** 保证本地同步路径统一落在 Antigravity-Studio-Backup 目录内且不重复嵌套。 */
+export function ensureLocalBackupFolder(rawPath: string): string {
+  const trimmed = rawPath.trim().replace(/[\\/]+$/, '');
+  if (!trimmed) return '';
+  const lastSep = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'));
+  const base = lastSep >= 0 ? trimmed.slice(lastSep + 1) : trimmed;
+  if (base.toLowerCase() === DEFAULT_SYNC_FOLDER_NAME.toLowerCase()) return trimmed;
+  const sep = trimmed.includes('\\') && !trimmed.includes('/') ? '\\' : '/';
+  return `${trimmed}${sep}${DEFAULT_SYNC_FOLDER_NAME}`;
+}
 
 export interface SyncStoragePreset {
   id: string;
@@ -77,28 +90,28 @@ export const SYNC_STORAGE_PRESETS: Record<SyncBackendKind, SyncStoragePreset[]> 
       id: 'nutstore',
       backend: 'webdav',
       name: '坚果云',
-      endpointOrPath: 'https://dav.jianguoyun.com/dav/AntigravityStudio/',
+      endpointOrPath: `https://dav.jianguoyun.com/dav/${DEFAULT_SYNC_FOLDER_NAME}/`,
       preferDirect: true,
     },
     {
       id: 'nas',
       backend: 'webdav',
       name: '群晖 / 飞牛 NAS',
-      endpointOrPath: 'https://nas.local:5006/AntigravityStudio/',
+      endpointOrPath: `https://nas.local:5006/${DEFAULT_SYNC_FOLDER_NAME}/`,
       preferDirect: true,
     },
     {
       id: 'nextcloud',
       backend: 'webdav',
       name: 'Nextcloud',
-      endpointOrPath: 'https://cloud.example.com/remote.php/dav/files/user/AntigravityStudio/',
+      endpointOrPath: `https://cloud.example.com/remote.php/dav/files/user/${DEFAULT_SYNC_FOLDER_NAME}/`,
       preferDirect: true,
     },
     {
       id: 'alist',
       backend: 'webdav',
       name: 'Alist',
-      endpointOrPath: 'http://127.0.0.1:5244/dav/AntigravityStudio/',
+      endpointOrPath: `http://127.0.0.1:5244/dav/${DEFAULT_SYNC_FOLDER_NAME}/`,
       preferDirect: true,
     },
   ],
@@ -107,21 +120,21 @@ export const SYNC_STORAGE_PRESETS: Record<SyncBackendKind, SyncStoragePreset[]> 
       id: 'icloud',
       backend: 'local',
       name: 'iCloud Drive',
-      endpointOrPath: '~/Library/Mobile Documents/com~apple~CloudDocs/AntigravitySync',
+      endpointOrPath: `~/Library/Mobile Documents/com~apple~CloudDocs/${DEFAULT_SYNC_FOLDER_NAME}`,
       preferDirect: true,
     },
     {
       id: 'onedrive',
       backend: 'local',
       name: 'OneDrive',
-      endpointOrPath: '~/OneDrive/AntigravitySync',
+      endpointOrPath: `~/OneDrive/${DEFAULT_SYNC_FOLDER_NAME}`,
       preferDirect: true,
     },
     {
       id: 'syncthing',
       backend: 'local',
       name: 'Syncthing',
-      endpointOrPath: '~/Sync/AntigravitySync',
+      endpointOrPath: `~/Sync/${DEFAULT_SYNC_FOLDER_NAME}`,
       preferDirect: true,
     },
   ],

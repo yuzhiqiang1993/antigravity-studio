@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { RefreshCw } from 'lucide-react';
+import refreshCcw from 'react-useanimations/lib/refreshCcw';
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioInlineAlert } from '../../../components/ui/StudioInlineAlert';
@@ -51,6 +52,9 @@ export const SyncConfirmDialog: React.FC<SyncConfirmDialogProps> = ({
           </StudioButton>
           <StudioButton
             size="sm"
+            animation={refreshCcw}
+            animationSize={15}
+            icon={<RefreshCw size={14} />}
             loading={isSyncing}
             disabled={confirmDisabled}
             onClick={() => onConfirm(resolution || undefined)}
@@ -70,7 +74,9 @@ export const SyncConfirmDialog: React.FC<SyncConfirmDialogProps> = ({
         >
           <SummaryRow
             label={t('backupConfirmTarget')}
-            value={t('backupConfirmTargetEncrypted', { name: preview.target_label })}
+            value={t(preview.encrypted ? 'backupConfirmTargetEncrypted' : 'backupConfirmTargetPlain', {
+              name: preview.target_label,
+            })}
           />
           <SummaryRow label={t('backupConfirmAccountsRow')} value={accountSummary} />
           <SummaryRow label={t('backupConfirmByokRow')} value={preview.byok.summary || t('backupActionUpToDate')} />
