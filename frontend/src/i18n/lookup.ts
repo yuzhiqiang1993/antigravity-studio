@@ -9,6 +9,8 @@ import { ZH_USAGE } from './locales/zh-CN/usage.ts';
 import { EN_USAGE } from './locales/en-US/usage.ts';
 import { ZH_SETTINGS } from './locales/zh-CN/settings.ts';
 import { EN_SETTINGS } from './locales/en-US/settings.ts';
+import { ZH_BACKUP } from './locales/zh-CN/backup.ts';
+import { EN_BACKUP } from './locales/en-US/backup.ts';
 import { ZH_GLOBAL } from './locales/zh-CN/global.ts';
 import { EN_GLOBAL } from './locales/en-US/global.ts';
 import { ZH_TRAY } from './locales/zh-CN/tray.ts';
@@ -24,6 +26,7 @@ export const ZH_DICT: I18nDictionary = {
   ...ZH_ACTIVITY,
   ...ZH_USAGE,
   ...ZH_SETTINGS,
+  ...ZH_BACKUP,
   ...ZH_GLOBAL,
   ...ZH_TRAY,
 } satisfies I18nDictionary;
@@ -34,6 +37,7 @@ export const EN_DICT: I18nDictionary = {
   ...EN_ACTIVITY,
   ...EN_USAGE,
   ...EN_SETTINGS,
+  ...EN_BACKUP,
   ...EN_GLOBAL,
   ...EN_TRAY,
 } satisfies I18nDictionary;

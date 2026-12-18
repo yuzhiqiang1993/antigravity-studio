@@ -8,6 +8,7 @@ import { SessionScreen } from './screens/Sessions/SessionScreen';
 import { UsageScreen } from './screens/Usage/UsageScreen';
 import { preloadDefaultUsageStats } from './screens/Usage/hooks/useUsageQuery';
 import { ActivityScreen } from './screens/Activity/ActivityScreen';
+import { BackupScreen } from './screens/Backup/BackupScreen';
 import { SettingsScreen } from './screens/Settings/SettingsScreen';
 import type { SettingsSectionId } from './screens/Settings/components/SettingsSection';
 import type { NavTab } from './types';
@@ -108,6 +109,8 @@ export default function App() {
                 {currentTab === 'activity' && (
                   <ActivityScreen onOpenNetworkSettings={openNetworkSettings} />
                 )}
+
+                {currentTab === 'backup' && <BackupScreen />}
 
                 {currentTab === 'settings' && (
                   <SettingsScreen

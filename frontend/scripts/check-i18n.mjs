@@ -23,6 +23,8 @@ import { ZH_USAGE } from '../src/i18n/locales/zh-CN/usage.ts';
 import { EN_USAGE } from '../src/i18n/locales/en-US/usage.ts';
 import { ZH_SETTINGS } from '../src/i18n/locales/zh-CN/settings.ts';
 import { EN_SETTINGS } from '../src/i18n/locales/en-US/settings.ts';
+import { ZH_BACKUP } from '../src/i18n/locales/zh-CN/backup.ts';
+import { EN_BACKUP } from '../src/i18n/locales/en-US/backup.ts';
 import { ZH_TRAY } from '../src/i18n/locales/zh-CN/tray.ts';
 import { EN_TRAY } from '../src/i18n/locales/en-US/tray.ts';
 import { ZH_GLOBAL } from '../src/i18n/locales/zh-CN/global.ts';
@@ -38,6 +40,7 @@ const MODULES = [
   { name: 'locales/activity', zh: ZH_ACTIVITY, en: EN_ACTIVITY },
   { name: 'locales/usage', zh: ZH_USAGE, en: EN_USAGE },
   { name: 'locales/settings', zh: ZH_SETTINGS, en: EN_SETTINGS },
+  { name: 'locales/backup', zh: ZH_BACKUP, en: EN_BACKUP },
   { name: 'locales/tray', zh: ZH_TRAY, en: EN_TRAY },
   { name: 'locales/global', zh: ZH_GLOBAL, en: EN_GLOBAL },
 ];

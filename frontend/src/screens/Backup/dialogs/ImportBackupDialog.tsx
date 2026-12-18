@@ -1,0 +1,291 @@
+import React, { useState } from 'react';
+import { FileKey2, FolderOpen } from 'lucide-react';
+import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
+import { StudioButton } from '../../../components/ui/StudioButton';
+import { StudioCheckbox } from '../../../components/ui/StudioCheckbox';
+import { StudioSwitch } from '../../../components/ui/StudioSwitch';
+import { StudioTextField } from '../../../components/ui/StudioTextField';
+import { StudioInlineAlert } from '../../../components/ui/StudioInlineAlert';
+import { StatusBadge } from '../../../components/ui/StatusBadge';
+import { StudioApi } from '../../../ipc/bindings';
+import { notify } from '../../../stores/useNotificationStore';
+import { useTranslation } from '../../../i18n';
+import { readErrorMessage } from '../../../utils/errorMessage';
+import type { EncryptedBackupInspectResult } from '../../../types/ipc';
+import { formatSyncBytes, formatSyncTimestamp, getSyncActionBadgeMeta } from '../lib/syncPresets';
+
+interface ImportBackupDialogProps {
+  hasVaultPassphrase: boolean;
+  onDismiss: () => void;
+  onImported: () => Promise<void>;
+}
+
+function useImportBackupForm(hasVaultPassphrase: boolean, onDismiss: () => void, onImported: () => Promise<void>) {
+  const { t } = useTranslation();
+  const [filePath, setFilePath] = useState('');
+  const [useVaultPass, setUseVaultPass] = useState(hasVaultPassphrase);
+  const [passphrase, setPassphrase] = useState('');
+  const [inspectRes, setInspectRes] = useState<EncryptedBackupInspectResult | null>(null);
+  const [importAccounts, setImportAccounts] = useState(true);
+  const [importBYOK, setImportBYOK] = useState(true);
+  const [applyTombstones, setApplyTombstones] = useState(false);
+  const [includeProxy, setIncludeProxy] = useState(false);
+  const [isInspecting, setIsInspecting] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const handlePickFile = async () => {
+    const picked = await StudioApi.pickEncryptedBackupFile(t('backupImportPickFile'));
+    if (picked) {
+      setFilePath(picked);
+      setInspectRes(null);
+      setErrorMsg(null);
+    }
+  };
+
+  const handleInspect = async () => {
+    if (!filePath || isInspecting) return;
+    setIsInspecting(true);
+    setErrorMsg(null);
+    try {
+      const res = await StudioApi.inspectEncryptedBackup({
+        file_path: filePath,
+        passphrase: useVaultPass ? undefined : passphrase.trim(),
+        use_vault_passphrase: useVaultPass,
+      });
+      setInspectRes(res);
+      setImportAccounts(res.has_accounts);
+      setImportBYOK(res.has_byok);
+    } catch (err: unknown) {
+      setErrorMsg(t('backupInspectFailed', { error: readErrorMessage(err) || t('commonError') }));
+    } finally {
+      setIsInspecting(false);
+    }
+  };
+
+  const handleImport = async () => {
+    if (!inspectRes || (!importAccounts && !importBYOK) || isImporting) return;
+    setIsImporting(true);
+    setErrorMsg(null);
+    try {
+      const res = await StudioApi.importEncryptedBackup({
+        file_path: filePath,
+        passphrase: useVaultPass ? undefined : passphrase.trim(),
+        use_vault_passphrase: useVaultPass,
+        import_accounts: importAccounts,
+        import_byok: importBYOK,
+        include_account_proxy: includeProxy,
+        apply_tombstones: applyTombstones,
+      });
+      await onImported();
+      notify.success(t('backupImportSuccessNotice', {
+        added: res.accounts_added,
+        updated: res.accounts_updated,
+        deleted: res.accounts_deleted,
+      }));
+      onDismiss();
+    } catch (err: unknown) {
+      setErrorMsg(t('backupImportFailed', { error: readErrorMessage(err) || t('commonError') }));
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
+  return {
+    filePath, setFilePath, useVaultPass, setUseVaultPass, passphrase, setPassphrase,
+    inspectRes, setInspectRes, importAccounts, setImportAccounts, importBYOK, setImportBYOK,
+    applyTombstones, setApplyTombstones, includeProxy, setIncludeProxy,
+    isInspecting, isImporting, errorMsg, handlePickFile, handleInspect, handleImport,
+  };
+}
+
+export const ImportBackupDialog: React.FC<ImportBackupDialogProps> = ({
+  hasVaultPassphrase,
+  onDismiss,
+  onImported,
+}) => {
+  const { t, language } = useTranslation();
+  const f = useImportBackupForm(hasVaultPassphrase, onDismiss, onImported);
+  const canInspect = Boolean(f.filePath) && (f.useVaultPass || f.passphrase.trim().length > 0);
+  const canImport = Boolean(f.inspectRes) && (f.importAccounts || f.importBYOK);
+
+  return (
+    <StudioDialogScaffold
+      title={t('backupImportTitle')}
+      subtitle={t('backupImportSubtitle')}
+      icon={<FileKey2 size={18} />}
+      maxWidth={600}
+      onDismiss={onDismiss}
+      actions={
+        <>
+          <StudioButton variant="outlined" size="sm" disabled={f.isInspecting || f.isImporting} onClick={onDismiss}>
+            {t('commonCancel')}
+          </StudioButton>
+          {!f.inspectRes ? (
+            <StudioButton size="sm" disabled={!canInspect} loading={f.isInspecting} onClick={() => void f.handleInspect()}>
+              {f.isInspecting ? t('backupImportInspecting') : t('backupImportInspectBtn')}
+            </StudioButton>
+          ) : (
+            <StudioButton size="sm" disabled={!canImport} loading={f.isImporting} onClick={() => void f.handleImport()}>
+              {f.isImporting ? t('backupImporting') : t('backupImportSubmit')}
+            </StudioButton>
+          )}
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3.5 py-1">
+        <div className="flex items-center gap-2">
+          <StudioTextField
+            surface="card"
+            className="flex-1"
+            value={f.filePath}
+            onValueChange={(v) => { f.setFilePath(v); f.setInspectRes(null); }}
+            placeholder={t('backupImportFilePlaceholder')}
+          />
+          <StudioButton variant="outlined" size="sm" icon={<FolderOpen size={14} />} onClick={() => void f.handlePickFile()}>
+            {t('backupImportPickFile')}
+          </StudioButton>
+        </div>
+
+        {hasVaultPassphrase && (
+          <StudioSwitch
+            size="sm"
+            checked={f.useVaultPass}
+            onCheckedChange={(v) => { f.setUseVaultPass(v); f.setInspectRes(null); }}
+            label={<span className="text-xs font-medium text-[var(--studio-text-primary)]">{t('backupImportUseVaultPass')}</span>}
+          />
+        )}
+
+        {!f.useVaultPass && (
+          <div className="flex flex-col gap-1">
+            <label className="text-xs font-semibold text-[var(--studio-text-primary)]">{t('backupImportPassLabel')}</label>
+            <StudioTextField
+              passwordToggle
+              surface="card"
+              value={f.passphrase}
+              onValueChange={(v) => { f.setPassphrase(v); f.setInspectRes(null); }}
+              placeholder={t('backupImportPassPlaceholder')}
+            />
+          </div>
+        )}
+
+        {f.inspectRes && (
+          <ImportPreviewSection
+            inspect={f.inspectRes}
+            language={language}
+            importAccounts={f.importAccounts}
+            onImportAccountsChange={f.setImportAccounts}
+            importBYOK={f.importBYOK}
+            onImportBYOKChange={f.setImportBYOK}
+            applyTombstones={f.applyTombstones}
+            onApplyTombstonesChange={f.setApplyTombstones}
+            includeProxy={f.includeProxy}
+            onIncludeProxyChange={f.setIncludeProxy}
+          />
+        )}
+
+        {f.errorMsg && <StudioInlineAlert variant="error" compact>{f.errorMsg}</StudioInlineAlert>}
+      </div>
+    </StudioDialogScaffold>
+  );
+};
+
+interface ImportPreviewSectionProps {
+  inspect: EncryptedBackupInspectResult;
+  language: string;
+  importAccounts: boolean;
+  onImportAccountsChange: (v: boolean) => void;
+  importBYOK: boolean;
+  onImportBYOKChange: (v: boolean) => void;
+  applyTombstones: boolean;
+  onApplyTombstonesChange: (v: boolean) => void;
+  includeProxy: boolean;
+  onIncludeProxyChange: (v: boolean) => void;
+}
+
+const ImportPreviewSection: React.FC<ImportPreviewSectionProps> = ({
+  inspect,
+  language,
+  importAccounts,
+  onImportAccountsChange,
+  importBYOK,
+  onImportBYOKChange,
+  applyTombstones,
+  onApplyTombstonesChange,
+  includeProxy,
+  onIncludeProxyChange,
+}) => {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-col gap-3">
+      <div
+        className="rounded-xl border p-3 text-xs flex flex-col gap-2"
+        style={{
+          backgroundColor: 'var(--md-sys-color-surface-container-low)',
+          borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
+        }}
+      >
+        <div className="text-[11px] text-[var(--studio-text-tertiary)]">
+          {t('backupImportMeta', {
+            machine: inspect.source_machine || 'Studio',
+            time: formatSyncTimestamp(inspect.created_at, language),
+            size: formatSyncBytes(inspect.size_bytes),
+          })}
+        </div>
+        {inspect.has_accounts && (
+          <StudioCheckbox
+            checked={importAccounts}
+            onCheckedChange={onImportAccountsChange}
+            label={`${t('backupScopeAccountsTitle')} (+${inspect.accounts_added} · ${inspect.accounts_updated} ${t('backupActionUpdateLocal')})`}
+          />
+        )}
+        {inspect.has_byok && (
+          <StudioCheckbox
+            checked={importBYOK}
+            onCheckedChange={onImportBYOKChange}
+            label={`${t('backupScopeByokTitle')} (${inspect.byok.providers_remote} / ${inspect.byok.variants_remote || inspect.byok.bindings_remote})`}
+          />
+        )}
+        {importAccounts && inspect.accounts_tombstoned > 0 && (
+          <StudioSwitch
+            size="sm"
+            checked={applyTombstones}
+            onCheckedChange={onApplyTombstonesChange}
+            label={<span className="text-xs text-[var(--studio-text-secondary)]">{t('backupImportApplyTombstones')}</span>}
+          />
+        )}
+        {importAccounts && (
+          <StudioSwitch
+            size="sm"
+            checked={includeProxy}
+            onCheckedChange={onIncludeProxyChange}
+            label={<span className="text-xs text-[var(--studio-text-secondary)]">{t('backupImportIncludeProxy')}</span>}
+          />
+        )}
+      </div>
+
+      {inspect.accounts.length > 0 && (
+        <div
+          className="max-h-48 overflow-y-auto rounded-xl border divide-y"
+          style={{
+            backgroundColor: 'var(--md-sys-color-surface)',
+            borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
+          }}
+        >
+          {inspect.accounts.map((acc) => {
+            const badge = getSyncActionBadgeMeta(acc.action);
+            return (
+              <div key={acc.account_key || acc.email} className="flex items-center justify-between gap-3 px-3 py-2 text-xs">
+                <div className="min-w-0">
+                  <div className="font-medium text-[var(--studio-text-primary)] truncate">{acc.email}</div>
+                  {acc.detail && <div className="text-[11px] text-[var(--studio-text-tertiary)] truncate">{acc.detail}</div>}
+                </div>
+                <StatusBadge variant={badge.variant} label={t(badge.labelKey)} size="sm" />
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
