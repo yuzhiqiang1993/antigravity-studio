@@ -126,6 +126,11 @@ function bindStoreEvents() {
 
     bindHostCdpEvents(),
     StudioEvents.onNodeCheckProgress((value) => useNodeCheckStore.getState().apply(value)),
+    StudioEvents.onExternalControlAction((event) => {
+      if (event?.summary) {
+        notify.info(event.summary);
+      }
+    }),
   ];
   if (isMyGo()) void useNodeCheckStore.getState().restore();
 

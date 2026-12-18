@@ -7,6 +7,7 @@ import type {
   AntigravityRegions,
   CurrentNetworkStatus,
   EgressRegionResult,
+  LocalControlInfo,
   NetworkDiagnosis,
   NodeCheckRequest,
   OutboundProxyConfig,
@@ -117,6 +118,26 @@ export const systemApi = {
   /** 获取当前上游代理节点与官方模型目录健康状态快照。 */
   getUpstreamHealth: async (): Promise<UpstreamHealthStatus> => {
     return requireUpstreamHealth(await StudioService.getUpstreamHealth(), 'GetUpstreamHealth');
+  },
+
+  getLocalControlInfo: async (): Promise<LocalControlInfo> => {
+    return await StudioService.getLocalControlInfo();
+  },
+
+  setLocalControlEnabled: async (enabled: boolean): Promise<LocalControlInfo> => {
+    return await StudioService.setLocalControlEnabled(enabled);
+  },
+
+  rotateLocalControlToken: async (): Promise<LocalControlInfo> => {
+    return await StudioService.rotateLocalControlToken();
+  },
+
+  installLocalControlCLI: async (): Promise<LocalControlInfo> => {
+    return await StudioService.installLocalControlCLI();
+  },
+
+  installLocalControlSkills: async (targetIDs: string[]): Promise<LocalControlInfo> => {
+    return await StudioService.installLocalControlSkills(targetIDs);
   },
 
   /** 清理系统代理缓存与空闲连接后重新同步官方目录，返回最新节点健康态。 */

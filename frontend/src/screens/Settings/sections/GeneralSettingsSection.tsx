@@ -1,6 +1,7 @@
 import React from 'react';
 import type { AppConfig } from '../../../types';
 import { AppearancePreferenceCard, SystemPreferenceCard } from './GeneralPreferenceCard';
+import { LocalControlSettingsCard } from './LocalControlSettingsCard';
 import { TraySettingsCard } from './TraySettingsCard';
 
 export interface GeneralSettingsSectionProps {
@@ -26,6 +27,7 @@ export const GeneralSettingsSection: React.FC<GeneralSettingsSectionProps> = ({
     <div className="flex w-full flex-col gap-4">
       <AppearancePreferenceCard onUpdateConfig={onUpdateConfig} />
       <SystemPreferenceCard config={config} onUpdateConfig={onUpdateConfig} />
+      <LocalControlSettingsCard />
       <TraySettingsCard
         config={config}
         onUpdateConfig={onUpdateConfig}

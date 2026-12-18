@@ -7,6 +7,7 @@ import type {
   ActivityLog,
   AppConfig,
   ClaudeScreeningProgress,
+  ExternalControlActionEvent,
   HostCDPStatus,
   HostStatusEvent,
   NodeCheckSnapshot,
@@ -67,4 +68,6 @@ export const StudioEvents = {
     bindEvent(events?.hostCdpStatusChanged, (list) => cb(Array.isArray(list) ? list : [])),
   onUpstreamHealthChanged: (cb: EventCallback<UpstreamHealthStatus>) =>
     bindEvent(events?.upstreamHealthChanged, cb),
+  onExternalControlAction: (cb: EventCallback<ExternalControlActionEvent>) =>
+    bindEvent(events?.externalControlAction, cb),
 };

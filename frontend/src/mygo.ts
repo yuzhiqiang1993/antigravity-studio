@@ -511,6 +511,8 @@ export interface AppConfig {
   host_launch_proxy_env_enabled?: boolean;
   /** HostLaunchExcludedInjections 记录各桌面宿主被用户显式移除的自动注入项（按归一化宿主 key 分组，仅接受可移除项 ID）。 */
   host_launch_excluded_injections?: Record<string, string[]>;
+  /** LocalControlEnabled 控制是否开启仅供本机访问的 AI / CLI 控制面（nil 默认开启）。 */
+  local_control_enabled?: boolean;
   model_presets?: ModelPreset[];
 }
 
@@ -801,6 +803,14 @@ export interface EncryptedBackupInspectResult {
   warnings: string[];
 }
 
+/** ExternalControlActionEvent 描述外部 AI / CLI 通过本地控制面完成一次写操作后通知前端的轻量事件。 */
+export interface ExternalControlActionEvent {
+  action: string;
+  summary: string;
+  detail?: string;
+  timestamp: number;
+}
+
 /** GoogleCredentialsFileInfo 服务账号凭据文件的非敏感摘要，供配置界面自动填充（不含私钥）。 */
 export interface GoogleCredentialsFileInfo {
   path: string;
@@ -1010,6 +1020,38 @@ export type IdentitySource = "OFFICIAL_PROVIDER_MODEL" | "USER_CUSTOM" | "INFERR
 
 /** IdentityStatus 模型身份解析状态。 */
 export type IdentityStatus = "RESOLVED" | "UNRESOLVED";
+
+/** LocalControlInfo 返回供前端设置页展示的本地 AI 控制面状态与一键安装信息（不含访问令牌明文）。 */
+export interface LocalControlInfo {
+  enabled: boolean;
+  running: boolean;
+  port: number;
+  state_file_path: string;
+  cli_path: string;
+  cli_installed: boolean;
+  cli_in_path: boolean;
+  cli_command: string;
+  mcp_config_json: string;
+  skill_targets: LocalControlSkillTarget[];
+  prompt_templates: LocalControlPromptTemplate[];
+}
+
+/** LocalControlPromptTemplate 描述界面上供用户一键复制发给任意外部 AI 的快捷引导语。 */
+export interface LocalControlPromptTemplate {
+  id: string;
+  title: string;
+  prompt: string;
+}
+
+/** LocalControlSkillTarget 描述一个检测到的本机 AI 助手 Skill 安装目录。 */
+export interface LocalControlSkillTarget {
+  id: string;
+  name: string;
+  dir: string;
+  skill_file: string;
+  detected: boolean;
+  installed: boolean;
+}
 
 /** MemoryTrimStats 内存修剪与垃圾回收结果 */
 export interface MemoryTrimStats {
@@ -2656,6 +2698,10 @@ export const StudioService = {
   getHosts(): Promise<HostDetailedStatus[]> {
     return call("StudioService.GetHosts");
   },
+  /** GetLocalControlInfo 返回本地 AI 控制面状态、CLI/Skill 安装状态与快捷引导语（不含访问令牌明文）。 */
+  getLocalControlInfo(): Promise<LocalControlInfo> {
+    return call("StudioService.GetLocalControlInfo");
+  },
   /** GetLogPayload 获取请求与响应详细数据 */
   getLogPayload(logID: string): Promise<ActivityPayload | null> {
     return call("StudioService.GetLogPayload", logID);
@@ -2826,6 +2872,14 @@ export const StudioService = {
   inspectOutboundProxy(cfg: OutboundProxyConfig): Promise<OutboundProxyInspection> {
     return call("StudioService.InspectOutboundProxy", cfg);
   },
+  /** InstallLocalControlCLI 将 studioctl 包装脚本安装到用户本地可执行目录。 */
+  installLocalControlCLI(): Promise<LocalControlInfo> {
+    return call("StudioService.InstallLocalControlCLI");
+  },
+  /** InstallLocalControlSkills 将内嵌的 antigravity-studio Skill 安装到指定（或全部已检测到）本机 AI 工具目录。 */
+  installLocalControlSkills(targetIDs: string[]): Promise<LocalControlInfo> {
+    return call("StudioService.InstallLocalControlSkills", targetIDs);
+  },
   /** InstallUpdate 启动已下载并校验过的安装包。 */
   installUpdate(): Promise<void> {
     return call("StudioService.InstallUpdate");
@@ -2984,6 +3038,10 @@ export const StudioService = {
   revealInFileManager(targetPath: string): Promise<void> {
     return call("StudioService.RevealInFileManager", targetPath);
   },
+  /** RotateLocalControlToken 轮换本地控制面访问令牌并原子刷新 control.json（旧令牌立即失效）。 */
+  rotateLocalControlToken(): Promise<LocalControlInfo> {
+    return call("StudioService.RotateLocalControlToken");
+  },
   /** SaveAccount 新增或更新账号 */
   saveAccount(acc: AccountInfo): Promise<void> {
     return call("StudioService.SaveAccount", acc);
@@ -3061,6 +3119,10 @@ export const StudioService = {
   /** SetLightweightMode 切换轻量模式并持久化配置，同步通知桌面宿主销毁或恢复主窗口。 */
   setLightweightMode(enabled: boolean): Promise<void> {
     return call("StudioService.SetLightweightMode", enabled);
+  },
+  /** SetLocalControlEnabled 启用或关闭本机 AI / CLI 控制面并立即启停监听。 */
+  setLocalControlEnabled(enabled: boolean): Promise<LocalControlInfo> {
+    return call("StudioService.SetLocalControlEnabled", enabled);
   },
   /**
    * SetModelPricingOverride 为指定计价键保存或清除（override == nil）自定义计费覆盖规则，
@@ -3308,4 +3370,5 @@ export const events = {
   openUpdateDialog: event<boolean>("open_update_dialog"),
   hostCdpStatusChanged: event<HostCDPStatus[]>("host_cdp_status_changed"),
   upstreamHealthChanged: event<UpstreamHealthStatus>("upstream_health_changed"),
+  externalControlAction: event<ExternalControlActionEvent>("external_control_action"),
 } as const;
