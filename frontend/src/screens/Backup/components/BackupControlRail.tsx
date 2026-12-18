@@ -13,7 +13,6 @@ import {
   RefreshCw,
   Upload,
 } from 'lucide-react';
-import refreshCcw from 'react-useanimations/lib/refreshCcw';
 import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioSwitch } from '../../../components/ui/StudioSwitch';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
@@ -252,8 +251,6 @@ const ConnectedTargetSection: React.FC<{
           </StudioButton>
           <StudioButton
             size="sm"
-            animation={refreshCcw}
-            animationSize={15}
             icon={<RefreshCw size={14} />}
             loading={isSyncing}
             disabled={isChecking}

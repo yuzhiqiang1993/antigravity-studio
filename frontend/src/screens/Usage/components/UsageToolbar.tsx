@@ -2,7 +2,6 @@ import { readableModelName } from '../../../domain/model/modelDisplayName';
 import type { useUsageQuery } from '../hooks/useUsageQuery';
 import type { CustomDateRange } from '../../../types/ipc';
 import { useState, useEffect, useMemo } from 'react';
-import refresh from 'react-useanimations/lib/refresh';
 import { StudioIconButton } from '../../../components/ui/StudioIconButton';
 import { Calendar, ChevronDown, RefreshCw } from 'lucide-react';
 import { UsageMultiFilterMenu } from './UsageMultiFilterMenu';
@@ -276,19 +275,11 @@ function UsageRefreshButton({ isLoading, fetchStats }: UsageRefreshButtonProps) 
     <StudioIconButton
       variant="outlined"
       size={32}
-      animationSize={16}
-      animation={refresh}
-      playing={isLoading}
       disabled={isLoading}
       tooltip={s.usageRefreshAction}
       onClick={() => {
         if (!isLoading) void fetchStats(true);
       }}
-      strokeColor={
-        isLoading
-          ? 'var(--md-sys-color-primary)'
-          : 'var(--studio-icon-base)'
-      }
       icon={
         <RefreshCw
           size={14}

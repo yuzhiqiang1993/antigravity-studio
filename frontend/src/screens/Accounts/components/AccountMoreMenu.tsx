@@ -1,14 +1,14 @@
-import refresh from 'react-useanimations/lib/refresh';
 import moreVertical from 'react-useanimations/lib/moreVertical';
 import {
   Zap,
   Copy,
   FolderOpen, Trash2,
   Tags,
-  Link2
+  Link2,
+  RefreshCw,
 } from 'lucide-react';
 import {
-  RefreshIcon, MoreVertIcon
+  MoreVertIcon,
 } from '../../../components/icons/StudioIcons';
 import { StudioIconButton } from '../../../components/ui/StudioIconButton';
 import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuSectionLabel, StudioMenuDivider } from '../../../components/ui/StudioMenu';
@@ -50,9 +50,8 @@ export function renderMoreTrigger(
           })
           : t('accountsMoreActionsTooltip')
       }
-      animation={isWakeRunning ? refresh : moreVertical}
+      animation={isWakeRunning ? undefined : moreVertical}
       interaction={isWakeRunning ? undefined : 'hover-replay'}
-      playing={isWakeRunning}
       strokeColor={
         moreMenuOpen || isWakeRunning
           ? 'var(--md-sys-color-primary)'
@@ -60,7 +59,7 @@ export function renderMoreTrigger(
       }
       icon={
         isWakeRunning ? (
-          <RefreshIcon size={16} className="animate-spin" style={{ color: 'var(--md-sys-color-primary)' }} />
+          <RefreshCw size={15} className="animate-spin" style={{ color: 'var(--md-sys-color-primary)' }} />
         ) : (
           <MoreVertIcon
             size={18}

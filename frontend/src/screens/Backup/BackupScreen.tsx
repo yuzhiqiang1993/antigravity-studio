@@ -1,6 +1,5 @@
 import React from 'react';
 import { Eye, EyeOff, Lock, LockOpen, RefreshCw, Settings2 } from 'lucide-react';
-import refreshCcw from 'react-useanimations/lib/refreshCcw';
 import { StudioButton } from '../../components/ui/StudioButton';
 import { StudioInlineAlert } from '../../components/ui/StudioInlineAlert';
 import { StudioTooltip } from '../../components/ui/StudioTooltip';
@@ -159,8 +158,6 @@ const BackupTopBar: React.FC<{
 
         <StudioButton
           size="sm"
-          animation={configured ? refreshCcw : undefined}
-          animationSize={15}
           icon={configured ? <RefreshCw size={14} /> : <Settings2 size={14} />}
           loading={isChecking || isSyncing}
           onClick={onPrimary}

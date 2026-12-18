@@ -1,6 +1,5 @@
 import React, { useMemo } from 'react';
 import { Activity, RefreshCw, Code2, FileCode2, WifiOff } from 'lucide-react';
-import refresh from 'react-useanimations/lib/refresh';
 import activity from 'react-useanimations/lib/activity';
 import { ModernToolButton } from './ModernToolButton';
 import { StudioSelect, type StudioSelectOption } from '../../../components/ui/StudioMenu';
@@ -254,7 +253,6 @@ function OfficialCatalogActions(props: OfficialCatalogToolbarProps) {
       <StudioTooltip text={s.modelsRefreshOfficial} position="above">
         <ModernToolButton
           icon={<RefreshCw size={14} />}
-          animation={refresh}
           text={s.commonRefresh}
           onClick={onRefresh}
           enabled={!isFetching && !isUpdatingHost && !isTesting}

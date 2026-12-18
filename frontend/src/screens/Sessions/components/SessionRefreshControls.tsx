@@ -1,5 +1,4 @@
 import { surfaceControlBg, surfaceControlBorder } from './sessionHeaderStyles';
-import refresh from 'react-useanimations/lib/refresh';
 import clock from 'react-useanimations/lib/clock';
 import { StudioAnimatedIcon } from '../../../components/ui/StudioAnimatedIcon';
 import { ChevronDown, RefreshCw, Timer } from 'lucide-react';
@@ -36,40 +35,22 @@ export function SessionRefreshControls({
 
   return (
     <div className={`flex h-8 items-center rounded-lg border ${surfaceControlBg} ${surfaceControlBorder}`}>
-      <StudioAnimatedIcon
-        animation={refresh}
-        fallback={
+      <StudioTooltip text={t('sessionsRefresh')}>
+        <button
+          type="button"
+          disabled={isRefreshing}
+          aria-label={t('sessionsRefresh')}
+          onClick={() => {
+            if (!isRefreshing) onRefresh();
+          }}
+          className="flex h-8 w-8 items-center justify-center rounded-l-lg text-[var(--studio-text-secondary)] transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_5%,transparent)] disabled:opacity-50 cursor-pointer"
+        >
           <RefreshCw
-            size={13.5}
+            size={14}
             className={isRefreshing ? 'animate-spin text-[var(--studio-text-accent)]' : undefined}
           />
-        }
-        size={15}
-        disabled={isRefreshing}
-        playing={isRefreshing}
-        strokeColor={
-          isRefreshing
-            ? 'var(--studio-text-accent)'
-            : 'var(--studio-text-secondary)'
-        }
-        render={(events, animatedIcon) => (
-          <StudioTooltip text={t('sessionsRefresh')}>
-            <button
-              type="button"
-              disabled={isRefreshing}
-              aria-label={t('sessionsRefresh')}
-              {...events}
-              onClick={(e) => {
-                events.onClick?.(e);
-                if (!isRefreshing) onRefresh();
-              }}
-              className="flex h-8 w-8 items-center justify-center rounded-l-lg text-[var(--studio-text-secondary)] transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_5%,transparent)] disabled:opacity-50 cursor-pointer"
-            >
-              {animatedIcon}
-            </button>
-          </StudioTooltip>
-        )}
-      />
+        </button>
+      </StudioTooltip>
 
       <div className="h-4 w-px bg-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)]" />
 

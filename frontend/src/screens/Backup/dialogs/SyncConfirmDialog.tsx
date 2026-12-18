@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { RefreshCw } from 'lucide-react';
-import refreshCcw from 'react-useanimations/lib/refreshCcw';
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioInlineAlert } from '../../../components/ui/StudioInlineAlert';
@@ -52,8 +51,6 @@ export const SyncConfirmDialog: React.FC<SyncConfirmDialogProps> = ({
           </StudioButton>
           <StudioButton
             size="sm"
-            animation={refreshCcw}
-            animationSize={15}
             icon={<RefreshCw size={14} />}
             loading={isSyncing}
             disabled={confirmDisabled}
