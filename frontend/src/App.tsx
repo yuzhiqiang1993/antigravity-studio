@@ -44,12 +44,6 @@ export default function App() {
     setCurrentTab('settings');
   };
 
-  const openGeneralSettings = () => {
-    setSettingsInitialSection('general');
-    setSettingsSectionNonce((n) => n + 1);
-    setCurrentTab('settings');
-  };
-
   return (
     <div className="h-screen w-screen overflow-hidden text-[var(--md-sys-color-on-background)] select-none font-sans">
       <StudioAmbientBackground>
@@ -141,7 +135,6 @@ export default function App() {
         <WelcomeGuideHost
           manualOpen={welcomeGuideOpen}
           onCloseManual={() => setWelcomeGuideOpen(false)}
-          onOpenGeneralSettings={openGeneralSettings}
         />
       </StudioAmbientBackground>
     </div>
