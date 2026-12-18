@@ -2,12 +2,12 @@
 
 ## 1. 项目定位与事实来源
 
-Antigravity Studio Core 是一个单进程桌面网关，为 Antigravity IDE、桌面端、CLI 和 VS Code 插件提供多账号调度、BYOK 模型接入、宿主代理接管、会话管理及本地用量统计。
+Antigravity Studio Core 是一个单进程桌面网关，为 Antigravity IDE、桌面端、CLI 和 VS Code 插件提供多账号调度、BYOK 模型接入、宿主代理接管、会话管理、本地用量统计、加密备份同步及本机 AI 控制面（`studioctl` CLI / stdio MCP）。
 
 - **当前架构为 Go + MyGo + React 19**。禁止引入 Kotlin、Gradle 或 Compose Multiplatform 代码与依赖。读取旧数据和恢复宿主时必须保留已有的格式兼容。
-- 项目没有动态插件运行时；协议、调度策略和宿主适配器通过编译期注册与依赖注入扩展。
+- 项目没有动态插件运行时；协议、调度策略、宿主适配器与同步存储后端通过编译期注册与依赖注入扩展。
 - 依赖和工具链以 `go.mod`、根目录及 `frontend/package.json`、两份 `bun.lock` 为准；开发与构建以 `Taskfile.yml`、`mygo.config.ts` 和实际脚本为准。
-- 修改子系统前，从[架构导航](ARCHITECTURE.md)找到负责该行为的包、注册位置和现有测试，再读源码。依赖方向以 [Go 架构门禁](arch_boundary_test.go)和[前端分层与循环依赖门禁](frontend/scripts/check-arch-boundaries.mjs)为准。
+- 修改子系统前，先按下方目录职责定位负责该行为的包、注册入口与现有测试，再读源码。依赖方向以 [Go 架构门禁](arch_boundary_test.go)和[前端分层与循环依赖门禁](frontend/scripts/check-arch-boundaries.mjs)为准。
 - 本文件不维护 RPC / 事件 / 测试文件数量及未经实测的内存、吞吐指标，避免把阶段性统计当成长期约束。
 
 ## 2. 当前技术栈
@@ -27,14 +27,18 @@ Antigravity Studio Core 是一个单进程桌面网关，为 Antigravity IDE、�
 ## 3. 目录与职责
 
 ```text
-├── ARCHITECTURE.md         # 按改动任务定位实现入口、兼容约束与验证
 ├── main.go                 # 单实例锁、绑定生成与桌面启动入口
-├── desktop_app.go          # 依赖装配、窗口/托盘与退出生命周期
+├── desktop_app.go          # 依赖装配、窗口/托盘、本地控制面与退出生命周期
 ├── mygo.config.ts          # 桌面开发、前端产物、绑定输出与打包配置
 ├── Taskfile.yml            # 开发、构建、发布和检查入口
 ├── go.mod / go.sum         # Go 工具链与依赖
 ├── package.json / bun.lock # 根目录 MyGo CLI 依赖
-├── internal/               # 桌面外壳内部实现（tray 托盘控制、webview 页面恢复）
+├── cmd/
+│   └── studioctl/          # 本机 CLI 与 stdio MCP 命令行入口
+├── internal/
+│   ├── control/            # 本机令牌鉴权控制面、CLI 命令与 MCP 工具实现
+│   ├── tray/               # 系统托盘与悬浮窗控制
+│   └── webview/            # WebView 页面状态恢复
 ├── pkg/
 │   ├── auth/               # OAuth、令牌续签、凭据自愈与账号唤醒/筛查
 │   ├── auxiliary/          # 上游辅助推理（会话标题生成与提示词优化）
@@ -48,22 +52,24 @@ Antigravity Studio Core 是一个单进程桌面网关，为 Antigravity IDE、�
 │   ├── service/            # StudioService RPC 门面、事件广播与 internal/{desktopnotify,hostroute,hud,sessionstate,sysmetrics,updatemgr}
 │   ├── session/            # 宿主会话索引与 SQLite/CLI 历史解析
 │   ├── store/              # 路径、JSON 状态、SQLite 日志、用量及计价仓储
-│   └── update/             # 更新检查、下载、签名/摘要验证与安装
+│   ├── syncvault/          # 账号池与 BYOK 端到端加密备份、合并与多介质后端（Local / iCloud / WebDAV / S3 / GitHub）
+│   ├── update/             # 更新检查、下载、签名/摘要验证与安装
+│   └── usage/              # 跨端用量聚合、会话读取、对账与查询缓存
 ├── frontend/
 │   ├── src/
 │   │   ├── App.tsx         # 页面切换、全局事件与 UI 宿主
-│   │   ├── components/     # 按职责分层（ui/、layout/、update/、host/、shared/、activity/、icons/、lib/、motion/）
-│   │   ├── domain/         # 纯领域逻辑（activity/、host/、model/、quota/、session/、topology/、update/、usage/）
-│   │   ├── screens/        # 7 个业务页面，根层仅保留 *Screen.tsx，内部按 hooks/components/dialogs/lib/ 分层
+│   │   ├── components/     # 按职责分层（ui/、layout/、update/、host/、network/、onboarding/、shared/、activity/、icons/、lib/、motion/）
+│   │   ├── domain/         # 纯领域逻辑（activity/、host/、model/、network/、quota/、session/、topology/、update/、usage/）
+│   │   ├── screens/        # 8 个业务页面（Overview/Accounts/Models/Sessions/Usage/Activity/Backup/Settings），根层仅保留 *Screen.tsx，内部按 hooks/components/dialogs/lib/ 分层
 │   │   ├── stores/         # 领域状态与异步操作
 │   │   ├── ipc/            # StudioApi / StudioEvents 适配层
 │   │   ├── mygo.ts         # MyGo 自动生成绑定；契约与注释在 Go 侧维护
 │   │   ├── types/          # 前端领域类型
 │   │   ├── i18n/           # 中英文文案（locales/{zh-CN,en-US}/ 分域词典与 index.ts 聚合）
 │   │   └── theme/          # 主题令牌、调色板与应用逻辑
-│   ├── scripts/            # 纯逻辑验证、绑定与发布资源检查
+│   ├── scripts/            # 纯逻辑验证、绑定、HUD 拼装与发布资源检查
 │   └── package.json        # 前端命令与依赖
-├── scripts/                # 发布打包、产物检查、更新清单签名与依赖年龄检查
+├── scripts/                # 发布打包、格式/体量门禁、更新清单签名与依赖年龄检查
 └── test/                   # 专项验证与端到端辅助程序
 ```
 
@@ -73,7 +79,7 @@ Antigravity Studio Core 是一个单进程桌面网关，为 Antigravity IDE、�
 
 - `main.go` 创建共享 `AppDataPaths`；`desktop_app.go` 的 `newDesktopApp` 装配仓储、账号池、事件总线、代理与 `StudioService`。代理监听和服务后台任务由 `startBackgroundServices` 启动。
 - `StudioService` 构造负责装配，后台任务由 `service.StartStudioService` 显式启动；`EventBus` 只负责通知，不承载调度或持久化业务。
-- `desktopApp.Close` 先取消定期内存整理，关闭托盘、在途会话广播器和代理，再注销活动日志监听器，关闭并排空日志补全队列。队列消费者仍要调用 `StudioService`，因此在排空后才关闭服务，最后关闭活动日志仓储。新增后台任务必须接入所属组件的取消与清理流程。
+- `desktopApp.Close` 先停止主窗口恢复监视并取消定期内存整理，关闭托盘、在途会话广播器、本地控制面和代理，再注销活动日志监听器，关闭并排空日志补全队列。队列消费者仍要调用 `StudioService`，因此在排空后才关闭服务，最后关闭活动日志仓储。新增后台任务必须接入所属组件的取消与清理流程。
 - 关闭主窗口默认隐藏到托盘，不等于退出；保持窗口可见性与后台任务/GC 策略的既有协作，窗口可见时不主动执行全量内存修剪。
 
 ### 代理、协议与账号调度
@@ -96,6 +102,11 @@ Antigravity Studio Core 是一个单进程桌面网关，为 Antigravity IDE、�
 - 会话从各宿主物理目录、索引和数据库聚合，`service` 负责编排，`session` 负责格式解析；读取与回写共用解析规则，不假定全部会话由应用维护的一张主表管理。
 - **会话耗时与统计指标口径统一**：中枢（Overview）与活动日志（Activity）等各处的“平均耗时 / 会话耗时”统一以**成功完成的有效会话（`status_code >= 200 AND status_code < 400 AND duration_ms > 0`）**为统计基准。网络中断、限流（429）或报错退出的失败记录计入总请求数与异常数，但不得计入平均会话耗时，防止极短的失败时延拉低真实会话完成时长；秒级耗时指标统一保留 2 位小数展示（`%.2f s` / `.toFixed(2)`），确保多会话累计下的均值波动能够及时、敏锐、精准地呈现。
 
+### 本地控制面与加密同步
+
+- **本机 AI 控制面（`internal/control` + `cmd/studioctl`）**：仅通过 `StudioService`、`pkg/model` 与 `pkg/store` 提供能力，不得越层导入内部业务子包。控制面仅监听环回地址，拒绝浏览器 `Origin`，要求持有本机 `0600` 令牌文件访问，且严禁在任何响应、CLI 输出或 MCP 返回体中暴露账号 Access/Refresh Token 或 BYOK API Key。
+- **备份与加密同步（`pkg/syncvault`）**：独立负责同步载荷、三方合并、端到端加解密与多存储后端读写，不反向依赖其他业务包；由 `pkg/service` 编排本地状态读写、冲突合并与写前备份回滚。
+
 ## 5. 开发约束
 
 1. **极简实干（YAGNI）**：优先复用标准库、现有依赖和注册机制；最小修改解决根因，不为单次需求增加框架、泛化层或顺手重构。
@@ -103,7 +114,7 @@ Antigravity Studio Core 是一个单进程桌面网关，为 Antigravity IDE、�
 3. **有界流式处理**：生成流不得整流无界缓存。保持增量写出、必要的 flush、解析缓冲上限、取消与错误传播；异常 EOF 不伪装成正常完成。
 4. **原子状态提交**：JSON 状态复用 `WriteFileAtomically`；配置通过 `ConfigStore.Update` 修改草稿，回调中不做网络请求或广播。先持久化成功，再发布内存状态和事件，不让落盘失败表现为更新成功。
 5. **复用账号网络策略**：认证、额度与代理请求复用 `network.Registry` 的账号客户端策略和连接池，不另建绕过账号出站配置的客户端；外部请求传递 `context.Context`。
-6. **保留安全边界**：网关是本地模型端点而非通用系统 HTTP 代理，默认端口为 `8321`；保留环回监听、Host / Origin 校验与防自环机制。更新下载与安装保留签名和摘要验证，网络失败不得自动降级为不验签。
+6. **保留安全边界**：网关是本地模型端点而非通用系统 HTTP 代理，默认端口为 `8321`；保留环回监听、Host / Origin 校验与防自环机制。本机控制面同样保留环回监听、拒绝跨域 Origin、0600 令牌校验与凭据脱敏边界。更新下载与安装保留签名和摘要验证，网络失败不得自动降级为不验签。
 7. **IPC 同步维护**：修改 RPC / JSON 契约时同步检查 `pkg/service`、`frontend/src/mygo.ts`、`frontend/src/ipc` 和相关类型/调用方。`mygo.ts` 是生成文件，方法、类型和注释在 Go 侧维护，前端适配放在 `ipc`，不要手工补生成文件。`main.go` 的 `MYGO_GENERATE` 分支仅注册服务与事件，必须早于单实例锁、用户存储和后台任务初始化，因此生成无需退出运行中的应用。执行 `task bindings` 前检查已有改动，执行后审查差异；`check:bindings` 不能替代字段和类型核对。
 8. **前端沿用现有模式**：页面通过 `StudioApi` / `StudioEvents` 与后端通信，领域状态放入现有 store，优先细粒度 selector。订阅、定时器与动效必须清理；复用主题令牌、共用控件及中英文文案体系，避免在页面重复派生调度和额度规则。
 9. **路径与用户数据隔离**：路径统一由 `AppDataPaths` 解析，不硬编码开发机目录。应用配置与账号默认位于系统应用数据目录，活动日志库默认位于共享 `~/.gemini/antigravity`，不能假设所有数据都在 `RootDir`。调试与验证使用隔离目录，不改写真实账号、宿主配置或泄露 Token / API Key。
@@ -131,7 +142,9 @@ Antigravity Studio Core 是一个单进程桌面网关，为 Antigravity IDE、�
 | 前端类型检查、构建与发布资源检查 | `task frontend:build` |
 | 前端现有逻辑验证与绑定检查 | `task frontend:verify` |
 | 仅检查 RPC 方法绑定一致性 | `bun run --cwd frontend check:bindings` |
+| 拼装或校验 Composer HUD | `bun run --cwd frontend build:hud` / `bun run --cwd frontend check:hud` |
 | 生成并检查绑定（先确认工作树差异，无需退出应用） | `task bindings` |
+| 检查改动文件的 Go 格式与前端空白 | `node scripts/check-format.mjs` |
 | 针对性后端验证（例：调度包） | `go test ./pkg/pool -count=1 -timeout=180s` |
 | 生产源码体量（文件最多 600 行、函数含闭包最多 120 行；按物理行计） | `task check:lines`，无需 Task 时运行 `go test ./scripts -run '^TestProductionSourceLines$' -count=1 -v` |
 | 全量 Go 测试（含体量门禁，需先安装前端依赖） | `task test` |
