@@ -1,14 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import {
-  BookOpen,
-  Bot,
-  Check,
-  Copy,
-  ExternalLink,
-  Settings2,
-  Sparkles,
-  Star,
-} from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Check, Copy, ExternalLink, Sparkles, Star, X } from 'lucide-react';
 import { isMyGo } from 'mygo-runtime';
 import type { LocalControlInfo } from '../../types/ipc';
 import { StudioApi } from '../../ipc/bindings';
@@ -25,7 +16,13 @@ const DEFAULT_GUIDE_URL = 'https://yuzhiqiang1993.github.io/antigravity-studio/'
 
 export interface WelcomeGuideDialogProps {
   onDismiss: () => void;
-  onOpenSettings: () => void;
+}
+
+interface CapabilityItem {
+  id: string;
+  title: string;
+  desc: string;
+  ready: boolean;
 }
 
 function deriveGuideURL(repoURL: string): string {
@@ -37,7 +34,34 @@ function deriveGuideURL(repoURL: string): string {
   return DEFAULT_GUIDE_URL;
 }
 
-function useWelcomeGuideData() {
+function fallbackUniversalPrompt(isEnglish: boolean): string {
+  if (isEnglish) {
+    return 'I have Antigravity Studio installed locally. Run `studioctl --help` and `studioctl status --json` first to learn its commands and current state, then ask what I want to do (sign in, connect hosts, enable HUD, add BYOK models, or troubleshoot) and handle it for me. Ask before restarting any editor.';
+  }
+  return '我本机装了 Antigravity Studio。请先运行 `studioctl --help` 和 `studioctl status --json` 熟悉命令与当前状态，再问我想做什么（登录账号、接入客户端、开界面增强、加第三方模型或排查报错等），按我的需求直接帮我操作；涉及重启编辑器前先问我。';
+}
+
+function renderPromptText(text: string): React.ReactNode {
+  return text.split(/(`[^`]+`)/g).map((part, index) => {
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      return (
+        <code
+          key={index}
+          className="inline-block whitespace-nowrap rounded-md px-1.5 py-0.5 font-mono text-[12.5px] font-medium"
+          style={{
+            backgroundColor: 'var(--md-sys-color-primary-container)',
+            color: 'var(--md-sys-color-on-primary-container)',
+          }}
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return <React.Fragment key={index}>{part}</React.Fragment>;
+  });
+}
+
+function useWelcomeGuideState() {
   const { t, s, language } = useTranslation();
   const [controlInfo, setControlInfo] = useState<LocalControlInfo | null>(null);
   const [repoURL, setRepoURL] = useState(DEFAULT_REPO_URL);
@@ -50,7 +74,13 @@ function useWelcomeGuideData() {
         StudioApi.getLocalControlInfo(),
         StudioApi.getAppInfo(),
       ]);
-      setControlInfo(ctrl);
+      // 本地控制默认常开，若旧配置曾手动关闭过，在此自动恢复开启，免去用户手动勾选。
+      if (ctrl && !ctrl.enabled) {
+        const enabledCtrl = await StudioApi.setLocalControlEnabled(true);
+        setControlInfo(enabledCtrl);
+      } else {
+        setControlInfo(ctrl);
+      }
       if (appInfo?.repo_url) setRepoURL(appInfo.repo_url);
     } catch (err) {
       console.warn('[WelcomeGuide] load failed:', err);
@@ -61,7 +91,7 @@ function useWelcomeGuideData() {
     void load();
   }, [load, language]);
 
-  const handleOneClickSetup = useCallback(async () => {
+  const handleOneClickInstall = useCallback(async () => {
     if (!isMyGo() || installing) return;
     setInstalling(true);
     try {
@@ -70,244 +100,335 @@ function useWelcomeGuideData() {
       setControlInfo(next);
       notify.success(s.welcomeAiSetupSuccess);
     } catch (err) {
-      notify.error(t('welcomeAiSetupFailed', { error: readErrorMessage(err) || String(err) }));
+      notify.error(t('welcomeAiActionFailed', { error: readErrorMessage(err) || String(err) }));
     } finally {
       setInstalling(false);
     }
   }, [installing, s.welcomeAiSetupSuccess, t]);
+
+  const targets = controlInfo?.skill_targets ?? [];
+  const cliInstalled = Boolean(controlInfo?.cli_installed);
+  const skillInstalled = targets.some((item) => item.installed);
+  const capabilities: CapabilityItem[] = [
+    {
+      id: 'cli',
+      title: s.welcomeCapCliTitle,
+      desc: s.welcomeCapCliDesc,
+      ready: cliInstalled,
+    },
+    {
+      id: 'mcp',
+      title: s.welcomeCapMcpTitle,
+      desc: s.welcomeCapMcpDesc,
+      ready: cliInstalled,
+    },
+    {
+      id: 'skill',
+      title: s.welcomeCapSkillTitle,
+      desc: s.welcomeCapSkillDesc,
+      ready: skillInstalled,
+    },
+  ];
+  const isReady = cliInstalled && skillInstalled;
+  const universalTemplate =
+    controlInfo?.prompt_templates?.find((item) => item.id === 'universal') ??
+    controlInfo?.prompt_templates?.[0];
+  const universalPrompt = universalTemplate?.prompt || fallbackUniversalPrompt(language === 'en-US');
 
   return {
     controlInfo,
     repoURL,
     guideURL: deriveGuideURL(repoURL),
     installing,
-    handleOneClickSetup,
+    isReady,
+    capabilities,
+    universalPrompt,
+    handleOneClickInstall,
   };
 }
 
-export const WelcomeGuideDialog: React.FC<WelcomeGuideDialogProps> = ({
-  onDismiss,
-  onOpenSettings,
-}) => {
+export const WelcomeGuideDialog: React.FC<WelcomeGuideDialogProps> = ({ onDismiss }) => {
   const { s } = useTranslation();
-  const { controlInfo, repoURL, guideURL, installing, handleOneClickSetup } = useWelcomeGuideData();
+  const state = useWelcomeGuideState();
 
   return (
     <StudioDialogScaffold
+      bare
       title={s.welcomeGuideTitle}
-      subtitle={s.welcomeGuideSubtitle}
-      icon={<StudioBrandMark className="h-6 w-6" ariaLabel="Antigravity Studio" />}
-      maxWidth={580}
+      maxWidth={776}
       onDismiss={onDismiss}
-      actionsClassName="justify-between"
-      actions={
-        <>
-          <span className="text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
-            {s.welcomeFooterHint}
-          </span>
-          <StudioButton variant="primary" size="sm" onClick={onDismiss}>
-            {s.welcomeStartBtn}
-          </StudioButton>
-        </>
-      }
+      cardStyle={{ backgroundColor: 'var(--md-sys-color-surface)' }}
     >
-      <div className="flex flex-col gap-3.5 pt-1">
-        <WelcomeAISetupCard
-          info={controlInfo}
-          installing={installing}
-          onOneClickSetup={handleOneClickSetup}
-          onOpenSettings={() => {
-            onDismiss();
-            onOpenSettings();
-          }}
+      <WelcomeHeader onDismiss={onDismiss} />
+
+      <div className="grid grid-cols-1 gap-5 px-8 pt-2 pb-6 sm:grid-cols-[276px_1fr]">
+        <WelcomeInstallColumn
+          isReady={state.isReady}
+          installing={state.installing}
+          capabilities={state.capabilities}
+          mcpConfigJSON={state.controlInfo?.mcp_config_json ?? ''}
+          guideURL={state.guideURL}
+          onInstall={() => void state.handleOneClickInstall()}
         />
-        <WelcomeDocsCard guideURL={guideURL} />
-        <WelcomeStarBanner repoURL={repoURL} />
+        <WelcomePromptCard prompt={state.universalPrompt} />
       </div>
+
+      <WelcomeFooter repoURL={state.repoURL} onDismiss={onDismiss} />
     </StudioDialogScaffold>
   );
 };
 
-interface WelcomeAISetupCardProps {
-  info: LocalControlInfo | null;
+const WelcomeHeader: React.FC<{ onDismiss: () => void }> = ({ onDismiss }) => {
+  const { s } = useTranslation();
+
+  return (
+    <header className="flex items-start justify-between gap-4 px-8 pt-6 pb-4">
+      <div className="flex items-center gap-3.5">
+        <StudioBrandMark className="h-9 w-9 shrink-0" ariaLabel="Antigravity Studio" />
+        <div className="min-w-0">
+          <h2 className="text-[19px] font-bold tracking-[-0.02em] leading-snug text-[var(--md-sys-color-on-surface)]">
+            {s.welcomeGuideTitle}
+          </h2>
+          <p className="mt-0.5 text-[13px] leading-snug text-[var(--md-sys-color-on-surface-variant)]">
+            {s.welcomeGuideTag}
+          </p>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        onClick={onDismiss}
+        aria-label={s.commonClose}
+        className="-mr-1.5 -mt-0.5 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:bg-[var(--md-sys-color-surface-container)] hover:text-[var(--md-sys-color-on-surface)]"
+      >
+        <X size={17} />
+      </button>
+    </header>
+  );
+};
+
+interface WelcomeInstallColumnProps {
+  isReady: boolean;
   installing: boolean;
-  onOneClickSetup: () => Promise<void>;
-  onOpenSettings: () => void;
+  capabilities: CapabilityItem[];
+  mcpConfigJSON: string;
+  guideURL: string;
+  onInstall: () => void;
 }
 
-const WelcomeAISetupCard: React.FC<WelcomeAISetupCardProps> = ({
-  info,
+const WelcomeInstallColumn: React.FC<WelcomeInstallColumnProps> = ({
+  isReady,
   installing,
-  onOneClickSetup,
-  onOpenSettings,
+  capabilities,
+  mcpConfigJSON,
+  guideURL,
+  onInstall,
 }) => {
-  const { s, t } = useTranslation();
-  const targets = (info?.skill_targets ?? []).filter((item) => item.detected || item.installed);
-  const installedCount = targets.filter((item) => item.installed).length;
-  const totalCount = Math.max(targets.length, 1);
-  const isReady = Boolean(info?.cli_installed && installedCount > 0);
-  const templates = info?.prompt_templates ?? [];
+  const { s } = useTranslation();
 
   return (
-    <div
-      className="rounded-2xl border p-4"
-      style={{
-        borderColor: 'color-mix(in srgb, var(--md-sys-color-primary) 28%, var(--md-sys-color-outline-variant))',
-        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary) 5%, var(--md-sys-color-surface))',
-      }}
+    <section
+      className="flex flex-col justify-between gap-4 rounded-2xl p-5"
+      style={{ backgroundColor: 'var(--md-sys-color-surface-container-low)' }}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-start gap-2.5">
-          <span
-            className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl"
-            style={{
-              backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent)',
-              color: 'var(--md-sys-color-primary)',
-            }}
-          >
-            <Bot size={17} />
-          </span>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h3 className="text-[13px] font-semibold text-[var(--md-sys-color-on-surface)]">
-                {s.welcomeAiSectionTitle}
-              </h3>
-              <span
-                className="rounded-full px-2 py-0.5 text-[10px] font-semibold"
-                style={{
-                  backgroundColor: 'var(--md-sys-color-primary-container)',
-                  color: 'var(--md-sys-color-on-primary-container)',
-                }}
-              >
-                {s.welcomeAiSectionBadge}
-              </span>
+      <div>
+        <div className="flex items-center gap-2">
+          <StepBadge index={1} done={isReady} />
+          <h3 className="text-[15.5px] font-bold leading-snug text-[var(--md-sys-color-on-surface)]">
+            {s.welcomeStep1Title}
+          </h3>
+        </div>
+
+        <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
+          {s.welcomeStep1Desc}
+        </p>
+
+        <div className="mt-3.5 space-y-2.5">
+          {capabilities.map((cap) => (
+            <div key={cap.id} className="flex items-start gap-2">
+              {cap.ready ? (
+                <Check
+                  size={13.5}
+                  className="mt-0.5 shrink-0 text-[var(--studio-text-accent)]"
+                />
+              ) : (
+                <span
+                  aria-hidden="true"
+                  className="mx-1 mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--md-sys-color-outline)]/65"
+                />
+              )}
+              <div className="min-w-0 leading-snug">
+                <div className="text-[13px] font-medium text-[var(--md-sys-color-on-surface)]">
+                  {cap.title}
+                </div>
+                <div className="mt-0.5 text-[12px] text-[var(--md-sys-color-on-surface-variant)]">
+                  {cap.desc}
+                </div>
+              </div>
             </div>
-            <p className="mt-1 text-[11.5px] leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
-              {s.welcomeAiSectionDesc}
-            </p>
-          </div>
+          ))}
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--md-sys-color-outline-variant)]/45 pt-3.5 text-[12.5px]">
+          <button
+            type="button"
+            onClick={() => void StudioApi.openExternalURL(guideURL)}
+            className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-[var(--studio-text-accent)] transition-opacity hover:opacity-75"
+          >
+            <ExternalLink size={12.5} className="shrink-0" />
+            <span>{s.welcomeDocsOpen}</span>
+          </button>
+
+          {mcpConfigJSON && (
+            <button
+              type="button"
+              onClick={() => void copyTextToClipboard(mcpConfigJSON, s.welcomeAiMcpCopied)}
+              className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-[var(--studio-text-accent)] transition-opacity hover:opacity-75"
+            >
+              <Copy size={12.5} className="shrink-0" />
+              <span>{s.welcomeAiCopyMcp}</span>
+            </button>
+          )}
         </div>
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-2 pl-[42px]">
+      <div className="flex items-center">
         <StudioButton
-          size="xs"
-          variant={isReady ? 'outlined' : 'primary'}
+          className="w-full"
+          size="sm"
+          variant={isReady ? 'tonal' : 'primary'}
           loading={installing}
           disabled={!isMyGo()}
-          icon={isReady ? <Check size={13} /> : <Sparkles size={13} />}
-          onClick={() => void onOneClickSetup()}
+          icon={isReady ? <Check size={14} /> : <Sparkles size={14} />}
+          onClick={onInstall}
         >
-          {isReady
-            ? t('welcomeAiSetupReady', { installed: installedCount, total: totalCount })
-            : s.welcomeAiSetupBtn}
+          {isReady ? s.welcomeAiSetupReady : s.welcomeAiSetupBtn}
         </StudioButton>
-        {info?.mcp_config_json && (
-          <StudioButton
-            size="xs"
-            variant="outlined"
-            icon={<Copy size={12} />}
-            onClick={() => void copyTextToClipboard(info.mcp_config_json, s.localControlMcpCopied)}
-          >
-            {s.welcomeAiCopyMcp}
-          </StudioButton>
-        )}
-        <button
-          type="button"
-          onClick={onOpenSettings}
-          className="ml-auto inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-[var(--md-sys-color-on-surface-variant)] transition-colors hover:text-[var(--md-sys-color-primary)]"
-        >
-          <Settings2 size={12} />
-          {s.welcomeAiOpenSettings}
-        </button>
       </div>
-
-      {templates.length > 0 && (
-        <div className="mt-3 border-t border-[var(--md-sys-color-outline-variant)]/50 pt-3 pl-[42px]">
-          <p className="mb-2 text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
-            {s.welcomeAiPromptHint}
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {templates.map((tpl) => (
-              <StudioButton
-                key={tpl.id}
-                size="xs"
-                variant="neutral"
-                icon={<Copy size={11} />}
-                onClick={() =>
-                  void copyTextToClipboard(
-                    tpl.prompt,
-                    t('localControlPromptCopied', { title: tpl.title }),
-                  )
-                }
-              >
-                {tpl.title}
-              </StudioButton>
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
+    </section>
   );
 };
 
-const WelcomeDocsCard: React.FC<{ guideURL: string }> = ({ guideURL }) => {
+const WelcomePromptCard: React.FC<{ prompt: string }> = ({ prompt }) => {
   const { s } = useTranslation();
-  return (
-    <button
-      type="button"
-      onClick={() => void StudioApi.openExternalURL(guideURL)}
-      className="group flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl border border-[var(--md-sys-color-outline-variant)]/80 bg-[var(--md-sys-color-surface)] px-4 py-3 text-left transition-colors hover:border-[var(--md-sys-color-primary)]/45 hover:bg-[var(--md-sys-color-surface-container-low)]"
-    >
-      <div className="flex min-w-0 items-center gap-3">
-        <span
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl"
-          style={{
-            backgroundColor: 'var(--md-sys-color-surface-container)',
-            color: 'var(--md-sys-color-primary)',
-          }}
-        >
-          <BookOpen size={16} />
-        </span>
-        <div className="min-w-0">
-          <div className="text-[13px] font-semibold text-[var(--md-sys-color-on-surface)]">
-            {s.welcomeDocsTitle}
-          </div>
-          <div className="mt-0.5 text-[11px] leading-snug text-[var(--md-sys-color-on-surface-variant)]">
-            {s.welcomeDocsDesc}
-          </div>
-        </div>
-      </div>
-      <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-[var(--md-sys-color-primary)]">
-        {s.welcomeDocsOpen}
-        <ExternalLink size={12} />
-      </span>
-    </button>
-  );
-};
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
 
-const WelcomeStarBanner: React.FC<{ repoURL: string }> = ({ repoURL }) => {
-  const { s } = useTranslation();
+  useEffect(
+    () => () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    },
+    [],
+  );
+
+  const handleCopy = useCallback(async () => {
+    const ok = await copyTextToClipboard(prompt, s.welcomeAiPromptCopied);
+    if (ok) {
+      setCopied(true);
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      timerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        timerRef.current = null;
+      }, 1800);
+    }
+  }, [prompt, s.welcomeAiPromptCopied]);
+
   return (
-    <div
-      className="flex items-center justify-between gap-3 rounded-2xl border px-4 py-2.5"
+    <section
+      className="flex min-w-0 flex-col justify-between gap-5 rounded-2xl p-5"
       style={{
-        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
         backgroundColor: 'var(--md-sys-color-surface-container-low)',
       }}
     >
-      <p className="text-[11.5px] leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
-        {s.welcomeStarHint}
-      </p>
-      <StudioButton
-        size="xs"
-        variant="tonal"
-        className="shrink-0"
-        icon={<Star size={12} />}
-        onClick={() => void StudioApi.openExternalURL(repoURL)}
-      >
-        {s.welcomeStarBtn}
-      </StudioButton>
-    </div>
+      <div>
+        <div className="flex items-center gap-2">
+          <StepBadge index={2} done={false} />
+          <h3 className="text-[15.5px] font-bold leading-snug text-[var(--md-sys-color-on-surface)]">
+            {s.welcomeStep2Title}
+          </h3>
+        </div>
+
+        <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
+          {s.welcomeStep2Desc}
+        </p>
+
+        <div
+          className="mt-4 rounded-xl px-4 py-3.5 text-[13.5px] leading-[1.78] text-[var(--md-sys-color-on-surface)] select-text"
+          style={{
+            backgroundColor: 'var(--md-sys-color-surface)',
+            boxShadow: 'inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)',
+          }}
+        >
+          {renderPromptText(prompt)}
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-[12px] text-[var(--md-sys-color-on-surface-variant)]">
+          {s.welcomeSafeNote}
+        </span>
+        <StudioButton
+          size="sm"
+          variant="primary"
+          icon={copied ? <Check size={14} /> : <Copy size={14} />}
+          onClick={() => void handleCopy()}
+        >
+          {copied ? s.welcomePromptCopiedBtn : s.welcomePromptCopy}
+        </StudioButton>
+      </div>
+    </section>
+  );
+};
+
+const StepBadge: React.FC<{ index: number; done: boolean }> = ({ index, done }) => (
+  <span
+    className="flex h-5.5 w-5.5 shrink-0 items-center justify-center rounded-full text-[12px] font-bold tabular-nums"
+    style={{
+      backgroundColor: done
+        ? 'var(--md-sys-color-primary)'
+        : 'var(--md-sys-color-primary-container)',
+      color: done
+        ? 'var(--md-sys-color-on-primary)'
+        : 'var(--md-sys-color-on-primary-container)',
+    }}
+  >
+    {done ? <Check size={12} /> : index}
+  </span>
+);
+
+interface WelcomeFooterProps {
+  repoURL: string;
+  onDismiss: () => void;
+}
+
+const WelcomeFooter: React.FC<WelcomeFooterProps> = ({ repoURL, onDismiss }) => {
+  const { s } = useTranslation();
+
+  return (
+    <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-[var(--md-sys-color-outline-variant)]/50 px-8 py-4">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] text-[var(--md-sys-color-on-surface-variant)]">
+        <span className="inline-flex items-center gap-1.5 text-[var(--md-sys-color-on-surface)]">
+          <Star size={14} className="shrink-0 text-amber-500" fill="currentColor" />
+          <span>{s.welcomeStarDesc}</span>
+        </span>
+        <span aria-hidden="true" className="opacity-40">·</span>
+        <span className="text-[12.5px]">{s.welcomeFooterHint}</span>
+      </div>
+
+      <div className="flex shrink-0 items-center gap-2.5">
+        <StudioButton
+          variant="outlined"
+          size="sm"
+          icon={<Star size={13} className="text-amber-500" fill="currentColor" />}
+          onClick={() => void StudioApi.openExternalURL(repoURL)}
+        >
+          {s.welcomeStarBtn}
+        </StudioButton>
+
+        <StudioButton variant="neutral" size="sm" onClick={onDismiss}>
+          {s.welcomeStartBtn}
+        </StudioButton>
+      </div>
+    </footer>
   );
 };
