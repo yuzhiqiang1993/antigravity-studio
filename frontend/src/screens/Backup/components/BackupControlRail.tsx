@@ -19,7 +19,7 @@ import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { StudioApi } from '../../../ipc/bindings';
 import { useTranslation, type I18nKey } from '../../../i18n';
 import type { SyncPreviewResult, SyncScopeConfig, SyncTargetStatus } from '../../../types/ipc';
-import { formatSyncBytes, formatSyncTimestamp, type SyncBackendKind } from '../lib/syncPresets';
+import { localBackupCounts, formatSyncBytes, formatSyncTimestamp, type SyncBackendKind } from '../lib/syncPresets';
 
 interface BackupControlRailProps {
   status: SyncTargetStatus | null;
@@ -65,9 +65,7 @@ export const BackupControlRail: React.FC<BackupControlRailProps> = ({
 }) => {
   const { t } = useTranslation();
   const configured = Boolean(status?.configured);
-  const totalAccounts = preview ? preview.accounts.length : (status?.local_account_count ?? 0);
-  const providerCount = status?.local_provider_count ?? 0;
-  const routeCount = (status?.local_variant_count ?? 0) || (status?.local_binding_count ?? 0);
+  const { totalAccounts, providerCount, routeCount } = localBackupCounts(status, preview);
 
   return (
     <aside

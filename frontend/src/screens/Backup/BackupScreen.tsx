@@ -7,6 +7,7 @@ import { usePrivacyStore } from '../../stores/usePrivacyStore';
 import { useTranslation } from '../../i18n';
 import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
 import type { SyncTargetStatus } from '../../types/ipc';
+import { localBackupCounts } from './lib/syncPresets';
 import { useBackupWorkspace } from './hooks/useBackupWorkspace';
 import { BackupControlRail } from './components/BackupControlRail';
 import { BackupAccountsPanel } from './components/BackupAccountsPanel';
@@ -20,9 +21,7 @@ export const BackupScreen: React.FC = () => {
   const ws = useBackupWorkspace();
   const { status, scope, preview } = ws;
 
-  const totalAccounts = preview ? preview.accounts.length : (status?.local_account_count ?? 0);
-  const providerCount = status?.local_provider_count ?? 0;
-  const routeCount = (status?.local_variant_count ?? 0) || (status?.local_binding_count ?? 0);
+  const { totalAccounts, providerCount, routeCount } = localBackupCounts(status, preview);
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden select-none">
@@ -30,10 +29,7 @@ export const BackupScreen: React.FC = () => {
         status={status}
         isChecking={ws.isChecking}
         isSyncing={ws.isSyncing}
-        onPrimary={() => {
-          if (!status?.configured) ws.openConfigDialog();
-          else void ws.runPreview(true);
-        }}
+        onPrimary={() => void ws.runPreview(true)}
       />
 
       <div className="flex-1 min-h-0 flex overflow-hidden">
@@ -43,7 +39,7 @@ export const BackupScreen: React.FC = () => {
           preview={preview}
           isChecking={ws.isChecking}
           isSyncing={ws.isSyncing}
-          onSelectBackend={(backend) => ws.openConfigDialog(backend)}
+          onSelectBackend={ws.openConfigDialog}
           onToggleScope={(patch) => void ws.updateScope(patch)}
           onCheckDiff={() => void ws.runPreview(false)}
           onStartSync={() => void ws.runPreview(true)}
