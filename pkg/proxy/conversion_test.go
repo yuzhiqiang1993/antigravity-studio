@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/sse"
@@ -519,49 +520,57 @@ func TestNormalizeJSONSchemaForStrictUpstreams(t *testing.T) {
 			}
 		}
 	}`
-	var input map[string]any
-	if err := json.Unmarshal([]byte(rawSchema), &input); err != nil {
-		t.Fatalf("unmarshal input schema: %v", err)
+	req, err := codec.ParseInboundRequest([]byte(`{"messages":[],"tools":[{"type":"function","function":{"name":"read","parameters":`+rawSchema+`}}]}`), false)
+	if err != nil {
+		t.Fatal(err)
 	}
-	normalized := objectField(t, codec.NormalizeJSONSchema(input), "normalized root")
-	props := objectField(t, normalized["properties"], "properties")
+	body, err := codec.BuildOpenAIChatRequestBody(req, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := jsonwire.ParseObject(body).Array("tools")
+	if len(tools) != 1 {
+		t.Fatalf("tools = %s", tools)
+	}
+	normalized := jsonwire.ViewObject(tools[0]).Object("function").Object("parameters")
+	props := normalized.Object("properties")
 
-	bareArray := objectField(t, props["bareArray"], "bareArray")
-	if bareArray["type"] != "array" {
-		t.Fatalf("bareArray.type = %v, want array", bareArray["type"])
+	bareArray := props.Object("bareArray")
+	if bareArray.Text("type") != "array" {
+		t.Fatalf("bareArray.type = %v, want array", bareArray.Text("type"))
 	}
-	if items := objectField(t, bareArray["items"], "bareArray.items"); len(items) != 0 {
+	if items := bareArray.Object("items"); items == nil || len(items) != 0 {
 		t.Fatalf("bareArray.items = %+v, want empty object", items)
 	}
 
-	homogeneous := objectField(t, props["homogeneousPrefix"], "homogeneousPrefix")
+	homogeneous := props.Object("homogeneousPrefix")
 	if _, hasPrefix := homogeneous["prefixItems"]; hasPrefix {
 		t.Fatalf("prefixItems should be removed after normalization: %+v", homogeneous)
 	}
-	if itemType := objectField(t, homogeneous["items"], "homogeneous.items")["type"]; itemType != "string" {
+	if itemType := homogeneous.Object("items").Text("type"); itemType != "string" {
 		t.Fatalf("homogeneous.items.type = %v, want string", itemType)
 	}
 
-	heterogeneous := objectField(t, props["heterogeneousTuple"], "heterogeneousTuple")
-	if items := objectField(t, heterogeneous["items"], "heterogeneous.items"); len(items) != 0 {
+	heterogeneous := props.Object("heterogeneousTuple")
+	if items := heterogeneous.Object("items"); items == nil || len(items) != 0 {
 		t.Fatalf("heterogeneous tuple items should collapse to empty object, got %+v", items)
 	}
 
-	tagRef := objectField(t, props["tagRef"], "tagRef")
-	if tagRef["type"] != "string" || tagRef["minLength"] != float64(2) || tagRef["description"] != "override desc" {
+	tagRef := props.Object("tagRef")
+	if tagRef.Text("type") != "string" || string(tagRef["minLength"]) != "2" || tagRef.Text("description") != "override desc" {
 		t.Fatalf("tagRef inline resolution failed: %+v", tagRef)
 	}
 	if _, hasRef := tagRef["$ref"]; hasRef {
 		t.Fatalf("tagRef should not retain $ref: %+v", tagRef)
 	}
 
-	tree := objectField(t, props["tree"], "tree")
-	treeProps := objectField(t, tree["properties"], "tree.properties")
-	children := objectField(t, treeProps["children"], "tree.children")
-	if children["type"] != "array" {
-		t.Fatalf("tree.children.type = %v, want array", children["type"])
+	tree := props.Object("tree")
+	treeProps := tree.Object("properties")
+	children := treeProps.Object("children")
+	if children.Text("type") != "array" {
+		t.Fatalf("tree.children.type = %v, want array", children.Text("type"))
 	}
-	if childItems := objectField(t, children["items"], "tree.children.items"); len(childItems) != 0 {
+	if childItems := children.Object("items"); childItems == nil || len(childItems) != 0 {
 		t.Fatalf("self-referencing $ref cycle should resolve to empty object {}, got %+v", childItems)
 	}
 }

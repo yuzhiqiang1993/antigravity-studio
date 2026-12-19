@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -22,45 +23,45 @@ func ParseInboundRequest(body []byte, streamHint bool) (*NeutralRequest, error) 
 
 // ParseInboundRequestWithDiagnostics 解析请求并记录有损转换诊断。
 func ParseInboundRequestWithDiagnostics(body []byte, streamHint bool, diag *model.DiagnosticCollector, downstream ...DownstreamProtocol) (*NeutralRequest, error) {
-	var root map[string]any
-	if err := json.Unmarshal(body, &root); err != nil {
-		return nil, fmt.Errorf("请求体不是合法 JSON 对象: %w", err)
+	root, err := unmarshalJSONObject(body, "请求体不是合法 JSON 对象")
+	if err != nil {
+		return nil, err
 	}
 	if root == nil {
 		return nil, fmt.Errorf("请求体为空对象")
 	}
 
 	payload := root
-	if req, ok := root["request"].(map[string]any); ok {
+	if req, ok := root.LookupObject("request"); ok {
 		payload = req
 	}
 
 	if len(downstream) > 0 {
 		switch downstream[0] {
 		case DownstreamAnthropic:
-			if payload["messages"] == nil && root["messages"] == nil {
+			if !payload.Present("messages") && !root.Present("messages") {
 				return nil, fmt.Errorf("Anthropic 请求缺少 messages")
 			}
 			return parseAnthropicNeutral(root, payload, streamHint, diag)
 		case DownstreamOpenAIChat:
-			if payload["messages"] == nil && root["messages"] == nil {
+			if !payload.Present("messages") && !root.Present("messages") {
 				return nil, fmt.Errorf("Chat 请求缺少 messages")
 			}
 			return parseOpenAIChatNeutral(root, payload, streamHint, diag)
 		case DownstreamOpenAIResponses:
-			if payload["input"] == nil && root["input"] == nil {
+			if !payload.Present("input") && !root.Present("input") {
 				return nil, fmt.Errorf("Responses 请求缺少 input")
 			}
 			return parseResponsesNeutral(root, payload, streamHint, diag)
 		case DownstreamGemini:
-			if payload["contents"] != nil || root["contents"] != nil {
+			if payload.Present("contents") || root.Present("contents") {
 				return parseGeminiNeutral(root, payload, streamHint, diag)
 			}
 			// 兼容既有 /v1internal 入口承载 Chat/Responses 请求体的调用方。
-			if payload["messages"] != nil || root["messages"] != nil {
+			if payload.Present("messages") || root.Present("messages") {
 				return parseOpenAIChatNeutral(root, payload, streamHint, diag)
 			}
-			if payload["input"] != nil || root["input"] != nil {
+			if payload.Present("input") || root.Present("input") {
 				return parseResponsesNeutral(root, payload, streamHint, diag)
 			}
 			return nil, fmt.Errorf("Gemini 请求缺少 contents")
@@ -68,25 +69,21 @@ func ParseInboundRequestWithDiagnostics(body []byte, streamHint bool, diag *mode
 	}
 
 	switch {
-	case payload["contents"] != nil || root["contents"] != nil:
+	case payload.Present("contents") || root.Present("contents"):
 		return parseGeminiNeutral(root, payload, streamHint, diag)
-	case payload["messages"] != nil || root["messages"] != nil:
+	case payload.Present("messages") || root.Present("messages"):
 		if isAnthropicMessages(payload, root) {
 			return parseAnthropicNeutral(root, payload, streamHint, diag)
 		}
 		return parseOpenAIChatNeutral(root, payload, streamHint, diag)
-	case payload["input"] != nil || root["input"] != nil:
+	case payload.Present("input") || root.Present("input"):
 		return parseResponsesNeutral(root, payload, streamHint, diag)
 	default:
 		return nil, fmt.Errorf("无法识别的入站请求格式：既无 contents 也无 messages")
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Gemini / Antigravity 原生体
-// ---------------------------------------------------------------------------
-
-func newBaseNeutralRequest(root, payload map[string]any, streamHint bool, modelKeys, streamKeys []string) *NeutralRequest {
+func newBaseNeutralRequest(root, payload jsonwire.Object, streamHint bool, modelKeys, streamKeys []string) *NeutralRequest {
 	modelID := firstStringValue(modelKeys, root, payload)
 	return &NeutralRequest{
 		OriginalModelID: strings.TrimPrefix(modelID, "models/"),
@@ -192,170 +189,98 @@ func parseDataURL(raw string) (mimeType, data string, ok bool) {
 	return mimeType, payload, true
 }
 
-func mapValue(m map[string]any, keys ...string) (map[string]any, bool) {
-	for _, key := range keys {
-		if v, ok := m[key].(map[string]any); ok {
-			return v, true
-		}
-	}
-	return nil, false
-}
-
-func arrayValue(m map[string]any, keys ...string) []any {
-	for _, key := range keys {
-		if v, ok := m[key].([]any); ok {
-			return v
-		}
-	}
-	return nil
-}
-
-func stringValue(m map[string]any, key string) string {
-	if m == nil {
-		return ""
-	}
-	if v, ok := m[key].(string); ok {
-		return v
-	}
-	return ""
-}
-
-// firstElementValue 按「key 优先、容器次之」的顺序取第一个命中的值。
-func firstElementValue(keys []string, containers ...map[string]any) (any, bool) {
+// firstElementValue 先按键再按容器匹配。首个非 null 值即使类型错误也遮蔽后面的别名。
+func firstElementValue(keys []string, containers ...jsonwire.Object) (json.RawMessage, bool) {
 	for _, key := range keys {
 		for _, src := range containers {
-			if src == nil {
-				continue
-			}
-			if v, ok := src[key]; ok && v != nil {
-				return v, true
+			if src.Present(key) {
+				return src[key], true
 			}
 		}
 	}
 	return nil, false
 }
 
-func firstStringValue(keys []string, containers ...map[string]any) string {
-	if v, ok := firstElementValue(keys, containers...); ok {
-		if s, ok := v.(string); ok {
-			return strings.TrimSpace(s)
-		}
-	}
-	return ""
+func firstStringValue(keys []string, containers ...jsonwire.Object) string {
+	raw, _ := firstElementValue(keys, containers...)
+	text, _ := jsonwire.String(raw)
+	return strings.TrimSpace(text)
 }
 
-func firstBoolValue(keys []string, containers ...map[string]any) bool {
-	if v := firstBoolPtrValue(keys, containers...); v != nil {
-		return *v
-	}
-	return false
+func firstBoolValue(keys []string, containers ...jsonwire.Object) bool {
+	v := firstBoolPtrValue(keys, containers...)
+	return v != nil && *v
 }
 
-func firstBoolPtrValue(keys []string, containers ...map[string]any) *bool {
-	if v, ok := firstElementValue(keys, containers...); ok {
-		if b, ok := v.(bool); ok {
-			return &b
+func firstBoolPtrValue(keys []string, containers ...jsonwire.Object) *bool {
+	raw, _ := firstElementValue(keys, containers...)
+	switch string(raw) {
+	case "true":
+		return new(true)
+	case "false":
+		return new(false)
+	}
+	return nil
+}
+
+func firstFloatValue(keys []string, containers ...jsonwire.Object) *float64 {
+	raw, _ := firstElementValue(keys, containers...)
+	if n, ok := jsonwire.Number(raw); ok {
+		if v, err := n.Float64(); err == nil {
+			return &v
 		}
 	}
 	return nil
 }
 
-func firstFloatValue(keys []string, containers ...map[string]any) *float64 {
-	if v, ok := firstElementValue(keys, containers...); ok {
-		switch n := v.(type) {
-		case float64:
-			return &n
-		case int:
-			f := float64(n)
-			return &f
-		}
+func firstIntValue(keys []string, containers ...jsonwire.Object) *int {
+	if value := firstFloatValue(keys, containers...); value != nil {
+		return new(int(*value))
 	}
 	return nil
 }
 
-func firstIntValue(keys []string, containers ...map[string]any) *int {
-	if v, ok := firstElementValue(keys, containers...); ok {
-		switch n := v.(type) {
-		case float64:
-			i := int(n)
-			return &i
-		case int:
-			return &n
-		}
-	}
-	return nil
+func firstArrayValue(keys []string, containers ...jsonwire.Object) []json.RawMessage {
+	raw, _ := firstElementValue(keys, containers...)
+	return jsonwire.Array(raw)
 }
 
-func firstArrayValue(keys []string, containers ...map[string]any) []any {
-	if v, ok := firstElementValue(keys, containers...); ok {
-		if arr, ok := v.([]any); ok {
-			return arr
-		}
-	}
-	return nil
+func firstMapValue(keys []string, containers ...jsonwire.Object) jsonwire.Object {
+	raw, _ := firstElementValue(keys, containers...)
+	return jsonwire.ViewObject(raw)
 }
 
-func firstMapValue(keys []string, containers ...map[string]any) map[string]any {
-	if v, ok := firstElementValue(keys, containers...); ok {
-		if m, ok := v.(map[string]any); ok {
-			return m
-		}
-	}
-	return nil
-}
-
-// jsonTextValue 把任意 JSON 值序列化为文本（对象/数组输出紧凑 JSON）。
-func jsonTextValue(m map[string]any, keys ...string) string {
-	if m == nil {
+// jsonTextValue 按原样读取字符串，其余工具调用参数按标准 JSON 紧凑编码。
+func jsonTextValue(m jsonwire.Object, keys ...string) string {
+	raw, ok := firstElementValue(keys, m)
+	if !ok {
 		return ""
 	}
-	for _, key := range keys {
-		v, ok := m[key]
-		if !ok || v == nil {
-			continue
-		}
-		switch t := v.(type) {
-		case string:
-			return t
-		default:
-			if raw, err := json.Marshal(t); err == nil {
-				return string(raw)
-			}
-		}
+	if text, ok := jsonwire.String(raw); ok {
+		return text
 	}
-	return ""
+	return jsonwire.CompactValue(raw)
 }
 
-// readOutputModalities 读取宿主声明的输出模态。
-func readOutputModalities(payload, root map[string]any) []string {
-	generation := firstMapValue([]string{"generationConfig", "generation_config"}, payload, root)
+func readOutputModalities(generation, payload, root jsonwire.Object) []string {
 	for _, key := range []string{"responseModalities", "response_modalities", "outputModalities", "output_modalities"} {
-		for _, src := range []map[string]any{generation, payload, root} {
-			if src == nil {
-				continue
+		for _, src := range []jsonwire.Object{generation, payload, root} {
+			var out []string
+			if list, ok := src.String(key); ok {
+				for part := range strings.SplitSeq(list, ",") {
+					if part = strings.ToLower(strings.TrimSpace(part)); part != "" {
+						out = append(out, part)
+					}
+				}
+			} else {
+				for _, item := range src.Array(key) {
+					if text, ok := jsonwire.String(item); ok {
+						out = append(out, strings.ToLower(strings.TrimSpace(text)))
+					}
+				}
 			}
-			switch v := src[key].(type) {
-			case []any:
-				out := make([]string, 0, len(v))
-				for _, item := range v {
-					if s, ok := item.(string); ok {
-						out = append(out, strings.ToLower(strings.TrimSpace(s)))
-					}
-				}
-				if len(out) > 0 {
-					return out
-				}
-			case string:
-				parts := strings.Split(v, ",")
-				out := make([]string, 0, len(parts))
-				for _, p := range parts {
-					if p = strings.ToLower(strings.TrimSpace(p)); p != "" {
-						out = append(out, p)
-					}
-				}
-				if len(out) > 0 {
-					return out
-				}
+			if len(out) > 0 {
+				return out
 			}
 		}
 	}

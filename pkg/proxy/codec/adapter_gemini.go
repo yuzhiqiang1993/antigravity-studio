@@ -3,6 +3,8 @@ package codec
 import (
 	"encoding/json"
 	"fmt"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // Gemini GenerateContent 请求体构造。
@@ -54,7 +56,11 @@ func BuildGeminiRequestBody(req *NeutralRequest, exec *ResolvedExecution) ([]byt
 	if err != nil {
 		return nil, err
 	}
-	if tools := buildGeminiTools(selected); len(tools) > 0 {
+	tools, err := buildGeminiTools(selected)
+	if err != nil {
+		return nil, err
+	}
+	if len(tools) > 0 {
 		body["tools"] = tools
 		if choice != nil {
 			body["toolConfig"] = map[string]any{"functionCallingConfig": geminiToolChoice(choice)}
@@ -195,13 +201,16 @@ func geminiToolChoice(choice *NeutralToolChoice) map[string]any {
 	return config
 }
 
-func buildGeminiTools(tools []NeutralToolDefinition) []any {
+func buildGeminiTools(tools []NeutralToolDefinition) ([]any, error) {
 	declarations := make([]any, 0, len(tools))
 	for _, tool := range tools {
 		if tool.Kind != "" && tool.Kind != NeutralToolFunction {
 			continue
 		}
-		schema := normalizeToolParameters(tool.Name, tool.Parameters, "", nil)
+		schema, err := normalizeToolDefinitionParameters(tool, model.ProtocolGeminiGenerateContent, nil)
+		if err != nil {
+			return nil, err
+		}
 		declarations = append(declarations, map[string]any{
 			"name":        tool.Name,
 			"description": tool.Description,
@@ -209,7 +218,7 @@ func buildGeminiTools(tools []NeutralToolDefinition) []any {
 		})
 	}
 	if len(declarations) == 0 {
-		return nil
+		return nil, nil
 	}
-	return []any{map[string]any{"functionDeclarations": declarations}}
+	return []any{map[string]any{"functionDeclarations": declarations}}, nil
 }

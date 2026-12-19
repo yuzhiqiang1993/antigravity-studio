@@ -19,7 +19,7 @@ func TestAnthropicMessageHistoryAcrossUpstreams(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse Anthropic history: %v", err)
 	}
-	if req.SystemPrompt != "use tools carefully" || len(req.Messages) != 2 || len(req.Tools) != 1 || req.Tools[0].Parameters["type"] != "object" {
+	if req.SystemPrompt != "use tools carefully" || len(req.Messages) != 2 || len(req.Tools) != 1 || req.Tools[0].Parameters.Text("type") != "object" {
 		t.Fatalf("Anthropic system/messages/input_schema = %+v", req)
 	}
 	thinking, text, call := req.Messages[0].Contents[0], req.Messages[0].Contents[1], req.Messages[0].Contents[2]

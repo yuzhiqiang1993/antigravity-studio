@@ -3,69 +3,47 @@ package codec
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"mime"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/ianaindex"
 	"golang.org/x/text/encoding/unicode/utf32"
 )
 
-func parseGeminiNeutral(root, payload map[string]any, streamHint bool, diag *model.DiagnosticCollector) (*NeutralRequest, error) {
+func parseGeminiNeutral(root, payload jsonwire.Object, streamHint bool, diag *model.DiagnosticCollector) (*NeutralRequest, error) {
 	req := newBaseNeutralRequest(
 		root, payload, streamHint,
 		[]string{"model", "requestedModel", "requested_model", "planModel", "plan_model", "modelId", "model_id"},
 		[]string{"stream", "streaming"},
 	)
-	req.OutputModalities = readOutputModalities(payload, root)
-
 	req.SystemPrompt = readGeminiSystemPrompt(payload, root)
 
 	pending := newPendingToolCalls()
-	for msgIdx, item := range firstArrayValue([]string{"contents"}, payload, root) {
-		message, ok := item.(map[string]any)
-		if !ok {
+	messages := firstArrayValue([]string{"contents"}, payload, root)
+	message, part := make(jsonwire.Object), make(jsonwire.Object)
+	for msgIdx, item := range messages {
+		if !message.ReadView(item) {
 			continue
 		}
-		role := neutralRoleOf(stringValue(message, "role"))
-		contents := make([]NeutralContent, 0, 4)
-		toolResults := make([]NeutralContent, 0, 2)
-
-		for partIdx, partItem := range arrayValue(message, "parts") {
-			part, ok := partItem.(map[string]any)
-			if !ok {
+		if req.Messages == nil {
+			req.Messages = make([]NeutralMessage, 0, len(messages)-msgIdx)
+		}
+		role := neutralRoleOf(message.Text("role"))
+		parts := message.Array("parts")
+		contents := make([]NeutralContent, 0, min(len(parts), 4))
+		var toolResults []NeutralContent
+		for partIdx, partItem := range parts {
+			if !part.ReadView(partItem) {
 				return nil, fmt.Errorf("Gemini 消息 %d 的 part %d 不是对象", msgIdx, partIdx)
 			}
-			hasPayload := false
-			for key, value := range part {
-				switch key {
-				case "functionCall", "function_call", "functionResponse", "function_response", "inlineData", "inline_data":
-					if _, ok := value.(map[string]any); !ok {
-						return nil, fmt.Errorf("Gemini part %d.%d 的 %s 不是对象", msgIdx, partIdx, key)
-					}
-					hasPayload = true
-				case "text":
-					if _, ok := value.(string); !ok {
-						return nil, fmt.Errorf("Gemini part %d.%d 的 text 不是字符串", msgIdx, partIdx)
-					}
-					hasPayload = true
-				case "thought":
-					if _, ok := value.(bool); !ok {
-						return nil, fmt.Errorf("Gemini part %d.%d 的 thought 不是布尔值", msgIdx, partIdx)
-					}
-				case "thoughtSignature", "thought_signature":
-					// 签名是 Gemini 专属的完整性标记，本身不是可转换内容；
-					// 跨协议时由 readGeminiPart 丢弃，不能据此拒绝整个请求。
-					hasPayload = true
-				default:
-					return nil, fmt.Errorf("Gemini part %d.%d 的 %s 无法跨协议转换", msgIdx, partIdx, key)
-				}
-			}
-			if !hasPayload {
-				return nil, fmt.Errorf("Gemini 消息 %d 的 part %d 缺少可转换的内容", msgIdx, partIdx)
+			if err := checkGeminiPart(part, msgIdx, partIdx); err != nil {
+				return nil, err
 			}
 			if err := readGeminiPart(req, part, msgIdx, partIdx, pending, &contents, &toolResults, diag); err != nil {
 				return nil, err
@@ -93,6 +71,7 @@ func parseGeminiNeutral(root, payload map[string]any, streamHint bool, diag *mod
 	req.ToolChoice = readGeminiToolChoice(payload, root)
 
 	generation := firstMapValue([]string{"generationConfig", "generation_config"}, payload, root)
+	req.OutputModalities = readOutputModalities(generation, payload, root)
 	req.Temperature = firstFloatValue([]string{"temperature"}, generation, payload, root)
 	req.MaxTokens = firstIntValue([]string{"maxOutputTokens", "max_output_tokens", "max_tokens"}, generation, payload, root)
 	req.TopP = firstFloatValue([]string{"topP", "top_p"}, generation, payload, root)
@@ -102,18 +81,50 @@ func parseGeminiNeutral(root, payload map[string]any, streamHint bool, diag *mod
 	return req, nil
 }
 
+func checkGeminiPart(part jsonwire.Object, msgIdx, partIdx int) error {
+	hasPayload := false
+	for key, value := range part {
+		switch key {
+		case "functionCall", "function_call", "functionResponse", "function_response", "inlineData", "inline_data":
+			if value[0] != '{' {
+				return fmt.Errorf("Gemini part %d.%d 的 %s 不是对象", msgIdx, partIdx, key)
+			}
+			hasPayload = true
+		case "text":
+			if value[0] != '"' {
+				return fmt.Errorf("Gemini part %d.%d 的 text 不是字符串", msgIdx, partIdx)
+			}
+			hasPayload = true
+		case "thought":
+			if _, ok := part.Bool(key); !ok {
+				return fmt.Errorf("Gemini part %d.%d 的 thought 不是布尔值", msgIdx, partIdx)
+			}
+		case "thoughtSignature", "thought_signature":
+			// 签名是 Gemini 专属的完整性标记，本身不是可转换内容；
+			// 跨协议时由 readGeminiPart 丢弃，不能据此拒绝整个请求。
+			hasPayload = true
+		default:
+			return fmt.Errorf("Gemini part %d.%d 的 %s 无法跨协议转换", msgIdx, partIdx, key)
+		}
+	}
+	if !hasPayload {
+		return fmt.Errorf("Gemini 消息 %d 的 part %d 缺少可转换的内容", msgIdx, partIdx)
+	}
+	return nil
+}
+
 // readGeminiPart 解析单个 Gemini part。
 func readGeminiPart(
 	req *NeutralRequest,
-	part map[string]any,
+	part jsonwire.Object,
 	msgIdx, partIdx int,
 	pending *pendingToolCalls,
 	blocks *[]NeutralContent,
 	results *[]NeutralContent,
 	diag *model.DiagnosticCollector,
 ) error {
-	if fc, ok := mapValue(part, "functionCall", "function_call"); ok {
-		name := stringValue(fc, "name")
+	if fc, ok := part.LookupObject("functionCall", "function_call"); ok {
+		name := fc.Text("name")
 		id := firstStringValue([]string{"id", "call_id", "callId"}, fc, part)
 		syntheticID := id == ""
 		if syntheticID {
@@ -135,8 +146,8 @@ func readGeminiPart(
 		return nil
 	}
 
-	if fr, ok := mapValue(part, "functionResponse", "function_response"); ok {
-		name := stringValue(fr, "name")
+	if fr, ok := part.LookupObject("functionResponse", "function_response"); ok {
+		name := fr.Text("name")
 		explicit := firstStringValue([]string{"id", "toolCallId", "tool_call_id", "call_id", "callId"}, fr, part)
 		if explicit == "" {
 			req.HasStrippedToolIDs = true
@@ -152,14 +163,14 @@ func readGeminiPart(
 			ToolName:   name,
 			Text:       content,
 		})
-		for subIdx, subPartRaw := range arrayValue(fr, "parts") {
-			subPart, ok := subPartRaw.(map[string]any)
+		for subIdx, subPartRaw := range fr.Array("parts") {
+			subPart, ok := jsonwire.AsObject(subPartRaw)
 			if !ok {
 				continue
 			}
-			if subText, ok := subPart["text"].(string); ok && subText != "" {
+			if subText, ok := subPart.String("text"); ok && subText != "" {
 				*blocks = append(*blocks, NeutralContent{Kind: NeutralContentText, Text: subText})
-			} else if inline, ok := mapValue(subPart, "inlineData", "inline_data"); ok {
+			} else if inline, ok := subPart.LookupObject("inlineData", "inline_data"); ok {
 				decoded, err := parseGeminiInlineData(inline, diag, fmt.Sprintf("contents[%d].parts[%d].functionResponse.parts[%d]", msgIdx, partIdx, subIdx))
 				if err != nil {
 					return err
@@ -170,7 +181,7 @@ func readGeminiPart(
 		return nil
 	}
 
-	if inline, ok := mapValue(part, "inlineData", "inline_data"); ok {
+	if inline, ok := part.LookupObject("inlineData", "inline_data"); ok {
 		decoded, err := parseGeminiInlineData(inline, diag, fmt.Sprintf("contents[%d].parts[%d]", msgIdx, partIdx))
 		if err != nil {
 			return err
@@ -179,9 +190,9 @@ func readGeminiPart(
 		return nil
 	}
 
-	text, hasText := part["text"].(string)
-	thought, _ := part["thought"].(bool)
-	signature := firstStringValue([]string{"thoughtSignature", "thought_signature"}, part, nil)
+	text, hasText := part.String("text")
+	thought, _ := part.Bool("thought")
+	signature := part.SelectedString("thoughtSignature", "thought_signature")
 	if !hasText && !thought {
 		// 只有签名、没有正文或 thought 标记的 part 不携带可转换内容。
 		return nil
@@ -210,10 +221,10 @@ func appendGeminiText(blocks *[]NeutralContent, text string, thought bool, signa
 
 const maxGeminiTextInlineBytes = 2 << 20
 
-func parseGeminiInlineData(inline map[string]any, diag *model.DiagnosticCollector, path string) (NeutralContent, error) {
-	rawMime := firstStringValue([]string{"mimeType", "mime_type"}, inline, nil)
+func parseGeminiInlineData(inline jsonwire.Object, diag *model.DiagnosticCollector, path string) (NeutralContent, error) {
+	rawMime := inline.SelectedString("mimeType", "mime_type")
 	base := normalizeBaseMime(rawMime)
-	data := stringValue(inline, "data")
+	data := inline.Text("data")
 	if !isTextInlineMime(base) {
 		if base == "" {
 			base = model.ContentTypeBinary
@@ -237,7 +248,7 @@ func parseGeminiInlineData(inline map[string]any, diag *model.DiagnosticCollecto
 		})
 	}
 	label := base
-	if name := firstStringValue([]string{"displayName", "display_name"}, inline, nil); name != "" {
+	if name := inline.SelectedString("displayName", "display_name"); name != "" {
 		label = fmt.Sprintf("%s (%s)", name, base)
 	}
 	return NeutralContent{Kind: NeutralContentText, Text: fmt.Sprintf("[%s]\n%s", label, text)}, nil
@@ -362,67 +373,67 @@ func decodeTextAttachmentBytes(raw []byte, charset string) (string, string) {
 	return string(text), ""
 }
 
-func readGeminiSystemPrompt(payload, root map[string]any) string {
+func readGeminiSystemPrompt(payload, root jsonwire.Object) string {
 	instruction, ok := firstElementValue([]string{"systemInstruction", "system_instruction", "instructions"}, payload, root)
 	if !ok {
 		return ""
 	}
-	if text, ok := instruction.(string); ok {
+	if text, ok := jsonwire.String(instruction); ok {
 		return text
 	}
-	obj, ok := instruction.(map[string]any)
+	obj, ok := jsonwire.AsObject(instruction)
 	if !ok {
 		return ""
 	}
 	var parts []string
-	for _, item := range arrayValue(obj, "parts") {
-		if part, ok := item.(map[string]any); ok {
-			if text, ok := part["text"].(string); ok && text != "" {
+	for _, item := range obj.Array("parts") {
+		if part, ok := jsonwire.AsObject(item); ok {
+			if text, ok := part.String("text"); ok && text != "" {
 				parts = append(parts, text)
 			}
-		} else if text, ok := item.(string); ok && text != "" {
+		} else if text, ok := jsonwire.String(item); ok && text != "" {
 			parts = append(parts, text)
 		}
 	}
 	return strings.Join(parts, "\n")
 }
 
-func readGeminiTools(payload, root map[string]any) []NeutralToolDefinition {
+func readGeminiTools(payload, root jsonwire.Object) []NeutralToolDefinition {
 	var tools []NeutralToolDefinition
 	for _, item := range firstArrayValue([]string{"tools"}, payload, root) {
-		tool, ok := item.(map[string]any)
+		tool, ok := jsonwire.AsObject(item)
 		if !ok {
 			continue
 		}
-		decls := arrayValue(tool, "functionDeclarations", "function_declarations", "functions")
+		decls := tool.Array("functionDeclarations", "function_declarations", "functions")
 		if decls == nil {
 			// 单个 function 声明直接挂在 tool 上
-			if _, ok := tool["name"].(string); ok {
-				decls = []any{tool}
+			if _, ok := tool.String("name"); ok {
+				decls = []json.RawMessage{item}
 			}
 		}
 		for _, declItem := range decls {
-			decl, ok := declItem.(map[string]any)
+			decl, ok := jsonwire.AsObject(declItem)
 			if !ok {
 				continue
 			}
 			fn := decl
-			if inner, ok := mapValue(decl, "function"); ok {
+			if inner, ok := decl.LookupObject("function"); ok {
 				fn = inner
 			}
-			name, _ := fn["name"].(string)
+			name, _ := fn.String("name")
 			if name == "" {
 				continue
 			}
-			rawSchema, hasRawSchema := mapValue(fn, "parametersJsonSchema", "parameters_json_schema")
+			rawSchema, hasRawSchema := fn.LookupObject("parametersJsonSchema", "parameters_json_schema")
 			params := rawSchema
 			if !hasRawSchema {
 				params = firstMapValue([]string{"parameters", "parameters_schema", "input_schema"}, fn)
 			}
 			tools = append(tools, NeutralToolDefinition{
 				Name:          name,
-				Description:   stringValue(fn, "description"),
-				Parameters:    params,
+				Description:   fn.Text("description"),
+				Parameters:    params.Snapshot(),
 				RawJSONSchema: hasRawSchema,
 				Kind:          NeutralToolFunction,
 			})
@@ -431,21 +442,21 @@ func readGeminiTools(payload, root map[string]any) []NeutralToolDefinition {
 	return tools
 }
 
-func readGeminiToolChoice(payload, root map[string]any) *NeutralToolChoice {
+func readGeminiToolChoice(payload, root jsonwire.Object) *NeutralToolChoice {
 	tc := firstMapValue([]string{"toolConfig", "tool_config"}, payload, root)
 	if tc == nil {
 		return nil
 	}
-	fc, ok := mapValue(tc, "functionCallingConfig", "function_calling_config")
+	fc, ok := tc.LookupObject("functionCallingConfig", "function_calling_config")
 	if !ok {
 		return nil
 	}
-	mode := parseToolChoiceMode(stringValue(fc, "mode"))
+	mode := parseToolChoiceMode(fc.Text("mode"))
 	var allowed []string
-	if names := arrayValue(fc, "allowedFunctionNames", "allowed_function_names"); names != nil {
+	if names := fc.Array("allowedFunctionNames", "allowed_function_names"); names != nil {
 		allowed = make([]string, 0, len(names))
 		for _, item := range names {
-			if name, ok := item.(string); ok && strings.TrimSpace(name) != "" {
+			if name, ok := jsonwire.String(item); ok && strings.TrimSpace(name) != "" {
 				allowed = append(allowed, strings.TrimSpace(name))
 			}
 		}
@@ -458,7 +469,3 @@ func readGeminiToolChoice(payload, root map[string]any) *NeutralToolChoice {
 	}
 	return &NeutralToolChoice{Mode: mode, AllowedNames: allowed}
 }
-
-// ---------------------------------------------------------------------------
-// Anthropic Messages 体
-// ---------------------------------------------------------------------------

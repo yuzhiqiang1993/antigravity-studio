@@ -251,11 +251,8 @@ func extractToolDefs(entries []stableToolEntry) []NeutralToolDefinition {
 }
 
 func cloneToolDef(def NeutralToolDefinition) NeutralToolDefinition {
-	cloned := def
-	if def.Parameters != nil {
-		cloned.Parameters = cloneJSONObject(def.Parameters)
-	}
-	return cloned
+	def.Parameters = def.Parameters.Clone()
+	return def
 }
 
 func hasUnsupportedStabilityTools(tools []NeutralToolDefinition) bool {

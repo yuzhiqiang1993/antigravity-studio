@@ -185,3 +185,15 @@ func Scalar[T ~string | ~int | ~int64 | ~bool](value T) json.RawMessage {
 	raw, _ := json.Marshal(value)
 	return raw
 }
+
+// Clone 在缓存边界断开字段与输入缓冲的共享，不改变原始 JSON。
+func (f Object) Clone() Object {
+	if f == nil {
+		return nil
+	}
+	out := make(Object, len(f))
+	for key, raw := range f {
+		out[key] = bytes.Clone(raw)
+	}
+	return out
+}

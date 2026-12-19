@@ -130,9 +130,9 @@ func TestGeminiInlineTextAttachmentDecoding(t *testing.T) {
 	// 1. 兼容无 padding / URL-safe / 含空白 base64 与扩展 MIME。
 	urlSafeNoPad := base64.RawURLEncoding.EncodeToString([]byte("key: <?>>\n"))
 	withSpaces := urlSafeNoPad[:4] + "\n " + urlSafeNoPad[4:]
-	part, err := parseGeminiInlineData(map[string]any{
-		"mimeType": "application/x-yaml",
-		"data":     withSpaces,
+	part, err := parseGeminiInlineData(jsonwire.Object{
+		"mimeType": jsonwire.Scalar("application/x-yaml"),
+		"data":     jsonwire.Scalar(withSpaces),
 	}, nil, "contents[0].parts[0]")
 	if err != nil || part.Kind != NeutralContentText || !strings.Contains(part.Text, "key: <?>>") {
 		t.Fatalf("parseGeminiInlineData(yaml/url-safe/no-pad) = %+v, err=%v", part, err)
@@ -148,7 +148,7 @@ func TestGeminiInlineTextAttachmentDecoding(t *testing.T) {
 
 	// 2. 超过 2 MiB 解码上限拒绝。
 	oversized := base64.StdEncoding.EncodeToString(make([]byte, maxGeminiTextInlineBytes+1))
-	if _, err := parseGeminiInlineData(map[string]any{"mimeType": "text/plain", "data": oversized}, nil, "p"); err == nil {
+	if _, err := parseGeminiInlineData(jsonwire.Object{"mimeType": jsonwire.Scalar("text/plain"), "data": jsonwire.Scalar(oversized)}, nil, "p"); err == nil {
 		t.Fatal("expected oversized text inline attachment error")
 	}
 
@@ -283,7 +283,7 @@ func TestGeminiToolChoiceFromChat(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		req.ExtraBody = map[string]any{"toolConfig": "override", "tool_config": "override"}
+		req.ExtraBody = jsonwire.Object{"toolConfig": jsonwire.Scalar("override"), "tool_config": jsonwire.Scalar("override")}
 		if err := ValidateToolChoice(req); err != nil {
 			t.Fatal(err)
 		}

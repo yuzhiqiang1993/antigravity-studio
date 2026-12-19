@@ -1,11 +1,14 @@
 package codec
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
-	"reflect"
+	"maps"
 	"strconv"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -18,386 +21,219 @@ import (
 //
 // 这里只遍历「schema 位置」的键，注解与实例值保持原样，避免误改 enum / default。
 
-var schemaIntegerKeys = map[string]struct{}{
-	"minLength": {}, "maxLength": {},
-	"minItems": {}, "maxItems": {},
-	"minProperties": {}, "maxProperties": {},
+// schemaNormalizer 只遍历 Schema 位置。原生 parametersJsonSchema 只允许调整 type，
+// 其余工具还需解析本地引用、数值字符串和元组。
+type schemaNormalizer struct {
+	root      jsonwire.Object
+	active    map[string]bool
+	typesOnly bool
+	err       error
 }
 
-var schemaNumberKeys = map[string]struct{}{
-	"minimum": {}, "maximum": {}, "multipleOf": {},
-}
-
-var schemaMapKeys = map[string]struct{}{
-	"properties": {}, "patternProperties": {}, "definitions": {}, "$defs": {}, "dependentSchemas": {},
-}
-
-var schemaSingleKeys = map[string]struct{}{
-	"additionalProperties": {}, "additionalItems": {}, "items": {}, "contains": {}, "propertyNames": {},
-	"not": {}, "if": {}, "then": {}, "else": {}, "unevaluatedProperties": {}, "unevaluatedItems": {},
-	"contentSchema": {},
-}
-
-var schemaArrayKeys = map[string]struct{}{
-	"allOf": {}, "anyOf": {}, "oneOf": {}, "prefixItems": {},
-}
-
-// NormalizeJSONSchema 递归规范化工具参数 schema。
-func NormalizeJSONSchema(value any) any {
-	root, ok := value.(map[string]any)
-	if !ok {
-		return value
+func normalizeToolDefinitionParameters(tool NeutralToolDefinition, protocol string, diag *model.DiagnosticCollector) (jsonwire.Object, error) {
+	params := tool.Parameters
+	if params == nil {
+		return defaultObjectToolSchema(), nil
 	}
-	return normalizeJSONSchemaWithRoot(root, root, nil)
+	n := schemaNormalizer{root: params, active: make(map[string]bool), typesOnly: tool.RawJSONSchema && protocol != model.ProtocolGeminiGenerateContent}
+	normalized := n.object(params)
+	if n.err != nil {
+		return nil, n.err
+	}
+	if protocol == model.ProtocolGeminiGenerateContent {
+		return normalized, nil
+	}
+	if !n.typesOnly && diag != nil && !maps.EqualFunc(params, normalized, func(a, b json.RawMessage) bool { return bytes.Equal(a, b) }) {
+		diag.RecordWarning(model.DiagnosticToolSchemaSanitized, fmt.Sprintf("工具 '%s' 参数 Schema 被规范化清理", tool.Name), protocol)
+	}
+	return ensureObjectToolSchema(normalized), nil
 }
 
-func normalizeJSONSchemaWithRoot(value any, root map[string]any, activeRefs map[string]bool) any {
-	object, ok := value.(map[string]any)
-	if !ok {
-		return value
-	}
-
-	if ref, ok := object["$ref"].(string); ok && strings.HasPrefix(ref, "#/") {
-		if activeRefs[ref] {
-			return normalizeRefSiblings(object, root, activeRefs)
+func (n *schemaNormalizer) object(object jsonwire.Object) jsonwire.Object {
+	ref := object.Text("$ref")
+	if !n.typesOnly && strings.HasPrefix(ref, "#/") {
+		if n.active[ref] {
+			return n.siblings(object)
 		}
-		if target, found := resolveLocalJSONPointer(root, ref); found {
-			nextRefs := cloneRefSet(activeRefs)
-			nextRefs[ref] = true
-			base, _ := normalizeJSONSchemaWithRoot(target, root, nextRefs).(map[string]any)
-			merged := make(map[string]any, len(base)+len(object))
-			for k, v := range base {
-				merged[k] = v
+		if target := resolveLocalJSONPointer(n.root, ref); target != nil {
+			n.active[ref] = true
+			base := n.object(target)
+			if n.err != nil {
+				return nil
 			}
-			for k, v := range normalizeRefSiblings(object, root, nextRefs) {
-				merged[k] = v
-			}
-			return finalizeArraySchema(merged)
+			maps.Copy(base, n.siblings(object))
+			delete(n.active, ref)
+			return finalizeArraySchema(base)
 		}
 	}
-
-	normalized := make(map[string]any, len(object))
+	out := make(jsonwire.Object, len(object))
 	for key, child := range object {
-		switch {
-		case key == "type":
-			normalized[key] = normalizeSchemaType(child)
-
-		case isSchemaIntegerKey(key):
-			normalized[key] = numericStringToNumber(child, false)
-
-		case isSchemaNumberKey(key):
-			normalized[key] = numericStringToNumber(child, true)
-
-		case isSchemaMapKey(key):
-			if nested, ok := child.(map[string]any); ok {
-				mapped := make(map[string]any, len(nested))
-				for name, schema := range nested {
-					mapped[name] = normalizeJSONSchemaWithRoot(schema, root, activeRefs)
-				}
-				normalized[key] = mapped
-			} else {
-				normalized[key] = child
-			}
-
-		case key == "dependencies":
-			if nested, ok := child.(map[string]any); ok {
-				mapped := make(map[string]any, len(nested))
-				for name, dependency := range nested {
-					mapped[name] = normalizeJSONSchemaWithRoot(dependency, root, activeRefs)
-				}
-				normalized[key] = mapped
-			} else {
-				normalized[key] = child
-			}
-
-		case isSchemaArrayKey(key):
-			if items, ok := child.([]any); ok {
-				normalizedItems := make([]any, len(items))
-				for i, item := range items {
-					normalizedItems[i] = normalizeJSONSchemaWithRoot(item, root, activeRefs)
-				}
-				normalized[key] = normalizedItems
-			} else {
-				normalized[key] = child
-			}
-
-		case key == "items":
-			if items, ok := child.([]any); ok {
-				normalizedItems := make([]any, len(items))
-				for i, item := range items {
-					normalizedItems[i] = normalizeJSONSchemaWithRoot(item, root, activeRefs)
-				}
-				normalized[key] = collapseTupleSchemaItems(normalizedItems)
-			} else {
-				normalized[key] = normalizeJSONSchemaWithRoot(child, root, activeRefs)
-			}
-
-		case isSchemaSingleKey(key):
-			normalized[key] = normalizeJSONSchemaWithRoot(child, root, activeRefs)
-
-		default:
-			normalized[key] = child
+		out[key] = n.field(key, child)
+		if n.err != nil {
+			return nil
 		}
 	}
-	return finalizeArraySchema(normalized)
+	if n.typesOnly {
+		return out
+	}
+	return finalizeArraySchema(out)
 }
 
-func normalizeRefSiblings(object map[string]any, root map[string]any, activeRefs map[string]bool) map[string]any {
-	if len(object) <= 1 {
-		return map[string]any{}
-	}
-	withoutRef := make(map[string]any, len(object)-1)
-	for k, v := range object {
-		if k == "$ref" {
-			continue
+func (n *schemaNormalizer) siblings(object jsonwire.Object) jsonwire.Object {
+	siblings := maps.Clone(object)
+	delete(siblings, "$ref")
+	return n.object(siblings)
+}
+
+func resolveLocalJSONPointer(root jsonwire.Object, ref string) jsonwire.Object {
+	for part := range strings.SplitSeq(ref[2:], "/") {
+		key := strings.ReplaceAll(strings.ReplaceAll(part, "~1", "/"), "~0", "~")
+		root = root.Object(key)
+		if root == nil {
+			break
 		}
-		withoutRef[k] = v
 	}
-	res, _ := normalizeJSONSchemaWithRoot(withoutRef, root, activeRefs).(map[string]any)
-	if res == nil {
-		return map[string]any{}
-	}
-	return res
+	return root
 }
 
-func cloneRefSet(src map[string]bool) map[string]bool {
-	out := make(map[string]bool, len(src)+1)
-	for k, v := range src {
-		out[k] = v
-	}
-	return out
-}
-
-func resolveLocalJSONPointer(root map[string]any, ref string) (map[string]any, bool) {
-	if !strings.HasPrefix(ref, "#/") {
-		return nil, false
-	}
-	var current any = root
-	for _, token := range strings.Split(ref[2:], "/") {
-		token = strings.ReplaceAll(strings.ReplaceAll(token, "~1", "/"), "~0", "~")
-		m, ok := current.(map[string]any)
-		if !ok {
-			return nil, false
+func (n *schemaNormalizer) field(key string, child json.RawMessage) json.RawMessage {
+	switch key {
+	case "type":
+		if values := jsonwire.Array(child); values != nil {
+			for i, value := range values {
+				values[i] = lowercaseSchemaType(value)
+			}
+			return schemaBytes(n, values)
 		}
-		next, exists := m[token]
-		if !exists {
-			return nil, false
+		return lowercaseSchemaType(child)
+	case "minLength", "maxLength", "minItems", "maxItems", "minProperties", "maxProperties":
+		return n.numericBound(child, false)
+	case "minimum", "maximum", "multipleOf":
+		return n.numericBound(child, true)
+	case "properties", "patternProperties", "definitions", "$defs", "dependentSchemas", "dependencies":
+		if nested := jsonwire.ViewObject(child); nested != nil {
+			for name, value := range nested {
+				nested[name] = n.subschema(value)
+			}
+			return schemaBytes(n, nested)
 		}
-		current = next
+	case "allOf", "anyOf", "oneOf", "prefixItems", "items":
+		if items := jsonwire.Array(child); items != nil {
+			for i, value := range items {
+				items[i] = n.subschema(value)
+			}
+			if key == "items" && !n.typesOnly {
+				return collapseTupleSchemaItems(items)
+			}
+			return schemaBytes(n, items)
+		}
+		if key == "items" {
+			return n.subschema(child)
+		}
+	case "additionalProperties", "additionalItems", "contains", "propertyNames", "not", "if", "then", "else",
+		"unevaluatedProperties", "unevaluatedItems", "contentSchema":
+		return n.subschema(child)
 	}
-	target, ok := current.(map[string]any)
-	return target, ok
+	return child
 }
 
-func finalizeArraySchema(normalized map[string]any) map[string]any {
-	if prefixItems, ok := normalized["prefixItems"].([]any); ok {
-		if _, hasItems := normalized["items"].(map[string]any); !hasItems {
-			normalized["items"] = collapseTupleSchemaItems(prefixItems)
+func (n *schemaNormalizer) subschema(raw json.RawMessage) json.RawMessage {
+	obj := jsonwire.ViewObject(raw)
+	if obj == nil || n.err != nil {
+		return raw
+	}
+	return schemaBytes(n, n.object(obj))
+}
+
+func schemaBytes[T jsonwire.Object | []json.RawMessage | float64](n *schemaNormalizer, value T) json.RawMessage {
+	if n.err != nil {
+		return nil
+	}
+	var raw json.RawMessage
+	raw, n.err = json.Marshal(value)
+	return raw
+}
+
+func lowercaseSchemaType(raw json.RawMessage) json.RawMessage {
+	if s, ok := jsonwire.String(raw); ok {
+		return jsonwire.Scalar(strings.ToLower(s))
+	}
+	return raw
+}
+
+func (n *schemaNormalizer) numericBound(raw json.RawMessage, allowFloat bool) json.RawMessage {
+	if n.typesOnly {
+		return raw
+	}
+	text, ok := jsonwire.String(raw)
+	if !ok {
+		return raw
+	}
+	text = strings.TrimSpace(text)
+	if i, err := strconv.ParseInt(text, 10, 64); err == nil {
+		return schemaBytes(n, float64(i))
+	}
+	if allowFloat {
+		if value, err := strconv.ParseFloat(text, 64); err == nil {
+			return schemaBytes(n, value)
+		}
+	}
+	return raw
+}
+
+func finalizeArraySchema(normalized jsonwire.Object) jsonwire.Object {
+	if prefix := normalized.Array("prefixItems"); prefix != nil {
+		if raw := normalized["items"]; len(raw) == 0 || raw[0] != '{' {
+			normalized["items"] = collapseTupleSchemaItems(prefix)
 		}
 		delete(normalized, "prefixItems")
 	}
-	if schemaHasArrayType(normalized["type"]) && normalized["items"] == nil {
-		normalized["items"] = map[string]any{}
+	if !normalized.Present("items") && schemaHasArrayType(normalized["type"]) {
+		normalized["items"] = json.RawMessage("{}")
 	}
 	return normalized
 }
 
-func collapseTupleSchemaItems(items []any) map[string]any {
-	var first map[string]any
-	for _, item := range items {
-		m, ok := item.(map[string]any)
-		if !ok || len(m) == 0 {
-			return map[string]any{}
-		}
-		if first == nil {
-			first = m
-			continue
-		}
-		if !reflect.DeepEqual(first, m) {
-			return map[string]any{}
+// 入站 schema 的值已按标准 JSON 语义归一化，嵌套对象按键排序输出。
+func collapseTupleSchemaItems(items []json.RawMessage) json.RawMessage {
+	if len(items) == 0 || len(items[0]) == 0 || items[0][0] != '{' {
+		return json.RawMessage("{}")
+	}
+	for _, item := range items[1:] {
+		if !bytes.Equal(items[0], item) {
+			return json.RawMessage("{}")
 		}
 	}
-	if first == nil {
-		return map[string]any{}
-	}
-	return first
+	return items[0]
 }
 
-func schemaHasArrayType(schemaType any) bool {
-	switch v := schemaType.(type) {
-	case string:
-		return v == "array"
-	case []any:
-		for _, item := range v {
-			if s, ok := item.(string); ok && s == "array" {
-				return true
-			}
+func schemaHasArrayType(raw json.RawMessage) bool {
+	if value, ok := jsonwire.String(raw); ok {
+		return value == "array"
+	}
+	for _, item := range jsonwire.Array(raw) {
+		if value, _ := jsonwire.String(item); value == "array" {
+			return true
 		}
 	}
 	return false
 }
 
-// SchemaChanged 判断规范化前后是否发生变化（用于记录有损转换诊断）。
-func SchemaChanged(before, after any) bool {
-	return !reflect.DeepEqual(before, after)
+func defaultObjectToolSchema() jsonwire.Object {
+	return jsonwire.Object{"type": jsonwire.Scalar("object"), "properties": json.RawMessage("{}")}
 }
 
-func defaultObjectToolSchema() map[string]any {
-	return map[string]any{"type": "object", "properties": map[string]any{}}
-}
-
-// ensureObjectToolSchema 确保工具顶层参数 Schema 包含合法的 type 字段（缺省补 "object"），
-// 避免 Anthropic 等严格上游返回 input_schema.type: Field required。
-func ensureObjectToolSchema(schema map[string]any) map[string]any {
-	if schema == nil {
-		return defaultObjectToolSchema()
-	}
-	rawType, hasType := schema["type"]
-	missingType := !hasType || rawType == nil
-	if !missingType {
-		if text, ok := rawType.(string); ok && strings.TrimSpace(text) == "" {
-			missingType = true
-		}
-	}
-	if !missingType {
+// 只有缺失类型时才补默认的 object。组合 Schema 和引用不额外注入 properties。
+func ensureObjectToolSchema(schema jsonwire.Object) jsonwire.Object {
+	if text, ok := schema.String("type"); schema.Present("type") && (!ok || strings.TrimSpace(text) != "") {
 		return schema
 	}
-	out := make(map[string]any, len(schema)+2)
-	for k, v := range schema {
-		out[k] = v
-	}
-	out["type"] = "object"
-	_, hasProps := out["properties"]
-	_, hasAllOf := out["allOf"]
-	_, hasAnyOf := out["anyOf"]
-	_, hasOneOf := out["oneOf"]
-	_, hasRef := out["$ref"]
-	if !hasProps && !hasAllOf && !hasAnyOf && !hasOneOf && !hasRef {
-		out["properties"] = map[string]any{}
-	}
-	return out
-}
-
-// lowercaseSchemaTypes 仅递归将 schema 位置上的大写 type 枚举转为小写，
-// 完整保留 $ref、$defs、definitions、prefixItems、数值约束字符串及 enum/default 实例值。
-func lowercaseSchemaTypes(value any) any {
-	object, ok := value.(map[string]any)
-	if !ok {
-		return value
-	}
-	out := make(map[string]any, len(object))
-	for key, child := range object {
-		switch {
-		case key == "type":
-			out[key] = normalizeSchemaType(child)
-		case isSchemaMapKey(key) || key == "dependencies":
-			if nested, ok := child.(map[string]any); ok {
-				mapped := make(map[string]any, len(nested))
-				for name, sub := range nested {
-					mapped[name] = lowercaseSchemaTypes(sub)
-				}
-				out[key] = mapped
-			} else {
-				out[key] = child
-			}
-		case isSchemaArrayKey(key):
-			if items, ok := child.([]any); ok {
-				mapped := make([]any, len(items))
-				for i, item := range items {
-					mapped[i] = lowercaseSchemaTypes(item)
-				}
-				out[key] = mapped
-			} else {
-				out[key] = child
-			}
-		case key == "items":
-			if items, ok := child.([]any); ok {
-				mapped := make([]any, len(items))
-				for i, item := range items {
-					mapped[i] = lowercaseSchemaTypes(item)
-				}
-				out[key] = mapped
-			} else {
-				out[key] = lowercaseSchemaTypes(child)
-			}
-		case isSchemaSingleKey(key):
-			out[key] = lowercaseSchemaTypes(child)
-		default:
-			out[key] = child
+	schema["type"] = jsonwire.Scalar("object")
+	for _, key := range []string{"properties", "allOf", "anyOf", "oneOf", "$ref"} {
+		if _, ok := schema[key]; ok {
+			return schema
 		}
 	}
-	return out
+	schema["properties"] = json.RawMessage("{}")
+	return schema
 }
-
-func normalizeToolDefinitionParameters(tool NeutralToolDefinition, protocol string, diag *model.DiagnosticCollector) map[string]any {
-	if tool.RawJSONSchema {
-		if tool.Parameters == nil {
-			return defaultObjectToolSchema()
-		}
-		normalized, _ := lowercaseSchemaTypes(tool.Parameters).(map[string]any)
-		return ensureObjectToolSchema(normalized)
-	}
-	return ensureObjectToolSchema(normalizeToolParameters(tool.Name, tool.Parameters, protocol, diag))
-}
-
-func normalizeToolParameters(toolName string, params map[string]any, protocol string, diag *model.DiagnosticCollector) map[string]any {
-	if params == nil {
-		return defaultObjectToolSchema()
-	}
-	if normalized, ok := NormalizeJSONSchema(params).(map[string]any); ok {
-		if diag != nil && protocol != "" && SchemaChanged(params, normalized) {
-			diag.RecordWarning(
-				model.DiagnosticToolSchemaSanitized,
-				fmt.Sprintf("工具 '%s' 参数 Schema 被规范化清理", toolName),
-				protocol,
-			)
-		}
-		return normalized
-	}
-	return params
-}
-
-func normalizeSchemaType(child any) any {
-	switch value := child.(type) {
-	case string:
-		return strings.ToLower(value)
-	case []any:
-		items := make([]any, len(value))
-		for i, item := range value {
-			if text, ok := item.(string); ok {
-				items[i] = strings.ToLower(text)
-			} else {
-				items[i] = item
-			}
-		}
-		return items
-	default:
-		return child
-	}
-}
-
-func numericStringToNumber(child any, allowFloat bool) any {
-	text, ok := child.(string)
-	if !ok {
-		return child
-	}
-	trimmed := strings.TrimSpace(text)
-	if trimmed == "" {
-		return child
-	}
-	if integer, err := strconv.ParseInt(trimmed, 10, 64); err == nil {
-		return float64(integer)
-	}
-	if allowFloat {
-		if number, err := strconv.ParseFloat(trimmed, 64); err == nil {
-			return number
-		}
-	}
-	return child
-}
-
-func isSchemaIntegerKey(key string) bool { _, ok := schemaIntegerKeys[key]; return ok }
-func isSchemaNumberKey(key string) bool  { _, ok := schemaNumberKeys[key]; return ok }
-func isSchemaMapKey(key string) bool     { _, ok := schemaMapKeys[key]; return ok }
-func isSchemaArrayKey(key string) bool   { _, ok := schemaArrayKeys[key]; return ok }
-func isSchemaSingleKey(key string) bool  { _, ok := schemaSingleKeys[key]; return ok }
