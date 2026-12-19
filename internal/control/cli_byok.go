@@ -30,7 +30,7 @@ func (c *cliContext) cmdBYOK(args []string) int {
 		if len(rest) == 0 {
 			return c.emitArgError("用法: studioctl byok toggle <binding_id>")
 		}
-		return c.callAndEmit(http.MethodPost, pathBYOKToggle, toggleBindingRequest{BindingID: rest[0]})
+		return postAndEmit(c, pathBYOKToggle, toggleBindingRequest{BindingID: rest[0]})
 	case "remove", "delete":
 		return c.cmdBYOKRemove(rest)
 	default:
@@ -90,7 +90,7 @@ func (c *cliContext) cmdBYOKAdd(args []string) int {
 		ReplaceModels:   *replaceModels,
 		TestConnection:  *runTest,
 	}
-	return c.callAndEmit(http.MethodPost, pathBYOKUpsert, req)
+	return postAndEmit(c, pathBYOKUpsert, req)
 }
 
 func resolveCLIAPIKey(direct, envName string, fromStdin bool, stdin io.Reader) (string, error) {
@@ -131,7 +131,7 @@ func (c *cliContext) cmdBYOKTest(args []string) int {
 	if target == "" {
 		return c.emitArgError("用法: studioctl byok test <provider_id|binding_id|model_id> [--tools]")
 	}
-	return c.callAndEmit(http.MethodPost, pathBYOKTest, testModelRequest{Target: target, CheckTools: *checkTools})
+	return postAndEmit(c, pathBYOKTest, testModelRequest{Target: target, CheckTools: *checkTools})
 }
 
 func (c *cliContext) cmdBYOKRemove(args []string) int {
@@ -147,5 +147,5 @@ func (c *cliContext) cmdBYOKRemove(args []string) int {
 	if target == "" {
 		return c.emitArgError("用法: studioctl byok remove <provider_id> --confirm")
 	}
-	return c.callAndEmit(http.MethodPost, pathBYOKRemove, removeProviderRequest{ProviderID: target, Confirm: *confirm})
+	return postAndEmit(c, pathBYOKRemove, removeProviderRequest{ProviderID: target, Confirm: *confirm})
 }

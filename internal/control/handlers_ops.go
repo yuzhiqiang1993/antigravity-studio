@@ -12,7 +12,7 @@ import (
 func (s *Server) handleHostsList(w http.ResponseWriter, r *http.Request) {
 	fresh := strings.EqualFold(r.URL.Query().Get("fresh"), "true") || r.URL.Query().Get("fresh") == "1"
 	hosts := service.BuildControlHosts(s.studioService, fresh)
-	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: hosts})
+	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(hosts)})
 }
 
 func (s *Server) handleHostConnect(w http.ResponseWriter, r *http.Request) {
@@ -56,7 +56,7 @@ func (s *Server) handleHostConnect(w http.ResponseWriter, r *http.Request) {
 	service.EmitExternalControlAction(s.studioService, "host_connect", fmt.Sprintf("外部 AI 已接入宿主 (%s)", strings.Join(targets, ", ")), "")
 	writeEnvelope(w, http.StatusOK, Envelope{
 		OK:          true,
-		Data:        hostToggleResponse{Results: results, Hosts: &hosts},
+		Data:        responseData(hostToggleResponse{Results: results, Hosts: &hosts}),
 		Warnings:    warnings,
 		NextActions: nextActions,
 	})
@@ -93,7 +93,7 @@ func (s *Server) handleHostDisconnect(w http.ResponseWriter, r *http.Request) {
 	service.EmitExternalControlAction(s.studioService, "host_disconnect", fmt.Sprintf("外部 AI 已恢复宿主直连 (%s)", strings.Join(targets, ", ")), "")
 	writeEnvelope(w, http.StatusOK, Envelope{
 		OK:          true,
-		Data:        hostToggleResponse{Results: results},
+		Data:        responseData(hostToggleResponse{Results: results}),
 		Warnings:    warnings,
 		NextActions: nextActions,
 	})
@@ -132,7 +132,7 @@ func (s *Server) handleHostControl(w http.ResponseWriter, r *http.Request) {
 		if pf.Status == model.HostLaunchPreflightFailed {
 			writeEnvelope(w, http.StatusConflict, Envelope{
 				OK:        false,
-				Data:      hostControlResponse{Preflight: &pf},
+				Data:      responseData(hostControlResponse{Preflight: &pf}),
 				Error:     fmt.Sprintf("启动前节点与模型目录预检失败: %s", pf.Message),
 				ErrorCode: "LAUNCH_PREFLIGHT_FAILED",
 				NextActions: []string{
@@ -151,7 +151,7 @@ func (s *Server) handleHostControl(w http.ResponseWriter, r *http.Request) {
 	service.EmitExternalControlAction(s.studioService, "host_"+action, fmt.Sprintf("外部 AI 已对 %s 执行 %s", model.HostDisplayName(ht), action), "")
 	writeEnvelope(w, http.StatusOK, Envelope{
 		OK:   true,
-		Data: hostControlResponse{Result: res, Preflight: preflight},
+		Data: responseData(hostControlResponse{Result: res, Preflight: preflight}),
 	})
 }
 
@@ -182,7 +182,7 @@ func (s *Server) handleHostClearLocalKey(w http.ResponseWriter, r *http.Request)
 	service.EmitExternalControlAction(s.studioService, "clear_local_key", fmt.Sprintf("外部 AI 已清除 %s 本地 Gemini API Key", model.HostDisplayName(ht)), "")
 	writeEnvelope(w, http.StatusOK, Envelope{
 		OK:          true,
-		Data:        clearKeyResponse{Host: ht, Cleared: true},
+		Data:        responseData(clearKeyResponse{Host: ht, Cleared: true}),
 		NextActions: []string{fmt.Sprintf("建议提醒用户保存工作并重启 %s 刷新模型列表", model.HostDisplayName(ht))},
 	})
 }
@@ -196,7 +196,7 @@ func (s *Server) handleHUDStatus(w http.ResponseWriter, _ *http.Request) {
 	}
 	writeEnvelope(w, http.StatusOK, Envelope{
 		OK:   true,
-		Data: hudResponse{Config: cfg, Hosts: statuses},
+		Data: responseData(hudResponse{Config: cfg, Hosts: statuses}),
 	})
 }
 
@@ -246,7 +246,7 @@ func (s *Server) handleHUDEnable(w http.ResponseWriter, r *http.Request) {
 	service.EmitExternalControlAction(s.studioService, "hud_enable", "外部 AI 已开启宿主界面增强 (Composer HUD)", "")
 	writeEnvelope(w, http.StatusOK, Envelope{
 		OK:          true,
-		Data:        hudResponse{Config: cfg, Hosts: statuses, PendingRestart: &pendingRestart},
+		Data:        responseData(hudResponse{Config: cfg, Hosts: statuses, PendingRestart: &pendingRestart}),
 		Warnings:    warnings,
 		NextActions: nextActions,
 	})
@@ -273,7 +273,7 @@ func (s *Server) handleHUDDisable(w http.ResponseWriter, r *http.Request) {
 	service.EmitExternalControlAction(s.studioService, "hud_disable", "外部 AI 已关闭宿主界面增强 (Composer HUD)", "")
 	writeEnvelope(w, http.StatusOK, Envelope{
 		OK:   true,
-		Data: hudResponse{Config: cfg, Hosts: statuses},
+		Data: responseData(hudResponse{Config: cfg, Hosts: statuses}),
 	})
 }
 
@@ -281,7 +281,7 @@ func (s *Server) handleExperimentsGet(w http.ResponseWriter, _ *http.Request) {
 	cfg := s.studioService.GetConfig()
 	writeEnvelope(w, http.StatusOK, Envelope{
 		OK:   true,
-		Data: experimentsResponse{Config: cfg.HostExperiments, Status: s.studioService.GetHostExperimentsStatus()},
+		Data: responseData(experimentsResponse{Config: cfg.HostExperiments, Status: s.studioService.GetHostExperimentsStatus()}),
 	})
 }
 
@@ -311,7 +311,7 @@ func (s *Server) handleExperimentsSet(w http.ResponseWriter, r *http.Request) {
 	service.EmitExternalControlAction(s.studioService, "host_experiments", "外部 AI 已更新宿主实验标志覆写配置", "")
 	writeEnvelope(w, http.StatusOK, Envelope{
 		OK:   true,
-		Data: experimentsResponse{Config: s.studioService.GetConfig().HostExperiments, Status: s.studioService.GetHostExperimentsStatus()},
+		Data: responseData(experimentsResponse{Config: s.studioService.GetConfig().HostExperiments, Status: s.studioService.GetHostExperimentsStatus()}),
 	})
 }
 
@@ -329,13 +329,13 @@ func (s *Server) handleBYOKPresets(w http.ResponseWriter, _ *http.Request) {
 			"description":      p.Description,
 		})
 	}
-	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: out})
+	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(out)})
 }
 
 func (s *Server) handleBYOKProviders(w http.ResponseWriter, _ *http.Request) {
 	writeEnvelope(w, http.StatusOK, Envelope{
 		OK:   true,
-		Data: service.BuildControlBYOKProviders(s.studioService),
+		Data: responseData(service.BuildControlBYOKProviders(s.studioService)),
 	})
 }
 
@@ -369,7 +369,7 @@ func (s *Server) handleBYOKUpsert(w http.ResponseWriter, r *http.Request) {
 	}
 	writeEnvelope(w, http.StatusOK, Envelope{
 		OK:          true,
-		Data:        res,
+		Data:        responseData(res),
 		Warnings:    warnings,
 		NextActions: nextActions,
 	})
@@ -389,7 +389,7 @@ func (s *Server) handleBYOKTest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "BYOK_TEST_FAILED", err.Error())
 		return
 	}
-	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: res})
+	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(res)})
 }
 
 func (s *Server) handleBYOKToggle(w http.ResponseWriter, r *http.Request) {
@@ -405,7 +405,7 @@ func (s *Server) handleBYOKToggle(w http.ResponseWriter, r *http.Request) {
 	service.EmitExternalControlAction(s.studioService, "byok_toggle", fmt.Sprintf("外部 AI 已切换自定义模型 %s 开关", req.BindingID), "")
 	writeEnvelope(w, http.StatusOK, Envelope{
 		OK:   true,
-		Data: map[string]string{"binding_id": req.BindingID},
+		Data: responseData(map[string]string{"binding_id": req.BindingID}),
 	})
 }
 
@@ -432,7 +432,7 @@ func (s *Server) handleBYOKRemove(w http.ResponseWriter, r *http.Request) {
 	service.EmitExternalControlAction(s.studioService, "byok_remove", fmt.Sprintf("外部 AI 已删除 BYOK 服务商 %s", req.ProviderID), "")
 	writeEnvelope(w, http.StatusOK, Envelope{
 		OK:   true,
-		Data: map[string]string{"deleted_provider_id": req.ProviderID},
+		Data: responseData(map[string]string{"deleted_provider_id": req.ProviderID}),
 	})
 }
 

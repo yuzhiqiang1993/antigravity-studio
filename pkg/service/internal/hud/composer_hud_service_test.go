@@ -14,16 +14,16 @@ import (
 )
 
 func TestRetainBoundedCacheInitializesAndEvictsOnlyNewKeys(t *testing.T) {
-	cache := retainBoundedCache[int](nil, "a", 2)
+	cache := retainBoundedCache[hudWorkingWindow](nil, "a", 2)
 	if cache == nil {
 		t.Fatal("nil cache was not initialized")
 	}
-	cache["a"] = 1
-	cache["b"] = 2
+	cache["a"] = hudWorkingWindow{limit: 1}
+	cache["b"] = hudWorkingWindow{limit: 2}
 
 	kept := retainBoundedCache(cache, "a", 2)
-	kept["a"] = 3
-	if len(kept) != 2 || kept["a"] != 3 || kept["b"] != 2 {
+	kept["a"] = hudWorkingWindow{limit: 3}
+	if len(kept) != 2 || kept["a"].limit != 3 || kept["b"].limit != 2 {
 		t.Fatalf("overwriting an existing key cleared the cache: %#v", kept)
 	}
 
@@ -31,8 +31,8 @@ func TestRetainBoundedCacheInitializesAndEvictsOnlyNewKeys(t *testing.T) {
 	if len(evicted) != 0 {
 		t.Fatalf("new key at capacity did not clear the cache: %#v", evicted)
 	}
-	evicted["c"] = 4
-	if len(evicted) != 1 || evicted["c"] != 4 {
+	evicted["c"] = hudWorkingWindow{limit: 4}
+	if len(evicted) != 1 || evicted["c"].limit != 4 {
 		t.Fatalf("cache after eviction = %#v", evicted)
 	}
 }

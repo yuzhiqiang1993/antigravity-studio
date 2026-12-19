@@ -20,7 +20,7 @@ const (
 )
 
 // retainBoundedCache 保证缓存已初始化。新键在达到上限时先清空再写入；已有键只覆盖，不触发清空。
-func retainBoundedCache[V any](cache map[string]V, key string, limit int) map[string]V {
+func retainBoundedCache[V hudWorkingWindow | hudGatewayQueryCacheEntry | hudSubagentActivityCacheEntry | hudStreamingDBThrottleEntry | hudSubagentDiskCacheEntry](cache map[string]V, key string, limit int) map[string]V {
 	if cache == nil {
 		return make(map[string]V, 16)
 	}

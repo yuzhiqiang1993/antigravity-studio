@@ -1,12 +1,14 @@
 package service
 
 import (
+	"encoding/json"
 	"strings"
 	"sync"
 	"sync/atomic"
 
 	"github.com/egoist/mygo"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auth"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/accountmgr"
 )
@@ -24,7 +26,7 @@ var (
 	MyGoEventActivityLogRecord         = mygo.NewEvent[model.ActivityLog]("activity_log_recorded")
 	MyGoEventUpdateAvailable           = mygo.NewEvent[model.UpdateCheckResult]("update_available")
 	MyGoEventUpdateDownloadProgress    = mygo.NewEvent[model.UpdateDownloadState]("update_download_progress")
-	MyGoEventModelCatalogUpdate        = mygo.NewEvent[map[string]any]("model_catalog_updated")
+	MyGoEventModelCatalogUpdate        = mygo.NewEvent[map[string]json.RawMessage]("model_catalog_updated")
 	MyGoEventConfigChanged             = mygo.NewEvent[model.AppConfig]("config_updated")
 	MyGoEventOAuthCompleted            = mygo.NewEvent[model.OAuthCompletedEvent]("oauth_completed_event")
 	MyGoEventClaudeScreeningProgress   = mygo.NewEvent[auth.ClaudeScreeningProgress]("claude_screening_progress")
@@ -69,13 +71,24 @@ func (eb *EventBus) SetWindowTargetResolver(visibleFn func() []*mygo.Window, mai
 	eb.mu.Unlock()
 }
 
-func emitToVisibleWindows[T any](eb *EventBus, event *mygo.Event[T], payload T) {
+// 与派发策略一起约束载荷类型，避免登录和筛查进度误发到所有可见窗口。
+type mainWindowPayload interface {
+	auth.ClaudeScreeningProgress | model.AccountWakeProgress | model.NodeCheckSnapshot | model.OAuthCompletedEvent | bool
+}
+type visibleWindowPayload interface {
+	[]model.ActiveSessionNodeState | map[string]string | map[string]json.RawMessage | model.TopologyEvent |
+		model.QuotaUpdateEvent | model.QuotaRefreshState | []model.AccountInfo | model.ProxyStatusEvent | model.HostStatusEvent |
+		model.ActivityLog | model.UpdateCheckResult | model.UpdateDownloadState | model.AppConfig | bool | []model.HostCDPStatus |
+		model.UpstreamHealthStatus | model.ExternalControlActionEvent
+}
+
+func emitToVisibleWindows[T visibleWindowPayload](eb *EventBus, event *mygo.Event[T], payload T) {
 	emitToWindows(eb, event, payload, func(eb *EventBus) func() []*mygo.Window {
 		return eb.visibleWindowsFn
 	})
 }
 
-func emitToMainWindow[T any](eb *EventBus, event *mygo.Event[T], payload T) {
+func emitToMainWindow[T mainWindowPayload](eb *EventBus, event *mygo.Event[T], payload T) {
 	emitToWindows(eb, event, payload, func(eb *EventBus) func() []*mygo.Window {
 		resolve := eb.mainWindowFn
 		if resolve == nil {
@@ -90,7 +103,7 @@ func emitToMainWindow[T any](eb *EventBus, event *mygo.Event[T], payload T) {
 	})
 }
 
-func emitToWindows[T any](
+func emitToWindows[T visibleWindowPayload | mainWindowPayload](
 	eb *EventBus,
 	event *mygo.Event[T],
 	payload T,
@@ -187,11 +200,11 @@ func (eb *EventBus) EmitClaudeScreeningProgress(progress auth.ClaudeScreeningPro
 
 // 旧绑定对目录事件使用开放对象。缓存命中和在线同步分别保留原来的字段集合。
 func (eb *EventBus) EmitCatalogSource(count int, source string) {
-	emitToVisibleWindows(eb, MyGoEventModelCatalogUpdate, map[string]any{"count": count, "source": source})
+	emitToVisibleWindows(eb, MyGoEventModelCatalogUpdate, map[string]json.RawMessage{"count": jsonwire.Scalar(count), "source": jsonwire.Scalar(source)})
 }
 
 func (eb *EventBus) EmitCatalogSync(count int, projectID, host string) {
-	emitToVisibleWindows(eb, MyGoEventModelCatalogUpdate, map[string]any{"count": count, "project_id": projectID, "host": host})
+	emitToVisibleWindows(eb, MyGoEventModelCatalogUpdate, map[string]json.RawMessage{"count": jsonwire.Scalar(count), "project_id": jsonwire.Scalar(projectID), "host": jsonwire.Scalar(host)})
 }
 
 // EmitAccountWakeProgress 向主窗口派发账号批量唤醒实时进度。

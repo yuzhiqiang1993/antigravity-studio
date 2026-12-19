@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -10,7 +11,15 @@ import (
 	"strings"
 )
 
-func (c *cliContext) callAndEmit(method, path string, body any) int {
+func postAndEmit[T controlRequest](c *cliContext, path string, request T) int {
+	raw, err := json.Marshal(request)
+	if err != nil {
+		return c.emitArgError(err.Error())
+	}
+	return c.callAndEmit(http.MethodPost, path, raw)
+}
+
+func (c *cliContext) callAndEmit(method, path string, body json.RawMessage) int {
 	env, _, _ := c.client.Do(context.Background(), method, path, body)
 	return c.emit(env)
 }
@@ -50,7 +59,7 @@ func (c *cliContext) cmdAccount(args []string) int {
 		if len(rest) == 0 {
 			return c.emitArgError("用法: studioctl account submit-code <callback_url_or_code>")
 		}
-		return c.callAndEmit(http.MethodPost, pathAccountsLoginSubmit, codeRequest{Input: rest[0]})
+		return postAndEmit(c, pathAccountsLoginSubmit, codeRequest{Input: rest[0]})
 	case "cancel-login":
 		return c.callAndEmit(http.MethodPost, pathAccountsLoginCancel, nil)
 	case "pool":
@@ -70,7 +79,7 @@ func (c *cliContext) cmdAccountLogin(args []string) int {
 		return c.emitFlagError(err)
 	}
 	openBrowser := !*noBrowser
-	return c.callAndEmit(http.MethodPost, pathAccountsLogin, loginRequest{OpenBrowser: &openBrowser, WaitSeconds: *waitSec})
+	return postAndEmit(c, pathAccountsLogin, loginRequest{OpenBrowser: &openBrowser, WaitSeconds: *waitSec})
 }
 
 func (c *cliContext) cmdAccountPool(args []string) int {
@@ -104,7 +113,7 @@ func (c *cliContext) cmdAccountPool(args []string) int {
 	if *cooldown >= 0 {
 		payload.RateLimitCooldownSeconds = cooldown
 	}
-	return c.callAndEmit(http.MethodPost, pathAccountsPool, payload)
+	return postAndEmit(c, pathAccountsPool, payload)
 }
 
 func (c *cliContext) cmdAccountDelete(args []string) int {
@@ -120,7 +129,7 @@ func (c *cliContext) cmdAccountDelete(args []string) int {
 	if target == "" {
 		return c.emitArgError("用法: studioctl account delete <id_or_email> --confirm")
 	}
-	return c.callAndEmit(http.MethodPost, pathAccountsDelete, deleteAccountRequest{Target: target, Confirm: *confirm})
+	return postAndEmit(c, pathAccountsDelete, deleteAccountRequest{Target: target, Confirm: *confirm})
 }
 
 func (c *cliContext) cmdHost(args []string) int {
@@ -147,13 +156,13 @@ func (c *cliContext) cmdHost(args []string) int {
 		if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
 			host = rest[0]
 		}
-		return c.callAndEmit(http.MethodPost, pathHostsConnect, hostRequest{Host: host})
+		return postAndEmit(c, pathHostsConnect, hostRequest{Host: host})
 	case "disconnect":
 		host := "all"
 		if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
 			host = rest[0]
 		}
-		return c.callAndEmit(http.MethodPost, pathHostsDisconnect, hostRequest{Host: host})
+		return postAndEmit(c, pathHostsDisconnect, hostRequest{Host: host})
 	case "start", "restart", "stop":
 		return c.cmdHostControl(sub, rest)
 	case "clear-local-key":
@@ -177,7 +186,7 @@ func (c *cliContext) cmdHostControl(action string, args []string) int {
 	if target == "" {
 		return c.emitArgError(fmt.Sprintf("用法: studioctl host %s <app|ide|vscode> [--confirm]", action))
 	}
-	return c.callAndEmit(http.MethodPost, pathHostsControl, hostControlRequest{Host: target, Action: action, Confirm: *confirm, SkipPreflight: *skipPreflight})
+	return postAndEmit(c, pathHostsControl, hostControlRequest{Host: target, Action: action, Confirm: *confirm, SkipPreflight: *skipPreflight})
 }
 
 func (c *cliContext) cmdHostClearLocalKey(args []string) int {
@@ -193,7 +202,7 @@ func (c *cliContext) cmdHostClearLocalKey(args []string) int {
 	if target == "" {
 		target = "app"
 	}
-	return c.callAndEmit(http.MethodPost, pathHostsClearLocalKey, hostClearRequest{Host: target, Confirm: *confirm})
+	return postAndEmit(c, pathHostsClearLocalKey, hostClearRequest{Host: target, Confirm: *confirm})
 }
 
 func (c *cliContext) cmdHUD(args []string) int {
@@ -217,14 +226,14 @@ func (c *cliContext) cmdHUD(args []string) int {
 		if strings.TrimSpace(*optModel) != "" {
 			payload.OptimizeModel = new(strings.TrimSpace(*optModel))
 		}
-		return c.callAndEmit(http.MethodPost, pathHUDEnable, payload)
+		return postAndEmit(c, pathHUDEnable, payload)
 	case "disable":
 		fs := newQuietFlagSet("hud disable")
 		host := fs.String("host", "all", "目标宿主 (all|app|ide|vscode)")
 		if err := fs.Parse(rest); err != nil {
 			return c.emitFlagError(err)
 		}
-		return c.callAndEmit(http.MethodPost, pathHUDDisable, hostRequest{Host: *host})
+		return postAndEmit(c, pathHUDDisable, hostRequest{Host: *host})
 	default:
 		return c.emitArgError(fmt.Sprintf("未知 hud 子命令 %q", sub))
 	}
@@ -279,7 +288,7 @@ func (c *cliContext) cmdExperimentsSet(args []string) int {
 	} else if *disable {
 		payload.Enabled = new(false)
 	}
-	return c.callAndEmit(http.MethodPost, pathExperiments, payload)
+	return postAndEmit(c, pathExperiments, payload)
 }
 
 type multiStringFlag []string
