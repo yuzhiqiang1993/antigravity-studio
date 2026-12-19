@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { Activity, Cpu, Feather, MemoryStick, RefreshCw, Settings2, Timer } from 'lucide-react';
 import type { RuntimePerformanceSnapshot } from '../../../types/ipc';
+import { SESSION_REFRESH_DEFAULT_SECONDS, SESSION_REFRESH_INTERVALS } from '../../../domain/session/autoRefresh';
 import { StudioApi } from '../../../ipc/bindings';
 import { usePageVisibility, useVisibilityAwarePolling } from '../../../hooks/usePageVisibility';
 import { useTranslation } from '../../../i18n';
@@ -11,22 +12,22 @@ import { SettingRow, SettingsCard, SettingsDivider } from '../../../components/u
 import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import { StudioSwitch } from '../../../components/ui/StudioSwitch';
 
-const SESSION_AUTO_REFRESH_INTERVALS = [0, 10, 30, 60, 300];
+const PERF_SAMPLE_INTERVAL_MS = 2_000;
 
 interface PerformanceSettingsSectionProps {
   enabled: boolean;
 }
 
-const SessionAutoRefreshRow: React.FC = () => {
+const SessionAutoRefreshRow = React.memo(function SessionAutoRefreshRow() {
   const { s, t } = useTranslation();
   const [isSaving, setIsSaving] = useState(false);
   const rawSeconds = useConfigStore((st) => st.config?.session_auto_refresh_seconds);
-  const currentSeconds = typeof rawSeconds === 'number' && rawSeconds >= 0 ? rawSeconds : 60;
+  const currentSeconds = typeof rawSeconds === 'number' && rawSeconds >= 0 ? rawSeconds : SESSION_REFRESH_DEFAULT_SECONDS;
 
   const options = useMemo(() => {
-    const intervals = SESSION_AUTO_REFRESH_INTERVALS.includes(currentSeconds)
-      ? SESSION_AUTO_REFRESH_INTERVALS
-      : [...SESSION_AUTO_REFRESH_INTERVALS, currentSeconds].sort((a, b) => a - b);
+    const intervals = SESSION_REFRESH_INTERVALS.includes(currentSeconds)
+      ? SESSION_REFRESH_INTERVALS
+      : [...SESSION_REFRESH_INTERVALS, currentSeconds].sort((a, b) => a - b);
     return intervals.map((sec) => ({
       value: sec,
       label: sec === 0 ? s.settingsSessionAutoRefreshOff : t('sessionsAutoRefreshSeconds', { seconds: sec }),
@@ -62,15 +63,49 @@ const SessionAutoRefreshRow: React.FC = () => {
       </SettingRow>
     </div>
   );
-};
+});
+
+const LightweightModeRow = React.memo(function LightweightModeRow() {
+  const { s } = useTranslation();
+  const [isTogglingLightweight, setIsTogglingLightweight] = useState(false);
+  const lightweightMode = useConfigStore((st) => Boolean(st.config?.lightweight_mode));
+  const handleToggleLightweight = async (nextEnabled: boolean) => {
+    if (isTogglingLightweight) return;
+    setIsTogglingLightweight(true);
+    try {
+      await useConfigStore.getState().patchAndSave({ lightweight_mode: nextEnabled });
+      notify.success(
+        nextEnabled ? s.settingsLightweightModeEnabledNotice : s.settingsLightweightModeDisabledNotice,
+      );
+    } catch (err: unknown) {
+      notify.error(readErrorMessage(err) || s.commonError);
+    } finally {
+      setIsTogglingLightweight(false);
+    }
+  };
+
+  return (
+    <div className="py-1">
+      <SettingRow
+        icon={<Feather size={18} />}
+        title={s.settingsLightweightModeTitle}
+        description={s.settingsLightweightModeDesc}
+      >
+        <StudioSwitch
+          checked={lightweightMode}
+          disabled={isTogglingLightweight}
+          onChange={(checked) => void handleToggleLightweight(checked)}
+        />
+      </SettingRow>
+    </div>
+  );
+});
 
 /** 性能与资源分区。 */
 export const PerformanceSettingsSection: React.FC<PerformanceSettingsSectionProps> = ({ enabled }) => {
   const { s } = useTranslation();
   const [snapshot, setSnapshot] = useState<RuntimePerformanceSnapshot | null>(null);
   const [isTrimming, setIsTrimming] = useState(false);
-  const [isTogglingLightweight, setIsTogglingLightweight] = useState(false);
-  const lightweightMode = useConfigStore((st) => Boolean(st.config?.lightweight_mode));
   const isPageVisible = usePageVisibility();
 
   const loadSnapshot = useCallback(async () => {
@@ -84,7 +119,7 @@ export const PerformanceSettingsSection: React.FC<PerformanceSettingsSectionProp
   }, []);
 
   // 页面不可见时停止 2s 轮询，恢复可见时先补一次快照。
-  useVisibilityAwarePolling(isPageVisible, loadSnapshot, enabled ? 2000 : 0, {
+  useVisibilityAwarePolling(isPageVisible, loadSnapshot, PERF_SAMPLE_INTERVAL_MS, {
     enabled,
     pollOnMount: true,
   });
@@ -106,39 +141,12 @@ export const PerformanceSettingsSection: React.FC<PerformanceSettingsSectionProp
     }
   };
 
-  const handleToggleLightweight = async (nextEnabled: boolean) => {
-    if (isTogglingLightweight) return;
-    setIsTogglingLightweight(true);
-    try {
-      await useConfigStore.getState().patchAndSave({ lightweight_mode: nextEnabled });
-      notify.success(
-        nextEnabled ? s.settingsLightweightModeEnabledNotice : s.settingsLightweightModeDisabledNotice,
-      );
-    } catch (err: unknown) {
-      notify.error(readErrorMessage(err) || s.commonError);
-    } finally {
-      setIsTogglingLightweight(false);
-    }
-  };
-
   return (
     <SettingsCard title={s.settingsPerfRealtimeTitle} icon={<Activity size={18} />}>
       <PerformanceResourcePanels snapshot={snapshot} />
 
       <SettingsDivider />
-      <div className="py-1">
-        <SettingRow
-          icon={<Feather size={18} />}
-          title={s.settingsLightweightModeTitle}
-          description={s.settingsLightweightModeDesc}
-        >
-          <StudioSwitch
-            checked={lightweightMode}
-            disabled={isTogglingLightweight}
-            onChange={(checked) => void handleToggleLightweight(checked)}
-          />
-        </SettingRow>
-      </div>
+      <LightweightModeRow />
 
       <SettingsDivider />
       <SessionAutoRefreshRow />

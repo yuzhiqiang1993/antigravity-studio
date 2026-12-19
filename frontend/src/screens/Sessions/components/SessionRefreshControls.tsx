@@ -1,12 +1,10 @@
-import { SESSION_REFRESH_DEFAULT_SECONDS } from '../../../domain/session/autoRefresh';
+import { SESSION_REFRESH_DEFAULT_SECONDS, SESSION_REFRESH_INTERVALS } from '../../../domain/session/autoRefresh';
 import { surfaceControlBg, surfaceControlBorder } from './sessionHeaderStyles';
 import { ChevronDown, RefreshCw, Timer } from 'lucide-react';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { StudioDropdownMenu, StudioDropdownMenuItem } from '../../../components/ui/StudioMenu';
 import { useTranslation } from '../../../i18n';
 import { type SessionUiState } from '../../../domain/session/types';
-
-const AUTO_REFRESH_INTERVALS = [0, 10, 30, SESSION_REFRESH_DEFAULT_SECONDS, 300];
 
 interface SessionRefreshControlsProps {
   state: SessionUiState;
@@ -80,7 +78,7 @@ export function SessionRefreshControls({
           align="right"
           minWidth={140}
         >
-          {AUTO_REFRESH_INTERVALS.map((sec) => (
+          {SESSION_REFRESH_INTERVALS.map((sec) => (
             <StudioDropdownMenuItem
               key={sec}
               text={

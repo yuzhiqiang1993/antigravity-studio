@@ -30,39 +30,17 @@ export const OutboundProxyStatusBar: React.FC<{
   const isSuccess = !isFallback && !isWarning && testResult?.success === true;
   const isFailed = !isFallback && !isWarning && testResult?.success === false;
 
+  const tone = isSuccess ? 'success' : isFallback || isWarning ? 'warning' : isFailed ? 'error' : null;
   const dotColor = isTesting
     ? 'var(--md-sys-color-primary)'
-    : isSuccess
-      ? 'var(--studio-badge-success-dot)'
-      : isFallback || isWarning
-        ? 'var(--studio-badge-warning-dot)'
-        : isFailed
-          ? 'var(--studio-badge-error-dot)'
-          : 'var(--studio-badge-neutral-dot)';
-
-  const containerBg = isSuccess
-    ? 'var(--studio-badge-success-bg)'
-    : isFallback || isWarning
-      ? 'var(--studio-badge-warning-bg)'
-      : isFailed
-        ? 'var(--studio-badge-error-bg)'
-        : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 32%, transparent)';
-
-  const borderColor = isSuccess
-    ? 'var(--studio-badge-success-border)'
-    : isFallback || isWarning
-      ? 'var(--studio-badge-warning-border)'
-      : isFailed
-        ? 'var(--studio-badge-error-border)'
-        : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)';
-
-  const textColor = isSuccess
-    ? 'var(--studio-badge-success-fg)'
-    : isFallback || isWarning
-      ? 'var(--studio-badge-warning-fg)'
-      : isFailed
-        ? 'var(--studio-badge-error-fg)'
-        : 'var(--md-sys-color-on-surface-variant)';
+    : `var(--studio-badge-${tone ?? 'neutral'}-dot)`;
+  const containerBg = tone
+    ? `var(--studio-badge-${tone}-bg)`
+    : 'color-mix(in srgb, var(--md-sys-color-surface-variant) 32%, transparent)';
+  const borderColor = tone
+    ? `var(--studio-badge-${tone}-border)`
+    : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)';
+  const textColor = tone ? `var(--studio-badge-${tone}-fg)` : 'var(--md-sys-color-on-surface-variant)';
 
   const { invalid } = validateManualProxy(draft);
   const defaultDescription = useProxyModeDescription(draft, inspection, invalid);

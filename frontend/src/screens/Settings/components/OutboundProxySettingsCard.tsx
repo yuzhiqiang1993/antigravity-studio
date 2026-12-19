@@ -12,6 +12,9 @@ import {
 } from '../lib/outboundProxy';
 import { OutboundProxyStatusBar } from './OutboundProxyStatusBar';
 
+const inputBase =
+  'h-[30px] rounded-md border bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_45%,transparent)] px-2 text-xs font-medium text-[var(--md-sys-color-on-surface)] outline-none transition-colors';
+
 /**
  * 手动代理紧凑表单。
  *
@@ -28,16 +31,13 @@ const CompactManualProxyForm: React.FC<{
   onAuthChange: (auth: { username: string; password: string }) => void;
   onApply: () => void;
 }> = ({ draft, hasChanges, onProtocolChange, onHostChange, onPortChange, onAuthChange, onApply }) => {
-  const { t, s } = useTranslation();
+  const { s } = useTranslation();
 
   const { hostError, portError, invalid } = validateManualProxy(draft);
   const canSave = hasChanges && !invalid;
   const applyOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter' && canSave) onApply();
   };
-
-  const inputBase =
-    'h-[30px] rounded-md border bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_45%,transparent)] px-2 text-xs font-medium text-[var(--md-sys-color-on-surface)] outline-none transition-colors';
 
   return (
     <div className="flex w-full flex-col gap-2">
@@ -105,31 +105,39 @@ const CompactManualProxyForm: React.FC<{
         </button>
       </div>
 
-      {/* 代理认证（可选）：留空表示该代理无需鉴权 */}
-      <div className="flex w-full items-center gap-2 rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_28%,transparent)] px-4 py-2">
-        <span className="shrink-0 text-[11px] font-semibold text-[var(--md-sys-color-on-surface-variant)]">
-          {t('settingsOutboundAuthTitle')}
-        </span>
-        <input
-          type="text"
-          value={draft.username ?? ''}
-          placeholder={t('settingsOutboundAuthUsername')}
-          autoComplete="off"
-          onChange={(e) => onAuthChange({ username: e.target.value, password: draft.password ?? '' })}
-          className={clsx(inputBase, 'min-w-0 flex-1')}
-        />
-        <input
-          type="password"
-          value={draft.password ?? ''}
-          placeholder={t('settingsOutboundAuthPassword')}
-          autoComplete="new-password"
-          onChange={(e) => onAuthChange({ username: draft.username ?? '', password: e.target.value })}
-          className={clsx(inputBase, 'min-w-0 flex-1 font-mono')}
-        />
-      </div>
+      <ProxyAuthentication draft={draft} onAuthChange={onAuthChange} />
     </div>
   );
 };
+
+function ProxyAuthentication({ draft, onAuthChange }: Pick<
+  React.ComponentProps<typeof CompactManualProxyForm>, 'draft' | 'onAuthChange'
+>) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex w-full items-center gap-2 rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_28%,transparent)] px-4 py-2">
+      <span className="shrink-0 text-[11px] font-semibold text-[var(--md-sys-color-on-surface-variant)]">
+        {t('settingsOutboundAuthTitle')}
+      </span>
+      <input
+        type="text"
+        value={draft.username ?? ''}
+        placeholder={t('settingsOutboundAuthUsername')}
+        autoComplete="off"
+        onChange={(e) => onAuthChange({ username: e.target.value, password: draft.password ?? '' })}
+        className={clsx(inputBase, 'min-w-0 flex-1')}
+      />
+      <input
+        type="password"
+        value={draft.password ?? ''}
+        placeholder={t('settingsOutboundAuthPassword')}
+        autoComplete="new-password"
+        onChange={(e) => onAuthChange({ username: draft.username ?? '', password: e.target.value })}
+        className={clsx(inputBase, 'min-w-0 flex-1 font-mono')}
+      />
+    </div>
+  );
+}
 
 /**
  * 出站代理设置卡片。

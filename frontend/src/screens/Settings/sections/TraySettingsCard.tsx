@@ -84,7 +84,7 @@ interface TraySettingsCardProps {
 }
 
 export function TraySettingsCard({ config, onUpdateConfig, currentModel }: TraySettingsCardProps) {
-  const { t, language } = useTranslation();
+  const { t } = useTranslation();
   const trayConfig: TrayTitleConfig = useMemo(() => ({
     show_only_icon: false,
     show_active_sessions: true,
@@ -99,21 +99,6 @@ export function TraySettingsCard({ config, onUpdateConfig, currentModel }: TrayS
     const next: TrayTitleConfig = { ...trayConfig, ...patch };
     onUpdateConfig({ tray_config: next });
   }, [onUpdateConfig, trayConfig]);
-
-  const previewText = useMemo(() => {
-    if (trayConfig.show_only_icon) return '';
-    const isLabeled = trayConfig.style === 'labeled';
-    const isZh = language === 'zh-CN';
-    const parts: string[] = [];
-    if (trayConfig.show_active_sessions) parts.push(isLabeled ? (isZh ? '会话 1' : 'SES 1') : '1');
-    if (trayConfig.show_avg_duration) parts.push(isLabeled ? (isZh ? '耗时 1.25s' : 'LAT 1.25s') : '1.25s');
-    if (trayConfig.show_tps) parts.push(isLabeled ? 'TPS 45.2' : '45.2t/s');
-    if (trayConfig.show_latest_model) {
-      const sampleModel = currentModel || (language === 'zh-CN' ? '自动模型' : 'auto-model');
-      parts.push(sampleModel);
-    }
-    return parts.join(' · ');
-  }, [language, trayConfig, currentModel]);
 
   return (
     <SettingsCard title={t('settingsTrayCardTitle')} icon={<Activity size={18} />}>
@@ -133,33 +118,7 @@ export function TraySettingsCard({ config, onUpdateConfig, currentModel }: TrayS
         <>
           <SettingsDivider />
 
-          {/* 效果实时预览条 */}
-          <div className="py-2 flex items-center justify-between gap-4">
-            <div className="flex flex-col gap-0.5">
-              <span className="text-xs font-semibold text-[var(--md-sys-color-on-surface)]">
-                {t('settingsTrayPreviewTitle')}
-              </span>
-              <span className="text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
-                {t('settingsTrayPreviewDesc')}
-              </span>
-            </div>
-            <div
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-mono font-medium shadow-2xs select-none"
-              style={{
-                backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 70%, transparent)',
-                border: '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
-              }}
-            >
-              <StudioBrandMark className="w-3.5 h-3.5 shrink-0" />
-              <span
-                className="w-1.5 h-1.5 rounded-full shrink-0"
-                style={{ backgroundColor: 'var(--studio-badge-success-dot)' }}
-              />
-              <span className="text-[var(--studio-text-primary)]">
-                {previewText || t('settingsTrayPreviewEmpty')}
-              </span>
-            </div>
-          </div>
+          <TrayPreview trayConfig={trayConfig} currentModel={currentModel} />
 
           <SettingsDivider />
 
@@ -184,5 +143,51 @@ export function TraySettingsCard({ config, onUpdateConfig, currentModel }: TrayS
         </>
       )}
     </SettingsCard>
+  );
+}
+
+function TrayPreview({ trayConfig, currentModel }: { trayConfig: TrayTitleConfig; currentModel: string }) {
+  const { t, language } = useTranslation();
+  const previewText = useMemo(() => {
+    const isLabeled = trayConfig.style === 'labeled';
+    const isZh = language === 'zh-CN';
+    const parts: string[] = [];
+    if (trayConfig.show_active_sessions) parts.push(isLabeled ? (isZh ? '会话 1' : 'SES 1') : '1');
+    if (trayConfig.show_avg_duration) parts.push(isLabeled ? (isZh ? '耗时 1.25s' : 'LAT 1.25s') : '1.25s');
+    if (trayConfig.show_tps) parts.push(isLabeled ? 'TPS 45.2' : '45.2t/s');
+    if (trayConfig.show_latest_model) {
+      const sampleModel = currentModel || (language === 'zh-CN' ? '自动模型' : 'auto-model');
+      parts.push(sampleModel);
+    }
+    return parts.join(' · ');
+  }, [language, trayConfig, currentModel]);
+
+  return (
+    <div className="py-2 flex items-center justify-between gap-4">
+      <div className="flex flex-col gap-0.5">
+        <span className="text-xs font-semibold text-[var(--md-sys-color-on-surface)]">
+          {t('settingsTrayPreviewTitle')}
+        </span>
+        <span className="text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
+          {t('settingsTrayPreviewDesc')}
+        </span>
+      </div>
+      <div
+        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-mono font-medium shadow-2xs select-none"
+        style={{
+          backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 70%, transparent)',
+          border: '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
+        }}
+      >
+        <StudioBrandMark className="w-3.5 h-3.5 shrink-0" />
+        <span
+          className="w-1.5 h-1.5 rounded-full shrink-0"
+          style={{ backgroundColor: 'var(--studio-badge-success-dot)' }}
+        />
+        <span className="text-[var(--studio-text-primary)]">
+          {previewText || t('settingsTrayPreviewEmpty')}
+        </span>
+      </div>
+    </div>
   );
 }

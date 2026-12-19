@@ -41,8 +41,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   initialSection = "general",
   initialSectionNonce = 0,
 }) => {
-  const storeConfig = useConfigStore((s) => s.config);
-  const activeConfig = propConfig ?? storeConfig;
+  const activeConfig = useConfigStore((s) => propConfig ?? s.config);
 
   const [activeTab, setActiveTab] = useState<SettingsSectionId>(initialSection);
 

@@ -1,4 +1,4 @@
-import type { AppConfig, ModelRouteVariant, Provider, ProviderModelBinding, SubagentRoleRule } from '../../../types/ipc';
+import type { AppConfig, ModelRouteVariant, Provider, SubagentRoleRule } from '../../../types/ipc';
 import type { I18nDictionary } from '../../../i18n';
 import { groupOfficialModels } from '../../../domain/model/grouping.ts';
 import type { OfficialCatalogModel } from '../../../domain/model/types';
@@ -11,6 +11,21 @@ export type SubagentRoleBucket = (typeof SUBAGENT_ROLE_BUCKETS)[number];
 export function normalizeSubagentMode(raw?: string | null): SubagentModelMode {
   if (raw === 'custom' || raw === 'inherit' || raw === 'official_default') return raw;
   return 'official_default';
+}
+
+export function resolveSubagentModelSelection(
+  policy: { mode: string; model_id: string | null } | undefined,
+  candidates: readonly SubagentModelCandidate[],
+) {
+  const selectedMode = normalizeSubagentMode(policy?.mode);
+  const selectedModelId = policy?.model_id ?? null;
+  const isCurrentModelAvailable =
+    selectedMode !== 'custom' ||
+    !selectedModelId?.trim() ||
+    candidates.some((candidate) => candidate.id === selectedModelId);
+  const modelForMode = (mode: SubagentModelMode) =>
+    mode === 'custom' ? selectedModelId || candidates[0]?.id || null : selectedModelId;
+  return { selectedMode, selectedModelId, isCurrentModelAvailable, modelForMode };
 }
 
 export function normalizeSubagentRuleMatch(raw: string): string {
@@ -121,17 +136,20 @@ export function resolveHostVisibleSubagentCandidates(
   const providersById = new Map<string, Provider>(
     (config.providers || []).map((provider) => [provider.id, provider]),
   );
-  const enabledBindings = (config.provider_model_bindings || []).filter((binding) => binding.enabled);
-  const enabledVariants = (config.model_route_variants || []).filter(
-    (variant: ModelRouteVariant) =>
-      variant.kind !== 'tiered' && variant.enabled && variant.catalog_model_id.trim() !== '',
-  );
-
-  for (const binding of enabledBindings as ProviderModelBinding[]) {
+  // 变体按绑定索引，仍以绑定和各绑定内变体的原始顺序展示。
+  const variants = new Map<string, ModelRouteVariant[]>();
+  for (const variant of config.model_route_variants ?? []) {
+    if (variant.kind === 'tiered' || !variant.enabled || !variant.catalog_model_id.trim()) continue;
+    const id = variant.binding_id ?? '';
+    const group = variants.get(id);
+    if (group) group.push(variant);
+    else variants.set(id, [variant]);
+  }
+  for (const binding of config.provider_model_bindings ?? []) {
+    if (!binding.enabled) continue;
     const provider = providersById.get(binding.provider_config_id);
     if (!provider || provider.enabled === false) continue;
-    for (const variant of enabledVariants) {
-      if ((variant.binding_id ?? '') !== binding.binding_id) continue;
+    for (const variant of variants.get(binding.binding_id) ?? []) {
       candidates.push({
         id: variant.catalog_model_id,
         displayName: variant.display_name.trim() || binding.display_name,
