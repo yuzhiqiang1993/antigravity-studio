@@ -36,8 +36,8 @@ function isDocumentHidden(): boolean {
   return typeof document !== 'undefined' && document.visibilityState === 'hidden';
 }
 
-function bindStoreEvents() {
-  const subscriptions = [
+function bindStreamEvents() {
+  return [
     // Bind the MyGo 'topology_event' event channel（直接注入独立流式 Store，窗口隐藏时跳过高频重绘）
     StudioEvents.onTopologyEvent((event) => {
       if (isDocumentHidden()) return;
@@ -53,7 +53,12 @@ function bindStoreEvents() {
       if (isDocumentHidden()) return;
       useOverviewStore.getState().applyActivityLog(log);
     }),
+  ];
+}
 
+function bindStoreEvents() {
+  const subscriptions = [
+    ...bindStreamEvents(),
     StudioEvents.onQuotaUpdated((event) => {
       useAccountStore.getState().applyQuotaSnapshot(event.account_id, event.quota);
     }),
@@ -139,29 +144,29 @@ function bindStoreEvents() {
   };
 }
 
+// 从隐藏/最小化恢复可见时，用纯本地缓存快照补齐隐藏期间跳过的后端广播，不触发上游网络请求。
+function syncSnapshotsAfterHidden() {
+  void useAccountStore.getState().fetchAccounts().catch(() => {});
+  void useAccountStore.getState().fetchQuotas().catch(() => {});
+  void useConfigStore.getState().fetchConfig().catch(() => {});
+  void useOverviewStore.getState().fetchRecentLogs().catch(() => {});
+  void useUpdateStore.getState().syncFromSnapshot().catch(() => {});
+  void useNodeCheckStore.getState().restore();
+  const cdpStore = useHostCdpStore.getState();
+  if (cdpStore.statusesLoaded) {
+    void cdpStore.fetchStatus(true).catch(() => {});
+  }
+  void StudioApi.consumePendingUpdateDialog()
+    .then((pendingOpen) => {
+      if (pendingOpen) useUpdateStore.getState().openUpdateDialog();
+    })
+    .catch(() => {});
+}
+
 function bindWindowActivation(onVisibilityChanged?: (visible: boolean) => void) {
   // 监听窗口重新获得焦点与可见性恢复：即时增量感知宿主切号、活跃状态及宿主安装/运行变化
   let lastFocusTrigger = 0;
   let wasHidden = isDocumentHidden();
-
-  // 从隐藏/最小化恢复可见时，用纯本地缓存快照补齐隐藏期间跳过的后端广播，不触发上游网络请求。
-  const syncSnapshotsAfterHidden = () => {
-    void useAccountStore.getState().fetchAccounts().catch(() => {});
-    void useAccountStore.getState().fetchQuotas().catch(() => {});
-    void useConfigStore.getState().fetchConfig().catch(() => {});
-    void useOverviewStore.getState().fetchRecentLogs().catch(() => {});
-    void useUpdateStore.getState().syncFromSnapshot().catch(() => {});
-    void useNodeCheckStore.getState().restore();
-    const cdpStore = useHostCdpStore.getState();
-    if (cdpStore.statusesLoaded) {
-      void cdpStore.fetchStatus(true).catch(() => {});
-    }
-    void StudioApi.consumePendingUpdateDialog()
-      .then((pendingOpen) => {
-        if (pendingOpen) useUpdateStore.getState().openUpdateDialog();
-      })
-      .catch(() => {});
-  };
 
   const handleWindowActive = () => {
     const now = Date.now();
@@ -291,9 +296,7 @@ function useOverviewPolling(
   }, [currentTab, visibilityHandlerRef]);
 }
 
-export function useAppRuntime({
-  currentTab, setCurrentTab, setIsSidebarCollapsed, preloadDefaultUsageStats,
-}: AppRuntimeOptions) {
+function useWindowAppearance() {
   const reducedMotion = useReducedMotion();
   const isDark = useIsDarkTheme();
   const themeMode = useThemeStore((s) => s.themeMode);
@@ -313,6 +316,12 @@ export function useAppRuntime({
     document.documentElement.dataset.reducedMotion = String(reducedMotion);
     return () => { delete document.documentElement.dataset.reducedMotion; };
   }, [reducedMotion]);
+}
+
+export function useAppRuntime({
+  currentTab, setCurrentTab, setIsSidebarCollapsed, preloadDefaultUsageStats,
+}: AppRuntimeOptions) {
+  useWindowAppearance();
 
   // 细粒度原子选择器订阅，彻底杜绝根组件因在途会话、配额或下载进度波动产生全局雪崩 Re-render
   const autoCheckUpdate = useConfigStore((s) => s.config?.auto_check_update);

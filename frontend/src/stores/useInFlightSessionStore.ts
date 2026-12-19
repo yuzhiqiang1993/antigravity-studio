@@ -95,9 +95,6 @@ function activeSessionTracksEqual(a: ActiveSessionTrack[], b: ActiveSessionTrack
   return true;
 }
 
-const sessionsRequestGuard = createLatestRequestGuard();
-const sessionsVersionGuard = createLatestRequestGuard();
-
 export interface InFlightSessionState {
   activeSessions: ActiveSessionTrack[];
   latestEvent: TopologyEvent | SessionSnapshotEvent | null;
@@ -128,41 +125,46 @@ function commitSessionTracks(
  * 将实时拓扑节点流与高频 token/TPS 刷新从 OverviewStore 剥离，
  * 确保流式推流期间仅有拓扑大盘子组件按需重绘，不触发 OverviewScreen 顶层重渲染。
  */
-export const useInFlightSessionStore = create<InFlightSessionState>()((set, get) => ({
-  activeSessions: [],
-  latestEvent: null,
+export const useInFlightSessionStore = create<InFlightSessionState>()((set, get) => {
+  const sessionsRequestGuard = createLatestRequestGuard();
+  const sessionsVersionGuard = createLatestRequestGuard();
 
-  setLatestEvent: (event) => {
-    if (!event) return;
-    if (Array.isArray(event)) {
-      get().setActiveSessions(event);
-    } else if ('sessions' in event && Array.isArray(event.sessions)) {
+  return {
+    activeSessions: [],
+    latestEvent: null,
+
+    setLatestEvent: (event) => {
+      if (!event) return;
+      if (Array.isArray(event)) {
+        get().setActiveSessions(event);
+      } else if ('sessions' in event && Array.isArray(event.sessions)) {
+        sessionsVersionGuard.invalidate();
+        commitSessionTracks(set, event.sessions, event);
+      } else {
+        set({ latestEvent: event });
+      }
+    },
+
+    setActiveSessions: (activeSessions) => {
+      // Even a deduplicated/empty event must invalidate older RPC snapshots.
       sessionsVersionGuard.invalidate();
-      commitSessionTracks(set, event.sessions, event);
-    } else {
-      set({ latestEvent: event });
-    }
-  },
+      commitSessionTracks(set, activeSessions ?? []);
+    },
 
-  setActiveSessions: (activeSessions) => {
-    // Even a deduplicated/empty event must invalidate older RPC snapshots.
-    sessionsVersionGuard.invalidate();
-    commitSessionTracks(set, activeSessions ?? []);
-  },
+    beginOverviewRead: () => ({
+      request: sessionsRequestGuard.next(),
+      version: sessionsVersionGuard.current(),
+    }),
 
-  beginOverviewRead: () => ({
-    request: sessionsRequestGuard.next(),
-    version: sessionsVersionGuard.current(),
-  }),
-
-  commitOverviewRead: (request, version, sessions) => {
-    if (
-      !sessionsRequestGuard.isCurrent(request) ||
-      !sessionsVersionGuard.isCurrent(version) ||
-      !Array.isArray(sessions)
-    ) {
-      return null;
-    }
-    return commitSessionTracks(set, sessions);
-  },
-}));
+    commitOverviewRead: (request, version, sessions) => {
+      if (
+        !sessionsRequestGuard.isCurrent(request) ||
+        !sessionsVersionGuard.isCurrent(version) ||
+        !Array.isArray(sessions)
+      ) {
+        return null;
+      }
+      return commitSessionTracks(set, sessions);
+    },
+  };
+});

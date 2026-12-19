@@ -4,8 +4,6 @@ import { StudioApi } from '../ipc/bindings';
 import { createLatestRequestGuard } from '../utils/latestRequestGuard';
 import { useThemeStore } from './useThemeStore';
 
-const configReadGuard = createLatestRequestGuard();
-
 interface ConfigState {
   config: AppConfig | null;
   fetchConfig: () => Promise<AppConfig | null>;
@@ -23,70 +21,74 @@ interface ConfigState {
  * 统一承载 `AppConfig` 读写与版本归并，变更后自动同步 `useThemeStore`，
  * 根除多 Store 各自拉取 `getConfig()` 与主题状态失步问题。
  */
-export const useConfigStore = create<ConfigState>()((set, get) => ({
-  config: null,
+export const useConfigStore = create<ConfigState>()((set, get) => {
+  const configReadGuard = createLatestRequestGuard();
 
-  fetchConfig: async () => {
-    const token = configReadGuard.next();
-    try {
-      const config = await StudioApi.getConfig();
-      const current = get().config;
-      if (!configReadGuard.isCurrent(token) && (config?.config_revision ?? 0) <= (current?.config_revision ?? 0)) {
-        return current;
+  return {
+    config: null,
+
+    fetchConfig: async () => {
+      const token = configReadGuard.next();
+      try {
+        const config = await StudioApi.getConfig();
+        const current = get().config;
+        if (!configReadGuard.isCurrent(token) && (config?.config_revision ?? 0) <= (current?.config_revision ?? 0)) {
+          return current;
+        }
+        if (!config) return null;
+        get().applyConfig(config);
+        return get().config;
+      } catch (e) {
+        console.error('[useConfigStore] fetchConfig error:', e);
+        return null;
       }
-      if (!config) return null;
-      get().applyConfig(config);
-      return get().config;
-    } catch (e) {
-      console.error('[useConfigStore] fetchConfig error:', e);
-      return null;
-    }
-  },
+    },
 
-  saveConfig: async (cfg: AppConfig) => {
-    await StudioApi.saveConfig(cfg);
-    await get().fetchConfig();
-  },
+    saveConfig: async (cfg: AppConfig) => {
+      await StudioApi.saveConfig(cfg);
+      await get().fetchConfig();
+    },
 
-  patchAndSave: async (patch: Partial<AppConfig>, fallbackConfig?: AppConfig | null) => {
-    const current = get().config ?? fallbackConfig ?? (await get().fetchConfig());
-    if (!current) {
-      throw new Error('Configuration not loaded');
-    }
-    await get().saveConfig({ ...current, ...patch });
-  },
-
-  saveProvider: async (provider: ProviderConfig) => {
-    const config = get().config;
-    if (!config) return;
-    const existingProviders = config.providers || [];
-    const index = existingProviders.findIndex((p) => p.id === provider.id);
-    const updatedProviders =
-      index >= 0
-        ? existingProviders.map((item, i) => (i === index ? provider : item))
-        : [...existingProviders, provider];
-    await get().saveConfig({ ...config, providers: updatedProviders });
-  },
-
-  deleteProvider: async (providerId: string) => {
-    const config = get().config;
-    if (!config || !config.providers) return;
-    const updatedProviders = config.providers.filter((p) => p.id !== providerId);
-    await get().saveConfig({ ...config, providers: updatedProviders });
-  },
-
-  applyConfig: (cfg: AppConfig) => {
-    if (!cfg) return;
-    let applied = false;
-    set((state) => {
-      if ((cfg.config_revision ?? 0) < (state.config?.config_revision ?? 0)) {
-        return state;
+    patchAndSave: async (patch: Partial<AppConfig>, fallbackConfig?: AppConfig | null) => {
+      const current = get().config ?? fallbackConfig ?? (await get().fetchConfig());
+      if (!current) {
+        throw new Error('Configuration not loaded');
       }
-      applied = true;
-      return { config: cfg };
-    });
-    if (applied) {
-      useThemeStore.getState().syncFromConfig(cfg);
-    }
-  },
-}));
+      await get().saveConfig({ ...current, ...patch });
+    },
+
+    saveProvider: async (provider: ProviderConfig) => {
+      const config = get().config;
+      if (!config) return;
+      const existingProviders = config.providers || [];
+      const index = existingProviders.findIndex((p) => p.id === provider.id);
+      const updatedProviders =
+        index >= 0
+          ? existingProviders.map((item, i) => (i === index ? provider : item))
+          : [...existingProviders, provider];
+      await get().saveConfig({ ...config, providers: updatedProviders });
+    },
+
+    deleteProvider: async (providerId: string) => {
+      const config = get().config;
+      if (!config || !config.providers) return;
+      const updatedProviders = config.providers.filter((p) => p.id !== providerId);
+      await get().saveConfig({ ...config, providers: updatedProviders });
+    },
+
+    applyConfig: (cfg: AppConfig) => {
+      if (!cfg) return;
+      let applied = false;
+      set((state) => {
+        if ((cfg.config_revision ?? 0) < (state.config?.config_revision ?? 0)) {
+          return state;
+        }
+        applied = true;
+        return { config: cfg };
+      });
+      if (applied) {
+        useThemeStore.getState().syncFromConfig(cfg);
+      }
+    },
+  };
+});

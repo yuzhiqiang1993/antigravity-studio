@@ -5,7 +5,6 @@ import { createLatestRequestGuard } from '../utils/latestRequestGuard';
 import { useModelStore } from './useModelStore';
 
 const AUTO_FOCUS_RETRY_COOLDOWN_MS = 10_000;
-const healthReads = createLatestRequestGuard();
 
 function checkedAt(status: UpstreamHealthStatus | null): number {
   return status?.last_checked_at ?? 0;
@@ -25,55 +24,59 @@ export function isUpstreamHealthIssue(status: UpstreamHealthStatus | null | unde
   return Boolean(status && status.status && status.status !== 'healthy' && status.kind !== 'healthy');
 }
 
-export const useUpstreamHealthStore = create<UpstreamHealthState>()((set, get) => ({
-  status: null,
-  isRetrying: false,
-  lastAutoRetryAt: 0,
+export const useUpstreamHealthStore = create<UpstreamHealthState>()((set, get) => {
+  const healthReads = createLatestRequestGuard();
 
-  fetchStatus: async () => {
-    const request = healthReads.next();
-    const next = await StudioApi.getUpstreamHealth();
-    if (healthReads.isCurrent(request)) get().applyStatus(next);
-    return get().status ?? next;
-  },
+  return {
+    status: null,
+    isRetrying: false,
+    lastAutoRetryAt: 0,
 
-  applyStatus: (next) => {
-    if (!next || !next.status || typeof next.status !== 'string' || checkedAt(next) < checkedAt(get().status)) return;
-    // 切换目录账号时健康检查时间可能不变，事件仍须使之前的读取失效。
-    healthReads.invalidate();
-    set({ status: next });
-  },
+    fetchStatus: async () => {
+      const request = healthReads.next();
+      const next = await StudioApi.getUpstreamHealth();
+      if (healthReads.isCurrent(request)) get().applyStatus(next);
+      return get().status ?? next;
+    },
 
-  retrySync: async () => {
-    if (get().isRetrying) return null;
-    const previous = get().status;
-    set({ isRetrying: true });
-    try {
-      const next = await StudioApi.retryUpstreamSync();
-      const current = get().status;
-      if (checkedAt(next) < checkedAt(current)) return null;
-      if (current === previous || checkedAt(next) > checkedAt(current)) get().applyStatus(next);
-      const status = get().status;
-      if (status && !isUpstreamHealthIssue(status)) {
-        void useModelStore.getState().fetchOfficialCatalog().catch(() => {});
+    applyStatus: (next) => {
+      if (!next || !next.status || typeof next.status !== 'string' || checkedAt(next) < checkedAt(get().status)) return;
+      // 切换目录账号时健康检查时间可能不变，事件仍须使之前的读取失效。
+      healthReads.invalidate();
+      set({ status: next });
+    },
+
+    retrySync: async () => {
+      if (get().isRetrying) return null;
+      const previous = get().status;
+      set({ isRetrying: true });
+      try {
+        const next = await StudioApi.retryUpstreamSync();
+        const current = get().status;
+        if (checkedAt(next) < checkedAt(current)) return null;
+        if (current === previous || checkedAt(next) > checkedAt(current)) get().applyStatus(next);
+        const status = get().status;
+        if (status && !isUpstreamHealthIssue(status)) {
+          void useModelStore.getState().fetchOfficialCatalog().catch(() => {});
+        }
+        return status;
+      } finally {
+        set({ isRetrying: false });
       }
-      return status;
-    } finally {
-      set({ isRetrying: false });
-    }
-  },
+    },
 
-  maybeAutoRetryOnFocus: async () => {
-    const state = get();
-    if (!isUpstreamHealthIssue(state.status) || state.isRetrying) {
-      return false;
-    }
-    const now = Date.now();
-    if (now - state.lastAutoRetryAt < AUTO_FOCUS_RETRY_COOLDOWN_MS) {
-      return false;
-    }
-    set({ lastAutoRetryAt: now });
-    const next = await get().retrySync();
-    return Boolean(next && !isUpstreamHealthIssue(next));
-  },
-}));
+    maybeAutoRetryOnFocus: async () => {
+      const state = get();
+      if (!isUpstreamHealthIssue(state.status) || state.isRetrying) {
+        return false;
+      }
+      const now = Date.now();
+      if (now - state.lastAutoRetryAt < AUTO_FOCUS_RETRY_COOLDOWN_MS) {
+        return false;
+      }
+      set({ lastAutoRetryAt: now });
+      const next = await get().retrySync();
+      return Boolean(next && !isUpstreamHealthIssue(next));
+    },
+  };
+});

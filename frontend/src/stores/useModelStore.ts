@@ -4,8 +4,6 @@ import type { OfficialCatalogSnapshot } from '../types/ipc';
 import { StudioApi } from '../ipc/bindings';
 import { useConfigStore } from './useConfigStore';
 
-let ensureAvailableCatalogInFlight: { version: number; promise: Promise<void> } | null = null;
-
 interface ModelState {
   officialCatalog: OfficialCatalogSnapshot | null;
 
@@ -24,107 +22,113 @@ interface ModelState {
   refreshOfficialCatalog: () => Promise<void>;
 }
 
+function invalidateCatalog(state: ModelState) {
+  return {
+    officialCatalog: null,
+    catalogVersion: state.catalogVersion + 1,
+    catalogRefreshing: false,
+    catalogError: null,
+  };
+}
 
 const createCatalogActions: ActionSlice<ModelState,
   'setCatalogSource' | 'suspendCatalog' | 'ensureOfficialCatalog' | 'ensureAvailableOfficialCatalog' | 'fetchOfficialCatalog' | 'refreshOfficialCatalog'
-> = (set, get) => ({
-  setCatalogSource: (source) => {
-    if (source === get().catalogSource) return;
-    set((state) => ({
-      catalogSource: source,
-      officialCatalog: null,
-      catalogVersion: state.catalogVersion + 1,
-      catalogRefreshing: false,
-      catalogError: null,
-    }));
-  },
+> = (set, get) => {
+  let pendingCatalog: { version: number; promise: Promise<void> } | null = null;
 
-  suspendCatalog: (suspended) =>
-    set((state) => ({
-      catalogSuspended: suspended,
-      officialCatalog: null,
-      catalogVersion: state.catalogVersion + 1,
-      catalogRefreshing: false,
-      catalogError: null,
-    })),
+  return {
+    setCatalogSource: (source) => {
+      if (source === get().catalogSource) return;
+      set((state) => ({
+        catalogSource: source,
+        ...invalidateCatalog(state),
+      }));
+    },
 
-  ensureOfficialCatalog: async (source, unavailableError) => {
-    get().setCatalogSource(source);
-    if (get().catalogSuspended) return;
-    if (unavailableError) {
-      set({ officialCatalog: null, catalogError: unavailableError });
-      return;
-    }
-    const state = get();
-    // 已有匹配目录或本来源版本已尝试同步时，切页/就绪态变化不再次请求上游。
-    if (
-      state.officialCatalog?.models.length ||
-      state.catalogRefreshing ||
-      state.catalogSyncVersion === state.catalogVersion
-    ) {
-      return;
-    }
-    await get().refreshOfficialCatalog();
-  },
+    suspendCatalog: (suspended) =>
+      set((state) => ({
+        catalogSuspended: suspended,
+        ...invalidateCatalog(state),
+      })),
 
-  ensureAvailableOfficialCatalog: async () => {
-    const state = get();
-    if (state.catalogSuspended || state.catalogRefreshing || state.officialCatalog?.models.length) {
-      return;
-    }
-    const version = state.catalogVersion;
-    if (!ensureAvailableCatalogInFlight || ensureAvailableCatalogInFlight.version !== version) {
-      let current: { version: number; promise: Promise<void> } | null = null;
-      current = {
-        version,
-        promise: (async () => {
-          try {
-            await StudioApi.ensureOfficialCatalog();
-            if (version === get().catalogVersion && !get().catalogSuspended && !get().catalogRefreshing) {
-              await get().fetchOfficialCatalog(version);
+    ensureOfficialCatalog: async (source, unavailableError) => {
+      get().setCatalogSource(source);
+      if (get().catalogSuspended) return;
+      if (unavailableError) {
+        set({ officialCatalog: null, catalogError: unavailableError });
+        return;
+      }
+      const state = get();
+      // 已有匹配目录或本来源版本已尝试同步时，切页/就绪态变化不再次请求上游。
+      if (
+        state.officialCatalog?.models.length ||
+        state.catalogRefreshing ||
+        state.catalogSyncVersion === state.catalogVersion
+      ) {
+        return;
+      }
+      await get().refreshOfficialCatalog();
+    },
+
+    ensureAvailableOfficialCatalog: async () => {
+      const state = get();
+      if (state.catalogSuspended || state.catalogRefreshing || state.officialCatalog?.models.length) {
+        return;
+      }
+      const version = state.catalogVersion;
+      if (!pendingCatalog || pendingCatalog.version !== version) {
+        let current: { version: number; promise: Promise<void> } | null = null;
+        current = {
+          version,
+          promise: (async () => {
+            try {
+              await StudioApi.ensureOfficialCatalog();
+              if (version === get().catalogVersion && !get().catalogSuspended && !get().catalogRefreshing) {
+                await get().fetchOfficialCatalog(version);
+              }
+            } catch {
+              // 宿主未登录、未录入或离线时保持空目录，不阻塞非模型页界面。
+            } finally {
+              if (pendingCatalog === current) {
+                pendingCatalog = null;
+              }
             }
-          } catch {
-            // 宿主未登录、未录入或离线时保持空目录，不阻塞非模型页界面。
-          } finally {
-            if (ensureAvailableCatalogInFlight === current) {
-              ensureAvailableCatalogInFlight = null;
-            }
-          }
-        })(),
-      };
-      ensureAvailableCatalogInFlight = current;
-    }
-    await ensureAvailableCatalogInFlight.promise;
-  },
+          })(),
+        };
+        pendingCatalog = current;
+      }
+      await pendingCatalog.promise;
+    },
 
-  fetchOfficialCatalog: async (version) => {
-    if (get().catalogSuspended || (version === undefined && get().catalogRefreshing)) return;
-    const expected = version ?? get().catalogVersion;
-    const sequence = get().catalogReadSequence + 1;
-    set({ catalogReadSequence: sequence });
-    const snapshot = await StudioApi.getOfficialCatalog();
-    if (expected !== get().catalogVersion) throw new Error('Official catalog source changed');
-    if (sequence !== get().catalogReadSequence) throw new Error('Official catalog read superseded');
-    if (!snapshot || !Array.isArray(snapshot.models)) throw new Error('Invalid official catalog snapshot');
-    set({ officialCatalog: snapshot });
-  },
+    fetchOfficialCatalog: async (version) => {
+      if (get().catalogSuspended || (version === undefined && get().catalogRefreshing)) return;
+      const expected = version ?? get().catalogVersion;
+      const sequence = get().catalogReadSequence + 1;
+      set({ catalogReadSequence: sequence });
+      const snapshot = await StudioApi.getOfficialCatalog();
+      if (expected !== get().catalogVersion) throw new Error('Official catalog source changed');
+      if (sequence !== get().catalogReadSequence) throw new Error('Official catalog read superseded');
+      if (!snapshot || !Array.isArray(snapshot.models)) throw new Error('Invalid official catalog snapshot');
+      set({ officialCatalog: snapshot });
+    },
 
-  refreshOfficialCatalog: async () => {
-    if (get().catalogSuspended) throw new Error('Official catalog source is not confirmed');
-    const version = get().catalogVersion + 1;
-    set({ catalogVersion: version, catalogSyncVersion: version, catalogRefreshing: true, catalogError: null });
-    try {
-      await StudioApi.syncOfficialModels();
-      if (version !== get().catalogVersion) throw new Error('Official catalog source changed');
-      await get().fetchOfficialCatalog(version);
-    } catch (error) {
-      if (version === get().catalogVersion) set({ catalogError: String(error) });
-      throw error;
-    } finally {
-      if (version === get().catalogVersion) set({ catalogRefreshing: false });
-    }
-  },
-});
+    refreshOfficialCatalog: async () => {
+      if (get().catalogSuspended) throw new Error('Official catalog source is not confirmed');
+      const version = get().catalogVersion + 1;
+      set({ catalogVersion: version, catalogSyncVersion: version, catalogRefreshing: true, catalogError: null });
+      try {
+        await StudioApi.syncOfficialModels();
+        if (version !== get().catalogVersion) throw new Error('Official catalog source changed');
+        await get().fetchOfficialCatalog(version);
+      } catch (error) {
+        if (version === get().catalogVersion) set({ catalogError: String(error) });
+        throw error;
+      } finally {
+        if (version === get().catalogVersion) set({ catalogRefreshing: false });
+      }
+    },
+  };
+};
 
 export const useModelStore = create<ModelState>()((...args) => ({
   officialCatalog: null,
@@ -159,11 +163,6 @@ useConfigStore.subscribe((nextState, prevState) => {
                 !state.catalogSource.startsWith(`${nextCfg.official_catalog_host}:`)),
           );
     if (!changed) return state;
-    return {
-      officialCatalog: null,
-      catalogVersion: state.catalogVersion + 1,
-      catalogRefreshing: false,
-      catalogError: null,
-    };
+    return invalidateCatalog(state);
   });
 });

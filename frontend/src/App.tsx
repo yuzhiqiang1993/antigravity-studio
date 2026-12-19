@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useCallback, useState } from 'react';
 import { useTranslation } from './i18n';
 import { Sidebar } from './components/layout/Sidebar';
 import { OverviewScreen } from './screens/Overview/OverviewScreen';
@@ -38,11 +38,11 @@ export default function App() {
     currentTab, setCurrentTab, setIsSidebarCollapsed, preloadDefaultUsageStats,
   });
 
-  const openNetworkSettings = () => {
+  const openNetworkSettings = useCallback(() => {
     setSettingsInitialSection('network');
     setSettingsSectionNonce((n) => n + 1);
     setCurrentTab('settings');
-  };
+  }, []);
 
   return (
     <div className="h-screen w-screen overflow-hidden text-[var(--md-sys-color-on-background)] select-none font-sans">
@@ -71,57 +71,14 @@ export default function App() {
                   重试走整页重载：lazy 的 rejected promise 会被 React 缓存，原地重试无法恢复，
                   重载可重新拉取 index.html 与最新 hash 分包（升级后旧缓存引用的典型场景）。 */}
               <ErrorBoundary fallbackTitle={s.pageLoadFailed} labels={s} onReset={() => window.location.reload()}>
-                {currentTab === 'overview' && (
-                  <OverviewScreen
-                    onRefresh={loadData}
-                    onNavigateTab={setCurrentTab}
-                    onOpenNetworkSettings={openNetworkSettings}
-                  />
-                )}
-
-                {currentTab === 'accounts' && (
-                  <AccountsScreen
-                    onRefresh={loadData}
-                    onNavigateToSession={(sessionId) => {
-                      useSessionStore.getState().setSearchQuery(sessionId);
-                      setCurrentTab('sessions');
-                    }}
-                  />
-                )}
-
-                {currentTab === 'models' && (
-                  <ModelsScreen
-                    onNavigateToAccounts={() => setCurrentTab('accounts')}
-                    onOpenNetworkSettings={openNetworkSettings}
-                  />
-                )}
-
-                {currentTab === 'sessions' && <SessionScreen />}
-
-                {currentTab === 'usage' && (
-                  <ErrorBoundary fallbackTitle={s.usagePageLoadFailed} labels={s}>
-                    <UsageScreen
-                      onNavigateToSession={(sessionId) => {
-                        useSessionStore.getState().setSearchQuery(sessionId);
-                        setCurrentTab('sessions');
-                      }}
-                    />
-                  </ErrorBoundary>
-                )}
-
-                {currentTab === 'activity' && (
-                  <ActivityScreen onOpenNetworkSettings={openNetworkSettings} />
-                )}
-
-                {currentTab === 'backup' && <BackupScreen />}
-
-                {currentTab === 'settings' && (
-                  <SettingsScreen
-                    onRefresh={loadData}
-                    initialSection={settingsInitialSection}
-                    initialSectionNonce={settingsSectionNonce}
-                  />
-                )}
+                <ActiveScreen
+                  currentTab={currentTab}
+                  onRefresh={loadData}
+                  onNavigateTab={setCurrentTab}
+                  onOpenNetworkSettings={openNetworkSettings}
+                  settingsInitialSection={settingsInitialSection}
+                  settingsSectionNonce={settingsSectionNonce}
+                />
               </ErrorBoundary>
             </div>
           </main>
@@ -140,3 +97,63 @@ export default function App() {
     </div>
   );
 }
+
+interface ActiveScreenProps {
+  currentTab: NavTab;
+  onRefresh: () => void;
+  onNavigateTab: (tab: NavTab) => void;
+  onOpenNetworkSettings: () => void;
+  settingsInitialSection?: SettingsSectionId;
+  settingsSectionNonce: number;
+}
+
+// 折叠侧栏或打开引导时，保留当前页和列表的渲染结果。
+const ActiveScreen = memo(function ActiveScreen({
+  currentTab, onRefresh, onNavigateTab, onOpenNetworkSettings, settingsInitialSection, settingsSectionNonce,
+}: ActiveScreenProps) {
+  const { s } = useTranslation();
+  const onNavigateToSession = useCallback((sessionId: string) => {
+    useSessionStore.getState().setSearchQuery(sessionId);
+    onNavigateTab('sessions');
+  }, [onNavigateTab]);
+
+  switch (currentTab) {
+    case 'overview':
+      return (
+        <OverviewScreen
+          onRefresh={onRefresh}
+          onNavigateTab={onNavigateTab}
+          onOpenNetworkSettings={onOpenNetworkSettings}
+        />
+      );
+    case 'accounts':
+      return <AccountsScreen onRefresh={onRefresh} onNavigateToSession={onNavigateToSession} />;
+    case 'models':
+      return (
+        <ModelsScreen
+          onNavigateToAccounts={() => onNavigateTab('accounts')}
+          onOpenNetworkSettings={onOpenNetworkSettings}
+        />
+      );
+    case 'sessions':
+      return <SessionScreen />;
+    case 'usage':
+      return (
+        <ErrorBoundary fallbackTitle={s.usagePageLoadFailed} labels={s}>
+          <UsageScreen onNavigateToSession={onNavigateToSession} />
+        </ErrorBoundary>
+      );
+    case 'activity':
+      return <ActivityScreen onOpenNetworkSettings={onOpenNetworkSettings} />;
+    case 'backup':
+      return <BackupScreen />;
+    case 'settings':
+      return (
+        <SettingsScreen
+          onRefresh={onRefresh}
+          initialSection={settingsInitialSection}
+          initialSectionNonce={settingsSectionNonce}
+        />
+      );
+  }
+});
