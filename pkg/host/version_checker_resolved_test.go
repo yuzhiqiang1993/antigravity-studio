@@ -67,28 +67,68 @@ func TestHostVersionUpgradeInvalidatesStaleCaches(t *testing.T) {
 	}
 
 	// 2. CLI 可执行文件原地升级后，文件签名变化立即失效 10 分钟缓存，无需等待过期。
-	if runtime.GOOS != "windows" {
-		cliPath := filepath.Join(dir, "agy")
-		writeCli := func(ver string) {
-			t.Helper()
-			script := "#!/bin/sh\necho \"agy version " + ver + "\"\n"
-			if err := os.WriteFile(cliPath, []byte(script), 0o700); err != nil {
-				t.Fatal(err)
-			}
-		}
-		m := new(HostManager)
-		writeCli("1.4.11")
-		if got := m.readCliVersionContext(t.Context(), cliPath); got != "1.4.11" {
-			t.Fatalf("initial CLI version = %q, want 1.4.11", got)
-		}
-		writeCli("1.4.12")
-		future := time.Now().Add(2 * time.Second)
-		if err := os.Chtimes(cliPath, future, future); err != nil {
+	path := filepath.Join(dir, "agy")
+	write := func(version string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte("agy version "+version), 0700); err != nil {
 			t.Fatal(err)
 		}
-		if got := m.readCliVersionContext(t.Context(), cliPath); got != "1.4.12" {
-			t.Fatalf("upgraded CLI version = %q, want 1.4.12", got)
+	}
+	calls := 0
+	probe := func(_ context.Context, path string) string {
+		calls++
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
 		}
+		return extractSemver(string(data))
+	}
+	first, second := new(HostManager), new(HostManager)
+	check := func(m *HostManager, want string, expectedCalls int) {
+		t.Helper()
+		if got := m.cachedCLIVersion(t.Context(), path, probe); got != want || calls != expectedCalls {
+			t.Fatalf("version=%q probes=%d, want %q and %d", got, calls, want, expectedCalls)
+		}
+	}
+	write("1.4.11")
+	check(first, "1.4.11", 1)
+	check(first, "1.4.11", 1)
+	check(second, "1.4.11", 2)
+	write("1.4.12")
+	future := time.Now().Add(2 * time.Second)
+	if err := os.Chtimes(path, future, future); err != nil {
+		t.Fatal(err)
+	}
+	check(first, "1.4.12", 3)
+	check(first, "1.4.12", 3)
+	check(second, "1.4.12", 4)
+	first.clearCliVersionCache()
+	check(first, "1.4.12", 5)
+	check(second, "1.4.12", 5)
+}
+
+func TestCLIVersionCommand(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires a POSIX shell fixture")
+	}
+	path := filepath.Join(t.TempDir(), "agy")
+	const script = `#!/bin/sh
+[ "$1" = "--version" ] || exit 2
+echo "agy version 1.4.11"
+`
+	if err := os.WriteFile(path, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	// 真实脚本可能触发平台的首次启动检查，独立验证参数和版本解析。
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if got := probeCliVersionContext(ctx, path); got != "1.4.11" {
+		t.Fatalf("CLI version = %q", got)
+	}
+	cancelled, stop := context.WithCancel(t.Context())
+	stop()
+	if got := new(HostManager).readCliVersionContext(cancelled, path); got != "" {
+		t.Fatalf("cancelled probe returned %q", got)
 	}
 }
 

@@ -23,7 +23,10 @@ import (
 //
 // 宿主监视器每 3s 采样一次，若每次都 fork `agy --version` 会持续产生子进程；
 // 版本号在运行期不会变化，缓存 10 分钟足以覆盖升级场景。
-const cliVersionCacheTTL = 10 * time.Minute
+const (
+	cliVersionCacheTTL     = 10 * time.Minute
+	cliVersionProbeTimeout = 1500 * time.Millisecond
+)
 
 type cliVersionEntry struct {
 	version string
@@ -58,6 +61,15 @@ func statCliSignature(cliPath string) (string, bool) {
 // 解析失败或命令超时返回空串，由前端隐藏版本徽章；
 // 严禁回退硬编码版本（历史上曾固定为 1.3.3）。
 func (m *HostManager) readCliVersionContext(ctx context.Context, cliPath string) string {
+	return m.cachedCLIVersion(ctx, cliPath, func(parent context.Context, path string) string {
+		probeCtx, cancel := context.WithTimeout(parent, cliVersionProbeTimeout)
+		defer cancel()
+		return probeCliVersionContext(probeCtx, path)
+	})
+}
+
+// 仅在签名失效或过期时启动进程，探测预算从实际执行命令开始计算。
+func (m *HostManager) cachedCLIVersion(ctx context.Context, cliPath string, probe func(context.Context, string) string) string {
 	cliPath = strings.TrimSpace(cliPath)
 	if cliPath == "" {
 		return ""
@@ -72,7 +84,7 @@ func (m *HostManager) readCliVersionContext(ctx context.Context, cliPath string)
 	}
 	m.cliVersionMu.Unlock()
 
-	version := probeCliVersionContext(ctx, cliPath)
+	version := probe(ctx, cliPath)
 	if ctx.Err() != nil {
 		return ""
 	}
@@ -89,14 +101,11 @@ func (m *HostManager) readCliVersionContext(ctx context.Context, cliPath string)
 }
 
 // probeCliVersionContext 执行 `<cli> --version` 并提取首个语义化版本号。
-func probeCliVersionContext(parent context.Context, cliPath string) string {
+func probeCliVersionContext(ctx context.Context, cliPath string) string {
 	// Batch entries require a shell; detection never executes their source through CMD.
 	if runtime.GOOS == "windows" && strings.EqualFold(filepath.Ext(cliPath), ".cmd") {
 		return ""
 	}
-	ctx, cancel := context.WithTimeout(parent, 1500*time.Millisecond)
-	defer cancel()
-
 	cmd := exec.CommandContext(ctx, cliPath, "--version")
 	network.HideCommandWindow(cmd)
 	cmd.WaitDelay = 100 * time.Millisecond
