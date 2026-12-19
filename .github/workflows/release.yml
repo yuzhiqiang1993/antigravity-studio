@@ -96,13 +96,13 @@ jobs:
       - name: Extract Exact CHANGELOG Section
         working-directory: ${{ steps.sandbox.outputs.source }}
         env:
-          GH_TOKEN: ${{ secrets.PUBLIC_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.vars.outputs.version }}
         run: |
           set -euo pipefail
-          # 源码仓不维护 CHANGELOG；只读公开仓，不更新其文档。
-          gh api "repos/$TARGET_REPO/contents/CHANGELOG.md" --jq '.content' \
-            | base64 --decode > public-changelog.md
+          test -s CHANGELOG.md || {
+            echo '::error::缺少 CHANGELOG.md'
+            exit 1
+          }
           awk -v ver="$VERSION" '
             /^## / {
               if (found) exit
@@ -110,8 +110,8 @@ jobs:
             }
             found { print }
             END { if (!found) exit 1 }
-          ' public-changelog.md > RELEASE_NOTES.md || {
-            echo "::error::公开仓 CHANGELOG 缺少版本 [$VERSION]，拒绝编造发布说明"
+          ' CHANGELOG.md > RELEASE_NOTES.md || {
+            echo "::error::CHANGELOG.md 缺少版本 [$VERSION]，拒绝编造发布说明"
             exit 1
           }
           if ! grep -q '[^[:space:]]' RELEASE_NOTES.md; then

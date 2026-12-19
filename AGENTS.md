@@ -69,6 +69,9 @@ Antigravity Studio Core 是一个单进程桌面网关，为 Antigravity IDE、�
 │   │   └── theme/          # 主题令牌、调色板与应用逻辑
 │   ├── scripts/            # 纯逻辑验证、绑定、HUD 拼装与发布资源检查
 │   └── package.json        # 前端命令与依赖
+├── docs/                   # VitePress 在线使用指南站点（独立 docs/package.json 与 docs/bun.lock）
+├── img/                    # README 与使用指南引用的界面演示图片
+├── CHANGELOG.md            # 面向用户的公开版本变更日志（发布工作流从此提取 Release Notes）
 ├── scripts/                # 发布打包、格式/体量门禁、更新清单签名与依赖年龄检查
 └── test/                   # 专项验证与端到端辅助程序
 ```

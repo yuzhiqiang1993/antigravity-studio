@@ -1,6 +1,6 @@
 # 贡献指南
 
-普通故障和功能建议请走 [README 的反馈入口](README.md#反馈与社区)；可能涉及凭据、用户数据或更新安全的问题，先看[安全报告说明](SECURITY.md)。代码变更向源码仓库提交 PR，发布安装包不属于贡献流程。
+普通故障和功能建议请走 [README 的反馈入口](README.md#反馈与社区)；可能涉及凭据、用户数据或更新安全的问题，先看[安全报告说明](SECURITY.md)。代码变更直接向本仓库提交 PR，发布安装包不属于贡献流程。
 
 ## 开始修改
 
@@ -23,6 +23,7 @@
 | HUD 源分片 | `bun run --cwd frontend build:hud` 重新拼装，再用 `bun run --cwd frontend check:hud` 核对同步。 |
 | 生产源码体量门禁 | `go test ./scripts -run '^TestProductionSourceLines$' -count=1 -v`（即 `task check:lines`）。 |
 | 前端依赖锁文件 | `task deps:check-age`（或对两份 `bun.lock` 运行 `node scripts/check-dep-age.mjs --days 7`）。 |
+| 在线使用指南（`docs/`） | `bun install --cwd docs --frozen-lockfile && bun run --cwd docs docs:build`。 |
 
 ### 改动文件的格式门禁
 
