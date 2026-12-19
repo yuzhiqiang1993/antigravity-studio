@@ -1,9 +1,11 @@
 package codec
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -11,7 +13,7 @@ import (
 // OpenAI Chat Completions 体
 // ---------------------------------------------------------------------------
 
-func parseOpenAIChatNeutral(root, payload map[string]any, streamHint bool, diag *model.DiagnosticCollector) (*NeutralRequest, error) {
+func parseOpenAIChatNeutral(root, payload jsonwire.Object, streamHint bool, diag *model.DiagnosticCollector) (*NeutralRequest, error) {
 	req := newBaseNeutralRequest(root, payload, streamHint, []string{"model", "modelId", "model_id"}, []string{"stream"})
 	req.Temperature = firstFloatValue([]string{"temperature"}, payload, root)
 	req.MaxTokens = firstIntValue([]string{"max_tokens", "max_completion_tokens"}, payload, root)
@@ -19,9 +21,9 @@ func parseOpenAIChatNeutral(root, payload map[string]any, streamHint bool, diag 
 
 	pending := newPendingToolCalls()
 	toolNames := make(map[string]string)
+	message := make(jsonwire.Object)
 	for msgIdx, item := range firstArrayValue([]string{"messages"}, payload, root) {
-		message, ok := item.(map[string]any)
-		if !ok {
+		if !message.ReadView(item) {
 			continue
 		}
 		if err := parseOpenAIChatMessage(req, message, msgIdx, pending, toolNames); err != nil {
@@ -36,13 +38,13 @@ func parseOpenAIChatNeutral(root, payload map[string]any, streamHint bool, diag 
 
 func parseOpenAIChatMessage(
 	req *NeutralRequest,
-	message map[string]any,
+	message jsonwire.Object,
 	msgIdx int,
 	pending *pendingToolCalls,
 	toolNames map[string]string,
 ) error {
-	roleText := strings.ToLower(stringValue(message, "role"))
-	toolCallID := firstStringValue([]string{"tool_call_id", "toolCallId"}, message, nil)
+	roleText := strings.ToLower(message.Text("role"))
+	toolCallID := message.SelectedString("tool_call_id", "toolCallId")
 
 	contents, err := readOpenAIContentParts(message["content"], "Chat", true)
 	if err != nil {
@@ -51,15 +53,15 @@ func parseOpenAIChatMessage(
 
 	if roleText == "assistant" {
 		for _, key := range []string{"reasoning_content", "reasoning"} {
-			if value := message[key]; value != nil {
-				if _, ok := value.(string); !ok {
+			if message.Present(key) {
+				if message[key][0] != '"' {
 					return fmt.Errorf("Chat %s 不是可移植的可见思考文本", key)
 				}
 			}
 		}
-		text := stringValue(message, "reasoning_content")
+		text := message.Text("reasoning_content")
 		if text == "" {
-			text = stringValue(message, "reasoning")
+			text = message.Text("reasoning")
 		}
 		if text != "" {
 			contents = append([]NeutralContent{{Kind: NeutralContentThinking, Text: text}}, contents...)
@@ -69,17 +71,17 @@ func parseOpenAIChatMessage(
 		return appendSystemTextContents(req, contents, "Chat system/developer 包含无法转换的非文本内容")
 	}
 
-	for callIdx, callItem := range arrayValue(message, "tool_calls", "toolCalls") {
-		call, ok := callItem.(map[string]any)
+	for callIdx, callItem := range message.Array("tool_calls", "toolCalls") {
+		call, ok := jsonwire.AsObject(callItem)
 		if !ok {
 			continue
 		}
 		fn := call
-		if inner, ok := mapValue(call, "function"); ok {
+		if inner, ok := call.LookupObject("function"); ok {
 			fn = inner
 		}
-		name := stringValue(fn, "name")
-		id := stringValue(call, "id")
+		name := fn.Text("name")
+		id := call.Text("id")
 		syntheticID := id == ""
 		if syntheticID {
 			id = pending.next(name, msgIdx, callIdx)
@@ -100,7 +102,7 @@ func parseOpenAIChatMessage(
 	}
 
 	if roleText == "tool" || toolCallID != "" {
-		name := stringValue(message, "name")
+		name := message.Text("name")
 		id := pending.resolve(name, toolCallID, msgIdx, 0)
 		if name == "" {
 			name = toolNames[id]
@@ -128,12 +130,12 @@ func parseOpenAIChatMessage(
 // OpenAI Responses 体
 // ---------------------------------------------------------------------------
 
-func parseResponsesNeutral(root, payload map[string]any, streamHint bool, diag *model.DiagnosticCollector) (*NeutralRequest, error) {
+func parseResponsesNeutral(root, payload jsonwire.Object, streamHint bool, diag *model.DiagnosticCollector) (*NeutralRequest, error) {
 	// input 可能只是增量；没有完整历史契约时，不能静默丢弃上游续接依赖。
-	for _, source := range []map[string]any{payload, root} {
+	for _, source := range []jsonwire.Object{payload, root} {
 		for _, key := range []string{"previous_response_id", "conversation"} {
-			if value := source[key]; value != nil {
-				if text, ok := value.(string); ok && strings.TrimSpace(text) == "" {
+			if source.Present(key) {
+				if text, ok := source.String(key); ok && strings.TrimSpace(text) == "" {
 					continue
 				}
 				return nil, fmt.Errorf("Responses %s 依赖上游历史，无法证明 input 包含完整历史，不能跨协议转换", key)
@@ -149,18 +151,17 @@ func parseResponsesNeutral(root, payload map[string]any, streamHint bool, diag *
 	pending := newPendingToolCalls()
 	toolNames := make(map[string]string)
 	if input, hasInput := firstElementValue([]string{"input"}, payload, root); hasInput {
-		switch value := input.(type) {
-		case string:
+		if value, ok := jsonwire.String(input); ok {
 			if strings.TrimSpace(value) != "" {
 				req.Messages = append(req.Messages, NeutralMessage{
 					Role:     NeutralRoleUser,
 					Contents: []NeutralContent{{Kind: NeutralContentText, Text: value}},
 				})
 			}
-		case []any:
-			for itemIdx, itemValue := range value {
-				item, ok := itemValue.(map[string]any)
-				if !ok {
+		} else {
+			item := make(jsonwire.Object)
+			for itemIdx, itemValue := range jsonwire.Array(input) {
+				if !item.ReadView(itemValue) {
 					return nil, fmt.Errorf("Responses input 包含非对象项")
 				}
 				if err := parseResponsesInputItem(req, item, itemIdx, pending, toolNames, diag); err != nil {
@@ -179,21 +180,21 @@ func parseResponsesNeutral(root, payload map[string]any, streamHint bool, diag *
 
 func parseResponsesInputItem(
 	req *NeutralRequest,
-	item map[string]any,
+	item jsonwire.Object,
 	itemIdx int,
 	pending *pendingToolCalls,
 	toolNames map[string]string,
 	diag *model.DiagnosticCollector,
 ) error {
-	switch strings.ToLower(stringValue(item, "type")) {
+	switch strings.ToLower(item.Text("type")) {
 	case "function_call":
-		name := stringValue(item, "name")
-		id := firstStringValue([]string{"call_id", "id"}, item)
+		name := item.Text("name")
+		id := item.SelectedString("call_id", "id")
 		syntheticID := id == ""
 		if syntheticID {
 			id = pending.next(name, itemIdx, 0)
 		}
-		args := stringValue(item, "arguments")
+		args := item.Text("arguments")
 		if args == "" {
 			args = "{}"
 		}
@@ -206,7 +207,7 @@ func parseResponsesInputItem(
 			}},
 		})
 	case "function_call_output":
-		id := firstStringValue([]string{"call_id", "id"}, item)
+		id := item.SelectedString("call_id", "id")
 		if id == "" {
 			return fmt.Errorf("Responses function_call_output 缺少 call_id")
 		}
@@ -226,15 +227,15 @@ func parseResponsesInputItem(
 	case "reasoning":
 		return appendResponsesReasoning(req, item, diag)
 	default:
-		if kind := stringValue(item, "type"); kind != "" && kind != "message" {
+		if kind := item.Text("type"); kind != "" && kind != "message" {
 			return fmt.Errorf("Responses input 类型 %q 无法跨协议转换", kind)
 		}
-		role := neutralRoleOf(stringValue(item, "role"))
+		role := neutralRoleOf(item.Text("role"))
 		contents, err := readOpenAIContentParts(item["content"], "Responses", false)
 		if err != nil {
 			return err
 		}
-		if role == NeutralRoleSystem || stringValue(item, "role") == "developer" {
+		if role == NeutralRoleSystem || item.Text("role") == "developer" {
 			return appendSystemTextContents(req, contents, "Responses system 包含非文本内容")
 		}
 		if len(contents) > 0 {
@@ -244,20 +245,20 @@ func parseResponsesInputItem(
 	return nil
 }
 
-func appendResponsesTools(req *NeutralRequest, tools []any) error {
+func appendResponsesTools(req *NeutralRequest, tools []json.RawMessage) error {
 	for _, toolValue := range tools {
-		tool, ok := toolValue.(map[string]any)
-		if !ok || stringValue(tool, "type") != "function" {
+		tool, ok := jsonwire.AsObject(toolValue)
+		if !ok || tool.Text("type") != "function" {
 			return fmt.Errorf("Responses 工具类型无法跨协议转换")
 		}
-		name := stringValue(tool, "name")
+		name := tool.Text("name")
 		if name == "" {
 			return fmt.Errorf("Responses 工具缺少名称")
 		}
 		req.Tools = append(req.Tools, NeutralToolDefinition{
 			Name:        name,
-			Description: stringValue(tool, "description"),
-			Parameters:  firstMapValue([]string{"parameters"}, tool),
+			Description: tool.Text("description"),
+			Parameters:  firstMapValue([]string{"parameters"}, tool).Snapshot(),
 			Kind:        NeutralToolFunction,
 		})
 	}
@@ -269,35 +270,34 @@ func appendResponsesTools(req *NeutralRequest, tools []any) error {
 // ---------------------------------------------------------------------------
 
 // readOpenAIContentParts 解析 OpenAI Chat 与 Responses 的字符串或块数组 content。
-func readOpenAIContentParts(rawContent any, label string, keepEmptyText bool) ([]NeutralContent, error) {
-	contents := make([]NeutralContent, 0, 4)
-	switch content := rawContent.(type) {
-	case string:
+func readOpenAIContentParts(rawContent json.RawMessage, label string, keepEmptyText bool) ([]NeutralContent, error) {
+	contents := make([]NeutralContent, 0, 1)
+	if content, ok := jsonwire.String(rawContent); ok {
 		if content != "" {
 			contents = append(contents, NeutralContent{Kind: NeutralContentText, Text: content})
 		}
-	case []any:
-		for _, partValue := range content {
-			part, ok := partValue.(map[string]any)
-			if !ok {
+	} else {
+		part := make(jsonwire.Object)
+		for _, partValue := range jsonwire.Array(rawContent) {
+			if !part.ReadView(partValue) {
 				return nil, fmt.Errorf("%s content 包含非对象块", label)
 			}
-			switch strings.ToLower(stringValue(part, "type")) {
+			switch strings.ToLower(part.Text("type")) {
 			case "text", "input_text", "output_text":
 				if keepEmptyText {
-					if text, ok := part["text"].(string); ok {
+					if text, ok := part.String("text"); ok {
 						contents = append(contents, NeutralContent{Kind: NeutralContentText, Text: text})
 					}
-				} else if text := stringValue(part, "text"); text != "" {
+				} else if text := part.Text("text"); text != "" {
 					contents = append(contents, NeutralContent{Kind: NeutralContentText, Text: text})
 				}
 			case "image_url", "input_image":
 				url := ""
-				if obj, ok := mapValue(part, "image_url", "imageUrl"); ok {
-					url = stringValue(obj, "url")
+				if obj, ok := part.LookupObject("image_url", "imageUrl"); ok {
+					url = obj.Text("url")
 				}
 				if url == "" {
-					url = stringValue(part, "image_url")
+					url = part.Text("image_url")
 				}
 				if mime, data, ok := parseDataURL(url); ok {
 					contents = append(contents, NeutralContent{Kind: NeutralContentImage, MimeType: mime, Data: data})
@@ -305,7 +305,7 @@ func readOpenAIContentParts(rawContent any, label string, keepEmptyText bool) ([
 					return nil, fmt.Errorf("%s 远程或无效图片 URL 无法跨协议转换", label)
 				}
 			default:
-				return nil, fmt.Errorf("%s 内容块 %q 无法跨协议转换", label, stringValue(part, "type"))
+				return nil, fmt.Errorf("%s 内容块 %q 无法跨协议转换", label, part.Text("type"))
 			}
 		}
 	}
@@ -325,36 +325,36 @@ func appendSystemTextContents(req *NeutralRequest, contents []NeutralContent, no
 	return nil
 }
 
-func appendChatTools(req *NeutralRequest, tools []any, diag *model.DiagnosticCollector) {
+func appendChatTools(req *NeutralRequest, tools []json.RawMessage, diag *model.DiagnosticCollector) {
 	for _, item := range tools {
-		tool, ok := item.(map[string]any)
+		tool, ok := jsonwire.AsObject(item)
 		if !ok {
 			continue
 		}
-		switch strings.ToLower(stringValue(tool, "type")) {
+		switch strings.ToLower(tool.Text("type")) {
 		case "namespace":
 			// Responses 命名空间工具：扁平化为 ns__name
-			ns := firstStringValue([]string{"namespace", "name"}, tool)
+			ns := tool.SelectedString("namespace", "name")
 			if ns == "" {
 				ns = "ns"
 			}
-			for _, childItem := range arrayValue(tool, "tools", "functions", "function_declarations", "functionDeclarations") {
-				child, ok := childItem.(map[string]any)
+			for _, childItem := range tool.Array("tools", "functions", "function_declarations", "functionDeclarations") {
+				child, ok := jsonwire.AsObject(childItem)
 				if !ok {
 					continue
 				}
 				fn := child
-				if inner, ok := mapValue(child, "function"); ok {
+				if inner, ok := child.LookupObject("function"); ok {
 					fn = inner
 				}
-				childName := stringValue(fn, "name")
+				childName := fn.Text("name")
 				if childName == "" {
 					continue
 				}
 				req.Tools = append(req.Tools, NeutralToolDefinition{
 					Name:        ns + "__" + childName,
-					Description: stringValue(fn, "description"),
-					Parameters:  firstMapValue([]string{"parameters", "parameters_schema", "input_schema"}, fn),
+					Description: fn.Text("description"),
+					Parameters:  firstMapValue([]string{"parameters", "parameters_schema", "input_schema"}, fn).Snapshot(),
 					Kind:        NeutralToolFunction,
 					Namespace:   ns,
 				})
@@ -367,19 +367,19 @@ func appendChatTools(req *NeutralRequest, tools []any, diag *model.DiagnosticCol
 				}
 			}
 		case "custom":
-			name := stringValue(tool, "name")
+			name := tool.Text("name")
 			if name == "" {
 				continue
 			}
 			req.Tools = append(req.Tools, NeutralToolDefinition{
 				Name:         name,
-				Description:  stringValue(tool, "description"),
-				Parameters:   firstMapValue([]string{"parameters", "parameters_schema", "input_schema"}, tool),
+				Description:  tool.Text("description"),
+				Parameters:   firstMapValue([]string{"parameters", "parameters_schema", "input_schema"}, tool).Snapshot(),
 				Kind:         NeutralToolCustom,
-				CustomFormat: firstStringValue([]string{"format", "custom_format"}, tool),
+				CustomFormat: tool.SelectedString("format", "custom_format"),
 			})
 		case "web_search", "web_search_preview", "hosted_web_search":
-			name := firstStringValue([]string{"name"}, tool)
+			name := tool.SelectedString("name")
 			if name == "" {
 				name = "web_search"
 			}
@@ -390,40 +390,40 @@ func appendChatTools(req *NeutralRequest, tools []any, diag *model.DiagnosticCol
 				continue
 			}
 			fn := tool
-			if inner, ok := mapValue(tool, "function"); ok {
+			if inner, ok := tool.LookupObject("function"); ok {
 				fn = inner
 			}
-			name := stringValue(fn, "name")
+			name := fn.Text("name")
 			if name == "" {
 				continue
 			}
 			req.Tools = append(req.Tools, NeutralToolDefinition{
 				Name:        name,
-				Description: stringValue(fn, "description"),
-				Parameters:  firstMapValue([]string{"parameters"}, fn),
+				Description: fn.Text("description"),
+				Parameters:  firstMapValue([]string{"parameters"}, fn).Snapshot(),
 				Kind:        NeutralToolFunction,
 			})
 		}
 	}
 }
 
-func appendResponsesReasoning(req *NeutralRequest, item map[string]any, diag *model.DiagnosticCollector) error {
+func appendResponsesReasoning(req *NeutralRequest, item jsonwire.Object, diag *model.DiagnosticCollector) error {
 	recordPrivateHistoryStripped(diag)
-	if item["encrypted_content"] != nil {
+	if item.Present("encrypted_content") {
 		return nil
 	}
 	var thinking []NeutralContent
 	// summary 是上游历史状态，不冒充完整可见思考。
-	for _, value := range arrayValue(item, "content") {
-		part, ok := value.(map[string]any)
+	for _, value := range item.Array("content") {
+		part, ok := jsonwire.AsObject(value)
 		if !ok {
 			return fmt.Errorf("Responses reasoning 包含非对象内容块")
 		}
-		switch stringValue(part, "type") {
+		switch part.Text("type") {
 		case "summary_text":
 			continue
 		case "reasoning_text":
-			if text := stringValue(part, "text"); text != "" {
+			if text := part.Text("text"); text != "" {
 				thinking = append(thinking, NeutralContent{Kind: NeutralContentThinking, Text: text})
 			}
 		default:
@@ -436,7 +436,7 @@ func appendResponsesReasoning(req *NeutralRequest, item map[string]any, diag *mo
 	return nil
 }
 
-func readInboundToolChoice(payload, root map[string]any) *NeutralToolChoice {
+func readInboundToolChoice(payload, root jsonwire.Object) *NeutralToolChoice {
 	raw, ok := firstElementValue([]string{"tool_choice", "toolChoice"}, payload, root)
 	if !ok {
 		return nil
@@ -444,22 +444,21 @@ func readInboundToolChoice(payload, root map[string]any) *NeutralToolChoice {
 	return parseInboundToolChoice(raw)
 }
 
-func parseInboundToolChoice(raw any) *NeutralToolChoice {
-	switch value := raw.(type) {
-	case string:
+func parseInboundToolChoice(raw json.RawMessage) *NeutralToolChoice {
+	if value, ok := jsonwire.String(raw); ok {
 		if mode := parseToolChoiceMode(value); mode != "" {
 			return &NeutralToolChoice{Mode: mode}
 		}
-	case map[string]any:
-		kind := strings.ToLower(strings.TrimSpace(stringValue(value, "type")))
+	} else if value := jsonwire.ViewObject(raw); value != nil {
+		kind := strings.ToLower(strings.TrimSpace(value.Text("type")))
 		switch kind {
 		case "auto", "none", "required", "any":
 			return &NeutralToolChoice{Mode: parseToolChoiceMode(kind)}
 		case "function", "tool", "custom":
-			name := firstStringValue([]string{"name"}, value)
+			name := value.SelectedString("name")
 			if name == "" {
-				if fn, ok := mapValue(value, "function", "custom"); ok {
-					name = firstStringValue([]string{"name"}, fn)
+				if fn, ok := value.LookupObject("function", "custom"); ok {
+					name = fn.SelectedString("name")
 				}
 			}
 			return &NeutralToolChoice{Mode: NeutralToolChoiceTool, ToolName: name}
@@ -483,22 +482,22 @@ func parseToolChoiceMode(raw string) NeutralToolChoiceMode {
 	}
 }
 
-func parseAllowedToolsChoice(obj map[string]any) *NeutralToolChoice {
+func parseAllowedToolsChoice(obj jsonwire.Object) *NeutralToolChoice {
 	src := obj
-	if nested, ok := mapValue(obj, "allowed_tools"); ok {
+	if nested, ok := obj.LookupObject("allowed_tools"); ok {
 		src = nested
 	}
-	mode := parseToolChoiceMode(stringValue(src, "mode"))
+	mode := parseToolChoiceMode(src.Text("mode"))
 	allowed := []string{}
-	for _, item := range arrayValue(src, "tools") {
-		tool, ok := item.(map[string]any)
+	for _, item := range src.Array("tools") {
+		tool, ok := jsonwire.AsObject(item)
 		if !ok {
 			continue
 		}
-		name := firstStringValue([]string{"name"}, tool)
+		name := tool.SelectedString("name")
 		if name == "" {
-			if fn, ok := mapValue(tool, "function", "custom"); ok {
-				name = firstStringValue([]string{"name"}, fn)
+			if fn, ok := tool.LookupObject("function", "custom"); ok {
+				name = fn.SelectedString("name")
 			}
 		}
 		if name != "" {

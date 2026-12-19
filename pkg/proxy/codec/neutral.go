@@ -93,7 +93,7 @@ type NeutralHistoryUpdate struct {
 type NeutralToolDefinition struct {
 	Name          string
 	Description   string
-	Parameters    map[string]any
+	Parameters    jsonwire.Object
 	RawJSONSchema bool
 	Kind          NeutralToolKind
 	Namespace     string
@@ -123,7 +123,7 @@ type NeutralRequest struct {
 	TopK        *int
 	Stream      bool
 	// ExtraBody 客户端透传的自定义字段（已在执行参数解析阶段剔除受保护键）。
-	ExtraBody map[string]any
+	ExtraBody jsonwire.Object
 	// OutputModalities 宿主声明的输出模态（小写）。
 	OutputModalities []string
 	// IncludeThoughts 是否回传思考过程。

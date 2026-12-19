@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -473,18 +472,6 @@ func CanonicalJSONString(raw string) string {
 		return raw
 	}
 	return result
-}
-
-func cloneJSONObject(src map[string]any) map[string]any {
-	if src == nil {
-		return nil
-	}
-	raw, err := json.Marshal(src)
-	var item map[string]any
-	if err != nil || json.Unmarshal(raw, &item) != nil {
-		return maps.Clone(src)
-	}
-	return item
 }
 
 func cloneReplayItemsWithSize(src []jsonwire.Object) ([]jsonwire.Object, int) {

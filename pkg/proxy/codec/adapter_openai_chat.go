@@ -67,37 +67,33 @@ func BuildOpenAIChatRequestBody(req *NeutralRequest, exec *ResolvedExecution, di
 		}
 	}
 
-	// 参数以执行解析结果为准（已包含推理档位映射与客户端覆盖）
+	// 执行解析结果已包含推理档位和客户端覆盖，未提供时才使用请求参数。
+	temperature, maxTokens, topP := req.Temperature, req.MaxTokens, req.TopP
 	if exec != nil {
-		if exec.Temperature != nil {
-			body["temperature"] = *exec.Temperature
-		}
-		if exec.MaxTokens != nil {
-			body[maxTokensField] = *exec.MaxTokens
-		}
-		if exec.TopP != nil {
-			body["top_p"] = *exec.TopP
-		}
-		if effort := reasoningEffortOf(exec); effort != "" {
-			body["reasoning_effort"] = effort
-		}
-	} else {
-		if req.Temperature != nil {
-			body["temperature"] = *req.Temperature
-		}
-		if req.MaxTokens != nil {
-			body[maxTokensField] = *req.MaxTokens
-		}
-		if req.TopP != nil {
-			body["top_p"] = *req.TopP
-		}
+		temperature, maxTokens, topP = exec.Temperature, exec.MaxTokens, exec.TopP
+	}
+	if temperature != nil {
+		body["temperature"] = *temperature
+	}
+	if maxTokens != nil {
+		body[maxTokensField] = *maxTokens
+	}
+	if topP != nil {
+		body["top_p"] = *topP
+	}
+	if effort := reasoningEffortOf(exec); effort != "" {
+		body["reasoning_effort"] = effort
 	}
 
 	selected, choice, err := resolveToolChoice(req)
 	if err != nil {
 		return nil, err
 	}
-	if tools := buildOpenAIChatTools(selected, diag); len(tools) > 0 {
+	tools, err := buildOpenAIChatTools(selected, diag)
+	if err != nil {
+		return nil, err
+	}
+	if len(tools) > 0 {
 		body["tools"] = tools
 		if encoded := openAIChatToolChoice(choice); encoded != nil {
 			body["tool_choice"] = encoded
@@ -227,7 +223,7 @@ func encodeOpenAIChatMessage(message NeutralMessage) (map[string]any, error) {
 	return payload, nil
 }
 
-func buildOpenAIChatTools(tools []NeutralToolDefinition, diag *model.DiagnosticCollector) []any {
+func buildOpenAIChatTools(tools []NeutralToolDefinition, diag *model.DiagnosticCollector) ([]any, error) {
 	result := make([]any, 0, len(tools))
 	for _, tool := range tools {
 		if tool.Kind == NeutralToolCustom {
@@ -242,7 +238,10 @@ func buildOpenAIChatTools(tools []NeutralToolDefinition, diag *model.DiagnosticC
 		if tool.Kind != "" && tool.Kind != NeutralToolFunction {
 			continue
 		}
-		params := normalizeToolDefinitionParameters(tool, model.ProtocolOpenAIChatCompletions, diag)
+		params, err := normalizeToolDefinitionParameters(tool, model.ProtocolOpenAIChatCompletions, diag)
+		if err != nil {
+			return nil, err
+		}
 		result = append(result, map[string]any{
 			"type": "function",
 			"function": map[string]any{
@@ -252,7 +251,7 @@ func buildOpenAIChatTools(tools []NeutralToolDefinition, diag *model.DiagnosticC
 			},
 		})
 	}
-	return result
+	return result, nil
 }
 
 func openAIChatToolChoice(choice *NeutralToolChoice) any {

@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 )
@@ -89,8 +90,8 @@ func TestResponsesRequestFieldsAndOfficialOpenAIStability(t *testing.T) {
 		PreferDeveloperRole: true,
 		PromptCacheKey:      "k1",
 		Tools: []codec.NeutralToolDefinition{
-			{Name: "tool_a", Parameters: map[string]any{"type": "object"}},
-			{Name: "tool_b", Parameters: map[string]any{"type": "object"}},
+			{Name: "tool_a", Parameters: jsonwire.Object{"type": jsonwire.Scalar("object")}},
+			{Name: "tool_b", Parameters: jsonwire.Object{"type": jsonwire.Scalar("object")}},
 		},
 		ToolChoice: &codec.NeutralToolChoice{Mode: codec.NeutralToolChoiceRequired, AllowedNames: []string{"tool_a"}},
 		Messages:   []codec.NeutralMessage{{Role: codec.NeutralRoleUser, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText, Text: "go"}}}},

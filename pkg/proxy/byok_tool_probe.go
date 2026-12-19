@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/byok"
@@ -131,16 +132,10 @@ func buildToolProbeRequest(provider model.Provider, modelID string, stream bool)
 			Name:        toolProbeName,
 			Kind:        codec.NeutralToolFunction,
 			Description: "Returns a short sample for the model connection test.",
-			Parameters: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"mode": map[string]any{
-						"type":        "string",
-						"enum":        []string{toolProbeMode},
-						"description": `Required test mode. Must be "` + toolProbeMode + `".`,
-					},
-				},
-				"required": []string{"mode"},
+			Parameters: jsonwire.Object{
+				"type":       jsonwire.Scalar("object"),
+				"properties": json.RawMessage(`{"mode":{"type":"string","enum":["` + toolProbeMode + `"],"description":"Required test mode. Must be \"` + toolProbeMode + `\"."}}`),
+				"required":   json.RawMessage(`["mode"]`),
 			},
 		}},
 	}

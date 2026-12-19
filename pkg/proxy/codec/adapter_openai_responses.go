@@ -123,7 +123,10 @@ func applyResponsesTools(body map[string]any, req *NeutralRequest, diag *model.D
 		// 官方端点支持 allowed_tools，保留完整声明以复用缓存前缀。
 		declarations = req.Tools
 	}
-	tools := buildResponsesTools(declarations, diag)
+	tools, err := buildResponsesTools(declarations, diag)
+	if err != nil {
+		return err
+	}
 	if len(tools) == 0 {
 		return nil
 	}
@@ -350,13 +353,16 @@ func stripReplayPrefixesFromText(text string, replayTexts []string) (string, int
 	return remaining, consumed
 }
 
-func buildResponsesTools(tools []NeutralToolDefinition, diag *model.DiagnosticCollector) []any {
+func buildResponsesTools(tools []NeutralToolDefinition, diag *model.DiagnosticCollector) ([]any, error) {
 	result := make([]any, 0, len(tools))
 	for _, tool := range tools {
 		if tool.Kind != "" && tool.Kind != NeutralToolFunction {
 			continue
 		}
-		parameters := normalizeToolDefinitionParameters(tool, model.ProtocolOpenAIResponses, diag)
+		parameters, err := normalizeToolDefinitionParameters(tool, model.ProtocolOpenAIResponses, diag)
+		if err != nil {
+			return nil, err
+		}
 		result = append(result, map[string]any{
 			"type":        "function",
 			"name":        tool.Name,
@@ -365,5 +371,5 @@ func buildResponsesTools(tools []NeutralToolDefinition, diag *model.DiagnosticCo
 			"strict":      false,
 		})
 	}
-	return result
+	return result, nil
 }

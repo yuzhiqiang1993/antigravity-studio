@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -85,7 +86,11 @@ func BuildAnthropicRequestBody(req *NeutralRequest, exec *ResolvedExecution, dia
 	if err != nil {
 		return nil, err
 	}
-	if tools := buildAnthropicTools(selected, diag); len(tools) > 0 {
+	tools, err := buildAnthropicTools(selected, diag)
+	if err != nil {
+		return nil, err
+	}
+	if len(tools) > 0 {
 		if req.EnablePromptCache {
 			tools[len(tools)-1].(map[string]any)["cache_control"] = anthropicEphemeralCacheControl()
 		}
@@ -241,20 +246,23 @@ func firstToolResult(contents []NeutralContent) *NeutralContent {
 	return nil
 }
 
-func buildAnthropicTools(tools []NeutralToolDefinition, diag *model.DiagnosticCollector) []any {
+func buildAnthropicTools(tools []NeutralToolDefinition, diag *model.DiagnosticCollector) ([]any, error) {
 	result := make([]any, 0, len(tools))
 	for _, tool := range tools {
 		if tool.Kind != "" && tool.Kind != NeutralToolFunction {
 			continue
 		}
-		schema := normalizeToolDefinitionParameters(tool, model.ProtocolAnthropicMessages, diag)
+		schema, err := normalizeToolDefinitionParameters(tool, model.ProtocolAnthropicMessages, diag)
+		if err != nil {
+			return nil, err
+		}
 		result = append(result, map[string]any{
 			"name":         tool.Name,
 			"description":  tool.Description,
 			"input_schema": schema,
 		})
 	}
-	return result
+	return result, nil
 }
 
 func anthropicEphemeralCacheControl() map[string]any {
@@ -325,7 +333,7 @@ func anthropicToolChoice(choice *NeutralToolChoice, hasThinking bool, diag *mode
 }
 
 // mergeExtraBodyWithProtection 合并透传字段，跳过协议骨架字段。
-func mergeExtraBodyWithProtection(body map[string]any, extra map[string]any, protected map[string]struct{}) {
+func mergeExtraBodyWithProtection(body map[string]any, extra jsonwire.Object, protected map[string]struct{}) {
 	for key, value := range extra {
 		if _, skip := protected[key]; skip {
 			continue
