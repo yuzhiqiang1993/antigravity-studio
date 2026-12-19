@@ -13,8 +13,7 @@ import (
 )
 
 const (
-	maxOnboardResponseBytes = 1 << 20
-	maxOnboardPollAttempts  = 5
+	maxOnboardPollAttempts = 5
 )
 
 // ErrUserDefinedProjectRequired 表示该账号所在订阅层级（如企业/Workspace）要求显式绑定用户自有 GCP 项目，无法自动分配托管项目。
@@ -197,7 +196,7 @@ func (p *CloudCodeProjects) onboardCloudCodeProject(
 				return "", ctx.Err()
 			}
 		}
-		projectID, done, err := executeOnboardUserOnce(ctx, client, base+"/v1internal:onboardUser", token, ua, reqBody)
+		projectID, done, err := executeOnboardUserOnce(ctx, client, base+CloudCodeOnboardPath, token, ua, reqBody)
 		if err != nil {
 			return "", err
 		}
@@ -219,7 +218,7 @@ func executeOnboardUserOnce(
 ) (projectID string, done bool, err error) {
 	trimmed, err := postCloudCodeJSON(
 		ctx, client, endpoint, token, ua, reqBody,
-		"onboardUser", maxOnboardResponseBytes, "onboardUser 不是有效 JSON 对象",
+		"onboardUser", maxProjectResponseBytes, "onboardUser 不是有效 JSON 对象",
 	)
 	if err != nil {
 		return "", false, err

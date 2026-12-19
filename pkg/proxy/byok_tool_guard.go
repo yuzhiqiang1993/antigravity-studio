@@ -213,7 +213,7 @@ func (p *byokPipeline) deliverConvertedStreamWithToolGuard(upstreamResp *http.Re
 			return
 		}
 		httpStatus = status
-		p.in.w.Header().Del("Content-Length")
+		p.in.w.Header().Del(model.HeaderContentLength)
 		sse.SetSSEHeaders(p.in.w)
 		emitDiagnostics(p.in.w, p.diag)
 		p.in.w.WriteHeader(status)
@@ -426,8 +426,8 @@ func (p *byokPipeline) sendUnofferedToolContinuation(outcome *sse.ToolScreenOutc
 		_ = nextResp.Body.Close()
 		return nil, nextResp.StatusCode, codec.NewConversionFailure(model.ErrorSourceUpstreamResponse, fmt.Errorf("纠偏续发返回 HTTP %d: %s", nextResp.StatusCode, strings.TrimSpace(string(snippet))))
 	}
-	if stream && !strings.Contains(strings.ToLower(nextResp.Header.Get("Content-Type")), "text/event-stream") {
-		ct := nextResp.Header.Get("Content-Type")
+	if stream && !strings.Contains(strings.ToLower(nextResp.Header.Get(model.HeaderContentType)), model.ContentTypeEventStream) {
+		ct := nextResp.Header.Get(model.HeaderContentType)
 		_ = nextResp.Body.Close()
 		return nil, 0, codec.NewConversionFailure(model.ErrorSourceUpstreamProtocol, fmt.Errorf("纠偏续发未返回 SSE 流 (Content-Type=%q)", ct))
 	}

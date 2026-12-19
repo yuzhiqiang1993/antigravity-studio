@@ -110,8 +110,8 @@ func detectEgressRegionFromURL(ctx context.Context, client *http.Client, targetU
 			Error:     "构造出口探测请求失败: " + err.Error(),
 		}
 	}
-	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+	req.Header.Set(model.HeaderAcceptLanguage, "en-US,en;q=0.9")
+	req.Header.Set(model.HeaderUserAgent, "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 
 	resp, err := client.Do(req)
 	if err != nil {

@@ -22,9 +22,9 @@ const (
 	UpdateGithubOwner = "yuzhiqiang1993"
 	UpdateGithubRepo  = "antigravity-studio"
 	// UpdateLatestMetadataURL 静态 release 元数据地址（latest.json）。
-	UpdateLatestMetadataURL = "https://github.com/" + UpdateGithubOwner + "/" + UpdateGithubRepo + "/releases/latest/download/latest.json"
+	UpdateLatestMetadataURL = UpdateReleasesPageURL + "/latest/download/latest.json"
 	// UpdateReleasesPageURL 发布页地址。
-	UpdateReleasesPageURL = "https://github.com/" + UpdateGithubOwner + "/" + UpdateGithubRepo + "/releases"
+	UpdateReleasesPageURL = UpdateRepositoryURL + "/releases"
 	// UpdateRepositoryURL 开源仓库首页。
 	UpdateRepositoryURL = "https://github.com/" + UpdateGithubOwner + "/" + UpdateGithubRepo
 	// UpdateIssuesURL 问题反馈入口。

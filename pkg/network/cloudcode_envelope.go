@@ -14,9 +14,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
 )
 
-const defaultDrainStreamMaxBytes int64 = 2 << 20
+const DefaultDrainStreamMaxBytes int64 = 2 << 20
 
 // BuildOfficialGenerateEnvelope 构造与 Antigravity 官方客户端一致的 v1internal 生成请求信封。
 // 必须提供真实的 projectID、modelID 与 userAgent，禁止缺失核心路由与标识字段。
@@ -80,13 +81,13 @@ func DrainStreamResponse(ctx context.Context, body io.Reader, maxBytes int64) ([
 		return nil, nil
 	}
 	if maxBytes <= 0 {
-		maxBytes = defaultDrainStreamMaxBytes
+		maxBytes = DefaultDrainStreamMaxBytes
 	}
 	if ctx != nil && ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	data, err := io.ReadAll(io.LimitReader(body, maxBytes+1))
-	if int64(len(data)) > maxBytes {
+	data, exceeded, err := limitio.Read(body, maxBytes)
+	if exceeded {
 		return nil, fmt.Errorf("响应体超过 %d 字节限制", maxBytes)
 	}
 	if ctx != nil && ctx.Err() != nil {

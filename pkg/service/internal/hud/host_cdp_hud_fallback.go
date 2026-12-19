@@ -364,17 +364,17 @@ func buildHUDMetricsFromTranscript(
 		if cleaned := strings.TrimSpace(appDataDir); cleaned != "" {
 			clean := filepath.Clean(cleaned)
 			checkedRoots[clean] = true
-			if strings.EqualFold(filepath.Base(clean), "antigravity") {
+			if strings.EqualFold(filepath.Base(clean), model.AppDataDirName) {
 				parent := filepath.Dir(clean)
-				checkedRoots[filepath.Clean(filepath.Join(parent, "antigravity-ide"))] = true
-				checkedRoots[filepath.Clean(filepath.Join(parent, "antigravity-cli"))] = true
+				checkedRoots[filepath.Clean(filepath.Join(parent, model.IDEDataDirName))] = true
+				checkedRoots[filepath.Clean(filepath.Join(parent, model.CLIDataDirName))] = true
 			}
 		}
 		for _, root := range s.sessionRoots() {
 			if root.RootDir == "" || checkedRoots[filepath.Clean(root.RootDir)] {
 				continue
 			}
-			transcriptPath := filepath.Join(root.RootDir, "brain", convID, ".system_generated", "logs", "transcript.jsonl")
+			transcriptPath := filepath.Join(root.RootDir, "brain", convID, ".system_generated", "logs", session.TranscriptName)
 			if bd, err := session.AnalyzeTranscriptFile(ctx, convID, transcriptPath); err == nil && hasTranscriptBreakdownData(bd) {
 				breakdown = bd
 				break

@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 const supervisorFlag = "ANTIGRAVITY_NODECHECK_SUPERVISOR"
@@ -187,7 +189,7 @@ func readReadyPorts(reader io.Reader, count int) map[int]int {
 		if _, err := fmt.Sscanf(scanner.Text(), "READY %d %d", &index, &port); err != nil {
 			continue
 		}
-		if index >= 0 && index < count && port > 0 && port <= 65535 {
+		if index >= 0 && index < count && model.ValidTCPPort(port) {
 			ports[index] = port
 		}
 		if len(ports) == count {
@@ -316,7 +318,7 @@ func (w *kernelReadyWriter) readyLine(line string) {
 		value := strings.Trim(strings.TrimSpace(line[start+len(marker):]), "\"'")
 		host, rawPort, err := net.SplitHostPort(value)
 		port, numberErr := strconv.Atoi(rawPort)
-		if err == nil && numberErr == nil && host == "127.0.0.1" && port > 0 && port <= 65535 {
+		if err == nil && numberErr == nil && host == "127.0.0.1" && model.ValidTCPPort(port) {
 			_, _ = fmt.Fprintf(w.out, "READY %d %d\n", i, port)
 		}
 	}

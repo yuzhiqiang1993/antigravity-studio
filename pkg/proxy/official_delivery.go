@@ -108,7 +108,7 @@ func (p *officialPipeline) deliverAndRecord(upstreamResp *http.Response) {
 	copyUpstreamResponseHeaders(p.w.Header(), upstreamResp.Header)
 	p.w.WriteHeader(upstreamResp.StatusCode)
 
-	contentType := strings.ToLower(upstreamResp.Header.Get("Content-Type"))
+	contentType := strings.ToLower(upstreamResp.Header.Get(model.HeaderContentType))
 	isStreaming := strings.Contains(contentType, "event-stream") ||
 		(upstreamResp.StatusCode < 400 && requestctx.IsGenerationPath(p.cleanPath) && strings.Contains(strings.ToLower(p.cleanPath), "stream"))
 

@@ -13,7 +13,7 @@ import (
 
 const (
 	ReceiptSchemaVersion = 1
-	EnvironmentKey       = "CLOUD_CODE_URL"
+	EnvironmentKey       = model.CloudCodeURLEnv
 	IdeSettingKey        = "jetski.cloudCodeUrl"
 	ExtensionStudioKey   = "antigravity.studioProxyUrl"
 )
@@ -80,8 +80,8 @@ func (s *HostOwnershipStore) EnableEnvironment(owner model.HostType, proxyPort i
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	endpoint := fmt.Sprintf("http://127.0.0.1:%d", proxyPort)
-	if proxyPort < 1 || proxyPort > 65535 || !validEnvironmentOwner(owner) {
+	endpoint := model.LoopbackHTTPURL(proxyPort)
+	if !model.ValidTCPPort(proxyPort) || !validEnvironmentOwner(owner) {
 		return fmt.Errorf("invalid environment owner or proxy port")
 	}
 	prev, _ := s.readEnvUnlocked()
@@ -267,7 +267,7 @@ func (s *HostOwnershipStore) EnableLaunchIntegration(owner model.HostType, proxy
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	endpoint := fmt.Sprintf("http://127.0.0.1:%d", proxyPort)
+	endpoint := model.LoopbackHTTPURL(proxyPort)
 	receipt, _ := s.readLaunchUnlocked()
 	if receipt == nil {
 		receipt = &model.LaunchReceipt{SchemaVersion: ReceiptSchemaVersion}

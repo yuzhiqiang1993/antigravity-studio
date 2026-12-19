@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
@@ -88,8 +89,8 @@ func extractOptimizeResponseText(respBytes []byte) string {
 }
 
 func readOptimizeBodyWithLimit(body io.Reader, overflowPrefix, lang string) ([]byte, error) {
-	raw, err := io.ReadAll(io.LimitReader(body, maxAuxiliaryResponseBytes+1))
-	if len(raw) > maxAuxiliaryResponseBytes {
+	raw, exceeded, err := limitio.Read(body, maxAuxiliaryResponseBytes)
+	if exceeded {
 		return raw[:maxAuxiliaryResponseBytes], fmt.Errorf(model.LocalizedText(lang, "%s超过 %d 字节上限", "%s exceeded %d bytes limit"), overflowPrefix, maxAuxiliaryResponseBytes)
 	}
 	return raw, err

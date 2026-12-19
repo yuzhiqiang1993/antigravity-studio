@@ -107,7 +107,7 @@ func ParseDevToolsActivePortFile(filePath string) (*DevToolsActivePortInfo, erro
 	}
 
 	port, err := strconv.Atoi(lines[0])
-	if err != nil || port < 1 || port > 65535 {
+	if err != nil || !model.ValidTCPPort(port) {
 		return nil, fmt.Errorf("DevToolsActivePort 端口号无效 (%q): %s", lines[0], filePath)
 	}
 
@@ -240,7 +240,7 @@ func isValidArgvDebugPortString(val string) bool {
 	if err != nil {
 		return false
 	}
-	return port >= 0 && port <= 65535
+	return port >= 0 && port <= model.MaxTCPPort
 }
 
 // EnableHostArgvDebug 为 Antigravity IDE 或 VS Code 安全写入 "remote-debugging-port": "0"。

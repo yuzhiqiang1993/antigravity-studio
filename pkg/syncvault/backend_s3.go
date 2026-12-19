@@ -15,9 +15,9 @@ import (
 	"sort"
 	"strings"
 	"time"
-)
 
-const s3MaxBody = 32 << 20
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+)
 
 // S3Config 定义零依赖 S3 兼容存储连接参数。
 type S3Config struct {
@@ -116,17 +116,6 @@ func inferS3Region(host string) string {
 	return "us-east-1"
 }
 
-func (b *S3Backend) fullKey(key string) (string, error) {
-	cleaned, err := cleanObjectKey(key)
-	if err != nil {
-		return "", err
-	}
-	if b.prefix == "" {
-		return cleaned, nil
-	}
-	return b.prefix + "/" + cleaned, nil
-}
-
 func (b *S3Backend) stripPrefix(full string) string {
 	if b.prefix == "" {
 		return strings.TrimPrefix(full, "/")
@@ -180,7 +169,7 @@ func (b *S3Backend) doSigned(ctx context.Context, method, objectKey string, quer
 	req.Header.Set("X-Amz-Date", amzDate)
 	req.Header.Set("X-Amz-Content-Sha256", payloadHash)
 	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
+		req.Header.Set(model.HeaderContentType, contentType)
 	}
 
 	canonicalHeaders := fmt.Sprintf("host:%s\nx-amz-content-sha256:%s\nx-amz-date:%s\n", hostHeader, payloadHash, amzDate)
@@ -204,7 +193,7 @@ func (b *S3Backend) doSigned(ctx context.Context, method, objectKey string, quer
 	sig := hex.EncodeToString(s3Sign(b.secretKey, dateStamp, b.region, "s3", stringToSign))
 	authHeader := fmt.Sprintf("AWS4-HMAC-SHA256 Credential=%s/%s, SignedHeaders=%s, Signature=%s",
 		b.accessKey, scope, signedHeaders, sig)
-	req.Header.Set("Authorization", authHeader)
+	req.Header.Set(model.HeaderAuthorization, authHeader)
 	return b.client.Do(req)
 }
 
@@ -232,7 +221,7 @@ func (b *S3Backend) Check(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("连接 S3 存储失败: %w", err)
 	}
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, remoteErrorPrefixBytes))
 	_ = resp.Body.Close()
 	if resp.StatusCode >= 400 {
 		return fmt.Errorf("S3 校验失败（HTTP %d）: %s", resp.StatusCode, extractS3Error(body))
@@ -284,7 +273,7 @@ func (b *S3Backend) List(ctx context.Context, prefix string) ([]RemoteObject, er
 		if err != nil {
 			return nil, err
 		}
-		raw, readErr := io.ReadAll(io.LimitReader(resp.Body, s3MaxBody))
+		raw, readErr := io.ReadAll(io.LimitReader(resp.Body, maxRemoteBody))
 		_ = resp.Body.Close()
 		if readErr != nil {
 			return nil, readErr
@@ -317,39 +306,9 @@ func (b *S3Backend) List(ctx context.Context, prefix string) ([]RemoteObject, er
 	return out, nil
 }
 
-// Stat 查询单个 S3 对象元数据。
-func (b *S3Backend) Stat(ctx context.Context, key string) (*RemoteObject, error) {
-	full, err := b.fullKey(key)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := b.doSigned(ctx, http.MethodHead, full, nil, nil, "")
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound {
-		return nil, ErrNotFound
-	}
-	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("S3 HeadObject 失败（HTTP %d）", resp.StatusCode)
-	}
-	cleaned, _ := cleanObjectKey(key)
-	var lm time.Time
-	if rawLM := resp.Header.Get("Last-Modified"); rawLM != "" {
-		lm, _ = http.ParseTime(rawLM)
-	}
-	return &RemoteObject{
-		Key:          cleaned,
-		Size:         resp.ContentLength,
-		LastModified: lm.UTC(),
-		ETag:         strings.Trim(resp.Header.Get("ETag"), `"`),
-	}, nil
-}
-
 // Get 下载 S3 对象完整内容。
 func (b *S3Backend) Get(ctx context.Context, key string) ([]byte, error) {
-	full, err := b.fullKey(key)
+	full, err := prefixedObjectKey(b.prefix, key)
 	if err != nil {
 		return nil, err
 	}
@@ -361,7 +320,7 @@ func (b *S3Backend) Get(ctx context.Context, key string) ([]byte, error) {
 	if resp.StatusCode == http.StatusNotFound {
 		return nil, ErrNotFound
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, s3MaxBody))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxRemoteBody))
 	if err != nil {
 		return nil, err
 	}
@@ -373,15 +332,15 @@ func (b *S3Backend) Get(ctx context.Context, key string) ([]byte, error) {
 
 // Put 上传 S3 对象。
 func (b *S3Backend) Put(ctx context.Context, key string, data []byte) error {
-	full, err := b.fullKey(key)
+	full, err := prefixedObjectKey(b.prefix, key)
 	if err != nil {
 		return err
 	}
-	resp, err := b.doSigned(ctx, http.MethodPut, full, nil, data, "application/octet-stream")
+	resp, err := b.doSigned(ctx, http.MethodPut, full, nil, data, model.ContentTypeBinary)
 	if err != nil {
 		return err
 	}
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, remoteErrorPrefixBytes))
 	_ = resp.Body.Close()
 	if resp.StatusCode >= 400 {
 		return fmt.Errorf("S3 上传失败（HTTP %d）: %s", resp.StatusCode, extractS3Error(raw))
@@ -391,7 +350,7 @@ func (b *S3Backend) Put(ctx context.Context, key string, data []byte) error {
 
 // Delete 删除 S3 对象（404 视为成功）。
 func (b *S3Backend) Delete(ctx context.Context, key string) error {
-	full, err := b.fullKey(key)
+	full, err := prefixedObjectKey(b.prefix, key)
 	if err != nil {
 		return err
 	}
@@ -399,7 +358,7 @@ func (b *S3Backend) Delete(ctx context.Context, key string) error {
 	if err != nil {
 		return err
 	}
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, remoteErrorPrefixBytes))
 	_ = resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound || (resp.StatusCode >= 200 && resp.StatusCode < 300) {
 		return nil

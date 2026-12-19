@@ -84,7 +84,7 @@ func BuildModifiedCatalog(rawBody string, cfg *model.AppConfig, proxyPort int, e
 	InjectCustomModels(root, cfg, officialOccupied)
 
 	// 4. 在 JSON 树上把官方 URL 重写为本地代理端口，再一次性格式化输出
-	proxyTarget := fmt.Sprintf("http://127.0.0.1:%d", proxyPort)
+	proxyTarget := model.LoopbackHTTPURL(proxyPort)
 	return marshalIndent(rewriteOfficialHosts(root, proxyTarget))
 }
 

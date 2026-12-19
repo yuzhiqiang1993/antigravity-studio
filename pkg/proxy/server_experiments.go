@@ -83,7 +83,7 @@ func (s *Server) handleOfficialExperiments(w http.ResponseWriter, r *http.Reques
 	clientSource := s.detectClientSource(r)
 	s.observeIncomingCloudCodeUserAgent(r, clientSource)
 
-	incomingToken := extractBearerToken(r.Header.Get("Authorization"))
+	incomingToken := extractBearerToken(r.Header.Get(model.HeaderAuthorization))
 	s.observeRequestHostAccount(r, incomingToken)
 	account := s.controlPlaneAccount(r, incomingToken)
 
@@ -140,7 +140,7 @@ func (s *Server) fetchOfficialExperiments(
 		}
 		upstreamReq.Header.Set("Host", upstreamReq.Host)
 		// 删除入站 Accept-Encoding，由 Go http.Transport 透明协商并解压 gzip，避免响应体无法作为 JSON 解析。
-		upstreamReq.Header.Del("Accept-Encoding")
+		upstreamReq.Header.Del(model.HeaderAcceptEncoding)
 
 		token := ""
 		if incomingToken != "" || account != nil {
@@ -150,7 +150,7 @@ func (s *Server) fetchOfficialExperiments(
 			}
 		}
 		if token != "" {
-			upstreamReq.Header.Set("Authorization", "Bearer "+token)
+			upstreamReq.Header.Set(model.HeaderAuthorization, model.BearerPrefix+token)
 			if token != incomingToken {
 				tokenRefreshed = true
 			}
@@ -189,9 +189,9 @@ func (s *Server) fetchOfficialExperiments(
 
 func writeExperimentsPassthroughResponse(w http.ResponseWriter, status int, srcHeader http.Header, body []byte) {
 	copyUpstreamResponseHeaders(w.Header(), srcHeader)
-	w.Header().Del("Content-Encoding")
-	if w.Header().Get("Content-Type") == "" {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Del(model.HeaderContentEncoding)
+	if w.Header().Get(model.HeaderContentType) == "" {
+		w.Header().Set(model.HeaderContentType, model.ContentTypeJSONUTF8)
 	}
 	w.WriteHeader(status)
 	_, _ = w.Write(body)
@@ -199,8 +199,8 @@ func writeExperimentsPassthroughResponse(w http.ResponseWriter, status int, srcH
 
 func writeExperimentsPatchedResponse(w http.ResponseWriter, status int, srcHeader http.Header, body []byte) {
 	copyUpstreamResponseHeaders(w.Header(), srcHeader)
-	w.Header().Del("Content-Encoding")
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Del(model.HeaderContentEncoding)
+	w.Header().Set(model.HeaderContentType, model.ContentTypeJSONUTF8)
 	w.WriteHeader(status)
 	_, _ = w.Write(body)
 }

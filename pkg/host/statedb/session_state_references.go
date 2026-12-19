@@ -14,7 +14,6 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
-	_ "modernc.org/sqlite"
 )
 
 const (

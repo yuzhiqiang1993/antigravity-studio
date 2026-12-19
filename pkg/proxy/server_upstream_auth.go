@@ -104,7 +104,7 @@ func (s *Server) credentialHostSource(r *http.Request) string {
 		return ""
 	}
 	local, ok := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr)
-	if !ok || local == nil || !local.IP.IsLoopback() || local.Port <= 0 || local.Port > 65535 {
+	if !ok || local == nil || !local.IP.IsLoopback() || !model.ValidTCPPort(local.Port) {
 		return ""
 	}
 	peer, err := netip.ParseAddrPort(r.RemoteAddr)
@@ -131,15 +131,13 @@ func (s *Server) findHostAccount(incomingToken string, clientSourceOpt ...string
 		// 1. 匹配 AccessToken
 		for i := range accounts {
 			if strings.TrimSpace(accounts[i].Tokens.AccessToken) == incomingToken {
-				cp := store.SnapshotAccount(accounts[i])
-				return &cp
+				return new(store.SnapshotAccount(accounts[i]))
 			}
 		}
 		// 2. 匹配 IDToken
 		for i := range accounts {
 			if accounts[i].Tokens.IDToken != nil && strings.TrimSpace(*accounts[i].Tokens.IDToken) == incomingToken {
-				cp := store.SnapshotAccount(accounts[i])
-				return &cp
+				return new(store.SnapshotAccount(accounts[i]))
 			}
 		}
 		return nil
@@ -153,8 +151,7 @@ func (s *Server) findHostAccount(incomingToken string, clientSourceOpt ...string
 		if email := strings.TrimSpace(provider(clientSourceOpt[0])); email != "" {
 			for i := range accounts {
 				if strings.EqualFold(accounts[i].Profile.Email, email) {
-					cp := store.SnapshotAccount(accounts[i])
-					return &cp
+					return new(store.SnapshotAccount(accounts[i]))
 				}
 			}
 		}
@@ -195,23 +192,14 @@ func (s *Server) findHostOrActiveAccount(incomingToken string, clientSourceOpt .
 	if jwtEmail := extractEmailFromJWT(incomingToken); jwtEmail != "" {
 		for i := range accounts {
 			if strings.EqualFold(accounts[i].Profile.Email, jwtEmail) {
-				cp := store.SnapshotAccount(accounts[i])
-				return &cp
+				return new(store.SnapshotAccount(accounts[i]))
 			}
 		}
 	}
 	if host := s.findHostAccount("", clientSourceOpt...); host != nil {
 		return host
 	}
-	return snapshotAccount(pool.InferHostAccount(accounts))
-}
-
-func snapshotAccount(account *model.AccountInfo) *model.AccountInfo {
-	if account == nil {
-		return nil
-	}
-	cp := store.SnapshotAccount(*account)
-	return &cp
+	return store.SnapshotAccountPtr(pool.InferHostAccount(accounts))
 }
 
 // ensureAccountAccessToken 确保账号持有未过期的有效 AccessToken；过期或为空时用 RefreshToken 自动续期。

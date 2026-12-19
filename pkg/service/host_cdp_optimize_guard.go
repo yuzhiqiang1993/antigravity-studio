@@ -111,7 +111,7 @@ func resolveAuxiliaryHostContext(s *StudioService, ctx context.Context) (model.H
 	if !valid {
 		return "", "", false
 	}
-	key := hostEmailMapKey(string(normalized))
+	key := model.HostEmailKey(string(normalized))
 	emails := s.GetHostActiveEmails()
 	if email := strings.ToLower(strings.TrimSpace(emails[key])); email != "" {
 		return normalized, email, true

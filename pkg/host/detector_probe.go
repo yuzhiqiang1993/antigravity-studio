@@ -131,7 +131,7 @@ func (m *HostManager) detectHostWithPIDsContext(ctx context.Context, hostType mo
 		pids = m.findHostPIDs(pidHostType)
 	}
 
-	targetEndpoint := fmt.Sprintf("http://127.0.0.1:%d", actualPort)
+	targetEndpoint := model.LoopbackHTTPURL(actualPort)
 	status := model.HostDetailedStatus{
 		Type:             hostType,
 		LastCheckedAt:    time.Now().UnixMilli(),

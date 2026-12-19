@@ -56,7 +56,7 @@ func collectSessionReferencesWithSummaries(s *StudioService, summaries map[strin
 		if root.sourceType != model.SessionSourceCLI {
 			continue
 		}
-		cliIDs, cliErr := session.ReadCLIHistoryRefs(ctx, filepath.Join(root.rootDir, "history.jsonl"), &s.sessionMgr.CLIHistoryRefCache)
+		cliIDs, cliErr := session.ReadCLIHistoryRefs(ctx, filepath.Join(root.rootDir, session.CLIHistoryName), &s.sessionMgr.CLIHistoryRefCache)
 		for _, id := range cliIDs {
 			r.add(id, model.SessionSourceCLI)
 		}
@@ -64,7 +64,7 @@ func collectSessionReferencesWithSummaries(s *StudioService, summaries map[strin
 			r.incomplete = true
 		}
 
-		dbPath := filepath.Join(root.rootDir, "conversation_summaries.db")
+		dbPath := filepath.Join(root.rootDir, session.SummaryDBName)
 		rows, loaded := summaries[dbPath]
 		var err error
 		if !loaded {

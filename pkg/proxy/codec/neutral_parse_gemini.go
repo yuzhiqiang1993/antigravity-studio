@@ -219,7 +219,7 @@ func parseGeminiInlineData(inline map[string]any, diag *model.DiagnosticCollecto
 	data := stringValue(inline, "data")
 	if !isTextInlineMime(base) {
 		if base == "" {
-			base = "application/octet-stream"
+			base = model.ContentTypeBinary
 		}
 		return NeutralContent{Kind: NeutralContentImage, MimeType: base, Data: data}, nil
 	}
@@ -311,7 +311,7 @@ func isTextInlineMime(baseMime string) bool {
 		return true
 	}
 	switch baseMime {
-	case "application/json", "application/xml", "application/javascript",
+	case model.ContentTypeJSON, "application/xml", "application/javascript",
 		"application/yaml", "application/x-yaml", "application/toml",
 		"application/typescript", "application/x-sh":
 		return true

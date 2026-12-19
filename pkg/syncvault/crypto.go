@@ -79,14 +79,6 @@ type Cipher struct {
 	plain   bool
 }
 
-// VaultID 返回当前信封的唯一标识。
-func (c *Cipher) VaultID() string {
-	if c == nil {
-		return ""
-	}
-	return c.vaultID
-}
-
 // IsEncrypted 返回当前加解密器是否启用端到端加密。
 func (c *Cipher) IsEncrypted() bool {
 	return c != nil && !c.plain

@@ -1,7 +1,6 @@
 package sessionrpc
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/statedb"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 )
 
@@ -400,16 +400,9 @@ func (c *Client) sessionWorkspaceProject(ctx context.Context, endpoint *host.Act
 }
 
 func (c *Client) writeSessionWorkspaceProtoRPC(ctx context.Context, endpoint *host.ActiveLSEndpoint, method string, payload []byte) error {
-	target := fmt.Sprintf("%s://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/%s", endpoint.Protocol, endpoint.Port, method)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(payload))
+	req, err := host.NewLanguageServerRequest(ctx, endpoint.Protocol, endpoint.Port, method, endpoint.CSRFToken, model.ContentTypeProto, payload)
 	if err != nil {
 		return err
-	}
-	req.Header.Set("Content-Type", "application/proto")
-	req.Header.Set("Connect-Protocol-Version", "1")
-	if endpoint.CSRFToken != "" {
-		req.Header.Set("X-Codeium-Csrf-Token", endpoint.CSRFToken)
-		req.Header.Set("X-CSRF-Token", endpoint.CSRFToken)
 	}
 	resp, err := c.rpc.HTTPClient().Do(req)
 	if err != nil {

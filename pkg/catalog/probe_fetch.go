@@ -13,7 +13,7 @@ import (
 )
 
 // maxCatalogResponseBytes 限制单个上游响应，避免异常响应撑爆内存。
-const maxCatalogResponseBytes = 8 << 20
+const maxCatalogResponseBytes = network.MaxCatalogResponseBytes
 
 // HTTPDoer 执行目录探针的上游 HTTP 请求。
 type HTTPDoer interface {
@@ -71,7 +71,7 @@ func (p *Probe) Fetch(ctx context.Context, opts FetchOptions) (*FetchResult, err
 		RefreshToken:    opts.RefreshToken,
 		ExpiryTimestamp: opts.ExpiryTimestamp,
 	}
-	if tokens.IsExpiringSoon(60) && opts.RefreshToken != "" && opts.TokenRefresh != nil {
+	if tokens.IsExpiringSoon(model.TokenRefreshSkewSeconds) && opts.RefreshToken != "" && opts.TokenRefresh != nil {
 		attemptedRefresh = true
 		newToken, err := opts.TokenRefresh(ctx, opts.RefreshToken)
 		if ctxErr := ctx.Err(); ctxErr != nil {

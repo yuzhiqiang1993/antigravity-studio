@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 )
 
@@ -26,9 +27,9 @@ func (r *UsageRepository) resolveScanRoots() ([]conversationScanRoot, bool, erro
 		return nil, false, err
 	}
 	return []conversationScanRoot{
-		{filepath.Join(userHome, ".gemini", "antigravity", "conversations"), "standalone"},
-		{filepath.Join(userHome, ".gemini", "antigravity-ide", "conversations"), "ide"},
-		{filepath.Join(userHome, ".gemini", "antigravity-cli", "conversations"), "cli"},
+		{filepath.Join(userHome, model.GeminiDirName, model.AppDataDirName, "conversations"), "standalone"},
+		{filepath.Join(userHome, model.GeminiDirName, model.IDEDataDirName, "conversations"), "ide"},
+		{filepath.Join(userHome, model.GeminiDirName, model.CLIDataDirName, "conversations"), "cli"},
 	}, false, nil
 }
 
@@ -221,7 +222,7 @@ func transcriptChangeSignature(brainConvoDir string, transcriptInfo os.FileInfo)
 	signature = appendFileSignature(signature, transcriptInfo, nil)
 	dirInfo, dirErr := os.Stat(brainConvoDir)
 	signature = appendFileSignature(signature, dirInfo, dirErr)
-	metaInfo, metaErr := os.Stat(filepath.Join(brainConvoDir, "custom-meta.json"))
+	metaInfo, metaErr := os.Stat(filepath.Join(brainConvoDir, session.CustomMetaName))
 	signature = appendFileSignature(signature, metaInfo, metaErr)
 	return signature
 }

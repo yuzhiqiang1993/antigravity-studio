@@ -210,11 +210,11 @@ func sessionRootFor(s *StudioService, sessionID string) (sessionRoot, bool) {
 
 func extractSessionTitleInputContext(s *StudioService, ctx context.Context, sessionID, currentTitle string, root sessionRoot, isZh bool) string {
 	brainDir := filepath.Join(root.rootDir, "brain", sessionID)
-	cliHistory := filepath.Join(filepath.Dir(root.rootDir), "antigravity-cli", "history.jsonl")
+	cliHistory := filepath.Join(filepath.Dir(root.rootDir), model.CLIDataDirName, session.CLIHistoryName)
 	contextText := session.ExtractTitleContext(session.TitleContextOptions{
 		Ctx:                ctx,
 		TranscriptPath:     session.ResolveTranscriptPath(brainDir),
-		TranscriptFullPath: filepath.Join(brainDir, ".system_generated", "logs", "transcript_full.jsonl"),
+		TranscriptFullPath: filepath.Join(brainDir, ".system_generated", "logs", session.FullTranscriptName),
 		TaskPath:           filepath.Join(brainDir, "task.md"),
 		PlanPath:           filepath.Join(brainDir, "implementation_plan.md"),
 		WalkthroughPath:    filepath.Join(brainDir, "walkthrough.md"),
@@ -237,7 +237,7 @@ func sessionCurrentTitle(s *StudioService, sessionID string, root sessionRoot) s
 
 	var rowTitle, indexTitle string
 	if strings.TrimSpace(custom.Title) == "" && strings.TrimSpace(annotationTitle) == "" {
-		rowTitle, _ = session.QuerySummaryTitle(filepath.Join(root.rootDir, "conversation_summaries.db"), sessionID)
+		rowTitle, _ = session.QuerySummaryTitle(filepath.Join(root.rootDir, session.SummaryDBName), sessionID)
 		pbPath := session.JetboxSummariesProtoPath(root.rootDir, root.sourceType)
 		if session.FileExists(pbPath) {
 			indexTitle = strings.TrimSpace(session.DecodeAgyHubSummaries(pbPath)[sessionID].Title)
@@ -248,7 +248,7 @@ func sessionCurrentTitle(s *StudioService, sessionID string, root sessionRoot) s
 		return title
 	}
 	if root.sourceType == model.SessionSourceCLI {
-		return strings.TrimSpace(session.ReadCliHistory(filepath.Join(root.rootDir, "history.jsonl"))[sessionID].Title)
+		return strings.TrimSpace(session.ReadCliHistory(filepath.Join(root.rootDir, session.CLIHistoryName))[sessionID].Title)
 	}
 	return ""
 }

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
@@ -118,7 +119,7 @@ func (c *Client) ping(ctx context.Context, state *StateFile) bool {
 	}
 	pingCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
 	defer cancel()
-	env, code, err := c.doWithState(pingCtx, state, http.MethodGet, "/v1/ping", nil)
+	env, code, err := c.doWithState(pingCtx, state, http.MethodGet, pathPing, nil)
 	return err == nil && code == http.StatusOK && env.OK
 }
 
@@ -136,14 +137,14 @@ func (c *Client) doWithState(
 		}
 		bodyReader = bytes.NewReader(raw)
 	}
-	endpoint := fmt.Sprintf("http://127.0.0.1:%d%s", state.Port, path)
+	endpoint := model.LoopbackHTTPURL(state.Port) + path
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, bodyReader)
 	if err != nil {
 		return Envelope{}, 0, err
 	}
-	req.Header.Set("Authorization", "Bearer "+state.Token)
+	req.Header.Set(model.HeaderAuthorization, model.BearerPrefix+state.Token)
 	if payload != nil {
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(model.HeaderContentType, model.ContentTypeJSON)
 	}
 
 	resp, err := c.httpClient.Do(req)

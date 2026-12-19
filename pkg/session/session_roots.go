@@ -14,6 +14,17 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
+// 会话来源、索引和历史文件的读写共用同一份物理文件名。
+const (
+	SummaryDBName      = "conversation_summaries.db"
+	CLIHistoryName     = "history.jsonl"
+	AppSummaryName     = "agyhub_summaries_proto.pb"
+	CustomMetaName     = "custom-meta.json"
+	TranscriptName     = "transcript.jsonl"
+	FullTranscriptName = "transcript_full.jsonl"
+	MembersFileName    = "members.json"
+)
+
 // AtomicWriteFunc 注入原子写入实现（由上层传入 store.WriteFileAtomically，避免 pkg/session 反向依赖 pkg/store）。
 type AtomicWriteFunc func(targetPath string, data []byte, disallowSymlinks bool) error
 
@@ -28,8 +39,8 @@ func DefaultRoots(sharedRuntimeDir string) []Root {
 	baseDir := filepath.Dir(sharedRuntimeDir)
 	return []Root{
 		{SourceType: model.SessionSourceStandaloneApp, RootDir: sharedRuntimeDir},
-		{SourceType: model.SessionSourceIDE, RootDir: filepath.Join(baseDir, "antigravity-ide")},
-		{SourceType: model.SessionSourceCLI, RootDir: filepath.Join(baseDir, "antigravity-cli")},
+		{SourceType: model.SessionSourceIDE, RootDir: filepath.Join(baseDir, model.IDEDataDirName)},
+		{SourceType: model.SessionSourceCLI, RootDir: filepath.Join(baseDir, model.CLIDataDirName)},
 	}
 }
 
@@ -78,7 +89,7 @@ func JetboxSummariesProtoPath(rootDir string, sourceType model.SessionSourceType
 			return jetbox
 		}
 	}
-	return filepath.Join(rootDir, "agyhub_summaries_proto.pb")
+	return filepath.Join(rootDir, AppSummaryName)
 }
 
 // FileExists 判断普通文件是否存在。
@@ -142,7 +153,7 @@ func ResolveTranscriptPath(brainDir string) string {
 func ResolveTranscriptPathWithStatus(brainDir string) (string, error) {
 	logsDir := filepath.Join(brainDir, ".system_generated", "logs")
 	var statErr error
-	for _, name := range []string{"transcript.jsonl", "transcript_full.jsonl"} {
+	for _, name := range []string{TranscriptName, FullTranscriptName} {
 		path := filepath.Join(logsDir, name)
 		info, err := os.Stat(path)
 		if err != nil {
@@ -307,7 +318,7 @@ func CheckSessionWritePath(rootDir, path string) error {
 
 // ReadCustomMetaFromBrainDir 读取指定 brain 目录下的 custom-meta.json。
 func ReadCustomMetaFromBrainDir(bDir string) (CustomMeta, []byte) {
-	customMetaFile := filepath.Join(bDir, "custom-meta.json")
+	customMetaFile := filepath.Join(bDir, CustomMetaName)
 	data, err := os.ReadFile(customMetaFile)
 	if err != nil || len(data) == 0 {
 		return CustomMeta{}, nil
@@ -380,7 +391,7 @@ func UpdateCustomMeta(
 	if writeAtomic == nil {
 		return fmt.Errorf("missing atomic write callback")
 	}
-	customMetaPath := filepath.Join(root.RootDir, "brain", sessionID, "custom-meta.json")
+	customMetaPath := filepath.Join(root.RootDir, "brain", sessionID, CustomMetaName)
 	if err := CheckSessionWritePath(root.RootDir, customMetaPath); err != nil {
 		return err
 	}

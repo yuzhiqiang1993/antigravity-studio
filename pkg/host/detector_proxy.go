@@ -61,7 +61,7 @@ func (m *HostManager) prepareProxyInjectionContext(ctx context.Context, port int
 		cancel()
 		return nil, nil, nil, err
 	}
-	if port < 1 || port > 65535 {
+	if !model.ValidTCPPort(port) {
 		cancel()
 		return nil, nil, nil, fmt.Errorf("invalid proxy port %d", port)
 	}
@@ -356,18 +356,13 @@ func (m *HostManager) restoreProxyByTypeWithDeliveryContext(ctx context.Context,
 	return delivered, restoreErr
 }
 
-// NotifyProxyPortChanged 代理端口变更时向运行中宿主广播新端点
-func (m *HostManager) NotifyProxyPortChanged(newPort int) error {
-	return m.connectRPCHandler.NotifyProxyPortChanged(newPort)
-}
-
 func checkProxyInSettings(file string, port int) bool {
 	data, err := os.ReadFile(file)
 	if err != nil {
 		return false
 	}
 	endpoint, ok := ownership.ExtractJetskiEndpoint(string(data))
-	return ok && port > 0 && port <= 65535 && endpoint == fmt.Sprintf("http://127.0.0.1:%d", port)
+	return ok && model.ValidTCPPort(port) && endpoint == model.LoopbackHTTPURL(port)
 }
 
 func antigravityAdminSettingsPath() string {
@@ -404,7 +399,7 @@ func detectExternalEnterpriseGateway(hostType model.HostType, targetEndpoint, ad
 		return ""
 	}
 	if hostType == model.HostTypeCLI {
-		cliSettingsPath := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
+		cliSettingsPath := filepath.Join(home, model.GeminiDirName, model.CLIDataDirName, "settings.json")
 		if readCliModelProvider(cliSettingsPath) == "gemini" {
 			return ""
 		}

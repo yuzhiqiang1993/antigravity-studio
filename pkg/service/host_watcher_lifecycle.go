@@ -13,6 +13,8 @@ import (
 //
 // 每次对账都要枚举进程，代价不低；只用于抢住 Language Server 自行重启后的漏网场景。
 const hostReconcileInterval = 30 * time.Second
+const hostWatchInterval = 3 * time.Second
+const hostAccountSyncInterval = 5 * time.Second
 
 func startHostWatcherWithParent(s *StudioService, parent context.Context) {
 	if s == nil || s.proxyServer == nil || s.lifecycle.isClosed() {
@@ -31,7 +33,7 @@ func startHostWatcherWithParent(s *StudioService, parent context.Context) {
 			s.hud.RecordObservedHostStatuses(hosts, s.proxyServer, s.cdpManager)
 			return hosts
 		},
-		3*time.Second,
+		hostWatchInterval,
 		func(ctx context.Context, changed []model.HostDetailedStatus) {
 			s.hud.RecordObservedHostStatuses(changed, s.proxyServer, s.cdpManager)
 			mergeObservedHosts(s, changed)

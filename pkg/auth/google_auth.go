@@ -289,7 +289,7 @@ func (m *OAuthFlowManager) exchangeTokenAndFetchProfile(flow *activeOAuthFlow, c
 		http.MethodPost,
 		m.resolveTokenURL(),
 		form.Encode(),
-		map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
+		map[string]string{model.HeaderContentType: model.ContentTypeForm},
 		m.resolveUserAgentProvider(),
 	)
 	if err != nil {

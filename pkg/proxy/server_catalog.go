@@ -13,6 +13,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 // IsOfficialCatalogPath 判定是否为宿主拉取模型目录的请求。
@@ -40,7 +41,7 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 	proxyPort := s.GetActualPort()
 	fullURL := officialUpstreamURL(r, cleanPath)
 
-	incomingToken := extractBearerToken(r.Header.Get("Authorization"))
+	incomingToken := extractBearerToken(r.Header.Get(model.HeaderAuthorization))
 	s.observeRequestHostAccount(r, incomingToken)
 	catalogSource, scopedCatalog := s.officialCatalogSource()
 	relayDisabled := s.configStore != nil && !cfg.AccountPoolRelayConfig.Enabled
@@ -63,7 +64,7 @@ func (s *Server) handleOfficialCatalog(w http.ResponseWriter, r *http.Request, b
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set(model.HeaderContentType, model.ContentTypeJSON)
 	var cachedClientSource string
 	resolveCatalogClientSource := func() string {
 		if cachedClientSource == "" {
@@ -331,7 +332,7 @@ func (s *Server) handleSelectedOfficialCatalog(w http.ResponseWriter, r *http.Re
 		return
 	}
 	body = s.projectCatalogQuotaForRelay(body, cfg)
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set(model.HeaderContentType, model.ContentTypeJSON)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(body))
 }
@@ -352,7 +353,7 @@ func hasConflictingCustomRuntimeModelID(cfg *model.AppConfig, officialIDs map[st
 }
 
 func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set(model.HeaderContentType, model.ContentTypeJSON)
 
 	// 真实目录拼装：在空本地目录上注入 BYOK 路由变体条目、
 	// 角色引用与分层档位引用，并按需覆写子代理模型档位。
@@ -385,7 +386,7 @@ func (s *Server) findActiveAppAccount() *model.AccountInfo {
 	if s.accountStore == nil {
 		return nil
 	}
-	return snapshotAccount(pool.PreferredActiveAccount(s.accountStore.AccountsSnapshotReadOnly()))
+	return store.SnapshotAccountPtr(pool.PreferredActiveAccount(s.accountStore.AccountsSnapshotReadOnly()))
 }
 
 // handleOfficialCatalogRequest 处理 fetchAvailableModels 请求：读取请求体后复用统一官方目录透传与注入管线。

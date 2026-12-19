@@ -124,13 +124,14 @@ func (s *AccountStore) GetAccountByEmail(email string) *model.AccountInfo {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if idx := findAccountIndex(s.accounts, email, accountLookupByTrimmedEmail); idx >= 0 {
-		account := snapshotAccount(s.accounts[idx])
+		account := SnapshotAccount(s.accounts[idx])
 		return &account
 	}
 	return nil
 }
 
-func snapshotAccount(account model.AccountInfo) model.AccountInfo {
+// SnapshotAccount 返回单个账号的深拷贝，供需要修改令牌或局部字段的调用方使用。
+func SnapshotAccount(account model.AccountInfo) model.AccountInfo {
 	account.Tokens.IDToken = clonePtr(account.Tokens.IDToken)
 	account.Profile.PlanName = clonePtr(account.Profile.PlanName)
 	account.LastErrorMessage = clonePtr(account.LastErrorMessage)
@@ -148,7 +149,7 @@ func snapshotAccount(account model.AccountInfo) model.AccountInfo {
 func snapshotAccountList(accounts []model.AccountInfo) []model.AccountInfo {
 	result := make([]model.AccountInfo, len(accounts))
 	for i := range accounts {
-		result[i] = snapshotAccount(accounts[i])
+		result[i] = SnapshotAccount(accounts[i])
 	}
 	return result
 }
@@ -234,9 +235,12 @@ func (s *AccountStore) UpdateAccountTags(id string, tags []string, note string) 
 	})
 }
 
-// SnapshotAccount 返回单个账号的深拷贝，供需要修改令牌或局部字段的调用方使用。
-func SnapshotAccount(account model.AccountInfo) model.AccountInfo {
-	return snapshotAccount(account)
+// SnapshotAccountPtr 为可缺省的调度结果或宿主账号创建独立快照。
+func SnapshotAccountPtr(account *model.AccountInfo) *model.AccountInfo {
+	if account == nil {
+		return nil
+	}
+	return new(SnapshotAccount(*account))
 }
 
 // GetSuppressedHostSyncEmails 返回被用户主动删除、暂停宿主自动同步的邮箱列表。

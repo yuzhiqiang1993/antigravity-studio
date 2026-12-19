@@ -5,11 +5,11 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"fmt"
-	"io"
 	"mime"
 	"net/http"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -21,7 +21,7 @@ type modelProbeParsed struct {
 
 func readModelProbeBody(resp *http.Response) ([]byte, error) {
 	reader := resp.Body
-	encoding := strings.ToLower(strings.TrimSpace(strings.Join(resp.Header.Values("Content-Encoding"), ",")))
+	encoding := strings.ToLower(strings.TrimSpace(strings.Join(resp.Header.Values(model.HeaderContentEncoding), ",")))
 	switch encoding {
 	case "", "identity":
 	case "gzip", "x-gzip":
@@ -34,11 +34,11 @@ func readModelProbeBody(resp *http.Response) ([]byte, error) {
 	default:
 		return nil, fmt.Errorf("不支持的上游 Content-Encoding: %s", encoding)
 	}
-	raw, err := io.ReadAll(io.LimitReader(reader, maxModelProbeResponseBytes+1))
+	raw, exceeded, err := limitio.Read(reader, maxModelProbeResponseBytes)
 	if err != nil {
 		return nil, fmt.Errorf("读取上游响应失败: %w", err)
 	}
-	if len(raw) > maxModelProbeResponseBytes {
+	if exceeded {
 		return nil, fmt.Errorf("上游响应体超过 %d 字节上限", maxModelProbeResponseBytes)
 	}
 	return raw, nil

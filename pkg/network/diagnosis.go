@@ -265,7 +265,7 @@ func probeGateway(ctx context.Context, port int) checkOutcome {
 		Timeout:   diagnosisGatewayTimeout,
 		Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true},
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/health", port), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, model.LoopbackHTTPURL(port)+model.GatewayHealthPath, nil)
 	if err != nil {
 		return checkOutcome{status: model.NetworkCheckFail, detail: err.Error()}
 	}
@@ -274,7 +274,7 @@ func probeGateway(ctx context.Context, port int) checkOutcome {
 		return checkOutcome{status: model.NetworkCheckFail, latency: time.Since(start), detail: summarizeProbeError(err)}
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, model.GatewayHealthBodyBytes))
 	latency := time.Since(start)
 	if resp.StatusCode != http.StatusOK {
 		return checkOutcome{status: model.NetworkCheckFail, latency: latency, detail: fmt.Sprintf("HTTP %d", resp.StatusCode)}

@@ -12,6 +12,11 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
+const (
+	maxRemoteBody          = 32 << 20
+	remoteErrorPrefixBytes = 4 << 10
+)
+
 // ErrNotFound 表示远端或本地存储中不存在目标对象。
 var ErrNotFound = errors.New("sync object not found")
 
@@ -27,7 +32,6 @@ type RemoteObject struct {
 type StorageBackend interface {
 	Check(ctx context.Context) error
 	List(ctx context.Context, prefix string) ([]RemoteObject, error)
-	Stat(ctx context.Context, key string) (*RemoteObject, error)
 	Get(ctx context.Context, key string) ([]byte, error)
 	Put(ctx context.Context, key string, data []byte) error
 	Delete(ctx context.Context, key string) error
@@ -66,6 +70,14 @@ func NewBackend(cfg model.SyncTargetConfig, secret string, httpClient *http.Clie
 	default:
 		return nil, fmt.Errorf("不支持的同步存储类型: %q", cfg.Backend)
 	}
+}
+
+func prefixedObjectKey(prefix, key string) (string, error) {
+	cleaned, err := cleanObjectKey(key)
+	if err != nil || prefix == "" {
+		return cleaned, err
+	}
+	return prefix + "/" + cleaned, nil
 }
 
 // cleanObjectKey 校验并规范化相对对象键，阻止路径穿越和前导斜杠。

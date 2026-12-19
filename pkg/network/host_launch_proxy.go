@@ -103,7 +103,7 @@ func resolveHostLaunchProxyTargets(
 			return ""
 		}
 		host := strings.TrimSpace(ep.Host)
-		if host == "" || ep.Port < 1 || ep.Port > 65535 || isSelfProxy(*ep, actualProxyPort) {
+		if host == "" || !model.ValidTCPPort(ep.Port) || isSelfProxy(*ep, actualProxyPort) {
 			return ""
 		}
 		addr := net.JoinHostPort(host, strconv.Itoa(ep.Port))
@@ -240,7 +240,7 @@ func parseEnvHTTPProxy(environment map[string]string, keys ...string) *model.Net
 			portText = "8080"
 		}
 		port, err := strconv.Atoi(portText)
-		if err != nil || port < 1 || port > 65535 {
+		if err != nil || !model.ValidTCPPort(port) {
 			continue
 		}
 		return &model.NetworkProxyEndpoint{Protocol: model.OutboundProxyProtocolHTTP, Host: host, Port: port}

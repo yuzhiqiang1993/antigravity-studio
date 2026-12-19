@@ -170,7 +170,7 @@ func sessionRowTitle(row *appSessionRow) string {
 
 // cleanSessionDisplayTitle 剔除 XML 残留与换行，保证主列表标题干净。
 func cleanSessionDisplayTitle(raw string) string {
-	title := strings.TrimSpace(session.SanitizeUTF8(raw))
+	title := strings.TrimSpace(strings.ToValidUTF8(raw, ""))
 	if title == "" {
 		return ""
 	}

@@ -12,7 +12,6 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
-	_ "modernc.org/sqlite"
 )
 
 // parseTimestampMessage 解析 google.protobuf.Timestamp 消息 (field 1: seconds, field 2: nanos)。
@@ -148,7 +147,7 @@ func resolveBrainTitleAndSourceFromBrainDir(brainDir, conversationID, defaultApp
 
 	// 1. 读取 custom-meta.json 与宿主实时注解，按更新时间裁决
 	var customUpdatedAt int64
-	customMetaPath := filepath.Join(brainDir, "custom-meta.json")
+	customMetaPath := filepath.Join(brainDir, session.CustomMetaName)
 	if data, err := os.ReadFile(customMetaPath); err == nil && len(data) > 0 {
 		var meta struct {
 			CustomTitle    string `json:"customTitle"`
@@ -196,7 +195,7 @@ func resolveEffectiveBrainAppSource(brainDir, defaultAppSource string) string {
 	if !strings.EqualFold(defaultAppSource, "standalone") {
 		return defaultAppSource
 	}
-	customMetaPath := filepath.Join(brainDir, "custom-meta.json")
+	customMetaPath := filepath.Join(brainDir, session.CustomMetaName)
 	if data, err := os.ReadFile(customMetaPath); err == nil && len(data) > 0 {
 		var meta struct {
 			HostClient string `json:"hostClient"`

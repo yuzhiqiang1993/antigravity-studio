@@ -16,6 +16,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
 )
@@ -42,7 +43,7 @@ func newOfficialUpstreamRequest(r *http.Request, fullURL string, body []byte) (*
 		}
 	}
 	req.Host = upstreamHostOf(fullURL)
-	req.Header.Del("Content-Length")
+	req.Header.Del(model.HeaderContentLength)
 	stripInternalRequestHeaders(req.Header)
 	return req, nil
 }
@@ -321,7 +322,7 @@ func (s *Server) handleFallback(w http.ResponseWriter, r *http.Request) {
 	if directBypass {
 		client = s.apiHTTPClient(nil)
 	} else {
-		incomingToken := extractBearerToken(r.Header.Get("Authorization"))
+		incomingToken := extractBearerToken(r.Header.Get(model.HeaderAuthorization))
 		client = s.apiHTTPClient(s.controlPlaneAccount(r, incomingToken))
 	}
 	proxy := httputil.ReverseProxy{

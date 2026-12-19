@@ -96,6 +96,8 @@ func (s *StudioService) MoveSessionWorkspace(sessionID string, newWorkspace stri
 	return err
 }
 
+const sessionMutationTimeout = 5 * time.Second
+
 func updateSessionCustomMeta(s *StudioService, root sessionRoot, sessionID string, transform func(map[string]json.RawMessage) error) error {
 	return session.UpdateCustomMeta(
 		session.Root{SourceType: root.sourceType, RootDir: root.rootDir},
@@ -129,7 +131,7 @@ func broadcastSessionRename(s *StudioService, id, title string) error {
 		toSessionPkgRoots(sessionRoots(s)),
 		id,
 		normalizeWorkspaceValue,
-		workspaceFileURI,
+		session.WorkspaceFileURI,
 	)
 	if err != nil {
 		return nil
@@ -142,7 +144,7 @@ func broadcastSessionRename(s *StudioService, id, title string) error {
 			HasProjectID:  w.HasProjectID,
 		}
 	}
-	ctx, cancel := context.WithTimeout(s.operationContext(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(s.operationContext(), sessionMutationTimeout)
 	defer cancel()
 	_, err = sessionrpc.NewClient(s.hostManager.GetConnectRPCHandler()).RenameSharedSessionTitle(ctx, id, title, expected...)
 	return err
@@ -158,7 +160,7 @@ func persistSessionWorkspace(s *StudioService, root sessionRoot, ideScope *sessi
 		}
 	}
 
-	workspaceURIsJSON, _ := json.Marshal([]string{workspaceFileURI(newWorkspace)})
+	workspaceURIsJSON, _ := json.Marshal([]string{session.WorkspaceFileURI(newWorkspace)})
 	rewriteRaw := func(raw []byte) ([]byte, error) {
 		return sessionrpc.RewriteSessionRawSummary(raw, newWorkspace, projectID)
 	}
@@ -181,7 +183,7 @@ func persistSessionWorkspace(s *StudioService, root sessionRoot, ideScope *sessi
 		rawSummary = sessionrpc.ReadScopedAppSessionSummary(root.rootDir, sessionID)
 	}
 	if s.hostManager != nil && len(rawSummary) > 0 {
-		ctx, cancel := context.WithTimeout(s.operationContext(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(s.operationContext(), sessionMutationTimeout)
 		_ = sessionrpc.NewClient(s.hostManager.GetConnectRPCHandler()).BroadcastSessionSummaryUpdate(ctx, sessionID, rawSummary)
 		cancel()
 	}

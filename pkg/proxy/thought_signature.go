@@ -40,7 +40,7 @@ func isInvalidThoughtSignatureResponse(resp *http.Response) bool {
 		return false
 	}
 	body := resp.Body
-	prefix, _ := io.ReadAll(io.LimitReader(body, 4096))
+	prefix, _ := io.ReadAll(io.LimitReader(body, maxUpstreamErrorPrefixBytes))
 	prependResponseBody(resp, prefix)
 	return hasInvalidThoughtSignatureHint(prefix)
 }

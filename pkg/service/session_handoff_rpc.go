@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -110,7 +109,7 @@ func (s *StudioService) HandoffSession(req model.SessionHandoffRequest) (*model.
 
 	delivered := 0
 	if req.Target == model.SessionHandoffTargetSharedApp && s.hostManager != nil && len(rawSummary) > 0 {
-		ctx, cancel := context.WithTimeout(s.operationContext(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(s.operationContext(), sessionMutationTimeout)
 		delivered = sessionrpc.NewClient(s.hostManager.GetConnectRPCHandler()).BroadcastSessionSummaryUpdate(ctx, newCID, rawSummary)
 		cancel()
 	}
@@ -140,9 +139,9 @@ type handoffTargetConfig struct {
 
 func resolveHandoffTargetConfig(target, sharedDir, cliDir string) handoffTargetConfig {
 	if target == model.SessionHandoffTargetCLI {
-		return handoffTargetConfig{rootDir: cliDir, appDataDir: "antigravity-cli", metaSource: 17, stripCLISource: false}
+		return handoffTargetConfig{rootDir: cliDir, appDataDir: model.CLIDataDirName, metaSource: 17, stripCLISource: false}
 	}
-	return handoffTargetConfig{rootDir: sharedDir, appDataDir: "antigravity", metaSource: 1, stripCLISource: true}
+	return handoffTargetConfig{rootDir: sharedDir, appDataDir: model.AppDataDirName, metaSource: 1, stripCLISource: true}
 }
 
 func loadHandoffSourceSummary(srcRoot, sharedDir, sessionID string) session.HandoffSummarySource {
@@ -193,7 +192,7 @@ func (s *StudioService) handoffRuntimeDirs() (sharedDir, cliDir string, err erro
 		return "", "", fmt.Errorf("未配置共享运行时目录")
 	}
 	if cliDir == "" {
-		cliDir = filepath.Join(filepath.Dir(filepath.Clean(sharedDir)), "antigravity-cli")
+		cliDir = filepath.Join(filepath.Dir(filepath.Clean(sharedDir)), model.CLIDataDirName)
 	}
 	return sharedDir, cliDir, nil
 }

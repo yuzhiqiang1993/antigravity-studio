@@ -187,7 +187,7 @@ func TestUsageAccountingSnapshots(t *testing.T) {
 }
 
 func checkResponseIDSafety(t *testing.T) {
-	for _, id := range []string{"upstream-id", strings.Repeat("x", maxUpstreamResponseIDBytes)} {
+	for _, id := range []string{"upstream-id", strings.Repeat("x", codec.MaxResponseIDBytes)} {
 		body := `{"choices":[],"id":"` + id + `"}`
 		if m := ObserveNonStreamUsage([]byte(body), nil); m.ResponseID != id {
 			t.Fatalf("valid ID was lost: %q", m.ResponseID)

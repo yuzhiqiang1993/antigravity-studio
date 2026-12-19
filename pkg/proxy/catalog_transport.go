@@ -44,7 +44,7 @@ func (f *catalogFetch) fetch(w http.ResponseWriter, catalogAccount *model.Accoun
 		}
 		upstreamReq.Header.Set("Host", upstreamReq.Host)
 		// 删除入站压缩协商头，交由 Go http.Transport 自动协商 gzip 并透明解压，避免发送非标准的 identity。
-		upstreamReq.Header.Del("Accept-Encoding")
+		upstreamReq.Header.Del(model.HeaderAcceptEncoding)
 
 		token := s.resolveUpstreamBearerToken(r.Context(), catalogAccount, catalogAccount, catalogIncomingToken, false, false, tokenRefreshed)
 		if token == "" && f.incomingToken != "" {
@@ -55,7 +55,7 @@ func (f *catalogFetch) fetch(w http.ResponseWriter, catalogAccount *model.Accoun
 			return nil, 0, nil, false
 		}
 		if token != "" {
-			upstreamReq.Header.Set("Authorization", "Bearer "+token)
+			upstreamReq.Header.Set(model.HeaderAuthorization, model.BearerPrefix+token)
 			if token != f.incomingToken {
 				tokenRefreshed = true
 			}

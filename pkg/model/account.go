@@ -6,6 +6,9 @@ import (
 	"time"
 )
 
+// TokenRefreshSkewSeconds 提前续签窗口，单位为秒。
+const TokenRefreshSkewSeconds = 60
+
 var accountEmailPattern = regexp.MustCompile(`^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$`)
 
 // IsValidAccountEmail 判定账号邮箱是否合法。

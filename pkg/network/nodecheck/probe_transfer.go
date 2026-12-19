@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 func (p *Probe) Deep(ctx context.Context, beforeTransfer func() bool) (Stats, string) {
@@ -93,7 +95,7 @@ func (p *Probe) transfer(ctx context.Context) (int64, string) {
 	if resp.StatusCode == http.StatusTooManyRequests {
 		return 0, "rate_limited"
 	}
-	if resp.StatusCode != http.StatusOK || (resp.ContentLength >= 0 && resp.ContentLength != transferBytes) || resp.Header.Get("Content-Encoding") != "" {
+	if resp.StatusCode != http.StatusOK || (resp.ContentLength >= 0 && resp.ContentLength != transferBytes) || resp.Header.Get(model.HeaderContentEncoding) != "" {
 		return 0, "transfer"
 	}
 	n, err := io.Copy(io.Discard, io.LimitReader(resp.Body, transferBytes+1))

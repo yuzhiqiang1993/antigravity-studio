@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"math"
 	"net/http"
@@ -15,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
@@ -93,8 +94,8 @@ func syncPricingCatalog(s *StudioService, ctx context.Context, force bool) (bool
 		s.pricing.syncLastFail = time.Now()
 		return false, fmt.Errorf("build pricing catalog request: %w", err)
 	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "Antigravity-Studio/1.0")
+	req.Header.Set(model.HeaderAccept, model.ContentTypeJSON)
+	req.Header.Set(model.HeaderUserAgent, "Antigravity-Studio/1.0")
 
 	resp, err := pricingHTTPClient(s, pricingFetchTimeout).Do(req)
 	if err != nil {
@@ -108,12 +109,12 @@ func syncPricingCatalog(s *StudioService, ctx context.Context, force bool) (bool
 		return false, fmt.Errorf("pricing catalog HTTP %d", resp.StatusCode)
 	}
 
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxPricingCatalogBytes+1))
+	raw, exceeded, err := limitio.Read(resp.Body, maxPricingCatalogBytes)
 	if err != nil {
 		s.pricing.syncLastFail = time.Now()
 		return false, fmt.Errorf("read pricing catalog response: %w", err)
 	}
-	if len(raw) > maxPricingCatalogBytes {
+	if exceeded {
 		s.pricing.syncLastFail = time.Now()
 		return false, fmt.Errorf("pricing catalog exceeds %d bytes limit", maxPricingCatalogBytes)
 	}
@@ -188,17 +189,17 @@ func syncExchangeRate(s *StudioService, ctx context.Context, force bool) (float6
 			lastErr = err
 			continue
 		}
-		req.Header.Set("Accept", "application/json")
+		req.Header.Set(model.HeaderAccept, model.ContentTypeJSON)
 		resp, err := client.Do(req)
 		if err != nil {
 			cancel()
 			lastErr = err
 			continue
 		}
-		body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxExchangeRateBytes+1))
+		body, exceeded, readErr := limitio.Read(resp.Body, maxExchangeRateBytes)
 		_ = resp.Body.Close()
 		cancel()
-		if readErr != nil || resp.StatusCode < 200 || resp.StatusCode >= 300 || len(body) > maxExchangeRateBytes {
+		if readErr != nil || resp.StatusCode < 200 || resp.StatusCode >= 300 || exceeded {
 			if readErr != nil {
 				lastErr = readErr
 			} else {

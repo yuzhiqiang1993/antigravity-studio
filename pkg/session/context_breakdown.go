@@ -494,8 +494,8 @@ func hasPathTraversal(id string) bool {
 // ResolveBrainTranscriptPath 在 brain/<id> 目录下按非空优先回退规则解析 transcript.jsonl 或 transcript_full.jsonl。
 func ResolveBrainTranscriptPath(brainConvoDir string) (string, os.FileInfo, bool) {
 	logsDir := filepath.Join(brainConvoDir, ".system_generated", "logs")
-	transcript0 := filepath.Join(logsDir, "transcript.jsonl")
-	transcript1 := filepath.Join(logsDir, "transcript_full.jsonl")
+	transcript0 := filepath.Join(logsDir, TranscriptName)
+	transcript1 := filepath.Join(logsDir, FullTranscriptName)
 	info0, err0 := os.Stat(transcript0)
 	if err0 == nil && info0.Mode().IsRegular() && info0.Size() > 0 {
 		return transcript0, info0, true
@@ -522,7 +522,7 @@ func resolveSessionTranscriptPath(conversationID, appDataDir string) string {
 				}
 			}
 		}
-		legacy := filepath.Join(root, "brain", conversationID, "transcript.jsonl")
+		legacy := filepath.Join(root, "brain", conversationID, TranscriptName)
 		if fi, err := os.Stat(legacy); err == nil && fi.Mode().IsRegular() {
 			if fi.Size() > 0 {
 				return legacy
@@ -541,14 +541,14 @@ func resolveSessionTranscriptPath(conversationID, appDataDir string) string {
 func candidateSessionDataRoots(appDataDir string) []string {
 	clean := strings.TrimSpace(appDataDir)
 	if clean == "" {
-		if envDir := strings.TrimSpace(os.Getenv("ANTIGRAVITY_APP_DATA_DIR")); envDir != "" {
+		if envDir := strings.TrimSpace(os.Getenv(model.AppDataDirEnv)); envDir != "" {
 			clean = envDir
 		} else {
 			home, err := os.UserHomeDir()
 			if err != nil {
 				home = "."
 			}
-			clean = filepath.Join(home, ".gemini", "antigravity")
+			clean = filepath.Join(home, model.GeminiDirName, model.AppDataDirName)
 		}
 	}
 
@@ -565,16 +565,16 @@ func candidateSessionDataRoots(appDataDir string) []string {
 
 	base := filepath.Base(clean)
 	switch {
-	case strings.EqualFold(base, ".gemini"):
-		addRoot(filepath.Join(clean, "antigravity"))
-		addRoot(filepath.Join(clean, "antigravity-ide"))
-		addRoot(filepath.Join(clean, "antigravity-cli"))
+	case strings.EqualFold(base, model.GeminiDirName):
+		addRoot(filepath.Join(clean, model.AppDataDirName))
+		addRoot(filepath.Join(clean, model.IDEDataDirName))
+		addRoot(filepath.Join(clean, model.CLIDataDirName))
 		addRoot(clean)
 	case strings.EqualFold(base, "antigravity"):
 		addRoot(clean)
 		parent := filepath.Dir(clean)
-		addRoot(filepath.Join(parent, "antigravity-ide"))
-		addRoot(filepath.Join(parent, "antigravity-cli"))
+		addRoot(filepath.Join(parent, model.IDEDataDirName))
+		addRoot(filepath.Join(parent, model.CLIDataDirName))
 	default:
 		addRoot(clean)
 	}

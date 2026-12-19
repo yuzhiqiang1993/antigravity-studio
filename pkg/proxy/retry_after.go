@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
@@ -42,7 +43,7 @@ func ParseRetryAfterMs(h http.Header) (int64, bool) {
 		}
 	}
 
-	if d, ok := network.ParseRetryAfterHeader(h.Get("Retry-After")); ok {
+	if d, ok := network.ParseRetryAfterHeader(h.Get(model.HeaderRetryAfter)); ok {
 		return d.Milliseconds(), true
 	}
 

@@ -7,14 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	_ "modernc.org/sqlite"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/sqliteutil"
 )
 
 const (
@@ -124,12 +123,7 @@ func (s *SQLiteStateDbInjector) InjectOAuthCredentials(ctx context.Context, dbPa
 	if err != nil {
 		return fmt.Errorf("failed to resolve state.vscdb path: %w", err)
 	}
-	uri := url.URL{
-		Scheme:   "file",
-		Path:     "/" + strings.TrimPrefix(filepath.ToSlash(absPath), "/"),
-		RawQuery: "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)",
-	}
-	db, err := sql.Open("sqlite", uri.String())
+	db, err := sqliteutil.Open(absPath, sqliteutil.WriteTimeout+"&_pragma=journal_mode(WAL)")
 	if err != nil {
 		return fmt.Errorf("failed to open state.vscdb: %w", err)
 	}
@@ -298,17 +292,11 @@ func openExistingStateDb(path, mode string) (*sql.DB, error) {
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("凭据数据库拒绝非普通文件: %s", path)
 	}
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return nil, err
-	}
-	uri := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(abs), "/")}
-	rawQuery := "mode=" + mode + "&_pragma=busy_timeout(5000)"
+	query := "mode=" + mode + "&" + sqliteutil.WriteTimeout
 	if mode == "ro" {
-		rawQuery += "&_pragma=query_only(true)"
+		query += "&_pragma=query_only(true)"
 	}
-	uri.RawQuery = rawQuery
-	return sql.Open("sqlite", uri.String())
+	return sqliteutil.Open(path, query)
 }
 
 // ReadProfile 实现读取并反序列化 state.vscdb 中的用户信息；账号记录不存在时返回 nil, nil。

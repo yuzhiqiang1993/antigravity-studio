@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	_ "modernc.org/sqlite"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/sqliteutil"
 )
 
 type logItem struct {
@@ -99,8 +99,11 @@ func NewActivityStore(p *AppDataPaths, identities *OfficialIdentityRegistry) (*A
 		return nil, fmt.Errorf("failed to create db directory: %w", err)
 	}
 
-	writeDSN := fmt.Sprintf("%s?_txlock=immediate&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=journal_size_limit(8388608)&_pragma=synchronous(NORMAL)&_pragma=temp_store(MEMORY)&_pragma=foreign_keys(ON)&_pragma=cache_size(-1024)", dbPath)
-	writeDB, err := sql.Open("sqlite", writeDSN)
+	const options = "&_pragma=synchronous(NORMAL)&_pragma=temp_store(MEMORY)&_pragma=foreign_keys(ON)"
+	const journal = "&_pragma=journal_mode(WAL)"
+	const writeOptions = "_txlock=immediate&" + sqliteutil.WriteTimeout + journal + "&_pragma=journal_size_limit(8388608)" + options + "&_pragma=cache_size(-1024)"
+	const readOptions = sqliteutil.SharedTimeout + journal + options + "&_pragma=cache_size(-4096)"
+	writeDB, err := sqliteutil.Open(dbPath, writeOptions)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open sqlite write database: %w", err)
 	}
@@ -108,8 +111,7 @@ func NewActivityStore(p *AppDataPaths, identities *OfficialIdentityRegistry) (*A
 	writeDB.SetMaxIdleConns(1)
 	writeDB.SetConnMaxLifetime(0)
 
-	readDSN := fmt.Sprintf("%s?_pragma=busy_timeout(3000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=temp_store(MEMORY)&_pragma=foreign_keys(ON)&_pragma=cache_size(-4096)", dbPath)
-	db, err := sql.Open("sqlite", readDSN)
+	db, err := sqliteutil.Open(dbPath, readOptions)
 	if err != nil {
 		_ = writeDB.Close()
 		return nil, fmt.Errorf("failed to open sqlite database: %w", err)

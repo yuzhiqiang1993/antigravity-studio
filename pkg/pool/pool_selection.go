@@ -27,17 +27,9 @@ func (p *AccountPool) SelectAccount(sessionID string, modelID string) (*model.Ac
 
 func cloneSelectedDecision(decision *model.AccountSelectionDecision) *model.AccountSelectionDecision {
 	if decision != nil {
-		decision.SelectedAccount = cloneSelectedAccountPtr(decision.SelectedAccount)
+		decision.SelectedAccount = store.SnapshotAccountPtr(decision.SelectedAccount)
 	}
 	return decision
-}
-
-func cloneSelectedAccountPtr(acc *model.AccountInfo) *model.AccountInfo {
-	if acc == nil {
-		return nil
-	}
-	cp := store.SnapshotAccount(*acc)
-	return &cp
 }
 
 // SelectAccountWithContext Clean Architecture 标准调度决策核心入口
@@ -201,7 +193,7 @@ func (p *AccountPool) tryReuseStickyBindingLocked(
 //   - 否则保持宿主主号，不参与轮询切号。
 func (p *AccountPool) SelectControlPlaneAccount(dCtx model.AccountDecisionContext) (*model.AccountInfo, bool) {
 	acc, relayed := p.selectControlPlaneAccount(dCtx)
-	return cloneSelectedAccountPtr(acc), relayed
+	return store.SnapshotAccountPtr(acc), relayed
 }
 
 func (p *AccountPool) selectControlPlaneAccount(dCtx model.AccountDecisionContext) (*model.AccountInfo, bool) {

@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
@@ -33,6 +34,22 @@ func newLanguageServerClient(timeout time.Duration) *http.Client {
 	}
 }
 
+// NewLanguageServerRequest 在本地环回地址组装 JSON 与 Protobuf 共用的 Connect 请求。
+func NewLanguageServerRequest(ctx context.Context, scheme string, port int, method, csrfToken, contentType string, body []byte) (*http.Request, error) {
+	targetURL := scheme + "://" + model.LoopbackAddress(port) + languageServerServicePathPrefix + method
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set(model.HeaderContentType, contentType)
+	req.Header.Set("Connect-Protocol-Version", "1")
+	if csrfToken != "" {
+		req.Header.Set("X-Codeium-Csrf-Token", csrfToken)
+		req.Header.Set("X-CSRF-Token", csrfToken)
+	}
+	return req, nil
+}
+
 // ErrConnectRPCResponseTooLarge 表示 ConnectRPC 响应超出大小上限。
 var ErrConnectRPCResponseTooLarge = errors.New("connect rpc response exceeds limit")
 
@@ -48,18 +65,11 @@ func DoLanguageServerConnectRPC(
 	if scheme == "" {
 		scheme = "http"
 	}
-	targetURL := fmt.Sprintf("%s://127.0.0.1:%d%s%s", scheme, port, languageServerServicePathPrefix, method)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
+	req, err := NewLanguageServerRequest(ctx, scheme, port, method, csrfToken, model.ContentTypeJSON, body)
 	if err != nil {
 		return 0, nil, err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Connect-Protocol-Version", "1")
-	if csrfToken != "" {
-		req.Header.Set("X-Codeium-Csrf-Token", csrfToken)
-		req.Header.Set("X-CSRF-Token", csrfToken)
-	}
+	req.Header.Set(model.HeaderAccept, model.ContentTypeJSON)
 	resp, err := client.Do(req)
 	if err != nil {
 		return 0, nil, err
@@ -70,11 +80,11 @@ func DoLanguageServerConnectRPC(
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		return resp.StatusCode, nil, nil
 	}
-	data, readErr := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
+	data, exceeded, readErr := limitio.Read(resp.Body, maxResponseBytes)
 	if readErr != nil {
 		return resp.StatusCode, nil, readErr
 	}
-	if int64(len(data)) > maxResponseBytes {
+	if exceeded {
 		return resp.StatusCode, nil, ErrConnectRPCResponseTooLarge
 	}
 	return resp.StatusCode, data, nil

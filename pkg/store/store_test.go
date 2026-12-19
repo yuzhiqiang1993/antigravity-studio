@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"fmt"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -51,7 +52,8 @@ func TestRecordListenerUnregisterWaitsForCallback(t *testing.T) {
 }
 
 func TestRecentCompletedLogsExcludePendingBeforeLimit(t *testing.T) {
-	paths := store.NewAppDataPaths(t.TempDir())
+	// 含空格、# 与 % 的目录名应按文件路径处理，不能解释成 SQLite URI 片段。
+	paths := store.NewAppDataPaths(filepath.Join(t.TempDir(), "activity #100%"))
 	writer, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatal(err)

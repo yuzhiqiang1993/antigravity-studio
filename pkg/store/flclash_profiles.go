@@ -2,12 +2,12 @@ package store
 
 import (
 	"context"
-	"database/sql"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/sqliteutil"
 )
 
 // ReadFlClashProfileLabels reads explicit profile labels only, never subscription URLs or credentials.
@@ -22,12 +22,7 @@ func ReadFlClashProfileLabels(ctx context.Context, dbPath string) map[string]str
 	if err != nil || !info.Mode().IsRegular() {
 		return labels
 	}
-	uriPath := filepath.ToSlash(dbPath)
-	if filepath.VolumeName(dbPath) != "" {
-		uriPath = "/" + uriPath
-	}
-	u := url.URL{Scheme: "file", Path: uriPath, RawQuery: "mode=ro&immutable=1"}
-	db, err := sql.Open("sqlite", u.String())
+	db, err := sqliteutil.Open(dbPath, "mode=ro&immutable=1")
 	if err != nil {
 		return labels
 	}

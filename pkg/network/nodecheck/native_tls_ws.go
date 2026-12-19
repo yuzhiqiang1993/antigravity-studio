@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"golang.org/x/net/websocket"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 func supportedWebSocket(p map[string]any) bool {
@@ -23,7 +25,7 @@ func supportedWebSocket(p map[string]any) bool {
 	}
 	headers, _ := opts["headers"].(map[string]any)
 	for key, value := range headers {
-		if !strings.EqualFold(key, "Host") && !strings.EqualFold(key, "User-Agent") {
+		if !strings.EqualFold(key, "Host") && !strings.EqualFold(key, model.HeaderUserAgent) {
 			return false
 		}
 		s, ok := value.(string)

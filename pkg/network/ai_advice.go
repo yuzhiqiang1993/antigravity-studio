@@ -71,7 +71,7 @@ func AdviseNetwork(ctx context.Context, baseURL, modelID string, diag model.Netw
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(model.HeaderContentType, model.ContentTypeJSON)
 
 	client := &http.Client{
 		Timeout:   30 * time.Second,

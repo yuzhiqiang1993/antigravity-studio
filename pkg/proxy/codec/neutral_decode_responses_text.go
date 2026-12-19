@@ -24,7 +24,7 @@ func (d *ResponsesTextTracker) SawRefusal() bool {
 }
 
 func (d *ResponsesTextTracker) full() bool {
-	return len(d.textParts) > 2048 || len(d.textPartList) > 2048 || len(d.anonymousText) > 1024 || len(d.itemToIndex) > 1024 || len(d.indexToItem) > 1024
+	return len(d.textParts) > maxResponseParts || len(d.textPartList) > maxResponseParts || len(d.anonymousText) > maxResponseItems || len(d.itemToIndex) > maxResponseItems || len(d.indexToItem) > maxResponseItems
 }
 
 // ObserveText 仅返回尚未交付的正文和拒绝文本，不保留正文原文。

@@ -26,7 +26,7 @@ func (p *byokPipeline) deliverResponse(upstreamResp *http.Response) {
 
 	// 上游错误可诊断：把响应体片段写入日志（同时保留给下游透传）
 	if upstreamResp.StatusCode >= 400 {
-		snippet, _ := io.ReadAll(io.LimitReader(upstreamResp.Body, 4096))
+		snippet, _ := io.ReadAll(io.LimitReader(upstreamResp.Body, maxUpstreamErrorPrefixBytes))
 		log.Printf("[ProxyServer] BYOK 上游错误 provider=%s model=%s status=%d body=%s",
 			p.route.Provider.Name, p.exec.TargetUpstreamModelID, upstreamResp.StatusCode, requestLogValue(p.in.r, truncateForLog(snippet, 800)))
 		if payload, ok := parseOfficialErrorPayload(snippet); ok && strings.TrimSpace(payload.Error.Message) != "" {
@@ -47,7 +47,7 @@ func (p *byokPipeline) deliverResponse(upstreamResp *http.Response) {
 		prependResponseBody(upstreamResp, snippet)
 	}
 
-	isStreaming := isEventStreamContentType(upstreamResp.Header.Get("Content-Type"))
+	isStreaming := isEventStreamContentType(upstreamResp.Header.Get(model.HeaderContentType))
 
 	if p.imageIntent && upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300 {
 		p.result.statusCode, p.result.metrics = deliverBYOKImageResponse(
@@ -68,7 +68,7 @@ func (p *byokPipeline) deliverResponse(upstreamResp *http.Response) {
 
 func isEventStreamContentType(headerValue string) bool {
 	if mediaType, _, err := mime.ParseMediaType(headerValue); err == nil && mediaType != "" {
-		return strings.EqualFold(mediaType, "text/event-stream")
+		return strings.EqualFold(mediaType, model.ContentTypeEventStream)
 	}
 	return strings.Contains(strings.ToLower(headerValue), "event-stream")
 }
@@ -130,17 +130,17 @@ func classifySniffedStreamPrefix(raw []byte) (isStream bool, decided bool) {
 }
 
 var upstreamRepresentationHeaders = []string{
-	"Cache-Control",
+	model.HeaderCacheControl,
 	"ETag",
-	"Last-Modified",
+	model.HeaderLastModified,
 	"Content-Disposition",
 	"Content-Range",
-	"Content-Encoding",
-	"Content-Length",
+	model.HeaderContentEncoding,
+	model.HeaderContentLength,
 	"Content-MD5",
 	"Expires",
 	"Pragma",
-	"X-Accel-Buffering",
+	model.HeaderXAccelBuffering,
 }
 
 func isUpstreamRepresentationHeader(key string) bool {
@@ -219,7 +219,7 @@ func (p *byokPipeline) deliverPassthroughResponse(upstreamResp *http.Response, i
 		codec.IsCloudCodeEnvelope(p.in.r.URL.Path) &&
 		upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300
 	if needsCloudCodeWrap {
-		p.in.w.Header().Del("Content-Length")
+		p.in.w.Header().Del(model.HeaderContentLength)
 	}
 	if isStreaming {
 		sse.SetSSEHeaders(p.in.w)
@@ -284,7 +284,7 @@ func (p *byokPipeline) writeBYOKStreamHTTPError(status int, cause error) error {
 		w.Header().Del(key)
 	}
 	if status == model.StatusClientClosedRequest {
-		w.Header().Del("Content-Type")
+		w.Header().Del(model.HeaderContentType)
 		emitDiagnostics(w, p.diag)
 		w.WriteHeader(status)
 		return cause
@@ -309,7 +309,7 @@ func (p *byokPipeline) writeBYOKStreamHTTPError(status int, cause error) error {
 		detail["type"] = "upstream_error"
 		detail["code"] = status
 	}
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set(model.HeaderContentType, model.ContentTypeJSON)
 	emitDiagnostics(w, p.diag)
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(payload); err != nil {
@@ -332,8 +332,8 @@ func writeJSONPayloadWithDiagnostics(
 	w http.ResponseWriter, statusCode int, payload []byte,
 	diag *model.DiagnosticCollector, markFailure func(string, error),
 ) bool {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Del("Content-Length")
+	w.Header().Set(model.HeaderContentType, model.ContentTypeJSON)
+	w.Header().Del(model.HeaderContentLength)
 	emitDiagnostics(w, diag)
 	w.WriteHeader(statusCode)
 	_, writeErr := w.Write(payload)
@@ -359,7 +359,7 @@ func deliverBYOKImageResponse(
 		markFailure(model.ErrorSourceUpstreamProtocol, decodeErr)
 		log.Printf("[ProxyServer] 生图响应解析失败: %v", requestLogValue(r, decodeErr))
 		copySafeUpstreamConversionHeaders(w.Header(), upstreamResp.Header)
-		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set(model.HeaderContentType, model.ContentTypeJSON)
 		emitDiagnostics(w, diag)
 		w.WriteHeader(upstreamResp.StatusCode)
 		_, _ = w.Write(rawBody)

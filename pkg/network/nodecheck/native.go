@@ -10,6 +10,8 @@ import (
 
 	"golang.getoutline.org/sdk/transport"
 	"golang.getoutline.org/sdk/transport/shadowsocks"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 var errNodeCertificate = errors.New("node_certificate")
@@ -26,7 +28,7 @@ func (n Node) server() (string, int) {
 // 真正的握手失败则由体检报告，不能静默绕过节点。
 func nativeDialer(node Node) dialFunc {
 	host, port := node.server()
-	if !validNodeServer(host) || port < 1 || port > 65535 {
+	if !validNodeServer(host) || !model.ValidTCPPort(port) {
 		return nil
 	}
 	addr := net.JoinHostPort(host, strconv.Itoa(port))

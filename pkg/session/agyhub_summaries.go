@@ -3,7 +3,6 @@ package session
 import (
 	"encoding/base64"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -11,8 +10,8 @@ import (
 	"strings"
 	"sync"
 	"unicode"
-	"unicode/utf8"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -74,7 +73,7 @@ func ParseAnnotationTitle(raw string) string {
 
 func unescapeAnnotationString(raw string) string {
 	if !strings.ContainsRune(raw, '\\') {
-		return SanitizeUTF8(raw)
+		return strings.ToValidUTF8(raw, "")
 	}
 	var b strings.Builder
 	b.Grow(len(raw))
@@ -98,7 +97,7 @@ func unescapeAnnotationString(raw string) string {
 		}
 		b.WriteByte(raw[i])
 	}
-	return SanitizeUTF8(b.String())
+	return strings.ToValidUTF8(b.String(), "")
 }
 
 // DecodeAgyHubSummaries 解析 App 端会话汇总索引；无法读取时保留已解析的条目。
@@ -166,11 +165,11 @@ func DecodeAgyHubSummariesWithStatus(file string) (map[string]AgyHubSummaryItem,
 	if !fi.Mode().IsRegular() || fi.Size() > agyHubMaxFileBytes {
 		return result, fmt.Errorf("invalid or oversized App summary")
 	}
-	raw, err := io.ReadAll(io.LimitReader(f, agyHubMaxFileBytes+1))
+	raw, exceeded, err := limitio.Read(f, agyHubMaxFileBytes)
 	if err != nil {
 		return result, err
 	}
-	if len(raw) > agyHubMaxFileBytes {
+	if exceeded {
 		return result, fmt.Errorf("oversized App summary")
 	}
 	decoded, decErr := decodeAgyHubSummaries(raw, fi.ModTime().UnixMilli())
@@ -279,12 +278,12 @@ func decodeAgyHubSummaries(raw []byte, fallbackMtime int64) (map[string]AgyHubSu
 		item.ID = id
 		if annotations := model.FindProtoField(sumFields, 15, model.WireLengthDelim); annotations != nil {
 			if f := model.FindProtoField(readFields(annotations.Bytes), 1, model.WireLengthDelim); f != nil {
-				item.Title = SanitizeUTF8(string(f.Bytes))
+				item.Title = strings.ToValidUTF8(string(f.Bytes), "")
 			}
 		}
 		if item.Title == "" {
 			if f := model.FindProtoField(sumFields, 1, model.WireLengthDelim); f != nil {
-				item.Title = SanitizeUTF8(string(f.Bytes))
+				item.Title = strings.ToValidUTF8(string(f.Bytes), "")
 			}
 		}
 		if f := model.FindProtoField(sumFields, 2, model.WireVarint); f != nil {
@@ -336,7 +335,7 @@ func hasSummaryAgentName(sumFields []model.ProtoField, readFields func([]byte) [
 	if f1 == nil || len(f1.Bytes) == 0 {
 		return false
 	}
-	name := strings.TrimSpace(SanitizeUTF8(string(f1.Bytes)))
+	name := strings.TrimSpace(strings.ToValidUTF8(string(f1.Bytes), ""))
 	return name != "" && !strings.EqualFold(name, "coordinator")
 }
 
@@ -399,17 +398,6 @@ func decodeSummaryWorkspaces(sumFields []model.ProtoField, readFields func([]byt
 		return nil
 	}
 	return UniqueNonEmptyPaths(workspaces)
-}
-
-// SanitizeUTF8 丢弃非法 UTF-8 字节。
-//
-// protobuf 与本地文本快照都可能夹带二进制碎片；一旦原样进到 JSON 响应，
-// 严格编码器（如 mygo 的 jsontext）会拒绝整个响应，导致前端拿到空列表。
-func SanitizeUTF8(value string) string {
-	if utf8.ValidString(value) {
-		return value
-	}
-	return strings.ToValidUTF8(value, "")
 }
 
 // isValidWorkspaceURI 判定候选字符串是否像真实工作区 URI。

@@ -417,7 +417,7 @@ func parseAppProjectSummary(raw []byte, sessionCounts map[string]int) (appProjec
 
 func loadProjectSessionCounts(sharedRuntimeDir string) map[string]int {
 	counts := make(map[string]int)
-	dbPath := filepath.Join(sharedRuntimeDir, summaryDBName)
+	dbPath := filepath.Join(sharedRuntimeDir, SummaryDBName)
 	if !FileExists(dbPath) {
 		return counts
 	}
@@ -497,7 +497,12 @@ func fileURIToLocalPath(rawURI string) (string, error) {
 }
 
 func localPathToFileURI(dir string) string {
-	slash := filepath.ToSlash(filepath.Clean(dir))
+	return WorkspaceFileURI(filepath.Clean(dir))
+}
+
+// WorkspaceFileURI 把已解析的工作区路径编码为本机 file URI，保留 UNC 共享主机。
+func WorkspaceFileURI(dir string) string {
+	slash := filepath.ToSlash(dir)
 	if runtime.GOOS == "windows" {
 		if rest, ok := strings.CutPrefix(slash, "//"); ok {
 			parts := strings.SplitN(rest, "/", 2)

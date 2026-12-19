@@ -120,7 +120,7 @@ func unsupportedHostAction(action string, hostType model.HostType, registered bo
 }
 
 func unavailableHostStatus(hostType model.HostType, actualPort int, err error) model.HostDetailedStatus {
-	endpoint := fmt.Sprintf("http://127.0.0.1:%d", actualPort)
+	endpoint := model.LoopbackHTTPURL(actualPort)
 	return model.HostDetailedStatus{
 		Type:               hostType,
 		Name:               err.Error(),

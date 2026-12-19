@@ -138,10 +138,8 @@ func (p wakeProbeRequest) request(ctx context.Context, cand string) (*http.Reque
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+p.token)
-	req.Header.Set("User-Agent", ua)
-	req.Header.Set("Accept", "text/event-stream")
-	req.Header.Set("Content-Type", "application/json")
+	network.SetCloudCodeHeaders(req, p.token, ua)
+	req.Header.Set(model.HeaderAccept, model.ContentTypeEventStream)
 	return req, nil
 }
 
@@ -221,7 +219,7 @@ func (p wakeProbeRequest) run(ctx context.Context, client *http.Client, account 
 		}
 
 		// 完整读取短流响应直至 EOF，避免收到首帧即 Close() 发送 RST_STREAM 触发风控统计。
-		respBody, readErr := network.DrainStreamResponse(ctx, resp.Body, 2<<20)
+		respBody, readErr := network.DrainStreamResponse(ctx, resp.Body, network.DefaultDrainStreamMaxBytes)
 		resp.Body.Close()
 		rateLimited := resp.StatusCode == http.StatusTooManyRequests
 		if readErr != nil {

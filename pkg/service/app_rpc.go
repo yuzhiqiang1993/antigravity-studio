@@ -184,7 +184,7 @@ func (s *StudioService) localProxyBaseURL() string {
 	if port <= 0 {
 		return ""
 	}
-	return fmt.Sprintf("http://127.0.0.1:%d", port)
+	return model.LoopbackHTTPURL(port)
 }
 
 // gatewayPort 返回当前网关端口的唯一权威口径。

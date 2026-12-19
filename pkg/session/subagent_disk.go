@@ -48,7 +48,7 @@ func ComputeSubagentDiskQuickStamp(rootDirs []string, convID string) string {
 		}
 		sysDir := filepath.Join(rootDir, "brain", convID, ".system_generated")
 		b.WriteString(rootDir)
-		if info, err := os.Stat(filepath.Join(sysDir, "swarm", "members.json")); err == nil {
+		if info, err := os.Stat(filepath.Join(sysDir, "swarm", MembersFileName)); err == nil {
 			fmt.Fprintf(&b, "|m:%d:%d", info.ModTime().UnixNano(), info.Size())
 		}
 		if info, err := os.Stat(filepath.Join(sysDir, "subagents")); err == nil && info.IsDir() {
@@ -68,7 +68,7 @@ func ComputeSubagentDiskStamp(rootDirs []string, convID string, maxScan int) str
 		}
 		sysDir := filepath.Join(rootDir, "brain", convID, ".system_generated")
 		b.WriteString(rootDir)
-		if info, err := os.Stat(filepath.Join(sysDir, "swarm", "members.json")); err == nil {
+		if info, err := os.Stat(filepath.Join(sysDir, "swarm", MembersFileName)); err == nil {
 			fmt.Fprintf(&b, "|m:%d:%d", info.ModTime().UnixNano(), info.Size())
 		}
 		subDir := filepath.Join(sysDir, "subagents")
@@ -217,7 +217,7 @@ func ScanSubagentDiskEntries(rootDirs []string, convID string, maxScan, maxRoleR
 			continue
 		}
 		sysDir := filepath.Join(rootDir, "brain", convID, ".system_generated")
-		parsed = append(parsed, ParseSwarmMembers(filepath.Join(sysDir, "swarm", "members.json"))...)
+		parsed = append(parsed, ParseSwarmMembers(filepath.Join(sysDir, "swarm", MembersFileName))...)
 		subDir := filepath.Join(sysDir, "subagents")
 		entries, err := os.ReadDir(subDir)
 		if err != nil {
@@ -275,7 +275,7 @@ func CollectSubagentTreeDisk(rootDirs []string, rootID string, maxDepth int) []S
 				continue
 			}
 			sysDir := filepath.Join(rootDir, "brain", cur.id, ".system_generated")
-			for _, member := range ParseSwarmMembers(filepath.Join(sysDir, "swarm", "members.json")) {
+			for _, member := range ParseSwarmMembers(filepath.Join(sysDir, "swarm", MembersFileName)) {
 				enqueue(cur.id, cur.depth+1, member)
 			}
 			entries, err := os.ReadDir(filepath.Join(sysDir, "subagents"))
@@ -334,7 +334,7 @@ func ScanBrainSubagentLinks(rootDirs []string, preseededChildren []string) Subag
 			}
 			parentID := entry.Name()
 			sysDir := filepath.Join(brainDir, parentID, ".system_generated")
-			for _, member := range ParseSwarmMembers(filepath.Join(sysDir, "swarm", "members.json")) {
+			for _, member := range ParseSwarmMembers(filepath.Join(sysDir, "swarm", MembersFileName)) {
 				addEdge(parentID, member.ChildID)
 			}
 			files, err := os.ReadDir(filepath.Join(sysDir, "subagents"))

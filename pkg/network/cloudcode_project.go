@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -42,8 +43,8 @@ func (e *CloudCodeProjectHTTPError) Error() string {
 }
 
 const (
-	maxLoadCodeAssistResponseBytes = 1 << 20
-	maxProjectRawErrorBodyBytes    = 16 << 10
+	maxProjectResponseBytes     = 1 << 20
+	maxProjectRawErrorBodyBytes = 16 << 10
 )
 
 func boundRawErrorBody(raw string, limit int) string {
@@ -226,7 +227,7 @@ func (p *CloudCodeProjects) fetchCloudCodeProject(ctx context.Context, client *h
 	trimmed, err := postCloudCodeJSON(
 		ctx, client, base+CloudCodeLoadCodeAssistPath, token, ua,
 		[]byte(`{"metadata":{"ideType":"ANTIGRAVITY"}}`),
-		"loadCodeAssist", maxLoadCodeAssistResponseBytes, "不是有效 JSON 对象",
+		"loadCodeAssist", maxProjectResponseBytes, "不是有效 JSON 对象",
 	)
 	if err != nil {
 		return "", err
@@ -240,6 +241,13 @@ func (p *CloudCodeProjects) fetchCloudCodeProject(ctx context.Context, client *h
 	return projectID, nil
 }
 
+// SetCloudCodeHeaders 用于由 Studio 主动构造的官方请求。代理转发保留原客户端的请求头。
+func SetCloudCodeHeaders(req *http.Request, token, userAgent string) {
+	req.Header.Set(model.HeaderAuthorization, model.BearerPrefix+token)
+	req.Header.Set(model.HeaderUserAgent, userAgent)
+	req.Header.Set(model.HeaderContentType, model.ContentTypeJSON)
+}
+
 // PostLimitedBearerJSON 发送 Bearer JSON POST，并原样返回状态码与响应体。
 // 传输失败时状态码为 0；读体失败时仍带回已收到的状态码。超过 maxBytes 时使用 tooLargeFormat。
 func PostLimitedBearerJSON(ctx context.Context, client CloudCodeHTTPDoer, endpoint, token, ua, body string, maxBytes int, tooLargeFormat string) (string, int, error) {
@@ -247,9 +255,7 @@ func PostLimitedBearerJSON(ctx context.Context, client CloudCodeHTTPDoer, endpoi
 	if err != nil {
 		return "", 0, err
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("User-Agent", ua)
-	req.Header.Set("Content-Type", "application/json")
+	SetCloudCodeHeaders(req, token, ua)
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -257,11 +263,11 @@ func PostLimitedBearerJSON(ctx context.Context, client CloudCodeHTTPDoer, endpoi
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	data, err := io.ReadAll(io.LimitReader(resp.Body, int64(maxBytes)+1))
+	data, exceeded, err := limitio.Read(resp.Body, int64(maxBytes))
 	if err != nil {
 		return "", resp.StatusCode, err
 	}
-	if len(data) > maxBytes {
+	if exceeded {
 		return "", resp.StatusCode, fmt.Errorf(tooLargeFormat, maxBytes)
 	}
 	return string(data), resp.StatusCode, nil
@@ -282,9 +288,7 @@ func postCloudCodeJSON(
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(token))
-	req.Header.Set("User-Agent", ua)
-	req.Header.Set("Content-Type", "application/json")
+	SetCloudCodeHeaders(req, strings.TrimSpace(token), ua)
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -295,7 +299,7 @@ func postCloudCodeJSON(
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	body, readErr := io.ReadAll(io.LimitReader(resp.Body, int64(maxBytes)+1))
+	body, exceeded, readErr := limitio.Read(resp.Body, int64(maxBytes))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		raw := string(body)
 		httpErr := &CloudCodeProjectHTTPError{
@@ -315,7 +319,7 @@ func postCloudCodeJSON(
 		}
 		return nil, fmt.Errorf("读取 %s 响应失败: %w", action, readErr)
 	}
-	if len(body) > maxBytes {
+	if exceeded {
 		return nil, fmt.Errorf("%w: 超过 %d 字节限制", ErrInvalidCloudCodeProjectResponse, maxBytes)
 	}
 	trimmed := bytes.TrimSpace(body)

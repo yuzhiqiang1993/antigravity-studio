@@ -267,7 +267,7 @@ func fileMtimeNano(path string, expectDir bool) (int64, bool) {
 
 func scanParentSubagentChildren(parentDir, parentCandidate string) (int64, int64, map[string]model.SubagentIdentity) {
 	subagentsDir := filepath.Join(parentDir, ".system_generated", "subagents")
-	swarmFile := filepath.Join(parentDir, ".system_generated", "swarm", "members.json")
+	swarmFile := filepath.Join(parentDir, ".system_generated", "swarm", session.MembersFileName)
 	subMtime, hasSub := fileMtimeNano(subagentsDir, true)
 	swarmMtime, hasSwarm := fileMtimeNano(swarmFile, false)
 	if !hasSub && !hasSwarm {
@@ -382,7 +382,7 @@ func (r *ParentSessionResolver) resolveFromSubagents(childID, home string) (mode
 			}
 			parentDir := filepath.Join(brainDir, parentCandidate)
 			subMtime, _ := fileMtimeNano(filepath.Join(parentDir, ".system_generated", "subagents"), true)
-			swarmMtime, _ := fileMtimeNano(filepath.Join(parentDir, ".system_generated", "swarm", "members.json"), false)
+			swarmMtime, _ := fileMtimeNano(filepath.Join(parentDir, ".system_generated", "swarm", session.MembersFileName), false)
 
 			r.indexMu.Lock()
 			upToDate := idxEntry.subagentsMtimeNano == subMtime && idxEntry.swarmMtimeNano == swarmMtime
@@ -472,7 +472,7 @@ func (r *ParentSessionResolver) resolveFromMessages(childID, home string) string
 
 func (r *ParentSessionResolver) resolveFromDatabase(childID, home string) string {
 	for _, root := range brainRoots {
-		dbPath := filepath.Join(home, filepath.Dir(root), "conversation_summaries.db")
+		dbPath := filepath.Join(home, filepath.Dir(root), session.SummaryDBName)
 		if !session.FileExists(dbPath) {
 			continue
 		}

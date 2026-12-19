@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
@@ -21,7 +21,7 @@ import (
 
 const (
 	providerCatalogTimeout  = 15 * time.Second
-	maxProviderCatalogBytes = 8 << 20
+	maxProviderCatalogBytes = network.MaxCatalogResponseBytes
 )
 
 // FetchProviderModels 使用共享出站策略和服务账号令牌缓存拉取上游模型列表。
@@ -34,8 +34,8 @@ func FetchProviderModels(ctx context.Context, provider model.Provider, clients *
 	timeout := providerCatalogTimeout
 	if provider.ConnectTimeoutMs > 0 {
 		timeout = time.Duration(provider.ConnectTimeoutMs) * time.Millisecond
-		if timeout < 3*time.Second {
-			timeout = 3 * time.Second
+		if timeout < network.MinProbeTimeout {
+			timeout = network.MinProbeTimeout
 		}
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, timeout)
@@ -62,7 +62,7 @@ func FetchProviderModels(ctx context.Context, provider model.Provider, clients *
 	}
 	applyCatalogAuth(req, provider)
 	network.ApplyGoogleBearer(req.Header, provider, googleToken)
-	req.Header.Set("Accept", "application/json")
+	req.Header.Set(model.HeaderAccept, model.ContentTypeJSON)
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -74,8 +74,8 @@ func FetchProviderModels(ctx context.Context, provider model.Provider, clients *
 	}
 	defer resp.Body.Close()
 
-	body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxProviderCatalogBytes+1))
-	if readErr == nil && len(body) > maxProviderCatalogBytes {
+	body, exceeded, readErr := limitio.Read(resp.Body, maxProviderCatalogBytes)
+	if readErr == nil && exceeded {
 		return model.ProviderModelCatalogResult{
 			Endpoint:     endpoint,
 			StatusCode:   resp.StatusCode,

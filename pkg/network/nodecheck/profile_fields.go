@@ -4,6 +4,8 @@ import (
 	"net"
 	"strconv"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 var commonNodeFields = map[string]string{
@@ -25,7 +27,7 @@ var nestedNodeFields = map[string]map[string]string{
 	"ws":      {"path": "string", "headers": "headers", "max-early-data": "number", "early-data-header-name": "string", "v2ray-http-upgrade": "bool", "v2ray-http-upgrade-fast-open": "bool"},
 	"grpc":    {"grpc-service-name": "string"},
 	"reality": {"public-key": "string", "short-id": "string"},
-	"headers": {"Host": "string", "host": "string", "User-Agent": "string"},
+	"headers": {"Host": "string", "host": "string", model.HeaderUserAgent: "string"},
 }
 
 func parseProfileNode(proxy map[string]any, provider string) (Node, bool) {
@@ -110,7 +112,7 @@ func validField(value any, kind string) bool {
 				ok = err == nil
 			}
 		}
-		return ok && n >= 0 && (kind != "port" || n >= 1 && n <= 65535)
+		return ok && n >= 0 && (kind != "port" || model.ValidTCPPort(n))
 	case "ports":
 		ports, ok := value.(string)
 		if !ok || len(ports) > 1024 {

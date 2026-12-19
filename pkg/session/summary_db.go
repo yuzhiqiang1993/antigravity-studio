@@ -5,13 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
-)
 
-const summaryDBName = "conversation_summaries.db"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/sqliteutil"
+)
 
 // SummaryRow 表示宿主 conversation_summaries.db 的目录行投影。
 type SummaryRow struct {
@@ -34,24 +33,11 @@ type SummaryTitleWorkspace struct {
 // OpenReadOnlySQLite 以只读且 query_only 打开 SQLite，busy_timeout 为 2 秒。
 // 先规范为绝对路径再转成正斜杠并补前导斜杠，避免 Windows 盘符被当成 URI authority。
 func OpenReadOnlySQLite(dbPath string) (*sql.DB, error) {
-	return openSessionSQLite(dbPath, "mode=ro&_pragma=busy_timeout(2000)&_pragma=query_only(true)")
-}
-
-func openSessionSQLite(dbPath, options string) (*sql.DB, error) {
-	absPath, err := filepath.Abs(dbPath)
-	if err != nil {
-		return nil, err
-	}
-	uri := url.URL{
-		Scheme:   "file",
-		Path:     "/" + strings.TrimPrefix(filepath.ToSlash(absPath), "/"),
-		RawQuery: options,
-	}
-	return sql.Open("sqlite", uri.String())
+	return sqliteutil.Open(dbPath, sqliteutil.ReadOnly)
 }
 
 func openSessionSummaryWrite(rootDir string) (*sql.DB, error) {
-	dbPath := filepath.Join(rootDir, summaryDBName)
+	dbPath := filepath.Join(rootDir, SummaryDBName)
 	if err := CheckSessionWritePath(rootDir, dbPath); err != nil {
 		return nil, err
 	}
@@ -60,7 +46,7 @@ func openSessionSummaryWrite(rootDir string) (*sql.DB, error) {
 	} else if err != nil {
 		return nil, err
 	}
-	return openSessionSQLite(dbPath, "_pragma=busy_timeout(5000)")
+	return sqliteutil.Open(dbPath, sqliteutil.WriteTimeout)
 }
 
 func querySummaryDBColumnsWithErr(db *sql.DB) (map[string]bool, error) {
@@ -86,7 +72,7 @@ func querySummaryDBColumnsWithErr(db *sql.DB) (map[string]bool, error) {
 
 // HasSummaryRow 判断指定根目录下 conversation_summaries 表是否包含给定会话。
 func HasSummaryRow(rootDir, sessionID string) bool {
-	dbPath := filepath.Join(rootDir, summaryDBName)
+	dbPath := filepath.Join(rootDir, SummaryDBName)
 	if !FileExists(dbPath) {
 		return false
 	}
@@ -251,7 +237,7 @@ func QuerySummaryTitle(dbPath, sessionID string) (string, int64) {
 
 // QuerySummaryFallbackPrompt 查询汇总库中会话的兜底预览或标题文本。
 func QuerySummaryFallbackPrompt(rootDir, sessionID string) string {
-	dbPath := filepath.Join(rootDir, summaryDBName)
+	dbPath := filepath.Join(rootDir, SummaryDBName)
 	if !FileExists(dbPath) {
 		return ""
 	}

@@ -123,7 +123,7 @@ func (c *rootMetaCaches) loadPB(root sessionRoot) map[string]session.AgyHubSumma
 
 func (c *rootMetaCaches) loadCLI(root sessionRoot) map[string]session.CliConversation {
 	if !c.cliLoaded {
-		c.cliHistory = session.ReadCliHistory(filepath.Join(root.rootDir, "history.jsonl"))
+		c.cliHistory = session.ReadCliHistory(filepath.Join(root.rootDir, session.CLIHistoryName))
 		c.cliLoaded = true
 	}
 	return c.cliHistory
@@ -139,7 +139,7 @@ func lookupUsageSessionMetaInRoot(
 	caches := &rootMetaCaches{
 		deleted: session.LoadDeletedSessionIDs(root.rootDir),
 	}
-	caches.summary, _ = session.QuerySummaryTitlesBatch(filepath.Join(root.rootDir, "conversation_summaries.db"), validIDs)
+	caches.summary, _ = session.QuerySummaryTitlesBatch(filepath.Join(root.rootDir, session.SummaryDBName), validIDs)
 
 	for _, id := range validIDs {
 		inspectUsageSessionInRoot(s, root, id, caches, out, dbLookupsLeft)

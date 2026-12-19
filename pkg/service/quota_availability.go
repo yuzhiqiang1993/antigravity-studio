@@ -160,7 +160,7 @@ func (s *QuotaService) CheckAccountAvailability(ctx context.Context, accountID s
 		return nil, ctx.Err()
 	}
 
-	callCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	callCtx, cancel := context.WithTimeout(ctx, accountRefreshTimeout)
 	defer cancel()
 	res, err := s.refresher.CheckAccountAvailability(callCtx, *account)
 	if err != nil {

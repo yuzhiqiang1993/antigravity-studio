@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -111,7 +113,7 @@ func normalizePricingOverrides(overrides map[string]model.ModelPricingOverride) 
 	}
 	norm := make(map[string]normalizedPricingOverride, len(overrides))
 	rawClean := make(map[string]model.ModelPricingOverride, len(overrides))
-	for _, k := range sortedPricingKeys(overrides) {
+	for _, k := range slices.Sorted(maps.Keys(overrides)) {
 		cleanKey := pricingKey(k)
 		if cleanKey == "" {
 			return nil, nil, fmt.Errorf("empty pricing override key")
@@ -134,15 +136,6 @@ func normalizePricingOverrides(overrides map[string]model.ModelPricingOverride) 
 	return norm, rawClean, nil
 }
 
-func sortedPricingKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
 func parsePricingJSON(raw []byte) (*pricingData, error) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
@@ -160,7 +153,7 @@ func parsePricingJSON(raw []byte) (*pricingData, error) {
 	// canonical_model_id is an explicit alias, but multiple providers claiming
 	// the same alias are ambiguous. Never select a provider by iteration order.
 	canonicalKeys := make(map[string]string)
-	for _, topKey := range sortedPricingKeys(root) {
+	for _, topKey := range slices.Sorted(maps.Keys(root)) {
 		if topKey == "sample_spec" {
 			continue // LiteLLM's schema documentation contains strings, not rates.
 		}
@@ -174,7 +167,7 @@ func parsePricingJSON(raw []byte) (*pricingData, error) {
 				provider = id
 			}
 			provider = pricingKey(provider)
-			for _, modelKey := range sortedPricingKeys(models) {
+			for _, modelKey := range slices.Sorted(maps.Keys(models)) {
 				modelObj, ok := models[modelKey].(map[string]any)
 				if !ok {
 					continue

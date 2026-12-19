@@ -232,7 +232,7 @@ func customOAuthDataDir() string {
 func resolveJetskiStandaloneTokenFile(home string) string {
 	dataDir := customOAuthDataDir()
 	if dataDir == "" {
-		dataDir = filepath.Join(home, ".gemini")
+		dataDir = filepath.Join(home, model.GeminiDirName)
 	}
 	return filepath.Join(dataDir, "jetski-standalone-oauth-token")
 }

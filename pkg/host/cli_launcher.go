@@ -71,13 +71,13 @@ const cliLauncherMarker = "ANTIGRAVITY_STUDIO_CLI_LAUNCHER_V2"
 func shellLiteral(value string) string { return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'" }
 
 func buildCliLauncher(goos, executable, receipt string, port int) (string, error) {
-	if port < 1 || port > 65535 {
+	if !model.ValidTCPPort(port) {
 		return "", fmt.Errorf("invalid CLI proxy port")
 	}
 	if !filepath.IsAbs(executable) || !filepath.IsAbs(receipt) || strings.ContainsAny(executable+receipt, "\r\n\x00") {
 		return "", fmt.Errorf("CLI launcher requires absolute, single-line paths")
 	}
-	endpoint := fmt.Sprintf("http://127.0.0.1:%d", port)
+	endpoint := model.LoopbackHTTPURL(port)
 	if goos == "windows" {
 		if strings.ContainsAny(executable, `"`) {
 			return "", fmt.Errorf("invalid Windows CLI path")

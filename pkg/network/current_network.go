@@ -3,7 +3,6 @@ package network
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/netip"
 	"regexp"
@@ -11,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"golang.org/x/text/language"
 )
@@ -181,8 +181,8 @@ func probePublicRegion(ctx context.Context, client *http.Client, target string) 
 		return ""
 	}
 	const maxBytes = 4096
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
-	if err != nil || len(body) > maxBytes {
+	body, exceeded, err := limitio.Read(resp.Body, maxBytes)
+	if err != nil || exceeded {
 		return ""
 	}
 	var ip netip.Addr
@@ -211,9 +211,9 @@ func probeAntigravityEndpoint(ctx context.Context, client *http.Client, targetUR
 	if err != nil {
 		return model.AntigravityUnreachable, 0, summarizeProbeError(err)
 	}
-	req.Header.Set("Accept-Encoding", "identity")
-	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
-	req.Header.Set("User-Agent", "Mozilla/5.0 AntigravityStudio-NetworkCheck")
+	req.Header.Set(model.HeaderAcceptEncoding, "identity")
+	req.Header.Set(model.HeaderAcceptLanguage, "en-US,en;q=0.9")
+	req.Header.Set(model.HeaderUserAgent, NetworkCheckUserAgent)
 
 	start := time.Now()
 	resp, err := client.Do(req)
@@ -226,7 +226,7 @@ func probeAntigravityEndpoint(ctx context.Context, client *http.Client, targetUR
 	}
 	defer resp.Body.Close()
 
-	body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxAnonymousCloudCodeBodySize+1))
+	body, exceeded, readErr := limitio.Read(resp.Body, maxAnonymousCloudCodeBodySize)
 	latency = time.Since(start).Milliseconds()
 	if resp.StatusCode == http.StatusTooManyRequests {
 		return model.AntigravityRateLimited, latency, "HTTP 429"
@@ -234,7 +234,7 @@ func probeAntigravityEndpoint(ctx context.Context, client *http.Client, targetUR
 	if readErr != nil {
 		return model.AntigravityUnreachable, latency, summarizeProbeError(readErr)
 	}
-	if len(body) > maxAnonymousCloudCodeBodySize || !ValidAnonymousCloudCodeResponse(resp.StatusCode, body) {
+	if exceeded || !ValidAnonymousCloudCodeResponse(resp.StatusCode, body) {
 		return model.AntigravityUnreachable, latency, http.StatusText(resp.StatusCode)
 	}
 	return model.AntigravityReachable, latency, ""

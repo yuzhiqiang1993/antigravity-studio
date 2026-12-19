@@ -200,7 +200,7 @@ func (s *Server) captureActivityPayload(enabled bool, request *http.Request, req
 func isSensitiveRequestHeader(lowerKey string) bool {
 	switch lowerKey {
 	case "authorization", "proxy-authorization", "cookie", "set-cookie",
-		"x-api-key", "api-key", "x-goog-api-key", "x-auth-token":
+		model.HeaderXAPIKey, model.HeaderAPIKey, model.HeaderGoogleAPIKey, "x-auth-token":
 		return true
 	default:
 		return false
@@ -306,7 +306,7 @@ func (s *Server) activityUsageMetadataWithIdentity(modelID string, identity *mod
 		metrics.SpeedPrecision != "" {
 		metadata["speed_precision"] = metrics.SpeedPrecision
 	}
-	if id := sse.SafeResponseID(metrics.ResponseID); id != "" {
+	if id := codec.SafeResponseID(metrics.ResponseID); id != "" {
 		metadata["response_id"] = id
 	}
 	if metrics.GeneratedImageCount > 0 {

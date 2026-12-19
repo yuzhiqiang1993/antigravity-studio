@@ -1,13 +1,16 @@
 package nodecheck
 
 import (
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
 )
+
+const maxProfileIndexBytes = 1 << 20
 
 // The client indexes provide explicit labels. Subscription URLs are never used for naming.
 func profileIndex(root sourceRoot) (map[string]string, map[string]bool) {
@@ -24,8 +27,8 @@ func profileIndex(root sourceRoot) (map[string]string, map[string]bool) {
 		return labels, excluded
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, (1<<20)+1))
-	if err != nil || len(data) > 1<<20 {
+	data, exceeded, err := limitio.Read(f, maxProfileIndexBytes)
+	if err != nil || exceeded {
 		return labels, excluded
 	}
 	var doc yaml.Node

@@ -136,17 +136,6 @@ func (t *AccountTelemetryTracker) GetEWMA(accountID string, group ...string) (la
 	return s.ewmaLatencyMs, s.ewmaSuccessRate
 }
 
-// Reset 清除指定账号遥测数据
-func (t *AccountTelemetryTracker) Reset(accountID string) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	for key := range t.stats {
-		if key == accountID || strings.HasPrefix(key, accountID+":") {
-			delete(t.stats, key)
-		}
-	}
-}
-
 // ResetAll 清空全部遥测数据
 func (t *AccountTelemetryTracker) ResetAll() {
 	t.mu.Lock()

@@ -5,37 +5,24 @@ import (
 	"encoding/json"
 	"io"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 )
 
-const maxUpstreamResponseIDBytes = 256
-
-// SafeResponseID 校验上游响应 ID 的长度与字符安全性。
-func SafeResponseID(id string) string {
-	if id == "" || len(id) > maxUpstreamResponseIDBytes || !utf8.ValidString(id) ||
-		strings.IndexFunc(id, func(r rune) bool { return unicode.IsControl(r) || unicode.IsSpace(r) }) >= 0 {
-		return ""
-	}
-	return id
-}
-
 func rawResponseID(root map[string]any) string {
-	if id := SafeResponseID(codec.StringValue(root, "responseId")); id != "" {
+	if id := codec.SafeResponseID(codec.StringValue(root, "responseId")); id != "" {
 		return id
 	}
 	for _, key := range []string{"response", "message"} {
 		if nested, ok := codec.MapValue(root, key); ok {
-			if id := SafeResponseID(codec.FirstStringValue([]string{"responseId", "id"}, nested)); id != "" {
+			if id := codec.SafeResponseID(codec.FirstStringValue([]string{"responseId", "id"}, nested)); id != "" {
 				return id
 			}
 		}
 	}
 	if root["choices"] != nil || root["output"] != nil || root["object"] == "response" ||
 		root["object"] == "chat.completion" || root["object"] == "chat.completion.chunk" || root["type"] == "message" {
-		return SafeResponseID(codec.StringValue(root, "id"))
+		return codec.SafeResponseID(codec.StringValue(root, "id"))
 	}
 	return ""
 }

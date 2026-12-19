@@ -35,7 +35,7 @@ func setupWorkspaceImportFixture(t *testing.T) (sharedRuntimeDir, projectsDir, w
 
 func seedSummarySessionCounts(t *testing.T, sharedRuntimeDir string, counts map[string]int) {
 	t.Helper()
-	dbPath := filepath.Join(sharedRuntimeDir, summaryDBName)
+	dbPath := filepath.Join(sharedRuntimeDir, SummaryDBName)
 	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
 		t.Fatalf("open summary db: %v", err)

@@ -181,14 +181,14 @@ func sendToolProbeTurn(ctx context.Context, client *http.Client, provider model.
 	if err != nil {
 		return nil, 0, fmt.Errorf("生成端点无效")
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
+	req.Header.Set(model.HeaderContentType, model.ContentTypeJSON)
+	req.Header.Set(model.HeaderAccept, model.ContentTypeJSON)
 	network.ApplyProviderHeaders(req.Header, provider)
 	network.ApplyGoogleBearer(req.Header, provider, bearer)
 	stripInternalRequestHeaders(req.Header)
-	req.Header.Set("Accept-Encoding", "identity")
+	req.Header.Set(model.HeaderAcceptEncoding, "identity")
 	if stream {
-		req.Header.Set("Accept", "text/event-stream")
+		req.Header.Set(model.HeaderAccept, model.ContentTypeEventStream)
 	}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -212,8 +212,8 @@ func sendToolProbeTurn(ctx context.Context, client *http.Client, provider model.
 		return nil, resp.StatusCode, fmt.Errorf("上游返回 HTTP %d", resp.StatusCode)
 	}
 	if stream {
-		contentType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-		if contentType != "text/event-stream" {
+		contentType, _, _ := mime.ParseMediaType(resp.Header.Get(model.HeaderContentType))
+		if contentType != model.ContentTypeEventStream {
 			return nil, resp.StatusCode, fmt.Errorf("上游未返回 text/event-stream 响应")
 		}
 		raw, err := readToolProbeStream(ctx, cancelTurn, provider.Protocol, respBody, sample)
@@ -240,7 +240,7 @@ func classifyToolProbeTransportError(err error) error {
 }
 
 func decodeToolProbeBody(resp *http.Response) (io.ReadCloser, error) {
-	encoding := strings.ToLower(strings.TrimSpace(strings.Join(resp.Header.Values("Content-Encoding"), ",")))
+	encoding := strings.ToLower(strings.TrimSpace(strings.Join(resp.Header.Values(model.HeaderContentEncoding), ",")))
 	switch encoding {
 	case "", "identity":
 		return resp.Body, nil

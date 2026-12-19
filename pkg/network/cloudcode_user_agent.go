@@ -22,9 +22,15 @@ const DefaultCloudCodeBaseURL = "https://" + DefaultCloudCodeHost
 
 // 官方 CloudCode 公共路径与外部探测端点常量。
 const (
-	CloudCodeStreamGeneratePath       = "/v1internal:streamGenerateContent?alt=sse"
-	CloudCodeLoadCodeAssistPath       = "/v1internal:loadCodeAssist"
-	CloudCodeFetchAvailableModelsPath = "/v1internal:fetchAvailableModels"
+	CloudCodeAPIPath                  = "/v1internal:"
+	CloudCodeQuotaSummaryPath         = CloudCodeAPIPath + "retrieveUserQuotaSummary"
+	CloudCodeClaimResetPath           = CloudCodeAPIPath + "claimBankedQuotaReset"
+	CloudCodeOnboardPath              = CloudCodeAPIPath + "onboardUser"
+	MaxCatalogResponseBytes           = 8 << 20
+	NetworkCheckUserAgent             = "Mozilla/5.0 AntigravityStudio-NetworkCheck"
+	CloudCodeStreamGeneratePath       = CloudCodeAPIPath + "streamGenerateContent?alt=sse"
+	CloudCodeLoadCodeAssistPath       = CloudCodeAPIPath + "loadCodeAssist"
+	CloudCodeFetchAvailableModelsPath = CloudCodeAPIPath + "fetchAvailableModels"
 
 	GoogleOAuthTokenURL      = "https://oauth2.googleapis.com/token"
 	GoogleCloudPlatformScope = "https://www.googleapis.com/auth/cloud-platform"

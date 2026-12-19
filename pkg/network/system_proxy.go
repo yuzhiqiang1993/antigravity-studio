@@ -75,7 +75,7 @@ func (p *systemProxyEndpoints) all() []model.NetworkProxyEndpoint {
 func systemProxyEndpoint(protocol model.OutboundProxyProtocol, host, portText string) *model.NetworkProxyEndpoint {
 	host = strings.TrimSpace(host)
 	port, err := strconv.Atoi(portText)
-	if err != nil || host == "" || port < 1 || port > 65535 {
+	if err != nil || host == "" || !model.ValidTCPPort(port) {
 		return nil
 	}
 	return &model.NetworkProxyEndpoint{Protocol: protocol, Host: host, Port: port}

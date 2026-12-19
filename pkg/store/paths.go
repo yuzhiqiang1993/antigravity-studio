@@ -5,9 +5,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 const (
+	PricingCatalogFileName       = "pricing_catalog.json"
 	ConfigFileName               = "config.v2.json"
 	AccountsFileName             = "accounts.v1.json"
 	QuotasFileName               = "quotas.v1.json"
@@ -122,7 +125,7 @@ func (p *AppDataPaths) ExchangeRateCacheFile() string {
 
 // PricingCatalogFile 返回 Studio 主目录下的 pricing_catalog.json 绝对路径
 func (p *AppDataPaths) PricingCatalogFile() string {
-	return filepath.Join(p.RootDir(), "pricing_catalog.json")
+	return filepath.Join(p.RootDir(), PricingCatalogFileName)
 }
 
 // SharedRuntimeDir 返回共享运行时目录（~/.gemini/antigravity）
@@ -131,16 +134,16 @@ func (p *AppDataPaths) SharedRuntimeDir() string {
 	if err != nil {
 		userHome = "."
 	}
-	appDataEnv := strings.TrimSpace(os.Getenv("ANTIGRAVITY_APP_DATA_DIR"))
+	appDataEnv := strings.TrimSpace(os.Getenv(model.AppDataDirEnv))
 	if appDataEnv != "" {
 		// 如果 appDataEnv 是系统外部注入的旧 HOME 路径，而当前 HOME 已被测试沙箱重定向，
 		// 优先使用沙箱中的 .gemini/antigravity，防止污染真实环境
-		if home := os.Getenv("HOME"); home != "" && !strings.HasPrefix(appDataEnv, home) && strings.HasSuffix(appDataEnv, filepath.Join(".gemini", "antigravity")) {
-			return filepath.Join(userHome, ".gemini", "antigravity")
+		if home := os.Getenv("HOME"); home != "" && !strings.HasPrefix(appDataEnv, home) && strings.HasSuffix(appDataEnv, filepath.Join(model.GeminiDirName, model.AppDataDirName)) {
+			return filepath.Join(userHome, model.GeminiDirName, model.AppDataDirName)
 		}
 		return appDataEnv
 	}
-	return filepath.Join(userHome, ".gemini", "antigravity")
+	return filepath.Join(userHome, model.GeminiDirName, model.AppDataDirName)
 }
 
 // ActivityDBPath 返回 activity_logs.db 绝对路径（自定义根目录优先隔离沙箱）

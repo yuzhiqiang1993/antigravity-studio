@@ -106,7 +106,7 @@ func (m *OAuthFlowManager) doRefreshAccessToken(ctx context.Context, refreshToke
 		http.MethodPost,
 		m.resolveTokenURL(),
 		form.Encode(),
-		map[string]string{"Content-Type": "application/x-www-form-urlencoded"},
+		map[string]string{model.HeaderContentType: model.ContentTypeForm},
 		m.resolveUserAgentProvider(),
 	)
 	if err != nil {
@@ -236,7 +236,7 @@ func (m *OAuthFlowManager) fetchGoogleUserInfo(ctx context.Context, client *http
 		http.MethodGet,
 		m.resolveUserInfoURL(),
 		"",
-		map[string]string{"Authorization": fmt.Sprintf("Bearer %s", accessToken)},
+		map[string]string{model.HeaderAuthorization: fmt.Sprintf("Bearer %s", accessToken)},
 		m.resolveUserAgentProvider(),
 	)
 	if err != nil {

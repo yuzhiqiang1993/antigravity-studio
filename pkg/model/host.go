@@ -4,6 +4,16 @@ import "strings"
 
 type HostType = string
 
+// 宿主物理目录与环境变量是与官方客户端共用的存储契约。
+const (
+	GeminiDirName   = ".gemini"
+	AppDataDirName  = "antigravity"
+	IDEDataDirName  = "antigravity-ide"
+	CLIDataDirName  = "antigravity-cli"
+	AppDataDirEnv   = "ANTIGRAVITY_APP_DATA_DIR"
+	CloudCodeURLEnv = "CLOUD_CODE_URL"
+)
+
 const (
 	HostTypeIDE       HostType = "ide"
 	HostTypeVSCode    HostType = "vscode"
@@ -87,30 +97,30 @@ type HostDetailedStatus struct {
 	PIDs        []int    `json:"pids"`
 	// ActiveEmail 当前宿主实际登录的账号邮箱（从宿主凭据库真实读取）。
 	// 为空表示无法判定或宿主未登录，前端不得据此推断其它账号处于登录态。
-	ActiveEmail        *string                  `json:"active_email,omitempty"`
-	IntegrationState   ClientIntegrationState   `json:"integration_state"`
-	ConfigurationState ClientConfigurationState `json:"configuration_state"`
-	RuntimeRouteState  HostRuntimeRouteState    `json:"runtime_route_state,omitempty"`
-	RestartRequired    bool                     `json:"restart_required,omitempty"`
-	PassthroughActive  bool                     `json:"passthrough_active,omitempty"`
-	ConfiguredEndpoint *string                  `json:"configured_endpoint,omitempty"`
-	ExternalEndpoint   *string                  `json:"external_endpoint,omitempty"`
-	TargetEndpoint     string                   `json:"target_endpoint"`
-	ConfigPath         *string                  `json:"config_path,omitempty"`
-	CanEnable          bool                     `json:"can_enable"`
-	CanDisable         bool                     `json:"can_disable"`
-	CanLaunch          bool                     `json:"can_launch"`
-	CustomPath         *string                  `json:"custom_path,omitempty"`
-	InstallPath        string                   `json:"install_path"`
-	Version            string                   `json:"version"`
-	LatestVersion      string                   `json:"latest_version,omitempty"`
-	HasUpdate          bool                     `json:"has_update"`
-	RolloutPercent     *int                     `json:"rollout_percent,omitempty"`
-	VersionUpdateURL   string                   `json:"version_update_url,omitempty"`
-	ProxyEndpoint           string `json:"proxy_endpoint"`
-	LastCheckedAt           int64  `json:"last_checked_at"`
-	LocalGeminiApiKeyActive bool   `json:"local_gemini_api_key_active,omitempty"`
-	LocalGeminiApiKeySource string `json:"local_gemini_api_key_source,omitempty"`
+	ActiveEmail             *string                  `json:"active_email,omitempty"`
+	IntegrationState        ClientIntegrationState   `json:"integration_state"`
+	ConfigurationState      ClientConfigurationState `json:"configuration_state"`
+	RuntimeRouteState       HostRuntimeRouteState    `json:"runtime_route_state,omitempty"`
+	RestartRequired         bool                     `json:"restart_required,omitempty"`
+	PassthroughActive       bool                     `json:"passthrough_active,omitempty"`
+	ConfiguredEndpoint      *string                  `json:"configured_endpoint,omitempty"`
+	ExternalEndpoint        *string                  `json:"external_endpoint,omitempty"`
+	TargetEndpoint          string                   `json:"target_endpoint"`
+	ConfigPath              *string                  `json:"config_path,omitempty"`
+	CanEnable               bool                     `json:"can_enable"`
+	CanDisable              bool                     `json:"can_disable"`
+	CanLaunch               bool                     `json:"can_launch"`
+	CustomPath              *string                  `json:"custom_path,omitempty"`
+	InstallPath             string                   `json:"install_path"`
+	Version                 string                   `json:"version"`
+	LatestVersion           string                   `json:"latest_version,omitempty"`
+	HasUpdate               bool                     `json:"has_update"`
+	RolloutPercent          *int                     `json:"rollout_percent,omitempty"`
+	VersionUpdateURL        string                   `json:"version_update_url,omitempty"`
+	ProxyEndpoint           string                   `json:"proxy_endpoint"`
+	LastCheckedAt           int64                    `json:"last_checked_at"`
+	LocalGeminiApiKeyActive bool                     `json:"local_gemini_api_key_active,omitempty"`
+	LocalGeminiApiKeySource string                   `json:"local_gemini_api_key_source,omitempty"`
 }
 
 // HostVersionInfo 宿主组件版本更新检测结果
@@ -230,4 +240,12 @@ func ParseParentSessionID(sessionID string) string {
 		return ""
 	}
 	return strings.TrimSpace(parent)
+}
+
+// HostEmailKey 归一化宿主登录邮箱表中扩展与 VS Code 共用的键。
+func HostEmailKey(hostType HostType) string {
+	if hostType == HostTypeExtension {
+		return HostTypeVSCode
+	}
+	return hostType
 }

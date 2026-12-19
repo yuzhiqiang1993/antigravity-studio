@@ -19,7 +19,7 @@ func withSessionSummaryTx(
 	fn func(tx *sql.Tx, columns map[string]bool) error,
 ) error {
 	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
-		if err := CheckSessionWritePath(rootDir, filepath.Join(rootDir, summaryDBName+suffix)); err != nil {
+		if err := CheckSessionWritePath(rootDir, filepath.Join(rootDir, SummaryDBName+suffix)); err != nil {
 			return err
 		}
 	}

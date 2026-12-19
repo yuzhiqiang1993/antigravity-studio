@@ -9,14 +9,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
-// ControlAppDataDir 返回当前服务的数据根目录（供本地控制面定位状态文件）。
-func ControlAppDataDir(s *StudioService) string {
-	if s == nil || s.paths == nil {
-		return ""
-	}
-	return s.paths.RootDir()
-}
-
 // ControlStateFilePath 返回当前服务的 control.json 路径。
 func ControlStateFilePath(s *StudioService) string {
 	if s == nil || s.paths == nil {
@@ -150,7 +142,7 @@ func BuildControlHosts(s *StudioService, fresh bool) []model.ControlHostSummary 
 		}
 		if model.NormalizeCoreHostType(h.Type) == model.HostTypeCLI {
 			if port > 0 && port != model.DefaultGoProxyPort {
-				item.CLILaunchCommand = fmt.Sprintf("CLOUD_CODE_URL=http://127.0.0.1:%d agy-studio", port)
+				item.CLILaunchCommand = model.CloudCodeURLEnv + "=" + model.LoopbackHTTPURL(port) + " agy-studio"
 			} else {
 				item.CLILaunchCommand = "agy-studio"
 			}

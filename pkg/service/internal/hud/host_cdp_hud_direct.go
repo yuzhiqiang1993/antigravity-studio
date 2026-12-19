@@ -156,8 +156,7 @@ func findAccountByEmailReadOnly(accountStore *store.AccountStore, email string) 
 	}
 	for _, acc := range accountStore.AccountsSnapshotReadOnly() {
 		if strings.EqualFold(strings.TrimSpace(acc.Profile.Email), email) {
-			cp := store.SnapshotAccount(acc)
-			return &cp
+			return new(store.SnapshotAccount(acc))
 		}
 	}
 	return nil
@@ -176,7 +175,7 @@ func resolveDirectHostHUDAccount(
 	if norm == "" {
 		return "", nil
 	}
-	key := hostEmailMapKey(norm)
+	key := model.HostEmailKey(norm)
 
 	if s.HostAccountSync != nil {
 		emails := s.HostAccountSync.ActiveHostEmails()

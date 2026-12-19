@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
@@ -105,7 +106,7 @@ func NewCrossProcessAccountSwitchLock(lockDir string) *CrossProcessAccountSwitch
 	if lockDir == "" {
 		home, err := os.UserHomeDir()
 		if err == nil && home != "" {
-			lockDir = filepath.Join(home, ".gemini", "antigravity")
+			lockDir = filepath.Join(home, model.GeminiDirName, model.AppDataDirName)
 		} else {
 			lockDir = ".gemini/antigravity"
 		}

@@ -19,9 +19,9 @@ func (c *cliContext) cmdBYOK(args []string) int {
 	rest := args[1:]
 	switch sub {
 	case "presets":
-		return c.callAndEmit(http.MethodGet, "/v1/byok/presets", nil)
+		return c.callAndEmit(http.MethodGet, pathBYOKPresets, nil)
 	case "list":
-		return c.callAndEmit(http.MethodGet, "/v1/byok/providers", nil)
+		return c.callAndEmit(http.MethodGet, pathBYOKProviders, nil)
 	case "add", "upsert":
 		return c.cmdBYOKAdd(rest)
 	case "test":
@@ -30,7 +30,7 @@ func (c *cliContext) cmdBYOK(args []string) int {
 		if len(rest) == 0 {
 			return c.emitArgError("用法: studioctl byok toggle <binding_id>")
 		}
-		return c.callAndEmit(http.MethodPost, "/v1/byok/toggle", map[string]any{"binding_id": rest[0]})
+		return c.callAndEmit(http.MethodPost, pathBYOKToggle, map[string]any{"binding_id": rest[0]})
 	case "remove", "delete":
 		return c.cmdBYOKRemove(rest)
 	default:
@@ -45,7 +45,7 @@ func (c *cliContext) cmdBYOKAdd(args []string) int {
 	name := fs.String("name", "", "服务商显示名称")
 	protocol := fs.String("protocol", "", "协议 (openai_chat_completions|openai_responses|anthropic_messages|gemini_generate_content)")
 	baseURL := fs.String("base-url", "", "服务商接口基地址")
-	apiKey := fs.String("api-key", "", "API Key 明文（推荐优先用 --api-key-env 或 --api-key-stdin）")
+	apiKey := fs.String(model.HeaderAPIKey, "", "API Key 明文（推荐优先用 --api-key-env 或 --api-key-stdin）")
 	apiKeyEnv := fs.String("api-key-env", "", "从指定环境变量名读取 API Key")
 	apiKeyStdin := fs.Bool("api-key-stdin", false, "从标准输入读取 API Key")
 	credFile := fs.String("credentials-file", "", "Vertex AI 服务账号 JSON 文件路径")
@@ -90,7 +90,7 @@ func (c *cliContext) cmdBYOKAdd(args []string) int {
 		ReplaceModels:   *replaceModels,
 		TestConnection:  *runTest,
 	}
-	return c.callAndEmit(http.MethodPost, "/v1/byok/upsert", req)
+	return c.callAndEmit(http.MethodPost, pathBYOKUpsert, req)
 }
 
 func resolveCLIAPIKey(direct, envName string, fromStdin bool, stdin io.Reader) (string, error) {
@@ -131,7 +131,7 @@ func (c *cliContext) cmdBYOKTest(args []string) int {
 	if target == "" {
 		return c.emitArgError("用法: studioctl byok test <provider_id|binding_id|model_id> [--tools]")
 	}
-	return c.callAndEmit(http.MethodPost, "/v1/byok/test", map[string]any{
+	return c.callAndEmit(http.MethodPost, pathBYOKTest, map[string]any{
 		"target":      target,
 		"check_tools": *checkTools,
 	})
@@ -150,7 +150,7 @@ func (c *cliContext) cmdBYOKRemove(args []string) int {
 	if target == "" {
 		return c.emitArgError("用法: studioctl byok remove <provider_id> --confirm")
 	}
-	return c.callAndEmit(http.MethodPost, "/v1/byok/remove", map[string]any{
+	return c.callAndEmit(http.MethodPost, pathBYOKRemove, map[string]any{
 		"provider_id": target,
 		"confirm":     *confirm,
 	})

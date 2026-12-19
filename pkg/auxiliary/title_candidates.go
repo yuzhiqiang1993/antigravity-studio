@@ -48,7 +48,7 @@ func sanitizeTitleCandidates(raw []string, isZh bool, currentTitle string, rejec
 
 	out := make([]string, 0, targetTitleCandidates)
 	for _, item := range raw {
-		title := strings.TrimSpace(sanitizeUTF8(item))
+		title := strings.TrimSpace(strings.ToValidUTF8(item, ""))
 		if title == "" || strings.ContainsAny(title, "\n\r") {
 			continue
 		}

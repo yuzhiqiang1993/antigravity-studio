@@ -49,7 +49,7 @@ func IsValidProxyConfig(cfg model.AccountProxyConfig) bool {
 		host != "" &&
 		!strings.Contains(host, "://") &&
 		!strings.Contains(host, "/") &&
-		cfg.Port >= 1 && cfg.Port <= 65535
+		model.ValidTCPPort(cfg.Port)
 }
 
 // UsesGlobalOutboundRoute 表示账号没有可用的专属出站代理，请求走全局出站。
@@ -236,10 +236,10 @@ func probeOutboundSession(ctx context.Context, proxyURL *url.URL, target string,
 	if err != nil {
 		return outboundProbeOutcome{err: "构造探测请求失败: " + err.Error()}
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set(model.HeaderContentType, model.ContentTypeJSON)
+	req.Header.Set(model.HeaderUserAgent, userAgent)
 	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set(model.HeaderAuthorization, model.BearerPrefix+token)
 	}
 
 	resp, err := client.Do(req)

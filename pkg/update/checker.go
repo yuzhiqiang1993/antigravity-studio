@@ -4,13 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"regexp"
 	"runtime"
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -45,8 +45,8 @@ func (c *Checker) Check(ctx context.Context, currentVersion, endpoint string) (*
 	if err != nil {
 		return nil, fmt.Errorf("构造更新检查请求失败: %w", err)
 	}
-	req.Header.Set("Accept", "application/json, text/plain, */*")
-	req.Header.Set("User-Agent", "AntigravityStudio/"+currentVersion)
+	req.Header.Set(model.HeaderAccept, "application/json, text/plain, */*")
+	req.Header.Set(model.HeaderUserAgent, "AntigravityStudio/"+currentVersion)
 
 	var body []byte
 	var lastErr error
@@ -64,8 +64,8 @@ func (c *Checker) Check(ctx context.Context, currentVersion, endpoint string) (*
 			if err != nil {
 				return nil, fmt.Errorf("构造更新检查请求失败: %w", err)
 			}
-			req.Header.Set("Accept", "application/json, text/plain, */*")
-			req.Header.Set("User-Agent", "AntigravityStudio/"+currentVersion)
+			req.Header.Set(model.HeaderAccept, "application/json, text/plain, */*")
+			req.Header.Set(model.HeaderUserAgent, "AntigravityStudio/"+currentVersion)
 		}
 		resp, err := c.client.Do(req)
 		if err != nil {
@@ -82,13 +82,14 @@ func (c *Checker) Check(ctx context.Context, currentVersion, endpoint string) (*
 			return nil, &MetadataHTTPError{StatusCode: resp.StatusCode}
 		}
 		const maxReleaseMetadataBytes = 4 << 20
-		body, err = io.ReadAll(io.LimitReader(resp.Body, maxReleaseMetadataBytes+1))
+		var exceeded bool
+		body, exceeded, err = limitio.Read(resp.Body, maxReleaseMetadataBytes)
 		_ = resp.Body.Close()
 		if err != nil {
 			lastErr = fmt.Errorf("读取更新元数据失败: %w", err)
 			continue
 		}
-		if len(body) > maxReleaseMetadataBytes {
+		if exceeded {
 			return nil, fmt.Errorf("更新元数据超过 %d 字节限制", maxReleaseMetadataBytes)
 		}
 		lastErr = nil

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"regexp"
@@ -12,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
@@ -196,10 +196,8 @@ func (f *Fetcher) probeAccountInference(ctx context.Context, client *http.Client
 	if err != nil {
 		return "", 0, err
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("User-Agent", ua)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "text/event-stream")
+	network.SetCloudCodeHeaders(req, token, ua)
+	req.Header.Set(model.HeaderAccept, model.ContentTypeEventStream)
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -215,7 +213,8 @@ func (f *Fetcher) probeAccountInference(ctx context.Context, client *http.Client
 		return string(data), resp.StatusCode, nil
 	}
 
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxQuotaResponseBytes+1))
+	// 非 2xx 只保留有界的原始错误片段，保留用于判别超限的额外字节。
+	data, _, err := limitio.Read(resp.Body, maxQuotaResponseBytes)
 	if err != nil {
 		return "", resp.StatusCode, err
 	}
