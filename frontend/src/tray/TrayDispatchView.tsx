@@ -5,7 +5,7 @@ import {
   normalizeExcludedAccountIDs,
   relayCandidateSelectionState,
 } from '../domain/quota/accountPoolRelayLogic';
-import { calculatePoolQuotaSummaries } from '../domain/quota/types';
+import { calculatePoolQuotaSummaries, resolvePrimaryFiveHourQuota } from '../domain/quota/types';
 import { buildTickerAttributions } from '../domain/topology/tickerAttribution';
 import { maskOverviewEmail, type TopologySession } from '../domain/topology/types';
 import type {
@@ -69,15 +69,8 @@ function usePoolQuota({ accounts, quotas, excludedAccountIds, candidateMinPercen
     () => poolSummaries.find((s) => s.family === 'claude') ?? null,
     [poolSummaries]
   );
-  const hasPoolQuotaData = Boolean(
-    geminiPool?.effectiveFiveHour ||
-      geminiPool?.fiveHour ||
-      geminiPool?.effectiveCapacity ||
-      geminiPool?.weekly ||
-      claudePool?.effectiveFiveHour ||
-      claudePool?.fiveHour ||
-      claudePool?.effectiveCapacity ||
-      claudePool?.weekly
+  const hasPoolQuotaData = [geminiPool, claudePool].some(
+    (pool) => resolvePrimaryFiveHourQuota(pool) || pool?.effectiveCapacity || pool?.weekly,
   );
   return { poolAccountCount, geminiPool, claudePool, hasPoolQuotaData };
 }
@@ -98,7 +91,7 @@ function PoolQuotaRows({ copy, geminiPool, claudePool }: ReturnType<typeof usePo
           <div className="flex items-center gap-3 shrink-0">
             <PoolWindowValue
               label={copy.dispatch.fiveHourPrefix}
-              quota={geminiPool.effectiveFiveHour ?? geminiPool.fiveHour ?? geminiPool.effectiveCapacity ?? null}
+              quota={resolvePrimaryFiveHourQuota(geminiPool) ?? geminiPool.effectiveCapacity ?? null}
             />
             <PoolWindowValue
               label={copy.dispatch.weeklyPrefix}
@@ -127,7 +120,7 @@ function PoolQuotaRows({ copy, geminiPool, claudePool }: ReturnType<typeof usePo
           <div className="flex items-center gap-3 shrink-0">
             <PoolWindowValue
               label={copy.dispatch.fiveHourPrefix}
-              quota={claudePool.effectiveFiveHour ?? claudePool.fiveHour ?? claudePool.effectiveCapacity ?? null}
+              quota={resolvePrimaryFiveHourQuota(claudePool) ?? claudePool.effectiveCapacity ?? null}
             />
             <PoolWindowValue
               label={copy.dispatch.weeklyPrefix}

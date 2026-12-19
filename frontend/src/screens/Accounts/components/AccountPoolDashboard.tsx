@@ -12,7 +12,6 @@ import {
   normalizeAccountPoolStrategy,
 } from '../../../domain/quota/accountPoolStrategy';
 import {
-  normalizeExcludedAccountIDs,
   relayDisableReasonTooltipKey,
   type RelayPoolDisableReason,
 } from '../../../domain/quota/accountPoolRelayLogic';
@@ -289,16 +288,6 @@ const PoolConfigureButton: React.FC<{
   );
 };
 
-function resolveEffectiveDisableReason(
-  relayDisableReason: RelayPoolDisableReason | undefined,
-  effectiveTotal: number
-): RelayPoolDisableReason {
-  if (relayDisableReason !== undefined) return relayDisableReason;
-  if (effectiveTotal === 0) return 'no_accounts';
-  if (effectiveTotal < 2) return 'single_account';
-  return null;
-}
-
 /**
  * 账号页调度状态栏
  *
@@ -306,9 +295,9 @@ function resolveEffectiveDisableReason(
  */
 interface AccountPoolDashboardProps {
   accounts: AccountInfo[];
-  totalAccountCount?: number;
+  excludedAccountSet: Set<string>;
   poolAccountCount: number;
-  relayDisableReason?: RelayPoolDisableReason;
+  relayDisableReason: RelayPoolDisableReason;
   quotas: Record<string, AccountQuotaSnapshot>;
   relayConfig: AccountPoolRelayConfig;
   onOpenSettings: () => void;
@@ -328,9 +317,28 @@ interface AccountPoolDashboardProps {
   isDark: boolean;
 }
 
+function PoolModelTabs({ modelTab, onSelectModelTab, geminiCount, claudeCount }: Pick<
+  AccountPoolDashboardProps, 'modelTab' | 'onSelectModelTab' | 'geminiCount' | 'claudeCount'
+>) {
+  return (
+    <div className="flex items-center">
+      <StudioSegmented<AccountModelTab>
+        size="xs"
+        value={modelTab}
+        onChange={onSelectModelTab}
+        options={[
+          { value: 'GEMINI', label: 'Gemini', count: geminiCount, activeColor: 'var(--md-sys-color-primary)' },
+          { value: 'CLAUDE', label: 'Claude', count: claudeCount, activeColor: 'var(--studio-brand-claude)' },
+        ]}
+      />
+      <span aria-hidden="true" className="mx-0.5 ml-2 h-3.5 w-px bg-[var(--md-sys-color-outline-variant)]" />
+    </div>
+  );
+}
+
 export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = (props) => {
   const {
-    accounts, totalAccountCount, poolAccountCount, relayDisableReason, quotas, relayConfig,
+    accounts, excludedAccountSet, poolAccountCount, relayDisableReason, quotas, relayConfig,
     onOpenSettings, onToggleEnabled, onSelectStrategy, onUpdateCandidateMinPercent, modelTab,
     onSelectModelTab, geminiCount, claudeCount, isPrivacyMode, canFilterPool, isPoolFilterActive,
     servingAccountIdsByFamily, onFilterPool, onSelectUltraTier, isDark,
@@ -342,23 +350,21 @@ export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = (props)
       calculatePoolQuotaSummaries(
         accounts,
         quotas,
-        normalizeExcludedAccountIDs(relayConfig.excluded_account_ids, accounts),
+        excludedAccountSet,
         { candidateMinPercent: relayConfig.candidate_min_percent },
       ),
-    [accounts, quotas, relayConfig.excluded_account_ids, relayConfig.candidate_min_percent]
+    [accounts, quotas, excludedAccountSet, relayConfig.candidate_min_percent]
   );
 
-  const effectiveTotal = totalAccountCount ?? accounts.length;
-  const effectiveDisableReason = resolveEffectiveDisableReason(relayDisableReason, effectiveTotal);
-  const insufficientAccounts = effectiveDisableReason !== null;
+  const insufficientAccounts = relayDisableReason !== null;
   const relayEnabled = !insufficientAccounts && relayConfig.enabled;
   const needsMemberConfig =
-    effectiveDisableReason === 'empty_pool' || effectiveDisableReason === 'host_only_pool';
-  const disabledTooltip = effectiveDisableReason
-    ? t(relayDisableReasonTooltipKey(effectiveDisableReason))
+    relayDisableReason === 'empty_pool' || relayDisableReason === 'host_only_pool';
+  const disabledTooltip = relayDisableReason
+    ? t(relayDisableReasonTooltipKey(relayDisableReason))
     : '';
   const offHintText =
-    effectiveDisableReason === 'no_accounts' || effectiveDisableReason === 'single_account'
+    relayDisableReason === 'no_accounts' || relayDisableReason === 'single_account'
       ? t('accountsPoolNeedMoreAccountsHint')
       : needsMemberConfig
         ? t('accountsPoolNeedConfigMembersHint')
@@ -367,18 +373,12 @@ export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = (props)
   return (
     <div className="flex w-full flex-wrap items-center gap-x-1.5 gap-y-1.5 px-4 py-1.5">
       {claudeCount > 0 && (
-        <div className="flex items-center">
-          <StudioSegmented<AccountModelTab>
-            size="xs"
-            value={modelTab}
-            onChange={onSelectModelTab}
-            options={[
-              { value: 'GEMINI', label: 'Gemini', count: geminiCount, activeColor: 'var(--md-sys-color-primary)' },
-              { value: 'CLAUDE', label: 'Claude', count: claudeCount, activeColor: 'var(--studio-brand-claude)' },
-            ]}
-          />
-          <span aria-hidden="true" className="mx-0.5 ml-2 h-3.5 w-px bg-[var(--md-sys-color-outline-variant)]" />
-        </div>
+        <PoolModelTabs
+          modelTab={modelTab}
+          onSelectModelTab={onSelectModelTab}
+          geminiCount={geminiCount}
+          claudeCount={claudeCount}
+        />
       )}
 
       <PoolMasterSwitch
@@ -389,7 +389,7 @@ export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = (props)
         isDark={isDark}
       />
 
-      {relayEnabled ? (
+      {relayEnabled && (
         <>
           <PoolStrategySelector relayConfig={relayConfig} onSelectStrategy={onSelectStrategy} isDark={isDark} />
           <PoolThresholdBadge
@@ -397,25 +397,18 @@ export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = (props)
             onUpdateCandidateMinPercent={onUpdateCandidateMinPercent}
             isDark={isDark}
           />
-          <PoolConfigureButton
-            poolAccountCount={poolAccountCount}
-            needsMemberConfig={false}
-            onOpenSettings={onOpenSettings}
-            isDark={isDark}
-          />
         </>
-      ) : (
-        <>
-          <PoolConfigureButton
-            poolAccountCount={poolAccountCount}
-            needsMemberConfig={needsMemberConfig}
-            onOpenSettings={onOpenSettings}
-            isDark={isDark}
-          />
-          <span className="whitespace-nowrap pl-0.5 text-[11px] text-[var(--studio-text-secondary)]">
-            {offHintText}
-          </span>
-        </>
+      )}
+      <PoolConfigureButton
+        poolAccountCount={poolAccountCount}
+        needsMemberConfig={needsMemberConfig}
+        onOpenSettings={onOpenSettings}
+        isDark={isDark}
+      />
+      {!relayEnabled && (
+        <span className="whitespace-nowrap pl-0.5 text-[11px] text-[var(--studio-text-secondary)]">
+          {offHintText}
+        </span>
       )}
 
       <div className="ml-auto flex max-w-full items-center gap-1.5">

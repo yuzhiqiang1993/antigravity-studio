@@ -30,6 +30,7 @@ export function normalizeExcludedAccountIDs(
   ids: string[] | undefined,
   accounts: AccountInfo[],
 ): Set<string> {
+  if (!ids?.length) return new Set();
   const byEmail = new Map(
     accounts.map((account) => [
       String(account.profile?.email || '').trim().toLowerCase(),
@@ -37,7 +38,7 @@ export function normalizeExcludedAccountIDs(
     ]),
   );
   return new Set(
-    (ids || [])
+    ids
       .map((raw) => String(raw || '').trim())
       .filter(Boolean)
       .map((id) => byEmail.get(id.toLowerCase()) || id),
@@ -185,13 +186,14 @@ export function resolveRelayPoolDisableReason(
 ): RelayPoolDisableReason {
   if (accounts.length === 0) return 'no_accounts';
   if (accounts.length < 2) return 'single_account';
-  const poolMembers = accounts.filter((account) =>
-    isConfiguredPoolAccount(account, quotas[account.id], excludedIDs)
-  );
-  if (poolMembers.length === 0) return 'empty_pool';
-  if (poolMembers.length === 1 && hostAccountIDs.has(poolMembers[0].id)) {
-    return 'host_only_pool';
+  let first: AccountInfo | undefined;
+  for (const account of accounts) {
+    if (!isConfiguredPoolAccount(account, quotas[account.id], excludedIDs)) continue;
+    if (first) return null;
+    first = account;
   }
+  if (!first) return 'empty_pool';
+  if (hostAccountIDs.has(first.id)) return 'host_only_pool';
   return null;
 }
 

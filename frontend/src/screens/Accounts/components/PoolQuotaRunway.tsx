@@ -7,13 +7,15 @@ import { useTranslation } from '../../../i18n';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import {
   formatPoolCapacityPercent,
+  modelTabFamilyKey,
+  resolvePrimaryFiveHourQuota,
   quotaColorVar,
   type AccountModelTab,
   type PoolFamilyQuotaSummary,
   type PoolWindowQuota,
   type UltraTierPreference,
 } from '../../../domain/quota/types';
-import { PoolQuotaPanelContent, resolvePrimaryFiveHourQuota } from './PoolQuotaPanel';
+import { PoolQuotaPanelContent } from './PoolQuotaPanel';
 
 const PoolWindowCompactIndicator: React.FC<{
   label: string;
@@ -49,7 +51,7 @@ function useAnchoredPopover(open: boolean, onClose: () => void, panelWidth: numb
     const host = triggerRef.current;
     if (!host) return;
     const rect = host.getBoundingClientRect();
-    const edge = 12;
+    const edge = PANEL_MARGIN;
     const gap = 6;
     const width = Math.min(panelWidth, window.innerWidth - edge * 2);
     const left = Math.max(edge, Math.min(rect.right - width, window.innerWidth - width - edge));
@@ -129,30 +131,86 @@ interface PoolQuotaActionProps {
   onSelectUltraTier?: ((acc: AccountInfo, ultraTier: UltraTierPreference) => void) | null;
 }
 
+const PANEL_WIDTH = 384;
+const PANEL_MARGIN = 12;
+
+function PoolQuotaTrigger({ summary, family, relayEnabled, isDark, open, onToggle }: {
+  summary?: PoolFamilyQuotaSummary;
+  family: 'gemini' | 'claude';
+  relayEnabled: boolean;
+  isDark: boolean;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const { t } = useTranslation();
+  const activeAccent = family === 'claude'
+    ? 'var(--studio-brand-claude)'
+    : 'var(--studio-brand-gemini)';
+
+  const fiveHour = resolvePrimaryFiveHourQuota(summary);
+  const weekly = summary?.weekly ?? null;
+  const zeroSchedulable = Boolean(summary && summary.totalPoolMembers > 0 && summary.schedulableMembers === 0);
+  const hasConstrained = Boolean(
+    summary && summary.schedulableMembers < summary.totalPoolMembers,
+  );
+
+  return (
+    <StudioTooltip
+      text={t(relayEnabled ? 'accountsPoolQuotaTooltip' : 'accountsPoolQuotaTooltipDisabled')}
+      enabled={!open}
+    >
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        className={`flex h-7 max-w-full cursor-pointer items-center gap-x-2 rounded-md border px-2 transition-all hover:brightness-[0.98] ${
+          relayEnabled ? '' : 'opacity-75'
+        }`}
+        style={{
+          backgroundColor: `color-mix(in srgb, var(--md-sys-color-surface-variant) ${isDark ? 35 : 50}%, transparent)`,
+          borderColor: open
+            ? 'color-mix(in srgb, var(--md-sys-color-primary) 55%, transparent)'
+            : `color-mix(in srgb, var(--md-sys-color-outline-variant) ${isDark ? 35 : 45}%, transparent)`,
+        }}
+      >
+        <span
+          className="h-2 w-2 shrink-0 rounded-full transition-colors duration-200"
+          style={{ backgroundColor: relayEnabled ? activeAccent : 'var(--studio-text-muted)' }}
+        />
+        <PoolWindowCompactIndicator label={t('accountsPoolQuotaFiveHourLabel')} quota={fiveHour} />
+        <PoolWindowCompactIndicator label={t('accountsPoolQuotaWeeklyLabel')} quota={weekly} />
+        {relayEnabled && hasConstrained && (
+          <span
+            aria-hidden="true"
+            className="h-1.5 w-1.5 shrink-0 rounded-full"
+            style={{
+              backgroundColor: zeroSchedulable
+                ? 'var(--studio-status-error)'
+                : 'var(--studio-status-warning)',
+            }}
+          />
+        )}
+        <ChevronDownIcon
+          size={14}
+          className={`transition-transform duration-200 motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}
+          style={{ color: 'var(--studio-icon-base)' }}
+        />
+      </button>
+    </StudioTooltip>
+  );
+}
+
 /** 号池配额触发胶囊与态势面板（Portal 定位，支持外部点击/Esc 关闭与双族对比） */
 export const PoolQuotaAction: React.FC<PoolQuotaActionProps> = (props) => {
   const { summaries, modelTab, relayEnabled, isDark } = props;
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const [panelFamily, setPanelFamily] = useState<'gemini' | 'claude'>(
-    modelTab === 'CLAUDE' ? 'claude' : 'gemini',
-  );
+  const activeFamily = modelTabFamilyKey(modelTab);
+  const [panelFamily, setPanelFamily] = useState(activeFamily);
 
   const handleClose = useCallback(() => setOpen(false), []);
-  const { triggerRef, panelRef, pos, visible } = useAnchoredPopover(open, handleClose, 384);
-
-  const activeFamily = modelTab === 'CLAUDE' ? 'claude' : 'gemini';
-  const activeAccent = modelTab === 'CLAUDE'
-    ? 'var(--studio-brand-claude)'
-    : 'var(--studio-brand-gemini)';
-
-  const activeSummary = summaries.find((s) => s.family === activeFamily);
-  const fiveHour = resolvePrimaryFiveHourQuota(activeSummary);
-  const weekly = activeSummary?.weekly ?? null;
-  const zeroSchedulable = Boolean(activeSummary && activeSummary.totalPoolMembers > 0 && activeSummary.schedulableMembers === 0);
-  const hasConstrained = Boolean(
-    activeSummary && activeSummary.schedulableMembers < activeSummary.totalPoolMembers,
-  );
+  const { triggerRef, panelRef, pos, visible } = useAnchoredPopover(open, handleClose, PANEL_WIDTH);
 
   const handleToggle = () => {
     setOpen((prev) => {
@@ -165,49 +223,14 @@ export const PoolQuotaAction: React.FC<PoolQuotaActionProps> = (props) => {
 
   return (
     <div ref={triggerRef} className="relative max-w-full">
-      <StudioTooltip
-        text={t(relayEnabled ? 'accountsPoolQuotaTooltip' : 'accountsPoolQuotaTooltipDisabled')}
-        enabled={!open}
-      >
-        <button
-          type="button"
-          onClick={handleToggle}
-          aria-expanded={open}
-          aria-haspopup="dialog"
-          className={`flex h-7 max-w-full cursor-pointer items-center gap-x-2 rounded-md border px-2 transition-all hover:brightness-[0.98] ${
-            relayEnabled ? '' : 'opacity-75'
-          }`}
-          style={{
-            backgroundColor: `color-mix(in srgb, var(--md-sys-color-surface-variant) ${isDark ? 35 : 50}%, transparent)`,
-            borderColor: open
-              ? 'color-mix(in srgb, var(--md-sys-color-primary) 55%, transparent)'
-              : `color-mix(in srgb, var(--md-sys-color-outline-variant) ${isDark ? 35 : 45}%, transparent)`,
-          }}
-        >
-          <span
-            className="h-2 w-2 shrink-0 rounded-full transition-colors duration-200"
-            style={{ backgroundColor: relayEnabled ? activeAccent : 'var(--studio-text-muted)' }}
-          />
-          <PoolWindowCompactIndicator label={t('accountsPoolQuotaFiveHourLabel')} quota={fiveHour} />
-          <PoolWindowCompactIndicator label={t('accountsPoolQuotaWeeklyLabel')} quota={weekly} />
-          {relayEnabled && hasConstrained && (
-            <span
-              aria-hidden="true"
-              className="h-1.5 w-1.5 shrink-0 rounded-full"
-              style={{
-                backgroundColor: zeroSchedulable
-                  ? 'var(--studio-status-error)'
-                  : 'var(--studio-status-warning)',
-              }}
-            />
-          )}
-          <ChevronDownIcon
-            size={14}
-            className={`transition-transform duration-200 motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}
-            style={{ color: 'var(--studio-icon-base)' }}
-          />
-        </button>
-      </StudioTooltip>
+      <PoolQuotaTrigger
+        summary={summaries.find((s) => s.family === activeFamily)}
+        family={activeFamily}
+        relayEnabled={relayEnabled}
+        isDark={isDark}
+        open={open}
+        onToggle={handleToggle}
+      />
 
       {open && portalTarget && pos && createPortal(
         <div
@@ -219,7 +242,7 @@ export const PoolQuotaAction: React.FC<PoolQuotaActionProps> = (props) => {
           style={{
             top: pos.top,
             left: pos.left,
-            width: 'min(384px, calc(100vw - 24px))',
+            width: `min(${PANEL_WIDTH}px, calc(100vw - ${PANEL_MARGIN * 2}px))`,
             maxHeight: pos.maxHeight,
             backgroundColor: 'var(--md-sys-color-surface-container-high)',
             borderColor: 'var(--md-sys-color-outline-variant)',

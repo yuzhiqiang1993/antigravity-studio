@@ -56,10 +56,9 @@ export const AccountsToolbarSection: React.FC<AccountsToolbarSectionProps> = ({
     s, isDark, isDebugMode, tierFilter, setTierFilter, searchQuery, setSearchQuery, sortMode, setSortMode,
     setSortDirection, sortDirection, modelTab, isRefreshingAll, quotaAutoRefreshEnabled,
     quotaActiveIntervalSeconds, quotaBackgroundIntervalSeconds, isPrivacyMode, togglePrivacyMode,
-    cardViewConfig, updateCardViewConfig, resetCardViewConfig, selectedTag, setSelectedTag, accounts, quotas,
+    cardViewConfig, updateCardViewConfig, resetCardViewConfig, selectedTag, setSelectedTag,
   } = view;
   useAccountProxyEgress();
-  const servingAccountIdsByFamily = useServingAccountIdsByFamily(list.relayByGroupByAccountId);
 
   return (
     <div className="shrink-0 px-8 pb-1.5 space-y-3 z-20">
@@ -120,42 +119,52 @@ export const AccountsToolbarSection: React.FC<AccountsToolbarSectionProps> = ({
         onCleanInvalidAccounts={commands.handleCleanInvalidAccounts}
         isDark={isDark}
         poolRelayContent={
-          <fieldset disabled={relay.relaySaving || dialogs.showRelayConfigModal} aria-busy={relay.relaySaving} className="m-0 min-w-0 border-0 p-0">
-            <AccountPoolDashboard
-              totalAccountCount={accounts.length}
-              poolAccountCount={relay.poolAccountCount}
-              relayDisableReason={relay.relayDisableReason}
-              relayConfig={relay.relayConfig}
-              onToggleEnabled={relay.handleToggleRelayEnabled}
-              onSelectStrategy={relay.handleSelectStrategy}
-              onUpdateCandidateMinPercent={relay.handleUpdateCandidateMinPercent}
-              onOpenSettings={() => {
-                if (!relay.relaySavePending.current) {
-                  dialogs.setShowRelayConfigModal(true);
-                }
-              }}
-              modelTab={modelTab}
-              onSelectModelTab={list.handleSelectModelTab}
-              geminiCount={list.geminiCount}
-              claudeCount={list.claudeCount}
-              accounts={accounts}
-              quotas={quotas}
-              isPrivacyMode={isPrivacyMode}
-              canFilterPool={list.showPoolFilter}
-              isPoolFilterActive={tierFilter === 'POOL'}
-              servingAccountIdsByFamily={servingAccountIdsByFamily}
-              onFilterPool={() => setTierFilter(tierFilter === 'POOL' ? 'ALL' : 'POOL')}
-              onSelectUltraTier={(acc, tier) => {
-                void commands.handleUpdateAccountUltraTier(acc, tier);
-              }}
-              isDark={isDark}
-            />
-          </fieldset>
+          <PoolToolbar view={view} list={list} relay={relay} commands={commands} dialogs={dialogs} />
         }
       />
     </div>
   );
 };
+
+function PoolToolbar({ view, relay, list, commands, dialogs }: Pick<AccountsToolbarSectionProps,
+  'view' | 'relay' | 'list' | 'commands' | 'dialogs'
+>) {
+  const { accounts, quotas, modelTab, isPrivacyMode, tierFilter, setTierFilter, isDark } = view;
+  const servingAccountIdsByFamily = useServingAccountIdsByFamily(list.relayByGroupByAccountId);
+  return (
+    <fieldset disabled={relay.relaySaving || dialogs.showRelayConfigModal} aria-busy={relay.relaySaving} className="m-0 min-w-0 border-0 p-0">
+      <AccountPoolDashboard
+        excludedAccountSet={relay.excludedAccountSet}
+        poolAccountCount={relay.poolAccountCount}
+        relayDisableReason={relay.relayDisableReason}
+        relayConfig={relay.relayConfig}
+        onToggleEnabled={relay.handleToggleRelayEnabled}
+        onSelectStrategy={relay.handleSelectStrategy}
+        onUpdateCandidateMinPercent={relay.handleUpdateCandidateMinPercent}
+        onOpenSettings={() => {
+          if (!relay.relaySavePending.current) {
+            dialogs.setShowRelayConfigModal(true);
+          }
+        }}
+        modelTab={modelTab}
+        onSelectModelTab={list.handleSelectModelTab}
+        geminiCount={list.geminiCount}
+        claudeCount={list.claudeCount}
+        accounts={accounts}
+        quotas={quotas}
+        isPrivacyMode={isPrivacyMode}
+        canFilterPool={list.showPoolFilter}
+        isPoolFilterActive={tierFilter === 'POOL'}
+        servingAccountIdsByFamily={servingAccountIdsByFamily}
+        onFilterPool={() => setTierFilter(tierFilter === 'POOL' ? 'ALL' : 'POOL')}
+        onSelectUltraTier={(acc, tier) => {
+          void commands.handleUpdateAccountUltraTier(acc, tier);
+        }}
+        isDark={isDark}
+      />
+    </fieldset>
+  );
+}
 
 function useServingAccountIdsByFamily(
   relayByGroupByAccountId: ReturnType<typeof useAccountList>['relayByGroupByAccountId'],
