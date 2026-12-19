@@ -250,61 +250,38 @@ func (c *geminiThoughtSignatureCache) sanitizeRequestBody(
 	return out, len(replacements)
 }
 
-func isModelRoleTurn(turnRaw []byte) bool {
-	fields, ok := jsonwire.IndexObject(turnRaw, 0)
-	if !ok {
-		return false
-	}
-	roleSpan, ok := fields["role"]
-	if !ok || len(roleSpan.Raw) < 2 {
-		return false
-	}
-	if roleSpan.Raw[0] == '"' && roleSpan.Raw[len(roleSpan.Raw)-1] == '"' &&
-		bytes.IndexByte(roleSpan.Raw[1:len(roleSpan.Raw)-1], '\\') < 0 {
-		return strings.EqualFold(strings.TrimSpace(string(roleSpan.Raw[1:len(roleSpan.Raw)-1])), "model")
-	}
-	var role string
-	return json.Unmarshal(roleSpan.Raw, &role) == nil && strings.EqualFold(strings.TrimSpace(role), "model")
-}
-
 func (c *geminiThoughtSignatureCache) sanitizeRawGeminiTurnLocked(
 	scopeKey string,
 	turnRaw []byte,
 	forceUnowned bool,
 	ignoreIssued bool,
 ) ([]byte, bool) {
-	if !isModelRoleTurn(turnRaw) || !mayContainGeminiThoughtState(turnRaw) {
+	if !mayContainGeminiThoughtState(turnRaw) {
 		return nil, false
 	}
-	var msg map[string]any
-	if err := json.Unmarshal(turnRaw, &msg); err != nil || msg == nil {
+	msg := jsonwire.ViewObject(turnRaw)
+	if !strings.EqualFold(strings.TrimSpace(msg.Text("role")), "model") || jsonwire.CheckFloatRange(turnRaw) != nil {
 		return nil, false
 	}
-	parts, ok := msg["parts"].([]any)
-	if !ok || len(parts) == 0 {
+	parts := msg.Array("parts")
+	if len(parts) == 0 {
 		return nil, false
 	}
 
 	var turnSigs []string
 	hasThoughtOrFuncOrSig := false
 	for _, pItem := range parts {
-		part, ok := pItem.(map[string]any)
+		part, ok := jsonwire.AsObject(pItem)
 		if !ok {
 			continue
 		}
-		if sig := extractPartThoughtSignature(part); sig != "" {
+		if sig := part.FirstString("thoughtSignature", "thought_signature"); sig != "" {
 			hasThoughtOrFuncOrSig = true
 			if sig != geminiSkipThoughtSignatureValidatorBase64 {
 				turnSigs = append(turnSigs, sig)
 			}
 		}
-		if thought, _ := part["thought"].(bool); thought {
-			hasThoughtOrFuncOrSig = true
-		}
-		if _, hasFC := part["functionCall"].(map[string]any); hasFC {
-			hasThoughtOrFuncOrSig = true
-		}
-		if _, hasFCSnake := part["function_call"].(map[string]any); hasFCSnake {
+		if thought, _ := part.Bool("thought"); thought || hasGeminiFunctionCall(part) {
 			hasThoughtOrFuncOrSig = true
 		}
 	}
@@ -326,81 +303,65 @@ func (c *geminiThoughtSignatureCache) sanitizeRawGeminiTurnLocked(
 	if err != nil {
 		return nil, false
 	}
-	return encodedMsg, true
+	normalized, err := jsonwire.NormalizeDocument(string(encodedMsg))
+	return normalized, err == nil
 }
 
-func extractPartThoughtSignature(part map[string]any) string {
-	if sig, ok := part["thoughtSignature"].(string); ok && strings.TrimSpace(sig) != "" {
-		return strings.TrimSpace(sig)
+func hasGeminiFunctionCall(part jsonwire.Object) bool {
+	for _, key := range []string{"functionCall", "function_call"} {
+		if raw := part[key]; len(raw) > 0 && raw[0] == '{' {
+			return true
+		}
 	}
-	if sig, ok := part["thought_signature"].(string); ok && strings.TrimSpace(sig) != "" {
-		return strings.TrimSpace(sig)
-	}
-	return ""
+	return false
 }
 
-func sanitizeGeminiModelTurnParts(msg map[string]any, parts []any) bool {
-	keptParts := make([]any, 0, len(parts))
+func sanitizeGeminiModelTurnParts(msg jsonwire.Object, parts []json.RawMessage) bool {
+	kept := parts[:0]
 	var lastThoughtText string
 	changed := false
-
-	for _, pItem := range parts {
-		part, ok := pItem.(map[string]any)
-		if !ok {
-			keptParts = append(keptParts, pItem)
+	part := make(jsonwire.Object)
+	for _, raw := range parts {
+		if !part.ReadView(raw) {
+			kept = append(kept, raw)
 			continue
 		}
-		isThought, _ := part["thought"].(bool)
-		_, hasFC := part["functionCall"].(map[string]any)
-		_, hasFCSnake := part["function_call"].(map[string]any)
-		isFuncCall := hasFC || hasFCSnake
-
-		if isThought && !isFuncCall {
-			if text, ok := part["text"].(string); ok && strings.TrimSpace(text) != "" {
+		thought, _ := part.Bool("thought")
+		isCall := hasGeminiFunctionCall(part)
+		if thought && !isCall {
+			if text := part.Text("text"); strings.TrimSpace(text) != "" {
 				lastThoughtText = text
 			}
 			changed = true
 			continue
 		}
-
-		if isFuncCall {
-			if _, exists := part["thought"]; exists {
-				delete(part, "thought")
-				changed = true
-			}
-			if _, exists := part["thought_signature"]; exists {
-				delete(part, "thought_signature")
-				changed = true
-			}
-			if curSig, _ := part["thoughtSignature"].(string); curSig != geminiSkipThoughtSignatureValidatorBase64 {
-				part["thoughtSignature"] = geminiSkipThoughtSignatureValidatorBase64
-				changed = true
-			}
-			keptParts = append(keptParts, part)
-			continue
-		}
-
-		if _, exists := part["thoughtSignature"]; exists {
+		before := len(part)
+		delete(part, "thought_signature")
+		if isCall {
+			delete(part, "thought")
+		} else {
 			delete(part, "thoughtSignature")
+		}
+		update := before != len(part)
+		if isCall && part.Text("thoughtSignature") != geminiSkipThoughtSignatureValidatorBase64 {
+			part["thoughtSignature"] = jsonwire.Scalar(geminiSkipThoughtSignatureValidatorBase64)
+			update = true
+		}
+		if update {
+			raw, _ = json.Marshal(part)
 			changed = true
 		}
-		if _, exists := part["thought_signature"]; exists {
-			delete(part, "thought_signature")
-			changed = true
-		}
-		keptParts = append(keptParts, part)
+		kept = append(kept, raw)
 	}
-
-	if len(keptParts) == 0 {
+	if len(kept) == 0 {
 		if lastThoughtText == "" {
 			lastThoughtText = "..."
 		}
-		keptParts = []any{map[string]any{"text": lastThoughtText}}
-		changed = true
+		msg["parts"], _ = json.Marshal([]map[string]string{{"text": lastThoughtText}})
+		return true
 	}
-
 	if changed {
-		msg["parts"] = keptParts
+		msg["parts"], _ = json.Marshal(kept)
 	}
 	return changed
 }

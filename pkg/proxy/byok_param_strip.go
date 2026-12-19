@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 )
@@ -116,27 +117,27 @@ func rejectedBYOKParams(snippet []byte) (paths []string, valueOnly bool) {
 	}
 	if param == "" && len(problem.Detail) != 0 && problem.Detail[0] == '[' {
 		var items []struct {
-			Type string `json:"type"`
-			Loc  []any  `json:"loc"`
+			Type string            `json:"type"`
+			Loc  []json.RawMessage `json:"loc"`
 		}
-		if json.Unmarshal(problem.Detail, &items) != nil {
+		if json.Unmarshal(problem.Detail, &items) != nil || jsonwire.CheckFloatRange(problem.Detail) != nil {
 			return nil, false
 		}
 		for _, item := range items {
 			if item.Type != "extra_forbidden" || len(item.Loc) < 2 {
 				continue
 			}
-			first, _ := item.Loc[0].(string)
+			first, _ := jsonwire.String(item.Loc[0])
 			if first != "body" {
 				continue
 			}
 			if len(item.Loc) == 2 {
-				if field, ok := item.Loc[1].(string); ok && field != "" {
+				if field, ok := jsonwire.String(item.Loc[1]); ok && field != "" {
 					paths = append(paths, field)
 				}
 				continue
 			}
-			if last, ok := item.Loc[len(item.Loc)-1].(string); ok && last == "cache_control" {
+			if last, ok := jsonwire.String(item.Loc[len(item.Loc)-1]); ok && last == "cache_control" {
 				paths = append(paths, "cache_control")
 			}
 		}
@@ -207,74 +208,65 @@ func stripBYOKParam(root map[string]json.RawMessage, path string, rules []byokPa
 // 若 system 剥离后退化为单块纯文本，顺带还原为字符串以兼容简易代理。
 func stripAnthropicCacheControl(root map[string]json.RawMessage) json.RawMessage {
 	changed := false
-	if rawSys := root["system"]; bytes.Contains(rawSys, []byte(`"cache_control"`)) {
-		var blocks []map[string]any
-		if json.Unmarshal(rawSys, &blocks) == nil {
-			sysChanged := false
-			for _, block := range blocks {
-				if _, ok := block["cache_control"]; ok {
-					delete(block, "cache_control")
-					sysChanged = true
+	for _, key := range []string{"system", "tools", "messages"} {
+		raw := root[key]
+		if !bytes.Contains(raw, []byte(`"cache_control"`)) {
+			continue
+		}
+		normalized, err := jsonwire.NormalizeDocument(string(raw))
+		if err != nil {
+			continue
+		}
+		var entries []jsonwire.Object
+		if json.Unmarshal(normalized, &entries) != nil {
+			continue
+		}
+		dirty := false
+		for _, entry := range entries {
+			if key == "messages" {
+				if stripMessageCacheControl(entry) {
+					dirty = true
 				}
-			}
-			if sysChanged {
-				changed = true
-				if len(blocks) == 1 && len(blocks[0]) == 2 && blocks[0]["type"] == "text" {
-					if text, ok := blocks[0]["text"].(string); ok {
-						root["system"], _ = json.Marshal(text)
-					} else {
-						root["system"], _ = json.Marshal(blocks)
-					}
-				} else {
-					root["system"], _ = json.Marshal(blocks)
-				}
+			} else if _, ok := entry["cache_control"]; ok {
+				delete(entry, "cache_control")
+				dirty = true
 			}
 		}
-	}
-	if rawTools := root["tools"]; bytes.Contains(rawTools, []byte(`"cache_control"`)) {
-		var tools []map[string]any
-		if json.Unmarshal(rawTools, &tools) == nil {
-			toolsChanged := false
-			for _, tool := range tools {
-				if _, ok := tool["cache_control"]; ok {
-					delete(tool, "cache_control")
-					toolsChanged = true
-				}
-			}
-			if toolsChanged {
-				changed = true
-				root["tools"], _ = json.Marshal(tools)
+		if !dirty {
+			continue
+		}
+		changed = true
+		if key == "system" && len(entries) == 1 && len(entries[0]) == 2 && entries[0].Text("type") == "text" {
+			if _, ok := entries[0].String("text"); ok {
+				root[key] = entries[0]["text"]
+				continue
 			}
 		}
-	}
-	if rawMsgs := root["messages"]; bytes.Contains(rawMsgs, []byte(`"cache_control"`)) {
-		var msgs []map[string]any
-		if json.Unmarshal(rawMsgs, &msgs) == nil {
-			msgsChanged := false
-			for _, msg := range msgs {
-				blocks, ok := msg["content"].([]any)
-				if !ok {
-					continue
-				}
-				for _, item := range blocks {
-					if block, ok := item.(map[string]any); ok {
-						if _, hasCC := block["cache_control"]; hasCC {
-							delete(block, "cache_control")
-							msgsChanged = true
-						}
-					}
-				}
-			}
-			if msgsChanged {
-				changed = true
-				root["messages"], _ = json.Marshal(msgs)
-			}
-		}
+		root[key], _ = json.Marshal(entries)
 	}
 	if !changed {
 		return nil
 	}
 	return json.RawMessage("true")
+}
+
+// 拒绝缓存断点时只删除消息块自身的标记，工具参数中的同名键属于用户数据。
+func stripMessageCacheControl(message jsonwire.Object) bool {
+	blocks := message.Array("content")
+	changed := false
+	for i, raw := range blocks {
+		block := jsonwire.ViewObject(raw)
+		if _, exists := block["cache_control"]; !exists {
+			continue
+		}
+		delete(block, "cache_control")
+		blocks[i], _ = json.Marshal(block)
+		changed = true
+	}
+	if changed {
+		message["content"], _ = json.Marshal(blocks)
+	}
+	return changed
 }
 
 func tryStripUnsupportedBYOKParams(body, snippet []byte) ([]byte, []string, []byokParamRule) {

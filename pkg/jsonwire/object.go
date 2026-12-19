@@ -194,7 +194,7 @@ func (f Object) BoolPtr(keys ...string) *bool {
 }
 
 // Scalar 只接受能无条件编码的标量。复合对象和浮点数仍需单独检查编码错误。
-func Scalar[T ~string | ~int | ~int64 | ~bool](value T) json.RawMessage {
+func Scalar[T ~string | ~int | ~int64 | ~bool | *string](value T) json.RawMessage {
 	raw, _ := json.Marshal(value)
 	return raw
 }
@@ -209,4 +209,45 @@ func (f Object) Clone() Object {
 		out[key] = bytes.Clone(raw)
 	}
 	return out
+}
+
+// RewriteObjects 对已验证的对象或数组逐层处理，未发生变化的分支仍引用原始字段。
+// edit 在访问子节点之前执行，已删除的媒体等大字段不再遍历或分配。
+func RewriteObjects(raw json.RawMessage, edit func(Object) int) (json.RawMessage, int) {
+	if len(raw) == 0 {
+		return raw, 0
+	}
+	total := 0
+	switch raw[0] {
+	case '{':
+		obj := ViewObject(raw)
+		total = edit(obj)
+		for key, value := range obj {
+			if next, n := RewriteObjects(value, edit); n > 0 {
+				obj[key] = next
+				total += n
+			}
+		}
+		if total > 0 {
+			out, err := json.Marshal(obj)
+			if err == nil {
+				return out, total
+			}
+		}
+	case '[':
+		items := Array(raw)
+		for i, value := range items {
+			if next, n := RewriteObjects(value, edit); n > 0 {
+				items[i] = next
+				total += n
+			}
+		}
+		if total > 0 {
+			out, err := json.Marshal(items)
+			if err == nil {
+				return out, total
+			}
+		}
+	}
+	return raw, 0
 }

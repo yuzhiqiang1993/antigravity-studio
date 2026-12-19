@@ -168,20 +168,20 @@ func TestResponsesReplayStaysWithCallAfterHistoryPruning(t *testing.T) {
 	}}, generation)
 	cache.Attach(req, "fixture", scope, generation)
 
-	encode := func() []map[string]any {
+	encode := func() []jsonwire.Object {
 		t.Helper()
 		body, err := BuildUpstreamBody("openai_responses", req, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		var wire struct{ Input []map[string]any }
+		var wire struct{ Input []jsonwire.Object }
 		if err := json.Unmarshal(body, &wire); err != nil {
 			t.Fatal(err)
 		}
 		return wire.Input
 	}
 	got := encode()
-	if len(got) != 6 || got[1]["encrypted_content"] != "fixture-for-a" || got[2]["call_id"] != "call_a" || got[3]["call_id"] != "call_b" {
+	if len(got) != 6 || got[1].Text("encrypted_content") != "fixture-for-a" || got[2].Text("call_id") != "call_a" || got[3].Text("call_id") != "call_b" {
 		t.Fatalf("replay shifted after pruning: %+v", got)
 	}
 	if len(req.Messages) != 5 || len(req.Messages[2].Contents) != 3 {
@@ -189,14 +189,14 @@ func TestResponsesReplayStaysWithCallAfterHistoryPruning(t *testing.T) {
 	}
 	req.Messages[2].Contents[1].ToolCallID = "replaced"
 	for _, item := range encode() {
-		if item["type"] == "reasoning" {
+		if item.Text("type") == "reasoning" {
 			t.Fatalf("reused replay for a replaced call: %+v", item)
 		}
 	}
 	req.Messages[2].Contents[1].ToolCallID = "call_a"
 	cache.Attach(req, "fixture", [32]byte{1}, generation)
 	for _, item := range encode() {
-		if item["type"] == "reasoning" {
+		if item.Text("type") == "reasoning" {
 			t.Fatalf("retained replay across scopes: %+v", item)
 		}
 	}
@@ -214,8 +214,8 @@ func TestResponsesReplayKeepsEachPrefixNextToItsCall(t *testing.T) {
 	}
 	cache.Attach(req, "session", scope, 0)
 	body, err := BuildOpenAIResponsesRequestBody(req, nil, nil)
-	var wire struct{ Input []map[string]any }
-	if err != nil || json.Unmarshal(body, &wire) != nil || len(wire.Input) != 4 || wire.Input[0]["encrypted_content"] != "for-a" || wire.Input[1]["call_id"] != "a" || wire.Input[2]["encrypted_content"] != "for-b" || wire.Input[3]["call_id"] != "b" {
+	var wire struct{ Input []jsonwire.Object }
+	if err != nil || json.Unmarshal(body, &wire) != nil || len(wire.Input) != 4 || wire.Input[0].Text("encrypted_content") != "for-a" || wire.Input[1].Text("call_id") != "a" || wire.Input[2].Text("encrypted_content") != "for-b" || wire.Input[3].Text("call_id") != "b" {
 		t.Fatalf("回放顺序被改变: %v %s", err, body)
 	}
 }

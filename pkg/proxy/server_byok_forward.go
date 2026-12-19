@@ -301,8 +301,20 @@ func byokReplayScope(r *http.Request, route *byok.BYOKRoute, endpoint string, ex
 			delete(identity, key)
 		}
 	}
-	raw, err := json.Marshal([]any{provider.ID, provider.Protocol, provider.BaseURL, endpoint, identity,
-		provider.CredentialsFile, provider.GCPProjectID, provider.GCPLocation, exec.TargetUpstreamModelID, exec.ReasoningMapping})
+	// 保持缓存作用域原有的位置顺序及可选字段的 null，避免空串与未提供混淆。
+	headers, err := json.Marshal(identity)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	reasoning, err := json.Marshal(exec.ReasoningMapping)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	raw, err := json.Marshal([]json.RawMessage{
+		jsonwire.Scalar(provider.ID), jsonwire.Scalar(provider.Protocol), jsonwire.Scalar(provider.BaseURL), jsonwire.Scalar(endpoint), headers,
+		jsonwire.Scalar(provider.CredentialsFile), jsonwire.Scalar(provider.GCPProjectID), jsonwire.Scalar(provider.GCPLocation),
+		jsonwire.Scalar(exec.TargetUpstreamModelID), reasoning,
+	})
 	if err != nil {
 		return [32]byte{}, err
 	}

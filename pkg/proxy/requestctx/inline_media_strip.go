@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"slices"
 	"strings"
+	"unicode/utf8"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 )
 
 const (
@@ -67,7 +69,7 @@ func hasPayloadTooLargeHint(snippet []byte) bool {
 //
 // 设计约束：
 //  1. 平时绝不调用，仅在上游返回 413 / payload too large 时作为被动降级重试；
-//  2. 使用 json.RawMessage 局部切片扫描，不接触无关轮次，避免全量反序列化 map[string]any；
+//  2. 仅索引已验证的 JSON 片段，不展开无关轮次；
 //  3. 严禁修改 role 为 model / assistant 的轮次，100% 保护 thoughtSignature 与模型输出完整性；
 //  4. 渐进保留最近轮次：优先保留最后 2 轮不动 -> 其次保留最后 1 轮不动 -> 单轮多图或压缩任务时保留最后 1 处媒体。
 func TryStripHistoricalInlineMedia(body []byte) ([]byte, int) {
@@ -78,8 +80,8 @@ func TryStripHistoricalInlineMedia(body []byte) ([]byte, int) {
 		return nil, 0
 	}
 
-	var root map[string]json.RawMessage
-	if err := json.Unmarshal(body, &root); err != nil || len(root) == 0 {
+	root := jsonwire.ParseObject(body)
+	if len(root) == 0 {
 		return nil, 0
 	}
 
@@ -87,8 +89,7 @@ func TryStripHistoricalInlineMedia(body []byte) ([]byte, int) {
 
 	// 1. 优先检查 Cloud Code / Antigravity 的 request 嵌套容器
 	if reqRaw, ok := root["request"]; ok && len(reqRaw) > 0 {
-		var reqObj map[string]json.RawMessage
-		if json.Unmarshal(reqRaw, &reqObj) == nil && len(reqObj) > 0 {
+		if reqObj := jsonwire.ViewObject(reqRaw); len(reqObj) > 0 {
 			if stripped := stripContainerInlineMedia(reqObj, isCompressionTask); stripped > 0 {
 				if encodedReq, err := json.Marshal(reqObj); err == nil {
 					root["request"] = encodedReq
@@ -117,14 +118,14 @@ func mayContainInlineMedia(raw []byte) bool {
 		bytes.Contains(raw, []byte("file_data"))
 }
 
-func stripContainerInlineMedia(container map[string]json.RawMessage, isCompressionTask bool) int {
+func stripContainerInlineMedia(container jsonwire.Object, isCompressionTask bool) int {
 	for _, key := range []string{"contents", "messages", "input"} {
 		rawArr, ok := container[key]
 		if !ok || len(rawArr) < minInlineMediaStripBytes {
 			continue
 		}
-		var turns []json.RawMessage
-		if err := json.Unmarshal(rawArr, &turns); err != nil || len(turns) == 0 {
+		turns := jsonwire.Array(rawArr)
+		if len(turns) == 0 {
 			continue
 		}
 		updated, stripped := stripTurnsProgressive(turns, key, isCompressionTask)
@@ -139,7 +140,6 @@ func stripContainerInlineMedia(container map[string]json.RawMessage, isCompressi
 }
 
 func stripTurnsProgressive(turns []json.RawMessage, kind string, isCompressionTask bool) ([]json.RawMessage, int) {
-	var out []json.RawMessage
 	total := 0
 	n := len(turns)
 	for i, turn := range turns {
@@ -152,26 +152,16 @@ func stripTurnsProgressive(turns []json.RawMessage, kind string, isCompressionTa
 		}
 		keepLast := i == n-1 && !isCompressionTask
 		if rewritten, count := stripSingleTurn(turn, kind, keepLast); count > 0 {
-			if out == nil {
-				out = slices.Clone(turns)
-			}
-			out[i] = rewritten
+			turns[i] = rewritten
 			total += count
 		}
 	}
-	return out, total
+	return turns, total
 }
 
 func stripSingleTurn(turnRaw json.RawMessage, kind string, keepLastMediaInTurn bool) (json.RawMessage, int) {
-	var turn map[string]json.RawMessage
-	if err := json.Unmarshal(turnRaw, &turn); err != nil {
-		return nil, 0
-	}
-	var role string
-	if roleRaw, ok := turn["role"]; ok {
-		_ = json.Unmarshal(roleRaw, &role)
-	}
-	roleLower := strings.ToLower(strings.TrimSpace(role))
+	turn := jsonwire.ViewObject(turnRaw)
+	roleLower := strings.ToLower(strings.TrimSpace(turn.Text("role")))
 	// 铁律：绝不触碰 model / assistant 轮次，防止破坏 thoughtSignature 或模型输出块签名
 	if roleLower == "model" || roleLower == "assistant" {
 		return nil, 0
@@ -185,8 +175,8 @@ func stripSingleTurn(turnRaw json.RawMessage, kind string, keepLastMediaInTurn b
 	if !ok || len(raw) < minInlineMediaStripBytes {
 		return nil, 0
 	}
-	var items []json.RawMessage
-	if err := json.Unmarshal(raw, &items); err != nil || len(items) == 0 {
+	items := jsonwire.Array(raw)
+	if len(items) == 0 {
 		return nil, 0
 	}
 	stripped := stripMediaBlocks(items, kind, keepLastMediaInTurn)
@@ -234,8 +224,8 @@ func stripMediaBlocks(items []json.RawMessage, kind string, keepLast bool) int {
 }
 
 func stripSingleGeminiPart(partRaw json.RawMessage) (json.RawMessage, int) {
-	var part map[string]json.RawMessage
-	if err := json.Unmarshal(partRaw, &part); err != nil {
+	part := jsonwire.ViewObject(partRaw)
+	if part == nil {
 		return nil, 0
 	}
 
@@ -246,11 +236,11 @@ func stripSingleGeminiPart(partRaw json.RawMessage) (json.RawMessage, int) {
 			continue
 		}
 		var inline struct {
-			MimeType      string `json:"mimeType"`
-			MimeTypeSnake string `json:"mime_type"`
-			Data          string `json:"data"`
+			MimeType      string    `json:"mimeType"`
+			MimeTypeSnake string    `json:"mime_type"`
+			Data          mediaText `json:"data"`
 		}
-		if json.Unmarshal(inlineRaw, &inline) != nil || len(inline.Data) < minInlineMediaStripBytes {
+		if json.Unmarshal(inlineRaw, &inline) != nil || !inline.Data.large {
 			continue
 		}
 		mime := inline.MimeType
@@ -280,8 +270,8 @@ func stripSingleGeminiPart(partRaw json.RawMessage) (json.RawMessage, int) {
 		if !ok || len(frRaw) < minInlineMediaStripBytes {
 			continue
 		}
-		var fr map[string]any
-		if json.Unmarshal(frRaw, &fr) != nil {
+		fr := jsonwire.ViewObject(frRaw)
+		if fr == nil || jsonwire.CheckFloatRange(frRaw) != nil {
 			continue
 		}
 		stripped := stripNestedInlineInFunctionResponse(fr)
@@ -292,7 +282,11 @@ func stripSingleGeminiPart(partRaw json.RawMessage) (json.RawMessage, int) {
 		if err != nil {
 			return nil, 0
 		}
-		part[frKey] = encodedFR
+		normalized, err := jsonwire.NormalizeDocument(string(encodedFR))
+		if err != nil {
+			return nil, 0
+		}
+		part[frKey] = normalized
 		encodedPart, err := json.Marshal(part)
 		if err != nil {
 			return nil, 0
@@ -303,109 +297,116 @@ func stripSingleGeminiPart(partRaw json.RawMessage) (json.RawMessage, int) {
 	return nil, 0
 }
 
-func stripNestedInlineInFunctionResponse(fr map[string]any) int {
-	stripped := 0
-	// FunctionResponse.parts 仅允许包含 inlineData Blob，不允许 text；若存在大体积内联块则直接移除 parts
-	if partsVal, ok := fr["parts"].([]any); ok && len(partsVal) > 0 {
-		for _, p := range partsVal {
-			if pm, ok := p.(map[string]any); ok {
-				if hasLargeInlineBlob(pm) {
-					stripped++
-				}
-			}
-		}
-		if stripped > 0 {
-			delete(fr, "parts")
+func stripNestedInlineInFunctionResponse(fr jsonwire.Object) int {
+	count := 0
+	// FunctionResponse.parts 仅允许内联媒体，命中大块时整体移除 parts。
+	for _, raw := range fr.Array("parts") {
+		part := jsonwire.ViewObject(raw)
+		if largeBlob(part["inlineData"]) || largeBlob(part["inline_data"]) {
+			count++
 		}
 	}
-	if respVal, ok := fr["response"]; ok {
-		stripped += stripLargeBase64InStruct(respVal)
+	if count > 0 {
+		delete(fr, "parts")
 	}
-	return stripped
+	if raw := fr["response"]; len(raw) >= minInlineMediaStripBytes {
+		if next, n := jsonwire.RewriteObjects(raw, stripMediaObject); n > 0 {
+			fr["response"] = next
+			count += n
+		}
+	}
+	return count
 }
 
-func hasLargeInlineBlob(m map[string]any) bool {
-	for _, k := range []string{"inlineData", "inline_data"} {
-		if inner, ok := m[k].(map[string]any); ok {
-			if data, ok := inner["data"].(string); ok && len(data) >= minInlineMediaStripBytes {
-				return true
-			}
-		}
+func largeBlob(raw json.RawMessage) bool {
+	if len(raw) < minInlineMediaStripBytes {
+		return false
 	}
-	return false
+	return measureMediaText(jsonwire.ViewObject(raw)["data"]).large
 }
 
-func stripLargeBase64InStruct(v any) int {
-	switch node := v.(type) {
-	case map[string]any:
-		count := 0
-		for _, k := range []string{"inlineData", "inline_data"} {
-			if inner, ok := node[k].(map[string]any); ok {
-				if data, ok := inner["data"].(string); ok && len(data) >= minInlineMediaStripBytes {
-					delete(node, k)
-					node["omitted_inline_media"] = omittedInlineMediaText
-					count++
-				}
-			}
+func stripMediaObject(node jsonwire.Object) int {
+	count := 0
+	for _, key := range []string{"inlineData", "inline_data"} {
+		if largeBlob(node[key]) {
+			delete(node, key)
+			node["omitted_inline_media"] = jsonwire.Scalar(omittedInlineMediaText)
+			count++
 		}
-		if data, ok := node["data"].(string); ok && len(data) >= minInlineMediaStripBytes {
-			t, _ := node["type"].(string)
-			_, hasMime1 := node["mimeType"]
-			_, hasMime2 := node["mime_type"]
-			if strings.EqualFold(t, "image") || strings.EqualFold(t, "audio") || strings.EqualFold(t, "resource") || hasMime1 || hasMime2 {
-				node["data"] = omittedInlineMediaText
-				count++
-			}
-		}
-		for _, child := range node {
-			count += stripLargeBase64InStruct(child)
-		}
-		return count
-	case []any:
-		count := 0
-		for _, elem := range node {
-			count += stripLargeBase64InStruct(elem)
-		}
-		return count
 	}
-	return 0
+	if measureMediaText(node["data"]).large {
+		kind := node.Text("type")
+		_, camel := node["mimeType"]
+		_, snake := node["mime_type"]
+		if camel || snake || strings.EqualFold(kind, "image") || strings.EqualFold(kind, "audio") || strings.EqualFold(kind, "resource") {
+			node["data"] = jsonwire.Scalar(omittedInlineMediaText)
+			count++
+		}
+	}
+	return count
+}
+
+// 普通 Base64 只检查长度和前缀；出现转义或非法 UTF-8 时按标准解码后的长度计算。
+type mediaText struct{ large, dataURL bool }
+
+func measureMediaText(raw []byte) mediaText {
+	if len(raw) < 2 || raw[0] != '"' {
+		return mediaText{}
+	}
+	inner := raw[1 : len(raw)-1]
+	if bytes.IndexByte(inner, '\\') < 0 && utf8.Valid(inner) {
+		return mediaText{large: len(inner) >= minInlineMediaStripBytes, dataURL: bytes.HasPrefix(inner, []byte("data:"))}
+	}
+	text, _ := jsonwire.String(raw)
+	return mediaText{large: len(text) >= minInlineMediaStripBytes, dataURL: strings.HasPrefix(text, "data:")}
+}
+
+func (m *mediaText) UnmarshalJSON(raw []byte) error {
+	if string(raw) == "null" {
+		return nil
+	}
+	if raw[0] != '"' {
+		return fmt.Errorf("媒体数据不是字符串")
+	}
+	*m = measureMediaText(raw)
+	return nil
+}
+
+// image_url 可直接是字符串，也可为带 url 字段的对象。
+type inlineImageURL struct{ large bool }
+
+func (u *inlineImageURL) UnmarshalJSON(raw []byte) error {
+	if raw[0] != '"' {
+		if err := jsonwire.CheckFloatRange(raw); err != nil {
+			return err
+		}
+		raw = jsonwire.ViewObject(raw)["url"]
+	}
+	text := measureMediaText(raw)
+	u.large = text.large && text.dataURL
+	return nil
 }
 
 func stripSingleContentBlock(blockRaw json.RawMessage, isResponsesInput bool) (json.RawMessage, int) {
 	var b struct {
-		Type     string `json:"type"`
-		ImageURL any    `json:"image_url"`
-		FileData string `json:"file_data"`
+		Type     string         `json:"type"`
+		ImageURL inlineImageURL `json:"image_url"`
+		FileData mediaText      `json:"file_data"`
 		Source   *struct {
-			Type      string `json:"type"`
-			MediaType string `json:"media_type"`
-			Data      string `json:"data"`
+			Type      string    `json:"type"`
+			MediaType string    `json:"media_type"`
+			Data      mediaText `json:"data"`
 		} `json:"source"`
 		File *struct {
-			FileData string `json:"file_data"`
+			FileData mediaText `json:"file_data"`
 		} `json:"file"`
 	}
 	if json.Unmarshal(blockRaw, &b) != nil {
 		return nil, 0
 	}
 
-	isLarge := false
-	if b.Source != nil && len(b.Source.Data) >= minInlineMediaStripBytes {
-		isLarge = true
-	}
-	if len(b.FileData) >= minInlineMediaStripBytes || (b.File != nil && len(b.File.FileData) >= minInlineMediaStripBytes) {
-		isLarge = true
-	}
-	switch u := b.ImageURL.(type) {
-	case string:
-		if strings.HasPrefix(u, "data:") && len(u) >= minInlineMediaStripBytes {
-			isLarge = true
-		}
-	case map[string]any:
-		if urlStr, _ := u["url"].(string); strings.HasPrefix(urlStr, "data:") && len(urlStr) >= minInlineMediaStripBytes {
-			isLarge = true
-		}
-	}
+	isLarge := b.Source != nil && b.Source.Data.large || b.FileData.large ||
+		b.File != nil && b.File.FileData.large || b.ImageURL.large
 	if !isLarge {
 		return nil, 0
 	}
