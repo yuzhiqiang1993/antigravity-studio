@@ -17,6 +17,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/quota"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/controlplane"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hostroute"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/lifecycle"
@@ -85,7 +86,7 @@ type StudioService struct {
 	overviewStats  overviewStatsCache
 	updater        *updatemgr.Manager
 	syncCoord      syncmgr.Coordinator
-	controlOAuth   controlOAuthCoordinator
+	controlOAuth   controlplane.OAuthState
 
 	// sessionRootsOverride 仅供测试注入沙箱会话根目录。
 	sessionRootsOverride []session.Root

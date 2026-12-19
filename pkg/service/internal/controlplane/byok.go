@@ -1,4 +1,4 @@
-package service
+package controlplane
 
 import (
 	"fmt"
@@ -22,11 +22,11 @@ const (
 
 // QuickUpsertBYOKProvider 为外部 AI 提供一键添加/更新 BYOK 服务商与模型的复合能力。
 // 内部完整复用 SaveProviderWithBindings 管线，自动生成绑定、路由变体、运行期槽位与默认压缩策略。
-func QuickUpsertBYOKProvider(s *StudioService, req model.ControlBYOKUpsertRequest) (*model.ControlBYOKUpsertResult, error) {
-	if s == nil || s.configStore == nil {
+func QuickUpsertBYOKProvider(s *Service, req model.ControlBYOKUpsertRequest) (*model.ControlBYOKUpsertResult, error) {
+	if s == nil || s.Config == nil {
 		return nil, fmt.Errorf("配置存储未初始化")
 	}
-	cfg := s.configStore.Get()
+	cfg := s.Config.Get()
 	existingProvider, isUpdate := findExistingBYOKProvider(cfg.Providers, req)
 	provider, err := buildControlBYOKProvider(s, existingProvider, isUpdate, req)
 	if err != nil {
@@ -95,7 +95,7 @@ func findProviderPreset(presetID string) (model.ProviderPresetTemplate, bool) {
 }
 
 func buildControlBYOKProvider(
-	s *StudioService,
+	s *Service,
 	existing model.Provider,
 	isUpdate bool,
 	req model.ControlBYOKUpsertRequest,
@@ -194,7 +194,7 @@ func validateControlProviderProtocol(protocol string) error {
 }
 
 func discoverBYOKCatalogIfNeeded(
-	s *StudioService,
+	s *Service,
 	provider model.Provider,
 	req model.ControlBYOKUpsertRequest,
 ) (map[string]model.DiscoveredModelInfo, int, string) {
@@ -401,14 +401,14 @@ func applyBYOKCapabilitiesAndLimits(
 }
 
 func runQuickBYOKConnectionTests(
-	s *StudioService,
+	s *Service,
 	providerID string,
 	req model.ControlBYOKUpsertRequest,
 ) []model.ModelTestResult {
 	if !req.TestConnection {
 		return nil
 	}
-	cfg := s.configStore.Get()
+	cfg := s.Config.ReadOnlySnapshot()
 	var bindingIDs []string
 	for _, b := range cfg.ProviderModelBindings {
 		if b.ProviderConfigID == providerID && b.Enabled {
@@ -435,7 +435,7 @@ func runQuickBYOKConnectionTests(
 	return out
 }
 
-func lookupControlBYOKProviderSummary(s *StudioService, providerID string) model.ControlBYOKProviderSummary {
+func lookupControlBYOKProviderSummary(s *Service, providerID string) model.ControlBYOKProviderSummary {
 	for _, item := range BuildControlBYOKProviders(s) {
 		if item.ID == providerID {
 			return item
