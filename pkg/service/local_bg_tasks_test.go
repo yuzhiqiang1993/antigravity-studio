@@ -65,7 +65,7 @@ func createTestBgConversationDB(t *testing.T, dbPath string) *sql.DB {
 
 func TestBackgroundTaskOverviewHUDTrayAndIsolation(t *testing.T) {
 	baseSvc, paths := newTestStudioServiceForCDP(t)
-	proxySrv := proxy.NewServer(baseSvc.configStore, baseSvc.accountStore, baseSvc.activityStore, baseSvc.accountPool, baseSvc.pricing.catalog, nil)
+	proxySrv := proxy.NewServer(baseSvc.configStore, baseSvc.accountStore, baseSvc.activityStore, baseSvc.accountPool, baseSvc.pricing.Catalog, nil)
 	t.Cleanup(func() {
 		_ = proxySrv.Stop()
 	})
@@ -78,7 +78,7 @@ func TestBackgroundTaskOverviewHUDTrayAndIsolation(t *testing.T) {
 		StudioServiceDependencies{
 			Paths:          paths,
 			EventBus:       baseSvc.eventBus,
-			PricingCatalog: baseSvc.pricing.catalog,
+			PricingCatalog: baseSvc.pricing.Catalog,
 		},
 	)
 	isolateTestHostProcesses(svc.hostManager)

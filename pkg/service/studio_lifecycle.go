@@ -25,14 +25,14 @@ func (s *StudioService) start() {
 		return
 	}
 
-	s.pricing.commitMu.Lock()
-	if _, err := pricingSnapshotLocked(s); err != nil {
+	s.pricing.CommitMu.Lock()
+	if _, err := s.pricing.ReloadLocked(); err != nil {
 		log.Printf("[Pricing] 启动计价失败: %v", err)
 	}
 	if s.usageRepo == nil {
-		s.usageRepo = newUsageRepository(s, s.pricing.catalog)
+		s.usageRepo = newUsageRepository(s, s.pricing.Catalog)
 	}
-	s.pricing.commitMu.Unlock()
+	s.pricing.CommitMu.Unlock()
 	loadOfficialCatalogCache(s)
 	if s.quotaPoller == nil {
 		learnStoredAccountQuotas(s.identities, s.accountStore)
@@ -91,7 +91,7 @@ func (s *StudioService) startAutomaticTasks(ctx context.Context) {
 		})
 	}
 	startUpdatePoller(s, ctx)
-	startPricingAndExchangeSync(s, ctx)
+	s.pricing.Start(ctx)
 }
 
 // CloseStudioService 幂等停止后台任务并等待服务自有协程退出（包级函数，避免暴露为 MyGo 前端 RPC）。
@@ -196,8 +196,8 @@ func (s *StudioService) currentUsageRepo() *usage.UsageRepository {
 	if s == nil {
 		return nil
 	}
-	s.pricing.commitMu.Lock()
+	s.pricing.CommitMu.Lock()
 	repo := s.usageRepo
-	s.pricing.commitMu.Unlock()
+	s.pricing.CommitMu.Unlock()
 	return repo
 }

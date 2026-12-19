@@ -1,4 +1,4 @@
-package service
+package quotas
 
 import (
 	"context"
@@ -9,14 +9,9 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
-// ClaimAccountBankedQuotaReset 为指定账号核销一枚预存配额重置券并返回最新配额快照。
-func (s *StudioService) ClaimAccountBankedQuotaReset(accountID string, resetID string) (*model.AccountQuotaSnapshot, error) {
-	return s.quotaService.ClaimBankedQuotaReset(s.operationContext(), accountID, resetID)
-}
-
 // ClaimBankedQuotaReset 为指定账号核销一枚预存配额重置券，成功后清理账号池冷却并同步最新配额快照。
-func (s *QuotaService) ClaimBankedQuotaReset(ctx context.Context, accountID string, resetID string) (*model.AccountQuotaSnapshot, error) {
-	if s == nil || s.accountStore == nil || s.refresher == nil {
+func (s *Service) ClaimBankedQuotaReset(ctx context.Context, accountID string, resetID string) (*model.AccountQuotaSnapshot, error) {
+	if s == nil || s.accountStore == nil || s.Refresher == nil {
 		return nil, fmt.Errorf("配额服务未初始化")
 	}
 	cleanAccountID := strings.TrimSpace(accountID)
@@ -34,7 +29,7 @@ func (s *QuotaService) ClaimBankedQuotaReset(ctx context.Context, accountID stri
 	claimCtx, cancel := context.WithTimeout(ctx, network.APITimeout)
 	defer cancel()
 
-	snapshot, needsEmit, err := s.refresher.ClaimBankedQuotaReset(claimCtx, *account, resetID, "")
+	snapshot, needsEmit, err := s.Refresher.ClaimBankedQuotaReset(claimCtx, *account, resetID, "")
 	if err != nil {
 		return nil, err
 	}

@@ -1,4 +1,5 @@
-package service
+// Package quotas 编排手动、自动和登录后的额度刷新以及提交后的事件。
+package quotas
 
 import (
 	"context"
@@ -17,8 +18,8 @@ import (
 
 const accountRefreshTimeout = 45 * time.Second
 
-// QuotaService 组装手动刷新结果，并协调成功提交后的配额事件副作用。
-type QuotaService struct {
+// Service 组装手动刷新结果，并协调成功提交后的配额事件副作用。
+type Service struct {
 	eventMu                   sync.Mutex
 	refreshStateMu            sync.Mutex
 	refreshMu                 sync.Mutex
@@ -33,14 +34,14 @@ type QuotaService struct {
 	singleSlots               chan struct{}
 	probeBatchSlots           chan struct{}
 	accountStore              *store.AccountStore
-	refresher                 *quota.Refresher
+	Refresher                 *quota.Refresher
 	proxyServer               *proxy.Server
 	accountPool               *pool.AccountPool
-	eventBus                  *EventBus
-	refreshStateProvider      func(string) model.QuotaRefreshState
-	onRelayEligibilityChanged func()
-	onQuotaCommitted          func(string)
-	onUpstreamOutcome         func(*model.AccountInfo, error)
+	eventBus                  Events
+	RefreshStateProvider      func(string) model.QuotaRefreshState
+	OnRelayEligibilityChanged func()
+	OnQuotaCommitted          func(string)
+	OnUpstreamOutcome         func(*model.AccountInfo, error)
 }
 
 type quotaRefreshCall struct {
@@ -63,15 +64,15 @@ type quotaRefreshBatch struct {
 	results map[string]model.QuotaRefreshResult
 }
 
-func NewQuotaService(
+func New(
 	fetcher *quota.Fetcher,
 	accountStore *store.AccountStore,
 	proxyServer *proxy.Server,
 	accountPool *pool.AccountPool,
-	eventBus *EventBus,
-) *QuotaService {
+	eventBus Events,
+) *Service {
 	baseCtx, cancel := context.WithCancel(context.Background())
-	service := &QuotaService{
+	service := &Service{
 		baseCtx:         baseCtx,
 		cancel:          cancel,
 		manualSlots:     make(chan struct{}, 2),
@@ -82,12 +83,12 @@ func NewQuotaService(
 		accountPool:     accountPool,
 		eventBus:        eventBus,
 	}
-	service.refresher = quota.NewRefresher(fetcher, accountStore, service)
+	service.Refresher = quota.NewRefresher(fetcher, accountStore, service)
 	return service
 }
 
 // Close 取消手动批量/单账号后台刷新协程并等待其退出。
-func (s *QuotaService) Close() {
+func (s *Service) Close() {
 	if s == nil {
 		return
 	}
@@ -106,7 +107,7 @@ func (s *QuotaService) Close() {
 	s.wg.Wait()
 }
 
-func (s *QuotaService) spawnSharedRefresh(fn func(parent context.Context)) bool {
+func (s *Service) spawnSharedRefresh(fn func(parent context.Context)) bool {
 	s.lifecycleMu.Lock()
 	if s.closed {
 		s.lifecycleMu.Unlock()
@@ -125,12 +126,12 @@ func (s *QuotaService) spawnSharedRefresh(fn func(parent context.Context)) bool 
 	return true
 }
 
-func (s *QuotaService) RefreshAll(ctx context.Context) (map[string]model.QuotaRefreshResult, error) {
+func (s *Service) RefreshAll(ctx context.Context) (map[string]model.QuotaRefreshResult, error) {
 	return s.RefreshAllWithOptions(ctx, false)
 }
 
 // quotaCallLocked 要求持有 refreshMu。已完成任务仅保留至本次全刷结束，不是时间缓存。
-func (s *QuotaService) quotaCallLocked(accountID string, probe, forceProbe, explicit bool) (*quotaRefreshCall, bool) {
+func (s *Service) quotaCallLocked(accountID string, probe, forceProbe, explicit bool) (*quotaRefreshCall, bool) {
 	canReuse := func(call *quotaRefreshCall) bool {
 		if call == nil || (probe && !call.probe) || (forceProbe && !call.forceProbe) || (explicit && call.skipped) {
 			return false
@@ -159,7 +160,7 @@ func (s *QuotaService) quotaCallLocked(accountID string, probe, forceProbe, expl
 	return call, true
 }
 
-func (s *QuotaService) markCallSkippedIfBatch(call *quotaRefreshCall, reason string) bool {
+func (s *Service) markCallSkippedIfBatch(call *quotaRefreshCall, reason string) bool {
 	s.refreshMu.Lock()
 	defer s.refreshMu.Unlock()
 	if call.explicit {
@@ -170,7 +171,7 @@ func (s *QuotaService) markCallSkippedIfBatch(call *quotaRefreshCall, reason str
 	return true
 }
 
-func (s *QuotaService) runQuotaCall(ctx context.Context, account model.AccountInfo, call *quotaRefreshCall, slots chan struct{}, batchJitter, probeBatch bool) {
+func (s *Service) runQuotaCall(ctx context.Context, account model.AccountInfo, call *quotaRefreshCall, slots chan struct{}, batchJitter, probeBatch bool) {
 	if slots == nil {
 		slots = s.manualSlots
 	}
@@ -206,12 +207,12 @@ func (s *QuotaService) runQuotaCall(ctx context.Context, account model.AccountIn
 				} else {
 					if call.forceProbe || (call.probe && s.restricted(*latest)) {
 						runCtx := quota.WithInferenceProbe(ctx)
-						call.snapshot, call.probeOutcome, _, call.err = s.refresher.RefreshAccountSinceWithProbe(runCtx, *latest, call.requestedAt)
+						call.snapshot, call.probeOutcome, _, call.err = s.Refresher.RefreshAccountSinceWithProbe(runCtx, *latest, call.requestedAt)
 					} else {
-						call.snapshot, call.err = s.refresher.RefreshAccountSince(ctx, *latest, call.requestedAt)
+						call.snapshot, call.err = s.Refresher.RefreshAccountSince(ctx, *latest, call.requestedAt)
 					}
-					if s.onUpstreamOutcome != nil && ctx.Err() == nil {
-						s.onUpstreamOutcome(latest, call.err)
+					if s.OnUpstreamOutcome != nil && ctx.Err() == nil {
+						s.OnUpstreamOutcome(latest, call.err)
 					}
 				}
 			}
@@ -228,7 +229,7 @@ func (s *QuotaService) runQuotaCall(ctx context.Context, account model.AccountIn
 	s.refreshMu.Unlock()
 }
 
-func (s *QuotaService) runQuotaBatch(ctx context.Context, batch *quotaRefreshBatch, accounts []model.AccountInfo, calls []*quotaRefreshCall, owned []bool) {
+func (s *Service) runQuotaBatch(ctx context.Context, batch *quotaRefreshBatch, accounts []model.AccountInfo, calls []*quotaRefreshCall, owned []bool) {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	slots := s.manualSlots
@@ -278,7 +279,7 @@ func (s *QuotaService) runQuotaBatch(ctx context.Context, batch *quotaRefreshBat
 	s.refreshMu.Unlock()
 }
 
-func (s *QuotaService) batchSkipReasonFor(account model.AccountInfo) string {
+func (s *Service) batchSkipReasonFor(account model.AccountInfo) string {
 	var snap *model.AccountQuotaSnapshot
 	if s != nil && s.accountStore != nil {
 		if existing, ok := s.accountStore.GetQuotaSnapshot(account.ID); ok {
@@ -301,17 +302,23 @@ func batchSkipReason(account model.AccountInfo, snap *model.AccountQuotaSnapshot
 	return ""
 }
 
-func (s *QuotaService) restricted(account model.AccountInfo) bool {
+func (s *Service) restricted(account model.AccountInfo) bool {
 	snapshot, ok := s.accountStore.GetQuotaSnapshot(account.ID)
 	return account.IsSuspended() || (ok && quota.IsConfirmedSuspensionSnapshot(&snapshot))
 }
 
-func (s *QuotaService) RefreshAccount(ctx context.Context, accountID string) (*model.QuotaRefreshResult, error) {
+// RefreshAfterSignIn 沿用服务的后台上下文，不触发仅显式刷新使用的可用性探针。
+func (s *Service) RefreshAfterSignIn(ctx context.Context, accountID string) error {
+	_, err := s.refreshAccount(ctx, accountID, false, nil)
+	return err
+}
+
+func (s *Service) RefreshAccount(ctx context.Context, accountID string) (*model.QuotaRefreshResult, error) {
 	return s.refreshAccount(ctx, accountID, true, nil)
 }
 
-func (s *QuotaService) refreshAccount(ctx context.Context, accountID string, explicit bool, probeOverride *bool) (*model.QuotaRefreshResult, error) {
-	if s == nil || s.accountStore == nil || s.refresher == nil {
+func (s *Service) refreshAccount(ctx context.Context, accountID string, explicit bool, probeOverride *bool) (*model.QuotaRefreshResult, error) {
+	if s == nil || s.accountStore == nil || s.Refresher == nil {
 		return nil, fmt.Errorf("quota service not initialized")
 	}
 	account, err := s.accountStore.GetAccount(ctx, accountID)
@@ -373,8 +380,8 @@ func (s *QuotaService) refreshAccount(ctx context.Context, accountID string, exp
 
 // RefreshAccountSince 在指定账号自 since 以来尚未完成过配额刷新时，执行一次去重刷新。
 // 与手动单刷、全刷和后台轮询共享底层 Refresher 的在途单飞与完成时间记录。
-func (s *QuotaService) RefreshAccountSince(ctx context.Context, accountID string, since time.Time) (*model.AccountQuotaSnapshot, error) {
-	if s == nil || s.accountStore == nil || s.refresher == nil {
+func (s *Service) RefreshAccountSince(ctx context.Context, accountID string, since time.Time) (*model.AccountQuotaSnapshot, error) {
+	if s == nil || s.accountStore == nil || s.Refresher == nil {
 		return nil, fmt.Errorf("quota service not initialized")
 	}
 	if err := ctx.Err(); err != nil {
@@ -384,103 +391,7 @@ func (s *QuotaService) RefreshAccountSince(ctx context.Context, accountID string
 	if err != nil || latest == nil {
 		return nil, fmt.Errorf("account not found: %s", accountID)
 	}
-	return s.refresher.RefreshAccountSince(ctx, *latest, since)
-}
-
-// EmitQuotaRefreshState 发布手动、自动及按需刷新共用的真实任务状态。
-func (s *QuotaService) EmitQuotaRefreshState(accountID string) {
-	s.refreshStateMu.Lock()
-	defer s.refreshStateMu.Unlock()
-	if s.eventBus != nil && s.refreshStateProvider != nil {
-		s.eventBus.EmitQuotaRefreshState(s.refreshStateProvider(accountID))
-	}
-}
-
-// EmitQuotaUpdated 串行执行配额提交后的业务副作用，确保每个事件的顺序稳定。
-func (s *QuotaService) EmitQuotaUpdated(event model.QuotaUpdateEvent) {
-	s.eventMu.Lock()
-	defer s.eventMu.Unlock()
-
-	if s.proxyServer != nil && s.proxyServer.GetInFlightRegistry() != nil {
-		s.proxyServer.GetInFlightRegistry().RefreshAccountQuotas(event.AccountID)
-	}
-	if s.accountPool != nil {
-		s.accountPool.CheckAndRestoreHostRelay()
-	}
-	// 凭据失效与恢复都会改变账号状态，前端账号列表需要同步刷新，不能只推配额。
-	credentialStateChanged := s.syncCredentialState(event)
-	if s.onRelayEligibilityChanged != nil {
-		s.onRelayEligibilityChanged()
-	}
-	if s.onQuotaCommitted != nil {
-		s.onQuotaCommitted(event.AccountID)
-	}
-	if s.onUpstreamOutcome != nil && !event.Quota.IsError && !event.Quota.IsForbidden && s.accountStore != nil {
-		if acc, err := s.accountStore.GetAccount(context.Background(), event.AccountID); err == nil && acc != nil {
-			s.onUpstreamOutcome(acc, nil)
-		}
-	}
-	if s.eventBus != nil {
-		s.eventBus.EmitQuotaUpdated(event)
-		s.eventBus.EmitAccountPoolServingChanged()
-		if credentialStateChanged {
-			s.eventBus.EmitAccountListChanged(s.accountStore.GetAccounts())
-		}
-	}
-}
-
-func isRecoverableQuotaAccountError(msg string) bool {
-	trimmed := strings.TrimSpace(msg)
-	if trimmed == "" || model.IsAccountSuspendedMessage(trimmed) {
-		return false
-	}
-	return model.IsPermanentTokenRefreshMessage(trimmed) ||
-		model.IsCredentialFailureMessage(trimmed) ||
-		model.IsTransientTokenRefreshMessage(trimmed)
-}
-
-// syncCredentialState 让账号状态跟随配额结论，并返回是否需要向前端重推账号列表。
-//
-// 失效标记由 Refresher 在凭据类失败时统一写入；这里只负责广播，并把重新拉取成功的
-// 失效账号或保留 ACTIVE 状态但残留历史 401/瞬态 EOF 报错的账号清理恢复：
-// 一次成功抓取本身就证明 Access Token 可用，不必等续签巡检。
-func (s *QuotaService) syncCredentialState(event model.QuotaUpdateEvent) bool {
-	if s.accountStore == nil {
-		return false
-	}
-	account, err := s.accountStore.GetAccount(context.Background(), event.AccountID)
-	if err != nil || account == nil {
-		return false
-	}
-	if event.Quota.IsError {
-		return event.Quota.ErrorMessage != nil && quota.IsStoredCredentialFailure(*event.Quota.ErrorMessage)
-	}
-	if event.Quota.IsForbidden {
-		return event.Quota.ErrorMessage != nil && model.IsAccountSuspendedMessage(*event.Quota.ErrorMessage)
-	}
-
-	switch account.Status {
-	case model.AccountStatusExpired:
-		// 既有失效原因不是凭据/瞬态恢复类问题时不擅自解除，交由对应流程处理。
-		if account.LastErrorMessage != nil && !isRecoverableQuotaAccountError(*account.LastErrorMessage) {
-			return false
-		}
-	case model.AccountStatusActive:
-		if account.LastErrorMessage == nil || !isRecoverableQuotaAccountError(*account.LastErrorMessage) {
-			return false
-		}
-	default:
-		return false
-	}
-	changed, _ := s.accountStore.RestoreAccountStatusIfCurrent(account.ID, account.Status, account.LastErrorMessage)
-	return changed
-}
-
-// EmitAccountStatusChanged 在封禁账号经实测复核恢复 ACTIVE 时向前端与托盘广播最新账号列表。
-func (s *QuotaService) EmitAccountStatusChanged() {
-	if s != nil && s.eventBus != nil && s.accountStore != nil {
-		s.eventBus.EmitAccountListChanged(s.accountStore.GetAccounts())
-	}
+	return s.Refresher.RefreshAccountSince(ctx, *latest, since)
 }
 
 func successfulQuotaRefresh(account model.AccountInfo, snapshot *model.AccountQuotaSnapshot) model.QuotaRefreshResult {

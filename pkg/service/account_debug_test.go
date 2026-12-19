@@ -16,6 +16,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/quotas"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
@@ -45,7 +46,7 @@ func newAccountDebugTestService(t *testing.T) (*StudioService, *store.AppDataPat
 	clients.Hosts().SetInstalledCloudCodeHosts([]model.HostDetailedStatus{fixtureInstalledApp()})
 	oauth.SetUserAgentProvider(clients.Hosts().UserAgent)
 	t.Cleanup(clients.Close)
-	return &StudioService{configStore: configStore, accountStore: accountStore, clientRegistry: clients, oauthManager: oauth, quotaService: &QuotaService{}}, paths
+	return &StudioService{configStore: configStore, accountStore: accountStore, clientRegistry: clients, oauthManager: oauth, quotaService: &quotas.Service{}}, paths
 }
 
 func enableAccountDebug(t *testing.T, svc *StudioService) {

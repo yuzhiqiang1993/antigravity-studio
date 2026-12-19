@@ -20,6 +20,8 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hostroute"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/lifecycle"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/pricebook"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/quotas"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/sessionstate"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/syncmgr"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/updatemgr"
@@ -56,7 +58,7 @@ type StudioService struct {
 	userAgentProvider        func() string
 	eventBus                 *EventBus
 	catalogProbe             *catalog.Probe
-	quotaService             *QuotaService
+	quotaService             *quotas.Service
 	clientRegistry           *network.Registry
 	antigravityRegions       network.AntigravityRegionCache
 	hostAccountSync          *account.HostAccountSyncService
@@ -70,7 +72,7 @@ type StudioService struct {
 	// 领域子协调器（值嵌入保证零值安全，各持独立细粒度锁）。
 	lifecycle      lifecycle.Group
 	nodeChecks     nodechecks.Coordinator
-	pricing        pricingCoordinator
+	pricing        pricebook.Coordinator
 	catalogState   officialCatalogCoordinator
 	upstreamHealth upstreamHealthMonitor
 	hostSup        hostroute.HostSupervisor
@@ -264,9 +266,9 @@ func NewStudioServiceWithDependencies(
 		updater:                  updatemgr.NewManager(clientRegistry.GlobalTransport()),
 		parentSessionResolver:    resolver,
 		subagentIdentityResolver: identityResolver,
-		pricing:                  pricingCoordinator{catalog: pricingCatalog},
 		hud:                      *hud.NewCoordinator(),
 	}
+	svc.pricing = newPriceBook(svc, pricingCatalog)
 	svc.syncCoord = newSyncCoordinator(svc)
 	svc.nodeChecks = newNodeChecks(svc)
 	if pricingCatalog != nil {
@@ -292,6 +294,19 @@ func NewStudioServiceWithDependencies(
 	initializeProxyCatalog(svc)
 	svc.enforceRelayAccountCountGuard()
 	return svc
+}
+
+func newPriceBook(s *StudioService, catalog *store.PricingCatalog) pricebook.Coordinator {
+	return pricebook.Coordinator{
+		Catalog: catalog, Config: s.configStore, Paths: s.paths, Identities: s.identities, Clients: s.clientRegistry,
+		Tasks: &s.lifecycle, AutomaticTasks: s.automaticTasks,
+		UpdateConfig: s.updateConfig,
+		Publish: func(snapshot *store.PricingCatalog) {
+			if s.proxyServer != nil {
+				s.proxyServer.SetPricingCatalog(snapshot)
+			}
+		},
+	}
 }
 
 func newStudioHostManager(eventBus *EventBus, clientRegistry *network.Registry, receipts *ownership.HostOwnershipStore) *host.HostManager {
