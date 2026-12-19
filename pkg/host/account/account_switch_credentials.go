@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/statedb"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
@@ -134,7 +135,7 @@ func writeAppCliCredentialFile(ctx context.Context, primary string, acc model.Ac
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	fields := make(model.JSONFields)
+	fields := make(jsonwire.Object)
 	if raw, err := os.ReadFile(primary); err == nil {
 		if err := json.Unmarshal(raw, &fields); err != nil {
 			return fmt.Errorf("解析凭据文件失败 %s: %w", primary, err)
@@ -162,30 +163,30 @@ func writeAppCliCredentialFile(ctx context.Context, primary string, acc model.Ac
 		return fmt.Errorf("目标账号缺少 access_token，请重新授权后再切换")
 	}
 
-	email := model.JSONScalar(acc.Profile.Email)
+	email := jsonwire.Scalar(acc.Profile.Email)
 	fields["email"], fields["id_token_email"], fields["antigravity_cockpit_active_email"] = email, email, email
 	if _, ok := fields["user_email"]; ok {
 		fields["user_email"] = email
 	}
-	fields["name"] = model.JSONScalar(acc.Profile.Name)
-	fields["expiry_date"] = model.JSONScalar(expirySeconds * 1000)
-	fields["auth_method"] = model.JSONScalar("consumer")
+	fields["name"] = jsonwire.Scalar(acc.Profile.Name)
+	fields["expiry_date"] = jsonwire.Scalar(expirySeconds * 1000)
+	fields["auth_method"] = jsonwire.Scalar("consumer")
 	tokenObj := fields.Object("token")
 	if tokenObj == nil {
-		tokenObj = make(model.JSONFields)
+		tokenObj = make(jsonwire.Object)
 	}
-	for _, target := range []model.JSONFields{fields, tokenObj} {
-		target["access_token"] = model.JSONScalar(accessToken)
-		target["refresh_token"] = model.JSONScalar(refreshToken)
-		target["token_type"] = model.JSONScalar(tokenType)
-		target["expiry_timestamp"] = model.JSONScalar(expirySeconds)
+	for _, target := range []jsonwire.Object{fields, tokenObj} {
+		target["access_token"] = jsonwire.Scalar(accessToken)
+		target["refresh_token"] = jsonwire.Scalar(refreshToken)
+		target["token_type"] = jsonwire.Scalar(tokenType)
+		target["expiry_timestamp"] = jsonwire.Scalar(expirySeconds)
 		if acc.Tokens.IDToken != nil && strings.TrimSpace(*acc.Tokens.IDToken) != "" {
-			target["id_token"] = model.JSONScalar(*acc.Tokens.IDToken)
+			target["id_token"] = jsonwire.Scalar(*acc.Tokens.IDToken)
 		} else {
 			delete(target, "id_token")
 		}
 	}
-	tokenObj["expiry"] = model.JSONScalar(time.Unix(expirySeconds, 0).UTC().Format(time.RFC3339Nano))
+	tokenObj["expiry"] = jsonwire.Scalar(time.Unix(expirySeconds, 0).UTC().Format(time.RFC3339Nano))
 	tokenJSON, err := json.Marshal(tokenObj)
 	if err != nil {
 		return err

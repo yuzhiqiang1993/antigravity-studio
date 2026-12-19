@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
@@ -53,7 +54,7 @@ func validateModelProbeResponse(protocol string, contentType string, raw []byte)
 	if strings.EqualFold(mediaType, "text/html") || trimmed[0] == '<' {
 		return nil, fmt.Errorf("端点返回了 HTML 页面而非模型响应，请检查 Base URL 或生成端点")
 	}
-	var root model.JSONFields
+	var root jsonwire.Object
 	if err := json.Unmarshal(trimmed, &root); err != nil || root == nil {
 		return nil, fmt.Errorf("上游返回的不是有效 JSON 对象")
 	}
@@ -85,7 +86,7 @@ func validateModelProbeResponse(protocol string, contentType string, raw []byte)
 	return &modelProbeParsed{serviceTier: strings.ToLower(strings.TrimSpace(tier))}, nil
 }
 
-func extractProbeJSONError(root model.JSONFields) string {
+func extractProbeJSONError(root jsonwire.Object) string {
 	if !root.Present("error") {
 		return ""
 	}
@@ -98,9 +99,9 @@ func extractProbeJSONError(root model.JSONFields) string {
 	return "error"
 }
 
-func hasOpenAIChatProbeAnswer(root model.JSONFields) bool {
+func hasOpenAIChatProbeAnswer(root jsonwire.Object) bool {
 	for _, item := range root.Array("choices") {
-		choice := model.ParseJSONFields(item)
+		choice := jsonwire.ViewObject(item)
 		msg := choice.Object("message")
 		if msg == nil {
 			msg = choice.Object("delta")
@@ -113,12 +114,12 @@ func hasOpenAIChatProbeAnswer(root model.JSONFields) bool {
 	return false
 }
 
-func hasResponsesProbeAnswer(root model.JSONFields) bool {
+func hasResponsesProbeAnswer(root jsonwire.Object) bool {
 	if root.FirstString("output_text") != "" {
 		return true
 	}
 	for _, raw := range root.Array("output") {
-		item := model.ParseJSONFields(raw)
+		item := jsonwire.ViewObject(raw)
 		switch kind, _ := item.String("type"); kind {
 		case "function_call":
 			if item.FirstString("name") != "" {
@@ -126,7 +127,7 @@ func hasResponsesProbeAnswer(root model.JSONFields) bool {
 			}
 		case "message":
 			for _, partRaw := range item.Array("content") {
-				part := model.ParseJSONFields(partRaw)
+				part := jsonwire.ViewObject(partRaw)
 				if hasProbeText(part, "text") || hasProbeText(part, "refusal") {
 					return true
 				}
@@ -136,9 +137,9 @@ func hasResponsesProbeAnswer(root model.JSONFields) bool {
 	return false
 }
 
-func hasAnthropicProbeAnswer(root model.JSONFields) bool {
+func hasAnthropicProbeAnswer(root jsonwire.Object) bool {
 	for _, raw := range root.Array("content") {
-		part := model.ParseJSONFields(raw)
+		part := jsonwire.ViewObject(raw)
 		switch kind, _ := part.String("type"); kind {
 		case "text":
 			if hasProbeText(part, "text") {
@@ -153,14 +154,14 @@ func hasAnthropicProbeAnswer(root model.JSONFields) bool {
 	return false
 }
 
-func hasGeminiProbeAnswer(root model.JSONFields) bool {
+func hasGeminiProbeAnswer(root jsonwire.Object) bool {
 	if inner := root.Object("response"); inner != nil {
 		root = inner
 	}
 	for _, candidate := range root.Array("candidates") {
-		content := model.ParseJSONFields(candidate).Object("content")
+		content := jsonwire.ViewObject(candidate).Object("content")
 		for _, raw := range content.Array("parts") {
-			part := model.ParseJSONFields(raw)
+			part := jsonwire.ViewObject(raw)
 			if thought, _ := part.Bool("thought"); thought {
 				continue
 			}
@@ -172,12 +173,12 @@ func hasGeminiProbeAnswer(root model.JSONFields) bool {
 	return false
 }
 
-func hasProbeText(obj model.JSONFields, key string) bool {
+func hasProbeText(obj jsonwire.Object, key string) bool {
 	if obj.FirstString(key) != "" {
 		return true
 	}
 	for _, raw := range obj.Array(key) {
-		if hasProbeText(model.ParseJSONFields(raw), "text") {
+		if hasProbeText(jsonwire.ViewObject(raw), "text") {
 			return true
 		}
 	}

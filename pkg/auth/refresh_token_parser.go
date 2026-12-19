@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -91,13 +92,13 @@ func ParseWithError(input string) ([]RefreshTokenEntry, error) {
 }
 
 // 只接受字符串型标记，缺失、空串和非字符串在兼容校验中语义不同。
-func credentialMatches(obj model.JSONFields, field string, values ...string) bool {
+func credentialMatches(obj jsonwire.Object, field string, values ...string) bool {
 	value, ok := obj.String(field)
 	return ok && slices.Contains(values, value)
 }
 
 func parseCredentialJSON(raw json.RawMessage) ([]RefreshTokenEntry, error) {
-	obj := model.ParseJSONFields(raw)
+	obj := jsonwire.ViewObject(raw)
 	var list []json.RawMessage
 	if obj != nil {
 		if err := validateCredentialContainer(obj); err != nil {
@@ -132,10 +133,10 @@ func parseCredentialJSON(raw json.RawMessage) ([]RefreshTokenEntry, error) {
 	} else if len(raw) == 0 || raw[0] != '[' || json.Unmarshal(raw, &list) != nil {
 		return nil, nil
 	}
-	records := make([]model.JSONFields, 0, len(list))
+	records := make([]jsonwire.Object, 0, len(list))
 	sub2API := obj["type"] != nil || obj["proxies"] != nil
 	for _, item := range list {
-		if record := model.ParseJSONFields(item); record != nil {
+		if record := jsonwire.ViewObject(item); record != nil {
 			sub2API = sub2API || record["credentials"] != nil || record["platform"] != nil
 			records = append(records, record)
 		}
@@ -160,7 +161,7 @@ func parseCredentialJSON(raw json.RawMessage) ([]RefreshTokenEntry, error) {
 
 const unsupportedCredential = "仅支持 Antigravity OAuth 账号，请仅选择 Antigravity OAuth 后重新导出"
 
-func validateCredentialContainer(obj model.JSONFields) error {
+func validateCredentialContainer(obj jsonwire.Object) error {
 	if obj["platform"] != nil && !credentialMatches(obj, "platform", "antigravity") {
 		return errors.New(unsupportedCredential)
 	}
@@ -170,7 +171,7 @@ func validateCredentialContainer(obj model.JSONFields) error {
 	return nil
 }
 
-func validateSub2APIHeader(obj model.JSONFields) error {
+func validateSub2APIHeader(obj jsonwire.Object) error {
 	if obj["type"] != nil && !credentialMatches(obj, "type", "", "sub2api-data", "sub2api-bundle") {
 		return fmt.Errorf("不支持的 Sub2API 导出类型")
 	}
@@ -186,7 +187,7 @@ func validateSub2APIHeader(obj model.JSONFields) error {
 	return nil
 }
 
-func parseCredentialRecord(obj model.JSONFields) (*RefreshTokenEntry, error) {
+func parseCredentialRecord(obj jsonwire.Object) (*RefreshTokenEntry, error) {
 	if obj["credentials"] != nil || obj["platform"] != nil {
 		if !credentialMatches(obj, "platform", "antigravity") || !credentialMatches(obj, "type", "oauth") {
 			return nil, errors.New(unsupportedCredential)
@@ -221,7 +222,7 @@ func validCredentialEmail(email string) string {
 	return ""
 }
 
-func extractEntryFromMap(obj model.JSONFields) *RefreshTokenEntry {
+func extractEntryFromMap(obj jsonwire.Object) *RefreshTokenEntry {
 	tokensObj := obj.Object("tokens")
 	profileObj := obj.Object("profile")
 	token := cmp.Or(obj.FirstString("refresh_token", "refreshToken"), tokensObj.FirstString("refresh_token", "refreshToken"))

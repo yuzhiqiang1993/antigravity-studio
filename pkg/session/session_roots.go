@@ -247,9 +247,11 @@ func ReadFirstStepUserPrompt(brainDir string) string {
 		if readErr != nil {
 			continue
 		}
-		var step map[string]any
+		var step struct {
+			UserPrompt string `json:"user_prompt"`
+		}
 		if json.Unmarshal(raw, &step) == nil {
-			if prompt, ok := step["user_prompt"].(string); ok && strings.TrimSpace(prompt) != "" {
+			if prompt := step.UserPrompt; strings.TrimSpace(prompt) != "" {
 				return prompt
 			}
 		}

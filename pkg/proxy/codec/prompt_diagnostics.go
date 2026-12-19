@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"slices"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 )
 
 const maxComparedMessages = 512
@@ -125,7 +127,7 @@ func (c *PromptStabilityCache) ObservePrefix(body []byte, opts PromptStabilityOp
 	if draft == nil {
 		return PromptStabilityResult{}
 	}
-	fields, ok := IndexTopObjectSpans(body, 0)
+	fields, ok := jsonwire.IndexObject(body, 0)
 	if !ok {
 		return PromptStabilityResult{}
 	}
@@ -151,7 +153,7 @@ func (c *PromptStabilityCache) ObservePrefix(body []byte, opts PromptStabilityOp
 		if raw[0] == '"' {
 			next.length = 1
 			next.messages = append(next.messages, sha256.Sum256(raw))
-		} else if !ScanJSONArraySpans(raw, 0, func(i, _ int, msg []byte) {
+		} else if !jsonwire.ScanArray(raw, 0, func(i, _ int, msg []byte) {
 			next.length++
 			if next.length > maxComparedMessages {
 				return
@@ -159,7 +161,7 @@ func (c *PromptStabilityCache) ObservePrefix(body []byte, opts PromptStabilityOp
 			digest := sha256.Sum256(stripCacheControlForDigest(msg))
 			next.messages = append(next.messages, digest)
 			if next.length == 1 && key != "contents" {
-				part, _ := IndexTopObjectSpans(msg, i)
+				part, _ := jsonwire.IndexObject(msg, i)
 				role := part["role"].Raw
 				if bytes.Equal(role, []byte(`"system"`)) || bytes.Equal(role, []byte(`"developer"`)) {
 					next.system = digest

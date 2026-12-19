@@ -3,13 +3,14 @@ package session
 import (
 	"bufio"
 	"bytes"
-	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 )
 
 // TranscriptMeta transcript.jsonl 提炼出的会话元数据。
@@ -108,37 +109,22 @@ func ReadTranscriptMeta(path string) *TranscriptMeta {
 	meta := &TranscriptMeta{}
 
 	reader := bufio.NewReaderSize(file, transcriptReaderBufSize)
-	if fileSize <= transcriptFullScanLimit {
-		// 小/中文件：单遍顺序扫描，精准统计步数、标题、Token 与最后时间。
-		for {
-			rawLine, oversized, readErr := ReadJSONLLine(reader, MaxTranscriptLineBytes)
-			if !oversized && len(rawLine) > 0 {
-				line := strings.TrimSpace(string(bytes.TrimPrefix(rawLine, []byte("\xef\xbb\xbf"))))
-				if line != "" {
-					scanTranscriptMetaLine(line, meta, true)
-				}
-			}
-			if readErr != nil {
-				break
-			}
+	// 普通文件单遍统计，超大文件只探测头部并按体积估算步数。
+	fullScan := fileSize <= transcriptFullScanLimit
+	for scanned := 0; fullScan || scanned < transcriptHeadProbeLines; scanned++ {
+		line, oversized, err := ReadJSONLLine(reader, MaxTranscriptLineBytes)
+		if !oversized && len(line) > 0 {
+			scanTranscriptMetaLine(bytes.TrimSpace(bytes.TrimPrefix(line, []byte("\xef\xbb\xbf"))), meta, fullScan)
 		}
+		if err != nil {
+			break
+		}
+	}
+	if fullScan {
 		storeTranscriptMetaCache(path, mtimeNano, fileSize, *meta)
 		return meta
 	}
 
-	// 超大文件：只探测头部 100 行，步数按体积估算。
-	for scanned := 0; scanned < transcriptHeadProbeLines; scanned++ {
-		rawLine, oversized, readErr := ReadJSONLLine(reader, MaxTranscriptLineBytes)
-		if !oversized && len(rawLine) > 0 {
-			line := strings.TrimSpace(string(bytes.TrimPrefix(rawLine, []byte("\xef\xbb\xbf"))))
-			if line != "" {
-				scanTranscriptMetaLine(line, meta, false)
-			}
-		}
-		if readErr != nil {
-			break
-		}
-	}
 	if modMs := fi.ModTime().UnixMilli(); modMs > meta.LastTimestampMillis {
 		meta.LastTimestampMillis = modMs
 	}
@@ -149,21 +135,22 @@ func ReadTranscriptMeta(path string) *TranscriptMeta {
 	return meta
 }
 
-func scanTranscriptMetaLine(line string, meta *TranscriptMeta, includeTokens bool) {
-	isUserInput := strings.Contains(line, `"USER_INPUT"`)
-	hasTokens := includeTokens && (strings.Contains(line, "tokens") || strings.Contains(line, "usage"))
-	hasTimestamp := strings.Contains(line, "created_at") || strings.Contains(line, "timestamp")
+func scanTranscriptMetaLine(line []byte, meta *TranscriptMeta, includeTokens bool) {
+	isUserInput := bytes.Contains(line, []byte(`"USER_INPUT"`))
+	hasTokens := includeTokens && (bytes.Contains(line, []byte("tokens")) || bytes.Contains(line, []byte("usage")))
+	hasTimestamp := bytes.Contains(line, []byte("created_at")) || bytes.Contains(line, []byte("timestamp"))
 	if !isUserInput && !hasTokens && !hasTimestamp {
 		return
 	}
-	var obj map[string]any
-	if json.Unmarshal([]byte(line), &obj) != nil {
+	obj := jsonwire.ParseObject(line)
+	if obj == nil {
 		return
 	}
 	if isUserInput {
 		meta.StepCount++
 		if meta.Title == "" {
-			meta.Title = extractTranscriptTitle(obj)
+			content, _ := obj.String("content")
+			meta.Title = extractTranscriptTitle(content)
 		}
 	}
 	if hasTimestamp {
@@ -172,10 +159,14 @@ func scanTranscriptMetaLine(line string, meta *TranscriptMeta, includeTokens boo
 		}
 	}
 	if hasTokens {
-		tokens, ctx := extractTranscriptTokens(obj)
+		usage := obj.Object("usage")
+		if usage == nil {
+			usage = obj.Object("modelUsage")
+		}
+		tokens := transcriptTokenTotal(usage)
 		meta.TotalTokens += tokens
-		if ctx > 0 {
-			meta.ContextTokens = ctx
+		if tokens > 0 {
+			meta.ContextTokens = tokens
 		}
 	}
 }
@@ -193,8 +184,7 @@ func storeTranscriptMetaCache(path string, mtimeNano, size int64, meta Transcrip
 	}
 }
 
-func extractTranscriptTitle(obj map[string]any) string {
-	content := stringValueOf(obj["content"])
+func extractTranscriptTitle(content string) string {
 	cleaned := CleanRawPrompt(content)
 	if cleaned == "" {
 		cleaned = strings.TrimSpace(userRequestTagStripper.Replace(content))
@@ -222,55 +212,40 @@ func TruncateRunes(value string, max int) string {
 	return string(runes[:max])
 }
 
-func extractTranscriptTimestamp(obj map[string]any) int64 {
-	raw := stringValueOf(obj["created_at"])
+func extractTranscriptTimestamp(obj jsonwire.Object) int64 {
+	raw, _ := obj.String("created_at")
 	if raw == "" {
-		raw = stringValueOf(obj["timestamp"])
+		raw, _ = obj.String("timestamp")
 	}
 	if raw == "" {
-		return int64ValueOf(obj["timestamp"])
+		return numericInt64(obj, "timestamp")
 	}
 	if ts, err := time.Parse(time.RFC3339Nano, raw); err == nil {
 		return ts.UnixMilli()
 	}
-	return int64ValueOf(raw)
+	return 0
 }
 
-func extractTranscriptTokens(obj map[string]any) (int64, int64) {
-	usage, ok := obj["usage"].(map[string]any)
-	if !ok {
-		usage, ok = obj["modelUsage"].(map[string]any)
+// 会话索引沿用旧格式，只接受数值且按别名回退。账单口径另行区分显式零与未知值。
+func numericInt64(obj jsonwire.Object, keys ...string) int64 {
+	for _, key := range keys {
+		if n, ok := obj.Number(key); ok {
+			if v, err := n.Float64(); err == nil && int64(v) != 0 {
+				return int64(v)
+			}
+		}
 	}
-	if !ok {
-		return 0, 0
-	}
-	input := int64ValueOf(usage["input_tokens"])
-	if input == 0 {
-		input = int64ValueOf(usage["prompt_tokens"])
-	}
-	if input == 0 {
-		input = int64ValueOf(usage["promptTokenCount"])
-	}
-	cacheRead := int64ValueOf(usage["cache_read_input_tokens"])
-	if cacheRead == 0 {
-		cacheRead = int64ValueOf(usage["cache_read_tokens"])
-	}
-	cacheWrite := int64ValueOf(usage["cache_creation_input_tokens"])
-	if cacheWrite == 0 {
-		cacheWrite = int64ValueOf(usage["cache_write_tokens"])
-	}
-	output := int64ValueOf(usage["output_tokens"])
-	if output == 0 {
-		output = int64ValueOf(usage["completion_tokens"])
-	}
-	if output == 0 {
-		output = int64ValueOf(usage["candidatesTokenCount"])
-	}
-	total := input + cacheRead + cacheWrite + output
-	return total, total
+	return 0
 }
 
-// cleanRawPrompt 清洗用户原始输入。
+func transcriptTokenTotal(usage jsonwire.Object) int64 {
+	return numericInt64(usage, "input_tokens", "prompt_tokens", "promptTokenCount") +
+		numericInt64(usage, "cache_read_input_tokens", "cache_read_tokens") +
+		numericInt64(usage, "cache_creation_input_tokens", "cache_write_tokens") +
+		numericInt64(usage, "output_tokens", "completion_tokens", "candidatesTokenCount")
+}
+
+// CleanRawPrompt 清洗用户原始输入。
 func CleanRawPrompt(raw string) string {
 	text := strings.TrimSpace(raw)
 	if text == "" {

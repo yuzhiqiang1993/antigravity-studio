@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/usage"
@@ -261,14 +262,14 @@ func enrichActivityLogsPricing(pricing *pricingCoordinator, logs []model.Activit
 			row.CacheReadTokens == nil && row.CacheWriteTokens == nil && row.ReasoningTokens == nil {
 			continue
 		}
-		var meta model.JSONFields
+		var meta jsonwire.Object
 		if row.ExtraMetadataJSON != nil && strings.TrimSpace(*row.ExtraMetadataJSON) != "" {
 			if err := json.Unmarshal([]byte(*row.ExtraMetadataJSON), &meta); err != nil {
 				continue
 			}
 		}
 		if meta == nil {
-			meta = make(model.JSONFields)
+			meta = make(jsonwire.Object)
 		}
 		oldRev, hasOldRev := meta.String("pricing_revision")
 		if hasOldRev && oldRev == rev {
@@ -295,9 +296,9 @@ func enrichActivityLogsPricing(pricing *pricingCoordinator, logs []model.Activit
 			continue
 		}
 		usageComplete, _ := meta.Bool("usage_complete")
-		meta["pricing_revision"] = model.JSONScalar(rev)
-		meta["pricing_matched"] = model.JSONScalar(est.Matched)
-		meta["cost_lower_bound"] = model.JSONScalar(!est.Matched || !usageComplete || !est.Complete)
+		meta["pricing_revision"] = jsonwire.Scalar(rev)
+		meta["pricing_matched"] = jsonwire.Scalar(est.Matched)
+		meta["cost_lower_bound"] = jsonwire.Scalar(!est.Matched || !usageComplete || !est.Complete)
 		if est.Matched {
 			cost, err := json.Marshal(est.CostUSD)
 			if err != nil {
@@ -307,7 +308,7 @@ func enrichActivityLogsPricing(pricing *pricingCoordinator, logs []model.Activit
 			if err != nil {
 				continue
 			}
-			meta["pricing_key"] = model.JSONScalar(est.Key)
+			meta["pricing_key"] = jsonwire.Scalar(est.Key)
 			meta["cost_usd"], meta["savings_usd"] = cost, savings
 		} else {
 			delete(meta, "pricing_key")

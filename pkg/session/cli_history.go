@@ -2,6 +2,7 @@ package session
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 )
 
 type cliHistoryCacheEntry struct {
@@ -93,11 +96,20 @@ type CliConversation struct {
 	TimestampMillis int64
 }
 
-// DecodeCLIHistoryLine 统一解析 CLI JSONL 行，并兼容文件首行 UTF-8 BOM。
-func DecodeCLIHistoryLine(line string, target any) bool {
-	line = strings.TrimSpace(line)
-	line = strings.TrimSpace(strings.TrimPrefix(line, "\ufeff"))
-	return line != "" && json.Unmarshal([]byte(line), target) == nil
+const maxCLIHistoryLine = 4 << 20
+
+func trimHistoryLine(line []byte) []byte {
+	return bytes.TrimSpace(bytes.TrimPrefix(bytes.TrimSpace(line), []byte("\xef\xbb\xbf")))
+}
+
+// DecodeCLIHistoryLine 读写复用同一行校验。合法的非对象行原样保留，损坏的行使写入中止。
+// 返回的字段引用本行字节，需在下一次 Scan 前用完。
+func DecodeCLIHistoryLine(line []byte) (jsonwire.Object, bool) {
+	raw := trimHistoryLine(line)
+	if !json.Valid(raw) {
+		return nil, false
+	}
+	return jsonwire.ViewObject(raw), true
 }
 
 // ReadCliHistory 解析 CLI 历史文件；文件不存在或损坏时返回空集合。
@@ -144,21 +156,22 @@ func parseCliHistoryFile(historyFile string, fallbackTs int64) (map[string]CliCo
 	defer file.Close()
 
 	scanner := bufio.NewScanner(file)
-	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	scanner.Buffer(make([]byte, 0, 64*1024), maxCLIHistoryLine)
 	for scanner.Scan() {
-		var entry map[string]any
-		if !DecodeCLIHistoryLine(scanner.Text(), &entry) {
+		entry, ok := DecodeCLIHistoryLine(scanner.Bytes())
+		if !ok || entry == nil {
 			continue
 		}
-		cid := strings.TrimSpace(stringValueOf(entry["conversationId"]))
+		cid := entry.FirstString("conversationId")
 		if cid == "" || !IsValidSessionID(cid) {
 			continue
 		}
 
-		display := stringValueOf(entry["display"])
-		workspace := SanitizeWorkspacePath(stringValueOf(entry["workspace"]))
+		display, _ := entry.String("display")
+		rawWorkspace, _ := entry.String("workspace")
+		workspace := SanitizeWorkspacePath(rawWorkspace)
 		// 缺失时间戳时先记 0，避免文件 mtime 覆盖真实时间；聚合后再回填兜底值
-		rawTs := int64ValueOf(entry["timestamp"])
+		rawTs := numericInt64(entry, "timestamp")
 		ts := int64(0)
 		switch {
 		case rawTs <= 0:
@@ -169,7 +182,8 @@ func parseCliHistoryFile(historyFile string, fallbackTs int64) (map[string]CliCo
 			ts = rawTs
 		}
 
-		isSlash := strings.HasPrefix(display, "/") || stringValueOf(entry["type"]) == "slash_command"
+		kind, _ := entry.String("type")
+		isSlash := strings.HasPrefix(display, "/") || kind == "slash_command"
 		existing, exists := result[cid]
 		if !exists {
 			title := display
@@ -288,22 +302,21 @@ func scanCLIHistoryRefIDs(ctx context.Context, f *os.File, size int64) ([]string
 	var captured []string
 	// Scan a fixed snapshot so an actively appended history cannot keep the read open indefinitely.
 	scanner := bufio.NewScanner(io.NewSectionReader(f, 0, size))
-	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
+	scanner.Buffer(make([]byte, 64*1024), maxCLIHistoryLine)
 	invalid := false
 	for scanner.Scan() {
 		if ctx != nil && ctx.Err() != nil {
 			return nil, false, ctx.Err()
 		}
-		if strings.TrimSpace(scanner.Text()) == "" {
+		if len(bytes.TrimSpace(scanner.Bytes())) == 0 {
 			continue
 		}
-		var raw json.RawMessage
-		if !DecodeCLIHistoryLine(scanner.Text(), &raw) {
+		entry, ok := DecodeCLIHistoryLine(scanner.Bytes())
+		if !ok {
 			invalid = true
 			continue
 		}
-		var entry map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &entry); err != nil || entry == nil {
+		if entry == nil {
 			continue
 		}
 		var id string
@@ -392,23 +405,4 @@ func SanitizeWorkspacePath(raw string) string {
 
 func isASCIILetter(ch byte) bool {
 	return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
-}
-
-func stringValueOf(value any) string {
-	if s, ok := value.(string); ok {
-		return s
-	}
-	return ""
-}
-
-func int64ValueOf(value any) int64 {
-	switch n := value.(type) {
-	case float64:
-		return int64(n)
-	case int64:
-		return n
-	case int:
-		return int64(n)
-	}
-	return 0
 }

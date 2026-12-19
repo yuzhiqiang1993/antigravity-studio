@@ -3,6 +3,8 @@ package requestctx
 import (
 	"encoding/json"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 )
 
 // PolicyGuardianPurposeSubtype 标识 Antigravity App 新版工具调用安全审查（PolicyGuardian）的用途子类型。
@@ -33,8 +35,8 @@ type policyGuardianEnvelope struct {
 // detectPolicyGuardianInfo 从结构化请求字段（tools / systemInstruction / 首条 user 消息）识别新版 PolicyGuardian，
 // 避免普通主对话正文讨论安全审查关键词时发生误判。
 func detectPolicyGuardianInfo(bodyBytes, snippet []byte) (RequestPurposeInfo, bool) {
-	if !ContainsFoldASCII(bodyBytes, `"submit_verdict"`) &&
-		!ContainsFoldASCII(bodyBytes, "command safety adjudicator") {
+	if !jsonwire.ContainsFoldASCII(bodyBytes, `"submit_verdict"`) &&
+		!jsonwire.ContainsFoldASCII(bodyBytes, "command safety adjudicator") {
 		return RequestPurposeInfo{}, false
 	}
 

@@ -11,6 +11,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/statedb"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -195,7 +196,7 @@ func readAppCliCredentialProfileFromPath(path string) *model.AccountProfile {
 	return profile
 }
 
-func readAppCliCredential(path string) (root, tokenObj model.JSONFields, err error) {
+func readAppCliCredential(path string) (root, tokenObj jsonwire.Object, err error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, nil, err
@@ -207,7 +208,7 @@ func readAppCliCredential(path string) (root, tokenObj model.JSONFields, err err
 	return root, tokenObj, nil
 }
 
-func appCliCredentialEmail(root, tokenObj model.JSONFields) string {
+func appCliCredentialEmail(root, tokenObj jsonwire.Object) string {
 	if email := root.FirstString("email", "id_token_email", "user_email", "antigravity_cockpit_active_email"); email != "" {
 		return email
 	}
@@ -368,7 +369,7 @@ func findAvailableRefreshToken(email string) string {
 		return refresh
 	}
 	if fileEmail == "" {
-		for _, fields := range []model.JSONFields{root, tokenObj} {
+		for _, fields := range []jsonwire.Object{root, tokenObj} {
 			profile := profileFromCredentialToken(fields.FirstString("access_token"))
 			if profile != nil && strings.EqualFold(profile.Email, target) {
 				return refresh
@@ -398,7 +399,7 @@ func profileFromCredentialToken(token string) *model.AccountProfile {
 	if err != nil {
 		return nil
 	}
-	var claims model.JSONFields
+	var claims jsonwire.Object
 	if json.Unmarshal(decoded, &claims) != nil {
 		return nil
 	}
@@ -410,7 +411,7 @@ func profileFromCredentialToken(token string) *model.AccountProfile {
 	return &model.AccountProfile{Email: strings.TrimSpace(email), Name: strings.TrimSpace(name)}
 }
 
-func nestedStringField(root, tokenObj model.JSONFields, keys ...string) string {
+func nestedStringField(root, tokenObj jsonwire.Object, keys ...string) string {
 	if v := root.FirstString(keys...); v != "" {
 		return v
 	}

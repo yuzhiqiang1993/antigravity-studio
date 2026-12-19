@@ -6,8 +6,8 @@ import (
 	"math"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 )
 
 // ContextWeights 保存请求体中各上下文分类的原始字节/字符权重
@@ -30,14 +30,14 @@ func AnalyzeRequestContextWeights(bodyBytes []byte) ContextWeights {
 		return weights
 	}
 
-	root, ok := codec.IndexTopObjectSpans(bodyBytes, 0)
+	root, ok := jsonwire.IndexObject(bodyBytes, 0)
 	if !ok || len(root) == 0 {
 		return weights
 	}
 
 	payload := root
 	if reqRaw := firstRawSpan(root["request"]); len(reqRaw) > 0 {
-		if inner, innerOK := codec.IndexTopObjectSpans(reqRaw, 0); innerOK && len(inner) > 0 {
+		if inner, innerOK := jsonwire.IndexObject(reqRaw, 0); innerOK && len(inner) > 0 {
 			payload = inner
 		}
 	}
@@ -53,11 +53,11 @@ func AnalyzeRequestContextWeights(bodyBytes []byte) ContextWeights {
 	}
 
 	if toolsRaw := firstRawSpan(payload["tools"], root["tools"]); len(toolsRaw) > 0 {
-		codec.ScanJSONArraySpans(toolsRaw, 0, func(_, _ int, tRaw []byte) {
-			if tFields, tOK := codec.IndexTopObjectSpans(tRaw, 0); tOK {
+		jsonwire.ScanArray(toolsRaw, 0, func(_, _ int, tRaw []byte) {
+			if tFields, tOK := jsonwire.IndexObject(tRaw, 0); tOK {
 				if declsRaw := firstRawSpan(tFields["functionDeclarations"]); len(declsRaw) > 0 {
 					hasDecls := false
-					codec.ScanJSONArraySpans(declsRaw, 0, func(_, _ int, dRaw []byte) {
+					jsonwire.ScanArray(declsRaw, 0, func(_, _ int, dRaw []byte) {
 						hasDecls = true
 						itemLen := int64(len(dRaw))
 						if isMCPToolDefinition(dRaw) {
@@ -151,7 +151,7 @@ func BuildContextBreakdownWithProfile(weights ContextWeights, contextTokens int6
 	}
 }
 
-func extractSystemInstructionText(payload, root map[string]codec.JSONFieldSpan) string {
+func extractSystemInstructionText(payload, root map[string]jsonwire.FieldSpan) string {
 	var sb strings.Builder
 	for _, key := range []string{"systemInstruction", "system_instruction", "system", "instructions"} {
 		raw := firstRawSpan(payload[key], root[key])
@@ -217,7 +217,7 @@ func isMCPName(name string) bool {
 		lower == "read_resource"
 }
 
-func firstRawSpan(spans ...codec.JSONFieldSpan) []byte {
+func firstRawSpan(spans ...jsonwire.FieldSpan) []byte {
 	for _, s := range spans {
 		trimmed := bytes.TrimSpace(s.Raw)
 		if len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) {

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
 )
 
@@ -207,14 +207,14 @@ func (c *geminiThoughtSignatureCache) sanitizeRequestBody(
 	if !json.Valid(body) {
 		return body, 0
 	}
-	root, ok := codec.IndexTopObjectSpans(body, 0)
+	root, ok := jsonwire.IndexObject(body, 0)
 	if !ok || len(root) == 0 {
 		return body, 0
 	}
 
 	target := root
 	if reqSpan, hasReq := root["request"]; hasReq && len(reqSpan.Raw) > 0 {
-		if inner, innerOK := codec.IndexTopObjectSpans(reqSpan.Raw, reqSpan.Start); innerOK {
+		if inner, innerOK := jsonwire.IndexObject(reqSpan.Raw, reqSpan.Start); innerOK {
 			target = inner
 		}
 	}
@@ -225,7 +225,7 @@ func (c *geminiThoughtSignatureCache) sanitizeRequestBody(
 
 	var replacements []turnByteReplacement
 	c.mu.Lock()
-	ok = codec.ScanJSONArraySpans(contentsSpan.Raw, contentsSpan.Start, func(absStart, absEnd int, elem []byte) {
+	ok = jsonwire.ScanArray(contentsSpan.Raw, contentsSpan.Start, func(absStart, absEnd int, elem []byte) {
 		if updated, changed := c.sanitizeRawGeminiTurnLocked(scopeKey, elem, forceUnowned, ignoreIssued); changed {
 			replacements = append(replacements, turnByteReplacement{
 				start:       absStart,
@@ -251,7 +251,7 @@ func (c *geminiThoughtSignatureCache) sanitizeRequestBody(
 }
 
 func isModelRoleTurn(turnRaw []byte) bool {
-	fields, ok := codec.IndexTopObjectSpans(turnRaw, 0)
+	fields, ok := jsonwire.IndexObject(turnRaw, 0)
 	if !ok {
 		return false
 	}

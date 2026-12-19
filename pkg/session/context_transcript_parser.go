@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -425,11 +426,8 @@ func extractEventReportedTokens(ev *transcriptEvent) int64 {
 		if !hasNonNullJSON(rawUsage) {
 			continue
 		}
-		var u map[string]any
-		if json.Unmarshal(bytes.TrimSpace(rawUsage), &u) == nil {
-			if _, ctxTok := extractTranscriptTokens(map[string]any{"usage": u}); ctxTok > 0 {
-				return ctxTok
-			}
+		if tokens := transcriptTokenTotal(jsonwire.ViewObject(bytes.TrimSpace(rawUsage))); tokens > 0 {
+			return tokens
 		}
 	}
 

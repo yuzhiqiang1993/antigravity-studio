@@ -104,12 +104,11 @@ func rewriteCLIHistory(file *os.File, writer *bufio.Writer, id, op, value string
 		line := scanner.Text()
 		output := line
 		if text := strings.TrimSpace(line); text != "" {
-			var entry json.RawMessage
-			if !session.DecodeCLIHistoryLine(text, &entry) {
+			object, valid := session.DecodeCLIHistoryLine([]byte(text))
+			if !valid {
 				return false, fmt.Errorf("invalid CLI history entry")
 			}
-			var object map[string]json.RawMessage
-			if err := json.Unmarshal(entry, &object); err == nil && object != nil {
+			if object != nil {
 				var lineID, fallbackID string
 				if idValue, exists := object["conversationId"]; exists {
 					if err := json.Unmarshal(idValue, &lineID); err != nil {

@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strconv"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -80,8 +81,8 @@ func hasCompressedContextSummary(rawBody []byte) bool {
 	if bytes.Contains(haystack, []byte("<CONTEXT_SUMMARY>")) && bytes.Contains(haystack, []byte("</CONTEXT_SUMMARY>")) {
 		return true
 	}
-	return ContainsFoldASCII(haystack, `\u003ccontext_summary\u003e`) &&
-		ContainsFoldASCII(haystack, `\u003c/context_summary\u003e`)
+	return jsonwire.ContainsFoldASCII(haystack, `\u003ccontext_summary\u003e`) &&
+		jsonwire.ContainsFoldASCII(haystack, `\u003c/context_summary\u003e`)
 }
 
 // IsAuxiliaryTask 判定该状态是否属于账号池意义上的辅助任务。

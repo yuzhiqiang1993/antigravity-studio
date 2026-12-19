@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/sse"
 )
@@ -96,7 +96,7 @@ func wrapCloudCodeJSONBody(raw []byte) []byte {
 	if len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
 		return raw
 	}
-	fields, ok := codec.IndexTopObjectSpans(trimmed, 0)
+	fields, ok := jsonwire.IndexObject(trimmed, 0)
 	if !ok {
 		return raw
 	}

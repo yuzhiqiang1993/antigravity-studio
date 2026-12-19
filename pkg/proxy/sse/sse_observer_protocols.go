@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 )
@@ -29,15 +30,15 @@ func stripLargeInlineDataFields(payload []byte) []byte {
 			break
 		}
 		pos := cursor + rel
-		valStart := codec.SkipJSONSpaces(payload, pos+len(dataKey))
+		valStart := jsonwire.SkipSpaces(payload, pos+len(dataKey))
 		if valStart >= len(payload) || payload[valStart] != ':' {
 			out.Write(payload[cursor : pos+len(dataKey)])
 			cursor = pos + len(dataKey)
 			continue
 		}
-		strStart := codec.SkipJSONSpaces(payload, valStart+1)
+		strStart := jsonwire.SkipSpaces(payload, valStart+1)
 		if strStart < len(payload) && payload[strStart] == '"' {
-			if strEnd := codec.SkipJSONString(payload, strStart); strEnd > 0 && strEnd-strStart > 4096 {
+			if strEnd := jsonwire.SkipString(payload, strStart); strEnd > 0 && strEnd-strStart > 4096 {
 				out.Write(payload[cursor:strStart])
 				out.WriteString(`""`)
 				cursor = strEnd
