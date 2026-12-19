@@ -276,7 +276,7 @@ func TestHostRestoreIDEGatewaySettings(t *testing.T) {
 			manager.connectRPCHandler.scanProcesses = emptyScan
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			var want map[string]any
+			var want map[string]json.RawMessage
 			if err := json.Unmarshal([]byte(original), &want); err != nil {
 				t.Fatal(err)
 			}
@@ -287,7 +287,7 @@ func TestHostRestoreIDEGatewaySettings(t *testing.T) {
 				if err := manager.RestoreProxyContext(ctx, model.HostTypeIDE, 8321); err != nil {
 					t.Fatalf("restore attempt %d: %v", attempt, err)
 				}
-				var got map[string]any
+				var got map[string]json.RawMessage
 				if err := json.Unmarshal([]byte(readOwnershipTestFile(t, settingsFile)), &got); err != nil {
 					t.Fatal(err)
 				}

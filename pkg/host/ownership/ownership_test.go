@@ -84,25 +84,8 @@ func TestOwnershipCanonicalReceipts(t *testing.T) {
 		t.Fatalf("multi-owner state changed: %+v, %+v", receipt, env)
 	}
 
-	for _, receipt := range []any{
-		model.IdeReceipt{SchemaVersion: 1, SettingsPath: "settings.json", ManagedEndpoint: "managed", OriginalContent: "{}"},
-		model.ExtensionReceipt{SchemaVersion: 1, SettingsPath: "settings.json", ManagedEndpoint: "managed", OriginalContent: "{}", RemovedFields: map[string]json.RawMessage{}},
-	} {
-		data, err := json.Marshal(receipt)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, key := range []string{`"schema_version"`, `"settingsPath"`, `"managedEndpoint"`, `"originalContent"`} {
-			if !strings.Contains(string(data), key) {
-				t.Fatalf("canonical field %s missing: %s", key, data)
-			}
-		}
-		for _, key := range []string{`"settings_path"`, `"managed_endpoint"`, `"original_content"`, `"removed_fields"`} {
-			if strings.Contains(string(data), key) {
-				t.Fatalf("snake-case field written: %s", data)
-			}
-		}
-	}
+	assertSettingsReceipt(t, model.IdeReceipt{SchemaVersion: 1, SettingsPath: "settings.json", ManagedEndpoint: "managed", OriginalContent: "{}"})
+	assertSettingsReceipt(t, model.ExtensionReceipt{SchemaVersion: 1, SettingsPath: "settings.json", ManagedEndpoint: "managed", OriginalContent: "{}", RemovedFields: map[string]json.RawMessage{}})
 	// 新版恢复元数据必须能由 Go 完整读回，不为旧 CMP 丢弃字段。
 	pending := model.EnvironmentReceipt{SchemaVersion: 1, ManagedEndpoint: "B", PreviousManagedEndpoint: "A"}
 	data, err := json.Marshal(pending)
@@ -633,4 +616,22 @@ func readOwnershipTestFile(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+func assertSettingsReceipt[T model.IdeReceipt | model.ExtensionReceipt](t *testing.T, receipt T) {
+	t.Helper()
+	data, err := json.Marshal(receipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{`"schema_version"`, `"settingsPath"`, `"managedEndpoint"`, `"originalContent"`} {
+		if !strings.Contains(string(data), key) {
+			t.Fatalf("canonical field %s missing: %s", key, data)
+		}
+	}
+	for _, key := range []string{`"settings_path"`, `"managed_endpoint"`, `"original_content"`, `"removed_fields"`} {
+		if strings.Contains(string(data), key) {
+			t.Fatalf("snake-case field written: %s", data)
+		}
+	}
 }

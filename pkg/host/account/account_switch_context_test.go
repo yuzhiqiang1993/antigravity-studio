@@ -16,6 +16,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/statedb"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/test/itemtable"
 )
 
 type switchContextKey struct{}
@@ -24,7 +25,7 @@ type switchDeniedController struct {
 	err         error
 	cancel      context.CancelFunc
 	calls       int
-	values      []any
+	values      []string
 	pids        []int
 	onTerminate func(int)
 }
@@ -32,7 +33,8 @@ type switchDeniedController struct {
 func (p *switchDeniedController) GracefulTerminate(ctx context.Context, pid int) error {
 	p.calls++
 	p.pids = append(p.pids, pid)
-	p.values = append(p.values, ctx.Value(switchContextKey{}))
+	value, _ := ctx.Value(switchContextKey{}).(string)
+	p.values = append(p.values, value)
 	if p.cancel != nil {
 		p.cancel()
 		return ctx.Err()
@@ -45,7 +47,8 @@ func (p *switchDeniedController) GracefulTerminate(ctx context.Context, pid int)
 func (p *switchDeniedController) ForceKillTree(ctx context.Context, pid int) error {
 	p.calls++
 	p.pids = append(p.pids, pid)
-	p.values = append(p.values, ctx.Value(switchContextKey{}))
+	value, _ := ctx.Value(switchContextKey{}).(string)
+	p.values = append(p.values, value)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -531,8 +534,8 @@ func TestSwitchHostsCompleteIndependentlyWithUnknownOrReusedProcesses(t *testing
 				if err != nil {
 					t.Fatal(err)
 				}
-				db := openSwitchTestDatabase(t, path)
-				execSwitchTestSQL(t, db, "CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)")
+				db := itemtable.Open(t, path)
+				itemtable.Exec(t, db, itemtable.Schema)
 			}
 			verify := c.processManager.VerifyProcessFuncForTest()
 			c.processManager.SetVerifyProcessForTest(func(pid int) (host.ProcessIdentity, error) {
