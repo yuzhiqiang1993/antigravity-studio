@@ -9,12 +9,9 @@ import {
   type AccountCardState,
 } from '../../../domain/quota/types';
 import type { AccountCardViewConfig } from '../../../domain/quota/cardViewConfig';
-import {
-  AccountAnomalyBadge,
-  AccountTierBadge,
-  AccountEmailCopyButton,
-  ModelStatusDot,
-} from './AccountCardBadges';
+import { AccountAnomalyBadge, ModelStatusDot } from './AccountCardBadges';
+import { AccountEmailCopyButton } from './AccountCardActionButtons';
+import { AccountTierBadge } from './AccountTierBadge';
 import { RingQuotaMatrixBlock } from './AccountQuotaViews';
 import type { AccountCardViewModel } from './useAccountCardViewModel';
 
