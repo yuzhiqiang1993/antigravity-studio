@@ -280,17 +280,16 @@ func TestEmptyModelRequestHandlingD3(t *testing.T) {
 func TestOfficialCatalogAuthoritativeOverwriteAndCallback(t *testing.T) {
 	reg := store.NewOfficialIdentityRegistry("")
 
-	origVer, origCL := network.CloudCodeHostBuild()
-	t.Cleanup(func() {
-		network.SetCloudCodeHostVersion(origVer)
-		if origCL != "" {
-			network.AdvanceCloudCodeHostBuild(origVer, origCL)
-		}
-	})
-	network.SetCloudCodeHostVersion("2.28.0")
-
 	s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
 	s.identities = reg
+	clients := network.NewRegistry()
+	t.Cleanup(clients.Close)
+	clients.Hosts().AdvanceCloudCodeHostBuild("2.28.0", "")
+	s.SetClientRegistry(clients)
+	setTransport := func(transport http.RoundTripper) {
+		clients.GetAPIClient(nil).Transport = transport
+		clients.GetGatewayClient(nil).Transport = transport
+	}
 	probe := catalog.NewProbe()
 	if err := probe.SetRawCatalog(`{"models":{"stale-model":{"model":"MODEL_PLACEHOLDER_M90","displayName":"Stale Model"}}}`, nil); err != nil {
 		t.Fatal(err)
@@ -309,14 +308,14 @@ func TestOfficialCatalogAuthoritativeOverwriteAndCallback(t *testing.T) {
 	})
 
 	const freshCatalog = `{"response":{"models":{"agent-synth-argon":{"model":"MODEL_PLACEHOLDER_M990","displayName":"Agent Synth (Argon)","roles":["agent"]}}}}`
-	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+	setTransport(recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
 		return &http.Response{
 			StatusCode: http.StatusOK,
 			Header:     http.Header{"Content-Type": {"application/json"}},
 			Body:       io.NopCloser(strings.NewReader(freshCatalog)),
 			Request:    r,
 		}, nil
-	})}
+	}))
 
 	req := httptest.NewRequest(http.MethodPost, "/v1internal:fetchAvailableModels", strings.NewReader(`{}`))
 	req.Header.Set("Authorization", "Bearer primary-token")
@@ -342,14 +341,14 @@ func TestOfficialCatalogAuthoritativeOverwriteAndCallback(t *testing.T) {
 
 	// 非 App 客户端（如旧版 Antigravity IDE）不得覆写权威 App 目录快照或触发回调。
 	callbackBody, callbackAccount = "", ""
-	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+	setTransport(recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
 		return &http.Response{
 			StatusCode: http.StatusOK,
 			Header:     http.Header{"Content-Type": {"application/json"}},
 			Body:       io.NopCloser(strings.NewReader(`{"models":{"legacy-subset":{"displayName":"Legacy Subset"}}}`)),
 			Request:    r,
 		}, nil
-	})}
+	}))
 	ideReq := httptest.NewRequest(http.MethodPost, "/v1internal:fetchAvailableModels", strings.NewReader(`{}`))
 	ideReq.Header.Set("Authorization", "Bearer primary-token")
 	ideReq.Header.Set("User-Agent", "antigravity/2.7.0 google-api-nodejs-client/9.0.0")
@@ -371,14 +370,14 @@ func TestOfficialCatalogAuthoritativeOverwriteAndCallback(t *testing.T) {
 	cliReq := httptest.NewRequest(http.MethodPost, "/v1internal:fetchAvailableModels", strings.NewReader(`{}`))
 	cliReq.Header.Set("Authorization", "Bearer primary-token")
 	cliReq.Header.Set("User-Agent", "antigravity/cli/1.5.9 (aidev_client; cl=900333444)")
-	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+	setTransport(recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
 		return &http.Response{
 			StatusCode: http.StatusOK,
 			Header:     http.Header{"Content-Type": {"application/json"}},
 			Body:       io.NopCloser(strings.NewReader(`{"models":{"cli-synth":{"displayName":"CLI Synth"}}}`)),
 			Request:    r,
 		}, nil
-	})}
+	}))
 	cliRec := httptest.NewRecorder()
 	s.handleOfficialRequest(cliRec, cliReq)
 	if cliRec.Code != http.StatusOK {

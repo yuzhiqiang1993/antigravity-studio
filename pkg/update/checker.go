@@ -14,6 +14,13 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
+// MetadataHTTPError 区分更新源拒绝请求与传输失败，保留既有展示文案。
+type MetadataHTTPError struct{ StatusCode int }
+
+func (e *MetadataHTTPError) Error() string {
+	return fmt.Sprintf("更新元数据返回 HTTP %d", e.StatusCode)
+}
+
 // Checker 更新检查器。
 type Checker struct {
 	client *http.Client
@@ -28,6 +35,9 @@ func NewCheckerWithTransport(transport http.RoundTripper) *Checker {
 //
 // 返回的 ReleaseInfo 为 nil 表示已是最新版本；网络或解析失败返回 error。
 func (c *Checker) Check(ctx context.Context, currentVersion, endpoint string) (*model.ReleaseInfo, error) {
+	if c.client.Transport == nil {
+		return nil, fmt.Errorf("更新检查未配置出站客户端")
+	}
 	if endpoint == "" {
 		endpoint = model.UpdateLatestMetadataURL
 	}
@@ -64,12 +74,12 @@ func (c *Checker) Check(ctx context.Context, currentVersion, endpoint string) (*
 		}
 		if resp.StatusCode >= 500 {
 			_ = resp.Body.Close()
-			lastErr = fmt.Errorf("更新元数据返回 HTTP %d", resp.StatusCode)
+			lastErr = &MetadataHTTPError{StatusCode: resp.StatusCode}
 			continue
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			_ = resp.Body.Close()
-			return nil, fmt.Errorf("更新元数据返回 HTTP %d", resp.StatusCode)
+			return nil, &MetadataHTTPError{StatusCode: resp.StatusCode}
 		}
 		const maxReleaseMetadataBytes = 4 << 20
 		body, err = io.ReadAll(io.LimitReader(resp.Body, maxReleaseMetadataBytes+1))

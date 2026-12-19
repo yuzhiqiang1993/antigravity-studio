@@ -108,6 +108,7 @@ type byokPipeline struct {
 	neutralReq          *codec.NeutralRequest
 	client              *http.Client
 	googleToken         string
+	anonymousSession    string
 	resolvedNotified    bool
 
 	result byokForwardResult
@@ -391,7 +392,7 @@ func (p *byokPipeline) promptOptions() codec.PromptStabilityOptions {
 // 阶段 3：解析服务账号鉴权、发送上游请求并执行被动降级重试（413 媒体剥离 / 思考签名清洗 / 不支持参数剔除）。
 func (p *byokPipeline) sendWithRetries() (*http.Response, bool) {
 	client := network.ProviderGenerationClient(p.server.generationHTTPClient(nil))
-	upstreamURL, googleToken, err := network.ResolveGoogleServiceAccountAuth(p.in.r.Context(), client, p.route.Provider, p.upstreamURL)
+	upstreamURL, googleToken, err := p.server.getClientRegistry().ResolveGoogleServiceAccountAuth(p.in.r.Context(), client, p.route.Provider, p.upstreamURL)
 	if err != nil {
 		log.Printf("[ProxyServer] Provider 服务账号鉴权失败 provider=%s: %v", p.route.Provider.Name, requestLogValue(p.in.r, err))
 		return nil, p.abortWithHTTP(http.StatusBadGateway, model.ErrorSourceUpstreamAuth, err, err.Error())
@@ -445,7 +446,7 @@ func (p *byokPipeline) doSendUpstreamWithStream(bodyBytes []byte, stream bool, r
 			p.result.requestedServiceTier = tier
 		}
 	}
-	return sendBYOKUpstreamRequest(p.client, p.in.r, req, p.route, stream, p.googleToken, p.in.prepared.sessionID, p.in.isAuxTask)
+	return p.sendBYOKUpstreamRequest(req, stream)
 }
 
 func outgoingFastServiceTier(bodyBytes []byte, inboundReq *http.Request, route *byok.BYOKRoute) string {

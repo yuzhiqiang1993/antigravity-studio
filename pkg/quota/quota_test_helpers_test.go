@@ -18,8 +18,9 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
+func fixtureUserAgent() string { return network.CloudCodeUserAgent("2.34.0", "hub") }
+
 func TestMain(m *testing.M) {
-	network.SetCloudCodeHostVersion("2.34.0")
 	pollerBgJitterFn = nil
 	os.Exit(m.Run())
 }
@@ -86,15 +87,6 @@ func TestQuotaProjectWriteFailureStopsFetch(t *testing.T) {
 
 func TestFetcherStrictUserAgentMissingProjectAndFreeNoDoubleCall(t *testing.T) {
 	t.Run("rejects empty user-agent without spoofing", func(t *testing.T) {
-		origProfiles := network.HostBuildProfileSnapshot()
-		t.Cleanup(func() {
-			network.ResetCloudCodeHostProfilesForTest()
-			for k, p := range origProfiles {
-				network.AdvanceHostBuildProfile(k, p.Subclient, p.Version, p.BuildCL)
-			}
-		})
-		network.ResetCloudCodeHostProfilesForTest()
-
 		var hit atomic.Int32
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			hit.Add(1)
@@ -116,7 +108,6 @@ func TestFetcherStrictUserAgentMissingProjectAndFreeNoDoubleCall(t *testing.T) {
 	})
 
 	t.Run("missing project aborts without synthetic fallback, preserves ineligibleTiers, and auto-onboards new consumer", func(t *testing.T) {
-		t.Cleanup(network.ResetOnboardPacingForTest(nil, nil))
 		var stage2Or3Calls atomic.Int32
 		var onboardCalls atomic.Int32
 		var seenSummaryProj, seenModelsProj, persistedProj string
@@ -152,7 +143,7 @@ func TestFetcherStrictUserAgentMissingProjectAndFreeNoDoubleCall(t *testing.T) {
 		defer srv.Close()
 		t.Setenv(network.EnvCloudCodeURL, srv.URL)
 
-		fetcher := NewFetcher(nil, nil, nil)
+		fetcher := NewFetcher(nil, nil, nil, fixtureUserAgent)
 		fetcher.SetProjectIDResolvedCallback(func(_ model.AccountInfo, pid string) error {
 			persistedProj = pid
 			return nil
@@ -221,7 +212,7 @@ func TestFetcherStrictUserAgentMissingProjectAndFreeNoDoubleCall(t *testing.T) {
 		t.Setenv(network.EnvCloudCodeURL, srv.URL)
 
 		var resolvedID, resolvedProj string
-		fetcher := NewFetcher(nil, nil, nil)
+		fetcher := NewFetcher(nil, nil, nil, fixtureUserAgent)
 		fetcher.SetProjectIDResolvedCallback(func(a model.AccountInfo, projectID string) error {
 			resolvedID, resolvedProj = a.ID, projectID
 			return nil
@@ -261,7 +252,7 @@ func TestFetcherStrictUserAgentMissingProjectAndFreeNoDoubleCall(t *testing.T) {
 			_ = oldTransport
 		}()
 		t.Setenv(network.EnvCloudCodeURL, "")
-		fetcher := NewFetcher(nil, nil, nil)
+		fetcher := NewFetcher(nil, nil, nil, fixtureUserAgent)
 		fetcher.clientRegistry.GlobalAPIClient().Transport = quotaRoundTripFunc(func(r *http.Request) (*http.Response, error) {
 			calls.Add(1)
 			return &http.Response{
@@ -288,7 +279,7 @@ func TestFetcherStrictUserAgentMissingProjectAndFreeNoDoubleCall(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}
 		}
 		var modelCalls atomic.Int32
-		fetcher := NewFetcher(nil, nil, nil)
+		fetcher := NewFetcher(nil, nil, nil, fixtureUserAgent)
 		fetcher.clientRegistry.GlobalAPIClient().Transport = quotaRoundTripFunc(func(r *http.Request) (*http.Response, error) {
 			if r.URL.Host != network.DefaultCloudCodeHost {
 				t.Fatalf("unexpected upstream host %q, want %q", r.URL.Host, network.DefaultCloudCodeHost)

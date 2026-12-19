@@ -74,7 +74,7 @@ func TestUnknownHubsDoNotBlockConfirmedProxyTargets(t *testing.T) {
 
 	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
 
-	fakeOwnershipEnvironment(t, "", false)
+	fakeOwnershipEnvironment(t, ownershipStore, "", false)
 	for _, target := range []model.HostType{model.HostTypeIDE, model.HostTypeExtension} {
 		for _, reverse := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/reverse=%v", target, reverse), func(t *testing.T) {
@@ -93,7 +93,7 @@ func TestUnknownHubsDoNotBlockConfirmedProxyTargets(t *testing.T) {
 					slices.Reverse(snapshots)
 				}
 				owners := map[int]model.HostType{40: model.HostTypeIDE, 50: model.HostTypeExtension, 60: model.HostTypeApp, 70: model.HostTypeCLI}
-				for _, process := range resolveProcessAncestry(snapshots) {
+				for _, process := range ResolveProcessAncestry(snapshots) {
 					owner, known := languageServerHost(process)
 					want, wantKnown := owners[process.PID]
 					if owner != want || known != wantKnown {
@@ -135,7 +135,7 @@ func TestUnknownHubWithoutConfirmedLanguageServer(t *testing.T) {
 	}
 	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
 
-	fakeOwnershipEnvironment(t, "", false)
+	fakeOwnershipEnvironment(t, ownershipStore, "", false)
 	snapshots := []ProcessSnapshot{{PID: 30, PPID: 99, CommandLine: `/tmp/agy --hub --csrf_token=fixture`, executablePath: `/tmp/agy`, startTime: 200}}
 	manager := NewHostManager(ownershipStore)
 	manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) { return snapshots, nil }
@@ -188,7 +188,7 @@ func TestRestoreRunningHostWithoutLanguageServer(t *testing.T) {
 				t.Setenv("ANTIGRAVITY_STUDIO_CONFIG_PATH", filepath.Join(home, "config.json"))
 				ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
 
-				fakeOwnershipEnvironment(t, "", false)
+				fakeOwnershipEnvironment(t, ownershipStore, "", false)
 				canonical := host
 				if canonical == model.HostTypeVSCode {
 					canonical = model.HostTypeExtension
@@ -293,8 +293,8 @@ func TestRestoreRunningHostWithoutLanguageServer(t *testing.T) {
 }
 
 func TestCachedLanguageServerPortsRequireCurrentPIDListener(t *testing.T) {
-	clearLanguageServerPortCache()
-	t.Cleanup(clearLanguageServerPortCache)
+	ClearLanguageServerPortCache()
+	t.Cleanup(ClearLanguageServerPortCache)
 	snapshot := ProcessSnapshot{PID: 42, CommandLine: `/opt/antigravity/resources/bin/language_server --csrf_token=fixture --https_server_port=11111`}
 	listeners := []int{11111}
 	var discoveryErr error

@@ -205,5 +205,5 @@ func (t *PortHostTracker) credentialPortClient(pid int, snapshots []ProcessSnaps
 	if owner == "" || observed&^ancestryHostBit(owner) != 0 || !t.validateProcessChain(proof) {
 		return ""
 	}
-	return hostTypeLabel(owner)
+	return HostTypeLabel(owner)
 }

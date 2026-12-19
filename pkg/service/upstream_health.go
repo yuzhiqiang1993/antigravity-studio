@@ -179,8 +179,8 @@ func observeOutboundTestResult(s *StudioService, cfg model.OutboundProxyConfig, 
 	if strings.TrimSpace(res.Error) == "" {
 		return
 	}
-	kind, ok := network.ClassifyUpstreamError(fmt.Errorf("%s", res.Error))
-	if !ok {
+	kind := res.FailureKind
+	if kind == "" {
 		kind = model.UpstreamHealthNetworkUnreachable
 	}
 	reportUpstreamFailure(s, "outbound_test", kind, res.Error, 0, 0, true)

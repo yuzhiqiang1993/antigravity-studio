@@ -8,6 +8,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/sse"
 )
 
@@ -82,15 +83,13 @@ func formatOfficialUpstreamTransportError(err error) string {
 		return "无法连接上游服务，请检查网络或代理。"
 	}
 	raw := err.Error()
-	lower := strings.ToLower(raw)
 	prefix := "无法连接上游服务，请检查网络或代理"
-	switch {
-	case strings.Contains(lower, "eof") || strings.Contains(lower, "connection reset") || strings.Contains(lower, "broken pipe"):
+	switch network.TransportFailureOf(err) {
+	case network.TransportInterrupted:
 		prefix = "上游连接中断（多为网络或代理闪断），请重试"
-	case strings.Contains(lower, "timeout") || strings.Contains(lower, "deadline exceeded"):
+	case network.TransportTimeout:
 		prefix = "连接上游超时，请检查网络或代理"
-	case strings.Contains(lower, "tls") || strings.Contains(lower, "certificate") || strings.Contains(lower, "handshake") ||
-		strings.Contains(lower, "no such host") || strings.Contains(lower, "lookup"):
+	case network.TransportTLS, network.TransportCertificate, network.TransportDNS:
 		prefix = "上游 TLS 握手或域名解析失败，请检查代理配置"
 	}
 	return prefix + ": " + raw
@@ -104,8 +103,7 @@ func formatOfficialStreamTransportError(err error) string {
 	if errors.Is(err, sse.ErrIncompleteSSE) {
 		return "上游响应流提前断开（多为网络或代理不稳定）: " + raw
 	}
-	lower := strings.ToLower(raw)
-	if strings.Contains(lower, "eof") || strings.Contains(lower, "connection reset") || strings.Contains(lower, "broken pipe") {
+	if network.TransportFailureOf(err) == network.TransportInterrupted {
 		return "上游响应流中途断开（多为网络或代理不稳定）: " + raw
 	}
 	return "读取上游响应流失败: " + raw

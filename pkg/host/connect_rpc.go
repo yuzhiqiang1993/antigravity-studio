@@ -165,9 +165,9 @@ func (c *ConnectRPCHandler) discoverLanguageServers(ctx context.Context, targetH
 		configured = c.configuredEditors()
 	}
 	var candidates []LSCandidate
-	for _, s := range resolveProcessAncestry(snapshots, configured) {
+	for _, s := range ResolveProcessAncestry(snapshots, configured) {
 		if targetHost != "" && uncertainLanguageServerTarget(s, targetHost) {
-			return nil, fmt.Errorf("无法确认语言服务进程 PID %d 的宿主归属，无法安全下发到 %s", s.PID, hostTypeLabel(targetHost))
+			return nil, fmt.Errorf("无法确认语言服务进程 PID %d 的宿主归属，无法安全下发到 %s", s.PID, HostTypeLabel(targetHost))
 		}
 		cmd := s.CommandLine
 		hostType, known := languageServerHost(s)
@@ -445,7 +445,7 @@ func (c *ConnectRPCHandler) verifiedCachedEndpoint(ctx context.Context, cand LSC
 	if err != nil {
 		return nil, err
 	}
-	if containsPort(ports, cached.Port) {
+	if ContainsPort(ports, cached.Port) {
 		return &cached, nil
 	}
 	c.mu.Lock()
@@ -462,7 +462,7 @@ func (c *ConnectRPCHandler) verifiedCachedEndpoint(ctx context.Context, cand LSC
 func (c *ConnectRPCHandler) resolveSessionEndpoint(ctx context.Context, cand LSCandidate, now time.Time) *ActiveLSEndpoint {
 	cached, err := c.verifiedCachedEndpoint(ctx, cand, now)
 	if err != nil {
-		logProbeError("host session RPC listener validation failed", err)
+		LogProbeError("host session RPC listener validation failed", err)
 		return nil
 	}
 	if cached != nil {
@@ -471,7 +471,7 @@ func (c *ConnectRPCHandler) resolveSessionEndpoint(ctx context.Context, cand LSC
 
 	resolved, err := c.ResolveActiveEndpoint(ctx, cand)
 	if err != nil {
-		logProbeError("host session RPC discovery failed", err)
+		LogProbeError("host session RPC discovery failed", err)
 		return nil
 	}
 	c.mu.Lock()

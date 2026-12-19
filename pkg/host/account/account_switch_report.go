@@ -75,7 +75,7 @@ func switchTargetWarning(key string, item model.AccountSwitchTargetResult) strin
 	}[key]
 	switch item.Status {
 	case model.SwitchTargetFailed:
-		if item.Message != nil && strings.Contains(*item.Message, ErrSwitchRollbackIncomplete.Error()) {
+		if item.RollbackIncomplete {
 			return label + "：更新失败且回滚不完整，请手动检查认证"
 		}
 		return label + "：更新失败，请查看该项详情"

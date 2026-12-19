@@ -398,7 +398,8 @@ func TestWakeAssignedStatusAndErrorModelSync(t *testing.T) {
 			ModelID:         candidates[0],
 			ExecutedModelID: candidates[0],
 			Success:         false,
-			ErrorMessage:    "HTTP 403: PERMISSION_DENIED",
+			responseStatus:  403, responseBody: "PERMISSION_DENIED",
+			ErrorMessage: "HTTP 403: PERMISSION_DENIED",
 		}, nil
 	}
 
@@ -505,6 +506,7 @@ func TestWakeFallbackOrderModelDenialAndRuntimeFallback(t *testing.T) {
 	runner.wake = func(_ context.Context, acc *model.AccountInfo, _ string, cands []string, _ string, _ *network.Registry, _ network.ProjectIDWriter) (*AccountWakeResult, error) {
 		return &AccountWakeResult{
 			AccountID: acc.ID, ModelID: cands[0], ExecutedModelID: cands[0],
+			responseStatus: 403, responseBody: "MODEL_ACCESS_DENIED",
 			ErrorMessage: `HTTP 403: {"error":{"message":"You do not have access to this model.","details":[{"reason":"MODEL_ACCESS_DENIED"}]}}`,
 		}, nil
 	}
@@ -522,10 +524,16 @@ func TestWakeFallbackOrderModelDenialAndRuntimeFallback(t *testing.T) {
 		t.Fatal("expected legacy ARGON wake target to be rejected")
 	}
 
-	// 4. fatalAccountWakeError 复用 model.IsAccountSuspendedMessage
+	// 4. 只有真实上游响应才是暂停账号的依据。
 	msg := "HTTP 403: billing_disabled on project"
-	if fatalMsg, ok := fatalAccountWakeError(model.AccountWakeItemState{GeminiMessage: &msg}); !ok || fatalMsg != msg {
-		t.Fatalf("fatalAccountWakeError failed on billing_disabled: ok=%v msg=%q", ok, fatalMsg)
+	var outcome wakeOutcome
+	outcome.observeResponse(0, "", msg)
+	if outcome.suspended != nil {
+		t.Fatal("a transport message marked the account suspended")
+	}
+	outcome.observeResponse(403, "billing_disabled on project", msg)
+	if outcome.suspended == nil || *outcome.suspended != msg {
+		t.Fatal("missing suspension evidence")
 	}
 }
 
@@ -556,6 +564,7 @@ func TestClaudeScreeningPerAccountSnapshotAndDescriptionGuard(t *testing.T) {
 	executed := map[string][]string{}
 	statuses := map[string]model.ProviderStatus{}
 	svc := NewClaudeScreeningService(ClaudeScreeningDeps{
+		UserAgentProvider: fixtureUserAgent,
 		GetQuotaSnapshot: func(id string) (model.AccountQuotaSnapshot, bool) {
 			s, ok := snaps[id]
 			return s, ok

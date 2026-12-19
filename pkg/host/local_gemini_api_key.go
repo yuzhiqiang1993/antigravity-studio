@@ -18,102 +18,60 @@ const (
 	localGeminiAPIKeyCredCacheTTL = 15 * time.Second
 )
 
-var (
-	localGeminiAPIKeyCacheMu     sync.Mutex
-	localGeminiAPIKeyCacheAt     time.Time
-	localGeminiAPIKeyCacheValid  bool
-	localGeminiAPIKeyCacheExists bool
-	localGeminiAPIKeyHookExists  func(context.Context) (bool, error)
-	localGeminiAPIKeyHookDelete  func(context.Context) error
-)
-
-// SetLocalGeminiAPIKeyCredentialHooksForTest 允许单元测试替换系统凭据检测与清理逻辑，避免访问真实凭据库。
-func SetLocalGeminiAPIKeyCredentialHooksForTest(
-	exists func(context.Context) (bool, error),
-	del func(context.Context) error,
-) func() {
-	localGeminiAPIKeyCacheMu.Lock()
-	prevExists := localGeminiAPIKeyHookExists
-	prevDelete := localGeminiAPIKeyHookDelete
-	localGeminiAPIKeyHookExists = exists
-	localGeminiAPIKeyHookDelete = del
-	localGeminiAPIKeyCacheValid = false
-	localGeminiAPIKeyCacheExists = false
-	localGeminiAPIKeyCacheAt = time.Time{}
-	localGeminiAPIKeyCacheMu.Unlock()
-
-	return func() {
-		localGeminiAPIKeyCacheMu.Lock()
-		localGeminiAPIKeyHookExists = prevExists
-		localGeminiAPIKeyHookDelete = prevDelete
-		localGeminiAPIKeyCacheValid = false
-		localGeminiAPIKeyCacheExists = false
-		localGeminiAPIKeyCacheAt = time.Time{}
-		localGeminiAPIKeyCacheMu.Unlock()
-	}
+type localGeminiCredentials struct {
+	mu         sync.Mutex
+	checkedAt  time.Time
+	present    bool
+	generation uint64
+	check      func(context.Context) (bool, error)
+	remove     func(context.Context) error
 }
 
-func invalidateLocalGeminiAPIKeyCache() {
-	localGeminiAPIKeyCacheMu.Lock()
-	localGeminiAPIKeyCacheValid = false
-	localGeminiAPIKeyCacheExists = false
-	localGeminiAPIKeyCacheAt = time.Time{}
-	localGeminiAPIKeyCacheMu.Unlock()
+// SetLocalGeminiCredentials 在启动探测前注入当前宿主使用的凭据实现。
+func (m *HostManager) SetLocalGeminiCredentials(check func(context.Context) (bool, error), remove func(context.Context) error) {
+	m.gemini.check, m.gemini.remove = check, remove
+	m.gemini.invalidate()
 }
 
-func hasLocalGeminiAPIKeyCredential(ctx context.Context) bool {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	now := time.Now()
-	localGeminiAPIKeyCacheMu.Lock()
-	if localGeminiAPIKeyCacheValid && now.Sub(localGeminiAPIKeyCacheAt) < localGeminiAPIKeyCredCacheTTL {
-		exists := localGeminiAPIKeyCacheExists
-		localGeminiAPIKeyCacheMu.Unlock()
-		return exists
-	}
-	hook := localGeminiAPIKeyHookExists
-	localGeminiAPIKeyCacheMu.Unlock()
+func (c *localGeminiCredentials) invalidate() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.generation++
+	c.checkedAt = time.Time{}
+}
 
-	var (
-		exists bool
-		err    error
-	)
-	if hook != nil {
-		exists, err = hook(ctx)
-	} else {
-		exists, err = existsPlatformLocalGeminiAPIKeyCredential(ctx)
+func (c *localGeminiCredentials) exists(ctx context.Context) bool {
+	c.mu.Lock()
+	if time.Since(c.checkedAt) < localGeminiAPIKeyCredCacheTTL {
+		present := c.present
+		c.mu.Unlock()
+		return present
 	}
+	gen := c.generation
+	c.mu.Unlock()
+	check := c.check
+	if check == nil {
+		check = existsPlatformLocalGeminiAPIKeyCredential
+	}
+	present, err := check(ctx)
 	if err != nil {
 		return false
 	}
-
-	localGeminiAPIKeyCacheMu.Lock()
-	localGeminiAPIKeyCacheAt = time.Now()
-	localGeminiAPIKeyCacheValid = true
-	localGeminiAPIKeyCacheExists = exists
-	localGeminiAPIKeyCacheMu.Unlock()
-	return exists
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if gen == c.generation {
+		c.checkedAt, c.present = time.Now(), present
+	}
+	return present
 }
 
-func deleteLocalGeminiAPIKeyCredential(ctx context.Context) error {
-	if ctx == nil {
-		ctx = context.Background()
+func (c *localGeminiCredentials) delete(ctx context.Context) error {
+	c.invalidate()
+	defer c.invalidate()
+	if c.remove != nil {
+		return c.remove(ctx)
 	}
-	invalidateLocalGeminiAPIKeyCache()
-
-	localGeminiAPIKeyCacheMu.Lock()
-	hook := localGeminiAPIKeyHookDelete
-	localGeminiAPIKeyCacheMu.Unlock()
-
-	var err error
-	if hook != nil {
-		err = hook(ctx)
-	} else {
-		err = deletePlatformLocalGeminiAPIKeyCredential(ctx)
-	}
-	invalidateLocalGeminiAPIKeyCache()
-	return err
+	return deletePlatformLocalGeminiAPIKeyCredential(ctx)
 }
 
 func mergeLocalGeminiAPIKeySource(runtimeActive, credentialActive bool) (bool, string) {
@@ -137,7 +95,7 @@ func (m *HostManager) DetectLocalGeminiAPIKeyContext(ctx context.Context, hostTy
 	if model.NormalizeCoreHostType(string(hostType)) != model.HostTypeApp {
 		return false, ""
 	}
-	credActive := hasLocalGeminiAPIKeyCredential(ctx)
+	credActive := m.gemini.exists(ctx)
 	runtimeActive := false
 	if m != nil {
 		if scan, err := m.scanHostsContext(ctx); err == nil && scan != nil {
@@ -173,5 +131,5 @@ func (m *HostManager) ClearLocalGeminiAPIKeyContext(ctx context.Context, hostTyp
 	if runtimeErr != nil {
 		runtimeErr = fmt.Errorf("无法确认运行中的本地 Gemini API Key 已清除，请在宿主的 Manage API Key 中检查: %w", runtimeErr)
 	}
-	return errors.Join(runtimeErr, deleteLocalGeminiAPIKeyCredential(ctx), ctx.Err())
+	return errors.Join(runtimeErr, m.gemini.delete(ctx), ctx.Err())
 }

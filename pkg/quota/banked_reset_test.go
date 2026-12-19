@@ -147,7 +147,7 @@ func TestClaimBankedQuotaResetReusesRequestIdAcross401Retry(t *testing.T) {
 		}
 		refreshed = true
 		return "fresh-token", nil
-	}, nil)
+	}, nil, fixtureUserAgent)
 
 	account := model.AccountInfo{
 		ID:                 "acc-1",
@@ -236,7 +236,7 @@ func TestRefresherClaimBankedQuotaResetUpdatesSnapshotAndRejectsConcurrentClaim(
 		t.Fatalf("save initial snapshot: %v", err)
 	}
 
-	fetcher := NewFetcher(nil, nil, nil)
+	fetcher := NewFetcher(nil, nil, nil, fixtureUserAgent)
 	refresher := NewRefresher(fetcher, accountStore, nil)
 
 	type claimRes struct {

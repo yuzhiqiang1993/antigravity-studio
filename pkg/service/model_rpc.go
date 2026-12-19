@@ -64,22 +64,14 @@ func persistCustomRuntimeModelIDs(s *StudioService, officialIDs map[string]bool)
 	return nil
 }
 
-// providerHTTPClient 返回复用全局出站代理策略的 HTTP 客户端；未注入 Registry 时回退 nil（使用默认客户端）。
-func providerHTTPClient(clientRegistry *network.Registry) *http.Client {
-	if clientRegistry == nil {
-		return nil
-	}
-	return &http.Client{Transport: clientRegistry.GlobalTransport()}
-}
-
 // TestProviderModelInline 用「尚未保存」的供应商配置测试单个模型。
 //
 // 供「添加供应商」向导使用：此时 Provider 还没落库，无法按 ID 查找，
-// 因此直接接受内联配置并复用 network.TestProviderModelWithClient 的真实探测。
+// 因此直接接受内联配置并复用 s.clientRegistry.TestProviderModel 的真实探测。
 func (s *StudioService) TestProviderModelInline(provider model.Provider, modelID string) *model.ModelTestResult {
 	ctx, cancel := context.WithTimeout(s.operationContext(), 25*time.Second)
 	defer cancel()
-	return network.TestProviderModelWithClient(ctx, provider, modelID, providerHTTPClient(s.clientRegistry))
+	return s.clientRegistry.TestProviderModel(ctx, provider, modelID, network.ProviderModelProbeOptions{})
 }
 
 // FetchProviderModels 探测供应商真实模型列表（只读探测，不写入配置）。
@@ -90,7 +82,7 @@ func (s *StudioService) FetchProviderModels(provider model.Provider) model.Provi
 	ctx, cancel := context.WithTimeout(s.operationContext(), 20*time.Second)
 	defer cancel()
 	finish := s.catalogState.beginProviderModelListing(provider)
-	result := catalog.FetchProviderModelsWithClient(ctx, provider, providerHTTPClient(s.clientRegistry))
+	result := catalog.FetchProviderModels(ctx, provider, s.clientRegistry)
 	finish(result)
 	return result
 }
@@ -352,12 +344,11 @@ func (s *StudioService) TestModelConnection(req model.TestModelRequest) (*model.
 					}
 					ctx, cancel := context.WithTimeout(s.operationContext(), timeout)
 					defer cancel()
-					client := providerHTTPClient(s.clientRegistry)
 					var res *model.ModelTestResult
 					if req.CheckTools {
-						res = proxy.TestProviderToolsWithStream(ctx, p, b.ProviderModelID, client, req.ToolProbeStream)
+						res = proxy.TestProviderToolsWithStream(ctx, p, b.ProviderModelID, s.clientRegistry, req.ToolProbeStream)
 					} else {
-						res = network.TestProviderModelWithOptions(ctx, p, b.ProviderModelID, client, probeOpts)
+						res = s.clientRegistry.TestProviderModel(ctx, p, b.ProviderModelID, probeOpts)
 					}
 					res.BindingID = b.BindingID
 					return res, nil
@@ -379,7 +370,7 @@ func (s *StudioService) TestModelConnection(req model.TestModelRequest) (*model.
 	// 2. 若指定了 Provider 自身 ID（未选定具体模型），直接测试服务商端点健康
 	for _, p := range cfg.Providers {
 		if p.ID == modelID {
-			res := network.TestProviderModelWithClient(ctx, p, "", providerHTTPClient(s.clientRegistry))
+			res := s.clientRegistry.TestProviderModel(ctx, p, "", network.ProviderModelProbeOptions{})
 			res.BindingID = modelID
 			return res, nil
 		}
@@ -426,7 +417,7 @@ func (s *StudioService) TestModelConnection(req model.TestModelRequest) (*model.
 	if s.accountStore != nil {
 		writeProject = s.accountStore.UpdateCloudCodeProjectID
 	}
-	res := network.TestOfficialModelWithProjectWriter(ctx, &probeAcc, modelID, client, writeProject, s.officialUserAgentProvider)
+	res := s.clientRegistry.TestOfficialModelWithProjectWriter(ctx, &probeAcc, modelID, client, writeProject, s.officialUserAgentProvider)
 	return res, nil
 }
 

@@ -60,7 +60,7 @@ func TestHostShimLegacyMacFailureKeepsReceipts(t *testing.T) {
 	pathFixture(t, bin, wrapper, 0700)
 	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
 
-	fakeOwnershipEnvironment(t, "", false)
+	fakeOwnershipEnvironment(t, ownershipStore, "", false)
 	if err := ownershipStore.EnableLaunchIntegration(model.HostTypeApp, 8321); err != nil {
 		t.Fatal(err)
 	}

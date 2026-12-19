@@ -162,7 +162,7 @@ func TestExecuteQuotaFetchRetriesIncompleteLoadCodeAssistAndRecoversPro(t *testi
 	defer server.Close()
 	t.Setenv(network.EnvCloudCodeURL, server.URL)
 
-	fetcher := NewFetcher(nil, nil, nil)
+	fetcher := NewFetcher(nil, nil, nil, fixtureUserAgent)
 	snapshot, err := fetcher.FetchAccountQuota(model.AccountInfo{
 		ID:     "acc-pro",
 		Tokens: model.OAuthTokens{AccessToken: "token"},
@@ -197,7 +197,7 @@ func TestExecuteQuotaFetchFailsWhenLoadCodeAssistFailsInsteadOfFabricatingFree(t
 	defer server.Close()
 	t.Setenv(network.EnvCloudCodeURL, server.URL)
 
-	fetcher := NewFetcher(nil, nil, nil)
+	fetcher := NewFetcher(nil, nil, nil, fixtureUserAgent)
 	snapshot, err := fetcher.FetchAccountQuota(model.AccountInfo{
 		ID:     "acc-pro",
 		Tokens: model.OAuthTokens{AccessToken: "token"},
@@ -280,7 +280,7 @@ func TestExecuteQuotaFetchIdentifiesToSViolationAndSkipsInferenceProbe(t *testin
 	defer server.Close()
 	t.Setenv(network.EnvCloudCodeURL, server.URL)
 
-	fetcher := NewFetcher(nil, nil, nil)
+	fetcher := NewFetcher(nil, nil, nil, fixtureUserAgent)
 	okSnap, err := fetcher.FetchAccountQuota(model.AccountInfo{
 		ID:     "acc-ok",
 		Tokens: model.OAuthTokens{AccessToken: "token"},
@@ -384,7 +384,7 @@ func TestFetchAccountQuotaLearnsIdentitySnapshot(t *testing.T) {
 	defer server.Close()
 	t.Setenv(network.EnvCloudCodeURL, server.URL)
 
-	snapshot, err := NewFetcher(reg, nil, nil).FetchAccountQuota(model.AccountInfo{
+	snapshot, err := NewFetcher(reg, nil, nil, fixtureUserAgent).FetchAccountQuota(model.AccountInfo{
 		ID:     "acc-learn",
 		Tokens: model.OAuthTokens{AccessToken: "token"},
 	})
@@ -456,7 +456,7 @@ func TestExecuteQuotaFetchPreservesModelsOnStage3Failure(t *testing.T) {
 					t.Fatalf("SaveQuotaSnapshot: %v", err)
 				}
 
-				refresher := NewRefresher(NewFetcher(nil, nil, nil), accountStore, nil)
+				refresher := NewRefresher(NewFetcher(nil, nil, nil, fixtureUserAgent), accountStore, nil)
 				if _, err := refresher.RefreshAccount(context.Background(), acc); err == nil {
 					t.Fatal("expected Stage 3 failure to return error rather than committing nil models")
 				}
@@ -569,7 +569,7 @@ func TestManualRefreshBackfillsCohortWithoutClearingConfirmedSuspension(t *testi
 		t.Fatalf("SaveQuotaSnapshot: %v", err)
 	}
 
-	refresher := NewRefresher(NewFetcher(nil, nil, nil), accountStore, nil)
+	refresher := NewRefresher(NewFetcher(nil, nil, nil, fixtureUserAgent), accountStore, nil)
 	snap, err := refresher.RefreshAccount(context.Background(), acc)
 	if err != nil {
 		t.Fatalf("RefreshAccount: %v", err)
@@ -649,7 +649,7 @@ func TestManualRefreshWithInferenceProbeDetectsAndRecoversToSSuspension(t *testi
 		t.Fatalf("SaveAccounts: %v", err)
 	}
 
-	refresher := NewRefresher(NewFetcher(nil, nil, nil), accountStore, nil)
+	refresher := NewRefresher(NewFetcher(nil, nil, nil, fixtureUserAgent), accountStore, nil)
 	snap, err := refresher.RefreshAccount(WithInferenceProbe(context.Background()), acc)
 	if err != nil {
 		t.Fatalf("RefreshAccount with inference probe (banned): %v", err)
@@ -736,7 +736,7 @@ func TestRefreshAccountSyncsUltraTierToAccountProfileAndPreservesAcrossHostSync(
 		t.Fatalf("SaveAccount: %v", err)
 	}
 
-	refresher := NewRefresher(NewFetcher(nil, nil, nil), accountStore, nil)
+	refresher := NewRefresher(NewFetcher(nil, nil, nil, fixtureUserAgent), accountStore, nil)
 	snap, err := refresher.RefreshAccount(context.Background(), acc)
 	if err != nil {
 		t.Fatalf("RefreshAccount(Ultra): %v", err)
@@ -854,7 +854,7 @@ func TestInsufficientScope403IsNotTreatedAsForbiddenChallenge(t *testing.T) {
 			defer server.Close()
 			t.Setenv(network.EnvCloudCodeURL, server.URL)
 			ctx := WithInferenceProbe(t.Context())
-			snap, err := NewRefresher(NewFetcher(nil, nil, nil), accountStore, nil).RefreshAccount(ctx, acc)
+			snap, err := NewRefresher(NewFetcher(nil, nil, nil, fixtureUserAgent), accountStore, nil).RefreshAccount(ctx, acc)
 			if !denied.Load() {
 				t.Fatalf("did not reach %s", stage)
 			}
@@ -911,7 +911,7 @@ func TestFetchQuotaPreservesValidationURLFromIneligibleTiersAndOnboard403(t *tes
 		defer srv.Close()
 		t.Setenv(network.EnvCloudCodeURL, srv.URL)
 
-		snap, err := NewFetcher(nil, nil, nil).FetchAccountQuota(model.AccountInfo{
+		snap, err := NewFetcher(nil, nil, nil, fixtureUserAgent).FetchAccountQuota(model.AccountInfo{
 			ID:      "acc-validation-url",
 			Profile: model.AccountProfile{Email: "verify@example.invalid", Tier: model.TierFree},
 			Tokens:  model.OAuthTokens{AccessToken: "tok-verify"},
@@ -940,7 +940,7 @@ func TestFetchQuotaPreservesValidationURLFromIneligibleTiersAndOnboard403(t *tes
 		defer srv.Close()
 		t.Setenv(network.EnvCloudCodeURL, srv.URL)
 
-		snap, err := NewFetcher(nil, nil, nil).FetchAccountQuota(model.AccountInfo{
+		snap, err := NewFetcher(nil, nil, nil, fixtureUserAgent).FetchAccountQuota(model.AccountInfo{
 			ID:      "acc-validation-nourl",
 			Profile: model.AccountProfile{Email: "nourl@example.invalid", Tier: model.TierFree},
 			Tokens:  model.OAuthTokens{AccessToken: "tok-nourl"},
@@ -957,7 +957,6 @@ func TestFetchQuotaPreservesValidationURLFromIneligibleTiersAndOnboard403(t *tes
 	})
 
 	t.Run("onboardUser 403 over 200 bytes keeps full validation_url", func(t *testing.T) {
-		t.Cleanup(network.ResetOnboardPacingForTest(nil, nil))
 		const validationURL = "https://accounts.google.com/v3/signin/challenge/verify?flow=antigravity&token=long-opaque-payload-1234567890"
 		longPadding := strings.Repeat("A", 220)
 		onboard403 := `{"error":{"code":403,"status":"PERMISSION_DENIED","message":"Verify your account to continue. ` + longPadding + `","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"VALIDATION_REQUIRED","metadata":{"validation_url":"` + validationURL + `"}}]}}`
@@ -976,7 +975,7 @@ func TestFetchQuotaPreservesValidationURLFromIneligibleTiersAndOnboard403(t *tes
 		defer srv.Close()
 		t.Setenv(network.EnvCloudCodeURL, srv.URL)
 
-		snap, err := NewFetcher(nil, nil, nil).FetchAccountQuota(model.AccountInfo{
+		snap, err := NewFetcher(nil, nil, nil, fixtureUserAgent).FetchAccountQuota(model.AccountInfo{
 			ID:      "acc-onboard-403",
 			Profile: model.AccountProfile{Email: "onboard403@example.invalid", Tier: model.TierFree},
 			Tokens:  model.OAuthTokens{AccessToken: "tok-onboard"},
@@ -1027,7 +1026,7 @@ func TestForbidden403ExtractsReasonAndClearsNonSuspensionOnRecovery(t *testing.T
 			t.Fatalf("SaveQuotaSnapshot: %v", err)
 		}
 
-		refresher := NewRefresher(NewFetcher(nil, nil, nil), accountStore, nil)
+		refresher := NewRefresher(NewFetcher(nil, nil, nil, fixtureUserAgent), accountStore, nil)
 		snap, err := refresher.RefreshAccount(context.Background(), acc)
 		if err != nil || snap == nil || !snap.IsForbidden {
 			t.Fatalf("expected forbidden snapshot, got snap=%+v err=%v", snap, err)
@@ -1081,7 +1080,7 @@ func TestForbidden403ExtractsReasonAndClearsNonSuspensionOnRecovery(t *testing.T
 			}
 		}
 
-		refresher := NewRefresher(NewFetcher(nil, nil, nil), accountStore, nil)
+		refresher := NewRefresher(NewFetcher(nil, nil, nil, fixtureUserAgent), accountStore, nil)
 		for _, acc := range []model.AccountInfo{locAcc, valAcc} {
 			got, err := refresher.RefreshAccount(context.Background(), acc)
 			if err != nil || got == nil || got.IsForbidden || len(got.Models) == 0 {

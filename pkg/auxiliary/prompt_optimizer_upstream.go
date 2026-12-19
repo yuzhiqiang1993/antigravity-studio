@@ -36,21 +36,23 @@ func resolveCloudCodeBaseURL(endpoint string) string {
 
 func resolveOptimizeProjectID(
 	ctx context.Context,
+	projects *network.CloudCodeProjects,
 	account *model.AccountInfo,
 	baseURL string,
 	client *http.Client,
+	uaProvider func() string,
 	writeProject network.ProjectIDWriter,
 ) (string, error) {
 	if account == nil || strings.TrimSpace(account.Tokens.AccessToken) == "" {
 		return "", fmt.Errorf("解析真实 cloudaicompanionProject 失败: 缺少可用账号或凭据")
 	}
-	return network.ResolveCloudCodeProjectID(
+	return projects.ResolveCloudCodeProjectID(
 		ctx,
 		client,
 		baseURL,
 		*account,
 		account.Tokens.AccessToken,
-		nil,
+		uaProvider,
 		writeProject,
 	)
 }

@@ -1,7 +1,6 @@
 package proxy
 
 import (
-	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -391,7 +390,7 @@ func (p *officialPipeline) registerInFlightAndPending() {
 		s.inFlightRegistry.UpdatePhase(p.reqID, model.PhaseThinking, 0, 0)
 		s.seedInFlightLiveAction(p.reqID, p.sess)
 	} else {
-		p.reqID = fmt.Sprintf("req_%d_%d", time.Now().UnixNano(), reqCounter.Add(1))
+		p.reqID = s.nextRequestID()
 	}
 
 	if p.isAiChat {

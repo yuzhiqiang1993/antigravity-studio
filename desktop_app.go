@@ -128,6 +128,7 @@ func newDesktopApp(paths *store.AppDataPaths) (*desktopApp, error) {
 		accountPool,
 		proxyServer,
 		service.StudioServiceDependencies{
+			AutomaticTasks:           true,
 			Identities:               identities,
 			ClientRegistry:           clientRegistry,
 			OAuthManager:             oauthManager,
@@ -204,6 +205,7 @@ func (a *desktopApp) startBackgroundServices() {
 func (a *desktopApp) bindDesktopHooks() {
 	mygo.Bind(a.studioService)
 	service.SetDesktopHostBridge(a.studioService, service.DesktopHostBridge{
+		DesktopNotifier:   service.NewDesktopNotifier(),
 		ShowWindow:        a.showMainWindow,
 		HideWindow:        a.hideMainWindow,
 		IsWindowVisible:   a.isWindowVisible.Load,

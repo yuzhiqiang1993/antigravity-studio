@@ -58,7 +58,7 @@ func (p *Probe) Fetch(ctx context.Context, opts FetchOptions) (*FetchResult, err
 		return nil, err
 	}
 	if strings.TrimSpace(opts.AccessToken) == "" && strings.TrimSpace(opts.RefreshToken) == "" {
-		return nil, fmt.Errorf("当前账号暂无可用认证凭据")
+		return nil, network.AccountAuthError("当前账号暂无可用认证凭据")
 	}
 
 	token := opts.AccessToken
@@ -84,7 +84,7 @@ func (p *Probe) Fetch(ctx context.Context, opts FetchOptions) (*FetchResult, err
 	}
 
 	if strings.TrimSpace(token) == "" {
-		return nil, fmt.Errorf("无法获取有效的 Access Token，请检查账号状态")
+		return nil, network.AccountAuthError("无法获取有效的 Access Token，请检查账号状态")
 	}
 
 	for {
@@ -92,7 +92,7 @@ func (p *Probe) Fetch(ctx context.Context, opts FetchOptions) (*FetchResult, err
 		if client == nil {
 			client = p.httpClient
 		}
-		worker := NewProbeWithHTTPDoer(client, p.userAgentProvider)
+		worker := NewProbeWithHTTPDoer(p.projects, client, p.userAgentProvider)
 		result, err := worker.executeFetch(ctx, token, opts.ProjectID, opts.OnProjectIDResolved, opts.ExcludedModelIDs)
 		if err == nil {
 			if err := p.commitWorkerCatalog(worker, opts.Source); err != nil {
@@ -158,7 +158,7 @@ func (p *Probe) resolveProjectID(ctx context.Context, host, token, initialProjec
 			if nodeErr := network.DescribeUpstreamHTTPFailure("loadCodeAssist", status, body); nodeErr != nil {
 				lastErr = nodeErr
 			} else {
-				lastErr = fmt.Errorf("官方接口 loadCodeAssist 返回 HTTP %d", status)
+				lastErr = &network.HTTPStatusError{StatusCode: status, Cause: fmt.Errorf("官方接口 loadCodeAssist 返回 HTTP %d", status)}
 			}
 			break
 		}
@@ -196,7 +196,7 @@ func (p *Probe) resolveProjectID(ctx context.Context, host, token, initialProjec
 		if nodeErr := network.DescribeUpstreamHTTPFailure("loadCodeAssist", status, body); nodeErr != nil {
 			lastErr = nodeErr
 		} else {
-			lastErr = fmt.Errorf("官方接口 loadCodeAssist 返回 HTTP %d", status)
+			lastErr = &network.HTTPStatusError{StatusCode: status, Cause: fmt.Errorf("官方接口 loadCodeAssist 返回 HTTP %d", status)}
 		}
 	}
 	if lastErr != nil {
@@ -210,7 +210,7 @@ func (p *Probe) onboardMissingProject(ctx context.Context, host, token, loadBody
 	if uaErr != nil {
 		return "", uaErr
 	}
-	pid, err := network.TryAutoOnboardFromLoadCodeAssist(ctx, p.httpClient, host, token, ua, []byte(loadBody))
+	pid, err := p.projects.TryAutoOnboardFromLoadCodeAssist(ctx, p.httpClient, host, token, ua, []byte(loadBody))
 	if err == nil {
 		return pid, nil
 	}
@@ -252,7 +252,7 @@ func (p *Probe) fetchCatalogModels(ctx context.Context, host, token, projectID s
 			if nodeErr := network.DescribeUpstreamHTTPFailure("fetchAvailableModels", status, body); nodeErr != nil {
 				lastErr = nodeErr
 			} else {
-				lastErr = fmt.Errorf("官方接口返回 HTTP %d", status)
+				lastErr = &network.HTTPStatusError{StatusCode: status, Cause: fmt.Errorf("官方接口返回 HTTP %d", status)}
 			}
 			if status >= http.StatusBadRequest && status < http.StatusInternalServerError {
 				break

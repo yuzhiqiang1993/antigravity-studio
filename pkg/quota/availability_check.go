@@ -262,7 +262,7 @@ func (r *Refresher) commitDirectAvailabilityOutcome(
 		r.emitQuotaUpdated(account.ID, account.Profile.Email, &snap)
 	case model.AvailabilityProbeAvailable:
 		if account.Status == model.AccountStatusExpired &&
-			(account.LastErrorMessage == nil || IsCredentialFailure(fmt.Errorf("%s", *account.LastErrorMessage))) {
+			(account.LastErrorMessage == nil || IsStoredCredentialFailure(*account.LastErrorMessage)) {
 			if r.accountStore.MarkAccountStatus(account.ID, model.AccountStatusActive, nil) == nil {
 				r.emitAccountStatusChanged()
 			}

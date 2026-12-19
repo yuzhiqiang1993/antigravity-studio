@@ -230,7 +230,7 @@ func hostInstallationCandidates(goos, home string, hostType model.HostType, gete
 	return paths
 }
 
-func resolveHostInstallation(ctx context.Context, hostType model.HostType, custom string) (hostInstallation, error) {
+func ResolveHostInstallation(ctx context.Context, hostType model.HostType, custom string) (hostInstallation, error) {
 	if err := ctx.Err(); err != nil {
 		return hostInstallation{}, err
 	}

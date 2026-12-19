@@ -9,10 +9,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
-	"runtime"
 	"strings"
-	"sync"
-	"weak"
 
 	"github.com/google/uuid"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -122,24 +119,23 @@ func buildBYOKOutboundHeaders(r *http.Request, route *byok.BYOKRoute, applyDefau
 	return header
 }
 
-func sendBYOKUpstreamRequest(
-	client *http.Client, r, req *http.Request, route *byok.BYOKRoute, stream bool, googleToken string, sessionID string, isAuxTask bool,
-) (*http.Response, *byokSendError) {
+func (p *byokPipeline) sendBYOKUpstreamRequest(req *http.Request, stream bool) (*http.Response, *byokSendError) {
+	r, route := p.in.r, p.route
 	for k, vv := range buildBYOKOutboundHeaders(r, route, true, stream) {
 		for _, v := range vv {
 			req.Header.Add(k, v)
 		}
 	}
-	network.ApplyGoogleBearer(req.Header, route.Provider, googleToken)
+	network.ApplyGoogleBearer(req.Header, route.Provider, p.googleToken)
 	stripInternalRequestHeaders(req.Header)
 	stripProxyForwardHeaders(req.Header)
 	stripBYOKGatewayInternalHeaders(req.Header)
-	applyVendorCacheAffinityHeadersForRequest(r, req, route.Provider, sessionID, isAuxTask)
+	p.applyVendorCacheAffinityHeadersForRequest(r, req, route.Provider, p.in.prepared.sessionID, p.in.isAuxTask)
 	// 网关需要解析响应，不能沿用客户端（或自定义头）的压缩协商。
 	// 优先请求明文，仍兼容不遵循 identity、主动返回 gzip 的上游。
 	req.Header.Set("Accept-Encoding", "identity")
 
-	resp, doErr := client.Do(req)
+	resp, doErr := p.client.Do(req)
 	if doErr != nil {
 		return nil, &byokSendError{kind: upstreamErrTransport, err: doErr}
 	}
@@ -289,35 +285,20 @@ func vendorScopeURL(rawURL string) string {
 	return strings.ToLower(parsed.Scheme) + "://" + strings.ToLower(parsed.Host)
 }
 
-var anonOpenCodeSessionTokens sync.Map // map[weak.Pointer[http.Request]]string
-
-func anonOpenCodeSessionToken(r *http.Request, provider model.Provider, targetURL string) string {
-	if r == nil {
-		return "agy-studio-" + uuid.NewString()
-	}
-	if reqID := strings.TrimSpace(r.Header.Get("X-Request-Id")); reqID != "" {
-		return "agy-studio-" + codec.DigestShortHex(provider.ID, vendorScopeURL(targetURL), "req", reqID)
-	}
-	key := weak.Make(r)
-	if existing, ok := anonOpenCodeSessionTokens.Load(key); ok {
-		if token, ok := existing.(string); ok && token != "" {
-			return token
+// 同一请求的重试共用匿名会话，结束时随管线释放。
+func (p *byokPipeline) anonOpenCodeSessionToken(r *http.Request, provider model.Provider, targetURL string) string {
+	if r != nil {
+		if reqID := strings.TrimSpace(r.Header.Get("X-Request-Id")); reqID != "" {
+			return "agy-studio-" + codec.DigestShortHex(provider.ID, vendorScopeURL(targetURL), "req", reqID)
 		}
 	}
-	generated := "agy-studio-" + uuid.NewString()
-	actual, loaded := anonOpenCodeSessionTokens.LoadOrStore(key, generated)
-	if !loaded {
-		runtime.AddCleanup(r, func(k weak.Pointer[http.Request]) {
-			anonOpenCodeSessionTokens.Delete(k)
-		}, key)
+	if p.anonymousSession == "" {
+		p.anonymousSession = "agy-studio-" + uuid.NewString()
 	}
-	if token, ok := actual.(string); ok && token != "" {
-		return token
-	}
-	return generated
+	return p.anonymousSession
 }
 
-func applyVendorCacheAffinityHeadersForRequest(r, req *http.Request, provider model.Provider, sessionID string, isAuxTask bool) {
+func (p *byokPipeline) applyVendorCacheAffinityHeadersForRequest(r, req *http.Request, provider model.Provider, sessionID string, isAuxTask bool) {
 	if req == nil {
 		return
 	}
@@ -325,10 +306,10 @@ func applyVendorCacheAffinityHeadersForRequest(r, req *http.Request, provider mo
 	if req.URL != nil && strings.TrimSpace(req.URL.String()) != "" {
 		targetURL = req.URL.String()
 	}
-	applyVendorCacheAffinityHeadersForTarget(req.Header, provider, targetURL, sessionID, r, isAuxTask)
+	p.applyVendorCacheAffinityHeadersForTarget(req.Header, provider, targetURL, sessionID, r, isAuxTask)
 }
 
-func applyVendorCacheAffinityHeadersForTarget(
+func (p *byokPipeline) applyVendorCacheAffinityHeadersForTarget(
 	header http.Header, provider model.Provider, targetURL string, sessionID string, inboundReq *http.Request, isAuxTask bool,
 ) {
 	if isAuxTask || header == nil {
@@ -366,7 +347,7 @@ func applyVendorCacheAffinityHeadersForTarget(
 	case "opencode":
 		if !hasCustomOrInbound("x-opencode-session") {
 			if sessionToken == "" {
-				sessionToken = anonOpenCodeSessionToken(inboundReq, provider, targetURL)
+				sessionToken = p.anonOpenCodeSessionToken(inboundReq, provider, targetURL)
 			}
 			header.Set("x-opencode-session", sessionToken)
 		}

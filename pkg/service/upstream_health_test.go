@@ -23,13 +23,8 @@ import (
 
 func newUpstreamHealthTestService(t *testing.T, cloudCodeURL string) (*StudioService, *model.AccountInfo) {
 	t.Helper()
-	t.Cleanup(host.SetLocalGeminiAPIKeyCredentialHooksForTest(
-		func(context.Context) (bool, error) { return false, nil },
-		func(context.Context) error { return nil },
-	))
 	t.Setenv("ANTIGRAVITY_STUDIO_DISABLE_AUTO_TASKS", "1")
 	t.Setenv(network.EnvCloudCodeURL, cloudCodeURL)
-	isolateCloudCodeHosts(t)
 
 	paths := store.NewAppDataPaths(t.TempDir())
 	cfgStore, err := store.NewConfigStore(paths)
@@ -68,6 +63,10 @@ func newUpstreamHealthTestService(t *testing.T, cloudCodeURL string) (*StudioSer
 		Paths: paths,
 	})
 	t.Cleanup(func() { CloseStudioService(svc) })
+	svc.hostManager.SetLocalGeminiCredentials(
+		func(context.Context) (bool, error) { return false, nil },
+		func(context.Context) error { return nil },
+	)
 	updateObservedHosts(svc, []model.HostDetailedStatus{
 		{
 			Type:             model.HostTypeApp,
@@ -275,14 +274,14 @@ func TestPrepareHostLaunchLocalGeminiAPIKeyConflictAndClear(t *testing.T) {
 	}
 	var credPresent atomic.Bool
 	credPresent.Store(true)
-	t.Cleanup(host.SetLocalGeminiAPIKeyCredentialHooksForTest(
+	hm := host.NewHostManager(svc.ownershipStore)
+	hm.SetLocalGeminiCredentials(
 		func(context.Context) (bool, error) { return credPresent.Load(), nil },
 		func(context.Context) error {
 			credPresent.Store(false)
 			return nil
 		},
-	))
-	hm := host.NewHostManager(svc.ownershipStore)
+	)
 	hm.SetProcessScanner(func(context.Context) ([]host.ProcessSnapshot, error) { return nil, nil })
 	svc.hostManager = hm
 
@@ -378,7 +377,13 @@ func TestHostStatusEventLocalGeminiKeySerializationAndClearProbeTolerance(t *tes
 	var credPresent atomic.Bool
 	var deleteShouldClear atomic.Bool
 	deleteShouldClear.Store(true)
-	t.Cleanup(host.SetLocalGeminiAPIKeyCredentialHooksForTest(
+
+	lsCmd := fmt.Sprintf("/opt/antigravity/resources/bin/language_server --csrf_token=csrf-clear-test --https_server_port=%s", parsedLS.Port())
+	var scanCall atomic.Int32
+	var failSecondScan atomic.Bool
+	scanErr := errors.New("process table denied")
+	hm := host.NewHostManager(svc.ownershipStore)
+	hm.SetLocalGeminiCredentials(
 		func(context.Context) (bool, error) { return credPresent.Load(), nil },
 		func(context.Context) error {
 			if deleteShouldClear.Load() {
@@ -386,13 +391,7 @@ func TestHostStatusEventLocalGeminiKeySerializationAndClearProbeTolerance(t *tes
 			}
 			return nil
 		},
-	))
-
-	lsCmd := fmt.Sprintf("/opt/antigravity/resources/bin/language_server --csrf_token=csrf-clear-test --https_server_port=%s", parsedLS.Port())
-	var scanCall atomic.Int32
-	var failSecondScan atomic.Bool
-	scanErr := errors.New("process table denied")
-	hm := host.NewHostManager(svc.ownershipStore)
+	)
 	hm.SetProcessScanner(func(context.Context) ([]host.ProcessSnapshot, error) {
 		if failSecondScan.Load() && scanCall.Add(1) >= 2 {
 			return nil, scanErr

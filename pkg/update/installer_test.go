@@ -62,7 +62,7 @@ func TestVerifyDownloadedArtifactRejectsNilManifestAndPreservesCacheOnOfflineErr
 		Version: "1.2.0",
 		Assets:  []model.ReleaseManifestAsset{{AssetName: asset.Name, SHA256: strings.Repeat("ab", sha256.Size), Size: asset.SizeBytes}},
 	}, asset)
-	d := NewDownloader(dir)
+	d := NewDownloaderWithTransport(dir, nil)
 	d.signingKey = testSigningPubPEM
 	d.client.Transport = fakeTransport(func(r *http.Request) (*http.Response, error) {
 		return fakeResponse(r, 429, nil), nil

@@ -251,15 +251,15 @@ func readASARPackageVersion(asarPath string) string {
 
 func setExtensionInstallation(status *model.HostDetailedStatus, custom string) {
 	// InstallPath 是启动编辑器的路径，不是扩展已安装的证据。
-	status.Version = readVsCodeExtensionVersion(custom)
+	status.Version = ReadVsCodeExtensionVersion(custom)
 	status.IsInstalled = status.Version != ""
 }
 
-// readVsCodeExtensionVersion 探测官方 Antigravity VS Code 扩展插件的版本号。
+// ReadVsCodeExtensionVersion 探测官方 Antigravity VS Code 扩展插件的版本号。
 //
 // 遍历 VS Code Stable / Insiders 扩展目录及显式自定义路径，匹配 google.google-antigravity*
 // 目录并读取其 package.json 的 version 字段；缺失时从目录名中提取版本号。
-func readVsCodeExtensionVersion(customPath string) string {
+func ReadVsCodeExtensionVersion(customPath string) string {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		home = os.Getenv("HOME")
@@ -382,7 +382,7 @@ func DetectInstalledHostsLocal(ctx context.Context, customPaths map[string]strin
 		}
 		custom := customPathWithExtensionAlias(hostType, customPaths[hostType], customPaths[model.HostTypeVSCode])
 		status := model.HostDetailedStatus{Type: hostType}
-		installation, installErr := resolveHostInstallation(ctx, hostType, custom)
+		installation, installErr := ResolveHostInstallation(ctx, hostType, custom)
 		if installErr == nil {
 			applyResolvedInstallation(&status, hostType, installation)
 		}

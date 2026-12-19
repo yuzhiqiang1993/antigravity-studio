@@ -132,13 +132,13 @@ func (s *Server) resolveRelayedAccountProjectID(
 		return "", fmt.Errorf("无法获取目标接力账号 %s 的 Access Token", accountEmailOf(acc))
 	}
 	uaProvider := func() string {
-		if ua := network.DefaultCloudCodeHostUserAgent(); ua != "" {
+		if ua := s.getClientRegistry().Hosts().UserAgent(); ua != "" {
 			return ua
 		}
 		return strings.TrimSpace(incomingUA)
 	}
 	baseURL := upstreamBaseURLOf(fullURL)
-	pid, err := network.ResolveCloudCodeProjectID(ctx, s.apiHTTPClient(acc), baseURL, snapshot, token, uaProvider, writeProject)
+	pid, err := s.getClientRegistry().Projects().ResolveCloudCodeProjectID(ctx, s.apiHTTPClient(acc), baseURL, snapshot, token, uaProvider, writeProject)
 	if err == nil {
 		acc.CloudCodeProjectID = pid
 	}

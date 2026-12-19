@@ -16,13 +16,15 @@ import (
 )
 
 func TestRemoteHostVersionCheckDoesNotMutateRequestUA(t *testing.T) {
-	isolateCloudCodeHosts(t)
-	if !network.AdvanceCloudCodeHostBuild("2.34.0", "900111222") {
+
+	clients := network.NewRegistry()
+	t.Cleanup(clients.Close)
+	if !clients.Hosts().AdvanceCloudCodeHostBuild("2.34.0", "900111222") {
 		t.Fatal("failed to seed baseline host build")
 	}
 
-	hm := newStudioHostManager(NewEventBus(), network.NewRegistry(), ownership.NewHostOwnershipStore(t.TempDir()))
-	hm.GetVersionChecker().SetHTTPTransport(serviceRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+	hm := newStudioHostManager(NewEventBus(), clients, ownership.NewHostOwnershipStore(t.TempDir()))
+	hm.GetVersionChecker().SetHTTPTransport(clients.Hosts(), serviceRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		return &http.Response{
 			StatusCode: http.StatusOK,
 			Header:     make(http.Header),
@@ -36,20 +38,17 @@ func TestRemoteHostVersionCheckDoesNotMutateRequestUA(t *testing.T) {
 		t.Fatalf("unexpected remote check info: %+v", info)
 	}
 
-	if got := network.CloudCodeHostVersion(); got != "2.34.0" {
-		t.Fatalf("remote update check mutated runtime CloudCodeHostVersion = %q, want 2.34.0", got)
-	}
-	ua := network.DefaultCloudCodeHostUserAgent()
+	ua := clients.Hosts().UserAgent()
 	if !strings.Contains(ua, "antigravity/hub/2.34.0 ") || !strings.Contains(ua, "; cl=900111222)") || strings.Contains(ua, "2.99.0") {
 		t.Fatalf("runtime UA must ignore remote available version 2.99.0 and keep 2.34.0+CL, got %q", ua)
 	}
 }
 
 func TestSingleInstalledCLIAndEmptyHostStrictUA(t *testing.T) {
-	isolateCloudCodeHosts(t)
+
 	t.Run("only CLI installed emits antigravity/cli UA", func(t *testing.T) {
-		isolateCloudCodeHosts(t)
-		svc := &StudioService{}
+
+		svc := &StudioService{clientRegistry: network.NewRegistry()}
 		updateObservedHosts(svc, []model.HostDetailedStatus{
 			{Type: model.HostTypeApp, IsInstalled: false},
 			{Type: model.HostTypeCLI, IsInstalled: true, Version: "1.5.9"},
@@ -65,8 +64,8 @@ func TestSingleInstalledCLIAndEmptyHostStrictUA(t *testing.T) {
 	})
 
 	t.Run("no installed host and no cache rejects forging UA", func(t *testing.T) {
-		// 不在这里清理：上一个子用例的安装快照 必须已经失效。
-		svc := &StudioService{}
+		// 新实例不能复用上一个子用例的安装快照。
+		svc := &StudioService{clientRegistry: network.NewRegistry()}
 		if ua := resolveOfficialCloudCodeUserAgent(svc); ua != "" {
 			t.Fatalf("expected empty UA when no host installed or cached, got %q", ua)
 		}
@@ -79,13 +78,13 @@ func TestSingleInstalledCLIAndEmptyHostStrictUA(t *testing.T) {
 }
 
 func TestBuildCLVersionMismatchDropsStaleCL(t *testing.T) {
-	isolateCloudCodeHosts(t)
+
 	reg := store.NewOfficialIdentityRegistry(filepath.Join(t.TempDir(), "identity.json"))
 	if !reg.RecordCloudCodeHostBuild("2.32.1", "900123456") {
 		t.Fatal("failed to record historical host build cache")
 	}
 
-	svc := &StudioService{identities: reg}
+	svc := &StudioService{clientRegistry: network.NewRegistry(), identities: reg}
 	initializeProxyCatalog(svc)
 	updateObservedHosts(svc, []model.HostDetailedStatus{
 		{Type: model.HostTypeApp, IsInstalled: true, IsRunning: true, Version: "2.34.0"},
@@ -110,11 +109,11 @@ func TestBuildCLVersionMismatchDropsStaleCL(t *testing.T) {
 }
 
 func TestObservedHostRollbackAndUnknownVersion(t *testing.T) {
-	isolateCloudCodeHosts(t)
-	svc := &StudioService{}
+
+	svc := &StudioService{clientRegistry: network.NewRegistry()}
 	// 冷启动的完整快照、详细探测的全量替换、以及 watcher 别名增量共用当前安装版本。
 	const old, current = "2.9.0", "1.8.0"
-	network.AdvanceHostBuildProfile("extension", "hub", old, "123")
+	svc.clientRegistry.Hosts().AdvanceHostBuildProfile("extension", "hub", old, "123")
 	h := model.HostDetailedStatus{Type: model.HostTypeExtension, IsInstalled: true, Version: old}
 	updateObservedHosts(svc, []model.HostDetailedStatus{h})
 	h.Version = current
@@ -122,10 +121,10 @@ func TestObservedHostRollbackAndUnknownVersion(t *testing.T) {
 	if got := resolveOfficialCloudCodeUserAgent(svc); got != network.CloudCodeUserAgent(current, "") {
 		t.Fatalf("downgrade used historical build: %q", got)
 	}
-	network.AdvanceHostBuildProfile("extension", "hub", current, "456")
+	svc.clientRegistry.Hosts().AdvanceHostBuildProfile("extension", "hub", current, "456")
 	h.Type = model.HostTypeVSCode
 	mergeObservedHosts(svc, []model.HostDetailedStatus{h})
-	network.AdvanceHostBuildProfile("extension", "hub", old, "789")
+	svc.clientRegistry.Hosts().AdvanceHostBuildProfile("extension", "hub", old, "789")
 	if got := resolveOfficialCloudCodeUserAgent(svc); got != network.CloudCodeUserAgentWithBuild(current, "hub", "456") {
 		t.Fatalf("same-version cache lost: %q", got)
 	}
@@ -144,7 +143,6 @@ func TestObservedHostRollbackAndUnknownVersion(t *testing.T) {
 }
 
 func TestOfficialCatalogHostResolutionAndRequestUA(t *testing.T) {
-	isolateCloudCodeHosts(t)
 
 	// 1. 仅安装一个宿主时，无视手动偏好直接使用该唯一宿主
 	onlyCLI := []model.HostDetailedStatus{
@@ -195,10 +193,10 @@ func TestOfficialCatalogHostResolutionAndRequestUA(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewConfigStore: %v", err)
 	}
-	svc := &StudioService{configStore: cfgStore}
+	svc := &StudioService{clientRegistry: network.NewRegistry(), configStore: cfgStore}
 	updateObservedHosts(svc, multiRunning)
-	network.ObserveCloudCodeUserAgentForHost("app", "antigravity/hub/2.32.1 (aidev_client; cl=900111222)")
-	network.ObserveCloudCodeUserAgentForHost("cli", "antigravity/cli/1.5.9 (aidev_client; cl=900333444)")
+	svc.clientRegistry.Hosts().ObserveCloudCodeUserAgentForHost("app", "antigravity/hub/2.32.1 (aidev_client; cl=900111222)")
+	svc.clientRegistry.Hosts().ObserveCloudCodeUserAgentForHost("cli", "antigravity/cli/1.5.9 (aidev_client; cl=900333444)")
 
 	if err := svc.SetOfficialCatalogHost("cli"); err != nil {
 		t.Fatalf("SetOfficialCatalogHost(cli): %v", err)
@@ -220,13 +218,13 @@ func TestOfficialCatalogHostResolutionAndRequestUA(t *testing.T) {
 }
 
 func TestInitializeProxyCatalogRecoversCacheWhenHostsUninstalledAndWireObserves(t *testing.T) {
-	isolateCloudCodeHosts(t)
+
 	reg := store.NewOfficialIdentityRegistry(filepath.Join(t.TempDir(), "identity.json"))
 	if !reg.RecordCloudCodeHostBuild("2.34.0-insider", "900555666") {
 		t.Fatal("failed to record historical host build cache")
 	}
 
-	svc := &StudioService{identities: reg}
+	svc := &StudioService{clientRegistry: network.NewRegistry(), identities: reg}
 	updateObservedHosts(svc, []model.HostDetailedStatus{
 		{Type: model.HostTypeApp, IsInstalled: false},
 		{Type: model.HostTypeCLI, IsInstalled: false},
@@ -241,7 +239,7 @@ func TestInitializeProxyCatalogRecoversCacheWhenHostsUninstalledAndWireObserves(
 	}
 
 	// 运行期非默认路径客户端经代理发起真实请求后，立即提升至最新观测版本
-	if _, _, changed := network.ObserveCloudCodeUserAgentForHost("app", "antigravity/hub/2.35.0 (aidev_client; cl=900777888)"); !changed {
+	if _, _, changed := svc.clientRegistry.Hosts().ObserveCloudCodeUserAgentForHost("app", "antigravity/hub/2.35.0 (aidev_client; cl=900777888)"); !changed {
 		t.Fatal("wire observation did not advance uninstalled non-default host profile")
 	}
 	liveUA := resolveOfficialCloudCodeUserAgent(svc)

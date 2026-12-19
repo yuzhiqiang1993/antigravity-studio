@@ -9,7 +9,6 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -102,15 +101,6 @@ func SelectAutoOnboardTier(loadCodeAssistBody []byte) (tierID string, userDefine
 	return chosen.resolvedID(), false, false
 }
 
-var (
-	onboardGate       = make(chan struct{}, 1)
-	onboardLastMu     sync.Mutex
-	onboardLastFinish time.Time
-
-	onboardPacingDelayFn = defaultOnboardPacingDelay
-	onboardPollDelayFn   = defaultOnboardPollDelay
-)
-
 func defaultOnboardPacingDelay(ctx context.Context, sinceLast time.Duration) bool {
 	minGap := time.Duration(2000+rand.IntN(3001)) * time.Millisecond
 	wait := minGap - sinceLast
@@ -124,38 +114,25 @@ func defaultOnboardPollDelay(ctx context.Context) bool {
 	return SleepContext(ctx, 2*time.Second)
 }
 
-func acquireOnboardSlot(ctx context.Context) (func(), error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
+func (p *CloudCodeProjects) acquireOnboardSlot(ctx context.Context) (func(), error) {
 	select {
-	case onboardGate <- struct{}{}:
+	case p.onboardGate <- struct{}{}:
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-
-	onboardLastMu.Lock()
-	last := onboardLastFinish
-	onboardLastMu.Unlock()
-
-	if !last.IsZero() {
-		if fn := onboardPacingDelayFn; fn != nil && !fn(ctx, time.Since(last)) {
-			<-onboardGate
-			return nil, ctx.Err()
-		}
+	if !p.lastFinish.IsZero() && !defaultOnboardPacingDelay(ctx, time.Since(p.lastFinish)) {
+		<-p.onboardGate
+		return nil, ctx.Err()
 	}
-
 	return func() {
-		onboardLastMu.Lock()
-		onboardLastFinish = time.Now()
-		onboardLastMu.Unlock()
-		<-onboardGate
+		p.lastFinish = time.Now()
+		<-p.onboardGate
 	}, nil
 }
 
 // TryAutoOnboardFromLoadCodeAssist 在 loadCodeAssist 缺少 cloudaicompanionProject 时，
 // 仅对存在可自动开通 allowedTiers 的未初始化消费级账号按需调用官方 v1internal:onboardUser 获取真实托管项目 ID。
-func TryAutoOnboardFromLoadCodeAssist(
+func (p *CloudCodeProjects) TryAutoOnboardFromLoadCodeAssist(
 	ctx context.Context,
 	client CloudCodeHTTPDoer,
 	baseURL, token, ua string,
@@ -171,11 +148,11 @@ func TryAutoOnboardFromLoadCodeAssist(
 	if tierID == "" {
 		return "", ErrMissingCloudCodeProjectID
 	}
-	return OnboardCloudCodeProject(ctx, client, baseURL, token, ua, tierID)
+	return p.onboardCloudCodeProject(ctx, client, baseURL, token, ua, tierID)
 }
 
-// OnboardCloudCodeProject 串行节流调用官方 v1internal:onboardUser 并按 LRO 轮询直到返回真实的 cloudaicompanionProject。
-func OnboardCloudCodeProject(
+// onboardCloudCodeProject 串行节流调用官方 v1internal:onboardUser 并按 LRO 轮询直到返回真实的 cloudaicompanionProject。
+func (p *CloudCodeProjects) onboardCloudCodeProject(
 	ctx context.Context,
 	client CloudCodeHTTPDoer,
 	baseURL, token, ua, tierID string,
@@ -195,7 +172,10 @@ func OnboardCloudCodeProject(
 		return "", errors.New("未配置项目开通客户端")
 	}
 
-	release, err := acquireOnboardSlot(ctx)
+	if p == nil {
+		p = newCloudCodeProjects()
+	}
+	release, err := p.acquireOnboardSlot(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -213,7 +193,7 @@ func OnboardCloudCodeProject(
 
 	for attempt := 0; attempt < maxOnboardPollAttempts; attempt++ {
 		if attempt > 0 {
-			if fn := onboardPollDelayFn; fn != nil && !fn(ctx) {
+			if !defaultOnboardPollDelay(ctx) {
 				return "", ctx.Err()
 			}
 		}
@@ -269,23 +249,6 @@ func parseOnboardLRO(trimmed []byte) (projectID string, done bool, err error) {
 		return pid, true, nil
 	}
 	return "", lro.Done, nil
-}
-
-// ResetOnboardPacingForTest 仅用于测试隔离，重置节流时钟与延迟钩子。
-func ResetOnboardPacingForTest(pacingFn func(context.Context, time.Duration) bool, pollFn func(context.Context) bool) func() {
-	prevPacing, prevPoll := onboardPacingDelayFn, onboardPollDelayFn
-	onboardPacingDelayFn = pacingFn
-	onboardPollDelayFn = pollFn
-	onboardLastMu.Lock()
-	onboardLastFinish = time.Time{}
-	onboardLastMu.Unlock()
-	return func() {
-		onboardPacingDelayFn = prevPacing
-		onboardPollDelayFn = prevPoll
-		onboardLastMu.Lock()
-		onboardLastFinish = time.Time{}
-		onboardLastMu.Unlock()
-	}
 }
 
 // IsCloudCodeProjectHTTPError 提取 loadCodeAssist/onboardUser 的结构化 HTTP 错误。

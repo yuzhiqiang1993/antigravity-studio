@@ -32,6 +32,7 @@ type modifiedCatalogCacheEntry struct {
 
 // Probe 保存真实官方目录；配置来源解析器后，读取和提交都必须匹配当前来源。
 type Probe struct {
+	projects       *network.CloudCodeProjects
 	mu             sync.RWMutex
 	source         Source
 	sourceProvider func() Source
@@ -68,15 +69,15 @@ type Probe struct {
 
 // NewProbe 为独立实例创建官方模型目录探针。
 func NewProbe(provider ...func() string) *Probe {
-	return NewProbeWithHTTPDoer(nil, provider...)
+	return NewProbeWithHTTPDoer(nil, nil, provider...)
 }
 
 // NewProbeWithHTTPDoer 创建可注入上游 HTTP 实现的官方模型目录探针实例。
-func NewProbeWithHTTPDoer(doer HTTPDoer, provider ...func() string) *Probe {
+func NewProbeWithHTTPDoer(projects *network.CloudCodeProjects, doer HTTPDoer, provider ...func() string) *Probe {
 	if doer == nil {
 		doer = network.NewRegistry().GlobalAPIClient()
 	}
-	p := &Probe{httpClient: doer}
+	p := &Probe{httpClient: doer, projects: projects}
 	if len(provider) > 0 {
 		p.userAgentProvider = provider[0]
 	}

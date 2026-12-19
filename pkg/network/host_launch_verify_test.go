@@ -23,7 +23,7 @@ func TestVerifyHostLaunchProxyChecksLoopbackProxyAndOAuth(t *testing.T) {
 		targets,
 		"localhost,127.0.0.1,::1,*.local",
 		"http://127.0.0.1:8321",
-		OutboundProbe{BaseURL: "https://daily-cloudcode-pa.googleapis.com"},
+		OutboundProbe{UserAgent: fixtureUserAgent(), BaseURL: "https://daily-cloudcode-pa.googleapis.com"},
 		"https://accounts.google.com/.well-known/openid-configuration",
 		func(context.Context, string) bool { return true },
 		func(_ context.Context, proxyURL *url.URL, _ string, _ OutboundProbe) outboundProbeOutcome {

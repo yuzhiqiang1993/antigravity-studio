@@ -9,11 +9,9 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/ownership"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
 func TestGetHostsContextFallsBackToObservedSnapshotOnEmptyError(t *testing.T) {
-	t.Cleanup(network.ResetCloudCodeHostProfilesForTest)
 
 	hm := host.NewTestHostManager(ownership.NewHostOwnershipStore(t.TempDir()), time.Minute, func(context.Context) ([]host.ProcessSnapshot, error) {
 		return nil, context.DeadlineExceeded

@@ -66,6 +66,7 @@ type vsMarketplaceResponse struct {
 //   - 官方源 30 分钟缓存、Homebrew Cask 降级源 5 分钟短缓存，并发在途去重且网络失败不污染缓存；
 //   - 支持单元测试无缝 Mock。
 type HostVersionChecker struct {
+	profiles      *network.HostProfiles
 	mu            sync.RWMutex
 	cache         map[string]model.HostVersionInfo
 	cacheFallback map[string]bool
@@ -103,12 +104,17 @@ func (c *HostVersionChecker) SetVersionResolvedCallback(callback func(hostKey st
 }
 
 // SetHTTPTransport 为宿主版本检测器设置自定义 HTTP 传输层（如 Studio 全局出站代理），保留既有超时设置。
-func (c *HostVersionChecker) SetHTTPTransport(transport http.RoundTripper) {
+func (c *HostVersionChecker) SetHTTPTransport(profiles *network.HostProfiles, transport http.RoundTripper) {
 	if c == nil {
 		return
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.profiles = profiles
+	if transport == nil {
+		c.httpClient = nil
+		return
+	}
 	timeout := versionCheckHTTPTimeout
 	if c.httpClient != nil && c.httpClient.Timeout > 0 {
 		timeout = c.httpClient.Timeout
@@ -442,6 +448,7 @@ func (c *HostVersionChecker) getCliManifestURL() string {
 
 func (c *HostVersionChecker) fetch(ctx context.Context, url, method string, headers map[string]string, body string) (string, error) {
 	c.mu.RLock()
+	profiles := c.profiles
 	customFetcher := c.httpFetcher
 	client := c.httpClient
 	c.mu.RUnlock()
@@ -463,7 +470,7 @@ func (c *HostVersionChecker) fetch(ctx context.Context, url, method string, head
 		return "", err
 	}
 
-	ua := network.DefaultCloudCodeHostUserAgent()
+	ua := profiles.UserAgent()
 	if ua == "" {
 		ua = "Mozilla/5.0"
 	}

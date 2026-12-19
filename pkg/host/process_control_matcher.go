@@ -77,12 +77,12 @@ func (m controlProcessMatcher) classifyCandidate(s ProcessSnapshot) controlCandi
 
 	if m.resolvedExecutable != "" && s.executableUnverified && s.executablePath == "" && strings.TrimSpace(s.CommandLine) == "" &&
 		sameControlPath(s.Executable, filepath.Base(m.resolvedExecutable)) {
-		return controlCandidateVerdict{warning: fmt.Errorf("无法确认 %s 候选进程 PID %d 的可执行文件，拒绝终止", hostTypeLabel(m.hostType), s.PID)}
+		return controlCandidateVerdict{warning: fmt.Errorf("无法确认 %s 候选进程 PID %d 的可执行文件，拒绝终止", HostTypeLabel(m.hostType), s.PID)}
 	}
 	// Do not infer the process from paths in workspace arguments.
 	if s.PID == m.selfPid || isStudioProcess(processExecutable(s)) {
 		if configured {
-			return controlCandidateVerdict{warning: fmt.Errorf("配置的 %s 进程 PID %d 与 Studio 身份冲突，拒绝终止", hostTypeLabel(m.hostType), s.PID)}
+			return controlCandidateVerdict{warning: fmt.Errorf("配置的 %s 进程 PID %d 与 Studio 身份冲突，拒绝终止", HostTypeLabel(m.hostType), s.PID)}
 		}
 		return controlCandidateVerdict{}
 	}
@@ -118,7 +118,7 @@ func (m controlProcessMatcher) classifyLanguageServer(s ProcessSnapshot, configu
 	}
 	if !known && uncertainLanguageServerTarget(s, m.hostType) {
 		if m.switchOnly {
-			return controlCandidateVerdict{warning: fmt.Errorf("无法确认语言服务进程 PID %d 的宿主归属，未终止 %s", s.PID, hostTypeLabel(m.hostType))}, true
+			return controlCandidateVerdict{warning: fmt.Errorf("无法确认语言服务进程 PID %d 的宿主归属，未终止 %s", s.PID, HostTypeLabel(m.hostType))}, true
 		}
 		return controlCandidateVerdict{}, true
 	}
@@ -129,7 +129,7 @@ func (m controlProcessMatcher) classifyLanguageServer(s ProcessSnapshot, configu
 		return controlCandidateVerdict{languageServerPID: s.PID}, true
 	}
 	if configured {
-		return controlCandidateVerdict{warning: fmt.Errorf("配置的 %s 进程 PID %d 是无法安全控制的语言服务", hostTypeLabel(m.hostType), s.PID)}, true
+		return controlCandidateVerdict{warning: fmt.Errorf("配置的 %s 进程 PID %d 是无法安全控制的语言服务", HostTypeLabel(m.hostType), s.PID)}, true
 	}
 	return controlCandidateVerdict{}, true
 }
@@ -163,14 +163,14 @@ func (m controlProcessMatcher) verifyControlTarget(s ProcessSnapshot, matches bo
 		if s.executableUnverified {
 			for _, executable := range m.configuredCandidates {
 				if commandMatchesExecutable(s.CommandLine, executable) {
-					return controlCandidateVerdict{warning: fmt.Errorf("无法确认 %s 候选进程 PID %d 的可执行文件，拒绝终止", hostTypeLabel(m.hostType), s.PID)}
+					return controlCandidateVerdict{warning: fmt.Errorf("无法确认 %s 候选进程 PID %d 的可执行文件，拒绝终止", HostTypeLabel(m.hostType), s.PID)}
 				}
 			}
 		}
 		return controlCandidateVerdict{}
 	}
 	if s.PID <= 0 || s.executableUnverified || s.executablePath == "" || s.startTimeUnverified || s.startTime == 0 {
-		return controlCandidateVerdict{warning: fmt.Errorf("无法确认 %s 进程 PID %d 的可执行文件或启动时间，拒绝终止", hostTypeLabel(m.hostType), s.PID)}
+		return controlCandidateVerdict{warning: fmt.Errorf("无法确认 %s 进程 PID %d 的可执行文件或启动时间，拒绝终止", HostTypeLabel(m.hostType), s.PID)}
 	}
 	return controlCandidateVerdict{matched: true}
 }
@@ -219,7 +219,7 @@ func (p *ProcessManager) findControlHostProcessesContext(parent context.Context,
 	var processes []ProcessSnapshot
 	var languageServerPID int
 	var warnings []error
-	for _, s := range resolveProcessAncestry(snapshots, configuredEditors) {
+	for _, s := range ResolveProcessAncestry(snapshots, configuredEditors) {
 		verdict := matcher.classifyCandidate(s)
 		if verdict.warning != nil {
 			warnings = append(warnings, verdict.warning)
@@ -237,7 +237,7 @@ func (p *ProcessManager) findControlHostProcessesContext(parent context.Context,
 		return nil, err
 	}
 	if switchOnly && len(processes) == 0 && languageServerPID > 0 {
-		warnings = append(warnings, fmt.Errorf("%s 的语言服务进程 PID %d 仍在运行，无法确认已关闭", hostTypeLabel(hostType), languageServerPID))
+		warnings = append(warnings, fmt.Errorf("%s 的语言服务进程 PID %d 仍在运行，无法确认已关闭", HostTypeLabel(hostType), languageServerPID))
 	}
 	if switchOnly && len(warnings) > 0 {
 		return processes, fmt.Errorf("%w: %w", errSwitchProcessUncertain, errors.Join(warnings...))
@@ -251,7 +251,7 @@ func (p *ProcessManager) scanControlHostSnapshots(ctx context.Context, hostType 
 	if custom != "" || hostType == model.HostTypeCLI || runtime.GOOS == "linux" {
 		resolve := p.resolveInstallation
 		if resolve == nil {
-			resolve = resolveHostInstallation
+			resolve = ResolveHostInstallation
 		}
 		installation, err := resolve(ctx, hostType, custom)
 		if err != nil {

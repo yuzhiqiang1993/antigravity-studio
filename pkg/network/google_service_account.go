@@ -72,29 +72,33 @@ type googleTokenCall struct {
 }
 
 // googleTokenCache 仅在读写 map 时短暂持锁，网络换取在锁外执行，并按账号合并并发请求。
-var googleTokenCache = struct {
+type googleTokenCache struct {
 	sync.Mutex
 	entries  map[string]googleCachedToken
 	inFlight map[string]*googleTokenCall
-}{entries: make(map[string]googleCachedToken), inFlight: make(map[string]*googleTokenCall)}
+}
 
-// GoogleAccessToken 返回服务账号的 access token，未过期时复用缓存；同一账号的并发请求只换取一次。
-func GoogleAccessToken(ctx context.Context, client *http.Client, account *GoogleServiceAccount) (string, error) {
+// accessToken 返回服务账号的 access token，未过期时复用缓存；同一账号的并发请求只换取一次。
+func (cache *googleTokenCache) accessToken(ctx context.Context, client *http.Client, account *GoogleServiceAccount) (string, error) {
 	cacheKey := account.ClientEmail + "|" + account.PrivateKeyID
 	for {
-		googleTokenCache.Lock()
-		if cached, ok := googleTokenCache.entries[cacheKey]; ok && time.Now().Add(googleTokenRefreshSkew).Before(cached.expiresAt) {
-			googleTokenCache.Unlock()
+		cache.Lock()
+		if cached, ok := cache.entries[cacheKey]; ok && time.Now().Add(googleTokenRefreshSkew).Before(cached.expiresAt) {
+			cache.Unlock()
 			return cached.token, nil
 		}
-		call := googleTokenCache.inFlight[cacheKey]
+		if cache.inFlight == nil {
+			cache.inFlight = make(map[string]*googleTokenCall)
+			cache.entries = make(map[string]googleCachedToken)
+		}
+		call := cache.inFlight[cacheKey]
 		if call == nil {
 			call = &googleTokenCall{done: make(chan struct{})}
-			googleTokenCache.inFlight[cacheKey] = call
-			googleTokenCache.Unlock()
-			return runGoogleTokenCall(ctx, client, account, cacheKey, call)
+			cache.inFlight[cacheKey] = call
+			cache.Unlock()
+			return cache.runGoogleTokenCall(ctx, client, account, cacheKey, call)
 		}
-		googleTokenCache.Unlock()
+		cache.Unlock()
 
 		select {
 		case <-call.done:
@@ -110,14 +114,14 @@ func GoogleAccessToken(ctx context.Context, client *http.Client, account *Google
 	}
 }
 
-func runGoogleTokenCall(ctx context.Context, client *http.Client, account *GoogleServiceAccount, cacheKey string, call *googleTokenCall) (string, error) {
+func (cache *googleTokenCache) runGoogleTokenCall(ctx context.Context, client *http.Client, account *GoogleServiceAccount, cacheKey string, call *googleTokenCall) (string, error) {
 	token, expiresAt, err := exchangeGoogleToken(ctx, client, account)
-	googleTokenCache.Lock()
-	delete(googleTokenCache.inFlight, cacheKey)
+	cache.Lock()
+	delete(cache.inFlight, cacheKey)
 	if err == nil {
-		googleTokenCache.entries[cacheKey] = googleCachedToken{token: token, expiresAt: expiresAt}
+		cache.entries[cacheKey] = googleCachedToken{token: token, expiresAt: expiresAt}
 	}
-	googleTokenCache.Unlock()
+	cache.Unlock()
 	call.token, call.err = token, err
 	close(call.done)
 	return token, err
@@ -142,9 +146,6 @@ func exchangeGoogleToken(ctx context.Context, client *http.Client, account *Goog
 		return "", time.Time{}, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	if client == nil {
-		client = WithTimeoutClient(nil, 30*time.Second)
-	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("服务账号换取令牌失败: %w", err)
@@ -266,12 +267,15 @@ func providerGoogleServiceAccount(provider model.Provider) (*GoogleServiceAccoun
 
 // ResolveGoogleServiceAccountAuth 在 Provider 使用服务账号（凭据文件或粘贴的 JSON）时返回补全后的地址与 Bearer 令牌；
 // 普通 API Key 返回原地址与空令牌。
-func ResolveGoogleServiceAccountAuth(ctx context.Context, client *http.Client, provider model.Provider, rawURL string) (string, string, error) {
+func (r *Registry) ResolveGoogleServiceAccountAuth(ctx context.Context, client *http.Client, provider model.Provider, rawURL string) (string, string, error) {
 	account, err := providerGoogleServiceAccount(provider)
 	if err != nil || account == nil {
 		return rawURL, "", err
 	}
-	token, err := GoogleAccessToken(ctx, client, account)
+	if r == nil || client == nil {
+		return rawURL, "", errors.New("服务账号换票未配置出站客户端")
+	}
+	token, err := r.google.accessToken(ctx, client, account)
 	if err != nil {
 		return rawURL, "", err
 	}

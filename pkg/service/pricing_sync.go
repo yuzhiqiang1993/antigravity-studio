@@ -260,7 +260,7 @@ func maybeSyncPricingOnManualRefresh(s *StudioService) {
 	if s == nil || s.paths == nil || hasCustomPricingPath(s.configStore) {
 		return
 	}
-	if shouldSkipAutoBackgroundTasks() && strings.TrimSpace(s.pricing.catalogURL) == "" {
+	if !s.automaticTasks && strings.TrimSpace(s.pricing.catalogURL) == "" {
 		return
 	}
 	targetPath := s.paths.PricingCatalogFile()

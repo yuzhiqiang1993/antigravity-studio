@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
 func (r *Refresher) fetchAndCommitWithOutcome(ctx context.Context, account model.AccountInfo) (*model.AccountQuotaSnapshot, bool, error) {
@@ -105,7 +106,13 @@ func IsCredentialFailure(err error) bool {
 	if model.IsTransientTokenRefreshError(err) {
 		return false
 	}
-	return model.IsCredentialFailureMessage(err.Error())
+	return network.HasHTTPStatus(err, http.StatusUnauthorized)
+}
+
+// IsStoredCredentialFailure 兼容已落盘的旧版账号状态和额度快照。
+func IsStoredCredentialFailure(message string) bool {
+	return model.IsPermanentTokenRefreshMessage(message) ||
+		(!model.IsTransientTokenRefreshMessage(message) && model.IsCredentialFailureMessage(message))
 }
 
 // AccountNeedsReauth 判定账号当前是否处于需要重新登录的状态。
@@ -118,11 +125,11 @@ func AccountNeedsReauth(account model.AccountInfo, snapshot *model.AccountQuotaS
 		return true
 	}
 	if account.Status == model.AccountStatusError && account.LastErrorMessage != nil &&
-		IsCredentialFailure(errors.New(*account.LastErrorMessage)) {
+		IsStoredCredentialFailure(*account.LastErrorMessage) {
 		return true
 	}
 	if snapshot != nil && snapshot.IsError && snapshot.ErrorMessage != nil &&
-		IsCredentialFailure(errors.New(*snapshot.ErrorMessage)) &&
+		IsStoredCredentialFailure(*snapshot.ErrorMessage) &&
 		(account.LastRefreshedAt <= 0 || snapshot.FetchedAt <= 0 || account.LastRefreshedAt <= snapshot.FetchedAt) {
 		return true
 	}
@@ -170,7 +177,7 @@ func (r *Refresher) commitCredentialFailure(ctx context.Context, account model.A
 		return
 	}
 	status := model.AccountStatusExpired
-	if strings.TrimSpace(latestAccount.Tokens.RefreshToken) != "" && !isRefreshTokenRevoked(cause) {
+	if strings.TrimSpace(latestAccount.Tokens.RefreshToken) != "" && !model.IsPermanentTokenRefreshError(cause) {
 		status = latestAccount.Status
 	}
 	_ = r.accountStore.MarkAccountStatus(account.ID, status, accountErrMsg)
@@ -192,39 +199,15 @@ func preservedSuspendedErrorMessage(
 		return &msg
 	}
 	if hasExisting && existing.IsForbidden && existing.ErrorMessage != nil &&
-		strings.TrimSpace(*existing.ErrorMessage) != "" && !IsCredentialFailure(errors.New(*existing.ErrorMessage)) {
+		strings.TrimSpace(*existing.ErrorMessage) != "" && !IsStoredCredentialFailure(*existing.ErrorMessage) {
 		msg := *existing.ErrorMessage
 		return &msg
 	}
-	if latestAccount.LastErrorMessage != nil && !IsCredentialFailure(errors.New(*latestAccount.LastErrorMessage)) {
+	if latestAccount.LastErrorMessage != nil && !IsStoredCredentialFailure(*latestAccount.LastErrorMessage) {
 		msg := *latestAccount.LastErrorMessage
 		return &msg
 	}
 	return nil
-}
-
-// isRefreshTokenRevoked 判定错误是否说明 Refresh Token 本身已不可用（而非可续签的 Access Token 过期）。
-func isRefreshTokenRevoked(err error) bool {
-	if err == nil {
-		return false
-	}
-	if model.IsPermanentTokenRefreshError(err) {
-		return true
-	}
-	if model.IsTransientTokenRefreshError(err) {
-		return false
-	}
-	return isRefreshTokenRevokedMessage(err.Error())
-}
-
-func isRefreshTokenRevokedMessage(raw string) bool {
-	message := strings.ToLower(raw)
-	for _, marker := range []string{"invalid_grant", "invalid grant", "revoked", "暂无可用凭据"} {
-		if strings.Contains(message, marker) {
-			return true
-		}
-	}
-	return false
 }
 
 // preserveAuthoritativeTierEvidence 当上游 loadCodeAssist 偶发漏返 paidTier（仅返回 currentTier=free-tier）时，

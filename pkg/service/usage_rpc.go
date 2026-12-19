@@ -23,7 +23,7 @@ func startActivityLogPruner(s *StudioService, ctx context.Context) {
 	}
 	s.lifecycle.goTracked(func() {
 		pruneActivityLogsNowContext(s, ctx)
-		if shouldSkipAutoBackgroundTasks() {
+		if !s.automaticTasks {
 			return
 		}
 		ticker := time.NewTicker(time.Hour)

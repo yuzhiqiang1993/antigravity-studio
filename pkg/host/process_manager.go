@@ -137,7 +137,7 @@ func (p *ProcessManager) ControlHostProcessContext(ctx context.Context, hostType
 			return result, err
 		}
 		result.Success = true
-		result.Message = fmt.Sprintf("%s 已启动", hostTypeLabel(hostType))
+		result.Message = fmt.Sprintf("%s 已启动", HostTypeLabel(hostType))
 
 	case "stop", "terminate":
 		err := p.terminateHostContext(ctx, hostType)
@@ -146,7 +146,7 @@ func (p *ProcessManager) ControlHostProcessContext(ctx context.Context, hostType
 			return result, err
 		}
 		result.Success = true
-		result.Message = fmt.Sprintf("%s 已关闭", hostTypeLabel(hostType))
+		result.Message = fmt.Sprintf("%s 已关闭", HostTypeLabel(hostType))
 
 	case "restart":
 		_, _ = p.terminateSwitchHostContext(ctx, hostType)
@@ -157,7 +157,7 @@ func (p *ProcessManager) ControlHostProcessContext(ctx context.Context, hostType
 		}
 
 		result.Success = true
-		result.Message = fmt.Sprintf("%s 已重启", hostTypeLabel(hostType))
+		result.Message = fmt.Sprintf("%s 已重启", HostTypeLabel(hostType))
 
 	default:
 		return nil, fmt.Errorf("不支持的操作动作: %s", action)
@@ -166,8 +166,8 @@ func (p *ProcessManager) ControlHostProcessContext(ctx context.Context, hostType
 	return result, nil
 }
 
-// hostTypeLabel 返回提示文案中的宿主名称，不把 app / ide 这类内部标识直接抛给用户。
-func hostTypeLabel(hostType model.HostType) string {
+// HostTypeLabel 返回提示文案中的宿主名称，不把 app / ide 这类内部标识直接抛给用户。
+func HostTypeLabel(hostType model.HostType) string {
 	return model.HostDisplayName(hostType)
 }
 
@@ -226,7 +226,7 @@ func (p *ProcessManager) launchHostWithArgsContext(ctx context.Context, hostType
 		return fmt.Errorf("CLI must be launched from a terminal using agy-studio or agy")
 	}
 	customPath := p.customHostPath(hostType)
-	installation, err := resolveHostInstallation(ctx, hostType, customPath)
+	installation, err := ResolveHostInstallation(ctx, hostType, customPath)
 	if err != nil {
 		return fmt.Errorf("resolve %s installation: %w", hostType, err)
 	}
@@ -353,7 +353,7 @@ func (p *ProcessManager) terminateHostProcessesContext(parent context.Context, h
 			return false, errors.Join(scanErr, err)
 		}
 		if len(remaining) > 0 {
-			return false, fmt.Errorf("%s 进程 PID %d 仍在运行，无法确认已关闭", hostTypeLabel(hostType), remaining[0].PID)
+			return false, fmt.Errorf("%s 进程 PID %d 仍在运行，无法确认已关闭", HostTypeLabel(hostType), remaining[0].PID)
 		}
 		return true, errors.Join(scanErr, err)
 	}

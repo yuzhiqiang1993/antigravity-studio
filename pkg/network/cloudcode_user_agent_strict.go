@@ -15,18 +15,14 @@ func normalizeUAHeaderValue(raw string) string {
 	return strings.Join(strings.Fields(raw), " ")
 }
 
-// ResolveCloudCodeUserAgentStrict 解析发往官方 CloudCode 的真实宿主 User-Agent。
-// 依次检查：显式 provider → 已观测/探测宿主档案（app > cli > extension > ide）；
-// 全部缺失时返回 ErrCloudCodeUserAgentUnavailable，绝不回退任何硬编码版本号。
-func ResolveCloudCodeUserAgentStrict(provider ...func() string) (string, error) {
-	if len(provider) > 0 && provider[0] != nil {
-		if ua := normalizeUAHeaderValue(provider[0]()); ua != "" {
-			return ua, nil
-		}
-	}
-	for _, hostType := range []string{model.HostTypeApp, model.HostTypeCLI, model.HostTypeExtension, model.HostTypeIDE} {
-		if ua := CloudCodeUserAgentForHost(hostType, ""); ua != "" {
-			return ua, nil
+// ResolveCloudCodeUserAgentStrict 按调用者指定的优先级查找真实宿主 UA。
+// 没有安装或观测证据时必须拒绝发包。
+func ResolveCloudCodeUserAgentStrict(providers ...func() string) (string, error) {
+	for _, provider := range providers {
+		if provider != nil {
+			if ua := normalizeUAHeaderValue(provider()); ua != "" {
+				return ua, nil
+			}
 		}
 	}
 	return "", ErrCloudCodeUserAgentUnavailable
@@ -34,7 +30,10 @@ func ResolveCloudCodeUserAgentStrict(provider ...func() string) (string, error) 
 
 // CanAdvanceOfficialHostUserAgent 无 I/O 预检请求 User-Agent 是否可能推进任一官方宿主的构建档案。
 // 用于网关入口快速短路，避免已知版本或非官方 UA 请求触发无谓的端口进程反查（lsof/netstat）。
-func CanAdvanceOfficialHostUserAgent(ua string) (subclient string, ok bool) {
+func (h *HostProfiles) CanAdvanceOfficialHostUserAgent(ua string) (subclient string, ok bool) {
+	if h == nil {
+		return "", false
+	}
 	subclient, obsVer, obsCL, parsedOK := parseOfficialHostUserAgent(ua)
 	if !parsedOK {
 		return "", false
@@ -45,24 +44,24 @@ func CanAdvanceOfficialHostUserAgent(ua string) (subclient string, ok bool) {
 	}
 	cleanCL := parseCloudCodeBuildCL(obsCL)
 
-	cloudCodeHostVersionMu.Lock()
-	defer cloudCodeHostVersionMu.Unlock()
+	h.mu.RLock()
+	defer h.mu.RUnlock()
 
 	if subclient == "cli" {
-		if wouldAdvanceWireProfileLocked(model.HostTypeCLI, subclient, obsVer, cleanCL, candVer) {
+		if h.wouldAdvanceWireProfileLocked(model.HostTypeCLI, subclient, obsVer, cleanCL, candVer) {
 			return subclient, true
 		}
 		return "", false
 	}
 	for _, hostKey := range []string{model.HostTypeApp, model.HostTypeExtension, model.HostTypeIDE} {
-		if wouldAdvanceWireProfileLocked(hostKey, subclient, obsVer, cleanCL, candVer) {
+		if h.wouldAdvanceWireProfileLocked(hostKey, subclient, obsVer, cleanCL, candVer) {
 			return subclient, true
 		}
 	}
 	return "", false
 }
 
-func wouldAdvanceWireProfileLocked(hostKey, subclient, version, cleanCL string, candVer parsedCloudCodeVersion) bool {
-	next, ok := mergeNextHostBuildProfileLocked(hostKey, subclient, version, cleanCL, candVer, true)
-	return ok && next != cloudCodeHostProfiles[hostKey]
+func (h *HostProfiles) wouldAdvanceWireProfileLocked(hostKey, subclient, version, cleanCL string, candVer parsedCloudCodeVersion) bool {
+	next, ok := h.mergeNextHostBuildProfileLocked(hostKey, subclient, version, cleanCL, candVer, true)
+	return ok && next != h.profiles[hostKey]
 }

@@ -3,14 +3,7 @@ package service
 import (
 	"context"
 	"sync"
-	"sync/atomic"
 )
-
-var autoBackgroundTasksDisabled atomic.Bool
-
-func shouldSkipAutoBackgroundTasks() bool {
-	return autoBackgroundTasksDisabled.Load()
-}
 
 // serviceLifecycle 集中管理 StudioService 的启动、关闭、父上下文与后台协程计数，
 // 消除分散在各 RPC/同步文件中的重复锁+WaitGroup 样板。

@@ -58,7 +58,7 @@ func TestHostPathsInstallationResolution(t *testing.T) {
 	if _, err := resolveHostCandidates(context.Background(), "windows", model.HostTypeApp, []string{root}, discover); err != nil || calls != 0 {
 		t.Fatalf("valid standard installation used registry: %v %d", err, calls)
 	}
-	if _, err := resolveHostInstallation(context.Background(), model.HostTypeApp, filepath.Join(dir, "missing")); err == nil {
+	if _, err := ResolveHostInstallation(context.Background(), model.HostTypeApp, filepath.Join(dir, "missing")); err == nil {
 		t.Fatal("invalid custom path fell back")
 	}
 
@@ -327,8 +327,7 @@ func TestHostPathsDetectorEnvironmentReadFailure(t *testing.T) {
 	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
 
 	failure := errors.New("fixture environment read denied")
-	ownership.SetSystemEnvironmentHooksForTest(func() (string, bool, error) { return "", false, failure }, nil, nil)
-	t.Cleanup(func() { ownership.SetSystemEnvHooksForTest(nil, nil, nil) })
+	ownershipStore.SetEnvironment(func() (string, bool, error) { return "", false, failure }, nil, nil)
 	exe := filepath.Join(home, "Antigravity.exe")
 	pathFixture(t, exe, []byte("fixture, never executed"), 0700)
 	manager := NewHostManager(ownershipStore)
@@ -407,11 +406,10 @@ func TestHostLauncherPreservesUserFiles(t *testing.T) {
 	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(dir, "receipts"))
 
 	t.Setenv("LOCALAPPDATA", dir)
-	ownership.SetSystemEnvironmentHooksForTest(func() (string, bool, error) {
+	ownershipStore.SetEnvironment(func() (string, bool, error) {
 		t.Fatal("CLI must not read unowned global environment")
 		return "", false, nil
 	}, func(string) error { t.Fatal("CLI changed global environment"); return nil }, func() error { t.Fatal("CLI unset global environment"); return nil })
-	t.Cleanup(func() { ownership.SetSystemEnvHooksForTest(nil, nil, nil) })
 	t.Setenv("HOME", dir)
 	t.Setenv("USERPROFILE", dir)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "xdg"))

@@ -80,36 +80,25 @@ func IsAPIVersionSegment(segment string) bool {
 	return rest == ""
 }
 
-// NewProviderModelProbeClient 复用出站策略和重定向限制。返回的清理函数只释放为本次探测创建的连接池。
-func NewProviderModelProbeClient(baseClient *http.Client, provider model.Provider) (*http.Client, func()) {
+// ProviderModelProbeClient 在当前出站连接池上应用服务商的超时和重定向约束。
+func (r *Registry) ProviderModelProbeClient(provider model.Provider) *http.Client {
 	timeoutMs := provider.RequestTimeoutMs
 	if timeoutMs < 3000 {
 		timeoutMs = 10000
 	}
 	timeout := time.Duration(min(timeoutMs, 30000)) * time.Millisecond
-	closeIdle := func() {}
-	if baseClient == nil {
-		baseClient, closeIdle = newAutoProxyClient(timeout)
-	}
-	return ProviderProbeClient(baseClient, timeout, provider), closeIdle
+	return ProviderProbeClient(r.GlobalAPIClient(), timeout, provider)
 }
 
-// TestProviderModelWithClient 使用指定 HTTP 客户端（如全局出站代理客户端）探测自定义 Provider 模型连通性。
-func TestProviderModelWithClient(ctx context.Context, provider model.Provider, modelID string, baseClient *http.Client) *model.ModelTestResult {
-	return TestProviderModelWithOptions(ctx, provider, modelID, baseClient, ProviderModelProbeOptions{})
-}
-
-// TestProviderModelWithOptions 探测自定义 Provider 模型连通性，并可选核验 Fast 加速档或指定推理档位。
-func TestProviderModelWithOptions(
+// TestProviderModel 探测服务商模型，并可选核验 Fast 加速档或指定推理档位。
+func (r *Registry) TestProviderModel(
 	ctx context.Context,
 	provider model.Provider,
 	modelID string,
-	baseClient *http.Client,
 	opts ProviderModelProbeOptions,
 ) *model.ModelTestResult {
 	start := time.Now()
-	client, closeIdle := NewProviderModelProbeClient(baseClient, provider)
-	defer closeIdle()
+	client := r.ProviderModelProbeClient(provider)
 
 	effectiveProvider := provider
 	if effectiveProvider.Protocol == "" {
@@ -130,7 +119,7 @@ func TestProviderModelWithOptions(
 	}
 
 	// 服务账号 JSON 鉴权：换取 access token，并补全 Vertex 项目级地址
-	reqURL, googleToken, err := ResolveGoogleServiceAccountAuth(ctx, client, effectiveProvider, reqURL)
+	reqURL, googleToken, err := r.ResolveGoogleServiceAccountAuth(ctx, client, effectiveProvider, reqURL)
 	if err != nil {
 		return &model.ModelTestResult{
 			BindingID:            modelID,
@@ -324,7 +313,7 @@ func applyProbeReasoningMapping(protocol string, payload map[string]any, mapping
 	}
 }
 
-func TestOfficialModelWithProjectWriter(
+func (r *Registry) TestOfficialModelWithProjectWriter(
 	ctx context.Context,
 	account *model.AccountInfo,
 	modelID string,
@@ -393,7 +382,7 @@ func TestOfficialModelWithProjectWriter(
 		projectID = strings.TrimSpace(account.CloudCodeProjectID)
 	}
 	if projectID == "" {
-		onboarded, onboardErr := TryAutoOnboardFromLoadCodeAssist(ctx, client, baseURL, account.Tokens.AccessToken, userAgent, loadBody)
+		onboarded, onboardErr := r.Projects().TryAutoOnboardFromLoadCodeAssist(ctx, client, baseURL, account.Tokens.AccessToken, userAgent, loadBody)
 		if onboardErr != nil || onboarded == "" {
 			errMsg := ErrMissingCloudCodeProjectID.Error()
 			if onboardErr != nil {

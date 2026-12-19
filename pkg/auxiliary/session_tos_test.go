@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -14,10 +13,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
-func TestMain(m *testing.M) {
-	network.SetCloudCodeHostVersion("2.34.0")
-	os.Exit(m.Run())
-}
+func fixtureUserAgent() string { return network.CloudCodeUserAgent("2.34.0", "hub") }
 
 func TestAuxiliaryProjectWriteFailureStopsGeneration(t *testing.T) {
 	account := model.AccountInfo{ID: "selected", Profile: model.AccountProfile{Email: "selected@example.invalid"}, Tokens: model.OAuthTokens{AccessToken: "fixture"}}
@@ -41,9 +37,9 @@ func TestAuxiliaryProjectWriteFailureStopsGeneration(t *testing.T) {
 			}
 			var err error
 			if op == "title" {
-				_, err = GenerateTitles(t.Context(), SessionTitleGenerationRequest{TitleRequest: TitleRequest{Conversation: "fixture"}, ModelID: "gemini-test", Account: &account, HTTPClient: client, WriteProjectID: write})
+				_, err = GenerateTitles(t.Context(), SessionTitleGenerationRequest{UserAgentProvider: fixtureUserAgent, TitleRequest: TitleRequest{Conversation: "fixture"}, ModelID: "gemini-test", Account: &account, HTTPClient: client, WriteProjectID: write})
 			} else {
-				_, err = OptimizePrompt(t.Context(), PromptOptimizeRequest{Text: "fixture", ModelID: "gemini-test", Account: &account, HTTPClient: client, WriteProjectID: write})
+				_, err = OptimizePrompt(t.Context(), PromptOptimizeRequest{UserAgentProvider: fixtureUserAgent, Text: "fixture", ModelID: "gemini-test", Account: &account, HTTPClient: client, WriteProjectID: write})
 			}
 			if loads != 1 || generations != 0 || !errors.Is(err, writeErr) {
 				t.Fatalf("loads=%d generations=%d err=%v, want one lookup, no generation and the storage error", loads, generations, err)
@@ -54,15 +50,6 @@ func TestAuxiliaryProjectWriteFailureStopsGeneration(t *testing.T) {
 
 func TestSessionStrictUserAgentAndProjectIDGuards(t *testing.T) {
 	t.Run("auxiliary text and title generation reject empty user-agent", func(t *testing.T) {
-		origProfiles := network.HostBuildProfileSnapshot()
-		t.Cleanup(func() {
-			network.ResetCloudCodeHostProfilesForTest()
-			for k, p := range origProfiles {
-				network.AdvanceHostBuildProfile(k, p.Subclient, p.Version, p.BuildCL)
-			}
-		})
-		network.ResetCloudCodeHostProfilesForTest()
-
 		var hits atomic.Int32
 		client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 			hits.Add(1)
@@ -107,11 +94,12 @@ func TestSessionStrictUserAgentAndProjectIDGuards(t *testing.T) {
 		})}
 
 		_, optErr := OptimizePrompt(context.Background(), PromptOptimizeRequest{
-			Text:             "improve prompt",
-			ModelID:          "gemini-3-flash",
-			Account:          &model.AccountInfo{ID: "acc-no-proj", Tokens: model.OAuthTokens{AccessToken: "tok"}},
-			HTTPClient:       client,
-			OfficialEndpoint: "https://session-no-proj.invalid/generate",
+			UserAgentProvider: fixtureUserAgent,
+			Text:              "improve prompt",
+			ModelID:           "gemini-3-flash",
+			Account:           &model.AccountInfo{ID: "acc-no-proj", Tokens: model.OAuthTokens{AccessToken: "tok"}},
+			HTTPClient:        client,
+			OfficialEndpoint:  "https://session-no-proj.invalid/generate",
 		})
 		if !errors.Is(optErr, network.ErrMissingCloudCodeProjectID) {
 			t.Fatalf("expected OptimizePrompt ErrMissingCloudCodeProjectID, got %v", optErr)
@@ -122,8 +110,9 @@ func TestSessionStrictUserAgentAndProjectIDGuards(t *testing.T) {
 			ModelID:      "gemini-3-flash",
 			IsZh:         true,
 			AuxiliaryExecution: AuxiliaryExecution{
-				Account:    &model.AccountInfo{ID: "acc-no-proj-title", Tokens: model.OAuthTokens{AccessToken: "tok"}},
-				HTTPClient: client,
+				UserAgentProvider: fixtureUserAgent,
+				Account:           &model.AccountInfo{ID: "acc-no-proj-title", Tokens: model.OAuthTokens{AccessToken: "tok"}},
+				HTTPClient:        client,
 			},
 		})
 		if !errors.Is(titleErr, network.ErrMissingCloudCodeProjectID) {

@@ -74,7 +74,7 @@ func TestQuotaPoller_RefreshCommitCancelAndDeduplicate(t *testing.T) {
 		t.Fatalf("new account store: %v", err)
 	}
 	recorder := &quotaEventRecorder{}
-	refresher := NewRefresher(NewFetcher(nil, nil, nil), accountStore, recorder)
+	refresher := NewRefresher(NewFetcher(nil, nil, nil, fixtureUserAgent), accountStore, recorder)
 	poller := NewQuotaPollerWithRefresher(refresher, accountStore, nil, nil)
 	account := model.AccountInfo{
 		ID:      "account-1",
@@ -183,7 +183,7 @@ func TestQuotaPoller_StopAndRestartWaitForGeneration(t *testing.T) {
 	var calls atomic.Int32
 	started := make(chan int32, 32)
 	cancelled := make(chan int32, 32)
-	fetcher := NewFetcher(nil, nil, nil)
+	fetcher := NewFetcher(nil, nil, nil, fixtureUserAgent)
 	fetcher.clientRegistry.GlobalAPIClient().Transport = quotaRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		call := calls.Add(1)
 		started <- call
@@ -288,7 +288,7 @@ func TestQuotaPoller_LowQuotaActiveAccountUsesShorterInterval(t *testing.T) {
 	if err := accountStore.SaveAccounts([]model.AccountInfo{activeAcc, idleAcc}); err != nil {
 		t.Fatalf("save accounts: %v", err)
 	}
-	poller := NewQuotaPoller(NewFetcher(nil, nil, nil), accountStore, configStore, nil, func() []model.AccountInfo {
+	poller := NewQuotaPoller(NewFetcher(nil, nil, nil, fixtureUserAgent), accountStore, configStore, nil, func() []model.AccountInfo {
 		return []model.AccountInfo{activeAcc}
 	})
 
@@ -441,7 +441,7 @@ func TestQuotaPoller_BackgroundJitterAndConcurrencyCap(t *testing.T) {
 	for i := 0; i < 20; i++ {
 		due = append(due, model.AccountInfo{ID: "bg-" + string(rune('a'+i))})
 	}
-	poller := NewQuotaPoller(NewFetcher(nil, nil, nil), accountStore, configStore, nil, nil)
+	poller := NewQuotaPoller(NewFetcher(nil, nil, nil, fixtureUserAgent), accountStore, configStore, nil, nil)
 	cfg := configStore.Get()
 
 	// 1. 非活跃后台账号应获得正抖动错峰，同时 RefreshState 对外仍保持精确基准值 1800s
@@ -459,7 +459,7 @@ func TestQuotaPoller_BackgroundJitterAndConcurrencyCap(t *testing.T) {
 
 	// 每个账号单独成批，限额仍须按整个实例生效。排队期间失效的账号不应访问上游。
 	synctest.Test(t, func(t *testing.T) {
-		poller := NewQuotaPoller(NewFetcher(nil, nil, nil), accountStore, configStore, nil, nil)
+		poller := NewQuotaPoller(NewFetcher(nil, nil, nil, fixtureUserAgent), accountStore, configStore, nil, nil)
 		accounts := due[:8]
 		for i := range accounts {
 			accounts[i].Tokens.AccessToken = accounts[i].ID
@@ -543,7 +543,7 @@ func TestQuotaPoller_SkipsSuspendedAndRevokedAccounts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new config store: %v", err)
 	}
-	poller := NewQuotaPoller(NewFetcher(nil, nil, nil), accountStore, configStore, nil, nil)
+	poller := NewQuotaPoller(NewFetcher(nil, nil, nil, fixtureUserAgent), accountStore, configStore, nil, nil)
 
 	if got := poller.RefreshState("acc-tos").NextRefreshAt; got != 0 {
 		t.Fatalf("ToS account NextRefreshAt = %d, want 0", got)
@@ -590,7 +590,7 @@ func TestBackgroundPollReusesCachedProjectAndFallsBackOn404(t *testing.T) {
 	defer server.Close()
 	t.Setenv(network.EnvCloudCodeURL, server.URL)
 
-	fetcher := NewFetcher(nil, nil, nil)
+	fetcher := NewFetcher(nil, nil, nil, fixtureUserAgent)
 	credits := 120.5
 	tierName := "Google AI Pro"
 	existing := &model.AccountQuotaSnapshot{
@@ -653,7 +653,7 @@ func TestQuotaPollerIdleDetectorScalesBackgroundInterval(t *testing.T) {
 	}
 
 	var idle atomic.Bool
-	poller := NewQuotaPoller(NewFetcher(nil, nil, nil), accountStore, configStore, nil, nil)
+	poller := NewQuotaPoller(NewFetcher(nil, nil, nil, fixtureUserAgent), accountStore, configStore, nil, nil)
 	poller.SetIdleDetector(idle.Load)
 
 	cfg := configStore.Get()
@@ -695,7 +695,7 @@ func TestQuotaPoller_StopWithConcurrentIdleDetectorNoDeadlock(t *testing.T) {
 	inDetector := make(chan struct{})
 	releaseDetector := make(chan struct{})
 	var enteredOnce sync.Once
-	poller := NewQuotaPoller(NewFetcher(nil, nil, nil), accountStore, configStore, nil, nil)
+	poller := NewQuotaPoller(NewFetcher(nil, nil, nil, fixtureUserAgent), accountStore, configStore, nil, nil)
 	poller.SetIdleDetector(func() bool {
 		enteredOnce.Do(func() { close(inDetector) })
 		<-releaseDetector

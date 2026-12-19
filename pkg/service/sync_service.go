@@ -42,10 +42,16 @@ func (s *StudioService) clearSyncAccountTombstones(emails ...string) {
 }
 
 func (s *StudioService) syncHTTPClient(networkMode string) *http.Client {
-	if networkMode == model.SyncNetworkFollowStudio && s != nil && s.clientRegistry != nil {
-		if tr := s.clientRegistry.GlobalTransport(); tr != nil {
-			return &http.Client{Timeout: 45 * time.Second, Transport: tr}
+	const timeout = 45 * time.Second
+	if networkMode == model.SyncNetworkFollowStudio {
+		if s == nil || s.clientRegistry == nil {
+			return nil
 		}
+		tr := s.clientRegistry.GlobalTransport()
+		if tr == nil {
+			return nil
+		}
+		return &http.Client{Timeout: timeout, Transport: tr}
 	}
 	directTransport := &http.Transport{
 		Proxy: nil,
@@ -58,7 +64,7 @@ func (s *StudioService) syncHTTPClient(networkMode string) *http.Client {
 		IdleConnTimeout:       60 * time.Second,
 		ExpectContinueTimeout: 2 * time.Second,
 	}
-	return &http.Client{Timeout: 45 * time.Second, Transport: directTransport}
+	return &http.Client{Timeout: timeout, Transport: directTransport}
 }
 
 func (s *StudioService) buildSyncTargetStatus() (model.SyncTargetStatus, error) {

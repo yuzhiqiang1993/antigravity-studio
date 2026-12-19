@@ -191,7 +191,7 @@ data: [DONE]
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			result := TestProviderToolsWithStream(ctx, provider, "probe-model", upstream.Client(), true)
+			result := TestProviderToolsWithStream(ctx, provider, "probe-model", toolProbeClients(t, upstream.Client()), true)
 			if result.Status != "success" || result.StatusCode != 200 || calls.Load() != 2 {
 				t.Fatalf("result=%+v calls=%d", result, calls.Load())
 			}
@@ -219,7 +219,7 @@ func TestProviderToolProbeStreamRejectsInvalidFirstTurn(t *testing.T) {
 			}))
 			defer upstream.Close()
 			provider := model.Provider{Protocol: model.ProtocolOpenAIChatCompletions, BaseURL: upstream.URL}
-			result := TestProviderToolsWithStream(t.Context(), provider, "probe-model", upstream.Client(), true)
+			result := TestProviderToolsWithStream(t.Context(), provider, "probe-model", toolProbeClients(t, upstream.Client()), true)
 			if result.Status != "error" || result.StatusCode != 200 || calls.Load() != 1 || !strings.Contains(result.Error, tc.want) || !strings.Contains(result.Error, "第 1 轮") {
 				t.Fatalf("result=%+v calls=%d", result, calls.Load())
 			}
@@ -261,7 +261,7 @@ func TestProviderToolProbeStreamReportsFailedSecondTurn(t *testing.T) {
 			}))
 			defer upstream.Close()
 			provider := model.Provider{Protocol: model.ProtocolOpenAIChatCompletions, BaseURL: upstream.URL}
-			result := TestProviderToolsWithStream(t.Context(), provider, "probe-model", upstream.Client(), true)
+			result := TestProviderToolsWithStream(t.Context(), provider, "probe-model", toolProbeClients(t, upstream.Client()), true)
 			if result.Status != "error" || result.StatusCode != 200 || calls.Load() != 2 || !strings.Contains(result.Error, tc.want) || !strings.Contains(result.Error, "第 2 轮") {
 				t.Fatalf("result=%+v calls=%d", result, calls.Load())
 			}
@@ -307,7 +307,7 @@ data: {"response":{"status":"completed","output":[]}}
 	}))
 	defer upstream.Close()
 
-	res := TestProviderToolsWithStream(t.Context(), model.Provider{Protocol: model.ProtocolOpenAIResponses, BaseURL: upstream.URL + "/v1"}, "probe-model", upstream.Client(), true)
+	res := TestProviderToolsWithStream(t.Context(), model.Provider{Protocol: model.ProtocolOpenAIResponses, BaseURL: upstream.URL + "/v1"}, "probe-model", toolProbeClients(t, upstream.Client()), true)
 	if res.Status != "success" || res.StatusCode != 200 || calls.Load() != 2 {
 		t.Fatalf("result=%+v calls=%d", res, calls.Load())
 	}
@@ -360,7 +360,7 @@ data: {"candidates":[{"index":0,"finishReason":"STOP"}]}
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
 			start := time.Now()
-			res := TestProviderToolsWithStream(ctx, model.Provider{Protocol: tc.protocol, BaseURL: upstream.URL + "/v1"}, "probe-model", upstream.Client(), true)
+			res := TestProviderToolsWithStream(ctx, model.Provider{Protocol: tc.protocol, BaseURL: upstream.URL + "/v1"}, "probe-model", toolProbeClients(t, upstream.Client()), true)
 			if res.Status != "success" || res.StatusCode != 200 || calls.Load() != 2 {
 				t.Fatalf("result=%+v calls=%d", res, calls.Load())
 			}
@@ -399,7 +399,7 @@ func TestProviderToolProbeStreamDoneBeatsReadAheadLimitAndDecompressesGzip(t *te
 	}))
 	defer upstream.Close()
 
-	res := TestProviderToolsWithStream(t.Context(), model.Provider{Protocol: model.ProtocolOpenAIChatCompletions, BaseURL: upstream.URL + "/v1"}, "probe-model", upstream.Client(), true)
+	res := TestProviderToolsWithStream(t.Context(), model.Provider{Protocol: model.ProtocolOpenAIChatCompletions, BaseURL: upstream.URL + "/v1"}, "probe-model", toolProbeClients(t, upstream.Client()), true)
 	if res.Status != "success" || res.StatusCode != 200 || calls.Load() != 2 {
 		t.Fatalf("result=%+v calls=%d", res, calls.Load())
 	}

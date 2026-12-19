@@ -52,7 +52,7 @@ func TestRefreshAccessTokenContextCancelsRequest(t *testing.T) {
 	})
 	result := make(chan error, 1)
 	go func() {
-		_, _, err := NewOAuthFlowManager(clients).RefreshAccessTokenContext(ctx, "fixture-refresh", nil, nil)
+		_, _, err := NewOAuthFlowManager(clients, fixtureUserAgent).RefreshAccessTokenContext(ctx, "fixture-refresh", nil, nil)
 		result <- err
 	}()
 	select {
@@ -91,6 +91,7 @@ func TestClaudeScreeningCancellationDoesNotCommitStatus(t *testing.T) {
 			})
 			commits := 0
 			s := NewClaudeScreeningService(ClaudeScreeningDeps{
+				UserAgentProvider:  fixtureUserAgent,
 				ClientRegistry:     clients,
 				UpdateClaudeStatus: func(string, model.ProviderStatus) error { commits++; return nil },
 				RefreshAccessToken: func(refreshCtx context.Context, _ string) (string, int64, error) {
@@ -130,6 +131,7 @@ func TestClaudeScreeningSkipsChangedCredentials(t *testing.T) {
 	})
 	commits := 0
 	s := NewClaudeScreeningService(ClaudeScreeningDeps{
+		UserAgentProvider:  fixtureUserAgent,
 		ClientRegistry:     clients,
 		UpdateClaudeStatus: func(string, model.ProviderStatus) error { commits++; return nil },
 		RefreshAccessToken: func(context.Context, string) (string, int64, error) {
@@ -239,7 +241,7 @@ func TestOAuthExchangeUsesClientRegistryAndRetriesEOF(t *testing.T) {
 		proxyHit.Store(true)
 		switch r.URL.Path {
 		case "/token":
-			if r.UserAgent() != network.DefaultCloudCodeHostUserAgent() {
+			if r.UserAgent() != fixtureUserAgent() {
 				t.Errorf("unexpected OAuth token User-Agent: %q", r.UserAgent())
 			}
 			if tokenAttempts.Add(1) == 1 {
@@ -256,7 +258,7 @@ func TestOAuthExchangeUsesClientRegistryAndRetriesEOF(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"access_token":"at-1","refresh_token":"rt-1","expires_in":3600,"token_type":"Bearer"}`))
 		case "/userinfo":
-			if r.UserAgent() != network.DefaultCloudCodeHostUserAgent() {
+			if r.UserAgent() != fixtureUserAgent() {
 				t.Errorf("unexpected OAuth userinfo User-Agent: %q", r.UserAgent())
 			}
 			w.Header().Set("Content-Type", "application/json")
@@ -288,8 +290,9 @@ func TestOAuthExchangeUsesClientRegistryAndRetriesEOF(t *testing.T) {
 	})
 
 	manager := &OAuthFlowManager{
-		tokenURL:    "http://oauth2.example.test/token",
-		userInfoURL: "http://oauth2.example.test/userinfo",
+		userAgentProvider: fixtureUserAgent,
+		tokenURL:          "http://oauth2.example.test/token",
+		userInfoURL:       "http://oauth2.example.test/userinfo",
 	}
 	manager.SetClientRegistry(reg)
 
@@ -411,9 +414,10 @@ func TestOAuthCallbackFailureRendersErrorPageAndAllowsManualRetry(t *testing.T) 
 	defer oauthUpstream.Close()
 
 	manager := &OAuthFlowManager{
-		openURL:     func(context.Context, string) error { return nil },
-		tokenURL:    oauthUpstream.URL + "/token",
-		userInfoURL: oauthUpstream.URL + "/userinfo",
+		userAgentProvider: fixtureUserAgent,
+		openURL:           func(context.Context, string) error { return nil },
+		tokenURL:          oauthUpstream.URL + "/token",
+		userInfoURL:       oauthUpstream.URL + "/userinfo",
 	}
 	t.Cleanup(manager.CancelAuthorization)
 
@@ -525,7 +529,7 @@ func TestWakeAccountCandidateFailureAlignment(t *testing.T) {
 
 	// 1. 首模型 429、回退模型 403：ExecutedModelID / ErrorMessage / IsRateLimited 必须同源指向 429 模型
 	res, err := WakeAccountWithCandidatesContext(
-		context.Background(),
+		WithWakeUserAgentProvider(context.Background(), fixtureUserAgent),
 		acc,
 		"tok-1",
 		[]string{"gemini-3.8-flash-high", "gemini-2.5-flash"},
@@ -544,7 +548,7 @@ func TestWakeAccountCandidateFailureAlignment(t *testing.T) {
 
 	// 2. 首模型 500、回退模型期间取消上下文：返回当前实际尝试的模型 ID
 	cancelRes, cancelErr := WakeAccountWithCandidatesContext(
-		ctx,
+		WithWakeUserAgentProvider(ctx, fixtureUserAgent),
 		acc,
 		"tok-1",
 		[]string{"gemini-500-first", "gemini-cancel-second"},
@@ -580,7 +584,7 @@ func TestClaudeScreeningMessageAndNotFoundLabel(t *testing.T) {
 	defer upstream.Close()
 	t.Setenv("ANTIGRAVITY_CLOUD_CODE_URL", upstream.URL)
 
-	svc := NewClaudeScreeningService(ClaudeScreeningDeps{})
+	svc := NewClaudeScreeningService(ClaudeScreeningDeps{UserAgentProvider: fixtureUserAgent})
 	err := svc.executeRound(context.Background(), model.AccountInfo{ID: "acc-claude"}, m1, 1, "tok", "proj")
 	if err == nil {
 		t.Fatal("expected 404 error")
@@ -624,7 +628,7 @@ func TestWakeAccountStreamEarlyExitOnCloudCodeEnvelope(t *testing.T) {
 	})
 
 	res, err := WakeAccountWithCandidatesContext(
-		ctx,
+		WithWakeUserAgentProvider(ctx, fixtureUserAgent),
 		&model.AccountInfo{ID: "acc-early-exit"},
 		"tok-early",
 		[]string{"gemini-3.8-flash-high"},
@@ -678,8 +682,9 @@ func TestGoogleAuthUserInfoRejectsNon200Response(t *testing.T) {
 	defer srv.Close()
 
 	mgr := &OAuthFlowManager{
-		tokenURL:    srv.URL + "/token",
-		userInfoURL: srv.URL + "/userinfo",
+		userAgentProvider: fixtureUserAgent,
+		tokenURL:          srv.URL + "/token",
+		userInfoURL:       srv.URL + "/userinfo",
 	}
 	_, err := mgr.ImportEntryViaRefreshTokenContext(context.Background(), RefreshTokenEntry{
 		Token: "1//fake-refresh",
@@ -698,7 +703,8 @@ func TestRefreshAccessTokenSingleflightAndCancelIsolation(t *testing.T) {
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	mgr := &OAuthFlowManager{
-		tokenURL: "https://oauth-singleflight.invalid/token",
+		userAgentProvider: fixtureUserAgent,
+		tokenURL:          "https://oauth-singleflight.invalid/token",
 	}
 	client := &http.Client{
 		Transport: refreshContextTransport(func(req *http.Request) (*http.Response, error) {
@@ -839,7 +845,7 @@ func TestDoOAuthRequestWithRetryHandlesTwoConsecutiveEOFs(t *testing.T) {
 		}),
 	}
 
-	resp, err := doOAuthRequestWithRetry(context.Background(), client, http.MethodPost, "https://oauth2.googleapis.com/token", "grant_type=refresh_token", nil)
+	resp, err := doOAuthRequestWithRetry(context.Background(), client, http.MethodPost, "https://oauth2.googleapis.com/token", "grant_type=refresh_token", nil, fixtureUserAgent)
 	if err != nil {
 		t.Fatalf("doOAuthRequestWithRetry failed after transient EOFs: %v", err)
 	}

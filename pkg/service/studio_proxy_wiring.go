@@ -131,7 +131,7 @@ func initializeProxyCatalog(svc *StudioService) {
 	// 非测试隔离模式下，启动期同步探测本机磁盘真实安装的宿主版本（不扫进程表、不发外网），
 	// 并仅当磁盘缓存中的 build_cl 与当前真实安装版本一致时才复用，防旧版本 CL 污染。
 	installedVersions := make(map[string]string, 4)
-	if !shouldSkipAutoBackgroundTasks() {
+	if svc.automaticTasks {
 		for _, h := range detectLocalInstalledHosts(svc, svc.operationContext()) {
 			if h.IsInstalled && strings.TrimSpace(h.Version) != "" {
 				key := string(model.NormalizeOfficialCatalogHostType(h.Type))
@@ -141,17 +141,17 @@ func initializeProxyCatalog(svc *StudioService) {
 			}
 		}
 	}
-	if reg := svc.identities; reg != nil {
+	if reg := svc.identities; reg != nil && svc.clientRegistry != nil {
 		if ver, cl := reg.CloudCodeHostBuild(); ver != "" || cl != "" {
 			if appInstalled := installedVersions[string(model.HostTypeApp)]; appInstalled == "" || appInstalled == ver {
-				network.AdvanceCloudCodeHostBuild(ver, cl)
+				svc.clientRegistry.Hosts().AdvanceCloudCodeHostBuild(ver, cl)
 			}
 		}
 		for hostKey, entry := range reg.CloudCodeHostBuilds() {
 			if instVer := installedVersions[hostKey]; instVer != "" && entry.Version != instVer {
 				continue
 			}
-			network.AdvanceHostBuildProfile(hostKey, entry.Subclient, entry.Version, entry.BuildCL)
+			svc.clientRegistry.Hosts().AdvanceHostBuildProfile(hostKey, entry.Subclient, entry.Version, entry.BuildCL)
 		}
 	}
 	if proxyServer != nil {

@@ -105,7 +105,7 @@ func (m *HostManager) detectHostWithPIDs(hostType model.HostType, actualPort int
 		if scan != nil {
 			scan.err = errors.Join(scan.err, err)
 		} else {
-			logProbeError("detect host", err)
+			LogProbeError("detect host", err)
 		}
 	}
 	return status
@@ -144,7 +144,7 @@ func (m *HostManager) detectHostWithPIDsContext(ctx context.Context, hostType mo
 		status.CustomPath = &custom
 	}
 	var configuredEndpoint string
-	installation, installErr := resolveHostInstallation(ctx, hostType, custom)
+	installation, installErr := ResolveHostInstallation(ctx, hostType, custom)
 	if installErr == nil {
 		applyResolvedInstallation(&status, hostType, installation)
 	}
@@ -184,7 +184,7 @@ func (m *HostManager) detectHostWithPIDsContext(ctx context.Context, hostType mo
 
 	// 真实读取宿主当前登录账号：只有宿主处于运行态且凭据库可读时才回填，
 	// 读不到即保持 nil，禁止用池内主账号反推宿主登录态。
-	credentialActive := status.IsInstalled && hostType == model.HostTypeApp && hasLocalGeminiAPIKeyCredential(ctx)
+	credentialActive := status.IsInstalled && hostType == model.HostTypeApp && m.gemini.exists(ctx)
 	var runtimeActive bool
 	var accountErr error
 	if status.IsRunning {
@@ -230,7 +230,7 @@ func (m *HostManager) resolveHostExternalEndpoints(
 	}
 	// 检查 Antigravity 2.0 外部企业网关覆盖（admin_settings.json / AGY_LLM_GATEWAY_URL / ~/.antigravity/settings.json）
 	if hostType == model.HostTypeApp || hostType == model.HostTypeCLI {
-		if enterpriseUrl := detectExternalEnterpriseGateway(hostType, targetEndpoint); enterpriseUrl != "" {
+		if enterpriseUrl := detectExternalEnterpriseGateway(hostType, targetEndpoint, m.adminSettingsPath); enterpriseUrl != "" {
 			if externalUrl == "" {
 				externalUrl = enterpriseUrl
 			}
@@ -343,21 +343,12 @@ func (m *HostManager) readHostActiveEmailContext(parent context.Context, hostTyp
 
 func (m *HostManager) findHostPIDs(hostType model.HostType) []int {
 	pids, err := m.FindHostPIDsContext(context.Background(), hostType)
-	logProbeError("find host processes", err)
+	LogProbeError("find host processes", err)
 	return pids
 }
 
 func isProcessScanPermissionError(err error) bool {
-	if err == nil {
-		return false
-	}
-	if errors.Is(err, os.ErrPermission) {
-		return true
-	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "operation not permitted") ||
-		strings.Contains(msg, "permission denied") ||
-		strings.Contains(msg, "access is denied")
+	return errors.Is(err, os.ErrPermission)
 }
 
 func (m *HostManager) FindHostPIDsContext(ctx context.Context, hostType model.HostType) ([]int, error) {

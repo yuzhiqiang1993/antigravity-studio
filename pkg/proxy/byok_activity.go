@@ -82,7 +82,7 @@ func (a *byokActivity) register(r *http.Request, bodyBytes []byte, requestedMode
 		s.inFlightRegistry.UpdatePhase(a.reqID, model.PhaseThinking, 0, 0)
 		s.seedInFlightLiveAction(a.reqID, sess)
 	} else {
-		a.reqID = fmt.Sprintf("req_%d_%d", time.Now().UnixNano(), reqCounter.Add(1))
+		a.reqID = s.nextRequestID()
 	}
 }
 

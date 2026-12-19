@@ -33,7 +33,7 @@ func makeCatalogPayload(count int) string {
 
 func TestProbeFetchDetectsIneligibleLocationAndProxyInterception(t *testing.T) {
 	t.Run("loadCodeAssist_ineligible_location", func(t *testing.T) {
-		probe := NewProbeWithHTTPDoer(roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		probe := NewProbeWithHTTPDoer(nil, roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			return &http.Response{
 				StatusCode: http.StatusOK,
 				Body: io.NopCloser(strings.NewReader(
@@ -53,7 +53,7 @@ func TestProbeFetchDetectsIneligibleLocationAndProxyInterception(t *testing.T) {
 	})
 
 	t.Run("fetchAvailableModels_html_intercept", func(t *testing.T) {
-		probe := NewProbeWithHTTPDoer(roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		probe := NewProbeWithHTTPDoer(nil, roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			return &http.Response{
 				StatusCode: http.StatusOK,
 				Body:       io.NopCloser(strings.NewReader(`<html><body>Proxy Login Required</body></html>`)),
@@ -76,7 +76,7 @@ func TestProbeCompletenessShieldPreservesHealthyCacheOnDegradedCatalog(t *testin
 	src := Source{Host: "app", AccountID: "acc-1", Generation: 1}
 	bodyToServe := makeCatalogPayload(6)
 
-	probe := NewProbeWithHTTPDoer(roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	probe := NewProbeWithHTTPDoer(nil, roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		return &http.Response{
 			StatusCode: http.StatusOK,
 			Body:       io.NopCloser(strings.NewReader(bodyToServe)),

@@ -79,8 +79,9 @@ func TestTitleGenerationContract(t *testing.T) {
 		ModelID: "gemini-test",
 		IsZh:    true,
 		AuxiliaryExecution: AuxiliaryExecution{
-			Account:    &model.AccountInfo{ID: "acc-title", CloudCodeProjectID: "proj-title-test", Tokens: model.OAuthTokens{AccessToken: "access-token"}},
-			HTTPClient: client,
+			UserAgentProvider: fixtureUserAgent,
+			Account:           &model.AccountInfo{ID: "acc-title", CloudCodeProjectID: "proj-title-test", Tokens: model.OAuthTokens{AccessToken: "access-token"}},
+			HTTPClient:        client,
 		},
 	})
 	if err != nil {
@@ -108,8 +109,9 @@ func TestTitleResponseSizeLimit(t *testing.T) {
 				ModelID:      "gemini-test",
 				IsZh:         true,
 				AuxiliaryExecution: AuxiliaryExecution{
-					Account:    &model.AccountInfo{ID: "acc-title", CloudCodeProjectID: "proj-title-test", Tokens: model.OAuthTokens{AccessToken: "test-token"}},
-					HTTPClient: client,
+					UserAgentProvider: fixtureUserAgent,
+					Account:           &model.AccountInfo{ID: "acc-title", CloudCodeProjectID: "proj-title-test", Tokens: model.OAuthTokens{AccessToken: "test-token"}},
+					HTTPClient:        client,
 				},
 			})
 		}},
@@ -119,6 +121,7 @@ func TestTitleResponseSizeLimit(t *testing.T) {
 				ModelID:      "test-model",
 				IsZh:         true,
 				AuxiliaryExecution: AuxiliaryExecution{
+					UserAgentProvider: fixtureUserAgent,
 					ForceLocalProxy:   true,
 					LocalProxyBaseURL: "http://127.0.0.1:1",
 					HTTPClient:        client,
@@ -182,8 +185,9 @@ func TestTitleResponseErrorLimits(t *testing.T) {
 				ModelID:      "gemini-test",
 				IsZh:         true,
 				AuxiliaryExecution: AuxiliaryExecution{
-					Account:    &model.AccountInfo{ID: "acc-title", CloudCodeProjectID: "proj-title-test", Tokens: model.OAuthTokens{AccessToken: "test-token"}},
-					HTTPClient: client,
+					UserAgentProvider: fixtureUserAgent,
+					Account:           &model.AccountInfo{ID: "acc-title", CloudCodeProjectID: "proj-title-test", Tokens: model.OAuthTokens{AccessToken: "test-token"}},
+					HTTPClient:        client,
 				},
 			})
 		}},
@@ -193,6 +197,7 @@ func TestTitleResponseErrorLimits(t *testing.T) {
 				ModelID:      "test-model",
 				IsZh:         true,
 				AuxiliaryExecution: AuxiliaryExecution{
+					UserAgentProvider: fixtureUserAgent,
 					ForceLocalProxy:   true,
 					LocalProxyBaseURL: "http://127.0.0.1:1",
 					HTTPClient:        client,

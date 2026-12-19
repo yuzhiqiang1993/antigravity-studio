@@ -2,7 +2,6 @@ package auth
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -32,7 +31,10 @@ func (m *OAuthFlowManager) SetUserAgentProvider(provider func() string) {
 func (m *OAuthFlowManager) resolveUserAgentProvider() func() string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.userAgentProvider
+	if m.userAgentProvider != nil {
+		return m.userAgentProvider
+	}
+	return m.clientRegistry.Hosts().UserAgent
 }
 
 func (m *OAuthFlowManager) clients() *network.Registry {
@@ -74,18 +76,7 @@ func (m *OAuthFlowManager) resolveUserInfoURL() string {
 }
 
 func isTransientOAuthConnError(err error) bool {
-	if err == nil {
-		return false
-	}
-	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-		return true
-	}
-	lower := strings.ToLower(err.Error())
-	return strings.Contains(lower, ": eof") ||
-		strings.HasSuffix(lower, "eof") ||
-		strings.Contains(lower, "connection reset") ||
-		strings.Contains(lower, "broken pipe") ||
-		strings.Contains(lower, "server closed idle connection")
+	return network.TransportFailureOf(err) == network.TransportInterrupted
 }
 
 var oauthRetryBackoffs = []time.Duration{

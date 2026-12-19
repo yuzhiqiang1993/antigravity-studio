@@ -20,7 +20,9 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
-var reqCounter atomic.Int64
+func (s *Server) nextRequestID() string {
+	return fmt.Sprintf("req_%d_%d", time.Now().UnixNano(), s.reqCounter.Add(1))
+}
 
 // UpstreamHealthSignal 描述代理转发过程中观测到的上游节点与官方目录健康信号。
 type UpstreamHealthSignal struct {
@@ -34,6 +36,7 @@ type UpstreamHealthSignal struct {
 }
 
 type Server struct {
+	reqCounter          atomic.Int64
 	identities          *store.OfficialIdentityRegistry
 	sessionSources      requestctx.SessionSourceCache
 	lifecycleMu         sync.Mutex // 串行化端口切换与启停，不阻塞处理请求时读取运行状态。

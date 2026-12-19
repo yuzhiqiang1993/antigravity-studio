@@ -19,8 +19,9 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
+func fixtureUserAgent() string { return network.CloudCodeUserAgent("2.34.0", "hub") }
+
 func TestMain(m *testing.M) {
-	network.SetCloudCodeHostVersion("2.34.0")
 	wakeTargetDelayFn = nil
 	wakeAccountJitterFn = nil
 	wakeCandidateRetryDelayFn = nil
@@ -41,6 +42,7 @@ func TestClaudeScreeningRiskRequiresForbiddenStatus(t *testing.T) {
 	} {
 		acc := model.AccountInfo{ID: "fixture"}
 		svc := NewClaudeScreeningService(ClaudeScreeningDeps{
+			UserAgentProvider: fixtureUserAgent,
 			ScreenAccount: func(context.Context, model.AccountInfo, []ClaudeModelOption, int, func(int, int, string)) error {
 				return tc.err
 			},
@@ -88,6 +90,7 @@ func TestClaudeScreeningOnlyCommitsModelEvidence(t *testing.T) {
 			}
 			singleWrites, batchWrites, calls := 0, 0, 0
 			svc := NewClaudeScreeningService(ClaudeScreeningDeps{
+				UserAgentProvider: fixtureUserAgent,
 				UpdateClaudeStatus: func(id string, status model.ProviderStatus) error {
 					if id != acc.ID {
 						t.Fatalf("unexpected account %q", id)
@@ -119,8 +122,7 @@ func TestClaudeScreeningOnlyCommitsModelEvidence(t *testing.T) {
 				wantCalls = 0
 				svc.deps.RefreshAccessToken = func(context.Context, string) (string, int64, error) { return "", 0, errors.New("HTTP 429") }
 			case "no UA":
-				network.ResetCloudCodeHostProfilesForTest()
-				t.Cleanup(func() { network.SetCloudCodeHostVersion("2.34.0") })
+				svc.deps.UserAgentProvider = nil
 				wantCalls = 0
 			case "temporary model limit":
 				wantCalls = 1 + claudeRateLimitRetries
@@ -163,15 +165,6 @@ func TestClaudeScreeningOnlyCommitsModelEvidence(t *testing.T) {
 
 func TestAuthStrictUAAndMissingProjectGuards(t *testing.T) {
 	t.Run("wake and oauth reject empty user-agent without spoofing", func(t *testing.T) {
-		origProfiles := network.HostBuildProfileSnapshot()
-		t.Cleanup(func() {
-			network.ResetCloudCodeHostProfilesForTest()
-			for k, p := range origProfiles {
-				network.AdvanceHostBuildProfile(k, p.Subclient, p.Version, p.BuildCL)
-			}
-		})
-		network.ResetCloudCodeHostProfilesForTest()
-
 		_, wakeErr := WakeAccountWithCandidatesContext(
 			context.Background(),
 			&model.AccountInfo{ID: "acc-no-ua", CloudCodeProjectID: "proj-1"},
@@ -206,7 +199,7 @@ func TestAuthStrictUAAndMissingProjectGuards(t *testing.T) {
 		t.Setenv(network.EnvCloudCodeURL, srv.URL)
 
 		_, wakeErr := WakeAccountWithCandidatesContext(
-			context.Background(),
+			WithWakeUserAgentProvider(context.Background(), fixtureUserAgent),
 			&model.AccountInfo{ID: "acc-no-proj"},
 			"tok",
 			[]string{"gemini-3-flash"},
@@ -217,7 +210,7 @@ func TestAuthStrictUAAndMissingProjectGuards(t *testing.T) {
 			t.Fatalf("expected wake ErrMissingCloudCodeProjectID, got %v", wakeErr)
 		}
 
-		svc := NewClaudeScreeningService(ClaudeScreeningDeps{})
+		svc := NewClaudeScreeningService(ClaudeScreeningDeps{UserAgentProvider: fixtureUserAgent})
 		acc := model.AccountInfo{
 			ID:     "acc-screen-no-proj",
 			Tokens: model.OAuthTokens{AccessToken: "tok", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()},
@@ -336,8 +329,9 @@ func TestAuthStrictUAAndMissingProjectGuards(t *testing.T) {
 
 		reg := network.NewRegistry()
 		mgr := &OAuthFlowManager{
-			tokenURL:    srv.URL + "/token",
-			userInfoURL: srv.URL + "/userinfo",
+			userAgentProvider: fixtureUserAgent,
+			tokenURL:          srv.URL + "/token",
+			userInfoURL:       srv.URL + "/userinfo",
 		}
 		mgr.SetClientRegistry(reg)
 
@@ -434,6 +428,7 @@ func TestAuthStrictUAAndMissingProjectGuards(t *testing.T) {
 
 		var markedSuspended string
 		screenSvc := NewClaudeScreeningService(ClaudeScreeningDeps{
+			UserAgentProvider: fixtureUserAgent,
 			MarkAccountSuspended: func(id, reason string) error {
 				markedSuspended = id + ":" + reason
 				return nil
@@ -477,6 +472,7 @@ func TestBatchRiskBreakerTripsPerRouteAndRespectsRetryAfter(t *testing.T) {
 	var calls atomic.Int32
 	var isolatedHit atomic.Bool
 	svc := NewClaudeScreeningService(ClaudeScreeningDeps{
+		UserAgentProvider: fixtureUserAgent,
 		ScreenAccount: func(_ context.Context, acc model.AccountInfo, _ []ClaudeModelOption, _ int, _ func(int, int, string)) error {
 			calls.Add(1)
 			if acc.ID == "iso-1" {
@@ -535,6 +531,7 @@ func TestScreeningRestartIgnoresPreviousRun(t *testing.T) {
 		var events []ClaudeScreeningProgress
 		var statuses []model.ProviderStatus
 		svc := NewClaudeScreeningService(ClaudeScreeningDeps{
+			UserAgentProvider: fixtureUserAgent,
 			ScreenAccount: func(ctx context.Context, _ model.AccountInfo, _ []ClaudeModelOption, _ int, report func(int, int, string)) error {
 				contexts = append(contexts, ctx)
 				if len(contexts) == 1 {

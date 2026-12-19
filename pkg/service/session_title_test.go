@@ -48,7 +48,7 @@ func requireAuxiliaryProjectOnDisk(t *testing.T, paths *store.AppDataPaths, emai
 }
 
 func TestGenerateSessionTitlesPhysicalRootAndNoLocalFallback(t *testing.T) {
-	isolateCloudCodeHosts(t, fixtureInstalledApp())
+
 	home := t.TempDir()
 	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(key, home)
@@ -91,6 +91,7 @@ func TestGenerateSessionTitlesPhysicalRootAndNoLocalFallback(t *testing.T) {
 
 	probe := newTestTitleCatalogProbe(t, `{"response":{"models":{"gemini-test":{"displayName":"Gemini Test"}},"commitMessageModelIds":["gemini-test"]}}`)
 	registry := network.NewRegistry()
+	registry.Hosts().SetInstalledCloudCodeHosts([]model.HostDetailedStatus{fixtureInstalledApp()})
 	calls, loads := 0, 0
 	registry.GetAPIClient(nil).Transport = serviceRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		if strings.Contains(req.URL.Path, "loadCodeAssist") {
@@ -207,7 +208,7 @@ func TestGenerateSessionTitlesPhysicalRootAndNoLocalFallback(t *testing.T) {
 }
 
 func TestGenerateSessionTitlesRefresh(t *testing.T) {
-	isolateCloudCodeHosts(t, fixtureInstalledApp())
+
 	for _, tc := range []struct {
 		name          string
 		accessToken   string
@@ -280,6 +281,7 @@ func TestGenerateSessionTitlesRefresh(t *testing.T) {
 
 			probe := newTestTitleCatalogProbe(t, `{"response":{"models":{"gemini-test":{"displayName":"Gemini Test"}},"commitMessageModelIds":["gemini-test"]}}`)
 			registry := network.NewRegistry()
+			registry.Hosts().SetInstalledCloudCodeHosts([]model.HostDetailedStatus{fixtureInstalledApp()})
 			refreshCalls, titleCalls := 0, 0
 			registry.GetAPIClient(nil).Transport = serviceRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 				status, body := http.StatusOK, ""
@@ -350,7 +352,7 @@ func TestGenerateSessionTitlesRefresh(t *testing.T) {
 }
 
 func TestGenerateSessionTitlesRejectsStaleRefresh(t *testing.T) {
-	isolateCloudCodeHosts(t, fixtureInstalledApp())
+
 	for _, access := range []string{"", "expired-access"} {
 		for _, action := range []string{"reauthorize", "quota-refresh", "colliding-email-before-id", "access-only-change", "id-token-change", "placeholder", "blank-access", "delete", "replace-same-email", "id-matches-other-email"} {
 			t.Run(fmt.Sprintf("access=%t/%s", access != "", action), func(t *testing.T) {
@@ -397,6 +399,7 @@ func TestGenerateSessionTitlesRejectsStaleRefresh(t *testing.T) {
 				calls := make(chan titleCall, 2)
 				latestProxy := &model.AccountProxyConfig{Enabled: true, Protocol: model.OutboundProxyProtocolHTTP, Host: "proxy.invalid", Port: 8123}
 				registry := network.NewRegistry()
+				registry.Hosts().SetInstalledCloudCodeHosts([]model.HostDetailedStatus{fixtureInstalledApp()})
 				latestClient := registry.GetAPIClient(&model.AccountInfo{ID: original.ID, ProxyConfig: latestProxy})
 				latestClient.Transport = serviceRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 					if req.URL.Host != "daily-cloudcode-pa.googleapis.com" {
@@ -754,7 +757,7 @@ func TestTitleModelOptionsMatchPromptOptimizeAndUpdate(t *testing.T) {
 }
 
 func TestGenerateSessionTitlesUsesDefaultModelMultiAccountRetryAndColdStartErrors(t *testing.T) {
-	isolateCloudCodeHosts(t, fixtureInstalledApp())
+
 	tempDir := t.TempDir()
 	paths := store.NewAppDataPaths(tempDir)
 
@@ -803,6 +806,7 @@ func TestGenerateSessionTitlesUsesDefaultModelMultiAccountRetryAndColdStartError
 	var mu sync.Mutex
 	var returnRateLimit atomic.Bool
 	registry := network.NewRegistry()
+	registry.Hosts().SetInstalledCloudCodeHosts([]model.HostDetailedStatus{fixtureInstalledApp()})
 	registry.GetAPIClient(nil).Transport = serviceRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		if strings.Contains(req.URL.Path, "loadCodeAssist") {
 			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"cloudaicompanionProject":"test-project"}`)), Request: req}, nil

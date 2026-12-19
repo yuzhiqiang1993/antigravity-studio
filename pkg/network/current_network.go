@@ -2,9 +2,7 @@ package network
 
 import (
 	"context"
-	"crypto/x509"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/netip"
@@ -240,22 +238,6 @@ func probeAntigravityEndpoint(ctx context.Context, client *http.Client, targetUR
 		return model.AntigravityUnreachable, latency, http.StatusText(resp.StatusCode)
 	}
 	return model.AntigravityReachable, latency, ""
-}
-
-func isTLSCertificateError(err error) bool {
-	if err == nil {
-		return false
-	}
-	var unknownAuth x509.UnknownAuthorityError
-	var hostErr x509.HostnameError
-	var invalidErr x509.CertificateInvalidError
-	var sysRootsErr x509.SystemRootsError
-	if errors.As(err, &unknownAuth) || errors.As(err, &hostErr) ||
-		errors.As(err, &invalidErr) || errors.As(err, &sysRootsErr) {
-		return true
-	}
-	lower := strings.ToLower(err.Error())
-	return strings.Contains(lower, "x509:") || strings.Contains(lower, "certificate")
 }
 
 func concludeCurrentNetworkStatus(out model.CurrentNetworkStatus) string {

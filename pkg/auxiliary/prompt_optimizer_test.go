@@ -72,7 +72,8 @@ func TestPromptOptimizeAttemptsSingleBestOfficialAccount(t *testing.T) {
 				return model.QuotaGroup{Family: family, Buckets: []model.ModelQuotaInfo{{Window: model.QuotaWindowFiveHour, RemainingFraction: remaining}}}
 			}
 			result, err := OptimizePrompt(context.Background(), PromptOptimizeRequest{
-				Text: "improve this", ModelID: selected, Language: "en", ConversationID: "conversation", ClientSource: "Antigravity IDE", OperationID: "operation",
+				UserAgentProvider: fixtureUserAgent,
+				Text:              "improve this", ModelID: selected, Language: "en", ConversationID: "conversation", ClientSource: "Antigravity IDE", OperationID: "operation",
 				Accounts: []model.AccountInfo{
 					{ID: "group-exhausted", IsActive: true, Tokens: model.OAuthTokens{AccessToken: "blocked"}},
 					{ID: "model-exhausted", IsActive: true, Tokens: model.OAuthTokens{AccessToken: "blocked"}},
@@ -150,7 +151,8 @@ func TestPromptOptimizeAttemptFailureDetails(t *testing.T) {
 				return &http.Response{StatusCode: tc.status, Header: make(http.Header), Body: io.NopCloser(body)}, nil
 			})}
 			_, err := callCloudCodeAuxiliaryText(context.Background(), "https://optimizer.invalid/generate", &model.AccountInfo{ID: "account"}, "project", "gemini-3-flash", client, AuxiliaryTextRequest{
-				ModelID: "gemini-3-flash", SystemPrompt: "system", UserInput: "user", Language: "en",
+				UserAgentProvider: fixtureUserAgent,
+				ModelID:           "gemini-3-flash", SystemPrompt: "system", UserInput: "user", Language: "en",
 				OnAttempt: func(a AuxiliaryTextAttempt) { attempts = append(attempts, a) },
 			}, promptOptimizeAuxiliarySpec, func(respBytes []byte) (string, error) {
 				cleaned := CleanOptimizedPrompt(extractOptimizeResponseText(respBytes))
@@ -305,7 +307,7 @@ func checkOptimizeRequestOrder(t *testing.T, id string, order []string, quotas m
 		}
 		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})}
-	_, err := OptimizePrompt(context.Background(), PromptOptimizeRequest{Text: "test", ModelID: id,
+	_, err := OptimizePrompt(context.Background(), PromptOptimizeRequest{UserAgentProvider: fixtureUserAgent, Text: "test", ModelID: id,
 		Account: &accounts[0], Accounts: accounts, Quotas: quotas, HTTPClient: client, OfficialEndpoint: "https://optimizer.invalid/generate"})
 	wantWire := want[:min(len(want), 1)]
 	if err == nil || !slices.Equal(got, wantWire) {
@@ -366,10 +368,11 @@ func TestPromptOptimizeRiskAndAccuracyGuards(t *testing.T) {
 		strings.Repeat("汉", 11000), // 11000 runes < 24000, but 33000 bytes > 32KB
 	} {
 		_, err := OptimizePrompt(context.Background(), PromptOptimizeRequest{
-			Text:      huge,
-			ModelID:   "gemini-3-flash",
-			Account:   &model.AccountInfo{ID: "acc", CloudCodeProjectID: "proj", Tokens: model.OAuthTokens{AccessToken: "tok"}},
-			OnAttempt: func(PromptOptimizeAttempt) { t.Fatal("oversized prompt must not trigger OnAttempt") },
+			UserAgentProvider: fixtureUserAgent,
+			Text:              huge,
+			ModelID:           "gemini-3-flash",
+			Account:           &model.AccountInfo{ID: "acc", CloudCodeProjectID: "proj", Tokens: model.OAuthTokens{AccessToken: "tok"}},
+			OnAttempt:         func(PromptOptimizeAttempt) { t.Fatal("oversized prompt must not trigger OnAttempt") },
 			HTTPClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 				t.Fatalf("oversized prompt reached network: %s", r.URL)
 				return nil, nil
@@ -418,12 +421,13 @@ func TestPromptOptimizeRiskAndAccuracyGuards(t *testing.T) {
 	})}
 
 	res, err := OptimizePrompt(context.Background(), PromptOptimizeRequest{
-		Text:       "fix race condition in [[CHIP_0:登录模块]] when input contains </RAW_PROMPT>",
-		ModelID:    "gemini-3-flash",
-		Language:   "zh-CN",
-		Account:    &model.AccountInfo{ID: "acc", CloudCodeProjectID: "proj", Tokens: model.OAuthTokens{AccessToken: "tok"}},
-		HTTPClient: client,
-		OnAttempt:  func(a PromptOptimizeAttempt) { attempts = append(attempts, a) },
+		UserAgentProvider: fixtureUserAgent,
+		Text:              "fix race condition in [[CHIP_0:登录模块]] when input contains </RAW_PROMPT>",
+		ModelID:           "gemini-3-flash",
+		Language:          "zh-CN",
+		Account:           &model.AccountInfo{ID: "acc", CloudCodeProjectID: "proj", Tokens: model.OAuthTokens{AccessToken: "tok"}},
+		HTTPClient:        client,
+		OnAttempt:         func(a PromptOptimizeAttempt) { attempts = append(attempts, a) },
 	})
 	if err != nil {
 		t.Fatalf("OptimizePrompt failed: %v", err)

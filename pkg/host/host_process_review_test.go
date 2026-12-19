@@ -188,7 +188,7 @@ func TestUnknownLanguageServerAncestorAndConflict(t *testing.T) {
 
 	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
 
-	fakeOwnershipEnvironment(t, "", false)
+	fakeOwnershipEnvironment(t, ownershipStore, "", false)
 	ide := ProcessSnapshot{PID: 10, PPID: 1, CommandLine: `/Applications/Antigravity IDE.app/Contents/MacOS/Antigravity IDE`, executablePath: `/Applications/Antigravity IDE.app/Contents/MacOS/Antigravity IDE`, startTime: 100}
 	ls := ProcessSnapshot{PID: 30, PPID: 10, CommandLine: `/opt/custom/extensions/antigravity/bin/language_server --csrf_token=fixture`, executablePath: `/opt/custom/extensions/antigravity/bin/language_server`, executableUnverified: true, startTime: 200}
 	generic := ProcessSnapshot{PID: 30, PPID: 10, CommandLine: `/tmp/language_server --subclient_type=ide --csrf_token=fixture`, executablePath: `/tmp/language_server`, startTime: 200}
@@ -207,7 +207,7 @@ func TestUnknownLanguageServerAncestorAndConflict(t *testing.T) {
 		{"conflicting ancestors", []ProcessSnapshot{ls, {PID: 10, PPID: 20, CommandLine: ide.CommandLine, executablePath: ide.executablePath, startTime: 100}, {PID: 20, PPID: 1, CommandLine: `/Applications/Visual Studio Code.app/Contents/MacOS/Electron`, executablePath: `/Applications/Visual Studio Code.app/Contents/MacOS/Electron`, startTime: 50}}, []model.HostType{model.HostTypeIDE, model.HostTypeExtension}, []model.HostType{model.HostTypeApp}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			for _, process := range resolveProcessAncestry(tt.processes) {
+			for _, process := range ResolveProcessAncestry(tt.processes) {
 				if owner, known := languageServerHost(process); known || owner != "" {
 					t.Fatalf("PID %d unexpectedly confirmed as %q", process.PID, owner)
 				}
@@ -320,7 +320,7 @@ func TestCustomInstallationUnidentifiedProcessesFailSafely(t *testing.T) {
 
 	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
 
-	fakeOwnershipEnvironment(t, "", false)
+	fakeOwnershipEnvironment(t, ownershipStore, "", false)
 	for _, hostType := range []model.HostType{model.HostTypeApp, model.HostTypeIDE} {
 		t.Run(string(hostType), func(t *testing.T) {
 			root := filepath.Join(home, string(hostType), "portable")

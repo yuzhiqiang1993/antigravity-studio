@@ -95,7 +95,7 @@ type ClaudeScreeningDeps struct {
 	GetQuotaSnapshot func(accountID string) (model.AccountQuotaSnapshot, bool)
 	// ClientRegistry 账号级网络客户端注册表。
 	ClientRegistry *network.Registry
-	// UserAgentProvider 解析发往 CloudCode 的宿主 User-Agent（可选，默认走进程级兜底）。
+	// UserAgentProvider 解析发往 CloudCode 的宿主 User-Agent（由服务注入）。
 	UserAgentProvider func() string
 	// OnProjectIDResolved 真实 cloudaicompanionProject 解析回调（可选）。
 	OnProjectIDResolved network.ProjectIDWriter

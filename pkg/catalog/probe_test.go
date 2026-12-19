@@ -21,7 +21,7 @@ func TestProbeRejectsOldAccountRequestAfterSwitch(t *testing.T) {
 	a := Source{Host: "app", AccountID: "a"}
 	b := Source{Host: "app", AccountID: "b", Generation: 1}
 	current.Store(a)
-	probe := NewProbe()
+	probe := NewProbe(fixtureUserAgent)
 	probe.SetSourceProvider(func() Source { return current.Load().(Source) })
 	started, release := make(chan struct{}), make(chan struct{})
 	done := make(chan error, 1)
@@ -123,7 +123,7 @@ func TestProbeFetchBindsContextAndRefreshes401Once(t *testing.T) {
 	ctx := context.WithValue(context.Background(), contextKey{}, "bound")
 	refreshCalls := 0
 	requests := 0
-	probe := NewProbeWithHTTPDoer(httpDoerFunc(func(req *http.Request) (*http.Response, error) {
+	probe := NewProbeWithHTTPDoer(nil, httpDoerFunc(func(req *http.Request) (*http.Response, error) {
 		requests++
 		if req.Context().Value(contextKey{}) != "bound" {
 			t.Error("request context was not propagated")
@@ -135,7 +135,7 @@ func TestProbeFetchBindsContextAndRefreshes401Once(t *testing.T) {
 			return probeResponse(http.StatusOK, `{"cloudaicompanionProject":"project-1"}`), nil
 		}
 		return probeResponse(http.StatusOK, `{"response":{"models":{"fresh":{"displayName":"Fresh"}}}}`), nil
-	}))
+	}), fixtureUserAgent)
 
 	result, err := probe.Fetch(ctx, FetchOptions{
 		AccessToken:     "expired",
@@ -160,9 +160,9 @@ func TestProbeFetchBindsContextAndRefreshes401Once(t *testing.T) {
 	}
 
 	refreshCalls = 0
-	unauthorized := NewProbeWithHTTPDoer(httpDoerFunc(func(*http.Request) (*http.Response, error) {
+	unauthorized := NewProbeWithHTTPDoer(nil, httpDoerFunc(func(*http.Request) (*http.Response, error) {
 		return probeResponse(http.StatusUnauthorized, `{}`), nil
-	}))
+	}), fixtureUserAgent)
 	_, err = unauthorized.Fetch(context.Background(), FetchOptions{
 		AccessToken:     "expired",
 		RefreshToken:    "refresh",
@@ -189,10 +189,10 @@ func TestProbeRefreshCancellation(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			requests := 0
-			probe := NewProbeWithHTTPDoer(httpDoerFunc(func(*http.Request) (*http.Response, error) {
+			probe := NewProbeWithHTTPDoer(nil, httpDoerFunc(func(*http.Request) (*http.Response, error) {
 				requests++
 				return probeResponse(http.StatusUnauthorized, `{}`), nil
-			}))
+			}), fixtureUserAgent)
 			opts := FetchOptions{
 				AccessToken: "old", RefreshToken: "refresh", ExpiryTimestamp: time.Now().Add(time.Hour).Unix(),
 				TokenRefresh: func(refreshCtx context.Context, _ string) (string, error) {
@@ -239,7 +239,7 @@ func TestProbeFetchPreservesCacheOnFailureOrEmptyCatalog(t *testing.T) {
 
 	for name, doer := range cases {
 		t.Run(name, func(t *testing.T) {
-			probe := NewProbeWithHTTPDoer(doer)
+			probe := NewProbeWithHTTPDoer(nil, doer, fixtureUserAgent)
 			if err := probe.SetRawCatalog(initial, nil); err != nil {
 				t.Fatalf("seed cache: %v", err)
 			}
@@ -266,12 +266,12 @@ func TestProbeHasDataIdentityModelsAndExclusionGuards(t *testing.T) {
 	}}`
 
 	var nextBody string
-	probe := NewProbeWithHTTPDoer(httpDoerFunc(func(req *http.Request) (*http.Response, error) {
+	probe := NewProbeWithHTTPDoer(nil, httpDoerFunc(func(req *http.Request) (*http.Response, error) {
 		if strings.HasSuffix(req.URL.Path, "loadCodeAssist") {
 			return probeResponse(http.StatusOK, `{"cloudaicompanionProject":"test-project-1"}`), nil
 		}
 		return probeResponse(http.StatusOK, nextBody), nil
-	}))
+	}), fixtureUserAgent)
 
 	if probe.HasData() {
 		t.Fatal("fresh probe should report HasData() == false")
@@ -333,14 +333,14 @@ func TestProbeHasDataIdentityModelsAndExclusionGuards(t *testing.T) {
 
 func TestProbeFetchRequestBodyAndApplyIfChangedAndExcludedIDs(t *testing.T) {
 	var fetchBody map[string]any
-	probe := NewProbeWithHTTPDoer(httpDoerFunc(func(req *http.Request) (*http.Response, error) {
+	probe := NewProbeWithHTTPDoer(nil, httpDoerFunc(func(req *http.Request) (*http.Response, error) {
 		if strings.HasSuffix(req.URL.Path, "loadCodeAssist") {
 			return probeResponse(http.StatusOK, `{"cloudaicompanionProject":"proj-ultra","paidTier":{"id":"g1-ultra-tier"}}`), nil
 		}
 		rawReq, _ := io.ReadAll(req.Body)
 		_ = json.Unmarshal(rawReq, &fetchBody)
 		return probeResponse(http.StatusOK, `{"models":{"agent-ultra":{"model":"MODEL_PLACEHOLDER_M777","displayName":"Agent Ultra","roles":["agent"]}}}`), nil
-	}))
+	}), fixtureUserAgent)
 
 	res, err := probe.Fetch(context.Background(), FetchOptions{
 		AccessToken:     "tok",

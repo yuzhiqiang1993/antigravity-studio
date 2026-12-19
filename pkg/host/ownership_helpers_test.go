@@ -15,10 +15,10 @@ type ownershipTestEnvironment struct {
 	writes            int
 }
 
-func fakeOwnershipEnvironment(t *testing.T, value string, exists bool) *ownershipTestEnvironment {
+func fakeOwnershipEnvironment(t *testing.T, ownershipStore *ownership.HostOwnershipStore, value string, exists bool) *ownershipTestEnvironment {
 	t.Helper()
 	env := &ownershipTestEnvironment{value: value, exists: exists}
-	ownership.SetSystemEnvironmentHooksForTest(func() (string, bool, error) {
+	ownershipStore.SetEnvironment(func() (string, bool, error) {
 		return env.value, env.exists, env.readErr
 	}, func(value string) error {
 		env.writes++
@@ -35,7 +35,6 @@ func fakeOwnershipEnvironment(t *testing.T, value string, exists bool) *ownershi
 		env.value, env.exists = "", false
 		return nil
 	})
-	t.Cleanup(func() { ownership.SetSystemEnvironmentHooksForTest(nil, nil, nil) })
 	return env
 }
 

@@ -300,7 +300,7 @@ func TestRestrictedSingleDuringQuotaBatchWaitsForOwnRecheck(t *testing.T) {
 }
 
 func TestClaudeScreeningWiringPersistsProjectIDAndUsesAccountProxy(t *testing.T) {
-	isolateCloudCodeHosts(t)
+
 	paths := store.NewAppDataPaths(t.TempDir())
 	cfgStore, err := store.NewConfigStore(paths)
 	if err != nil {
@@ -442,7 +442,7 @@ func TestClaudeScreeningWiringPersistsProjectIDAndUsesAccountProxy(t *testing.T)
 }
 
 func TestSingleQuotaRefreshBypassesBatchQueueAndOfficialModelTestSkipsSuspended(t *testing.T) {
-	isolateCloudCodeHosts(t)
+
 	blockedBatch := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")

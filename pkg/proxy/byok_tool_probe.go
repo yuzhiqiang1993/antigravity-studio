@@ -40,15 +40,10 @@ var (
 	toolProbeSpaceRe    = regexp.MustCompile(`\s+`)
 )
 
-// TestProviderTools 检查一次工具调用与工具结果续接。探测工具只返回随机文本，不执行外部操作。
-func TestProviderTools(ctx context.Context, provider model.Provider, modelID string, baseClient *http.Client) *model.ModelTestResult {
-	return TestProviderToolsWithStream(ctx, provider, modelID, baseClient, false)
-}
-
 // TestProviderToolsWithStream 选择两轮工具探测的响应模式。
-func TestProviderToolsWithStream(ctx context.Context, provider model.Provider, modelID string, baseClient *http.Client, stream bool) *model.ModelTestResult {
+func TestProviderToolsWithStream(ctx context.Context, provider model.Provider, modelID string, clients *network.Registry, stream bool) *model.ModelTestResult {
 	start := time.Now()
-	status, err := probeProviderTools(ctx, provider, modelID, baseClient, stream)
+	status, err := probeProviderTools(ctx, provider, modelID, clients, stream)
 	result := &model.ModelTestResult{BindingID: modelID, LatencyMs: time.Since(start).Milliseconds(), StatusCode: status}
 	if err != nil {
 		result.Status, result.Error = "error", err.Error()
@@ -58,7 +53,7 @@ func TestProviderToolsWithStream(ctx context.Context, provider model.Provider, m
 	return result
 }
 
-func probeProviderTools(ctx context.Context, provider model.Provider, modelID string, baseClient *http.Client, stream bool) (int, error) {
+func probeProviderTools(ctx context.Context, provider model.Provider, modelID string, clients *network.Registry, stream bool) (int, error) {
 	adapter, ok := codec.LookupProtocolAdapter(provider.Protocol)
 	if !ok {
 		return 0, fmt.Errorf("当前供应商协议不支持工具探测")
@@ -71,9 +66,8 @@ func probeProviderTools(ctx context.Context, provider model.Provider, modelID st
 	if err != nil {
 		return 0, err
 	}
-	client, closeIdle := network.NewProviderModelProbeClient(baseClient, provider)
-	defer closeIdle()
-	endpoint, bearer, err := network.ResolveGoogleServiceAccountAuth(ctx, client, provider, endpoint)
+	client := clients.ProviderModelProbeClient(provider)
+	endpoint, bearer, err := clients.ResolveGoogleServiceAccountAuth(ctx, client, provider, endpoint)
 	if err != nil {
 		return 0, fmt.Errorf("工具探测鉴权失败，请检查服务账号与出站连接")
 	}

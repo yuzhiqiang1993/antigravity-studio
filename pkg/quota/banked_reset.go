@@ -3,6 +3,7 @@ package quota
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -275,7 +276,7 @@ func (f *Fetcher) ClaimBankedQuotaResetContext(
 
 func (f *Fetcher) resolveValidAccessToken(ctx context.Context, account model.AccountInfo) (token string, attemptedRefresh bool, preflightErr error, err error) {
 	if strings.TrimSpace(account.Tokens.AccessToken) == "" && strings.TrimSpace(account.Tokens.RefreshToken) == "" {
-		return "", false, nil, fmt.Errorf("账号暂无可用凭据")
+		return "", false, nil, model.MarkPermanentTokenRefreshError(errors.New("账号暂无可用凭据"))
 	}
 	token = account.Tokens.AccessToken
 	if account.Tokens.IsExpiringSoon(60) && account.Tokens.RefreshToken != "" && f.tokenRefresh != nil {
