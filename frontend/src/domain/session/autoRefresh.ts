@@ -1,3 +1,5 @@
+export const SESSION_REFRESH_DEFAULT_SECONDS = 60;
+
 /** 首次可见时加载；后续从请求完成（含失败）起计时，0 表示关闭自动刷新。 */
 export function getSessionRefreshDelay(
   lastFinishedAt: number | null,

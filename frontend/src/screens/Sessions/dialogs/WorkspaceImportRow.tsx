@@ -120,7 +120,6 @@ export const WorkspaceImportRow: React.FC<WorkspaceImportRowProps> = ({
   const selectedTarget = item.candidates.find((c) => c.project_id === selection.targetKey);
   const isExact = Boolean(selectedTarget?.exact_match);
   const customName = selection.customName ?? item.display_name;
-  const options = useMemo(() => buildTargetOptions(item, customName, t), [item, customName, t]);
   const change = resolveChangeSummary(item, selectedTarget, selection.targetKey, t);
   const changeColor = hasConflict
     ? 'var(--studio-badge-error-fg)'
@@ -167,22 +166,14 @@ export const WorkspaceImportRow: React.FC<WorkspaceImportRowProps> = ({
 
         <RowWorkspaceMeta item={item} />
 
-        <div className="min-w-0" onClick={(e) => e.stopPropagation()}>
-          {isInvalid ? (
-            <span className="text-xs text-[var(--studio-text-muted)]">-</span>
-          ) : (
-            <StudioSelect
-              value={selection.targetKey}
-              options={options}
-              disabled={disabled}
-              onChange={onChangeTarget}
-              triggerHeight={32}
-              minWidth={360}
-              className="w-full"
-              triggerClassName="w-full [&>span:last-of-type]:ml-auto"
-            />
-          )}
-        </div>
+        <WorkspaceTarget
+          item={item}
+          targetKey={selection.targetKey}
+          customName={customName}
+          disabled={disabled}
+          isInvalid={isInvalid}
+          onChangeTarget={onChangeTarget}
+        />
 
         <div className="text-right text-xs font-semibold tabular-nums whitespace-nowrap" style={{ color: changeColor }}>
           {change.text}
@@ -206,6 +197,34 @@ export const WorkspaceImportRow: React.FC<WorkspaceImportRowProps> = ({
     </div>
   );
 };
+
+function WorkspaceTarget({ item, targetKey, customName, disabled, isInvalid, onChangeTarget }:
+  Pick<WorkspaceImportRowProps, 'item' | 'disabled' | 'onChangeTarget'> & { isInvalid: boolean; targetKey: string; customName: string }
+) {
+  const { t } = useTranslation();
+  const options = useMemo(
+    () => isInvalid ? [] : buildTargetOptions(item, customName, t),
+    [item, customName, t, isInvalid],
+  );
+  return (
+    <div className="min-w-0" onClick={(e) => e.stopPropagation()}>
+      {isInvalid ? (
+        <span className="text-xs text-[var(--studio-text-muted)]">-</span>
+      ) : (
+        <StudioSelect
+          value={targetKey}
+          options={options}
+          disabled={disabled}
+          onChange={onChangeTarget}
+          triggerHeight={32}
+          minWidth={360}
+          className="w-full"
+          triggerClassName="w-full [&>span:last-of-type]:ml-auto"
+        />
+      )}
+    </div>
+  );
+}
 
 const RowLeadingStatus: React.FC<{
   item: WorkspaceImportCandidate;

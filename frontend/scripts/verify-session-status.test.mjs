@@ -9,7 +9,7 @@ import { useSessionStore } from '../src/stores/useSessionStore.ts';
 import { useNotificationStore } from '../src/stores/useNotificationStore.ts';
 import { useInFlightSessionStore } from '../src/stores/useInFlightSessionStore.ts';
 import { SessionMasterList } from '../src/screens/Sessions/components/SessionMasterList.tsx';
-import { mapSessionItems } from '../src/domain/session/sessionMapping.ts';
+import { mapSessionItems, reconcileSessionSummaries } from '../src/domain/session/sessionMapping.ts';
 import { applyFilterAndSort, cleanDisplayTitle, computeSourceCounts } from '../src/domain/session/filterAndSorter.ts';
 import { DEFAULT_SESSION_FILTER } from '../src/domain/session/types.ts';
 
@@ -177,6 +177,27 @@ test('useInFlightSessionStore updates when context_tokens, parent_session_id or 
   } finally {
     useInFlightSessionStore.setState(prev);
   }
+});
+
+test('会话轮询只替换变更项，排序变化和子代理不会破坏主会话复用', () => {
+  const items = [
+    { id: 'a', updated_at_epoch_millis: 1, source_hosts: ['cli'] },
+    { id: 'child', updated_at_epoch_millis: 2, is_subagent: true },
+    { id: 'b', updated_at_epoch_millis: 3, source_hosts: ['vscode'] },
+  ];
+  const first = reconcileSessionSummaries([], mapSessionItems(items));
+  const repeat = mapSessionItems(structuredClone(items));
+  assert.equal(reconcileSessionSummaries(first, repeat), first);
+  const moved = reconcileSessionSummaries(first, repeat.toReversed());
+  assert.deepEqual(moved.map((s) => s.id), ['b', 'a']);
+  assert.equal(moved[0], first[1]);
+  const updated = reconcileSessionSummaries(first, mapSessionItems([
+    ...items, { id: 'a', source_hosts: ['ide'], updated_at_epoch_millis: 1 },
+  ]));
+  assert.notEqual(updated[0], first[0]);
+  assert.equal(updated[1], first[1]);
+  assert.deepEqual(updated[0].sourceHosts, ['CLI', 'IDE']);
+  assert.equal(reconcileSessionSummaries(first, []).length, 0);
 });
 
 test('session title cleaning, context/size sorting and faceted source counts work cohesively', () => {

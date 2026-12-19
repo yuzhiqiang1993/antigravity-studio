@@ -59,6 +59,19 @@ function readCountFromBucket(counts: SourceCounts, total: number, source: Sessio
   return field ? counts[field] : 0;
 }
 
+// 排序不改变来源计数。未选定宿主且规则与时间无关时，可直接使用列表已有的筛选结果。
+function useScopedFacets({ sessions, currentFilter, activeSourceTab, filteredSessions }: SessionUiState) {
+  const hasFacetFilter = currentFilter.query.trim() !== '' ||
+    currentFilter.selectedWorkspace !== null || currentFilter.cleanupRule.isCustomActive;
+  const recalculate = activeSourceTab !== null ||
+    (currentFilter.cleanupRule.isCustomActive && currentFilter.cleanupRule.inactiveDaysEnabled);
+  return useMemo(() => {
+    if (!hasFacetFilter) return null;
+    const scoped = recalculate ? filterSessionsWithoutSource(sessions, currentFilter) : filteredSessions;
+    return { counts: computeSourceCounts(scoped), total: scoped.length };
+  }, [hasFacetFilter, recalculate, sessions, currentFilter, filteredSessions]);
+}
+
 export function SessionSourceFacets({
   state,
   onSourceTabChange,
@@ -68,20 +81,7 @@ export function SessionSourceFacets({
   const { t } = useTranslation();
   const { sourceScrollRef, updateSourceOverflow, sourceMaskImage } = useSourceOverflow(state);
 
-  // 搜索词、选定工程或清理规则激活时，来源胶囊计数联动反映当前筛选范围；可见项仍锚定全量已存在宿主防止打字闪跳
-  const hasFacetFilter =
-    state.currentFilter.query.trim() !== '' ||
-    state.currentFilter.selectedWorkspace !== null ||
-    state.currentFilter.cleanupRule.isCustomActive;
-
-  const scopedFacetCounts = useMemo(() => {
-    if (!hasFacetFilter) {
-      return { counts: state, total: state.sessions.length };
-    }
-    const scoped = filterSessionsWithoutSource(state.sessions, state.currentFilter);
-    return { counts: computeSourceCounts(scoped), total: scoped.length };
-  }, [hasFacetFilter, state]);
-
+  const scopedFacetCounts = useScopedFacets(state);
   const allExpanded = state.groups.length > 0 && state.groups.every((g) => g.isExpanded);
 
   // 可见分面集合（全局计数为 0 的未用宿主不占位），徽标数字展示当前筛选联动计数
@@ -94,7 +94,9 @@ export function SessionSourceFacets({
           readCountFromBucket(state, state.sessions.length, source) > 0
       ).map((source) => ({
         source,
-        count: readCountFromBucket(scopedFacetCounts.counts, scopedFacetCounts.total, source),
+        count: readCountFromBucket(
+          scopedFacetCounts?.counts ?? state, scopedFacetCounts?.total ?? state.sessions.length, source,
+        ),
       })),
     [scopedFacetCounts, state]
   );

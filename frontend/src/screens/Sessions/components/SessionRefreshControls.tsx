@@ -1,3 +1,4 @@
+import { SESSION_REFRESH_DEFAULT_SECONDS } from '../../../domain/session/autoRefresh';
 import { surfaceControlBg, surfaceControlBorder } from './sessionHeaderStyles';
 import { ChevronDown, RefreshCw, Timer } from 'lucide-react';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
@@ -5,7 +6,7 @@ import { StudioDropdownMenu, StudioDropdownMenuItem } from '../../../components/
 import { useTranslation } from '../../../i18n';
 import { type SessionUiState } from '../../../domain/session/types';
 
-const AUTO_REFRESH_INTERVALS = [0, 10, 30, 60, 300];
+const AUTO_REFRESH_INTERVALS = [0, 10, 30, SESSION_REFRESH_DEFAULT_SECONDS, 300];
 
 interface SessionRefreshControlsProps {
   state: SessionUiState;
@@ -28,7 +29,7 @@ export function SessionRefreshControls({
 }: SessionRefreshControlsProps) {
   const { t } = useTranslation();
   // 自动刷新文案与状态
-  const autoInterval = state.autoRefreshIntervalSeconds ?? 60;
+  const autoInterval = state.autoRefreshIntervalSeconds ?? SESSION_REFRESH_DEFAULT_SECONDS;
   const isAutoActive = autoInterval > 0;
 
   return (

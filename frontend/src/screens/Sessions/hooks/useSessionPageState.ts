@@ -8,9 +8,9 @@ import { usePageVisibility } from '../../../hooks/usePageVisibility';
 import { useSessionStore } from '../../../stores/useSessionStore';
 import { useConfigStore } from '../../../stores/useConfigStore';
 import { DEFAULT_SESSION_FILTER, type SessionSummary, type SessionUiState } from '../../../domain/session/types';
-import { emptySourceCounts, updateWithSessions, updateFilter, isSameSessionSummary } from '../../../domain/session/filterAndSorter';
-import { getSessionRefreshDelay, resolveAutoRefreshAfterSaveFailure } from '../../../domain/session/autoRefresh';
-import { mapSessionItems } from '../../../domain/session/sessionMapping';
+import { emptySourceCounts, updateWithSessions, updateFilter } from '../../../domain/session/filterAndSorter';
+import { SESSION_REFRESH_DEFAULT_SECONDS, getSessionRefreshDelay, resolveAutoRefreshAfterSaveFailure } from '../../../domain/session/autoRefresh';
+import { mapSessionItems, reconcileSessionSummaries } from '../../../domain/session/sessionMapping';
 
 interface UseSessionStoreSyncProps {
   pendingSearchQuery: string;
@@ -97,18 +97,14 @@ function useSessionStoreSync({
       return;
     }
     const summaries = snapshot && snapshot === applied.current ? null : mapSessionItems(sessions);
+    const labelChanged = applied.current?.uncategorizedLabel !== uncategorizedLabel;
     applied.current = snapshot;
 
     setUiState((prev) => {
       let updated = prev;
-      if (summaries) {
-        // 刷新时复用字段未变的旧对象，让 React.memo 跳过未变的卡片。
-        const previousById = new Map(prev.sessions.map((session) => [session.id, session]));
-        const reconciled = summaries.map((summary) => {
-          const previous = previousById.get(summary.id);
-          return previous && isSameSessionSummary(previous, summary) ? previous : summary;
-        });
-        updated = updateWithSessions(prev, reconciled, uncategorizedLabel);
+      const rows = summaries ? reconcileSessionSummaries(prev.sessions, summaries) : prev.sessions;
+      if (rows !== prev.sessions || labelChanged) {
+        updated = updateWithSessions(prev, rows, uncategorizedLabel);
       } else if (prev.currentFilter.cleanupRule.isCustomActive && prev.currentFilter.cleanupRule.inactiveDaysEnabled) {
         updated = updateFilter(prev, prev.currentFilter, prev.activeSourceTab, false, uncategorizedLabel);
       }
@@ -173,7 +169,7 @@ export function useSessionPageState({
     ...emptySourceCounts(),
     availableWorkspaces: [],
     isSelectionMode: false,
-    autoRefreshIntervalSeconds: typeof sessionAutoRefreshSeconds === 'number' && sessionAutoRefreshSeconds >= 0 ? sessionAutoRefreshSeconds : 60,
+    autoRefreshIntervalSeconds: typeof sessionAutoRefreshSeconds === 'number' && sessionAutoRefreshSeconds >= 0 ? sessionAutoRefreshSeconds : SESSION_REFRESH_DEFAULT_SECONDS,
   }, isPageVisible ? mapSessionItems(sessions) : [], uncategorizedLabel));
 
   const isRefreshing = loading || lastFinishedAt === null;

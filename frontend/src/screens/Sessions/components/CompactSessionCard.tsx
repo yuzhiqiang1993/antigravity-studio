@@ -60,15 +60,7 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
   const [subagentsExpanded, setSubagentsExpanded] = useState(false);
   const hasSubagents = Math.max(session.subagentCount ?? 0, session.activeSubagentCount ?? 0) > 0;
 
-  const rowSurfaceClass = isSelected
-    ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_32%,var(--md-sys-color-surface))] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_42%,var(--md-sys-color-surface))]'
-    : isActive
-      ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_5%,var(--md-sys-color-surface))] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_9%,var(--md-sys-color-surface))]'
-      : session.isAbnormal
-        ? 'bg-[color-mix(in_srgb,var(--studio-status-warning-container)_14%,var(--md-sys-color-surface))] hover:bg-[color-mix(in_srgb,var(--studio-status-warning-container)_26%,var(--md-sys-color-surface))]'
-        : isSelectionMode
-          ? 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_38%,var(--md-sys-color-surface))]'
-          : 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_22%,var(--md-sys-color-surface))]';
+  const rowSurfaceClass = sessionRowSurface(isSelected, isActive, session.isAbnormal, isSelectionMode);
 
   return (
     <div ref={cardRef} className="flex flex-col">
@@ -81,16 +73,8 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
           isGroupedChild ? 'pl-10 pr-4' : 'px-4'
         } ${isSelectionMode ? 'cursor-pointer' : ''} ${rowSurfaceClass}`}
       >
-        {/* 批量模式复选框 */}
         {isSelectionMode && (
-          <div className="flex shrink-0 items-center" onClick={(e) => e.stopPropagation()}>
-            <StudioCheckbox
-              checked={isSelected}
-              onChange={() => onToggleSelect(session)}
-              size={16}
-              aria-label={session.title}
-            />
-          </div>
+          <SessionSelectionBox session={session} isSelected={isSelected} onToggleSelect={onToggleSelect} />
         )}
 
         {/* 双行精密结构内容区 */}
@@ -154,6 +138,33 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
  * 只有 session 引用或选中态变化时才重新渲染。
  */
 export const CompactSessionCard = React.memo(CompactSessionCardInner);
+
+function sessionRowSurface(isSelected: boolean, isActive: boolean, isAbnormal: boolean, isSelectionMode: boolean) {
+  return isSelected
+    ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_32%,var(--md-sys-color-surface))] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_42%,var(--md-sys-color-surface))]'
+    : isActive
+      ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_5%,var(--md-sys-color-surface))] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_9%,var(--md-sys-color-surface))]'
+      : isAbnormal
+        ? 'bg-[color-mix(in_srgb,var(--studio-status-warning-container)_14%,var(--md-sys-color-surface))] hover:bg-[color-mix(in_srgb,var(--studio-status-warning-container)_26%,var(--md-sys-color-surface))]'
+        : isSelectionMode
+          ? 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_38%,var(--md-sys-color-surface))]'
+          : 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_22%,var(--md-sys-color-surface))]';
+}
+
+function SessionSelectionBox({ session, isSelected, onToggleSelect }: Pick<
+  CompactSessionCardProps, 'session' | 'onToggleSelect'
+> & { isSelected: boolean }) {
+  return (
+    <div className="flex shrink-0 items-center" onClick={(e) => e.stopPropagation()}>
+      <StudioCheckbox
+        checked={isSelected}
+        onChange={() => onToggleSelect(session)}
+        size={16}
+        aria-label={session.title}
+      />
+    </div>
+  );
+}
 
 function useSessionRowFlash(session: SessionSummary, reducedMotion: boolean) {
   // 数据更新时给条目一次轻微高亮，让刷新带来的变化可见但不过分
