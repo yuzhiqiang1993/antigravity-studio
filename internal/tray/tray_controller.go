@@ -102,8 +102,8 @@ type Controller struct {
 // NewController 创建并初始化系统托盘与 Flyout 悬浮卡片控制器（须在 WhenReady 主线程调用）。
 func NewController(deps Deps) (*Controller, error) {
 	trayOpts := mygo.TrayOptions{
-		ID:      "com.yuzhiqiang.antigravity.studio.tray",
-		ToolTip: "Antigravity Studio",
+		ID:      model.ApplicationID + ".tray",
+		ToolTip: model.AppName,
 	}
 	if len(deps.TrayIconSolidMac) > 0 {
 		trayOpts.Icon = deps.TrayIconSolidMac

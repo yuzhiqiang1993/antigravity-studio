@@ -7,6 +7,12 @@ import (
 
 // 应用版本与更新检查契约。
 
+const (
+	AppName               = "Antigravity Studio"
+	ApplicationID         = "com.yuzhiqiang.antigravity.studio"
+	ExportTimestampLayout = "20060102-150405"
+)
+
 // AppVersion 当前应用版本（唯一事实源）。
 //
 // 与 mygo.config.ts 中的应用版本保持一致。

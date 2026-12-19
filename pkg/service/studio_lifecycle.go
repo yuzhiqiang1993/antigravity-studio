@@ -91,7 +91,7 @@ func (s *StudioService) startAutomaticTasks(ctx context.Context) {
 			}
 		})
 	}
-	startUpdatePoller(s, ctx)
+	s.updates().StartPoller(ctx)
 	s.pricing.Start(ctx)
 }
 
@@ -135,8 +135,11 @@ func (s *StudioService) close() {
 	if s.claudeScreening != nil {
 		s.claudeScreening.StopScreening()
 	}
-	if s.updater != nil {
-		s.updater.Close(s.updateEventSink())
+	s.mu.RLock()
+	updater := s.updater
+	s.mu.RUnlock()
+	if updater != nil {
+		updater.Close(s.updateEventSink())
 	}
 	s.lifecycle.Wait()
 	if s.cdpManager != nil {

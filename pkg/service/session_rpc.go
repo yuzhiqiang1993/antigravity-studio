@@ -16,7 +16,7 @@ func (s *StudioService) sessions() *sessions.Service {
 		State: &s.sessionMgr, Tasks: &s.lifecycle, Paths: s.paths, RootsOverride: s.sessionRootsOverride,
 		Hosts: s.hostManager, VSCode: s.vsCodeSessionHelper, ActivityStore: s.activityStore,
 		Config: s.configStore, Proxy: s.proxyServer, Identities: s.identities, Pricing: &s.pricing,
-		ParentSessionResolver: s.parentSessionResolver, Window: s.window,
+		ParentSessionResolver: s.parentSessionResolver,
 	}
 }
 
@@ -96,13 +96,13 @@ func (s *StudioService) MoveSessionWorkspaceWithStatus(sessionID, newWorkspace s
 // PickWorkspaceImportDirectory 打开系统目录选择器，选取包含 .code-workspace 文件的目录。
 // 用户取消选择时返回空字符串与 nil 错误。
 func (s *StudioService) PickWorkspaceImportDirectory(title string) (string, error) {
-	return s.sessions().PickWorkspaceImportDirectory(title)
+	return s.desktop().PickWorkspaceImportDirectory(title)
 }
 
 // PickWorkspaceImportFile 打开系统文件选择器，选取单个 .code-workspace 工作区文件。
 // 用户取消选择时返回空字符串与 nil 错误。
 func (s *StudioService) PickWorkspaceImportFile(title string) (string, error) {
-	return s.sessions().PickWorkspaceImportFile(title)
+	return s.desktop().PickWorkspaceImportFile(title)
 }
 
 // ScanWorkspaceImportSource 扫描单个 .code-workspace 文件或目录下的所有工作区文件，

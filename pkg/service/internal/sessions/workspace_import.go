@@ -4,47 +4,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/egoist/mygo"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
-
-// PickWorkspaceImportDirectory 打开系统目录选择器，选取包含 .code-workspace 文件的目录。
-// 用户取消选择时返回空字符串与 nil 错误。
-func (s *Service) PickWorkspaceImportDirectory(title string) (string, error) {
-	win := s.Window()
-	if strings.TrimSpace(title) == "" {
-		title = "选择工作区目录"
-	}
-	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-		Parent:    win,
-		Title:     title,
-		Directory: true,
-	})
-	if err != nil || len(paths) == 0 {
-		return "", err
-	}
-	return strings.TrimSpace(paths[0]), nil
-}
-
-// PickWorkspaceImportFile 打开系统文件选择器，选取单个 .code-workspace 工作区文件。
-// 用户取消选择时返回空字符串与 nil 错误。
-func (s *Service) PickWorkspaceImportFile(title string) (string, error) {
-	win := s.Window()
-	if strings.TrimSpace(title) == "" {
-		title = "选择 .code-workspace 工作区文件"
-	}
-	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-		Parent:  win,
-		Title:   title,
-		Filters: []mygo.FileFilter{{Name: "VS Code Workspace", Extensions: []string{"code-workspace"}}},
-	})
-	if err != nil || len(paths) == 0 {
-		return "", err
-	}
-	return strings.TrimSpace(paths[0]), nil
-}
 
 // ScanWorkspaceImportSource 扫描单个 .code-workspace 文件或目录下的所有工作区文件，
 // 并匹配本机 Antigravity App 原生项目与历史会话数，返回预览推荐方案。

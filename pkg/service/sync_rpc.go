@@ -1,10 +1,8 @@
 package service
 
 import (
-	"strings"
 	"time"
 
-	"github.com/egoist/mygo"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/syncmgr"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
@@ -66,59 +64,17 @@ func (s *StudioService) ExecuteSync(req model.SyncExecuteRequest) (model.SyncExe
 
 // PickSyncLocalDirectory 打开系统目录选择器，选取本地同步文件夹（如 iCloud / OneDrive / Syncthing）。
 func (s *StudioService) PickSyncLocalDirectory(title string) (string, error) {
-	win := s.window()
-	if strings.TrimSpace(title) == "" {
-		title = "选择本地同步目录"
-	}
-	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-		Parent:    win,
-		Title:     title,
-		Directory: true,
-	})
-	if err != nil || len(paths) == 0 {
-		return "", err
-	}
-	return strings.TrimSpace(paths[0]), nil
+	return s.desktop().PickSyncLocalDirectory(title)
 }
 
 // PickEncryptedBackupFile 打开系统文件选择器，选取本地 .agysync 加密备份文件。
 func (s *StudioService) PickEncryptedBackupFile(title string) (string, error) {
-	win := s.window()
-	if strings.TrimSpace(title) == "" {
-		title = "选择加密备份文件 (.agysync)"
-	}
-	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-		Parent:  win,
-		Title:   title,
-		Filters: []mygo.FileFilter{{Name: "Antigravity Encrypted Backup", Extensions: []string{"agysync"}}},
-	})
-	if err != nil || len(paths) == 0 {
-		return "", err
-	}
-	return strings.TrimSpace(paths[0]), nil
+	return s.desktop().PickEncryptedBackupFile(title)
 }
 
 // ExportEncryptedBackup 弹出保存对话框并导出单文件端到端加密备份 (.agysync)。
 func (s *StudioService) ExportEncryptedBackup(req model.EncryptedBackupExportRequest) (model.EncryptedBackupExportResult, error) {
-	win := s.window()
-	title := strings.TrimSpace(req.Title)
-	if title == "" {
-		title = "导出加密备份 (.agysync)"
-	}
-	defaultName := "antigravity-studio-backup-" + time.Now().Format("20060102-150405") + ".agysync"
-	targetPath, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
-		Parent:      win,
-		Title:       title,
-		DefaultPath: defaultName,
-		Filters:     []mygo.FileFilter{{Name: "Antigravity Encrypted Backup", Extensions: []string{"agysync"}}},
-	})
-	if err != nil || strings.TrimSpace(targetPath) == "" {
-		return model.EncryptedBackupExportResult{}, err
-	}
-	if !strings.HasSuffix(strings.ToLower(targetPath), ".agysync") {
-		targetPath += ".agysync"
-	}
-	return s.syncCoord.ExportToPath(targetPath, req)
+	return s.desktop().ExportEncryptedBackup(req)
 }
 
 // InspectEncryptedBackup 读取 .agysync 文件（自动识别是否加密）并生成与当前本机的合并预览。

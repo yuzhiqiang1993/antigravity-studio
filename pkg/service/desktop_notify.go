@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/desktopnotify"
 )
 
@@ -25,7 +26,7 @@ func (s *StudioService) notifyDesktop(message string) {
 	if s == nil || strings.TrimSpace(message) == "" {
 		return
 	}
-	if s.configStore != nil && !s.configStore.Get().DesktopNotificationsEnabled {
+	if s.configStore != nil && !s.configStore.ReadOnlySnapshot().DesktopNotificationsEnabled {
 		return
 	}
 	notifier := s.desktopHostBridge().DesktopNotifier
@@ -34,7 +35,7 @@ func (s *StudioService) notifyDesktop(message string) {
 	}
 	s.spawnBackground(false, false, func(ctx context.Context) {
 		if ctx.Err() == nil {
-			notifier(ctx, "Antigravity Studio", message)
+			notifier(ctx, model.AppName, message)
 		}
 	})
 }
