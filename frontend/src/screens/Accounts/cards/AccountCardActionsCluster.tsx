@@ -1,6 +1,6 @@
 import { EllipsisVertical, RefreshCw, Repeat } from 'lucide-react';
 import type { AccountCardActions, AccountCardState } from '../../../domain/quota/types';
-import { CardActionButton } from './AccountCardBadges';
+import { CardActionButton } from './AccountCardActionButtons';
 import { AccountCardMenu } from './AccountCardMenu';
 import type { AccountCardViewModel } from './useAccountCardViewModel';
 

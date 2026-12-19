@@ -11,7 +11,7 @@ import {
   type UltraTierPreference,
 } from '../../../domain/quota/types';
 import { resolveAccountTierBadge } from '../../../domain/quota/tierBadgeStyle';
-import { AccountTierBadge } from '../cards/AccountCardBadges';
+import { AccountTierBadge } from '../cards/AccountTierBadge';
 
 interface PoolQuotaMemberListProps {
   members: PoolMemberQuotaItem[];
