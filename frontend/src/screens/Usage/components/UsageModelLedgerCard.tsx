@@ -8,7 +8,6 @@ import type {
 } from '../../../types/ipc';
 import { DEFAULT_CNY_RATE, modelCostCoverage } from '../../../domain/usage/usageNumberFormatter';
 import {
-  modelSortMetricValue,
   sortModelBuckets,
   sortProjectBuckets,
   sortSessionBuckets,
@@ -64,12 +63,6 @@ function LedgerHeader({
     { key: 'project', label: s.usageWbLedgerTabProject, count: counts.project },
     { key: 'session', label: s.usageWbLedgerTabSession, count: counts.session },
   ];
-  const sortOptions: { key: UsageModelSortKey; label: string }[] = [
-    { key: 'cost', label: s.usageWbSortCost },
-    { key: 'tokens', label: s.usageWbSortTokens },
-    { key: 'calls', label: s.usageWbSortCalls },
-  ];
-
   return (
     <div
       className="flex items-center justify-between gap-2 px-3.5 py-2.5 border-b shrink-0 flex-wrap"
@@ -123,36 +116,49 @@ function LedgerHeader({
         )}
       </div>
 
-      <div
-        className="inline-flex items-center rounded-lg p-0.5 border"
-        style={{
-          backgroundColor: 'var(--md-sys-color-surface-variant)',
-          borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
-        }}
-      >
-        {sortOptions.map((opt) => {
-          const active = sortBy === opt.key;
-          return (
-            <button
-              key={opt.key}
-              type="button"
-              onClick={() => onSortChange(opt.key)}
-              className="rounded-md px-2.5 py-1 text-[11px] font-semibold transition-all cursor-pointer"
-              style={
-                active
-                  ? {
-                      backgroundColor: 'var(--md-sys-color-surface-container-lowest)',
-                      color: 'var(--studio-text-accent)',
-                      boxShadow: '0 1px 2px rgba(15, 23, 42, 0.08)',
-                    }
-                  : { color: 'var(--studio-text-secondary)' }
-              }
-            >
-              {opt.label}
-            </button>
-          );
-        })}
-      </div>
+      <LedgerSort sortBy={sortBy} onSortChange={onSortChange} />
+    </div>
+  );
+}
+
+function LedgerSort({ sortBy, onSortChange }: Pick<UsageModelLedgerCardProps, 'sortBy' | 'onSortChange'>) {
+  const { s } = useTranslation();
+  const sortOptions: { key: UsageModelSortKey; label: string }[] = [
+    { key: 'cost', label: s.usageWbSortCost },
+    { key: 'tokens', label: s.usageWbSortTokens },
+    { key: 'calls', label: s.usageWbSortCalls },
+  ];
+
+  return (
+    <div
+      className="inline-flex items-center rounded-lg p-0.5 border"
+      style={{
+        backgroundColor: 'var(--md-sys-color-surface-variant)',
+        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
+      }}
+    >
+      {sortOptions.map((opt) => {
+        const active = sortBy === opt.key;
+        return (
+          <button
+            key={opt.key}
+            type="button"
+            onClick={() => onSortChange(opt.key)}
+            className="rounded-md px-2.5 py-1 text-[11px] font-semibold transition-all cursor-pointer"
+            style={
+              active
+                ? {
+                    backgroundColor: 'var(--md-sys-color-surface-container-lowest)',
+                    color: 'var(--studio-text-accent)',
+                    boxShadow: '0 1px 2px rgba(15, 23, 42, 0.08)',
+                  }
+                : { color: 'var(--studio-text-secondary)' }
+            }
+          >
+            {opt.label}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -228,10 +234,14 @@ function mergeLedgerRows(
 ) {
   const liveSorted = sortModelBuckets(buckets, sortBy);
   if (!isModelFiltered || !referenceBuckets || referenceBuckets.length === 0) return liveSorted;
-  const liveMap = new Map(liveSorted.map((b) => [b.id, b]));
+  const liveMap = new Map<string, UsageModelBucket>();
+  for (const bucket of liveSorted) liveMap.set(bucket.id, bucket);
   const combined = referenceBuckets.map((ref) => liveMap.get(ref.id) ?? ref);
+  const included = new Set(combined.map((item) => item.id));
   for (const live of liveSorted) {
-    if (!combined.some((item) => item.id === live.id)) combined.push(live);
+    if (included.has(live.id)) continue;
+    included.add(live.id);
+    combined.push(live);
   }
   return sortModelBuckets(combined, sortBy);
 }
@@ -400,13 +410,10 @@ function useLedgerComputedData(
   const activeCount =
     dimension === 'project' ? projectRows.length : dimension === 'session' ? sessionRows.length : modelRows.length;
   const maxMetric = useMemo(() => {
-    if (dimension === 'project') {
-      return projectRows.length === 0 ? 0 : Math.max(0, ...projectRows.map((p) => usageEntityMetricValue(p, effectiveSort)));
-    }
-    if (dimension === 'session') {
-      return sessionRows.length === 0 ? 0 : Math.max(0, ...sessionRows.map((sb) => usageEntityMetricValue(sb, effectiveSort)));
-    }
-    return modelRows.length === 0 ? 0 : Math.max(0, ...modelRows.map((m) => modelSortMetricValue(m, effectiveSort)));
+    const rows = dimension === 'project' ? projectRows : dimension === 'session' ? sessionRows : modelRows;
+    let max = 0;
+    for (const row of rows) max = Math.max(max, usageEntityMetricValue(row, effectiveSort));
+    return max;
   }, [dimension, projectRows, sessionRows, modelRows, effectiveSort]);
 
   return {

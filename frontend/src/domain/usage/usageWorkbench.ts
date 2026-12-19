@@ -157,36 +157,14 @@ export function sortModelBuckets(
   buckets: readonly UsageModelBucket[],
   sortBy: UsageModelSortKey,
 ): UsageModelBucket[] {
-  const active = buckets.filter((b) => (b.total_tokens ?? 0) > 0 || (b.calls ?? 0) > 0);
-  return [...active].sort((a, b) => {
+  return buckets.filter(hasUsage).sort((a, b) => {
     if (sortBy === 'cost') {
-      const aCov = modelCostCoverage(a);
-      const bCov = modelCostCoverage(b);
-      if (aCov.pricingMatched !== bCov.pricingMatched) {
-        return aCov.pricingMatched ? -1 : 1;
-      }
-      const diff = (b.cost_usd ?? 0) - (a.cost_usd ?? 0);
-      if (Math.abs(diff) > 1e-9) return diff;
-      return (b.total_tokens ?? 0) - (a.total_tokens ?? 0);
+      const aMatched = modelCostCoverage(a).pricingMatched;
+      const bMatched = modelCostCoverage(b).pricingMatched;
+      if (aMatched !== bMatched) return aMatched ? -1 : 1;
     }
-    if (sortBy === 'calls') {
-      const diff = (b.calls ?? 0) - (a.calls ?? 0);
-      if (diff !== 0) return diff;
-      return (b.total_tokens ?? 0) - (a.total_tokens ?? 0);
-    }
-    const diff = (b.total_tokens ?? 0) - (a.total_tokens ?? 0);
-    if (diff !== 0) return diff;
-    return (b.calls ?? 0) - (a.calls ?? 0);
+    return compareUsageMetrics(a, b, sortBy);
   });
-}
-
-export function modelSortMetricValue(
-  bucket: UsageModelBucket,
-  sortBy: UsageModelSortKey,
-): number {
-  if (sortBy === 'cost') return Math.max(0, bucket.cost_usd ?? 0);
-  if (sortBy === 'calls') return Math.max(0, bucket.calls ?? 0);
-  return Math.max(0, bucket.total_tokens ?? 0);
 }
 
 export function computeSavingsShare(stats: UsageStats): number | null {
@@ -412,6 +390,10 @@ export function usageEntityMetricValue(
   return Math.max(0, bucket.total_tokens ?? 0);
 }
 
+function hasUsage(bucket: UsageEntityMetricLike): boolean {
+  return (bucket.total_tokens ?? 0) > 0 || (bucket.calls ?? 0) > 0;
+}
+
 function compareUsageEntities(
   a: UsageEntityMetricLike,
   b: UsageEntityMetricLike,
@@ -421,6 +403,12 @@ function compareUsageEntities(
     const aMatched = Boolean(a.pricing_matched);
     const bMatched = Boolean(b.pricing_matched);
     if (aMatched !== bMatched) return aMatched ? -1 : 1;
+  }
+  return compareUsageMetrics(a, b, sortBy);
+}
+
+function compareUsageMetrics(a: UsageEntityMetricLike, b: UsageEntityMetricLike, sortBy: UsageModelSortKey) {
+  if (sortBy === 'cost') {
     const diff = (b.cost_usd ?? 0) - (a.cost_usd ?? 0);
     if (Math.abs(diff) > 1e-9) return diff;
     return (b.total_tokens ?? 0) - (a.total_tokens ?? 0);
@@ -439,8 +427,7 @@ export function sortProjectBuckets(
   buckets: readonly UsageProjectBucket[],
   sortBy: UsageModelSortKey,
 ): UsageProjectBucket[] {
-  return [...buckets]
-    .filter((b) => (b.total_tokens ?? 0) > 0 || (b.calls ?? 0) > 0)
+  return buckets.filter(hasUsage)
     .sort((a, b) => compareUsageEntities(a, b, sortBy));
 }
 
@@ -448,8 +435,7 @@ export function sortSessionBuckets(
   buckets: readonly UsageSessionBucket[],
   sortBy: UsageModelSortKey,
 ): UsageSessionBucket[] {
-  return [...buckets]
-    .filter((b) => (b.total_tokens ?? 0) > 0 || (b.calls ?? 0) > 0)
+  return buckets.filter(hasUsage)
     .sort((a, b) => {
       const c = compareUsageEntities(a, b, sortBy);
       if (c !== 0) return c;
