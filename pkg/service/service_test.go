@@ -20,6 +20,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/account"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
@@ -1155,11 +1156,11 @@ func TestStudioServiceSearchAndSetModelPricingOverride(t *testing.T) {
 	if err != nil || len(page.Items) != 1 || page.Items[0].ExtraMetadataJSON == nil {
 		t.Fatalf("GetActivityLogs = %+v, %v", page, err)
 	}
-	var meta map[string]any
+	var meta jsonwire.Object
 	if err := json.Unmarshal([]byte(*page.Items[0].ExtraMetadataJSON), &meta); err != nil {
 		t.Fatal(err)
 	}
-	if meta["pricing_matched"] != true || math.Abs(meta["cost_usd"].(float64)-0.15) > 1e-9 {
+	if cost, ok := meta.Float("cost_usd"); !ok || string(meta["pricing_matched"]) != "true" || math.Abs(cost-0.15) > 1e-9 {
 		t.Fatalf("expected activity log repriced to 0.15, got %v", meta)
 	}
 

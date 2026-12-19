@@ -195,9 +195,9 @@ func TestBYOKForwardingAndAttribution(t *testing.T) {
 	}
 	captured := make(chan capturedRequest, 1)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]any
+		var body jsonwire.Object
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		captured <- capturedRequest{r.URL.Path, r.Header.Get("Authorization"), fmt.Sprint(body["model"])}
+		captured <- capturedRequest{r.URL.Path, r.Header.Get("Authorization"), body.Text("model")}
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, "data: {\"model\":\"provider-model-snapshot\",\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n")
 		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7,\"total_tokens\":18}}\n\n")
@@ -562,19 +562,18 @@ func TestBYOKFastIsSelectedPerRequest(t *testing.T) {
 			var calls atomic.Int32
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				n := calls.Add(1)
-				var body map[string]any
+				var body jsonwire.Object
 				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 					t.Error(err)
 				}
-				effort := body["reasoning_effort"]
+				effort := body.Text("reasoning_effort")
 				if responses {
-					reasoning, _ := body["reasoning"].(map[string]any)
-					effort = reasoning["effort"]
+					effort = body.Object("reasoning").Text("effort")
 				}
-				if effort != "high" || body["model"] != "gpt-5.4" || r.Header.Get("OpenAI-Service-Tier") != "" || body["extra_body"] != nil {
+				if effort != "high" || body.Text("model") != "gpt-5.4" || r.Header.Get("OpenAI-Service-Tier") != "" || body.Present("extra_body") {
 					t.Errorf("wrong GPT request on call %d: %+v", n, body)
 				}
-				if (n == 1 && body["service_tier"] != nil) || (n > 1 && body["service_tier"] != "priority") {
+				if (n == 1 && body.Present("service_tier")) || (n > 1 && body.Text("service_tier") != "priority") {
 					t.Errorf("unexpected service tier on call %d: %v", n, body["service_tier"])
 				}
 				w.Header().Set("Content-Type", "application/json")

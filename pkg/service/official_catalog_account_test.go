@@ -1,14 +1,13 @@
 package service
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
-	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,6 +15,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
@@ -225,20 +225,21 @@ func TestSelectedCatalogGatewayMatchesStudioModifiedCatalog(t *testing.T) {
 			if resp.StatusCode != 200 {
 				t.Fatalf("gateway: %d %s", resp.StatusCode, got)
 			}
-			var actual, expected any
-			if err := json.Unmarshal(got, &actual); err != nil {
+			actual, err := jsonwire.NormalizeDocument(string(got))
+			if err != nil {
 				t.Fatal(err)
 			}
-			if err := json.Unmarshal([]byte(s.GetOfficialCatalogModified()), &expected); err != nil {
+			expected, err := jsonwire.NormalizeDocument(s.GetOfficialCatalogModified())
+			if err != nil {
 				t.Fatal(err)
 			}
-			if !reflect.DeepEqual(actual, expected) {
+			if !bytes.Equal(actual, expected) {
 				t.Fatalf("gateway differs from Studio: %s", got)
 			}
 			if !strings.Contains(string(got), "byok-custom") || strings.Contains(string(got), `"disabled"`) || !strings.Contains(string(got), "12345") || strings.Contains(string(got), "https://daily-cloudcode-pa.googleapis.com") {
 				t.Fatalf("missing transformations: %s", got)
 			}
-			_, enveloped := actual.(map[string]any)["response"]
+			_, enveloped := jsonwire.ViewObject(actual)["response"]
 			if enveloped != strings.HasPrefix(body, `{"response"`) {
 				t.Fatal("raw/envelope shape changed")
 			}

@@ -17,6 +17,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
@@ -599,7 +600,7 @@ func TestClaudeScreeningMessageAndNotFoundLabel(t *testing.T) {
 
 func TestWakeAccountStreamEarlyExitOnCloudCodeEnvelope(t *testing.T) {
 	var streamQuery string
-	var streamEnvelope map[string]any
+	var streamEnvelope jsonwire.Object
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1internal:loadCodeAssist":
@@ -652,8 +653,7 @@ func TestWakeAccountStreamEarlyExitOnCloudCodeEnvelope(t *testing.T) {
 			t.Fatalf("wake envelope missing %q: %+v", field, streamEnvelope)
 		}
 	}
-	reqObj, _ := streamEnvelope["request"].(map[string]any)
-	if sessID, _ := reqObj["sessionId"].(string); strings.TrimSpace(sessID) == "" {
+	if sessID := streamEnvelope.Object("request").Text("sessionId"); strings.TrimSpace(sessID) == "" {
 		t.Fatalf("wake inner request missing sessionId: %+v", streamEnvelope)
 	}
 	if len(observed) != 1 || observed[0] != "gemini-3.8-flash-high" {

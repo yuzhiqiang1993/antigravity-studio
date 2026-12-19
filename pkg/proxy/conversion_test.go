@@ -18,26 +18,35 @@ import (
 type capturedUpstreamRequest struct {
 	path   string
 	header http.Header
-	body   map[string]any
+	body   jsonwire.Object
 	err    error
 }
 
-func objectField(t *testing.T, value any, name string) map[string]any {
+func objectField(t *testing.T, value json.RawMessage, name string) jsonwire.Object {
 	t.Helper()
-	object, ok := value.(map[string]any)
-	if !ok {
-		t.Fatalf("%s is not an object: %#v", name, value)
+	var obj jsonwire.Object
+	if err := json.Unmarshal(value, &obj); err != nil || obj == nil {
+		t.Fatalf("%s is not an object: %s", name, value)
 	}
-	return object
+	return obj
 }
 
-func arrayField(t *testing.T, value any, name string) []any {
+func arrayField(t *testing.T, value json.RawMessage, name string) []json.RawMessage {
 	t.Helper()
-	array, ok := value.([]any)
-	if !ok {
-		t.Fatalf("%s is not an array: %#v", name, value)
+	var items []json.RawMessage
+	if err := json.Unmarshal(value, &items); err != nil || items == nil {
+		t.Fatalf("%s is not an array: %s", name, value)
 	}
-	return array
+	return items
+}
+
+func numberField(t *testing.T, obj jsonwire.Object, name string) float64 {
+	t.Helper()
+	value, ok := obj.Float(name)
+	if !ok {
+		t.Fatalf("%s is not a number: %s", name, obj[name])
+	}
+	return value
 }
 
 func TestProtocolConversionMatrix(t *testing.T) {
@@ -46,7 +55,7 @@ func TestProtocolConversionMatrix(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			captured := make(chan capturedUpstreamRequest, 1)
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				var body map[string]any
+				var body jsonwire.Object
 				err := json.NewDecoder(r.Body).Decode(&body)
 				captured <- capturedUpstreamRequest{path: r.URL.Path, header: r.Header.Clone(), body: body, err: err}
 				w.Header().Set("Content-Type", "application/json")
@@ -166,7 +175,10 @@ func assertGeminiToChat(t *testing.T, got capturedUpstreamRequest) {
 	if got.path != "/chat/completions" || got.header.Get("Authorization") != "Bearer test-key" {
 		t.Fatalf("route/auth = %s %q", got.path, got.header.Get("Authorization"))
 	}
-	if got.body["model"] != "openai-upstream" || got.body["temperature"] != 0.3 || got.body["max_tokens"] != float64(128) || got.body["top_p"] != 0.8 || got.body["reasoning_effort"] != "high" {
+	if got.body.Text("model") != "openai-upstream" ||
+		numberField(t, got.body, "temperature") != 0.3 ||
+		numberField(t, got.body, "max_tokens") != 128 ||
+		numberField(t, got.body, "top_p") != 0.8 || got.body.Text("reasoning_effort") != "high" {
 		t.Fatalf("core parameters = %+v", got.body)
 	}
 	messages := arrayField(t, got.body["messages"], "messages")
@@ -176,10 +188,10 @@ func assertGeminiToChat(t *testing.T, got capturedUpstreamRequest) {
 	assistant := objectField(t, messages[2], "assistant message")
 	calls := arrayField(t, assistant["tool_calls"], "tool_calls")
 	function := objectField(t, objectField(t, calls[0], "tool call")["function"], "function")
-	if function["name"] != "lookup" || !strings.Contains(fmt.Sprint(function["arguments"]), "zed") {
+	if function.Text("name") != "lookup" || !strings.Contains(function.Text("arguments"), "zed") {
 		t.Fatalf("tool call = %+v", function)
 	}
-	if objectField(t, messages[3], "tool result")["role"] != "tool" || len(arrayField(t, got.body["tools"], "tools")) != 1 {
+	if objectField(t, messages[3], "tool result").Text("role") != "tool" || len(arrayField(t, got.body["tools"], "tools")) != 1 {
 		t.Fatalf("tool declaration/result missing: %+v", got.body)
 	}
 }
@@ -193,7 +205,9 @@ func assertChatToGemini(t *testing.T, got capturedUpstreamRequest) {
 		t.Fatalf("Gemini messages/tools missing: %+v", got.body)
 	}
 	generation := objectField(t, got.body["generationConfig"], "generationConfig")
-	if generation["temperature"] != 0.4 || generation["maxOutputTokens"] != float64(64) || generation["topP"] != 0.7 {
+	if numberField(t, generation, "temperature") != 0.4 ||
+		numberField(t, generation, "maxOutputTokens") != 64 ||
+		numberField(t, generation, "topP") != 0.7 {
 		t.Fatalf("Gemini parameters = %+v", generation)
 	}
 }
@@ -203,7 +217,7 @@ func assertChatToResponses(t *testing.T, got capturedUpstreamRequest) {
 	if got.path != "/responses" || got.header.Get("Authorization") != "Bearer test-key" {
 		t.Fatalf("route/auth = %s %q", got.path, got.header.Get("Authorization"))
 	}
-	if got.body["model"] != "responses-upstream" || len(arrayField(t, got.body["input"], "input")) == 0 {
+	if got.body.Text("model") != "responses-upstream" || len(arrayField(t, got.body["input"], "input")) == 0 {
 		t.Fatalf("Responses request shape = %+v", got.body)
 	}
 	if _, leaked := got.body["messages"]; leaked {
@@ -216,7 +230,9 @@ func assertAnthropicToResponses(t *testing.T, got capturedUpstreamRequest) {
 	if got.path != "/responses" || got.header.Get("Authorization") != "Bearer test-key" {
 		t.Fatalf("route/auth = %s %q", got.path, got.header.Get("Authorization"))
 	}
-	if got.body["model"] != "responses-upstream" || got.body["max_output_tokens"] != float64(96) || got.body["temperature"] != 0.2 {
+	if got.body.Text("model") != "responses-upstream" ||
+		numberField(t, got.body, "max_output_tokens") != 96 ||
+		numberField(t, got.body, "temperature") != 0.2 {
 		t.Fatalf("Responses parameters = %+v", got.body)
 	}
 	if len(arrayField(t, got.body["input"], "input")) == 0 {
@@ -235,11 +251,13 @@ func assertResponsesToAnthropic(t *testing.T, got capturedUpstreamRequest) {
 	}
 	sysBlock := objectField(t, sysBlocks[0], "system[0]")
 	sysCC := objectField(t, sysBlock["cache_control"], "system[0].cache_control")
-	if got.body["model"] != "claude-upstream" || sysBlock["type"] != "text" || sysBlock["text"] != "be concise" || sysCC["type"] != "ephemeral" || got.body["max_tokens"] != float64(12000) {
+	if got.body.Text("model") != "claude-upstream" || sysBlock.Text("type") != "text" || sysBlock.Text("text") != "be concise" || sysCC.Text("type") != "ephemeral" ||
+		numberField(t, got.body, "max_tokens") != 12000 {
 		t.Fatalf("Anthropic request = %+v", got.body)
 	}
 	thinking := objectField(t, got.body["thinking"], "thinking")
-	if thinking["type"] != "enabled" || thinking["budget_tokens"] != float64(8192) {
+	if thinking.Text("type") != "enabled" ||
+		numberField(t, thinking, "budget_tokens") != 8192 {
 		t.Fatalf("Anthropic thinking = %+v", thinking)
 	}
 	if _, exists := got.body["temperature"]; exists {
@@ -253,7 +271,7 @@ func assertResponsesToAnthropic(t *testing.T, got capturedUpstreamRequest) {
 	toolCC := objectField(t, objectField(t, tools[0], "tools[0]")["cache_control"], "tools[0].cache_control")
 	msgContent := arrayField(t, objectField(t, messages[0], "messages[0]")["content"], "messages[0].content")
 	msgCC := objectField(t, objectField(t, msgContent[0], "messages[0].content[0]")["cache_control"], "messages[0].content[0].cache_control")
-	if toolCC["type"] != "ephemeral" || msgCC["type"] != "ephemeral" {
+	if toolCC.Text("type") != "ephemeral" || msgCC.Text("type") != "ephemeral" {
 		t.Fatalf("Anthropic cache_control missing: tools=%+v messages=%+v", tools, messages)
 	}
 }
@@ -274,10 +292,10 @@ func TestFailedResponsesNeverCompleteConversion(t *testing.T) {
 			_, err := sse.ConvertStream(w, strings.NewReader(stream), model.ProtocolOpenAIResponses, codec.DownstreamOpenAIResponses, false, "client-model", nil)
 			var errorsSeen int
 			for _, event := range conversionEvents(t, w.Body.String()) {
-				if event["type"] == "response.completed" {
+				if event.Text("type") == "response.completed" {
 					t.Errorf("%s stream synthesized completed: %+v", tc.status, event)
 				}
-				if event["type"] == "error" {
+				if event.Text("type") == "error" {
 					errorsSeen++
 				}
 			}
@@ -307,7 +325,11 @@ func TestInclusiveChatCacheUsageToGemini(t *testing.T) {
 	output := convertTestNonStream(t, model.ProtocolOpenAIChatCompletions, codec.DownstreamGemini,
 		`{"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":100,"prompt_tokens_details":{"cached_tokens":40},"completion_tokens":20,"completion_tokens_details":{"reasoning_tokens":5},"total_tokens":120}}`)
 	usage := objectField(t, output["usageMetadata"], "usageMetadata")
-	if usage["promptTokenCount"] != float64(100) || usage["cachedContentTokenCount"] != float64(40) || usage["candidatesTokenCount"] != float64(15) || usage["thoughtsTokenCount"] != float64(5) || usage["totalTokenCount"] != float64(120) {
+	if numberField(t, usage, "promptTokenCount") != 100 ||
+		numberField(t, usage, "cachedContentTokenCount") != 40 ||
+		numberField(t, usage, "candidatesTokenCount") != 15 ||
+		numberField(t, usage, "thoughtsTokenCount") != 5 ||
+		numberField(t, usage, "totalTokenCount") != 120 {
 		t.Errorf("inclusive Chat usage converted with duplicated cache or reasoning tokens: %+v", usage)
 	}
 }
@@ -376,8 +398,7 @@ func TestGeminiStreamToolArguments(t *testing.T) {
 						content := objectField(t, objectField(t, candidate, "candidate")["content"], "content")
 						for _, part := range arrayField(t, content["parts"], "parts") {
 							if call, ok := objectField(t, part, "part")["functionCall"]; ok {
-								raw, _ := json.Marshal(call)
-								calls = append(calls, string(raw))
+								calls = append(calls, jsonwire.CompactValue(call))
 							}
 						}
 					}

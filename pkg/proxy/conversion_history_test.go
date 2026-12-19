@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 )
@@ -34,7 +35,7 @@ func TestAnthropicMessageHistoryAcrossUpstreams(t *testing.T) {
 			if err != nil {
 				t.Fatalf("encode history: %v", err)
 			}
-			var output map[string]any
+			var output jsonwire.Object
 			if err := json.Unmarshal(raw, &output); err != nil {
 				t.Fatal(err)
 			}
@@ -42,7 +43,7 @@ func TestAnthropicMessageHistoryAcrossUpstreams(t *testing.T) {
 				messages := arrayField(t, output["messages"], "messages")
 				assistant := objectField(t, messages[1], "assistant")
 				fn := objectField(t, objectField(t, arrayField(t, assistant["tool_calls"], "tool_calls")[0], "tool call")["function"], "function")
-				if objectField(t, messages[0], "system")["content"] != "use tools carefully" || assistant["reasoning_content"] != nil || assistant["content"] != "searching" || fn["name"] != "lookup" || objectField(t, messages[2], "result")["tool_call_id"] != "call_1" {
+				if objectField(t, messages[0], "system").Text("content") != "use tools carefully" || assistant.Present("reasoning_content") || assistant.Text("content") != "searching" || fn.Text("name") != "lookup" || objectField(t, messages[2], "result").Text("tool_call_id") != "call_1" {
 					t.Errorf("Anthropic history -> Chat: %+v", messages)
 				}
 			} else {
@@ -50,7 +51,7 @@ func TestAnthropicMessageHistoryAcrossUpstreams(t *testing.T) {
 				messages := arrayField(t, output["contents"], "contents")
 				parts := arrayField(t, objectField(t, messages[0], "model")["parts"], "parts")
 				response := objectField(t, arrayField(t, objectField(t, messages[1], "user")["parts"], "parts")[0], "result")
-				if objectField(t, arrayField(t, system["parts"], "system parts")[0], "system text")["text"] != "use tools carefully" || len(parts) != 2 || objectField(t, parts[0], "answer")["text"] != "searching" || objectField(t, parts[1], "call")["functionCall"] == nil || objectField(t, response["functionResponse"], "functionResponse")["name"] != "lookup" {
+				if objectField(t, arrayField(t, system["parts"], "system parts")[0], "system text").Text("text") != "use tools carefully" || len(parts) != 2 || objectField(t, parts[0], "answer").Text("text") != "searching" || !objectField(t, parts[1], "call").Present("functionCall") || objectField(t, response["functionResponse"], "functionResponse").Text("name") != "lookup" {
 					t.Errorf("Anthropic history -> Gemini: %+v", output)
 				}
 			}
@@ -60,13 +61,13 @@ func TestAnthropicMessageHistoryAcrossUpstreams(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encode Responses history with thinking: %v", err)
 	}
-	var responsesBody map[string]any
+	var responsesBody jsonwire.Object
 	if err := json.Unmarshal(responsesRaw, &responsesBody); err != nil {
 		t.Fatal(err)
 	}
 	responsesItems := arrayField(t, responsesBody["input"], "input")
-	if responsesBody["instructions"] != "use tools carefully" || len(responsesItems) != 3 ||
-		objectField(t, responsesItems[0], "answer")["role"] != "assistant" ||
+	if responsesBody.Text("instructions") != "use tools carefully" || len(responsesItems) != 3 ||
+		objectField(t, responsesItems[0], "answer").Text("role") != "assistant" ||
 		strings.Contains(string(responsesRaw), `"type":"reasoning"`) {
 		t.Fatalf("Responses input must preserve answer/tools without foreign reasoning: %+v", responsesItems)
 	}
@@ -80,16 +81,16 @@ func TestAnthropicMessageHistoryAcrossUpstreams(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encode tool-only history: %v", err)
 	}
-	var output map[string]any
+	var output jsonwire.Object
 	if err := json.Unmarshal(raw, &output); err != nil {
 		t.Fatal(err)
 	}
 	items := arrayField(t, output["input"], "input")
-	if output["instructions"] != "use tools carefully" || output["store"] != false ||
+	if output.Text("instructions") != "use tools carefully" || string(output["store"]) != "false" ||
 		len(items) != 3 ||
-		objectField(t, items[1], "call")["call_id"] != "call_1" ||
-		objectField(t, items[2], "result")["call_id"] != "call_1" ||
-		objectField(t, items[2], "result")["output"] != "found" {
+		objectField(t, items[1], "call").Text("call_id") != "call_1" ||
+		objectField(t, items[2], "result").Text("call_id") != "call_1" ||
+		objectField(t, items[2], "result").Text("output") != "found" {
 		t.Errorf("Anthropic tool round trip -> Responses = %+v", output)
 	}
 	signed, err := codec.ParseInboundRequest([]byte(strings.Replace(inbound, `"thinking":"look it up"`, `"thinking":"look it up","signature":"opaque"`, 1)), false)
@@ -131,7 +132,7 @@ func TestGeminiSignedHistoryAcrossUpstreams(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encode signed Gemini history -> Responses: %v", err)
 	}
-	var output map[string]any
+	var output jsonwire.Object
 	if err := json.Unmarshal(raw, &output); err != nil {
 		t.Fatal(err)
 	}
@@ -145,10 +146,10 @@ func TestGeminiSignedHistoryAcrossUpstreams(t *testing.T) {
 	}
 	message := objectField(t, items[1], "assistant message")
 	parts := arrayField(t, message["content"], "assistant content")
-	if message["role"] != "assistant" || objectField(t, parts[0], "text part")["text"] != "done" {
+	if message.Text("role") != "assistant" || objectField(t, parts[0], "text part").Text("text") != "done" {
 		t.Errorf("assistant message = %+v", message)
 	}
-	if call := objectField(t, items[2], "function call"); call["type"] != "function_call" || call["call_id"] != "call_1" {
+	if call := objectField(t, items[2], "function call"); call.Text("type") != "function_call" || call.Text("call_id") != "call_1" {
 		t.Errorf("function call = %+v", call)
 	}
 }
@@ -194,14 +195,14 @@ func TestChatToolResultWithoutOptionalNameToGemini(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encode tool result: %v", err)
 	}
-	var encoded map[string]any
+	var encoded jsonwire.Object
 	if err := json.Unmarshal(output, &encoded); err != nil {
 		t.Fatal(err)
 	}
 	contents := arrayField(t, encoded["contents"], "contents")
 	parts := arrayField(t, objectField(t, contents[1], "tool message")["parts"], "parts")
 	result := objectField(t, objectField(t, parts[0], "result part")["functionResponse"], "functionResponse")
-	if result["name"] != "lookup" || result["id"] != "call_1" {
+	if result.Text("name") != "lookup" || result.Text("id") != "call_1" {
 		t.Fatalf("tool result lost function name or ID: %s", output)
 	}
 }
@@ -241,17 +242,17 @@ func TestChatSystemToAnthropicAndGemini(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", protocol, err)
 		}
-		var output map[string]any
+		var output jsonwire.Object
 		if err := json.Unmarshal(raw, &output); err != nil {
 			t.Fatal(err)
 		}
 		if protocol == model.ProtocolAnthropicMessages {
-			if output["system"] != "first\nsecond" || len(arrayField(t, output["messages"], "messages")) != 1 {
+			if output.Text("system") != "first\nsecond" || len(arrayField(t, output["messages"], "messages")) != 1 {
 				t.Errorf("Chat system -> Anthropic: %+v", output)
 			}
 		} else {
 			parts := arrayField(t, objectField(t, output["systemInstruction"], "systemInstruction")["parts"], "parts")
-			if objectField(t, parts[0], "system text")["text"] != "first\nsecond" || len(arrayField(t, output["contents"], "contents")) != 1 {
+			if objectField(t, parts[0], "system text").Text("text") != "first\nsecond" || len(arrayField(t, output["contents"], "contents")) != 1 {
 				t.Errorf("Chat system -> Gemini: %+v", output)
 			}
 		}

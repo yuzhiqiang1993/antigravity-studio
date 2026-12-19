@@ -16,6 +16,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auxiliary"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
@@ -146,12 +147,12 @@ func TestQuotaServiceRefreshAccountProbesOnlySuspendedAccounts(t *testing.T) {
 				t.Fatalf("expected ?alt=sse, got %q", r.URL.RawQuery)
 			}
 			var env struct {
-				Project     string         `json:"project"`
-				Model       string         `json:"model"`
-				RequestID   string         `json:"requestId"`
-				RequestType string         `json:"requestType"`
-				UserAgent   string         `json:"userAgent"`
-				Request     map[string]any `json:"request"`
+				Project     string          `json:"project"`
+				Model       string          `json:"model"`
+				RequestID   string          `json:"requestId"`
+				RequestType string          `json:"requestType"`
+				UserAgent   string          `json:"userAgent"`
+				Request     jsonwire.Object `json:"request"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&env); err != nil {
 				t.Fatalf("decode streamGenerateContent body: %v", err)
@@ -159,7 +160,7 @@ func TestQuotaServiceRefreshAccountProbesOnlySuspendedAccounts(t *testing.T) {
 			if env.Project != "proj-"+token || !strings.HasPrefix(env.RequestID, "agent/") || env.RequestType != "agent" || env.UserAgent == "" {
 				t.Fatalf("incomplete official envelope: %+v", env)
 			}
-			if sessID, _ := env.Request["sessionId"].(string); strings.TrimSpace(sessID) == "" {
+			if sessID := env.Request.Text("sessionId"); strings.TrimSpace(sessID) == "" {
 				t.Fatalf("missing request.sessionId in envelope: %+v", env.Request)
 			}
 			probeTokens = append(probeTokens, token)

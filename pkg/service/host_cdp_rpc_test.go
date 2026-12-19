@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -23,6 +24,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auxiliary"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/account"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
@@ -420,14 +422,14 @@ func TestBridgeGetMetricsAndRealTimePush(t *testing.T) {
 		if isSubagent {
 			subVal = 1
 		}
-		var errSrc, errMsg any
+		var errSrc, errMsg *string
 		if statusCode >= 400 {
-			errSrc = "upstream"
-			errMsg = "rate limited"
+			errSrc = new("upstream")
+			errMsg = new("rate limited")
 		}
-		var speedVer any
+		var speedVer *int
 		if tps != nil && *tps > 0 {
-			speedVer = 5
+			speedVer = new(5)
 		}
 		if _, err := db.Exec(`
 			INSERT INTO activity_logs (
@@ -1022,20 +1024,20 @@ func TestRecordPromptOptimizeAttemptBoundaries(t *testing.T) {
 					t.Fatalf("%s=%v, want known=%v value=%d", key, got, known, want)
 				}
 			}
-			var meta map[string]any
+			var meta jsonwire.Object
 			if row.ExtraMetadataJSON == nil {
 				t.Fatal("missing usage metadata")
 			}
 			if err := json.Unmarshal([]byte(*row.ExtraMetadataJSON), &meta); err != nil {
 				t.Fatal(err)
 			}
-			if meta["pricing_matched"] != tc.priced || meta["prompt_optimize_operation_id"] != tc.name {
+			if string(meta["pricing_matched"]) != strconv.FormatBool(tc.priced) || meta.Text("prompt_optimize_operation_id") != tc.name {
 				t.Fatalf("unexpected pricing/operation metadata: %v", meta)
 			}
 			if tc.priced {
-				cost, ok := meta["cost_usd"].(float64)
+				cost, ok := meta.Float("cost_usd")
 				if !ok || math.Abs(cost-tc.cost) > 1e-12 {
-					t.Fatalf("cost=%v, want %g", meta["cost_usd"], tc.cost)
+					t.Fatalf("cost=%s, want %g", meta["cost_usd"], tc.cost)
 				}
 			} else {
 				for _, key := range []string{"cost_usd", "savings_usd", "pricing_key", "pricing_revision"} {
@@ -1043,7 +1045,7 @@ func TestRecordPromptOptimizeAttemptBoundaries(t *testing.T) {
 						t.Fatalf("unpriceable usage has %s: %v", key, meta)
 					}
 				}
-				if meta["cost_lower_bound"] != true || meta["usage_complete"] != false {
+				if string(meta["cost_lower_bound"]) != "true" || string(meta["usage_complete"]) != "false" {
 					t.Fatalf("unknown usage marked complete: %v", meta)
 				}
 			}
@@ -1150,13 +1152,13 @@ func TestComposerHUDFourTierTPSFallbackAndSessionDB(t *testing.T) {
 		{"turn-b", 2000, 200, 0, 0, 0.0, 2200, 800, 5},
 		{"turn-err", 2500, 429, 20, 0, 0.0, 2200, 800, 0},
 	} {
-		var ttftVal any = row.ttft
+		ttftVal := &row.ttft
 		if row.ttft == 0 {
 			ttftVal = nil
 		}
-		var speedVer any
+		var speedVer *int
 		if row.tps > 0 {
-			speedVer = 5
+			speedVer = new(5)
 		}
 		if _, err := db.Exec(`
 			INSERT INTO activity_logs (

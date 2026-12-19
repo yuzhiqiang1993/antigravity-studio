@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/byok"
 )
@@ -44,13 +45,13 @@ func TestBYOKRouteAvoidsOfficialRuntimeSlotCollision(t *testing.T) {
 	}
 	var doc struct {
 		Response struct {
-			Models map[string]map[string]any `json:"models"`
+			Models map[string]jsonwire.Object `json:"models"`
 		} `json:"response"`
 	}
 	if err := json.Unmarshal([]byte(modified), &doc); err != nil {
 		t.Fatalf("decode modified catalog: %v", err)
 	}
-	injectedSlot, _ := doc.Response.Models["byok-deepseek-low"]["model"].(string)
+	injectedSlot := doc.Response.Models["byok-deepseek-low"].Text("model")
 	if injectedSlot == "" || injectedSlot == "MODEL_PLACEHOLDER_M403" {
 		t.Fatalf("unexpected injected slot: %q", injectedSlot)
 	}
@@ -66,7 +67,7 @@ func TestBYOKAdaptiveStripUnsupportedOptionalParameters(t *testing.T) {
 	var upstreamCalls atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		callNum := upstreamCalls.Add(1)
-		var body map[string]any
+		var body jsonwire.Object
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		if _, hasEffort := body["reasoning_effort"]; hasEffort {
 			w.Header().Set("Content-Type", "application/json")
@@ -169,7 +170,7 @@ func TestBYOKGeminiProtocolUnwrapsCloudCodeEnvelopeAndWrapsResponse(t *testing.T
 	var gotPath string
 	var gotAuthHeader string
 	var gotAPIKeyHeader string
-	var gotBody map[string]any
+	var gotBody jsonwire.Object
 
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
@@ -386,11 +387,11 @@ func TestBYOKGeminiInvalidThoughtSignatureRecoveryAndOwnSignaturePreservation(t 
 
 func assertWrappedGeminiResponse(t *testing.T, nonStreamRaw []byte) {
 	t.Helper()
-	var wrapped map[string]any
+	var wrapped jsonwire.Object
 	if err := json.Unmarshal(nonStreamRaw, &wrapped); err != nil {
 		t.Fatalf("unmarshal non-stream response: %v (raw=%s)", err, nonStreamRaw)
 	}
-	if _, ok := wrapped["response"].(map[string]any); !ok {
+	if _, ok := wrapped.LookupObject("response"); !ok {
 		t.Fatalf("non-stream /v1internal response missing top-level response envelope: %s", nonStreamRaw)
 	}
 	if !strings.Contains(string(nonStreamRaw), `"thoughtSignature":"sig-nonstream-1"`) {

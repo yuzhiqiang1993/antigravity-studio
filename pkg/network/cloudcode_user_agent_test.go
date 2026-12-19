@@ -84,7 +84,7 @@ func TestCloudCodeUserAgent(t *testing.T) {
 
 func TestBuildFetchAvailableModelsRequestBody(t *testing.T) {
 	raw := BuildFetchAvailableModelsRequestBody(" proj-1 ")
-	var payload map[string]any
+	var payload map[string]string
 	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
 		t.Fatalf("unmarshal payload: %v", err)
 	}
@@ -93,11 +93,11 @@ func TestBuildFetchAvailableModelsRequestBody(t *testing.T) {
 	}
 
 	rawEmpty := BuildFetchAvailableModelsRequestBody("")
-	var emptyPayload map[string]any
+	var emptyPayload map[string]*string
 	if err := json.Unmarshal([]byte(rawEmpty), &emptyPayload); err != nil {
 		t.Fatalf("unmarshal empty payload: %v", err)
 	}
-	if proj, ok := emptyPayload["project"].(string); !ok || proj != "" || len(emptyPayload) != 1 {
+	if proj, ok := emptyPayload["project"]; !ok || proj == nil || *proj != "" || len(emptyPayload) != 1 {
 		t.Fatalf("empty project payload mismatch: %s", rawEmpty)
 	}
 }

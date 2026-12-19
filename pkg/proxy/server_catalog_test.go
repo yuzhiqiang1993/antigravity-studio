@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/byok"
@@ -621,7 +622,7 @@ func TestOfficialCatalogRelayProjectsLivePoolQuotaInfo(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	fetch := func() map[string]map[string]any {
+	fetch := func() map[string]jsonwire.Object {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodPost, "/v1internal:fetchAvailableModels", strings.NewReader(`{}`))
 		req.Header.Set("Authorization", "Bearer primary-token")
@@ -632,7 +633,7 @@ func TestOfficialCatalogRelayProjectsLivePoolQuotaInfo(t *testing.T) {
 			t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 		}
 		var doc struct {
-			Models map[string]map[string]any `json:"models"`
+			Models map[string]jsonwire.Object `json:"models"`
 		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
 			t.Fatalf("unmarshal: %v body=%s", err, rec.Body.String())
@@ -642,11 +643,11 @@ func TestOfficialCatalogRelayProjectsLivePoolQuotaInfo(t *testing.T) {
 
 	models := fetch()
 	// 1. 池内 primary 有 Gemini 56%/5h 100%：解除冻结缓存锁死，下发 0.56 与最新周重置时间，不污染原始 probe 缓存。
-	qPro := models["gemini-3-pro"]["quotaInfo"].(map[string]any)
-	if got, _ := qPro["remainingFraction"].(float64); math.Abs(got-0.56) > 1e-6 {
+	qPro := models["gemini-3-pro"].Object("quotaInfo")
+	if got, ok := qPro.Float("remainingFraction"); !ok || math.Abs(got-0.56) > 1e-6 {
 		t.Fatalf("gemini-3-pro remainingFraction = %v, want 0.56", qPro)
 	}
-	if got, _ := qPro["resetTime"].(string); got != freshWeekly.Format(time.RFC3339) {
+	if got := qPro.Text("resetTime"); got != freshWeekly.Format(time.RFC3339) {
 		t.Fatalf("gemini-3-pro resetTime = %q, want %q", got, freshWeekly.Format(time.RFC3339))
 	}
 	if probe.RawBodyForSource(source) != frozenCatalog {
@@ -654,20 +655,20 @@ func TestOfficialCatalogRelayProjectsLivePoolQuotaInfo(t *testing.T) {
 	}
 
 	// 2. 精确模型权限隔离：primary 无 gemini-4-argon 权限，仅 backup 支持且耗尽至 argonReset → 不借用 primary 的 56%。
-	qArgon := models["gemini-4-argon"]["quotaInfo"].(map[string]any)
-	if got, _ := qArgon["remainingFraction"].(float64); got != 0 {
+	qArgon := models["gemini-4-argon"].Object("quotaInfo")
+	if got, ok := qArgon.Float("remainingFraction"); !ok || got != 0 {
 		t.Fatalf("gemini-4-argon remainingFraction = %v, want 0", qArgon)
 	}
-	if got, _ := qArgon["resetTime"].(string); got != argonReset.Format(time.RFC3339) {
+	if got := qArgon.Text("resetTime"); got != argonReset.Format(time.RFC3339) {
 		t.Fatalf("gemini-4-argon resetTime = %q, want %q", got, argonReset.Format(time.RFC3339))
 	}
 
 	// 3. 全池确认耗尽：claude-sonnet-4-5 取全池最早恢复时间（backup 的 T+30m 而非 primary 的 T+90m）。
-	qClaude := models["claude-sonnet-4-5"]["quotaInfo"].(map[string]any)
-	if got, _ := qClaude["remainingFraction"].(float64); got != 0 {
+	qClaude := models["claude-sonnet-4-5"].Object("quotaInfo")
+	if got, ok := qClaude.Float("remainingFraction"); !ok || got != 0 {
 		t.Fatalf("claude-sonnet-4-5 remainingFraction = %v, want 0", qClaude)
 	}
-	if got, _ := qClaude["resetTime"].(string); got != claudeEarlier.Format(time.RFC3339) {
+	if got := qClaude.Text("resetTime"); got != claudeEarlier.Format(time.RFC3339) {
 		t.Fatalf("claude-sonnet-4-5 resetTime = %q, want earliest %q", got, claudeEarlier.Format(time.RFC3339))
 	}
 
@@ -706,11 +707,11 @@ func TestOfficialCatalogRelayProjectsLivePoolQuotaInfo(t *testing.T) {
 		t.Fatal(err)
 	}
 	disabledModels := fetch()
-	qDisabled := disabledModels["gemini-3-pro"]["quotaInfo"].(map[string]any)
+	qDisabled := disabledModels["gemini-3-pro"].Object("quotaInfo")
 	if _, hasFrac := qDisabled["remainingFraction"]; hasFrac {
 		t.Fatalf("disabled relay must passthrough upstream quotaInfo untouched, got %v", qDisabled)
 	}
-	if got, _ := qDisabled["resetTime"].(string); got != staleReset {
+	if got := qDisabled.Text("resetTime"); got != staleReset {
 		t.Fatalf("disabled relay resetTime = %q, want %q", got, staleReset)
 	}
 }

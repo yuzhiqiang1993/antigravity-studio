@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -221,8 +222,7 @@ func closedPort(t *testing.T) int {
 func TestOfficialModelProbesTargetModel(t *testing.T) {
 	clients := NewRegistry()
 	t.Cleanup(clients.Close)
-	var seenModel string
-	var seenBody map[string]any
+	var seenModel, seenSessionID string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1internal:loadCodeAssist":
@@ -235,13 +235,16 @@ func TestOfficialModelProbesTargetModel(t *testing.T) {
 				RequestID   string `json:"requestId"`
 				RequestType string `json:"requestType"`
 				UserAgent   string `json:"userAgent"`
+				Request     struct {
+					SessionID string `json:"sessionId"`
+				} `json:"request"`
 			}
-			var rawMap map[string]any
-			_ = json.NewDecoder(r.Body).Decode(&rawMap)
-			seenBody = rawMap
-			rawBytes, _ := json.Marshal(rawMap)
-			_ = json.Unmarshal(rawBytes, &body)
-			seenModel = body.Model
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			seenModel, seenSessionID = body.Model, body.Request.SessionID
 			if body.Project != "proj-official-probe" || body.RequestID == "" || body.RequestType != "agent" || !strings.HasPrefix(body.UserAgent, "antigravity/hub/2.34.0 ") {
 				w.WriteHeader(http.StatusBadRequest)
 				_, _ = w.Write([]byte("unexpected envelope"))
@@ -274,8 +277,8 @@ func TestOfficialModelProbesTargetModel(t *testing.T) {
 	if okRes.Status != "success" || seenModel != "gemini-3.8-flash-high" || !strings.Contains(okRes.Message, "gemini-3.8-flash-high") {
 		t.Fatalf("expected model probe success, got seen=%q res=%+v", seenModel, okRes)
 	}
-	if reqObj, ok := seenBody["request"].(map[string]any); !ok || fmt.Sprint(reqObj["sessionId"]) == "" {
-		t.Fatalf("expected official sessionId in envelope, got %+v", seenBody)
+	if seenSessionID == "" {
+		t.Fatal("expected official sessionId in envelope")
 	}
 
 	if res := clients.TestOfficialModelWithProjectWriter(context.Background(), acc, "incomplete", srv.Client(), nil, fixtureUserAgent); res.Status != "error" || res.StatusCode != http.StatusOK {
@@ -292,7 +295,7 @@ func TestResolveCloudCodeProjectIDOnboardsRealOrRejectsMissing(t *testing.T) {
 	projects := newCloudCodeProjects()
 
 	var onboardCalls atomic.Int32
-	var seenOnboardBody map[string]any
+	var seenOnboardBody jsonwire.Object
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == "/v1internal:onboardUser" {
@@ -355,7 +358,7 @@ func TestResolveCloudCodeProjectIDOnboardsRealOrRejectsMissing(t *testing.T) {
 	if err != nil || proj != "onboarded-real-proj" || onboardSaved != "onboarded-real-proj" || onboardCalls.Load() != 2 {
 		t.Fatalf("onboarded project = (%q, %q, %v, calls=%d), want onboarded-real-proj in 2 LRO polls", proj, onboardSaved, err, onboardCalls.Load())
 	}
-	if seenOnboardBody["tierId"] != "free-tier" {
+	if seenOnboardBody.Text("tierId") != "free-tier" {
 		t.Fatalf("unexpected onboardUser tierId: %+v", seenOnboardBody)
 	}
 	if _, hasFakeProj := seenOnboardBody["cloudaicompanionProject"]; hasFakeProj {

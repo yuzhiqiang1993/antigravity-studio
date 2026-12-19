@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -34,10 +35,17 @@ func TestHistorySwitchAndToolContinuation(t *testing.T) {
 			defer upstream.Close()
 			cfgStore, _, _, server := newSandboxServer(t)
 			port := startProxy(t, server)
-			contents := []any{
-				map[string]any{"role": "user", "parts": []any{map[string]any{"text": "initial question"}}},
-				map[string]any{"role": "model", "parts": []any{map[string]any{"text": "old private thought", "thought": true, "thoughtSignature": "old-signature"}, map[string]any{"text": "old answer"}}},
-				map[string]any{"role": "user", "parts": []any{map[string]any{"text": "run lookup"}}},
+			type turn struct {
+				Role  string            `json:"role"`
+				Parts []json.RawMessage `json:"parts"`
+			}
+			contents := []turn{
+				{"user", []json.RawMessage{json.RawMessage(`{"text":"initial question"}`)}},
+				{"model", []json.RawMessage{
+					json.RawMessage(`{"text":"old private thought","thought":true,"thoughtSignature":"old-signature"}`),
+					json.RawMessage(`{"text":"old answer"}`),
+				}},
+				{"user", []json.RawMessage{json.RawMessage(`{"text":"run lookup"}`)}},
 			}
 			steps := []struct {
 				protocol, response, sse string
@@ -59,11 +67,15 @@ func TestHistorySwitchAndToolContinuation(t *testing.T) {
 					reply, path = step.sse, "/v1internal:streamGenerateContent"
 				}
 				replies <- reply
-				body, _ := json.Marshal(map[string]any{"model": "studio-custom-model", "session_id": "switch-session", "stream": stream, "request": map[string]any{
-					"contents": contents,
-					"tools":    []any{map[string]any{"functionDeclarations": []any{map[string]any{"name": "lookup"}}}},
-				}})
-				resp, raw := requestJSON(t, http.MethodPost, proxyURL(port, path), string(body), nil)
+				history, err := json.Marshal(contents)
+				if err != nil {
+					t.Fatal(err)
+				}
+				body := fmt.Sprintf(`{
+					"model":"studio-custom-model","session_id":"switch-session","stream":%t,
+					"request":{"contents":%s,"tools":[{"functionDeclarations":[{"name":"lookup"}]}]}
+				}`, stream, history)
+				resp, raw := requestJSON(t, http.MethodPost, proxyURL(port, path), body, nil)
 				if resp.StatusCode != http.StatusOK || strings.Contains(string(raw), `"error"`) {
 					t.Fatalf("step %d: status=%d body=%s", i, resp.StatusCode, raw)
 				}
@@ -77,17 +89,17 @@ func TestHistorySwitchAndToolContinuation(t *testing.T) {
 				if i == 2 && !strings.Contains(outgoing, "own second thought") {
 					t.Fatalf("second tool step lost reasoning: %s", outgoing)
 				}
-				var events []map[string]any
+				var events []jsonwire.Object
 				if stream {
 					events = conversionEvents(t, string(raw))
 				} else {
-					var event map[string]any
+					var event jsonwire.Object
 					if err := json.Unmarshal(raw, &event); err != nil {
 						t.Fatal(err)
 					}
 					events = append(events, event)
 				}
-				var parts []any
+				var parts []json.RawMessage
 				for _, event := range events {
 					response := objectField(t, event["response"], "Cloud Code response")
 					for _, value := range arrayField(t, response["candidates"], "candidates") {
@@ -99,16 +111,12 @@ func TestHistorySwitchAndToolContinuation(t *testing.T) {
 				if len(parts) == 0 {
 					t.Fatalf("step %d: no reply parts: %s", i, raw)
 				}
-				contents = append(contents, map[string]any{"role": "model", "parts": parts})
-				userParts := []any{map[string]any{"text": "continue"}}
+				userPart := json.RawMessage(`{"text":"continue"}`)
 				if i < 2 {
-					id := "A"
-					if i == 1 {
-						id = "B"
-					}
-					userParts = []any{map[string]any{"functionResponse": map[string]any{"id": id, "name": "lookup", "response": map[string]any{"ok": true}}}}
+					id := []string{"A", "B"}[i]
+					userPart = fmt.Appendf(nil, `{"functionResponse":{"id":%q,"name":"lookup","response":{"ok":true}}}`, id)
 				}
-				contents = append(contents, map[string]any{"role": "user", "parts": userParts})
+				contents = append(contents, turn{"model", parts}, turn{"user", []json.RawMessage{userPart}})
 			}
 		})
 	}
