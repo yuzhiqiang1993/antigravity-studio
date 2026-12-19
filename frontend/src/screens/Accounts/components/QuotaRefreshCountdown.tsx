@@ -2,31 +2,9 @@ import { useSyncExternalStore } from 'react';
 import { Timer, TimerOff } from 'lucide-react';
 import type { QuotaRefreshState } from '../../../types/ipc';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
-import { usePageVisibility } from '../../../hooks/usePageVisibility';
+import { useDisplayClocks } from '../../../hooks/useDisplayClocks';
 import { formatQuotaInterval } from '../../../domain/quota/refreshInterval';
 import { useTranslation, type I18nDictionary } from '../../../i18n';
-
-let sharedSecondNow = Date.now();
-let sharedSecondTimer: ReturnType<typeof setInterval> | null = null;
-const secondTickSubscribers = new Set<() => void>();
-
-function subscribeSecondTick(listener: () => void): () => void {
-  secondTickSubscribers.add(listener);
-  if (secondTickSubscribers.size === 1 && sharedSecondTimer === null && typeof window !== 'undefined') {
-    sharedSecondNow = Date.now();
-    sharedSecondTimer = window.setInterval(() => {
-      sharedSecondNow = Date.now();
-      for (const fn of secondTickSubscribers) fn();
-    }, 1000);
-  }
-  return () => {
-    secondTickSubscribers.delete(listener);
-    if (secondTickSubscribers.size === 0 && sharedSecondTimer !== null) {
-      clearInterval(sharedSecondTimer);
-      sharedSecondTimer = null;
-    }
-  };
-}
 
 function noopSubscribe(): () => void {
   return () => {};
@@ -47,14 +25,14 @@ export function QuotaRefreshCountdown({ state, isRefreshing, compact = false }: 
   compact?: boolean;
 }) {
   const { t, s, language } = useTranslation();
-  const isVisible = usePageVisibility();
+  const { second } = useDisplayClocks();
   const hasSchedule = Boolean(state?.autoRefreshEnabled && state.nextRefreshAt > 0);
   const deadline = hasSchedule && !isRefreshing ? state!.nextRefreshAt : 0;
   const renderNow = Date.now();
-  const activeTick = isVisible && deadline > renderNow;
+  const activeTick = deadline > renderNow;
   const now = useSyncExternalStore(
-    activeTick ? subscribeSecondTick : noopSubscribe,
-    () => (activeTick ? Math.max(sharedSecondNow, renderNow) : renderNow),
+    activeTick ? second.subscribe : noopSubscribe,
+    () => (activeTick ? Math.max(second.now(), renderNow) : renderNow),
     () => deadline,
   );
 

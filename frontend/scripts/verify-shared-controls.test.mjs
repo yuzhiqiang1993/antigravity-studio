@@ -43,6 +43,53 @@ function compileInitializer(file, name, context) {
   return new Function(...Object.keys(context), `${outputText}\nreturn fn;`)(...Object.values(context));
 }
 
+test('display clocks coalesce within a window, pause on hide and dispose on the last unsubscribe', () => {
+  const frames = new Map();
+  const intervals = new Map();
+  const doc = new EventTarget();
+  doc.visibilityState = 'visible';
+  doc.hidden = false;
+  const win = new EventTarget();
+  let sequence = 0;
+  win.setInterval = (tick) => { intervals.set(++sequence, tick); return sequence; };
+  win.clearInterval = (id) => intervals.delete(id);
+  const createClocks = compileComponent('../hooks/useDisplayClocks.ts', 'createDisplayClocks', {
+    createContext: React.createContext, document: doc, window: win,
+    requestAnimationFrame: (paint) => { frames.set(++sequence, paint); return sequence; },
+    cancelAnimationFrame: (id) => frames.delete(id),
+  });
+  const clocks = createClocks();
+  const secondWindow = createClocks();
+  let count = 0;
+  const stopA = clocks.marquee(() => count++);
+  const stopB = clocks.marquee(() => count++);
+  const stopOther = secondWindow.marquee(() => count++);
+  assert.equal(frames.size, 2);
+  stopOther();
+  assert.equal(frames.size, 1);
+  const stopClockA = clocks.second.subscribe(() => {});
+  const stopClockB = clocks.second.subscribe(() => {});
+  assert.equal(intervals.size, 1);
+  const setHidden = (hidden) => {
+    doc.hidden = hidden;
+    doc.visibilityState = hidden ? 'hidden' : 'visible';
+    doc.dispatchEvent(new Event('visibilitychange'));
+  };
+  setHidden(true);
+  assert.equal(frames.size + intervals.size, 0);
+  setHidden(false);
+  assert.equal(count, 2);
+  stopA();
+  stopClockB();
+  assert.equal(frames.size + intervals.size, 2);
+  stopB();
+  stopClockA();
+  setHidden(false);
+  win.dispatchEvent(new Event('focus'));
+  assert.equal(count, 2);
+  assert.equal(frames.size + intervals.size, 0);
+});
+
 test('marquee renders exact rounded-rect canvas orbit with dual-comet geometry and color parsing', () => {
   const Marquee = compileComponent('ui/StudioMarqueeBorder.tsx', 'StudioMarqueeBorder', {
     React, ...marqueeGeometry,
@@ -62,8 +109,10 @@ test('marquee renders exact rounded-rect canvas orbit with dual-comet geometry a
   assert.ok(orbit.props.beamLength > 450, 'account trail extends beyond one long edge');
 
   const geo = marqueeGeometry.buildMarqueeRectGeometry(380, 94, 12, 1.6, 3);
-  const outline = marqueeGeometry.buildMarqueeOutline(380, 94, 12, 1.6);
-  assert.ok(Math.abs(geo.perimeter - outline.perimeter) < 1e-6, 'canvas geometry matches SVG perimeter');
+  // The centerline of the 1.6px stroke is inset by 0.8px on every side.
+  const radius = 12 - 0.8;
+  const perimeter = 2 * (380 - 1.6 + 94 - 1.6 - 4 * radius) + 2 * Math.PI * radius;
+  assert.ok(Math.abs(geo.perimeter - perimeter) < 1e-6, 'canvas geometry matches rounded-rect perimeter');
   const ops = [];
   const recorder = {
     moveTo: (x, y) => ops.push(['M', x, y]),

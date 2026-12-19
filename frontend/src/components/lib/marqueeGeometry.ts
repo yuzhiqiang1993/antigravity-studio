@@ -4,32 +4,6 @@
  * 从渲染层解耦纯数学逻辑，保证可单测与高内聚。
  */
 
-/** 与卡片外轮廓同心的 SVG 路径；描边向内偏移半个线宽，避免边缘被裁掉。 */
-export function buildMarqueeOutline(width: number, height: number, cornerRadius: number, strokeWidth: number) {
-  if (![width, height, cornerRadius, strokeWidth].every(Number.isFinite) || width <= 0 || height <= 0) {
-    return { path: '', perimeter: 0, radius: 0, inset: 0 };
-  }
-  const inset = Math.min(Math.max(0, strokeWidth / 2), width / 2, height / 2);
-  const w = width - 2 * inset;
-  const h = height - 2 * inset;
-  const radius = Math.max(0, Math.min(cornerRadius - inset, w / 2, h / 2));
-  const right = width - inset;
-  const bottom = height - inset;
-  const path = [
-    `M ${inset + radius} ${inset}`,
-    `H ${right - radius}`,
-    `A ${radius} ${radius} 0 0 1 ${right} ${inset + radius}`,
-    `V ${bottom - radius}`,
-    `A ${radius} ${radius} 0 0 1 ${right - radius} ${bottom}`,
-    `H ${inset + radius}`,
-    `A ${radius} ${radius} 0 0 1 ${inset} ${bottom - radius}`,
-    `V ${inset + radius}`,
-    `A ${radius} ${radius} 0 0 1 ${inset + radius} ${inset}`,
-    'Z',
-  ].join(' ');
-  return { path, perimeter: 2 * (w + h - 4 * radius) + 2 * Math.PI * radius, radius, inset };
-}
-
 /** 跑马灯基准参考周长（1:1 对齐 AppTokens.Motion.servingBorderBasePerimeter = 960dp）。 */
 export const MARQUEE_BASE_PERIMETER = 960;
 
@@ -140,6 +114,42 @@ interface MarqueePathTarget {
   arc(x: number, y: number, radius: number, startAngle: number, endAngle: number): void;
 }
 
+const PATH_EPSILON = 1e-6;
+const MIN_TRACE_LENGTH = 1e-4;
+
+// 顺时针从顶部开始，偶数段为直线，奇数段为圆角。避免每次描边分配八组对象和闭包。
+function drawOutlinePart(
+  target: MarqueePathTarget, geo: MarqueeRectGeometry,
+  part: number, from: number, to: number, move: boolean,
+) {
+  const { left, top, right, bottom, radius } = geo;
+  switch (part) {
+    case 0:
+      if (move) target.moveTo(left + radius + from, top);
+      target.lineTo(left + radius + to, top);
+      return;
+    case 2:
+      if (move) target.moveTo(right, top + radius + from);
+      target.lineTo(right, top + radius + to);
+      return;
+    case 4:
+      if (move) target.moveTo(right - radius - from, bottom);
+      target.lineTo(right - radius - to, bottom);
+      return;
+    case 6:
+      if (move) target.moveTo(left, bottom - radius - from);
+      target.lineTo(left, bottom - radius - to);
+      return;
+  }
+
+  const x = part < 4 ? right - radius : left + radius;
+  const y = part === 1 || part === 7 ? top + radius : bottom - radius;
+  const base = (part - 3) * (Math.PI / 4);
+  const start = base + from / radius;
+  if (move) target.moveTo(x + Math.cos(start) * radius, y + Math.sin(start) * radius);
+  target.arc(x, y, radius, start, base + to / radius);
+}
+
 /**
  * 沿圆角矩形顺时针周长描出 [startDist, startDist + segLength] 的连续弧段。
  * 使用原生直线与圆弧命令，无折线近似锯齿，自动跨过圆角与周长零点。
@@ -150,101 +160,28 @@ export function traceMarqueeArcSegment(
   startDist: number,
   segLength: number,
 ): void {
-  const { left, top, right, bottom, radius, straightX, straightY, cornerArc, perimeter } = geo;
+  const { straightX, straightY, cornerArc, perimeter } = geo;
   if (perimeter <= 0 || segLength <= 0) return;
-  const clampedLen = Math.min(segLength, perimeter);
   let cursor = ((startDist % perimeter) + perimeter) % perimeter;
-  let remaining = clampedLen;
-  let started = false;
+  let remaining = Math.min(segLength, perimeter);
+  let move = true;
 
-  const segments: Array<{
-    len: number;
-    draw: (from: number, to: number) => void;
-  }> = [
-    {
-      len: straightX,
-      draw: (a, b) => {
-        if (!started) target.moveTo(left + radius + a, top);
-        target.lineTo(left + radius + b, top);
-      },
-    },
-    {
-      len: cornerArc,
-      draw: (a, b) => {
-        const a0 = -Math.PI / 2 + a / radius;
-        const a1 = -Math.PI / 2 + b / radius;
-        if (!started) target.moveTo(right - radius + Math.cos(a0) * radius, top + radius + Math.sin(a0) * radius);
-        target.arc(right - radius, top + radius, radius, a0, a1);
-      },
-    },
-    {
-      len: straightY,
-      draw: (a, b) => {
-        if (!started) target.moveTo(right, top + radius + a);
-        target.lineTo(right, top + radius + b);
-      },
-    },
-    {
-      len: cornerArc,
-      draw: (a, b) => {
-        const a0 = a / radius;
-        const a1 = b / radius;
-        if (!started) target.moveTo(right - radius + Math.cos(a0) * radius, bottom - radius + Math.sin(a0) * radius);
-        target.arc(right - radius, bottom - radius, radius, a0, a1);
-      },
-    },
-    {
-      len: straightX,
-      draw: (a, b) => {
-        if (!started) target.moveTo(right - radius - a, bottom);
-        target.lineTo(right - radius - b, bottom);
-      },
-    },
-    {
-      len: cornerArc,
-      draw: (a, b) => {
-        const a0 = Math.PI / 2 + a / radius;
-        const a1 = Math.PI / 2 + b / radius;
-        if (!started) target.moveTo(left + radius + Math.cos(a0) * radius, bottom - radius + Math.sin(a0) * radius);
-        target.arc(left + radius, bottom - radius, radius, a0, a1);
-      },
-    },
-    {
-      len: straightY,
-      draw: (a, b) => {
-        if (!started) target.moveTo(left, bottom - radius - a);
-        target.lineTo(left, bottom - radius - b);
-      },
-    },
-    {
-      len: cornerArc,
-      draw: (a, b) => {
-        const a0 = Math.PI + a / radius;
-        const a1 = Math.PI + b / radius;
-        if (!started) target.moveTo(left + radius + Math.cos(a0) * radius, top + radius + Math.sin(a0) * radius);
-        target.arc(left + radius, top + radius, radius, a0, a1);
-      },
-    },
-  ];
-
-  // 最多绕两圈以覆盖跨 0 点续接
-  let guard = 0;
-  while (remaining > 1e-4 && guard < 2) {
-    guard += 1;
+  // 长度不超过一圈，至多再走一轮补齐跨过起点的尾段。
+  for (let lap = 0; lap < 2 && remaining > MIN_TRACE_LENGTH; lap++) {
     let offset = 0;
-    for (const seg of segments) {
-      if (remaining <= 1e-4) break;
-      const segEnd = offset + seg.len;
-      if (seg.len > 0 && cursor >= offset - 1e-6 && cursor < segEnd - 1e-6) {
-        const localStart = Math.max(0, cursor - offset);
-        const take = Math.min(remaining, seg.len - localStart);
-        seg.draw(localStart, localStart + take);
-        started = true;
+    for (let part = 0; part < 8 && remaining > MIN_TRACE_LENGTH; part++) {
+      const length = part % 2 ? cornerArc : part % 4 === 0 ? straightX : straightY;
+      const end = offset + length;
+      if (length > 0 && cursor >= offset - PATH_EPSILON && cursor < end - PATH_EPSILON) {
+        const start = Math.max(0, cursor - offset);
+        const take = Math.min(remaining, length - start);
+        drawOutlinePart(target, geo, part, start, start + take, move);
+        move = false;
         remaining -= take;
-        cursor = offset + localStart + take;
-        if (cursor >= perimeter - 1e-6) cursor = 0;
+        cursor = offset + start + take;
+        if (cursor >= perimeter - PATH_EPSILON) cursor = 0;
       }
-      offset = segEnd;
+      offset = end;
     }
   }
 }

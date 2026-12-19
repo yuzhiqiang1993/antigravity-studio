@@ -76,8 +76,11 @@ const EASE_MAP: Record<string, string> = {
 };
 
 const ANIMATABLE_KEYS = ['x', 'y', 'scale', 'rotation', 'opacity', 'autoAlpha', 'width', 'height'] as const;
-const elementStates = new WeakMap<Element, ElementMotionState>();
-const activeTracks = new WeakMap<Element, Set<ActiveTrack>>();
+// 状态随目标节点释放，元素间不共享补间属性和取消句柄。
+const motionKey = Symbol('studioMotion');
+type MotionElement = Element & {
+  [motionKey]?: ElementMotionState & { tracks?: Set<ActiveTrack> };
+};
 
 function resolveTargets(target: MotionTarget): HTMLElement[] {
   if (!target) return [];
@@ -85,22 +88,8 @@ function resolveTargets(target: MotionTarget): HTMLElement[] {
   return raw.filter((item): item is HTMLElement => Boolean(item));
 }
 
-function getState(el: HTMLElement): ElementMotionState {
-  let state = elementStates.get(el);
-  if (!state) {
-    state = { x: 0, y: 0, scale: 1, rotation: 0 };
-    elementStates.set(el, state);
-  }
-  return state;
-}
-
-function getTracks(el: HTMLElement): Set<ActiveTrack> {
-  let set = activeTracks.get(el);
-  if (!set) {
-    set = new Set();
-    activeTracks.set(el, set);
-  }
-  return set;
+function getState(el: MotionElement): NonNullable<MotionElement[typeof motionKey]> {
+  return el[motionKey] ??= { x: 0, y: 0, scale: 1, rotation: 0 };
 }
 
 function formatTransform(state: TransformState): string {
@@ -245,7 +234,7 @@ function collectAnimatedProps(vars: MotionVars): Set<string> {
 }
 
 function stopMatchingTracks(el: HTMLElement, props?: Set<string>) {
-  const set = activeTracks.get(el);
+  const set = (el as MotionElement)[motionKey]?.tracks;
   if (!set || set.size === 0) return;
   for (const track of Array.from(set)) {
     if (!props) {
@@ -342,13 +331,25 @@ function startElementAnimation(
   const state = getState(el);
   const { fromFrame, toFrame, fromSnap, toSnap } = buildKeyframes(el, state, toVars);
   const durationMs = Math.max(0, (toVars.duration ?? 0.3) * 1000);
-  const easing = EASE_MAP[toVars.ease ?? 'power2.out'] ?? toVars.ease ?? 'cubic-bezier(0.22, 1, 0.36, 1)';
+  const ease = toVars.ease ?? 'power2.out';
+  const easing = EASE_MAP[ease] ?? ease;
   const infinite = toVars.repeat === -1;
   const iterations = infinite ? Infinity : toVars.repeat ? toVars.repeat + 1 : 1;
   const direction: PlaybackDirection = toVars.yoyo ? 'alternate' : 'normal';
-  const tracks = getTracks(el);
+  const tracks = (state.tracks ??= new Set<ActiveTrack>());
 
   let settled = false;
+  function settle() {
+    if (settled) return false;
+    settled = true;
+    tracks.delete(track);
+    if (track.rafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(track.rafId);
+      track.rafId = null;
+    }
+    return true;
+  }
+
   const track: ActiveTrack = {
     props,
     from: fromSnap,
@@ -356,20 +357,10 @@ function startElementAnimation(
     animation: null,
     rafId: null,
     stop: (interrupted: boolean) => {
-      if (settled) return;
-      settled = true;
-      tracks.delete(track);
-      if (track.rafId !== null && typeof cancelAnimationFrame === 'function') {
-        cancelAnimationFrame(track.rafId);
-        track.rafId = null;
-      }
-      if (interrupted) {
-        syncInterruptedTrack(el, track);
-        track.animation?.cancel();
-        toVars.onInterrupt?.();
-      } else {
-        track.animation?.cancel();
-      }
+      if (!settle()) return;
+      if (interrupted) syncInterruptedTrack(el, track);
+      track.animation?.cancel();
+      if (interrupted) toVars.onInterrupt?.();
     },
   };
 
@@ -394,19 +385,13 @@ function startElementAnimation(
     const step = () => {
       if (settled) return;
       toVars.onUpdate?.();
-      track.rafId = requestAnimationFrame(step);
+      if (!settled) track.rafId = requestAnimationFrame(step);
     };
     track.rafId = requestAnimationFrame(step);
   }
 
   animation.onfinish = () => {
-    if (settled) return;
-    settled = true;
-    tracks.delete(track);
-    if (track.rafId !== null && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(track.rafId);
-      track.rafId = null;
-    }
+    if (!settle()) return;
     applyStaticVars(el, toVars);
     animation.cancel();
     onDone();
@@ -467,13 +452,13 @@ export const webMotion = {
   },
   isTweening(target: Element | null | undefined): boolean {
     if (!target) return false;
-    return (activeTracks.get(target)?.size ?? 0) > 0;
+    return ((target as MotionElement)[motionKey]?.tracks?.size ?? 0) > 0;
   },
   getProperty(target: Element | null | undefined, property: 'x' | 'y' | 'scale' | 'rotation' | 'opacity' | 'autoAlpha'): number {
     if (!target) return 0;
     const el = target as HTMLElement;
     const state = getState(el);
-    const tracks = activeTracks.get(el);
+    const tracks = state.tracks;
     if (tracks) {
       for (const track of tracks) {
         const key = property === 'autoAlpha' ? 'opacity' : property;

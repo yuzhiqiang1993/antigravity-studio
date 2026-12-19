@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useDisplayClocks } from '../../hooks/useDisplayClocks';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import {
   buildMarqueeRectGeometry,
@@ -37,69 +38,11 @@ interface RgbaColor {
 
 /** 轻量 Canvas 外扩边距（px），为双层柔和外晕预留空间而不被画布边缘裁切。 */
 const MARQUEE_CANVAS_PAD = 6;
-/** 全局共享 ~60fps 封顶阈值（对齐 VSync，高刷屏自动跳过 <15ms 的冗余帧）。 */
-const MARQUEE_FRAME_INTERVAL_MS = 15;
 const MARQUEE_MAX_PIXEL_RATIO = 2;
 const MARQUEE_TAIL_SEGMENTS = 16;
 
-const activePainters = new Set<(nowMs: number) => void>();
-let sharedRafId = 0;
-let lastSharedPaintMs = -Infinity;
-let visibilityBound = false;
-
-function scheduleSharedFrame() {
-  if (sharedRafId !== 0 || activePainters.size === 0) return;
-  if (typeof document !== 'undefined' && document.hidden) return;
-  if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') return;
-  sharedRafId = window.requestAnimationFrame((frameTime) => {
-    sharedRafId = 0;
-    if (activePainters.size === 0 || (typeof document !== 'undefined' && document.hidden)) return;
-    const now = Number.isFinite(frameTime) ? frameTime : performance.now();
-    if (now - lastSharedPaintMs >= MARQUEE_FRAME_INTERVAL_MS) {
-      lastSharedPaintMs = now;
-      for (const paint of activePainters) paint(now);
-    }
-    scheduleSharedFrame();
-  });
-}
-
-function handleSharedVisibility() {
-  if (typeof document !== 'undefined' && document.hidden) {
-    if (sharedRafId !== 0 && typeof window !== 'undefined') {
-      window.cancelAnimationFrame(sharedRafId);
-      sharedRafId = 0;
-    }
-    return;
-  }
-  if (activePainters.size > 0) {
-    lastSharedPaintMs = performance.now();
-    for (const paint of activePainters) paint(lastSharedPaintMs);
-    scheduleSharedFrame();
-  }
-}
-
-function registerMarqueePainter(paint: (nowMs: number) => void): () => void {
-  activePainters.add(paint);
-  if (!visibilityBound && typeof document !== 'undefined') {
-    visibilityBound = true;
-    document.addEventListener('visibilitychange', handleSharedVisibility);
-  }
-  scheduleSharedFrame();
-  return () => {
-    activePainters.delete(paint);
-    if (activePainters.size === 0) {
-      if (sharedRafId !== 0 && typeof window !== 'undefined') {
-        window.cancelAnimationFrame(sharedRafId);
-        sharedRafId = 0;
-      }
-      lastSharedPaintMs = -Infinity;
-      if (visibilityBound && typeof document !== 'undefined') {
-        visibilityBound = false;
-        document.removeEventListener('visibilitychange', handleSharedVisibility);
-      }
-    }
-  };
-}
+const MARQUEE_MIN_CYCLE_MS = 100;
+const WHITE: RgbaColor = { r: 255, g: 255, b: 255, a: 1 };
 
 /** 解析浏览器 getComputedStyle 返回的 rgb()/rgba()/color(srgb ...) 或 #hex 颜色。 */
 function parseMarqueeColor(raw: string): RgbaColor {
@@ -123,24 +66,15 @@ function parseMarqueeColor(raw: string): RgbaColor {
     };
   }
   const srgb = /^color\(\s*srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+%?))?\s*\)$/i.exec(trimmed);
-  if (srgb) {
-    const alphaRaw = srgb[4];
-    const alpha = !alphaRaw ? 1 : alphaRaw.endsWith('%') ? Number.parseFloat(alphaRaw) / 100 : Number.parseFloat(alphaRaw);
-    return {
-      r: Math.round(Number.parseFloat(srgb[1]) * 255),
-      g: Math.round(Number.parseFloat(srgb[2]) * 255),
-      b: Math.round(Number.parseFloat(srgb[3]) * 255),
-      a: Number.isFinite(alpha) ? Math.max(0, Math.min(1, alpha)) : 1,
-    };
-  }
-  const rgb = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i.exec(trimmed);
+  const rgb = srgb ?? /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i.exec(trimmed);
   if (rgb) {
-    const alphaRaw = rgb[4];
-    const alpha = !alphaRaw ? 1 : alphaRaw.endsWith('%') ? Number.parseFloat(alphaRaw) / 100 : Number.parseFloat(alphaRaw);
+    const scale = srgb ? 255 : 1;
+    const rawAlpha = rgb[4];
+    const alpha = rawAlpha ? Number.parseFloat(rawAlpha) / (rawAlpha.endsWith('%') ? 100 : 1) : 1;
     return {
-      r: Math.round(Number.parseFloat(rgb[1])),
-      g: Math.round(Number.parseFloat(rgb[2])),
-      b: Math.round(Number.parseFloat(rgb[3])),
+      r: Math.round(Number.parseFloat(rgb[1]) * scale),
+      g: Math.round(Number.parseFloat(rgb[2]) * scale),
+      b: Math.round(Number.parseFloat(rgb[3]) * scale),
       a: Number.isFinite(alpha) ? Math.max(0, Math.min(1, alpha)) : 1,
     };
   }
@@ -166,6 +100,26 @@ function mixRgba(a: RgbaColor, b: RgbaColor, t: number, alphaScale: number): str
   return `rgba(${r}, ${g}, ${bl}, ${al.toFixed(3)})`;
 }
 
+// 仅在对应颜色或描边宽度变化时重算渐变与线宽。
+function cometStyle(tail: RgbaColor, head: RgbaColor, width: number) {
+  const steps = Array.from({ length: MARQUEE_TAIL_SEGMENTS }, (_, index) => {
+    const progress = (index + 1) / MARQUEE_TAIL_SEGMENTS;
+    const alpha = 0.12 + 0.88 * Math.pow(progress, 1.3);
+    return {
+      color: progress > 0.8
+        ? mixRgba(head, WHITE, (progress - 0.8) * 5 * 0.3, alpha)
+        : mixRgba(tail, head, progress, alpha),
+      width: Math.max(1.0, width * 0.6) + width * 0.8 * Math.pow(progress, 1.4),
+    };
+  });
+  return {
+    head,
+    steps,
+    outer: mixRgba(head, head, 1, 0.13),
+    inner: mixRgba(head, head, 1, 0.28),
+  };
+}
+
 function paintComet(
   ctx: CanvasRenderingContext2D,
   geo: MarqueeRectGeometry,
@@ -173,13 +127,12 @@ function paintComet(
   beamLength: number,
   strokeWidth: number,
   glowWidth: number,
-  tailColor: RgbaColor,
-  headColor: RgbaColor,
+  style: ReturnType<typeof cometStyle>,
   nowMs: number,
 ): void {
   const tailStart = headDist - beamLength;
   const stepLen = beamLength / MARQUEE_TAIL_SEGMENTS;
-  const white: RgbaColor = { r: 255, g: 255, b: 255, a: 1 };
+  const headColor = style.head;
   const pulse = 0.5 - 0.5 * Math.cos((nowMs * Math.PI) / 2000);
 
   // 1. 双层无滤镜柔光外晕（复刻原版双重 drop-shadow 通透霓虹光感，零高斯卷积开销）
@@ -187,29 +140,25 @@ function paintComet(
   const outerGlowLen = beamLength * 0.72;
   ctx.beginPath();
   traceMarqueeArcSegment(ctx, geo, headDist - outerGlowLen, outerGlowLen);
-  ctx.strokeStyle = mixRgba(headColor, headColor, 1, 0.13);
+  ctx.strokeStyle = style.outer;
   ctx.lineWidth = strokeWidth + Math.max(4.6, glowWidth + 1.4);
   ctx.stroke();
 
   const innerGlowLen = beamLength * 0.82;
   ctx.beginPath();
   traceMarqueeArcSegment(ctx, geo, headDist - innerGlowLen, innerGlowLen);
-  ctx.strokeStyle = mixRgba(headColor, headColor, 1, 0.28);
+  ctx.strokeStyle = style.inner;
   ctx.lineWidth = strokeWidth + Math.max(2.2, glowWidth * 0.65);
   ctx.stroke();
 
   // 2. 16 段渐亮彗尾（1:1 对齐原版线宽、透明度与色相过渡曲线）
   for (let i = 0; i < MARQUEE_TAIL_SEGMENTS; i += 1) {
-    const progress = (i + 1) / MARQUEE_TAIL_SEGMENTS;
     const segStart = tailStart + i * stepLen;
     ctx.lineCap = i === 0 || i === MARQUEE_TAIL_SEGMENTS - 1 ? 'round' : 'butt';
     ctx.beginPath();
     traceMarqueeArcSegment(ctx, geo, segStart, stepLen + 0.35);
-    const alpha = 0.12 + 0.88 * Math.pow(progress, 1.3);
-    ctx.strokeStyle = progress > 0.8
-      ? mixRgba(headColor, white, (progress - 0.8) * 5 * 0.3, alpha)
-      : mixRgba(tailColor, headColor, progress, alpha);
-    ctx.lineWidth = Math.max(1.0, strokeWidth * 0.6) + strokeWidth * 0.8 * Math.pow(progress, 1.4);
+    ctx.strokeStyle = style.steps[i].color;
+    ctx.lineWidth = style.steps[i].width;
     ctx.stroke();
   }
 
@@ -222,20 +171,14 @@ function paintComet(
   ctx.lineWidth = strokeWidth + Math.max(3.8, glowWidth + 0.8);
   ctx.stroke();
 
-  ctx.beginPath();
-  traceMarqueeArcSegment(ctx, geo, headDist - headLen, headLen);
   ctx.strokeStyle = mixRgba(headColor, headColor, 1, 0.55 + 0.35 * pulse);
   ctx.lineWidth = strokeWidth + 1.6;
   ctx.stroke();
 
-  ctx.beginPath();
-  traceMarqueeArcSegment(ctx, geo, headDist - headLen, headLen);
-  ctx.strokeStyle = mixRgba(headColor, white, 0.12 * pulse, 1);
+  ctx.strokeStyle = mixRgba(headColor, WHITE, 0.12 * pulse, 1);
   ctx.lineWidth = strokeWidth + 0.6;
   ctx.stroke();
 
-  ctx.beginPath();
-  traceMarqueeArcSegment(ctx, geo, headDist - headLen, headLen);
   ctx.strokeStyle = `rgba(255, 255, 255, ${(0.92 + 0.08 * pulse).toFixed(3)})`;
   ctx.lineWidth = Math.max(1.0, strokeWidth * 0.6);
   ctx.stroke();
@@ -244,7 +187,7 @@ function paintComet(
 interface MarqueeCanvasProps {
   width: number;
   height: number;
-  cornerRadius: number;
+  geo: MarqueeRectGeometry;
   strokeWidth: number;
   glowWidth: number;
   cycleMs: number;
@@ -255,7 +198,58 @@ interface MarqueeCanvasProps {
   dualComet: boolean;
 }
 
+function resolveCometStyles(canvas: HTMLCanvasElement, props: MarqueeCanvasProps) {
+  const primary = resolveCanvasCssColor(canvas, props.primaryColor);
+  const accent = resolveCanvasCssColor(canvas, props.accentColor);
+  const secondary = resolveCanvasCssColor(canvas, props.secondaryColor);
+  return {
+    props,
+    main: cometStyle(accent, primary, props.strokeWidth),
+    second: props.dualComet ? cometStyle(secondary, secondary, props.strokeWidth) : null,
+  };
+}
+
+function createMarqueePainter(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D) {
+  let styles: ReturnType<typeof resolveCometStyles> | null = null;
+  return (current: MarqueeCanvasProps, nowMs: number, themeChanged = false) => {
+    const { geo, beamLength, strokeWidth, glowWidth } = current;
+    if (geo.perimeter <= 0) return;
+    const saved = styles?.props;
+    if (!styles || themeChanged || saved?.strokeWidth !== strokeWidth || saved.dualComet !== current.dualComet ||
+      saved.primaryColor !== current.primaryColor || saved.accentColor !== current.accentColor ||
+      saved.secondaryColor !== current.secondaryColor) {
+      styles = resolveCometStyles(canvas, current);
+    }
+
+    const dpr = Math.min(window.devicePixelRatio || 1, MARQUEE_MAX_PIXEL_RATIO);
+    const cssW = current.width + MARQUEE_CANVAS_PAD * 2;
+    const cssH = current.height + MARQUEE_CANVAS_PAD * 2;
+    const bmpW = Math.max(1, Math.round(cssW * dpr));
+    const bmpH = Math.max(1, Math.round(cssH * dpr));
+    if (canvas.width !== bmpW || canvas.height !== bmpH) {
+      canvas.width = bmpW;
+      canvas.height = bmpH;
+    }
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssW, cssH);
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    const cycle = Math.max(MARQUEE_MIN_CYCLE_MS, current.cycleMs);
+    const head = ((nowMs % cycle) / cycle) * geo.perimeter;
+    paintComet(ctx, geo, head, beamLength, strokeWidth, glowWidth, styles.main, nowMs);
+    if (styles.second) {
+      const opposite = (head + geo.perimeter / 2) % geo.perimeter;
+      paintComet(ctx, geo, opposite, beamLength, strokeWidth, glowWidth, styles.second, nowMs);
+    }
+    ctx.restore();
+  };
+}
+
 const MarqueeOrbitCanvas: React.FC<MarqueeCanvasProps> = (props) => {
+  const { marquee } = useDisplayClocks();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const propsRef = useRef(props);
   propsRef.current = props;
@@ -266,18 +260,10 @@ const MarqueeOrbitCanvas: React.FC<MarqueeCanvasProps> = (props) => {
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
 
-    let colorKey = '';
-    let primaryRgba: RgbaColor = { r: 2, g: 132, b: 199, a: 1 };
-    let accentRgba: RgbaColor = primaryRgba;
-    let secondaryRgba: RgbaColor = primaryRgba;
-    let themeRevision = 0;
-
+    const renderFrame = createMarqueePainter(canvas, ctx);
+    const paint = (now: number) => renderFrame(propsRef.current, now);
     const themeObserver = typeof MutationObserver === 'function'
-      ? new MutationObserver(() => {
-        themeRevision += 1;
-        colorKey = '';
-        paint(performance.now());
-      })
+      ? new MutationObserver(() => renderFrame(propsRef.current, performance.now(), true))
       : null;
     if (themeObserver && typeof document !== 'undefined') {
       themeObserver.observe(document.documentElement, {
@@ -286,61 +272,15 @@ const MarqueeOrbitCanvas: React.FC<MarqueeCanvasProps> = (props) => {
       });
     }
 
-    const paint = (nowMs: number) => {
-      const current = propsRef.current;
-      if (current.width <= 0 || current.height <= 0) return;
-      const geo = buildMarqueeRectGeometry(
-        current.width,
-        current.height,
-        current.cornerRadius,
-        current.strokeWidth,
-        MARQUEE_CANVAS_PAD,
-      );
-      if (geo.perimeter <= 0) return;
-
-      const dpr = Math.min(window.devicePixelRatio || 1, MARQUEE_MAX_PIXEL_RATIO);
-      const cssW = current.width + MARQUEE_CANVAS_PAD * 2;
-      const cssH = current.height + MARQUEE_CANVAS_PAD * 2;
-      const bmpW = Math.max(1, Math.round(cssW * dpr));
-      const bmpH = Math.max(1, Math.round(cssH * dpr));
-      if (canvas.width !== bmpW || canvas.height !== bmpH) {
-        canvas.width = bmpW;
-        canvas.height = bmpH;
-      }
-
-      const nextColorKey = `${themeRevision}|${current.primaryColor}|${current.accentColor}|${current.secondaryColor}`;
-      if (colorKey !== nextColorKey) {
-        colorKey = nextColorKey;
-        primaryRgba = resolveCanvasCssColor(canvas, current.primaryColor);
-        accentRgba = resolveCanvasCssColor(canvas, current.accentColor);
-        secondaryRgba = resolveCanvasCssColor(canvas, current.secondaryColor);
-      }
-
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, cssW, cssH);
-      ctx.save();
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-
-      const cycle = Math.max(100, current.cycleMs);
-      const head0 = ((nowMs % cycle) / cycle) * geo.perimeter;
-      paintComet(ctx, geo, head0, current.beamLength, current.strokeWidth, current.glowWidth, accentRgba, primaryRgba, nowMs);
-      if (current.dualComet) {
-        const head1 = (head0 + geo.perimeter / 2) % geo.perimeter;
-        paintComet(ctx, geo, head1, current.beamLength, current.strokeWidth, current.glowWidth, secondaryRgba, secondaryRgba, nowMs);
-      }
-      ctx.restore();
-    };
-
     paintNowRef.current = () => paint(performance.now());
     paint(performance.now());
-    const unregister = registerMarqueePainter(paint);
+    const unregister = marquee(paint);
     return () => {
       paintNowRef.current = null;
       unregister();
       themeObserver?.disconnect();
     };
-  }, []);
+  }, [marquee]);
 
   useLayoutEffect(() => {
     paintNowRef.current?.();
@@ -364,7 +304,7 @@ const MarqueeOrbitCanvas: React.FC<MarqueeCanvasProps> = (props) => {
   );
 };
 
-/** 沿真实圆角矩形轮廓恒速巡航的轻量 Canvas 流光边框（零 SVG 滤镜，全局共享 60fps 封顶时钟）。 */
+/** 沿真实圆角矩形轮廓恒速巡航的轻量 Canvas 流光边框（零 SVG 滤镜，窗口内共享 60fps 封顶时钟）。 */
 export const StudioMarqueeBorder: React.FC<StudioMarqueeBorderProps> = ({
   enabled = true,
   cornerRadius = 12,
@@ -385,16 +325,16 @@ export const StudioMarqueeBorder: React.FC<StudioMarqueeBorderProps> = ({
   const motionEnabled = enabled && !reducedMotion;
   const { containerRef, size } = useMarqueeSize(motionEnabled);
 
-  const geo = buildMarqueeRectGeometry(size.width, size.height, cornerRadius, strokeWidth);
+  const geo = buildMarqueeRectGeometry(size.width, size.height, cornerRadius, strokeWidth, MARQUEE_CANVAS_PAD);
   const beamLength = calculateMarqueeBeamLength(geo.perimeter, 1, beamRatio);
-  const speed = calculateDampedMarqueeSpeed(geo.perimeter, MARQUEE_BASE_PERIMETER, Math.max(100, durationMs) / 1000);
+  const speed = calculateDampedMarqueeSpeed(geo.perimeter, MARQUEE_BASE_PERIMETER, Math.max(MARQUEE_MIN_CYCLE_MS, durationMs) / 1000);
   const cycleMs = speed > 0 ? (geo.perimeter / speed) * 1000 : durationMs;
 
   const orbitNode = motionEnabled ? (
     <MarqueeOrbitCanvas
       width={size.width}
       height={size.height}
-      cornerRadius={cornerRadius}
+      geo={geo}
       strokeWidth={strokeWidth}
       glowWidth={glowWidth}
       cycleMs={cycleMs}

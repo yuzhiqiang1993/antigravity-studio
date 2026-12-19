@@ -2,6 +2,10 @@ import { useLayoutEffect, useRef, useState } from 'react';
 
 import { useReducedMotion } from './useReducedMotion';
 
+const REORDER_TRAILING_MS = 120;
+const REORDER_MAX_WAIT_MS = 300;
+const INITIAL_LAYOUT_GRACE_MS = 500;
+
 type GridOrder = { ids: string[]; key: string; resetKey: string };
 type PendingOrder = {
   order: GridOrder;
@@ -34,9 +38,10 @@ export function useCoalescedGridOrder<T extends { id: string }>(
   const [committed, setCommitted] = useState<GridOrder>(() => ({ ids, key, resetKey }));
   const pending = useRef<PendingOrder | null>(null);
   const reduced = useReducedMotion();
-  const byId = new Map(items.map((item) => [item.id, item]));
-  const immediate = reduced || resetKey !== committed.resetKey ||
-    ids.length !== committed.ids.length || committed.ids.some((id) => !byId.has(id));
+  const canDefer = !reduced && resetKey === committed.resetKey && ids.length === committed.ids.length;
+  // 相同顺序下只更新卡片数据，无需重建逐项查找表。
+  const byId = canDefer && key !== committed.key ? new Map(items.map((item) => [item.id, item])) : null;
+  const immediate = !canDefer || (byId !== null && committed.ids.some((id) => !byId.has(id)));
 
   useLayoutEffect(() => () => clearPendingOrder(pending), []);
   useLayoutEffect(() => {
@@ -58,14 +63,14 @@ export function useCoalescedGridOrder<T extends { id: string }>(
     if (pending.current) {
       clearTimeout(pending.current.trailing);
       pending.current.order = order;
-      pending.current.trailing = setTimeout(flush, 120);
+      pending.current.trailing = setTimeout(flush, REORDER_TRAILING_MS);
     } else {
-      pending.current = { order, trailing: setTimeout(flush, 120), maximum: setTimeout(flush, 300) };
+      pending.current = { order, trailing: setTimeout(flush, REORDER_TRAILING_MS), maximum: setTimeout(flush, REORDER_MAX_WAIT_MS) };
     }
     // Contents are intentionally excluded: a same-order data update must not reset the deadline.
   }, [key, resetKey, immediate, committed, frozen]);
 
-  return immediate || key === committed.key ? items : committed.ids.map((id) => byId.get(id)!);
+  return immediate || !byId ? items : committed.ids.map((id) => byId.get(id)!);
 }
 
 interface UseFlipGridAnimationOptions {
@@ -79,7 +84,7 @@ interface UseFlipGridAnimationOptions {
   resetKey?: string;
 }
 
-type Placement = { element: HTMLElement; animation: Animation; dx: number; dy: number };
+type Placement = { animation: Animation; dx: number; dy: number };
 type Box = { element: HTMLElement; x: number; y: number; width: number; height: number };
 
 // offset coordinates exclude scrolling and transforms, so ancestor scale does not
@@ -113,15 +118,38 @@ function measure(container: HTMLElement): Map<string, Box> {
 // including synchronous reflow before ResizeObserver has had a chance to run.
 function sameSlots(before: Map<string, Box>, after: Map<string, Box>): boolean {
   if (before.size !== after.size) return false;
-  const slots = (boxes: Map<string, Box>) => [...boxes.values()]
-    .map(({ x, y, width, height }) => JSON.stringify([x, y, width, height])).sort();
-  const oldSlots = slots(before);
-  return slots(after).every((slot, index) => slot === oldSlots[index]) &&
-    [...after].every(([id, box]) => {
-      const old = before.get(id);
-      return old?.element === box.element && old.width === box.width && old.height === box.height &&
-        box.width > 0 && box.height > 0;
-    });
+  const slotKey = ({ x, y, width, height }: Box) => `${x},${y},${width},${height}`;
+  const slots = new Map<string, number>();
+  for (const box of before.values()) {
+    const slot = slotKey(box);
+    slots.set(slot, (slots.get(slot) ?? 0) + 1);
+  }
+  for (const [id, box] of after) {
+    const old = before.get(id);
+    if (old?.element !== box.element || old.width !== box.width || old.height !== box.height ||
+      box.width <= 0 || box.height <= 0) return false;
+    const slot = slotKey(box);
+    const count = slots.get(slot);
+    if (!count) return false;
+    slots.set(slot, count - 1);
+  }
+  return true;
+}
+
+// 取消原动画之前采样已缓动的进度，保留正在移动的卡片在屏幕上的实际起点。
+function sampleDisplacements(before: Map<string, Box>, after: Map<string, Box>, placements: Map<string, Placement>) {
+  const offsets = [];
+  for (const [id, box] of after) {
+    const old = before.get(id)!;
+    const running = placements.get(id);
+    const progress = running?.animation.effect?.getComputedTiming().progress;
+    const remaining = typeof progress === 'number' ? 1 - progress :
+      running && running.animation.playState !== 'finished' && running.animation.playState !== 'idle' ? 1 : 0;
+    const dx = old.x - box.x + (running?.dx ?? 0) * remaining;
+    const dy = old.y - box.y + (running?.dy ?? 0) * remaining;
+    if (Math.abs(dx) > 1 || Math.abs(dy) > 1) offsets.push({ id, element: box.element, dx, dy });
+  }
+  return offsets;
 }
 
 /** Native WAAPI placement only; data-only renders do not measure the grid. */
@@ -197,41 +225,25 @@ export function useFlipGridAnimation<T extends { id: string }>(
     const next = measure(container);
     const mayAnimate = last && last.order !== order && last.resetKey === resetKey &&
       animate && !skipPlacement && !reduced && durationMs > 0 &&
-      performance.now() - bindingCreatedAt.current > 500 && sameSlots(baseline.current, next);
-    const offsets = new Map<string, { dx: number; dy: number }>();
-    if (mayAnimate) {
-      next.forEach((box, id) => {
-        const old = baseline.current.get(id)!;
-        const running = placements.current.get(id);
-        // getComputedTiming().progress is eased progress of our own KeyframeEffect.
-        // Sample BEFORE cancellation: old layout + remaining translate is the
-        // current visible origin, not the old destination or new DOM position.
-        const progress = running?.animation.effect?.getComputedTiming().progress;
-        const remaining = typeof progress === 'number' ? 1 - progress :
-          running && running.animation.playState !== 'finished' && running.animation.playState !== 'idle' ? 1 : 0;
-        offsets.set(id, { dx: old.x - box.x + (running?.dx ?? 0) * remaining,
-          dy: old.y - box.y + (running?.dy ?? 0) * remaining });
-      });
-    }
+      performance.now() - bindingCreatedAt.current > INITIAL_LAYOUT_GRACE_MS && sameSlots(baseline.current, next);
+    const offsets = mayAnimate ? sampleDisplacements(baseline.current, next, placements.current) : [];
     cancelPlacements();
     baseline.current = next;
     const observer = binding.current?.observer;
     observer?.disconnect();
     observer?.observe(container);
     next.forEach(({ element }) => observer?.observe(element));
-    offsets.forEach(({ dx, dy }, id) => {
-      if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) return;
-      const element = next.get(id)!.element;
+    for (const { id, dx, dy, element } of offsets) {
       const animation = element.animate([
         { transform: `translate(${dx}px, ${dy}px)` },
         { transform: 'none' },
       ], { duration: durationMs, easing: 'cubic-bezier(0.2, 0, 0, 1)', fill: 'none' });
       animation.id = 'flip-placement';
-      placements.current.set(id, { element, animation, dx, dy });
+      placements.current.set(id, { animation, dx, dy });
       animation.onfinish = () => {
         if (placements.current.get(id)?.animation === animation) placements.current.delete(id);
       };
-    });
+    }
     // Check ref identity after every commit: a conditional grid can attach,
     // detach or be replaced without changing the order/options dependencies.
   });
