@@ -1,26 +1,9 @@
 package service
 
-import "context"
+import "github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/desktop"
 
-// DesktopHostBridge 封装桌面宿主（主窗口显隐、托盘浮窗、轻量模式切换、退出前置保护与系统通知）回调，
-// 通过 StudioServiceDependencies 显式实例注入，彻底替代包级全局 Hook 变量。
-type DesktopHostBridge struct {
-	ShowWindow             func()
-	HideWindow             func()
-	IsWindowVisible        func() bool
-	HasVisibleSurface      func() bool
-	OpenTrayPanel          func()
-	SyncTrayFlyoutSize     func(kind string, contentWidth, contentHeight, viewportWidth float64)
-	IsTrayAvailable        func() bool
-	SetLightweightMode     func(enabled bool)
-	SetThemeMode           func(mode string)
-	SyncSessionBroadcaster  func()
-	BeforeQuit              func()
-	DesktopNotifier         func(ctx context.Context, title, message string)
-	LocalControlStatus      func() (running bool, port int)
-	SetLocalControlEnabled  func(enabled bool) error
-	RotateLocalControlToken func() error
-}
+// DesktopHostBridge 保持桌面组合根使用的回调契约。
+type DesktopHostBridge = desktop.Bridge
 
 // NotifySurfaceVisibilityChanged 在主窗口或托盘浮窗可见性变化时唤醒后台额度轮询器重新计算闲置间隔。
 func NotifySurfaceVisibilityChanged(s *StudioService) {

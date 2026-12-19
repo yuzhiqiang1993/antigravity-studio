@@ -33,7 +33,7 @@ func nodeCheckDirectAllowed(
 	// Invalid or unsupported proxy URLs must not turn into direct-route consent.
 	// NO_PROXY only describes selected destinations, while a node check uses
 	// several independent services.
-	for _, key := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"} {
+	for _, key := range proxyEnvironmentKeys() {
 		if strings.TrimSpace(environment[key]) != "" {
 			return false
 		}

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -167,8 +168,12 @@ func isNonASCII(value string) bool {
 	return false
 }
 
+func proxyEnvironmentKeys() [6]string {
+	return [...]string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"}
+}
+
 func resolveEnvironmentProxy(environment map[string]string) *model.NetworkProxyEndpoint {
-	keys := []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"}
+	keys := proxyEnvironmentKeys()
 	for _, key := range keys {
 		raw := strings.TrimSpace(environment[key])
 		if raw == "" {
@@ -305,13 +310,18 @@ func (r *Registry) resolveGlobalProxyURL(req *http.Request, cfg model.OutboundPr
 	return nil
 }
 
-// environmentMapForProxy 快照当前进程环境变量（只读）。
+// InspectCurrentOutboundProxy 与网关、启动预览和节点检查使用相同的进程环境快照。
+func (r *Registry) InspectCurrentOutboundProxy(cfg model.OutboundProxyConfig, port int) model.OutboundProxyInspection {
+	return r.InspectOutboundProxy(cfg, environmentMapForProxy(), port)
+}
+
+// environmentMapForProxy 只收集代理地址与排除项，保持大小写优先级及同一环境快照。
 func environmentMapForProxy() map[string]string {
-	env := os.Environ()
-	out := make(map[string]string, len(env))
-	for _, entry := range env {
+	keys := proxyEnvironmentKeys()
+	out := make(map[string]string, len(keys)+2)
+	for _, entry := range os.Environ() {
 		key, value, ok := strings.Cut(entry, "=")
-		if ok {
+		if ok && (key == "NO_PROXY" || key == "no_proxy" || slices.Contains(keys[:], key)) {
 			out[key] = value
 		}
 	}

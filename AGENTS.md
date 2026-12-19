@@ -54,10 +54,10 @@ Antigravity Studio 是一个单进程桌面网关，为 Antigravity IDE、桌面
 │   ├── service/            # StudioService RPC 契约转发、事件与生命周期装配
 │   │   └── internal/       # 领域编排，依赖方向由 arch_boundary_test.go 约束
 │   │       ├── accountmgr/、quotas/、relay/、syncmgr/          # 账号、配额、调度与备份
-│   │       ├── assistance/、catalogmgr/、providers/、nodechecks/ # 辅助推理、目录、服务商与节点
-│   │       ├── hostops/、hostroute/、hud/、desktopnotify/         # 宿主控制、路由与桌面交互
+│   │       ├── assistance/、catalogmgr/、providers/、nodechecks/、netops/ # 辅助推理、目录、服务商与网络诊断
+│   │       ├── hostops/、hostroute/、hud/、desktop/、desktopnotify/         # 宿主控制、路由与桌面交互
 │   │       ├── sessions/、sessionstate/、pricebook/、reports/     # 会话、计价与用量
-│   │       └── controlplane/、lifecycle/、sysmetrics/、updatemgr/ # 控制面、生命周期、系统指标与更新
+│   │       └── controlplane/、settings/、lifecycle/、sysmetrics/、updatemgr/ # 控制面、设置、生命周期、系统指标与更新
 │   ├── session/            # 宿主会话索引与 SQLite/CLI 历史解析
 │   ├── sqliteutil/         # SQLite 驱动注册、文件 URI 和连接参数
 │   ├── store/              # 路径、JSON 状态、SQLite 日志、用量及计价仓储

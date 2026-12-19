@@ -90,19 +90,17 @@ func (c *State) cachedTodayStats(activityStore *store.ActivityStore) (int64, flo
 }
 
 type Overview struct {
-	State           *State
-	Activity        *store.ActivityStore
-	Accounts        *store.AccountStore
-	Config          *store.ConfigStore
-	Pool            *pool.AccountPool
-	Proxy           *proxy.Server
-	Hosts           func() []model.HostDetailedStatus
-	Sessions        func() *sessions.Service
-	Relay           func() *relay.Coordinator
-	GatewayPort     func() int
-	WindowVisible   func() bool
-	UpdateConfig    func(func(*model.AppConfig) error) (model.AppConfig, error)
-	EmitProxyStatus func(model.ProxyStatusEvent)
+	State         *State
+	Activity      *store.ActivityStore
+	Accounts      *store.AccountStore
+	Config        *store.ConfigStore
+	Pool          *pool.AccountPool
+	Proxy         *proxy.Server
+	Hosts         func() []model.HostDetailedStatus
+	Sessions      func() *sessions.Service
+	Relay         func() *relay.Coordinator
+	GatewayPort   func() int
+	WindowVisible func() bool
 }
 
 func (s *Overview) routingStrategyName() string {
@@ -199,30 +197,4 @@ func (s *Overview) GetSummary() model.SystemSummaryDTO {
 		AvgLatency:              overview.AvgLatencyText,
 		Strategy:                overview.RoutingStrategyName,
 	}
-}
-
-// RestartProxy 切换网关监听并持久化实际端口，失败时保留原监听和配置。
-func (s *Overview) RestartProxy(desiredPort int) (int, error) {
-	newPort, err := s.Proxy.RebindPort(desiredPort, func(port int) error {
-		if s.Config.ReadOnlySnapshot().GoProxyPort == port {
-			return nil
-		}
-		_, err := s.UpdateConfig(func(cfg *model.AppConfig) error {
-			cfg.GoProxyPort = port
-			return nil
-		})
-		return err
-	})
-	if s.EmitProxyStatus != nil {
-		errMsg := ""
-		if err != nil {
-			errMsg = err.Error()
-		}
-		s.EmitProxyStatus(model.ProxyStatusEvent{
-			IsRunning: s.Proxy.IsRunning(),
-			Port:      s.Proxy.GetActualPort(),
-			Error:     errMsg,
-		})
-	}
-	return newPort, err
 }

@@ -53,6 +53,9 @@ var allowedImports = map[string][]string{
 	"pkg/host/statedb":    {"pkg/sqliteutil", "pkg/limitio", "pkg/model", "pkg/session"},
 
 	"pkg/service": {
+		"pkg/service/internal/desktop",
+		"pkg/service/internal/settings",
+		"pkg/service/internal/netops",
 		"pkg/sqliteutil", // 仅用于测试夹具，生产代码在下方额外检查。
 		"pkg/service/internal/hostops",
 		"pkg/service/internal/accountmgr",
@@ -97,6 +100,9 @@ var allowedImports = map[string][]string{
 	"pkg/service/internal/assistance":    {"pkg/auth", "pkg/auxiliary", "pkg/catalog", "pkg/host", "pkg/model", "pkg/network", "pkg/pool", "pkg/proxy/byok", "pkg/proxy/requestctx", "pkg/proxy/sse", "pkg/quota", "pkg/service/internal/catalogmgr", "pkg/service/internal/hud", "pkg/service/internal/pricebook", "pkg/service/internal/providers", "pkg/service/internal/quotas", "pkg/service/internal/relay", "pkg/service/internal/sessions", "pkg/store"},
 	"pkg/service/internal/accountmgr":    {"pkg/auth", "pkg/catalog", "pkg/host", "pkg/host/account", "pkg/host/ownership", "pkg/model", "pkg/network", "pkg/pool", "pkg/quota", "pkg/service/internal/hostroute", "pkg/service/internal/lifecycle", "pkg/service/internal/quotas", "pkg/service/internal/syncmgr", "pkg/store"},
 	"pkg/service/internal/hostops":       {"pkg/host", "pkg/host/cdp", "pkg/host/ownership", "pkg/model", "pkg/network", "pkg/proxy", "pkg/service/internal/catalogmgr", "pkg/service/internal/hostroute", "pkg/service/internal/hud"},
+	"pkg/service/internal/netops":        {"pkg/model", "pkg/network", "pkg/proxy", "pkg/service/internal/lifecycle", "pkg/store"},
+	"pkg/service/internal/settings":      {"pkg/catalog", "pkg/host/cdp", "pkg/model", "pkg/network", "pkg/quota", "pkg/service/internal/assistance", "pkg/service/internal/desktop", "pkg/service/internal/hud", "pkg/service/internal/pricebook", "pkg/service/internal/relay", "pkg/store"},
+	"pkg/service/internal/desktop":       {},
 }
 
 // 跨平台文件不会同时编译，在白名单上检查依赖环，禁止引入反向授权。
