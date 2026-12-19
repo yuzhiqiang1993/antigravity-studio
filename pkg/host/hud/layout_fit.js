@@ -188,6 +188,23 @@
     setClassFlag(state.topEl, "is-compact", w > 0 && (curCompact ? w < COMPACT_BREAKPOINT + BREAKPOINT_HYSTERESIS : w < COMPACT_BREAKPOINT));
   }
 
+  function applyFallbackFit(hud, w) {
+    // 无真实子元素盒模型宽度（如无头单测环境）时沿用底栏宽度断点
+    var curNarrow = hud.classList.contains("is-narrow");
+    var curCompact = hud.classList.contains("is-compact");
+    var isNarrow = w > 0 && (curNarrow ? w < NARROW_BREAKPOINT + BREAKPOINT_HYSTERESIS : w < NARROW_BREAKPOINT);
+    var isCompact = w > 0 && (curCompact ? w < COMPACT_BREAKPOINT + BREAKPOINT_HYSTERESIS : w < COMPACT_BREAKPOINT);
+    var fallbackClasses = [];
+    if (isNarrow) fallbackClasses.push("is-narrow");
+    if (isCompact) fallbackClasses.push("is-compact");
+    applyHudFitClasses(hud, fallbackClasses);
+    if (hud.style && hud.style.maxWidth) {
+      hud.style.maxWidth = "";
+    }
+    state.hudFitTier = isCompact ? 5 : (isNarrow ? 4 : 0);
+    state.hudFitInitialized = true;
+  }
+
   function updateCompactMode(footer, forceRemeasure) {
     if (!footer) {
       return;
@@ -216,20 +233,7 @@
     var hostSigChanged = prevHostSig !== (state.hostReservedSig || "");
 
     if (hostReserved <= 0) {
-      // 无真实子元素盒模型宽度（如无头单测环境）时沿用底栏宽度断点
-      var curNarrow = hud.classList.contains("is-narrow");
-      var curCompact = hud.classList.contains("is-compact");
-      var isNarrow = w > 0 && (curNarrow ? w < NARROW_BREAKPOINT + BREAKPOINT_HYSTERESIS : w < NARROW_BREAKPOINT);
-      var isCompact = w > 0 && (curCompact ? w < COMPACT_BREAKPOINT + BREAKPOINT_HYSTERESIS : w < COMPACT_BREAKPOINT);
-      var fallbackClasses = [];
-      if (isNarrow) fallbackClasses.push("is-narrow");
-      if (isCompact) fallbackClasses.push("is-compact");
-      applyHudFitClasses(hud, fallbackClasses);
-      if (hud.style && hud.style.maxWidth) {
-        hud.style.maxWidth = "";
-      }
-      state.hudFitTier = isCompact ? 5 : (isNarrow ? 4 : 0);
-      state.hudFitInitialized = true;
+      applyFallbackFit(hud, w);
       return;
     }
 
