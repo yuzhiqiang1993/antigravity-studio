@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
@@ -59,7 +60,7 @@ func NewClient(opts ...ClientOption) *Client {
 }
 
 // Do 向本机控制面发起一次带 Bearer Token 鉴权的请求，返回统一 Envelope。
-func (c *Client) Do(ctx context.Context, method, path string, payload any) (Envelope, int, error) {
+func (c *Client) Do(ctx context.Context, method, path string, payload json.RawMessage) (Envelope, int, error) {
 	state, err := c.ensureConnected(ctx)
 	if err != nil {
 		return Envelope{
@@ -127,15 +128,11 @@ func (c *Client) doWithState(
 	ctx context.Context,
 	state *StateFile,
 	method, path string,
-	payload any,
+	payload json.RawMessage,
 ) (Envelope, int, error) {
 	var bodyReader io.Reader
 	if payload != nil {
-		raw, err := json.Marshal(payload)
-		if err != nil {
-			return Envelope{}, 0, err
-		}
-		bodyReader = bytes.NewReader(raw)
+		bodyReader = bytes.NewReader(payload)
 	}
 	endpoint := model.LoopbackHTTPURL(state.Port) + path
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, bodyReader)
@@ -164,6 +161,15 @@ func (c *Client) doWithState(
 			Error:     strings.TrimSpace(string(respBytes)),
 			ErrorCode: "INVALID_RESPONSE",
 		}, resp.StatusCode, nil
+	}
+	// CLI 与 MCP 原先把 data 解码为普通 JSON 值再输出，保留其键顺序与数字格式。
+	if string(env.Data) == "null" {
+		env.Data = nil
+	}
+	if len(env.Data) > 0 {
+		if normalized, err := jsontext.AppendFormat(nil, env.Data, jsontext.ReorderRawObjects(true), jsontext.EscapeForJS(true), jsontext.CanonicalizeRawInts(true), jsontext.CanonicalizeRawFloats(true)); err == nil {
+			env.Data = normalized
+		}
 	}
 	return env, resp.StatusCode, nil
 }

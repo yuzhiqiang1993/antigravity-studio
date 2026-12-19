@@ -1,5 +1,14 @@
 package control
 
+import "github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+
+// CLI 发送与服务端解码使用同一组请求结构，避免把内部配置直接传入控制面。
+type controlRequest interface {
+	loginRequest | codeRequest | poolRequest | deleteAccountRequest |
+		hostRequest | hostControlRequest | hostClearRequest | enableHUDRequest | experimentsRequest |
+		model.ControlBYOKUpsertRequest | testModelRequest | toggleBindingRequest | removeProviderRequest
+}
+
 // 命令行构造和 HTTP 解码共用字段定义。指针区分零值和未提供的可选参数。
 type loginRequest struct {
 	OpenBrowser *bool `json:"open_browser"`

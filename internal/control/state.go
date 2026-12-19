@@ -26,12 +26,12 @@ type StateFile struct {
 
 // Envelope 是控制面 HTTP API 与 studioctl --json 共用的统一返回契约。
 type Envelope struct {
-	OK          bool     `json:"ok"`
-	Data        any      `json:"data,omitempty"`
-	Warnings    []string `json:"warnings,omitempty"`
-	NextActions []string `json:"next_actions,omitempty"`
-	Error       string   `json:"error,omitempty"`
-	ErrorCode   string   `json:"error_code,omitempty"`
+	OK          bool            `json:"ok"`
+	Data        json.RawMessage `json:"data,omitempty"`
+	Warnings    []string        `json:"warnings,omitempty"`
+	NextActions []string        `json:"next_actions,omitempty"`
+	Error       string          `json:"error,omitempty"`
+	ErrorCode   string          `json:"error_code,omitempty"`
 }
 
 // GenerateToken 生成 32 字节密码学安全的十六进制访问令牌。

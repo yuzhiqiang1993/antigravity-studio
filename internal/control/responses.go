@@ -1,6 +1,24 @@
 package control
 
-import "github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+import (
+	"encoding/json"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+)
+
+// 仅允许对外响应类型进入 data。账号和服务商使用控制面摘要，不能返回含凭据的内部对象。
+type controlResponse interface {
+	pingResponse | accountsResponse | hostToggleResponse | hostControlResponse | clearKeyResponse |
+		hudResponse | experimentsResponse | model.ControlStatusSnapshot | model.ControlDoctorReport |
+		model.ControlOAuthStatus | model.AccountPoolRelayConfig | []model.ControlHostSummary |
+		[]model.ControlBYOKProviderSummary | *model.ControlBYOKUpsertResult | *model.TestModelResult |
+		map[string]string | []map[string]string
+}
+
+func responseData[T controlResponse](value T) json.RawMessage {
+	raw, _ := json.Marshal(value)
+	return raw
+}
 
 type pingResponse struct {
 	Product   string `json:"product"`

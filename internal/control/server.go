@@ -1,6 +1,7 @@
 package control
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -274,13 +275,13 @@ func isLoopbackHost(hostHeader string) bool {
 	return host == "127.0.0.1" || host == "localhost" || host == "::1"
 }
 
-func decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any) error {
+func decodeJSONBody[T controlRequest](w http.ResponseWriter, r *http.Request, dst *T) error {
 	r.Body = http.MaxBytesReader(w, r.Body, maxControlBodyBytes)
 	raw, err := io.ReadAll(r.Body)
 	if err != nil {
 		return err
 	}
-	if len(strings.TrimSpace(string(raw))) == 0 {
+	if len(bytes.TrimSpace(raw)) == 0 {
 		return nil
 	}
 	return json.Unmarshal(raw, dst)

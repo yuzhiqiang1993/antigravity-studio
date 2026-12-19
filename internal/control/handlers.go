@@ -14,7 +14,7 @@ func (s *Server) handlePing(w http.ResponseWriter, _ *http.Request) {
 	info := s.studioService.GetAppInfo()
 	writeEnvelope(w, http.StatusOK, Envelope{
 		OK:   true,
-		Data: pingResponse{Product: "antigravity-studio", Version: info.Version, ProxyPort: info.ProxyPort, Running: info.IsProxyRunning},
+		Data: responseData(pingResponse{Product: "antigravity-studio", Version: info.Version, ProxyPort: info.ProxyPort, Running: info.IsProxyRunning}),
 	})
 }
 
@@ -22,7 +22,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 	snap := service.BuildControlStatus(s.studioService)
 	writeEnvelope(w, http.StatusOK, Envelope{
 		OK:          true,
-		Data:        snap,
+		Data:        responseData(snap),
 		Warnings:    snap.Warnings,
 		NextActions: snap.SuggestedNextAction,
 	})
@@ -33,7 +33,7 @@ func (s *Server) handleDoctor(w http.ResponseWriter, r *http.Request) {
 	report := service.BuildControlDoctor(s.studioService, hostType)
 	writeEnvelope(w, http.StatusOK, Envelope{
 		OK:          true,
-		Data:        report,
+		Data:        responseData(report),
 		Warnings:    report.Issues,
 		NextActions: report.NextActions,
 	})
@@ -44,7 +44,7 @@ func (s *Server) handleAccountsList(w http.ResponseWriter, _ *http.Request) {
 	cfg := s.studioService.GetConfig()
 	writeEnvelope(w, http.StatusOK, Envelope{
 		OK:   true,
-		Data: accountsResponse{Accounts: accounts, Relay: cfg.AccountPoolRelayConfig},
+		Data: responseData(accountsResponse{Accounts: accounts, Relay: cfg.AccountPoolRelayConfig}),
 	})
 }
 
@@ -72,14 +72,14 @@ func (s *Server) handleAccountLoginStart(w http.ResponseWriter, r *http.Request)
 	}
 	writeEnvelope(w, http.StatusOK, Envelope{
 		OK:          true,
-		Data:        status,
+		Data:        responseData(status),
 		NextActions: actions,
 	})
 }
 
 func (s *Server) handleAccountLoginStatus(w http.ResponseWriter, _ *http.Request) {
 	status := service.GetControlOAuthStatus(s.studioService)
-	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: status})
+	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(status)})
 }
 
 func (s *Server) handleAccountLoginSubmit(w http.ResponseWriter, r *http.Request) {
@@ -93,12 +93,12 @@ func (s *Server) handleAccountLoginSubmit(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "OAUTH_SUBMIT_FAILED", err.Error())
 		return
 	}
-	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: status})
+	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(status)})
 }
 
 func (s *Server) handleAccountLoginCancel(w http.ResponseWriter, _ *http.Request) {
 	status := service.CancelControlOAuth(s.studioService)
-	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: status})
+	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(status)})
 }
 
 func (s *Server) handleAccountPoolSet(w http.ResponseWriter, r *http.Request) {
@@ -135,7 +135,7 @@ func (s *Server) handleAccountPoolSet(w http.ResponseWriter, r *http.Request) {
 		fmt.Sprintf("外部 AI 已%s账号池调度（策略: %s）", stateText, model.SelectionStrategyDisplayName(next.Strategy)),
 		"",
 	)
-	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: next})
+	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(next)})
 }
 
 func (s *Server) handleAccountDelete(w http.ResponseWriter, r *http.Request) {
@@ -161,6 +161,6 @@ func (s *Server) handleAccountDelete(w http.ResponseWriter, r *http.Request) {
 	service.EmitExternalControlAction(s.studioService, "account_delete", fmt.Sprintf("外部 AI 已移除账号 %s", req.Target), "")
 	writeEnvelope(w, http.StatusOK, Envelope{
 		OK:   true,
-		Data: map[string]string{"deleted": req.Target},
+		Data: responseData(map[string]string{"deleted": req.Target}),
 	})
 }

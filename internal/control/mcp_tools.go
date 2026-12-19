@@ -179,7 +179,11 @@ func executeMCPTool(ctx context.Context, client *Client, name string, args map[s
 			env, _, _ := client.Do(ctx, method, path, nil)
 			return env, true
 		}
-		env, _, _ := client.Do(ctx, method, path, body)
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return Envelope{}, true
+		}
+		env, _, _ := client.Do(ctx, method, path, raw)
 		return env, true
 	}
 	switch name {
