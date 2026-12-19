@@ -2,13 +2,15 @@ package sse
 
 import (
 	"testing"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 )
 
 func TestExtractToolDigest(t *testing.T) {
 	t.Run("run_command", func(t *testing.T) {
-		args := map[string]any{
-			"CommandLine": "curl -H 'Authorization: Bearer example-secret' https://example.test",
-			"toolSummary": "Use example-secret to run tests",
+		args := jsonwire.Object{
+			"CommandLine": jsonwire.Scalar("curl -H 'Authorization: Bearer example-secret' https://example.test"),
+			"toolSummary": jsonwire.Scalar("Use example-secret to run tests"),
 		}
 		tc := ExtractToolDigest("run_command", args)
 		if tc.Name != "run_command" {
@@ -20,9 +22,9 @@ func TestExtractToolDigest(t *testing.T) {
 	})
 
 	t.Run("replace_file_content", func(t *testing.T) {
-		args := map[string]any{
-			"TargetFile":  "/Users/alice/workspace/antigravity/frontend/src/ActivityScreen.tsx",
-			"toolSummary": "Fix activity padding",
+		args := jsonwire.Object{
+			"TargetFile":  jsonwire.Scalar("/Users/alice/workspace/antigravity/frontend/src/ActivityScreen.tsx"),
+			"toolSummary": jsonwire.Scalar("Fix activity padding"),
 		}
 		tc := ExtractToolDigest("replace_file_content", args)
 		if tc.Target != "ActivityScreen.tsx" || tc.Summary != "" {
@@ -31,8 +33,8 @@ func TestExtractToolDigest(t *testing.T) {
 	})
 
 	t.Run("edit_file with Path", func(t *testing.T) {
-		args := map[string]any{
-			"Path": "/Users/alice/workspace/antigravity-studio/frontend/src/ActivityStreamRow.tsx",
+		args := jsonwire.Object{
+			"Path": jsonwire.Scalar("/Users/alice/workspace/antigravity-studio/frontend/src/ActivityStreamRow.tsx"),
 		}
 		tc := ExtractToolDigest("edit_file", args)
 		if tc.Target != "ActivityStreamRow.tsx" {
@@ -41,8 +43,8 @@ func TestExtractToolDigest(t *testing.T) {
 	})
 
 	t.Run("write_file with Path", func(t *testing.T) {
-		args := map[string]any{
-			"Path": "/Users/alice/workspace/antigravity-studio/pkg/service/session_titles.go",
+		args := jsonwire.Object{
+			"Path": jsonwire.Scalar("/Users/alice/workspace/antigravity-studio/pkg/service/session_titles.go"),
 		}
 		tc := ExtractToolDigest("write_file", args)
 		if tc.Target != "session_titles.go" {
@@ -51,11 +53,11 @@ func TestExtractToolDigest(t *testing.T) {
 	})
 
 	t.Run("view_file with lines", func(t *testing.T) {
-		args := map[string]any{
-			"AbsolutePath": "/Users/alice/workspace/ActivityDetail.kt",
-			"StartLine":    "1",
-			"EndLine":      "80",
-			"toolSummary":  "View ActivityDetail.kt lines 1-80",
+		args := jsonwire.Object{
+			"AbsolutePath": jsonwire.Scalar("/Users/alice/workspace/ActivityDetail.kt"),
+			"StartLine":    jsonwire.Scalar("1"),
+			"EndLine":      jsonwire.Scalar("80"),
+			"toolSummary":  jsonwire.Scalar("View ActivityDetail.kt lines 1-80"),
 		}
 		tc := ExtractToolDigest("view_file", args)
 		if tc.Target != "ActivityDetail.kt (L1-80)" {
@@ -67,8 +69,8 @@ func TestExtractToolDigest(t *testing.T) {
 	})
 
 	t.Run("invoke_subagent", func(t *testing.T) {
-		args := map[string]any{
-			"Role": "Codebase Researcher",
+		args := jsonwire.Object{
+			"Role": jsonwire.Scalar("Codebase Researcher"),
 		}
 		tc := ExtractToolDigest("invoke_subagent", args)
 		if tc.Target != "" {
@@ -78,12 +80,12 @@ func TestExtractToolDigest(t *testing.T) {
 
 	for _, tc := range []struct {
 		name string
-		args map[string]any
+		args jsonwire.Object
 	}{
-		{"unknown command", map[string]any{"CommandLine": "echo example-secret", "toolSummary": "example-secret"}},
-		{"search", map[string]any{"Query": "example-secret", "toolSummary": "example-secret"}},
-		{"URL", map[string]any{"Url": "https://example-secret@example.test/path", "toolSummary": "example-secret"}},
-		{"view_file", map[string]any{"AbsolutePath": "https://example.test/path?token=example-secret", "toolSummary": "example-secret"}},
+		{"unknown command", jsonwire.Object{"CommandLine": jsonwire.Scalar("echo example-secret"), "toolSummary": jsonwire.Scalar("example-secret")}},
+		{"search", jsonwire.Object{"Query": jsonwire.Scalar("example-secret"), "toolSummary": jsonwire.Scalar("example-secret")}},
+		{"URL", jsonwire.Object{"Url": jsonwire.Scalar("https://example-secret@example.test/path"), "toolSummary": jsonwire.Scalar("example-secret")}},
+		{"view_file", jsonwire.Object{"AbsolutePath": jsonwire.Scalar("https://example.test/path?token=example-secret"), "toolSummary": jsonwire.Scalar("example-secret")}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := ExtractToolDigest(tc.name, tc.args)

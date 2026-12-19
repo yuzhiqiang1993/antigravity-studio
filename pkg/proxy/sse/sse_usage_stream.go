@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"sync"
 	"time"
 )
 
@@ -31,8 +32,22 @@ func StreamSSEThroughWithStart(
 	return StreamSSEThroughWithContext(w, r, startTime, onChunk, nil, onModel...)
 }
 
+// ReadBuffers 由网关实例持有，独立流也可以直接分配自己的缓冲。
+type ReadBuffers struct{ pool sync.Pool }
+type streamBuffer [4096]byte
+
+func (buffers *ReadBuffers) borrow() *streamBuffer {
+	if buffers != nil {
+		if b, ok := buffers.pool.Get().(*streamBuffer); ok {
+			return b
+		}
+	}
+	return new(streamBuffer)
+}
+
 // StreamSSEHooks 定义流式直通观测期间的可选实时回调。
 type StreamSSEHooks struct {
+	Buffers      *ReadBuffers
 	OnChunk      func(tokens int, isFirst bool)
 	OnContext    func(contextTokens int64)
 	OnActivity   func(kind, toolName, target string)
@@ -75,9 +90,11 @@ func StreamSSEThroughWithHooks(
 	observer.onActivity = hooks.OnActivity
 
 	// 缓冲区归消费端所有，生产者退出且尾片写完后再归还。
-	bufPtr := sseBufferPool.Get().(*[]byte)
-	defer sseBufferPool.Put(bufPtr)
-	buf := *bufPtr
+	buffer := hooks.Buffers.borrow()
+	if hooks.Buffers != nil {
+		defer hooks.Buffers.pool.Put(buffer)
+	}
+	buf := buffer[:]
 
 	streamErr := pumpWithKeepAlive[rawReadResult](
 		sseKeepAliveInterval,

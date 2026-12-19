@@ -1,6 +1,9 @@
 package codec
 
-import "strings"
+import (
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
+	"strings"
+)
 
 // Neutral 请求 / 流式分片中转模型。
 //
@@ -251,7 +254,7 @@ type NeutralChunk struct {
 	// Signature 思考签名。
 	Signature *string
 	// RawItem 透传供同通道加密推理状态缓存的原样对象（如 Responses reasoning item）。
-	RawItem map[string]any
+	RawItem jsonwire.Object
 	// replayOrder 仅在 Responses 终帧补齐密文时记录对应工具的前缀顺序。
 	replayOrder []string
 

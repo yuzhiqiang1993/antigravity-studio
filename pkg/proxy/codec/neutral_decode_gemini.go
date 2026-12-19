@@ -1,8 +1,7 @@
 package codec
 
 import (
-	"encoding/json"
-
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -28,17 +27,17 @@ func DecodeGeminiResponse(data []byte) ([]NeutralChunk, error) {
 	return decodeGeminiPayload(root), nil
 }
 
-func decodeGeminiPayload(root map[string]any) []NeutralChunk {
+func decodeGeminiPayload(root jsonwire.Object) []NeutralChunk {
 	chunks := make([]NeutralChunk, 0, 4)
 
-	if errObj, ok := mapValue(root, "error"); ok {
+	if errObj, ok := root.LookupObject("error"); ok {
 		return []NeutralChunk{neutralErrorChunk(errObj, "code", "status")}
 	}
-	if model, respID := stringValue(root, "modelVersion"), stringValue(root, "responseId"); model != "" || respID != "" {
+	if model, respID := root.Text("modelVersion"), root.Text("responseId"); model != "" || respID != "" {
 		chunks = append(chunks, NeutralChunk{Kind: NeutralChunkMetadata, ModelID: model, ResponseID: respID})
 	}
-	if feedback, ok := mapValue(root, "promptFeedback"); ok {
-		if reason := stringValue(feedback, "blockReason"); reason != "" {
+	if feedback, ok := root.LookupObject("promptFeedback"); ok {
+		if reason := feedback.Text("blockReason"); reason != "" {
 			return []NeutralChunk{{
 				Kind:       NeutralChunkError,
 				ErrMessage: "Gemini 安全策略阻断: " + reason,
@@ -47,44 +46,44 @@ func decodeGeminiPayload(root map[string]any) []NeutralChunk {
 		}
 	}
 
-	for _, candidateItem := range arrayValue(root, "candidates") {
-		candidate, ok := candidateItem.(map[string]any)
+	for _, candidateItem := range root.Array("candidates") {
+		candidate, ok := jsonwire.AsObject(candidateItem)
 		if !ok {
 			continue
 		}
-		if content, ok := mapValue(candidate, "content"); ok {
-			for partIdx, partItem := range arrayValue(content, "parts") {
-				part, ok := partItem.(map[string]any)
+		if content, ok := candidate.LookupObject("content"); ok {
+			for partIdx, partItem := range content.Array("parts") {
+				part, ok := jsonwire.AsObject(partItem)
 				if !ok {
 					continue
 				}
-				if fc, ok := mapValue(part, "functionCall", "function_call"); ok {
-					args, _ := json.Marshal(fc["args"])
+				if fc, ok := part.LookupObject("functionCall", "function_call"); ok {
+					args := jsonwire.CompactValue(fc["args"])
 					chunks = append(chunks, NeutralChunk{
 						Kind:       NeutralChunkToolCall,
 						ToolIndex:  partIdx,
-						ToolID:     stringValue(fc, "id"),
-						ToolName:   stringValue(fc, "name"),
-						ArgsText:   string(args),
+						ToolID:     fc.Text("id"),
+						ToolName:   fc.Text("name"),
+						ArgsText:   args,
 						IsComplete: true,
 					})
 					continue
 				}
-				if inline, ok := mapValue(part, "inlineData", "inline_data"); ok {
-					mimeType := firstStringValue([]string{"mimeType", "mime_type"}, inline)
+				if inline, ok := part.LookupObject("inlineData", "inline_data"); ok {
+					mimeType := inline.SelectedString("mimeType", "mime_type")
 					if mimeType == "" {
 						mimeType = model.ContentTypeBinary
 					}
 					chunks = append(chunks, NeutralChunk{
 						Kind:     NeutralChunkInlineData,
 						MimeType: mimeType,
-						Data:     stringValue(inline, "data"),
+						Data:     inline.Text("data"),
 					})
 					continue
 				}
-				text, hasText := part["text"].(string)
-				thought, _ := part["thought"].(bool)
-				signature := firstStringValue([]string{"thoughtSignature", "thought_signature"}, part)
+				text, hasText := part.String("text")
+				thought, _ := part.Bool("thought")
+				signature := part.SelectedString("thoughtSignature", "thought_signature")
 				if !hasText && signature == "" {
 					continue
 				}
@@ -102,7 +101,7 @@ func decodeGeminiPayload(root map[string]any) []NeutralChunk {
 				}
 			}
 		}
-		if reason := stringValue(candidate, "finishReason"); reason != "" {
+		if reason := candidate.Text("finishReason"); reason != "" {
 			finish := reason
 			chunks = append(chunks, NeutralChunk{Kind: NeutralChunkCompleted, FinishReason: &finish})
 		}
@@ -115,8 +114,8 @@ func decodeGeminiPayload(root map[string]any) []NeutralChunk {
 	return chunks
 }
 
-func geminiUsageFromRoot(root map[string]any) *NeutralUsage {
-	metadata, ok := mapValue(root, "usageMetadata")
+func geminiUsageFromRoot(root jsonwire.Object) *NeutralUsage {
+	metadata, ok := root.LookupObject("usageMetadata")
 	if !ok {
 		return nil
 	}
@@ -140,6 +139,6 @@ func geminiUsageFromRoot(root map[string]any) *NeutralUsage {
 }
 
 // GeminiUsageFromRoot 解析 Gemini 响应根对象中的 usageMetadata。
-func GeminiUsageFromRoot(root map[string]any) *NeutralUsage {
+func GeminiUsageFromRoot(root jsonwire.Object) *NeutralUsage {
 	return geminiUsageFromRoot(root)
 }

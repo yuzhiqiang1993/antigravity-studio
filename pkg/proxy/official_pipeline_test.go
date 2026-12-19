@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
@@ -106,7 +107,7 @@ func TestOfficialPipelineInvalidatesBYOKResponsesReasoningCache(t *testing.T) {
 		CallID:        "call_1",
 		ToolName:      "read_file",
 		CanonicalArgs: `{"path":"a.go"}`,
-		PrefixItems:   []map[string]any{{"type": "reasoning", "encrypted_content": "secret"}},
+		PrefixItems:   []jsonwire.Object{{"type": jsonwire.Scalar("reasoning"), "encrypted_content": jsonwire.Scalar("secret")}},
 	}}, gen)
 
 	// 切回官方模型生成请求，应使该会话残留的 BYOK Responses 推理缓存失效

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 )
 
 const (
@@ -119,30 +121,30 @@ func (d *ResponsesStreamDecoder) lookupTool(keys *[3]responsesToolKey, itemID, c
 	return nil, nil
 }
 
-func (d *ResponsesStreamDecoder) decodeToolEvent(root, item map[string]any, eventType string) ([]NeutralChunk, error) {
+func (d *ResponsesStreamDecoder) decodeToolEvent(root, item jsonwire.Object, eventType string) ([]NeutralChunk, error) {
 	outIdx := -1
-	if raw, exists := root["output_index"]; exists && raw != nil {
-		index, ok := raw.(float64)
+	if root.Present("output_index") {
+		index, ok := root.Float("output_index")
 		if !ok || index < 0 || index != float64(int(index)) {
 			return nil, fmt.Errorf("Responses 工具调用 output_index 无效")
 		}
 		outIdx = int(index)
 	}
-	itemID := stringValue(item, "id")
+	itemID := item.Text("id")
 	if item == nil {
-		itemID = stringValue(root, "item_id")
+		itemID = root.Text("item_id")
 	}
-	callID := stringValue(item, "call_id")
+	callID := item.Text("call_id")
 	if callID == "" {
-		callID = stringValue(root, "call_id")
+		callID = root.Text("call_id")
 	}
-	tool, err := d.findTool(itemID, callID, stringValue(item, "name"), outIdx, false)
+	tool, err := d.findTool(itemID, callID, item.Text("name"), outIdx, false)
 	if err != nil {
 		return nil, err
 	}
 	switch eventType {
 	case "response.function_call_arguments.delta":
-		if delta := stringValue(root, "delta"); delta != "" {
+		if delta := root.Text("delta"); delta != "" {
 			if tool.argumentsDone {
 				return nil, fmt.Errorf("Responses 工具调用参数结束后仍收到增量")
 			}
@@ -155,7 +157,7 @@ func (d *ResponsesStreamDecoder) decodeToolEvent(root, item map[string]any, even
 			return nil, err
 		}
 	case "response.output_item.done":
-		if status := stringValue(item, "status"); status == "incomplete" || status == "in_progress" {
+		if status := item.Text("status"); status == "incomplete" || status == "in_progress" {
 			tool.unfinished = true
 			return nil, nil
 		}
@@ -171,8 +173,8 @@ func (d *ResponsesStreamDecoder) decodeToolEvent(root, item map[string]any, even
 	return nil, nil
 }
 
-func (d *ResponsesStreamDecoder) completeStreamTool(tool *responsesStreamTool, item map[string]any) error {
-	if status := item["status"]; status != nil && status != "" && status != "completed" {
+func (d *ResponsesStreamDecoder) completeStreamTool(tool *responsesStreamTool, item jsonwire.Object) error {
+	if uncompletedStatus(item) {
 		return fmt.Errorf("Responses 工具调用状态未完成")
 	}
 	if err := d.completeToolArgs(tool, item, true); err != nil {
@@ -189,7 +191,7 @@ func (d *ResponsesStreamDecoder) completeStreamTool(tool *responsesStreamTool, i
 	return nil
 }
 
-func (d *ResponsesStreamDecoder) deliverTool(chunks []NeutralChunk, tool *responsesStreamTool, item map[string]any) ([]NeutralChunk, error) {
+func (d *ResponsesStreamDecoder) deliverTool(chunks []NeutralChunk, tool *responsesStreamTool, item jsonwire.Object) ([]NeutralChunk, error) {
 	if err := d.completeStreamTool(tool, item); err != nil {
 		return nil, err
 	}
@@ -231,23 +233,23 @@ func responsesJSONArgsEquivalent(a, b string) bool {
 	return json.Valid([]byte(a)) && json.Valid([]byte(b)) && CanonicalJSONString(a) == CanonicalJSONString(b)
 }
 
-func decodeNonStreamResponsesToolCall(item map[string]any, toolIndex int, normal bool) (NeutralChunk, bool, error) {
+func decodeNonStreamResponsesToolCall(item jsonwire.Object, toolIndex int, normal bool) (NeutralChunk, bool, error) {
 	if !normal {
-		if stringValue(item, "status") != "completed" {
+		if item.Text("status") != "completed" {
 			return NeutralChunk{}, false, nil
 		}
-	} else if status := item["status"]; status != nil && status != "" && status != "completed" {
+	} else if uncompletedStatus(item) {
 		return NeutralChunk{}, false, fmt.Errorf("Responses 工具调用状态未完成")
 	}
-	callID := firstStringValue([]string{"call_id", "id"}, item)
-	name := stringValue(item, "name")
+	callID := item.SelectedString("call_id", "id")
+	name := item.Text("name")
 	if callID == "" || strings.TrimSpace(name) == "" {
 		return NeutralChunk{}, false, fmt.Errorf("Responses 工具调用缺少 ID 或名称")
 	}
 	args := ""
 	if raw, present := item["arguments"]; present {
 		var ok bool
-		args, ok = raw.(string)
+		args, ok = jsonwire.String(raw)
 		if !ok {
 			return NeutralChunk{}, false, fmt.Errorf("Responses 工具调用参数不是字符串")
 		}
@@ -270,12 +272,12 @@ func decodeNonStreamResponsesToolCall(item map[string]any, toolIndex int, normal
 	}, true, nil
 }
 
-func (d *ResponsesStreamDecoder) completeToolArgs(tool *responsesStreamTool, payload map[string]any, final bool) error {
+func (d *ResponsesStreamDecoder) completeToolArgs(tool *responsesStreamTool, payload jsonwire.Object, final bool) error {
 	previous := tool.args.String()
 	args := previous
 	if raw, present := payload["arguments"]; present {
 		var ok bool
-		args, ok = raw.(string)
+		args, ok = jsonwire.String(raw)
 		if !ok {
 			return fmt.Errorf("Responses 工具调用参数不是字符串")
 		}

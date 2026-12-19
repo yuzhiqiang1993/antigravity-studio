@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 )
@@ -28,15 +29,11 @@ func goldenFrames(t *testing.T, wire string) []string {
 	var frames []string
 	for _, line := range strings.Split(strings.TrimSpace(wire), "\n") {
 		if payload, ok := strings.CutPrefix(line, "data: "); ok {
-			var value any
-			if err := json.Unmarshal([]byte(payload), &value); err != nil {
-				t.Fatal(err)
-			}
-			raw, err := json.Marshal(value)
+			raw, err := jsonwire.Canonical([]byte(payload))
 			if err != nil {
 				t.Fatal(err)
 			}
-			line = "data: " + string(raw)
+			line = "data: " + raw
 		}
 		frames = append(frames, line)
 	}
@@ -66,21 +63,29 @@ func TestGeminiToChatNonstreamGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got, want map[string]any
+	var got, want jsonwire.Object
 	if err := json.Unmarshal(raw, &got); err != nil {
 		t.Fatal(err)
 	}
 	if err := json.Unmarshal([]byte(readConversionGolden(t, "openai_chat_non_stream")), &want); err != nil {
 		t.Fatal(err)
 	}
-	id, _ := got["id"].(string)
-	created, _ := got["created"].(float64)
+	id := got.Text("id")
+	created, _ := got.Float("created")
 	if !strings.HasPrefix(id, "chatcmpl-") || created <= 0 {
 		t.Fatalf("invalid generated response identity: %v", got)
 	}
 	got["id"], got["created"] = want["id"], want["created"]
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("got %+v, want %+v", got, want)
+	gotJSON, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantJSON, err := json.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if jsonwire.CompactValue(gotJSON) != jsonwire.CompactValue(wantJSON) {
+		t.Fatalf("got %s, want %s", gotJSON, wantJSON)
 	}
 }
 

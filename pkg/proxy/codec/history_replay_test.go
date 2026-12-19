@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 )
 
 func TestHistoryReplayCommitOrdering(t *testing.T) {
@@ -118,7 +120,7 @@ func TestResponsesReplayIdentityAndGeneration(t *testing.T) {
 	var cache ResponsesReasoningCache
 	generation := cache.Begin("s", scope, true)
 	bundle := ResponsesReasoningBundle{CallID: "one", ToolName: "lookup", CanonicalArgs: args,
-		PrefixItems: []map[string]any{{"type": "reasoning", "encrypted_content": "first"}}}
+		PrefixItems: []jsonwire.Object{{"type": jsonwire.Scalar("reasoning"), "encrypted_content": jsonwire.Scalar("first")}}}
 	store := func() { cache.Store("s", scope, []ResponsesReasoningBundle{bundle}, generation) }
 	check := func(id, rawArgs string, synthetic, want bool) {
 		t.Helper()
@@ -162,7 +164,7 @@ func TestResponsesReplayStaysWithCallAfterHistoryPruning(t *testing.T) {
 	generation := cache.Begin("fixture", scope, true)
 	cache.Store("fixture", scope, []ResponsesReasoningBundle{{
 		CallID: "call_a", ToolName: "lookup", CanonicalArgs: `{"n":1}`,
-		PrefixItems: []map[string]any{{"type": "reasoning", "encrypted_content": "fixture-for-a"}},
+		PrefixItems: []jsonwire.Object{{"type": jsonwire.Scalar("reasoning"), "encrypted_content": jsonwire.Scalar("fixture-for-a")}},
 	}}, generation)
 	cache.Attach(req, "fixture", scope, generation)
 
@@ -206,7 +208,7 @@ func TestResponsesReplayKeepsEachPrefixNextToItsCall(t *testing.T) {
 	req := &NeutralRequest{Messages: []NeutralMessage{{Role: NeutralRoleAssistant}}}
 	for _, id := range []string{"a", "b"} {
 		cache.Store("session", scope, []ResponsesReasoningBundle{{CallID: id, ToolName: "lookup", CanonicalArgs: "{}",
-			PrefixItems: []map[string]any{{"type": "reasoning", "encrypted_content": "for-" + id}},
+			PrefixItems: []jsonwire.Object{{"type": jsonwire.Scalar("reasoning"), "encrypted_content": jsonwire.Scalar("for-" + id)}},
 		}}, 0)
 		req.Messages[0].Contents = append(req.Messages[0].Contents, NeutralContent{Kind: NeutralContentToolCall, ToolCallID: id, ToolName: "lookup", Arguments: "{}"})
 	}
@@ -220,7 +222,7 @@ func TestResponsesReplayKeepsEachPrefixNextToItsCall(t *testing.T) {
 
 func TestResponsesObserverDropsOversizedTurn(t *testing.T) {
 	obs := NewResponsesReasoningObserver()
-	obs.Observe(NeutralChunk{Kind: NeutralChunkReasoningState, RawItem: map[string]any{"encrypted_content": "short"}})
+	obs.Observe(NeutralChunk{Kind: NeutralChunkReasoningState, RawItem: jsonwire.Object{"encrypted_content": jsonwire.Scalar("short")}})
 	obs.Observe(NeutralChunk{Kind: NeutralChunkToolCall, ToolID: "call", ToolName: "lookup", ArgsText: strings.Repeat("a", maxResponsesObservationBytes), IsComplete: true})
 	if bundles := obs.Bundles(); len(bundles) != 0 || !obs.disabled || len(obs.pendingPrefix) != 0 || obs.firstTool != nil {
 		t.Fatal("超限调用仍保留加密推理状态")
@@ -238,7 +240,7 @@ func TestResponsesReasoningCacheFIFOEvictionAndGlobalByteBudget(t *testing.T) {
 			CallID:        fmt.Sprintf("call_%d", i),
 			ToolName:      "lookup",
 			CanonicalArgs: fmt.Sprintf(`{"i":%d}`, i),
-			PrefixItems:   []map[string]any{{"type": "reasoning", "encrypted_content": "blob"}},
+			PrefixItems:   []jsonwire.Object{{"type": jsonwire.Scalar("reasoning"), "encrypted_content": jsonwire.Scalar("blob")}},
 		}}, gen)
 	}
 	hasCall := func(sessionID string, i int) bool {
@@ -265,7 +267,7 @@ func TestResponsesReasoningCacheFIFOEvictionAndGlobalByteBudget(t *testing.T) {
 			CallID:        "c",
 			ToolName:      "lookup",
 			CanonicalArgs: `{}`,
-			PrefixItems:   []map[string]any{{"type": "reasoning", "encrypted_content": bigPayload}},
+			PrefixItems:   []jsonwire.Object{{"type": jsonwire.Scalar("reasoning"), "encrypted_content": jsonwire.Scalar(bigPayload)}},
 		}}, gen)
 	}
 	if cache.totalBytes > maxResponsesCacheTotalBytes {

@@ -6,78 +6,79 @@ import (
 	"io"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 )
 
-func rawResponseID(root map[string]any) string {
-	if id := codec.SafeResponseID(codec.StringValue(root, "responseId")); id != "" {
+// responseFields 只引用当前帧；嵌套的 response / message 在观测身份和用量之间复用。
+type responseFields struct {
+	root, response, message jsonwire.Object
+}
+
+func responseOf(root jsonwire.Object) responseFields {
+	return responseFields{root: root, response: root.Object("response"), message: root.Object("message")}
+}
+
+func (f responseFields) responseID() string {
+	root := f.root
+	if id := codec.SafeResponseID(root.Text("responseId")); id != "" {
 		return id
 	}
-	for _, key := range []string{"response", "message"} {
-		if nested, ok := codec.MapValue(root, key); ok {
-			if id := codec.SafeResponseID(codec.FirstStringValue([]string{"responseId", "id"}, nested)); id != "" {
+	for _, nested := range []jsonwire.Object{f.response, f.message} {
+		if id := codec.SafeResponseID(nested.SelectedString("responseId", "id")); id != "" {
+			return id
+		}
+	}
+	object := root.Text("object")
+	if root.Present("choices") || root.Present("output") || object == "response" || object == "chat.completion" || object == "chat.completion.chunk" || root.Text("type") == "message" {
+		return codec.SafeResponseID(root.Text("id"))
+	}
+	return ""
+}
+
+func (f responseFields) modelID() string {
+	for _, nested := range []jsonwire.Object{f.response, f.message} {
+		if nested != nil {
+			if id := responseOf(nested).modelID(); id != "" {
 				return id
 			}
 		}
 	}
-	if root["choices"] != nil || root["output"] != nil || root["object"] == "response" ||
-		root["object"] == "chat.completion" || root["object"] == "chat.completion.chunk" || root["type"] == "message" {
-		return codec.SafeResponseID(codec.StringValue(root, "id"))
-	}
-	return ""
-}
-
-func rawResponseModelID(value any) string {
-	switch root := value.(type) {
-	case map[string]any:
-		for _, key := range []string{"response", "message"} {
-			if nested, ok := root[key].(map[string]any); ok {
-				if modelID := rawResponseModelID(nested); modelID != "" {
-					return modelID
-				}
-			}
-		}
-		for _, key := range []string{"model", "modelVersion"} {
-			if modelID, ok := root[key].(string); ok && strings.TrimSpace(modelID) != "" {
-				return modelID
-			}
-		}
-	case []any:
-		for _, item := range root {
-			if modelID := rawResponseModelID(item); modelID != "" {
-				return modelID
-			}
+	for _, key := range []string{"model", "modelVersion"} {
+		if id := f.root.Text(key); strings.TrimSpace(id) != "" {
+			return id
 		}
 	}
 	return ""
 }
 
-func rawResponseFailed(value any) bool {
-	switch root := value.(type) {
-	case map[string]any:
-		if feedback, ok := codec.MapValue(root, "promptFeedback"); ok && codec.StringValue(feedback, "blockReason") != "" {
+func (f responseFields) failed() bool {
+	root := f.root
+	if root.Object("promptFeedback").Text("blockReason") != "" {
+		return true
+	}
+	if codec.ResponsesIncompleteFinishReason(root) != "" {
+		return false
+	}
+	kind, status := root.Text("type"), root.Text("status")
+	if root.Present("error") || root.Present("incomplete_details") || kind == "error" || kind == "response.failed" || kind == "response.incomplete" || status == "failed" || status == "incomplete" {
+		return true
+	}
+	for _, nested := range []jsonwire.Object{f.response, f.message} {
+		if nested != nil && responseOf(nested).failed() {
 			return true
-		}
-		if codec.ResponsesIncompleteFinishReason(root) != "" {
-			return false
-		}
-		if root["error"] != nil || root["incomplete_details"] != nil || root["type"] == "error" ||
-			root["type"] == "response.failed" || root["type"] == "response.incomplete" || root["status"] == "failed" || root["status"] == "incomplete" {
-			return true
-		}
-		for _, key := range []string{"response", "message"} {
-			if nested, ok := root[key].(map[string]any); ok && rawResponseFailed(nested) {
-				return true
-			}
-		}
-	case []any:
-		for _, item := range root {
-			if rawResponseFailed(item) {
-				return true
-			}
 		}
 	}
 	return false
+}
+
+// 原生响应可包含多层数组。上层已验证 JSON，按顺序处理，避免展开整个响应树。
+func visitResponseValues(raw []byte, visit func([]byte)) {
+	if len(raw) > 0 && raw[0] == '[' {
+		jsonwire.ScanArray(raw, 0, func(_, _ int, value []byte) { visitResponseValues(value, visit) })
+		return
+	}
+	visit(raw)
 }
 
 // NotifyResponseModel 发布解析得到的上游响应模型 ID。
@@ -109,12 +110,20 @@ func ObserveResponseModel(body []byte, callbacks ...func(string)) bool {
 		}
 		payload = capture.Bytes()
 	}
-	var value any
-	if json.Unmarshal(payload, &value) == nil {
-		NotifyResponseModel(rawResponseModelID(value), callbacks)
-		return rawResponseFailed(value)
+	if !json.Valid(payload) || jsonwire.CheckFloatRange(payload) != nil {
+		return false
 	}
-	return false
+	var id string
+	failed := false
+	visitResponseValues(bytes.TrimSpace(payload), func(raw []byte) {
+		frame := responseOf(jsonwire.ViewObject(raw))
+		if id == "" {
+			id = frame.modelID()
+		}
+		failed = failed || frame.failed()
+	})
+	NotifyResponseModel(id, callbacks)
+	return failed
 }
 
 // responseIdentityCapture 在严格 64KB 内存上限内流式捕获非流式响应骨架。

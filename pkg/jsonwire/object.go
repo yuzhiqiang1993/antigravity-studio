@@ -25,17 +25,61 @@ func ViewObject(data []byte) Object {
 		return nil
 	}
 	fields := make(Object)
-	if !scanObject(data, func(key string, start, end int) {
-		fields[key] = data[start:end:end]
-	}) {
+	if !fields.ReadView(data) {
 		return nil
 	}
 	return fields
 }
 
-func (f Object) Object(key string) Object { return ViewObject(f[key]) }
+// ReadView 在调用方的临时索引中读取已验证对象；所有字段仅在输入缓冲区仍有效时可用。
+func (f Object) ReadView(data []byte) bool {
+	clear(f)
+	return scanObject(data, func(key string, start, end int) { f[key] = data[start:end:end] })
+}
 
-func (f Object) Array(key string) []json.RawMessage { return Array(f[key]) }
+func AsObject(raw json.RawMessage) (Object, bool) {
+	obj := ViewObject(raw)
+	return obj, obj != nil
+}
+
+func (f Object) Object(keys ...string) Object {
+	for _, key := range keys {
+		if obj := ViewObject(f[key]); obj != nil {
+			return obj
+		}
+	}
+	return nil
+}
+
+func (f Object) LookupObject(keys ...string) (Object, bool) {
+	obj := f.Object(keys...)
+	return obj, obj != nil
+}
+
+func (f Object) Array(keys ...string) []json.RawMessage {
+	for _, key := range keys {
+		if arr := Array(f[key]); arr != nil {
+			return arr
+		}
+	}
+	return nil
+}
+
+// Text 保留原始空白，适用于增量文本、参数和签名。
+func (f Object) Text(key string) string {
+	text, _ := String(f[key])
+	return text
+}
+
+// SelectedString 以首个非 null 字段为准，空字符串或类型错误也会遮蔽次选字段。
+func (f Object) SelectedString(keys ...string) string {
+	for _, key := range keys {
+		if f.Present(key) {
+			return strings.TrimSpace(f.Text(key))
+		}
+	}
+	return ""
+}
 
 // Array 与 ViewObject 一样，只接受已验证的字段切片。
 func Array(raw json.RawMessage) []json.RawMessage {

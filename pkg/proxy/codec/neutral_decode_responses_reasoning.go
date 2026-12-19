@@ -2,21 +2,24 @@ package codec
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"strconv"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 )
 
 type stagedReasoningState struct {
 	keys []string
-	item map[string]any
+	item jsonwire.Object
 }
 
-func (d *ResponsesStreamDecoder) decodeReasoningEvent(chunks []NeutralChunk, root map[string]any, eventType string) []NeutralChunk {
+func (d *ResponsesStreamDecoder) decodeReasoningEvent(chunks []NeutralChunk, root jsonwire.Object, eventType string) []NeutralChunk {
 	outIdx, ok := intValue(root, "output_index")
 	if !ok {
 		outIdx = -1
 	}
-	itemID, outIdx := d.resolveItemIndex(stringValue(root, "item_id"), outIdx)
+	itemID, outIdx := d.resolveItemIndex(root.Text("item_id"), outIdx)
 	kind, indexField := "reasoning_text", "content_index"
 	if strings.Contains(eventType, "reasoning_summary_text") {
 		kind, indexField = "summary_text", "summary_index"
@@ -24,11 +27,11 @@ func (d *ResponsesStreamDecoder) decodeReasoningEvent(chunks []NeutralChunk, roo
 	partIdx, _ := intValue(root, indexField)
 	switch eventType {
 	case "response.reasoning_text.delta", "response.reasoning_summary_text.delta":
-		if text := stringValue(root, "delta"); text != "" {
+		if text := root.Text("delta"); text != "" {
 			chunks = d.appendReasoningText(chunks, itemID, outIdx, kind, partIdx, text, true, false)
 		}
 	case "response.reasoning_text.done", "response.reasoning_summary_text.done":
-		if text := stringValue(root, "text"); text != "" {
+		if text := root.Text("text"); text != "" {
 			chunks = d.appendReasoningText(chunks, itemID, outIdx, kind, partIdx, text, false, false)
 		}
 	}
@@ -73,17 +76,17 @@ type responsesReasoningPart struct {
 	text  string
 }
 
-func responsesReasoningParts(item map[string]any) []responsesReasoningPart {
+func responsesReasoningParts(item jsonwire.Object) []responsesReasoningPart {
 	for _, field := range []string{"content", "summary"} {
 		var parts []responsesReasoningPart
-		for index, value := range arrayValue(item, field) {
-			part, ok := value.(map[string]any)
+		for index, value := range item.Array(field) {
+			part, ok := jsonwire.AsObject(value)
 			if !ok {
 				continue
 			}
-			kind := stringValue(part, "type")
+			kind := part.Text("type")
 			if kind == "summary_text" || kind == "reasoning_text" {
-				if text := stringValue(part, "text"); text != "" {
+				if text := part.Text("text"); text != "" {
 					parts = append(parts, responsesReasoningPart{kind: kind, index: index, text: text})
 				}
 			}
@@ -95,11 +98,11 @@ func responsesReasoningParts(item map[string]any) []responsesReasoningPart {
 	return nil
 }
 
-func (d *ResponsesStreamDecoder) appendReasoningItem(chunks []NeutralChunk, item map[string]any, itemID string, outIdx int, terminal bool) []NeutralChunk {
-	if stringValue(item, "type") != "reasoning" {
+func (d *ResponsesStreamDecoder) appendReasoningItem(chunks []NeutralChunk, item jsonwire.Object, itemID string, outIdx int, terminal bool) []NeutralChunk {
+	if item.Text("type") != "reasoning" {
 		return chunks
 	}
-	if id := stringValue(item, "id"); id != "" {
+	if id := item.Text("id"); id != "" {
 		itemID = id
 	}
 	if !terminal {
@@ -107,12 +110,12 @@ func (d *ResponsesStreamDecoder) appendReasoningItem(chunks []NeutralChunk, item
 	} else {
 		outIdx = d.terminalStateIndex(itemID, outIdx)
 	}
-	if stringValue(item, "encrypted_content") != "" {
+	if item.Text("encrypted_content") != "" {
 		stateKeys := responsesStateKeys(itemID, outIdx)
 		if !terminal {
 			d.stageReasoningState(item, stateKeys)
 		} else if d.claimReplayState(stateKeys) {
-			chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoningState, RawItem: cloneJSONObject(item)})
+			chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoningState, RawItem: item.Snapshot()})
 		}
 	}
 	for _, part := range responsesReasoningParts(item) {
@@ -149,16 +152,21 @@ func responsesStateKeys(itemID string, outIdx int) []string {
 	return keys
 }
 
-func (d *ResponsesStreamDecoder) stageReasoningState(item map[string]any, keys []string) {
+func (d *ResponsesStreamDecoder) stageReasoningState(item jsonwire.Object, keys []string) {
 	if d.stateSeen.containsAny(keys) {
 		return
 	}
 	d.stateSeen.mark(keys)
-	encrypted := stringValue(item, "encrypted_content")
+	encrypted := item.Text("encrypted_content")
 	if len(encrypted) > maxResponsesEncryptedBytes || len(d.pendingStates) >= maxResponsesPendingPrefix {
 		return
 	}
-	cloned, size := cloneJSONObjectWithSize(item)
+	cloned := item.Snapshot()
+	raw, err := json.Marshal(cloned)
+	if err != nil || cloned == nil {
+		return
+	}
+	size := len(raw)
 	if size <= 0 || size > maxResponsesEncryptedBytes || size > maxResponsesObservationBytes-d.stagedStateBytes {
 		return
 	}
@@ -168,29 +176,29 @@ func (d *ResponsesStreamDecoder) stageReasoningState(item map[string]any, keys [
 
 // responsesCommentaryReplayItem 为工具调用前的 assistant commentary 消息构造可安全回放的 Responses message 项。
 // 仅保留显式 phase="commentary" 且含非空 output_text 的消息，排除 final_answer 与拒答。
-func responsesCommentaryReplayItem(item map[string]any) map[string]any {
-	if stringValue(item, "type") != "message" || stringValue(item, "phase") != "commentary" {
+func responsesCommentaryReplayItem(item jsonwire.Object) jsonwire.Object {
+	if item.Text("type") != "message" || item.Text("phase") != "commentary" {
 		return nil
 	}
-	rawContent := arrayValue(item, "content")
+	rawContent := item.Array("content")
 	if len(rawContent) == 0 {
 		return nil
 	}
-	parts := make([]any, 0, len(rawContent))
+	parts := make([]map[string]string, 0, len(rawContent))
 	totalTextBytes := 0
 	for _, contentVal := range rawContent {
-		part, ok := contentVal.(map[string]any)
+		part, ok := jsonwire.AsObject(contentVal)
 		if !ok {
 			continue
 		}
-		kind := stringValue(part, "type")
+		kind := part.Text("type")
 		if kind == "refusal" {
 			return nil
 		}
 		if kind != "" && kind != "output_text" {
 			continue
 		}
-		text := stringValue(part, "text")
+		text := part.Text("text")
 		if text == "" {
 			continue
 		}
@@ -198,46 +206,46 @@ func responsesCommentaryReplayItem(item map[string]any) map[string]any {
 		if totalTextBytes > maxResponsesEncryptedBytes {
 			return nil
 		}
-		parts = append(parts, map[string]any{"type": "output_text", "text": text})
+		parts = append(parts, map[string]string{"type": "output_text", "text": text})
 	}
 	if len(parts) == 0 {
 		return nil
 	}
-	replay := map[string]any{
-		"type":    "message",
-		"role":    "assistant",
-		"phase":   "commentary",
-		"content": parts,
+	content, _ := json.Marshal(parts)
+	replay := jsonwire.Object{
+		"type":    jsonwire.Scalar("message"),
+		"role":    jsonwire.Scalar("assistant"),
+		"phase":   jsonwire.Scalar("commentary"),
+		"content": content,
 	}
-	if id := stringValue(item, "id"); id != "" {
-		replay["id"] = id
-	}
-	if status := stringValue(item, "status"); status != "" {
-		replay["status"] = status
+	for _, key := range []string{"id", "status"} {
+		if v := item.Text(key); v != "" {
+			replay[key] = jsonwire.Scalar(v)
+		}
 	}
 	return replay
 }
 
-func (d *ResponsesStreamDecoder) stageCommentaryItem(item, root map[string]any) {
+func (d *ResponsesStreamDecoder) stageCommentaryItem(item, root jsonwire.Object) {
 	replay := responsesCommentaryReplayItem(item)
 	if replay == nil {
 		return
 	}
 	outIdx := intValueOr(root, -1, "output_index")
-	itemID := stringValue(item, "id")
+	itemID := item.Text("id")
 	if itemID == "" {
-		itemID = stringValue(root, "item_id")
+		itemID = root.Text("item_id")
 	}
 	itemID, outIdx = d.resolveItemIndex(itemID, outIdx)
 	d.stageReasoningState(replay, responsesStateKeys(itemID, outIdx))
 }
 
-func (d *ResponsesStreamDecoder) appendCommentaryItem(chunks []NeutralChunk, item map[string]any, outIdx int) []NeutralChunk {
+func (d *ResponsesStreamDecoder) appendCommentaryItem(chunks []NeutralChunk, item jsonwire.Object, outIdx int) []NeutralChunk {
 	replay := responsesCommentaryReplayItem(item)
 	if replay == nil {
 		return chunks
 	}
-	itemID := stringValue(item, "id")
+	itemID := item.Text("id")
 	outIdx = d.terminalStateIndex(itemID, outIdx)
 	stateKeys := responsesStateKeys(itemID, outIdx)
 	if d.claimReplayState(stateKeys) {

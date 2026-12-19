@@ -1,6 +1,9 @@
 package codec
 
-import "fmt"
+import (
+	"fmt"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
+)
 
 // 同时约束 Responses 正文、推理与工具状态的索引大小，防止长流无界增长。
 const (
@@ -44,23 +47,23 @@ func (d *ResponsesStreamDecoder) Decode(data []byte) ([]NeutralChunk, error) {
 	if d.exceededPartLimit() {
 		return nil, fmt.Errorf("Responses 流中的文本或思考分段过多")
 	}
-	if _, ok := root["choices"].([]any); ok {
+	if raw := root["choices"]; len(raw) > 0 && raw[0] == '[' {
 		return nil, fmt.Errorf("Responses 协议形状不匹配: 收到 Chat Completions choices")
 	}
-	if err := d.checkResponseID(stringValue(root, "response_id")); err != nil {
+	if err := d.checkResponseID(root.Text("response_id")); err != nil {
 		return nil, err
 	}
-	eventType := stringValue(root, "type")
-	if root["error"] != nil {
+	eventType := root.Text("type")
+	if root.Present("error") {
 		eventType = "error"
 	}
 	chunks := make([]NeutralChunk, 0, 3)
 
 	switch eventType {
 	case "response.created", "response.in_progress":
-		if response, ok := mapValue(root, "response"); ok {
-			modelID := stringValue(response, "model")
-			respID := stringValue(response, "id")
+		if response, ok := root.LookupObject("response"); ok {
+			modelID := response.Text("model")
+			respID := response.Text("id")
 			if err := d.checkResponseID(respID); err != nil {
 				return nil, err
 			}
@@ -73,11 +76,11 @@ func (d *ResponsesStreamDecoder) Decode(data []byte) ([]NeutralChunk, error) {
 		}
 
 	case "response.output_item.added", "response.output_item.done":
-		item, _ := mapValue(root, "item")
-		if stringValue(item, "type") == "function_call" {
+		item := root.Object("item")
+		if item.Text("type") == "function_call" {
 			return d.decodeToolEvent(root, item, eventType)
 		}
-		if stringValue(item, "type") == "message" {
+		if item.Text("type") == "message" {
 			textChunks := d.ObserveText(root)
 			if eventType == "response.output_item.done" {
 				d.stageCommentaryItem(item, root)
@@ -88,9 +91,9 @@ func (d *ResponsesStreamDecoder) Decode(data []byte) ([]NeutralChunk, error) {
 		if !ok {
 			outIdx = -1
 		}
-		itemID := stringValue(item, "id")
+		itemID := item.Text("id")
 		if itemID == "" {
-			itemID = stringValue(root, "item_id")
+			itemID = root.Text("item_id")
 		}
 		itemID, outIdx = d.resolveItemIndex(itemID, outIdx)
 		if eventType == "response.output_item.done" {
@@ -122,16 +125,16 @@ func (d *ResponsesStreamDecoder) exceededPartLimit() bool {
 	return d.full() || len(d.reasoningSeen) > maxResponseParts || len(d.reasoningParts) > maxResponseItems || len(d.stateSeen) > maxResponseParts
 }
 
-func (d *ResponsesStreamDecoder) decodeTerminal(root map[string]any, eventType string) ([]NeutralChunk, error) {
-	response, ok := mapValue(root, "response")
-	if !ok && root["response"] != nil {
+func (d *ResponsesStreamDecoder) decodeTerminal(root jsonwire.Object, eventType string) ([]NeutralChunk, error) {
+	response, ok := root.LookupObject("response")
+	if !ok && root.Present("response") {
 		return nil, fmt.Errorf("Responses 终帧的 response 不是对象")
 	}
 	finish := ResponsesIncompleteFinishReason(root)
 	if finish == "" && (eventType == "response.incomplete" || responsesTerminalError(response)) {
 		return []NeutralChunk{responsesErrorChunk(root, eventType)}, nil
 	}
-	respID, modelID := stringValue(response, "id"), stringValue(response, "model")
+	respID, modelID := response.Text("id"), response.Text("model")
 	previousID := d.responseID
 	if err := d.checkResponseID(respID); err != nil {
 		return nil, err
@@ -148,7 +151,7 @@ func (d *ResponsesStreamDecoder) decodeTerminal(root map[string]any, eventType s
 		return nil, fmt.Errorf("Responses 流中的文本或思考分段过多")
 	}
 	if finish == "" {
-		chunks, err = d.finishRemainingTools(chunks, response["output"] != nil)
+		chunks, err = d.finishRemainingTools(chunks, response.Present("output"))
 		if err != nil {
 			return nil, err
 		}
@@ -156,7 +159,7 @@ func (d *ResponsesStreamDecoder) decodeTerminal(root map[string]any, eventType s
 		if d.hasEmittedTool() {
 			finish = "tool_calls"
 		}
-	} else if !d.SawRefusal() && response["output"] == nil {
+	} else if !d.SawRefusal() && !response.Present("output") {
 		// 受限结束省略 output 快照时，保留流中已完整完成的工具调用，丢弃未完成项。
 		for _, tool := range d.tools {
 			if tool.emitted || !tool.completed {
@@ -168,7 +171,7 @@ func (d *ResponsesStreamDecoder) decodeTerminal(root map[string]any, eventType s
 			}
 		}
 	}
-	if usage, ok := mapValue(response, "usage"); ok {
+	if usage, ok := response.LookupObject("usage"); ok {
 		d.usage = d.usage.Merge(responsesUsage(usage))
 	}
 	return append(chunks, NeutralChunk{Kind: NeutralChunkCompleted, FinishReason: &finish, Usage: d.usage}), nil
@@ -191,7 +194,7 @@ func DecodeResponsesResponse(data []byte) ([]NeutralChunk, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, ok := root["choices"].([]any); ok {
+	if raw := root["choices"]; len(raw) > 0 && raw[0] == '[' {
 		return nil, fmt.Errorf("Responses 协议形状不匹配: 收到 Chat Completions choices")
 	}
 	finish := ResponsesIncompleteFinishReason(root)
@@ -202,21 +205,21 @@ func DecodeResponsesResponse(data []byte) ([]NeutralChunk, error) {
 		finish = "stop"
 	}
 	chunks := make([]NeutralChunk, 0, 4)
-	if modelID, respID := stringValue(root, "model"), stringValue(root, "id"); modelID != "" || respID != "" {
+	if modelID, respID := root.Text("model"), root.Text("id"); modelID != "" || respID != "" {
 		chunks = append(chunks, NeutralChunk{Kind: NeutralChunkMetadata, ModelID: modelID, ResponseID: respID})
 	}
 
 	toolCount := 0
 	pendingReasoning := false
-	for _, itemValue := range arrayValue(root, "output") {
-		item, ok := itemValue.(map[string]any)
+	for _, itemValue := range root.Array("output") {
+		item, ok := jsonwire.AsObject(itemValue)
 		if !ok {
 			continue
 		}
-		switch stringValue(item, "type") {
+		switch item.Text("type") {
 		case "message":
-			for _, contentValue := range arrayValue(item, "content") {
-				content, ok := contentValue.(map[string]any)
+			for _, contentValue := range item.Array("content") {
+				content, ok := jsonwire.AsObject(contentValue)
 				if !ok {
 					continue
 				}
@@ -228,9 +231,9 @@ func DecodeResponsesResponse(data []byte) ([]NeutralChunk, error) {
 				chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoningState, RawItem: replay})
 			}
 		case "reasoning":
-			if stringValue(item, "encrypted_content") != "" {
+			if item.Text("encrypted_content") != "" {
 				pendingReasoning = true
-				chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoningState, RawItem: cloneJSONObject(item)})
+				chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoningState, RawItem: item.Snapshot()})
 			}
 			for _, part := range responsesReasoningParts(item) {
 				chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoning, Text: part.text})
@@ -254,14 +257,14 @@ func DecodeResponsesResponse(data []byte) ([]NeutralChunk, error) {
 	}
 
 	usage := (*NeutralUsage)(nil)
-	if usageMap, ok := mapValue(root, "usage"); ok {
+	if usageMap, ok := root.LookupObject("usage"); ok {
 		usage = responsesUsage(usageMap)
 	}
 	chunks = append(chunks, NeutralChunk{Kind: NeutralChunkCompleted, FinishReason: &finish, Usage: usage})
 	return chunks, nil
 }
 
-func responsesUsage(usage map[string]any) *NeutralUsage {
+func responsesUsage(usage jsonwire.Object) *NeutralUsage {
 	result := &NeutralUsage{}
 	if v, ok := int64Value(usage, "input_tokens"); ok {
 		result.InputTokens = &v
@@ -272,12 +275,12 @@ func responsesUsage(usage map[string]any) *NeutralUsage {
 	if v, ok := int64Value(usage, "total_tokens"); ok {
 		result.TotalTokens = &v
 	}
-	if details, ok := mapValue(usage, "input_tokens_details"); ok {
+	if details, ok := usage.LookupObject("input_tokens_details"); ok {
 		if v, ok := int64Value(details, "cached_tokens"); ok {
 			result.CacheReadTokens = &v
 		}
 	}
-	if details, ok := mapValue(usage, "output_tokens_details"); ok {
+	if details, ok := usage.LookupObject("output_tokens_details"); ok {
 		if v, ok := int64Value(details, "reasoning_tokens"); ok {
 			result.ReasoningTokens = &v
 		}
@@ -285,28 +288,28 @@ func responsesUsage(usage map[string]any) *NeutralUsage {
 	return result
 }
 
-func (d *ResponsesStreamDecoder) appendTerminalOutput(chunks []NeutralChunk, response map[string]any, normal bool) ([]NeutralChunk, error) {
-	output, ok := response["output"].([]any)
-	if !ok && response["output"] != nil {
+func (d *ResponsesStreamDecoder) appendTerminalOutput(chunks []NeutralChunk, response jsonwire.Object, normal bool) ([]NeutralChunk, error) {
+	output := response.Array("output")
+	if output == nil && response.Present("output") {
 		return nil, fmt.Errorf("Responses 终帧的 output 不是数组")
 	}
 	for outIdx, itemVal := range output {
-		item, ok := itemVal.(map[string]any)
+		item, ok := jsonwire.AsObject(itemVal)
 		if !ok {
 			continue
 		}
-		switch stringValue(item, "type") {
+		switch item.Text("type") {
 		case "reasoning":
 			chunks = d.appendReasoningItem(chunks, item, "", outIdx, true)
 		case "function_call":
-			if !normal && stringValue(item, "status") != "completed" {
+			if !normal && item.Text("status") != "completed" {
 				// 丢弃当前调用的前缀，避免误绑到下一次已完成的调用。
 				if len(d.emittedStates) > 0 {
 					chunks = append(chunks, NeutralChunk{Kind: neutralChunkReplayTool})
 				}
 				continue
 			}
-			tool, err := d.findTool(stringValue(item, "id"), stringValue(item, "call_id"), stringValue(item, "name"), outIdx, true)
+			tool, err := d.findTool(item.Text("id"), item.Text("call_id"), item.Text("name"), outIdx, true)
 			if err != nil {
 				return nil, err
 			}
@@ -322,21 +325,21 @@ func (d *ResponsesStreamDecoder) appendTerminalOutput(chunks []NeutralChunk, res
 	return chunks, nil
 }
 
-func responsesMessagePartText(part map[string]any) string {
-	if stringValue(part, "type") == "refusal" {
-		return stringValue(part, "refusal")
+func responsesMessagePartText(part jsonwire.Object) string {
+	if part.Text("type") == "refusal" {
+		return part.Text("refusal")
 	}
-	return stringValue(part, "text")
+	return part.Text("text")
 }
 
 // ResponsesIncompleteFinishReason 识别有明确协议语义的受限结束，其他原因仍按失败处理。
-func ResponsesIncompleteFinishReason(root map[string]any) string {
+func ResponsesIncompleteFinishReason(root jsonwire.Object) string {
 	response := root
-	eventType := stringValue(root, "type")
+	eventType := root.Text("type")
 	switch eventType {
 	case "response.incomplete", "response.completed", "response.done":
 		var ok bool
-		response, ok = mapValue(root, "response")
+		response, ok = root.LookupObject("response")
 		if !ok {
 			return ""
 		}
@@ -344,15 +347,15 @@ func ResponsesIncompleteFinishReason(root map[string]any) string {
 	default:
 		return ""
 	}
-	if root["error"] != nil || response["error"] != nil {
+	if root.Present("error") || response.Present("error") {
 		return ""
 	}
-	status := response["status"]
-	if status != "incomplete" && (eventType != "response.incomplete" || (status != nil && status != "")) {
+	status, isString := response.String("status")
+	if status != "incomplete" && (eventType != "response.incomplete" || (response.Present("status") && (!isString || status != ""))) {
 		return ""
 	}
-	details, _ := mapValue(response, "incomplete_details")
-	switch stringValue(details, "reason") {
+	details := response.Object("incomplete_details")
+	switch details.Text("reason") {
 	case "max_output_tokens":
 		return "MAX_TOKENS"
 	case "content_filter":
@@ -361,37 +364,40 @@ func ResponsesIncompleteFinishReason(root map[string]any) string {
 	return ""
 }
 
-func responsesTerminalError(response map[string]any) bool {
-	status := response["status"]
-	return response["error"] != nil || response["incomplete_details"] != nil ||
-		(status != nil && status != "" && status != "completed")
+func uncompletedStatus(item jsonwire.Object) bool {
+	status, ok := item.String("status")
+	return item.Present("status") && (!ok || status != "" && status != "completed")
 }
 
-func responsesErrorChunk(root map[string]any, eventType string) NeutralChunk {
+func responsesTerminalError(response jsonwire.Object) bool {
+	return response.Present("error") || response.Present("incomplete_details") || uncompletedStatus(response)
+}
+
+func responsesErrorChunk(root jsonwire.Object, eventType string) NeutralChunk {
 	message := "Responses 上游错误"
 	status := 502
 	if eventType == "response.incomplete" {
 		message = "Responses 上游响应不完整"
 	}
-	response, ok := mapValue(root, "response")
+	response, ok := root.LookupObject("response")
 	if !ok {
 		response = root
 	}
 	if eventType != "response.incomplete" {
-		if state := stringValue(response, "status"); state != "" && state != "completed" {
+		if state := response.Text("status"); state != "" && state != "completed" {
 			message = "Responses 上游响应状态: " + state
 		}
 	}
-	if details, ok := mapValue(response, "incomplete_details"); ok && stringValue(details, "reason") != "" {
-		message += ": " + stringValue(details, "reason")
+	if details, ok := response.LookupObject("incomplete_details"); ok && details.Text("reason") != "" {
+		message += ": " + details.Text("reason")
 	}
-	if errObj, ok := mapValue(response, "error"); ok {
-		if msg := stringValue(errObj, "message"); msg != "" {
+	if errObj, ok := response.LookupObject("error"); ok {
+		if msg := errObj.Text("message"); msg != "" {
 			message = msg
 		}
 	}
-	if errObj, ok := mapValue(root, "error"); ok {
-		if msg := stringValue(errObj, "message"); msg != "" {
+	if errObj, ok := root.LookupObject("error"); ok {
+		if msg := errObj.Text("message"); msg != "" {
 			message = msg
 		}
 		status = intValueOr(errObj, 502, "code", "status")

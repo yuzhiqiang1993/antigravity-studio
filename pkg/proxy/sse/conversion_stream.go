@@ -157,7 +157,7 @@ func ConvertStreamWithHooks(
 		sseKeepAliveInterval,
 		func(emit func(sseEventReadResult, bool) bool) {
 			for {
-				payload, event, done, completeBoundary, err := ReadSSEEventBounded(reader)
+				payload, event, done, completeBoundary, err := readSSEEventBytes(reader)
 				hasNext := err == nil && completeBoundary && !done
 				if !emit(sseEventReadResult{payload: payload, event: event, done: done, completeBoundary: completeBoundary, err: err}, hasNext) || !hasNext {
 					return
@@ -222,7 +222,7 @@ func (c *conversionStream) consume(readRes sseEventReadResult) (bool, error) {
 		_, failErr := c.failStream(model.ErrorSourceUpstreamTransport, err)
 		return true, failErr
 	}
-	if !readRes.completeBoundary && !done && payload != "" && c.hooks.OnTruncatedTail != nil {
+	if !readRes.completeBoundary && !done && len(payload) > 0 && c.hooks.OnTruncatedTail != nil {
 		c.hooks.OnTruncatedTail()
 	}
 	c.dataEvents++
@@ -234,11 +234,11 @@ func (c *conversionStream) consume(readRes sseEventReadResult) (bool, error) {
 		}
 		return true, nil
 	}
-	if payload == "" {
+	if len(payload) == 0 {
 		return false, nil
 	}
 
-	payloadBytes := NormalizeUpstreamEvent(c.providerProtocol, event, []byte(payload))
+	payloadBytes := NormalizeUpstreamEvent(c.providerProtocol, event, payload)
 	if c.hooks.OnPayloadBytes != nil {
 		c.hooks.OnPayloadBytes(payloadBytes)
 	}

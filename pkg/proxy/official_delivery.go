@@ -123,6 +123,7 @@ func (p *officialPipeline) deliverAndRecord(upstreamResp *http.Response) {
 	if isStreaming {
 		baseOnChunk := s.newStreamChunkCallback(p.reqID, p.modelID, p.start, p.isAiChat, &recordedTTFT)
 		p.metrics, p.responseErr = sse.StreamSSEThroughWithHooks(p.w, responseBody, p.start, sse.StreamSSEHooks{
+			Buffers: &p.server.streamBuffers,
 			OnChunk: func(tokens int, isFirst bool) {
 				if isFirst && upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300 {
 					p.finalAttempt.ConfirmStreamProgress()

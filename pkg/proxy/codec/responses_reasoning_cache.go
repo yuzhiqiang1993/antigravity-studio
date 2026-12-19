@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 )
 
 const (
@@ -24,12 +26,12 @@ type ResponsesReasoningBundle struct {
 	CallID        string
 	ToolName      string
 	CanonicalArgs string
-	PrefixItems   []map[string]any
+	PrefixItems   []jsonwire.Object
 }
 
 // ResponsesReasoningObserver 在解码 Responses 响应期间聚合前导推理状态与首个工具调用的绑定关系。
 type ResponsesReasoningObserver struct {
-	pendingPrefix []map[string]any
+	pendingPrefix []jsonwire.Object
 	firstTool     *ResponsesReasoningBundle
 	toolOrder     int
 	observedBytes int
@@ -53,7 +55,7 @@ func (o *ResponsesReasoningObserver) Observe(chunk NeutralChunk) {
 		if len(chunk.RawItem) == 0 {
 			return
 		}
-		encrypted, _ := chunk.RawItem["encrypted_content"].(string)
+		encrypted := chunk.RawItem.Text("encrypted_content")
 		if len(encrypted) > maxResponsesEncryptedBytes || len(o.pendingPrefix) >= maxResponsesPendingPrefix || len(o.bundles) >= maxResponsesBundlesPerSession {
 			*o = ResponsesReasoningObserver{disabled: true}
 			return
@@ -128,8 +130,8 @@ func (o *ResponsesReasoningObserver) completeTerminalPrefix(chunk NeutralChunk) 
 		}
 		o.pendingPrefix = append(previous.PrefixItems, o.pendingPrefix...)
 	}
-	slices.SortStableFunc(o.pendingPrefix, func(a, b map[string]any) int {
-		return slices.Index(chunk.replayOrder, stringValue(a, "encrypted_content")) - slices.Index(chunk.replayOrder, stringValue(b, "encrypted_content"))
+	slices.SortStableFunc(o.pendingPrefix, func(a, b jsonwire.Object) int {
+		return slices.Index(chunk.replayOrder, a.Text("encrypted_content")) - slices.Index(chunk.replayOrder, b.Text("encrypted_content"))
 	})
 	if previous == nil {
 		return false
@@ -178,7 +180,7 @@ func (o *ResponsesReasoningObserver) BundlesForTools(offered map[string]struct{}
 		if _, ok := offered[b.ToolName]; offered != nil && !ok {
 			continue
 		}
-		b.PrefixItems = cloneJSONObjectSlice(b.PrefixItems)
+		b.PrefixItems = cloneReplayItems(b.PrefixItems)
 		out = append(out, b)
 	}
 	return out
@@ -274,7 +276,7 @@ func (c *ResponsesReasoningCache) Store(sessionID string, scope [32]byte, bundle
 		}
 		stored := bundle
 		var itemsBytes int
-		stored.PrefixItems, itemsBytes = cloneJSONObjectSliceWithSize(bundle.PrefixItems)
+		stored.PrefixItems, itemsBytes = cloneReplayItemsWithSize(bundle.PrefixItems)
 		approxSz := len(stored.CallID) + len(stored.ToolName) + len(stored.CanonicalArgs) + itemsBytes + 128
 		if approxSz > maxResponsesCacheTotalBytes {
 			continue
@@ -373,7 +375,7 @@ func (c *ResponsesReasoningCache) Attach(req *NeutralRequest, sessionID string, 
 			if bundle != nil && bundle.ToolName == block.ToolName && bundle.CanonicalArgs == args {
 				block.responsesReplay = &ResponsesReasoningBundle{
 					CallID: block.ToolCallID, ToolName: block.ToolName, CanonicalArgs: args,
-					PrefixItems: cloneJSONObjectSlice(bundle.PrefixItems),
+					PrefixItems: cloneReplayItems(bundle.PrefixItems),
 				}
 			}
 		}
@@ -466,54 +468,46 @@ func CanonicalJSONString(raw string) string {
 	if trimmed == "" {
 		return "{}"
 	}
-	var parsed any
-	decoder := json.NewDecoder(strings.NewReader(trimmed))
-	decoder.UseNumber()
-	if !json.Valid([]byte(trimmed)) || decoder.Decode(&parsed) != nil {
-		return raw
-	}
-	encoded, err := json.Marshal(parsed)
+	result, err := jsonwire.Canonical([]byte(trimmed))
 	if err != nil {
 		return raw
 	}
-	return string(encoded)
-}
-
-func cloneJSONObjectWithSize(src map[string]any) (map[string]any, int) {
-	if src == nil {
-		return nil, 0
-	}
-	raw, err := json.Marshal(src)
-	if err != nil {
-		return maps.Clone(src), 0
-	}
-	var cloned map[string]any
-	if json.Unmarshal(raw, &cloned) != nil {
-		return maps.Clone(src), len(raw)
-	}
-	return cloned, len(raw)
+	return result
 }
 
 func cloneJSONObject(src map[string]any) map[string]any {
-	cloned, _ := cloneJSONObjectWithSize(src)
-	return cloned
+	if src == nil {
+		return nil
+	}
+	raw, err := json.Marshal(src)
+	var item map[string]any
+	if err != nil || json.Unmarshal(raw, &item) != nil {
+		return maps.Clone(src)
+	}
+	return item
 }
 
-func cloneJSONObjectSliceWithSize(src []map[string]any) ([]map[string]any, int) {
+func cloneReplayItemsWithSize(src []jsonwire.Object) ([]jsonwire.Object, int) {
 	if len(src) == 0 {
 		return nil, 0
 	}
-	out := make([]map[string]any, len(src))
+	out := make([]jsonwire.Object, len(src))
 	total := 0
 	for i, item := range src {
-		var sz int
-		out[i], sz = cloneJSONObjectWithSize(item)
-		total += sz
+		if item == nil {
+			continue
+		}
+		raw, err := json.Marshal(item)
+		if err != nil {
+			continue
+		}
+		out[i] = jsonwire.ViewObject(raw)
+		total += len(raw)
 	}
 	return out, total
 }
 
-func cloneJSONObjectSlice(src []map[string]any) []map[string]any {
-	out, _ := cloneJSONObjectSliceWithSize(src)
+func cloneReplayItems(src []jsonwire.Object) []jsonwire.Object {
+	out, _ := cloneReplayItemsWithSize(src)
 	return out
 }

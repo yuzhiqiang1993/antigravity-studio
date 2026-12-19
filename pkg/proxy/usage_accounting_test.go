@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
@@ -82,7 +83,7 @@ func (usageErrorReader) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEO
 
 // Compare with the unobserved converter, not the exclusive accounting view.
 // This checks that logging leaves wire behavior alone without blessing legacy mappings.
-func wireUsageSnapshots(t *testing.T, body string, stream bool) []map[string]any {
+func wireUsageSnapshots(t *testing.T, body string, stream bool) []jsonwire.Object {
 	t.Helper()
 	payloads := []string{body}
 	if stream {
@@ -101,18 +102,18 @@ func wireUsageSnapshots(t *testing.T, body string, stream bool) []map[string]any
 			}
 		}
 	}
-	var snapshots []map[string]any
+	var snapshots []jsonwire.Object
 	for _, payload := range payloads {
-		var root map[string]any
+		var root jsonwire.Object
 		if err := json.Unmarshal([]byte(payload), &root); err != nil {
 			t.Fatal(err)
 		}
 		for _, key := range []string{"response", "message"} {
-			if nested, ok := codec.MapValue(root, key); ok {
+			if nested, ok := root.LookupObject(key); ok {
 				root = nested
 			}
 		}
-		if usage, ok := codec.MapValue(root, "usage", "usageMetadata"); ok {
+		if usage, ok := root.LookupObject("usage", "usageMetadata"); ok {
 			snapshots = append(snapshots, usage)
 		}
 	}

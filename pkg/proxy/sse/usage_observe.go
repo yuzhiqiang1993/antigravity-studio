@@ -2,9 +2,11 @@ package sse
 
 import (
 	"bytes"
+	"encoding/json"
 	"math"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 )
@@ -30,21 +32,22 @@ type turnUsage struct {
 	cacheWriteTokens         int
 }
 
-func (o *DefaultStreamObserver) observeUsage(root, effective map[string]any) {
+func (o *DefaultStreamObserver) observeUsage(frame responseFields, effective jsonwire.Object) {
+	root := frame.root
 	if o.responseID == "" {
-		o.responseID = rawResponseID(root)
+		o.responseID = frame.responseID()
 	}
-	eventType := codec.StringValue(root, "type")
+	eventType := root.Text("type")
 	responsesTerminal := o.observeUsageStatus(root, effective, eventType)
-	if message, ok := codec.MapValue(root, "message"); ok && eventType == "message_start" {
-		effective = message
+	if frame.message != nil && eventType == "message_start" {
+		effective = frame.message
 	}
-	if codec.StringValue(effective, "type") == "message" {
+	if effective.Text("type") == "message" {
 		o.usageProtocol = "anthropic"
 	}
 	// Chat Completions permits a finish_reason followed by EOF; keep that contract.
-	if hasFinishReason(codec.ArrayValue(effective, "choices"), "finish_reason") ||
-		hasFinishReason(codec.ArrayValue(effective, "candidates"), "finishReason") {
+	if hasFinishReason(effective.Array("choices"), "finish_reason") ||
+		hasFinishReason(effective.Array("candidates"), "finishReason") {
 		o.streamCompleted = true
 	}
 
@@ -52,9 +55,9 @@ func (o *DefaultStreamObserver) observeUsage(root, effective map[string]any) {
 	if next == nil {
 		return
 	}
-	for _, container := range []map[string]any{root, effective} {
+	for _, container := range []jsonwire.Object{root, effective} {
 		for _, key := range []string{"usage", "usageMetadata"} {
-			if usage, ok := codec.MapValue(container, key); ok && !validUsageNumbers(usage) {
+			if usage, ok := container.LookupObject(key); ok && !validUsageNumbers(usage) {
 				o.usageInvalid = true
 				return
 			}
@@ -68,9 +71,10 @@ func (o *DefaultStreamObserver) observeUsage(root, effective map[string]any) {
 	o.mergeUsageSnapshot(next)
 }
 
-func hasFinishReason(items []any, key string) bool {
+func hasFinishReason(items []json.RawMessage, key string) bool {
+	value := make(jsonwire.Object)
 	for _, item := range items {
-		if value, ok := item.(map[string]any); ok && codec.StringValue(value, key) != "" {
+		if value.ReadView(item) && value.Text(key) != "" {
 			return true
 		}
 	}
@@ -78,14 +82,14 @@ func hasFinishReason(items []any, key string) bool {
 }
 
 // observeUsageStatus 先读取外层事件和响应状态，再由调用方解包 Anthropic 的 message。
-func (o *DefaultStreamObserver) observeUsageStatus(root, effective map[string]any, eventType string) bool {
+func (o *DefaultStreamObserver) observeUsageStatus(root, effective jsonwire.Object, eventType string) bool {
 	switch eventType {
 	case "message_start", "message_delta", "message_stop":
 		o.usageProtocol = "anthropic"
 	case "response.created", "response.in_progress", "response.completed", "response.done", "response.incomplete", "response.failed":
 		o.usageProtocol = "responses"
 	}
-	statusVal := codec.StringValue(effective, "status")
+	statusVal := effective.Text("status")
 	_, hasStatus := effective["status"]
 	statusNonCompleted := hasStatus && statusVal != "completed"
 	knownIncomplete := codec.ResponsesIncompleteFinishReason(root) != ""
@@ -93,7 +97,7 @@ func (o *DefaultStreamObserver) observeUsageStatus(root, effective map[string]an
 		(eventType == "response.incomplete" && knownIncomplete)
 	// Responses 只采信最终事件或非流式回包，忽略 created 中的预设档位。
 	if responsesTerminal || (eventType == "" && (!statusNonCompleted || knownIncomplete)) {
-		switch tier := codec.StringValue(effective, "service_tier"); tier {
+		switch tier := effective.Text("service_tier"); tier {
 		case model.OpenAIFastTier, model.OpenAILegacyFastTier, "default":
 			o.serviceTier = tier
 		}
@@ -108,16 +112,16 @@ func (o *DefaultStreamObserver) observeUsageStatus(root, effective map[string]an
 	return responsesTerminal
 }
 
-func (o *DefaultStreamObserver) extractUsageSnapshot(root, effective map[string]any) *codec.NeutralUsage {
-	if _, ok := codec.MapValue(effective, "usageMetadata"); ok {
+func (o *DefaultStreamObserver) extractUsageSnapshot(root, effective jsonwire.Object) *codec.NeutralUsage {
+	if _, ok := effective.LookupObject("usageMetadata"); ok {
 		o.usageProtocol = "gemini"
 		return codec.GeminiUsageFromRoot(effective)
 	}
-	if _, ok := codec.MapValue(root, "usageMetadata"); ok {
+	if _, ok := root.LookupObject("usageMetadata"); ok {
 		o.usageProtocol = "gemini"
 		return codec.GeminiUsageFromRoot(root)
 	}
-	if usage, ok := codec.MapValue(effective, "usage"); ok {
+	if usage, ok := effective.LookupObject("usage"); ok {
 		if _, present := usage["cache_read_input_tokens"]; present {
 			o.usageProtocol = "anthropic"
 		}
@@ -201,7 +205,7 @@ func (o *DefaultStreamObserver) mergeUsageSnapshot(next *codec.NeutralUsage) {
 	}
 }
 
-func validUsageNumbers(usage map[string]any) bool {
+func validUsageNumbers(usage jsonwire.Object) bool {
 	for key, value := range usage {
 		switch key {
 		case "prompt_tokens", "input_tokens", "completion_tokens", "output_tokens", "total_tokens",
@@ -209,13 +213,13 @@ func validUsageNumbers(usage map[string]any) bool {
 			"prompt_cache_hit_tokens", "prompt_cache_miss_tokens",
 			"promptTokenCount", "candidatesTokenCount", "cachedContentTokenCount", "thoughtsTokenCount", "totalTokenCount",
 			"prompt_token_count", "candidates_token_count", "cached_content_token_count", "thoughts_token_count", "total_token_count":
-			n, ok := value.(float64)
+			n, ok := usage.Float(key)
 			if !ok || n < 0 || n >= 1<<53 || math.Trunc(n) != n {
 				return false
 			}
 		case "prompt_tokens_details", "input_tokens_details", "completion_tokens_details", "output_tokens_details":
-			if value != nil {
-				details, ok := value.(map[string]any)
+			if usage.Present(key) {
+				details, ok := jsonwire.AsObject(value)
 				if !ok || !validUsageNumbers(details) {
 					return false
 				}

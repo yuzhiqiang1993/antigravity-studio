@@ -1,8 +1,9 @@
 package codec
 
 import (
-	"encoding/json"
 	"fmt"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 )
 
 // Anthropic Messages 上游响应解码。
@@ -31,19 +32,19 @@ func (d *AnthropicStreamDecoder) Decode(data []byte) ([]NeutralChunk, error) {
 	if err != nil {
 		return nil, err
 	}
-	eventType := stringValue(root, "type")
+	eventType := root.Text("type")
 	chunks := make([]NeutralChunk, 0, 3)
 
 	switch eventType {
 	case "message_start":
-		if message, ok := mapValue(root, "message"); ok {
-			modelID := stringValue(message, "model")
-			respID := stringValue(message, "id")
+		if message, ok := root.LookupObject("message"); ok {
+			modelID := message.Text("model")
+			respID := message.Text("id")
 			if modelID != "" || respID != "" {
 				d.model = modelID
 				chunks = append(chunks, NeutralChunk{Kind: NeutralChunkMetadata, ModelID: modelID, ResponseID: respID})
 			}
-			if usage, ok := mapValue(message, "usage"); ok {
+			if usage, ok := message.LookupObject("usage"); ok {
 				d.usage = d.usage.Merge(anthropicUsage(usage))
 			}
 		}
@@ -68,8 +69,8 @@ func (d *AnthropicStreamDecoder) Decode(data []byte) ([]NeutralChunk, error) {
 		}
 
 	case "message_delta":
-		if delta, ok := mapValue(root, "delta"); ok {
-			if reason := stringValue(delta, "stop_reason"); reason != "" {
+		if delta, ok := root.LookupObject("delta"); ok {
+			if reason := delta.Text("stop_reason"); reason != "" {
 				finish := reason
 				chunks = append(chunks, NeutralChunk{
 					Kind:         NeutralChunkCompleted,
@@ -78,7 +79,7 @@ func (d *AnthropicStreamDecoder) Decode(data []byte) ([]NeutralChunk, error) {
 				})
 			}
 		}
-		if usage, ok := mapValue(root, "usage"); ok {
+		if usage, ok := root.LookupObject("usage"); ok {
 			d.usage = d.usage.Merge(anthropicUsage(usage))
 			chunks = append(chunks, NeutralChunk{Kind: NeutralChunkCompleted, Usage: d.usage})
 		}
@@ -93,19 +94,19 @@ func (d *AnthropicStreamDecoder) Decode(data []byte) ([]NeutralChunk, error) {
 	return chunks, nil
 }
 
-func (d *AnthropicStreamDecoder) decodeContentBlockStart(chunks []NeutralChunk, root map[string]any) []NeutralChunk {
+func (d *AnthropicStreamDecoder) decodeContentBlockStart(chunks []NeutralChunk, root jsonwire.Object) []NeutralChunk {
 	index := intValueOr(root, 0, "index")
-	block, _ := mapValue(root, "content_block")
+	block := root.Object("content_block")
 	if block == nil {
 		return chunks
 	}
-	switch stringValue(block, "type") {
+	switch block.Text("type") {
 	case "text":
-		if text := stringValue(block, "text"); text != "" {
+		if text := block.Text("text"); text != "" {
 			chunks = append(chunks, NeutralChunk{Kind: NeutralChunkText, Text: text})
 		}
 	case "tool_use":
-		ref := anthropicToolRef{id: stringValue(block, "id"), name: stringValue(block, "name")}
+		ref := anthropicToolRef{id: block.Text("id"), name: block.Text("name")}
 		if ref.id == "" {
 			ref.id = fmt.Sprintf("call_0_%d", index)
 		}
@@ -117,7 +118,7 @@ func (d *AnthropicStreamDecoder) decodeContentBlockStart(chunks []NeutralChunk, 
 			ToolName:  ref.name,
 		})
 	case "thinking":
-		if signature := stringValue(block, "signature"); signature != "" {
+		if signature := block.Text("signature"); signature != "" {
 			sig := signature
 			chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoning, Signature: &sig})
 		}
@@ -125,23 +126,23 @@ func (d *AnthropicStreamDecoder) decodeContentBlockStart(chunks []NeutralChunk, 
 	return chunks
 }
 
-func (d *AnthropicStreamDecoder) decodeContentBlockDelta(chunks []NeutralChunk, root map[string]any) []NeutralChunk {
+func (d *AnthropicStreamDecoder) decodeContentBlockDelta(chunks []NeutralChunk, root jsonwire.Object) []NeutralChunk {
 	index := intValueOr(root, 0, "index")
-	delta, _ := mapValue(root, "delta")
+	delta := root.Object("delta")
 	if delta == nil {
 		return chunks
 	}
-	switch stringValue(delta, "type") {
+	switch delta.Text("type") {
 	case "text_delta":
-		if text := stringValue(delta, "text"); text != "" {
+		if text := delta.Text("text"); text != "" {
 			chunks = append(chunks, NeutralChunk{Kind: NeutralChunkText, Text: text})
 		}
 	case "thinking_delta":
-		if text := stringValue(delta, "thinking"); text != "" {
+		if text := delta.Text("thinking"); text != "" {
 			chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoning, Text: text})
 		}
 	case "signature_delta":
-		if signature := stringValue(delta, "signature"); signature != "" {
+		if signature := delta.Text("signature"); signature != "" {
 			sig := signature
 			chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoning, Signature: &sig})
 		}
@@ -149,17 +150,17 @@ func (d *AnthropicStreamDecoder) decodeContentBlockDelta(chunks []NeutralChunk, 
 		chunks = append(chunks, NeutralChunk{
 			Kind:      NeutralChunkToolCall,
 			ToolIndex: index,
-			ArgsText:  stringValue(delta, "partial_json"),
+			ArgsText:  delta.Text("partial_json"),
 		})
 	}
 	return chunks
 }
 
-func decodeAnthropicErrorChunk(root map[string]any) NeutralChunk {
+func decodeAnthropicErrorChunk(root jsonwire.Object) NeutralChunk {
 	message := "Anthropic 上游流式错误"
 	status := 502
-	if errObj, ok := mapValue(root, "error"); ok {
-		if msg := stringValue(errObj, "message"); msg != "" {
+	if errObj, ok := root.LookupObject("error"); ok {
+		if msg := errObj.Text("message"); msg != "" {
 			message = msg
 		}
 		status = intValueOr(errObj, 502, "status", "code")
@@ -173,46 +174,46 @@ func DecodeAnthropicResponse(data []byte) ([]NeutralChunk, error) {
 	if err != nil {
 		return nil, err
 	}
-	if errObj, ok := mapValue(root, "error"); ok {
+	if errObj, ok := root.LookupObject("error"); ok {
 		return []NeutralChunk{neutralErrorChunk(errObj)}, nil
 	}
 
 	chunks := make([]NeutralChunk, 0, 4)
-	if modelID, respID := stringValue(root, "model"), stringValue(root, "id"); modelID != "" || respID != "" {
+	if modelID, respID := root.Text("model"), root.Text("id"); modelID != "" || respID != "" {
 		chunks = append(chunks, NeutralChunk{Kind: NeutralChunkMetadata, ModelID: modelID, ResponseID: respID})
 	}
-	for index, item := range arrayValue(root, "content") {
-		block, ok := item.(map[string]any)
+	for index, item := range root.Array("content") {
+		block, ok := jsonwire.AsObject(item)
 		if !ok {
 			continue
 		}
-		switch stringValue(block, "type") {
+		switch block.Text("type") {
 		case "text":
-			if text := stringValue(block, "text"); text != "" {
+			if text := block.Text("text"); text != "" {
 				chunks = append(chunks, NeutralChunk{Kind: NeutralChunkText, Text: text})
 			}
 		case "thinking":
-			chunk := NeutralChunk{Kind: NeutralChunkReasoning, Text: stringValue(block, "thinking")}
-			if signature := stringValue(block, "signature"); signature != "" {
+			chunk := NeutralChunk{Kind: NeutralChunkReasoning, Text: block.Text("thinking")}
+			if signature := block.Text("signature"); signature != "" {
 				sig := signature
 				chunk.Signature = &sig
 			}
 			chunks = append(chunks, chunk)
 		case "tool_use":
-			args, _ := json.Marshal(block["input"])
+			args := jsonwire.CompactValue(block["input"])
 			chunks = append(chunks, NeutralChunk{
 				Kind:       NeutralChunkToolCall,
 				ToolIndex:  index,
-				ToolID:     stringValue(block, "id"),
-				ToolName:   stringValue(block, "name"),
-				ArgsText:   string(args),
+				ToolID:     block.Text("id"),
+				ToolName:   block.Text("name"),
+				ArgsText:   args,
 				IsComplete: true,
 			})
 		}
 	}
 
 	usage := anthropicUsageFromRoot(root)
-	if reason := stringValue(root, "stop_reason"); reason != "" {
+	if reason := root.Text("stop_reason"); reason != "" {
 		finish := reason
 		chunks = append(chunks, NeutralChunk{Kind: NeutralChunkCompleted, FinishReason: &finish, Usage: usage})
 	} else {
@@ -221,15 +222,15 @@ func DecodeAnthropicResponse(data []byte) ([]NeutralChunk, error) {
 	return chunks, nil
 }
 
-func anthropicUsageFromRoot(root map[string]any) *NeutralUsage {
-	usage, ok := mapValue(root, "usage")
+func anthropicUsageFromRoot(root jsonwire.Object) *NeutralUsage {
+	usage, ok := root.LookupObject("usage")
 	if !ok {
 		return nil
 	}
 	return anthropicUsage(usage)
 }
 
-func anthropicUsage(usage map[string]any) *NeutralUsage {
+func anthropicUsage(usage jsonwire.Object) *NeutralUsage {
 	result := &NeutralUsage{InputExcludesCache: true}
 	if v, ok := int64Value(usage, "input_tokens"); ok {
 		result.InputTokens = &v
@@ -247,6 +248,6 @@ func anthropicUsage(usage map[string]any) *NeutralUsage {
 }
 
 // AnthropicUsage 解析 Anthropic usage 对象中的 Token 计数。
-func AnthropicUsage(usage map[string]any) *NeutralUsage {
+func AnthropicUsage(usage jsonwire.Object) *NeutralUsage {
 	return anthropicUsage(usage)
 }

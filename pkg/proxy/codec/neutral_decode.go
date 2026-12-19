@@ -4,184 +4,110 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 )
 
 // 上游响应解码：OpenAI Chat Completions → 中立分片。
 
 // DecodeOpenAIChatChunk 解析单个 SSE data 负载。
 func DecodeOpenAIChatChunk(data []byte) ([]NeutralChunk, error) {
-	root, err := unmarshalJSONObject(data, "上游分片不是合法 JSON")
-	if err != nil {
-		return nil, err
-	}
-	if root == nil {
-		return nil, fmt.Errorf("上游分片为空对象")
-	}
-
-	if errObj, ok := mapValue(root, "error"); ok {
-		return []NeutralChunk{neutralErrorChunk(errObj, "code", "status", "status_code", "statusCode")}, nil
-	}
-
-	usage := parseOpenAIUsage(root)
-	chunks := make([]NeutralChunk, 0, 4)
-
-	if model, ok := root["model"].(string); ok && model != "" {
-		chunks = append(chunks, NeutralChunk{Kind: NeutralChunkMetadata, ModelID: model, ResponseID: stringValue(root, "id")})
-	} else if respID := stringValue(root, "id"); respID != "" {
-		chunks = append(chunks, NeutralChunk{Kind: NeutralChunkMetadata, ResponseID: respID})
-	}
-
-	choices, _ := root["choices"].([]any)
-	if len(choices) == 0 {
-		if usage != nil {
-			chunks = append(chunks, NeutralChunk{Kind: NeutralChunkCompleted, Usage: usage})
-		}
-		return chunks, nil
-	}
-
-	for pos, choiceItem := range choices {
-		choice, ok := choiceItem.(map[string]any)
-		if !ok {
-			continue
-		}
-		choiceIndex := pos
-		if idx, ok := intValue(choice, "index"); ok {
-			choiceIndex = idx
-		}
-		delta, _ := mapValue(choice, "delta")
-
-		if delta != nil {
-			chunks = appendTextDelta(chunks, delta["content"], choiceIndex)
-			chunks = appendTextDelta(chunks, delta["refusal"], choiceIndex)
-			for _, key := range []string{"reasoning_content", "reasoning"} {
-				if text, ok := delta[key].(string); ok && text != "" {
-					chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoning, Text: text, Index: choiceIndex})
-					break
-				}
-			}
-			for toolPos, toolItem := range arrayValue(delta, "tool_calls", "toolCalls") {
-				tool, ok := toolItem.(map[string]any)
-				if !ok {
-					continue
-				}
-				toolIndex := toolPos
-				if idx, ok := intValue(tool, "index"); ok {
-					toolIndex = idx
-				}
-				chunk := NeutralChunk{
-					Kind:      NeutralChunkToolCall,
-					Index:     choiceIndex,
-					ToolIndex: toolIndex,
-				}
-				applyOpenAIToolFields(&chunk, tool)
-				chunks = append(chunks, chunk)
-			}
-		}
-
-		if next, finished := appendOpenAIFinishReason(chunks, choice, choiceIndex, usage); finished {
-			chunks = next
-		} else if usage != nil {
-			chunks = append(chunks, NeutralChunk{
-				Kind:  NeutralChunkCompleted,
-				Index: choiceIndex,
-				Usage: usage,
-			})
-		}
-	}
-
-	return chunks, nil
-}
-
-func appendOpenAIFinishReason(chunks []NeutralChunk, choice map[string]any, choiceIndex int, usage *NeutralUsage) ([]NeutralChunk, bool) {
-	reason, ok := choice["finish_reason"].(string)
-	if !ok || reason == "" {
-		return chunks, false
-	}
-	finish := reason
-	return append(chunks, NeutralChunk{
-		Kind:         NeutralChunkCompleted,
-		Index:        choiceIndex,
-		FinishReason: &finish,
-		Usage:        usage,
-	}), true
-}
-
-func applyOpenAIToolFields(chunk *NeutralChunk, tool map[string]any) {
-	if fn, _ := mapValue(tool, "function"); fn != nil {
-		chunk.ToolName = stringValue(fn, "name")
-		chunk.ArgsText = stringValue(fn, "arguments")
-	}
-	chunk.ToolID = stringValue(tool, "id")
+	return decodeOpenAIChat(data, true)
 }
 
 // DecodeOpenAIChatResponse 解析非流式响应体。
 func DecodeOpenAIChatResponse(data []byte) ([]NeutralChunk, error) {
-	root, err := unmarshalJSONObject(data, "上游响应不是合法 JSON")
+	return decodeOpenAIChat(data, false)
+}
+
+func decodeOpenAIChat(data []byte, stream bool) ([]NeutralChunk, error) {
+	label, field := "响应", "message"
+	if stream {
+		label, field = "分片", "delta"
+	}
+	root := make(jsonwire.Object)
+	ok, err := readJSONObject(root, data)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("上游%s不是合法 JSON: %w", label, err)
 	}
-	if root == nil {
-		return nil, fmt.Errorf("上游响应为空对象")
+	if !ok {
+		return nil, fmt.Errorf("上游%s为空对象", label)
 	}
-	if errObj, ok := mapValue(root, "error"); ok {
+	if errObj, ok := root.LookupObject("error"); ok {
 		return []NeutralChunk{neutralErrorChunk(errObj, "code", "status", "status_code", "statusCode")}, nil
 	}
-
-	chunks := make([]NeutralChunk, 0, 6)
-	if model, ok := root["model"].(string); ok && model != "" {
-		chunks = append(chunks, NeutralChunk{Kind: NeutralChunkMetadata, ModelID: model, ResponseID: stringValue(root, "id")})
-	} else if respID := stringValue(root, "id"); respID != "" {
-		chunks = append(chunks, NeutralChunk{Kind: NeutralChunkMetadata, ResponseID: respID})
-	}
-
 	usage := parseOpenAIUsage(root)
-	choices, _ := root["choices"].([]any)
-	for pos, choiceItem := range choices {
-		choice, ok := choiceItem.(map[string]any)
-		if !ok {
+	choices := root.Array("choices")
+	size := 2
+	if !stream {
+		size = 4
+	}
+	chunks := make([]NeutralChunk, 0, size)
+	if id, model := root.Text("id"), root.Text("model"); id != "" || model != "" {
+		chunks = append(chunks, NeutralChunk{Kind: NeutralChunkMetadata, ModelID: model, ResponseID: id})
+	}
+	choice, message := make(jsonwire.Object), make(jsonwire.Object)
+	for pos, item := range choices {
+		if !choice.ReadView(item) {
 			continue
 		}
-		choiceIndex := pos
-		if idx, ok := intValue(choice, "index"); ok {
-			choiceIndex = idx
+		index := intValueOr(choice, pos, "index")
+		reason := choice.Text("finish_reason")
+		if message.ReadView(choice[field]) {
+			chunks = appendOpenAIMessage(chunks, message, index, stream, reason)
 		}
-		message, _ := mapValue(choice, "message")
-		if message != nil {
-			for _, key := range []string{"reasoning_content", "reasoning"} {
-				if text, ok := message[key].(string); ok && text != "" {
-					chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoning, Text: text, Index: choiceIndex})
-					break
-				}
-			}
-			chunks = appendTextDelta(chunks, message["content"], choiceIndex)
-			chunks = appendTextDelta(chunks, message["refusal"], choiceIndex)
-			// Chat 没有单项完成标记，受限结束时无法确认工具及参数完整。
-			if reason := stringValue(choice, "finish_reason"); IsRestrictedFinishReason(&reason) {
-				chunks, _ = appendOpenAIFinishReason(chunks, choice, choiceIndex, usage)
-				continue
-			}
-			for toolPos, toolItem := range arrayValue(message, "tool_calls", "toolCalls") {
-				tool, ok := toolItem.(map[string]any)
-				if !ok {
-					continue
-				}
-				chunk := NeutralChunk{
-					Kind:       NeutralChunkToolCall,
-					Index:      choiceIndex,
-					ToolIndex:  toolPos,
-					IsComplete: true,
-				}
-				applyOpenAIToolFields(&chunk, tool)
-				chunks = append(chunks, chunk)
-			}
+		if reason != "" {
+			chunks = append(chunks, NeutralChunk{Kind: NeutralChunkCompleted, Index: index, FinishReason: &reason, Usage: usage})
+		} else if stream && usage != nil {
+			chunks = append(chunks, NeutralChunk{Kind: NeutralChunkCompleted, Index: index, Usage: usage})
 		}
-		chunks, _ = appendOpenAIFinishReason(chunks, choice, choiceIndex, usage)
 	}
-
-	if len(chunks) == 0 || (usage != nil && !hasCompleted(chunks)) {
+	usageOnly := stream && len(choices) == 0 && usage != nil
+	requireEnd := !stream && (len(chunks) == 0 || usage != nil && !hasCompleted(chunks))
+	if usageOnly || requireEnd {
 		chunks = append(chunks, NeutralChunk{Kind: NeutralChunkCompleted, Usage: usage})
 	}
 	return chunks, nil
+}
+
+func appendOpenAIMessage(chunks []NeutralChunk, message jsonwire.Object, index int, stream bool, reason string) []NeutralChunk {
+	// 增量帧先交付正文，完整响应把思考块放在正文之前。
+	addText := func() {
+		chunks = appendTextDelta(chunks, message["content"], index)
+		chunks = appendTextDelta(chunks, message["refusal"], index)
+	}
+	if stream {
+		addText()
+	}
+	for _, key := range []string{"reasoning_content", "reasoning"} {
+		if text := message.Text(key); text != "" {
+			chunks = append(chunks, NeutralChunk{Kind: NeutralChunkReasoning, Text: text, Index: index})
+			break
+		}
+	}
+	if !stream {
+		addText()
+		// Chat 没有单项完成标记，受限结束时无法确认工具及参数完整。
+		if IsRestrictedFinishReason(&reason) {
+			return chunks
+		}
+	}
+	tool, fn := make(jsonwire.Object), make(jsonwire.Object)
+	for pos, item := range message.Array("tool_calls", "toolCalls") {
+		if !tool.ReadView(item) {
+			continue
+		}
+		if stream {
+			pos = intValueOr(tool, pos, "index")
+		}
+		chunk := NeutralChunk{Kind: NeutralChunkToolCall, Index: index, ToolIndex: pos, ToolID: tool.Text("id"), IsComplete: !stream}
+		if fn.ReadView(tool["function"]) {
+			chunk.ToolName = fn.Text("name")
+			chunk.ArgsText = fn.Text("arguments")
+		}
+		chunks = append(chunks, chunk)
+	}
+	return chunks
 }
 
 func hasCompleted(chunks []NeutralChunk) bool {
@@ -194,29 +120,25 @@ func hasCompleted(chunks []NeutralChunk) bool {
 }
 
 // appendTextDelta 解析 content 字段（字符串或分块数组）。
-func appendTextDelta(chunks []NeutralChunk, content any, choiceIndex int) []NeutralChunk {
-	switch value := content.(type) {
-	case string:
-		if value != "" {
-			chunks = append(chunks, NeutralChunk{Kind: NeutralChunkText, Text: value, Index: choiceIndex})
+func appendTextDelta(chunks []NeutralChunk, content json.RawMessage, choiceIndex int) []NeutralChunk {
+	add := func(text string) {
+		if text != "" {
+			chunks = append(chunks, NeutralChunk{Kind: NeutralChunkText, Text: text, Index: choiceIndex})
 		}
-	case []any:
-		for _, item := range value {
-			part, ok := item.(map[string]any)
-			if !ok {
-				continue
-			}
-			if text, ok := part["text"].(string); ok && text != "" {
-				chunks = append(chunks, NeutralChunk{Kind: NeutralChunkText, Text: text, Index: choiceIndex})
-			}
+	}
+	if value, ok := jsonwire.String(content); ok {
+		add(value)
+	} else {
+		for _, item := range jsonwire.Array(content) {
+			add(jsonwire.ViewObject(item).Text("text"))
 		}
 	}
 	return chunks
 }
 
 // parseOpenAIUsage 解析 usage（含 cached / reasoning 明细）。
-func parseOpenAIUsage(root map[string]any) *NeutralUsage {
-	usage, ok := mapValue(root, "usage")
+func parseOpenAIUsage(root jsonwire.Object) *NeutralUsage {
+	usage, ok := root.LookupObject("usage")
 	if !ok {
 		return nil
 	}
@@ -230,7 +152,7 @@ func parseOpenAIUsage(root map[string]any) *NeutralUsage {
 	if v, ok := int64Value(usage, "total_tokens"); ok {
 		result.TotalTokens = &v
 	}
-	if details, ok := mapValue(usage, "prompt_tokens_details", "input_tokens_details"); ok {
+	if details, ok := usage.LookupObject("prompt_tokens_details", "input_tokens_details"); ok {
 		if v, ok := int64Value(details, "cached_tokens", "cache_read_tokens"); ok {
 			result.CacheReadTokens = &v
 		}
@@ -240,7 +162,7 @@ func parseOpenAIUsage(root map[string]any) *NeutralUsage {
 			result.CacheReadTokens = &v
 		}
 	}
-	if details, ok := mapValue(usage, "completion_tokens_details", "output_tokens_details"); ok {
+	if details, ok := usage.LookupObject("completion_tokens_details", "output_tokens_details"); ok {
 		if v, ok := int64Value(details, "reasoning_tokens"); ok {
 			result.ReasoningTokens = &v
 		}
@@ -248,42 +170,47 @@ func parseOpenAIUsage(root map[string]any) *NeutralUsage {
 	return result
 }
 
-func intValue(m map[string]any, key string) (int, bool) {
-	if m == nil {
-		return 0, false
-	}
-	switch v := m[key].(type) {
-	case float64:
-		return int(v), true
-	case int:
-		return v, true
-	}
-	return 0, false
+func intValue(m jsonwire.Object, key string) (int, bool) {
+	val, ok := m.Float(key)
+	return int(val), ok
 }
 
-func unmarshalJSONObject(data []byte, invalidJSON string) (map[string]any, error) {
-	var root map[string]any
-	if err := json.Unmarshal(data, &root); err != nil {
+func unmarshalJSONObject(data []byte, invalidJSON string) (jsonwire.Object, error) {
+	root := make(jsonwire.Object)
+	ok, err := readJSONObject(root, data)
+	if err != nil {
 		return nil, fmt.Errorf("%s: %w", invalidJSON, err)
+	}
+	if !ok {
+		return nil, nil
 	}
 	return root, nil
 }
 
+func readJSONObject(root jsonwire.Object, data []byte) (bool, error) {
+	if json.Valid(data) && root.ReadView(data) {
+		return true, jsonwire.CheckFloatRange(data)
+	}
+	// 仅错误路径交给标准解码器返回语法位置和类型错误，保留 null 语义。
+	var value jsonwire.Object
+	return false, json.Unmarshal(data, &value)
+}
+
 // neutralErrorChunk 把上游 error 对象收成中立错误分片。
 // 未提供状态字段名时固定为 502；提供时读取第一个可解析的整数。
-func neutralErrorChunk(errObj map[string]any, statusKeys ...string) NeutralChunk {
+func neutralErrorChunk(errObj jsonwire.Object, statusKeys ...string) NeutralChunk {
 	status := 502
 	if len(statusKeys) > 0 {
 		status = intValueOr(errObj, 502, statusKeys...)
 	}
 	return NeutralChunk{
 		Kind:       NeutralChunkError,
-		ErrMessage: stringValue(errObj, "message"),
+		ErrMessage: errObj.Text("message"),
 		ErrStatus:  status,
 	}
 }
 
-func intValueOr(m map[string]any, fallback int, keys ...string) int {
+func intValueOr(m jsonwire.Object, fallback int, keys ...string) int {
 	for _, key := range keys {
 		if v, ok := intValue(m, key); ok {
 			return v
@@ -292,22 +219,13 @@ func intValueOr(m map[string]any, fallback int, keys ...string) int {
 	return fallback
 }
 
-func int64Value(m map[string]any, keys ...string) (int64, bool) {
-	for _, key := range keys {
-		switch v := m[key].(type) {
-		case float64:
-			return int64(v), true
-		case int64:
-			return v, true
-		case int:
-			return int64(v), true
-		}
-	}
-	return 0, false
+func int64Value(m jsonwire.Object, keys ...string) (int64, bool) {
+	val, ok := m.Float(keys...)
+	return int64(val), ok
 }
 
 // ParseOpenAIUsage 解析 OpenAI 兼容响应的 usage 明细。
-func ParseOpenAIUsage(root map[string]any) *NeutralUsage {
+func ParseOpenAIUsage(root jsonwire.Object) *NeutralUsage {
 	return parseOpenAIUsage(root)
 }
 

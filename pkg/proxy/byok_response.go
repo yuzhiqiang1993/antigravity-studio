@@ -241,6 +241,7 @@ func (p *byokPipeline) deliverPassthroughResponse(upstreamResp *http.Response, i
 	if isStreaming {
 		var recordedTTFT int64
 		metrics, streamErr := sse.StreamSSEThroughWithHooks(p.in.w, streamSource, p.in.start, sse.StreamSSEHooks{
+			Buffers:      &p.server.streamBuffers,
 			OnChunk:      p.server.newStreamChunkCallback(p.in.reqID, p.in.requestedModelID, p.in.start, true, &recordedTTFT),
 			OnContext:    p.server.newStreamContextCallback(p.in.reqID, true),
 			OnActivity:   p.server.newStreamActivityCallback(p.in.reqID, true),
