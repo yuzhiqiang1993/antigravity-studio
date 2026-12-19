@@ -1,40 +1,43 @@
 package catalog
 
 import (
+	"encoding/json"
 	"sort"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // parseAgentModelOrder 解析 `agentModelSorts[].groups[].modelIds[]` 得到模型排序权重。
-func parseAgentModelOrder(response map[string]any) map[string]*int64 {
+func parseAgentModelOrder(response jsonwire.Object) map[string]*int64 {
 	out := map[string]*int64{}
 	order := int64(0)
-	model.VisitAgentModelSortGroups(response, func(groupObj map[string]any) {
-		for _, id := range parseStringValues(groupObj["modelIds"]) {
-			norm := model.NormalizeModelID(id)
-			if norm == "" {
-				continue
-			}
-			if _, exists := out[norm]; !exists {
-				v := order
-				out[norm] = &v
-				order++
+	for _, entry := range response.Objects("agentModelSorts") {
+		for _, groupObj := range entry.Objects("groups") {
+			for _, id := range parseStringValues(groupObj["modelIds"]) {
+				norm := model.NormalizeModelID(id)
+				if norm == "" {
+					continue
+				}
+				if _, exists := out[norm]; !exists {
+					v := order
+					out[norm] = &v
+					order++
+				}
 			}
 		}
-	})
+	}
 	return out
 }
 
 // parseOfficialModelRoles 解析官方模型角色元数据：
-// agentSortOrder)`。
 // 涵盖：agentModelSorts、defaultAgentModelId、专用角色字段（commandModelIds、tabModelIds、
 // imageGenerationModelIds、mqueryModelIds、webSearchModelIds、commitMessageModelIds、
 // audioTranscriptionModelIds）以及 clientModelRoles。
 //
 // 返回 (模型 → 角色列表, 是否存在 role 元数据)。
-func parseOfficialModelRoles(response map[string]any, agentOrder map[string]*int64) (map[string][]string, bool) {
+func parseOfficialModelRoles(response jsonwire.Object, agentOrder map[string]*int64) (map[string][]string, bool) {
 	rolesByModel := make(map[string]map[string]struct{})
 
 	roleFields := []struct {
@@ -84,7 +87,7 @@ func parseOfficialModelRoles(response map[string]any, agentOrder map[string]*int
 	add("agent", agentIDs)
 
 	// 2. defaultAgentModelId 标记为 "agent"
-	if defAgent := model.FirstTrimmedMapString(response, "defaultAgentModelId"); defAgent != "" {
+	if defAgent := response.FirstString("defaultAgentModelId"); defAgent != "" {
 		add("agent", []string{defAgent})
 	}
 
@@ -98,7 +101,7 @@ func parseOfficialModelRoles(response map[string]any, agentOrder map[string]*int
 
 	// 5. 兼容历史 roleModelIds 与 roles 字典
 	for _, field := range []string{"roleModelIds", "roles"} {
-		if roleObj, ok := response[field].(map[string]any); ok {
+		if roleObj, ok := response.LookupObject(field); ok {
 			for role, idsValue := range roleObj {
 				add(strings.ToLower(role), parseStringValues(idsValue))
 			}
@@ -118,31 +121,27 @@ func parseOfficialModelRoles(response map[string]any, agentOrder map[string]*int
 	return out, hasMetadata
 }
 
-func parseClientModelRoles(raw any, add func(string, []string)) {
-	if clientRoles, ok := raw.(map[string]any); ok {
+func parseClientModelRoles(raw json.RawMessage, add func(string, []string)) {
+	if clientRoles, ok := jsonwire.AsObject(raw); ok {
 		for role, ids := range clientRoles {
 			add(strings.ToLower(role), parseStringValues(ids))
 		}
 		return
 	}
-	clientRolesArr, ok := raw.([]any)
-	if !ok {
+	clientRolesArr := jsonwire.Array(raw)
+	if len(clientRolesArr) == 0 {
 		return
 	}
 	for _, elem := range clientRolesArr {
-		roleObj, ok := elem.(map[string]any)
+		roleObj, ok := jsonwire.AsObject(elem)
 		if !ok {
 			continue
 		}
-		role := strings.ToLower(model.FirstNonEmptyTrimmed(
-			model.FirstTrimmedMapString(roleObj, "role"),
-			model.FirstTrimmedMapString(roleObj, "name"),
-			model.FirstTrimmedMapString(roleObj, "id"),
-		))
+		role := strings.ToLower(roleObj.FirstString("role", "name", "id"))
 		if role == "" {
 			continue
 		}
-		var rawList any
+		var rawList json.RawMessage
 		if v, ok := roleObj["modelIds"]; ok {
 			rawList = v
 		} else if v, ok := roleObj["models"]; ok {
@@ -155,11 +154,11 @@ func parseClientModelRoles(raw any, add func(string, []string)) {
 }
 
 // parseTierGroups 解析 `tieredModelIds` 得到 (分组 → 模型列表) 与 (模型 → 分组列表)。
-func parseTierGroups(value any) (map[string][]string, map[string][]string) {
+func parseTierGroups(value json.RawMessage) (map[string][]string, map[string][]string) {
 	byGroup := map[string][]string{}
 	byModel := map[string][]string{}
 
-	root, ok := value.(map[string]any)
+	root, ok := jsonwire.AsObject(value)
 	if !ok {
 		return byGroup, byModel
 	}

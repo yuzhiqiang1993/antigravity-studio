@@ -41,7 +41,7 @@ func TestParseCatalogSnapshotExcludesDisabledAndIndexes(t *testing.T) {
 				if !entry.IsRecommended || entry.QuotaInfo == nil || entry.AgentSortOrder == nil || *entry.AgentSortOrder != 1 {
 					t.Fatalf("enabled Argon metadata changed: %+v", entry)
 				}
-				if disabled, ok := entry.RawExtra["disabled"].(bool); !ok || disabled {
+				if string(entry.RawExtra["disabled"]) != "false" {
 					t.Fatalf("raw metadata was rewritten: %v", entry.RawExtra)
 				}
 			}

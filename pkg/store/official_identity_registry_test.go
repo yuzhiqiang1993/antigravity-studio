@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -46,7 +47,7 @@ func TestOfficialIdentityRegistryPersistenceAndContext(t *testing.T) {
 				CanonicalModelID: "gemini-4-carbon-disabled",
 				DisplayName:      "Gemini 4 Carbon",
 				IsDeprecated:     true,
-				RawExtra:         map[string]any{"disabled": true},
+				RawExtra:         map[string]json.RawMessage{"disabled": json.RawMessage("true")},
 			},
 			{
 				CatalogModelID:   "claude-opus-5-5-high",
@@ -59,7 +60,7 @@ func TestOfficialIdentityRegistryPersistenceAndContext(t *testing.T) {
 				CatalogModelID:   "tab_jump_flash_lite_preview",
 				RuntimeModelID:   "MODEL_PLACEHOLDER_M28",
 				CanonicalModelID: "tab_jump_flash_lite_preview",
-				RawExtra:         map[string]any{"isInternal": true},
+				RawExtra:         map[string]json.RawMessage{"isInternal": json.RawMessage("true")},
 			},
 		},
 	})

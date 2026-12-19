@@ -3,6 +3,7 @@ package jsonwire
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"fmt"
 	"slices"
 )
@@ -10,6 +11,11 @@ import (
 // CheckFloatRange 保留解码到 float64 时对溢出的拒绝，包括未使用的字段。
 // 输入须已通过语法校验。跳过字符串，仅指数或超过 308 位的数值需要检查上界。
 func CheckFloatRange(data []byte) error {
+	_, err := checkNumbers(data)
+	return err
+}
+
+func checkNumbers(data []byte) (negativeZero bool, err error) {
 	for pos := 0; pos < len(data); {
 		c := data[pos]
 		switch {
@@ -18,10 +24,13 @@ func CheckFloatRange(data []byte) error {
 		case c == '-' || c >= '0' && c <= '9':
 			end := ValueEnd(data, pos)
 			raw := data[pos:end]
-			if len(raw) > 308 || bytes.IndexAny(raw, "eE") >= 0 {
+			if len(raw) > 308 || bytes.IndexAny(raw, "eE") >= 0 || c == '-' && raw[1] == '0' {
 				var value float64
 				if err := json.Unmarshal(raw, &value); err != nil {
-					return err
+					return false, err
+				}
+				if value == 0 && c == '-' {
+					negativeZero = true
 				}
 			}
 			pos = end
@@ -29,7 +38,26 @@ func CheckFloatRange(data []byte) error {
 			pos++
 		}
 	}
-	return nil
+	return negativeZero, nil
+}
+
+// NormalizeDocument 使整份目录只保留一份语义稳定的 JSON，再按需索引字段。
+// jsontext 会合并正负零并将越界数值截断到浮点上限，需以原始数字校验兼容性。
+func NormalizeDocument(body string) ([]byte, error) {
+	normalized, err := jsontext.AppendFormat(nil, body,
+		jsontext.EscapeForHTML(true), jsontext.EscapeForJS(true), jsontext.ReorderRawObjects(true),
+		jsontext.CanonicalizeRawInts(true), jsontext.CanonicalizeRawFloats(true))
+	if err == nil {
+		negativeZero, err := checkNumbers([]byte(body))
+		if err != nil {
+			return nil, err
+		}
+		if !negativeZero {
+			return normalized, nil
+		}
+	}
+	// 旧版可接受重复键、孤立代理码位和负零，按 encoding/json 语义处理。
+	return canonical([]byte(body), false)
 }
 
 // NormalizeValue 按标准 JSON 解码、重编码的语义归一工具参数。缺失字段沿用 null。

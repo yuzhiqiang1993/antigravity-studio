@@ -399,13 +399,8 @@ func parseContextWindowFromBracketTag(raw string) int64 {
 }
 
 func isCatalogModelInternal(m model.OfficialCatalogModel) bool {
-	if m.RawExtra != nil {
-		if v, ok := m.RawExtra["isInternal"].(bool); ok && v {
-			return true
-		}
-		if v, ok := m.RawExtra["is_internal"].(bool); ok && v {
-			return true
-		}
+	if m.HasFlag("isInternal", "is_internal") {
+		return true
 	}
 	for _, id := range []string{m.CatalogModelID, m.RuntimeModelID, m.CanonicalModelID} {
 		lower := strings.ToLower(stripModelWrapperPrefix(id))
@@ -420,10 +415,8 @@ func isCatalogModelDisabled(m model.OfficialCatalogModel) bool {
 	if m.IsDeprecated {
 		return true
 	}
-	if m.RawExtra != nil {
-		if v, ok := m.RawExtra["disabled"].(bool); ok && v {
-			return true
-		}
+	if m.HasFlag("disabled") {
+		return true
 	}
 	for _, id := range []string{m.CatalogModelID, m.RuntimeModelID} {
 		if strings.HasSuffix(strings.ToLower(stripModelWrapperPrefix(id)), "-disabled") {
