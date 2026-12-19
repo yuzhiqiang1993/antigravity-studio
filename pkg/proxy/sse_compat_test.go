@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -249,50 +250,51 @@ func TestBYOKResponsesIncompleteDelivery(t *testing.T) {
 }
 
 func TestSSEKeepAliveDuringSlowUpstream(t *testing.T) {
-	restore := sse.SetSSEKeepAliveIntervalForTest(15 * time.Millisecond)
-	defer restore()
-
 	t.Run("ConvertStream", func(t *testing.T) {
-		pr, pw := io.Pipe()
-		go func() {
-			defer pw.Close()
-			time.Sleep(40 * time.Millisecond)
-			_, _ = io.WriteString(pw, "data: {\"choices\":[{\"delta\":{\"content\":\"hello\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
-		}()
+		synctest.Test(t, func(t *testing.T) {
+			pr, pw := io.Pipe()
+			go func() {
+				defer pw.Close()
+				time.Sleep(40 * time.Second)
+				_, _ = io.WriteString(pw, "data: {\"choices\":[{\"delta\":{\"content\":\"hello\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+			}()
 
-		w := httptest.NewRecorder()
-		_, err := sse.ConvertStream(w, pr, model.ProtocolOpenAIChatCompletions, codec.DownstreamOpenAIChat, false, "client-model", nil)
-		if err != nil {
-			t.Fatalf("ConvertStream error = %v", err)
-		}
-		got := w.Body.String()
-		if !strings.Contains(got, ": keepalive\n\n") {
-			t.Fatalf("ConvertStream output missing keepalive comment: %q", got)
-		}
-		if !strings.Contains(got, "hello") {
-			t.Fatalf("ConvertStream output missing content: %q", got)
-		}
+			w := httptest.NewRecorder()
+			_, err := sse.ConvertStream(w, pr, model.ProtocolOpenAIChatCompletions, codec.DownstreamOpenAIChat, false, "client-model", nil)
+			if err != nil {
+				t.Fatalf("ConvertStream error = %v", err)
+			}
+			got := w.Body.String()
+			if strings.Count(got, ": keepalive\n\n") != 2 {
+				t.Fatalf("ConvertStream output missing keepalive comment: %q", got)
+			}
+			if !strings.Contains(got, "hello") {
+				t.Fatalf("ConvertStream output missing content: %q", got)
+			}
+		})
 	})
 
 	t.Run("StreamSSEThrough", func(t *testing.T) {
-		pr, pw := io.Pipe()
-		go func() {
-			defer pw.Close()
-			time.Sleep(40 * time.Millisecond)
-			_, _ = io.WriteString(pw, "data: {\"choices\":[{\"delta\":{\"content\":\"world\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
-		}()
+		synctest.Test(t, func(t *testing.T) {
+			pr, pw := io.Pipe()
+			go func() {
+				defer pw.Close()
+				time.Sleep(40 * time.Second)
+				_, _ = io.WriteString(pw, "data: {\"choices\":[{\"delta\":{\"content\":\"world\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+			}()
 
-		w := httptest.NewRecorder()
-		_, err := sse.StreamSSEThrough(w, pr, nil)
-		if err != nil {
-			t.Fatalf("StreamSSEThrough error = %v", err)
-		}
-		got := w.Body.String()
-		if !strings.Contains(got, ": keepalive\n\n") {
-			t.Fatalf("StreamSSEThrough output missing keepalive comment: %q", got)
-		}
-		if !strings.Contains(got, "world") {
-			t.Fatalf("StreamSSEThrough output missing content: %q", got)
-		}
+			w := httptest.NewRecorder()
+			_, err := sse.StreamSSEThrough(w, pr, nil)
+			if err != nil {
+				t.Fatalf("StreamSSEThrough error = %v", err)
+			}
+			got := w.Body.String()
+			if strings.Count(got, ": keepalive\n\n") != 2 {
+				t.Fatalf("StreamSSEThrough output missing keepalive comment: %q", got)
+			}
+			if !strings.Contains(got, "world") {
+				t.Fatalf("StreamSSEThrough output missing content: %q", got)
+			}
+		})
 	})
 }

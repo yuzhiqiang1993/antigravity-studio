@@ -80,7 +80,7 @@ func StreamSSEThroughWithHooks(
 	}
 
 	streamErr := pumpWithKeepAlive[rawReadResult](
-		currentSSEKeepAliveInterval(),
+		sseKeepAliveInterval,
 		func(emit func(rawReadResult, bool) bool) {
 			bufPtr := sseBufferPool.Get().(*[]byte)
 			defer sseBufferPool.Put(bufPtr)

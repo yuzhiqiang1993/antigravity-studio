@@ -10,41 +10,21 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
-func sleepRandomDelay(ctx context.Context, minMs, maxMs int) bool {
-	if ctx != nil && ctx.Err() != nil {
-		return false
-	}
-	if maxMs < minMs {
-		maxMs = minMs
-	}
-	delay := time.Duration(minMs+rand.IntN(maxMs-minMs+1)) * time.Millisecond
-	return network.SleepContext(ctx, delay)
-}
-
-var (
-	wakeTargetDelayFn         = func(ctx context.Context) bool { return sleepRandomDelay(ctx, 1500, 4000) }
-	wakeAccountJitterFn       = func(ctx context.Context) bool { return sleepRandomDelay(ctx, 600, 1600) }
-	wakeCandidateRetryDelayFn = func(ctx context.Context) bool { return sleepRandomDelay(ctx, 400, 900) }
-	claudeRoundDelayFn        = func(ctx context.Context) bool { return sleepRandomDelay(ctx, 1500, 3000) }
-	claudeAccountJitterFn     = func(ctx context.Context) bool { return sleepRandomDelay(ctx, 600, 1600) }
-	batchImportJitterFn       = func(ctx context.Context) bool { return sleepRandomDelay(ctx, 500, 1500) }
-	claudeRateLimitBackoffFn  = defaultClaudeRateLimitBackoff
-)
-
-var defaultWakePrompts = []string{
-	"hi，你是什么模型",
-	"你好，请问当前是什么模型",
-	"hello, which model is this?",
-	"hi, what model are you?",
-	"你好，简单说一下你是哪个模型",
-	"hey, which model am I talking to?",
-}
+func waitAccountJitter(ctx context.Context) bool { return network.SleepJitter(ctx, 600, 1600) }
 
 func defaultWakePrompt() string {
-	return defaultWakePrompts[rand.IntN(len(defaultWakePrompts))]
+	prompts := [...]string{
+		"hi，你是什么模型",
+		"你好，请问当前是什么模型",
+		"hello, which model is this?",
+		"hi, what model are you?",
+		"你好，简单说一下你是哪个模型",
+		"hey, which model am I talking to?",
+	}
+	return prompts[rand.IntN(len(prompts))]
 }
 
-func defaultClaudeRateLimitBackoff(retry int, retryAfterHeader string) time.Duration {
+func claudeRateLimitBackoff(retry int, retryAfterHeader string) time.Duration {
 	base := time.Duration(max(retry, 1)*3) * time.Second
 	return parseRetryAfterDuration(retryAfterHeader, base)
 }
@@ -59,16 +39,6 @@ func parseRetryAfterDuration(headerVal string, fallback time.Duration) time.Dura
 	}
 	jitter := time.Duration(rand.IntN(1501)) * time.Millisecond
 	return min(max(fallback+jitter, minRetryAfter), maxRetryAfter)
-}
-
-func waitAuthPacing(ctx context.Context, fn func(context.Context) bool) bool {
-	if ctx != nil && ctx.Err() != nil {
-		return false
-	}
-	if fn == nil {
-		return true
-	}
-	return fn(ctx)
 }
 
 const (

@@ -16,17 +16,9 @@ import (
 //go:embed assets/app-icon.png
 var appIcon []byte
 
-var (
-	appIconDataURIOnce sync.Once
-	appIconDataURI     string
-)
-
-func getAppIconDataURI() string {
-	appIconDataURIOnce.Do(func() {
-		appIconDataURI = "data:image/png;base64," + base64.StdEncoding.EncodeToString(appIcon)
-	})
-	return appIconDataURI
-}
+var getAppIconDataURI = sync.OnceValue(func() string {
+	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(appIcon)
+})
 
 // handleAppIcon 在同一回调服务器上返回应用图标，避免页面引用外部资源。
 func handleAppIcon(w http.ResponseWriter, _ *http.Request) {

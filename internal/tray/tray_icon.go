@@ -263,7 +263,7 @@ func formatDarwinTrayTitle(snap traySnapshot) string {
 	return " " + strings.Join(items, " · ")
 }
 
-// trayMenuIconSet 缓存托盘右键菜单所需的 32x32 Retina 图标实例（进程级单例复用，零重复解码）。
+// trayMenuIconSet 保存当前托盘右键菜单所需的 32x32 Retina 图标。
 type trayMenuIconSet struct {
 	Flyout      *mygo.MenuIcon
 	WindowShow  *mygo.MenuIcon
@@ -272,32 +272,24 @@ type trayMenuIconSet struct {
 	Quit        *mygo.MenuIcon
 }
 
-var (
-	menuIconsOnce sync.Once
-	menuIconsInst *trayMenuIconSet
-)
-
-func getTrayMenuIcons() *trayMenuIconSet {
-	menuIconsOnce.Do(func() {
-		makeIcon := func(pngBytes []byte, template bool) *mygo.MenuIcon {
-			if len(pngBytes) == 0 {
-				return nil
-			}
-			ic, err := mygo.NewMenuIcon(pngBytes, template)
-			if err != nil {
-				return nil
-			}
-			return ic
+func newTrayMenuIcons() *trayMenuIconSet {
+	makeIcon := func(pngBytes []byte, template bool) *mygo.MenuIcon {
+		if len(pngBytes) == 0 {
+			return nil
 		}
-		menuIconsInst = &trayMenuIconSet{
-			Flyout:      makeIcon(renderMenuTemplateIconPNG(drawFlyoutIconSDF), true),
-			WindowShow:  makeIcon(renderMenuTemplateIconPNG(drawWindowShowIconSDF), true),
-			WindowHide:  makeIcon(renderMenuTemplateIconPNG(drawWindowHideIconSDF), true),
-			Lightweight: makeIcon(renderMenuTemplateIconPNG(drawFeatherIconSDF), true),
-			Quit:        makeIcon(renderMenuTemplateIconPNG(drawPowerIconSDF), true),
+		ic, err := mygo.NewMenuIcon(pngBytes, template)
+		if err != nil {
+			return nil
 		}
-	})
-	return menuIconsInst
+		return ic
+	}
+	return &trayMenuIconSet{
+		Flyout:      makeIcon(renderMenuTemplateIconPNG(drawFlyoutIconSDF), true),
+		WindowShow:  makeIcon(renderMenuTemplateIconPNG(drawWindowShowIconSDF), true),
+		WindowHide:  makeIcon(renderMenuTemplateIconPNG(drawWindowHideIconSDF), true),
+		Lightweight: makeIcon(renderMenuTemplateIconPNG(drawFeatherIconSDF), true),
+		Quit:        makeIcon(renderMenuTemplateIconPNG(drawPowerIconSDF), true),
+	}
 }
 
 // renderMenuTemplateIconPNG 依据 SDF 距离场函数渲染 32x32 macOS Template 矢量图标 PNG。

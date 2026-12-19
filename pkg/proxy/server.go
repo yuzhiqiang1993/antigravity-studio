@@ -36,6 +36,7 @@ type UpstreamHealthSignal struct {
 }
 
 type Server struct {
+	relayDelay          func(context.Context) bool
 	reqCounter          atomic.Int64
 	identities          *store.OfficialIdentityRegistry
 	sessionSources      requestctx.SessionSourceCache
@@ -102,6 +103,7 @@ func NewServer(
 	inFlight := inflight.NewRegistry()
 
 	srv := &Server{
+		relayDelay:       defaultRelayFailoverDelay,
 		identities:       pricingCatalog.ModelIdentities(),
 		configStore:      configStore,
 		accountStore:     accountStore,

@@ -6,37 +6,32 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
 )
 
-func TestMain(m *testing.M) {
-	// 单测默认关闭跨号随机等待以加快并发与恢复矩阵回归速度；
-	// 退避本身由 TestDefaultRelayFailoverDelayBehavior 专项验证。
-	relayFailoverDelayFn = nil
-	os.Exit(m.Run())
-}
-
 func TestDefaultRelayFailoverDelayBehavior(t *testing.T) {
-	cancelCtx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if defaultRelayFailoverDelay(cancelCtx) {
-		t.Fatal("cancelled context must abort failover delay immediately")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		cancelCtx, cancel := context.WithCancel(context.Background())
+		cancel()
+		if defaultRelayFailoverDelay(cancelCtx) {
+			t.Fatal("cancelled context must abort failover delay immediately")
+		}
 
-	start := time.Now()
-	if !defaultRelayFailoverDelay(context.Background()) {
-		t.Fatal("background failover delay should succeed")
-	}
-	elapsed := time.Since(start)
-	if elapsed < 280*time.Millisecond || elapsed > 1200*time.Millisecond {
-		t.Fatalf("failover delay elapsed %v, expected within [300ms, 1000ms] tolerance", elapsed)
-	}
+		start := time.Now()
+		if !defaultRelayFailoverDelay(context.Background()) {
+			t.Fatal("background failover delay should succeed")
+		}
+		elapsed := time.Since(start)
+		if elapsed < 300*time.Millisecond || elapsed > time.Second {
+			t.Fatalf("failover delay elapsed %v, expected within [300ms, 1000ms]", elapsed)
+		}
+	})
 }
 
 func TestRelayRejectsAmbiguousProjectBeforeSending(t *testing.T) {

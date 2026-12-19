@@ -5,7 +5,6 @@ import (
 	"hash/fnv"
 	"log"
 	"maps"
-	"math/rand/v2"
 	"sync"
 	"time"
 
@@ -150,12 +149,6 @@ const (
 	maxBackgroundRefreshConcurrency = 2
 	maxActiveRefreshConcurrency     = 4
 )
-
-var pollerBgJitterFn = defaultPollerBgJitter
-
-func defaultPollerBgJitter(ctx context.Context) bool {
-	return network.SleepContext(ctx, time.Duration(500+rand.IntN(1001))*time.Millisecond)
-}
 
 // effectivePollInterval 为非活跃后台账号引入确定性正偏移抖动（0 ~ min(base/10, 120s)），
 // 错开批量账号在同一秒集中触发拉取；RefreshState 仍展示基准配置间隔，保持状态视图一致。
@@ -444,10 +437,8 @@ func (qp *QuotaPoller) refreshBatch(ctx context.Context, accounts []model.Accoun
 			case <-ctx.Done():
 				return
 			}
-			if useJitter && idx > 0 {
-				if fn := pollerBgJitterFn; fn != nil && !fn(ctx) {
-					return
-				}
+			if useJitter && idx > 0 && !network.SleepBatchJitter(ctx) {
+				return
 			}
 			// 出队后重读开关、凭据和到期状态；等待期间可能已有手动刷新。
 			cfg := qp.pollConfig()

@@ -189,7 +189,7 @@ func (p wakeProbeRequest) run(ctx context.Context, client *http.Client, account 
 	}
 
 	for i, cand := range uniqueCandidates {
-		if i > 0 && !waitAuthPacing(ctx, wakeCandidateRetryDelayFn) {
+		if i > 0 && !network.SleepJitter(ctx, 400, 900) {
 			return cancelled(resolveCancelModel(cand), false, ctx.Err())
 		}
 		if err := ctx.Err(); err != nil {

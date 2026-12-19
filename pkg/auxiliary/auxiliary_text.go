@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math/rand/v2"
 	"net/http"
 	"strings"
 	"time"
@@ -16,20 +15,8 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
-var auxiliaryRetryDelayFn = defaultAuxiliaryRetryDelay
-
-func defaultAuxiliaryRetryDelay(ctx context.Context) bool {
-	return network.SleepContext(ctx, time.Duration(300+rand.IntN(601))*time.Millisecond)
-}
-
 func waitAuxiliaryRetryDelay(ctx context.Context) bool {
-	if ctx != nil && ctx.Err() != nil {
-		return false
-	}
-	if fn := auxiliaryRetryDelayFn; fn != nil {
-		return fn(ctx)
-	}
-	return true
+	return network.SleepJitter(ctx, 300, 900)
 }
 
 // AuxiliaryTextAttempt 是一次真实辅助文本生成请求的结果，不包含 loadCodeAssist。

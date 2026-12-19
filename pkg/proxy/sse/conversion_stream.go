@@ -154,7 +154,7 @@ func ConvertStreamWithHooks(
 	reader := bufio.NewReaderSize(body, conversionReadBufferBytes)
 
 	pumpErr := pumpWithKeepAlive[sseEventReadResult](
-		currentSSEKeepAliveInterval(),
+		sseKeepAliveInterval,
 		func(emit func(sseEventReadResult, bool) bool) {
 			for {
 				payload, event, done, completeBoundary, err := ReadSSEEventBounded(reader)

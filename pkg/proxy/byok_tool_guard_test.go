@@ -10,12 +10,12 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/byok"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/sse"
 )
 
 func TestVendorCacheAffinityHeadersAndAuxIsolation(t *testing.T) {
@@ -272,29 +272,29 @@ func TestBYOKConvertedStreamFailureStatus(t *testing.T) {
 }
 
 func TestBYOKConvertedStreamFailureAfterKeepAlive(t *testing.T) {
-	restore := sse.SetSSEKeepAliveIntervalForTest(time.Millisecond)
-	defer restore()
-	body, upstream := io.Pipe()
-	recorder := &keepAliveRecorder{ResponseRecorder: httptest.NewRecorder(), flushed: make(chan struct{}, 1)}
-	timer := time.NewTimer(3 * time.Second)
-	defer timer.Stop()
-	go func() {
-		select {
-		case <-recorder.flushed:
-		case <-timer.C:
+	synctest.Test(t, func(t *testing.T) {
+		body, upstream := io.Pipe()
+		recorder := &keepAliveRecorder{ResponseRecorder: httptest.NewRecorder(), flushed: make(chan struct{}, 1)}
+		timer := time.NewTimer(30 * time.Second)
+		defer timer.Stop()
+		go func() {
+			select {
+			case <-recorder.flushed:
+			case <-timer.C:
+			}
+			_ = upstream.CloseWithError(io.ErrUnexpectedEOF)
+		}()
+		defer body.Close()
+		p := byokPipeline{
+			server: &Server{}, in: byokForwardInput{w: recorder, r: httptest.NewRequest(http.MethodPost, "/v1internal:streamGenerateContent", nil), stream: true},
+			route: &byok.BYOKRoute{Provider: model.Provider{Protocol: model.ProtocolOpenAIResponses}}, downstream: codec.DownstreamGemini,
 		}
-		_ = upstream.CloseWithError(io.ErrUnexpectedEOF)
-	}()
-	defer body.Close()
-	p := byokPipeline{
-		server: &Server{}, in: byokForwardInput{w: recorder, r: httptest.NewRequest(http.MethodPost, "/v1internal:streamGenerateContent", nil), stream: true},
-		route: &byok.BYOKRoute{Provider: model.Provider{Protocol: model.ProtocolOpenAIResponses}}, downstream: codec.DownstreamGemini,
-	}
-	status, metrics := p.deliverConvertedStreamWithToolGuard(&http.Response{StatusCode: http.StatusOK, Body: body})
-	wire := recorder.Body.String()
-	if status != http.StatusOK || !metrics.ResponseError || !strings.HasPrefix(wire, ": keepalive\n\n") || strings.Count(wire, `"error"`) != 1 {
-		t.Fatalf("expected committed SSE error after keepalive, status=%d body=%s", status, wire)
-	}
+		status, metrics := p.deliverConvertedStreamWithToolGuard(&http.Response{StatusCode: http.StatusOK, Body: body})
+		wire := recorder.Body.String()
+		if status != http.StatusOK || !metrics.ResponseError || !strings.HasPrefix(wire, ": keepalive\n\n") || strings.Count(wire, `"error"`) != 1 {
+			t.Fatalf("expected committed SSE error after keepalive, status=%d body=%s", status, wire)
+		}
+	})
 }
 
 type keepAliveRecorder struct {

@@ -21,11 +21,6 @@ import (
 
 func fixtureUserAgent() string { return network.CloudCodeUserAgent("2.34.0", "hub") }
 
-func TestMain(m *testing.M) {
-	pollerBgJitterFn = nil
-	os.Exit(m.Run())
-}
-
 func TestQuotaTransportMessageCannotTriggerAuthRetry(t *testing.T) {
 	registry := network.NewRegistry()
 	defer registry.Close()

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -314,10 +315,6 @@ data: {"response":{"status":"completed","output":[]}}
 }
 
 func TestProviderToolProbeStreamMissingDoneUsesShortTailWait(t *testing.T) {
-	prev := toolProbeTailWaitTimeout
-	toolProbeTailWaitTimeout = 80 * time.Millisecond
-	t.Cleanup(func() { toolProbeTailWaitTimeout = prev })
-
 	for _, tc := range []struct {
 		protocol, first, reply string
 	}{
@@ -337,36 +334,40 @@ data: {"candidates":[{"index":0,"finishReason":"STOP"}]}
 		},
 	} {
 		t.Run(tc.protocol, func(t *testing.T) {
-			var calls atomic.Int32
-			samplePattern := regexp.MustCompile(`"([a-f0-9]{24})"`)
-			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				raw, _ := io.ReadAll(r.Body)
-				w.Header().Set("Content-Type", "text/event-stream")
-				if calls.Add(1) == 1 {
-					_, _ = io.WriteString(w, tc.first)
-				} else {
-					match := samplePattern.FindSubmatch(raw)
-					if len(match) != 2 {
-						t.Errorf("missing sample in %s", raw)
-						return
+			synctest.Test(t, func(t *testing.T) {
+				var calls int
+				samplePattern := regexp.MustCompile(`"([a-f0-9]{24})"`)
+				client := &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
+					defer r.Body.Close()
+					frame := tc.first
+					calls++
+					if calls > 1 {
+						raw, _ := io.ReadAll(r.Body)
+						match := samplePattern.FindSubmatch(raw)
+						if len(match) != 2 {
+							return nil, fmt.Errorf("missing sample in %s", raw)
+						}
+						frame = fmt.Sprintf(tc.reply, match[1])
 					}
-					_, _ = fmt.Fprintf(w, tc.reply, match[1])
+					body, upstream := io.Pipe()
+					go func() {
+						_, _ = io.WriteString(upstream, frame)
+						<-r.Context().Done()
+						_ = upstream.CloseWithError(r.Context().Err())
+					}()
+					return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: body}, nil
+				})}
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				start := time.Now()
+				res := TestProviderToolsWithStream(ctx, model.Provider{Protocol: tc.protocol, BaseURL: "https://upstream.invalid/v1"}, "probe-model", toolProbeClients(t, client), true)
+				if res.Status != "success" || res.StatusCode != 200 || calls != 2 {
+					t.Fatalf("result=%+v calls=%d", res, calls)
 				}
-				w.(http.Flusher).Flush()
-				<-r.Context().Done()
-			}))
-			defer upstream.Close()
-
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancel()
-			start := time.Now()
-			res := TestProviderToolsWithStream(ctx, model.Provider{Protocol: tc.protocol, BaseURL: upstream.URL + "/v1"}, "probe-model", toolProbeClients(t, upstream.Client()), true)
-			if res.Status != "success" || res.StatusCode != 200 || calls.Load() != 2 {
-				t.Fatalf("result=%+v calls=%d", res, calls.Load())
-			}
-			if elapsed := time.Since(start); elapsed > time.Second {
-				t.Fatalf("missing [DONE] waited too long: %v", elapsed)
-			}
+				if elapsed := time.Since(start); elapsed != 2*toolProbeTailWaitTimeout {
+					t.Fatalf("missing [DONE] unexpected tail wait: %v", elapsed)
+				}
+			})
 		})
 	}
 }

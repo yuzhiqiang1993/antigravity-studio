@@ -360,7 +360,7 @@ func (m *OAuthFlowManager) ImportBatchEntriesContext(ctx context.Context, entrie
 			defer func() { <-sem }()
 
 			if i > 0 {
-				if !waitAuthPacing(ctx, batchImportJitterFn) {
+				if !network.SleepBatchJitter(ctx) {
 					resultsChan <- importResult{err: ctx.Err()}
 					return
 				}

@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"fmt"
-	"math/rand/v2"
 	"strings"
 	"sync"
 	"time"
@@ -62,23 +61,6 @@ type quotaRefreshBatch struct {
 	done    chan struct{}
 	calls   map[string]*quotaRefreshCall
 	results map[string]model.QuotaRefreshResult
-}
-
-var manualBatchJitterFn = defaultManualBatchJitter
-
-func defaultManualBatchJitter(ctx context.Context) bool {
-	return network.SleepContext(ctx, time.Duration(120+rand.IntN(161))*time.Millisecond)
-}
-
-func waitManualBatchJitter(ctx context.Context) bool {
-	if ctx != nil && ctx.Err() != nil {
-		return false
-	}
-	fn := manualBatchJitterFn
-	if fn == nil {
-		return true
-	}
-	return fn(ctx)
 }
 
 func NewQuotaService(
@@ -206,9 +188,9 @@ func (s *QuotaService) runQuotaCall(ctx context.Context, account model.AccountIn
 			jitterOK := true
 			if batchJitter {
 				if probeBatch {
-					jitterOK = waitAvailabilityBatchJitter(ctx)
+					jitterOK = network.SleepJitter(ctx, 600, 1400)
 				} else {
-					jitterOK = waitManualBatchJitter(ctx)
+					jitterOK = network.SleepJitter(ctx, 120, 280)
 				}
 			}
 			if !jitterOK {

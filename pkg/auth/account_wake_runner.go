@@ -323,7 +323,7 @@ func (r *AccountWakeRunner) run(
 				r.markWakeTripped(runID, account.ID, reason)
 				return
 			}
-			if idx > 0 && len(accounts) > 1 && !waitAuthPacing(ctx, wakeAccountJitterFn) {
+			if idx > 0 && len(accounts) > 1 && !waitAccountJitter(ctx) {
 				return
 			}
 			if ctx.Err() != nil {

@@ -194,7 +194,7 @@ func (r *AccountWakeRunner) executeSingleAccountWake(
 
 	emitUpdate(state)
 	for i, task := range tasks {
-		if ctx.Err() != nil || (i > 0 && !waitAuthPacing(ctx, wakeTargetDelayFn)) {
+		if ctx.Err() != nil || (i > 0 && !network.SleepJitter(ctx, 1500, 4000)) {
 			break
 		}
 		task()

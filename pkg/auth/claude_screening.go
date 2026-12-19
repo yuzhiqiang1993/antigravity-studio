@@ -346,7 +346,7 @@ func (s *ClaudeScreeningService) run(ctx context.Context, runID uint64, targets 
 				s.markScreeningTripped(runID, acc.ID, reason)
 				return
 			}
-			if idx > 0 && len(targets) > 1 && !waitAuthPacing(ctx, claudeAccountJitterFn) {
+			if idx > 0 && len(targets) > 1 && !waitAccountJitter(ctx) {
 				return
 			}
 			if ctx.Err() != nil {

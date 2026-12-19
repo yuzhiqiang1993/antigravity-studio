@@ -4,30 +4,11 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"math/rand/v2"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/quota"
 )
-
-var availabilityBatchJitterFn = defaultAvailabilityBatchJitter
-
-func defaultAvailabilityBatchJitter(ctx context.Context) bool {
-	return network.SleepContext(ctx, time.Duration(600+rand.IntN(801))*time.Millisecond)
-}
-
-func waitAvailabilityBatchJitter(ctx context.Context) bool {
-	if ctx != nil && ctx.Err() != nil {
-		return false
-	}
-	fn := availabilityBatchJitterFn
-	if fn == nil {
-		return true
-	}
-	return fn(ctx)
-}
 
 func applyProbeOutcomeToRefreshResult(result *model.QuotaRefreshResult, outcome quota.ProbeOutcome) {
 	if result == nil || (!outcome.Executed && outcome.Status == "") {
