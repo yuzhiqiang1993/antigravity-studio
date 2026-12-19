@@ -196,14 +196,18 @@ func encodeResponsesMessage(message NeutralMessage) ([]any, error) {
 	return []any{map[string]any{"role": "user", "content": content}}, nil
 }
 
-// encodeResponsesAssistantMessage 按原始顺序编码助手的思考、commentary、正文与工具调用，
-// 宿主合并多段 commentary 文本时自动按缓存边界拆回各工具前且不重复发送文本。
-func encodeResponsesAssistantMessage(message NeutralMessage) ([]any, error) {
-	reasonings := make([]any, 0, 1)
-	var inboundTexts []string
-	var replayMsgTexts []string
+type assistantReplayPlan struct {
+	reasoning []string
+	messages  []string
+	lastTool  int
+}
 
-	for _, block := range message.Contents {
+// 先核对缓存与入站文本的边界，再决定本轮是否可以沿用原始消息。
+func planAssistantReplay(message NeutralMessage) assistantReplayPlan {
+	plan := assistantReplayPlan{lastTool: -1}
+	var inboundTexts []string
+
+	for idx, block := range message.Contents {
 		switch block.Kind {
 		case NeutralContentText:
 			if block.Text != "" {
@@ -213,33 +217,40 @@ func encodeResponsesAssistantMessage(message NeutralMessage) ([]any, error) {
 			if strings.TrimSpace(block.Text) == "" {
 				continue
 			}
-			reasonings = append(reasonings, map[string]any{
-				"type":    "reasoning",
-				"summary": []any{map[string]any{"type": "summary_text", "text": block.Text}},
-				"content": []any{},
-			})
+			plan.reasoning = append(plan.reasoning, block.Text)
 		case NeutralContentToolCall:
-			if replay := matchingResponsesReplay(block); replay != nil {
+			plan.lastTool = idx
+			if replay := block.responsesReplay; replay != nil && matchesResponsesReplay(replay, block, CanonicalJSONString(block.Arguments)) {
 				for _, item := range replay.PrefixItems {
 					if text, ok := replayAssistantMessageText(item); ok {
-						replayMsgTexts = append(replayMsgTexts, text)
+						plan.messages = append(plan.messages, text)
 					}
 				}
 			}
 		}
 	}
 
-	useReplayMessages := false
-	if len(replayMsgTexts) > 0 {
-		if len(inboundTexts) == 0 {
-			useReplayMessages = true
-		} else if _, ok := consumeReplayMessageTexts(inboundTexts, replayMsgTexts); ok {
-			useReplayMessages = true
+	if len(plan.messages) > 0 && len(inboundTexts) > 0 {
+		text := strings.TrimSpace(strings.Join(inboundTexts, "\n"))
+		if _, consumed := stripReplayPrefixesFromText(text, plan.messages); consumed != len(plan.messages) {
+			plan.messages = nil
 		}
 	}
+	return plan
+}
 
-	items := make([]any, 0, len(reasonings)+len(message.Contents)+2)
-	items = append(items, reasonings...)
+// encodeResponsesAssistantMessage 按原始顺序编码助手的思考、commentary、正文与工具调用，
+// 宿主合并多段 commentary 文本时自动按缓存边界拆回各工具前且不重复发送文本。
+func encodeResponsesAssistantMessage(message NeutralMessage) ([]any, error) {
+	plan := planAssistantReplay(message)
+	items := make([]any, 0, len(plan.reasoning)+len(message.Contents)+2)
+	for _, text := range plan.reasoning {
+		items = append(items, map[string]any{
+			"type":    "reasoning",
+			"summary": []any{map[string]any{"type": "summary_text", "text": text}},
+			"content": []any{},
+		})
+	}
 
 	pendingContent := make([]any, 0, 2)
 	trailingContent := make([]any, 0, 1)
@@ -250,14 +261,7 @@ func encodeResponsesAssistantMessage(message NeutralMessage) ([]any, error) {
 		items = append(items, map[string]any{"role": "assistant", "content": *parts})
 		*parts = nil
 	}
-	remainingReplay := replayMsgTexts
-	lastToolPos := -1
-	for idx, block := range message.Contents {
-		if block.Kind == NeutralContentToolCall {
-			lastToolPos = idx
-		}
-	}
-
+	remainingReplay := plan.messages
 	for idx, block := range message.Contents {
 		switch block.Kind {
 		case NeutralContentText:
@@ -265,7 +269,7 @@ func encodeResponsesAssistantMessage(message NeutralMessage) ([]any, error) {
 				continue
 			}
 			text := block.Text
-			if useReplayMessages && len(remainingReplay) > 0 {
+			if len(remainingReplay) > 0 {
 				var consumed int
 				text, consumed = stripReplayPrefixesFromText(text, remainingReplay)
 				remainingReplay = remainingReplay[consumed:]
@@ -273,7 +277,7 @@ func encodeResponsesAssistantMessage(message NeutralMessage) ([]any, error) {
 					continue
 				}
 				// 合并文本被全部 commentary 剥离后若仍有尾随正文，放到最后一个工具之后。
-				if len(remainingReplay) == 0 && idx < lastToolPos {
+				if len(remainingReplay) == 0 && idx < plan.lastTool {
 					trailingContent = append(trailingContent, map[string]any{"type": "output_text", "text": text})
 					continue
 				}
@@ -281,9 +285,9 @@ func encodeResponsesAssistantMessage(message NeutralMessage) ([]any, error) {
 			pendingContent = append(pendingContent, map[string]any{"type": "output_text", "text": text})
 		case NeutralContentToolCall:
 			args := CanonicalJSONString(block.Arguments)
-			if replay := matchingResponsesReplay(block); replay != nil {
+			if replay := block.responsesReplay; replay != nil && matchesResponsesReplay(replay, block, args) {
 				for _, item := range replay.PrefixItems {
-					if !useReplayMessages && stringValue(item, "type") == "message" {
+					if len(plan.messages) == 0 && stringValue(item, "type") == "message" {
 						continue
 					}
 					items = append(items, item)
@@ -303,16 +307,8 @@ func encodeResponsesAssistantMessage(message NeutralMessage) ([]any, error) {
 	return items, nil
 }
 
-func matchingResponsesReplay(block NeutralContent) *ResponsesReasoningBundle {
-	replay := block.responsesReplay
-	if replay == nil {
-		return nil
-	}
-	args := CanonicalJSONString(block.Arguments)
-	if replay.CallID != block.ToolCallID || replay.ToolName != block.ToolName || replay.CanonicalArgs != args {
-		return nil
-	}
-	return replay
+func matchesResponsesReplay(replay *ResponsesReasoningBundle, block NeutralContent, args string) bool {
+	return replay.CallID == block.ToolCallID && replay.ToolName == block.ToolName && replay.CanonicalArgs == args
 }
 
 func replayAssistantMessageText(item map[string]any) (string, bool) {
@@ -329,22 +325,6 @@ func replayAssistantMessageText(item map[string]any) (string, bool) {
 	}
 	text := strings.TrimSpace(b.String())
 	return text, text != ""
-}
-
-func consumeReplayMessageTexts(inboundTexts, replayTexts []string) (string, bool) {
-	remaining := strings.TrimSpace(strings.Join(inboundTexts, "\n"))
-	for _, seg := range replayTexts {
-		seg = strings.TrimSpace(seg)
-		if seg == "" {
-			continue
-		}
-		remaining = strings.TrimLeft(remaining, " \t\r\n")
-		if !strings.HasPrefix(remaining, seg) {
-			return "", false
-		}
-		remaining = remaining[len(seg):]
-	}
-	return strings.TrimSpace(remaining), true
 }
 
 func stripReplayPrefixesFromText(text string, replayTexts []string) (string, int) {

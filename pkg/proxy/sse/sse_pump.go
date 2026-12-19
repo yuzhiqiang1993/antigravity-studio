@@ -8,13 +8,17 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 const sseKeepAliveInterval = 15 * time.Second
+
+type rawReadResult struct {
+	chunk []byte
+	err   error
+}
 
 type sseEventReadResult struct {
 	payload          string
@@ -135,7 +139,7 @@ type pendingFlush struct {
 
 // pumpWithKeepAlive 运行「背压单步读协程 + 定时保活帧」通用泵循环，
 // 供字节直通流（StreamSSEThroughWithHooks）与协议转换流（ConvertStreamWithHooks）共用。
-func pumpWithKeepAlive[T any](
+func pumpWithKeepAlive[T rawReadResult | sseEventReadResult](
 	keepAliveInterval time.Duration,
 	produce func(emit func(item T, waitNext bool) bool),
 	onKeepAlive func() error,
@@ -151,14 +155,8 @@ func pumpWithKeepAlive[T any](
 	stopRead := make(chan struct{})
 	done := make(chan struct{})
 
-	var stopOnce sync.Once
-	signalStop := func() {
-		stopOnce.Do(func() {
-			close(stopRead)
-		})
-	}
 	defer func() {
-		signalStop()
+		close(stopRead)
 		<-done
 	}()
 
@@ -186,16 +184,6 @@ func pumpWithKeepAlive[T any](
 	keepAliveTimer := time.NewTimer(keepAliveInterval)
 	defer keepAliveTimer.Stop()
 
-	resetKeepAlive := func() {
-		if !keepAliveTimer.Stop() {
-			select {
-			case <-keepAliveTimer.C:
-			default:
-			}
-		}
-		keepAliveTimer.Reset(keepAliveInterval)
-	}
-
 	if flush == nil {
 		flush = &pendingFlush{}
 	}
@@ -206,7 +194,7 @@ func pumpWithKeepAlive[T any](
 				return err
 			}
 		case wrapped, ok := <-itemCh:
-			resetKeepAlive()
+			keepAliveTimer.Reset(keepAliveInterval)
 			if !ok {
 				return nil
 			}
@@ -221,11 +209,7 @@ func pumpWithKeepAlive[T any](
 			if !wrapped.waitNext {
 				continue
 			}
-			select {
-			case nextRead <- struct{}{}:
-			case <-stopRead:
-				return nil
-			}
+			nextRead <- struct{}{}
 		case <-keepAliveTimer.C:
 			if onKeepAlive != nil {
 				if err := onKeepAlive(); err != nil {

@@ -187,28 +187,25 @@ func readGeminiPart(
 		return nil
 	}
 
-	if thought {
-		if n := len(*blocks); n > 0 && (*blocks)[n-1].Kind == NeutralContentThinking {
-			(*blocks)[n-1].Text += text
-			if signature != "" {
-				sig := signature
-				(*blocks)[n-1].Signature = &sig
-			}
-			return nil
-		}
-		block := NeutralContent{Kind: NeutralContentThinking, Text: text}
-		if signature != "" {
-			sig := signature
-			block.Signature = &sig
-		}
-		*blocks = append(*blocks, block)
-		return nil
-	}
-
-	// thought=false 的正文即使带签名也按正文处理：签名只对 Gemini 有效，
-	// 不能把回答误判成思考块。
-	*blocks = append(*blocks, NeutralContent{Kind: NeutralContentText, Text: text})
+	appendGeminiText(blocks, text, thought, signature)
 	return nil
+}
+
+// 相邻思考片段沿用最近的非空签名。正文即使带签名也不能误判为思考内容。
+func appendGeminiText(blocks *[]NeutralContent, text string, thought bool, signature string) {
+	if !thought {
+		*blocks = append(*blocks, NeutralContent{Kind: NeutralContentText, Text: text})
+		return
+	}
+	n := len(*blocks)
+	if n == 0 || (*blocks)[n-1].Kind != NeutralContentThinking {
+		*blocks = append(*blocks, NeutralContent{Kind: NeutralContentThinking})
+	}
+	last := &(*blocks)[len(*blocks)-1]
+	last.Text += text
+	if signature != "" {
+		last.Signature = &signature
+	}
 }
 
 const maxGeminiTextInlineBytes = 2 << 20
