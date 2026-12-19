@@ -23,7 +23,7 @@ func (s *StudioService) upstream() *catalogmgr.Service {
 		Resolver: s.catalogResolver(),
 		Paths:    s.paths, Tasks: &s.lifecycle, Clients: s.clientRegistry, Probe: s.catalogProbe, Identities: s.identities, Quotas: s.quotaService, Prices: &s.pricing,
 		Automatic: s.automaticTasks, GatewayPort: s.gatewayPort, Notify: s.notifyDesktop, GetConfig: s.GetConfig,
-		PrimeHost:    func() { effectiveOfficialCatalogHost(s) },
+		PrimeHost:    func() { s.hostEnv().CatalogHost() },
 		ProbeContext: func() network.OutboundProbe { return outboundProbe(s) },
 		CanNotify:    func() bool { return canSendBackgroundDesktopNotice(s) },
 		RefreshToken: func(ctx context.Context, token string) (string, error) {

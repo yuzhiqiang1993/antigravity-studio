@@ -22,13 +22,12 @@ type HostSupervisor struct {
 	observedHosts []model.HostDetailedStatus
 }
 
-// SetObserved 覆盖最新观测到的宿主状态快照，并返回克隆切片。
-func (h *HostSupervisor) SetObserved(hosts []model.HostDetailedStatus) []model.HostDetailedStatus {
+// SetObserved 以新切片发布观测结果，不修改在途请求读取的旧快照。
+func (h *HostSupervisor) SetObserved(hosts []model.HostDetailedStatus) {
 	cloned := slices.Clone(hosts)
 	h.observedMu.Lock()
 	h.observedHosts = cloned
 	h.observedMu.Unlock()
-	return cloned
 }
 
 // MergeObserved 将增量变化的宿主状态合并入当前观测快照。
@@ -56,11 +55,16 @@ func (h *HostSupervisor) MergeObserved(changed []model.HostDetailedStatus) {
 	h.observedMu.Unlock()
 }
 
-// ObservedSnapshot 返回当前观测到的宿主状态快照副本。
+// ObservedSnapshot 返回可独立修改的宿主状态列表。
 func (h *HostSupervisor) ObservedSnapshot() []model.HostDetailedStatus {
+	return slices.Clone(h.ReadOnlyObserved())
+}
+
+// ReadOnlyObserved 仅供内部查询。更新与增量合并均发布新切片，调用方不能修改返回值。
+func (h *HostSupervisor) ReadOnlyObserved() []model.HostDetailedStatus {
 	h.observedMu.RLock()
 	defer h.observedMu.RUnlock()
-	return slices.Clone(h.observedHosts)
+	return h.observedHosts
 }
 
 // WithObserved 在读锁保护下只读访问当前观测到的宿主快照。

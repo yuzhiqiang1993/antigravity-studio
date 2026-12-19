@@ -203,7 +203,7 @@ func (s *Service) activeHostIDs(accounts []model.AccountInfo) []string {
 			emailSet[email] = true
 		}
 	}
-	for _, observed := range s.Catalog.Hosts.ObservedSnapshot() {
+	for _, observed := range s.Catalog.Hosts.ReadOnlyObserved() {
 		if observed.IsRunning && observed.ActiveEmail != nil {
 			if email := strings.ToLower(strings.TrimSpace(*observed.ActiveEmail)); email != "" {
 				emailSet[email] = true

@@ -342,7 +342,7 @@ func CloudCodeUserAgentWithBuild(version, subclient, buildCL string) string {
 
 // UserAgent 返回有安装证据或缓存记录的首个官方宿主 UA。
 func (h *HostProfiles) UserAgent() string {
-	for _, hostType := range model.OfficialCatalogHostPriority {
+	for _, hostType := range model.OfficialCatalogHostPriority() {
 		if ua := h.CloudCodeUserAgentForHost(hostType, ""); ua != "" {
 			return ua
 		}

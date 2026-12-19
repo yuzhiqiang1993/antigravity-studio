@@ -15,7 +15,9 @@ func (s *Service) SetOfficialCatalogAccount(accountID string) error {
 	if accountID != "" {
 		found := false
 		if s.Accounts != nil {
-			for _, a := range s.Accounts.AccountsSnapshotReadOnly() {
+			accounts := s.Accounts.AccountsSnapshotReadOnly()
+			for i := range accounts {
+				a := &accounts[i]
 				if a.ID == accountID {
 					found = true
 					break
@@ -63,30 +65,35 @@ func HostEmail(host string, emails map[string]string, hosts []model.HostDetailed
 }
 
 func (s Resolver) Account(host string) (*model.AccountInfo, error) {
-	return s.accountWithHosts(host, nil)
+	id := ""
+	if cfg := s.Config.ReadOnlySnapshot(); cfg != nil {
+		id = cfg.OfficialCatalogAccountID
+	}
+	var hosts []model.HostDetailedStatus
+	if id == "" {
+		hosts = s.Hosts.ReadOnlyObserved()
+	}
+	account, err := s.readOnlyAccount(host, id, hosts)
+	if err != nil {
+		return nil, err
+	}
+	return new(store.SnapshotAccount(*account)), nil
 }
 
-func (s Resolver) accountWithHosts(host string, hosts []model.HostDetailedStatus) (*model.AccountInfo, error) {
-	id := ""
-	if s.Config != nil {
-		if snap := s.Config.ReadOnlySnapshot(); snap != nil {
-			id = snap.OfficialCatalogAccountID
-		}
-	}
+func (s Resolver) readOnlyAccount(host, id string, hosts []model.HostDetailedStatus) (*model.AccountInfo, error) {
 	email := ""
 	if id == "" {
-		if hosts == nil {
-			hosts = s.Hosts.ObservedSnapshot()
-		}
 		email = HostEmail(host, s.ActiveEmails(), hosts)
 		if email == "" {
 			return nil, network.AccountAuthError("所选宿主当前未登录账号，请登录或选择已录入账号")
 		}
 	}
 	if s.Accounts != nil {
-		for _, a := range s.Accounts.AccountsSnapshotReadOnly() {
+		accounts := s.Accounts.AccountsSnapshotReadOnly()
+		for i := range accounts {
+			a := &accounts[i]
 			if (id != "" && a.ID == id) || (id == "" && strings.EqualFold(strings.TrimSpace(a.Profile.Email), email)) {
-				return new(store.SnapshotAccount(a)), nil
+				return a, nil
 			}
 		}
 	}
@@ -98,19 +105,18 @@ func (s Resolver) accountWithHosts(host string, hosts []model.HostDetailedStatus
 
 // Source 在 probe 锁内用于原子校验，只读取内存状态，不能探测宿主或执行 I/O。
 func (s Resolver) Source() catalog.Source {
-	pref := model.OfficialCatalogHostAuto
-	if s.Config != nil {
-		if snap := s.Config.ReadOnlySnapshot(); snap != nil {
-			pref = model.NormalizeOfficialCatalogHostPreference(snap.OfficialCatalogHost)
-		}
+	pref, id := model.OfficialCatalogHostAuto, ""
+	if cfg := s.Config.ReadOnlySnapshot(); cfg != nil {
+		pref = model.NormalizeOfficialCatalogHostPreference(cfg.OfficialCatalogHost)
+		id = cfg.OfficialCatalogAccountID
 	}
-	hosts := s.Hosts.ObservedSnapshot()
+	hosts := s.Hosts.ReadOnlyObserved()
 	host := model.ResolveEffectiveOfficialCatalogHost(pref, hosts)
 	if len(hosts) == 0 && pref != model.OfficialCatalogHostAuto {
 		host = pref
 	}
 	source := catalog.Source{Host: host, Generation: s.State.generation.Load()}
-	if a, err := s.accountWithHosts(source.Host, hosts); err == nil {
+	if a, err := s.readOnlyAccount(source.Host, id, hosts); err == nil {
 		source.AccountID = a.ID
 	}
 	return source

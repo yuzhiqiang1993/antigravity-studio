@@ -125,7 +125,7 @@ func initializeProxyCatalog(svc *StudioService) {
 	// 并仅当磁盘缓存中的 build_cl 与当前真实安装版本一致时才复用，防旧版本 CL 污染。
 	installedVersions := make(map[string]string, 4)
 	if svc.automaticTasks {
-		for _, h := range detectLocalInstalledHosts(svc, svc.operationContext()) {
+		for _, h := range svc.hostEnv().DetectLocal(svc.operationContext()) {
 			if h.IsInstalled && strings.TrimSpace(h.Version) != "" {
 				key := string(model.NormalizeOfficialCatalogHostType(h.Type))
 				if key != "" && installedVersions[key] == "" {
@@ -158,7 +158,7 @@ func initializeProxyCatalog(svc *StudioService) {
 		proxyServer.SetOnOfficialHostBuildUpdated(upstream.HostBuildUpdated)
 		proxyServer.SetOnUpstreamHealthSignal(upstream.ObserveProxy)
 		proxyServer.SetOfficialCatalogHostProvider(func() model.HostType {
-			return effectiveOfficialCatalogHost(svc)
+			return svc.hostEnv().CatalogHost()
 		})
 		if _, err := svc.pricing.Reload(); err != nil {
 			log.Printf("[Pricing] 初始化计价失败: %v", err)

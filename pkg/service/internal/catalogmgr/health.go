@@ -133,7 +133,7 @@ func resolveOfficialCatalogEmail(s *Service, source catalog.Source) string {
 			return ""
 		}
 	}
-	return HostEmail(source.Host, s.ActiveEmails(), s.Hosts.ObservedSnapshot())
+	return HostEmail(source.Host, s.ActiveEmails(), s.Hosts.ReadOnlyObserved())
 }
 
 func (s *Service) EmitHealth() {

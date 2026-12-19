@@ -1,4 +1,4 @@
-package service
+package hostops
 
 import (
 	"context"
@@ -14,51 +14,44 @@ import (
 
 const hostLaunchVerifyTimeout = 15 * time.Second
 
-// GetHostLaunchPreview 返回通过 Studio 启动指定宿主时将自动附加的命令行参数与环境变量预览。
-func (s *StudioService) GetHostLaunchPreview(hostType string) (*model.HostLaunchPreview, error) {
-	pm := s.processManager
-	hostroute.SyncLaunchConfig(pm, s.configStore)
-	ctx := s.operationContext()
-	cfg := model.AppConfig{}
-	if s.configStore != nil {
-		cfg = s.configStore.Get()
+func (s *Service) preview(ctx context.Context, ht model.HostType, verify bool) (model.HostLaunchPreview, model.AppConfig, network.HostLaunchProxyTargets) {
+	var cfg model.AppConfig
+	if snap := s.Config.ReadOnlySnapshot(); snap != nil {
+		cfg = *snap
 	}
-	proxyEnabled := cfg.IsHostLaunchProxyEnvEnabled()
+	enabled := cfg.IsHostLaunchProxyEnvEnabled()
 	targets := network.HostLaunchProxyTargets{Status: network.HostLaunchProxyStatusDisabled}
-	if proxyEnabled {
+	if enabled {
+		if verify {
+			s.Clients.InvalidateSystemProxyCache()
+		}
 		targets = network.ResolveHostLaunchProxyTargets(ctx, cfg.OutboundProxy, cfg.EffectiveGoProxyPort())
 	}
-	preview := pm.PreviewHostLaunchContext(ctx, model.HostType(hostType), proxyEnabled, targets.HTTPProxyURL, targets.HTTPSProxyURL, targets.Status)
+	preview := s.Processes.PreviewHostLaunchContext(ctx, ht, enabled, targets.HTTPProxyURL, targets.HTTPSProxyURL, targets.Status)
+	return preview, cfg, targets
+}
+
+// GetHostLaunchPreview 返回通过 Studio 启动指定宿主时将自动附加的命令行参数与环境变量预览。
+func (s *Service) GetHostLaunchPreview(hostType string) (*model.HostLaunchPreview, error) {
+	hostroute.SyncLaunchConfig(s.Processes, s.Config)
+	preview, _, _ := s.preview(s.Tasks.OperationContext(), model.HostType(hostType), false)
 	return &preview, nil
 }
 
 // VerifyHostLaunchConfig 对通过 Studio 启动宿主时的路径、参数、回环放行、透传代理和 Google OAuth 认证链路执行一键真实探测。
 // hostType 为空时执行网络页的全局透传环境校验；非空时同时校验该宿主的安装路径和自定义参数。
-func (s *StudioService) VerifyHostLaunchConfig(hostType string) (*model.HostLaunchVerificationResult, error) {
-	pm := s.processManager
-	hostroute.SyncLaunchConfig(pm, s.configStore)
+func (s *Service) VerifyHostLaunchConfig(hostType string) (*model.HostLaunchVerificationResult, error) {
+	hostroute.SyncLaunchConfig(s.Processes, s.Config)
 
-	ctx, cancel := context.WithTimeout(s.operationContext(), hostLaunchVerifyTimeout)
+	ctx, cancel := context.WithTimeout(s.Tasks.OperationContext(), hostLaunchVerifyTimeout)
 	defer cancel()
-
-	cfg := model.AppConfig{}
-	if s.configStore != nil {
-		cfg = s.configStore.Get()
-	}
-
-	proxyEnabled := cfg.IsHostLaunchProxyEnvEnabled()
-	targets := network.HostLaunchProxyTargets{Status: network.HostLaunchProxyStatusDisabled}
-	if proxyEnabled {
-		s.clientRegistry.InvalidateSystemProxyCache()
-		targets = network.ResolveHostLaunchProxyTargets(ctx, cfg.OutboundProxy, cfg.EffectiveGoProxyPort())
-	}
 
 	trimmedHost := strings.TrimSpace(hostType)
 	previewHost := model.HostTypeApp
 	if trimmedHost != "" {
 		previewHost = model.HostType(trimmedHost)
 	}
-	preview := pm.PreviewHostLaunchContext(ctx, previewHost, proxyEnabled, targets.HTTPProxyURL, targets.HTTPSProxyURL, targets.Status)
+	preview, cfg, targets := s.preview(ctx, previewHost, true)
 
 	effectiveTargets := targets
 	if trimmedHost != "" {
@@ -80,12 +73,12 @@ func (s *StudioService) VerifyHostLaunchConfig(hostType string) (*model.HostLaun
 	}
 	gatewayEndpoint := extractPreviewEnv(preview.AutoEnv, model.CloudCodeURLEnv)
 	if trimmedHost == "" && gatewayEndpoint == "" {
-		if port := s.gatewayPort(); port > 0 {
+		if port := s.GatewayPort(); port > 0 {
 			gatewayEndpoint = model.LoopbackHTTPURL(port)
 		}
 	}
 
-	networkChecks := network.VerifyHostLaunchProxy(ctx, effectiveTargets, noProxy, gatewayEndpoint, outboundProbe(s))
+	networkChecks := network.VerifyHostLaunchProxy(ctx, effectiveTargets, noProxy, gatewayEndpoint, s.Probe())
 	checks = append(checks, networkChecks...)
 
 	overall, summary := summarizeHostLaunchVerification(checks, effectiveTargets)

@@ -13,6 +13,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/sqliteutil"
 )
 
 func buildTestBgTaskStepPayloads(toolName string, startedMs, bgMs int64, taskID, logPath, cmd string, isDaemon bool, summary string) ([]byte, []byte) {
@@ -48,7 +49,7 @@ func createTestBgConversationDB(t *testing.T, dbPath string) *sql.DB {
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0755); err != nil {
 		t.Fatal(err)
 	}
-	db, err := sql.Open("sqlite", dbPath)
+	db, err := sqliteutil.Open(dbPath, sqliteutil.WriteTimeout)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +128,7 @@ func TestBackgroundTaskOverviewHUDTrayAndIsolation(t *testing.T) {
 	}
 
 	sumPath := filepath.Join(runtimeDir, "conversation_summaries.db")
-	sumDB, err := sql.Open("sqlite", sumPath)
+	sumDB, err := sqliteutil.Open(sumPath, sqliteutil.WriteTimeout)
 	if err != nil {
 		t.Fatal(err)
 	}

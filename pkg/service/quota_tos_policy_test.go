@@ -332,7 +332,7 @@ func TestClaudeScreeningWiringPersistsProjectIDAndUsesAccountProxy(t *testing.T)
 
 	svc := NewStudioService(cfgStore, accStore, nil, nil, nil, paths)
 	t.Cleanup(func() { CloseStudioService(svc) })
-	updateObservedHosts(svc, []model.HostDetailedStatus{fixtureInstalledApp()})
+	svc.hostEnv().Observe([]model.HostDetailedStatus{fixtureInstalledApp()})
 	if err := svc.SetOfficialCatalogAccount(accProxy.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -484,7 +484,7 @@ func TestSingleQuotaRefreshBypassesBatchQueueAndOfficialModelTestSkipsSuspended(
 
 	svc := NewStudioService(cfgStore, accStore, nil, nil, nil, paths)
 	t.Cleanup(func() { CloseStudioService(svc) })
-	updateObservedHosts(svc, []model.HostDetailedStatus{fixtureInstalledApp()})
+	svc.hostEnv().Observe([]model.HostDetailedStatus{fixtureInstalledApp()})
 
 	batchDone := make(chan struct{})
 	go func() {

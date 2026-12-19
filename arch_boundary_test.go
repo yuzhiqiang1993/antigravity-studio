@@ -53,6 +53,8 @@ var allowedImports = map[string][]string{
 	"pkg/host/statedb":    {"pkg/sqliteutil", "pkg/limitio", "pkg/model", "pkg/session"},
 
 	"pkg/service": {
+		"pkg/sqliteutil", // 仅用于测试夹具，生产代码在下方额外检查。
+		"pkg/service/internal/hostops",
 		"pkg/service/internal/accountmgr",
 		"pkg/service/internal/assistance",
 		"pkg/service/internal/providers",
@@ -76,7 +78,7 @@ var allowedImports = map[string][]string{
 		"pkg/service/internal/sessionstate", "pkg/service/internal/sysmetrics", "pkg/service/internal/updatemgr",
 	},
 	"pkg/service/internal/desktopnotify": {},
-	"pkg/service/internal/hostroute":     {"pkg/host", "pkg/host/ownership", "pkg/model", "pkg/network", "pkg/store"},
+	"pkg/service/internal/hostroute":     {"pkg/host", "pkg/host/ownership", "pkg/model", "pkg/network", "pkg/service/internal/lifecycle", "pkg/store"},
 	"pkg/service/internal/hud":           {"pkg/catalog", "pkg/host", "pkg/host/account", "pkg/host/cdp", "pkg/host/sessionrpc", "pkg/model", "pkg/pool", "pkg/proxy", "pkg/proxy/inflight", "pkg/proxy/requestctx", "pkg/service/internal/hostroute", "pkg/session", "pkg/store"},
 	"pkg/service/internal/sessionstate":  {"pkg/host/statedb", "pkg/model", "pkg/proxy/inflight", "pkg/session", "pkg/store"},
 	"pkg/service/internal/sysmetrics":    {"pkg/model"},
@@ -94,6 +96,7 @@ var allowedImports = map[string][]string{
 	"pkg/service/internal/providers":     {"pkg/catalog", "pkg/model", "pkg/network", "pkg/proxy", "pkg/proxy/requestctx", "pkg/service/internal/lifecycle", "pkg/store"},
 	"pkg/service/internal/assistance":    {"pkg/auth", "pkg/auxiliary", "pkg/catalog", "pkg/host", "pkg/model", "pkg/network", "pkg/pool", "pkg/proxy/byok", "pkg/proxy/requestctx", "pkg/proxy/sse", "pkg/quota", "pkg/service/internal/catalogmgr", "pkg/service/internal/hud", "pkg/service/internal/pricebook", "pkg/service/internal/providers", "pkg/service/internal/quotas", "pkg/service/internal/relay", "pkg/service/internal/sessions", "pkg/store"},
 	"pkg/service/internal/accountmgr":    {"pkg/auth", "pkg/catalog", "pkg/host", "pkg/host/account", "pkg/host/ownership", "pkg/model", "pkg/network", "pkg/pool", "pkg/quota", "pkg/service/internal/hostroute", "pkg/service/internal/lifecycle", "pkg/service/internal/quotas", "pkg/service/internal/syncmgr", "pkg/store"},
+	"pkg/service/internal/hostops":       {"pkg/host", "pkg/host/cdp", "pkg/host/ownership", "pkg/model", "pkg/network", "pkg/proxy", "pkg/service/internal/catalogmgr", "pkg/service/internal/hostroute", "pkg/service/internal/hud"},
 }
 
 // 跨平台文件不会同时编译，在白名单上检查依赖环，禁止引入反向授权。
@@ -157,7 +160,7 @@ func TestPackageDependencyBoundaries(t *testing.T) {
 				if isTest && target == from && strings.HasSuffix(file.Name.Name, "_test") {
 					continue
 				}
-				if !slices.Contains(allowed, target) {
+				if !slices.Contains(allowed, target) || (!isTest && strings.HasPrefix(from, "pkg/service") && target == "pkg/sqliteutil") {
 					t.Errorf("forbidden dependency: %s imports %s", path, target)
 				}
 			} else if !isTest {

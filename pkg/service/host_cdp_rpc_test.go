@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"database/sql"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -32,8 +31,8 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/assistance"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/sqliteutil"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
-	_ "modernc.org/sqlite"
 )
 
 func newTestStudioServiceForCDP(t *testing.T) (*StudioService, *store.AppDataPaths) {
@@ -575,7 +574,7 @@ func TestBridgeGetMetricsAndRealTimePush(t *testing.T) {
 
 func TestOptimizePromptViaService(t *testing.T) {
 	svc, paths := newTestStudioServiceForCDP(t)
-	updateObservedHosts(svc, []model.HostDetailedStatus{fixtureInstalledApp()})
+	svc.hostEnv().Observe([]model.HostDetailedStatus{fixtureInstalledApp()})
 	const selected = "gemini-3.8-flash-low"
 	const alternative = "gemini-3.5-flash-lite"
 	const prompt = "帮我查一下竞态问题并修掉"
@@ -1093,7 +1092,7 @@ func createTestSessionDB(t *testing.T, dbPath string, blobs [][]byte, stepCount 
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
 		t.Fatalf("mkdir session db dir: %v", err)
 	}
-	db, err := sql.Open("sqlite", dbPath)
+	db, err := sqliteutil.Open(dbPath, sqliteutil.WriteTimeout)
 	if err != nil {
 		t.Fatalf("open session db: %v", err)
 	}
@@ -1734,7 +1733,7 @@ func TestComposerHUDSessionDBTimingIncrementalAndUndo(t *testing.T) {
 	}
 
 	// 追加第 3 轮验证增量游标合并
-	rawDB, err := sql.Open("sqlite", dbPath)
+	rawDB, err := sqliteutil.Open(dbPath, sqliteutil.WriteTimeout)
 	if err != nil {
 		t.Fatalf("open raw db append: %v", err)
 	}
@@ -1763,7 +1762,7 @@ func TestComposerHUDSessionDBTimingIncrementalAndUndo(t *testing.T) {
 	}
 
 	// 追加第 3 条有效之后再追加极短流，验证增量累计后 AvgTPS = (100+200)/2 = 150.0 回退
-	rawDBBurst, err := sql.Open("sqlite", dbPath)
+	rawDBBurst, err := sqliteutil.Open(dbPath, sqliteutil.WriteTimeout)
 	if err != nil {
 		t.Fatalf("open raw db burst: %v", err)
 	}
@@ -1786,7 +1785,7 @@ func TestComposerHUDSessionDBTimingIncrementalAndUndo(t *testing.T) {
 	}
 
 	// 模拟 Undo 回滚删掉最后两行：游标检测到 MAX(idx) 缩小后自动重置全扫
-	rawDB2, err := sql.Open("sqlite", dbPath)
+	rawDB2, err := sqliteutil.Open(dbPath, sqliteutil.WriteTimeout)
 	if err != nil {
 		t.Fatalf("open raw db undo: %v", err)
 	}
@@ -2098,16 +2097,22 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(parentDBPath), 0o755); err != nil {
 		t.Fatalf("mkdir conversations dir: %v", err)
 	}
-	parentSQLDB, err := sql.Open("sqlite", parentDBPath)
+	parentSQLDB, err := sqliteutil.Open(parentDBPath, sqliteutil.WriteTimeout)
 	if err != nil {
 		t.Fatalf("open parent session db: %v", err)
 	}
 	defer parentSQLDB.Close()
+	// 结束请求会异步触发拓扑读取。一次提交整张会话表和首个运行步骤，避免读到半初始化状态。
+	tx, err := parentSQLDB.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
 	for _, stmt := range []string{
 		`CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER NOT NULL DEFAULT 0, status INTEGER NOT NULL DEFAULT 0, metadata BLOB)`,
 		`CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB, size INTEGER NOT NULL DEFAULT 0)`,
 	} {
-		if _, err := parentSQLDB.Exec(stmt); err != nil {
+		if _, err := tx.Exec(stmt); err != nil {
 			t.Fatalf("init parent session db schema: %v", err)
 		}
 	}
@@ -2125,8 +2130,11 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 	stepMeta = appendProtoBytesField(stepMeta, 4, toolProto)
 	stepMeta = appendProtoBytesField(stepMeta, 32, tsProto)
 
-	if _, err := parentSQLDB.Exec(`INSERT INTO steps (idx, step_type, status, metadata) VALUES (1, 14, 3, NULL), (2, 15, 3, NULL), (3, 132, 2, ?)`, stepMeta); err != nil {
+	if _, err := tx.Exec(`INSERT INTO steps (idx, step_type, status, metadata) VALUES (1, 14, 3, NULL), (2, 15, 3, NULL), (3, 132, 2, ?)`, stepMeta); err != nil {
 		t.Fatalf("insert running command step: %v", err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatalf("commit running command fixture: %v", err)
 	}
 	svc.hud.InvalidateLocalStepCandidates()
 
@@ -2201,7 +2209,7 @@ func TestSessionAndHUDStepCountUnified(t *testing.T) {
 	createTestSessionDB(t, sessionDBPath, blobs, 3)
 
 	// 追加非用户输入内部步骤（step_type=15 模型生成、132 工具执行），验证不会污染步数口径
-	sessDB, err := sql.Open("sqlite", sessionDBPath)
+	sessDB, err := sqliteutil.Open(sessionDBPath, sqliteutil.WriteTimeout)
 	if err != nil {
 		t.Fatalf("open session db for internal steps: %v", err)
 	}
@@ -2218,7 +2226,7 @@ func TestSessionAndHUDStepCountUnified(t *testing.T) {
 	sessDB.Close()
 
 	// 写入膨胀的宿主摘要步数（420 步），网关只补抓其中 2 条主请求（验证会话列表与 HUD 均能补齐 .db 的 6 次模型调用）
-	sumDB, err := sql.Open("sqlite", filepath.Join(runtimeDir, "conversation_summaries.db"))
+	sumDB, err := sqliteutil.Open(filepath.Join(runtimeDir, "conversation_summaries.db"), sqliteutil.WriteTimeout)
 	if err != nil {
 		t.Fatalf("open conversation_summaries.db: %v", err)
 	}
@@ -2322,7 +2330,7 @@ func TestStudioOverviewIgnoresUnproxiedSessions(t *testing.T) {
 	}) {
 		t.Helper()
 		dbPath := filepath.Join(convDir, convID+".db")
-		db, err := sql.Open("sqlite", dbPath)
+		db, err := sqliteutil.Open(dbPath, sqliteutil.WriteTimeout)
 		if err != nil {
 			t.Fatalf("open db %s: %v", convID, err)
 		}
@@ -2690,7 +2698,7 @@ func TestPromptOptimizeHostIsolationFeedbackAndThrottle(t *testing.T) {
 
 	// 1a. 关闭调度 + 宿主运行中但未登录账号 -> 直接报错，绝不偷用 acc-backup
 	svc.optimizeGuard.Cooldown = -1
-	updateObservedHosts(svc, []model.HostDetailedStatus{{Type: model.HostTypeIDE, IsInstalled: true, IsRunning: true, Version: "1.0.0", ActiveEmail: nil}})
+	svc.hostEnv().Observe([]model.HostDetailedStatus{{Type: model.HostTypeIDE, IsInstalled: true, IsRunning: true, Version: "1.0.0", ActiveEmail: nil}})
 	if _, err := svc.assist().OptimizeAt(ideCtx, model.PromptOptimizeRequest{Text: "优化这段描述"}, upstream.URL); err == nil || !strings.Contains(err.Error(), "未登录") {
 		t.Fatalf("expected signed-out host rejection when relay disabled, got %v", err)
 	}
@@ -2700,7 +2708,7 @@ func TestPromptOptimizeHostIsolationFeedbackAndThrottle(t *testing.T) {
 
 	// 1b. 关闭调度 + 宿主登录未录入邮箱 -> 直接报错，绝不偷用其他号
 	unlistedEmail := "outsider@example.com"
-	updateObservedHosts(svc, []model.HostDetailedStatus{{Type: model.HostTypeIDE, IsInstalled: true, IsRunning: true, Version: "1.0.0", ActiveEmail: &unlistedEmail}})
+	svc.hostEnv().Observe([]model.HostDetailedStatus{{Type: model.HostTypeIDE, IsInstalled: true, IsRunning: true, Version: "1.0.0", ActiveEmail: &unlistedEmail}})
 	if _, err := svc.assist().OptimizeAt(ideCtx, model.PromptOptimizeRequest{Text: "优化这段描述"}, upstream.URL); err == nil || !strings.Contains(err.Error(), unlistedEmail) {
 		t.Fatalf("expected unimported host email rejection, got %v", err)
 	}
@@ -2709,7 +2717,7 @@ func TestPromptOptimizeHostIsolationFeedbackAndThrottle(t *testing.T) {
 	}
 
 	// 1c. 关闭调度 + 宿主登录 ide-host@example.com -> 即使 acc-backup 是全局 IsActive 也严格只用 acc-host
-	updateObservedHosts(svc, []model.HostDetailedStatus{{Type: model.HostTypeIDE, IsInstalled: true, IsRunning: true, Version: "1.0.0", ActiveEmail: &hostEmail}})
+	svc.hostEnv().Observe([]model.HostDetailedStatus{{Type: model.HostTypeIDE, IsInstalled: true, IsRunning: true, Version: "1.0.0", ActiveEmail: &hostEmail}})
 	if _, err := svc.assist().OptimizeAt(ideCtx, model.PromptOptimizeRequest{Text: "优化这段描述"}, upstream.URL); err != nil {
 		t.Fatalf("expected host account optimize to succeed, got %v", err)
 	}
@@ -3280,7 +3288,7 @@ func createTestSessionDBWithSteps(t *testing.T, dbPath string, blobs [][]byte, s
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
 		t.Fatalf("mkdir session db dir: %v", err)
 	}
-	db, err := sql.Open("sqlite", dbPath)
+	db, err := sqliteutil.Open(dbPath, sqliteutil.WriteTimeout)
 	if err != nil {
 		t.Fatalf("open session db: %v", err)
 	}
@@ -3379,7 +3387,7 @@ func TestComposerHUDDirectUnproxiedSubagentsDetection(t *testing.T) {
 
 	// 写入宿主 conversation_summaries.db
 	summaryDBPath := filepath.Join(sharedDir, "conversation_summaries.db")
-	sdb, err := sql.Open("sqlite", summaryDBPath)
+	sdb, err := sqliteutil.Open(summaryDBPath, sqliteutil.WriteTimeout)
 	if err != nil {
 		t.Fatalf("open summary db: %v", err)
 	}
@@ -3469,11 +3477,11 @@ func TestComposerHUDDirectUnproxiedSubagentsDetection(t *testing.T) {
 
 	// 3. 模拟两个活跃子代理结束（step 15 status 8->3 且 summary 翻回 IDLE），缓存必须自动失效并清空 HUD Subagents
 	time.Sleep(15 * time.Millisecond)
-	if gDB, err := sql.Open("sqlite", subGenDB); err == nil {
+	if gDB, err := sqliteutil.Open(subGenDB, sqliteutil.WriteTimeout); err == nil {
 		_, _ = gDB.Exec(`UPDATE steps SET status = 3 WHERE idx = 1`)
 		_ = gDB.Close()
 	}
-	if sdb2, err := sql.Open("sqlite", summaryDBPath); err == nil {
+	if sdb2, err := sqliteutil.Open(summaryDBPath, sqliteutil.WriteTimeout); err == nil {
 		_, _ = sdb2.Exec(`UPDATE conversation_summaries SET status = 'CASCADE_RUN_STATUS_IDLE', not_fully_idle = 0 WHERE conversation_id IN (?, ?)`, subGen, subGap)
 		_ = sdb2.Close()
 	}
@@ -3633,7 +3641,7 @@ func TestComposerHUDSubagentQuotaAndStalePreservation(t *testing.T) {
 	seedAcc("acc-pool", poolEmail, 0.824)
 	seedAcc("acc-sub", subWorkerEmail, 0.385)
 
-	updateObservedHosts(svc, []model.HostDetailedStatus{{
+	svc.hostEnv().Observe([]model.HostDetailedStatus{{
 		Type:        model.HostTypeApp,
 		IsInstalled: true,
 		IsRunning:   true,

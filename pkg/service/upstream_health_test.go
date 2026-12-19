@@ -18,6 +18,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hostops"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
@@ -67,7 +68,7 @@ func newUpstreamHealthTestService(t *testing.T, cloudCodeURL string) (*StudioSer
 		func(context.Context) (bool, error) { return false, nil },
 		func(context.Context) error { return nil },
 	)
-	updateObservedHosts(svc, []model.HostDetailedStatus{
+	svc.hostEnv().Observe([]model.HostDetailedStatus{
 		{
 			Type:             model.HostTypeApp,
 			IsInstalled:      true,
@@ -301,7 +302,7 @@ func TestPrepareHostLaunchLocalGeminiAPIKeyConflictAndClear(t *testing.T) {
 
 func TestHostStatusEventLocalGeminiKeySerializationAndClearProbeTolerance(t *testing.T) {
 	// 1. 完整状态事件应显式序列化 false 与 true；局部事件留 nil 省略该键避免覆盖前端状态。
-	clearedEv := toHostStatusEvent(model.HostDetailedStatus{
+	clearedEv := hostops.StatusEvent(model.HostDetailedStatus{
 		Type:                    model.HostTypeApp,
 		IsInstalled:             true,
 		IntegrationState:        model.IntegrationManaged,
@@ -318,7 +319,7 @@ func TestHostStatusEventLocalGeminiKeySerializationAndClearProbeTolerance(t *tes
 		t.Fatalf("expected explicit false in JSON, got %s", clearedRaw)
 	}
 
-	activeEv := toHostStatusEvent(model.HostDetailedStatus{
+	activeEv := hostops.StatusEvent(model.HostDetailedStatus{
 		Type:                    model.HostTypeApp,
 		IsInstalled:             true,
 		IntegrationState:        model.IntegrationManaged,
@@ -402,7 +403,7 @@ func TestHostStatusEventLocalGeminiKeySerializationAndClearProbeTolerance(t *tes
 
 	// 2a. 清除成功但二次探测遇到账号读取失败（500）→ 仍应返回 nil 且已清空观测状态
 	credPresent.Store(true)
-	updateObservedHosts(svc, []model.HostDetailedStatus{{
+	svc.hostEnv().Observe([]model.HostDetailedStatus{{
 		Type:                    model.HostTypeApp,
 		IsInstalled:             true,
 		IntegrationState:        model.IntegrationManaged,

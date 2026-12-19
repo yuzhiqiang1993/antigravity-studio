@@ -137,11 +137,8 @@ type HostVersionInfo struct {
 const OfficialCatalogHostAuto = "auto"
 
 // OfficialCatalogHostPriority 定义官方目录与宿主请求参数的默认优先级：App > CLI > VS Code 扩展 > IDE。
-var OfficialCatalogHostPriority = []HostType{
-	HostTypeApp,
-	HostTypeCLI,
-	HostTypeExtension,
-	HostTypeIDE,
+func OfficialCatalogHostPriority() [4]HostType {
+	return [...]HostType{HostTypeApp, HostTypeCLI, HostTypeExtension, HostTypeIDE}
 }
 
 // NormalizeCoreHostType 将宿主标识收成 app、ide、cli 或 extension。
@@ -193,44 +190,41 @@ func NormalizeOfficialCatalogHostPreference(raw string) string {
 //  2. 安装多个宿主且用户手动指定了仍已安装的宿主时使用手动选择；
 //  3. 自动模式下优先选择正在运行的宿主，多开或全未运行时按 App > CLI > VS Code 扩展 > IDE 取首项。
 func ResolveEffectiveOfficialCatalogHost(preference string, hosts []HostDetailedStatus) HostType {
-	installedSet := make(map[HostType]bool, len(OfficialCatalogHostPriority))
-	runningSet := make(map[HostType]bool, len(OfficialCatalogHostPriority))
+	priority := OfficialCatalogHostPriority()
+	var installed, running [len(priority)]bool
 	for _, h := range hosts {
 		key := NormalizeOfficialCatalogHostType(h.Type)
-		if key == "" {
+		for i, kind := range priority {
+			if key == kind {
+				installed[i] = installed[i] || h.IsInstalled
+				running[i] = running[i] || h.IsRunning
+				break
+			}
+		}
+	}
+	pref := NormalizeOfficialCatalogHostPreference(preference)
+	first, active := -1, -1
+	for i, kind := range priority {
+		if !installed[i] {
 			continue
 		}
-		if h.IsInstalled {
-			installedSet[key] = true
+		if kind == pref {
+			return kind
 		}
-		if h.IsRunning {
-			runningSet[key] = true
+		if first < 0 {
+			first = i
 		}
-	}
-
-	var installed []HostType
-	for _, key := range OfficialCatalogHostPriority {
-		if installedSet[key] {
-			installed = append(installed, key)
+		if active < 0 && running[i] {
+			active = i
 		}
 	}
-	if len(installed) == 0 {
-		return HostTypeApp
+	if active >= 0 {
+		return priority[active]
 	}
-	if len(installed) == 1 {
-		return installed[0]
+	if first >= 0 {
+		return priority[first]
 	}
-
-	pref := NormalizeOfficialCatalogHostPreference(preference)
-	if pref != OfficialCatalogHostAuto && installedSet[pref] {
-		return pref
-	}
-	for _, key := range installed {
-		if runningSet[key] {
-			return key
-		}
-	}
-	return installed[0]
+	return HostTypeApp
 }
 
 // ParseParentSessionID 从约定格式（parent::child）的会话 ID 中提取父会话 ID。
