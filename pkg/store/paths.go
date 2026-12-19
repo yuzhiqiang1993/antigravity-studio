@@ -59,19 +59,19 @@ func DefaultAppDataDir() string {
 	}
 	switch runtime.GOOS {
 	case "darwin":
-		return filepath.Join(home, "Library", "Application Support", "Antigravity Studio")
+		return filepath.Join(home, "Library", "Application Support", model.AppName)
 	case "windows":
 		appData := os.Getenv("APPDATA")
 		if strings.TrimSpace(appData) == "" {
 			appData = filepath.Join(home, "AppData", "Roaming")
 		}
-		return filepath.Join(appData, "Antigravity Studio")
+		return filepath.Join(appData, model.AppName)
 	default:
 		configHome := os.Getenv("XDG_CONFIG_HOME")
 		if strings.TrimSpace(configHome) == "" {
 			configHome = filepath.Join(home, ".config")
 		}
-		return filepath.Join(configHome, "Antigravity Studio")
+		return filepath.Join(configHome, model.AppName)
 	}
 }
 

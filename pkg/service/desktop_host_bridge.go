@@ -1,6 +1,9 @@
 package service
 
-import "github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/desktop"
+import (
+	"github.com/egoist/mygo"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/desktop"
+)
 
 // DesktopHostBridge 保持桌面组合根使用的回调契约。
 type DesktopHostBridge = desktop.Bridge
@@ -30,4 +33,20 @@ func (s *StudioService) desktopHostBridge() DesktopHostBridge {
 	bridge := s.desktopHost
 	s.mu.RUnlock()
 	return bridge
+}
+
+// SetMainWindow 设置关联的主窗口引用（包级函数，避免暴露为 MyGo 前端 RPC）。
+func SetMainWindow(s *StudioService, win *mygo.Window) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.mainWindow = win
+}
+
+func (s *StudioService) window() *mygo.Window {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.mainWindow
 }

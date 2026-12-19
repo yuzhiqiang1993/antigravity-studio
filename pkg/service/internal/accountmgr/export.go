@@ -199,7 +199,7 @@ func (s *Service) ExportWithDialog(format, title string, save func(mygo.SaveDial
 	if format != "studio" {
 		name = format
 	}
-	defaultPath := "antigravity-studio-" + name + "-" + time.Now().Format("20060102-150405") + ".json"
+	defaultPath := "antigravity-studio-" + name + "-" + time.Now().Format(model.ExportTimestampLayout) + ".json"
 	if format == "cpa" {
 		defaultPath = cpaAccountFilename(accounts[0])
 	}

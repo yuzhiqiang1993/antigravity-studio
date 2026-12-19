@@ -1,6 +1,7 @@
 package main
 
 import (
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -85,7 +86,7 @@ var allowedImports = map[string][]string{
 	"pkg/service/internal/hud":           {"pkg/catalog", "pkg/host", "pkg/host/account", "pkg/host/cdp", "pkg/host/sessionrpc", "pkg/model", "pkg/pool", "pkg/proxy", "pkg/proxy/inflight", "pkg/proxy/requestctx", "pkg/service/internal/hostroute", "pkg/session", "pkg/store"},
 	"pkg/service/internal/sessionstate":  {"pkg/host/statedb", "pkg/model", "pkg/proxy/inflight", "pkg/session", "pkg/store"},
 	"pkg/service/internal/sysmetrics":    {"pkg/model"},
-	"pkg/service/internal/updatemgr":     {"pkg/model", "pkg/update"},
+	"pkg/service/internal/updatemgr":     {"pkg/model", "pkg/network", "pkg/service/internal/lifecycle", "pkg/store", "pkg/update"},
 	"pkg/service/internal/lifecycle":     {},
 	"pkg/service/internal/syncmgr":       {"pkg/model", "pkg/network", "pkg/service/internal/lifecycle", "pkg/store", "pkg/syncvault"},
 	"pkg/service/internal/nodechecks":    {"pkg/limitio", "pkg/model", "pkg/network", "pkg/network/nodecheck", "pkg/service/internal/lifecycle", "pkg/store"},
@@ -102,7 +103,7 @@ var allowedImports = map[string][]string{
 	"pkg/service/internal/hostops":       {"pkg/host", "pkg/host/cdp", "pkg/host/ownership", "pkg/model", "pkg/network", "pkg/proxy", "pkg/service/internal/catalogmgr", "pkg/service/internal/hostroute", "pkg/service/internal/hud"},
 	"pkg/service/internal/netops":        {"pkg/model", "pkg/network", "pkg/proxy", "pkg/service/internal/lifecycle", "pkg/store"},
 	"pkg/service/internal/settings":      {"pkg/catalog", "pkg/host/cdp", "pkg/model", "pkg/network", "pkg/quota", "pkg/service/internal/assistance", "pkg/service/internal/desktop", "pkg/service/internal/hud", "pkg/service/internal/pricebook", "pkg/service/internal/relay", "pkg/store"},
-	"pkg/service/internal/desktop":       {},
+	"pkg/service/internal/desktop":       {"pkg/auth", "pkg/model", "pkg/proxy", "pkg/service/internal/sysmetrics", "pkg/store"},
 }
 
 // 跨平台文件不会同时编译，在白名单上检查依赖环，禁止引入反向授权。
@@ -182,4 +183,86 @@ func TestPackageDependencyBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// 对外方法保留绑定签名及必要的结果类型转换。状态和业务分支应归属各领域子包。
+func TestStudioServiceFacade(t *testing.T) {
+	const maxFiles = 28
+	paths, err := filepath.Glob("pkg/service/*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, methods := 0, 0
+	fset := token.NewFileSet()
+	for _, path := range paths {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		files++
+		f, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range f.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Recv == nil || !fn.Name.IsExported() {
+				continue
+			}
+			typ := fn.Recv.List[0].Type
+			if ptr, ok := typ.(*ast.StarExpr); ok {
+				typ = ptr.X
+			}
+			name, ok := typ.(*ast.Ident)
+			if !ok || name.Name != "StudioService" {
+				continue
+			}
+			methods++
+			if !forwardsServiceCall(fn.Body) {
+				t.Errorf("%s: move business logic for %s to a domain package", fset.Position(fn.Pos()), fn.Name)
+			}
+		}
+	}
+	if files == 0 || methods == 0 || files > maxFiles {
+		t.Fatalf("unexpected StudioService facade: %d files (max %d), %d methods", files, maxFiles, methods)
+	}
+	t.Logf("StudioService: %d production files, %d forwarding methods", files, methods)
+}
+
+func forwardsServiceCall(body *ast.BlockStmt) bool {
+	if body == nil || len(body.List) == 0 || len(body.List) > 2 {
+		return false
+	}
+	var call ast.Expr
+	switch first := body.List[0].(type) {
+	case *ast.ReturnStmt:
+		if len(first.Results) == 1 && len(body.List) == 1 {
+			call = first.Results[0]
+		}
+	case *ast.ExprStmt:
+		if len(body.List) == 1 {
+			call = first.X
+		}
+	case *ast.AssignStmt:
+		// 内部结果在返回前可转换为绑定使用的同构公开类型。
+		if len(body.List) == 2 && len(first.Rhs) == 1 && first.Tok == token.DEFINE {
+			if _, ok := body.List[1].(*ast.ReturnStmt); ok {
+				call = first.Rhs[0]
+			}
+		}
+	}
+	invoke, ok := call.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	if _, ok := invoke.Fun.(*ast.SelectorExpr); !ok {
+		return false
+	}
+	simple := true
+	ast.Inspect(body, func(n ast.Node) bool {
+		if _, ok := n.(*ast.FuncLit); ok {
+			simple = false
+		}
+		return simple
+	})
+	return simple
 }

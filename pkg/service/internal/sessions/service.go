@@ -1,7 +1,6 @@
 package sessions
 
 import (
-	"github.com/egoist/mygo"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
@@ -26,7 +25,6 @@ type Service struct {
 	Pricing               hud.PricingProvider
 	ParentSessionResolver func(string) string
 	HUD                   *hud.Deps
-	Window                func() *mygo.Window
 }
 
 // ResolveRoots 为会话与 HUD 选择同一组数据根目录，不缓存跨实例路径。

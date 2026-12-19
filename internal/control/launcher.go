@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 func launchStudioBackground(stateHint *StateFile) error {
@@ -64,8 +66,8 @@ func defaultStudioInstallPaths() []string {
 	switch runtime.GOOS {
 	case "darwin":
 		return []string{
-			"/Applications/Antigravity Studio.app/Contents/MacOS/Antigravity Studio",
-			filepath.Join(home, "Applications", "Antigravity Studio.app", "Contents", "MacOS", "Antigravity Studio"),
+			filepath.Join("/Applications", model.AppName+".app", "Contents", "MacOS", model.AppName),
+			filepath.Join(home, "Applications", model.AppName+".app", "Contents", "MacOS", model.AppName),
 		}
 	case "windows":
 		localAppData := strings.TrimSpace(os.Getenv("LOCALAPPDATA"))
@@ -73,8 +75,8 @@ func defaultStudioInstallPaths() []string {
 			localAppData = filepath.Join(home, "AppData", "Local")
 		}
 		return []string{
-			filepath.Join(localAppData, "Programs", "Antigravity Studio", "Antigravity Studio.exe"),
-			filepath.Join(os.Getenv("ProgramFiles"), "Antigravity Studio", "Antigravity Studio.exe"),
+			filepath.Join(localAppData, "Programs", model.AppName, model.AppName+".exe"),
+			filepath.Join(os.Getenv("ProgramFiles"), model.AppName, model.AppName+".exe"),
 		}
 	default:
 		return []string{
