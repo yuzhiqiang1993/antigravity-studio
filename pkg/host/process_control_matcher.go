@@ -91,7 +91,7 @@ func (m controlProcessMatcher) classifyCandidate(s ProcessSnapshot) controlCandi
 			return verdict
 		}
 	}
-	if m.hostType != model.HostTypeCLI && hasCommandFlag(s.CommandLine, "--type") {
+	if m.hostType != model.HostTypeCLI && processTypeFlag.present(s.CommandLine) {
 		return controlCandidateVerdict{}
 	}
 
@@ -141,7 +141,7 @@ func (m controlProcessMatcher) verifyControlTarget(s ProcessSnapshot, matches bo
 		cliArgv = commandExecutable(s.CommandLine)
 	}
 	candidatePath := m.isCLICandidatePath(s, cliArgv)
-	if m.hostType == model.HostTypeCLI && (isLanguageServerProcess(s) || hasCommandFlag(s.CommandLine, "--hub") || hasCommandFlag(s.CommandLine, "--hub-port")) {
+	if m.hostType == model.HostTypeCLI && (isLanguageServerProcess(s) || hubFlag.present(s.CommandLine) || hubPortFlag.present(s.CommandLine)) {
 		owner, known := languageServerHost(s)
 		if known && owner != model.HostTypeCLI {
 			return controlCandidateVerdict{}

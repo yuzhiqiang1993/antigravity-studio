@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -39,7 +38,7 @@ func detectLocalInstalledHosts(s *StudioService, ctx context.Context) []model.Ho
 			customPaths = snap.CustomHostPaths
 		}
 	}
-	localHosts := host.DetectInstalledHostsLocal(ctx, customPaths)
+	localHosts := s.hostManager.DetectInstalledHostsLocal(ctx, customPaths)
 	if len(localHosts) > 0 {
 		updateObservedHosts(s, localHosts)
 	}

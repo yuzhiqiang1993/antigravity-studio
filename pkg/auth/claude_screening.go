@@ -124,9 +124,6 @@ type ClaudeScreeningService struct {
 
 // NewClaudeScreeningService 创建筛查服务。
 func NewClaudeScreeningService(deps ClaudeScreeningDeps) *ClaudeScreeningService {
-	if deps.ClientRegistry == nil {
-		deps.ClientRegistry = network.NewRegistry()
-	}
 	return &ClaudeScreeningService{
 		deps: deps,
 		progress: ClaudeScreeningProgress{

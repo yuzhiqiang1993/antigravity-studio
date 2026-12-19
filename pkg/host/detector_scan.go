@@ -159,7 +159,7 @@ func scannedHostType(snapshot ProcessSnapshot, configured map[model.HostType]str
 		return hostType, true
 	}
 	if len(configured) == 0 || snapshot.PID == os.Getpid() || snapshot.executableUnverified || snapshot.startTimeUnverified || snapshot.startTime == 0 ||
-		isStudioProcess(processExecutable(snapshot)) || isLanguageServerProcess(snapshot) || hasCommandFlag(snapshot.CommandLine, "--type") {
+		isStudioProcess(processExecutable(snapshot)) || isLanguageServerProcess(snapshot) || processTypeFlag.present(snapshot.CommandLine) {
 		return "", false
 	}
 	var matched model.HostType

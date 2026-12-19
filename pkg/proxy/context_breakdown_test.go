@@ -6,6 +6,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/byok"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/inflight"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
@@ -196,7 +197,7 @@ func TestResolveModelContextLimitPriority(t *testing.T) {
 	ptr64 := func(v int64) *int64 { return &v }
 	ptrStr := func(s string) *string { return &s }
 
-	probe := catalog.NewProbe()
+	probe := catalog.NewProbe(network.NewRegistry())
 	rawCatalog := `{
 		"response": {
 			"models": {
@@ -339,7 +340,7 @@ func planACatalogProbe(t *testing.T) *catalog.Probe {
 			}
 		}
 	}`
-	probe := catalog.NewProbe()
+	probe := catalog.NewProbe(network.NewRegistry())
 	if err := probe.SetRawCatalog(rawCatalog, nil); err != nil {
 		t.Fatalf("SetRawCatalog failed: %v", err)
 	}

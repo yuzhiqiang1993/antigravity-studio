@@ -74,7 +74,7 @@ func (s *HostAccountSyncService) FallbackRunningHostEmail(hostType model.HostTyp
 	}
 
 	if hostType == model.HostTypeApp {
-		if storageEmail, storageModTime := readAppStorageEmailWithTime(); storageEmail != "" {
+		if storageEmail, storageModTime := s.credentials.readAppStorageEmailWithTime(); storageEmail != "" {
 			if best.email == "" || (!storageModTime.IsZero() && (best.at.IsZero() || storageModTime.After(best.at))) {
 				return storageEmail
 			}

@@ -19,10 +19,10 @@ import (
 // 探测沿用网关相同的上游地址、UA 与主账号凭据：只有拿到 Google 的 2xx 会话响应才算通过，
 // 单纯 TCP/TLS 握手不再视为成功。
 func (s *StudioService) TestOutboundProxy(cfg model.OutboundProxyConfig) (*model.OutboundProxyTestResult, error) {
-	network.InvalidateSystemProxyCache()
+	s.clientRegistry.InvalidateSystemProxyCache()
 	ctx, cancel := context.WithTimeout(s.operationContext(), 20*time.Second)
 	defer cancel()
-	res := network.TestOutboundProxy(ctx, cfg, outboundProbe(s), s.gatewayPort())
+	res := s.clientRegistry.TestOutboundProxy(ctx, cfg, outboundProbe(s), s.gatewayPort())
 	observeOutboundTestResult(s, cfg, res)
 	return res, nil
 }
@@ -70,7 +70,7 @@ func (s *StudioService) TestAccountProxy(accountID string, proxyConfig model.Acc
 
 	ctx, cancel := context.WithTimeout(s.operationContext(), 20*time.Second)
 	defer cancel()
-	return network.TestOutboundProxy(ctx, outboundCfg, accountOutboundProbe(s, accountID), s.gatewayPort()), nil
+	return s.clientRegistry.TestOutboundProxy(ctx, outboundCfg, accountOutboundProbe(s, accountID), s.gatewayPort()), nil
 }
 
 func accountOutboundProbe(s *StudioService, accountID string) network.OutboundProbe {
@@ -139,7 +139,7 @@ func derefStr(v *string) string {
 //
 // 纯本地检查，不发起请求。
 func (s *StudioService) InspectOutboundProxy(cfg model.OutboundProxyConfig) model.OutboundProxyInspection {
-	return network.InspectOutboundProxy(cfg, environmentMap(), s.gatewayPort())
+	return s.clientRegistry.InspectOutboundProxy(cfg, environmentMap(), s.gatewayPort())
 }
 
 func environmentMap() map[string]string {
@@ -157,11 +157,11 @@ func environmentMap() map[string]string {
 //
 // 判定在前端本地化，因此这里不返回任何文案；探测本身在 12 秒内完成。
 func (s *StudioService) DiagnoseNetwork() model.NetworkDiagnosis {
-	network.InvalidateSystemProxyCache()
+	s.clientRegistry.InvalidateSystemProxyCache()
 	port := s.gatewayPort()
 	proxiesConfigured := false
 	if s.configStore != nil {
-		inspection := network.InspectOutboundProxy(s.configStore.Get().OutboundProxy, environmentMap(), port)
+		inspection := s.clientRegistry.InspectOutboundProxy(s.configStore.Get().OutboundProxy, environmentMap(), port)
 		proxiesConfigured = len(inspection.EffectiveProxies) > 0
 	}
 	ctx, cancel := context.WithTimeout(s.operationContext(), 12*time.Second)
@@ -209,16 +209,15 @@ func (s *StudioService) ExplainNetworkDiagnosis(diag model.NetworkDiagnosis) str
 
 // DetectGlobalEgressRegion 通过 Google 条款页自动探测当前全局出站代理的实际出口国家/地区。
 func (s *StudioService) DetectGlobalEgressRegion() (*model.EgressRegionResult, error) {
-	network.InvalidateSystemProxyCache()
+	s.clientRegistry.InvalidateSystemProxyCache()
 	ctx, cancel := context.WithTimeout(s.operationContext(), 10*time.Second)
 	defer cancel()
 
-	var client *http.Client
-	if s.clientRegistry != nil {
-		var cleanup func()
-		client, cleanup = s.clientRegistry.NewEphemeralAPIClient(8 * time.Second)
-		defer cleanup()
+	if s.clientRegistry == nil {
+		return nil, network.ErrMissingOutboundClient
 	}
+	client, cleanup := s.clientRegistry.NewEphemeralAPIClient(8 * time.Second)
+	defer cleanup()
 	return network.DetectEgressRegion(ctx, client), nil
 }
 
@@ -301,7 +300,7 @@ func (s *StudioService) GetAntigravityRegions(force bool) model.AntigravityRegio
 // ProbeCurrentNetwork 匿名探测当前全局出站路由的 Antigravity 可用性、出口地区与本地网关健康。
 // 全程不携带任何 Google 账号凭据，也不复用旧连接池中的空闲隧道。
 func (s *StudioService) ProbeCurrentNetwork() model.CurrentNetworkStatus {
-	network.InvalidateSystemProxyCache()
+	s.clientRegistry.InvalidateSystemProxyCache()
 	ctx, cancel := context.WithTimeout(s.operationContext(), 10*time.Second)
 	defer cancel()
 
@@ -317,7 +316,7 @@ func (s *StudioService) ProbeCurrentNetwork() model.CurrentNetworkStatus {
 		defer cleanup()
 	}
 
-	return network.ProbeCurrentNetwork(ctx, network.CurrentNetworkOptions{
+	return s.clientRegistry.ProbeCurrentNetwork(ctx, network.CurrentNetworkOptions{
 		Client:          client,
 		OutboundConfig:  cfg,
 		PublicRegionURL: network.CloudflareTraceURL,

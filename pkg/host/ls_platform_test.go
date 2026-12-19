@@ -104,10 +104,10 @@ func TestLSPlatformOwnership(t *testing.T) {
 			t.Fatalf("main process classified as %s, want %s", got, tt.want)
 		}
 	}
-	if got := extractCommandFlag(`agy --app_data_dir="C:\Users\测试 用户\data" --csrf_token_extra=bad --csrf_token 'good-token'`, "--app_data_dir"); got != `C:\Users\测试 用户\data` {
+	if got := dataDirFlag.extract(`agy --app_data_dir="C:\Users\测试 用户\data" --csrf_token_extra=bad --csrf_token 'good-token'`); got != `C:\Users\测试 用户\data` {
 		t.Fatalf("quoted path=%q", got)
 	}
-	if got := extractCommandFlag(`agy --csrf_token_extra=bad --csrf_token 'good-token'`, "--csrf_token"); got != "good-token" {
+	if got := csrfFlag.extract(`agy --csrf_token_extra=bad --csrf_token 'good-token'`); got != "good-token" {
 		t.Fatalf("token=%q", got)
 	}
 }
@@ -162,8 +162,7 @@ func TestLSPlatformLinuxExecutableBoundaries(t *testing.T) {
 }
 
 func TestLSPlatformExecutableIdentityDelivery(t *testing.T) {
-	ClearLanguageServerPortCache()
-	t.Cleanup(ClearLanguageServerPortCache)
+	var hints languageServerPorts
 	snapshot := ProcessSnapshot{PID: 42, CommandLine: "language_server --csrf_token=fixture", executablePath: "/opt/antigravity/resources/bin/language_server"}
 	snapshots := []ProcessSnapshot{snapshot}
 	h := NewConnectRPCHandler()
@@ -182,11 +181,11 @@ func TestLSPlatformExecutableIdentityDelivery(t *testing.T) {
 	if hasTarget, err := m.hasDeliveryTargetContext(context.Background(), model.HostTypeApp); err != nil || !hasTarget {
 		t.Fatalf("confirmed executable was lost before delivery: %v %v", hasTarget, err)
 	}
-	candidates, err := languageServerCandidates(context.Background(), model.HostTypeApp, snapshots, h.findListeningPorts)
+	candidates, err := hints.languageServerCandidates(context.Background(), model.HostTypeApp, snapshots, h.findListeningPorts)
 	if err != nil || len(candidates) != 1 || candidates[0].identity.executablePath != snapshot.executablePath {
 		t.Fatalf("email discovery lost executable: %+v %v", candidates, err)
 	}
-	lsPortCache.Store(candidates[0].identity, lsCachedPort{Port: 60000, Timestamp: time.Now()})
+	hints.remember(candidates[0].identity, 60000)
 	if n, err := h.BroadcastProxyURLForHost(context.Background(), 8321, model.HostTypeApp); err != nil || n != 1 || deliveries != 1 {
 		t.Fatalf("confirmed executable was not delivered: %d %v deliveries=%d", n, err, deliveries)
 	}
@@ -195,7 +194,7 @@ func TestLSPlatformExecutableIdentityDelivery(t *testing.T) {
 	}
 	// 相同 PID/argv 被另一安装复用，必须失效端点、节流和邮箱端口缓存。
 	snapshots[0].executablePath = "/other/antigravity/resources/bin/language_server"
-	candidates, err = languageServerCandidates(context.Background(), model.HostTypeApp, snapshots, h.findListeningPorts)
+	candidates, err = hints.languageServerCandidates(context.Background(), model.HostTypeApp, snapshots, h.findListeningPorts)
 	if err != nil || len(candidates) != 1 || !reflect.DeepEqual(candidates[0].Ports, []int{50400}) {
 		t.Fatalf("email cache crossed executable identity: %+v %v", candidates, err)
 	}
@@ -472,8 +471,7 @@ func TestLSPlatformBroadcastAndCacheIsolation(t *testing.T) {
 }
 
 func TestLSPlatformPortDiscoveryAndEmailCandidates(t *testing.T) {
-	ClearLanguageServerPortCache()
-	t.Cleanup(ClearLanguageServerPortCache)
+	var hints languageServerPorts
 	fake := func(_ context.Context, name string, args ...string) ([]byte, error) {
 		if name != "netstat.exe" || !reflect.DeepEqual(args, []string{"-ano", "-p", "tcp"}) {
 			t.Fatalf("unexpected command %s %v", name, args)
@@ -484,13 +482,13 @@ func TestLSPlatformPortDiscoveryAndEmailCandidates(t *testing.T) {
 		return discoverListeningPorts(ctx, "windows", pid, fake)
 	}
 	snapshot := ProcessSnapshot{PID: 42, CommandLine: `"C:\Programs\Antigravity\resources\bin\language_server.exe" --csrf_token=app --https_server_port=0`}
-	cs, err := languageServerCandidates(context.Background(), "app", []ProcessSnapshot{snapshot}, find)
+	cs, err := hints.languageServerCandidates(context.Background(), "app", []ProcessSnapshot{snapshot}, find)
 	if err != nil || len(cs) != 1 || !reflect.DeepEqual(cs[0].Ports, []int{50200}) {
 		t.Fatalf("Windows dynamic ports=%v err=%v", cs, err)
 	}
-	lsPortCache.Store(cs[0].identity, lsCachedPort{Port: 60000, Timestamp: time.Now()})
+	hints.remember(cs[0].identity, 60000)
 	snapshot.CommandLine = `/custom/extensions/antigravity/bin/language_server --csrf_token=ide`
-	cs, err = languageServerCandidates(context.Background(), "ide", []ProcessSnapshot{snapshot}, find)
+	cs, err = hints.languageServerCandidates(context.Background(), "ide", []ProcessSnapshot{snapshot}, find)
 	if err != nil || len(cs) != 1 || !reflect.DeepEqual(cs[0].Ports, []int{50200}) {
 		t.Fatal("email cache crossed host identity")
 	}
@@ -498,7 +496,7 @@ func TestLSPlatformPortDiscoveryAndEmailCandidates(t *testing.T) {
 	findMissing := func(ctx context.Context, pid int) ([]int, error) {
 		return discoverListeningPorts(ctx, "linux", pid, func(context.Context, string, ...string) ([]byte, error) { return nil, missing })
 	}
-	cs, err = languageServerCandidates(context.Background(), "ide", []ProcessSnapshot{snapshot}, findMissing)
+	cs, err = hints.languageServerCandidates(context.Background(), "ide", []ProcessSnapshot{snapshot}, findMissing)
 	if len(cs) != 0 || !errors.Is(err, exec.ErrNotFound) || !strings.Contains(err.Error(), "lsof") {
 		t.Fatalf("missing lsof concealed: %v %v", cs, err)
 	}
@@ -510,7 +508,7 @@ func TestLSPlatformPortDiscoveryAndEmailCandidates(t *testing.T) {
 	}
 	// 无法校验监听进程时，命令行端口也不能用于发送令牌。
 	snapshot.CommandLine += " --https_server_port=50400"
-	cs, err = languageServerCandidates(context.Background(), "ide", []ProcessSnapshot{snapshot}, findMissing)
+	cs, err = hints.languageServerCandidates(context.Background(), "ide", []ProcessSnapshot{snapshot}, findMissing)
 	if len(cs) != 0 || !errors.Is(err, exec.ErrNotFound) {
 		t.Fatalf("unverified explicit port accepted=%v %v", cs, err)
 	}
@@ -570,8 +568,7 @@ type lsFailingReader struct{}
 func (lsFailingReader) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
 
 func TestLSPlatformEmailFailurePropagation(t *testing.T) {
-	ClearLanguageServerPortCache()
-	t.Cleanup(ClearLanguageServerPortCache)
+	var hints languageServerPorts
 	for _, scenario := range []string{"transport", "status", "read", "oversize", "json", "shape", "email", "empty", "success", "fallback", "canceled"} {
 		t.Run(scenario, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
@@ -609,7 +606,7 @@ func TestLSPlatformEmailFailurePropagation(t *testing.T) {
 			if scenario == "fallback" {
 				candidates = append(candidates, lsCandidate{PID: 22, Ports: []int{10022}})
 			}
-			info, err := probeLanguageServerCandidateUserStatus(ctx, candidates, nil, func(ctx context.Context, c lsCandidate, port int) (lsUserStatusInfo, error) {
+			info, err := hints.probeLanguageServerCandidateUserStatus(ctx, candidates, nil, func(ctx context.Context, c lsCandidate, port int) (lsUserStatusInfo, error) {
 				return requestLanguageServerUserStatusInfoWithClient(ctx, c, port, client)
 			})
 			switch scenario {
@@ -634,7 +631,7 @@ func TestLSPlatformEmailFailurePropagation(t *testing.T) {
 	}
 	for _, token := range []string{"", " --csrf_token=fixture"} {
 		snapshots := []ProcessSnapshot{{PID: 11, CommandLine: `/opt/antigravity/resources/bin/language_server` + token}}
-		if _, err := languageServerCandidates(context.Background(), "app", snapshots, func(context.Context, int) ([]int, error) { return nil, nil }); err == nil {
+		if _, err := hints.languageServerCandidates(context.Background(), "app", snapshots, func(context.Context, int) ([]int, error) { return nil, nil }); err == nil {
 			t.Fatal("known LS with unavailable token/port became an empty successful scan")
 		}
 	}

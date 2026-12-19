@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
 func TestParseCredentialFormatsFixture(t *testing.T) {
@@ -105,7 +107,7 @@ func TestParseRejectsAmbiguousContinuation(t *testing.T) {
 				t.Fatal("兼容入口不应返回歧义输入的部分结果")
 			}
 
-			result, err := (&OAuthFlowManager{}).ImportBatchRawTextContext(context.Background(), input)
+			result, err := (&OAuthFlowManager{clientRegistry: network.NewRegistry()}).ImportBatchRawTextContext(context.Background(), input)
 			if err == nil || result != nil || !strings.Contains(err.Error(), "第 2 行") {
 				t.Fatalf("导入入口应在请求 Google 前返回解析错误: result=%v err=%v", result, err)
 			}

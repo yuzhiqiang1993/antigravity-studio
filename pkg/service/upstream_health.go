@@ -81,14 +81,14 @@ func (s *StudioService) RetryUpstreamSync() model.UpstreamHealthStatus {
 	if s.configStore != nil {
 		cfg = s.configStore.Get().OutboundProxy
 	}
-	res := network.TestOutboundProxy(ctx, cfg, outboundProbe(s), s.gatewayPort())
+	res := s.clientRegistry.TestOutboundProxy(ctx, cfg, outboundProbe(s), s.gatewayPort())
 	observeOutboundTestResult(s, cfg, res)
 	return s.GetUpstreamHealth()
 }
 
 // refreshOutboundNetworkRoutes 清理系统代理缓存与连接池空闲连接，避免 Clash 切换节点后复用旧隧道。
 func refreshOutboundNetworkRoutes(clientRegistry *network.Registry) {
-	network.InvalidateSystemProxyCache()
+	clientRegistry.InvalidateSystemProxyCache()
 	if clientRegistry != nil {
 		clientRegistry.CloseIdleConnections()
 	}
@@ -112,7 +112,7 @@ func enrichUpstreamHealthSnapshot(s *StudioService, snap *model.UpstreamHealthSt
 		}
 	}
 	if s.configStore != nil {
-		snap.OutboundEndpoint = network.EffectiveOutboundEndpointLabel(s.configStore.Get().OutboundProxy, s.gatewayPort())
+		snap.OutboundEndpoint = s.clientRegistry.EffectiveOutboundEndpointLabel(s.configStore.Get().OutboundProxy, s.gatewayPort())
 	}
 }
 

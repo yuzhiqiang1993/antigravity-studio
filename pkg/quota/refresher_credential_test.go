@@ -58,7 +58,7 @@ func TestQuotaRefreshCredentialFailureMarksAccount(t *testing.T) {
 				Tokens:  model.OAuthTokens{AccessToken: "expired-token"},
 				Status:  model.AccountStatusActive,
 			}
-			fetcher := NewFetcher(nil, nil, nil, fixtureUserAgent)
+			fetcher := NewFetcher(nil, nil, network.NewRegistry(), fixtureUserAgent)
 			refreshCalls := 0
 			if tc.refreshErr != nil {
 				account.Tokens.RefreshToken = "test-refresh-token"
@@ -66,7 +66,7 @@ func TestQuotaRefreshCredentialFailureMarksAccount(t *testing.T) {
 				fetcher = NewFetcher(nil, func(context.Context, string) (string, error) {
 					refreshCalls++
 					return "", tc.refreshErr
-				}, nil, fixtureUserAgent)
+				}, network.NewRegistry(), fixtureUserAgent)
 			}
 			if err := accountStore.SaveAccounts([]model.AccountInfo{account}); err != nil {
 				t.Fatal(err)
@@ -169,7 +169,7 @@ func TestQuotaRefreshPreservesSuspendedEvidenceOn401AndSkipsTransientRefreshErro
 	// 1. 已封禁账号遭遇 401 + invalid_grant 时，不得用 401 文本覆盖封禁证据 LastErrorMessage。
 	revokedRefresher := NewRefresher(NewFetcher(nil, func(context.Context, string) (string, error) {
 		return "", model.MarkPermanentTokenRefreshError(errors.New("invalid_grant: Token has been expired or revoked"))
-	}, nil, fixtureUserAgent), accountStore, &quotaEventRecorder{})
+	}, network.NewRegistry(), fixtureUserAgent), accountStore, &quotaEventRecorder{})
 	if _, err := revokedRefresher.RefreshAccount(context.Background(), banned); err == nil {
 		t.Fatal("expected error for revoked token")
 	}
@@ -190,7 +190,7 @@ func TestQuotaRefreshPreservesSuspendedEvidenceOn401AndSkipsTransientRefreshErro
 	} {
 		transientRefresher := NewRefresher(NewFetcher(nil, func(context.Context, string) (string, error) {
 			return "", transientErr
-		}, nil, fixtureUserAgent), accountStore, &quotaEventRecorder{})
+		}, network.NewRegistry(), fixtureUserAgent), accountStore, &quotaEventRecorder{})
 		_, refreshErr := transientRefresher.RefreshAccount(context.Background(), healthy)
 		if refreshErr == nil || IsCredentialFailure(refreshErr) {
 			t.Fatalf("expected non-credential transient error for %v, got %v", transientErr, refreshErr)

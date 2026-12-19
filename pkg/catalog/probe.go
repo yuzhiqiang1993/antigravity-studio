@@ -67,16 +67,13 @@ type Probe struct {
 	userAgentProvider func() string
 }
 
-// NewProbe 为独立实例创建官方模型目录探针。
-func NewProbe(provider ...func() string) *Probe {
-	return NewProbeWithHTTPDoer(nil, nil, provider...)
+// NewProbe 让项目解析与官方模型探测使用同一注册表。
+func NewProbe(clients *network.Registry, provider ...func() string) *Probe {
+	return NewProbeWithHTTPDoer(clients.Projects(), clients.GlobalAPIClient(), provider...)
 }
 
 // NewProbeWithHTTPDoer 创建可注入上游 HTTP 实现的官方模型目录探针实例。
 func NewProbeWithHTTPDoer(projects *network.CloudCodeProjects, doer HTTPDoer, provider ...func() string) *Probe {
-	if doer == nil {
-		doer = network.NewRegistry().GlobalAPIClient()
-	}
 	p := &Probe{httpClient: doer, projects: projects}
 	if len(provider) > 0 {
 		p.userAgentProvider = provider[0]

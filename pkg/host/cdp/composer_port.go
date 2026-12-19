@@ -2,7 +2,6 @@ package cdp
 
 import (
 	"context"
-	"fmt"
 	"sync"
 	"time"
 
@@ -20,48 +19,56 @@ const (
 	hudPortOwnerCacheMax = 64
 )
 
-var (
-	hudPortOwnerCacheMu sync.Mutex
-	hudPortOwnerCache   = make(map[string]hudPortOwnerCacheEntry)
-)
+type composerPortKey struct {
+	host model.HostType
+	port int
+}
+
+type composerPortOwners struct {
+	mu      sync.Mutex
+	entries map[composerPortKey]hudPortOwnerCacheEntry
+}
 
 // ownsHostComposerPort 校验给定本地端口是否确由目标宿主的受信任语言服务或 App 主进程监听。
 // Composer 端口由宿主动态分配，不能拿调试端口或任意本地预览端口代替。
-func ownsHostComposerPort(ctx context.Context, hostType model.HostType, port int) bool {
+func (c *composerPortOwners) ownsHostComposerPort(ctx context.Context, hostType model.HostType, port int) bool {
 	if port <= 0 {
 		return false
 	}
-	key := fmt.Sprintf("%s:%d", hostType, port)
+	key := composerPortKey{host: hostType, port: port}
 	now := time.Now()
 
-	hudPortOwnerCacheMu.Lock()
-	if entry, ok := hudPortOwnerCache[key]; ok && now.Before(entry.expiresAt) {
-		hudPortOwnerCacheMu.Unlock()
+	c.mu.Lock()
+	if entry, ok := c.entries[key]; ok && now.Before(entry.expiresAt) {
+		c.mu.Unlock()
 		return entry.owned
 	}
-	hudPortOwnerCacheMu.Unlock()
+	c.mu.Unlock()
 
 	owned := ownsHostComposerPortWith(ctx, hostType, port, nil, nil)
 	if ctx != nil && ctx.Err() != nil {
 		return owned
 	}
 
-	hudPortOwnerCacheMu.Lock()
-	if len(hudPortOwnerCache) >= hudPortOwnerCacheMax {
-		for k, v := range hudPortOwnerCache {
+	c.mu.Lock()
+	if len(c.entries) >= hudPortOwnerCacheMax {
+		for k, v := range c.entries {
 			if !now.Before(v.expiresAt) {
-				delete(hudPortOwnerCache, k)
+				delete(c.entries, k)
 			}
 		}
-		if len(hudPortOwnerCache) >= hudPortOwnerCacheMax {
-			clear(hudPortOwnerCache)
+		if len(c.entries) >= hudPortOwnerCacheMax {
+			clear(c.entries)
 		}
 	}
-	hudPortOwnerCache[key] = hudPortOwnerCacheEntry{
+	if c.entries == nil {
+		c.entries = make(map[composerPortKey]hudPortOwnerCacheEntry)
+	}
+	c.entries[key] = hudPortOwnerCacheEntry{
 		owned:     owned,
 		expiresAt: now.Add(hudPortOwnerCacheTTL),
 	}
-	hudPortOwnerCacheMu.Unlock()
+	c.mu.Unlock()
 	return owned
 }
 

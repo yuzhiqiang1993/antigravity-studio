@@ -45,7 +45,7 @@ func NewAccountSwitchCoordinator(accounts *store.AccountStore, registry *network
 		processManager: pm,
 		hostManager:    hosts,
 		oauthManager:   oauth,
-		switchLock:     NewCrossProcessAccountSwitchLock(""),
+		switchLock:     credentials.switches.newLock(""),
 	}
 }
 

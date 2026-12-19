@@ -199,7 +199,7 @@ func TestAccountIPCProjectionCredentials(t *testing.T) {
 }
 
 func TestSwitchAccountCloseCancelsWaitingTransaction(t *testing.T) {
-	syncer := account.NewHostAccountSyncService(nil, nil, nil)
+	syncer := account.NewHostAccountSyncService(account.NewSystemCredentials(nil), nil, nil, nil)
 	if err := syncer.BeginSwitch(context.Background(), true, true); err != nil {
 		t.Fatal(err)
 	}

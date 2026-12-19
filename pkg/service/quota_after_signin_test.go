@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/quota"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
@@ -40,7 +41,7 @@ func TestRefreshQuotaAfterSignInFetchesImmediately(t *testing.T) {
 	defer cancel()
 	svc := &StudioService{
 		accountStore: accountStore,
-		quotaService: NewQuotaService(quota.NewFetcher(nil, nil, nil, fixtureQuotaUserAgent), accountStore, nil, nil, nil),
+		quotaService: NewQuotaService(quota.NewFetcher(nil, nil, network.NewRegistry(), fixtureQuotaUserAgent), accountStore, nil, nil, nil),
 		lifecycle:    serviceLifecycle{ctx: ctx},
 	}
 

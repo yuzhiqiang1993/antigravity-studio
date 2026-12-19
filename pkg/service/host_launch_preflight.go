@@ -27,7 +27,7 @@ func (s *StudioService) PrepareHostLaunch(hostType string) model.HostLaunchPrefl
 		return result
 	}
 	if s.configStore != nil {
-		result.OutboundEndpoint = network.EffectiveOutboundEndpointLabel(s.configStore.Get().OutboundProxy, s.gatewayPort())
+		result.OutboundEndpoint = s.clientRegistry.EffectiveOutboundEndpointLabel(s.configStore.Get().OutboundProxy, s.gatewayPort())
 	}
 
 	// 1. 未接管宿主直连官方，不经 Studio 注入模型目录，跳过预检。

@@ -152,6 +152,9 @@ func executeAuxiliaryText[T string | []string](
 				"Local proxy gateway is not running, cannot call model %s; start the gateway or %s"),
 				modelID, model.LocalizedText(req.Language, spec.SwitchModelHintZh, spec.SwitchModelHintEn))
 		}
+		if client == nil {
+			return zero, 0, network.ErrMissingOutboundClient
+		}
 		res, err := callLocalProxyAuxiliaryText(ctx, localProxy, modelID, client, req, spec, parseLocalProxy)
 		if err != nil {
 			if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -230,6 +233,9 @@ func executeOfficialAuxiliaryText[T string | []string](
 		}
 		acc := &accounts[i]
 		accClient := resolveAccountAuxiliaryClient(req, fallbackClient, acc, timeout)
+		if accClient == nil {
+			return zero, 0, network.ErrMissingOutboundClient
+		}
 		projectID, projErr := resolveOptimizeProjectID(ctx, req.Projects, acc, baseURL, accClient, req.UserAgentProvider, req.WriteProjectID)
 		if projErr != nil {
 			lastErr = projErr

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"os"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auth"
@@ -38,15 +37,11 @@ type stateDbProfileEntry struct {
 	profile *model.AccountProfile
 }
 
-var stateDbProfileCache sync.Map // dbPath -> stateDbProfileEntry
-
 // appCliCredentialEntry 缓存 App/CLI 共享凭据的解析结果。
 type appCliCredentialEntry struct {
 	stamp   fileStamp
 	profile *model.AccountProfile
 }
-
-var appCliCredentialCache sync.Map // path -> appCliCredentialEntry
 
 // cloneAccountProfile 返回只读副本，避免调用方意外改写缓存中的实例。
 func cloneAccountProfile(profile *model.AccountProfile) *model.AccountProfile {
@@ -72,7 +67,7 @@ func (e HostAccountEvidence) Profile() *model.AccountProfile {
 	return e.ConfiguredProfile
 }
 
-func detectIdeEvidence(ctx context.Context, hosts []model.HostDetailedStatus) HostAccountEvidence {
+func (c *SystemCredentials) detectIdeEvidence(ctx context.Context, hosts []model.HostDetailedStatus) HostAccountEvidence {
 	evidence := HostAccountEvidence{}
 	for _, h := range hosts {
 		if h.Type != model.HostTypeIDE || !h.IsRunning || h.ActiveEmail == nil {
@@ -88,7 +83,7 @@ func detectIdeEvidence(ctx context.Context, hosts []model.HostDetailedStatus) Ho
 		}
 		break
 	}
-	if profile := readStateDbProfile(ctx, model.HostTypeIDE); profile != nil {
+	if profile := c.readStateDbProfile(ctx, model.HostTypeIDE); profile != nil {
 		evidence.ConfiguredProfile = profile
 		if evidence.RuntimeProfile == nil {
 			for _, h := range hosts {
@@ -102,7 +97,7 @@ func detectIdeEvidence(ctx context.Context, hosts []model.HostDetailedStatus) Ho
 	return evidence
 }
 
-func detectAppCliEvidence(hosts []model.HostDetailedStatus) HostAccountEvidence {
+func (c *SystemCredentials) detectAppCliEvidence(hosts []model.HostDetailedStatus) HostAccountEvidence {
 	evidence := HostAccountEvidence{}
 	var cliProfile *model.AccountProfile
 	for _, h := range hosts {
@@ -130,12 +125,12 @@ func detectAppCliEvidence(hosts []model.HostDetailedStatus) HostAccountEvidence 
 	if evidence.RuntimeProfile == nil {
 		evidence.RuntimeProfile = cliProfile
 	}
-	evidence.ConfiguredProfile = readAppCliCredentialProfile()
+	evidence.ConfiguredProfile = c.readAppCliCredentialProfile()
 	return evidence
 }
 
 // readStateDbProfile 读取 IDE state.vscdb 中的静态账号配置。
-func readStateDbProfile(ctx context.Context, hostType model.HostType) *model.AccountProfile {
+func (c *SystemCredentials) readStateDbProfile(ctx context.Context, hostType model.HostType) *model.AccountProfile {
 	dbPath, err := statedb.ResolveStateDbPath(hostType)
 	if err != nil || !fileExists(dbPath) {
 		return nil
@@ -143,7 +138,7 @@ func readStateDbProfile(ctx context.Context, hostType model.HostType) *model.Acc
 
 	dbStamp := stampOf(dbPath)
 	walStamp := stampOf(dbPath + "-wal")
-	if cached, ok := stateDbProfileCache.Load(dbPath); ok {
+	if cached, ok := c.stateDbProfileCache.Load(dbPath); ok {
 		entry := cached.(stateDbProfileEntry)
 		if entry.db == dbStamp && entry.wal == walStamp {
 			return cloneAccountProfile(entry.profile)
@@ -158,7 +153,7 @@ func readStateDbProfile(ctx context.Context, hostType model.HostType) *model.Acc
 		return nil
 	}
 	profile.Email = strings.TrimSpace(profile.Email)
-	stateDbProfileCache.Store(dbPath, stateDbProfileEntry{
+	c.stateDbProfileCache.Store(dbPath, stateDbProfileEntry{
 		db:      dbStamp,
 		wal:     walStamp,
 		profile: cloneAccountProfile(profile),
@@ -167,19 +162,19 @@ func readStateDbProfile(ctx context.Context, hostType model.HostType) *model.Acc
 }
 
 // readAppCliCredentialProfile 读取 App/CLI 共享凭据中的静态账号配置。
-func readAppCliCredentialProfile() *model.AccountProfile {
+func (c *SystemCredentials) readAppCliCredentialProfile() *model.AccountProfile {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil
 	}
-	return readAppCliCredentialProfileFromPath(resolveJetskiStandaloneTokenFile(home))
+	return c.readAppCliCredentialProfileFromPath(resolveJetskiStandaloneTokenFile(home))
 }
 
 // readAppCliCredentialProfileFromPath 读取指定共享凭据文件（测试与自定义数据目录使用）。
 // 文件未变化时直接返回缓存结果，避免 5s 同步反复读取与解析 JSON。
-func readAppCliCredentialProfileFromPath(path string) *model.AccountProfile {
+func (c *SystemCredentials) readAppCliCredentialProfileFromPath(path string) *model.AccountProfile {
 	stamp := stampOf(path)
-	if cached, ok := appCliCredentialCache.Load(path); ok {
+	if cached, ok := c.appCliCredentialCache.Load(path); ok {
 		entry := cached.(appCliCredentialEntry)
 		if entry.stamp == stamp {
 			return cloneAccountProfile(entry.profile)
@@ -188,7 +183,7 @@ func readAppCliCredentialProfileFromPath(path string) *model.AccountProfile {
 
 	profile := parseAppCliCredentialProfile(path)
 	if profile != nil {
-		appCliCredentialCache.Store(path, appCliCredentialEntry{
+		c.appCliCredentialCache.Store(path, appCliCredentialEntry{
 			stamp:   stamp,
 			profile: cloneAccountProfile(profile),
 		})

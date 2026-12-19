@@ -290,6 +290,7 @@ func TestOAuthExchangeUsesClientRegistryAndRetriesEOF(t *testing.T) {
 	})
 
 	manager := &OAuthFlowManager{
+		clientRegistry:    network.NewRegistry(),
 		userAgentProvider: fixtureUserAgent,
 		tokenURL:          "http://oauth2.example.test/token",
 		userInfoURL:       "http://oauth2.example.test/userinfo",
@@ -364,6 +365,7 @@ func TestReplacedOAuthCallbackCannotExchangeOnNewFlow(t *testing.T) {
 	}))
 	defer upstream.Close()
 	manager := &OAuthFlowManager{
+		clientRegistry:    network.NewRegistry(),
 		tokenURL:          upstream.URL,
 		userAgentProvider: func() string { return "test" },
 	}
@@ -414,6 +416,7 @@ func TestOAuthCallbackFailureRendersErrorPageAndAllowsManualRetry(t *testing.T) 
 	defer oauthUpstream.Close()
 
 	manager := &OAuthFlowManager{
+		clientRegistry:    network.NewRegistry(),
 		userAgentProvider: fixtureUserAgent,
 		openURL:           func(context.Context, string) error { return nil },
 		tokenURL:          oauthUpstream.URL + "/token",
@@ -534,7 +537,7 @@ func TestWakeAccountCandidateFailureAlignment(t *testing.T) {
 		"tok-1",
 		[]string{"gemini-3.8-flash-high", "gemini-2.5-flash"},
 		"ping",
-		nil, nil,
+		network.NewRegistry(), nil,
 	)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -553,7 +556,7 @@ func TestWakeAccountCandidateFailureAlignment(t *testing.T) {
 		"tok-1",
 		[]string{"gemini-500-first", "gemini-cancel-second"},
 		"ping",
-		nil, nil,
+		network.NewRegistry(), nil,
 	)
 	if !errors.Is(cancelErr, context.Canceled) {
 		t.Fatalf("expected context.Canceled, got %v", cancelErr)
@@ -584,7 +587,7 @@ func TestClaudeScreeningMessageAndNotFoundLabel(t *testing.T) {
 	defer upstream.Close()
 	t.Setenv("ANTIGRAVITY_CLOUD_CODE_URL", upstream.URL)
 
-	svc := NewClaudeScreeningService(ClaudeScreeningDeps{UserAgentProvider: fixtureUserAgent})
+	svc := NewClaudeScreeningService(ClaudeScreeningDeps{ClientRegistry: network.NewRegistry(), UserAgentProvider: fixtureUserAgent})
 	err := svc.executeRound(context.Background(), model.AccountInfo{ID: "acc-claude"}, m1, 1, "tok", "proj")
 	if err == nil {
 		t.Fatal("expected 404 error")
@@ -633,7 +636,7 @@ func TestWakeAccountStreamEarlyExitOnCloudCodeEnvelope(t *testing.T) {
 		"tok-early",
 		[]string{"gemini-3.8-flash-high"},
 		"ping",
-		nil, nil,
+		network.NewRegistry(), nil,
 	)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -682,6 +685,7 @@ func TestGoogleAuthUserInfoRejectsNon200Response(t *testing.T) {
 	defer srv.Close()
 
 	mgr := &OAuthFlowManager{
+		clientRegistry:    network.NewRegistry(),
 		userAgentProvider: fixtureUserAgent,
 		tokenURL:          srv.URL + "/token",
 		userInfoURL:       srv.URL + "/userinfo",
@@ -703,6 +707,7 @@ func TestRefreshAccessTokenSingleflightAndCancelIsolation(t *testing.T) {
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	mgr := &OAuthFlowManager{
+		clientRegistry:    network.NewRegistry(),
 		userAgentProvider: fixtureUserAgent,
 		tokenURL:          "https://oauth-singleflight.invalid/token",
 	}
@@ -770,6 +775,7 @@ func TestRefreshAccessTokenSingleflightAndCancelIsolation(t *testing.T) {
 func TestRefreshAfterLastWaiterCanceled(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		mgr := &OAuthFlowManager{
+			clientRegistry:    network.NewRegistry(),
 			tokenURL:          "https://refresh.invalid/token",
 			userAgentProvider: func() string { return "test" },
 		}

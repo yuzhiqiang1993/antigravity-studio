@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
 func TestOAuthBrowserFailureKeepsManualFlow(t *testing.T) {
@@ -19,7 +21,7 @@ func TestOAuthBrowserFailureKeepsManualFlow(t *testing.T) {
 	t.Cleanup(func() { log.SetOutput(previous) })
 
 	var openedURL string
-	manager := &OAuthFlowManager{openURL: func(ctx context.Context, target string) error {
+	manager := &OAuthFlowManager{clientRegistry: network.NewRegistry(), openURL: func(ctx context.Context, target string) error {
 		if ctx.Err() != nil {
 			t.Fatal("opener received canceled flow")
 		}
@@ -65,7 +67,7 @@ func TestOAuthBrowserFailureKeepsManualFlow(t *testing.T) {
 }
 
 func TestOAuthManualFlowDoesNotOpenBrowser(t *testing.T) {
-	manager := &OAuthFlowManager{openURL: func(context.Context, string) error {
+	manager := &OAuthFlowManager{clientRegistry: network.NewRegistry(), openURL: func(context.Context, string) error {
 		t.Fatal("manual flow invoked the browser")
 		return nil
 	}}
@@ -79,7 +81,7 @@ func TestOAuthManualFlowDoesNotOpenBrowser(t *testing.T) {
 func TestOAuthBrowserWaitAllowsCancellation(t *testing.T) {
 	started := make(chan struct{})
 	finished := make(chan error, 1)
-	manager := &OAuthFlowManager{openURL: func(ctx context.Context, _ string) error {
+	manager := &OAuthFlowManager{clientRegistry: network.NewRegistry(), openURL: func(ctx context.Context, _ string) error {
 		close(started)
 		<-ctx.Done()
 		return ctx.Err()

@@ -101,8 +101,7 @@ func WakeAccountWithCandidatesContext(ctx context.Context, account *model.Accoun
 	}
 
 	if registry == nil {
-		registry = network.NewRegistry()
-		defer registry.Close()
+		return nil, network.ErrMissingOutboundClient
 	}
 	client := registry.GetAPIClient(account)
 

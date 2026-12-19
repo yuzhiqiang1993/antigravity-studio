@@ -6,7 +6,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
@@ -104,7 +103,7 @@ func isLanguageServerProcess(s ProcessSnapshot) bool {
 	name := path.Base(processExecutable(s))
 	return (strings.HasPrefix(name, "language_server") && languageServerNamePattern.MatchString(name)) ||
 		((name == "agy" || name == "agy.exe") &&
-			(hasCommandFlag(s.CommandLine, "--hub") || hasCommandFlag(s.CommandLine, "--hub-port") || hasCommandFlag(s.CommandLine, "--app_data_dir")))
+			(hubFlag.present(s.CommandLine) || hubPortFlag.present(s.CommandLine) || dataDirFlag.present(s.CommandLine)))
 }
 
 // languageServerHost 是进程、邮箱及 RPC 的唯一归属规则。没有明确证据就不投递；
@@ -142,8 +141,8 @@ func languageServerOwner(s ProcessSnapshot, isAgy, ide, app, extension bool) (mo
 			return "", false
 		}
 
-		dataDir := strings.ToLower(extractCommandFlag(s.CommandLine, "--app_data_dir"))
-		subclient := strings.ToLower(extractCommandFlag(s.CommandLine, "--subclient_type"))
+		dataDir := strings.ToLower(dataDirFlag.extract(s.CommandLine))
+		subclient := strings.ToLower(subclientFlag.extract(s.CommandLine))
 		ide = ide || dataDir == model.IDEDataDirName || subclient == "ide"
 	}
 
@@ -170,7 +169,7 @@ func languageServerOwner(s ProcessSnapshot, isAgy, ide, app, extension bool) (mo
 	if owner != "" {
 		return owner, true
 	}
-	if isAgy && !hasCommandFlag(s.CommandLine, "--hub") && !hasCommandFlag(s.CommandLine, "--hub-port") {
+	if isAgy && !hubFlag.present(s.CommandLine) && !hubPortFlag.present(s.CommandLine) {
 		return model.HostTypeCLI, true
 	}
 	return "", false
@@ -202,7 +201,7 @@ func uncertainLanguageServerTarget(process ProcessSnapshot, hostType model.HostT
 		hostType = model.HostTypeExtension
 	}
 	name := path.Base(processExecutable(process))
-	sharedHub := (name == "agy" || name == "agy.exe") && (hasCommandFlag(process.CommandLine, "--hub") || hasCommandFlag(process.CommandLine, "--hub-port"))
+	sharedHub := (name == "agy" || name == "agy.exe") && (hubFlag.present(process.CommandLine) || hubPortFlag.present(process.CommandLine))
 	possible := process
 	possible.ancestryOwner, possible.ancestryConflict, possible.executableUnverified = "", false, false
 	// An unverified executable path is only a reason to block a relevant
@@ -327,7 +326,7 @@ func configuredHostOwner(executable string, owner model.HostType, configured ...
 }
 
 func installedMainHost(s ProcessSnapshot, configured ...map[model.HostType]string) (model.HostType, uint8) {
-	if s.executablePath == "" || s.executableUnverified || isStudioProcess(processExecutable(s)) || hasCommandFlag(s.CommandLine, "--type") || isLanguageServerProcess(s) {
+	if s.executablePath == "" || s.executableUnverified || isStudioProcess(processExecutable(s)) || processTypeFlag.present(s.CommandLine) || isLanguageServerProcess(s) {
 		return "", 0
 	}
 	owner := trustedEditorMain(s)
@@ -340,7 +339,7 @@ func installedMainHost(s ProcessSnapshot, configured ...map[model.HostType]strin
 }
 
 func trustedAppMain(s ProcessSnapshot) bool {
-	if s.executableUnverified || s.executablePath == "" || hasCommandFlag(s.CommandLine, "--type") {
+	if s.executableUnverified || s.executablePath == "" || processTypeFlag.present(s.CommandLine) {
 		return false
 	}
 	executable := processExecutable(s)
@@ -367,7 +366,7 @@ func trustedEditorMain(s ProcessSnapshot) model.HostType {
 	if !strings.HasPrefix(executable, "/") && !(len(executable) > 2 && executable[1:3] == ":/") {
 		return ""
 	}
-	if hasCommandFlag(s.CommandLine, "--type") {
+	if processTypeFlag.present(s.CommandLine) {
 		return ""
 	}
 	name := path.Base(executable)
@@ -402,40 +401,41 @@ func isStudioProcess(executable string) bool {
 	return false
 }
 
+// 只预编译宿主识别用到的命令行参数，既拒绝前缀匹配，也不缓存进程数据。
+type commandFlag struct {
+	name            string
+	presence, value *regexp.Regexp
+}
+
+func matchCommandFlag(name string) commandFlag {
+	prefix := `(?:^|\s)` + regexp.QuoteMeta(name)
+	return commandFlag{
+		name:     name,
+		presence: regexp.MustCompile(prefix + `(?:=|\s|$)`),
+		value:    regexp.MustCompile(prefix + `(?:=|\s+)(?:"([^"]*)"|'([^']*)'|([^\s]+))`),
+	}
+}
+
 var (
-	flagValuePatternCache    sync.Map
-	flagPresencePatternCache sync.Map
+	hubFlag         = matchCommandFlag("--hub")
+	hubPortFlag     = matchCommandFlag("--hub-port")
+	dataDirFlag     = matchCommandFlag("--app_data_dir")
+	subclientFlag   = matchCommandFlag("--subclient_type")
+	processTypeFlag = matchCommandFlag("--type")
+	csrfFlag        = matchCommandFlag("--csrf_token")
+	httpsPortFlag   = matchCommandFlag("--https_server_port")
+	workspaceFlag   = matchCommandFlag("--workspace_id")
 )
 
-func commandFlagPattern(flag string) *regexp.Regexp {
-	if cached, ok := flagValuePatternCache.Load(flag); ok {
-		return cached.(*regexp.Regexp)
-	}
-	compiled := regexp.MustCompile(`(?:^|\s)` + regexp.QuoteMeta(flag) + `(?:=|\s+)(?:"([^"]*)"|'([^']*)'|([^\s]+))`)
-	flagValuePatternCache.Store(flag, compiled)
-	return compiled
+func (f commandFlag) present(command string) bool {
+	return strings.Contains(command, f.name) && f.presence.MatchString(command)
 }
 
-func hasCommandFlag(command, flag string) bool {
-	if !strings.Contains(command, flag) {
-		return false
-	}
-	var pattern *regexp.Regexp
-	if cached, ok := flagPresencePatternCache.Load(flag); ok {
-		pattern = cached.(*regexp.Regexp)
-	} else {
-		pattern = regexp.MustCompile(`(?:^|\s)` + regexp.QuoteMeta(flag) + `(?:=|\s|$)`)
-		flagPresencePatternCache.Store(flag, pattern)
-	}
-	return pattern.MatchString(command)
-}
-
-// extractCommandFlag 接受 --flag value / --flag=value 及带空格的引号值，拒绝前缀匹配。
-func extractCommandFlag(command, flag string) string {
-	if !strings.Contains(command, flag) {
+func (f commandFlag) extract(command string) string {
+	if !strings.Contains(command, f.name) {
 		return ""
 	}
-	match := commandFlagPattern(flag).FindStringSubmatch(command)
+	match := f.value.FindStringSubmatch(command)
 	if len(match) == 0 {
 		return ""
 	}

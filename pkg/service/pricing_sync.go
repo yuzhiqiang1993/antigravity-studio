@@ -97,7 +97,11 @@ func syncPricingCatalog(s *StudioService, ctx context.Context, force bool) (bool
 	req.Header.Set(model.HeaderAccept, model.ContentTypeJSON)
 	req.Header.Set(model.HeaderUserAgent, "Antigravity-Studio/1.0")
 
-	resp, err := pricingHTTPClient(s, pricingFetchTimeout).Do(req)
+	client := pricingHTTPClient(s, pricingFetchTimeout)
+	if client == nil {
+		return false, network.ErrMissingOutboundClient
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		s.pricing.syncLastFail = time.Now()
 		return false, fmt.Errorf("fetch pricing catalog: %w", err)
@@ -180,6 +184,9 @@ func syncExchangeRate(s *StudioService, ctx context.Context, force bool) (float6
 	}
 
 	client := pricingHTTPClient(s, exchangeFetchTimeout)
+	if client == nil {
+		return 0, network.ErrMissingOutboundClient
+	}
 	var lastErr error
 	for _, rawURL := range s.pricing.exchangeSourceURLs() {
 		reqCtx, cancel := context.WithTimeout(ctx, exchangeFetchTimeout)

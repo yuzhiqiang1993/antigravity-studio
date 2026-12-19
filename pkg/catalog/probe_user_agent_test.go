@@ -88,7 +88,7 @@ func TestProbeUserAgentFallbackAndSanitization(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := network.ResolveCloudCodeUserAgentStrict(NewProbe(tt.provider...).userAgentProvider)
+			got, err := network.ResolveCloudCodeUserAgentStrict(NewProbe(network.NewRegistry(), tt.provider...).userAgentProvider)
 			if err != nil || got != tt.want {
 				t.Fatalf("default-client constructor UA = %q, want %q, err=%v", got, tt.want, err)
 			}

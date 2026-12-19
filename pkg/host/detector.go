@@ -17,6 +17,10 @@ import (
 )
 
 type HostManager struct {
+	lsPorts         languageServerPorts
+	cliVersionMu    sync.Mutex
+	cliVersionCache map[string]cliVersionEntry
+
 	adminSettingsPath string
 	autoCheckVersions bool
 	gemini            localGeminiCredentials
@@ -275,7 +279,7 @@ func (m *HostManager) GetConnectRPCHandler() *ConnectRPCHandler {
 // 注入、还原或自定义路径变化后调用，保证界面立即回显真实状态。
 func (m *HostManager) InvalidateDetectCache() {
 	m.detectCacheGeneration.Add(1)
-	clearCliVersionCache()
+	m.clearCliVersionCache()
 }
 
 func (m *HostManager) DetectAllContext(ctx context.Context, actualPort int) ([]model.HostDetailedStatus, error) {
@@ -310,7 +314,7 @@ func (m *HostManager) detectAllLockedContext(ctx context.Context, actualPort int
 
 	generation := m.detectCacheGeneration.Load()
 	if fresh {
-		clearCliVersionCache()
+		m.clearCliVersionCache()
 	} else if m.detectTTL > 0 {
 		if entry, ok := m.detectCache[actualPort]; ok && entry.generation == generation && time.Since(entry.at) < m.detectTTL {
 			return append([]model.HostDetailedStatus(nil), entry.results...), entry.err

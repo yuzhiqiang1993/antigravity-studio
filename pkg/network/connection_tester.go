@@ -21,10 +21,10 @@ type ProviderModelProbeOptions struct {
 	ReasoningEffort string
 }
 
-// WithTimeoutClient 复制 base 并设置超时，保留其 Transport（出站代理与连接池）；独立探测沿用注册表的自动代理策略。
+// WithTimeoutClient 复制指定出站策略与连接池，缺少依赖时不自行选择代理。
 func WithTimeoutClient(base *http.Client, timeout time.Duration) *http.Client {
 	if base == nil {
-		base = NewRegistry().GlobalAPIClient()
+		return nil
 	}
 	copied := *base
 	copied.Timeout = timeout
@@ -496,8 +496,4 @@ func probeOfficialGeneration(ctx context.Context, client *http.Client, account *
 		StatusCode: probeResp.StatusCode,
 		Error:      fmt.Sprintf("官方模型 %s 返回 HTTP %d: %s", targetModel, probeResp.StatusCode, strings.TrimSpace(string(rawErr))),
 	}
-}
-
-func newAutoProxyClient(timeout time.Duration) (*http.Client, func()) {
-	return NewRegistry().NewEphemeralAPIClient(timeout)
 }

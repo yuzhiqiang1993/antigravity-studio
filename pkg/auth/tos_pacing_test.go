@@ -42,6 +42,7 @@ func TestClaudeScreeningRiskRequiresForbiddenStatus(t *testing.T) {
 	} {
 		acc := model.AccountInfo{ID: "fixture"}
 		svc := NewClaudeScreeningService(ClaudeScreeningDeps{
+			ClientRegistry:    network.NewRegistry(),
 			UserAgentProvider: fixtureUserAgent,
 			ScreenAccount: func(context.Context, model.AccountInfo, []ClaudeModelOption, int, func(int, int, string)) error {
 				return tc.err
@@ -90,6 +91,7 @@ func TestClaudeScreeningOnlyCommitsModelEvidence(t *testing.T) {
 			}
 			singleWrites, batchWrites, calls := 0, 0, 0
 			svc := NewClaudeScreeningService(ClaudeScreeningDeps{
+				ClientRegistry:    network.NewRegistry(),
 				UserAgentProvider: fixtureUserAgent,
 				UpdateClaudeStatus: func(id string, status model.ProviderStatus) error {
 					if id != acc.ID {
@@ -171,13 +173,13 @@ func TestAuthStrictUAAndMissingProjectGuards(t *testing.T) {
 			"tok",
 			[]string{"gemini-3-flash"},
 			"hi",
-			nil, nil,
+			network.NewRegistry(), nil,
 		)
 		if !errors.Is(wakeErr, network.ErrCloudCodeUserAgentUnavailable) {
 			t.Fatalf("expected wake ErrCloudCodeUserAgentUnavailable, got %v", wakeErr)
 		}
 
-		mgr := &OAuthFlowManager{tokenURL: "https://oauth.invalid/token"}
+		mgr := &OAuthFlowManager{clientRegistry: network.NewRegistry(), tokenURL: "https://oauth.invalid/token"}
 		_, _, oauthErr := mgr.RefreshAccessTokenContext(context.Background(), "rt-1", nil, nil)
 		if !errors.Is(oauthErr, network.ErrCloudCodeUserAgentUnavailable) {
 			t.Fatalf("expected oauth ErrCloudCodeUserAgentUnavailable, got %v", oauthErr)
@@ -204,13 +206,13 @@ func TestAuthStrictUAAndMissingProjectGuards(t *testing.T) {
 			"tok",
 			[]string{"gemini-3-flash"},
 			"hi",
-			nil, nil,
+			network.NewRegistry(), nil,
 		)
 		if !errors.Is(wakeErr, network.ErrMissingCloudCodeProjectID) {
 			t.Fatalf("expected wake ErrMissingCloudCodeProjectID, got %v", wakeErr)
 		}
 
-		svc := NewClaudeScreeningService(ClaudeScreeningDeps{UserAgentProvider: fixtureUserAgent})
+		svc := NewClaudeScreeningService(ClaudeScreeningDeps{ClientRegistry: network.NewRegistry(), UserAgentProvider: fixtureUserAgent})
 		acc := model.AccountInfo{
 			ID:     "acc-screen-no-proj",
 			Tokens: model.OAuthTokens{AccessToken: "tok", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()},
@@ -250,7 +252,7 @@ func TestAuthStrictUAAndMissingProjectGuards(t *testing.T) {
 		refreshed := 0
 		runner := NewAccountWakeRunner(nil,
 			accStore,
-			nil,
+			network.NewRegistry(),
 			func(context.Context, string) (string, int64, error) {
 				refreshed++
 				return "fresh-tok", 0, nil
@@ -329,6 +331,7 @@ func TestAuthStrictUAAndMissingProjectGuards(t *testing.T) {
 
 		reg := network.NewRegistry()
 		mgr := &OAuthFlowManager{
+			clientRegistry:    network.NewRegistry(),
 			userAgentProvider: fixtureUserAgent,
 			tokenURL:          srv.URL + "/token",
 			userInfoURL:       srv.URL + "/userinfo",
@@ -369,7 +372,7 @@ func TestAuthStrictUAAndMissingProjectGuards(t *testing.T) {
 
 		var wakeActive, wakeMax atomic.Int32
 		wakeContexts := make(chan context.Context, len(accounts))
-		runner := NewAccountWakeRunner(nil, accStore, nil, nil, func() []model.OfficialCatalogModel {
+		runner := NewAccountWakeRunner(nil, accStore, network.NewRegistry(), nil, func() []model.OfficialCatalogModel {
 			return []model.OfficialCatalogModel{{CatalogModelID: "gemini-3-flash", Roles: []string{"agent"}}}
 		}, nil, nil)
 		runner.wake = func(ctx context.Context, a *model.AccountInfo, _ string, cands []string, _ string, _ *network.Registry, _ network.ProjectIDWriter) (*AccountWakeResult, error) {
@@ -428,6 +431,7 @@ func TestAuthStrictUAAndMissingProjectGuards(t *testing.T) {
 
 		var markedSuspended string
 		screenSvc := NewClaudeScreeningService(ClaudeScreeningDeps{
+			ClientRegistry:    network.NewRegistry(),
 			UserAgentProvider: fixtureUserAgent,
 			MarkAccountSuspended: func(id, reason string) error {
 				markedSuspended = id + ":" + reason
@@ -472,6 +476,7 @@ func TestBatchRiskBreakerTripsPerRouteAndRespectsRetryAfter(t *testing.T) {
 	var calls atomic.Int32
 	var isolatedHit atomic.Bool
 	svc := NewClaudeScreeningService(ClaudeScreeningDeps{
+		ClientRegistry:    network.NewRegistry(),
 		UserAgentProvider: fixtureUserAgent,
 		ScreenAccount: func(_ context.Context, acc model.AccountInfo, _ []ClaudeModelOption, _ int, _ func(int, int, string)) error {
 			calls.Add(1)
@@ -531,6 +536,7 @@ func TestScreeningRestartIgnoresPreviousRun(t *testing.T) {
 		var events []ClaudeScreeningProgress
 		var statuses []model.ProviderStatus
 		svc := NewClaudeScreeningService(ClaudeScreeningDeps{
+			ClientRegistry:    network.NewRegistry(),
 			UserAgentProvider: fixtureUserAgent,
 			ScreenAccount: func(ctx context.Context, _ model.AccountInfo, _ []ClaudeModelOption, _ int, report func(int, int, string)) error {
 				contexts = append(contexts, ctx)

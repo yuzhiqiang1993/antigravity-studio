@@ -17,19 +17,21 @@ func TestProviderProbeRedirectPolicy(t *testing.T) {
 		}
 		return r
 	}
+	registry := network.NewRegistry()
+	defer registry.Close()
 	first := request("https://catalog.invalid/start")
 	via := []*http.Request{first}
 	same := request("https://CATALOG.invalid:443/next")
 	other := request("https://catalog.invalid:8443/next")
 	key, path := "fixture", "unused-fixture-file"
 	for _, p := range []model.Provider{{APIKey: &key}, {CredentialsFile: &path}, {Headers: map[string]string{"X-Tenant": key}}, {HeaderOverrides: map[string]string{"X-Tenant": key}}} {
-		client := network.ProviderProbeClient(nil, time.Second, p)
+		client := network.ProviderProbeClient(registry.GlobalAPIClient(), time.Second, p)
 		if client.Transport == nil || client.CheckRedirect(same, via) != nil || client.CheckRedirect(other, via) == nil ||
 			client.CheckRedirect(request("http://catalog.invalid/next"), via) == nil || client.CheckRedirect(request("https://elsewhere.invalid/next"), via) == nil {
 			t.Fatal("missing registry transport or unexpected origin policy")
 		}
 	}
-	anonymous := network.ProviderProbeClient(nil, time.Second, model.Provider{})
+	anonymous := network.ProviderProbeClient(registry.GlobalAPIClient(), time.Second, model.Provider{})
 	if anonymous.CheckRedirect(other, via) != nil || anonymous.CheckRedirect(same, make([]*http.Request, 10)) == nil {
 		t.Fatal("anonymous redirects or default redirect limit changed")
 	}

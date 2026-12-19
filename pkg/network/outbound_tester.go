@@ -126,7 +126,7 @@ const (
 //
 // 探测复用运行时选路（resolveGlobalProxyURL），确保测到的就是实际会走的出口；
 // 代理失败后的直连补测仅用于诊断，且严格受直连回退开关约束，不会在用户禁止直连时泄露流量。
-func TestOutboundProxy(ctx context.Context, cfg model.OutboundProxyConfig, probe OutboundProbe, gatewayPort int) *model.OutboundProxyTestResult {
+func (r *Registry) TestOutboundProxy(ctx context.Context, cfg model.OutboundProxyConfig, probe OutboundProbe, gatewayPort int) *model.OutboundProxyTestResult {
 	target := strings.TrimRight(strings.TrimSpace(probe.BaseURL), "/")
 	if target == "" {
 		target = DefaultCloudCodeBaseURL
@@ -137,7 +137,7 @@ func TestOutboundProxy(ctx context.Context, cfg model.OutboundProxyConfig, probe
 	if err != nil {
 		return &model.OutboundProxyTestResult{Error: "构造探测请求失败: " + err.Error()}
 	}
-	proxyURL := resolveGlobalProxyURL(probeReq, cfg, gatewayPort)
+	proxyURL := r.resolveGlobalProxyURL(probeReq, cfg, gatewayPort)
 	if proxyURL == nil {
 		if reason := strictRouteBlockedReason(cfg); reason != "" {
 			return &model.OutboundProxyTestResult{Error: reason}

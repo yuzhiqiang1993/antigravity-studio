@@ -243,8 +243,8 @@ func DescribeUpstreamHTTPFailure(endpoint string, status int, body string) error
 }
 
 // EffectiveOutboundEndpointLabel 纯本地解析当前生效的出站代理出口摘要，不发网络请求。
-func EffectiveOutboundEndpointLabel(cfg model.OutboundProxyConfig, gatewayPort int) string {
-	inspection := InspectOutboundProxy(cfg, environmentMapForProxy(), gatewayPort)
+func (r *Registry) EffectiveOutboundEndpointLabel(cfg model.OutboundProxyConfig, gatewayPort int) string {
+	inspection := r.InspectOutboundProxy(cfg, environmentMapForProxy(), gatewayPort)
 	if len(inspection.EffectiveProxies) > 0 {
 		ep := inspection.EffectiveProxies[0]
 		return fmt.Sprintf("%s://%s:%d", ep.Protocol, ep.Host, ep.Port)

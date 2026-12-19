@@ -79,7 +79,7 @@ func TestCurrentNetworkSeparatesIPAndGoogleTermsRegions(t *testing.T) {
 				}
 				return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body))}, nil
 			})}
-			res := ProbeCurrentNetwork(t.Context(), CurrentNetworkOptions{
+			res := NewRegistry().ProbeCurrentNetwork(t.Context(), CurrentNetworkOptions{
 				Client: client, GatewayPort: gwPort, Regions: newTestRegionCache("United States"),
 				OutboundConfig: model.OutboundProxyConfig{Mode: model.OutboundProxyModeDirect},
 				AntigravityURL: DefaultCloudCodeBaseURL + "/", PublicRegionURL: CloudflareTraceURL,
@@ -111,7 +111,7 @@ func TestProbeCurrentNetwork(t *testing.T) {
 		}))
 		defer termsSrv.Close()
 
-		res := ProbeCurrentNetwork(context.Background(), CurrentNetworkOptions{
+		res := NewRegistry().ProbeCurrentNetwork(context.Background(), CurrentNetworkOptions{
 			Client:         agSrv.Client(),
 			OutboundConfig: model.OutboundProxyConfig{Mode: model.OutboundProxyModeDirect},
 			GatewayPort:    gwPort,
@@ -141,7 +141,7 @@ func TestProbeCurrentNetwork(t *testing.T) {
 		}))
 		defer termsSrv.Close()
 
-		res := ProbeCurrentNetwork(context.Background(), CurrentNetworkOptions{
+		res := NewRegistry().ProbeCurrentNetwork(context.Background(), CurrentNetworkOptions{
 			Client:         agSrv.Client(),
 			OutboundConfig: model.OutboundProxyConfig{Mode: model.OutboundProxyModeDirect},
 			GatewayPort:    gwPort,
@@ -168,7 +168,7 @@ func TestProbeCurrentNetwork(t *testing.T) {
 		}))
 		defer termsSrv.Close()
 
-		res := ProbeCurrentNetwork(context.Background(), CurrentNetworkOptions{
+		res := NewRegistry().ProbeCurrentNetwork(context.Background(), CurrentNetworkOptions{
 			Client:         agSrv.Client(),
 			OutboundConfig: model.OutboundProxyConfig{Mode: model.OutboundProxyModeDirect},
 			GatewayPort:    gwPort,
@@ -188,7 +188,7 @@ func TestProbeCurrentNetwork(t *testing.T) {
 		}))
 		defer portalSrv.Close()
 
-		res := ProbeCurrentNetwork(context.Background(), CurrentNetworkOptions{
+		res := NewRegistry().ProbeCurrentNetwork(context.Background(), CurrentNetworkOptions{
 			Client:         portalSrv.Client(),
 			OutboundConfig: model.OutboundProxyConfig{Mode: model.OutboundProxyModeDirect},
 			GatewayPort:    gwPort,
@@ -205,7 +205,7 @@ func TestProbeCurrentNetwork(t *testing.T) {
 				return nil, x509.UnknownAuthorityError{}
 			}),
 		}
-		certRes := ProbeCurrentNetwork(context.Background(), CurrentNetworkOptions{
+		certRes := NewRegistry().ProbeCurrentNetwork(context.Background(), CurrentNetworkOptions{
 			Client:         certClient,
 			OutboundConfig: model.OutboundProxyConfig{Mode: model.OutboundProxyModeDirect},
 			GatewayPort:    gwPort,
@@ -226,7 +226,7 @@ func TestProbeCurrentNetwork(t *testing.T) {
 				return nil, errors.New("should not dial")
 			}),
 		}
-		res := ProbeCurrentNetwork(context.Background(), CurrentNetworkOptions{
+		res := NewRegistry().ProbeCurrentNetwork(context.Background(), CurrentNetworkOptions{
 			Client: client,
 			OutboundConfig: model.OutboundProxyConfig{
 				Mode:             model.OutboundProxyModeManual,

@@ -33,7 +33,7 @@ func newIsolatedHostAccountSync(t *testing.T) (*HostAccountSyncService, string) 
 	manager := host.NewTestHostManager(ownership.NewHostOwnershipStore(t.TempDir()), time.Hour, func(context.Context) ([]host.ProcessSnapshot, error) {
 		return nil, errors.New("fixture: no snapshot seeded")
 	})
-	return NewHostAccountSyncService(accounts, manager, nil), home
+	return NewHostAccountSyncService(NewSystemCredentials(nil), accounts, manager, nil), home
 }
 
 func seedHostAccountSyncSnapshot(s *HostAccountSyncService, hosts ...model.HostDetailedStatus) {
@@ -49,7 +49,6 @@ func writeHostAccountSyncCredential(t *testing.T, home, email string) {
 	if err := os.WriteFile(path, []byte(`{"email":"`+email+`","refresh_token":"fixture-only"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	appCliCredentialCache.Delete(path)
 }
 
 func TestHostAccountSyncContextScanFailureHasNoSideEffects(t *testing.T) {
@@ -448,7 +447,6 @@ func TestHostAccountSyncContextIDERuntimeFromStateDb(t *testing.T) {
 	if err := injector.InjectOAuthCredentials(context.Background(), idePath, tokens, "ide-user@example.com"); err != nil {
 		t.Fatal(err)
 	}
-	defer stateDbProfileCache.Delete(idePath)
 
 	// IDE 在运行，但 hosts 列表中 ActiveEmail 为空（模拟动态链路未提供时）
 	seedHostAccountSyncSnapshot(s,
@@ -628,7 +626,7 @@ func TestHostAccountSyncAppStorageAndPersistedObservedRecovery(t *testing.T) {
 	manager2 := host.NewTestHostManager(ownership.NewHostOwnershipStore(t.TempDir()), time.Hour, func(context.Context) ([]host.ProcessSnapshot, error) {
 		return nil, errors.New("fixture: no snapshot seeded")
 	})
-	s2 := NewHostAccountSyncService(s.accountStore, manager2, nil)
+	s2 := NewHostAccountSyncService(NewSystemCredentials(nil), s.accountStore, manager2, nil)
 	s2.SetObservedStatePath(statePath)
 	manager2.SetObservedHostEmailProvider(s2.FallbackRunningHostEmail)
 
@@ -683,7 +681,7 @@ func TestHostAccountSyncAppStorageAndPersistedObservedRecovery(t *testing.T) {
 
 	// 5. PrepareForSwitch 会同时清理旧持久化观测，防止旧账号在切号失败/未重启时继续回弹。
 	s2.PrepareForSwitch(true, false)
-	s3 := NewHostAccountSyncService(s.accountStore, manager2, nil)
+	s3 := NewHostAccountSyncService(NewSystemCredentials(nil), s.accountStore, manager2, nil)
 	s3.SetObservedStatePath(statePath)
 	if err := os.Remove(appStoragePath); err != nil {
 		t.Fatal(err)

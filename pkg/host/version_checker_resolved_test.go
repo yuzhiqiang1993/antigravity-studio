@@ -76,8 +76,9 @@ func TestHostVersionUpgradeInvalidatesStaleCaches(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		m := new(HostManager)
 		writeCli("1.4.11")
-		if got := readCliVersionContext(t.Context(), cliPath); got != "1.4.11" {
+		if got := m.readCliVersionContext(t.Context(), cliPath); got != "1.4.11" {
 			t.Fatalf("initial CLI version = %q, want 1.4.11", got)
 		}
 		writeCli("1.4.12")
@@ -85,7 +86,7 @@ func TestHostVersionUpgradeInvalidatesStaleCaches(t *testing.T) {
 		if err := os.Chtimes(cliPath, future, future); err != nil {
 			t.Fatal(err)
 		}
-		if got := readCliVersionContext(t.Context(), cliPath); got != "1.4.12" {
+		if got := m.readCliVersionContext(t.Context(), cliPath); got != "1.4.12" {
 			t.Fatalf("upgraded CLI version = %q, want 1.4.12", got)
 		}
 	}
@@ -131,7 +132,7 @@ func TestEditorAloneCannotSupplyExtensionIdentity(t *testing.T) {
 			}
 		}
 		found := false
-		for _, st := range DetectInstalledHostsLocal(t.Context(), paths) {
+		for _, st := range m.DetectInstalledHostsLocal(t.Context(), paths) {
 			if st.Type == model.HostTypeExtension {
 				assertStatus(st)
 				found = true

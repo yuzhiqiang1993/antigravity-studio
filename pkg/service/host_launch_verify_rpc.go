@@ -48,7 +48,7 @@ func (s *StudioService) VerifyHostLaunchConfig(hostType string) (*model.HostLaun
 	proxyEnabled := cfg.IsHostLaunchProxyEnvEnabled()
 	targets := network.HostLaunchProxyTargets{Status: network.HostLaunchProxyStatusDisabled}
 	if proxyEnabled {
-		network.InvalidateSystemProxyCache()
+		s.clientRegistry.InvalidateSystemProxyCache()
 		targets = network.ResolveHostLaunchProxyTargets(ctx, cfg.OutboundProxy, cfg.EffectiveGoProxyPort())
 	}
 
