@@ -155,6 +155,10 @@ export function effectiveNodeCheckReport(
   return null;
 }
 
+export function nodeCheckProgress({ completed, total }: Pick<NodeCheckSnapshot, 'completed' | 'total'>) {
+  return Math.min(100, Math.round((completed / Math.max(total, 1)) * 100));
+}
+
 export function nodeCheckStageLabel(stage: string, s: I18nDictionary): string {
   const labels: Record<string, string> = {
     idle: s.nodeCheckStageIdle,

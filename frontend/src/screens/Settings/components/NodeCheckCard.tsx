@@ -19,6 +19,7 @@ import {
   formatActiveNodeStep,
   formatNodeCheckTimestamp,
   formatNodeThroughput,
+  nodeCheckProgress,
   nodeCheckStageLabel,
   summarizeNodeCheckResults,
 } from '../../../domain/network/nodeCheckPresentation';
@@ -124,7 +125,7 @@ export function NodeCheckCard() {
 function RunningProgressBanner({ snapshot, onOpen }: { snapshot: NodeCheckSnapshot; onOpen: () => void }) {
   const { s, t } = useTranslation();
   const stageTitle = nodeCheckStageLabel(snapshot.stage, s);
-  const progress = Math.min(100, Math.round((snapshot.completed / Math.max(snapshot.total, 1)) * 100));
+  const progress = nodeCheckProgress(snapshot);
   const active = snapshot.active ?? [];
   const firstActive = active[0];
   const firstActiveName = firstActive

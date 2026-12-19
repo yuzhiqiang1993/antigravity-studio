@@ -6,6 +6,7 @@ import type { NodeCheckActiveItem, NodeCheckResult, NodeCheckSnapshot } from '..
 import {
   formatActiveNodeStep,
   formatNodeThroughput,
+  nodeCheckProgress,
   nodeCheckStageLabel,
   nodeResultGroup,
   nodeResultStatusLabel,
@@ -24,7 +25,7 @@ export function NodeCheckProgressPane({ snapshot }: { snapshot: NodeCheckSnapsho
   const { s, t } = useTranslation();
   const stageTitle = nodeCheckStageLabel(snapshot.stage, s);
   const hasTotal = snapshot.total > 0;
-  const percent = hasTotal ? Math.min(100, Math.round((snapshot.completed / snapshot.total) * 100)) : 0;
+  const percent = hasTotal ? nodeCheckProgress(snapshot) : 0;
   const active = snapshot.active ?? [];
   const recent = snapshot.recent ?? [];
   const inDeepPhase = snapshot.stage === 'deep' || snapshot.stage === 'waiting';

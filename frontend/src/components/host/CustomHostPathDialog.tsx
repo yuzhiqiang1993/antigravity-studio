@@ -116,17 +116,16 @@ interface CustomHostPathDialogProps {
 type PathStatus = 'empty' | 'checking' | 'valid' | 'not-found';
 type LaunchArgsError = 'newline' | 'unclosed-quote' | null;
 
-const CustomHostPathDialog: React.FC<CustomHostPathDialogProps> = ({
+function useHostPathForm({
   hostKey,
-  hostTitle,
   initialPath,
   initialLaunchArgs = '',
   detectedPath,
   onSave,
   onDismiss,
-}) => {
+}: CustomHostPathDialogProps) {
   const { s } = useTranslation();
-  const supportsLaunchArgs = normalizeHostKey(hostKey) !== 'cli' && hostKey.toLowerCase() !== 'cli';
+  const supportsLaunchArgs = normalizeHostKey(hostKey) !== 'cli';
   const [pathInput, setPathInput] = useState(initialPath);
   const [launchArgsInput, setLaunchArgsInput] = useState(initialLaunchArgs);
   const [isSaving, setIsSaving] = useState(false);
@@ -156,6 +155,18 @@ const CustomHostPathDialog: React.FC<CustomHostPathDialogProps> = ({
     }
   };
 
+  return {
+    s, pathInput, setPathInput, activeDetectedPath, pathStatus, supportsLaunchArgs, launchArgsInput,
+    setLaunchArgsInput, launchArgsError, isSaving, handleReset, handleSave,
+  };
+}
+
+const CustomHostPathDialog: React.FC<CustomHostPathDialogProps> = (props) => {
+  const { hostKey, hostTitle, onDismiss } = props;
+  const {
+    s, pathInput, setPathInput, activeDetectedPath, pathStatus, supportsLaunchArgs, launchArgsInput,
+    setLaunchArgsInput, launchArgsError, isSaving, handleReset, handleSave,
+  } = useHostPathForm(props);
   const dialogTitle = (supportsLaunchArgs ? s.settingsHostLaunchDialogTitle : s.settingsHostPathDialogTitle).replace(
     '$host',
     hostTitle,
