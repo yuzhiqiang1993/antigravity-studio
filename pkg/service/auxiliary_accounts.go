@@ -175,7 +175,7 @@ func buildAuxiliaryDecisionContext(
 		return dCtx
 	}
 	activeID := strings.TrimSpace(s.accountStore.GetActiveAccountID())
-	if hostIDs := resolveCurrentHostAccountIDs(s, accounts); len(hostIDs) > 0 {
+	if hostIDs := s.relay().CurrentHostAccountIDs(accounts); len(hostIDs) > 0 {
 		for i := range accounts {
 			if hostIDs[accounts[i].ID] {
 				dCtx.HostAccountID = accounts[i].ID
@@ -305,7 +305,7 @@ func filterHostLockedOptimizeAccounts(
 
 	matched := make([]model.AccountInfo, 0, len(accounts))
 	if hostType == "" {
-		if hostIDs := resolveCurrentHostAccountIDs(s, accounts); len(hostIDs) > 0 {
+		if hostIDs := s.relay().CurrentHostAccountIDs(accounts); len(hostIDs) > 0 {
 			for _, acc := range accounts {
 				if hostIDs[acc.ID] {
 					matched = append(matched, acc)

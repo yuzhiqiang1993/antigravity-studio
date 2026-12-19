@@ -25,6 +25,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/byok"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/reports"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/usage"
@@ -300,7 +301,7 @@ func TestNewStudioServiceConstructionIsInert(t *testing.T) {
 	CloseStudioService(svc)
 
 	legacy := NewStudioService(configStore, nil, nil, nil, nil, paths)
-	if legacy.paths != paths || legacy.usageRepo != nil {
+	if legacy.paths != paths || legacy.reports.Repository != nil {
 		t.Fatal("legacy constructor compatibility or inert construction regressed")
 	}
 	CloseStudioService(legacy)
@@ -888,7 +889,7 @@ func newUsagePricingService(t *testing.T, pricing *store.PricingCatalog) *Studio
 	repo := usage.NewUsageRepository(session.NewReader(), paths, pricing, nil)
 	repo.SetDB(activity.DB())
 	t.Cleanup(func() { _ = repo.Close() })
-	svc := &StudioService{paths: paths, configStore: config, activityStore: activity, usageRepo: repo, proxyServer: &proxy.Server{}}
+	svc := &StudioService{paths: paths, configStore: config, activityStore: activity, reports: reports.State{Repository: repo}, proxyServer: &proxy.Server{}}
 	svc.pricing = newPriceBook(svc, pricing)
 	return svc
 }

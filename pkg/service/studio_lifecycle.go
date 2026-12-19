@@ -29,8 +29,8 @@ func (s *StudioService) start() {
 	if _, err := s.pricing.ReloadLocked(); err != nil {
 		log.Printf("[Pricing] 启动计价失败: %v", err)
 	}
-	if s.usageRepo == nil {
-		s.usageRepo = newUsageRepository(s, s.pricing.Catalog)
+	if s.reports.Repository == nil {
+		s.reports.Repository = s.usageReports().NewRepository(s.pricing.Catalog)
 	}
 	s.pricing.CommitMu.Unlock()
 	loadOfficialCatalogCache(s)
@@ -43,7 +43,7 @@ func (s *StudioService) start() {
 	if s.quotaPoller != nil {
 		s.quotaPoller.Start(ctx)
 	}
-	startActivityLogPruner(s, ctx)
+	s.usageReports().StartPruner(ctx)
 	startHostWatcherWithParent(s, ctx)
 	hud.StartPushWorker(s.hudDeps(), ctx)
 	if s.automaticTasks {
@@ -200,7 +200,7 @@ func (s *StudioService) currentUsageRepo() *usage.UsageRepository {
 		return nil
 	}
 	s.pricing.CommitMu.Lock()
-	repo := s.usageRepo
+	repo := s.reports.Repository
 	s.pricing.CommitMu.Unlock()
 	return repo
 }

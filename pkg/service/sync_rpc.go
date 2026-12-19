@@ -30,7 +30,7 @@ func newSyncCoordinator(s *StudioService) syncmgr.Coordinator {
 		},
 		BYOKChanged: func() {
 			s.catalogState.providerListings.Clear()
-			s.applyRelayConfig()
+			s.relay().Apply()
 		},
 	}
 }
