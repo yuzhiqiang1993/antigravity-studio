@@ -27,6 +27,8 @@ import {
   TrayDispatchRowItem,
 } from './trayDispatchHelpers';
 
+const TRAY_DISPATCH_LIMIT = 20;
+
 interface TrayDispatchViewProps {
   copy: TrayCopy;
   language: TrayLanguage;
@@ -396,7 +398,7 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = (props) => {
   // 复用 Overview 权威调度归因构建器（融合在途会话与最近已完成日志，按时间倒序）
   const { allDispatches, errorDispatches } = useMemo(() => {
     const items = buildTickerAttributions(activeSessions, recentLogs, language, isPrivacy, appConfig);
-    const reversed = [...items].reverse().slice(0, 20);
+    const reversed = items.slice(-TRAY_DISPATCH_LIMIT).reverse();
     return {
       allDispatches: reversed,
       errorDispatches: reversed.filter((d) => d.statusTone === 'error'),

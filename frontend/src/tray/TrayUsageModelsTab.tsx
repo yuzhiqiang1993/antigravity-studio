@@ -27,12 +27,10 @@ interface TrayUsageModelsTabProps {
 }
 
 type ModelRowProps = Pick<TrayUsageModelsTabProps,
-  'isDark' | 'isEn' | 'cnyRate' | 'copy' | 'expandedModelId' | 'onToggleExpandModel' | 'tokenColors'
-> & { b: UsageModelBucket; idx: number; maxModelTokens: number };
+  'isDark' | 'isEn' | 'cnyRate' | 'copy' | 'onToggleExpandModel' | 'tokenColors'
+> & { cardKey: string; isExpanded: boolean; b: UsageModelBucket; idx: number; maxModelTokens: number };
 
-function modelRowValues({ b, idx, expandedModelId, cnyRate, maxModelTokens, isDark }: ModelRowProps) {
-  const cardKey = b.id || String(idx);
-  const isExpanded = expandedModelId === cardKey;
+function modelRowValues({ b, isExpanded, cnyRate, maxModelTokens, isDark }: ModelRowProps) {
   const inputTokens = (b.input ?? 0) + (b.cache_write ?? 0);
   const cacheReadTokens = b.cache_read ?? 0;
   const outputTokens = b.output ?? 0;
@@ -64,7 +62,7 @@ function modelRowValues({ b, idx, expandedModelId, cnyRate, maxModelTokens, isDa
       : 'color-mix(in srgb, var(--md-sys-color-primary) 7%, transparent)'
     : 'transparent';
   return {
-    cardKey, isExpanded, inputTokens, cacheReadTokens, outputTokens, reasoningTokens, unattributedTokens,
+    inputTokens, cacheReadTokens, outputTokens, reasoningTokens, unattributedTokens,
     modelTokens, cachePct, isUnpriced, usdVal, cnyVal, costPrefix, sharePct, modelName, rowBg,
   };
 }
@@ -175,7 +173,7 @@ function TokenBreakdown({ inputTokens, cacheReadTokens, outputTokens, reasoningT
   );
 }
 
-function ModelRow(props: ModelRowProps) {
+const ModelRow = React.memo(function ModelRow(props: ModelRowProps) {
   const row = { ...props, ...modelRowValues(props) };
   const { cardKey, isExpanded, onToggleExpandModel, rowBg, b, isEn, isUnpriced, usdVal, costPrefix, cachePct, copy } = row;
   return (
@@ -214,7 +212,7 @@ function ModelRow(props: ModelRowProps) {
       </TrayExpandDetail>
     </div>
   );
-}
+});
 
 /**
  * 热门模型消耗账本列表（单一圆角容器 + divide-y 分割行 + 底部相对消耗占比微条）：
@@ -234,8 +232,7 @@ export const TrayUsageModelsTab: React.FC<TrayUsageModelsTabProps> = ({
   const ledgerStyle = useMemo(() => getTrayLedgerContainerStyle(isDark), [isDark]);
 
   const maxModelTokens = useMemo(() => {
-    if (modelBuckets.length === 0) return 0;
-    return Math.max(0, ...modelBuckets.map((b) => b.total_tokens ?? 0));
+    return modelBuckets.reduce((largest, b) => Math.max(largest, b.total_tokens ?? 0), 0);
   }, [modelBuckets]);
 
   if (modelBuckets.length === 0) {
@@ -257,10 +254,16 @@ export const TrayUsageModelsTab: React.FC<TrayUsageModelsTabProps> = ({
       style={ledgerStyle}
     >
       <div className="min-h-0 overflow-y-auto divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)] select-text">
-        {modelBuckets.map((b, idx) => (
-          <ModelRow key={b.id || String(idx)} {...{ b, idx, maxModelTokens, expandedModelId, onToggleExpandModel,
-            copy, tokenColors, isDark, isEn, cnyRate }} />
-        ))}
+        {modelBuckets.map((b, idx) => {
+          const cardKey = b.id || String(idx);
+          return (
+            <ModelRow
+              key={cardKey}
+              isExpanded={expandedModelId === cardKey}
+              {...{ cardKey, b, idx, maxModelTokens, onToggleExpandModel, copy, tokenColors, isDark, isEn, cnyRate }}
+            />
+          );
+        })}
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
+import { WindowTheme } from './hooks/useIsDarkTheme'
 import { ErrorBoundary } from './components/layout/ErrorBoundary'
 import { enforceTransparentViewport } from './tray/transparentViewport'
 import './index.css'
@@ -66,7 +67,9 @@ function mountEntry(
       root.render(
         <React.StrictMode>
           <ErrorBoundary fallbackTitle={fallbackTitle} onReset={reloadCurrentView}>
-            <EntryComponent />
+            <WindowTheme>
+              <EntryComponent />
+            </WindowTheme>
           </ErrorBoundary>
         </React.StrictMode>,
       );
