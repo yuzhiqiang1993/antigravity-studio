@@ -12,7 +12,7 @@ import {
   type AccountWakeTarget,
 } from './AccountWakeComponents';
 import { collectInactiveWakeAccountIds } from '../../../domain/quota/wakeWindows';
-import { mapBackendWakeProgress } from './accountWakeDefaults';
+import { mapBackendWakeProgress } from '../../../domain/quota/wakeProgress';
 
 /**
  * 批量账号唤醒向导会话 Hook：
@@ -49,34 +49,8 @@ export function useBatchAccountWakeSession(params: {
     enabled, setProgress, setSelectedIds, onEnterResults, initialAccountsRef, progressRef, progressReads, t,
   );
 
-  const applySelection = useCallback(
-    (select: string[], deselect: string[]) => {
-      if (!select.length && !deselect.length) return;
-      setSelectedIds((prev) => {
-        const next = new Set(prev);
-        deselect.forEach((id) => next.delete(id));
-        select.forEach((id) => next.add(id));
-        return next;
-      });
-      onResetCustomConcurrency();
-      if (deselect.length) saveSelection.current?.(deselect, false);
-      if (select.length) saveSelection.current?.(select, true);
-    },
-    [onResetCustomConcurrency, saveSelection],
-  );
-
-  const setSelection = useCallback(
-    (ids: string[], selected: boolean) => selected ? applySelection(ids, []) : applySelection([], ids),
-    [applySelection],
-  );
-
-  const selectOnlyInactive = useCallback(
-    (filteredAccounts: AccountInfo[], flags: { wakeGemini: boolean; wakeClaude: boolean }) => {
-      const inactive = new Set(collectInactiveWakeAccountIds(filteredAccounts, quotas, flags));
-      const scope = new Set(filteredAccounts.map((account) => account.id));
-      applySelection([...inactive], [...scope].filter((id) => !inactive.has(id)));
-    },
-    [quotas, applySelection],
+  const { setSelection, selectOnlyInactive } = useBatchWakeSelection(
+    quotas, saveSelection, setSelectedIds, onResetCustomConcurrency,
   );
 
   const startBatchWake = useCallback(
@@ -119,6 +93,45 @@ export function useBatchAccountWakeSession(params: {
     startBatchWake,
     stopBatchWake,
   };
+}
+
+function useBatchWakeSelection(
+  quotas: Record<string, AccountQuotaSnapshot>,
+  saveSelection: ReturnType<typeof useBatchWakeSubscription>,
+  setSelectedIds: Dispatch<SetStateAction<Set<string>>>,
+  onResetCustomConcurrency: () => void,
+) {
+  const applySelection = useCallback(
+    (select: string[], deselect: string[]) => {
+      if (!select.length && !deselect.length) return;
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        deselect.forEach((id) => next.delete(id));
+        select.forEach((id) => next.add(id));
+        return next;
+      });
+      onResetCustomConcurrency();
+      if (deselect.length) saveSelection.current?.(deselect, false);
+      if (select.length) saveSelection.current?.(select, true);
+    },
+    [onResetCustomConcurrency, saveSelection],
+  );
+
+  const setSelection = useCallback(
+    (ids: string[], selected: boolean) => selected ? applySelection(ids, []) : applySelection([], ids),
+    [applySelection],
+  );
+
+  const selectOnlyInactive = useCallback(
+    (filteredAccounts: AccountInfo[], flags: { wakeGemini: boolean; wakeClaude: boolean }) => {
+      const inactive = new Set(collectInactiveWakeAccountIds(filteredAccounts, quotas, flags));
+      const scope = new Set(filteredAccounts.map((account) => account.id));
+      applySelection([...inactive], [...scope].filter((id) => !inactive.has(id)));
+    },
+    [quotas, applySelection],
+  );
+
+  return { setSelection, selectOnlyInactive };
 }
 
 function useBatchWakeSubscription(

@@ -55,6 +55,39 @@ test('同号重新唤醒后丢弃旧任务的返回结果和批量进度', async
   assert.equal(session.progress.failedCount, 1);
 });
 
+test('同窗重开弹窗能够接回运行中的单号唤醒，重置之后忽略旧任务结果', async () => {
+  const pending = Promise.withResolvers();
+  const targetAccount = { id: 'wake-reopen' };
+  let session;
+  let resumed = 0;
+  StudioEvents.onAccountWakeProgress = () => () => {};
+  StudioApi.quickWakeAccount = () => pending.promise;
+  function WakeDialog() {
+    session = useSingleAccountWakeSession({
+      enabled: true, accountId: targetAccount.id, targetAccount, defaultPrompt: 'default',
+      t: (key) => key, onEnterResults: () => { resumed++; },
+    });
+    return null;
+  }
+  await renderHook(WakeDialog);
+  await act(async () => {
+    void session.startSingleWake(['GEMINI'], { wakeGemini: true, wakeClaude: false, wakePrompt: 'custom' });
+  });
+  const running = session.progress;
+  await renderHook(() => null);
+  await renderHook(WakeDialog);
+  assert.equal(resumed, 1);
+  assert.equal(session.progress, running);
+  assert.equal(session.existingSession.wakePrompt, 'custom');
+  await renderHook(() => null);
+  useAccountStore.getState().resetRuntime();
+  await renderHook(WakeDialog);
+  assert.equal(session.progress.isRunning, false);
+  await act(async () => pending.reject(new Error('late response')));
+  assert.equal(session.progress.states[targetAccount.id].status, 'PENDING');
+  assert.equal(resumed, 1);
+});
+
 test('唤醒筛选不得把空集合发成全选，连续勾选按操作顺序保存', async () => {
   const accounts = [{ id: 'active' }, { id: 'other' }];
   const progress = { states: {}, is_running: false };

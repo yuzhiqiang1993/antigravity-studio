@@ -30,20 +30,14 @@ interface AccountWakeDialogProps {
  * 一键唤醒向导（单号会话与批量会话状态已分别解耦至独立 Hook）。
  */
 export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = (props) => {
-  const { onDismiss, isPrivacyMode, isDark = false, accounts, quotas } = props;
+  const { onDismiss, isPrivacyMode, isDark = false } = props;
 
   const wakeSessionsState = useWakeSessions(props);
-  const { isSingleMode, t, targetAccount, currentStep, setCurrentStep, tierFilter, selectedTagFilter,
-    searchQuery, defaultPrompt, expandedAccountIds, singleSession, setTierFilter, setSelectedTagFilter,
-    setSearchQuery, batchSession, setCustomConcurrency, setExpandedAccountIds } = wakeSessionsState;
+  const { isSingleMode, t, targetAccount, currentStep, setCurrentStep } = wakeSessionsState;
   const wakeTargetsState = useWakeTargets(wakeSessionsState);
-  const { progress, wakeGemini, wakeClaude, wakePrompt, setWakeGemini, setWakeClaude,
-    setWakePrompt } = wakeTargetsState;
-
+  const { progress } = wakeTargetsState;
   const wakeSelectionState = useWakeSelection(props, wakeSessionsState, wakeTargetsState);
-  const { selectedCount, filteredAccounts, selectedAccounts, tierFilterOptions, allAvailableTags, tagCounts,
-    isAllFilteredSelected, effectiveConcurrency, recommendedConcurrency } = wakeSelectionState;
-
+  const { selectedCount, effectiveConcurrency } = wakeSelectionState;
   const wakeCommandsState = useWakeCommands(props, wakeSessionsState, wakeTargetsState, wakeSelectionState);
   const { isRunning, targetSnapshot, canGoToStep, activeTargets, handleStart, handleStop } = wakeCommandsState;
 
@@ -76,54 +70,12 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = (props) => {
           }}
         />
 
-        <AccountWakeStepContent
-          currentStep={currentStep}
-          accounts={accounts}
-          filteredAccounts={filteredAccounts}
-          selectedAccounts={selectedAccounts}
-          selectedCount={selectedCount}
-          progress={progress}
-          quotas={quotas}
-          isPrivacyMode={isPrivacyMode}
-          isDark={isDark}
-          tierFilterOptions={tierFilterOptions}
-          tierFilter={tierFilter}
-          allAvailableTags={allAvailableTags}
-          tagCounts={tagCounts}
-          selectedTagFilter={selectedTagFilter}
-          searchQuery={searchQuery}
-          isAllFilteredSelected={isAllFilteredSelected}
-          wakeGemini={wakeGemini}
-          wakeClaude={wakeClaude}
-          effectiveConcurrency={effectiveConcurrency}
-          recommendedConcurrency={recommendedConcurrency}
-          wakePrompt={wakePrompt}
-          defaultPrompt={defaultPrompt}
-          isSingleMode={isSingleMode}
-          targetAccount={targetAccount}
+        <WakeStep
+          dialog={props}
+          sessions={wakeSessionsState}
+          targets={wakeTargetsState}
+          selection={wakeSelectionState}
           targetSnapshot={targetSnapshot}
-          expandedAccountIds={expandedAccountIds}
-          elapsedMs={singleSession.elapsedMs}
-          startedAtMs={singleSession.startedAtMs}
-          onTierFilterChanged={setTierFilter}
-          onTagFilterChanged={setSelectedTagFilter}
-          onSearchQueryChanged={setSearchQuery}
-          onSelectAll={() => batchSession.setSelection(filteredAccounts.map((a) => a.id), true)}
-          onDeselectAll={() => batchSession.setSelection(filteredAccounts.map((a) => a.id), false)}
-          onSelectOnlyInactive={() =>
-            batchSession.selectOnlyInactive(filteredAccounts, { wakeGemini, wakeClaude })
-          }
-          onToggleAccountSelect={(accountId, selected) => batchSession.setSelection([accountId], selected)}
-          onToggleWakeGemini={setWakeGemini}
-          onToggleWakeClaude={setWakeClaude}
-          onConcurrencyChange={setCustomConcurrency}
-          onPromptChange={setWakePrompt}
-          onResetPrompt={() => setWakePrompt(defaultPrompt)}
-          onToggleExpanded={(accountId) =>
-            setExpandedAccountIds((prev) =>
-              prev.includes(accountId) ? prev.filter((id) => id !== accountId) : [...prev, accountId],
-            )
-          }
         />
 
         <AccountWakeDialogFooter
@@ -143,6 +95,75 @@ export const AccountWakeDialog: React.FC<AccountWakeDialogProps> = (props) => {
     </StudioDialogScaffold>
   );
 };
+
+function WakeStep({ dialog, sessions, targets, selection, targetSnapshot }: {
+  dialog: AccountWakeDialogProps;
+  sessions: ReturnType<typeof useWakeSessions>;
+  targets: ReturnType<typeof useWakeTargets>;
+  selection: ReturnType<typeof useWakeSelection>;
+  targetSnapshot: ReturnType<typeof useWakeCommands>['targetSnapshot'];
+}) {
+  const { accounts, quotas, isPrivacyMode, isDark = false } = dialog;
+  const { isSingleMode, targetAccount, currentStep, tierFilter, selectedTagFilter,
+    searchQuery, defaultPrompt, expandedAccountIds, singleSession, setTierFilter, setSelectedTagFilter,
+    setSearchQuery, batchSession, setCustomConcurrency, setExpandedAccountIds } = sessions;
+  const { progress, wakeGemini, wakeClaude, wakePrompt, setWakeGemini, setWakeClaude,
+    setWakePrompt } = targets;
+  const { selectedCount, filteredAccounts, selectedAccounts, tierFilterOptions, allAvailableTags, tagCounts,
+    isAllFilteredSelected, effectiveConcurrency, recommendedConcurrency } = selection;
+
+  return (
+    <AccountWakeStepContent
+      currentStep={currentStep}
+      accounts={accounts}
+      filteredAccounts={filteredAccounts}
+      selectedAccounts={selectedAccounts}
+      selectedCount={selectedCount}
+      progress={progress}
+      quotas={quotas}
+      isPrivacyMode={isPrivacyMode}
+      isDark={isDark}
+      tierFilterOptions={tierFilterOptions}
+      tierFilter={tierFilter}
+      allAvailableTags={allAvailableTags}
+      tagCounts={tagCounts}
+      selectedTagFilter={selectedTagFilter}
+      searchQuery={searchQuery}
+      isAllFilteredSelected={isAllFilteredSelected}
+      wakeGemini={wakeGemini}
+      wakeClaude={wakeClaude}
+      effectiveConcurrency={effectiveConcurrency}
+      recommendedConcurrency={recommendedConcurrency}
+      wakePrompt={wakePrompt}
+      defaultPrompt={defaultPrompt}
+      isSingleMode={isSingleMode}
+      targetAccount={targetAccount}
+      targetSnapshot={targetSnapshot}
+      expandedAccountIds={expandedAccountIds}
+      elapsedMs={singleSession.elapsedMs}
+      startedAtMs={singleSession.startedAtMs}
+      onTierFilterChanged={setTierFilter}
+      onTagFilterChanged={setSelectedTagFilter}
+      onSearchQueryChanged={setSearchQuery}
+      onSelectAll={() => batchSession.setSelection(filteredAccounts.map((a) => a.id), true)}
+      onDeselectAll={() => batchSession.setSelection(filteredAccounts.map((a) => a.id), false)}
+      onSelectOnlyInactive={() =>
+        batchSession.selectOnlyInactive(filteredAccounts, { wakeGemini, wakeClaude })
+      }
+      onToggleAccountSelect={(accountId, selected) => batchSession.setSelection([accountId], selected)}
+      onToggleWakeGemini={setWakeGemini}
+      onToggleWakeClaude={setWakeClaude}
+      onConcurrencyChange={setCustomConcurrency}
+      onPromptChange={setWakePrompt}
+      onResetPrompt={() => setWakePrompt(defaultPrompt)}
+      onToggleExpanded={(accountId) =>
+        setExpandedAccountIds((prev) =>
+          prev.includes(accountId) ? prev.filter((id) => id !== accountId) : [...prev, accountId],
+        )
+      }
+    />
+  );
+}
 
 function useWakeSessions(
   { initialSelectedAccountId, accounts, quotas }: AccountWakeDialogProps
@@ -249,13 +270,15 @@ function useWakeSelection(
     [accounts, quotas, tierFilter, selectedTagFilter, searchQuery],
   );
 
-  const selectedCount = isSingleMode ? 1 : accounts.filter((a) => selectedIds.has(a.id)).length;
-  const filteredSelectedCount = filteredAccounts.filter((a) => selectedIds.has(a.id)).length;
-  const isAllFilteredSelected = filteredAccounts.length > 0 && filteredSelectedCount === filteredAccounts.length;
-  const selectedAccounts =
-    isSingleMode && targetAccount
-      ? [targetAccount]
-      : accounts.filter((a) => selectedIds.has(a.id));
+  const selectedAccounts = useMemo(
+    () => isSingleMode && targetAccount ? [targetAccount] : accounts.filter((a) => selectedIds.has(a.id)),
+    [isSingleMode, targetAccount, accounts, selectedIds],
+  );
+  const selectedCount = isSingleMode ? 1 : selectedAccounts.length;
+  const isAllFilteredSelected = useMemo(
+    () => filteredAccounts.length > 0 && filteredAccounts.every((a) => selectedIds.has(a.id)),
+    [filteredAccounts, selectedIds],
+  );
 
   const recommendedConcurrency = Math.max(1, Math.ceil(selectedCount / 2));
   const effectiveConcurrency = Math.min(

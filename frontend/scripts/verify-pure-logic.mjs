@@ -2182,7 +2182,7 @@ async function main() {
   check('subagent same provider variants included', gotCandidates.some((c) => c.id === 'missing-provider'), true);
 
   // ---------- Accounts 唤醒后端进度映射 ----------
-  const wakeDefaults = await loadModule('src/screens/Accounts/dialogs/accountWakeDefaults.ts');
+  const wakeDefaults = await loadModule('src/domain/quota/wakeProgress.ts');
   const mappedProgress = wakeDefaults.mapBackendWakeProgress({
     is_running: true,
     total_count: 2,
