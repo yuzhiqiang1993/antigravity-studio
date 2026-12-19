@@ -21,7 +21,7 @@ import {
   ttftValueColor,
 } from './latencyDialogHelpers';
 
-export interface ModelRankingListProps {
+interface ModelRankingListProps {
   stats: ModelLatencyStat[];
   sortKey: ModelLatencySortKey;
   onSortChange: (key: ModelLatencySortKey) => void;

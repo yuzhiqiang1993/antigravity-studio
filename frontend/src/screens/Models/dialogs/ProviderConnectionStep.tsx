@@ -14,7 +14,7 @@ import { FieldLabel, OptionalFieldBadge } from './ModelFormFields';
 import { VertexAuthSection, type GoogleCloudFieldsProps } from './VertexAuthSection';
 import { ProviderAdvancedSection, type ProviderAdvancedFields } from './ProviderAdvancedSection';
 
-export interface ProviderConnectionStepProps extends ProviderAdvancedFields {
+interface ProviderConnectionStepProps extends ProviderAdvancedFields {
   name: string;
   onNameChange: (value: string) => void;
   protocol: ProviderProtocol;

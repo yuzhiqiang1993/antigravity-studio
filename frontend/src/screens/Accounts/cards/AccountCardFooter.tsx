@@ -4,7 +4,7 @@ import { QuotaRefreshCountdown } from '../components/QuotaRefreshCountdown';
 import { AccountAssetBelt } from './AccountAssetBelt';
 import { AccountCardActionsCluster, type AccountCardControlsProps } from './AccountCardActionsCluster';
 
-export interface AccountCardFooterProps extends AccountCardControlsProps {
+interface AccountCardFooterProps extends AccountCardControlsProps {
   viewConfig: AccountCardViewConfig;
 }
 

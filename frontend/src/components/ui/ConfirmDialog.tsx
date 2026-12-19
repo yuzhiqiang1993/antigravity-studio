@@ -4,7 +4,7 @@ import { useTranslation } from '../../i18n';
 import { StudioDialogScaffold } from './StudioDialogScaffold';
 import { StudioButton } from './StudioButton';
 
-export interface ConfirmDialogProps {
+interface ConfirmDialogProps {
   /** 弹窗标题 */
   title: React.ReactNode;
   /** 弹窗正文内容 */

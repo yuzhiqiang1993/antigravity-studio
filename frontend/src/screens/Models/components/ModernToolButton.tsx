@@ -3,7 +3,7 @@ import type { Animation, EventProps } from 'react-useanimations';
 import { StudioAnimatedIcon } from '../../../components/ui/StudioAnimatedIcon';
 import { StudioButton } from '../../../components/ui/StudioButton';
 
-export interface ModernToolButtonProps {
+interface ModernToolButtonProps {
   /** 左侧图标元素 */
   icon: React.ReactNode;
   /** Optional micro-interaction; the static icon remains the reduced-motion fallback. */

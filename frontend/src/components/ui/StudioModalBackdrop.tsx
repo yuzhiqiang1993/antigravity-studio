@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
-export interface StudioModalBackdropProps {
+interface StudioModalBackdropProps {
   /** 弹窗是否可见（由外部控制受控状态，默认为 true） */
   open?: boolean;
   /** 关闭回调 */

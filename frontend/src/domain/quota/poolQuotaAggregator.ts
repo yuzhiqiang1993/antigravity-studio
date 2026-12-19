@@ -90,7 +90,7 @@ export interface PoolTierBreakdown {
   free: number;
 }
 
-export type PoolMemberQuotaStatus =
+type PoolMemberQuotaStatus =
   | 'ready'
   | 'below_threshold'
   | 'weekly_locked'
@@ -154,7 +154,7 @@ export function formatPoolCapacityPercent(
   return String(Math.min(rounded, maxNotFull));
 }
 
-export interface PoolQuotaCalculationOptions {
+interface PoolQuotaCalculationOptions {
   candidateMinPercent?: number;
   nowEpochSeconds?: number;
 }

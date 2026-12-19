@@ -9,7 +9,7 @@ import { enforceTransparentViewport } from './transparentViewport';
 
 const DEFAULT_RELAY_CONFIG = normalizeRelayConfig();
 
-export interface UseTrayCoreStateOptions {
+interface UseTrayCoreStateOptions {
   mountedRef: RefObject<boolean>;
 }
 

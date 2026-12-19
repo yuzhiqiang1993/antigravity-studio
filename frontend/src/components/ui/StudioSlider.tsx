@@ -2,7 +2,7 @@ import React from 'react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 
-export interface StudioSliderProps {
+interface StudioSliderProps {
   value: number;
   onChange: (value: number) => void;
   min?: number;

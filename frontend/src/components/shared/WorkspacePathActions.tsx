@@ -15,7 +15,7 @@ function detectDesktopOS(): 'mac' | 'windows' | 'linux' {
   return 'linux';
 }
 
-export interface WorkspacePathActionsProps {
+interface WorkspacePathActionsProps {
   workspacePath?: string | null;
   iconSize?: number;
   className?: string;
@@ -87,7 +87,7 @@ export const WorkspacePathActions: React.FC<WorkspacePathActionsProps> = ({
   );
 };
 
-export interface WorkspacePathBarProps {
+interface WorkspacePathBarProps {
   workspacePath?: string | null;
   fallbackText?: string;
   className?: string;

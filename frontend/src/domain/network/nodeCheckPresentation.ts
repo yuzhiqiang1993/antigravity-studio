@@ -4,13 +4,13 @@ import { interpolateMessage } from '../../i18n';
 
 export type NodeCheckResultGroup = 'failed' | 'pending' | 'passed' | 'region' | 'unsupported' | 'component';
 
-export interface NodeCheckGroupSummary {
+interface NodeCheckGroupSummary {
   id: NodeCheckResultGroup;
   title: string;
   results: NodeCheckResult[];
 }
 
-export interface NodeCheckResultSummary {
+interface NodeCheckResultSummary {
   recommendations: NodeCheckResult[];
   directResult: NodeCheckResult | undefined;
   groups: NodeCheckGroupSummary[];

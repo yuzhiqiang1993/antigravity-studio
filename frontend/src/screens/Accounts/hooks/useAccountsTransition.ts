@@ -5,7 +5,7 @@ import { CLEARED_MOTION_PROPS, MOTION, releaseClearedMotion } from '../../../com
 import type { AccountModelTab } from '../../../domain/quota/types';
 import type { TierFilterValue } from '../../../domain/quota/tierResolver';
 
-export interface UseAccountsTransitionOptions {
+interface UseAccountsTransitionOptions {
   modelTab: AccountModelTab;
   isCompactMode: boolean;
   tierFilter?: TierFilterValue;

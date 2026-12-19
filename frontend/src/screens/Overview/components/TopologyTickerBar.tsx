@@ -13,15 +13,10 @@ import { useActivityViewStore } from '../../../stores/useActivityViewStore';
 import { useActivityLogPayload } from '../../../hooks/useActivityLogPayload';
 import { buildActivityStreamLabels } from '../../../domain/activity/activitySummary';
 import { useActivitySessionMaps } from '../../../hooks/useActivitySessionMaps';
-import {
-  TopologyLiveTickerStrip,
-  TOPOLOGY_TICKER_HEIGHT,
-} from './TopologyLiveTickerStrip';
+import { TopologyLiveTickerStrip } from './TopologyLiveTickerStrip';
 import { TopologyRecentDispatchesPanel } from './TopologyRecentDispatchesPanel';
 
-export { TOPOLOGY_TICKER_HEIGHT };
-
-export interface TopologyTickerBarProps {
+interface TopologyTickerBarProps {
   activeSessions?: TopologySession[];
   recentLogs: ActivityLog[];
   isGatewayRunning?: boolean;

@@ -4,6 +4,11 @@ import type { DailyUsageBucket, UsageStats } from '../../../types/ipc';
 import {
   calculateVisibleAxisIndices,
   prepareUsageTrendBuckets,
+  computeTrendBarRects,
+  TREND_PLOT_LEFT,
+  TREND_PLOT_RIGHT_PAD,
+  TREND_SVG_HEIGHT,
+  type TrendBarRect,
 } from '../../../domain/usage/chartGeometry';
 import {
   DEFAULT_CNY_RATE,
@@ -23,15 +28,10 @@ import { usageSpectrumColors } from '../../../domain/usage/usageTokens';
 import { StudioAnimatedCounter } from './StudioAnimatedCounter';
 import { useTranslation } from '../../../i18n';
 import {
-  computeTrendBarRects,
   formatBucketClockLabel,
   formatIdleGapRange,
   formatTrendCostCompact,
-  TREND_PLOT_LEFT,
-  TREND_PLOT_RIGHT_PAD,
-  TREND_SVG_HEIGHT,
   UsageTrendSvgPlot,
-  type TrendBarRect,
 } from './UsageTrendSvgPlot';
 
 interface UsageTrendPulseCardProps {

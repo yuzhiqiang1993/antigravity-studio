@@ -11,7 +11,7 @@ import type {
   UsageTrendMetric,
 } from '../domain/usage/usageWorkbench';
 
-export interface UsageState {
+interface UsageState {
   timeRange: string;
   customRange: CustomDateRange | null;
   selectedModels: string[];

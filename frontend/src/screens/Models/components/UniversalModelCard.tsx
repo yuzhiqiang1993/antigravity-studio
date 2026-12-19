@@ -32,7 +32,7 @@ import { usePrivacyStore } from '../../../stores/usePrivacyStore';
 import { maskTextEmails } from '../../../utils/privacy';
 import type { ModelTestStatus, UniversalModelCardUiState } from '../../../domain/model/types';
 
-export interface UniversalModelCardProps {
+interface UniversalModelCardProps {
   state: UniversalModelCardUiState;
   testStatus: ModelTestStatus | null;
   toolTest?: Omit<ToolCallTestControlProps, 'modelName' | 'isPrivacyMode'> | null;

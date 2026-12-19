@@ -15,7 +15,7 @@ import {
 } from '../../../domain/quota/bankedResetUtils';
 import type { AccountInfo, AccountQuotaSnapshot, BankedQuotaReset } from '../../../types';
 
-export interface AccountBankedResetDialogProps {
+interface AccountBankedResetDialogProps {
   account: AccountInfo;
   snapshot: AccountQuotaSnapshot | undefined;
   isDark: boolean;

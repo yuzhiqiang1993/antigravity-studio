@@ -44,7 +44,7 @@ export function sortModelLatencyStats(
 }
 
 /** 延迟等级。 */
-export type LatencyTier = 'FAST' | 'MODERATE' | 'SLOW';
+type LatencyTier = 'FAST' | 'MODERATE' | 'SLOW';
 
 /** 首字响应等级：≤2s 正常 / ≤5s 偏慢 / >5s 很慢。 */
 export function getFirstTokenLatencyTier(ttftMs?: number | null): LatencyTier | null {

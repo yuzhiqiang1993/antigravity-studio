@@ -18,7 +18,7 @@ export interface StudioSegmentedOption<T extends string | number | boolean = str
   title?: string;
 }
 
-export interface StudioSegmentedProps<T extends string | number | boolean = string> {
+interface StudioSegmentedProps<T extends string | number | boolean = string> {
   options: StudioSegmentedOption<T>[];
   value?: T | null;
   onChange?: (value: T) => void;

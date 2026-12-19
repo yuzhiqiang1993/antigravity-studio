@@ -12,7 +12,7 @@ import { CatalogModelRowCard } from './CatalogModelRowCard';
 import { CustomTokenInputDialog } from './CustomTokenInputDialog';
 import { ManualAddModelDialog } from './ManualAddModelDialog';
 
-export interface ProviderModelSelectionStepProps {
+interface ProviderModelSelectionStepProps {
   fetchedModelConfigs: CatalogModelConfig[];
   selectedModelIds: string[];
   onSelectedModelIdsChange: (ids: string[]) => void;

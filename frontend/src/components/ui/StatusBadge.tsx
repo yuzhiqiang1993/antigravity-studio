@@ -4,7 +4,7 @@ import { twMerge } from 'tailwind-merge';
 
 export type StatusBadgeVariant = 'active' | 'success' | 'warning' | 'error' | 'info' | 'neutral';
 
-export interface StatusBadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
+interface StatusBadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
   variant?: StatusBadgeVariant;
   label: React.ReactNode;
   showDot?: boolean;

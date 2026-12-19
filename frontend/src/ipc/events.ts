@@ -21,7 +21,7 @@ import type {
 } from '../types/ipc';
 import type { TopologyEventPayload } from '../types';
 
-export type EventCallback<T = unknown> = (data: T) => void;
+type EventCallback<T = unknown> = (data: T) => void;
 
 const DEFAULT_HOST_EMAILS: Record<string, string> = {
   ide: '',

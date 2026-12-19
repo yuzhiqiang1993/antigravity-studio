@@ -9,7 +9,7 @@ import { notify } from '../../../stores/useNotificationStore';
 
 import { QuotaIntervalField } from './QuotaIntervalField';
 
-export interface QuotaRefreshConfigDialogProps {
+interface QuotaRefreshConfigDialogProps {
   onClose: () => void;
   enabled: boolean;
   activeIntervalSeconds: number;

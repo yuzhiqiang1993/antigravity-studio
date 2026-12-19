@@ -6,7 +6,7 @@ import { useTranslation } from '../../../i18n';
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { StudioButton } from '../../../components/ui/StudioButton';
 
-export interface DebugJsonDialogProps {
+interface DebugJsonDialogProps {
   title: string;
   jsonContent: string;
   onDismiss: () => void;

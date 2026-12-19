@@ -196,7 +196,7 @@ const CatalogFilterBar: React.FC<{
   );
 };
 
-export interface CatalogModelPreviewListProps {
+interface CatalogModelPreviewListProps {
   summary: CatalogHeaderSummary;
   isRefreshing: boolean;
   onRefresh: () => void;

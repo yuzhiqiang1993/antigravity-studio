@@ -19,7 +19,7 @@ import {
 import type { ActivityEndpointVisualCategory } from '../../domain/activity/endpointClassifier';
 
 /** 端点视觉样式（对齐统一语义徽标与主题协调令牌，保持图标差异化与高对比度）。 */
-export const ENDPOINT_VISUAL_STYLES: Record<
+const ENDPOINT_VISUAL_STYLES: Record<
   ActivityEndpointVisualCategory,
   { icon: LucideIcon; className: string; bold?: boolean }
 > = {

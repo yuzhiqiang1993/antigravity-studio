@@ -16,7 +16,7 @@ import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 import { DEBUG_DIVIDER_STYLE, DEBUG_PANEL_STYLE, DebugPreflightBadge, StatusChip } from './DebugAttemptList';
 
-export interface DebugResponseInspectorProps {
+interface DebugResponseInspectorProps {
   attempt: AccountAPIDebugAttempt | undefined;
   isPreflight: boolean;
   banned: boolean;

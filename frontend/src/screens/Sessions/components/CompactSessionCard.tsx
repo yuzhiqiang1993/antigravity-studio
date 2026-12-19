@@ -8,7 +8,7 @@ import { SessionCardTelemetry } from './SessionCardTelemetry';
 import { SessionCardActions } from './SessionCardActions';
 import { SessionSubagentTreePanel } from './SessionSubagentTreePanel';
 
-export interface CompactSessionCardProps {
+interface CompactSessionCardProps {
   session: SessionSummary;
   t: TranslationContext['t'];
   isZh: boolean;

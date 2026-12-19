@@ -16,7 +16,7 @@ import {
 } from '../lib/reasoningSupport';
 import type { ProviderProtocol, ReasoningConfigDraft, ReasoningLevel } from '../../../domain/model/types';
 
-export interface ReasoningConfigDialogProps {
+interface ReasoningConfigDialogProps {
   modelName: string;
   protocol: ProviderProtocol;
   outputTokenLimit?: number | null;

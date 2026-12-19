@@ -26,7 +26,7 @@ import { AccountAnomaly } from '../../../domain/quota/types';
  * 2. 原始接口报错代码盒（独立滚动，一键复制完整报错文本用于排查）；
  * 3. 按异常类型匹配的主操作（去申诉 / 重新登录 / 刷新账号）。
  */
-export interface AccountAnomalyDialogProps {
+interface AccountAnomalyDialogProps {
   anomaly: AccountAnomaly;
   accountEmail: string;
   onDismiss: () => void;

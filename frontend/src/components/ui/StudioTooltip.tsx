@@ -5,7 +5,7 @@ import { prefersReducedMotion, useReducedMotion } from '../../hooks/useReducedMo
 
 export type TooltipPosition = 'above' | 'below' | 'left' | 'right';
 
-export interface StudioTooltipProps {
+interface StudioTooltipProps {
   /** 提示文案。为空/空串时不渲染浮层 */
   text?: string | null;
   children: React.ReactNode;

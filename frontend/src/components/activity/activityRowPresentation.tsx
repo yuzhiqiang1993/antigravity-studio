@@ -60,7 +60,7 @@ export function formatCacheHitPct(pct: number): string {
   return pct === 0 ? '0%' : pct >= 10 ? `${Math.round(pct)}%` : `${pct.toFixed(1)}%`;
 }
 
-export function resolveCacheHitToneClass(pct: number | null | undefined): string {
+function resolveCacheHitToneClass(pct: number | null | undefined): string {
   if (pct == null || !Number.isFinite(pct)) return 'text-[var(--studio-text-muted)]';
   if (pct >= 70) return 'text-[var(--studio-text-success)]';
   if (pct >= 30) return 'text-[var(--studio-text-primary)]';

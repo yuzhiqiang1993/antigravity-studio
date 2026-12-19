@@ -15,7 +15,7 @@ export interface AccountNoteEditorTarget {
   anchorRect: PopoverRectLike | null;
 }
 
-export interface AccountNotePopoverProps {
+interface AccountNotePopoverProps {
   account: AccountInfo;
   anchorRect: PopoverRectLike | null;
   isPrivacyMode: boolean;

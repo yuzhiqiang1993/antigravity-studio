@@ -5,7 +5,7 @@ import { notify } from './useNotificationStore';
 import { useThemeStore } from './useThemeStore';
 import { translateMessage } from '../i18n/lookup';
 
-export interface SessionState {
+interface SessionState {
   sessions: SessionItem[];
   sourceDetectionIncomplete: boolean;
   sessionsError: string | null;

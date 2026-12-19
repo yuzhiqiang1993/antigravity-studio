@@ -3,11 +3,11 @@ import { HOST_DISPLAY_NAME, HOST_ICON_SRC, normalizeHostKey } from './hostIdenti
 
 export type CdpHostKey = 'app' | 'ide' | 'extension';
 export type CdpHostState = 'not_installed' | 'not_running' | 'debug_disabled' | 'ready' | 'injected';
-export type ComposerOptimizeStyle = 'concise';
+type ComposerOptimizeStyle = 'concise';
 
-export const CDP_HOST_ORDER: readonly CdpHostKey[] = ['app', 'ide', 'extension'];
+const CDP_HOST_ORDER: readonly CdpHostKey[] = ['app', 'ide', 'extension'];
 
-export const CDP_HOST_DEFAULT_NAMES: Record<CdpHostKey, string> = {
+const CDP_HOST_DEFAULT_NAMES: Record<CdpHostKey, string> = {
   app: HOST_DISPLAY_NAME.app,
   ide: HOST_DISPLAY_NAME.ide,
   extension: 'VS Code',
@@ -32,7 +32,7 @@ export function normalizeCdpHostKey(raw: string | undefined | null): CdpHostKey 
 }
 
 /** 归一化提示词优化风格（当前统一收敛为 concise 简洁明了）。 */
-export function normalizeComposerOptimizeStyle(_raw?: string | null): ComposerOptimizeStyle {
+function normalizeComposerOptimizeStyle(_raw?: string | null): ComposerOptimizeStyle {
   return 'concise';
 }
 

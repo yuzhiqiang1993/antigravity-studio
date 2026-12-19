@@ -95,7 +95,6 @@ export const ZH_SESSIONS = {
   sessionsImportWorkspaceOptionExactMeta: "目录完全一致",
   sessionsImportWorkspaceOptionCreate: "新建「$name」",
   sessionsImportWorkspaceOptionCreateMeta: "$count 个目录",
-  sessionsImportWorkspaceUpToDateTarget: "已与「$name」一致",
   sessionsImportWorkspaceUpToDateChange: "已一致",
   sessionsImportWorkspaceInvalidChange: "无法导入",
   sessionsImportWorkspaceDiffSummary: "+$add / -$remove",

@@ -13,7 +13,7 @@ import {
 } from '../../domain/model/contextBreakdown';
 import type { ModelContextProfile } from '../../domain/model/contextWindow';
 
-export interface ContextUsageCardBodyProps {
+interface ContextUsageCardBodyProps {
   usage: ResolvedContextUsage;
   onClose?: () => void;
   embedded?: boolean;
@@ -120,7 +120,7 @@ export const ContextUsageCardBody: React.FC<ContextUsageCardBodyProps> = ({
   );
 };
 
-export interface ContextUsageIndicatorProps {
+interface ContextUsageIndicatorProps {
   contextTokens: number | null | undefined;
   contextLimit?: number | ModelContextProfile | null;
   breakdown?: ContextBreakdown | null;

@@ -22,7 +22,7 @@ export function resolvePrimaryFiveHourQuota(
   return summary?.effectiveFiveHour ?? summary?.fiveHour ?? null;
 }
 
-export interface PoolQuotaPanelProps {
+interface PoolQuotaPanelProps {
   summaries: PoolFamilyQuotaSummary[];
   accounts: AccountInfo[];
   quotas: Record<string, AccountQuotaSnapshot>;

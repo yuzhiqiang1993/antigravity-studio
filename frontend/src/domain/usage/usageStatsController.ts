@@ -1,12 +1,12 @@
 import type { CustomDateRange, UsageFilter, UsageStats } from '../../types/ipc';
 
-export interface UsageQuery {
+interface UsageQuery {
   timeRange: string;
   custom: CustomDateRange | null;
   filter: UsageFilter | null;
 }
 
-export function normalizeUsageFilterValues(
+function normalizeUsageFilterValues(
   items?: readonly string[] | null,
   single?: string | null
 ): string[] {
@@ -60,14 +60,14 @@ export function usageQueryKey(query: UsageQuery, now = new Date()): string {
   ]);
 }
 
-export interface UsageView {
+interface UsageView {
   key: string | null;
   stats: UsageStats | null;
   error: string | null;
   loading: boolean;
 }
 
-export const emptyUsageView = (): UsageView => ({ key: null, stats: null, error: null, loading: false });
+const emptyUsageView = (): UsageView => ({ key: null, stats: null, error: null, loading: false });
 
 export interface UsageDisplaySnapshot {
   stats: UsageStats;

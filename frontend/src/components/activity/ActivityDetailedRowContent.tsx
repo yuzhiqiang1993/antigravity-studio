@@ -22,7 +22,7 @@ import {
   type ActivityRowFrameProps,
 } from './activityRowPresentation';
 
-export interface ActivityDetailedRowContentProps extends ActivityRowFrameProps {
+interface ActivityDetailedRowContentProps extends ActivityRowFrameProps {
   isSessionCopied?: boolean;
   shortClientLabel: string;
   showSourceAndRoute: boolean;

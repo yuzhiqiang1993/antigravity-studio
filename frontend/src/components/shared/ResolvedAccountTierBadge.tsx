@@ -7,7 +7,7 @@ import { useIsDarkTheme } from '../../hooks/useIsDarkTheme';
 import { useTranslation } from '../../i18n';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../types';
 
-export interface ResolvedAccountTierBadgeProps {
+interface ResolvedAccountTierBadgeProps {
   accountId?: string | null;
   email?: string | null;
   account?: AccountInfo | null;

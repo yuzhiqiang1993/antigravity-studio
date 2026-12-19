@@ -25,7 +25,7 @@ import {
 } from './activityRowLayout';
 import { visibleActivityResponseModel } from '../../domain/activity/activityRow';
 
-export interface ActivityCompactRowContentProps extends ActivityRowFrameProps {
+interface ActivityCompactRowContentProps extends ActivityRowFrameProps {
   isClustered: boolean;
   hasDatePrefix?: boolean;
   compactActionTier: CompactActionWidthTier;

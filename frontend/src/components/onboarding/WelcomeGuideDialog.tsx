@@ -14,7 +14,7 @@ import { StudioDialogScaffold } from '../ui/StudioDialogScaffold';
 const DEFAULT_REPO_URL = 'https://github.com/yuzhiqiang1993/antigravity-studio';
 const DEFAULT_GUIDE_URL = 'https://yuzhiqiang1993.github.io/antigravity-studio/';
 
-export interface WelcomeGuideDialogProps {
+interface WelcomeGuideDialogProps {
   onDismiss: () => void;
 }
 

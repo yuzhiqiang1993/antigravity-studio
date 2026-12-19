@@ -68,7 +68,7 @@ export function useCoalescedGridOrder<T extends { id: string }>(
   return immediate || key === committed.key ? items : committed.ids.map((id) => byId.get(id)!);
 }
 
-export interface UseFlipGridAnimationOptions {
+interface UseFlipGridAnimationOptions {
   /** 是否允许动画，默认 true */
   animate?: boolean;
   /** 搜索等场景可跳过位移 */

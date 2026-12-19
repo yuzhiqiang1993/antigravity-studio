@@ -26,13 +26,13 @@ export type ContextCompressionState =
   | 'web_search'
   | 'image_generation';
 
-export interface ActionLabelSpec {
+interface ActionLabelSpec {
   category: AgentActionType;
   zh: string;
   en: string;
 }
 
-export const TOOL_ACTION_SPECS: Record<string, ActionLabelSpec> = {
+const TOOL_ACTION_SPECS: Record<string, ActionLabelSpec> = {
   // 文件查看
   view_file: { category: 'file_read', zh: '查看文件', en: 'View File' },
   read_file: { category: 'file_read', zh: '查看文件', en: 'View File' },

@@ -9,7 +9,7 @@ import { formatDuration } from '../../../utils/format';
 import { usePrivacyStore } from '../../../stores/usePrivacyStore';
 import { maskTextEmails } from '../../../utils/privacy';
 
-export interface ModelTestFailureDetailDialogProps {
+interface ModelTestFailureDetailDialogProps {
   modelName: string;
   errorMessage: string;
   statusCode?: number;

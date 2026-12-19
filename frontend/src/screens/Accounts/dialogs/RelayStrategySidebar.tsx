@@ -36,7 +36,7 @@ export const STRATEGY_DETAILS = {
 
 const COOLDOWNS = [15, 30, 60, 120, 300];
 
-export interface RelayStrategySidebarProps {
+interface RelayStrategySidebarProps {
   isDark: boolean;
   effectiveEnabled: boolean;
   insufficientAccounts: boolean;

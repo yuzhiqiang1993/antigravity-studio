@@ -51,7 +51,7 @@ export const DEFAULT_ACCOUNT_CARD_VIEW_CONFIG: Readonly<AccountCardViewConfig> =
 });
 
 /** 兼容迁移旧版 `isCompactMode: true` 用户的初始配置 */
-export const LEGACY_COMPACT_CARD_VIEW_CONFIG: Readonly<AccountCardViewConfig> = Object.freeze({
+const LEGACY_COMPACT_CARD_VIEW_CONFIG: Readonly<AccountCardViewConfig> = Object.freeze({
   density: 'compact',
   quotaStyle: 'bar',
   resetTime: 'hidden',

@@ -7,7 +7,7 @@ import { maskEmail, type AccountCardState, type AccountServingStrategy } from '.
 
 const EMPTY_RELAY_MAP = new Map<string, NonNullable<AccountCardState['relayByGroup']>>();
 
-export interface AccountHostActivity {
+interface AccountHostActivity {
   isIdeActive: boolean;
   isAppActive: boolean;
   isAppCliActive: boolean;

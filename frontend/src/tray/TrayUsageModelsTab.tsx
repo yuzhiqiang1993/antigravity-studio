@@ -15,7 +15,7 @@ import {
   type TrayCopy,
 } from './trayTokens';
 
-export interface TrayUsageModelsTabProps {
+interface TrayUsageModelsTabProps {
   copy: TrayCopy;
   isDark: boolean;
   isEn: boolean;

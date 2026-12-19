@@ -47,7 +47,7 @@ export function buildSwitchPlan(
   return { runningHosts, cliRunning: running.has('cli'), conflict, payload };
 }
 
-export interface AccountSwitchDialogProps {
+interface AccountSwitchDialogProps {
   targetAccount: AccountInfo;
   snapshot?: AccountQuotaSnapshot;
   hosts: HostDetailedStatus[];

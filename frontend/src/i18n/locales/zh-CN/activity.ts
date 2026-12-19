@@ -100,7 +100,6 @@ export const ZH_ACTIVITY = {
   activityMetricLatencyDrillTitle: "点击查看各模型速度与耗时统计",
   activityBadgeSubagent: "子代理",
   activityBadgeSubagentTitle: "该请求来自子代理（Subagent）会话",
-  activityTokenTooltip: "输入 $input · 输出 $output · 缓存读取 $cache",
   activityDefaultAccount: "默认账号",
   activityDetailStatusPrefix: "上游返回状态码",
   activityDetailOfficialAccount: "官方直连",

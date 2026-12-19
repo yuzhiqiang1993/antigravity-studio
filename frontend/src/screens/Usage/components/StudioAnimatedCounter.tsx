@@ -36,7 +36,7 @@ function subscribeFrame(tick: FrameTick): () => void {
  * 多个计数器同屏变化时合并在同一帧提交，避免多 RAF 掉帧；
  * 遵循减少动态偏好（reduced motion）时直接落位。
  */
-export interface StudioAnimatedCounterProps {
+interface StudioAnimatedCounterProps {
   value: number;
   format: (v: number) => string;
   round?: boolean;

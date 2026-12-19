@@ -22,7 +22,7 @@ export interface OfficialCatalogAccountOption extends StudioSelectOption<string>
   statusTone?: OfficialCatalogAccountStatusTone;
 }
 
-export interface OfficialCatalogToolbarProps {
+interface OfficialCatalogToolbarProps {
   groupedModelCount: number;
   isFetching: boolean;
   testSummary: string | null;

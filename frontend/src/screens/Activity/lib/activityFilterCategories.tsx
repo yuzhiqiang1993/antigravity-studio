@@ -24,7 +24,7 @@ interface ResolvedFacetEntry {
   icon: React.ReactNode;
 }
 
-export interface FacetCategoryDescriptor {
+interface FacetCategoryDescriptor {
   id: FilterCategory;
   sidebarIcon: React.ReactNode;
   sidebarLabel: string;

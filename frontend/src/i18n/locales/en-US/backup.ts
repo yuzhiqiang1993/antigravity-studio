@@ -1,6 +1,5 @@
 export const EN_BACKUP = {
   backupPageTitle: "Backup & Sync",
-  backupNotConfigured: "Storage not configured",
   backupNotConfiguredSubtitle: "Optional end-to-end encryption · No need to close hosts",
   backupEncryptedBadge: "End-to-end encrypted",
   backupPlaintextBadge: "Unencrypted JSON",
@@ -32,10 +31,8 @@ export const EN_BACKUP = {
   // Scope copy
   backupScopeAccountsTitle: "Google Accounts",
   backupScopeAccountsSub: "$total accounts · credentials, notes & tags",
-  backupScopeAccountsDesc: "Sync refresh credentials, notes, tags, and deletions while keeping local proxies separate",
   backupScopeByokTitle: "BYOK Models & Policies",
   backupScopeByokSub: "$providers providers · $routes routes",
-  backupScopeByokDesc: "Sync custom API keys, model bindings, subagent rules, and relay policies",
   backupTabAccounts: "Google Accounts",
   backupTabByok: "BYOK & Policies",
 

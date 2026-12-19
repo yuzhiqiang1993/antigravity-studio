@@ -18,7 +18,7 @@ import {
   proxyBadgeStyle,
 } from './AccountCardBadges';
 
-export interface AccountAssetBeltProps {
+interface AccountAssetBeltProps {
   accountId: string;
   bankedResetSummary: { claimableCount: number; activeCount: number };
   proxy?: AccountProxyConfig | null;

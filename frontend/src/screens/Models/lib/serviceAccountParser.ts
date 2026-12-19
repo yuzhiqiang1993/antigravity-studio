@@ -2,7 +2,7 @@
  * GCP / Vertex AI 服务账号 JSON 客户端摘要解析（不向表单明文回显私钥）。
  */
 
-export interface ParsedServiceAccountJson {
+interface ParsedServiceAccountJson {
   clientEmail: string;
   projectId: string;
 }

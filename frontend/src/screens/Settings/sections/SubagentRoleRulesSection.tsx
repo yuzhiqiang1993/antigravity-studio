@@ -34,7 +34,7 @@ const QUICK_TYPE_EXAMPLES = [
   'backend-updater',
 ] as const;
 
-export interface SubagentRoleRulesSectionProps {
+interface SubagentRoleRulesSectionProps {
   rules: SubagentRoleRule[];
   candidates: SubagentModelCandidate[];
   groupedCandidates: [string, SubagentModelCandidate[]][];

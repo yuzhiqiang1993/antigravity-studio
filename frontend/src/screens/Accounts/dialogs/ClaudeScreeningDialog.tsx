@@ -8,7 +8,7 @@ import { ScreeningFooter, ScreeningProgressBar } from './claudeScreening/Screeni
 import { useClaudeScreeningSession } from './claudeScreening/useClaudeScreeningSession';
 import { useScreeningActions, useScreeningSelection } from './claudeScreening/useScreeningActions';
 
-export interface ClaudeScreeningDialogProps {
+interface ClaudeScreeningDialogProps {
   accounts: AccountInfo[];
   isPrivacyMode: boolean;
   initialSelectedAccountId?: string | null;

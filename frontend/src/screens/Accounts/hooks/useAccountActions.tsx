@@ -14,7 +14,7 @@ import { resolveActiveHostNamesForAccount } from '../../../domain/quota/accountA
 import { isAccountNeedsReauth } from '../../../domain/quota/accountAnomaly';
 import { maskEmail, type UltraTierPreference } from '../../../domain/quota/types';
 
-export interface UseAccountActionsParams {
+interface UseAccountActionsParams {
   isPrivacyMode: boolean;
   exportMode: 'copy' | 'file' | null;
   exportAccountCount: number;

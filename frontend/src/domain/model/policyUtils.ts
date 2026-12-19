@@ -5,8 +5,8 @@ import type {
   TokenLimitSourceId,
 } from './types';
 
-export const OFFICIAL_MIN_COMPRESSION_THRESHOLD = 50_000;
-export const RECOMMENDED_COMPRESSION_BUFFER = 128_000;
+const OFFICIAL_MIN_COMPRESSION_THRESHOLD = 50_000;
+const RECOMMENDED_COMPRESSION_BUFFER = 128_000;
 
 export interface ThresholdSliderBounds {
   min: number;
@@ -192,7 +192,7 @@ export function resolveOfficialContextLimit(model: OfficialCatalogModel): number
 }
 
 /** 策略快捷预设档定义。 */
-export interface PresetTabDefinition {
+interface PresetTabDefinition {
   tab: PolicyPresetTab;
   limitTokens: number | null;
   thresholdTokens: number | null;

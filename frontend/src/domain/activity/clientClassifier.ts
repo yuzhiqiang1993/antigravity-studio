@@ -8,7 +8,7 @@
 
 import { MUTED_BADGE_CLASS } from "../../theme/mutedBadge";
 
-export type ClientSourceKind =
+type ClientSourceKind =
   | 'app'
   | 'ide'
   | 'cli'
@@ -20,7 +20,7 @@ export type ClientSourceKind =
   | 'xcode'
   | 'unknown';
 
-export interface ClientSourceInfo {
+interface ClientSourceInfo {
   kind: ClientSourceKind;
   /** 徽章短标签 */
   label: string;

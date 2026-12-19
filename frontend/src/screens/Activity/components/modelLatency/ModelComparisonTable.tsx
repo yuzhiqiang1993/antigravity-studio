@@ -33,7 +33,7 @@ interface ComparisonCell {
 /** 对比表指标列宽度（px）。 */
 const COMPARE_LABEL_WIDTH = 112;
 
-export interface ModelComparisonTableProps {
+interface ModelComparisonTableProps {
   stats: ModelLatencyStat[];
   maxAvgTtft: number;
   maxAvgTps: number;

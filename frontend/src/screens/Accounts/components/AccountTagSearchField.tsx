@@ -8,7 +8,7 @@ import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuDivider } from '.
 /**
  * 标签筛选菜单内容
  */
-export interface AccountTagFilterMenuProps {
+interface AccountTagFilterMenuProps {
   selectedTag: string | null;
   onSelectTag: (tag: string | null) => void;
   allAvailableTags: string[];
@@ -63,7 +63,7 @@ const AccountTagFilterMenuContent: React.FC<AccountTagFilterMenuProps> = ({
  * - 右侧竖分隔线 + 「标签 ▾」下拉触发器；
  * - 下拉内容为 AccountTagFilterMenuContent。
  */
-export interface AccountTagSearchFieldProps {
+interface AccountTagSearchFieldProps {
   searchQuery: string;
   onSearchQueryChange: (query: string) => void;
   selectedTag: string | null;

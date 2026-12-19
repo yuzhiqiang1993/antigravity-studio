@@ -11,7 +11,7 @@ export type HostRestartGuideMode =
   | 'connect_recommended'
   | 'disconnect_recommended';
 
-export interface HostRestartGuideDialogProps {
+interface HostRestartGuideDialogProps {
   hostKey: HostKey;
   hostName: string;
   mode: HostRestartGuideMode;

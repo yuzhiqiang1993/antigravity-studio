@@ -16,9 +16,9 @@ import { parseActivityExtraMetadata, type ActivityMetadata } from './activityMet
 export type { AgentActionType, ContextCompressionState };
 
 /** 端点业务分类（1:1 对齐 ActivityEndpointCategory）。 */
-export type ActivityEndpointCategory = 'ai_chat' | 'code_assist' | 'system';
+type ActivityEndpointCategory = 'ai_chat' | 'code_assist' | 'system';
 
-export interface ActivityEndpointInfo {
+interface ActivityEndpointInfo {
   rawPath: string;
   displayName: string;
   category: ActivityEndpointCategory;

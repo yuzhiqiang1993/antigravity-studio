@@ -3,7 +3,7 @@ import { centerRight, ZERO_POINT, type Bounds, type Point, type TopologySession 
 import { computeAnchorOffsets, planSessionOrder, computeHubPlanarAnchors, computeHubEdgePins } from './topologyPlanarLayout';
 import type { TopologyStageModel } from './useTopologyStageModel';
 
-export interface StageMeasurements {
+interface StageMeasurements {
   hostBounds: Record<string, Bounds>;
   targetCardBounds: Record<string, Bounds>;
   hubCenterBounds: Bounds | null;

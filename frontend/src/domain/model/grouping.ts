@@ -6,7 +6,7 @@ import type { GroupedOfficialModel, ModelCompressionPolicy, OfficialCatalogModel
  */
 
 /** 主 Agent 模型筛选。 */
-export function filterMainAgentModels(models: OfficialCatalogModel[]): OfficialCatalogModel[] {
+function filterMainAgentModels(models: OfficialCatalogModel[]): OfficialCatalogModel[] {
   const hasAgentMetadata = models.some((model) => (model.roles ?? []).length > 0);
   const filtered = hasAgentMetadata
     ? models.filter(
@@ -122,7 +122,7 @@ export function groupOfficialModels(models: OfficialCatalogModel[]): GroupedOffi
   });
 }
 
-export function officialModelFamilyKey(model: OfficialCatalogModel): string {
+function officialModelFamilyKey(model: OfficialCatalogModel): string {
   let vendor = (model.providerVendor ?? '').trim().toLowerCase();
   vendor = vendor.replace(/^model_provider_/, '');
   const family = leadingModelFamilyToken(
@@ -157,7 +157,7 @@ function isShortPlaceholderId(norm: string): boolean {
 }
 
 /** 分组内全部官方模型 id。 */
-export function collectGroupCatalogIds(group: GroupedOfficialModel): string[] {
+function collectGroupCatalogIds(group: GroupedOfficialModel): string[] {
   return group.variants.map((variant) => variant.model.catalogModelId);
 }
 
@@ -170,19 +170,19 @@ export function isGroupDisabled(
   return group.variants.some(({ model }) => disabled.has(model.catalogModelId));
 }
 
-export const REASONING_LEVEL_SUFFIXES = [
+const REASONING_LEVEL_SUFFIXES = [
   '-extra-low', '-adaptive', '-x-high', '-x_high', '-xhigh', '-medium',
   '-standard', '-minimal', '-thinking', '-direct', '-default', '-auto',
   '-high', '-max', '-low', '-off',
 ] as const;
 
-export const CONTEXT_WINDOW_SUFFIX_RE = /\[\s*\d+(?:\.\d+)?[kmgt]?\s*\]/gi;
+const CONTEXT_WINDOW_SUFFIX_RE = /\[\s*\d+(?:\.\d+)?[kmgt]?\s*\]/gi;
 
 export function stripContextWindowSuffix(value: string): string {
   return value.replace(CONTEXT_WINDOW_SUFFIX_RE, '').trim();
 }
 
-export function stripReasoningLevelSuffix(value: string): string {
+function stripReasoningLevelSuffix(value: string): string {
   const normalized = value.trim().toLowerCase();
   for (const suffix of REASONING_LEVEL_SUFFIXES) {
     if (normalized.endsWith(suffix) && normalized.length > suffix.length) {
@@ -192,7 +192,7 @@ export function stripReasoningLevelSuffix(value: string): string {
   return normalized;
 }
 
-export function modelFamilyBase(value: string): string {
+function modelFamilyBase(value: string): string {
   const stripped = stripReasoningLevelSuffix(value);
   return stripped.endsWith('-tiered') ? stripped.slice(0, -'-tiered'.length) : stripped;
 }

@@ -48,7 +48,7 @@ function sanitizeSafeEnum(raw: unknown): string | undefined {
 }
 
 /** 仅保留规范端点类型，剥离 query/fragment 与任意自定义路径段。 */
-export function sanitizeActivityPathKind(rawPath: string | null | undefined): string {
+function sanitizeActivityPathKind(rawPath: string | null | undefined): string {
   const withoutQuery = String(rawPath ?? '').split(/[?#]/, 1)[0].trim();
   if (!withoutQuery) return 'unknown';
   const normalized = withoutQuery.replace(/\/{2,}/g, '/');
@@ -78,7 +78,7 @@ export function sanitizeActivityPathKind(rawPath: string | null | undefined): st
 }
 
 /** 脱敏错误摘要：剥离凭据、邮箱、URL 查询串与本机绝对路径，避免外发隐私。 */
-export function sanitizeErrorSummary(raw: string | null | undefined): string | undefined {
+function sanitizeErrorSummary(raw: string | null | undefined): string | undefined {
   if (!raw) return undefined;
   let text = String(raw).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!text) return undefined;

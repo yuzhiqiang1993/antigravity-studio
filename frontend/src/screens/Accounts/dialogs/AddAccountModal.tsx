@@ -17,7 +17,7 @@ import {
   renderModePicker,
 } from './AddAccountModalSections';
 
-export interface AddAccountModalProps {
+interface AddAccountModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;

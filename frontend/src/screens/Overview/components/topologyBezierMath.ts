@@ -51,7 +51,7 @@ export function buildStrokePath(from: Point, to: Point, secondFrom?: Point, seco
   return path;
 }
 
-export interface CubicPath {
+interface CubicPath {
   points: [Point, Point, Point, Point];
   length: number;
   /** 累计弧长表，用于按像素距离反查坐标 */
@@ -128,7 +128,7 @@ function positionAtDistance(path: CubicPath, distance: number): Point {
   return cubicAt(path.points, t);
 }
 
-export interface CablePath {
+interface CablePath {
   left: CubicPath;
   hub: CubicPath;
   right: CubicPath;

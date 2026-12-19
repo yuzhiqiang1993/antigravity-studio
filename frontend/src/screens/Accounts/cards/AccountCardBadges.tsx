@@ -230,7 +230,7 @@ export const SuspendedBadge: React.FC<{
   );
 };
 
-export type StrategyServingBadgeKind =
+type StrategyServingBadgeKind =
   | 'FAILOVER_RELAY'
   | 'RESET_FIRST'
   | 'ROUND_ROBIN';

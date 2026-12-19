@@ -35,7 +35,7 @@ interface BestHighlightRow {
   detailText: string;
 }
 
-export interface ModelBestHighlightsProps {
+interface ModelBestHighlightsProps {
   stats: ModelLatencyStat[];
   hoveredModelId?: string | null;
   onHoverModel?: (modelId: string | null) => void;

@@ -9,7 +9,7 @@ import { useReducedMotion } from '../../../hooks/useReducedMotion';
  * - 百分比变化时以 400ms 缓动平滑过渡；
  * - 尊重应用与系统的减少动态偏好。
  */
-export interface StudioCircularGaugeProps {
+interface StudioCircularGaugeProps {
   /** 0~100 */
   percentage: number;
   /** 前景弧颜色（CSS 颜色值） */

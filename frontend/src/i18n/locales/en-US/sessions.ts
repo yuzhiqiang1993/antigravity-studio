@@ -95,7 +95,6 @@ export const EN_SESSIONS = {
   sessionsImportWorkspaceOptionExactMeta: "Exact match",
   sessionsImportWorkspaceOptionCreate: "Create “$name”",
   sessionsImportWorkspaceOptionCreateMeta: "$count folders",
-  sessionsImportWorkspaceUpToDateTarget: "Matches “$name”",
   sessionsImportWorkspaceUpToDateChange: "Up to date",
   sessionsImportWorkspaceInvalidChange: "Cannot import",
   sessionsImportWorkspaceDiffSummary: "+$add / -$remove",

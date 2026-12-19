@@ -8,7 +8,7 @@ import { fillTemplate } from '../../i18n/interpolate.ts';
 
 export type OfficialCatalogAccountStatusTone = 'error' | 'warning';
 
-export interface OfficialCatalogAccountAvailability {
+interface OfficialCatalogAccountAvailability {
   available: boolean;
   selectable: boolean;
   anomalyKind: AccountAnomalyKind | null;
@@ -17,7 +17,7 @@ export interface OfficialCatalogAccountAvailability {
   statusTooltip: string | null;
 }
 
-export interface OfficialCatalogAccountOptionItem {
+interface OfficialCatalogAccountOptionItem {
   value: string;
   label: string;
   description?: string;
@@ -31,7 +31,7 @@ export interface OfficialCatalogAccountOptionItem {
   sectionLabel?: string;
 }
 
-export interface BuildOfficialCatalogAccountOptionsParams {
+interface BuildOfficialCatalogAccountOptionsParams {
   accounts: readonly AccountInfo[];
   quotas: Record<string, AccountQuotaSnapshot | undefined>;
   currentEmail?: string | null;

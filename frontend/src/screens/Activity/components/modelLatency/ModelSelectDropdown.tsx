@@ -6,7 +6,7 @@ import { fillTemplate } from '../../../../i18n/interpolate';
 import type { ModelLatencyStat } from '../../../../domain/model/latencyStats';
 import { modelDisplayName, modelLatencySearchText } from './latencyDialogHelpers';
 
-export interface ModelSelectDropdownProps {
+interface ModelSelectDropdownProps {
   open: boolean;
   onOpenChange: (next: boolean) => void;
   allStats: ModelLatencyStat[];

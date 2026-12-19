@@ -3,7 +3,7 @@ import { isMyGo } from 'mygo-runtime';
 import { useConfigStore } from '../../stores/useConfigStore';
 import { WelcomeGuideDialog } from './WelcomeGuideDialog';
 
-export interface WelcomeGuideHostProps {
+interface WelcomeGuideHostProps {
   manualOpen: boolean;
   onCloseManual: () => void;
 }

@@ -2,12 +2,12 @@ import { useLayoutEffect, useRef } from 'react';
 import type React from 'react';
 import { webMotion } from '../utils/webMotion';
 
-export type ListMotionDecision =
+type ListMotionDecision =
   | { kind: 'none' }
   | { kind: 'container-fade'; fromOpacity: number; duration: number }
   | { kind: 'enter-new'; keys: string[] };
 
-export interface ListMotionTracker {
+interface ListMotionTracker {
   initialized: boolean;
   wasEnabled: boolean;
   wasEmpty: boolean;
@@ -16,7 +16,7 @@ export interface ListMotionTracker {
   seenKeys: Set<string>;
 }
 
-export interface ListMotionStepInput {
+interface ListMotionStepInput {
   itemKeys: readonly string[];
   viewKey: string;
   isLoading?: boolean;
@@ -146,7 +146,7 @@ export function resolveListMotionStep(
   return { kind: 'none' };
 }
 
-export interface UseSmoothListMotionOptions extends ListMotionStepInput {
+interface UseSmoothListMotionOptions extends ListMotionStepInput {
   containerRef: React.RefObject<HTMLElement | null>;
 }
 

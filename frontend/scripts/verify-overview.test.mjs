@@ -36,7 +36,7 @@ import {
 import { TopologyLiveTickerStrip } from '../src/screens/Overview/components/TopologyLiveTickerStrip.tsx';
 import { buildTickerAttributions } from '../src/domain/topology/tickerAttribution.ts';
 import { HostChannelColumn } from '../src/screens/Overview/components/HostChannelColumn.tsx';
-import { getCliUpgradeCommands, getCliInstallCommand, getCliLaunchCommand } from '../src/domain/topology/hostMeta.ts';
+import { getCliUpgradeCommands, getCliLaunchCommand } from '../src/domain/topology/hostMeta.ts';
 import { resolveModelBrand } from '../src/screens/Models/components/ModelBrand.tsx';
 import { SessionCompactColumn } from '../src/screens/Overview/components/SessionCompactColumn.tsx';
 import { aggregateByAccountAndModel, composeModelLabel, identityDisplayName, resolveLogModelLabel, HOST_OFFICIAL_URL, normalizeTopologySessions } from '../src/domain/topology/types.ts';
@@ -700,21 +700,14 @@ test('CLI launch command uses pure agy-studio on default gateway port and prefix
   assert.equal(getCliLaunchCommand(8045), 'CLOUD_CODE_URL=http://127.0.0.1:8045 agy-studio --dangerously-skip-permissions');
 });
 
-test('CLI install command is POSIX-only and unknown platform renders official manual installation', () => {
-  for (const platform of ['darwin', 'linux']) {
-    assert.equal(getCliInstallCommand(platform), 'curl -fsSL https://antigravity.google/install.sh | bash');
-  }
-  for (const platform of ['windows', '', undefined, null, 'unknown', 'win32', 'plan9']) {
-    assert.equal(getCliInstallCommand(platform), null, String(platform));
-  }
-
+test('CLI cards link to official manual installation without exposing shell commands', () => {
   // SSR has no backend platform yet: both the cold-start and active CLI card must fail closed.
   for (const sessions of [[], [{ sourceHost: 'cli', requestId: 'cli-1' }]]) {
     const html = renderHosts([{ type: 'cli', is_installed: false }], {}, 'zh-CN', { sessions });
     assert.ok(html.includes(`href="${HOST_OFFICIAL_URL.cli}"`));
     assert.ok(html.includes(zhCN.hostCliInstallManual));
     assert.ok(html.includes(zhCN.hostCliInstallManualHint));
-    assert.ok(!html.includes(zhCN.hostCliInstallPosix));
+    assert.doesNotMatch(html, /POSIX/);
     assert.doesNotMatch(html, /curl|install\.sh|复制代码/);
   }
 });

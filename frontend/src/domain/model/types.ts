@@ -22,7 +22,7 @@ export type ProviderProtocol =
   | 'gemini_generate_content';
 
 /** 模型连通性测试状态类型。 */
-export type ModelTestStatusKind = 'SUCCESS' | 'PENDING' | 'ERROR';
+type ModelTestStatusKind = 'SUCCESS' | 'PENDING' | 'ERROR';
 
 /** 单个模型的测试状态。 */
 export interface ModelTestStatus {
@@ -154,7 +154,7 @@ export type ReasoningLevel =
   | 'AUTO';
 
 /** 单个档位的协议映射。 */
-export interface ReasoningMapping {
+interface ReasoningMapping {
   kind: string;
   value?: unknown;
 }
@@ -232,7 +232,7 @@ export interface ProviderTabItem {
 }
 
 /** Provider 预设分类。 */
-export type PresetCategory = 'ALL' | 'AGGREGATOR' | 'RECOMMENDED' | 'OFFICIAL' | 'LOCAL_CUSTOM';
+type PresetCategory = 'ALL' | 'AGGREGATOR' | 'RECOMMENDED' | 'OFFICIAL' | 'LOCAL_CUSTOM';
 
 /** Provider 预设标签类型。 */
 export type PresetTagType = 'OFFICIAL' | 'AGGREGATOR' | 'LOCAL' | 'CUSTOM';

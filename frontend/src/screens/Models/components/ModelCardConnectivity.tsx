@@ -368,7 +368,7 @@ export function renderConnectivityControl(props: ConnectivityCardProps, card: Co
   }
 }
 
-export interface FastModeToggleProps {
+interface FastModeToggleProps {
   active: boolean;
   saving?: boolean;
   modelName: string;

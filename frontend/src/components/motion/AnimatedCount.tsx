@@ -3,7 +3,7 @@ import { popElement } from './motionPrimitives';
 import { webMotion } from '../../utils/webMotion';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 
-export interface AnimatedCountProps {
+interface AnimatedCountProps {
   value: number | string;
   className?: string;
   title?: string;

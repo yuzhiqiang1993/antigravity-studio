@@ -3,7 +3,7 @@ import { Check } from 'lucide-react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 
-export interface StudioCheckboxProps {
+interface StudioCheckboxProps {
   checked: boolean;
   onCheckedChange?: (checked: boolean) => void;
   onChange?: (checked: boolean) => void;

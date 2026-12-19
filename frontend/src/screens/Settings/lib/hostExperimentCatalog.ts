@@ -2,7 +2,7 @@ import type { AppConfig } from '../../../types';
 import type { HostExperimentsConfig } from '../../../types/ipc';
 import type { I18nKey } from '../../../i18n';
 
-export type HostExperimentGroupId = 'featured' | 'workspace' | 'editing' | 'browserRemote';
+type HostExperimentGroupId = 'featured' | 'workspace' | 'editing' | 'browserRemote';
 
 export type HostExperimentIconId =
   | 'flask'

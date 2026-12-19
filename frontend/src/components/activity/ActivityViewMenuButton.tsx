@@ -10,7 +10,7 @@ import type { ActivityListDensity, ActivityListMode } from '../../domain/activit
 
 import type { I18nDictionary } from '../../i18n';
 
-export interface ActivityViewMenuButtonProps {
+interface ActivityViewMenuButtonProps {
   density: ActivityListDensity;
   onDensityChange: (density: ActivityListDensity) => void;
   listMode: ActivityListMode;

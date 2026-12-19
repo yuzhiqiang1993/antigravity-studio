@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useThemeStore } from '../../../stores/useThemeStore';
 
-export interface TopologyPinProps {
+interface TopologyPinProps {
   /** 贴在卡片左边缘还是右边缘 */
   side: 'left' | 'right';
   /** 相对卡片顶部的偏移（数字或 CSS 表达式） */

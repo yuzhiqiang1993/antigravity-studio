@@ -111,7 +111,7 @@ function ProjectExpandedDetail({
   );
 }
 
-export interface UsageProjectLedgerRowProps {
+interface UsageProjectLedgerRowProps {
   bucket: UsageProjectBucket;
   projectSessions: UsageSessionBucket[];
   index: number;

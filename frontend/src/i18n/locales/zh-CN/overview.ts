@@ -51,7 +51,6 @@ export const ZH_OVERVIEW = {
   hostExtensionOnboardingShort: "支持官方扩展直接转发",
   hostCliOnboardingShort: "终端直接使用的命令行版本",
   hostIdeOnboardingShort: "官方独立 IDE 版本",
-  hostCliInstallPosix: "复制 POSIX",
   hostCliInstallManual: "安装",
   hostCliInstallManualHint: "前往官网查看当前系统的安装说明",
   hostStatusStopped: "未启动",

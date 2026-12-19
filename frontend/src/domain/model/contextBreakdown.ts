@@ -32,7 +32,7 @@ export function sameContextBreakdown(
   );
 }
 
-export interface ContextCategoryItem {
+interface ContextCategoryItem {
   key: 'system_prompt' | 'tools' | 'messages' | 'mcp' | 'skills';
   labelZh: string;
   labelEn: string;
@@ -51,7 +51,7 @@ export interface ResolvedContextUsage {
   categories: ContextCategoryItem[];
 }
 
-export const CONTEXT_CATEGORY_COLORS = {
+const CONTEXT_CATEGORY_COLORS = {
   system_prompt: '#6366F1', // Indigo / Blue-violet
   tools: '#10B981',         // Emerald / Green
   messages: '#F59E0B',      // Amber / Orange

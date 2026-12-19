@@ -18,7 +18,7 @@ export function ensureLocalBackupFolder(rawPath: string): string {
   return `${trimmed}${sep}${DEFAULT_SYNC_FOLDER_NAME}`;
 }
 
-export interface SyncStoragePreset {
+interface SyncStoragePreset {
   id: string;
   backend: SyncBackendKind;
   name: string;
@@ -170,7 +170,7 @@ export function formatSyncTimestamp(tsMs: number, language: string): string {
   }
 }
 
-export interface SyncActionBadgeMeta {
+interface SyncActionBadgeMeta {
   variant: StatusBadgeVariant;
   labelKey: I18nKey;
 }

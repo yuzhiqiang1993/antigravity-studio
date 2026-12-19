@@ -25,7 +25,7 @@ import {
   type CatalogHealthCopy,
 } from './catalogHeaderLogic';
 
-export interface CatalogHeaderPopoverProps {
+interface CatalogHeaderPopoverProps {
   summary: CatalogHeaderSummary;
   status: UpstreamHealthStatus | null;
   healthCopy: CatalogHealthCopy | null;

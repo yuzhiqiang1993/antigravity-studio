@@ -16,7 +16,7 @@ export const TrayAmbientGlow: React.FC<{ roundedClass?: string }> = ({
   />
 );
 
-export interface TrayGatewayStatusPillProps {
+interface TrayGatewayStatusPillProps {
   isOnline: boolean;
   proxyPort: number;
   inFlightCount: number;
@@ -76,7 +76,7 @@ export const TrayGatewayStatusPill: React.FC<TrayGatewayStatusPillProps> = ({
   </span>
 );
 
-export interface TrayFooterBarProps {
+interface TrayFooterBarProps {
   isDark: boolean;
   paddingClass?: string;
   lightweightMode: boolean;

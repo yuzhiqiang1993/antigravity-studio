@@ -33,7 +33,7 @@ import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { useTranslation, type I18nDictionary, type I18nKey, type TranslationParams } from '../../../i18n';
 
-export interface AccountQuickLinkItem {
+interface AccountQuickLinkItem {
   id: string;
   url: string;
   labelKey: keyof I18nDictionary;
@@ -42,7 +42,7 @@ export interface AccountQuickLinkItem {
   isCaution?: boolean;
 }
 
-export interface AccountQuickLinkGroup {
+interface AccountQuickLinkGroup {
   id: string;
   titleKey: keyof I18nDictionary;
   items: readonly AccountQuickLinkItem[];
@@ -196,7 +196,7 @@ const ACCOUNT_QUICK_LINK_GROUPS: readonly AccountQuickLinkGroup[] = [
   },
 ] as const;
 
-export interface AccountQuickLinksDialogProps {
+interface AccountQuickLinksDialogProps {
   onClose: () => void;
   onOpenExternalUrl: (url: string) => void;
 }

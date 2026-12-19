@@ -10,7 +10,7 @@ import { readErrorMessage } from '../../../utils/errorMessage';
 import { StatusBadge } from '../../../components/ui/StatusBadge';
 import { formatDuration, formatTokensCompact } from '../../../utils/format';
 
-export interface SessionSubagentTreePanelProps {
+interface SessionSubagentTreePanelProps {
   sessionId: string;
   activeSubagentCount?: number;
 }

@@ -19,7 +19,7 @@ import {
 } from './ModelCapabilityDialogs';
 import { ModelTestFailureDetailDialog } from './ModelTestFailureDetailDialog';
 
-export interface ModelsDialogsHostProps {
+interface ModelsDialogsHostProps {
   showProviderEditor: boolean;
   editingProvider: Provider | null;
   editingSingleModel: ProviderModelBinding | null;

@@ -19,7 +19,7 @@ import {
 import { ActivityClusterList } from '../../../components/activity/ActivityClusterList';
 import { ActivityViewMenuButton } from '../../../components/activity/ActivityViewMenuButton';
 
-export interface TopologyRecentDispatchesPanelProps {
+interface TopologyRecentDispatchesPanelProps {
   allDispatches: TickerAttribution[];
   logMap: Map<string, ActivityLog>;
   sessionTitleMap: Map<string, string>;

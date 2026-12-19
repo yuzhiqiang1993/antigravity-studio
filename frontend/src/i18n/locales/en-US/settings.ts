@@ -233,7 +233,6 @@ export const EN_SETTINGS = {
   settingsHostFlagsEnableAll: "Enable all",
   settingsHostFlagsDisableAll: "Disable all",
   settingsHostFlagsEnableAllNotice: "Enabled all $count experiment flags; reload Antigravity App (⌘R, or restart for Computer Use)",
-  settingsHostFlagsResetAll: "Disable all",
   settingsHostFlagsResetNotice: "Disabled all host experiment flags; reload Antigravity App (⌘R, or restart for Computer Use) to restore passthrough",
   settingsHostFlagsGroupEnabledNotice: "Enabled all $count flags in \"$group\"; reload (⌘R, or restart for Computer Use)",
   settingsHostFlagsGroupDisabledNotice: "Disabled all $count flags in \"$group\"; reload (⌘R) to apply",

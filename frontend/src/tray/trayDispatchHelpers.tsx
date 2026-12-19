@@ -12,23 +12,9 @@ import type {
   ModelQuotaInfo,
 } from '../types';
 import type { TrayCopy } from './trayTokens';
-import {
-  TrayDispatchRowItem,
-  compactDispatchReason,
-  compactMinuteTime,
-  compactSourceLabel,
-  type TrayDispatchRowItemProps,
-} from './TrayDispatchRowItem';
+export { TrayDispatchRowItem } from './TrayDispatchRowItem';
 
-export {
-  TrayDispatchRowItem,
-  compactDispatchReason,
-  compactMinuteTime,
-  compactSourceLabel,
-  type TrayDispatchRowItemProps,
-};
-
-export function formatSlotPercent(slot: ModelQuotaInfo): number {
+function formatSlotPercent(slot: ModelQuotaInfo): number {
   if (slot.isExhausted) return 0;
   if (typeof slot.remainingFraction === 'number' && Number.isFinite(slot.remainingFraction)) {
     const clamped = Math.max(0, Math.min(1, slot.remainingFraction));
@@ -41,7 +27,7 @@ export function formatSlotPercent(slot: ModelQuotaInfo): number {
   return 0;
 }
 
-export interface QuotaSummaryDisplay {
+interface QuotaSummaryDisplay {
   text: string;
   tone: 'error' | 'warn' | 'muted' | 'normal';
 }

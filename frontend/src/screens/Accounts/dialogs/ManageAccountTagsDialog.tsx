@@ -6,7 +6,7 @@ import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
 
-export interface ManageAccountTagsDialogProps {
+interface ManageAccountTagsDialogProps {
   onClose: () => void;
   tags: string[];
   tagCounts: Record<string, number>;

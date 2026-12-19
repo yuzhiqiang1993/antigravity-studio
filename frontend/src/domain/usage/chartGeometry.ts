@@ -4,7 +4,35 @@
  * 从渲染层彻底解耦纯数学逻辑，保证高可测性与高内聚。
  */
 
-import { formatTokens } from './usageNumberFormatter.ts';
+import type { DailyUsageBucket } from '../../types/ipc';
+import {
+  bucketDimensionTokens,
+  type TrendSlot,
+  type UsageCurrency,
+  type UsageTokenDimension,
+  type UsageTrendMetric,
+} from './usageWorkbench.ts';
+
+export const TREND_SVG_HEIGHT = 134;
+export const TREND_PLOT_LEFT = 46;
+export const TREND_PLOT_RIGHT_PAD = 18;
+export const TREND_PLOT_TOP = 10;
+export const TREND_PLOT_BOTTOM = TREND_SVG_HEIGHT - 22;
+export const TREND_PLOT_HEIGHT = TREND_PLOT_BOTTOM - TREND_PLOT_TOP;
+
+export interface TrendBarRect {
+  slot: TrendSlot;
+  slotIdx: number;
+  x: number;
+  w: number;
+  cx: number;
+  barX: number;
+  barY: number;
+  barW: number;
+  barH: number;
+  value: number;
+  hasActiveUnpricedCall: boolean;
+}
 
 /**
  * 计算 X 轴可见刻度索引集合。
@@ -65,137 +93,83 @@ export function calculateVisibleAxisIndices(
   return new Set(result);
 }
 
-/**
- * 依据连续采样点平滑追加三次贝塞尔曲线段。
- *
- * 以相邻两点横坐标中点为控制点横坐标，
- * 保留两端纵坐标，形成平滑过渡（与既有 UsageScreen 内联实现同构）。
- */
-export function appendSmoothSegments(points: { x: number; y: number }[]): string {
-  if (points.length === 0) return '';
-  let d = `M ${points[0].x} ${points[0].y}`;
-  for (let i = 0; i < points.length - 1; i++) {
-    const start = points[i];
-    const end = points[i + 1];
-    const middleX = (start.x + end.x) / 2;
-    d += ` C ${middleX} ${start.y}, ${middleX} ${end.y}, ${end.x} ${end.y}`;
+function slotMetricValue(
+  bucket: DailyUsageBucket,
+  metric: UsageTrendMetric,
+  focusedDimension: UsageTokenDimension | null,
+  currency: UsageCurrency,
+  cnyRate: number,
+): number {
+  if (focusedDimension) return bucketDimensionTokens(bucket, focusedDimension);
+  if (metric === 'cost') {
+    const usd = Math.max(0, bucket.cost_usd ?? 0);
+    return currency === 'cny' ? usd * cnyRate : usd;
   }
-  return d;
+  if (metric === 'calls') return Math.max(0, bucket.call_count ?? 0);
+  return Math.max(0, bucket.total_tokens ?? 0);
 }
 
-export interface PlotPoint {
-  x: number;
-  y: number;
-  index: number;
-}
+export function computeTrendBarRects(params: {
+  slots: TrendSlot[];
+  plotWidth: number;
+  metric: UsageTrendMetric;
+  focusedDimension: UsageTokenDimension | null;
+  currency: UsageCurrency;
+  cnyRate: number;
+}) {
+  const { slots, plotWidth, metric, focusedDimension, currency, cnyRate } = params;
+  const values = slots.map((slot) =>
+    slot.kind === 'bucket'
+      ? slotMetricValue(slot.bucket, metric, focusedDimension, currency, cnyRate)
+      : 0,
+  );
+  const rawMax = values.length > 0 ? Math.max(0, ...values) : 0;
+  const axisMax = rawMax > 0 ? rawMax : 1;
 
-/** 按同一组样本计算峰值、总量和坐标，单点在绘图区水平居中。 */
-export function buildTrendPlot(
-  values: number[],
-  plotLeft: number,
-  plotRight: number,
-  plotTop: number,
-  plotBottom: number,
-) {
-  let totalTokensInTrend = 0;
-  let peak = 0;
-  let peakIndex: number | null = null;
-  for (const [index, value] of values.entries()) {
-    if (!Number.isFinite(value)) continue;
-    totalTokensInTrend += value;
-    if (value > peak) {
-      peak = value;
-      peakIndex = index;
+  let peakSlotIdx = -1;
+  if (rawMax > 0) {
+    for (let i = 0; i < values.length; i += 1) {
+      if (values[i] >= (peakSlotIdx >= 0 ? values[peakSlotIdx] : 0)) peakSlotIdx = i;
     }
   }
 
-  const maxValue = Math.max(1, peak);
-  const stepX = values.length > 1 ? (plotRight - plotLeft) / (values.length - 1) : 0;
-  const points = values.map((value, index) => {
-    const safe = Number.isFinite(value) ? Math.max(0, value) : 0;
-    return {
-      x: values.length === 1 ? (plotLeft + plotRight) / 2 : plotLeft + index * stepX,
-      y: plotBottom - (safe / maxValue) * (plotBottom - plotTop),
-      index,
-    };
-  });
-  return { points, maxValue, peakIndex: totalTokensInTrend > 0 ? peakIndex : null, totalTokensInTrend };
-}
+  const gapWidth = Math.min(36, Math.max(26, plotWidth * 0.09));
+  const gapCount = slots.filter((s) => s.kind === 'idle_gap').length;
+  const bucketCount = slots.length - gapCount;
+  const bucketStep = bucketCount > 0 ? Math.max(40, plotWidth - gapCount * gapWidth) / bucketCount : plotWidth;
 
-export interface BadgeLayout {
-  index: number;
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-  text: string;
-  isPeak: boolean;
-}
+  const rects: TrendBarRect[] = [];
+  let cursor = TREND_PLOT_LEFT;
+  for (let i = 0; i < slots.length; i += 1) {
+    const slot = slots[i];
+    const w = slot.kind === 'idle_gap' ? gapWidth : bucketStep;
+    const cx = cursor + w / 2;
+    const val = values[i];
+    const ratio = rawMax > 0 ? Math.min(1, Math.max(0, val / axisMax)) : 0;
+    const barW = slot.kind === 'idle_gap' ? Math.max(22, w - 4) : Math.max(5, Math.min(20, w * 0.56));
+    const barH = val > 0 ? Math.max(5, ratio * TREND_PLOT_HEIGHT) : 2;
+    const hasActiveUnpricedCall =
+      slot.kind === 'bucket' && !focusedDimension && metric === 'cost' && val <= 0 && (slot.bucket.call_count ?? 0) > 0;
 
-/**
- * 水平碰撞检测与关键转折点气泡筛选（仅依赖静态目标点 x 坐标，与纵向补间帧解耦）。
- */
-export function computeTrendBadgeLayouts(params: {
-  points: PlotPoint[];
-  values: number[];
-  peakIndex: number | null;
-  isEnglish: boolean;
-  plotLeft: number;
-  plotRight: number;
-  plotTop: number;
-}): BadgeLayout[] {
-  const { points, values, peakIndex, isEnglish, plotLeft, plotRight, plotTop } = params;
-  if (points.length === 0) return [];
-
-  const activeIndices = values
-    .map((tokens, idx) => ({ idx, tokens }))
-    .filter((item) => item.tokens > 0)
-    .sort((a, b) => b.tokens - a.tokens)
-    .map((item) => item.idx);
-
-  const occupiedRanges: { start: number; end: number }[] = [];
-  const result: BadgeLayout[] = [];
-
-  for (const idx of activeIndices) {
-    const pt = points[idx];
-    if (!pt) continue;
-
-    const isPeak = idx === peakIndex;
-    const text = formatTokens(values[idx], isEnglish);
-    const badgeW = Math.max(
-      isPeak ? 50 : 42,
-      Math.round(text.length * (isPeak ? 6.8 : 6.2) + (isPeak ? 14 : 10)),
-    );
-    const badgeH = isPeak ? 20 : 18;
-
-    const badgeLeft = Math.max(plotLeft, Math.min(plotRight - badgeW, pt.x - badgeW / 2));
-    const badgeRight = badgeLeft + badgeW;
-    const clearance = 4;
-    const candidateRange = { start: badgeLeft - clearance, end: badgeRight + clearance };
-
-    const collides = occupiedRanges.some(
-      (r) => candidateRange.start < r.end && candidateRange.end > r.start,
-    );
-
-    if (!collides) {
-      occupiedRanges.push(candidateRange);
-      const badgeTop = Math.max(plotTop, pt.y - badgeH - 8);
-      result.push({
-        index: idx,
-        left: badgeLeft,
-        top: badgeTop,
-        width: badgeW,
-        height: badgeH,
-        text,
-        isPeak,
-      });
-    }
+    rects.push({
+      slot,
+      slotIdx: i,
+      x: cursor,
+      w,
+      cx,
+      barX: cx - barW / 2,
+      barY: TREND_PLOT_BOTTOM - barH,
+      barW,
+      barH,
+      value: val,
+      hasActiveUnpricedCall,
+    });
+    cursor += w;
   }
-
-  return result;
+  return { rects, rawMax, axisMax, peakSlotIdx };
 }
 
-export interface DownsampleableBucket {
+interface DownsampleableBucket {
   date: string;
   input_tokens: number;
   output_tokens: number;

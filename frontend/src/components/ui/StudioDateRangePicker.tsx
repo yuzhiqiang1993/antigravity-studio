@@ -17,7 +17,7 @@ import { StudioIconButton } from './StudioIconButton';
  * 4. 完美支持暗色模式与 Material 3 视觉令牌。
  */
 
-export interface StudioDateRangeResult {
+interface StudioDateRangeResult {
   start_date: string;
   end_date: string;
   start_time: string;

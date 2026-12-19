@@ -24,7 +24,7 @@ export { parseActivityExtraMetadata, resolveActivityPurposeMeta };
 export const MAX_SAFE_RENDER_CHARS = 24_000;
 
 /** cURL 中请求体命令行长度上限：超过则改用 --data @-（避免命令行过长）。 */
-export const MAX_INLINE_BODY_CHARS = 2000;
+const MAX_INLINE_BODY_CHARS = 2000;
 
 /** 包含历史日志中的 TRANSPORT、PROTOCOL 与 TIMEOUT。 */
 export const ERROR_SOURCE_KEYS = new Map<string, I18nKey>([
@@ -53,7 +53,7 @@ export function tryPrettyJson(raw: string): string {
 }
 
 /** cURL 请求头黑名单。 */
-export const CURL_SKIP_HEADERS = new Set([
+const CURL_SKIP_HEADERS = new Set([
   'content-length',
   'host',
   'authorization',
@@ -63,7 +63,7 @@ export const CURL_SKIP_HEADERS = new Set([
   'proxy-authorization',
 ]);
 
-export function shellQuote(value: string): string {
+function shellQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
@@ -117,7 +117,7 @@ import { formatTokensExact } from '../../utils/format';
 /** 空值用 `—`，其余用千分位。 */
 export const formatTokens = formatTokensExact;
 
-export interface ActivityStatusMeta {
+interface ActivityStatusMeta {
   statusCode: number;
   hasError: boolean;
   isCancelled: boolean;
@@ -354,7 +354,7 @@ export function resolveSpeedReasonText(
   return key ? s[key] || reason : reason;
 }
 
-export interface ActivityTimingSegment {
+interface ActivityTimingSegment {
   label: string;
   ms: number;
   color: string;

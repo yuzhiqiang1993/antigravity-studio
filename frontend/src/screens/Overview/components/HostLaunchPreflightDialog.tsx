@@ -6,7 +6,7 @@ import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffol
 import { StudioInlineAlert } from '../../../components/ui/StudioInlineAlert';
 import { StudioButton } from '../../../components/ui/StudioButton';
 
-export interface HostLaunchPreflightDialogProps {
+interface HostLaunchPreflightDialogProps {
   hostName: string;
   result: HostLaunchPreflightResult;
   isRetrying: boolean;

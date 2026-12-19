@@ -31,7 +31,7 @@ export interface AccountWakeModelConfig {
   onResetPrompt: () => void;
 }
 
-export interface AccountWakeStepConfigureViewProps extends AccountWakeModelConfig {
+interface AccountWakeStepConfigureViewProps extends AccountWakeModelConfig {
   selectedCount: number;
   hideConcurrency?: boolean;
   singleAccount?: AccountInfo | null;

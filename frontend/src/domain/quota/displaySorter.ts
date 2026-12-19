@@ -18,7 +18,7 @@ export interface AccountUrgencyDiagnosis {
   formattedCombinedScore: string;
 }
 
-export interface DisplaySortOptions {
+interface DisplaySortOptions {
   /** 已解析的运行中/宽限期宿主邮箱；显式空列表不采用旧主号或合并邮箱兜底。 */
   activeHostEmails?: string[];
   /** 旧调用方兼容字段；新调用方使用 activeHostEmails。 */
@@ -400,7 +400,7 @@ export function calculateDisplayAccounts(
   return entries.map((entry) => entry.account);
 }
 
-export type ActivePromotionPartitionOptions = Pick<
+type ActivePromotionPartitionOptions = Pick<
   DisplaySortOptions,
   'ideActiveEmail' | 'appCliActiveEmail' | 'activeHostEmails' | 'fallbackHostAccountId' | 'pinActive'
 >;

@@ -42,7 +42,7 @@ function resolveWakeStepBadge(
   return null;
 }
 
-export interface AccountWakeDialogHeaderProps {
+interface AccountWakeDialogHeaderProps {
   isSingleMode: boolean;
   onDismiss: () => void;
 }
@@ -104,7 +104,7 @@ export const AccountWakeDialogHeader: React.FC<AccountWakeDialogHeaderProps> = (
   );
 };
 
-export interface AccountWakeNavigationBarProps {
+interface AccountWakeNavigationBarProps {
   isSingleMode: boolean;
   targetAccount: AccountInfo | null;
   targetSnapshot: AccountQuotaSnapshot | null | undefined;
@@ -200,7 +200,7 @@ export const AccountWakeNavigationBar: React.FC<AccountWakeNavigationBarProps> =
   );
 };
 
-export interface AccountWakeStepContentProps extends AccountWakeAccountSelection, AccountWakeModelConfig {
+interface AccountWakeStepContentProps extends AccountWakeAccountSelection, AccountWakeModelConfig {
   currentStep: AccountWakeStep;
   accounts: AccountInfo[];
   selectedAccounts: AccountInfo[];
@@ -309,7 +309,7 @@ export const AccountWakeStepContent: React.FC<AccountWakeStepContentProps> = ({
   </div>
 );
 
-export interface AccountWakeDialogFooterProps {
+interface AccountWakeDialogFooterProps {
   isSingleMode: boolean;
   currentStep: AccountWakeStep;
   selectedCount: number;

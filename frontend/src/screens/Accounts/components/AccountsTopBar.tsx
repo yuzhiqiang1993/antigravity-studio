@@ -74,7 +74,7 @@ function buildSortHint(
   }
 }
 
-export interface AccountsTopBarProps {
+interface AccountsTopBarProps {
   searchQuery: string;
   onSearchQueryChange: (query: string) => void;
   sortMode: AccountsSortMode;

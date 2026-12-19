@@ -29,7 +29,7 @@ export interface TierBadgeStyle {
   isUltra?: boolean;
 }
 
-export type TierBadgeTooltipKey =
+type TierBadgeTooltipKey =
   | 'accountsNewModelsHint'
   | 'accountsNewModelsHistoricalHint'
   | 'accountsTierProGeminiOnlyTooltip'
@@ -38,7 +38,7 @@ export type TierBadgeTooltipKey =
   | 'accountsTierUltra20xAutoTooltip'
   | 'accountsTierUltra20xManualTooltip';
 
-export type TierBadgeLabelKey =
+type TierBadgeLabelKey =
   | 'accountsTierUltra'
   | 'accountsTierUltra5x'
   | 'accountsTierUltra20x'
@@ -59,7 +59,7 @@ export interface AccountTierBadgeMeta {
  * 标准商业版 Pro（不具备高级模型，支持 Gemini + Claude）：
  * 皇家蓝宝石珐琅微渐变 + 顶部镜面内高光。
  */
-export function proPaidBadgeStyle(isDark: boolean): TierBadgeStyle {
+function proPaidBadgeStyle(isDark: boolean): TierBadgeStyle {
   return isDark
     ? {
         bg: 'rgba(79, 70, 229, 0.24)',
@@ -85,7 +85,7 @@ export function proPaidBadgeStyle(isDark: boolean): TierBadgeStyle {
  * 具备新一代高阶模型队列（Gemini 4+ / Opus 5.5+）的高阶 Pro：
  * 18K 拉丝暖香槟金金属斜渐变 + 顶部受光倒角。
  */
-export function proNewModelsBadgeStyle(isDark: boolean): TierBadgeStyle {
+function proNewModelsBadgeStyle(isDark: boolean): TierBadgeStyle {
   return isDark
     ? {
         bg: 'rgba(180, 130, 38, 0.22)',
@@ -138,7 +138,7 @@ export function proStandardBadgeStyle(isDark: boolean): TierBadgeStyle {
  * 采用与付费版“凸起釉面”相反的「微内凹石英压印蚀刻（Debossed Quartz Etch）」光学质感，
  * 干净克制且在物理层次上自然退居所有凸起付费铭牌之后。
  */
-export function freeBadgeStyle(isDark: boolean): TierBadgeStyle {
+function freeBadgeStyle(isDark: boolean): TierBadgeStyle {
   return isDark
     ? {
         bg: 'rgba(15, 23, 42, 0.45)',
@@ -164,7 +164,7 @@ export function freeBadgeStyle(isDark: boolean): TierBadgeStyle {
  * Ultra 5x（$99 · 5 倍 Pro 额度）：
  * 经典黑曜鎏金深底实心铭牌 + 暖金倒角高光。
  */
-export function ultra5xBadgeStyle(isDark: boolean): TierBadgeStyle {
+function ultra5xBadgeStyle(isDark: boolean): TierBadgeStyle {
   return isDark
     ? {
         bg: '#1A140C',
@@ -190,7 +190,7 @@ export function ultra5xBadgeStyle(isDark: boolean): TierBadgeStyle {
  * Ultra 20x（$199 · 20 倍 Pro 额度）：
  * 顶阶曜黑铂紫鎏光实心铭牌 + 紫晶高光倒角与柔和紫辉，与 5x 黑曜鎏金形成直观区分。
  */
-export function ultra20xBadgeStyle(isDark: boolean): TierBadgeStyle {
+function ultra20xBadgeStyle(isDark: boolean): TierBadgeStyle {
   return isDark
     ? {
         bg: '#160E28',
@@ -212,7 +212,7 @@ export function ultra20xBadgeStyle(isDark: boolean): TierBadgeStyle {
       };
 }
 
-export function tierBadgeStyle(tier: string, isDark: boolean): TierBadgeStyle {
+function tierBadgeStyle(tier: string, isDark: boolean): TierBadgeStyle {
   switch (tier) {
     case 'ULTRA':
       return ultra5xBadgeStyle(isDark);
@@ -243,7 +243,7 @@ export function tierBadgeStyle(tier: string, isDark: boolean): TierBadgeStyle {
   }
 }
 
-export function resolveAccountTierStyle(
+function resolveAccountTierStyle(
   tier: string,
   isDark: boolean,
   options?: {
@@ -268,7 +268,7 @@ export function resolveAccountTierStyle(
  * 正常快照严格以实时模型能力为准；封禁或错误快照缺失模型列表时，回退到后端继承的历史标记。
  * 绝不用于调度准入或能力筛选。
  */
-export function hasProAdvancedCohortBadge(
+function hasProAdvancedCohortBadge(
   snapshot: AccountQuotaSnapshot | null | undefined,
   capabilities = accountCapabilities(snapshot),
 ): boolean {

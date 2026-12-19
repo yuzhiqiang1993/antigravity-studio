@@ -14,7 +14,7 @@ const IDLE_TAIL_SPECS: HubTailSpec[] = [
   { degOffset: -24.0, alphaFactor: 0.10, radiusDp: 0.8 },
 ];
 
-export interface HubCenterVisualProps {
+interface HubCenterVisualProps {
   iconRef: React.RefObject<HTMLDivElement | null>;
   primary: string;
   isDark: boolean;

@@ -11,7 +11,7 @@ import {
 } from '../lib/subagentModelUtils';
 import { SubagentModelDropdown } from './SubagentModelDropdown';
 
-export interface PolicyGuardianSettingsCardProps {
+interface PolicyGuardianSettingsCardProps {
   policy: PolicyGuardianModelPolicy | undefined;
   candidates: SubagentModelCandidate[];
   groupedCandidates: [string, SubagentModelCandidate[]][];

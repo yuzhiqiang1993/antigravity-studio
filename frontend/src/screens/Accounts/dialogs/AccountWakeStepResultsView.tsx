@@ -17,7 +17,7 @@ import {
 } from './AccountWakeComponents';
 import { StatusBadge, FamilyTargetRow, WakeElapsedBadge } from './WakeResultPrimitives';
 
-export interface AccountWakeStepResultsViewProps {
+interface AccountWakeStepResultsViewProps {
   selectedAccounts: AccountInfo[];
   progress: AccountWakeProgress;
   quotas: Record<string, AccountQuotaSnapshot>;

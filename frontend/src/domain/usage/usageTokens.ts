@@ -1,40 +1,4 @@
 /**
- * Usage 模块专用设计系统视觉令牌。
- * 集中管理尺寸/间距/字号/配色，避免散落硬编码魔法值。
- */
-
-// 布局与卡片基础尺寸（遵循 8dp 网格体系）
-export const CardPadding = 16;
-
-// 数据点保留白色内芯，网格和标注只随明暗模式切换，避免与曲线主色混淆。
-export const TrendColors = {
-  point: '#ffffff',
-  light: { grid: 'rgba(15,23,42,0.06)', axis: 'rgba(15,23,42,0.14)', badge: '#ffffff' },
-  dark: { grid: 'rgba(255,255,255,0.06)', axis: 'rgba(255,255,255,0.14)', badge: '#1e293b' },
-} as const;
-
-export const TooltipTokens = {
-  width: 206,
-  arrowWidth: 10,
-  arrowHeight: 6,
-  backgroundColor: 'rgba(15, 23, 42, 0.96)',
-  borderColor: 'rgba(255, 255, 255, 0.18)',
-  tokenHighlightColor: '#6EE7B7',
-  costHighlightColor: '#DDD6FE',
-  sliceHighlightColor: 'rgba(139, 92, 246, 0.10)',
-} as const;
-
-export const TypographyTokens = {
-  cardTitle: 15,
-  rankNumber: 11,
-} as const;
-
-export const ModelListTokens = {
-  rankBadgeSize: 22,
-  headerGap: 8,
-} as const;
-
-/**
  * Token 维度语义色（基于主题色与高辨识度数据可视化体系）。
  *
  * 采用色相环四极分布（蓝、橙、绿、紫），杜绝相邻维度色相粘连：
@@ -44,7 +8,7 @@ export const ModelListTokens = {
  * - reasoning: 智慧紫罗兰 (Violet, ~265°)，AI 思考链 (CoT / Thinking) 专属行业语义色；
  * - unattributed: 优雅中性冷灰 (Slate)，辅助兜底。
  */
-export interface UsageTokenColors {
+interface UsageTokenColors {
   input: string;
   cacheRead: string;
   output: string;

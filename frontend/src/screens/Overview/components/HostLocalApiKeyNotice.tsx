@@ -2,7 +2,7 @@ import React from 'react';
 import { AlertTriangle, Trash2 } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 
-export interface HostLocalApiKeyNoticeProps {
+interface HostLocalApiKeyNoticeProps {
   disabled?: boolean;
   onClear?: () => void;
 }

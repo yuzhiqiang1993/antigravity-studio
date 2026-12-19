@@ -160,7 +160,7 @@ const MissingQuotaRow: React.FC<{
 );
 
 /** 条形配额行（重置时间隐藏时保持单行 16px；开启倒计时/完整时自动切换双行微结构防爆行） */
-export const CompactQuotaBar: React.FC<{
+const CompactQuotaBar: React.FC<{
   label: string;
   quota: ModelQuotaInfo | null;
   blockingWeekly?: ModelQuotaInfo | null;

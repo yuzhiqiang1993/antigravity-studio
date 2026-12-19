@@ -17,7 +17,7 @@ import {
   type ModelPricingTarget,
 } from '../../domain/usage/pricingOverrideUtils';
 
-export interface ModelPricingOverrideDialogProps {
+interface ModelPricingOverrideDialogProps {
   open: boolean;
   target: ModelPricingTarget | null;
   pricingOverrides?: Record<string, ModelPricingOverride>;

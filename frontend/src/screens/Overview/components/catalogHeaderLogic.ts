@@ -13,10 +13,10 @@ import type { AccountInfo, AppConfig, HostDetailedStatus } from '../../../types'
 import type { OfficialCatalogSnapshot, UpstreamHealthStatus } from '../../../types/ipc';
 import { displayMaskedEmail } from '../../../utils/privacy';
 
-export type CatalogHeaderMode = 'issue' | 'online' | 'disk_cache' | 'unauthenticated' | 'empty';
-export type CatalogAccountMissingReason = 'not_logged_in' | 'not_imported' | 'missing' | null;
+type CatalogHeaderMode = 'issue' | 'online' | 'disk_cache' | 'unauthenticated' | 'empty';
+type CatalogAccountMissingReason = 'not_logged_in' | 'not_imported' | 'missing' | null;
 
-export interface CatalogHeaderOfficialItem {
+interface CatalogHeaderOfficialItem {
   key: string;
   name: string;
   isDefault: boolean;
@@ -25,7 +25,7 @@ export interface CatalogHeaderOfficialItem {
   contextText: string;
 }
 
-export interface CatalogHeaderCustomItem {
+interface CatalogHeaderCustomItem {
   key: string;
   name: string;
   providerName: string;

@@ -10,7 +10,7 @@ interface AccountEgress {
   result: EgressRegionResult;
 }
 
-export interface EgressRegionState {
+interface EgressRegionState {
   antigravityRegions: AntigravityRegions | null;
   refreshAntigravityRegions: (force?: boolean) => Promise<void>;
   globalEgress: EgressRegionResult | null;

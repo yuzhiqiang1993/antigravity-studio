@@ -11,7 +11,7 @@ import { maskEmail, type AccountProxyConfig } from '../../../domain/quota/types'
 import type { AccountSwitchConfirmPayload } from '../dialogs/AccountSwitchDialog';
 import type { AccountSwitchBridge } from './useAccountSwitchFeedback';
 
-export interface AccountDialogMutationsParams extends AccountSwitchBridge {
+interface AccountDialogMutationsParams extends AccountSwitchBridge {
   onRefresh: () => void;
   accountToSwitch: AccountInfo | null;
   setAccountToSwitch: (acc: AccountInfo | null) => void;

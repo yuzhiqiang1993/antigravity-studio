@@ -4,13 +4,13 @@ import { StudioChipTrigger, StudioDropdownMenu } from '../../../components/ui/St
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { useTranslation } from '../../../i18n';
 
-export interface UsageMultiFilterOption {
+interface UsageMultiFilterOption {
   id: string;
   label: string;
   trailingText?: string | null;
 }
 
-export interface UsageMultiFilterMenuProps {
+interface UsageMultiFilterMenuProps {
   allLabel: string;
   allTrailingText?: string | null;
   tooltip: string;

@@ -102,21 +102,28 @@ async function main() {
     } else pass++;
   }
 
-  check('path empty', geo.appendSmoothSegments([]), '');
-  check('path single', geo.appendSmoothSegments([{ x: 0, y: 0 }]), 'M 0 0');
-  check('path two', geo.appendSmoothSegments([{ x: 0, y: 10 }, { x: 100, y: 20 }]),
-    'M 0 10 C 50 10, 50 20, 100 20');
-
-  const { points: pts } = geo.buildTrendPlot([0, 50, 100], 0, 200, 20, 200);
-  check('plot count', pts.length, 3);
-  close('plot yMin', pts[0].y, 200);
-  close('plot yMax', pts[2].y, 20);
-  close('plot yMid', pts[1].y, 110);
-  const single = geo.buildTrendPlot([42], 16, 216, 20, 200);
-  check('plot single x centered', single.points[0].x, 116);
-  check('plot single y reflects the only non-zero sample', single.points[0].y, 20);
-  check('plot first peak on ties', geo.buildTrendPlot([1, 3, 3], 0, 200, 20, 200).peakIndex, 1);
-  check('plot all zero', geo.buildTrendPlot([0, 0, 0], 0, 200, 20, 200).points.map((p) => p.y), [200, 200, 200]);
+  // 实际用量图为柱图。空档保留独立宽度，相同峰值优先展示最近一项。
+  const plot = (values, metric = 'tokens') => geo.computeTrendBarRects({
+    slots: values.map((value, index) => value === null
+      ? { kind: 'idle_gap' }
+      : { kind: 'bucket', bucket: { total_tokens: value, call_count: value, cost_usd: 0 }, index }),
+    plotWidth: 200, metric, focusedDimension: null, currency: 'usd', cnyRate: 1,
+  });
+  check('plot empty', plot([]).rects, []);
+  const single = plot([42]);
+  close('plot single x centered', single.rects[0].cx, geo.TREND_PLOT_LEFT + 100);
+  close('plot single y', single.rects[0].barY, geo.TREND_PLOT_TOP);
+  const trend = plot([0, 50, 100]);
+  check('plot count', trend.rects.length, 3);
+  close('plot min', trend.rects[0].barH, 2);
+  close('plot mid', trend.rects[1].barH, geo.TREND_PLOT_HEIGHT / 2);
+  close('plot max', trend.rects[2].barH, geo.TREND_PLOT_HEIGHT);
+  check('plot latest peak on ties', plot([1, 3, 3]).peakSlotIdx, 2);
+  check('plot no peak on zero', plot([0, 0, 0]).peakSlotIdx, -1);
+  check('plot active without price', plot([1, 0], 'cost').rects.map(r => r.hasActiveUnpricedCall), [true, false]);
+  const withGap = plot([3, null, 2]).rects;
+  close('plot gap keeps width', withGap[1].w, 26);
+  close('plot fills width', withGap[2].x + withGap[2].w, geo.TREND_PLOT_LEFT + 200);
 
   // ---------- downsampleBuckets ----------
   const mk = (i) => ({

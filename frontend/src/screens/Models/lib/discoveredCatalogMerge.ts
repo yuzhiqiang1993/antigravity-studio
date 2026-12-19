@@ -13,7 +13,7 @@ import type {
 } from '../../../domain/model/types';
 
 /** 远端探测到的模型信息。 */
-export interface DiscoveredModelInfo {
+interface DiscoveredModelInfo {
   id: string;
   displayName?: string | null;
   display_name?: string | null;
@@ -79,7 +79,7 @@ export function mergeDiscoveredTokenLimit(
 }
 
 /** 从上游发现的模型信息推导推理草稿与映射表。 */
-export function buildDiscoveredReasoningDraft(
+function buildDiscoveredReasoningDraft(
   discovered?: DiscoveredModelInfo | null,
   isImageGeneration = false,
 ): {

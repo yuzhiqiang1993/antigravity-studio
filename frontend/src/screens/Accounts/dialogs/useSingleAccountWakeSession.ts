@@ -14,7 +14,7 @@ import {
   updateSingleWakeProgress,
 } from './accountWakeDefaults';
 
-export interface SingleAccountWakeConfig {
+interface SingleAccountWakeConfig {
   wakeGemini: boolean;
   wakeClaude: boolean;
   wakePrompt: string;
