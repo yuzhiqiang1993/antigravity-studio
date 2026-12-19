@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"math/rand/v2"
 	"strings"
@@ -451,10 +450,9 @@ func isRecoverableQuotaAccountError(msg string) bool {
 	if trimmed == "" || model.IsAccountSuspendedMessage(trimmed) {
 		return false
 	}
-	err := errors.New(trimmed)
-	return quota.IsCredentialFailure(err) ||
+	return model.IsPermanentTokenRefreshMessage(trimmed) ||
 		model.IsCredentialFailureMessage(trimmed) ||
-		model.IsTransientTokenRefreshError(err)
+		model.IsTransientTokenRefreshMessage(trimmed)
 }
 
 // syncCredentialState 让账号状态跟随配额结论，并返回是否需要向前端重推账号列表。
@@ -471,7 +469,7 @@ func (s *QuotaService) syncCredentialState(event model.QuotaUpdateEvent) bool {
 		return false
 	}
 	if event.Quota.IsError {
-		return event.Quota.ErrorMessage != nil && quota.IsCredentialFailure(errors.New(*event.Quota.ErrorMessage))
+		return event.Quota.ErrorMessage != nil && quota.IsStoredCredentialFailure(*event.Quota.ErrorMessage)
 	}
 	if event.Quota.IsForbidden {
 		return event.Quota.ErrorMessage != nil && model.IsAccountSuspendedMessage(*event.Quota.ErrorMessage)

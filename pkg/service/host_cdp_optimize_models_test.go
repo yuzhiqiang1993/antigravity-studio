@@ -14,6 +14,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
 func TestPromptOptimizeOptionsMergeCatalogAndQuota(t *testing.T) {
@@ -157,7 +158,7 @@ func TestPromptOptimizeOptionsUseOnlyAddressableBYOKIDs(t *testing.T) {
 		}
 	}
 	// 同一配置存储，新服务实例不能从 binding 恢复证据。
-	restarted := &StudioService{configStore: s.configStore, accountStore: s.accountStore, catalogProbe: s.catalogProbe}
+	restarted := &StudioService{clientRegistry: s.clientRegistry, configStore: s.configStore, accountStore: s.accountStore, catalogProbe: s.catalogProbe}
 	for lang, hint := range map[string]string{"zh-CN": "重新获取模型列表", "en-US": "fetch the model list again"} {
 		cfg.Language = lang
 		if _, err := selectedOptimizeOption(restarted, cfg, "byok-chat"); err == nil || !strings.Contains(err.Error(), hint) || !strings.Contains(err.Error(), `"on"`) {
@@ -232,7 +233,8 @@ func TestPromptOptimizeBYOKReportedModalities(t *testing.T) {
 }
 
 func TestPromptOptimizeBYOKRefreshFailsClosed(t *testing.T) {
-	s := &StudioService{}
+	s := &StudioService{clientRegistry: network.NewRegistry()}
+	t.Cleanup(s.clientRegistry.Close)
 	var calls atomic.Int32
 	slow, release := make(chan struct{}), make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

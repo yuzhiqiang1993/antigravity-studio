@@ -243,7 +243,7 @@ func TestHostRestoreIDEGatewaySettings(t *testing.T) {
 			t.Setenv("ANTIGRAVITY_STUDIO_CONFIG_PATH", filepath.Join(home, "config.json"))
 			ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
 
-			fakeOwnershipEnvironment(t, "", false)
+			fakeOwnershipEnvironment(t, ownershipStore, "", false)
 			settingsFile, err := hostSettingsPath(model.HostTypeIDE)
 			if err != nil {
 				t.Fatal(err)
@@ -316,7 +316,7 @@ func TestHostRestoreSerializesWithReconciliation(t *testing.T) {
 			t.Setenv("ANTIGRAVITY_STUDIO_CONFIG_PATH", filepath.Join(home, "config.json"))
 			ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
 
-			env := fakeOwnershipEnvironment(t, "", false)
+			env := fakeOwnershipEnvironment(t, ownershipStore, "", false)
 			settingsFile, err := hostSettingsPath(model.HostTypeIDE)
 			if err != nil {
 				t.Fatal(err)
@@ -482,12 +482,11 @@ func TestHostTakeoverRestoreAndFailureRollback(t *testing.T) {
 	t.Run("failed environment takeover retains recovery receipt", func(t *testing.T) {
 		ownershipStore := ownership.NewHostOwnershipStore(t.TempDir())
 		writeErr := errors.New("permission denied")
-		ownership.SetSystemEnvHooksForTest(
-			func() string { return "" },
+		ownershipStore.SetEnvironment(
+			func() (string, bool, error) { return "", false, nil },
 			func(string) error { return writeErr },
 			func() error { return nil },
 		)
-		t.Cleanup(func() { ownership.SetSystemEnvHooksForTest(nil, nil, nil) })
 
 		err := ownershipStore.EnableEnvironment(model.HostTypeIDE, 8321)
 		if !errors.Is(err, writeErr) {
@@ -775,12 +774,9 @@ func TestDetectExternalEnterpriseGatewayConflict(t *testing.T) {
 	t.Setenv("AGY_LLM_GATEWAY_URL", "")
 	t.Setenv("ANTIGRAVITY_STUDIO_CONFIG_PATH", filepath.Join(home, "config.json"))
 
-	prevAdminPath := antigravityAdminSettingsPathForTest
-	t.Cleanup(func() { antigravityAdminSettingsPathForTest = prevAdminPath })
-
 	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
 
-	fakeOwnershipEnvironment(t, "", false)
+	fakeOwnershipEnvironment(t, ownershipStore, "", false)
 
 	// 创建假的 CLI 可执行文件并登记已接管收据
 	cliBinDir := filepath.Join(home, "bin")
@@ -859,7 +855,7 @@ func TestDetectExternalEnterpriseGatewayConflict(t *testing.T) {
 	if err := os.WriteFile(adminFile, []byte(`{"gateway":{"url":"https://admin-gateway.example.com"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	antigravityAdminSettingsPathForTest = adminFile
+	manager.adminSettingsPath = adminFile
 	manager.InvalidateDetectCache()
 	status = manager.DetectHost(model.HostTypeCLI, 8321)
 	if status.ConfigurationState != model.ConfigStateNeedsUpdate || status.ExternalEndpoint == nil || *status.ExternalEndpoint != "https://admin-gateway.example.com" {

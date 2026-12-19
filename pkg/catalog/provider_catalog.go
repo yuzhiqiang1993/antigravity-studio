@@ -24,8 +24,8 @@ const (
 	maxProviderCatalogBytes = 8 << 20
 )
 
-// FetchProviderModelsWithClient 使用指定 HTTP 客户端（如全局出站代理客户端）拉取上游模型列表。
-func FetchProviderModelsWithClient(ctx context.Context, provider model.Provider, baseClient *http.Client) model.ProviderModelCatalogResult {
+// FetchProviderModels 使用共享出站策略和服务账号令牌缓存拉取上游模型列表。
+func FetchProviderModels(ctx context.Context, provider model.Provider, clients *network.Registry) model.ProviderModelCatalogResult {
 	endpoint := network.ResolveModelsEndpoint(provider)
 	if endpoint == "" {
 		return model.ProviderModelCatalogResult{ErrorMessage: "未配置 Base URL 或模型列表地址"}
@@ -41,8 +41,8 @@ func FetchProviderModelsWithClient(ctx context.Context, provider model.Provider,
 	reqCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	client := network.ProviderProbeClient(baseClient, timeout, provider)
-	endpoint, googleToken, err := network.ResolveGoogleServiceAccountAuth(reqCtx, client, provider, endpoint)
+	client := network.ProviderProbeClient(clients.GlobalAPIClient(), timeout, provider)
+	endpoint, googleToken, err := clients.ResolveGoogleServiceAccountAuth(reqCtx, client, provider, endpoint)
 	if err != nil {
 		return model.ProviderModelCatalogResult{
 			Endpoint:     endpoint,

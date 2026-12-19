@@ -184,7 +184,7 @@ func (f *Fetcher) probeAccountInference(ctx context.Context, client *http.Client
 	ctx, cancel := context.WithTimeout(ctx, inferenceProbeTimeout)
 	defer cancel()
 
-	ua, err := network.ResolveCloudCodeUserAgentStrict(f.userAgentProvider)
+	ua, err := network.ResolveCloudCodeUserAgentStrict(f.userAgentProvider, f.clientRegistry.Hosts().UserAgent)
 	if err != nil {
 		return "", 0, err
 	}

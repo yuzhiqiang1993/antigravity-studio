@@ -49,7 +49,7 @@ func (s *StudioService) start() {
 	startActivityLogPruner(s, ctx)
 	startHostWatcherWithParent(s, ctx)
 	hud.StartPushWorker(s.hudDeps(), ctx)
-	if !shouldSkipAutoBackgroundTasks() {
+	if s.automaticTasks {
 		s.startAutomaticTasks(ctx)
 		startCDPAutoInject(s, ctx)
 	}

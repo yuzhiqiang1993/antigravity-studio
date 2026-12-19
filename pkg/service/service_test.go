@@ -239,7 +239,7 @@ func TestSwitchAccountCloseCancelsWaitingTransaction(t *testing.T) {
 }
 
 func TestNewStudioServiceConstructionIsInert(t *testing.T) {
-	isolateCloudCodeHosts(t)
+
 	paths := store.NewAppDataPaths(t.TempDir())
 	configStore, err := store.NewConfigStore(paths)
 	if err != nil {
@@ -659,7 +659,7 @@ func TestBYOKCompressionDefaultsFollowBindingAndRestore(t *testing.T) {
 }
 
 func TestStudioServiceStartCloseIdempotent(t *testing.T) {
-	isolateCloudCodeHosts(t)
+
 	home := t.TempDir()
 	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(key, home)
@@ -1163,7 +1163,7 @@ func TestStudioServiceSearchAndSetModelPricingOverride(t *testing.T) {
 }
 
 func TestStudioServiceSyncPricingCatalogAndExchangeRate(t *testing.T) {
-	isolateCloudCodeHosts(t)
+
 	fakeHome := t.TempDir()
 	t.Setenv("HOME", fakeHome)
 	paths := store.NewAppDataPaths(filepath.Join(fakeHome, "studio"))

@@ -83,7 +83,7 @@ func handleHostActiveAccountChanged(s *StudioService) {
 		return
 	}
 	s.spawnBackground(true, false, func(ctx context.Context) {
-		if !shouldSkipAutoBackgroundTasks() {
+		if s.automaticTasks {
 			reconcileOfficialCatalogAfterHostChange(s, ctx)
 			return
 		}

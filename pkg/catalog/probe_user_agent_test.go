@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -20,7 +21,7 @@ func TestProbeUserAgentProviderResolvedForEveryRequest(t *testing.T) {
 		calls++
 		return network.CloudCodeUserAgent(fmt.Sprintf("2.25.%d", calls), "hub")
 	}
-	probe := NewProbeWithHTTPDoer(httpDoerFunc(func(req *http.Request) (*http.Response, error) {
+	probe := NewProbeWithHTTPDoer(nil, httpDoerFunc(func(req *http.Request) (*http.Response, error) {
 		headers = append(headers, req.Header.Get("User-Agent"))
 		if len(headers) == 1 {
 			return probeResponse(http.StatusUnauthorized, `{}`), nil
@@ -64,21 +65,27 @@ func TestProbeUserAgentFallbackAndSanitization(t *testing.T) {
 		provider []func() string
 		want     string
 	}{
-		// 无 provider 时回落到完整的官方宿主 UA：版本号来自单一常量，
-		// 不再退化成缺少版本号的 "antigravity (...)"。
-		{"omitted", nil, network.DefaultCloudCodeHostUserAgent()},
-		{"nil", []func() string{nil}, network.DefaultCloudCodeHostUserAgent()},
-		{"empty", []func() string{func() string { return " \r\n " }}, network.DefaultCloudCodeHostUserAgent()},
+		// 无宿主证据必须拒绝请求，不能借用其他实例的安装快照。
+		{"omitted", nil, ""},
+		{"nil", []func() string{nil}, ""},
+		{"empty", []func() string{func() string { return " \r\n " }}, ""},
 		{"sanitize", []func() string{func() string { return "antigravity/hub/2.25.0\r\nX-Evil: yes" }}, "antigravity/hub/2.25.0 X-Evil: yes"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			probe := NewProbeWithHTTPDoer(httpDoerFunc(func(req *http.Request) (*http.Response, error) {
+			probe := NewProbeWithHTTPDoer(nil, httpDoerFunc(func(req *http.Request) (*http.Response, error) {
 				if got := req.Header.Get("User-Agent"); got != tt.want || strings.ContainsAny(got, "\r\n") {
 					t.Fatalf("request UA = %q, want %q", got, tt.want)
 				}
 				return probeResponse(http.StatusOK, `{}`), nil
 			}), tt.provider...)
-			if _, _, err := probe.postJSON(context.Background(), "https://example.invalid", "token", `{}`); err != nil {
+			_, _, err := probe.postJSON(context.Background(), "https://example.invalid", "token", `{}`)
+			if tt.want == "" {
+				if !errors.Is(err, network.ErrCloudCodeUserAgentUnavailable) {
+					t.Fatalf("missing UA: %v", err)
+				}
+				return
+			}
+			if err != nil {
 				t.Fatal(err)
 			}
 			got, err := network.ResolveCloudCodeUserAgentStrict(NewProbe(tt.provider...).userAgentProvider)

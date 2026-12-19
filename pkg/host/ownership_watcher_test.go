@@ -29,16 +29,14 @@ func TestOwnershipWatcherStopsEnvironmentProbe(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
-	ownership.SetSystemEnvironmentHooksForTest(nil, func(string) error {
+	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
+	ownershipStore.SetEnvironment(nil, func(string) error {
 		t.Fatal("read must not write environment")
 		return nil
 	}, func() error {
 		t.Fatal("read must not unset environment")
 		return nil
 	})
-	t.Cleanup(func() { ownership.SetSystemEnvironmentHooksForTest(nil, nil, nil) })
-
-	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
 
 	gui := filepath.Join(home, "Antigravity.app", "Contents", "MacOS", "Antigravity")
 	pathFixture(t, gui, []byte("fixture, never executed"), 0700)

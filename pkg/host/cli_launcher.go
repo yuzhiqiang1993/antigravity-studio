@@ -184,7 +184,7 @@ func cliTargetsLauncher(executable, launcher string) bool {
 }
 
 func enableCliLauncher(ownership *ownership.HostOwnershipStore, port int, custom string) error {
-	installation, err := resolveHostInstallation(context.Background(), model.HostTypeCLI, custom)
+	installation, err := ResolveHostInstallation(context.Background(), model.HostTypeCLI, custom)
 	if err != nil {
 		return err
 	}

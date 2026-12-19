@@ -170,10 +170,11 @@ func (c OutboundProxyConfig) Equal(other OutboundProxyConfig) bool {
 }
 
 type OutboundProxyTestResult struct {
-	Success    bool  `json:"success"`
-	LatencyMs  int64 `json:"latency_ms"`
-	StatusCode int   `json:"status_code,omitempty"`
-	Direct     bool  `json:"direct"`
+	FailureKind UpstreamHealthKind `json:"-"` // 本机健康监测使用，RPC 只发布原有探测结果。
+	Success     bool               `json:"success"`
+	LatencyMs   int64              `json:"latency_ms"`
+	StatusCode  int                `json:"status_code,omitempty"`
+	Direct      bool               `json:"direct"`
 	// FellBackToDirect 代理不可用时直连探测可连通。仅用于诊断：运行时不会自动绕过已配置的代理。
 	FellBackToDirect bool   `json:"fell_back_to_direct"`
 	EndpointLabel    string `json:"endpoint_label,omitempty"`

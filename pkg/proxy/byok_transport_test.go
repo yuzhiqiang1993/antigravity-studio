@@ -62,7 +62,7 @@ func TestBYOKTransportOfficialOpenAIProviderUsesEffectiveEndpoint(t *testing.T) 
 }
 
 func TestBYOKTransportHeaderSanitizationAndVendorAffinity(t *testing.T) {
-	sendAndCapture := func(t *testing.T, inbound *http.Request, targetURL string, provider model.Provider, sessionID string, isAux bool) http.Header {
+	sendAndCapture := func(t *testing.T, pipe *byokPipeline, inbound *http.Request, targetURL string, provider model.Provider, sessionID string, isAux bool) http.Header {
 		t.Helper()
 		var captured http.Header
 		client := &http.Client{Transport: recoveryRoundTripper(func(req *http.Request) (*http.Response, error) {
@@ -77,7 +77,9 @@ func TestBYOKTransportHeaderSanitizationAndVendorAffinity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		resp, sendErr := sendBYOKUpstreamRequest(client, inbound, outReq, &byok.BYOKRoute{Provider: provider}, false, "", sessionID, isAux)
+		pipe.client, pipe.route = client, &byok.BYOKRoute{Provider: provider}
+		pipe.in.r, pipe.in.prepared.sessionID, pipe.in.isAuxTask = inbound, sessionID, isAux
+		resp, sendErr := pipe.sendBYOKUpstreamRequest(outReq, false)
 		if sendErr != nil {
 			t.Fatalf("sendBYOKUpstreamRequest failed: %v", sendErr)
 		}
@@ -114,7 +116,7 @@ func TestBYOKTransportHeaderSanitizationAndVendorAffinity(t *testing.T) {
 			inbound.Header.Set(k, v)
 		}
 
-		got := sendAndCapture(t, inbound, "https://upstream.example.com/v1/chat/completions",
+		got := sendAndCapture(t, &byokPipeline{}, inbound, "https://upstream.example.com/v1/chat/completions",
 			model.Provider{ID: "p1", BaseURL: "https://upstream.example.com/v1"}, "s1", false)
 
 		for _, forbidden := range []string{
@@ -136,14 +138,14 @@ func TestBYOKTransportHeaderSanitizationAndVendorAffinity(t *testing.T) {
 	t.Run("vendor affinity uses actual req URL and respects inbound headers", func(t *testing.T) {
 		inbound := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 		// BaseURL 为中转站，但实际 req.URL 指向 api.x.ai -> 必须按 req.URL 注入 x-grok-conv-id
-		gotXAI := sendAndCapture(t, inbound, "https://api.x.ai/v1/chat/completions",
+		gotXAI := sendAndCapture(t, &byokPipeline{}, inbound, "https://api.x.ai/v1/chat/completions",
 			model.Provider{ID: "p-xai", BaseURL: "https://relay.example.com/v1"}, "sess-1", false)
 		if !strings.HasPrefix(gotXAI.Get("x-grok-conv-id"), "agy-studio-") {
 			t.Fatalf("expected x-grok-conv-id from req.URL, got %q", gotXAI.Get("x-grok-conv-id"))
 		}
 
 		// BaseURL 为 api.x.ai，但实际 req.URL 指向中转站 -> 不注入 x-grok-conv-id
-		gotRelay := sendAndCapture(t, inbound, "https://relay.example.com/v1/chat/completions",
+		gotRelay := sendAndCapture(t, &byokPipeline{}, inbound, "https://relay.example.com/v1/chat/completions",
 			model.Provider{ID: "p-xai", BaseURL: "https://api.x.ai/v1"}, "sess-1", false)
 		if gotRelay.Get("x-grok-conv-id") != "" {
 			t.Fatalf("leaked x-grok-conv-id to non-xai req.URL: %q", gotRelay.Get("x-grok-conv-id"))
@@ -152,7 +154,7 @@ func TestBYOKTransportHeaderSanitizationAndVendorAffinity(t *testing.T) {
 		// 客户端入站头已有 x-grok-conv-id / x-opencode-session 时不得覆盖
 		inboundGrok := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 		inboundGrok.Header.Set("x-grok-conv-id", "client-grok-id")
-		gotGrokKeep := sendAndCapture(t, inboundGrok, "https://api.x.ai/v1/chat/completions",
+		gotGrokKeep := sendAndCapture(t, &byokPipeline{}, inboundGrok, "https://api.x.ai/v1/chat/completions",
 			model.Provider{ID: "p-xai", BaseURL: "https://api.x.ai/v1"}, "sess-1", false)
 		if gotGrokKeep.Get("x-grok-conv-id") != "client-grok-id" {
 			t.Fatalf("overwrote inbound x-grok-conv-id: got %q", gotGrokKeep.Get("x-grok-conv-id"))
@@ -160,7 +162,7 @@ func TestBYOKTransportHeaderSanitizationAndVendorAffinity(t *testing.T) {
 
 		inboundOC := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 		inboundOC.Header.Set("x-opencode-session", "client-oc-id")
-		gotOCKeep := sendAndCapture(t, inboundOC, "https://go.opencode.ai/v1/chat/completions",
+		gotOCKeep := sendAndCapture(t, &byokPipeline{}, inboundOC, "https://go.opencode.ai/v1/chat/completions",
 			model.Provider{ID: "p-oc", BaseURL: "https://go.opencode.ai/v1"}, "", false)
 		if gotOCKeep.Get("x-opencode-session") != "client-oc-id" {
 			t.Fatalf("overwrote inbound x-opencode-session: got %q", gotOCKeep.Get("x-opencode-session"))
@@ -172,22 +174,23 @@ func TestBYOKTransportHeaderSanitizationAndVendorAffinity(t *testing.T) {
 		target := "https://opencode.ai/zen/v1/chat/completions"
 
 		r1 := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
-		first := sendAndCapture(t, r1, target, provider, "", false).Get("x-opencode-session")
-		retry := sendAndCapture(t, r1, target, provider, "", false).Get("x-opencode-session")
+		pipe := &byokPipeline{}
+		first := sendAndCapture(t, pipe, r1, target, provider, "", false).Get("x-opencode-session")
+		retry := sendAndCapture(t, pipe, r1, target, provider, "", false).Get("x-opencode-session")
 		if first == "" || first != retry {
 			t.Fatalf("same request retry drifted x-opencode-session: %q vs %q", first, retry)
 		}
 
 		r2 := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
-		other := sendAndCapture(t, r2, target, provider, "", false).Get("x-opencode-session")
+		other := sendAndCapture(t, &byokPipeline{}, r2, target, provider, "", false).Get("x-opencode-session")
 		if other == "" || other == first {
 			t.Fatalf("distinct requests collided on x-opencode-session: %q vs %q", first, other)
 		}
 
 		rWithID := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 		rWithID.Header.Set("X-Request-Id", "req-abc-123")
-		withID1 := sendAndCapture(t, rWithID, target, provider, "", false).Get("x-opencode-session")
-		withID2 := sendAndCapture(t, rWithID, target, provider, "", false).Get("x-opencode-session")
+		withID1 := sendAndCapture(t, &byokPipeline{}, rWithID, target, provider, "", false).Get("x-opencode-session")
+		withID2 := sendAndCapture(t, &byokPipeline{}, rWithID, target, provider, "", false).Get("x-opencode-session")
 		if !strings.HasPrefix(withID1, "agy-studio-") || withID1 != withID2 {
 			t.Fatalf("X-Request-Id derived x-opencode-session unstable: %q vs %q", withID1, withID2)
 		}

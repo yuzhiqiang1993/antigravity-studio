@@ -214,7 +214,7 @@ func proChannelTierOf(isPro bool) model.ProChannelTier {
 //
 // `client` 由 clientFor(account) 提供，使账号级专属代理真实生效。
 func (f *Fetcher) postJSON(ctx context.Context, client *http.Client, url, token, body string) (string, int, error) {
-	ua, err := network.ResolveCloudCodeUserAgentStrict(f.userAgentProvider)
+	ua, err := network.ResolveCloudCodeUserAgentStrict(f.userAgentProvider, f.clientRegistry.Hosts().UserAgent)
 	if err != nil {
 		return "", 0, err
 	}

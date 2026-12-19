@@ -14,7 +14,8 @@ import (
 	"time"
 )
 
-func fakeOwnershipLaunchctl(t *testing.T, body string) {
+func fakeOwnershipLaunchctl(t *testing.T, body string) *HostOwnershipStore {
+	s := NewHostOwnershipStore(t.TempDir())
 	t.Helper()
 	dir := t.TempDir()
 	writeOwnershipTestFile(t, filepath.Join(dir, "launchctl"), "#!/bin/sh\n"+body)
@@ -22,14 +23,14 @@ func fakeOwnershipLaunchctl(t *testing.T, body string) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
-	SetSystemEnvironmentHooksForTest(nil, func(string) error {
+	s.SetEnvironment(nil, func(string) error {
 		t.Fatal("read must not write environment")
 		return nil
 	}, func() error {
 		t.Fatal("read must not unset environment")
 		return nil
 	})
-	t.Cleanup(func() { SetSystemEnvironmentHooksForTest(nil, nil, nil) })
+	return s
 }
 
 func TestOwnershipLaunchctlReadCancellation(t *testing.T) {
@@ -37,8 +38,7 @@ func TestOwnershipLaunchctlReadCancellation(t *testing.T) {
 		t.Skip("launchctl read path is macOS only")
 	}
 	ready := filepath.Join(t.TempDir(), "ready")
-	fakeOwnershipLaunchctl(t, "printf ready > '"+strings.ReplaceAll(ready, "'", "'\\''")+"'\nexec /bin/sleep 30\n")
-	s := NewHostOwnershipStore(t.TempDir())
+	s := fakeOwnershipLaunchctl(t, "printf ready > '"+strings.ReplaceAll(ready, "'", "'\\''")+"'\nexec /bin/sleep 30\n")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
@@ -94,8 +94,7 @@ func TestOwnershipLaunchctlReadStates(t *testing.T) {
 		{name: "other failure", body: "exit 2\n", wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fakeOwnershipLaunchctl(t, tc.body)
-			s := NewHostOwnershipStore(t.TempDir())
+			s := fakeOwnershipLaunchctl(t, tc.body)
 			for _, read := range []func() (string, bool, error){
 				func() (string, bool, error) { return s.ReadExternalSystemUrlCheckedContext(context.Background()) },
 				s.ReadExternalSystemUrlChecked,

@@ -2,8 +2,11 @@ package network
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"testing"
@@ -21,6 +24,7 @@ func TestProjectQuerySharedResult(t *testing.T) {
 	for _, mode := range []string{"success", "transport error", "cancel leader", "cancel waiter"} {
 		t.Run(mode, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
+				projects := newCloudCodeProjects()
 				release := make(chan struct{})
 				upstreamErr := errors.New("fixture transport failed")
 				calls := 0
@@ -45,7 +49,7 @@ func TestProjectQuerySharedResult(t *testing.T) {
 					cancel[i] = stop
 					defer stop()
 					go func() {
-						result[i], errs[i] = ResolveCloudCodeProjectID(ctx, client, "", model.AccountInfo{ID: "id"}, "fixture", func() string { return "fixture" }, func(model.AccountInfo, string) error { callbacks[i]++; return nil })
+						result[i], errs[i] = projects.ResolveCloudCodeProjectID(ctx, client, "", model.AccountInfo{ID: "id"}, "fixture", func() string { return "fixture" }, func(model.AccountInfo, string) error { callbacks[i]++; return nil })
 					}()
 					synctest.Wait()
 				}
@@ -98,7 +102,7 @@ func TestProjectHTTPFailureIsNotTransport(t *testing.T) {
 					return &http.Response{StatusCode: status, Header: http.Header{"Location": {"/other"}}, Body: io.NopCloser(iotest.ErrReader(io.ErrUnexpectedEOF))}, nil
 				}),
 			}
-			_, err := fetchCloudCodeProject(t.Context(), client, "https://fixture.invalid", "token", "fixture")
+			_, err := newCloudCodeProjects().fetchCloudCodeProject(t.Context(), client, "https://fixture.invalid", "token", "fixture")
 			if !errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, ErrCloudCodeProjectTransport) {
 				t.Fatalf("misclassified response/redirect error: %v", err)
 			}
@@ -111,6 +115,7 @@ func TestProjectHTTPFailureIsNotTransport(t *testing.T) {
 }
 
 func TestProjectQueryDoesNotReuseRetiredCredential(t *testing.T) {
+	projects := newCloudCodeProjects()
 	synctest.Test(t, func(t *testing.T) {
 		stopOld := make(chan struct{})
 		upstreamCanceled := false
@@ -126,7 +131,7 @@ func TestProjectQueryDoesNotReuseRetiredCredential(t *testing.T) {
 			return projectResponse("new-project"), nil
 		})}
 		resolve := func(ctx context.Context, token, cached string, cb ProjectIDWriter) (string, error) {
-			return ResolveCloudCodeProjectID(ctx, client, "", model.AccountInfo{ID: "reused", CloudCodeProjectID: cached}, token, func() string { return "fixture" }, cb)
+			return projects.ResolveCloudCodeProjectID(ctx, client, "", model.AccountInfo{ID: "reused", CloudCodeProjectID: cached}, token, func() string { return "fixture" }, cb)
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
@@ -231,5 +236,30 @@ func TestBuildOfficialProbeInnerRequestThinkingAndTokenBudget(t *testing.T) {
 	g25Think, _ := g25Gen["thinkingConfig"].(map[string]any)
 	if g25Think["thinkingBudget"] != 0 {
 		t.Fatalf("gemini-2.5-flash thinkingConfig = %+v, want thinkingBudget=0", g25Think)
+	}
+}
+
+func TestUpstreamClassificationUsesResponseAndCause(t *testing.T) {
+	misleading := errors.New("proxy says HTTP 401 / HTTP 503 timeout x509: invalid_grant")
+	if _, ok := ClassifyUpstreamError(misleading); ok || IsAccountAuthOrPermissionError(misleading) {
+		t.Fatal("diagnostic text changed node or account status")
+	}
+	for _, tc := range []struct {
+		err  error
+		kind model.UpstreamHealthKind
+		auth bool
+	}{
+		{&HTTPStatusError{StatusCode: http.StatusUnauthorized, Cause: misleading}, "", true},
+		{&HTTPStatusError{StatusCode: http.StatusTooManyRequests, Cause: misleading}, "", false},
+		{&HTTPStatusError{StatusCode: http.StatusBadGateway, Cause: misleading}, model.UpstreamHealthNetworkUnreachable, false},
+		{&net.DNSError{Err: "fixture", Name: "fixture.invalid"}, model.UpstreamHealthNetworkUnreachable, false},
+		{x509.UnknownAuthorityError{}, model.UpstreamHealthProxyIntercepted, false},
+		{context.Canceled, "", false},
+	} {
+		wrapped := fmt.Errorf("proxy: %w", tc.err)
+		kind, ok := ClassifyUpstreamError(wrapped)
+		if ok != (tc.kind != "") || kind != tc.kind || IsAccountAuthOrPermissionError(wrapped) != tc.auth {
+			t.Errorf("%T classified %q, ok=%v", tc.err, kind, ok)
+		}
 	}
 }

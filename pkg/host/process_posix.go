@@ -63,7 +63,7 @@ func forceKillProcessTree(ctx context.Context, pid int) error {
 
 func collectDescendantPids(ctx context.Context, parentPid int) []int {
 	pids, err := collectDescendantPidsChecked(ctx, parentPid)
-	logProbeError("collect descendant processes", err)
+	LogProbeError("collect descendant processes", err)
 	return pids
 }
 

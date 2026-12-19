@@ -17,6 +17,9 @@ import (
 )
 
 type HostManager struct {
+	adminSettingsPath string
+	autoCheckVersions bool
+	gemini            localGeminiCredentials
 	lsClient          *http.Client
 	shimManager       AppHostShimManager
 	probe             *ProcessProbe
@@ -144,6 +147,12 @@ func NewHostManager(receipts *ownership.HostOwnershipStore, onVersionUpdate ...f
 	}
 	m.connectRPCHandler.configuredEditors = m.configuredEditorExecutables
 	return m
+}
+
+// EnableSystemProbes 由桌面装配显式开启系统策略读取和外网版本检查。
+func (m *HostManager) EnableSystemProbes() {
+	m.autoCheckVersions = true
+	m.adminSettingsPath = antigravityAdminSettingsPath()
 }
 
 // SetProcessScanner 在启动后台任务前注入进程扫描器，供宿主探测、RPC 和 CDP 共用。
@@ -353,7 +362,7 @@ func (m *HostManager) detectAllOnceContext(ctx context.Context, actualPort int, 
 
 	// 异步并发检测最新版本（非单元测试环境，若有缓存则立即在 detectHostWithPIDs 中取用，无缓存或过期时后台拉取并写入缓存）。
 	// 单个宿主运行态账号邮箱读取失败（hostAccountProbeError）不应阻断版本检测与进程级 UA 同步。
-	if onlyHostAccountProbeErrors(scan.err) && m.versionChecker != nil && currentRuntimePolicy().enableAutoVersionCheck {
+	if onlyHostAccountProbeErrors(scan.err) && m.versionChecker != nil && m.autoCheckVersions {
 		versions := make(map[string]string, len(results))
 		for _, r := range results {
 			versions[hostVersionKey(r.Type)] = r.Version

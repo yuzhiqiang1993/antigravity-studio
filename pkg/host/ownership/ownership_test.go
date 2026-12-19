@@ -71,7 +71,7 @@ func TestOwnershipHistoricalReceipts(t *testing.T) {
 func TestOwnershipCanonicalReceipts(t *testing.T) {
 	// 历史收据由 Go 继续管理；不要求已退役的 CMP 读取新版恢复元数据。
 	s := NewHostOwnershipStore(t.TempDir())
-	env := fakeOwnershipEnvironment(t, "http://127.0.0.1:8321", true)
+	env := fakeOwnershipEnvironment(t, s, "http://127.0.0.1:8321", true)
 	writeOwnershipTestFile(t, s.envFile, `{"schema_version":1,"managedEndpoint":"http://127.0.0.1:8321","originalEndpoint":"","appOwner":true,"cliOwner":true,"extensionOwner":false,"ideOwner":false}`)
 	if err := s.DisableEnvironment(model.HostTypeApp); err != nil {
 		t.Fatal(err)
@@ -124,7 +124,7 @@ func TestOwnershipRejectsInvalidOwners(t *testing.T) {
 		for _, value := range []string{"null", `"false"`, "0", "{}", "[]"} {
 			t.Run(field+"="+value, func(t *testing.T) {
 				s := NewHostOwnershipStore(t.TempDir())
-				_ = fakeOwnershipEnvironment(t, "http://127.0.0.1:8321", true)
+				_ = fakeOwnershipEnvironment(t, s, "http://127.0.0.1:8321", true)
 				fixture := `{"schema_version":1,"managedEndpoint":"http://127.0.0.1:8321","originalEndpoint":null,"` + field + `":` + value + `}`
 				writeOwnershipTestFile(t, s.envFile, fixture)
 				if _, err := s.ReadEnvironmentReceipt(); err == nil {
@@ -148,10 +148,10 @@ type ownershipTestEnvironment struct {
 	writes            int
 }
 
-func fakeOwnershipEnvironment(t *testing.T, value string, exists bool) *ownershipTestEnvironment {
+func fakeOwnershipEnvironment(t *testing.T, s *HostOwnershipStore, value string, exists bool) *ownershipTestEnvironment {
 	t.Helper()
 	env := &ownershipTestEnvironment{value: value, exists: exists}
-	SetSystemEnvironmentHooksForTest(func() (string, bool, error) {
+	s.SetEnvironment(func() (string, bool, error) {
 		return env.value, env.exists, env.readErr
 	}, func(value string) error {
 		env.writes++
@@ -168,7 +168,6 @@ func fakeOwnershipEnvironment(t *testing.T, value string, exists bool) *ownershi
 		env.value, env.exists = "", false
 		return nil
 	})
-	t.Cleanup(func() { SetSystemEnvironmentHooksForTest(nil, nil, nil) })
 	return env
 }
 
@@ -185,12 +184,11 @@ func TestOwnershipEnvironmentReadContext(t *testing.T) {
 		{name: "permission denied", err: os.ErrPermission},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			env := fakeOwnershipEnvironment(t, tc.value, tc.exists)
+			env := fakeOwnershipEnvironment(t, s, tc.value, tc.exists)
 			env.readErr = tc.err
 			for _, read := range []func() (string, bool, error){
 				func() (string, bool, error) { return s.ReadExternalSystemUrlCheckedContext(context.Background()) },
 				s.ReadExternalSystemUrlChecked,
-				readSystemEnvironmentState,
 			} {
 				value, exists, err := read()
 				if value != tc.value || exists != tc.exists || !errors.Is(err, tc.err) {
@@ -205,8 +203,7 @@ func TestOwnershipEnvironmentReadContext(t *testing.T) {
 	t.Run("legacy hooks", func(t *testing.T) {
 		for _, want := range []string{"", "legacy"} {
 			reads := 0
-			SetSystemEnvHooksForTest(func() string { reads++; return want }, nil, nil)
-			t.Cleanup(func() { SetSystemEnvHooksForTest(nil, nil, nil) })
+			s.SetEnvironment(func() (string, bool, error) { reads++; return want, want != "", nil }, nil, nil)
 			value, exists, err := s.ReadExternalSystemUrlCheckedContext(context.Background())
 			if value != want || exists != (want != "") || err != nil || reads != 1 {
 				t.Fatalf("legacy hook bypassed: %q %v %v, reads=%d", value, exists, err, reads)
@@ -217,11 +214,10 @@ func TestOwnershipEnvironmentReadContext(t *testing.T) {
 		}
 	})
 	t.Run("already canceled does not read", func(t *testing.T) {
-		SetSystemEnvironmentHooksForTest(func() (string, bool, error) {
+		s.SetEnvironment(func() (string, bool, error) {
 			t.Fatal("canceled read called environment hook")
 			return "", false, nil
 		}, nil, nil)
-		t.Cleanup(func() { SetSystemEnvironmentHooksForTest(nil, nil, nil) })
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 		value, exists, err := s.ReadExternalSystemUrlCheckedContext(ctx)
@@ -240,7 +236,7 @@ func TestOwnershipEnvironmentRecovery(t *testing.T) {
 	} {
 		t.Run(original.value, func(t *testing.T) {
 			s := NewHostOwnershipStore(t.TempDir())
-			env := fakeOwnershipEnvironment(t, original.value, original.exists)
+			env := fakeOwnershipEnvironment(t, s, original.value, original.exists)
 			if err := s.EnableEnvironment(model.HostTypeApp, 8321); err != nil {
 				t.Fatal(err)
 			}
@@ -266,7 +262,7 @@ func TestOwnershipEnvironmentRecovery(t *testing.T) {
 	}
 	t.Run("no receipt does not even read environment", func(t *testing.T) {
 		s := NewHostOwnershipStore(t.TempDir())
-		env := fakeOwnershipEnvironment(t, "external", true)
+		env := fakeOwnershipEnvironment(t, s, "external", true)
 		env.readErr = errors.New("must not read")
 		if err := s.MigrateLegacyEnvironment(); err != nil {
 			t.Fatal(err)
@@ -280,7 +276,7 @@ func TestOwnershipEnvironmentRecovery(t *testing.T) {
 	})
 	t.Run("migration preserves external change", func(t *testing.T) {
 		s := NewHostOwnershipStore(t.TempDir())
-		env := fakeOwnershipEnvironment(t, "original", true)
+		env := fakeOwnershipEnvironment(t, s, "original", true)
 		if err := s.EnableEnvironment(model.HostTypeIDE, 8321); err != nil {
 			t.Fatal(err)
 		}
@@ -294,7 +290,7 @@ func TestOwnershipEnvironmentRecovery(t *testing.T) {
 	})
 	t.Run("read and write errors retain exact receipt for retry", func(t *testing.T) {
 		s := NewHostOwnershipStore(t.TempDir())
-		env := fakeOwnershipEnvironment(t, "original", true)
+		env := fakeOwnershipEnvironment(t, s, "original", true)
 		if err := s.EnableEnvironment(model.HostTypeIDE, 8321); err != nil {
 			t.Fatal(err)
 		}
@@ -325,7 +321,7 @@ func TestOwnershipEnvironmentRecovery(t *testing.T) {
 	t.Run("failed port change retains both possible managed values", func(t *testing.T) {
 		for _, applied := range []bool{false, true} {
 			s := NewHostOwnershipStore(t.TempDir())
-			env := fakeOwnershipEnvironment(t, "original", true)
+			env := fakeOwnershipEnvironment(t, s, "original", true)
 			if err := s.EnableEnvironment(model.HostTypeIDE, 8321); err != nil {
 				t.Fatal(err)
 			}
@@ -347,7 +343,7 @@ func TestOwnershipEnvironmentRecovery(t *testing.T) {
 	})
 	t.Run("invalid receipt is self-healed on enable", func(t *testing.T) {
 		s := NewHostOwnershipStore(t.TempDir())
-		_ = fakeOwnershipEnvironment(t, "external", true)
+		_ = fakeOwnershipEnvironment(t, s, "external", true)
 		writeOwnershipTestFile(t, s.envFile, `{"schema_version":99}`)
 		if err := s.EnableEnvironment(model.HostTypeIDE, 8321); err != nil {
 			t.Fatalf("EnableEnvironment failed to self-heal invalid receipt: %v", err)

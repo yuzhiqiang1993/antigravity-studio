@@ -107,7 +107,7 @@ type AccountInfo struct {
 	// UltraTier 记录用户手动标记的 Ultra 倍率档位（"5x" | "20x"，空表示按快照自动推断）。
 	UltraTier    UltraTier      `json:"ultra_tier,omitempty"`
 	GeminiStatus ProviderStatus `json:"gemini_status"` // AVAILABLE, RATE_LIMITED, RESTRICTED, UNTESTED
-	ClaudeStatus     ProviderStatus      `json:"claude_status"` // AVAILABLE, RATE_LIMITED, RESTRICTED, UNTESTED
+	ClaudeStatus ProviderStatus `json:"claude_status"` // AVAILABLE, RATE_LIMITED, RESTRICTED, UNTESTED
 	// CloudCodeProjectID 记录该账号经 loadCodeAssist 返回的真实 cloudaicompanionProject，供跨号接力与主动控制面请求复用。
 	CloudCodeProjectID string `json:"cloud_code_project_id,omitempty"`
 	// HasUsableCredential 仅用于 IPC 投影，发送前从真实凭据重算；持久化值不能用于调度判断。
@@ -209,9 +209,10 @@ const (
 )
 
 type AccountSwitchTargetResult struct {
-	Status      AccountSwitchTargetStatus `json:"status"`
-	ActualEmail *string                   `json:"actualEmail,omitempty"`
-	Message     *string                   `json:"message,omitempty"`
+	RollbackIncomplete bool                      `json:"-"` // 仅供本次切换汇总，不改变宿主收据或 RPC 载荷。
+	Status             AccountSwitchTargetStatus `json:"status"`
+	ActualEmail        *string                   `json:"actualEmail,omitempty"`
+	Message            *string                   `json:"message,omitempty"`
 }
 
 type AccountSwitchReport struct {

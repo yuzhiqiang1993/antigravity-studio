@@ -226,9 +226,9 @@ func uncertainLanguageServerTarget(process ProcessSnapshot, hostType model.HostT
 	return false
 }
 
-// resolveProcessAncestry uses only a single process table; missing or ambiguous links
+// ResolveProcessAncestry uses only a single process table; missing or ambiguous links
 // cannot establish ownership. Explicit executable layouts still stand on their own.
-func resolveProcessAncestry(snapshots []ProcessSnapshot, configured ...map[model.HostType]string) []ProcessSnapshot {
+func ResolveProcessAncestry(snapshots []ProcessSnapshot, configured ...map[model.HostType]string) []ProcessSnapshot {
 	return resolveAncestryWith(snapshots, func(parent ProcessSnapshot) (model.HostType, uint8) {
 		return installedMainHost(parent, configured...)
 	})

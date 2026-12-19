@@ -145,7 +145,7 @@ func portDiscoveryTool(goos string) string {
 	return "lsof"
 }
 
-func logProbeError(operation string, err error) {
+func LogProbeError(operation string, err error) {
 	if err != nil && !errors.Is(err, context.Canceled) {
 		slog.Warn(operation, "error", err)
 	}

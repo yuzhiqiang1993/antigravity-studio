@@ -112,12 +112,18 @@ type projectQuery struct {
 	err     error
 }
 
-var (
-	projectMu       sync.Mutex
-	projectInFlight = make(map[projectQueryKey]*projectQuery)
-)
+type CloudCodeProjects struct {
+	mu          sync.Mutex
+	inFlight    map[projectQueryKey]*projectQuery
+	onboardGate chan struct{}
+	lastFinish  time.Time // 仅在持有开通名额期间读写。
+}
 
-// ProjectIDWriter 用发起查询时的账号快照校验身份与旧项目；失败时调用方不得继续使用结果。
+func newCloudCodeProjects() *CloudCodeProjects {
+	return &CloudCodeProjects{inFlight: make(map[projectQueryKey]*projectQuery), onboardGate: make(chan struct{}, 1)}
+}
+
+// ProjectIDWriter 将确认的真实项目 ID 写回原账号。
 type ProjectIDWriter func(model.AccountInfo, string) error
 
 // ResolveCloudCodeProjectID 解析指定账号的真实 cloudaicompanionProject（带 singleflight 并发合并）。
@@ -125,7 +131,7 @@ type ProjectIDWriter func(model.AccountInfo, string) error
 // 优先使用账号快照中的项目；否则仅共享同一凭据和客户端的在途查询。
 // 每个仍在等待的调用方独立处理结果（含补写），不在后台查询协程中执行其回调。
 // 若无法获取真实项目 ID 则返回明确错误，绝不回退硬编码假项目标识。
-func ResolveCloudCodeProjectID(
+func (p *CloudCodeProjects) ResolveCloudCodeProjectID(
 	ctx context.Context,
 	client *http.Client,
 	baseURL string,
@@ -168,36 +174,39 @@ func ResolveCloudCodeProjectID(
 	if err != nil {
 		return "", err
 	}
+	if p == nil {
+		p = newCloudCodeProjects()
+	}
 	key := projectQueryKey{base, id, email, sha256.Sum256([]byte(token)), client}
-	projectMu.Lock()
-	q := projectInFlight[key]
+	p.mu.Lock()
+	q := p.inFlight[key]
 	if q == nil {
 		reqCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 25*time.Second)
 		q = &projectQuery{done: make(chan struct{}), cancel: cancel}
-		projectInFlight[key] = q
+		p.inFlight[key] = q
 		go func() {
 			defer cancel()
-			q.project, q.err = fetchCloudCodeProject(reqCtx, client, base, token, ua)
-			projectMu.Lock()
-			if projectInFlight[key] == q {
-				delete(projectInFlight, key)
+			q.project, q.err = p.fetchCloudCodeProject(reqCtx, client, base, token, ua)
+			p.mu.Lock()
+			if p.inFlight[key] == q {
+				delete(p.inFlight, key)
 			}
 			close(q.done)
-			projectMu.Unlock()
+			p.mu.Unlock()
 		}()
 	}
 	q.waiters++
-	projectMu.Unlock()
+	p.mu.Unlock()
 
 	select {
 	case <-ctx.Done():
-		projectMu.Lock()
+		p.mu.Lock()
 		q.waiters--
-		if q.waiters == 0 && projectInFlight[key] == q {
-			delete(projectInFlight, key)
+		if q.waiters == 0 && p.inFlight[key] == q {
+			delete(p.inFlight, key)
 			q.cancel()
 		}
-		projectMu.Unlock()
+		p.mu.Unlock()
 		return "", ctx.Err()
 	case <-q.done:
 		if err := ctx.Err(); err != nil {
@@ -210,7 +219,7 @@ func ResolveCloudCodeProjectID(
 	}
 }
 
-func fetchCloudCodeProject(ctx context.Context, client *http.Client, base, token, ua string) (string, error) {
+func (p *CloudCodeProjects) fetchCloudCodeProject(ctx context.Context, client *http.Client, base, token, ua string) (string, error) {
 	if client == nil {
 		return "", errors.New("未配置项目查询客户端")
 	}
@@ -225,7 +234,7 @@ func fetchCloudCodeProject(ctx context.Context, client *http.Client, base, token
 
 	projectID := ParseCloudCodeProjectID(trimmed)
 	if projectID == "" {
-		return TryAutoOnboardFromLoadCodeAssist(ctx, client, base, token, ua, trimmed)
+		return p.TryAutoOnboardFromLoadCodeAssist(ctx, client, base, token, ua, trimmed)
 	}
 
 	return projectID, nil

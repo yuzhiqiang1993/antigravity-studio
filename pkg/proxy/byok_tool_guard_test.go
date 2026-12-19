@@ -21,7 +21,7 @@ import (
 func TestVendorCacheAffinityHeadersAndAuxIsolation(t *testing.T) {
 	xai := model.Provider{ID: "p-xai", BaseURL: "https://api.x.ai/v1"}
 	h1 := make(http.Header)
-	applyVendorCacheAffinityHeadersForRequest(nil, &http.Request{Header: h1}, xai, "raw-secret-session", false)
+	(&byokPipeline{}).applyVendorCacheAffinityHeadersForRequest(nil, &http.Request{Header: h1}, xai, "raw-secret-session", false)
 	convID := h1.Get("x-grok-conv-id")
 	if !strings.HasPrefix(convID, "agy-studio-") || strings.Contains(convID, "raw-secret-session") {
 		t.Fatalf("expected hashed x-grok-conv-id, got %q", convID)
@@ -32,7 +32,7 @@ func TestVendorCacheAffinityHeadersAndAuxIsolation(t *testing.T) {
 
 	// 辅助任务必须彻底隔离，不发送会话亲和头
 	hAux := make(http.Header)
-	applyVendorCacheAffinityHeadersForRequest(nil, &http.Request{Header: hAux}, xai, "raw-secret-session", true)
+	(&byokPipeline{}).applyVendorCacheAffinityHeadersForRequest(nil, &http.Request{Header: hAux}, xai, "raw-secret-session", true)
 	if hAux.Get("x-grok-conv-id") != "" {
 		t.Fatalf("aux task leaked x-grok-conv-id: %q", hAux.Get("x-grok-conv-id"))
 	}
@@ -40,7 +40,7 @@ func TestVendorCacheAffinityHeadersAndAuxIsolation(t *testing.T) {
 	// OpenCode Go 即使无 sessionID 也应注入单次匿名会话标识；已有自定义头时不覆盖
 	oc := model.Provider{ID: "p-oc", BaseURL: "https://opencode.ai/zen/v1"}
 	hOC := make(http.Header)
-	applyVendorCacheAffinityHeadersForRequest(nil, &http.Request{Header: hOC}, oc, "", false)
+	(&byokPipeline{}).applyVendorCacheAffinityHeadersForRequest(nil, &http.Request{Header: hOC}, oc, "", false)
 	if !strings.HasPrefix(hOC.Get("x-opencode-session"), "agy-studio-") {
 		t.Fatalf("expected x-opencode-session, got %q", hOC.Get("x-opencode-session"))
 	}
@@ -50,7 +50,7 @@ func TestVendorCacheAffinityHeadersAndAuxIsolation(t *testing.T) {
 		Headers: map[string]string{"X-Opencode-Session": "custom-val"},
 	}
 	hCustom := make(http.Header)
-	applyVendorCacheAffinityHeadersForRequest(nil, &http.Request{Header: hCustom}, ocCustom, "s1", false)
+	(&byokPipeline{}).applyVendorCacheAffinityHeadersForRequest(nil, &http.Request{Header: hCustom}, ocCustom, "s1", false)
 	if hCustom.Get("x-opencode-session") != "" {
 		t.Fatalf("must not overwrite user-configured custom header")
 	}

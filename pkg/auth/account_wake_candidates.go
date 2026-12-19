@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"sort"
 	"strings"
 
@@ -335,9 +336,6 @@ func isModelSpecificWakeDenial(executedModelID, message string) bool {
 		return true
 	}
 	lower := strings.ToLower(strings.TrimSpace(message))
-	if strings.Contains(lower, "讀取喚醒響應失敗") || strings.Contains(lower, "读取唤醒响应失败") {
-		return true
-	}
 	for _, marker := range []string{
 		"model_access_denied",
 		"model_not_allowed",
@@ -363,28 +361,14 @@ func isModelSpecificWakeDenial(executedModelID, message string) bool {
 	return false
 }
 
-func assignedWakeStatus(
-	current model.ProviderStatus,
-	rateLimited bool,
-	hasSnapshotModels bool,
-	executedModelID string,
-	message string,
-) *model.ProviderStatus {
-	lower := strings.ToLower(strings.TrimSpace(message))
-	if rateLimited || strings.Contains(lower, "429") || strings.Contains(lower, "toomanyrequests") || strings.Contains(lower, "too many requests") {
+func assignedWakeStatus(current model.ProviderStatus, hasSnapshotModels bool, result *AccountWakeResult) *model.ProviderStatus {
+	if result.IsRateLimited {
 		if current == model.ProviderStatusAvailable {
 			return ptr(model.ProviderStatusAvailable)
 		}
 		return ptr(model.ProviderStatusRateLimited)
 	}
-	if strings.Contains(lower, "http 403") ||
-		strings.HasPrefix(lower, "403") ||
-		strings.Contains(lower, "permission_denied") ||
-		strings.Contains(lower, "permission denied") ||
-		strings.Contains(lower, "forbidden") {
-		if !hasSnapshotModels || isModelSpecificWakeDenial(executedModelID, message) {
-			return nil
-		}
+	if result.responseStatus == http.StatusForbidden && result.responseBody != "" && hasSnapshotModels && !isModelSpecificWakeDenial(result.ExecutedModelID, result.responseBody) {
 		return ptr(model.ProviderStatusRestricted)
 	}
 	return nil
@@ -419,31 +403,20 @@ func finalizeAccountWakeItemState(
 	}
 }
 
-func (r *AccountWakeRunner) persistWakeAccountStatuses(ctx context.Context, accountID string, state model.AccountWakeItemState) {
+func (r *AccountWakeRunner) persistWakeAccountStatuses(ctx context.Context, accountID string, outcome wakeOutcome) {
 	if r.account == nil || ctx.Err() != nil {
 		return
 	}
 	var status *model.AccountStatus
-	var fatalErrPtr *string
-	if fatalErr, isFatal := fatalAccountWakeError(state); isFatal {
-		errStatus := model.AccountStatusError
-		status = &errStatus
-		fatalErrPtr = &fatalErr
+	if outcome.suspended != nil {
+		status = ptr(model.AccountStatusError)
 	}
-	if changed, err := r.account.UpdateWakeStatusesContext(ctx, accountID, status, fatalErrPtr, state.GeminiAssignedStatus, state.ClaudeAssignedStatus); err == nil && changed {
+	state := outcome.state
+	if changed, err := r.account.UpdateWakeStatusesContext(ctx, accountID, status, outcome.suspended, state.GeminiAssignedStatus, state.ClaudeAssignedStatus); err == nil && changed {
 		if r.onChanged != nil {
 			r.onChanged()
 		}
 	}
-}
-
-func fatalAccountWakeError(state model.AccountWakeItemState) (string, bool) {
-	for _, ptrMsg := range []*string{state.GeminiMessage, state.ClaudeMessage, state.ErrorMessage} {
-		if ptrMsg != nil && model.IsAccountSuspendedMessage(*ptrMsg) {
-			return *ptrMsg, true
-		}
-	}
-	return "", false
 }
 
 func ptr[T any](v T) *T { return &v }

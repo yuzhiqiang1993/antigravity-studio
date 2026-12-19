@@ -510,12 +510,15 @@ func NewTestManager(opts TestManagerOptions) *Manager {
 
 // classifyUpdateError 包装更新检查错误，附加可识别前缀供前端区分展示。
 func classifyUpdateError(err error) error {
-	msg := err.Error()
-	if strings.Contains(msg, "HTTP 429") || strings.Contains(msg, "HTTP 403") {
-		return fmt.Errorf("[rate_limited] %w", err)
-	}
-	if strings.Contains(msg, "HTTP 4") || strings.Contains(msg, "HTTP 5") {
-		return fmt.Errorf("[server_error] %w", err)
+	var response *update.MetadataHTTPError
+	if errors.As(err, &response) {
+		switch response.StatusCode {
+		case http.StatusTooManyRequests, http.StatusForbidden:
+			return fmt.Errorf("[rate_limited] %w", err)
+		}
+		if response.StatusCode >= http.StatusBadRequest && response.StatusCode < 600 {
+			return fmt.Errorf("[server_error] %w", err)
+		}
 	}
 	return fmt.Errorf("[network_error] %w", err)
 }

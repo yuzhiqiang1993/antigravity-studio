@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -45,11 +44,6 @@ type Downloader struct {
 	readIdleTimeout time.Duration
 }
 
-// NewDownloader creates a strict downloader rooted at downloadsDir (empty -> ~/Downloads or temp).
-func NewDownloader(downloadsDir string) *Downloader {
-	return NewDownloaderWithTransport(downloadsDir, nil)
-}
-
 // NewDownloaderWithTransport 创建下载器；transport 非 nil 时复用其代理和连接池配置。
 func NewDownloaderWithTransport(downloadsDir string, transport http.RoundTripper) *Downloader {
 	return &Downloader{
@@ -58,9 +52,12 @@ func NewDownloaderWithTransport(downloadsDir string, transport http.RoundTripper
 			Transport: transport,
 			CheckRedirect: func(req *http.Request, via []*http.Request) error {
 				if len(via) > maxRedirects {
-					return errors.New("too many update redirects")
+					return &redirectPolicyError{errors.New("too many update redirects")}
 				}
-				return validateAssetURL(req.URL.String())
+				if err := validateAssetURL(req.URL.String()); err != nil {
+					return &redirectPolicyError{err}
+				}
+				return nil
 			},
 		},
 		downloadDir:     downloadsDir,
@@ -321,6 +318,9 @@ func (e *httpStatusError) Error() string {
 }
 
 func (d *Downloader) open(ctx context.Context, target string) (*http.Response, error) {
+	if d.client.Transport == nil {
+		return nil, errors.New("更新下载未配置出站客户端")
+	}
 	if err := d.validateURL(target); err != nil {
 		return nil, err
 	}
@@ -373,9 +373,11 @@ func (d *Downloader) validateURL(raw string) error {
 	return validateAssetURL(raw)
 }
 
-// isNonRetryableError 判断 client.Do 返回的错误是否不可重试（例如重定向到不受信任域名）。
+// redirectPolicyError 保留拒绝原因，让重试逻辑只依赖策略判定。
+type redirectPolicyError struct{ error }
+
+func (e *redirectPolicyError) Unwrap() error { return e.error }
 func isNonRetryableError(err error) bool {
-	msg := err.Error()
-	return strings.Contains(msg, "不受信任") || strings.Contains(msg, "too many update redirects") ||
-		strings.Contains(msg, "更新包必须使用可信")
+	var blocked *redirectPolicyError
+	return errors.As(err, &blocked)
 }

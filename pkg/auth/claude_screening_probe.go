@@ -229,7 +229,7 @@ func (s *ClaudeScreeningService) resolveProjectID(ctx context.Context, account m
 			host = endpoints[0][:idx]
 		}
 	}
-	return network.ResolveCloudCodeProjectID(ctx2, client, host, account, token, s.deps.UserAgentProvider, s.deps.OnProjectIDResolved)
+	return s.deps.ClientRegistry.Projects().ResolveCloudCodeProjectID(ctx2, client, host, account, token, s.deps.UserAgentProvider, s.deps.OnProjectIDResolved)
 }
 
 // clientFor 返回账号生效的 HTTP 客户端。

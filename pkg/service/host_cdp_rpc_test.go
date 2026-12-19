@@ -36,7 +36,7 @@ import (
 
 func newTestStudioServiceForCDP(t *testing.T) (*StudioService, *store.AppDataPaths) {
 	t.Helper()
-	isolateCloudCodeHosts(t)
+
 	tmp := t.TempDir()
 	fakeHome := filepath.Join(tmp, "home")
 	fakeAppData := filepath.Join(fakeHome, ".gemini", "antigravity")

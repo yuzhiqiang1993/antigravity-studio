@@ -380,7 +380,7 @@ func TestUpdateArtifactTrustLifecycle(t *testing.T) {
 				rel.SignatureB64 = base64.StdEncoding.EncodeToString(make([]byte, ed25519.SignatureSize))
 			}
 
-			d := NewDownloader(t.TempDir())
+			d := NewDownloaderWithTransport(t.TempDir(), nil)
 			d.signingKey = key
 			bodyRequests := 0
 			d.client.Transport = fakeTransport(func(r *http.Request) (*http.Response, error) {
@@ -472,7 +472,7 @@ func TestDownloaderCleansOnlyKnownOldAssets(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	NewDownloader(dir).CleanOldUpdateFiles(current)
+	NewDownloaderWithTransport(dir, nil).CleanOldUpdateFiles(current)
 	for name, keep := range files {
 		_, err := os.Stat(filepath.Join(dir, name))
 		if (keep && err != nil) || (!keep && !errors.Is(err, os.ErrNotExist)) {
@@ -482,7 +482,7 @@ func TestDownloaderCleansOnlyKnownOldAssets(t *testing.T) {
 }
 
 func TestDownloaderRejectsUntrustedRedirect(t *testing.T) {
-	d := NewDownloader(t.TempDir())
+	d := NewDownloaderWithTransport(t.TempDir(), nil)
 	calls := 0
 	d.client.Transport = fakeTransport(func(r *http.Request) (*http.Response, error) {
 		calls++
@@ -512,7 +512,7 @@ func TestDownloadCorruptedCacheReplacesWithoutSidecarRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	sidecarCalls, bodyCalls := 0, 0
-	d := NewDownloader(dir)
+	d := NewDownloaderWithTransport(dir, nil)
 	d.signingKey = key
 	d.client.Transport = fakeTransport(func(r *http.Request) (*http.Response, error) {
 		if strings.HasSuffix(r.URL.Path, ".manifest.json") || strings.HasSuffix(r.URL.Path, ".manifest.json.sig") {
@@ -538,7 +538,7 @@ func TestDownloadOpenHeaderTimeout(t *testing.T) {
 		Version: "1.2.0",
 		Assets:  []model.ReleaseManifestAsset{{AssetName: asset.Name, SHA256: strings.Repeat("ab", sha256.Size), Size: asset.SizeBytes}},
 	}, asset)
-	d := NewDownloader(t.TempDir())
+	d := NewDownloaderWithTransport(t.TempDir(), nil)
 	d.signingKey = testSigningPubPEM
 	d.readIdleTimeout = 80 * time.Millisecond
 	d.client.Transport = fakeTransport(func(r *http.Request) (*http.Response, error) {
@@ -674,7 +674,7 @@ func TestDownloadEmbeddedManifestAndCacheReuse(t *testing.T) {
 	release := embeddedReleaseFixture(t, privKey, "1.22.0", rm, asset)
 
 	dir := t.TempDir()
-	d := NewDownloader(dir)
+	d := NewDownloaderWithTransport(dir, nil)
 	d.signingKey = pubKey
 	sidecarCalls, bodyCalls := 0, 0
 	d.client.Transport = fakeTransport(func(r *http.Request) (*http.Response, error) {

@@ -16,17 +16,6 @@ type (
 	ProcessIdentity  = processIdentity
 )
 
-var (
-	ResolveHostInstallation      = resolveHostInstallation
-	ReadVsCodeExtensionVersion   = readVsCodeExtensionVersion
-	ResolveProcessAncestry       = resolveProcessAncestry
-	ContainsPort                 = containsPort
-	HostTypeLabel                = hostTypeLabel
-	LogProbeError                = logProbeError
-	ClearLanguageServerPortCache = clearLanguageServerPortCache
-	OnlyHostAccountProbeErrors   = onlyHostAccountProbeErrors
-)
-
 // ExecutablePath 返回已验证的进程可执行路径。
 func (p ProcessSnapshot) ExecutablePath() string {
 	return p.executablePath

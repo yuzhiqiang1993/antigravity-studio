@@ -38,8 +38,8 @@ func TestOwnershipWindowsEnvironmentTypes(t *testing.T) {
 	}
 
 	s := NewHostOwnershipStore(t.TempDir())
-	env := fakeOwnershipEnvironment(t, "%PROXY_ENDPOINT%", true)
-	SetSystemEnvironmentHooksForTest(func() (string, bool, error) {
+	env := fakeOwnershipEnvironment(t, s, "%PROXY_ENDPOINT%", true)
+	s.SetEnvironment(func() (string, bool, error) {
 		return readOwnershipWindowsEnvironmentValue(func(string) (string, uint32, error) {
 			return env.value, registry.EXPAND_SZ, nil
 		})
@@ -53,7 +53,6 @@ func TestOwnershipWindowsEnvironmentTypes(t *testing.T) {
 	for _, read := range []func() (string, bool, error){
 		func() (string, bool, error) { return s.ReadExternalSystemUrlCheckedContext(context.Background()) },
 		s.ReadExternalSystemUrlChecked,
-		readSystemEnvironmentState,
 	} {
 		if _, exists, err := read(); err == nil || exists || !strings.Contains(err.Error(), "REG_EXPAND_SZ") {
 			t.Fatalf("expand type allowed during read: %v %v", exists, err)

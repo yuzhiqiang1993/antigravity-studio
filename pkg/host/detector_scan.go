@@ -136,7 +136,7 @@ func (m *HostManager) scanHostsContext(parent context.Context) (*hostScan, error
 	if snapshots == nil {
 		snapshots = []ProcessSnapshot{}
 	}
-	snapshots = resolveProcessAncestry(snapshots, configured)
+	snapshots = ResolveProcessAncestry(snapshots, configured)
 	scan := &hostScan{
 		ctx:        parent,
 		pidsByType: make(map[model.HostType][]int, 4),

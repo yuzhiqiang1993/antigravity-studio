@@ -95,7 +95,8 @@ func TestLocalGeminiAPIKeyCredentialCacheAndMerge(t *testing.T) {
 	var credPresent atomic.Bool
 	credPresent.Store(true)
 
-	cleanup := SetLocalGeminiAPIKeyCredentialHooksForTest(
+	mgr := NewHostManager(ownership.NewHostOwnershipStore(t.TempDir()))
+	mgr.SetLocalGeminiCredentials(
 		func(context.Context) (bool, error) {
 			existsCalls.Add(1)
 			return credPresent.Load(), nil
@@ -105,11 +106,10 @@ func TestLocalGeminiAPIKeyCredentialCacheAndMerge(t *testing.T) {
 			return nil
 		},
 	)
-	defer cleanup()
 
 	ctx := context.Background()
 	for range 2 {
-		if !hasLocalGeminiAPIKeyCredential(ctx) {
+		if !mgr.gemini.exists(ctx) {
 			t.Fatal("expected cached credential check to return true")
 		}
 	}
@@ -117,7 +117,6 @@ func TestLocalGeminiAPIKeyCredentialCacheAndMerge(t *testing.T) {
 		t.Fatalf("exists hook called %d times within cache TTL, want 1", got)
 	}
 
-	mgr := NewHostManager(ownership.NewHostOwnershipStore(t.TempDir()))
 	mgr.SetProcessScanner(func(context.Context) ([]ProcessSnapshot, error) { return nil, nil })
 	scan, err := mgr.scanHostsContext(ctx)
 	if err != nil || scan.processes == nil || len(scan.processes) != 0 {
@@ -127,7 +126,7 @@ func TestLocalGeminiAPIKeyCredentialCacheAndMerge(t *testing.T) {
 	if err := mgr.ClearLocalGeminiAPIKeyContext(ctx, model.HostTypeApp); err != nil {
 		t.Fatalf("ClearLocalGeminiAPIKeyContext: %v", err)
 	}
-	if hasLocalGeminiAPIKeyCredential(ctx) {
+	if mgr.gemini.exists(ctx) {
 		t.Fatal("expected credential check to return false immediately after clear")
 	}
 	if got := existsCalls.Load(); got != 2 {
@@ -173,7 +172,7 @@ func TestLocalGeminiAPIKeyClearReportsPartialFailure(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			mgr.SetProcessScanner(func(context.Context) ([]ProcessSnapshot, error) { return tc.processes, tc.scanErr })
 			var deleted bool
-			t.Cleanup(SetLocalGeminiAPIKeyCredentialHooksForTest(nil, func(context.Context) error { deleted = true; return tc.deleteErr }))
+			mgr.SetLocalGeminiCredentials(nil, func(context.Context) error { deleted = true; return tc.deleteErr })
 			err := mgr.ClearLocalGeminiAPIKeyContext(context.Background(), model.HostTypeApp)
 			if !deleted || err == nil || (tc.scanErr != nil && !errors.Is(err, tc.scanErr)) || (tc.deleteErr != nil && !errors.Is(err, tc.deleteErr)) || strings.Contains(err.Error(), "Manage API Key") != tc.wantRuntimeFailure {
 				t.Fatalf("deleted=%t, clear error=%v", deleted, err)

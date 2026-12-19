@@ -43,7 +43,7 @@ type lsCachedPort struct {
 
 var lsPortCache sync.Map
 
-func clearLanguageServerPortCache() {
+func ClearLanguageServerPortCache() {
 	lsPortCache.Range(func(key, _ any) bool {
 		lsPortCache.Delete(key)
 		return true
@@ -210,7 +210,7 @@ func languageServerCandidates(ctx context.Context, hostType string, snapshots []
 	})
 	var result []lsCandidate
 	var failures []error
-	for _, snapshot := range resolveProcessAncestry(snapshots) {
+	for _, snapshot := range ResolveProcessAncestry(snapshots) {
 		if err := ctx.Err(); err != nil {
 			return result, errors.Join(append(failures, err)...)
 		}
@@ -235,13 +235,13 @@ func languageServerCandidates(ctx context.Context, hostType string, snapshots []
 		var ports []int
 		if cached, ok := lsPortCache.Load(identity); ok && !identity.cacheUnsafe {
 			port := cached.(lsCachedPort).Port
-			if containsPort(discovered, port) {
+			if ContainsPort(discovered, port) {
 				ports = appendUniquePort(ports, port)
 			} else {
 				lsPortCache.Delete(identity)
 			}
 		}
-		if port, err := strconv.Atoi(extractCommandFlag(snapshot.CommandLine, "--https_server_port")); err == nil && containsPort(discovered, port) {
+		if port, err := strconv.Atoi(extractCommandFlag(snapshot.CommandLine, "--https_server_port")); err == nil && ContainsPort(discovered, port) {
 			ports = appendUniquePort(ports, port)
 		}
 		for _, port := range discovered {
@@ -256,7 +256,7 @@ func languageServerCandidates(ctx context.Context, hostType string, snapshots []
 	return result, errors.Join(failures...)
 }
 
-func containsPort(ports []int, port int) bool {
+func ContainsPort(ports []int, port int) bool {
 	if port <= 0 || port > 65535 {
 		return false
 	}

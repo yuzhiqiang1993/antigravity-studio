@@ -7,6 +7,11 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/desktopnotify"
 )
 
+// NewDesktopNotifier 只由桌面组合根注册，独立服务不触发系统通知。
+func NewDesktopNotifier() func(context.Context, string, string) {
+	return desktopnotify.NewSender()
+}
+
 // NotifyDesktop 供桌面组合根（如系统托盘快捷操作）在配置允许时发送系统通知。
 func NotifyDesktop(s *StudioService, message string) {
 	if s == nil {
@@ -25,7 +30,7 @@ func (s *StudioService) notifyDesktop(message string) {
 	}
 	notifier := s.desktopHostBridge().DesktopNotifier
 	if notifier == nil {
-		notifier = desktopnotify.Send
+		return
 	}
 	s.spawnBackground(false, false, func(ctx context.Context) {
 		if ctx.Err() == nil {

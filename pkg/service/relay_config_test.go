@@ -14,6 +14,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/account"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/statedb"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
@@ -35,7 +36,9 @@ func newRelayConfigService(t *testing.T) (*StudioService, *store.AppDataPaths) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	return &StudioService{configStore: cs, accountStore: as, accountPool: pool.NewAccountPool(as, pool.WithConfigStore(cs)), paths: paths}, paths
+	clients := network.NewRegistry()
+	t.Cleanup(clients.Close)
+	return &StudioService{clientRegistry: clients, configStore: cs, accountStore: as, accountPool: pool.NewAccountPool(as, pool.WithConfigStore(cs)), paths: paths}, paths
 }
 
 func TestRelayConfigNormalizesAndPersists(t *testing.T) {
@@ -370,7 +373,7 @@ func TestSingleAccountRelayGuardAutoDisablesAndBlocksEnable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	isolateCloudCodeHosts(t)
+
 	restarted := NewStudioService(cs2, as2, nil, pool.NewAccountPool(as2, pool.WithConfigStore(cs2)), nil, paths)
 	t.Cleanup(func() { CloseStudioService(restarted) })
 	if restarted.GetConfig().AccountPoolRelayConfig.Enabled {
@@ -504,7 +507,7 @@ func TestRelayPoolEmptyOrHostOnlyAutoDisablesAndBlocksEnable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	isolateCloudCodeHosts(t)
+
 	restarted := NewStudioService(reloadedCS, reloadedAS, nil, pool.NewAccountPool(reloadedAS, pool.WithConfigStore(reloadedCS)), nil, paths)
 	t.Cleanup(func() { CloseStudioService(restarted) })
 	if restarted.GetConfig().AccountPoolRelayConfig.Enabled {
@@ -607,7 +610,7 @@ func TestRelayGuardDoesNotFallbackToStaleIsActiveOnRestartOrHostExit(t *testing.
 
 	// 1. 冷启动重建 StudioService（尚未探测宿主、内存中无活跃宿主邮箱）时，
 	// 绝不能回退到过期的 is_active（账号 B）而误关用户的单号代跑配置。
-	isolateCloudCodeHosts(t)
+
 	restarted := NewStudioService(cs, as, nil, pool.NewAccountPool(as, pool.WithConfigStore(cs)), nil, paths)
 	t.Cleanup(func() { CloseStudioService(restarted) })
 

@@ -182,7 +182,7 @@ func (m *AppHostShimManager) RestoreLegacyShimContext(ctx context.Context, custo
 	if runtime.GOOS != "windows" && runtime.GOOS != "darwin" {
 		return nil
 	}
-	installation, err := resolveHostInstallation(ctx, model.HostTypeApp, custom)
+	installation, err := ResolveHostInstallation(ctx, model.HostTypeApp, custom)
 	if err != nil {
 		if custom == "" && errors.Is(err, os.ErrNotExist) {
 			return nil

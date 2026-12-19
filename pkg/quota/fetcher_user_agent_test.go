@@ -71,7 +71,7 @@ func TestFetcherDynamicUserAgentAcrossRequests(t *testing.T) {
 
 func TestQuotaPostUserAgentFallbackAndDirectDebug(t *testing.T) {
 	for _, provider := range []func() string{nil, func() string { return "  " }, func() string { return "synthetic-native-ua" }} {
-		wantUA := network.DefaultCloudCodeHostUserAgent()
+		wantUA := fixtureUserAgent()
 		if provider != nil && provider() == "synthetic-native-ua" {
 			wantUA = "synthetic-native-ua"
 		}
@@ -81,18 +81,21 @@ func TestQuotaPostUserAgentFallbackAndDirectDebug(t *testing.T) {
 			}
 			_, _ = io.WriteString(w, `{}`)
 		}))
-		f := NewFetcher(nil, nil, nil, provider)
+		clients := network.NewRegistry()
+		t.Cleanup(clients.Close)
+		clients.Hosts().AdvanceCloudCodeHostBuild("2.34.0", "")
+		f := NewFetcher(nil, nil, clients, provider)
 		if _, status, err := f.postJSON(context.Background(), server.Client(), server.URL, "synthetic-token", `{}`); err != nil || status != http.StatusOK {
 			t.Fatalf("postJSON = %d, %v", status, err)
 		}
-		attempt := debugPostJSON(context.Background(), server.Client(), server.URL, "loadCodeAssist", "synthetic-token", `{}`, provider)
+		attempt := debugPostJSON(context.Background(), server.Client(), server.URL, "loadCodeAssist", "synthetic-token", `{}`, provider, clients.Hosts().UserAgent)
 		if attempt.Error != "" || attempt.StatusCode != http.StatusOK {
 			t.Fatalf("direct debugPostJSON = %+v", attempt)
 		}
 		if provider == nil {
 			attempt = debugPostJSON(context.Background(), server.Client(), server.URL, "loadCodeAssist", "synthetic-token", `{}`)
-			if attempt.Error != "" {
-				t.Fatalf("legacy direct debugPostJSON = %+v", attempt)
+			if attempt.Error == "" {
+				t.Fatalf("missing UA was accepted = %+v", attempt)
 			}
 		}
 		server.Close()

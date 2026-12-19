@@ -3,7 +3,6 @@ package auth
 import (
 	"context"
 	"math/rand/v2"
-	"strings"
 	"sync"
 	"time"
 
@@ -168,26 +167,4 @@ func (b *batchRiskBreaker) routeLocked(routeKey string) *routeRiskState {
 		b.routes[routeKey] = st
 	}
 	return st
-}
-
-func isWakeRiskFailure(state model.AccountWakeItemState) bool {
-	if state.ErrorMessage == nil {
-		return false
-	}
-	msg := strings.TrimSpace(*state.ErrorMessage)
-	if msg == "" {
-		return false
-	}
-	if model.IsAccountSuspendedMessage(msg) {
-		return true
-	}
-	lower := strings.ToLower(msg)
-	return strings.Contains(lower, "http 403") && (strings.Contains(lower, "validation") || strings.Contains(lower, "verify") || strings.Contains(lower, "challenge"))
-}
-
-func isWakeRateLimitedFailure(state model.AccountWakeItemState) bool {
-	if state.Status != model.AccountWakeStatusFailed || state.ErrorMessage == nil {
-		return false
-	}
-	return strings.Contains(*state.ErrorMessage, "429")
 }

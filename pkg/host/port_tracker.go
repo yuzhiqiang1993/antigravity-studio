@@ -262,7 +262,7 @@ func (t *PortHostTracker) resolvePID(pid string, credential bool, configured map
 	if credential {
 		return t.credentialPortClient(id, snapshots, configured)
 	}
-	for _, snapshot := range resolveProcessAncestry(snapshots) {
+	for _, snapshot := range ResolveProcessAncestry(snapshots) {
 		if snapshot.PID != id {
 			continue
 		}

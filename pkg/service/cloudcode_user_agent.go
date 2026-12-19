@@ -6,8 +6,6 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hostroute"
 )
 
 func updateObservedHosts(s *StudioService, hosts []model.HostDetailedStatus) {
@@ -15,7 +13,7 @@ func updateObservedHosts(s *StudioService, hosts []model.HostDetailedStatus) {
 		return
 	}
 	s.hostSup.SetObserved(hosts)
-	syncInstalledHostVersions(&s.hostSup)
+	syncInstalledHostVersions(s)
 }
 
 func mergeObservedHosts(s *StudioService, changed []model.HostDetailedStatus) {
@@ -23,19 +21,16 @@ func mergeObservedHosts(s *StudioService, changed []model.HostDetailedStatus) {
 		return
 	}
 	s.hostSup.MergeObserved(changed)
-	syncInstalledHostVersions(&s.hostSup)
+	syncInstalledHostVersions(s)
 }
 
-func syncInstalledHostVersions(h *hostroute.HostSupervisor) {
-	if h == nil {
-		return
-	}
-	// 全量刷新与 watcher 增量通知可以交错；同步当前快照，而不是重放旧事件。
-	h.WithObserved(network.SetInstalledCloudCodeHosts)
+func syncInstalledHostVersions(s *StudioService) {
+	// 全量刷新与 watcher 增量通知可以交错，同步当前快照，避免重放旧事件。
+	s.hostSup.WithObserved(s.clientRegistry.Hosts().SetInstalledCloudCodeHosts)
 }
 
 func detectLocalInstalledHosts(s *StudioService, ctx context.Context) []model.HostDetailedStatus {
-	if s == nil || shouldSkipAutoBackgroundTasks() {
+	if s == nil || !s.automaticTasks {
 		return nil
 	}
 	var customPaths map[string]string
@@ -98,23 +93,23 @@ func resolveOfficialCloudCodeUserAgent(s *StudioService) string {
 	}
 
 	if ver := installedVer[hostType]; ver != "" {
-		if ua := network.CloudCodeUserAgentForHost(hostType, ver); ua != "" {
+		if ua := s.clientRegistry.Hosts().CloudCodeUserAgentForHost(hostType, ver); ua != "" {
 			return ua
 		}
 	}
 	priority := model.OfficialCatalogHostPriority
 	for _, cand := range priority {
 		if ver := installedVer[cand]; ver != "" {
-			if ua := network.CloudCodeUserAgentForHost(cand, ver); ua != "" {
+			if ua := s.clientRegistry.Hosts().CloudCodeUserAgentForHost(cand, ver); ua != "" {
 				return ua
 			}
 		}
 	}
-	if ua := network.CloudCodeUserAgentForHost(hostType, ""); ua != "" {
+	if ua := s.clientRegistry.Hosts().CloudCodeUserAgentForHost(hostType, ""); ua != "" {
 		return ua
 	}
 	for _, cand := range priority {
-		if ua := network.CloudCodeUserAgentForHost(cand, ""); ua != "" {
+		if ua := s.clientRegistry.Hosts().CloudCodeUserAgentForHost(cand, ""); ua != "" {
 			return ua
 		}
 	}

@@ -89,7 +89,7 @@ func isPermanentCredentialSnapshotFailure(account model.AccountInfo, snap model.
 	if snap.ErrorMessage == nil {
 		return false
 	}
-	return model.IsPermanentTokenRefreshError(errors.New(*snap.ErrorMessage))
+	return model.IsPermanentTokenRefreshMessage(*snap.ErrorMessage)
 }
 
 func evaluateRelayPoolStatus(

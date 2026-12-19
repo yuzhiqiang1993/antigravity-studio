@@ -63,7 +63,8 @@ func TestOptimizePromptOfficialPayloadAndResponse(t *testing.T) {
 	defer server.Close()
 
 	res, err := OptimizePrompt(context.Background(), PromptOptimizeRequest{
-		Text: "帮我看看网关为啥老超时", ModelID: "gemini-3-flash",
+		UserAgentProvider: fixtureUserAgent,
+		Text:              "帮我看看网关为啥老超时", ModelID: "gemini-3-flash",
 		Accounts: []model.AccountInfo{
 			{
 				ID:     "acc-expired",
@@ -147,11 +148,12 @@ func TestOptimizePromptStyleTemplates(t *testing.T) {
 			})}
 
 			res, err := OptimizePrompt(context.Background(), PromptOptimizeRequest{
-				Text:       "帮我加点单测",
-				Style:      tc.input,
-				Account:    &model.AccountInfo{ID: "a1", Tokens: model.OAuthTokens{AccessToken: "tok"}},
-				ModelID:    "gemini-3-pro",
-				HTTPClient: client,
+				UserAgentProvider: fixtureUserAgent,
+				Text:              "帮我加点单测",
+				Style:             tc.input,
+				Account:           &model.AccountInfo{ID: "a1", Tokens: model.OAuthTokens{AccessToken: "tok"}},
+				ModelID:           "gemini-3-pro",
+				HTTPClient:        client,
 			})
 			if err != nil {
 				t.Fatalf("OptimizePrompt(%s) failed: %v", tc.input, err)
@@ -360,8 +362,9 @@ func TestOptimizePromptMultiAccountPreferredFailoverAndSSE(t *testing.T) {
 	}
 
 	res, err := OptimizePrompt(context.Background(), PromptOptimizeRequest{
-		Text:    "拆分接口并写测试",
-		ModelID: "gemini-3.8-flash-medium",
+		UserAgentProvider: fixtureUserAgent,
+		Text:              "拆分接口并写测试",
+		ModelID:           "gemini-3.8-flash-medium",
 		Accounts: []model.AccountInfo{
 			{ID: "acc-forbidden", IsActive: true, Profile: model.AccountProfile{Email: "bad@example.com"}, Tokens: model.OAuthTokens{AccessToken: "tok-bad", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}},
 			{ID: "acc-primary", Profile: model.AccountProfile{Email: "p@example.com"}, Tokens: model.OAuthTokens{AccessToken: "tok-primary", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}},
@@ -406,8 +409,9 @@ func TestOptimizePromptMultiAccountPreferredFailoverAndSSE(t *testing.T) {
 	defer allFailSrv.Close()
 
 	_, failErr := OptimizePrompt(context.Background(), PromptOptimizeRequest{
-		Text:    "测试指定模型失败不兜底不跨号扫池",
-		ModelID: "gemini-3.8-flash-medium",
+		UserAgentProvider: fixtureUserAgent,
+		Text:              "测试指定模型失败不兜底不跨号扫池",
+		ModelID:           "gemini-3.8-flash-medium",
 		Accounts: []model.AccountInfo{
 			{ID: "acc-primary", Profile: model.AccountProfile{Email: "p@example.com"}, Tokens: model.OAuthTokens{AccessToken: "tok-1", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}},
 			{ID: "acc-backup", Profile: model.AccountProfile{Email: "b@example.com"}, Tokens: model.OAuthTokens{AccessToken: "tok-2", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}},

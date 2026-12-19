@@ -2,9 +2,11 @@ package auth
 
 import (
 	"context"
+	"net/http"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
 type wakeTargetStateBindings struct {
@@ -52,7 +54,28 @@ func wakeTargetBindings(state *model.AccountWakeItemState, account *model.Accoun
 	}
 }
 
-func applyWakeTargetOutcome(
+// 响应证据只来自官方 HTTP 响应，持久化与批次风控不反向解析展示文案。
+type wakeOutcome struct {
+	state          model.AccountWakeItemState
+	suspended      *string
+	challenge      bool
+	projectLimited bool
+}
+
+func (o *wakeOutcome) observeResponse(status int, body, message string) {
+	if body == "" {
+		return
+	}
+	if o.suspended == nil && model.IsAccountSuspendedMessage(body) {
+		o.suspended = ptr(message)
+	}
+	if status == http.StatusForbidden {
+		lower := strings.ToLower(body)
+		o.challenge = o.challenge || strings.Contains(lower, "validation") || strings.Contains(lower, "verify") || strings.Contains(lower, "challenge")
+	}
+}
+
+func (o *wakeOutcome) applyWakeTargetOutcome(
 	spec wakeTargetStateBindings,
 	result *AccountWakeResult,
 	err error,
@@ -62,6 +85,10 @@ func applyWakeTargetOutcome(
 	errs *[]string,
 ) {
 	if err != nil {
+		if projectErr, ok := network.IsCloudCodeProjectHTTPError(err); ok {
+			o.observeResponse(projectErr.StatusCode, projectErr.RawBody, err.Error())
+			o.projectLimited = o.projectLimited || projectErr.StatusCode == http.StatusTooManyRequests
+		}
 		if result != nil && strings.TrimSpace(result.ExecutedModelID) != "" {
 			*spec.model = ptr(result.ExecutedModelID)
 		}
@@ -79,19 +106,14 @@ func applyWakeTargetOutcome(
 		*spec.assignedStatus = ptr(model.ProviderStatusAvailable)
 		return
 	}
+	o.observeResponse(result.responseStatus, result.responseBody, result.ErrorMessage)
 	*rateLimited = *rateLimited || result.IsRateLimited
 	*spec.success = ptr(false)
 	*spec.message = ptr(result.ErrorMessage)
 	*spec.model = ptr(result.ExecutedModelID)
 	*errs = append(*errs, spec.errorPrefix+result.ErrorMessage)
 	if spec.currentStatus != nil {
-		*spec.assignedStatus = assignedWakeStatus(
-			*spec.currentStatus,
-			result.IsRateLimited,
-			hasSnapshotModels,
-			result.ExecutedModelID,
-			result.ErrorMessage,
-		)
+		*spec.assignedStatus = assignedWakeStatus(*spec.currentStatus, hasSnapshotModels, result)
 	}
 }
 
@@ -102,7 +124,8 @@ func (r *AccountWakeRunner) executeSingleAccountWake(
 	targets map[model.AccountWakeTarget]bool,
 	prompt string,
 	onUpdate ...func(model.AccountWakeItemState),
-) model.AccountWakeItemState {
+) wakeOutcome {
+	var outcome wakeOutcome
 	prompt = strings.TrimSpace(prompt)
 	if prompt == "" {
 		prompt = defaultWakePrompt()
@@ -164,7 +187,7 @@ func (r *AccountWakeRunner) executeSingleAccountWake(
 			})
 			targetCtx = WithWakeUserAgentProvider(targetCtx, r.getUserAgentProvider())
 			result, err := r.wake(targetCtx, &account, token, candidates, prompt, r.registry, r.account.UpdateCloudCodeProjectID)
-			applyWakeTargetOutcome(spec, result, err, hasSnapshotModels, &successCount, &rateLimited, &errs)
+			outcome.applyWakeTargetOutcome(spec, result, err, hasSnapshotModels, &successCount, &rateLimited, &errs)
 			emitUpdate(state)
 		})
 	}
@@ -177,5 +200,6 @@ func (r *AccountWakeRunner) executeSingleAccountWake(
 		task()
 	}
 	finalizeAccountWakeItemState(ctx.Err(), executedTargets, successCount, rateLimited, errs, &state)
-	return state
+	outcome.state = state
+	return outcome
 }

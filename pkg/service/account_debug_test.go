@@ -42,6 +42,8 @@ func newAccountDebugTestService(t *testing.T) (*StudioService, *store.AppDataPat
 		t.Fatal(err)
 	}
 	clients, oauth := NewStudioClients()
+	clients.Hosts().SetInstalledCloudCodeHosts([]model.HostDetailedStatus{fixtureInstalledApp()})
+	oauth.SetUserAgentProvider(clients.Hosts().UserAgent)
 	t.Cleanup(clients.Close)
 	return &StudioService{configStore: configStore, accountStore: accountStore, clientRegistry: clients, oauthManager: oauth, quotaService: &QuotaService{}}, paths
 }
@@ -54,7 +56,7 @@ func enableAccountDebug(t *testing.T, svc *StudioService) {
 }
 
 func TestDebugAccountAPIGatesAndExactID(t *testing.T) {
-	isolateCloudCodeHosts(t, fixtureInstalledApp())
+
 	svc, _ := newAccountDebugTestService(t)
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -103,7 +105,7 @@ func TestDebugAccountAPIGatesAndExactID(t *testing.T) {
 }
 
 func TestDebugAccountAPIDoesNotWriteQuotaOrTier(t *testing.T) {
-	isolateCloudCodeHosts(t, fixtureInstalledApp())
+
 	svc, paths := newAccountDebugTestService(t)
 	enableAccountDebug(t, svc)
 	if err := svc.accountStore.SaveQuotaSnapshot("target-id", model.AccountQuotaSnapshot{AccountID: "target-id", Tier: model.TierPro, FetchedAt: 123}); err != nil {
@@ -168,7 +170,7 @@ func TestDebugAccountAPIDoesNotWriteQuotaOrTier(t *testing.T) {
 }
 
 func TestDebugAccountAPIRealRefreshDoesNotWriteQuotaOrTier(t *testing.T) {
-	isolateCloudCodeHosts(t, fixtureInstalledApp())
+
 	svc, paths := newAccountDebugTestService(t)
 	enableAccountDebug(t, svc)
 	accounts := svc.accountStore.GetAccounts()

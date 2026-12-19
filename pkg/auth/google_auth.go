@@ -6,13 +6,16 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net"
 	"net/http"
 	"net/url"
+	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -417,12 +420,8 @@ func listenOAuthCallback() ([]net.Listener, int, error) {
 }
 
 func isPortInUseError(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "address already in use") ||
-		strings.Contains(msg, "only one usage of each socket address")
+	const wsaAddressInUse = syscall.Errno(10048)
+	return errors.Is(err, syscall.EADDRINUSE) || (runtime.GOOS == "windows" && errors.Is(err, wsaAddressInUse))
 }
 
 // generateOAuthToken 生成 32 字节随机数对应的 43 字符 Base64URL 令牌（对齐官方 state / PKCE verifier 形态）。

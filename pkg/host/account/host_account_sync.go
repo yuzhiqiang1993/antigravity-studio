@@ -358,7 +358,7 @@ func (s *HostAccountSyncService) SyncContext(ctx context.Context) error {
 	var detectErr error
 	if s.hostManager != nil {
 		hosts, detectErr = s.hostManager.DetectAllContext(ctx, 0)
-		if detectErr != nil && !host.OnlyHostAccountProbeErrors(detectErr) {
+		if detectErr != nil && !host.IsOnlyHostAccountProbeError(detectErr) {
 			return fmt.Errorf("sync host accounts: %w", detectErr)
 		}
 	}

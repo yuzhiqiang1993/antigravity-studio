@@ -4,10 +4,16 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
+)
+
+const (
+	switchVerifyTimeout      = 6 * time.Second
+	switchVerifyPollInterval = 400 * time.Millisecond
 )
 
 type switchHostTargetSpec struct {
@@ -126,10 +132,10 @@ func (c *AccountSwitchCoordinator) verifySwitchHostRuntime(
 	item model.AccountSwitchTargetResult,
 	notes []string,
 ) (model.AccountSwitchTargetResult, []string) {
-	verifyCtx, cancel := context.WithTimeout(ctx, host.SwitchVerifyTimeout())
+	verifyCtx, cancel := context.WithTimeout(ctx, switchVerifyTimeout)
 	defer cancel()
 
-	pollInterval := host.SwitchVerifyPollInterval()
+	pollInterval := switchVerifyPollInterval
 	var lastScanErr error
 	var sawRunning bool
 	for {

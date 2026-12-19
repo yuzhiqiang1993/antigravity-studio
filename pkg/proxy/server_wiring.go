@@ -293,7 +293,8 @@ func (s *Server) observeIncomingCloudCodeUserAgent(r *http.Request, knownClientS
 		return
 	}
 	ua := r.UserAgent()
-	subclient, canAdvance := network.CanAdvanceOfficialHostUserAgent(ua)
+	profiles := s.getClientRegistry().Hosts()
+	subclient, canAdvance := profiles.CanAdvanceOfficialHostUserAgent(ua)
 	if !canAdvance {
 		return
 	}
@@ -310,7 +311,7 @@ func (s *Server) observeIncomingCloudCodeUserAgent(r *http.Request, knownClientS
 		}
 		detectedHost = model.NormalizeOfficialCatalogHostType(clientSource)
 	}
-	hostKey, profile, changed := network.ObserveCloudCodeUserAgentForHost(detectedHost, ua)
+	hostKey, profile, changed := profiles.ObserveCloudCodeUserAgentForHost(detectedHost, ua)
 	if !changed {
 		return
 	}

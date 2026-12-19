@@ -50,7 +50,7 @@ func TestSharedAgyAncestry(t *testing.T) {
 		{"Linux VS Code", []ProcessSnapshot{{PID: 30, PPID: 10, CommandLine: hub}, {PID: 10, PPID: 1, CommandLine: `/usr/share/code/code`, executablePath: `/usr/share/code/code`}}, model.HostTypeExtension},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			got, ok := languageServerHost(resolveProcessAncestry(tt.processes)[0])
+			got, ok := languageServerHost(ResolveProcessAncestry(tt.processes)[0])
 			if got != tt.want || ok != (tt.want != "") {
 				t.Fatalf("owner=%q known=%v, want %q", got, ok, tt.want)
 			}
@@ -243,11 +243,11 @@ func TestSharedAgyPlatformStartTimes(t *testing.T) {
 		if !strings.HasPrefix(processes[0].CommandLine, "/tmp/agy") && !strings.HasPrefix(processes[0].CommandLine, `C:\Users\test\agy.exe`) {
 			t.Fatal("process arguments contaminated by timestamp")
 		}
-		if owner, ok := languageServerHost(resolveProcessAncestry(processes)[0]); !ok || owner != model.HostTypeIDE {
+		if owner, ok := languageServerHost(ResolveProcessAncestry(processes)[0]); !ok || owner != model.HostTypeIDE {
 			t.Fatalf("platform ancestry=%q %v", owner, ok)
 		}
 		processes[1].startTime = processes[0].startTime
-		if owner, ok := languageServerHost(resolveProcessAncestry(processes)[0]); ok {
+		if owner, ok := languageServerHost(ResolveProcessAncestry(processes)[0]); ok {
 			t.Fatalf("ambiguous platform timestamps accepted: %q", owner)
 		}
 	}
@@ -314,8 +314,8 @@ func TestSharedAgyNativeEvidenceAndCache(t *testing.T) {
 	if n, err := h.BroadcastProxyURLForHost(context.Background(), 8321, model.HostTypeIDE); n != 0 || err != nil || finds != 2 {
 		t.Fatalf("warm cache=%d %v finds=%d", n, err, finds)
 	}
-	clearLanguageServerPortCache()
-	t.Cleanup(clearLanguageServerPortCache)
+	ClearLanguageServerPortCache()
+	t.Cleanup(ClearLanguageServerPortCache)
 	candidates, err := languageServerCandidates(context.Background(), "ide", snapshots, h.findListeningPorts)
 	if err != nil || len(candidates) != 1 {
 		t.Fatalf("email candidates=%v %v", candidates, err)
@@ -342,7 +342,7 @@ func TestSharedAgyNativeEvidenceAndCache(t *testing.T) {
 	snapshots[1] = ide
 	snapshots[1].executablePath = ""
 	snapshots[1].executableUnverified = true
-	if got, ok := languageServerHost(resolveProcessAncestry(snapshots)[0]); ok {
+	if got, ok := languageServerHost(ResolveProcessAncestry(snapshots)[0]); ok {
 		t.Fatalf("spoofed editor accepted as %q", got)
 	}
 	child.executableUnverified = true
@@ -352,8 +352,8 @@ func TestSharedAgyNativeEvidenceAndCache(t *testing.T) {
 }
 
 func TestSharedAgyDeliveryAndPortIsolation(t *testing.T) {
-	clearLanguageServerPortCache()
-	t.Cleanup(clearLanguageServerPortCache)
+	ClearLanguageServerPortCache()
+	t.Cleanup(ClearLanguageServerPortCache)
 	child := ProcessSnapshot{PID: 30, PPID: 10, CommandLine: `/home/test/.gemini/bin/agy --hub --csrf_token=fixture`}
 	ide := ProcessSnapshot{PID: 10, PPID: 1, CommandLine: `/Applications/Antigravity IDE.app/Contents/MacOS/Antigravity IDE`, executablePath: `/Applications/Antigravity IDE.app/Contents/MacOS/Antigravity IDE`}
 	code := ProcessSnapshot{PID: 10, PPID: 1, CommandLine: `/Applications/Visual Studio Code.app/Contents/MacOS/Electron`, executablePath: `/Applications/Visual Studio Code.app/Contents/MacOS/Electron`}

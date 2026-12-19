@@ -43,16 +43,12 @@ func MarkPermanentTokenRefreshError(err error) error {
 
 // IsPermanentTokenRefreshError 判定错误是否为确认的 OAuth 凭据永久失效（而非网络或代理传输中断）。
 func IsPermanentTokenRefreshError(err error) bool {
-	if err == nil {
-		return false
-	}
-	if errors.Is(err, ErrPermanentTokenRefresh) {
-		return true
-	}
-	if errors.Is(err, ErrTransientTokenRefresh) || hasTransientTransportCause(err) {
-		return false
-	}
-	lower := strings.ToLower(strings.TrimSpace(err.Error()))
+	return errors.Is(err, ErrPermanentTokenRefresh)
+}
+
+// IsPermanentTokenRefreshMessage 仅读取历史快照的错误文案，实时续签使用错误链中的标记。
+func IsPermanentTokenRefreshMessage(raw string) bool {
+	lower := strings.ToLower(strings.TrimSpace(raw))
 	if hasTransientTransportMessage(lower) {
 		return false
 	}
@@ -75,19 +71,12 @@ func IsPermanentTokenRefreshError(err error) bool {
 
 // IsTransientTokenRefreshError 判定续签错误是否属于网络抖动、超时、EOF、代理错误或上游 429/5xx 等瞬时故障。
 func IsTransientTokenRefreshError(err error) bool {
-	if err == nil {
-		return false
-	}
-	if errors.Is(err, ErrTransientTokenRefresh) {
-		return true
-	}
-	if IsPermanentTokenRefreshError(err) {
-		return false
-	}
-	if hasTransientTransportCause(err) {
-		return true
-	}
-	return hasTransientTransportMessage(strings.ToLower(strings.TrimSpace(err.Error())))
+	return errors.Is(err, ErrTransientTokenRefresh) || (!IsPermanentTokenRefreshError(err) && hasTransientTransportCause(err))
+}
+
+// IsTransientTokenRefreshMessage 兼容没有错误链的历史凭据记录。
+func IsTransientTokenRefreshMessage(raw string) bool {
+	return hasTransientTransportMessage(strings.ToLower(strings.TrimSpace(raw)))
 }
 
 func hasTransientTransportCause(err error) bool {

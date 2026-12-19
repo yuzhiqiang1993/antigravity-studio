@@ -224,7 +224,7 @@ func (s *Server) writeRequestBodyReadError(w http.ResponseWriter, r *http.Reques
 	http.Error(w, msg, statusCode)
 
 	if s.activityStore != nil && (requestctx.IsGenerationPath(cleanPath) || s.collectNonChatLogsEnabled()) {
-		reqID := fmt.Sprintf("req_%d_%d", time.Now().UnixNano(), reqCounter.Add(1))
+		reqID := s.nextRequestID()
 		clientSource := s.detectClientSource(r)
 		sessionID := requestctx.ExtractSessionID(r, nil)
 		modelID := extractExplicitModelID(nil, cleanPath)

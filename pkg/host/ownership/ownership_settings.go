@@ -2,13 +2,11 @@ package ownership
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
@@ -223,79 +221,6 @@ func (s *HostOwnershipStore) atomicWriteJSON(target string, v any) error {
 		return err
 	}
 	return store.WriteFileAtomically(target, bytes, true)
-}
-
-var (
-	systemEnvMu       sync.RWMutex
-	systemEnvReader   = readSystemEnvironmentUrlDefault
-	systemEnvWriter   = writeSystemEnvironmentUrlDefault
-	systemEnvUnsetter = unsetSystemEnvironmentUrlDefault
-)
-
-// SetSystemEnvHooksForTest 允许单元测试注入模拟的环境变量读写钩子
-func SetSystemEnvHooksForTest(
-	reader func() string,
-	writer func(string) error,
-	unsetter func() error,
-) {
-	systemEnvMu.Lock()
-	defer systemEnvMu.Unlock()
-	if reader == nil {
-		systemEnvReader = readSystemEnvironmentUrlDefault
-	} else {
-		systemEnvReader = func(context.Context) (string, bool, error) {
-			value := reader()
-			return value, value != "", nil
-		}
-	}
-	if writer == nil {
-		systemEnvWriter = writeSystemEnvironmentUrlDefault
-	} else {
-		systemEnvWriter = writer
-	}
-	if unsetter == nil {
-		systemEnvUnsetter = unsetSystemEnvironmentUrlDefault
-	} else {
-		systemEnvUnsetter = unsetter
-	}
-}
-
-func readSystemEnvironmentState() (string, bool, error) {
-	return readSystemEnvironmentStateContext(context.Background())
-}
-
-func readSystemEnvironmentStateContext(ctx context.Context) (string, bool, error) {
-	if err := ctx.Err(); err != nil {
-		return "", false, err
-	}
-	systemEnvMu.RLock()
-	fn := systemEnvReader
-	systemEnvMu.RUnlock()
-	return fn(ctx)
-}
-
-func writeSystemEnvironmentUrl(endpoint string) error {
-	systemEnvMu.RLock()
-	fn := systemEnvWriter
-	systemEnvMu.RUnlock()
-	return fn(endpoint)
-}
-
-func unsetSystemEnvironmentUrl() error {
-	systemEnvMu.RLock()
-	fn := systemEnvUnsetter
-	systemEnvMu.RUnlock()
-	return fn()
-}
-
-// SetSystemEnvironmentHooksForTest 支持不存在、空值、读取失败的隔离测试。
-func SetSystemEnvironmentHooksForTest(reader func() (string, bool, error), writer func(string) error, unsetter func() error) {
-	SetSystemEnvHooksForTest(nil, writer, unsetter)
-	if reader != nil {
-		systemEnvMu.Lock()
-		systemEnvReader = func(context.Context) (string, bool, error) { return reader() }
-		systemEnvMu.Unlock()
-	}
 }
 
 // ExtractJetskiEndpoint 只读取顶层端点，避免误命中嵌套对象或字符串内容。

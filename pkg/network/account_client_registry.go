@@ -46,16 +46,19 @@ type OutboundProxyProvider func() model.OutboundProxyConfig
 
 // Registry 账号专属 HTTP 客户端注册表。
 type Registry struct {
-	mu sync.RWMutex
+	profiles *HostProfiles
+	projects *CloudCodeProjects
+	google   googleTokenCache
+	mu       sync.RWMutex
 
 	apiClients     map[string]*http.Client
 	gatewayClients map[string]*http.Client
 	transports     map[string]*http.Transport
 
-	// 全局单例：未配置专属代理时全链路复用，避免重复建连。
+	// 注册表内共享：未配置专属代理时全链路复用，避免重复建连。
 	apiClient     *http.Client
 	gatewayClient *http.Client
-	// globalTransport 全局单例共享的 Transport，切换出站代理时整体替换。
+	// globalTransport 注册表内共享的 Transport，切换出站代理时整体替换。
 	globalTransport *http.Transport
 
 	outboundProvider OutboundProxyProvider
@@ -63,15 +66,33 @@ type Registry struct {
 	gatewayPort func() int
 }
 
-// NewRegistry 创建注册表，并初始化全局单例客户端。
+// NewRegistry 创建注册表，并初始化注册表内共享客户端。
 func NewRegistry() *Registry {
 	r := &Registry{
+		projects:       newCloudCodeProjects(),
+		profiles:       newHostProfiles(),
 		apiClients:     map[string]*http.Client{},
 		gatewayClients: map[string]*http.Client{},
 		transports:     map[string]*http.Transport{},
 	}
 	r.resetGlobalClients()
 	return r
+}
+
+// Projects 的并发去重、开通节流和等待取消均属于同一个应用实例。
+func (r *Registry) Projects() *CloudCodeProjects {
+	if r == nil {
+		return nil
+	}
+	return r.projects
+}
+
+// Hosts 只共享本次应用装配所观察到的宿主构建信息。
+func (r *Registry) Hosts() *HostProfiles {
+	if r == nil {
+		return nil
+	}
+	return r.profiles
 }
 
 // SetOutboundProxyProvider 注入全局出站代理提供者（可重复调用，仅替换引用）。
@@ -192,7 +213,7 @@ func (r *Registry) globalProxyFunc() func(*http.Request) (*url.URL, error) {
 		// 不能再回落到 http.ProxyFromEnvironment：否则 direct 模式仍会走环境代理，
 		// 关闭直连回退的 system/manual 模式也会静默直连。
 		if reason := strictRouteBlockedReason(cfg); reason != "" {
-			return nil, errors.New(reason)
+			return nil, &UpstreamNodeError{Kind: model.UpstreamHealthNetworkUnreachable, Detail: reason}
 		}
 		return nil, nil
 	}
@@ -215,7 +236,7 @@ func (r *Registry) GlobalTransport() http.RoundTripper {
 }
 
 // GetAPIClient 返回账号短请求客户端。
-// 按账号物理隔离 HTTP/2 与 TLS 连接池；未指定账号且无专属代理时回退全局单例。
+// 按账号物理隔离 HTTP/2 与 TLS 连接池；未指定账号且无专属代理时回退注册表内共享。
 func (r *Registry) GetAPIClient(account *model.AccountInfo) *http.Client {
 	return r.getClient(account, false)
 }
@@ -465,4 +486,7 @@ func (r *Registry) Close() {
 	}
 	r.CloseIdleConnections()
 	r.CloseAll()
+	r.google.Lock()
+	clear(r.google.entries)
+	r.google.Unlock()
 }

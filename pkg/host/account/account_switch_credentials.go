@@ -44,7 +44,9 @@ func (c *AccountSwitchCoordinator) updateSwitchSharedFile(ctx context.Context, a
 			rollbackErr = snapshot.Rollback()
 			err = errors.Join(err, rollbackErr)
 		}
-		return switchTargetResult(model.SwitchTargetFailed, err.Error()), false, rollbackErr
+		result := switchTargetResult(model.SwitchTargetFailed, err.Error())
+		result.RollbackIncomplete = errors.Is(rollbackErr, ErrSwitchRollbackIncomplete)
+		return result, false, rollbackErr
 	}
 	item := switchTargetResult(model.SwitchTargetConfigured, "共享文件认证已更新并回读校验，运行账号尚未确认")
 	item.ActualEmail = &account.Profile.Email
@@ -67,7 +69,9 @@ func (c *AccountSwitchCoordinator) updateSwitchSystemCredential(ctx context.Cont
 		rollbackErr := snapshot.Rollback()
 		err = errors.Join(err, rollbackErr)
 		c.credentials.invalidateEmail()
-		return switchTargetResult(model.SwitchTargetFailed, "系统认证更新失败: "+err.Error()), rollbackErr
+		result := switchTargetResult(model.SwitchTargetFailed, "系统认证更新失败: "+err.Error())
+		result.RollbackIncomplete = errors.Is(rollbackErr, ErrSwitchRollbackIncomplete)
+		return result, rollbackErr
 	}
 	c.credentials.invalidateEmail()
 	return switchTargetResult(model.SwitchTargetConfigured, "系统认证已更新，运行账号尚未确认"), nil

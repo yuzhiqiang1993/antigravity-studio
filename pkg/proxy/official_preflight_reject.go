@@ -32,7 +32,7 @@ func (p *officialPipeline) handlePreflightRejected() {
 	log.Printf("[ProxyServer] 预检拦截: 账号池无法为 [%s] 分配可用账号 (原因=%s): %s", familyName, reason, errorMessage)
 
 	recorder := s.activityRecorder()
-	preReqID := fmt.Sprintf("req_%d_%d", time.Now().UnixNano(), reqCounter.Add(1))
+	preReqID := s.nextRequestID()
 	if s.inFlightRegistry != nil {
 		preReqID = s.inFlightRegistry.RegisterSessionWithParams(inflight.RegisterSessionParams{
 			Request:     p.r,

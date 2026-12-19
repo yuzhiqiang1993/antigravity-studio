@@ -12,6 +12,7 @@ import (
 
 // auxiliaryExecutionContext 承载提示词优化与会话标题生成共享的账号、配额、调度决策、HTTP 客户端与本地代理配置。
 type auxiliaryExecutionContext struct {
+	Projects           *network.CloudCodeProjects
 	Account            *model.AccountInfo
 	Accounts           []model.AccountInfo
 	PreselectedAccount bool
@@ -30,6 +31,7 @@ type auxiliaryExecutionContext struct {
 
 func (e auxiliaryExecutionContext) execution(userAgent func() string, endpoint, clientSource, operationID string) auxiliary.AuxiliaryExecution {
 	return auxiliary.AuxiliaryExecution{
+		Projects:           e.Projects,
 		Account:            e.Account,
 		Accounts:           e.Accounts,
 		PreselectedAccount: e.PreselectedAccount,
@@ -57,6 +59,7 @@ func prepareAuxiliaryExecution(
 	forceLocalProxy bool,
 ) auxiliaryExecutionContext {
 	execCtx := auxiliaryExecutionContext{
+		Projects:        s.clientRegistry.Projects(),
 		ForceLocalProxy: forceLocalProxy,
 	}
 	if reg := s.identities; reg != nil {

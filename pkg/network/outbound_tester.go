@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -101,7 +100,7 @@ type OutboundProbe struct {
 	BaseURL string
 	// AccessToken 主账号 access token；为空时退化为未鉴权的可达性探测。
 	AccessToken string
-	// UserAgent 请求 UA；为空时使用默认 CloudCode UA。
+	// UserAgent 由调用方按当前宿主提供，缺失时不向官方发包。
 	UserAgent string
 }
 
@@ -155,6 +154,7 @@ func TestOutboundProxy(ctx context.Context, cfg model.OutboundProxyConfig, probe
 		SessionVerified: outcome.sessionVerified,
 		Warning:         outcome.warning,
 		Error:           outcome.err,
+		FailureKind:     outcome.failureKind,
 	}
 	if result.Success && strings.TrimSpace(probe.BaseURL) == "" {
 		detectOutboundProxyEgressRegion(ctx, proxyURL, result)
@@ -216,6 +216,7 @@ type outboundProbeOutcome struct {
 	sessionVerified bool
 	warning         string
 	err             string
+	failureKind     model.UpstreamHealthKind
 }
 
 // probeOutboundSession 对指定出口发起一次真实 Cloud Code 会话请求。
@@ -244,6 +245,7 @@ func probeOutboundSession(ctx context.Context, proxyURL *url.URL, target string,
 	resp, err := client.Do(req)
 	outcome := outboundProbeOutcome{latency: time.Since(start).Milliseconds()}
 	if err != nil {
+		outcome.failureKind, _ = ClassifyUpstreamError(err)
 		outcome.err = describeOutboundError(err, proxyURL)
 		return outcome
 	}
@@ -256,6 +258,7 @@ func probeOutboundSession(ctx context.Context, proxyURL *url.URL, target string,
 	switch {
 	case resp.StatusCode >= 200 && resp.StatusCode < 300:
 		if !validJSON {
+			outcome.failureKind = model.UpstreamHealthProxyIntercepted
 			outcome.err = fmt.Sprintf("Google 服务返回了非 JSON 响应（HTTP %d），链路可能被代理或中间设备劫持", resp.StatusCode)
 			return outcome
 		}
@@ -265,6 +268,7 @@ func probeOutboundSession(ctx context.Context, proxyURL *url.URL, target string,
 		}
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests:
 		if !validJSON {
+			outcome.failureKind = model.UpstreamHealthProxyIntercepted
 			outcome.err = fmt.Sprintf("Google 服务返回了非 JSON 响应（HTTP %d），链路可能被代理或中间设备劫持", resp.StatusCode)
 			return outcome
 		}
@@ -281,8 +285,12 @@ func probeOutboundSession(ctx context.Context, proxyURL *url.URL, target string,
 			outcome.warning = "请求被限流（HTTP 429），链路本身可用，请稍后重试"
 		}
 	case resp.StatusCode == http.StatusProxyAuthRequired:
+		outcome.failureKind = model.UpstreamHealthProxyIntercepted
 		outcome.err = "代理要求身份认证（HTTP 407）；请在手动代理中填写用户名与密码"
 	default:
+		if IsLocationUnsupportedText(string(body)) {
+			outcome.failureKind = model.UpstreamHealthLocationUnsupported
+		}
 		outcome.err = fmt.Sprintf("Google 服务返回 HTTP %d%s", resp.StatusCode, outboundBodySnippet(body, token))
 	}
 	return outcome
@@ -335,25 +343,24 @@ func outboundBodySnippet(body []byte, token string) string {
 // describeOutboundError 把底层传输错误翻译成可操作的诊断信息。
 func describeOutboundError(err error, proxyURL *url.URL) string {
 	text := strings.TrimSpace(err.Error())
-	lower := strings.ToLower(text)
 	via := ""
 	if proxyURL != nil {
 		via = "（经代理 " + proxyURL.Scheme + "://" + proxyURL.Host + "）"
 	}
-	switch {
-	case errors.Is(err, context.DeadlineExceeded) || strings.Contains(lower, "timeout") || strings.Contains(lower, "deadline exceeded"):
+	switch TransportFailureOf(err) {
+	case TransportTimeout:
 		return "连接超时" + via + "，请检查网络或代理是否可用"
-	case strings.Contains(lower, "proxyconnect"):
+	case TransportProxy:
 		return "无法连接代理服务器" + via + "，请确认代理已启动且端口正确: " + text
-	case strings.Contains(lower, "socks"):
+	case TransportSOCKS:
 		return "SOCKS5 代理握手失败" + via + "，请检查协议与认证配置: " + text
-	case strings.Contains(lower, "no such host"):
+	case TransportDNS:
 		return "域名解析失败" + via + "，请检查 DNS 或代理设置"
-	case strings.Contains(lower, "connection refused"):
+	case TransportRefused:
 		return "连接被拒绝" + via + "，请确认目标地址与端口可访问"
-	case strings.Contains(lower, "certificate") || strings.Contains(lower, "x509"):
+	case TransportCertificate:
 		return "TLS 证书校验失败" + via + "，链路可能存在中间人拦截: " + text
-	case strings.Contains(lower, "eof"):
+	case TransportInterrupted:
 		return "连接被对端中断（EOF）" + via + "，代理或网络可能不稳定"
 	}
 	return "网络探测失败" + via + ": " + text

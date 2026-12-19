@@ -20,6 +20,9 @@ const (
 
 // HostOwnershipStore 宿主接管收据与事务性回滚中心
 type HostOwnershipStore struct {
+	readEnv    func(context.Context) (string, bool, error)
+	writeEnv   func(string) error
+	unsetEnv   func() error
 	mu         sync.Mutex
 	baseDir    string
 	launchFile string
@@ -33,6 +36,9 @@ type HostOwnershipStore struct {
 // 沿用旧收据路径，以便迁移已有 owner 并恢复宿主配置；单向迁移不支持新旧程序并行写入。
 func NewHostOwnershipStore(appDataDir string) *HostOwnershipStore {
 	return &HostOwnershipStore{
+		readEnv:    readSystemEnvironmentUrlDefault,
+		writeEnv:   writeSystemEnvironmentUrlDefault,
+		unsetEnv:   unsetSystemEnvironmentUrlDefault,
 		baseDir:    appDataDir,
 		launchFile: filepath.Join(appDataDir, "host-launch-ownership.json"),
 		envFile:    filepath.Join(appDataDir, "environment-ownership.json"),
@@ -79,7 +85,7 @@ func (s *HostOwnershipStore) EnableEnvironment(owner model.HostType, proxyPort i
 		return fmt.Errorf("invalid environment owner or proxy port")
 	}
 	prev, _ := s.readEnvUnlocked()
-	current, exists, err := readSystemEnvironmentState()
+	current, exists, err := s.ReadExternalSystemUrlChecked()
 	if err != nil {
 		return err
 	}
@@ -108,7 +114,7 @@ func (s *HostOwnershipStore) EnableEnvironment(owner model.HostType, proxyPort i
 		return err
 	}
 
-	if err := writeSystemEnvironmentUrl(endpoint); err != nil {
+	if err := s.writeEnv(endpoint); err != nil {
 		// 系统调用可能在写入后报错或超时，保留写前收据供重试恢复。
 		return fmt.Errorf("设置系统环境变量 %s 失败（已保留恢复收据）: %w", EnvironmentKey, err)
 	}
@@ -173,21 +179,34 @@ func (s *HostOwnershipStore) restoreEnvironmentUnlocked(receipt *model.Environme
 	if receipt == nil {
 		return nil
 	}
-	current, exists, err := readSystemEnvironmentState()
+	current, exists, err := s.ReadExternalSystemUrlChecked()
 	if err != nil {
 		return err
 	}
 	if exists && (current == receipt.ManagedEndpoint || (receipt.PreviousManagedEndpoint != "" && current == receipt.PreviousManagedEndpoint)) {
 		if receipt.OriginalEndpoint != nil {
-			err = writeSystemEnvironmentUrl(*receipt.OriginalEndpoint)
+			err = s.writeEnv(*receipt.OriginalEndpoint)
 		} else {
-			err = unsetSystemEnvironmentUrl()
+			err = s.unsetEnv()
 		}
 		if err != nil {
 			return fmt.Errorf("恢复 %s 失败（已保留收据）: %w", EnvironmentKey, err)
 		}
 	}
 	return removeOwnershipReceipt(s.envFile)
+}
+
+// SetEnvironment 在启动监视器前注入本实例使用的环境变量读写实现。
+func (s *HostOwnershipStore) SetEnvironment(read func() (string, bool, error), write func(string) error, unset func() error) {
+	if read != nil {
+		s.readEnv = func(context.Context) (string, bool, error) { return read() }
+	}
+	if write != nil {
+		s.writeEnv = write
+	}
+	if unset != nil {
+		s.unsetEnv = unset
+	}
 }
 
 // ReadExternalSystemUrl 读取系统全局环境变量 CLOUD_CODE_URL 当前实际值
@@ -203,7 +222,10 @@ func (s *HostOwnershipStore) ReadExternalSystemUrlChecked() (string, bool, error
 
 // ReadExternalSystemUrlCheckedContext 保留不存在、空值与错误的区别，并传递调用方的取消信号。
 func (s *HostOwnershipStore) ReadExternalSystemUrlCheckedContext(ctx context.Context) (string, bool, error) {
-	return readSystemEnvironmentStateContext(ctx)
+	if err := ctx.Err(); err != nil {
+		return "", false, err
+	}
+	return s.readEnv(ctx)
 }
 
 // --------------------------------------------------------------------------

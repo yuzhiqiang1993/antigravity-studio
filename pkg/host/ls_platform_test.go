@@ -162,8 +162,8 @@ func TestLSPlatformLinuxExecutableBoundaries(t *testing.T) {
 }
 
 func TestLSPlatformExecutableIdentityDelivery(t *testing.T) {
-	clearLanguageServerPortCache()
-	t.Cleanup(clearLanguageServerPortCache)
+	ClearLanguageServerPortCache()
+	t.Cleanup(ClearLanguageServerPortCache)
 	snapshot := ProcessSnapshot{PID: 42, CommandLine: "language_server --csrf_token=fixture", executablePath: "/opt/antigravity/resources/bin/language_server"}
 	snapshots := []ProcessSnapshot{snapshot}
 	h := NewConnectRPCHandler()
@@ -346,11 +346,10 @@ func TestLSPlatformFailedDeliveryKeepsReceipts(t *testing.T) {
 					}
 					ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
 
-					ownership.SetSystemEnvironmentHooksForTest(func() (string, bool, error) {
+					ownershipStore.SetEnvironment(func() (string, bool, error) {
 						t.Fatal("unowned environment must not be probed")
 						return "", false, os.ErrPermission
 					}, nil, nil)
-					t.Cleanup(func() { ownership.SetSystemEnvHooksForTest(nil, nil, nil) })
 					if hostType != model.HostTypeApp {
 						settings, err := hostSettingsPath(hostType)
 						if err != nil {
@@ -473,8 +472,8 @@ func TestLSPlatformBroadcastAndCacheIsolation(t *testing.T) {
 }
 
 func TestLSPlatformPortDiscoveryAndEmailCandidates(t *testing.T) {
-	clearLanguageServerPortCache()
-	t.Cleanup(clearLanguageServerPortCache)
+	ClearLanguageServerPortCache()
+	t.Cleanup(ClearLanguageServerPortCache)
 	fake := func(_ context.Context, name string, args ...string) ([]byte, error) {
 		if name != "netstat.exe" || !reflect.DeepEqual(args, []string{"-ano", "-p", "tcp"}) {
 			t.Fatalf("unexpected command %s %v", name, args)
@@ -518,14 +517,13 @@ func TestLSPlatformPortDiscoveryAndEmailCandidates(t *testing.T) {
 }
 
 func TestLSPlatformAccountFailureKeepsManagedState(t *testing.T) {
-	t.Cleanup(SetLocalGeminiAPIKeyCredentialHooksForTest(func(context.Context) (bool, error) { return true, nil }, nil))
 	home := t.TempDir()
 	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(key, home)
 	}
 	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
 
-	fakeOwnershipEnvironment(t, "", false)
+	fakeOwnershipEnvironment(t, ownershipStore, "", false)
 	if err := ownershipStore.EnableLaunchIntegration(model.HostTypeApp, 8321); err != nil {
 		t.Fatal(err)
 	}
@@ -538,6 +536,7 @@ func TestLSPlatformAccountFailureKeepsManagedState(t *testing.T) {
 	}
 	pathFixture(t, gui, []byte("fixture, never executed"), 0700)
 	manager := NewHostManager(ownershipStore)
+	manager.SetLocalGeminiCredentials(func(context.Context) (bool, error) { return true, nil }, nil)
 	manager.SetCustomPaths(map[string]string{model.HostTypeApp: gui})
 	manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) {
 		// 缺少 CSRF token 在任何端口查询或 HTTP 请求前失败，不接触真实服务。
@@ -571,8 +570,8 @@ type lsFailingReader struct{}
 func (lsFailingReader) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
 
 func TestLSPlatformEmailFailurePropagation(t *testing.T) {
-	clearLanguageServerPortCache()
-	t.Cleanup(clearLanguageServerPortCache)
+	ClearLanguageServerPortCache()
+	t.Cleanup(ClearLanguageServerPortCache)
 	for _, scenario := range []string{"transport", "status", "read", "oversize", "json", "shape", "email", "empty", "success", "fallback", "canceled"} {
 		t.Run(scenario, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())

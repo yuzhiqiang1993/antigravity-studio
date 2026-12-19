@@ -23,9 +23,10 @@ func TestQuotaRefreshCredentialFailureMarksAccount(t *testing.T) {
 	}{
 		{"unauthorized", http.StatusUnauthorized, nil, model.AccountStatusExpired},
 		{"server error", http.StatusInternalServerError, nil, model.AccountStatusActive},
-		{"revoked and unauthorized", http.StatusUnauthorized, errors.New("invalid_grant"), model.AccountStatusExpired},
+		{"misleading transport message", http.StatusUnauthorized, errors.New("upstream 401 invalid_grant"), model.AccountStatusActive},
+		{"revoked and unauthorized", http.StatusUnauthorized, model.MarkPermanentTokenRefreshError(errors.New("invalid_grant")), model.AccountStatusExpired},
 		{"timeout and unauthorized", http.StatusUnauthorized, context.DeadlineExceeded, model.AccountStatusActive},
-		{"revoked but access token works", http.StatusOK, errors.New("invalid_grant"), model.AccountStatusActive},
+		{"revoked but access token works", http.StatusOK, model.MarkPermanentTokenRefreshError(errors.New("invalid_grant")), model.AccountStatusActive},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -57,7 +58,7 @@ func TestQuotaRefreshCredentialFailureMarksAccount(t *testing.T) {
 				Tokens:  model.OAuthTokens{AccessToken: "expired-token"},
 				Status:  model.AccountStatusActive,
 			}
-			fetcher := NewFetcher(nil, nil, nil)
+			fetcher := NewFetcher(nil, nil, nil, fixtureUserAgent)
 			refreshCalls := 0
 			if tc.refreshErr != nil {
 				account.Tokens.RefreshToken = "test-refresh-token"
@@ -65,7 +66,7 @@ func TestQuotaRefreshCredentialFailureMarksAccount(t *testing.T) {
 				fetcher = NewFetcher(nil, func(context.Context, string) (string, error) {
 					refreshCalls++
 					return "", tc.refreshErr
-				}, nil)
+				}, nil, fixtureUserAgent)
 			}
 			if err := accountStore.SaveAccounts([]model.AccountInfo{account}); err != nil {
 				t.Fatal(err)
@@ -97,7 +98,7 @@ func TestQuotaRefreshCredentialFailureMarksAccount(t *testing.T) {
 				if snapshot.IsError || snapshot.FetchedAt <= 1 || recorder.count() != 1 {
 					t.Fatalf("expected fresh successful snapshot and one event, got %+v and %d", snapshot, recorder.count())
 				}
-			} else if tc.status == http.StatusUnauthorized && !errors.Is(tc.refreshErr, context.DeadlineExceeded) {
+			} else if tc.wantStatus == model.AccountStatusExpired {
 				if tc.refreshErr != nil && !errors.Is(err, tc.refreshErr) {
 					t.Fatalf("missing refresh cause %v in %v", tc.refreshErr, err)
 				}
@@ -167,8 +168,8 @@ func TestQuotaRefreshPreservesSuspendedEvidenceOn401AndSkipsTransientRefreshErro
 
 	// 1. 已封禁账号遭遇 401 + invalid_grant 时，不得用 401 文本覆盖封禁证据 LastErrorMessage。
 	revokedRefresher := NewRefresher(NewFetcher(nil, func(context.Context, string) (string, error) {
-		return "", errors.New("invalid_grant: Token has been expired or revoked")
-	}, nil), accountStore, &quotaEventRecorder{})
+		return "", model.MarkPermanentTokenRefreshError(errors.New("invalid_grant: Token has been expired or revoked"))
+	}, nil, fixtureUserAgent), accountStore, &quotaEventRecorder{})
 	if _, err := revokedRefresher.RefreshAccount(context.Background(), banned); err == nil {
 		t.Fatal("expected error for revoked token")
 	}
@@ -189,7 +190,7 @@ func TestQuotaRefreshPreservesSuspendedEvidenceOn401AndSkipsTransientRefreshErro
 	} {
 		transientRefresher := NewRefresher(NewFetcher(nil, func(context.Context, string) (string, error) {
 			return "", transientErr
-		}, nil), accountStore, &quotaEventRecorder{})
+		}, nil, fixtureUserAgent), accountStore, &quotaEventRecorder{})
 		_, refreshErr := transientRefresher.RefreshAccount(context.Background(), healthy)
 		if refreshErr == nil || IsCredentialFailure(refreshErr) {
 			t.Fatalf("expected non-credential transient error for %v, got %v", transientErr, refreshErr)

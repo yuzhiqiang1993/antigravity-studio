@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/byok"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 )
@@ -96,7 +97,7 @@ func TestProviderToolProbeRoundTrip(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			res := TestProviderTools(ctx, provider, "probe-model", server.Client())
+			res := TestProviderToolsWithStream(ctx, provider, "probe-model", toolProbeClients(t, server.Client()), false)
 			if res.Status != "success" || res.StatusCode != 200 || calls.Load() != 2 {
 				t.Fatalf("result=%+v calls=%d", res, calls.Load())
 			}
@@ -126,7 +127,7 @@ func TestProviderToolProbeReportsFailedStage(t *testing.T) {
 			defer server.Close()
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			result := TestProviderTools(ctx, model.Provider{Protocol: tc.protocol, BaseURL: server.URL}, "test-model", server.Client())
+			result := TestProviderToolsWithStream(ctx, model.Provider{Protocol: tc.protocol, BaseURL: server.URL}, "test-model", toolProbeClients(t, server.Client()), false)
 			if result.Status != "error" || result.StatusCode != tc.status || !strings.Contains(result.Error, tc.errorText) || int(calls.Load()) != tc.calls {
 				t.Fatalf("result=%+v calls=%d", result, calls.Load())
 			}
@@ -211,7 +212,7 @@ func TestProviderToolProbeDoesNotForwardResultOnRedirect(t *testing.T) {
 	defer upstream.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	res := TestProviderTools(ctx, model.Provider{BaseURL: upstream.URL, Protocol: model.ProtocolOpenAIChatCompletions}, "probe-model", upstream.Client())
+	res := TestProviderToolsWithStream(ctx, model.Provider{BaseURL: upstream.URL, Protocol: model.ProtocolOpenAIChatCompletions}, "probe-model", toolProbeClients(t, upstream.Client()), false)
 	if res.StatusCode != http.StatusTemporaryRedirect || res.Status != "error" || forwards.Load() != 0 {
 		t.Fatalf("result=%+v redirected requests=%d", res, forwards.Load())
 	}
@@ -261,7 +262,7 @@ func TestProviderToolProbeFallbackToAutoOnBadRequest(t *testing.T) {
 	}))
 	defer server.Close()
 
-	res := TestProviderTools(t.Context(), model.Provider{Protocol: model.ProtocolOpenAIChatCompletions, BaseURL: server.URL + "/v1"}, "reasoning-model", server.Client())
+	res := TestProviderToolsWithStream(t.Context(), model.Provider{Protocol: model.ProtocolOpenAIChatCompletions, BaseURL: server.URL + "/v1"}, "reasoning-model", toolProbeClients(t, server.Client()), false)
 	if res.Status != "success" || res.StatusCode != 200 || calls.Load() != 3 {
 		t.Fatalf("result=%+v calls=%d", res, calls.Load())
 	}
@@ -294,7 +295,7 @@ func TestProviderToolProbeDecompressesGzipResponse(t *testing.T) {
 	}))
 	defer server.Close()
 
-	res := TestProviderTools(t.Context(), model.Provider{Protocol: model.ProtocolOpenAIChatCompletions, BaseURL: server.URL + "/v1"}, "probe-model", server.Client())
+	res := TestProviderToolsWithStream(t.Context(), model.Provider{Protocol: model.ProtocolOpenAIChatCompletions, BaseURL: server.URL + "/v1"}, "probe-model", toolProbeClients(t, server.Client()), false)
 	if res.Status != "success" || res.StatusCode != 200 || calls.Load() != 2 {
 		t.Fatalf("result=%+v calls=%d", res, calls.Load())
 	}
@@ -308,7 +309,7 @@ func TestProviderToolProbeSanitizesUpstreamErrorSummary(t *testing.T) {
 	}))
 	defer server.Close()
 
-	res := TestProviderTools(t.Context(), model.Provider{Protocol: model.ProtocolOpenAIChatCompletions, BaseURL: server.URL + "/v1"}, "probe-model", server.Client())
+	res := TestProviderToolsWithStream(t.Context(), model.Provider{Protocol: model.ProtocolOpenAIChatCompletions, BaseURL: server.URL + "/v1"}, "probe-model", toolProbeClients(t, server.Client()), false)
 	if res.Status != "error" || res.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("result=%+v", res)
 	}
@@ -375,4 +376,12 @@ func TestToolProbeGeminiEndpoint(t *testing.T) {
 			}
 		})
 	}
+}
+
+func toolProbeClients(t *testing.T, base *http.Client) *network.Registry {
+	t.Helper()
+	clients := network.NewRegistry()
+	t.Cleanup(clients.Close)
+	clients.GlobalAPIClient().Transport = base.Transport
+	return clients
 }

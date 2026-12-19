@@ -130,7 +130,7 @@ func TestOfficialCatalogReadFailureReturnsBadGateway(t *testing.T) {
 						officialErrorReaderFunc(func([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }))
 					return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(body), Request: r}, nil
 				})}
-				probe := catalog.NewProbeWithHTTPDoer(s.httpClient)
+				probe := catalog.NewProbeWithHTTPDoer(nil, s.httpClient)
 				const cached = `{"models":{"cached":{"displayName":"cached-catalog"}}}`
 				if err := probe.SetRawCatalog(cached, nil); err != nil {
 					t.Fatal(err)

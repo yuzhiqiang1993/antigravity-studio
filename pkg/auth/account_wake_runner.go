@@ -285,7 +285,7 @@ func (r *AccountWakeRunner) WakeSingle(
 	}()
 
 	token := r.accessToken(subCtx, *targetAccount)
-	state := r.executeSingleAccountWake(subCtx, *targetAccount, token, targetMap, prompt, func(partial model.AccountWakeItemState) {
+	outcome := r.executeSingleAccountWake(subCtx, *targetAccount, token, targetMap, prompt, func(partial model.AccountWakeItemState) {
 		r.mu.Lock()
 		if r.progress.IsRunning || r.onProgress == nil || r.singleRuns[accountID] != run || subCtx.Err() != nil {
 			r.mu.Unlock()
@@ -297,8 +297,8 @@ func (r *AccountWakeRunner) WakeSingle(
 		r.emitProgress(out, seq)
 	})
 
-	r.persistWakeAccountStatuses(ownerCtx, accountID, state)
-	return &state, nil
+	r.persistWakeAccountStatuses(ownerCtx, accountID, outcome)
+	return &outcome.state, nil
 }
 
 func (r *AccountWakeRunner) run(
@@ -380,22 +380,23 @@ func (r *AccountWakeRunner) wakeOne(
 		return
 	}
 	token := r.accessToken(ctx, account)
-	state := r.executeSingleAccountWake(ctx, account, token, targets, req.Prompt, func(partial model.AccountWakeItemState) {
+	outcome := r.executeSingleAccountWake(ctx, account, token, targets, req.Prompt, func(partial model.AccountWakeItemState) {
 		r.updateState(runID, account.ID, model.AccountWakeStatusRunning, func(st *model.AccountWakeItemState) {
 			*st = partial
 			st.Status = model.AccountWakeStatusRunning
 		})
 	})
+	state := outcome.state
 	succeeded := state.Status == model.AccountWakeStatusSuccess || state.Status == model.AccountWakeStatusPartialSuccess
 	switch {
 	case succeeded:
 		breaker.RecordSuccess(routeKey)
-	case isWakeRiskFailure(state):
+	case outcome.suspended != nil || outcome.challenge:
 		breaker.RecordRisk(routeKey)
-	case isWakeRateLimitedFailure(state):
+	case state.Status == model.AccountWakeStatusFailed && outcome.projectLimited:
 		breaker.RecordRateLimit(routeKey)
 	}
-	r.applyState(ctx, runID, account.ID, state, succeeded)
+	r.applyState(ctx, runID, account.ID, outcome, succeeded)
 }
 
 func (r *AccountWakeRunner) accessToken(ctx context.Context, account model.AccountInfo) string {
@@ -443,7 +444,7 @@ func (r *AccountWakeRunner) applyState(
 	ctx context.Context,
 	runID uint64,
 	accountID string,
-	state model.AccountWakeItemState,
+	outcome wakeOutcome,
 	success bool,
 ) {
 	r.mu.Lock()
@@ -451,7 +452,7 @@ func (r *AccountWakeRunner) applyState(
 		r.mu.Unlock()
 		return
 	}
-	r.progress.States[accountID] = state
+	r.progress.States[accountID] = outcome.state
 	r.progress.FinishedCount++
 	if success {
 		r.progress.SuccessCount++
@@ -462,7 +463,7 @@ func (r *AccountWakeRunner) applyState(
 	r.mu.Unlock()
 
 	r.emitProgress(snap, seq)
-	r.persistWakeAccountStatuses(ctx, accountID, state)
+	r.persistWakeAccountStatuses(ctx, accountID, outcome)
 }
 
 func (r *AccountWakeRunner) recountLocked() {

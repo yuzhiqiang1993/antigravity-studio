@@ -22,6 +22,8 @@ import (
 )
 
 func TestGoogleServiceAccountTokenExchange(t *testing.T) {
+	clients := NewRegistry()
+	t.Cleanup(clients.Close)
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +62,7 @@ func TestGoogleServiceAccountTokenExchange(t *testing.T) {
 	provider := model.Provider{Protocol: model.ProtocolGeminiGenerateContent, APIKey: &apiKey}
 
 	for range 2 {
-		gotURL, token, err := ResolveGoogleServiceAccountAuth(context.Background(), server.Client(), provider,
+		gotURL, token, err := clients.ResolveGoogleServiceAccountAuth(context.Background(), server.Client(), provider,
 			"https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-4-carbon:generateContent")
 		if err != nil {
 			t.Fatal(err)
@@ -98,7 +100,7 @@ func TestGoogleServiceAccountTokenExchange(t *testing.T) {
 		GCPProjectID:    &project,
 		GCPLocation:     &location,
 	}
-	gotURL, token, err := ResolveGoogleServiceAccountAuth(context.Background(), server.Client(), fileProvider,
+	gotURL, token, err := clients.ResolveGoogleServiceAccountAuth(context.Background(), server.Client(), fileProvider,
 		"https://aiplatform.googleapis.com/v1/publishers/google/models/x:generateContent")
 	if err != nil || token != "ya29.test" {
 		t.Fatalf("凭据文件鉴权失败: %q %v", token, err)
@@ -109,16 +111,18 @@ func TestGoogleServiceAccountTokenExchange(t *testing.T) {
 
 	missing := filepath.Join(t.TempDir(), "missing.json")
 	fileProvider.CredentialsFile = &missing
-	if _, _, err := ResolveGoogleServiceAccountAuth(context.Background(), server.Client(), fileProvider, gotURL); err == nil {
+	if _, _, err := clients.ResolveGoogleServiceAccountAuth(context.Background(), server.Client(), fileProvider, gotURL); err == nil {
 		t.Fatal("凭据文件不存在时应返回错误，而不是回退到 API Key")
 	}
 }
 
 func TestGoogleServiceAccountPlainKeyUntouched(t *testing.T) {
+	clients := NewRegistry()
+	t.Cleanup(clients.Close)
 	apiKey := "AIza-plain"
 	provider := model.Provider{Protocol: model.ProtocolGeminiGenerateContent, APIKey: &apiKey}
 	target := "https://generativelanguage.googleapis.com/v1beta/models/x:generateContent"
-	gotURL, token, err := ResolveGoogleServiceAccountAuth(context.Background(), nil, provider, target)
+	gotURL, token, err := clients.ResolveGoogleServiceAccountAuth(context.Background(), nil, provider, target)
 	if err != nil || token != "" || gotURL != target {
 		t.Fatalf("普通 API Key 不应改写: %s %q %v", gotURL, token, err)
 	}

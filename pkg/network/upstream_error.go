@@ -156,8 +156,7 @@ func IsLikelyJSONObject(body string) bool {
 	if !strings.HasPrefix(trimmed, "{") {
 		return false
 	}
-	var obj map[string]any
-	return json.Unmarshal([]byte(trimmed), &obj) == nil && obj != nil
+	return json.Valid([]byte(trimmed))
 }
 
 // ClassifyUpstreamError 把错误归类为上游节点/目录异常类别；
@@ -173,70 +172,36 @@ func ClassifyUpstreamError(err error) (model.UpstreamHealthKind, bool) {
 		return "", false
 	}
 
-	raw := strings.TrimSpace(err.Error())
-	lower := strings.ToLower(raw)
-	if lower == "" {
-		return "", false
-	}
-	// 排除账号级鉴权/封禁/限流及客户端取消
-	for _, nonNode := range []string{
-		"http 401", "unauthorized", "invalid_grant", "invalid grant", "revoked",
-		"http 429", "too many requests", "quota_exhausted", "rate_limit",
-		"account_disabled", "account_banned", "tos_violation", "suspended",
-		"未登录", "尚未录入", "不存在", "暂无可用认证凭据", "暂无可用凭据",
-		"账号或宿主已变更", "账号已变更", "context canceled",
-	} {
-		if strings.Contains(lower, nonNode) {
-			return "", false
-		}
-	}
-
-	if IsLocationUnsupportedText(lower) {
-		return model.UpstreamHealthLocationUnsupported, true
-	}
-	for _, intercepted := range []string{
-		"非 json", "不是有效 json", "proxy authentication required", "http 407",
-		"certificate", "x509", "中间人", "代理网关拦截",
-	} {
-		if strings.Contains(lower, intercepted) {
+	var response interface{ HTTPStatus() int }
+	if errors.As(err, &response) {
+		switch response.HTTPStatus() {
+		case http.StatusProxyAuthRequired:
 			return model.UpstreamHealthProxyIntercepted, true
-		}
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return model.UpstreamHealthNetworkUnreachable, true
-	}
-	for _, netMarker := range []string{
-		"timeout", "deadline exceeded", "proxyconnect", "socks",
-		"no such host", "lookup ", "connection refused", "connection reset",
-		"broken pipe", "unexpected eof", "eof", "tls", "handshake",
-		"network is unreachable", "host is unreachable", "no route to host",
-		"未检测到可用的系统代理", "手动代理", "bad gateway", "http 502", "http 503", "http 504",
-	} {
-		if strings.Contains(lower, netMarker) {
+		case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
 			return model.UpstreamHealthNetworkUnreachable, true
 		}
+		return "", false
 	}
-	return "", false
+	switch TransportFailureOf(err) {
+	case TransportCertificate:
+		return model.UpstreamHealthProxyIntercepted, true
+	case TransportUnknown:
+		return "", false
+	default:
+		return model.UpstreamHealthNetworkUnreachable, true
+	}
 }
+
+// AccountAuthError 表示当前宿主、所选账号或其凭据不足以执行操作。
+type AccountAuthError string
+
+func (e AccountAuthError) Error() string { return string(e) }
 
 // IsAccountAuthOrPermissionError 区分凭据/账号配置问题，供拉起预检弹窗避免误导成网络问题。
 func IsAccountAuthOrPermissionError(err error) bool {
-	if err == nil {
-		return false
-	}
-	if model.IsPermanentTokenRefreshError(err) {
-		return true
-	}
-	lower := strings.ToLower(err.Error())
-	for _, marker := range []string{
-		"http 401", "unauthorized", "invalid_grant", "invalid grant", "revoked",
-		"access token", "凭据", "未登录", "尚未录入", "账号不存在", "suspended", "tos_violation",
-	} {
-		if strings.Contains(lower, marker) {
-			return true
-		}
-	}
-	return false
+	var auth AccountAuthError
+	return errors.As(err, &auth) || model.IsPermanentTokenRefreshError(err) ||
+		errors.Is(err, ErrCloudCodeInsufficientScope) || HasHTTPStatus(err, http.StatusUnauthorized)
 }
 
 // DescribeUpstreamHTTPFailure 把非 2xx 官方接口响应归类为结构化节点错误（若属于节点/地区/拦截问题）。

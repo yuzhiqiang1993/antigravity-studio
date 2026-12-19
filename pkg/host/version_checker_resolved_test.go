@@ -62,8 +62,8 @@ func TestHostVersionUpgradeInvalidatesStaleCaches(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got := readVsCodeExtensionVersion(dir); got != "1.10.0" {
-		t.Fatalf("readVsCodeExtensionVersion = %q, want 1.10.0", got)
+	if got := ReadVsCodeExtensionVersion(dir); got != "1.10.0" {
+		t.Fatalf("ReadVsCodeExtensionVersion = %q, want 1.10.0", got)
 	}
 
 	// 2. CLI 可执行文件原地升级后，文件签名变化立即失效 10 分钟缓存，无需等待过期。
@@ -167,7 +167,7 @@ func TestHostVersionCheckerTransportAndNotifyResolvedVersion(t *testing.T) {
 	}
 
 	var transportHits int
-	checker.SetHTTPTransport(hostTestTransport(func(req *http.Request) (*http.Response, error) {
+	checker.SetHTTPTransport(nil, hostTestTransport(func(req *http.Request) (*http.Response, error) {
 		transportHits++
 		if strings.Contains(req.UserAgent(), "AntigravityStudio") {
 			t.Errorf("version check leaked custom third-party UA: %q", req.UserAgent())

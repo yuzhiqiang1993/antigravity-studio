@@ -360,8 +360,6 @@ func TestStopRetryNarrowingDoesNotBlockSanitizeOrNormalFailover(t *testing.T) {
 }
 
 func TestRelayedProjectResolveFailureFailoverAndEnvelopeRejection(t *testing.T) {
-	t.Cleanup(network.ResetCloudCodeHostProfilesForTest)
-	network.ResetCloudCodeHostProfilesForTest()
 	t.Run("broken relay target loadCodeAssist fails over to healthy third account", func(t *testing.T) {
 		s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
 		accounts := s.accountStore.GetAccounts()

@@ -1,11 +1,11 @@
 package service
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
@@ -23,7 +23,7 @@ func (s *StudioService) SetOfficialCatalogAccount(accountID string) error {
 			}
 		}
 		if !found {
-			return fmt.Errorf("所选官方目录账号不存在，请重新选择")
+			return network.AccountAuthError("所选官方目录账号不存在，请重新选择")
 		}
 	}
 	err := updateConfigAndWakePoller(s, func(cfg *model.AppConfig) error {
@@ -92,7 +92,7 @@ func resolveOfficialCatalogAccountWithHosts(s *StudioService, host string, hosts
 		}
 		email = officialCatalogHostEmail(host, s.GetHostActiveEmails(), hosts)
 		if email == "" {
-			return nil, fmt.Errorf("所选宿主当前未登录账号，请登录或选择已录入账号")
+			return nil, network.AccountAuthError("所选宿主当前未登录账号，请登录或选择已录入账号")
 		}
 	}
 	if s.accountStore != nil {
@@ -104,9 +104,9 @@ func resolveOfficialCatalogAccountWithHosts(s *StudioService, host string, hosts
 		}
 	}
 	if id != "" {
-		return nil, fmt.Errorf("所选官方目录账号不存在，请重新选择")
+		return nil, network.AccountAuthError("所选官方目录账号不存在，请重新选择")
 	}
-	return nil, fmt.Errorf("所选宿主当前登录账号尚未录入，请先添加账号")
+	return nil, network.AccountAuthError("所选宿主当前登录账号尚未录入，请先添加账号")
 }
 
 // officialCatalogSource 在 probe 锁内用于原子校验，只读取内存状态，不能探测宿主或执行 I/O。

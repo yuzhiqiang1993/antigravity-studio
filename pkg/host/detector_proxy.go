@@ -370,15 +370,7 @@ func checkProxyInSettings(file string, port int) bool {
 	return ok && port > 0 && port <= 65535 && endpoint == fmt.Sprintf("http://127.0.0.1:%d", port)
 }
 
-var antigravityAdminSettingsPathForTest string
-
 func antigravityAdminSettingsPath() string {
-	if antigravityAdminSettingsPathForTest != "" {
-		return antigravityAdminSettingsPathForTest
-	}
-	if !currentRuntimePolicy().enableSystemAdminProbe {
-		return ""
-	}
 	switch runtime.GOOS {
 	case "darwin":
 		return "/Library/Application Support/Antigravity/admin_settings.json"
@@ -398,8 +390,8 @@ func antigravityAdminSettingsPath() string {
 //  1. 系统管理策略 admin_settings.json (gateway.url)
 //  2. 环境变量 AGY_LLM_GATEWAY_URL
 //  3. 用户级 ~/.antigravity/settings.json (gateway.enabled == true && gateway.url != "")
-func detectExternalEnterpriseGateway(hostType model.HostType, targetEndpoint string) string {
-	if adminPath := antigravityAdminSettingsPath(); adminPath != "" {
+func detectExternalEnterpriseGateway(hostType model.HostType, targetEndpoint, adminPath string) string {
+	if adminPath != "" {
 		if url := readAntigravityGatewayURL(adminPath, false); url != "" && url != targetEndpoint {
 			return url
 		}

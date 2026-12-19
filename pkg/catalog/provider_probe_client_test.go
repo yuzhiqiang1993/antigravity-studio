@@ -18,17 +18,20 @@ func (f probeTransport) RoundTrip(r *http.Request) (*http.Response, error) { ret
 
 func TestProviderProbeClientsGuardEachHop(t *testing.T) {
 	p := model.Provider{BaseURL: "https://provider.invalid/v1", Headers: map[string]string{"X-Tenant": "fixture"}}
-	for name, probe := range map[string]func(*http.Client) string{
-		"catalog": func(client *http.Client) string {
-			return catalog.FetchProviderModelsWithClient(context.Background(), p, client).ErrorMessage
+	for name, probe := range map[string]func(*network.Registry) string{
+		"catalog": func(client *network.Registry) string {
+			return catalog.FetchProviderModels(context.Background(), p, client).ErrorMessage
 		},
-		"inline": func(client *http.Client) string {
-			return network.TestProviderModelWithClient(context.Background(), p, "fixture", client).Error
+		"inline": func(client *network.Registry) string {
+			return client.TestProviderModel(context.Background(), p, "fixture", network.ProviderModelProbeOptions{}).Error
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			calls := 0
-			base := &http.Client{Transport: probeTransport(func(r *http.Request) (*http.Response, error) {
+			clients := network.NewRegistry()
+			t.Cleanup(clients.Close)
+			base := clients.GlobalAPIClient()
+			base.Transport = probeTransport(func(r *http.Request) (*http.Response, error) {
 				calls++
 				if r.URL.Host != "provider.invalid" || calls > 2 || r.Header.Get("X-Tenant") != "fixture" {
 					return nil, errors.New("unexpected probe dispatch")
@@ -38,8 +41,8 @@ func TestProviderProbeClientsGuardEachHop(t *testing.T) {
 					next = "https://other.invalid/final"
 				}
 				return &http.Response{StatusCode: http.StatusTemporaryRedirect, Header: http.Header{"Location": {next}}, Body: http.NoBody}, nil
-			})}
-			if message := probe(base); calls != 2 || !strings.Contains(message, "跨源重定向") || base.CheckRedirect != nil {
+			})
+			if message := probe(clients); calls != 2 || !strings.Contains(message, "跨源重定向") || base.CheckRedirect != nil {
 				t.Fatalf("calls=%d, error=%q", calls, message)
 			}
 		})

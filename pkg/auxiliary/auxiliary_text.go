@@ -52,6 +52,7 @@ type AuxiliaryTextAttempt struct {
 
 // AuxiliaryExecution 是提示词优化、会话标题和底层辅助文本共用的账号与上游通道。
 type AuxiliaryExecution struct {
+	Projects           *network.CloudCodeProjects            `json:"-"`
 	Account            *model.AccountInfo                    `json:"-"`
 	Accounts           []model.AccountInfo                   `json:"-"`
 	PreselectedAccount bool                                  `json:"-"`
@@ -230,7 +231,7 @@ func executeOfficialAuxiliaryText[T any](
 		}
 		acc := &accounts[i]
 		accClient := resolveAccountAuxiliaryClient(req, fallbackClient, acc, timeout)
-		projectID, projErr := resolveOptimizeProjectID(ctx, acc, baseURL, accClient, req.WriteProjectID)
+		projectID, projErr := resolveOptimizeProjectID(ctx, req.Projects, acc, baseURL, accClient, req.UserAgentProvider, req.WriteProjectID)
 		if projErr != nil {
 			lastErr = projErr
 			break
@@ -418,11 +419,7 @@ func postCloudCodeJSONAttemptWithAction(
 ) ([]byte, error) {
 	ua := strings.TrimSpace(userAgent)
 	if ua == "" {
-		var uaErr error
-		ua, uaErr = network.ResolveCloudCodeUserAgentStrict()
-		if uaErr != nil {
-			return nil, uaErr
-		}
+		return nil, network.ErrCloudCodeUserAgentUnavailable
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
 	if err != nil {

@@ -29,9 +29,10 @@ import (
 // StudioService 面向前端暴露的统一应用服务（MyGo 自动生成前端 TypeScript 绑定）。
 // 仅保留门面级别的依赖句柄与子协调器组合，内部状态锁与生命周期全部下沉至各领域子协调器。
 type StudioService struct {
-	mu          sync.RWMutex // 仅保护桌面主窗口与宿主桥接句柄。
-	mainWindow  *mygo.Window
-	desktopHost DesktopHostBridge
+	automaticTasks bool
+	mu             sync.RWMutex // 仅保护桌面主窗口与宿主桥接句柄。
+	mainWindow     *mygo.Window
+	desktopHost    DesktopHostBridge
 
 	// 外部注入的核心存储与基础组件（装配后只读）。
 	identities               *store.OfficialIdentityRegistry
@@ -85,6 +86,7 @@ type StudioService struct {
 
 // StudioServiceDependencies 注入需与应用其他组件共享的进程级依赖。
 type StudioServiceDependencies struct {
+	AutomaticTasks           bool
 	Identities               *store.OfficialIdentityRegistry
 	SystemCredentialStore    account.SystemCredentialStore
 	ClientRegistry           *network.Registry
@@ -150,6 +152,9 @@ func initStudioHostAndUsage(
 		clientRegistry.SetGatewayPortProvider(proxyServer.GetActualPort)
 	}
 	hostManager := newStudioHostManager(eventBus, clientRegistry, deps.OwnershipStore)
+	if deps.AutomaticTasks {
+		hostManager.EnableSystemProbes()
+	}
 
 	pricingCatalog := deps.PricingCatalog
 	if pricingCatalog == nil && proxyServer != nil {
@@ -248,6 +253,7 @@ func NewStudioServiceWithDependencies(
 
 	// 先实例化门面对象，再完成跨组件回调连线，避免 var svc + atomic.Pointer 循环回指。
 	svc := &StudioService{
+		automaticTasks:           deps.AutomaticTasks,
 		identities:               deps.Identities,
 		systemCredentials:        account.NewSystemCredentials(deps.SystemCredentialStore),
 		configStore:              configStore,
@@ -318,7 +324,7 @@ func newStudioHostManager(eventBus *EventBus, clientRegistry *network.Registry, 
 			Name:     hostKey,
 		})
 	})
-	hostManager.GetVersionChecker().SetHTTPTransport(clientRegistry.GlobalTransport())
+	hostManager.GetVersionChecker().SetHTTPTransport(clientRegistry.Hosts(), clientRegistry.GlobalTransport())
 	return hostManager
 }
 
@@ -354,6 +360,6 @@ func (s *StudioService) hudDeps() *hud.Deps {
 		OpContext:           s.operationContext,
 		GoTracked:           s.lifecycle.goTracked,
 		TriggerQuotaRefresh: func(id string, since time.Time) { refreshAccountQuotaAsync(s, id, since) },
-		SkipAutoBackground:  shouldSkipAutoBackgroundTasks,
+		SkipAutoBackground:  func() bool { return !s.automaticTasks },
 	}
 }

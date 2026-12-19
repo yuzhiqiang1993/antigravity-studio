@@ -14,13 +14,9 @@ import (
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
 func TestAccountProxyUsesTargetAccountTokenAndIsolatesHealth(t *testing.T) {
-	t.Cleanup(network.ResetCloudCodeHostProfilesForTest)
-	network.SetCloudCodeHostVersion("2.34.0")
-
 	var upstreamHits atomic.Int32
 	var mu sync.Mutex
 	var authHeaders []string
@@ -64,6 +60,7 @@ func TestAccountProxyUsesTargetAccountTokenAndIsolatesHealth(t *testing.T) {
 	defer proxySrv.Close()
 
 	svc, _ := newUpstreamHealthTestService(t, upstream.URL)
+	svc.clientRegistry.Hosts().AdvanceCloudCodeHostBuild("2.34.0", "")
 	targetAcc := model.AccountInfo{
 		ID:       "acc-target-b",
 		IsActive: false,

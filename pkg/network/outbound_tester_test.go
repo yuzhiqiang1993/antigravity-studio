@@ -16,9 +16,9 @@ import (
 )
 
 // TestOutboundProxy 必须按真实 Cloud Code 会话的语义判定，而不是"能握手就算通"。
+func fixtureUserAgent() string { return CloudCodeUserAgent("2.34.0", "hub") }
+
 func TestOutboundProxyValidatesRealSession(t *testing.T) {
-	t.Cleanup(ResetCloudCodeHostProfilesForTest)
-	SetCloudCodeHostVersion("2.34.0")
 	tests := []struct {
 		name        string
 		status      int
@@ -84,7 +84,7 @@ func TestOutboundProxyValidatesRealSession(t *testing.T) {
 
 			res := TestOutboundProxy(context.Background(),
 				model.OutboundProxyConfig{Mode: model.OutboundProxyModeDirect},
-				OutboundProbe{BaseURL: server.URL, AccessToken: test.token}, 0)
+				OutboundProbe{UserAgent: fixtureUserAgent(), BaseURL: server.URL, AccessToken: test.token}, 0)
 
 			if method != http.MethodPost || path != outboundProbePath {
 				t.Fatalf("probe = %s %s, want POST %s", method, path, outboundProbePath)
@@ -117,8 +117,6 @@ func TestOutboundProxyValidatesRealSession(t *testing.T) {
 
 // 代理不可用时要如实报失败，并把"直连可连通"作为诊断信息，而不是判定测试通过。
 func TestOutboundProxyDiagnosesDeadProxy(t *testing.T) {
-	t.Cleanup(ResetCloudCodeHostProfilesForTest)
-	SetCloudCodeHostVersion("2.34.0")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"currentTier":{"id":"standard"}}`))
 	}))
@@ -131,7 +129,7 @@ func TestOutboundProxyDiagnosesDeadProxy(t *testing.T) {
 		Host:             "127.0.0.1",
 		Port:             port,
 		FallbackToDirect: true,
-	}, OutboundProbe{BaseURL: server.URL, AccessToken: "token-1"}, 0)
+	}, OutboundProbe{UserAgent: fixtureUserAgent(), BaseURL: server.URL, AccessToken: "token-1"}, 0)
 
 	if res.Success {
 		t.Fatal("dead proxy must not be reported as success")
@@ -152,8 +150,6 @@ func TestOutboundProxyDiagnosesDeadProxy(t *testing.T) {
 
 // 关闭直连回退时，探测不得为诊断而直连，避免账号凭据绕过用户明确配置的代理。
 func TestOutboundProxyNeverProbesDirectWhenStrict(t *testing.T) {
-	t.Cleanup(ResetCloudCodeHostProfilesForTest)
-	SetCloudCodeHostVersion("2.34.0")
 	var hits int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits++
@@ -167,7 +163,7 @@ func TestOutboundProxyNeverProbesDirectWhenStrict(t *testing.T) {
 		Host:             "127.0.0.1",
 		Port:             closedPort(t),
 		FallbackToDirect: false,
-	}, OutboundProbe{BaseURL: server.URL, AccessToken: "token-1"}, 0)
+	}, OutboundProbe{UserAgent: fixtureUserAgent(), BaseURL: server.URL, AccessToken: "token-1"}, 0)
 
 	if res.Success || res.FellBackToDirect {
 		t.Fatalf("strict proxy failure should not fall back: %+v", res)
@@ -179,8 +175,6 @@ func TestOutboundProxyNeverProbesDirectWhenStrict(t *testing.T) {
 
 // 无可用代理且关闭直连回退时，必须在发起任何请求前给出明确原因。
 func TestOutboundProxyBlocksStrictWithoutRoute(t *testing.T) {
-	t.Cleanup(ResetCloudCodeHostProfilesForTest)
-	SetCloudCodeHostVersion("2.34.0")
 	tests := []struct {
 		name string
 		cfg  model.OutboundProxyConfig
@@ -225,8 +219,8 @@ func closedPort(t *testing.T) int {
 }
 
 func TestOfficialModelProbesTargetModel(t *testing.T) {
-	t.Cleanup(ResetCloudCodeHostProfilesForTest)
-	SetCloudCodeHostVersion("2.34.0")
+	clients := NewRegistry()
+	t.Cleanup(clients.Close)
 	var seenModel string
 	var seenBody map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -276,7 +270,7 @@ func TestOfficialModelProbesTargetModel(t *testing.T) {
 		Tokens: model.OAuthTokens{AccessToken: "valid-token"},
 	}
 
-	okRes := TestOfficialModelWithProjectWriter(context.Background(), acc, "models/gemini-3.8-flash-high", srv.Client(), nil)
+	okRes := clients.TestOfficialModelWithProjectWriter(context.Background(), acc, "models/gemini-3.8-flash-high", srv.Client(), nil, fixtureUserAgent)
 	if okRes.Status != "success" || seenModel != "gemini-3.8-flash-high" || !strings.Contains(okRes.Message, "gemini-3.8-flash-high") {
 		t.Fatalf("expected model probe success, got seen=%q res=%+v", seenModel, okRes)
 	}
@@ -284,21 +278,18 @@ func TestOfficialModelProbesTargetModel(t *testing.T) {
 		t.Fatalf("expected official sessionId in envelope, got %+v", seenBody)
 	}
 
-	if res := TestOfficialModelWithProjectWriter(context.Background(), acc, "incomplete", srv.Client(), nil); res.Status != "error" || res.StatusCode != http.StatusOK {
+	if res := clients.TestOfficialModelWithProjectWriter(context.Background(), acc, "incomplete", srv.Client(), nil, fixtureUserAgent); res.Status != "error" || res.StatusCode != http.StatusOK {
 		t.Fatalf("empty generation must not report model success: %+v", res)
 	}
 
-	denyRes := TestOfficialModelWithProjectWriter(context.Background(), acc, "claude-opus-5-5", srv.Client(), nil)
+	denyRes := clients.TestOfficialModelWithProjectWriter(context.Background(), acc, "claude-opus-5-5", srv.Client(), nil, fixtureUserAgent)
 	if denyRes.Status != "error" || denyRes.StatusCode != http.StatusForbidden || !strings.Contains(denyRes.Error, "claude-opus-5-5") {
 		t.Fatalf("expected 403 model probe failure, got %+v", denyRes)
 	}
 }
 
 func TestResolveCloudCodeProjectIDOnboardsRealOrRejectsMissing(t *testing.T) {
-	t.Cleanup(ResetCloudCodeHostProfilesForTest)
-	t.Cleanup(ResetOnboardPacingForTest(nil, nil))
-	ResetCloudCodeHostProfilesForTest()
-	SetCloudCodeHostVersion("2.34.0")
+	projects := newCloudCodeProjects()
 
 	var onboardCalls atomic.Int32
 	var seenOnboardBody map[string]any
@@ -333,22 +324,22 @@ func TestResolveCloudCodeProjectIDOnboardsRealOrRejectsMissing(t *testing.T) {
 	defer srv.Close()
 
 	// 非 JSON 响应报错阻断
-	if proj, err := ResolveCloudCodeProjectID(context.Background(), srv.Client(), srv.URL, model.AccountInfo{ID: "acc-html"}, "html-portal", nil, nil); !errors.Is(err, ErrInvalidCloudCodeProjectResponse) || proj != "" {
+	if proj, err := projects.ResolveCloudCodeProjectID(context.Background(), srv.Client(), srv.URL, model.AccountInfo{ID: "acc-html"}, "html-portal", fixtureUserAgent, nil); !errors.Is(err, ErrInvalidCloudCodeProjectResponse) || proj != "" {
 		t.Fatalf("non-JSON response = (%q, %v), want ErrInvalidCloudCodeProjectResponse", proj, err)
 	}
 
 	// 缺失项目且无 allowedTiers 直接报错，绝不编造假项目 ID
-	if proj, err := ResolveCloudCodeProjectID(context.Background(), srv.Client(), srv.URL, model.AccountInfo{ID: "acc-missing"}, "missing-project", nil, nil); !errors.Is(err, ErrMissingCloudCodeProjectID) || proj != "" {
+	if proj, err := projects.ResolveCloudCodeProjectID(context.Background(), srv.Client(), srv.URL, model.AccountInfo{ID: "acc-missing"}, "missing-project", fixtureUserAgent, nil); !errors.Is(err, ErrMissingCloudCodeProjectID) || proj != "" {
 		t.Fatalf("missing project = (%q, %v), want ErrMissingCloudCodeProjectID", proj, err)
 	}
 
 	// 受限账号（ineligibleTiers 且无激活层级）直接中止，不调用 onboardUser
-	if proj, err := ResolveCloudCodeProjectID(context.Background(), srv.Client(), srv.URL, model.AccountInfo{ID: "acc-ineligible"}, "ineligible-account", nil, nil); !errors.Is(err, ErrMissingCloudCodeProjectID) || proj != "" {
+	if proj, err := projects.ResolveCloudCodeProjectID(context.Background(), srv.Client(), srv.URL, model.AccountInfo{ID: "acc-ineligible"}, "ineligible-account", fixtureUserAgent, nil); !errors.Is(err, ErrMissingCloudCodeProjectID) || proj != "" {
 		t.Fatalf("ineligible account = (%q, %v), want ErrMissingCloudCodeProjectID", proj, err)
 	}
 
 	// 要求绑定自有 GCP 项目的企业/组织层级不调用 onboardUser，明确报错
-	if proj, err := ResolveCloudCodeProjectID(context.Background(), srv.Client(), srv.URL, model.AccountInfo{ID: "acc-ent"}, "enterprise-user-defined", nil, nil); !errors.Is(err, ErrUserDefinedProjectRequired) || !errors.Is(err, ErrMissingCloudCodeProjectID) || proj != "" {
+	if proj, err := projects.ResolveCloudCodeProjectID(context.Background(), srv.Client(), srv.URL, model.AccountInfo{ID: "acc-ent"}, "enterprise-user-defined", fixtureUserAgent, nil); !errors.Is(err, ErrUserDefinedProjectRequired) || !errors.Is(err, ErrMissingCloudCodeProjectID) || proj != "" {
 		t.Fatalf("enterprise account = (%q, %v), want ErrUserDefinedProjectRequired", proj, err)
 	}
 	if onboardCalls.Load() != 0 {
@@ -357,7 +348,7 @@ func TestResolveCloudCodeProjectIDOnboardsRealOrRejectsMissing(t *testing.T) {
 
 	// 未初始化消费级新号自动走 onboardUser LRO 拿到服务端分配的真实项目并持久化
 	var onboardSaved string
-	proj, err := ResolveCloudCodeProjectID(context.Background(), srv.Client(), srv.URL, model.AccountInfo{ID: "acc-new"}, "new-consumer", nil, func(_ model.AccountInfo, p string) error {
+	proj, err := projects.ResolveCloudCodeProjectID(context.Background(), srv.Client(), srv.URL, model.AccountInfo{ID: "acc-new"}, "new-consumer", fixtureUserAgent, func(_ model.AccountInfo, p string) error {
 		onboardSaved = p
 		return nil
 	})
@@ -373,7 +364,7 @@ func TestResolveCloudCodeProjectIDOnboardsRealOrRejectsMissing(t *testing.T) {
 
 	// 已有真实项目的账号直接返回，不再调用 onboardUser
 	var resolved string
-	proj, err = ResolveCloudCodeProjectID(context.Background(), srv.Client(), srv.URL, model.AccountInfo{ID: "acc-real"}, "real-token", nil, func(_ model.AccountInfo, p string) error {
+	proj, err = projects.ResolveCloudCodeProjectID(context.Background(), srv.Client(), srv.URL, model.AccountInfo{ID: "acc-real"}, "real-token", fixtureUserAgent, func(_ model.AccountInfo, p string) error {
 		resolved = p
 		return nil
 	})
