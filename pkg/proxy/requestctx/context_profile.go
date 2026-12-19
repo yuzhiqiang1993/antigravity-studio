@@ -18,16 +18,18 @@ type BYOKRouteRef struct {
 
 // ResolveModelContextLimit 按动态优先级从真实数据源解析模型上下文工作上限（方案 A 主口径）。
 func ResolveModelContextLimit(
+	identities *store.OfficialIdentityRegistry,
 	modelCandidates []string,
 	cfg *model.AppConfig,
 	probe *catalog.Probe,
 	byokRoutes ...BYOKRouteRef,
 ) int64 {
-	return ResolveModelContextProfile(modelCandidates, cfg, probe, byokRoutes...).WorkingLimit
+	return ResolveModelContextProfile(identities, modelCandidates, cfg, probe, byokRoutes...).WorkingLimit
 }
 
 // ResolveModelContextProfile 按动态优先级解析方案 A 完整上下文画像。
 func ResolveModelContextProfile(
+	identities *store.OfficialIdentityRegistry,
 	modelCandidates []string,
 	cfg *model.AppConfig,
 	probe *catalog.Probe,
@@ -37,11 +39,12 @@ func ResolveModelContextProfile(
 	if probe != nil {
 		visibleModels, identityModels = probe.ModelsAndIdentityModels()
 	}
-	return ResolveModelContextProfileWithCatalogModels(modelCandidates, cfg, visibleModels, identityModels, byokRoutes...)
+	return ResolveModelContextProfileWithCatalogModels(identities, modelCandidates, cfg, visibleModels, identityModels, byokRoutes...)
 }
 
 // ResolveModelContextProfileWithCatalogModels 使用预提取的目录模型切片解析上下文画像，避免批量查询时重复加锁与克隆。
 func ResolveModelContextProfileWithCatalogModels(
+	identities *store.OfficialIdentityRegistry,
 	modelCandidates []string,
 	cfg *model.AppConfig,
 	visibleModels []model.OfficialCatalogModel,
@@ -80,7 +83,7 @@ func ResolveModelContextProfileWithCatalogModels(
 	if matchedBYOK {
 		return ModelContextProfile{}
 	}
-	return resolveOfficialCandidateProfile(cfg, visibleModels, identityModels, validCandidates, fallbackOfficialBinding)
+	return resolveOfficialCandidateProfile(identities, cfg, visibleModels, identityModels, validCandidates, fallbackOfficialBinding)
 }
 
 func resolveConfiguredBYOKProfile(
@@ -358,11 +361,6 @@ func tokenLimitsOutputWindow(limits model.ModelTokenLimits) *int64 {
 	return nil
 }
 
-// ResolveModelContextWindow 保持向后兼容签名，内部无数据源时返回 0（未知）。
-func ResolveModelContextWindow(modelID string) int64 {
-	return ResolveModelContextLimit([]string{modelID}, nil, nil)
-}
-
 // 同一候选会与目录中多个身份字段比较，只计算一次完整 ID 和去掉上下文窗口标记的 ID。
 func contextCandidateMatcher(candidate string) func(...string) bool {
 	normalized := model.NormalizeModelID(candidate)
@@ -387,7 +385,7 @@ func contextCandidateMatcher(candidate string) func(...string) bool {
 	}
 }
 
-func resolveOfficialCandidateProfile(cfg *model.AppConfig, visibleModels, identityModels []model.OfficialCatalogModel, validCandidates []string, fallbackOfficialBinding *model.ProviderModelBinding) ModelContextProfile {
+func resolveOfficialCandidateProfile(identities *store.OfficialIdentityRegistry, cfg *model.AppConfig, visibleModels, identityModels []model.OfficialCatalogModel, validCandidates []string, fallbackOfficialBinding *model.ProviderModelBinding) ModelContextProfile {
 	for _, models := range [][]model.OfficialCatalogModel{visibleModels, identityModels} {
 		if len(models) == 0 {
 			continue
@@ -410,13 +408,10 @@ func resolveOfficialCandidateProfile(cfg *model.AppConfig, visibleModels, identi
 		}
 	}
 
-	if reg := store.DefaultOfficialIdentityRegistry(); reg != nil {
-		for _, c := range validCandidates {
-			if physical := reg.ResolveModelContextWindow(c); physical > 0 {
-				return resolveOfficialProfile(cfg, physical, nil, nil, validCandidates)
-			}
+	for _, c := range validCandidates {
+		if physical := identities.ResolveModelContextWindow(c); physical > 0 {
+			return resolveOfficialProfile(cfg, physical, nil, nil, validCandidates)
 		}
 	}
-
 	return ModelContextProfile{}
 }

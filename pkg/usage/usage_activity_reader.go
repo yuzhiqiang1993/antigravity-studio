@@ -35,7 +35,7 @@ func (r *UsageRepository) loadActivityEntries(start, end int64, host []ParsedEnt
 		if err != nil {
 			return nil, fmt.Errorf("read usage logs: %w", err)
 		}
-		return readUsageActivityRows(rows, related)
+		return r.readUsageActivityRows(rows, related)
 	}
 	entries, err := read("timestamp >= ? AND timestamp <= ?", nil, start, end)
 	if err != nil {
@@ -89,7 +89,7 @@ func (r *UsageRepository) loadActivityEntries(start, end int64, host []ParsedEnt
 
 // Counts from legacy logs remain visible, but without the semantics marker they
 // cannot assert completeness. Missing dimensions are not inferred from price.
-func readUsageActivityRows(rows *sql.Rows, related map[usageRespKey]bool) ([]ParsedEntry, error) {
+func (r *UsageRepository) readUsageActivityRows(rows *sql.Rows, related map[usageRespKey]bool) ([]ParsedEntry, error) {
 	defer rows.Close()
 	var entries []ParsedEntry
 	identityCache := make(map[string]model.ActivityModelIdentity)
@@ -140,18 +140,19 @@ func readUsageActivityRows(rows *sql.Rows, related map[usageRespKey]bool) ([]Par
 		}
 		entry.RawDisplayName = store.FirstUsageString(identity.DisplayName)
 		actual := store.FirstUsageString(identity.ResponseModelID, identity.ProviderModelID, identity.RuntimeModelID, identity.CatalogModelID, &entry.RawModelID)
-		entry.ModelID, entry.DisplayName = store.ResolveModelIdentity(actual, entry.RawDisplayName)
-		if canonical := store.FirstUsageString(identity.CanonicalModelID); canonical != "" {
-			entry.ModelID, entry.DisplayName = store.ResolveModelIdentity(canonical, "")
+		canonical := store.FirstUsageString(identity.CanonicalModelID)
+		info := r.identities.ResolveModelIdentity(store.FirstUsageString(&canonical, &actual))
+		entry.ModelID, entry.DisplayName = info.CanonicalID, info.DisplayName
+		if canonical != "" {
 			// A response contradicting a known snapshot must not silently change billing identity.
 			if response := store.FirstUsageString(identity.ResponseModelID); response != "" {
-				resolved, _ := store.ResolveModelIdentity(response, "")
-				if !store.IsTruncatedResponseModelID(resolved) && store.IsKnownOfficialModelIdentity(resolved) && resolved != entry.ModelID {
+				resolved := r.identities.ResolveModelIdentity(response)
+				if !store.IsTruncatedResponseModelID(resolved.CanonicalID) && resolved.IsOfficial && resolved.CanonicalID != entry.ModelID {
 					entry.IdentityUncertain = true
 				}
 			}
 		}
-		entry.IdentityUncertain = entry.IdentityUncertain || store.UsageIdentityUncertain(entry.ModelID)
+		entry.IdentityUncertain = entry.IdentityUncertain || info.Uncertain
 		// pricing_key records the historical lookup result, not an authoritative
 		// model identity. Resolve today's aliases from the executed identity instead.
 		provider := store.FirstUsageString(identity.ProviderConfigID)
@@ -160,7 +161,7 @@ func readUsageActivityRows(rows *sql.Rows, related map[usageRespKey]bool) ([]Par
 		if !official && provider != "" {
 			// A BYOK binding does not acquire another provider's price just because its model name matches.
 			entry.ServiceTierSuffix = identity.BYOKPriceSuffix()
-			entry.PricingKeys = store.UsagePriceKeys(entry.RawModelID, false, &identity)
+			entry.PricingKeys = r.identities.UsagePriceKeys(entry.RawModelID, false, &identity)
 			if providerModel != "" {
 				entry.PricingTargetKey = provider + "/" + providerModel + entry.ServiceTierSuffix
 			}
@@ -170,7 +171,7 @@ func readUsageActivityRows(rows *sql.Rows, related map[usageRespKey]bool) ([]Par
 		} else {
 			entry.PricingTargetKey = entry.ModelID
 			entry.PricingKeys = append(entry.PricingKeys, actual, entry.RawModelID)
-			entry.PricingKeys = append(entry.PricingKeys, store.OfficialUsagePriceKeysReadOnly(entry.ModelID)...)
+			entry.PricingKeys = append(entry.PricingKeys, r.identities.ResolveModelIdentity(entry.ModelID).OfficialKeys...)
 		}
 		normalizeUsageCounts(&entry)
 		applyActivityCacheCoverage(&entry, identity, input, cacheRead, cacheWrite)

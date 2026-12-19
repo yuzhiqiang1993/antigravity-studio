@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 // TransientRateLimitWait 计算池中具备合格配额、仅因瞬时 429 冷却或断路器退避而暂不可用的候选账号最短解冻时长。
@@ -37,7 +38,7 @@ func (p *AccountPool) TransientRateLimitWait(dCtx model.AccountDecisionContext) 
 	p.cooldownTracker.CleanRecovered(quotas, minPercent)
 
 	strategy := effectivePoolStrategy(relayCfg, p.GetStrategy())
-	opts := recoveryAdmissionOptions(dCtx, routingID, quotas, relayCfg, strategy)
+	opts := recoveryAdmissionOptions(p.identities, dCtx, routingID, quotas, relayCfg, strategy)
 
 	var minWait time.Duration
 	for _, acc := range allAccounts {
@@ -51,12 +52,14 @@ func (p *AccountPool) TransientRateLimitWait(dCtx model.AccountDecisionContext) 
 
 // 短暂等待与软熔断共用准入范围。两者分别判断冷却和探针状态，因此跳过常规第三阶段。
 func recoveryAdmissionOptions(
+	identities *store.OfficialIdentityRegistry,
 	dCtx model.AccountDecisionContext, routingID string, quotas map[string]model.AccountQuotaSnapshot,
 	cfg model.AccountPoolRelayConfig, strategy model.AccountSelectionStrategy,
 ) AdmissionOptions {
 	excludeActiveHosts := strategy != model.StrategyResetFirst
 	return AdmissionOptions{
-		ModelID: dCtx.ModelID, RoutingModelID: routingID, QuotaFamily: ResolveQuotaFamily(routingID),
+		Identities: identities,
+		ModelID:    dCtx.ModelID, RoutingModelID: routingID, QuotaFamily: ResolveQuotaFamily(routingID),
 		HostAccountID: dCtx.HostAccountID, ActiveHostMap: buildActiveHostAccountMap(dCtx.ActiveHostIDs, excludeActiveHosts),
 		ExcludedMap: buildExcludedAccountMap(cfg.ExcludedAccountIDs), PoolQuotas: quotas,
 		MinPercent:         model.EffectiveCandidateMinPercent(cfg.CandidateMinPercent),
@@ -75,13 +78,13 @@ func (p *AccountPool) accountTransientRateLimitWait(acc model.AccountInfo, opts 
 		return 0
 	}
 	snap, modelID, quotas := res.Snapshot, opts.ModelID, opts.PoolQuotas
-	accRoutingID, ok := accountRoutingModelID(snap, modelID, quotas)
+	accRoutingID, ok := accountRoutingModelID(p.identities, snap, modelID, quotas)
 	if !ok {
 		return 0
 	}
 	// 排除带配额耗尽锁或 403 模型长冷却的账号
 	if p.cooldownTracker != nil {
-		if p.cooldownTracker.IsCoolingDown(acc.ID, "quota/"+ResolveQuotaScope(snap, modelID, quotas)) ||
+		if p.cooldownTracker.IsCoolingDown(acc.ID, "quota/"+ResolveQuotaScope(p.identities, snap, modelID, quotas)) ||
 			!passModelCooldown(acc.ID, snap, modelID, p.cooldownTracker, accRoutingID) {
 			return 0
 		}
@@ -107,7 +110,7 @@ func (p *AccountPool) accountTransientRateLimitWait(acc model.AccountInfo, opts 
 }
 
 func (p *AccountPool) passCooldownWithoutBreaker(accID string, snap *model.AccountQuotaSnapshot, modelID string, quotas map[string]model.AccountQuotaSnapshot) (string, bool) {
-	accRoutingID, ok := accountRoutingModelID(snap, modelID, quotas)
+	accRoutingID, ok := accountRoutingModelID(p.identities, snap, modelID, quotas)
 	if !ok {
 		return "", false
 	}
@@ -116,7 +119,7 @@ func (p *AccountPool) passCooldownWithoutBreaker(accID string, snap *model.Accou
 		return group, true
 	}
 	if p.cooldownTracker.IsCoolingDown(accID, group) ||
-		p.cooldownTracker.IsCoolingDown(accID, "quota/"+ResolveQuotaScope(snap, modelID, quotas)) ||
+		p.cooldownTracker.IsCoolingDown(accID, "quota/"+ResolveQuotaScope(p.identities, snap, modelID, quotas)) ||
 		!passModelCooldown(accID, snap, modelID, p.cooldownTracker, accRoutingID) {
 		return "", false
 	}
@@ -161,7 +164,7 @@ func (p *AccountPool) selectSingleSoftBypassAccount(
 	dCtx model.AccountDecisionContext, strategy model.AccountSelectionStrategy, host *model.AccountInfo,
 ) *model.AccountSelectionDecision {
 	snap := snapshotForAccount(quotas, acc.ID)
-	if !passModelSupport(snap, dCtx.ModelID, quotas) {
+	if !passModelSupport(p.identities, snap, dCtx.ModelID, quotas) {
 		return nil
 	}
 	group, ok := p.passCooldownWithoutBreaker(acc.ID, snap, dCtx.ModelID, quotas)
@@ -193,7 +196,7 @@ func (p *AccountPool) selectMultiSoftBypassAccount(
 	if !valid {
 		return nil
 	}
-	opts := recoveryAdmissionOptions(dCtx, routingID, quotas, relayCfg, strategy)
+	opts := recoveryAdmissionOptions(p.identities, dCtx, routingID, quotas, relayCfg, strategy)
 
 	var healthyCandidates []model.AccountInfo
 	var relaxedBackups []model.AccountInfo

@@ -10,12 +10,11 @@ import (
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 // ReadTranscriptEntries 从 brain/<id>/.system_generated/logs/transcript.jsonl (或 transcript_full.jsonl)
 // 流式提取会话用量条目。
-func ReadTranscriptEntries(transcriptPath string, conversationID string, appSource string) ([]ParsedEntry, string, error) {
+func (r *UsageRepository) ReadTranscriptEntries(transcriptPath string, conversationID string, appSource string) ([]ParsedEntry, string, error) {
 	fi, err := os.Stat(transcriptPath)
 	if err != nil {
 		return nil, "", err
@@ -40,7 +39,7 @@ func ReadTranscriptEntries(transcriptPath string, conversationID string, appSour
 	var rawEntries []ParsedEntry
 	err = session.ForEachTranscriptJSONLine(context.Background(), file, func(lineNum int, trimmedBytes []byte) error {
 		if containsTranscriptUsageKeyword(string(trimmedBytes)) {
-			rawEntries = append(rawEntries, parseTranscriptUsageLine(trimmedBytes, conversationID, resolvedSource, fallbackTs, lineNum)...)
+			rawEntries = append(rawEntries, r.parseTranscriptUsageLine(trimmedBytes, conversationID, resolvedSource, fallbackTs, lineNum)...)
 		}
 		return nil
 	})
@@ -70,7 +69,7 @@ func containsTranscriptUsageKeyword(s string) bool {
 		strings.Contains(lower, "toolcalls")
 }
 
-func parseTranscriptUsageLine(rawLine []byte, conversationID, appSource string, fallbackTs int64, lineNum int) []ParsedEntry {
+func (r *UsageRepository) parseTranscriptUsageLine(rawLine []byte, conversationID, appSource string, fallbackTs int64, lineNum int) []ParsedEntry {
 	obj, ok := session.DecodeTranscriptObject(rawLine)
 	if !ok {
 		return nil
@@ -82,7 +81,7 @@ func parseTranscriptUsageLine(rawLine []byte, conversationID, appSource string, 
 
 	var results []ParsedEntry
 	for idx, ctx := range contexts {
-		entry, ok := buildTranscriptParsedEntry(ctx.Usage, ctx.Container, obj, conversationID, appSource, fallbackTs, lineNum, idx)
+		entry, ok := r.buildTranscriptParsedEntry(ctx.Usage, ctx.Container, obj, conversationID, appSource, fallbackTs, lineNum, idx)
 		if ok {
 			results = append(results, entry)
 		}
@@ -90,7 +89,7 @@ func parseTranscriptUsageLine(rawLine []byte, conversationID, appSource string, 
 	return results
 }
 
-func buildTranscriptParsedEntry(usage, container, root map[string]any, conversationID, appSource string, fallbackTs int64, lineNum, callIdx int) (ParsedEntry, bool) {
+func (r *UsageRepository) buildTranscriptParsedEntry(usage, container, root map[string]any, conversationID, appSource string, fallbackTs int64, lineNum, callIdx int) (ParsedEntry, bool) {
 	counts, ok := session.ParseTranscriptUsageCounts(usage)
 	if !ok {
 		return ParsedEntry{}, false
@@ -136,8 +135,8 @@ func buildTranscriptParsedEntry(usage, container, root map[string]any, conversat
 	rawDisplayName := session.ReadTranscriptString(searchMaps, "display_name", "displayName", "model_display_name", "modelDisplayName")
 	entry.RawModelID = rawModelID
 	entry.RawDisplayName = rawDisplayName
-	entry.ModelID, entry.DisplayName = store.ResolveModelIdentity(rawModelID, rawDisplayName)
-	entry.IdentityUncertain = store.UsageIdentityUncertain(rawModelID)
+	info := r.identities.ResolveModelIdentity(rawModelID)
+	entry.ModelID, entry.DisplayName, entry.IdentityUncertain = info.CanonicalID, info.DisplayName, info.Uncertain
 
 	epochMillis, iso := session.ParseTranscriptTimestamp(searchMaps)
 	epochMillis, iso, entry.TimeEstimated = applyFallbackUsageTime(epochMillis, iso, fallbackTs)

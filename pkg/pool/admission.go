@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 // AdmissionRejectionReason 标识账号准入评估在各阶段的拒绝原因。
@@ -21,6 +22,7 @@ const (
 
 // AdmissionOptions 控制统一准入评估在不同调用场景下的行为差异。
 type AdmissionOptions struct {
+	Identities            *store.OfficialIdentityRegistry
 	ModelID               string
 	RoutingModelID        string
 	QuotaFamily           string
@@ -69,7 +71,7 @@ func EvaluateAccountAdmission(acc model.AccountInfo, opts AdmissionOptions) Admi
 	}
 
 	// Stage 1: Provider Match & Model Support
-	if !passStage1ProviderMatch(acc, res.Snapshot, opts.RoutingModelID) || !passModelSupport(res.Snapshot, opts.ModelID, opts.PoolQuotas) {
+	if !passStage1ProviderMatch(acc, res.Snapshot, opts.RoutingModelID) || !passModelSupport(opts.Identities, res.Snapshot, opts.ModelID, opts.PoolQuotas) {
 		res.Rejection = AdmissionRejectedProviderOrModel
 		return res
 	}
@@ -82,7 +84,7 @@ func EvaluateAccountAdmission(acc model.AccountInfo, opts AdmissionOptions) Admi
 
 	// Stage 3: Scoped Cooldown & Breaker
 	if !opts.SkipScopedRouting {
-		if !passScopedRouting(acc, res.Snapshot, opts.ModelID, opts.Tracker, opts.Breaker, opts.PoolQuotas) {
+		if !passScopedRouting(opts.Identities, acc, res.Snapshot, opts.ModelID, opts.Tracker, opts.Breaker, opts.PoolQuotas) {
 			res.Rejection = AdmissionRejectedRoutingBlock
 			return res
 		}

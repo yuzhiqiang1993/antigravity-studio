@@ -90,7 +90,8 @@ func (p *AccountPool) DiagnosePreflight(family, modelID string) PreflightDiagnos
 	allowRelaxed := strategyAllowsRelaxed(effectiveStrategy)
 
 	opts := AdmissionOptions{
-		ModelID: modelID, RoutingModelID: routingID, QuotaFamily: quotaFamily,
+		Identities: p.identities,
+		ModelID:    modelID, RoutingModelID: routingID, QuotaFamily: quotaFamily,
 		ExcludedMap: excludedMap, PoolQuotas: quotas, Tracker: p.cooldownTracker,
 		Breaker: p.circuitBreaker, MinPercent: minPercent, NowSec: time.Now().Unix(),
 		StrictWeeklySelection: !allowRelaxed,
@@ -143,8 +144,8 @@ type preflightBlocks struct {
 }
 
 func (p *AccountPool) inspectPreflightBlocks(id string, snap *model.AccountQuotaSnapshot, opts AdmissionOptions) preflightBlocks {
-	routingID, _ := accountRoutingModelID(snap, opts.ModelID, opts.PoolQuotas)
-	quotaScope := "quota/" + ResolveQuotaScope(snap, opts.ModelID, opts.PoolQuotas)
+	routingID, _ := accountRoutingModelID(p.identities, snap, opts.ModelID, opts.PoolQuotas)
+	quotaScope := "quota/" + ResolveQuotaScope(p.identities, snap, opts.ModelID, opts.PoolQuotas)
 	var blocks preflightBlocks
 	if tracker := p.cooldownTracker; tracker != nil {
 		blocks.modelRejected = !passModelCooldown(id, snap, opts.ModelID, tracker, routingID)

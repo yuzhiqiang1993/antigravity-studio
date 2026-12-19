@@ -57,12 +57,12 @@ func TestQuotaRefreshCredentialFailureMarksAccount(t *testing.T) {
 				Tokens:  model.OAuthTokens{AccessToken: "expired-token"},
 				Status:  model.AccountStatusActive,
 			}
-			fetcher := NewFetcher(nil, nil)
+			fetcher := NewFetcher(nil, nil, nil)
 			refreshCalls := 0
 			if tc.refreshErr != nil {
 				account.Tokens.RefreshToken = "test-refresh-token"
 				account.Tokens.ExpiryTimestamp = 1
-				fetcher = NewFetcher(func(context.Context, string) (string, error) {
+				fetcher = NewFetcher(nil, func(context.Context, string) (string, error) {
 					refreshCalls++
 					return "", tc.refreshErr
 				}, nil)
@@ -166,7 +166,7 @@ func TestQuotaRefreshPreservesSuspendedEvidenceOn401AndSkipsTransientRefreshErro
 	}
 
 	// 1. 已封禁账号遭遇 401 + invalid_grant 时，不得用 401 文本覆盖封禁证据 LastErrorMessage。
-	revokedRefresher := NewRefresher(NewFetcher(func(context.Context, string) (string, error) {
+	revokedRefresher := NewRefresher(NewFetcher(nil, func(context.Context, string) (string, error) {
 		return "", errors.New("invalid_grant: Token has been expired or revoked")
 	}, nil), accountStore, &quotaEventRecorder{})
 	if _, err := revokedRefresher.RefreshAccount(context.Background(), banned); err == nil {
@@ -187,7 +187,7 @@ func TestQuotaRefreshPreservesSuspendedEvidenceOn401AndSkipsTransientRefreshErro
 		errors.New("Token 续期错误 (HTTP 503): service unavailable"),
 		errors.New("Token 续期错误 (HTTP 407): Proxy Authentication Required"),
 	} {
-		transientRefresher := NewRefresher(NewFetcher(func(context.Context, string) (string, error) {
+		transientRefresher := NewRefresher(NewFetcher(nil, func(context.Context, string) (string, error) {
 			return "", transientErr
 		}, nil), accountStore, &quotaEventRecorder{})
 		_, refreshErr := transientRefresher.RefreshAccount(context.Background(), healthy)

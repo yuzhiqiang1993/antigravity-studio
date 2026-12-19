@@ -871,7 +871,7 @@ func newUsagePricingService(t *testing.T, pricing *store.PricingCatalog) *Studio
 	if err != nil {
 		t.Fatal(err)
 	}
-	activity, err := store.NewActivityStore(paths)
+	activity, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -883,7 +883,7 @@ func newUsagePricingService(t *testing.T, pricing *store.PricingCatalog) *Studio
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo := usage.NewUsageRepository(paths, pricing)
+	repo := usage.NewUsageRepository(paths, pricing, nil)
 	repo.SetDB(activity.DB())
 	t.Cleanup(func() { _ = repo.Close() })
 	return &StudioService{paths: paths, configStore: config, activityStore: activity,
@@ -1175,7 +1175,7 @@ func TestStudioServiceSyncPricingCatalogAndExchangeRate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	activityStore, err := store.NewActivityStore(paths)
+	activityStore, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1213,7 +1213,7 @@ func TestStudioServiceSyncPricingCatalogAndExchangeRate(t *testing.T) {
 	}))
 	defer fxServer.Close()
 
-	pricing := store.NewPricingCatalog(paths)
+	pricing := store.NewPricingCatalog(paths, nil)
 	svc := NewStudioServiceWithDependencies(
 		configStore, accountStore, activityStore, nil, &proxy.Server{},
 		StudioServiceDependencies{Paths: paths, PricingCatalog: pricing},

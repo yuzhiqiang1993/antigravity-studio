@@ -26,7 +26,7 @@ func (r *UsageRepository) aggregateUsageStatsLocked(start, end int64, loc *time.
 	}
 	filteredHost := filterUsageHostEntries(host, activity, start, end)
 	entries, excluded := reconcileUsageEntries(filteredHost, activity)
-	return aggregateUsageEntries(entries, excluded, start, end, loc, kind, newUsageFilterMatcher(filters), pricing, r.GetExchangeRate()), nil
+	return r.aggregateUsageEntries(entries, excluded, start, end, loc, kind, newUsageFilterMatcher(filters), pricing, r.GetExchangeRate()), nil
 }
 
 func emptyUsageStats(rate float64, revision string) *model.UsageStats {
@@ -53,11 +53,11 @@ func zeroTokenPlaceholder(modelID string, totalTokens int64) bool {
 	return strings.HasPrefix(clean, "MODEL_PLACEHOLDER_") || clean == "" || clean == "UNKNOWN"
 }
 
-func resolvedEntryPricingKeys(entry ParsedEntry) []string {
+func (r *UsageRepository) resolvedEntryPricingKeys(entry ParsedEntry) []string {
 	if len(entry.PricingKeys) > 0 {
 		return entry.PricingKeys
 	}
-	officialKeys := store.OfficialUsagePriceKeysReadOnly(entry.ModelID)
+	officialKeys := r.identities.ResolveModelIdentity(entry.ModelID).OfficialKeys
 	if entry.RawModelID == "" {
 		return officialKeys
 	}
@@ -86,12 +86,12 @@ func entryOverrideKeys(entry ParsedEntry) []string {
 }
 
 // estimateUsageCost 按条目自带的定价键或模型标识查找单价；身份不确定时仅应用用户显式计费覆盖，不自动猜测目录价。
-func estimateUsageCost(entry ParsedEntry, lookupPriceKeys, lookupOverrideKeys func([]string) cachedPricingLookup) store.PricingEstimate {
+func (r *UsageRepository) estimateUsageCost(entry ParsedEntry, lookupPriceKeys, lookupOverrideKeys func([]string) cachedPricingLookup) store.PricingEstimate {
 	var res cachedPricingLookup
 	if entry.IdentityUncertain {
 		res = lookupOverrideKeys(entryOverrideKeys(entry))
 	} else {
-		res = lookupPriceKeys(resolvedEntryPricingKeys(entry))
+		res = lookupPriceKeys(r.resolvedEntryPricingKeys(entry))
 	}
 	if !res.ok {
 		return store.PricingEstimate{}
@@ -139,7 +139,7 @@ func usageOverrideLookup(pricing *store.PricingCatalog) func([]string) cachedPri
 	})
 }
 
-func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, loc *time.Location, kind string, matcher *usageFilterMatcher, pricing *store.PricingCatalog, cnyRate float64) *model.UsageStats {
+func (r *UsageRepository) aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, loc *time.Location, kind string, matcher *usageFilterMatcher, pricing *store.PricingCatalog, cnyRate float64) *model.UsageStats {
 	stats := emptyUsageStats(cnyRate, pricing.Revision())
 	models := map[string]*model.UsageModelBucket{}
 	sources := map[string]*model.UsageSourceBucket{}
@@ -164,7 +164,7 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 			continue
 		}
 		if entry.ModelID == "" {
-			info := store.ResolveModelIdentityCached(entry.RawModelID)
+			info := r.identities.ResolveModelIdentity(entry.RawModelID)
 			entry.ModelID, entry.DisplayName = info.CanonicalID, info.DisplayName
 		}
 		// 屏蔽未解析占位符/未知模型且没有任何 Token 消耗的脏数据（通常为流读取中断 unexpected EOF 或异常占位）
@@ -189,7 +189,7 @@ func aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, lo
 		if !matcher.matchModel(entry.ModelID) {
 			continue
 		}
-		estimate := estimateUsageCost(entry, lookupPriceKeys, lookupOverrideKeys)
+		estimate := r.estimateUsageCost(entry, lookupPriceKeys, lookupOverrideKeys)
 		uncertain := entry.IdentityUncertain || entry.UsageIncomplete || entry.TimeEstimated
 		costUncertain := (entry.IdentityUncertain && !estimate.FromOverride) || entry.UsageIncomplete || entry.TimeEstimated
 		unpriced := !estimate.Complete || entry.Unattributed > 0

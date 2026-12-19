@@ -200,7 +200,7 @@ func mergeSubagentTreeActivities(
 		}
 		ident := parseActivityModelIdentityJSON(row.ModelIdentityJSON)
 		wn.node.RequestedModelID = strings.TrimSpace(derefStr(ident.RequestedModelID))
-		wn.node.DisplayModel = hud.CompactModelLabel("", row.ModelID, derefStr(ident.ProviderModelID), derefStr(ident.ResponseModelID), derefStr(ident.DisplayName), "")
+		wn.node.DisplayModel = hud.CompactModelLabel(s.identities, "", row.ModelID, derefStr(ident.ProviderModelID), derefStr(ident.ResponseModelID), derefStr(ident.DisplayName), "")
 		if profile := ident.ReasoningProfile; wn.node.DisplayModel != "" && profile != nil && profile.Level != nil {
 			wn.node.DisplayModel = model.FormatActivityModelLabel(wn.node.DisplayModel, *profile.Level)
 		}
@@ -280,7 +280,7 @@ func mergeSubagentTreeInFlight(
 		if mid := model.FirstNonEmptyTrimmed(sess.RuntimeModelID, sess.UpstreamModelID, sess.ResponseModelID, sess.RequestedModelID, sess.ModelName); mid != "" {
 			wn.node.ModelID = mid
 		}
-		wn.node.DisplayModel = hud.BuildRoutingFromSession(&sess, "", lang).DisplayModel
+		wn.node.DisplayModel = hud.BuildRoutingFromSession(s.identities, &sess, "", lang).DisplayModel
 		wn.node.RequestedModelID = strings.TrimSpace(sess.RequestedModelID)
 		if wn.node.TypeName == "" && sess.SubagentTypeName != "" {
 			wn.node.TypeName = sess.SubagentTypeName
@@ -350,7 +350,7 @@ func finalizeSubagentTree(
 		}
 		wn.node.RoleBucket = model.ClassifySubagentRoleBucket(wn.node.TypeName, wn.node.Role)
 		if wn.node.DisplayModel == "" {
-			wn.node.DisplayModel = hud.CompactModelLabel("", "", "", "", "", wn.node.ModelID)
+			wn.node.DisplayModel = hud.CompactModelLabel(s.identities, "", "", "", "", "", wn.node.ModelID)
 		}
 		if wn.node.ParentID == "" {
 			wn.node.ParentID = convID

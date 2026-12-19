@@ -8,11 +8,12 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 // ResolveQuotaScope 返回目标模型对应的额度池作用域（当前统一为 "gemini" 或 "claude"）。
-func ResolveQuotaScope(snap *model.AccountQuotaSnapshot, modelID string, poolQuotas ...map[string]model.AccountQuotaSnapshot) string {
-	routingID, _ := accountRoutingModelID(snap, modelID, poolQuotas...)
+func ResolveQuotaScope(identities *store.OfficialIdentityRegistry, snap *model.AccountQuotaSnapshot, modelID string, poolQuotas ...map[string]model.AccountQuotaSnapshot) string {
+	routingID, _ := accountRoutingModelID(identities, snap, modelID, poolQuotas...)
 	return ResolveQuotaFamily(routingID)
 }
 
@@ -55,8 +56,8 @@ func passModelCooldown(accountID string, snap *model.AccountQuotaSnapshot, model
 	return true
 }
 
-func passScopedRouting(acc model.AccountInfo, snap *model.AccountQuotaSnapshot, modelID string, tracker *CooldownTracker, breaker *AccountCircuitBreaker, poolQuotas ...map[string]model.AccountQuotaSnapshot) bool {
-	routingID, valid := accountRoutingModelID(snap, modelID, poolQuotas...)
+func passScopedRouting(identities *store.OfficialIdentityRegistry, acc model.AccountInfo, snap *model.AccountQuotaSnapshot, modelID string, tracker *CooldownTracker, breaker *AccountCircuitBreaker, poolQuotas ...map[string]model.AccountQuotaSnapshot) bool {
+	routingID, valid := accountRoutingModelID(identities, snap, modelID, poolQuotas...)
 	if !valid {
 		return false
 	}
@@ -67,7 +68,7 @@ func passScopedRouting(acc model.AccountInfo, snap *model.AccountQuotaSnapshot, 
 	if tracker == nil {
 		return true
 	}
-	if tracker.IsCoolingDown(acc.ID, "quota/"+ResolveQuotaScope(snap, modelID, poolQuotas...)) ||
+	if tracker.IsCoolingDown(acc.ID, "quota/"+ResolveQuotaScope(identities, snap, modelID, poolQuotas...)) ||
 		!passModelCooldown(acc.ID, snap, modelID, tracker, routingID) {
 		return false
 	}
@@ -110,6 +111,7 @@ func (p *AccountPool) AcquireRetryLease(accountID string, dCtx model.AccountDeci
 	}
 	strategy := effectivePoolStrategy(cfg, p.GetStrategy())
 	remaining, opts, valid := prepareCandidateAdmission(
+		p.identities,
 		accounts, quotas, dCtx, cfg, p.cooldownTracker, p.circuitBreaker, strategyAllowsRelaxed(strategy), strategy != model.StrategyResetFirst,
 	)
 	if !valid || findAccountByID(admittedCandidates(remaining, opts), accountID) == nil {
@@ -131,15 +133,15 @@ func (p *AccountPool) passDirectModelRouting(acc *model.AccountInfo, modelID str
 	}
 	p.cooldownTracker.CleanRecovered(quotas, 0)
 	snap := quotas[acc.ID]
-	if !passModelSupport(snapshotForAccount(quotas, acc.ID), modelID, quotas) {
+	if !passModelSupport(p.identities, snapshotForAccount(quotas, acc.ID), modelID, quotas) {
 		return false
 	}
-	routingID, valid := accountRoutingModelID(&snap, modelID, quotas)
+	routingID, valid := accountRoutingModelID(p.identities, &snap, modelID, quotas)
 	if !valid {
 		return false
 	}
 	if !passStage1ProviderMatch(*acc, &snap, routingID) || !passStage2Credential(*acc, &snap) ||
-		!passScopedRouting(*acc, &snap, modelID, p.cooldownTracker, p.circuitBreaker, quotas) {
+		!passScopedRouting(p.identities, *acc, &snap, modelID, p.cooldownTracker, p.circuitBreaker, quotas) {
 		return false
 	}
 	group := ResolveQuotaFamily(routingID)
@@ -153,7 +155,7 @@ func (p *AccountPool) reserveDirectDecision(decision *model.AccountSelectionDeci
 	if !p.passDirectModelRouting(decision.SelectedAccount, modelID, quotas) {
 		return false
 	}
-	routingID, _ := accountRoutingModelID(snapshotForAccount(quotas, decision.SelectedAccount.ID), modelID, quotas)
+	routingID, _ := accountRoutingModelID(p.identities, snapshotForAccount(quotas, decision.SelectedAccount.ID), modelID, quotas)
 	return p.reserveDecision(decision, ResolveQuotaFamily(routingID))
 }
 
@@ -187,13 +189,13 @@ func (p *AccountPool) BeginRelayAttempt(accountID, modelID string, reservation .
 	snap := p.getQuotaSnapshot(accountID)
 	normID := model.NormalizeModelID(modelID)
 	if _, exact := matchedRoutingModelID(&snap, normID, true); exact {
-		if routingID, valid := accountRoutingModelID(&snap, modelID); valid {
+		if routingID, valid := accountRoutingModelID(p.identities, &snap, modelID); valid {
 			modelID = routingID
 		}
-	} else if routingID, valid := accountRoutingModelID(&snap, modelID); valid && !strings.EqualFold(routingID, normID) {
+	} else if routingID, valid := accountRoutingModelID(p.identities, &snap, modelID); valid && !strings.EqualFold(routingID, normID) {
 		modelID = routingID
 	} else if p != nil && normID != "" && !isFamilyLevelModelID(normID) {
-		if routingID, valid := accountRoutingModelID(&snap, modelID, p.getQuotas()); valid {
+		if routingID, valid := accountRoutingModelID(p.identities, &snap, modelID, p.getQuotas()); valid {
 			modelID = routingID
 		}
 	}
@@ -201,7 +203,7 @@ func (p *AccountPool) BeginRelayAttempt(accountID, modelID string, reservation .
 	if configured <= 0 {
 		configured = model.DefaultRateLimitCooldownSeconds * time.Second
 	}
-	scope := ResolveQuotaScope(&snap, modelID)
+	scope := ResolveQuotaScope(p.identities, &snap, modelID)
 	cooldown, deadline := smartCooldown(&snap, scope, configured)
 	a := &RelayAttempt{pool: p, accountID: accountID, modelID: modelID,
 		group: ResolveQuotaFamily(modelID), quotaScope: scope, version: snap.FetchedAt,

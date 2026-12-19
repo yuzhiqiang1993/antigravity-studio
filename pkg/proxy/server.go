@@ -34,6 +34,7 @@ type UpstreamHealthSignal struct {
 }
 
 type Server struct {
+	identities          *store.OfficialIdentityRegistry
 	sessionSources      requestctx.SessionSourceCache
 	lifecycleMu         sync.Mutex // 串行化端口切换与启停，不阻塞处理请求时读取运行状态。
 	catalogSyncMu       sync.Mutex
@@ -98,6 +99,7 @@ func NewServer(
 	inFlight := inflight.NewRegistry()
 
 	srv := &Server{
+		identities:       pricingCatalog.ModelIdentities(),
 		configStore:      configStore,
 		accountStore:     accountStore,
 		activityStore:    activityStore,

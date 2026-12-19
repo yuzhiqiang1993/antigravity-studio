@@ -172,7 +172,7 @@ func syncOfficialModelsLocked(s *StudioService, ctx context.Context) error {
 		return fmt.Errorf("同步官方模型失败: %w", err)
 	}
 	reportUpstreamHealthy(s, "catalog_sync")
-	if reg := store.DefaultOfficialIdentityRegistry(); reg != nil {
+	if reg := s.identities; reg != nil {
 		reg.LearnFromCatalogModels(s.catalogProbe.IdentityModels())
 	}
 	reconcileCustomRuntimeModelIDs(s)

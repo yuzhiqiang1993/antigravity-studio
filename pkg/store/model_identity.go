@@ -3,7 +3,6 @@ package store
 import (
 	"regexp"
 	"strings"
-	"sync"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
@@ -11,7 +10,6 @@ import (
 var (
 	internalResponseSuffixRegex = regexp.MustCompile(`(?i)-(?:control|safety(?:-[a-z0-9]+)*|exp(?:-[a-z0-9]+)*|n)$`)
 	reasoningSuffixRegex2       = regexp.MustCompile(`(?i)-(?:extra-low|adaptive|x-high|x_high|xhigh|medium|standard|minimal|thinking|direct|default|auto|high|max|low|off)$`)
-	resolvedModelIdentityCache  sync.Map
 )
 
 // ResolvedModelIdentity 表示缓存后的模型身份解析结果（供用量聚合等下游读取）。
@@ -36,27 +34,21 @@ func FirstUsageString(values ...*string) string {
 	return ""
 }
 
-// ResolveModelIdentity 不以展示名推断身份；全部解析依赖动态注册表与纯结构语法规则。
-func ResolveModelIdentity(rawModelID, rawDisplayName string) (canonicalID, displayName string) {
-	info := ResolveModelIdentityCached(rawModelID)
-	return info.CanonicalID, info.DisplayName
-}
-
 func appendUniqueTrimmedKey(slice []string, item string) []string {
 	return appendUniqueString(slice, strings.TrimSpace(item))
 }
 
-// ResolveModelIdentityCached 返回带有版本缓存的完整模型身份解析结果。
-func ResolveModelIdentityCached(rawModelID string) ResolvedModelIdentity {
-	rev := UsageIdentityRevision()
-	if len(rawModelID) <= 256 {
-		if cached, ok := resolvedModelIdentityCache.Load(rawModelID); ok {
+// ResolveModelIdentity 按注册表版本缓存身份，只使用真实 ID 与结构语法，不从展示名推断。
+func (reg *OfficialIdentityRegistry) ResolveModelIdentity(rawModelID string) ResolvedModelIdentity {
+	rev := reg.IdentityRevision()
+	if reg != nil && len(rawModelID) <= 256 {
+		if cached, ok := reg.resolved.Load(rawModelID); ok {
 			if info, ok := cached.(ResolvedModelIdentity); ok && info.revision == rev {
 				return info
 			}
 		}
 	}
-	canonicalID, displayName, isOfficial := computeModelIdentity(rawModelID)
+	canonicalID, displayName, isOfficial := reg.computeModelIdentity(rawModelID)
 	uncertain := canonicalID == "unknown" || IsPlaceholderOrEmpty(canonicalID)
 	var keys []string
 	addOfficialWithVendor := func(id string) {
@@ -68,7 +60,7 @@ func ResolveModelIdentityCached(rawModelID string) ResolvedModelIdentity {
 	keys = appendUniqueTrimmedKey(keys, rawModelID)
 	if isOfficial {
 		addOfficialWithVendor(canonicalID)
-		for _, fb := range DefaultOfficialIdentityRegistry().PricingFallbackKeys(canonicalID) {
+		for _, fb := range reg.PricingFallbackKeys(canonicalID) {
 			addOfficialWithVendor(fb)
 		}
 		// 冷启动无目录缓存时，已知官方编排/安全审查别名沿用其底层模型计价键。
@@ -107,19 +99,18 @@ func ResolveModelIdentityCached(rawModelID string) ResolvedModelIdentity {
 		OfficialKeys: keys,
 		IsOfficial:   isOfficial,
 	}
-	if len(rawModelID) <= 256 {
-		resolvedModelIdentityCache.Store(rawModelID, info)
+	if reg != nil && len(rawModelID) <= 256 {
+		reg.resolved.Store(rawModelID, info)
 	}
 	return info
 }
 
-func computeModelIdentity(rawModelID string) (canonicalID, displayName string, isOfficial bool) {
+func (reg *OfficialIdentityRegistry) computeModelIdentity(rawModelID string) (canonicalID, displayName string, isOfficial bool) {
 	id := strings.TrimSpace(rawModelID)
 	if id == "" || strings.EqualFold(id, "unknown") {
 		return "unknown", "未知模型", false
 	}
 
-	reg := DefaultOfficialIdentityRegistry()
 	if placeholderKeyRegex.MatchString(strings.TrimPrefix(strings.ToLower(id), "models/")) {
 		if canon, ok := reg.LookupPlaceholder(id); ok {
 			return canon, reg.ResolveCanonicalDisplayName(canon), true
@@ -188,7 +179,7 @@ func BYOKUsagePriceKeys(providerConfigID, providerModelID, responseModelID strin
 }
 
 // UsagePriceKeys 为代理流水与 HUD 等单条记录统一解析计价候选键。
-func UsagePriceKeys(rawModelID string, isOfficial bool, identity *model.ActivityModelIdentity) []string {
+func (reg *OfficialIdentityRegistry) UsagePriceKeys(rawModelID string, isOfficial bool, identity *model.ActivityModelIdentity) []string {
 	rawModelID = strings.TrimSpace(rawModelID)
 	if !isOfficial && identity != nil {
 		if provider := FirstUsageString(identity.ProviderConfigID); provider != "" {
@@ -230,7 +221,7 @@ func UsagePriceKeys(rawModelID string, isOfficial bool, identity *model.Activity
 			keys = appendUniqueTrimmedKey(keys, cand)
 		}
 		for _, cand := range candidates {
-			info := ResolveModelIdentityCached(cand)
+			info := reg.ResolveModelIdentity(cand)
 			if info.IsOfficial {
 				for _, k := range info.OfficialKeys {
 					keys = appendUniqueTrimmedKey(keys, k)
@@ -246,19 +237,4 @@ func UsagePriceKeys(rawModelID string, isOfficial bool, identity *model.Activity
 		return nil
 	}
 	return []string{rawModelID}
-}
-
-// UsageIdentityUncertain 判断模型 ID 是否为未知或占位符。
-func UsageIdentityUncertain(rawID string) bool {
-	return ResolveModelIdentityCached(rawID).Uncertain
-}
-
-// OfficialUsagePriceKeysReadOnly 返回已知官方模型的候选计价键（只读缓存）。
-func OfficialUsagePriceKeysReadOnly(rawID string) []string {
-	return ResolveModelIdentityCached(rawID).OfficialKeys
-}
-
-// IsKnownOfficialModelIdentity 判断模型 ID 是否已被识别为官方模型。
-func IsKnownOfficialModelIdentity(rawID string) bool {
-	return ResolveModelIdentityCached(rawID).IsOfficial
 }

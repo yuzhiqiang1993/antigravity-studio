@@ -35,7 +35,7 @@ func TestQuotaSuccessClearsExpiredStatus(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new account store: %v", err)
 	}
-	service := NewQuotaService(quota.NewFetcher(nil, nil, fixtureQuotaUserAgent), accountStore, nil, nil, nil)
+	service := NewQuotaService(quota.NewFetcher(nil, nil, nil, fixtureQuotaUserAgent), accountStore, nil, nil, nil)
 
 	expiredReason := "HTTP 401 Unauthorized: Access Token 已失效"
 	account := model.AccountInfo{
@@ -107,7 +107,7 @@ func TestQuotaSuccessKeepsNonCredentialFailure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new account store: %v", err)
 	}
-	service := NewQuotaService(quota.NewFetcher(nil, nil), accountStore, nil, nil, nil)
+	service := NewQuotaService(quota.NewFetcher(nil, nil, nil), accountStore, nil, nil, nil)
 
 	banned := "account banned by upstream"
 	account := model.AccountInfo{
@@ -184,7 +184,7 @@ func TestQuotaServiceRefreshAllSkipsAccountsNeedingReauth(t *testing.T) {
 		t.Fatalf("save reauthed snapshot: %v", err)
 	}
 
-	service := NewQuotaService(quota.NewFetcher(nil, nil, fixtureQuotaUserAgent), accountStore, nil, nil, nil)
+	service := NewQuotaService(quota.NewFetcher(nil, nil, nil, fixtureQuotaUserAgent), accountStore, nil, nil, nil)
 	results, err := service.RefreshAll(context.Background())
 	if err != nil {
 		t.Fatalf("RefreshAll: %v", err)
@@ -238,7 +238,7 @@ func TestQuotaServiceRefreshAllSkipsAccountsNeedingReauth(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("save only-exp: %v", err)
 	}
-	onlyExpSvc := NewQuotaService(quota.NewFetcher(nil, nil, fixtureQuotaUserAgent), onlyExpiredStore, nil, nil, nil)
+	onlyExpSvc := NewQuotaService(quota.NewFetcher(nil, nil, nil, fixtureQuotaUserAgent), onlyExpiredStore, nil, nil, nil)
 	onlyResults, err := onlyExpSvc.RefreshAll(context.Background())
 	if err != nil {
 		t.Fatalf("only-expired RefreshAll: %v", err)

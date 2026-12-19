@@ -35,7 +35,7 @@ func newSandboxServer(t *testing.T) (*store.ConfigStore, *store.AccountStore, *s
 	if err != nil {
 		t.Fatalf("account store: %v", err)
 	}
-	activityStore, err := store.NewActivityStore(paths)
+	activityStore, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatalf("activity store: %v", err)
 	}

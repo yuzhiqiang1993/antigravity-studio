@@ -450,7 +450,7 @@ func TestRelayWaitCannotUseCancelledOrDisabledDecision(t *testing.T) {
 	for _, mode := range []string{"cancel", "disable"} {
 		t.Run(mode, func(t *testing.T) {
 			s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
-			activity, err := store.NewActivityStore(store.NewAppDataPaths(t.TempDir()))
+			activity, err := store.NewActivityStore(store.NewAppDataPaths(t.TempDir()), nil)
 			if err != nil {
 				t.Fatal(err)
 			}

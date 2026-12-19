@@ -34,6 +34,7 @@ type StudioService struct {
 	desktopHost DesktopHostBridge
 
 	// 外部注入的核心存储与基础组件（装配后只读）。
+	identities               *store.OfficialIdentityRegistry
 	systemCredentials        *account.SystemCredentials
 	paths                    *store.AppDataPaths
 	configStore              *store.ConfigStore
@@ -84,6 +85,7 @@ type StudioService struct {
 
 // StudioServiceDependencies 注入需与应用其他组件共享的进程级依赖。
 type StudioServiceDependencies struct {
+	Identities               *store.OfficialIdentityRegistry
 	SystemCredentialStore    account.SystemCredentialStore
 	ClientRegistry           *network.Registry
 	Paths                    *store.AppDataPaths
@@ -156,7 +158,7 @@ func initStudioHostAndUsage(
 
 	var usageRepo *usage.UsageRepository
 	if pricingCatalog != nil {
-		usageRepo = usage.NewUsageRepository(p, pricingCatalog)
+		usageRepo = usage.NewUsageRepository(p, pricingCatalog, deps.Identities)
 		if activityStore != nil && activityStore.DB() != nil {
 			usageRepo.SetActivityStore(activityStore)
 		}
@@ -210,6 +212,12 @@ func NewStudioServiceWithDependencies(
 		eventBus = NewEventBus()
 	}
 
+	if deps.Identities == nil {
+		deps.Identities = deps.PricingCatalog.ModelIdentities()
+		if deps.Identities == nil {
+			deps.Identities = store.NewOfficialIdentityRegistry(p.ModelIdentityCacheFile())
+		}
+	}
 	if deps.SystemCredentialStore == nil {
 		deps.SystemCredentialStore = account.NewSystemCredentialStore()
 	}
@@ -240,6 +248,7 @@ func NewStudioServiceWithDependencies(
 
 	// 先实例化门面对象，再完成跨组件回调连线，避免 var svc + atomic.Pointer 循环回指。
 	svc := &StudioService{
+		identities:               deps.Identities,
 		systemCredentials:        account.NewSystemCredentials(deps.SystemCredentialStore),
 		configStore:              configStore,
 		accountStore:             accountStore,
@@ -318,6 +327,7 @@ func (s *StudioService) hudDeps() *hud.Deps {
 		return &hud.Deps{}
 	}
 	return &hud.Deps{
+		Identities:              s.identities,
 		HUD:                     &s.hud,
 		ActivityStore:           s.activityStore,
 		ProxyServer:             s.proxyServer,

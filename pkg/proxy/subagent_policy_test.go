@@ -83,7 +83,7 @@ func newSubagentPolicyTestEnv(t *testing.T) (*Server, *store.ConfigStore, *store
 	if err != nil {
 		t.Fatal(err)
 	}
-	actStore, err := store.NewActivityStore(paths)
+	actStore, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +251,6 @@ func TestSubagentModelPolicyGatewayRoutingMatrix(t *testing.T) {
 
 func TestResolveOfficialThinkingSpecRegistryAndZeroHardcode(t *testing.T) {
 	reg := store.NewOfficialIdentityRegistry("")
-	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
 
 	reg.LearnFromCatalogModels([]model.OfficialCatalogModel{
 		{
@@ -276,7 +275,7 @@ func TestResolveOfficialThinkingSpecRegistryAndZeroHardcode(t *testing.T) {
 
 	// 1. 离线且无真实目录时，不再对具体型号硬编码预算或档位；未知或仅剥离出无档位规范基名的 ID 统一返回 keep。
 	for _, id := range []string{"gemini-2.5-pro", "gpt-oss-120b", "gemini-2.5-flash", "gemini-3-flash", "unknown-future-model", "MODEL_PLACEHOLDER_M418"} {
-		if spec := resolveOfficialThinkingSpec(id, nil); spec.mode != "keep" {
+		if spec := resolveOfficialThinkingSpec(reg, id, nil); spec.mode != "keep" {
 			t.Fatalf("offline %s spec = %+v, want keep", id, spec)
 		}
 	}
@@ -299,9 +298,9 @@ func TestResolveOfficialThinkingSpecRegistryAndZeroHardcode(t *testing.T) {
 		{"custom-image", "none", ""},
 	}
 	for _, tc := range cases {
-		spec := resolveOfficialThinkingSpec(tc.id, nil)
+		spec := resolveOfficialThinkingSpec(reg, tc.id, nil)
 		if spec.mode != tc.mode || spec.level != tc.level {
-			t.Fatalf("resolveOfficialThinkingSpec(%s) = %+v, want mode=%s level=%s", tc.id, spec, tc.mode, tc.level)
+			t.Fatalf("resolveOfficialThinkingSpec(reg, %s) = %+v, want mode=%s level=%s", tc.id, spec, tc.mode, tc.level)
 		}
 	}
 
@@ -316,13 +315,13 @@ func TestResolveOfficialThinkingSpecRegistryAndZeroHardcode(t *testing.T) {
 	}
 	reg.LearnFromCatalogModels(probe.IdentityModels())
 
-	if spec := resolveOfficialThinkingSpec("MODEL_PLACEHOLDER_M18", nil, probe); spec.mode != "level" || spec.level != "HIGH" {
+	if spec := resolveOfficialThinkingSpec(reg, "MODEL_PLACEHOLDER_M18", nil, probe); spec.mode != "level" || spec.level != "HIGH" {
 		t.Fatalf("catalog expanded M18 spec = %+v, want HIGH", spec)
 	}
-	if spec := resolveOfficialThinkingSpec("MODEL_PLACEHOLDER_M418", nil, probe); spec.mode != "level" || spec.level != "MEDIUM" {
+	if spec := resolveOfficialThinkingSpec(reg, "MODEL_PLACEHOLDER_M418", nil, probe); spec.mode != "level" || spec.level != "MEDIUM" {
 		t.Fatalf("catalog M418 spec = %+v, want MEDIUM", spec)
 	}
-	if spec := resolveOfficialThinkingSpec("MODEL_PLACEHOLDER_M777", nil, probe); spec.mode != "budget" || spec.budget != 2048 {
+	if spec := resolveOfficialThinkingSpec(reg, "MODEL_PLACEHOLDER_M777", nil, probe); spec.mode != "budget" || spec.budget != 2048 {
 		t.Fatalf("catalog expanded M777 spec = %+v, want budget=2048", spec)
 	}
 }

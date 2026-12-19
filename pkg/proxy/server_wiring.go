@@ -38,9 +38,9 @@ func (s *Server) ResolveBYOKModelContextProfile(byokRoute *byok.BYOKRoute, model
 	probe := s.catalogProbe
 	s.mu.RUnlock()
 	if byokRoute != nil {
-		return resolveModelContextProfile(modelCandidates, cfg, probe, byokRoute)
+		return resolveModelContextProfile(s.identities, modelCandidates, cfg, probe, byokRoute)
 	}
-	return resolveModelContextProfile(modelCandidates, cfg, probe)
+	return resolveModelContextProfile(s.identities, modelCandidates, cfg, probe)
 }
 
 // GetInFlightRegistry 获取在途请求注册表
@@ -289,7 +289,7 @@ func (s *Server) effectiveOfficialCatalogHost() model.HostType {
 }
 
 func (s *Server) observeIncomingCloudCodeUserAgent(r *http.Request, knownClientSource ...string) {
-	if r == nil {
+	if s == nil || r == nil {
 		return
 	}
 	ua := r.UserAgent()
@@ -314,12 +314,7 @@ func (s *Server) observeIncomingCloudCodeUserAgent(r *http.Request, knownClientS
 	if !changed {
 		return
 	}
-	if reg := store.DefaultOfficialIdentityRegistry(); reg != nil {
-		reg.RecordCloudCodeHostBuildForHost(hostKey, profile.Subclient, profile.Version, profile.BuildCL)
-	}
-	if s == nil {
-		return
-	}
+	s.identities.RecordCloudCodeHostBuildForHost(hostKey, profile.Subclient, profile.Version, profile.BuildCL)
 	s.mu.RLock()
 	cb := s.onOfficialHostBuildUpdated
 	s.mu.RUnlock()
@@ -387,10 +382,11 @@ func toBYOKRouteRefs(routes []*byok.BYOKRoute) []requestctx.BYOKRouteRef {
 }
 
 func resolveModelContextProfile(
+	identities *store.OfficialIdentityRegistry,
 	modelCandidates []string,
 	cfg *model.AppConfig,
 	probe *catalog.Probe,
 	byokRoutes ...*byok.BYOKRoute,
 ) requestctx.ModelContextProfile {
-	return requestctx.ResolveModelContextProfile(modelCandidates, cfg, probe, toBYOKRouteRefs(byokRoutes)...)
+	return requestctx.ResolveModelContextProfile(identities, modelCandidates, cfg, probe, toBYOKRouteRefs(byokRoutes)...)
 }

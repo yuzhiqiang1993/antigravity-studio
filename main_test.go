@@ -79,7 +79,7 @@ func TestGenerateBindingsWithRunningInstance(t *testing.T) {
 func TestIdleFlyoutTrimUsesRuntimeMode(t *testing.T) {
 	paths := store.NewAppDataPaths(t.TempDir())
 	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", t.TempDir())
-	activity, err := store.NewActivityStore(paths)
+	activity, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

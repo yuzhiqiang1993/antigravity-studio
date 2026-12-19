@@ -8,7 +8,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auxiliary"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 // auxiliaryExecutionContext 承载提示词优化与会话标题生成共享的账号、配额、调度决策、HTTP 客户端与本地代理配置。
@@ -60,7 +59,7 @@ func prepareAuxiliaryExecution(
 	execCtx := auxiliaryExecutionContext{
 		ForceLocalProxy: forceLocalProxy,
 	}
-	if reg := store.DefaultOfficialIdentityRegistry(); reg != nil {
+	if reg := s.identities; reg != nil {
 		execCtx.LookupPlaceholder = reg.LookupPlaceholder
 	}
 	if s.catalogProbe != nil {

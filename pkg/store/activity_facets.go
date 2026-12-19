@@ -170,7 +170,7 @@ func (s *ActivityStore) GetTodayTrayMetrics() (model.TodayTrayMetrics, error) {
 			if scanErr := rows.Scan(&rawModelID, &rawIdentityJSON); scanErr != nil {
 				continue
 			}
-			if resolved := resolveTrayLatestModel(rawModelID, rawIdentityJSON); resolved != "" {
+			if resolved := s.identities.resolveTrayLatestModel(rawModelID, rawIdentityJSON); resolved != "" {
 				metrics.LatestModel = resolved
 				break
 			}
@@ -327,7 +327,7 @@ func stripModelWrapperPrefix(raw string) string {
 	}
 }
 
-func isInternalModelIdentifier(raw string) bool {
+func (reg *OfficialIdentityRegistry) isInternalModelIdentifier(raw string) bool {
 	cleaned := stripModelWrapperPrefix(raw)
 	if cleaned == "" {
 		return true
@@ -344,14 +344,14 @@ func isInternalModelIdentifier(raw string) bool {
 			return true
 		}
 	}
-	return DefaultOfficialIdentityRegistry().isKnownInternal(lower)
+	return reg.isKnownInternal(lower)
 }
 
 // resolveTrayLatestModel 从活动日志的 model_id 与 model_identity_json 中解析最适合托盘/状态栏展示的模型名称：
 // 1. 优先复用 BYOK/身份快照中现成的非脏 detailed_display_name / display_name；
 // 2. 官方请求未写 display_name 时，保留非内部的 model_id，避免误退化为截断的 response_model_id；
 // 3. 若 model_id 为内部合成或占位 ID，从身份快照挑选真实可读模型名或查动态注册表还原。
-func resolveTrayLatestModel(rawModelID, rawIdentityJSON string) string {
+func (reg *OfficialIdentityRegistry) resolveTrayLatestModel(rawModelID, rawIdentityJSON string) string {
 	var doc trayModelIdentityDoc
 	hasDoc := false
 	if trimmedJSON := strings.TrimSpace(rawIdentityJSON); trimmedJSON != "" {
@@ -371,17 +371,16 @@ func resolveTrayLatestModel(rawModelID, rawIdentityJSON string) string {
 		return model.FormatActivityModelLabel(name, model.ReasoningLevel(strings.ToLower(strings.TrimSpace(string(*profile.Level)))))
 	}
 	for _, name := range []string{doc.DetailedDisplayNameSnake, doc.DetailedDisplayName, doc.DisplayNameSnake, doc.DisplayName} {
-		if cleaned := stripModelWrapperPrefix(name); !isInternalModelIdentifier(cleaned) && !upperConstantRegex.MatchString(cleaned) {
+		if cleaned := stripModelWrapperPrefix(name); !reg.isInternalModelIdentifier(cleaned) && !upperConstantRegex.MatchString(cleaned) {
 			return withLevel(cleaned)
 		}
 	}
 
 	cleanedModelID := stripModelWrapperPrefix(rawModelID)
-	if cleanedModelID != "" && !isInternalModelIdentifier(cleanedModelID) {
+	if cleanedModelID != "" && !reg.isInternalModelIdentifier(cleanedModelID) {
 		return withLevel(cleanedModelID)
 	}
 
-	reg := DefaultOfficialIdentityRegistry()
 	if hasDoc {
 		for _, candidate := range []string{
 			doc.CanonicalModelIDSnake, doc.CanonicalModelID,
@@ -393,7 +392,7 @@ func resolveTrayLatestModel(rawModelID, rawIdentityJSON string) string {
 			doc.ResponseModelIDSnake, doc.ResponseModelID,
 			doc.RuntimeModelIDSnake, doc.RuntimeModelID,
 		} {
-			if cleaned := stripModelWrapperPrefix(candidate); cleaned != "" && !isInternalModelIdentifier(cleaned) {
+			if cleaned := stripModelWrapperPrefix(candidate); cleaned != "" && !reg.isInternalModelIdentifier(cleaned) {
 				return withLevel(cleaned)
 			}
 		}

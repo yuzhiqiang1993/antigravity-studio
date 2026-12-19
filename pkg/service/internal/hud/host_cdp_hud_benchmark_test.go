@@ -10,7 +10,7 @@ import (
 )
 
 func BenchmarkHUDSessionActivityQueries(b *testing.B) {
-	activity, err := store.NewActivityStore(store.NewAppDataPaths(b.TempDir()))
+	activity, err := store.NewActivityStore(store.NewAppDataPaths(b.TempDir()), nil)
 	if err != nil {
 		b.Fatal(err)
 	}

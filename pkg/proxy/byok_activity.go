@@ -41,7 +41,7 @@ func (a *byokActivity) register(r *http.Request, bodyBytes []byte, requestedMode
 		}
 		a.attribution.ProviderName = strings.TrimSpace(byokRoute.Provider.Name)
 		// 在途和终态沿用本次路由的配置，避免请求中途修改压缩策略后重算历史水位。
-		a.profile = resolveModelContextProfile(nil, &cfg, nil, byokRoute)
+		a.profile = resolveModelContextProfile(s.identities, nil, &cfg, nil, byokRoute)
 		if isCLIGeminiGateway(r) && byokRoute.Binding != nil {
 			if _, limit := byokRoute.Binding.TokenLimits.CLIGatewayWindow(a.profile.WorkingLimit); limit > 0 {
 				if limit < a.profile.WorkingLimit {

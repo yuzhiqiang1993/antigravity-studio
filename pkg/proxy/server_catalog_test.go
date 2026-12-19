@@ -155,12 +155,12 @@ func TestOfficialCatalogSelectedSourceColdStartAndPassthrough(t *testing.T) {
 
 func TestOfficialCatalogLearningPreservesProbeAndResolvesEmptyModels(t *testing.T) {
 	reg := store.NewOfficialIdentityRegistry("")
-	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
 
 	// 1. 通道 2：handleOfficialCatalog 与 handleOfficialCatalogRequest 2xx 时写入身份注册表（含 isInternal），同时保留 !probe.HasData() 保护。
 	for _, path := range []string{"/v1internal:fetchAvailableModels", "/v1internal:getAvailableModels", "/v1internal:listAvailableModels"} {
 		t.Run("channel2_"+path, func(t *testing.T) {
 			s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
+			s.identities = reg
 			if err := s.configStore.Update(func(cfg *model.AppConfig) error {
 				cfg.AccountPoolRelayConfig.Enabled = false
 				return nil
@@ -279,7 +279,7 @@ func TestEmptyModelRequestHandlingD3(t *testing.T) {
 
 func TestOfficialCatalogAuthoritativeOverwriteAndCallback(t *testing.T) {
 	reg := store.NewOfficialIdentityRegistry("")
-	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
+
 	origVer, origCL := network.CloudCodeHostBuild()
 	t.Cleanup(func() {
 		network.SetCloudCodeHostVersion(origVer)
@@ -290,6 +290,7 @@ func TestOfficialCatalogAuthoritativeOverwriteAndCallback(t *testing.T) {
 	network.SetCloudCodeHostVersion("2.28.0")
 
 	s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
+	s.identities = reg
 	probe := catalog.NewProbe()
 	if err := probe.SetRawCatalog(`{"models":{"stale-model":{"model":"MODEL_PLACEHOLDER_M90","displayName":"Stale Model"}}}`, nil); err != nil {
 		t.Fatal(err)

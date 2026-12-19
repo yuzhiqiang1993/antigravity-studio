@@ -276,11 +276,10 @@ func fallbackSessionPrompt(paths *store.AppDataPaths, sessionID string) string {
 	return session.QuerySummaryFallbackPrompt(runtimeDir, sessionID)
 }
 
-func learnStoredAccountQuotas(accountStore *store.AccountStore) {
+func learnStoredAccountQuotas(reg *store.OfficialIdentityRegistry, accountStore *store.AccountStore) {
 	if accountStore == nil {
 		return
 	}
-	reg := store.DefaultOfficialIdentityRegistry()
 	if reg == nil {
 		return
 	}

@@ -61,11 +61,11 @@ func NewQuotaPollerWithRefresher(
 }
 
 func (qp *QuotaPoller) Start(parent context.Context) {
-	if qp.accountStore != nil {
+	if qp.accountStore != nil && qp.refresher != nil && qp.refresher.fetcher != nil {
 		quotas := qp.accountStore.QuotasSnapshotReadOnly()
 		for _, account := range qp.accountStore.AccountsSnapshotReadOnly() {
 			if snap, ok := quotas[account.ID]; ok {
-				store.DefaultOfficialIdentityRegistry().LearnFromQuotaSnapshot(snap)
+				qp.refresher.fetcher.identities.LearnFromQuotaSnapshot(snap)
 			}
 		}
 	}

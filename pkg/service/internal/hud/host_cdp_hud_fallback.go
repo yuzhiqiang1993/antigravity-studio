@@ -40,7 +40,7 @@ func queryHUDCascadeRPCSnapshot(
 	rpcAgg, latestCost := cascadeHUDUsage(s.Pricing, snap)
 
 	srcLabel := model.LocalizedText(lang, "实时同步", "Live Sync")
-	limitTokens, physicalLimit, compThreshold, limitKind := resolveHUDContextProfile(s.ConfigStore, s.CatalogProbe, snap.LatestModelID, snap.MaxContextTokens, domLimit)
+	limitTokens, physicalLimit, compThreshold, limitKind := resolveHUDContextProfile(s.Identities, s.ConfigStore, s.CatalogProbe, snap.LatestModelID, snap.MaxContextTokens, domLimit)
 	remaining, usedPct := computeHUDContextPercent(snap.LatestContextTokens, limitTokens)
 	ctxMetrics := &model.ComposerHUDContextMetrics{
 		UsedTokens:           snap.LatestContextTokens,
@@ -102,7 +102,7 @@ func queryHUDCascadeRPCSnapshot(
 		SourceLabel:    srcLabel,
 		Context:        ctxMetrics,
 		Performance:    perf,
-		Routing:        buildPassiveModelHUDRouting(snap.LatestModelID),
+		Routing:        buildPassiveModelHUDRouting(s.Identities, snap.LatestModelID),
 		OptimizeStyle:  style,
 	}
 }
@@ -206,7 +206,7 @@ func buildHUDMetricsFromSessionDB(
 		modelID = strings.TrimSpace(latestRow.ModelID)
 	}
 	usedTokens := detail.LastContextTokens
-	limitTokens, physicalLimit, compThreshold, limitKind := resolveHUDContextProfile(s.ConfigStore, s.CatalogProbe, modelID, 0, domLimit)
+	limitTokens, physicalLimit, compThreshold, limitKind := resolveHUDContextProfile(s.Identities, s.ConfigStore, s.CatalogProbe, modelID, 0, domLimit)
 	remaining, usedPct := computeHUDContextPercent(usedTokens, limitTokens)
 	stepsCount := detail.StepCount
 	if stepsCount == 0 {
@@ -290,7 +290,7 @@ func buildHUDMetricsFromSessionDB(
 		SourceLabel:    srcLabel,
 		Context:        ctxMetrics,
 		Performance:    perf,
-		Routing:        buildPassiveModelHUDRouting(modelID),
+		Routing:        buildPassiveModelHUDRouting(s.Identities, modelID),
 		OptimizeStyle:  style,
 	}
 }
@@ -385,7 +385,7 @@ func buildHUDMetricsFromTranscript(
 		return nil
 	}
 
-	limitTokens, physicalLimit, compThreshold, limitKind := resolveHUDContextProfile(s.ConfigStore, s.CatalogProbe, breakdown.ModelID, 0, domLimit)
+	limitTokens, physicalLimit, compThreshold, limitKind := resolveHUDContextProfile(s.Identities, s.ConfigStore, s.CatalogProbe, breakdown.ModelID, 0, domLimit)
 	breakdown.ApplyBudgetLimit(limitTokens)
 	srcLabel := model.LocalizedText(lang, "本地估算", "Local Estimate")
 	ctxMetrics := breakdown.ToHUDContextMetrics()
@@ -402,7 +402,7 @@ func buildHUDMetricsFromTranscript(
 		SourceKind:     "transcript",
 		SourceLabel:    srcLabel,
 		Context:        ctxMetrics,
-		Routing:        buildPassiveModelHUDRouting(breakdown.ModelID),
+		Routing:        buildPassiveModelHUDRouting(s.Identities, breakdown.ModelID),
 		OptimizeStyle:  style,
 	}
 }

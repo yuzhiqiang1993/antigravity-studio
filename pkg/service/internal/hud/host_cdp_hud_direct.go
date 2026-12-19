@@ -294,7 +294,7 @@ func applyDirectHostHUDOverride(
 		quotaBadge = localizeHUDQuotaBadge(resolveHUDQuotaBadge(s.ProxyServer, accID, hostEmail, true, effectiveModel), lang)
 	}
 
-	out.Routing = buildDirectHostHUDRouting(effectiveModel, hostEmail, quotaBadge, lang)
+	out.Routing = buildDirectHostHUDRouting(s.Identities, effectiveModel, hostEmail, quotaBadge, lang)
 	localLabel := model.LocalizedText(lang, "本地记录", "Local History")
 	if wasGateway {
 		out.SourceKind = "session_db"
@@ -321,7 +321,7 @@ func applyDirectHostHUDOverride(
 		}
 		if effectiveModel != "" && !sameHUDWindowModel(out.Context.ModelID, effectiveModel) {
 			out.Context.ModelID = effectiveModel
-			out.Context.LimitTokens, out.Context.PhysicalContextLimit, out.Context.CompressionThreshold, out.Context.LimitKind = resolveHUDContextProfile(s.ConfigStore, s.CatalogProbe, effectiveModel, 0, domLimit)
+			out.Context.LimitTokens, out.Context.PhysicalContextLimit, out.Context.CompressionThreshold, out.Context.LimitKind = resolveHUDContextProfile(s.Identities, s.ConfigStore, s.CatalogProbe, effectiveModel, 0, domLimit)
 			out.Context.RemainingTokens, out.Context.UsedPercent = computeHUDContextPercent(out.Context.UsedTokens, out.Context.LimitTokens)
 		}
 	}

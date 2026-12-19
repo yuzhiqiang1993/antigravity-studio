@@ -141,7 +141,7 @@ func TestClaimBankedQuotaResetReusesRequestIdAcross401Retry(t *testing.T) {
 	t.Setenv(network.EnvCloudCodeURL, srv.URL)
 
 	refreshed := false
-	fetcher := NewFetcher(func(_ context.Context, refreshToken string) (string, error) {
+	fetcher := NewFetcher(nil, func(_ context.Context, refreshToken string) (string, error) {
 		if refreshToken != "rt-1" {
 			t.Fatalf("unexpected refresh token %q", refreshToken)
 		}
@@ -236,7 +236,7 @@ func TestRefresherClaimBankedQuotaResetUpdatesSnapshotAndRejectsConcurrentClaim(
 		t.Fatalf("save initial snapshot: %v", err)
 	}
 
-	fetcher := NewFetcher(nil, nil)
+	fetcher := NewFetcher(nil, nil, nil)
 	refresher := NewRefresher(fetcher, accountStore, nil)
 
 	type claimRes struct {

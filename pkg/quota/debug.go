@@ -13,6 +13,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 const (
@@ -123,7 +124,7 @@ func (f *Fetcher) debugAccountAPI(ctx context.Context, account model.AccountInfo
 		result.Error = err.Error()
 		return result
 	}
-	requestBody, resolvedUA, err := buildDebugRequestBody(endpoint, project, modelID, func(name, reqBody string) (string, error) {
+	requestBody, resolvedUA, err := buildDebugRequestBody(f.identities, endpoint, project, modelID, func(name, reqBody string) (string, error) {
 		return request(name, reqBody)
 	}, f.userAgentProvider)
 	if err != nil {
@@ -137,6 +138,7 @@ func (f *Fetcher) debugAccountAPI(ctx context.Context, account model.AccountInfo
 }
 
 func buildDebugRequestBody(
+	identities *store.OfficialIdentityRegistry,
 	endpoint, project, modelID string,
 	request func(string, string) (string, error),
 	uaProvider func() string,
@@ -158,7 +160,7 @@ func buildDebugRequestBody(
 		modelsRespBody, err := request("fetchAvailableModels", network.BuildFetchAvailableModelsRequestBody(project))
 		if err == nil {
 			parsedModels := parseModelQuotas(modelsRespBody)
-			probeModel = selectProbeModel(parsedModels)
+			probeModel = selectProbeModel(identities, parsedModels)
 		}
 		if probeModel == "" {
 			return nil, "", errors.New("未获取到可用于推理探测的活跃官方模型，请先同步模型目录或手动指定调试模型")

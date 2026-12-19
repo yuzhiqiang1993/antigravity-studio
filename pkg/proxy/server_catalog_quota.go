@@ -8,6 +8,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 // projectCatalogQuotaForRelay 在开启账号池调度时，使用账号池实时配额快照覆写下发给宿主的官方模型 quotaInfo。
@@ -43,7 +44,7 @@ func (s *Server) projectCatalogQuotaForRelay(body string, cfg *model.AppConfig) 
 		if customModels[model.NormalizeModelID(catalogID)] {
 			return catalog.CatalogQuotaInfoOverride{}, false
 		}
-		return resolveRelayModelQuotaOverride(accounts, quotas, excludedAccounts, catalogID, runtimeID, existing, nowSec)
+		return resolveRelayModelQuotaOverride(s.identities, accounts, quotas, excludedAccounts, catalogID, runtimeID, existing, nowSec)
 	})
 	if err != nil || projected == "" {
 		return body
@@ -52,6 +53,7 @@ func (s *Server) projectCatalogQuotaForRelay(body string, cfg *model.AppConfig) 
 }
 
 func resolveRelayModelQuotaOverride(
+	identities *store.OfficialIdentityRegistry,
 	accounts []model.AccountInfo,
 	quotas map[string]model.AccountQuotaSnapshot,
 	excludedAccounts map[string]bool,
@@ -89,10 +91,10 @@ func resolveRelayModelQuotaOverride(
 			}
 			continue
 		}
-		if !accountSupportsCatalogEntry(acc, &snap, catalogID, runtimeID, quotas) {
+		if !accountSupportsCatalogEntry(identities, acc, &snap, catalogID, runtimeID, quotas) {
 			continue
 		}
-		eval := evaluateAccountCatalogQuota(&snap, catalogID, runtimeID, family, quotas, nowSec)
+		eval := evaluateAccountCatalogQuota(identities, &snap, catalogID, runtimeID, family, quotas, nowSec)
 		switch {
 		case !eval.known:
 			hasUnknownAccount = true
@@ -136,16 +138,17 @@ func resolveRelayModelQuotaOverride(
 }
 
 func accountSupportsCatalogEntry(
+	identities *store.OfficialIdentityRegistry,
 	acc model.AccountInfo,
 	snap *model.AccountQuotaSnapshot,
 	catalogID string,
 	runtimeID string,
 	quotas map[string]model.AccountQuotaSnapshot,
 ) bool {
-	if catalogID != "" && pool.AccountSupportsModel(acc, snap, catalogID, quotas) {
+	if catalogID != "" && pool.AccountSupportsModel(identities, acc, snap, catalogID, quotas) {
 		return true
 	}
-	if runtimeID != "" && runtimeID != catalogID && pool.AccountSupportsModel(acc, snap, runtimeID, quotas) {
+	if runtimeID != "" && runtimeID != catalogID && pool.AccountSupportsModel(identities, acc, snap, runtimeID, quotas) {
 		return true
 	}
 	return false
@@ -161,6 +164,7 @@ type accountCatalogQuotaEval struct {
 }
 
 func evaluateAccountCatalogQuota(
+	identities *store.OfficialIdentityRegistry,
 	snap *model.AccountQuotaSnapshot,
 	catalogID string,
 	runtimeID string,
@@ -168,7 +172,7 @@ func evaluateAccountCatalogQuota(
 	poolQuotas map[string]model.AccountQuotaSnapshot,
 	nowSec int64,
 ) accountCatalogQuotaEval {
-	buckets := collectAccountEffectiveBuckets(snap, catalogID, runtimeID, family, poolQuotas)
+	buckets := collectAccountEffectiveBuckets(identities, snap, catalogID, runtimeID, family, poolQuotas)
 	if len(buckets) == 0 {
 		return accountCatalogQuotaEval{}
 	}
@@ -241,6 +245,7 @@ func evaluateAccountCatalogQuota(
 }
 
 func collectAccountEffectiveBuckets(
+	identities *store.OfficialIdentityRegistry,
 	snap *model.AccountQuotaSnapshot,
 	catalogID string,
 	runtimeID string,
@@ -280,7 +285,7 @@ func collectAccountEffectiveBuckets(
 		}
 	}
 	if len(buckets) == 0 && normCatalog != "" {
-		if equiv, ok := pool.ResolveAccountEquivalentModel(snap, normCatalog, poolQuotas); ok {
+		if equiv, ok := pool.ResolveAccountEquivalentModel(identities, snap, normCatalog, poolQuotas); ok {
 			appendKnownModelQuota(equiv)
 		}
 	}

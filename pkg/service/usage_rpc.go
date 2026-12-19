@@ -95,7 +95,7 @@ func queryUsageStats(s *StudioService, timeRange string, customRange *model.Cust
 		return nil, err
 	}
 	if repo == nil {
-		repo = usage.NewUsageRepository(s.paths, pricing)
+		repo = usage.NewUsageRepository(s.paths, pricing, s.identities)
 		if s.activityStore != nil && s.activityStore.DB() != nil {
 			repo.SetActivityStore(s.activityStore)
 		}
@@ -133,7 +133,7 @@ func pricingSnapshotLocked(s *StudioService) (*store.PricingCatalog, error) {
 	}
 	providerNamespaces := store.BuildProviderPricingNamespaces(cfg.Providers)
 	if s.pricing.catalog == nil {
-		s.pricing.catalog = store.NewPricingCatalog(s.paths)
+		s.pricing.catalog = store.NewPricingCatalog(s.paths, s.identities)
 	}
 	catalog := s.pricing.catalog
 	if err := catalog.ConfigureWithOverrides(path, aliases, cfg.PricingOverrides, providerNamespaces); err != nil {
@@ -286,7 +286,7 @@ func enrichActivityLogsPricing(pricing *pricingCoordinator, logs []model.Activit
 				identity = &parsed
 			}
 		}
-		keys := store.UsagePriceKeys(modelID, row.IsOfficialPassthrough, identity)
+		keys := snapshot.ModelIdentities().UsagePriceKeys(modelID, row.IsOfficialPassthrough, identity)
 		if len(keys) == 0 {
 			continue
 		}

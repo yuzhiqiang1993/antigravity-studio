@@ -12,7 +12,7 @@ import (
 func TestOfficialIdentityRegistryColdStartAndInvalidation(t *testing.T) {
 	repo, _, _, custom, at := usageQueryTestRepository(t)
 	reg := store.NewOfficialIdentityRegistry(repo.paths.ModelIdentityCacheFile())
-	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
+	repo.identities = reg
 
 	unresolved := ParsedEntry{
 		RecordID:          "host:m500",
@@ -67,7 +67,7 @@ func TestOfficialIdentityRegistryColdStartAndInvalidation(t *testing.T) {
 		t.Fatalf("cold buckets = %+v", coldStats.ModelBuckets)
 	}
 
-	prevRev := store.UsageIdentityRevision()
+	prevRev := reg.IdentityRevision()
 	changed := reg.LearnFromCatalogSnapshot(model.OfficialCatalogSnapshot{
 		SchemaVersion: 1,
 		Models: []model.OfficialCatalogModel{
@@ -82,8 +82,8 @@ func TestOfficialIdentityRegistryColdStartAndInvalidation(t *testing.T) {
 	if !changed {
 		t.Fatal("expected catalog snapshot learning to change registry")
 	}
-	if store.UsageIdentityRevision() <= prevRev {
-		t.Fatalf("identity revision did not advance: prev=%d curr=%d", prevRev, store.UsageIdentityRevision())
+	if reg.IdentityRevision() <= prevRev {
+		t.Fatalf("identity revision did not advance: prev=%d curr=%d", prevRev, reg.IdentityRevision())
 	}
 	if _, err := os.Stat(repo.paths.ModelIdentityCacheFile()); err != nil {
 		t.Fatalf("expected persisted identity cache file: %v", err)

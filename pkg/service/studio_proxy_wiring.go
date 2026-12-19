@@ -11,7 +11,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 func wireProxyRouting(svc *StudioService) {
@@ -142,7 +141,7 @@ func initializeProxyCatalog(svc *StudioService) {
 			}
 		}
 	}
-	if reg := store.DefaultOfficialIdentityRegistry(); reg != nil {
+	if reg := svc.identities; reg != nil {
 		if ver, cl := reg.CloudCodeHostBuild(); ver != "" || cl != "" {
 			if appInstalled := installedVersions[string(model.HostTypeApp)]; appInstalled == "" || appInstalled == ver {
 				network.AdvanceCloudCodeHostBuild(ver, cl)

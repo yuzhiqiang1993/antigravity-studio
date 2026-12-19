@@ -12,6 +12,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 // Claude 资格筛查服务：
@@ -79,6 +80,7 @@ func (e *RateLimitedError) Error() string { return e.Msg }
 
 // ClaudeScreeningDeps 筛查服务依赖。
 type ClaudeScreeningDeps struct {
+	Identities *store.OfficialIdentityRegistry
 	// ScreenAccount 可注入的单账号筛查实现；为空时执行真实上游探测。
 	ScreenAccount func(ctx context.Context, account model.AccountInfo, models []ClaudeModelOption, rounds int, onProgress func(step, total int, message string)) error
 	// UpdateClaudeStatus 单账号状态回写。

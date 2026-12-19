@@ -91,6 +91,9 @@ type ParsedEntry struct {
 }
 
 type UsageRepository struct {
+	identities          *store.OfficialIdentityRegistry
+	incrementalGenMu    sync.Mutex
+	incrementalGenCache map[string]incrementalGenState
 	// Lock order: queryMu -> scanGlobalMutex -> mu. Queries, scans, idle cleanup
 	// and Close share queryMu so only one full aggregation can run per repository.
 	queryMu               sync.Mutex
@@ -116,14 +119,17 @@ type UsageRepository struct {
 	rateCached    float64
 }
 
-func NewUsageRepository(paths *store.AppDataPaths, pricing *store.PricingCatalog) *UsageRepository {
+func NewUsageRepository(paths *store.AppDataPaths, pricing *store.PricingCatalog, identities *store.OfficialIdentityRegistry) *UsageRepository {
 	if paths == nil {
 		paths = store.NewAppDataPaths()
 	}
 	if pricing == nil {
-		pricing = store.NewPricingCatalog(paths)
+		pricing = store.NewPricingCatalog(paths, identities)
 	}
-	return &UsageRepository{paths: paths, pricingCatalog: pricing}
+	if identities == nil {
+		identities = pricing.ModelIdentities()
+	}
+	return &UsageRepository{paths: paths, pricingCatalog: pricing, identities: identities}
 }
 
 func (r *UsageRepository) SetDB(db *sql.DB) {
@@ -175,7 +181,7 @@ func (r *UsageRepository) TrimMemory() {
 	r.mu.Lock()
 	r.cachedEntries = nil
 	r.mu.Unlock()
-	clearIncrementalGenCache()
+	r.clearIncrementalGenCache()
 }
 
 func (r *UsageRepository) Close() error {
@@ -186,7 +192,7 @@ func (r *UsageRepository) Close() error {
 	r.clearUsageQueriesLocked()
 	r.query.fileInfo = nil
 	r.activityStore = nil
-	clearIncrementalGenCache()
+	r.clearIncrementalGenCache()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.cachedEntries = nil
@@ -292,8 +298,8 @@ func (r *UsageRepository) GetUsageStatsWithPricing(timeRange string, custom *mod
 	return r.aggregateUsageStatsLocked(start, end, now.Location(), timeRange, filters, pricing)
 }
 
-func applyCachedRawModelIdentity(entry *ParsedEntry) {
-	info := store.ResolveModelIdentityCached(entry.RawModelID)
+func (r *UsageRepository) applyCachedRawModelIdentity(entry *ParsedEntry) {
+	info := r.identities.ResolveModelIdentity(entry.RawModelID)
 	entry.ModelID, entry.DisplayName = info.CanonicalID, info.DisplayName
 	if entry.IdentityConflict {
 		entry.IdentityUncertain = true
@@ -307,7 +313,7 @@ func applyCachedRawModelIdentity(entry *ParsedEntry) {
 func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
 	path := r.paths.DeepStatsCacheFile()
 	fi, err := os.Stat(path)
-	idVer := store.UsageIdentityRevision()
+	idVer := r.identities.IdentityRevision()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.cachedEntries != nil && r.cachedIdentityVersion == idVer && err == nil && sameUsageCacheFile(fi, r.diskCacheFileInfo) {
@@ -319,7 +325,7 @@ func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
 			if r.cachedEntries != nil && r.cachedIdentityVersion != idVer {
 				for i := range r.cachedEntries {
 					if r.cachedEntries[i].RawModelID != "" {
-						applyCachedRawModelIdentity(&r.cachedEntries[i])
+						r.applyCachedRawModelIdentity(&r.cachedEntries[i])
 					}
 				}
 				r.cachedIdentityVersion = idVer
@@ -339,7 +345,7 @@ func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
 		r.cacheLoadErr = fmt.Errorf("decode usage cache: %w", err)
 		return nil, 0, 0
 	}
-	entries := expandUsageCacheEntries(cache)
+	entries := r.expandUsageCacheEntries(cache)
 	r.cachedEntries, r.cachedConvoCount, r.diskCacheUpdatedAt = entries, len(cache.Conversations), cache.UpdatedAt
 	r.cachedIdentityVersion = idVer
 	r.diskCacheVersion = cache.Version
@@ -353,7 +359,7 @@ func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
 	return entries, r.cachedConvoCount, r.diskCacheUpdatedAt
 }
 
-func expandUsageCacheEntries(cache UsageDiskCacheFile) []ParsedEntry {
+func (r *UsageRepository) expandUsageCacheEntries(cache UsageDiskCacheFile) []ParsedEntry {
 	totalEntries := 0
 	for _, conv := range cache.Conversations {
 		totalEntries += len(conv.Entries)
@@ -400,10 +406,10 @@ func expandUsageCacheEntries(cache UsageDiskCacheFile) []ParsedEntry {
 				}
 			}
 			if entry.RawModelID != "" {
-				applyCachedRawModelIdentity(&entry)
+				r.applyCachedRawModelIdentity(&entry)
 			} else {
 				if entry.ModelID == "" || entry.ModelID == "unknown" {
-					info := store.ResolveModelIdentityCached("")
+					info := r.identities.ResolveModelIdentity("")
 					entry.ModelID, entry.DisplayName = info.CanonicalID, info.DisplayName
 				} else {
 					entry.ModelID = "unresolved:" + strings.TrimPrefix(entry.ModelID, "unresolved:")

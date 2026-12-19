@@ -46,15 +46,15 @@ func TestInFlightBYOKRoutingModelLabel(t *testing.T) {
 			UpstreamModelID:  "gpt-6.2-astra",
 		},
 	}
-	if got := BuildRoutingFromSession(&sess, "", "").DisplayModel; got != sess.ModelName {
+	if got := BuildRoutingFromSession(nil, &sess, "", "").DisplayModel; got != sess.ModelName {
 		t.Fatalf("display model = %q, want %q", got, sess.ModelName)
 	}
 	sess.ModelName = sess.RequestedModelID
-	if got := BuildRoutingFromSession(&sess, "", "").DisplayModel; got != "" {
+	if got := BuildRoutingFromSession(nil, &sess, "", "").DisplayModel; got != "" {
 		t.Fatalf("upstream evidence incorrectly used as the called model: %q", got)
 	}
 	sess.UpstreamModelID = ""
-	if got := BuildRoutingFromSession(&sess, "", "").DisplayModel; got != "" {
+	if got := BuildRoutingFromSession(nil, &sess, "", "").DisplayModel; got != "" {
 		t.Fatalf("only internal identifiers available, got %q", got)
 	}
 }
@@ -65,7 +65,7 @@ func TestHistoricalRoutingKeepsModelEvidenceOnLatestRequest(t *testing.T) {
 	reported := `{"upstream_model_id":"old-target","response_model_id":"old-response"}`
 	previous := model.ActivityLog{ID: "previous", ProviderName: &provider, ModelIdentityJSON: &reported}
 	latest := model.ActivityLog{ID: "latest", ModelID: &name}
-	route := buildComposerHUDRoutingFromActivity(nil, latest, previous, nil, "", "en")
+	route := buildComposerHUDRoutingFromActivity(nil, nil, latest, previous, nil, "", "en")
 	if route.DisplayModel != name || route.UpstreamModelID != "" || route.ResponseModelID != "" {
 		t.Fatalf("prior request's evidence leaked into latest model: %+v", route)
 	}
@@ -77,8 +77,8 @@ func TestCalledModelNeverFallsBackToResponseEvidence(t *testing.T) {
 	json := `{"response_model_id":"provider-response-only","provider_model_id":"configured-target"}`
 	row := model.ActivityLog{ModelIdentityJSON: &json}
 	for _, route := range []*model.ComposerHUDRoutingMetrics{
-		BuildRoutingFromSession(&sess, "", "en"),
-		buildComposerHUDRoutingFromActivity(nil, row, row, nil, "", "en"),
+		BuildRoutingFromSession(nil, &sess, "", "en"),
+		buildComposerHUDRoutingFromActivity(nil, nil, row, row, nil, "", "en"),
 	} {
 		if route.DisplayModel != "" || route.RequestedModelID != "" || route.UpstreamModelID != "" || route.ResponseModelID != reported {
 			t.Fatalf("response used as called or sent model: %+v", route)
@@ -95,7 +95,6 @@ func TestHUDContextPreservesWorkingLimitOverPhysicalFallback(t *testing.T) {
 		MaxTokens:      &phys,
 		ContextWindow:  &phys,
 	}})
-	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
 
 	paths := store.NewAppDataPaths(t.TempDir())
 	cfgStore, err := store.NewConfigStore(paths)
@@ -111,7 +110,7 @@ func TestHUDContextPreservesWorkingLimitOverPhysicalFallback(t *testing.T) {
 		CompressionThreshold: 120_000,
 		LimitKind:            requestctx.LimitKindOfficialCompression,
 	}
-	l1Ctx := buildGatewayContextMetricsWithCandidates(cfgStore, probe, "gemini-4-neon-high", nil, "本地记录", 92_700, cb, 47, 1_000_000)
+	l1Ctx := buildGatewayContextMetricsWithCandidates(reg, cfgStore, probe, "gemini-4-neon-high", nil, "本地记录", 92_700, cb, 47, 1_000_000)
 	if l1Ctx.LimitTokens != 896_000 || l1Ctx.PhysicalContextLimit != phys ||
 		l1Ctx.CompressionThreshold != 120_000 || l1Ctx.LimitKind != requestctx.LimitKindOfficialCompression {
 		t.Fatalf("L1 fallback overwrote working limit with physical: %+v", l1Ctx)
@@ -124,13 +123,13 @@ func TestHUDContextPreservesWorkingLimitOverPhysicalFallback(t *testing.T) {
 		CompressionThreshold: 100_000,
 		LimitKind:            requestctx.LimitKindCustomCompression,
 	}
-	removedCtx := buildGatewayContextMetricsWithCandidates(cfgStore, probe, "gemini-4-neon-high", nil, "本地记录", 92_700, cbRemovedCustom, 47, 0)
+	removedCtx := buildGatewayContextMetricsWithCandidates(reg, cfgStore, probe, "gemini-4-neon-high", nil, "本地记录", 92_700, cbRemovedCustom, 47, 0)
 	if removedCtx.LimitTokens != 0 || removedCtx.PhysicalContextLimit != phys || removedCtx.LimitKind != "" || removedCtx.CompressionThreshold != 0 {
 		t.Fatalf("stale custom_compression should not survive config removal: %+v", removedCtx)
 	}
 
 	// 2. L2a 宿主语言服务回报更小的 MaxContextTokens 时，不因物理窗口退化而被丢弃
-	l2aLimit, l2aPhys, _, l2aKind := resolveHUDContextProfile(cfgStore, probe, "gemini-4-neon-high", 896_000, 1_000_000)
+	l2aLimit, l2aPhys, _, l2aKind := resolveHUDContextProfile(reg, cfgStore, probe, "gemini-4-neon-high", 896_000, 1_000_000)
 	if l2aLimit != 896_000 || l2aPhys != phys || l2aKind != "host_reported" {
 		t.Fatalf("L2a MaxContextTokens lost to physical fallback: limit=%d phys=%d kind=%q", l2aLimit, l2aPhys, l2aKind)
 	}
@@ -140,7 +139,7 @@ func TestHUDContextPreservesWorkingLimitOverPhysicalFallback(t *testing.T) {
 		Routing: &model.ComposerHUDRoutingMetrics{IsOfficial: true, DisplayModel: "gemini-4-neon-high"},
 		Context: l1Ctx,
 	}
-	dbLimit, dbPhys, dbThresh, dbKind := resolveHUDContextProfile(cfgStore, probe, "gemini-4-neon-high", 0, 1_000_000)
+	dbLimit, dbPhys, dbThresh, dbKind := resolveHUDContextProfile(reg, cfgStore, probe, "gemini-4-neon-high", 0, 1_000_000)
 	dbRem, dbPct := computeHUDContextPercent(92_700, dbLimit)
 	dbMetrics := &model.ComposerHUDMetrics{
 		Context: &model.ComposerHUDContextMetrics{
@@ -200,11 +199,10 @@ func TestHUDWorkingWindowAcrossSnapshots(t *testing.T) {
 	reg := store.NewOfficialIdentityRegistry("")
 	capacity := physical
 	reg.LearnFromCatalogModels([]model.OfficialCatalogModel{{CatalogModelID: id, ContextWindow: &capacity}})
-	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
 	coordinator := NewCoordinator()
 	now := time.Now()
 	frame := func(conversation, modelID string, revision, reported, used int64) *model.ComposerHUDContextMetrics {
-		limit, phys, threshold, kind := resolveHUDContextProfile(nil, nil, modelID, reported, 1_000_000)
+		limit, phys, threshold, kind := resolveHUDContextProfile(reg, nil, nil, modelID, reported, 1_000_000)
 		ctx := &model.ComposerHUDContextMetrics{ModelID: modelID, UsedTokens: used, LimitTokens: limit, PhysicalContextLimit: phys, CompressionThreshold: threshold, LimitKind: kind}
 		ctx.RemainingTokens, ctx.UsedPercent = computeHUDContextPercent(used, limit)
 		now = now.Add(time.Millisecond)
@@ -238,7 +236,7 @@ func TestHUDWorkingWindowAcrossSnapshots(t *testing.T) {
 		t.Fatalf("working window exceeds new capacity: %+v", smaller)
 	}
 	cb := &model.ContextBreakdown{ContextLimit: physical, PhysicalContextLimit: physical, LimitKind: requestctx.LimitKindPhysical}
-	if ctx := buildGatewayContextMetricsWithCandidates(nil, nil, id, nil, "", 89_600, cb, 0, 0); ctx.LimitTokens != 0 || ctx.PhysicalContextLimit != physical {
+	if ctx := buildGatewayContextMetricsWithCandidates(reg, nil, nil, id, nil, "", 89_600, cb, 0, 0); ctx.LimitTokens != 0 || ctx.PhysicalContextLimit != physical {
 		t.Fatalf("unverified gateway physical limit used as working limit: %+v", ctx)
 	}
 }

@@ -174,8 +174,6 @@ func main() {
 	closeLogFile := initFileLogging(paths.RootDir())
 	defer closeLogFile()
 
-	// 先装配磁盘持久化的官方模型身份注册表，再初始化 ActivityStore/AccountStore 等存储。
-	store.SetDefaultOfficialIdentityRegistry(store.NewOfficialIdentityRegistry(paths.ModelIdentityCacheFile()))
 	instanceLock := &host.AppInstanceLock{}
 	if !instanceLock.TryAcquire(paths.GoAppLockFile(), 600) {
 		log.Println("⚠️ 已有 Antigravity Studio (Go) 实例正在运行，拒绝重复启动以避免端口冲突与配置踩踏")

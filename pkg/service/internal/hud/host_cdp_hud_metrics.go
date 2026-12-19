@@ -8,6 +8,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 func BuildMetrics(
@@ -52,7 +53,7 @@ func BuildMetrics(
 	subagents, inFlightSubTokens := collectHUDSubagentsSummary(s, ctx, convID, nowMs, lang, activeSessions)
 	subagentOverlayApplied := false
 	if inFlight == nil && !hostDirect {
-		subagentOverlayApplied = applyActiveSubagentHUDRouting(base, subagents)
+		subagentOverlayApplied = applyActiveSubagentHUDRouting(s.Identities, base, subagents)
 	}
 	if inFlight == nil && !subagentOverlayApplied && (hostDirect || isPassiveDirectHUDSnapshot(base)) {
 		applyDirectHostHUDOverride(s, ctx, hostType, convID, base, domModelLabel, domLimit, lang)
@@ -117,7 +118,7 @@ func BuildMetrics(
 // applyActiveSubagentHUDRouting 在 Studio 代理开启且主会话等待子代理时，
 // 若活跃网关子代理共用同一承接账号（或主会话本身缺少网关路由），用子代理实际消耗额度的路由覆写顶栏展示，
 // 防止回退到被动本地快照后误显示宿主登录账号与错误额度。
-func applyActiveSubagentHUDRouting(base *model.ComposerHUDMetrics, subagents *model.ComposerHUDSubagentSummary) bool {
+func applyActiveSubagentHUDRouting(identities *store.OfficialIdentityRegistry, base *model.ComposerHUDMetrics, subagents *model.ComposerHUDSubagentSummary) bool {
 	if base == nil || base.SourceKind == "empty" || subagents == nil || subagents.ActiveCount <= 0 {
 		return false
 	}
@@ -176,7 +177,7 @@ func applyActiveSubagentHUDRouting(base *model.ComposerHUDMetrics, subagents *mo
 		nextRouting.QuotaBadge = chosen.QuotaBadge
 	}
 	if nextRouting.DisplayModel == "" {
-		nextRouting.DisplayModel = CompactModelLabel("", "", "", "", chosen.DisplayModel, chosen.ModelID)
+		nextRouting.DisplayModel = CompactModelLabel(identities, "", "", "", "", chosen.DisplayModel, chosen.ModelID)
 	}
 	base.Routing = &nextRouting
 	if base.Performance != nil {

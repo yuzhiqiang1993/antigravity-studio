@@ -79,7 +79,7 @@ func TestRefreshAllWithOptionsChecksDarkSuspendedAccountsSerially(t *testing.T) 
 	if err := accStore.SaveAccounts(accounts); err != nil {
 		t.Fatal(err)
 	}
-	svc := NewQuotaService(quota.NewFetcher(nil, nil, fixtureQuotaUserAgent), accStore, nil, nil, nil)
+	svc := NewQuotaService(quota.NewFetcher(nil, nil, nil, fixtureQuotaUserAgent), accStore, nil, nil, nil)
 
 	// 1. 默认 RefreshAll 不发送推理探针
 	resPlain, err := svc.RefreshAll(context.Background())
@@ -149,7 +149,7 @@ func TestRefreshAllWithOptionsDoesNotCollapseIntoInFlightPlainBatch(t *testing.T
 	_ = accStore.SaveAccounts([]model.AccountInfo{
 		{ID: "a1", Status: model.AccountStatusActive, Profile: model.AccountProfile{Email: "a1@example.com"}, Tokens: model.OAuthTokens{AccessToken: "tok-1"}},
 	})
-	svc := NewQuotaService(quota.NewFetcher(nil, nil, fixtureQuotaUserAgent), accStore, nil, nil, nil)
+	svc := NewQuotaService(quota.NewFetcher(nil, nil, nil, fixtureQuotaUserAgent), accStore, nil, nil, nil)
 
 	plainDone := make(chan error, 1)
 	go func() {
@@ -215,7 +215,7 @@ func TestRefreshAccountWithOptionsAndCheckAccountAvailability(t *testing.T) {
 		Tokens:  model.OAuthTokens{AccessToken: "tok-single"},
 	}
 	_ = accStore.SaveAccount(acc)
-	svc := NewQuotaService(quota.NewFetcher(nil, nil, fixtureQuotaUserAgent), accStore, nil, nil, NewEventBus())
+	svc := NewQuotaService(quota.NewFetcher(nil, nil, nil, fixtureQuotaUserAgent), accStore, nil, nil, NewEventBus())
 
 	// 1. 单刷关闭检测时，不触发探针
 	resNoProbe, err := svc.RefreshAccountWithOptions(context.Background(), acc.ID, false)

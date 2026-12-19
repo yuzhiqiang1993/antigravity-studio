@@ -78,7 +78,7 @@ func TestResolveModelContextProfilePlanAOfficialAndCustomAndBYOK(t *testing.T) {
 	probe := planACatalogProbe(t)
 
 	// 1. 官方检查点工作上限优先于 1M 物理窗口
-	officialProfile := resolveModelContextProfile([]string{"gemini-4-argon-medium"}, &model.AppConfig{}, probe)
+	officialProfile := resolveModelContextProfile(nil, []string{"gemini-4-argon-medium"}, &model.AppConfig{}, probe)
 	if officialProfile.WorkingLimit != 256000 || officialProfile.PhysicalLimit != 1048576 || officialProfile.CompressionThreshold != 50000 || officialProfile.LimitKind != requestctx.LimitKindOfficialCompression {
 		t.Fatalf("unexpected official Plan A profile: %+v", officialProfile)
 	}
@@ -107,13 +107,13 @@ func TestResolveModelContextProfilePlanAOfficialAndCustomAndBYOK(t *testing.T) {
 			},
 		},
 	}
-	customProfile := resolveModelContextProfile([]string{"gemini-4-argon-medium"}, customCfg, probe)
+	customProfile := resolveModelContextProfile(nil, []string{"gemini-4-argon-medium"}, customCfg, probe)
 	if customProfile.WorkingLimit != 500000 || customProfile.PhysicalLimit != 1048576 || customProfile.CompressionThreshold != 120000 || customProfile.LimitKind != requestctx.LimitKindCustomCompression {
 		t.Fatalf("unexpected custom override Plan A profile: %+v", customProfile)
 	}
 
 	// 3. 无 checkpointer 实验配置的官方模型回退物理窗口
-	noCheckpointerProfile := resolveModelContextProfile([]string{"tab_jump_flash_lite_preview"}, customCfg, probe)
+	noCheckpointerProfile := resolveModelContextProfile(nil, []string{"tab_jump_flash_lite_preview"}, customCfg, probe)
 	if noCheckpointerProfile.WorkingLimit != 16384 || noCheckpointerProfile.PhysicalLimit != 16384 || noCheckpointerProfile.CompressionThreshold != 0 || noCheckpointerProfile.LimitKind != requestctx.LimitKindPhysical {
 		t.Fatalf("unexpected non-checkpointer profile: %+v", noCheckpointerProfile)
 	}
@@ -124,7 +124,7 @@ func TestResolveModelContextProfilePlanAOfficialAndCustomAndBYOK(t *testing.T) {
 		BindingID: "binding-unset",
 		Binding:   &model.ProviderModelBinding{BindingID: "binding-unset", Source: "byok"},
 	}
-	if p := resolveModelContextProfile([]string{"gemini-4-argon-medium"}, customCfg, probe, unsetBYOK); p.WorkingLimit != 0 || p.PhysicalLimit != 0 || p.LimitKind != "" {
+	if p := resolveModelContextProfile(nil, []string{"gemini-4-argon-medium"}, customCfg, probe, unsetBYOK); p.WorkingLimit != 0 || p.PhysicalLimit != 0 || p.LimitKind != "" {
 		t.Fatalf("expected empty profile for isolated unset BYOK, got %+v", p)
 	}
 
@@ -156,7 +156,7 @@ func TestResolveModelContextProfilePlanAOfficialAndCustomAndBYOK(t *testing.T) {
 			},
 		},
 	}
-	byokProfile := resolveModelContextProfile([]string{"gemini-4-argon-medium"}, byokCfg, probe, configuredBYOK)
+	byokProfile := resolveModelContextProfile(nil, []string{"gemini-4-argon-medium"}, byokCfg, probe, configuredBYOK)
 	if byokProfile.WorkingLimit != 120000 || byokProfile.PhysicalLimit != 200000 || byokProfile.CompressionThreshold != 40000 || byokProfile.LimitKind != requestctx.LimitKindCustomCompression {
 		t.Fatalf("unexpected BYOK Plan A profile: %+v", byokProfile)
 	}
@@ -165,7 +165,7 @@ func TestResolveModelContextProfilePlanAOfficialAndCustomAndBYOK(t *testing.T) {
 	reg := inflight.NewRegistry()
 	defer reg.Close()
 	reg.SetContextProfileResolver(func(candidates ...string) requestctx.ModelContextProfile {
-		return resolveModelContextProfile(candidates, &model.AppConfig{}, probe)
+		return resolveModelContextProfile(nil, candidates, &model.AppConfig{}, probe)
 	})
 	reqID := reg.RegisterSession(nil, "sess-plan-a", "app", "a@example.com", "Gemini 4 Argon (Medium)", false, true, "acc-1", model.SessionAttribution{
 		RuntimeModelID: "gemini-4-argon-medium",
@@ -257,32 +257,31 @@ func TestResolveModelContextLimitPriority(t *testing.T) {
 		},
 	}
 
-	if got := requestctx.ResolveModelContextLimit([]string{"gemini-3.8-flash-high"}, cfg, probe, directRoute); got != 256000 {
+	if got := requestctx.ResolveModelContextLimit(nil, []string{"gemini-3.8-flash-high"}, cfg, probe, directRoute); got != 256000 {
 		t.Fatalf("expected byok.BYOKRoute limit 256000 to win, got %d", got)
 	}
-	if got := requestctx.ResolveModelContextLimit([]string{"gemini-3.8-flash-high"}, cfg, probe, unsetRoute); got != 0 {
+	if got := requestctx.ResolveModelContextLimit(nil, []string{"gemini-3.8-flash-high"}, cfg, probe, unsetRoute); got != 0 {
 		t.Fatalf("expected explicit unset byok.BYOKRoute not to leak official catalog limit, got %d", got)
 	}
-	if got := requestctx.ResolveModelContextLimit([]string{"byok-group-auto-deepseek"}, cfg, probe); got != 131072 {
+	if got := requestctx.ResolveModelContextLimit(nil, []string{"byok-group-auto-deepseek"}, cfg, probe); got != 131072 {
 		t.Fatalf("expected BYOK config limit 131072, got %d", got)
 	}
-	if got := requestctx.ResolveModelContextLimit([]string{"shared-name-model"}, cfg, probe); got != 0 {
+	if got := requestctx.ResolveModelContextLimit(nil, []string{"shared-name-model"}, cfg, probe); got != 0 {
 		t.Fatalf("expected unset BYOK config variant not to leak official limit, got %d", got)
 	}
-	if got := requestctx.ResolveModelContextLimit([]string{"gemini-3.8-flash-high"}, cfg, probe); got != 1048576 {
+	if got := requestctx.ResolveModelContextLimit(nil, []string{"gemini-3.8-flash-high"}, cfg, probe); got != 1048576 {
 		t.Fatalf("expected official maxTokens 1048576, got %d", got)
 	}
-	if got := requestctx.ResolveModelContextLimit([]string{"claude-opus-5-5-thinking"}, cfg, probe); got != 1000000 {
+	if got := requestctx.ResolveModelContextLimit(nil, []string{"claude-opus-5-5-thinking"}, cfg, probe); got != 1000000 {
 		t.Fatalf("expected official contextWindow 1000000 over maxTokens, got %d", got)
 	}
-	if got := requestctx.ResolveModelContextLimit([]string{"completely-unknown-model"}, cfg, probe); got != 0 {
+	if got := requestctx.ResolveModelContextLimit(nil, []string{"completely-unknown-model"}, cfg, probe); got != 0 {
 		t.Fatalf("expected unknown model limit 0, got %d", got)
 	}
 }
 
 func TestResolveModelContextLimitRegistryAndSuffixFallback(t *testing.T) {
 	reg := store.NewOfficialIdentityRegistry("")
-	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
 
 	ctxWin := int64(300000)
 	reg.LearnFromCatalogModels([]model.OfficialCatalogModel{{
@@ -292,16 +291,16 @@ func TestResolveModelContextLimitRegistryAndSuffixFallback(t *testing.T) {
 		ContextWindow:  &ctxWin,
 	}})
 
-	if got := requestctx.ResolveModelContextLimit([]string{"MODEL_PLACEHOLDER_M418"}, nil, nil); got != 300000 {
+	if got := requestctx.ResolveModelContextLimit(reg, []string{"MODEL_PLACEHOLDER_M418"}, nil, nil); got != 300000 {
 		t.Fatalf("expected learned registry placeholder limit 300000, got %d", got)
 	}
-	if got := requestctx.ResolveModelContextLimit([]string{"claude-opus-5-5[1m]"}, nil, nil); got != 1000000 {
+	if got := requestctx.ResolveModelContextLimit(reg, []string{"claude-opus-5-5[1m]"}, nil, nil); got != 1000000 {
 		t.Fatalf("expected bracket suffix [1m] limit 1000000, got %d", got)
 	}
-	if got := requestctx.ResolveModelContextLimit([]string{"custom-model[200k]"}, nil, nil); got != 200000 {
+	if got := requestctx.ResolveModelContextLimit(reg, []string{"custom-model[200k]"}, nil, nil); got != 200000 {
 		t.Fatalf("expected bracket suffix [200k] limit 200000, got %d", got)
 	}
-	if got := requestctx.ResolveModelContextLimit([]string{"unseen-without-tag"}, nil, nil); got != 0 {
+	if got := requestctx.ResolveModelContextLimit(reg, []string{"unseen-without-tag"}, nil, nil); got != 0 {
 		t.Fatalf("expected unknown limit 0, got %d", got)
 	}
 }

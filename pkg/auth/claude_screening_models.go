@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 func appendUniqueTrimmed(dst []string, values ...string) []string {
@@ -29,7 +30,7 @@ func (s *ClaudeScreeningService) resolveAccountClaudeModels(account model.Accoun
 	allowedByID := make(map[string]model.ModelQuotaInfo)
 	var snapshotOptions []ClaudeModelOption
 	for _, q := range snap.Models {
-		if !isClaudeQuotaModel(q) || isWakeModelDisabled(q.ID, q.Disabled) {
+		if !isClaudeQuotaModel(s.deps.Identities, q) || isWakeModelDisabled(q.ID, q.Disabled) {
 			continue
 		}
 		opt := buildClaudeOptionFromQuota(q)
@@ -143,7 +144,7 @@ func ExtractClaudeModels(models []model.OfficialCatalogModel) []ClaudeModelOptio
 }
 
 // ExtractClaudeModelsWithQuotas 从官方目录与账号快照中合并提取非禁用 Claude 族候选模型。
-func ExtractClaudeModelsWithQuotas(models []model.OfficialCatalogModel, quotas map[string]model.AccountQuotaSnapshot) []ClaudeModelOption {
+func ExtractClaudeModelsWithQuotas(identities *store.OfficialIdentityRegistry, models []model.OfficialCatalogModel, quotas map[string]model.AccountQuotaSnapshot) []ClaudeModelOption {
 	out := ExtractClaudeModels(models)
 	if len(quotas) == 0 {
 		return out
@@ -161,7 +162,7 @@ func ExtractClaudeModelsWithQuotas(models []model.OfficialCatalogModel, quotas m
 			continue
 		}
 		for _, q := range snap.Models {
-			if !isClaudeQuotaModel(q) || isWakeModelDisabled(q.ID, q.Disabled) {
+			if !isClaudeQuotaModel(identities, q) || isWakeModelDisabled(q.ID, q.Disabled) {
 				continue
 			}
 			norm := wakeModelKey(q.ID)
@@ -176,11 +177,11 @@ func ExtractClaudeModelsWithQuotas(models []model.OfficialCatalogModel, quotas m
 	return append(out, extra...)
 }
 
-func isClaudeQuotaModel(q model.ModelQuotaInfo) bool {
+func isClaudeQuotaModel(identities *store.OfficialIdentityRegistry, q model.ModelQuotaInfo) bool {
 	if q.Family != nil && strings.EqualFold(strings.TrimSpace(*q.Family), "claude") {
 		return true
 	}
-	return isClaudeModelName(q.ID) || (q.RuntimeModelID != "" && isClaudeModelName(q.RuntimeModelID))
+	return isClaudeModelName(identities, q.ID) || (q.RuntimeModelID != "" && isClaudeModelName(identities, q.RuntimeModelID))
 }
 
 func buildClaudeOptionFromQuota(q model.ModelQuotaInfo) ClaudeModelOption {

@@ -30,7 +30,7 @@ func (s *StudioService) start() {
 		log.Printf("[Pricing] 启动计价失败: %v", err)
 	}
 	if s.usageRepo == nil {
-		s.usageRepo = usage.NewUsageRepository(s.paths, s.pricing.catalog)
+		s.usageRepo = usage.NewUsageRepository(s.paths, s.pricing.catalog, s.identities)
 		if s.activityStore != nil && s.activityStore.DB() != nil {
 			s.usageRepo.SetActivityStore(s.activityStore)
 		}
@@ -38,7 +38,7 @@ func (s *StudioService) start() {
 	s.pricing.commitMu.Unlock()
 	loadOfficialCatalogCache(s)
 	if s.quotaPoller == nil {
-		learnStoredAccountQuotas(s.accountStore)
+		learnStoredAccountQuotas(s.identities, s.accountStore)
 	}
 	if s.hostAccountSync != nil {
 		s.hostAccountSync.Start(5 * time.Second)

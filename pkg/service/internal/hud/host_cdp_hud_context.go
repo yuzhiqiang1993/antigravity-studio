@@ -38,6 +38,7 @@ func hudContextModelName(id string, cfg *model.AppConfig) string {
 }
 
 func buildGatewayContextMetricsWithCandidates(
+	identities *store.OfficialIdentityRegistry,
 	cfgStore *store.ConfigStore,
 	catalogProbe *catalog.Probe,
 	modelID string,
@@ -73,7 +74,7 @@ func buildGatewayContextMetricsWithCandidates(
 	}
 
 	candidates := append(append([]string(nil), modelCandidates...), modelID)
-	limitTokens, physicalLimit, compThreshold, limitKind := resolveHUDContextProfileCandidates(cfgStore, catalogProbe, candidates, cbLimit, cbLimitKind, domLimit)
+	limitTokens, physicalLimit, compThreshold, limitKind := resolveHUDContextProfileCandidates(identities, cfgStore, catalogProbe, candidates, cbLimit, cbLimitKind, domLimit)
 	if cbPhysical > 0 && (physicalLimit <= 0 || limitKind == "" || limitKind == "host_reported" || (limitTokens == cbLimit && cbPhysical > physicalLimit)) {
 		physicalLimit = cbPhysical
 	}
@@ -114,16 +115,18 @@ func buildEmptyComposerHUDMetrics(convID string, style model.PromptOptimizeStyle
 }
 
 func resolveHUDContextProfile(
+	identities *store.OfficialIdentityRegistry,
 	cfgStore *store.ConfigStore,
 	probe *catalog.Probe,
 	modelID string,
 	overrideLimit int64,
 	domLimit int64,
 ) (limitTokens, physicalLimit, compressionThreshold int64, limitKind string) {
-	return resolveHUDContextProfileCandidates(cfgStore, probe, []string{modelID}, overrideLimit, "host_reported", domLimit)
+	return resolveHUDContextProfileCandidates(identities, cfgStore, probe, []string{modelID}, overrideLimit, "host_reported", domLimit)
 }
 
 func resolveHUDContextProfileCandidates(
+	identities *store.OfficialIdentityRegistry,
 	cfgStore *store.ConfigStore,
 	probe *catalog.Probe,
 	modelCandidates []string,
@@ -135,7 +138,7 @@ func resolveHUDContextProfileCandidates(
 	if cfgStore != nil {
 		cfg = cfgStore.ReadOnlySnapshot()
 	}
-	profile := requestctx.ResolveModelContextProfile(modelCandidates, cfg, probe)
+	profile := requestctx.ResolveModelContextProfile(identities, modelCandidates, cfg, probe)
 	physicalLimit = profile.PhysicalLimit
 	// DOM 只报告模型选择按钮上的标称容量，可能经过取整。
 	if physicalLimit <= 0 {

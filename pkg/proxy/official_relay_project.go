@@ -189,9 +189,9 @@ func (p *officialPipeline) resolveRelayedEquivalentWireModel() string {
 	if srcModelID == "" {
 		return ""
 	}
-	equiv, matched := pool.ResolveAccountEquivalentModel(&targetSnap, srcModelID)
+	equiv, matched := pool.ResolveAccountEquivalentModel(p.server.identities, &targetSnap, srcModelID)
 	if !matched {
-		equiv, matched = pool.ResolveAccountEquivalentModel(&targetSnap, srcModelID, p.server.accountStore.QuotasSnapshotReadOnly())
+		equiv, matched = pool.ResolveAccountEquivalentModel(p.server.identities, &targetSnap, srcModelID, p.server.accountStore.QuotasSnapshotReadOnly())
 	}
 	if !matched {
 		return ""

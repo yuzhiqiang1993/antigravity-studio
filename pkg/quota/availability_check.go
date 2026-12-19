@@ -142,7 +142,7 @@ func (r *Refresher) CheckAccountAvailability(ctx context.Context, account model.
 	projectID := strings.TrimSpace(latest.CloudCodeProjectID)
 	probeModel := ""
 	if hasExisting && !existing.IsForbidden && !existing.IsError {
-		probeModel = selectProbeModel(existing.Models)
+		probeModel = selectProbeModel(r.fetcher.identities, existing.Models)
 	}
 
 	canUseFastPath := !latest.IsSuspended() &&

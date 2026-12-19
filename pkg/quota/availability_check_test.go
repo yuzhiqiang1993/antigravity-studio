@@ -97,7 +97,7 @@ func TestCheckAccountAvailabilityFastPathSuspended(t *testing.T) {
 	}
 	acc := seedHealthyUltraAccount(t, accStore, "acc-dark-ban", "darkban@example.com")
 	broadcaster := &probeTestBroadcaster{}
-	refresher := NewRefresher(NewFetcher(nil, nil, probeTestUserAgent), accStore, broadcaster)
+	refresher := NewRefresher(NewFetcher(nil, nil, nil, probeTestUserAgent), accStore, broadcaster)
 
 	res, err := refresher.CheckAccountAvailability(context.Background(), acc)
 	if err != nil {
@@ -149,7 +149,7 @@ func TestCheckAccountAvailabilityFastPathAvailableAndInconclusive(t *testing.T) 
 		t.Fatal(err)
 	}
 	acc := seedHealthyUltraAccount(t, accStore, "acc-ok", "ok@example.com")
-	refresher := NewRefresher(NewFetcher(nil, nil, probeTestUserAgent), accStore, &probeTestBroadcaster{})
+	refresher := NewRefresher(NewFetcher(nil, nil, nil, probeTestUserAgent), accStore, &probeTestBroadcaster{})
 
 	res, err := refresher.CheckAccountAvailability(context.Background(), acc)
 	if err != nil || res.Status != model.AvailabilityProbeAvailable {
@@ -187,7 +187,7 @@ func TestCheckAccountAvailabilityFastPathValidationRequired(t *testing.T) {
 	}
 	acc := seedHealthyUltraAccount(t, accStore, "acc-val", "val@example.com")
 	broadcaster := &probeTestBroadcaster{}
-	refresher := NewRefresher(NewFetcher(nil, nil, probeTestUserAgent), accStore, broadcaster)
+	refresher := NewRefresher(NewFetcher(nil, nil, nil, probeTestUserAgent), accStore, broadcaster)
 
 	res, err := refresher.CheckAccountAvailability(context.Background(), acc)
 	if err != nil || res.Status != model.AvailabilityProbeVerificationRequired {
@@ -238,7 +238,7 @@ func TestCheckAccountAvailabilitySuspendedAccountRecovery(t *testing.T) {
 	if err := accStore.SaveAccount(acc); err != nil {
 		t.Fatal(err)
 	}
-	refresher := NewRefresher(NewFetcher(nil, nil, probeTestUserAgent), accStore, &probeTestBroadcaster{})
+	refresher := NewRefresher(NewFetcher(nil, nil, nil, probeTestUserAgent), accStore, &probeTestBroadcaster{})
 
 	res, err := refresher.CheckAccountAvailability(context.Background(), acc)
 	if err != nil {
@@ -286,7 +286,7 @@ func TestRefreshWithProbeStage4ValidationRequired(t *testing.T) {
 	if err := accStore.SaveAccount(acc); err != nil {
 		t.Fatal(err)
 	}
-	refresher := NewRefresher(NewFetcher(nil, nil, probeTestUserAgent), accStore, nil)
+	refresher := NewRefresher(NewFetcher(nil, nil, nil, probeTestUserAgent), accStore, nil)
 	snap, outcome, _, err := refresher.RefreshAccountSinceWithProbe(WithInferenceProbe(context.Background()), acc, time.Now())
 	if err != nil {
 		t.Fatalf("RefreshAccountSinceWithProbe: %v", err)

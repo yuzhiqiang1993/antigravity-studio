@@ -13,7 +13,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 // IsOfficialCatalogPath 判定是否为宿主拉取模型目录的请求。
@@ -432,7 +431,7 @@ func (s *Server) learnAndSeedOfficialCatalogWithParsed(rawBody string, identityM
 		return false
 	}
 	if len(identityModels) > 0 {
-		if reg := store.DefaultOfficialIdentityRegistry(); reg != nil {
+		if reg := s.identities; reg != nil {
 			reg.LearnFromCatalogModels(identityModels)
 		}
 	}

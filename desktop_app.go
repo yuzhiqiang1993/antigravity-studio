@@ -67,11 +67,12 @@ func newDesktopApp(paths *store.AppDataPaths) (*desktopApp, error) {
 	if err != nil {
 		return nil, err
 	}
-	activityStore, err := store.NewActivityStore(paths)
+	identities := store.NewOfficialIdentityRegistry(paths.ModelIdentityCacheFile())
+	activityStore, err := store.NewActivityStore(paths, identities)
 	if err != nil {
 		return nil, err
 	}
-	pricingCatalog := store.NewPricingCatalog(paths)
+	pricingCatalog := store.NewPricingCatalog(paths, identities)
 
 	parentResolver := host.NewParentSessionResolver("")
 	parentSessionResolver := parentResolver.ResolveParentSessionID
@@ -83,6 +84,7 @@ func newDesktopApp(paths *store.AppDataPaths) (*desktopApp, error) {
 	accountPool := pool.NewAccountPool(
 		accountStore,
 		pool.WithConfigStore(configStore),
+		pool.WithModelIdentities(identities),
 		pool.WithQuotaStore(store.NewAccountQuotaStore(accountStore)),
 		pool.WithParentSessionResolver(parentSessionResolver),
 		pool.WithRuntimeStatePath(paths.PoolRuntimeStateFile()),
@@ -126,6 +128,7 @@ func newDesktopApp(paths *store.AppDataPaths) (*desktopApp, error) {
 		accountPool,
 		proxyServer,
 		service.StudioServiceDependencies{
+			Identities:               identities,
 			ClientRegistry:           clientRegistry,
 			OAuthManager:             oauthManager,
 			Paths:                    paths,

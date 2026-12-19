@@ -141,7 +141,7 @@ func applyInFlightHUDMetrics(
 		copyRouting := *base.Routing
 		routing = &copyRouting
 	} else {
-		routing = BuildRoutingFromSession(sess, perf.QuotaBadge, lang)
+		routing = BuildRoutingFromSession(s.Identities, sess, perf.QuotaBadge, lang)
 	}
 
 	return &model.ComposerHUDMetrics{
@@ -211,7 +211,7 @@ func inFlightHUDContext(s *Deps, base *model.ComposerHUDMetrics, sess *model.Act
 		if prevCtx != nil {
 			stepsCount = prevCtx.StepsCount
 		}
-		ctxMetrics := buildGatewayContextMetricsWithCandidates(s.ConfigStore, s.CatalogProbe, modelID, candidates, sourceLabel, sess.ContextTokens, sess.ContextBreakdown, stepsCount, domLimit)
+		ctxMetrics := buildGatewayContextMetricsWithCandidates(s.Identities, s.ConfigStore, s.CatalogProbe, modelID, candidates, sourceLabel, sess.ContextTokens, sess.ContextBreakdown, stepsCount, domLimit)
 		if sameModel {
 			inheritWorkingContextLimit(ctxMetrics, prevCtx, false, candidates, prevModelIDs)
 		}
@@ -230,7 +230,7 @@ func inFlightHUDContext(s *Deps, base *model.ComposerHUDMetrics, sess *model.Act
 		return &copyCtx
 	}
 	// 会话中切换模型后本轮尚未返回 usage：保留当前已用上下文水位，按新模型重算窗口上限，避免误隐藏整块上下文。
-	limitTokens, physicalLimit, compThreshold, limitKind := resolveHUDContextProfileCandidates(s.ConfigStore, s.CatalogProbe, candidates, 0, "", domLimit)
+	limitTokens, physicalLimit, compThreshold, limitKind := resolveHUDContextProfileCandidates(s.Identities, s.ConfigStore, s.CatalogProbe, candidates, 0, "", domLimit)
 	remaining, usedPct := computeHUDContextPercent(prevCtx.UsedTokens, limitTokens)
 	return &model.ComposerHUDContextMetrics{
 		UsedTokens:           prevCtx.UsedTokens,

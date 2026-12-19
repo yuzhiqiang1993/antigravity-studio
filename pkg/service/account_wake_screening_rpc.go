@@ -103,7 +103,7 @@ func (s *StudioService) GetAvailableClaudeModels() []auth.ClaudeModelOption {
 	if s.accountStore != nil {
 		quotas = s.accountStore.GetQuotas()
 	}
-	models := auth.ExtractClaudeModelsWithQuotas(officialModels, quotas)
+	models := auth.ExtractClaudeModelsWithQuotas(s.identities, officialModels, quotas)
 	s.claudeScreening.SetAvailableModels(models)
 	return models
 }

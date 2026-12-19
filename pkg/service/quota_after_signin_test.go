@@ -40,7 +40,7 @@ func TestRefreshQuotaAfterSignInFetchesImmediately(t *testing.T) {
 	defer cancel()
 	svc := &StudioService{
 		accountStore: accountStore,
-		quotaService: NewQuotaService(quota.NewFetcher(nil, nil, fixtureQuotaUserAgent), accountStore, nil, nil, nil),
+		quotaService: NewQuotaService(quota.NewFetcher(nil, nil, nil, fixtureQuotaUserAgent), accountStore, nil, nil, nil),
 		lifecycle:    serviceLifecycle{ctx: ctx},
 	}
 

@@ -15,12 +15,6 @@ import (
 
 const officialIdentityCacheSchemaVersion = 1
 
-var (
-	defaultRegistryMu       sync.RWMutex
-	defaultRegistryInst     = NewOfficialIdentityRegistry("")
-	globalIdentitySwitchSeq atomic.Uint64
-)
-
 // OfficialIdentityCacheFile 描述 .model_identity_cache.json 的持久化结构（Schema v1）。
 // CloudCodeHostBuildCache 描述单个宿主持久化到本地缓存的构建档案。
 type CloudCodeHostBuildCache struct {
@@ -44,6 +38,7 @@ type OfficialIdentityCacheFile struct {
 
 // OfficialIdentityRegistry 维护运行期动态学习到的官方模型占位符、展示名、家族与上下文窗口。
 type OfficialIdentityRegistry struct {
+	resolved              sync.Map // 解析结果只对当前注册表及其版本生效。
 	mu                    sync.RWMutex
 	diskMu                sync.Mutex // 串行化缓存快照写盘，避免持有读写锁 r.mu 时执行磁盘 I/O
 	savedRevision         uint64     // 仅在 diskMu 内读写，防止乱序落盘旧快照覆盖新版本
@@ -76,37 +71,6 @@ func NewOfficialIdentityRegistry(cacheFile string) *OfficialIdentityRegistry {
 		reg.loadFromDisk()
 	}
 	return reg
-}
-
-// DefaultOfficialIdentityRegistry 返回进程级共享动态身份注册表。
-func DefaultOfficialIdentityRegistry() *OfficialIdentityRegistry {
-	defaultRegistryMu.RLock()
-	reg := defaultRegistryInst
-	defaultRegistryMu.RUnlock()
-	return reg
-}
-
-// SetDefaultOfficialIdentityRegistry 替换共享动态身份注册表并返回恢复函数。
-func SetDefaultOfficialIdentityRegistry(reg *OfficialIdentityRegistry) (restore func()) {
-	if reg == nil {
-		reg = NewOfficialIdentityRegistry("")
-	}
-	defaultRegistryMu.Lock()
-	prev := defaultRegistryInst
-	defaultRegistryInst = reg
-	defaultRegistryMu.Unlock()
-	globalIdentitySwitchSeq.Add(1)
-	return func() {
-		defaultRegistryMu.Lock()
-		defaultRegistryInst = prev
-		defaultRegistryMu.Unlock()
-		globalIdentitySwitchSeq.Add(1)
-	}
-}
-
-// UsageIdentityRevision 返回影响用量模型归约缓存的组合版本号。
-func UsageIdentityRevision() uint64 {
-	return globalIdentitySwitchSeq.Load() + DefaultOfficialIdentityRegistry().IdentityRevision()
 }
 
 // IdentityRevision 返回当前注册表的修订版本号。

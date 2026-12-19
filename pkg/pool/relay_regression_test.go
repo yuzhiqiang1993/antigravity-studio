@@ -163,7 +163,7 @@ func (p *AccountPool) lastGaspForTest(
 	host *model.AccountInfo, accounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot,
 	cfg model.AccountPoolRelayConfig, dCtx model.AccountDecisionContext,
 ) *model.AccountSelectionDecision {
-	remaining, opts, valid := prepareCandidateAdmission(accounts, quotas, dCtx, cfg, p.cooldownTracker, p.circuitBreaker, true, true)
+	remaining, opts, valid := prepareCandidateAdmission(nil, accounts, quotas, dCtx, cfg, p.cooldownTracker, p.circuitBreaker, true, true)
 	if !valid {
 		return nil
 	}

@@ -9,7 +9,6 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 const (
@@ -364,7 +363,7 @@ func summarizeActiveHUDSubagents(s *Deps, activeList []*hudSubagentWorkState, la
 		}
 		if st.item.DisplayModel == "" {
 			cfg := s.ConfigStore.ReadOnlySnapshot()
-			st.item.DisplayModel = store.FirstNonInternalModelCandidate(hudContextModelName(st.item.ModelID, cfg), st.item.ModelID)
+			st.item.DisplayModel = s.Identities.FirstNonInternalModelCandidate(hudContextModelName(st.item.ModelID, cfg), st.item.ModelID)
 			if profile := st.reasoningProfile; st.item.DisplayModel != "" && profile != nil && profile.Level != nil {
 				st.item.DisplayModel = model.FormatActivityModelLabel(st.item.DisplayModel, *profile.Level)
 			}

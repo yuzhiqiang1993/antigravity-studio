@@ -468,7 +468,7 @@ func TestSessionSubagentTreeAndCascadeDelete(t *testing.T) {
 	}
 	root := filepath.Join(home, "runtime")
 	paths := store.NewAppDataPaths(home)
-	actStore, err := store.NewActivityStore(paths)
+	actStore, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatalf("NewActivityStore: %v", err)
 	}

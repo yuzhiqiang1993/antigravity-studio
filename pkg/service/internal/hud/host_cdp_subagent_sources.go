@@ -144,7 +144,7 @@ func mergeHUDSubagentActivityLogs(
 		idDoc, extraDoc := parseHUDActivityIdentityAndExtra(model.ActivityLog{ModelIdentityJSON: &row.ModelIdentityJSON, ExtraMetadataJSON: &row.ExtraMetadataJSON})
 		if candModel := model.FirstNonEmptyTrimmed(row.ModelID, idDoc.CatalogModelID, idDoc.RuntimeModelID, idDoc.RequestedModelID); candModel != "" {
 			st.item.ModelID = candModel
-			st.applyModelEvidence(activityHUDModels(row.ModelID, idDoc, extraDoc), idDoc.ReasoningProfile)
+			st.applyModelEvidence(activityHUDModels(s.Identities, row.ModelID, idDoc, extraDoc), idDoc.ReasoningProfile)
 		}
 		if hasSubagentRowRouting(row) {
 			applyActivityRowRoutingToSubagent(st, row, extraDoc)
@@ -245,12 +245,13 @@ func mergeHUDSubagentInFlight(
 		if st == nil {
 			continue
 		}
-		totalInFlightTokens += applyInFlightSessionToSubagentState(st, sess, reg, nowMs, lang)
+		totalInFlightTokens += applyInFlightSessionToSubagentState(s.Identities, st, sess, reg, nowMs, lang)
 	}
 	return totalInFlightTokens
 }
 
 func applyInFlightSessionToSubagentState(
+	identities *store.OfficialIdentityRegistry,
 	st *hudSubagentWorkState,
 	sess *model.ActiveSessionNodeState,
 	reg *inflight.Registry,
@@ -262,7 +263,7 @@ func applyInFlightSessionToSubagentState(
 	if observed && started >= st.modelStartedMs && (!sess.IsRetiring || (!st.hasInFlightActive && started >= st.lastActivityTs)) {
 		st.modelStartedMs = started
 		st.item.ModelID = model.FirstNonEmptyTrimmed(sess.RequestedModelID, sess.RuntimeModelID, sess.ModelName)
-		st.applyModelEvidence(*BuildRoutingFromSession(sess, "", lang), nil)
+		st.applyModelEvidence(*BuildRoutingFromSession(identities, sess, "", lang), nil)
 	}
 	if st.item.TypeName == "" && strings.TrimSpace(sess.SubagentTypeName) != "" {
 		st.item.TypeName = strings.TrimSpace(sess.SubagentTypeName)
