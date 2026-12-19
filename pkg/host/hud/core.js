@@ -8,6 +8,13 @@
   var MEDIUM_BREAKPOINT = 680;
   var BREAKPOINT_HYSTERESIS = 16;
   var REMOUNT_DEBOUNCE_MS = 24;
+  var EDIT_SELECTION_SETTLE_MS = 16;
+  var EDIT_COMMIT_SETTLE_MS = 24;
+  var LIVE_PULSE_MS = 280;
+  var METRICS_POLL_MS = 1200;
+  var STREAM_STALE_MS = 2200;
+  var USER_IDLE_MS = 60000;
+  var IDLE_POLL_STRIDE = 3;
 
   function readCollapsedPref() {
     try {

@@ -23,9 +23,12 @@ export const HUD_PART_FILES = [
   'hud_language.js',
   'hud_bridge.js',
   'styles.css',
+  'styles_popovers.css',
   'styles_quota.css',
+  'popover_layout.js',
   'ui.js',
   'ui_footer.js',
+  'fold_control.js',
   'ui_top_bar.js',
   'telemetry.js',
   'telemetry_status.js',
@@ -44,6 +47,7 @@ export const HUD_PART_FILES = [
   'layout_measure.js',
   'layout_fit.js',
   'composer_mount.js',
+  'observer.js',
   'lifecycle.js',
 ];
 

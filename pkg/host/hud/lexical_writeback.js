@@ -138,6 +138,38 @@
     return { liveChipsByIdx, preservedMediaNodes };
   }
 
+  function rebuildLexicalParagraphs(lexicalEditor, specs, ParagraphKlass, TextKlass, liveChipsByIdx) {
+    var builtParaInstances = [];
+    for (var i = 0; i < specs.length; i++) {
+      var spec = specs[i];
+      var pShell = cloneJSONValue(spec.paraJSON);
+      pShell.children = [];
+      var pNode = ParagraphKlass.importJSON(pShell);
+      var childNodes = [];
+      for (var j = 0; j < spec.children.length; j++) {
+        var ch = spec.children[j];
+        if (ch.kind === "text") {
+          childNodes.push(TextKlass.importJSON(cloneJSONValue(ch.nodeJSON)));
+        } else if (ch.kind === "chip") {
+          if (liveChipsByIdx[ch.chipIdx]) {
+            // 直接将原活体 Skill / Mention 节点迁移至新段落，完整保留内部 schema 与 React 装饰组件
+            childNodes.push(liveChipsByIdx[ch.chipIdx]);
+          } else {
+            var chipEntry = lexicalEditor._nodes.get(ch.nodeJSON.type);
+            if (chipEntry && chipEntry.klass && typeof chipEntry.klass.importJSON === "function") {
+              childNodes.push(chipEntry.klass.importJSON(cloneJSONValue(ch.nodeJSON)));
+            }
+          }
+        }
+      }
+      if (childNodes.length > 0 && typeof pNode.append === "function") {
+        pNode.append.apply(pNode, childNodes);
+      }
+      builtParaInstances.push(pNode);
+    }
+    return builtParaInstances;
+  }
+
   function applyLexicalUpdateTree(inputEl, lexicalEditor, built, chips, lexicalSnapshot) {
     if (typeof lexicalEditor.update !== "function" || !lexicalEditor._nodes || typeof lexicalEditor._nodes.get !== "function") {
       return false;
@@ -173,34 +205,7 @@
         var oldTopNodes = getLexicalChildrenList(root);
         var { liveChipsByIdx, preservedMediaNodes } = indexLiveLexicalNodes(lexicalEditor, activeState, oldTopNodes, mediaKeySet, chips);
 
-        var builtParaInstances = [];
-        for (var i = 0; i < built.specs.length; i++) {
-          var spec = built.specs[i];
-          var pShell = cloneJSONValue(spec.paraJSON);
-          pShell.children = [];
-          var pNode = ParagraphKlass.importJSON(pShell);
-          var childNodes = [];
-          for (var j = 0; j < spec.children.length; j++) {
-            var ch = spec.children[j];
-            if (ch.kind === "text") {
-              childNodes.push(TextKlass.importJSON(cloneJSONValue(ch.nodeJSON)));
-            } else if (ch.kind === "chip") {
-              if (liveChipsByIdx[ch.chipIdx]) {
-                // 直接将原活体 Skill / Mention 节点迁移至新段落，完整保留内部 schema 与 React 装饰组件
-                childNodes.push(liveChipsByIdx[ch.chipIdx]);
-              } else {
-                var chipEntry = lexicalEditor._nodes.get(ch.nodeJSON.type);
-                if (chipEntry && chipEntry.klass && typeof chipEntry.klass.importJSON === "function") {
-                  childNodes.push(chipEntry.klass.importJSON(cloneJSONValue(ch.nodeJSON)));
-                }
-              }
-            }
-          }
-          if (childNodes.length > 0 && typeof pNode.append === "function") {
-            pNode.append.apply(pNode, childNodes);
-          }
-          builtParaInstances.push(pNode);
-        }
+        var builtParaInstances = rebuildLexicalParagraphs(lexicalEditor, built.specs, ParagraphKlass, TextKlass, liveChipsByIdx);
 
         var inlineMediaNodes = [];
         var topMediaNodes = [];
@@ -332,15 +337,37 @@
                 return;
               }
               resolve(applySetEditorState());
-            }, 24);
+            }, EDIT_COMMIT_SETTLE_MS);
             return;
           }
           resolve(applySetEditorState());
-        }, 16);
+        }, EDIT_SELECTION_SETTLE_MS);
       });
     }
 
     return applySetEditorState();
+  }
+
+  function writeNativeInputValue(inputEl, text) {
+    var proto = inputEl.tagName === "TEXTAREA" ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+    var desc = proto && Object.getOwnPropertyDescriptor(proto, "value");
+    if (desc && typeof desc.set === "function") {
+      desc.set.call(inputEl, text);
+    } else {
+      inputEl.value = text;
+    }
+    if (typeof inputEl.setSelectionRange === "function") {
+      try {
+        inputEl.setSelectionRange(text.length, text.length);
+      } catch (_) {
+        // 忽略非文本输入类型的光标设置异常
+      }
+    }
+    if (typeof inputEl.dispatchEvent === "function") {
+      inputEl.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertReplacementText", data: text }));
+      inputEl.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    return isInputTextMatched(inputEl, text);
   }
 
   function writeBackInputText(inputEl, text, chips, lexicalSnapshot, canCommitFn) {
@@ -350,25 +377,7 @@
     focusInputSafely(inputEl);
 
     if (inputEl.tagName === "TEXTAREA" || inputEl.tagName === "INPUT") {
-      var proto = inputEl.tagName === "TEXTAREA" ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
-      var desc = proto && Object.getOwnPropertyDescriptor(proto, "value");
-      if (desc && typeof desc.set === "function") {
-        desc.set.call(inputEl, text);
-      } else {
-        inputEl.value = text;
-      }
-      if (typeof inputEl.setSelectionRange === "function") {
-        try {
-          inputEl.setSelectionRange(text.length, text.length);
-        } catch (_) {
-          // 忽略非文本输入类型的光标设置异常
-        }
-      }
-      if (typeof inputEl.dispatchEvent === "function") {
-        inputEl.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertReplacementText", data: text }));
-        inputEl.dispatchEvent(new Event("change", { bubbles: true }));
-      }
-      return isInputTextMatched(inputEl, text);
+      return writeNativeInputValue(inputEl, text);
     }
 
     var lexicalEditor = findLexicalEditor(inputEl);
@@ -429,7 +438,7 @@
                       return;
                     }
                     resolve(false);
-                  }, 24);
+                  }, EDIT_COMMIT_SETTLE_MS);
                   return;
                 }
               }
@@ -443,8 +452,8 @@
               }
               // 若写入不完整或校验不通过，返回 false 让上层复制到剪贴板并提示，绝不把截断内容误报为成功
               resolve(false);
-            }, 24);
-          }, 16);
+            }, EDIT_COMMIT_SETTLE_MS);
+          }, EDIT_SELECTION_SETTLE_MS);
         });
       };
       return settleAndReplace(false);

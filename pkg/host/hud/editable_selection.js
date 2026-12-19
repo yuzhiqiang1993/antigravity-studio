@@ -392,7 +392,7 @@
           setTimeout(function () {
             resolve(true);
           }, 20);
-        }, 16);
+        }, EDIT_SELECTION_SETTLE_MS);
       }).then(function (ok) {
         if (!ok) {
           return false;

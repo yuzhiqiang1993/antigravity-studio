@@ -16,9 +16,7 @@
       return "";
     }
     if (v >= 60000) {
-      var mins = Math.floor(v / 60000);
-      var secs = Math.floor((v % 60000) / 1000);
-      return mins + "m" + (secs < 10 ? "0" : "") + secs + "s";
+      return formatLiveDurationCompact(v);
     }
     return (v / 1000).toFixed(1) + "s";
   }
