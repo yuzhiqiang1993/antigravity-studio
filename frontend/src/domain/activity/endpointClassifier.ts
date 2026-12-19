@@ -6,7 +6,6 @@ import {
   AUXILIARY_ACTION_LABELS,
   FLOW_PHASE_LABELS,
   resolveAuxiliaryActionLabel,
-  resolveToolActionLabel,
   resolveToolActionSpec,
   type AgentActionType,
   type ContextCompressionState,
@@ -104,122 +103,126 @@ function endpointInfo(rawPath: string, text: EndpointText, category: ActivityEnd
   };
 }
 
-/**
- * 按路径解析端点语义（1:1 对齐 `ActivityEndpointRegistry.resolve`）。
- * 匹配顺序固定：越具体的规则越靠前。
- */
-export function resolveActivityEndpoint(path: string, isEnglish = false): ActivityEndpointInfo {
-  const clean = cleanEndpointDisplayPath(path).toLowerCase();
+// 规则按匹配优先级排列。生成请求先于通用模型目录路径，专有协议先于宽泛的聊天回退。
+const ENDPOINTS: readonly (EndpointText & {
+  matches: (path: string) => boolean;
+  category: ActivityEndpointCategory;
+})[] = [
+  {
+    matches: (path) => path === '/' || path === '',
+    category: 'system',
+    zh: '服务连通性探测', en: 'Connectivity Ping',
+    zhDesc: '客户端网络连通与存活探测', enDesc: 'Client connectivity and liveness check',
+  },
+  {
+    matches: (path) => path === 'health' || path === 'healthz',
+    category: 'system',
+    zh: '服务健康检查', en: 'Health Check',
+    zhDesc: '代理服务运行状态健康检查', enDesc: 'Proxy service health status check',
+  },
+  {
+    matches: (path) => path === 'studio/prompt-optimize',
+    category: 'ai_chat',
+    zh: '提示词优化', en: 'Prompt Optimization',
+    zhDesc: '提示词优化辅助模型调用', enDesc: 'Auxiliary model call for prompt optimization',
+  },
+  {
+    matches: (path) => path === 'studio/session-title',
+    category: 'ai_chat',
+    zh: '会话标题生成', en: 'Session Title Generation',
+    zhDesc: '会话标题生成辅助模型调用', enDesc: 'Auxiliary model call for session title generation',
+  },
+  {
+    matches: (path) => path.includes('streamgeneratecontent'),
+    category: 'ai_chat',
+    zh: '流式内容生成', en: 'Stream Generation',
+    zhDesc: '模型对话与流式文本生成', enDesc: 'Model chat and streaming text generation',
+  },
+  {
+    matches: (path) => path.includes('generatecontent'),
+    category: 'ai_chat',
+    zh: '内容生成 (非流式)', en: 'Content Generation',
+    zhDesc: '模型单次文本生成', enDesc: 'Single-turn text generation',
+  },
+  {
+    matches: (path) => path.includes('completecode') || path.includes('inlinecompletion') || path.includes('getcompletions'),
+    category: 'code_assist',
+    zh: '代码补全', en: 'Code Completion',
+    zhDesc: '编辑器代码补全与续写', enDesc: 'Editor code completion and generation',
+  },
+  {
+    matches: (path) => path.includes('recordcodeassistmetrics') || path.includes('recordmetrics'),
+    category: 'system',
+    zh: '指标数据上报', en: 'Telemetry Report',
+    zhDesc: '客户端性能监控与埋点', enDesc: 'Client metrics and performance telemetry',
+  },
+  {
+    matches: (path) => path.includes('models'),
+    category: 'system',
+    zh: '可用模型拉取', en: 'Available Models',
+    zhDesc: '获取支持的模型目录', enDesc: 'Fetch supported model catalog',
+  },
+  {
+    matches: (path) => path.includes('quotas'),
+    category: 'system',
+    zh: '账号配额同步', en: 'Quota Sync',
+    zhDesc: '查询当前生效账号配额', enDesc: 'Query active account quotas',
+  },
+  {
+    matches: (path) => path.includes('userinfo') || path.includes('getuserstatus'),
+    category: 'system',
+    zh: '用户资料同步', en: 'User Profile',
+    zhDesc: '用户账号信息获取', enDesc: 'Fetch user account profile',
+  },
+  {
+    matches: (path) => path.includes('experiments'),
+    category: 'system',
+    zh: '实验特性检测', en: 'Experiment Flags',
+    zhDesc: '灰度特性开关同步', enDesc: 'Sync rollout experiment flags',
+  },
+  {
+    matches: (path) => path.includes('nuxes'),
+    category: 'system',
+    zh: '新手指引状态', en: 'Onboarding Guide',
+    zhDesc: '新功能引导与打点', enDesc: 'Onboarding guide and status',
+  },
+  {
+    matches: (path) => path.includes('loadcodeassist'),
+    category: 'system',
+    zh: '辅助模块配置', en: 'Assist Config',
+    zhDesc: 'IDE 辅助配置加载', enDesc: 'Load IDE assist configuration',
+  },
+  {
+    matches: (path) => path.includes('fetchadmincontrols'),
+    category: 'system',
+    zh: '企业策略拉取', en: 'Admin Controls',
+    zhDesc: '管理员控制策略', enDesc: 'Admin control policies',
+  },
+  {
+    matches: (path) => path.includes('messages'),
+    category: 'ai_chat',
+    zh: '消息接口', en: 'Messages API',
+    zhDesc: 'Anthropic Messages 协议会话生成', enDesc: 'Anthropic Messages protocol chat generation',
+  },
+  {
+    matches: (path) => path.includes('responses'),
+    category: 'ai_chat',
+    zh: '响应接口', en: 'Responses API',
+    zhDesc: 'OpenAI Responses 协议会话生成', enDesc: 'OpenAI Responses protocol chat generation',
+  },
+];
 
-  if (clean === '/' || clean === '') {
-    return endpointInfo(path, {
-      zh: '服务连通性探测', en: 'Connectivity Ping',
-      zhDesc: '客户端网络连通与存活探测', enDesc: 'Client connectivity and liveness check',
-    }, 'system', isEnglish);
-  }
-  if (clean === 'health' || clean === 'healthz') {
-    return endpointInfo(path, {
-      zh: '服务健康检查', en: 'Health Check',
-      zhDesc: '代理服务运行状态健康检查', enDesc: 'Proxy service health status check',
-    }, 'system', isEnglish);
-  }
-  if (clean === 'studio/prompt-optimize') {
-    return endpointInfo(path, {
-      zh: '提示词优化', en: 'Prompt Optimization',
-      zhDesc: '提示词优化辅助模型调用', enDesc: 'Auxiliary model call for prompt optimization',
-    }, 'ai_chat', isEnglish);
-  }
-  if (clean === 'studio/session-title') {
-    return endpointInfo(path, {
-      zh: '会话标题生成', en: 'Session Title Generation',
-      zhDesc: '会话标题生成辅助模型调用', enDesc: 'Auxiliary model call for session title generation',
-    }, 'ai_chat', isEnglish);
-  }
-  if (clean.includes('streamgeneratecontent')) {
-    return endpointInfo(path, {
-      zh: '流式内容生成', en: 'Stream Generation',
-      zhDesc: '模型对话与流式文本生成', enDesc: 'Model chat and streaming text generation',
-    }, 'ai_chat', isEnglish);
-  }
-  if (clean.includes('generatecontent')) {
-    return endpointInfo(path, {
-      zh: '内容生成 (非流式)', en: 'Content Generation',
-      zhDesc: '模型单次文本生成', enDesc: 'Single-turn text generation',
-    }, 'ai_chat', isEnglish);
-  }
-  if (clean.includes('completecode') || clean.includes('inlinecompletion') || clean.includes('getcompletions')) {
-    return endpointInfo(path, {
-      zh: '代码补全', en: 'Code Completion',
-      zhDesc: '编辑器代码补全与续写', enDesc: 'Editor code completion and generation',
-    }, 'code_assist', isEnglish);
-  }
-  if (clean.includes('recordcodeassistmetrics') || clean.includes('recordmetrics')) {
-    return endpointInfo(path, {
-      zh: '指标数据上报', en: 'Telemetry Report',
-      zhDesc: '客户端性能监控与埋点', enDesc: 'Client metrics and performance telemetry',
-    }, 'system', isEnglish);
-  }
-  if (clean.includes('fetchavailablemodels') || clean.includes('models')) {
-    return endpointInfo(path, {
-      zh: '可用模型拉取', en: 'Available Models',
-      zhDesc: '获取支持的模型目录', enDesc: 'Fetch supported model catalog',
-    }, 'system', isEnglish);
-  }
-  if (clean.includes('retrieveuserquotassummary') || clean.includes('quotas')) {
-    return endpointInfo(path, {
-      zh: '账号配额同步', en: 'Quota Sync',
-      zhDesc: '查询当前生效账号配额', enDesc: 'Query active account quotas',
-    }, 'system', isEnglish);
-  }
-  if (clean.includes('fetchuserinfo') || clean.includes('userinfo') || clean.includes('getuserstatus')) {
-    return endpointInfo(path, {
-      zh: '用户资料同步', en: 'User Profile',
-      zhDesc: '用户账号信息获取', enDesc: 'Fetch user account profile',
-    }, 'system', isEnglish);
-  }
-  if (clean.includes('listexperiments') || clean.includes('experiments')) {
-    return endpointInfo(path, {
-      zh: '实验特性检测', en: 'Experiment Flags',
-      zhDesc: '灰度特性开关同步', enDesc: 'Sync rollout experiment flags',
-    }, 'system', isEnglish);
-  }
-  if (clean.includes('cascadenuxes') || clean.includes('nuxes')) {
-    return endpointInfo(path, {
-      zh: '新手指引状态', en: 'Onboarding Guide',
-      zhDesc: '新功能引导与打点', enDesc: 'Onboarding guide and status',
-    }, 'system', isEnglish);
-  }
-  if (clean.includes('loadcodeassist')) {
-    return endpointInfo(path, {
-      zh: '辅助模块配置', en: 'Assist Config',
-      zhDesc: 'IDE 辅助配置加载', enDesc: 'Load IDE assist configuration',
-    }, 'system', isEnglish);
-  }
-  if (clean.includes('fetchadmincontrols')) {
-    return endpointInfo(path, {
-      zh: '企业策略拉取', en: 'Admin Controls',
-      zhDesc: '管理员控制策略', enDesc: 'Admin control policies',
-    }, 'system', isEnglish);
-  }
-  // BYOK 下游协议：Anthropic Messages 与 OpenAI Responses。
-  // 缺少这两条会让它们落入 system 分支，显示裸路径且不计入“仅看会话”。
-  if (clean.includes('messages')) {
-    return endpointInfo(path, {
-      zh: '消息接口', en: 'Messages API',
-      zhDesc: 'Anthropic Messages 协议会话生成', enDesc: 'Anthropic Messages protocol chat generation',
-    }, 'ai_chat', isEnglish);
-  }
-  if (clean.includes('responses')) {
-    return endpointInfo(path, {
-      zh: '响应接口', en: 'Responses API',
-      zhDesc: 'OpenAI Responses 协议会话生成', enDesc: 'OpenAI Responses protocol chat generation',
-    }, 'ai_chat', isEnglish);
+export function resolveActivityEndpoint(path: string, isEnglish = false): ActivityEndpointInfo {
+  const displayPath = cleanEndpointDisplayPath(path);
+  const clean = displayPath.toLowerCase();
+  for (const entry of ENDPOINTS) {
+    if (entry.matches(clean)) return endpointInfo(path, entry, entry.category, isEnglish);
   }
 
   const isAi = clean.includes('chat') || clean.includes('generate') || clean.includes('complet');
   return endpointInfo(path, {
-    zh: cleanEndpointDisplayPath(path),
-    en: cleanEndpointDisplayPath(path),
+    zh: displayPath,
+    en: displayPath,
     zhDesc: isAi ? '模型生成请求' : '通用系统请求',
     enDesc: isAi ? 'AI generation request' : 'General system request',
   }, isAi ? 'ai_chat' : 'system', isEnglish);
@@ -256,73 +259,68 @@ export function isTabAutocompleteModel(
   return /^tab_/i.test(normalize(extra?.requested_model_id));
 }
 
-/**
- * 解析日志行的端点视觉分类。
- * 压缩状态优先，其次工具动作；Tab 补全归入 code_edit，普通 AI 对话归入 ai_chat，其余走 default。
- */
-export function resolveEndpointVisualCategory(log: {
+interface EndpointLog {
   path?: string;
   model_id?: string | null;
+  status_code?: number;
+  error_source?: string | null;
+  error_message?: string | null;
   compression_state?: string | null;
   tool_call_name?: string | null;
   extra_metadata_json?: string | null;
-}, extra = parseActivityExtraMetadata(log.extra_metadata_json)): ActivityEndpointVisualCategory {
-  const state = parseCompressionState(log.compression_state);
-  if (state !== 'none' && state !== 'compressed') return state;
-
-  const action = classifyAgentAction(log.tool_call_name);
-  if (action !== 'chat_response') return action;
-
-  if (isTabAutocompleteModel(log.model_id, extra)) {
-    return 'code_edit';
-  }
-
-  const endpoint = resolveActivityEndpoint(log.path ?? '/');
-  return endpoint.category === 'ai_chat' || endpoint.category === 'code_assist' ? 'ai_chat' : 'default';
 }
 
-/**
- * 端点阶段展示名（1:1 对齐 `ActivityLogRowUiModel.valPhase`）。
- * 优先级：压缩状态 > 工具动作 > Tab 补全 > 会话响应 > 路径兜底。
- */
-export function resolveEndpointPhaseLabel(
-  log: {
-    path?: string;
-    model_id?: string | null;
-    status_code?: number;
-    error_source?: string | null;
-    error_message?: string | null;
-    compression_state?: string | null;
-    tool_call_name?: string | null;
-    extra_metadata_json?: string | null;
-  },
+/** 标签和视觉分类共用一次端点匹配。实时工具仅补充缺失的视觉分类，实时文案由会话状态提供。 */
+export function resolveEndpointPresentation(
+  log: EndpointLog,
   isEnglish = false,
   extra = parseActivityExtraMetadata(log.extra_metadata_json),
-): string {
+  liveTool?: string | null,
+): { phaseLabel: string; visualCategory: ActivityEndpointVisualCategory } {
   const state = parseCompressionState(log.compression_state);
-  const isSecondReview = state === 'agent_monitoring' && extra?.is_second_review === true;
-  const auxLabel = resolveAuxiliaryActionLabel(state, isEnglish, isSecondReview);
-  if (auxLabel) return auxLabel;
-
-  if (log.tool_call_name && log.tool_call_name.trim() !== '') {
-    return resolveToolActionLabel(log.tool_call_name, isEnglish);
+  if (state !== 'none' && state !== 'compressed') {
+    const review = state === 'agent_monitoring' && extra?.is_second_review === true;
+    const phaseLabel = resolveAuxiliaryActionLabel(state, isEnglish, review)!;
+    return { phaseLabel, visualCategory: state };
   }
 
+  const tool = log.tool_call_name?.trim() ? resolveToolActionSpec(log.tool_call_name) : null;
+  const toolLabel = tool && (isEnglish ? tool.en : tool.zh);
+  if (tool && tool.category !== 'chat_response') {
+    return { phaseLabel: isEnglish ? tool.en : tool.zh, visualCategory: tool.category };
+  }
+  const liveCategory = !log.tool_call_name && liveTool ? classifyAgentAction(liveTool) : 'chat_response';
   if (isTabAutocompleteModel(log.model_id, extra)) {
-    return isEnglish ? 'Tab Autocomplete' : 'Tab 补全';
+    return {
+      phaseLabel: toolLabel ?? (isEnglish ? 'Tab Autocomplete' : 'Tab 补全'),
+      visualCategory: liveCategory === 'chat_response' ? 'code_edit' : liveCategory,
+    };
   }
 
   const rawPath = (log.path ?? '').trim();
   const endpoint = resolveActivityEndpoint(rawPath || '/', isEnglish);
-  if (endpoint.category === 'ai_chat') {
-    const isPending = log.status_code === 0 && !log.error_source && !log.error_message;
-    if (isPending) {
-      const pendingPhase = rawPath === '' ? FLOW_PHASE_LABELS.DISPATCHING : FLOW_PHASE_LABELS.THINKING;
-      return isEnglish ? pendingPhase.en : pendingPhase.zh;
-    }
-    return isEnglish ? FLOW_PHASE_LABELS.COMPLETED.en : FLOW_PHASE_LABELS.COMPLETED.zh;
+  const visualCategory = liveCategory !== 'chat_response' ? liveCategory
+    : endpoint.category === 'system' ? 'default' : 'ai_chat';
+  if (toolLabel || endpoint.category !== 'ai_chat') {
+    return { phaseLabel: toolLabel ?? endpoint.displayName, visualCategory };
   }
-  return endpoint.displayName;
+  const isPending = log.status_code === 0 && !log.error_source && !log.error_message;
+  const phase = isPending
+    ? (rawPath ? FLOW_PHASE_LABELS.THINKING : FLOW_PHASE_LABELS.DISPATCHING)
+    : FLOW_PHASE_LABELS.COMPLETED;
+  return { phaseLabel: isEnglish ? phase.en : phase.zh, visualCategory };
+}
+
+export function resolveEndpointVisualCategory(
+  log: EndpointLog, extra = parseActivityExtraMetadata(log.extra_metadata_json),
+) {
+  return resolveEndpointPresentation(log, false, extra).visualCategory;
+}
+
+export function resolveEndpointPhaseLabel(
+  log: EndpointLog, isEnglish = false, extra = parseActivityExtraMetadata(log.extra_metadata_json),
+) {
+  return resolveEndpointPresentation(log, isEnglish, extra).phaseLabel;
 }
 
 export interface ActivityToolCall {

@@ -42,7 +42,6 @@ export type ActiveSessionTrack = ActiveSessionInput & {
   sourceHost: HostKey | null;
   modelId: string;
   accountEmail: string;
-  startTime: number;
   tokens: number;
   speedTps: number;
   isRelayed: boolean;

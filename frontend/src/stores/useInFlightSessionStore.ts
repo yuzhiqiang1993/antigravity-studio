@@ -1,7 +1,7 @@
 import { create, type StoreApi } from 'zustand';
 import type { ActiveSessionInput, ActiveSessionTrack, SessionSnapshotEvent, TopologyEvent, TopologyEventPayload } from '../types';
 import { sameContextBreakdown } from '../domain/model/contextBreakdown';
-import { firstNonEmpty, normalizeHostKey } from '../domain/topology/types';
+import { firstNonEmpty, normalizeHostKey, topologyRequestId } from '../domain/topology/types';
 import { createLatestRequestGuard } from '../utils/latestRequestGuard';
 
 function mapSessionToTrack(s: ActiveSessionInput): ActiveSessionTrack {
@@ -20,7 +20,6 @@ function mapSessionToTrack(s: ActiveSessionInput): ActiveSessionTrack {
     sourceHost: host,
     modelId: s.model_name || s.model_id || '',
     accountEmail: s.account_email || s.account_name || '',
-    startTime: Date.now() - (s.elapsed_seconds || 0) * 1000,
     tokens: s.tokens ?? s.token_count ?? 0,
     speedTps: s.tokens_per_second || s.speed_tps || 0,
     isRelayed: Boolean(s.is_relayed),
@@ -36,63 +35,72 @@ function mapSessionToTrack(s: ActiveSessionInput): ActiveSessionTrack {
   };
 }
 
-function activeSessionTracksEqual(a: ActiveSessionTrack[], b: ActiveSessionTrack[]): boolean {
-  if (a === b) return true;
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    const x = a[i];
-    const y = b[i];
-    if (
-      x.id !== y.id ||
-      x.request_id !== y.request_id ||
-      x.session_id !== y.session_id ||
-      x.session_title !== y.session_title ||
-      x.parent_session_id !== y.parent_session_id ||
-      x.subagent_task !== y.subagent_task ||
-      x.subagent_type_name !== y.subagent_type_name ||
-      x.subagent_role !== y.subagent_role ||
-      x.subagent_role_bucket !== y.subagent_role_bucket ||
-      x.subagent_policy_match !== y.subagent_policy_match ||
-      x.client_source_name !== y.client_source_name ||
-      x.sourceHost !== y.sourceHost ||
-      x.modelId !== y.modelId ||
-      x.accountEmail !== y.accountEmail ||
-      x.account_id !== y.account_id ||
-      x.is_official !== y.is_official ||
-      x.isRelayed !== y.isRelayed ||
-      x.requested_model_id !== y.requested_model_id ||
-      x.runtime_model_id !== y.runtime_model_id ||
-      x.upstream_model_id !== y.upstream_model_id ||
-      x.response_model_id !== y.response_model_id ||
-      x.routing_strategy !== y.routing_strategy ||
-      x.decision_reason_code !== y.decision_reason_code ||
-      x.decision_reason !== y.decision_reason ||
-      x.host_account_email !== y.host_account_email ||
-      x.provider_name !== y.provider_name ||
-      x.status_code !== y.status_code ||
-      x.scheduling_group !== y.scheduling_group ||
-      x.phase !== y.phase ||
-      x.flow_phase !== y.flow_phase ||
-      x.action_kind !== y.action_kind ||
-      x.action_label !== y.action_label ||
-      x.tool_call_name !== y.tool_call_name ||
-      x.action_target !== y.action_target ||
-      x.background_task_count !== y.background_task_count ||
-      x.elapsed_seconds !== y.elapsed_seconds ||
-      x.tokens !== y.tokens ||
-      x.speedTps !== y.speedTps ||
-      x.time_to_first_token_ms !== y.time_to_first_token_ms ||
-      x.context_tokens !== y.context_tokens ||
-      !sameContextBreakdown(x.context_breakdown, y.context_breakdown) ||
-      x.exit_alpha !== y.exit_alpha ||
-      x.is_retiring !== y.is_retiring ||
-      x.quota_badge_text !== y.quota_badge_text ||
-      x.isSubagent !== y.isSubagent
-    ) {
-      return false;
+function sameTrack(x: ActiveSessionTrack, y: ActiveSessionTrack): boolean {
+  return (
+    x.id === y.id &&
+    x.request_id === y.request_id &&
+    x.session_id === y.session_id &&
+    x.session_title === y.session_title &&
+    x.parent_session_id === y.parent_session_id &&
+    x.subagent_task === y.subagent_task &&
+    x.subagent_type_name === y.subagent_type_name &&
+    x.subagent_role === y.subagent_role &&
+    x.subagent_role_bucket === y.subagent_role_bucket &&
+    x.subagent_policy_match === y.subagent_policy_match &&
+    x.client_source_name === y.client_source_name &&
+    x.sourceHost === y.sourceHost &&
+    x.modelId === y.modelId &&
+    x.accountEmail === y.accountEmail &&
+    x.account_id === y.account_id &&
+    x.is_official === y.is_official &&
+    x.isRelayed === y.isRelayed &&
+    x.requested_model_id === y.requested_model_id &&
+    x.runtime_model_id === y.runtime_model_id &&
+    x.upstream_model_id === y.upstream_model_id &&
+    x.response_model_id === y.response_model_id &&
+    x.routing_strategy === y.routing_strategy &&
+    x.decision_reason_code === y.decision_reason_code &&
+    x.decision_reason === y.decision_reason &&
+    x.host_account_email === y.host_account_email &&
+    x.provider_name === y.provider_name &&
+    x.status_code === y.status_code &&
+    x.scheduling_group === y.scheduling_group &&
+    x.phase === y.phase &&
+    x.flow_phase === y.flow_phase &&
+    x.action_kind === y.action_kind &&
+    x.action_label === y.action_label &&
+    x.tool_call_name === y.tool_call_name &&
+    x.action_target === y.action_target &&
+    x.background_task_count === y.background_task_count &&
+    x.elapsed_seconds === y.elapsed_seconds &&
+    x.tokens === y.tokens &&
+    x.speedTps === y.speedTps &&
+    x.time_to_first_token_ms === y.time_to_first_token_ms &&
+    x.context_tokens === y.context_tokens &&
+    sameContextBreakdown(x.context_breakdown, y.context_breakdown) &&
+    x.exit_alpha === y.exit_alpha &&
+    x.is_retiring === y.is_retiring &&
+    x.quota_badge_text === y.quota_badge_text &&
+    x.isSubagent === y.isSubagent
+  );
+}
+
+// 同一请求的快照未变化时保留其引用。只在增删或换序时需要额外的键索引。
+function reuseSessionTracks(previous: ActiveSessionTrack[], next: ActiveSessionTrack[]) {
+  if (previous.length === 0) return next.length === 0 ? previous : next;
+  let byRequest: Map<string, ActiveSessionTrack> | undefined;
+  let changed = previous.length !== next.length;
+  for (let index = 0; index < next.length; index++) {
+    const track = next[index];
+    let prior: ActiveSessionTrack | undefined = previous[index];
+    if (!prior || prior.id !== track.id || prior.request_id !== track.request_id) {
+      byRequest ??= new Map(previous.map((item) => [topologyRequestId(item), item]));
+      prior = byRequest.get(topologyRequestId(track));
     }
+    if (prior && sameTrack(prior, track)) next[index] = prior;
+    if (next[index] !== previous[index]) changed = true;
   }
-  return true;
+  return changed ? next : previous;
 }
 
 export interface InFlightSessionState {
@@ -111,11 +119,9 @@ function commitSessionTracks(
 ): ActiveSessionTrack[] {
   const nextSessions = sessions.map(mapSessionToTrack);
   set((state) => {
-    const same = activeSessionTracksEqual(state.activeSessions, nextSessions);
-    if (latestEvent) {
-      return { latestEvent, activeSessions: same ? state.activeSessions : nextSessions };
-    }
-    return same ? state : { activeSessions: nextSessions };
+    const activeSessions = reuseSessionTracks(state.activeSessions, nextSessions);
+    if (latestEvent) return { latestEvent, activeSessions };
+    return activeSessions === state.activeSessions ? state : { activeSessions };
   });
   return nextSessions;
 }

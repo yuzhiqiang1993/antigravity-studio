@@ -8,7 +8,7 @@ import { parseContextBreakdownFromMetadata, recordedContextProfile } from '../mo
 import { parseActivityExtraMetadata, type ActivityMetadata } from './activityMetadata';
 import { classifyClientSource } from './clientClassifier';
 import { displayActivityEmail, maskActivityTextEmails } from './displayPrivacy';
-import { isTabAutocompleteModel, resolveEndpointPhaseLabel, resolveEndpointVisualCategory } from './endpointClassifier';
+import { isTabAutocompleteModel, resolveEndpointPresentation } from './endpointClassifier';
 import { FLOW_PHASE_LABELS, resolveAuxiliaryActionLabel, resolveLiveSessionActionLabel } from '../../utils/actionLabels.ts';
 import {
   activityAccountTooltip,
@@ -40,26 +40,15 @@ function resolveStrategyLabel(
   en = false,
 ): string | null {
   const strategy = canonicalAccountPoolStrategy(routingStrategy);
+  const resolved = strategy || (isRelayed ? 'FAILOVER_RELAY' : '');
   const lang = en ? 'en-US' : 'zh-CN';
-  const relay = labels?.relay ?? accountPoolStrategyLabel('FAILOVER_RELAY', undefined, lang);
-  const sticky = labels?.sticky ?? accountPoolStrategyLabel('STICKY_SESSION', undefined, lang);
-  const roundRobin = labels?.roundRobin ?? accountPoolStrategyLabel('ROUND_ROBIN', undefined, lang);
-  const resetFirst = labels?.resetFirst ?? accountPoolStrategyLabel('RESET_FIRST', undefined, lang);
-  if (strategy) {
-    switch (strategy) {
-      case 'FAILOVER_RELAY':
-        return relay;
-      case 'STICKY_SESSION':
-        return sticky;
-      case 'ROUND_ROBIN':
-        return roundRobin;
-      case 'RESET_FIRST':
-        return resetFirst;
-      default:
-        return null;
-    }
+  switch (resolved) {
+    case 'FAILOVER_RELAY': return labels?.relay ?? accountPoolStrategyLabel(resolved, undefined, lang);
+    case 'STICKY_SESSION': return labels?.sticky ?? accountPoolStrategyLabel(resolved, undefined, lang);
+    case 'ROUND_ROBIN': return labels?.roundRobin ?? accountPoolStrategyLabel(resolved, undefined, lang);
+    case 'RESET_FIRST': return labels?.resetFirst ?? accountPoolStrategyLabel(resolved, undefined, lang);
+    default: return null;
   }
-  return isRelayed ? relay : null;
 }
 
 interface StreamRowLiveSession extends ActivitySubagentInput {
@@ -83,7 +72,7 @@ interface LogRowParams {
   activeSession?: StreamRowLiveSession | null;
 }
 
-function resolveLogPhase({ log, en, activeSession }: LogRowParams, pending: boolean, extra: ActivityMetadata) {
+function resolveLiveLogPhase({ log, en, activeSession }: LogRowParams, pending: boolean, extra: ActivityMetadata) {
   if (pending && !resolveAuxiliaryActionLabel(log.compression_state, en)) {
     const hasLiveAction = activeSession?.toolCallName || activeSession?.actionKind || activeSession?.actionLabel;
     const tabOnly = !hasLiveAction && !log.tool_call_name?.trim() && isTabAutocompleteModel(log.model_id, extra);
@@ -92,7 +81,7 @@ function resolveLogPhase({ log, en, activeSession }: LogRowParams, pending: bool
       if (!log.path?.trim()) return en ? FLOW_PHASE_LABELS.DISPATCHING.en : FLOW_PHASE_LABELS.DISPATCHING.zh;
     }
   }
-  return resolveEndpointPhaseLabel(log, en, extra);
+  return null;
 }
 
 function resolveLogStatus(params: LogRowParams, extra: ActivityMetadata) {
@@ -100,13 +89,10 @@ function resolveLogStatus(params: LogRowParams, extra: ActivityMetadata) {
   const code = log.status_code || 0;
   const hasError = Boolean(log.error_source?.trim() || log.error_message?.trim());
   const isZero = code === 0 && !hasError;
-  const phaseLabel = resolveLogPhase(params, isZero, extra);
-  const visualCategory = resolveEndpointVisualCategory(
-    isZero && !log.tool_call_name && activeSession?.toolCallName
-      ? { ...log, tool_call_name: activeSession.toolCallName }
-      : log,
-    extra,
+  const { phaseLabel: recorded, visualCategory } = resolveEndpointPresentation(
+    log, en, extra, isZero ? activeSession?.toolCallName : undefined,
   );
+  const phaseLabel = resolveLiveLogPhase(params, isZero, extra) ?? recorded;
 
   const isCancelled = log.error_source === 'REQUEST_CANCELLED' || code === 499;
   const isBodyError = code < 400 && hasError;

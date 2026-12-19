@@ -31,8 +31,9 @@ export function useActivityDetailModel(log: ActivityLog | null) {
     () => (log ? parseActivityExtraMetadata(log.extra_metadata_json) : null),
     [log],
   );
+  const purpose = useMemo(() => log ? parseActivityPurposeDetail(log, extraMetadata) : null, [log, extraMetadata]);
   const sessionLookupId = log
-    ? log.session_id?.trim() || parseActivityPurposeDetail(log, extraMetadata)?.parentSessionId?.trim() || ''
+    ? log.session_id?.trim() || purpose?.parentSessionId?.trim() || ''
     : '';
   const sessionTitle = useSessionStore((state) => {
     if (!sessionLookupId || log?.session_title?.trim()) return '';
@@ -47,7 +48,7 @@ export function useActivityDetailModel(log: ActivityLog | null) {
       modelConfig,
       officialCatalog,
       en,
-      extraMetadata ?? undefined,
+      extraMetadata,
     );
     const durationMs = log.duration_ms ?? 0;
     const firstTokenMs = log.first_token_ms != null ? Number(log.first_token_ms) : null;
@@ -59,7 +60,7 @@ export function useActivityDetailModel(log: ActivityLog | null) {
     const speedReasonText = resolveSpeedReasonText(log.speed_unmeasurable_reason, s);
     const segments = buildActivityTimingSegments(durationMs, firstTokenMs, generationMs, s);
     const phaseLabel = resolveEndpointPhaseLabel(log, en, extraMetadata);
-    const purposeMeta = resolveActivityPurposeMeta(log, sessionTitle, en, s, extraMetadata);
+    const purposeMeta = resolveActivityPurposeMeta(log, sessionTitle, en, s, purpose);
     const routeMeta = resolveActivityRouteMeta(log, tokenMetrics.identity, extraMetadata, modelConfig);
 
     return {
@@ -81,7 +82,7 @@ export function useActivityDetailModel(log: ActivityLog | null) {
       toolCalls: extractToolCalls(extraMetadata),
       actionTarget: extractActionTarget(log, extraMetadata),
     };
-  }, [log, extraMetadata, modelConfig, officialCatalog, sessionTitle, en, s]);
+  }, [log, extraMetadata, purpose, modelConfig, officialCatalog, sessionTitle, en, s]);
 
   return { detailVm, en, s, isDebugMode };
 }

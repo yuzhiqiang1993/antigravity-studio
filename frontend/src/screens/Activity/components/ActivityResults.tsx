@@ -1,4 +1,5 @@
 import { useEffect, useCallback, useMemo, useRef } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { buildStreamRowFromActivityLog, buildStreamRowFromTickerDispatch } from '../../../components/activity/ActivityStreamRow';
 import { ActivityClusterList } from '../../../components/activity/ActivityClusterList';
 import { ActivityEmptyState, ActivityLoadErrorBanner } from './ActivitySummaryStrip';
@@ -14,7 +15,7 @@ import { type ActivityLogsQuery } from '../hooks/useActivityLogsQuery';
 import { type ActivityListMode, type ActivityListDensity } from '../../../domain/activity/activityCluster';
 import { buildActivityStreamLabels } from '../../../domain/activity/activitySummary';
 import { buildTickerAttributions } from '../../../domain/topology/tickerAttribution';
-import { normalizeTopologySessionsWithCache } from '../../../domain/topology/types';
+import { normalizeTopologySessionsWithCache, topologyRequestId } from '../../../domain/topology/types';
 
 interface ResultsProps {
   data: ActivityLogsQuery;
@@ -35,12 +36,16 @@ function useStreamEntries({ data: { logs, timeRange }, selectedLogId, setSelecte
   const { modelConfig, officialCatalog } = useModelContextSources();
   const { sessionTitleMap, sessionWorkspaceMap } = useActivitySessionMaps(logs);
   const streamLabels = useMemo(() => buildActivityStreamLabels(s), [s]);
-  const hasPendingLog = useMemo(() => logs.some(isPendingActivityLog), [logs]);
-  const liveActiveSessions = useInFlightSessionStore((st) => (hasPendingLog ? st.activeSessions : null));
+  const pendingIds = useMemo(() => new Set(logs.filter(isPendingActivityLog).map((log) => log.id)), [logs]);
+  const liveActiveSessions = useInFlightSessionStore(useShallow((state) =>
+    pendingIds.size === 0 ? null : state.activeSessions.filter(
+      (track) => !track.is_retiring && pendingIds.has(topologyRequestId(track)),
+    ),
+  ));
   const startedAtCache = useRef(new Map<string, number>());
   const pendingDispatchById = useMemo(() => {
     const sessions = normalizeTopologySessionsWithCache(
-      liveActiveSessions?.filter((session) => !session.is_retiring), startedAtCache.current, modelConfig,
+      liveActiveSessions, startedAtCache.current, modelConfig,
     );
     const dispatches = buildTickerAttributions(sessions, [], language, isPrivacyMode, modelConfig);
     return new Map(dispatches.filter((dispatch) => dispatch.isPending).map((dispatch) => [dispatch.id, dispatch]));
@@ -67,7 +72,7 @@ function useStreamEntries({ data: { logs, timeRange }, selectedLogId, setSelecte
   );
 
   const streamItems = useMemo(() => {
-    if (!hasPendingLog || pendingDispatchById.size === 0) return baseStreamItems;
+    if (pendingDispatchById.size === 0) return baseStreamItems;
     let changed = false;
     const next = baseStreamItems.map((entry) => {
       if (!isPendingActivityLog(entry.log)) return entry;
@@ -80,14 +85,14 @@ function useStreamEntries({ data: { logs, timeRange }, selectedLogId, setSelecte
       };
     });
     return changed ? next : baseStreamItems;
-  }, [baseStreamItems, hasPendingLog, pendingDispatchById, rowOptions]);
+  }, [baseStreamItems, pendingDispatchById, rowOptions]);
   const logByIdMap = useMemo(() => {
     const map = new Map<string, ActivityLog>();
-    for (const { log } of streamItems) {
+    for (const log of logs) {
       map.set(String(log.id), log);
     }
     return map;
-  }, [streamItems]);
+  }, [logs]);
 
   const handleSelectLogByKey = useCallback(
     (key: string) => {

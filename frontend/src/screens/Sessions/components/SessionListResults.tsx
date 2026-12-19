@@ -1,4 +1,5 @@
-import React, { useMemo } from 'react';
+import { useShallow } from 'zustand/react/shallow';
+import React from 'react';
 import { Folder, ChevronDown, Inbox } from 'lucide-react';
 import { StudioCheckbox } from '../../../components/ui/StudioCheckbox';
 import { WorkspacePathActions } from '../../../components/shared/WorkspacePathActions';
@@ -182,9 +183,9 @@ function SessionEmptyState({
 }
 
 function useActiveSessionMap(en: boolean) {
-  // 只订阅序列化后的 sid->label 签名：无关心跳（tokens/bytes/耗时）变化时字符串全等，Zustand 不触发重渲染
-  const signature = useInFlightSessionStore((st) => {
-    const parts: string[] = [];
+  // 仅比较展示用的会话 ID 和动作标签，忽略 Token 和时延心跳。
+  return useInFlightSessionStore(useShallow((st) => {
+    const active = new Map<string, string>();
     for (const raw of st.activeSessions) {
       if (raw.is_retiring || raw.phase === 'completed') continue;
       const rawSid = String(raw.session_id || raw.id || '').trim();
@@ -205,22 +206,10 @@ function useActiveSessionMap(en: boolean) {
         },
         en,
       );
-      parts.push(`${sid}\t${label}`);
+      active.set(sid, label);
     }
-    return parts.join('\n');
-  });
-
-  return useMemo(() => {
-    const map = new Map<string, string>();
-    if (!signature) return map;
-    for (const entry of signature.split('\n')) {
-      const tab = entry.indexOf('\t');
-      if (tab > 0) {
-        map.set(entry.slice(0, tab), entry.slice(tab + 1));
-      }
-    }
-    return map;
-  }, [signature]);
+    return active;
+  }));
 }
 
 interface SessionListResultsProps {
