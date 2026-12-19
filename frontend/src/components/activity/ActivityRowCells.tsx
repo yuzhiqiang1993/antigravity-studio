@@ -2,7 +2,7 @@ import React from 'react';
 import { Bot, Check, Copy } from 'lucide-react';
 import { ContextUsageIndicator } from '../shared/ContextUsageIndicator';
 import { StudioTooltip } from '../ui/StudioTooltip';
-import { formatContextTokensUpper, resolveContextUsage } from '../../domain/model/contextBreakdown';
+import { contextUsageLevel, formatContextTokensUpper, type ResolvedContextUsage } from '../../domain/model/contextBreakdown';
 import { EndpointBadge } from './EndpointBadge';
 import { activityTokenLabel } from '../../domain/activity/activityRow';
 import type { ActivityStreamRowItem } from '../../domain/activity/streamRowBuilders';
@@ -68,25 +68,28 @@ export const ActivityTimelineTimeCell: React.FC<ActivityTimelineTimeCellProps> =
     </span>
   );
 
+function renderContextValue(usage: ResolvedContextUsage) {
+  const pct = usage.totalPct ?? 0;
+  const level = contextUsageLevel(pct);
+  const tone = level === 'critical'
+    ? 'text-[var(--studio-text-error)]'
+    : level === 'warning'
+      ? 'text-[var(--studio-text-warning)]'
+      : 'text-[var(--studio-text-primary)]';
+  const label = usage.contextLimit > 0
+    ? `${pct >= 10 ? Math.round(pct) : pct.toFixed(1)}%`
+    : formatContextTokensUpper(usage.totalTokens);
+  return (
+    <span className={`min-w-[34px] text-right font-mono text-[12.5px] font-bold tabular-nums leading-none ${tone}`}>
+      {label}
+    </span>
+  );
+}
+
 /** 上下文用量或总 Token 展示单元。 */
 export const ActivityContextCell: React.FC<{ item: ActivityStreamRowItem }> = ({ item }) => {
   const contextTokens = item.contextTokens != null && item.contextTokens > 0 ? item.contextTokens : 0;
-  const contextUsage = React.useMemo(
-    () => (contextTokens > 0 ? resolveContextUsage(contextTokens, item.contextLimitProfile, item.contextBreakdown) : null),
-    [contextTokens, item.contextLimitProfile, item.contextBreakdown],
-  );
-
   if (contextTokens > 0) {
-    const hasLimit = Boolean(contextUsage && contextUsage.contextLimit > 0);
-    const totalPct = contextUsage?.totalPct ?? 0;
-    const pctStr = hasLimit ? (totalPct >= 10 ? `${Math.round(totalPct)}%` : `${totalPct.toFixed(1)}%`) : '';
-    const usedTokensUpper = formatContextTokensUpper(contextTokens);
-    const pctToneColor = totalPct >= 90
-      ? 'text-[var(--studio-text-error)]'
-      : totalPct >= 75
-        ? 'text-[var(--studio-text-warning)]'
-        : 'text-[var(--studio-text-primary)]';
-
     return (
       <ContextUsageIndicator
         contextTokens={contextTokens}
@@ -96,9 +99,7 @@ export const ActivityContextCell: React.FC<{ item: ActivityStreamRowItem }> = ({
         hideRing={false}
         className="flex-row-reverse !px-1 !py-0.5 rounded-lg hover:bg-[var(--md-sys-color-surface-variant)]/80"
       >
-        <span className={`min-w-[34px] text-right font-mono text-[12.5px] font-bold tabular-nums leading-none ${pctToneColor}`}>
-          {hasLimit ? pctStr : usedTokensUpper}
-        </span>
+        {renderContextValue}
       </ContextUsageIndicator>
     );
   }

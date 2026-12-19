@@ -11,9 +11,13 @@ import { StudioSegmented } from '../ui/StudioSegmented';
 import { notify } from '../../stores/useNotificationStore';
 import {
   candidateToCustomDraft,
-  derivePricingSearchHint,
-  formatPricingRateNumber,
+  pricingDraft,
+  pricingPayload,
+  pricingRateSummary,
   stripProviderScopePrefix,
+  type OverrideMode,
+  type PricingDraft,
+  type Rates,
   type ModelPricingTarget,
 } from '../../domain/usage/pricingOverrideUtils';
 
@@ -23,36 +27,6 @@ interface ModelPricingOverrideDialogProps {
   pricingOverrides?: Record<string, ModelPricingOverride>;
   onDismiss: () => void;
   onSaved: () => void | Promise<void>;
-}
-
-type OverrideMode = 'alias' | 'custom' | 'free';
-
-type Rates = ReturnType<typeof candidateToCustomDraft>;
-type PricingDraft = { mode: OverrideMode; selectedAliasKey: string; searchQuery: string; rates: Rates };
-
-function pricingDraft(target: ModelPricingTarget, override?: ModelPricingOverride): PricingDraft {
-  const rate = (v?: number) => v === undefined ? '' : formatPricingRateNumber(v);
-  return {
-    mode: override?.mode === 'free' || override?.mode === 'custom' ? override.mode : 'alias',
-    selectedAliasKey: override ? override.alias_key || '' : target.matchedKey || '',
-    searchQuery: override?.alias_key || derivePricingSearchHint(target.modelId, target.title),
-    rates: { input: rate(override?.input), output: rate(override?.output), cacheRead: rate(override?.cache_read),
-      cacheWrite: rate(override?.cache_write), reasoning: rate(override?.reasoning) },
-  };
-}
-
-function pricingPayload({ mode, selectedAliasKey, rates }: PricingDraft, s: ReturnType<typeof useTranslation>['s']): ModelPricingOverride | string {
-  if (mode === 'free') return { mode };
-  if (mode === 'alias') return selectedAliasKey.trim() ? { mode, alias_key: selectedAliasKey.trim() } : s.usagePricingValidationAliasRequired;
-  const fields = { input: rates.input, output: rates.output, cache_read: rates.cacheRead, cache_write: rates.cacheWrite, reasoning: rates.reasoning };
-  const values: Record<string, number> = {};
-  for (const [key, raw] of Object.entries(fields)) {
-    if (!raw.trim()) continue;
-    const value = Number(raw);
-    if (!Number.isFinite(value) || value < 0) return s.usagePricingValidationNegative;
-    values[key] = value;
-  }
-  return Object.keys(values).length ? { mode, ...values } : s.usagePricingValidationCustomRequired;
 }
 
 export const ModelPricingOverrideDialog: React.FC<ModelPricingOverrideDialogProps> = ({ open, target, ...props }) => {
@@ -67,7 +41,7 @@ function initialScope(target: ModelPricingTarget) {
     ? target.overrideKey : target.targetKey;
 }
 
-function PricingEditor({ target, pricingOverrides, onSaved, onDismiss }: EditorProps) {
+function usePricingDraft({ target, pricingOverrides, onSaved, onDismiss }: EditorProps) {
   const { s, t } = useTranslation();
   const [scopeKey, setScopeKey] = useState(() => initialScope(target));
   useEffect(() => setScopeKey(initialScope(target)), [target]);
@@ -101,6 +75,12 @@ function PricingEditor({ target, pricingOverrides, onSaved, onDismiss }: EditorP
     }
   };
 
+  return { s, scopeKey, setScopeKey, activeOverride, draft, edit, persist, errorMsg, saving };
+}
+
+function PricingEditor(props: EditorProps) {
+  const { target, onDismiss } = props;
+  const { s, scopeKey, setScopeKey, activeOverride, draft, edit, persist, errorMsg, saving } = usePricingDraft(props);
 
   return (
     <StudioDialogScaffold
@@ -263,6 +243,9 @@ function PricingScope({target, scopeKey, setScopeKey}: {
 }
 
 
+const PRICE_CANDIDATE_LIMIT = 30;
+const PRICE_SEARCH_DEBOUNCE_MS = 120;
+
 function usePricingCandidates(searchQuery: string) {
   const [candidates, setCandidates] = useState<PricingCatalogCandidate[]>([]);
   const [searching, setSearching] = useState<boolean>(false);
@@ -273,7 +256,7 @@ function usePricingCandidates(searchQuery: string) {
     const timer = window.setTimeout(async () => {
       setSearching(true);
       try {
-        let rows = await StudioApi.searchPricingCatalog(trimmed, 30);
+        let rows = await StudioApi.searchPricingCatalog(trimmed, PRICE_CANDIDATE_LIMIT);
         if (!cancelled && rows.length === 0 && trimmed.includes('-')) {
           const broader = trimmed
             .split(/[-_\s/]+/)
@@ -281,7 +264,7 @@ function usePricingCandidates(searchQuery: string) {
             .slice(0, 2)
             .join(' ');
           if (broader && broader !== trimmed) {
-            rows = await StudioApi.searchPricingCatalog(broader, 30);
+            rows = await StudioApi.searchPricingCatalog(broader, PRICE_CANDIDATE_LIMIT);
           }
         }
         if (!cancelled) {
@@ -292,7 +275,7 @@ function usePricingCandidates(searchQuery: string) {
       } finally {
         if (!cancelled) setSearching(false);
       }
-    }, 120);
+    }, PRICE_SEARCH_DEBOUNCE_MS);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
@@ -300,7 +283,6 @@ function usePricingCandidates(searchQuery: string) {
   }, [searchQuery]);
   return { candidates, searching };
 }
-
 
 function PricingAliasPicker({ draft: { searchQuery, selectedAliasKey }, edit }: {
   draft: PricingDraft; edit: (patch: Partial<PricingDraft>) => void;
@@ -327,13 +309,11 @@ function PricingAliasPicker({ draft: { searchQuery, selectedAliasKey }, edit }: 
         ) : (
           candidates.map((cand) => {
             const isSelected = selectedAliasKey === cand.key;
-            const priceSummary = [
-              cand.has_input ? `In $${formatPricingRateNumber(cand.input)}` : null,
-              cand.has_output ? `Out $${formatPricingRateNumber(cand.output)}` : null,
-              cand.has_cache_read ? `Cache $${formatPricingRateNumber(cand.cache_read)}` : null,
-            ]
-              .filter(Boolean)
-              .join(' · ');
+            const priceSummary = pricingRateSummary({
+              input: cand.has_input ? cand.input : undefined,
+              output: cand.has_output ? cand.output : undefined,
+              cache_read: cand.has_cache_read ? cand.cache_read : undefined,
+            });
             return (
               <button
                 key={cand.key}
@@ -390,7 +370,6 @@ function PricingAliasPicker({ draft: { searchQuery, selectedAliasKey }, edit }: 
     </div>
   );
 }
-
 
 function CustomRateFields({ rates, onChange }: { rates: Rates; onChange: (value: Rates) => void }) {
   const { s } = useTranslation();

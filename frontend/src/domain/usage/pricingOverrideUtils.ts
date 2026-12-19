@@ -1,3 +1,4 @@
+import type { I18nDictionary } from '../../i18n/types';
 import type { ModelPricingOverride, PricingCatalogCandidate } from '../../types/ipc';
 
 export interface ModelPricingTarget {
@@ -10,7 +11,7 @@ export interface ModelPricingTarget {
 }
 
 /** 格式化单价数字（美元/百万 Token），保留精度同时去除末尾多余 0。 */
-export function formatPricingRateNumber(value: number): string {
+function formatPricingRateNumber(value: number): string {
   if (!Number.isFinite(value) || value < 0) return '0';
   if (value === 0) return '0';
   return Number(value.toFixed(6)).toString();
@@ -68,15 +69,66 @@ export function summarizePricingOverride(
   if (override.mode === 'alias') {
     return labels.aliasSummary.replace('$key', override.alias_key || '');
   }
+  return pricingRateSummary(override) || labels.customSummary;
+}
+
+export function pricingRateSummary(rates: Pick<ModelPricingOverride, 'input' | 'output' | 'cache_read'>) {
   const parts: string[] = [];
-  if (override.input !== undefined) parts.push(`In $${formatPricingRateNumber(override.input)}`);
-  if (override.output !== undefined) parts.push(`Out $${formatPricingRateNumber(override.output)}`);
-  if (override.cache_read !== undefined) parts.push(`Cache $${formatPricingRateNumber(override.cache_read)}`);
-  return parts.length > 0 ? parts.join(' · ') : labels.customSummary;
+  if (rates.input !== undefined) parts.push(`In $${formatPricingRateNumber(rates.input)}`);
+  if (rates.output !== undefined) parts.push(`Out $${formatPricingRateNumber(rates.output)}`);
+  if (rates.cache_read !== undefined) parts.push(`Cache $${formatPricingRateNumber(rates.cache_read)}`);
+  return parts.join(' · ');
 }
 
 /** 剥离 provider_config_id/ 前缀得到人类可读的模型标识（若不含 / 则原样返回）。 */
 export function stripProviderScopePrefix(key: string): string {
   const idx = key.indexOf('/');
   return idx >= 0 ? key.slice(idx + 1) : key;
+}
+
+export type OverrideMode = 'alias' | 'custom' | 'free';
+
+export type Rates = ReturnType<typeof candidateToCustomDraft>;
+export type PricingDraft = { mode: OverrideMode; selectedAliasKey: string; searchQuery: string; rates: Rates };
+
+export function pricingDraft(target: ModelPricingTarget, override?: ModelPricingOverride): PricingDraft {
+  const rate = (v?: number) => v === undefined ? '' : formatPricingRateNumber(v);
+  return {
+    mode: override?.mode === 'free' || override?.mode === 'custom' ? override.mode : 'alias',
+    selectedAliasKey: override ? override.alias_key || '' : target.matchedKey || '',
+    searchQuery: override?.alias_key || derivePricingSearchHint(target.modelId, target.title),
+    rates: {
+      input: rate(override?.input),
+      output: rate(override?.output),
+      cacheRead: rate(override?.cache_read),
+      cacheWrite: rate(override?.cache_write),
+      reasoning: rate(override?.reasoning),
+    },
+  };
+}
+
+export function pricingPayload({ mode, selectedAliasKey, rates }: PricingDraft, s: I18nDictionary): ModelPricingOverride | string {
+  if (mode === 'free') return { mode };
+  if (mode === 'alias') {
+    const key = selectedAliasKey.trim();
+    return key ? { mode, alias_key: key } : s.usagePricingValidationAliasRequired;
+  }
+  const fields = {
+    input: rates.input,
+    output: rates.output,
+    cache_read: rates.cacheRead,
+    cache_write: rates.cacheWrite,
+    reasoning: rates.reasoning,
+  };
+  const payload: ModelPricingOverride = { mode };
+  let hasRate = false;
+  for (const key of Object.keys(fields) as (keyof typeof fields)[]) {
+    const raw = fields[key].trim();
+    if (!raw) continue;
+    const value = Number(raw);
+    if (!Number.isFinite(value) || value < 0) return s.usagePricingValidationNegative;
+    payload[key] = value;
+    hasRate = true;
+  }
+  return hasRate ? payload : s.usagePricingValidationCustomRequired;
 }
