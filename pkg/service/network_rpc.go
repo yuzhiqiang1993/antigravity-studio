@@ -23,7 +23,7 @@ func (s *StudioService) TestOutboundProxy(cfg model.OutboundProxyConfig) (*model
 	ctx, cancel := context.WithTimeout(s.operationContext(), 20*time.Second)
 	defer cancel()
 	res := s.clientRegistry.TestOutboundProxy(ctx, cfg, outboundProbe(s), s.gatewayPort())
-	observeOutboundTestResult(s, cfg, res)
+	s.upstream().ObserveOutbound(cfg, res)
 	return res, nil
 }
 

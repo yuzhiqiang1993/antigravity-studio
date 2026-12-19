@@ -37,7 +37,8 @@ func ResolveModelContextProfile(
 ) ModelContextProfile {
 	var visibleModels, identityModels []model.OfficialCatalogModel
 	if probe != nil {
-		visibleModels, identityModels = probe.ModelsAndIdentityModels()
+		snapshot, identities := probe.ReadOnlySnapshot()
+		visibleModels, identityModels = snapshot.Models, identities
 	}
 	return ResolveModelContextProfileWithCatalogModels(identities, modelCandidates, cfg, visibleModels, identityModels, byokRoutes...)
 }

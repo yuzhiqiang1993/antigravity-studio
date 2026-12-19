@@ -202,8 +202,8 @@ func resolveHUDDOMModelID(catalogProbe *catalog.Probe, configStore *store.Config
 		return ""
 	}
 	if catalogProbe != nil {
-		visible, identities := catalogProbe.ModelsAndIdentityModels()
-		for _, models := range [][]model.OfficialCatalogModel{visible, identities} {
+		snapshot, identities := catalogProbe.ReadOnlySnapshot()
+		for _, models := range [][]model.OfficialCatalogModel{snapshot.Models, identities} {
 			for _, m := range models {
 				if id := matchingID(m.CatalogModelID, m.DisplayName); id != "" {
 					return id

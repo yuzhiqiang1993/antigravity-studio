@@ -33,7 +33,7 @@ func (s *StudioService) start() {
 		s.reports.Repository = s.usageReports().NewRepository(s.pricing.Catalog)
 	}
 	s.pricing.CommitMu.Unlock()
-	loadOfficialCatalogCache(s)
+	s.upstream().LoadCache()
 	if s.quotaPoller == nil {
 		learnStoredAccountQuotas(s.identities, s.accountStore)
 	}
@@ -61,7 +61,7 @@ func (s *StudioService) startAutomaticTasks(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-timer.C:
-			if err := syncOfficialModels(s, ctx); err != nil && ctx.Err() == nil {
+			if err := s.upstream().Sync(ctx); err != nil && ctx.Err() == nil {
 				log.Printf("[CatalogSync] 启动自动同步官方模型失败: %v", err)
 			}
 		}

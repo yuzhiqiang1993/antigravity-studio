@@ -336,7 +336,7 @@ func TestClaudeScreeningWiringPersistsProjectIDAndUsesAccountProxy(t *testing.T)
 	if err := svc.SetOfficialCatalogAccount(accProxy.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.catalogProbe.ApplyRawCatalogForSource(`{"response":{"models":{"claude-sonnet-4":{"displayName":"Claude Sonnet 4"}}}}`, nil, officialCatalogSource(svc)); err != nil {
+	if _, err := svc.catalogProbe.ApplyRawCatalogForSource(`{"response":{"models":{"claude-sonnet-4":{"displayName":"Claude Sonnet 4"}}}}`, nil, svc.catalogResolver().Source()); err != nil {
 		t.Fatal(err)
 	}
 

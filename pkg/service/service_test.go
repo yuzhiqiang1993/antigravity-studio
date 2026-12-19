@@ -25,6 +25,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/byok"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/providers"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/reports"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
@@ -549,20 +550,20 @@ func TestBYOKCompressionDefaultsFollowBindingAndRestore(t *testing.T) {
 	}
 
 	cfg := save()
-	if got, want := assignment(cfg), *defaultCompressionPolicyFor(binding); got != want {
+	if got, want := assignment(cfg), *providers.DefaultCompressionPolicy(binding); got != want {
 		t.Fatalf("initial default = %+v, want %+v", got, want)
 	}
 	window = 256000
 	cfg = save()
-	if got, want := assignment(cfg), *defaultCompressionPolicyFor(binding); got != want {
+	if got, want := assignment(cfg), *providers.DefaultCompressionPolicy(binding); got != want {
 		t.Fatalf("resaved default = %+v, want %+v", got, want)
 	}
-	assertCatalog(cfg, *defaultCompressionPolicyFor(binding))
+	assertCatalog(cfg, *providers.DefaultCompressionPolicy(binding))
 
 	// 旧策略超过主模型扣除最大输出后的可用窗口时，仅收敛下发值，保留原配置。
 	generationLimit := int64(128000)
 	binding.TokenLimits.OutputTokenLimit = &generationLimit
-	large := *defaultCompressionPolicyFor(binding)
+	large := *providers.DefaultCompressionPolicy(binding)
 	large.MaxTokenLimit, large.TokenThreshold = 224000, 200000
 	if err := svc.SaveCompressionPolicy(model.CompressionTargetProviderBinding, binding.BindingID, &large); err != nil {
 		t.Fatal(err)
@@ -576,7 +577,7 @@ func TestBYOKCompressionDefaultsFollowBindingAndRestore(t *testing.T) {
 	assertCatalog(cfg, effective)
 	binding.TokenLimits.OutputTokenLimit = nil
 
-	custom := *defaultCompressionPolicyFor(binding)
+	custom := *providers.DefaultCompressionPolicy(binding)
 	custom.TokenThreshold = 9000
 	if err := svc.SaveCompressionPolicy(model.CompressionTargetProviderBinding, binding.BindingID, &custom); err != nil {
 		t.Fatal(err)
@@ -634,16 +635,16 @@ func TestBYOKCompressionDefaultsFollowBindingAndRestore(t *testing.T) {
 	if cfg.ProviderModelBindings[0].CompressionPolicy != nil {
 		t.Fatal("legacy binding policy still shadows default")
 	}
-	if got, want := assignment(cfg), *defaultCompressionPolicyFor(binding); got != want {
+	if got, want := assignment(cfg), *providers.DefaultCompressionPolicy(binding); got != want {
 		t.Fatalf("restored default = %+v, want %+v", got, want)
 	}
-	assertCatalog(cfg, *defaultCompressionPolicyFor(binding))
+	assertCatalog(cfg, *providers.DefaultCompressionPolicy(binding))
 	window = 80000 // 默认值可重算，不应被旧的较大窗口所阻止。
 	cfg = save()
-	if got, want := assignment(cfg), *defaultCompressionPolicyFor(binding); got != want {
+	if got, want := assignment(cfg), *providers.DefaultCompressionPolicy(binding); got != want {
 		t.Fatalf("restored default did not follow smaller window: %+v, want %+v", got, want)
 	}
-	assertCatalog(cfg, *defaultCompressionPolicyFor(binding))
+	assertCatalog(cfg, *providers.DefaultCompressionPolicy(binding))
 
 	// 旧配置仅在绑定字段存自定义策略、尚无指派时也必须拦截越界的缩窗。
 	custom.MaxTokenLimit = 60000

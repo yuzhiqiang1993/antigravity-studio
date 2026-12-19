@@ -19,7 +19,7 @@ func newSyncCoordinator(s *StudioService) syncmgr.Coordinator {
 			StatePath: p.SyncStateFile(), BackupsDir: p.SyncBackupsDir(),
 		}, store.WriteFileAtomically),
 		Paths: p, Config: s.configStore, Accounts: s.accountStore, Clients: s.clientRegistry, Tasks: &s.lifecycle,
-		OfficialIDs:  func() map[string]bool { return officialRuntimeModelIDs(s.catalogProbe) },
+		OfficialIDs:  func() map[string]bool { return s.catalogProbe.OfficialRuntimeModelIDs() },
 		UpdateConfig: s.updateConfigWithAccounts,
 		AccountsChanged: func(added []string) {
 			pruneStaleAccountProxyClients(s)
@@ -29,7 +29,7 @@ func newSyncCoordinator(s *StudioService) syncmgr.Coordinator {
 			}
 		},
 		BYOKChanged: func() {
-			s.catalogState.providerListings.Clear()
+			s.listings.Clear()
 			s.relay().Apply()
 		},
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/quota"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/catalogmgr"
 )
 
 const (
@@ -116,12 +117,8 @@ func resolveAuxiliaryHostContext(s *StudioService, ctx context.Context) (model.H
 	if email := strings.ToLower(strings.TrimSpace(emails[key])); email != "" {
 		return normalized, email, true
 	}
-	for _, observed := range s.hostSup.ObservedSnapshot() {
-		if observed.IsRunning && runningHostUsesEmailKey(observed.Type, key) {
-			return normalized, loweredHostEmail(observed.ActiveEmail), true
-		}
-	}
-	return normalized, "", false
+	email, observed := catalogmgr.ObservedEmail(s.hostSup.ObservedSnapshot(), key)
+	return normalized, email, observed
 }
 
 func releaseAuxiliaryReservation(s *StudioService, reservation *model.RelayReservation) {

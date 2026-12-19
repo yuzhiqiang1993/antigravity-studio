@@ -29,3 +29,16 @@ func StringOrEmpty(value *string) string {
 	}
 	return *value
 }
+
+// ContainsTrimmedFold 检查能力或模态列表中是否有去除空白后匹配的项。
+func ContainsTrimmedFold(values []string, want ...string) bool {
+	for _, v := range values {
+		v = strings.TrimSpace(v)
+		for _, w := range want {
+			if strings.EqualFold(v, w) {
+				return true
+			}
+		}
+	}
+	return false
+}

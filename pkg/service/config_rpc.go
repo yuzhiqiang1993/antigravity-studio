@@ -134,7 +134,7 @@ func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 		if !reflect.DeepEqual(cfg.ModelRouteVariants, current.ModelRouteVariants) ||
 			!reflect.DeepEqual(cfg.ProviderModelBindings, current.ProviderModelBindings) ||
 			!reflect.DeepEqual(cfg.Providers, current.Providers) {
-			if officialIDs := officialRuntimeModelIDs(s.catalogProbe); len(officialIDs) != 0 {
+			if officialIDs := s.catalogProbe.OfficialRuntimeModelIDs(); len(officialIDs) != 0 {
 				if _, err := model.MigrateCustomRuntimeModelIDs(&cfg, officialIDs); err != nil {
 					return err
 				}
@@ -280,10 +280,20 @@ func (s *StudioService) UpdateQuotaRefreshConfig(enabled bool, activeSec int, bg
 	if err := validateQuotaRefreshIntervals(activeSec, bgSec); err != nil {
 		return err
 	}
-	return updateConfigAndWakePoller(s, func(cfg *model.AppConfig) error {
+	return s.updateConfigAndWakePoller(func(cfg *model.AppConfig) error {
 		cfg.QuotaAutoRefreshEnabled = enabled
 		cfg.QuotaActiveIntervalSeconds = activeSec
 		cfg.QuotaBackgroundIntervalSeconds = bgSec
 		return nil
 	})
+}
+
+func (s *StudioService) updateConfigAndWakePoller(mutate func(*model.AppConfig) error) error {
+	if _, err := s.updateConfig(mutate); err != nil {
+		return err
+	}
+	if s.quotaPoller != nil {
+		s.quotaPoller.Wake()
+	}
+	return nil
 }

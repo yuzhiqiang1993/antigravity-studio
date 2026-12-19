@@ -7,6 +7,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/catalogmgr"
 )
 
 const (
@@ -44,8 +45,8 @@ func (s *StudioService) PrepareHostLaunch(hostType string) model.HostLaunchPrefl
 
 	// 2. 当前尚无可用官方目录账号（未登录或未录入）时不阻断首次拉起登录。
 	_ = effectiveOfficialCatalogHost(s)
-	source := officialCatalogSource(s)
-	if _, err := resolveOfficialCatalogAccount(s, source.Host); err != nil {
+	source := s.catalogResolver().Source()
+	if _, err := s.catalogResolver().Account(source.Host); err != nil {
 		result.SkipReason = "no_catalog_account"
 		return applyLocalGeminiAPIKeyPreflight(result, localKeyActive, localKeySource)
 	}
@@ -54,7 +55,7 @@ func (s *StudioService) PrepareHostLaunch(hostType string) model.HostLaunchPrefl
 	if s.catalogProbe != nil {
 		lastOnline := s.catalogProbe.LastOnlineSyncAt(source)
 		cachedCount := s.catalogProbe.VisibleModelCount(source)
-		if cachedCount > 0 && !lastOnline.IsZero() && time.Since(lastOnline) <= hostLaunchReuseWindow && s.upstreamHealth.isHealthy() {
+		if cachedCount > 0 && !lastOnline.IsZero() && time.Since(lastOnline) <= hostLaunchReuseWindow && s.officialCatalog.IsHealthy() {
 			result.Status = model.HostLaunchPreflightOK
 			result.ModelCount = cachedCount
 			result.HasCachedCatalog = true
@@ -64,17 +65,17 @@ func (s *StudioService) PrepareHostLaunch(hostType string) model.HostLaunchPrefl
 	}
 
 	// 5. 主动清理系统代理缓存与空闲连接，在短超时预算内强制在线同步官方目录。
-	refreshOutboundNetworkRoutes(s.clientRegistry)
+	catalogmgr.RefreshRoutes(s.clientRegistry)
 	ctx, cancel := context.WithTimeout(s.operationContext(), hostLaunchPreflightTimeout)
 	defer cancel()
 
-	if err := syncOfficialModels(s, ctx); err != nil {
+	if err := s.upstream().Sync(ctx); err != nil {
 		return applyLocalGeminiAPIKeyPreflight(buildFailedLaunchPreflightResult(s, result, err), localKeyActive, localKeySource)
 	}
 
 	modelCount := 0
 	if s.catalogProbe != nil {
-		modelCount = s.catalogProbe.VisibleModelCount(officialCatalogSource(s))
+		modelCount = s.catalogProbe.VisibleModelCount(s.catalogResolver().Source())
 	}
 	result.Status = model.HostLaunchPreflightOK
 	result.ModelCount = modelCount
@@ -103,7 +104,7 @@ func buildFailedLaunchPreflightResult(
 	base.Status = model.HostLaunchPreflightFailed
 	base.Message = strings.TrimSpace(err.Error())
 	if s.catalogProbe != nil {
-		curSource := officialCatalogSource(s)
+		curSource := s.catalogResolver().Source()
 		base.ModelCount = s.catalogProbe.VisibleModelCount(curSource)
 		base.HasCachedCatalog = base.ModelCount > 0
 	}

@@ -23,6 +23,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/catalogmgr"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/sessionstate"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
@@ -727,7 +728,7 @@ func TestTitleModelOptionsMatchPromptOptimizeAndUpdate(t *testing.T) {
 	if err := svc.SetOfficialCatalogAccount("catalog-account"); err != nil {
 		t.Fatal(err)
 	}
-	persistOfficialCatalogCache(svc.paths, cacheJSON, officialCatalogSource(svc))
+	catalogmgr.SaveCache(svc.paths, cacheJSON, svc.catalogResolver().Source())
 
 	titleOpts := svc.GetAiTitleModelOptions()
 	optOpts := svc.GetPromptOptimizeModelOptions()

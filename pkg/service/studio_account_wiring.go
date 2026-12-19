@@ -69,13 +69,10 @@ func wireQuotaAndCatalogServices(svc *StudioService) {
 	svc.quotaService.OnQuotaCommitted = func(string) {
 		svc.hud.EnqueuePush(svc.cdpManager, "")
 	}
-	svc.quotaService.OnUpstreamOutcome = func(account *model.AccountInfo, err error) {
-		observeQuotaUpstreamOutcome(svc, account, err)
-	}
 	svc.catalogProbe = catalog.NewProbe(clientRegistry, userAgentProvider)
-	svc.catalogProbe.SetSourceProvider(func() catalog.Source {
-		return officialCatalogSource(svc)
-	})
+	upstream := svc.upstream()
+	svc.quotaService.OnUpstreamOutcome = upstream.ObserveQuota
+	svc.catalogProbe.SetSourceProvider(upstream.Source)
 }
 
 func wireQuotaPolling(svc *StudioService) {
@@ -113,7 +110,7 @@ func wireHostAndAuthServices(svc *StudioService) {
 			if eventBus != nil && svc.hostAccountSync != nil {
 				eventBus.EmitHostActiveEmailsChanged(svc.hostAccountSync.ActiveHostEmails())
 			}
-			handleHostActiveAccountChanged(svc)
+			svc.upstream().HostAccountChanged()
 		},
 	)
 	if svc.paths != nil {
