@@ -206,6 +206,17 @@ func (r *UsageRepository) aggregateUsageEntries(entries, excluded []ParsedEntry,
 	stats.SessionBuckets = finalizeUsageSessions(sessions)
 	stats.CostLowerBound = stats.CostLowerBound || stats.ExcludedCalls > 0
 	finalizeUsageCacheCoverage(stats, reportedCacheRead)
+	finalizeUsageDimensions(stats, models, sources, candidates)
+	calendar.appendBuckets(stats, days, start, end, loc, kind)
+	return stats
+}
+
+func finalizeUsageDimensions(
+	stats *model.UsageStats,
+	models map[string]*model.UsageModelBucket,
+	sources map[string]*model.UsageSourceBucket,
+	candidates map[string]*model.UsageModelFilterOption,
+) {
 	for _, mb := range models {
 		if mb.TotalTokens <= 0 {
 			continue
@@ -239,8 +250,6 @@ func (r *UsageRepository) aggregateUsageEntries(entries, excluded []ParsedEntry,
 	slices.SortFunc(stats.AvailableModels, func(a, b model.UsageModelFilterOption) int {
 		return compareUsageTokensDescID(a.TotalTokens, a.ID, b.TotalTokens, b.ID)
 	})
-	calendar.appendBuckets(stats, days, start, end, loc, kind)
-	return stats
 }
 
 type usageFilterMatcher struct {

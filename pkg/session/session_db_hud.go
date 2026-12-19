@@ -142,42 +142,18 @@ func (r *Reader) readSessionDBHUDDetailFromDisk(
 		}
 	}
 
-	var maxStepIdx int64 = -1
-	stepMaxErr := db.QueryRow("SELECT COALESCE(MAX(idx), -1) FROM steps").Scan(&maxStepIdx)
-	switch {
-	case incremental && stepMaxErr == nil && cached.lastStepIdx >= 0 && maxStepIdx == cached.lastStepIdx:
-		// steps 表未新增行，直接沿用已缓存步数。
-	case incremental && stepMaxErr == nil && cached.lastStepIdx >= 0 && maxStepIdx > cached.lastStepIdx:
-		var delta int
-		if err := db.QueryRow("SELECT COUNT(*) FROM steps WHERE idx > ? AND +step_type = 14", cached.lastStepIdx).Scan(&delta); err == nil {
-			work.detail.StepCount += delta
-			work.lastStepIdx = maxStepIdx
-		}
-	default:
-		var stepCount int
-		if err := db.QueryRow("SELECT COUNT(*) FROM steps WHERE step_type = 14").Scan(&stepCount); err == nil {
-			work.detail.StepCount = stepCount
-			if stepMaxErr == nil {
-				work.lastStepIdx = maxStepIdx
-			}
-		}
-	}
+	work.updateStepCount(db, incremental)
 	work.detail.LiveStep = querySessionDBLiveStep(db, updatedAtMs)
 	work.detail.BackgroundTasks = querySessionDBBackgroundTasks(db, updatedAtMs)
 
-	var (
-		rows     *sql.Rows
-		queryErr error
-	)
-	if incremental && maxGenIdx == work.lastGenIdx {
-		queryErr = nil
-	} else {
+	if !incremental || maxGenIdx != work.lastGenIdx {
+		var rows *sql.Rows
 		if incremental {
-			rows, queryErr = db.Query("SELECT idx, data FROM gen_metadata WHERE idx > ? AND data IS NOT NULL ORDER BY idx ASC", work.lastGenIdx)
+			rows, err = db.Query("SELECT idx, data FROM gen_metadata WHERE idx > ? AND data IS NOT NULL ORDER BY idx ASC", work.lastGenIdx)
 		} else {
-			rows, queryErr = db.Query("SELECT idx, data FROM gen_metadata WHERE data IS NOT NULL ORDER BY idx ASC")
+			rows, err = db.Query("SELECT idx, data FROM gen_metadata WHERE data IS NOT NULL ORDER BY idx ASC")
 		}
-		if queryErr != nil {
+		if err != nil {
 			return cachedFallback()
 		}
 		defer rows.Close()
@@ -199,6 +175,30 @@ func (r *Reader) readSessionDBHUDDetailFromDisk(
 		return SessionDBHUDDetail{}, false
 	}
 	return work.detail, true
+}
+
+// updateStepCount 追加时只统计新增用户输入，索引回退或首次加载时全量重算。
+func (work *sessionDBHUDCacheEntry) updateStepCount(db *sql.DB, incremental bool) {
+	var maxStepIdx int64 = -1
+	stepMaxErr := db.QueryRow("SELECT COALESCE(MAX(idx), -1) FROM steps").Scan(&maxStepIdx)
+	switch {
+	case incremental && stepMaxErr == nil && work.lastStepIdx >= 0 && maxStepIdx == work.lastStepIdx:
+		// steps 表未新增行，直接沿用已缓存步数。
+	case incremental && stepMaxErr == nil && work.lastStepIdx >= 0 && maxStepIdx > work.lastStepIdx:
+		var delta int
+		if err := db.QueryRow("SELECT COUNT(*) FROM steps WHERE idx > ? AND +step_type = 14", work.lastStepIdx).Scan(&delta); err == nil {
+			work.detail.StepCount += delta
+			work.lastStepIdx = maxStepIdx
+		}
+	default:
+		var stepCount int
+		if err := db.QueryRow("SELECT COUNT(*) FROM steps WHERE step_type = 14").Scan(&stepCount); err == nil {
+			work.detail.StepCount = stepCount
+			if stepMaxErr == nil {
+				work.lastStepIdx = maxStepIdx
+			}
+		}
+	}
 }
 
 func (work *sessionDBHUDCacheEntry) readGenerationRows(rows *sql.Rows) {
