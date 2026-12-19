@@ -157,6 +157,7 @@ export const EN_BACKUP = {
   backupConfirmTargetEncrypted: "$name (E2EE)",
   backupConfirmTargetPlain: "$name (Unencrypted JSON)",
   backupConfirmAccountsRow: "Google Accounts",
+  backupConfirmAccountMeta: "Sync global tags and accounts excluded from automatic import",
   backupConfirmByokRow: "BYOK & Policies",
   backupConfirmSafetyRow: "Safety",
   backupConfirmSafetyValue: "Automatic local rollback snapshot before writing",

@@ -31,6 +31,7 @@ export const SyncConfirmDialog: React.FC<SyncConfirmDialogProps> = ({
   if (preview.accounts_deleted_local > 0) accountSummaryParts.push(`${preview.accounts_deleted_local} ${t('backupActionDeleteLocal')}`);
   if (preview.accounts_pushed_remote > 0) accountSummaryParts.push(`${preview.accounts_pushed_remote} ${t('backupActionPushRemote')}`);
   if (preview.accounts_deleted_remote > 0) accountSummaryParts.push(`${preview.accounts_deleted_remote} ${t('backupActionDeleteRemote')}`);
+  if (preview.account_meta_changed) accountSummaryParts.push(t('backupConfirmAccountMeta'));
   const accountSummary = !preview.scope.accounts
     ? t('backupActionSkipped')
     : accountSummaryParts.length > 0

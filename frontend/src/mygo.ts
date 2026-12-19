@@ -1992,6 +1992,7 @@ export interface SyncPreviewResult {
   accounts_pushed_remote: number;
   accounts_deleted_remote: number;
   accounts_unchanged: number;
+  account_meta_changed: boolean;
   byok: SyncBYOKPreview;
   warnings: string[];
   has_changes: boolean;

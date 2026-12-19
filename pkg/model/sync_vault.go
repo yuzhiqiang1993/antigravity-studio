@@ -56,17 +56,17 @@ func DefaultSyncScopeConfig() SyncScopeConfig {
 
 // SyncTargetConfig 保存非敏感的同步目标配置（写入本机独立配置，不含密码/Secret/口令）。
 type SyncTargetConfig struct {
-	Backend     string          `json:"backend"` // github | local | webdav | s3
-	Preset      string          `json:"preset"`
-	DisplayName string          `json:"display_name"`
-	LocalPath   string          `json:"local_path,omitempty"`
-	Endpoint    string          `json:"endpoint,omitempty"`
-	Bucket      string          `json:"bucket,omitempty"`
-	Region      string          `json:"region,omitempty"`
-	Repo        string          `json:"repo,omitempty"`   // GitHub 私有仓库 owner/repo
-	Branch      string          `json:"branch,omitempty"` // GitHub 分支（留空自动取默认分支）
-	Prefix      string          `json:"prefix,omitempty"`
-	PathStyle   bool            `json:"path_style,omitempty"`
+	Backend        string          `json:"backend"` // github | local | webdav | s3
+	Preset         string          `json:"preset"`
+	DisplayName    string          `json:"display_name"`
+	LocalPath      string          `json:"local_path,omitempty"`
+	Endpoint       string          `json:"endpoint,omitempty"`
+	Bucket         string          `json:"bucket,omitempty"`
+	Region         string          `json:"region,omitempty"`
+	Repo           string          `json:"repo,omitempty"`   // GitHub 私有仓库 owner/repo
+	Branch         string          `json:"branch,omitempty"` // GitHub 分支（留空自动取默认分支）
+	Prefix         string          `json:"prefix,omitempty"`
+	PathStyle      bool            `json:"path_style,omitempty"`
 	Username       string          `json:"username,omitempty"` // WebDAV 账号或 S3 Access Key
 	NetworkMode    string          `json:"network_mode"`       // direct | follow_studio
 	EncryptionMode string          `json:"encryption_mode"`    // encrypted | none
@@ -164,6 +164,7 @@ type SyncPreviewResult struct {
 	AccountsPushedRemote  int                   `json:"accounts_pushed_remote"`
 	AccountsDeletedRemote int                   `json:"accounts_deleted_remote"`
 	AccountsUnchanged     int                   `json:"accounts_unchanged"`
+	AccountMetaChanged    bool                  `json:"account_meta_changed"`
 	BYOK                  SyncBYOKPreview       `json:"byok"`
 	Warnings              []string              `json:"warnings"`
 	HasChanges            bool                  `json:"has_changes"`
