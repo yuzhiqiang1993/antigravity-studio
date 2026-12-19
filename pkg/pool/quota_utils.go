@@ -15,12 +15,7 @@ const WeeklyWeightMultiplier = 1.5
 // FamilyWeeklyQuota 提取指定模型族的周配额槽位。
 // 优先 Groups，其次 Models；多槽位取剩余最少者。
 func FamilyWeeklyQuota(snap *model.AccountQuotaSnapshot, family string) *model.ModelQuotaInfo {
-	var best *model.ModelQuotaInfo
-	visitFamilyWindow(snap, family, model.QuotaWindowWeekly, func(bucket *model.ModelQuotaInfo) {
-		if best == nil || quotaLess(*bucket, *best) {
-			best = bucket
-		}
-	})
+	best := lowestWeeklyBucket(snap, family)
 	if best == nil {
 		return nil
 	}
@@ -28,18 +23,43 @@ func FamilyWeeklyQuota(snap *model.AccountQuotaSnapshot, family string) *model.M
 	return &out
 }
 
+// 选号内部仅借用快照里的桶，公开接口仍返回独立的值副本。
+func lowestWeeklyBucket(snap *model.AccountQuotaSnapshot, family string) *model.ModelQuotaInfo {
+	var best *model.ModelQuotaInfo
+	visitFamilyWindow(snap, family, model.QuotaWindowWeekly, func(bucket *model.ModelQuotaInfo) {
+		if best == nil || quotaLess(*bucket, *best) {
+			best = bucket
+		}
+	})
+	return best
+}
+
 // FamilyFiveHourQuotas 提取指定模型族的全部 5 小时配额桶。
 // 优先 Groups，其次 Models；返回全部桶供“全部达标”判断。
 func FamilyFiveHourQuotas(snap *model.AccountQuotaSnapshot, family string) []model.ModelQuotaInfo {
 	var buckets []model.ModelQuotaInfo
+	visitFiveHourBuckets(snap, family, func(q *model.ModelQuotaInfo) { buckets = append(buckets, *q) })
+	return buckets
+}
+
+func visitFiveHourBuckets(snap *model.AccountQuotaSnapshot, family string, visit func(*model.ModelQuotaInfo)) {
 	seen := make(map[string]bool)
-	visitFamilyWindow(snap, family, model.QuotaWindowFiveHour, func(bucket *model.ModelQuotaInfo) {
-		if !seen[bucket.ID] {
-			seen[bucket.ID] = true
-			buckets = append(buckets, *bucket)
+	visitFamilyWindow(snap, family, model.QuotaWindowFiveHour, func(q *model.ModelQuotaInfo) {
+		if !seen[q.ID] {
+			seen[q.ID] = true
+			visit(q)
 		}
 	})
-	return buckets
+}
+
+func lowestFiveHourBucket(snap *model.AccountQuotaSnapshot, family string) *model.ModelQuotaInfo {
+	var best *model.ModelQuotaInfo
+	visitFiveHourBuckets(snap, family, func(q *model.ModelQuotaInfo) {
+		if best == nil || quotaLess(*q, *best) {
+			best = q
+		}
+	})
+	return best
 }
 
 func familyWeeklyQuotas(snap *model.AccountQuotaSnapshot, family string) []model.ModelQuotaInfo {
@@ -169,17 +189,18 @@ func QuotaIsLow(q model.ModelQuotaInfo, thresholdPercent int) bool {
 
 // familyQuotaAbove 要求至少有一个真实窗口，代表周桶和全部 5h 桶均须严格高于下限。
 func familyQuotaAbove(snap *model.AccountQuotaSnapshot, family string, minimum float64) bool {
-	weekly := FamilyWeeklyQuota(snap, family)
+	weekly := lowestWeeklyBucket(snap, family)
 	if weekly != nil && !quotaAboveFraction(*weekly, minimum) {
 		return false
 	}
-	fiveHours := FamilyFiveHourQuotas(snap, family)
-	for _, q := range fiveHours {
-		if !quotaAboveFraction(q, minimum) {
-			return false
+	found, healthy := weekly != nil, true
+	visitFiveHourBuckets(snap, family, func(q *model.ModelQuotaInfo) {
+		found = true
+		if !quotaAboveFraction(*q, minimum) {
+			healthy = false
 		}
-	}
-	return weekly != nil || len(fiveHours) > 0
+	})
+	return found && healthy
 }
 
 // IsQuotaZero 按真实余量判定清零。没有有效快照时不作清零结论。
@@ -283,17 +304,16 @@ func HasFiveHourQuotaRemaining(
 	if isRateLimited || !quotaSnapshotAvailable(snap) {
 		return false
 	}
-	weekly := FamilyWeeklyQuota(snap, family)
+	weekly := lowestWeeklyBucket(snap, family)
 	if weekly != nil && !quotaAboveFraction(*weekly, 0) {
 		return false
 	}
-	fiveHours := FamilyFiveHourQuotas(snap, family)
-	for _, q := range fiveHours {
-		if quotaAboveFraction(q, 0) {
-			return true
-		}
-	}
-	return len(fiveHours) == 0 && weekly != nil
+	found, remaining := false, false
+	visitFiveHourBuckets(snap, family, func(q *model.ModelQuotaInfo) {
+		found = true
+		remaining = remaining || quotaAboveFraction(*q, 0)
+	})
+	return remaining || !found && weekly != nil
 }
 
 // IsNearDeath 判定账号是否处于濒死状态（效用排序与 SWRR 加速的输入）。
@@ -308,7 +328,7 @@ func IsNearDeath(
 	if CredentialExpired(acc, snap) || !quotaSnapshotAvailable(snap) {
 		return true
 	}
-	weekly, fiveHour := ExtractFamilyQuotaInfo(snap, family)
+	weekly, fiveHour := lowestWeeklyBucket(snap, family), lowestFiveHourBucket(snap, family)
 	return quotaWindowsLow(weekly, fiveHour, thresholdPercent)
 }
 

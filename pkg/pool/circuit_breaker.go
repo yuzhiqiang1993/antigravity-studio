@@ -57,15 +57,14 @@ func (cb *AccountCircuitBreaker) getEntry(accountID, family string) *breakerEntr
 	if family == "" {
 		family = "gemini"
 	}
-	key := accountID + ":" + family
-
 	cb.mu.RLock()
-	entry, exists := cb.entries[key]
+	entry, exists := cb.entries[accountID+":"+family]
 	cb.mu.RUnlock()
 	if exists {
 		return entry
 	}
 
+	key := accountID + ":" + family
 	cb.mu.Lock()
 	defer cb.mu.Unlock()
 	if entry, exists = cb.entries[key]; exists {
@@ -87,17 +86,21 @@ func (cb *AccountCircuitBreaker) CanAcquireLease(accountID, family string, dryRu
 
 // AcquireLease returns the reservation from the same critical section that grants it.
 func (cb *AccountCircuitBreaker) AcquireLease(accountID, group string) (*model.RelayReservation, bool) {
-	return cb.acquireLease(accountID, group, false)
+	generation, ok := cb.acquireLease(accountID, group, false)
+	if !ok {
+		return nil, false
+	}
+	return &model.RelayReservation{AccountID: accountID, SchedulingGroup: group, Generation: generation}, true
 }
 
-func (cb *AccountCircuitBreaker) acquireLease(accountID, family string, dryRun bool) (*model.RelayReservation, bool) {
+func (cb *AccountCircuitBreaker) acquireLease(accountID, family string, dryRun bool) (uint64, bool) {
 	entry := cb.getEntry(accountID, family)
 	entry.mu.Lock()
 	defer entry.mu.Unlock()
 
 	now := time.Now()
 	if entry.blockedLocked(now) {
-		return nil, false
+		return 0, false
 	}
 	if entry.state == model.CircuitBreakerOpen {
 		entry.state = model.CircuitBreakerHalfOpen
@@ -110,7 +113,7 @@ func (cb *AccountCircuitBreaker) acquireLease(accountID, family string, dryRun b
 			entry.generation = cb.nextGeneration.Add(1)
 		}
 	}
-	return &model.RelayReservation{AccountID: accountID, SchedulingGroup: family, Generation: entry.generation}, true
+	return entry.generation, true
 }
 
 func (entry *breakerEntry) hasLiveProbeLocked(now time.Time) bool {

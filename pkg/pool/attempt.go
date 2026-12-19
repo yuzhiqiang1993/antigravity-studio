@@ -61,6 +61,13 @@ func passScopedRouting(identities *store.OfficialIdentityRegistry, acc model.Acc
 	if !valid {
 		return false
 	}
+	return passResolvedRouting(acc, snap, modelID, routingID, tracker, breaker)
+}
+
+func passResolvedRouting(acc model.AccountInfo, snap *model.AccountQuotaSnapshot, modelID, routingID string, tracker *CooldownTracker, breaker *AccountCircuitBreaker) bool {
+	if tracker != nil && tracker.empty() {
+		tracker = nil
+	}
 	group := ResolveQuotaFamily(routingID)
 	if !passStage3CooldownAndBreaker(acc, group, tracker, breaker) {
 		return false
@@ -68,7 +75,7 @@ func passScopedRouting(identities *store.OfficialIdentityRegistry, acc model.Acc
 	if tracker == nil {
 		return true
 	}
-	if tracker.IsCoolingDown(acc.ID, "quota/"+ResolveQuotaScope(identities, snap, modelID, poolQuotas...)) ||
+	if tracker.IsCoolingDown(acc.ID, "quota/"+group) ||
 		!passModelCooldown(acc.ID, snap, modelID, tracker, routingID) {
 		return false
 	}

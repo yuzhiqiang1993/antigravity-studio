@@ -282,6 +282,10 @@ func NormalizeRelayExcludedAccountIDs(ids []string, accounts []AccountInfo) []st
 
 // NormalizeRelayAccountIDs 将账号 ID 列表（兼容邮箱）去重并归一化，保留未知项防止账号暂时缺席时丢失配置。
 func NormalizeRelayAccountIDs(ids []string, accounts []AccountInfo) []string {
+	// 空列表仍序列化为 []，无需为每次选号构建全量邮箱索引。
+	if len(ids) == 0 {
+		return []string{}
+	}
 	byEmail, knownIDs := buildAccountIdentityLookup(accounts)
 	result := make([]string, 0, len(ids))
 	seen := make(map[string]bool, len(ids))
