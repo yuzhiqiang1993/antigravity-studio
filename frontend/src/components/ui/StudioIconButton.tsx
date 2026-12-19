@@ -2,30 +2,14 @@ import React from 'react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { Loader2 } from 'lucide-react';
-import type { Animation, EventProps, Interaction } from 'react-useanimations';
-import { StudioAnimatedIcon } from './StudioAnimatedIcon';
 import { StudioTooltip, type TooltipPosition } from './StudioTooltip';
-import { studioButtonEventProps, type StudioButtonVariant } from './StudioButton';
+import type { StudioButtonVariant } from './StudioButton';
 
 type StudioIconButtonSize = 'xs' | 'sm' | 'md' | 'lg' | number;
 
 interface StudioIconButtonProps
   extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
   icon: React.ReactNode;
-  /** 可选微动效定义；传入时自动呈现动效图标，原静态 icon 作为降级回退 */
-  animation?: Animation;
-  /** 动效交互方式，默认为 hover-replay，状态开关可传 click-toggle */
-  interaction?: Interaction;
-  /** 用于 click-toggle 等两态动效，标记当前是否为激活/已切换态 */
-  active?: boolean;
-  /** 仅在真正处于在途任务时保持持续循环播放 */
-  playing?: boolean;
-  /** 动效图标线条颜色，默认跟随前景色 currentColor */
-  strokeColor?: string;
-  /** 动效图标填充颜色 */
-  fillColor?: string;
-  /** 动效图标尺寸，默认按按钮规格自适应 */
-  animationSize?: number;
   variant?: StudioButtonVariant;
   size?: StudioIconButtonSize;
   loading?: boolean;
@@ -37,13 +21,6 @@ interface StudioIconButtonProps
 
 export const StudioIconButton: React.FC<StudioIconButtonProps> = ({
   icon,
-  animation,
-  interaction,
-  active,
-  playing = false,
-  strokeColor,
-  fillColor,
-  animationSize,
   variant = 'text',
   size = 'md',
   loading = false,
@@ -59,8 +36,6 @@ export const StudioIconButton: React.FC<StudioIconButtonProps> = ({
 }) => {
   const effectiveVariant = isDestructive ? 'destructive' : variant;
   const isCustomSize = typeof size === 'number';
-
-
 
   const sizeClasses = isCustomSize
     ? ''
@@ -81,67 +56,31 @@ export const StudioIconButton: React.FC<StudioIconButtonProps> = ({
   const accessibleLabel = contentDescription ?? (typeof tooltip === 'string' ? tooltip : undefined);
   const resolvedTooltip = tooltip !== undefined ? tooltip : contentDescription;
 
-  const defaultAnimatedSize = isCustomSize
-    ? Math.max(14, Math.round((size as number) * 0.5))
-    : {
-        xs: 12,
-        sm: 14,
-        md: 18,
-        lg: 20,
-      }[size];
+  const inactive = disabled || loading;
+  const button = (
+    <button
+      type="button"
+      disabled={inactive}
+      data-app-region="no-drag"
+      aria-label={accessibleLabel}
+      className={twMerge(clsx(baseClasses, sizeClasses, variantClasses, className))}
+      style={customStyle}
+      {...props}
+      onClick={inactive ? undefined : onClick}
+    >
+      {loading ? (
+        <Loader2 size={spinnerSize} className="animate-spin shrink-0" />
+      ) : (
+        <span aria-hidden="true" className="studio-action-icon flex items-center justify-center shrink-0">{icon}</span>
+      )}
+    </button>
+  );
 
-  const renderButton = (events: Partial<EventProps> = {}, animatedIcon?: React.ReactNode) => {
-    const isInteractive = !disabled && !loading;
-    const buttonProps = studioButtonEventProps(props, events, isInteractive, onClick);
-
-    const button = (
-      <button
-        type="button"
-        disabled={disabled || loading}
-        data-app-region="no-drag"
-        aria-label={accessibleLabel}
-        className={twMerge(clsx(baseClasses, sizeClasses, variantClasses, className))}
-        style={customStyle}
-        {...buttonProps}
-      >
-        {loading ? (
-          <Loader2 size={spinnerSize} className="animate-spin shrink-0" />
-        ) : (
-          <span className="flex items-center justify-center shrink-0">
-            {animatedIcon ?? icon}
-          </span>
-        )}
-      </button>
-    );
-
-    if (!resolvedTooltip) {
-      return button;
-    }
-
-    return (
-      <StudioTooltip text={resolvedTooltip} position={tooltipPosition}>
-        {button}
-      </StudioTooltip>
-    );
-  };
-
-  if (!animation) {
-    return renderButton();
-  }
-
+  if (!resolvedTooltip) return button;
   return (
-    <StudioAnimatedIcon
-      animation={animation}
-      fallback={icon}
-      size={animationSize ?? defaultAnimatedSize}
-      strokeColor={strokeColor}
-      fillColor={fillColor}
-      disabled={disabled || loading}
-      playing={playing || loading}
-      interaction={interaction}
-      active={active}
-      render={renderButton}
-    />
+    <StudioTooltip text={resolvedTooltip} position={tooltipPosition}>
+      {button}
+    </StudioTooltip>
   );
 };
 

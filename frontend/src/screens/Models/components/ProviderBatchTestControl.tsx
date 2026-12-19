@@ -4,7 +4,6 @@ import {
   AlertCircle,
   RotateCw,
 } from 'lucide-react';
-import activity from 'react-useanimations/lib/activity';
 import { ModernToolButton } from './ModernToolButton';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { useTranslation } from '../../../i18n';
@@ -272,7 +271,6 @@ export function ProviderBatchTestControl(props: CustomProviderViewProps) {
     return (
       <ModernToolButton
         icon={<Activity size={14} />}
-        animation={activity}
         text={s.modelsBatchTest}
         onClick={onTestProvider}
         enabled={false}
@@ -291,7 +289,6 @@ export function ProviderBatchTestControl(props: CustomProviderViewProps) {
     return (
       <ModernToolButton
         icon={<Activity size={14} />}
-        animation={activity}
         text={testingLabel}
         onClick={onTestProvider}
         enabled={false}
@@ -315,7 +312,6 @@ export function ProviderBatchTestControl(props: CustomProviderViewProps) {
     >
       <ModernToolButton
         icon={<Activity size={14} />}
-        animation={activity}
         text={s.modelsBatchTest}
         onClick={onTestProvider}
         enabled={models.length > 0}

@@ -1,17 +1,15 @@
 import React, { useRef, useState } from 'react';
-import clock from 'react-useanimations/lib/clock';
-import visibility from 'react-useanimations/lib/visibility';
-import userPlus from 'react-useanimations/lib/userPlus';
 import {
+  Timer,
+  Eye,
+  EyeOff,
   Mail,
   RefreshCw,
   SlidersHorizontal,
   UserPlus,
 } from 'lucide-react';
 import {
-  TimerIcon,
-  EyeIcon,
-  EyeOffIcon, SortIcon,
+  SortIcon,
   ChevronDownIcon,
   ArrowDownwardIcon,
   ArrowUpwardIcon
@@ -360,9 +358,6 @@ function renderRefreshTools(
         size={36}
         onClick={onAddAccountClick}
         tooltip={t('accountsAddAccountTooltip')}
-        animation={userPlus}
-        interaction="hover"
-        strokeColor="var(--md-sys-color-primary)"
         icon={
           <UserPlus
             size={18}
@@ -397,14 +392,8 @@ function renderRefreshTools(
         size={36}
         onClick={onOpenQuotaRefreshConfigDialog}
         tooltip={autoRefreshTooltip}
-        animation={clock}
-        strokeColor={
-          isAutoRefreshActive
-            ? 'var(--md-sys-color-primary)'
-            : 'var(--studio-icon-base)'
-        }
         icon={
-          <TimerIcon
+          <Timer
             size={18}
             style={{
               color: isAutoRefreshActive
@@ -485,19 +474,12 @@ function renderVisibilityTools(
         size={32}
         onClick={onTogglePrivacyMode}
         tooltip={isPrivacyMode ? t('accountsPrivacyShowTooltip') : t('accountsPrivacyHideTooltip')}
-        animation={visibility}
-        interaction="click-toggle"
-        active={isPrivacyMode}
-        strokeColor={
-          isPrivacyMode
-            ? 'var(--md-sys-color-primary)'
-            : 'var(--studio-icon-base)'
-        }
+        aria-pressed={isPrivacyMode}
         icon={
           isPrivacyMode ? (
-            <EyeOffIcon size={17} style={{ color: 'var(--md-sys-color-primary)' }} />
+            <EyeOff size={17} style={{ color: 'var(--md-sys-color-primary)' }} />
           ) : (
-            <EyeIcon size={17} style={{ color: 'var(--studio-icon-base)' }} />
+            <Eye size={17} style={{ color: 'var(--studio-icon-base)' }} />
           )
         }
       />

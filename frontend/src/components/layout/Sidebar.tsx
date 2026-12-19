@@ -1,16 +1,6 @@
 import React from 'react';
 import { clsx } from 'clsx';
 import { ChevronLeft, LayoutGrid, Users, Layers, MessageCircle, ChartColumn, FileText, CloudUpload, Settings, Sparkles } from 'lucide-react';
-import type { Animation } from 'react-useanimations';
-import grid from 'react-useanimations/lib/grid';
-import users from 'react-useanimations/lib/users';
-import layers from 'react-useanimations/lib/layers';
-import messageCircle from 'react-useanimations/lib/messageCircle';
-import barChart from 'react-useanimations/lib/barChart';
-import fileText from 'react-useanimations/lib/fileText';
-import uploadCloud from 'react-useanimations/lib/uploadCloud';
-import settings from 'react-useanimations/lib/settings';
-import { StudioAnimatedIcon } from '../ui/StudioAnimatedIcon';
 import { StudioBrandMark } from '../ui/StudioBrandMark';
 import type { NavTab } from '../../types';
 import { useTranslation } from '../../i18n';
@@ -25,7 +15,6 @@ const collapseTransition = '280ms cubic-bezier(0.4, 0.0, 0.2, 1.0)';
 interface SidebarItem {
   tab: NavTab;
   label: string;
-  animation: Animation;
   icon: React.ReactNode;
 }
 
@@ -231,7 +220,7 @@ function SidebarFooter({isCollapsed, onSelectTab, onOpenNetworkSettings, onOpenW
       {/* 设置项上方分割线 (间距 8px) */}
       <div className="w-full h-px bg-[var(--md-sys-color-outline-variant)]/40 mb-2" />
       <SidebarButton
-        item={{ tab: 'settings', label: t('navSettings'), animation: settings, icon: <Settings size={22} /> }}
+        item={{ tab: 'settings', label: t('navSettings'), icon: <Settings size={22} /> }}
         isActive={isSettingsActive}
         isCollapsed={isCollapsed}
         onSelectTab={onSelectTab}
@@ -258,38 +247,30 @@ function SidebarButton({ item, isActive, isCollapsed, onSelectTab, buttonRef }: 
     ? 'hover:bg-[var(--md-sys-color-surface-container)]'
     : 'hover:bg-[var(--md-sys-color-surface-container)]/50';
   const button = (
-    <StudioAnimatedIcon
-      animation={item.animation}
-      fallback={item.icon}
-      interaction={isSettings ? undefined : 'hover-replay'}
-      onActivate={() => onSelectTab(item.tab)}
-      render={(events, icon) => (
-        <button
-          {...events}
-          type="button"
-          ref={buttonRef}
-          data-app-region="no-drag"
-          style={noDragStyle}
-          className={clsx(
-            'flex items-center w-full h-[46px] rounded-[10px] cursor-pointer select-none transition-colors duration-150',
-            !isSettings && 'relative z-10',
-            isCollapsed ? 'justify-center' : 'px-3 space-x-3',
-            isCollapsed && !isSettings && 'px-0',
-            color,
-            isActive ? 'font-semibold' : 'font-medium',
-            isActive && isSettings && 'bg-[var(--md-sys-color-primary-container)] shadow-xs',
-            !isActive && hover,
-          )}
-          aria-label={isSettings && !isCollapsed ? undefined : item.label}
-          aria-current={!isSettings && isActive ? 'page' : undefined}
-        >
-          <span className={`flex items-center justify-center shrink-0 transition-colors ${color}`}>{icon}</span>
-          {!isCollapsed && (
-            <span className="text-sm font-medium tracking-tight truncate leading-none">{item.label}</span>
-          )}
-        </button>
+    <button
+      onClick={() => onSelectTab(item.tab)}
+      type="button"
+      ref={buttonRef}
+      data-app-region="no-drag"
+      style={noDragStyle}
+      className={clsx(
+        'flex items-center w-full h-[46px] rounded-[10px] cursor-pointer select-none transition-colors duration-150',
+        !isSettings && 'relative z-10',
+        isCollapsed ? 'justify-center' : 'px-3 space-x-3',
+        isCollapsed && !isSettings && 'px-0',
+        color,
+        isActive ? 'font-semibold' : 'font-medium',
+        isActive && isSettings && 'bg-[var(--md-sys-color-primary-container)] shadow-xs',
+        !isActive && hover,
       )}
-    />
+      aria-label={isSettings && !isCollapsed ? undefined : item.label}
+      aria-current={!isSettings && isActive ? 'page' : undefined}
+    >
+      <span className={`studio-action-icon flex items-center justify-center shrink-0 transition-colors ${color}`}>{item.icon}</span>
+      {!isCollapsed && (
+        <span className="text-sm font-medium tracking-tight truncate leading-none">{item.label}</span>
+      )}
+    </button>
   );
 
   return isCollapsed ? (
@@ -304,13 +285,13 @@ function SidebarNavigation({ currentTab, isCollapsed, onSelectTab }: Pick<Sideba
   const isDark = useIsDarkTheme();
 
   const mainNavItems: SidebarItem[] = [
-    { tab: 'overview', label: t('navOverview'), animation: grid, icon: <LayoutGrid size={22} /> },
-    { tab: 'accounts', label: t('navAccounts'), animation: users, icon: <Users size={22} /> },
-    { tab: 'models', label: t('navModels'), animation: layers, icon: <Layers size={22} /> },
-    { tab: 'sessions', label: t('navSessions'), animation: messageCircle, icon: <MessageCircle size={22} /> },
-    { tab: 'usage', label: t('navUsage'), animation: barChart, icon: <ChartColumn size={22} /> },
-    { tab: 'activity', label: t('navActivity'), animation: fileText, icon: <FileText size={22} /> },
-    { tab: 'backup', label: t('navBackup'), animation: uploadCloud, icon: <CloudUpload size={22} /> },
+    { tab: 'overview', label: t('navOverview'), icon: <LayoutGrid size={22} /> },
+    { tab: 'accounts', label: t('navAccounts'), icon: <Users size={22} /> },
+    { tab: 'models', label: t('navModels'), icon: <Layers size={22} /> },
+    { tab: 'sessions', label: t('navSessions'), icon: <MessageCircle size={22} /> },
+    { tab: 'usage', label: t('navUsage'), icon: <ChartColumn size={22} /> },
+    { tab: 'activity', label: t('navActivity'), icon: <FileText size={22} /> },
+    { tab: 'backup', label: t('navBackup'), icon: <CloudUpload size={22} /> },
   ];
 
   const activeIndex = mainNavItems.findIndex((item) => item.tab === currentTab);

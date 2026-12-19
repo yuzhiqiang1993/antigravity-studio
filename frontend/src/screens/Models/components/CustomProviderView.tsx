@@ -7,8 +7,6 @@ import {
   Copy,
   Check,
 } from 'lucide-react';
-import settings from 'react-useanimations/lib/settings';
-import trash2 from 'react-useanimations/lib/trash2';
 import { ProviderBatchTestControl, type CustomProviderViewProps } from './ProviderBatchTestControl';
 import { ModernToolButton } from './ModernToolButton';
 import { ModelCardGrid, UniversalModelCard } from './UniversalModelCard';
@@ -243,14 +241,12 @@ function ProviderHeader(props: CustomProviderViewProps) {
 
         <ModernToolButton
           icon={<Settings size={14} />}
-          animation={settings}
           text={s.modelsEditConfig}
           isTonal={false}
           onClick={onEditProvider}
         />
         <ModernToolButton
           icon={<Trash2 size={14} />}
-          animation={trash2}
           text={s.modelsDeleteProvider}
           isDestructive
           isTonal={false}

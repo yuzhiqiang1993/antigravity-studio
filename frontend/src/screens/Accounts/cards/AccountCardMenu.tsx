@@ -1,13 +1,6 @@
 import React from 'react';
 import type { TranslationContext } from '../../../i18n';
 import { Key, Zap, Network, Trash2, Tags, Pin, Braces, Ticket, ShieldCheck, NotebookPen, Sparkles } from 'lucide-react';
-import bookmark from 'react-useanimations/lib/bookmark';
-import tag from 'react-useanimations/lib/tag';
-import key from 'react-useanimations/lib/key';
-import zap from 'react-useanimations/lib/zap';
-import globe from 'react-useanimations/lib/globe';
-import trash2 from 'react-useanimations/lib/trash2';
-import code from 'react-useanimations/lib/code';
 import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuDivider } from '../../../components/ui/StudioMenu';
 import type { AccountCardActions, AccountCardState, UltraTier } from '../../../domain/quota/types';
 
@@ -41,17 +34,13 @@ export const AccountCardMenu: React.FC<{
       {actions.onTogglePin && (
         <StudioDropdownMenuItem
           text={t(state.isPinned ? 'accountsUnpinAccount' : 'accountsPinAccount')}
-          animation={bookmark}
-          interaction="hover"
-          active={state.isPinned}
-          leadingIcon={<Pin size={16} />}
+          leadingIcon={<Pin fill={state.isPinned ? 'currentColor' : 'none'} size={16} />}
           onClick={closeThen(onClose, actions.onTogglePin)}
         />
       )}
       {actions.onManageTags && (
         <StudioDropdownMenuItem
           text={s.accountsTagManage}
-          animation={tag}
           leadingIcon={<Tags size={16} />}
           onClick={closeThen(onClose, actions.onManageTags)}
         />
@@ -66,7 +55,6 @@ export const AccountCardMenu: React.FC<{
       )}
       <StudioDropdownMenuItem
         text={s.accountsCopyToken}
-        animation={key}
         leadingIcon={<Key size={16} />}
         onClick={closeThen(onClose, actions.onCopyToken)}
       />
@@ -74,7 +62,6 @@ export const AccountCardMenu: React.FC<{
       {!isSuspended && actions.onWake && (
         <StudioDropdownMenuItem
           text={s.accountsWakeMenuLabel}
-          animation={zap}
           leadingIcon={<Zap size={16} />}
           onClick={closeThen(onClose, actions.onWake)}
         />
@@ -89,7 +76,6 @@ export const AccountCardMenu: React.FC<{
       {actions.onConfigureProxy && (
         <StudioDropdownMenuItem
           text={s.accountsProxyConfigTitle}
-          animation={globe}
           leadingIcon={<Network size={16} />}
           onClick={closeThen(onClose, actions.onConfigureProxy)}
         />
@@ -97,7 +83,6 @@ export const AccountCardMenu: React.FC<{
       {state.isDebugMode && actions.onDebugAPI && (
         <StudioDropdownMenuItem
           text={t('accountsDebugApiMenu')}
-          animation={code}
           leadingIcon={<Braces size={16} />}
           onClick={closeThen(onClose, actions.onDebugAPI)}
         />
@@ -106,7 +91,6 @@ export const AccountCardMenu: React.FC<{
       <StudioDropdownMenuItem
         text={s.accountsDeleteThisTooltip}
         isDestructive
-        animation={trash2}
         leadingIcon={<Trash2 size={16} />}
         onClick={closeThen(onClose, actions.onDelete)}
       />

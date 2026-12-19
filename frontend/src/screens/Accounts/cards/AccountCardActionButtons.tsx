@@ -1,18 +1,12 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Check } from 'lucide-react';
-import type { Animation, Interaction } from 'react-useanimations';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
-import { StudioAnimatedIcon } from '../../../components/ui/StudioAnimatedIcon';
 import { COPY_FEEDBACK_MS, useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { useTranslation } from '../../../i18n';
 
 /** 卡片操作按钮 */
 export const CardActionButton: React.FC<{
   icon?: React.ReactNode;
-  animation?: Animation;
-  animationSize?: number;
-  interaction?: Interaction;
-  playing?: boolean;
   tooltip: string;
   onClick?: () => void;
   enabled?: boolean;
@@ -20,79 +14,30 @@ export const CardActionButton: React.FC<{
   size?: 'sm' | 'md';
 }> = ({
   icon,
-  animation,
-  animationSize,
-  interaction = 'click-replay',
-  playing = false,
   tooltip,
   onClick,
   enabled = true,
   rotating = false,
   size = 'md',
 }) => {
-  const [hovered, setHovered] = useState(false);
-  const [everHovered, setEverHovered] = useState(false);
   const sizeClass = size === 'sm' ? 'h-6.5 w-6.5' : 'h-8 w-8';
-  const effectiveStrokeColor = hovered && enabled
-    ? 'var(--studio-icon-hover)'
-    : 'var(--studio-icon-base)';
-  const defaultSize = size === 'sm' ? 10 : 12;
 
-  const renderContent = (
-    events: {
-      onClick?: React.MouseEventHandler<HTMLButtonElement>;
-      onMouseEnter?: React.MouseEventHandler<HTMLButtonElement>;
-      onMouseLeave?: React.MouseEventHandler<HTMLButtonElement>;
-    } = {},
-    animatedIconNode?: React.ReactNode,
-  ) => (
-    <button
-      type="button"
-      disabled={!enabled}
-      aria-label={tooltip}
-      aria-busy={playing || rotating || undefined}
-      onClick={(e) => {
-        events.onClick?.(e);
-        onClick?.();
-      }}
-      onFocus={() => {
-        if (animation && !everHovered) setEverHovered(true);
-      }}
-      onMouseEnter={(e) => {
-        events.onMouseEnter?.(e);
-        setHovered(true);
-        if (animation && !everHovered) setEverHovered(true);
-      }}
-      onMouseLeave={(e) => {
-        events.onMouseLeave?.(e);
-        setHovered(false);
-      }}
-      className={`flex ${sizeClass} items-center justify-center rounded-lg transition-all hover:bg-black/5 dark:hover:bg-white/10 active:scale-95 cursor-pointer disabled:cursor-not-allowed disabled:opacity-45`}
-      style={{ color: effectiveStrokeColor }}
-    >
-      <span className={`inline-flex ${rotating ? 'animate-spin motion-reduce:animate-none' : ''}`}>
-        {animatedIconNode ?? icon}
-      </span>
-    </button>
-  );
-
-  const buttonElement =
-    animation && (playing || everHovered) ? (
-      <StudioAnimatedIcon
-        animation={animation}
-        fallback={icon}
-        size={animationSize ?? defaultSize}
-        strokeColor={effectiveStrokeColor}
-        interaction={interaction}
+  return (
+    <StudioTooltip text={tooltip}>
+      <button
+        type="button"
         disabled={!enabled}
-        playing={playing}
-        render={renderContent}
-      />
-    ) : (
-      renderContent()
-    );
-
-  return <StudioTooltip text={tooltip}>{buttonElement}</StudioTooltip>;
+        aria-label={tooltip}
+        aria-busy={rotating || undefined}
+        onClick={enabled ? () => onClick?.() : undefined}
+        className={`flex ${sizeClass} items-center justify-center rounded-lg transition-all text-[var(--studio-icon-base)] enabled:hover:text-[var(--studio-icon-hover)] hover:bg-black/5 dark:hover:bg-white/10 active:scale-95 cursor-pointer disabled:cursor-not-allowed disabled:opacity-45`}
+      >
+        <span aria-hidden="true" className={rotating ? 'inline-flex animate-spin motion-reduce:animate-none' : 'studio-action-icon inline-flex'}>
+          {icon}
+        </span>
+      </button>
+    </StudioTooltip>
+  );
 };
 
 /** 卡片与提示仅展示脱敏文本，用户点击时复制原始邮箱。 */

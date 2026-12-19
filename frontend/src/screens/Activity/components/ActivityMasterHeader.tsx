@@ -1,7 +1,5 @@
 import React, { useMemo } from 'react';
-import filterAnim from 'react-useanimations/lib/filter';
 import { ArrowUpRight, Calendar, ChevronDown, Database, Filter, Search, X, Zap } from 'lucide-react';
-import { StudioAnimatedIcon } from '../../../components/ui/StudioAnimatedIcon';
 import { StudioGlassSurface } from '../../../components/ui/StudioGlassSurface';
 import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
@@ -314,39 +312,23 @@ function FilterButton({ filter, onOpenFilterDialog, s }: ActivityMasterHeaderPro
   const filterCount = totalActiveFilterCount(filter);
   const hasModalFilter = filterCount > 0;
   return (
-    <StudioAnimatedIcon
-      animation={filterAnim}
-      fallback={<Filter size={13.5} />}
-      size={14}
-      strokeColor={
+    <button
+      type="button"
+      onClick={() => onOpenFilterDialog()}
+      className={`flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
         hasModalFilter
-          ? "var(--studio-text-accent)"
-          : "var(--studio-text-secondary)"
-      }
-      render={(events, animatedIcon) => (
-        <button
-          type="button"
-          {...events}
-          onClick={(e) => {
-            events.onClick?.(e);
-            onOpenFilterDialog();
-          }}
-          className={`flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
-            hasModalFilter
-              ? 'border-[color-mix(in_srgb,var(--md-sys-color-primary)_48%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,var(--md-sys-color-surface))] text-[var(--studio-text-accent)]'
-              : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)]/55'
-          }`}
-        >
-          {animatedIcon}
-          <span>{s.activityFilterButton}</span>
-          {hasModalFilter && (
-            <span className="rounded-full px-1.5 py-0.5 text-[11px] font-mono font-bold leading-none bg-[color-mix(in_srgb,var(--md-sys-color-primary)_16%,transparent)] text-[var(--studio-text-accent)]">
-              {filterCount}
-            </span>
-          )}
-        </button>
+          ? 'border-[color-mix(in_srgb,var(--md-sys-color-primary)_48%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,var(--md-sys-color-surface))] text-[var(--studio-text-accent)]'
+          : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)]/55'
+      }`}
+    >
+      <Filter className="studio-action-icon" size={14} />
+      <span>{s.activityFilterButton}</span>
+      {hasModalFilter && (
+        <span className="rounded-full px-1.5 py-0.5 text-[11px] font-mono font-bold leading-none bg-[color-mix(in_srgb,var(--md-sys-color-primary)_16%,transparent)] text-[var(--studio-text-accent)]">
+          {filterCount}
+        </span>
       )}
-    />
+    </button>
   );
 }
 

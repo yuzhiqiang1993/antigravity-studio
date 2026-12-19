@@ -1,7 +1,4 @@
-import { RefreshCw, Repeat } from 'lucide-react';
-import repeat from 'react-useanimations/lib/repeat';
-import moreVertical from 'react-useanimations/lib/moreVertical';
-import { MoreVertIcon } from '../../../components/icons/StudioIcons';
+import { EllipsisVertical, RefreshCw, Repeat } from 'lucide-react';
 import type { AccountCardActions, AccountCardState } from '../../../domain/quota/types';
 import { CardActionButton } from './AccountCardBadges';
 import { AccountCardMenu } from './AccountCardMenu';
@@ -44,12 +41,8 @@ export function AccountCardActionsCluster({
     >
       <CardActionButton
         size={compact ? 'sm' : undefined}
-        animationSize={compact ? iconSize : undefined}
-        animation={switchFeedback ? undefined : repeat}
-        interaction="click-replay"
         icon={switchFeedback ? feedbackIcon(switchFeedback) : <Repeat size={iconSize} />}
-        playing={isSwitching}
-        rotating={switchFeedback?.kind == null && switchFeedback != null}
+        rotating={switchFeedback ? switchFeedback.kind == null : isSwitching}
         tooltip={
           switchFeedback?.message ??
           (isAnyActive ? t('accountsSyncToOtherHost') : t('accountsSetAsActiveTooltip'))
@@ -79,10 +72,7 @@ export function AccountCardActionsCluster({
       <div className="relative">
         <CardActionButton
           size={compact ? 'sm' : undefined}
-          animationSize={compact ? iconSize : undefined}
-          animation={moreVertical}
-          interaction="hover"
-          icon={<MoreVertIcon size={iconSize} />}
+          icon={<EllipsisVertical size={iconSize} />}
           tooltip={menuOpen ? '' : t('accountsMoreActionsTooltip')}
           onClick={() => setMenuOpen(true)}
         />
