@@ -59,12 +59,6 @@ type ResolvedExecution struct {
 	Diagnostics *model.DiagnosticCollector
 }
 
-func (e *ResolvedExecution) ApplyOpenAIServiceTier(body map[string]any) {
-	if e != nil && e.Variant.Fast {
-		body["service_tier"] = model.OpenAIFastTier
-	}
-}
-
 // ResolveExecution 在基础路由之上解析完整执行参数。
 func ResolveExecution(
 	cfg model.AppConfig,

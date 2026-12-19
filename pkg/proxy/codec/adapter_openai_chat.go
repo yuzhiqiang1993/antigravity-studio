@@ -1,10 +1,12 @@
 package codec
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -25,23 +27,70 @@ var openAIChatProtectedKeys = map[string]struct{}{
 	"prompt_cache_key":      {},
 }
 
+type chatRequest struct {
+	MaxCompletionTokens *int            `json:"max_completion_tokens,omitempty"`
+	MaxTokens           *int            `json:"max_tokens,omitempty"`
+	Messages            []chatInput     `json:"messages"`
+	Model               string          `json:"model"`
+	PromptCacheKey      string          `json:"prompt_cache_key,omitempty"`
+	Effort              string          `json:"reasoning_effort,omitempty"`
+	ServiceTier         string          `json:"service_tier,omitempty"`
+	Stream              bool            `json:"stream"`
+	StreamOptions       map[string]bool `json:"stream_options,omitempty"`
+	Temperature         *float64        `json:"temperature,omitempty"`
+	ToolChoice          json.RawMessage `json:"tool_choice,omitempty"`
+	Tools               []chatTool      `json:"tools,omitempty"`
+	TopP                *float64        `json:"top_p,omitempty"`
+	Search              *struct{}       `json:"web_search_options,omitempty"`
+}
+
+// content 的协议联合类型只接受文本或图文块。直接交给外层编码，避免逐条消息重复转义。
+type chatContent interface{ isChatContent() }
+type chatText string
+type chatParts []chatInputPart
+
+func (chatText) isChatContent()  {}
+func (chatParts) isChatContent() {}
+
+type chatInput struct {
+	// 工具调用允许 null，普通消息是字符串，图文混合消息为 part 数组。
+	Content    chatContent    `json:"content"`
+	Reasoning  string         `json:"reasoning_content,omitempty"`
+	Role       string         `json:"role"`
+	ToolCallID *string        `json:"tool_call_id,omitempty"`
+	ToolCalls  []chatToolCall `json:"tool_calls,omitempty"`
+}
+
+type chatInputPart struct {
+	ImageURL map[string]string `json:"image_url,omitempty"`
+	Text     string            `json:"text,omitempty"`
+	Type     string            `json:"type"`
+}
+
+type chatTool struct {
+	Function functionSpec `json:"function"`
+	Type     string       `json:"type"`
+}
+
 // BuildOpenAIChatRequestBody 构造 OpenAI Chat 上游请求体。
 func BuildOpenAIChatRequestBody(req *NeutralRequest, exec *ResolvedExecution, diag *model.DiagnosticCollector) ([]byte, error) {
-	body := map[string]any{
-		"model":  req.TargetModelID,
-		"stream": req.Stream,
-	}
+	options := req.sampling(exec)
+	body := chatRequest{Model: req.TargetModelID, Stream: req.Stream, Temperature: options.temperature, TopP: options.topP, Effort: reasoningEffortOf(exec)}
 	if req.Stream {
-		// 只有显式开启 include_usage，上游才会在流末尾回传真实 usage
-		body["stream_options"] = map[string]any{"include_usage": true}
+		body.StreamOptions = map[string]bool{"include_usage": true}
 	}
-
-	messages := make([]any, 0, len(req.Messages)+len(req.HistoryUpdates)+1)
+	if req.OfficialOpenAI {
+		body.MaxCompletionTokens = options.maxTokens
+		body.PromptCacheKey = req.PromptCacheKey
+	} else {
+		body.MaxTokens = options.maxTokens
+	}
+	messages := make([]chatInput, 0, len(req.Messages)+len(req.HistoryUpdates)+1)
 	if req.SystemPrompt != "" {
-		messages = append(messages, map[string]any{"role": "system", "content": req.SystemPrompt})
+		messages = append(messages, chatInput{Role: "system", Content: chatText(req.SystemPrompt)})
 	}
 	appendChatUpdate := func(text string) {
-		messages = append(messages, map[string]any{"role": "user", "content": text})
+		messages = append(messages, chatInput{Role: "user", Content: chatText(text)})
 	}
 	nextUpdate := 0
 	for msgIdx, message := range req.Messages {
@@ -52,69 +101,36 @@ func BuildOpenAIChatRequestBody(req *NeutralRequest, exec *ResolvedExecution, di
 		if err != nil {
 			return nil, err
 		}
-		if encoded != nil {
+		if encoded.Role != "" {
 			messages = append(messages, encoded)
 		}
 	}
 	applyHistoryUpdatesAt(nextUpdate, req.HistoryUpdates, len(req.Messages), appendChatUpdate)
-	body["messages"] = messages
-
-	maxTokensField := "max_tokens"
-	if req.OfficialOpenAI {
-		maxTokensField = "max_completion_tokens"
-		if req.PromptCacheKey != "" {
-			body["prompt_cache_key"] = req.PromptCacheKey
-		}
-	}
-
-	// 执行解析结果已包含推理档位和客户端覆盖，未提供时才使用请求参数。
-	temperature, maxTokens, topP := req.Temperature, req.MaxTokens, req.TopP
-	if exec != nil {
-		temperature, maxTokens, topP = exec.Temperature, exec.MaxTokens, exec.TopP
-	}
-	if temperature != nil {
-		body["temperature"] = *temperature
-	}
-	if maxTokens != nil {
-		body[maxTokensField] = *maxTokens
-	}
-	if topP != nil {
-		body["top_p"] = *topP
-	}
-	if effort := reasoningEffortOf(exec); effort != "" {
-		body["reasoning_effort"] = effort
-	}
+	body.Messages = messages
 
 	selected, choice, err := resolveToolChoice(req)
 	if err != nil {
 		return nil, err
 	}
-	tools, err := buildOpenAIChatTools(selected, diag)
+	body.Tools, err = buildOpenAIChatTools(selected, diag)
 	if err != nil {
 		return nil, err
 	}
-	if len(tools) > 0 {
-		body["tools"] = tools
-		if encoded := openAIChatToolChoice(choice); encoded != nil {
-			body["tool_choice"] = encoded
+	if len(body.Tools) > 0 {
+		body.ToolChoice = openAIChatToolChoice(choice)
+	}
+	disableSearch := choice != nil && (choice.Mode == NeutralToolChoiceNone || choice.Mode == NeutralToolChoiceTool || choice.AllowedNames != nil)
+	if !disableSearch {
+		for _, tool := range selected {
+			if tool.Kind == NeutralToolHostedWebSearch {
+				body.Search = &struct{}{}
+				break
+			}
 		}
 	}
-
-	// 托管搜索工具映射为 web_search_options
-	for _, tool := range selected {
-		if tool.Kind == NeutralToolHostedWebSearch {
-			body["web_search_options"] = map[string]any{}
-			break
-		}
-	}
-
-	mergeExtraBodyWithProtection(body, req.ExtraBody, openAIChatProtectedKeys)
-	exec.ApplyOpenAIServiceTier(body)
-	if choice != nil && (choice.Mode == NeutralToolChoiceNone || choice.Mode == NeutralToolChoiceTool || choice.AllowedNames != nil) {
-		delete(body, "web_search_options")
-	}
-
-	raw, err := json.Marshal(body)
+	tier, extra := req.openAIFields(exec, disableSearch)
+	body.ServiceTier = tier
+	raw, err := marshalProviderRequest(body, extra, openAIChatProtectedKeys)
 	if err != nil {
 		return nil, fmt.Errorf("序列化 OpenAI Chat 请求失败: %w", err)
 	}
@@ -123,108 +139,71 @@ func BuildOpenAIChatRequestBody(req *NeutralRequest, exec *ResolvedExecution, di
 
 // encodeOpenAIChatMessage 把单条中立消息编码为 OpenAI Chat 消息。
 //
-// 返回 nil 表示该消息没有可下发的内容。
-func encodeOpenAIChatMessage(message NeutralMessage) (map[string]any, error) {
-	var texts []string
+// Role 为空表示该消息没有可下发的内容。
+func encodeOpenAIChatMessage(message NeutralMessage) (chatInput, error) {
+	// 大部分历史消息只有一段正文。
+	if len(message.Contents) == 1 && message.Contents[0].Kind == NeutralContentText && message.Contents[0].Text != "" {
+		return chatInput{Role: cmp.Or(string(message.Role), "user"), Content: chatText(message.Contents[0].Text)}, nil
+	}
+	var texts, reasoning []string
 	var images []NeutralContent
-	var toolCalls []any
-	var toolResult *NeutralContent
-	var reasoning []string
-
-	for i := range message.Contents {
-		content := message.Contents[i]
+	var calls []chatToolCall
+	var result *NeutralContent
+	for i, content := range message.Contents {
 		switch content.Kind {
 		case NeutralContentText:
 			if content.Text != "" {
 				texts = append(texts, content.Text)
 			}
-		case NeutralContentImage:
-			images = append(images, content)
-		case NeutralContentToolCall:
-			toolCalls = append(toolCalls, map[string]any{
-				"id":   content.ToolCallID,
-				"type": "function",
-				"function": map[string]any{
-					"name":      content.ToolName,
-					"arguments": content.Arguments,
-				},
-			})
-		case NeutralContentToolResult:
-			result := content
-			toolResult = &result
 		case NeutralContentThinking:
-			// 签名只对来源协议有效；Chat 只保留可见思考正文。
 			if content.Text != "" {
 				reasoning = append(reasoning, content.Text)
 			}
+		case NeutralContentImage:
+			images = append(images, content)
+		case NeutralContentToolResult:
+			result = &message.Contents[i]
+		case NeutralContentToolCall:
+			calls = append(calls, chatToolCall{ID: content.ToolCallID, Type: "function", Function: chatFunction{Name: content.ToolName, Arguments: content.Arguments}})
 		}
 	}
-
-	if toolResult != nil {
-		id := toolResult.ToolCallID
+	if result != nil {
+		id := result.ToolCallID
 		if id == "" {
 			id = message.ToolCallID
 		}
-		return map[string]any{
-			"role":         "tool",
-			"tool_call_id": id,
-			"content":      toolResult.Text,
-		}, nil
+		return chatInput{Role: "tool", ToolCallID: &id, Content: chatText(result.Text)}, nil
 	}
-
-	role := string(message.Role)
-	if role == "" {
-		role = "user"
-	}
-
-	if len(toolCalls) > 0 {
-		payload := map[string]any{"role": "assistant", "tool_calls": toolCalls}
-		if len(reasoning) > 0 {
-			payload["reasoning_content"] = strings.Join(reasoning, "\n")
-		}
+	out := chatInput{Role: cmp.Or(string(message.Role), "user"), Reasoning: strings.Join(reasoning, "\n")}
+	switch {
+	case len(calls) > 0:
+		out.Role = "assistant"
+		out.ToolCalls = calls
 		if len(texts) > 0 {
-			payload["content"] = strings.Join(texts, "\n")
-		} else {
-			payload["content"] = nil
+			out.Content = chatText(strings.Join(texts, "\n"))
 		}
-		return payload, nil
-	}
-
-	if len(images) > 0 {
-		parts := make([]any, 0, len(texts)+len(images))
+	case len(images) > 0:
+		parts := make(chatParts, 0, len(texts)+len(images))
 		for _, text := range texts {
-			parts = append(parts, map[string]any{"type": "text", "text": text})
+			parts = append(parts, chatInputPart{Type: "text", Text: text})
 		}
 		for _, image := range images {
 			if image.Data == "" {
-				return nil, fmt.Errorf("Chat 图片缺少可转换的 base64 数据")
+				return chatInput{}, fmt.Errorf("Chat 图片缺少可转换的 base64 数据")
 			}
-			parts = append(parts, map[string]any{
-				"type": "image_url",
-				"image_url": map[string]any{
-					"url": fmt.Sprintf("data:%s;base64,%s", image.MimeType, image.Data),
-				},
-			})
+			parts = append(parts, chatInputPart{Type: "image_url", ImageURL: map[string]string{"url": "data:" + image.MimeType + ";base64," + image.Data}})
 		}
-		payload := map[string]any{"role": role, "content": parts}
-		if len(reasoning) > 0 {
-			payload["reasoning_content"] = strings.Join(reasoning, "\n")
-		}
-		return payload, nil
+		out.Content = parts
+	case len(texts)+len(reasoning) > 0:
+		out.Content = chatText(strings.Join(texts, "\n"))
+	default:
+		return chatInput{}, nil
 	}
-
-	if len(texts) == 0 && len(reasoning) == 0 {
-		return nil, nil
-	}
-	payload := map[string]any{"role": role, "content": strings.Join(texts, "\n")}
-	if len(reasoning) > 0 {
-		payload["reasoning_content"] = strings.Join(reasoning, "\n")
-	}
-	return payload, nil
+	return out, nil
 }
 
-func buildOpenAIChatTools(tools []NeutralToolDefinition, diag *model.DiagnosticCollector) ([]any, error) {
-	result := make([]any, 0, len(tools))
+func buildOpenAIChatTools(tools []NeutralToolDefinition, diag *model.DiagnosticCollector) ([]chatTool, error) {
+	result := make([]chatTool, 0, len(tools))
 	for _, tool := range tools {
 		if tool.Kind == NeutralToolCustom {
 			// OpenAI Chat 不支持自定义格式工具：记 ERROR 诊断（SAFE 策略下即阻断）
@@ -242,33 +221,27 @@ func buildOpenAIChatTools(tools []NeutralToolDefinition, diag *model.DiagnosticC
 		if err != nil {
 			return nil, err
 		}
-		result = append(result, map[string]any{
-			"type": "function",
-			"function": map[string]any{
-				"name":        tool.Name,
-				"description": tool.Description,
-				"parameters":  params,
-			},
-		})
+		result = append(result, chatTool{Type: "function", Function: functionSpec{Name: tool.Name, Description: tool.Description, Parameters: params}})
 	}
 	return result, nil
 }
 
-func openAIChatToolChoice(choice *NeutralToolChoice) any {
+func openAIChatToolChoice(choice *NeutralToolChoice) json.RawMessage {
 	if choice == nil {
 		return nil
 	}
 	switch choice.Mode {
 	case NeutralToolChoiceNone:
-		return "none"
+		return jsonwire.Scalar("none")
 	case NeutralToolChoiceRequired:
-		return "required"
+		return jsonwire.Scalar("required")
 	case NeutralToolChoiceTool:
 		if choice.ToolName != "" {
-			return map[string]any{
-				"type":     "function",
-				"function": map[string]any{"name": choice.ToolName},
-			}
+			raw, _ := json.Marshal(struct {
+				Function map[string]string `json:"function"`
+				Type     string            `json:"type"`
+			}{Function: map[string]string{"name": choice.ToolName}, Type: "function"})
+			return raw
 		}
 	}
 	return nil

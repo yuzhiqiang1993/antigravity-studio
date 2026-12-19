@@ -29,22 +29,57 @@ var responsesProtectedKeys = map[string]struct{}{
 	"max_output_tokens":   {},
 }
 
+type responsesRequest struct {
+	Include         []string          `json:"include,omitempty"`
+	Input           []jsonwire.Object `json:"input"`
+	Instructions    string            `json:"instructions,omitempty"`
+	MaxOutputTokens *int              `json:"max_output_tokens,omitempty"`
+	Model           string            `json:"model"`
+	Parallel        *bool             `json:"parallel_tool_calls,omitempty"`
+	PromptCacheKey  string            `json:"prompt_cache_key,omitempty"`
+	Reasoning       map[string]string `json:"reasoning,omitempty"`
+	ServiceTier     string            `json:"service_tier,omitempty"`
+	Store           bool              `json:"store"`
+	Stream          bool              `json:"stream"`
+	Temperature     *float64          `json:"temperature,omitempty"`
+	Choice          json.RawMessage   `json:"tool_choice,omitempty"`
+	Tools           []responseTool    `json:"tools,omitempty"`
+	TopP            *float64          `json:"top_p,omitempty"`
+}
+
+type responseTool struct {
+	functionSpec
+	Strict bool   `json:"strict"`
+	Type   string `json:"type"`
+}
+
+type responseInputPart struct {
+	ImageURL string `json:"image_url,omitempty"`
+	Text     string `json:"text,omitempty"`
+	Type     string `json:"type"`
+}
+
+func responseMessage(role string, parts []responseInputPart) jsonwire.Object {
+	raw, _ := json.Marshal(parts)
+	return jsonwire.Object{"role": jsonwire.Scalar(role), "content": raw}
+}
+
 // BuildOpenAIResponsesRequestBody 构造 OpenAI Responses 上游请求体。
 func BuildOpenAIResponsesRequestBody(req *NeutralRequest, exec *ResolvedExecution, diag *model.DiagnosticCollector) ([]byte, error) {
-	input := make([]any, 0, len(req.Messages)+len(req.HistoryUpdates)+1)
+	input := make([]jsonwire.Object, 0, len(req.Messages)+len(req.HistoryUpdates)+1)
 	if req.OfficialOpenAI && req.SystemPrompt != "" {
 		systemRole := "system"
 		if req.PreferDeveloperRole {
 			systemRole = "developer"
 		}
-		input = append(input, map[string]any{"role": systemRole, "content": req.SystemPrompt})
+		input = append(input, jsonwire.Object{"role": jsonwire.Scalar(systemRole), "content": jsonwire.Scalar(req.SystemPrompt)})
 	}
 	updateRole := "user"
 	if req.OfficialOpenAI || req.PreferDeveloperRole {
 		updateRole = "developer"
 	}
 	appendUpdate := func(text string) {
-		input = append(input, map[string]any{"role": updateRole, "content": text})
+		input = append(input, jsonwire.Object{"role": jsonwire.Scalar(updateRole), "content": jsonwire.Scalar(text)})
 	}
 	nextUpdate := 0
 	for msgIdx, message := range req.Messages {
@@ -59,61 +94,30 @@ func BuildOpenAIResponsesRequestBody(req *NeutralRequest, exec *ResolvedExecutio
 	}
 	applyHistoryUpdatesAt(nextUpdate, req.HistoryUpdates, len(req.Messages), appendUpdate)
 
-	body := map[string]any{
-		"model":  req.TargetModelID,
-		"input":  input,
-		"store":  false,
-		"stream": req.Stream,
-	}
-	if !req.OfficialOpenAI && req.SystemPrompt != "" {
-		body["instructions"] = req.SystemPrompt
-	}
-	if exec != nil {
-		if exec.Temperature != nil {
-			body["temperature"] = *exec.Temperature
-		}
-		if exec.TopP != nil {
-			body["top_p"] = *exec.TopP
-		}
-		if exec.MaxTokens != nil {
-			body["max_output_tokens"] = *exec.MaxTokens
-		}
-		if effort := reasoningEffortOf(exec); effort != "" {
-			body["reasoning"] = map[string]any{"effort": effort}
-		}
-	} else {
-		if req.Temperature != nil {
-			body["temperature"] = *req.Temperature
-		}
-		if req.TopP != nil {
-			body["top_p"] = *req.TopP
-		}
-		if req.MaxTokens != nil {
-			body["max_output_tokens"] = *req.MaxTokens
-		}
-	}
+	options := req.sampling(exec)
+	body := responsesRequest{Model: req.TargetModelID, Input: input, Stream: req.Stream, Temperature: options.temperature, MaxOutputTokens: options.maxTokens, TopP: options.topP}
 	if req.OfficialOpenAI {
-		body["include"] = []string{"reasoning.encrypted_content"}
-		if req.PromptCacheKey != "" {
-			body["prompt_cache_key"] = req.PromptCacheKey
-		}
+		body.Include = []string{"reasoning.encrypted_content"}
+		body.PromptCacheKey = req.PromptCacheKey
+	} else {
+		body.Instructions = req.SystemPrompt
 	}
-
-	if err := applyResponsesTools(body, req, diag); err != nil {
+	if effort := reasoningEffortOf(exec); effort != "" {
+		body.Reasoning = map[string]string{"effort": effort}
+	}
+	if err := applyResponsesTools(&body, req, diag); err != nil {
 		return nil, err
 	}
-
-	mergeExtraBodyWithProtection(body, req.ExtraBody, responsesProtectedKeys)
-	exec.ApplyOpenAIServiceTier(body)
-
-	raw, err := json.Marshal(body)
+	tier, extra := req.openAIFields(exec, false)
+	body.ServiceTier = tier
+	raw, err := marshalProviderRequest(body, extra, responsesProtectedKeys)
 	if err != nil {
 		return nil, fmt.Errorf("序列化 Responses 请求失败: %w", err)
 	}
 	return raw, nil
 }
 
-func applyResponsesTools(body map[string]any, req *NeutralRequest, diag *model.DiagnosticCollector) error {
+func applyResponsesTools(body *responsesRequest, req *NeutralRequest, diag *model.DiagnosticCollector) error {
 	selected, choice, err := resolveToolChoice(req)
 	if err != nil {
 		return err
@@ -130,74 +134,71 @@ func applyResponsesTools(body map[string]any, req *NeutralRequest, diag *model.D
 	if len(tools) == 0 {
 		return nil
 	}
-	body["tools"] = tools
+	body.Tools = tools
 	if req.SingleToolCall || req.HasStrippedToolIDs {
-		body["parallel_tool_calls"] = false
+		body.Parallel = new(false)
 	}
 	if choice == nil {
 		return nil
 	}
 	switch choice.Mode {
 	case NeutralToolChoiceNone:
-		body["tool_choice"] = "none"
+		body.Choice = jsonwire.Scalar("none")
 	case NeutralToolChoiceTool:
-		body["tool_choice"] = map[string]any{"type": "function", "name": choice.ToolName}
+		body.Choice, _ = json.Marshal(map[string]string{"type": "function", "name": choice.ToolName})
 	default:
 		mode := "auto"
 		if choice.Mode == NeutralToolChoiceRequired {
 			mode = "required"
 		}
 		if req.OfficialOpenAI && len(selected) < len(tools) {
-			refs := make([]any, 0, len(selected))
+			refs := make([]map[string]string, 0, len(selected))
 			for _, tool := range selected {
-				refs = append(refs, map[string]any{"type": "function", "name": tool.Name})
+				refs = append(refs, map[string]string{"type": "function", "name": tool.Name})
 			}
-			body["tool_choice"] = map[string]any{"type": "allowed_tools", "mode": mode, "tools": refs}
+			body.Choice, _ = json.Marshal(struct {
+				Mode  string              `json:"mode"`
+				Tools []map[string]string `json:"tools"`
+				Type  string              `json:"type"`
+			}{Mode: mode, Tools: refs, Type: "allowed_tools"})
 		} else if mode == "required" {
-			body["tool_choice"] = mode
+			body.Choice = jsonwire.Scalar(mode)
 		}
 	}
 	return nil
 }
 
 // encodeResponsesMessage 把单条中立消息编码为 Responses input 条目。
-func encodeResponsesMessage(message NeutralMessage) ([]any, error) {
+func encodeResponsesMessage(message NeutralMessage) ([]jsonwire.Object, error) {
 	if message.Role == NeutralRoleSystem {
 		return nil, nil
 	}
 	if result := firstToolResult(message.Contents); result != nil {
-		return []any{map[string]any{
-			"type":    "function_call_output",
-			"call_id": result.ToolCallID,
-			"output":  result.Text,
-		}}, nil
+		return []jsonwire.Object{{"type": jsonwire.Scalar("function_call_output"), "call_id": jsonwire.Scalar(result.ToolCallID), "output": jsonwire.Scalar(result.Text)}}, nil
 	}
 	if message.Role == NeutralRoleAssistant {
 		return encodeResponsesAssistantMessage(message)
 	}
 
-	content := make([]any, 0, len(message.Contents))
+	content := make([]responseInputPart, 0, len(message.Contents))
 	for _, block := range message.Contents {
 		switch block.Kind {
 		case NeutralContentText:
 			if block.Text == "" {
 				continue
 			}
-			content = append(content, map[string]any{"type": "input_text", "text": block.Text})
+			content = append(content, responseInputPart{Type: "input_text", Text: block.Text})
 		case NeutralContentImage:
 			if block.Data == "" {
 				return nil, fmt.Errorf("Responses 图片缺少可转换的 base64 数据")
 			}
-			content = append(content, map[string]any{
-				"type":      "input_image",
-				"image_url": fmt.Sprintf("data:%s;base64,%s", block.MimeType, block.Data),
-			})
+			content = append(content, responseInputPart{Type: "input_image", ImageURL: "data:" + block.MimeType + ";base64," + block.Data})
 		}
 	}
 	if len(content) == 0 {
 		return nil, nil
 	}
-	return []any{map[string]any{"role": "user", "content": content}}, nil
+	return []jsonwire.Object{responseMessage("user", content)}, nil
 }
 
 type assistantReplayPlan struct {
@@ -245,25 +246,20 @@ func planAssistantReplay(message NeutralMessage) assistantReplayPlan {
 
 // encodeResponsesAssistantMessage 按原始顺序编码助手的思考、commentary、正文与工具调用，
 // 宿主合并多段 commentary 文本时自动按缓存边界拆回各工具前且不重复发送文本。
-func encodeResponsesAssistantMessage(message NeutralMessage) ([]any, error) {
+func encodeResponsesAssistantMessage(message NeutralMessage) ([]jsonwire.Object, error) {
 	plan := planAssistantReplay(message)
-	items := make([]any, 0, len(plan.reasoning)+len(message.Contents)+2)
+	items := make([]jsonwire.Object, 0, len(plan.reasoning)+len(message.Contents)+2)
 	for _, text := range plan.reasoning {
-		items = append(items, map[string]any{
-			"type":    "reasoning",
-			"summary": []any{map[string]any{"type": "summary_text", "text": text}},
-			"content": []any{},
-		})
+		summary, _ := json.Marshal([]responsePart{{Type: "summary_text", Text: text}})
+		items = append(items, jsonwire.Object{"type": jsonwire.Scalar("reasoning"), "summary": summary, "content": json.RawMessage("[]")})
 	}
 
-	pendingContent := make([]any, 0, 2)
-	trailingContent := make([]any, 0, 1)
-	flushContent := func(parts *[]any) {
-		if len(*parts) == 0 {
-			return
+	var pendingContent, trailingContent []responseInputPart
+	flushContent := func(parts *[]responseInputPart) {
+		if len(*parts) > 0 {
+			items = append(items, responseMessage("assistant", *parts))
+			*parts = nil
 		}
-		items = append(items, map[string]any{"role": "assistant", "content": *parts})
-		*parts = nil
 	}
 	remainingReplay := plan.messages
 	for idx, block := range message.Contents {
@@ -282,11 +278,11 @@ func encodeResponsesAssistantMessage(message NeutralMessage) ([]any, error) {
 				}
 				// 合并文本被全部 commentary 剥离后若仍有尾随正文，放到最后一个工具之后。
 				if len(remainingReplay) == 0 && idx < plan.lastTool {
-					trailingContent = append(trailingContent, map[string]any{"type": "output_text", "text": text})
+					trailingContent = append(trailingContent, responseInputPart{Type: "output_text", Text: text})
 					continue
 				}
 			}
-			pendingContent = append(pendingContent, map[string]any{"type": "output_text", "text": text})
+			pendingContent = append(pendingContent, responseInputPart{Type: "output_text", Text: text})
 		case NeutralContentToolCall:
 			args := CanonicalJSONString(block.Arguments)
 			if replay := block.responsesReplay; replay != nil && matchesResponsesReplay(replay, block, args) {
@@ -298,11 +294,11 @@ func encodeResponsesAssistantMessage(message NeutralMessage) ([]any, error) {
 				}
 			}
 			flushContent(&pendingContent)
-			items = append(items, map[string]any{
-				"type":      "function_call",
-				"call_id":   block.ToolCallID,
-				"name":      block.ToolName,
-				"arguments": args,
+			items = append(items, jsonwire.Object{
+				"type":      jsonwire.Scalar("function_call"),
+				"call_id":   jsonwire.Scalar(block.ToolCallID),
+				"name":      jsonwire.Scalar(block.ToolName),
+				"arguments": jsonwire.Scalar(args),
 			})
 		}
 	}
@@ -353,8 +349,8 @@ func stripReplayPrefixesFromText(text string, replayTexts []string) (string, int
 	return remaining, consumed
 }
 
-func buildResponsesTools(tools []NeutralToolDefinition, diag *model.DiagnosticCollector) ([]any, error) {
-	result := make([]any, 0, len(tools))
+func buildResponsesTools(tools []NeutralToolDefinition, diag *model.DiagnosticCollector) ([]responseTool, error) {
+	result := make([]responseTool, 0, len(tools))
 	for _, tool := range tools {
 		if tool.Kind != "" && tool.Kind != NeutralToolFunction {
 			continue
@@ -363,13 +359,7 @@ func buildResponsesTools(tools []NeutralToolDefinition, diag *model.DiagnosticCo
 		if err != nil {
 			return nil, err
 		}
-		result = append(result, map[string]any{
-			"type":        "function",
-			"name":        tool.Name,
-			"description": tool.Description,
-			"parameters":  parameters,
-			"strict":      false,
-		})
+		result = append(result, responseTool{functionSpec: functionSpec{Name: tool.Name, Description: tool.Description, Parameters: parameters}, Type: "function"})
 	}
 	return result, nil
 }

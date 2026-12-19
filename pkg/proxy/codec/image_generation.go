@@ -1,7 +1,6 @@
 package codec
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -24,23 +23,22 @@ func IsImageIntent(req *NeutralRequest) bool {
 	return false
 }
 
+type imageRequest struct {
+	Model          string `json:"model"`
+	N              int    `json:"n"`
+	Prompt         string `json:"prompt"`
+	ResponseFormat string `json:"response_format"`
+	Size           string `json:"size"`
+}
+
 // BuildOpenAIImageRequest 构造 OpenAI 生图请求体。
 func BuildOpenAIImageRequest(req *NeutralRequest, providerModel string) ([]byte, error) {
 	prompt := imagePromptOf(req)
 	if strings.TrimSpace(prompt) == "" {
 		return nil, fmt.Errorf("生图请求缺少文本提示词")
 	}
-	body := map[string]any{
-		"model":           providerModel,
-		"prompt":          prompt,
-		"n":               1,
-		"size":            "1024x1024",
-		"response_format": "b64_json",
-	}
-	mergeExtraBodyWithProtection(body, req.ExtraBody, map[string]struct{}{
-		"model": {}, "prompt": {}, "n": {}, "response_format": {},
-	})
-	raw, err := json.Marshal(body)
+	body := imageRequest{Model: providerModel, Prompt: prompt, N: 1, Size: "1024x1024", ResponseFormat: "b64_json"}
+	raw, err := marshalProviderRequest(body, req.ExtraBody, map[string]struct{}{"model": {}, "prompt": {}, "n": {}, "response_format": {}})
 	if err != nil {
 		return nil, fmt.Errorf("序列化生图请求失败: %w", err)
 	}
