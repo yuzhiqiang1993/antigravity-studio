@@ -40,6 +40,7 @@ type Deps struct {
 	HostSup               *hostroute.HostSupervisor
 	HostManager           *host.HostManager
 	HostAccountSync       *account.HostAccountSyncService
+	SystemCredentials     *account.SystemCredentials
 	Pricing               PricingProvider
 	ParentSessionResolver func(string) string
 

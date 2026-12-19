@@ -72,7 +72,7 @@ func NewS3Backend(cfg S3Config, httpClient *http.Client) (*S3Backend, error) {
 		region = inferS3Region(parsed.Host)
 	}
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: 30 * time.Second}
+		return nil, fmt.Errorf("未配置同步存储客户端")
 	}
 	return &S3Backend{
 		endpoint:  parsed,
@@ -246,7 +246,7 @@ func (b *S3Backend) Check(ctx context.Context) error {
 }
 
 type s3ListResult struct {
-	IsTruncated           bool `xml:"IsTruncated"`
+	IsTruncated           bool   `xml:"IsTruncated"`
 	NextContinuationToken string `xml:"NextContinuationToken"`
 	Contents              []struct {
 		Key          string `xml:"Key"`

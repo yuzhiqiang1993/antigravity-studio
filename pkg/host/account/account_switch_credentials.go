@@ -51,8 +51,8 @@ func (c *AccountSwitchCoordinator) updateSwitchSharedFile(ctx context.Context, a
 	return item, true, nil
 }
 
-func updateSwitchSystemCredential(ctx context.Context, account model.AccountInfo) (model.AccountSwitchTargetResult, error) {
-	snapshot := &SwitchOriginalState{credentialStore: DefaultSystemCredentialStore}
+func (c *AccountSwitchCoordinator) updateSwitchSystemCredential(ctx context.Context, account model.AccountInfo) (model.AccountSwitchTargetResult, error) {
+	snapshot := &SwitchOriginalState{credentialStore: c.credentials.store}
 	defer snapshot.clear()
 	var err error
 	snapshot.SystemCredential, err = snapshot.credentialStore.Capture(ctx)
@@ -66,10 +66,10 @@ func updateSwitchSystemCredential(ctx context.Context, account model.AccountInfo
 	if err := snapshot.credentialStore.Inject(ctx, account); err != nil {
 		rollbackErr := snapshot.Rollback()
 		err = errors.Join(err, rollbackErr)
-		InvalidateSystemCredentialEmailCache()
+		c.credentials.invalidateEmail()
 		return switchTargetResult(model.SwitchTargetFailed, "系统认证更新失败: "+err.Error()), rollbackErr
 	}
-	InvalidateSystemCredentialEmailCache()
+	c.credentials.invalidateEmail()
 	return switchTargetResult(model.SwitchTargetConfigured, "系统认证已更新，运行账号尚未确认"), nil
 }
 
@@ -261,8 +261,8 @@ func (c *AccountSwitchCoordinator) repairSharedCredentialsAfterHostStop(ctx cont
 	if err := ctx.Err(); err != nil {
 		return rollbackErr
 	}
-	if report.Targets["system"].Status == model.SwitchTargetConfigured && DefaultSystemCredentialStore != nil {
-		snap, err := DefaultSystemCredentialStore.Capture(ctx)
+	if report.Targets["system"].Status == model.SwitchTargetConfigured && c.credentials.store != nil {
+		snap, err := c.credentials.store.Capture(ctx)
 		if snap != nil {
 			defer snap.Clear()
 		}
@@ -275,8 +275,8 @@ func (c *AccountSwitchCoordinator) repairSharedCredentialsAfterHostStop(ctx cont
 			}
 		}
 		if needsRepair {
-			injectErr := DefaultSystemCredentialStore.Inject(ctx, account)
-			InvalidateSystemCredentialEmailCache()
+			injectErr := c.credentials.store.Inject(ctx, account)
+			c.credentials.invalidateEmail()
 			if injectErr != nil {
 				report.Targets["system"] = switchTargetResult(model.SwitchTargetFailed, "系统认证防反写修复失败: "+injectErr.Error())
 				rollbackErr = errors.Join(rollbackErr, fmt.Errorf("%w: %w", ErrSwitchRollbackIncomplete, injectErr))

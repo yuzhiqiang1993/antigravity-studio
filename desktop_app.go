@@ -75,7 +75,8 @@ func newDesktopApp(paths *store.AppDataPaths) (*desktopApp, error) {
 
 	parentResolver := host.NewParentSessionResolver("")
 	parentSessionResolver := parentResolver.ResolveParentSessionID
-	ownershipStore := ownership.GetDefaultOwnershipStore()
+	ownershipStore := ownership.NewHostOwnershipStore(paths.RootDir())
+	clientRegistry, oauthManager := service.NewStudioClients()
 	processManager := host.NewProcessManager(ownershipStore)
 	vsCodeHelper := host.NewVsCodeSessionStorageHelper()
 	portTracker := host.NewPortHostTracker()
@@ -125,6 +126,8 @@ func newDesktopApp(paths *store.AppDataPaths) (*desktopApp, error) {
 		accountPool,
 		proxyServer,
 		service.StudioServiceDependencies{
+			ClientRegistry:           clientRegistry,
+			OAuthManager:             oauthManager,
 			Paths:                    paths,
 			EventBus:                 app.eventBus,
 			PricingCatalog:           pricingCatalog,
@@ -136,7 +139,6 @@ func newDesktopApp(paths *store.AppDataPaths) (*desktopApp, error) {
 			PortHostTracker:          portTracker,
 		},
 	)
-	service.RegisterProcessDefaultUserAgentProvider(app.studioService)
 	app.controlServer = control.NewServer(app.studioService, paths.ControlStateFile(), paths.RootDir())
 	app.startActivityEnricher()
 
@@ -339,7 +341,6 @@ func (a *desktopApp) Close() {
 	}
 	close(a.recordCh)
 	a.recordWg.Wait()
-	service.RegisterProcessDefaultUserAgentProvider(nil)
 	if a.studioService != nil {
 		service.CloseStudioService(a.studioService)
 	}

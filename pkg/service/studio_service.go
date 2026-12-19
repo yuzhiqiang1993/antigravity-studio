@@ -34,6 +34,7 @@ type StudioService struct {
 	desktopHost DesktopHostBridge
 
 	// 外部注入的核心存储与基础组件（装配后只读）。
+	systemCredentials        *account.SystemCredentials
 	paths                    *store.AppDataPaths
 	configStore              *store.ConfigStore
 	accountStore             *store.AccountStore
@@ -83,6 +84,8 @@ type StudioService struct {
 
 // StudioServiceDependencies 注入需与应用其他组件共享的进程级依赖。
 type StudioServiceDependencies struct {
+	SystemCredentialStore    account.SystemCredentialStore
+	ClientRegistry           *network.Registry
 	Paths                    *store.AppDataPaths
 	EventBus                 *EventBus
 	PricingCatalog           *store.PricingCatalog
@@ -97,39 +100,10 @@ type StudioServiceDependencies struct {
 	DesktopHost              DesktopHostBridge
 }
 
-func (s *StudioService) oauthFlowManager() *auth.OAuthFlowManager {
-	if s != nil && s.oauthManager != nil {
-		return s.oauthManager
-	}
-	return auth.GetDefaultOAuthManager()
-}
-
-func (s *StudioService) processMgr() *host.ProcessManager {
-	if s != nil && s.processManager != nil {
-		return s.processManager
-	}
-	return host.DefaultProcessManager
-}
-
-func (s *StudioService) ownership() *ownership.HostOwnershipStore {
-	if s != nil && s.ownershipStore != nil {
-		return s.ownershipStore
-	}
-	return ownership.GetDefaultOwnershipStore()
-}
-
-func (s *StudioService) vsCodeHelper() *host.VsCodeSessionStorageHelper {
-	if s != nil && s.vsCodeSessionHelper != nil {
-		return s.vsCodeSessionHelper
-	}
-	return host.GetDefaultVsCodeSessionHelper()
-}
-
-func (s *StudioService) portTracker() *host.PortHostTracker {
-	if s != nil && s.portHostTracker != nil {
-		return s.portHostTracker
-	}
-	return host.GetDefaultPortHostTracker()
+// NewStudioClients 为一个桌面实例创建共享账号网络和 OAuth 会话。
+func NewStudioClients() (*network.Registry, *auth.OAuthFlowManager) {
+	clients := network.NewRegistry()
+	return clients, auth.NewOAuthFlowManager(clients)
 }
 
 func (s *StudioService) officialUserAgentProvider() string {
@@ -137,15 +111,6 @@ func (s *StudioService) officialUserAgentProvider() string {
 		return s.userAgentProvider()
 	}
 	return resolveOfficialCloudCodeUserAgent(s)
-}
-
-// RegisterProcessDefaultUserAgentProvider 由应用组合根在启动与退出时设置/清空进程级宿主 User-Agent 兜底。
-func RegisterProcessDefaultUserAgentProvider(s *StudioService) {
-	if s == nil {
-		network.SetDefaultCloudCodeUserAgentProvider(nil)
-		return
-	}
-	network.SetDefaultCloudCodeUserAgentProvider(s.officialUserAgentProvider)
 }
 
 // NewStudioService 创建 StudioService 统一外观实例。
@@ -174,7 +139,7 @@ func initStudioHostAndUsage(
 	proxyServer *proxy.Server,
 	deps StudioServiceDependencies,
 ) (*network.Registry, *host.HostManager, *cdp.CDPManager, *store.PricingCatalog, *usage.UsageRepository, func(string) string, func(string) model.SubagentIdentity) {
-	clientRegistry := network.NewRegistry()
+	clientRegistry := deps.ClientRegistry
 	if configStore != nil {
 		// 全局出站代理按请求动态选路：设置页保存后无需重启或重建连接池即可生效。
 		clientRegistry.SetOutboundProxyProvider(configStore.GetOutboundProxy)
@@ -182,12 +147,7 @@ func initStudioHostAndUsage(
 	if proxyServer != nil {
 		clientRegistry.SetGatewayPortProvider(proxyServer.GetActualPort)
 	}
-	hostManager := newStudioHostManager(eventBus, clientRegistry)
-	ownershipStore := deps.OwnershipStore
-	if ownershipStore == nil {
-		ownershipStore = ownership.GetDefaultOwnershipStore()
-	}
-	hostManager.SetOwnershipStore(ownershipStore)
+	hostManager := newStudioHostManager(eventBus, clientRegistry, deps.OwnershipStore)
 
 	pricingCatalog := deps.PricingCatalog
 	if pricingCatalog == nil && proxyServer != nil {
@@ -250,14 +210,20 @@ func NewStudioServiceWithDependencies(
 		eventBus = NewEventBus()
 	}
 
+	if deps.SystemCredentialStore == nil {
+		deps.SystemCredentialStore = account.NewSystemCredentialStore()
+	}
+	if deps.OwnershipStore == nil {
+		deps.OwnershipStore = ownership.NewHostOwnershipStore(p.RootDir())
+	}
+	if deps.ClientRegistry == nil {
+		deps.ClientRegistry = network.NewRegistry()
+	}
 	clientRegistry, hostManager, cdpManager, pricingCatalog, usageRepo, resolver, identityResolver := initStudioHostAndUsage(
 		p, eventBus, configStore, activityStore, accountPool, proxyServer, deps,
 	)
 
 	ownershipStore := deps.OwnershipStore
-	if ownershipStore == nil {
-		ownershipStore = ownership.GetDefaultOwnershipStore()
-	}
 	processManager := deps.ProcessManager
 	if processManager == nil {
 		processManager = host.NewProcessManager(ownershipStore)
@@ -274,6 +240,7 @@ func NewStudioServiceWithDependencies(
 
 	// 先实例化门面对象，再完成跨组件回调连线，避免 var svc + atomic.Pointer 循环回指。
 	svc := &StudioService{
+		systemCredentials:        account.NewSystemCredentials(deps.SystemCredentialStore),
 		configStore:              configStore,
 		accountStore:             accountStore,
 		activityStore:            activityStore,
@@ -310,6 +277,8 @@ func NewStudioServiceWithDependencies(
 	svc.hostRoutes.Init(p.HostGatewayRoutesFile(), ownershipStore)
 	if deps.OAuthManager != nil {
 		svc.oauthManager = deps.OAuthManager
+		svc.oauthManager.SetClientRegistry(clientRegistry)
+		svc.oauthManager.SetUserAgentProvider(svc.officialUserAgentProvider)
 	} else {
 		svc.oauthManager = auth.NewOAuthFlowManager(clientRegistry, svc.userAgentProvider)
 	}
@@ -326,9 +295,9 @@ func NewStudioServiceWithDependencies(
 	return svc
 }
 
-func newStudioHostManager(eventBus *EventBus, clientRegistry *network.Registry) *host.HostManager {
+func newStudioHostManager(eventBus *EventBus, clientRegistry *network.Registry, receipts *ownership.HostOwnershipStore) *host.HostManager {
 	var hostManager *host.HostManager
-	hostManager = host.NewHostManager(func(hostKey string, info model.HostVersionInfo) {
+	hostManager = host.NewHostManager(receipts, func(hostKey string, info model.HostVersionInfo) {
 		if eventBus == nil || hostManager == nil {
 			return
 		}
@@ -360,6 +329,7 @@ func (s *StudioService) hudDeps() *hud.Deps {
 		HostSup:                 &s.hostSup,
 		HostManager:             s.hostManager,
 		HostAccountSync:         s.hostAccountSync,
+		SystemCredentials:       s.systemCredentials,
 		Pricing:                 &s.pricing,
 		ParentSessionResolver:   s.parentSessionResolver,
 		HasSessionRootsOverride: len(s.sessionRootsOverride) > 0,

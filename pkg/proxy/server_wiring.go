@@ -112,15 +112,12 @@ func (s *Server) SetClientSourceResolver(resolver requestctx.ClientSourceResolve
 }
 
 func (s *Server) getClientSourceResolver() requestctx.ClientSourceResolver {
-	if s != nil {
-		s.mu.RLock()
-		resolver := s.clientSourceResolver
-		s.mu.RUnlock()
-		if resolver != nil {
-			return resolver
-		}
+	if s == nil {
+		return nil
 	}
-	return requestctx.GetClientSourceResolver()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.clientSourceResolver
 }
 
 // SetParentSessionResolver 注入宿主层父会话解析器
@@ -176,7 +173,7 @@ func (s *Server) resolveParentSessionID(sessionID string) string {
 			}
 		}
 	}
-	return requestctx.ResolveGlobalParentSession(sessionID)
+	return model.ParseParentSessionID(sessionID)
 }
 
 func (s *Server) detectClientSource(r *http.Request, sessionIDOpt ...string) string {
@@ -185,9 +182,10 @@ func (s *Server) detectClientSource(r *http.Request, sessionIDOpt ...string) str
 		sessionID = sessionIDOpt[0]
 	}
 	if s == nil {
-		return requestctx.DetectClientSource(r, sessionID)
+		var sources requestctx.SessionSourceCache
+		return sources.Detect(r, sessionID, nil, nil)
 	}
-	return requestctx.DetectClientSourceWithResolvers(r, sessionID, s.getClientSourceResolver(), s.resolveParentSessionID)
+	return s.sessionSources.Detect(r, sessionID, s.getClientSourceResolver(), s.resolveParentSessionID)
 }
 
 func (s *Server) detectIsSubagent(r *http.Request, sessionID string, bodyBytes []byte) bool {

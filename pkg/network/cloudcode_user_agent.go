@@ -245,7 +245,6 @@ func ResetCloudCodeHostProfilesForTest() {
 	clear(installedHostVersions)
 	clear(wireObservedHosts)
 	cloudCodeHostVersionMu.Unlock()
-	SetDefaultCloudCodeUserAgentProvider(nil)
 }
 
 // HostBuildProfileSnapshot 返回当前已记录的所有宿主构建快照副本。

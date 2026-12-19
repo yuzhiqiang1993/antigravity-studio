@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/ownership"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -116,7 +117,7 @@ func TestLocalGeminiAPIKeyCredentialCacheAndMerge(t *testing.T) {
 		t.Fatalf("exists hook called %d times within cache TTL, want 1", got)
 	}
 
-	mgr := NewHostManager()
+	mgr := NewHostManager(ownership.NewHostOwnershipStore(t.TempDir()))
 	mgr.SetProcessScanner(func(context.Context) ([]ProcessSnapshot, error) { return nil, nil })
 	scan, err := mgr.scanHostsContext(ctx)
 	if err != nil || scan.processes == nil || len(scan.processes) != 0 {
@@ -155,7 +156,7 @@ func TestLocalGeminiAPIKeyCredentialCacheAndMerge(t *testing.T) {
 }
 
 func TestLocalGeminiAPIKeyClearReportsPartialFailure(t *testing.T) {
-	mgr := NewHostManager()
+	mgr := NewHostManager(ownership.NewHostOwnershipStore(t.TempDir()))
 	scanErr := errors.New("scan unavailable")
 	deleteErr := errors.New("credential store unavailable")
 	for _, tc := range []struct {

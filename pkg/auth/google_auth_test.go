@@ -43,16 +43,16 @@ func TestRefreshAccessTokenContextCancelsRequest(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	started := make(chan struct{})
-	previous := http.DefaultTransport
-	http.DefaultTransport = refreshContextTransport(func(req *http.Request) (*http.Response, error) {
+	clients := network.NewRegistry()
+	defer clients.Close()
+	clients.GlobalAPIClient().Transport = refreshContextTransport(func(req *http.Request) (*http.Response, error) {
 		close(started)
 		<-req.Context().Done()
 		return nil, req.Context().Err()
 	})
-	t.Cleanup(func() { http.DefaultTransport = previous })
 	result := make(chan error, 1)
 	go func() {
-		_, _, err := (&OAuthFlowManager{}).RefreshAccessTokenContext(ctx, "fixture-refresh", nil, nil)
+		_, _, err := NewOAuthFlowManager(clients).RefreshAccessTokenContext(ctx, "fixture-refresh", nil, nil)
 		result <- err
 	}()
 	select {
@@ -77,8 +77,9 @@ func TestClaudeScreeningCancellationDoesNotCommitStatus(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			t.Setenv("ANTIGRAVITY_CLOUD_CODE_URL", "https://screening.invalid")
-			previous := defaultHTTPClient
-			defaultHTTPClient = &http.Client{Transport: refreshContextTransport(func(req *http.Request) (*http.Response, error) {
+			clients := network.NewRegistry()
+			t.Cleanup(clients.Close)
+			clients.GlobalAPIClient().Transport = refreshContextTransport(func(req *http.Request) (*http.Response, error) {
 				if strings.HasSuffix(req.URL.Path, "loadCodeAssist") {
 					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"cloudaicompanionProject":"fixture"}`))}, nil
 				}
@@ -87,10 +88,10 @@ func TestClaudeScreeningCancellationDoesNotCommitStatus(t *testing.T) {
 					return nil, req.Context().Err()
 				}
 				return &http.Response{StatusCode: http.StatusTooManyRequests, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
-			})}
-			t.Cleanup(func() { defaultHTTPClient = previous })
+			})
 			commits := 0
 			s := NewClaudeScreeningService(ClaudeScreeningDeps{
+				ClientRegistry:     clients,
 				UpdateClaudeStatus: func(string, model.ProviderStatus) error { commits++; return nil },
 				RefreshAccessToken: func(refreshCtx context.Context, _ string) (string, int64, error) {
 					if refreshCtx != ctx {
@@ -121,14 +122,15 @@ func TestClaudeScreeningCancellationDoesNotCommitStatus(t *testing.T) {
 }
 
 func TestClaudeScreeningSkipsChangedCredentials(t *testing.T) {
-	previous := defaultHTTPClient
-	defaultHTTPClient = &http.Client{Transport: refreshContextTransport(func(*http.Request) (*http.Response, error) {
+	clients := network.NewRegistry()
+	t.Cleanup(clients.Close)
+	clients.GlobalAPIClient().Transport = refreshContextTransport(func(*http.Request) (*http.Response, error) {
 		t.Fatal("uncommitted credentials reached the upstream")
 		return nil, errors.New("unexpected request")
-	})}
-	t.Cleanup(func() { defaultHTTPClient = previous })
+	})
 	commits := 0
 	s := NewClaudeScreeningService(ClaudeScreeningDeps{
+		ClientRegistry:     clients,
 		UpdateClaudeStatus: func(string, model.ProviderStatus) error { commits++; return nil },
 		RefreshAccessToken: func(context.Context, string) (string, int64, error) {
 			return "renewed", time.Now().Add(time.Hour).Unix(), nil

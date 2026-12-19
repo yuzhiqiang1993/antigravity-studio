@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -29,10 +30,34 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+func TestClaudeScreeningRiskRequiresForbiddenStatus(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		trip bool
+	}{
+		{errors.New("proxy failed while reporting HTTP 403"), false},
+		{fmt.Errorf("probe: %w", &network.HTTPStatusError{StatusCode: http.StatusForbidden, Cause: errors.New("refused")}), true},
+		{&network.CloudCodeProjectHTTPError{StatusCode: http.StatusForbidden}, true},
+	} {
+		acc := model.AccountInfo{ID: "fixture"}
+		svc := NewClaudeScreeningService(ClaudeScreeningDeps{
+			ScreenAccount: func(context.Context, model.AccountInfo, []ClaudeModelOption, int, func(int, int, string)) error {
+				return tc.err
+			},
+		})
+		svc.PrepareScreening([]model.AccountInfo{acc}, 1, 1)
+		breaker := newBatchRiskBreaker()
+		for range batchRiskTripThreshold {
+			svc.screenOneWithBreaker(t.Context(), svc.runID, acc, []ClaudeModelOption{{ID: "claude"}}, 1, 1, breaker, "test")
+		}
+		if (breaker.TrippedReason("test") != "") != tc.trip {
+			t.Fatalf("unexpected breaker result for %v", tc.err)
+		}
+	}
+}
+
 func TestClaudeScreeningOnlyCommitsModelEvidence(t *testing.T) {
 	t.Setenv(network.EnvCloudCodeURL, "https://screening.invalid")
-	previous := defaultHTTPClient
-	t.Cleanup(func() { defaultHTTPClient = previous })
 	for _, tc := range []struct {
 		name   string
 		status int
@@ -100,7 +125,8 @@ func TestClaudeScreeningOnlyCommitsModelEvidence(t *testing.T) {
 			case "temporary model limit":
 				wantCalls = 1 + claudeRateLimitRetries
 			}
-			defaultHTTPClient = &http.Client{Transport: refreshContextTransport(func(r *http.Request) (*http.Response, error) {
+			t.Cleanup(svc.deps.ClientRegistry.Close)
+			svc.deps.ClientRegistry.GlobalAPIClient().Transport = refreshContextTransport(func(r *http.Request) (*http.Response, error) {
 				calls++
 				if (tc.name == "project 429") != strings.HasSuffix(r.URL.Path, "loadCodeAssist") {
 					t.Fatalf("unexpected stage: %s", r.URL.Path)
@@ -109,7 +135,7 @@ func TestClaudeScreeningOnlyCommitsModelEvidence(t *testing.T) {
 					return nil, io.ErrUnexpectedEOF
 				}
 				return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
-			})}
+			})
 			svc.PrepareScreening([]model.AccountInfo{acc}, 1, 1)
 			run := func(t *testing.T) {
 				svc.screenOneWithBreaker(t.Context(), svc.runID, acc, []ClaudeModelOption{{DisplayName: "Claude", CandidateIDs: []string{"claude"}}}, 1, 1, nil, "")

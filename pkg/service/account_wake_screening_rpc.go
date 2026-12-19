@@ -235,7 +235,7 @@ func (s *StudioService) SwitchAccount(req model.AccountSwitchRequest) (*model.Ac
 	}
 	defer release()
 
-	syncHostLaunchConfig(s.processMgr(), s.configStore)
+	syncHostLaunchConfig(s.processManager, s.configStore)
 	report, err := func() (report *model.AccountSwitchReport, switchErr error) {
 		if s.hostAccountSync != nil {
 			if err := s.hostAccountSync.BeginSwitch(ctx, req.ApplyToAppCli || req.ApplyToIDE, req.ApplyToIDE); err != nil {
@@ -245,10 +245,7 @@ func (s *StudioService) SwitchAccount(req model.AccountSwitchRequest) (*model.Ac
 				s.hostAccountSync.EndSwitchCommitted(report != nil && report.PrimaryAccountUpdated, switchErr)
 			}()
 		}
-		coordinator := account.NewAccountSwitchCoordinator(s.accountStore, s.clientRegistry)
-		coordinator.SetOAuthManager(s.oauthFlowManager())
-		coordinator.SetProcessManager(s.processMgr())
-		coordinator.SetOwnershipStore(s.ownership())
+		coordinator := account.NewAccountSwitchCoordinator(s.accountStore, s.clientRegistry, s.oauthManager, s.processManager, s.ownershipStore, s.systemCredentials)
 		return coordinator.ExecuteSwitchContext(ctx, req, nil)
 	}()
 	if report != nil {
@@ -385,7 +382,7 @@ func refreshAccountTokenWithMode(s *StudioService, ctx context.Context, refreshT
 			}
 		}
 	}
-	accessToken, expiresAt, err := s.oauthFlowManager().RefreshAccessTokenContext(ctx, refreshToken, acc, s.clientRegistry)
+	accessToken, expiresAt, err := s.oauthManager.RefreshAccessTokenContext(ctx, refreshToken, acc, s.clientRegistry)
 	if err != nil {
 		return "", err
 	}

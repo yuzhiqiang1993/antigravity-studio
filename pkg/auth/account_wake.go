@@ -98,10 +98,11 @@ func WakeAccountWithCandidatesContext(ctx context.Context, account *model.Accoun
 		uniqueCandidates = uniqueCandidates[:maxWakeModelCandidates]
 	}
 
-	client := &http.Client{Timeout: 18 * time.Second}
-	if registry != nil {
-		client = registry.GetAPIClient(account)
+	if registry == nil {
+		registry = network.NewRegistry()
+		defer registry.Close()
 	}
+	client := registry.GetAPIClient(account)
 
 	// 1. 解析/读取真实项目 ID（复用账号专属客户端，直连目标上游，缺失直接报错）
 	baseURL := wakeCloudCodeBaseURL(registry)

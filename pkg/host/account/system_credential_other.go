@@ -2,4 +2,4 @@
 
 package account
 
-var DefaultSystemCredentialStore SystemCredentialStore = &NoOpCredentialStore{}
+func NewSystemCredentialStore() SystemCredentialStore { return &NoOpCredentialStore{} }

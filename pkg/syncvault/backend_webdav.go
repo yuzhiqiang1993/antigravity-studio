@@ -48,7 +48,7 @@ func NewWebDAVBackend(rawEndpoint, username, password string, httpClient *http.C
 		parsed.Path += "/"
 	}
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: 30 * time.Second}
+		return nil, fmt.Errorf("未配置同步存储客户端")
 	}
 	return &WebDAVBackend{
 		baseURL:     parsed,

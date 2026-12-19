@@ -17,19 +17,6 @@ type AppInstanceLock struct {
 	isHeld bool
 }
 
-var (
-	defaultInstanceLock     *AppInstanceLock
-	defaultInstanceLockOnce sync.Once
-)
-
-// GetDefaultAppInstanceLock 获取应用单实例文件锁单例。
-func GetDefaultAppInstanceLock() *AppInstanceLock {
-	defaultInstanceLockOnce.Do(func() {
-		defaultInstanceLock = &AppInstanceLock{}
-	})
-	return defaultInstanceLock
-}
-
 // TryAcquire 尝试获取单实例排他锁。
 // 若已被同目录下的其它实例持有，则在指定超时时间内重试；若仍失败返回 false。
 func (l *AppInstanceLock) TryAcquire(lockPath string, waitMs int64) bool {

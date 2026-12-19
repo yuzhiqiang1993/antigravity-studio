@@ -370,7 +370,7 @@ func hasReadyTokenAfter(accounts []model.AccountInfo, orderedIdx []int, startPos
 func tryShortRefreshOptimizeAccount(s *StudioService, ctx context.Context, acc model.AccountInfo) model.AccountInfo {
 	refreshCtx, cancelRefresh := context.WithTimeout(ctx, auxiliaryRefreshTimeout)
 	expected := acc.Tokens
-	newToken, expiresAt, err := s.oauthFlowManager().RefreshAccessTokenContext(refreshCtx, expected.RefreshToken, &acc, s.clientRegistry)
+	newToken, expiresAt, err := s.oauthManager.RefreshAccessTokenContext(refreshCtx, expected.RefreshToken, &acc, s.clientRegistry)
 	cancelRefresh()
 	refreshed := model.OAuthTokens{
 		AccessToken:     newToken,

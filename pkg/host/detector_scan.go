@@ -35,15 +35,9 @@ type hostScan struct {
 	launchReceiptRead bool
 	launchReceipt     *model.LaunchReceipt
 	launchReceiptErr  error
-
-	ownershipStore *ownership.HostOwnershipStore
 }
 
-func (s *hostScan) readExternalSystemUrl(ctx context.Context) (string, error) {
-	store := ownership.GetDefaultOwnershipStore()
-	if s != nil && s.ownershipStore != nil {
-		store = s.ownershipStore
-	}
+func (s *hostScan) readExternalSystemUrl(ctx context.Context, store *ownership.HostOwnershipStore) (string, error) {
 	if s == nil {
 		url, _, err := store.ReadExternalSystemUrlCheckedContext(ctx)
 		return url, err
@@ -120,9 +114,8 @@ func (m *HostManager) scanHostsContext(parent context.Context) (*hostScan, error
 		probe := m.probe
 		if probe == nil {
 			return &hostScan{
-				ctx:            parent,
-				pidsByType:     make(map[model.HostType][]int, 4),
-				ownershipStore: m.ownership(),
+				ctx:        parent,
+				pidsByType: make(map[model.HostType][]int, 4),
 			}, nil
 		}
 		if runtime.GOOS == "darwin" && len(candidates) > 0 {
@@ -145,10 +138,9 @@ func (m *HostManager) scanHostsContext(parent context.Context) (*hostScan, error
 	}
 	snapshots = resolveProcessAncestry(snapshots, configured)
 	scan := &hostScan{
-		ctx:            parent,
-		pidsByType:     make(map[model.HostType][]int, 4),
-		processes:      snapshots,
-		ownershipStore: m.ownership(),
+		ctx:        parent,
+		pidsByType: make(map[model.HostType][]int, 4),
+		processes:  snapshots,
 	}
 	for _, snapshot := range snapshots {
 		if snapshot.PID <= 0 {

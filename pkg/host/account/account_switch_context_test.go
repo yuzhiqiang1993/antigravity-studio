@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/ownership"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/statedb"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
@@ -65,25 +66,25 @@ func TestSwitchCoordinatorUsesCustomHostPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	previous := host.DefaultProcessManager.CustomPathsCopy()
-	t.Cleanup(func() { host.DefaultProcessManager.SetCustomPaths(previous) })
-	host.DefaultProcessManager.SetCustomPaths(map[string]string{model.HostTypeApp: executable})
-	coordinator := NewAccountSwitchCoordinator(nil)
+	receipts := ownership.NewHostOwnershipStore(home)
+	pm := host.NewProcessManager(receipts)
+	pm.SetCustomPaths(map[string]string{model.HostTypeApp: executable})
+	coordinator := NewAccountSwitchCoordinator(nil, nil, nil, pm, receipts, NewSystemCredentials(&NoOpCredentialStore{}))
 	coordinator.hostManager.SetProcessScanner(func(context.Context) ([]host.ProcessSnapshot, error) {
 		return []host.ProcessSnapshot{host.NewTestProcessSnapshotFull(42, `"`+executable+`"`, actual, 100)}, nil
 	})
 	if got := coordinator.hostManager.CustomPath(model.HostTypeApp); got != executable {
 		t.Fatalf("custom path not propagated: %q", got)
 	}
-	if pids, err := coordinator.switchHosts().FindHostPIDsContext(context.Background(), model.HostTypeApp); err != nil || len(pids) == 0 {
+	if pids, err := coordinator.hostManager.FindHostPIDsContext(context.Background(), model.HostTypeApp); err != nil || len(pids) == 0 {
 		t.Fatalf("custom process not detected: %v %v", pids, err)
 	}
 }
 
 func TestSwitchContextScanFailureContinuesCredentialWrites(t *testing.T) {
 	api := &fakeSwitchCredentials{}
-	home := credentialSandbox(t, api)
-	c, account := switchSafetyCoordinator(t, home)
+	home := credentialSandbox(t)
+	c, account := switchSafetyCoordinator(t, home, api)
 	scanErr := errors.New("process scan unavailable")
 	c.hostManager.SetProcessScanner(func(ctx context.Context) ([]host.ProcessSnapshot, error) {
 		if ctx.Value(switchContextKey{}) != "request" {
@@ -109,8 +110,8 @@ func TestSwitchContextFinalScanFailureDoesNotBlockWrites(t *testing.T) {
 	for _, source := range []string{"host", "control"} {
 		t.Run(source, func(t *testing.T) {
 			credentials := &fakeSwitchCredentials{}
-			home := credentialSandbox(t, credentials)
-			c, account := switchSafetyCoordinator(t, home)
+			home := credentialSandbox(t)
+			c, account := switchSafetyCoordinator(t, home, credentials)
 			controller := &switchDeniedController{err: errors.New("must not signal")}
 			c.processManager.SetControllerAndScannerForTest(controller, nil)
 			scanErr := errors.New("final process scan failed")
@@ -153,8 +154,8 @@ func TestSwitchContextExtensionTerminationFailure(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			api := &fakeSwitchCredentials{}
-			home := credentialSandbox(t, api)
-			c, account := switchSafetyCoordinator(t, home)
+			home := credentialSandbox(t)
+			c, account := switchSafetyCoordinator(t, home, api)
 			ctx, cancel := context.WithCancel(context.WithValue(context.Background(), switchContextKey{}, "request"))
 			defer cancel()
 			controller := &switchDeniedController{err: errors.New("termination denied")}
@@ -199,8 +200,8 @@ func TestSwitchAppAndVSCodeRestartConsentIsIndependent(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			credentials := &fakeSwitchCredentials{}
-			home := credentialSandbox(t, credentials)
-			c, account := switchSafetyCoordinator(t, home)
+			home := credentialSandbox(t)
+			c, account := switchSafetyCoordinator(t, home, credentials)
 			paths := map[string]string{}
 			var processes []host.ProcessSnapshot
 			for i, hostName := range []string{model.HostTypeApp, model.HostTypeExtension} {
@@ -254,8 +255,8 @@ func TestSwitchContextResidualLanguageServerDoesNotBlockWrites(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			api := &fakeSwitchCredentials{}
-			home := credentialSandbox(t, api)
-			c, account := switchSafetyCoordinator(t, home)
+			home := credentialSandbox(t)
+			c, account := switchSafetyCoordinator(t, home, api)
 			scan := func(context.Context) ([]host.ProcessSnapshot, error) { return []host.ProcessSnapshot{tt.process}, nil }
 			c.hostManager.SetProcessScanner(scan)
 			controller := &switchDeniedController{err: errors.New("fixture must not be signalled")}
@@ -274,8 +275,8 @@ func TestSwitchContextResidualLanguageServerDoesNotBlockWrites(t *testing.T) {
 
 func TestSwitchContextCountsStoppedCustomHost(t *testing.T) {
 	api := &fakeSwitchCredentials{}
-	home := credentialSandbox(t, api)
-	c, account := switchSafetyCoordinator(t, home)
+	home := credentialSandbox(t)
+	c, account := switchSafetyCoordinator(t, home, api)
 	name := "custom-app"
 	if runtime.GOOS == "windows" {
 		name += ".exe"
@@ -362,8 +363,8 @@ func TestSwitchContextRechecksRestartSafety(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			credentials := &fakeSwitchCredentials{}
-			home := credentialSandbox(t, credentials)
-			c, account := switchSafetyCoordinator(t, home)
+			home := credentialSandbox(t)
+			c, account := switchSafetyCoordinator(t, home, credentials)
 			primary := resolveJetskiStandaloneTokenFile(home)
 			original := []byte(`{"email":"previous@example.com","access_token":"previous-token"}`)
 			writeCredentialFixture(t, primary, original)
@@ -429,8 +430,8 @@ func TestSwitchContextRestartsOnlyRunningScopedHosts(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			credentials := &fakeSwitchCredentials{}
-			home := credentialSandbox(t, credentials)
-			c, account := switchSafetyCoordinator(t, home)
+			home := credentialSandbox(t)
+			c, account := switchSafetyCoordinator(t, home, credentials)
 			var processes []host.ProcessSnapshot
 			fixtures, controller := switchRestartFixture(t, home, c, func(context.Context) ([]host.ProcessSnapshot, error) { return processes, nil })
 			if tt.host != "" {
@@ -448,8 +449,8 @@ func TestSwitchContextRestartFailurePreservesUpdatedCredentials(t *testing.T) {
 	for _, hostName := range []model.HostType{model.HostTypeIDE, model.HostTypeApp, model.HostTypeVSCode} {
 		t.Run(string(hostName), func(t *testing.T) {
 			credentials := &fakeSwitchCredentials{}
-			home := credentialSandbox(t, credentials)
-			c, account := switchSafetyCoordinator(t, home)
+			home := credentialSandbox(t)
+			c, account := switchSafetyCoordinator(t, home, credentials)
 			primary := resolveJetskiStandaloneTokenFile(home)
 			original := []byte(`{"email":"previous@example.com","access_token":"previous-token"}`)
 			writeCredentialFixture(t, primary, original)
@@ -487,8 +488,8 @@ func TestSwitchContextRestartFailurePreservesUpdatedCredentials(t *testing.T) {
 
 func TestSwitchContextCancellationKeepsCompletedItems(t *testing.T) {
 	api := &fakeSwitchCredentials{}
-	home := credentialSandbox(t, api)
-	c, account := switchSafetyCoordinator(t, home)
+	home := credentialSandbox(t)
+	c, account := switchSafetyCoordinator(t, home, api)
 	primary := resolveJetskiStandaloneTokenFile(home)
 	original := []byte(`{"email":"old@example.com","access_token":"old-token"}`)
 	writeCredentialFixture(t, primary, original)
@@ -516,8 +517,8 @@ func TestSwitchHostsCompleteIndependentlyWithUnknownOrReusedProcesses(t *testing
 	for _, reuseIDE := range []bool{false, true} {
 		t.Run(map[bool]string{false: "unknown hub", true: "reused IDE PID"}[reuseIDE], func(t *testing.T) {
 			api := &fakeSwitchCredentials{}
-			home := credentialSandbox(t, api)
-			c, account := switchSafetyCoordinator(t, home)
+			home := credentialSandbox(t)
+			c, account := switchSafetyCoordinator(t, home, api)
 			var processes []host.ProcessSnapshot
 			fixtures, controller := switchRestartFixture(t, home, c, func(context.Context) ([]host.ProcessSnapshot, error) { return processes, nil })
 			for _, hostName := range []model.HostType{model.HostTypeIDE, model.HostTypeApp, model.HostTypeVSCode, model.HostTypeCLI} {
@@ -619,8 +620,8 @@ func TestSwitchHostsCompleteIndependentlyWithUnknownOrReusedProcesses(t *testing
 
 func TestSwitchWaitingForCoordinatorMutexCanCancel(t *testing.T) {
 	api := &fakeSwitchCredentials{}
-	home := credentialSandbox(t, api)
-	c, account := switchSafetyCoordinator(t, home)
+	home := credentialSandbox(t)
+	c, account := switchSafetyCoordinator(t, home, api)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
@@ -634,8 +635,8 @@ func TestSwitchWaitingForCoordinatorMutexCanCancel(t *testing.T) {
 }
 
 func TestSwitchCommitFailureDoesNotRepeatStoreCompensation(t *testing.T) {
-	home := credentialSandbox(t, &fakeSwitchCredentials{})
-	c, account := switchSafetyCoordinator(t, home)
+	home := credentialSandbox(t)
+	c, account := switchSafetyCoordinator(t, home, &fakeSwitchCredentials{})
 	accountFile := store.NewAppDataPaths(filepath.Join(home, "accounts")).AccountsFile()
 	original, err := os.ReadFile(accountFile)
 	if err != nil {

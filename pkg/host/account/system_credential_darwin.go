@@ -63,7 +63,7 @@ func deleteDarwinCredential(ctx context.Context) error {
 	return fmt.Errorf("删除 macOS Keychain 凭据失败: %w", err)
 }
 
-var DefaultSystemCredentialStore SystemCredentialStore = &DarwinCredentialStore{}
+func NewSystemCredentialStore() SystemCredentialStore { return &DarwinCredentialStore{} }
 
 func (s *DarwinCredentialStore) Capture(ctx context.Context) (*SystemCredentialSnapshot, error) {
 	if os.Getenv("ANTIGRAVITY_STUDIO_SKIP_KEYCHAIN") == "1" {

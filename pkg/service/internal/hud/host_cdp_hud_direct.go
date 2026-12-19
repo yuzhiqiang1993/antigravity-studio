@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/account"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
@@ -208,7 +207,7 @@ func resolveDirectHostHUDAccount(
 	if strings.TrimSpace(string(hostType)) == "" {
 		return "", nil
 	}
-	if cand := account.ReadConfiguredHostEmail(ctx, key); model.IsValidAccountEmail(cand) {
+	if cand := s.SystemCredentials.ReadConfiguredHostEmail(ctx, key); model.IsValidAccountEmail(cand) {
 		if acc := findAccountByEmailReadOnly(s.AccountStore, cand); acc != nil {
 			return strings.ToLower(strings.TrimSpace(acc.Profile.Email)), acc
 		}

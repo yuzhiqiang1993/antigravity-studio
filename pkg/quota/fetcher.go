@@ -16,9 +16,6 @@ import (
 )
 
 const (
-	// fetchTimeout 单次上游请求超时
-	fetchTimeout = 30 * time.Second
-
 	maxQuotaStageAttempts = 2
 	maxQuotaResponseBytes = 8 << 20
 
@@ -33,9 +30,6 @@ type TokenRefreshFunc func(ctx context.Context, refreshToken string) (string, er
 
 // Fetcher 账号配额抓取器。
 type Fetcher struct {
-	httpClient *http.Client
-	// clientRegistry 账号级专属网络客户端注册表：
-	// 账号配置了专属代理时按代理隔离连接池，否则回退全局单例。
 	clientRegistry      *network.Registry
 	tokenRefresh        TokenRefreshFunc
 	userAgentProvider   func() string
@@ -47,11 +41,13 @@ type Fetcher struct {
 // NewFetcher 创建配额抓取器实例。
 //
 // `tokenRefresh` 可为 nil；为 nil 时 401 不会触发续期重试。
-// `clientRegistry` 可为 nil，为 nil 时使用默认全局客户端（等价于未启用账号级代理）。
+// 生产实例共享服务的出站注册表；独立实例单独持有自己的连接池。
 // `provider` 可选，每次 HTTP 请求动态读取宿主 UA；缺省不虚构版本。
 func NewFetcher(tokenRefresh TokenRefreshFunc, clientRegistry *network.Registry, provider ...func() string) *Fetcher {
+	if clientRegistry == nil {
+		clientRegistry = network.NewRegistry()
+	}
 	f := &Fetcher{
-		httpClient:     &http.Client{Timeout: fetchTimeout},
 		clientRegistry: clientRegistry,
 		tokenRefresh:   tokenRefresh,
 	}
@@ -72,9 +68,6 @@ func (f *Fetcher) SetProjectIDResolvedCallback(fn network.ProjectIDWriter) {
 //
 // 配额拉取属于短请求链路，走 apiClient。
 func (f *Fetcher) clientFor(account *model.AccountInfo) *http.Client {
-	if f.clientRegistry == nil {
-		return f.httpClient
-	}
 	return f.clientRegistry.GetAPIClient(account)
 }
 
@@ -109,10 +102,7 @@ func (f *Fetcher) FetchAccountQuotaContext(ctx context.Context, account model.Ac
 		if errors.Is(err, errProjectWrite) {
 			return nil, err
 		}
-		isUnauthorized := strings.Contains(err.Error(), "401") ||
-			strings.Contains(strings.ToUpper(err.Error()), "UNAUTHENTICATED")
-
-		if !isUnauthorized {
+		if !network.HasHTTPStatus(err, http.StatusUnauthorized) {
 			return nil, err
 		}
 

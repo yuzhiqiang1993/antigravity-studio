@@ -426,7 +426,7 @@ func (s *StudioService) TestModelConnection(req model.TestModelRequest) (*model.
 	if s.accountStore != nil {
 		writeProject = s.accountStore.UpdateCloudCodeProjectID
 	}
-	res := network.TestOfficialModelWithProjectWriter(ctx, &probeAcc, modelID, client, writeProject)
+	res := network.TestOfficialModelWithProjectWriter(ctx, &probeAcc, modelID, client, writeProject, s.officialUserAgentProvider)
 	return res, nil
 }
 

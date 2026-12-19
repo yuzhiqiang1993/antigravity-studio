@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"net/http"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -16,6 +17,8 @@ import (
 )
 
 type HostManager struct {
+	lsClient          *http.Client
+	shimManager       AppHostShimManager
 	probe             *ProcessProbe
 	connectRPCHandler *ConnectRPCHandler
 	versionChecker    *HostVersionChecker
@@ -129,8 +132,10 @@ type detectCacheEntry struct {
 // 而宿主启停的可见延迟仍不超过 5s（变化也会通过 onHostStatusChanged 事件推送）。
 const defaultDetectCacheTTL = 5 * time.Second
 
-func NewHostManager(onVersionUpdate ...func(hostKey string, info model.HostVersionInfo)) *HostManager {
+func NewHostManager(receipts *ownership.HostOwnershipStore, onVersionUpdate ...func(hostKey string, info model.HostVersionInfo)) *HostManager {
 	m := &HostManager{
+		lsClient:          newLanguageServerClient(lsProbeTimeout),
+		ownershipStore:    receipts,
 		probe:             NewProcessProbe(),
 		connectRPCHandler: NewConnectRPCHandler(),
 		versionChecker:    NewHostVersionChecker(onVersionUpdate...),
@@ -148,21 +153,6 @@ func (m *HostManager) SetProcessScanner(scan func(context.Context) ([]ProcessSna
 	if m.connectRPCHandler != nil {
 		m.connectRPCHandler.scanProcesses = scan
 	}
-}
-
-// SetOwnershipStore 显式注入宿主接管仓储（nil 时在查询期回退默认全局仓储以兼容旧测试）。
-func (m *HostManager) SetOwnershipStore(store *ownership.HostOwnershipStore) {
-	if m == nil {
-		return
-	}
-	m.ownershipStore = store
-}
-
-func (m *HostManager) ownership() *ownership.HostOwnershipStore {
-	if m != nil && m.ownershipStore != nil {
-		return m.ownershipStore
-	}
-	return ownership.GetDefaultOwnershipStore()
 }
 
 // GetVersionChecker 获取宿主版本检测器实例
@@ -351,7 +341,6 @@ func (m *HostManager) detectAllOnceContext(ctx context.Context, actualPort int, 
 		// 与 ps 无关。这里降级为「运行态未知」而不是把四个宿主整体短路成
 		// UNAVAILABLE，否则已安装的宿主会被误报成未安装。
 		scan = degradedHostScan(ctx)
-		scan.ownershipStore = m.ownership()
 	}
 
 	results := make([]model.HostDetailedStatus, 0, len(hostAdapters))

@@ -32,32 +32,14 @@ func (p ProcessSnapshot) ExecutablePath() string {
 	return p.executablePath
 }
 
-// NewProcessManager 创建独立的进程生命周期管理器，并可选注入宿主接管仓储。
-func NewProcessManager(ownershipStores ...*ownership.HostOwnershipStore) *ProcessManager {
-	pm := &ProcessManager{
-		probe:       NewProcessProbe(),
-		controller:  NewProcessController(),
-		customPaths: make(map[string]string),
+// NewProcessManager 与宿主探测和接管共用同一份所有权收据。
+func NewProcessManager(receipts *ownership.HostOwnershipStore) *ProcessManager {
+	return &ProcessManager{
+		probe:          NewProcessProbe(),
+		controller:     NewProcessController(),
+		customPaths:    make(map[string]string),
+		ownershipStore: receipts,
 	}
-	if len(ownershipStores) > 0 && ownershipStores[0] != nil {
-		pm.ownershipStore = ownershipStores[0]
-	}
-	return pm
-}
-
-// SetOwnershipStore 显式注入宿主接管仓储。
-func (m *ProcessManager) SetOwnershipStore(store *ownership.HostOwnershipStore) {
-	if m == nil {
-		return
-	}
-	m.ownershipStore = store
-}
-
-func (m *ProcessManager) ownership() *ownership.HostOwnershipStore {
-	if m != nil && m.ownershipStore != nil {
-		return m.ownershipStore
-	}
-	return ownership.GetDefaultOwnershipStore()
 }
 
 // CustomPathsCopy 返回自定义安装路径映射的安全副本。

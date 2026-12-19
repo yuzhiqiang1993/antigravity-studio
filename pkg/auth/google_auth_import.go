@@ -30,10 +30,6 @@ func (m *OAuthFlowManager) refreshAccessTokenWithClient(ctx context.Context, ref
 	if err := ctx.Err(); err != nil {
 		return "", 0, model.MarkTransientTokenRefreshError(err)
 	}
-	if m == nil {
-		m = GetDefaultOAuthManager()
-	}
-
 	key := refreshFlightKey{token: trimmed}
 	if client != nil && client.Transport != nil {
 		if tr, ok := client.Transport.(*http.Transport); ok {

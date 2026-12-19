@@ -35,29 +35,24 @@ func (m *OAuthFlowManager) resolveUserAgentProvider() func() string {
 	return m.userAgentProvider
 }
 
+func (m *OAuthFlowManager) clients() *network.Registry {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.clientRegistry == nil {
+		m.clientRegistry = network.NewRegistry()
+	}
+	return m.clientRegistry
+}
+
 func (m *OAuthFlowManager) resolveHTTPClient(acc *model.AccountInfo, reg *network.Registry) *http.Client {
 	if reg == nil {
-		m.mu.Lock()
-		reg = m.clientRegistry
-		m.mu.Unlock()
+		reg = m.clients()
 	}
-	if reg != nil {
-		if acc != nil {
-			return reg.GetAPIClient(acc)
-		}
-		return reg.GlobalAPIClient()
-	}
-	return &http.Client{Timeout: oauthClientTimeout}
+	return reg.GetAPIClient(acc)
 }
 
 func (m *OAuthFlowManager) newBatchImportClient() (*http.Client, func()) {
-	m.mu.Lock()
-	reg := m.clientRegistry
-	m.mu.Unlock()
-	if reg != nil {
-		return reg.NewEphemeralAPIClient(oauthClientTimeout)
-	}
-	return m.resolveHTTPClient(nil, nil), func() {}
+	return m.clients().NewEphemeralAPIClient(oauthClientTimeout)
 }
 
 func (m *OAuthFlowManager) resolveTokenURL() string {

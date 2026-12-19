@@ -59,14 +59,12 @@ func TestHostShimLegacyMacFailureKeepsReceipts(t *testing.T) {
 	wrapper := []byte("#!/bin/bash\n" + ShimMarkerTag + "\nexec language_server.original\n")
 	pathFixture(t, bin, wrapper, 0700)
 	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
-	previous := ownership.GetDefaultOwnershipStore()
-	ownership.SetDefaultOwnershipStoreForTest(ownershipStore)
-	t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
+
 	fakeOwnershipEnvironment(t, "", false)
 	if err := ownershipStore.EnableLaunchIntegration(model.HostTypeApp, 8321); err != nil {
 		t.Fatal(err)
 	}
-	manager := NewHostManager()
+	manager := NewHostManager(ownershipStore)
 	manager.SetCustomPaths(map[string]string{model.HostTypeApp: root})
 	manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) { return []ProcessSnapshot{}, nil }
 	for _, operation := range []func(context.Context, model.HostType, int) error{

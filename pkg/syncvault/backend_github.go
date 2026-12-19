@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"strings"
 	"sync"
-	"time"
 )
 
 const (
@@ -96,7 +95,7 @@ func NewGitHubBackend(cfg GitHubConfig, httpClient *http.Client) (*GitHubBackend
 		return nil, fmt.Errorf("无效的仓库目录前缀: %w", err)
 	}
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: 30 * time.Second}
+		return nil, fmt.Errorf("未配置同步存储客户端")
 	}
 	return &GitHubBackend{
 		apiBase:  apiBase,

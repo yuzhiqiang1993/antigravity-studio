@@ -28,18 +28,6 @@ type AppHostShimManager struct {
 	mu sync.Mutex
 }
 
-var (
-	defaultShimManager *AppHostShimManager
-	shimOnce           sync.Once
-)
-
-func GetDefaultShimManager() *AppHostShimManager {
-	shimOnce.Do(func() {
-		defaultShimManager = &AppHostShimManager{}
-	})
-	return defaultShimManager
-}
-
 // InstallLanguageServerShim 保留旧调用契约，但不再安装或自动迁移已退役的 shim。
 func (m *AppHostShimManager) InstallLanguageServerShim(proxyPort int) error {
 	return fmt.Errorf("language-server shims are retired; explicitly restore the legacy shim before proxy injection")

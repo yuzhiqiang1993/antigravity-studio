@@ -56,7 +56,7 @@ func wireAccountServices(svc *StudioService) {
 func wireQuotaAndCatalogServices(svc *StudioService) {
 	accountStore, eventBus := svc.accountStore, svc.eventBus
 	proxyServer, clientRegistry := svc.proxyServer, svc.clientRegistry
-	userAgentProvider := func() string { return resolveOfficialCloudCodeUserAgent(svc) }
+	userAgentProvider := svc.officialUserAgentProvider
 	quotaFetcher := quota.NewFetcher(func(ctx context.Context, refreshToken string) (string, error) {
 		return refreshAccountTokenContext(svc, ctx, refreshToken)
 	}, clientRegistry, userAgentProvider)
@@ -71,7 +71,7 @@ func wireQuotaAndCatalogServices(svc *StudioService) {
 	svc.quotaService.onUpstreamOutcome = func(account *model.AccountInfo, err error) {
 		observeQuotaUpstreamOutcome(svc, account, err)
 	}
-	svc.catalogProbe = catalog.NewProbe(userAgentProvider)
+	svc.catalogProbe = catalog.NewProbeWithHTTPDoer(clientRegistry.GlobalAPIClient(), userAgentProvider)
 	svc.catalogProbe.SetSourceProvider(func() catalog.Source {
 		return officialCatalogSource(svc)
 	})
@@ -115,7 +115,7 @@ func wireHostAndAuthServices(svc *StudioService) {
 					}
 				}
 			}
-			return svc.oauthFlowManager().RefreshAccessTokenContext(ctx, refreshToken, matchedAcc, clientRegistry)
+			return svc.oauthManager.RefreshAccessTokenContext(ctx, refreshToken, matchedAcc, clientRegistry)
 		},
 		GetQuotaSnapshot:    accountStore.GetQuotaSnapshot,
 		ClientRegistry:      clientRegistry,

@@ -231,7 +231,7 @@ func (r *Registry) NewEphemeralAPIClient(timeout time.Duration) (*http.Client, f
 		timeout = APITimeout
 	}
 	if r == nil {
-		return newAutoProxyClient(timeout)
+		r = NewRegistry()
 	}
 	tr := newRegistryTransport(r.globalProxyFunc())
 	tr.MaxIdleConns = 2

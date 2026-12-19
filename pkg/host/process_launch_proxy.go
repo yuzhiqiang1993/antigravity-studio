@@ -169,7 +169,10 @@ func hostLaunchCommandWithEnv(executable, endpoint string, inherited []string, e
 // managedLaunchEndpoint 返回该宿主在当前接管收据下应注入的 CLOUD_CODE_URL。
 func (p *ProcessManager) managedLaunchEndpoint(hostType model.HostType) string {
 	norm := canonicalHostType(hostType)
-	store := p.ownership()
+	store := p.ownershipStore
+	if store == nil {
+		return ""
+	}
 	receipt, _ := store.ReadLaunchReceipt()
 	if receipt != nil {
 		switch norm {

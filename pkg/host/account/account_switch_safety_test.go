@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/ownership"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/statedb"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
@@ -44,7 +45,7 @@ func (f *fakeSwitchCredentials) Restore(ctx context.Context, _ *SystemCredential
 	return f.restoreErr
 }
 
-func credentialSandbox(t *testing.T, backend SystemCredentialStore) string {
+func credentialSandbox(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 	for key, value := range map[string]string{
@@ -57,9 +58,6 @@ func credentialSandbox(t *testing.T, backend SystemCredentialStore) string {
 	} {
 		t.Setenv(key, value)
 	}
-	original := DefaultSystemCredentialStore
-	DefaultSystemCredentialStore = backend
-	t.Cleanup(func() { DefaultSystemCredentialStore = original })
 	return home
 }
 
@@ -73,7 +71,7 @@ func writeCredentialFixture(t *testing.T, path string, data []byte) {
 	}
 }
 
-func switchSafetyCoordinator(t *testing.T, home string) (*AccountSwitchCoordinator, model.AccountInfo) {
+func switchSafetyCoordinator(t *testing.T, home string, backend SystemCredentialStore) (*AccountSwitchCoordinator, model.AccountInfo) {
 	t.Helper()
 	accounts, err := store.NewAccountStore(store.NewAppDataPaths(filepath.Join(home, "accounts")))
 	if err != nil {
@@ -84,15 +82,15 @@ func switchSafetyCoordinator(t *testing.T, home string) (*AccountSwitchCoordinat
 		t.Fatal(err)
 	}
 	emptyScan := func(context.Context) ([]host.ProcessSnapshot, error) { return nil, nil }
-	hosts := host.NewHostManager()
+	hosts := host.NewHostManager(ownership.NewHostOwnershipStore(t.TempDir()))
 	hosts.SetProcessScanner(emptyScan)
-	return &AccountSwitchCoordinator{accountStore: accounts, processManager: host.NewTestProcessManager(nil, emptyScan, nil), hostManager: hosts}, account
+	return &AccountSwitchCoordinator{credentials: NewSystemCredentials(backend), accountStore: accounts, processManager: host.NewTestProcessManager(nil, emptyScan, nil), hostManager: hosts}, account
 }
 
 func TestSwitchIDEUpdatesSharedCredentialsAndStudioPrimary(t *testing.T) {
 	api := &fakeSwitchCredentials{}
-	home := credentialSandbox(t, api)
-	c, account := switchSafetyCoordinator(t, home)
+	home := credentialSandbox(t)
+	c, account := switchSafetyCoordinator(t, home, api)
 	previous := model.AccountInfo{ID: "previous", Profile: model.AccountProfile{Email: "previous@example.com"}, Tokens: model.OAuthTokens{AccessToken: "previous-token"}, IsActive: true}
 	if err := c.accountStore.SaveAccount(previous); err != nil {
 		t.Fatal(err)
@@ -134,8 +132,8 @@ func TestSwitchIDEUpdatesSharedCredentialsAndStudioPrimary(t *testing.T) {
 }
 
 func TestSwitchConfiguredHostRemainsUnconfirmedWarning(t *testing.T) {
-	home := credentialSandbox(t, &fakeSwitchCredentials{})
-	c, account := switchSafetyCoordinator(t, home)
+	home := credentialSandbox(t)
+	c, account := switchSafetyCoordinator(t, home, &fakeSwitchCredentials{})
 	path, _ := statedb.ResolveStateDbPath(model.HostTypeIDE)
 	db := openSwitchTestDatabase(t, path)
 	execSwitchTestSQL(t, db, "CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)")
@@ -149,8 +147,8 @@ func TestSwitchRejectsPlaceholderAndExpiredCredentials(t *testing.T) {
 	for _, placeholder := range []bool{false, true} {
 		t.Run(fmt.Sprint(placeholder), func(t *testing.T) {
 			api := &fakeSwitchCredentials{}
-			home := credentialSandbox(t, api)
-			c, account := switchSafetyCoordinator(t, home)
+			home := credentialSandbox(t)
+			c, account := switchSafetyCoordinator(t, home, api)
 			if placeholder {
 				account.Tokens.AccessToken = "host:observation-only"
 			} else {
@@ -167,7 +165,7 @@ func TestSwitchRejectsPlaceholderAndExpiredCredentials(t *testing.T) {
 }
 
 func TestSharedRefreshTokenRequiresMatchingIdentity(t *testing.T) {
-	home := credentialSandbox(t, &fakeSwitchCredentials{})
+	home := credentialSandbox(t)
 	path := resolveJetskiStandaloneTokenFile(home)
 	writeCredentialFixture(t, path, []byte(`{"token":{"refresh_token":"unattributed"}}`))
 	if token := findAvailableRefreshToken("target@example.com"); token != "" {
@@ -199,8 +197,8 @@ func TestSharedRefreshTokenRequiresMatchingIdentity(t *testing.T) {
 func TestSwitchRepairsSharedCredentialsOverwrittenOnHostExit(t *testing.T) {
 	var currentSystemBytes []byte
 	api := &fakeSwitchCredentials{}
-	home := credentialSandbox(t, api)
-	c, account := switchSafetyCoordinator(t, home)
+	home := credentialSandbox(t)
+	c, account := switchSafetyCoordinator(t, home, api)
 	primary := resolveJetskiStandaloneTokenFile(home)
 
 	var processes []host.ProcessSnapshot
@@ -222,7 +220,7 @@ func TestSwitchRepairsSharedCredentialsOverwrittenOnHostExit(t *testing.T) {
 		},
 		delete: func(string) error { currentSystemBytes = nil; return nil },
 	}
-	DefaultSystemCredentialStore = customStore
+	c.credentials = NewSystemCredentials(customStore)
 
 	controller.onTerminate = func(int) {
 		processes = nil
@@ -253,14 +251,14 @@ func TestSwitchSnapshotFailureIsLocal(t *testing.T) {
 			if cause == "unsupported" {
 				backend = &NoOpCredentialStore{}
 			}
-			home := credentialSandbox(t, backend)
+			home := credentialSandbox(t)
 			primary := resolveJetskiStandaloneTokenFile(home)
 			original := []byte(`{"email":"old@example.com","access_token":"old-token"}`)
 			writeCredentialFixture(t, primary, original)
 			if cause == "file" {
 				writeCredentialFixture(t, primary, []byte("broken JSON"))
 			}
-			c, account := switchSafetyCoordinator(t, home)
+			c, account := switchSafetyCoordinator(t, home, backend)
 			report, err := c.ExecuteSwitch(model.AccountSwitchRequest{TargetAccountID: account.ID, ApplyToIDE: true}, nil)
 			if err != nil || report.OverallStatus != model.SwitchOverallWarning || c.accountStore.GetActiveAccountID() != account.ID {
 				t.Fatalf("local snapshot error aborted switch: report=%+v err=%v", report, err)
@@ -282,7 +280,7 @@ func TestSwitchSnapshotFailureIsLocal(t *testing.T) {
 
 func TestSwitchPartialWriteRollbackReportsErrors(t *testing.T) {
 	api := &fakeSwitchCredentials{injectErr: errors.New("partial injection failed"), restoreErr: errors.New("restore denied")}
-	home := credentialSandbox(t, api)
+	home := credentialSandbox(t)
 	primary := resolveJetskiStandaloneTokenFile(home)
 	original := []byte(`{"email":"old@example.com","access_token":"old-token"}`)
 	writeCredentialFixture(t, primary, original)
@@ -293,7 +291,7 @@ func TestSwitchPartialWriteRollbackReportsErrors(t *testing.T) {
 		writeCredentialFixture(t, active, []byte("external change"))
 		cancel()
 	}
-	c, account := switchSafetyCoordinator(t, home)
+	c, account := switchSafetyCoordinator(t, home, api)
 	report, err := c.ExecuteSwitchContext(ctx, model.AccountSwitchRequest{TargetAccountID: account.ID, ApplyToAppCli: true}, nil)
 	if !errors.Is(err, context.Canceled) || !errors.Is(err, ErrSwitchRollbackIncomplete) || report.OverallStatus != model.SwitchOverallWarning {
 		t.Fatalf("cancellation or rollback incomplete cause lost: %v", err)
@@ -320,8 +318,8 @@ func TestSwitchPartialWriteRollbackReportsErrors(t *testing.T) {
 }
 
 func TestSwitchAllWritesFailDoesNotCommit(t *testing.T) {
-	home := credentialSandbox(t, &fakeSwitchCredentials{captureErr: errors.New("capture denied")})
-	c, account := switchSafetyCoordinator(t, home)
+	home := credentialSandbox(t)
+	c, account := switchSafetyCoordinator(t, home, &fakeSwitchCredentials{captureErr: errors.New("capture denied")})
 	writeCredentialFixture(t, resolveJetskiStandaloneTokenFile(home), []byte("broken JSON"))
 	beforeID := c.accountStore.GetActiveAccountID()
 	accountFile := store.NewAppDataPaths(filepath.Join(home, "accounts")).AccountsFile()
@@ -344,8 +342,8 @@ func TestSwitchAllWritesFailDoesNotCommit(t *testing.T) {
 
 func TestSwitchNativeDBFailureDoesNotUndoOtherTargets(t *testing.T) {
 	api := &fakeSwitchCredentials{injectErr: errors.New("system write denied")}
-	home := credentialSandbox(t, api)
-	c, account := switchSafetyCoordinator(t, home)
+	home := credentialSandbox(t)
+	c, account := switchSafetyCoordinator(t, home, api)
 	idePath, _ := statedb.ResolveStateDbPath(model.HostTypeIDE)
 	writeCredentialFixture(t, idePath, []byte("not a SQLite database"))
 	appPath, _ := statedb.ResolveStateDbPath(model.HostTypeApp)
@@ -371,8 +369,8 @@ func TestSwitchProtectedSharedFileDoesNotBlockNativeDB(t *testing.T) {
 	for _, kind := range []string{"readonly", "symlink", "null"} {
 		t.Run(kind, func(t *testing.T) {
 			api := &fakeSwitchCredentials{captureErr: errors.New("system capture denied")}
-			home := credentialSandbox(t, api)
-			c, account := switchSafetyCoordinator(t, home)
+			home := credentialSandbox(t)
+			c, account := switchSafetyCoordinator(t, home, api)
 			path := resolveJetskiStandaloneTokenFile(home)
 			original := []byte(`{"email":"old@example.com","access_token":"old"}`)
 			writeCredentialFixture(t, path, original)
@@ -414,8 +412,8 @@ func TestSwitchProtectedSharedFileDoesNotBlockNativeDB(t *testing.T) {
 }
 
 func TestSwitchNativeDBTransactionRejectsUnverifiedWrite(t *testing.T) {
-	home := credentialSandbox(t, &fakeSwitchCredentials{})
-	c, account := switchSafetyCoordinator(t, home)
+	home := credentialSandbox(t)
+	c, account := switchSafetyCoordinator(t, home, &fakeSwitchCredentials{})
 	path, _ := statedb.ResolveStateDbPath(model.HostTypeIDE)
 	db := openSwitchTestDatabase(t, path)
 	execSwitchTestSQL(t, db, "CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)")
@@ -430,7 +428,7 @@ func TestSwitchNativeDBTransactionRejectsUnverifiedWrite(t *testing.T) {
 func TestCredentialCustomDirectoryAndFileOnlyOperations(t *testing.T) {
 	for _, env := range []string{"", "GEMINI_DATA_DIR", "ANTIGRAVITY_DATA_DIR"} {
 		t.Run(env, func(t *testing.T) {
-			home := credentialSandbox(t, &NoOpCredentialStore{})
+			home := credentialSandbox(t)
 			primary := filepath.Join(home, ".gemini", "jetski-standalone-oauth-token")
 			if env != "" {
 				dir := filepath.Join(home, "custom")
@@ -473,7 +471,7 @@ func TestCredentialCustomDirectoryAndFileOnlyOperations(t *testing.T) {
 }
 
 func TestCredentialUnreadableFileFailsClosed(t *testing.T) {
-	home := credentialSandbox(t, &fakeSwitchCredentials{})
+	home := credentialSandbox(t)
 	primary := resolveJetskiStandaloneTokenFile(home)
 	writeCredentialFixture(t, primary, []byte("original-secret"))
 	if err := os.Chmod(primary, 0000); err != nil {
@@ -494,7 +492,7 @@ func TestCredentialUnreadableFileFailsClosed(t *testing.T) {
 }
 
 func TestCredentialMissingTokenDoesNotReusePreviousAccount(t *testing.T) {
-	home := credentialSandbox(t, &NoOpCredentialStore{})
+	home := credentialSandbox(t)
 	primary := resolveJetskiStandaloneTokenFile(home)
 	original := []byte(`{"email":"previous@example.com","access_token":"previous-token"}`)
 	writeCredentialFixture(t, primary, original)
@@ -511,7 +509,7 @@ func TestCredentialMissingTokenDoesNotReusePreviousAccount(t *testing.T) {
 }
 
 func TestCredentialFileSnapshotFailureAndAttemptedRollback(t *testing.T) {
-	home := credentialSandbox(t, &NoOpCredentialStore{})
+	home := credentialSandbox(t)
 	primary := resolveJetskiStandaloneTokenFile(home)
 	original := []byte(`{"access_token":"old"}`)
 	writeCredentialFixture(t, primary, original)

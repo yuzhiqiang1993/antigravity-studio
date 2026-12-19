@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
@@ -47,14 +48,11 @@ func hasCustomPricingPath(configStore *store.ConfigStore) bool {
 }
 
 func pricingHTTPClient(s *StudioService, timeout time.Duration) *http.Client {
-	var transport http.RoundTripper
+	var base *http.Client
 	if s != nil && s.clientRegistry != nil {
-		transport = s.clientRegistry.GlobalTransport()
+		base = s.clientRegistry.GlobalAPIClient()
 	}
-	return &http.Client{
-		Transport: transport,
-		Timeout:   timeout,
-	}
+	return network.WithTimeoutClient(base, timeout)
 }
 
 // syncPricingCatalog 从远端同步最新费率目录并原子落盘至 Studio 主目录，

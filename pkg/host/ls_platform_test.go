@@ -177,7 +177,7 @@ func TestLSPlatformExecutableIdentityDelivery(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
 	})}
-	m := NewHostManager()
+	m := NewHostManager(ownership.NewHostOwnershipStore(t.TempDir()))
 	m.scanProcessesHook = h.scanProcesses
 	if hasTarget, err := m.hasDeliveryTargetContext(context.Background(), model.HostTypeApp); err != nil || !hasTarget {
 		t.Fatalf("confirmed executable was lost before delivery: %v %v", hasTarget, err)
@@ -345,9 +345,7 @@ func TestLSPlatformFailedDeliveryKeepsReceipts(t *testing.T) {
 						t.Setenv(key, home)
 					}
 					ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
-					previous := ownership.GetDefaultOwnershipStore()
-					ownership.SetDefaultOwnershipStoreForTest(ownershipStore)
-					t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
+
 					ownership.SetSystemEnvironmentHooksForTest(func() (string, bool, error) {
 						t.Fatal("unowned environment must not be probed")
 						return "", false, os.ErrPermission
@@ -360,7 +358,7 @@ func TestLSPlatformFailedDeliveryKeepsReceipts(t *testing.T) {
 						}
 						pathFixture(t, settings, []byte(`{"user":"keep"}`), 0600)
 					}
-					manager := NewHostManager()
+					manager := NewHostManager(ownershipStore)
 					manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) { return []ProcessSnapshot{}, nil }
 					if existing {
 						if err := manager.injectProxyByTypeContext(context.Background(), hostType, 8321); err != nil {
@@ -526,9 +524,7 @@ func TestLSPlatformAccountFailureKeepsManagedState(t *testing.T) {
 		t.Setenv(key, home)
 	}
 	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
-	previous := ownership.GetDefaultOwnershipStore()
-	ownership.SetDefaultOwnershipStoreForTest(ownershipStore)
-	t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
+
 	fakeOwnershipEnvironment(t, "", false)
 	if err := ownershipStore.EnableLaunchIntegration(model.HostTypeApp, 8321); err != nil {
 		t.Fatal(err)
@@ -541,7 +537,7 @@ func TestLSPlatformAccountFailureKeepsManagedState(t *testing.T) {
 		gui = filepath.Join(home, "Antigravity.exe")
 	}
 	pathFixture(t, gui, []byte("fixture, never executed"), 0700)
-	manager := NewHostManager()
+	manager := NewHostManager(ownershipStore)
 	manager.SetCustomPaths(map[string]string{model.HostTypeApp: gui})
 	manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) {
 		// 缺少 CSRF token 在任何端口查询或 HTTP 请求前失败，不接触真实服务。

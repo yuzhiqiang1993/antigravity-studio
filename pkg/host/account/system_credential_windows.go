@@ -40,10 +40,12 @@ type credentialW struct {
 	UserName           *uint16
 }
 
-var DefaultSystemCredentialStore SystemCredentialStore = &WindowsCredentialStore{
-	read:   readWindowsCredential,
-	write:  writeWindowsCredential,
-	delete: deleteWindowsCredential,
+func NewSystemCredentialStore() SystemCredentialStore {
+	return &WindowsCredentialStore{
+		read:   readWindowsCredential,
+		write:  writeWindowsCredential,
+		delete: deleteWindowsCredential,
+	}
 }
 
 func readWindowsCredential(target string) (*SystemCredentialSnapshot, error) {

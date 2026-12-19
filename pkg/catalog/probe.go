@@ -3,7 +3,6 @@ package catalog
 import (
 	"fmt"
 	"maps"
-	"net/http"
 	"reflect"
 	"slices"
 	"sort"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
 // Source 标识目录所属宿主与账号；Generation 阻止切走再切回后的旧请求提交。
@@ -66,15 +66,15 @@ type Probe struct {
 	userAgentProvider func() string
 }
 
-// NewProbe 创建使用默认 HTTP 客户端的官方模型目录探针实例。
+// NewProbe 为独立实例创建官方模型目录探针。
 func NewProbe(provider ...func() string) *Probe {
-	return NewProbeWithHTTPDoer(&http.Client{Timeout: fetchTimeout}, provider...)
+	return NewProbeWithHTTPDoer(nil, provider...)
 }
 
 // NewProbeWithHTTPDoer 创建可注入上游 HTTP 实现的官方模型目录探针实例。
 func NewProbeWithHTTPDoer(doer HTTPDoer, provider ...func() string) *Probe {
 	if doer == nil {
-		doer = &http.Client{Timeout: fetchTimeout}
+		doer = network.NewRegistry().GlobalAPIClient()
 	}
 	p := &Probe{httpClient: doer}
 	if len(provider) > 0 {

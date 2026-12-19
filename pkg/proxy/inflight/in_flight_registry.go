@@ -66,6 +66,7 @@ type ClientSourceDetectorFunc func(r *http.Request, sessionID string) string
 
 // Registry 线程安全的本地飞行中在途请求注册表
 type Registry struct {
+	sessionSources         requestctx.SessionSourceCache
 	mu                     sync.RWMutex
 	sessions               map[string]*activeEntry // key: requestID
 	bySessionID            map[string]string       // sessionID -> requestID
@@ -269,7 +270,7 @@ func (r *Registry) resolveSessionHostIdentityLocked(req *http.Request, sessID, h
 		if r.clientSourceDetector != nil {
 			detected = r.clientSourceDetector(req, sessID)
 		} else {
-			detected = requestctx.DetectClientSource(req, sessID)
+			detected = r.sessionSources.Detect(req, sessID, nil, nil)
 		}
 		sourceHost = requestctx.HostKeyFromClientSource(detected)
 		if sourceHost == "" && req != nil {

@@ -40,7 +40,7 @@ func (m *HostManager) InjectProxyWithDeliveryContext(ctx context.Context, hostTy
 	}
 	defer m.integrationMu.Unlock()
 	if adapter.hostType == model.HostTypeApp {
-		_ = GetDefaultShimManager().RestoreLegacyShimContext(ctx, m.customPath("app"))
+		_ = m.shimManager.RestoreLegacyShimContext(ctx, m.customPath("app"))
 	}
 	defer m.InvalidateDetectCache()
 	return adapter.inject(m, ctx, port)
@@ -65,7 +65,7 @@ func (m *HostManager) prepareProxyInjectionContext(ctx context.Context, port int
 		cancel()
 		return nil, nil, nil, fmt.Errorf("invalid proxy port %d", port)
 	}
-	return ctx, cancel, m.ownership(), nil
+	return ctx, cancel, m.ownershipStore, nil
 }
 
 func (m *HostManager) injectAppProxyContext(ctx context.Context, port int) (bool, error) {
@@ -157,7 +157,7 @@ func (m *HostManager) ReapplyActiveIntegrationsContext(ctx context.Context, port
 	}
 	defer m.integrationMu.Unlock()
 	var failures []error
-	for _, hostType := range activeIntegrationHosts(m.ownership()) {
+	for _, hostType := range activeIntegrationHosts(m.ownershipStore) {
 		if err := ctx.Err(); err != nil {
 			return errors.Join(append(failures, err)...)
 		}
@@ -256,7 +256,7 @@ func (m *HostManager) RebroadcastActiveIntegrationsContext(ctx context.Context, 
 	defer m.integrationMu.Unlock()
 	total := 0
 	var failures []error
-	for _, hostType := range activeIntegrationHosts(m.ownership()) {
+	for _, hostType := range activeIntegrationHosts(m.ownershipStore) {
 		if err := ctx.Err(); err != nil {
 			return total, errors.Join(append(failures, err)...)
 		}
@@ -304,7 +304,7 @@ func (m *HostManager) restoreProxyByTypeWithDeliveryContext(ctx context.Context,
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	store := m.ownership()
+	store := m.ownershipStore
 
 	var restoreErr error
 	switch hostType {
@@ -347,7 +347,7 @@ func (m *HostManager) restoreProxyByTypeWithDeliveryContext(ctx context.Context,
 
 	// 运行时广播恢复直连与旧版 Shim 还原作为尽力而为操作，不阻塞收据清理。
 	if hostType == model.HostTypeApp {
-		_ = GetDefaultShimManager().RestoreLegacyShimContext(ctx, m.customPath("app"))
+		_ = m.shimManager.RestoreLegacyShimContext(ctx, m.customPath("app"))
 	}
 	delivered := false
 	if hostType == model.HostTypeApp || hostType == model.HostTypeExtension || hostType == model.HostTypeVSCode || hostType == model.HostTypeIDE {

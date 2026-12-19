@@ -192,7 +192,7 @@ func OnboardCloudCodeProject(
 		base = DefaultCloudCodeBaseURL
 	}
 	if client == nil {
-		client = &http.Client{Timeout: 15 * time.Second}
+		return "", errors.New("未配置项目开通客户端")
 	}
 
 	release, err := acquireOnboardSlot(ctx)

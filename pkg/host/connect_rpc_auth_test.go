@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/ownership"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -51,7 +52,7 @@ func TestConnectRPCAuthRequiredShortCircuitsAndCachesByPID(t *testing.T) {
 		startTime:      1001,
 	}
 
-	manager := NewHostManager()
+	manager := NewHostManager(ownership.NewHostOwnershipStore(t.TempDir()))
 	manager.SetProcessScanner(func(context.Context) ([]ProcessSnapshot, error) {
 		return []ProcessSnapshot{currentProc}, nil
 	})

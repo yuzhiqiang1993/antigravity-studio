@@ -212,7 +212,7 @@ func ResolveCloudCodeProjectID(
 
 func fetchCloudCodeProject(ctx context.Context, client *http.Client, base, token, ua string) (string, error) {
 	if client == nil {
-		client = &http.Client{Timeout: 8 * time.Second}
+		return "", errors.New("未配置项目查询客户端")
 	}
 	trimmed, err := postCloudCodeJSON(
 		ctx, client, base+CloudCodeLoadCodeAssistPath, token, ua,

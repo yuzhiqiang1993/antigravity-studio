@@ -294,7 +294,7 @@ func bindHostLaunchProxyResolver(pm *host.ProcessManager, configStore *store.Con
 
 func syncHostLaunchConfig(pm *host.ProcessManager, configStore *store.ConfigStore) {
 	if pm == nil {
-		pm = host.DefaultProcessManager
+		return
 	}
 	bindHostLaunchProxyResolver(pm, configStore)
 	if configStore != nil {
@@ -308,7 +308,7 @@ func syncHostLaunchConfig(pm *host.ProcessManager, configStore *store.ConfigStor
 
 // ControlHostProcess 真实启动、终止或重启宿主进程
 func (s *StudioService) ControlHostProcess(hostType string, action string) (*model.HostControlResult, error) {
-	pm := s.processMgr()
+	pm := s.processManager
 	syncHostLaunchConfig(pm, s.configStore)
 	res, err := pm.ControlHostProcessContext(s.operationContext(), model.HostType(hostType), action)
 	if err == nil {
@@ -362,7 +362,7 @@ func (s *StudioService) ClearHostLocalGeminiApiKey(hostType string) error {
 
 // MigrateSharedHostEnvironment 仅按已有 ownership 收据安全恢复本应用托管的环境变量。
 func (s *StudioService) MigrateSharedHostEnvironment() error {
-	store := s.ownership()
+	store := s.ownershipStore
 	err := store.MigrateLegacyEnvironment()
 	if err == nil && s.eventBus != nil {
 		s.eventBus.EmitHostStatusChanged(model.HostStatusEvent{

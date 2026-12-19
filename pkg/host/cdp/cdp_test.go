@@ -2120,8 +2120,7 @@ func (fn cdpTestTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 
 func TestCDPManagerSharesHostProcessScanner(t *testing.T) {
 	scans := 0
-	hostMgr := host.NewHostManager()
-	hostMgr.SetProcessScanner(func(context.Context) ([]host.ProcessSnapshot, error) {
+	hostMgr := host.NewTestHostManager(nil, 0, func(context.Context) ([]host.ProcessSnapshot, error) {
 		scans++
 		return []host.ProcessSnapshot{
 			{PID: 4001, Executable: "/Applications/Antigravity.app/Contents/MacOS/Electron"},

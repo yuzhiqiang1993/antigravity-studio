@@ -432,7 +432,7 @@ func TestAccountDebugRejectRedirect(t *testing.T) {
 	if leaked.Load() != 0 || got.Error == "" || len(got.Attempts) != 1 || got.Attempts[0].StatusCode != 307 || got.Attempts[0].Body != "redirect response" {
 		t.Fatalf("redirect result: %+v", got)
 	}
-	if fetcher.httpClient.CheckRedirect != nil {
+	if fetcher.clientRegistry.GlobalAPIClient().CheckRedirect != nil {
 		t.Fatal("mutated shared client")
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/ownership"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -56,8 +57,9 @@ func NewHostAccountProbeError(err error) error {
 }
 
 // NewTestHostManager 构造带自定义扫描函数和 TTL 的宿主管理器供跨包测试使用。
-func NewTestHostManager(ttl time.Duration, scanner func(context.Context) ([]ProcessSnapshot, error)) *HostManager {
+func NewTestHostManager(receipts *ownership.HostOwnershipStore, ttl time.Duration, scanner func(context.Context) ([]ProcessSnapshot, error)) *HostManager {
 	return &HostManager{
+		ownershipStore:    receipts,
 		detectTTL:         ttl,
 		scanProcessesHook: scanner,
 	}

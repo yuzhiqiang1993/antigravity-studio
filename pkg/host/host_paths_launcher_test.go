@@ -117,7 +117,7 @@ func TestHostPathsSettingsShareSnapshotBase(t *testing.T) {
 }
 
 func TestHostPathsDetectorErrorsAndCancellation(t *testing.T) {
-	manager := NewHostManager()
+	manager := NewHostManager(ownership.NewHostOwnershipStore(t.TempDir()))
 	scanErr := errors.New("fixture scan denied")
 	// 进程表不可用不能抹掉磁盘安装态：固定一个「已安装」的宿主用于断言。
 	installed := filepath.Join(t.TempDir(), "Antigravity.exe")
@@ -192,7 +192,7 @@ func TestHostPathsDetectorCachesOnlyAccountFailures(t *testing.T) {
 		{"overall timeout", context.DeadlineExceeded, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			manager := NewHostManager()
+			manager := NewHostManager(ownership.NewHostOwnershipStore(t.TempDir()))
 			calls := 0
 			manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) {
 				calls++
@@ -258,7 +258,7 @@ func TestHostPathsDetectHostContextStaysLiveAfterDetectAll(t *testing.T) {
 		},
 	}
 
-	manager := NewHostManager()
+	manager := NewHostManager(ownership.NewHostOwnershipStore(t.TempDir()))
 	manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) { return nil, nil }
 
 	if _, err := manager.DetectAllContext(context.Background(), 8321); !errors.Is(err, accountErr) {
@@ -284,7 +284,7 @@ func TestHostPathsInvalidationDoesNotWaitForSlowScanOrCacheItsResult(t *testing.
 			return model.HostDetailedStatus{Type: model.HostTypeApp, IsInstalled: true}
 		},
 	}}
-	manager := NewHostManager()
+	manager := NewHostManager(ownership.NewHostOwnershipStore(t.TempDir()))
 	entered, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) {
 		close(entered)
@@ -325,15 +325,13 @@ func TestHostPathsDetectorEnvironmentReadFailure(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
-	previous := ownership.GetDefaultOwnershipStore()
-	ownership.SetDefaultOwnershipStoreForTest(ownershipStore)
-	t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
+
 	failure := errors.New("fixture environment read denied")
 	ownership.SetSystemEnvironmentHooksForTest(func() (string, bool, error) { return "", false, failure }, nil, nil)
 	t.Cleanup(func() { ownership.SetSystemEnvHooksForTest(nil, nil, nil) })
 	exe := filepath.Join(home, "Antigravity.exe")
 	pathFixture(t, exe, []byte("fixture, never executed"), 0700)
-	manager := NewHostManager()
+	manager := NewHostManager(ownershipStore)
 	manager.SetCustomPaths(map[string]string{"app": exe})
 	manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) { return []ProcessSnapshot{}, nil }
 	status, err := manager.DetectHostContext(context.Background(), model.HostTypeApp, 8321)
@@ -405,12 +403,10 @@ func TestHostLauncherBoundPathReceiptAndExit(t *testing.T) {
 
 func TestHostLauncherPreservesUserFiles(t *testing.T) {
 	dir := t.TempDir()
-	previous := ownership.GetDefaultOwnershipStore()
+
 	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(dir, "receipts"))
-	ownership.SetDefaultOwnershipStoreForTest(ownershipStore)
-	t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
-	SetCliLauncherDirOverride(filepath.Join(dir, "bin"))
-	t.Cleanup(func() { SetCliLauncherDirOverride("") })
+
+	t.Setenv("LOCALAPPDATA", dir)
 	ownership.SetSystemEnvironmentHooksForTest(func() (string, bool, error) {
 		t.Fatal("CLI must not read unowned global environment")
 		return "", false, nil
@@ -427,7 +423,7 @@ func TestHostLauncherPreservesUserFiles(t *testing.T) {
 		exe += ".exe"
 	}
 	pathFixture(t, exe, []byte("fixture, never executed"), 0700)
-	manager := NewHostManager()
+	manager := NewHostManager(ownershipStore)
 	manager.SetCustomPaths(map[string]string{"cli": exe})
 	if err := manager.InjectProxy(model.HostTypeCLI, 8321); err != nil {
 		t.Fatal(err)
@@ -441,11 +437,11 @@ func TestHostLauncherPreservesUserFiles(t *testing.T) {
 	if data, err := os.ReadFile(auxiliary); err != nil || string(data) != string(original) {
 		t.Fatalf("auxiliary user file touched: %s %v", data, err)
 	}
-	pathFixture(t, GetDefaultCliLauncherPath(), []byte("user script"), 0700)
+	pathFixture(t, CliLauncherPath(), []byte("user script"), 0700)
 	if err := manager.InjectProxy(model.HostTypeCLI, 8321); err != nil {
 		t.Fatalf("launcher self-heal failed: %v", err)
 	}
-	if backup, err := os.ReadFile(GetDefaultCliLauncherPath() + ".bak"); err != nil || string(backup) != "user script" {
+	if backup, err := os.ReadFile(CliLauncherPath() + ".bak"); err != nil || string(backup) != "user script" {
 		t.Fatalf("existing script was not backed up: %v %q", err, backup)
 	}
 	if err := UninstallCliLauncher(); err != nil {
@@ -458,8 +454,9 @@ func TestHostLauncherReceiptFailureRollback(t *testing.T) {
 		t.Skip("symlink fixture needs Windows developer mode")
 	}
 	dir := t.TempDir()
-	SetCliLauncherDirOverride(filepath.Join(dir, "bin"))
-	t.Cleanup(func() { SetCliLauncherDirOverride("") })
+	t.Setenv("LOCALAPPDATA", dir)
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
 	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(dir, "receipts"))
 	originalReceipt := []byte(`{"schema_version":1,"cliEndpoint":"http://127.0.0.1:8321"}`)
 	target := filepath.Join(dir, "receipt-target.json")
@@ -476,11 +473,11 @@ func TestHostLauncherReceiptFailureRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pathFixture(t, GetDefaultCliLauncherPath(), []byte(originalScript), 0700)
+	pathFixture(t, CliLauncherPath(), []byte(originalScript), 0700)
 	if err := enableCliLauncher(ownershipStore, 9000, exe); err == nil {
 		t.Fatal("symlink receipt replacement unexpectedly succeeded")
 	}
-	data, err := os.ReadFile(GetDefaultCliLauncherPath())
+	data, err := os.ReadFile(CliLauncherPath())
 	if err != nil || string(data) != originalScript {
 		t.Fatalf("launcher rollback failed: %v", err)
 	}
@@ -507,14 +504,12 @@ func TestHostLauncherPOSIXStart(t *testing.T) {
 	}
 	dir := t.TempDir()
 	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(dir, "receipts"))
-	previous := ownership.GetDefaultOwnershipStore()
-	ownership.SetDefaultOwnershipStoreForTest(ownershipStore)
-	t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
+
 	t.Setenv("CLOUD_CODE_URL", "inherited-stale")
 	exe := filepath.Join(dir, "real app ! % ' &")
 	// 启动器异步执行，等 shell 写完环境和全部参数后再让轮询读到结果。
 	pathFixture(t, exe, []byte("#!/bin/sh\nprintf '%s\\n' \"${CLOUD_CODE_URL-unset}\" \"$@\" > started.tmp && mv started.tmp started\n"), 0700)
-	manager := &ProcessManager{}
+	manager := NewProcessManager(ownershipStore)
 	manager.SetRemoteDebugLaunch(model.HostTypeApp, true)
 	manager.SetCustomPaths(map[string]string{"app": exe})
 	result, err := manager.ControlHostProcess(model.HostTypeApp, "start")
@@ -607,7 +602,7 @@ func TestHostLauncherRestartAndChildEnvironment(t *testing.T) {
 
 func TestHostPathsDetectAllCoalescesConcurrentScans(t *testing.T) {
 	scanErr := errors.New("fixture transient scan timeout")
-	manager := NewHostManager()
+	manager := NewHostManager(ownership.NewHostOwnershipStore(t.TempDir()))
 	var calls atomic.Int32
 	entered := make(chan struct{})
 	release := make(chan struct{})

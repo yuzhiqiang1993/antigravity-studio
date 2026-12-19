@@ -301,10 +301,6 @@ func TestRestrictedSingleDuringQuotaBatchWaitsForOwnRecheck(t *testing.T) {
 
 func TestClaudeScreeningWiringPersistsProjectIDAndUsesAccountProxy(t *testing.T) {
 	isolateCloudCodeHosts(t)
-	t.Cleanup(func() {
-		auth.GetDefaultOAuthManager().SetClientRegistry(nil)
-	})
-
 	paths := store.NewAppDataPaths(t.TempDir())
 	cfgStore, err := store.NewConfigStore(paths)
 	if err != nil {

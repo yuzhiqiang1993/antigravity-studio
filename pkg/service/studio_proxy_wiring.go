@@ -31,11 +31,11 @@ func wireProxyRouting(svc *StudioService) {
 			return persistCustomRuntimeModelIDs(svc, officialIDs)
 		})
 		proxyServer.SetTokenRefresher(func(ctx context.Context, refreshToken string, acc *model.AccountInfo, cr *network.Registry) (string, int64, error) {
-			return svc.oauthFlowManager().RefreshAccessTokenContext(ctx, refreshToken, acc, cr)
+			return svc.oauthManager.RefreshAccessTokenContext(ctx, refreshToken, acc, cr)
 		})
-		tracker := svc.portTracker()
+		tracker := svc.portHostTracker
 		proxyServer.SetClientSourceResolver(requestctx.ClientSourceDetectors{
-			IsKnownVsCodeSessionFn: svc.vsCodeHelper().IsKnownVsCodeSession,
+			IsKnownVsCodeSessionFn: svc.vsCodeSessionHelper.IsKnownVsCodeSession,
 			ResolvePortClientFn:    tracker.ResolveClient,
 			ResolveConnClientFn: func(remote, local string) string {
 				var paths map[string]string
@@ -92,7 +92,7 @@ func wireHostAccountProviders(svc *StudioService) {
 			return []string{emails[model.HostTypeIDE], emails[model.HostTypeApp], emails[model.HostTypeCLI], emails[model.HostTypeVSCode]}
 		})
 		proxyServer.SetOnObservedHostAccount(hostAccountSync.RecordObservedHostEmail)
-		proxyServer.SetTokenEmailResolver(svc.oauthFlowManager().ResolveUserEmailContext)
+		proxyServer.SetTokenEmailResolver(svc.oauthManager.ResolveUserEmailContext)
 	}
 
 	// 备用候选预览与真实选号共用同一份「其它宿主登录账号」证据，避免界面显示

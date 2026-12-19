@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/sse"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
@@ -340,7 +339,7 @@ func TestStreamObserverGenerationTPSWithReasoningAndCalibration(t *testing.T) {
 }
 
 func TestProxyPricingCatalogAndSessionResolver(t *testing.T) {
-	t.Cleanup(func() { requestctx.SetDefaultParentSessionResolver(nil) })
+	other := &Server{}
 
 	catalog := store.NewPricingCatalogFromJSON([]byte(`{"custom-model":{"input":5}}`))
 	srv := NewServer(nil, nil, nil, nil, catalog, nil)
@@ -366,16 +365,16 @@ func TestProxyPricingCatalogAndSessionResolver(t *testing.T) {
 	if got := srv.resolveParentSessionID("sub-001"); got != "main-001" {
 		t.Fatalf("resolveParentSessionID injected failed: got %q, want 'main-001'", got)
 	}
-	if got := requestctx.ResolveGlobalParentSession("sub-001"); got != "" {
-		t.Fatalf("instance SetParentSessionResolver leaked to global resolver: got %q, want empty", got)
+	if got := other.resolveParentSessionID("sub-001"); got != "" {
+		t.Fatalf("instance SetParentSessionResolver leaked to other server: got %q, want empty", got)
 	}
 
 	// 3. 自定义解析器未命中的 parent::child 格式，必须能够正确降级回退到默认解析
 	if got := srv.resolveParentSessionID("parent-123::child-456"); got != "parent-123" {
 		t.Fatalf("resolveParentSessionID fallback failed when injected: got %q, want 'parent-123'", got)
 	}
-	if got := requestctx.ResolveGlobalParentSession("parent-123::child-456"); got != "parent-123" {
-		t.Fatalf("ResolveGlobalParentSession fallback failed: got %q, want 'parent-123'", got)
+	if got := other.resolveParentSessionID("parent-123::child-456"); got != "parent-123" {
+		t.Fatalf("other server fallback failed: got %q, want 'parent-123'", got)
 	}
 
 	// 4. 重置为 nil 时正确恢复默认解析器
@@ -383,8 +382,8 @@ func TestProxyPricingCatalogAndSessionResolver(t *testing.T) {
 	if got := srv.resolveParentSessionID("sub-001"); got != "" {
 		t.Fatalf("resolveParentSessionID after reset should be empty, got %q", got)
 	}
-	if got := requestctx.ResolveGlobalParentSession("sub-001"); got != "" {
-		t.Fatalf("ResolveGlobalParentSession after reset should be empty, got %q", got)
+	if got := other.resolveParentSessionID("sub-001"); got != "" {
+		t.Fatalf("other server after reset should be empty, got %q", got)
 	}
 	if got := srv.resolveParentSessionID("parent-123::child-456"); got != "parent-123" {
 		t.Fatalf("resolveParentSessionID default after reset failed: got %q, want 'parent-123'", got)

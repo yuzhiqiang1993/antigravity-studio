@@ -102,12 +102,6 @@ type ProcessManager struct {
 	launchHostHook         func(context.Context, model.HostType) error
 }
 
-var DefaultProcessManager = &ProcessManager{
-	probe:       NewProcessProbe(),
-	controller:  NewProcessController(),
-	customPaths: make(map[string]string),
-}
-
 // SetCustomPaths 注入自定义宿主路径映射
 func (p *ProcessManager) SetCustomPaths(paths map[string]string) {
 	p.customPathsMu.Lock()
