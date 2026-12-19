@@ -25,184 +25,151 @@ var geminiProtectedKeys = map[string]struct{}{
 	"generation_config":  {},
 }
 
+type geminiRequest struct {
+	Contents   []geminiContent                `json:"contents"`
+	Generation geminiGeneration               `json:"generationConfig,omitzero"`
+	System     *geminiInstruction             `json:"systemInstruction,omitempty"`
+	ToolConfig map[string]geminiCallingConfig `json:"toolConfig,omitempty"`
+	Tools      []map[string][]functionSpec    `json:"tools,omitempty"`
+}
+
+type geminiGeneration struct {
+	MaxTokens   *int           `json:"maxOutputTokens,omitempty"`
+	Temperature *float64       `json:"temperature,omitempty"`
+	Thinking    geminiThinking `json:"thinkingConfig,omitzero"`
+	TopK        *int           `json:"topK,omitempty"`
+	TopP        *float64       `json:"topP,omitempty"`
+}
+
+type geminiThinking struct {
+	Include *bool `json:"includeThoughts,omitempty"`
+	Budget  *int  `json:"thinkingBudget,omitempty"`
+}
+
+type geminiInstruction struct {
+	Parts []geminiPart `json:"parts"`
+}
+
+type geminiCallingConfig struct {
+	Allowed []string `json:"allowedFunctionNames,omitzero"`
+	Mode    string   `json:"mode"`
+}
+
+type geminiFunctionResponse struct {
+	ID       string          `json:"id,omitempty"`
+	Name     string          `json:"name"`
+	Response json.RawMessage `json:"response"`
+}
+
 // BuildGeminiRequestBody 构造 Gemini GenerateContent 上游请求体。
 func BuildGeminiRequestBody(req *NeutralRequest, exec *ResolvedExecution) ([]byte, error) {
-	contents := make([]any, 0, len(req.Messages))
+	contents := make([]geminiContent, 0, len(req.Messages))
 	for _, message := range req.Messages {
 		encoded, err := encodeGeminiMessage(message)
 		if err != nil {
 			return nil, err
 		}
-		if encoded == nil {
+		if len(encoded.Parts) == 0 {
 			continue
 		}
-		if len(contents) > 0 {
-			last := contents[len(contents)-1].(map[string]any)
-			if last["role"] == encoded["role"] {
-				last["parts"] = append(last["parts"].([]any), encoded["parts"].([]any)...)
-				continue
-			}
+		if last := len(contents) - 1; last >= 0 && contents[last].Role == encoded.Role {
+			contents[last].Parts = append(contents[last].Parts, encoded.Parts...)
+		} else {
+			contents = append(contents, encoded)
 		}
-		contents = append(contents, encoded)
 	}
-
-	body := map[string]any{"contents": contents}
+	body := geminiRequest{Contents: contents}
 	if req.SystemPrompt != "" {
-		body["systemInstruction"] = map[string]any{
-			"parts": []any{map[string]any{"text": req.SystemPrompt}},
-		}
+		body.System = &geminiInstruction{Parts: []geminiPart{{Text: &req.SystemPrompt}}}
 	}
 	selected, choice, err := resolveToolChoice(req)
 	if err != nil {
 		return nil, err
 	}
-	tools, err := buildGeminiTools(selected)
+	body.Tools, err = buildGeminiTools(selected)
 	if err != nil {
 		return nil, err
 	}
-	if len(tools) > 0 {
-		body["tools"] = tools
-		if choice != nil {
-			body["toolConfig"] = map[string]any{"functionCallingConfig": geminiToolChoice(choice)}
-		}
+	if len(body.Tools) > 0 && choice != nil {
+		body.ToolConfig = map[string]geminiCallingConfig{"functionCallingConfig": geminiToolChoice(choice)}
 	}
-
-	generation := map[string]any{}
+	options := req.sampling(exec)
+	body.Generation = geminiGeneration{MaxTokens: options.maxTokens, Temperature: options.temperature, TopP: options.topP, TopK: options.topK}
 	if exec != nil {
-		if exec.Temperature != nil {
-			generation["temperature"] = *exec.Temperature
-		}
-		if exec.MaxTokens != nil {
-			generation["maxOutputTokens"] = *exec.MaxTokens
-		}
-		if exec.TopP != nil {
-			generation["topP"] = *exec.TopP
-		}
-		if exec.TopK != nil {
-			generation["topK"] = *exec.TopK
-		}
-		if exec.ReasoningMapping != nil && exec.ReasoningMapping.Kind == "budget_tokens" {
-			if budget, ok := exec.ReasoningMapping.Value.(float64); ok && budget > 0 {
-				generation["thinkingConfig"] = map[string]any{"thinkingBudget": int(budget)}
+		body.Generation.Thinking.Include = exec.IncludeThoughts
+		if mapping := exec.ReasoningMapping; mapping != nil && mapping.Kind == "budget_tokens" {
+			if budget, ok := mapping.Value.(float64); ok && budget > 0 {
+				body.Generation.Thinking.Budget = new(int(budget))
 			}
 		}
-		if exec.IncludeThoughts != nil {
-			config, _ := generation["thinkingConfig"].(map[string]any)
-			if config == nil {
-				config = map[string]any{}
-			}
-			config["includeThoughts"] = *exec.IncludeThoughts
-			generation["thinkingConfig"] = config
-		}
-	} else {
-		if req.Temperature != nil {
-			generation["temperature"] = *req.Temperature
-		}
-		if req.MaxTokens != nil {
-			generation["maxOutputTokens"] = *req.MaxTokens
-		}
-		if req.TopP != nil {
-			generation["topP"] = *req.TopP
-		}
-		if req.TopK != nil {
-			generation["topK"] = *req.TopK
-		}
 	}
-	if len(generation) > 0 {
-		body["generationConfig"] = generation
-	}
-
-	mergeExtraBodyWithProtection(body, req.ExtraBody, geminiProtectedKeys)
-
-	raw, err := json.Marshal(body)
+	raw, err := marshalProviderRequest(body, req.ExtraBody, geminiProtectedKeys)
 	if err != nil {
 		return nil, fmt.Errorf("序列化 Gemini 请求失败: %w", err)
 	}
 	return raw, nil
 }
 
-// encodeGeminiMessage 编码单条消息为 Gemini contents 元素。
-func encodeGeminiMessage(message NeutralMessage) (map[string]any, error) {
-	role := "user"
+func encodeGeminiMessage(message NeutralMessage) (geminiContent, error) {
+	out := geminiContent{Role: "user", Parts: make([]geminiPart, 0, len(message.Contents))}
 	if message.Role == NeutralRoleAssistant {
-		role = "model"
+		out.Role = "model"
 	}
-
-	parts := make([]any, 0, len(message.Contents))
 	for _, content := range message.Contents {
+		var part geminiPart
 		switch content.Kind {
-		case NeutralContentText:
-			if content.Text != "" {
-				parts = append(parts, map[string]any{"text": content.Text})
+		case NeutralContentText, NeutralContentThinking:
+			part.Thought = content.Kind == NeutralContentThinking
+			if part.Thought && content.Signature != nil && *content.Signature != "" {
+				return geminiContent{}, fmt.Errorf("跨协议思考签名不能冒充 Gemini thoughtSignature")
 			}
-		case NeutralContentThinking:
-			if content.Signature != nil && *content.Signature != "" {
-				return nil, fmt.Errorf("跨协议思考签名不能冒充 Gemini thoughtSignature")
+			if content.Text == "" {
+				continue
 			}
-			if content.Text != "" {
-				parts = append(parts, map[string]any{"text": content.Text, "thought": true})
-			}
+			part.Text = new(content.Text)
 		case NeutralContentImage:
 			if content.Data == "" {
-				return nil, fmt.Errorf("Gemini 图片缺少可转换的 base64 数据")
+				return geminiContent{}, fmt.Errorf("Gemini 图片缺少可转换的 base64 数据")
 			}
-			parts = append(parts, map[string]any{
-				"inlineData": map[string]any{"mimeType": content.MimeType, "data": content.Data},
-			})
+			part.InlineData = &geminiInlineData{MimeType: content.MimeType, Data: content.Data}
 		case NeutralContentToolResult:
 			if content.ToolName == "" {
-				return nil, fmt.Errorf("Gemini functionResponse 缺少可关联的工具名称")
+				return geminiContent{}, fmt.Errorf("Gemini functionResponse 缺少可关联的工具名称")
 			}
-			response := map[string]any{}
-			if content.Text != "" {
-				if err := json.Unmarshal([]byte(content.Text), &response); err != nil {
-					response = map[string]any{"result": content.Text}
-				}
+			response, err := toolObject(content.Text)
+			if err != nil {
+				response, _ = json.Marshal(map[string]string{"result": content.Text})
 			}
-			functionResponse := map[string]any{"name": content.ToolName, "response": response}
-			if content.ToolCallID != "" {
-				functionResponse["id"] = content.ToolCallID
-			}
-			role = "user"
-			parts = append(parts, map[string]any{"functionResponse": functionResponse})
+			part.FunctionResponse = &geminiFunctionResponse{ID: content.ToolCallID, Name: content.ToolName, Response: response}
+			out.Role = "user"
 		case NeutralContentToolCall:
-			args := map[string]any{}
-			if content.Arguments != "" {
-				if err := json.Unmarshal([]byte(content.Arguments), &args); err != nil {
-					return nil, fmt.Errorf("Gemini 工具 %s 参数不是合法 JSON: %w", content.ToolName, err)
-				}
+			args, err := toolObject(content.Arguments)
+			if err != nil {
+				return geminiContent{}, fmt.Errorf("Gemini 工具 %s 参数不是合法 JSON: %w", content.ToolName, err)
 			}
-			functionCall := map[string]any{"name": content.ToolName, "args": args}
-			if content.ToolCallID != "" {
-				functionCall["id"] = content.ToolCallID
-			}
-			parts = append(parts, map[string]any{"functionCall": functionCall})
+			part.FunctionCall = &geminiFunctionCall{Name: content.ToolName, ID: content.ToolCallID, Args: args}
+		default:
+			continue
 		}
+		out.Parts = append(out.Parts, part)
 	}
-
-	if len(parts) == 0 {
-		return nil, nil
-	}
-	return map[string]any{"role": role, "parts": parts}, nil
+	return out, nil
 }
 
-func geminiToolChoice(choice *NeutralToolChoice) map[string]any {
+func geminiToolChoice(choice *NeutralToolChoice) geminiCallingConfig {
 	// allowedFunctionNames 仅适用于 ANY，AUTO 通过裁剪函数声明限制范围。
-	config := map[string]any{"mode": "AUTO"}
 	switch choice.Mode {
 	case NeutralToolChoiceNone:
-		config["mode"] = "NONE"
+		return geminiCallingConfig{Mode: "NONE"}
 	case NeutralToolChoiceTool, NeutralToolChoiceRequired:
-		config["mode"] = "ANY"
-		if choice.AllowedNames != nil {
-			config["allowedFunctionNames"] = choice.AllowedNames
-		}
+		return geminiCallingConfig{Mode: "ANY", Allowed: choice.AllowedNames}
+	default:
+		return geminiCallingConfig{Mode: "AUTO"}
 	}
-	return config
 }
 
-func buildGeminiTools(tools []NeutralToolDefinition) ([]any, error) {
-	declarations := make([]any, 0, len(tools))
+func buildGeminiTools(tools []NeutralToolDefinition) ([]map[string][]functionSpec, error) {
+	declarations := make([]functionSpec, 0, len(tools))
 	for _, tool := range tools {
 		if tool.Kind != "" && tool.Kind != NeutralToolFunction {
 			continue
@@ -211,14 +178,10 @@ func buildGeminiTools(tools []NeutralToolDefinition) ([]any, error) {
 		if err != nil {
 			return nil, err
 		}
-		declarations = append(declarations, map[string]any{
-			"name":        tool.Name,
-			"description": tool.Description,
-			"parameters":  schema,
-		})
+		declarations = append(declarations, functionSpec{Name: tool.Name, Description: tool.Description, Parameters: schema})
 	}
 	if len(declarations) == 0 {
 		return nil, nil
 	}
-	return []any{map[string]any{"functionDeclarations": declarations}}, nil
+	return []map[string][]functionSpec{{"functionDeclarations": declarations}}, nil
 }

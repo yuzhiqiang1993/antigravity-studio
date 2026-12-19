@@ -19,11 +19,12 @@ import (
 
 // 同一套候选结构供流式帧和完整响应使用。text 需要区分未提供与显式空串。
 type geminiPart struct {
-	FunctionCall *geminiFunctionCall `json:"functionCall,omitempty"`
-	InlineData   *geminiInlineData   `json:"inlineData,omitempty"`
-	Text         *string             `json:"text,omitempty"`
-	Thought      bool                `json:"thought,omitempty"`
-	Signature    string              `json:"thoughtSignature,omitempty"`
+	FunctionCall     *geminiFunctionCall     `json:"functionCall,omitempty"`
+	FunctionResponse *geminiFunctionResponse `json:"functionResponse,omitempty"`
+	InlineData       *geminiInlineData       `json:"inlineData,omitempty"`
+	Text             *string                 `json:"text,omitempty"`
+	Thought          bool                    `json:"thought,omitempty"`
+	Signature        string                  `json:"thoughtSignature,omitempty"`
 }
 
 type geminiFunctionCall struct {
