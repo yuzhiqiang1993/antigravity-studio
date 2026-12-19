@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useCallback, useMemo, useState, useEffect } from 'react';
 import { Timer, TimerOff, Loader2, ListFilter, Columns3, ListOrdered, Trophy } from 'lucide-react';
 import { useTranslation } from '../../../../i18n';
 import { readableModelName } from '../../../../domain/model/modelDisplayName';
@@ -311,14 +311,14 @@ function useComparisonSelection(summary: ReturnType<typeof summarizeModelLatency
     if (!isFiltered) return summary;
     return aggregateModelLatencyStats(visibleStats);
   }, [isFiltered, summary, visibleStats]);
-  const toggleModel = (modelId: string) => {
+  const toggleModel = useCallback((modelId: string) => {
     setExcludedModels((prev) => {
       const next = new Set(prev);
       if (next.has(modelId)) next.delete(modelId);
       else next.add(modelId);
       return next;
     });
-  };
+  }, []);
 
   // 对比视图需要至少 2 个模型、最佳视图需要至少 1 个；不满足时回落到卡片视图。
   const canCompare = visibleStats.length >= 2;

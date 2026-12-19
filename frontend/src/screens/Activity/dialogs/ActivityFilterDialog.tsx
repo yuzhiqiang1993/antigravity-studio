@@ -16,7 +16,6 @@ import { type Facets, type FilterCategory, useFilterCategories } from '../lib/ac
 export { EMPTY_FILTER, isFilterActive, type ActivityFilterState } from '../../../domain/activity/activityFilters';
 
 interface ActivityFilterDialogProps {
-  open: boolean;
   filter: ActivityFilterState;
   query: ActivityLogFilter;
   totalCount: number;
@@ -26,17 +25,22 @@ interface ActivityFilterDialogProps {
   onDismiss: () => void;
 }
 
-function useFilterDraft({ open, filter, query }: ActivityFilterDialogProps) {
+const FACET_LIMIT = 100;
+
+interface OpenFilterProps extends ActivityFilterDialogProps {
+  activeCategory: FilterCategory;
+  setActiveCategory: (category: FilterCategory) => void;
+}
+
+function useFilterDraft({ filter, query, activeCategory, setActiveCategory }: OpenFilterProps) {
   const { s, language } = useTranslation();
   const en = language === 'en-US';
   const categories = useFilterCategories(en, s);
   const [facets, setFacets] = useState<Facets | null>(null);
   const [draft, setDraft] = useState<ActivityFilterState>(filter);
-  const [activeCategory, setActiveCategory] = useState<FilterCategory>('clients');
   const [categorySearch, setCategorySearch] = useState('');
 
   useEffect(() => {
-    if (!open) return;
     setDraft(filter);
     setFacets(null);
     setCategorySearch('');
@@ -44,7 +48,7 @@ function useFilterDraft({ open, filter, query }: ActivityFilterDialogProps) {
       void useSessionStore.getState().fetchSessions();
     }
     let cancelled = false;
-    StudioApi.getActivityFilterFacets(100, query)
+    StudioApi.getActivityFilterFacets(FACET_LIMIT, query)
       .then((res) => {
         if (!cancelled && res) {
           setFacets(res);
@@ -54,7 +58,7 @@ function useFilterDraft({ open, filter, query }: ActivityFilterDialogProps) {
     return () => {
       cancelled = true;
     };
-  }, [open, filter, query]);
+  }, [filter, query]);
 
   const handleSelectCategory = (cat: FilterCategory) => {
     setActiveCategory(cat);
@@ -63,41 +67,34 @@ function useFilterDraft({ open, filter, query }: ActivityFilterDialogProps) {
 
   const toggle = useCallback((dim: FilterCategory, key: string) => {
     setDraft((prev) => {
-      const current = (prev[dim] as string[]) || [];
+      const current = prev[dim] || [];
       const next = current.includes(key)
         ? current.filter((k) => k !== key)
         : [...current, key];
-      return { ...prev, [dim]: next } as ActivityFilterState;
+      return { ...prev, [dim]: next };
     });
   }, []);
 
   const selectAll = useCallback((dim: FilterCategory, keys: string[]) => {
     setDraft((prev) => {
-      const current = new Set((prev[dim] as string[]) || []);
+      const current = new Set(prev[dim] || []);
       keys.forEach((k) => current.add(k));
-      return { ...prev, [dim]: Array.from(current) } as ActivityFilterState;
+      return { ...prev, [dim]: Array.from(current) };
     });
   }, []);
 
   const clearDimension = useCallback((dim: FilterCategory) => {
-    setDraft((prev) => ({ ...prev, [dim]: [] } as ActivityFilterState));
+    setDraft((prev) => ({ ...prev, [dim]: [] }));
   }, []);
 
   const toggleOnlyAiChat = useCallback(() => {
     setDraft((prev) => ({ ...prev, onlyAiChat: !prev.onlyAiChat }));
   }, []);
 
-  const totalActiveCount = useMemo(
-    () =>
-      categories.reduce((sum, cat) => sum + ((draft[cat.id] as string[])?.length || 0), 0) +
-      (draft.onlyAiChat ? 1 : 0),
-    [categories, draft],
-  );
-
   const activePills = useMemo(() => {
     const pills: { dim: FilterCategory; dimLabel: string; key: string; label: string }[] = [];
     for (const cat of categories) {
-      const selected = (draft[cat.id] as string[]) || [];
+      const selected = draft[cat.id] || [];
       for (const k of selected) {
         pills.push({
           dim: cat.id,
@@ -125,7 +122,7 @@ function useFilterDraft({ open, filter, query }: ActivityFilterDialogProps) {
     selectAll,
     clearDimension,
     toggle,
-    totalActiveCount,
+    totalActiveCount: activePills.length + Number(Boolean(draft.onlyAiChat)),
     activePills,
   };
 }
@@ -134,6 +131,10 @@ type FilterDraft = ReturnType<typeof useFilterDraft>;
 
 function FacetChoices({ facets, s, categorySearch, setCategorySearch, currentDescriptor, draft,
   selectAll, clearDimension, toggle }: FilterDraft) {
+  const allEntries = useMemo(
+    () => facets ? currentDescriptor.resolveEntries(facets) : [],
+    [currentDescriptor, facets],
+  );
   if (!facets) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center text-xs text-[var(--studio-text-muted)] gap-2">
@@ -144,11 +145,10 @@ function FacetChoices({ facets, s, categorySearch, setCategorySearch, currentDes
   }
 
   const searchLower = categorySearch.trim().toLowerCase();
-  const allEntries = currentDescriptor.resolveEntries(facets);
   const filtered = searchLower
     ? allEntries.filter((entry) => entry.searchText.includes(searchLower))
     : allEntries;
-  const selectedKeys = (draft[currentDescriptor.id] as string[]) || [];
+  const selectedKeys = new Set(draft[currentDescriptor.id]);
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
@@ -159,7 +159,7 @@ function FacetChoices({ facets, s, categorySearch, setCategorySearch, currentDes
         search={categorySearch}
         onSearchChange={setCategorySearch}
         searchPlaceholder={currentDescriptor.searchPlaceholder}
-        selectedCount={selectedKeys.length}
+        selectedCount={selectedKeys.size}
         totalCount={filtered.length}
         onSelectAll={() => selectAll(currentDescriptor.id, filtered.map((e) => e.key))}
         onClear={() => clearDimension(currentDescriptor.id)}
@@ -171,7 +171,7 @@ function FacetChoices({ facets, s, categorySearch, setCategorySearch, currentDes
           filtered.map((entry) => (
             <FacetItemRow
               key={entry.key}
-              checked={selectedKeys.includes(entry.key)}
+              checked={selectedKeys.has(entry.key)}
               onToggle={() => toggle(currentDescriptor.id, entry.key)}
               icon={entry.icon}
               title={entry.title}
@@ -196,7 +196,7 @@ function CategorySidebar({ categories, activeCategory, handleSelectCategory, dra
             onClick={() => handleSelectCategory(cat.id)}
             icon={cat.sidebarIcon}
             label={cat.sidebarLabel}
-            count={(draft[cat.id] as string[])?.length || 0}
+            count={draft[cat.id]?.length || 0}
           />
         ))}
       </div>
@@ -259,9 +259,16 @@ function SelectedPills({ s, activePills, toggle }: FilterDraft) {
   );
 }
 
-export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps> = (props) => {
+// 关闭期间只记住上次的分类，不再订阅会话和模型变更或构建筛选项。
+export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps & { open: boolean }> = ({ open, ...props }) => {
+  const [activeCategory, setActiveCategory] = useState<FilterCategory>('clients');
+  return open
+    ? <OpenActivityFilter {...props} activeCategory={activeCategory} setActiveCategory={setActiveCategory} />
+    : null;
+};
+
+const OpenActivityFilter: React.FC<OpenFilterProps> = (props) => {
   const state = useFilterDraft(props);
-  if (!props.open) return null;
   const { onDismiss, onResetAll, onChange, totalCount, matchingCount } = props;
   const { s, draft, totalActiveCount } = state;
   const hasAnyFilter = isFilterActive(draft);

@@ -156,6 +156,35 @@ export interface ActivityRowFrameProps {
   highlight: (text: string) => React.ReactNode;
 }
 
+const FIRST_TOKEN_MS = { fast: 3_000, normal: 8_000, slow: 15_000 };
+const DURATION_MS = { normal: 6_000, slow: 18_000 };
+
+function rowTiming(item: ActivityStreamRowItem, isPending: boolean) {
+  const firstTokenMs = item.firstTokenMs ?? null;
+  const hasFirstToken = firstTokenMs != null && firstTokenMs > 0;
+  const firstTone = !hasFirstToken
+    ? 'text-[var(--studio-text-muted)]'
+    : firstTokenMs <= FIRST_TOKEN_MS.fast
+      ? 'text-[var(--studio-text-success)]'
+      : firstTokenMs <= FIRST_TOKEN_MS.normal
+        ? 'text-[var(--studio-text-primary)]'
+        : firstTokenMs <= FIRST_TOKEN_MS.slow
+          ? 'text-[var(--studio-text-warning)]'
+          : 'text-[var(--studio-text-error)]';
+
+  const durationTone = isPending
+    ? 'text-[var(--studio-text-accent)]'
+    : item.durationMs <= 0
+      ? 'text-[var(--studio-text-muted)]'
+      : item.durationMs <= DURATION_MS.normal
+        ? 'text-[var(--studio-text-primary)]'
+        : item.durationMs <= DURATION_MS.slow
+          ? 'text-[var(--studio-text-warning)]'
+          : 'text-[var(--studio-text-error)]';
+
+  return { firstTokenMs, hasFirstToken, firstTone, durationTone };
+}
+
 /** 统一计算活动行状态语气、表面样式、路由摘要与遥测色阶。 */
 export function resolveActivityRowVisualMeta(
   item: ActivityStreamRowItem,
@@ -164,28 +193,6 @@ export function resolveActivityRowVisualMeta(
   const isPending = item.statusTone === 'pending';
   const isError = item.statusTone === 'error';
   const isCancelled = item.statusTone === 'cancelled';
-
-  const firstTokenMs = item.firstTokenMs ?? null;
-  const hasFirstToken = firstTokenMs != null && firstTokenMs > 0;
-  const firstTone = !hasFirstToken
-    ? 'text-[var(--studio-text-muted)]'
-    : firstTokenMs <= 3000
-      ? 'text-[var(--studio-text-success)]'
-      : firstTokenMs <= 8000
-        ? 'text-[var(--studio-text-primary)]'
-        : firstTokenMs <= 15000
-          ? 'text-[var(--studio-text-warning)]'
-          : 'text-[var(--studio-text-error)]';
-
-  const durationTone = isPending
-    ? 'text-[var(--studio-text-accent)]'
-    : item.durationMs <= 0
-      ? 'text-[var(--studio-text-muted)]'
-      : item.durationMs <= 6000
-        ? 'text-[var(--studio-text-primary)]'
-        : item.durationMs <= 18000
-          ? 'text-[var(--studio-text-warning)]'
-          : 'text-[var(--studio-text-error)]';
 
   const hasIn = item.inputTokens != null && item.inputTokens > 0;
   const hasOut = item.outputTokens != null && item.outputTokens > 0;
@@ -241,10 +248,7 @@ export function resolveActivityRowVisualMeta(
     isPending,
     isError,
     isCancelled,
-    firstTokenMs,
-    hasFirstToken,
-    firstTone,
-    durationTone,
+    ...rowTiming(item, isPending),
     hasIn,
     hasOut,
     hasTps,

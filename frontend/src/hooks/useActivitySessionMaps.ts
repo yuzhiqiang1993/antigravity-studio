@@ -21,6 +21,11 @@ function createMetadataSelector() {
   };
 }
 
+export function useActivitySessionMetadata() {
+  const selectMetadata = useMemo(createMetadataSelector, []);
+  return useSessionStore(selectMetadata);
+}
+
 /** 只提取当前列表没有记录的实时标题，不让 Token 心跳重建整个标题索引。 */
 function activeTitleOverrides(sessions: TopologySession[] | undefined, recorded: Map<string, string>) {
   const extra = new Map<string, string>();
@@ -41,8 +46,7 @@ export function useActivitySessionMaps(
   logs?: ActivityLog[],
   activeSessions?: TopologySession[],
 ) {
-  const selectMetadata = useMemo(createMetadataSelector, []);
-  const storeSessions = useSessionStore(selectMetadata);
+  const storeSessions = useActivitySessionMetadata();
 
   useEffect(() => {
     if (useSessionStore.getState().sessions.length === 0) {

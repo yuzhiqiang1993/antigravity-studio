@@ -132,6 +132,26 @@ function useDetailCopyFeedback(logId: string | undefined, copiedMessage: string)
   return { handleCopy, copiedField };
 }
 
+function ActivityDetailTitle({ log, s, statusMeta, phaseLabel }: Pick<DialogActionsProps, 'log' | 's'> &
+  Pick<NonNullable<ReturnType<typeof useActivityDetailModel>['detailVm']>, 'statusMeta' | 'phaseLabel'>
+) {
+  const { isPending, statusVariant, statusText } = statusMeta;
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <div className="flex min-w-0 items-center gap-2">
+        <h2 className="truncate text-base font-bold leading-tight" style={{ color: TEXT_PRIMARY }}>
+          {s.activityDetailTitle}
+        </h2>
+        <StatusBadge variant={statusVariant} label={statusText} showDot={isPending} ping={isPending} size="sm" />
+        {phaseLabel && <StatusBadge variant="neutral" label={phaseLabel} size="sm" />}
+      </div>
+      <span className="truncate font-mono text-[10px]" style={{ color: TEXT_TERTIARY }}>
+        {log.id}
+      </span>
+    </div>
+  );
+}
+
 export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
   log,
   payload,
@@ -142,11 +162,11 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
 }) => {
   const { detailVm, en, s, isDebugMode } = useActivityDetailModel(log);
   const { handleCopy, copiedField } = useDetailCopyFeedback(log?.id, s.commonCopied);
+  const copyProps = { onCopy: handleCopy, copiedField };
 
   if (!log || !detailVm) return null;
 
   const { statusMeta, phaseLabel, purposeMeta, routeMeta, tokenMetrics } = detailVm;
-  const { isPending, statusVariant, statusText } = statusMeta;
 
   return (
     <StudioDialogScaffold
@@ -156,20 +176,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
       onDismiss={onClose}
       contentClassName="space-y-4 pb-2"
       actionsClassName="justify-between"
-      title={
-        <div className="flex min-w-0 flex-col gap-1">
-          <div className="flex min-w-0 items-center gap-2">
-            <h2 className="truncate text-base font-bold leading-tight" style={{ color: TEXT_PRIMARY }}>
-              {s.activityDetailTitle}
-            </h2>
-            <StatusBadge variant={statusVariant} label={statusText} showDot={isPending} ping={isPending} size="sm" />
-            {phaseLabel && <StatusBadge variant="neutral" label={phaseLabel} size="sm" />}
-          </div>
-          <span className="truncate font-mono text-[10px]" style={{ color: TEXT_TERTIARY }}>
-            {log.id}
-          </span>
-        </div>
-      }
+      title={<ActivityDetailTitle log={log} s={s} statusMeta={statusMeta} phaseLabel={phaseLabel} />}
       actions={
         <DialogActions
           log={log}
@@ -189,8 +196,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
         phaseLabel={phaseLabel}
         isPrivacyMode={isPrivacyMode}
         s={s}
-        copiedField={copiedField}
-        onCopy={handleCopy}
+        {...copyProps}
       />
 
       <ToolProgressBlock
@@ -200,11 +206,10 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
         toolCallName={log.tool_call_name}
         actionTarget={detailVm.actionTarget}
         isPrivacyMode={isPrivacyMode}
-        onCopy={handleCopy}
-        copiedField={copiedField}
+        {...copyProps}
       />
 
-      <ActivityTimingSection {...detailVm} log={log} isPending={isPending} s={s} />
+      <ActivityTimingSection {...detailVm} log={log} isPending={statusMeta.isPending} s={s} />
 
       <ActivityRouteSection
         log={log}
@@ -240,8 +245,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
         isDebugMode={isDebugMode}
         loadingPayload={loadingPayload}
         payload={payload}
-        copiedField={copiedField}
-        onCopy={handleCopy}
+        {...copyProps}
         s={s}
       />
     </StudioDialogScaffold>

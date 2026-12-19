@@ -3,7 +3,7 @@ import { Sparkles, Laptop, Network, Activity, Cpu, MessageSquare } from 'lucide-
 import { clsx } from 'clsx';
 
 import { ZH_DICT, type I18nDictionary, type I18nKey } from '../../../i18n';
-import { useSessionStore } from '../../../stores/useSessionStore';
+import { useActivitySessionMetadata } from '../../../hooks/useActivitySessionMaps';
 import { useModelFilterConfig } from '../../../hooks/useModelContextSources';
 import { buildCompressionFilterLabels } from '../../../domain/activity/endpointClassifier';
 import { readableModelName } from '../../../domain/model/modelDisplayName';
@@ -104,10 +104,10 @@ function resolveModelPresentation(
 /** 深度美化并解析会话选项，优先使用后端或本地真实标题并折叠子代理。 */
 function resolveSessionPresentation(
   item: ActivityFilterFacet,
-  sessions: SessionItem[],
+  sessions: ReadonlyMap<string, SessionItem>,
   s: I18nDictionary
 ): { title: string; subtitle: string; hasTitle: boolean } {
-  const found = sessions.find((session) => session.id === item.key);
+  const found = sessions.get(item.key);
   const title = item.label?.trim() || found?.title?.trim() || '';
   const workspace = found?.workspace_name;
 
@@ -232,7 +232,7 @@ function routeCategory(s: I18nDictionary): FacetCategoryDescriptor {
   };
 }
 
-function sessionCategory(s: I18nDictionary, storeSessions: SessionItem[]): FacetCategoryDescriptor {
+function sessionCategory(s: I18nDictionary, storeSessions: ReadonlyMap<string, SessionItem>): FacetCategoryDescriptor {
   return {
     id: 'sessions',
     sidebarIcon: <MessageSquare size={15} />,
@@ -327,7 +327,14 @@ function purposeCategory(en: boolean, s: I18nDictionary): FacetCategoryDescripto
 }
 
 export function useFilterCategories(en: boolean, s: I18nDictionary) {
-  const storeSessions = useSessionStore((state) => state.sessions);
+  const sessions = useActivitySessionMetadata();
+  const storeSessions = useMemo(() => {
+    const byId = new Map<string, SessionItem>();
+    for (const session of sessions) {
+      if (!byId.has(session.id)) byId.set(session.id, session);
+    }
+    return byId;
+  }, [sessions]);
   const modelConfig = useModelFilterConfig();
   return useMemo(() => [
     clientCategory(s),
