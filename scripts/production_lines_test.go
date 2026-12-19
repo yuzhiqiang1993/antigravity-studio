@@ -16,7 +16,7 @@ import (
 	"testing"
 )
 
-const maxFileLines, maxFunctionLines = 600, 120
+const maxFileLines, maxFunctionLines = 540, 100
 
 type functionSpan struct {
 	Name       string
@@ -119,7 +119,7 @@ func measureFrontend(root string, files []string) ([]fileMeasure, error) {
 	return measures, nil
 }
 
-// Release CI already runs go test ./scripts -count=1 after frozen-lockfile setup.
+// Both CI and release run this gate via go test ./... after installing the frozen frontend dependencies.
 func TestProductionSourceLines(t *testing.T) {
 	const root = ".."
 	cmd := exec.Command("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--deduplicate")

@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/url"
 	"runtime"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -30,14 +29,12 @@ const (
 	GoogleUserInfoURL  = "https://www.googleapis.com/oauth2/v2/userinfo"
 )
 
-var GoogleOAuthScopes = []string{
-	network.GoogleCloudPlatformScope,
-	"https://www.googleapis.com/auth/userinfo.email",
-	"https://www.googleapis.com/auth/userinfo.profile",
-	"https://www.googleapis.com/auth/cclog",
-	"https://www.googleapis.com/auth/experimentsandconfigs",
-	"https://www.googleapis.com/auth/aicode",
-}
+const GoogleOAuthScopes = network.GoogleCloudPlatformScope +
+	" https://www.googleapis.com/auth/userinfo.email" +
+	" https://www.googleapis.com/auth/userinfo.profile" +
+	" https://www.googleapis.com/auth/cclog" +
+	" https://www.googleapis.com/auth/experimentsandconfigs" +
+	" https://www.googleapis.com/auth/aicode"
 
 type refreshFlightKey struct {
 	token          string
@@ -146,7 +143,7 @@ func (m *OAuthFlowManager) StartOAuthFlow(openBrowser bool) (*OAuthURLResponse, 
 	params.Set("client_id", GoogleClientID)
 	params.Set("redirect_uri", redirectURI)
 	params.Set("response_type", "code")
-	params.Set("scope", strings.Join(GoogleOAuthScopes, " "))
+	params.Set("scope", GoogleOAuthScopes)
 	params.Set("state", state)
 	params.Set("code_challenge", codeChallenge)
 	params.Set("code_challenge_method", "S256")

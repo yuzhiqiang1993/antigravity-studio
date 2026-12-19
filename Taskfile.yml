@@ -50,7 +50,7 @@ tasks:
       - bash scripts/release-local.sh "{{.PLATFORM | default "darwin/arm64"}}" {{.CLI_ARGS}}
 
   check:lines:
-    desc: Checks production files (600 physical lines) and functions including closures (120)
+    desc: Checks production files (540 physical lines) and functions including closures (100)
     summary: |
       Scans tracked and non-ignored new Go, TS/TSX, JS (including module variants), JSX and CSS in the working tree.
       Includes root, pkg, frontend and pkg/host/hud, independent of build tags. Skips test/, **/testdata/,
@@ -60,7 +60,7 @@ tasks:
       consisting solely of const string dictionaries; lookup, hooks, types and aggregators remain in scope.
       Counts LF/CRLF lines including comments and blanks; functions span signature through body end, inclusively.
       Uses Node with frontend's locked TypeScript (bun install --cwd frontend --frozen-lockfile), Git and Go.
-      Also runs via the existing release verification step (go test ./scripts -count=1).
+      Also runs via the CI and release verification (go test ./... -count=1).
     cmds:
       - go test ./scripts -run '^TestProductionSourceLines$' -count=1 -v
 
@@ -72,7 +72,7 @@ tasks:
   test:race:
     summary: Runs race detection for concurrent core packages
     cmds:
-      - go test -race ./pkg/pool ./pkg/proxy/... ./pkg/quota ./pkg/service ./pkg/store -count=1 -timeout=180s
+      - go test -race ./pkg/pool ./pkg/proxy/... ./pkg/quota ./pkg/service/... ./pkg/store -count=1 -timeout=180s
 
   vet:
     summary: Runs MyGo and Go static checks

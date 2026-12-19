@@ -1,13 +1,14 @@
 import { basename } from "node:path";
 import { defineConfig } from "vite";
+import { DEV_SERVER } from "./devServer";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
 // 前端绑定由 MyGo 生成到 src/mygo.ts（见 mygo.config.ts）。
 export default defineConfig({
   server: {
-    host: "127.0.0.1",
-    port: Number(process.env.WAILS_VITE_PORT) || 9245,
+    host: DEV_SERVER.host,
+    port: Number(process.env.WAILS_VITE_PORT) || DEV_SERVER.port,
     strictPort: true,
   },
   plugins: [react(), tailwindcss()],
