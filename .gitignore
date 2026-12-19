@@ -9,8 +9,9 @@ frontend/.bindings-tmp*
 .ai-local/
 .oil-ui/
 .workbuddy-ai/
-# Local-only docs, never pushed
-/docs/
+# VitePress docs build cache & output
+docs/.vitepress/cache/
+docs/.vitepress/dist/
 
 # Local handoff documents
 /HANDOFF.md

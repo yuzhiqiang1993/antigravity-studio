@@ -32,7 +32,7 @@ type fileMeasure struct {
 // Paths from git ls-files use '/' even on Windows. Default to inclusion for new
 // packages, platform-specific sources, public assets and HUD source modules.
 func productionSource(p string) bool {
-	for _, prefix := range []string{"scripts/", "frontend/scripts/", "test/"} {
+	for _, prefix := range []string{"docs/", "scripts/", "frontend/scripts/", "test/"} {
 		if strings.HasPrefix(p, prefix) {
 			return false
 		}
