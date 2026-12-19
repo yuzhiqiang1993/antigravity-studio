@@ -1,6 +1,7 @@
 package model
 
 import (
+	"encoding/json"
 	"strings"
 )
 
@@ -67,35 +68,35 @@ type EffectiveContextProfile struct {
 
 // OfficialCatalogModel 官方目录模型条目。
 type OfficialCatalogModel struct {
-	CatalogModelID          string                   `json:"catalog_model_id"`
-	RuntimeModelID          string                   `json:"runtime_model_id,omitempty"`
-	ProviderModelID         string                   `json:"provider_model_id,omitempty"`
-	CanonicalModelID        string                   `json:"canonical_model_id,omitempty"`
-	BaseModelID             string                   `json:"base_model_id,omitempty"`
-	Version                 string                   `json:"version,omitempty"`
-	DisplayName             string                   `json:"display_name"`
-	CatalogAPIProvider      string                   `json:"catalog_api_provider,omitempty"`
-	ProviderVendor          string                   `json:"provider_vendor,omitempty"`
-	ReasoningProfile        *ReasoningProfile        `json:"reasoning_profile,omitempty"`
-	IdentityResolution      ModelIdentityResolution  `json:"identity_resolution"`
-	ContextWindow           *int64                   `json:"context_window,omitempty"`
-	MaxTokens               *int64                   `json:"max_tokens,omitempty"`
-	InputTokenLimit         *int64                   `json:"input_token_limit,omitempty"`
-	OutputTokenLimit        *int64                   `json:"output_token_limit,omitempty"`
-	SupportsVision          bool                     `json:"supports_vision"`
-	SupportsTools           bool                     `json:"supports_tools"`
-	SupportsReasoning       bool                     `json:"supports_reasoning"`
-	IsRecommended           bool                     `json:"is_recommended"`
-	IsDeprecated            bool                     `json:"is_deprecated"`
-	ReplacementCatalogID    string                   `json:"replacement_catalog_model_id,omitempty"`
-	AgentSortOrder          *int64                   `json:"agent_sort_order,omitempty"`
-	Roles                   []string                 `json:"roles"`
-	TierGroupIDs            []string                 `json:"tier_group_ids"`
-	QuotaInfo               *OfficialModelQuotaInfo  `json:"quota_info,omitempty"`
-	Tags                    *OfficialModelTags       `json:"tags,omitempty"`
-	CompressionPolicy       *ModelCompressionPolicy  `json:"compression_policy,omitempty"`
-	EffectiveContextProfile *EffectiveContextProfile `json:"effective_context_profile,omitempty"`
-	RawExtra                map[string]any           `json:"raw_extra,omitempty"`
+	CatalogModelID          string                     `json:"catalog_model_id"`
+	RuntimeModelID          string                     `json:"runtime_model_id,omitempty"`
+	ProviderModelID         string                     `json:"provider_model_id,omitempty"`
+	CanonicalModelID        string                     `json:"canonical_model_id,omitempty"`
+	BaseModelID             string                     `json:"base_model_id,omitempty"`
+	Version                 string                     `json:"version,omitempty"`
+	DisplayName             string                     `json:"display_name"`
+	CatalogAPIProvider      string                     `json:"catalog_api_provider,omitempty"`
+	ProviderVendor          string                     `json:"provider_vendor,omitempty"`
+	ReasoningProfile        *ReasoningProfile          `json:"reasoning_profile,omitempty"`
+	IdentityResolution      ModelIdentityResolution    `json:"identity_resolution"`
+	ContextWindow           *int64                     `json:"context_window,omitempty"`
+	MaxTokens               *int64                     `json:"max_tokens,omitempty"`
+	InputTokenLimit         *int64                     `json:"input_token_limit,omitempty"`
+	OutputTokenLimit        *int64                     `json:"output_token_limit,omitempty"`
+	SupportsVision          bool                       `json:"supports_vision"`
+	SupportsTools           bool                       `json:"supports_tools"`
+	SupportsReasoning       bool                       `json:"supports_reasoning"`
+	IsRecommended           bool                       `json:"is_recommended"`
+	IsDeprecated            bool                       `json:"is_deprecated"`
+	ReplacementCatalogID    string                     `json:"replacement_catalog_model_id,omitempty"`
+	AgentSortOrder          *int64                     `json:"agent_sort_order,omitempty"`
+	Roles                   []string                   `json:"roles"`
+	TierGroupIDs            []string                   `json:"tier_group_ids"`
+	QuotaInfo               *OfficialModelQuotaInfo    `json:"quota_info,omitempty"`
+	Tags                    *OfficialModelTags         `json:"tags,omitempty"`
+	CompressionPolicy       *ModelCompressionPolicy    `json:"compression_policy,omitempty"`
+	EffectiveContextProfile *EffectiveContextProfile   `json:"effective_context_profile,omitempty"`
+	RawExtra                map[string]json.RawMessage `json:"raw_extra,omitempty"`
 }
 
 // OfficialModelReplacement 官方模型废弃替换关系。
@@ -130,4 +131,14 @@ const ModelNamespacePrefix = "models/"
 // 因为模型 ID 在官方目录中是大小写敏感的键。
 func NormalizeModelID(raw string) string {
 	return strings.TrimPrefix(strings.TrimSpace(raw), ModelNamespacePrefix)
+}
+
+// HasFlag 判断原始目录是否明确打开任一标记。别名同时出现时保留任一为真的语义。
+func (m OfficialCatalogModel) HasFlag(keys ...string) bool {
+	for _, key := range keys {
+		if string(m.RawExtra[key]) == "true" {
+			return true
+		}
+	}
+	return false
 }

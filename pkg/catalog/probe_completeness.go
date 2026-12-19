@@ -1,10 +1,10 @@
 package catalog
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
@@ -61,34 +61,23 @@ func validateCatalogCompleteness(incoming []model.OfficialCatalogModel, baseline
 
 // extractLoadCodeAssistIneligibleLocation 检测 loadCodeAssist 在 200 响应中返回的地区不可用层级。
 func extractLoadCodeAssistIneligibleLocation(body string) (string, bool) {
-	var root map[string]any
-	if err := json.Unmarshal([]byte(body), &root); err != nil || root == nil {
+	data := []byte(body)
+	root := jsonwire.ParseObject(data)
+	if root == nil || jsonwire.CheckFloatRange(data) != nil {
 		return "", false
 	}
-	if nested, ok := root["response"].(map[string]any); ok && nested != nil {
+	if nested := root.Object("response"); nested != nil {
 		root = nested
 	}
 	// 已具备有效付费或当前层级时，不把其他不可用档位误判为地区阻断。
 	for _, key := range []string{"paidTier", "currentTier"} {
-		if tierObj, ok := root[key].(map[string]any); ok && len(tierObj) > 0 {
-			for _, field := range []string{"id", "tierId"} {
-				if id, ok := tierObj[field].(string); ok && strings.TrimSpace(id) != "" {
-					return "", false
-				}
-			}
+		if root.Object(key).FirstString("id", "tierId") != "" {
+			return "", false
 		}
 	}
-	tiers, ok := root["ineligibleTiers"].([]any)
-	if !ok || len(tiers) == 0 {
-		return "", false
-	}
-	for _, raw := range tiers {
-		tierObj, ok := raw.(map[string]any)
-		if !ok {
-			continue
-		}
-		code, _ := tierObj["reasonCode"].(string)
-		msg, _ := tierObj["reasonMessage"].(string)
+	for _, tierObj := range root.Objects("ineligibleTiers") {
+		code, _ := tierObj.String("reasonCode")
+		msg, _ := tierObj.String("reasonMessage")
 		if network.IsLocationUnsupportedText(code) || network.IsLocationUnsupportedText(msg) {
 			reason := strings.TrimSpace(msg)
 			if reason == "" {

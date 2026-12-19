@@ -40,9 +40,6 @@ type Probe struct {
 	// rawBody 最近一次成功拉取的原始 JSON 报文
 	rawBody string
 
-	// models 最近一次解析后的模型列表（已按 agentSortOrder 排序）
-	models []model.OfficialCatalogModel
-
 	// identityModels 最近一次解析的完整身份模型列表（含 isInternal 与 disabled 条目，剔除 excludedModelIDs）
 	identityModels []model.OfficialCatalogModel
 
@@ -133,7 +130,7 @@ func (p *Probe) VisibleModelCount(source Source) int {
 	if p.source != source || !p.validSourceLocked() {
 		return 0
 	}
-	return countActiveOfficialModels(p.models)
+	return countActiveOfficialModels(p.snapshot.Models)
 }
 
 // RawBody 返回最近一次成功拉取的原始 JSON 报文。
@@ -202,10 +199,10 @@ func (p *Probe) ModifiedCatalogForSource(source Source, cfg *model.AppConfig, po
 func (p *Probe) Models() []model.OfficialCatalogModel {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	if !p.validSourceLocked() || len(p.models) == 0 {
+	if !p.validSourceLocked() || len(p.snapshot.Models) == 0 {
 		return []model.OfficialCatalogModel{}
 	}
-	return slices.Clone(p.models)
+	return slices.Clone(p.snapshot.Models)
 }
 
 // IdentityModels 返回最近一次解析的完整身份模型列表（含 isInternal 与 disabled 条目，返回副本）。
@@ -243,7 +240,7 @@ func (p *Probe) Snapshot() model.OfficialCatalogSnapshot {
 func (p *Probe) HasData() bool {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	return p.validSourceLocked() && len(p.models) > 0
+	return p.validSourceLocked() && len(p.snapshot.Models) > 0
 }
 
 // Clear 清空所有已缓存的官方目录数据。
@@ -251,7 +248,6 @@ func (p *Probe) Clear() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.rawBody = ""
-	p.models = nil
 	p.identityModels = nil
 	p.snapshot = model.OfficialCatalogSnapshot{}
 	p.officialRuntimeIDs = nil
@@ -331,7 +327,7 @@ func (p *Probe) recordRuntimeIDsLocked(observed map[string]bool) {
 }
 
 func (p *Probe) commitWorkerCatalog(worker *Probe, source Source) error {
-	if worker == nil || len(worker.models) == 0 {
+	if worker == nil || len(worker.snapshot.Models) == 0 {
 		return nil
 	}
 	p.mu.Lock()
@@ -340,12 +336,11 @@ func (p *Probe) commitWorkerCatalog(worker *Probe, source Source) error {
 		return fmt.Errorf("官方目录账号或宿主已变更，请重新同步")
 	}
 	baseline, hasBaseline := p.baselineLocked(source)
-	if err := validateCatalogCompleteness(worker.models, baseline, hasBaseline); err != nil {
+	if err := validateCatalogCompleteness(worker.snapshot.Models, baseline, hasBaseline); err != nil {
 		return err
 	}
 	p.source = source
 	p.rawBody = worker.rawBody
-	p.models = slices.Clone(worker.models)
 	p.identityModels = slices.Clone(worker.identityModels)
 	p.snapshot = worker.snapshot
 	// 切源时保留历史已观测到的官方槽位并增量合并新源 ID，避免切源空窗期让 BYOK 撞上官方槽位。
@@ -353,7 +348,7 @@ func (p *Probe) commitWorkerCatalog(worker *Probe, source Source) error {
 	p.modifiedCache = modifiedCatalogCacheEntry{}
 	p.lastOnlineSyncAt = time.Now()
 	p.fromDiskCache = false
-	p.recordBaselineLocked(source, worker.models)
+	p.recordBaselineLocked(source, worker.snapshot.Models)
 	return nil
 }
 
@@ -400,11 +395,11 @@ func (p *Probe) applyRawCatalogWithMode(body string, excludedModelIDs []string, 
 	if len(sources) > 0 {
 		source = sources[0]
 	}
-	root, response, modelsObject, ok := extractCatalogRootAndResponse(body)
-	if !ok {
+	response, entries := readCatalog(body)
+	if entries == nil {
 		return false, nil
 	}
-	if len(modelsObject) == 0 {
+	if len(entries) == 0 {
 		p.mu.RLock()
 		defer p.mu.RUnlock()
 		baseline, hasBaseline := p.baselineLocked(source)
@@ -413,11 +408,6 @@ func (p *Probe) applyRawCatalogWithMode(body string, excludedModelIDs []string, 
 		}
 		return false, nil
 	}
-	snapshot := buildCatalogSnapshotFromObjects(response, modelsObject, false)
-	if len(snapshot.Models) == 0 {
-		return false, nil
-	}
-
 	excluded := make(map[string]struct{}, len(excludedModelIDs))
 	for _, id := range excludedModelIDs {
 		if norm := model.NormalizeModelID(id); norm != "" {
@@ -425,20 +415,13 @@ func (p *Probe) applyRawCatalogWithMode(body string, excludedModelIDs []string, 
 		}
 	}
 
+	observedRuntimeIDs := make(map[string]bool)
+	snapshot, identities := buildCatalogSnapshot(response, entries, excluded, observedRuntimeIDs)
 	incoming := filterExcludedModels(snapshot.Models, excluded)
 	if len(incoming) == 0 {
 		return false, nil
 	}
-	identityModels := filterExcludedModels(buildCatalogSnapshotFromObjects(response, modelsObject, true).Models, excluded)
-	observedRuntimeIDs := CollectOfficialRuntimeModelIDs(root, excludedModelIDs...)
-	for _, m := range incoming {
-		if norm := model.NormalizeModelID(m.RuntimeModelID); norm != "" {
-			observedRuntimeIDs[norm] = true
-		}
-	}
-	sortModels(incoming)
-	sortModels(identityModels)
-
+	identityModels := filterExcludedModels(identities, excluded)
 	snapshot.Models = incoming
 
 	p.mu.Lock()
@@ -455,16 +438,14 @@ func (p *Probe) applyRawCatalogWithMode(body string, excludedModelIDs []string, 
 	}
 	if p.source != source {
 		p.rawBody = ""
-		p.models = nil
+		p.snapshot = model.OfficialCatalogSnapshot{}
 		p.identityModels = nil
 		p.lastOnlineSyncAt = time.Time{}
 		p.fromDiskCache = false
 	}
 	p.source = source
-	if onlyIfChanged && len(p.models) > 0 &&
-		reflect.DeepEqual(p.models, incoming) &&
-		reflect.DeepEqual(p.identityModels, identityModels) &&
-		sameCatalogSnapshotContent(p.snapshot, snapshot) {
+	if onlyIfChanged && len(p.snapshot.Models) > 0 &&
+		sameCatalogSnapshotContent(p.snapshot, snapshot) && reflect.DeepEqual(p.identityModels, identityModels) {
 		if !fromDisk {
 			p.recordOnlineSyncLocked(source, incoming)
 		}
@@ -476,7 +457,6 @@ func (p *Probe) applyRawCatalogWithMode(body string, excludedModelIDs []string, 
 	p.recordRuntimeIDsLocked(observedRuntimeIDs)
 	// 服务端声明废弃的模型仍保留在列表中并标记 IsDeprecated，由展示层与下发层各自处理，
 	// 这里不再额外过滤，保证「接口返回什么就有什么」。
-	p.models = incoming
 	p.identityModels = identityModels
 	p.snapshot = snapshot
 	if fromDisk {
@@ -504,6 +484,9 @@ func sameCatalogSnapshotContent(a, b model.OfficialCatalogSnapshot) bool {
 func filterExcludedModels(models []model.OfficialCatalogModel, excluded map[string]struct{}) []model.OfficialCatalogModel {
 	if len(models) == 0 {
 		return nil
+	}
+	if len(excluded) == 0 {
+		return models
 	}
 	out := make([]model.OfficialCatalogModel, 0, len(models))
 	for _, m := range models {

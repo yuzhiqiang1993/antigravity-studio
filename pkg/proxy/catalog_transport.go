@@ -171,16 +171,8 @@ func (s *Server) resolveOfficialDefaultModelID(cfg *model.AppConfig) string {
 }
 
 func isEligibleOfficialDefaultModel(m model.OfficialCatalogModel) bool {
-	if m.RawExtra != nil {
-		if disabled, ok := m.RawExtra["disabled"].(bool); ok && disabled {
-			return false
-		}
-		if internal, ok := m.RawExtra["isInternal"].(bool); ok && internal {
-			return false
-		}
-		if internalSnake, ok := m.RawExtra["is_internal"].(bool); ok && internalSnake {
-			return false
-		}
+	if m.HasFlag("disabled", "isInternal", "is_internal") {
+		return false
 	}
 	norm := strings.ToLower(model.NormalizeModelID(m.CatalogModelID))
 	if norm == "" ||

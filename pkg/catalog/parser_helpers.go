@@ -5,17 +5,18 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-func valOr[T any](v *T, fallback T) T {
+func valOr[T bool | int | int64](v *T, fallback T) T {
 	if v == nil {
 		return fallback
 	}
 	return *v
 }
 
-func parseFlexibleInt(obj map[string]any, keys ...string) *int {
+func parseFlexibleInt(obj jsonwire.Object, keys ...string) *int {
 	if v := parseFlexibleInt64(obj, keys...); v != nil {
 		iv := int(*v)
 		return &iv
@@ -23,12 +24,12 @@ func parseFlexibleInt(obj map[string]any, keys ...string) *int {
 	return nil
 }
 
-func parseFlexibleInt64(obj map[string]any, keys ...string) *int64 {
+func parseFlexibleInt64(obj jsonwire.Object, keys ...string) *int64 {
 	if v := itemInt64(obj, keys...); v != nil {
 		return v
 	}
 	for _, k := range keys {
-		if s, ok := obj[k].(string); ok {
+		if s, ok := obj.String(k); ok {
 			trimmed := strings.TrimSpace(s)
 			if trimmed == "" {
 				continue
@@ -41,60 +42,28 @@ func parseFlexibleInt64(obj map[string]any, keys ...string) *int64 {
 	return nil
 }
 
-func parseFlexibleString(obj map[string]any, keys ...string) string {
+func parseFlexibleString(obj jsonwire.Object, keys ...string) string {
 	for _, k := range keys {
-		switch v := obj[k].(type) {
-		case string:
-			if s := strings.TrimSpace(v); s != "" {
-				return s
-			}
-		case float64:
-			return strconv.FormatFloat(v, 'f', -1, 64)
-		case int64:
-			return strconv.FormatInt(v, 10)
-		case int:
-			return strconv.Itoa(v)
-		case json.Number:
-			if s := strings.TrimSpace(v.String()); s != "" {
-				return s
-			}
+		if text := strings.TrimSpace(obj.Text(k)); text != "" {
+			return text
 		}
-	}
-	return ""
-}
-
-func rawStringField(obj map[string]any, key string) string {
-	if s, ok := obj[key].(string); ok {
-		return s
+		if number, ok := obj.Float(k); ok {
+			return strconv.FormatFloat(number, 'f', -1, 64)
+		}
 	}
 	return ""
 }
 
 // itemReasoningLevel 从对象中解析推理等级（同时兼容字符串与官方目录 0/1/2/3 数字枚举）。
-func itemReasoningLevel(obj map[string]any, keys ...string) *string {
+func itemReasoningLevel(obj jsonwire.Object, keys ...string) *string {
 	for _, k := range keys {
-		raw, exists := obj[k]
-		if !exists || raw == nil {
-			continue
-		}
-		switch v := raw.(type) {
-		case string:
-			if parsed := parseReasoningLevel(v); parsed != nil {
-				return parsed
+		if text, ok := obj.String(k); ok {
+			if level := parseReasoningLevel(text); level != nil {
+				return level
 			}
-		case float64:
-			if parsed := parseNumericReasoningLevel(int(v)); parsed != nil {
-				return parsed
-			}
-		case int:
-			if parsed := parseNumericReasoningLevel(v); parsed != nil {
-				return parsed
-			}
-		case json.Number:
-			if i, err := v.Int64(); err == nil {
-				if parsed := parseNumericReasoningLevel(int(i)); parsed != nil {
-					return parsed
-				}
+		} else if n, ok := obj.Float(k); ok {
+			if level := parseNumericReasoningLevel(int(n)); level != nil {
+				return level
 			}
 		}
 	}
@@ -153,7 +122,7 @@ func parseReasoningLevel(raw string) *string {
 // 通用 JSON 取值辅助函数（容错优先，类型不符时返回零值）
 // =========================================================================
 
-func itemInt(obj map[string]any, keys ...string) *int {
+func itemInt(obj jsonwire.Object, keys ...string) *int {
 	if v := itemInt64(obj, keys...); v != nil {
 		iv := int(*v)
 		return &iv
@@ -161,66 +130,35 @@ func itemInt(obj map[string]any, keys ...string) *int {
 	return nil
 }
 
-func itemInt64(obj map[string]any, keys ...string) *int64 {
-	for _, k := range keys {
-		switch v := obj[k].(type) {
-		case float64:
-			i := int64(v)
-			return &i
-		case int64:
-			return &v
-		case int:
-			i := int64(v)
-			return &i
-		case json.Number:
-			if i, err := v.Int64(); err == nil {
-				return &i
-			}
-		}
+func itemInt64(obj jsonwire.Object, keys ...string) *int64 {
+	if n, ok := obj.Float(keys...); ok {
+		return new(int64(n))
 	}
 	return nil
 }
 
-func itemFloat(obj map[string]any, keys ...string) *float64 {
-	for _, k := range keys {
-		switch v := obj[k].(type) {
-		case float64:
-			return &v
-		case json.Number:
-			if f, err := v.Float64(); err == nil {
-				return &f
-			}
-		}
+func itemFloat(obj jsonwire.Object, keys ...string) *float64 {
+	if n, ok := obj.Float(keys...); ok {
+		return &n
 	}
 	return nil
 }
 
-func itemBool(obj map[string]any, keys ...string) *bool {
-	if value, ok := model.FirstMapBool(obj, keys...); ok {
-		return &value
+func parseStringValues(value json.RawMessage) []string {
+	if text, ok := jsonwire.String(value); ok && strings.TrimSpace(text) != "" {
+		return []string{strings.TrimSpace(text)}
 	}
-	return nil
-}
-
-// parseStringValues 把任意 JSON 值解析为字符串列表（支持数组与单值）。
-func parseStringValues(value any) []string {
-	switch v := value.(type) {
-	case []any:
-		out := make([]string, 0, len(v))
-		for _, e := range v {
-			if s, ok := e.(string); ok && strings.TrimSpace(s) != "" {
-				out = append(out, strings.TrimSpace(s))
-			}
-		}
-		return out
-	case []string:
-		return v
-	case string:
-		if strings.TrimSpace(v) != "" {
-			return []string{strings.TrimSpace(v)}
+	items := jsonwire.Array(value)
+	if items == nil {
+		return nil
+	}
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		if text, ok := jsonwire.String(item); ok && strings.TrimSpace(text) != "" {
+			out = append(out, strings.TrimSpace(text))
 		}
 	}
-	return nil
+	return out
 }
 
 func normalizeOptional(s string) string {
@@ -243,18 +181,18 @@ func maxOf(values ...*int64) *int64 {
 	return best
 }
 
-func catalogTokenLimits(item map[string]any) (maxTokens, contextWindow, inputTokenLimit, outputTokenLimit *int64) {
-	maxTokens = itemInt64(item, "maxTokens")
+func catalogTokenLimits(value func(...string) *int64) (maxTokens, contextWindow, inputTokenLimit, outputTokenLimit *int64) {
+	maxTokens = value("maxTokens")
 	contextWindow = maxOf(
-		itemInt64(item, "maxContextWindow", "max_context_window", "contextWindow", "context_window"),
+		value("maxContextWindow", "max_context_window", "contextWindow", "context_window"),
 		maxTokens,
 	)
 	inputTokenLimit = maxOf(
-		itemInt64(item, "maxInputTokens", "max_input_tokens", "inputTokenLimit", "input_token_limit"),
+		value("maxInputTokens", "max_input_tokens", "inputTokenLimit", "input_token_limit"),
 		contextWindow,
 		maxTokens,
 	)
-	outputTokenLimit = itemInt64(item, "outputTokenLimit", "output_token_limit", "maxOutputTokens")
+	outputTokenLimit = value("outputTokenLimit", "output_token_limit", "maxOutputTokens")
 	return maxTokens, contextWindow, inputTokenLimit, outputTokenLimit
 }
 

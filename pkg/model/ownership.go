@@ -61,16 +61,6 @@ func FirstTrimmedMapString(obj map[string]any, keys ...string) string {
 	return ""
 }
 
-// FirstMapBool 返回对象里第一个布尔字段。第二个结果表示是否找到。
-func FirstMapBool(obj map[string]any, keys ...string) (bool, bool) {
-	for _, key := range keys {
-		if value, ok := obj[key].(bool); ok {
-			return value, true
-		}
-	}
-	return false, false
-}
-
 // EnvironmentReceipt 共享环境变量引用计数与接管收据。
 // 沿用已有字段拼写，Go 新增的恢复元数据直接保存在同一收据中。
 type EnvironmentReceipt struct {

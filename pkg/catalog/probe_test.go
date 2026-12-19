@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"reflect"
@@ -372,5 +373,45 @@ func TestProbeFetchRequestBodyAndApplyIfChangedAndExcludedIDs(t *testing.T) {
 	})
 	if !reflect.DeepEqual(excluded, []string{"var-1", "byok-1", "byok-2"}) {
 		t.Fatalf("ExcludedCustomModelIDs = %v, want [var-1 byok-1 byok-2]", excluded)
+	}
+}
+
+// 官方目录同时用于可见模型、完整身份学习和运行时占位。即使条目被隐藏也不能漏学。
+func BenchmarkApplyOfficialCatalog(b *testing.B) {
+	const count = 128
+	var models strings.Builder
+	models.WriteString(`{"response":{"models":{`)
+	for i := range count {
+		if i > 0 {
+			models.WriteByte(',')
+		}
+		fmt.Fprintf(&models, `"agent-%d":{"model":"model-%d","vertexModelId":"vertex-%d","displayName":"Agent %d","modelProvider":"GOOGLE","supportsImages":true,"isInternal":%t,"maxTokens":128000,"quotaInfo":{"remainingFraction":0.75,"resetTime":"2026-01-02T12:00:00Z"},"tags":{"title":"Preview"},"roles":["agent"]}`, i, i, i, i, i%8 == 0)
+	}
+	models.WriteString(`},"agentModelSorts":[{"groups":[{"modelIds":["agent-1","agent-2"]}]}]}}`)
+	body := models.String()
+	b.SetBytes(int64(len(body)))
+	b.ReportAllocs()
+	for b.Loop() {
+		var probe Probe
+		ok, err := probe.applyRawCatalog(body, nil, false)
+		if err != nil || !ok || len(probe.snapshot.Models) != count-count/8 || len(probe.identityModels) != count {
+			b.Fatalf("catalog count mismatch: %v", err)
+		}
+	}
+}
+
+func TestProbePreservesCatalogIdentityAcrossEquivalentJSON(t *testing.T) {
+	var probe Probe
+	source := Source{Host: "app", AccountID: "a"}
+	initial := `{"models":{"one":{"model":"one","extra":{"b":2,"a":1.0,"c":-0}},"two":{"disabled":true,"model":"two"}}}`
+	equivalent := `{"response":{"models":{"two":{"model":"two","disabled":true},"one":{"extra":{"a":0,"a":1e0, "b":2,"c":-0.0}, "model":"one"}}}}`
+	if changed, err := probe.ApplyRawCatalogForSource(initial, nil, source); err != nil || !changed {
+		t.Fatal(changed, err)
+	}
+	if changed, err := probe.ApplyRawCatalogForSource(equivalent, nil, source); err != nil || changed {
+		t.Fatalf("equivalent response changed snapshot: %v %v", changed, err)
+	}
+	if len(probe.Models()) != 1 || len(probe.IdentityModels()) != 2 || probe.RawBody() != initial {
+		t.Fatal("visible catalog, identity metadata or original diagnostics lost")
 	}
 }

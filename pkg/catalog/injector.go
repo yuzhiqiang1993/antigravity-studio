@@ -325,7 +325,14 @@ func applyCompressionPolicies(root map[string]any, assignments []model.ModelComp
 			continue
 		}
 
-		_, _, capacity, outputLimit := catalogTokenLimits(item)
+		_, _, capacity, outputLimit := catalogTokenLimits(func(keys ...string) *int64 {
+			for _, key := range keys {
+				if v, ok := item[key].(float64); ok {
+					return new(int64(v))
+				}
+			}
+			return nil
+		})
 
 		effective := &policy
 		if policy.Enabled {

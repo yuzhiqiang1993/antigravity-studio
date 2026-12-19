@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -30,101 +31,104 @@ type catalogParseContext struct {
 //
 // - 任何解析异常都返回空快照而非 panic。
 func ParseCatalogSnapshot(body string) (model.OfficialCatalogSnapshot, error) {
-	return parseCatalogSnapshot(body, false), nil
+	response, entries := readCatalog(body)
+	if len(entries) == 0 {
+		return model.OfficialCatalogSnapshot{}, nil
+	}
+	snapshot, _ := buildCatalogSnapshot(response, entries, nil, nil)
+	return snapshot, nil
 }
 
-// ParseCatalogIdentityModels 解析官方目录中用于身份学习的完整模型条目。
-//
-// 与 ParseCatalogSnapshot 共用字段解析逻辑，但保留 `isInternal` 与 `disabled` 条目，
-// 供上层身份注册表学习内部占位符到标准模型名/展示名的动态映射。
+// ParseCatalogIdentityModels 包含 isInternal 与 disabled 条目，供身份注册表学习。
 func ParseCatalogIdentityModels(body string) []model.OfficialCatalogModel {
-	snapshot := parseCatalogSnapshot(body, true)
-	if len(snapshot.Models) == 0 {
+	response, entries := readCatalog(body)
+	if len(entries) == 0 {
 		return nil
 	}
-	return snapshot.Models
+	_, all := buildCatalogSnapshot(response, entries, nil, nil)
+	if len(all) == 0 {
+		return nil
+	}
+	return all
 }
 
-func parseCatalogSnapshot(body string, includeHidden bool) model.OfficialCatalogSnapshot {
-	_, response, modelsObject, ok := extractCatalogRootAndResponse(body)
-	if !ok || len(modelsObject) == 0 {
-		return model.OfficialCatalogSnapshot{}
+func readCatalog(body string) (response, entries jsonwire.Object) {
+	// 统一数值、转义和键顺序，避免仅空白变化触发快照更新。
+	raw, err := jsonwire.NormalizeDocument(strings.TrimSpace(body))
+	if err != nil {
+		return nil, nil
 	}
-	return buildCatalogSnapshotFromObjects(response, modelsObject, includeHidden)
+	response = jsonwire.ViewObject(raw)
+	if wrapped := response.Object("response"); wrapped != nil {
+		response = wrapped
+	}
+	return response, response.Object("models")
 }
 
-func buildCatalogSnapshotFromObjects(response, modelsObject map[string]any, includeHidden bool) model.OfficialCatalogSnapshot {
-
-	var hiddenIDs map[string]bool
-	if !includeHidden {
-		hiddenIDs = collectHiddenCatalogModelIDs(modelsObject)
+// 可见模型与身份学习共用一次解析和排序。先收齐原始 ID，避免别名隐藏与运行时占位受遍历顺序影响。
+func buildCatalogSnapshot(response, entries jsonwire.Object, excluded map[string]struct{}, occupied map[string]bool) (model.OfficialCatalogSnapshot, []model.OfficialCatalogModel) {
+	order := parseAgentModelOrder(response)
+	roles, hasRoles := parseOfficialModelRoles(response, order)
+	tiers, groupsByModel := parseTierGroups(response["tieredModelIds"])
+	ctx := catalogParseContext{
+		deprecated: parseDeprecatedModelIDs(response), agentOrder: order, roleByModel: roles,
+		hasRoleMetadata: hasRoles, tierGroupsByModel: groupsByModel,
 	}
-
-	deprecated := parseDeprecatedModelIDs(response)
-	agentOrder := parseAgentModelOrder(response)
-	for id := range hiddenIDs {
-		delete(agentOrder, id)
-	}
-	roleByModel, hasRoleMetadata := parseOfficialModelRoles(response, agentOrder)
-	tierGroups, tierGroupsByModel := parseTierGroups(response["tieredModelIds"])
-	for groupID, ids := range tierGroups {
-		available := make([]string, 0, len(ids))
-		for _, id := range ids {
-			if !hiddenIDs[id] {
-				available = append(available, id)
+	hidden := make(map[string]bool)
+	all := make([]model.OfficialCatalogModel, 0, len(entries))
+	for rawID, raw := range entries {
+		// 官方模型通常带有身份、展示、能力和额度等十余个字段。
+		item := make(jsonwire.Object, 12)
+		if !item.ReadView(raw) {
+			continue
+		}
+		id := model.NormalizeModelID(rawID)
+		if _, skip := excluded[id]; occupied != nil && !skip {
+			if runtime := model.NormalizeModelID(item.FirstString("model", "runtimeModelId")); runtime != "" {
+				occupied[runtime] = true
 			}
 		}
-		tierGroups[groupID] = available
+		if id == "" {
+			continue
+		}
+		if disabled, _ := item.Bool("disabled"); disabled {
+			hidden[id] = true
+		}
+		if internal, _ := item.Bool("isInternal", "is_internal"); internal {
+			hidden[id] = true
+		}
+		all = append(all, parseOfficialCatalogModel(id, item, ctx))
 	}
-	defaultAgentModelID := normalizeOptional(model.FirstTrimmedMapString(response, "defaultAgentModelId"))
-	if hiddenIDs[defaultAgentModelID] {
+	sortModels(all)
+	visible := all
+	if len(hidden) > 0 {
+		visible = make([]model.OfficialCatalogModel, 0, len(all))
+		for _, m := range all {
+			if !hidden[m.CatalogModelID] {
+				visible = append(visible, m)
+			}
+		}
+		for groupID, ids := range tiers {
+			tiers[groupID] = slices.DeleteFunc(ids, func(id string) bool { return hidden[id] })
+		}
+	}
+	defaultAgentModelID := normalizeOptional(response.FirstString("defaultAgentModelId"))
+	if hidden[defaultAgentModelID] {
 		defaultAgentModelID = ""
 	}
-
-	replacements := maps.Clone(deprecated)
-
-	ctx := catalogParseContext{
-		deprecated:        deprecated,
-		agentOrder:        agentOrder,
-		roleByModel:       roleByModel,
-		hasRoleMetadata:   hasRoleMetadata,
-		tierGroupsByModel: tierGroupsByModel,
-	}
-
-	models := make([]model.OfficialCatalogModel, 0, len(modelsObject))
-	for rawID, rawValue := range modelsObject {
-		item, ok := rawValue.(map[string]any)
-		if !ok {
-			continue
-		}
-
-		catalogModelID := model.NormalizeModelID(rawID)
-		if catalogModelID == "" || hiddenIDs[catalogModelID] {
-			continue
-		}
-
-		parsed, replacementID := parseOfficialCatalogModel(catalogModelID, item, ctx)
-		if replacementID != "" {
-			replacements[catalogModelID] = replacementID
-		}
-		models = append(models, parsed)
-	}
-
-	sortModels(models)
-
 	roleModelIDs := make(map[string][]string)
-	for _, m := range models {
+	replacements := maps.Clone(ctx.deprecated)
+	for _, m := range visible {
+		if m.ReplacementCatalogID != "" {
+			replacements[m.CatalogModelID] = m.ReplacementCatalogID
+		}
 		for _, role := range m.Roles {
 			roleModelIDs[role] = append(roleModelIDs[role], m.CatalogModelID)
 		}
 	}
-
 	replacementList := make([]model.OfficialModelReplacement, 0, len(replacements))
 	for oldID, newID := range replacements {
-		replacementList = append(replacementList, model.OfficialModelReplacement{
-			CatalogModelID:       oldID,
-			ReplacementCatalogID: newID,
-		})
+		replacementList = append(replacementList, model.OfficialModelReplacement{CatalogModelID: oldID, ReplacementCatalogID: newID})
 	}
 	slices.SortFunc(replacementList, func(a, b model.OfficialModelReplacement) int {
 		if c := cmp.Compare(a.CatalogModelID, b.CatalogModelID); c != 0 {
@@ -135,72 +139,32 @@ func buildCatalogSnapshotFromObjects(response, modelsObject map[string]any, incl
 
 	return model.OfficialCatalogSnapshot{
 		SchemaVersion:       model.OfficialCatalogSnapshotSchemaVersion,
-		Models:              models,
+		Models:              visible,
 		Replacements:        replacementList,
-		TierGroups:          tierGroups,
+		TierGroups:          tiers,
 		DefaultAgentModelID: defaultAgentModelID,
 		RoleModelIDs:        roleModelIDs,
 		FetchedAt:           time.Now().UnixMilli(),
-	}
+	}, all
 }
 
-func extractCatalogRootAndResponse(body string) (map[string]any, map[string]any, map[string]any, bool) {
-	body = strings.TrimSpace(body)
-	if body == "" {
-		return nil, nil, nil, false
-	}
-
-	var root map[string]any
-	if err := json.Unmarshal([]byte(body), &root); err != nil {
-		return nil, nil, nil, false
-	}
-
-	// 兼容 `{response:{...}}` 包装
-	response := root
-	if nested, ok := root["response"].(map[string]any); ok {
-		response = nested
-	}
-
-	modelsObject, ok := response["models"].(map[string]any)
-	if !ok {
-		return nil, nil, nil, false
-	}
-	return root, response, modelsObject, true
-}
-
-func collectHiddenCatalogModelIDs(modelsObject map[string]any) map[string]bool {
-	hiddenIDs := make(map[string]bool)
-	for rawID, rawValue := range modelsObject {
-		item, ok := rawValue.(map[string]any)
-		if !ok {
-			continue
-		}
-		if valOr(itemBool(item, "disabled"), false) || valOr(itemBool(item, "isInternal", "is_internal"), false) {
-			if norm := model.NormalizeModelID(rawID); norm != "" {
-				hiddenIDs[norm] = true
-			}
-		}
-	}
-	return hiddenIDs
-}
-
-func parseOfficialCatalogModel(catalogModelID string, item map[string]any, ctx catalogParseContext) (model.OfficialCatalogModel, string) {
-	runtimeModelID := normalizeOptional(model.FirstTrimmedMapString(item, "model"))
-	providerModelID := model.FirstTrimmedMapString(item, "vertexModelId")
-	canonicalModelID := model.FirstTrimmedMapString(item, "canonicalModelId")
+func parseOfficialCatalogModel(catalogModelID string, item jsonwire.Object, ctx catalogParseContext) model.OfficialCatalogModel {
+	runtimeModelID := normalizeOptional(item.FirstString("model"))
+	providerModelID := item.FirstString("vertexModelId")
+	canonicalModelID := item.FirstString("canonicalModelId")
 	if canonicalModelID == "" {
 		canonicalModelID = providerModelID
 	}
-	baseModelID := model.FirstTrimmedMapString(item, "baseModelId")
-	version := model.FirstTrimmedMapString(item, "version")
-	displayName := model.FirstNonEmptyTrimmed(model.FirstTrimmedMapString(item, "displayName"), model.FirstTrimmedMapString(item, "label"), catalogModelID)
-	catalogAPIProvider := model.FirstTrimmedMapString(item, "apiProvider")
-	providerVendor := model.FirstTrimmedMapString(item, "modelProvider")
+	baseModelID := item.FirstString("baseModelId")
+	version := item.FirstString("version")
+	displayName := model.FirstNonEmptyTrimmed(item.FirstString("displayName", "label"), catalogModelID)
+	catalogAPIProvider := item.FirstString("apiProvider")
+	providerVendor := item.FirstString("modelProvider")
 
 	reasoningProfile, maxTokens, contextWindow, inputTokenLimit, outputTokenLimit := parseCatalogReasoningAndLimits(item)
 
 	// 替换关系：优先取条目内的 replacement，其次取全局 deprecated 映射
-	itemReplacement := normalizeOptional(model.FirstNonEmptyTrimmed(parseReplacementValue(item["replacement"]), model.FirstTrimmedMapString(item, "replacementModelId")))
+	itemReplacement := normalizeOptional(model.FirstNonEmptyTrimmed(parseReplacementValue(item["replacement"]), item.FirstString("replacementModelId")))
 	replacementCatalogModelID := itemReplacement
 	if replacementCatalogModelID == "" {
 		if v, ok := ctx.deprecated[catalogModelID]; ok {
@@ -216,10 +180,10 @@ func parseOfficialCatalogModel(catalogModelID string, item map[string]any, ctx c
 	}
 
 	var quotaInfo *model.OfficialModelQuotaInfo
-	if quotaObj, ok := item["quotaInfo"].(map[string]any); ok {
+	if quotaObj, ok := item.LookupObject("quotaInfo"); ok {
 		quotaInfo = &model.OfficialModelQuotaInfo{
 			RemainingFraction: itemFloat(quotaObj, "remainingFraction", "remaining_fraction"),
-			ResetTime:         model.FirstTrimmedMapString(quotaObj, "resetTime", "reset_time"),
+			ResetTime:         quotaObj.FirstString("resetTime", "reset_time"),
 		}
 	}
 
@@ -230,7 +194,7 @@ func parseOfficialCatalogModel(catalogModelID string, item map[string]any, ctx c
 		confidence = model.IdentityConfidenceExact
 	}
 
-	supportsReasoning := itemBool(item, "supportsThinking", "supportsReasoning")
+	supportsReasoning := item.BoolPtr("supportsThinking", "supportsReasoning")
 	if supportsReasoning == nil {
 		v := reasoningProfile != nil
 		supportsReasoning = &v
@@ -251,10 +215,10 @@ func parseOfficialCatalogModel(catalogModelID string, item map[string]any, ctx c
 		MaxTokens:            maxTokens,
 		InputTokenLimit:      inputTokenLimit,
 		OutputTokenLimit:     outputTokenLimit,
-		SupportsVision:       valOr(itemBool(item, "supportsImages", "supportsVision", "supportsImageInput"), true),
-		SupportsTools:        valOr(itemBool(item, "supportsTools"), true),
+		SupportsVision:       valOr(item.BoolPtr("supportsImages", "supportsVision", "supportsImageInput"), true),
+		SupportsTools:        valOr(item.BoolPtr("supportsTools"), true),
 		SupportsReasoning:    valOr(supportsReasoning, false),
-		IsRecommended:        valOr(itemBool(item, "recommended"), true),
+		IsRecommended:        valOr(item.BoolPtr("recommended"), true),
 		IsDeprecated:         replacementCatalogModelID != "",
 		ReplacementCatalogID: replacementCatalogModelID,
 		AgentSortOrder:       ctx.agentOrder[catalogModelID],
@@ -270,10 +234,10 @@ func parseOfficialCatalogModel(catalogModelID string, item map[string]any, ctx c
 		Source:     model.IdentitySourceOfficialProviderModel,
 		Confidence: confidence,
 	}
-	return m, replacementCatalogModelID
+	return m
 }
 
-func parseCatalogReasoningAndLimits(item map[string]any) (
+func parseCatalogReasoningAndLimits(item jsonwire.Object) (
 	reasoningProfile *model.ReasoningProfile,
 	maxTokens, contextWindow, inputTokenLimit, outputTokenLimit *int64,
 ) {
@@ -288,14 +252,14 @@ func parseCatalogReasoningAndLimits(item map[string]any) (
 			Source:          string(model.IdentitySourceOfficialProviderModel),
 		}
 	}
-	maxTokens, contextWindow, inputTokenLimit, outputTokenLimit = catalogTokenLimits(item)
+	maxTokens, contextWindow, inputTokenLimit, outputTokenLimit = catalogTokenLimits(func(keys ...string) *int64 { return itemInt64(item, keys...) })
 	return reasoningProfile, maxTokens, contextWindow, inputTokenLimit, outputTokenLimit
 }
 
 // parseDeprecatedModelIDs 解析 `deprecatedModelIds` 得到「旧模型 → 新模型」映射。
-func parseDeprecatedModelIDs(response map[string]any) map[string]string {
+func parseDeprecatedModelIDs(response jsonwire.Object) map[string]string {
 	out := map[string]string{}
-	deprecated, ok := response["deprecatedModelIds"].(map[string]any)
+	deprecated, ok := response.LookupObject("deprecatedModelIds")
 	if !ok {
 		return out
 	}
@@ -313,28 +277,19 @@ func parseDeprecatedModelIDs(response map[string]any) map[string]string {
 
 // parseReplacementValue 解析多种形态的 replacement 值：
 // 字符串、`{catalog_model_id, replacement_catalog_model_id}` 对象。
-func parseReplacementValue(value any) string {
-	switch v := value.(type) {
-	case string:
-		return strings.TrimSpace(v)
-	case map[string]any:
-		return model.FirstNonEmptyTrimmed(
-			model.FirstTrimmedMapString(v, "replacement_catalog_model_id"),
-			model.FirstTrimmedMapString(v, "replacementCatalogModelId"),
-			model.FirstTrimmedMapString(v, "catalog_model_id"),
-			model.FirstTrimmedMapString(v, "catalogModelId"),
-		)
-	default:
-		return ""
+func parseReplacementValue(value json.RawMessage) string {
+	if text, ok := jsonwire.String(value); ok {
+		return strings.TrimSpace(text)
 	}
+	return jsonwire.ViewObject(value).FirstString("replacement_catalog_model_id", "replacementCatalogModelId", "catalog_model_id", "catalogModelId")
 }
 
 // parseTags 解析模型条目的 tags 元数据（兼容嵌套 tags 对象、扁平 tags 字符串/数组及 tagTitle/tagDescription 字段）。
-func parseTags(item map[string]any) *model.OfficialModelTags {
+func parseTags(item jsonwire.Object) *model.OfficialModelTags {
 	var title, desc string
-	if tagsObj, ok := item["tags"].(map[string]any); ok {
-		title = model.FirstTrimmedMapString(tagsObj, "title")
-		desc = model.FirstTrimmedMapString(tagsObj, "description")
+	if tagsObj, ok := item.LookupObject("tags"); ok {
+		title = tagsObj.FirstString("title")
+		desc = tagsObj.FirstString("description")
 	} else if values := distinctStrings(parseStringValues(item["tags"])); len(values) > 0 {
 		title = values[0]
 		if len(values) > 1 {
@@ -343,10 +298,10 @@ func parseTags(item map[string]any) *model.OfficialModelTags {
 	}
 
 	if title == "" {
-		title = model.FirstTrimmedMapString(item, "tagTitle", "tag_title")
+		title = item.FirstString("tagTitle", "tag_title")
 	}
 	if desc == "" {
-		desc = model.FirstTrimmedMapString(item, "tagDescription", "tag_description")
+		desc = item.FirstString("tagDescription", "tag_description")
 	}
 	if title == "" && desc == "" {
 		return nil
@@ -356,35 +311,17 @@ func parseTags(item map[string]any) *model.OfficialModelTags {
 
 // parseCheckpointExperimentPolicy 从 `modelExperiments.experiments.CASCADE_USE_EXPERIMENT_CHECKPOINTER`
 // 提取官方模型默认检查点压缩策略（兼容字符串数字与原生数字两种 JSON 编码）。
-func parseCheckpointExperimentPolicy(item map[string]any) *model.ModelCompressionPolicy {
-	modelExps, ok := item["modelExperiments"].(map[string]any)
+func parseCheckpointExperimentPolicy(item jsonwire.Object) *model.ModelCompressionPolicy {
+	entry := item.Object("modelExperiments").Object("experiments")["CASCADE_USE_EXPERIMENT_CHECKPOINTER"]
+	cp := jsonwire.ViewObject(entry)
+	text, ok := jsonwire.String(entry)
 	if !ok {
-		return nil
+		text = cp.Text("stringValue")
 	}
-	exps, ok := modelExps["experiments"].(map[string]any)
-	if !ok {
-		return nil
-	}
-
-	var cp map[string]any
-	var rawJSON string
-	switch entry := exps["CASCADE_USE_EXPERIMENT_CHECKPOINTER"].(type) {
-	case map[string]any:
-		if rawStr, ok := entry["stringValue"].(string); ok && strings.TrimSpace(rawStr) != "" {
-			rawJSON = rawStr
-		} else {
-			cp = entry
-		}
-	case string:
-		if strings.TrimSpace(entry) == "" {
-			return nil
-		}
-		rawJSON = entry
-	default:
-		return nil
-	}
-	if rawJSON != "" {
-		if err := json.Unmarshal([]byte(rawJSON), &cp); err != nil {
+	if strings.TrimSpace(text) != "" {
+		data := []byte(text)
+		cp = jsonwire.ParseObject(data)
+		if cp == nil || jsonwire.CheckFloatRange(data) != nil {
 			return nil
 		}
 	}
@@ -393,32 +330,32 @@ func parseCheckpointExperimentPolicy(item map[string]any) *model.ModelCompressio
 	}
 
 	policy := model.ModelCompressionPolicy{
-		Enabled:                      valOr(itemBool(cp, "enabled"), false),
-		CheckpointModel:              model.FirstTrimmedMapString(cp, "checkpoint_model"),
-		Strategy:                     model.FirstTrimmedMapString(cp, "strategy"),
+		Enabled:                      valOr(cp.BoolPtr("enabled"), false),
+		CheckpointModel:              cp.FirstString("checkpoint_model"),
+		Strategy:                     cp.FirstString("strategy"),
 		MaxOverheadRatio:             parseFlexibleString(cp, "max_overhead_ratio"),
 		MovingWindowSize:             parseFlexibleString(cp, "moving_window_size"),
-		UseLastPlannerModel:          valOr(itemBool(cp, "use_last_planner_model"), false),
-		IsSync:                       valOr(itemBool(cp, "is_sync"), false),
+		UseLastPlannerModel:          valOr(cp.BoolPtr("use_last_planner_model"), false),
+		IsSync:                       valOr(cp.BoolPtr("is_sync"), false),
 		MaxUserRequests:              valOr(parseFlexibleInt(cp, "max_user_requests"), 0),
-		IncludeLastUserMessage:       valOr(itemBool(cp, "include_last_user_message"), false),
-		IncludeConversationLog:       valOr(itemBool(cp, "include_conversation_log"), false),
-		IncludeRunningTaskSnapshots:  valOr(itemBool(cp, "include_running_task_snapshots"), false),
-		IncludeSubagentSnapshots:     valOr(itemBool(cp, "include_subagent_snapshots"), false),
-		IncludeArtifactSnapshots:     valOr(itemBool(cp, "include_artifact_snapshots"), false),
-		UseModelReportedTokenCount:   valOr(itemBool(cp, "use_model_reported_token_count"), false),
-		SessionSummaryPromptOverride: rawStringField(cp, "session_summary_prompt_override"),
+		IncludeLastUserMessage:       valOr(cp.BoolPtr("include_last_user_message"), false),
+		IncludeConversationLog:       valOr(cp.BoolPtr("include_conversation_log"), false),
+		IncludeRunningTaskSnapshots:  valOr(cp.BoolPtr("include_running_task_snapshots"), false),
+		IncludeSubagentSnapshots:     valOr(cp.BoolPtr("include_subagent_snapshots"), false),
+		IncludeArtifactSnapshots:     valOr(cp.BoolPtr("include_artifact_snapshots"), false),
+		UseModelReportedTokenCount:   valOr(cp.BoolPtr("use_model_reported_token_count"), false),
+		SessionSummaryPromptOverride: cp.Text("session_summary_prompt_override"),
 		TokenThreshold:               valOr(parseFlexibleInt64(cp, "token_threshold"), 0),
 		MaxTokenLimit:                valOr(parseFlexibleInt64(cp, "max_token_limit"), 0),
 		MaxOutputTokens:              valOr(parseFlexibleInt64(cp, "max_output_tokens"), 0),
 	}
 
-	if retryObj, ok := cp["retry_config"].(map[string]any); ok {
+	if retryObj, ok := cp.LookupObject("retry_config"); ok {
 		policy.RetryConfig = model.CustomModelCheckpointRetryConfig{
 			MaxRetries:             valOr(parseFlexibleInt(retryObj, "max_retries"), 0),
 			InitialSleepDurationMs: valOr(parseFlexibleInt64(retryObj, "initial_sleep_duration_ms"), 0),
 			ExponentialMultiplier:  valOr(parseFlexibleInt(retryObj, "exponential_multiplier"), 0),
-			IncludeErrorFeedback:   valOr(itemBool(retryObj, "include_error_feedback"), false),
+			IncludeErrorFeedback:   valOr(retryObj.BoolPtr("include_error_feedback"), false),
 		}
 	}
 

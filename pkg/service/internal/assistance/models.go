@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/byok"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/providers"
@@ -265,10 +266,8 @@ func optimizeCatalogTextModel(m model.OfficialCatalogModel) bool {
 	if m.IsDeprecated {
 		return false
 	}
-	for _, key := range []string{"disabled", "isInternal", "is_internal", "isDeprecated", "is_deprecated", "deprecated"} {
-		if flag, _ := m.RawExtra[key].(bool); flag {
-			return false
-		}
+	if m.HasFlag("disabled", "isInternal", "is_internal", "isDeprecated", "is_deprecated", "deprecated") {
+		return false
 	}
 	methods := optimizeCatalogStrings(m.RawExtra, "supportedGenerationMethods", "supported_generation_methods")
 	if methods != nil && !model.ContainsTrimmedFold(methods, "generateContent", "streamGenerateContent") {
@@ -294,21 +293,19 @@ func optimizeTextCapabilities(roles, inputs, outputs []string, names ...string) 
 	return !model.HasNonTextTitleModality(names...)
 }
 
-func optimizeCatalogStrings(raw map[string]any, keys ...string) []string {
+func optimizeCatalogStrings(raw jsonwire.Object, keys ...string) []string {
 	for _, key := range keys {
-		switch v := raw[key].(type) {
-		case []any: // RawExtra comes from JSON.
-			values := make([]string, 0, len(v))
-			for _, item := range v {
-				if str, ok := item.(string); ok {
-					values = append(values, str)
+		if text, ok := raw.String(key); ok {
+			return []string{text}
+		}
+		if items := raw.Array(key); items != nil {
+			values := make([]string, 0, len(items))
+			for _, item := range items {
+				if text, ok := jsonwire.String(item); ok {
+					values = append(values, text)
 				}
 			}
 			return values
-		case []string:
-			return v
-		case string:
-			return []string{v}
 		}
 	}
 	return nil
