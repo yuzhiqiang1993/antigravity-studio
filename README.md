@@ -4,16 +4,16 @@
 
 # Antigravity Studio
 
-给 Antigravity 用的桌面端多账号调度与模型代理工具。纯本地网关，无遥测，不经过任何第三方中转服务器。
+给 Antigravity 用的桌面端多账号调度与模型代理工具。纯本地运行，无遥测，没有中转服务器。
 
 **简体中文** · [English](README.en.md)
 
 [![Release](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?style=flat-square&label=release&color=2ea44f)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/yuzhiqiang1993/antigravity-studio/total?style=flat-square&logo=github)](https://github.com/yuzhiqiang1993/antigravity-studio/releases)
 [![License](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](LICENSE)
-[![QQ 群](https://img.shields.io/badge/QQ%E7%BE%A4-613214996-12B7F5?style=flat-square)](#反馈与社区)
+[![QQ 群](https://img.shields.io/badge/QQ%E7%BE%A4-613214996-12B7F5?style=flat-square)](#支持)
 
-[功能](#功能) · [下载](#下载) · [使用](#使用) · [使用指南](https://yuzhiqiang1993.github.io/antigravity-studio/) · [界面截图](#界面截图) · [本地构建](#技术栈与本地构建) · [常见问题](#常见问题) · [更新日志](CHANGELOG.md)
+[功能演示](#功能演示) · [功能](#功能) · [下载](#下载) · [使用](#使用) · [使用指南](https://yuzhiqiang1993.github.io/antigravity-studio/) · [界面截图](#界面截图) · [常见问题](#常见问题) · [更新日志](CHANGELOG.md)
 
 </div>
 
@@ -24,6 +24,12 @@
   </picture>
 </p>
 
+## 功能演示
+
+https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
+
+> 2 分 18 秒中文演示：四端接入、多账号自动接力、单号代理与 Google 常用链接、BYOK 接 DeepSeek / Ollama、输入框状态栏、跨端会话和本地用量。
+
 ## 功能
 
 - **四个客户端都能接**：Antigravity App、Antigravity IDE、Antigravity CLI 和 VS Code 插件自动识别，点一下就能接入本地代理或切回官方直连。桌面端支持填附加启动参数，启动前还会先帮你查一遍节点和模型目录有没有异常。
@@ -32,7 +38,7 @@
 - **中枢拓扑 + 输入框状态栏（Composer HUD）**：哪条对话走了哪个号、为什么选它、上游实际回了什么模型，中枢页连线一眼看清，截图分享前点顶栏隐私模式就能隐藏敏感信息。支持的客户端还能在输入框上方挂一条轻量状态栏，直接看当前路由账号、剩余额度、输出速率和上下文占用，顺带一键优化提示词。
 - **子代理分流，省主力额度**：调研、浏览、审查这些子代理任务没必要全跑最贵的模型。设置里可以先定一条「全局兜底策略」，也能按角色或精确类型单独指定走官方默认、跟主会话，还是切到别的模型。
 - **跨端会话汇总与 AI 起名**：四个客户端的聊天记录收拢到一个列表里，按工程、来源、上下文水位或清理规则筛着看，能展开主会话和子代理的调用树和开销对比。默认标题看不出写的啥，点一下让指定模型生成几个短标题就行。
-- **本地用量、日志、加密同步与本机 AI 控制**：按时间段算 Token 拆解（普通输入、缓存读取、正文输出、思考推理）、缓存命中率和估算花费，支持自定义计费单价；支持账号池与 BYOK 配置的端到端加密备份同步（本地 / iCloud / WebDAV / S3 / GitHub），并内置环回鉴权的 `studioctl` CLI 与 MCP 控制面。请求不对劲时，去日志翻完整请求数据和选号决策，或者跑一遍网络体检定位卡在 DNS、直连还是本地网关。
+- **本地用量、日志和网络体检**：按时间段算 Token 拆解（普通输入、缓存读取、正文输出、思考推理）、缓存命中率和估算花费，也支持给自定义/中转模型配计费单价。请求不对劲时，去日志翻完整请求数据和选号决策，或者跑一遍网络体检定位卡在 DNS、直连还是本地网关。
 - **后台省内存，更新验签**：macOS、Windows、Linux 都有系统托盘；开了轻量模式，关掉主窗口就释放前端内存（macOS 顺便藏掉 Dock 图标），代理和调度在后台照常跑。应用内更新强制校验 Ed25519 签名和 SHA-256 摘要，校验不通过不会跳过验签。
 
 ## 下载
@@ -105,8 +111,6 @@ Antigravity 客户端 (App / IDE / CLI / VS Code 插件)
 
 ## 界面截图
 
-> 截图中的账号、会话和用量均为演示数据。
-
 <details>
 <summary>中枢界面、Composer HUD 状态栏与系统托盘</summary>
 
@@ -154,43 +158,12 @@ Antigravity 客户端 (App / IDE / CLI / VS Code 插件)
 
 </details>
 
-## 技术栈与本地构建
-
-Antigravity Studio 采用单进程本地桌面架构：
-
-- **后端与网关**：Go `1.27.3` + 纯 Go SQLite（`modernc.org/sqlite`），零 CGO 依赖
-- **桌面宿主**：MyGo `0.7.4`
-- **前端界面**：React 19 + TypeScript + Tailwind CSS v4 + Zustand + Vite 8（使用 Bun 管理依赖）
-
-复现 CI 构建请使用 **Go 1.27.3、Bun 1.3.14** 及 **Node.js 22.13+ LTS**（构建 Windows 安装包另需 NSIS `makensis`）。在仓库根目录执行：
-
-```bash
-# 安装根目录与前端依赖
-bun install --frozen-lockfile
-bun install --cwd frontend --frozen-lockfile
-
-# 启动桌面开发模式（热重载）
-bunx --no-install mygo dev
-
-# 构建当前平台安装包（可用 -platform 指定目标，如 darwin/arm64、windows/amd64）
-bunx --no-install mygo build
-```
-
-如果装了 [Task](https://taskfile.dev/)，可直接用 `task setup`、`task dev` 和 `task build`。需要与官方发布渠道同名的安装包并跑完产物检查时，在 macOS 或 Linux 上运行 `task release PLATFORM=darwin/arm64`（无 Task 时运行 `sh scripts/release-build.sh darwin/arm64`；打包不需要更新签名私钥，不会自动上传）。
-
-> MyGo 0.7.4 会在 Linux 安装包内写入打包时间戳，同源码重新构建时 `.deb` 和 `.tar.gz` 的 SHA-256 可能不同；请以官方发布附带的摘要校验你实际下载的那份安装包。
-
-开发验证请用隔离目录和夹具，不要触发发布工作流或上传进程内存转储。包职责、模块边界与开发约定见[开发指南](AGENTS.md)，提交 PR 前请看[贡献指南](CONTRIBUTING.md)。
-
 ## 常见问题
 
 <details>
 <summary>默认端口 8321 被占了怎么办？</summary>
 
-如果 `8321` 被占用，Studio 会依次尝试向后顺延绑定 `8322` 到 `8341` 中第一个可用端口（自定义端口被占时同样向后尝试最多 20 个端口，最高到 `65535`）。
-
-- 代理启动后，在「中枢」点实际监听地址即可复制；还指着旧端口的客户端需要重新点一次接入（CLI 用新启动命令重启）。
-- 如果顺延区间全被占了，去「设置 → 网络代理 → 本地代理服务」填一个空闲端口点「应用」即可。
+Studio 不会在后台悄悄换端口，免得把现有客户端配置搅乱。去「设置 → 网络代理」换个空闲端口，再按提示同步更新客户端的代理配置就行；还指着旧端口的客户端会连不上。
 
 </details>
 
@@ -215,34 +188,16 @@ bunx --no-install mygo build
 </details>
 
 <details>
-<summary>数据存在哪？哪些内容会离开电脑？</summary>
+<summary>数据存在哪？什么东西会发出去？</summary>
 
-账号凭据、配置、用量统计和调用日志都写在本机（会话列表还会读取各宿主本地会话文件或数据库），无遥测上报。**本地保存不等于纯离线运行**：
-
-| 使用的功能 | 请求发往哪里、携带什么 |
-| :--- | :--- |
-| 登录、令牌续签、额度与官方模型目录刷新 | 访问 Google 相应服务，按请求使用授权码、刷新令牌或访问令牌；启用自动刷新后会在后台定期查询。 |
-| 对话、AI 标题与提示词优化 | 官方请求发往 Google；BYOK 请求发往你配置的模型端点（也可为本地服务）。主动点 AI 标题或提示词优化时，对应文本会发给你选定的模型。 |
-| 侧栏网络状态、连通性测试与网络体检 | 侧栏按全局出站设置匿名访问 Cloudflare（仅保留地区码）和 Google 条款页；连通性测试与体检访问对应诊断或模型端点（点 AI 诊断建议时探测结果会作为模型输入）。 |
-| 加密备份同步（可选） | 仅在你主动配置后，将端到端加密后的备份密文读写到你指定的本地/iCloud 目录、WebDAV、S3 兼容存储或私有 GitHub 仓库。 |
-| 检查与下载更新 | 向项目 GitHub 发布渠道查询版本并下载对应平台安装包及签名清单，不携带任何账号凭据或会话数据。 |
-
-隐私模式只改变界面展示，不会擦除本地文件原值。公开贴图或发日志前请逐项检查邮箱、路径与凭据，不要上传账号导出文件。
+账号凭据、配置、用量统计和调用日志都存在你电脑本地，没有任何遥测上报。只有两类内容会离开本机：一是客户端发出的模型请求（直接发往 Google 或你自己配的服务商，走对应的出站代理）；二是你主动点 AI 生成标题或提示词优化时，对应文本会发给你选定的模型。截屏或导出日志分享前，记得先脱敏（中枢顶栏也可以直接开隐私模式）。
 
 </details>
 
-<details>
-<summary>Studio 和 Cockpit 怎么选？</summary>
-
-Antigravity Studio 侧重桌面端的账号池调度、第三方模型代理以及四个客户端的统一管理；[Antigravity IDE Cockpit](https://open-vsx.org/extension/yuzhiqiang/antigravity-ide-cockpit) 侧重 IDE 内部的轻量切号和上下文用量查看。看自己需要单用，也可以配合着一起用。
-
-</details>
-
-## 反馈与社区
+## 支持
 
 觉得顺手就点个 Star。
 
-- **安全问题**：请按[安全报告说明](SECURITY.md)私下报告，不要在公开 Issue 或群聊中贴漏洞细节。
 - **问题反馈与建议**：直接提 [GitHub Issues](https://github.com/yuzhiqiang1993/antigravity-studio/issues)，附上应用版本、系统版本、复现步骤和脱敏后的报错信息，别把 Token、Key 或私人对话贴上去。
 - **日常交流**：QQ 群 `613214996`（答疑与发版通知）。
 
@@ -255,5 +210,5 @@ Antigravity Studio 侧重桌面端的账号池调度、第三方模型代理以�
 
 ## 许可证与免责声明
 
-- **许可证**：项目自有源码采用 [MIT License](LICENSE)，使用、修改或再分发时请保留版权与许可声明。第三方依赖与素材按各自许可分发，包括 [Inter 字体（SIL OFL 1.1）](frontend/public/Inter%20Font%20License.txt)、[Lucide 图标（ISC / MIT）](frontend/public/lucide-react-LICENSE.txt) 等；项目许可不授予第三方商标权。
+- **许可证**：[MIT License](LICENSE)。
 - **免责声明**：独立第三方工具，与 Google 或 Antigravity 官方没有关联。请遵守各服务商的使用条款；多账号调度和独立出站代理绕不过服务商的权限、配额与风控，也不承诺防封号、持续可用或请求不中断。重要账号和数据请自行评估风险并做好备份。
