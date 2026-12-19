@@ -162,43 +162,14 @@ function CompactMetrics({ item, meta, tooltip }: {
   );
 }
 
-export const ActivityCompactRowContent: React.FC<ActivityCompactRowContentProps> = ({
-  item,
-  meta,
-  en,
-  searchTerm,
-  isClustered,
-  isFlatTimeline,
-  embedded,
-  hasTimelineSpine,
-  isFirstInCluster,
-  isLastInCluster,
-  hasDatePrefix,
-  compactActionTier,
-  compactRouteProfile,
-  compactAccountTier,
-  displayTime,
-  timeTitle,
-  showClusteredSubagentBadge,
-  subagentBadgeLabel,
-  subagentBadgeTooltip,
-  highlight,
-  renderSessionTitleNode,
-}) => {
+function compactRouteNodes({
+  item, meta, en, isClustered, isFlatTimeline, compactRouteProfile, highlight,
+}: ActivityCompactRowContentProps) {
   const { modelTooltipText, accountTooltipText, metricsTooltipText } = buildCompactRowTooltips(
     item,
     meta,
     en,
   );
-  const effectiveHasDate = hasDatePrefix ?? item.mainTime.includes(' ');
-  const {
-    gridClass,
-    gridStyle,
-    rowColClass,
-    sublineHideClass,
-    sessionOrderClass,
-  } = resolveCompactGridLayout(isClustered, effectiveHasDate, compactActionTier, compactAccountTier);
-
   const isStandalone = !isClustered && !isFlatTimeline;
   const showByokBadge = Boolean(
     !item.isOfficial && meta.accountLabel && (compactRouteProfile === 'mixed' || isStandalone),
@@ -214,6 +185,41 @@ export const ActivityCompactRowContent: React.FC<ActivityCompactRowContentProps>
       showByokBadge={showByokBadge}
     />
   );
+
+  return { compactModelNode, compactAccountNode, metricsTooltipText };
+}
+
+export const ActivityCompactRowContent: React.FC<ActivityCompactRowContentProps> = (props) => {
+  const {
+    item,
+    meta,
+    en,
+    searchTerm,
+    isClustered,
+    isFlatTimeline,
+    embedded,
+    hasTimelineSpine,
+    isFirstInCluster,
+    isLastInCluster,
+    hasDatePrefix,
+    compactActionTier,
+    compactAccountTier,
+    displayTime,
+    timeTitle,
+    showClusteredSubagentBadge,
+    subagentBadgeLabel,
+    subagentBadgeTooltip,
+    renderSessionTitleNode,
+  } = props;
+  const { compactModelNode, compactAccountNode, metricsTooltipText } = compactRouteNodes(props);
+  const effectiveHasDate = hasDatePrefix ?? item.mainTime.includes(' ');
+  const {
+    gridClass,
+    gridStyle,
+    rowColClass,
+    sublineHideClass,
+    sessionOrderClass,
+  } = resolveCompactGridLayout(isClustered, effectiveHasDate, compactActionTier, compactAccountTier);
 
   return (
     <div className={`relative transition-colors duration-150 ${meta.rowSurfaceClass}`}>

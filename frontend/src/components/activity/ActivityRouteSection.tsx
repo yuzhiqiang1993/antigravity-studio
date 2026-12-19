@@ -68,8 +68,7 @@ function ServiceTierRows({ routeMeta, s }: {
   );
 }
 
-/** 3. 路由与调用信息板块 */
-export const ActivityRouteSection: React.FC<{
+interface ActivityRouteProps {
   log: ActivityLog;
   purposeMeta: ReturnType<typeof resolveActivityPurposeMeta>;
   byok: ReturnType<typeof resolveByokDiagnostics>;
@@ -78,8 +77,11 @@ export const ActivityRouteSection: React.FC<{
   isDebugMode: boolean;
   en: boolean;
   s: I18nDictionary;
-}> = ({ log, purposeMeta, routeMeta, byok, isPrivacyMode, isDebugMode, en, s }) => {
-  const { purpose, sessionTitle, compressionText, toolName, actionText } = purposeMeta;
+}
+
+function AccountRouteRows({ log, routeMeta, s, en, isPrivacyMode }: Pick<ActivityRouteProps,
+  'log' | 'routeMeta' | 's' | 'en' | 'isPrivacyMode'
+>) {
   const {
     strategy,
     isDifferentAccount,
@@ -88,54 +90,11 @@ export const ActivityRouteSection: React.FC<{
     accountEmail,
     decisionReasonText,
   } = routeMeta;
-
-  const displayPath = isDebugMode ? log.path : log.path?.replace(/(\/models\/)[^/:?#]+/i, '$1{model}');
   const displayEmail = (email?: string | null) =>
     displayActivityEmail(email, isPrivacyMode, s.activityDetailOfficialAccount);
 
   return (
-    <SectionCard title={s.activityDetailRouteSection}>
-      <DetailRow name={s.activityDetailMethod} value={(log.method || '').toUpperCase()} mono />
-      <DetailRow name={s.activityDetailPath} value={displayPath} mono />
-      <DetailRow name={s.activityDetailTimestamp} value={formatDateTime(log.timestamp)} />
-      <DetailRow name={s.activityDetailContextStateLabel} value={compressionText} />
-      {toolName && <DetailRow name={s.activityDetailToolCall} value={actionText} />}
-      {byok && <DetailRow name={s.activityByokCalls} value={byok.attempts} />}
-      {byok && byok.prefix && (
-        <DetailRow name={s.activityByokPrefix} value={byok.prefix} />
-      )}
-      {log.retry_count > 0 && (
-        <DetailRow
-          name={s.activityRetryCount}
-          value={interpolateMessage(s.activityRetryBadge, { count: log.retry_count })}
-        />
-      )}
-      {byok && byok.reasons && (
-        <DetailRow name={s.activityRetryReasons} value={byok.reasons} />
-      )}
-      <DetailRow
-        name={s.activityDetailClientSource}
-        value={log.client_source || s.activityDetailUnknownHost}
-      />
-      {sessionTitle && (
-        <DetailRow
-          name={s.activityDetailSessionTitle}
-          value={sessionTitle}
-        />
-      )}
-      {log.session_id && (
-        <DetailRow
-          name={s.activityDetailStickySession}
-          value={<span title={log.session_id}>{log.session_id}</span>}
-          mono
-        />
-      )}
-      {purpose?.stepNumber != null && (
-        <DetailRow
-          name={s.activityDetailSessionStep}
-          value={interpolateMessage(s.activityDetailStepNumber, { step: purpose.stepNumber })}
-        />
-      )}
+    <>
       {strategy && (
         <DetailRow
           name={s.activityDetailStrategy}
@@ -180,6 +139,58 @@ export const ActivityRouteSection: React.FC<{
       {decisionReasonText && (
         <DetailRow name={s.activityDetailDecisionReason} value={decisionReasonText} />
       )}
+    </>
+  );
+}
+
+/** 3. 路由与调用信息板块 */
+export const ActivityRouteSection: React.FC<ActivityRouteProps> = ({ log, purposeMeta, routeMeta, byok, isPrivacyMode, isDebugMode, en, s }) => {
+  const { purpose, sessionTitle, compressionText, toolName, actionText } = purposeMeta;
+  const displayPath = isDebugMode ? log.path : log.path?.replace(/(\/models\/)[^/:?#]+/i, '$1{model}');
+  return (
+    <SectionCard title={s.activityDetailRouteSection}>
+      <DetailRow name={s.activityDetailMethod} value={(log.method || '').toUpperCase()} mono />
+      <DetailRow name={s.activityDetailPath} value={displayPath} mono />
+      <DetailRow name={s.activityDetailTimestamp} value={formatDateTime(log.timestamp)} />
+      <DetailRow name={s.activityDetailContextStateLabel} value={compressionText} />
+      {toolName && <DetailRow name={s.activityDetailToolCall} value={actionText} />}
+      {byok && <DetailRow name={s.activityByokCalls} value={byok.attempts} />}
+      {byok && byok.prefix && (
+        <DetailRow name={s.activityByokPrefix} value={byok.prefix} />
+      )}
+      {log.retry_count > 0 && (
+        <DetailRow
+          name={s.activityRetryCount}
+          value={interpolateMessage(s.activityRetryBadge, { count: log.retry_count })}
+        />
+      )}
+      {byok && byok.reasons && (
+        <DetailRow name={s.activityRetryReasons} value={byok.reasons} />
+      )}
+      <DetailRow
+        name={s.activityDetailClientSource}
+        value={log.client_source || s.activityDetailUnknownHost}
+      />
+      {sessionTitle && (
+        <DetailRow
+          name={s.activityDetailSessionTitle}
+          value={sessionTitle}
+        />
+      )}
+      {log.session_id && (
+        <DetailRow
+          name={s.activityDetailStickySession}
+          value={<span title={log.session_id}>{log.session_id}</span>}
+          mono
+        />
+      )}
+      {purpose?.stepNumber != null && (
+        <DetailRow
+          name={s.activityDetailSessionStep}
+          value={interpolateMessage(s.activityDetailStepNumber, { step: purpose.stepNumber })}
+        />
+      )}
+      <AccountRouteRows log={log} routeMeta={routeMeta} s={s} en={en} isPrivacyMode={isPrivacyMode} />
       <DetailRow
         name={s.activityDetailRouteMode}
         value={

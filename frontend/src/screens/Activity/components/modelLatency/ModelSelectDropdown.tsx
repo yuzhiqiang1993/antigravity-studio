@@ -21,18 +21,18 @@ interface ModelSelectDropdownProps {
   visibleEmpty: boolean;
 }
 
-function ModelSelectOptionRow({
+const ModelSelectOptionRow = React.memo(function ModelSelectOptionRow({
   stat,
   selected,
   highlighted,
-  onHover,
-  onToggle,
+  setHoveredModelId,
+  toggleModel,
 }: {
   stat: ModelLatencyStat;
   selected: boolean;
   highlighted: boolean;
-  onHover: (hovering: boolean) => void;
-  onToggle: () => void;
+  setHoveredModelId: ModelSelectDropdownProps['setHoveredModelId'];
+  toggleModel: ModelSelectDropdownProps['toggleModel'];
 }) {
   const label = modelDisplayName(stat);
   return (
@@ -40,9 +40,9 @@ function ModelSelectOptionRow({
       type="button"
       role="menuitemcheckbox"
       aria-checked={selected}
-      onMouseEnter={() => onHover(true)}
-      onMouseLeave={() => onHover(false)}
-      onClick={onToggle}
+      onMouseEnter={() => setHoveredModelId(stat.modelId)}
+      onMouseLeave={() => setHoveredModelId(null)}
+      onClick={() => toggleModel(stat.modelId)}
       className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors"
       style={{
         backgroundColor: highlighted
@@ -76,7 +76,7 @@ function ModelSelectOptionRow({
       </span>
     </button>
   );
-}
+});
 
 function ModelSelectMenuHeader({
   showSearch,
@@ -151,6 +151,39 @@ function ModelSelectMenuHeader({
   );
 }
 
+function ModelFilterTrigger({ isFiltered, triggerLabel, open, onOpenChange, onSelectAll }:
+  Pick<ModelSelectDropdownProps, 'isFiltered' | 'open' | 'onOpenChange' | 'onSelectAll'> & { triggerLabel: string }
+) {
+  const { s } = useTranslation();
+  return (
+    <StudioChipTrigger height={30} active={isFiltered} onClick={() => onOpenChange(!open)}>
+      <Filter size={12} className="shrink-0 opacity-75" />
+      <span className="truncate">{triggerLabel}</span>
+      {isFiltered && (
+        <span
+          role="button"
+          tabIndex={0}
+          aria-label={s.activityModelLatencyFilterSelectAll}
+          onClick={(e) => {
+            e.stopPropagation();
+            onSelectAll();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              e.stopPropagation();
+              onSelectAll();
+            }
+          }}
+          className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full opacity-75 hover:bg-black/10 hover:opacity-100 dark:hover:bg-white/15"
+        >
+          <X size={11} strokeWidth={2.5} />
+        </span>
+      )}
+    </StudioChipTrigger>
+  );
+}
+
 export function ModelSelectDropdown({
   open,
   onOpenChange,
@@ -181,31 +214,13 @@ export function ModelSelectDropdown({
 
   return (
     <div className="relative">
-      <StudioChipTrigger height={30} active={isFiltered} onClick={() => onOpenChange(!open)}>
-        <Filter size={12} className="shrink-0 opacity-75" />
-        <span className="truncate">{triggerLabel}</span>
-        {isFiltered && (
-          <span
-            role="button"
-            tabIndex={0}
-            aria-label={s.activityModelLatencyFilterSelectAll}
-            onClick={(e) => {
-              e.stopPropagation();
-              onSelectAll();
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                e.stopPropagation();
-                onSelectAll();
-              }
-            }}
-            className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full opacity-75 hover:bg-black/10 hover:opacity-100 dark:hover:bg-white/15"
-          >
-            <X size={11} strokeWidth={2.5} />
-          </span>
-        )}
-      </StudioChipTrigger>
+      <ModelFilterTrigger
+        triggerLabel={triggerLabel}
+        isFiltered={isFiltered}
+        open={open}
+        onOpenChange={onOpenChange}
+        onSelectAll={onSelectAll}
+      />
 
       <StudioDropdownMenu
         open={open}
@@ -242,8 +257,8 @@ export function ModelSelectDropdown({
                 stat={stat}
                 selected={!excludedModels.has(stat.modelId)}
                 highlighted={hoveredModelId === stat.modelId}
-                onHover={(hovering) => setHoveredModelId(hovering ? stat.modelId : null)}
-                onToggle={() => toggleModel(stat.modelId)}
+                setHoveredModelId={setHoveredModelId}
+                toggleModel={toggleModel}
               />
             ))
           )}
