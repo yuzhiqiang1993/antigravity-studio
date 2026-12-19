@@ -13,15 +13,12 @@ func (s *StudioService) usageReports() *reports.Usage {
 }
 
 func (s *StudioService) overview() *reports.Overview {
-	view := &reports.Overview{
+	return &reports.Overview{
 		State: &s.reports, Activity: s.activityStore, Accounts: s.accountStore, Config: s.configStore,
 		Pool: s.accountPool, Proxy: s.proxyServer, Hosts: s.GetHosts, Sessions: s.sessions, Relay: s.relay,
-		GatewayPort: s.gatewayPort, WindowVisible: s.isMainWindowVisible, UpdateConfig: s.updateConfig,
+		GatewayPort: s.gatewayPort, WindowVisible: s.isMainWindowVisible,
 	}
-	if s.eventBus != nil {
-		view.EmitProxyStatus = s.eventBus.EmitProxyStatusChanged
-	}
-	return view
+
 }
 
 // GetOverviewData 聚合全景调度驾驶舱综合状态数据。
@@ -32,11 +29,6 @@ func (s *StudioService) GetOverviewData() (*model.OverviewData, error) {
 // GetSummary 获取系统汇总指标。
 func (s *StudioService) GetSummary() model.SystemSummaryDTO {
 	return s.overview().GetSummary()
-}
-
-// RestartProxy 切换网关监听并持久化实际端口，失败时保留原监听和配置。
-func (s *StudioService) RestartProxy(desiredPort int) (int, error) {
-	return s.overview().RestartProxy(desiredPort)
 }
 
 // GetUsageStats 聚合指定时间跨度的用量统计实体。
