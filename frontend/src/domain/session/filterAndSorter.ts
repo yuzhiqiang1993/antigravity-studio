@@ -490,6 +490,7 @@ export function isSameSessionSummary(previous: SessionSummary, next: SessionSumm
     previous.workspacePath === next.workspacePath &&
     previous.workspaceName === next.workspaceName &&
     previous.sourceType === next.sourceType &&
+    previous.handoffTarget === next.handoffTarget &&
     previous.sourceInferred === next.sourceInferred &&
     previous.sourceDetectionIncomplete === next.sourceDetectionIncomplete &&
     previous.sourceUnknown === next.sourceUnknown &&

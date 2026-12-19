@@ -63,8 +63,8 @@ export const SessionHandoffDialog: React.FC<SessionHandoffDialogProps> = ({
   onCompleted,
 }) => {
   const { t } = useTranslation();
-  const toApp = session.sourceType === 'CLI';
-  const target = toApp ? 'shared_app' : 'cli';
+  const target = session.handoffTarget;
+  const toApp = target === 'shared_app';
 
   const [projects, setProjects] = useState<SessionHandoffProjectOption[]>([]);
   const [selectedProjectID, setSelectedProjectID] = useState('');

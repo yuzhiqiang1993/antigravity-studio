@@ -31,8 +31,8 @@ function SessionActionButtons({
 }: SessionActionButtonsProps) {
   const pinActionLabel = t(session.isPinned ? 'sessionsUnpin' : 'sessionsTogglePin');
   const moveLabel = t('sessionsMoveWorkspace');
-  const isCLI = session.sourceType === 'CLI';
-  const handoffLabel = t(isCLI ? 'sessionsHandoffToApp' : 'sessionsHandoffToCLI');
+  const toApp = session.handoffTarget === 'shared_app';
+  const handoffLabel = t(toApp ? 'sessionsHandoffToApp' : 'sessionsHandoffToCLI');
   const renameLabel = t('sessionsRenameAiHint');
   const revealLabel = t('sessionsOpenWorkspace');
   const deleteLabel = t('sessionsDelete');
@@ -83,7 +83,7 @@ function SessionActionButtons({
             onClick={() => onHandoff(session)}
             className="flex h-5.5 w-5.5 items-center justify-center rounded text-[var(--studio-icon-muted)] transition-[scale,background-color,color] duration-150 hover:text-[var(--studio-text-accent)] hover:bg-[var(--md-sys-color-surface-variant)] active:scale-95 cursor-pointer"
           >
-            {isCLI ? <MonitorUp size={12.5} /> : <Terminal size={12.5} />}
+            {toApp ? <MonitorUp size={12.5} /> : <Terminal size={12.5} />}
           </button>
         </StudioTooltip>
       )}

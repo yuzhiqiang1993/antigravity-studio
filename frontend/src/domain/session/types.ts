@@ -45,6 +45,7 @@ export interface SessionSummary {
   /** 工作区展示名 */
   workspaceName: string;
   sourceType: SessionSourceType | null;
+  handoffTarget: 'cli' | 'shared_app';
   sourceHosts?: SessionSourceType[];
   sourceInferredHosts?: SessionSourceType[];
   sourceInferred?: boolean;

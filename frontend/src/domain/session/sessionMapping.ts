@@ -19,6 +19,8 @@ export function mapSessionItemToSummary(item: SessionItem): SessionSummary {
   const inferredHosts = new Set((rawInferredHosts ?? []).filter(isKnownHost).map((host) => HOSTS[host]));
   const legacySource = normalizeSessionSource(item.source_type);
   const sourceHosts = hasNewSources ? HOST_ORDER.filter((host) => hosts.has(host)) : legacySource ? [legacySource] : [];
+  // 多个宿主可引用同一会话，按后端选中的物理来源确定接力方向。
+  const handoffSource = sourceHosts.length === 1 ? sourceHosts[0] : legacySource;
   const sourceInferredHosts = rawInferredHosts !== null
     ? sourceHosts.filter((host) => inferredHosts.has(host))
     : item.source_inferred ? sourceHosts : [];
@@ -37,6 +39,7 @@ export function mapSessionItemToSummary(item: SessionItem): SessionSummary {
     workspacePaths: item.workspace_paths || (item.workspace_path ? [item.workspace_path] : []),
     workspaceName: item.workspace_name || '',
     sourceType: hasNewSources ? null : legacySource,
+    handoffTarget: handoffSource === 'CLI' ? 'shared_app' : 'cli',
     sourceHosts,
     sourceInferredHosts,
     sourceInferred: Boolean(item.source_inferred),
