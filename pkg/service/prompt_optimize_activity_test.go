@@ -9,12 +9,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auxiliary"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
@@ -130,8 +132,8 @@ func TestBYOKPromptOptimizeSingleActivity(t *testing.T) {
 				if item.SessionID == nil || *item.SessionID != "opt-conversation" || item.ClientSource == nil || *item.ClientSource != "Antigravity IDE" || item.CompressionState == nil || *item.CompressionState != "prompt_optimize" || item.ExtraMetadataJSON == nil {
 					t.Fatalf("incorrect optimization attribution: %+v", item)
 				}
-				var meta map[string]any
-				if err := json.Unmarshal([]byte(*item.ExtraMetadataJSON), &meta); err != nil || meta["purpose_subtype"] != "prompt_optimize" || meta["prompt_optimize_operation_id"] != "opt-operation" {
+				var meta jsonwire.Object
+				if err := json.Unmarshal([]byte(*item.ExtraMetadataJSON), &meta); err != nil || meta.Text("purpose_subtype") != "prompt_optimize" || meta.Text("prompt_optimize_operation_id") != "opt-operation" {
 					t.Fatalf("incorrect optimization metadata: %v, err=%v", meta, err)
 				}
 			}
@@ -181,16 +183,16 @@ func assertOptimizeResult(t *testing.T, tc optimizeActivityCase, final model.Act
 	} else if final.TotalTokens == nil || *final.TotalTokens != tc.wantTotal {
 		t.Fatalf("unexpected tokens: %+v", final)
 	}
-	var meta map[string]any
+	var meta jsonwire.Object
 	if err := json.Unmarshal([]byte(*final.ExtraMetadataJSON), &meta); err != nil {
 		t.Fatal(err)
 	}
 	_, hasCost := meta["cost_usd"]
 	_, hasSavings := meta["savings_usd"]
-	if hasCost != tc.wantCost || hasSavings != tc.wantCost || meta["pricing_matched"] != tc.wantCost {
+	if hasCost != tc.wantCost || hasSavings != tc.wantCost || string(meta["pricing_matched"]) != strconv.FormatBool(tc.wantCost) {
 		t.Fatalf("unexpected pricing metadata: %v", meta)
 	}
-	if tc.name == "explicit zero" && (meta["cost_usd"] != float64(0) || meta["cost_lower_bound"] != false || final.InputTokens == nil || *final.InputTokens != 0 || final.OutputTokens == nil || *final.OutputTokens != 0) {
+	if cost, ok := meta.Float("cost_usd"); tc.name == "explicit zero" && (!ok || cost != 0 || string(meta["cost_lower_bound"]) != "false" || final.InputTokens == nil || *final.InputTokens != 0 || final.OutputTokens == nil || *final.OutputTokens != 0) {
 		t.Fatalf("explicit zero lost: row=%+v meta=%v", final, meta)
 	}
 	if tc.status >= 400 && (final.ErrorSource == nil || *final.ErrorSource != "UPSTREAM_RESPONSE" || final.ErrorMessage == nil || strings.Contains(*final.ErrorMessage, privateError)) {

@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
@@ -156,12 +158,12 @@ func TestSubagentModelPolicyGatewayRoutingMatrix(t *testing.T) {
 	)
 	parentMap[childSID] = parentSID
 
-	var officialBodies []map[string]any
+	var officialBodies []jsonwire.Object
 	officialUpstream := captureSubagentUpstream(t, &officialBodies, `{"response":{"modelVersion":"upstream-official","candidates":[{"content":{"role":"model","parts":[{"text":"ok"}]}}]}}`)
 	t.Setenv("ANTIGRAVITY_CLOUD_CODE_URL", officialUpstream.URL)
 	srv.httpClient = officialUpstream.Client()
 
-	var byokBodies []map[string]any
+	var byokBodies []jsonwire.Object
 	byokUpstream := captureSubagentUpstream(t, &byokBodies, `{"id":"chatcmpl-1","model":"deepseek-v3","choices":[{"index":0,"message":{"role":"assistant","content":"byok ok"},"finish_reason":"stop"}]}`)
 
 	configureSubagentBYOK(t, cfgStore, byokUpstream.URL)
@@ -176,19 +178,16 @@ func TestSubagentModelPolicyGatewayRoutingMatrix(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	checkOfficial := func(rec *httptest.ResponseRecorder, count int, wantModel string) map[string]any {
+	checkOfficial := func(rec *httptest.ResponseRecorder, count int, wantModel string) jsonwire.Object {
 		t.Helper()
 		if rec.Code != http.StatusOK || len(officialBodies) != count {
 			t.Fatalf("official %s: code=%d calls=%d, want 200 and %d calls", wantModel, rec.Code, len(officialBodies), count)
 		}
 		body := officialBodies[count-1]
-		if body["model"] != wantModel {
-			t.Fatalf("expected official model %s, got %v", wantModel, body["model"])
+		if body.Text("model") != wantModel {
+			t.Fatalf("expected official model %s, got %v", wantModel, body.Text("model"))
 		}
-		request, _ := body["request"].(map[string]any)
-		generation, _ := request["generationConfig"].(map[string]any)
-		thinking, _ := generation["thinkingConfig"].(map[string]any)
-		return thinking
+		return body.Object("request").Object("generationConfig").Object("thinkingConfig")
 	}
 
 	// 1. Custom 官方模型（Argon Medium -> Flash High），同时验证思考档位从 MEDIUM 校准为 HIGH，且不误伤 agent_monitoring。
@@ -196,54 +195,54 @@ func TestSubagentModelPolicyGatewayRoutingMatrix(t *testing.T) {
 	setPolicy(flashPolicy)
 
 	// 1a. 后台 agent_monitoring 携带子代理特征词：不得被重写
-	rec := sendCloudCode("", "gemini-3.5-flash-lite", "agent_monitoring", "agent_monitoring/1", "thinkingLevel", "MINIMAL", "You are a specialized agent. reply to your parent.")
+	rec := sendCloudCode("", "gemini-3.5-flash-lite", "agent_monitoring", "agent_monitoring/1", testThinkingConfig{Level: "MINIMAL"}, "You are a specialized agent. reply to your parent.")
 	checkOfficial(rec, 1, "gemini-3.5-flash-lite")
 
 	// 1b. 主会话请求：不得被重写，且记录主会话当前模型
-	rec = sendCloudCode(parentSID, "gemini-4-argon-medium", "agent", "agent/"+parentSID+"/1", "thinkingLevel", "MEDIUM", "spawn subagent")
+	rec = sendCloudCode(parentSID, "gemini-4-argon-medium", "agent", "agent/"+parentSID+"/1", testThinkingConfig{Level: "MEDIUM"}, "spawn subagent")
 	checkOfficial(rec, 2, "gemini-4-argon-medium")
 
 	// 1c. 子代理请求（默认 inherit 携带父模型 Argon Medium）：网关实时重写为 gemini-3.8-flash-high 并校准 thinkingLevel=HIGH
-	rec = sendCloudCode(childSID, "gemini-4-argon-medium", "agent", "agent/"+childSID+"/1", "thinkingLevel", "MEDIUM", "hello from subagent")
+	rec = sendCloudCode(childSID, "gemini-4-argon-medium", "agent", "agent/"+childSID+"/1", testThinkingConfig{Level: "MEDIUM"}, "hello from subagent")
 	tcMap := checkOfficial(rec, 3, "gemini-3.8-flash-high")
-	if tcMap["thinkingLevel"] != "HIGH" {
+	if tcMap.Text("thinkingLevel") != "HIGH" {
 		t.Fatalf("expected thinkingLevel calibrated to HIGH, got %+v", tcMap)
 	}
 
 	// 1d. Custom 官方预算型模型（gemini-2.5-pro）：thinkingLevel 应切换为 thinkingBudget=1024
 	setPolicy(model.SubagentModelPolicy{Mode: model.SubagentModelModeCustom, ModelID: new("gemini-2.5-pro")})
-	rec = sendCloudCode(childSID, "gemini-4-argon-medium", "agent", "agent/"+childSID+"/2", "thinkingLevel", "MEDIUM", "budget model test")
+	rec = sendCloudCode(childSID, "gemini-4-argon-medium", "agent", "agent/"+childSID+"/2", testThinkingConfig{Level: "MEDIUM"}, "budget model test")
 	tcPro := checkOfficial(rec, 4, "gemini-2.5-pro")
-	if tcPro["thinkingLevel"] != nil || tcPro["thinkingBudget"] != float64(1024) {
+	if tcPro.Present("thinkingLevel") || string(tcPro["thinkingBudget"]) != "1024" {
 		t.Fatalf("expected thinkingBudget=1024 without thinkingLevel, got %+v", tcPro)
 	}
 
 	// 2. Custom BYOK 模型（主会话官方 Argon Medium -> 子代理不支持推理的 BYOK DeepSeek V3）：
 	// 源模型遗留的 thinkingLevel 必须被剥离，否则 ResolveExecution 会因不支持推理返回 400。
 	setPolicy(model.SubagentModelPolicy{Mode: model.SubagentModelModeCustom, ModelID: new("byok-deepseek-v3")})
-	rec = sendCloudCode(childSID, "gemini-4-argon-medium", "agent", "agent/"+childSID+"/3", "thinkingLevel", "MEDIUM", "official to byok")
-	if rec.Code != http.StatusOK || len(byokBodies) != 1 || byokBodies[0]["model"] != "deepseek-v3" {
+	rec = sendCloudCode(childSID, "gemini-4-argon-medium", "agent", "agent/"+childSID+"/3", testThinkingConfig{Level: "MEDIUM"}, "official to byok")
+	if rec.Code != http.StatusOK || len(byokBodies) != 1 || byokBodies[0].Text("model") != "deepseek-v3" {
 		t.Fatalf("subagent official->BYOK failed: code=%d resp=%s byokBodies=%+v", rec.Code, rec.Body.String(), byokBodies)
 	}
 
 	// 3. 主会话 BYOK (byok-deepseek-v3) -> 子代理全局指定官方模型 (gemini-3.8-flash-high)：应留在官方链路
 	setPolicy(flashPolicy)
-	rec = sendCloudCode(childSID, "byok-deepseek-v3", "agent", "agent/"+childSID+"/4", "thinkingBudget", -1, "byok to official")
+	rec = sendCloudCode(childSID, "byok-deepseek-v3", "agent", "agent/"+childSID+"/4", testThinkingConfig{Budget: new(-1)}, "byok to official")
 	tcFromBYOK := checkOfficial(rec, 5, "gemini-3.8-flash-high")
-	if tcFromBYOK["thinkingBudget"] != nil || tcFromBYOK["thinkingLevel"] != "HIGH" {
+	if tcFromBYOK.Present("thinkingBudget") || tcFromBYOK.Text("thinkingLevel") != "HIGH" {
 		t.Fatalf("expected HIGH without thinkingBudget, got %+v", tcFromBYOK)
 	}
 
 	// 4. 目标模型已失效（已删除/禁用的 byok-* 或本地禁用的官方模型）：自动回退原请求模型，绝不把失效 byok ID 漏给官方上游
 	setPolicy(model.SubagentModelPolicy{Mode: model.SubagentModelModeCustom, ModelID: new("byok-deleted-variant")})
-	rec = sendCloudCode(childSID, "gemini-4-argon-medium", "agent", "agent/"+childSID+"/5", "thinkingLevel", "MEDIUM", "fallback test")
+	rec = sendCloudCode(childSID, "gemini-4-argon-medium", "agent", "agent/"+childSID+"/5", testThinkingConfig{Level: "MEDIUM"}, "fallback test")
 	checkOfficial(rec, 6, "gemini-4-argon-medium")
 
 	// 5. Inherit（跟随主模型）：子代理若因显式档位发来 gemini-3.8-flash-tiered，网关强制对齐回父会话的 gemini-4-argon-medium
 	setPolicy(model.SubagentModelPolicy{Mode: model.SubagentModelModeInherit})
-	rec = sendCloudCode(childSID, "gemini-3.8-flash-tiered", "agent", "agent/"+childSID+"/6", "thinkingLevel", "HIGH", "inherit align test")
+	rec = sendCloudCode(childSID, "gemini-3.8-flash-tiered", "agent", "agent/"+childSID+"/6", testThinkingConfig{Level: "HIGH"}, "inherit align test")
 	tcInherit := checkOfficial(rec, 7, "gemini-4-argon-medium")
-	if tcInherit["thinkingLevel"] != "MEDIUM" {
+	if tcInherit.Text("thinkingLevel") != "MEDIUM" {
 		t.Fatalf("expected inherited MEDIUM thinking level, got %+v", tcInherit)
 	}
 
@@ -400,25 +399,28 @@ func checkRewrittenSubagentLog(t *testing.T, actStore *store.ActivityStore, chil
 
 }
 
-func cloudCodeSender(t *testing.T, srv *Server) func(string, string, string, string, string, any, string) *httptest.ResponseRecorder {
-	return func(sessionID, modelID, reqType, reqID, thinkingKey string, thinkingVal any, text string) *httptest.ResponseRecorder {
+type testThinkingConfig struct {
+	Include bool   `json:"includeThoughts"`
+	Level   string `json:"thinkingLevel,omitempty"`
+	Budget  *int   `json:"thinkingBudget,omitempty"`
+}
+
+func cloudCodeSender(t *testing.T, srv *Server) func(string, string, string, string, testThinkingConfig, string) *httptest.ResponseRecorder {
+	return func(sessionID, modelID, reqType, reqID string, thinking testThinkingConfig, text string) *httptest.ResponseRecorder {
 		t.Helper()
-		tc := map[string]any{"includeThoughts": true}
-		if thinkingKey != "" {
-			tc[thinkingKey] = thinkingVal
+		thinking.Include = true
+		config, err := json.Marshal(thinking)
+		if err != nil {
+			t.Fatal(err)
 		}
-		payload := map[string]any{
-			"project":     "aicode-consumers",
-			"requestType": reqType,
-			"requestId":   reqID,
-			"model":       modelID,
-			"request": map[string]any{
-				"contents":         []any{map[string]any{"role": "user", "parts": []any{map[string]any{"text": text}}}},
-				"generationConfig": map[string]any{"thinkingConfig": tc},
-			},
-		}
-		raw, _ := json.Marshal(payload)
-		req := httptest.NewRequest(http.MethodPost, "/v1internal:generateContent", strings.NewReader(string(raw))).WithContext(context.Background())
+		raw := fmt.Sprintf(`{
+			"project":"aicode-consumers", "requestType":%s, "requestId":%s, "model":%s,
+			"request":{
+				"contents":[{"role":"user","parts":[{"text":%s}]}],
+				"generationConfig":{"thinkingConfig":%s}
+			}
+		}`, jsonwire.Scalar(reqType), jsonwire.Scalar(reqID), jsonwire.Scalar(modelID), jsonwire.Scalar(text), config)
+		req := httptest.NewRequest(http.MethodPost, "/v1internal:generateContent", strings.NewReader(raw)).WithContext(context.Background())
 		req.Header.Set("Authorization", "Bearer official-token")
 		if sessionID != "" {
 			req.Header.Set("X-Session-Id", sessionID)
@@ -429,11 +431,11 @@ func cloudCodeSender(t *testing.T, srv *Server) func(string, string, string, str
 	}
 }
 
-func captureSubagentUpstream(t *testing.T, bodies *[]map[string]any, response string) *httptest.Server {
+func captureSubagentUpstream(t *testing.T, bodies *[]jsonwire.Object, response string) *httptest.Server {
 	t.Helper()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
-		var decoded map[string]any
+		var decoded jsonwire.Object
 		_ = json.Unmarshal(raw, &decoded)
 		*bodies = append(*bodies, decoded)
 		w.Header().Set("Content-Type", "application/json")

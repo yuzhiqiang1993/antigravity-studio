@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 )
@@ -117,7 +118,7 @@ func TestHistoryParseGeminiResultsBeforeUserText(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var output map[string]any
+		var output jsonwire.Object
 		if err := json.Unmarshal(raw, &output); err != nil {
 			t.Fatal(err)
 		}
@@ -126,11 +127,11 @@ func TestHistoryParseGeminiResultsBeforeUserText(t *testing.T) {
 			t.Fatalf("Chat history = %s", raw)
 		}
 		for i, role := range []string{"assistant", "tool", "tool", "user"} {
-			if objectField(t, messages[i], "message")["role"] != role {
+			if objectField(t, messages[i], "message").Text("role") != role {
 				t.Fatalf("Chat history order = %s", raw)
 			}
 		}
-		if objectField(t, messages[1], "result B")["tool_call_id"] != "B" || objectField(t, messages[2], "result A")["tool_call_id"] != "A" || objectField(t, messages[3], "user")["content"] != "continue" {
+		if objectField(t, messages[1], "result B").Text("tool_call_id") != "B" || objectField(t, messages[2], "result A").Text("tool_call_id") != "A" || objectField(t, messages[3], "user").Text("content") != "continue" {
 			t.Fatalf("Chat history contents = %s", raw)
 		}
 	}

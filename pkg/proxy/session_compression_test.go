@@ -24,25 +24,34 @@ func TestDetectRequestPurposeIgnoresKeywordsQuotedInHistory(t *testing.T) {
 		"You title chapters of a conversation.\n" +
 		"You are a search engine bot.\n"
 
+	bodyWithHistory := func(requestID, requestType, text, system string) []byte {
+		type message struct {
+			Role  string              `json:"role,omitempty"`
+			Parts []map[string]string `json:"parts"`
+		}
+		var body struct {
+			ID      string `json:"requestId"`
+			Type    string `json:"requestType,omitempty"`
+			Request struct {
+				Contents []message `json:"contents"`
+				System   *message  `json:"systemInstruction,omitempty"`
+			} `json:"request"`
+		}
+		body.ID, body.Type = requestID, requestType
+		body.Request.Contents = []message{{Role: "user", Parts: []map[string]string{{"text": text}}}}
+		if system != "" {
+			body.Request.System = &message{Parts: []map[string]string{{"text": system}}}
+		}
+		raw, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+
 	t.Run("5-segment checkpoint compression never hijacked by history text", func(t *testing.T) {
-		body, _ := json.Marshal(map[string]any{
-			"requestId": "checkpoint/" + sessionID + "/1794406592697/" + subID + "/2072",
-			"request": map[string]any{
-				"contents": []map[string]any{
-					{
-						"role": "user",
-						"parts": []map[string]any{
-							{"text": "<CONTEXT_SUMMARY>\nPrevious summary\n</CONTEXT_SUMMARY>\n" + quotedHistory},
-						},
-					},
-				},
-				"systemInstruction": map[string]any{
-					"parts": []map[string]any{
-						{"text": "Write a continuation summary for the conversation."},
-					},
-				},
-			},
-		})
+		body := bodyWithHistory("checkpoint/"+sessionID+"/1794406592697/"+subID+"/2072", "",
+			"<CONTEXT_SUMMARY>\nPrevious summary\n</CONTEXT_SUMMARY>\n"+quotedHistory, "Write a continuation summary for the conversation.")
 		info := requestctx.DetectRequestPurpose(body, "/v1internal:streamGenerateContent", "gemini-3.8-flash-high")
 		if info.CompressionState != requestctx.CompressionStateCompressionTask {
 			t.Fatalf("CompressionState = %q, want %q", info.CompressionState, requestctx.CompressionStateCompressionTask)
@@ -56,19 +65,8 @@ func TestDetectRequestPurposeIgnoresKeywordsQuotedInHistory(t *testing.T) {
 	})
 
 	t.Run("main agent request never hijacked by safety rater keywords inside history", func(t *testing.T) {
-		body, _ := json.Marshal(map[string]any{
-			"requestId": "agent/" + sessionID + "/1794407759019/" + subID + "/457",
-			"request": map[string]any{
-				"contents": []map[string]any{
-					{
-						"role": "user",
-						"parts": []map[string]any{
-							{"text": "<CONTEXT_SUMMARY>\nCompressed history\n</CONTEXT_SUMMARY>\n" + quotedHistory},
-						},
-					},
-				},
-			},
-		})
+		body := bodyWithHistory("agent/"+sessionID+"/1794407759019/"+subID+"/457", "",
+			"<CONTEXT_SUMMARY>\nCompressed history\n</CONTEXT_SUMMARY>\n"+quotedHistory, "")
 		info := requestctx.DetectRequestPurpose(body, "/v1internal:streamGenerateContent", "gemini-3.8-flash-high")
 		if info.CompressionState != requestctx.CompressionStateCompressed {
 			t.Fatalf("CompressionState = %q, want %q", info.CompressionState, requestctx.CompressionStateCompressed)
@@ -79,20 +77,8 @@ func TestDetectRequestPurposeIgnoresKeywordsQuotedInHistory(t *testing.T) {
 	})
 
 	t.Run("2-segment checkpoint only classifies as title_generation via systemInstruction", func(t *testing.T) {
-		body, _ := json.Marshal(map[string]any{
-			"requestId":   "checkpoint/22222222-3333-4444-5555-666666666666",
-			"requestType": "checkpoint",
-			"request": map[string]any{
-				"contents": []map[string]any{
-					{
-						"role": "user",
-						"parts": []map[string]any{
-							{"text": quotedHistory},
-						},
-					},
-				},
-			},
-		})
+		body := bodyWithHistory("checkpoint/22222222-3333-4444-5555-666666666666", "checkpoint",
+			quotedHistory, "")
 		info := requestctx.DetectRequestPurpose(body, "/v1internal:generateContent", "gemini-3.5-flash-lite")
 		if info.CompressionState == requestctx.CompressionStateTitleGeneration || info.CompressionState == requestctx.CompressionStateChapterTitle {
 			t.Fatalf("unexpected title classification when systemInstruction is absent: %q", info.CompressionState)
@@ -100,20 +86,8 @@ func TestDetectRequestPurposeIgnoresKeywordsQuotedInHistory(t *testing.T) {
 	})
 
 	t.Run("explicit agent_monitoring still classified via requestId", func(t *testing.T) {
-		body, _ := json.Marshal(map[string]any{
-			"requestId":   "agent_monitoring/1b01e7a9-3dbe-4daf-8765-e807e9d079f3",
-			"requestType": "agent_monitoring",
-			"request": map[string]any{
-				"contents": []map[string]any{
-					{
-						"role": "user",
-						"parts": []map[string]any{
-							{"text": "You are a safety and security rater.\n<STEP_2>Verify</STEP_2>\n<PENDING_TOOL_CALL>\nTool: run_command\nArguments: {\"CommandLine\":\"git status\"}\n</PENDING_TOOL_CALL>"},
-						},
-					},
-				},
-			},
-		})
+		body := bodyWithHistory("agent_monitoring/1b01e7a9-3dbe-4daf-8765-e807e9d079f3", "agent_monitoring",
+			"You are a safety and security rater.\n<STEP_2>Verify</STEP_2>\n<PENDING_TOOL_CALL>\nTool: run_command\nArguments: {\"CommandLine\":\"git status\"}\n</PENDING_TOOL_CALL>", "")
 		info := requestctx.DetectRequestPurpose(body, "/v1internal:generateContent", "gemini-3.5-flash-lite")
 		if info.CompressionState != requestctx.CompressionStateAgentMonitoring {
 			t.Fatalf("CompressionState = %q, want %q", info.CompressionState, requestctx.CompressionStateAgentMonitoring)

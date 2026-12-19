@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/sse"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
@@ -87,11 +88,11 @@ func TestOfficialErrorActivity(t *testing.T) {
 					if entry.ErrorSource == nil || *entry.ErrorSource != "UPSTREAM_RESPONSE" || entry.RetryCount != wantAttempts-1 {
 						t.Fatalf("source/retries: %+v", entry)
 					}
-					var meta map[string]any
+					var meta jsonwire.Object
 					if entry.ExtraMetadataJSON != nil {
 						_ = json.Unmarshal([]byte(*entry.ExtraMetadataJSON), &meta)
 					}
-					gotKind, _ := meta["failure_kind"].(string)
+					gotKind := meta.Text("failure_kind")
 					if gotKind != tc.wantFailureKind {
 						t.Fatalf("failure_kind = %q, want %q (meta=%v)", gotKind, tc.wantFailureKind, meta)
 					}

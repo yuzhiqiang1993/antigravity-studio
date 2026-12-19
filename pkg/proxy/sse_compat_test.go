@@ -128,10 +128,10 @@ func TestSSECompatFailuresRemainFailures(t *testing.T) {
 			}
 			var errorsSeen int
 			for _, event := range conversionEvents(t, w.Body.String()) {
-				if event["type"] == "error" {
+				if event.Text("type") == "error" {
 					errorsSeen++
 				}
-				if event["type"] == "response.completed" {
+				if event.Text("type") == "response.completed" {
 					t.Fatalf("failed stream synthesized success: %s", w.Body.String())
 				}
 			}

@@ -155,10 +155,24 @@ func TestPackageDependencyBoundaries(t *testing.T) {
 			t.Errorf("unregistered package %s (%s)", from, path)
 			return nil
 		}
-		file, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
+		file, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
 		if err != nil {
 			return err
 		}
+		// 测试夹具也需要显式类型，避免动态断言掩盖协议字段丢失或数值精度问题。
+		ast.Inspect(file, func(n ast.Node) bool {
+			switch node := n.(type) {
+			case *ast.Ident:
+				if node.Name == "any" {
+					t.Errorf("%s: replace any with a concrete type or constraint", fset.Position(node.Pos()))
+				}
+			case *ast.InterfaceType:
+				if len(node.Methods.List) == 0 {
+					t.Errorf("%s: avoid empty interface", fset.Position(node.Pos()))
+				}
+			}
+			return true
+		})
 		isTest := strings.HasSuffix(path, "_test.go")
 		for _, imp := range file.Imports {
 			name, err := strconv.Unquote(imp.Path.Value)

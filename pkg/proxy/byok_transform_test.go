@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/byok"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
@@ -53,7 +54,7 @@ func TestBYOKStripProtectsStoreIncludeAndWordBoundaries(t *testing.T) {
 		if len(stripped) != 1 || stripped[0] != "reasoning_effort" {
 			t.Fatalf("stripped = %v, want [reasoning_effort]", stripped)
 		}
-		var doc map[string]any
+		var doc jsonwire.Object
 		if err := json.Unmarshal(rewritten, &doc); err != nil {
 			t.Fatal(err)
 		}

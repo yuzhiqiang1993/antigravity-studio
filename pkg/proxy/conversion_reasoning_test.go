@@ -7,20 +7,21 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/sse"
 )
 
 // conversionEvents decodes data frames so assertions check protocol payloads, not JSON escaping.
-func conversionEvents(t *testing.T, raw string) []map[string]any {
+func conversionEvents(t *testing.T, raw string) []jsonwire.Object {
 	t.Helper()
-	var events []map[string]any
+	var events []jsonwire.Object
 	for _, line := range strings.Split(raw, "\n") {
 		if !strings.HasPrefix(line, "data: ") || line == "data: [DONE]" {
 			continue
 		}
-		var event map[string]any
+		var event jsonwire.Object
 		if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &event); err != nil {
 			t.Fatalf("invalid SSE data %q: %v", line, err)
 		}
@@ -29,7 +30,7 @@ func conversionEvents(t *testing.T, raw string) []map[string]any {
 	return events
 }
 
-func convertTestStream(t *testing.T, protocol model.ProviderProtocol, downstream codec.DownstreamProtocol, payloads ...string) []map[string]any {
+func convertTestStream(t *testing.T, protocol model.ProviderProtocol, downstream codec.DownstreamProtocol, payloads ...string) []jsonwire.Object {
 	t.Helper()
 	var input strings.Builder
 	for _, payload := range payloads {
@@ -44,13 +45,13 @@ func convertTestStream(t *testing.T, protocol model.ProviderProtocol, downstream
 	return conversionEvents(t, w.Body.String())
 }
 
-func convertTestNonStream(t *testing.T, protocol model.ProviderProtocol, downstream codec.DownstreamProtocol, input string) map[string]any {
+func convertTestNonStream(t *testing.T, protocol model.ProviderProtocol, downstream codec.DownstreamProtocol, input string) jsonwire.Object {
 	t.Helper()
 	raw, _, err := sse.ConvertNonStream([]byte(input), protocol, downstream, false, "client-model")
 	if err != nil {
 		t.Fatalf("convert response: %v", err)
 	}
-	var result map[string]any
+	var result jsonwire.Object
 	if err := json.Unmarshal(raw, &result); err != nil {
 		t.Fatalf("invalid output %s: %v", raw, err)
 	}
@@ -62,7 +63,7 @@ func TestReasoningResponseConversions(t *testing.T) {
 	chat := convertTestNonStream(t, model.ProtocolOpenAIResponses, codec.DownstreamOpenAIChat, responses)
 	message := objectField(t, arrayField(t, chat["choices"], "choices")[0], "choice")
 	assistant := objectField(t, message["message"], "message")
-	if assistant["reasoning_content"] != "plan" || assistant["content"] != "answer" {
+	if assistant.Text("reasoning_content") != "plan" || assistant.Text("content") != "answer" {
 		t.Errorf("Responses reasoning/text -> Chat = %+v", assistant)
 	}
 
@@ -73,7 +74,7 @@ func TestReasoningResponseConversions(t *testing.T) {
 			if downstream == codec.DownstreamOpenAIChat {
 				choice := objectField(t, arrayField(t, output["choices"], "choices")[0], "choice")
 				msg := objectField(t, choice["message"], "message")
-				if msg["reasoning_content"] != "think" || msg["content"] != "answer" || len(arrayField(t, msg["tool_calls"], "tool_calls")) != 1 {
+				if msg.Text("reasoning_content") != "think" || msg.Text("content") != "answer" || len(arrayField(t, msg["tool_calls"], "tool_calls")) != 1 {
 					t.Errorf("Chat reasoning + text + tool = %+v", msg)
 				}
 				return
@@ -83,14 +84,14 @@ func TestReasoningResponseConversions(t *testing.T) {
 			var thoughts, texts, tools int
 			for _, value := range parts {
 				part := objectField(t, value, "part")
-				if part["thought"] == true && part["text"] == "think" {
+				if string(part["thought"]) == "true" && part.Text("text") == "think" {
 					thoughts++
 				}
-				if part["text"] == "answer" {
+				if part.Text("text") == "answer" {
 					texts++
 				}
 				if call, ok := part["functionCall"]; ok {
-					if objectField(t, call, "functionCall")["name"] == "lookup" {
+					if objectField(t, call, "functionCall").Text("name") == "lookup" {
 						tools++
 					}
 				}
@@ -123,10 +124,10 @@ func TestResponsesStreamReasoningAcrossDownstreams(t *testing.T) {
 					if downstream == codec.DownstreamOpenAIChat {
 						for _, value := range arrayField(t, event["choices"], "choices") {
 							delta := objectField(t, objectField(t, value, "choice")["delta"], "delta")
-							if delta["reasoning_content"] == "plan" {
+							if delta.Text("reasoning_content") == "plan" {
 								thoughts++
 							}
-							if delta["content"] == "answer" {
+							if delta.Text("content") == "answer" {
 								texts++
 							}
 						}
@@ -134,10 +135,10 @@ func TestResponsesStreamReasoningAcrossDownstreams(t *testing.T) {
 						for _, candidate := range arrayField(t, candidates, "candidates") {
 							for _, value := range arrayField(t, objectField(t, objectField(t, candidate, "candidate")["content"], "content")["parts"], "parts") {
 								part := objectField(t, value, "part")
-								if part["thought"] == true && part["text"] == "plan" {
+								if string(part["thought"]) == "true" && part.Text("text") == "plan" {
 									thoughts++
 								}
-								if part["text"] == "answer" {
+								if part.Text("text") == "answer" {
 									texts++
 								}
 							}
@@ -158,13 +159,13 @@ func TestCrossVendorReasoningSignaturesAreNotForged(t *testing.T) {
 	candidate := objectField(t, arrayField(t, gemini["candidates"], "candidates")[0], "candidate")
 	content := objectField(t, candidate["content"], "content")
 	parts := arrayField(t, content["parts"], "parts")
-	if thought := objectField(t, parts[0], "thought"); thought["text"] != "plan" || thought["thoughtSignature"] != nil {
+	if thought := objectField(t, parts[0], "thought"); thought.Text("text") != "plan" || thought.Present("thoughtSignature") {
 		t.Errorf("Anthropic signature leaked as Gemini thoughtSignature: %+v", thought)
 	}
 	output := convertTestNonStream(t, model.ProtocolOpenAIChatCompletions, codec.DownstreamAnthropic,
 		`{"choices":[{"message":{"reasoning_content":"plan","content":"answer","tool_calls":[{"id":"A","type":"function","function":{"name":"lookup","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`)
 	blocks := arrayField(t, output["content"], "content")
-	if len(blocks) != 2 || objectField(t, blocks[0], "answer")["text"] != "answer" || objectField(t, blocks[1], "tool")["id"] != "A" {
+	if len(blocks) != 2 || objectField(t, blocks[0], "answer").Text("text") != "answer" || objectField(t, blocks[1], "tool").Text("id") != "A" {
 		t.Fatalf("unsigned reasoning must not block answer/tools: %+v", output)
 	}
 	stream := "data: " + `{"choices":[{"delta":{"reasoning_content":"plan"}}]}` + "\n\ndata: " + `{"choices":[{"delta":{"content":"answer"}}]}` + "\n\ndata: " + `{"choices":[{"finish_reason":"stop"}]}` + "\n\ndata: [DONE]\n\n"
@@ -187,20 +188,20 @@ func TestAnthropicStreamReasoningToResponses(t *testing.T) {
 	)
 	var delta, done, completed int
 	for _, event := range events {
-		switch event["type"] {
+		switch event.Text("type") {
 		case "response.reasoning_summary_text.delta":
-			if event["delta"] == "plan" {
+			if event.Text("delta") == "plan" {
 				delta++
 			}
 		case "response.output_item.done":
-			if objectField(t, event["item"], "item")["type"] == "reasoning" {
+			if objectField(t, event["item"], "item").Text("type") == "reasoning" {
 				done++
 			}
 		case "response.completed":
 			for _, value := range arrayField(t, objectField(t, event["response"], "response")["output"], "output") {
 				item := objectField(t, value, "output item")
-				if item["type"] == "reasoning" {
-					if objectField(t, arrayField(t, item["summary"], "summary")[0], "summary text")["text"] != "plan" {
+				if item.Text("type") == "reasoning" {
+					if objectField(t, arrayField(t, item["summary"], "summary")[0], "summary text").Text("text") != "plan" {
 						t.Errorf("reasoning item = %+v", item)
 					}
 				}
@@ -224,8 +225,12 @@ func TestResponsesReasoningSegmentsAreNotDropped(t *testing.T) {
 	var reasoning strings.Builder
 	for _, event := range events {
 		for _, value := range arrayField(t, event["choices"], "choices") {
-			if delta := objectField(t, objectField(t, value, "choice")["delta"], "delta"); delta["reasoning_content"] != nil {
-				reasoning.WriteString(delta["reasoning_content"].(string))
+			if delta := objectField(t, objectField(t, value, "choice")["delta"], "delta"); delta.Present("reasoning_content") {
+				text, ok := delta.String("reasoning_content")
+				if !ok {
+					t.Fatalf("invalid reasoning_content: %s", delta["reasoning_content"])
+				}
+				reasoning.WriteString(text)
 			}
 		}
 	}
@@ -251,7 +256,7 @@ func TestChatToolStreamToResponsesCompletesOnlyValidArguments(t *testing.T) {
 			}
 			var completed, incomplete, toolDone int
 			for _, event := range conversionEvents(t, w.Body.String()) {
-				switch event["type"] {
+				switch event.Text("type") {
 				case "response.completed":
 					completed++
 				case "response.incomplete":
@@ -283,7 +288,7 @@ func TestResponsesFunctionArgumentsNotDuplicated(t *testing.T) {
 				part := objectField(t, partValue, "part")
 				if raw, ok := part["functionCall"]; ok {
 					call := objectField(t, raw, "functionCall")
-					if call["id"] != "call_1" || call["name"] != "lookup" || objectField(t, call["args"], "args")["q"] != "zed" {
+					if call.Text("id") != "call_1" || call.Text("name") != "lookup" || objectField(t, call["args"], "args").Text("q") != "zed" {
 						t.Errorf("functionCall = %+v", call)
 					}
 					calls++

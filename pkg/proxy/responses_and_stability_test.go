@@ -17,9 +17,9 @@ import (
 )
 
 func TestResponsesRequestFieldsAndOfficialOpenAIStability(t *testing.T) {
-	var captured []map[string]any
+	var captured []jsonwire.Object
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]any
+		var body jsonwire.Object
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Fatalf("decode upstream request: %v", err)
 		}
@@ -59,27 +59,27 @@ func TestResponsesRequestFieldsAndOfficialOpenAIStability(t *testing.T) {
 		t.Fatalf("status=%d body=%s", resp.StatusCode, raw)
 	}
 	got := captured[0]
-	if got["store"] != false {
+	if string(got["store"]) != "false" {
 		t.Fatalf("expected store=false, got %v", got["store"])
 	}
-	if got["instructions"] != "stable sys" {
+	if got.Text("instructions") != "stable sys" {
 		t.Fatalf("compatible gateway instructions = %v", got["instructions"])
 	}
-	if got["parallel_tool_calls"] != false {
+	if string(got["parallel_tool_calls"]) != "false" {
 		t.Fatalf("expected parallel_tool_calls=false when host stripped tool IDs, got %v", got["parallel_tool_calls"])
 	}
 	reasoning := objectField(t, got["reasoning"], "reasoning")
-	if reasoning["effort"] != "high" {
+	if reasoning.Text("effort") != "high" {
 		t.Fatalf("expected reasoning.effort=high, got %+v", reasoning)
 	}
 	input := arrayField(t, got["input"], "input")
 	first := objectField(t, input[0], "input[0]")
-	if first["role"] != "user" {
+	if first.Text("role") != "user" {
 		t.Fatalf("compatible gateway input[0] = %+v", first)
 	}
 	tools := arrayField(t, got["tools"], "tools")
-	if len(tools) != 1 || got["tool_choice"] != "required" ||
-		objectField(t, tools[0], "tool[0]")["name"] != "tool_a" || objectField(t, tools[0], "tool[0]")["strict"] != false {
+	if len(tools) != 1 || got.Text("tool_choice") != "required" ||
+		objectField(t, tools[0], "tool[0]").Text("name") != "tool_a" || string(objectField(t, tools[0], "tool[0]")["strict"]) != "false" {
 		t.Fatalf("兼容端点只能收到本轮白名单内的声明: %+v", tools)
 	}
 
@@ -99,20 +99,20 @@ func TestResponsesRequestFieldsAndOfficialOpenAIStability(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildOpenAIResponsesRequestBody(official): %v", err)
 	}
-	var officialGot map[string]any
+	var officialGot jsonwire.Object
 	if err := json.Unmarshal(officialRaw, &officialGot); err != nil {
 		t.Fatal(err)
 	}
-	if officialGot["prompt_cache_key"] != "k1" {
+	if officialGot.Text("prompt_cache_key") != "k1" {
 		t.Fatalf("expected prompt_cache_key=k1, got %v", officialGot["prompt_cache_key"])
 	}
 	inc := arrayField(t, officialGot["include"], "include")
-	if len(inc) != 1 || inc[0] != "reasoning.encrypted_content" {
+	if len(inc) != 1 || string(inc[0]) != `"reasoning.encrypted_content"` {
 		t.Fatalf("expected include=[reasoning.encrypted_content], got %+v", inc)
 	}
 	offInput := arrayField(t, officialGot["input"], "official input")
 	offSystem := objectField(t, offInput[0], "official input[0]")
-	if officialGot["instructions"] != nil || offSystem["role"] != "developer" || offSystem["content"] != "dev sys" {
+	if officialGot.Present("instructions") || offSystem.Text("role") != "developer" || offSystem.Text("content") != "dev sys" {
 		t.Fatalf("official gateway system prompt = %+v", officialGot)
 	}
 	offTools := arrayField(t, officialGot["tools"], "official tools")
@@ -120,11 +120,11 @@ func TestResponsesRequestFieldsAndOfficialOpenAIStability(t *testing.T) {
 		t.Fatalf("expected full tool superset in official request, got %+v", offTools)
 	}
 	tc := objectField(t, officialGot["tool_choice"], "tool_choice")
-	if tc["type"] != "allowed_tools" || tc["mode"] != "required" {
+	if tc.Text("type") != "allowed_tools" || tc.Text("mode") != "required" {
 		t.Fatalf("expected allowed_tools required, got %+v", tc)
 	}
 	tcTools := arrayField(t, tc["tools"], "tool_choice.tools")
-	if len(tcTools) != 1 || objectField(t, tcTools[0], "tcTool")["name"] != "tool_a" {
+	if len(tcTools) != 1 || objectField(t, tcTools[0], "tcTool").Text("name") != "tool_a" {
 		t.Fatalf("expected tool_choice.tools=[tool_a], got %+v", tcTools)
 	}
 }

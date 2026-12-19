@@ -2,9 +2,9 @@ package proxy_test
 
 import (
 	"encoding/json"
-	"reflect"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 )
@@ -24,16 +24,19 @@ func assertHistoryTurns(t *testing.T, req *codec.NeutralRequest, anthropic, gemi
 			if err != nil {
 				t.Fatal(err)
 			}
-			var body map[string]any
+			var body jsonwire.Object
 			if err := json.Unmarshal(raw, &body); err != nil {
 				t.Fatal(err)
 			}
-			got := arrayField(t, body[tc.field], tc.field)
-			var want []any
-			if err := json.Unmarshal([]byte(tc.want), &want); err != nil {
+			got, err := jsonwire.Canonical(body[tc.field])
+			if err != nil {
 				t.Fatal(err)
 			}
-			if !reflect.DeepEqual(got, want) {
+			want, err := jsonwire.Canonical([]byte(tc.want))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != want {
 				t.Fatalf("history = %s\nwant %s", raw, tc.want)
 			}
 		})

@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,60 +12,28 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 func buildPolicyGuardianBody(mainSessionID, cascadeID, modelID, command string) []byte {
-	payload := map[string]any{
-		"project":     "aicode-consumers",
-		"requestType": "agent",
-		"requestId":   "agent/" + mainSessionID + "/1776071170252/7f669051-1111-4222-8333-444455556666/1",
-		"model":       modelID,
-		"request": map[string]any{
-			"labels": map[string]string{
-				"cascade_id": cascadeID,
-			},
-			"systemInstruction": map[string]any{
-				"parts": []any{
-					map[string]any{
-						"text": "You are a command safety adjudicator. You will be shown a shell command that an AI coding agent is about to run outside the sandbox on the user's machine. Call submit_verdict with your decision.",
-					},
-				},
-			},
-			"tools": []any{
-				map[string]any{
-					"functionDeclarations": []any{
-						map[string]any{"name": "read_file"},
-						map[string]any{"name": "run_command"},
-						map[string]any{"name": "list_directory"},
-						map[string]any{"name": "search_files"},
-						map[string]any{"name": "search_transcript"},
-						map[string]any{"name": "submit_verdict"},
-					},
-				},
-			},
-			"contents": []any{
-				map[string]any{
-					"role": "user",
-					"parts": []any{
-						map[string]any{
-							"text": "<USER_REQUEST>\nClassify the following command.\n<command>\n" + command + "\n</command>\nCall submit_verdict with your decision.\n</USER_REQUEST>",
-						},
-					},
-				},
-			},
-			"generationConfig": map[string]any{
-				"thinkingConfig": map[string]any{
-					"includeThoughts": true,
-					"thinkingLevel":   "MINIMAL",
-				},
-			},
-		},
-	}
-	raw, _ := json.Marshal(payload)
-	return raw
+	requestID := "agent/" + mainSessionID + "/1776071170252/7f669051-1111-4222-8333-444455556666/1"
+	text := "<USER_REQUEST>\nClassify the following command.\n<command>\n" + command + "\n</command>\nCall submit_verdict with your decision.\n</USER_REQUEST>"
+	return fmt.Appendf(nil, `{
+		"project":"aicode-consumers", "requestType":"agent", "requestId":%s, "model":%s,
+		"request":{
+			"labels":{"cascade_id":%s},
+			"systemInstruction":{"parts":[{"text":"You are a command safety adjudicator. You will be shown a shell command that an AI coding agent is about to run outside the sandbox on the user's machine. Call submit_verdict with your decision."}]},
+			"tools":[{"functionDeclarations":[
+				{"name":"read_file"},{"name":"run_command"},{"name":"list_directory"},
+				{"name":"search_files"},{"name":"search_transcript"},{"name":"submit_verdict"}
+			]}],
+			"contents":[{"role":"user","parts":[{"text":%s}]}],
+			"generationConfig":{"thinkingConfig":{"includeThoughts":true,"thinkingLevel":"MINIMAL"}}
+		}
+	}`, jsonwire.Scalar(requestID), jsonwire.Scalar(modelID), jsonwire.Scalar(cascadeID), jsonwire.Scalar(text))
 }
 
 func TestDetectPolicyGuardianRequestPurpose(t *testing.T) {
@@ -96,34 +65,15 @@ func TestDetectPolicyGuardianRequestPurpose(t *testing.T) {
 	}
 
 	// 普通主对话正文讨论 PolicyGuardian 关键词时不得误判
-	normalBody, _ := json.Marshal(map[string]any{
-		"requestType": "agent",
-		"requestId":   "agent/" + mainSID + "/1776071170252/11111111-2222-3333-4444-555555556666/5",
-		"model":       "gemini-4-argon-medium",
-		"request": map[string]any{
-			"systemInstruction": map[string]any{
-				"parts": []any{map[string]any{"text": "You are Antigravity, an AI coding assistant."}},
-			},
-			"tools": []any{
-				map[string]any{
-					"functionDeclarations": []any{
-						map[string]any{"name": "run_command"},
-						map[string]any{"name": "read_file"},
-					},
-				},
-			},
-			"contents": []any{
-				map[string]any{
-					"role": "user",
-					"parts": []any{
-						map[string]any{
-							"text": `Please inspect "submit_verdict" and "You are a command safety adjudicator" and Classify the following command. <command>ls -la</command>`,
-						},
-					},
-				},
-			},
-		},
-	})
+	normalBody := []byte(`{
+		"requestType":"agent", "requestId":"agent/` + mainSID + `/1776071170252/11111111-2222-3333-4444-555555556666/5",
+		"model":"gemini-4-argon-medium",
+		"request":{
+			"systemInstruction":{"parts":[{"text":"You are Antigravity, an AI coding assistant."}]},
+			"tools":[{"functionDeclarations":[{"name":"run_command"},{"name":"read_file"}]}],
+			"contents":[{"role":"user","parts":[{"text":"Please inspect \"submit_verdict\" and \"You are a command safety adjudicator\" and Classify the following command. <command>ls -la</command>"}]}]
+		}
+	}`)
 	normalInfo := requestctx.DetectRequestPurpose(normalBody, "/v1internal:streamGenerateContent", "gemini-4-argon-medium")
 	if normalInfo.CompressionState != requestctx.CompressionStateNone || normalInfo.PurposeSubtype != "" {
 		t.Fatalf("normal conversation misclassified as guardian: %+v", normalInfo)
@@ -138,16 +88,16 @@ func TestPolicyGuardianRoutingIsolationAndFallback(t *testing.T) {
 		cascadeID = "bf0bef34-aaaa-bbbb-cccc-1234567890ab"
 	)
 
-	var officialBodies []map[string]any
+	var officialBodies []jsonwire.Object
 	officialUpstream := captureSubagentUpstream(t, &officialBodies, `{"response":{"modelVersion":"upstream-official","candidates":[{"content":{"role":"model","parts":[{"text":"ok"}]}}]}}`)
 	t.Setenv("ANTIGRAVITY_CLOUD_CODE_URL", officialUpstream.URL)
 	srv.httpClient = officialUpstream.Client()
 
-	var byokBodies []map[string]any
+	var byokBodies []jsonwire.Object
 	var byokFailStatus atomic.Int32
 	byokUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
-		var decoded map[string]any
+		var decoded jsonwire.Object
 		_ = json.Unmarshal(raw, &decoded)
 		byokBodies = append(byokBodies, decoded)
 		if code := int(byokFailStatus.Load()); code >= 400 {
@@ -196,14 +146,14 @@ func TestPolicyGuardianRoutingIsolationAndFallback(t *testing.T) {
 
 	// 1. 先让主会话走 BYOK 模型，记录 mainSessionModels
 	sendCloudCode := cloudCodeSender(t, srv)
-	recMain := sendCloudCode(mainSID, "byok-deepseek-v3", "agent", "agent/"+mainSID+"/1", "", nil, "hello main")
+	recMain := sendCloudCode(mainSID, "byok-deepseek-v3", "agent", "agent/"+mainSID+"/1", testThinkingConfig{}, "hello main")
 	if recMain.Code != http.StatusOK || len(byokBodies) != 1 {
 		t.Fatalf("main BYOK call failed: code=%d byokCalls=%d", recMain.Code, len(byokBodies))
 	}
 
 	// 2. 默认 official_default：保持官方原始模型，不受子代理策略影响，且不污染 mainSessionModels
 	rec := sendGuardian("gemini-3.5-flash-lite", "git status")
-	if rec.Code != http.StatusOK || len(officialBodies) != 1 || officialBodies[0]["model"] != "gemini-3.5-flash-lite" {
+	if rec.Code != http.StatusOK || len(officialBodies) != 1 || officialBodies[0].Text("model") != "gemini-3.5-flash-lite" {
 		t.Fatalf("official_default failed: code=%d officialBodies=%+v", rec.Code, officialBodies)
 	}
 	if gotMain := srv.mainSessionModels.Lookup(mainSID); gotMain != "byok-deepseek-v3" {
@@ -213,7 +163,7 @@ func TestPolicyGuardianRoutingIsolationAndFallback(t *testing.T) {
 	// 3. inherit 模式：跟随主会话 BYOK 模型
 	setGuardianPolicy(model.PolicyGuardianModelPolicy{Mode: model.SubagentModelModeInherit})
 	rec = sendGuardian("gemini-3.5-flash-lite", "go test ./...")
-	if rec.Code != http.StatusOK || len(byokBodies) != 2 || byokBodies[1]["model"] != "deepseek-v3" {
+	if rec.Code != http.StatusOK || len(byokBodies) != 2 || byokBodies[1].Text("model") != "deepseek-v3" {
 		t.Fatalf("inherit BYOK failed: code=%d body=%s byokCalls=%d", rec.Code, rec.Body.String(), len(byokBodies))
 	}
 
@@ -223,7 +173,7 @@ func TestPolicyGuardianRoutingIsolationAndFallback(t *testing.T) {
 		ModelID: new("gemini-3.8-flash-high"),
 	})
 	rec = sendGuardian("gemini-3.5-flash-lite", "ls -la")
-	if rec.Code != http.StatusOK || len(officialBodies) != 2 || officialBodies[1]["model"] != "gemini-3.8-flash-high" {
+	if rec.Code != http.StatusOK || len(officialBodies) != 2 || officialBodies[1].Text("model") != "gemini-3.8-flash-high" {
 		t.Fatalf("custom official failed: code=%d officialBodies=%+v", rec.Code, officialBodies)
 	}
 
@@ -238,14 +188,14 @@ func TestPolicyGuardianRoutingIsolationAndFallback(t *testing.T) {
 		t.Fatalf("BYOK 500 fallback failed: code=%d byokCalls=%d officialCalls=%d resp=%s",
 			rec.Code, len(byokBodies), len(officialBodies), rec.Body.String())
 	}
-	if officialBodies[2]["model"] != "gemini-3.5-flash-lite" {
-		t.Fatalf("fallback official model = %v, want gemini-3.5-flash-lite", officialBodies[2]["model"])
+	if officialBodies[2].Text("model") != "gemini-3.5-flash-lite" {
+		t.Fatalf("fallback official model = %v, want gemini-3.5-flash-lite", officialBodies[2].Text("model"))
 	}
 
 	// 6. custom BYOK 连接不可达（transport 错误）：同样自动回退官方
 	byokUpstream.Close()
 	rec = sendGuardian("gemini-3.5-flash-lite", "curl example.com")
-	if rec.Code != http.StatusOK || len(officialBodies) != 4 || officialBodies[3]["model"] != "gemini-3.5-flash-lite" {
+	if rec.Code != http.StatusOK || len(officialBodies) != 4 || officialBodies[3].Text("model") != "gemini-3.5-flash-lite" {
 		t.Fatalf("BYOK transport fallback failed: code=%d officialCalls=%d resp=%s",
 			rec.Code, len(officialBodies), rec.Body.String())
 	}

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -171,7 +172,7 @@ func checkForwardedUsage(t *testing.T, tc usageForwardCase, s *Server, activity 
 			} else if entry.FirstTextMs != nil {
 				t.Fatalf("unexpected first_text_ms=%d", *entry.FirstTextMs)
 			}
-			var meta map[string]any
+			var meta jsonwire.Object
 			if entry.ExtraMetadataJSON == nil {
 				t.Fatal("missing metadata")
 			}
@@ -180,13 +181,16 @@ func checkForwardedUsage(t *testing.T, tc usageForwardCase, s *Server, activity 
 			}
 			wantPrice := s.GetPricingCatalog().EstimateCost(tc.upstreamModel, 70, int64(tc.output), 30, int64(tc.write), int64(tc.reasoning))
 			if wantPrice.Matched {
-				if meta["pricing_key"] != tc.upstreamModel || meta["cost_usd"] != wantPrice.CostUSD {
+				if cost, ok := meta.Float("cost_usd"); !ok || meta.Text("pricing_key") != tc.upstreamModel || cost != wantPrice.CostUSD {
 					t.Fatalf("upstream price replaced by canonical/provider fallback: %v", meta)
 				}
 			} else if _, present := meta["cost_usd"]; present {
 				t.Fatalf("unknown vendor borrowed a price: %v", meta)
 			}
-			if meta["usage_complete"] != !tc.retry || meta["pricing_matched"] != wantPrice.Matched || meta["cost_lower_bound"] != (tc.retry || !wantPrice.Complete) || meta["response_id"] == nil || meta["usage_semantics_version"] != float64(1) {
+			if string(meta["usage_complete"]) != strconv.FormatBool(!tc.retry) ||
+				string(meta["pricing_matched"]) != strconv.FormatBool(wantPrice.Matched) ||
+				string(meta["cost_lower_bound"]) != strconv.FormatBool(tc.retry || !wantPrice.Complete) ||
+				!meta.Present("response_id") || string(meta["usage_semantics_version"]) != "1" {
 				t.Fatalf("metadata=%v", meta)
 			}
 			wantID := map[string]string{
@@ -199,10 +203,10 @@ func checkForwardedUsage(t *testing.T, tc usageForwardCase, s *Server, activity 
 			if tc.retry {
 				wantID = "final-attempt"
 			}
-			if meta["response_id"] != wantID {
+			if meta.Text("response_id") != wantID {
 				t.Fatalf("response ID must come from upstream, not the encoder: %v", meta)
 			}
-			if tc.retry && (attempts != 2 || meta["response_id"] != "final-attempt") {
+			if tc.retry && (attempts != 2 || meta.Text("response_id") != "final-attempt") {
 				t.Fatalf("attempts=%d meta=%v", attempts, meta)
 			}
 			break
