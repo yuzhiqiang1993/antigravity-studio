@@ -76,29 +76,7 @@ export function useAccountsRuntimeSync(props: UseAccountsRuntimeSyncOptions) {
       .then(() => refreshHostsAndSessions())
       .catch(() => refreshHostsAndSessions());
 
-    // 筛查与唤醒互不覆盖。实时进度到达后，丢弃该任务更早发出的挂载或恢复快照。
-    const screeningReads = createLatestRequestGuard();
-    const wakeReads = createLatestRequestGuard();
-    const unlistenScreening = StudioEvents.onClaudeScreeningProgress((progress) => {
-      if (disposed || !progress) return;
-      screeningReads.invalidate();
-      setClaudeScreeningProgress(progress);
-    });
-    const unlistenWake = StudioEvents.onAccountWakeProgress((progress) => {
-      if (disposed || !progress) return;
-      wakeReads.invalidate();
-      setAccountWakeProgress(progress);
-    });
-    const readProgress = () => {
-      const screening = screeningReads.next();
-      const wake = wakeReads.next();
-      StudioApi.getClaudeScreeningProgress().then((progress) => {
-        if (!disposed && progress && screeningReads.isCurrent(screening)) setClaudeScreeningProgress(progress);
-      }).catch(() => {});
-      StudioApi.getAccountWakeProgress().then((progress) => {
-        if (!disposed && progress && wakeReads.isCurrent(wake)) setAccountWakeProgress(progress);
-      }).catch(() => {});
-    };
+    const { readProgress, unsubscribe } = bindAccountProgress(setClaudeScreeningProgress, setAccountWakeProgress);
     readProgress();
 
     const unlistenResume = onAccountsResume(() => {
@@ -112,8 +90,7 @@ export function useAccountsRuntimeSync(props: UseAccountsRuntimeSyncOptions) {
       servingReads.invalidate();
       unlistenResume();
       if (typeof unlistenServing === 'function') unlistenServing();
-      if (typeof unlistenScreening === 'function') unlistenScreening();
-      if (typeof unlistenWake === 'function') unlistenWake();
+      unsubscribe();
     };
   }, [servingReads, refreshServingState, refreshHostActiveEmails]);
 
@@ -131,6 +108,45 @@ export function useAccountsRuntimeSync(props: UseAccountsRuntimeSyncOptions) {
     activeRelayAssignments,
     refreshServingState,
     unimportedHostEmail,
+  };
+}
+
+function bindAccountProgress(
+  setClaudeScreeningProgress: (progress: ClaudeScreeningProgress) => void,
+  setAccountWakeProgress: (progress: BackendWakeProgress) => void,
+) {
+  let disposed = false;
+  // 筛查与唤醒互不覆盖。实时进度到达后，丢弃该任务更早发出的挂载或恢复快照。
+  const screeningReads = createLatestRequestGuard();
+  const wakeReads = createLatestRequestGuard();
+  const unlistenScreening = StudioEvents.onClaudeScreeningProgress((progress) => {
+    if (disposed || !progress) return;
+    screeningReads.invalidate();
+    setClaudeScreeningProgress(progress);
+  });
+  const unlistenWake = StudioEvents.onAccountWakeProgress((progress) => {
+    if (disposed || !progress) return;
+    wakeReads.invalidate();
+    setAccountWakeProgress(progress);
+  });
+  const readProgress = () => {
+    const screening = screeningReads.next();
+    const wake = wakeReads.next();
+    StudioApi.getClaudeScreeningProgress().then((progress) => {
+      if (!disposed && progress && screeningReads.isCurrent(screening)) setClaudeScreeningProgress(progress);
+    }).catch(() => {});
+    StudioApi.getAccountWakeProgress().then((progress) => {
+      if (!disposed && progress && wakeReads.isCurrent(wake)) setAccountWakeProgress(progress);
+    }).catch(() => {});
+  };
+
+  return {
+    readProgress,
+    unsubscribe() {
+      disposed = true;
+      if (typeof unlistenScreening === 'function') unlistenScreening();
+      if (typeof unlistenWake === 'function') unlistenWake();
+    },
   };
 }
 

@@ -90,6 +90,28 @@ export function useAccountActions({
     }
   }, [onRefresh, t]);
 
+  const { handleAccountExport, handleCopyToken } = useAccountExportActions(exportMode, exportAccountCount, t);
+
+  return {
+    handleRefreshAllQuotas,
+    handleRefreshSingleAccount,
+    handleCheckAccountAvailability,
+    handleDeleteAccount,
+    handleSaveAccountNote,
+    handleDeleteAccountNote,
+    handleUpdateAccountUltraTier,
+    handleTogglePin,
+    handleCleanInvalidAccounts,
+    handleAccountExport,
+    handleCopyToken,
+  };
+}
+
+function useAccountExportActions(
+  exportMode: UseAccountActionsParams['exportMode'],
+  exportAccountCount: number,
+  t: TranslateFn,
+) {
   const handleAccountExport = useCallback(
     async (format: AccountExportFormat): Promise<boolean> => {
       if (!exportMode) return false;
@@ -127,19 +149,7 @@ export function useAccountActions({
     [t]
   );
 
-  return {
-    handleRefreshAllQuotas,
-    handleRefreshSingleAccount,
-    handleCheckAccountAvailability,
-    handleDeleteAccount,
-    handleSaveAccountNote,
-    handleDeleteAccountNote,
-    handleUpdateAccountUltraTier,
-    handleTogglePin,
-    handleCleanInvalidAccounts,
-    handleAccountExport,
-    handleCopyToken,
-  };
+  return { handleAccountExport, handleCopyToken };
 }
 
 function useAccountNoteActions(

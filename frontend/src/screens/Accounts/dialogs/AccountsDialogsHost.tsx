@@ -1,18 +1,10 @@
-import React, { useMemo } from 'react';
-import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
-import { useTranslation } from '../../../i18n';
-import { useAccountStore } from '../../../stores/useAccountStore';
-import { useQuotaRefreshSettings } from '../hooks/useQuotaRefreshSettings';
-import { usePrivacyStore } from '../../../stores/usePrivacyStore';
-import { useAccountViewStore } from '../../../stores/useAccountViewStore';
-import { useIsDarkTheme } from '../../../hooks/useIsDarkTheme';
-import { computeAccountTagStats } from '../../../domain/quota/accountTagStats';
+import React from 'react';
+import type { AccountInfo } from '../../../types';
 import {
-  isClaudeEligibleAccount,
   resolveAccountAnomaly,
   toUiModel,
 } from '../../../domain/quota/types';
-import type { useScreenRelay } from '../hooks/useAccountsScreenModel';
+import type { useScreenRelay, useAccountsView, useAccountList } from '../hooks/useAccountsScreenModel';
 import type { useAccountsDialogState } from '../hooks/useAccountsDialogState';
 import {
   useAccountDialogMutations,
@@ -37,6 +29,8 @@ const AccountBankedResetDialog = React.lazy(() => import('./AccountBankedResetDi
 const AccountNotePopover = React.lazy(() => import('./AccountNotePopover').then(m => ({ default: m.AccountNotePopover })));
 
 interface AccountsDialogsHostProps {
+  view: ReturnType<typeof useAccountsView>;
+  list: Pick<ReturnType<typeof useAccountList>, 'allAvailableTags' | 'tagCounts' | 'targetScopeAccounts'>;
   dialogs: ReturnType<typeof useAccountsDialogState> & ReturnType<typeof useAccountSwitchAction>;
   relay: ReturnType<typeof useScreenRelay>;
   commands: {
@@ -48,44 +42,19 @@ interface AccountsDialogsHostProps {
   };
 }
 
-interface DialogHostStoreContext {
-  accounts: AccountInfo[];
-  quotas: Record<string, AccountQuotaSnapshot>;
-  isPrivacyMode: boolean;
-  isDark: boolean;
-  allAvailableTags: string[];
-  tagCounts: Record<string, number>;
-  targetScopeAccounts: AccountInfo[];
-  quotaAutoRefreshEnabled: boolean;
-  quotaActiveIntervalSeconds: number;
-  quotaBackgroundIntervalSeconds: number;
-}
+type DialogHostStoreContext = Pick<AccountsDialogsHostProps['view'],
+  'accounts' | 'quotas' | 'isPrivacyMode' | 'isDark' | 'quotaAutoRefreshEnabled' |
+  'quotaActiveIntervalSeconds' | 'quotaBackgroundIntervalSeconds'
+> & AccountsDialogsHostProps['list'];
 
 export const AccountsDialogsHost: React.FC<AccountsDialogsHostProps> = ({
+  view,
+  list,
   dialogs,
   relay,
   commands,
 }) => {
-  const { s } = useTranslation();
-  const isDark = useIsDarkTheme();
-  const accounts = useAccountStore((st) => st.accounts);
-  const quotas = useAccountStore((st) => st.quotas);
-  const customTags = useAccountStore((st) => st.customTags);
-  const isPrivacyMode = usePrivacyStore((st) => st.isPrivacyMode);
-  const selectedTag = useAccountViewStore((st) => st.selectedTag);
-  const setSelectedTag = useAccountViewStore((st) => st.setSelectedTag);
-  const modelTab = useAccountViewStore((st) => st.modelTab);
-  const { quotaAutoRefreshEnabled, quotaActiveIntervalSeconds, quotaBackgroundIntervalSeconds } = useQuotaRefreshSettings();
-
-  const { allAvailableTags, tagCounts } = useMemo(
-    () => computeAccountTagStats(accounts, customTags),
-    [accounts, customTags],
-  );
-  const targetScopeAccounts = useMemo(
-    () => (modelTab === 'CLAUDE' ? accounts.filter((acc) => isClaudeEligibleAccount(acc, quotas[acc.id])) : accounts),
-    [accounts, quotas, modelTab],
-  );
-
+  const { s, isPrivacyMode, selectedTag, setSelectedTag } = view;
   const mutations = useAccountDialogMutations({
     onRefresh: commands.onRefresh,
     accountToSwitch: dialogs.accountToSwitch,
@@ -109,9 +78,16 @@ export const AccountsDialogsHost: React.FC<AccountsDialogsHostProps> = ({
   });
 
   const storeCtx: DialogHostStoreContext = {
-    accounts, quotas, isPrivacyMode, isDark, allAvailableTags, tagCounts,
-    targetScopeAccounts, quotaAutoRefreshEnabled, quotaActiveIntervalSeconds,
-    quotaBackgroundIntervalSeconds,
+    accounts: view.accounts,
+    quotas: view.quotas,
+    isPrivacyMode,
+    isDark: view.isDark,
+    quotaAutoRefreshEnabled: view.quotaAutoRefreshEnabled,
+    quotaActiveIntervalSeconds: view.quotaActiveIntervalSeconds,
+    quotaBackgroundIntervalSeconds: view.quotaBackgroundIntervalSeconds,
+    allAvailableTags: list.allAvailableTags,
+    tagCounts: list.tagCounts,
+    targetScopeAccounts: list.targetScopeAccounts,
   };
 
   return (
@@ -312,7 +288,7 @@ function AccountMaintenanceDialogs({
   storeCtx: DialogHostStoreContext;
   commands: AccountsDialogsHostProps['commands'];
   mutations: AccountDialogMutations;
-  s: ReturnType<typeof useTranslation>['s'];
+  s: AccountsDialogsHostProps['view']['s'];
 }) {
   const anomalyTarget = dialogs.showAnomalyModal ? dialogs.accountForAnomaly : null;
   const resetTarget = dialogs.showBankedResetModal ? dialogs.accountForBankedReset : null;

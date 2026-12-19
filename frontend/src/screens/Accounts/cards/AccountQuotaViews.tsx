@@ -421,21 +421,14 @@ export const RingQuotaMatrixBlock: React.FC<{
       )}
 
       {quotaStyle === 'bar' ? (
-        <div className="flex flex-col gap-1.5 py-0.5">
-          <CompactQuotaBar
-            label={t('accountsQuotaFiveHourShort')}
-            quota={fiveHour}
-            blockingWeekly={blockingWeekly}
-            resetTimeMode={resetTimeMode}
-            activeColor={activeStatusLabel ? activeColor : undefined}
-            activeStatusLabel={activeStatusLabel}
-          />
-          <CompactQuotaBar
-            label={t('accountsQuotaWeeklyShort')}
-            quota={weekly}
-            resetTimeMode={resetTimeMode}
-          />
-        </div>
+        <QuotaBars
+          fiveHour={fiveHour}
+          weekly={weekly}
+          blockingWeekly={blockingWeekly}
+          resetTimeMode={resetTimeMode}
+          activeColor={activeColor}
+          activeStatusLabel={activeStatusLabel}
+        />
       ) : (
         <>
           {renderRingRow(t('accountsQuotaFiveHour'), fiveHour, blockingWeekly)}
@@ -443,20 +436,51 @@ export const RingQuotaMatrixBlock: React.FC<{
         </>
       )}
 
-      {featureModelsMode === 'summary' && features.length > 0 && (
-        <div className="pt-0.5">
-          <FeatureCapabilitySummaryChip features={features} isDark={isDark} />
-        </div>
-      )}
-      {featureModelsMode === 'all' && (
-        <div className="pt-0.5">
-          <FeatureCapabilityBadges
-            features={features}
-            isDark={isDark}
-            emptyLabel={t('accountsNoFeatureModels')}
-          />
-        </div>
-      )}
+      <QuotaFeatures mode={featureModelsMode} features={features} isDark={isDark} />
     </div>
   );
 };
+
+function QuotaFeatures({ mode, features, isDark }: {
+  mode: AccountCardFeatureModelsMode;
+  features: FeatureModelCapability[];
+  isDark: boolean;
+}) {
+  const { t } = useTranslation();
+  if (mode !== 'all' && (mode !== 'summary' || !features.length)) return null;
+  return (
+    <div className="pt-0.5">
+      {mode === 'all' ? (
+        <FeatureCapabilityBadges features={features} isDark={isDark} emptyLabel={t('accountsNoFeatureModels')} />
+      ) : (
+        <FeatureCapabilitySummaryChip features={features} isDark={isDark} />
+      )}
+    </div>
+  );
+}
+
+function QuotaBars({ fiveHour, weekly, blockingWeekly, resetTimeMode, activeColor, activeStatusLabel }:
+  Pick<React.ComponentProps<typeof RingQuotaMatrixBlock>, 'fiveHour' | 'weekly' | 'activeColor' | 'activeStatusLabel'> & {
+    blockingWeekly: ModelQuotaInfo | null;
+    resetTimeMode: AccountCardResetTimeMode;
+  }
+) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-col gap-1.5 py-0.5">
+      <CompactQuotaBar
+        label={t('accountsQuotaFiveHourShort')}
+        quota={fiveHour}
+        blockingWeekly={blockingWeekly}
+        resetTimeMode={resetTimeMode}
+        activeColor={activeStatusLabel ? activeColor : undefined}
+        activeStatusLabel={activeStatusLabel}
+      />
+      <CompactQuotaBar
+        label={t('accountsQuotaWeeklyShort')}
+        quota={weekly}
+        resetTimeMode={resetTimeMode}
+      />
+    </div>
+  );
+}
