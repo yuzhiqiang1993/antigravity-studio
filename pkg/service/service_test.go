@@ -25,6 +25,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/byok"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/usage"
 )
@@ -883,7 +884,7 @@ func newUsagePricingService(t *testing.T, pricing *store.PricingCatalog) *Studio
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo := usage.NewUsageRepository(paths, pricing, nil)
+	repo := usage.NewUsageRepository(session.NewReader(), paths, pricing, nil)
 	repo.SetDB(activity.DB())
 	t.Cleanup(func() { _ = repo.Close() })
 	return &StudioService{paths: paths, configStore: config, activityStore: activity,

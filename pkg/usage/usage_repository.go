@@ -91,10 +91,11 @@ type ParsedEntry struct {
 }
 
 type UsageRepository struct {
+	sessions            *session.Reader
 	identities          *store.OfficialIdentityRegistry
 	incrementalGenMu    sync.Mutex
 	incrementalGenCache map[string]incrementalGenState
-	// Lock order: queryMu -> scanGlobalMutex -> mu. Queries, scans, idle cleanup
+	// Lock order: queryMu -> sessions.UsageScan -> mu. Queries, scans, idle cleanup
 	// and Close share queryMu so only one full aggregation can run per repository.
 	queryMu               sync.Mutex
 	query                 usageQueryState
@@ -112,14 +113,14 @@ type UsageRepository struct {
 	cachedIdentityVersion uint64
 	cacheLoadErr          error
 	conversationRoots     []conversationScanRoot
-	// Protected by scanGlobalMutex; coupled to this instance's source cache.
+	// Protected by sessions.UsageScan; coupled to this instance's source cache.
 	scannedMtimes map[string]int64
 	rateMu        sync.RWMutex
 	rateMtime     time.Time
 	rateCached    float64
 }
 
-func NewUsageRepository(paths *store.AppDataPaths, pricing *store.PricingCatalog, identities *store.OfficialIdentityRegistry) *UsageRepository {
+func NewUsageRepository(sessions *session.Reader, paths *store.AppDataPaths, pricing *store.PricingCatalog, identities *store.OfficialIdentityRegistry) *UsageRepository {
 	if paths == nil {
 		paths = store.NewAppDataPaths()
 	}
@@ -129,7 +130,7 @@ func NewUsageRepository(paths *store.AppDataPaths, pricing *store.PricingCatalog
 	if identities == nil {
 		identities = pricing.ModelIdentities()
 	}
-	return &UsageRepository{paths: paths, pricingCatalog: pricing, identities: identities}
+	return &UsageRepository{sessions: sessions, paths: paths, pricingCatalog: pricing, identities: identities}
 }
 
 func (r *UsageRepository) SetDB(db *sql.DB) {

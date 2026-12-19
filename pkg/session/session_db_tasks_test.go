@@ -36,6 +36,7 @@ func encodeTestProtoTimestamp(ms int64) []byte {
 }
 
 func TestReadSessionDBBackgroundTasksAndFilters(t *testing.T) {
+	r := NewReader()
 	dir := t.TempDir()
 
 	// 1. 兼容缺少 task_details 列的旧库
@@ -51,7 +52,7 @@ func TestReadSessionDBBackgroundTasksAndFilters(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = db.Close()
-	if tasks, ok := ReadSessionDBBackgroundTasks(legacyDB); ok || len(tasks) != 0 {
+	if tasks, ok := r.ReadSessionDBBackgroundTasks(legacyDB); ok || len(tasks) != 0 {
 		t.Fatalf("expected legacy db without task_details to return empty, got %+v (%v)", tasks, ok)
 	}
 
@@ -123,11 +124,11 @@ func TestReadSessionDBBackgroundTasksAndFilters(t *testing.T) {
 	_ = db.Close()
 
 	// 常规尾部活步骤会被 step_type=15 阻断返回 nil
-	if live, ok := ReadSessionDBLiveStep(dbPath); ok || live != nil {
-		t.Fatalf("expected ReadSessionDBLiveStep nil after step_type=15 reply, got %+v", live)
+	if live, ok := r.ReadSessionDBLiveStep(dbPath); ok || live != nil {
+		t.Fatalf("expected r.ReadSessionDBLiveStep nil after step_type=15 reply, got %+v", live)
 	}
 
-	tasks, ok := ReadSessionDBBackgroundTasks(dbPath)
+	tasks, ok := r.ReadSessionDBBackgroundTasks(dbPath)
 	if !ok || len(tasks) != 1 {
 		t.Fatalf("expected exactly 1 valid background task, got ok=%v tasks=%+v", ok, tasks)
 	}
@@ -138,6 +139,7 @@ func TestReadSessionDBBackgroundTasksAndFilters(t *testing.T) {
 }
 
 func TestLoadMergedSummaryStatesIncludesNotFullyIdle(t *testing.T) {
+	r := NewReader()
 	rootDir := t.TempDir()
 	createSummaryDBFixture(t, rootDir, `
 		CREATE TABLE conversation_summaries (
@@ -154,7 +156,7 @@ func TestLoadMergedSummaryStatesIncludesNotFullyIdle(t *testing.T) {
 		`INSERT INTO conversation_summaries VALUES ('conv-normal-idle', '', 'CASCADE_RUN_STATUS_IDLE', 0, 0, '', '2026-11-26T10:00:00Z')`,
 	)
 
-	states, hasNotIdleCap := LoadMergedSummaryStatesWithCapabilities([]string{rootDir})
+	states, hasNotIdleCap := r.LoadMergedSummaryStatesWithCapabilities([]string{rootDir})
 	if !hasNotIdleCap {
 		t.Fatal("expected hasNotIdleCap=true")
 	}
@@ -166,12 +168,12 @@ func TestLoadMergedSummaryStatesIncludesNotFullyIdle(t *testing.T) {
 	}
 
 	delete(states, "conv-bg-idle")
-	single, ok := ReadSummaryDBSubagentStates(filepath.Join(rootDir, "conversation_summaries.db"))
+	single, ok := r.ReadSummaryDBSubagentStates(filepath.Join(rootDir, "conversation_summaries.db"))
 	if !ok || !single["conv-bg-idle"].NotFullyIdle {
 		t.Fatalf("editing the merged result affected the cached state: %+v", single)
 	}
 	delete(single, "conv-bg-idle")
-	again, hasNotIdleCap := LoadMergedSummaryStatesWithCapabilities([]string{rootDir})
+	again, hasNotIdleCap := r.LoadMergedSummaryStatesWithCapabilities([]string{rootDir})
 	if !hasNotIdleCap || !again["conv-bg-idle"].NotFullyIdle {
 		t.Fatalf("editing the single-DB result affected the cached state: %+v", again)
 	}
@@ -188,20 +190,12 @@ func encodeTestGenMetadataBlob(modelID string, inputTokens, outputTokens uint64)
 }
 
 func TestSessionDBHUDLargeWALCooldownAndTruncationFallback(t *testing.T) {
+	r := NewReader()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "wal-cooldown.db")
 
-	origNow := sessionDBNowFunc
 	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
-	sessionDBNowFunc = func() time.Time { return now }
-	t.Cleanup(func() {
-		sessionDBNowFunc = origNow
-		sessionDBHUDMu.Lock()
-		delete(sessionDBHUDCache, dbPath)
-		delete(sessionDBLiveStepCache, dbPath)
-		delete(sessionDBLastOpenAt, dbPath)
-		sessionDBHUDMu.Unlock()
-	})
+	r.now = func() time.Time { return now }
 
 	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
@@ -223,7 +217,7 @@ func TestSessionDBHUDLargeWALCooldownAndTruncationFallback(t *testing.T) {
 	_ = db.Close()
 
 	// 1. 首次读取 + 增量追加（无 WAL 冷却，立即反映最新写入）
-	d1, ok := ReadSessionDBHUDDetail(dbPath)
+	d1, ok := r.ReadSessionDBHUDDetail(dbPath)
 	if !ok || d1.TotalTokens != 150 || len(d1.Rows) != 1 {
 		t.Fatalf("first read = %+v (ok=%v), want total=150 rows=1", d1, ok)
 	}
@@ -240,7 +234,7 @@ func TestSessionDBHUDLargeWALCooldownAndTruncationFallback(t *testing.T) {
 	future := time.Now().Add(2 * time.Second)
 	_ = os.Chtimes(dbPath, future, future)
 
-	d2, ok := ReadSessionDBHUDDetail(dbPath)
+	d2, ok := r.ReadSessionDBHUDDetail(dbPath)
 	if !ok || d2.TotalTokens != 450 || len(d2.Rows) != 2 {
 		t.Fatalf("incremental read = %+v (ok=%v), want total=450 rows=2", d2, ok)
 	}
@@ -263,19 +257,19 @@ func TestSessionDBHUDLargeWALCooldownAndTruncationFallback(t *testing.T) {
 		exec(`INSERT INTO padding VALUES (zeroblob(?))`, sessionDBMediumWALBytes)
 		exec(`INSERT INTO steps VALUES (2, 15, 8, NULL)`)
 		exec(`INSERT INTO gen_metadata VALUES (3, ?)`, encodeTestGenMetadataBlob("gemini-3-pro", 300, 100))
-		if _, _, walSize, ok := sessionDBFileMeta(dbPath); !ok || walSize < sessionDBMediumWALBytes {
+		if _, _, _, walSize, ok := r.sessionDBFileMetaWithSize(dbPath); !ok || walSize < sessionDBMediumWALBytes {
 			t.Fatalf("expected a large WAL, got %d bytes", walSize)
 		}
 
 		now = now.Add(500 * time.Millisecond)
-		if detail, ok := ReadSessionDBHUDDetail(dbPath); !ok || detail.TotalTokens != 450 {
+		if detail, ok := r.ReadSessionDBHUDDetail(dbPath); !ok || detail.TotalTokens != 450 {
 			t.Fatalf("during cooldown: total=%d, ok=%v", detail.TotalTokens, ok)
 		}
 		now = now.Add(sessionDBMediumWALCooldown)
-		if step, ok := ReadSessionDBLiveStep(dbPath); !ok || step.StepIndex != 2 {
+		if step, ok := r.ReadSessionDBLiveStep(dbPath); !ok || step.StepIndex != 2 {
 			t.Fatalf("live step did not refresh: %+v", step)
 		}
-		if detail, ok := ReadSessionDBHUDDetail(dbPath); !ok || detail.TotalTokens != 850 || len(detail.Rows) != 3 {
+		if detail, ok := r.ReadSessionDBHUDDetail(dbPath); !ok || detail.TotalTokens != 850 || len(detail.Rows) != 3 {
 			t.Fatalf("HUD did not refresh after live step: total=%d, rows=%d, ok=%v", detail.TotalTokens, len(detail.Rows), ok)
 		}
 	}()
@@ -291,7 +285,7 @@ func TestSessionDBHUDLargeWALCooldownAndTruncationFallback(t *testing.T) {
 	_ = db.Close()
 	future2 := time.Now().Add(4 * time.Second)
 	_ = os.Chtimes(dbPath, future2, future2)
-	dTrunc, ok := ReadSessionDBHUDDetail(dbPath)
+	dTrunc, ok := r.ReadSessionDBHUDDetail(dbPath)
 	if !ok || dTrunc.TotalTokens != 100 || len(dTrunc.Rows) != 1 {
 		t.Fatalf("truncation fallback read = %+v (ok=%v), want total=100 rows=1", dTrunc, ok)
 	}
@@ -335,6 +329,7 @@ func TestBackgroundTasksQueryUsesStatusIndex(t *testing.T) {
 }
 
 func TestSessionDBMainSizeCooldownIncrementalStepsAndSnapshotReuse(t *testing.T) {
+	r := NewReader()
 	if got := sessionDBCooldown(sessionDBMediumMainBytes, 0); got != sessionDBMediumMainCooldown {
 		t.Fatalf("medium main db cooldown = %v, want %v", got, sessionDBMediumMainCooldown)
 	}
@@ -362,7 +357,7 @@ func TestSessionDBMainSizeCooldownIncrementalStepsAndSnapshotReuse(t *testing.T)
 	}
 	_ = db.Close()
 
-	d1, ok := ReadSessionDBHUDDetail(dbPath)
+	d1, ok := r.ReadSessionDBHUDDetail(dbPath)
 	if !ok || d1.StepCount != 1 {
 		t.Fatalf("initial StepCount = %d (ok=%v), want 1", d1.StepCount, ok)
 	}
@@ -378,7 +373,7 @@ func TestSessionDBMainSizeCooldownIncrementalStepsAndSnapshotReuse(t *testing.T)
 	t1 := time.Now().Add(2 * time.Second)
 	_ = os.Chtimes(dbPath, t1, t1)
 
-	d2, ok := ReadSessionDBHUDDetail(dbPath)
+	d2, ok := r.ReadSessionDBHUDDetail(dbPath)
 	if !ok || d2.StepCount != 3 {
 		t.Fatalf("incremental StepCount = %d (ok=%v), want 3", d2.StepCount, ok)
 	}
@@ -397,8 +392,8 @@ func TestSessionDBMainSizeCooldownIncrementalStepsAndSnapshotReuse(t *testing.T)
 		)
 	`, `INSERT INTO conversation_summaries VALUES ('child-1', 'parent-1', 'CASCADE_RUN_STATUS_RUNNING', 1, 0, 'research', '2026-12-16T10:00:00Z')`)
 
-	snap1 := LoadMergedSummaryStatesSnapshot([]string{rootDir})
-	snap2 := LoadMergedSummaryStatesSnapshot([]string{rootDir})
+	snap1 := r.LoadMergedSummaryStatesSnapshot([]string{rootDir})
+	snap2 := r.LoadMergedSummaryStatesSnapshot([]string{rootDir})
 	if snap1 == nil || snap1 != snap2 {
 		t.Fatalf("expected merged summary snapshot cache reuse, got %p vs %p", snap1, snap2)
 	}

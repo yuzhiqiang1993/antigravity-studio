@@ -296,7 +296,7 @@ func collectSessionCandidatesWithSummaries(s *StudioService, references sessionR
 	dup := make(map[string]bool)
 
 	for _, root := range sessionRoots(s) {
-		rootCandidates, rootIncomplete := collectRootCandidates(root, summaries, dup)
+		rootCandidates, rootIncomplete := collectRootCandidates(s.sessionMgr.Reader(), root, summaries, dup)
 		candidates = append(candidates, rootCandidates...)
 		if rootIncomplete {
 			incomplete = true
@@ -306,7 +306,7 @@ func collectSessionCandidatesWithSummaries(s *StudioService, references sessionR
 	return withRefs, incomplete || refsIncomplete
 }
 
-func collectRootCandidates(root sessionRoot, summaries map[string]map[string]appSessionRow, dup map[string]bool) ([]sessionCandidate, bool) {
+func collectRootCandidates(sessions *session.Reader, root sessionRoot, summaries map[string]map[string]appSessionRow, dup map[string]bool) ([]sessionCandidate, bool) {
 	exists, readable := session.CheckReadableDir(root.rootDir)
 	if !exists {
 		return nil, false
@@ -320,14 +320,14 @@ func collectRootCandidates(root sessionRoot, summaries map[string]map[string]app
 	var index map[string]session.AgyHubSummaryItem
 	if root.sourceType == model.SessionSourceStandaloneApp || root.sourceType == model.SessionSourceCLI {
 		pbPath := session.JetboxSummariesProtoPath(root.rootDir, root.sourceType)
-		index, err = session.DecodeAgyHubSummariesWithStatus(pbPath)
+		index, err = sessions.DecodeAgyHubSummariesWithStatus(pbPath)
 		if err != nil && root.sourceType == model.SessionSourceStandaloneApp {
 			incomplete = true
 		}
 	}
 	var cliHistory map[string]session.CliConversation
 	if root.sourceType == model.SessionSourceCLI {
-		cliHistory = session.ReadCliHistory(filepath.Join(root.rootDir, session.CLIHistoryName))
+		cliHistory = sessions.ReadCliHistory(filepath.Join(root.rootDir, session.CLIHistoryName))
 	}
 	dbPath := filepath.Join(root.rootDir, session.SummaryDBName)
 	rows, loaded := summaries[dbPath]

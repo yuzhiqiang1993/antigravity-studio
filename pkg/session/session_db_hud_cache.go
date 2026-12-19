@@ -1,9 +1,6 @@
 package session
 
-import (
-	"sync"
-	"time"
-)
+import "time"
 
 const (
 	maxSessionDBHUDCacheSize    = 128
@@ -43,21 +40,13 @@ type sessionDBHUDFlight struct {
 }
 
 type sessionDBLiveFlight struct {
-	done     chan struct{}
-	liveStep *SessionDBLiveStep
-	bgTasks  []SessionDBBackgroundTask
-	ok       bool
+	done  chan struct{}
+	entry sessionDBLiveStepCacheEntry
 }
 
-var (
-	sessionDBHUDMu         sync.Mutex
-	sessionDBHUDCache      = make(map[string]sessionDBHUDCacheEntry)
-	sessionDBLiveStepCache = make(map[string]sessionDBLiveStepCacheEntry)
-	sessionDBLastOpenAt    = make(map[string]time.Time)
-	sessionDBHUDFlights    = make(map[string]*sessionDBHUDFlight)
-	sessionDBLiveFlights   = make(map[string]*sessionDBLiveFlight)
-	sessionDBNowFunc       = time.Now
-)
+func (e *sessionDBHUDCacheEntry) liveView() sessionDBLiveStepCacheEntry {
+	return sessionDBLiveStepCacheEntry{sig: e.sig, checkedAt: e.checkedAt, liveStep: e.detail.LiveStep, bgTasks: e.detail.BackgroundTasks}
+}
 
 func sessionDBWALCooldown(walSize int64) time.Duration {
 	switch {
@@ -85,19 +74,19 @@ func sessionDBCooldown(dbSize, walSize int64) time.Duration {
 	return max(sessionDBWALCooldown(walSize), sessionDBMainCooldown(dbSize))
 }
 
-func isWithinSessionDBCooldownLocked(dbFile string, dbSize, walSize int64, now time.Time) bool {
+func (r *Reader) isWithinSessionDBCooldownLocked(dbFile string, dbSize, walSize int64, now time.Time) bool {
 	cooldown := sessionDBCooldown(dbSize, walSize)
 	if cooldown <= 0 {
 		return false
 	}
-	lastOpen, ok := sessionDBLastOpenAt[dbFile]
+	lastOpen, ok := r.sessionDBLastOpenAt[dbFile]
 	return ok && now.Sub(lastOpen) < cooldown
 }
 
-func lookupSessionDBHUDTokenStats(dbFile string, sig int64) (SessionDBTokenStats, bool) {
-	sessionDBHUDMu.Lock()
-	entry, hit := sessionDBHUDCache[dbFile]
-	sessionDBHUDMu.Unlock()
+func (r *Reader) lookupSessionDBHUDTokenStats(dbFile string, sig int64) (SessionDBTokenStats, bool) {
+	r.sessionDBHUDMu.Lock()
+	entry, hit := r.sessionDBHUDCache[dbFile]
+	r.sessionDBHUDMu.Unlock()
 	if !hit || entry.sig != sig || (len(entry.detail.Rows) == 0 && entry.detail.TotalTokens == 0 && entry.detail.LastModelID == "") {
 		return SessionDBTokenStats{}, false
 	}
@@ -108,51 +97,29 @@ func lookupSessionDBHUDTokenStats(dbFile string, sig int64) (SessionDBTokenStats
 	}, true
 }
 
-func recordSessionDBOpenLocked(dbFile string, now time.Time) {
-	if _, exists := sessionDBLastOpenAt[dbFile]; !exists {
-		evictCacheFraction(sessionDBLastOpenAt, maxSessionDBLiveStepCacheSize)
+func (r *Reader) storeSessionDBLiveStepCacheLocked(dbFile string, entry sessionDBLiveStepCacheEntry) {
+	if _, exists := r.sessionDBLastOpenAt[dbFile]; !exists {
+		evictCacheFraction(r.sessionDBLastOpenAt, maxSessionDBLiveStepCacheSize)
 	}
-	sessionDBLastOpenAt[dbFile] = now
+	r.sessionDBLastOpenAt[dbFile] = entry.checkedAt
+	if _, exists := r.sessionDBLiveStepCache[dbFile]; !exists {
+		evictCacheFraction(r.sessionDBLiveStepCache, maxSessionDBLiveStepCacheSize)
+	}
+	r.sessionDBLiveStepCache[dbFile] = entry
 }
 
-func storeSessionDBLiveStepCacheLocked(dbFile string, sig int64, checkedAt time.Time, liveStep *SessionDBLiveStep, bgTasks []SessionDBBackgroundTask) {
-	if _, exists := sessionDBLiveStepCache[dbFile]; !exists {
-		evictCacheFraction(sessionDBLiveStepCache, maxSessionDBLiveStepCacheSize)
-	}
-	sessionDBLiveStepCache[dbFile] = sessionDBLiveStepCacheEntry{
-		sig:       sig,
-		checkedAt: checkedAt,
-		liveStep:  cloneSessionDBLiveStep(liveStep),
-		bgTasks:   cloneSessionDBBackgroundTasks(bgTasks),
-	}
-}
-
-func storeSessionDBHUDCache(dbFile string, entry sessionDBHUDCacheEntry, openAt time.Time, hasSig bool) {
-	sessionDBHUDMu.Lock()
-	defer sessionDBHUDMu.Unlock()
-	recordSessionDBOpenLocked(dbFile, openAt)
-	if !hasSig {
-		return
-	}
+func (r *Reader) storeSessionDBHUDCache(dbFile string, entry sessionDBHUDCacheEntry, openAt time.Time) {
+	r.sessionDBHUDMu.Lock()
+	defer r.sessionDBHUDMu.Unlock()
 	entry.checkedAt = openAt
-	if _, exists := sessionDBHUDCache[dbFile]; !exists && len(sessionDBHUDCache) >= maxSessionDBHUDCacheSize {
-		for k := range sessionDBHUDCache {
-			delete(sessionDBHUDCache, k)
+	if _, exists := r.sessionDBHUDCache[dbFile]; !exists && len(r.sessionDBHUDCache) >= maxSessionDBHUDCacheSize {
+		for k := range r.sessionDBHUDCache {
+			delete(r.sessionDBHUDCache, k)
 			break
 		}
 	}
-	sessionDBHUDCache[dbFile] = entry
-	storeSessionDBLiveStepCacheLocked(dbFile, entry.sig, openAt, entry.detail.LiveStep, entry.detail.BackgroundTasks)
-}
-
-func storeSessionDBLiveStepCache(dbFile string, sig int64, openAt time.Time, hasSig bool, liveStep *SessionDBLiveStep, bgTasks []SessionDBBackgroundTask) {
-	sessionDBHUDMu.Lock()
-	defer sessionDBHUDMu.Unlock()
-	recordSessionDBOpenLocked(dbFile, openAt)
-	if !hasSig {
-		return
-	}
-	storeSessionDBLiveStepCacheLocked(dbFile, sig, openAt, liveStep, bgTasks)
+	r.sessionDBHUDCache[dbFile] = entry
+	r.storeSessionDBLiveStepCacheLocked(dbFile, entry.liveView())
 }
 
 func hasSessionDBHUDContent(detail SessionDBHUDDetail) bool {

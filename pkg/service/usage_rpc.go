@@ -87,6 +87,14 @@ func (s *StudioService) RefreshUsageStats(timeRange string, customRange *model.C
 	return queryUsageStats(s, timeRange, customRange, filters, true)
 }
 
+func newUsageRepository(s *StudioService, pricing *store.PricingCatalog) *usage.UsageRepository {
+	repo := usage.NewUsageRepository(s.sessionMgr.Reader(), s.paths, pricing, s.identities)
+	if s.activityStore != nil && s.activityStore.DB() != nil {
+		repo.SetActivityStore(s.activityStore)
+	}
+	return repo
+}
+
 func queryUsageStats(s *StudioService, timeRange string, customRange *model.CustomDateRange, filters *model.UsageFilter, force bool) (*model.UsageStats, error) {
 	s.pricing.commitMu.Lock()
 	pricing, err := pricingSnapshotLocked(s)
@@ -96,10 +104,7 @@ func queryUsageStats(s *StudioService, timeRange string, customRange *model.Cust
 		return nil, err
 	}
 	if repo == nil {
-		repo = usage.NewUsageRepository(s.paths, pricing, s.identities)
-		if s.activityStore != nil && s.activityStore.DB() != nil {
-			repo.SetActivityStore(s.activityStore)
-		}
+		repo = newUsageRepository(s, pricing)
 		defer repo.Close()
 	}
 	stats, err := repo.QueryUsageStatsWithPricing(timeRange, customRange, filters, pricing, force)

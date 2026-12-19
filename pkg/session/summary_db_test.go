@@ -152,7 +152,7 @@ func TestSummaryDBLegacySchemaAndDeleteRoot(t *testing.T) {
 		}
 		return os.WriteFile(target, data, 0644)
 	}
-	res, err := DeleteSessionsFromRoot(rootDir, []string{"33333333-3333-3333-3333-333333333333"}, writeAtomic)
+	res, err := NewReader().DeleteSessionsFromRoot(rootDir, []string{"33333333-3333-3333-3333-333333333333"}, writeAtomic)
 	if err != nil || !res["33333333-3333-3333-3333-333333333333"].Found {
 		t.Fatalf("DeleteSessionsFromRoot = %+v, %v", res, err)
 	}
@@ -165,24 +165,15 @@ func TestSummaryDBLegacySchemaAndDeleteRoot(t *testing.T) {
 }
 
 func TestSessionDBCacheRetainsMoreThan2048SessionsAndEvictsFractionally(t *testing.T) {
-	sessionDBMetaMu.Lock()
-	prevMeta := sessionDBMetaCache
-	sessionDBMetaCache = make(map[string]sessionDBMetaCacheEntry)
-	sessionDBMetaMu.Unlock()
-	t.Cleanup(func() {
-		sessionDBMetaMu.Lock()
-		sessionDBMetaCache = prevMeta
-		sessionDBMetaMu.Unlock()
-	})
-
+	r := NewReader()
 	for i := 0; i < 4000; i++ {
 		key := fmt.Sprintf("/tmp/conv-%04d.db", i)
-		storeSessionDBMetaCache(key, sessionDBMetaCacheEntry{sig: int64(i + 1), stepCount: i, hasStepCount: true})
+		r.storeSessionDBMetaCache(key, sessionDBMetaCacheEntry{sig: int64(i + 1), stepCount: i, hasStepCount: true})
 	}
-	sessionDBMetaMu.Lock()
-	gotLen := len(sessionDBMetaCache)
-	_, firstKept := sessionDBMetaCache["/tmp/conv-0000.db"]
-	sessionDBMetaMu.Unlock()
+	r.sessionDBMetaMu.Lock()
+	gotLen := len(r.sessionDBMetaCache)
+	_, firstKept := r.sessionDBMetaCache["/tmp/conv-0000.db"]
+	r.sessionDBMetaMu.Unlock()
 	if gotLen != 4000 || !firstKept {
 		t.Fatalf("expected all 4000 session cache entries retained (got=%d, firstKept=%v)", gotLen, firstKept)
 	}

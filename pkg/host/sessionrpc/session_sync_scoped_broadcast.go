@@ -264,11 +264,11 @@ func (c *Client) BroadcastDeleteCascadesForHost(ctx context.Context, ids []strin
 
 // UpdateSessionDatabaseWorkspace 更新指定根目录下 conversations/<id>.db 中已有的 trajectory_metadata_blob。
 // 显式传入 projectID 时替换 project_id（空串表示清除）并清除 environment_id；省略时沿用原有行为。
-func UpdateSessionDatabaseWorkspace(rootDir, sessionID, workspacePath string, projectID ...string) (bool, error) {
+func UpdateSessionDatabaseWorkspace(reader *session.Reader, rootDir, sessionID, workspacePath string, projectID ...string) (bool, error) {
 	scopedSessionIndexMu.Lock()
 	defer scopedSessionIndexMu.Unlock()
-	session.ConversationFilesMu.RLock()
-	defer session.ConversationFilesMu.RUnlock()
+	reader.Files.RLock()
+	defer reader.Files.RUnlock()
 
 	if !session.IsValidSessionID(sessionID) || !filepath.IsAbs(rootDir) || filepath.Clean(rootDir) != rootDir {
 		return false, fmt.Errorf("invalid session ID or root")

@@ -205,12 +205,12 @@ func lookupSessionTitlesUncached(s *StudioService, ids []string) map[string]stri
 		if strings.TrimSpace(root.rootDir) == "" {
 			continue
 		}
-		lookupSessionTitlesInRoot(root, validIDs, out, bestPhysical)
+		lookupSessionTitlesInRoot(s.sessionMgr.Reader(), root, validIDs, out, bestPhysical)
 	}
 	return out
 }
 
-func lookupSessionTitlesInRoot(root sessionRoot, validIDs []string, out map[string]string, bestPhysical map[string]bool) {
+func lookupSessionTitlesInRoot(sessions *session.Reader, root sessionRoot, validIDs []string, out map[string]string, bestPhysical map[string]bool) {
 	summaryRows, _ := session.QuerySummaryTitlesBatch(filepath.Join(root.rootDir, session.SummaryDBName), validIDs)
 
 	var pbIndex map[string]session.AgyHubSummaryItem
@@ -236,7 +236,7 @@ func lookupSessionTitlesInRoot(root sessionRoot, validIDs []string, out map[stri
 			if !pbLoaded {
 				pbPath := session.JetboxSummariesProtoPath(root.rootDir, root.sourceType)
 				if session.FileExists(pbPath) {
-					pbIndex = session.DecodeAgyHubSummaries(pbPath)
+					pbIndex = sessions.DecodeAgyHubSummaries(pbPath)
 				}
 				pbLoaded = true
 			}
@@ -253,7 +253,7 @@ func lookupSessionTitlesInRoot(root sessionRoot, validIDs []string, out map[stri
 		title := selectSessionAuthoritativeTitle(custom, annotationTitle, annotationModMs, indexTitle, rowTitle)
 		if title == "" && root.sourceType == model.SessionSourceCLI {
 			if !cliLoaded {
-				cliHistory = session.ReadCliHistory(filepath.Join(root.rootDir, session.CLIHistoryName))
+				cliHistory = sessions.ReadCliHistory(filepath.Join(root.rootDir, session.CLIHistoryName))
 				cliLoaded = true
 			}
 			if cliHistory != nil {
@@ -262,7 +262,7 @@ func lookupSessionTitlesInRoot(root sessionRoot, validIDs []string, out map[stri
 		}
 		if title == "" && hasPhysical {
 			if tp := session.ResolveTranscriptPath(brainDir); tp != "" {
-				if meta := session.ReadTranscriptMeta(tp); meta != nil {
+				if meta := sessions.ReadTranscriptMeta(tp); meta != nil {
 					title = meta.Title
 				}
 			}

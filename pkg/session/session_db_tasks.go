@@ -26,20 +26,9 @@ type SessionDBBackgroundTask struct {
 }
 
 // ReadSessionDBBackgroundTasks 轻量读取会话物理库中仍在运行的非守护后台任务列表（与活步骤共用 .db/.db-wal 签名缓存）。
-func ReadSessionDBBackgroundTasks(dbFile string) ([]SessionDBBackgroundTask, bool) {
-	return loadSessionDBLiveView(dbFile,
-		func(entry sessionDBHUDCacheEntry) ([]SessionDBBackgroundTask, bool) {
-			tasks := cloneSessionDBBackgroundTasks(entry.detail.BackgroundTasks)
-			return tasks, len(tasks) > 0
-		},
-		func(entry sessionDBLiveStepCacheEntry) ([]SessionDBBackgroundTask, bool) {
-			tasks := cloneSessionDBBackgroundTasks(entry.bgTasks)
-			return tasks, len(tasks) > 0
-		},
-		func(_ *SessionDBLiveStep, bgTasks []SessionDBBackgroundTask) ([]SessionDBBackgroundTask, bool) {
-			return bgTasks, len(bgTasks) > 0
-		},
-	)
+func (r *Reader) ReadSessionDBBackgroundTasks(dbFile string) ([]SessionDBBackgroundTask, bool) {
+	tasks := r.loadSessionDBLiveView(dbFile).bgTasks
+	return cloneSessionDBBackgroundTasks(tasks), len(tasks) > 0
 }
 
 func cloneSessionDBBackgroundTasks(src []SessionDBBackgroundTask) []SessionDBBackgroundTask {

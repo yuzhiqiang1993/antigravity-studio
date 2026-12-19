@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
@@ -68,7 +69,7 @@ func BenchmarkHUDSessionActivityQueries(b *testing.B) {
 		b.Fatal(err)
 	}
 
-	svc := &Deps{ActivityStore: activity}
+	svc := &Deps{Sessions: session.NewReader(), ActivityStore: activity}
 	ctx := context.Background()
 	run := func(b *testing.B) {
 		b.Run("aggregates", func(b *testing.B) {

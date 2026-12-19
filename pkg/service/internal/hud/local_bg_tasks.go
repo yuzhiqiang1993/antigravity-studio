@@ -37,7 +37,7 @@ func loadSummaryStatesForBackgroundTasks(s *Deps) *session.SummaryStatesSnapshot
 	if s == nil {
 		return nil
 	}
-	return session.LoadMergedSummaryStatesSnapshot(SessionRootDirs(s.sessionRoots()))
+	return s.Sessions.LoadMergedSummaryStatesSnapshot(SessionRootDirs(s.sessionRoots()))
 }
 
 func readSessionDBBackgroundTasks(
@@ -59,7 +59,7 @@ func readSessionDBBackgroundTasks(
 			continue
 		}
 		dbPath := session.ConversationDBPath(root.RootDir, convID)
-		tasks, ok := session.ReadSessionDBBackgroundTasks(dbPath)
+		tasks, ok := s.Sessions.ReadSessionDBBackgroundTasks(dbPath)
 		if !ok || len(tasks) == 0 {
 			continue
 		}

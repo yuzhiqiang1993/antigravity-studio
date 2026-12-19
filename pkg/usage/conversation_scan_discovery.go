@@ -150,9 +150,9 @@ func discoverBrainTranscriptTargets(d *usageScanDiscovery, root conversationScan
 // Only a readable, regular, empty database with no nonempty WAL is a safe
 // placeholder. A nonempty WAL may hold committed data even when the DB is empty;
 // leave that case to the reader's error path rather than assume it has no usage.
-func isUninitializedUsageConversation(databasePath string) (bool, error) {
-	session.ConversationFilesMu.RLock()
-	defer session.ConversationFilesMu.RUnlock()
+func (r *UsageRepository) isUninitializedUsageConversation(databasePath string) (bool, error) {
+	r.sessions.Files.RLock()
+	defer r.sessions.Files.RUnlock()
 
 	for i, path := range []string{databasePath, databasePath + "-wal"} {
 		info, err := os.Stat(path)

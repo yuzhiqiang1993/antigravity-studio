@@ -102,6 +102,7 @@ func lookupUsageSessionMetaBatch(s *StudioService, validIDs []string) map[string
 }
 
 type rootMetaCaches struct {
+	sessions   *session.Reader
 	deleted    map[string]bool
 	summary    map[string]session.SummaryRow
 	pbIndex    map[string]session.AgyHubSummaryItem
@@ -114,7 +115,7 @@ func (c *rootMetaCaches) loadPB(root sessionRoot) map[string]session.AgyHubSumma
 	if !c.pbLoaded {
 		pbPath := session.JetboxSummariesProtoPath(root.rootDir, root.sourceType)
 		if session.FileExists(pbPath) {
-			c.pbIndex = session.DecodeAgyHubSummaries(pbPath)
+			c.pbIndex = c.sessions.DecodeAgyHubSummaries(pbPath)
 		}
 		c.pbLoaded = true
 	}
@@ -123,7 +124,7 @@ func (c *rootMetaCaches) loadPB(root sessionRoot) map[string]session.AgyHubSumma
 
 func (c *rootMetaCaches) loadCLI(root sessionRoot) map[string]session.CliConversation {
 	if !c.cliLoaded {
-		c.cliHistory = session.ReadCliHistory(filepath.Join(root.rootDir, session.CLIHistoryName))
+		c.cliHistory = c.sessions.ReadCliHistory(filepath.Join(root.rootDir, session.CLIHistoryName))
 		c.cliLoaded = true
 	}
 	return c.cliHistory
@@ -137,7 +138,8 @@ func lookupUsageSessionMetaInRoot(
 	dbLookupsLeft *int,
 ) {
 	caches := &rootMetaCaches{
-		deleted: session.LoadDeletedSessionIDs(root.rootDir),
+		sessions: s.sessionMgr.Reader(),
+		deleted:  session.LoadDeletedSessionIDs(root.rootDir),
 	}
 	caches.summary, _ = session.QuerySummaryTitlesBatch(filepath.Join(root.rootDir, session.SummaryDBName), validIDs)
 
@@ -192,6 +194,7 @@ func inspectUsageSessionInRoot(
 		(hasTranscript && s != nil && s.sessionMgr.TranscriptHasSubagentMarker(transcriptPath))
 
 	title, workspace := resolveRootSessionTitleAndWorkspace(
+		caches.sessions,
 		root, id, brainDir, dbFile, transcriptPath,
 		hasSQLiteDB, hasPhysicalDB || hasTranscript,
 		custom, row, hasRow, pbItem, inPB, cliItem, inCLI, dbLookupsLeft,
@@ -207,6 +210,7 @@ func inspectUsageSessionInRoot(
 }
 
 func resolveRootSessionTitleAndWorkspace(
+	sessions *session.Reader,
 	root sessionRoot,
 	id, brainDir, dbFile, transcriptPath string,
 	hasSQLiteDB, hasPhysical bool,
@@ -242,7 +246,7 @@ func resolveRootSessionTitleAndWorkspace(
 		}
 	}
 	if title == "" && transcriptPath != "" {
-		if meta := session.ReadTranscriptMeta(transcriptPath); meta != nil {
+		if meta := sessions.ReadTranscriptMeta(transcriptPath); meta != nil {
 			title = meta.Title
 		}
 	}
@@ -254,7 +258,7 @@ func resolveRootSessionTitleAndWorkspace(
 	}
 	if workspace == "" && hasSQLiteDB && *dbLookupsLeft > 0 {
 		*dbLookupsLeft--
-		dbMeta := session.ReadSessionDBMetadata(dbFile, false, true, false)
+		dbMeta := sessions.ReadSessionDBMetadata(dbFile, false, true, false)
 		workspace = session.SanitizeWorkspacePath(dbMeta.Workspace)
 	}
 	return title, workspace

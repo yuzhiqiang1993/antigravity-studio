@@ -41,36 +41,35 @@ type SessionDBHUDDetail struct {
 // ReadSessionDBHUDDetail 在单一只读连接内读取会话物理库的生成明细、步数与文件更新时间戳，
 // 结合 .db/.db-wal 签名、gen_metadata.idx 增量游标、大 WAL 冷却与并发合并避免重复冷开大 WAL，
 // 供 Composer HUD 在没有 Gateway 活动日志时精准回放本会话真实用量与生成耗时。
-func ReadSessionDBHUDDetail(dbFile string) (SessionDBHUDDetail, bool) {
-	ConversationFilesMu.RLock()
-	defer ConversationFilesMu.RUnlock()
+func (r *Reader) ReadSessionDBHUDDetail(dbFile string) (SessionDBHUDDetail, bool) {
+	r.Files.RLock()
+	defer r.Files.RUnlock()
 
-	sig, updatedAtMs, dbSize, walSize, ok := sessionDBFileMetaWithSize(dbFile)
+	sig, updatedAtMs, dbSize, walSize, ok := r.sessionDBFileMetaWithSize(dbFile)
 	if !ok {
 		return SessionDBHUDDetail{}, false
 	}
-	now := sessionDBNowFunc()
+	now := r.now()
 
-	sessionDBHUDMu.Lock()
-	cached, hasCached := sessionDBHUDCache[dbFile]
+	r.sessionDBHUDMu.Lock()
+	cached, hasCached := r.sessionDBHUDCache[dbFile]
 	// 活步骤轮询可以更新自己的缓存，但不能延长 HUD 用量快照的寿命。
 	if hasCached && (cached.sig == sig || now.Sub(cached.checkedAt) < sessionDBCooldown(dbSize, walSize)) {
-		detail := cloneSessionDBHUDDetail(cached.detail)
+		detail := cached.detail
 		detail.UpdatedAtMs = updatedAtMs
 		if cached.sig != sig {
-			if liveCached, hasLive := sessionDBLiveStepCache[dbFile]; hasLive && liveCached.checkedAt.After(cached.checkedAt) {
-				detail.LiveStep = cloneSessionDBLiveStep(liveCached.liveStep)
-				detail.BackgroundTasks = cloneSessionDBBackgroundTasks(liveCached.bgTasks)
+			if live, found := r.sessionDBLiveStepCache[dbFile]; found && live.checkedAt.After(cached.checkedAt) {
+				detail.LiveStep, detail.BackgroundTasks = live.liveStep, live.bgTasks
 			}
 		}
-		sessionDBHUDMu.Unlock()
+		r.sessionDBHUDMu.Unlock()
 		if !hasSessionDBHUDContent(detail) {
 			return SessionDBHUDDetail{}, false
 		}
-		return detail, true
+		return cloneSessionDBHUDDetail(detail), true
 	}
-	if flight := sessionDBHUDFlights[dbFile]; flight != nil {
-		sessionDBHUDMu.Unlock()
+	if flight := r.sessionDBHUDFlights[dbFile]; flight != nil {
+		r.sessionDBHUDMu.Unlock()
 		<-flight.done
 		if !flight.ok {
 			return SessionDBHUDDetail{}, false
@@ -78,29 +77,29 @@ func ReadSessionDBHUDDetail(dbFile string) (SessionDBHUDDetail, bool) {
 		return cloneSessionDBHUDDetail(flight.detail), true
 	}
 	flight := &sessionDBHUDFlight{done: make(chan struct{})}
-	sessionDBHUDFlights[dbFile] = flight
-	sessionDBHUDMu.Unlock()
+	r.sessionDBHUDFlights[dbFile] = flight
+	r.sessionDBHUDMu.Unlock()
 
 	var (
 		detail  SessionDBHUDDetail
 		present bool
 	)
 	defer func() {
-		sessionDBHUDMu.Lock()
-		flight.detail = cloneSessionDBHUDDetail(detail)
+		r.sessionDBHUDMu.Lock()
+		flight.detail = detail
 		flight.ok = present
-		if sessionDBHUDFlights[dbFile] == flight {
-			delete(sessionDBHUDFlights, dbFile)
+		if r.sessionDBHUDFlights[dbFile] == flight {
+			delete(r.sessionDBHUDFlights, dbFile)
 		}
-		sessionDBHUDMu.Unlock()
+		r.sessionDBHUDMu.Unlock()
 		close(flight.done)
 	}()
 
-	detail, present = readSessionDBHUDDetailFromDisk(dbFile, sig, updatedAtMs, cached, hasCached)
-	return detail, present
+	detail, present = r.readSessionDBHUDDetailFromDisk(dbFile, sig, updatedAtMs, cached, hasCached)
+	return cloneSessionDBHUDDetail(detail), present
 }
 
-func readSessionDBHUDDetailFromDisk(
+func (r *Reader) readSessionDBHUDDetailFromDisk(
 	dbFile string,
 	sig int64,
 	updatedAtMs int64,
@@ -111,7 +110,7 @@ func readSessionDBHUDDetailFromDisk(
 		if !hasCached {
 			return SessionDBHUDDetail{}, false
 		}
-		return cloneSessionDBHUDDetail(cached.detail), hasSessionDBHUDContent(cached.detail)
+		return cached.detail, hasSessionDBHUDContent(cached.detail)
 	}
 
 	db, err := OpenReadOnlySQLite(dbFile)
@@ -194,12 +193,12 @@ func readSessionDBHUDDetailFromDisk(
 	work.updateAverages()
 
 	work.sig = sig
-	storeSessionDBHUDCache(dbFile, work, sessionDBNowFunc(), true)
+	r.storeSessionDBHUDCache(dbFile, work, r.now())
 
 	if !hasSessionDBHUDContent(work.detail) {
 		return SessionDBHUDDetail{}, false
 	}
-	return cloneSessionDBHUDDetail(work.detail), true
+	return work.detail, true
 }
 
 func (work *sessionDBHUDCacheEntry) readGenerationRows(rows *sql.Rows) {
@@ -252,106 +251,70 @@ func (work *sessionDBHUDCacheEntry) updateAverages() {
 }
 
 // ReadSessionDBLiveStep 轻量读取会话物理库 steps 表尾部的实时活跃步骤（带 .db/.db-wal 签名缓存）。
-func ReadSessionDBLiveStep(dbFile string) (*SessionDBLiveStep, bool) {
-	return loadSessionDBLiveView(dbFile,
-		func(entry sessionDBHUDCacheEntry) (*SessionDBLiveStep, bool) {
-			step := cloneSessionDBLiveStep(entry.detail.LiveStep)
-			return step, step != nil
-		},
-		func(entry sessionDBLiveStepCacheEntry) (*SessionDBLiveStep, bool) {
-			step := cloneSessionDBLiveStep(entry.liveStep)
-			return step, step != nil
-		},
-		func(liveStep *SessionDBLiveStep, _ []SessionDBBackgroundTask) (*SessionDBLiveStep, bool) {
-			return liveStep, liveStep != nil
-		},
-	)
+func (r *Reader) ReadSessionDBLiveStep(dbFile string) (*SessionDBLiveStep, bool) {
+	step := r.loadSessionDBLiveView(dbFile).liveStep
+	return cloneSessionDBLiveStep(step), step != nil
 }
 
-// loadSessionDBLiveView 共用活步骤与后台任务的签名缓存、大 WAL 冷却、并发合并、只读打开和回填。
-// 缓存命中时由调用方决定克隆哪一份；未命中时一次查询同时回填两份。
-func loadSessionDBLiveView[T any](
-	dbFile string,
-	fromHUD func(sessionDBHUDCacheEntry) (T, bool),
-	fromStep func(sessionDBLiveStepCacheEntry) (T, bool),
-	fromQuery func(*SessionDBLiveStep, []SessionDBBackgroundTask) (T, bool),
-) (T, bool) {
-	var zero T
-	ConversationFilesMu.RLock()
-	defer ConversationFilesMu.RUnlock()
-
-	sig, updatedAtMs, dbSize, walSize, ok := sessionDBFileMetaWithSize(dbFile)
+// 共享的缓存与在途查询结果一经发布就只读。调用方只复制所需部分，
+// 不在持锁期间复制整个会话的明细或后台任务。
+func (r *Reader) loadSessionDBLiveView(dbFile string) (entry sessionDBLiveStepCacheEntry) {
+	r.Files.RLock()
+	defer r.Files.RUnlock()
+	sig, updatedAtMs, dbSize, walSize, ok := r.sessionDBFileMetaWithSize(dbFile)
 	if !ok {
-		return zero, false
+		return entry
 	}
-	now := sessionDBNowFunc()
-
-	sessionDBHUDMu.Lock()
-	hudCached, hasHUD := sessionDBHUDCache[dbFile]
-	if hasHUD && hudCached.sig == sig {
-		value, present := fromHUD(hudCached)
-		sessionDBHUDMu.Unlock()
-		return value, present
+	now := r.now()
+	r.sessionDBHUDMu.Lock()
+	hud, hasHUD := r.sessionDBHUDCache[dbFile]
+	step, hasStep := r.sessionDBLiveStepCache[dbFile]
+	if hasHUD && hud.sig == sig {
+		r.sessionDBHUDMu.Unlock()
+		return hud.liveView()
 	}
-	stepCached, hasStep := sessionDBLiveStepCache[dbFile]
-	if hasStep && stepCached.sig == sig {
-		value, present := fromStep(stepCached)
-		sessionDBHUDMu.Unlock()
-		return value, present
+	if hasStep && step.sig == sig {
+		r.sessionDBHUDMu.Unlock()
+		return step
 	}
-	if isWithinSessionDBCooldownLocked(dbFile, dbSize, walSize, now) {
-		switch {
-		case hasStep && (!hasHUD || !hudCached.checkedAt.After(stepCached.checkedAt)):
-			value, present := fromStep(stepCached)
-			sessionDBHUDMu.Unlock()
-			return value, present
-		case hasHUD:
-			value, present := fromHUD(hudCached)
-			sessionDBHUDMu.Unlock()
-			return value, present
+	if r.isWithinSessionDBCooldownLocked(dbFile, dbSize, walSize, now) {
+		if hasStep && (!hasHUD || !hud.checkedAt.After(step.checkedAt)) {
+			r.sessionDBHUDMu.Unlock()
+			return step
+		}
+		if hasHUD {
+			r.sessionDBHUDMu.Unlock()
+			return hud.liveView()
 		}
 	}
-	if flight := sessionDBLiveFlights[dbFile]; flight != nil {
-		sessionDBHUDMu.Unlock()
+	if flight := r.sessionDBLiveFlights[dbFile]; flight != nil {
+		r.sessionDBHUDMu.Unlock()
 		<-flight.done
-		if !flight.ok {
-			return zero, false
-		}
-		return fromQuery(cloneSessionDBLiveStep(flight.liveStep), cloneSessionDBBackgroundTasks(flight.bgTasks))
+		return flight.entry
 	}
 	flight := &sessionDBLiveFlight{done: make(chan struct{})}
-	sessionDBLiveFlights[dbFile] = flight
-	sessionDBHUDMu.Unlock()
-
-	var (
-		liveStep *SessionDBLiveStep
-		bgTasks  []SessionDBBackgroundTask
-		opened   bool
-	)
+	r.sessionDBLiveFlights[dbFile] = flight
+	r.sessionDBHUDMu.Unlock()
 	defer func() {
-		sessionDBHUDMu.Lock()
-		flight.liveStep = cloneSessionDBLiveStep(liveStep)
-		flight.bgTasks = cloneSessionDBBackgroundTasks(bgTasks)
-		flight.ok = opened
-		if sessionDBLiveFlights[dbFile] == flight {
-			delete(sessionDBLiveFlights, dbFile)
-		}
-		sessionDBHUDMu.Unlock()
+		r.sessionDBHUDMu.Lock()
+		flight.entry = entry
+		delete(r.sessionDBLiveFlights, dbFile)
+		r.sessionDBHUDMu.Unlock()
 		close(flight.done)
 	}()
-
-	if db, err := OpenReadOnlySQLite(dbFile); err == nil {
-		liveStep = querySessionDBLiveStep(db, updatedAtMs)
-		bgTasks = querySessionDBBackgroundTasks(db, updatedAtMs)
-		_ = db.Close()
-		opened = true
-		storeSessionDBLiveStepCache(dbFile, sig, sessionDBNowFunc(), true, liveStep, bgTasks)
+	db, err := OpenReadOnlySQLite(dbFile)
+	if err != nil {
+		return entry
 	}
-
-	if !opened {
-		return zero, false
-	}
-	return fromQuery(liveStep, bgTasks)
+	entry.sig = sig
+	entry.liveStep = querySessionDBLiveStep(db, updatedAtMs)
+	entry.bgTasks = querySessionDBBackgroundTasks(db, updatedAtMs)
+	_ = db.Close()
+	entry.checkedAt = r.now()
+	r.sessionDBHUDMu.Lock()
+	r.storeSessionDBLiveStepCacheLocked(dbFile, entry)
+	r.sessionDBHUDMu.Unlock()
+	return entry
 }
 
 func cloneSessionDBLiveStep(src *SessionDBLiveStep) *SessionDBLiveStep {

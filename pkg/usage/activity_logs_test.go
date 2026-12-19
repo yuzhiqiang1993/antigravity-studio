@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/usage"
 )
@@ -92,7 +93,7 @@ func TestActivityLogsFeedAttributedUsageAggregation(t *testing.T) {
 		t.Fatalf("persisted payload = %+v, err=%v", payload, err)
 	}
 
-	repository := usage.NewUsageRepository(paths, store.NewPricingCatalogFromJSON([]byte(`{}`)), nil)
+	repository := usage.NewUsageRepository(session.NewReader(), paths, store.NewPricingCatalogFromJSON([]byte(`{}`)), nil)
 	defer repository.Close()
 	stats, err := repository.GetUsageStats("7d", nil, nil)
 	if err != nil {

@@ -134,15 +134,10 @@ func NewStudioService(
 	return NewStudioServiceWithDependencies(configStore, accountStore, activityStore, accountPool, proxyServer, deps)
 }
 
-func initStudioHostAndUsage(
-	p *store.AppDataPaths,
-	eventBus *EventBus,
-	configStore *store.ConfigStore,
-	activityStore *store.ActivityStore,
-	accountPool *pool.AccountPool,
-	proxyServer *proxy.Server,
-	deps StudioServiceDependencies,
-) (*network.Registry, *host.HostManager, *cdp.CDPManager, *store.PricingCatalog, *usage.UsageRepository, func(string) string, func(string) model.SubagentIdentity) {
+func initStudioHost(
+	eventBus *EventBus, configStore *store.ConfigStore, accountPool *pool.AccountPool,
+	proxyServer *proxy.Server, deps StudioServiceDependencies,
+) (*network.Registry, *host.HostManager, *cdp.CDPManager, *store.PricingCatalog, func(string) string, func(string) model.SubagentIdentity) {
 	clientRegistry := deps.ClientRegistry
 	if configStore != nil {
 		// 全局出站代理按请求动态选路：设置页保存后无需重启或重建连接池即可生效。
@@ -159,14 +154,6 @@ func initStudioHostAndUsage(
 	pricingCatalog := deps.PricingCatalog
 	if pricingCatalog == nil && proxyServer != nil {
 		pricingCatalog = proxyServer.GetPricingCatalog()
-	}
-
-	var usageRepo *usage.UsageRepository
-	if pricingCatalog != nil {
-		usageRepo = usage.NewUsageRepository(p, pricingCatalog, deps.Identities)
-		if activityStore != nil && activityStore.DB() != nil {
-			usageRepo.SetActivityStore(activityStore)
-		}
 	}
 
 	if accountPool != nil && configStore != nil {
@@ -196,7 +183,7 @@ func initStudioHostAndUsage(
 		cdpManager.SetAutoInjectionEnabled(model.NormalizeComposerHUDConfig(cfg.ComposerHUD).AutoInject)
 		cdpManager.SetHUDLanguage(cfg.Language)
 	}
-	return clientRegistry, hostManager, cdpManager, pricingCatalog, usageRepo, resolver, identityResolver
+	return clientRegistry, hostManager, cdpManager, pricingCatalog, resolver, identityResolver
 }
 
 // NewStudioServiceWithDependencies 创建仅完成依赖装配、不启动后台任务的服务。
@@ -232,8 +219,8 @@ func NewStudioServiceWithDependencies(
 	if deps.ClientRegistry == nil {
 		deps.ClientRegistry = network.NewRegistry()
 	}
-	clientRegistry, hostManager, cdpManager, pricingCatalog, usageRepo, resolver, identityResolver := initStudioHostAndUsage(
-		p, eventBus, configStore, activityStore, accountPool, proxyServer, deps,
+	clientRegistry, hostManager, cdpManager, pricingCatalog, resolver, identityResolver := initStudioHost(
+		eventBus, configStore, accountPool, proxyServer, deps,
 	)
 
 	ownershipStore := deps.OwnershipStore
@@ -270,7 +257,6 @@ func NewStudioServiceWithDependencies(
 		eventBus:                 eventBus,
 		paths:                    p,
 		clientRegistry:           clientRegistry,
-		usageRepo:                usageRepo,
 		desktopHost:              deps.DesktopHost,
 		updater:                  updatemgr.NewManager(clientRegistry.GlobalTransport()),
 		parentSessionResolver:    resolver,
@@ -287,6 +273,9 @@ func NewStudioServiceWithDependencies(
 				BackupsDir:  p.SyncBackupsDir(),
 			}, store.WriteFileAtomically),
 		},
+	}
+	if pricingCatalog != nil {
+		svc.usageRepo = newUsageRepository(svc, pricingCatalog)
 	}
 	svc.userAgentProvider = func() string { return resolveOfficialCloudCodeUserAgent(svc) }
 	svc.hostRoutes.Init(p.HostGatewayRoutesFile(), ownershipStore)
@@ -333,6 +322,7 @@ func (s *StudioService) hudDeps() *hud.Deps {
 		return &hud.Deps{}
 	}
 	return &hud.Deps{
+		Sessions:                s.sessionMgr.Reader(),
 		Identities:              s.identities,
 		HUD:                     &s.hud,
 		ActivityStore:           s.activityStore,

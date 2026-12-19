@@ -36,10 +36,11 @@ func TestEstimateTextTokensMixedCJKAndASCII(t *testing.T) {
 }
 
 func TestAnalyzeSessionContextMissingAndInvalid(t *testing.T) {
+	r := NewReader()
 	tempDir := t.TempDir()
 
 	// 1. 不存在的会话应优雅返回空指标
-	res, err := AnalyzeSessionContext(context.Background(), "non-existent-session", tempDir)
+	res, err := r.AnalyzeSessionContext(context.Background(), "non-existent-session", tempDir)
 	if err != nil {
 		t.Fatalf("expected nil error for missing file, got: %v", err)
 	}
@@ -48,13 +49,13 @@ func TestAnalyzeSessionContextMissingAndInvalid(t *testing.T) {
 	}
 
 	// 2. 空字符串会话 ID 也应返回空指标
-	emptyRes, err := AnalyzeSessionContext(context.Background(), "", tempDir)
+	emptyRes, err := r.AnalyzeSessionContext(context.Background(), "", tempDir)
 	if err != nil || emptyRes.TotalTokens != 0 || emptyRes.BudgetLimit != 200_000 {
 		t.Fatalf("unexpected empty id result: %+v, err=%v", emptyRes, err)
 	}
 
 	// 3. 路径穿越拦截
-	if _, err := AnalyzeSessionContext(context.Background(), "../escape", tempDir); err == nil {
+	if _, err := r.AnalyzeSessionContext(context.Background(), "../escape", tempDir); err == nil {
 		t.Fatalf("expected path traversal error, got nil")
 	}
 
@@ -66,7 +67,7 @@ func TestAnalyzeSessionContextMissingAndInvalid(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(logsDir, "transcript.jsonl"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	zeroRes, err := AnalyzeSessionContext(context.Background(), "empty-session", tempDir)
+	zeroRes, err := r.AnalyzeSessionContext(context.Background(), "empty-session", tempDir)
 	if err != nil {
 		t.Fatalf("expected nil error for empty file, got: %v", err)
 	}
@@ -76,6 +77,7 @@ func TestAnalyzeSessionContextMissingAndInvalid(t *testing.T) {
 }
 
 func TestAnalyzeSessionContextBreakdownAndBudgets(t *testing.T) {
+	r := NewReader()
 	baseDir := t.TempDir()
 	appDir := filepath.Join(baseDir, "antigravity")
 	convoID := "conv-breakdown-001"
@@ -103,9 +105,9 @@ func TestAnalyzeSessionContextBreakdownAndBudgets(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := AnalyzeSessionContext(context.Background(), convoID, appDir)
+	res, err := r.AnalyzeSessionContext(context.Background(), convoID, appDir)
 	if err != nil {
-		t.Fatalf("AnalyzeSessionContext failed: %v", err)
+		t.Fatalf("r.AnalyzeSessionContext failed: %v", err)
 	}
 
 	if res.StepsCount != 1 {
@@ -163,9 +165,9 @@ func TestAnalyzeSessionContextBreakdownAndBudgets(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(ideLogs, "transcript_full.jsonl"), []byte(ideContent), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	ideRes, err := AnalyzeSessionContext(context.Background(), ideConvo, appDir)
+	ideRes, err := r.AnalyzeSessionContext(context.Background(), ideConvo, appDir)
 	if err != nil {
-		t.Fatalf("AnalyzeSessionContext(IDE) failed: %v", err)
+		t.Fatalf("r.AnalyzeSessionContext(IDE) failed: %v", err)
 	}
 	if ideRes.ModelID != "claude-sonnet-4-6" || ideRes.BudgetLimit != 200_000 || ideRes.StepsCount != 1 {
 		t.Fatalf("unexpected IDE result: %+v", ideRes)
@@ -176,6 +178,7 @@ func TestAnalyzeSessionContextBreakdownAndBudgets(t *testing.T) {
 }
 
 func TestAnalyzeSessionContextLongLinesAndMalformedJSON(t *testing.T) {
+	r := NewReader()
 	tempDir := t.TempDir()
 	convoID := "long-line-session"
 	logsDir := filepath.Join(tempDir, "brain", convoID, ".system_generated", "logs")
@@ -197,9 +200,9 @@ func TestAnalyzeSessionContextLongLinesAndMalformedJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := AnalyzeSessionContext(context.Background(), convoID, tempDir)
+	res, err := r.AnalyzeSessionContext(context.Background(), convoID, tempDir)
 	if err != nil {
-		t.Fatalf("AnalyzeSessionContext failed on long lines: %v", err)
+		t.Fatalf("r.AnalyzeSessionContext failed on long lines: %v", err)
 	}
 	if res.StepsCount != 2 {
 		t.Fatalf("StepsCount = %d, want 2 (broken line skipped, valid lines kept)", res.StepsCount)
@@ -216,7 +219,6 @@ func TestAnalyzeSessionContextLongLinesAndMalformedJSON(t *testing.T) {
 	}
 }
 
-
 func makeTestPNGDataURI(t *testing.T, w, h int) string {
 	t.Helper()
 	var buf bytes.Buffer
@@ -228,6 +230,7 @@ func makeTestPNGDataURI(t *testing.T, w, h int) string {
 }
 
 func TestAnalyzeTranscriptImageDimensionsAndTileCalculation(t *testing.T) {
+	r := NewReader()
 	smallURI := makeTestPNGDataURI(t, 300, 200)
 	largeURI := makeTestPNGDataURI(t, 1600, 900) // ceil(1600/768)*ceil(900/768) = 3*2 = 6 tiles -> 6*258 = 1548
 
@@ -248,9 +251,9 @@ func TestAnalyzeTranscriptImageDimensionsAndTileCalculation(t *testing.T) {
 		t.Fatalf("write transcript: %v", err)
 	}
 
-	res, err := AnalyzeTranscriptFile(context.Background(), "conv-img-tiles", transcriptPath)
+	res, err := r.AnalyzeTranscriptFile(context.Background(), "conv-img-tiles", transcriptPath)
 	if err != nil {
-		t.Fatalf("AnalyzeTranscriptFile: %v", err)
+		t.Fatalf("r.AnalyzeTranscriptFile: %v", err)
 	}
 	wantTokens := int64(258 + 1548 + 1548)
 	if res.AttachmentCount != 3 || res.AttachmentsTokens != wantTokens {
@@ -272,13 +275,14 @@ func TestAnalyzeTranscriptImageDimensionsAndTileCalculation(t *testing.T) {
 }
 
 func TestAnalyzeTranscriptFileIncrementalAppendAndTruncate(t *testing.T) {
+	r := NewReader()
 	transcriptPath := filepath.Join(t.TempDir(), "incremental.jsonl")
 	line1 := fmt.Sprintf(`{"type":"USER_INPUT","content":%q}`+"\n", strings.Repeat("a", 40))
 	if err := os.WriteFile(transcriptPath, []byte(line1), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	r1, err := AnalyzeTranscriptFile(context.Background(), "conv-inc", transcriptPath)
+	r1, err := r.AnalyzeTranscriptFile(context.Background(), "conv-inc", transcriptPath)
 	if err != nil {
 		t.Fatalf("first analyze: %v", err)
 	}
@@ -298,7 +302,7 @@ func TestAnalyzeTranscriptFileIncrementalAppendAndTruncate(t *testing.T) {
 	}
 	_ = f.Close()
 
-	r2, err := AnalyzeTranscriptFile(context.Background(), "conv-inc", transcriptPath)
+	r2, err := r.AnalyzeTranscriptFile(context.Background(), "conv-inc", transcriptPath)
 	if err != nil {
 		t.Fatalf("partial tail analyze: %v", err)
 	}
@@ -317,7 +321,7 @@ func TestAnalyzeTranscriptFileIncrementalAppendAndTruncate(t *testing.T) {
 	}
 	_ = f.Close()
 
-	r3, err := AnalyzeTranscriptFile(context.Background(), "conv-inc", transcriptPath)
+	r3, err := r.AnalyzeTranscriptFile(context.Background(), "conv-inc", transcriptPath)
 	if err != nil {
 		t.Fatalf("continued append analyze: %v", err)
 	}
@@ -330,7 +334,7 @@ func TestAnalyzeTranscriptFileIncrementalAppendAndTruncate(t *testing.T) {
 	if err := os.WriteFile(transcriptPath, []byte(rewritten), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	r4, err := AnalyzeTranscriptFile(context.Background(), "conv-inc", transcriptPath)
+	r4, err := r.AnalyzeTranscriptFile(context.Background(), "conv-inc", transcriptPath)
 	if err != nil {
 		t.Fatalf("truncate analyze: %v", err)
 	}

@@ -29,6 +29,7 @@ type SessionRoot struct {
 
 // Deps 收口 Composer HUD 编排与遥测所需的组合根只读/受控依赖。
 type Deps struct {
+	Sessions              *session.Reader
 	Identities            *store.OfficialIdentityRegistry
 	HUD                   *Coordinator
 	ActivityStore         *store.ActivityStore

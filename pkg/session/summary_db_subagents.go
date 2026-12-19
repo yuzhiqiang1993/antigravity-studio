@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -93,17 +91,6 @@ type summaryDBMergedCacheEntry struct {
 	snapshot *SummaryStatesSnapshot
 }
 
-var (
-	summaryDBSubagentMu      sync.Mutex
-	summaryDBSubagentCache   = make(map[string]summaryDBSubagentCacheEntry)
-	summaryDBSubagentFlights = make(map[string]*summaryDBSubagentFlight)
-	summaryDBSubagentSeq     atomic.Uint64
-	summaryDBNowFunc         = time.Now
-
-	summaryDBMergedMu    sync.Mutex
-	summaryDBMergedCache = make(map[string]summaryDBMergedCacheEntry)
-)
-
 const (
 	maxSummaryDBSubagentCacheSize = 16
 	maxSummaryDBMergedCacheSize   = 8
@@ -111,40 +98,39 @@ const (
 	summaryDBLargeCooldown        = 2 * time.Second
 )
 
-// ReadSummaryDBSubagentStates 只读扫描宿主 conversation_summaries.db 中的子代理血缘与运行状态
-// （带 .db/.db-wal 签名缓存、大库冷却与并发合并，兼容缺少扩展列的旧版表结构）。
-func ReadSummaryDBSubagentStates(dbFile string) (map[string]SummaryDBConversationState, bool) {
-	states, _, _, ok := readSummaryDBSubagentStatesWithCap(dbFile)
+// ReadSummaryDBSubagentStates 返回可以由调用方修改的单库快照，不能暴露只读缓存本身。
+func (r *Reader) ReadSummaryDBSubagentStates(dbFile string) (map[string]SummaryDBConversationState, bool) {
+	states, _, _, ok := r.readSummaryDBSubagentStatesWithCap(dbFile)
 	return maps.Clone(states), ok
 }
 
 // readSummaryDBSubagentStatesWithCap 返回只读快照；缓存发布后不再修改 map。
-func readSummaryDBSubagentStatesWithCap(dbFile string) (map[string]SummaryDBConversationState, bool, uint64, bool) {
-	ConversationFilesMu.RLock()
-	defer ConversationFilesMu.RUnlock()
+func (r *Reader) readSummaryDBSubagentStatesWithCap(dbFile string) (map[string]SummaryDBConversationState, bool, uint64, bool) {
+	r.Files.RLock()
+	defer r.Files.RUnlock()
 
-	sig, _, dbSize, walSize, hasSig := sessionDBFileMetaWithSize(dbFile)
+	sig, _, dbSize, walSize, hasSig := r.sessionDBFileMetaWithSize(dbFile)
 	if !hasSig {
 		return nil, false, 0, false
 	}
-	now := summaryDBNowFunc()
+	now := r.now()
 	isLarge := dbSize+walSize >= summaryDBLargeBytes
 
-	summaryDBSubagentMu.Lock()
-	if cached, hit := summaryDBSubagentCache[dbFile]; hit {
+	r.summaryDBSubagentMu.Lock()
+	if cached, hit := r.summaryDBSubagentCache[dbFile]; hit {
 		if cached.sig == sig || (isLarge && now.Sub(cached.checkedAt) < summaryDBLargeCooldown) {
-			summaryDBSubagentMu.Unlock()
+			r.summaryDBSubagentMu.Unlock()
 			return cached.states, cached.hasNotFullyIdleCol, cached.version, true
 		}
 	}
-	if flight := summaryDBSubagentFlights[dbFile]; flight != nil {
-		summaryDBSubagentMu.Unlock()
+	if flight := r.summaryDBSubagentFlights[dbFile]; flight != nil {
+		r.summaryDBSubagentMu.Unlock()
 		<-flight.done
 		return flight.states, flight.hasNotFullyIdleCol, flight.version, flight.ok
 	}
 	flight := &summaryDBSubagentFlight{done: make(chan struct{})}
-	summaryDBSubagentFlights[dbFile] = flight
-	summaryDBSubagentMu.Unlock()
+	r.summaryDBSubagentFlights[dbFile] = flight
+	r.summaryDBSubagentMu.Unlock()
 
 	var (
 		states        map[string]SummaryDBConversationState
@@ -153,15 +139,15 @@ func readSummaryDBSubagentStatesWithCap(dbFile string) (map[string]SummaryDBConv
 		ok            bool
 	)
 	defer func() {
-		summaryDBSubagentMu.Lock()
+		r.summaryDBSubagentMu.Lock()
 		flight.states = states
 		flight.hasNotFullyIdleCol = hasNotIdleCol
 		flight.version = ver
 		flight.ok = ok
-		if summaryDBSubagentFlights[dbFile] == flight {
-			delete(summaryDBSubagentFlights, dbFile)
+		if r.summaryDBSubagentFlights[dbFile] == flight {
+			delete(r.summaryDBSubagentFlights, dbFile)
 		}
-		summaryDBSubagentMu.Unlock()
+		r.summaryDBSubagentMu.Unlock()
 		close(flight.done)
 	}()
 
@@ -175,21 +161,21 @@ func readSummaryDBSubagentStatesWithCap(dbFile string) (map[string]SummaryDBConv
 	if !ok {
 		return nil, false, 0, false
 	}
-	ver = summaryDBSubagentSeq.Add(1)
-	checkedAt := summaryDBNowFunc()
+	ver = r.summaryDBSubagentSeq.Add(1)
+	checkedAt := r.now()
 
-	summaryDBSubagentMu.Lock()
-	if _, exists := summaryDBSubagentCache[dbFile]; !exists && len(summaryDBSubagentCache) >= maxSummaryDBSubagentCacheSize {
-		clear(summaryDBSubagentCache)
+	r.summaryDBSubagentMu.Lock()
+	if _, exists := r.summaryDBSubagentCache[dbFile]; !exists && len(r.summaryDBSubagentCache) >= maxSummaryDBSubagentCacheSize {
+		clear(r.summaryDBSubagentCache)
 	}
-	summaryDBSubagentCache[dbFile] = summaryDBSubagentCacheEntry{
+	r.summaryDBSubagentCache[dbFile] = summaryDBSubagentCacheEntry{
 		sig:                sig,
 		checkedAt:          checkedAt,
 		version:            ver,
 		states:             states,
 		hasNotFullyIdleCol: hasNotIdleCol,
 	}
-	summaryDBSubagentMu.Unlock()
+	r.summaryDBSubagentMu.Unlock()
 	return states, hasNotIdleCol, ver, true
 }
 
@@ -283,7 +269,7 @@ func IsSummaryRunStatusRunning(status string) bool {
 
 // LoadMergedSummaryStatesSnapshot 聚合多个物理根目录摘要库的运行态，返回可零拷贝复用的只读快照。
 // 当底层各摘要库版本均未变化时直接命中合并缓存，避免高频轮询重复复制上千条记录与重建邻接表。
-func LoadMergedSummaryStatesSnapshot(rootDirs []string) *SummaryStatesSnapshot {
+func (r *Reader) LoadMergedSummaryStatesSnapshot(rootDirs []string) *SummaryStatesSnapshot {
 	type loadedRoot struct {
 		rows map[string]SummaryDBConversationState
 	}
@@ -297,7 +283,7 @@ func LoadMergedSummaryStatesSnapshot(rootDirs []string) *SummaryStatesSnapshot {
 			continue
 		}
 		cleanRoots = append(cleanRoots, rootDir)
-		rows, colPresent, ver, ok := readSummaryDBSubagentStatesWithCap(filepath.Join(rootDir, SummaryDBName))
+		rows, colPresent, ver, ok := r.readSummaryDBSubagentStatesWithCap(filepath.Join(rootDir, SummaryDBName))
 		if !ok {
 			versions = append(versions, 0)
 			continue
@@ -315,15 +301,15 @@ func LoadMergedSummaryStatesSnapshot(rootDirs []string) *SummaryStatesSnapshot {
 	}
 
 	cacheKey := strings.Join(cleanRoots, "\x00")
-	summaryDBMergedMu.Lock()
-	if cached, hit := summaryDBMergedCache[cacheKey]; hit &&
+	r.summaryDBMergedMu.Lock()
+	if cached, hit := r.summaryDBMergedCache[cacheKey]; hit &&
 		cached.snapshot != nil &&
 		cached.snapshot.hasNotIdleCap == hasNotIdleColumn &&
 		slices.Equal(cached.versions, versions) {
-		summaryDBMergedMu.Unlock()
+		r.summaryDBMergedMu.Unlock()
 		return cached.snapshot
 	}
-	summaryDBMergedMu.Unlock()
+	r.summaryDBMergedMu.Unlock()
 
 	var merged map[string]SummaryDBConversationState
 	if len(loaded) == 1 {
@@ -362,28 +348,28 @@ func LoadMergedSummaryStatesSnapshot(rootDirs []string) *SummaryStatesSnapshot {
 		byParent:      byParent,
 		hasNotIdleCap: hasNotIdleColumn,
 	}
-	summaryDBMergedMu.Lock()
-	if _, exists := summaryDBMergedCache[cacheKey]; !exists && len(summaryDBMergedCache) >= maxSummaryDBMergedCacheSize {
-		clear(summaryDBMergedCache)
+	r.summaryDBMergedMu.Lock()
+	if _, exists := r.summaryDBMergedCache[cacheKey]; !exists && len(r.summaryDBMergedCache) >= maxSummaryDBMergedCacheSize {
+		clear(r.summaryDBMergedCache)
 	}
-	summaryDBMergedCache[cacheKey] = summaryDBMergedCacheEntry{
+	r.summaryDBMergedCache[cacheKey] = summaryDBMergedCacheEntry{
 		versions: versions,
 		snapshot: snap,
 	}
-	summaryDBMergedMu.Unlock()
+	r.summaryDBMergedMu.Unlock()
 	return snap
 }
 
 // LoadMergedSummarySubagentStates 聚合多个物理根目录 conversation_summaries.db 中的子代理与活跃会话运行态。
-func LoadMergedSummarySubagentStates(rootDirs []string) map[string]SummaryDBConversationState {
-	states, _ := LoadMergedSummaryStatesWithCapabilities(rootDirs)
+func (r *Reader) LoadMergedSummarySubagentStates(rootDirs []string) map[string]SummaryDBConversationState {
+	states, _ := r.LoadMergedSummaryStatesWithCapabilities(rootDirs)
 	return states
 }
 
 // LoadMergedSummaryStatesWithCapabilities 聚合多个物理根目录摘要库的运行态，并返回是否探测到具备 not_fully_idle 列的摘要库。
 // 返回独立拷贝，调用方可安全修改而不影响只读缓存。
-func LoadMergedSummaryStatesWithCapabilities(rootDirs []string) (map[string]SummaryDBConversationState, bool) {
-	snap := LoadMergedSummaryStatesSnapshot(rootDirs)
+func (r *Reader) LoadMergedSummaryStatesWithCapabilities(rootDirs []string) (map[string]SummaryDBConversationState, bool) {
+	snap := r.LoadMergedSummaryStatesSnapshot(rootDirs)
 	if snap == nil || len(snap.states) == 0 {
 		return nil, snap.HasNotIdleCap()
 	}

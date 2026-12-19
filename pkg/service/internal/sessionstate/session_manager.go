@@ -58,6 +58,9 @@ type cachedSessionTitle struct {
 
 // SessionCoordinator 收口实例级会话标题缓存、状态引用缓存、Token 统计缓存与标题生成并发控制。
 type SessionCoordinator struct {
+	readerOnce sync.Once
+	reader     *session.Reader
+
 	titleCacheMu sync.Mutex
 	titleCache   map[string]cachedSessionTitle
 	TitleNowFunc func() time.Time
@@ -80,6 +83,12 @@ type SessionCoordinator struct {
 
 	catalogMu     sync.Mutex
 	catalogFlight *catalogScanFlight
+}
+
+// Reader 在同一服务的列表、标题解析和 HUD 之间共享读取状态。
+func (c *SessionCoordinator) Reader() *session.Reader {
+	c.readerOnce.Do(func() { c.reader = session.NewReader() })
+	return c.reader
 }
 
 // RunCatalogScanCoalesced 合并同一服务实例上并发的在途目录扫描，避免多路调用叠加读盘；

@@ -120,9 +120,9 @@ func DeleteSessionFiles(rootDir, sessionID string) (bool, error) {
 }
 
 // DeleteSessionsFromRoot 在指定根目录下清理会话文件、汇总库记录并原子提交删除墓碑。
-func DeleteSessionsFromRoot(rootDir string, sessionIDs []string, writeAtomic AtomicWriteFunc) (map[string]DeleteResult, error) {
-	ConversationFilesMu.Lock()
-	defer ConversationFilesMu.Unlock()
+func (r *Reader) DeleteSessionsFromRoot(rootDir string, sessionIDs []string, writeAtomic AtomicWriteFunc) (map[string]DeleteResult, error) {
+	r.Files.Lock()
+	defer r.Files.Unlock()
 
 	results := make(map[string]DeleteResult, len(sessionIDs))
 	if _, err := os.Stat(rootDir); os.IsNotExist(err) {

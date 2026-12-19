@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
@@ -30,11 +29,7 @@ type transcriptMetaCacheEntry struct {
 	meta      TranscriptMeta
 }
 
-var (
-	transcriptMetaCacheMu  sync.Mutex
-	transcriptMetaCache    = make(map[string]transcriptMetaCacheEntry)
-	userRequestTagStripper = strings.NewReplacer("<USER_REQUEST>", "", "</USER_REQUEST>", "")
-)
+var userRequestTagStripper = strings.NewReplacer("<USER_REQUEST>", "", "</USER_REQUEST>", "")
 
 const (
 	transcriptHeadProbeLines   = 100
@@ -80,7 +75,7 @@ func ReadJSONLLine(r *bufio.Reader, maxBytes int) ([]byte, bool, error) {
 }
 
 // ReadTranscriptMeta 流式解析 transcript 日志；文件缺失或损坏时返回 nil。
-func ReadTranscriptMeta(path string) *TranscriptMeta {
+func (r *Reader) ReadTranscriptMeta(path string) *TranscriptMeta {
 	path = strings.TrimSpace(path)
 	if path == "" {
 		return nil
@@ -92,13 +87,13 @@ func ReadTranscriptMeta(path string) *TranscriptMeta {
 	mtimeNano := fi.ModTime().UnixNano()
 	fileSize := fi.Size()
 
-	transcriptMetaCacheMu.Lock()
-	if cached, ok := transcriptMetaCache[path]; ok && cached.mtimeNano == mtimeNano && cached.size == fileSize {
+	r.transcriptMetaCacheMu.Lock()
+	if cached, ok := r.transcriptMetaCache[path]; ok && cached.mtimeNano == mtimeNano && cached.size == fileSize {
 		cp := cached.meta
-		transcriptMetaCacheMu.Unlock()
+		r.transcriptMetaCacheMu.Unlock()
 		return &cp
 	}
-	transcriptMetaCacheMu.Unlock()
+	r.transcriptMetaCacheMu.Unlock()
 
 	file, err := os.Open(path)
 	if err != nil {
@@ -121,7 +116,7 @@ func ReadTranscriptMeta(path string) *TranscriptMeta {
 		}
 	}
 	if fullScan {
-		storeTranscriptMetaCache(path, mtimeNano, fileSize, *meta)
+		r.storeTranscriptMetaCache(path, mtimeNano, fileSize, *meta)
 		return meta
 	}
 
@@ -131,7 +126,7 @@ func ReadTranscriptMeta(path string) *TranscriptMeta {
 	if estimate := int(fileSize / transcriptEstimateDivisor); estimate > meta.StepCount {
 		meta.StepCount = estimate
 	}
-	storeTranscriptMetaCache(path, mtimeNano, fileSize, *meta)
+	r.storeTranscriptMetaCache(path, mtimeNano, fileSize, *meta)
 	return meta
 }
 
@@ -171,13 +166,13 @@ func scanTranscriptMetaLine(line []byte, meta *TranscriptMeta, includeTokens boo
 	}
 }
 
-func storeTranscriptMetaCache(path string, mtimeNano, size int64, meta TranscriptMeta) {
-	transcriptMetaCacheMu.Lock()
-	defer transcriptMetaCacheMu.Unlock()
-	if _, exists := transcriptMetaCache[path]; !exists {
-		evictCacheFraction(transcriptMetaCache, maxTranscriptMetaCacheSize)
+func (r *Reader) storeTranscriptMetaCache(path string, mtimeNano, size int64, meta TranscriptMeta) {
+	r.transcriptMetaCacheMu.Lock()
+	defer r.transcriptMetaCacheMu.Unlock()
+	if _, exists := r.transcriptMetaCache[path]; !exists {
+		evictCacheFraction(r.transcriptMetaCache, maxTranscriptMetaCacheSize)
 	}
-	transcriptMetaCache[path] = transcriptMetaCacheEntry{
+	r.transcriptMetaCache[path] = transcriptMetaCacheEntry{
 		mtimeNano: mtimeNano,
 		size:      size,
 		meta:      meta,

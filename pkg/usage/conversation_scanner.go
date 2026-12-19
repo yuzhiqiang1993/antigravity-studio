@@ -16,8 +16,6 @@ import (
 
 const usageScanWorkerConcurrency = 2
 
-var scanGlobalMutex sync.Mutex
-
 type conversationScanRoot struct {
 	dir       string
 	appSource string
@@ -89,8 +87,8 @@ func (r *UsageRepository) scanHostConversationsLocked() (count int, tokens int64
 		return 0, 0, err
 	}
 
-	scanGlobalMutex.Lock()
-	defer scanGlobalMutex.Unlock()
+	r.sessions.UsageScan.Lock()
+	defer r.sessions.UsageScan.Unlock()
 
 	discovery := discoverScanTargets(roots)
 	scanErrors = append(scanErrors, discovery.errors...)
@@ -173,7 +171,7 @@ func (r *UsageRepository) isScanUnchanged(d usageScanDiscovery, previousEntries 
 		if target.isTranscript || previousKeys[usageScanKey(target.appSource, target.convoID)] {
 			return false
 		}
-		uninitialized, err := isUninitializedUsageConversation(target.path)
+		uninitialized, err := r.isUninitializedUsageConversation(target.path)
 		if err != nil || !uninitialized || hasFallbackTranscript(target.path, target.convoID) {
 			return false
 		}
@@ -261,7 +259,7 @@ func (r *UsageRepository) readScanTarget(target usageScanTarget, hasPrevious boo
 		return entries, title, false, err
 	}
 	if !hasPrevious {
-		uninitialized, err := isUninitializedUsageConversation(target.path)
+		uninitialized, err := r.isUninitializedUsageConversation(target.path)
 		if err != nil {
 			return nil, "", false, err
 		}
