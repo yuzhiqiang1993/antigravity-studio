@@ -326,7 +326,7 @@ func (p *byokPipeline) finalizeGuardedStream(
 		metrics.FirstTokenMs = recordedTTFT
 	}
 	if convertErr != nil {
-		log.Printf("[ProxyServer] 下游协议编码失败 variant=%s: %v", p.route.VariantID, requestLogValue(p.in.r, convertErr))
+		log.Printf("[ProxyServer] 下游协议编码失败 variant=%s: %v", p.route.VariantID, requestLogError(p.in.r, convertErr))
 		metrics.ResponseError = true
 		source := codec.ConversionFailureSource(convertErr)
 		if errors.Is(convertErr, context.Canceled) || errors.Is(p.in.r.Context().Err(), context.Canceled) {

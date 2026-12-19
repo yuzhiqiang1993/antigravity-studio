@@ -162,7 +162,7 @@ func TestSessionCompressionTrackerAndStoreBackfill(t *testing.T) {
 	recordCompressionTask(t, srv, sessionID)
 
 	// 4. 紧接着的首条成功压缩续接请求应立即记录 before/after 并异步回填压缩任务
-	afterMeta := map[string]any{}
+	afterMeta := &compressionMetadata{}
 	afterState := string(requestctx.CompressionStateCompressed)
 	backfill := srv.applySessionCompressionMetadata(
 		afterMeta, "req_after_1",
@@ -173,10 +173,10 @@ func TestSessionCompressionTrackerAndStoreBackfill(t *testing.T) {
 	if backfill == nil || backfill.logID != "req_compress_1" {
 		t.Fatalf("expected backfill patch for req_compress_1, got %+v", backfill)
 	}
-	if afterMeta["compression_just_happened"] != true ||
-		afterMeta["compression_before_tokens"] != int64(259073) ||
-		afterMeta["compression_after_tokens"] != int64(33833) ||
-		afterMeta["compression_saved_tokens"] != int64(225240) {
+	if afterMeta.JustHappened != true ||
+		afterMeta.BeforeTokens != int64(259073) ||
+		afterMeta.AfterTokens != int64(33833) ||
+		afterMeta.SavedTokens == nil || *afterMeta.SavedTokens != int64(225240) {
 		t.Fatalf("unexpected post-compression metadata: %+v", afterMeta)
 	}
 	afterMetaRaw, _ := json.Marshal(afterMeta)
@@ -196,7 +196,7 @@ func TestSessionCompressionTrackerAndStoreBackfill(t *testing.T) {
 	srv.commitCompressionTaskPatch(backfill)
 
 	// 5. 再下一轮普通续接不再重复标记 just_happened 或覆盖压缩后大小
-	turn2Meta := map[string]any{}
+	turn2Meta := &compressionMetadata{}
 	if p := srv.applySessionCompressionMetadata(
 		turn2Meta, "req_after_2",
 		requestctx.RequestPurposeInfo{CompressionState: requestctx.CompressionStateCompressed},
@@ -205,7 +205,7 @@ func TestSessionCompressionTrackerAndStoreBackfill(t *testing.T) {
 	); p != nil {
 		t.Fatalf("second turn after compression must not emit backfill patch: %+v", p)
 	}
-	if _, exists := turn2Meta["compression_just_happened"]; exists {
+	if turn2Meta.JustHappened {
 		t.Fatalf("second turn must not mark compression_just_happened: %+v", turn2Meta)
 	}
 
@@ -220,12 +220,12 @@ func recordCompressionTask(t *testing.T, srv *Server, sessionID string) {
 	t.Helper()
 	// 1. 失败的压缩任务仅参考上一次已知上下文，不误登记挂起压缩
 	_ = srv.applySessionCompressionMetadata(
-		map[string]any{}, "req_main_pre",
+		&compressionMetadata{}, "req_main_pre",
 		requestctx.RequestPurposeInfo{CompressionState: requestctx.CompressionStateNone},
 		sessionID, false, false,
 		&sse.SSEMetrics{InputTokens: 200000, CacheReadTokens: 47955}, true,
 	)
-	failedMeta := map[string]any{}
+	failedMeta := &compressionMetadata{}
 	patch := srv.applySessionCompressionMetadata(
 		failedMeta, "req_compress_fail",
 		requestctx.RequestPurposeInfo{CompressionState: requestctx.CompressionStateCompressionTask, ParentSessionID: sessionID},
@@ -234,12 +234,12 @@ func recordCompressionTask(t *testing.T, srv *Server, sessionID string) {
 	if patch != nil {
 		t.Fatalf("failed compression must not emit backfill patch: %+v", patch)
 	}
-	if failedMeta["compression_before_tokens"] != int64(247955) || failedMeta["compression_before_estimated"] != true {
+	if failedMeta.BeforeTokens != int64(247955) || failedMeta.BeforeEstimated != true {
 		t.Fatalf("failed compression should record estimated before tokens, got %+v", failedMeta)
 	}
 
 	// 2. 真实成功的压缩任务执行，写入 compression_before_tokens 并入库
-	compMeta := map[string]any{"purpose_subtype": "compression", "provider_revision": int64(9007199254740993)}
+	compMeta := &compressionMetadata{}
 	compState := string(requestctx.CompressionStateCompressionTask)
 	compPatch := srv.applySessionCompressionMetadata(
 		compMeta, "req_compress_1",
@@ -250,10 +250,14 @@ func recordCompressionTask(t *testing.T, srv *Server, sessionID string) {
 	if compPatch != nil {
 		t.Fatalf("initial compression task should not have after patch yet")
 	}
-	if compMeta["compression_before_tokens"] != int64(259073) || compMeta["compression_summary_tokens"] != int64(5121) {
+	if compMeta.BeforeTokens != int64(259073) || compMeta.SummaryTokens != int64(5121) {
 		t.Fatalf("unexpected compression task meta: %+v", compMeta)
 	}
-	compMetaRaw, _ := json.Marshal(compMeta)
+	compMetaRaw, _ := json.Marshal(struct {
+		*compressionMetadata
+		Purpose  string `json:"purpose_subtype"`
+		Revision int64  `json:"provider_revision"`
+	}{compMeta, "compression", 9007199254740993})
 	compMetaStr := string(compMetaRaw)
 	srv.activityStore.Enqueue(&model.ActivityLog{
 		ID:                "req_compress_1",
@@ -270,7 +274,7 @@ func recordCompressionTask(t *testing.T, srv *Server, sessionID string) {
 	}, nil)
 
 	// 3. 中间若插一条失败无 usage 的主请求，不得消费挂起压缩
-	zeroMeta := map[string]any{}
+	zeroMeta := &compressionMetadata{}
 	if p := srv.applySessionCompressionMetadata(
 		zeroMeta, "req_zero_err",
 		requestctx.RequestPurposeInfo{CompressionState: requestctx.CompressionStateCompressed},
@@ -285,17 +289,17 @@ func checkPersistedCompression(t *testing.T, activityStore *store.ActivityStore,
 	t.Helper()
 	select {
 	case updated := <-patchedCh:
-		var parsed map[string]any
+		var parsed compressionMetadata
 		if updated.ExtraMetadataJSON == nil || json.Unmarshal([]byte(*updated.ExtraMetadataJSON), &parsed) != nil {
 			t.Fatalf("failed to decode patched metadata: %v", updated.ExtraMetadataJSON)
 		}
 		if !strings.Contains(*updated.ExtraMetadataJSON, `"provider_revision":9007199254740993`) {
 			t.Fatal("compression patch changed opaque provider revision")
 		}
-		if parsed["compression_before_tokens"] != float64(259073) ||
-			parsed["compression_after_tokens"] != float64(33833) ||
-			parsed["compression_saved_tokens"] != float64(225240) ||
-			parsed["compression_summary_tokens"] != float64(5121) {
+		if parsed.BeforeTokens != int64(259073) ||
+			parsed.AfterTokens != int64(33833) ||
+			parsed.SavedTokens == nil || *parsed.SavedTokens != int64(225240) ||
+			parsed.SummaryTokens != int64(5121) {
 			t.Fatalf("unexpected backfilled metadata in DB update: %+v", parsed)
 		}
 	case <-time.After(3 * time.Second):

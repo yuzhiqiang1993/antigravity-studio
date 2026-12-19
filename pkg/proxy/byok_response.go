@@ -174,7 +174,7 @@ func (p *byokPipeline) deliverConvertedResponse(upstreamResp *http.Response, isS
 
 	rawBody, readErr := readLimitedBody(upstreamResp.Body, maxUpstreamBodyBytes)
 	if readErr != nil {
-		log.Printf("[ProxyServer] 读取上游非流式响应失败 variant=%s: %v", p.route.VariantID, requestLogValue(p.in.r, readErr))
+		log.Printf("[ProxyServer] 读取上游非流式响应失败 variant=%s: %v", p.route.VariantID, requestLogError(p.in.r, readErr))
 		source, status := model.ErrorSourceUpstreamTransport, http.StatusBadGateway
 		if errors.Is(readErr, context.Canceled) || errors.Is(p.in.r.Context().Err(), context.Canceled) {
 			source, status = model.ErrorSourceRequestCancelled, model.StatusClientClosedRequest
@@ -193,7 +193,7 @@ func (p *byokPipeline) deliverConvertedResponse(upstreamResp *http.Response, isS
 	converted, metrics, convertErr := sse.ConvertNonStream(rawBody, p.route.Provider.Protocol, p.downstream, cloudCode, p.in.requestedModelID, p.onResponseModel)
 	metrics = sse.ObserveNonStreamUsage(rawBody, metrics)
 	if convertErr != nil {
-		log.Printf("[ProxyServer] 非流式协议转换失败 variant=%s: %v", p.route.VariantID, requestLogValue(p.in.r, convertErr))
+		log.Printf("[ProxyServer] 非流式协议转换失败 variant=%s: %v", p.route.VariantID, requestLogError(p.in.r, convertErr))
 		p.markFailure(codec.ConversionFailureSource(convertErr), convertErr)
 		if http.StatusBadGateway != upstreamResp.StatusCode {
 			p.onStatusCode(http.StatusBadGateway)
@@ -357,7 +357,7 @@ func deliverBYOKImageResponse(
 	chunks, decodeErr := codec.DecodeOpenAIImageResponse(rawBody)
 	if decodeErr != nil {
 		markFailure(model.ErrorSourceUpstreamProtocol, decodeErr)
-		log.Printf("[ProxyServer] 生图响应解析失败: %v", requestLogValue(r, decodeErr))
+		log.Printf("[ProxyServer] 生图响应解析失败: %v", requestLogError(r, decodeErr))
 		copySafeUpstreamConversionHeaders(w.Header(), upstreamResp.Header)
 		w.Header().Set(model.HeaderContentType, model.ContentTypeJSON)
 		emitDiagnostics(w, diag)

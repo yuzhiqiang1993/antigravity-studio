@@ -14,6 +14,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/sse"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
@@ -238,8 +239,8 @@ func TestUsagePricingMetadata(t *testing.T) {
 					if !reflect.DeepEqual(got, []int{70, 30, 30, 0, 10, total}) || metrics.UsageComplete != complete || metrics.ResponseError {
 						t.Fatalf("metrics=%+v", metrics)
 					}
-					meta := s.activityUsageMetadata("full", metrics, true, true)
-					if meta["usage_complete"] != complete || meta["cost_lower_bound"] != !complete || meta["pricing_matched"] != true || math.Abs(meta["cost_usd"].(float64)-0.000173) > 1e-12 {
+					meta := s.activityUsageMetadata("full", nil, metrics, true, true, requestctx.RequestPurposeInfo{})
+					if meta.UsageComplete != complete || meta.CostLowerBound != !complete || meta.PricingMatched != true || meta.CostUSD == nil || math.Abs(*meta.CostUSD-0.000173) > 1e-12 {
 						t.Fatalf("unattributed tokens must not be priced as known dimensions: %v", meta)
 					}
 				})
@@ -273,9 +274,9 @@ func TestUsagePricingMetadata(t *testing.T) {
 				if !reflect.DeepEqual(got, []int{100, tc.output, 0, 0, 0, tc.total}) || metrics.UsageComplete != tc.complete {
 					t.Errorf("metrics=%+v; want output=%d total=%d complete=%v", metrics, tc.output, tc.total, tc.complete)
 				}
-				meta := s.activityUsageMetadata("full", metrics, true, false)
+				meta := s.activityUsageMetadata("full", nil, metrics, true, false, requestctx.RequestPurposeInfo{})
 				cost := float64(100+2*tc.output) / 1e6
-				if meta["usage_complete"] != tc.complete || meta["cost_lower_bound"] != !tc.complete || meta["pricing_matched"] != true || math.Abs(meta["cost_usd"].(float64)-cost) > 1e-12 {
+				if meta.UsageComplete != tc.complete || meta.CostLowerBound != !tc.complete || meta.PricingMatched != true || meta.CostUSD == nil || math.Abs(*meta.CostUSD-cost) > 1e-12 {
 					t.Fatalf("partial usage erased total evidence or changed component pricing: %v", meta)
 				}
 			})
@@ -289,27 +290,52 @@ func TestUsagePricingMetadata(t *testing.T) {
 		{"full", true, true, false}, {"full", false, true, true}, {"partial", true, true, true}, {"missing", true, false, true}, {"free", true, true, false},
 	} {
 		t.Run(fmt.Sprintf("%s/%v", tc.key, tc.complete), func(t *testing.T) {
-			meta := s.activityUsageMetadata(tc.key, m, tc.complete, false)
-			if meta["usage_complete"] != tc.complete || meta["pricing_matched"] != tc.matched || meta["cost_lower_bound"] != tc.lower || meta["usage_semantics_version"] != 1 || meta["response_id"] != "upstream-id" {
+			meta := s.activityUsageMetadata(tc.key, nil, m, tc.complete, false, requestctx.RequestPurposeInfo{})
+			if meta.UsageComplete != tc.complete || meta.PricingMatched != tc.matched || meta.CostLowerBound != tc.lower || meta.UsageSemanticsVersion != 1 || meta.ResponseID != "upstream-id" {
 				t.Fatalf("metadata=%v", meta)
 			}
-			if _, ok := meta["cost_usd"]; ok != tc.matched {
+			if (meta.CostUSD != nil) != tc.matched {
 				t.Fatalf("unknown price presented as free: %v", meta)
 			}
-			if tc.key == "full" && math.Abs(meta["cost_usd"].(float64)-0.000188) > 1e-12 {
+			if tc.key == "full" && (meta.CostUSD == nil || math.Abs(*meta.CostUSD-0.000188) > 1e-12) {
 				t.Fatalf("exclusive dimensions or cache write priced incorrectly: %v", meta)
 			}
-			raw, _ := json.Marshal(meta)
-			encoded := string(raw)
-			entry := &model.ActivityLog{ExtraMetadataJSON: &encoded}
-			applyOfficialActivityAttribution(entry, model.SessionAttribution{RequestedModelID: "requested", DecisionReason: "retained"})
-			var merged map[string]any
+			entry := &model.ActivityLog{IsOfficialPassthrough: true}
+			meta.writeTo(entry, model.SessionAttribution{RequestedModelID: "requested", DecisionReason: "retained"})
+			if entry.ExtraMetadataJSON == nil {
+				t.Fatal("missing metadata")
+			}
+			var merged model.JSONFields
 			if err := json.Unmarshal([]byte(*entry.ExtraMetadataJSON), &merged); err != nil {
 				t.Fatal(err)
 			}
-			if merged["response_id"] != "upstream-id" || merged["decision_reason"] != "retained" || merged["pricing_matched"] != tc.matched {
+			matched, ok := merged.Bool("pricing_matched")
+			if !ok || matched != tc.matched || merged.FirstString("response_id") != "upstream-id" || merged.FirstString("decision_reason") != "retained" ||
+				string(merged["response_model_id"]) != `""` || string(merged["routing_strategy"]) != `""` || merged["relay_category"] != nil {
 				t.Fatalf("attribution lost usage: %v", merged)
 			}
 		})
+	}
+}
+
+// BenchmarkOfficialActivityMetadata 覆盖用量定价、请求用途和官方模型归属的最终日志编码。
+func BenchmarkOfficialActivityMetadata(b *testing.B) {
+	s := &Server{}
+	s.SetPricingCatalog(store.NewPricingCatalogFromJSON([]byte(`{"claude-sonnet-4":{"input":1,"output":2,"cache_read":0.1,"reasoning":4}}`)))
+	params := terminalActivityParams{
+		Request: httptest.NewRequest(http.MethodPost, "/v1internal:streamGenerateContent", nil),
+		ModelID: "claude-sonnet-4", IsOfficial: true, StatusCode: http.StatusOK, UsageComplete: true,
+		Session:     requestSessionContext{SessionID: "test-session", Purpose: requestctx.RequestPurposeInfo{StepNumber: new(0), StepTitle: "Read project metadata"}},
+		Attribution: model.SessionAttribution{RequestedModelID: "claude-sonnet-4", UpstreamModelID: "claude-sonnet-4", DecisionReason: "session affinity"},
+		Metrics:     &sse.SSEMetrics{InputTokens: 70, OutputTokens: 30, CacheReadTokens: 30, ReasoningTokens: 10, ResponseID: "upstream-id", UsageComplete: true},
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		meta := s.terminalActivityMetadata(params)
+		entry := buildTerminalActivityLog(params)
+		meta.writeTo(entry, params.Attribution)
+		if entry.ExtraMetadataJSON == nil {
+			b.Fatal("missing metadata")
+		}
 	}
 }

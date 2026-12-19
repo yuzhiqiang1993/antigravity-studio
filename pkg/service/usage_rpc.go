@@ -261,16 +261,16 @@ func enrichActivityLogsPricing(pricing *pricingCoordinator, logs []model.Activit
 			row.CacheReadTokens == nil && row.CacheWriteTokens == nil && row.ReasoningTokens == nil {
 			continue
 		}
-		var meta map[string]any
+		var meta model.JSONFields
 		if row.ExtraMetadataJSON != nil && strings.TrimSpace(*row.ExtraMetadataJSON) != "" {
 			if err := json.Unmarshal([]byte(*row.ExtraMetadataJSON), &meta); err != nil {
 				continue
 			}
 		}
 		if meta == nil {
-			meta = make(map[string]any)
+			meta = make(model.JSONFields)
 		}
-		oldRev, hasOldRev := meta["pricing_revision"].(string)
+		oldRev, hasOldRev := meta.String("pricing_revision")
 		if hasOldRev && oldRev == rev {
 			continue
 		}
@@ -290,37 +290,29 @@ func enrichActivityLogsPricing(pricing *pricingCoordinator, logs []model.Activit
 		if len(keys) == 0 {
 			continue
 		}
-		intVal := func(p *int) int64 {
-			if p == nil {
-				return 0
-			}
-			return int64(*p)
+		est := snapshot.EstimateActivityCost(keys, row)
+		if !est.Matched && !hasOldRev {
+			continue
 		}
-		est := snapshot.EstimateCostWithKeys(
-			keys,
-			intVal(row.InputTokens),
-			intVal(row.OutputTokens),
-			intVal(row.CacheReadTokens),
-			intVal(row.CacheWriteTokens),
-			intVal(row.ReasoningTokens),
-		)
+		usageComplete, _ := meta.Bool("usage_complete")
+		meta["pricing_revision"] = model.JSONScalar(rev)
+		meta["pricing_matched"] = model.JSONScalar(est.Matched)
+		meta["cost_lower_bound"] = model.JSONScalar(!est.Matched || !usageComplete || !est.Complete)
 		if est.Matched {
-			usageComplete, _ := meta["usage_complete"].(bool)
-			meta["pricing_revision"] = rev
-			meta["pricing_matched"] = true
-			meta["pricing_key"] = est.Key
-			meta["cost_usd"] = est.CostUSD
-			meta["savings_usd"] = est.SavingsUSD
-			meta["cost_lower_bound"] = !usageComplete || !est.Complete
-		} else if hasOldRev {
-			meta["pricing_revision"] = rev
-			meta["pricing_matched"] = false
-			meta["cost_lower_bound"] = true
+			cost, err := json.Marshal(est.CostUSD)
+			if err != nil {
+				continue
+			}
+			savings, err := json.Marshal(est.SavingsUSD)
+			if err != nil {
+				continue
+			}
+			meta["pricing_key"] = model.JSONScalar(est.Key)
+			meta["cost_usd"], meta["savings_usd"] = cost, savings
+		} else {
 			delete(meta, "pricing_key")
 			delete(meta, "cost_usd")
 			delete(meta, "savings_usd")
-		} else {
-			continue
 		}
 		if encoded, err := json.Marshal(meta); err == nil {
 			s := string(encoded)

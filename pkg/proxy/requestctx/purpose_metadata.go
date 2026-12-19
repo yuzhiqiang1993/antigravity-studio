@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 var (
@@ -17,75 +19,69 @@ var (
 	jsonBlockUnescapeReplacer = strings.NewReplacer(`\n`, "\n", `\r`, "\r", `\t`, "\t", `\"`, `"`, `\\`, `\`)
 )
 
-// ApplyPurposeToMetadata 将请求端识别到的意图字段合并至 extra_metadata_json map。
-func ApplyPurposeToMetadata(meta map[string]any, info RequestPurposeInfo) {
-	if meta == nil {
-		return
+// PurposeMetadata 只输出请求意图对应的日志字段，保留显式的第 0 步和零分。
+type PurposeMetadata struct {
+	PurposeSubtype               string   `json:"purpose_subtype,omitempty"`
+	PromptOptimizeOperationID    string   `json:"prompt_optimize_operation_id,omitempty"`
+	TitleGenerationOperationID   string   `json:"title_generation_operation_id,omitempty"`
+	PendingTool                  string   `json:"pending_tool,omitempty"`
+	PendingTarget                string   `json:"pending_target,omitempty"`
+	StepNumber                   *int     `json:"step_number,omitempty"`
+	StepTitle                    string   `json:"step_title,omitempty"`
+	SearchQuery                  string   `json:"search_query,omitempty"`
+	IsSecondReview               bool     `json:"is_second_review,omitempty"`
+	ParentSessionID              string   `json:"parent_session_id,omitempty"`
+	SubagentTask                 string   `json:"subagent_task,omitempty"`
+	SubagentTypeName             string   `json:"subagent_type_name,omitempty"`
+	SubagentRole                 string   `json:"subagent_role,omitempty"`
+	SubagentRoleBucket           string   `json:"subagent_role_bucket,omitempty"`
+	SubagentPolicyMatch          string   `json:"subagent_policy_match,omitempty"`
+	ImageMode                    string   `json:"image_mode,omitempty"`
+	ImageAspectRatio             string   `json:"image_aspect_ratio,omitempty"`
+	PolicyGuardianFallback       bool     `json:"policy_guardian_fallback,omitempty"`
+	PolicyGuardianFallbackFrom   string   `json:"policy_guardian_fallback_from,omitempty"`
+	PolicyGuardianFallbackReason string   `json:"policy_guardian_fallback_reason,omitempty"`
+	Severity                     *float64 `json:"severity,omitempty"`
+	Confidence                   *float64 `json:"confidence,omitempty"`
+	Reason                       string   `json:"reason,omitempty"`
+	GeneratedTitle               string   `json:"generated_title,omitempty"`
+	Verdict                      string   `json:"verdict,omitempty"`
+}
+
+func (info RequestPurposeInfo) Metadata() PurposeMetadata {
+	meta := PurposeMetadata{
+		PurposeSubtype:      info.PurposeSubtype,
+		PendingTool:         info.PendingTool,
+		PendingTarget:       info.PendingTarget,
+		StepNumber:          info.StepNumber,
+		StepTitle:           info.StepTitle,
+		SearchQuery:         info.SearchQuery,
+		IsSecondReview:      info.IsSecondReview,
+		ParentSessionID:     info.ParentSessionID,
+		SubagentTask:        info.SubagentTask,
+		SubagentTypeName:    info.SubagentTypeName,
+		SubagentRole:        info.SubagentRole,
+		SubagentRoleBucket:  info.SubagentRoleBucket,
+		SubagentPolicyMatch: info.SubagentPolicyMatch,
+		ImageMode:           info.ImageMode,
+		ImageAspectRatio:    info.ImageAspectRatio,
 	}
-	if info.PurposeSubtype != "" {
-		meta["purpose_subtype"] = info.PurposeSubtype
-	}
-	if info.CompressionState == CompressionStatePromptOptimize && info.OperationID != "" {
-		meta["prompt_optimize_operation_id"] = info.OperationID
-	}
-	if info.CompressionState == CompressionStateTitleGeneration && info.OperationID != "" {
-		meta["title_generation_operation_id"] = info.OperationID
-	}
-	if info.PendingTool != "" {
-		meta["pending_tool"] = info.PendingTool
-	}
-	if info.PendingTarget != "" {
-		meta["pending_target"] = info.PendingTarget
-	}
-	if info.StepNumber != nil {
-		meta["step_number"] = *info.StepNumber
-	}
-	if info.StepTitle != "" {
-		meta["step_title"] = info.StepTitle
-	}
-	if info.SearchQuery != "" {
-		meta["search_query"] = info.SearchQuery
-	}
-	if info.IsSecondReview {
-		meta["is_second_review"] = true
-	}
-	if info.ParentSessionID != "" {
-		meta["parent_session_id"] = info.ParentSessionID
-	}
-	if info.SubagentTask != "" {
-		meta["subagent_task"] = info.SubagentTask
-	}
-	if info.SubagentTypeName != "" {
-		meta["subagent_type_name"] = info.SubagentTypeName
-	}
-	if info.SubagentRole != "" {
-		meta["subagent_role"] = info.SubagentRole
-	}
-	if info.SubagentRoleBucket != "" {
-		meta["subagent_role_bucket"] = info.SubagentRoleBucket
-	}
-	if info.SubagentPolicyMatch != "" {
-		meta["subagent_policy_match"] = info.SubagentPolicyMatch
-	}
-	if info.ImageMode != "" {
-		meta["image_mode"] = info.ImageMode
-	}
-	if info.ImageAspectRatio != "" {
-		meta["image_aspect_ratio"] = info.ImageAspectRatio
+	switch info.CompressionState {
+	case CompressionStatePromptOptimize:
+		meta.PromptOptimizeOperationID = info.OperationID
+	case CompressionStateTitleGeneration:
+		meta.TitleGenerationOperationID = info.OperationID
 	}
 	if info.PolicyGuardianFallback {
-		meta["policy_guardian_fallback"] = true
-		if info.PolicyGuardianFallbackFrom != "" {
-			meta["policy_guardian_fallback_from"] = info.PolicyGuardianFallbackFrom
-		}
-		if info.PolicyGuardianFallbackReason != "" {
-			meta["policy_guardian_fallback_reason"] = truncateRunes(info.PolicyGuardianFallbackReason, 160)
-		}
+		meta.PolicyGuardianFallback = true
+		meta.PolicyGuardianFallbackFrom = info.PolicyGuardianFallbackFrom
+		meta.PolicyGuardianFallbackReason = truncateRunes(info.PolicyGuardianFallbackReason, 160)
 	}
+	return meta
 }
 
 // ExtractResponsePurpose 解析模型输出的文本/JSON结果并沉淀到 extra_metadata_json。
-func ExtractResponsePurpose(outputText string, info RequestPurposeInfo, meta map[string]any) {
+func (meta *PurposeMetadata) ExtractResponsePurpose(outputText string, info RequestPurposeInfo) {
 	if meta == nil || strings.TrimSpace(outputText) == "" {
 		return
 	}
@@ -105,24 +101,19 @@ func ExtractResponsePurpose(outputText string, info RequestPurposeInfo, meta map
 			Reason     string   `json:"reason"`
 		}
 		if json.Unmarshal([]byte(jsonStr), &parsed) == nil {
-			if parsed.Severity != nil {
-				meta["severity"] = *parsed.Severity
-			}
-			if parsed.Confidence != nil {
-				meta["confidence"] = *parsed.Confidence
-			}
+			meta.Severity, meta.Confidence = parsed.Severity, parsed.Confidence
 			if r := strings.TrimSpace(parsed.Reason); r != "" {
-				meta["reason"] = truncateRunes(r, 160)
+				meta.Reason = truncateRunes(r, 160)
 			}
 		}
 
 	case CompressionStateTitleGeneration, CompressionStateChapterTitle:
 		if title := cleanGeneratedTitle(trimmed); title != "" {
-			meta["generated_title"] = title
+			meta.GeneratedTitle = title
 		}
 
 	case CompressionStateTerminalClassifier:
-		meta["verdict"] = truncateRunes(trimmed, 80)
+		meta.Verdict = truncateRunes(trimmed, 80)
 	}
 }
 
@@ -134,24 +125,15 @@ func cleanGeneratedTitle(raw string) string {
 	s = strings.TrimSpace(s)
 
 	if strings.HasPrefix(s, "{") && strings.HasSuffix(s, "}") {
-		var obj map[string]any
-		if json.Unmarshal([]byte(s), &obj) == nil {
-			matched := false
-			for _, k := range []string{"title", "chapter_title", "name"} {
-				if v, ok := obj[k].(string); ok && strings.TrimSpace(v) != "" {
-					s = strings.TrimSpace(v)
-					matched = true
+		obj := model.ParseJSONFields([]byte(s))
+		if title := obj.FirstString("title", "chapter_title", "name"); title != "" {
+			s = title
+		} else {
+			for _, item := range obj.Array("titles") {
+				var title string
+				if json.Unmarshal(item, &title) == nil && strings.TrimSpace(title) != "" {
+					s = strings.TrimSpace(title)
 					break
-				}
-			}
-			if !matched {
-				if arr, ok := obj["titles"].([]any); ok {
-					for _, item := range arr {
-						if v, ok := item.(string); ok && strings.TrimSpace(v) != "" {
-							s = strings.TrimSpace(v)
-							break
-						}
-					}
 				}
 			}
 		}
@@ -200,7 +182,7 @@ func extractPendingToolCall(promptBytes []byte, info *RequestPurposeInfo) {
 		if jsonStart != -1 {
 			jsonEnd := bytes.LastIndexByte(argsContent, '}')
 			if jsonEnd > jsonStart {
-				var args map[string]any
+				var args model.JSONFields
 				if json.Unmarshal(argsContent[jsonStart:jsonEnd+1], &args) == nil {
 					info.PendingTarget = extractTargetFromArgs(info.PendingTool, args)
 				}
@@ -209,44 +191,29 @@ func extractPendingToolCall(promptBytes []byte, info *RequestPurposeInfo) {
 	}
 }
 
-func extractTargetFromArgs(tool string, args map[string]any) string {
+func extractTargetFromArgs(tool string, args model.JSONFields) string {
 	switch strings.ToLower(tool) {
 	case "run_command", "bash", "execute_command":
-		for _, key := range []string{"CommandLine", "command", "cmd"} {
-			if val, ok := args[key].(string); ok && strings.TrimSpace(val) != "" {
-				cmd := strings.TrimSpace(val)
-				if idx := strings.IndexAny(cmd, "\r\n"); idx != -1 {
-					cmd = cmd[:idx]
-				}
-				return truncateRunes(cmd, 56)
+		if cmd := args.FirstString("CommandLine", "command", "cmd"); cmd != "" {
+			if idx := strings.IndexAny(cmd, "\r\n"); idx != -1 {
+				cmd = cmd[:idx]
 			}
+			return truncateRunes(cmd, 56)
 		}
 	case "edit_file", "write_file", "read_file", "replace_file_content", "view_file", "write_to_file":
-		for _, key := range []string{"Path", "path", "file_path", "target_file", "TargetFile"} {
-			if val, ok := args[key].(string); ok && strings.TrimSpace(val) != "" {
-				return truncateRunes(filepath.Base(strings.TrimSpace(val)), 40)
-			}
+		if name := args.FirstString("Path", "path", "file_path", "target_file", "TargetFile"); name != "" {
+			return truncateRunes(filepath.Base(name), 40)
 		}
 	case "search_web", "web_search":
-		for _, key := range []string{"query", "q", "search_term"} {
-			if val, ok := args[key].(string); ok && strings.TrimSpace(val) != "" {
-				return truncateRunes(strings.TrimSpace(val), 48)
-			}
+		if query := args.FirstString("query", "q", "search_term"); query != "" {
+			return truncateRunes(query, 48)
 		}
 	case "send_message", "invoke_subagent", "manage_subagents":
-		for _, key := range []string{"Role", "role", "TypeName", "typeName", "Recipient", "recipient"} {
-			if val, ok := args[key].(string); ok && strings.TrimSpace(val) != "" {
-				return truncateRunes(strings.TrimSpace(val), 40)
-			}
+		if role := args.FirstString("Role", "role", "TypeName", "typeName", "Recipient", "recipient"); role != "" {
+			return truncateRunes(role, 40)
 		}
 	}
-
-	for _, key := range []string{"name", "target", "title", "query", "TaskId"} {
-		if val, ok := args[key].(string); ok && strings.TrimSpace(val) != "" {
-			return truncateRunes(strings.TrimSpace(val), 40)
-		}
-	}
-	return ""
+	return truncateRunes(args.FirstString("name", "target", "title", "query", "TaskId"), 40)
 }
 
 type promptContentItem struct {
