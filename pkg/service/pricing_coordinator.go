@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 // pricingCoordinator 收口计价目录、配置-计价线性化提交锁及远端费率/汇率同步状态。

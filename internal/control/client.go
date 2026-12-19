@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 // Client 负责连接运行中的 Studio 本机控制面；未运行时可自动后台拉起 Studio。

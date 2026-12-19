@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // 入站请求归一化解析。

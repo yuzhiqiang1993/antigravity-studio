@@ -5,10 +5,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/account"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/account"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 func isHUDHostDirect(s *Deps, ctx context.Context, hostType model.HostType, convID string) bool {

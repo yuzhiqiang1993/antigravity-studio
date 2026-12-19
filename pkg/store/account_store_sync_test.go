@@ -3,7 +3,7 @@ package store
 import (
 	"testing"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 func TestAccountStore_ApplySyncedAccounts_PreservesLocalInvariants(t *testing.T) {

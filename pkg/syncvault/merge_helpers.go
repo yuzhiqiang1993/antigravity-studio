@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 func resolveLocalAccountUpdatedAt(acc model.AccountInfo, base AccountSyncBaseline, hash string, now int64) int64 {

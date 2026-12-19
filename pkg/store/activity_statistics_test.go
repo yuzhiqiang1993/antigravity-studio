@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // 统计口径必须只取成功请求（2xx–3xx 且无终态错误）作为首字/耗时/速率样本；

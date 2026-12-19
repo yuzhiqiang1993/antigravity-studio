@@ -10,7 +10,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/statedb"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/statedb"
 )
 
 const summaryTrajectorySourceField = 20

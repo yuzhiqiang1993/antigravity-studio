@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 const (
@@ -38,8 +38,8 @@ type DefaultStreamObserver struct {
 	lastChunkTime        time.Time
 
 	turnUsage
-	previousTurns     *SSEMetrics
-	toolCallName      string
+	previousTurns          *SSEMetrics
+	toolCallName           string
 	toolCalls              []model.ActivityToolCall
 	thoughtSignatures      []string
 	responseModelID        string

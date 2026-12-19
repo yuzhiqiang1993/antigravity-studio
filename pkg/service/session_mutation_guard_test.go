@@ -17,11 +17,11 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/statedb"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/statedb"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 func TestSessionMutationUpdatesMultipleRootsAndReportsPartialFailure(t *testing.T) {

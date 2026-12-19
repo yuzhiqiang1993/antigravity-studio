@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // 清空日志必须落地为真实磁盘回收：否则前端显示的库体积不会下降，

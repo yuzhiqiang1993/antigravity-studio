@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
 // 官方透传原地重试与退避策略常量

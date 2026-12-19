@@ -7,14 +7,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/account"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/quota"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/hud"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auth"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/account"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/quota"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 // activeQuotaAccounts 只使用网关实际观测到的官方在途会话，不把选号偏好当作活跃证据。

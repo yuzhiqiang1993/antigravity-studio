@@ -3,7 +3,7 @@ package store
 import (
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // suspendedErrorMessageLocked 返回账号或已持久化快照中的服务封禁错误信息（无封禁记录返回 nil）。

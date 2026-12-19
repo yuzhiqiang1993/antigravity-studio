@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/ownership"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/ownership"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"golang.org/x/sys/windows/registry"
 )
 

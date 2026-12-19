@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/hud"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 )
 
 // 会话目录构建：以物理存储根目录为唯一真相来源，每个根目录独立扫描：

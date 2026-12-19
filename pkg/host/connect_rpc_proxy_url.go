@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // lsAuthRequiredError 表示目标语言服务要求 CSRF 鉴权但未在进程参数或页面暴露令牌（如 Antigravity 2.34+）。

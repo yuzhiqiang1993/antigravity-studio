@@ -4,7 +4,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // ExchangeRateCache 持久化在本地的 USD -> CNY 汇率缓存结构。

@@ -7,9 +7,9 @@ import (
 	"log"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/account"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auth"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/account"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // QuickWakeAccount 快捷唤醒指定单账号（支持 targets 并发探测与独立生命周期）。

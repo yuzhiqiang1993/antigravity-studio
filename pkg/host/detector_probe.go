@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/statedb"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/statedb"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // DetectHost 探测指定宿主；硬错误转换为 UNAVAILABLE，账号探测失败保留已确认的接管状态。

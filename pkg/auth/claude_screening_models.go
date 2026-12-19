@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 func appendUniqueTrimmed(dst []string, values ...string) []string {

@@ -4,7 +4,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // populateReasoningInfo 解析推理相关元数据。

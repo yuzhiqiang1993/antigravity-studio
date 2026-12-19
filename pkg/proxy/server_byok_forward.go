@@ -12,12 +12,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/byok"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/byok"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/sse"
 )
 
 // upstreamErrorKind 强类型标识上游发送阶段的错误类别，取代字符串前缀判断。

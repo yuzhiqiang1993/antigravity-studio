@@ -6,7 +6,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // credentialInstallBases returns product layout bases, not general discovery hints

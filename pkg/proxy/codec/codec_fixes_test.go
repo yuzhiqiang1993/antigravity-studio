@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 func TestAdaptersOmitOrphanToolChoiceNoneAndFixResponses(t *testing.T) {
@@ -352,7 +352,7 @@ func TestAnthropicToolSchemaAndPromptCacheBreakpoints(t *testing.T) {
 	}
 	// 检查每个工具的 input_schema
 	for idx, want := range []struct {
-		name string
+		name  string
 		check func(schema map[string]any)
 	}{
 		{"t_upper", func(s map[string]any) {

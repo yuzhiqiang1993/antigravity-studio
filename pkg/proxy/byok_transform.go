@@ -8,9 +8,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/sse"
 )
 
 // rewriteModelField 将请求体中的 model 字段改写为 Provider 侧真实模型 ID（保留消息与媒体字段零拷贝）。

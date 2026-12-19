@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // ProviderSyncResult 是替换指定服务商绑定和变体后的完整列表。

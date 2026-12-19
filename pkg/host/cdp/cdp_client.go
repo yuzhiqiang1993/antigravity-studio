@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // BridgeHandler 处理来自宿主页面 window.__studioBridge(payloadJSON) 的请求并返回响应 JSON。

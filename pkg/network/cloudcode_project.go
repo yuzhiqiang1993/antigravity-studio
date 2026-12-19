@@ -17,7 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // ErrMissingCloudCodeProjectID 表示 loadCodeAssist/onboardUser 响应缺少真实 cloudaicompanionProject。

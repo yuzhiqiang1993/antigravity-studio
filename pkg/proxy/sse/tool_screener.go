@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 )
 
 // ScreenedToolCall 描述一条在本地工具闸门中被截留或放行的完整工具调用。

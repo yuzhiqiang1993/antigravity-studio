@@ -3,7 +3,7 @@ package main
 import (
 	"os"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/internal/control"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control"
 )
 
 func main() {

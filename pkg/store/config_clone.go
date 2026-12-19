@@ -4,7 +4,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 func clonePtr[T any](v *T) *T {

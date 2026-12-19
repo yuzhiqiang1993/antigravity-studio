@@ -1,6 +1,6 @@
 package sessionrpc
 
-import "github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/statedb"
+import "github.com/yuzhiqiang1993/antigravity-studio/pkg/host/statedb"
 
 const (
 	summaryWorkspaceField    = 9

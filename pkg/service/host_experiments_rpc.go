@@ -3,7 +3,7 @@ package service
 import (
 	"errors"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // GetHostExperimentsStatus 返回本地网关对宿主实验接口的拦截统计与当前覆写配置摘要。

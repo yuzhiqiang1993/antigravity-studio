@@ -22,16 +22,16 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auxiliary"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/account"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/hud"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auth"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auxiliary"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/account"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 func newTestStudioServiceForCDP(t *testing.T) (*StudioService, *store.AppDataPaths) {

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 )
 
 func readSessionDBLiveStep(s *Deps, convID string) (*session.SessionDBLiveStep, model.SessionSourceType, string, bool) {

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // ParseProtoTimestamp 解析 google.protobuf.Timestamp 消息（field 1: seconds, field 2: nanos）。

@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/hud"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
 )
 
 func buildTestBgTaskStepPayloads(toolName string, startedMs, bgMs int64, taskID, logPath, cmd string, isDaemon bool, summary string) ([]byte, []byte) {

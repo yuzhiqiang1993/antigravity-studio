@@ -7,8 +7,8 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/ownership"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/ownership"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // hostScan 是一次进程表快照的探测上下文。

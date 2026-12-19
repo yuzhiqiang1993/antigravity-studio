@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // TestOnlyWeeklyBucketStrictAdmission 覆盖「上游只返回周窗口」时的准入一致性。

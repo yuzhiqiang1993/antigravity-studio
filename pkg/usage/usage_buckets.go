@@ -1,8 +1,8 @@
 package usage
 
 import (
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 func addUsageTotals(stats *model.UsageStats, entry ParsedEntry, estimate store.PricingEstimate, uncertain, costUncertain, unpriced bool) {

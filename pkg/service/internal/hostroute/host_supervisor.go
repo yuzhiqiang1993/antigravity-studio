@@ -5,8 +5,8 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // HostSupervisor 收口宿主监测器、自动重放/对账句柄及最新观测到的宿主状态快照。

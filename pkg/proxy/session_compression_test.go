@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/sse"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 func TestDetectRequestPurposeIgnoresKeywordsQuotedInHistory(t *testing.T) {

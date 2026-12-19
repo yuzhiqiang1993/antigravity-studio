@@ -12,7 +12,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 func TestPromptOptimizeAttemptsSingleBestOfficialAccount(t *testing.T) {
@@ -336,8 +336,8 @@ func TestPromptOptimizeRequiresModelID(t *testing.T) {
 		_, err := OptimizePrompt(context.Background(), PromptOptimizeRequest{
 			Text: "improve", Language: "en", ModelID: " \t", ForceLocalProxy: byok,
 			LocalProxyBaseURL: "http://proxy.invalid", HTTPClient: client,
-			Account:           &model.AccountInfo{ID: "account", Tokens: model.OAuthTokens{AccessToken: "token"}},
-			OnAttempt:         func(PromptOptimizeAttempt) { t.Error("unexpected attempt") },
+			Account:   &model.AccountInfo{ID: "account", Tokens: model.OAuthTokens{AccessToken: "token"}},
+			OnAttempt: func(PromptOptimizeAttempt) { t.Error("unexpected attempt") },
 		})
 		if err == nil || !strings.Contains(err.Error(), "model") {
 			t.Fatalf("expected a missing-model error (BYOK=%t), got %v", byok, err)

@@ -9,7 +9,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // CommitSwitchedAccount 提交切号结果：更新激活状态、设为主账号并写入 active-account.json

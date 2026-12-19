@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // AtomicWriteFunc 注入原子写入实现（由上层传入 store.WriteFileAtomically，避免 pkg/session 反向依赖 pkg/store）。

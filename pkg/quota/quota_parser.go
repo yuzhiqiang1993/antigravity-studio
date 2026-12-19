@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // parseModelQuotas 保留所有对象型模型条目；无 quotaInfo 时不推断额度耗尽。

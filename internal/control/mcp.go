@@ -8,7 +8,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 const mcpProtocolVersion = "2024-11-05"

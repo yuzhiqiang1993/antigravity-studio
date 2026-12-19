@@ -4,7 +4,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // ResetToHostActive 清空全部冷却、断路器、接力代跑与会话绑定，恢复由主账号原生服务

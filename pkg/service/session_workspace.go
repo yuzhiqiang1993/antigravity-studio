@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/sessionrpc"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/sessionrpc"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 )
 
 // SessionWorkspaceMoveResult separates committed metadata from runtime confirmation.

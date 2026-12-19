@@ -1,7 +1,7 @@
 package pool
 
 import (
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // selectorRegistry 按注册顺序保存策略实现；同策略再次注册时原位替换。

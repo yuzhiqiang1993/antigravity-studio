@@ -4,7 +4,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 func normalizeProviderNamespaces(src map[string][]string) map[string][]string {

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // LowQuotaScope 描述导致全部候选账号低于阈值的配额窗口范围。

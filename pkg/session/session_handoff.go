@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // HandoffSummarySource 记录源会话摘要库的只读元数据，供克隆接力复用。
@@ -260,8 +260,8 @@ func rewriteStepsBlobsTx(tx *sql.Tx, fn func([]byte) []byte) error {
 		return fmt.Errorf("读取 steps 失败: %w", err)
 	}
 	type stepRow struct {
-		idx                        int64
-		m, ed, perm, td, ri, sp    []byte
+		idx                     int64
+		m, ed, perm, td, ri, sp []byte
 	}
 	var updates []stepRow
 	for rows.Next() {

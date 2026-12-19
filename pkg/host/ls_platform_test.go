@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/ownership"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/ownership"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 func TestLSPlatformOwnership(t *testing.T) {
@@ -49,7 +49,7 @@ func TestLSPlatformOwnership(t *testing.T) {
 		{"flag prefix ignored", `/tmp/language_server --subclient_type_extra=ide`, ""},
 		{"conflicting ownership", `/opt/antigravity/resources/bin/language_server --subclient_type=ide`, ""},
 		{"studio", `/opt/antigravity-studio/antigravity/resources/bin/language_server --csrf_token=x`, ""},
-		{"studio substring is not studio", `/opt/antigravity-studio-core/antigravity/resources/bin/language_server --csrf_token=x`, model.HostTypeApp},
+		{"studio substring is not studio", `/opt/antigravity-studio-fixture/antigravity/resources/bin/language_server --csrf_token=x`, model.HostTypeApp},
 		{"agy substring", `/tmp/not-agy --hub --app_data_dir=antigravity`, ""},
 		{"interpreter argument", `node /opt/antigravity/resources/bin/language_server --csrf_token=x`, ""},
 		{"absolute interpreter argument", `/usr/bin/node /opt/antigravity/resources/bin/language_server --csrf_token=x`, ""},

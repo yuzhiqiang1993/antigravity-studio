@@ -16,15 +16,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auxiliary"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/sessionstate"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auth"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auxiliary"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/sessionstate"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 func newTestTitleCatalogProbe(t *testing.T, raw string) *catalog.Probe {
@@ -532,7 +532,8 @@ func TestGenerateSessionTitlesRejectsStaleRefresh(t *testing.T) {
 	}
 }
 
-func TestGenerateSessionTitlesBYOKWithoutGoogleToken(t *testing.T) {
+func startAuxiliaryTestProxy(t *testing.T, server *proxy.Server) int {
+	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -541,16 +542,21 @@ func TestGenerateSessionTitlesBYOKWithoutGoogleToken(t *testing.T) {
 	if err := listener.Close(); err != nil {
 		t.Fatal(err)
 	}
-	server := proxy.NewServer(nil, nil, nil, nil, nil, nil)
 	port, err = server.Start(port)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
+	t.Cleanup(func() {
 		if err := server.Stop(); err != nil {
 			t.Error(err)
 		}
-	}()
+	})
+	return port
+}
+
+func TestGenerateSessionTitlesBYOKWithoutGoogleToken(t *testing.T) {
+	server := proxy.NewServer(nil, nil, nil, nil, nil, nil)
+	port := startAuxiliaryTestProxy(t, server)
 
 	provider := newOptimizeTestProvider(t, "byok-p", `{"data":[{"id":"custom-provider-model"}]}`)
 

@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 func pricingTestCatalog(t *testing.T, raw string) *PricingCatalog {
@@ -481,9 +481,9 @@ func TestPricingOverridesProviderNamespacesAndSearchRates(t *testing.T) {
 
 	inPrice, outPrice, crPrice := 0.25, 1.0, 0.01
 	overrides := map[string]model.ModelPricingOverride{
-		"p_magpie/group/auto-deepseek":              {Mode: "alias", AliasKey: "deepseek/deepseek-v4-flash"},
-		"p_magpie/raccoon/sn-deepseek-v4-1-flash":   {Mode: "free"},
-		"google/gemini-4-hydrogen":                  {Mode: "custom", Input: &inPrice, Output: &outPrice, CacheRead: &crPrice},
+		"p_magpie/group/auto-deepseek":            {Mode: "alias", AliasKey: "deepseek/deepseek-v4-flash"},
+		"p_magpie/raccoon/sn-deepseek-v4-1-flash": {Mode: "free"},
+		"google/gemini-4-hydrogen":                {Mode: "custom", Input: &inPrice, Output: &outPrice, CacheRead: &crPrice},
 	}
 	if err := pc.ConfigureWithOverrides("", nil, overrides, ns); err != nil {
 		t.Fatal(err)

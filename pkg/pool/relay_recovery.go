@@ -3,7 +3,7 @@ package pool
 import (
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // CheckAndRestoreHostRelay 主动检查并恢复宿主主号服务

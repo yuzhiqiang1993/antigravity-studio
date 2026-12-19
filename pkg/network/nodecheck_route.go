@@ -3,7 +3,7 @@ package network
 import (
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // NodeCheckDirectAllowed reports whether an anonymous direct comparison is permitted.

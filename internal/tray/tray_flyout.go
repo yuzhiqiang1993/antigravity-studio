@@ -4,7 +4,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/internal/webview"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/webview"
 )
 
 const (

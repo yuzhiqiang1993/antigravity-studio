@@ -9,7 +9,7 @@ import (
 	"regexp"
 	"sync"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // Only these version spellings are known equivalents. In particular, dates,

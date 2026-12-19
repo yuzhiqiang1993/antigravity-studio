@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // VerifyDownloadedArtifact revalidates manifest metadata and the on-disk digest.

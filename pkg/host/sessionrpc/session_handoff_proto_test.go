@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/statedb"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/statedb"
 )
 
 func TestRewriteHandoffRawSummaryStripsCLISourceAndWritesMultiWorkspaces(t *testing.T) {

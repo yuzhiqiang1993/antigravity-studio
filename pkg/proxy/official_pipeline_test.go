@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 )
 
 func TestOfficialPipelineRejectsDeletedBYOKSlotAndAllowsOfficialSlot(t *testing.T) {
@@ -122,10 +122,10 @@ func TestOfficialPipelineInvalidatesBYOKResponsesReasoningCache(t *testing.T) {
 		Messages: []codec.NeutralMessage{{
 			Role: codec.NeutralRoleAssistant,
 			Contents: []codec.NeutralContent{{
-				Kind:      codec.NeutralContentToolCall,
+				Kind:       codec.NeutralContentToolCall,
 				ToolCallID: "call_1",
-				ToolName:  "read_file",
-				Arguments: `{"path":"a.go"}`,
+				ToolName:   "read_file",
+				Arguments:  `{"path":"a.go"}`,
 			}},
 		}},
 	}

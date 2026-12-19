@@ -3,7 +3,7 @@ package pool
 import (
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // ResolveHostAccount 在给定账号集合中定位宿主主号（effective host）。

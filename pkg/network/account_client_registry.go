@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // 连接池与超时常量（池参数沿用 `StudioHttpClientFactory` 的共享池设置）。

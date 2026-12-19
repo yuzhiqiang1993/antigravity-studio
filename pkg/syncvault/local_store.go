@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // DefaultSyncFolderName 所有存储介质统一使用的易读顶层备份目录名。
