@@ -13,6 +13,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auth"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/accountmgr"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
@@ -217,11 +218,11 @@ func TestExportAccountsForFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var cpaObject map[string]any
+	var cpaObject map[string]string
 	if err := json.Unmarshal([]byte(cpa), &cpaObject); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(cpaObject, map[string]any{"type": "antigravity", "email": "first@example.com", "refresh_token": "1//fake-first"}) {
+	if !reflect.DeepEqual(cpaObject, map[string]string{"type": "antigravity", "email": "first@example.com", "refresh_token": "1//fake-first"}) {
 		t.Fatalf("unexpected CPA object: %#v", cpaObject)
 	}
 	path := filepath.Join(t.TempDir(), "cpa.json")
@@ -265,24 +266,25 @@ func TestExportAccountsForFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var bundle map[string]any
+	var bundle jsonwire.Object
 	if err := json.Unmarshal(data, &bundle); err != nil {
 		t.Fatal(err)
 	}
-	stamp, _ := bundle["exported_at"].(string)
+	stamp := bundle.Text("exported_at")
 	if _, err := time.Parse(time.RFC3339, stamp); err != nil || !strings.HasSuffix(stamp, "Z") {
 		t.Fatalf("exported_at must be UTC RFC3339: %q, %v", stamp, err)
 	}
 	delete(bundle, "exported_at")
-	want := map[string]any{
-		"type": "sub2api-data", "version": float64(1), "proxies": []any{},
-		"accounts": []any{
-			map[string]any{"name": "first@example.com", "notes": "备注", "platform": "antigravity", "type": "oauth", "credentials": map[string]any{"email": "first@example.com", "refresh_token": "1//fake-first", "token_type": "Bearer", "expires_at": "0"}, "concurrency": float64(1), "priority": float64(0)},
-			map[string]any{"name": "second@example.com", "platform": "antigravity", "type": "oauth", "credentials": map[string]any{"email": "second@example.com", "refresh_token": "1//fake-second", "token_type": "Bearer", "expires_at": "0"}, "concurrency": float64(1), "priority": float64(0)},
-		},
-	}
-	if !reflect.DeepEqual(bundle, want) {
-		t.Fatalf("Sub2API contract mismatch: %#v", bundle)
+	const want = `{
+ "type":"sub2api-data","version":1,"proxies":[],
+ "accounts":[
+ {"name":"first@example.com","notes":"备注","platform":"antigravity","type":"oauth","credentials":{"email":"first@example.com","refresh_token":"1//fake-first","token_type":"Bearer","expires_at":"0"},"concurrency":1,"priority":0},
+ {"name":"second@example.com","platform":"antigravity","type":"oauth","credentials":{"email":"second@example.com","refresh_token":"1//fake-second","token_type":"Bearer","expires_at":"0"},"concurrency":1,"priority":0}
+ ]
+}`
+	actual, err := json.Marshal(bundle)
+	if err != nil || jsonwire.CompactValue(actual) != jsonwire.CompactValue([]byte(want)) {
+		t.Fatal("Sub2API contract mismatch")
 	}
 	if n, err := newAccountExportTestService(t).ImportAccounts(string(data)); err != nil || n != 2 {
 		t.Fatalf("Sub2API import: %d, %v", n, err)

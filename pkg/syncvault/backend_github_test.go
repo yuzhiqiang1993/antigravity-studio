@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -39,9 +40,9 @@ func TestGitHubBackend_RejectsPublicAndReadOnly(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/repos/alice/public-repo":
-			_ = json.NewEncoder(w).Encode(map[string]any{"private": false, "default_branch": "main", "permissions": map[string]bool{"push": true}})
+			_, _ = io.WriteString(w, `{"private":false,"default_branch":"main","permissions":{"push":true}}`)
 		case "/repos/alice/ro-repo":
-			_ = json.NewEncoder(w).Encode(map[string]any{"private": true, "default_branch": "main", "permissions": map[string]bool{"push": false}})
+			_, _ = io.WriteString(w, `{"private":true,"default_branch":"main","permissions":{"push":false}}`)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -89,21 +90,17 @@ func TestGitHubBackend_EmptyRepoBatchCommitAndCRUD(t *testing.T) {
 
 		switch {
 		case r.Method == http.MethodGet && p == "/repos/alice/vault":
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"private":        true,
-				"default_branch": "main",
-				"permissions":    map[string]bool{"push": true},
-			})
+			_, _ = io.WriteString(w, `{"private":true,"default_branch":"main","permissions":{"push":true}}`)
 		case r.Method == http.MethodGet && p == "/repos/alice/vault/git/trees/main":
 			if headSHA == "" {
 				w.WriteHeader(http.StatusConflict)
 				return
 			}
-			var tree []map[string]any
+			var tree []githubTreeEntry
 			for fp, data := range files {
-				tree = append(tree, map[string]any{"path": fp, "type": "blob", "sha": hashOf(data), "size": len(data)})
+				tree = append(tree, githubTreeEntry{Path: fp, Type: "blob", SHA: hashOf(data), Size: int64(len(data))})
 			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"tree": tree})
+			_ = json.NewEncoder(w).Encode(githubTreeResp{Tree: tree})
 		case r.Method == http.MethodGet && strings.HasPrefix(p, "/repos/alice/vault/contents/"):
 			fp := strings.TrimPrefix(p, "/repos/alice/vault/contents/")
 			data, ok := files[fp]
@@ -116,7 +113,7 @@ func TestGitHubBackend_EmptyRepoBatchCommitAndCRUD(t *testing.T) {
 				_, _ = w.Write(data)
 				return
 			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"sha": hashOf(data), "size": len(data)})
+			_ = json.NewEncoder(w).Encode(githubContentMeta{SHA: hashOf(data), Size: int64(len(data))})
 		case r.Method == http.MethodPut && strings.HasPrefix(p, "/repos/alice/vault/contents/"):
 			fp := strings.TrimPrefix(p, "/repos/alice/vault/contents/")
 			var body struct {
@@ -129,15 +126,15 @@ func TestGitHubBackend_EmptyRepoBatchCommitAndCRUD(t *testing.T) {
 			headSHA = fmt.Sprintf("commit_%d", commitCount)
 			baseTreeSHA = fmt.Sprintf("tree_%d", commitCount)
 			w.WriteHeader(http.StatusCreated)
-			_ = json.NewEncoder(w).Encode(map[string]any{"content": map[string]string{"sha": hashOf(raw)}})
+			_ = json.NewEncoder(w).Encode(map[string]map[string]string{"content": map[string]string{"sha": hashOf(raw)}})
 		case r.Method == http.MethodGet && p == "/repos/alice/vault/git/ref/heads/main":
 			if headSHA == "" {
 				w.WriteHeader(http.StatusNotFound)
 				return
 			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"object": map[string]string{"sha": headSHA}})
+			_ = json.NewEncoder(w).Encode(map[string]map[string]string{"object": map[string]string{"sha": headSHA}})
 		case r.Method == http.MethodGet && strings.HasPrefix(p, "/repos/alice/vault/git/commits/"):
-			_ = json.NewEncoder(w).Encode(map[string]any{"tree": map[string]string{"sha": baseTreeSHA}})
+			_ = json.NewEncoder(w).Encode(map[string]map[string]string{"tree": map[string]string{"sha": baseTreeSHA}})
 		case r.Method == http.MethodPost && p == "/repos/alice/vault/git/blobs":
 			var body struct {
 				Content string `json:"content"`

@@ -242,7 +242,7 @@ func encryptSyncBatch(cipher *Cipher, plan *SyncPlan, watermark MachineWatermark
 		batch[metaKey] = sealed
 	}
 	if plan.BYOKPushToRemote != nil {
-		sealed, err := marshalAndEncrypt(cipher, byokKey, plan.BYOKPushToRemote)
+		sealed, err := marshalAndEncrypt(cipher, byokKey, *plan.BYOKPushToRemote)
 		if err != nil {
 			return nil, fmt.Errorf("编码 BYOK 配置失败: %w", err)
 		}
@@ -259,7 +259,12 @@ func encryptSyncBatch(cipher *Cipher, plan *SyncPlan, watermark MachineWatermark
 	return batch, nil
 }
 
-func marshalAndEncrypt(cipher *Cipher, key string, value any) ([]byte, error) {
+// 只允许持久化格式中定义的分片进入远端编码路径。
+type remoteShard interface {
+	AccountMetaShard | AccountShard | BYOKShard | MachineWatermarkShard
+}
+
+func marshalAndEncrypt[T remoteShard](cipher *Cipher, key string, value T) ([]byte, error) {
 	if !cipher.IsEncrypted() {
 		return json.MarshalIndent(value, "", "  ")
 	}
@@ -304,7 +309,7 @@ func CountLocalPendingChanges(state LocalSyncState, scope model.SyncScopeConfig,
 	return pending
 }
 
-func getEncryptedJSON(ctx context.Context, backend StorageBackend, cipher *Cipher, key string, out any) error {
+func getEncryptedJSON[T remoteShard](ctx context.Context, backend StorageBackend, cipher *Cipher, key string, out *T) error {
 	raw, err := backend.Get(ctx, key)
 	if err != nil {
 		return err
@@ -316,7 +321,7 @@ func getEncryptedJSON(ctx context.Context, backend StorageBackend, cipher *Ciphe
 	return json.Unmarshal(plain, out)
 }
 
-func runBounded[T any](ctx context.Context, limit int, items []T, fn func(context.Context, T) error) error {
+func runBounded(ctx context.Context, limit int, items []string, fn func(context.Context, string) error) error {
 	if len(items) == 0 {
 		return nil
 	}
@@ -342,7 +347,7 @@ func runBounded[T any](ctx context.Context, limit int, items []T, fn func(contex
 		case sem <- struct{}{}:
 		}
 		wg.Add(1)
-		go func(v T) {
+		go func(v string) {
 			defer wg.Done()
 			defer func() { <-sem }()
 			if err := fn(ctx, v); err != nil {

@@ -13,6 +13,22 @@ import (
 	"sync"
 )
 
+type githubTreeRequest struct {
+	BaseTree string              `json:"base_tree"`
+	Tree     []map[string]string `json:"tree"`
+}
+
+type githubCommitRequest struct {
+	Message string   `json:"message"`
+	Parents []string `json:"parents"`
+	Tree    string   `json:"tree"`
+}
+
+type githubRefUpdate struct {
+	Force bool   `json:"force"`
+	SHA   string `json:"sha"`
+}
+
 // PutBatch 使用 Git Data API 将多个分片合并为单条原子 Commit，避免高频刷屏与 409 冲突。
 func (b *GitHubBackend) PutBatch(ctx context.Context, files map[string][]byte, message string) error {
 	if len(files) == 0 {
@@ -127,24 +143,16 @@ func (b *GitHubBackend) createBlobs(ctx context.Context, paths []string, files m
 	out := make(map[string]string, len(paths))
 	var mu sync.Mutex
 	err := runBounded(ctx, remoteMaxConcurrency, paths, func(ctx context.Context, fullPath string) error {
-		resp, data, err := b.doAPI(ctx, http.MethodPost, b.repoURL("/git/blobs"), "", map[string]string{
+		resp, data, err := writeGitHubJSON(b, ctx, http.MethodPost, b.repoURL("/git/blobs"), map[string]string{
 			"content":  base64.StdEncoding.EncodeToString(files[fullPath]),
 			"encoding": "base64",
 		})
+		sha, err := githubObjectSHA("Blob", resp, data, err)
 		if err != nil {
 			return err
 		}
-		if resp.StatusCode >= 400 {
-			return fmt.Errorf("创建 GitHub Blob 失败（HTTP %d）：%s", resp.StatusCode, extractGitHubError(data))
-		}
-		var res struct {
-			SHA string `json:"sha"`
-		}
-		if err := json.Unmarshal(data, &res); err != nil || res.SHA == "" {
-			return errors.New("解析 GitHub Blob SHA 失败")
-		}
 		mu.Lock()
-		out[fullPath] = res.SHA
+		out[fullPath] = sha
 		mu.Unlock()
 		return nil
 	})
@@ -161,52 +169,34 @@ func (b *GitHubBackend) createTree(ctx context.Context, baseTreeSHA string, path
 			"sha":  blobSHAs[fullPath],
 		})
 	}
-	resp, data, err := b.doAPI(ctx, http.MethodPost, b.repoURL("/git/trees"), "", struct {
-		BaseTree string              `json:"base_tree"`
-		Tree     []map[string]string `json:"tree"`
-	}{BaseTree: baseTreeSHA, Tree: entries})
-	if err != nil {
-		return "", err
-	}
-	if resp.StatusCode >= 400 {
-		return "", fmt.Errorf("创建 GitHub Tree 失败（HTTP %d）：%s", resp.StatusCode, extractGitHubError(data))
-	}
-	var res struct {
-		SHA string `json:"sha"`
-	}
-	if err := json.Unmarshal(data, &res); err != nil || res.SHA == "" {
-		return "", errors.New("解析 GitHub Tree SHA 失败")
-	}
-	return res.SHA, nil
+	resp, data, err := writeGitHubJSON(b, ctx, http.MethodPost, b.repoURL("/git/trees"), githubTreeRequest{BaseTree: baseTreeSHA, Tree: entries})
+	return githubObjectSHA("Tree", resp, data, err)
 }
 
 func (b *GitHubBackend) createCommit(ctx context.Context, message, treeSHA, parentSHA string) (string, error) {
-	resp, data, err := b.doAPI(ctx, http.MethodPost, b.repoURL("/git/commits"), "", struct {
-		Message string   `json:"message"`
-		Parents []string `json:"parents"`
-		Tree    string   `json:"tree"`
-	}{Message: message, Parents: []string{parentSHA}, Tree: treeSHA})
+	resp, data, err := writeGitHubJSON(b, ctx, http.MethodPost, b.repoURL("/git/commits"), githubCommitRequest{Message: message, Parents: []string{parentSHA}, Tree: treeSHA})
+	return githubObjectSHA("Commit", resp, data, err)
+}
+
+func githubObjectSHA(kind string, resp *http.Response, data []byte, err error) (string, error) {
 	if err != nil {
 		return "", err
 	}
 	if resp.StatusCode >= 400 {
-		return "", fmt.Errorf("创建 GitHub Commit 失败（HTTP %d）：%s", resp.StatusCode, extractGitHubError(data))
+		return "", fmt.Errorf("创建 GitHub %s 失败（HTTP %d）：%s", kind, resp.StatusCode, extractGitHubError(data))
 	}
-	var res struct {
+	var result struct {
 		SHA string `json:"sha"`
 	}
-	if err := json.Unmarshal(data, &res); err != nil || res.SHA == "" {
-		return "", errors.New("解析 GitHub Commit SHA 失败")
+	if json.Unmarshal(data, &result) != nil || result.SHA == "" {
+		return "", fmt.Errorf("解析 GitHub %s SHA 失败", kind)
 	}
-	return res.SHA, nil
+	return result.SHA, nil
 }
 
 func (b *GitHubBackend) updateBranchRef(ctx context.Context, branch, commitSHA string) error {
 	refURL := b.repoURL("/git/refs/heads/" + encodeGitHubPath(branch))
-	resp, data, err := b.doAPI(ctx, http.MethodPatch, refURL, "", struct {
-		Force bool   `json:"force"`
-		SHA   string `json:"sha"`
-	}{SHA: commitSHA})
+	resp, data, err := writeGitHubJSON(b, ctx, http.MethodPatch, refURL, githubRefUpdate{SHA: commitSHA})
 	if err != nil {
 		return err
 	}

@@ -203,8 +203,8 @@ func TestTokenRefreshErrorMessage(t *testing.T) {
 
 func TestParseJSONWithExplicitNotes(t *testing.T) {
 	// JSON 的多行排版不会触发纯文本续行校验。
-	input, err := json.MarshalIndent(map[string]any{
-		"accounts": []map[string]string{{"refresh_token": "1//synthetic-token", "note": "LongAlphanumericNote"}},
+	input, err := json.MarshalIndent(map[string][]map[string]string{
+		"accounts": {{"refresh_token": "1//synthetic-token", "note": "LongAlphanumericNote"}},
 	}, "", "  ")
 	if err != nil {
 		t.Fatal(err)
