@@ -11,7 +11,7 @@ import {
   type TokenDimensionEntry,
   type UsageTokenDimension,
 } from '../../../domain/usage/usageWorkbench';
-import { usageSpectrumColors, type UsageSpectrumColors } from '../../../domain/usage/usageTokens';
+import { dimensionLabel, usageSpectrumColors, type UsageSpectrumColors } from '../../../domain/usage/usageTokens';
 import { StudioAnimatedCounter } from './StudioAnimatedCounter';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { useTranslation } from '../../../i18n';
@@ -30,20 +30,6 @@ const ALWAYS_VISIBLE_DIMENSIONS: readonly UsageTokenDimension[] = [
   'output',
   'reasoning',
 ];
-
-function dimensionLabel(
-  dim: UsageTokenDimension,
-  s: ReturnType<typeof useTranslation>['s'],
-): string {
-  switch (dim) {
-    case 'input': return s.usageWbDimInput;
-    case 'cacheRead': return s.usageWbDimCacheRead;
-    case 'cacheWrite': return s.usageWbDimCacheWrite;
-    case 'output': return s.usageWbDimOutput;
-    case 'reasoning': return s.usageWbDimReasoning;
-    case 'unattributed': return s.usageWbDimUnattributed;
-  }
-}
 
 function dimensionGridColsClass(count: number): string {
   if (count >= 6) return 'grid-cols-3 sm:grid-cols-6';
@@ -86,17 +72,8 @@ function TopMetricSlot({
   );
 }
 
-function SummaryMetricStrip({
-  stats,
-  isEnglish,
-}: {
-  stats: UsageStats;
-  isEnglish: boolean;
-}) {
+function CacheHitSlot({ stats, isEnglish }: { stats: UsageStats; isEnglish: boolean }) {
   const { s, t } = useTranslation();
-  const totalTokens = Math.max(0, stats.total_tokens ?? 0);
-  const totalCalls = Math.max(0, stats.total_calls ?? 0);
-  const totalConversations = Math.max(0, stats.total_conversations ?? 0);
   const totalCacheRead = Math.max(0, stats.total_cache_read ?? 0);
 
   const hitRatio = stats.prompt_cache_hit_ratio;
@@ -120,6 +97,39 @@ function SummaryMetricStrip({
         unreported: formatTokens(stats.cache_unreported_input ?? 0, isEnglish),
       })
     : undefined;
+
+  return (
+    <TopMetricSlot
+      label={s.usageWbCacheHitTitle}
+      value={
+        hitRatio == null ? (
+          '—'
+        ) : (
+          <StudioAnimatedCounter
+            value={hitRatio * 100}
+            round={false}
+            format={(v) => `${stats.cache_hit_rate_incomplete ? '≈' : ''}${formatPercent(v)}%`}
+          />
+        )
+      }
+      valueColor={hitRatio != null && hitRatio > 0 ? 'var(--studio-text-success)' : undefined}
+      subText={cacheSub}
+      tooltip={cacheTooltip}
+    />
+  );
+}
+
+function SummaryMetricStrip({
+  stats,
+  isEnglish,
+}: {
+  stats: UsageStats;
+  isEnglish: boolean;
+}) {
+  const { s, t } = useTranslation();
+  const totalTokens = Math.max(0, stats.total_tokens ?? 0);
+  const totalCalls = Math.max(0, stats.total_calls ?? 0);
+  const totalConversations = Math.max(0, stats.total_conversations ?? 0);
 
   const avgTokensNode =
     totalCalls > 0 ? (
@@ -151,23 +161,7 @@ function SummaryMetricStrip({
         subText={avgTokensNode}
         tooltip={`${formatCount(totalTokens)} Tokens`}
       />
-      <TopMetricSlot
-        label={s.usageWbCacheHitTitle}
-        value={
-          hitRatio == null ? (
-            '—'
-          ) : (
-            <StudioAnimatedCounter
-              value={hitRatio * 100}
-              round={false}
-              format={(v) => `${stats.cache_hit_rate_incomplete ? '≈' : ''}${formatPercent(v)}%`}
-            />
-          )
-        }
-        valueColor={hitRatio != null && hitRatio > 0 ? 'var(--studio-text-success)' : undefined}
-        subText={cacheSub}
-        tooltip={cacheTooltip}
-      />
+      <CacheHitSlot stats={stats} isEnglish={isEnglish} />
       <TopMetricSlot
         label={s.usageWbCallsAndSessions}
         value={
@@ -198,6 +192,72 @@ function SummaryMetricStrip({
         })}
       />
     </div>
+  );
+}
+
+function DimensionButton({ dim, dimColor, isFocused, isEnglish, onToggleDimension }: {
+  dim: TokenDimensionEntry;
+  dimColor: string;
+  isFocused: boolean;
+  isEnglish: boolean;
+  onToggleDimension: UsageSummaryCompositionCardProps['onToggleDimension'];
+}) {
+  const { s } = useTranslation();
+  const label = dimensionLabel(dim.key, s);
+  const isDisabled = dim.tokens <= 0;
+  const pctText = formatSharePercent(dim.ratio, dim.tokens);
+
+  return (
+    <button
+      type="button"
+      disabled={isDisabled}
+      data-usage-dimension={dim.key}
+      onClick={() => onToggleDimension(dim.key)}
+      aria-pressed={isFocused}
+      title={
+        dim.key === 'unattributed'
+          ? s.usageUnattributedHint
+          : `${label} · ${pctText} (${s.usageWbDimensionFocusHint})`
+      }
+      className={`group rounded-lg px-2 py-1.5 text-left transition-all border ${
+        isDisabled
+          ? 'opacity-55 cursor-default border-transparent'
+          : 'cursor-pointer active:scale-[0.98] hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_3.5%,transparent)]'
+      }`}
+      style={
+        isFocused
+          ? {
+              backgroundColor: `color-mix(in srgb, ${dimColor} 12%, transparent)`,
+              borderColor: `color-mix(in srgb, ${dimColor} 48%, transparent)`,
+            }
+          : {
+              backgroundColor: 'transparent',
+              borderColor: isDisabled
+                ? 'transparent'
+                : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 42%, transparent)',
+            }
+      }
+    >
+      <div className="flex items-center gap-1.5 min-w-0">
+        <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: dimColor }} />
+        <span className="text-[11px] font-medium text-[var(--studio-text-secondary)] whitespace-nowrap group-hover:text-[var(--studio-text-primary)]">
+          {label}
+        </span>
+      </div>
+      <div className="mt-1 flex items-baseline justify-between gap-1.5 min-w-0">
+        <StudioAnimatedCounter
+          value={dim.tokens}
+          className="text-[11.5px] font-bold font-mono tabular-nums text-[var(--studio-text-primary)] whitespace-nowrap"
+          format={(v) => formatTokens(v, isEnglish)}
+        />
+        <StudioAnimatedCounter
+          value={dim.ratio}
+          round={false}
+          className="text-[11px] font-mono tabular-nums text-[var(--studio-text-muted)] shrink-0"
+          format={(v) => formatSharePercent(v, v > 0 ? 1 : 0)}
+        />
+      </div>
+    </button>
   );
 }
 
@@ -253,67 +313,16 @@ function DimensionSpectrumSection({
       </div>
 
       <div className={`grid gap-1.5 ${dimensionGridColsClass(visibleDimensions.length)}`}>
-        {visibleDimensions.map((dim) => {
-          const label = dimensionLabel(dim.key, s);
-          const dimColor = colors[dim.key];
-          const isFocused = focusedDimension === dim.key;
-          const isDisabled = dim.tokens <= 0;
-          const pctText = formatSharePercent(dim.ratio, dim.tokens);
-
-          return (
-            <button
-              key={dim.key}
-              type="button"
-              disabled={isDisabled}
-              data-usage-dimension={dim.key}
-              onClick={() => onToggleDimension(dim.key)}
-              aria-pressed={isFocused}
-              title={
-                dim.key === 'unattributed'
-                  ? s.usageUnattributedHint
-                  : `${label} · ${pctText} (${s.usageWbDimensionFocusHint})`
-              }
-              className={`group rounded-lg px-2 py-1.5 text-left transition-all border ${
-                isDisabled
-                  ? 'opacity-55 cursor-default border-transparent'
-                  : 'cursor-pointer active:scale-[0.98] hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_3.5%,transparent)]'
-              }`}
-              style={
-                isFocused
-                  ? {
-                      backgroundColor: `color-mix(in srgb, ${dimColor} 12%, transparent)`,
-                      borderColor: `color-mix(in srgb, ${dimColor} 48%, transparent)`,
-                    }
-                  : {
-                      backgroundColor: 'transparent',
-                      borderColor: isDisabled
-                        ? 'transparent'
-                        : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 42%, transparent)',
-                    }
-              }
-            >
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: dimColor }} />
-                <span className="text-[11px] font-medium text-[var(--studio-text-secondary)] whitespace-nowrap group-hover:text-[var(--studio-text-primary)]">
-                  {label}
-                </span>
-              </div>
-              <div className="mt-1 flex items-baseline justify-between gap-1.5 min-w-0">
-                <StudioAnimatedCounter
-                  value={dim.tokens}
-                  className="text-[11.5px] font-bold font-mono tabular-nums text-[var(--studio-text-primary)] whitespace-nowrap"
-                  format={(v) => formatTokens(v, isEnglish)}
-                />
-                <StudioAnimatedCounter
-                  value={dim.ratio}
-                  round={false}
-                  className="text-[11px] font-mono tabular-nums text-[var(--studio-text-muted)] shrink-0"
-                  format={(v) => formatSharePercent(v, v > 0 ? 1 : 0)}
-                />
-              </div>
-            </button>
-          );
-        })}
+        {visibleDimensions.map((dim) => (
+          <DimensionButton
+            key={dim.key}
+            dim={dim}
+            dimColor={colors[dim.key]}
+            isFocused={focusedDimension === dim.key}
+            isEnglish={isEnglish}
+            onToggleDimension={onToggleDimension}
+          />
+        ))}
       </div>
     </div>
   );
@@ -324,7 +333,7 @@ function DimensionSpectrumSection({
  * - 上排 4 格专注吞吐与上下文效率，所有数字与占比统一平滑过渡；
  * - 下排维度按需展示：缓存写入（仅 Anthropic 等上报写入时非零）与未归因在为 0 时自动隐藏。
  */
-export const UsageSummaryCompositionCard: React.FC<UsageSummaryCompositionCardProps> = ({
+export const UsageSummaryCompositionCard = React.memo<UsageSummaryCompositionCardProps>(({
   stats,
   isDark,
   focusedDimension,
@@ -366,4 +375,4 @@ export const UsageSummaryCompositionCard: React.FC<UsageSummaryCompositionCardPr
       />
     </div>
   );
-};
+});

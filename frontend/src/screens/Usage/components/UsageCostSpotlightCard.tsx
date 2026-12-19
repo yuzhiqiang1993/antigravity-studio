@@ -5,7 +5,6 @@ import { readableModelName } from '../../../domain/model/modelDisplayName';
 import {
   DEFAULT_CNY_RATE,
   formatPercent,
-  usageCostCoverage,
 } from '../../../domain/usage/usageNumberFormatter';
 import {
   computeSavingsShare,
@@ -18,6 +17,8 @@ import { StudioAnimatedCounter } from './StudioAnimatedCounter';
 import { useTranslation } from '../../../i18n';
 
 interface UsageCostSpotlightCardProps {
+  pricingMatched: boolean;
+  incomplete: boolean;
   stats: UsageStats;
   currency: UsageCurrency;
   onCurrencyChange: (currency: UsageCurrency) => void;
@@ -227,7 +228,22 @@ function SpotlightProgressBar({
   );
 }
 
+function UnpricedGuide({ stats }: { stats: UsageStats }) {
+  const { t } = useTranslation();
+  const unpricedModelsCount = (stats.model_buckets ?? []).filter(
+    (b) => (b.total_tokens ?? 0) > 0 && !b.pricing_matched,
+  ).length;
+  return (
+    <div className="pt-2">
+      <p className="text-xs leading-relaxed text-white/85">
+        {t('usageWbUnpricedGuideHint', { count: Math.max(1, unpricedModelsCount) })}
+      </p>
+    </div>
+  );
+}
+
 function SpotlightFooter({
+  coveragePct,
   stats,
   currency,
   cnyRate,
@@ -239,27 +255,14 @@ function SpotlightFooter({
   cnyRate: number;
   pricingMatched: boolean;
   incomplete: boolean;
+  coveragePct: number;
 }) {
   const { s, t } = useTranslation();
-  const totalCalls = Math.max(0, stats.total_calls ?? 0);
-  const pricedCalls = Math.max(0, totalCalls - (stats.unpriced_calls ?? 0));
-  const coveragePct = totalCalls > 0 ? Math.round((pricedCalls / totalCalls) * 100) : 100;
+  if (!pricingMatched) return <UnpricedGuide stats={stats} />;
   const savingsUsd = Math.max(0, stats.estimated_savings_usd ?? 0);
   const savingsAmount = currency === 'cny' ? savingsUsd * cnyRate : savingsUsd;
   const savingsShare = computeSavingsShare(stats);
 
-  if (!pricingMatched) {
-    const unpricedModelsCount = (stats.model_buckets ?? []).filter(
-      (b) => (b.total_tokens ?? 0) > 0 && !b.pricing_matched,
-    ).length;
-    return (
-      <div className="pt-2">
-        <p className="text-xs leading-relaxed text-white/85">
-          {t('usageWbUnpricedGuideHint', { count: Math.max(1, unpricedModelsCount) })}
-        </p>
-      </div>
-    );
-  }
 
   const prefix = incomplete ? '≈' : '';
   const hasSavings = savingsUsd > 0 && savingsShare !== null;
@@ -342,7 +345,9 @@ function SpotlightFooter({
  * - 背景跟随 4 套 MD3 主题主色，内部采用高对比 on-primary 白/半透白玻璃层级；
  * - 所有金额、均费与占比数值统一接入平滑过渡动效。
  */
-export const UsageCostSpotlightCard: React.FC<UsageCostSpotlightCardProps> = ({
+export const UsageCostSpotlightCard = React.memo<UsageCostSpotlightCardProps>(({
+  pricingMatched,
+  incomplete,
   stats,
   currency,
   onCurrencyChange,
@@ -351,7 +356,6 @@ export const UsageCostSpotlightCard: React.FC<UsageCostSpotlightCardProps> = ({
 }) => {
   const { s, t } = useTranslation();
   const cnyRate = stats.cny_rate && stats.cny_rate > 0 ? stats.cny_rate : DEFAULT_CNY_RATE;
-  const { pricingMatched, incomplete } = usageCostCoverage(stats);
   const costUsd = Math.max(0, stats.estimated_cost_usd ?? 0);
   const tooltipText = buildCostTooltip(stats, incomplete, t);
   const totalCalls = Math.max(0, stats.total_calls ?? 0);
@@ -418,6 +422,7 @@ export const UsageCostSpotlightCard: React.FC<UsageCostSpotlightCardProps> = ({
       />
 
       <SpotlightFooter
+        coveragePct={coveragePct}
         stats={stats}
         currency={currency}
         cnyRate={cnyRate}
@@ -426,4 +431,4 @@ export const UsageCostSpotlightCard: React.FC<UsageCostSpotlightCardProps> = ({
       />
     </div>
   );
-};
+});

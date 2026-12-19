@@ -5,36 +5,30 @@ import { useUsageStore } from '../../../stores/useUsageStore';
 import {
   UsageStatsController,
   usageQueryKey,
+  usageFilterFor,
   resolveUsageDisplayState,
   type UsageDisplaySnapshot,
 } from '../../../domain/usage/usageStatsController';
 
-const sharedUsageStatsController = new UsageStatsController((query, force) =>
-  force
-    ? StudioApi.refreshUsageStats(query.timeRange, query.custom, query.filter)
-    : StudioApi.getUsageStats(query.timeRange, query.custom, query.filter)
-);
-
-export function preloadDefaultUsageStats(): void {
-  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-  const st = useUsageStore.getState();
-  const sourcesAll = st.selectedSources.includes('all') || st.selectedSources.length === 0;
-  const modelsAll = st.selectedModels.includes('all') || st.selectedModels.length === 0;
-  const filter =
-    sourcesAll && modelsAll
-      ? null
-      : {
-          sources: sourcesAll ? [] : st.selectedSources,
-          models: modelsAll ? [] : st.selectedModels,
-        };
-  void sharedUsageStatsController
-    .preload({ timeRange: st.timeRange, custom: st.customRange, filter })
-    .finally(() => {
+// 由主窗口持有，预加载与切页共用请求和有限缓存，窗口间互不影响。
+export function createUsageRuntime() {
+  const controller = new UsageStatsController((query, force) =>
+    force
+      ? StudioApi.refreshUsageStats(query.timeRange, query.custom, query.filter)
+      : StudioApi.getUsageStats(query.timeRange, query.custom, query.filter),
+  );
+  const preload = () => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    const { timeRange, customRange, selectedSources, selectedModels } = useUsageStore.getState();
+    const filter = usageFilterFor(selectedSources, selectedModels);
+    void controller.preload({ timeRange, custom: customRange, filter }).finally(() => {
       useUsageStore.getState().setLastFinishedAt(Date.now());
     });
+  };
+  return { controller, preload };
 }
 
-export function useUsageQuery() {
+export function useUsageQuery(statsController: UsageStatsController) {
   // 时间区间与模型/来源多选筛选条件（提升至 useUsageStore，切页期间保留）
   const timeRange = useUsageStore((st) => st.timeRange);
   const customRange = useUsageStore((st) => st.customRange);
@@ -42,7 +36,6 @@ export function useUsageQuery() {
   const selectedSources = useUsageStore((st) => st.selectedSources);
   const rememberModels = useUsageStore((st) => st.rememberModels);
 
-  const statsController = sharedUsageStatsController;
   const [usageView, setUsageView] = useState(() => statsController.getView());
   const isPageVisible = usePageVisibility();
 
@@ -51,19 +44,13 @@ export function useUsageQuery() {
   const setLastFinishedAt = useUsageStore((st) => st.setLastFinishedAt);
 
   // 组装后端筛选条件：全部来源 & 全部模型时传 null（后端不过滤）
-  const usageFilter = useMemo(() => {
-    const sourcesAll = selectedSources.includes('all') || selectedSources.length === 0;
-    const modelsAll = selectedModels.includes('all') || selectedModels.length === 0;
-    if (sourcesAll && modelsAll) return null;
-    return {
-      sources: sourcesAll ? [] : selectedSources,
-      models: modelsAll ? [] : selectedModels,
-    };
-  }, [selectedSources, selectedModels]);
-
+  const usageFilter = useMemo(
+    () => usageFilterFor(selectedSources, selectedModels),
+    [selectedSources, selectedModels],
+  );
   const query = useMemo(
     () => ({ timeRange, custom: customRange, filter: usageFilter }),
-    [timeRange, customRange, usageFilter]
+    [timeRange, customRange, usageFilter],
   );
   const queryKey = usageQueryKey(query);
   const lastDisplayRef = useRef<UsageDisplaySnapshot | null>(null);

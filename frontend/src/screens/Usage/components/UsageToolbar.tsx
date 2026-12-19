@@ -1,9 +1,11 @@
+import { USAGE_REFRESH_DEFAULT_SECONDS } from '../../../domain/usage/usageStatsController';
 import { readableModelName } from '../../../domain/model/modelDisplayName';
 import type { useUsageQuery } from '../hooks/useUsageQuery';
 import type { CustomDateRange } from '../../../types/ipc';
 import { useState, useEffect, useMemo } from 'react';
 import { StudioIconButton } from '../../../components/ui/StudioIconButton';
 import { Calendar, ChevronDown, RefreshCw } from 'lucide-react';
+import { USAGE_SOURCES } from './usageSources';
 import { UsageMultiFilterMenu } from './UsageMultiFilterMenu';
 import type { UsageStats } from '../../../types';
 import { StudioGlassSurface } from '../../../components/ui/StudioGlassSurface';
@@ -19,15 +21,7 @@ import { useUsageStore } from '../../../stores/useUsageStore';
 import { formatShortDate } from '../../../domain/usage/usageNumberFormatter';
 import { dragRegionStyle, noDragStyle } from '../../../utils/windowControls';
 
-// 来源客户端选项（不含 'all'，全部态由 UsageMultiFilterMenu 头部统一承载）
-const SOURCE_OPTIONS = [
-  { key: 'standalone', labelKey: 'usageSourceApp' },
-  { key: 'ide', labelKey: 'usageSourceIde' },
-  { key: 'cli', labelKey: 'usageSourceCli' },
-  { key: 'vscode', labelKey: 'usageSourceVsCode' },
-] as const;
-
-const AUTO_REFRESH_INTERVALS = [0, 5, 10, 30, 60];
+const AUTO_REFRESH_INTERVALS = [0, 5, 10, 30, USAGE_REFRESH_DEFAULT_SECONDS];
 
 interface UsageTimePresetsProps {
   customRange: CustomDateRange | null;
@@ -170,7 +164,7 @@ function UsageSourceFilter({
 
   const sourceFilterOptions = useMemo(
     () =>
-      SOURCE_OPTIONS.map((opt) => ({
+      USAGE_SOURCES.map((opt) => ({
         id: opt.key,
         label: s[opt.labelKey],
       })),
@@ -307,6 +301,26 @@ interface UsageToolbarProps {
   onForceRefresh?: () => void;
 }
 
+function useUsageMenus(isPageVisible: boolean) {
+  const [menu, setMenu] = useState<UsageFilter | 'refresh' | null>(null);
+  useEffect(() => {
+    if (!isPageVisible) setMenu(null);
+  }, [isPageVisible]);
+
+  // 旧菜单迟到的关闭回调不能关掉刚打开的新菜单。
+  const close = (name: NonNullable<typeof menu>) =>
+    setMenu((current) => current === name ? null : current);
+  return {
+    filterProps: (name: UsageFilter): MenuProps => ({
+      open: menu === name,
+      onOpenChange: (open) => open ? setMenu(name) : close(name),
+    }),
+    refreshOpen: menu === 'refresh',
+    toggleRefresh: () => setMenu((current) => current === 'refresh' ? null : 'refresh'),
+    closeRefresh: () => close('refresh'),
+  };
+}
+
 export function UsageToolbar({
   query,
   setShowDatePicker,
@@ -319,38 +333,12 @@ export function UsageToolbar({
     autoRefreshInterval, isLoading, fetchStats, loadError,
   } = query;
   const { s } = useTranslation();
-  const [openFilter, setOpenFilter] = useState<UsageFilter | null>(null);
-  const [refreshOpen, setRefreshOpen] = useState(false);
+  const { filterProps, refreshOpen, toggleRefresh, closeRefresh } = useUsageMenus(isPageVisible);
 
   const handleManualRefresh = async (force = true) => {
     if (force) onForceRefresh?.();
     await fetchStats(force);
   };
-
-  useEffect(() => {
-    if (!isPageVisible) {
-      setOpenFilter(null);
-      setRefreshOpen(false);
-    }
-  }, [isPageVisible]);
-
-  const filterProps = (name: UsageFilter): MenuProps => ({
-    open: openFilter === name,
-    onOpenChange: (open) => {
-      if (open) {
-        setOpenFilter(name);
-        setRefreshOpen(false);
-      } else {
-        // 旧菜单关闭时，保留已切换到的新筛选菜单。
-        setOpenFilter((current) => current === name ? null : current);
-      }
-    },
-  });
-
-  const toggleRefresh = () => setRefreshOpen((open) => {
-    if (!open) setOpenFilter(null);
-    return !open;
-  });
 
   return (
     <div className="shrink-0 px-6 pb-1.5 space-y-2 z-20">
@@ -403,7 +391,7 @@ export function UsageToolbar({
             isLoading={isLoading}
             open={refreshOpen}
             onToggle={toggleRefresh}
-            onClose={() => setRefreshOpen(false)}
+            onClose={closeRefresh}
             fetchStats={handleManualRefresh}
           />
 

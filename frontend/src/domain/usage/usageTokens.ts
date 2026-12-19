@@ -1,3 +1,20 @@
+import type { I18nDictionary } from '../../i18n';
+import type { UsageTokenDimension } from './usageWorkbench';
+
+export function dimensionLabel(
+  dim: UsageTokenDimension,
+  s: I18nDictionary,
+): string {
+  switch (dim) {
+    case 'input': return s.usageWbDimInput;
+    case 'cacheRead': return s.usageWbDimCacheRead;
+    case 'cacheWrite': return s.usageWbDimCacheWrite;
+    case 'output': return s.usageWbDimOutput;
+    case 'reasoning': return s.usageWbDimReasoning;
+    case 'unattributed': return s.usageWbDimUnattributed;
+  }
+}
+
 /**
  * Token 维度语义色（基于主题色与高辨识度数据可视化体系）。
  *

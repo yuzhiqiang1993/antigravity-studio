@@ -14,7 +14,6 @@ import {
   DEFAULT_CNY_RATE,
   formatCount,
   formatTokens,
-  usageCostCoverage,
 } from '../../../domain/usage/usageNumberFormatter';
 import {
   bucketDimensionTokens,
@@ -24,7 +23,7 @@ import {
   type UsageTokenDimension,
   type UsageTrendMetric,
 } from '../../../domain/usage/usageWorkbench';
-import { usageSpectrumColors } from '../../../domain/usage/usageTokens';
+import { dimensionLabel, usageSpectrumColors } from '../../../domain/usage/usageTokens';
 import { StudioAnimatedCounter } from './StudioAnimatedCounter';
 import { useTranslation } from '../../../i18n';
 import {
@@ -35,6 +34,8 @@ import {
 } from './UsageTrendSvgPlot';
 
 interface UsageTrendPulseCardProps {
+  pricingMatched: boolean;
+  incomplete: boolean;
   stats: UsageStats;
   timeRange: string;
   currency: UsageCurrency;
@@ -45,17 +46,6 @@ interface UsageTrendPulseCardProps {
   onCollapseIdleChange: (collapse: boolean) => void;
   focusedDimension: UsageTokenDimension | null;
   onClearFocusedDimension: () => void;
-}
-
-function dimLabel(dim: UsageTokenDimension, s: ReturnType<typeof useTranslation>['s']): string {
-  switch (dim) {
-    case 'input': return s.usageWbDimInput;
-    case 'cacheRead': return s.usageWbDimCacheRead;
-    case 'cacheWrite': return s.usageWbDimCacheWrite;
-    case 'output': return s.usageWbDimOutput;
-    case 'reasoning': return s.usageWbDimReasoning;
-    case 'unattributed': return s.usageWbDimUnattributed;
-  }
 }
 
 function useContainerWidth() {
@@ -262,7 +252,7 @@ function TrendOscilloscopeStatus({
           color: accentColor,
         }}
       >
-        <span>{t('usageWbDimensionFocusActive', { label: dimLabel(focusedDimension, s) })}</span>
+        <span>{t('usageWbDimensionFocusActive', { label: dimensionLabel(focusedDimension, s) })}</span>
         <button
           type="button"
           onClick={onClearFocusedDimension}
@@ -366,7 +356,9 @@ function IdleCollapseButton({
   );
 }
 
-export const UsageTrendPulseCard: React.FC<UsageTrendPulseCardProps> = ({
+export const UsageTrendPulseCard = React.memo<UsageTrendPulseCardProps>(({
+  pricingMatched,
+  incomplete,
   stats,
   timeRange,
   currency,
@@ -385,7 +377,6 @@ export const UsageTrendPulseCard: React.FC<UsageTrendPulseCardProps> = ({
   const [manualCostRequested, setManualCostRequested] = useState(false);
 
   const cnyRate = stats.cny_rate && stats.cny_rate > 0 ? stats.cny_rate : DEFAULT_CNY_RATE;
-  const { pricingMatched, incomplete } = usageCostCoverage(stats);
   const spectrum = useMemo(() => usageSpectrumColors(isDark), [isDark]);
   const isHourly = timeRange === 'today' || timeRange === '1d' || timeRange === '24h';
 
@@ -479,4 +470,4 @@ export const UsageTrendPulseCard: React.FC<UsageTrendPulseCardProps> = ({
       />
     </div>
   );
-};
+});

@@ -415,7 +415,7 @@ function useLedgerComputedData(
   };
 }
 
-export const UsageModelLedgerCard: React.FC<UsageModelLedgerCardProps> = (props) => {
+export const UsageModelLedgerCard = React.memo<UsageModelLedgerCardProps>((props) => {
   const {
     buckets, referenceBuckets, projectBuckets, sessionBuckets, totalConversations,
     dimension, onDimensionChange, selectedModels, currency, cnyRate = DEFAULT_CNY_RATE,
@@ -508,4 +508,4 @@ export const UsageModelLedgerCard: React.FC<UsageModelLedgerCardProps> = (props)
       )}
     </div>
   );
-};
+});

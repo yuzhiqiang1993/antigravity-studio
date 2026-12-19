@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
-import { Code2, Laptop, Monitor, RotateCcw, Terminal } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
+import { usageSourceLabel, UsageSourceIcon } from './usageSources';
 import type { UsageSourceBucket } from '../../../types/ipc';
 import { DEFAULT_CNY_RATE, formatCount, formatTokens } from '../../../domain/usage/usageNumberFormatter';
 import {
@@ -23,16 +24,6 @@ interface UsageSourceBreakdownCardProps {
   isDark: boolean;
   onSelectSource: (sourceId: string) => void;
   onResetSources: () => void;
-}
-
-function sourceDisplayMeta(id: string, s: ReturnType<typeof useTranslation>['s']) {
-  switch (id) {
-    case 'standalone': return { label: s.usageSourceApp, icon: <Monitor size={13} strokeWidth={1.9} /> };
-    case 'ide': return { label: s.usageSourceIde, icon: <Laptop size={13} strokeWidth={1.9} /> };
-    case 'cli': return { label: s.usageSourceCli, icon: <Terminal size={13} strokeWidth={1.9} /> };
-    case 'vscode': return { label: s.usageSourceVsCode, icon: <Code2 size={13} strokeWidth={1.9} /> };
-    default: return { label: id, icon: <Monitor size={13} strokeWidth={1.9} /> };
-  }
 }
 
 function SourceRowValueCell({
@@ -78,6 +69,30 @@ function SourceRowValueCell({
   );
 }
 
+function SourceLabel({ row, label }: { row: ResolvedSourceRow; label: string }) {
+  const color = row.selected ? 'var(--studio-text-accent)' : row.dimmed ? 'var(--studio-text-muted)' : null;
+  return (
+    <span className="flex items-center gap-2 min-w-0">
+      <span
+        className="shrink-0"
+        style={{
+          color: color ?? 'var(--studio-text-secondary)',
+        }}
+      >
+        <UsageSourceIcon source={row.id} size={13} />
+      </span>
+      <span
+        className="truncate font-medium"
+        style={{
+          color: color ?? 'var(--studio-text-primary)',
+        }}
+      >
+        {label}
+      </span>
+    </span>
+  );
+}
+
 function SourceRowButton({
   row,
   currency,
@@ -96,11 +111,11 @@ function SourceRowButton({
   onSelectSource: (sourceId: string) => void;
 }) {
   const { s, t } = useTranslation();
-  const meta = sourceDisplayMeta(row.id, s);
+  const label = usageSourceLabel(row.id, s);
   const pct = row.shareRatio * 100;
   const barWidth = row.shareRatio > 0 ? Math.max(4, Math.min(100, pct)) : 0;
 
-  const tooltip = `${meta.label} · ${formatTokens(row.totalTokens, isEnglish)} Tokens · ${t('usageWbCallsBrief', { count: formatCount(row.calls) })} · ${s.usageWbSourceClickToFilter}`;
+  const tooltip = `${label} · ${formatTokens(row.totalTokens, isEnglish)} Tokens · ${t('usageWbCallsBrief', { count: formatCount(row.calls) })} · ${s.usageWbSourceClickToFilter}`;
 
   return (
     <StudioTooltip text={tooltip}>
@@ -118,32 +133,7 @@ function SourceRowButton({
             : 'transparent',
         }}
       >
-        <span className="flex items-center gap-2 min-w-0">
-          <span
-            className="shrink-0"
-            style={{
-              color: row.selected
-                ? 'var(--studio-text-accent)'
-                : row.dimmed
-                  ? 'var(--studio-text-muted)'
-                  : 'var(--studio-text-secondary)',
-            }}
-          >
-            {meta.icon}
-          </span>
-          <span
-            className="truncate font-medium"
-            style={{
-              color: row.selected
-                ? 'var(--studio-text-accent)'
-                : row.dimmed
-                  ? 'var(--studio-text-muted)'
-                  : 'var(--studio-text-primary)',
-            }}
-          >
-            {meta.label}
-          </span>
-        </span>
+        <SourceLabel row={row} label={label} />
 
         <div
           className="h-2 w-full rounded-full overflow-hidden"
@@ -185,7 +175,7 @@ function SourceRowButton({
   );
 }
 
-export const UsageSourceBreakdownCard: React.FC<UsageSourceBreakdownCardProps> = ({
+export const UsageSourceBreakdownCard = React.memo<UsageSourceBreakdownCardProps>(({
   buckets,
   referenceBuckets,
   selectedSources,
@@ -265,4 +255,4 @@ export const UsageSourceBreakdownCard: React.FC<UsageSourceBreakdownCardProps> =
       )}
     </div>
   );
-};
+});
