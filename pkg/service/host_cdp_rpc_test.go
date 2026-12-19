@@ -793,7 +793,7 @@ func TestOptimizePromptViaService(t *testing.T) {
 	publishDefault := func(id string) {
 		t.Helper()
 		body := fmt.Sprintf(`{"models":{%q:{}},"commitMessageModelIds":[%q]}`, id, id)
-		if _, err := svc.catalogProbe.ApplyRawCatalogForSource(body, nil, officialCatalogSource(svc)); err != nil {
+		if _, err := svc.catalogProbe.ApplyRawCatalogForSource(body, nil, svc.catalogResolver().Source()); err != nil {
 			t.Fatal(err)
 		}
 	}

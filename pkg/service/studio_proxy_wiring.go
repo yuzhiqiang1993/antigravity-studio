@@ -6,10 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
 )
 
@@ -19,16 +17,11 @@ func wireProxyRouting(svc *StudioService) {
 		if clientRegistry != nil {
 			proxyServer.SetClientRegistry(clientRegistry)
 		}
-		proxyServer.SetOfficialCatalogSourceProvider(func() catalog.Source {
-			return officialCatalogSource(svc)
-		})
-		proxyServer.SetOfficialCatalogSync(func(ctx context.Context) error {
-			return ensureOfficialCatalog(svc, ctx)
-		})
+		upstream := svc.upstream()
+		proxyServer.SetOfficialCatalogSourceProvider(upstream.Source)
+		proxyServer.SetOfficialCatalogSync(upstream.Ensure)
 		proxyServer.SetCatalogProbe(svc.catalogProbe)
-		proxyServer.SetCustomRuntimeModelReconciler(func(officialIDs map[string]bool) error {
-			return persistCustomRuntimeModelIDs(svc, officialIDs)
-		})
+		proxyServer.SetCustomRuntimeModelReconciler(upstream.PersistRuntimeIDs)
 		proxyServer.SetTokenRefresher(func(ctx context.Context, refreshToken string, acc *model.AccountInfo, cr *network.Registry) (string, int64, error) {
 			return svc.oauthManager.RefreshAccessTokenContext(ctx, refreshToken, acc, cr)
 		})
@@ -160,15 +153,10 @@ func initializeProxyCatalog(svc *StudioService) {
 		proxyServer.SetQuotaRefreshTrigger(func(accountID string, since time.Time) {
 			refreshAccountQuotaAsync(svc, accountID, since)
 		})
-		proxyServer.SetOnOfficialCatalogUpdated(func(rawBody, accountID string) {
-			handleProxyOfficialCatalogUpdated(svc, rawBody, accountID)
-		})
-		proxyServer.SetOnOfficialHostBuildUpdated(func(version, buildCL string) {
-			handleOfficialHostBuildUpdated(svc, version, buildCL)
-		})
-		proxyServer.SetOnUpstreamHealthSignal(func(sig proxy.UpstreamHealthSignal) {
-			handleProxyUpstreamHealthSignal(svc, sig)
-		})
+		upstream := svc.upstream()
+		proxyServer.SetOnOfficialCatalogUpdated(upstream.ProxyCatalogUpdated)
+		proxyServer.SetOnOfficialHostBuildUpdated(upstream.HostBuildUpdated)
+		proxyServer.SetOnUpstreamHealthSignal(upstream.ObserveProxy)
 		proxyServer.SetOfficialCatalogHostProvider(func() model.HostType {
 			return effectiveOfficialCatalogHost(svc)
 		})

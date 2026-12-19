@@ -53,6 +53,8 @@ var allowedImports = map[string][]string{
 	"pkg/host/statedb":    {"pkg/sqliteutil", "pkg/limitio", "pkg/model", "pkg/session"},
 
 	"pkg/service": {
+		"pkg/service/internal/providers",
+		"pkg/service/internal/catalogmgr",
 		"pkg/service/internal/reports",
 		"pkg/service/internal/relay",
 		"pkg/service/internal/controlplane",
@@ -90,6 +92,8 @@ var allowedImports = map[string][]string{
 	"pkg/service/internal/controlplane": {"pkg/auth", "pkg/model", "pkg/network", "pkg/service/internal/lifecycle", "pkg/store"},
 	"pkg/service/internal/relay":        {"pkg/host/account", "pkg/model", "pkg/pool", "pkg/quota", "pkg/store"},
 	"pkg/service/internal/reports":      {"pkg/jsonwire", "pkg/model", "pkg/pool", "pkg/proxy", "pkg/service/internal/lifecycle", "pkg/service/internal/pricebook", "pkg/service/internal/relay", "pkg/service/internal/sessions", "pkg/store", "pkg/usage"},
+	"pkg/service/internal/catalogmgr":   {"pkg/catalog", "pkg/model", "pkg/network", "pkg/proxy", "pkg/service/internal/hostroute", "pkg/service/internal/lifecycle", "pkg/service/internal/pricebook", "pkg/service/internal/quotas", "pkg/store"},
+	"pkg/service/internal/providers":    {"pkg/catalog", "pkg/model", "pkg/network", "pkg/proxy", "pkg/proxy/requestctx", "pkg/service/internal/lifecycle", "pkg/store"},
 }
 
 // 跨平台文件不会同时编译，在白名单上检查依赖环，禁止引入反向授权。

@@ -10,6 +10,8 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/byok"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/providers"
 )
 
 type auxiliaryModelPurpose uint8
@@ -115,8 +117,8 @@ func byokAuxiliaryModelOptions(s *StudioService, cfg model.AppConfig, officialBy
 	}
 	// 与本地 /v1/models 一样只公布具体变体的 catalog key。再用代理校验这个确切 ID，
 	// 避免同名 alias 被前面的变体截走；可直连的官方选项优先占用同名 ID。
-	occupied := officialRuntimeModelIDs(s.catalogProbe)
-	listed := make(map[string]map[string]listedModel)
+	occupied := s.catalogProbe.OfficialRuntimeModelIDs()
+	listed := make(map[string]map[string]providers.ListedModel)
 	for _, v := range cfg.ModelRouteVariants {
 		id := model.CatalogKey(v)
 		if _, exists := byID[id]; exists || id == "" || !v.Enabled || v.Kind == model.ModelVariantTiered {
@@ -127,7 +129,7 @@ func byokAuxiliaryModelOptions(s *StudioService, cfg model.AppConfig, officialBy
 			continue
 		}
 		if _, checked := listed[route.Provider.ID]; !checked {
-			listed[route.Provider.ID] = s.catalogState.listedProviderModels(route.Provider)
+			listed[route.Provider.ID] = s.listings.Models(route.Provider)
 		}
 		opt, valid := evaluateBYOKAuxiliaryRoute(id, route, listed[route.Provider.ID])
 		if !valid {
@@ -142,20 +144,20 @@ func byokAuxiliaryModelOptions(s *StudioService, cfg model.AppConfig, officialBy
 func evaluateBYOKAuxiliaryRoute(
 	id string,
 	route *byok.BYOKRoute,
-	listed map[string]listedModel,
+	listed map[string]providers.ListedModel,
 ) (model.TitleModelOption, bool) {
 	if route == nil || route.Variant == nil || !route.Variant.Enabled || route.Variant.Fast || route.Variant.Kind == model.ModelVariantTiered {
 		return model.TitleModelOption{}, false
 	}
 	reported, found := listed[route.ProviderModelID]
-	if !found || reported.input == textUnsupported || reported.output == textUnsupported {
+	if !found || reported.RejectsText() {
 		return model.TitleModelOption{}, false
 	}
 	if _, err := byok.BuildUpstreamURL(route.Provider, route.ProviderModelID, false); err != nil {
 		return model.TitleModelOption{}, false
 	}
 	caps := route.Binding.Capabilities
-	if len(caps.OutputModalities) == 0 && reported.output == textSupported {
+	if len(caps.OutputModalities) == 0 && reported.ReportsTextOutput() {
 		// 明确的文本输出优先于旧绑定缺元数据时的名称猜测，但不能放宽绑定自身的限制。
 		caps.OutputModalities = []string{"text"}
 	}
@@ -169,11 +171,11 @@ func resolveSingleBYOKAuxiliaryOption(s *StudioService, cfg model.AppConfig, id 
 	if s == nil {
 		return model.TitleModelOption{}, false, nil
 	}
-	route, ok := byok.ResolveBYOKRouteWithIntent(cfg, id, false, officialRuntimeModelIDs(s.catalogProbe))
+	route, ok := byok.ResolveBYOKRouteWithIntent(cfg, id, false, s.catalogProbe.OfficialRuntimeModelIDs())
 	if !ok || route.Variant == nil || model.CatalogKey(*route.Variant) != id {
 		return model.TitleModelOption{}, false, nil
 	}
-	listed := s.catalogState.listedProviderModels(route.Provider)
+	listed := s.listings.Models(route.Provider)
 	if _, found := listed[route.ProviderModelID]; !found {
 		return model.TitleModelOption{}, false, fmt.Errorf(model.LocalizedText(cfg.Language,
 			"当前服务商列表中没有所选自定义模型 %q，请在「模型」页打开服务商 %q 并重新获取模型列表；若仍未列出，请改选其他模型",
@@ -230,10 +232,10 @@ func optimizeCatalogSnapshot(s *StudioService) model.OfficialCatalogSnapshot {
 		snap.Models = s.catalogProbe.IdentityModels() // includes disabled and isInternal
 		return snap
 	}
-	if cached, ok := readOfficialCatalogCache(s); ok {
+	if cached, ok := s.upstream().ReadCache(); ok {
 		snap, _ := catalog.ParseCatalogSnapshot(cached.Body)
 		snap.Models = catalog.ParseCatalogIdentityModels(cached.Body)
-		if cached.Source == officialCatalogSource(s) {
+		if cached.Source == s.catalogResolver().Source() {
 			return snap
 		}
 	}
@@ -273,7 +275,7 @@ func optimizeCatalogTextModel(m model.OfficialCatalogModel) bool {
 		}
 	}
 	methods := optimizeCatalogStrings(m.RawExtra, "supportedGenerationMethods", "supported_generation_methods")
-	if methods != nil && !optimizeContains(methods, "generateContent", "streamGenerateContent") {
+	if methods != nil && !model.ContainsTrimmedFold(methods, "generateContent", "streamGenerateContent") {
 		return false
 	}
 	return optimizeTextCapabilities(m.Roles, optimizeCatalogStrings(m.RawExtra, "inputModalities", "input_modalities"), optimizeCatalogStrings(m.RawExtra, "outputModalities", "output_modalities"), m.CatalogModelID, m.DisplayName, m.ProviderModelID, m.RuntimeModelID, m.CanonicalModelID)
@@ -283,14 +285,14 @@ func optimizeCatalogTextModel(m model.OfficialCatalogModel) bool {
 var optimizeDefaultRoles = []string{"commit_message", "mquery", "command", "web_search"}
 
 func optimizeTextCapabilities(roles, inputs, outputs []string, names ...string) bool {
-	if len(roles) > 0 && !optimizeContains(roles, "agent", "chat", "completion") && !optimizeContains(roles, optimizeDefaultRoles...) {
+	if len(roles) > 0 && !model.ContainsTrimmedFold(roles, "agent", "chat", "completion") && !model.ContainsTrimmedFold(roles, optimizeDefaultRoles...) {
 		return false
 	}
-	if len(inputs) > 0 && !optimizeContains(inputs, "text") {
+	if len(inputs) > 0 && !model.ContainsTrimmedFold(inputs, "text") {
 		return false
 	}
 	if len(outputs) > 0 {
-		return optimizeContains(outputs, "text")
+		return model.ContainsTrimmedFold(outputs, "text")
 	}
 	// 老目录/绑定可能没有能力字段，此时才用名称识别明显的非文本模型。
 	return !model.HasNonTextTitleModality(names...)
@@ -314,16 +316,4 @@ func optimizeCatalogStrings(raw map[string]any, keys ...string) []string {
 		}
 	}
 	return nil
-}
-
-func optimizeContains(values []string, want ...string) bool {
-	for _, v := range values {
-		v = strings.TrimSpace(v)
-		for _, w := range want {
-			if strings.EqualFold(v, w) {
-				return true
-			}
-		}
-	}
-	return false
 }

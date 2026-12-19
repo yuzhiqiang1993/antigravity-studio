@@ -274,7 +274,7 @@ func (s *StudioService) SwitchAccount(req model.AccountSwitchRequest) (*model.Ac
 		return report, err
 	}
 	if err == nil || (report != nil && report.PrimaryAccountUpdated && errors.Is(err, account.ErrSwitchRollbackIncomplete)) {
-		handleHostActiveAccountChanged(s)
+		s.upstream().HostAccountChanged()
 	}
 	rpcErr := err
 	if report != nil && errors.Is(err, account.ErrSwitchRollbackIncomplete) {

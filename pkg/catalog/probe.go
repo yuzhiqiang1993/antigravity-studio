@@ -198,16 +198,6 @@ func (p *Probe) ModifiedCatalogForSource(source Source, cfg *model.AppConfig, po
 	return body, nil
 }
 
-// ModelsAndIdentityModels 单次加锁返回可见模型与完整身份模型切片副本，供上下文画像批量查询复用。
-func (p *Probe) ModelsAndIdentityModels() ([]model.OfficialCatalogModel, []model.OfficialCatalogModel) {
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-	if !p.validSourceLocked() {
-		return nil, nil
-	}
-	return slices.Clone(p.models), slices.Clone(p.identityModels)
-}
-
 // Models 返回最近一次解析后的官方模型列表（返回副本，避免调用方修改内部状态）。
 func (p *Probe) Models() []model.OfficialCatalogModel {
 	p.mu.RLock()
@@ -228,19 +218,25 @@ func (p *Probe) IdentityModels() []model.OfficialCatalogModel {
 	return slices.Clone(p.identityModels)
 }
 
-// Snapshot 返回最近一次解析后的完整快照。
-func (p *Probe) Snapshot() model.OfficialCatalogSnapshot {
+// ReadOnlySnapshot 在同一读锁下核对来源并返回配套的目录和身份模型。
+// 写入只发布新切片，读取方不得原地修改。需要补充画像时仅复制要修改的模型列表。
+func (p *Probe) ReadOnlySnapshot() (model.OfficialCatalogSnapshot, []model.OfficialCatalogModel) {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	if !p.validSourceLocked() {
-		return model.OfficialCatalogSnapshot{Models: []model.OfficialCatalogModel{}}
+		return model.OfficialCatalogSnapshot{Models: []model.OfficialCatalogModel{}}, nil
 	}
-	if p.snapshot.Models == nil {
-		snap := p.snapshot
+	snap := p.snapshot
+	if snap.Models == nil {
 		snap.Models = []model.OfficialCatalogModel{}
-		return snap
 	}
-	return p.snapshot
+	return snap, p.identityModels
+}
+
+// Snapshot 返回最近一次解析后的只读快照。
+func (p *Probe) Snapshot() model.OfficialCatalogSnapshot {
+	snap, _ := p.ReadOnlySnapshot()
+	return snap
 }
 
 // HasData 判断是否已成功拉取过官方目录。
@@ -291,6 +287,9 @@ func (p *Probe) recordBaselineLocked(source Source, models []model.OfficialCatal
 
 // OfficialRuntimeModelIDs 返回已观测到的官方模型运行期 ID 集合副本。
 func (p *Probe) OfficialRuntimeModelIDs() map[string]bool {
+	if p == nil {
+		return nil
+	}
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	if len(p.officialRuntimeIDs) == 0 {

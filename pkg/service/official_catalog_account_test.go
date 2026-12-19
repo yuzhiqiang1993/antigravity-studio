@@ -19,6 +19,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/catalogmgr"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
@@ -44,12 +45,12 @@ func TestOfficialCatalogAccountSelectionAndScopedClient(t *testing.T) {
 	registry := network.NewRegistry()
 	defer registry.CloseAll()
 	s := &StudioService{configStore: cfg, accountStore: accounts, catalogProbe: catalog.NewProbe(network.NewRegistry(), fixtureQuotaUserAgent), clientRegistry: registry, paths: paths}
-	s.catalogProbe.SetSourceProvider(func() catalog.Source { return officialCatalogSource(s) })
+	s.catalogProbe.SetSourceProvider(func() catalog.Source { return s.catalogResolver().Source() })
 	staleEmail := "primary@example.com"
 	app := fixtureInstalledApp()
 	app.IsRunning, app.ActiveEmail = true, &staleEmail
 	updateObservedHosts(s, []model.HostDetailedStatus{app})
-	if source := officialCatalogSource(s); source.AccountID != "" {
+	if source := s.catalogResolver().Source(); source.AccountID != "" {
 		t.Fatal("explicit logout was overridden by observed host or primary account")
 	}
 	if err := s.SyncOfficialModels(); err == nil || !strings.Contains(err.Error(), "未登录") {
@@ -64,7 +65,7 @@ func TestOfficialCatalogAccountSelectionAndScopedClient(t *testing.T) {
 	if err := s.SetOfficialCatalogAccount("selected"); err != nil {
 		t.Fatal(err)
 	}
-	a, err := resolveOfficialCatalogAccount(s, "app")
+	a, err := s.catalogResolver().Account("app")
 	if err != nil || a.ID != "selected" {
 		t.Fatalf("selection: %v %v", a, err)
 	}
@@ -88,12 +89,12 @@ func TestOfficialCatalogAccountSelectionAndScopedClient(t *testing.T) {
 	}
 	// 新进程代次回到零，磁盘缓存只以宿主/账号匹配，再绑定新代次。
 	restarted := &StudioService{configStore: cfg, accountStore: accounts, paths: paths, catalogProbe: catalog.NewProbe(network.NewRegistry(), fixtureQuotaUserAgent)}
-	restarted.catalogProbe.SetSourceProvider(func() catalog.Source { return officialCatalogSource(restarted) })
+	restarted.catalogProbe.SetSourceProvider(func() catalog.Source { return restarted.catalogResolver().Source() })
 	if options := restarted.GetAiTitleModelOptions(); len(options) != 1 || options[0].ID != "selected-model" {
 		t.Fatalf("title fallback did not unwrap matching cache after restart: %+v", options)
 	}
-	loadOfficialCatalogCache(restarted)
-	if raw := restarted.catalogProbe.RawBodyForSource(officialCatalogSource(restarted)); raw == "" {
+	restarted.upstream().LoadCache()
+	if raw := restarted.catalogProbe.RawBodyForSource(restarted.catalogResolver().Source()); raw == "" {
 		t.Fatal("disk generation was not rebound on restart")
 	}
 	if err := restarted.SetOfficialCatalogHost("cli"); err != nil {
@@ -102,7 +103,7 @@ func TestOfficialCatalogAccountSelectionAndScopedClient(t *testing.T) {
 	if len(restarted.GetAiTitleModelOptions()) != 0 {
 		t.Fatal("title fallback borrowed another host cache")
 	}
-	loadOfficialCatalogCache(restarted)
+	restarted.upstream().LoadCache()
 	if restarted.catalogProbe.HasData() {
 		t.Fatal("startup restored another host cache")
 	}
@@ -115,7 +116,7 @@ func TestOfficialCatalogAccountSelectionAndScopedClient(t *testing.T) {
 	if s.catalogProbe.HasData() {
 		t.Fatal("previous account cache remained visible")
 	}
-	loadOfficialCatalogCache(s)
+	s.upstream().LoadCache()
 	if len(s.GetAiTitleModelOptions()) != 0 {
 		t.Fatal("title fallback borrowed another account cache")
 	}
@@ -125,7 +126,7 @@ func TestOfficialCatalogAccountSelectionAndScopedClient(t *testing.T) {
 	if err := cfg.Update(func(c *model.AppConfig) error { c.OfficialCatalogAccountID = "deleted"; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := resolveOfficialCatalogAccount(s, "app"); err == nil {
+	if _, err := s.catalogResolver().Account("app"); err == nil {
 		t.Fatal("deleted explicit account fell back")
 	}
 }
@@ -167,9 +168,9 @@ func TestSelectedCatalogGatewayMatchesStudioModifiedCatalog(t *testing.T) {
 	defer registry.CloseAll()
 	gateway := proxy.NewServer(cfg, accounts, nil, nil, nil, nil)
 	s := &StudioService{paths: paths, configStore: cfg, accountStore: accounts, clientRegistry: registry, catalogProbe: catalog.NewProbe(network.NewRegistry(), fixtureQuotaUserAgent), proxyServer: gateway}
-	s.catalogProbe.SetSourceProvider(func() catalog.Source { return officialCatalogSource(s) })
-	gateway.SetOfficialCatalogSourceProvider(func() catalog.Source { return officialCatalogSource(s) })
-	gateway.SetOfficialCatalogSync(func(ctx context.Context) error { return syncOfficialModels(s, ctx) })
+	s.catalogProbe.SetSourceProvider(func() catalog.Source { return s.catalogResolver().Source() })
+	gateway.SetOfficialCatalogSourceProvider(func() catalog.Source { return s.catalogResolver().Source() })
+	gateway.SetOfficialCatalogSync(func(ctx context.Context) error { return s.upstream().Sync(ctx) })
 	gateway.SetCatalogProbe(s.catalogProbe)
 	gateway.SetClientRegistry(registry)
 	// 仅绑定隔离测试的环回空闲端口，不运行真实宿主或连接真实上游。
@@ -185,7 +186,7 @@ func TestSelectedCatalogGatewayMatchesStudioModifiedCatalog(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = gateway.Stop() })
 	const raw = `{"models":{"a-model":{"displayName":"Account A","model":"MODEL_PLACEHOLDER_M401","endpoint":"https://daily-cloudcode-pa.googleapis.com"},"disabled":{"displayName":"Disabled"}}}`
-	account, err := resolveOfficialCatalogAccount(s, "app")
+	account, err := s.catalogResolver().Account("app")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,23 +293,23 @@ func TestOfficialCatalogHostEmailAliasesAndFallback(t *testing.T) {
 					{"blank", map[string]string{key: "  ", "app_cli": "other@example.com"}, ""},
 					{"missing", map[string]string{"app_cli": "other@example.com"}, "observed@example.com"},
 				} {
-					if got := officialCatalogHostEmail(host, tc.emails, hosts); got != tc.want {
+					if got := catalogmgr.HostEmail(host, tc.emails, hosts); got != tc.want {
 						t.Fatalf("%s observed=%s: got %q want %q", tc.name, observedType, got, tc.want)
 					}
 				}
 				hosts[0].IsRunning = false
-				if got := officialCatalogHostEmail(host, map[string]string{"app_cli": "other@example.com"}, hosts); got != "" {
+				if got := catalogmgr.HostEmail(host, map[string]string{"app_cli": "other@example.com"}, hosts); got != "" {
 					t.Fatal("non-running host supplied login")
 				}
 				hosts[0].IsRunning = true
 				hosts[0].ActiveEmail = nil
-				if got := officialCatalogHostEmail(host, nil, hosts); got != "" {
+				if got := catalogmgr.HostEmail(host, nil, hosts); got != "" {
 					t.Fatal("missing active email supplied login")
 				}
 			}
 		})
 	}
-	if got := officialCatalogHostEmail("app", map[string]string{"app_cli": "other@example.com"}, []model.HostDetailedStatus{{Type: "cli", IsRunning: true, ActiveEmail: &observedEmail}}); got != "" {
+	if got := catalogmgr.HostEmail("app", map[string]string{"app_cli": "other@example.com"}, []model.HostDetailedStatus{{Type: "cli", IsRunning: true, ActiveEmail: &observedEmail}}); got != "" {
 		t.Fatal("App borrowed another host login")
 	}
 }
@@ -343,7 +344,7 @@ func TestEnsureOfficialCatalogSingleFlightDiskFallbackAndHostReconcile(t *testin
 		catalogProbe:   catalog.NewProbe(network.NewRegistry(), fixtureQuotaUserAgent),
 		eventBus:       NewEventBus(),
 	}
-	s.catalogProbe.SetSourceProvider(func() catalog.Source { return officialCatalogSource(s) })
+	s.catalogProbe.SetSourceProvider(func() catalog.Source { return s.catalogResolver().Source() })
 	updateObservedHosts(s, []model.HostDetailedStatus{fixtureInstalledApp()})
 	if err := s.SetOfficialCatalogAccount("selected"); err != nil {
 		t.Fatal(err)
@@ -400,7 +401,7 @@ func TestEnsureOfficialCatalogSingleFlightDiskFallbackAndHostReconcile(t *testin
 	}
 
 	// 显式选择账号时，宿主变更改进不会覆盖当前已选目录。
-	reconcileOfficialCatalogAfterHostChange(s, context.Background())
+	s.upstream().ReconcileAfterHostChange(context.Background())
 	if snap := s.GetOfficialCatalog(); len(snap.Models) != 1 || snap.Models[0].CatalogModelID != "selected-model" {
 		t.Fatalf("explicit account was cleared on host change: %+v", snap)
 	}
@@ -409,7 +410,7 @@ func TestEnsureOfficialCatalogSingleFlightDiskFallbackAndHostReconcile(t *testin
 	if err := s.SetOfficialCatalogAccount(""); err != nil {
 		t.Fatal(err)
 	}
-	reconcileOfficialCatalogAfterHostChange(s, context.Background())
+	s.upstream().ReconcileAfterHostChange(context.Background())
 	if snap := s.GetOfficialCatalog(); snap.Models == nil || len(snap.Models) != 0 {
 		t.Fatalf("logged-out host reconcile must return non-nil empty models slice, got %#v", snap.Models)
 	}

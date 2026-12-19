@@ -1,9 +1,12 @@
 package requestctx
 
 import (
+	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
@@ -46,5 +49,31 @@ func TestWorkingLimitConfirmationAfterCatalogRestart(t *testing.T) {
 	disabled := ResolveModelContextProfile(reg, ids, cfg, nil)
 	if !disabled.WorkingLimitConfirmed || disabled.WorkingLimit != physical {
 		t.Fatalf("disabled compression: %+v", disabled)
+	}
+}
+
+// 模拟一份包含多种模型变体的已发布目录。建立索引与探针不计入单次查询。
+func BenchmarkResolveCatalogContext(b *testing.B) {
+	var body strings.Builder
+	body.WriteString(`{"models":{`)
+	for i := range 96 {
+		if i > 0 {
+			body.WriteByte(',')
+		}
+		fmt.Fprintf(&body, `"model-%03d":{"displayName":"Model %03d","maxTokens":1048576,"maxOutputTokens":65536}`, i, i)
+	}
+	body.WriteString("}}")
+	probe := new(catalog.Probe)
+	if err := probe.SetRawCatalog(body.String(), nil); err != nil {
+		b.Fatal(err)
+	}
+	reg := store.NewOfficialIdentityRegistry("")
+	ids := []string{"model-076"}
+	if got := ResolveModelContextProfile(reg, ids, nil, probe); got.PhysicalLimit != 1048576 {
+		b.Fatalf("catalog profile: %+v", got)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		ResolveModelContextProfile(reg, ids, nil, probe)
 	}
 }

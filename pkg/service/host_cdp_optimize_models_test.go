@@ -4,8 +4,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -15,6 +13,8 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/providers"
 )
 
 func TestPromptOptimizeOptionsMergeCatalogAndQuota(t *testing.T) {
@@ -259,7 +259,7 @@ func TestPromptOptimizeBYOKRefreshFailsClosed(t *testing.T) {
 	}))
 	defer srv.Close()
 	p := model.Provider{ID: "p", BaseURL: srv.URL, Protocol: model.ProtocolOpenAIChatCompletions}
-	if result := s.FetchProviderModels(p); result.ErrorMessage != "" || !reflect.DeepEqual(s.catalogState.listedProviderModels(p), map[string]listedModel{"old": {}}) {
+	if result := s.FetchProviderModels(p); result.ErrorMessage != "" || !reflect.DeepEqual(s.listings.Models(p), map[string]providers.ListedModel{"old": {}}) {
 		t.Fatal("expected initial listing")
 	}
 	done := make(chan model.ProviderModelCatalogResult, 1)
@@ -267,37 +267,13 @@ func TestPromptOptimizeBYOKRefreshFailsClosed(t *testing.T) {
 	<-slow
 	failed := s.FetchProviderModels(p)
 	close(release)
-	if older := <-done; older.ErrorMessage != "" || failed.ErrorMessage == "" || len(s.catalogState.listedProviderModels(p)) != 0 {
+	if older := <-done; older.ErrorMessage != "" || failed.ErrorMessage == "" || len(s.listings.Models(p)) != 0 {
 		t.Fatal("an older success must not restore the listing after a failed refresh")
 	}
-	if fresh := s.FetchProviderModels(p); fresh.ErrorMessage != "" || !reflect.DeepEqual(s.catalogState.listedProviderModels(p), map[string]listedModel{"new": {}}) {
+	if fresh := s.FetchProviderModels(p); fresh.ErrorMessage != "" || !reflect.DeepEqual(s.listings.Models(p), map[string]providers.ListedModel{"new": {}}) {
 		t.Fatal("fresh catalog should replace old IDs")
 	}
-	if empty := s.FetchProviderModels(p); empty.ErrorMessage == "" || len(s.catalogState.listedProviderModels(p)) != 0 {
+	if empty := s.FetchProviderModels(p); empty.ErrorMessage == "" || len(s.listings.Models(p)) != 0 {
 		t.Fatal("empty catalog should withdraw all IDs")
-	}
-}
-
-func TestPromptOptimizeBYOKCredentialsFileRotation(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "credentials.json")
-	p := model.Provider{ID: "file-backed", CredentialsFile: &path}
-	if err := os.WriteFile(path, []byte("fixture-a"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	before, ok := providerListingSource(p)
-	if !ok {
-		t.Fatal("missing initial source")
-	}
-	if err := os.WriteFile(path, []byte("fixture-b"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if after, ok := providerListingSource(p); !ok || after == before {
-		t.Fatal("in-place credential replacement reused the original source")
-	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := providerListingSource(p); ok {
-		t.Fatal("unreadable credentials should not produce a usable source")
 	}
 }

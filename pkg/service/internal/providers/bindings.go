@@ -1,4 +1,4 @@
-package service
+package providers
 
 import (
 	"fmt"
@@ -9,16 +9,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
-
-func updateConfigAndWakePoller(s *StudioService, mutate func(*model.AppConfig) error) error {
-	if _, err := s.updateConfig(mutate); err != nil {
-		return err
-	}
-	if s.quotaPoller != nil {
-		s.quotaPoller.Wake()
-	}
-	return nil
-}
 
 func removeBindingsCascade(cfg *model.AppConfig, shouldRemove func(model.ProviderModelBinding) bool) {
 	removedBindingIDs := make(map[string]bool)
@@ -47,8 +37,8 @@ func removeBindingsCascade(cfg *model.AppConfig, shouldRemove func(model.Provide
 }
 
 // DeleteProviderConfig 从 config.v2.json 删除指定的 Provider 配置
-func (s *StudioService) DeleteProviderConfig(providerID string) error {
-	err := updateConfigAndWakePoller(s, func(cfg *model.AppConfig) error {
+func (s *Service) DeleteProviderConfig(providerID string) error {
+	err := s.Update(func(cfg *model.AppConfig) error {
 		var newProviders []model.ProviderConfig
 		for _, p := range cfg.Providers {
 			if p.ID != providerID {
@@ -74,7 +64,7 @@ func (s *StudioService) DeleteProviderConfig(providerID string) error {
 		return nil
 	})
 	if err == nil {
-		s.catalogState.providerListings.Delete(providerID)
+		s.Listings.entries.Delete(providerID)
 	}
 	return err
 }
@@ -112,8 +102,8 @@ func retainValidCompressionPolicyAssignments(
 	return out
 }
 
-// defaultCompressionPolicyFor 根据绑定当前 Token 上限生成默认压缩策略
-func defaultCompressionPolicyFor(binding model.ProviderModelBinding) *model.ModelCompressionPolicy {
+// DefaultCompressionPolicy 根据绑定当前 Token 上限生成默认压缩策略
+func DefaultCompressionPolicy(binding model.ProviderModelBinding) *model.ModelCompressionPolicy {
 	// 默认压缩策略计算规则：
 	//   limit    = (contextWindow * 50 / 100)，无窗口时 256_000，下限 4
 	//   output   = min(outputTokenLimit ?: 16384, 16384)，且不超过 limit/2，下限 1
@@ -169,9 +159,9 @@ func defaultCompressionPolicyFor(binding model.ProviderModelBinding) *model.Mode
 }
 
 // SaveProviderWithBindings 保存服务商配置及其绑定的全部模型
-func (s *StudioService) SaveProviderWithBindings(provider model.ProviderConfig, bindings []model.ProviderModelBinding) error {
-	return updateConfigAndWakePoller(s, func(cfg *model.AppConfig) error {
-		officialIDs := officialRuntimeModelIDs(s.catalogProbe)
+func (s *Service) SaveProviderWithBindings(provider model.ProviderConfig, bindings []model.ProviderModelBinding) error {
+	return s.Update(func(cfg *model.AppConfig) error {
+		officialIDs := s.Probe.OfficialRuntimeModelIDs()
 		i := slices.IndexFunc(cfg.Providers, func(p model.ProviderConfig) bool { return p.ID == provider.ID })
 		if i < 0 {
 			cfg.Providers = append(cfg.Providers, provider)
@@ -183,12 +173,12 @@ func (s *StudioService) SaveProviderWithBindings(provider model.ProviderConfig, 
 }
 
 // SaveSingleProviderModel 仅编辑目标模型；服务商配置、兄弟模型和开关状态均以锁内的当前配置为准。
-func (s *StudioService) SaveSingleProviderModel(binding model.ProviderModelBinding) error {
+func (s *Service) SaveSingleProviderModel(binding model.ProviderModelBinding) error {
 	if strings.TrimSpace(binding.ProviderConfigID) == "" || strings.TrimSpace(binding.BindingID) == "" {
 		return fmt.Errorf("服务商 ID 和模型绑定 ID 不能为空")
 	}
-	return updateConfigAndWakePoller(s, func(cfg *model.AppConfig) error {
-		officialIDs := officialRuntimeModelIDs(s.catalogProbe)
+	return s.Update(func(cfg *model.AppConfig) error {
+		officialIDs := s.Probe.OfficialRuntimeModelIDs()
 		i := slices.IndexFunc(cfg.Providers, func(p model.ProviderConfig) bool { return p.ID == binding.ProviderConfigID })
 		if i < 0 {
 			return fmt.Errorf("服务商 %q 不存在", binding.ProviderConfigID)
@@ -276,8 +266,8 @@ func reconcileProviderCompressionAssignments(
 			continue
 		}
 		next := newBindings[assignment.TargetID]
-		if old.CompressionPolicy == nil && next.CompressionPolicy == nil && assignment.Policy == *defaultCompressionPolicyFor(old) {
-			assignment.Policy = *defaultCompressionPolicyFor(next)
+		if old.CompressionPolicy == nil && next.CompressionPolicy == nil && assignment.Policy == *DefaultCompressionPolicy(old) {
+			assignment.Policy = *DefaultCompressionPolicy(next)
 			continue
 		}
 		if err := checkCustomWindow(old, next, assignment.Policy); err != nil {
@@ -297,7 +287,7 @@ func reconcileProviderCompressionAssignments(
 		}
 		policy := binding.CompressionPolicy
 		if policy == nil {
-			policy = defaultCompressionPolicyFor(binding)
+			policy = DefaultCompressionPolicy(binding)
 		} else if old, ok := oldBindings[binding.BindingID]; ok && old.CompressionPolicy != nil {
 			if err := checkCustomWindow(old, binding, *policy); err != nil {
 				return nil, err
@@ -313,8 +303,8 @@ func reconcileProviderCompressionAssignments(
 }
 
 // ToggleOfficialModelGroup 批量切换官方模型分组的禁用状态
-func (s *StudioService) ToggleOfficialModelGroup(modelIDs []string, enable bool) error {
-	return updateConfigAndWakePoller(s, func(cfg *model.AppConfig) error {
+func (s *Service) ToggleOfficialModelGroup(modelIDs []string, enable bool) error {
+	return s.Update(func(cfg *model.AppConfig) error {
 		disabledMap := make(map[string]bool)
 		for _, id := range cfg.DisabledOfficialCatalogModelIDs {
 			disabledMap[id] = true
@@ -335,23 +325,9 @@ func (s *StudioService) ToggleOfficialModelGroup(modelIDs []string, enable bool)
 	})
 }
 
-// SetOfficialCatalogHost 更新模型配置中使用的官方宿主（auto/app/cli/extension/ide）。
-func (s *StudioService) SetOfficialCatalogHost(host string) error {
-	normalized := model.NormalizeOfficialCatalogHostPreference(host)
-	err := updateConfigAndWakePoller(s, func(cfg *model.AppConfig) error {
-		cfg.OfficialCatalogHost = normalized
-		return nil
-	})
-	if err == nil {
-		s.catalogState.generation.Add(1)
-		emitUpstreamHealthSnapshot(s)
-	}
-	return err
-}
-
 // ToggleCustomModel 切换单个自定义模型的启用状态
-func (s *StudioService) ToggleCustomModel(bindingID string) error {
-	return updateConfigAndWakePoller(s, func(cfg *model.AppConfig) error {
+func (s *Service) ToggleCustomModel(bindingID string) error {
+	return s.Update(func(cfg *model.AppConfig) error {
 		var targetEnabled bool
 		found := false
 		for i := range cfg.ProviderModelBindings {
@@ -375,8 +351,8 @@ func (s *StudioService) ToggleCustomModel(bindingID string) error {
 }
 
 // DeleteSingleModel 删除单个自定义模型及其关联路由与压缩策略
-func (s *StudioService) DeleteSingleModel(bindingID string) error {
-	return updateConfigAndWakePoller(s, func(cfg *model.AppConfig) error {
+func (s *Service) DeleteSingleModel(bindingID string) error {
+	return s.Update(func(cfg *model.AppConfig) error {
 		removeBindingsCascade(cfg, func(b model.ProviderModelBinding) bool {
 			return b.BindingID == bindingID
 		})
@@ -404,11 +380,11 @@ func validateCompressionPolicyInput(targetType, targetID string, policy *model.M
 }
 
 // SaveCompressionPolicy 保存策略；绑定级 nil 表示恢复默认，其它目标的 nil 表示移除指派。
-func (s *StudioService) SaveCompressionPolicy(targetType string, targetID string, policy *model.ModelCompressionPolicy) error {
+func (s *Service) SaveCompressionPolicy(targetType string, targetID string, policy *model.ModelCompressionPolicy) error {
 	if err := validateCompressionPolicyInput(targetType, targetID, policy); err != nil {
 		return err
 	}
-	return updateConfigAndWakePoller(s, func(cfg *model.AppConfig) error {
+	return s.Update(func(cfg *model.AppConfig) error {
 		var retained []model.ModelCompressionPolicyAssignment
 		for _, assignment := range cfg.CompressionPolicyAssignments {
 			if assignment.TargetType == targetType && assignment.TargetID == targetID {
@@ -422,7 +398,7 @@ func (s *StudioService) SaveCompressionPolicy(targetType string, targetID string
 				if cfg.ProviderModelBindings[i].BindingID == targetID {
 					// 旧配置可能在绑定上直接存有策略；恢复默认时一并清除，避免后续回落到旧值。
 					cfg.ProviderModelBindings[i].CompressionPolicy = nil
-					effectivePolicy = defaultCompressionPolicyFor(cfg.ProviderModelBindings[i])
+					effectivePolicy = DefaultCompressionPolicy(cfg.ProviderModelBindings[i])
 					break
 				}
 			}

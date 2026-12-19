@@ -17,12 +17,14 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/quota"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/catalogmgr"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/controlplane"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hostroute"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/lifecycle"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/nodechecks"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/pricebook"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/providers"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/quotas"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/reports"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/sessions"
@@ -72,20 +74,20 @@ type StudioService struct {
 	subagentIdentityResolver func(string) model.SubagentIdentity
 
 	// 领域子协调器（值嵌入保证零值安全，各持独立细粒度锁）。
-	lifecycle      lifecycle.Group
-	nodeChecks     nodechecks.Coordinator
-	pricing        pricebook.Coordinator
-	catalogState   officialCatalogCoordinator
-	upstreamHealth upstreamHealthMonitor
-	hostSup        hostroute.HostSupervisor
-	hostRoutes     hostroute.RuntimeRouteTracker
-	hud            hud.Coordinator
-	optimizeGuard  officialOptimizeGuard
-	sessionMgr     sessionstate.SessionCoordinator
-	reports        reports.State
-	updater        *updatemgr.Manager
-	syncCoord      syncmgr.Coordinator
-	controlOAuth   controlplane.OAuthState
+	lifecycle       lifecycle.Group
+	nodeChecks      nodechecks.Coordinator
+	pricing         pricebook.Coordinator
+	listings        providers.Listings
+	officialCatalog catalogmgr.State
+	hostSup         hostroute.HostSupervisor
+	hostRoutes      hostroute.RuntimeRouteTracker
+	hud             hud.Coordinator
+	optimizeGuard   officialOptimizeGuard
+	sessionMgr      sessionstate.SessionCoordinator
+	reports         reports.State
+	updater         *updatemgr.Manager
+	syncCoord       syncmgr.Coordinator
+	controlOAuth    controlplane.OAuthState
 
 	// sessionRootsOverride 仅供测试注入沙箱会话根目录。
 	sessionRootsOverride []session.Root
