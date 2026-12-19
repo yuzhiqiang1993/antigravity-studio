@@ -5,7 +5,7 @@ import { StudioApi } from '../ipc/bindings';
 import { notify } from './useNotificationStore';
 import { useThemeStore } from './useThemeStore';
 import { translateMessage } from '../i18n/lookup';
-import { createLatestRequestGuard } from '../utils/latestRequestGuard';
+import { createLatestRequestGuard, type LatestRequestGuard } from '../utils/latestRequestGuard';
 import { formatErrorMessage } from '../utils/errorMessage';
 import { getUpdateAssetPresentation } from '../domain/update/updatePresentation';
 
@@ -80,10 +80,12 @@ const initialUpdateFields: UpdateFields = {
 };
 
 // 版本通知与下载进度可以独立到达。旧快照不能覆盖新版本，进度先到时仍可补齐版本信息。
-let releaseSeq = 0;
-let downloadStateSeq = 0;
-const snapshotReads = createLatestRequestGuard();
-const downloadReads = createLatestRequestGuard();
+interface UpdateGuards {
+  releaseSeq: number;
+  downloadStateSeq: number;
+  snapshotReads: LatestRequestGuard;
+  downloadReads: LatestRequestGuard;
+}
 
 function downloadFields(downloadState: UpdateDownloadState) {
   const { status } = downloadState;
@@ -125,19 +127,20 @@ interface UpdateStore extends UpdateFields {
   reset: () => void;
 }
 
-const createReleaseActions: ActionSlice<UpdateStore,
-  'applyEvent' | 'setDownloadState' | 'setBeaconMinimized' | 'setShowUpdateRestrictedDialog'
-> = (set, get) => ({
+const createReleaseActions = (
+  guards: UpdateGuards,
+  ...[set, get]: Parameters<ActionSlice<UpdateStore, 'applyEvent'>>
+): Pick<UpdateStore, 'applyEvent' | 'setDownloadState' | 'setBeaconMinimized' | 'setShowUpdateRestrictedDialog'> => ({
   applyEvent: (result, download) => {
-    releaseSeq++;
+    guards.releaseSeq++;
     if (!result?.has_update) {
-      downloadStateSeq++;
+      guards.downloadStateSeq++;
       set(noReleaseFields);
       return;
     }
     const previous = get().activeRelease?.latest_version;
     const versionChanged = previous && previous !== result.latest_version;
-    if (versionChanged || download) downloadStateSeq++;
+    if (versionChanged || download) guards.downloadStateSeq++;
     set({
       activeRelease: result,
       hasNewVersionBadge: true,
@@ -147,7 +150,7 @@ const createReleaseActions: ActionSlice<UpdateStore,
   },
 
   setDownloadState: (downloadState) => {
-    downloadStateSeq++;
+    guards.downloadStateSeq++;
     set({
       ...downloadFields(downloadState),
       hasNewVersionBadge: Boolean(get().activeRelease?.has_update),
@@ -205,36 +208,37 @@ const createDialogActions: ActionSlice<UpdateStore,
   },
 });
 
-const createDownloadActions: ActionSlice<UpdateStore,
-  'refreshDownloadState' | 'syncFromSnapshot' | 'startDownload' | 'cancelDownload'
-> = (set, get) => ({
+const createDownloadActions = (
+  guards: UpdateGuards,
+  ...[set, get]: Parameters<ActionSlice<UpdateStore, 'refreshDownloadState'>>
+): Pick<UpdateStore, 'refreshDownloadState' | 'syncFromSnapshot' | 'startDownload' | 'cancelDownload'> => ({
   refreshDownloadState: async () => {
-    const request = downloadReads.next();
-    const seq = downloadStateSeq;
+    const request = guards.downloadReads.next();
+    const seq = guards.downloadStateSeq;
     const state = await StudioApi.getUpdateDownloadState();
-    if (state && downloadReads.isCurrent(request) && seq === downloadStateSeq) {
+    if (state && guards.downloadReads.isCurrent(request) && seq === guards.downloadStateSeq) {
       get().setDownloadState(state);
     }
   },
 
   syncFromSnapshot: async () => {
-    const request = snapshotReads.next();
-    const downloadRequest = downloadReads.next();
-    const releaseAtStart = releaseSeq;
-    const downloadAtStart = downloadStateSeq;
+    const request = guards.snapshotReads.next();
+    const downloadRequest = guards.downloadReads.next();
+    const releaseAtStart = guards.releaseSeq;
+    const downloadAtStart = guards.downloadStateSeq;
     const snapshot = await StudioApi.getUpdateSnapshot();
-    if (!snapshot || !snapshotReads.isCurrent(request)) return;
+    if (!snapshot || !guards.snapshotReads.isCurrent(request)) return;
 
     const release = snapshot.release?.has_update ? snapshot.release : null;
     const download = snapshot.download_state?.status ? snapshot.download_state : IDLE_DOWNLOAD_STATE;
-    const freshDownload = downloadReads.isCurrent(downloadRequest) && downloadAtStart === downloadStateSeq;
-    if (releaseAtStart !== releaseSeq) {
+    const freshDownload = guards.downloadReads.isCurrent(downloadRequest) && downloadAtStart === guards.downloadStateSeq;
+    if (releaseAtStart !== guards.releaseSeq) {
       if (freshDownload && release && release.latest_version === get().activeRelease?.latest_version) {
         get().setDownloadState(download);
       }
       return;
     }
-    if (release || downloadAtStart === downloadStateSeq) {
+    if (release || downloadAtStart === guards.downloadStateSeq) {
       get().applyEvent(release, freshDownload ? download : undefined);
     }
   },
@@ -247,7 +251,7 @@ const createDownloadActions: ActionSlice<UpdateStore,
     if (downloadState.status === 'completed' && asset.matchesDownload) return;
 
     const prevState = downloadState;
-    const reqSeq = ++downloadStateSeq;
+    const reqSeq = ++guards.downloadStateSeq;
     set({
       startingDownload: true,
       autoInstallError: null,
@@ -266,13 +270,13 @@ const createDownloadActions: ActionSlice<UpdateStore,
     } catch (err: unknown) {
       const latest = await StudioApi.getUpdateDownloadState().catch(() => null);
       if (latest?.status === 'downloading') {
-        if (downloadStateSeq === reqSeq) {
+        if (guards.downloadStateSeq === reqSeq) {
           get().setDownloadState(latest);
         }
         return;
       }
-      if (downloadStateSeq === reqSeq) {
-        downloadStateSeq++;
+      if (guards.downloadStateSeq === reqSeq) {
+        guards.downloadStateSeq++;
         set({ downloadState: latest?.status ? latest : prevState });
       }
       notify.error(formatErrorMessage(err, storeMessage('storeUpdateStartDownloadFailed')));
@@ -347,9 +351,10 @@ const createInstallActions: ActionSlice<UpdateStore,
   },
 });
 
-const createCheckActions: ActionSlice<UpdateStore,
-  'checkForUpdates' | 'checkForUpdatesOnStartup' | 'maybeCheckForUpdatesOnFocus' | 'reset'
-> = (set, get) => {
+const createCheckActions = (
+  guards: UpdateGuards,
+  ...[set, get]: Parameters<ActionSlice<UpdateStore, 'checkForUpdates'>>
+): Pick<UpdateStore, 'checkForUpdates' | 'checkForUpdatesOnStartup' | 'maybeCheckForUpdatesOnFocus' | 'reset'> => {
   const executeUpdateCheck = async (options: { isManual: boolean; preserveBadgeOnError?: boolean }) => {
     const { isManual, preserveBadgeOnError = false } = options;
     try {
@@ -407,18 +412,26 @@ const createCheckActions: ActionSlice<UpdateStore,
     },
 
     reset: () => {
-      releaseSeq++;
-      downloadStateSeq++;
+      guards.releaseSeq++;
+      guards.downloadStateSeq++;
       set(initialUpdateFields);
     },
   };
 };
 
-export const useUpdateStore = create<UpdateStore>()((...args) => ({
-  ...initialUpdateFields,
-  ...createReleaseActions(...args),
-  ...createDialogActions(...args),
-  ...createDownloadActions(...args),
-  ...createInstallActions(...args),
-  ...createCheckActions(...args),
-}));
+export const useUpdateStore = create<UpdateStore>()((...args) => {
+  const guards: UpdateGuards = {
+    releaseSeq: 0,
+    downloadStateSeq: 0,
+    snapshotReads: createLatestRequestGuard(),
+    downloadReads: createLatestRequestGuard(),
+  };
+  return {
+    ...initialUpdateFields,
+    ...createReleaseActions(guards, ...args),
+    ...createDialogActions(...args),
+    ...createDownloadActions(guards, ...args),
+    ...createInstallActions(...args),
+    ...createCheckActions(guards, ...args),
+  };
+});

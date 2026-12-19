@@ -38,8 +38,6 @@ function isStringList(items: unknown): items is string[] {
   return Array.isArray(items) && items.every((item) => typeof item === 'string');
 }
 
-const titleGenerationInFlight = new Map<string, Promise<string[]>>();
-
 function buildTitleGenerationKey(sessionId: string, rejectedTitles: string[]): string {
   const normalizedRejected = (rejectedTitles || [])
     .map((item) => item.trim())
@@ -47,83 +45,7 @@ function buildTitleGenerationKey(sessionId: string, rejectedTitles: string[]): s
   return JSON.stringify([sessionId.trim(), normalizedRejected]);
 }
 
-export const sessionApi = {
-
-  // Sessions Roaming
-  getSessions: async (filter: SessionQueryFilter = {}): Promise<SessionItem[]> => {
-    return (await StudioService.getSessions(sessionQueryPayload(filter))) || [];
-  },
-
-  getSessionsWithStatus: async (filter: SessionQueryFilter = {}): Promise<SessionsWithStatus> => {
-    const result = await StudioService.getSessionsWithStatus(sessionQueryPayload(filter));
-    if (!result || !Array.isArray(result.items) || typeof result.source_detection_incomplete !== 'boolean') {
-      throw new Error('StudioService.GetSessionsWithStatus: invalid response');
-    }
-    return result;
-  },
-
-  getSessionSubagents: async (sessionId: string): Promise<SessionSubagentTree | null> => {
-    return (await StudioService.getSessionSubagents(sessionId)) ?? null;
-  },
-
-  generateSessionTitles: async (sessionId: string, rejectedTitles: string[] = []): Promise<string[]> => {
-    const key = buildTitleGenerationKey(sessionId, rejectedTitles);
-    let pending = titleGenerationInFlight.get(key);
-    if (!pending) {
-      pending = Promise.resolve()
-        .then(() => StudioService.generateSessionTitles(sessionId, rejectedTitles))
-        .then((items) => (Array.isArray(items) ? items : []))
-        .finally(() => {
-          if (titleGenerationInFlight.get(key) === pending) {
-            titleGenerationInFlight.delete(key);
-          }
-        });
-      titleGenerationInFlight.set(key, pending);
-    }
-    const items = await pending;
-    return [...items];
-  },
-
-  updateAiTitleModel: async (modelId: string): Promise<void> => {
-    await StudioService.updateAiTitleModel(modelId);
-  },
-
-  getAiTitleModelOptions: (): Promise<TitleModelOption[]> => StudioService.getAiTitleModelOptions(),
-
-  renameSession: async (sessionId: string, newTitle: string) => {
-    await StudioService.renameSession(sessionId, newTitle);
-  },
-
-  deleteSession: async (sessionId: string) => {
-    await StudioService.deleteSession(sessionId);
-  },
-
-  deleteSessions: async (sessionIds: string[]): Promise<number> => {
-    return await StudioService.deleteSessions(sessionIds);
-  },
-
-  moveSessionWorkspace: async (sessionId: string, newWorkspace: string): Promise<SessionWorkspaceMoveResult> => {
-    const result = await StudioService.moveSessionWorkspaceWithStatus(sessionId, newWorkspace);
-    if (
-      !result ||
-      !isStringList(result.synced_hosts) ||
-      !isStringList(result.pending_hosts) ||
-      !isStringList(result.warnings) ||
-      typeof result.workspace !== 'string' ||
-      typeof result.project_id !== 'string'
-    ) {
-      throw new Error('StudioService.MoveSessionWorkspaceWithStatus: invalid response');
-    }
-    return { ...result };
-  },
-
-  togglePinSession: async (sessionId: string) => {
-    await StudioService.togglePinSession(sessionId);
-  },
-  updateSessionAutoRefresh: async (seconds: number): Promise<void> => {
-    await StudioService.updateSessionAutoRefresh(seconds);
-  },
-
+const workspaceActions = {
   pickWorkspaceImportDirectory: async (title: string): Promise<string> => {
     return (await StudioService.pickWorkspaceImportDirectory(title)) || '';
   },
@@ -165,3 +87,85 @@ export const sessionApi = {
     return result;
   },
 };
+
+export function createSessionApi() {
+  const titleGenerationInFlight = new Map<string, Promise<string[]>>();
+  return {
+    // Sessions Roaming
+    getSessions: async (filter: SessionQueryFilter = {}): Promise<SessionItem[]> => {
+      return (await StudioService.getSessions(sessionQueryPayload(filter))) || [];
+    },
+
+    getSessionsWithStatus: async (filter: SessionQueryFilter = {}): Promise<SessionsWithStatus> => {
+      const result = await StudioService.getSessionsWithStatus(sessionQueryPayload(filter));
+      if (!result || !Array.isArray(result.items) || typeof result.source_detection_incomplete !== 'boolean') {
+        throw new Error('StudioService.GetSessionsWithStatus: invalid response');
+      }
+      return result;
+    },
+
+    getSessionSubagents: async (sessionId: string): Promise<SessionSubagentTree | null> => {
+      return (await StudioService.getSessionSubagents(sessionId)) ?? null;
+    },
+
+    generateSessionTitles: async (sessionId: string, rejectedTitles: string[] = []): Promise<string[]> => {
+      const key = buildTitleGenerationKey(sessionId, rejectedTitles);
+      let pending = titleGenerationInFlight.get(key);
+      if (!pending) {
+        pending = Promise.resolve()
+          .then(() => StudioService.generateSessionTitles(sessionId, rejectedTitles))
+          .then((items) => (Array.isArray(items) ? items : []))
+          .finally(() => {
+            if (titleGenerationInFlight.get(key) === pending) {
+              titleGenerationInFlight.delete(key);
+            }
+          });
+        titleGenerationInFlight.set(key, pending);
+      }
+      const items = await pending;
+      return [...items];
+    },
+
+    updateAiTitleModel: async (modelId: string): Promise<void> => {
+      await StudioService.updateAiTitleModel(modelId);
+    },
+
+    getAiTitleModelOptions: (): Promise<TitleModelOption[]> => StudioService.getAiTitleModelOptions(),
+
+    renameSession: async (sessionId: string, newTitle: string) => {
+      await StudioService.renameSession(sessionId, newTitle);
+    },
+
+    deleteSession: async (sessionId: string) => {
+      await StudioService.deleteSession(sessionId);
+    },
+
+    deleteSessions: async (sessionIds: string[]): Promise<number> => {
+      return await StudioService.deleteSessions(sessionIds);
+    },
+
+    moveSessionWorkspace: async (sessionId: string, newWorkspace: string): Promise<SessionWorkspaceMoveResult> => {
+      const result = await StudioService.moveSessionWorkspaceWithStatus(sessionId, newWorkspace);
+      if (
+        !result ||
+        !isStringList(result.synced_hosts) ||
+        !isStringList(result.pending_hosts) ||
+        !isStringList(result.warnings) ||
+        typeof result.workspace !== 'string' ||
+        typeof result.project_id !== 'string'
+      ) {
+        throw new Error('StudioService.MoveSessionWorkspaceWithStatus: invalid response');
+      }
+      return { ...result };
+    },
+
+    togglePinSession: async (sessionId: string) => {
+      await StudioService.togglePinSession(sessionId);
+    },
+    updateSessionAutoRefresh: async (seconds: number): Promise<void> => {
+      await StudioService.updateSessionAutoRefresh(seconds);
+    },
+
+    ...workspaceActions,
+  };
+}

@@ -331,43 +331,43 @@ function applyHostStatusEventToItem(
   };
 }
 
-const createHostActions: ActionSlice<OverviewState,
-  'handleHostStatusChanged' | 'toggleHostProxy'
-> = (set, get) => {
+const createHostEventActions: ActionSlice<OverviewState, 'handleHostStatusChanged'> = (set, get) => ({
+  handleHostStatusChanged: (event) => {
+    if (!event || !event.host_type) return;
+    const targetKey = hostProxyKey(String(event.host_type));
+    // 不带状态的事件（如后台版本检查完成）只用于刷新展示，
+    // 不能当成已切回直连，否则会把已开启的代理开关误置为关闭。
+    const nextState = resolveHostIntegrationState(event);
+    if (!nextState) {
+      void get().fetchHosts();
+      return;
+    }
+    let shouldFetchFull = false;
+    set((state) => {
+      const operating = Boolean(state._hostProxyOperations[targetKey]);
+      let changed = false;
+      const hosts = state.hosts.map((host) => {
+        if (hostProxyKey(host.type) !== targetKey) return host;
+        const updated = applyHostStatusEventToItem(host, event, nextState, operating);
+        if (updated.shouldFetchFull) shouldFetchFull = true;
+        // 增量事件沿用原有 PID 列表，只比较实际写入的状态，保留可选字段的缺失与显式 false 之别。
+        if (shallow(host, updated.host)) return host;
+        changed = true;
+        return updated.host;
+      });
+      return changed ? { hosts } : state;
+    });
+    if (shouldFetchFull) {
+      void get().fetchHosts();
+    }
+  },
+});
+
+const createHostActions: ActionSlice<OverviewState, 'toggleHostProxy'> = (set, get) => {
   const hostProxyTokens = new Map<string, number>();
   let nextHostProxyToken = 0;
 
   return {
-    handleHostStatusChanged: (event) => {
-      if (!event || !event.host_type) return;
-      const targetKey = hostProxyKey(String(event.host_type));
-      // 不带状态的事件（如后台版本检查完成）只用于刷新展示，
-      // 不能当成已切回直连，否则会把已开启的代理开关误置为关闭。
-      const nextState = resolveHostIntegrationState(event);
-      if (!nextState) {
-        void get().fetchHosts();
-        return;
-      }
-      let shouldFetchFull = false;
-      set((state) => {
-        const operating = Boolean(state._hostProxyOperations[targetKey]);
-        let changed = false;
-        const hosts = state.hosts.map((host) => {
-          if (hostProxyKey(host.type) !== targetKey) return host;
-          const updated = applyHostStatusEventToItem(host, event, nextState, operating);
-          if (updated.shouldFetchFull) shouldFetchFull = true;
-          // 增量事件沿用原有 PID 列表，只比较实际写入的状态，保留可选字段的缺失与显式 false 之别。
-          if (shallow(host, updated.host)) return host;
-          changed = true;
-          return updated.host;
-        });
-        return changed ? { hosts } : state;
-      });
-      if (shouldFetchFull) {
-        void get().fetchHosts();
-      }
-    },
-
     toggleHostProxy: async (hostType: string, enabled: boolean) => {
       const key = hostProxyKey(hostType);
       if (get()._hostProxyOperations[key]) throw new Error('Host proxy operation already in progress');
@@ -462,6 +462,7 @@ export const useOverviewStore = create<OverviewState>()((...args) => {
     _hostProxyOperations: {},
     ...createSnapshotActions(guards, ...args),
     ...createRecentLogActions(guards, ...args),
+    ...createHostEventActions(...args),
     ...createHostActions(...args),
   };
 });

@@ -1,5 +1,6 @@
 import type React from 'react';
 import { create } from 'zustand';
+import { createLatestRequestGuard } from '../utils/latestRequestGuard';
 
 /**
  * 全局通知类型
@@ -36,6 +37,7 @@ interface NotificationStore {
   notice: NoticeState | null;
   confirmDialog: ConfirmDialogState | null;
 
+  beginClipboardWrite: () => () => boolean;
   showNotice: (message: string, kind?: NoticeKind, durationMs?: number, action?: NoticeAction) => void;
   dismissNotice: () => void;
   showConfirm: (state: ConfirmDialogState) => void;
@@ -45,8 +47,6 @@ interface NotificationStore {
 
 /** 防抖窗口：1 秒内相同文案不重复弹 */
 const DEBOUNCE_WINDOW_MS = 1000;
-let lastNoticeMessage: string | null = null;
-let lastNoticeTime = 0;
 
 /**
  * 全局通知中心
@@ -54,46 +54,58 @@ let lastNoticeTime = 0;
  * - `showNotice` 带 1s 相同文案防抖；
  * - `confirmDialog` 承载所有破坏性操作确认。
  */
-export const useNotificationStore = create<NotificationStore>()((set) => ({
-  notice: null,
-  confirmDialog: null,
+export const useNotificationStore = create<NotificationStore>()((set, get) => {
+  const clipboardWrites = createLatestRequestGuard();
+  let lastNoticeMessage: string | null = null;
+  let lastNoticeTime = 0;
 
-  showNotice: (message, kind = 'SUCCESS', durationMs, action) => {
-    const now = Date.now();
-    if (!action && message === lastNoticeMessage && now - lastNoticeTime < DEBOUNCE_WINDOW_MS) {
-      return;
-    }
-    lastNoticeMessage = message;
-    lastNoticeTime = now;
-    set({
-      notice: {
-        message,
-        kind,
-        id: now,
-        ...(durationMs ? { durationMs } : {}),
-        ...(action ? { action } : {}),
-      },
-    });
-  },
+  return {
+    notice: null,
+    confirmDialog: null,
 
-  dismissNotice: () => {
-    lastNoticeMessage = null;
-    set({ notice: null });
-  },
+    // 剪贴板由本窗口各按钮共享。旧写入晚到时，不再覆盖新选区或显示旧提示。
+    beginClipboardWrite: () => {
+      const request = clipboardWrites.next();
+      return () => clipboardWrites.isCurrent(request);
+    },
 
-  showConfirm: (state) => set({ confirmDialog: state }),
+    showNotice: (message, kind = 'SUCCESS', durationMs, action) => {
+      const now = Date.now();
+      if (!action && message === lastNoticeMessage && now - lastNoticeTime < DEBOUNCE_WINDOW_MS) {
+        return;
+      }
+      lastNoticeMessage = message;
+      lastNoticeTime = now;
+      set({
+        notice: {
+          message,
+          kind,
+          id: now,
+          ...(durationMs ? { durationMs } : {}),
+          ...(action ? { action } : {}),
+        },
+      });
+    },
 
-  dismissConfirm: () => {
-    const current = useNotificationStore.getState().confirmDialog;
-    set({ confirmDialog: null });
-    current?.onDismiss?.();
-  },
+    dismissNotice: () => {
+      lastNoticeMessage = null;
+      set({ notice: null });
+    },
 
-  reset: () => {
-    lastNoticeMessage = null;
-    set({ notice: null, confirmDialog: null });
-  },
-}));
+    showConfirm: (state) => set({ confirmDialog: state }),
+
+    dismissConfirm: () => {
+      const current = get().confirmDialog;
+      set({ confirmDialog: null });
+      current?.onDismiss?.();
+    },
+
+    reset: () => {
+      lastNoticeMessage = null;
+      set({ notice: null, confirmDialog: null });
+    },
+  };
+});
 
 /**
  * 命令式快捷入口（供非 React 上下文 / store action 直接调用）

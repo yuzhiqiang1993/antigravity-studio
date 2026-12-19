@@ -1,9 +1,6 @@
 import { dictionaryFor } from '../i18n/lookup';
-import { notify } from '../stores/useNotificationStore';
+import { notify, useNotificationStore } from '../stores/useNotificationStore';
 import { useThemeStore } from '../stores/useThemeStore';
-
-// 所有按钮共享系统剪贴板。旧请求晚到失败时，不应再用选区覆盖较新的复制。
-let latestWrite = 0;
 
 function copySelection(text: string): boolean {
   if (typeof document === 'undefined') return false;
@@ -34,7 +31,7 @@ export async function copyTextToClipboard(
     notify.warning(s.commonCopyEmpty);
     return false;
   }
-  const write = ++latestWrite;
+  const latestWrite = useNotificationStore.getState().beginClipboardWrite();
   let copied = false;
   try {
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
@@ -44,7 +41,7 @@ export async function copyTextToClipboard(
   } catch {
     // 部分 WebView 拒绝异步剪贴板权限，继续尝试选区复制。
   }
-  if (write !== latestWrite || (isCurrent && !isCurrent())) return false;
+  if (!latestWrite() || (isCurrent && !isCurrent())) return false;
   if (!copied && !copySelection(text)) {
     notify.error(s.commonCopyFailed);
     return false;

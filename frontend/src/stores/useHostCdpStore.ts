@@ -19,29 +19,15 @@ export type HostCdpActionKind = 'enable_debug' | 'inject' | 'stop';
 const INJECT_EFFECTIVE_POLL_INTERVAL_MS = 350;
 const INJECT_EFFECTIVE_TIMEOUT_MS = 4200;
 
-let statusUpdateWaiters: Array<() => void> = [];
-
-function notifyStatusUpdateWaiters(): void {
-  if (statusUpdateWaiters.length === 0) return;
-  const waiters = statusUpdateWaiters;
-  statusUpdateWaiters = [];
-  for (const wake of waiters) {
-    wake();
-  }
-}
-
-function waitForNextStatusOrDelay(ms: number): Promise<void> {
+function waitForNextStatusOrDelay(waiters: Set<() => void>, ms: number): Promise<void> {
   return new Promise((resolve) => {
-    let settled = false;
     const finish = () => {
-      if (settled) return;
-      settled = true;
       clearTimeout(timer);
-      statusUpdateWaiters = statusUpdateWaiters.filter((fn) => fn !== finish);
+      waiters.delete(finish);
       resolve();
     };
     const timer = setTimeout(finish, ms);
-    statusUpdateWaiters.push(finish);
+    waiters.add(finish);
   });
 }
 
@@ -76,6 +62,7 @@ interface HostCdpStoreState {
 }
 
 interface HostCdpStoreGuards {
+  statusWaiters: Set<() => void>;
   probeGuard: ReturnType<typeof createLatestRequestGuard>;
   configGuard: ReturnType<typeof createLatestRequestGuard>;
   modelOptionsGuard: ReturnType<typeof createLatestRequestGuard>;
@@ -99,6 +86,7 @@ function isHostInjectPendingEffective(
 
 async function waitForInjectEffective(
   get: HostCdpStoreAccess[1],
+  waiters: Set<() => void>,
   target: string,
 ): Promise<boolean> {
   const deadline = Date.now() + INJECT_EFFECTIVE_TIMEOUT_MS;
@@ -107,7 +95,7 @@ async function waitForInjectEffective(
       return true;
     }
     const remaining = Math.max(1, Math.min(INJECT_EFFECTIVE_POLL_INTERVAL_MS, deadline - Date.now()));
-    await waitForNextStatusOrDelay(remaining);
+    await waitForNextStatusOrDelay(waiters, remaining);
     if (!isHostInjectPendingEffective(get().statuses, target)) {
       return true;
     }
@@ -119,6 +107,7 @@ async function waitForInjectEffective(
 async function runHostComposerAction(
   set: HostCdpStoreAccess[0],
   get: HostCdpStoreAccess[1],
+  waiters: Set<() => void>,
   hostType: string,
   kind: HostCdpActionKind,
   run: (target: string) => Promise<void>,
@@ -133,7 +122,7 @@ async function runHostComposerAction(
     await get().fetchStatus(true);
     let effective = true;
     if (kind === 'inject') {
-      effective = await waitForInjectEffective(get, target);
+      effective = await waitForInjectEffective(get, waiters, target);
     }
     set({ pendingActionHost: null, pendingActionKind: null });
     return { ok: true, effective };
@@ -201,7 +190,7 @@ const createStatusActions = (
       lastError: null,
       restartNoticeHosts: pruneResolvedRestartNotices(state.restartNoticeHosts, list),
     }));
-    notifyStatusUpdateWaiters();
+    for (const wake of guards.statusWaiters) wake();
   },
 
   enableDebug: async (hostType) => {
@@ -235,6 +224,7 @@ const createStatusActions = (
   injectHost: (hostType = 'all') => runHostComposerAction(
     set,
     get,
+    guards.statusWaiters,
     hostType,
     'inject',
     (target) => StudioApi.injectHostComposer(target),
@@ -243,6 +233,7 @@ const createStatusActions = (
   stopHost: (hostType = 'all') => runHostComposerAction(
     set,
     get,
+    guards.statusWaiters,
     hostType,
     'stop',
     (target) => StudioApi.stopHostComposer(target),
@@ -326,6 +317,7 @@ const createComposerActions = (
 
 export const useHostCdpStore = create<HostCdpStoreState>()((...args) => {
   const guards: HostCdpStoreGuards = {
+    statusWaiters: new Set(),
     probeGuard: createLatestRequestGuard(),
     configGuard: createLatestRequestGuard(),
     modelOptionsGuard: createLatestRequestGuard(),
