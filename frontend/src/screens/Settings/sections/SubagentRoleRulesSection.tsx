@@ -49,45 +49,21 @@ export const SubagentRoleRulesSection: React.FC<SubagentRoleRulesSectionProps> =
   onChangeRules,
 }) => {
   const { s } = useTranslation();
-  const [typeInput, setTypeInput] = useState('');
-  const [duplicateHint, setDuplicateHint] = useState(false);
-
-  const rulesByMatch = useMemo(() => {
-    const map = new Map<string, SubagentRoleRule>();
+  const { rulesByMatch, customTypeRules } = useMemo(() => {
+    const rulesByMatch = new Map<string, SubagentRoleRule>();
+    const customTypeRules: SubagentRoleRule[] = [];
     for (const rule of rules) {
-      map.set(normalizeSubagentRuleMatch(rule.match).toLowerCase(), rule);
+      const key = normalizeSubagentRuleMatch(rule.match).toLowerCase();
+      rulesByMatch.set(key, rule);
+      if (key.startsWith('type:')) customTypeRules.push(rule);
     }
-    return map;
+    return { rulesByMatch, customTypeRules };
   }, [rules]);
-
-  const customTypeRules = useMemo(
-    () =>
-      rules.filter((rule) => normalizeSubagentRuleMatch(rule.match).toLowerCase().startsWith('type:')),
-    [rules],
-  );
 
   const defaultCandidateId = candidates[0]?.id;
 
   const updateRule = (match: string, patch: Partial<SubagentRoleRule>) =>
     onChangeRules(patchSubagentRoleRule(rules, match, patch, defaultCandidateId));
-
-  const handleAddTypeRule = (rawName?: string) => {
-    const clean = (rawName ?? typeInput).trim().replace(/^type:/i, '').trim();
-    if (!clean) return;
-    const match = `type:${clean}`;
-    if (rulesByMatch.has(match.toLowerCase())) {
-      setDuplicateHint(true);
-      return;
-    }
-    setDuplicateHint(false);
-    setTypeInput('');
-    updateRule(match, {
-      match,
-      mode: defaultCandidateId ? 'custom' : 'inherit',
-      model_id: defaultCandidateId,
-      enabled: true,
-    });
-  };
 
   return (
     <div className="mt-4 flex flex-col gap-3">
@@ -132,15 +108,10 @@ export const SubagentRoleRulesSection: React.FC<SubagentRoleRulesSectionProps> =
 
       <CustomTypeRulesBlock
         rules={customTypeRules}
-        typeInput={typeInput}
-        duplicateHint={duplicateHint}
         candidates={candidates}
         groupedCandidates={groupedCandidates}
-        onChangeInput={(val) => {
-          setTypeInput(val);
-          if (duplicateHint) setDuplicateHint(false);
-        }}
-        onAdd={handleAddTypeRule}
+        rulesByMatch={rulesByMatch}
+        updateRule={updateRule}
         onToggle={(rule, checked) => updateRule(rule.match, { enabled: checked })}
         onSelectMode={(rule, mode) =>
           updateRule(rule.match, {
@@ -259,12 +230,10 @@ const SubagentRuleRow: React.FC<SubagentRuleRowProps> = ({
 
 interface CustomTypeRulesBlockProps {
   rules: SubagentRoleRule[];
-  typeInput: string;
-  duplicateHint: boolean;
+  rulesByMatch: ReadonlyMap<string, SubagentRoleRule>;
+  updateRule: (match: string, patch: Partial<SubagentRoleRule>) => void;
   candidates: SubagentModelCandidate[];
   groupedCandidates: [string, SubagentModelCandidate[]][];
-  onChangeInput: (value: string) => void;
-  onAdd: (rawName?: string) => void;
   onToggle: (rule: SubagentRoleRule, checked: boolean) => void;
   onSelectMode: (rule: SubagentRoleRule, mode: SubagentModelMode) => void;
   onSelectModel: (rule: SubagentRoleRule, modelId: string) => void;
@@ -273,12 +242,10 @@ interface CustomTypeRulesBlockProps {
 
 const CustomTypeRulesBlock: React.FC<CustomTypeRulesBlockProps> = ({
   rules,
-  typeInput,
-  duplicateHint,
+  rulesByMatch,
+  updateRule,
   candidates,
   groupedCandidates,
-  onChangeInput,
-  onAdd,
   onToggle,
   onSelectMode,
   onSelectModel,
@@ -315,6 +282,43 @@ const CustomTypeRulesBlock: React.FC<CustomTypeRulesBlockProps> = ({
         </div>
       )}
 
+      <AddTypeRule rulesByMatch={rulesByMatch} updateRule={updateRule} defaultCandidateId={candidates[0]?.id} />
+    </div>
+  );
+};
+
+function AddTypeRule({ rulesByMatch, updateRule, defaultCandidateId }:
+  Pick<CustomTypeRulesBlockProps, 'rulesByMatch' | 'updateRule'> & { defaultCandidateId?: string }
+) {
+  const { s } = useTranslation();
+  const [typeInput, setTypeInput] = useState('');
+  const [duplicateHint, setDuplicateHint] = useState(false);
+
+  const onAdd = (rawName?: string) => {
+    const clean = (rawName ?? typeInput).trim().replace(/^type:/i, '').trim();
+    if (!clean) return;
+    const match = `type:${clean}`;
+    if (rulesByMatch.has(match.toLowerCase())) {
+      setDuplicateHint(true);
+      return;
+    }
+    setDuplicateHint(false);
+    setTypeInput('');
+    updateRule(match, {
+      match,
+      mode: defaultCandidateId ? 'custom' : 'inherit',
+      model_id: defaultCandidateId,
+      enabled: true,
+    });
+  };
+
+  const onChangeInput = (value: string) => {
+    setTypeInput(value);
+    if (duplicateHint) setDuplicateHint(false);
+  };
+
+  return (
+    <>
       <div className="flex flex-wrap items-center gap-2">
         <input
           type="text"
@@ -358,9 +362,9 @@ const CustomTypeRulesBlock: React.FC<CustomTypeRulesBlockProps> = ({
           </button>
         ))}
       </div>
-    </div>
+    </>
   );
-};
+}
 
 function getBucketDisplayMeta(bucket: SubagentRoleBucket, s: ReturnType<typeof useTranslation>['s']) {
   switch (bucket) {

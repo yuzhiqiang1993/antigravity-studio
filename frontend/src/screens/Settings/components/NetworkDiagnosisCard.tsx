@@ -138,6 +138,33 @@ export const NetworkDiagnosisCard: React.FC = () => {
   );
 };
 
+function DiagnosisCommand({ command, str, color }: {
+  command: string;
+  str: I18nDictionary;
+  color: string;
+}) {
+  return (
+    <div className="mt-2.5 flex items-center gap-2">
+      <code
+        className="min-w-0 flex-1 truncate rounded-lg px-2.5 py-1.5 font-mono text-[11px]"
+        style={{ backgroundColor: 'color-mix(in srgb, currentColor 9%, transparent)' }}
+      >
+        {command}
+      </code>
+      <button
+        type="button"
+        onClick={() => void copyTextToClipboard(command, str.settingsNetworkDiagCopied)}
+        title={str.settingsNetworkDiagCopyCommand}
+        className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold cursor-pointer transition-opacity hover:opacity-75"
+        style={{ backgroundColor: 'color-mix(in srgb, currentColor 9%, transparent)', color }}
+      >
+        <Copy size={11} />
+        {str.settingsNetworkDiagCopyCommand}
+      </button>
+    </div>
+  );
+}
+
 function DiagnosisConclusion({
   str,
   result,
@@ -199,24 +226,7 @@ function DiagnosisConclusion({
           )}
 
           {conclusion.command && (
-            <div className="mt-2.5 flex items-center gap-2">
-              <code
-                className="min-w-0 flex-1 truncate rounded-lg px-2.5 py-1.5 font-mono text-[11px]"
-                style={{ backgroundColor: 'color-mix(in srgb, currentColor 9%, transparent)' }}
-              >
-                {conclusion.command}
-              </code>
-              <button
-                type="button"
-                onClick={() => void copyTextToClipboard(conclusion.command, str.settingsNetworkDiagCopied)}
-                title={str.settingsNetworkDiagCopyCommand}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold cursor-pointer transition-opacity hover:opacity-75"
-                style={{ backgroundColor: 'color-mix(in srgb, currentColor 9%, transparent)', color: style.fg }}
-              >
-                <Copy size={11} />
-                {str.settingsNetworkDiagCopyCommand}
-              </button>
-            </div>
+            <DiagnosisCommand command={conclusion.command} str={str} color={style.fg} />
           )}
 
           {conclusion.suggestNodeCheck && (

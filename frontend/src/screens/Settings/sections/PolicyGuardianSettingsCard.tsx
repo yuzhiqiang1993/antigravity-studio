@@ -5,7 +5,7 @@ import { useTranslation } from '../../../i18n';
 import { SettingsCard, SettingsDivider, SettingRow } from '../../../components/ui/SettingRow';
 import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import {
-  normalizeSubagentMode,
+  resolveSubagentModelSelection,
   type SubagentModelCandidate,
   type SubagentModelMode,
 } from '../lib/subagentModelUtils';
@@ -28,12 +28,8 @@ export const PolicyGuardianSettingsCard: React.FC<PolicyGuardianSettingsCardProp
   onUpdateConfig,
 }) => {
   const { s } = useTranslation();
-  const selectedMode: SubagentModelMode = normalizeSubagentMode(policy?.mode);
-  const selectedModelId = policy?.model_id ?? null;
-  const isCurrentModelAvailable =
-    selectedMode !== 'custom' ||
-    !selectedModelId?.trim() ||
-    candidates.some((candidate) => candidate.id === selectedModelId);
+  const { selectedMode, selectedModelId, isCurrentModelAvailable, modelForMode } =
+    resolveSubagentModelSelection(policy, candidates);
 
   const updatePolicy = (mode: SubagentModelMode, modelId: string | null) => {
     onUpdateConfig({
@@ -52,12 +48,7 @@ export const PolicyGuardianSettingsCard: React.FC<PolicyGuardianSettingsCardProp
           <StudioSegmented<SubagentModelMode>
             size="xs"
             value={selectedMode}
-            onChange={(mode) =>
-              updatePolicy(
-                mode,
-                mode === 'custom' ? selectedModelId || candidates[0]?.id || null : selectedModelId,
-              )
-            }
+            onChange={(mode) => updatePolicy(mode, modelForMode(mode))}
             options={[
               { value: 'official_default', label: s.settingsSubagentModeOfficialDefault },
               { value: 'inherit', label: s.settingsSubagentModeInherit },

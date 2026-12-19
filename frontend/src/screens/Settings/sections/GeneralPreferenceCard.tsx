@@ -50,10 +50,55 @@ interface AppearancePreferencesProps {
   onUpdateConfig: (patch: Partial<AppConfig> & Record<string, unknown>) => void;
 }
 
+function PaletteSelector({ setPalette }: Pick<ReturnType<typeof useAppearancePreferences>, 'setPalette'>) {
+  const { s } = useTranslation();
+  const palette = useThemeStore((st) => st.palette);
+  return (
+    <div className="py-1">
+      <SettingRow
+        icon={<Sparkles size={18} />}
+        title={s.settingsThemePalette}
+        description={s.settingsThemePaletteDescription}
+      >
+        <div className="flex max-w-[520px] flex-wrap items-center justify-end gap-1.5">
+          {PALETTE_IDS.map((paletteId) => {
+            const definition = Palettes[paletteId];
+            const label = s[definition.labelKey] ?? paletteId;
+            const isSelected = palette === paletteId || (paletteId === 'white' && !palette);
+            return (
+              <button
+                key={paletteId}
+                type="button"
+                onClick={() => setPalette(paletteId)}
+                className={clsx(
+                  'inline-flex h-[30px] cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs transition-all',
+                  isSelected
+                    ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary)] font-bold text-[var(--md-sys-color-on-primary)]'
+                    : 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_45%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_55%,transparent)] font-medium text-[var(--md-sys-color-on-surface-variant)] hover:border-[var(--md-sys-color-outline)]'
+                )}
+              >
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full border"
+                  style={{
+                    backgroundColor: isSelected && paletteId !== 'white' ? 'var(--color-white)' : definition.previewColor,
+                    borderColor: isSelected
+                      ? 'color-mix(in srgb, var(--md-sys-color-on-primary) 80%, transparent)'
+                      : 'color-mix(in srgb, var(--md-sys-color-outline) 50%, transparent)',
+                  }}
+                />
+                <span className="whitespace-nowrap">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </SettingRow>
+    </div>
+  );
+}
+
 function AppearancePreferences({ onUpdateConfig }: AppearancePreferencesProps) {
   const { s, language } = useTranslation();
   const themeMode = useThemeStore((st) => st.themeMode);
-  const palette = useThemeStore((st) => st.palette);
   const reduceMotion = useThemeStore((st) => st.reduceMotion);
   const { setThemeMode, setPalette, setLanguage } = useAppearancePreferences();
   const setReduceMotion = useThemeStore((st) => st.setReduceMotion);
@@ -99,46 +144,7 @@ function AppearancePreferences({ onUpdateConfig }: AppearancePreferencesProps) {
 
       <SettingsDivider />
 
-      {/* 配色方案（白曜 / 赤霞 / 绿岚 / 蓝海） */}
-      <div className="py-1">
-        <SettingRow
-          icon={<Sparkles size={18} />}
-          title={s.settingsThemePalette}
-          description={s.settingsThemePaletteDescription}
-        >
-          <div className="flex max-w-[520px] flex-wrap items-center justify-end gap-1.5">
-            {PALETTE_IDS.map((paletteId) => {
-              const definition = Palettes[paletteId];
-              const label = (s as unknown as Record<string, string>)[definition.labelKey] ?? paletteId;
-              const isSelected = palette === paletteId || (paletteId === 'white' && !palette);
-              return (
-                <button
-                  key={paletteId}
-                  type="button"
-                  onClick={() => setPalette(paletteId)}
-                  className={clsx(
-                    'inline-flex h-[30px] cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs transition-all',
-                    isSelected
-                      ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary)] font-bold text-[var(--md-sys-color-on-primary)]'
-                      : 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_45%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_55%,transparent)] font-medium text-[var(--md-sys-color-on-surface-variant)] hover:border-[var(--md-sys-color-outline)]'
-                  )}
-                >
-                  <span
-                    className="h-2 w-2 shrink-0 rounded-full border"
-                    style={{
-                      backgroundColor: isSelected && paletteId !== 'white' ? 'var(--color-white)' : definition.previewColor,
-                      borderColor: isSelected
-                        ? 'color-mix(in srgb, var(--md-sys-color-on-primary) 80%, transparent)'
-                        : 'color-mix(in srgb, var(--md-sys-color-outline) 50%, transparent)',
-                    }}
-                  />
-                  <span className="whitespace-nowrap">{label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </SettingRow>
-      </div>
+      <PaletteSelector setPalette={setPalette} />
 
       <SettingsDivider />
 

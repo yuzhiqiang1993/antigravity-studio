@@ -85,7 +85,7 @@ export function normalizePaletteId(id?: string | null): ThemePaletteId {
 
 export interface ThemePaletteDefinition {
   id: ThemePaletteId;
-  labelKey: string;
+  labelKey: `palette${Capitalize<ThemePaletteId>}`;
   previewColor: string;
   isOutlined?: boolean;
   light: MD3ColorScheme;

@@ -10,7 +10,7 @@ import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import { toFrontendOfficialModel } from '../../../domain/model/catalogModelMapper';
 import type { OfficialCatalogModel } from '../../../domain/model/types';
 import {
-  normalizeSubagentMode,
+  resolveSubagentModelSelection,
   resolveHostVisibleSubagentCandidates,
   type SubagentModelMode,
 } from '../lib/subagentModelUtils';
@@ -73,13 +73,9 @@ export const SubagentModelSettingsSection: React.FC<SubagentModelSettingsSection
   const { s } = useTranslation();
   const { candidates, groupedCandidates, isCatalogLoading } = useSubagentCatalogCandidates(config);
   const policy = config?.subagent_model_policy;
-  const selectedMode: SubagentModelMode = normalizeSubagentMode(policy?.mode);
-  const selectedModelId = policy?.model_id ?? null;
+  const { selectedMode, selectedModelId, isCurrentModelAvailable, modelForMode } =
+    resolveSubagentModelSelection(policy, candidates);
   const roleRules = policy?.role_rules ?? [];
-  const isCurrentModelAvailable =
-    selectedMode !== 'custom' ||
-    !selectedModelId?.trim() ||
-    candidates.some((candidate) => candidate.id === selectedModelId);
 
   const updatePolicy = (
     mode: SubagentModelMode,
@@ -91,7 +87,7 @@ export const SubagentModelSettingsSection: React.FC<SubagentModelSettingsSection
     });
   };
 
-  const currentTitleModel = ((config?.ai_title_model as string) || '').trim();
+  const currentTitleModel = config?.ai_title_model?.trim() ?? '';
 
   return (
     <div className="flex w-full flex-col gap-4">
@@ -105,12 +101,7 @@ export const SubagentModelSettingsSection: React.FC<SubagentModelSettingsSection
             <StudioSegmented<SubagentModelMode>
               size="xs"
               value={selectedMode}
-              onChange={(mode) =>
-                updatePolicy(
-                  mode,
-                  mode === 'custom' ? selectedModelId || candidates[0]?.id || null : selectedModelId,
-                )
-              }
+              onChange={(mode) => updatePolicy(mode, modelForMode(mode))}
               options={[
                 { value: 'official_default', label: s.settingsSubagentModeOfficialDefault },
                 { value: 'inherit', label: s.settingsSubagentModeInherit },
