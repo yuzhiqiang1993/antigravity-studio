@@ -1,35 +1,34 @@
 package model
 
-// PresetCategory 预设分类
-type PresetCategory string
-
-const (
-	PresetCategoryAll         PresetCategory = "ALL"
-	PresetCategoryAggregator  PresetCategory = "AGGREGATOR"
-	PresetCategoryRecommended PresetCategory = "RECOMMENDED"
-	PresetCategoryOfficial    PresetCategory = "OFFICIAL"
-	PresetCategoryLocalCustom PresetCategory = "LOCAL_CUSTOM"
+import (
+	"slices"
+	"strings"
 )
 
-// ProviderPresetTemplate 服务商预设模板定义
-type ProviderPresetTemplate struct {
-	ID             string           `json:"id"`
-	Name           string           `json:"name"`
-	NameEn         string           `json:"name_en"`
-	Protocol       string           `json:"protocol"` // "openai_chat_completions", "anthropic_messages", "gemini_generate_content"
-	DefaultBaseURL string           `json:"default_base_url"`
-	Description    string           `json:"description"`
-	DescriptionEn  string           `json:"description_en"`
-	Categories     []PresetCategory `json:"categories"`
-	PlaceholderKey string           `json:"placeholder_key"`
-	IconChar       string           `json:"icon_char"`
-	IconColor      string           `json:"icon_color"`
-	TagText        string           `json:"tag_text"`
-	TagType        string           `json:"tag_type"` // "OFFICIAL", "AGGREGATOR", "LOCAL", "CUSTOM"
-	IsCustomCard   bool             `json:"is_custom_card"`
+// ProviderPresets 返回独立快照，防止接收方修改后影响其他窗口或控制面。
+func ProviderPresets() []ProviderPresetTemplate {
+	presets := slices.Clone(providerPresets)
+	for i := range presets {
+		presets[i].Categories = slices.Clone(presets[i].Categories)
+	}
+	return presets
 }
 
-var AllProviderPresets = []ProviderPresetTemplate{
+// FindProviderPreset 按预设 ID 或中英文名称匹配首项。
+func FindProviderPreset(id string) (ProviderPresetTemplate, bool) {
+	key := strings.ToLower(strings.TrimSpace(id))
+	if key != "" {
+		for _, preset := range providerPresets {
+			if strings.EqualFold(preset.ID, key) || strings.EqualFold(preset.NameEn, key) || strings.EqualFold(preset.Name, key) {
+				preset.Categories = slices.Clone(preset.Categories)
+				return preset, true
+			}
+		}
+	}
+	return ProviderPresetTemplate{}, false
+}
+
+var providerPresets = []ProviderPresetTemplate{
 	{
 		ID:             "custom_openai",
 		Name:           "自定义",

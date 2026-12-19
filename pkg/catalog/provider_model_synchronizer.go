@@ -2,7 +2,7 @@ package catalog
 
 import (
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -293,18 +293,10 @@ func defaultReasoningLevels(protocol model.ProviderProtocol) []model.ReasoningLe
 
 // sortReasoningLevels 按 ReasoningLevelPriority 排序。
 func sortReasoningLevels(levels []model.ReasoningLevel) {
-	priority := map[model.ReasoningLevel]int{
-		model.ReasoningLevelHigh:     0,
-		model.ReasoningLevelMedium:   1,
-		model.ReasoningLevelLow:      2,
-		model.ReasoningLevelXHigh:    3,
-		model.ReasoningLevelMax:      4,
-		model.ReasoningLevelAdaptive: 5,
-		model.ReasoningLevelAuto:     6,
-		model.ReasoningLevelOff:      7,
-	}
-	sort.SliceStable(levels, func(i, j int) bool {
-		return priority[levels[i]] < priority[levels[j]]
+	slices.SortStableFunc(levels, func(a, b model.ReasoningLevel) int {
+		left, _ := model.ReasoningLevelPriority(a)
+		right, _ := model.ReasoningLevelPriority(b)
+		return left - right
 	})
 }
 

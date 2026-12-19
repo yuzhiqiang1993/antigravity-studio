@@ -173,7 +173,7 @@ func (s *Service) GetOfficialCatalogModified() string {
 
 // GetProviderPresets 获取详细的服务商全元数据模板（含协议、基地址与标签）
 func (s *Service) GetProviderPresets() []model.ProviderPresetTemplate {
-	return model.AllProviderPresets
+	return model.ProviderPresets()
 }
 
 // SelectGoogleCredentialsFile 打开系统文件选择器选取 Google 服务账号凭据文件并校验；

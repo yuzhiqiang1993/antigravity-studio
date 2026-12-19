@@ -59,3 +59,17 @@ func TestFormatActivityModelLabel(t *testing.T) {
 		}
 	}
 }
+
+func TestProviderPresetSnapshotsAreIndependent(t *testing.T) {
+	first := ProviderPresets()
+	key, category := first[0].ID, first[0].Categories[0]
+	first[0].ID, first[0].Categories[0] = "changed", "changed"
+	found, ok := FindProviderPreset(key)
+	if !ok || found.ID != key || found.Categories[0] != category {
+		t.Fatal("修改预设快照不应影响控制面查询")
+	}
+	found.Categories[0] = "changed"
+	if got := ProviderPresets()[0]; got.ID != key || got.Categories[0] != category {
+		t.Fatal("控制面查询结果不应暴露共享分类切片")
+	}
+}

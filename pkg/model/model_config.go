@@ -11,6 +11,35 @@ const (
 	ProtocolOpenAIResponses       ProviderProtocol = "openai_responses"
 )
 
+// PresetCategory 预设分类
+type PresetCategory string
+
+const (
+	PresetCategoryAll         PresetCategory = "ALL"
+	PresetCategoryAggregator  PresetCategory = "AGGREGATOR"
+	PresetCategoryRecommended PresetCategory = "RECOMMENDED"
+	PresetCategoryOfficial    PresetCategory = "OFFICIAL"
+	PresetCategoryLocalCustom PresetCategory = "LOCAL_CUSTOM"
+)
+
+// ProviderPresetTemplate 服务商预设模板定义
+type ProviderPresetTemplate struct {
+	ID             string           `json:"id"`
+	Name           string           `json:"name"`
+	NameEn         string           `json:"name_en"`
+	Protocol       string           `json:"protocol"` // "openai_chat_completions", "anthropic_messages", "gemini_generate_content"
+	DefaultBaseURL string           `json:"default_base_url"`
+	Description    string           `json:"description"`
+	DescriptionEn  string           `json:"description_en"`
+	Categories     []PresetCategory `json:"categories"`
+	PlaceholderKey string           `json:"placeholder_key"`
+	IconChar       string           `json:"icon_char"`
+	IconColor      string           `json:"icon_color"`
+	TagText        string           `json:"tag_text"`
+	TagType        string           `json:"tag_type"` // "OFFICIAL", "AGGREGATOR", "LOCAL", "CUSTOM"
+	IsCustomCard   bool             `json:"is_custom_card"`
+}
+
 // Provider 自定义 Provider 配置（兼容 config.v2.json 中的 providers 数组）
 type Provider struct {
 	ID                  string            `json:"id"`

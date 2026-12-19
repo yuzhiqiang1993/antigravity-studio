@@ -162,14 +162,21 @@ func preferredVariant(candidates []*model.ModelRouteVariant) *model.ModelRouteVa
 	if len(candidates) == 0 {
 		return nil
 	}
-	for _, level := range model.ReasoningLevelPriority {
-		for _, v := range candidates {
-			if v.ReasoningProfile != nil && v.ReasoningProfile.Level != nil && *v.ReasoningProfile.Level == level {
-				return v
+	best, bestRank := candidates[0], -1
+	for _, candidate := range candidates {
+		profile := candidate.ReasoningProfile
+		if profile == nil || profile.Level == nil {
+			continue
+		}
+		rank, known := model.ReasoningLevelPriority(*profile.Level)
+		if known && (bestRank < 0 || rank < bestRank) {
+			best, bestRank = candidate, rank
+			if rank == 0 {
+				break
 			}
 		}
 	}
-	return candidates[0]
+	return best
 }
 
 func (r *routeIndex) buildRoute(selected *model.ModelRouteVariant) (*BYOKRoute, bool) {
