@@ -222,7 +222,7 @@ func AccountContentHash(shard AccountShard, includeProxy bool) string {
 	if includeProxy && shard.ProxyConfig != nil {
 		c.ProxyConfig = shard.ProxyConfig
 	}
-	return hashJSON(c)
+	return hashJSON(json.Marshal(c))
 }
 
 // ExtractBYOKPayload 从 AppConfig 中按白名单提取可跨机同步的 BYOK 与路由配置，
@@ -278,7 +278,7 @@ func ExtractBYOKPayload(cfg model.AppConfig, accounts []model.AccountInfo) (BYOK
 
 // BYOKContentHash 计算 BYOKPayload 的稳定内容摘要。
 func BYOKContentHash(payload BYOKPayload) string {
-	return hashJSON(payload)
+	return hashJSON(json.Marshal(payload))
 }
 
 // IsEmptyBYOK 判断当前 BYOK 负载是否几乎为空（无服务商/绑定/变体/预设且策略全为默认）。
@@ -366,8 +366,7 @@ func mapExcludedIDsToEmails(ids []string, accounts []model.AccountInfo) []string
 	return out
 }
 
-func hashJSON(v any) string {
-	raw, err := json.Marshal(v)
+func hashJSON(raw []byte, err error) string {
 	if err != nil {
 		return fmt.Sprintf("err:%v", err)
 	}
@@ -408,7 +407,7 @@ func normalizeTags(tags []string) []string {
 	return out
 }
 
-func nonNilSlice[T any](in []T) []T {
+func nonNilSlice[T string | model.Provider | model.CanonicalModel | model.ProviderModelBinding | model.ModelRouteVariant | model.ModelCompressionPolicyAssignment](in []T) []T {
 	if in == nil {
 		return []T{}
 	}

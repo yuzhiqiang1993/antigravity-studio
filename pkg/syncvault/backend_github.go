@@ -122,14 +122,18 @@ func (b *GitHubBackend) repoURL(suffix string) string {
 	return fmt.Sprintf("%s/repos/%s/%s%s", b.apiBase, url.PathEscape(b.owner), url.PathEscape(b.repo), suffix)
 }
 
-func (b *GitHubBackend) doAPI(ctx context.Context, method, targetURL, accept string, bodyObj any) (*http.Response, []byte, error) {
+func writeGitHubJSON[T map[string]string | githubTreeRequest | githubCommitRequest | githubRefUpdate](b *GitHubBackend, ctx context.Context, method, targetURL string, payload T) (*http.Response, []byte, error) {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return nil, nil, err
+	}
+	return b.doAPI(ctx, method, targetURL, "", body)
+}
+
+func (b *GitHubBackend) doAPI(ctx context.Context, method, targetURL, accept string, body []byte) (*http.Response, []byte, error) {
 	var bodyReader io.Reader
-	if bodyObj != nil {
-		raw, err := json.Marshal(bodyObj)
-		if err != nil {
-			return nil, nil, err
-		}
-		bodyReader = bytes.NewReader(raw)
+	if body != nil {
+		bodyReader = bytes.NewReader(body)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, targetURL, bodyReader)
 	if err != nil {
@@ -142,7 +146,7 @@ func (b *GitHubBackend) doAPI(ctx context.Context, method, targetURL, accept str
 	req.Header.Set(model.HeaderAuthorization, model.BearerPrefix+b.token)
 	req.Header.Set("X-GitHub-Api-Version", githubAPIVersion)
 	req.Header.Set(model.HeaderUserAgent, "Antigravity-Studio-Sync")
-	if bodyObj != nil {
+	if body != nil {
 		req.Header.Set(model.HeaderContentType, model.ContentTypeJSONUTF8)
 	}
 	resp, err := b.client.Do(req)
@@ -217,13 +221,14 @@ func (b *GitHubBackend) Check(ctx context.Context) error {
 	return err
 }
 
+type githubTreeEntry struct {
+	Path string `json:"path"`
+	Type string `json:"type"`
+	SHA  string `json:"sha"`
+	Size int64  `json:"size"`
+}
 type githubTreeResp struct {
-	Tree []struct {
-		Path string `json:"path"`
-		Type string `json:"type"`
-		SHA  string `json:"sha"`
-		Size int64  `json:"size"`
-	} `json:"tree"`
+	Tree []githubTreeEntry `json:"tree"`
 }
 
 // List 通过单次 recursive Git Tree 请求列举目标前缀下的全部加密对象。
@@ -364,7 +369,7 @@ func (b *GitHubBackend) putSingleLocked(ctx context.Context, fullPath, branch st
 			payload["sha"] = sha
 		}
 		targetURL := b.repoURL("/contents/" + encodeGitHubPath(fullPath))
-		resp, respBody, err := b.doAPI(ctx, http.MethodPut, targetURL, "", payload)
+		resp, respBody, err := writeGitHubJSON(b, ctx, http.MethodPut, targetURL, payload)
 		if err != nil {
 			return fmt.Errorf("提交到 GitHub 失败: %w", err)
 		}
@@ -406,7 +411,7 @@ func (b *GitHubBackend) Delete(ctx context.Context, key string) error {
 		return nil
 	}
 	targetURL := b.repoURL("/contents/" + encodeGitHubPath(full))
-	resp, data, err := b.doAPI(ctx, http.MethodDelete, targetURL, "", map[string]string{
+	resp, data, err := writeGitHubJSON(b, ctx, http.MethodDelete, targetURL, map[string]string{
 		"message": "sync: remove " + key,
 		"sha":     sha,
 		"branch":  branch,
