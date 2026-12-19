@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   ArrowUpCircle,
   CheckCircle2,
@@ -9,6 +9,11 @@ import {
 import { StudioBrandMark } from '../components/ui/StudioBrandMark';
 import { StudioSegmented } from '../components/ui/StudioSegmented';
 import { StudioApi } from '../ipc/bindings';
+import { usePrivacyStore } from '../stores/usePrivacyStore';
+import { useAccountStore } from '../stores/useAccountStore';
+import { useOverviewStore } from '../stores/useOverviewStore';
+import { useInFlightSessionStore } from '../stores/useInFlightSessionStore';
+import { normalizeTopologySessionsWithCache } from '../domain/topology/types';
 import { useUpdateStore } from '../stores/useUpdateStore';
 import {
   getDownloadProgressInfo,
@@ -115,10 +120,51 @@ function PopoverHeader({ copy, isOnline, proxyPort, inFlightCount, activeTab, ha
   );
 }
 
+type PopoverRuntime = ReturnType<typeof useTrayPopoverRuntime>;
+
+const DispatchPanel = React.memo(function DispatchPanel({
+  copy, visible, language, isDark, relayConfig, appConfig,
+}: Pick<PopoverRuntime, 'language' | 'isDark'> & Pick<PopoverRuntime['core'], 'relayConfig' | 'appConfig'> & {
+  copy: TrayCopy;
+  visible: boolean;
+}) {
+  const isPrivacyMode = usePrivacyStore((s) => visible && s.isPrivacyMode);
+  const accounts = useAccountStore((state) => visible ? state.accounts : null);
+  const quotas = useAccountStore((state) => visible ? state.quotas : null);
+  const hostActiveEmails = useOverviewStore((state) => visible ? state.hostActiveEmails : null);
+  const recentLogs = useOverviewStore((state) => visible ? state.recentLogs : null);
+  // 切到用量页也要保留在途请求的起始时间，返回时不能重算会话耗时。
+  const sessions = useInFlightSessionStore((state) => state.activeSessions);
+  const [startedAt] = useState(() => new Map<string, number>());
+  const activeSessions = useMemo(
+    () => normalizeTopologySessionsWithCache(sessions, startedAt, appConfig),
+    [sessions, startedAt, appConfig],
+  );
+
+  if (!visible || !accounts || !quotas || !hostActiveEmails || !recentLogs) return null;
+  return (
+    <TrayDispatchView
+      copy={copy}
+      language={language}
+      isDark={isDark}
+      isPrivacy={isPrivacyMode}
+      relayEnabled={relayConfig.enabled}
+      strategy={relayConfig.strategy}
+      candidateMinPercent={relayConfig.candidate_min_percent}
+      excludedAccountIds={relayConfig.excluded_account_ids}
+      hostActiveEmails={hostActiveEmails}
+      accounts={accounts}
+      quotas={quotas}
+      activeSessions={activeSessions}
+      recentLogs={recentLogs}
+      appConfig={appConfig}
+    />
+  );
+});
+
 export const TrayPopoverApp: React.FC = () => {
-  const { language, isDark, isPrivacyMode, activeTab, handleTabChange, core, dispatch, usage } = useTrayPopoverRuntime();
+  const { language, isDark, activeTab, handleTabChange, core, usage } = useTrayPopoverRuntime();
   const { isOnline, proxyPort, inFlightCount, relayConfig, appConfig } = core;
-  const { accounts, quotas, hostActiveEmails, activeSessions, recentLogs } = dispatch;
   const { timeRange, setTimeRange, usageStats, loadFailed } = usage;
   const copy = useMemo(() => getTrayCopy(language), [language]);
   const handleOpenMainWindow = useCallback(() => {
@@ -150,7 +196,8 @@ export const TrayPopoverApp: React.FC = () => {
 
       {/* 2. 核心业务只读观测视图 */}
       <main className="relative z-10 flex-1 min-h-0 flex flex-col">
-        {activeTab === 'usage' ? (
+        <DispatchPanel visible={activeTab === 'dispatch'} {...{ copy, language, isDark, relayConfig, appConfig }} />
+        {activeTab === 'usage' && (
           <TrayUsageView
             copy={copy}
             stats={usageStats}
@@ -158,23 +205,6 @@ export const TrayPopoverApp: React.FC = () => {
             isDark={isDark}
             timeRange={timeRange}
             onTimeRangeChange={setTimeRange}
-          />
-        ) : (
-          <TrayDispatchView
-            copy={copy}
-            language={language}
-            isDark={isDark}
-            isPrivacy={isPrivacyMode}
-            relayEnabled={relayConfig.enabled}
-            strategy={relayConfig.strategy}
-            candidateMinPercent={relayConfig.candidate_min_percent}
-            excludedAccountIds={relayConfig.excluded_account_ids}
-            hostActiveEmails={hostActiveEmails}
-            accounts={accounts}
-            quotas={quotas}
-            activeSessions={activeSessions}
-            recentLogs={recentLogs}
-            appConfig={appConfig}
           />
         )}
       </main>

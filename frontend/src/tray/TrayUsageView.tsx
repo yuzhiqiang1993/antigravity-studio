@@ -140,11 +140,11 @@ function UsageTokenSummary({ stats, isEn, tokenColors }: {
   stats: UsageStats; isEn: boolean; tokenColors: ReturnType<typeof usageTokenColors>;
 }) {
   const totalTokens = stats.total_tokens ?? 0;
-  const totalInput = (stats.total_input ?? 0) + (stats.total_cache_write ?? 0);
-  const totalCacheRead = stats.total_cache_read ?? 0;
-  const totalOutput = stats.total_output ?? 0;
-  const totalReasoning = stats.total_reasoning ?? 0;
-  const totalOutCombined = totalOutput + totalReasoning;
+  const segments = [
+    { key: 'input', amount: (stats.total_input ?? 0) + (stats.total_cache_write ?? 0), label: isEn ? 'In' : '输入' },
+    { key: 'cacheRead', amount: stats.total_cache_read ?? 0, label: isEn ? 'Hit' : '命中' },
+    { key: 'output', amount: (stats.total_output ?? 0) + (stats.total_reasoning ?? 0), label: isEn ? 'Out' : '输出' },
+  ] as const;
   return (
     <div className="space-y-1 pt-0.5 min-w-0 overflow-hidden">
       <div
@@ -153,37 +153,15 @@ function UsageTokenSummary({ stats, isEn, tokenColors }: {
           background: 'color-mix(in srgb, var(--md-sys-color-on-surface) 7%, transparent)',
         }}
       >
-        {totalTokens > 0 && (
-          <>
-            {totalInput > 0 && (
-              <div
-                style={{
-                  width: `${(totalInput / totalTokens) * 100}%`,
-                  backgroundColor: tokenColors.input,
-                }}
-                className="h-full min-w-[4px] transition-all duration-300 border-r border-[var(--md-sys-color-surface)] last:border-r-0"
-              />
-            )}
-            {totalCacheRead > 0 && (
-              <div
-                style={{
-                  width: `${(totalCacheRead / totalTokens) * 100}%`,
-                  backgroundColor: tokenColors.cacheRead,
-                }}
-                className="h-full min-w-[4px] transition-all duration-300 border-r border-[var(--md-sys-color-surface)] last:border-r-0"
-              />
-            )}
-            {totalOutCombined > 0 && (
-              <div
-                style={{
-                  width: `${(totalOutCombined / totalTokens) * 100}%`,
-                  backgroundColor: tokenColors.output,
-                }}
-                className="h-full min-w-[4px] transition-all duration-300 last:border-r-0"
-              />
-            )}
-          </>
-        )}
+        {totalTokens > 0 && segments.map(({ key, amount }) => amount > 0 && (
+          <div
+            key={key}
+            style={{ width: `${(amount / totalTokens) * 100}%`, backgroundColor: tokenColors[key] }}
+            className={key === 'output'
+              ? 'h-full min-w-[4px] transition-all duration-300 last:border-r-0'
+              : 'h-full min-w-[4px] transition-all duration-300 border-r border-[var(--md-sys-color-surface)] last:border-r-0'}
+          />
+        ))}
       </div>
 
       <div className="flex items-center justify-between gap-1.5 min-w-0 text-[11px] tabular-nums">
@@ -195,46 +173,37 @@ function UsageTokenSummary({ stats, isEn, tokenColors }: {
         </span>
 
         <div className="flex items-center justify-end gap-2 min-w-0 font-mono text-[11px] tabular-nums overflow-hidden">
-          <span className="inline-flex items-center gap-1 whitespace-nowrap">
-            <span
-              className="w-1.5 h-1.5 rounded-full shrink-0"
-              style={{ backgroundColor: tokenColors.input }}
-            />
-            <span className="font-sans text-[var(--studio-text-secondary)]">
-              {isEn ? 'In' : '输入'}
+          {segments.map(({ key, label, amount }) => (
+            <span key={key} className="inline-flex items-center gap-1 whitespace-nowrap">
+              <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: tokenColors[key] }} />
+              <span className="font-sans text-[var(--studio-text-secondary)]">{label}</span>
+              <span className="font-semibold text-[var(--studio-text-primary)]">{compactTokens(amount)}</span>
             </span>
-            <span className="font-semibold text-[var(--studio-text-primary)]">
-              {compactTokens(totalInput)}
-            </span>
-          </span>
-
-          <span className="inline-flex items-center gap-1 whitespace-nowrap">
-            <span
-              className="w-1.5 h-1.5 rounded-full shrink-0"
-              style={{ backgroundColor: tokenColors.cacheRead }}
-            />
-            <span className="font-sans text-[var(--studio-text-secondary)]">
-              {isEn ? 'Hit' : '命中'}
-            </span>
-            <span className="font-semibold text-[var(--studio-text-primary)]">
-              {compactTokens(totalCacheRead)}
-            </span>
-          </span>
-
-          <span className="inline-flex items-center gap-1 whitespace-nowrap">
-            <span
-              className="w-1.5 h-1.5 rounded-full shrink-0"
-              style={{ backgroundColor: tokenColors.output }}
-            />
-            <span className="font-sans text-[var(--studio-text-secondary)]">
-              {isEn ? 'Out' : '输出'}
-            </span>
-            <span className="font-semibold text-[var(--studio-text-primary)]">
-              {compactTokens(totalOutCombined)}
-            </span>
-          </span>
+          ))}
         </div>
       </div>
+    </div>
+  );
+}
+
+function ModelRankingHeader({ count, isEn }: { count: number; isEn: boolean }) {
+  return (
+    <div className="flex items-center justify-between gap-2 shrink-0 pt-0.5">
+      <div className="flex items-center gap-1.5 min-w-0">
+        <BarChart3
+          size={13}
+          strokeWidth={2.1}
+          style={{ color: 'var(--studio-text-accent)' }}
+          className="shrink-0"
+        />
+        <span className="text-[12px] font-semibold text-[var(--studio-text-primary)] whitespace-nowrap">
+          {isEn ? 'Top Models' : '模型用量排行'}
+        </span>
+      </div>
+
+      <span className="text-[11px] font-medium text-[var(--studio-text-secondary)] tabular-nums whitespace-nowrap">
+        {isEn ? `${count} models` : `${count} 个模型`}
+      </span>
     </div>
   );
 }
@@ -245,14 +214,14 @@ function UsageTokenSummary({ stats, isEn, tokenColors }: {
  * 2. 中部交互式悬停示波趋势卡：鼠标划过柱体在图头原位回显时段明细，去除重复的分时段小卡片流；
  * 3. 下部常驻热门模型消耗账本：去除二级 Tab 嵌套，直接展示模型消耗排行与点击四维下钻。
  */
-export const TrayUsageView: React.FC<TrayUsageViewProps> = ({
+export const TrayUsageView = React.memo(function TrayUsageView({
   copy,
   stats,
   loadFailed,
   isDark,
   timeRange,
   onTimeRangeChange,
-}) => {
+}: TrayUsageViewProps) {
   const [expandedModelId, setExpandedModelId] = useState<string | null>(null);
 
   const isEn = copy.isEn;
@@ -315,24 +284,7 @@ export const TrayUsageView: React.FC<TrayUsageViewProps> = ({
       />
 
       {/* 3. 下部常驻热门模型消耗栏头 + 单一账本列表 */}
-      <div className="flex items-center justify-between gap-2 shrink-0 pt-0.5">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <BarChart3
-            size={13}
-            strokeWidth={2.1}
-            style={{ color: 'var(--studio-text-accent)' }}
-            className="shrink-0"
-          />
-          <span className="text-[12px] font-semibold text-[var(--studio-text-primary)] whitespace-nowrap">
-            {isEn ? 'Top Models' : '模型用量排行'}
-          </span>
-        </div>
-
-        <span className="text-[11px] font-medium text-[var(--studio-text-secondary)] tabular-nums whitespace-nowrap">
-          {isEn ? `${modelBuckets.length} models` : `${modelBuckets.length} 个模型`}
-        </span>
-      </div>
-
+      <ModelRankingHeader count={modelBuckets.length} isEn={isEn} />
       <TrayUsageModelsTab
         copy={copy}
         isDark={isDark}
@@ -345,4 +297,4 @@ export const TrayUsageView: React.FC<TrayUsageViewProps> = ({
       />
     </div>
   );
-};
+});

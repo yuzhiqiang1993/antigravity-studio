@@ -38,7 +38,7 @@ const MENU_STRATEGIES: AccountPoolRelayStrategy[] = [
   'ROUND_ROBIN',
 ];
 
-type MenuModel = ReturnType<typeof useTrayMenuRuntime> & { copy: ReturnType<typeof getTrayCopy> };
+type MenuModel = Omit<ReturnType<typeof useTrayMenuRuntime>, 'core'> & { copy: ReturnType<typeof getTrayCopy> };
 
 function StrategyGrid({ effectiveRelayEnabled, activeStrategy, language, relaySaving, handleSelectStrategy, isDark }: MenuModel) {
   return (
@@ -85,7 +85,7 @@ function StrategyGrid({ effectiveRelayEnabled, activeStrategy, language, relaySa
   );
 }
 
-function RelayCard(props: MenuModel) {
+const RelayCard = React.memo(function RelayCard(props: MenuModel) {
   const { copy, isDark, effectiveRelayEnabled, accountCount, effectiveDisableReason, insufficientAccounts,
     relaySaving, handleToggleRelay } = props;
   const bentoCardStyle = useMemo(() => getTrayBentoCardStyle(isDark), [isDark]);
@@ -141,9 +141,9 @@ function RelayCard(props: MenuModel) {
       <StrategyGrid {...props} />
     </section>
   );
-}
+});
 
-function WindowActions({ ledgerCardStyle, copy, handleOpenTrayPanel, handleShowMainWindow, handleHideMainWindow, windowVisible }: {
+const WindowActions = React.memo(function WindowActions({ ledgerCardStyle, copy, handleOpenTrayPanel, handleShowMainWindow, handleHideMainWindow, windowVisible }: {
   ledgerCardStyle: React.CSSProperties; copy: MenuModel['copy']; windowVisible: boolean;
   handleOpenTrayPanel: () => void; handleShowMainWindow: () => void; handleHideMainWindow: () => void;
 }) {
@@ -212,28 +212,9 @@ function WindowActions({ ledgerCardStyle, copy, handleOpenTrayPanel, handleShowM
       )}
     </section>
   );
-}
+});
 
-export const TrayContextMenuApp: React.FC = () => {
-  const menu = useTrayMenuRuntime();
-  const { isDark, language, core } = menu;
-  const { isOnline, proxyPort, inFlightCount, windowVisible } = core;
-  const copy = useMemo(() => getTrayCopy(language), [language]);
-  const handleOpenTrayPanel = useCallback(() => {
-    void StudioApi.openTrayPanel();
-  }, []);
-
-  const handleShowMainWindow = useCallback(() => {
-    void StudioApi.closeTrayPopup();
-    void StudioApi.showWindow();
-  }, []);
-
-  const handleHideMainWindow = useCallback(() => {
-    void StudioApi.closeTrayPopup();
-    void StudioApi.hideWindow();
-  }, []);
-
-  const ledgerCardStyle = useMemo(() => getTrayLedgerContainerStyle(isDark), [isDark]);
+function useMenuSize(layoutKey: string) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const headerRef = useRef<HTMLDivElement | null>(null);
   const middleRef = useRef<HTMLDivElement | null>(null);
@@ -266,8 +247,35 @@ export const TrayContextMenuApp: React.FC = () => {
     kind: 'menu',
     measure: measureMenuSize,
     observeRefs,
-    layoutKey: `${language}:${windowVisible ? 1 : 0}:${menu.effectiveRelayEnabled ? 1 : 0}`,
+    layoutKey,
   });
+
+  return { rootRef, headerRef, middleRef, middleContentRef };
+}
+
+export const TrayContextMenuApp: React.FC = () => {
+  const { core, ...menu } = useTrayMenuRuntime();
+  const { isDark, language } = menu;
+  const { isOnline, proxyPort, inFlightCount, windowVisible } = core;
+  const copy = useMemo(() => getTrayCopy(language), [language]);
+  const handleOpenTrayPanel = useCallback(() => {
+    void StudioApi.openTrayPanel();
+  }, []);
+
+  const handleShowMainWindow = useCallback(() => {
+    void StudioApi.closeTrayPopup();
+    void StudioApi.showWindow();
+  }, []);
+
+  const handleHideMainWindow = useCallback(() => {
+    void StudioApi.closeTrayPopup();
+    void StudioApi.hideWindow();
+  }, []);
+
+  const ledgerCardStyle = useMemo(() => getTrayLedgerContainerStyle(isDark), [isDark]);
+  const { rootRef, headerRef, middleRef, middleContentRef } = useMenuSize(
+    `${language}:${windowVisible ? 1 : 0}:${menu.effectiveRelayEnabled ? 1 : 0}`,
+  );
 
   return (
     <div

@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useIsDarkTheme } from '../hooks/useIsDarkTheme';
 import { useThemeStore } from '../stores/useThemeStore';
 import { applyTheme } from '../theme/applyTheme';
 import { enforceTransparentViewport } from './transparentViewport';
@@ -31,14 +32,6 @@ function snapshotAndEnforceTransparentViewport(): () => void {
   };
 }
 
-function applyDocumentTheme(
-  themeMode: 'system' | 'light' | 'dark',
-  palette: string,
-): void {
-  applyTheme(themeMode, palette);
-  enforceTransparentViewport();
-}
-
 interface TrayWindowLifecycleOptions {
   onSync: () => void;
   throttleMs: number;
@@ -55,20 +48,14 @@ export function useTrayWindowLifecycle({
   const palette = useThemeStore((s) => s.palette);
   const language = useThemeStore((s) => s.language);
 
-  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return false;
-    return window.matchMedia('(prefers-color-scheme: dark)').matches;
-  });
-
-  const isDark =
-    themeMode === 'dark' || (themeMode === 'system' && systemPrefersDark);
+  const isDark = useIsDarkTheme();
 
   const mountedRef = useRef<boolean>(false);
   const lastVisibilitySyncAtRef = useRef<number>(0);
   const onSyncRef = useRef(onSync);
   onSyncRef.current = onSync;
 
-  // 1. 强制根视口透明并保留卸载时原样式还原
+  // 强制根视口透明并保留卸载时原样式还原
   useLayoutEffect(() => {
     mountedRef.current = true;
     const restoreStyles = snapshotAndEnforceTransparentViewport();
@@ -78,30 +65,14 @@ export function useTrayWindowLifecycle({
     };
   }, []);
 
-  // 2. 应用本地/跟随系统主题并保持透明背景
+  // 系统配色由窗口统一监听，托盘额外维持透明根视口。
   useEffect(() => {
-    if (themeMode === 'system' && typeof window !== 'undefined' && window.matchMedia) {
-      setSystemPrefersDark(window.matchMedia('(prefers-color-scheme: dark)').matches);
-    }
-  }, [themeMode]);
+    applyTheme(themeMode, palette);
+  }, [themeMode, palette]);
 
-  useEffect(() => {
-    applyDocumentTheme(themeMode, palette);
-  }, [themeMode, palette, systemPrefersDark]);
+  useEffect(enforceTransparentViewport, [themeMode, palette, isDark]);
 
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mql = window.matchMedia('(prefers-color-scheme: dark)');
-    const onChange = (e: MediaQueryListEvent) => {
-      setSystemPrefersDark(e.matches);
-      const st = useThemeStore.getState();
-      applyDocumentTheme(st.themeMode, st.palette);
-    };
-    mql.addEventListener('change', onChange);
-    return () => mql.removeEventListener('change', onChange);
-  }, []);
-
-  // 3. 可见性与焦点同步（按节流窗口合并唤醒/聚焦脉冲）
+  // 可见性与焦点同步（按节流窗口合并唤醒/聚焦脉冲）
   useEffect(() => {
     const triggerSync = () => {
       if (isTrayDocumentHidden()) {
@@ -138,7 +109,7 @@ export function useTrayWindowLifecycle({
     };
   }, [throttleMs]);
 
-  // 4. 阻止托盘浮窗内 Ctrl/Meta + 滚轮误缩放 WebView
+  // 阻止托盘浮窗内 Ctrl/Meta + 滚轮误缩放 WebView
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onWheel = (e: WheelEvent) => {
@@ -153,8 +124,6 @@ export function useTrayWindowLifecycle({
   }, []);
 
   return {
-    themeMode,
-    palette,
     language,
     isDark,
     mountedRef,

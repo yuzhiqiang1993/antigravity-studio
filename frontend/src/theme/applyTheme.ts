@@ -15,6 +15,14 @@ export function resolveThemeAccentHex(paletteId: string, isDark: boolean): strin
   return (Palettes[normalizedId] || Palettes.white).light.primary;
 }
 
+export function systemThemeMedia(): MediaQueryList | undefined {
+  return typeof window === 'undefined' ? undefined : window.matchMedia?.('(prefers-color-scheme: dark)');
+}
+
+export function isDarkMode(mode: 'system' | 'light' | 'dark'): boolean {
+  return mode === 'dark' || (mode === 'system' && systemThemeMedia()?.matches === true);
+}
+
 interface ThemeAppearance {
   isDark: boolean;
   paletteId: ThemePaletteId;
@@ -29,13 +37,7 @@ export function resolveThemeAppearance(
   mode: 'system' | 'light' | 'dark',
   paletteId: string,
 ): ThemeAppearance {
-  const isDark =
-    mode === 'dark' ||
-    (mode === 'system' &&
-      typeof window !== 'undefined' &&
-      window.matchMedia &&
-      window.matchMedia('(prefers-color-scheme: dark)').matches);
-
+  const isDark = isDarkMode(mode);
   const normalizedId = normalizePaletteId(paletteId);
   const palette = Palettes[normalizedId] || Palettes.white;
   const scheme = isDark ? palette.dark : palette.light;

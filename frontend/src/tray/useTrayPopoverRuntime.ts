@@ -2,13 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StudioApi } from '../ipc/bindings';
 import { StudioEvents } from '../ipc/events';
 import { useUpdateStore } from '../stores/useUpdateStore';
-import { normalizeTopologySessionsWithCache } from '../domain/topology/types';
 import { useAccountStore } from '../stores/useAccountStore';
 import { useInFlightSessionStore } from '../stores/useInFlightSessionStore';
 import { useOverviewStore } from '../stores/useOverviewStore';
 import { UsageStatsController, usageQueryKey } from '../domain/usage/usageStatsController';
-import { usePrivacyStore } from '../stores/usePrivacyStore';
-import type { AppConfig } from '../types';
 import {
   TRAY_ACTIVE_TAB_STORAGE_KEY,
   type TrayMainTab,
@@ -27,20 +24,6 @@ function readInitialTab(): TrayMainTab {
     // 忽略受限存储环境异常
   }
   return 'dispatch';
-}
-
-function useDispatchData(config: AppConfig | null) {
-  const accounts = useAccountStore((state) => state.accounts);
-  const quotas = useAccountStore((state) => state.quotas);
-  const hostActiveEmails = useOverviewStore((state) => state.hostActiveEmails);
-  const recentLogs = useOverviewStore((state) => state.recentLogs);
-  const sessions = useInFlightSessionStore((state) => state.activeSessions);
-  const [startedAt] = useState(() => new Map<string, number>());
-  const activeSessions = useMemo(
-    () => normalizeTopologySessionsWithCache(sessions, startedAt, config),
-    [sessions, startedAt, config],
-  );
-  return { accounts, quotas, hostActiveEmails, activeSessions, recentLogs };
 }
 
 function useUsageData(activeTab: TrayMainTab) {
@@ -157,8 +140,6 @@ function usePopoverEvents(core: ReturnType<typeof useTrayCoreState>, scheduleUsa
 }
 
 export function useTrayPopoverRuntime() {
-  const isPrivacyMode = usePrivacyStore((s) => s.isPrivacyMode);
-
   const [activeTab, setActiveTab] = useState<TrayMainTab>(readInitialTab);
   const { language, isDark, mountedRef } = useTrayWindowLifecycle({
     onSync: () => {
@@ -169,7 +150,6 @@ export function useTrayPopoverRuntime() {
   });
 
   const core = useTrayCoreState({ mountedRef });
-  const dispatch = useDispatchData(core.appConfig);
   const usage = useUsageData(activeTab);
   const syncAllCoreState = useSyncPopover(core);
 
@@ -187,5 +167,5 @@ export function useTrayPopoverRuntime() {
     },
     []
   );
-  return { language, isDark, isPrivacyMode, activeTab, handleTabChange, core, dispatch, usage };
+  return { language, isDark, activeTab, handleTabChange, core, usage };
 }

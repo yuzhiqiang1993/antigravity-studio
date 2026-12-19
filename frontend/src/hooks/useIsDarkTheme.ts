@@ -1,39 +1,31 @@
-import { useState, useEffect } from 'react';
+import { createContext, createElement, useContext, useSyncExternalStore, type ReactNode } from 'react';
 import { useThemeStore } from '../stores/useThemeStore';
-import { applyTheme } from '../theme/applyTheme';
+import { applyTheme, isDarkMode, systemThemeMedia } from '../theme/applyTheme';
 
-function readSystemDark(): boolean {
-  if (typeof window === 'undefined' || !window.matchMedia) return false;
-  return window.matchMedia('(prefers-color-scheme: dark)').matches;
+const DarkTheme = createContext<boolean | null>(null);
+
+function watchSystemTheme(notify: () => void) {
+  const media = systemThemeMedia();
+  const onChange = () => {
+    const { themeMode, palette } = useThemeStore.getState();
+    if (themeMode === 'system') applyTheme(themeMode, palette);
+    notify();
+  };
+  media?.addEventListener?.('change', onChange);
+  return () => media?.removeEventListener?.('change', onChange);
 }
 
-/**
- * 响应式深色外观推导 hook：
- * 显式 'dark'/'light' 模式立即生效；'system' 模式下实时监听系统 `prefers-color-scheme` 切换并重刷 CSS 变量。
- */
+const fixedTheme = () => () => {};
+
+/** 每个 WebView 在入口处统一跟随系统配色，避免每个账号徽章重复监听和写入整套 CSS 变量。 */
+export function WindowTheme({ children }: { children: ReactNode }) {
+  const mode = useThemeStore((s) => s.themeMode);
+  const read = () => isDarkMode(mode);
+  const dark = useSyncExternalStore(mode === 'system' ? watchSystemTheme : fixedTheme, read, read);
+  return createElement(DarkTheme, { value: dark }, children);
+}
+
 export function useIsDarkTheme(): boolean {
-  const themeMode = useThemeStore((s) => s.themeMode);
-  const [systemDark, setSystemDark] = useState(readSystemDark);
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
-    const mql = window.matchMedia('(prefers-color-scheme: dark)');
-    setSystemDark(mql.matches);
-    const onChange = (e: MediaQueryListEvent) => {
-      setSystemDark(e.matches);
-      if (useThemeStore.getState().themeMode === 'system') {
-        applyTheme('system', useThemeStore.getState().palette);
-      }
-    };
-    mql.addEventListener?.('change', onChange);
-    return () => mql.removeEventListener?.('change', onChange);
-  }, []);
-
-  useEffect(() => {
-    if (themeMode === 'system') {
-      setSystemDark(readSystemDark());
-    }
-  }, [themeMode]);
-
-  return themeMode === 'dark' || (themeMode === 'system' && systemDark);
+  // 独立渲染的组件没有窗口入口，沿用与其他 Zustand selector 一致的初始快照。
+  return useContext(DarkTheme) ?? isDarkMode(useThemeStore.getInitialState().themeMode);
 }
