@@ -237,6 +237,13 @@ function resolveSessionQuota(raw: Record<string, unknown>, quotaBadgeText: strin
   return { fiveHourQuotaPercent, quotaPercent, quotaWindow };
 }
 
+/** 活动页筛选和拓扑图必须用相同的请求键。旧版快照可能只有会话 ID。 */
+export function topologyRequestId(raw: {
+  request_id?: unknown; requestId?: unknown; session_id?: unknown; sessionId?: unknown; id?: unknown;
+}): string {
+  return firstNonEmpty(raw.request_id, raw.requestId, raw.session_id, raw.sessionId, raw.id);
+}
+
 type SessionStartResolver = (requestId: string, elapsedSeconds: number) => number;
 
 function isOfficialSession(raw: Record<string, unknown>, quotaBadgeText: string, providerName: string): boolean {
@@ -253,7 +260,7 @@ function normalizeTopologySession(
   config: ModelDisplayNameConfig | null,
 ): TopologySession | null {
   const sessionId = firstNonEmpty(raw.session_id, raw.sessionId, raw.id, raw.request_id, raw.requestId);
-  const requestId = firstNonEmpty(raw.request_id, raw.requestId, sessionId);
+  const requestId = topologyRequestId(raw);
   const elapsedSeconds = toNumber(raw.elapsed_seconds ?? raw.elapsedSeconds ?? raw.step_count, 0);
   const startedAtMs = startedAt(requestId, elapsedSeconds);
   if (!sessionId) return null;

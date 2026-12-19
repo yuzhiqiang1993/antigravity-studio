@@ -552,6 +552,21 @@ test('context-only changes invalidate live tracks, equal snapshots retain their 
   assert.equal(current()[0].context_breakdown.context_limit, 16000);
 });
 
+test('a heartbeat only replaces its own request, even when another request moves', () => {
+  const { setActiveSessions } = useInFlightSessionStore.getState();
+  const current = () => useInFlightSessionStore.getState().activeSessions;
+  const a = { ...session('a'), session_id: 'shared', request_id: 'first' };
+  const b = { ...session('b'), session_id: 'shared', request_id: 'second', elapsed_seconds: 1 };
+  setActiveSessions([a, b]);
+  const [first, second] = current();
+  setActiveSessions([{ ...b, elapsed_seconds: 2 }, { ...a }]);
+  assert.notEqual(current()[0], second);
+  assert.equal(current()[0].elapsed_seconds, 2);
+  assert.equal(current()[1], first);
+  setActiveSessions([a]);
+  assert.equal(current()[0], first);
+});
+
 test('in-flight session host resolution skips empty or whitespace source_host', () => {
   const inFlight = useInFlightSessionStore.getState();
   inFlight.setActiveSessions([

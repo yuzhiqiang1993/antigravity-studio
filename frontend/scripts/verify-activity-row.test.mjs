@@ -37,7 +37,7 @@ import {
   activityTimeParts, activityTokenLabel, activityTokenTooltip, activityTotalTokens,
   activityFirstOutputMs, activityGenerationTps, activityThroughputTps, isActivitySpeedEstimated,
   activityAccountTooltip,
-  activityPurposeSummary, parseActivityPurposeDetail,
+  parseActivityPurposeDetail,
   activityCompressionMetrics, activityCacheHitPercent,
 } from '../src/domain/activity/activityRow.ts';
 import {
@@ -258,10 +258,10 @@ test('prompt optimization uses the same purpose, badge and session for official 
       assert.equal(row.outputTokens, null);
       assert.match(row.tokenTooltip, en ? /Total: —/ : /总计: —/);
       assert.equal(buildCompressionFilterLabels(en).prompt_optimize, expected);
-      assert.match(activityPurposeSummary(request, en), en ? /Prompt optimization/ : /提示词优化/);
       const purpose = resolveActivityPurposeMeta(request, '', en, en ? EN_DICT : ZH_DICT);
       assert.equal(purpose.showPurposeSection, true);
       assert.equal(purpose.compressionText, dict.activityContextPromptOptimizeDesc);
+      assert.match(purpose.compressionText, en ? /Prompt optimization/i : /提示词优化/);
       assert.equal(purpose.sessionTitle, '');
       const titled = { ...request, session_title: '  当前会话  ' };
       assert.equal(resolveActivityPurposeMeta(titled, '父会话', en, en ? EN_DICT : ZH_DICT).sessionTitle, '当前会话');
@@ -537,7 +537,7 @@ test('activityAccountTooltip formats relayed and direct dispatches 1:1 with over
   assert.match(privacyTip, /选号原因: 按周额度刷新时间，分配给 bob\*\*\*@example\.com/);
 });
 
-test('activityPurposeSummary and parseActivityPurposeDetail format background task purposes cleanly', () => {
+test('activity details present review verdicts, checkpoints and generated titles in both languages', () => {
   const monitoringLog = log({
     compression_state: 'agent_monitoring',
     extra_metadata_json: JSON.stringify({
@@ -557,11 +557,13 @@ test('activityPurposeSummary and parseActivityPurposeDetail format background ta
   assert.equal(parsed?.stepNumber, 1);
   assert.equal(parsed?.severity, 0);
 
-  const summaryZh = activityPurposeSummary(monitoringLog, false);
-  assert.equal(summaryZh, '复审 run_command (git status) · 步 #1 · 通过 (风险 0/10)');
-
-  const summaryEn = activityPurposeSummary(monitoringLog, true);
-  assert.equal(summaryEn, 'Re-review run_command (git status) · Step #1 · Passed (risk 0/10)');
+  for (const [en, dict] of [[false, ZH_DICT], [true, EN_DICT]]) {
+    const review = resolveActivityPurposeMeta(monitoringLog, '', en, dict);
+    assert.equal(review.compressionText, dict.activityContextAgentReviewDesc);
+    assert.equal(review.inspectTargetText, 'run_command (git status)');
+    assert.match(review.purposeTriggerReason, en ? /Step #1/ : /步 #1/);
+    assert.equal(review.verdictText, `${dict.activityVerdictPassed} · ${dict.activityVerdictRisk} 0/10`);
+  }
 
   const compressionLog = log({
     compression_state: 'compression_task',
@@ -571,8 +573,11 @@ test('activityPurposeSummary and parseActivityPurposeDetail format background ta
       parent_session_id: 'c0de0001-0000-4000-8000-000000000001',
     }),
   });
-  assert.equal(activityPurposeSummary(compressionLog, false), '压缩对话至检查点 #3 · 会话 c0de0001');
-  assert.equal(activityPurposeSummary(compressionLog, true), 'Compress to checkpoint #3 · Session c0de0001');
+  for (const [en, dict] of [[false, ZH_DICT], [true, EN_DICT]]) {
+    const summary = resolveActivityPurposeMeta(compressionLog, '', en, dict);
+    assert.equal(summary.compressionText, `${dict.activityContextCompressionTaskDesc} [#3]`);
+    assert.equal(summary.purpose.parentSessionId, 'c0de0001-0000-4000-8000-000000000001');
+  }
 
   const titleLog = log({
     compression_state: 'title_generation',
@@ -581,8 +586,11 @@ test('activityPurposeSummary and parseActivityPurposeDetail format background ta
       generated_title: '排查 gemini 3.5 调度',
     }),
   });
-  assert.equal(activityPurposeSummary(titleLog, false), '生成标题：排查 gemini 3.5 调度');
-  assert.equal(activityPurposeSummary(titleLog, true), 'Title: 排查 gemini 3.5 调度');
+  for (const [en, dict] of [[false, ZH_DICT], [true, EN_DICT]]) {
+    const title = resolveActivityPurposeMeta(titleLog, '', en, dict);
+    assert.equal(title.compressionText, dict.activityContextTitleGenDesc);
+    assert.equal(title.purpose.generatedTitle, '排查 gemini 3.5 调度');
+  }
 });
 
 test('endpointClassifier recognizes agent_monitoring, second review, and chapter_title', () => {
@@ -648,11 +656,12 @@ test('activityCompressionMetrics extracts before and after tokens with reduction
   assert.match(taskMetrics?.tooltip || '', /释放上下文: 225,240 tokens \(压缩率 87%\)/);
   assert.match(taskMetrics?.tooltip || '', /摘要输出: 5,121 tokens/);
 
-  // 校验包含压缩指标时的 activityPurposeSummary 拼装
-  const summaryZh = activityPurposeSummary(taskLog, false);
-  assert.equal(summaryZh, '压缩对话至检查点 #2 · 会话 c0de0001 · 259.1k → 33.8k (-87%)');
-  const summaryEn = activityPurposeSummary(taskLog, true);
-  assert.equal(summaryEn, 'Compress to checkpoint #2 · Session c0de0001 · 259.1k → 33.8k (-87%)');
+  for (const [en, dict] of [[false, ZH_DICT], [true, EN_DICT]]) {
+    const task = resolveActivityPurposeMeta(taskLog, '', en, dict);
+    assert.equal(task.compressionText, `${dict.activityContextCompressionTaskDesc} [#2]`);
+    assert.equal(task.purpose.parentSessionId.slice(0, 8), 'c0de0001');
+    assert.equal(task.compressionMetrics.summaryLabel, '259.1k → 33.8k (-87%)');
+  }
 
   // 2. 存量历史日志中只有自身上下文的 compression_task（尚未回填 after）
   const legacyTaskLog = log({
@@ -688,8 +697,11 @@ test('activityCompressionMetrics extracts before and after tokens with reduction
   assert.equal(resumedMetrics?.beforeTokens, 259073);
   assert.equal(resumedMetrics?.afterTokens, 33833);
   assert.equal(resumedMetrics?.summaryLabel, '259.1k → 33.8k (-87%)');
-  assert.equal(activityPurposeSummary(resumedTurnLog, false), '压缩续接 · 259.1k → 33.8k (-87%)');
-  assert.equal(activityPurposeSummary(resumedTurnLog, true), 'Compressed · 259.1k → 33.8k (-87%)');
+  for (const [en, dict] of [[false, ZH_DICT], [true, EN_DICT]]) {
+    const resumed = resolveActivityPurposeMeta(resumedTurnLog, '', en, dict);
+    assert.equal(resumed.compressionText, dict.activityContextCompressedDesc);
+    assert.equal(resumed.compressionMetrics.summaryLabel, '259.1k → 33.8k (-87%)');
+  }
 });
 
 test('parseActivityPurposeDetail extracts stepNumber for session steps', () => {
@@ -1795,4 +1807,3 @@ test('sanitized activity diagnostics strips secrets and preserves safe protocol/
   const diag = resolveByokDiagnostics(JSON.parse(dirtyLog.extra_metadata_json).byok_diagnostics, ZH_DICT);
   assert.ok(diag?.prefix.includes('工具权限变化') && !diag.prefix.includes('工具声明或权限变化'));
 });
-

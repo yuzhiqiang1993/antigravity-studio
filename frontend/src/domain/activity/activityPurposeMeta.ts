@@ -5,7 +5,6 @@ import {
   activityCompressionMetrics,
   parseActivityPurposeDetail,
 } from './activityRow.ts';
-import type { ActivityMetadata } from './activityMetadata';
 import { parseCompressionState } from './endpointClassifier.ts';
 
 const COMPRESSION_KEYS: Partial<Record<string, I18nKey>> = {
@@ -72,9 +71,8 @@ export function resolveActivityPurposeMeta(
   fallbackSessionTitle: string,
   en: boolean,
   s: I18nDictionary,
-  extra?: ActivityMetadata,
+  purpose = parseActivityPurposeDetail(log),
 ) {
-  const purpose = parseActivityPurposeDetail(log, extra);
   const compressionMetrics = activityCompressionMetrics(log, en, purpose);
   const compression = parseCompressionState(log.compression_state);
   const sessionTitle = log.session_title?.trim() || fallbackSessionTitle.trim();
