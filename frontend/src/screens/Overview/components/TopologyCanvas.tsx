@@ -15,14 +15,13 @@ import {
 } from './TopologyFlightPackets';
 import { TopologyLinearPresence } from './TopologyMotionLifecycle';
 import { prefersReducedMotion, subscribeReducedMotion } from '../../../hooks/useReducedMotion';
-import { withAlpha } from './canvasColorUtils';
 import {
   DP_TO_PX,
-  buildCablePath,
   drawCometPacket,
   samePaintedTracks,
 } from './topologyBezierMath';
 import {
+  createCablePaintCache,
   paintCables,
   passiveCablePaths,
   type ColoredTrack,
@@ -215,6 +214,18 @@ function createCableTracks(canvas: HTMLCanvasElement) {
   };
 }
 
+interface FrameCache {
+  paint: ReturnType<typeof createCablePaintCache>;
+  lastPaintInput?: FrameInput;
+  lastPaintTheme: string;
+  lastPaintAnimated: boolean;
+  lastPaintTracks: ColoredTrack[];
+  hadPackets: boolean;
+  passiveInput?: FrameInput;
+  passiveTrackCount?: number;
+  passivePaths?: Path2D[];
+}
+
 function drawCableFrame(
   ctx: CanvasRenderingContext2D,
   input: FrameInput,
@@ -224,25 +235,10 @@ function drawCableFrame(
   animate: boolean,
   hasFocus: boolean,
   nowMs: number,
-  cache: {
-    lastPaintInput?: FrameInput;
-    lastPaintTheme: string;
-    lastPaintAnimated: boolean;
-    lastPaintTracks: ColoredTrack[];
-    hadPackets: boolean;
-    passiveInput?: FrameInput;
-    passiveTrackCount?: number;
-    passivePaths?: Path2D[];
-  },
+  cache: FrameCache,
   width: number,
   height: number,
 ): TopologyNextFrame {
-  const passiveDashColor = withAlpha(themePrimaryColor, input.isDark ? 0.32 : 0.34);
-
-  const dashCyclePx = 9 * DP_TO_PX;
-  const dashPhase = animate ? (nowMs * 0.018) % dashCyclePx : 0;
-  const dashIntervals: [number, number] = [5 * DP_TO_PX, 4 * DP_TO_PX];
-
   const packets = flightPackets.update(
     input.sessions,
     input.sessionHostAnchors,
@@ -264,7 +260,7 @@ function drawCableFrame(
     resolveTracks(input, packets, nowMs, animate);
   let passivePaths = cache.passivePaths;
   if (!passivePaths || cache.passiveInput !== input || cache.passiveTrackCount !== cableTracks.length) {
-    passivePaths = passiveCablePaths(input, cableTracks);
+    passivePaths = passiveCablePaths(input, cableTracks, cache.paint);
     cache.passiveInput = input;
     cache.passiveTrackCount = cableTracks.length;
     cache.passivePaths = passivePaths;
@@ -298,23 +294,23 @@ function drawCableFrame(
 
   if (passivePaths.length > 0) {
     ctx.save();
-    ctx.setLineDash(dashIntervals);
-    ctx.lineDashOffset = -dashPhase;
-    ctx.strokeStyle = passiveDashColor;
+    ctx.setLineDash([5 * DP_TO_PX, 4 * DP_TO_PX]);
+    ctx.lineDashOffset = animate ? -((nowMs * 0.018) % (9 * DP_TO_PX)) : 0;
+    ctx.strokeStyle = cache.paint.withAlpha(themePrimaryColor, input.isDark ? 0.32 : 0.34);
     ctx.lineWidth = 1.5 * DP_TO_PX;
     ctx.lineCap = 'round';
     for (const path of passivePaths) ctx.stroke(path);
     ctx.restore();
   }
-  paintCables(ctx, cableTracks, input, forwardFlyingRequests);
+  paintCables(ctx, cableTracks, input, forwardFlyingRequests, cache.paint);
   for (const packet of packets) {
     const progress = packetProgress(packet, nowMs);
     const track = packetTracks.get(packet.requestId);
-    const path = buildCablePath(track ?? packet);
+    const path = cache.paint.buildCablePath(track ?? packet);
     const distance = (packet.isForward ? progress : 1 - progress) * path.length;
     const baseColor = track?.color ?? hostReturnColor(packet.host, input.isDark);
     const isDimmed = input.highlightedRequestId != null && input.highlightedRequestId !== packet.requestId;
-    drawCometPacket(ctx, path, distance, baseColor, isDimmed ? 0.16 : 1, packet.isForward, input.isDark);
+    drawCometPacket(ctx, cache.paint.withAlpha, path, distance, baseColor, isDimmed ? 0.16 : 1, packet.isForward, input.isDark);
   }
   return nextFrame;
 }
@@ -393,9 +389,9 @@ function mountCableCanvas(
   let lastDrawPerfMs = -Infinity;
   let disposed = false;
   const resolveTracks = createCableTracks(canvas);
-  const cache = {
-    lastPaintInput: undefined as FrameInput | undefined,
-    lastPaintTracks: [] as ColoredTrack[],
+  const cache: FrameCache = {
+    paint: createCablePaintCache(),
+    lastPaintTracks: [],
     lastPaintTheme: '',
     lastPaintAnimated: false,
     hadPackets: false,

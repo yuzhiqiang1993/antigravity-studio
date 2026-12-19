@@ -1,6 +1,6 @@
 import type { Point } from '../../../domain/topology/types';
 import { packetTravel, type CableTrack } from './TopologyFlightPackets';
-import { withAlpha } from './canvasColorUtils';
+import type { createCanvasColors } from './canvasColorUtils';
 
 /** 6 级渐层彗星拖尾规格 */
 const COMET_TAIL_SPECS: Array<{ offsetDp: number; radiusDp: number; alphaRatio: number }> = [
@@ -37,25 +37,11 @@ export function samePaintedTracks(previous: CableTrack[], next: CableTrack[]): b
   );
 }
 
-export const strokePathCache = new Map<string, Path2D>();
-
-export function buildStrokePath(from: Point, to: Point, secondFrom?: Point, secondTo?: Point): Path2D {
-  const key = `${from.x},${from.y}|${to.x},${to.y}|${secondFrom?.x},${secondFrom?.y}|${secondTo?.x},${secondTo?.y}`;
-  const cached = strokePathCache.get(key);
-  if (cached) return cached;
-  const path = new Path2D();
-  traceCubic(path, from, to);
-  if (secondFrom && secondTo) traceCubic(path, secondFrom, secondTo);
-  if (strokePathCache.size >= 128) strokePathCache.delete(strokePathCache.keys().next().value!);
-  strokePathCache.set(key, path);
-  return path;
-}
-
 interface CubicPath {
   points: [Point, Point, Point, Point];
   length: number;
   /** 累计弧长表，用于按像素距离反查坐标 */
-  lut: Array<{ t: number; distance: number }>;
+  lut: Float64Array;
 }
 
 const SAMPLE_COUNT = 64;
@@ -78,15 +64,14 @@ function buildCubicPath(from: Point, to: Point): CubicPath {
     to,
   ];
 
-  const lut: Array<{ t: number; distance: number }> = [];
+  const lut = new Float64Array(SAMPLE_COUNT + 1);
   let total = 0;
   let previous = from;
-  lut.push({ t: 0, distance: 0 });
   for (let i = 1; i <= SAMPLE_COUNT; i += 1) {
     const t = i / SAMPLE_COUNT;
     const current = cubicAt(points, t);
     total += Math.hypot(current.x - previous.x, current.y - previous.y);
-    lut.push({ t, distance: total });
+    lut[i] = total;
     previous = current;
   }
   return { points, length: total, lut };
@@ -114,17 +99,16 @@ function positionAtDistance(path: CubicPath, distance: number): Point {
   let high = lut.length - 1;
   while (low < high) {
     const mid = (low + high) >> 1;
-    if (lut[mid].distance < clamped) {
+    if (lut[mid] < clamped) {
       low = mid + 1;
     } else {
       high = mid;
     }
   }
   const prev = lut[low - 1];
-  const curr = lut[low];
-  const span = curr.distance - prev.distance;
-  const ratio = span <= 0 ? 0 : (clamped - prev.distance) / span;
-  const t = prev.t + (curr.t - prev.t) * ratio;
+  const span = lut[low] - prev;
+  const ratio = span <= 0 ? 0 : (clamped - prev) / span;
+  const t = (low - 1 + ratio) / SAMPLE_COUNT;
   return cubicAt(path.points, t);
 }
 
@@ -135,22 +119,42 @@ interface CablePath {
   length: number;
 }
 
-const cablePathCache = new Map<string, CablePath>();
+const PATH_CACHE_LIMIT = 128;
 
-export function buildCablePath(track: Pick<CableTrack, 'from' | 'hubLeft' | 'hubRight' | 'to'>): CablePath {
-  const key = `${track.from.x},${track.from.y}|${track.hubLeft.x},${track.hubLeft.y}|${track.hubRight.x},${track.hubRight.y}|${track.to.x},${track.to.y}`;
-  const cached = cablePathCache.get(key);
-  if (cached) return cached;
-  const left = buildCubicPath(track.from, track.hubLeft);
-  const hub = buildCubicPath(track.hubLeft, track.hubRight);
-  const right = buildCubicPath(track.hubRight, track.to);
-  const path = { left, hub, right, length: left.length + hub.length + right.length };
-  if (cablePathCache.size >= 128) {
-    const oldestKey = cablePathCache.keys().next().value;
-    if (oldestKey !== undefined) cablePathCache.delete(oldestKey);
+// 路径与画布共用生命周期，窗口关闭或拓扑卸载时释放原生 Path2D。
+export function createCablePaths() {
+  const cablePathCache = new Map<string, CablePath>();
+  const strokePathCache = new Map<string, Path2D>();
+
+  function buildStrokePath(from: Point, to: Point, secondFrom?: Point, secondTo?: Point): Path2D {
+    const key = `${from.x},${from.y}|${to.x},${to.y}|${secondFrom?.x},${secondFrom?.y}|${secondTo?.x},${secondTo?.y}`;
+    const cached = strokePathCache.get(key);
+    if (cached) return cached;
+    const path = new Path2D();
+    traceCubic(path, from, to);
+    if (secondFrom && secondTo) traceCubic(path, secondFrom, secondTo);
+    if (strokePathCache.size >= PATH_CACHE_LIMIT) strokePathCache.delete(strokePathCache.keys().next().value!);
+    strokePathCache.set(key, path);
+    return path;
   }
-  cablePathCache.set(key, path);
-  return path;
+
+  function buildCablePath(track: Pick<CableTrack, 'from' | 'hubLeft' | 'hubRight' | 'to'>): CablePath {
+    const key = `${track.from.x},${track.from.y}|${track.hubLeft.x},${track.hubLeft.y}|${track.hubRight.x},${track.hubRight.y}|${track.to.x},${track.to.y}`;
+    const cached = cablePathCache.get(key);
+    if (cached) return cached;
+    const left = buildCubicPath(track.from, track.hubLeft);
+    const hub = buildCubicPath(track.hubLeft, track.hubRight);
+    const right = buildCubicPath(track.hubRight, track.to);
+    const path = { left, hub, right, length: left.length + hub.length + right.length };
+    if (cablePathCache.size >= PATH_CACHE_LIMIT) {
+      const oldestKey = cablePathCache.keys().next().value;
+      if (oldestKey !== undefined) cablePathCache.delete(oldestKey);
+    }
+    cablePathCache.set(key, path);
+    return path;
+  }
+
+  return { buildStrokePath, buildCablePath };
 }
 
 export function positionOnCable(path: CablePath, distance: number): Point {
@@ -167,6 +171,7 @@ function traceCubic(ctx: CanvasRenderingContext2D | Path2D, from: Point, to: Poi
 
 export function drawCometPacket(
   ctx: CanvasRenderingContext2D,
+  withAlpha: ReturnType<typeof createCanvasColors>['withAlpha'],
   path: CablePath,
   distance: number,
   color: string,

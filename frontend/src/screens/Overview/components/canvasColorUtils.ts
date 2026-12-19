@@ -1,19 +1,6 @@
 import { lightenColor } from './sessionColors';
 
-const colorCache = new Map<string, { r: number; g: number; b: number } | null>();
-const lightenCache = new Map<string, string>();
-
-export function cachedLightenColor(color: string, ratio: number): string {
-  const key = `${color}|${ratio}`;
-  const hit = lightenCache.get(key);
-  if (hit !== undefined) return hit;
-  const val = lightenColor(color, ratio);
-  lightenCache.set(key, val);
-  return val;
-}
-
 function parseColor(color: string): { r: number; g: number; b: number } | null {
-  if (colorCache.has(color)) return colorCache.get(color) ?? null;
   let parsed: { r: number; g: number; b: number } | null = null;
 
   const hex = color.trim();
@@ -44,16 +31,39 @@ function parseColor(color: string): { r: number; g: number; b: number } | null {
   if (parsed && (!Number.isFinite(parsed.r) || !Number.isFinite(parsed.g) || !Number.isFinite(parsed.b))) {
     parsed = null;
   }
-  colorCache.set(color, parsed);
   return parsed;
 }
 
-/** 为任意 hex / rgb 颜色附加透明度（兼容 rgba 入参：仅替换 alpha 通道） */
-export function withAlpha(color: string, alpha: number): string {
-  const clamped = Math.max(0, Math.min(1, alpha));
-  const parsed = parseColor(color);
-  if (!parsed) return color;
-  return `rgba(${parsed.r}, ${parsed.g}, ${parsed.b}, ${clamped})`;
+const COLOR_CACHE_LIMIT = 128;
+
+export function createCanvasColors() {
+  const colorCache = new Map<string, { r: number; g: number; b: number } | null>();
+  const lightenCache = new Map<string, string>();
+
+  function cachedLightenColor(color: string, ratio: number): string {
+    const key = `${color}|${ratio}`;
+    const hit = lightenCache.get(key);
+    if (hit !== undefined) return hit;
+    const val = lightenColor(color, ratio);
+    if (lightenCache.size >= COLOR_CACHE_LIMIT) lightenCache.clear();
+    lightenCache.set(key, val);
+    return val;
+  }
+
+  /** 为任意 hex / rgb 颜色附加透明度（兼容 rgba 入参：仅替换 alpha 通道） */
+  function withAlpha(color: string, alpha: number): string {
+    const clamped = Math.max(0, Math.min(1, alpha));
+    let parsed = colorCache.get(color);
+    if (parsed === undefined) {
+      parsed = parseColor(color);
+      if (colorCache.size >= COLOR_CACHE_LIMIT) colorCache.clear();
+      colorCache.set(color, parsed);
+    }
+    if (!parsed) return color;
+    return `rgba(${parsed.r}, ${parsed.g}, ${parsed.b}, ${clamped})`;
+  }
+
+  return { withAlpha, cachedLightenColor };
 }
 
 export function isTransparent(color: string): boolean {

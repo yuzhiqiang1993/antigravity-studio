@@ -352,6 +352,43 @@ function mountHubAnimation(canvas: HTMLCanvasElement, ctx: CanvasRenderingContex
   };
 }
 
+function HubMark({ markRef, markId, contentDescription, primary }: {
+  markRef: React.RefObject<SVGSVGElement | null>;
+  markId: string;
+  contentDescription: string;
+  primary: string;
+}) {
+  return (
+    <svg
+      ref={markRef}
+      role="img"
+      aria-label={contentDescription}
+      className="h-[60px] w-[60px]"
+      viewBox="0 0 1024 1024"
+      fill={primary}
+    >
+      <defs>
+        <mask id={`${markId}-mask`} maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024" style={{ maskType: 'alpha' }}>
+          <image href="/ic_logo_transparent.svg" width="1024" height="1024" />
+        </mask>
+        {HUB_TENTACLES.map(({ points }, index) => (
+          <clipPath key={index} id={`${markId}-arm-${index}`}>
+            <polygon points={points} />
+          </clipPath>
+        ))}
+      </defs>
+      <path mask={`url(#${markId}-mask)`} d="M0 0H540V1024H0Z M540 520H1024V580H540Z" />
+      {HUB_TENTACLES.map((_, index) => (
+        <g key={index} data-hub-tentacle={index}>
+          <g clipPath={`url(#${markId}-arm-${index})`}>
+            <rect width="1024" height="1024" mask={`url(#${markId}-mask)`} />
+          </g>
+        </g>
+      ))}
+    </svg>
+  );
+}
+
 export function HubCenterVisual({
   iconRef,
   primary,
@@ -428,33 +465,7 @@ export function HubCenterVisual({
         className="relative flex h-[62px] w-[62px] cursor-pointer items-center justify-center transition-transform duration-75"
         style={{ willChange: 'transform' }}
       >
-        <svg
-          ref={markRef}
-          role="img"
-          aria-label={contentDescription}
-          className="h-[60px] w-[60px]"
-          viewBox="0 0 1024 1024"
-          fill={primary}
-        >
-          <defs>
-            <mask id={`${markId}-mask`} maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024" style={{ maskType: 'alpha' }}>
-              <image href="/ic_logo_transparent.svg" width="1024" height="1024" />
-            </mask>
-            {HUB_TENTACLES.map(({ points }, index) => (
-              <clipPath key={index} id={`${markId}-arm-${index}`}>
-                <polygon points={points} />
-              </clipPath>
-            ))}
-          </defs>
-          <path mask={`url(#${markId}-mask)`} d="M0 0H540V1024H0Z M540 520H1024V580H540Z" />
-          {HUB_TENTACLES.map((_, index) => (
-            <g key={index} data-hub-tentacle={index}>
-              <g clipPath={`url(#${markId}-arm-${index})`}>
-                <rect width="1024" height="1024" mask={`url(#${markId}-mask)`} />
-              </g>
-            </g>
-          ))}
-        </svg>
+        <HubMark markRef={markRef} markId={markId} contentDescription={contentDescription} primary={primary} />
       </div>
     </div>
   );

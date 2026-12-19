@@ -165,8 +165,8 @@ function setup(component = 'TopologyCanvas') {
   };
   dependencies.useLayoutEffect = dependencies.useEffect;
   const api = new Function(...Object.keys(dependencies), `${code}\nreturn {
-    TopologyFlightPackets, packetProgress, packetTravel, buildCablePath, positionOnCable, TopologyCanvas,
-    buildStrokePath, strokePathCache, HubCenterVisual,
+    TopologyFlightPackets, packetProgress, packetTravel, positionOnCable, TopologyCanvas,
+    createCablePaths, ...createCablePaths(), HubCenterVisual,
     CardMotion: ({ ref, options }) => useTopologyCardMotion(ref, options),
     ListFlip: ({ ref, layoutKey, onMotion }) => useTopologyListFlip(ref, layoutKey, onMotion),
   };`)(...Object.values(dependencies));
@@ -364,7 +364,13 @@ test('native stroke paths keep the original curves, share geometry and bound lay
   assert.equal(api.buildStrokePath({ ...track.from }, track.hubLeft, track.hubRight, track.to), path);
   assert.notEqual(api.buildStrokePath(track.from, track.hubLeft), path);
   for (let i = 0; i < 200; i++) api.buildStrokePath({ x: i, y: 10 }, track.to);
-  assert.equal(api.strokePathCache.size, 128);
+  const full = api.stats.paths;
+  api.buildStrokePath({ x: 72, y: 10 }, track.to);
+  assert.equal(api.stats.paths, full, 'the latest 128 paths remain cached');
+  api.buildStrokePath({ x: 71, y: 10 }, track.to);
+  assert.equal(api.stats.paths, full + 1, 'older geometry is evicted');
+  const other = api.createCablePaths();
+  assert.notEqual(other.buildStrokePath({ x: 71, y: 10 }, track.to), api.buildStrokePath({ x: 71, y: 10 }, track.to));
 });
 
 test('settled thinking cables sleep without polling, while hover, geometry, theme and DPR still invalidate', () => {

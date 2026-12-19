@@ -92,6 +92,7 @@ function isLocalAction(session: TopologySession): boolean {
 }
 
 interface LaunchState {
+  flights: Set<Flight>;
   forwardLaunched: boolean;
   nextReplyAtMs: number | null;
   retiredAtMs: number | null;
@@ -116,11 +117,27 @@ export class TopologyFlightPackets {
     for (const session of sessions) {
       const delivered = !isLocalAction(session) && hasDeliveredReply(session.phase);
       this.requests.set(session.requestId, {
+        flights: new Set(),
         forwardLaunched: true,
         nextReplyAtMs: delivered ? nowMs + RETURN_DURATION_MS : null,
         retiredAtMs: null,
       });
     }
+  }
+
+  // 终点帧交付后才回收。保留发射顺序，每次只更新本请求的轨迹。
+  private retireFlights(nowMs: number, animate: boolean) {
+    let kept = 0;
+    for (const flight of this.flights) {
+      if (animate && !flight.arrived) {
+        this.flights[kept++] = flight;
+      } else {
+        this.requests.get(flight.requestId)?.flights.delete(flight);
+      }
+    }
+    this.flights.length = kept;
+    // 本帧仍在场的请求会清除退场时间，其他请求沿用首个退场帧。
+    for (const launch of this.requests.values()) launch.retiredAtMs ??= nowMs;
   }
 
   update(
@@ -132,18 +149,12 @@ export class TopologyFlightPackets {
     nowMs: number,
     animate: boolean
   ): FlightPacket[] {
-    // 先交付一次终点帧，再回收；跨帧越过结束时间也不能漏掉抵达。
-    this.flights = this.flights.filter((flight) => !flight.arrived);
-    if (!animate) this.flights = [];
-
-    const currentRequests = new Set(sessions.map((session) => session.requestId));
-
-    // 已发出的光球独立飞到终点，不受会话退场或其他光球发射影响。
-
+    this.retireFlights(nowMs, animate);
     sessions.forEach((session, index) => {
       let launch = this.requests.get(session.requestId);
       if (!launch) {
         launch = {
+          flights: new Set(),
           forwardLaunched: false,
           nextReplyAtMs: null,
           retiredAtMs: null,
@@ -161,8 +172,7 @@ export class TopologyFlightPackets {
       if (!validTrack && animate) return;
 
       // 卡片移动时跟随同一个请求；请求替换或退场后保留最后一条完整轨迹直到抵达。
-      for (const flight of this.flights) {
-        if (flight.requestId !== session.requestId) continue;
+      for (const flight of launch.flights) {
         const packet = flight.packet;
         if (
           !Object.is(packet.from.x, from.x) || !Object.is(packet.from.y, from.y) ||
@@ -174,12 +184,12 @@ export class TopologyFlightPackets {
         }
       }
 
-      const launchPacket = (isForward: boolean, startMs: number) => {
-        this.flights.push({
+      const launchPacket = (isForward: boolean) => {
+        const flight: Flight = {
           requestId: session.requestId,
           packet: {
             requestId: session.requestId,
-            startedAtMs: startMs,
+            startedAtMs: nowMs,
             isForward,
             host: session.sourceHost,
             from,
@@ -188,7 +198,9 @@ export class TopologyFlightPackets {
             to,
             durationMs: packetDurationMs(isForward),
           },
-        });
+        };
+        launch.flights.add(flight);
+        this.flights.push(flight);
       };
 
       const local = isLocalAction(session);
@@ -197,7 +209,7 @@ export class TopologyFlightPackets {
         launch.forwardLaunched = true;
         // 基线之外的新请求从起点完整播放，不按轮询时的请求年龄跳过路程。
         if (animate && session.exitAlpha >= 1 && !local && (isPhaseInFlight(session.phase) || delivered)) {
-          launchPacket(true, nowMs);
+          launchPacket(true);
         }
       }
 
@@ -205,16 +217,13 @@ export class TopologyFlightPackets {
       const next = launch.nextReplyAtMs;
       if (next === null || (session.phase === 'STREAMING_BACK' && nowMs >= next)) {
         // 不补发后台积压周期，也不倒填起飞时间：新球始终从起点出发。
-        if (animate && session.exitAlpha >= 1) launchPacket(false, nowMs);
+        if (animate && session.exitAlpha >= 1) launchPacket(false);
         launch.nextReplyAtMs = nowMs + RETURN_DURATION_MS;
       }
     });
 
-    const inFlightRequests = new Set(this.flights.map((flight) => flight.requestId));
     for (const [key, launch] of this.requests) {
-      if (currentRequests.has(key)) continue;
-      launch.retiredAtMs ??= nowMs;
-      if (!inFlightRequests.has(key) && nowMs - launch.retiredAtMs >= TOPOLOGY_FADE_OUT_MS) {
+      if (launch.retiredAtMs !== null && !launch.flights.size && nowMs - launch.retiredAtMs >= TOPOLOGY_FADE_OUT_MS) {
         this.requests.delete(key);
       }
     }

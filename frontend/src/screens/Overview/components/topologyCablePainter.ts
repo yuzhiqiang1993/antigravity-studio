@@ -1,8 +1,8 @@
 import type { HostKey, Point, TopologySession } from '../../../domain/topology/types';
 import { hasDeliveredReply, isPhaseInFlight, isZeroPoint } from '../../../domain/topology/types';
 import type { CableTrack } from './TopologyFlightPackets';
-import { cachedLightenColor, isTransparent, withAlpha } from './canvasColorUtils';
-import { DP_TO_PX, buildStrokePath } from './topologyBezierMath';
+import { createCanvasColors, isTransparent } from './canvasColorUtils';
+import { DP_TO_PX, createCablePaths } from './topologyBezierMath';
 
 export interface TopologyCanvasProps {
   hostAnchors: Point[];
@@ -32,7 +32,13 @@ export type FrameInput = Omit<
 
 export type ColoredTrack = CableTrack & { color: string };
 
-export function passiveCablePaths(input: FrameInput, cableTracks: ColoredTrack[]): Path2D[] {
+export function createCablePaintCache() {
+  return { ...createCablePaths(), ...createCanvasColors() };
+}
+
+type CablePaintCache = ReturnType<typeof createCablePaintCache>;
+
+export function passiveCablePaths(input: FrameInput, cableTracks: ColoredTrack[], { buildStrokePath }: CablePaintCache): Path2D[] {
   const passivePaths: Path2D[] = [];
   const hostCount = Math.min(input.hostAnchors.length, input.hubLeftAnchors.length);
   if (input.sessions.some((session) => !session.sourceHost)) return passivePaths;
@@ -69,6 +75,7 @@ export function paintCables(
   cableTracks: ColoredTrack[],
   input: FrameInput,
   forwardFlyingRequests: Set<string>,
+  { buildStrokePath, withAlpha, cachedLightenColor }: CablePaintCache,
 ): void {
   if (cableTracks.length === 0) return;
   ctx.save();
