@@ -24,10 +24,7 @@ const (
 	activityAuxiliaryCompressionStatesSQL = "'title_generation', 'chapter_title', 'agent_monitoring', 'web_search', 'terminal_classifier', 'compression_task', 'prompt_optimize'"
 )
 
-// *sql.Row 和 *sql.Rows 的共同扫描接口。
-type rowScanner interface{ Scan(dest ...any) error }
-
-func scanFullActivityLog(scanner rowScanner) (model.ActivityLog, error) {
+func scanFullActivityLog(scanner *sql.Rows) (model.ActivityLog, error) {
 	var l model.ActivityLog
 	var isOfficial, isRelayed, hasPayload, isSubagent int
 
@@ -141,7 +138,7 @@ func (s *ActivityStore) QueryLogs(page, pageSize int, search, modelID string, st
 	return s.QueryLogsMulti(page, pageSize, search, modelID, statusCode, nil)
 }
 
-func (s *ActivityStore) queryLogStatistics(statsWhereSQL string, statsArgs []any) (model.ActivityStatistics, error) {
+func (s *ActivityStore) queryLogStatistics(selection activitySelection) (model.ActivityStatistics, int, error) {
 	// 1. 统计筛选范围内（不受状态过滤截断，确保全部/异常总数基线稳定）的 6 大 KPI：
 	//    - 首字/耗时/速率只取成功请求（2xx–3xx 且无终态错误）；
 	//    - 生成速率要求 Version 5 且无不可测原因，另给 E2E 回退；
@@ -158,7 +155,12 @@ func (s *ActivityStore) queryLogStatistics(statsWhereSQL string, statsArgs []any
 	const noGenerationsSQL = `(model_identity_json IS NULL OR instr(model_identity_json, '"generations"') = 0)`
 	const baseCacheEligible = cacheEligible + " and " + noGenerationsSQL
 
-	statsQuery := fmt.Sprintf(`SELECT count(*),
+	// 同一次聚合返回状态过滤后的总数，避免分页再执行一次相同筛选。
+	count := "count(*)"
+	if selection.band != "" {
+		count = "count(CASE WHEN " + selection.band + " THEN 1 END)"
+	}
+	statsQuery := fmt.Sprintf(`SELECT count(*), %s,
 	                      coalesce(count(case when %s then 1 end), 0),
 	                      coalesce(avg(case when %s then first_token_ms end), 0),
 	                      coalesce(count(case when %s then 1 end), 0),
@@ -172,13 +174,14 @@ func (s *ActivityStore) queryLogStatistics(statsWhereSQL string, statsArgs []any
 	                      coalesce(sum(case when %s then coalesce(input_tokens, 0) + cache_read_tokens + coalesce(cache_write_tokens, 0) end), 0),
 	                      coalesce(count(case when %s then 1 end), 0)
 	               FROM activity_logs%s`,
-		activityFailedSQL, ttftEligible, ttftEligible, tpsEligible, tpsEligible, e2eEligible, totalGeneratedSQL, e2eEligible,
-		durationEligible, durationEligible, baseCacheEligible, baseCacheEligible, baseCacheEligible, statsWhereSQL)
+		count, activityFailedSQL, ttftEligible, ttftEligible, tpsEligible, tpsEligible, e2eEligible, totalGeneratedSQL, e2eEligible,
+		durationEligible, durationEligible, baseCacheEligible, baseCacheEligible, baseCacheEligible, selection.base)
 	var stats model.ActivityStatistics
 	var baseCacheRead, baseCacheInput int64
 	var baseCacheSamples int
-	err := s.db.QueryRow(statsQuery, statsArgs...).Scan(
-		&stats.TotalCount, &stats.FailedCount,
+	var filtered int
+	err := selection.row(s.db, statsQuery).Scan(
+		&stats.TotalCount, &filtered, &stats.FailedCount,
 		&stats.AverageFirstTokenMs, &stats.FirstTokenSamples,
 		&stats.AverageTps, &stats.TpsSamples,
 		&stats.AverageE2eTps, &stats.E2eTpsSamples,
@@ -186,9 +189,9 @@ func (s *ActivityStore) queryLogStatistics(statsWhereSQL string, statsArgs []any
 		&baseCacheRead, &baseCacheInput, &baseCacheSamples,
 	)
 	if err != nil {
-		return stats, err
+		return stats, 0, err
 	}
-	genRead, genInput, genSamples := s.queryGenerationCacheStats(statsWhereSQL, statsArgs)
+	genRead, genInput, genSamples := s.queryGenerationCacheStats(selection)
 	totalCacheRead := baseCacheRead + genRead
 	totalCacheInput := baseCacheInput + genInput
 	stats.CacheSamples = baseCacheSamples + genSamples
@@ -196,19 +199,16 @@ func (s *ActivityStore) queryLogStatistics(statsWhereSQL string, statsArgs []any
 		stats.CacheHitRate = float64(totalCacheRead) * 100.0 / float64(totalCacheInput)
 	}
 	if stats.TpsSamples > 0 || stats.E2eTpsSamples > 0 {
-		s.populateActivitySpeedPercentiles(&stats, statsWhereSQL, statsArgs)
+		s.populateActivitySpeedPercentiles(&stats, selection)
 	}
-	return stats, nil
+	return stats, filtered, nil
 }
 
 // queryGenerationCacheStats 对多轮工具纠偏记录按轮汇总已回报缓存，避免缺报轮次稀释命中率。
-func (s *ActivityStore) queryGenerationCacheStats(statsWhereSQL string, statsArgs []any) (read, input int64, samples int) {
+func (s *ActivityStore) queryGenerationCacheStats(selection activitySelection) (read, input int64, samples int) {
 	const cond = `model_identity_json IS NOT NULL AND instr(model_identity_json, '"generations"') > 0`
-	whereClause := " WHERE " + cond
-	if statsWhereSQL != "" {
-		whereClause = statsWhereSQL + " AND " + cond
-	}
-	rows, err := s.db.Query(`SELECT input_tokens, cache_read_tokens, cache_write_tokens, model_identity_json FROM activity_logs`+whereClause, statsArgs...)
+	whereClause := selection.base + " AND " + cond
+	rows, err := selection.query(s.db, `SELECT input_tokens, cache_read_tokens, cache_write_tokens, model_identity_json FROM activity_logs`+whereClause)
 	if err != nil {
 		return 0, 0, 0
 	}
@@ -239,13 +239,10 @@ func (s *ActivityStore) queryGenerationCacheStats(statsWhereSQL string, statsArg
 	return read, input, samples
 }
 
-func (s *ActivityStore) populateActivitySpeedPercentiles(stats *model.ActivityStatistics, statsWhereSQL string, statsArgs []any) {
+func (s *ActivityStore) populateActivitySpeedPercentiles(stats *model.ActivityStatistics, selection activitySelection) {
 	condSQL := "(" + activityPerformanceEligibleSQL + " AND (tokens_per_second > 0 OR duration_ms > 0))"
-	whereClause := " WHERE " + condSQL
-	if statsWhereSQL != "" {
-		whereClause = statsWhereSQL + " AND " + condSQL
-	}
-	rows, err := s.db.Query(`SELECT
+	whereClause := selection.base + " AND " + condSQL
+	rows, err := selection.query(s.db, `SELECT
 		coalesce(tokens_per_second, 0),
 		coalesce(speed_metrics_version, 0),
 		coalesce(speed_unmeasurable_reason, ''),
@@ -256,7 +253,7 @@ func (s *ActivityStore) populateActivitySpeedPercentiles(stats *model.ActivitySt
 		is_official_passthrough,
 		coalesce(tool_call_name, ''),
 		coalesce(extra_metadata_json, '')
-	FROM activity_logs`+whereClause, statsArgs...)
+	FROM activity_logs`+whereClause)
 	if err != nil {
 		return
 	}
@@ -316,10 +313,8 @@ func (s *ActivityStore) QueryLogsMulti(
 	if err != nil {
 		return model.ActivityLogPage{}, err
 	}
-	whereSQL, args := buildActivityWhere(search, modelID, statusCode, filter, bounds)
-	statsWhereSQL, statsArgs := buildActivityWhereWithoutStatus(search, modelID, statusCode, filter, bounds)
-
-	stats, err := s.queryLogStatistics(statsWhereSQL, statsArgs)
+	selection := buildActivityWhere(search, modelID, statusCode, filter, bounds)
+	stats, filteredTotal, err := s.queryLogStatistics(selection)
 	if err != nil {
 		return model.ActivityLogPage{}, err
 	}
@@ -330,10 +325,14 @@ func (s *ActivityStore) QueryLogsMulti(
 		FROM activity_logs
 		%s
 		ORDER BY timestamp DESC
-		LIMIT ? OFFSET ?`, fullActivityLogColumns, whereSQL)
+		LIMIT ? OFFSET ?`, fullActivityLogColumns, selection.where())
 
-	queryArgs := append(args, pageSize, offset)
-	rows, err := s.db.Query(querySQL, queryArgs...)
+	var rows *sql.Rows
+	if selection.values == "" {
+		rows, err = s.db.Query(querySQL, pageSize, offset)
+	} else {
+		rows, err = s.db.Query(querySQL, selection.values, pageSize, offset)
+	}
 	if err != nil {
 		return model.ActivityLogPage{}, err
 	}
@@ -349,14 +348,6 @@ func (s *ActivityStore) QueryLogsMulti(
 	}
 	if err := rows.Err(); err != nil {
 		return model.ActivityLogPage{}, err
-	}
-
-	filteredTotal := stats.TotalCount
-	if filter != nil && len(filter.Statuses) > 0 {
-		countQuery := fmt.Sprintf("SELECT count(*) FROM activity_logs%s", whereSQL)
-		if err := s.db.QueryRow(countQuery, args...).Scan(&filteredTotal); err != nil {
-			return model.ActivityLogPage{}, err
-		}
 	}
 
 	totalPages := max((filteredTotal+pageSize-1)/pageSize, 1)
