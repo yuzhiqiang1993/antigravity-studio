@@ -5,6 +5,7 @@ import { useTranslation } from '../../../i18n';
 import type { AccountInfo, AccountQuotaSnapshot, ModelQuotaInfo } from '../../../types';
 import {
   formatPoolCapacityPercent,
+  resolvePrimaryFiveHourQuota,
   formatQuotaPercent,
   formattedCountdown,
   quotaColorVar,
@@ -14,13 +15,6 @@ import {
   type UltraTierPreference,
 } from '../../../domain/quota/types';
 import { PoolQuotaMemberList } from './PoolQuotaMemberList';
-
-/** 选取用于展示的主 5h 指标：优先扣除周耗尽锁死后的真实可用 5h。 */
-export function resolvePrimaryFiveHourQuota(
-  summary?: PoolFamilyQuotaSummary | null,
-): PoolWindowQuota | null {
-  return summary?.effectiveFiveHour ?? summary?.fiveHour ?? null;
-}
 
 interface PoolQuotaPanelProps {
   summaries: PoolFamilyQuotaSummary[];
@@ -168,6 +162,41 @@ function buildWindowWarnings(
   return warnings;
 }
 
+function WindowCapacity({ label, quota, percent, barColor }: {
+  label: string;
+  quota: PoolWindowQuota | null;
+  percent: number;
+  barColor: string;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex items-baseline justify-between gap-2">
+      <span className="text-[12px] font-medium" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
+        {label}
+      </span>
+      {quota ? (
+        <StudioTooltip
+          text={t('accountsPoolQuotaRatioTooltip', { percent: formatQuotaPercent(percent) })}
+          position="above"
+        >
+          <div className="flex items-baseline gap-1 font-mono tabular-nums">
+            <span className="text-[14px] font-bold" style={{ color: barColor }}>
+              {formatPoolCapacityPercent(quota)}%
+            </span>
+            <span className="text-[11px] font-medium" style={{ color: 'var(--studio-text-muted)' }}>
+              / {quota.totalCapacityPercent}%
+            </span>
+          </div>
+        </StudioTooltip>
+      ) : (
+        <span className="font-mono text-[13.5px] font-bold tabular-nums" style={{ color: 'var(--studio-text-muted)' }}>
+          --
+        </span>
+      )}
+    </div>
+  );
+}
+
 function PoolWindowRow({
   label,
   quota,
@@ -194,30 +223,7 @@ function PoolWindowRow({
 
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="text-[12px] font-medium" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
-          {label}
-        </span>
-        {quota ? (
-          <StudioTooltip
-            text={t('accountsPoolQuotaRatioTooltip', { percent: formatQuotaPercent(pct) })}
-            position="above"
-          >
-            <div className="flex items-baseline gap-1 font-mono tabular-nums">
-              <span className="text-[14px] font-bold" style={{ color: barColor }}>
-                {formatPoolCapacityPercent(quota)}%
-              </span>
-              <span className="text-[11px] font-medium" style={{ color: 'var(--studio-text-muted)' }}>
-                / {quota.totalCapacityPercent}%
-              </span>
-            </div>
-          </StudioTooltip>
-        ) : (
-          <span className="font-mono text-[13.5px] font-bold tabular-nums" style={{ color: 'var(--studio-text-muted)' }}>
-            --
-          </span>
-        )}
-      </div>
+      <WindowCapacity label={label} quota={quota} percent={pct} barColor={barColor} />
 
       <div
         className="relative h-1.5 w-full overflow-hidden rounded-full"

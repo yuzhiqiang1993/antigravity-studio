@@ -63,15 +63,9 @@ const AccountTagFilterMenuContent: React.FC<AccountTagFilterMenuProps> = ({
  * - 右侧竖分隔线 + 「标签 ▾」下拉触发器；
  * - 下拉内容为 AccountTagFilterMenuContent。
  */
-interface AccountTagSearchFieldProps {
+interface AccountTagSearchFieldProps extends AccountTagFilterMenuProps {
   searchQuery: string;
   onSearchQueryChange: (query: string) => void;
-  selectedTag: string | null;
-  onSelectTag: (tag: string | null) => void;
-  allAvailableTags: string[];
-  tagCounts: Record<string, number>;
-  totalCount: number;
-  onManageTags?: () => void;
   width?: number | string;
   height?: number;
   showTagFilter?: boolean;
@@ -99,7 +93,6 @@ export const AccountTagSearchField: React.FC<AccountTagSearchFieldProps> = ({
   className = '',
 }) => {
   const { t } = useTranslation();
-  const [menuOpen, setMenuOpen] = useState(false);
 
   return (
     <div
@@ -141,58 +134,76 @@ export const AccountTagSearchField: React.FC<AccountTagSearchFieldProps> = ({
         </button>
       )}
 
-      {showTagFilter && (
-        <>
-          <div
-            className="h-5 w-px shrink-0"
-            style={{
-              backgroundColor:
-                'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
-            }}
-          />
-
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={() => setMenuOpen(true)}
-            className="flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 text-[12px] font-medium transition-colors hover:bg-black/5 disabled:cursor-not-allowed dark:hover:bg-white/10"
-            style={{ color: 'var(--md-sys-color-on-surface)' }}
-          >
-            <LocalOfferIcon size={15} style={{ color: 'var(--studio-icon-base)' }} />
-            <span>{t('accountsTagFilter')}</span>
-            <ChevronDownIcon size={14} style={{ color: 'var(--studio-icon-base)' }} />
-          </button>
-
-          <StudioDropdownMenu
-            open={menuOpen && !disabled}
-            onClose={() => setMenuOpen(false)}
-            align="right"
-            minWidth={220}
-          >
-            <AccountTagFilterMenuContent
-              selectedTag={selectedTag}
-              onSelectTag={(tag) => {
-                onSelectTag(tag);
-                setMenuOpen(false);
-              }}
-              allAvailableTags={allAvailableTags}
-              tagCounts={tagCounts}
-              totalCount={totalCount}
-              onManageTags={
-                onManageTags
-                  ? () => {
-                    setMenuOpen(false);
-                    onManageTags();
-                  }
-                  : undefined
-              }
-            />
-          </StudioDropdownMenu>
-        </>
-      )}
+      <AccountTagDropdown
+        selectedTag={selectedTag}
+        onSelectTag={onSelectTag}
+        allAvailableTags={allAvailableTags}
+        tagCounts={tagCounts}
+        totalCount={totalCount}
+        onManageTags={onManageTags}
+        disabled={disabled}
+        visible={showTagFilter}
+      />
     </div>
   );
 };
+
+function AccountTagDropdown({
+  selectedTag, onSelectTag, allAvailableTags, tagCounts, totalCount, onManageTags, disabled, visible,
+}: AccountTagFilterMenuProps & { disabled: boolean; visible: boolean }) {
+  const { t } = useTranslation();
+  const [menuOpen, setMenuOpen] = useState(false);
+  if (!visible) return null;
+  return (
+    <>
+      <div
+        className="h-5 w-px shrink-0"
+        style={{
+          backgroundColor:
+            'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
+        }}
+      />
+
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => setMenuOpen(true)}
+        className="flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 text-[12px] font-medium transition-colors hover:bg-black/5 disabled:cursor-not-allowed dark:hover:bg-white/10"
+        style={{ color: 'var(--md-sys-color-on-surface)' }}
+      >
+        <LocalOfferIcon size={15} style={{ color: 'var(--studio-icon-base)' }} />
+        <span>{t('accountsTagFilter')}</span>
+        <ChevronDownIcon size={14} style={{ color: 'var(--studio-icon-base)' }} />
+      </button>
+
+      <StudioDropdownMenu
+        open={menuOpen && !disabled}
+        onClose={() => setMenuOpen(false)}
+        align="right"
+        minWidth={220}
+      >
+        <AccountTagFilterMenuContent
+          selectedTag={selectedTag}
+          onSelectTag={(tag) => {
+            onSelectTag(tag);
+            setMenuOpen(false);
+          }}
+          allAvailableTags={allAvailableTags}
+          tagCounts={tagCounts}
+          totalCount={totalCount}
+          onManageTags={
+            onManageTags
+              ? () => {
+                setMenuOpen(false);
+                onManageTags();
+              }
+              : undefined
+          }
+        />
+      </StudioDropdownMenu>
+    </>
+  );
+}
 
 function renderSelectedTag(selectedTag: string, disabled: boolean, t: (key: I18nKey, params?: TranslationParams) => string, onSelectTag: (tag: string | null) => void): React.ReactNode {
   return <span

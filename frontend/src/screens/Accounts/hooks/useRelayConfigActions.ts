@@ -144,9 +144,10 @@ function useRelayMembership(
   { accounts, quotas, resolvedHostEmails }: UseRelayConfigActionsOptions,
   { excludedAccountSet }: ReturnType<typeof useRelaySettingsSnapshot>
 ) {
-  const poolAccountCount = relayCandidateSelectionState(
-    accounts, quotas, excludedAccountSet
-  ).selectedCount;
+  const poolAccountCount = useMemo(
+    () => relayCandidateSelectionState(accounts, quotas, excludedAccountSet).selectedCount,
+    [accounts, quotas, excludedAccountSet],
+  );
 
   // 仅以已确认的运行态宿主邮箱判定当前宿主账号，不回退到可能过期的 is_active 主账号，
   // 与后端 resolveCurrentHostAccountIDs 保持同源口径，避免冷启动或宿主离线时误锁单号代跑。

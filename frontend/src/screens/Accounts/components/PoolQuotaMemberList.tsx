@@ -76,7 +76,7 @@ export const PoolQuotaMemberList: React.FC<PoolQuotaMemberListProps> = ({
   isDark,
   onSelectUltraTier,
 }) => {
-  const { t, s } = useTranslation();
+  const { t } = useTranslation();
   if (members.length === 0) return null;
   const hasUltra = members.some((m) => m.tier === 'ULTRA');
 
@@ -103,69 +103,86 @@ export const PoolQuotaMemberList: React.FC<PoolQuotaMemberListProps> = ({
           borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 42%, transparent)',
         }}
       >
-        {members.map((member) => {
-          const account = accountsById.get(member.accountId);
-          const snapshot = quotas[member.accountId];
-          const isServing = servingAccountIds?.has(member.accountId) ?? false;
-          const displayEmail = isPrivacyMode ? maskEmail(member.email) : member.email;
-          const badge = resolveAccountTierBadge(snapshot, account?.profile?.tier ?? member.tier, isDark, account?.ultra_tier);
-          const inferredUltra = badge.tier === 'ULTRA' ? inferUltraTierFromSnapshot(snapshot) : null;
-          const isWeeklyLocked = member.status === 'weekly_locked';
-
-          return (
-            <div
-              key={member.accountId}
-              className="flex items-center justify-between gap-2 px-2.5 py-1.5"
-              style={{
-                borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 28%, transparent)',
-              }}
-            >
-              <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                <span
-                  aria-hidden="true"
-                  className="h-1.5 w-1.5 shrink-0 rounded-full"
-                  style={{ backgroundColor: statusDotColor(member, isServing) }}
-                />
-                <StudioTooltip text={displayEmail} position="above" className="min-w-0">
-                  <span
-                    className="block truncate font-mono text-[11px] font-medium"
-                    style={{ color: 'var(--md-sys-color-on-surface)' }}
-                  >
-                    {displayEmail}
-                  </span>
-                </StudioTooltip>
-                <AccountTierBadge
-                  badge={badge}
-                  s={s}
-                  compact
-                  inferredUltraTier={inferredUltra}
-                  onSelectUltraTier={
-                    account && onSelectUltraTier
-                      ? (tier) => onSelectUltraTier(account, tier)
-                      : null
-                  }
-                />
-              </div>
-
-              <div className="flex shrink-0 items-center gap-2">
-                {member.status === 'unsynced' ? (
-                  <span className="text-[10.5px]" style={{ color: 'var(--studio-text-muted)' }}>
-                    {t('accountsPoolQuotaMemberUnsynced')}
-                  </span>
-                ) : (
-                  <>
-                    {renderQuotaCell(t('accountsPoolQuotaFiveHourLabel'), member.fiveHourPercent, {
-                      locked: isWeeklyLocked,
-                      lockedLabel: t('accountsPoolQuotaMemberLocked'),
-                    })}
-                    {renderQuotaCell(t('accountsPoolQuotaWeeklyLabel'), member.weeklyPercent, {})}
-                  </>
-                )}
-              </div>
-            </div>
-          );
-        })}
+        {members.map((member) => (
+          <PoolMemberRow
+            key={member.accountId}
+            member={member}
+            account={accountsById.get(member.accountId)}
+            snapshot={quotas[member.accountId]}
+            isServing={servingAccountIds?.has(member.accountId) ?? false}
+            isPrivacyMode={isPrivacyMode}
+            isDark={isDark}
+            onSelectUltraTier={onSelectUltraTier}
+          />
+        ))}
       </div>
     </div>
   );
 };
+
+function PoolMemberRow({ member, account, snapshot, isServing, isPrivacyMode, isDark, onSelectUltraTier }: Pick<
+  PoolQuotaMemberListProps, 'isPrivacyMode' | 'isDark' | 'onSelectUltraTier'
+> & {
+  member: PoolMemberQuotaItem;
+  account?: AccountInfo;
+  snapshot?: AccountQuotaSnapshot;
+  isServing: boolean;
+}) {
+  const { s, t } = useTranslation();
+  const displayEmail = isPrivacyMode ? maskEmail(member.email) : member.email;
+  const badge = resolveAccountTierBadge(snapshot, account?.profile?.tier ?? member.tier, isDark, account?.ultra_tier);
+  const inferredUltra = badge.tier === 'ULTRA' ? inferUltraTierFromSnapshot(snapshot) : null;
+  const isWeeklyLocked = member.status === 'weekly_locked';
+
+  return (
+    <div
+      className="flex items-center justify-between gap-2 px-2.5 py-1.5"
+      style={{
+        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 28%, transparent)',
+      }}
+    >
+      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        <span
+          aria-hidden="true"
+          className="h-1.5 w-1.5 shrink-0 rounded-full"
+          style={{ backgroundColor: statusDotColor(member, isServing) }}
+        />
+        <StudioTooltip text={displayEmail} position="above" className="min-w-0">
+          <span
+            className="block truncate font-mono text-[11px] font-medium"
+            style={{ color: 'var(--md-sys-color-on-surface)' }}
+          >
+            {displayEmail}
+          </span>
+        </StudioTooltip>
+        <AccountTierBadge
+          badge={badge}
+          s={s}
+          compact
+          inferredUltraTier={inferredUltra}
+          onSelectUltraTier={
+            account && onSelectUltraTier
+              ? (tier) => onSelectUltraTier(account, tier)
+              : null
+          }
+        />
+      </div>
+
+      <div className="flex shrink-0 items-center gap-2">
+        {member.status === 'unsynced' ? (
+          <span className="text-[10.5px]" style={{ color: 'var(--studio-text-muted)' }}>
+            {t('accountsPoolQuotaMemberUnsynced')}
+          </span>
+        ) : (
+          <>
+            {renderQuotaCell(t('accountsPoolQuotaFiveHourLabel'), member.fiveHourPercent, {
+              locked: isWeeklyLocked,
+              lockedLabel: t('accountsPoolQuotaMemberLocked'),
+            })}
+            {renderQuotaCell(t('accountsPoolQuotaWeeklyLabel'), member.weeklyPercent, {})}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

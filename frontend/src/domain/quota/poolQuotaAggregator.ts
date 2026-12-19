@@ -384,3 +384,10 @@ export function isAccountPoolMember(
   if (!snapshot) return true;
   return !snapshot.isForbidden && !snapshot.isError;
 }
+
+/** 选取用于展示的主 5h 指标：优先扣除周耗尽锁死后的真实可用 5h。 */
+export function resolvePrimaryFiveHourQuota(
+  summary?: PoolFamilyQuotaSummary | null,
+): PoolWindowQuota | null {
+  return summary?.effectiveFiveHour ?? summary?.fiveHour ?? null;
+}
