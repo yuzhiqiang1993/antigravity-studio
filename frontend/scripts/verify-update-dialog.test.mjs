@@ -4,10 +4,11 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ZH_SETTINGS as s } from '../src/i18n/locales/zh-CN/settings.ts';
 import * as scaffold from '../src/components/ui/StudioDialogScaffold.tsx';
-import { UpdateDialog, getUpdateAssetPresentation } from '../src/components/update/UpdateDialog.tsx';
+import { UpdateDialog } from '../src/components/update/UpdateDialog.tsx';
 import { useUpdateStore } from '../src/stores/useUpdateStore.ts';
 import { StudioApi } from '../src/ipc/bindings.ts';
 import {
+  getUpdateAssetPresentation,
   buildUpdateMetaParts,
   countLiveInFlightSessions,
   getDownloadProgressInfo,
@@ -244,4 +245,17 @@ test('download progress can arrive before the first snapshot supplies release me
   await pending;
   assert.equal(useUpdateStore.getState().activeRelease?.latest_version, '1.2.0');
   assert.equal(useUpdateStore.getState().downloadState.bytes_downloaded, 512);
+});
+
+test('only the update RPC error tag controls the manual rate limit dialog', async () => {
+  for (const [message, restricted, display] of [
+    ['[rate_limited] retry later', true, 'retry later'],
+    ['[server_error] retry later', false, 'retry later'],
+    ['[network_error] upstream [rate_limited]', false, 'upstream [rate_limited]'],
+  ]) {
+    StudioApi.checkForUpdate = async () => { throw new Error(message); };
+    await useUpdateStore.getState().checkForUpdates(true);
+    assert.equal(useUpdateStore.getState().showUpdateRestrictedDialog, restricted);
+    assert.equal(useUpdateStore.getState().updateRestrictedError, display);
+  }
 });

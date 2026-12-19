@@ -24,10 +24,9 @@ import {
   formatUpdateSpeed,
   getDownloadProgressInfo,
   getUpdateAssetPresentation,
+  updateAvailability,
   isDownloadConnecting,
 } from '../../domain/update/updatePresentation';
-
-export { getUpdateAssetPresentation };
 
 interface UpdateDialogProps {
   result: UpdateCheckResult;
@@ -51,15 +50,9 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
   const { s } = useTranslation();
   const { liveCount, isIdleStable } = useStableInFlightGuard();
 
-  const status = downloadState.status;
-  const downloading = status === 'downloading';
-  const asset = getUpdateAssetPresentation(result, downloadState);
-  const completed = status === 'completed' && asset.matchesDownload;
-  const failed = status === 'failed';
-  const canDownload = result.has_update && Boolean(result.download_url) && Boolean(asset.name);
-  const canInstall = completed && canDownload && asset.canLaunch;
-  const canAutoInstall = completed && canDownload && Boolean(result.can_auto_install);
-  const hasActiveInFlight = completed && canAutoInstall && !isIdleStable;
+  const { asset, downloading, completed, failed, canDownload, canInstall, canAutoInstall } =
+    updateAvailability(result, downloadState);
+  const hasActiveInFlight = canAutoInstall && !isIdleStable;
 
   const startingDownload = useUpdateStore((st) => st.startingDownload);
   const cancelingDownload = useUpdateStore((st) => st.cancelingDownload);
@@ -77,15 +70,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
     notify.info(s.updateDialogBackgroundToast);
   };
 
-  const openReleases = async () => {
-    try {
-      const url = result.release_url || (await StudioApi.getAppInfo()).releases_url;
-      if (url) await StudioApi.openExternalURL(url);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : '';
-      notify.error(msg || s.commonUnknownError);
-    }
-  };
+  const openReleases = () => openReleasesPage(result.release_url, s.commonUnknownError);
 
   return (
     <StudioDialogScaffold
@@ -152,6 +137,16 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
     </StudioDialogScaffold>
   );
 };
+
+async function openReleasesPage(releaseURL: string | undefined, fallbackError: string) {
+  try {
+    const url = releaseURL || (await StudioApi.getAppInfo()).releases_url;
+    if (url) await StudioApi.openExternalURL(url);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : '';
+    notify.error(msg || fallbackError);
+  }
+}
 
 function UpdateSecondaryAction({ completed, downloading, installing, assetName, onIgnore }: {
   completed: boolean; downloading: boolean; installing: boolean; assetName: string; onIgnore: () => void;

@@ -21,7 +21,7 @@ import { useUpdateStore } from '../../../stores/useUpdateStore';
 import { installReadyUpdateWhenIdle } from '../../../hooks/useStableInFlightGuard';
 import {
   getDownloadProgressInfo,
-  getUpdateAssetPresentation,
+  updateAvailability,
 } from '../../../domain/update/updatePresentation';
 
 interface AboutSettingsSectionProps {
@@ -109,14 +109,10 @@ function useAboutUpdateState() {
   const autoInstall = useUpdateStore((state) => state.autoInstall);
 
   const hasUpdate = Boolean(activeRelease?.has_update);
-  const isDownloading = hasUpdate && downloadState.status === 'downloading';
+  const release = hasUpdate && activeRelease ? updateAvailability(activeRelease, downloadState) : null;
+  const isDownloading = release?.downloading ?? false;
   const downloadProgress = getDownloadProgressInfo(downloadState);
-  const isUpdateReady = Boolean(
-    hasUpdate &&
-      activeRelease &&
-      downloadState.status === 'completed' &&
-      getUpdateAssetPresentation(activeRelease, downloadState).matchesDownload,
-  );
+  const isUpdateReady = release?.completed ?? false;
   const canAutoInstallReady = Boolean(isUpdateReady && activeRelease?.can_auto_install);
 
   const handlePrimaryAction = async () => {

@@ -10,15 +10,18 @@ import { RELEASES_PAGE_URL } from '../../domain/update/projectLinks';
 /** 全局更新弹窗宿主，保证启动静默检查、侧栏红点和关于页共享同一份状态。 */
 export const UpdateDialogHost: React.FC = () => {
   const { s } = useTranslation();
-  const activeRelease = useUpdateStore((state) => state.activeRelease);
-  const downloadState = useUpdateStore((state) => state.downloadState);
-  const showUpdateDialog = useUpdateStore((state) => state.showUpdateDialog);
-  const restrictedError = useUpdateStore((state) => state.updateRestrictedError);
-  const showUpdateRestrictedDialog = useUpdateStore((state) => state.showUpdateRestrictedDialog);
+  const activeRelease = useUpdateStore((state) => state.showUpdateDialog ? state.activeRelease : null);
+  const downloadState = useUpdateStore((state) =>
+    state.showUpdateDialog && state.activeRelease ? state.downloadState : null,
+  );
+  const restrictedError = useUpdateStore((state) =>
+    state.showUpdateRestrictedDialog && !(state.showUpdateDialog && state.activeRelease)
+      ? state.updateRestrictedError : null,
+  );
   const setShowUpdateRestrictedDialog = useUpdateStore((state) => state.setShowUpdateRestrictedDialog);
   const dismissUpdateDialog = useUpdateStore((state) => state.dismissUpdateDialog);
   const ignoreActiveVersion = useUpdateStore((state) => state.ignoreActiveVersion);
-  if (showUpdateDialog && activeRelease) {
+  if (activeRelease && downloadState) {
     return (
       <UpdateDialog
         result={activeRelease}
@@ -29,7 +32,7 @@ export const UpdateDialogHost: React.FC = () => {
     );
   }
 
-  if (!showUpdateRestrictedDialog || !restrictedError) return null;
+  if (!restrictedError) return null;
 
   return (
     <StudioDialogScaffold

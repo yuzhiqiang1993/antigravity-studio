@@ -1,6 +1,5 @@
-import { BYTES_PER_KIB, BYTES_PER_MIB } from '../../utils/format.ts';
+import { BYTES_PER_KIB, BYTES_PER_MIB, formatBytes } from '../../utils/format.ts';
 import type { UpdateCheckResult, UpdateDownloadState } from '../../types/ipc';
-import { formatBytes } from '../../utils/format';
 
 interface BilingualChangelog {
   zh: string;
@@ -48,6 +47,22 @@ export function getUpdateAssetPresentation(
     format,
     canLaunch: Boolean(result.can_launch),
     matchesDownload: Boolean(name) && state.file_path?.split(/[\\/]/).pop() === name,
+  };
+}
+
+/** 状态与当前版本文件共同决定下载是否就绪。安装能力仍由后端给出。 */
+export function updateAvailability(result: UpdateCheckResult, state: UpdateDownloadState) {
+  const asset = getUpdateAssetPresentation(result, state);
+  const completed = state.status === 'completed' && asset.matchesDownload;
+  const canDownload = Boolean(result.has_update && result.download_url && asset.name);
+  return {
+    asset,
+    downloading: state.status === 'downloading',
+    failed: state.status === 'failed',
+    completed,
+    canDownload,
+    canInstall: completed && canDownload && asset.canLaunch,
+    canAutoInstall: completed && canDownload && Boolean(result.can_auto_install),
   };
 }
 

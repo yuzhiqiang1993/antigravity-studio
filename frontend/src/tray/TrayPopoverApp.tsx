@@ -12,7 +12,7 @@ import { StudioApi } from '../ipc/bindings';
 import { useUpdateStore } from '../stores/useUpdateStore';
 import {
   getDownloadProgressInfo,
-  getUpdateAssetPresentation,
+  updateAvailability,
 } from '../domain/update/updatePresentation';
 import { TrayDispatchView } from './TrayDispatchView';
 import { TrayUsageView } from './TrayUsageView';
@@ -39,9 +39,7 @@ function useUpdatePill(copy: TrayCopy, inFlightCount: number) {
   return useMemo(() => {
     if (!updateRelease?.has_update) return null;
     const version = updateRelease.latest_version;
-    const asset = getUpdateAssetPresentation(updateRelease, updateDownloadState);
-    const downloading = updateDownloadState.status === 'downloading';
-    const completed = updateDownloadState.status === 'completed' && asset.matchesDownload;
+    const { downloading, completed } = updateAvailability(updateRelease, updateDownloadState);
 
     if (downloading) {
       const progress = getDownloadProgressInfo(updateDownloadState);
