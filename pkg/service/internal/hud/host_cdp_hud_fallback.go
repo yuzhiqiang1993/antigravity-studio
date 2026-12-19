@@ -229,70 +229,67 @@ func buildHUDMetricsFromSessionDB(
 		ModelID:              modelID,
 	}
 
-	var perf *model.ComposerHUDPerfMetrics
-	if len(detail.Rows) > 0 {
-		var ttftPtr, durPtr *int64
-		if latestRow.FirstTokenMs > 0 {
-			v := latestRow.FirstTokenMs
-			ttftPtr = &v
-		}
-		if latestRow.DurationMs > 0 && latestRow.OutputTotal > 0 {
-			v := latestRow.DurationMs
-			durPtr = &v
-		}
-		var tpsPtr, e2ePtr *float64
-		var genDurPtr *int64
-		if latestRow.TokensPerSecond > 0 {
-			v := latestRow.TokensPerSecond
-			tpsPtr = &v
-			if latestRow.StreamingDurationMs > 0 {
-				g := latestRow.StreamingDurationMs
-				genDurPtr = &g
-			}
-		}
-		if latestRow.DurationMs > 0 && latestRow.OutputTotal > 0 {
-			e2e := math.Round((float64(latestRow.OutputTotal)*1000.0/float64(latestRow.DurationMs))*10) / 10
-			if e2e > 0 {
-				e2ePtr = &e2e
-			}
-		}
-		perf = &model.ComposerHUDPerfMetrics{
-			FirstTokenMs:            ttftPtr,
-			TokensPerSecond:         tpsPtr,
-			TpsEstimated:            tpsPtr != nil,
-			GenerationDurationMs:    genDurPtr,
-			EndToEndTokensPerSecond: e2ePtr,
-			DurationMs:              durPtr,
-			LastTurnDurationMs:      latestRow.DurationMs,
-			InputTokens:             positiveInt64Ptr(latestRow.InputTokens),
-			OutputTokens:            positiveInt64Ptr(latestRow.OutputTotal),
-			CacheReadTokens:         positiveInt64Ptr(latestRow.CacheRead),
-			CacheWriteTokens:        positiveInt64Ptr(latestRow.CacheWrite),
-			ReasoningTokens:         positiveInt64Ptr(latestRow.Reasoning),
-			EstimatedCostUsd:        latestCost,
-			SessionCostUsd:          dbAgg.TotalCostUSD,
-			SessionTotalTokens:      detail.TotalTokens,
-			ModelID:                 modelID,
-			Status:                  "ok",
-			Timestamp:               detail.UpdatedAtMs,
-			Scope:                   "conversation",
-			SourceKind:              "session_db",
-			SourceLabel:             srcLabel,
-		}
-		applySessionPerfFallback(perf, dbAgg, true)
-		applySessionAggregatesToPerf(perf, dbAgg, detail.StepCount)
-	}
-
 	return &model.ComposerHUDMetrics{
 		ConversationID: convID,
 		Language:       lang,
 		SourceKind:     "session_db",
 		SourceLabel:    srcLabel,
 		Context:        ctxMetrics,
-		Performance:    perf,
+		Performance:    sessionDBPerformance(detail, latestRow, dbAgg, latestCost, modelID, srcLabel),
 		Routing:        buildPassiveModelHUDRouting(s.Identities, modelID),
 		OptimizeStyle:  style,
 	}
+}
+
+func sessionDBPerformance(detail session.SessionDBHUDDetail, latestRow session.SessionDBGenRow, dbAgg hudSessionAggregates, latestCost float64, modelID, srcLabel string) *model.ComposerHUDPerfMetrics {
+	if len(detail.Rows) == 0 {
+		return nil
+	}
+	var ttftPtr, durPtr *int64
+	if latestRow.FirstTokenMs > 0 {
+		ttftPtr = new(latestRow.FirstTokenMs)
+	}
+	var tpsPtr, e2ePtr *float64
+	var genDurPtr *int64
+	if latestRow.TokensPerSecond > 0 {
+		tpsPtr = new(latestRow.TokensPerSecond)
+		if latestRow.StreamingDurationMs > 0 {
+			genDurPtr = new(latestRow.StreamingDurationMs)
+		}
+	}
+	if latestRow.DurationMs > 0 && latestRow.OutputTotal > 0 {
+		durPtr = new(latestRow.DurationMs)
+		e2e := math.Round((float64(latestRow.OutputTotal)*1000.0/float64(latestRow.DurationMs))*10) / 10
+		if e2e > 0 {
+			e2ePtr = &e2e
+		}
+	}
+	perf := &model.ComposerHUDPerfMetrics{
+		FirstTokenMs:            ttftPtr,
+		TokensPerSecond:         tpsPtr,
+		TpsEstimated:            tpsPtr != nil,
+		GenerationDurationMs:    genDurPtr,
+		EndToEndTokensPerSecond: e2ePtr,
+		DurationMs:              durPtr,
+		LastTurnDurationMs:      latestRow.DurationMs,
+		InputTokens:             positiveInt64Ptr(latestRow.InputTokens),
+		OutputTokens:            positiveInt64Ptr(latestRow.OutputTotal),
+		CacheReadTokens:         positiveInt64Ptr(latestRow.CacheRead),
+		CacheWriteTokens:        positiveInt64Ptr(latestRow.CacheWrite),
+		ReasoningTokens:         positiveInt64Ptr(latestRow.Reasoning),
+		EstimatedCostUsd:        latestCost,
+		SessionCostUsd:          dbAgg.TotalCostUSD,
+		SessionTotalTokens:      detail.TotalTokens,
+		ModelID:                 modelID,
+		Status:                  "ok",
+		Timestamp:               detail.UpdatedAtMs,
+		Scope:                   "conversation",
+		SourceKind:              "session_db",
+		SourceLabel:             srcLabel,
+	}
+	applySessionPerfFallback(perf, dbAgg, true)
+	applySessionAggregatesToPerf(perf, dbAgg, detail.StepCount)
+	return perf
 }
 
 func sessionDBHUDUsage(pricing PricingProvider, detail session.SessionDBHUDDetail) (hudSessionAggregates, session.SessionDBGenRow, float64) {

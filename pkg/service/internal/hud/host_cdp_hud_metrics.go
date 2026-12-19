@@ -23,7 +23,7 @@ func BuildMetrics(
 		ctx = context.Background()
 	}
 	style := model.PromptOptimizeStyleConcise
-	var cfgStore = s.ConfigStore
+	cfgStore := s.ConfigStore
 	optModel := CurrentOptimizeModel(cfgStore)
 	lang := CurrentLanguage(cfgStore)
 	started := time.Now()
@@ -66,36 +66,7 @@ func BuildMetrics(
 			out = applyInFlightHUDMetrics(s, base, sessionAgg, inFlight, convID, style, domLimit, lang, nowMs)
 		}
 	} else if out != nil {
-		var lastTs, lastEndMs int64
-		if out.Performance != nil {
-			lastTs = out.Performance.Timestamp
-			lastEndMs = lastTs
-			if turnDurMs := hudRealTurnDurationMs(out.Performance); turnDurMs > 0 {
-				lastEndMs += turnDurMs
-			}
-		}
-		if step, _, _, ok := FindValidLocalLiveStep(s, convID, lastTs, lastEndMs, true, nowMs); ok && step != nil {
-			actionKind, toolName, actionLabel, actionTarget := ResolveLocalStepActionForLang(step, lang)
-			localSess := model.ActiveSessionNodeState{
-				SessionID:      convID,
-				ActionKind:     actionKind,
-				ActionLabel:    actionLabel,
-				ToolCallName:   toolName,
-				ActionTarget:   actionTarget,
-				ElapsedSeconds: int(max(0, nowMs-step.StartedAtMs) / 1000),
-			}
-			out = applyLocalStepHUDMetrics(s, base, &localSess, convID, lang, nowMs)
-		} else if bg, ok := FindValidBackgroundTasksSummary(s, convID, nowMs); ok && bg.Count > 0 {
-			localSess := model.ActiveSessionNodeState{
-				SessionID:           convID,
-				ActionKind:          "background_task",
-				ActionLabel:         model.FormatBackgroundTaskLabelForLang(bg.Count, lang),
-				ActionTarget:        bg.ActionTarget,
-				BackgroundTaskCount: bg.Count,
-				ElapsedSeconds:      int(max(0, nowMs-bg.EarliestStartedAtMs) / 1000),
-			}
-			out = applyLocalStepHUDMetrics(s, base, &localSess, convID, lang, nowMs)
-		}
+		out = overlayLocalActivity(s, base, convID, lang, nowMs)
 	}
 	if cfgStore == nil || cfgStore.ReadOnlySnapshot().ConfigRevision == configRevision {
 		s.HUD.reconcileWorkingWindow(convID, out.Context, configRevision, started, hudMetricsModelIDs(out)...)
@@ -113,6 +84,40 @@ func BuildMetrics(
 	out.OptimizeModel = optModel
 	out.UpdatedAt = nowMs
 	return out
+}
+
+func overlayLocalActivity(s *Deps, base *model.ComposerHUDMetrics, convID, lang string, nowMs int64) *model.ComposerHUDMetrics {
+	var lastTs, lastEndMs int64
+	if base.Performance != nil {
+		lastTs = base.Performance.Timestamp
+		lastEndMs = lastTs
+		if turnDurMs := hudRealTurnDurationMs(base.Performance); turnDurMs > 0 {
+			lastEndMs += turnDurMs
+		}
+	}
+	if step, _, _, ok := FindValidLocalLiveStep(s, convID, lastTs, lastEndMs, true, nowMs); ok && step != nil {
+		actionKind, toolName, actionLabel, actionTarget := ResolveLocalStepActionForLang(step, lang)
+		localSess := model.ActiveSessionNodeState{
+			SessionID:      convID,
+			ActionKind:     actionKind,
+			ActionLabel:    actionLabel,
+			ToolCallName:   toolName,
+			ActionTarget:   actionTarget,
+			ElapsedSeconds: int(max(0, nowMs-step.StartedAtMs) / 1000),
+		}
+		return applyLocalStepHUDMetrics(s, base, &localSess, convID, lang, nowMs)
+	} else if bg, ok := FindValidBackgroundTasksSummary(s, convID, nowMs); ok && bg.Count > 0 {
+		localSess := model.ActiveSessionNodeState{
+			SessionID:           convID,
+			ActionKind:          "background_task",
+			ActionLabel:         model.FormatBackgroundTaskLabelForLang(bg.Count, lang),
+			ActionTarget:        bg.ActionTarget,
+			BackgroundTaskCount: bg.Count,
+			ElapsedSeconds:      int(max(0, nowMs-bg.EarliestStartedAtMs) / 1000),
+		}
+		return applyLocalStepHUDMetrics(s, base, &localSess, convID, lang, nowMs)
+	}
+	return base
 }
 
 // applyActiveSubagentHUDRouting 在 Studio 代理开启且主会话等待子代理时，
@@ -203,20 +208,7 @@ func resolveCommittedComposerHUDMetrics(
 ) (*model.ComposerHUDMetrics, hudSessionAggregates) {
 	// 1. 查询 L1（Gateway activity_logs）与本地 L2b（conversations/<id>.db）头部时间戳，防止在切换直连或停用网关后仍返回过期缓存。
 	l1Metrics, l1Agg, l1HasUsage := QueryGatewaySession(s, ctx, convID, style, domLimit, lang)
-	var dbDetail session.SessionDBHUDDetail
-	var dbOK bool
-	nowMs := time.Now().UnixMilli()
-	if skipSlowRPC && !hostDirect && l1Metrics != nil && l1HasUsage {
-		if cachedDetail, cachedOK, hit := s.HUD.loadStreamingDBCache(convID, nowMs); hit {
-			dbDetail, dbOK = cachedDetail, cachedOK
-		} else {
-			dbDetail, dbOK = ReadSessionDBHUDDetail(s, convID)
-			s.HUD.storeStreamingDBCache(convID, nowMs, dbDetail, dbOK)
-		}
-	} else {
-		dbDetail, dbOK = ReadSessionDBHUDDetail(s, convID)
-		s.HUD.storeStreamingDBCache(convID, nowMs, dbDetail, dbOK)
-	}
+	dbDetail, dbOK := s.sessionDetail(convID, skipSlowRPC && !hostDirect && l1Metrics != nil && l1HasUsage)
 	l1Stale := isHUDGatewaySnapshotStale(l1Metrics, dbDetail, dbOK, hostDirect)
 
 	dbSteps := 0
@@ -231,24 +223,15 @@ func resolveCommittedComposerHUDMetrics(
 		}
 	}
 
-	if l1Metrics != nil && l1HasUsage && !l1Stale && !hostDirect {
-		if l1Metrics.Context != nil && dbOK && (dbDetail.StepCount > 0 || l1Metrics.Context.StepsCount == 0) {
-			l1Metrics.Context.StepsCount = dbSteps
-		}
-		if dbOK {
-			applySessionAggregatesToPerf(l1Metrics.Performance, l1Agg, dbSteps)
-		}
-		return l1Metrics, l1Agg
-	}
-
+	gatewayReady := l1Metrics != nil && l1HasUsage && !l1Stale
 	// 2. 查询 L2a（宿主语言服务 ConnectRPC GetCascadeTrajectoryGeneratorMetadata）。
-	if !skipSlowRPC {
+	if !skipSlowRPC && (hostDirect || !gatewayReady) {
 		if l2aMetrics := queryHUDCascadeRPCSnapshot(s, ctx, hostType, convID, style, domLimit, lang); l2aMetrics != nil {
 			return mergeCascadeHUDMetrics(l1Metrics, l2aMetrics, l1HasUsage, l1Stale, l1Agg, dbDetail, dbOK, dbSteps, hostDirect), l1Agg
 		}
 	}
 
-	if l1Metrics != nil && l1HasUsage && !l1Stale {
+	if gatewayReady {
 		if l1Metrics.Context != nil && dbOK && (dbDetail.StepCount > 0 || l1Metrics.Context.StepsCount == 0) {
 			l1Metrics.Context.StepsCount = dbSteps
 		}
@@ -291,6 +274,19 @@ func resolveCommittedComposerHUDMetrics(
 
 	// 5. L0：合法会话 ID 但尚无任何持久化记录。
 	return buildEmptyComposerHUDMetrics(convID, style, lang, time.Now().UnixMilli()), l1Agg
+}
+
+// 流式网关指标可短暂复用会话详情。直连或没有可用网关统计时继续读取宿主最新记录。
+func (s *Deps) sessionDetail(convID string, reuse bool) (session.SessionDBHUDDetail, bool) {
+	now := time.Now().UnixMilli()
+	if reuse {
+		if detail, ok, hit := s.HUD.loadStreamingDBCache(convID, now); hit {
+			return detail, ok
+		}
+	}
+	detail, ok := ReadSessionDBHUDDetail(s, convID)
+	s.HUD.storeStreamingDBCache(convID, now, detail, ok)
+	return detail, ok
 }
 
 func mergeCascadeHUDMetrics(l1Metrics, l2aMetrics *model.ComposerHUDMetrics, l1HasUsage, l1Stale bool, l1Agg hudSessionAggregates, dbDetail session.SessionDBHUDDetail, dbOK bool, dbSteps int, hostDirect bool) *model.ComposerHUDMetrics {

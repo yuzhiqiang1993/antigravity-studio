@@ -86,102 +86,70 @@ func renderIconWithBadge(base []byte, state trayVisualState, dark bool) ([]byte,
 		return nil, err
 	}
 
-	bounds := img.Bounds()
-	w, h := bounds.Dx(), bounds.Dy()
-	dst := image.NewNRGBA(image.Rect(0, 0, w, h))
-
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
-			_, _, _, a := img.At(bounds.Min.X+x, bounds.Min.Y+y).RGBA()
-			alpha := float64(a) / 65535.0
-			if state == trayStateError {
-				alpha *= 0.55
-			}
-			var r, g, b uint8
-			if dark {
-				r, g, b = 255, 255, 255
-			} else {
-				r, g, b = 29, 29, 31
-			}
-			dst.SetNRGBA(x, y, color.NRGBA{
-				R: r,
-				G: g,
-				B: b,
-				A: uint8(math.Round(alpha * 255.0)),
-			})
-		}
-	}
-
-	var badgeColor color.NRGBA
-	switch state {
-	case trayStateActive:
-		badgeColor = color.NRGBA{R: 16, G: 185, B: 129, A: 255} // #10B981 翠绿
-	case trayStateWarning:
-		badgeColor = color.NRGBA{R: 245, G: 158, B: 11, A: 255} // #F59E0B 琥珀
-	case trayStateError:
-		badgeColor = color.NRGBA{R: 239, G: 68, B: 68, A: 255} // #EF4444 绯红
-	default:
-		badgeColor = color.NRGBA{R: 16, G: 185, B: 129, A: 255}
-	}
-
-	scale := (float64(w)/64.0 + float64(h)/64.0) / 2.0
-	centerX := float64(w) * (52.0 / 64.0)
-	centerY := float64(h) * (52.0 / 64.0)
-	outerR := 10.5 * scale
-	innerR := 7.5 * scale
-	feather := 1.2 * scale
-	halfFeather := feather / 2.0
-
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
-			px := float64(x) + 0.5
-			py := float64(y) + 0.5
-			dist := math.Hypot(px-centerX, py-centerY)
-
-			var dotCov float64
-			if dist <= innerR-halfFeather {
-				dotCov = 1.0
-			} else if dist >= innerR+halfFeather {
-				dotCov = 0.0
-			} else {
-				dotCov = (innerR + halfFeather - dist) / feather
-			}
-
-			var keepFactor float64
-			if dist <= outerR-halfFeather {
-				keepFactor = 0.0
-			} else if dist >= outerR+halfFeather {
-				keepFactor = 1.0
-			} else {
-				keepFactor = (dist - (outerR - halfFeather)) / feather
-			}
-
-			if dotCov >= 1.0 {
-				dst.SetNRGBA(x, y, badgeColor)
-			} else if dotCov > 0.0 {
-				dst.SetNRGBA(x, y, color.NRGBA{
-					R: badgeColor.R,
-					G: badgeColor.G,
-					B: badgeColor.B,
-					A: uint8(math.Round(float64(badgeColor.A) * dotCov)),
-				})
-			} else if keepFactor < 1.0 {
-				orig := dst.NRGBAAt(x, y)
-				dst.SetNRGBA(x, y, color.NRGBA{
-					R: orig.R,
-					G: orig.G,
-					B: orig.B,
-					A: uint8(math.Round(float64(orig.A) * keepFactor)),
-				})
-			}
-		}
-	}
+	dst := tintTrayIcon(img, dark, state == trayStateError)
+	drawStatusBadge(dst, state)
 
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, dst); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+func tintTrayIcon(img image.Image, dark, dim bool) *image.NRGBA {
+	bounds := img.Bounds()
+	w, h := bounds.Dx(), bounds.Dy()
+	dst := image.NewNRGBA(image.Rect(0, 0, w, h))
+	tint := color.NRGBA{R: 29, G: 29, B: 31}
+	if dark {
+		tint = color.NRGBA{R: 255, G: 255, B: 255}
+	}
+	for y := range h {
+		for x := range w {
+			_, _, _, a := img.At(bounds.Min.X+x, bounds.Min.Y+y).RGBA()
+			alpha := float64(a) / 65535.0
+			if dim {
+				alpha *= 0.55
+			}
+			tint.A = uint8(math.Round(alpha * 255.0))
+			dst.SetNRGBA(x, y, tint)
+		}
+	}
+	return dst
+}
+
+// 按 64×64 模板缩放，仅遍历徽标外圈和抗锯齿边缘覆盖的像素。
+func drawStatusBadge(dst *image.NRGBA, state trayVisualState) {
+	badge := color.NRGBA{R: 16, G: 185, B: 129, A: 255}
+	switch state {
+	case trayStateWarning:
+		badge = color.NRGBA{R: 245, G: 158, B: 11, A: 255}
+	case trayStateError:
+		badge = color.NRGBA{R: 239, G: 68, B: 68, A: 255}
+	}
+	const templateSize = 64.0
+	const center = 52.0 / templateSize
+	w, h := dst.Bounds().Dx(), dst.Bounds().Dy()
+	scale := (float64(w)/templateSize + float64(h)/templateSize) / 2
+	cx, cy := float64(w)*center, float64(h)*center
+	outer, inner, feather := 10.5*scale, 7.5*scale, 1.2*scale
+	edge := outer + feather/2
+	for y := max(0, int(cy-edge)); y < min(h, int(math.Ceil(cy+edge))); y++ {
+		for x := max(0, int(cx-edge)); x < min(w, int(math.Ceil(cx+edge))); x++ {
+			distance := math.Hypot(float64(x)+0.5-cx, float64(y)+0.5-cy)
+			if distance >= edge {
+				continue
+			}
+			coverage := clamp01((inner + feather/2 - distance) / feather)
+			pixel := badge
+			if coverage == 0 {
+				pixel = dst.NRGBAAt(x, y)
+				coverage = clamp01((distance - (outer - feather/2)) / feather)
+			}
+			pixel.A = uint8(math.Round(float64(pixel.A) * coverage))
+			dst.SetNRGBA(x, y, pixel)
+		}
+	}
 }
 
 // cleanModelDisplayName 规范化状态栏与托盘提示的模型展示名称，保留完整品牌与模型名

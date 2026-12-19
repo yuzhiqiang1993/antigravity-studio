@@ -167,7 +167,7 @@ func initStudioHost(
 	}
 
 	if accountPool != nil && configStore != nil {
-		if strategy := configStore.Get().AccountPoolRelayConfig.Strategy; strategy != "" {
+		if strategy := configStore.ReadOnlySnapshot().AccountPoolRelayConfig.Strategy; strategy != "" {
 			accountPool.SetStrategy(strategy)
 		}
 	}
@@ -188,12 +188,37 @@ func initStudioHost(
 	}
 	cdpManager.SetHostManager(hostManager)
 	if configStore != nil {
-		cfg := configStore.Get()
+		cfg := configStore.ReadOnlySnapshot()
 		cdpManager.SetCustomPaths(cfg.CustomHostPaths)
 		cdpManager.SetAutoInjectionEnabled(model.NormalizeComposerHUDConfig(cfg.ComposerHUD).AutoInject)
 		cdpManager.SetHUDLanguage(cfg.Language)
 	}
 	return clientRegistry, hostManager, cdpManager, pricingCatalog, resolver, identityResolver
+}
+
+func (deps *StudioServiceDependencies) fillDefaults() {
+	if deps.Paths == nil {
+		deps.Paths = store.NewAppDataPaths()
+	}
+	if deps.EventBus == nil {
+		deps.EventBus = NewEventBus()
+	}
+
+	if deps.Identities == nil {
+		deps.Identities = deps.PricingCatalog.ModelIdentities()
+		if deps.Identities == nil {
+			deps.Identities = store.NewOfficialIdentityRegistry(deps.Paths.ModelIdentityCacheFile())
+		}
+	}
+	if deps.SystemCredentialStore == nil {
+		deps.SystemCredentialStore = account.NewSystemCredentialStore()
+	}
+	if deps.OwnershipStore == nil {
+		deps.OwnershipStore = ownership.NewHostOwnershipStore(deps.Paths.RootDir())
+	}
+	if deps.ClientRegistry == nil {
+		deps.ClientRegistry = network.NewRegistry()
+	}
 }
 
 // NewStudioServiceWithDependencies 创建仅完成依赖装配、不启动后台任务的服务。
@@ -205,30 +230,8 @@ func NewStudioServiceWithDependencies(
 	proxyServer *proxy.Server,
 	deps StudioServiceDependencies,
 ) *StudioService {
-	p := deps.Paths
-	if p == nil {
-		p = store.NewAppDataPaths()
-	}
-	eventBus := deps.EventBus
-	if eventBus == nil {
-		eventBus = NewEventBus()
-	}
-
-	if deps.Identities == nil {
-		deps.Identities = deps.PricingCatalog.ModelIdentities()
-		if deps.Identities == nil {
-			deps.Identities = store.NewOfficialIdentityRegistry(p.ModelIdentityCacheFile())
-		}
-	}
-	if deps.SystemCredentialStore == nil {
-		deps.SystemCredentialStore = account.NewSystemCredentialStore()
-	}
-	if deps.OwnershipStore == nil {
-		deps.OwnershipStore = ownership.NewHostOwnershipStore(p.RootDir())
-	}
-	if deps.ClientRegistry == nil {
-		deps.ClientRegistry = network.NewRegistry()
-	}
+	deps.fillDefaults()
+	p, eventBus := deps.Paths, deps.EventBus
 	clientRegistry, hostManager, cdpManager, pricingCatalog, resolver, identityResolver := initStudioHost(
 		eventBus, configStore, accountPool, proxyServer, deps,
 	)
