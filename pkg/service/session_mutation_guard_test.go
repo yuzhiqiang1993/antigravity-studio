@@ -327,6 +327,38 @@ func TestCLISessionWithoutHistoryJSONLCatalogAndDelete(t *testing.T) {
 	}
 }
 
+func TestHandoffSessionFromIndependentIDERoot(t *testing.T) {
+	home := t.TempDir()
+	app, ide, cli := filepath.Join(home, "app"), filepath.Join(home, "ide"), filepath.Join(home, "cli")
+	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{
+		{model.SessionSourceStandaloneApp, app}, {model.SessionSourceIDE, ide}, {model.SessionSourceCLI, cli},
+	}}
+	id := "11111111-1111-4111-8111-111111111111"
+	writeSessionFixture(t, session.ConversationDBPath(app, id), "deleted copy")
+	writeSessionFixture(t, filepath.Join(app, ".trash", "deleted_sessions.txt"), id+"\n")
+	src := session.ConversationDBPath(ide, id)
+	writeSessionFixture(t, src, "")
+	db, err := sql.Open("sqlite", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`CREATE TABLE trajectory_meta (trajectory_id TEXT, cascade_id TEXT, source INTEGER);
+		INSERT INTO trajectory_meta VALUES ('22222222-2222-4222-8222-222222222222', ?, 1);
+		CREATE TABLE steps (idx INTEGER, step_type INTEGER, metadata BLOB, error_details BLOB, permissions BLOB, task_details BLOB, render_info BLOB, step_payload BLOB);
+		INSERT INTO steps (idx, step_type) VALUES (0, 14)`, id)
+	db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := svc.HandoffSession(model.SessionHandoffRequest{SessionID: id, Target: model.SessionHandoffTargetCLI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.NewSessionID == id || !session.FileExists(session.ConversationDBPath(cli, res.NewSessionID)) || !session.FileExists(src) {
+		t.Fatal("IDE conversation was not cloned into a new CLI session")
+	}
+}
+
 func TestDeleteUsesVisibleCandidateInsteadOfTombstonedPhysicalRoot(t *testing.T) {
 	home := t.TempDir()
 	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
