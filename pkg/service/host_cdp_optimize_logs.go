@@ -16,7 +16,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/sse"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 // 宿主由已附着的 CDP 会话提供，不接受网页 payload 自报身份。
@@ -246,7 +245,7 @@ func applyAuxiliaryUsage(
 		}
 		return int64(*p)
 	}
-	estimate := snapshot.EstimateCostWithKeys(store.UsagePriceKeys(attempt.ModelID, row.IsOfficialPassthrough, nil),
+	estimate := snapshot.EstimateCostWithKeys(snapshot.ModelIdentities().UsagePriceKeys(attempt.ModelID, row.IsOfficialPassthrough, nil),
 		value(row.InputTokens), value(row.OutputTokens), value(row.CacheReadTokens), value(row.CacheWriteTokens), value(row.ReasoningTokens))
 	meta["pricing_revision"], meta["pricing_matched"] = snapshot.Revision(), estimate.Matched
 	meta["cost_lower_bound"] = !complete || !estimate.Complete

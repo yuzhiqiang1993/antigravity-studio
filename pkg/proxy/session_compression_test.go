@@ -126,7 +126,7 @@ func TestDetectRequestPurposeIgnoresKeywordsQuotedInHistory(t *testing.T) {
 
 func TestSessionCompressionTrackerAndStoreBackfill(t *testing.T) {
 	tempDir := t.TempDir()
-	activityStore, err := store.NewActivityStore(store.NewAppDataPaths(tempDir))
+	activityStore, err := store.NewActivityStore(store.NewAppDataPaths(tempDir), nil)
 	if err != nil {
 		t.Fatalf("NewActivityStore failed: %v", err)
 	}

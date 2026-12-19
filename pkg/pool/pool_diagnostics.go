@@ -116,7 +116,7 @@ func (p *AccountPool) AnnotateSuspendedReasons(assignments []model.RelayServingA
 		default:
 			snap := snapshotForAccount(quotas, a.HostAccountID)
 			quotaLocked := p.cooldownTracker != nil && p.cooldownTracker.HasQuotaExhaustionLock(
-				a.HostAccountID, ResolveQuotaScope(snap, a.SchedulingGroup),
+				a.HostAccountID, ResolveQuotaScope(p.identities, snap, a.SchedulingGroup),
 			)
 			if quotaLocked || (snap != nil && IsAccountBelowThreshold(snap, a.SchedulingGroup, threshold)) {
 				a.SuspendedReason = model.SuspendedReasonQuotaLow

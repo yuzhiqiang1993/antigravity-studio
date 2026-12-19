@@ -47,7 +47,8 @@ func (p *AccountPool) CheckAndRestoreHostRelay() {
 			continue
 		}
 		opts := AdmissionOptions{
-			ModelID: target.family, RoutingModelID: target.family, QuotaFamily: target.family, ExcludedMap: excludedMap,
+			Identities: p.identities,
+			ModelID:    target.family, RoutingModelID: target.family, QuotaFamily: target.family, ExcludedMap: excludedMap,
 			PoolQuotas: quotas, Tracker: p.cooldownTracker, Breaker: p.circuitBreaker, MinPercent: minPercent, NowSec: nowSec,
 			StrictWeeklySelection: true, RequireSnapshot: true,
 		}

@@ -133,6 +133,7 @@ func (p *officialPipeline) tryRoutePolicyGuardian(explicitModelID string) (strin
 
 	if decision.BYOKRoute == nil {
 		rewrittenBody, rewrittenPath := rewriteSubagentRequest(
+			p.server.identities,
 			p.bodyBytes, p.r.URL.Path, decision.TargetModelID, false, decision.OfficialModel,
 		)
 		p.bodyBytes = rewrittenBody
@@ -156,6 +157,7 @@ func (p *officialPipeline) dispatchPolicyGuardianBYOK(explicitModelID string, de
 	s := p.server
 	savedHeaders := snapshotResponseHeaders(p.w.Header())
 	rewrittenBody, rewrittenPath := rewriteSubagentRequest(
+		p.server.identities,
 		p.bodyBytes, p.r.URL.Path, decision.TargetModelID, true, nil,
 	)
 

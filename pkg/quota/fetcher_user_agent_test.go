@@ -43,7 +43,7 @@ func TestFetcherDynamicUserAgentAcrossRequests(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 			t.Setenv(network.EnvCloudCodeURL, server.URL)
-			f := NewFetcher(func(context.Context, string) (string, error) { return "synthetic-refreshed-token", nil }, nil, provider)
+			f := NewFetcher(nil, func(context.Context, string) (string, error) { return "synthetic-refreshed-token", nil }, nil, provider)
 			if mode == "quota" {
 				snapshot, err := f.FetchAccountQuotaContext(context.Background(), debugTestAccount())
 				if err != nil || snapshot == nil || snapshot.IsError || len(snapshot.Groups) != 1 || len(snapshot.Models) != 7 {
@@ -81,7 +81,7 @@ func TestQuotaPostUserAgentFallbackAndDirectDebug(t *testing.T) {
 			}
 			_, _ = io.WriteString(w, `{}`)
 		}))
-		f := NewFetcher(nil, nil, provider)
+		f := NewFetcher(nil, nil, nil, provider)
 		if _, status, err := f.postJSON(context.Background(), server.Client(), server.URL, "synthetic-token", `{}`); err != nil || status != http.StatusOK {
 			t.Fatalf("postJSON = %d, %v", status, err)
 		}

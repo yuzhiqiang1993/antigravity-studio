@@ -17,6 +17,10 @@ var ErrRoutingDenied = errors.New("managed account routing denied")
 // Option 账号池构造函数可选配置项
 type Option func(*AccountPool)
 
+func WithModelIdentities(identities *store.OfficialIdentityRegistry) Option {
+	return func(p *AccountPool) { p.identities = identities }
+}
+
 func WithConfigStore(cs *store.ConfigStore) Option {
 	return func(p *AccountPool) {
 		p.configStore = cs
@@ -66,6 +70,7 @@ func WithParentSessionResolver(resolve func(string) string) Option {
 
 // AccountPool 账号池调度引擎统一外观门面类
 type AccountPool struct {
+	identities *store.OfficialIdentityRegistry
 	// selectorMu serializes in-memory selection/binding commits with strategy resets.
 	// Store reads and host parent-session I/O must finish before taking it.
 	selectorMu            sync.Mutex

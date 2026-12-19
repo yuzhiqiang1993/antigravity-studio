@@ -81,12 +81,11 @@ func TestSingleInstalledCLIAndEmptyHostStrictUA(t *testing.T) {
 func TestBuildCLVersionMismatchDropsStaleCL(t *testing.T) {
 	isolateCloudCodeHosts(t)
 	reg := store.NewOfficialIdentityRegistry(filepath.Join(t.TempDir(), "identity.json"))
-	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
 	if !reg.RecordCloudCodeHostBuild("2.32.1", "900123456") {
 		t.Fatal("failed to record historical host build cache")
 	}
 
-	svc := &StudioService{}
+	svc := &StudioService{identities: reg}
 	initializeProxyCatalog(svc)
 	updateObservedHosts(svc, []model.HostDetailedStatus{
 		{Type: model.HostTypeApp, IsInstalled: true, IsRunning: true, Version: "2.34.0"},
@@ -223,12 +222,11 @@ func TestOfficialCatalogHostResolutionAndRequestUA(t *testing.T) {
 func TestInitializeProxyCatalogRecoversCacheWhenHostsUninstalledAndWireObserves(t *testing.T) {
 	isolateCloudCodeHosts(t)
 	reg := store.NewOfficialIdentityRegistry(filepath.Join(t.TempDir(), "identity.json"))
-	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
 	if !reg.RecordCloudCodeHostBuild("2.34.0-insider", "900555666") {
 		t.Fatal("failed to record historical host build cache")
 	}
 
-	svc := &StudioService{}
+	svc := &StudioService{identities: reg}
 	updateObservedHosts(svc, []model.HostDetailedStatus{
 		{Type: model.HostTypeApp, IsInstalled: false},
 		{Type: model.HostTypeCLI, IsInstalled: false},

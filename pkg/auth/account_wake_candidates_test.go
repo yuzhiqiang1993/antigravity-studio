@@ -65,7 +65,7 @@ func TestResolveAccountWakeCandidatesDynamic(t *testing.T) {
 		},
 	}
 
-	runner := NewAccountWakeRunner(
+	runner := NewAccountWakeRunner(nil,
 		accountStore,
 		nil,
 		nil,
@@ -184,7 +184,7 @@ func newSingleWakeTestRunner(t *testing.T) (*AccountWakeRunner, model.AccountInf
 		{CatalogModelID: "claude-sonnet-4-6", Roles: []string{"agent"}},
 	}
 
-	runner := NewAccountWakeRunner(
+	runner := NewAccountWakeRunner(nil,
 		accountStore,
 		nil,
 		nil,
@@ -365,7 +365,7 @@ func TestWakeAssignedStatusAndErrorModelSync(t *testing.T) {
 		{CatalogModelID: "claude-sonnet-4-6", Roles: []string{"agent"}},
 	}
 
-	runner := NewAccountWakeRunner(
+	runner := NewAccountWakeRunner(nil,
 		accountStore,
 		nil,
 		nil,
@@ -483,7 +483,7 @@ func TestWakeFallbackOrderModelDenialAndRuntimeFallback(t *testing.T) {
 		},
 	})
 
-	runner := NewAccountWakeRunner(accountStore, nil, nil, func() []model.OfficialCatalogModel { return officialModels }, nil, nil)
+	runner := NewAccountWakeRunner(nil, accountStore, nil, nil, func() []model.OfficialCatalogModel { return officialModels }, nil, nil)
 
 	// 1. 无快照盲测优先基础通用模型（flash 先于 argon/neon，sonnet 先于 opus），并在每个 CatalogModelID 紧随其后追加 RuntimeModelID
 	gotGeminiBlind := runner.resolveAccountWakeCandidates(blindAcc, model.AccountWakeTargetGemini)

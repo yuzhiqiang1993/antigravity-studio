@@ -422,7 +422,7 @@ func TestPricingMemoryDefaultAndConstructorIsolation(t *testing.T) {
 		t.Fatal("memory default was replaced by a file")
 	}
 	// An existing isolated default prevents host-directory probing.
-	fromDefault := NewPricingCatalog(NewAppDataPaths(dir))
+	fromDefault := NewPricingCatalog(NewAppDataPaths(dir), nil)
 	assertPricingAmount(t, fromDefault.EstimateCost("disk", 1e6, 0, 0, 0, 0).CostUSD, 2)
 	if NewPricingCatalogFromJSON(nil).Count() != 0 {
 		t.Fatal("nil JSON should retain legacy empty-constructor behavior")
@@ -592,7 +592,7 @@ func TestPricingCatalogPromotesPrimaryFileOverHostFallback(t *testing.T) {
 	paths := NewAppDataPaths(studioDir)
 
 	// 启动时主目录缺失，应先复用宿主旧目录
-	pc := NewPricingCatalog(paths)
+	pc := NewPricingCatalog(paths, nil)
 	if !pc.EstimateCost("google/gemini-4-argon", 1e6, 0, 0, 0, 0).Matched {
 		t.Fatal("expected initial fallback to host catalog")
 	}
@@ -613,8 +613,9 @@ func TestPricingCatalogPromotesPrimaryFileOverHostFallback(t *testing.T) {
 }
 
 func TestOfficialNanoBananaPricingFallbackAndDirectPreference(t *testing.T) {
-	keys := UsagePriceKeys("gemini-nano-banana-3", true, nil)
-	if !IsKnownOfficialModelIdentity("gemini-nano-banana-3") {
+	reg := NewOfficialIdentityRegistry("")
+	keys := reg.UsagePriceKeys("gemini-nano-banana-3", true, nil)
+	if !reg.ResolveModelIdentity("gemini-nano-banana-3").IsOfficial {
 		t.Fatal("expected gemini-nano-banana-3 to match official grammar without cache")
 	}
 

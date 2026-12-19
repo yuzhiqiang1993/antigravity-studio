@@ -10,7 +10,7 @@ import (
 
 func TestActivityStoreAddsSessionIndexesWithInvalidMetadata(t *testing.T) {
 	paths := store.NewAppDataPaths(t.TempDir())
-	first, err := store.NewActivityStore(paths)
+	first, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +27,7 @@ func TestActivityStoreAddsSessionIndexesWithInvalidMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reopened, err := store.NewActivityStore(paths)
+	reopened, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatalf("adding session indexes rejected legacy metadata: %v", err)
 	}
@@ -40,7 +40,7 @@ func TestActivityStoreAddsSessionIndexesWithInvalidMetadata(t *testing.T) {
 
 func TestActivityStoreRequiredColumnsOnlyDefaultOnMigration(t *testing.T) {
 	paths := store.NewAppDataPaths(t.TempDir())
-	fresh, err := store.NewActivityStore(paths)
+	fresh, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestActivityStoreRequiredColumnsOnlyDefaultOnMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	migrated, err := store.NewActivityStore(paths)
+	migrated, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestActivityStoreRequiredColumnsOnlyDefaultOnMigration(t *testing.T) {
 func TestActivityStoreMigratesFirstTextColumn(t *testing.T) {
 	paths := store.NewAppDataPaths(t.TempDir())
 
-	first, err := store.NewActivityStore(paths)
+	first, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatalf("new activity store: %v", err)
 	}
@@ -96,7 +96,7 @@ func TestActivityStoreMigratesFirstTextColumn(t *testing.T) {
 		t.Fatalf("close legacy store: %v", err)
 	}
 
-	reopened, err := store.NewActivityStore(paths)
+	reopened, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatalf("reopen store: %v", err)
 	}
@@ -120,7 +120,7 @@ func TestActivityStoreMigratesFirstTextColumn(t *testing.T) {
 		t.Fatalf("flush store: %v", err)
 	}
 
-	reader, err := store.NewActivityStore(paths)
+	reader, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatalf("reopen store for read: %v", err)
 	}

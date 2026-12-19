@@ -13,6 +13,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 const (
@@ -30,6 +31,7 @@ type TokenRefreshFunc func(ctx context.Context, refreshToken string) (string, er
 
 // Fetcher 账号配额抓取器。
 type Fetcher struct {
+	identities          *store.OfficialIdentityRegistry
 	clientRegistry      *network.Registry
 	tokenRefresh        TokenRefreshFunc
 	userAgentProvider   func() string
@@ -43,11 +45,12 @@ type Fetcher struct {
 // `tokenRefresh` 可为 nil；为 nil 时 401 不会触发续期重试。
 // 生产实例共享服务的出站注册表；独立实例单独持有自己的连接池。
 // `provider` 可选，每次 HTTP 请求动态读取宿主 UA；缺省不虚构版本。
-func NewFetcher(tokenRefresh TokenRefreshFunc, clientRegistry *network.Registry, provider ...func() string) *Fetcher {
+func NewFetcher(identities *store.OfficialIdentityRegistry, tokenRefresh TokenRefreshFunc, clientRegistry *network.Registry, provider ...func() string) *Fetcher {
 	if clientRegistry == nil {
 		clientRegistry = network.NewRegistry()
 	}
 	f := &Fetcher{
+		identities:     identities,
 		clientRegistry: clientRegistry,
 		tokenRefresh:   tokenRefresh,
 	}

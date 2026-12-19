@@ -5,11 +5,9 @@ import (
 	"fmt"
 	"hash/fnv"
 	"strings"
-	"sync"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 // 重复响应整条选优，不能从不同快照拼接 token 分量制造一条不存在的调用。
@@ -154,18 +152,13 @@ type incrementalGenState struct {
 
 const maxIncrementalGenCacheSize = 32
 
-var (
-	incrementalGenMu    sync.Mutex
-	incrementalGenCache = make(map[string]incrementalGenState)
-)
-
 func hashGenBlob(blob []byte) uint64 {
 	h := fnv.New64a()
 	_, _ = h.Write(blob)
 	return h.Sum64()
 }
 
-func decodeGenMetadataRow(idx int, blob []byte) decodedGenMetadataRow {
+func (r *UsageRepository) decodeGenMetadataRow(idx int, blob []byte) decodedGenMetadataRow {
 	out := decodedGenMetadataRow{
 		idx:      idx,
 		dataHash: hashGenBlob(blob),
@@ -193,8 +186,8 @@ func decodeGenMetadataRow(idx int, blob []byte) decodedGenMetadataRow {
 		modelID = metadata.ModelEnum
 	}
 	entry.RawModelID, entry.RawDisplayName = modelID, dispName
-	entry.ModelID, entry.DisplayName = store.ResolveModelIdentity(modelID, dispName)
-	entry.IdentityUncertain = store.UsageIdentityUncertain(modelID)
+	info := r.identities.ResolveModelIdentity(modelID)
+	entry.ModelID, entry.DisplayName, entry.IdentityUncertain = info.CanonicalID, info.DisplayName, info.Uncertain
 
 	out.createdEpoch, out.createdISO = parseTimestampMessage(metadata.CreatedAt)
 	out.baseEntry = entry
@@ -202,7 +195,7 @@ func decodeGenMetadataRow(idx int, blob []byte) decodedGenMetadataRow {
 	return out
 }
 
-func scanGenMetadataQuery(rows *sql.Rows) ([]decodedGenMetadataRow, error) {
+func (r *UsageRepository) scanGenMetadataQuery(rows *sql.Rows) ([]decodedGenMetadataRow, error) {
 	defer rows.Close()
 	var result []decodedGenMetadataRow
 	for rows.Next() {
@@ -211,7 +204,7 @@ func scanGenMetadataQuery(rows *sql.Rows) ([]decodedGenMetadataRow, error) {
 		if err := rows.Scan(&idx, &blob); err != nil {
 			continue
 		}
-		result = append(result, decodeGenMetadataRow(idx, blob))
+		result = append(result, r.decodeGenMetadataRow(idx, blob))
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -219,21 +212,21 @@ func scanGenMetadataQuery(rows *sql.Rows) ([]decodedGenMetadataRow, error) {
 	return result, nil
 }
 
-func readGenMetadataRows(db *sql.DB, dbPath string) ([]decodedGenMetadataRow, error) {
+func (r *UsageRepository) readGenMetadataRows(db *sql.DB, dbPath string) ([]decodedGenMetadataRow, error) {
 	var rowCount, maxIdx int
 	if err := db.QueryRow("SELECT COUNT(*), COALESCE(MAX(idx), -1) FROM gen_metadata").Scan(&rowCount, &maxIdx); err != nil {
 		return nil, err
 	}
 	if rowCount == 0 || maxIdx < 0 {
-		incrementalGenMu.Lock()
-		delete(incrementalGenCache, dbPath)
-		incrementalGenMu.Unlock()
+		r.incrementalGenMu.Lock()
+		delete(r.incrementalGenCache, dbPath)
+		r.incrementalGenMu.Unlock()
 		return nil, nil
 	}
 
-	incrementalGenMu.Lock()
-	prev, hasPrev := incrementalGenCache[dbPath]
-	incrementalGenMu.Unlock()
+	r.incrementalGenMu.Lock()
+	prev, hasPrev := r.incrementalGenCache[dbPath]
+	r.incrementalGenMu.Unlock()
 
 	if hasPrev && len(prev.rows) >= 2 && rowCount >= len(prev.rows) && maxIdx >= prev.maxIdx {
 		anchorPos := len(prev.rows) - 2
@@ -248,7 +241,7 @@ func readGenMetadataRows(db *sql.DB, dbPath string) ([]decodedGenMetadataRow, er
 		if firstMatched {
 			deltaQuery, err := db.Query("SELECT idx, data FROM gen_metadata WHERE idx >= ? ORDER BY idx ASC", anchorRow.idx)
 			if err == nil {
-				deltaRows, scanErr := scanGenMetadataQuery(deltaQuery)
+				deltaRows, scanErr := r.scanGenMetadataQuery(deltaQuery)
 				if scanErr == nil && len(deltaRows) > 0 &&
 					deltaRows[0].idx == anchorRow.idx &&
 					deltaRows[0].dataHash == anchorRow.dataHash &&
@@ -256,7 +249,7 @@ func readGenMetadataRows(db *sql.DB, dbPath string) ([]decodedGenMetadataRow, er
 					merged := make([]decodedGenMetadataRow, 0, rowCount)
 					merged = append(merged, prev.rows[:anchorPos]...)
 					merged = append(merged, deltaRows...)
-					saveIncrementalGenState(dbPath, incrementalGenState{
+					r.saveIncrementalGenState(dbPath, incrementalGenState{
 						maxIdx: merged[len(merged)-1].idx,
 						rows:   merged,
 					})
@@ -270,44 +263,47 @@ func readGenMetadataRows(db *sql.DB, dbPath string) ([]decodedGenMetadataRow, er
 	if err != nil {
 		return nil, err
 	}
-	allRows, err := scanGenMetadataQuery(fullQuery)
+	allRows, err := r.scanGenMetadataQuery(fullQuery)
 	if err != nil {
 		return nil, err
 	}
 	if len(allRows) == rowCount && len(allRows) > 0 {
-		saveIncrementalGenState(dbPath, incrementalGenState{
+		r.saveIncrementalGenState(dbPath, incrementalGenState{
 			maxIdx: allRows[len(allRows)-1].idx,
 			rows:   allRows,
 		})
 	} else {
-		incrementalGenMu.Lock()
-		delete(incrementalGenCache, dbPath)
-		incrementalGenMu.Unlock()
+		r.incrementalGenMu.Lock()
+		delete(r.incrementalGenCache, dbPath)
+		r.incrementalGenMu.Unlock()
 	}
 	return allRows, nil
 }
 
-func saveIncrementalGenState(dbPath string, state incrementalGenState) {
-	incrementalGenMu.Lock()
-	defer incrementalGenMu.Unlock()
-	if _, exists := incrementalGenCache[dbPath]; !exists && len(incrementalGenCache) >= maxIncrementalGenCacheSize {
-		for k := range incrementalGenCache {
-			delete(incrementalGenCache, k)
+func (r *UsageRepository) saveIncrementalGenState(dbPath string, state incrementalGenState) {
+	r.incrementalGenMu.Lock()
+	defer r.incrementalGenMu.Unlock()
+	if _, exists := r.incrementalGenCache[dbPath]; !exists && len(r.incrementalGenCache) >= maxIncrementalGenCacheSize {
+		for k := range r.incrementalGenCache {
+			delete(r.incrementalGenCache, k)
 			break
 		}
 	}
-	incrementalGenCache[dbPath] = state
+	if r.incrementalGenCache == nil {
+		r.incrementalGenCache = make(map[string]incrementalGenState)
+	}
+	r.incrementalGenCache[dbPath] = state
 }
 
-func clearIncrementalGenCache() {
-	incrementalGenMu.Lock()
-	clear(incrementalGenCache)
-	incrementalGenMu.Unlock()
+func (r *UsageRepository) clearIncrementalGenCache() {
+	r.incrementalGenMu.Lock()
+	clear(r.incrementalGenCache)
+	r.incrementalGenMu.Unlock()
 }
 
 // enrichConversationEntriesWithTranscript 当 SQLite 条目存在不完整记录时，
 // 按强 ResponseID 从同会话 transcript.jsonl 优选补全。
-func enrichConversationEntriesWithTranscript(entries []ParsedEntry, dbPath, conversationID, appSource string) []ParsedEntry {
+func (r *UsageRepository) enrichConversationEntriesWithTranscript(entries []ParsedEntry, dbPath, conversationID, appSource string) []ParsedEntry {
 	needsFallback := false
 	for _, entry := range entries {
 		if (entry.UsageIncomplete || entry.IdentityUncertain || entry.TimeEstimated) && strongUsageResponseID(entry.ResponseID) != "" {
@@ -318,7 +314,7 @@ func enrichConversationEntriesWithTranscript(entries []ParsedEntry, dbPath, conv
 	if !needsFallback {
 		return entries
 	}
-	fbEntries, _, ok := readFallbackTranscript(dbPath, conversationID, appSource)
+	fbEntries, _, ok := r.readFallbackTranscript(dbPath, conversationID, appSource)
 	if !ok || len(fbEntries) == 0 {
 		return entries
 	}

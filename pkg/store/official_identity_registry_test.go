@@ -103,6 +103,20 @@ func TestOfficialIdentityRegistryPersistenceAndContext(t *testing.T) {
 	}
 }
 
+func TestModelResolutionScopedToRegistry(t *testing.T) {
+	const placeholder = "MODEL_PLACEHOLDER_M901"
+	first, second := NewOfficialIdentityRegistry(""), NewOfficialIdentityRegistry("")
+	for reg, canonical := range map[*OfficialIdentityRegistry]string{first: "gemini-3-flash", second: "gemini-4-argon"} {
+		reg.LearnFromCatalogModels([]model.OfficialCatalogModel{{CanonicalModelID: canonical, RuntimeModelID: placeholder}})
+	}
+	for _, reg := range []*OfficialIdentityRegistry{first, second, first} {
+		want, known := reg.LookupPlaceholder(placeholder)
+		if got := reg.ResolveModelIdentity(placeholder); !known || got.Uncertain || got.CanonicalID != want {
+			t.Fatalf("resolved %+v, want %q from this registry", got, want)
+		}
+	}
+}
+
 func TestOfficialIdentityDisplayNameAndDirtyGuard(t *testing.T) {
 	for canon, want := range map[string]string{
 		"claude-opus-5-5":             "Claude Opus 5.5",
@@ -231,7 +245,7 @@ func TestOfficialIdentityLearnFromActivityHistory(t *testing.T) {
 		{CatalogModelID: "gemini-5-live", RuntimeModelID: "MODEL_PLACEHOLDER_M704", CanonicalModelID: "gemini-5-live"},
 	})
 
-	writer, err := NewActivityStore(paths)
+	writer, err := NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,9 +278,8 @@ func TestOfficialIdentityLearnFromActivityHistory(t *testing.T) {
 
 	// 验证 NewActivityStore 重新打开时自动触发第 4 路历史自愈学习，并写盘保留
 	freshDefault := NewOfficialIdentityRegistry(paths.ModelIdentityCacheFile())
-	t.Cleanup(SetDefaultOfficialIdentityRegistry(freshDefault))
 
-	reader, err := NewActivityStore(paths)
+	reader, err := NewActivityStore(paths, freshDefault)
 	if err != nil {
 		t.Fatal(err)
 	}

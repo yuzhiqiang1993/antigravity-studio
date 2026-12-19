@@ -11,7 +11,7 @@ import (
 // 用户会怀疑数据没有被删除。
 func TestClearLogsReclaimsDatabaseSize(t *testing.T) {
 	paths := NewAppDataPaths(t.TempDir())
-	store, err := NewActivityStore(paths)
+	store, err := NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatalf("new activity store: %v", err)
 	}
@@ -59,7 +59,7 @@ func TestClearLogsReclaimsDatabaseSize(t *testing.T) {
 
 func TestActivityStoreSessionVersionIsolation(t *testing.T) {
 	paths := NewAppDataPaths(t.TempDir())
-	s, err := NewActivityStore(paths)
+	s, err := NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatalf("new activity store: %v", err)
 	}

@@ -12,7 +12,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/sse"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 func nonEmptyString(value string) *string {
@@ -328,7 +327,7 @@ func (s *Server) activityUsageMetadataWithIdentity(modelID string, identity *mod
 		// All candidate lookups and the recorded revision must use one immutable snapshot.
 		snapshot := catalog.Snapshot()
 		metadata["pricing_revision"] = snapshot.Revision()
-		keys := store.UsagePriceKeys(modelID, official, identity)
+		keys := snapshot.ModelIdentities().UsagePriceKeys(modelID, official, identity)
 		if !official && identity.BYOKPriceSuffix() == "" && strings.TrimSpace(modelID) != "" {
 			hasModelID := false
 			for _, k := range keys {

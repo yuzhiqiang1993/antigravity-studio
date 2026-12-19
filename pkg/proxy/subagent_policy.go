@@ -8,7 +8,6 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/byok"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 const maxTrackedMainSessions = 512
@@ -253,6 +252,7 @@ func (s *Server) applySubagentPolicyRewrite(
 		return bodyBytes, urlPath, currentModelID, r, false
 	}
 	rewrittenBody, rewrittenPath := rewriteSubagentRequest(
+		s.identities,
 		bodyBytes, urlPath, decision.TargetModelID, decision.BYOKRoute != nil, decision.OfficialModel,
 	)
 	if decision.PolicyMatch != "" {
@@ -336,7 +336,7 @@ func (s *Server) validateSubagentTargetModel(
 		if matched := findCatalogModelByCandidate(models, candidate, ""); matched != nil {
 			return matched.CatalogModelID, nil, matched, true
 		}
-		if reg := store.DefaultOfficialIdentityRegistry(); reg != nil {
+		if reg := s.identities; reg != nil {
 			if canon, ok := reg.LookupPlaceholder(candidate); ok && canon != "" {
 				if matched := findCatalogModelByCandidate(models, candidate, canon); matched != nil {
 					return matched.CatalogModelID, nil, matched, true
@@ -346,7 +346,7 @@ func (s *Server) validateSubagentTargetModel(
 		return "", nil, nil, false
 	}
 
-	officialFallback := inferOfficialCatalogModelFallback(candidate)
+	officialFallback := inferOfficialCatalogModelFallback(s.identities, candidate)
 	return candidate, nil, officialFallback, true
 }
 

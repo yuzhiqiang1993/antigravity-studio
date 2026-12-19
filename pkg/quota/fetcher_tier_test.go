@@ -162,7 +162,7 @@ func TestExecuteQuotaFetchRetriesIncompleteLoadCodeAssistAndRecoversPro(t *testi
 	defer server.Close()
 	t.Setenv(network.EnvCloudCodeURL, server.URL)
 
-	fetcher := NewFetcher(nil, nil)
+	fetcher := NewFetcher(nil, nil, nil)
 	snapshot, err := fetcher.FetchAccountQuota(model.AccountInfo{
 		ID:     "acc-pro",
 		Tokens: model.OAuthTokens{AccessToken: "token"},
@@ -197,7 +197,7 @@ func TestExecuteQuotaFetchFailsWhenLoadCodeAssistFailsInsteadOfFabricatingFree(t
 	defer server.Close()
 	t.Setenv(network.EnvCloudCodeURL, server.URL)
 
-	fetcher := NewFetcher(nil, nil)
+	fetcher := NewFetcher(nil, nil, nil)
 	snapshot, err := fetcher.FetchAccountQuota(model.AccountInfo{
 		ID:     "acc-pro",
 		Tokens: model.OAuthTokens{AccessToken: "token"},
@@ -280,7 +280,7 @@ func TestExecuteQuotaFetchIdentifiesToSViolationAndSkipsInferenceProbe(t *testin
 	defer server.Close()
 	t.Setenv(network.EnvCloudCodeURL, server.URL)
 
-	fetcher := NewFetcher(nil, nil)
+	fetcher := NewFetcher(nil, nil, nil)
 	okSnap, err := fetcher.FetchAccountQuota(model.AccountInfo{
 		ID:     "acc-ok",
 		Tokens: model.OAuthTokens{AccessToken: "token"},
@@ -319,9 +319,8 @@ func TestSelectProbeModelDynamicScoringAndExclusions(t *testing.T) {
 	reg.LearnFromCatalogModels([]model.OfficialCatalogModel{
 		{CatalogModelID: "gemini-4-argon-low", CanonicalModelID: "gemini-4-argon-low", RuntimeModelID: "MODEL_PLACEHOLDER_M417"},
 	})
-	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
 
-	got := selectProbeModel([]model.ModelQuotaInfo{
+	got := selectProbeModel(reg, []model.ModelQuotaInfo{
 		{ID: "gemini-3.9-flash", Disabled: true},
 		{ID: "tab_jump_flash_lite_preview"},
 		{ID: "chat_20706"},
@@ -335,22 +334,22 @@ func TestSelectProbeModelDynamicScoringAndExclusions(t *testing.T) {
 		{ID: "gemini-3.8-flash"},
 	})
 	if got != "gemini-3.8-flash" {
-		t.Fatalf("selectProbeModel() = %q, want %q", got, "gemini-3.8-flash")
+		t.Fatalf("selectProbeModel(reg) = %q, want %q", got, "gemini-3.8-flash")
 	}
 
-	emptyGot := selectProbeModel([]model.ModelQuotaInfo{
+	emptyGot := selectProbeModel(reg, []model.ModelQuotaInfo{
 		{ID: "tab_flash_lite_preview"},
 		{ID: "gemini-3.8-flash-disabled", Disabled: true},
 		{ID: "gemini-3.1-flash-image"},
 	})
 	if emptyGot != "" {
-		t.Fatalf("selectProbeModel(no eligible text model) = %q, want empty", emptyGot)
+		t.Fatalf("selectProbeModel(reg, no eligible text model) = %q, want empty", emptyGot)
 	}
 
 	// IsInternal / recommended=false / agentModelSorts 存在时未排序模型均应被探针排除
 	sortZero := 0
 	recFalse := false
-	gotFiltered := selectProbeModel([]model.ModelQuotaInfo{
+	gotFiltered := selectProbeModel(reg, []model.ModelQuotaInfo{
 		{ID: "gemini-5-internal", IsInternal: true},
 		{ID: "gemini-5-unrec", IsRecommended: &recFalse},
 		{ID: "gemini-5-unsorted"},
@@ -363,7 +362,6 @@ func TestSelectProbeModelDynamicScoringAndExclusions(t *testing.T) {
 
 func TestFetchAccountQuotaLearnsIdentitySnapshot(t *testing.T) {
 	reg := store.NewOfficialIdentityRegistry("")
-	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
 
 	var streamCalls atomic.Int32
 	var fetchModelsReq map[string]any
@@ -386,7 +384,7 @@ func TestFetchAccountQuotaLearnsIdentitySnapshot(t *testing.T) {
 	defer server.Close()
 	t.Setenv(network.EnvCloudCodeURL, server.URL)
 
-	snapshot, err := NewFetcher(nil, nil).FetchAccountQuota(model.AccountInfo{
+	snapshot, err := NewFetcher(reg, nil, nil).FetchAccountQuota(model.AccountInfo{
 		ID:     "acc-learn",
 		Tokens: model.OAuthTokens{AccessToken: "token"},
 	})
@@ -458,7 +456,7 @@ func TestExecuteQuotaFetchPreservesModelsOnStage3Failure(t *testing.T) {
 					t.Fatalf("SaveQuotaSnapshot: %v", err)
 				}
 
-				refresher := NewRefresher(NewFetcher(nil, nil), accountStore, nil)
+				refresher := NewRefresher(NewFetcher(nil, nil, nil), accountStore, nil)
 				if _, err := refresher.RefreshAccount(context.Background(), acc); err == nil {
 					t.Fatal("expected Stage 3 failure to return error rather than committing nil models")
 				}
@@ -571,7 +569,7 @@ func TestManualRefreshBackfillsCohortWithoutClearingConfirmedSuspension(t *testi
 		t.Fatalf("SaveQuotaSnapshot: %v", err)
 	}
 
-	refresher := NewRefresher(NewFetcher(nil, nil), accountStore, nil)
+	refresher := NewRefresher(NewFetcher(nil, nil, nil), accountStore, nil)
 	snap, err := refresher.RefreshAccount(context.Background(), acc)
 	if err != nil {
 		t.Fatalf("RefreshAccount: %v", err)
@@ -651,7 +649,7 @@ func TestManualRefreshWithInferenceProbeDetectsAndRecoversToSSuspension(t *testi
 		t.Fatalf("SaveAccounts: %v", err)
 	}
 
-	refresher := NewRefresher(NewFetcher(nil, nil), accountStore, nil)
+	refresher := NewRefresher(NewFetcher(nil, nil, nil), accountStore, nil)
 	snap, err := refresher.RefreshAccount(WithInferenceProbe(context.Background()), acc)
 	if err != nil {
 		t.Fatalf("RefreshAccount with inference probe (banned): %v", err)
@@ -738,7 +736,7 @@ func TestRefreshAccountSyncsUltraTierToAccountProfileAndPreservesAcrossHostSync(
 		t.Fatalf("SaveAccount: %v", err)
 	}
 
-	refresher := NewRefresher(NewFetcher(nil, nil), accountStore, nil)
+	refresher := NewRefresher(NewFetcher(nil, nil, nil), accountStore, nil)
 	snap, err := refresher.RefreshAccount(context.Background(), acc)
 	if err != nil {
 		t.Fatalf("RefreshAccount(Ultra): %v", err)
@@ -856,7 +854,7 @@ func TestInsufficientScope403IsNotTreatedAsForbiddenChallenge(t *testing.T) {
 			defer server.Close()
 			t.Setenv(network.EnvCloudCodeURL, server.URL)
 			ctx := WithInferenceProbe(t.Context())
-			snap, err := NewRefresher(NewFetcher(nil, nil), accountStore, nil).RefreshAccount(ctx, acc)
+			snap, err := NewRefresher(NewFetcher(nil, nil, nil), accountStore, nil).RefreshAccount(ctx, acc)
 			if !denied.Load() {
 				t.Fatalf("did not reach %s", stage)
 			}
@@ -913,7 +911,7 @@ func TestFetchQuotaPreservesValidationURLFromIneligibleTiersAndOnboard403(t *tes
 		defer srv.Close()
 		t.Setenv(network.EnvCloudCodeURL, srv.URL)
 
-		snap, err := NewFetcher(nil, nil).FetchAccountQuota(model.AccountInfo{
+		snap, err := NewFetcher(nil, nil, nil).FetchAccountQuota(model.AccountInfo{
 			ID:      "acc-validation-url",
 			Profile: model.AccountProfile{Email: "verify@example.invalid", Tier: model.TierFree},
 			Tokens:  model.OAuthTokens{AccessToken: "tok-verify"},
@@ -942,7 +940,7 @@ func TestFetchQuotaPreservesValidationURLFromIneligibleTiersAndOnboard403(t *tes
 		defer srv.Close()
 		t.Setenv(network.EnvCloudCodeURL, srv.URL)
 
-		snap, err := NewFetcher(nil, nil).FetchAccountQuota(model.AccountInfo{
+		snap, err := NewFetcher(nil, nil, nil).FetchAccountQuota(model.AccountInfo{
 			ID:      "acc-validation-nourl",
 			Profile: model.AccountProfile{Email: "nourl@example.invalid", Tier: model.TierFree},
 			Tokens:  model.OAuthTokens{AccessToken: "tok-nourl"},
@@ -978,7 +976,7 @@ func TestFetchQuotaPreservesValidationURLFromIneligibleTiersAndOnboard403(t *tes
 		defer srv.Close()
 		t.Setenv(network.EnvCloudCodeURL, srv.URL)
 
-		snap, err := NewFetcher(nil, nil).FetchAccountQuota(model.AccountInfo{
+		snap, err := NewFetcher(nil, nil, nil).FetchAccountQuota(model.AccountInfo{
 			ID:      "acc-onboard-403",
 			Profile: model.AccountProfile{Email: "onboard403@example.invalid", Tier: model.TierFree},
 			Tokens:  model.OAuthTokens{AccessToken: "tok-onboard"},
@@ -1029,7 +1027,7 @@ func TestForbidden403ExtractsReasonAndClearsNonSuspensionOnRecovery(t *testing.T
 			t.Fatalf("SaveQuotaSnapshot: %v", err)
 		}
 
-		refresher := NewRefresher(NewFetcher(nil, nil), accountStore, nil)
+		refresher := NewRefresher(NewFetcher(nil, nil, nil), accountStore, nil)
 		snap, err := refresher.RefreshAccount(context.Background(), acc)
 		if err != nil || snap == nil || !snap.IsForbidden {
 			t.Fatalf("expected forbidden snapshot, got snap=%+v err=%v", snap, err)
@@ -1083,7 +1081,7 @@ func TestForbidden403ExtractsReasonAndClearsNonSuspensionOnRecovery(t *testing.T
 			}
 		}
 
-		refresher := NewRefresher(NewFetcher(nil, nil), accountStore, nil)
+		refresher := NewRefresher(NewFetcher(nil, nil, nil), accountStore, nil)
 		for _, acc := range []model.AccountInfo{locAcc, valAcc} {
 			got, err := refresher.RefreshAccount(context.Background(), acc)
 			if err != nil || got == nil || got.IsForbidden || len(got.Models) == 0 {

@@ -26,9 +26,9 @@ func StripModelPrefix(raw string) string {
 	return strings.TrimSpace(s)
 }
 
-func CompactModelLabel(requested, runtime, upstream, response, displayName, fallback string) string {
+func CompactModelLabel(identities *store.OfficialIdentityRegistry, requested, runtime, upstream, response, displayName, fallback string) string {
 	for _, raw := range []string{displayName, upstream, response, runtime, requested, fallback} {
-		if name := store.FirstNonInternalModelCandidate(StripModelPrefix(raw)); name != "" {
+		if name := identities.FirstNonInternalModelCandidate(StripModelPrefix(raw)); name != "" {
 			return name
 		}
 	}
@@ -305,7 +305,7 @@ func englishHUDDecisionReason(code model.SelectionReasonCode, raw, t string, isO
 	return translated
 }
 
-func BuildRoutingFromSession(sess *model.ActiveSessionNodeState, quotaBadge, lang string) *model.ComposerHUDRoutingMetrics {
+func BuildRoutingFromSession(identities *store.OfficialIdentityRegistry, sess *model.ActiveSessionNodeState, quotaBadge, lang string) *model.ComposerHUDRoutingMetrics {
 	if sess == nil {
 		return nil
 	}
@@ -339,14 +339,14 @@ func BuildRoutingFromSession(sess *model.ActiveSessionNodeState, quotaBadge, lan
 		RuntimeModelID:   runModel,
 		UpstreamModelID:  upModel,
 		ResponseModelID:  respModel,
-		DisplayModel:     store.FirstNonInternalModelCandidate(displayName, reqModel, runModel),
+		DisplayModel:     identities.FirstNonInternalModelCandidate(displayName, reqModel, runModel),
 		DecisionReason:   FormatDecisionReason(reasonCode, rawReason, target, sess.IsOfficial, provider, 0, sess.IsRelayed, lang),
 		DecisionRaw:      rawReason,
 		StatusCode:       sess.StatusCode,
 	}
 }
 
-func buildPassiveModelHUDRouting(modelID string) *model.ComposerHUDRoutingMetrics {
+func buildPassiveModelHUDRouting(identities *store.OfficialIdentityRegistry, modelID string) *model.ComposerHUDRoutingMetrics {
 	m := strings.TrimSpace(modelID)
 	if m == "" {
 		return nil
@@ -355,11 +355,11 @@ func buildPassiveModelHUDRouting(modelID string) *model.ComposerHUDRoutingMetric
 		IsOfficial:       true,
 		RequestedModelID: m,
 		RuntimeModelID:   m,
-		DisplayModel:     CompactModelLabel(m, m, "", "", "", m),
+		DisplayModel:     CompactModelLabel(identities, m, m, "", "", "", m),
 	}
 }
 
-func buildDirectHostHUDRouting(modelID, hostEmail, quotaBadge, lang string) *model.ComposerHUDRoutingMetrics {
+func buildDirectHostHUDRouting(identities *store.OfficialIdentityRegistry, modelID, hostEmail, quotaBadge, lang string) *model.ComposerHUDRoutingMetrics {
 	m := strings.TrimSpace(modelID)
 	email := strings.TrimSpace(hostEmail)
 	quota := localizeHUDQuotaBadge(quotaBadge, lang)
@@ -368,7 +368,7 @@ func buildDirectHostHUDRouting(modelID, hostEmail, quotaBadge, lang string) *mod
 	}
 	var displayModel string
 	if m != "" {
-		displayModel = CompactModelLabel(m, m, "", "", "", m)
+		displayModel = CompactModelLabel(identities, m, m, "", "", "", m)
 	}
 	return &model.ComposerHUDRoutingMetrics{
 		IsOfficial:       true,
@@ -427,12 +427,12 @@ func parseHUDActivityIdentityAndExtra(r model.ActivityLog) (hudModelIdentityPayl
 	return idDoc, extraDoc
 }
 
-func activityHUDModels(modelID string, idDoc hudModelIdentityPayload, evidence hudExtraMetaPayload) model.ComposerHUDRoutingMetrics {
+func activityHUDModels(identities *store.OfficialIdentityRegistry, modelID string, idDoc hudModelIdentityPayload, evidence hudExtraMetaPayload) model.ComposerHUDRoutingMetrics {
 	reqModel := model.FirstNonEmptyTrimmed(idDoc.RequestedModelID, evidence.RequestedModelID, modelID)
 	runModel := model.FirstNonEmptyTrimmed(idDoc.RuntimeModelID, idDoc.CatalogModelID, modelID)
 	upModel := model.FirstNonEmptyTrimmed(idDoc.UpstreamModelID, evidence.UpstreamModelID)
 	respModel := model.FirstNonEmptyTrimmed(idDoc.ResponseModelID, evidence.ResponseModelID)
-	displayModel := store.FirstNonInternalModelCandidate(idDoc.DetailedDisplayName, idDoc.DisplayName, reqModel, runModel, modelID)
+	displayModel := identities.FirstNonInternalModelCandidate(idDoc.DetailedDisplayName, idDoc.DisplayName, reqModel, runModel, modelID)
 	if profile := idDoc.ReasoningProfile; displayModel != "" && profile != nil && profile.Level != nil {
 		displayModel = model.FormatActivityModelLabel(displayModel, *profile.Level)
 	}
@@ -446,6 +446,7 @@ func activityHUDModels(modelID string, idDoc hudModelIdentityPayload, evidence h
 }
 
 func buildComposerHUDRoutingFromActivity(
+	identities *store.OfficialIdentityRegistry,
 	proxyServer *proxy.Server,
 	latest model.ActivityLog,
 	anchor model.ActivityLog,
@@ -480,7 +481,7 @@ func buildComposerHUDRoutingFromActivity(
 	hostEmail := strings.TrimSpace(hudStringPtrVal(routingRow.HostAccountEmail))
 	provider := strings.TrimSpace(hudStringPtrVal(routingRow.ProviderName))
 	modelID := hudStringPtrVal(latest.ModelID)
-	route := activityHUDModels(modelID, idDoc, evidence)
+	route := activityHUDModels(identities, modelID, idDoc, evidence)
 	reasonCode := strings.TrimSpace(extraDoc.DecisionReasonCode)
 	rawReason := strings.TrimSpace(extraDoc.DecisionReason)
 	target := model.FirstNonEmptyTrimmed(accEmail, provider, hostEmail)

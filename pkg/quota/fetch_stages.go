@@ -11,7 +11,6 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 type backgroundTierReuseKey struct{}
@@ -462,6 +461,6 @@ func (q *quotaFetch) finish(ctx context.Context) (*model.AccountQuotaSnapshot, e
 	snapshot.ModelAvailabilities = q.modelAvailabilities
 	snapshot.HasAdvancedModelsCohort = snapshot.DetectAdvancedModelsCohort()
 	// 模型身份来自上游观测，不依赖账号额度快照是否随后提交。
-	store.DefaultOfficialIdentityRegistry().LearnFromQuotaSnapshot(*snapshot)
+	q.fetcher.identities.LearnFromQuotaSnapshot(*snapshot)
 	return snapshot, nil
 }

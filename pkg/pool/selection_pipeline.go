@@ -73,6 +73,7 @@ func (p *AccountPool) prepareSelectionPipeline(
 
 	relaxed := strategyAllowsRelaxed(activeStrategy)
 	remaining, opts, valid := prepareCandidateAdmission(
+		p.identities,
 		allAccounts, quotas, *dCtx, relayCfg, p.cooldownTracker, p.circuitBreaker, relaxed, activeStrategy != model.StrategyResetFirst,
 	)
 	if !valid {
@@ -154,7 +155,7 @@ func (p *AccountPool) isAccountStickyEligibleExceptModel(
 			return false
 		}
 		if p.cooldownTracker != nil && (p.cooldownTracker.IsCoolingDown(acc.ID, family) ||
-			p.cooldownTracker.IsCoolingDown(acc.ID, "quota/"+ResolveQuotaScope(snap, dCtx.ModelID, quotas))) {
+			p.cooldownTracker.IsCoolingDown(acc.ID, "quota/"+ResolveQuotaScope(p.identities, snap, dCtx.ModelID, quotas))) {
 			return false
 		}
 		if p.circuitBreaker != nil && !p.circuitBreaker.CanAcquireLease(acc.ID, family, true) {
@@ -162,8 +163,8 @@ func (p *AccountPool) isAccountStickyEligibleExceptModel(
 		}
 		// 若该账号本身支持当前模型且未命中单模型冷却，却不在候选集中，
 		// 说明其因配额阈值、降级阶梯或其它宿主排他落选，而非模型权限不匹配。
-		accRoutingID, _ := accountRoutingModelID(snap, dCtx.ModelID, quotas)
-		if passModelSupport(snap, dCtx.ModelID, quotas) &&
+		accRoutingID, _ := accountRoutingModelID(p.identities, snap, dCtx.ModelID, quotas)
+		if passModelSupport(p.identities, snap, dCtx.ModelID, quotas) &&
 			passModelCooldown(acc.ID, snap, dCtx.ModelID, p.cooldownTracker, accRoutingID) {
 			return false
 		}

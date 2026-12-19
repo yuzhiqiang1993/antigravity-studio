@@ -85,7 +85,7 @@ func modelQuotaInfoFamily(q model.ModelQuotaInfo) string {
 	return ResolveModelFamily(q.ID)
 }
 
-func resolveRequestedExactModelMeta(modelID string, poolQuotas ...map[string]model.AccountQuotaSnapshot) (quotaFamily, exactDisplayName string, ok bool) {
+func resolveRequestedExactModelMeta(identities *store.OfficialIdentityRegistry, modelID string, poolQuotas ...map[string]model.AccountQuotaSnapshot) (quotaFamily, exactDisplayName string, ok bool) {
 	id := model.NormalizeModelID(modelID)
 	if id == "" || isFamilyLevelModelID(id) {
 		return "", "", false
@@ -114,11 +114,7 @@ func resolveRequestedExactModelMeta(modelID string, poolQuotas ...map[string]mod
 		return quotaFamily, exactDisplayName, true
 	}
 
-	reg := store.DefaultOfficialIdentityRegistry()
-	if reg == nil {
-		return "", "", false
-	}
-	disp, found := reg.LookupExactModelDisplayName(id)
+	disp, found := identities.LookupExactModelDisplayName(id)
 	if !found || !isNonTieredExactModel(id, disp) {
 		return "", "", false
 	}
@@ -133,6 +129,7 @@ func resolveRequestedExactModelMeta(modelID string, poolQuotas ...map[string]mod
 // 跨订阅层级同义变体（例如 Ultra 的 gemini-pro-orchestrator-argon/M681 与 Pro 的 gemini-pro-orchestrator-g1-pro/M668）。
 // 若目标快照已存在精确匹配（含显式 Disabled）或带具体思考档位后缀，一律返回 false，绝不跨档位放宽权限。
 func ResolveAccountEquivalentModel(
+	identities *store.OfficialIdentityRegistry,
 	snap *model.AccountQuotaSnapshot,
 	modelID string,
 	poolQuotas ...map[string]model.AccountQuotaSnapshot,
@@ -150,7 +147,7 @@ func ResolveAccountEquivalentModel(
 		}
 	}
 
-	reqFamily, reqDisplay, ok := resolveRequestedExactModelMeta(id, poolQuotas...)
+	reqFamily, reqDisplay, ok := resolveRequestedExactModelMeta(identities, id, poolQuotas...)
 	if !ok {
 		return model.ModelQuotaInfo{}, false
 	}

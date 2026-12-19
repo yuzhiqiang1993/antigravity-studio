@@ -21,17 +21,17 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 )
 
-func registerOfficialIdentityForTest(t testing.TB, models ...model.OfficialCatalogModel) {
+func registerOfficialIdentityForTest(t testing.TB, models ...model.OfficialCatalogModel) *store.OfficialIdentityRegistry {
 	t.Helper()
 	reg := store.NewOfficialIdentityRegistry("")
 	if len(models) > 0 {
 		reg.LearnFromCatalogModels(models)
 	}
-	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
+	return reg
 }
 
 func TestUsageModelIdentity(t *testing.T) {
-	registerOfficialIdentityForTest(t,
+	reg := registerOfficialIdentityForTest(t,
 		model.OfficialCatalogModel{CanonicalModelID: "gemini-4-argon-low", RuntimeModelID: "MODEL_PLACEHOLDER_M417"},
 		model.OfficialCatalogModel{CanonicalModelID: "gemini-4-argon-medium", RuntimeModelID: "MODEL_PLACEHOLDER_M418"},
 		model.OfficialCatalogModel{CanonicalModelID: "gemini-4-argon-high", RuntimeModelID: "MODEL_PLACEHOLDER_M419"},
@@ -57,11 +57,13 @@ func TestUsageModelIdentity(t *testing.T) {
 		{"custom-thinking", "Claude Opus 4.6", "custom-thinking", "custom-thinking"},
 	} {
 		t.Run(tc.raw+"/"+tc.display, func(t *testing.T) {
-			id, name := store.ResolveModelIdentity(tc.raw, tc.display)
+			info := reg.ResolveModelIdentity(tc.raw)
+			id, name := info.CanonicalID, info.DisplayName
 			if id != tc.id || name != tc.name {
 				t.Fatalf("identity = (%q, %q), want (%q, %q)", id, name, tc.id, tc.name)
 			}
-			if id2, name2 := store.ResolveModelIdentity(id, name); id2 != id || name2 != name {
+			again := reg.ResolveModelIdentity(id)
+			if id2, name2 := again.CanonicalID, again.DisplayName; id2 != id || name2 != name {
 				t.Fatalf("identity is not idempotent: (%q, %q)", id2, name2)
 			}
 		})
@@ -113,7 +115,7 @@ func TestUsageProtoPresenceAndInvalidCounts(t *testing.T) {
 			if entry.TotalTokens < 0 || entry.TotalTokens != entry.Input+entry.Output+entry.CacheRead+entry.CacheWrite+entry.Reasoning {
 				t.Fatalf("invalid total: %+v", entry)
 			}
-			gen := decodeGenMetadataRow(0, usageTestGen(usage, "custom-model", "Custom"))
+			gen := (&UsageRepository{}).decodeGenMetadataRow(0, usageTestGen(usage, "custom-model", "Custom"))
 			if !gen.valid || gen.baseEntry.Output != entry.Output || gen.baseEntry.TotalTokens != entry.TotalTokens || gen.baseEntry.UsageIncomplete != entry.UsageIncomplete {
 				t.Fatalf("gen_metadata changed usage presence or validity: %+v", gen)
 			}
@@ -287,7 +289,7 @@ func usageTestGen(usage []byte, model, display string) []byte {
 }
 
 func TestUsageReaderRawIdentityAndTime(t *testing.T) {
-	registerOfficialIdentityForTest(t,
+	reg := registerOfficialIdentityForTest(t,
 		model.OfficialCatalogModel{CanonicalModelID: "gemini-4-argon-low", RuntimeModelID: "MODEL_PLACEHOLDER_M417"},
 		model.OfficialCatalogModel{CanonicalModelID: "gemini-4-argon-medium", RuntimeModelID: "MODEL_PLACEHOLDER_M418"},
 	)
@@ -298,7 +300,8 @@ func TestUsageReaderRawIdentityAndTime(t *testing.T) {
 		usageTestGen(usage, "", "Gemini 3.8 Flash"),
 		usageTestBytes(1, usageTestBytes(19, []byte("custom-model"))), // 缺失整个 usage。
 	}, nil)
-	entries, _, err := ReadConversationEntries(path, "conversation", "cli")
+	reader := &UsageRepository{identities: reg}
+	entries, _, err := reader.ReadConversationEntries(path, "conversation", "cli")
 	if err != nil || len(entries) != 4 {
 		t.Fatalf("read = %+v, %v", entries, err)
 	}
@@ -332,7 +335,7 @@ func TestUsageReaderRawIdentityAndTime(t *testing.T) {
 				usageTestBytes(2, []byte(" MODEL_PLACEHOLDER_M417 ")),
 			)),
 		)
-		row := decodeGenMetadataRow(7, usageTestJoin(usageTestBytes(4, []byte(" step-id ")), usageTestBytes(1, chat)))
+		row := reader.decodeGenMetadataRow(7, usageTestJoin(usageTestBytes(4, []byte(" step-id ")), usageTestBytes(1, chat)))
 		if !row.valid || row.topStepID != "step-id" || row.createdEpoch != 1700000000250 ||
 			row.createdISO != time.Unix(1700000000, 250000000).UTC().Format(time.RFC3339Nano) ||
 			row.baseEntry.RawModelID != "MODEL_PLACEHOLDER_M417" || row.baseEntry.ModelID != "gemini-4-argon" ||
@@ -344,7 +347,7 @@ func TestUsageReaderRawIdentityAndTime(t *testing.T) {
 	stepUsage := usageTestJoin(usage, usageTestVarint(1, 1418), usageTestBytes(11, []byte("step-response")))
 	step := usageTestJoin(usageTestBytes(9, stepUsage), usageTestBytes(1, usageTestVarint(1, 1700000000)))
 	path = usageTestDB(t, nil, [][]byte{step, step, usageTestBytes(9, usage)})
-	entries, _, err = ReadConversationEntries(path, "conversation", "ide")
+	entries, _, err = reader.ReadConversationEntries(path, "conversation", "ide")
 	if err != nil || len(entries) != 2 {
 		t.Fatalf("steps read = %+v, %v", entries, err)
 	}
@@ -357,7 +360,7 @@ func TestUsageReaderRawIdentityAndTime(t *testing.T) {
 }
 
 func TestUsageScannerColdRescanAndCacheProvenance(t *testing.T) {
-	registerOfficialIdentityForTest(t,
+	reg := registerOfficialIdentityForTest(t,
 		model.OfficialCatalogModel{CanonicalModelID: "gemini-4-argon-high", RuntimeModelID: "MODEL_PLACEHOLDER_M419"},
 	)
 	usage := usageTestJoin(usageTestVarint(2, 10), usageTestVarint(10, 2))
@@ -368,7 +371,7 @@ func TestUsageScannerColdRescanAndCacheProvenance(t *testing.T) {
 	if err := os.WriteFile(paths.DeepStatsCacheFile(), []byte(oldCache), 0600); err != nil {
 		t.Fatal(err)
 	}
-	repository := NewUsageRepository(paths, store.NewPricingCatalogFromJSON([]byte(`{}`)))
+	repository := NewUsageRepository(paths, store.NewPricingCatalogFromJSON([]byte(`{}`)), reg)
 	defer repository.Close()
 	repository.conversationRoots = []conversationScanRoot{{dir: filepath.Dir(path), appSource: "cli"}}
 	if _, _, err := repository.ScanHostConversations(); err != nil {
@@ -414,7 +417,7 @@ func TestUsageScannerColdRescanAndCacheProvenance(t *testing.T) {
 
 func TestUsageRequestPricingAndUnifiedQueries(t *testing.T) {
 	paths := store.NewAppDataPaths(t.TempDir())
-	activity, err := store.NewActivityStore(paths)
+	activity, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -424,7 +427,7 @@ func TestUsageRequestPricingAndUnifiedQueries(t *testing.T) {
 		"free":{"input":0,"output":0},
 		"partial":{"input":1,"output":2}
 	}`))
-	repo := NewUsageRepository(paths, pricing)
+	repo := NewUsageRepository(paths, pricing, nil)
 	repo.SetDB(activity.DB())
 	t.Cleanup(func() { repo.Close() })
 	now := time.Now()
@@ -526,7 +529,7 @@ func TestUsageObservationReconciliation(t *testing.T) {
 		t.Fatalf("weak overlap: %+v, %+v", entries, excluded)
 	}
 	pricing := store.NewPricingCatalogFromJSON([]byte(`{"gemini-4-argon":{"input":1}}`))
-	stats := aggregateUsageEntries(entries, excluded, 0, 2000, time.UTC, "custom", nil, pricing.Snapshot(), 7.25)
+	stats := (&UsageRepository{}).aggregateUsageEntries(entries, excluded, 0, 2000, time.UTC, "custom", nil, pricing.Snapshot(), 7.25)
 	if stats.TotalTokens != 10 || stats.ExcludedTokens != 10 || stats.TotalCalls != 1 || stats.ExcludedCalls != 1 || !stats.CostLowerBound {
 		t.Fatalf("excluded added to totals: %+v", stats)
 	}
@@ -664,7 +667,7 @@ func TestUsageV12ConflictCacheRescan(t *testing.T) {
 	if err := os.WriteFile(paths.DeepStatsCacheFile(), old, 0600); err != nil {
 		t.Fatal(err)
 	}
-	repo := NewUsageRepository(paths, store.NewPricingCatalogFromJSON([]byte(`{}`)))
+	repo := NewUsageRepository(paths, store.NewPricingCatalogFromJSON([]byte(`{}`)), nil)
 	defer repo.Close()
 	repo.conversationRoots = []conversationScanRoot{{dir: filepath.Dir(path), appSource: "cli"}}
 	if _, _, err := repo.ScanHostConversations(); err != nil {
@@ -751,7 +754,7 @@ func TestUsageHoursAndDSTConserveTotals(t *testing.T) {
 			for at := tc.start; !at.After(tc.end); at = at.Add(time.Hour) {
 				entries = append(entries, ParsedEntry{ModelID: "m", EpochMillis: at.UnixMilli(), Input: 1, TotalTokens: 1})
 			}
-			stats := aggregateUsageEntries(entries, nil, tc.start.UnixMilli(), tc.end.UnixMilli(), tc.location, tc.kind, nil, store.NewPricingCatalogFromJSON(nil), 7.25)
+			stats := (&UsageRepository{}).aggregateUsageEntries(entries, nil, tc.start.UnixMilli(), tc.end.UnixMilli(), tc.location, tc.kind, nil, store.NewPricingCatalogFromJSON(nil), 7.25)
 			var total int64
 			seen := map[string]bool{}
 			for _, bucket := range stats.DailyBuckets {
@@ -789,12 +792,12 @@ func TestUsageLegacyCacheAndReadFailure(t *testing.T) {
 	if err := os.WriteFile(paths.DeepStatsCacheFile(), []byte(cache), 0600); err != nil {
 		t.Fatal(err)
 	}
-	repo := NewUsageRepository(paths, store.NewPricingCatalogFromJSON([]byte(`{"gemini-3.8-flash":{"input":1}}`)))
+	repo := NewUsageRepository(paths, store.NewPricingCatalogFromJSON([]byte(`{"gemini-3.8-flash":{"input":1}}`)), nil)
 	entries, _, _ := repo.loadDiskCacheEntries()
 	if len(entries) != 1 || !entries[0].IdentityUncertain || entries[0].ModelID != "unresolved:gemini-3.8-flash" {
 		t.Fatalf("legacy identity fabricated: %+v", entries)
 	}
-	stats := aggregateUsageEntries(entries, nil, 1699999999999, 1700000000001, time.UTC, "custom", nil, repo.pricingCatalog.Snapshot(), 7.25)
+	stats := (&UsageRepository{}).aggregateUsageEntries(entries, nil, 1699999999999, 1700000000001, time.UTC, "custom", nil, repo.pricingCatalog.Snapshot(), 7.25)
 	if stats.UnpricedCalls != 1 || stats.EstimatedCostUsd != 0 || stats.UncertainCalls != 1 {
 		t.Fatalf("legacy silently repriced: %+v", stats)
 	}
@@ -817,13 +820,13 @@ func TestUsageLegacyCacheAndReadFailure(t *testing.T) {
 func usageQueryTestRepository(t testing.TB) (*UsageRepository, *sql.DB, *store.PricingCatalog, *model.CustomDateRange, int64) {
 	t.Helper()
 	paths := store.NewAppDataPaths(t.TempDir())
-	activity, err := store.NewActivityStore(paths)
+	activity, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = activity.Close() })
 	pricing := store.NewPricingCatalogFromJSON([]byte(`{"m":{"input":1,"output":2,"tiers":[{"threshold_tokens":200000,"input":10}]}}`)).Snapshot()
-	repo := NewUsageRepository(paths, pricing)
+	repo := NewUsageRepository(paths, pricing, nil)
 	// Explicitly isolated, missing roots preserve synthetic committed host data.
 	repo.conversationRoots = []conversationScanRoot{{filepath.Join(paths.RootDir(), "no-host"), "cli"}}
 	repo.SetDB(activity.DB())
@@ -1022,7 +1025,7 @@ func TestUsageQueryCacheCommittedFileAndScanInterval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	coldRepo := NewUsageRepository(repo.paths, pricing)
+	coldRepo := NewUsageRepository(repo.paths, pricing, nil)
 	defer coldRepo.Close()
 	coldRepo.conversationRoots = repo.conversationRoots
 	if count, tokens, err := coldRepo.ScanHostConversations(); err != nil || count != 1 || tokens != 0 || len(coldRepo.scannedMtimes) != 1 {
@@ -1626,7 +1629,7 @@ func TestUsageCurrentPricingAliasesOverrideRecordedKey(t *testing.T) {
 
 func TestUsageBrainTranscriptDiscoveryAndMultiRangeSwitch(t *testing.T) {
 	paths := store.NewAppDataPaths(t.TempDir())
-	repo := NewUsageRepository(paths, pricingTestCatalog(t, `{"gemini-3-flash":{"input":1,"output":2}}`))
+	repo := NewUsageRepository(paths, pricingTestCatalog(t, `{"gemini-3-flash":{"input":1,"output":2}}`), nil)
 	t.Cleanup(func() { _ = repo.Close() })
 
 	hostRoot := filepath.Join(t.TempDir(), "antigravity")
@@ -1788,7 +1791,7 @@ func TestUsageFilterZeroTokenPlaceholders(t *testing.T) {
 		},
 	}
 
-	stats := aggregateUsageEntries(entries, nil, at-1000, at+1000, time.UTC, "today", nil, store.NewPricingCatalogFromJSON(nil), 7.25)
+	stats := (&UsageRepository{}).aggregateUsageEntries(entries, nil, at-1000, at+1000, time.UTC, "today", nil, store.NewPricingCatalogFromJSON(nil), 7.25)
 	if stats.TotalCalls != 1 || stats.TotalTokens != 100 {
 		t.Fatalf("expected 1 call and 100 tokens, got calls=%d tokens=%d", stats.TotalCalls, stats.TotalTokens)
 	}
@@ -1867,8 +1870,7 @@ func TestUsageRepositoryTrimMemory(t *testing.T) {
 }
 
 func TestGenMetadataIncrementalAndLatencyFields(t *testing.T) {
-	clearIncrementalGenCache()
-	t.Cleanup(clearIncrementalGenCache)
+	reader := &UsageRepository{}
 
 	usage1 := usageTestJoin(usageTestVarint(2, 100), usageTestVarint(10, 50))
 	ttft1 := usageTestJoin(usageTestVarint(1, 1), usageTestVarint(2, 250_000_000)) // 1250ms
@@ -1883,7 +1885,7 @@ func TestGenMetadataIncrementalAndLatencyFields(t *testing.T) {
 	row1 := usageTestBytes(1, chatModel1)
 
 	path := usageTestDB(t, [][]byte{row1}, nil)
-	entries, _, err := ReadConversationEntries(path, "conv-inc", "ide")
+	entries, _, err := reader.ReadConversationEntries(path, "conv-inc", "ide")
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("initial read failed: err=%v entries=%+v", err, entries)
 	}
@@ -1911,7 +1913,7 @@ func TestGenMetadataIncrementalAndLatencyFields(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	entries2, _, err := ReadConversationEntries(path, "conv-inc", "ide")
+	entries2, _, err := reader.ReadConversationEntries(path, "conv-inc", "ide")
 	if err != nil || len(entries2) != 2 || entries2[0].TotalTokens != 150 || entries2[1].TotalTokens != 280 {
 		t.Fatalf("incremental append read failed: err=%v entries=%+v", err, entries2)
 	}
@@ -1920,7 +1922,7 @@ func TestGenMetadataIncrementalAndLatencyFields(t *testing.T) {
 	if _, err := db.Exec(`DELETE FROM gen_metadata WHERE idx = 1; UPDATE gen_metadata SET data = ? WHERE idx = 0`, row2); err != nil {
 		t.Fatal(err)
 	}
-	entries3, _, err := ReadConversationEntries(path, "conv-inc", "ide")
+	entries3, _, err := reader.ReadConversationEntries(path, "conv-inc", "ide")
 	if err != nil || len(entries3) != 1 || entries3[0].TotalTokens != 280 {
 		t.Fatalf("undo fallback read failed: err=%v entries=%+v", err, entries3)
 	}
@@ -1938,10 +1940,8 @@ func TestUsageOrchestratorOfficialFallbackAndBYOKRouterOverrides(t *testing.T) {
 		{CatalogModelID: "gemini-pro-orchestrator-neon", CanonicalModelID: "gemini-pro-orchestrator-neon", DisplayName: "Orchestrator (Neon)"},
 		{CatalogModelID: "gemini-3-flash", CanonicalModelID: "gemini-3-flash", DisplayName: "Gemini 3 Flash"},
 	})
-	restore := store.SetDefaultOfficialIdentityRegistry(reg)
-	defer restore()
-
 	repo, db, _, custom, at := usageQueryTestRepository(t)
+	repo.identities = reg
 	pricing := pricingTestCatalog(t, `{
 		"google":{"models":{
 			"gemini-4-hydrogen":{"cost":{"input":1.5,"output":7.5,"cache_read":0.075}},
@@ -2144,7 +2144,7 @@ func TestUsageCrossSessionSideQuestionAndDualSourceDedup(t *testing.T) {
 			}
 		}
 
-		stats := aggregateUsageEntries(entries, excluded, at-1000, at+5000, time.UTC, "today", nil, store.NewPricingCatalogFromJSON(nil), 7.25)
+		stats := (&UsageRepository{}).aggregateUsageEntries(entries, excluded, at-1000, at+5000, time.UTC, "today", nil, store.NewPricingCatalogFromJSON(nil), 7.25)
 		if stats.TotalCalls != 2 || stats.TotalTokens != 31000 || stats.TotalConversations != 1 {
 			t.Fatalf("unexpected stats after side question dedup: %+v", stats)
 		}

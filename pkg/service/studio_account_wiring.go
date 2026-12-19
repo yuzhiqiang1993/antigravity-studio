@@ -57,7 +57,7 @@ func wireQuotaAndCatalogServices(svc *StudioService) {
 	accountStore, eventBus := svc.accountStore, svc.eventBus
 	proxyServer, clientRegistry := svc.proxyServer, svc.clientRegistry
 	userAgentProvider := svc.officialUserAgentProvider
-	quotaFetcher := quota.NewFetcher(func(ctx context.Context, refreshToken string) (string, error) {
+	quotaFetcher := quota.NewFetcher(svc.identities, func(ctx context.Context, refreshToken string) (string, error) {
 		return refreshAccountTokenContext(svc, ctx, refreshToken)
 	}, clientRegistry, userAgentProvider)
 	if accountStore != nil {
@@ -100,6 +100,7 @@ func wireHostAndAuthServices(svc *StudioService) {
 	}
 
 	svc.claudeScreening = auth.NewClaudeScreeningService(auth.ClaudeScreeningDeps{
+		Identities:              svc.identities,
 		UpdateClaudeStatus:      accountStore.UpdateClaudeStatus,
 		UpdateClaudeStatuses:    accountStore.UpdateClaudeStatuses,
 		UpdateTokensIfUnchanged: accountStore.UpdateTokensIfUnchanged,
@@ -157,6 +158,7 @@ func wireHostAndAuthServices(svc *StudioService) {
 	svc.quotaService.refreshStateProvider = svc.quotaPoller.RefreshState
 
 	svc.accountWake = auth.NewAccountWakeRunner(
+		svc.identities,
 		accountStore,
 		clientRegistry,
 		func(ctx context.Context, refreshToken string) (string, int64, error) {

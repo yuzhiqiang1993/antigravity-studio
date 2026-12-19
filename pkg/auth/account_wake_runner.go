@@ -29,6 +29,7 @@ type singleWakeRun struct {
 }
 
 type AccountWakeRunner struct {
+	identities        *store.OfficialIdentityRegistry
 	mu                sync.Mutex
 	account           *store.AccountStore
 	registry          *network.Registry
@@ -48,6 +49,7 @@ type AccountWakeRunner struct {
 }
 
 func NewAccountWakeRunner(
+	identities *store.OfficialIdentityRegistry,
 	accountStore *store.AccountStore,
 	registry *network.Registry,
 	refresh func(ctx context.Context, refreshToken string) (string, int64, error),
@@ -56,6 +58,7 @@ func NewAccountWakeRunner(
 	onChanged func(),
 ) *AccountWakeRunner {
 	return &AccountWakeRunner{
+		identities:        identities,
 		account:           accountStore,
 		registry:          registry,
 		refresh:           refresh,

@@ -78,6 +78,7 @@ type pricingData struct {
 
 // PricingCatalog 本地计价目录。不读取应用配置，不发起网络请求。
 type PricingCatalog struct {
+	identities         *OfficialIdentityRegistry
 	mu                 sync.RWMutex
 	data               *pricingData
 	aliases            map[string][]string
@@ -94,11 +95,7 @@ type PricingCatalog struct {
 
 // NewPricingCatalog 创建计价目录引擎，优先读取 Studio 自身目录，
 // 缺失时自动探测并复用宿主已有的 pricing_catalog.json；运行期主目录文件就绪后自动切回。
-func NewPricingCatalog(paths ...*AppDataPaths) *PricingCatalog {
-	p := NewAppDataPaths()
-	if len(paths) > 0 && paths[0] != nil {
-		p = paths[0]
-	}
+func NewPricingCatalog(p *AppDataPaths, identities *OfficialIdentityRegistry) *PricingCatalog {
 	primaryPath := p.PricingCatalogFile()
 	catalogPath := primaryPath
 	if fi, err := os.Stat(catalogPath); err != nil || fi.Size() == 0 {
@@ -117,6 +114,7 @@ func NewPricingCatalog(paths ...*AppDataPaths) *PricingCatalog {
 	}
 	pc := NewPricingCatalogFromFile(catalogPath)
 	pc.primaryPath = primaryPath
+	pc.identities = identities
 	return pc
 }
 
@@ -245,6 +243,7 @@ func (pc *PricingCatalog) Snapshot() *PricingCatalog {
 	defer pc.mu.RUnlock()
 	return &PricingCatalog{
 		data:               pc.data,
+		identities:         pc.identities,
 		aliases:            pc.aliases,
 		overrides:          pc.overrides,
 		rawOverrides:       pc.rawOverrides,
@@ -252,6 +251,14 @@ func (pc *PricingCatalog) Snapshot() *PricingCatalog {
 		revision:           pc.revision,
 		frozen:             true,
 	}
+}
+
+// ModelIdentities 返回与计价目录共享的官方身份表；纯内存价表可仅使用结构规则。
+func (pc *PricingCatalog) ModelIdentities() *OfficialIdentityRegistry {
+	if pc == nil {
+		return nil
+	}
+	return pc.identities
 }
 
 // Revision 是价格文件内容、别名、覆盖规则与服务商命名空间的 SHA-256，不依赖路径或 mtime。

@@ -12,7 +12,7 @@ import (
 
 func TestGetTodayStatsCalculatesAllTodayRequestsWithoutLimit(t *testing.T) {
 	paths := store.NewAppDataPaths(t.TempDir())
-	activityStore, err := store.NewActivityStore(paths)
+	activityStore, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatalf("new activity store: %v", err)
 	}
@@ -73,7 +73,7 @@ func TestGetTodayStatsCalculatesAllTodayRequestsWithoutLimit(t *testing.T) {
 	if err := activityStore.Close(); err != nil {
 		t.Fatalf("flush activity store: %v", err)
 	}
-	reader, err := store.NewActivityStore(paths)
+	reader, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatalf("reopen activity store: %v", err)
 	}
@@ -97,7 +97,7 @@ func TestGetTodayStatsCalculatesAllTodayRequestsWithoutLimit(t *testing.T) {
 
 func TestGetTodayTrayMetrics(t *testing.T) {
 	paths := store.NewAppDataPaths(t.TempDir())
-	activityStore, err := store.NewActivityStore(paths)
+	activityStore, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatalf("new activity store: %v", err)
 	}
@@ -138,7 +138,7 @@ func TestGetTodayTrayMetrics(t *testing.T) {
 	if err := activityStore.Close(); err != nil {
 		t.Fatalf("flush activity store: %v", err)
 	}
-	reader, err := store.NewActivityStore(paths)
+	reader, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatalf("reopen activity store: %v", err)
 	}
@@ -168,7 +168,6 @@ func TestGetTodayTrayMetricsResolvesLatestModelDisplay(t *testing.T) {
 	reg.LearnFromCatalogModels([]model.OfficialCatalogModel{
 		{CanonicalModelID: "gemini-3.8-flash-high", RuntimeModelID: "MODEL_PLACEHOLDER_M318"},
 	})
-	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(reg))
 
 	now := time.Now()
 	todayBase := time.Date(now.Year(), now.Month(), now.Day(), 3, 0, 0, 0, now.Location())
@@ -236,7 +235,7 @@ func TestGetTodayTrayMetricsResolvesLatestModelDisplay(t *testing.T) {
 	for idx, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			paths := store.NewAppDataPaths(t.TempDir())
-			activityStore, err := store.NewActivityStore(paths)
+			activityStore, err := store.NewActivityStore(paths, reg)
 			if err != nil {
 				t.Fatalf("new activity store: %v", err)
 			}
@@ -262,7 +261,7 @@ func TestGetTodayTrayMetricsResolvesLatestModelDisplay(t *testing.T) {
 			if err := activityStore.Close(); err != nil {
 				t.Fatalf("flush activity store: %v", err)
 			}
-			reader, err := store.NewActivityStore(paths)
+			reader, err := store.NewActivityStore(paths, reg)
 			if err != nil {
 				t.Fatalf("reopen activity store: %v", err)
 			}

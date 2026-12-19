@@ -221,7 +221,7 @@ func (r *UsageRepository) loadIncrementalTargets(
 		go func(target usageScanTarget, key string) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			entries, title, skip, err := readScanTarget(target, len(previous[key]) > 0)
+			entries, title, skip, err := r.readScanTarget(target, len(previous[key]) > 0)
 			if skip {
 				return
 			}
@@ -255,9 +255,9 @@ func (r *UsageRepository) loadIncrementalTargets(
 	return next, nextMtimes, readErrors, changed
 }
 
-func readScanTarget(target usageScanTarget, hasPrevious bool) ([]ParsedEntry, string, bool, error) {
+func (r *UsageRepository) readScanTarget(target usageScanTarget, hasPrevious bool) ([]ParsedEntry, string, bool, error) {
 	if target.isTranscript {
-		entries, title, err := ReadTranscriptEntries(target.path, target.convoID, target.appSource)
+		entries, title, err := r.ReadTranscriptEntries(target.path, target.convoID, target.appSource)
 		return entries, title, false, err
 	}
 	if !hasPrevious {
@@ -269,7 +269,7 @@ func readScanTarget(target usageScanTarget, hasPrevious bool) ([]ParsedEntry, st
 			return nil, "", true, nil // No checkpoint: a subsequent scan must retry initialization.
 		}
 	}
-	entries, title, err := ReadConversationEntries(target.path, target.convoID, target.appSource)
+	entries, title, err := r.ReadConversationEntries(target.path, target.convoID, target.appSource)
 	return entries, title, false, err
 }
 

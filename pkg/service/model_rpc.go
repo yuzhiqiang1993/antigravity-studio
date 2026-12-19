@@ -28,7 +28,7 @@ func loadOfficialCatalogCache(s *StudioService) {
 		if _, err := s.catalogProbe.LoadDiskCatalogForSource(cached.Body, nil, cached.Source); err != nil {
 			return
 		}
-		if reg := store.DefaultOfficialIdentityRegistry(); reg != nil {
+		if reg := s.identities; reg != nil {
 			reg.LearnFromCatalogModels(s.catalogProbe.IdentityModels())
 		}
 		reconcileCustomRuntimeModelIDs(s)
@@ -124,7 +124,7 @@ func (s *StudioService) GetOfficialCatalog() model.OfficialCatalogSnapshot {
 			m.CanonicalModelID,
 			m.BaseModelID,
 		}
-		profile := requestctx.ResolveModelContextProfileWithCatalogModels(candidates, cfgPtr, visibleModels, identityModels)
+		profile := requestctx.ResolveModelContextProfileWithCatalogModels(s.identities, candidates, cfgPtr, visibleModels, identityModels)
 		if profile.WorkingLimit > 0 || profile.PhysicalLimit > 0 || profile.CompressionThreshold > 0 {
 			models[i].EffectiveContextProfile = &model.EffectiveContextProfile{
 				WorkingLimit:         profile.WorkingLimit,
@@ -160,7 +160,7 @@ func (s *StudioService) ResolveModelContextProfiles(modelIDs []string) map[strin
 		if _, exists := result[trimmed]; exists {
 			continue
 		}
-		profile := requestctx.ResolveModelContextProfileWithCatalogModels([]string{trimmed}, cfgPtr, visibleModels, identityModels)
+		profile := requestctx.ResolveModelContextProfileWithCatalogModels(s.identities, []string{trimmed}, cfgPtr, visibleModels, identityModels)
 		if profile.WorkingLimit > 0 || profile.PhysicalLimit > 0 || profile.CompressionThreshold > 0 {
 			result[trimmed] = model.EffectiveContextProfile{
 				WorkingLimit:         profile.WorkingLimit,

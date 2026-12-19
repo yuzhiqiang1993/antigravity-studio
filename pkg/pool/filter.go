@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 // ResolveModelFamily 将模型名称标准化映射至模型族 ("claude" 或 "gemini")
@@ -38,9 +39,9 @@ func ResolveQuotaFamily(modelID string) string {
 
 // passModelSupport requires account-specific evidence for an exact official model.
 // Family-only IDs are internal quota/dashboard queries, not concrete model permissions.
-func passModelSupport(snap *model.AccountQuotaSnapshot, modelID string, poolQuotas ...map[string]model.AccountQuotaSnapshot) bool {
+func passModelSupport(identities *store.OfficialIdentityRegistry, snap *model.AccountQuotaSnapshot, modelID string, poolQuotas ...map[string]model.AccountQuotaSnapshot) bool {
 	id := model.NormalizeModelID(modelID)
-	routingID, valid := accountRoutingModelID(snap, id, poolQuotas...)
+	routingID, valid := accountRoutingModelID(identities, snap, id, poolQuotas...)
 	if !valid {
 		return false
 	}
@@ -73,7 +74,7 @@ func passModelSupport(snap *model.AccountQuotaSnapshot, modelID string, poolQuot
 	if found {
 		return true
 	}
-	_, ok := ResolveAccountEquivalentModel(snap, id, poolQuotas...)
+	_, ok := ResolveAccountEquivalentModel(identities, snap, id, poolQuotas...)
 	return ok
 }
 
@@ -101,12 +102,12 @@ func matchedRoutingModelID(snap *model.AccountQuotaSnapshot, id string, includeD
 	return resolved, found
 }
 
-func accountRoutingModelID(snap *model.AccountQuotaSnapshot, modelID string, poolQuotas ...map[string]model.AccountQuotaSnapshot) (string, bool) {
+func accountRoutingModelID(identities *store.OfficialIdentityRegistry, snap *model.AccountQuotaSnapshot, modelID string, poolQuotas ...map[string]model.AccountQuotaSnapshot) (string, bool) {
 	id := model.NormalizeModelID(modelID)
 	if resolved, found := matchedRoutingModelID(snap, id, true); found {
 		return resolved, resolved != ""
 	}
-	if equiv, ok := ResolveAccountEquivalentModel(snap, id, poolQuotas...); ok {
+	if equiv, ok := ResolveAccountEquivalentModel(identities, snap, id, poolQuotas...); ok {
 		if resolved := model.NormalizeModelID(equiv.ID); resolved != "" {
 			return resolved, true
 		}
@@ -181,7 +182,7 @@ func filterEligibleCandidates(
 	allowRelaxed bool,
 	excludeActiveHosts bool,
 ) []model.AccountInfo {
-	remaining, opts, valid := prepareCandidateAdmission(accounts, quotas, dCtx, cfg, tracker, breaker, allowRelaxed, excludeActiveHosts)
+	remaining, opts, valid := prepareCandidateAdmission(nil, accounts, quotas, dCtx, cfg, tracker, breaker, allowRelaxed, excludeActiveHosts)
 	if !valid {
 		return nil
 	}
@@ -233,10 +234,10 @@ func CanServeModelFamily(acc model.AccountInfo, snap *model.AccountQuotaSnapshot
 }
 
 // AccountSupportsModel 判断账号在当前凭据与配额快照下是否具备指定官方模型的访问资格（不含额度门槛与冷却）。
-func AccountSupportsModel(acc model.AccountInfo, snap *model.AccountQuotaSnapshot, modelID string, poolQuotas map[string]model.AccountQuotaSnapshot) bool {
+func AccountSupportsModel(identities *store.OfficialIdentityRegistry, acc model.AccountInfo, snap *model.AccountQuotaSnapshot, modelID string, poolQuotas map[string]model.AccountQuotaSnapshot) bool {
 	return passStage2Credential(acc, snap) &&
 		passStage1ProviderMatch(acc, snap, modelID) &&
-		passModelSupport(snap, modelID, poolQuotas)
+		passModelSupport(identities, snap, modelID, poolQuotas)
 }
 
 func passStage1ProviderMatch(acc model.AccountInfo, snap *model.AccountQuotaSnapshot, modelID string) bool {
@@ -293,6 +294,7 @@ func passStage3CooldownAndBreaker(acc model.AccountInfo, family string, tracker 
 
 // 先剔除本次请求的失败账号，再解析模型映射，确保准入、策略选举和探针使用同一模型族。
 func prepareCandidateAdmission(
+	identities *store.OfficialIdentityRegistry,
 	accounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot,
 	dCtx model.AccountDecisionContext, cfg model.AccountPoolRelayConfig,
 	tracker *CooldownTracker, breaker *AccountCircuitBreaker, allowRelaxed, excludeActiveHosts bool,
@@ -303,6 +305,7 @@ func prepareCandidateAdmission(
 		return nil, AdmissionOptions{}, false
 	}
 	return remaining, AdmissionOptions{
+		Identities:            identities,
 		ModelID:               dCtx.ModelID,
 		RoutingModelID:        routingID,
 		QuotaFamily:           ResolveQuotaFamily(routingID),

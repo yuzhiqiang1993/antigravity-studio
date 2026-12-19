@@ -11,7 +11,7 @@ import (
 )
 
 func TestRecordListenerUnregisterWaitsForCallback(t *testing.T) {
-	activity, err := store.NewActivityStore(store.NewAppDataPaths(t.TempDir()))
+	activity, err := store.NewActivityStore(store.NewAppDataPaths(t.TempDir()), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestRecordListenerUnregisterWaitsForCallback(t *testing.T) {
 
 func TestRecentCompletedLogsExcludePendingBeforeLimit(t *testing.T) {
 	paths := store.NewAppDataPaths(t.TempDir())
-	writer, err := store.NewActivityStore(paths)
+	writer, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestRecentCompletedLogsExcludePendingBeforeLimit(t *testing.T) {
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
 	}
-	reader, err := store.NewActivityStore(paths)
+	reader, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -53,7 +53,7 @@ func (p *AccountPool) rankedRelayCandidates(
 	cfg model.AccountPoolRelayConfig, includeHostAccounts bool,
 ) ([]model.AccountInfo, string) {
 	dCtx := model.AccountDecisionContext{HostAccountID: hostID, ModelID: modelID}
-	remaining, opts, valid := prepareCandidateAdmission(accounts, quotas, dCtx, cfg, p.cooldownTracker, p.circuitBreaker, false, false)
+	remaining, opts, valid := prepareCandidateAdmission(p.identities, accounts, quotas, dCtx, cfg, p.cooldownTracker, p.circuitBreaker, false, false)
 	if !valid {
 		return nil, ""
 	}

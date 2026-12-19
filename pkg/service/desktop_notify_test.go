@@ -296,7 +296,7 @@ func TestStudioServiceLightweightModeAndGCProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	bus := NewEventBus()
-	activityStore, err := store.NewActivityStore(paths)
+	activityStore, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

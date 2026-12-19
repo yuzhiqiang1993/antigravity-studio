@@ -32,12 +32,12 @@ func TestExactOfficialModelSupport(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			snap := relayTestQuota("account", "gemini", .8, .8)
 			snap.Models = tc.models
-			if got := passModelSupport(&snap, " models/"+target+" "); got != tc.want {
+			if got := passModelSupport(nil, &snap, " models/"+target+" "); got != tc.want {
 				t.Fatalf("support=%t want=%t", got, tc.want)
 			}
 		})
 	}
-	if passModelSupport(nil, target) {
+	if passModelSupport(nil, nil, target) {
 		t.Fatal("missing snapshot is not permission evidence")
 	}
 }
@@ -169,7 +169,7 @@ func TestOfficialRuntimeIdentityUsesCanonicalRouting(t *testing.T) {
 				if target == testGeminiModel {
 					p.ClearCooldown(accountID)
 					p.BeginRelayAttempt(accountID, "gemini-4-argon-low").Complete(&model.RelayResult{StatusCode: 403})
-					if !passScopedRouting(*selected.SelectedAccount, snapshotForAccount(quotas, accountID), "opaque-runtime-id", p.cooldownTracker, p.circuitBreaker) {
+					if !passScopedRouting(nil, *selected.SelectedAccount, snapshotForAccount(quotas, accountID), "opaque-runtime-id", p.cooldownTracker, p.circuitBreaker) {
 						t.Fatal("unrelated variant denial blocked exact runtime mapping")
 					}
 					for id, snap := range quotas {

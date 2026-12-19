@@ -37,10 +37,7 @@ func loadOrQueryHUDGatewayData(
 	if pricingSnap != nil {
 		pricingRev = pricingSnap.Revision()
 	}
-	var identityRev uint64
-	if reg := store.DefaultOfficialIdentityRegistry(); reg != nil {
-		identityRev = reg.IdentityRevision()
-	}
+	identityRev := s.Identities.IdentityRevision()
 
 	return s.HUD.loadOrRunL1SessionQuery(ctx, convID, activityVer, pricingRev, identityRev, func() (hudSessionAggregates, []model.ActivityLog, int, bool) {
 		agg, aggOK := queryConversationSessionAggregatesWithPricing(s.ActivityStore, ctx, convID, pricingSnap)
@@ -84,7 +81,7 @@ func QueryGatewaySession(
 		}
 	}
 
-	routing := buildComposerHUDRoutingFromActivity(s.ProxyServer, latest, anchor, list, perf.QuotaBadge, lang)
+	routing := buildComposerHUDRoutingFromActivity(s.Identities, s.ProxyServer, latest, anchor, list, perf.QuotaBadge, lang)
 
 	var ctxMetrics *model.ComposerHUDContextMetrics
 	if usedTokens > 0 || cb != nil {
@@ -99,7 +96,7 @@ func QueryGatewaySession(
 				routing.DisplayModel,
 			}
 		}
-		ctxMetrics = buildGatewayContextMetricsWithCandidates(s.ConfigStore, s.CatalogProbe, strings.TrimSpace(modelID), candidates, perf.SourceLabel, usedTokens, cb, stepsCount, domLimit)
+		ctxMetrics = buildGatewayContextMetricsWithCandidates(s.Identities, s.ConfigStore, s.CatalogProbe, strings.TrimSpace(modelID), candidates, perf.SourceLabel, usedTokens, cb, stepsCount, domLimit)
 	}
 
 	return &model.ComposerHUDMetrics{
@@ -386,7 +383,7 @@ func estimateHUDActivityCostFromSnapshot(
 				identity = &parsed
 			}
 		}
-		keys := store.UsagePriceKeys(trimmedModel, isOfficial, identity)
+		keys := snap.ModelIdentities().UsagePriceKeys(trimmedModel, isOfficial, identity)
 		est := snap.EstimateCostWithKeys(keys, int64(inTok), int64(outTok), int64(cacheReadTok), int64(cacheWriteTok), int64(reasoningTok))
 		if est.Matched {
 			if est.CostUSD > 0 {

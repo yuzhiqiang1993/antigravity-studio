@@ -67,9 +67,9 @@ func hasWakeCredentials(account model.AccountInfo) bool {
 		strings.TrimSpace(account.Tokens.AccessToken) != ""
 }
 
-func isClaudeModelName(id string) bool {
+func isClaudeModelName(identities *store.OfficialIdentityRegistry, id string) bool {
 	lower := strings.ToLower(strings.TrimSpace(id))
-	if canon, ok := store.DefaultOfficialIdentityRegistry().LookupPlaceholder(lower); ok {
+	if canon, ok := identities.LookupPlaceholder(lower); ok {
 		lower = canon
 	}
 	return strings.Contains(lower, "claude") ||
@@ -79,12 +79,12 @@ func isClaudeModelName(id string) bool {
 		strings.Contains(lower, "haiku")
 }
 
-func isGeminiModelName(id string) bool {
+func isGeminiModelName(identities *store.OfficialIdentityRegistry, id string) bool {
 	lower := strings.ToLower(strings.TrimSpace(id))
-	if isClaudeModelName(lower) {
+	if isClaudeModelName(identities, lower) {
 		return false
 	}
-	if canon, ok := store.DefaultOfficialIdentityRegistry().LookupPlaceholder(lower); ok {
+	if canon, ok := identities.LookupPlaceholder(lower); ok {
 		lower = canon
 	}
 	if !strings.Contains(lower, "gemini") {
@@ -124,20 +124,20 @@ func isWakeModelDisabled(id string, disabled bool) bool {
 	return disabled || strings.HasSuffix(strings.ToLower(id), "-disabled")
 }
 
-func matchesWakeTargetIDs(target model.AccountWakeTarget, id, canonical, runtimeID string) bool {
+func matchesWakeTargetIDs(identities *store.OfficialIdentityRegistry, target model.AccountWakeTarget, id, canonical, runtimeID string) bool {
 	switch target {
 	case model.AccountWakeTargetGemini:
-		return isGeminiModelName(id) ||
-			(canonical != "" && isGeminiModelName(canonical)) ||
-			(runtimeID != "" && isGeminiModelName(runtimeID))
+		return isGeminiModelName(identities, id) ||
+			(canonical != "" && isGeminiModelName(identities, canonical)) ||
+			(runtimeID != "" && isGeminiModelName(identities, runtimeID))
 	case model.AccountWakeTargetClaude:
-		return isClaudeModelName(id)
+		return isClaudeModelName(identities, id)
 	default:
 		return false
 	}
 }
 
-func hasWakeTargetPermission(account model.AccountInfo, snap *model.AccountQuotaSnapshot, target model.AccountWakeTarget) bool {
+func hasWakeTargetPermission(identities *store.OfficialIdentityRegistry, account model.AccountInfo, snap *model.AccountQuotaSnapshot, target model.AccountWakeTarget) bool {
 	switch target {
 	case model.AccountWakeTargetClaude:
 		if account.ClaudeStatus == model.ProviderStatusRestricted {
@@ -145,7 +145,7 @@ func hasWakeTargetPermission(account model.AccountInfo, snap *model.AccountQuota
 		}
 		if snap != nil && !snap.IsForbidden && !snap.IsError {
 			for _, m := range snap.Models {
-				if isClaudeModelName(m.ID) && !m.Disabled {
+				if isClaudeModelName(identities, m.ID) && !m.Disabled {
 					return true
 				}
 			}
@@ -233,7 +233,7 @@ type wakeCandidate struct {
 }
 
 // 仅排序当前目标可用的候选，已知目录 ID 仍覆盖弃用及不匹配的模型，防止快照回退绕过过滤。
-func officialWakeCandidates(official []model.OfficialCatalogModel, target model.AccountWakeTarget, allowed map[string]bool) ([]wakeCandidate, map[string]bool) {
+func officialWakeCandidates(identities *store.OfficialIdentityRegistry, official []model.OfficialCatalogModel, target model.AccountWakeTarget, allowed map[string]bool) ([]wakeCandidate, map[string]bool) {
 	const missingAgentOrder = 999_999
 	known := make(map[string]bool, len(official))
 	var candidates []wakeCandidate
@@ -247,7 +247,7 @@ func officialWakeCandidates(official []model.OfficialCatalogModel, target model.
 			known[runtimeID] = true
 		}
 		if m.IsDeprecated || !isWakeEligibleOfficialModel(*m) ||
-			!matchesWakeTargetIDs(target, m.CatalogModelID, m.CanonicalModelID, m.RuntimeModelID) {
+			!matchesWakeTargetIDs(identities, target, m.CatalogModelID, m.CanonicalModelID, m.RuntimeModelID) {
 			continue
 		}
 		if allowed != nil && !allowed[id] && (runtimeID == "" || !allowed[runtimeID]) {
@@ -297,11 +297,11 @@ func (r *AccountWakeRunner) resolveAccountWakeCandidates(
 		official = r.getOfficialModels()
 	}
 
-	if !hasWakeTargetPermission(account, snap, target) {
+	if !hasWakeTargetPermission(r.identities, account, snap, target) {
 		return nil
 	}
 
-	familyOfficial, knownOfficial := officialWakeCandidates(official, target, wakeSnapshotModels(snap))
+	familyOfficial, knownOfficial := officialWakeCandidates(r.identities, official, target, wakeSnapshotModels(snap))
 
 	var candidates []string
 	seen := make(map[string]bool)
@@ -321,7 +321,7 @@ func (r *AccountWakeRunner) resolveAccountWakeCandidates(
 		for _, q := range snap.Models {
 			normID := wakeModelKey(q.ID)
 			if !isWakeModelDisabled(q.ID, q.Disabled) && !knownOfficial[normID] &&
-				matchesWakeTargetIDs(target, q.ID, "", q.RuntimeModelID) {
+				matchesWakeTargetIDs(r.identities, target, q.ID, "", q.RuntimeModelID) {
 				addCandidate(q.ID)
 				addCandidate(q.RuntimeModelID)
 			}

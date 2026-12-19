@@ -255,7 +255,7 @@ func TestAuthStrictUAAndMissingProjectGuards(t *testing.T) {
 		})
 
 		refreshed := 0
-		runner := NewAccountWakeRunner(
+		runner := NewAccountWakeRunner(nil,
 			accStore,
 			nil,
 			func(context.Context, string) (string, int64, error) {
@@ -375,7 +375,7 @@ func TestAuthStrictUAAndMissingProjectGuards(t *testing.T) {
 
 		var wakeActive, wakeMax atomic.Int32
 		wakeContexts := make(chan context.Context, len(accounts))
-		runner := NewAccountWakeRunner(accStore, nil, nil, func() []model.OfficialCatalogModel {
+		runner := NewAccountWakeRunner(nil, accStore, nil, nil, func() []model.OfficialCatalogModel {
 			return []model.OfficialCatalogModel{{CatalogModelID: "gemini-3-flash", Roles: []string{"agent"}}}
 		}, nil, nil)
 		runner.wake = func(ctx context.Context, a *model.AccountInfo, _ string, cands []string, _ string, _ *network.Registry, _ network.ProjectIDWriter) (*AccountWakeResult, error) {

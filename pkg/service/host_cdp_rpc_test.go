@@ -57,7 +57,7 @@ func newTestStudioServiceForCDP(t *testing.T) (*StudioService, *store.AppDataPat
 	if err != nil {
 		t.Fatalf("NewAccountStore: %v", err)
 	}
-	actStore, err := store.NewActivityStore(paths)
+	actStore, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatalf("NewActivityStore: %v", err)
 	}
@@ -578,7 +578,6 @@ func TestBridgeGetMetricsAndRealTimePush(t *testing.T) {
 }
 
 func TestOptimizePromptViaService(t *testing.T) {
-	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(store.NewOfficialIdentityRegistry("")))
 	svc, paths := newTestStudioServiceForCDP(t)
 	updateObservedHosts(svc, []model.HostDetailedStatus{fixtureInstalledApp()})
 	const selected = "gemini-3.8-flash-low"
@@ -929,7 +928,6 @@ func TestOptimizePromptViaService(t *testing.T) {
 }
 
 func TestRecordPromptOptimizeAttemptBoundaries(t *testing.T) {
-	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(store.NewOfficialIdentityRegistry("")))
 	svc, _ := newTestStudioServiceForCDP(t)
 	svc.pricing.catalog = store.NewPricingCatalogFromJSON([]byte(`{"gemini-3-flash":{"input":1,"output":2,"reasoning":2}}`))
 	// 复用组合根的落盘通知入口，不启动 HUD worker 或连接真实宿主。
@@ -2577,7 +2575,6 @@ func TestComposerHUDLocalizationAndHotLanguageSwitch(t *testing.T) {
 }
 
 func TestPromptOptimizeHostIsolationFeedbackAndThrottle(t *testing.T) {
-	t.Cleanup(store.SetDefaultOfficialIdentityRegistry(store.NewOfficialIdentityRegistry("")))
 	svc, _ := newTestStudioServiceForCDP(t)
 	const selected = "gemini-3.8-flash-low"
 
@@ -3501,7 +3498,7 @@ func TestComposerHUDDecisionReasonCodePriority(t *testing.T) {
 	}
 
 	// 3. 在途会话结构化 DecisionReasonCode 透传到 buildComposerHUDRoutingFromSession
-	sessRouting := hud.BuildRoutingFromSession(&model.ActiveSessionNodeState{
+	sessRouting := hud.BuildRoutingFromSession(nil, &model.ActiveSessionNodeState{
 		AccountEmail: "pref@example.com",
 		IsOfficial:   true,
 		SessionAttribution: model.SessionAttribution{

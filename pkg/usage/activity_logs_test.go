@@ -11,7 +11,7 @@ import (
 
 func TestActivityLogsFeedAttributedUsageAggregation(t *testing.T) {
 	paths := store.NewAppDataPaths(t.TempDir())
-	activity, err := store.NewActivityStore(paths)
+	activity, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatalf("new activity store: %v", err)
 	}
@@ -62,7 +62,7 @@ func TestActivityLogsFeedAttributedUsageAggregation(t *testing.T) {
 		t.Fatalf("flush activity store: %v", err)
 	}
 
-	reader, err := store.NewActivityStore(paths)
+	reader, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatalf("reopen activity store: %v", err)
 	}
@@ -92,7 +92,7 @@ func TestActivityLogsFeedAttributedUsageAggregation(t *testing.T) {
 		t.Fatalf("persisted payload = %+v, err=%v", payload, err)
 	}
 
-	repository := usage.NewUsageRepository(paths, store.NewPricingCatalogFromJSON([]byte(`{}`)))
+	repository := usage.NewUsageRepository(paths, store.NewPricingCatalogFromJSON([]byte(`{}`)), nil)
 	defer repository.Close()
 	stats, err := repository.GetUsageStats("7d", nil, nil)
 	if err != nil {

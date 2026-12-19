@@ -72,7 +72,7 @@ func (r *UsageRepository) QueryUsageStatsWithPricing(kind string, custom *model.
 			r.query.activityVersion = version
 		}
 	}
-	if idVer := store.UsageIdentityRevision(); idVer != r.query.identityVersion {
+	if idVer := r.identities.IdentityRevision(); idVer != r.query.identityVersion {
 		r.clearUsageQueriesLocked()
 		r.query.identityVersion = idVer
 	}

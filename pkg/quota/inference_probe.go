@@ -223,7 +223,7 @@ func (f *Fetcher) probeAccountInference(ctx context.Context, client *http.Client
 }
 
 func (q *quotaFetch) runStage4InferenceProbe(ctx context.Context) (*model.AccountQuotaSnapshot, error) {
-	probeModel := selectProbeModel(q.models)
+	probeModel := selectProbeModel(q.fetcher.identities, q.models)
 	if probeModel == "" {
 		recordInferenceProbeOutcome(ctx, ProbeOutcome{
 			Executed: false,
@@ -329,8 +329,7 @@ var probeVersionRegex = regexp.MustCompile(`(?i)(\d+)(?:[._-](\d+))?([bkm])?`)
 
 // selectProbeModel 从抓取到的模型列表中动态挑选最优轻量活跃文本模型作为探针：
 // 剔除 Disabled、内部专用模型与非纯文本媒体模型；无可用模型时返回 ""。
-func selectProbeModel(modelQuotas []model.ModelQuotaInfo) string {
-	reg := store.DefaultOfficialIdentityRegistry()
+func selectProbeModel(identities *store.OfficialIdentityRegistry, modelQuotas []model.ModelQuotaInfo) string {
 	hasAgentSortOrder := false
 	for _, m := range modelQuotas {
 		if m.AgentSortOrder != nil {
@@ -358,7 +357,7 @@ func selectProbeModel(modelQuotas []model.ModelQuotaInfo) string {
 		scoreTarget := rawID
 		isUnresolvedPlaceholder := false
 		if strings.HasPrefix(lowerRaw, "model_placeholder_") {
-			if canon, ok := reg.LookupPlaceholder(rawID); ok {
+			if canon, ok := identities.LookupPlaceholder(rawID); ok {
 				scoreTarget = canon
 			} else {
 				isUnresolvedPlaceholder = true

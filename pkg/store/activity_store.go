@@ -32,6 +32,7 @@ const (
 )
 
 type ActivityStore struct {
+	identities      *OfficialIdentityRegistry
 	db              *sql.DB // 查询连接池（同时兼容单测灌入种子数据）
 	writeDB         *sql.DB // 独立单连接写句柄，避免读查询占满连接池阻塞落盘并稳定维护 WAL 上限
 	path            string
@@ -89,12 +90,10 @@ func (s *ActivityStore) ShrinkMemory(lightweight bool) {
 }
 
 // NewActivityStore 初始化 SQLite 日志存储引擎
-func NewActivityStore(paths ...*AppDataPaths) (*ActivityStore, error) {
-	p := NewAppDataPaths()
-	if len(paths) > 0 && paths[0] != nil {
-		p = paths[0]
+func NewActivityStore(p *AppDataPaths, identities *OfficialIdentityRegistry) (*ActivityStore, error) {
+	if identities == nil {
+		identities = NewOfficialIdentityRegistry("")
 	}
-
 	dbPath := p.ActivityDBPath()
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0700); err != nil {
 		return nil, fmt.Errorf("failed to create db directory: %w", err)
@@ -120,10 +119,11 @@ func NewActivityStore(paths ...*AppDataPaths) (*ActivityStore, error) {
 	db.SetConnMaxLifetime(time.Hour)
 
 	store := &ActivityStore{
-		db:      db,
-		writeDB: writeDB,
-		path:    dbPath,
-		queue:   make(chan logItem, 2000),
+		identities: identities,
+		db:         db,
+		writeDB:    writeDB,
+		path:       dbPath,
+		queue:      make(chan logItem, 2000),
 	}
 
 	if err := store.initTables(); err != nil {
@@ -133,7 +133,7 @@ func NewActivityStore(paths ...*AppDataPaths) (*ActivityStore, error) {
 	}
 
 	// 启动自愈通道 4：从已落盘的历史高置信官方记录恢复已识别的占位符身份映射
-	DefaultOfficialIdentityRegistry().LearnFromActivityHistory(store.db)
+	identities.LearnFromActivityHistory(store.db)
 
 	store.wg.Add(1)
 	go store.batchWriter()

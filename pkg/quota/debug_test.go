@@ -60,7 +60,7 @@ func TestAccountDebugResponses(t *testing.T) {
 				w.WriteHeader(tt.status)
 				_, _ = io.WriteString(w, tt.body)
 			})
-			got := NewFetcher(nil, nil).DebugAccountAPI(context.Background(), debugTestAccount(), "loadCodeAssist")
+			got := NewFetcher(nil, nil, nil).DebugAccountAPI(context.Background(), debugTestAccount(), "loadCodeAssist")
 			if (got.Error != "") != tt.wantError || len(got.Attempts) != 1 {
 				t.Fatalf("unexpected result: %+v", got)
 			}
@@ -95,7 +95,7 @@ func TestAccountDebugProject(t *testing.T) {
 					}
 					_, _ = io.WriteString(w, `{"models":{}}`)
 				})
-				got := NewFetcher(nil, nil).DebugAccountAPI(context.Background(), debugTestAccount(), endpoint)
+				got := NewFetcher(nil, nil, nil).DebugAccountAPI(context.Background(), debugTestAccount(), endpoint)
 				if got.Error != "" || len(got.Attempts) != 2 || calls.Load() != 2 {
 					t.Fatalf("unexpected result: %+v", got)
 				}
@@ -146,7 +146,7 @@ func TestAccountDebugStreamGenerateContent(t *testing.T) {
 			_, _ = io.WriteString(w, `data: {"response":{"candidates":[{"content":{"parts":[{"text":"pong"}]}}]}}`+"\n\n")
 		})
 
-		got := NewFetcher(nil, nil).DebugAccountAPI(context.Background(), debugTestAccount(), "streamGenerateContent", "gemini-2.5-pro")
+		got := NewFetcher(nil, nil, nil).DebugAccountAPI(context.Background(), debugTestAccount(), "streamGenerateContent", "gemini-2.5-pro")
 		if got.Error != "" || len(got.Attempts) != 2 || calls.Load() != 2 {
 			t.Fatalf("unexpected result: %+v", got)
 		}
@@ -181,7 +181,7 @@ func TestAccountDebugStreamGenerateContent(t *testing.T) {
 			_, _ = io.WriteString(w, `data: {"response":{}}`+"\n\n")
 		})
 
-		got := NewFetcher(nil, nil).DebugAccountAPI(context.Background(), debugTestAccount(), "streamGenerateContent")
+		got := NewFetcher(nil, nil, nil).DebugAccountAPI(context.Background(), debugTestAccount(), "streamGenerateContent")
 		if got.Error != "" || len(got.Attempts) != 3 || calls.Load() != 3 {
 			t.Fatalf("unexpected dynamic result: %+v", got)
 		}
@@ -205,7 +205,7 @@ func TestAccountDebugStreamGenerateContent(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 		})
 
-		got := NewFetcher(nil, nil).DebugAccountAPI(context.Background(), debugTestAccount(), "streamGenerateContent")
+		got := NewFetcher(nil, nil, nil).DebugAccountAPI(context.Background(), debugTestAccount(), "streamGenerateContent")
 		if got.Error == "" || streamCalls.Load() != 0 || len(got.Attempts) != 2 {
 			t.Fatalf("expected explicit error without probing fictitious model: got=%+v streamCalls=%d", got, streamCalls.Load())
 		}
@@ -233,7 +233,7 @@ func TestAccountDebugProjectPreflightFailure(t *testing.T) {
 				w.WriteHeader(tt.status)
 				_, _ = io.WriteString(w, tt.body)
 			})
-			got := NewFetcher(nil, nil).DebugAccountAPI(context.Background(), debugTestAccount(), "fetchAvailableModels")
+			got := NewFetcher(nil, nil, nil).DebugAccountAPI(context.Background(), debugTestAccount(), "fetchAvailableModels")
 			if !strings.Contains(got.Error, tt.message) || calls.Load() != 1 || len(got.Attempts) != 1 {
 				t.Fatalf("preflight did not stop: %+v", got)
 			}
@@ -253,7 +253,7 @@ func TestAccountDebug401Retry(t *testing.T) {
 				}
 				_, _ = io.WriteString(w, `{"cloudaicompanionProject":"real-project"}`)
 			})
-			fetcher := NewFetcher(func(_ context.Context, refresh string) (string, error) {
+			fetcher := NewFetcher(nil, func(_ context.Context, refresh string) (string, error) {
 				refreshes.Add(1)
 				if refresh != debugTestAccount().Tokens.RefreshToken {
 					t.Error("wrong refresh token")
@@ -281,7 +281,7 @@ func TestAccountDebugRefreshOnlyOnce(t *testing.T) {
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = io.WriteString(w, "still unauthorized")
 	})
-	fetcher := NewFetcher(func(context.Context, string) (string, error) {
+	fetcher := NewFetcher(nil, func(context.Context, string) (string, error) {
 		refreshes.Add(1)
 		return "renewed-access-token-secret", nil
 	}, nil)
@@ -307,7 +307,7 @@ func TestQuotaRefreshCancellation(t *testing.T) {
 			})
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			fetcher := NewFetcher(func(refreshCtx context.Context, _ string) (string, error) {
+			fetcher := NewFetcher(nil, func(refreshCtx context.Context, _ string) (string, error) {
 				if refreshCtx != ctx {
 					t.Fatal("refresh context was not propagated")
 				}
@@ -338,7 +338,7 @@ func TestAccountDebugTimeout(t *testing.T) {
 			}
 		})
 		start := time.Now()
-		got := NewFetcher(nil, nil).debugAccountAPI(context.Background(), debugTestAccount(), "loadCodeAssist", 30*time.Millisecond)
+		got := NewFetcher(nil, nil, nil).debugAccountAPI(context.Background(), debugTestAccount(), "loadCodeAssist", 30*time.Millisecond)
 		if got.Error == "" || len(got.Attempts) != 1 || got.Attempts[0].StatusCode != 0 || time.Since(start) > time.Second {
 			t.Fatalf("timeout result: %+v", got)
 		}
@@ -346,7 +346,7 @@ func TestAccountDebugTimeout(t *testing.T) {
 	t.Run("refresh", func(t *testing.T) {
 		var calls atomic.Int32
 		debugTestServer(t, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); w.WriteHeader(401) })
-		fetcher := NewFetcher(func(ctx context.Context, _ string) (string, error) {
+		fetcher := NewFetcher(nil, func(ctx context.Context, _ string) (string, error) {
 			<-ctx.Done()
 			return "", ctx.Err()
 		}, nil)
@@ -366,7 +366,7 @@ func TestAccountDebugTimeout(t *testing.T) {
 			}
 			_, _ = io.WriteString(w, `{"cloudaicompanionProject":"real-project"}`)
 		})
-		got := NewFetcher(nil, nil).debugAccountAPI(context.Background(), debugTestAccount(), "fetchAvailableModels", 65*time.Millisecond)
+		got := NewFetcher(nil, nil, nil).debugAccountAPI(context.Background(), debugTestAccount(), "fetchAvailableModels", 65*time.Millisecond)
 		if got.Error == "" || len(got.Attempts) != 2 || got.Attempts[0].StatusCode != 200 || got.Attempts[1].StatusCode != 0 {
 			t.Fatalf("timeout reset between requests: %+v", got)
 		}
@@ -377,7 +377,7 @@ func TestAccountDebugBodyLimit(t *testing.T) {
 	for _, size := range []int{accountDebugBodyLimit, accountDebugBodyLimit + 1} {
 		t.Run(strconv.Itoa(size), func(t *testing.T) {
 			debugTestServer(t, func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, strings.Repeat("x", size)) })
-			got := NewFetcher(nil, nil).DebugAccountAPI(context.Background(), debugTestAccount(), "loadCodeAssist")
+			got := NewFetcher(nil, nil, nil).DebugAccountAPI(context.Background(), debugTestAccount(), "loadCodeAssist")
 			a := got.Attempts[0]
 			if len(a.Body) != accountDebugBodyLimit || a.Truncated != (size > accountDebugBodyLimit) || (got.Error != "") != a.Truncated {
 				t.Fatalf("limit result: size=%d length=%d truncated=%v error=%s", size, len(a.Body), a.Truncated, got.Error)
@@ -390,7 +390,7 @@ func TestAccountDebugPreservesRawCredentials(t *testing.T) {
 	account := debugTestAccount()
 	body := `{"access_token":"unknown-access-secret","echo":"known-access-token-secret","largeNumber":9007199254740993}`
 	debugTestServer(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(403); _, _ = io.WriteString(w, body) })
-	got := NewFetcher(nil, nil).DebugAccountAPI(context.Background(), account, "loadCodeAssist")
+	got := NewFetcher(nil, nil, nil).DebugAccountAPI(context.Background(), account, "loadCodeAssist")
 	if len(got.Attempts) != 1 || got.Attempts[0].Body != body {
 		t.Fatalf("raw response changed: %+v", got)
 	}
@@ -404,7 +404,7 @@ func TestAccountDebugPreservesRawCredentials(t *testing.T) {
 
 func TestAccountDebugPreservesRefreshErrorCredentials(t *testing.T) {
 	debugTestServer(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(401) })
-	fetcher := NewFetcher(func(context.Context, string) (string, error) {
+	fetcher := NewFetcher(nil, func(context.Context, string) (string, error) {
 		return "renewed-access-token-secret", errors.New(`known-refresh-token-secret Authorization: Bearer unknown-error-secret; {"access_token":"renewed-access-token-secret","refresh_token":"unknown-refresh-error-secret"}`)
 	}, nil)
 	got := fetcher.DebugAccountAPI(context.Background(), debugTestAccount(), "loadCodeAssist")
@@ -427,7 +427,7 @@ func TestAccountDebugRejectRedirect(t *testing.T) {
 		w.WriteHeader(307)
 		_, _ = io.WriteString(w, "redirect response")
 	})
-	fetcher := NewFetcher(nil, nil)
+	fetcher := NewFetcher(nil, nil, nil)
 	got := fetcher.DebugAccountAPI(context.Background(), debugTestAccount(), "loadCodeAssist")
 	if leaked.Load() != 0 || got.Error == "" || len(got.Attempts) != 1 || got.Attempts[0].StatusCode != 307 || got.Attempts[0].Body != "redirect response" {
 		t.Fatalf("redirect result: %+v", got)
@@ -452,7 +452,7 @@ func TestAccountDebugUsesAccountProxy(t *testing.T) {
 	account.ProxyConfig = &model.AccountProxyConfig{Enabled: true, Protocol: model.OutboundProxyProtocolHTTP, Host: u.Hostname(), Port: port}
 	t.Setenv(network.EnvCloudCodeURL, "http://debug.invalid")
 	registry := network.NewRegistry()
-	got := NewFetcher(nil, registry).DebugAccountAPI(context.Background(), account, "loadCodeAssist")
+	got := NewFetcher(nil, nil, registry).DebugAccountAPI(context.Background(), account, "loadCodeAssist")
 	if got.Error != "" || calls.Load() != 1 {
 		t.Fatalf("account proxy not used: %+v", got)
 	}
@@ -468,7 +468,7 @@ func TestAccountDebugPreservesRenewedTokens(t *testing.T) {
 		}
 		_, _ = io.WriteString(w, `{"message":"renewed-access-token-secret known-access-token-secret"}`)
 	})
-	fetcher := NewFetcher(func(context.Context, string) (string, error) { return "renewed-access-token-secret", nil }, nil)
+	fetcher := NewFetcher(nil, func(context.Context, string) (string, error) { return "renewed-access-token-secret", nil }, nil)
 	got := fetcher.DebugAccountAPI(context.Background(), debugTestAccount(), "loadCodeAssist")
 	if got.Error != "" || len(got.Attempts) != 2 ||
 		!strings.Contains(got.Attempts[0].RequestHeaders, "Bearer known-access-token-secret") ||
@@ -486,7 +486,7 @@ func TestAccountDebugTruncatedTokenAndProject(t *testing.T) {
 		calls.Add(1)
 		_, _ = io.WriteString(w, strings.Repeat("x", accountDebugBodyLimit-len(prefix))+account.Tokens.AccessToken)
 	})
-	got := NewFetcher(nil, nil).DebugAccountAPI(context.Background(), account, "fetchAvailableModels")
+	got := NewFetcher(nil, nil, nil).DebugAccountAPI(context.Background(), account, "fetchAvailableModels")
 	if got.Error == "" || len(got.Attempts) != 1 || calls.Load() != 1 || !got.Attempts[0].Truncated || !strings.Contains(got.Attempts[0].Body, prefix) {
 		t.Fatalf("truncated preflight/credential handling: attempts=%d error=%s", len(got.Attempts), got.Error)
 	}
@@ -501,7 +501,7 @@ func TestAccountDebugReadTimeoutPreservesPartialBody(t *testing.T) {
 		w.(http.Flusher).Flush()
 		<-release
 	})
-	got := NewFetcher(nil, nil).debugAccountAPI(context.Background(), debugTestAccount(), "loadCodeAssist", 40*time.Millisecond)
+	got := NewFetcher(nil, nil, nil).debugAccountAPI(context.Background(), debugTestAccount(), "loadCodeAssist", 40*time.Millisecond)
 	if got.Error == "" || len(got.Attempts) != 1 || got.Attempts[0].StatusCode != 403 || got.Attempts[0].Body != "partial response" || got.Attempts[0].Error == "" {
 		t.Fatalf("partial HTTP response lost: %+v", got)
 	}
@@ -524,7 +524,7 @@ func TestAccountDebugReadFailurePreservesTokenPrefix(t *testing.T) {
 						<-release
 					}
 				})
-				got := NewFetcher(nil, nil).debugAccountAPI(context.Background(), account, "loadCodeAssist", 150*time.Millisecond)
+				got := NewFetcher(nil, nil, nil).debugAccountAPI(context.Background(), account, "loadCodeAssist", 150*time.Millisecond)
 				if len(got.Attempts) != 1 {
 					t.Fatalf("expected one failed read: %+v", got)
 				}
@@ -548,20 +548,20 @@ func TestAccountDebugEmptyAttempts(t *testing.T) {
 	var calls atomic.Int32
 	debugTestServer(t, func(w http.ResponseWriter, r *http.Request) { calls.Add(1) })
 	for _, endpoint := range []string{"", "unknown", "http://debug.invalid", "LoadCodeAssist"} {
-		got := NewFetcher(nil, nil).DebugAccountAPI(context.Background(), debugTestAccount(), endpoint)
+		got := NewFetcher(nil, nil, nil).DebugAccountAPI(context.Background(), debugTestAccount(), endpoint)
 		if got.Error == "" || got.Attempts == nil || len(got.Attempts) != 0 {
 			t.Fatalf("invalid endpoint result: %+v", got)
 		}
 	}
 	account := debugTestAccount()
 	account.Tokens = model.OAuthTokens{}
-	got := NewFetcher(nil, nil).DebugAccountAPI(context.Background(), account, "loadCodeAssist")
+	got := NewFetcher(nil, nil, nil).DebugAccountAPI(context.Background(), account, "loadCodeAssist")
 	if got.Error == "" || len(got.Attempts) != 0 || calls.Load() != 0 {
 		t.Fatalf("missing credentials sent request: %+v", got)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	got = NewFetcher(nil, nil).DebugAccountAPI(ctx, debugTestAccount(), "loadCodeAssist")
+	got = NewFetcher(nil, nil, nil).DebugAccountAPI(ctx, debugTestAccount(), "loadCodeAssist")
 	if got.Error == "" || len(got.Attempts) != 0 || calls.Load() != 0 {
 		t.Fatalf("canceled context sent request: %+v", got)
 	}

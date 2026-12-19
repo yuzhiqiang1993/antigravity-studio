@@ -52,7 +52,7 @@ func (s *ActivityStore) GetModelLatencyOverview(filter model.ActivityLogFilter) 
 	}
 	defer rows.Close()
 
-	acc := newModelLatencyAccumulator()
+	acc := newModelLatencyAccumulator(s.identities)
 	for rows.Next() {
 		var r modelLatencyRawRow
 		var isOfficial int
@@ -142,6 +142,7 @@ type latencyIdentityCacheVal struct {
 }
 
 type modelLatencyAccumulator struct {
+	identities         *OfficialIdentityRegistry
 	buckets            map[string]*modelLatencyBucket
 	identityCache      map[latencyIdentityCacheKey]latencyIdentityCacheVal
 	totalTtftMs        int64
@@ -154,8 +155,9 @@ type modelLatencyAccumulator struct {
 	totalDurationAllMs int64
 }
 
-func newModelLatencyAccumulator() *modelLatencyAccumulator {
+func newModelLatencyAccumulator(identities *OfficialIdentityRegistry) *modelLatencyAccumulator {
 	return &modelLatencyAccumulator{
+		identities:    identities,
 		buckets:       make(map[string]*modelLatencyBucket),
 		identityCache: make(map[latencyIdentityCacheKey]latencyIdentityCacheVal),
 	}
@@ -166,7 +168,7 @@ func (a *modelLatencyAccumulator) resolveIdentity(rawJSON, fallbackModelID strin
 	if cached, ok := a.identityCache[key]; ok {
 		return cached.primaryID, cached.displayName
 	}
-	primaryID, displayName := resolveModelIdentityDoc(rawJSON, fallbackModelID)
+	primaryID, displayName := a.identities.resolveModelIdentityDoc(rawJSON, fallbackModelID)
 	a.identityCache[key] = latencyIdentityCacheVal{primaryID: primaryID, displayName: displayName}
 	return primaryID, displayName
 }
@@ -402,14 +404,13 @@ type modelIdentityDoc struct {
 	ResponseServiceTierCam   string                          `json:"responseServiceTier"`
 }
 
-func resolveModelIdentityDoc(rawJSON, fallbackModelID string) (primaryID string, displayName *string) {
-	reg := DefaultOfficialIdentityRegistry()
+func (reg *OfficialIdentityRegistry) resolveModelIdentityDoc(rawJSON, fallbackModelID string) (primaryID string, displayName *string) {
 	var placeholders []string
 
 	if s := strings.TrimSpace(rawJSON); s != "" {
 		var doc modelIdentityDoc
 		if err := json.Unmarshal([]byte(s), &doc); err == nil {
-			id := FirstNonInternalModelCandidate(
+			id := reg.FirstNonInternalModelCandidate(
 				doc.PrimaryModelID, doc.PrimaryModelIDSnake,
 				doc.CanonicalModelID, doc.CanonicalModelIDSnake,
 				doc.UpstreamModelID, doc.UpstreamModelIDSnake,
@@ -440,9 +441,9 @@ func resolveModelIdentityDoc(rawJSON, fallbackModelID string) (primaryID string,
 				)
 			}
 			if id != "" {
-				name := FirstNonInternalModelCandidate(doc.DisplayName, doc.DisplayNameSnake)
+				name := reg.FirstNonInternalModelCandidate(doc.DisplayName, doc.DisplayNameSnake)
 				if name == "" {
-					name = model.StripDisplayLevelSuffix(FirstNonInternalModelCandidate(doc.DetailedDisplayName, doc.DetailedDisplayNameSnake))
+					name = model.StripDisplayLevelSuffix(reg.FirstNonInternalModelCandidate(doc.DetailedDisplayName, doc.DetailedDisplayNameSnake))
 				} else if doc.ReasoningProfile != nil || doc.ReasoningProfileCamel != nil {
 					name = model.StripDisplayLevelSuffix(name)
 				}
@@ -488,10 +489,10 @@ func applyLatencyServiceTierGroup(id, name string, doc modelIdentityDoc) (string
 }
 
 // FirstNonInternalModelCandidate 返回首个适合展示的模型名，跳过内部标识。
-func FirstNonInternalModelCandidate(values ...string) string {
+func (reg *OfficialIdentityRegistry) FirstNonInternalModelCandidate(values ...string) string {
 	for _, value := range values {
 		cleaned := stripModelWrapperPrefix(value)
-		if cleaned != "" && !isInternalModelIdentifier(cleaned) {
+		if cleaned != "" && !reg.isInternalModelIdentifier(cleaned) {
 			return cleaned
 		}
 	}

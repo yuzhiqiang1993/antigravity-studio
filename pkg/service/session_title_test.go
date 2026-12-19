@@ -83,7 +83,7 @@ func TestGenerateSessionTitlesPhysicalRootAndNoLocalFallback(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	activityStore, err := store.NewActivityStore(paths)
+	activityStore, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestGenerateSessionTitlesPhysicalRootAndNoLocalFallback(t *testing.T) {
 	if err := activityStore.Close(); err != nil {
 		t.Fatal(err)
 	}
-	reader, err := store.NewActivityStore(paths)
+	reader, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -772,7 +772,7 @@ func TestGenerateSessionTitlesUsesDefaultModelMultiAccountRetryAndColdStartError
 	}); err != nil {
 		t.Fatal(err)
 	}
-	activityStore, err := store.NewActivityStore(paths)
+	activityStore, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

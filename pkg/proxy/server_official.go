@@ -118,7 +118,7 @@ func (s *Server) triggerQuotaRefreshOn429(accountID, modelID string, since time.
 	// 不能用展示百分比判断：0.4% 会显示为 0%，但严格准入仍会放行，跳过刷新会导致同号反复 429。
 	if s.accountStore != nil {
 		if snap, ok := s.accountStore.GetQuotaSnapshot(accountID); ok {
-			if pool.HasDepletedQuotaBucket(&snap, pool.ResolveQuotaScope(&snap, modelID)) {
+			if pool.HasDepletedQuotaBucket(&snap, pool.ResolveQuotaScope(s.identities, &snap, modelID)) {
 				return
 			}
 		}

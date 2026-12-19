@@ -12,6 +12,7 @@ import (
 // rewriteSubagentRequest 使用 json.RawMessage 局部改写子代理请求的目标模型与思考配置，
 // 不反序列化 contents / messages / tools / systemInstruction 大对象。
 func rewriteSubagentRequest(
+	identities *store.OfficialIdentityRegistry,
 	body []byte,
 	rawPath string,
 	targetModelID string,
@@ -56,7 +57,7 @@ func rewriteSubagentRequest(
 	if isTargetBYOK {
 		stripPayloadThinkingOverrides(payload)
 	} else {
-		calibrateOfficialThinkingConfig(payload, targetModelID, officialTarget)
+		calibrateOfficialThinkingConfig(identities, payload, targetModelID, officialTarget)
 	}
 
 	if reqObj != nil {
@@ -177,9 +178,9 @@ type officialThinkingSpec struct {
 	budget int
 }
 
-func resolveOfficialThinkingSpec(targetModelID string, meta *model.OfficialCatalogModel, probeOpt ...*catalog.Probe) officialThinkingSpec {
+func resolveOfficialThinkingSpec(identities *store.OfficialIdentityRegistry, targetModelID string, meta *model.OfficialCatalogModel, probeOpt ...*catalog.Probe) officialThinkingSpec {
 	if meta == nil && len(probeOpt) > 0 && probeOpt[0] != nil {
-		meta = lookupCatalogModelForThinking(probeOpt[0], targetModelID)
+		meta = lookupCatalogModelForThinking(identities, probeOpt[0], targetModelID)
 	}
 	if meta != nil {
 		if !meta.SupportsReasoning {
@@ -209,10 +210,10 @@ func resolveOfficialThinkingSpec(targetModelID string, meta *model.OfficialCatal
 			}
 		}
 	}
-	return inferOfficialThinkingSpecByID(targetModelID)
+	return inferOfficialThinkingSpecByID(identities, targetModelID)
 }
 
-func lookupCatalogModelForThinking(probe *catalog.Probe, targetModelID string) *model.OfficialCatalogModel {
+func lookupCatalogModelForThinking(identities *store.OfficialIdentityRegistry, probe *catalog.Probe, targetModelID string) *model.OfficialCatalogModel {
 	if probe == nil {
 		return nil
 	}
@@ -221,8 +222,8 @@ func lookupCatalogModelForThinking(probe *catalog.Probe, targetModelID string) *
 		return nil
 	}
 	expandedCanon := ""
-	if reg := store.DefaultOfficialIdentityRegistry(); reg != nil {
-		if canon, ok := reg.LookupPlaceholder(candidate); ok {
+	if identities != nil {
+		if canon, ok := identities.LookupPlaceholder(candidate); ok {
 			expandedCanon = canon
 		}
 	}
@@ -240,13 +241,13 @@ func normalizeThinkingModelIdentifier(modelID string) string {
 	return strings.TrimSpace(trimmed)
 }
 
-func inferOfficialThinkingSpecByID(modelID string) officialThinkingSpec {
+func inferOfficialThinkingSpecByID(identities *store.OfficialIdentityRegistry, modelID string) officialThinkingSpec {
 	id := normalizeThinkingModelIdentifier(modelID)
 	if id == "" {
 		return officialThinkingSpec{mode: "keep"}
 	}
-	if reg := store.DefaultOfficialIdentityRegistry(); reg != nil {
-		if canon, ok := reg.LookupPlaceholder(id); ok && canon != "" {
+	if identities != nil {
+		if canon, ok := identities.LookupPlaceholder(id); ok && canon != "" {
 			id = normalizeThinkingModelIdentifier(canon)
 		}
 	}
@@ -280,8 +281,8 @@ func inferOfficialThinkingSpecByID(modelID string) officialThinkingSpec {
 	}
 }
 
-func inferOfficialCatalogModelFallback(modelID string) *model.OfficialCatalogModel {
-	spec := inferOfficialThinkingSpecByID(modelID)
+func inferOfficialCatalogModelFallback(identities *store.OfficialIdentityRegistry, modelID string) *model.OfficialCatalogModel {
+	spec := inferOfficialThinkingSpecByID(identities, modelID)
 	switch spec.mode {
 	case "none":
 		return &model.OfficialCatalogModel{CatalogModelID: modelID, SupportsReasoning: false}
@@ -305,11 +306,12 @@ func inferOfficialCatalogModelFallback(modelID string) *model.OfficialCatalogMod
 }
 
 func calibrateOfficialThinkingConfig(
+	identities *store.OfficialIdentityRegistry,
 	payload map[string]json.RawMessage,
 	targetModelID string,
 	officialTarget *model.OfficialCatalogModel,
 ) {
-	spec := resolveOfficialThinkingSpec(targetModelID, officialTarget)
+	spec := resolveOfficialThinkingSpec(identities, targetModelID, officialTarget)
 	stripTopLevelThinkingFields(payload)
 
 	for _, genKey := range []string{"generationConfig", "generation_config"} {

@@ -11,7 +11,7 @@ import (
 func persistedActivityLogs(t *testing.T, logs ...*model.ActivityLog) *store.ActivityStore {
 	t.Helper()
 	paths := store.NewAppDataPaths(t.TempDir())
-	writer, err := store.NewActivityStore(paths)
+	writer, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -21,7 +21,7 @@ func persistedActivityLogs(t *testing.T, logs ...*model.ActivityLog) *store.Acti
 	if err := writer.Close(); err != nil {
 		t.Fatalf("flush activity store: %v", err)
 	}
-	reader, err := store.NewActivityStore(paths)
+	reader, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatalf("reopen activity store: %v", err)
 	}

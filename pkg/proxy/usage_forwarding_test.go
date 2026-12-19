@@ -49,7 +49,7 @@ func TestUsageActivityForwarding(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
 			s.accountPool = nil
-			activity, err := store.NewActivityStore(store.NewAppDataPaths(t.TempDir()))
+			activity, err := store.NewActivityStore(store.NewAppDataPaths(t.TempDir()), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
