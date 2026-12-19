@@ -148,35 +148,51 @@ export function SessionWorkspaceFilter({
         />
 
         {/* 列表项 */}
-        {filteredWorkspaces.map((ws) => {
-          const clean = sanitizeWorkspacePath(ws);
-          const count = workspaceSessionCounts[clean] || 0;
-          const name = workspaceFileName(clean) || clean;
-          const isSelected = selectedWs === ws;
-          return (
-            <StudioDropdownMenuItem
-              key={ws}
-              isSelected={isSelected}
-              showCheckSlot
-              trailingText={count > 0 ? String(count) : undefined}
-              onClick={() => {
-                onFilterChange({ ...state.currentFilter, selectedWorkspace: ws });
-                onClose();
-              }}
-              text={
-                <div className="min-w-0">
-                  <div className="truncate text-xs font-medium">{name}</div>
-                  <div className="truncate text-[10px] font-mono text-[var(--studio-text-muted)]">
-                    {ws}
-                  </div>
-                </div>
-              }
-            />
-          );
-        })}
+        <WorkspaceOptions
+          workspaces={filteredWorkspaces}
+          counts={workspaceSessionCounts}
+          filter={state.currentFilter}
+          onFilterChange={onFilterChange}
+          onClose={onClose}
+        />
       </StudioDropdownMenu>
     </div>
   );
+}
+
+function WorkspaceOptions({ workspaces, counts, filter, onFilterChange, onClose }: {
+  workspaces: string[];
+  counts: Record<string, number>;
+  filter: SessionFilter;
+  onFilterChange: SessionWorkspaceFilterProps['onFilterChange'];
+  onClose: () => void;
+}) {
+  return workspaces.map((ws) => {
+    const clean = sanitizeWorkspacePath(ws);
+    const count = counts[clean] || 0;
+    const name = workspaceFileName(clean) || clean;
+    const isSelected = filter.selectedWorkspace === ws;
+    return (
+      <StudioDropdownMenuItem
+        key={ws}
+        isSelected={isSelected}
+        showCheckSlot
+        trailingText={count > 0 ? String(count) : undefined}
+        onClick={() => {
+          onFilterChange({ ...filter, selectedWorkspace: ws });
+          onClose();
+        }}
+        text={
+          <div className="min-w-0">
+            <div className="truncate text-xs font-medium">{name}</div>
+            <div className="truncate text-[10px] font-mono text-[var(--studio-text-muted)]">
+              {ws}
+            </div>
+          </div>
+        }
+      />
+    );
+  });
 }
 
 interface SessionCleanupFilterButtonProps {

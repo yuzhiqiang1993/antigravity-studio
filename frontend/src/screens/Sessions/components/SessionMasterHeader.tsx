@@ -1,5 +1,5 @@
 import { surfaceControlBg, surfaceControlBorder } from './sessionHeaderStyles';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import { StudioGlassSurface } from '../../../components/ui/StudioGlassSurface';
 import { useTranslation } from '../../../i18n';
@@ -56,6 +56,10 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
   });
 
   const isGrouped = state.currentFilter.groupByPath;
+  const sourceIncomplete = useMemo(
+    () => sourceDetectionIncomplete || state.sessions.some((session) => session.sourceDetectionIncomplete),
+    [sourceDetectionIncomplete, state.sessions],
+  );
 
   return (
     <StudioGlassSurface className="@container flex flex-col overflow-visible select-none">
@@ -63,29 +67,7 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5">
         {/* 左侧控制组：搜索框 + 规范工程选择器 */}
         <div className="flex flex-1 items-center gap-2 min-w-[260px]">
-          {/* 搜索框 */}
-          <div
-            className={`flex h-8 flex-1 max-w-[280px] items-center gap-2 rounded-lg border px-2.5 transition-colors focus-within:border-[var(--md-sys-color-primary)] ${surfaceControlBg} ${surfaceControlBorder}`}
-          >
-            <Search size={13.5} className="shrink-0 text-[var(--studio-icon-muted)]" />
-            <input
-              type="text"
-              value={state.currentFilter.query}
-              onChange={(e) => onFilterChange({ ...state.currentFilter, query: e.target.value })}
-              placeholder={t('sessionsSearchPlaceholder')}
-              className="flex-1 bg-transparent text-xs outline-none text-[var(--studio-text-primary)] placeholder:text-[var(--studio-text-muted)]"
-            />
-            {state.currentFilter.query !== '' && (
-              <button
-                type="button"
-                onClick={() => onFilterChange({ ...state.currentFilter, query: '' })}
-                className="rounded p-0.5 opacity-60 transition-opacity hover:opacity-100 cursor-pointer"
-                aria-label={t('commonClear')}
-              >
-                <X size={13} />
-              </button>
-            )}
-          </div>
+          <SessionSearch filter={state.currentFilter} onFilterChange={onFilterChange} />
 
           {/* 规范工程下拉选择器 */}
           <SessionWorkspaceFilter
@@ -141,7 +123,7 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
         onToggleAllGroups={onToggleAllGroups}
       />
 
-      {(sourceDetectionIncomplete || state.sessions.some((session) => session.sourceDetectionIncomplete)) && (
+      {sourceIncomplete && (
         <div role="status" className="px-4 pb-2 text-xs text-[var(--md-sys-color-on-surface-variant)]">
           {t('sessionsSourceIncompleteNotice')}
         </div>
@@ -149,3 +131,34 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
     </StudioGlassSurface>
   );
 };
+
+function SessionSearch({ filter, onFilterChange }: {
+  filter: SessionFilter;
+  onFilterChange: SessionMasterHeaderProps['onFilterChange'];
+}) {
+  const { t } = useTranslation();
+  return (
+    <div
+      className={`flex h-8 flex-1 max-w-[280px] items-center gap-2 rounded-lg border px-2.5 transition-colors focus-within:border-[var(--md-sys-color-primary)] ${surfaceControlBg} ${surfaceControlBorder}`}
+    >
+      <Search size={13.5} className="shrink-0 text-[var(--studio-icon-muted)]" />
+      <input
+        type="text"
+        value={filter.query}
+        onChange={(e) => onFilterChange({ ...filter, query: e.target.value })}
+        placeholder={t('sessionsSearchPlaceholder')}
+        className="flex-1 bg-transparent text-xs outline-none text-[var(--studio-text-primary)] placeholder:text-[var(--studio-text-muted)]"
+      />
+      {filter.query !== '' && (
+        <button
+          type="button"
+          onClick={() => onFilterChange({ ...filter, query: '' })}
+          className="rounded p-0.5 opacity-60 transition-opacity hover:opacity-100 cursor-pointer"
+          aria-label={t('commonClear')}
+        >
+          <X size={13} />
+        </button>
+      )}
+    </div>
+  );
+}

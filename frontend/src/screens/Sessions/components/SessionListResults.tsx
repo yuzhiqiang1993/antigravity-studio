@@ -182,7 +182,7 @@ function SessionEmptyState({
   );
 }
 
-function useActiveSessionMap(en: boolean) {
+function useActiveSessionMap(en: boolean, visible: () => ReadonlySet<string>) {
   // 仅比较展示用的会话 ID 和动作标签，忽略 Token 和时延心跳。
   return useInFlightSessionStore(useShallow((st) => {
     const active = new Map<string, string>();
@@ -190,7 +190,7 @@ function useActiveSessionMap(en: boolean) {
       if (raw.is_retiring || raw.phase === 'completed') continue;
       const rawSid = String(raw.session_id || raw.id || '').trim();
       const sid = rawSid.includes('::') ? rawSid.split('::')[0].trim() : rawSid;
-      if (!sid) continue;
+      if (!sid || !visible().has(sid)) continue;
       const label = resolveLiveSessionActionLabel(
         {
           phase: raw.flow_phase || raw.phase,
@@ -241,9 +241,6 @@ export function SessionListResults({
   onToggleSelectGroup,
   renderSession,
 }: SessionListResultsProps) {
-  const { t, language } = useTranslation();
-  const activeSessionMap = useActiveSessionMap(language === 'en-US');
-
   return (
     <div className="relative flex-1 overflow-hidden">
       {/* 有数据时的刷新指示：细进度条，不挤占布局 */}
@@ -263,52 +260,98 @@ export function SessionListResults({
             state={state}
             sourceDetectionIncomplete={sourceDetectionIncomplete}
           />
-        ) : state.currentFilter.groupByPath ? (
-          /* 目录分组模式：每组为一张统一承载面，组头与组内分割行层次清晰、零套娃边框 */
-          <div ref={listRef} className="flex flex-col gap-3 pb-6">
-            {deferredGroups.map((group: SessionGroup) => {
-              const isGroupAllSelected =
-                isSelectionMode &&
-                group.items.length > 0 &&
-                group.items.every((it) => state.selectedSessionIds.has(it.id));
-
-              return (
-                <section
-                  key={group.groupKey}
-                  className="flex flex-col overflow-hidden rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] bg-[var(--md-sys-color-surface)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container)_52%,var(--md-sys-color-surface))] shadow-2xs"
-                >
-                  {/* 分组头部 */}
-                  <SessionGroupHeading
-                    group={group}
-                    t={t}
-                    isGroupAllSelected={isGroupAllSelected}
-                    onToggleGroupExpanded={onToggleGroupExpanded}
-                    isSelectionMode={isSelectionMode}
-                    onToggleSelectGroup={onToggleSelectGroup}
-                  />
-
-                  {/* 分组内无嵌套纯分割行列表（相对组头缩进以对齐父子层级） */}
-                  {group.isExpanded && (
-                    <div className="divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)]">
-                      {group.items.map((session) => renderSession(session, true, activeSessionMap.get(session.id)))}
-                    </div>
-                  )}
-                </section>
-              );
-            })}
-          </div>
         ) : (
-          /* 平铺列表模式：统一台账承接面 + 极细行分隔线 */
-          <div className="pb-6">
-            <div
-              ref={listRef}
-              className="rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] bg-[var(--md-sys-color-surface)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container)_52%,var(--md-sys-color-surface))] shadow-2xs overflow-hidden divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)]"
-            >
-              {deferredSessions.map((session) => renderSession(session, false, activeSessionMap.get(session.id)))}
-            </div>
-          </div>
+          <SessionRows
+            grouped={state.currentFilter.groupByPath}
+            selectedSessionIds={state.selectedSessionIds}
+            deferredSessions={deferredSessions}
+            deferredGroups={deferredGroups}
+            listRef={listRef}
+            isSelectionMode={isSelectionMode}
+            onToggleGroupExpanded={onToggleGroupExpanded}
+            onToggleSelectGroup={onToggleSelectGroup}
+            renderSession={renderSession}
+          />
         )}
       </div>
     </div>
   );
 }
+
+// 刷新指示和错误提示在列表外更新，沿用相同快照时不重新创建每一行的 React 元素。
+const SessionRows = React.memo(function SessionRows({
+  grouped, selectedSessionIds, deferredSessions, deferredGroups, listRef, isSelectionMode,
+  onToggleGroupExpanded, onToggleSelectGroup, renderSession,
+}: Pick<SessionListResultsProps,
+  'deferredSessions' | 'deferredGroups' | 'listRef' | 'isSelectionMode' |
+  'onToggleGroupExpanded' | 'onToggleSelectGroup' | 'renderSession'
+> & {
+  grouped: boolean;
+  selectedSessionIds: SessionUiState['selectedSessionIds'];
+}) {
+  const { t, language } = useTranslation();
+  const visible = React.useMemo(() => {
+    // 在途列表为空时不必为每次搜索建立整页索引。
+    let ids: Set<string> | undefined;
+    return () => {
+      if (ids) return ids;
+      ids = new Set<string>();
+      if (grouped) {
+        for (const group of deferredGroups) {
+          if (!group.isExpanded) continue;
+          for (const session of group.items) ids.add(session.id);
+        }
+      } else {
+        for (const session of deferredSessions) ids.add(session.id);
+      }
+      return ids;
+    };
+  }, [grouped, deferredGroups, deferredSessions]);
+  const activeSessionMap = useActiveSessionMap(language === 'en-US', visible);
+
+  return grouped ? (
+    /* 目录分组模式：每组为一张统一承载面，组头与组内分割行层次清晰、零套娃边框 */
+    <div ref={listRef} className="flex flex-col gap-3 pb-6">
+      {deferredGroups.map((group: SessionGroup) => {
+        const isGroupAllSelected =
+          isSelectionMode &&
+          group.items.length > 0 &&
+          group.items.every((it) => selectedSessionIds.has(it.id));
+
+        return (
+          <section
+            key={group.groupKey}
+            className="flex flex-col overflow-hidden rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] bg-[var(--md-sys-color-surface)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container)_52%,var(--md-sys-color-surface))] shadow-2xs"
+          >
+            {/* 分组头部 */}
+            <SessionGroupHeading
+              group={group}
+              t={t}
+              isGroupAllSelected={isGroupAllSelected}
+              onToggleGroupExpanded={onToggleGroupExpanded}
+              isSelectionMode={isSelectionMode}
+              onToggleSelectGroup={onToggleSelectGroup}
+            />
+
+            {/* 分组内无嵌套纯分割行列表（相对组头缩进以对齐父子层级） */}
+            {group.isExpanded && (
+              <div className="divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)]">
+                {group.items.map((session) => renderSession(session, true, activeSessionMap.get(session.id)))}
+              </div>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  ) : (
+    /* 平铺列表模式：统一台账承接面 + 极细行分隔线 */
+    <div className="pb-6">
+      <div
+        ref={listRef}
+        className="rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] bg-[var(--md-sys-color-surface)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container)_52%,var(--md-sys-color-surface))] shadow-2xs overflow-hidden divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)]"
+      >
+        {deferredSessions.map((session) => renderSession(session, false, activeSessionMap.get(session.id)))}
+      </div>
+    </div>
+  );
+});

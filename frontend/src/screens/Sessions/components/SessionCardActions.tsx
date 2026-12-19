@@ -17,6 +17,27 @@ interface SessionActionButtonsProps {
   onDelete: (session: SessionSummary) => void;
 }
 
+function SessionAction({ label, firstActionRef, children, onClick }: {
+  label: string;
+  firstActionRef?: SessionActionButtonsProps['firstActionRef'];
+  children: React.ReactNode;
+  onClick: () => void;
+}) {
+  return (
+    <StudioTooltip text={label}>
+      <button
+        ref={firstActionRef}
+        type="button"
+        aria-label={label}
+        onClick={onClick}
+        className="flex h-5.5 w-5.5 items-center justify-center rounded text-[var(--studio-icon-muted)] transition-[scale,background-color,color] duration-150 hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)] active:scale-95 cursor-pointer"
+      >
+        {children}
+      </button>
+    </StudioTooltip>
+  );
+}
+
 function SessionActionButtons({
   session,
   t,
@@ -63,17 +84,9 @@ function SessionActionButtons({
         </StudioTooltip>
       )}
 
-      <StudioTooltip text={moveLabel}>
-        <button
-          ref={!onTogglePin ? firstActionRef : undefined}
-          type="button"
-          aria-label={moveLabel}
-          onClick={() => onMove(session)}
-          className="flex h-5.5 w-5.5 items-center justify-center rounded text-[var(--studio-icon-muted)] transition-[scale,background-color,color] duration-150 hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)] active:scale-95 cursor-pointer"
-        >
-          <FolderInput size={13} />
-        </button>
-      </StudioTooltip>
+      <SessionAction label={moveLabel} firstActionRef={!onTogglePin ? firstActionRef : undefined} onClick={() => onMove(session)}>
+        <FolderInput size={13} />
+      </SessionAction>
 
       {onHandoff && (
         <StudioTooltip text={handoffLabel}>
@@ -88,27 +101,13 @@ function SessionActionButtons({
         </StudioTooltip>
       )}
 
-      <StudioTooltip text={renameLabel}>
-        <button
-          type="button"
-          aria-label={renameLabel}
-          onClick={() => onRename(session)}
-          className="flex h-5.5 w-5.5 items-center justify-center rounded text-[var(--studio-icon-muted)] transition-[scale,background-color,color] duration-150 hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)] active:scale-95 cursor-pointer"
-        >
-          <Pencil size={12.5} />
-        </button>
-      </StudioTooltip>
+      <SessionAction label={renameLabel} onClick={() => onRename(session)}>
+        <Pencil size={12.5} />
+      </SessionAction>
 
-      <StudioTooltip text={revealLabel}>
-        <button
-          type="button"
-          aria-label={revealLabel}
-          onClick={() => onReveal(session)}
-          className="flex h-5.5 w-5.5 items-center justify-center rounded text-[var(--studio-icon-muted)] transition-[scale,background-color,color] duration-150 hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)] active:scale-95 cursor-pointer"
-        >
-          <ExternalLink size={12.5} />
-        </button>
-      </StudioTooltip>
+      <SessionAction label={revealLabel} onClick={() => onReveal(session)}>
+        <ExternalLink size={12.5} />
+      </SessionAction>
 
       <span
         aria-hidden="true"

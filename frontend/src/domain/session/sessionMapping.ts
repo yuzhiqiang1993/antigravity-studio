@@ -1,3 +1,4 @@
+import { isSameSessionSummary } from './filterAndSorter';
 import type { SessionItem } from '../../types';
 import { getSessionSources, isSessionSourceInferred, normalizeSessionSource, type SessionSourceType, type SessionSummary } from './types';
 
@@ -7,23 +8,32 @@ const HOSTS: Record<string, SessionSourceType> = {
   cli: 'CLI',
   vscode: 'VSCODE',
 };
-const HOST_ORDER: SessionSourceType[] = ['STANDALONE_APP', 'IDE', 'CLI', 'VSCODE'];
+const HOST_ORDER = Object.keys(HOSTS);
+
+function isUnknownHost(host: string) {
+  return !Object.prototype.hasOwnProperty.call(HOSTS, host);
+}
 
 export function mapSessionItemToSummary(item: SessionItem): SessionSummary {
   const hasNewSources = item.source_hosts != null || item.source_inferred_hosts != null || item.source_inferred != null || item.source_detection_incomplete != null;
   const rawHosts = Array.isArray(item.source_hosts) ? item.source_hosts : [];
   const rawInferredHosts = Array.isArray(item.source_inferred_hosts) ? item.source_inferred_hosts : null;
-  const isKnownHost = (host: string) => Object.prototype.hasOwnProperty.call(HOSTS, host);
-  const reportedHosts = [...rawHosts, ...(rawInferredHosts ?? [])];
-  const hosts = new Set(reportedHosts.filter(isKnownHost).map((host) => HOSTS[host]));
-  const inferredHosts = new Set((rawInferredHosts ?? []).filter(isKnownHost).map((host) => HOSTS[host]));
   const legacySource = normalizeSessionSource(item.source_type);
-  const sourceHosts = hasNewSources ? HOST_ORDER.filter((host) => hosts.has(host)) : legacySource ? [legacySource] : [];
+  const sourceHosts: SessionSourceType[] = [];
+  let sourceInferredHosts: SessionSourceType[] = [];
+  // 四个可识别的宿主按协议顺序取并集。缺失推断列表的旧快照沿用整行标记。
+  if (hasNewSources) {
+    for (const key of HOST_ORDER) {
+      const inferred = rawInferredHosts?.includes(key);
+      if (inferred || rawHosts.includes(key)) sourceHosts.push(HOSTS[key]);
+      if (inferred) sourceInferredHosts.push(HOSTS[key]);
+    }
+    if (!rawInferredHosts && item.source_inferred) sourceInferredHosts = sourceHosts;
+  } else if (legacySource) {
+    sourceHosts.push(legacySource);
+  }
   // 多个宿主可引用同一会话，按后端选中的物理来源确定接力方向。
   const handoffSource = sourceHosts.length === 1 ? sourceHosts[0] : legacySource;
-  const sourceInferredHosts = rawInferredHosts !== null
-    ? sourceHosts.filter((host) => inferredHosts.has(host))
-    : item.source_inferred ? sourceHosts : [];
   return {
     id: item.id,
     title: item.title || `会话 (${item.id.slice(0, 8)})`,
@@ -44,7 +54,7 @@ export function mapSessionItemToSummary(item: SessionItem): SessionSummary {
     sourceInferredHosts,
     sourceInferred: Boolean(item.source_inferred),
     sourceDetectionIncomplete: Boolean(item.source_detection_incomplete),
-    sourceUnknown: sourceHosts.length === 0 || (hasNewSources && reportedHosts.some((host) => !isKnownHost(host))),
+    sourceUnknown: sourceHosts.length === 0 || rawHosts.some(isUnknownHost) || Boolean(rawInferredHosts?.some(isUnknownHost)),
     hostDetail: hasNewSources ? undefined : item.host_detail || item.client_source_name || undefined,
     isSubagent: Boolean(item.is_subagent),
     subagentCount: item.subagent_count ?? 0,
@@ -90,4 +100,25 @@ export function mapSessionItems(items: SessionItem[]): SessionSummary[] {
     });
   }
   return [...byId.values()];
+}
+
+// 顺序稳定的轮询按位置比较。插入、删除或重排才建立 ID 索引，后台子会话不占用主列表位置。
+export function reconcileSessionSummaries(previous: SessionSummary[], summaries: SessionSummary[]): SessionSummary[] {
+  const rows = summaries.filter((row) => !row.isSubagent);
+  if (!previous.length) return rows.length ? rows : previous;
+
+  let byId: Map<string, SessionSummary> | undefined;
+  let changed = rows.length !== previous.length;
+  for (let i = 0; i < rows.length; i++) {
+    const item = rows[i];
+    let old: SessionSummary | undefined = previous[i];
+    if (old?.id !== item.id) {
+      byId ??= new Map(previous.map((row) => [row.id, row]));
+      old = byId.get(item.id);
+      changed = true;
+    }
+    if (old && isSameSessionSummary(old, item)) rows[i] = old;
+    else changed = true;
+  }
+  return changed ? rows : previous;
 }

@@ -20,24 +20,32 @@ import { useSessionPageState } from './hooks/useSessionPageState';
 import { useSessionSelection } from './hooks/useSessionSelection';
 import { useSessionMutations } from './hooks/useSessionMutations';
 
-/**
- * Antigravity Studio 桌面端会话管理主屏 (SessionScreen)。
- */
-export const SessionScreen: React.FC = () => {
+function useSessionDialogs() {
   const [renameTargetSession, setRenameTargetSession] = useState<SessionSummary | null>(null);
   const [moveTargetSessions, setMoveTargetSessions] = useState<SessionSummary[] | null>(null);
   const [showCleanupRuleDialog, setShowCleanupRuleDialog] = useState(false);
   const [showWorkspaceImportDialog, setShowWorkspaceImportDialog] = useState(false);
   const [handoffTargetSession, setHandoffTargetSession] = useState<SessionSummary | null>(null);
 
+  return {
+    renameTargetSession, setRenameTargetSession, moveTargetSessions, setMoveTargetSessions,
+    showCleanupRuleDialog, setShowCleanupRuleDialog, showWorkspaceImportDialog, setShowWorkspaceImportDialog,
+    handoffTargetSession, setHandoffTargetSession,
+  };
+}
+
+/**
+ * Antigravity Studio 桌面端会话管理主屏 (SessionScreen)。
+ */
+export const SessionScreen: React.FC = () => {
+  const dialogs = useSessionDialogs();
+  const { renameTargetSession, moveTargetSessions, setShowWorkspaceImportDialog, setShowCleanupRuleDialog,
+    setRenameTargetSession, setMoveTargetSessions, setHandoffTargetSession } = dialogs;
   const {
     setUiState, uncategorizedLabel, uiState, loadSessionsAfterMutation, t,
     sourceDetectionIncomplete, sessionsError, isRefreshing, loadSessions,
     handleAutoRefreshIntervalChange
-  } = useSessionPageState({
-    renameTargetSession, moveTargetSessions, showCleanupRuleDialog,
-    showWorkspaceImportDialog, handoffTargetSession,
-  });
+  } = useSessionPageState(dialogs);
 
   const {
     handleFilterChange, handleSourceTabChange, handleToggleBatchMode,
@@ -60,20 +68,11 @@ export const SessionScreen: React.FC = () => {
     sessions: uiState.sessions,
   });
 
-  const countBadge = useMemo(() => {
-    const total = uiState.sessions.length;
-    const filtered = uiState.filteredSessions.length;
-    return filtered !== total ? `${filtered} / ${total}` : `${total}`;
-  }, [uiState.sessions.length, uiState.filteredSessions.length]);
+  const total = uiState.sessions.length;
+  const filtered = uiState.filteredSessions.length;
+  const countBadge = filtered === total ? String(total) : `${filtered} / ${total}`;
 
-  const workspaceSessionCounts = useMemo(() => {
-    const map: Record<string, number> = {};
-    for (const s of uiState.sessions) {
-      const clean = sanitizeWorkspacePath(s.workspacePath);
-      map[clean] = (map[clean] || 0) + 1;
-    }
-    return map;
-  }, [uiState.sessions]);
+  const workspaceSessionCounts = useWorkspaceSessionCounts(uiState.sessions);
 
   return (
     <div className="flex h-full w-full flex-col gap-3 overflow-hidden px-4 sm:px-5 pb-2">
@@ -118,20 +117,11 @@ export const SessionScreen: React.FC = () => {
       </div>
 
       <SessionPageDialogs
-        renameTargetSession={renameTargetSession}
-        setRenameTargetSession={setRenameTargetSession}
+        {...dialogs}
         handleConfirmRename={handleConfirmRename}
-        moveTargetSessions={moveTargetSessions}
         uiState={uiState}
         workspaceSessionCounts={workspaceSessionCounts}
-        setMoveTargetSessions={setMoveTargetSessions}
         handleConfirmMove={handleConfirmMove}
-        showCleanupRuleDialog={showCleanupRuleDialog}
-        setShowCleanupRuleDialog={setShowCleanupRuleDialog}
-        showWorkspaceImportDialog={showWorkspaceImportDialog}
-        setShowWorkspaceImportDialog={setShowWorkspaceImportDialog}
-        handoffTargetSession={handoffTargetSession}
-        setHandoffTargetSession={setHandoffTargetSession}
         loadSessionsAfterMutation={loadSessionsAfterMutation}
         handleFilterChange={handleFilterChange}
         setUiState={setUiState}
@@ -140,6 +130,17 @@ export const SessionScreen: React.FC = () => {
     </div>
   );
 };
+
+function useWorkspaceSessionCounts(sessions: SessionSummary[]) {
+  return useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const s of sessions) {
+      const clean = sanitizeWorkspacePath(s.workspacePath);
+      map[clean] = (map[clean] || 0) + 1;
+    }
+    return map;
+  }, [sessions]);
+}
 
 function SessionPageHeader({
   title,

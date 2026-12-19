@@ -38,10 +38,7 @@ export const RenameDialog: React.FC<RenameDialogProps> = ({
   const { t } = useTranslation();
   const [title, setTitle] = useState(session.title);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const {
-    aiSuggestions, isAiGenerating, aiError, activeModel, modelOptions,
-    isSavingModel, handleSelectModel, triggerAiSuggest, activeModelMatched
-  } = useTitleSuggestions(session);
+  const suggestions = useTitleSuggestions(session);
 
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -79,20 +76,7 @@ export const RenameDialog: React.FC<RenameDialogProps> = ({
       }
     >
       <form onSubmit={handleSubmit} className="flex flex-col gap-4 py-2">
-        {/* 会话上下文与工程徽章提示 */}
-        <div className="flex items-center gap-2.5 rounded-xl border px-3 py-2 border-[var(--md-sys-color-outline-variant)]/40 bg-[var(--md-sys-color-surface-container-high)] dark:bg-[var(--md-sys-color-surface-container-high)]">
-          <div className="flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold bg-[var(--md-sys-color-primary)]/10 text-[var(--studio-text-accent)] border border-[var(--md-sys-color-primary)]/20">
-            <Folder size={12} />
-            <span className="max-w-[140px] truncate">
-              {session.workspaceName || workspaceFileName(session.workspacePath) || t('sessionsGeneralWorkspace')}
-            </span>
-          </div>
-          <span className="truncate text-xs text-[var(--studio-text-muted)]">
-            {t('sessionsRenameOriginalLabel', {
-              original: cleanDisplayTitle(session.title, session.id, true, session.workspacePath),
-            })}
-          </span>
-        </div>
+        <RenameContext session={session} />
 
         {/* 输入框 */}
         <div className="flex flex-col gap-1.5">
@@ -122,23 +106,30 @@ export const RenameDialog: React.FC<RenameDialogProps> = ({
         </div>
 
         {/* AI 智能提炼区域 */}
-        <TitleSuggestionsPanel
-          aiSuggestions={aiSuggestions}
-          isAiGenerating={isAiGenerating}
-          aiError={aiError}
-          title={title}
-          setTitle={setTitle}
-          activeModel={activeModel}
-          modelOptions={modelOptions}
-          isSavingModel={isSavingModel}
-          handleSelectModel={handleSelectModel}
-          triggerAiSuggest={triggerAiSuggest}
-          activeModelMatched={activeModelMatched}
-        />
+        <TitleSuggestionsPanel {...suggestions} title={title} setTitle={setTitle} />
       </form>
     </StudioDialogScaffold>
   );
 };
+
+function RenameContext({ session }: Pick<RenameDialogProps, 'session'>) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex items-center gap-2.5 rounded-xl border px-3 py-2 border-[var(--md-sys-color-outline-variant)]/40 bg-[var(--md-sys-color-surface-container-high)] dark:bg-[var(--md-sys-color-surface-container-high)]">
+      <div className="flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold bg-[var(--md-sys-color-primary)]/10 text-[var(--studio-text-accent)] border border-[var(--md-sys-color-primary)]/20">
+        <Folder size={12} />
+        <span className="max-w-[140px] truncate">
+          {session.workspaceName || workspaceFileName(session.workspacePath) || t('sessionsGeneralWorkspace')}
+        </span>
+      </div>
+      <span className="truncate text-xs text-[var(--studio-text-muted)]">
+        {t('sessionsRenameOriginalLabel', {
+          original: cleanDisplayTitle(session.title, session.id, true, session.workspacePath),
+        })}
+      </span>
+    </div>
+  );
+}
 
 function useTitleSuggestions(session: SessionSummary) {
   const { t } = useTranslation();
@@ -148,9 +139,7 @@ function useTitleSuggestions(session: SessionSummary) {
   const [isAiGenerating, setIsAiGenerating] = useState(true);
   const [aiSuggestions, setAiSuggestions] = useState<string[]>([]);
   const [aiError, setAiError] = useState<string | null>(null);
-  const [modelOptions, setModelOptions] = useState<TitleModelOption[] | null>([]);
-  const [activeModel, setActiveModel] = useState('');
-  const [isSavingModel, setIsSavingModel] = useState(false);
+  const model = useTitleModel(setAiError);
 
   const inFlightRef = useRef(false);
   const reqIdRef = useRef(0);
@@ -189,6 +178,27 @@ function useTitleSuggestions(session: SessionSummary) {
     [session.id]
   );
 
+  // 弹窗打开或切换会话时立即开始 AI 标题提炼；配合 IPC 在途去重兼容 StrictMode 双挂载与弹窗重开
+  useEffect(() => {
+    setAiSuggestions([]);
+    setAiError(null);
+    void triggerAiSuggest([], true);
+    return () => {
+      reqIdRef.current++;
+      inFlightRef.current = false;
+    };
+  }, [session.id, triggerAiSuggest]);
+
+  return {
+    aiSuggestions, isAiGenerating, aiError, triggerAiSuggest, ...model,
+  };
+}
+
+function useTitleModel(setAiError: (error: string | null) => void) {
+  const [modelOptions, setModelOptions] = useState<TitleModelOption[] | null>([]);
+  const [activeModel, setActiveModel] = useState('');
+  const [isSavingModel, setIsSavingModel] = useState(false);
+
   // 载入与提示词优化一致的辅助模型目录与当前配置
   useEffect(() => {
     let active = true;
@@ -208,17 +218,6 @@ function useTitleSuggestions(session: SessionSummary) {
       active = false;
     };
   }, []);
-
-  // 弹窗打开或切换会话时立即开始 AI 标题提炼；配合 IPC 在途去重兼容 StrictMode 双挂载与弹窗重开
-  useEffect(() => {
-    setAiSuggestions([]);
-    setAiError(null);
-    void triggerAiSuggest([], true);
-    return () => {
-      reqIdRef.current++;
-      inFlightRef.current = false;
-    };
-  }, [session.id, triggerAiSuggest]);
 
   const modelChoices = useMemo(() => buildOptimizeModelChoices(modelOptions ?? []), [modelOptions]);
   const activeModelMatched = modelChoices.some((choice) => choice.value === activeModel.trim());
@@ -240,25 +239,13 @@ function useTitleSuggestions(session: SessionSummary) {
       });
   };
 
-  return {
-    aiSuggestions, isAiGenerating, aiError, activeModel, modelOptions, isSavingModel,
-    handleSelectModel, triggerAiSuggest, activeModelMatched
-  };
+  return { activeModel, modelOptions, isSavingModel, handleSelectModel, activeModelMatched };
 }
 
-interface TitleSuggestionsPanelProps {
-  aiSuggestions: string[];
-  isAiGenerating: boolean;
-  aiError: string | null;
+type TitleSuggestionsPanelProps = ReturnType<typeof useTitleSuggestions> & {
   title: string;
   setTitle: React.Dispatch<React.SetStateAction<string>>;
-  activeModel: string;
-  modelOptions: TitleModelOption[] | null;
-  isSavingModel: boolean;
-  handleSelectModel: (modelId: string) => void;
-  triggerAiSuggest: (previous?: string[], force?: boolean) => Promise<void>;
-  activeModelMatched: boolean;
-}
+};
 
 function TitleSuggestionsPanel({
   aiSuggestions,
@@ -309,29 +296,7 @@ function TitleSuggestionsPanel({
       )}
 
       {!isAiGenerating && aiSuggestions.length > 0 && (
-        <div className="flex flex-col gap-2">
-          <span className="text-[11px] text-[var(--studio-text-muted)]">
-            {t('sessionsRenameCandidates', { count: aiSuggestions.length })}
-          </span>
-          {aiSuggestions.map((suggestion, idx) => {
-            const isPicked = title.trim() === suggestion.trim();
-            return (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => setTitle(suggestion)}
-                className={`flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-xs transition-colors ${
-                  isPicked
-                    ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)] font-semibold text-[var(--md-sys-color-on-primary-container)]'
-                    : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] text-[var(--md-sys-color-on-surface)] hover:border-[var(--md-sys-color-primary)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_8%,transparent)]'
-                }`}
-              >
-                <span className="min-w-0 flex-1">{suggestion}</span>
-                {isPicked && <Check size={15} className="shrink-0 text-[var(--md-sys-color-primary)]" />}
-              </button>
-            );
-          })}
-        </div>
+        <TitleChoices aiSuggestions={aiSuggestions} title={title} setTitle={setTitle} />
       )}
 
       {/* 模型选择 + 重新提炼（与提示词优化完全复用同一模型选择器） */}
@@ -366,6 +331,38 @@ function TitleSuggestionsPanel({
           </p>
         )}
       </div>
+    </div>
+  );
+}
+
+function TitleChoices({ aiSuggestions, title, setTitle }: Pick<TitleSuggestionsPanelProps,
+  'aiSuggestions' | 'title' | 'setTitle'
+>) {
+  const { t } = useTranslation();
+  const current = title.trim();
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="text-[11px] text-[var(--studio-text-muted)]">
+        {t('sessionsRenameCandidates', { count: aiSuggestions.length })}
+      </span>
+      {aiSuggestions.map((suggestion, idx) => {
+        const isPicked = current === suggestion.trim();
+        return (
+          <button
+            key={idx}
+            type="button"
+            onClick={() => setTitle(suggestion)}
+            className={`flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-xs transition-colors ${
+              isPicked
+                ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)] font-semibold text-[var(--md-sys-color-on-primary-container)]'
+                : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] text-[var(--md-sys-color-on-surface)] hover:border-[var(--md-sys-color-primary)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_8%,transparent)]'
+            }`}
+          >
+            <span className="min-w-0 flex-1">{suggestion}</span>
+            {isPicked && <Check size={15} className="shrink-0 text-[var(--md-sys-color-primary)]" />}
+          </button>
+        );
+      })}
     </div>
   );
 }
