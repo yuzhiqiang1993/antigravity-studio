@@ -1,6 +1,10 @@
 import React, { useMemo } from 'react';
-import type { AccountInfo, AccountQuotaSnapshot, ModelQuotaInfo } from '../../../types';
-import type { QuotaRefreshState, EgressRegionResult } from '../../../types/ipc';
+import { useShallow } from 'zustand/react/shallow';
+import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
+import { didQuotaBoundaryCross } from '../../../domain/quota/quotaBuckets';
+import { isSameProxyConfig } from '../../../stores/accountRecordEquality';
+import { useAccountStore } from '../../../stores/useAccountStore';
+import { useEgressRegionStore } from '../../../stores/useEgressRegionStore';
 import type { I18nDictionary } from '../../../i18n';
 import type { AccountCardViewConfig } from '../../../domain/quota/cardViewConfig';
 import { AccountCard } from './AccountCard';
@@ -42,10 +46,6 @@ export interface AccountCardHandlers {
 interface AccountCardItemProps {
   acc: AccountInfo;
   snap: AccountQuotaSnapshot | null;
-  isSingleRefreshing: boolean;
-  isCheckingAvailability: boolean;
-  quotaRefreshState: QuotaRefreshState | undefined;
-  quotaRefreshFailed: boolean;
   availabilityNowSeconds: number;
   isPrivacyMode: boolean;
   isIdeActive: boolean;
@@ -63,7 +63,6 @@ interface AccountCardItemProps {
   modelTab: AccountModelTab;
   isDark: boolean;
   cardViewConfig: AccountCardViewConfig;
-  proxyEgress: EgressRegionResult | null;
   hasNavigateToSession: boolean;
   handlers: AccountCardHandlers;
   s: I18nDictionary;
@@ -71,11 +70,29 @@ interface AccountCardItemProps {
 
 function useAccountCardState(props: AccountCardItemProps) {
   const {
-    acc, isSingleRefreshing, isCheckingAvailability, quotaRefreshState, quotaRefreshFailed, availabilityNowSeconds,
+    acc, snap, availabilityNowSeconds,
     isPrivacyMode, isIdeActive, isAppCliActive, isAppActive, isSwitching, switchFeedback,
     relayByGroup, activeSessions, isActivelyServing, servingModelFamily, isGeminiActive,
-    isClaudeActive, isDebugMode, modelTab, proxyEgress,
+    isClaudeActive, isDebugMode, modelTab,
   } = props;
+  // 单号刷新、筛查及出口探测不需要让整个网格重新构建卡片。
+  const { isSingleRefreshing, isCheckingAvailability, quotaRefreshState, quotaRefreshFailed } =
+    useAccountStore(useShallow((st) => {
+      const isCheckingAvailability = st.checkingAvailabilityAccountIds.has(acc.id);
+      const quotaRefreshState = st.quotaRefreshStates[acc.id];
+      const failedAt = st.quotaRefreshFailures[acc.id];
+      return {
+        isSingleRefreshing: Boolean(quotaRefreshState?.isRefreshing) ||
+          st.refreshingAccountIds.has(acc.id) || isCheckingAvailability,
+        isCheckingAvailability,
+        quotaRefreshState,
+        quotaRefreshFailed: failedAt !== undefined && (!snap || snap.fetchedAt <= failedAt),
+      };
+    }));
+  const proxyEgress = useEgressRegionStore((st) => {
+    const probe = st.accountEgressById[acc.id];
+    return probe && isSameProxyConfig(probe.config, acc.proxy_config) ? probe.result : null;
+  });
   return useMemo<AccountCardState>(() => ({
     isRefreshing: isSingleRefreshing,
     isCheckingAvailability,
@@ -136,27 +153,6 @@ export const AccountCardItem = React.memo<AccountCardItemProps>((props) => {
     </div>
   );
 }, areAccountCardItemPropsEqual);
-
-function didQuotaBoundaryCross(
-  snap: AccountQuotaSnapshot | null,
-  prevNow: number,
-  nextNow: number,
-): boolean {
-  if (!snap || prevNow === nextNow) return false;
-  const low = Math.min(prevNow, nextNow);
-  const high = Math.max(prevNow, nextNow);
-  const crossed = (bucket: ModelQuotaInfo) => {
-    const resetSec = Number.isFinite(bucket.resetTimeEpochSeconds)
-      ? bucket.resetTimeEpochSeconds!
-      : bucket.resetTimeIso
-        ? Date.parse(bucket.resetTimeIso) / 1000
-        : NaN;
-    return Number.isFinite(resetSec) && resetSec > low && resetSec <= high;
-  };
-  if (snap.groups?.some((group) => group.buckets?.some(crossed))) return true;
-  if (snap.models?.some(crossed)) return true;
-  return false;
-}
 
 function areAccountCardItemPropsEqual(prev: AccountCardItemProps, next: AccountCardItemProps): boolean {
   const keys = Object.keys(prev) as Array<keyof AccountCardItemProps>;

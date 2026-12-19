@@ -5,8 +5,6 @@ import { resolveAccountHostActivity } from '../lib/accountRelayBadges';
 import type { AccountInfo } from '../../../types';
 import type { AccountCardState, AccountOperationFeedback } from '../../../domain/quota/types';
 import type { AccountCardViewConfig } from '../../../domain/quota/cardViewConfig';
-import { isSameProxyConfig } from '../../../stores/accountRecordEquality';
-import { useEgressRegionStore } from '../../../stores/useEgressRegionStore';
 import type { useAccountsView, useScreenRelay, useAccountList } from '../hooks/useAccountsScreenModel';
 
 const EMPTY_RELAY_BY_GROUP: NonNullable<AccountCardState['relayByGroup']> = {};
@@ -147,45 +145,29 @@ function renderAccountGridItem(
     view: ReturnType<typeof useAccountsView>;
     relay: ReturnType<typeof useScreenRelay>;
     list: ReturnType<typeof useAccountList>;
-    accountEgressById: ReturnType<typeof useEgressRegionStore.getState>['accountEgressById'];
     switchingAccountId: string | null;
     switchFeedbackByAccountId: Record<string, AccountOperationFeedback>;
     hasNavigateToSession: boolean;
     stableHandlers: AccountCardHandlers;
   },
 ) {
-  const { view, relay, list, accountEgressById, switchingAccountId, switchFeedbackByAccountId, hasNavigateToSession, stableHandlers } = ctx;
+  const { view, relay, list, switchingAccountId, switchFeedbackByAccountId, hasNavigateToSession, stableHandlers } = ctx;
   const {
-    s, isDark, cardViewConfig, quotas, quotaRefreshStates, refreshingAccountIds,
-    checkingAvailabilityAccountIds, modelTab, quotaRefreshFailures,
+    s, isDark, cardViewConfig, quotas, modelTab,
     availabilityNowSeconds, isPrivacyMode, isDebugMode,
   } = view;
   const snap = quotas[acc.id] || null;
-  const isCheckingAvailability = checkingAvailabilityAccountIds.has(acc.id);
-  const isSingleRefreshing =
-    Boolean(quotaRefreshStates[acc.id]?.isRefreshing) ||
-    refreshingAccountIds.has(acc.id) ||
-    isCheckingAvailability;
   const hostActivity = resolveAccountHostActivity(acc, relay.resolvedHostEmails);
   const activity = list.accountActivity.get(acc.id);
   const isGeminiActive = activity?.gemini ?? false;
   const isClaudeActive = activity?.claude ?? false;
   const isActivelyServing = modelTab === 'GEMINI' ? isGeminiActive : isClaudeActive;
-  const quotaRefreshFailed =
-    quotaRefreshFailures[acc.id] !== undefined &&
-    (!snap || snap.fetchedAt <= quotaRefreshFailures[acc.id]);
-  const probe = accountEgressById[acc.id];
-  const proxyEgress = probe && isSameProxyConfig(probe.config, acc.proxy_config) ? probe.result : null;
 
   return (
     <AccountCardItem
       key={acc.id}
       acc={acc}
       snap={snap}
-      isSingleRefreshing={isSingleRefreshing}
-      isCheckingAvailability={isCheckingAvailability}
-      quotaRefreshState={quotaRefreshStates[acc.id]}
-      quotaRefreshFailed={quotaRefreshFailed}
       availabilityNowSeconds={availabilityNowSeconds}
       isPrivacyMode={isPrivacyMode}
       isIdeActive={hostActivity.isIdeActive}
@@ -203,7 +185,6 @@ function renderAccountGridItem(
       modelTab={modelTab}
       isDark={isDark}
       cardViewConfig={cardViewConfig}
-      proxyEgress={proxyEgress}
       hasNavigateToSession={hasNavigateToSession}
       handlers={stableHandlers}
       s={s}
@@ -226,7 +207,6 @@ export const AccountsGridSection: React.FC<AccountsGridSectionProps> = ({
   } = view;
   const { unimportedHostEmail } = relay;
   const { transitionRef, visibleAccounts, gridContainerRef, setIsGridHovered, renderedAccounts } = list;
-  const accountEgressById = useEgressRegionStore((st) => st.accountEgressById);
   const hiddenNotice = resolveHiddenMatchNotice({
     selectedTag,
     searchQuery,
@@ -272,7 +252,6 @@ export const AccountsGridSection: React.FC<AccountsGridSectionProps> = ({
                 view,
                 relay,
                 list,
-                accountEgressById,
                 switchingAccountId,
                 switchFeedbackByAccountId,
                 hasNavigateToSession,

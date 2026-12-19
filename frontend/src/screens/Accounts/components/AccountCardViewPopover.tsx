@@ -298,8 +298,6 @@ export const AccountCardViewPopover: React.FC<AccountCardViewPopoverProps> = ({
   if (!open || !portalTarget || !pos) return null;
 
   const modified = isAccountCardViewModified(config, isDebugMode);
-  const { enabled, total } = countEnabledCardModules(config, isDebugMode);
-  const visibleModules = MODULE_ITEMS.filter((item) => !item.devOnly || isDebugMode);
   const dividerColor = 'color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)';
 
   return createPortal(
@@ -349,27 +347,12 @@ export const AccountCardViewPopover: React.FC<AccountCardViewPopoverProps> = ({
 
       <div className="h-px w-full shrink-0" style={{ backgroundColor: dividerColor }} />
 
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11.5px] font-semibold" style={{ color: 'var(--studio-text-muted)' }}>
-            {t('accountsCardViewModulesSection')}
-          </span>
-          <span className="font-mono text-[11px] font-semibold tabular-nums" style={{ color: 'var(--studio-text-muted)' }}>
-            {enabled}/{total}
-          </span>
-        </div>
-        <div className="grid grid-cols-2 gap-1.5">
-          {visibleModules.map((mod) => (
-            <ModuleToggleChip
-              key={mod.key}
-              label={t(mod.labelKey)}
-              checked={config[mod.key]}
-              isDark={isDark}
-              onToggle={() => onUpdateConfig({ [mod.key]: !config[mod.key] })}
-            />
-          ))}
-        </div>
-      </div>
+      <CardModuleControls
+        config={config}
+        isDebugMode={isDebugMode}
+        isDark={isDark}
+        onUpdateConfig={onUpdateConfig}
+      />
 
       <div className="h-px w-full shrink-0" style={{ backgroundColor: dividerColor }} />
 
@@ -381,3 +364,34 @@ export const AccountCardViewPopover: React.FC<AccountCardViewPopoverProps> = ({
     portalTarget,
   );
 };
+
+function CardModuleControls({ config, isDebugMode, isDark, onUpdateConfig }: Pick<
+  AccountCardViewPopoverProps, 'config' | 'isDebugMode' | 'isDark' | 'onUpdateConfig'
+>) {
+  const { t } = useTranslation();
+  const { enabled, total } = countEnabledCardModules(config, isDebugMode);
+  const visibleModules = MODULE_ITEMS.filter((item) => !item.devOnly || isDebugMode);
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11.5px] font-semibold" style={{ color: 'var(--studio-text-muted)' }}>
+          {t('accountsCardViewModulesSection')}
+        </span>
+        <span className="font-mono text-[11px] font-semibold tabular-nums" style={{ color: 'var(--studio-text-muted)' }}>
+          {enabled}/{total}
+        </span>
+      </div>
+      <div className="grid grid-cols-2 gap-1.5">
+        {visibleModules.map((mod) => (
+          <ModuleToggleChip
+            key={mod.key}
+            label={t(mod.labelKey)}
+            checked={config[mod.key]}
+            isDark={isDark}
+            onToggle={() => onUpdateConfig({ [mod.key]: !config[mod.key] })}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}

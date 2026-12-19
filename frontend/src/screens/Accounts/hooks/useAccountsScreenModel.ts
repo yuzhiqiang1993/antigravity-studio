@@ -53,7 +53,6 @@ export function useAccountsView() {
   const customTags = useAccountStore((s) => s.customTags);
   const suppressedHostSyncEmails = useAccountStore((s) => s.suppressedHostSyncEmails);
   const quotas = useAccountStore((s) => s.quotas);
-  const quotaRefreshFailures = useAccountStore((state) => state.quotaRefreshFailures);
   const availabilityNowSeconds = useQuotaResetClock(quotas);
   const { t, s, language } = useTranslation();
   const isDark = useIsDarkTheme();
@@ -80,10 +79,7 @@ export function useAccountsView() {
   const isCompactMode = cardViewConfig.density === 'compact';
 
   // 2. 刷新进度与自动刷新配置
-  const refreshingAccountIds = useAccountStore((state) => state.refreshingAccountIds);
-  const checkingAvailabilityAccountIds = useAccountStore((state) => state.checkingAvailabilityAccountIds);
   const isRefreshingAll = useAccountStore((state) => state.isRefreshingAll);
-  const quotaRefreshStates = useAccountStore((state) => state.quotaRefreshStates);
   const { quotaAutoRefreshEnabled, quotaActiveIntervalSeconds, quotaBackgroundIntervalSeconds } = useQuotaRefreshSettings();
   return {
     isDebugMode, isDark, t, accounts, suppressedHostSyncEmails, quotaAutoRefreshEnabled,
@@ -92,7 +88,6 @@ export function useAccountsView() {
     sortDirection, setSortDirection, cardViewConfig, updateCardViewConfig, resetCardViewConfig,
     isCompactMode, isPrivacyMode, availabilityNowSeconds, s,
     setSearchQuery, isRefreshingAll, togglePrivacyMode, setSelectedTag,
-    quotaRefreshStates, refreshingAccountIds, checkingAvailabilityAccountIds, quotaRefreshFailures
   };
 }
 

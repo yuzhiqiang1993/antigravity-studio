@@ -79,6 +79,23 @@ export interface AccountCardViewModel {
   t: TranslationContext['t'];
 }
 
+function cardHostStatus(state: AccountCardState, t: TranslationContext['t']) {
+  const isIdeActive = state.isIdeActive ?? false;
+  const isAppCliActive = state.isAppCliActive ?? false;
+  const isAppActive = state.isAppActive ?? false;
+  const effectiveAppCliActive = isAppCliActive || isAppActive;
+  const isAnyActive = isIdeActive || effectiveAppCliActive;
+
+  const hostTooltip =
+    isIdeActive && effectiveAppCliActive
+      ? t('accountsHostTooltipCurrent')
+      : isIdeActive
+        ? t('accountsHostTooltipIde')
+        : t('accountsHostTooltipAppCli');
+
+  return { isAnyActive, hostTooltip };
+}
+
 export function useAccountCardViewModel(params: {
   account: AccountCardUiModel;
   quotaSnapshot?: AccountQuotaSnapshot | null;
@@ -91,24 +108,12 @@ export function useAccountCardViewModel(params: {
   const { t, s } = useTranslation();
 
   const isPrivacyMode = state.isPrivacyMode ?? false;
-  const isIdeActive = state.isIdeActive ?? false;
-  const isAppCliActive = state.isAppCliActive ?? false;
-  const isAppActive = state.isAppActive ?? false;
+  const { isAnyActive, hostTooltip } = cardHostStatus(state, t);
   const isSwitching = state.isSwitching ?? false;
   const isRefreshing = state.isRefreshing ?? false;
 
   const refreshFeedback: AccountOperationFeedback | null = state.refreshFeedback ?? null;
   const switchFeedback: AccountOperationFeedback | null = state.switchFeedback ?? null;
-
-  const effectiveAppCliActive = isAppCliActive || isAppActive;
-  const isAnyActive = isIdeActive || effectiveAppCliActive;
-
-  const hostTooltip =
-    isIdeActive && effectiveAppCliActive
-      ? t('accountsHostTooltipCurrent')
-      : isIdeActive
-        ? t('accountsHostTooltipIde')
-        : t('accountsHostTooltipAppCli');
 
   const currentFamily = modelTabFamilyKey(state.modelTab);
   const isFamilyActive = currentFamily === 'gemini' ? effectiveGeminiActive(state) : effectiveClaudeActive(state);
@@ -248,7 +253,10 @@ function useCardQuotaPresentation(
   const allFeatures = useMemo(() => extractFeatureCapabilities(quotaSnapshot), [quotaSnapshot]);
   const features = useMemo(() => allFeatures.filter((f) => f.family === currentFamily), [allFeatures, currentFamily]);
 
-  const { fiveHour, weekly } = representativeQuotaWindows(groups, currentFamily);
+  const { fiveHour, weekly } = useMemo(
+    () => representativeQuotaWindows(groups, currentFamily),
+    [groups, currentFamily],
+  );
 
   const diagnosis = state.isDebugMode
     ? calculateAccountDiagnosis(state.quotaRefreshFailed ? null : quotaSnapshot, currentFamily, Math.floor(Date.now() / 1000))

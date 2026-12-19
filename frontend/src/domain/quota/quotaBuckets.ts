@@ -1,4 +1,4 @@
-import type { ModelQuotaInfo, QuotaGroup } from '../../types';
+import type { AccountQuotaSnapshot, ModelQuotaInfo, QuotaGroup } from '../../types';
 
 /** 与 Go pickLowestQuota 一致：耗尽视为零，最低实际余量优先，平局取更早重置。 */
 export function lowestQuota(slots: ModelQuotaInfo[]): ModelQuotaInfo | null {
@@ -33,4 +33,28 @@ export function representativeQuotaWindows(groups: QuotaGroup[], family: string)
     fiveHour: lowestQuota(familyQuotaBuckets(groups, family, '5h')),
     weekly: lowestQuota(familyQuotaBuckets(groups, family, 'weekly')),
   };
+}
+
+/** 卡片与本地到期时钟使用同一精度，保留旧快照 ISO 时间中的毫秒。 */
+export function quotaResetSeconds(bucket: ModelQuotaInfo): number {
+  return Number.isFinite(bucket.resetTimeEpochSeconds)
+    ? bucket.resetTimeEpochSeconds!
+    : bucket.resetTimeIso ? Date.parse(bucket.resetTimeIso) / 1000 : NaN;
+}
+
+export function didQuotaBoundaryCross(
+  snap: AccountQuotaSnapshot | null,
+  prevNow: number,
+  nextNow: number,
+): boolean {
+  if (!snap || prevNow === nextNow) return false;
+  const low = Math.min(prevNow, nextNow);
+  const high = Math.max(prevNow, nextNow);
+  const crossed = (bucket: ModelQuotaInfo) => {
+    const resetSec = quotaResetSeconds(bucket);
+    return Number.isFinite(resetSec) && resetSec > low && resetSec <= high;
+  };
+  if (snap.groups?.some((group) => group.buckets?.some(crossed))) return true;
+  if (snap.models?.some(crossed)) return true;
+  return false;
 }

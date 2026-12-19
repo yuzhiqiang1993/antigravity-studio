@@ -83,6 +83,8 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = (props) => {
           />
         )}
         <AccountsDialogsHost
+          view={view}
+          list={list}
           dialogs={dialogActions}
           relay={relay}
           commands={{

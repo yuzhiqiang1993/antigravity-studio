@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { quotaResetSeconds } from '../domain/quota/quotaBuckets';
 import type { AccountQuotaSnapshot, ModelQuotaInfo } from '../types';
 
 const MAX_TIMEOUT_MS = 2_147_483_647;
@@ -14,9 +15,7 @@ export function useQuotaResetClock(quotas: Record<string, AccountQuotaSnapshot>)
   useLayoutEffect(() => {
     const resets: number[] = [];
     const addReset = (bucket: ModelQuotaInfo) => {
-      const seconds = Number.isFinite(bucket.resetTimeEpochSeconds) ? bucket.resetTimeEpochSeconds! :
-        bucket.resetTimeIso ? Date.parse(bucket.resetTimeIso) / 1000 : NaN;
-      const milliseconds = seconds * 1000;
+      const milliseconds = quotaResetSeconds(bucket) * 1000;
       if (Number.isFinite(milliseconds)) resets.push(milliseconds);
     };
     Object.values(quotas).forEach((snapshot) => {

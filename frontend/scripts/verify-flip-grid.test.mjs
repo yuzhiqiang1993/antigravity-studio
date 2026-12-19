@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import ts from 'typescript';
+import { quotaResetSeconds } from '../src/domain/quota/quotaBuckets.ts';
 
 // Execute the actual hooks with deterministic hook/DOM/WAAPI doubles. This is
 // lifecycle and coordinate regression coverage, not browser or visual validation.
@@ -55,10 +56,10 @@ function harness(env, component, afterRender = () => {}) {
     }, [subscribe, getSnapshot]);
     return value;
   };
-  const api = new Function(...Object.keys(hooks), 'useSyncExternalStore', 'useThemeStore',
+  const api = new Function(...Object.keys(hooks), 'quotaResetSeconds', 'useSyncExternalStore', 'useThemeStore',
     'window', 'document', 'ResizeObserver', 'setTimeout', 'clearTimeout', 'performance',
     `${js}\nreturn {useReducedMotion, useCoalescedGridOrder, useFlipGridAnimation, useQuotaResetClock};`)(
-    ...Object.values(hooks), useSyncExternalStore, env.themeStore, env.window, env.document, env.ResizeObserver,
+    ...Object.values(hooks), quotaResetSeconds, useSyncExternalStore, env.themeStore, env.window, env.document, env.ResizeObserver,
     env.setTimeout ?? setTimeout, env.clearTimeout ?? clearTimeout, env.performance,
   );
   function render(next) {

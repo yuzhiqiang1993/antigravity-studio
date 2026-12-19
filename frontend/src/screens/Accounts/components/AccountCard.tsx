@@ -77,31 +77,13 @@ function renderCardTopSheen(
   );
 }
 
-/**
- * Antigravity Studio 账号卡片入口外壳。
- * 统一消费配置驱动的 `AccountCardBody` 与 `AccountCardFooter`，切换显示项零卸载闪烁。
- */
-const AccountCardComponent: React.FC<AccountCardProps> = ({
-  account,
-  quotaSnapshot,
-  state,
-  actions,
-  anomaly,
-  onOpenAnomaly,
-  isDark,
-  viewConfig = DEFAULT_ACCOUNT_CARD_VIEW_CONFIG,
-}) => {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const vm = useAccountCardViewModel({
-    account,
-    quotaSnapshot,
-    state,
-    actions,
-    anomaly,
-    isDark,
-  });
-
-  const isCompact = viewConfig.density === 'compact';
+function AccountCardFrame({ vm, isCompact, menuOpen, children }: {
+  vm: ReturnType<typeof useAccountCardViewModel>;
+  isCompact: boolean;
+  menuOpen: boolean;
+  children: React.ReactNode;
+}) {
+  const { isDark } = vm;
   const isHealthyUltra =
     vm.tierBadge?.tier === 'ULTRA' && !vm.isSuspended && !vm.isAuthFailed;
   const isUltra20x = isHealthyUltra && vm.tierBadge?.ultraTier === '20x';
@@ -152,6 +134,39 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
       }}
     >
       {renderCardTopSheen(vm.isServingNow, isHealthyUltra, isUltra20x, isCompact, isDark, vm.primaryColor)}
+      {children}
+    </StudioMarqueeBorder>
+  );
+}
+
+/**
+ * Antigravity Studio 账号卡片入口外壳。
+ * 统一消费配置驱动的 `AccountCardBody` 与 `AccountCardFooter`，切换显示项零卸载闪烁。
+ */
+const AccountCardComponent: React.FC<AccountCardProps> = ({
+  account,
+  quotaSnapshot,
+  state,
+  actions,
+  anomaly,
+  onOpenAnomaly,
+  isDark,
+  viewConfig = DEFAULT_ACCOUNT_CARD_VIEW_CONFIG,
+}) => {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const vm = useAccountCardViewModel({
+    account,
+    quotaSnapshot,
+    state,
+    actions,
+    anomaly,
+    isDark,
+  });
+
+  const isCompact = viewConfig.density === 'compact';
+
+  return (
+    <AccountCardFrame vm={vm} isCompact={isCompact} menuOpen={menuOpen}>
       <div
         data-account-card-id={account.id}
         className="relative flex flex-1 flex-col"
@@ -181,7 +196,7 @@ const AccountCardComponent: React.FC<AccountCardProps> = ({
           />
         </div>
       </div>
-    </StudioMarqueeBorder>
+    </AccountCardFrame>
   );
 };
 
