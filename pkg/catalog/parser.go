@@ -252,7 +252,7 @@ func parseCatalogReasoningAndLimits(item jsonwire.Object) (
 			Source:          string(model.IdentitySourceOfficialProviderModel),
 		}
 	}
-	maxTokens, contextWindow, inputTokenLimit, outputTokenLimit = catalogTokenLimits(func(keys ...string) *int64 { return itemInt64(item, keys...) })
+	maxTokens, contextWindow, inputTokenLimit, outputTokenLimit = catalogTokenLimits(item)
 	return reasoningProfile, maxTokens, contextWindow, inputTokenLimit, outputTokenLimit
 }
 
@@ -312,7 +312,7 @@ func parseTags(item jsonwire.Object) *model.OfficialModelTags {
 // parseCheckpointExperimentPolicy 从 `modelExperiments.experiments.CASCADE_USE_EXPERIMENT_CHECKPOINTER`
 // 提取官方模型默认检查点压缩策略（兼容字符串数字与原生数字两种 JSON 编码）。
 func parseCheckpointExperimentPolicy(item jsonwire.Object) *model.ModelCompressionPolicy {
-	entry := item.Object("modelExperiments").Object("experiments")["CASCADE_USE_EXPERIMENT_CHECKPOINTER"]
+	entry := item.Object("modelExperiments").Object("experiments")[checkpointExperiment]
 	cp := jsonwire.ViewObject(entry)
 	text, ok := jsonwire.String(entry)
 	if !ok {

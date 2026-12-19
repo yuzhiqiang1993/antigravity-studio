@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
@@ -333,7 +334,7 @@ func TestProbeHasDataIdentityModelsAndExclusionGuards(t *testing.T) {
 }
 
 func TestProbeFetchRequestBodyAndApplyIfChangedAndExcludedIDs(t *testing.T) {
-	var fetchBody map[string]any
+	var fetchBody map[string]string
 	probe := NewProbeWithHTTPDoer(nil, httpDoerFunc(func(req *http.Request) (*http.Response, error) {
 		if strings.HasSuffix(req.URL.Path, "loadCodeAssist") {
 			return probeResponse(http.StatusOK, `{"cloudaicompanionProject":"proj-ultra","paidTier":{"id":"g1-ultra-tier"}}`), nil
@@ -379,16 +380,7 @@ func TestProbeFetchRequestBodyAndApplyIfChangedAndExcludedIDs(t *testing.T) {
 // 官方目录同时用于可见模型、完整身份学习和运行时占位。即使条目被隐藏也不能漏学。
 func BenchmarkApplyOfficialCatalog(b *testing.B) {
 	const count = 128
-	var models strings.Builder
-	models.WriteString(`{"response":{"models":{`)
-	for i := range count {
-		if i > 0 {
-			models.WriteByte(',')
-		}
-		fmt.Fprintf(&models, `"agent-%d":{"model":"model-%d","vertexModelId":"vertex-%d","displayName":"Agent %d","modelProvider":"GOOGLE","supportsImages":true,"isInternal":%t,"maxTokens":128000,"quotaInfo":{"remainingFraction":0.75,"resetTime":"2026-01-02T12:00:00Z"},"tags":{"title":"Preview"},"roles":["agent"]}`, i, i, i, i, i%8 == 0)
-	}
-	models.WriteString(`},"agentModelSorts":[{"groups":[{"modelIds":["agent-1","agent-2"]}]}]}}`)
-	body := models.String()
+	body := benchmarkCatalog(count)
 	b.SetBytes(int64(len(body)))
 	b.ReportAllocs()
 	for b.Loop() {
@@ -413,5 +405,40 @@ func TestProbePreservesCatalogIdentityAcrossEquivalentJSON(t *testing.T) {
 	}
 	if len(probe.Models()) != 1 || len(probe.IdentityModels()) != 2 || probe.RawBody() != initial {
 		t.Fatal("visible catalog, identity metadata or original diagnostics lost")
+	}
+}
+
+func benchmarkCatalog(count int) string {
+	var models strings.Builder
+	models.WriteString(`{"response":{"models":{`)
+	for i := range count {
+		if i > 0 {
+			models.WriteByte(',')
+		}
+		fmt.Fprintf(&models, `"agent-%d":{"model":"model-%d","vertexModelId":"vertex-%d","displayName":"Agent %d","modelProvider":"GOOGLE","supportsImages":true,"isInternal":%t,"maxTokens":128000,"quotaInfo":{"remainingFraction":0.75,"resetTime":"2026-01-02T12:00:00Z"},"tags":{"title":"Preview"},"roles":["agent"]}`, i, i, i, i, i%8 == 0)
+	}
+	models.WriteString(`},"agentModelSorts":[{"groups":[{"modelIds":["agent-1","agent-2"]}]}]}}`)
+	return models.String()
+
+}
+
+func BenchmarkCatalogQuotaOverlay(b *testing.B) {
+	body := benchmarkCatalog(128)
+	for _, mode := range []string{"unchanged", "one", "all"} {
+		b.Run(mode, func(b *testing.B) {
+			resolve := func(id, runtime string, existing jsonwire.Object) (CatalogQuotaInfoOverride, bool) {
+				if runtime == "" || len(existing) != 2 {
+					b.Fatal("missing model metadata")
+				}
+				return CatalogQuotaInfoOverride{RemainingFraction: 0.92}, mode == "all" || mode == "one" && id == "agent-4"
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				projected, err := ApplyCatalogQuotaOverrides(body, resolve)
+				if err != nil || (projected == body) != (mode == "unchanged") {
+					b.Fatalf("quota projection: %v", err)
+				}
+			}
+		})
 	}
 }

@@ -1,16 +1,14 @@
 package catalog
 
 import (
-	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
-
-// officialHosts 需要在注入报文里被重写为本地代理端口的官方地址。
-var officialHosts = network.DefaultCloudCodeHosts()
 
 // ShouldBypassCatalogModification 判断官方目录报文是否存在任意实质修改需求。
 // 无禁用模型、无官方压缩策略、无 BYOK 注入、无顶层 error 且无需重写官方地址时返回 true，
@@ -34,7 +32,7 @@ func ShouldBypassCatalogModification(rawBody string, cfg *model.AppConfig, proxy
 		return false
 	}
 	if proxyPort > 0 {
-		for _, host := range officialHosts {
+		for _, host := range network.DefaultCloudCodeHosts() {
 			if strings.Contains(rawBody, host) {
 				return false
 			}
@@ -57,132 +55,38 @@ func BuildModifiedCatalog(rawBody string, cfg *model.AppConfig, proxyPort int, e
 		return "", fmt.Errorf("原始官方目录报文为空")
 	}
 
-	var root map[string]any
-	if err := json.Unmarshal([]byte(rawBody), &root); err != nil {
+	raw, err := jsonwire.NormalizeDocument(rawBody)
+	if err != nil {
 		return "", fmt.Errorf("解析官方目录报文失败: %w", err)
 	}
-
-	// 去掉 error 字段
-	delete(root, "error")
-
-	if cfg == nil {
-		return marshalIndent(root)
+	doc, err := openCatalog(raw)
+	if err != nil {
+		return "", fmt.Errorf("解析官方目录报文失败: %w", err)
 	}
-
-	// 在剔除已禁用官方模型前提取全部官方运行期槽位，确保启停官方模型时 BYOK 槽位稳定不冲突
-	officialOccupied := model.NormalizeModelIDSet(
-		append([]map[string]bool{CollectOfficialRuntimeModelIDs(root)}, extraOfficialOccupiedOpt...)...,
-	)
-
-	// 1. 剔除已禁用官方模型
-	removeDisabledOfficialModels(root, cfg.DisabledOfficialCatalogModelIDs)
-
-	// 2. 注入官方模型压缩策略
-	applyCompressionPolicies(root, cfg.CompressionPolicyAssignments)
-
-	// 3. 注入自定义虚拟模型与上游（实时避让官方运行期槽位）
-	InjectCustomModels(root, cfg, officialOccupied)
-
-	// 4. 在 JSON 树上把官方 URL 重写为本地代理端口，再一次性格式化输出
-	proxyTarget := model.LoopbackHTTPURL(proxyPort)
-	return marshalIndent(rewriteOfficialHosts(root, proxyTarget))
+	delete(doc.root, "error")
+	if cfg == nil || doc.response == nil {
+		return doc.render("")
+	}
+	// 禁用、压缩和注入之前记录完整官方槽位，防止启停模型导致 BYOK 重分配。
+	occupied := model.NormalizeModelIDSet(append([]map[string]bool{doc.runtimeIDs()}, extraOfficialOccupiedOpt...)...)
+	doc.removeDisabledOfficialModels(cfg.DisabledOfficialCatalogModelIDs)
+	applyCompressionPolicies(doc.models, cfg.CompressionPolicyAssignments)
+	doc.injectCustomModels(cfg, false, occupied)
+	return doc.render(model.LoopbackHTTPURL(proxyPort))
 }
 
-// rewriteOfficialHosts 递归替换字符串值与键中的官方地址，避免整份目录序列化后再解析一遍。
-func rewriteOfficialHosts(v any, target string) any {
-	switch node := v.(type) {
-	case string:
-		for _, host := range officialHosts {
-			node = strings.ReplaceAll(node, host, target)
-		}
-		return node
-	case map[string]any:
-		var renamedKeys []string
-		for key, child := range node {
-			node[key] = rewriteOfficialHosts(child, target)
-			if rewriteOfficialHosts(key, target).(string) != key {
-				renamedKeys = append(renamedKeys, key)
-			}
-		}
-		for _, key := range renamedKeys {
-			newKey := rewriteOfficialHosts(key, target).(string)
-			node[newKey] = node[key]
-			delete(node, key)
-		}
-		return node
-	case []any:
-		for i, child := range node {
-			node[i] = rewriteOfficialHosts(child, target)
-		}
-		return node
-	default:
-		return v
-	}
-}
-
-// CollectOfficialRuntimeModelIDs 提取目录根对象中所有官方模型占用的运行期 ID（"model" 字段）。
-func CollectOfficialRuntimeModelIDs(root map[string]any, excludedCatalogIDs ...string) map[string]bool {
-	if len(root) == 0 {
-		return nil
-	}
-	excluded := make(map[string]bool, len(excludedCatalogIDs))
-	for _, id := range excludedCatalogIDs {
-		if norm := model.NormalizeModelID(id); norm != "" {
-			excluded[norm] = true
-		}
-	}
-
-	response := responseRoot(root)
-	out := make(map[string]bool)
-	recordItem := func(catalogID string, item map[string]any) {
-		if catalogID != "" && excluded[model.NormalizeModelID(catalogID)] {
-			return
-		}
-		rawRuntime, _ := item["model"].(string)
-		if strings.TrimSpace(rawRuntime) == "" {
-			rawRuntime, _ = item["runtimeModelId"].(string)
-		}
-		if norm := model.NormalizeModelID(rawRuntime); norm != "" {
-			out[norm] = true
-		}
-	}
-
-	switch models := response["models"].(type) {
-	case map[string]any:
-		for rawID, rawVal := range models {
-			if item, ok := rawVal.(map[string]any); ok {
-				recordItem(rawID, item)
-			}
-		}
-	case []any:
-		for _, rawVal := range models {
-			if item, ok := rawVal.(map[string]any); ok {
-				id, _ := item["id"].(string)
-				recordItem(id, item)
-			}
-		}
-	}
-	return out
-}
-
-// CollectOfficialRuntimeModelIDsFromRaw 从原始官方目录 JSON 文本提取官方占用的运行期 ID。
+// CollectOfficialRuntimeModelIDsFromRaw 从原始官方目录中提取官方占用的运行期 ID。
 func CollectOfficialRuntimeModelIDsFromRaw(rawBody string, excludedCatalogIDs ...string) map[string]bool {
-	rawBody = strings.TrimSpace(rawBody)
-	if rawBody == "" {
+	doc, err := openCatalog([]byte(strings.TrimSpace(rawBody)))
+	if err != nil {
 		return nil
 	}
-	var root map[string]any
-	if err := json.Unmarshal([]byte(rawBody), &root); err != nil {
-		return nil
-	}
-	return CollectOfficialRuntimeModelIDs(root, excludedCatalogIDs...)
+	return doc.runtimeIDs(excludedCatalogIDs...)
 }
 
 // removeDisabledOfficialModels 从目录报文中剔除用户已禁用的官方模型。
-//
-// disabledIds)`。
-func removeDisabledOfficialModels(root map[string]any, disabledIDs []string) {
-	if len(disabledIDs) == 0 {
+func (doc catalogDocument) removeDisabledOfficialModels(disabledIDs []string) {
+	if len(disabledIDs) == 0 || doc.models == nil {
 		return
 	}
 	disabled := make(map[string]struct{}, len(disabledIDs))
@@ -190,22 +94,25 @@ func removeDisabledOfficialModels(root map[string]any, disabledIDs []string) {
 		disabled[model.NormalizeModelID(id)] = struct{}{}
 	}
 
-	response := responseRoot(root)
-	models, ok := response["models"].(map[string]any)
-	if !ok {
-		return
-	}
+	models := doc.models
 	for id := range models {
 		if _, isDisabled := disabled[model.NormalizeModelID(id)]; isDisabled {
 			delete(models, id)
 		}
 	}
-	pruneDisabledGroupedModels(response, models, disabled)
-	pruneDisabledAgentModelSorts(response, disabled)
+	pruneDisabledGroupedModels(doc.response, models, disabled)
+	editSortGroups(doc.response, func(group jsonwire.Object) {
+		ids := toStringList(group["modelIds"])
+		if len(ids) == 0 {
+			return
+		}
+		kept := slices.DeleteFunc(ids, func(id string) bool { _, skip := disabled[model.NormalizeModelID(id)]; return skip })
+		group["modelIds"] = catalogJSON(kept)
+	})
 }
 
-func pruneDisabledGroupedModels(response, models map[string]any, disabled map[string]struct{}) {
-	grouped, ok := response["groupedModels"].(map[string]any)
+func pruneDisabledGroupedModels(response, models jsonwire.Object, disabled map[string]struct{}) {
+	grouped, ok := response.LookupObject("groupedModels")
 	if !ok || len(grouped) == 0 {
 		return
 	}
@@ -214,22 +121,22 @@ func pruneDisabledGroupedModels(response, models map[string]any, disabled map[st
 		activeModels[model.NormalizeModelID(id)] = struct{}{}
 	}
 	for groupKey, rawGroup := range grouped {
-		groupObj, ok := rawGroup.(map[string]any)
+		groupObj, ok := jsonwire.AsObject(rawGroup)
 		if !ok {
 			continue
 		}
-		rawLevels, ok := groupObj["supportedThinkingLevels"].([]any)
-		if !ok || len(rawLevels) == 0 {
+		rawLevels := groupObj.Array("supportedThinkingLevels")
+		if len(rawLevels) == 0 {
 			continue
 		}
-		kept := make([]any, 0, len(rawLevels))
+		kept := rawLevels[:0]
 		keptSuffixes := make(map[string]bool, len(rawLevels))
 		for _, rawLevel := range rawLevels {
-			lvObj, ok := rawLevel.(map[string]any)
+			lvObj, ok := jsonwire.AsObject(rawLevel)
 			if !ok {
 				continue
 			}
-			suffix := strings.TrimSpace(model.FirstTrimmedMapString(lvObj, "thinkingSuffix", "thinking_suffix"))
+			suffix := lvObj.FirstString("thinkingSuffix", "thinking_suffix")
 			if suffix == "" {
 				continue
 			}
@@ -247,46 +154,25 @@ func pruneDisabledGroupedModels(response, models map[string]any, disabled map[st
 			delete(grouped, groupKey)
 			continue
 		}
-		groupObj["supportedThinkingLevels"] = kept
-		if defSuffix := strings.TrimSpace(model.FirstTrimmedMapString(groupObj, "defaultThinkingSuffix", "default_thinking_suffix")); defSuffix != "" && !keptSuffixes[defSuffix] {
+		groupObj["supportedThinkingLevels"] = catalogJSON(kept)
+		if defSuffix := groupObj.FirstString("defaultThinkingSuffix", "default_thinking_suffix"); defSuffix != "" && !keptSuffixes[defSuffix] {
 			delete(groupObj, "defaultThinkingSuffix")
 			delete(groupObj, "default_thinking_suffix")
 		}
-		grouped[groupKey] = groupObj
+		grouped[groupKey] = catalogJSON(groupObj)
 	}
-}
-
-func pruneDisabledAgentModelSorts(response map[string]any, disabled map[string]struct{}) {
-	sorts, ok := response["agentModelSorts"].([]any)
-	if !ok || len(sorts) == 0 {
-		return
-	}
-	model.VisitAgentModelSortGroups(response, func(groupObj map[string]any) {
-		ids := toStringList(groupObj["modelIds"])
-		if len(ids) == 0 {
-			return
-		}
-		filtered := make([]string, 0, len(ids))
-		for _, id := range ids {
-			if _, isDisabled := disabled[model.NormalizeModelID(id)]; !isDisabled {
-				filtered = append(filtered, id)
-			}
-		}
-		groupObj["modelIds"] = filtered
-	})
+	response["groupedModels"] = catalogJSON(grouped)
 }
 
 // applyCompressionPolicies 把用户配置的压缩策略注入到对应官方模型条目。
 //
 // 精确 ID 优先，同模型族（ModelFamilyBase）变体共享分组指派，并将有效策略写入
 // `modelExperiments.experiments.CASCADE_USE_EXPERIMENT_CHECKPOINTER`。
-func applyCompressionPolicies(root map[string]any, assignments []model.ModelCompressionPolicyAssignment) {
+func applyCompressionPolicies(models jsonwire.Object, assignments []model.ModelCompressionPolicyAssignment) {
 	if len(assignments) == 0 {
 		return
 	}
-	response := responseRoot(root)
-	models, ok := response["models"].(map[string]any)
-	if !ok {
+	if len(models) == 0 {
 		return
 	}
 
@@ -310,7 +196,7 @@ func applyCompressionPolicies(root map[string]any, assignments []model.ModelComp
 	}
 
 	for id, value := range models {
-		item, ok := value.(map[string]any)
+		item, ok := jsonwire.AsObject(value)
 		if !ok {
 			continue
 		}
@@ -325,14 +211,7 @@ func applyCompressionPolicies(root map[string]any, assignments []model.ModelComp
 			continue
 		}
 
-		_, _, capacity, outputLimit := catalogTokenLimits(func(keys ...string) *int64 {
-			for _, key := range keys {
-				if v, ok := item[key].(float64); ok {
-					return new(int64(v))
-				}
-			}
-			return nil
-		})
+		_, _, capacity, outputLimit := catalogTokenLimits(item)
 
 		effective := &policy
 		if policy.Enabled {
@@ -347,23 +226,8 @@ func applyCompressionPolicies(root map[string]any, assignments []model.ModelComp
 			}
 		}
 
-		item["compressionPolicy"] = *effective
+		item["compressionPolicy"] = catalogJSON(effective)
 		mergeCheckpointExperiment(item, effective)
-		models[id] = item
+		models[id] = catalogJSON(item)
 	}
-}
-
-func responseRoot(root map[string]any) map[string]any {
-	if nested, ok := root["response"].(map[string]any); ok {
-		return nested
-	}
-	return root
-}
-
-func marshalIndent(v any) (string, error) {
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return "", err
-	}
-	return string(b), nil
 }

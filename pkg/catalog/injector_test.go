@@ -6,26 +6,19 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 func TestMergeCheckpointExperimentSynchronizesVariantsAndPreservesExtraFields(t *testing.T) {
-	originalSiblingVariant := map[string]any{
-		"stringValue": `{"checkpoint_model":"MODEL_GOOGLE_GEMINI_2_5_FLASH","max_token_limit":"840000","session_summary_prompt_override":"keep-variant-prompt","use_model_reported_token_count":true}`,
+	originalSiblingVariant := catalogJSON(map[string]string{"stringValue": `{"checkpoint_model":"MODEL_GOOGLE_GEMINI_2_5_FLASH","max_token_limit":"840000","session_summary_prompt_override":"keep-variant-prompt","use_model_reported_token_count":true}`})
+	originalRetry := catalogJSON(map[string]bool{"boolValue": true})
+	existingExps := jsonwire.Object{
+		checkpointExperiment:                     catalogJSON(map[string]string{"stringValue": `{"strategy":"CHECKPOINT_STRATEGY_SAME_MODEL","max_token_limit":"256000","token_threshold":"50000","max_output_tokens":"32768","max_overhead_ratio":"0.15","is_sync":true,"use_model_reported_token_count":true,"session_summary_prompt_override":"keep-base-prompt","custom_experiment_flag":"preserve-me"}`}),
+		checkpointExperiment + "/claude-1m_840k": originalSiblingVariant,
+		"retry_model_capacity_exhausted":         originalRetry,
 	}
-	originalRetry := map[string]any{"boolValue": true}
-	existingExps := map[string]any{
-		"CASCADE_USE_EXPERIMENT_CHECKPOINTER": map[string]any{
-			"stringValue": `{"strategy":"CHECKPOINT_STRATEGY_SAME_MODEL","max_token_limit":"256000","token_threshold":"50000","max_output_tokens":"32768","max_overhead_ratio":"0.15","is_sync":true,"use_model_reported_token_count":true,"session_summary_prompt_override":"keep-base-prompt","custom_experiment_flag":"preserve-me"}`,
-		},
-		"CASCADE_USE_EXPERIMENT_CHECKPOINTER/claude-1m_840k": originalSiblingVariant,
-		"retry_model_capacity_exhausted":                     originalRetry,
-	}
-	item := map[string]any{
-		"modelExperiments": map[string]any{
-			"experiments": existingExps,
-		},
-	}
+	item := jsonwire.Object{"modelExperiments": catalogJSON(jsonwire.Object{"experiments": catalogJSON(existingExps)})}
 
 	policy := &model.ModelCompressionPolicy{
 		Enabled:         true,
@@ -37,41 +30,41 @@ func TestMergeCheckpointExperimentSynchronizesVariantsAndPreservesExtraFields(t 
 	}
 	mergeCheckpointExperiment(item, policy)
 
-	if _, ok := existingExps["CASCADE_USE_EXPERIMENT_CHECKPOINTER"].(map[string]any); !ok {
+	if existingExps.Object(checkpointExperiment) == nil {
 		t.Fatal("original experiments map missing checkpointer key")
 	}
 
-	modelExps, _ := item["modelExperiments"].(map[string]any)
-	exps, _ := modelExps["experiments"].(map[string]any)
+	modelExps := item.Object("modelExperiments")
+	exps := modelExps.Object("experiments")
 
 	if !reflect.DeepEqual(exps["retry_model_capacity_exhausted"], originalRetry) {
 		t.Fatalf("retry_model_capacity_exhausted sibling altered: %+v", exps["retry_model_capacity_exhausted"])
 	}
 
-	cp, _ := exps["CASCADE_USE_EXPERIMENT_CHECKPOINTER"].(map[string]any)
-	rawCP, _ := cp["stringValue"].(string)
-	var payload map[string]any
+	cp := exps.Object("CASCADE_USE_EXPERIMENT_CHECKPOINTER")
+	rawCP := cp.Text("stringValue")
+	var payload jsonwire.Object
 	if err := json.Unmarshal([]byte(rawCP), &payload); err != nil {
 		t.Fatalf("unmarshal checkpointer payload: %v", err)
 	}
-	if payload["token_threshold"] != "120000" || payload["max_token_limit"] != "180000" || payload["max_output_tokens"] != "16000" {
+	if payload.Text("token_threshold") != "120000" || payload.Text("max_token_limit") != "180000" || payload.Text("max_output_tokens") != "16000" {
 		t.Fatalf("unexpected injected checkpointer payload: %+v", payload)
 	}
-	if payload["session_summary_prompt_override"] != "keep-base-prompt" || payload["use_model_reported_token_count"] != true || payload["custom_experiment_flag"] != "preserve-me" {
+	if payload.Text("session_summary_prompt_override") != "keep-base-prompt" || string(payload["use_model_reported_token_count"]) != "true" || payload.Text("custom_experiment_flag") != "preserve-me" {
 		t.Fatalf("base checkpointer lost existing experiment fields: %+v", payload)
 	}
 
 	// 1B 强接管：变体键的上限/阈值/输出预留同步生效，原有专属字段保留。
-	variantMap, _ := exps["CASCADE_USE_EXPERIMENT_CHECKPOINTER/claude-1m_840k"].(map[string]any)
-	variantRaw, _ := variantMap["stringValue"].(string)
-	var variantPayload map[string]any
+	variantMap := exps.Object("CASCADE_USE_EXPERIMENT_CHECKPOINTER/claude-1m_840k")
+	variantRaw := variantMap.Text("stringValue")
+	var variantPayload jsonwire.Object
 	if err := json.Unmarshal([]byte(variantRaw), &variantPayload); err != nil {
 		t.Fatalf("unmarshal variant checkpointer payload: %v", err)
 	}
-	if variantPayload["max_token_limit"] != "180000" || variantPayload["token_threshold"] != "120000" || variantPayload["max_output_tokens"] != "16000" {
+	if variantPayload.Text("max_token_limit") != "180000" || variantPayload.Text("token_threshold") != "120000" || variantPayload.Text("max_output_tokens") != "16000" {
 		t.Fatalf("variant checkpointer limits were not synchronized: %+v", variantPayload)
 	}
-	if variantPayload["checkpoint_model"] != "MODEL_GOOGLE_GEMINI_2_5_FLASH" || variantPayload["session_summary_prompt_override"] != "keep-variant-prompt" || variantPayload["use_model_reported_token_count"] != true {
+	if variantPayload.Text("checkpoint_model") != "MODEL_GOOGLE_GEMINI_2_5_FLASH" || variantPayload.Text("session_summary_prompt_override") != "keep-variant-prompt" || string(variantPayload["use_model_reported_token_count"]) != "true" {
 		t.Fatalf("variant checkpointer extra metadata altered: %+v", variantPayload)
 	}
 }
@@ -116,37 +109,37 @@ func TestBuildModifiedCatalogSynchronizesSiblingCheckpointerVariants(t *testing.
 
 	var decoded struct {
 		Response struct {
-			Models map[string]map[string]any `json:"models"`
+			Models map[string]jsonwire.Object `json:"models"`
 		} `json:"response"`
 	}
 	if err := json.Unmarshal([]byte(modified), &decoded); err != nil {
 		t.Fatalf("decode modified catalog: %v", err)
 	}
 
-	modelExps, _ := decoded.Response.Models["claude-opus-5-5-high"]["modelExperiments"].(map[string]any)
-	exps, _ := modelExps["experiments"].(map[string]any)
+	modelExps := decoded.Response.Models["claude-opus-5-5-high"].Object("modelExperiments")
+	exps := modelExps.Object("experiments")
 
-	cp, _ := exps["CASCADE_USE_EXPERIMENT_CHECKPOINTER"].(map[string]any)
-	rawCP, _ := cp["stringValue"].(string)
-	var cpPayload map[string]any
+	cp := exps.Object("CASCADE_USE_EXPERIMENT_CHECKPOINTER")
+	rawCP := cp.Text("stringValue")
+	var cpPayload jsonwire.Object
 	if err := json.Unmarshal([]byte(rawCP), &cpPayload); err != nil {
 		t.Fatalf("decode CASCADE_USE_EXPERIMENT_CHECKPOINTER: %v", err)
 	}
-	if cpPayload["token_threshold"] != "120000" || cpPayload["max_token_limit"] != "180000" {
+	if cpPayload.Text("token_threshold") != "120000" || cpPayload.Text("max_token_limit") != "180000" {
 		t.Fatalf("CASCADE_USE_EXPERIMENT_CHECKPOINTER payload = %+v", cpPayload)
 	}
 
-	variant, _ := exps["CASCADE_USE_EXPERIMENT_CHECKPOINTER/claude-1m_840k"].(map[string]any)
-	rawVariant, _ := variant["stringValue"].(string)
-	var variantPayload map[string]any
+	variant := exps.Object("CASCADE_USE_EXPERIMENT_CHECKPOINTER/claude-1m_840k")
+	rawVariant := variant.Text("stringValue")
+	var variantPayload jsonwire.Object
 	if err := json.Unmarshal([]byte(rawVariant), &variantPayload); err != nil {
 		t.Fatalf("decode variant checkpointer: %v", err)
 	}
-	if variantPayload["max_token_limit"] != "180000" || variantPayload["token_threshold"] != "120000" || variantPayload["checkpoint_model"] != "MODEL_GOOGLE_GEMINI_2_5_FLASH" {
+	if variantPayload.Text("max_token_limit") != "180000" || variantPayload.Text("token_threshold") != "120000" || variantPayload.Text("checkpoint_model") != "MODEL_GOOGLE_GEMINI_2_5_FLASH" {
 		t.Fatalf("CASCADE_USE_EXPERIMENT_CHECKPOINTER/claude-1m_840k = %+v", variantPayload)
 	}
-	retry, _ := exps["retry_model_capacity_exhausted"].(map[string]any)
-	if retry["boolValue"] != true {
+	retry := exps.Object("retry_model_capacity_exhausted")
+	if string(retry["boolValue"]) != "true" {
 		t.Fatalf("retry_model_capacity_exhausted = %+v", retry)
 	}
 }
@@ -222,7 +215,7 @@ func TestBuildModifiedCatalogInjectsBYOKIconsAndGroupedModels(t *testing.T) {
 
 	var decoded struct {
 		Response struct {
-			Models        map[string]map[string]any `json:"models"`
+			Models        map[string]jsonwire.Object `json:"models"`
 			GroupedModels map[string]struct {
 				DisplayName             string `json:"displayName"`
 				DefaultThinkingSuffix   string `json:"defaultThinkingSuffix"`
@@ -238,15 +231,15 @@ func TestBuildModifiedCatalogInjectsBYOKIconsAndGroupedModels(t *testing.T) {
 	}
 
 	// 1. Gemini BYOK 复用官方 gstatic 图标
-	argonIcon, _ := decoded.Response.Models["byok-gemini-4-argon-85033c7b-high"]["iconDetails"].(map[string]any)
-	if argonIcon["uri"] != officialGeminiURI {
+	argonIcon := decoded.Response.Models["byok-gemini-4-argon-85033c7b-high"].Object("iconDetails")
+	if argonIcon.Text("uri") != officialGeminiURI {
 		t.Fatalf("expected BYOK Gemini icon to reuse official URI, got %+v", argonIcon)
 	}
 
 	// 2. GPT BYOK 使用合规浅/深色 data:image/svg+xml;base64 图标（不含空白字符）
-	gptIcon, _ := decoded.Response.Models["byok-gpt-6-2-sol-8fd78ebf-high"]["iconDetails"].(map[string]any)
-	gptURI, _ := gptIcon["uri"].(string)
-	gptDarkURI, _ := gptIcon["darkUri"].(string)
+	gptIcon := decoded.Response.Models["byok-gpt-6-2-sol-8fd78ebf-high"].Object("iconDetails")
+	gptURI := gptIcon.Text("uri")
+	gptDarkURI := gptIcon.Text("darkUri")
 	if !strings.HasPrefix(gptURI, "data:image/svg+xml;base64,") || strings.ContainsAny(gptURI, " \t\r\n") {
 		t.Fatalf("invalid OpenAI light icon URI: %q", gptURI)
 	}
@@ -298,8 +291,8 @@ func TestBuildModifiedCatalogInjectsBYOKIconsAndGroupedModels(t *testing.T) {
 	if err := json.Unmarshal([]byte(fallback), &decoded); err != nil {
 		t.Fatalf("decode fallback catalog: %v", err)
 	}
-	fallbackIcon, _ := decoded.Response.Models["byok-gemini-4-argon-85033c7b-high"]["iconDetails"].(map[string]any)
-	fallbackURI, _ := fallbackIcon["uri"].(string)
+	fallbackIcon := decoded.Response.Models["byok-gemini-4-argon-85033c7b-high"].Object("iconDetails")
+	fallbackURI := fallbackIcon.Text("uri")
 	if !strings.HasPrefix(fallbackURI, "data:image/svg+xml;base64,") {
 		t.Fatalf("expected offline fallback Gemini icon to use data URI, got %q", fallbackURI)
 	}
@@ -347,13 +340,13 @@ func TestBuildModifiedCatalogPrunesDisabledOfficialGroupedModels(t *testing.T) {
 
 	var decoded struct {
 		Response struct {
-			Models          map[string]any `json:"models"`
+			Models          jsonwire.Object `json:"models"`
 			AgentModelSorts []struct {
 				Groups []struct {
 					ModelIDs []string `json:"modelIds"`
 				} `json:"groups"`
 			} `json:"agentModelSorts"`
-			GroupedModels map[string]map[string]any `json:"groupedModels"`
+			GroupedModels map[string]jsonwire.Object `json:"groupedModels"`
 		} `json:"response"`
 	}
 	if err := json.Unmarshal([]byte(modified), &decoded); err != nil {
@@ -370,7 +363,7 @@ func TestBuildModifiedCatalogPrunesDisabledOfficialGroupedModels(t *testing.T) {
 	if _, hasDefault := neonGroup["defaultThinkingSuffix"]; hasDefault {
 		t.Fatalf("disabled defaultThinkingSuffix should be cleared: %+v", neonGroup)
 	}
-	levels, _ := neonGroup["supportedThinkingLevels"].([]any)
+	levels := neonGroup.Array("supportedThinkingLevels")
 	if len(levels) != 1 {
 		t.Fatalf("expected 1 remaining thinking level, got %+v", levels)
 	}

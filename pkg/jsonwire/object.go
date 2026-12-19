@@ -37,6 +37,19 @@ func (f Object) ReadView(data []byte) bool {
 	return scanObject(data, func(key string, start, end int) { f[key] = data[start:end:end] })
 }
 
+// ReadViewAt 在读取已校验的对象时同时定位待修改字段。重复键沿用最后一个值。
+func (f Object) ReadViewAt(data []byte, field string) (FieldSpan, bool) {
+	clear(f)
+	var span FieldSpan
+	ok := scanObject(data, func(key string, start, end int) {
+		f[key] = data[start:end:end]
+		if key == field {
+			span = FieldSpan{Start: start, End: end, Raw: f[key]}
+		}
+	})
+	return span, ok
+}
+
 func AsObject(raw json.RawMessage) (Object, bool) {
 	obj := ViewObject(raw)
 	return obj, obj != nil

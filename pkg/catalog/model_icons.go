@@ -2,9 +2,11 @@ package catalog
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"regexp"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -38,18 +40,17 @@ var (
 
 // extractOfficialIconsByProvider 从官方目录容器提取各 modelProvider 的 iconDetails，
 // 供同品牌 BYOK 条目复用官方图标，保持与相邻官方模型视觉一致。
-func extractOfficialIconsByProvider(container map[string]any) map[string]catalogIconDetails {
-	models, ok := container["models"].(map[string]any)
-	if !ok || len(models) == 0 {
+func extractOfficialIconsByProvider(models jsonwire.Object) map[string]catalogIconDetails {
+	if len(models) == 0 {
 		return nil
 	}
 	out := make(map[string]catalogIconDetails)
 	for _, raw := range models {
-		item, ok := raw.(map[string]any)
+		item, ok := jsonwire.AsObject(raw)
 		if !ok {
 			continue
 		}
-		provider := strings.TrimSpace(model.FirstTrimmedMapString(item, "modelProvider"))
+		provider := item.FirstString("modelProvider")
 		if provider == "" {
 			continue
 		}
@@ -66,21 +67,21 @@ func extractOfficialIconsByProvider(container map[string]any) map[string]catalog
 	return out
 }
 
-func parseRawIconDetails(raw any) (catalogIconDetails, bool) {
-	obj, ok := raw.(map[string]any)
+func parseRawIconDetails(raw json.RawMessage) (catalogIconDetails, bool) {
+	obj, ok := jsonwire.AsObject(raw)
 	if !ok {
 		return catalogIconDetails{}, false
 	}
-	uri := strings.TrimSpace(model.FirstTrimmedMapString(obj, "uri"))
-	darkURI := strings.TrimSpace(model.FirstTrimmedMapString(obj, "darkUri", "dark_uri"))
+	uri := obj.FirstString("uri")
+	darkURI := obj.FirstString("darkUri", "dark_uri")
 	if uri == "" && darkURI == "" {
 		return catalogIconDetails{}, false
 	}
 	return catalogIconDetails{URI: uri, DarkURI: darkURI}, true
 }
 
-func (d catalogIconDetails) toMap() map[string]any {
-	out := make(map[string]any, 2)
+func (d catalogIconDetails) toMap() map[string]string {
+	out := make(map[string]string, 2)
 	if d.URI != "" {
 		out["uri"] = d.URI
 	}
@@ -99,7 +100,7 @@ func resolveBYOKIconDetails(
 	provider model.Provider,
 	displayName string,
 	officialByProvider map[string]catalogIconDetails,
-) map[string]any {
+) map[string]string {
 	brand := resolveCatalogIconBrand(binding, provider, displayName)
 	switch brand {
 	case iconBrandGemini:

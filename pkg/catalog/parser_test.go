@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
@@ -153,38 +154,38 @@ func TestBuildModifiedCatalogAvoidsOfficialRuntimeModelSlots(t *testing.T) {
 	}
 	var parsed struct {
 		Response struct {
-			Models map[string]map[string]any `json:"models"`
+			Models map[string]jsonwire.Object `json:"models"`
 		} `json:"response"`
 	}
 	if err := json.Unmarshal([]byte(modified), &parsed); err != nil {
 		t.Fatalf("decode modified catalog: %v", err)
 	}
 	models := parsed.Response.Models
-	if got := models["claude-sonnet-5-5-low"]["model"]; got != "MODEL_PLACEHOLDER_M403" {
+	if got := models["claude-sonnet-5-5-low"].Text("model"); got != "MODEL_PLACEHOLDER_M403" {
 		t.Fatalf("official claude model slot altered: %v", got)
 	}
 	for _, variantID := range []string{"claude-sonnet-5-5-high", "claude-sonnet-5-5-low"} {
-		expsWrapper, _ := models[variantID]["modelExperiments"].(map[string]any)
-		exps, _ := expsWrapper["experiments"].(map[string]any)
-		cp, _ := exps["CASCADE_USE_EXPERIMENT_CHECKPOINTER"].(map[string]any)
-		rawCP, _ := cp["stringValue"].(string)
+		expsWrapper := models[variantID].Object("modelExperiments")
+		exps := expsWrapper.Object("experiments")
+		cp := exps.Object("CASCADE_USE_EXPERIMENT_CHECKPOINTER")
+		rawCP := cp.Text("stringValue")
 		if rawCP == "" {
 			t.Fatalf("%s missing CASCADE_USE_EXPERIMENT_CHECKPOINTER: %+v", variantID, models[variantID])
 		}
-		var cpPayload map[string]any
+		var cpPayload jsonwire.Object
 		if err := json.Unmarshal([]byte(rawCP), &cpPayload); err != nil {
 			t.Fatalf("decode checkpointer payload for %s: %v", variantID, err)
 		}
-		if cpPayload["token_threshold"] != "120000" || cpPayload["max_token_limit"] != "180000" {
+		if cpPayload.Text("token_threshold") != "120000" || cpPayload.Text("max_token_limit") != "180000" {
 			t.Fatalf("unexpected checkpointer payload for %s: %+v", variantID, cpPayload)
 		}
 	}
-	lowExps := models["claude-sonnet-5-5-low"]["modelExperiments"].(map[string]any)["experiments"].(map[string]any)
+	lowExps := models["claude-sonnet-5-5-low"].Object("modelExperiments").Object("experiments")
 	if _, preserved := lowExps["EXISTING_FLAG"]; !preserved {
 		t.Fatalf("existing modelExperiments flag was overwritten: %+v", lowExps)
 	}
-	lowSlot, _ := models["byok-deepseek-low"]["model"].(string)
-	highSlot, _ := models["byok-deepseek-high"]["model"].(string)
+	lowSlot := models["byok-deepseek-low"].Text("model")
+	highSlot := models["byok-deepseek-high"].Text("model")
 	if lowSlot == "" || highSlot == "" || lowSlot == highSlot {
 		t.Fatalf("invalid BYOK runtime slots: low=%q high=%q", lowSlot, highSlot)
 	}

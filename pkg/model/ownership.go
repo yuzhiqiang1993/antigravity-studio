@@ -46,21 +46,6 @@ func (r *LaunchReceipt) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// FirstTrimmedMapString 返回对象里第一个去掉首尾空白后仍非空的字符串字段。
-// 非字符串、空白字符串和缺失字段都会跳过。
-func FirstTrimmedMapString(obj map[string]any, keys ...string) string {
-	for _, key := range keys {
-		value, ok := obj[key].(string)
-		if !ok {
-			continue
-		}
-		if trimmed := strings.TrimSpace(value); trimmed != "" {
-			return trimmed
-		}
-	}
-	return ""
-}
-
 // EnvironmentReceipt 共享环境变量引用计数与接管收据。
 // 沿用已有字段拼写，Go 新增的恢复元数据直接保存在同一收据中。
 type EnvironmentReceipt struct {

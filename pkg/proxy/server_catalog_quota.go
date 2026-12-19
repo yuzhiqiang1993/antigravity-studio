@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
@@ -40,7 +41,7 @@ func (s *Server) projectCatalogQuotaForRelay(body string, cfg *model.AppConfig) 
 		}
 	}
 
-	projected, err := catalog.ApplyCatalogQuotaOverrides(body, func(catalogID, runtimeID string, existing map[string]any) (catalog.CatalogQuotaInfoOverride, bool) {
+	projected, err := catalog.ApplyCatalogQuotaOverrides(body, func(catalogID, runtimeID string, existing jsonwire.Object) (catalog.CatalogQuotaInfoOverride, bool) {
 		if customModels[model.NormalizeModelID(catalogID)] {
 			return catalog.CatalogQuotaInfoOverride{}, false
 		}
@@ -59,7 +60,7 @@ func resolveRelayModelQuotaOverride(
 	excludedAccounts map[string]bool,
 	catalogID string,
 	runtimeID string,
-	existing map[string]any,
+	existing jsonwire.Object,
 	nowSec int64,
 ) (catalog.CatalogQuotaInfoOverride, bool) {
 	lookupID := strings.TrimSpace(catalogID)
@@ -312,16 +313,16 @@ func quotaBucketResetTime(q model.ModelQuotaInfo) (int64, string) {
 	return sec, iso
 }
 
-func rawCatalogQuotaResetEpoch(quotaObj map[string]any) int64 {
+func rawCatalogQuotaResetEpoch(quotaObj jsonwire.Object) int64 {
 	for _, key := range []string{"resetTime", "reset_time"} {
-		if v, ok := quotaObj[key].(string); ok {
+		if v, ok := quotaObj.String(key); ok {
 			if parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(v)); err == nil {
 				return parsed.Unix()
 			}
 		}
 	}
 	for _, key := range []string{"resetTimeEpochSeconds", "resetTimeEpoch", "resetTimestamp"} {
-		if v, ok := quotaObj[key].(float64); ok && v > 0 {
+		if v, ok := quotaObj.Float(key); ok && v > 0 {
 			return int64(v)
 		}
 	}

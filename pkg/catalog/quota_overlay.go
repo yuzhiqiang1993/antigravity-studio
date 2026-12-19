@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"math"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 )
 
 // CatalogQuotaInfoOverride 描述投影到宿主官方目录模型条目的实时配额信息。
@@ -22,42 +24,36 @@ var quotaAliasKeysToClean = []string{
 }
 
 // ApplyCatalogQuotaOverrides 仅对报文中原本包含 quotaInfo 的非禁用模型执行配额投影覆写。
-// 当所有模型均无需变更时直接返回原 body，不执行不必要的重序列化。
+// 无变动时直接返回原 body。resolve 只在本次调用期间读取 existing，不得保存其索引。
 func ApplyCatalogQuotaOverrides(
 	body string,
-	resolve func(catalogModelID, runtimeModelID string, existing map[string]any) (CatalogQuotaInfoOverride, bool),
+	resolve func(catalogModelID, runtimeModelID string, existing jsonwire.Object) (CatalogQuotaInfoOverride, bool),
 ) (string, error) {
 	trimmed := strings.TrimSpace(body)
 	if trimmed == "" || resolve == nil || !strings.Contains(trimmed, `"quotaInfo"`) {
 		return body, nil
 	}
 
-	var root map[string]any
-	if err := json.Unmarshal([]byte(trimmed), &root); err != nil {
+	doc, err := openCatalog([]byte(trimmed))
+	if err != nil {
 		return body, err
 	}
-	response := responseRoot(root)
-	models, ok := response["models"].(map[string]any)
-	if !ok || len(models) == 0 {
+	if len(doc.models) == 0 {
 		return body, nil
 	}
-
 	dirty := false
-	for catalogID, rawVal := range models {
-		item, ok := rawVal.(map[string]any)
+	item, existing := make(jsonwire.Object), make(jsonwire.Object)
+	for catalogID, raw := range doc.models {
+		span, ok := item.ReadViewAt(raw, "quotaInfo")
 		if !ok {
 			continue
 		}
-		if disabled, _ := item["disabled"].(bool); disabled {
+		if disabled, _ := item.Bool("disabled"); disabled || !existing.ReadView(span.Raw) {
 			continue
 		}
-		existing, ok := item["quotaInfo"].(map[string]any)
-		if !ok {
-			continue
-		}
-		runtimeID, _ := item["model"].(string)
+		runtimeID := item.Text("model")
 		if strings.TrimSpace(runtimeID) == "" {
-			runtimeID, _ = item["runtimeModelId"].(string)
+			runtimeID = item.Text("runtimeModelId")
 		}
 		override, changed := resolve(catalogID, runtimeID, existing)
 		if !changed {
@@ -65,18 +61,27 @@ func ApplyCatalogQuotaOverrides(
 		}
 		if override.Omit {
 			delete(item, "quotaInfo")
-			dirty = true
-		} else if applyQuotaInfoMapOverride(existing, override) {
-			dirty = true
+			doc.models[catalogID] = catalogJSON(item)
+		} else {
+			if !applyQuotaInfoMapOverride(existing, override) {
+				continue
+			}
+			// 保留其余字段的原始片段，不为每个模型重新编码图标与能力信息。
+			quota := catalogJSON(existing)
+			updated := make(json.RawMessage, 0, len(raw)-len(span.Raw)+len(quota))
+			updated = append(updated, raw[:span.Start]...)
+			updated = append(updated, quota...)
+			doc.models[catalogID] = append(updated, raw[span.End:]...)
 		}
+		dirty = true
 	}
 	if !dirty {
 		return body, nil
 	}
-	return marshalIndent(root)
+	return doc.renderQuotas(len(trimmed))
 }
 
-func applyQuotaInfoMapOverride(quotaObj map[string]any, override CatalogQuotaInfoOverride) bool {
+func applyQuotaInfoMapOverride(quotaObj jsonwire.Object, override CatalogQuotaInfoOverride) bool {
 	nextFrac := override.RemainingFraction
 	if math.IsNaN(nextFrac) || math.IsInf(nextFrac, 0) || nextFrac < 0 {
 		nextFrac = 0
@@ -86,13 +91,13 @@ func applyQuotaInfoMapOverride(quotaObj map[string]any, override CatalogQuotaInf
 	nextReset := strings.TrimSpace(override.ResetTimeISO)
 
 	changed := false
-	if curFrac, hasFrac := quotaObj["remainingFraction"].(float64); !hasFrac || math.Abs(curFrac-nextFrac) > 1e-9 {
-		quotaObj["remainingFraction"] = nextFrac
+	if curFrac, hasFrac := quotaObj.Float("remainingFraction"); !hasFrac || math.Abs(curFrac-nextFrac) > 1e-9 {
+		quotaObj["remainingFraction"], _ = json.Marshal(nextFrac)
 		changed = true
 	}
 	if nextReset != "" {
-		if curReset, hasReset := quotaObj["resetTime"].(string); !hasReset || strings.TrimSpace(curReset) != nextReset {
-			quotaObj["resetTime"] = nextReset
+		if curReset, hasReset := quotaObj.String("resetTime"); !hasReset || strings.TrimSpace(curReset) != nextReset {
+			quotaObj["resetTime"] = jsonwire.Scalar(nextReset)
 			changed = true
 		}
 	} else if _, hasReset := quotaObj["resetTime"]; hasReset {
