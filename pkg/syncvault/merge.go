@@ -2,7 +2,6 @@ package syncvault
 
 import (
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
@@ -43,6 +42,7 @@ type SyncPlan struct {
 	RemoteAccountsPut     []AccountShard
 	MergedCustomTags      []string
 	MergedSuppressed      []string
+	ShouldApplyLocalMeta  bool
 	ShouldPutRemoteMeta   bool
 	BYOKApplyToLocal      *BYOKPayload
 	BYOKPushToRemote      *BYOKShard
@@ -84,7 +84,7 @@ func BuildSyncPlan(in SyncPlanInput) *SyncPlan {
 	plan.Preview.HasChanges = len(plan.LocalAccountsUpsert) > 0 ||
 		len(plan.LocalAccountsDelete) > 0 ||
 		len(plan.RemoteAccountsPut) > 0 ||
-		plan.ShouldPutRemoteMeta ||
+		plan.Preview.AccountMetaChanged ||
 		plan.BYOKApplyToLocal != nil ||
 		plan.BYOKPushToRemote != nil ||
 		plan.Preview.BYOK.Conflict
@@ -432,23 +432,21 @@ func mergeAccountMeta(in SyncPlanInput, plan *SyncPlan, suppressedSet map[string
 	plan.MergedCustomTags = sortedKeys(tagSet)
 	plan.MergedSuppressed = sortedKeys(suppressedSet)
 
-	if in.Remote.Meta == nil {
-		if len(plan.MergedCustomTags) > 0 || len(plan.MergedSuppressed) > 0 || len(plan.RemoteAccountsPut) > 0 {
-			plan.ShouldPutRemoteMeta = true
+	// 合并结果可能只需要写回一端，分别与各自的标签库和抑制名单比较。
+	metaChanged := func(tags, suppressed []string) bool {
+		emails := make(map[string]bool, len(suppressed))
+		for _, email := range suppressed {
+			if key := strings.ToLower(strings.TrimSpace(email)); key != "" {
+				emails[key] = true
+			}
 		}
-		return
+		return !slices.Equal(sortedClone(tags), plan.MergedCustomTags) || !slices.Equal(sortedKeys(emails), plan.MergedSuppressed)
 	}
-	remoteTags := normalizeTags(in.Remote.Meta.CustomTags)
-	sort.Strings(remoteTags)
-	remoteSupp := make([]string, 0, len(in.Remote.Meta.SuppressedHostSyncEmails))
-	for _, e := range in.Remote.Meta.SuppressedHostSyncEmails {
-		if norm := strings.ToLower(strings.TrimSpace(e)); norm != "" {
-			remoteSupp = append(remoteSupp, norm)
-		}
+	plan.ShouldApplyLocalMeta = metaChanged(in.LocalCustomTags, in.LocalSuppressed)
+	remoteMetaChanged := len(plan.MergedCustomTags) > 0 || len(plan.MergedSuppressed) > 0
+	if in.Remote.Meta != nil {
+		remoteMetaChanged = metaChanged(in.Remote.Meta.CustomTags, in.Remote.Meta.SuppressedHostSyncEmails)
 	}
-	sort.Strings(remoteSupp)
-	if !slices.Equal(remoteTags, plan.MergedCustomTags) || !slices.Equal(remoteSupp, plan.MergedSuppressed) {
-		plan.ShouldPutRemoteMeta = true
-	}
+	plan.ShouldPutRemoteMeta = remoteMetaChanged || (in.Remote.Meta == nil && len(plan.RemoteAccountsPut) > 0)
+	plan.Preview.AccountMetaChanged = plan.ShouldApplyLocalMeta || remoteMetaChanged
 }
-

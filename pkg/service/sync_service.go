@@ -394,7 +394,7 @@ func defaultTargetLabel(cfg model.SyncTargetConfig) string {
 	}
 }
 
-func formatSyncSummary(added, updated, deleted, pushed int, byokAction string) string {
+func formatSyncSummary(added, updated, deleted, pushed int, preview model.SyncPreviewResult) string {
 	var parts []string
 	if added > 0 {
 		parts = append(parts, fmt.Sprintf("+%d 新增", added))
@@ -408,7 +408,10 @@ func formatSyncSummary(added, updated, deleted, pushed int, byokAction string) s
 	if pushed > 0 {
 		parts = append(parts, fmt.Sprintf("%d 推送", pushed))
 	}
-	switch byokAction {
+	if preview.AccountMetaChanged {
+		parts = append(parts, "已同步账号标签与自动导入设置")
+	}
+	switch preview.BYOK.Action {
 	case model.SyncActionUpdateLocal:
 		parts = append(parts, "已拉取 BYOK")
 	case model.SyncActionPushRemote:

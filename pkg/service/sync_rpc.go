@@ -198,15 +198,15 @@ func (s *StudioService) ExecuteSync(req model.SyncExecuteRequest) (model.SyncExe
 	}
 
 	var backupDir string
-	willModifyLocal := len(plan.LocalAccountsUpsert) > 0 || len(plan.LocalAccountsDelete) > 0 || plan.BYOKApplyToLocal != nil
-	if willModifyLocal {
+	applyAccounts := len(plan.LocalAccountsUpsert) > 0 || len(plan.LocalAccountsDelete) > 0 || plan.ShouldApplyLocalMeta
+	if applyAccounts || plan.BYOKApplyToLocal != nil {
 		if backupDir, err = s.createPreSyncBackup(); err != nil {
 			return model.SyncExecuteResult{}, err
 		}
 	}
 
 	var mergeRes store.AccountSyncMergeResult
-	if req.Scope.Accounts && (len(plan.LocalAccountsUpsert) > 0 || len(plan.LocalAccountsDelete) > 0 || plan.ShouldPutRemoteMeta) {
+	if applyAccounts {
 		mergeRes, err = s.applySyncedAccountsToLocal(
 			plan.LocalAccountsUpsert,
 			plan.LocalAccountsDelete,
@@ -225,7 +225,7 @@ func (s *StudioService) ExecuteSync(req model.SyncExecuteRequest) (model.SyncExe
 	}
 
 	now := time.Now().UnixMilli()
-	summary := formatSyncSummary(mergeRes.Added, mergeRes.Updated, mergeRes.Deleted, len(plan.RemoteAccountsPut), plan.Preview.BYOK.Action)
+	summary := formatSyncSummary(mergeRes.Added, mergeRes.Updated, mergeRes.Deleted, len(plan.RemoteAccountsPut), plan.Preview)
 	watermark := syncvault.MachineWatermarkShard{
 		MachineID:   plan.NextLocalState.MachineID,
 		MachineName: plan.NextLocalState.MachineName,

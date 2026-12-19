@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -313,6 +314,26 @@ func TestSyncRPC_PlainModeAndModeMismatchAndPlainArchive(t *testing.T) {
 	execB, err := svcB.ExecuteSync(model.SyncExecuteRequest{Scope: model.DefaultSyncScopeConfig()})
 	if err != nil || execB.AccountsAdded != 1 {
 		t.Fatalf("ExecuteSync plain B failed: err=%v res=%+v", err, execB)
+	}
+
+	// 仅标签库变化时，B 仍应预览到差异、备份并合入，重复比对没有变化。
+	if err := svcA.CreateCustomTag("未分配标签"); err != nil {
+		t.Fatal(err)
+	}
+	req := model.SyncExecuteRequest{Scope: model.SyncScopeConfig{Accounts: true}}
+	if _, err := svcA.ExecuteSync(req); err != nil {
+		t.Fatal(err)
+	}
+	preview, err := svcB.PreviewSyncPlan(req.Scope)
+	if err != nil || !preview.HasChanges || !preview.AccountMetaChanged || preview.AccountsUnchanged != 1 {
+		t.Fatalf("missing tag-only diff: changed=%t unchanged=%d err=%v", preview.HasChanges, preview.AccountsUnchanged, err)
+	}
+	pulled, err := svcB.ExecuteSync(req)
+	if err != nil || pulled.BackupDir == "" || !slices.Contains(svcB.GetCustomTags(), "未分配标签") || !strings.Contains(pulled.Status.LastSyncSummary, "标签") {
+		t.Fatalf("tag-only sync failed: backup=%q tags=%v err=%v", pulled.BackupDir, svcB.GetCustomTags(), err)
+	}
+	if again, err := svcB.PreviewSyncPlan(req.Scope); err != nil || again.HasChanges {
+		t.Fatalf("tag-only sync did not converge: changed=%t err=%v", again.HasChanges, err)
 	}
 
 	// 离线明文归档导出 + 免密预览 + 免密恢复

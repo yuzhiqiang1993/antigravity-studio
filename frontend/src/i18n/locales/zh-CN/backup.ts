@@ -157,6 +157,7 @@ export const ZH_BACKUP = {
   backupConfirmTargetEncrypted: "$name（端到端加密）",
   backupConfirmTargetPlain: "$name（未加密 JSON）",
   backupConfirmAccountsRow: "Google 账号列表",
+  backupConfirmAccountMeta: "同步全局标签和暂停自动导入的账号名单",
   backupConfirmByokRow: "BYOK 与策略",
   backupConfirmSafetyRow: "安全保护",
   backupConfirmSafetyValue: "写入前自动保留本机原文件回滚副本",
