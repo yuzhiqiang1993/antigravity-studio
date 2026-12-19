@@ -1,4 +1,4 @@
-package service
+package assistance
 
 import (
 	"context"
@@ -19,7 +19,7 @@ const (
 	maxAuxiliaryRefreshAttempts = 2
 )
 
-type auxiliaryAccountSelection struct {
+type accountSelection struct {
 	account          *model.AccountInfo
 	accounts         []model.AccountInfo
 	preselected      bool
@@ -29,40 +29,39 @@ type auxiliaryAccountSelection struct {
 	hostAccountEmail string
 }
 
-// selectAuxiliaryOfficialAccount 为提示词优化与会话标题生成统一执行账号选择：
+// selectOfficialAccount 为提示词优化与会话标题生成统一执行账号选择：
 //   - 关闭调度时严格锁定请求宿主账号，绝不跨号接力；
 //   - 开启调度时统一委托 AccountPool 按当前策略与会话主账号跟随规则选号，避免辅助任务私自切号；
 //   - 仅在未装配 AccountPool 的最小隔离测试中退回基础候选顺序。
-func selectAuxiliaryOfficialAccount(
-	s *StudioService,
+func (s *Service) selectOfficialAccount(
 	ctx context.Context,
 	modelID, sessionID, clientSource string,
-) auxiliaryAccountSelection {
-	if s.accountStore == nil {
-		return auxiliaryAccountSelection{}
+) accountSelection {
+	if s.Accounts == nil {
+		return accountSelection{}
 	}
 	var relayCfg model.AccountPoolRelayConfig
 	lang := "zh-CN"
-	if s.configStore != nil {
-		cfg := s.configStore.ReadOnlySnapshot()
+	if s.Config != nil {
+		cfg := s.Config.ReadOnlySnapshot()
 		relayCfg = cfg.AccountPoolRelayConfig
 		lang = model.NormalizeHUDLanguage(cfg.Language)
 	}
-	allAccounts := s.accountStore.GetAccounts()
-	quotas := s.accountStore.GetQuotas()
-	activeID := strings.TrimSpace(s.accountStore.GetActiveAccountID())
-	hostType, hostEmail, hostKnown := resolveAuxiliaryHostContext(s, ctx)
+	allAccounts := s.Accounts.GetAccounts()
+	quotas := s.Accounts.GetQuotas()
+	activeID := strings.TrimSpace(s.Accounts.GetActiveAccountID())
+	hostType, hostEmail, hostKnown := s.resolveHost(ctx)
 
 	if !relayCfg.Enabled {
 		baseAccounts := filterOptimizeBaseAccounts(allAccounts, quotas)
-		scoped, reason := filterHostLockedOptimizeAccounts(s, baseAccounts, hostType, hostEmail, hostKnown, activeID, lang)
+		scoped, reason := s.hostLockedAccounts(baseAccounts, hostType, hostEmail, hostKnown, activeID, lang)
 		if len(scoped) == 0 {
-			return auxiliaryAccountSelection{quotas: quotas, noAccountReason: reason, hostAccountEmail: hostEmail}
+			return accountSelection{quotas: quotas, noAccountReason: reason, hostAccountEmail: hostEmail}
 		}
 		orderedIdx := optimizeAccountOrder(scoped, hostEmail, activeID)
-		primary, updated := refreshAndSelectOptimizePrimary(s, ctx, scoped, orderedIdx)
+		primary, updated := s.refreshAndSelect(ctx, scoped, orderedIdx)
 		if primary == nil {
-			return auxiliaryAccountSelection{
+			return accountSelection{
 				accounts:         updated,
 				quotas:           quotas,
 				hostAccountEmail: hostEmail,
@@ -71,7 +70,7 @@ func selectAuxiliaryOfficialAccount(
 					"Relay is off and the host account credentials expired; sign in again."),
 			}
 		}
-		return auxiliaryAccountSelection{
+		return accountSelection{
 			account:          primary,
 			preselected:      true,
 			quotas:           quotas,
@@ -84,21 +83,20 @@ func selectAuxiliaryOfficialAccount(
 		}
 	}
 
-	if s.accountPool != nil {
-		return selectAuxiliaryAccountViaPool(s, ctx, allAccounts, quotas, modelID, sessionID, clientSource, hostType, hostEmail, hostKnown, lang)
+	if s.Pool != nil {
+		return s.selectViaPool(ctx, allAccounts, quotas, modelID, sessionID, clientSource, hostType, hostEmail, hostKnown, lang)
 	}
 
 	baseAccounts := filterOptimizeBaseAccounts(allAccounts, quotas)
 	if len(baseAccounts) == 0 {
-		return auxiliaryAccountSelection{quotas: quotas, hostAccountEmail: hostEmail}
+		return accountSelection{quotas: quotas, hostAccountEmail: hostEmail}
 	}
 	orderedIdx := optimizeAccountOrder(baseAccounts, hostEmail, activeID)
-	primary, updated := refreshAndSelectOptimizePrimary(s, ctx, baseAccounts, orderedIdx)
-	return auxiliaryAccountSelection{account: primary, accounts: updated, quotas: quotas, hostAccountEmail: hostEmail}
+	primary, updated := s.refreshAndSelect(ctx, baseAccounts, orderedIdx)
+	return accountSelection{account: primary, accounts: updated, quotas: quotas, hostAccountEmail: hostEmail}
 }
 
-func selectAuxiliaryAccountViaPool(
-	s *StudioService,
+func (s *Service) selectViaPool(
 	ctx context.Context,
 	allAccounts []model.AccountInfo,
 	quotas map[string]model.AccountQuotaSnapshot,
@@ -107,27 +105,27 @@ func selectAuxiliaryAccountViaPool(
 	hostEmail string,
 	hostKnown bool,
 	lang string,
-) auxiliaryAccountSelection {
-	dCtx := buildAuxiliaryDecisionContext(s, allAccounts, modelID, sessionID, clientSource, hostType, hostEmail, hostKnown)
-	decision, err := s.accountPool.SelectAccountWithContext(ctx, dCtx)
+) accountSelection {
+	dCtx := s.decisionContext(allAccounts, modelID, sessionID, clientSource, hostType, hostEmail, hostKnown)
+	decision, err := s.Pool.SelectAccountWithContext(ctx, dCtx)
 	if (decision == nil || decision.SelectedAccount == nil) && !errors.Is(err, pool.ErrRoutingDenied) && ctx.Err() == nil {
-		if soft := s.accountPool.SelectBestEffortCircuitBrokenAccount(dCtx); soft != nil && soft.SelectedAccount != nil {
+		if soft := s.Pool.SelectBestEffortCircuitBrokenAccount(dCtx); soft != nil && soft.SelectedAccount != nil {
 			decision, err = soft, nil
 		}
 	}
 	if err != nil || decision == nil || decision.SelectedAccount == nil {
-		return auxiliaryAccountSelection{
+		return accountSelection{
 			quotas:           quotas,
 			hostAccountEmail: dCtx.HostAccountEmail,
-			noAccountReason:  formatAuxiliaryPoolNoAccountReason(s, modelID, lang),
+			noAccountReason:  s.noAccountReason(modelID, lang),
 		}
 	}
 
-	freshAcc, ok := ensureFreshAuxiliaryAccount(s, ctx, *decision.SelectedAccount)
+	freshAcc, ok := s.freshAccount(ctx, *decision.SelectedAccount)
 	if !ok {
-		releaseAuxiliaryReservation(s, decision.Reservation)
+		s.releaseReservation(decision.Reservation)
 		decision.Reservation = nil
-		return auxiliaryAccountSelection{
+		return accountSelection{
 			quotas:           quotas,
 			hostAccountEmail: dCtx.HostAccountEmail,
 			noAccountReason: model.LocalizedText(lang,
@@ -136,7 +134,7 @@ func selectAuxiliaryAccountViaPool(
 		}
 	}
 	decision.SelectedAccount = &freshAcc
-	return auxiliaryAccountSelection{
+	return accountSelection{
 		account:          &freshAcc,
 		preselected:      true,
 		quotas:           quotas,
@@ -145,8 +143,7 @@ func selectAuxiliaryAccountViaPool(
 	}
 }
 
-func buildAuxiliaryDecisionContext(
-	s *StudioService,
+func (s *Service) decisionContext(
 	accounts []model.AccountInfo,
 	modelID, sessionID, clientSource string,
 	hostType model.HostType,
@@ -158,7 +155,7 @@ func buildAuxiliaryDecisionContext(
 		SessionID:        strings.TrimSpace(sessionID),
 		ClientSource:     strings.TrimSpace(clientSource),
 		HostAccountEmail: hostEmail,
-		ActiveHostIDs:    resolveAuxiliaryActiveHostIDs(s, accounts),
+		ActiveHostIDs:    s.activeHostIDs(accounts),
 		IsAuxiliaryTask:  true,
 	}
 	if hostEmail != "" {
@@ -174,8 +171,8 @@ func buildAuxiliaryDecisionContext(
 	if hostKnown || hostType != "" {
 		return dCtx
 	}
-	activeID := strings.TrimSpace(s.accountStore.GetActiveAccountID())
-	if hostIDs := s.relay().CurrentHostAccountIDs(accounts); len(hostIDs) > 0 {
+	activeID := strings.TrimSpace(s.Accounts.GetActiveAccountID())
+	if hostIDs := s.Relay.CurrentHostAccountIDs(accounts); len(hostIDs) > 0 {
 		for i := range accounts {
 			if hostIDs[accounts[i].ID] {
 				dCtx.HostAccountID = accounts[i].ID
@@ -196,17 +193,17 @@ func buildAuxiliaryDecisionContext(
 	return dCtx
 }
 
-func resolveAuxiliaryActiveHostIDs(s *StudioService, accounts []model.AccountInfo) []string {
+func (s *Service) activeHostIDs(accounts []model.AccountInfo) []string {
 	if s == nil || len(accounts) == 0 {
 		return nil
 	}
 	emailSet := make(map[string]bool, 4)
-	for _, raw := range s.GetHostActiveEmails() {
+	for _, raw := range s.Catalog.ActiveEmails() {
 		if email := strings.ToLower(strings.TrimSpace(raw)); email != "" {
 			emailSet[email] = true
 		}
 	}
-	for _, observed := range s.hostSup.ObservedSnapshot() {
+	for _, observed := range s.Catalog.Hosts.ObservedSnapshot() {
 		if observed.IsRunning && observed.ActiveEmail != nil {
 			if email := strings.ToLower(strings.TrimSpace(*observed.ActiveEmail)); email != "" {
 				emailSet[email] = true
@@ -225,9 +222,9 @@ func resolveAuxiliaryActiveHostIDs(s *StudioService, accounts []model.AccountInf
 	return ids
 }
 
-func formatAuxiliaryPoolNoAccountReason(s *StudioService, modelID, lang string) string {
-	if s != nil && s.accountPool != nil {
-		diag := s.accountPool.DiagnosePreflight(pool.ResolveModelFamily(modelID), modelID)
+func (s *Service) noAccountReason(modelID, lang string) string {
+	if s != nil && s.Pool != nil {
+		diag := s.Pool.DiagnosePreflight(pool.ResolveModelFamily(modelID), modelID)
 		switch diag.Reason {
 		case model.PreflightNoAccountReasonModelUnsupported:
 			return model.LocalizedText(lang,
@@ -253,9 +250,9 @@ func needsAuxiliaryRefresh(tokens model.OAuthTokens) bool {
 	return strings.TrimSpace(tokens.RefreshToken) != "" && tokens.IsExpired()
 }
 
-func ensureFreshAuxiliaryAccount(s *StudioService, ctx context.Context, acc model.AccountInfo) (model.AccountInfo, bool) {
+func (s *Service) freshAccount(ctx context.Context, acc model.AccountInfo) (model.AccountInfo, bool) {
 	if needsAuxiliaryRefresh(acc.Tokens) {
-		acc = tryShortRefreshOptimizeAccount(s, ctx, acc)
+		acc = s.tryShortRefresh(ctx, acc)
 	}
 	return acc, acc.Tokens.HasUsableAccessToken(time.Now())
 }
@@ -275,8 +272,7 @@ func filterOptimizeBaseAccounts(accounts []model.AccountInfo, quotas map[string]
 	})
 }
 
-func filterHostLockedOptimizeAccounts(
-	s *StudioService,
+func (s *Service) hostLockedAccounts(
 	accounts []model.AccountInfo,
 	hostType model.HostType,
 	hostEmail string,
@@ -305,7 +301,7 @@ func filterHostLockedOptimizeAccounts(
 
 	matched := make([]model.AccountInfo, 0, len(accounts))
 	if hostType == "" {
-		if hostIDs := s.relay().CurrentHostAccountIDs(accounts); len(hostIDs) > 0 {
+		if hostIDs := s.Relay.CurrentHostAccountIDs(accounts); len(hostIDs) > 0 {
 			for _, acc := range accounts {
 				if hostIDs[acc.ID] {
 					matched = append(matched, acc)
@@ -326,8 +322,7 @@ func filterHostLockedOptimizeAccounts(
 	return matched, ""
 }
 
-func refreshAndSelectOptimizePrimary(
-	s *StudioService,
+func (s *Service) refreshAndSelect(
 	ctx context.Context,
 	accounts []model.AccountInfo,
 	orderedIdx []int,
@@ -345,7 +340,7 @@ func refreshAndSelectOptimizePrimary(
 				continue
 			}
 			refreshedCount++
-			acc = tryShortRefreshOptimizeAccount(s, ctx, acc)
+			acc = s.tryShortRefresh(ctx, acc)
 			accounts[idx] = acc
 		}
 		if primary == nil && acc.Tokens.HasUsableAccessToken(time.Now()) {
@@ -367,10 +362,10 @@ func hasReadyTokenAfter(accounts []model.AccountInfo, orderedIdx []int, startPos
 	return false
 }
 
-func tryShortRefreshOptimizeAccount(s *StudioService, ctx context.Context, acc model.AccountInfo) model.AccountInfo {
+func (s *Service) tryShortRefresh(ctx context.Context, acc model.AccountInfo) model.AccountInfo {
 	refreshCtx, cancelRefresh := context.WithTimeout(ctx, auxiliaryRefreshTimeout)
 	expected := acc.Tokens
-	newToken, expiresAt, err := s.oauthManager.RefreshAccessTokenContext(refreshCtx, expected.RefreshToken, &acc, s.clientRegistry)
+	newToken, expiresAt, err := s.OAuth.RefreshAccessTokenContext(refreshCtx, expected.RefreshToken, &acc, s.Clients)
 	cancelRefresh()
 	refreshed := model.OAuthTokens{
 		AccessToken:     newToken,
@@ -379,7 +374,7 @@ func tryShortRefreshOptimizeAccount(s *StudioService, ctx context.Context, acc m
 	if err != nil || !refreshed.HasUsableAccessToken(time.Now()) {
 		return acc
 	}
-	committed, err := s.accountStore.UpdateTokensIfUnchanged(acc.ID, expected, refreshed)
+	committed, err := s.Accounts.UpdateTokensIfUnchanged(acc.ID, expected, refreshed)
 	if err != nil {
 		log.Printf("[ComposerHUD] 刷新辅助模型凭据保存失败: %v", err)
 		return acc
@@ -389,7 +384,7 @@ func tryShortRefreshOptimizeAccount(s *StudioService, ctx context.Context, acc m
 		acc.Tokens.ExpiryTimestamp = expiresAt
 		return acc
 	}
-	for _, candidate := range s.accountStore.GetAccounts() {
+	for _, candidate := range s.Accounts.GetAccounts() {
 		if candidate.ID == acc.ID && strings.EqualFold(strings.TrimSpace(candidate.Profile.Email), strings.TrimSpace(acc.Profile.Email)) {
 			return candidate
 		}

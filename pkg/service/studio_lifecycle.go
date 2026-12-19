@@ -35,7 +35,7 @@ func (s *StudioService) start() {
 	s.pricing.CommitMu.Unlock()
 	s.upstream().LoadCache()
 	if s.quotaPoller == nil {
-		learnStoredAccountQuotas(s.identities, s.accountStore)
+		s.upstream().LearnStoredQuotas()
 	}
 	if s.hostAccountSync != nil {
 		s.hostAccountSync.Start(hostAccountSyncInterval)
@@ -48,7 +48,7 @@ func (s *StudioService) start() {
 	hud.StartPushWorker(s.hudDeps(), ctx)
 	if s.automaticTasks {
 		s.startAutomaticTasks(ctx)
-		startCDPAutoInject(s, ctx)
+		s.composer().StartAutoInject(ctx)
 	}
 }
 

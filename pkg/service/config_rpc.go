@@ -112,7 +112,7 @@ func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 		cfg.AITitleModel = strings.TrimSpace(cfg.AITitleModel)
 		// 只校验新选择的非空模型；旧型号下架不能阻止用户保存其他设置。
 		if cfg.AITitleModel != "" && cfg.AITitleModel != strings.TrimSpace(current.AITitleModel) {
-			if _, err := selectedAuxiliaryModelOption(s, *current, cfg.AITitleModel, auxiliaryPurposeSessionTitle); err != nil {
+			if _, err := s.assist().SelectTitle(*current, cfg.AITitleModel); err != nil {
 				return err
 			}
 		}
@@ -232,7 +232,7 @@ func (s *StudioService) UpdateSessionAutoRefresh(seconds int) error {
 
 // GetAiTitleModelOptions 返回 AI 标题可选的模型（与提示词优化共用同一数据源与默认轻量模型规则）。
 func (s *StudioService) GetAiTitleModelOptions() []model.TitleModelOption {
-	return auxiliaryModelOptionsFromConfig(s)
+	return s.assist().GetPromptOptimizeModelOptions()
 }
 
 // UpdateAiTitleModel 更新会话 AI 标题使用的模型；传入空串表示恢复默认轻量模型。
@@ -243,7 +243,7 @@ func (s *StudioService) UpdateAiTitleModel(modelID string) error {
 		if s.configStore != nil {
 			cfg = s.configStore.Get()
 		}
-		if _, err := selectedAuxiliaryModelOption(s, cfg, trimmed, auxiliaryPurposeSessionTitle); err != nil {
+		if _, err := s.assist().SelectTitle(cfg, trimmed); err != nil {
 			return err
 		}
 	}
