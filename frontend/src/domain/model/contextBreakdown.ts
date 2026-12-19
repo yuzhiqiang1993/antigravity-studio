@@ -32,14 +32,15 @@ export function sameContextBreakdown(
   );
 }
 
-interface ContextCategoryItem {
-  key: 'system_prompt' | 'tools' | 'messages' | 'mcp' | 'skills';
-  labelZh: string;
-  labelEn: string;
-  color: string;
-  tokens: number;
-  pct: number;
-}
+const CONTEXT_CATEGORIES = [
+  { key: 'system_prompt', labelZh: '系统提示词', labelEn: 'System Prompt', color: '#6366F1' },
+  { key: 'tools', labelZh: '工具与子代理', labelEn: 'Tools & Subagents', color: '#10B981' },
+  { key: 'messages', labelZh: '对话消息', labelEn: 'Conversation Messages', color: '#F59E0B' },
+  { key: 'mcp', labelZh: '连接器与 MCP', labelEn: 'Connectors & MCP', color: '#8B5CF6' },
+  { key: 'skills', labelZh: '技能', labelEn: 'Skills', color: '#EC4899' },
+] as const;
+
+type ContextCategoryItem = (typeof CONTEXT_CATEGORIES)[number] & { tokens: number; pct: number };
 
 export interface ResolvedContextUsage {
   totalTokens: number;
@@ -51,13 +52,12 @@ export interface ResolvedContextUsage {
   categories: ContextCategoryItem[];
 }
 
-const CONTEXT_CATEGORY_COLORS = {
-  system_prompt: '#6366F1', // Indigo / Blue-violet
-  tools: '#10B981',         // Emerald / Green
-  messages: '#F59E0B',      // Amber / Orange
-  mcp: '#8B5CF6',           // Violet / Purple
-  skills: '#EC4899',        // Pink / Magenta
-} as const;
+/** 活动、会话及上下文弹层共用相同水位，调用方保留各自的采样精度。 */
+export function contextUsageLevel(percent: number) {
+  if (percent >= 90) return 'critical';
+  if (percent >= 75) return 'warning';
+  return 'normal';
+}
 
 /**
  * 格式化上下文 Token 数量为截图风格（大写 K，保留一位小数，如 169.4K / 300.0K）
@@ -183,84 +183,30 @@ export function resolveContextUsage(
   const pct = (tokens: number) =>
     safeLimit > 0 ? Math.round((tokens / safeLimit) * 1000) / 10 : 0;
 
-  if (
-    backendBreakdown &&
-    backendBreakdown.total_tokens > 0 &&
-    (backendBreakdown.system_prompt_tokens > 0 ||
-      backendBreakdown.tools_tokens > 0 ||
-      backendBreakdown.messages_tokens > 0 ||
-      backendBreakdown.mcp_tokens > 0 ||
-      backendBreakdown.skills_tokens > 0)
-  ) {
-    // 只有当限额一致且有效时沿用后端百分比，否则按真实 tokens 与当前窗口重算
-    const sameLimit =
-      safeLimit > 0 &&
-      backendBreakdown.context_limit === safeLimit &&
-      backendBreakdown.total_tokens === safeUsed;
-    return {
-      totalTokens: safeUsed,
-      contextLimit: safeLimit,
-      totalPct: sameLimit ? backendBreakdown.total_pct : pct(safeUsed),
-      physicalLimit,
-      compressionThreshold,
-      limitKind,
-      categories: [
-        {
-          key: 'system_prompt',
-          labelZh: '系统提示词',
-          labelEn: 'System Prompt',
-          color: CONTEXT_CATEGORY_COLORS.system_prompt,
-          tokens: backendBreakdown.system_prompt_tokens,
-          pct: sameLimit
-            ? backendBreakdown.system_prompt_pct
-            : pct(backendBreakdown.system_prompt_tokens),
-        },
-        {
-          key: 'tools',
-          labelZh: '工具与子代理',
-          labelEn: 'Tools & Subagents',
-          color: CONTEXT_CATEGORY_COLORS.tools,
-          tokens: backendBreakdown.tools_tokens,
-          pct: sameLimit ? backendBreakdown.tools_pct : pct(backendBreakdown.tools_tokens),
-        },
-        {
-          key: 'messages',
-          labelZh: '对话消息',
-          labelEn: 'Conversation Messages',
-          color: CONTEXT_CATEGORY_COLORS.messages,
-          tokens: backendBreakdown.messages_tokens,
-          pct: sameLimit
-            ? backendBreakdown.messages_pct
-            : pct(backendBreakdown.messages_tokens),
-        },
-        {
-          key: 'mcp',
-          labelZh: '连接器与 MCP',
-          labelEn: 'Connectors & MCP',
-          color: CONTEXT_CATEGORY_COLORS.mcp,
-          tokens: backendBreakdown.mcp_tokens,
-          pct: sameLimit ? backendBreakdown.mcp_pct : pct(backendBreakdown.mcp_tokens),
-        },
-        {
-          key: 'skills',
-          labelZh: '技能',
-          labelEn: 'Skills',
-          color: CONTEXT_CATEGORY_COLORS.skills,
-          tokens: backendBreakdown.skills_tokens,
-          pct: sameLimit ? backendBreakdown.skills_pct : pct(backendBreakdown.skills_tokens),
-        },
-      ],
-    };
-  }
+  const hasCategories = backendBreakdown && backendBreakdown.total_tokens > 0 &&
+    CONTEXT_CATEGORIES.some(({ key }) => backendBreakdown[`${key}_tokens`] > 0);
+  // 仅限额和总量都与快照一致时沿用后端比例。
+  const sameLimit = hasCategories && safeLimit > 0 &&
+    backendBreakdown.context_limit === safeLimit && backendBreakdown.total_tokens === safeUsed;
+  const categories = hasCategories
+    ? CONTEXT_CATEGORIES.map((category) => {
+        const tokens = backendBreakdown[`${category.key}_tokens`];
+        return {
+          ...category,
+          tokens,
+          pct: sameLimit ? backendBreakdown[`${category.key}_pct`] : pct(tokens),
+        };
+      })
+    : [];
 
   return {
     totalTokens: safeUsed,
     contextLimit: safeLimit,
-    totalPct: pct(safeUsed),
+    totalPct: sameLimit ? backendBreakdown.total_pct : pct(safeUsed),
     physicalLimit,
     compressionThreshold,
     limitKind,
-    categories: [],
+    categories,
   };
 }
 

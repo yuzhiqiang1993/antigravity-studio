@@ -3,6 +3,7 @@ import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import type { TranslationContext } from '../../../i18n';
 import type { SessionSummary } from '../../../domain/session/types';
 import { formatCompactTokens, type ModelContextProfile } from '../../../domain/model/contextWindow';
+import { contextUsageLevel } from '../../../domain/model/contextBreakdown';
 import { ContextUsageIndicator } from '../../../components/shared/ContextUsageIndicator';
 import { BYTES_PER_MIB, formatBytes } from '../../../utils/format';
 
@@ -66,9 +67,10 @@ function SessionContextUsage({ session, contextProfile, t }: SessionCardTelemetr
   const totalTokens = session.totalTokens || 0;
   const limit = contextProfile?.workingLimit ?? session.contextBreakdown?.context_limit;
   const percent = limit && limit > 0 ? (ctxTokens / limit) * 100 : 0;
-  const contextToneClass = percent >= 90
+  const level = contextUsageLevel(percent);
+  const contextToneClass = level === 'critical'
     ? 'font-semibold text-[var(--studio-text-error)]'
-    : percent >= 75
+    : level === 'warning'
       ? 'font-semibold text-[var(--studio-text-warning)]'
       : 'font-medium text-[var(--studio-text-secondary)]';
 

@@ -5,6 +5,7 @@ import type { ContextBreakdown } from '../../types/ipc';
 import { useTranslation } from '../../i18n';
 import { StudioTooltip } from '../ui/StudioTooltip';
 import {
+  contextUsageLevel,
   formatContextSummaryText,
   formatContextTokensUpper,
   resolveContextLimitMeta,
@@ -45,10 +46,11 @@ export const ContextUsageCardBody: React.FC<ContextUsageCardBodyProps> = ({
   const totalPctStr = hasLimit ? usage.totalPct.toFixed(1) : '';
   const { kindBadge, kindTooltip, badgeVariant } = resolveContextLimitMeta(usage, limitStr, en);
 
+  const level = contextUsageLevel(usage.totalPct);
   const remainingToneClass =
-    remainingTokens < 0 || usage.totalPct >= 90
+    remainingTokens < 0 || level === 'critical'
       ? 'text-[var(--studio-text-error)] font-semibold'
-      : usage.totalPct >= 75
+      : level === 'warning'
         ? 'text-[var(--studio-text-warning)] font-semibold'
         : 'text-[var(--studio-text-success)] font-medium';
 
@@ -129,7 +131,7 @@ interface ContextUsageIndicatorProps {
   /** 是否隐藏左侧圆环，仅保留右侧自定义进度条/文本等 children 内容 */
   hideRing?: boolean;
   /** 可选附带标签（如 "Ctx 169.4k"），点击整块区域皆可展开面板 */
-  children?: React.ReactNode;
+  children?: React.ReactNode | ((usage: ResolvedContextUsage) => React.ReactNode);
   /** 悬停提示延迟（ms），默认 120；密集列表可适当调高防止扫读打断 */
   tooltipDelay?: number;
   className?: string;
@@ -163,22 +165,6 @@ export const ContextUsageIndicator: React.FC<ContextUsageIndicatorProps> = ({
 
   const { hasLimit, tooltipText } = formatContextSummaryText(usage, en);
 
-  const ratio = hasLimit ? Math.min(1, Math.max(0, usage.totalPct / 100)) : 0;
-  const svgDim = size === 'xs' ? 14 : size === 'sm' ? 16 : 20;
-  const strokeWidth = size === 'xs' ? 2.8 : 2.6;
-  const radius = 9;
-  const circumference = 2 * Math.PI * radius;
-  const dashOffset = hasLimit ? circumference * (1 - ratio) : circumference;
-
-  // 颜色依据水位渐进：常态跟随主题次要墨色、高水位克制深琥珀、极限危险深绛红
-  const ringStroke = !hasLimit
-    ? 'currentColor'
-    : usage.totalPct >= 90
-      ? 'var(--studio-status-error)'
-      : usage.totalPct >= 75
-        ? 'var(--studio-status-warning)'
-        : 'var(--studio-text-tertiary)';
-
   return (
     <>
       <StudioTooltip text={tooltipText} enabled={!open} position="above" delay={tooltipDelay}>
@@ -197,39 +183,8 @@ export const ContextUsageIndicator: React.FC<ContextUsageIndicatorProps> = ({
               : 'p-1 hover:bg-[var(--md-sys-color-surface-variant)]/70'
           } ${open ? 'bg-[var(--md-sys-color-surface-variant)]' : ''} ${className}`}
         >
-          {!hideRing && (
-            <svg
-              width={svgDim}
-              height={svgDim}
-              viewBox="0 0 24 24"
-              className="shrink-0 overflow-visible"
-              aria-hidden="true"
-            >
-              <circle
-                cx="12"
-                cy="12"
-                r={radius}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={strokeWidth}
-                className="text-[var(--md-sys-color-outline-variant)]"
-              />
-              <circle
-                cx="12"
-                cy="12"
-                r={radius}
-                fill="none"
-                stroke={ringStroke}
-                strokeWidth={strokeWidth}
-                strokeDasharray={circumference}
-                strokeDashoffset={dashOffset}
-                strokeLinecap="round"
-                transform="rotate(-90 12 12)"
-                className="transition-[stroke-dashoffset,stroke] duration-300"
-              />
-            </svg>
-          )}
-          {children}
+          {!hideRing && <ContextRing size={size} hasLimit={hasLimit} percent={usage.totalPct} />}
+          {typeof children === 'function' ? children(usage) : children}
         </button>
       </StudioTooltip>
 
@@ -253,6 +208,62 @@ export const ContextUsageIndicator: React.FC<ContextUsageIndicatorProps> = ({
     </>
   );
 };
+
+function ContextRing({ size, hasLimit, percent }: {
+  size: ContextUsageIndicatorProps['size'];
+  hasLimit: boolean;
+  percent: number;
+}) {
+  const level = contextUsageLevel(percent);
+  const ratio = hasLimit ? Math.min(1, Math.max(0, percent / 100)) : 0;
+  const svgDim = size === 'xs' ? 14 : size === 'sm' ? 16 : 20;
+  const strokeWidth = size === 'xs' ? 2.8 : 2.6;
+  const radius = 9;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset = hasLimit ? circumference * (1 - ratio) : circumference;
+
+  // 颜色依据水位渐进：常态跟随主题次要墨色、高水位克制深琥珀、极限危险深绛红
+  const ringStroke = !hasLimit
+    ? 'currentColor'
+    : level === 'critical'
+      ? 'var(--studio-status-error)'
+      : level === 'warning'
+        ? 'var(--studio-status-warning)'
+        : 'var(--studio-text-tertiary)';
+
+  return (
+    <svg
+      width={svgDim}
+      height={svgDim}
+      viewBox="0 0 24 24"
+      className="shrink-0 overflow-visible"
+      aria-hidden="true"
+    >
+      <circle
+        cx="12"
+        cy="12"
+        r={radius}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={strokeWidth}
+        className="text-[var(--md-sys-color-outline-variant)]"
+      />
+      <circle
+        cx="12"
+        cy="12"
+        r={radius}
+        fill="none"
+        stroke={ringStroke}
+        strokeWidth={strokeWidth}
+        strokeDasharray={circumference}
+        strokeDashoffset={dashOffset}
+        strokeLinecap="round"
+        transform="rotate(-90 12 12)"
+        className="transition-[stroke-dashoffset,stroke] duration-300"
+      />
+    </svg>
+  );
+}
 
 function ContextCategoryBreakdown({hasCategories, usage, hasLimit, en}: {
   hasCategories: boolean;
