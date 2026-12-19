@@ -20,6 +20,7 @@ var allowedImports = map[string][]string{
 	"pkg/limitio":           {},
 	".":                     {"internal/control", "internal/tray", "internal/webview", "pkg/host", "pkg/host/ownership", "pkg/model", "pkg/pool", "pkg/proxy", "pkg/service", "pkg/store"},
 	"scripts":               {"pkg/model"},
+	"test/itemtable":        {"pkg/sqliteutil"},
 	"test/e2e/rpcprobe":     {"pkg/model", "pkg/service"},
 	"cmd/studioctl":         {"internal/control"},
 	"internal/webview":      {},
@@ -47,11 +48,11 @@ var allowedImports = map[string][]string{
 	"pkg/proxy/sse":        {"pkg/jsonwire", "pkg/model", "pkg/proxy/codec"},
 
 	"pkg/host":            {"pkg/jsonwire", "pkg/limitio", "pkg/host/ownership", "pkg/host/statedb", "pkg/model", "pkg/network", "pkg/session", "pkg/store"},
-	"pkg/host/account":    {"pkg/jsonwire", "pkg/auth", "pkg/host", "pkg/host/ownership", "pkg/host/statedb", "pkg/model", "pkg/network", "pkg/store"},
+	"pkg/host/account":    {"test/itemtable", "pkg/jsonwire", "pkg/auth", "pkg/host", "pkg/host/ownership", "pkg/host/statedb", "pkg/model", "pkg/network", "pkg/store"},
 	"pkg/host/cdp":        {"pkg/host", "pkg/model"},
 	"pkg/host/ownership":  {"pkg/model", "pkg/store"},
 	"pkg/host/sessionrpc": {"pkg/sqliteutil", "pkg/limitio", "pkg/host", "pkg/host/statedb", "pkg/model", "pkg/session", "pkg/store"},
-	"pkg/host/statedb":    {"pkg/sqliteutil", "pkg/limitio", "pkg/model", "pkg/session"},
+	"pkg/host/statedb":    {"test/itemtable", "pkg/sqliteutil", "pkg/limitio", "pkg/model", "pkg/session"},
 
 	"pkg/service": {
 		"pkg/service/internal/desktop",
@@ -167,7 +168,9 @@ func TestPackageDependencyBoundaries(t *testing.T) {
 				if isTest && target == from && strings.HasSuffix(file.Name.Name, "_test") {
 					continue
 				}
-				if !slices.Contains(allowed, target) || (!isTest && strings.HasPrefix(from, "pkg/service") && target == "pkg/sqliteutil") {
+				fixture := strings.HasPrefix(target, "test/") && !strings.HasPrefix(from, "test/")
+				serviceSQL := strings.HasPrefix(from, "pkg/service") && target == "pkg/sqliteutil"
+				if !slices.Contains(allowed, target) || !isTest && (fixture || serviceSQL) {
 					t.Errorf("forbidden dependency: %s imports %s", path, target)
 				}
 			} else if !isTest {

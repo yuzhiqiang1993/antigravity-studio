@@ -32,10 +32,10 @@ func shimOriginalFatMachOFixture(t *testing.T) []byte {
 	arm := shimOriginalMachOFixture(t, macho.CpuArm64, macho.TypeExec)
 	x86 := shimOriginalMachOFixture(t, macho.CpuAmd64, macho.TypeExec)
 	var data bytes.Buffer
-	for _, record := range []any{
-		[2]uint32{macho.MagicFat, 2},
-		[5]uint32{uint32(macho.CpuArm64), 0, 48, uint32(len(arm)), 0},
-		[5]uint32{uint32(macho.CpuAmd64), 0, uint32(48 + len(arm)), uint32(len(x86)), 0},
+	for _, record := range [][]uint32{
+		{macho.MagicFat, 2},
+		{uint32(macho.CpuArm64), 0, 48, uint32(len(arm)), 0},
+		{uint32(macho.CpuAmd64), 0, uint32(48 + len(arm)), uint32(len(x86)), 0},
 	} {
 		if err := binary.Write(&data, binary.BigEndian, record); err != nil {
 			t.Fatal(err)

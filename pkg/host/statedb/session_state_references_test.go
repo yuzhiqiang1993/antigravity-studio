@@ -9,21 +9,41 @@ import (
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/test/itemtable"
 )
 
-func createHostStateDBFixture(t *testing.T, dbPath string, extState any) *sql.DB {
+type layoutFixture struct {
+	Storage          map[string]json.RawMessage `json:"antigravity-storage,omitempty"`
+	LastConversation string                     `json:"lastConversationId,omitempty"`
+}
+
+type layoutNode struct {
+	Kind     string       `json:"type"`
+	ID       string       `json:"cascadeId,omitempty"`
+	Children []layoutNode `json:"children,omitempty"`
+}
+
+func layoutWithPanes(t *testing.T, name string, ids ...string) layoutFixture {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(dbPath), 0755); err != nil {
-		t.Fatal(err)
+	var children []layoutNode
+	for _, id := range ids {
+		children = append(children, layoutNode{Kind: "pane", ID: id})
 	}
-	db, err := sql.Open("sqlite", dbPath)
+	node := layoutNode{Kind: "split", Children: children}
+	if len(children) == 1 {
+		node = children[0]
+	}
+	raw, err := json.Marshal(map[string]layoutNode{"rootNode": node})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = db.Close() })
-	if _, err := db.Exec(`PRAGMA journal_mode=WAL; CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)`); err != nil {
-		t.Fatal(err)
-	}
+	return layoutFixture{Storage: map[string]json.RawMessage{LayoutKeyPrefix + name: raw}}
+}
+
+func createHostStateDBFixture(t *testing.T, dbPath string, extState layoutFixture) *sql.DB {
+	t.Helper()
+	db := itemtable.Open(t, dbPath)
+	itemtable.Exec(t, db, "PRAGMA journal_mode=WAL; "+itemtable.Schema)
 	raw, err := json.Marshal(extState)
 	if err != nil {
 		t.Fatal(err)
@@ -57,26 +77,10 @@ func TestCollectHostStateReferencesIDEAndVSCodeInsiders(t *testing.T) {
 	insidersPath := filepath.Join(filepath.Dir(codeDir), "Code - Insiders", "User", "globalStorage", "state.vscdb")
 	wsPath := filepath.Join(filepath.Dir(filepath.Dir(insidersPath)), "workspaceStorage", "ws-1", "state.vscdb")
 
-	layout := func(id string) map[string]any {
-		return map[string]any{
-			"antigravity-storage": map[string]any{
-				LayoutKeyPrefix + "main": map[string]any{
-					"rootNode": map[string]any{
-						"type": "split",
-						"children": []any{
-							map[string]any{"type": "pane", "cascadeId": "_new"},
-							map[string]any{"type": "pane", "cascadeId": id},
-						},
-					},
-				},
-			},
-		}
-	}
-
-	createHostStateDBFixture(t, idePath, layout(ideID))
-	createHostStateDBFixture(t, vsPath, layout(stableID))
-	createHostStateDBFixture(t, insidersPath, layout(insidersID))
-	createHostStateDBFixture(t, wsPath, map[string]any{"lastConversationId": wsID})
+	createHostStateDBFixture(t, idePath, layoutWithPanes(t, "main", "_new", ideID))
+	createHostStateDBFixture(t, vsPath, layoutWithPanes(t, "main", "_new", stableID))
+	createHostStateDBFixture(t, insidersPath, layoutWithPanes(t, "main", "_new", insidersID))
+	createHostStateDBFixture(t, wsPath, layoutFixture{LastConversation: wsID})
 
 	var cache StateRefCache
 	res := CollectHostStateReferences(context.Background(), &cache)
@@ -117,14 +121,9 @@ func TestCollectHostStateReferencesWALUpdateAndPartialErrors(t *testing.T) {
 	firstID := "aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb"
 	secondID := "cccccccc-1111-2222-3333-dddddddddddd"
 
-	db := createHostStateDBFixture(t, idePath, map[string]any{
-		"antigravity-storage": map[string]any{
-			LayoutKeyPrefix + "ok": map[string]any{
-				"rootNode": map[string]any{"type": "pane", "cascadeId": firstID},
-			},
-			LayoutKeyPrefix + "broken": "{not json",
-		},
-	})
+	layout := layoutWithPanes(t, "ok", firstID)
+	layout.Storage[LayoutKeyPrefix+"broken"] = json.RawMessage(`"{not json"`)
+	db := createHostStateDBFixture(t, idePath, layout)
 
 	vsPath, err := ResolveStateDbPath(model.HostTypeVSCode)
 	if err != nil {
@@ -144,19 +143,10 @@ func TestCollectHostStateReferencesWALUpdateAndPartialErrors(t *testing.T) {
 		t.Fatalf("expected incomplete=true with valid ref kept, got %+v", res)
 	}
 
-	updatedRaw, _ := json.Marshal(map[string]any{
-		"antigravity-storage": map[string]any{
-			LayoutKeyPrefix + "ok": map[string]any{
-				"rootNode": map[string]any{
-					"type": "split",
-					"children": []any{
-						map[string]any{"type": "pane", "cascadeId": firstID},
-						map[string]any{"type": "pane", "cascadeId": secondID},
-					},
-				},
-			},
-		},
-	})
+	updatedRaw, err := json.Marshal(layoutWithPanes(t, "ok", firstID, secondID))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := db.Exec(`INSERT OR REPLACE INTO ItemTable VALUES ('google.google-antigravity', ?)`, string(updatedRaw)); err != nil {
 		t.Fatal(err)
 	}
@@ -185,13 +175,7 @@ func TestCollectHostStateReferencesWarmCacheCanceledCtxGlobalStorageOnly(t *test
 		t.Fatal(err)
 	}
 	sid := "11111111-1111-4111-8111-111111111111"
-	createHostStateDBFixture(t, vsPath, map[string]any{
-		"antigravity-storage": map[string]any{
-			LayoutKeyPrefix + "main": map[string]any{
-				"rootNode": map[string]any{"type": "pane", "cascadeId": sid},
-			},
-		},
-	})
+	createHostStateDBFixture(t, vsPath, layoutWithPanes(t, "main", sid))
 
 	var cache StateRefCache
 	warm := CollectHostStateReferences(context.Background(), &cache)

@@ -264,7 +264,7 @@ func TestRestoreRunningHostWithoutLanguageServer(t *testing.T) {
 						t.Fatalf("restore retained receipts: %v", hosts)
 					}
 					if settings != "" {
-						var got, want map[string]any
+						var got, want map[string]json.RawMessage
 						if err := json.Unmarshal([]byte(readOwnershipTestFile(t, settings)), &got); err != nil {
 							t.Fatal(err)
 						}

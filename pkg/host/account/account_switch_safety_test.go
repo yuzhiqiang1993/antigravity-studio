@@ -16,6 +16,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/statedb"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/test/itemtable"
 )
 
 type fakeSwitchCredentials struct {
@@ -135,8 +136,8 @@ func TestSwitchConfiguredHostRemainsUnconfirmedWarning(t *testing.T) {
 	home := credentialSandbox(t)
 	c, account := switchSafetyCoordinator(t, home, &fakeSwitchCredentials{})
 	path, _ := statedb.ResolveStateDbPath(model.HostTypeIDE)
-	db := openSwitchTestDatabase(t, path)
-	execSwitchTestSQL(t, db, "CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)")
+	db := itemtable.Open(t, path)
+	itemtable.Exec(t, db, itemtable.Schema)
 	report, err := c.ExecuteSwitch(model.AccountSwitchRequest{TargetAccountID: account.ID, ApplyToIDE: true}, nil)
 	if err != nil || report.OverallStatus != model.SwitchOverallWarning || report.Targets["ide"].Status != model.SwitchTargetConfigured || report.ErrorMessage == nil || *report.ErrorMessage != "IDE：运行账号尚未确认" {
 		t.Fatalf("configured host was confirmed or successful storage items polluted summary: report=%+v err=%v", report, err)
@@ -347,8 +348,8 @@ func TestSwitchNativeDBFailureDoesNotUndoOtherTargets(t *testing.T) {
 	idePath, _ := statedb.ResolveStateDbPath(model.HostTypeIDE)
 	writeCredentialFixture(t, idePath, []byte("not a SQLite database"))
 	appPath, _ := statedb.ResolveStateDbPath(model.HostTypeApp)
-	db := openSwitchTestDatabase(t, appPath)
-	execSwitchTestSQL(t, db, "CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)")
+	db := itemtable.Open(t, appPath)
+	itemtable.Exec(t, db, itemtable.Schema)
 	report, err := c.ExecuteSwitch(model.AccountSwitchRequest{TargetAccountID: account.ID, ApplyToIDE: true}, nil)
 	if err != nil || report.OverallStatus != model.SwitchOverallWarning || report.Targets["ide"].Status != model.SwitchTargetFailed || report.Targets["system"].Status != model.SwitchTargetFailed || report.Targets["app"].Status != model.SwitchTargetConfigured {
 		t.Fatalf("target failures were not independent: report=%+v err=%v", report, err)
@@ -394,8 +395,8 @@ func TestSwitchProtectedSharedFileDoesNotBlockNativeDB(t *testing.T) {
 				writeCredentialFixture(t, path, original)
 			}
 			idePath, _ := statedb.ResolveStateDbPath(model.HostTypeIDE)
-			db := openSwitchTestDatabase(t, idePath)
-			execSwitchTestSQL(t, db, "CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)")
+			db := itemtable.Open(t, idePath)
+			itemtable.Exec(t, db, itemtable.Schema)
 			report, err := c.ExecuteSwitch(model.AccountSwitchRequest{TargetAccountID: account.ID, ApplyToIDE: true}, nil)
 			if err != nil || report.Targets["shared_file"].Status != model.SwitchTargetFailed || report.Targets["ide"].Status != model.SwitchTargetConfigured || report.OverallStatus != model.SwitchOverallWarning || c.accountStore.GetActiveAccountID() != account.ID {
 				t.Fatalf("protected shared file blocked native update: report=%+v err=%v", report, err)
@@ -415,12 +416,12 @@ func TestSwitchNativeDBTransactionRejectsUnverifiedWrite(t *testing.T) {
 	home := credentialSandbox(t)
 	c, account := switchSafetyCoordinator(t, home, &fakeSwitchCredentials{})
 	path, _ := statedb.ResolveStateDbPath(model.HostTypeIDE)
-	db := openSwitchTestDatabase(t, path)
-	execSwitchTestSQL(t, db, "CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)")
+	db := itemtable.Open(t, path)
+	itemtable.Exec(t, db, itemtable.Schema)
 	// 模拟外部触发器忽略 token 写入：只看到新邮箱不得算认证写入成功。
-	execSwitchTestSQL(t, db, "CREATE TRIGGER ignore_token BEFORE INSERT ON ItemTable WHEN NEW.key = 'antigravityUnifiedStateSync.oauthToken' BEGIN SELECT RAISE(IGNORE); END")
+	itemtable.Exec(t, db, "CREATE TRIGGER ignore_token BEFORE INSERT ON ItemTable WHEN NEW.key = 'antigravityUnifiedStateSync.oauthToken' BEGIN SELECT RAISE(IGNORE); END")
 	result, updated := c.updateSwitchStateDB(context.Background(), model.HostTypeIDE, account)
-	if updated || result.Status != model.SwitchTargetFailed || len(readSwitchTestRows(t, db)) != 0 {
+	if updated || result.Status != model.SwitchTargetFailed || len(itemtable.Rows(t, db)) != 0 {
 		t.Fatal("failed readback committed partial native credentials")
 	}
 }
