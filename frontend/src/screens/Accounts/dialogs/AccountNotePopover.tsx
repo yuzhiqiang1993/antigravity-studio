@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { dialogRoot } from '../../../components/lib/dialogRoot';
 import { Trash2, X } from 'lucide-react';
 import type { AccountInfo } from '../../../types';
 import { maskEmail } from '../../../domain/quota/types';
@@ -387,10 +388,7 @@ export const AccountNotePopover: React.FC<AccountNotePopoverProps> = ({
     t('accountsNoteQuickAppealed'),
   ];
 
-  const portalRoot =
-    (typeof document !== 'undefined' &&
-      (document.getElementById('studio-dialog-root') || document.body)) ||
-    null;
+  const portalRoot = dialogRoot();
   if (!portalRoot) return null;
 
   return createPortal(

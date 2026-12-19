@@ -81,6 +81,13 @@ const SURFACE_BG: Record<StudioTextFieldSurface, string> = {
   subtle: 'color-mix(in srgb, var(--md-sys-color-surface-container-low) 80%, transparent)',
 };
 
+function sanitizeDigits(raw: string, maximum?: number): string {
+  const digits = raw.replace(/\D/g, '');
+  if (!digits || maximum === undefined) return digits;
+  const parsed = Number(digits);
+  return Number.isFinite(parsed) && parsed > maximum ? String(maximum) : digits;
+}
+
 export const StudioTextField: React.FC<StudioTextFieldProps> = ({
   value = '', onValueChange, onChange, onBlur, placeholder, leadingIcon, trailingIcon,
   disabled = false, isError = false, multiline = false, rows = 4, height, fontSize = 13,
@@ -100,20 +107,8 @@ export const StudioTextField: React.FC<StudioTextFieldProps> = ({
   const sharedClass =
     'w-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-[var(--studio-text-muted)] disabled:cursor-not-allowed';
 
-  const sanitizeValue = (raw: string): string => {
-    if (!digitsOnly) return raw;
-    let digits = raw.replace(/\D/g, '');
-    if (digits && maxDigitsValue !== undefined) {
-      const parsed = Number(digits);
-      if (Number.isFinite(parsed) && parsed > maxDigitsValue) {
-        digits = String(maxDigitsValue);
-      }
-    }
-    return digits;
-  };
-
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    const nextValue = sanitizeValue(e.target.value);
+    const nextValue = digitsOnly ? sanitizeDigits(e.target.value, maxDigitsValue) : e.target.value;
     if (digitsOnly && nextValue !== e.target.value) {
       e.target.value = nextValue;
     }
@@ -164,7 +159,6 @@ export const StudioTextField: React.FC<StudioTextFieldProps> = ({
           {...fieldProps}
           rows={rows}
           className={twMerge(clsx(sharedClass, 'resize-none py-2', inputClassName))}
-
         />
       ) : (
         <input
@@ -174,27 +168,35 @@ export const StudioTextField: React.FC<StudioTextFieldProps> = ({
           step={step}
           inputMode={resolvedInputMode}
           autoComplete={autoComplete}
-
           className={twMerge(clsx(sharedClass, inputClassName))}
-
         />
       )}
       {(clearable ? Boolean(value) : true) && onClear && !disabled && (
         <StudioInputClearButton onClick={onClear} />
       )}
       {passwordToggle && !multiline && (
-        <button
-          type="button"
-          tabIndex={-1}
-          disabled={disabled}
-          onClick={() => setRevealed((prev) => !prev)}
-          className="flex shrink-0 cursor-pointer items-center rounded p-0.5 text-[var(--studio-text-muted)] transition-colors hover:text-[var(--md-sys-color-on-surface)] disabled:cursor-not-allowed"
-          aria-label={revealed ? 'Hide secret' : 'Show secret'}
-        >
-          {revealed ? <EyeOff size={14} /> : <Eye size={14} />}
-        </button>
+        <PasswordToggle disabled={disabled} revealed={revealed} onToggle={() => setRevealed((prev) => !prev)} />
       )}
       {trailingIcon && <span className="flex shrink-0 items-center">{trailingIcon}</span>}
     </div>
   );
 };
+
+function PasswordToggle({ disabled, revealed, onToggle }: {
+  disabled: boolean;
+  revealed: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      disabled={disabled}
+      onClick={onToggle}
+      className="flex shrink-0 cursor-pointer items-center rounded p-0.5 text-[var(--studio-text-muted)] transition-colors hover:text-[var(--md-sys-color-on-surface)] disabled:cursor-not-allowed"
+      aria-label={revealed ? 'Hide secret' : 'Show secret'}
+    >
+      {revealed ? <EyeOff size={14} /> : <Eye size={14} />}
+    </button>
+  );
+}

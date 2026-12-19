@@ -1,5 +1,6 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
+import { dialogRoot } from '../lib/dialogRoot';
 import { ChevronDown } from 'lucide-react';
 
 /**
@@ -63,10 +64,7 @@ export const StudioDropdownMenu: React.FC<StudioDropdownMenuProps> = ({
     };
   }, [open, onClose, updatePosition]);
 
-  const portalTarget =
-    typeof document !== 'undefined'
-      ? document.getElementById('studio-dialog-root') || document.body
-      : null;
+  const portalTarget = dialogRoot();
 
   return (
     <>

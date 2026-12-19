@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { dialogRoot } from '../../../components/lib/dialogRoot';
 import { Check, RotateCcw, Shield } from 'lucide-react';
 import { StudioSegmented, type StudioSegmentedOption } from '../../../components/ui/StudioSegmented';
 import { useTranslation, type I18nKey } from '../../../i18n';
@@ -292,10 +293,7 @@ export const AccountCardViewPopover: React.FC<AccountCardViewPopoverProps> = ({
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const { pos, visible } = usePopoverLifecycle(open, onClose, triggerRef, toolbarRef, popoverRef);
 
-  const portalTarget =
-    typeof document !== 'undefined'
-      ? document.getElementById('studio-dialog-root') || document.body
-      : null;
+  const portalTarget = dialogRoot();
 
   if (!open || !portalTarget || !pos) return null;
 

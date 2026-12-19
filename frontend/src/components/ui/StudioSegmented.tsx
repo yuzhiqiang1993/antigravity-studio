@@ -39,7 +39,7 @@ interface StudioSegmentedProps<T extends string | number | boolean = string> {
  * 视觉与动效规范 (Visual & Motion Contract):
  * 1. 外层容器：rounded-xl (12px), p-1 / p-0.5, 微透表面底色 (color-mix 85%), 1px outline-variant 边框。
  * 2. 滑动指示卡片 (滑块)：浮动白卡 rounded-lg (8px), 细微 outline-variant 边框与微阴影，
- *    通过 GSAP MOTION.structural (0.32s power3.out) 平滑过渡位置 (x, y) 与尺寸 (width, height)。
+ *    通过原生动效 MOTION.structural (0.32s power3.out) 平滑过渡位置 (x, y) 与尺寸 (width, height)。
  * 3. 几何自适应：ResizeObserver 监听外层与子按钮尺寸变化，在窗口缩放与重排时 0ms 瞬间归位，彻底消除抖动。
  * 4. 激活态与未激活态：选中项字体加粗 (font-semibold)，默认 primary 蓝或单项 activeColor；
  *    未选中项 secondary 灰字，hover 提升至 on-surface。
@@ -122,40 +122,44 @@ export function StudioSegmented<T extends string | number | boolean = string>({
   );
 }
 
-function useSegmentPill<T extends string | number | boolean>(options: StudioSegmentedOption<T>[], value?: T | null) {
-  const reducedMotion = useReducedMotion();
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const pillRef = useRef<HTMLSpanElement | null>(null);
+function layoutText(value: React.ReactNode) {
+  return typeof value === 'string' || typeof value === 'number' ? String(value) : '';
+}
+
+function useSegmentButtons() {
   const buttonsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
-  const sizesRef = useRef<Map<HTMLElement, { w: number; h: number }>>(new Map());
-
-
   const buttonRef = useMemo(() => {
     const cache = new Map<string, (element: HTMLButtonElement | null) => void>();
     return (key: string) => {
       const cached = cache.get(key);
       if (cached) return cached;
       const callback = (element: HTMLButtonElement | null) => {
-        if (element) buttonsRef.current.set(key, element);
-        else buttonsRef.current.delete(key);
+        if (element) {
+          buttonsRef.current.set(key, element);
+          cache.set(key, callback);
+        } else {
+          buttonsRef.current.delete(key);
+          cache.delete(key);
+        }
       };
-      cache.set(key, callback);
       return callback;
     };
   }, []);
+  return { buttonsRef, buttonRef };
+}
+
+function useSegmentPill<T extends string | number | boolean>(options: StudioSegmentedOption<T>[], value?: T | null) {
+  const reducedMotion = useReducedMotion();
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const pillRef = useRef<HTMLSpanElement | null>(null);
+  const { buttonsRef, buttonRef } = useSegmentButtons();
+  const sizesRef = useRef<Map<HTMLElement, { w: number; h: number }>>(new Map());
 
   const optionsLayoutKey = useMemo(
-    () =>
-      options
-        .map((opt) => {
-          const labelText =
-            typeof opt.label === 'string' || typeof opt.label === 'number' ? String(opt.label) : '';
-          const badgeText =
-            typeof opt.badge === 'string' || typeof opt.badge === 'number' ? String(opt.badge) : '';
-          return `${String(opt.value)}:${labelText}:${opt.count ?? ''}:${badgeText}:${opt.disabled ? 1 : 0}`;
-        })
-        .join('|'),
-    [options]
+    () => options.map((opt) =>
+      `${opt.value}:${layoutText(opt.label)}:${opt.count ?? ''}:${layoutText(opt.badge)}:${opt.disabled ? 1 : 0}`,
+    ).join('|'),
+    [options],
   );
 
   const recordCurrentSizes = useCallback(() => {
@@ -191,14 +195,14 @@ function useSegmentPill<T extends string | number | boolean>(options: StudioSegm
     const container = containerRef.current;
     if (!container || typeof ResizeObserver === 'undefined') return;
 
-    recordCurrentSizes();
-
     const observer = new ResizeObserver(() => {
       const sizes = sizesRef.current;
       let changed = false;
       for (const [el, prev] of sizes.entries()) {
-        if (el.offsetWidth !== prev.w || el.offsetHeight !== prev.h) {
-          sizes.set(el, { w: el.offsetWidth, h: el.offsetHeight });
+        const w = el.offsetWidth;
+        const h = el.offsetHeight;
+        if (w !== prev.w || h !== prev.h) {
+          sizes.set(el, { w, h });
           changed = true;
         }
       }
@@ -216,7 +220,7 @@ function useSegmentPill<T extends string | number | boolean>(options: StudioSegm
     }
 
     return () => observer.disconnect();
-  }, [optionsLayoutKey, recordCurrentSizes]);
+  }, [optionsLayoutKey]);
 
   useLayoutEffect(() => {
     if (

@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { dialogRoot } from '../lib/dialogRoot';
 import { CheckCircle2, XCircle, AlertTriangle, Info, X } from 'lucide-react';
 import { useNotificationStore, type NoticeKind } from '../../stores/useNotificationStore';
 
 /** 自动消失时长 */
-const AUTO_DISMISS_MS = 4000;
+const AUTO_DISMISS_MS = 4_000;
+const EXIT_DURATION_MS = 200;
+const AUTO_EXIT_GRACE_MS = 20;
 
 /** 各通知类型的图标与配色 */
 const KIND_STYLE: Record<NoticeKind, { icon: React.ReactNode; bg: string; fg: string; border?: string }> = {
@@ -31,17 +34,7 @@ const KIND_STYLE: Record<NoticeKind, { icon: React.ReactNode; bg: string; fg: st
   },
 };
 
-/**
- * 全局浮动 Snackbar 提示宿主。
- *
- * - 底部居中浮动；
- * - 进入/退出为「向上滑入 1/2 距离 + 淡入」；
- * - 4 秒自动消失；
- * - 右上角可手动关闭。
- *
- * 挂载于 App 根节点，全局唯一。
- */
-export const AppSnackbarHost: React.FC = () => {
+function useSnackbar() {
   const notice = useNotificationStore((s) => s.notice);
   const dismissNotice = useNotificationStore((s) => s.dismissNotice);
   const [visible, setVisible] = useState(false);
@@ -54,31 +47,56 @@ export const AppSnackbarHost: React.FC = () => {
     }
   }, []);
 
-  useEffect(() => {
+  const hide = useCallback((delay: number) => {
+    setVisible(false);
     clearDismissTimer();
+    dismissTimerRef.current = setTimeout(() => {
+      dismissTimerRef.current = null;
+      dismissNotice();
+    }, delay);
+  }, [clearDismissTimer, dismissNotice]);
+
+  useEffect(() => {
     if (!notice) {
       setVisible(false);
       return;
     }
-    // 下一帧点亮，保证 CSS transition 生效
     const showTimer = requestAnimationFrame(() => setVisible(true));
-    const hideTimer = setTimeout(() => {
-      setVisible(false);
-      clearDismissTimer();
-      dismissTimerRef.current = setTimeout(() => {
-        dismissTimerRef.current = null;
-        dismissNotice();
-      }, 220);
-    }, notice.durationMs ?? AUTO_DISMISS_MS);
-
+    const hideTimer = setTimeout(
+      () => hide(EXIT_DURATION_MS + AUTO_EXIT_GRACE_MS),
+      notice.durationMs ?? AUTO_DISMISS_MS,
+    );
     return () => {
       cancelAnimationFrame(showTimer);
       clearTimeout(hideTimer);
       clearDismissTimer();
     };
-  }, [notice?.id, dismissNotice, notice, clearDismissTimer]);
+  }, [notice, hide, clearDismissTimer]);
 
-  if (!notice) return null;
+  function runAction() {
+    clearDismissTimer();
+    setVisible(false);
+    dismissNotice();
+    void notice?.action?.onClick();
+  }
+
+  return { notice, visible, runAction, close: () => hide(EXIT_DURATION_MS) };
+}
+
+/**
+ * 全局浮动 Snackbar 提示宿主。
+ *
+ * - 底部居中浮动；
+ * - 进入/退出为「向上滑入 1/2 距离 + 淡入」；
+ * - 4 秒自动消失；
+ * - 右上角可手动关闭。
+ *
+ * 挂载于 App 根节点，全局唯一。
+ */
+export const AppSnackbarHost: React.FC = () => {
+  const { notice, visible, runAction, close } = useSnackbar();
+  const portal = notice && dialogRoot();
+  if (!notice || !portal) return null;
 
   const style = KIND_STYLE[notice.kind] ?? KIND_STYLE.INFO;
 
@@ -103,13 +121,7 @@ export const AppSnackbarHost: React.FC = () => {
         {notice.action && (
           <button
             type="button"
-            onClick={() => {
-              const run = notice.action?.onClick;
-              clearDismissTimer();
-              setVisible(false);
-              dismissNotice();
-              void run?.();
-            }}
+            onClick={runAction}
             className="shrink-0 cursor-pointer rounded-md border px-2.5 py-1 text-[12px] font-bold leading-none transition-opacity hover:opacity-90"
             style={{
               backgroundColor: 'color-mix(in srgb, currentColor 16%, transparent)',
@@ -122,14 +134,7 @@ export const AppSnackbarHost: React.FC = () => {
         )}
         <button
           type="button"
-          onClick={() => {
-            setVisible(false);
-            clearDismissTimer();
-            dismissTimerRef.current = setTimeout(() => {
-              dismissTimerRef.current = null;
-              dismissNotice();
-            }, 200);
-          }}
+          onClick={close}
           className="shrink-0 rounded-md p-0.5 opacity-80 transition-opacity hover:opacity-100"
           style={{ color: style.fg }}
           aria-label="Dismiss"
@@ -138,8 +143,6 @@ export const AppSnackbarHost: React.FC = () => {
         </button>
       </div>
     </div>,
-    (typeof document !== 'undefined' &&
-      (document.getElementById('studio-dialog-root') || document.body)) ||
-      document.body
+    portal,
   );
 };

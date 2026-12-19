@@ -1,5 +1,6 @@
 import React, { useState, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { dialogRoot } from '../lib/dialogRoot';
 import { webMotion, type MotionHandle } from '../../utils/webMotion';
 import { prefersReducedMotion, useReducedMotion } from '../../hooks/useReducedMotion';
 
@@ -44,7 +45,7 @@ function getPlacementMotionConfig(placement: TooltipPosition): {
  * 统一桌面端 Tooltip 浮层
  *
  * 核心升级：
- * 1. 集成 GSAP 核心补间引擎，入场 `power2.out` 自然升浮，出场 `power1.in` 丝滑消散；
+ * 1. 采用原生 Web Animations API，入场 `power2.out` 自然升浮，出场 `power1.in` 丝滑消散；
  * 2. 彻底解决“鼠标移出后未及时消失”：
  *    - 增加全局 PointerMove 视口边界追踪，即使按钮因点击进入 disabled 状态导致浏览器丢失 onMouseLeave，也能毫秒级感知移出并平滑退场；
  *    - 增加点击立即淡出机制，点击按钮动作时不遮挡操作反馈；
@@ -60,55 +61,10 @@ export const StudioTooltip: React.FC<StudioTooltipProps> = ({
   delay = 240,
   className,
 }) => {
-  const [mounted, setMounted] = useState(false);
-  const reducedMotion = useReducedMotion(mounted);
-  const { coords, anchorRef, tooltipRef, computePosition, resetPosition } = useTooltipPosition(position, mounted);
-  const timerRef = useRef<number | null>(null);
-
-  const clearTimer = useCallback(() => {
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-  }, []);
-
-  const dismiss = useCallback(() => { setMounted(false); resetPosition(); }, [resetPosition]);
-  const { playEntranceAnimation, playExitAnimation } = useTooltipMotion(
-    tooltipRef, coords?.placement ?? position, mounted, reducedMotion, dismiss, coords,
-  );
-
-  const handleEnter = useCallback(() => {
-    if (!enabled || !text || !String(text).trim()) return;
-    clearTimer();
-
-    // 如果已经在退场动画中，立即复活并反转淡回
-    if (mounted && tooltipRef.current) {
-      playEntranceAnimation();
-      return;
-    }
-
-    timerRef.current = window.setTimeout(() => {
-      computePosition();
-      setMounted(true);
-    }, delay);
-  }, [enabled, text, delay, clearTimer, mounted, computePosition, playEntranceAnimation]);
-
-  const handleLeave = useCallback(() => {
-    clearTimer();
-    playExitAnimation(false);
-  }, [clearTimer, playExitAnimation]);
-
-  const handleClick = useCallback(() => {
-    // 桌面端规范：点击动作触发后立即自然消失提示，避免遮挡操作后的视觉变化
-    clearTimer();
-    playExitAnimation(true);
-  }, [clearTimer, playExitAnimation]);
-
-  useTooltipDismissListeners(mounted, anchorRef, playExitAnimation);
-
-  useEffect(() => clearTimer, [clearTimer]);
-
-  const showTooltip = mounted && coords !== null && enabled && !!text && !!String(text).trim();
+  const active = enabled && Boolean(text && String(text).trim());
+  const { anchorRef, tooltipRef, coords, mounted, handleEnter, handleLeave, handleClick } =
+    useTooltipTrigger(position, delay, active);
+  const portal = active && mounted && coords ? dialogRoot() : null;
   const isFullWidth = Boolean(className && className.trim().split(/\s+/).includes('w-full'));
 
   return (
@@ -130,14 +86,14 @@ export const StudioTooltip: React.FC<StudioTooltipProps> = ({
         {children}
       </span>
 
-      {showTooltip &&
+      {portal && coords &&
         createPortal(
           <div
             ref={tooltipRef}
             className="pointer-events-none fixed z-[9997] rounded-lg border px-2.5 py-1.5 text-[12px] font-medium leading-relaxed shadow-md whitespace-pre-line"
             style={{
-              top: coords!.top,
-              left: coords!.left,
+              top: coords.top,
+              left: coords.left,
               maxWidth,
               backgroundColor: 'var(--md-sys-color-inverse-surface)',
               color: 'var(--md-sys-color-inverse-on-surface)',
@@ -148,13 +104,63 @@ export const StudioTooltip: React.FC<StudioTooltipProps> = ({
           >
             {text}
           </div>,
-          (typeof document !== 'undefined' &&
-            (document.getElementById('studio-dialog-root') || document.body)) ||
-            document.body
+          portal,
         )}
     </>
   );
 };
+
+function useTooltipTrigger(position: TooltipPosition, delay: number, enabled: boolean) {
+  const [mounted, setMounted] = useState(false);
+  const reducedMotion = useReducedMotion(mounted);
+  const { coords, anchorRef, tooltipRef, computePosition, resetPosition } = useTooltipPosition(position, mounted);
+  const timerRef = useRef<number | null>(null);
+
+  const clearTimer = useCallback(() => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+
+  const dismiss = useCallback(() => { setMounted(false); resetPosition(); }, [resetPosition]);
+  const { playEntranceAnimation, playExitAnimation } = useTooltipMotion(
+    tooltipRef, coords?.placement ?? position, mounted, reducedMotion, dismiss, coords,
+  );
+
+  const handleEnter = useCallback(() => {
+    if (!enabled) return;
+    clearTimer();
+
+    // 如果已经在退场动画中，立即复活并反转淡回
+    if (mounted && tooltipRef.current) {
+      playEntranceAnimation();
+      return;
+    }
+
+    timerRef.current = window.setTimeout(() => {
+      computePosition();
+      setMounted(true);
+    }, delay);
+  }, [enabled, delay, clearTimer, mounted, computePosition, playEntranceAnimation, tooltipRef]);
+
+  const handleLeave = useCallback(() => {
+    clearTimer();
+    playExitAnimation(false);
+  }, [clearTimer, playExitAnimation]);
+
+  const handleClick = useCallback(() => {
+    // 桌面端规范：点击动作触发后立即自然消失提示，避免遮挡操作后的视觉变化
+    clearTimer();
+    playExitAnimation(true);
+  }, [clearTimer, playExitAnimation]);
+
+  useTooltipDismissListeners(mounted, anchorRef, playExitAnimation);
+
+  useEffect(() => clearTimer, [clearTimer]);
+
+  return { anchorRef, tooltipRef, coords, mounted, handleEnter, handleLeave, handleClick };
+}
 
 function useTooltipPosition(position: TooltipPosition, mounted: boolean) {
   const [coords, setCoords] = useState<{
@@ -227,6 +233,17 @@ function useTooltipPosition(position: TooltipPosition, mounted: boolean) {
   return { coords, anchorRef, tooltipRef, computePosition, resetPosition };
 }
 
+function animateTooltipIn(element: HTMLDivElement, placement: TooltipPosition) {
+  const motion = getPlacementMotionConfig(placement);
+  return webMotion.fromTo(
+    element,
+    {
+      autoAlpha: 0, scale: 0.92, x: motion.fromX, y: motion.fromY,
+      transformOrigin: motion.transformOrigin,
+    },
+    { autoAlpha: 1, scale: 1, x: 0, y: 0, duration: 0.18, ease: 'power2.out', overwrite: 'auto' },
+  );
+}
 
 function useTooltipMotion(tooltipRef: React.RefObject<HTMLDivElement | null>, placement: TooltipPosition,
   mounted: boolean, reducedMotion: boolean, dismiss: () => void, coords: { top: number; left: number } | null) {
@@ -240,32 +257,11 @@ function useTooltipMotion(tooltipRef: React.RefObject<HTMLDivElement | null>, pl
     isLeavingRef.current = false;
     activeTweenRef.current?.kill();
 
-    const motion = getPlacementMotionConfig(placement);
-
     if (prefersReducedMotion()) {
       webMotion.set(tipEl, { autoAlpha: 1, scale: 1, x: 0, y: 0 });
       return;
     }
-
-    activeTweenRef.current = webMotion.fromTo(
-      tipEl,
-      {
-        autoAlpha: 0,
-        scale: 0.92,
-        x: motion.fromX,
-        y: motion.fromY,
-        transformOrigin: motion.transformOrigin,
-      },
-      {
-        autoAlpha: 1,
-        scale: 1,
-        x: 0,
-        y: 0,
-        duration: 0.18,
-        ease: 'power2.out',
-        overwrite: 'auto',
-      }
-    );
+    activeTweenRef.current = animateTooltipIn(tipEl, placement);
   }, [placement, tooltipRef]);
 
   // 快速退场动画
@@ -285,7 +281,6 @@ function useTooltipMotion(tooltipRef: React.RefObject<HTMLDivElement | null>, pl
       const motion = getPlacementMotionConfig(placement);
 
       if (immediate || prefersReducedMotion()) {
-        activeTweenRef.current?.kill();
         webMotion.set(tipEl, { autoAlpha: 0 });
         dismiss();
         isLeavingRef.current = false;
@@ -332,7 +327,6 @@ function useTooltipMotion(tooltipRef: React.RefObject<HTMLDivElement | null>, pl
   useEffect(() => () => { activeTweenRef.current?.kill(); }, []);
   return { playEntranceAnimation, playExitAnimation };
 }
-
 
 function useTooltipDismissListeners(mounted: boolean, anchorRef: React.RefObject<HTMLSpanElement | null>,
   playExitAnimation: (immediate?: boolean) => void) {
