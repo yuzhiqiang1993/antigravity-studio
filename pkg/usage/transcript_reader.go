@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 )
 
@@ -38,7 +39,7 @@ func (r *UsageRepository) ReadTranscriptEntries(transcriptPath string, conversat
 	fallbackTs := fi.ModTime().UnixMilli()
 	var rawEntries []ParsedEntry
 	err = session.ForEachTranscriptJSONLine(context.Background(), file, func(lineNum int, trimmedBytes []byte) error {
-		if containsTranscriptUsageKeyword(string(trimmedBytes)) {
+		if containsTranscriptUsageKeyword(trimmedBytes) {
 			rawEntries = append(rawEntries, r.parseTranscriptUsageLine(trimmedBytes, conversationID, resolvedSource, fallbackTs, lineNum)...)
 		}
 		return nil
@@ -61,27 +62,20 @@ func resolveBrainDirFromTranscriptPath(transcriptPath, conversationID string) st
 	return filepath.Join(filepath.Dir(logsDir), "brain", conversationID)
 }
 
-func containsTranscriptUsageKeyword(s string) bool {
-	lower := strings.ToLower(s)
-	return strings.Contains(lower, "usage") ||
-		strings.Contains(lower, "tokens") ||
-		strings.Contains(lower, "tool_calls") ||
-		strings.Contains(lower, "toolcalls")
+func containsTranscriptUsageKeyword(line []byte) bool {
+	return jsonwire.ContainsFoldASCII(line, "usage") || jsonwire.ContainsFoldASCII(line, "tokens") ||
+		jsonwire.ContainsFoldASCII(line, "tool_calls") || jsonwire.ContainsFoldASCII(line, "toolcalls")
 }
 
 func (r *UsageRepository) parseTranscriptUsageLine(rawLine []byte, conversationID, appSource string, fallbackTs int64, lineNum int) []ParsedEntry {
-	obj, ok := session.DecodeTranscriptObject(rawLine)
-	if !ok {
-		return nil
-	}
-	contexts := session.ExtractTranscriptUsageContexts(obj)
+	contexts := session.ExtractTranscriptUsageContexts(rawLine)
 	if len(contexts) == 0 {
 		return nil
 	}
 
-	var results []ParsedEntry
+	results := make([]ParsedEntry, 0, len(contexts))
 	for idx, ctx := range contexts {
-		entry, ok := r.buildTranscriptParsedEntry(ctx.Usage, ctx.Container, obj, conversationID, appSource, fallbackTs, lineNum, idx)
+		entry, ok := r.buildTranscriptParsedEntry(ctx, conversationID, appSource, fallbackTs, lineNum, idx)
 		if ok {
 			results = append(results, entry)
 		}
@@ -89,8 +83,8 @@ func (r *UsageRepository) parseTranscriptUsageLine(rawLine []byte, conversationI
 	return results
 }
 
-func (r *UsageRepository) buildTranscriptParsedEntry(usage, container, root map[string]any, conversationID, appSource string, fallbackTs int64, lineNum, callIdx int) (ParsedEntry, bool) {
-	counts, ok := session.ParseTranscriptUsageCounts(usage)
+func (r *UsageRepository) buildTranscriptParsedEntry(event session.TranscriptUsageContext, conversationID, appSource string, fallbackTs int64, lineNum, callIdx int) (ParsedEntry, bool) {
+	counts, ok := session.ParseTranscriptUsageCounts(event.Usage)
 	if !ok {
 		return ParsedEntry{}, false
 	}
@@ -109,12 +103,7 @@ func (r *UsageRepository) buildTranscriptParsedEntry(usage, container, root map[
 		return ParsedEntry{}, false
 	}
 
-	var metaMap map[string]any
-	if m, ok := root["metadata"].(map[string]any); ok {
-		metaMap = m
-	}
-	searchMaps := []map[string]any{usage, container, metaMap, root}
-
+	searchMaps := []jsonwire.Object{event.Usage, event.Container, event.Metadata, event.Root}
 	respID := session.ReadTranscriptString(searchMaps[:2], "response_id", "responseId", "message_id", "messageId", "id")
 	if respID == "" {
 		respID = fmt.Sprintf("transcript-%d-%d", lineNum, callIdx)

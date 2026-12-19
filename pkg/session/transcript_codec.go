@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 )
 
 // ForEachTranscriptJSONLine 流式遍历 JSONL 中以 '{' 开头且未超长的有效行：
@@ -47,67 +48,69 @@ func ForEachTranscriptJSONLine(ctx context.Context, r io.Reader, fn func(lineNum
 	return nil
 }
 
-// DecodeTranscriptObject 使用 json.Decoder.UseNumber() 解码单行 JSON 对象。
-func DecodeTranscriptObject(raw []byte) (map[string]any, bool) {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	var obj map[string]any
-	if err := dec.Decode(&obj); err != nil || len(obj) == 0 {
-		return nil, false
-	}
-	return obj, true
-}
-
-// TranscriptUsageContext 表示从 transcript 事件中提取出的单次调用用量对象及其宿主容器。
+// TranscriptUsageContext 只在当前 JSONL 行的回调内有效，不持有跨行的原文副本。
 type TranscriptUsageContext struct {
-	Usage     map[string]any
-	Container map[string]any
+	Usage     jsonwire.Object
+	Container jsonwire.Object
+	Metadata  jsonwire.Object
+	Root      jsonwire.Object
 }
 
-// ExtractTranscriptUsageContexts 提取 metadata / root / chat_model / tool_calls 中的用量上下文。
-func ExtractTranscriptUsageContexts(obj map[string]any) []TranscriptUsageContext {
-	var contexts []TranscriptUsageContext
-	if primary := findTranscriptUsageContext(obj); primary != nil {
-		contexts = append(contexts, *primary)
-	}
-	for _, tk := range []string{"tool_calls", "toolCalls"} {
-		if arr, ok := obj[tk].([]any); ok {
-			for _, item := range arr {
-				if tcObj, ok := item.(map[string]any); ok {
-					if ctx := findTranscriptUsageContext(tcObj); ctx != nil {
-						contexts = append(contexts, *ctx)
-					}
-				}
-			}
+// ExtractTranscriptUsageContexts 按 metadata、根对象和 chat_model 的顺序定位用量，
+// 再独立计入工具调用。跳过正文、图片和工具实参的反序列化。
+func ExtractTranscriptUsageContexts(line []byte) []TranscriptUsageContext {
+	root := jsonwire.ParseObject(line)
+	if root == nil {
+		// 旧版 Decoder.Decode 只要求行首为完整对象，允许其后还有内容。
+		end := jsonwire.ValueEnd(line, 0)
+		if end <= 0 || end >= len(line) {
+			return nil
 		}
+		root = jsonwire.ParseObject(line[:end])
+	}
+	if len(root) == 0 {
+		return nil
+	}
+	metadata := root.Object("metadata")
+	var contexts []TranscriptUsageContext
+	add := func(event, meta jsonwire.Object) {
+		usage, container := findTranscriptUsage(event, meta)
+		if usage != nil {
+			contexts = append(contexts, TranscriptUsageContext{Usage: usage, Container: container, Metadata: metadata, Root: root})
+		}
+	}
+	add(root, metadata)
+	for _, key := range []string{"tool_calls", "toolCalls"} {
+		jsonwire.ScanArray(root[key], 0, func(_, _ int, raw []byte) {
+			if tool := jsonwire.ViewObject(raw); tool != nil {
+				add(tool, tool.Object("metadata"))
+			}
+		})
 	}
 	return contexts
 }
 
-func findTranscriptUsageContext(obj map[string]any) *TranscriptUsageContext {
-	usageKeys := []string{"usage", "model_usage", "modelUsage", "usage_metadata", "usageMetadata"}
-	if meta, ok := obj["metadata"].(map[string]any); ok {
-		for _, k := range usageKeys {
-			if u, ok := meta[k].(map[string]any); ok {
-				return &TranscriptUsageContext{Usage: u, Container: meta}
+func findTranscriptUsage(event, metadata jsonwire.Object) (jsonwire.Object, jsonwire.Object) {
+	find := func(container jsonwire.Object) jsonwire.Object {
+		for _, key := range []string{"usage", "model_usage", "modelUsage", "usage_metadata", "usageMetadata"} {
+			if usage := container.Object(key); usage != nil {
+				return usage
 			}
 		}
+		return nil
 	}
-	for _, k := range usageKeys {
-		if u, ok := obj[k].(map[string]any); ok {
-			return &TranscriptUsageContext{Usage: u, Container: obj}
+	for _, container := range []jsonwire.Object{metadata, event} {
+		if usage := find(container); usage != nil {
+			return usage, container
 		}
 	}
-	for _, ck := range []string{"chat_model", "chatModel"} {
-		if chat, ok := obj[ck].(map[string]any); ok {
-			for _, k := range usageKeys {
-				if u, ok := chat[k].(map[string]any); ok {
-					return &TranscriptUsageContext{Usage: u, Container: chat}
-				}
-			}
+	for _, key := range []string{"chat_model", "chatModel"} {
+		container := event.Object(key)
+		if usage := find(container); usage != nil {
+			return usage, container
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 // TranscriptUsageCounts 表示从 transcript usage 对象提取并完成重叠口径扣除后的纯格式计数。
@@ -128,26 +131,17 @@ type transcriptTokenField struct {
 	known bool
 }
 
-func readTranscriptTokenField(m map[string]any, keys ...string) transcriptTokenField {
+func readTranscriptTokenField(m jsonwire.Object, keys ...string) transcriptTokenField {
 	for _, k := range keys {
-		raw, exists := m[k]
-		if !exists || raw == nil {
-			continue
-		}
-		switch v := raw.(type) {
-		case json.Number:
-			if i, err := v.Int64(); err == nil && i >= 0 {
+		if number, ok := m.Number(k); ok {
+			if i, err := number.Int64(); err == nil && i >= 0 {
 				return transcriptTokenField{value: i, known: true}
 			}
-			if f, err := v.Float64(); err == nil && f >= 0 && f <= math.MaxInt64 {
+			if f, err := number.Float64(); err == nil && f >= 0 && f <= math.MaxInt64 {
 				return transcriptTokenField{value: int64(f), known: true}
 			}
-		case float64:
-			if v >= 0 && v <= math.MaxInt64 {
-				return transcriptTokenField{value: int64(v), known: true}
-			}
-		case string:
-			if i, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil && i >= 0 {
+		} else if text, ok := m.String(k); ok {
+			if i, err := strconv.ParseInt(strings.TrimSpace(text), 10, 64); err == nil && i >= 0 {
 				return transcriptTokenField{value: i, known: true}
 			}
 		}
@@ -155,9 +149,9 @@ func readTranscriptTokenField(m map[string]any, keys ...string) transcriptTokenF
 	return transcriptTokenField{}
 }
 
-func readNestedTranscriptTokenField(m map[string]any, parentKeys []string, childKeys []string) transcriptTokenField {
+func readNestedTranscriptTokenField(m jsonwire.Object, parentKeys []string, childKeys []string) transcriptTokenField {
 	for _, pk := range parentKeys {
-		if child, ok := m[pk].(map[string]any); ok {
+		if child := m.Object(pk); child != nil {
 			if f := readTranscriptTokenField(child, childKeys...); f.known {
 				return f
 			}
@@ -176,7 +170,7 @@ func firstKnownTranscriptField(fields ...transcriptTokenField) transcriptTokenFi
 }
 
 // ParseTranscriptUsageCounts 提取并归一化输入（含 cache 扣除）、输出（含 reasoning 扣除）等用量计数。
-func ParseTranscriptUsageCounts(usage map[string]any) (TranscriptUsageCounts, bool) {
+func ParseTranscriptUsageCounts(usage jsonwire.Object) (TranscriptUsageCounts, bool) {
 	reportedInput := readTranscriptTokenField(usage,
 		"input_tokens", "inputTokens", "prompt_tokens", "promptTokens", "prompt_token_count", "promptTokenCount", "input")
 	aggregateOutput := readTranscriptTokenField(usage,
@@ -250,25 +244,17 @@ func ParseTranscriptUsageCounts(usage map[string]any) (TranscriptUsageCounts, bo
 }
 
 // ReadTranscriptString 按优先级从多个对象 map 中读取首个非空字符串或数字字符串字段。
-func ReadTranscriptString(maps []map[string]any, keys ...string) string {
+func ReadTranscriptString(maps []jsonwire.Object, keys ...string) string {
 	for _, m := range maps {
 		if m == nil {
 			continue
 		}
 		for _, k := range keys {
-			raw, exists := m[k]
-			if !exists || raw == nil {
-				continue
+			if value, ok := m.String(k); ok && strings.TrimSpace(value) != "" {
+				return strings.TrimSpace(value)
 			}
-			switch v := raw.(type) {
-			case string:
-				if s := strings.TrimSpace(v); s != "" {
-					return s
-				}
-			case json.Number:
-				if s := strings.TrimSpace(v.String()); s != "" {
-					return s
-				}
+			if number, ok := m.Number(k); ok {
+				return number.String()
 			}
 		}
 	}
@@ -276,19 +262,14 @@ func ReadTranscriptString(maps []map[string]any, keys ...string) string {
 }
 
 // ParseTranscriptTimestamp 按优先级从多个对象 map 中提取并归一化毫秒时间戳及 RFC3339Nano 字符串。
-func ParseTranscriptTimestamp(maps []map[string]any) (int64, string) {
+func ParseTranscriptTimestamp(maps []jsonwire.Object) (int64, string) {
 	keys := []string{"created_at", "createdAt", "timestamp"}
 	for _, m := range maps {
 		if m == nil {
 			continue
 		}
 		for _, k := range keys {
-			raw, exists := m[k]
-			if !exists || raw == nil {
-				continue
-			}
-			switch v := raw.(type) {
-			case string:
+			if v, ok := m.String(k); ok {
 				s := strings.TrimSpace(v)
 				if s == "" {
 					continue
@@ -299,16 +280,12 @@ func ParseTranscriptTimestamp(maps []map[string]any) (int64, string) {
 				if n, err := strconv.ParseInt(s, 10, 64); err == nil && n > 0 {
 					return normalizeTranscriptEpoch(n)
 				}
-			case json.Number:
+			} else if v, ok := m.Number(k); ok {
 				if n, err := v.Int64(); err == nil && n > 0 {
 					return normalizeTranscriptEpoch(n)
 				}
 				if f, err := v.Float64(); err == nil && f > 0 {
 					return normalizeTranscriptEpoch(int64(f))
-				}
-			case float64:
-				if v > 0 {
-					return normalizeTranscriptEpoch(int64(v))
 				}
 			}
 		}

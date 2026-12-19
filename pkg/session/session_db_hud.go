@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -516,16 +517,12 @@ func extractLiveStepTarget(toolName, argsJSON string) string {
 	default:
 		return ""
 	}
-	var args map[string]any
+	var args jsonwire.Object
 	if err := json.Unmarshal([]byte(argsJSON), &args); err != nil || len(args) == 0 {
 		return ""
 	}
 	for _, key := range []string{"TargetFile", "target_file", "AbsolutePath", "absolute_path", "file_path", "path", "Path", "Uri", "uri", "file"} {
-		raw, ok := args[key]
-		if !ok || raw == nil {
-			continue
-		}
-		s, ok := raw.(string)
+		s, ok := args.String(key)
 		if !ok {
 			continue
 		}

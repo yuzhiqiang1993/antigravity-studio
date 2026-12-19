@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/sqliteutil"
 )
@@ -396,15 +397,15 @@ func (s *ActivityStore) applyExtraMetadataPatch(logID string, patch map[string]i
 		return err
 	}
 
-	meta := make(model.JSONFields)
+	meta := make(jsonwire.Object)
 	if updated.ExtraMetadataJSON != nil && *updated.ExtraMetadataJSON != "" {
 		_ = json.Unmarshal([]byte(*updated.ExtraMetadataJSON), &meta)
 		if meta == nil {
-			meta = make(model.JSONFields)
+			meta = make(jsonwire.Object)
 		}
 	}
 	for k, v := range patch {
-		meta[k] = model.JSONScalar(v)
+		meta[k] = jsonwire.Scalar(v)
 	}
 	raw, err := json.Marshal(meta)
 	if err != nil {

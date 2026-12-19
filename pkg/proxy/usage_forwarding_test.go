@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
@@ -305,7 +306,7 @@ func TestUsagePricingMetadata(t *testing.T) {
 			if entry.ExtraMetadataJSON == nil {
 				t.Fatal("missing metadata")
 			}
-			var merged model.JSONFields
+			var merged jsonwire.Object
 			if err := json.Unmarshal([]byte(*entry.ExtraMetadataJSON), &merged); err != nil {
 				t.Fatal(err)
 			}

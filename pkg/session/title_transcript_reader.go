@@ -10,6 +10,8 @@ import (
 	"os"
 	"slices"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 )
 
 // truncatedStep transcript 中被截断的用户步骤。
@@ -31,14 +33,14 @@ func readTranscriptForTitle(
 	forEachTranscriptLine(ctx, path, func(rawLine []byte) bool {
 		trimmed := bytes.TrimSpace(bytes.TrimPrefix(rawLine, []byte("\xef\xbb\xbf")))
 		if len(trimmed) > 0 {
-			parseTranscriptTitleLine(string(trimmed), onUserInput, onAssistant, onTouchedFile, onGitCommit, truncatedSteps)
+			parseTranscriptTitleLine(trimmed, onUserInput, onAssistant, onTouchedFile, onGitCommit, truncatedSteps)
 		}
 		return false
 	})
 }
 
 func parseTranscriptTitleLine(
-	line string,
+	line []byte,
 	onUserInput func(string),
 	onAssistant func(string),
 	onTouchedFile func(string),
@@ -46,31 +48,30 @@ func parseTranscriptTitleLine(
 	truncatedSteps *[]truncatedStep,
 ) {
 	switch {
-	case strings.Contains(line, `"USER_INPUT"`):
+	case bytes.Contains(line, []byte(`"USER_INPUT"`)):
 		var entry struct {
 			Content         string   `json:"content"`
-			StepIndex       any      `json:"step_index"`
 			TruncatedFields []string `json:"truncated_fields"`
 		}
-		if json.Unmarshal([]byte(line), &entry) != nil {
+		if json.Unmarshal(line, &entry) != nil {
 			return
 		}
 		if slices.Contains(entry.TruncatedFields, "content") {
-			if idx := titleStepIndexRe.FindStringSubmatch(line); len(idx) == 2 {
-				*truncatedSteps = append(*truncatedSteps, truncatedStep{Index: idx[1], Content: entry.Content})
+			if idx := titleStepIndexRe.FindSubmatch(line); len(idx) == 2 {
+				*truncatedSteps = append(*truncatedSteps, truncatedStep{Index: string(idx[1]), Content: entry.Content})
 			}
 			return
 		}
 		onUserInput(entry.Content)
 
-	case strings.Contains(line, `"PLANNER_RESPONSE"`) || strings.Contains(line, `"MODEL"`):
+	case bytes.Contains(line, []byte(`"PLANNER_RESPONSE"`)) || bytes.Contains(line, []byte(`"MODEL"`)):
 		var entry struct {
 			Content   string `json:"content"`
 			ToolCalls []struct {
-				Args map[string]any `json:"args"`
+				Args jsonwire.Object `json:"args"`
 			} `json:"tool_calls"`
 		}
-		if json.Unmarshal([]byte(line), &entry) != nil {
+		if json.Unmarshal(line, &entry) != nil {
 			return
 		}
 		if strings.TrimSpace(entry.Content) != "" && !strings.HasPrefix(strings.TrimSpace(entry.Content), "<") {
@@ -81,12 +82,12 @@ func parseTranscriptTitleLine(
 				continue
 			}
 			for _, key := range []string{"TargetFile", "AbsolutePath", "targetFile", "file", "path"} {
-				if value, ok := call.Args[key].(string); ok && strings.TrimSpace(value) != "" {
+				if value, ok := call.Args.String(key); ok && strings.TrimSpace(value) != "" {
 					onTouchedFile(value)
 					break
 				}
 			}
-			if command, ok := call.Args["CommandLine"].(string); ok && command != "" {
+			if command, ok := call.Args.String("CommandLine"); ok && command != "" {
 				unescaped := strings.ReplaceAll(command, `\`, "")
 				if match := titleGitCommitRegex.FindStringSubmatch(unescaped); len(match) == 2 {
 					onGitCommit(strings.TrimSpace(match[1]))
@@ -136,7 +137,7 @@ func readCLIHistoryForTitle(ctx context.Context, path, sessionID string, onUserI
 			SessionID      string `json:"sessionId"`
 			Display        string `json:"display"`
 		}
-		if DecodeCLIHistoryLine(string(rawLine), &entry) {
+		if json.Unmarshal(trimHistoryLine(rawLine), &entry) == nil {
 			id := entry.ConversationID
 			if id == "" {
 				id = entry.SessionID

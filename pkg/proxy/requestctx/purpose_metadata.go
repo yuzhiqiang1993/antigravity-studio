@@ -9,7 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 )
 
 var (
@@ -125,7 +125,7 @@ func cleanGeneratedTitle(raw string) string {
 	s = strings.TrimSpace(s)
 
 	if strings.HasPrefix(s, "{") && strings.HasSuffix(s, "}") {
-		obj := model.ParseJSONFields([]byte(s))
+		obj := jsonwire.ParseObject([]byte(s))
 		if title := obj.FirstString("title", "chapter_title", "name"); title != "" {
 			s = title
 		} else {
@@ -182,7 +182,7 @@ func extractPendingToolCall(promptBytes []byte, info *RequestPurposeInfo) {
 		if jsonStart != -1 {
 			jsonEnd := bytes.LastIndexByte(argsContent, '}')
 			if jsonEnd > jsonStart {
-				var args model.JSONFields
+				var args jsonwire.Object
 				if json.Unmarshal(argsContent[jsonStart:jsonEnd+1], &args) == nil {
 					info.PendingTarget = extractTargetFromArgs(info.PendingTool, args)
 				}
@@ -191,7 +191,7 @@ func extractPendingToolCall(promptBytes []byte, info *RequestPurposeInfo) {
 	}
 }
 
-func extractTargetFromArgs(tool string, args model.JSONFields) string {
+func extractTargetFromArgs(tool string, args jsonwire.Object) string {
 	switch strings.ToLower(tool) {
 	case "run_command", "bash", "execute_command":
 		if cmd := args.FirstString("CommandLine", "command", "cmd"); cmd != "" {
@@ -277,7 +277,7 @@ func matchRequestIDStep(bodyBytes, snippet []byte) []byte {
 			if m := requestIdStepRegex.FindSubmatch(tail); len(m) >= 2 {
 				return m[1]
 			}
-			if ContainsFoldASCII(bodyBytes, "requestid") {
+			if jsonwire.ContainsFoldASCII(bodyBytes, "requestid") {
 				if m := requestIdStepRegex.FindSubmatch(bodyBytes); len(m) >= 2 {
 					return m[1]
 				}

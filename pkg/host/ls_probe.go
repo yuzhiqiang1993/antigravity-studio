@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -307,7 +308,7 @@ func requestLanguageServerUserStatusInfoWithClient(ctx context.Context, c lsCand
 }
 
 func parseLanguageServerUserStatusInfo(body []byte) (lsUserStatusInfo, error) {
-	var root model.JSONFields
+	var root jsonwire.Object
 	if err := json.Unmarshal(body, &root); err != nil {
 		return lsUserStatusInfo{}, fmt.Errorf("invalid LS user status JSON: %w", err)
 	}

@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 )
 
 // officialImageKeywords 官方生图模型关键词。
@@ -56,7 +56,7 @@ func RequestWantsImageOutput(body []byte) bool {
 	if len(body) == 0 {
 		return false
 	}
-	if !requestctx.ContainsFoldASCII(body, "modalities") && !bytes.Contains(body, []byte(`\u`)) {
+	if !jsonwire.ContainsFoldASCII(body, "modalities") && !bytes.Contains(body, []byte(`\u`)) {
 		return false
 	}
 	var env modalityRequestEnvelope

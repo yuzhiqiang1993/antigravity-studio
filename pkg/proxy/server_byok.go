@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/byok"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
@@ -28,12 +29,12 @@ func isGatewayCheckpoint(body []byte) bool {
 	if !bytes.Contains(body, []byte("Write a continuation summary")) {
 		return false
 	}
-	root, ok := codec.IndexTopObjectSpans(body, 0)
+	root, ok := jsonwire.IndexObject(body, 0)
 	if !ok {
 		return false
 	}
 	var last []byte
-	codec.ScanJSONArraySpans(root["contents"].Raw, 0, func(_, _ int, raw []byte) {
+	jsonwire.ScanArray(root["contents"].Raw, 0, func(_, _ int, raw []byte) {
 		last = raw
 	})
 	var msg struct {

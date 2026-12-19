@@ -6,22 +6,24 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 )
 
 // RequestPurposeInfo 聚合网关在请求与响应两侧提取出的结构化用途与动作信息。
 type RequestPurposeInfo struct {
-	CompressionState ContextCompressionState
-	PurposeSubtype   string
-	OperationID      string
-	CheckpointIndex  *int
-	PendingTool      string
-	PendingTarget    string
-	StepNumber       *int
-	StepTitle        string
-	SearchQuery      string
-	IsSecondReview      bool
-	ParentSessionID     string
-	SubagentTask        string
+	CompressionState             ContextCompressionState
+	PurposeSubtype               string
+	OperationID                  string
+	CheckpointIndex              *int
+	PendingTool                  string
+	PendingTarget                string
+	StepNumber                   *int
+	StepTitle                    string
+	SearchQuery                  string
+	IsSecondReview               bool
+	ParentSessionID              string
+	SubagentTask                 string
 	SubagentTypeName             string
 	SubagentRole                 string
 	SubagentRoleBucket           string
@@ -129,8 +131,8 @@ func DetectRequestPurpose(bodyBytes []byte, path string, requestedModel string) 
 	}
 
 	// 7. 无明确 requestId 前缀时的安全审查文本特征兜底
-	if (bytes.Contains(bodyBytes, []byte("<PENDING_TOOL_CALL>")) || ContainsFoldASCII(bodyBytes, `\u003cpending_tool_call\u003e`)) &&
-		ContainsFoldASCII(bodyBytes, "safety and security rater") {
+	if (bytes.Contains(bodyBytes, []byte("<PENDING_TOOL_CALL>")) || jsonwire.ContainsFoldASCII(bodyBytes, `\u003cpending_tool_call\u003e`)) &&
+		jsonwire.ContainsFoldASCII(bodyBytes, "safety and security rater") {
 		return populateAgentMonitoringInfo(bodyBytes, requestedModel)
 	}
 
@@ -158,8 +160,8 @@ func populateAgentMonitoringInfo(bodyBytes []byte, requestedModel string) Reques
 	}
 	// 若为 tiered 模型（如 gemini-3.8-flash-tiered）或包含二审特征，标记为复审
 	if strings.Contains(strings.ToLower(requestedModel), "tiered") ||
-		ContainsFoldASCII(bodyBytes, "second-level review") ||
-		ContainsFoldASCII(bodyBytes, "secondary review") {
+		jsonwire.ContainsFoldASCII(bodyBytes, "second-level review") ||
+		jsonwire.ContainsFoldASCII(bodyBytes, "secondary review") {
 		info.IsSecondReview = true
 	}
 	promptBytes := bodyBytes
@@ -208,20 +210,20 @@ func ExtractSubagentTask(bodyBytes []byte) string {
 }
 
 func hasJSONStringFieldExact(bodyBytes []byte, fieldLower, valLower string) bool {
-	return ContainsFoldASCII(bodyBytes, `"`+fieldLower+`":"`+valLower+`"`) ||
-		ContainsFoldASCII(bodyBytes, `"`+fieldLower+`": "`+valLower+`"`)
+	return jsonwire.ContainsFoldASCII(bodyBytes, `"`+fieldLower+`":"`+valLower+`"`) ||
+		jsonwire.ContainsFoldASCII(bodyBytes, `"`+fieldLower+`": "`+valLower+`"`)
 }
 
 func hasJSONStringFieldPrefix(bodyBytes []byte, fieldLower, prefixLower string) bool {
-	return ContainsFoldASCII(bodyBytes, `"`+fieldLower+`":"`+prefixLower) ||
-		ContainsFoldASCII(bodyBytes, `"`+fieldLower+`": "`+prefixLower)
+	return jsonwire.ContainsFoldASCII(bodyBytes, `"`+fieldLower+`":"`+prefixLower) ||
+		jsonwire.ContainsFoldASCII(bodyBytes, `"`+fieldLower+`": "`+prefixLower)
 }
 
 func hasExplicitAgentMonitoringMarker(bodyBytes, snippet []byte) bool {
 	if agentMonitoringPattern.Match(snippet) {
 		return true
 	}
-	if len(bodyBytes) <= len(snippet) || !ContainsFoldASCII(bodyBytes, "agent_monitoring") {
+	if len(bodyBytes) <= len(snippet) || !jsonwire.ContainsFoldASCII(bodyBytes, "agent_monitoring") {
 		return false
 	}
 	return hasJSONStringFieldExact(bodyBytes, "requesttype", "agent_monitoring") ||
@@ -232,7 +234,7 @@ func hasExplicitImageGenMarker(bodyBytes, snippet, tailSnippet []byte) bool {
 	if imageGenPattern.Match(snippet) || (len(tailSnippet) > 0 && imageGenPattern.Match(tailSnippet)) {
 		return true
 	}
-	if len(bodyBytes) <= len(snippet)+len(tailSnippet) || !ContainsFoldASCII(bodyBytes, "image_gen") {
+	if len(bodyBytes) <= len(snippet)+len(tailSnippet) || !jsonwire.ContainsFoldASCII(bodyBytes, "image_gen") {
 		return false
 	}
 	return hasJSONStringFieldExact(bodyBytes, "requesttype", "image_gen") ||
@@ -244,7 +246,7 @@ func hasImageConfigMarker(snippet, tailSnippet []byte) bool {
 		if len(region) == 0 {
 			continue
 		}
-		if ContainsFoldASCII(region, `"imageconfig"`) || ContainsFoldASCII(region, `"image_config"`) {
+		if jsonwire.ContainsFoldASCII(region, `"imageconfig"`) || jsonwire.ContainsFoldASCII(region, `"image_config"`) {
 			return true
 		}
 	}
@@ -258,7 +260,7 @@ func populateImageGenerationInfo(bodyBytes, snippet, tailSnippet []byte) Request
 		ImageMode:        "text2img",
 	}
 	// 图生图/改图在 contents[].parts[] 中携带参考图 inlineData；零分配扫描避免大请求体反序列化。
-	if ContainsFoldASCII(bodyBytes, `"inlinedata"`) || ContainsFoldASCII(bodyBytes, `"inline_data"`) {
+	if jsonwire.ContainsFoldASCII(bodyBytes, `"inlinedata"`) || jsonwire.ContainsFoldASCII(bodyBytes, `"inline_data"`) {
 		info.ImageMode = "img2img"
 	}
 	for _, region := range [][]byte{tailSnippet, snippet} {
@@ -277,7 +279,7 @@ func matchFiveSegmentCheckpoint(bodyBytes, snippet []byte) [][]byte {
 	if m := checkpointFiveSegmentRegex.FindSubmatch(snippet); len(m) >= 3 {
 		return m
 	}
-	if len(bodyBytes) > len(snippet) && ContainsFoldASCII(bodyBytes, "checkpoint/") {
+	if len(bodyBytes) > len(snippet) && jsonwire.ContainsFoldASCII(bodyBytes, "checkpoint/") {
 		return checkpointFiveSegmentRegex.FindSubmatch(bodyBytes)
 	}
 	return nil
@@ -287,7 +289,7 @@ func hasCheckpointMarker(bodyBytes, snippet []byte) bool {
 	if checkpointRequestRegex.Match(snippet) {
 		return true
 	}
-	if len(bodyBytes) <= len(snippet) || !ContainsFoldASCII(bodyBytes, "checkpoint") {
+	if len(bodyBytes) <= len(snippet) || !jsonwire.ContainsFoldASCII(bodyBytes, "checkpoint") {
 		return false
 	}
 	return hasJSONStringFieldExact(bodyBytes, "requesttype", "checkpoint") ||
@@ -370,14 +372,14 @@ func matchesSystemInstructionKeyword(bodyBytes []byte, sysInstruction string, ha
 		}
 		sysBytes := []byte(sysInstruction)
 		for _, kw := range keywords {
-			if ContainsFoldASCII(sysBytes, kw) {
+			if jsonwire.ContainsFoldASCII(sysBytes, kw) {
 				return true
 			}
 		}
 		return false
 	}
 	for _, kw := range keywords {
-		if ContainsFoldASCII(bodyBytes, kw) {
+		if jsonwire.ContainsFoldASCII(bodyBytes, kw) {
 			return true
 		}
 	}
@@ -404,42 +406,4 @@ func isWebSearchRequestFull(bodyBytes, snippet []byte, sysInstruction string, ha
 		return false
 	}
 	return matchesSystemInstructionKeyword(bodyBytes, sysInstruction, hasJSONSys, "search engine bot")
-}
-
-// ContainsFoldASCII 以零额外内存分配实现纯 ASCII 大小写不敏感子串匹配。
-func ContainsFoldASCII(haystack []byte, lowerNeedle string) bool {
-	n := len(lowerNeedle)
-	if n == 0 {
-		return true
-	}
-	if len(haystack) < n {
-		return false
-	}
-	first := lowerNeedle[0]
-	firstUpper := first
-	if first >= 'a' && first <= 'z' {
-		firstUpper = first - ('a' - 'A')
-	}
-	limit := len(haystack) - n
-	for i := 0; i <= limit; i++ {
-		b := haystack[i]
-		if b != first && b != firstUpper {
-			continue
-		}
-		matched := true
-		for j := 1; j < n; j++ {
-			hb := haystack[i+j]
-			if hb >= 'A' && hb <= 'Z' {
-				hb += 'a' - 'A'
-			}
-			if hb != lowerNeedle[j] {
-				matched = false
-				break
-			}
-		}
-		if matched {
-			return true
-		}
-	}
-	return false
 }

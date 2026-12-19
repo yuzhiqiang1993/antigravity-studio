@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -141,7 +142,7 @@ func ParseSystemCredentialPayload(raw []byte) (email, accessToken, refreshToken 
 		}
 		data = bytes.TrimSpace(decoded)
 	}
-	var root model.JSONFields
+	var root jsonwire.Object
 	if err := json.Unmarshal(data, &root); err != nil || root == nil {
 		return "", "", "", false
 	}

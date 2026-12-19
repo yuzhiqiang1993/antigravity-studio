@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/byok"
@@ -454,7 +455,7 @@ func outgoingFastServiceTier(bodyBytes []byte, inboundReq *http.Request, route *
 		return codec.OpenAIFastTier
 	}
 	if bytes.Contains(bodyBytes, []byte(`"service_tier"`)) {
-		if fields, ok := codec.IndexTopObjectSpans(bodyBytes, 0); ok {
+		if fields, ok := jsonwire.IndexObject(bodyBytes, 0); ok {
 			if span, exists := fields["service_tier"]; exists {
 				var tier string
 				if json.Unmarshal(span.Raw, &tier) == nil {
@@ -527,7 +528,7 @@ func decodeJSONControlRoot(body []byte) map[string]any {
 }
 
 func decodeJSONControlRootValidated(body []byte) map[string]any {
-	fields, ok := codec.IndexTopObjectSpans(body, 0)
+	fields, ok := jsonwire.IndexObject(body, 0)
 	if !ok {
 		return nil
 	}
