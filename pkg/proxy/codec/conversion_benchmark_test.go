@@ -39,3 +39,26 @@ func BenchmarkChatToGeminiResponse(b *testing.B) {
 		}
 	}
 }
+
+// 带事件名的两个协议会在结束时补充用量，并关闭或重放已发布的内容项。
+func BenchmarkNamedStreamEvents(b *testing.B) {
+	for _, protocol := range []DownstreamProtocol{DownstreamAnthropic, DownstreamOpenAIResponses} {
+		b.Run(string(protocol), func(b *testing.B) {
+			delta := NeutralChunk{Kind: NeutralChunkText, Text: "one reply segment "}
+			end := NeutralChunk{Kind: NeutralChunkCompleted, FinishReason: new("stop"), Usage: &NeutralUsage{InputTokens: new(int64(2048)), OutputTokens: new(int64(384))}}
+			b.ReportAllocs()
+			for b.Loop() {
+				enc := NewDownstreamEncoder(protocol, false, "chat-test")
+				for range 96 {
+					if frames := enc.Encode(delta); len(frames) == 0 || !strings.Contains(frames[len(frames)-1], delta.Text) {
+						b.Fatal("missing delta")
+					}
+				}
+				enc.Encode(end)
+				if frames := enc.Finish(); len(frames) == 0 || enc.Usage() == nil {
+					b.Fatal("missing completion")
+				}
+			}
+		})
+	}
+}

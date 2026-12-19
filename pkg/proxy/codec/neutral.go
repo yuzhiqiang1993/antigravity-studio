@@ -1,6 +1,7 @@
 package codec
 
 import (
+	"cmp"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"strings"
 )
@@ -316,22 +317,20 @@ func IsNormalNeutralFinishReason(reason *string) bool {
 	return normalized == "STOP" || normalized == "TOOL_CALL"
 }
 
-// Chat 与 Gemini 的协议错误帧以相同方式补齐默认状态码和消息。
+// upstreamError 表达 Chat、Gemini 与 Responses 的协议错误。
 type upstreamError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
 	Type    string `json:"type,omitempty"`
 }
 
+func (c NeutralChunk) errorMessage() string {
+	return cmp.Or(c.ErrMessage, "上游响应异常")
+}
+
+// Chat 与 Gemini 补齐缺失状态码，Responses 保留上游原值。
 func (c NeutralChunk) upstreamError() upstreamError {
-	status, message := c.ErrStatus, c.ErrMessage
-	if status == 0 {
-		status = 502
-	}
-	if message == "" {
-		message = "上游响应异常"
-	}
-	return upstreamError{Code: status, Message: message}
+	return upstreamError{Code: cmp.Or(c.ErrStatus, 502), Message: c.errorMessage()}
 }
 
 const doneFrame = "data: [DONE]\n\n"
