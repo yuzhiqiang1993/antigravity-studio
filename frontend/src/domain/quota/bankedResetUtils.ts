@@ -1,6 +1,6 @@
 import type { AccountQuotaSnapshot, BankedQuotaReset } from '../../types';
 
-export type ModelCongestionLevel = 'CONGESTED' | 'HIGH_TRAFFIC';
+type ModelCongestionLevel = 'CONGESTED' | 'HIGH_TRAFFIC';
 
 /** 返回当前未过期且剩余次数大于 0 的重置券，可核销项与更早到期项排在前面。 */
 export function getActiveBankedResets(

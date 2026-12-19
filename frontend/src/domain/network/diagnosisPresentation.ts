@@ -91,7 +91,7 @@ export function formatNetworkLatency(ms: number): string {
   return ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${ms}ms`;
 }
 
-export interface DiagnosisConclusionPresentation {
+interface DiagnosisConclusionPresentation {
   tone: DiagnosisTone;
   statusLabel: string;
   title: string;

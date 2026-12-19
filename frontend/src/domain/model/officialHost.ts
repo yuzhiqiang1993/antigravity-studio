@@ -3,14 +3,14 @@ import type { HostDetailedStatus } from '../../types';
 export type CanonicalOfficialHost = 'app' | 'cli' | 'extension' | 'ide';
 export type OfficialCatalogHostPreference = 'auto' | CanonicalOfficialHost;
 
-export const OFFICIAL_CATALOG_HOST_PRIORITY: readonly CanonicalOfficialHost[] = [
+const OFFICIAL_CATALOG_HOST_PRIORITY: readonly CanonicalOfficialHost[] = [
   'app',
   'cli',
   'extension',
   'ide',
 ];
 
-export interface OfficialCatalogHostOption {
+interface OfficialCatalogHostOption {
   type: CanonicalOfficialHost;
   version: string;
   isRunning: boolean;

@@ -14,7 +14,7 @@ import { StudioIconButton } from '../../../components/ui/StudioIconButton';
 import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuSectionLabel, StudioMenuDivider } from '../../../components/ui/StudioMenu';
 import type { I18nDictionary } from '../../../i18n';
 
-export interface AccountMoreMenuProps {
+interface AccountMoreMenuProps {
   isWakeRunning: boolean;
   wakeFinishedCount: number;
   wakeTotalCount: number;
@@ -26,7 +26,7 @@ export interface AccountMoreMenuProps {
   onCleanInvalidAccounts?: () => void;
 }
 
-export interface AccountMoreMenuToolbarState {
+interface AccountMoreMenuToolbarState {
   moreMenuOpen: boolean;
   setMoreMenuOpen: (open: boolean) => void;
   t: (key: keyof I18nDictionary, params?: Record<string, string | number>) => string;

@@ -3,7 +3,7 @@ import type { I18nDictionary } from '../../../i18n';
 import type { ModelMetaInfo as ModelMetaInfoData } from '../../../domain/model/types';
 import { formatTokenDisplay } from '../../../domain/model/providerUtils';
 
-export interface ModelMetaInfoRowsProps {
+interface ModelMetaInfoRowsProps {
   meta: ModelMetaInfoData;
   s: I18nDictionary;
   className?: string;

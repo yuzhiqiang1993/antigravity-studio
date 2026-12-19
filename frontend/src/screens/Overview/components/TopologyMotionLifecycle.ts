@@ -17,7 +17,7 @@ export const TOPOLOGY_FADE_OUT_MS = 260;
 /** 兄弟卡片让位/归位（FLIP）补间：卡片增删后其余卡片平滑滑入新槽位。 */
 export const TOPOLOGY_LAYOUT_MS = 320;
 
-export interface RetainedTopologyItem<T> {
+interface RetainedTopologyItem<T> {
   key: string;
   item: T;
   removedAtMs: number | null;

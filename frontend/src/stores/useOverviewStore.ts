@@ -101,7 +101,7 @@ function summaryEqual(a: SystemSummary | null, b: SystemSummary | null): boolean
 
 type HostStatusUpdate = Pick<HostStatusEvent, 'host_type'> & Partial<HostStatusEvent>;
 
-export interface OverviewState {
+interface OverviewState {
   summary: SystemSummary | null;
   hosts: HostDetailedStatus[];
   /** 首次宿主探测已结束（成功或失败）；安装态只能依据 hosts 中的记录。 */

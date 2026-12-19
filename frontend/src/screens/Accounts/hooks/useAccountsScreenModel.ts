@@ -22,12 +22,12 @@ export interface AccountsScreenProps {
   onNavigateToSession?: (sessionId: string) => void;
 }
 
-export interface AccountRelayDialogBridge {
+interface AccountRelayDialogBridge {
   hosts: HostDetailedStatus[];
   showRelayConfigModal: boolean;
 }
 
-export interface AccountCardDialogBridge {
+interface AccountCardDialogBridge {
   setAccountToSwitch: Dispatch<SetStateAction<AccountInfo | null>>;
   setShowSwitchModal: Dispatch<SetStateAction<boolean>>;
   setAccountForProxy: Dispatch<SetStateAction<AccountInfo | null>>;

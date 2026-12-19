@@ -233,7 +233,6 @@ export const ZH_SETTINGS = {
   settingsHostFlagsEnableAll: "一键全开",
   settingsHostFlagsDisableAll: "一键全关",
   settingsHostFlagsEnableAllNotice: "已一键开启全部 $count 项实验开关，到 Antigravity App 按 ⌘R 重载（Computer Use 需重启 App）",
-  settingsHostFlagsResetAll: "一键全关",
   settingsHostFlagsResetNotice: "已关闭全部宿主实验开关，到 Antigravity App 按 ⌘R 重载（Computer Use 需重启）后恢复官方透传",
   settingsHostFlagsGroupEnabledNotice: "已开启「$group」全部 $count 项，按 ⌘R 重载生效（Computer Use 需重启 App）",
   settingsHostFlagsGroupDisabledNotice: "已关闭「$group」全部 $count 项，按 ⌘R 重载后生效",

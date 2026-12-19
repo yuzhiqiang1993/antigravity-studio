@@ -7,7 +7,7 @@ import { StudioApi } from '../../../ipc/bindings';
 import { useTranslation } from '../../../i18n';
 import { DEFAULT_SYNC_FOLDER_NAME, GITHUB_CREATE_PAT_URL, GITHUB_NEW_REPO_URL, type SyncBackendKind } from '../lib/syncPresets';
 
-export interface BackendFieldsSectionProps {
+interface BackendFieldsSectionProps {
   backend: SyncBackendKind;
   repo: string;
   onRepoChange: (v: string) => void;

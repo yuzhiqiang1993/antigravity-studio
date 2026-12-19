@@ -292,7 +292,7 @@ const ProviderEditorFooter: React.FC<ProviderEditorFooterProps> = (props) => {
   );
 };
 
-export interface ProviderEditorChromeProps extends Omit<ProviderEditorFooterProps, 'onDismiss'> {
+interface ProviderEditorChromeProps extends Omit<ProviderEditorFooterProps, 'onDismiss'> {
   initialProvider?: Provider | null;
   showDiscardConfirm: boolean;
   onRequestDismiss: () => void;

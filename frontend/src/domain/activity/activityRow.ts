@@ -217,7 +217,7 @@ export function activityAccountTooltip(
 }
 
 /** 结构化上下文压缩指标（包含前后对比与人类可读标签）。 */
-export interface ActivityCompressionMetrics {
+interface ActivityCompressionMetrics {
   beforeTokens: number | null;
   afterTokens: number | null;
   summaryTokens: number | null;

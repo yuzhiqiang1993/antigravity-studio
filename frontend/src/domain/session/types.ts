@@ -151,7 +151,7 @@ export interface SessionUiState extends SourceCounts {
 export { UNCATEGORIZED_WORKSPACE_KEY } from '../../utils/path';
 
 /** 默认清理规则。 */
-export const DEFAULT_CLEANUP_RULE: SessionCleanupRule = {
+const DEFAULT_CLEANUP_RULE: SessionCleanupRule = {
   isCustomActive: false,
   matchMode: 'any',
   inactiveDaysEnabled: false,

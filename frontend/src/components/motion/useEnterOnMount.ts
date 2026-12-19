@@ -3,7 +3,7 @@ import { webMotion } from '../../utils/webMotion';
 import { CLEARED_MOTION_PROPS, MOTION, releaseClearedMotion } from './motionPrimitives';
 import { prefersReducedMotion, subscribeReducedMotion } from '../../hooks/useReducedMotion';
 
-export interface EnterOnMountOptions {
+interface EnterOnMountOptions {
   /** 入场起始位移（px），负数从上方落下，正数从下方升起。 */
   y?: number;
   delay?: number;

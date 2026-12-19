@@ -16,7 +16,7 @@ export const MODEL_BRANDS: Record<ModelBrandId, ModelBrandDescriptor & { Icon: R
   CUSTOM: { id: 'CUSTOM', brandName: 'Custom Model', colorVar: 'var(--studio-brand-custom)', Icon: Server },
 };
 
-export interface ModelBrandHints {
+interface ModelBrandHints {
   vendor?: string | null;
   apiProvider?: string | null;
   modelId?: string | null;
@@ -66,7 +66,7 @@ export function resolveModelBrand(name: string, hints?: ModelBrandHints): ModelB
   );
 }
 
-export interface ModelBrandChipProps {
+interface ModelBrandChipProps {
   brand: ModelBrandId;
   /** 图标容器尺寸，默认 36px */
   size?: number;

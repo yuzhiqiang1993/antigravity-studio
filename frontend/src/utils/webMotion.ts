@@ -5,7 +5,7 @@
  * 零第三方依赖、完全兼容 AGPL-3.0，并支持进行中动画的无缝打断与当前值接力。
  */
 
-export type MotionTarget =
+type MotionTarget =
   | Element
   | null
   | undefined

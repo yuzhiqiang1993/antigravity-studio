@@ -111,7 +111,7 @@ function useAnchoredPopover(open: boolean, onClose: () => void, panelWidth: numb
   return { triggerRef, panelRef, pos, visible };
 }
 
-export interface PoolQuotaActionProps {
+interface PoolQuotaActionProps {
   summaries: PoolFamilyQuotaSummary[];
   accounts: AccountInfo[];
   quotas: Record<string, AccountQuotaSnapshot>;

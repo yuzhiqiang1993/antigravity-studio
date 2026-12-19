@@ -115,7 +115,7 @@ function SessionExpandedDetail({
   );
 }
 
-export interface UsageSessionLedgerRowProps {
+interface UsageSessionLedgerRowProps {
   bucket: UsageSessionBucket;
   index: number;
   maxMetric: number;

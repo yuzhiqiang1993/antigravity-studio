@@ -3,7 +3,7 @@ import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
 
-export interface PageHeaderProps {
+interface PageHeaderProps {
   title: React.ReactNode;
   subtitle?: React.ReactNode;
   badge?: React.ReactNode;

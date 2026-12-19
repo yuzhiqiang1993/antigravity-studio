@@ -39,13 +39,13 @@ function dominantFlowPhase(phases: SessionFlowPhase[]): SessionFlowPhase | null 
   return best;
 }
 
-export interface ResolvedModelQuota {
+interface ResolvedModelQuota {
   percent: number;
   window: '5h' | 'weekly';
   badgeText: string;
 }
 
-export function findAccountQuotaSnapshot(
+function findAccountQuotaSnapshot(
   accounts?: AccountInfo[],
   quotas?: Record<string, AccountQuotaSnapshot>,
   email?: string,

@@ -31,7 +31,7 @@ function snapshotAndEnforceTransparentViewport(): () => void {
   };
 }
 
-export function applyDocumentTheme(
+function applyDocumentTheme(
   themeMode: 'system' | 'light' | 'dark',
   palette: string,
 ): void {
@@ -39,7 +39,7 @@ export function applyDocumentTheme(
   enforceTransparentViewport();
 }
 
-export interface TrayWindowLifecycleOptions {
+interface TrayWindowLifecycleOptions {
   onSync: () => void;
   throttleMs: number;
 }

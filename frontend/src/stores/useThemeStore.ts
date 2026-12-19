@@ -3,7 +3,7 @@ import { persist } from 'zustand/middleware';
 import { type ThemePaletteId, normalizePaletteId } from '../theme/tokens';
 import { applyTheme } from '../theme/applyTheme';
 
-export interface ThemeState {
+interface ThemeState {
   themeMode: 'system' | 'light' | 'dark';
   palette: ThemePaletteId;
   language: 'zh-CN' | 'en-US';

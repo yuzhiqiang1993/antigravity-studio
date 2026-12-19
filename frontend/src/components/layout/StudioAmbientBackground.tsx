@@ -1,6 +1,6 @@
 import React from 'react';
 
-export interface StudioAmbientBackgroundProps {
+interface StudioAmbientBackgroundProps {
   children: React.ReactNode;
   className?: string;
 }

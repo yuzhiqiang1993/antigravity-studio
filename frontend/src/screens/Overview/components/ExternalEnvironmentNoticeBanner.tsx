@@ -2,7 +2,7 @@ import React from 'react';
 import { AlertTriangle, ArrowRightLeft } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 
-export interface ExternalEnvironmentNoticeBannerProps {
+interface ExternalEnvironmentNoticeBannerProps {
   endpoint: string;
   onMigrate: () => void;
   className?: string;

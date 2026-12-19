@@ -24,7 +24,7 @@ import type {
 
 export type { OfficialCatalogAccountOption };
 
-export interface OfficialModelsViewProps {
+interface OfficialModelsViewProps {
   groupedModels: GroupedOfficialModel[];
   isFetching: boolean;
   disabledCatalogModelIds: string[];

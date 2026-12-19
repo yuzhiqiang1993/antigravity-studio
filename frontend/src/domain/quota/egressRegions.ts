@@ -1,11 +1,11 @@
-export interface EgressRegionLike {
+interface EgressRegionLike {
   region_code?: string | null;
   country_name?: string | null;
   checked_at?: number;
   error?: string;
 }
 
-export const EGRESS_REGION_ZH_NAMES: Record<string, string> = {
+const EGRESS_REGION_ZH_NAMES: Record<string, string> = {
   US: '美国',
   JP: '日本',
   SG: '新加坡',
@@ -47,7 +47,7 @@ export const EGRESS_REGION_ZH_NAMES: Record<string, string> = {
   ZA: '南非',
 };
 
-export function normalizeEgressRegionCode(code?: string | null): string {
+function normalizeEgressRegionCode(code?: string | null): string {
   return (code ?? '').trim().toUpperCase();
 }
 

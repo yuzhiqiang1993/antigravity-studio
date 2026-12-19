@@ -11,7 +11,7 @@ export interface TierFilterOption {
   count: number;
 }
 
-export interface TierFilterChipsProps {
+interface TierFilterChipsProps {
   options: TierFilterOption[];
   value: TierFilterValue;
   onChange: (value: TierFilterValue) => void;

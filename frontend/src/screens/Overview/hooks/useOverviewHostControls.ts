@@ -13,14 +13,14 @@ import { indexHostsByKey, SORTED_HOST_KEYS } from '../../../domain/topology/host
 import type { TranslationContext } from '../../../i18n/types';
 import type { HostRestartGuideMode } from '../components/HostRestartGuideDialog';
 
-export interface HostLaunchPreflightPrompt {
+interface HostLaunchPreflightPrompt {
   hostKey: HostKey;
   hostTitle: string;
   action: string;
   result: HostLaunchPreflightResult;
 }
 
-export interface HostRestartGuidePrompt {
+interface HostRestartGuidePrompt {
   hostKey: HostKey;
   hostTitle: string;
   mode: HostRestartGuideMode;

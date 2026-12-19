@@ -29,7 +29,7 @@ export function usePageVisibility(): boolean {
   return isVisible;
 }
 
-export interface VisibilityAwarePollingOptions {
+interface VisibilityAwarePollingOptions {
   /** 为 false 时彻底停用轮询与可见性恢复刷新。 */
   enabled?: boolean;
   /** 挂载且页面可见时是否立即执行一次；默认由调用方负责首刷。 */

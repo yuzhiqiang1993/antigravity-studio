@@ -1,26 +1,26 @@
 import type { UpdateCheckResult, UpdateDownloadState } from '../../types/ipc';
 import { formatBytes } from '../../utils/format';
 
-export interface BilingualChangelog {
+interface BilingualChangelog {
   zh: string;
   en: string;
   raw: string;
   hasBilingual: boolean;
 }
 
-export interface UpdateAssetPresentation {
+interface UpdateAssetPresentation {
   name: string;
   format: string;
   canLaunch: boolean;
   matchesDownload: boolean;
 }
 
-export type MarkdownBlock =
+type MarkdownBlock =
   | { type: 'heading'; level: number; text: string }
   | { type: 'list'; items: string[] }
   | { type: 'paragraph'; text: string };
 
-export type InlineSegment =
+type InlineSegment =
   | { type: 'text'; text: string }
   | { type: 'bold'; text: string }
   | { type: 'code'; text: string };
@@ -77,7 +77,7 @@ export function parseBilingualChangelog(raw: string): BilingualChangelog {
 }
 
 /** 剥离行内 Markdown 语法。 */
-export function stripInlineMarkdown(text: string): string {
+function stripInlineMarkdown(text: string): string {
   return text
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/`([^`]+)`/g, '$1')
@@ -170,7 +170,7 @@ export function parseInlineMarkdown(text: string): InlineSegment[] {
 }
 
 /** 将 RFC3339 / ISO 发布时间格式化为 YYYY-MM-DD；无效或为空时返回空串。 */
-export function formatUpdateDate(publishedAt?: string | null): string {
+function formatUpdateDate(publishedAt?: string | null): string {
   if (!publishedAt) return '';
   const trimmed = publishedAt.trim();
   if (!trimmed) return '';

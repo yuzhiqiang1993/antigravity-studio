@@ -4,7 +4,7 @@ import type { NavTab } from '../types';
 /**
  * 桌面端全局快捷键动作枚举
  */
-export type AppShortcutAction =
+type AppShortcutAction =
   | 'NAVIGATE_OVERVIEW'
   | 'NAVIGATE_ACCOUNTS'
   | 'NAVIGATE_MODELS'
@@ -27,7 +27,7 @@ export type AppShortcutAction =
  * - `Cmd/Ctrl + B` 折叠/展开侧边栏；
  * - `Cmd/Ctrl + R` 全局刷新。
  */
-export function resolveShortcutAction(e: KeyboardEvent): AppShortcutAction | null {
+function resolveShortcutAction(e: KeyboardEvent): AppShortcutAction | null {
   if (e.type !== 'keydown') return null;
   if (!e.ctrlKey && !e.metaKey) return null;
   if (e.altKey) return null;

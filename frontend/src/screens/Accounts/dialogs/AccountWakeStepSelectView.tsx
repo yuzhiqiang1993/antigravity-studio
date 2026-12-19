@@ -40,7 +40,7 @@ export interface AccountWakeAccountSelection {
   onToggleAccountSelect: (accountId: string, selected: boolean) => void;
 }
 
-export interface AccountWakeStepSelectViewProps extends AccountWakeAccountSelection {
+interface AccountWakeStepSelectViewProps extends AccountWakeAccountSelection {
   totalAccountCount: number;
 }
 

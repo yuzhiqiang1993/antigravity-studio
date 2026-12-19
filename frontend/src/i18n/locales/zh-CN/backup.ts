@@ -1,6 +1,5 @@
 export const ZH_BACKUP = {
   backupPageTitle: "备份与同步",
-  backupNotConfigured: "未配置同步目标",
   backupNotConfiguredSubtitle: "支持端到端加密或明文同步 · 无需关闭客户端",
   backupEncryptedBadge: "端到端加密",
   backupPlaintextBadge: "未加密 JSON",
@@ -32,10 +31,8 @@ export const ZH_BACKUP = {
   // 双域范围文案
   backupScopeAccountsTitle: "Google 账号列表",
   backupScopeAccountsSub: "$total 个账号 · 凭据、备注与标签",
-  backupScopeAccountsDesc: "同步登录凭据、备注、标签与删除记录，默认不改本机代理",
   backupScopeByokTitle: "BYOK 模型与策略",
   backupScopeByokSub: "$providers 个服务商 · $routes 条路由",
-  backupScopeByokDesc: "同步第三方 API Key、自定义模型、子代理分流与换号策略",
   backupTabAccounts: "Google 账号",
   backupTabByok: "BYOK 与策略",
 

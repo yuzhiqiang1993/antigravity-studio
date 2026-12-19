@@ -16,7 +16,7 @@ export function composeModelLabel(modelName: string, inferenceTier: string): str
 }
 
 /** 推理档位展示标签。 */
-export const REASONING_LEVEL_LABELS: Record<string, string> = {
+const REASONING_LEVEL_LABELS: Record<string, string> = {
   off: 'Off',
   low: 'Low',
   medium: 'Medium',
@@ -57,7 +57,7 @@ export interface ParsedGenerationUsage {
   complete?: boolean;
 }
 
-export interface ParsedModelIdentity {
+interface ParsedModelIdentity {
   detailed_display_name?: string | null;
   primary_model_id?: string | null;
   display_name?: string | null;

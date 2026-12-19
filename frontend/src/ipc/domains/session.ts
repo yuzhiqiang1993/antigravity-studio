@@ -14,18 +14,13 @@ import type {
   WorkspaceImportScanResult,
 } from "../../types/ipc";
 
-export interface SessionQueryFilter
+interface SessionQueryFilter
   extends Partial<Omit<SessionFilter, 'source_type' | 'selected_workspace'>> {
   source_type?: string | null;
   selected_workspace?: string | null;
 }
 
-export type SessionsWithStatus = SessionCatalogResult;
-
-export type SessionWorkspaceSyncStatus = Pick<
-  SessionWorkspaceMoveResult,
-  'synced_hosts' | 'pending_hosts' | 'warnings'
->;
+type SessionsWithStatus = SessionCatalogResult;
 
 export type { SessionWorkspaceMoveResult };
 

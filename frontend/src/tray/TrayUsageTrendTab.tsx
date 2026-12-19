@@ -38,7 +38,7 @@ function formatHoverBucketLabel(rawDate: string, isHourly: boolean, isEn: boolea
   return formatShortDate(rawDate, isEn);
 }
 
-export interface TrayUsageTrendTabProps {
+interface TrayUsageTrendTabProps {
   copy: TrayCopy;
   stats: UsageStats;
   coverage: ReturnType<typeof usageCostCoverage>;

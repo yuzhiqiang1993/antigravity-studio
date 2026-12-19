@@ -3,8 +3,11 @@
  * 校验 frontend/src/i18n 词典一致性：
  * 1. 各按域模块（locales/{zh-CN,en-US}/*）中英文 key 集合必须 100% 对齐；
  * 2. 跨模块禁止重复定义同名 key（避免展开合并时静默覆盖）；
- * 3. 所有词条值必须为非空字符串。
+ * 3. 校验空值与孤立词条，动态索引的候选 key 必须在代码中明确给出。
  */
+import { fileURLToPath } from 'node:url';
+import { resolve, sep } from 'node:path';
+import ts from 'typescript';
 import { ZH_COMMON } from '../src/i18n/locales/zh-CN/common.ts';
 import { EN_COMMON } from '../src/i18n/locales/en-US/common.ts';
 import { ZH_OVERVIEW } from '../src/i18n/locales/zh-CN/overview.ts';
@@ -81,10 +84,34 @@ for (const mod of MODULES) {
   }
 }
 
+// s.label、解构和 t('label')，以及作为配置传给 s[item.labelKey] 的字面量。
+// 只看业务代码的语法节点，忽略词典、注释、生成绑定和测试本身。
+function translationReferences() {
+  const src = fileURLToPath(new URL('../src/', import.meta.url));
+  const locales = resolve(src, 'i18n/locales') + sep;
+  const keys = new Set();
+  function visit(node) {
+    if (ts.isStringLiteralLike(node)) keys.add(node.text);
+    if (ts.isPropertyAccessExpression(node)) keys.add(node.name.text);
+    if (ts.isBindingElement(node)) keys.add((node.propertyName ?? node.name).text);
+    ts.forEachChild(node, visit);
+  }
+  for (const file of ts.sys.readDirectory(src, ['.ts', '.tsx', '.mts', '.cts'])) {
+    if (file === resolve(src, 'mygo.ts') || file.startsWith(locales)) continue;
+    visit(ts.createSourceFile(file, ts.sys.readFile(file), ts.ScriptTarget.Latest));
+  }
+  return keys;
+}
+
+const used = translationReferences();
+for (const [key, module] of seenZh) {
+  if (!used.has(key)) errors.push(`[${module}] 未引用词条: ${key}`);
+}
+
 if (errors.length > 0) {
   console.error(`[i18n] ✗ 发现 ${errors.length} 处词典一致性问题：`);
   for (const err of errors) console.error(`  - ${err}`);
   process.exit(1);
 }
 
-console.log(`[i18n] ✓ ${MODULES.length} 个词典模块共 ${seenZh.size} 个唯一 key 中英文一致、无重复覆盖`);
+console.log(`[i18n] ✓ ${MODULES.length} 个词典模块共 ${seenZh.size} 个唯一 key 中英文一致、无重复覆盖或孤立词条`);

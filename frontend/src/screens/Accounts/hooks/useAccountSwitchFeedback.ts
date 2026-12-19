@@ -13,7 +13,7 @@ export interface AccountSwitchBridge {
   ) => void;
 }
 
-export interface UseAccountSwitchFeedbackResult extends AccountSwitchBridge {
+interface UseAccountSwitchFeedbackResult extends AccountSwitchBridge {
   switchFeedbackByAccountId: Record<string, AccountOperationFeedback>;
 }
 

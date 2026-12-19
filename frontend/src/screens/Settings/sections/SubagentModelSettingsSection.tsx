@@ -18,7 +18,7 @@ import { SubagentModelDropdown } from './SubagentModelDropdown';
 import { SubagentRoleRulesSection } from './SubagentRoleRulesSection';
 import { PolicyGuardianSettingsCard } from './PolicyGuardianSettingsCard';
 
-export interface SubagentModelSettingsSectionProps {
+interface SubagentModelSettingsSectionProps {
   config: AppConfig | null;
   onUpdateConfig: (patch: Partial<AppConfig> & Record<string, unknown>) => void;
 }

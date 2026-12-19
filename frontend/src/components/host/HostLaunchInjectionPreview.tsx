@@ -15,7 +15,7 @@ import { readErrorMessage } from '../../utils/errorMessage';
 import { StudioSwitch } from '../ui/StudioSwitch';
 import { HostLaunchVerifyBanner } from './HostLaunchVerifyBanner';
 
-export interface HostLaunchInjectionPreviewProps {
+interface HostLaunchInjectionPreviewProps {
   hostKey: string;
 }
 

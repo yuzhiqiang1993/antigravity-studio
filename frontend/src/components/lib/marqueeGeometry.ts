@@ -34,16 +34,16 @@ export function buildMarqueeOutline(width: number, height: number, cornerRadius:
 export const MARQUEE_BASE_PERIMETER = 960;
 
 /** 彗尾标准比例。 */
-export const MARQUEE_STANDARD_BEAM_RATIO = 0.24;
+const MARQUEE_STANDARD_BEAM_RATIO = 0.24;
 
 /** 彗尾黄金弧长区间下限（dp）。 */
-export const MARQUEE_MIN_ARC = 180;
+const MARQUEE_MIN_ARC = 180;
 
 /** 彗尾黄金弧长区间上限（dp）。 */
-export const MARQUEE_MAX_ARC = 240;
+const MARQUEE_MAX_ARC = 240;
 
 /** 彗尾长度不得超过周长的比例。 */
-export const MARQUEE_MAX_BEAM_SHARE = 0.25;
+const MARQUEE_MAX_BEAM_SHARE = 0.25;
 
 /**
  * 计算彗尾弧长。
@@ -134,7 +134,7 @@ export function buildMarqueeRectGeometry(
   };
 }
 
-export interface MarqueePathTarget {
+interface MarqueePathTarget {
   moveTo(x: number, y: number): void;
   lineTo(x: number, y: number): void;
   arc(x: number, y: number, radius: number, startAngle: number, endAngle: number): void;

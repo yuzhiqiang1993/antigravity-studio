@@ -16,7 +16,7 @@ import type { TranslationContext } from '../../../i18n/types';
 
 export type AddAccountMode = 'BROWSER_OAUTH' | 'MANUAL_TOKEN';
 
-export interface AddAccountDraftViewProps {
+interface AddAccountDraftViewProps {
   t: TranslationContext['t'];
   mode: AddAccountMode;
   setMode: (mode: AddAccountMode) => void;
@@ -33,14 +33,14 @@ export interface AddAccountDraftViewProps {
   isSubmittingManual: boolean;
 }
 
-export interface AddAccountAuthFlowViewProps {
+interface AddAccountAuthFlowViewProps {
   startOAuth: (openBrowser: boolean) => Promise<void>;
   handleCopyAuthUrl: () => Promise<void>;
   handleCancelAuth: () => Promise<void>;
   submitManualCallback: () => Promise<void>;
 }
 
-export interface AddAccountCredentialImportViewProps {
+interface AddAccountCredentialImportViewProps {
   handlePasteFromClipboard: () => Promise<void>;
   handlePickJsonFiles: (files: File[]) => Promise<void>;
   handleImportTokens: () => Promise<void>;

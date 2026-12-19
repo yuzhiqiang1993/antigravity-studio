@@ -11,14 +11,14 @@ export const TICKER_IDLE_HOLD_MS = 2400;
 const MAX_QUEUE_SIZE = 8;
 const MAX_SEEN_IDS = 100;
 
-export interface TickerQueueOptions {
+interface TickerQueueOptions {
   /** 仅锁定当前展示项不自动切走（如鼠标悬停阅读时），空态来新请求仍立即展示。 */
   pauseAdvance?: boolean;
   minDwellMs?: number;
   idleHoldMs?: number;
 }
 
-export interface TickerQueueState<T extends TickerQueueItem> {
+interface TickerQueueState<T extends TickerQueueItem> {
   current: T | null;
   currentActive: boolean;
   queue: T[];
@@ -84,7 +84,7 @@ function enqueueBounded<T extends TickerQueueItem>(
   queue.push(item);
 }
 
-export interface TickerStepResult<T extends TickerQueueItem> {
+interface TickerStepResult<T extends TickerQueueItem> {
   currentItem: T | null;
   queuedCount: number;
   nextDelayMs: number;

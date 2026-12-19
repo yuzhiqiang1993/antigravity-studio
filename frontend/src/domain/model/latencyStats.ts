@@ -42,13 +42,13 @@ export interface LatencyLogLike {
 }
 
 /** 模型身份解析结果。 */
-export interface ResolvedModelIdentity {
+interface ResolvedModelIdentity {
   primaryModelId: string;
   displayName?: string | null;
 }
 
 /** 解析 `model_identity_json`。 */
-export function resolveModelIdentity(log: LatencyLogLike): ResolvedModelIdentity | null {
+function resolveModelIdentity(log: LatencyLogLike): ResolvedModelIdentity | null {
   const raw = log.model_identity_json;
   if (raw && raw.trim() !== '') {
     try {
@@ -104,7 +104,7 @@ function throughput(log: LatencyLogLike): number | null {
     ? value : null;
 }
 
-export function firstTokenSamples(logs: LatencyLogLike[]): number[] {
+function firstTokenSamples(logs: LatencyLogLike[]): number[] {
   const samples: number[] = [];
   for (const log of logs) {
     if (isSuccess(log) && hasFirstToken(log.first_token_ms)) samples.push(log.first_token_ms);
@@ -112,7 +112,7 @@ export function firstTokenSamples(logs: LatencyLogLike[]): number[] {
   return samples;
 }
 
-export function throughputSamples(logs: LatencyLogLike[]): number[] {
+function throughputSamples(logs: LatencyLogLike[]): number[] {
   const samples: number[] = [];
   for (const log of logs) {
     if (!isSuccess(log)) continue;
@@ -126,7 +126,7 @@ function mean(values: number[]): number | null {
   return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
 }
 
-export function averageGenerationTokensPerSecond(logs: LatencyLogLike[]): number | null {
+function averageGenerationTokensPerSecond(logs: LatencyLogLike[]): number | null {
   return mean(throughputSamples(logs));
 }
 
@@ -136,7 +136,7 @@ function percentileFromSorted(sorted: number[], percentile: number): number {
   return sorted[index];
 }
 
-export function calculatePercentile(values: number[], percentile: number): number {
+function calculatePercentile(values: number[], percentile: number): number {
   return percentileFromSorted([...values].sort((a, b) => a - b), percentile);
 }
 
@@ -246,7 +246,7 @@ export function calculateModelLatencyStats(logs: LatencyLogLike[]): ModelLatency
 }
 
 /** 汇总指标。 */
-export interface OverallSummary {
+interface OverallSummary {
   validStats: ModelLatencyStat[];
   totalCompletedRequests: number;
   activeModelCount: number;

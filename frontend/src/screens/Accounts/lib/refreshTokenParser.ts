@@ -5,7 +5,7 @@
  * 已识别的 JSON 必须通过结构与平台检查，不回退到正则扫描。
  */
 
-export interface RefreshTokenEntry {
+interface RefreshTokenEntry {
   token: string;
   email?: string | null;
   name?: string | null;

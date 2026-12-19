@@ -13,7 +13,7 @@ import {
 import { resolveAccountTierBadge } from '../../../domain/quota/tierBadgeStyle';
 import { AccountTierBadge } from '../cards/AccountCardBadges';
 
-export interface PoolQuotaMemberListProps {
+interface PoolQuotaMemberListProps {
   members: PoolMemberQuotaItem[];
   accountsById: Map<string, AccountInfo>;
   quotas: Record<string, AccountQuotaSnapshot>;

@@ -6,7 +6,7 @@ import { useThemeStore } from './useThemeStore';
 
 const configReadGuard = createLatestRequestGuard();
 
-export interface ConfigState {
+interface ConfigState {
   config: AppConfig | null;
   fetchConfig: () => Promise<AppConfig | null>;
   saveConfig: (cfg: AppConfig) => Promise<void>;

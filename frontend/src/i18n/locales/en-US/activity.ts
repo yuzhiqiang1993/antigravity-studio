@@ -100,7 +100,6 @@ export const EN_ACTIVITY = {
   activityMetricLatencyDrillTitle: "Click to open model latency drill-down",
   activityBadgeSubagent: "Subagent",
   activityBadgeSubagentTitle: "This request came from a Subagent session",
-  activityTokenTooltip: "Input $input · Output $output · Cache read $cache",
   activityDefaultAccount: "Default Account",
   activityDetailStatusPrefix: "Upstream returned status",
   activityDetailOfficialAccount: "Official passthrough",

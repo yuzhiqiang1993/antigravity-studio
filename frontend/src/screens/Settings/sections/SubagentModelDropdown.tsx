@@ -9,7 +9,7 @@ import {
 } from '../../../components/ui/StudioMenu';
 import type { SubagentModelCandidate } from '../lib/subagentModelUtils';
 
-export interface SubagentModelDropdownProps {
+interface SubagentModelDropdownProps {
   selectedModelId: string | null | undefined;
   candidates: SubagentModelCandidate[];
   groupedCandidates: [string, SubagentModelCandidate[]][];

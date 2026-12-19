@@ -1,8 +1,8 @@
 import type { AccountQuotaSnapshot, ModelQuotaInfo } from '../../types';
 
-export type Capability = 'supported' | 'disabled' | 'unknown';
-export type NewModelCohort = 'enabled' | 'unopened' | 'partial' | 'unknown';
-export type CapabilityFilter = 'all' | 'opus55' | 'hydrogen';
+type Capability = 'supported' | 'disabled' | 'unknown';
+type NewModelCohort = 'enabled' | 'unopened' | 'partial' | 'unknown';
+type CapabilityFilter = 'all' | 'opus55' | 'hydrogen';
 export type SchedulingGroup = 'gemini' | 'claude';
 
 export interface FeatureModelCapability {
@@ -47,7 +47,7 @@ function isInternalOrSyntheticModel(id: string): boolean {
 }
 
 /** 动态提取 Gemini 4+ 旗舰代号（仅用于无 agentSortOrder 的旧快照回退，不限制新模型展示）。 */
-export function extractGeminiFeatureCode(id: string): string | null {
+function extractGeminiFeatureCode(id: string): string | null {
   const lower = String(id || '').trim().toLowerCase();
   if (isInternalOrSyntheticModel(lower)) {
     return null;
@@ -179,7 +179,7 @@ export function extractFeatureCapabilities(snapshot?: AccountQuotaSnapshot | nul
  * 通用 Claude 家族 + 版本号算分（零具体型号版本正则）。
  * 家族权重：opus (1000) > sonnet (300) > haiku (100)；版本权重：major * 100 + minor * 10。
  */
-export function scoreClaudeModel(model: Pick<ModelQuotaInfo, 'id'>): { tier: string; major: number; minor: number; score: number } | null {
+function scoreClaudeModel(model: Pick<ModelQuotaInfo, 'id'>): { tier: string; major: number; minor: number; score: number } | null {
   const lowerID = String(model.id || '').trim().toLowerCase();
   if (!lowerID || /-weekly$|-5h$/i.test(lowerID) || /^model_placeholder_m\d+$/i.test(lowerID)) {
     return null;

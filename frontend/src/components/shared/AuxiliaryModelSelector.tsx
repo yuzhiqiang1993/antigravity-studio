@@ -6,7 +6,7 @@ import { useTranslation } from '../../i18n';
 import { StudioDropdownMenu, StudioDropdownMenuItem } from '../ui/StudioMenu';
 import { buildOptimizeModelChoices, type OptimizeModelChoice } from '../../domain/host/cdpLogic';
 
-export interface AuxiliaryModelSelectorProps {
+interface AuxiliaryModelSelectorProps {
   activeModel: string;
   options: TitleModelOption[] | null;
   disabled?: boolean;

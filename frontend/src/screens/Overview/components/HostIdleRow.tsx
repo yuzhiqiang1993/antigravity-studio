@@ -15,7 +15,7 @@ import { getHostMeta } from '../../../domain/topology/hostMeta';
 import type { HostChannelActionHandlers } from './HostChannelActions';
 import { HostUpdateBadge } from './HostUpdateBadge';
 
-export interface HostIdleRowProps {
+interface HostIdleRowProps {
   hostKey: HostKey;
   host?: HostDetailedStatus;
   missingHostStatus: string;

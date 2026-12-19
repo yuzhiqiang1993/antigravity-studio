@@ -1,4 +1,4 @@
-export interface QuotaPercentSource {
+interface QuotaPercentSource {
   remainingFraction?: number | null;
   percentage?: number | null;
   isExhausted?: boolean | null;

@@ -7,7 +7,7 @@ import { ResolvedAccountTierBadge } from '../components/shared/ResolvedAccountTi
 import { TrayExpandDetail } from './TrayExpandDetail';
 import type { TrayCopy } from './trayTokens';
 
-export function compactSourceLabel(source: string): string {
+function compactSourceLabel(source: string): string {
   const s = source.trim();
   if (/antigravity for vs code/i.test(s)) return 'VS Code';
   if (/antigravity ide/i.test(s)) return 'IDE';
@@ -19,7 +19,7 @@ export function compactSourceLabel(source: string): string {
 /**
  * 将 HH:mm:ss 紧凑为 HH:mm 用于账本第 4 列对齐，完整秒级时间在悬停与展开态展示。
  */
-export function compactMinuteTime(timeStr: string): string {
+function compactMinuteTime(timeStr: string): string {
   if (!timeStr) return '--:--';
   const trimmed = timeStr.trim();
   const match = trimmed.match(/^(\d{1,2}:\d{2})(?::\d{2})?$/);
@@ -32,7 +32,7 @@ export function compactMinuteTime(timeStr: string): string {
 /**
  * 压缩单行调度说明：去掉已展示的账号后缀与翻译腔冗余词。
  */
-export function compactDispatchReason(reason: string, accountDisplay: string): string {
+function compactDispatchReason(reason: string, accountDisplay: string): string {
   if (!reason) return '';
   let text = reason.trim();
   if (accountDisplay && accountDisplay !== '--') {
@@ -56,7 +56,7 @@ export function compactDispatchReason(reason: string, accountDisplay: string): s
     .replace(/^按负载均衡$/, '按权重轮流分配');
 }
 
-export interface TrayDispatchRowItemProps {
+interface TrayDispatchRowItemProps {
   dispatch: TickerAttribution;
   isExpanded: boolean;
   isDark: boolean;

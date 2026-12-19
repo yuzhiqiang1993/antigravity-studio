@@ -17,7 +17,7 @@ import {
 import { useSingleAccountWakeSession } from './useSingleAccountWakeSession';
 import { useBatchAccountWakeSession } from './useBatchAccountWakeSession';
 
-export interface AccountWakeDialogProps {
+interface AccountWakeDialogProps {
   accounts: AccountInfo[];
   quotas: Record<string, AccountQuotaSnapshot>;
   isPrivacyMode: boolean;

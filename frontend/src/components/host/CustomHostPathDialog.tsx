@@ -12,7 +12,7 @@ import { StudioTextField } from '../ui/StudioTextField';
 import { StudioButton } from '../ui/StudioButton';
 import { HostLaunchInjectionPreview } from './HostLaunchInjectionPreview';
 
-export interface UseCustomHostPathDialogOptions {
+interface UseCustomHostPathDialogOptions {
   config?: AppConfig | Pick<AppConfig, 'custom_host_paths' | 'custom_host_launch_args'> | null;
   hostMap?: Record<string, HostDetailedStatus | undefined>;
   onSaved?: () => void;
@@ -103,7 +103,7 @@ export function useCustomHostPathDialog({
   return { openHostPathDialog, hostPathDialog };
 }
 
-export interface CustomHostPathDialogProps {
+interface CustomHostPathDialogProps {
   hostKey: string;
   hostTitle: string;
   initialPath: string;
@@ -116,7 +116,7 @@ export interface CustomHostPathDialogProps {
 type PathStatus = 'empty' | 'checking' | 'valid' | 'not-found';
 type LaunchArgsError = 'newline' | 'unclosed-quote' | null;
 
-export const CustomHostPathDialog: React.FC<CustomHostPathDialogProps> = ({
+const CustomHostPathDialog: React.FC<CustomHostPathDialogProps> = ({
   hostKey,
   hostTitle,
   initialPath,

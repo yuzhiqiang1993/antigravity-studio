@@ -29,7 +29,6 @@ export {
   resolveAccountTier,
   resolveUltraTier,
   type ResolvedTier,
-  type ResolvedUltraTier,
   type UltraTier,
   type UltraTierPreference,
   type UltraTierSource,
@@ -239,7 +238,7 @@ export function formatAccountCardDate(timestampMs: number): string {
 }
 
 /** 格式化配额重置时间 (MM/dd HH:mm) */
-export function formatQuotaResetTime(resetEpochSeconds?: number | null): string | null {
+function formatQuotaResetTime(resetEpochSeconds?: number | null): string | null {
   if (!resetEpochSeconds || resetEpochSeconds <= 0) return null;
   const d = new Date(resetEpochSeconds * 1000);
   if (Number.isNaN(d.getTime())) return null;
@@ -386,7 +385,7 @@ export function effectiveClaudeActive(state: AccountCardState): boolean {
     ((family?.includes('claude') ?? false) || family === 'mixed');
 }
 
-export function accountMarqueeBeamCount(state: AccountCardState): 0 | 1 {
+function accountMarqueeBeamCount(state: AccountCardState): 0 | 1 {
   if (state.isActivelyServing !== true) return 0;
   if (state.modelTab === 'CLAUDE') return effectiveClaudeActive(state) ? 1 : 0;
   return effectiveGeminiActive(state) ? 1 : 0;

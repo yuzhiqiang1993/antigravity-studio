@@ -21,7 +21,7 @@ export interface HubPinItem {
   opacity?: number;
 }
 
-export interface StudioGatewayHubProps {
+interface StudioGatewayHubProps {
   gatewayPort: number;
   isGatewayRunning: boolean;
   totalRequestsToday: number;

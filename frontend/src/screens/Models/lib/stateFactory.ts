@@ -20,7 +20,7 @@ import type {
  */
 
 /** 官方模型卡片状态入参。 */
-export interface OfficialCardStateParams {
+interface OfficialCardStateParams {
   group: GroupedOfficialModel;
   disabledCatalogModelIds: ReadonlySet<string>;
   policyIndex: OfficialPolicyIndex;
@@ -100,7 +100,7 @@ export function buildOfficialMetaInfo(group: GroupedOfficialModel): ModelMetaInf
 }
 
 /** 自定义模型卡片状态入参。 */
-export interface CustomCardStateParams {
+interface CustomCardStateParams {
   model: ProviderModelBinding;
   policy?: ModelCompressionPolicy | null;
   onEditModel: () => void;

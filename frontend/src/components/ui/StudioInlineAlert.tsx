@@ -3,9 +3,9 @@ import { AlertCircle, AlertTriangle, CheckCircle2, Info } from 'lucide-react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 
-export type StudioInlineAlertVariant = 'error' | 'warning' | 'info' | 'success';
+type StudioInlineAlertVariant = 'error' | 'warning' | 'info' | 'success';
 
-export interface StudioInlineAlertProps {
+interface StudioInlineAlertProps {
   variant?: StudioInlineAlertVariant;
   title?: React.ReactNode;
   children: React.ReactNode;

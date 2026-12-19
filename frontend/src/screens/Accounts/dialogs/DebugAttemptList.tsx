@@ -4,9 +4,9 @@ import type { AccountAPIDebugAttempt, AccountAPIDebugResult } from '../../../typ
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { useTranslation } from '../../../i18n';
 
-export type StatusTone = 'success' | 'warning' | 'error' | 'neutral';
+type StatusTone = 'success' | 'warning' | 'error' | 'neutral';
 
-export function statusTone(code: number): StatusTone {
+function statusTone(code: number): StatusTone {
   if (!code) return 'neutral';
   if (code < 300) return 'success';
   if (code < 400 || code === 401 || code === 429) return 'warning';
@@ -68,7 +68,7 @@ export const DEBUG_DIVIDER_STYLE: React.CSSProperties = {
   borderColor: 'var(--md-sys-color-outline-variant)',
 };
 
-export interface DebugAttemptListProps {
+interface DebugAttemptListProps {
   result: AccountAPIDebugResult | null;
   loading: boolean;
   attemptIndex: number;

@@ -13,7 +13,7 @@ import {
   StudioMenuSectionLabel,
 } from '../../../components/ui/StudioMenu';
 
-export interface HostUpdateBadgeProps {
+interface HostUpdateBadgeProps {
   hostKey: HostKey;
   latestVersion: string;
   updateUrl: string;

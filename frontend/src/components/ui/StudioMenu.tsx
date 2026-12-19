@@ -12,7 +12,7 @@ import { StudioAnimatedIcon } from './StudioAnimatedIcon';
  * - 点击外部关闭；Esc 关闭；
  * - 遵循 1:1 绝对等字号法则（菜单项与触发器一律 12px text-xs）。
  */
-export interface StudioDropdownMenuProps {
+interface StudioDropdownMenuProps {
   open: boolean;
   onClose: () => void;
   children: React.ReactNode;
@@ -127,7 +127,7 @@ export const StudioMenuDivider: React.FC<{ className?: string }> = ({ className 
   />
 );
 
-export interface StudioDropdownMenuItemProps {
+interface StudioDropdownMenuItemProps {
   text: React.ReactNode;
   onClick?: () => void;
   /** 选中态（显示勾选槽） */
@@ -306,7 +306,7 @@ export interface StudioSelectOption<T> {
   title?: string;
 }
 
-export interface StudioSelectProps<T> {
+interface StudioSelectProps<T> {
   value: T;
   options: StudioSelectOption<T>[];
   onChange: (value: T) => void;

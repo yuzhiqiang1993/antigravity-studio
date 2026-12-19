@@ -25,7 +25,7 @@ function totalActiveFilterCount(f: ActivityFilterState): number {
   );
 }
 
-export interface ActivityMasterHeaderProps {
+interface ActivityMasterHeaderProps {
   timeRange: string;
   customRange: CustomDateRange | null;
   onTimeRangeChange: (value: string) => void;
@@ -60,7 +60,7 @@ export interface ActivityMasterHeaderProps {
   s: I18nDictionary;
 }
 
-export interface ActivityLatencyStripProps {
+interface ActivityLatencyStripProps {
   stats: {
     cache_hit_rate: number;
     cache_samples: number;

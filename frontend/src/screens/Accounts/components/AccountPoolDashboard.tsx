@@ -319,7 +319,7 @@ function resolveEffectiveDisableReason(
  *
  * 控制项和池概览分组排列，空间不足时按控件组换行。
  */
-export interface AccountPoolDashboardProps {
+interface AccountPoolDashboardProps {
   accounts: AccountInfo[];
   totalAccountCount?: number;
   poolAccountCount: number;

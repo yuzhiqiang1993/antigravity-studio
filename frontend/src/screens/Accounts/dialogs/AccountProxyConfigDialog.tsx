@@ -21,7 +21,7 @@ const PROTOCOLS: { value: 'http' | 'socks5'; label: string }[] = [
  *
  * 分段选择「跟随全局」/「配置独立专属代理」；独立模式展开协议/主机/端口/用户名/密码与连通性测试。
  */
-export interface AccountProxyTestResult {
+interface AccountProxyTestResult {
   success: boolean;
   latencyMs: number;
   warning?: string | null;
@@ -30,7 +30,7 @@ export interface AccountProxyTestResult {
   countryName?: string | null;
 }
 
-export interface AccountProxyConfigDialogProps {
+interface AccountProxyConfigDialogProps {
   account: AccountInfo;
   onDismiss: () => void;
   onSave: (config: AccountProxyConfig | null) => void | Promise<void>;

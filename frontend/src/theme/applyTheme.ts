@@ -15,7 +15,7 @@ export function resolveThemeAccentHex(paletteId: string, isDark: boolean): strin
   return (Palettes[normalizedId] || Palettes.white).light.primary;
 }
 
-export interface ThemeAppearance {
+interface ThemeAppearance {
   isDark: boolean;
   paletteId: ThemePaletteId;
   scheme: MD3ColorScheme;

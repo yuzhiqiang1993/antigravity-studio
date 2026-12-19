@@ -104,7 +104,7 @@ const DetailItem: React.FC<{
   </div>
 );
 
-export interface ReasoningDetailDialogProps {
+interface ReasoningDetailDialogProps {
   modelName: string;
   reasoningLevels: string[];
   onDismiss: () => void;
@@ -174,7 +174,7 @@ export const ReasoningDetailDialog: React.FC<ReasoningDetailDialogProps> = ({
   );
 };
 
-export interface MultimodalDetailDialogProps {
+interface MultimodalDetailDialogProps {
   modelName: string;
   supportsVision: boolean;
   onDismiss: () => void;
@@ -223,7 +223,7 @@ export const MultimodalDetailDialog: React.FC<MultimodalDetailDialogProps> = ({
   );
 };
 
-export interface ModelInfoDialogProps {
+interface ModelInfoDialogProps {
   meta: ModelMetaInfo;
   onDismiss: () => void;
 }

@@ -4,7 +4,7 @@ import { sameContextBreakdown } from '../domain/model/contextBreakdown';
 import { firstNonEmpty, normalizeHostKey } from '../domain/topology/types';
 import { createLatestRequestGuard } from '../utils/latestRequestGuard';
 
-export function mapSessionToTrack(s: ActiveSessionInput): ActiveSessionTrack {
+function mapSessionToTrack(s: ActiveSessionInput): ActiveSessionTrack {
   let phase: 'forward' | 'thinking' | 'streaming' | 'completed' = 'forward';
   const fp = String(s.flow_phase || s.phase || '').toUpperCase();
   if (fp === 'THINKING') phase = 'thinking';
@@ -36,7 +36,7 @@ export function mapSessionToTrack(s: ActiveSessionInput): ActiveSessionTrack {
   };
 }
 
-export function activeSessionTracksEqual(a: ActiveSessionTrack[], b: ActiveSessionTrack[]): boolean {
+function activeSessionTracksEqual(a: ActiveSessionTrack[], b: ActiveSessionTrack[]): boolean {
   if (a === b) return true;
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {

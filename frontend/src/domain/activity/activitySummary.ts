@@ -68,7 +68,7 @@ export function upsertActivityLogs(
 }
 
 // 时长拆分；无有效样本时返回 null，由卡片显示“--”，不能用 0 冒充真实测量值。秒级耗时保留 2 位小数。
-export function splitDuration(ms?: number | null): { value: string; unit: string } | null {
+function splitDuration(ms?: number | null): { value: string; unit: string } | null {
   if (ms == null || !Number.isFinite(ms) || ms <= 0) return null;
   if (ms < 1000) return { value: `${Math.round(ms)}`, unit: 'ms' };
   return { value: (ms / 1000).toFixed(2), unit: 's' };
@@ -112,7 +112,7 @@ export function resolveActivitySummaryMetrics(stats: ActivityStatsSnapshot) {
   };
 }
 
-export function activityColumnLabels(s: I18nDictionary) {
+function activityColumnLabels(s: I18nDictionary) {
   return {
     colTime: s.activityColTime,
     colAction: s.activityColAction,

@@ -19,7 +19,7 @@ export interface ProviderAdvancedFields {
   isFetching: boolean;
 }
 
-export interface ProviderAdvancedSectionProps extends ProviderAdvancedFields {
+interface ProviderAdvancedSectionProps extends ProviderAdvancedFields {
   showAdvanced: boolean;
   onToggleAdvanced: () => void;
 }

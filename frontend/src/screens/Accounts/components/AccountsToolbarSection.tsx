@@ -9,7 +9,7 @@ import { accountProxyConfigs, sameProxyConfigs, useEgressRegionStore } from '../
 import type { useAccountsView, useScreenRelay, useAccountList, useAccountCommands } from '../hooks/useAccountsScreenModel';
 import type { useAccountsDialogState } from '../hooks/useAccountsDialogState';
 
-export interface AccountsToolbarSectionProps {
+interface AccountsToolbarSectionProps {
   view: ReturnType<typeof useAccountsView>;
   dialogs: ReturnType<typeof useAccountsDialogState>;
   relay: ReturnType<typeof useScreenRelay>;

@@ -18,7 +18,7 @@ import {
 import { RingQuotaMatrixBlock } from './AccountQuotaViews';
 import type { AccountCardViewModel } from './useAccountCardViewModel';
 
-export interface AccountCardBodyProps {
+interface AccountCardBodyProps {
   vm: AccountCardViewModel;
   state: AccountCardState;
   actions: AccountCardActions;

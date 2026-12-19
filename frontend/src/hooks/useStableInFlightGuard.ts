@@ -3,9 +3,9 @@ import { useInFlightSessionStore } from '../stores/useInFlightSessionStore';
 import { countLiveInFlightSessions } from '../domain/update/updatePresentation';
 
 /** 网关在途计数从 >0 归零后的空闲稳定防抖窗口（规避 Agent 多轮工具调用间隙 1→0→1 抖动）。 */
-export const IN_FLIGHT_IDLE_STABLE_MS = 2000;
+const IN_FLIGHT_IDLE_STABLE_MS = 2000;
 
-export interface StableInFlightGuard {
+interface StableInFlightGuard {
   /** 过滤 is_retiring 后的实时在途会话数 */
   liveCount: number;
   /** 刚从活跃降到 0、正处于 2 秒稳定观察期 */

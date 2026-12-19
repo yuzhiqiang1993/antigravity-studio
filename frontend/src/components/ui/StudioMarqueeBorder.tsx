@@ -9,7 +9,7 @@ import {
   type MarqueeRectGeometry,
 } from '../lib/marqueeGeometry';
 
-export interface StudioMarqueeBorderProps {
+interface StudioMarqueeBorderProps {
   enabled?: boolean;
   cornerRadius?: number;
   strokeWidth?: number;
@@ -102,7 +102,7 @@ function registerMarqueePainter(paint: (nowMs: number) => void): () => void {
 }
 
 /** 解析浏览器 getComputedStyle 返回的 rgb()/rgba()/color(srgb ...) 或 #hex 颜色。 */
-export function parseMarqueeColor(raw: string): RgbaColor {
+function parseMarqueeColor(raw: string): RgbaColor {
   const trimmed = raw.trim();
   const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(trimmed);
   if (hex) {

@@ -497,7 +497,7 @@ function ExperimentsEmptyState({ s, onClear }: ExperimentsEmptyStateProps) {
   );
 }
 
-export interface HostDeveloperModeCardProps {
+interface HostDeveloperModeCardProps {
   config: AppConfig | null;
 }
 

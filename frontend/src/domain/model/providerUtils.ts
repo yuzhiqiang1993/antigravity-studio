@@ -197,7 +197,7 @@ export function vertexEndpointPreview(baseUrl: string, projectId: string, locati
 }
 
 /** 协议说明文案 key。 */
-export type ProtocolDescriptionKey =
+type ProtocolDescriptionKey =
   | 'providerProtocolOpenAIChatDesc'
   | 'providerProtocolAnthropicDesc'
   | 'providerProtocolGeminiDesc'

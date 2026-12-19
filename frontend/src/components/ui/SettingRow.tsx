@@ -2,7 +2,7 @@ import React from 'react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 
-export interface SettingRowProps {
+interface SettingRowProps {
   /** 行首图标。 */
   icon: React.ReactNode;
   /** 主标题。 */
@@ -69,7 +69,7 @@ export const SettingRow: React.FC<SettingRowProps> = ({
   </div>
 );
 
-export interface SettingsCardTitleProps {
+interface SettingsCardTitleProps {
   icon: React.ReactNode;
   title: React.ReactNode;
 }
@@ -79,7 +79,7 @@ export interface SettingsCardTitleProps {
  *
  * 图标 18px primary 着色 + 标题 `titleMedium`，间距 `AppTokens.Spacing.sm`（8px）。
  */
-export const SettingsCardTitle: React.FC<SettingsCardTitleProps> = ({ icon, title }) => (
+const SettingsCardTitle: React.FC<SettingsCardTitleProps> = ({ icon, title }) => (
   <div className="flex items-center gap-2">
     <span className="shrink-0" style={{ color: 'var(--md-sys-color-primary)' }}>
       {icon}
@@ -88,7 +88,7 @@ export const SettingsCardTitle: React.FC<SettingsCardTitleProps> = ({ icon, titl
   </div>
 );
 
-export interface SettingsCardProps {
+interface SettingsCardProps {
   title: React.ReactNode;
   icon: React.ReactNode;
   children: React.ReactNode;

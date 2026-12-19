@@ -15,7 +15,7 @@ import { useAccountCardViewModel } from '../cards/useAccountCardViewModel';
 import { AccountCardFooter } from '../cards/AccountCardFooter';
 import { AccountCardBody } from '../cards/AccountCardBody';
 
-export interface AccountCardProps {
+interface AccountCardProps {
   account: AccountCardUiModel;
   quotaSnapshot?: AccountQuotaSnapshot | null;
   state: AccountCardState;

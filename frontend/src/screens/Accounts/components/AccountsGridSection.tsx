@@ -11,7 +11,7 @@ import type { useAccountsView, useScreenRelay, useAccountList } from '../hooks/u
 
 const EMPTY_RELAY_BY_GROUP: NonNullable<AccountCardState['relayByGroup']> = {};
 
-export interface AccountsGridSectionProps {
+interface AccountsGridSectionProps {
   hasNavigateToSession: boolean;
   view: ReturnType<typeof useAccountsView>;
   relay: ReturnType<typeof useScreenRelay>;

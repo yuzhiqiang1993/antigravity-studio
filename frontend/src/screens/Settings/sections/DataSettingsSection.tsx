@@ -17,7 +17,7 @@ import { PricingFileSetting, PricingOverrideSettings } from './PricingSettings';
 const DEFAULT_RETENTION_DAYS = 7;
 const RETENTION_DAY_OPTIONS = [3, DEFAULT_RETENTION_DAYS, 14, 30];
 
-export interface DataSettingsSectionProps {
+interface DataSettingsSectionProps {
   config: AppConfig | null;
   onUpdateConfig: (patch: Partial<AppConfig> & Record<string, unknown>) => void;
 }

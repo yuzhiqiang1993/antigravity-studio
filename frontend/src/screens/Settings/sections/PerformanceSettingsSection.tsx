@@ -13,7 +13,7 @@ import { StudioSwitch } from '../../../components/ui/StudioSwitch';
 
 const SESSION_AUTO_REFRESH_INTERVALS = [0, 10, 30, 60, 300];
 
-export interface PerformanceSettingsSectionProps {
+interface PerformanceSettingsSectionProps {
   enabled: boolean;
 }
 

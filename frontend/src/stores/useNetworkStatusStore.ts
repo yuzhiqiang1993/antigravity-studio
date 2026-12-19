@@ -5,23 +5,23 @@ import { readErrorMessage } from '../utils/errorMessage';
 import { useEgressRegionStore } from './useEgressRegionStore';
 import { notify } from './useNotificationStore';
 
-export const NORMAL_AUTO_PROBE_COOLDOWN_MS = 30_000;
-export const ISSUE_AUTO_PROBE_COOLDOWN_MS = 10_000;
-export const AUTO_DIAGNOSE_COOLDOWN_MS = 60_000;
+const NORMAL_AUTO_PROBE_COOLDOWN_MS = 30_000;
+const ISSUE_AUTO_PROBE_COOLDOWN_MS = 10_000;
+const AUTO_DIAGNOSE_COOLDOWN_MS = 60_000;
 
-export interface ProbeCurrentNetworkOptions {
+interface ProbeCurrentNetworkOptions {
   force?: boolean;
   routeChanged?: boolean;
   autoDiagnoseOnFailure?: boolean;
   refreshRegions?: boolean;
 }
 
-export interface RunDiagnosisOptions {
+interface RunDiagnosisOptions {
   silent?: boolean;
   errorTitlePrefix?: string;
 }
 
-export interface NetworkStatusState {
+interface NetworkStatusState {
   current: CurrentNetworkStatus | null;
   isProbing: boolean;
   lastProbedAt: number;

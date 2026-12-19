@@ -6,12 +6,12 @@ import { create } from 'zustand';
  */
 export type NoticeKind = 'SUCCESS' | 'ERROR' | 'WARNING' | 'INFO';
 
-export interface NoticeAction {
+interface NoticeAction {
   label: string;
   onClick: () => void | Promise<void>;
 }
 
-export interface NoticeState {
+interface NoticeState {
   message: string;
   kind: NoticeKind;
   id: number;
@@ -22,7 +22,7 @@ export interface NoticeState {
 /**
  * 全局确认对话框状态
  */
-export interface ConfirmDialogState {
+interface ConfirmDialogState {
   title: React.ReactNode;
   message: React.ReactNode;
   confirmLabel?: string;

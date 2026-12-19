@@ -51,7 +51,6 @@ export const EN_OVERVIEW = {
   hostExtensionOnboardingShort: "Official extension ready to forward",
   hostCliOnboardingShort: "Command-line tool for your terminal",
   hostIdeOnboardingShort: "Standalone official IDE",
-  hostCliInstallPosix: "Copy POSIX",
   hostCliInstallManual: "Install",
   hostCliInstallManualHint: "Visit the official site for manual installation instructions for your platform",
   hostStatusStopped: "Stopped",

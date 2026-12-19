@@ -2,7 +2,7 @@ import React, { useEffect, useState, useRef } from 'react';
 import { X } from 'lucide-react';
 import { StudioModalBackdrop } from './StudioModalBackdrop';
 
-export interface StudioDialogScaffoldProps {
+interface StudioDialogScaffoldProps {
   /** 对话框标题（bare 模式下可选） */
   title?: React.ReactNode;
   /** 关闭回调 */
@@ -155,7 +155,7 @@ export const StudioDialogScaffold: React.FC<StudioDialogScaffoldProps> = ({
   );
 };
 
-export interface SkeletonCardProps {
+interface SkeletonCardProps {
   /** 骨架卡高度，默认 72px */
   height?: number;
   className?: string;

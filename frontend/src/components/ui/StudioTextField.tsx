@@ -3,13 +3,13 @@ import { Eye, EyeOff, X } from 'lucide-react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 
-export interface StudioInputClearButtonProps {
+interface StudioInputClearButtonProps {
   onClick: () => void;
   className?: string;
   size?: number;
 }
 
-export const StudioInputClearButton: React.FC<StudioInputClearButtonProps> = ({
+const StudioInputClearButton: React.FC<StudioInputClearButtonProps> = ({
   onClick,
   className,
   size = 14,
@@ -33,9 +33,9 @@ export const StudioInputClearButton: React.FC<StudioInputClearButtonProps> = ({
   </button>
 );
 
-export type StudioTextFieldSurface = 'default' | 'card' | 'subtle';
+type StudioTextFieldSurface = 'default' | 'card' | 'subtle';
 
-export interface StudioTextFieldProps {
+interface StudioTextFieldProps {
   value?: string;
   onValueChange?: (value: string) => void;
   onChange?: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void;

@@ -1,5 +1,12 @@
 import React from 'react';
-import type { DailyUsageBucket } from '../../../types/ipc';
+import {
+  TREND_PLOT_BOTTOM,
+  TREND_PLOT_HEIGHT,
+  TREND_PLOT_LEFT,
+  TREND_PLOT_TOP,
+  TREND_SVG_HEIGHT,
+  type TrendBarRect,
+} from '../../../domain/usage/chartGeometry';
 import {
   compactTokens,
   formatCompactCnyAxis,
@@ -8,34 +15,11 @@ import {
   formatUsageAxisLabel,
 } from '../../../domain/usage/usageNumberFormatter';
 import {
-  bucketDimensionTokens,
-  type TrendSlot,
   type UsageCurrency,
   type UsageTokenDimension,
   type UsageTrendMetric,
 } from '../../../domain/usage/usageWorkbench';
 import { useTranslation } from '../../../i18n';
-
-export const TREND_SVG_HEIGHT = 134;
-export const TREND_PLOT_LEFT = 46;
-export const TREND_PLOT_RIGHT_PAD = 18;
-export const TREND_PLOT_TOP = 10;
-export const TREND_PLOT_BOTTOM = TREND_SVG_HEIGHT - 22;
-export const TREND_PLOT_HEIGHT = TREND_PLOT_BOTTOM - TREND_PLOT_TOP;
-
-export interface TrendBarRect {
-  slot: TrendSlot;
-  slotIdx: number;
-  x: number;
-  w: number;
-  cx: number;
-  barX: number;
-  barY: number;
-  barW: number;
-  barH: number;
-  value: number;
-  hasActiveUnpricedCall: boolean;
-}
 
 export function formatBucketClockLabel(rawDate: string, isHourly: boolean, isEnglish: boolean): string {
   if (!rawDate) return '';
@@ -72,7 +56,7 @@ export function formatIdleGapRange(
   return isHourly ? `${start.slice(0, 2)}–${end.slice(0, 2)}` : `${start}–${end}`;
 }
 
-export function formatCompactUsdAxis(value: number): string {
+function formatCompactUsdAxis(value: number): string {
   if (value <= 0) return '$0';
   if (value >= 1000) return `$${(value / 1000).toFixed(1).replace(/\.0$/, '')}K`;
   if (value >= 100) return `$${Math.round(value)}`;
@@ -95,87 +79,11 @@ export function formatTrendCostCompact(
 }
 
 /** 统一趋势图 Token Y 轴格式：中文保持「万/亿」体系，英文使用 K/M/B，不中途分裂单位制。 */
-export function formatTrendTokenAxis(value: number, isEnglish: boolean): string {
+function formatTrendTokenAxis(value: number, isEnglish: boolean): string {
   const safe = Math.max(0, Math.round(value));
   if (safe <= 0) return '0';
   if (isEnglish) return compactTokens(safe);
   return formatTokens(safe, false).replace(/\s+/g, '');
-}
-
-function slotMetricValue(
-  bucket: DailyUsageBucket,
-  metric: UsageTrendMetric,
-  focusedDimension: UsageTokenDimension | null,
-  currency: UsageCurrency,
-  cnyRate: number,
-): number {
-  if (focusedDimension) return bucketDimensionTokens(bucket, focusedDimension);
-  if (metric === 'cost') {
-    const usd = Math.max(0, bucket.cost_usd ?? 0);
-    return currency === 'cny' ? usd * cnyRate : usd;
-  }
-  if (metric === 'calls') return Math.max(0, bucket.call_count ?? 0);
-  return Math.max(0, bucket.total_tokens ?? 0);
-}
-
-export function computeTrendBarRects(params: {
-  slots: TrendSlot[];
-  plotWidth: number;
-  metric: UsageTrendMetric;
-  focusedDimension: UsageTokenDimension | null;
-  currency: UsageCurrency;
-  cnyRate: number;
-}) {
-  const { slots, plotWidth, metric, focusedDimension, currency, cnyRate } = params;
-  const values = slots.map((slot) =>
-    slot.kind === 'bucket'
-      ? slotMetricValue(slot.bucket, metric, focusedDimension, currency, cnyRate)
-      : 0,
-  );
-  const rawMax = values.length > 0 ? Math.max(0, ...values) : 0;
-  const axisMax = rawMax > 0 ? rawMax : 1;
-
-  let peakSlotIdx = -1;
-  if (rawMax > 0) {
-    for (let i = 0; i < values.length; i += 1) {
-      if (values[i] >= (peakSlotIdx >= 0 ? values[peakSlotIdx] : 0)) peakSlotIdx = i;
-    }
-  }
-
-  const gapWidth = Math.min(36, Math.max(26, plotWidth * 0.09));
-  const gapCount = slots.filter((s) => s.kind === 'idle_gap').length;
-  const bucketCount = slots.length - gapCount;
-  const bucketStep = bucketCount > 0 ? Math.max(40, plotWidth - gapCount * gapWidth) / bucketCount : plotWidth;
-
-  const rects: TrendBarRect[] = [];
-  let cursor = TREND_PLOT_LEFT;
-  for (let i = 0; i < slots.length; i += 1) {
-    const slot = slots[i];
-    const w = slot.kind === 'idle_gap' ? gapWidth : bucketStep;
-    const cx = cursor + w / 2;
-    const val = values[i];
-    const ratio = rawMax > 0 ? Math.min(1, Math.max(0, val / axisMax)) : 0;
-    const barW = slot.kind === 'idle_gap' ? Math.max(22, w - 4) : Math.max(5, Math.min(20, w * 0.56));
-    const barH = val > 0 ? Math.max(5, ratio * TREND_PLOT_HEIGHT) : 2;
-    const hasActiveUnpricedCall =
-      slot.kind === 'bucket' && !focusedDimension && metric === 'cost' && val <= 0 && (slot.bucket.call_count ?? 0) > 0;
-
-    rects.push({
-      slot,
-      slotIdx: i,
-      x: cursor,
-      w,
-      cx,
-      barX: cx - barW / 2,
-      barY: TREND_PLOT_BOTTOM - barH,
-      barW,
-      barH,
-      value: val,
-      hasActiveUnpricedCall,
-    });
-    cursor += w;
-  }
-  return { rects, rawMax, axisMax, peakSlotIdx };
 }
 
 interface UsageTrendSvgPlotProps {

@@ -15,7 +15,7 @@ import {
   type AccountCardViewConfig,
 } from '../../../domain/quota/cardViewConfig';
 
-export interface AccountCardViewPopoverProps {
+interface AccountCardViewPopoverProps {
   open: boolean;
   onClose: () => void;
   triggerRef: React.RefObject<HTMLButtonElement | null>;

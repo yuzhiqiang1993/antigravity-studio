@@ -2,7 +2,7 @@ import React from 'react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 
-export interface StudioSwitchProps {
+interface StudioSwitchProps {
   checked: boolean;
   onChange?: (checked: boolean) => void;
   onCheckedChange?: (checked: boolean) => void;

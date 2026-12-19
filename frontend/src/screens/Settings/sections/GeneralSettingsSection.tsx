@@ -3,7 +3,7 @@ import type { AppConfig } from '../../../types';
 import { AppearancePreferenceCard, SystemPreferenceCard } from './GeneralPreferenceCard';
 import { TraySettingsCard } from './TraySettingsCard';
 
-export interface GeneralSettingsSectionProps {
+interface GeneralSettingsSectionProps {
   config: AppConfig | null;
   onUpdateConfig: (patch: Partial<AppConfig> & Record<string, unknown>) => void;
 }

@@ -29,7 +29,7 @@ import {
 
 export { getUpdateAssetPresentation };
 
-export interface UpdateDialogProps {
+interface UpdateDialogProps {
   result: UpdateCheckResult;
   downloadState: UpdateDownloadState;
   onDismiss: () => void;

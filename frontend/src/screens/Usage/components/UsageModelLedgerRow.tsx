@@ -343,7 +343,7 @@ function ModelIdentityAndBarCells({
   );
 }
 
-export interface UsageModelLedgerRowProps {
+interface UsageModelLedgerRowProps {
   bucket: UsageModelBucket;
   index: number;
   maxMetric: number;

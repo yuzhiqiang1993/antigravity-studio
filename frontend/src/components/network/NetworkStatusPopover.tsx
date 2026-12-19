@@ -30,7 +30,7 @@ import {
 
 const POPOVER_WIDTH = 348;
 
-export interface NetworkStatusPopoverProps {
+interface NetworkStatusPopoverProps {
   anchorRef: React.RefObject<HTMLElement | null>;
   onClose: () => void;
   onOpenNetworkSettings: () => void;

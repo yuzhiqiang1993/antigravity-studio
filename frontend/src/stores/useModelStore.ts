@@ -6,7 +6,7 @@ import { useConfigStore } from './useConfigStore';
 
 let ensureAvailableCatalogInFlight: { version: number; promise: Promise<void> } | null = null;
 
-export interface ModelState {
+interface ModelState {
   officialCatalog: OfficialCatalogSnapshot | null;
 
   catalogSource: string;

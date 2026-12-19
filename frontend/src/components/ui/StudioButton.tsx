@@ -15,9 +15,9 @@ export type StudioButtonVariant =
   | 'destructive'
   | 'destructive-outline';
 
-export type StudioButtonSize = 'xs' | 'sm' | 'md' | 'lg';
+type StudioButtonSize = 'xs' | 'sm' | 'md' | 'lg';
 
-export interface StudioButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+interface StudioButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: StudioButtonVariant;
   size?: StudioButtonSize;
   loading?: boolean;

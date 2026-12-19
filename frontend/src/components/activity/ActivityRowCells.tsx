@@ -24,7 +24,7 @@ export const ActivityTimelineSpine: React.FC<{
   />
 );
 
-export interface ActivityTimelineTimeCellProps {
+interface ActivityTimelineTimeCellProps {
   showDot: boolean;
   displayTime: string;
   title: string;
@@ -114,7 +114,7 @@ export const ActivityContextCell: React.FC<{ item: ActivityStreamRowItem }> = ({
   return <span className="text-[var(--studio-text-muted)]">—</span>;
 };
 
-export interface ActivityActionBadgeGroupProps {
+interface ActivityActionBadgeGroupProps {
   item: ActivityStreamRowItem;
   en: boolean;
   showStatusBadge: boolean;

@@ -6,7 +6,7 @@ import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import type { PresetTagType } from '../../../domain/model/types';
 import type { PresetCategory, ProviderPresetTemplate } from '../../../types/ipc';
 
-export interface ProviderPresetStepProps {
+interface ProviderPresetStepProps {
   presets: ProviderPresetTemplate[];
   selectedPresetId: string | null;
   onSelectPreset: (preset: ProviderPresetTemplate) => void;

@@ -4,7 +4,7 @@ import type { TierFilterOption, TierFilterValue } from '../components/TierFilter
 import { resolveTierGroup, type TierGroup } from '../../../domain/quota/tierResolver';
 import { appendVisibleTierGroups, computeTierGroupCounts } from '../lib/tierFilterGroups';
 
-export type WakeTranslator = ReturnType<typeof useTranslation>['t'];
+type WakeTranslator = ReturnType<typeof useTranslation>['t'];
 
 /** 统计各账号层级下的账号数量。 */
 export function computeWakeTierCounts(

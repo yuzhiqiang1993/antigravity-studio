@@ -131,7 +131,7 @@ const COMPACT_CLIENT_SOURCE_ALIASES: Record<string, string> = {
 };
 
 /** 将同一宿主的多种客户端别名归一化为紧凑卡片展示名，避免聚合时出现重复标签 */
-export function canonicalClientSourceName(rawName: unknown): string {
+function canonicalClientSourceName(rawName: unknown): string {
   const trimmed = String(rawName ?? '').trim();
   if (!trimmed) return '';
   const normalized = trimmed.toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');

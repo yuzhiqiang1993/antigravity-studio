@@ -16,7 +16,7 @@ import {
  *
  * 三个分组：智能调度 / 配额余量与重置 / 账号属性，末尾为排序方向分段切换。
  */
-export interface AccountsSortMenuProps {
+interface AccountsSortMenuProps {
   sortMode: AccountsSortMode;
   onSortModeChange: (mode: AccountsSortMode) => void;
   direction: AccountsSortDirection;

@@ -32,7 +32,7 @@ import { MultiMetricModelCardList } from './MultiMetricModelCard';
 import { ModelBestHighlights } from './ModelBestHighlights';
 import { ModelComparisonTable } from './ModelComparisonTable';
 
-export interface ModelLatencyStatsDialogProps {
+interface ModelLatencyStatsDialogProps {
   logs?: LatencyLogLike[];
   query?: ActivityLogFilter;
   onDismiss: () => void;

@@ -11,7 +11,7 @@ import { AccountDialogOutlineButton, AccountDialogPrimaryButton, runAccountDialo
  *
  * 四个分区：已选标签区（可移除胶囊） → 快速添加新标签 → 从已有标签快速选择 → 个性化备注
  */
-export interface AccountTagsDialogProps {
+interface AccountTagsDialogProps {
   account: AccountInfo;
   allAvailableTags: string[];
   onDismiss: () => void;

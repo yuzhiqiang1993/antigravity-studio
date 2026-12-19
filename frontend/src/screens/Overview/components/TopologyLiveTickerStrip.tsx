@@ -14,7 +14,7 @@ import { resolveModelContextProfile, type ModelContextConfigSlice } from '../../
 import type { OfficialCatalogSnapshot } from '../../../types/ipc';
 import { formatDuration, formatTokens } from '../../../utils/format';
 
-export const TOPOLOGY_TICKER_HEIGHT = 66;
+const TOPOLOGY_TICKER_HEIGHT = 66;
 
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
@@ -157,7 +157,7 @@ function TickerContentTransition({ itemKey, children }: { itemKey: string; child
   );
 }
 
-export interface TopologyLiveTickerStripProps {
+interface TopologyLiveTickerStripProps {
   currentItem: TickerAttribution | null;
   queuedCount: number;
   isGatewayRunning?: boolean;

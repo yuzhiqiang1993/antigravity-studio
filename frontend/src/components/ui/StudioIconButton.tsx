@@ -7,9 +7,9 @@ import { StudioAnimatedIcon } from './StudioAnimatedIcon';
 import { StudioTooltip, type TooltipPosition } from './StudioTooltip';
 import { studioButtonEventProps, type StudioButtonVariant } from './StudioButton';
 
-export type StudioIconButtonSize = 'xs' | 'sm' | 'md' | 'lg' | number;
+type StudioIconButtonSize = 'xs' | 'sm' | 'md' | 'lg' | number;
 
-export interface StudioIconButtonProps
+interface StudioIconButtonProps
   extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
   icon: React.ReactNode;
   /** 可选微动效定义；传入时自动呈现动效图标，原静态 icon 作为降级回退 */

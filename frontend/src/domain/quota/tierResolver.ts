@@ -24,14 +24,14 @@ export type UltraTierPreference = UltraTier | '';
 /** Ultra 档位生效来源：手动标记、快照自动推断或默认回退。 */
 export type UltraTierSource = 'manual' | 'inferred' | 'default';
 
-export interface ResolvedUltraTier {
+interface ResolvedUltraTier {
   tier: UltraTier;
   multiplier: 5 | 20;
   source: UltraTierSource;
 }
 
 /** 解析所需的快照证据字段（结构兼容 AccountQuotaSnapshot）。 */
-export interface TierEvidence {
+interface TierEvidence {
   paidTierId?: string | null;
   paidTierName?: string | null;
   currentTierId?: string | null;
@@ -182,7 +182,7 @@ export type TierGroup = 'ULTRA' | 'PRO' | 'FREE' | 'UNAVAILABLE' | 'UNKNOWN';
 export type TierFilterValue = TierGroup | 'ALL' | 'POOL';
 
 /** 分组所需的额外证据字段（still 结构兼容 AccountQuotaSnapshot）。 */
-export interface TierGroupEvidence extends TierEvidence {
+interface TierGroupEvidence extends TierEvidence {
   isForbidden?: boolean | null;
   errorMessage?: string | null;
   groups?: unknown[] | null;

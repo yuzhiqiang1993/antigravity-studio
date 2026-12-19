@@ -16,7 +16,7 @@ export type QuotaRefreshConfirmTarget =
   | { mode: 'batch' }
   | { mode: 'single'; accountId: string };
 
-export interface QuotaRefreshConfirmDialogProps {
+interface QuotaRefreshConfirmDialogProps {
   target: QuotaRefreshConfirmTarget;
   accounts: readonly AccountInfo[];
   quotas: Record<string, AccountQuotaSnapshot | undefined>;

@@ -2,14 +2,14 @@ import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { isMyGo, onPreferences } from 'mygo-runtime';
 import { StudioApi } from '../ipc/bindings';
 
-export type TrayFlyoutKind = 'panel' | 'menu';
+type TrayFlyoutKind = 'panel' | 'menu';
 
-export interface TrayMeasuredSize {
+interface TrayMeasuredSize {
   width: number;
   height: number;
 }
 
-export interface TrayFlyoutAutoSizeOptions {
+interface TrayFlyoutAutoSizeOptions {
   kind: TrayFlyoutKind;
   measure: () => TrayMeasuredSize | null;
   observeRefs?: Array<RefObject<HTMLElement | null>>;

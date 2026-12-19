@@ -3,7 +3,7 @@ import { AlertTriangle, CheckCircle2, ChevronDown, Loader2, MinusCircle, XCircle
 import type { HostLaunchCheckItem, HostLaunchVerificationResult } from '../../types/ipc';
 import { useTranslation } from '../../i18n';
 
-export interface HostLaunchVerifyBannerProps {
+interface HostLaunchVerifyBannerProps {
   result: HostLaunchVerificationResult | null;
   verifying?: boolean;
   error?: string | null;

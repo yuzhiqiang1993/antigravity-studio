@@ -23,7 +23,7 @@ import {
   getUpdateAssetPresentation,
 } from '../../../domain/update/updatePresentation';
 
-export interface AboutSettingsSectionProps {
+interface AboutSettingsSectionProps {
   config: AppConfig | null;
   onUpdateConfig: (patch: Partial<AppConfig> & Record<string, unknown>) => Promise<boolean>;
 }

@@ -193,7 +193,7 @@ export function ComparisonSummary({
   );
 }
 
-export interface ComparisonFiltersProps {
+interface ComparisonFiltersProps {
   modelQuery: string;
   setModelQuery: (next: string) => void;
   sortKey: ModelLatencySortKey;

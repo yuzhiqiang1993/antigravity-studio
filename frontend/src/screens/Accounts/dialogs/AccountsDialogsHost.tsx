@@ -36,7 +36,7 @@ const ClaudeScreeningDialog = React.lazy(() => import('./ClaudeScreeningDialog')
 const AccountBankedResetDialog = React.lazy(() => import('./AccountBankedResetDialog').then(m => ({ default: m.AccountBankedResetDialog })));
 const AccountNotePopover = React.lazy(() => import('./AccountNotePopover').then(m => ({ default: m.AccountNotePopover })));
 
-export interface AccountsDialogsHostProps {
+interface AccountsDialogsHostProps {
   dialogs: ReturnType<typeof useAccountsDialogState> & ReturnType<typeof useAccountSwitchAction>;
   relay: ReturnType<typeof useScreenRelay>;
   commands: {

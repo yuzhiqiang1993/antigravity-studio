@@ -20,7 +20,7 @@ export interface HostChannelControls extends HostChannelActionHandlers {
   onClearLocalApiKey?: (hostKey: HostKey) => void;
 }
 
-export interface HostChannelColumnProps extends HostChannelControls {
+interface HostChannelColumnProps extends HostChannelControls {
   traffic: HostTraffic;
   actualPort: number;
   isDark: boolean;

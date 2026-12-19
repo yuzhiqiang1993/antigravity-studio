@@ -318,5 +318,3 @@ export const TrayContextMenuApp: React.FC = () => {
     </div>
   );
 };
-
-export default TrayContextMenuApp;

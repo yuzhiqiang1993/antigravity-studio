@@ -18,11 +18,10 @@ import type {
 } from '../../types/ipc';
 import {
   formatCnyAmount,
-  formatCount,
   formatUsdAmount,
   modelCostCoverage,
   usageCostCoverage,
-} from './usageNumberFormatter';
+} from './usageNumberFormatter.ts';
 
 export type UsageCurrency = 'cny' | 'usd';
 export type UsageTrendMetric = 'cost' | 'tokens' | 'calls';
@@ -62,27 +61,6 @@ export function formatCurrencyAmount(amount: number, currency: UsageCurrency): s
     return `¥${formatCnyAmount(safe)}`;
   }
   return `$${formatUsdAmount(safe)}`;
-}
-
-export function formatMoney(usd: number, currency: UsageCurrency, cnyRate: number): string {
-  const safeUsd = Number.isFinite(usd) ? Math.max(0, usd) : 0;
-  return formatCurrencyAmount(currency === 'cny' ? safeUsd * cnyRate : safeUsd, currency);
-}
-
-export function formatCostPair(
-  usd: number,
-  currency: UsageCurrency,
-  cnyRate: number,
-  incomplete: boolean,
-): { primary: string; secondary: string } {
-  const prefix = incomplete ? '≈' : '';
-  const primaryMoney = formatMoney(usd, currency, cnyRate);
-  const secondaryCurrency: UsageCurrency = currency === 'cny' ? 'usd' : 'cny';
-  const secondaryMoney = formatMoney(usd, secondaryCurrency, cnyRate);
-  return {
-    primary: `${prefix}${primaryMoney}`,
-    secondary: `≈${secondaryMoney}`,
-  };
 }
 
 /** 百分比展示：非零但不足 0.1% 时展示 `<0.1%`，避免与真实数值自相矛盾。 */
@@ -139,10 +117,6 @@ export function extractBucketDimensions(bucket: TokenBreakdownLike): TokenDimens
     ...item,
     ratio: denom > 0 ? item.tokens / denom : 0,
   }));
-}
-
-export function extractModelDimensions(bucket: UsageModelBucket): TokenDimensionEntry[] {
-  return extractBucketDimensions(bucket);
 }
 
 export function bucketDimensionTokens(
@@ -326,8 +300,7 @@ export function buildTrendSlots(
   return slots;
 }
 
-export const CANONICAL_SOURCE_IDS = ['ide', 'standalone', 'cli', 'vscode'] as const;
-export type CanonicalSourceId = (typeof CANONICAL_SOURCE_IDS)[number];
+const CANONICAL_SOURCE_IDS = ['ide', 'standalone', 'cli', 'vscode'] as const;
 
 export interface ResolvedSourceRow {
   id: string;
@@ -422,23 +395,7 @@ export function formatAvgCurrencyAmount(amount: number, currency: UsageCurrency)
   return `$${formatUsdAmount(safe)}`;
 }
 
-export function formatAvgCallCost(
-  costUsd: number,
-  calls: number,
-  currency: UsageCurrency,
-  cnyRate: number,
-): string | null {
-  if (calls <= 0 || costUsd <= 0) return null;
-  const perCallUsd = costUsd / calls;
-  const amount = currency === 'cny' ? perCallUsd * cnyRate : perCallUsd;
-  return formatAvgCurrencyAmount(amount, currency);
-}
-
-export function formatCompactCount(count: number): string {
-  return formatCount(Math.max(0, Math.round(count)));
-}
-
-export interface UsageEntityMetricLike {
+interface UsageEntityMetricLike {
   total_tokens?: number;
   calls?: number;
   cost_usd?: number;

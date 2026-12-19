@@ -53,7 +53,7 @@ function formatBody(body: string): string {
   }
 }
 
-export interface AccountAPIDebugDialogProps {
+interface AccountAPIDebugDialogProps {
   accountId: string;
   accountEmail: string;
   onDismiss: () => void;

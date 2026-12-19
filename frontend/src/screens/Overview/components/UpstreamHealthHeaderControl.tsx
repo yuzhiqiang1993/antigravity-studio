@@ -21,7 +21,7 @@ import {
   type CatalogHealthCopy,
 } from './catalogHeaderLogic';
 
-export interface UpstreamHealthHeaderControlProps {
+interface UpstreamHealthHeaderControlProps {
   onOpenNetworkSettings?: () => void;
   onNavigateToModels?: () => void;
   onNavigateToAccounts?: () => void;

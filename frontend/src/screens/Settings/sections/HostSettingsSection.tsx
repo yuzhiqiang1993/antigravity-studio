@@ -12,7 +12,7 @@ const HOST_PATH_KEYS = ['ide', 'app', 'extension', 'cli'] as const;
 
 export type HostPathKey = (typeof HOST_PATH_KEYS)[number];
 
-export interface HostSettingsSectionProps {
+interface HostSettingsSectionProps {
   config: AppConfig | null;
   onConfigureHostPath?: (key: HostPathKey, dialogTitle: string) => void;
 }

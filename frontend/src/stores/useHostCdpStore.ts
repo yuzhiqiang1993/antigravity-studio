@@ -45,7 +45,7 @@ function waitForNextStatusOrDelay(ms: number): Promise<void> {
   });
 }
 
-export interface HostCdpActionResult {
+interface HostCdpActionResult {
   ok: boolean;
   effective?: boolean;
   error?: string;

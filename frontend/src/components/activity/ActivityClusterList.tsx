@@ -27,7 +27,7 @@ import {
 import { ActivitySessionCopyButton } from './ActivityRowCells';
 import { WorkspacePathActions } from '../shared/WorkspacePathActions';
 
-export interface ActivityClusterEntryInput {
+interface ActivityClusterEntryInput {
   key: string;
   item: ActivityStreamRowItem;
   isSelected?: boolean;
@@ -36,7 +36,7 @@ export interface ActivityClusterEntryInput {
   onClick?: () => void;
 }
 
-export interface ActivityClusterListProps {
+interface ActivityClusterListProps {
   entries: ActivityClusterEntryInput[];
   en: boolean;
   mode?: ActivityListMode;

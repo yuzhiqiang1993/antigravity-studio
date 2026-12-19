@@ -23,7 +23,7 @@ import { useOverviewStore } from '../../../stores/useOverviewStore';
 import { useInFlightSessionStore } from '../../../stores/useInFlightSessionStore';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
 
-export interface OverviewTopologySectionProps extends Partial<HostChannelControls> {
+interface OverviewTopologySectionProps extends Partial<HostChannelControls> {
   hosts: HostDetailedStatus[];
   activeSessions?: ActiveSessionInput[];
   summary: (Partial<SystemSummary> & { recent_logs?: ActivityLog[] }) | null;

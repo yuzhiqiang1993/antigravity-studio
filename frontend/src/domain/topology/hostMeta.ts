@@ -2,26 +2,20 @@ import type { I18nDictionary } from '../../i18n/types';
 import { DEFAULT_GATEWAY_PORT, formatGatewayOrigin } from '../../utils/gatewayPort';
 import { CLI_LAUNCH_COMMAND, HOST_DISPLAY_NAME, HOST_DOWNLOAD_URL, HOST_OFFICIAL_URL, type HostKey } from './types';
 
-export function getCliInstallCommand(platform?: string): string | null {
-  return platform === 'darwin' || platform === 'linux'
-    ? 'curl -fsSL https://antigravity.google/install.sh | bash'
-    : null;
-}
-
-export const CLI_UPGRADE_COMMANDS = {
+const CLI_UPGRADE_COMMANDS = {
   mac: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
   windowsPowerShell: 'irm https://antigravity.google/cli/install.ps1 | iex',
   windowsCmd: 'curl -fsSL https://antigravity.google/cli/install.cmd -o install.cmd && install.cmd && del install.cmd',
 } as const;
 
-export interface CliUpgradeCommandOption {
+interface CliUpgradeCommandOption {
   id: 'bash' | 'powershell' | 'cmd';
   labelKey: 'hostCliUpgradeCopyCommand' | 'hostCliUpgradeCopyPowerShell' | 'hostCliUpgradeCopyCmd';
   badge: string;
   command: string;
 }
 
-export function isWindowsPlatform(platform?: string): boolean {
+function isWindowsPlatform(platform?: string): boolean {
   const normalized = (platform ?? '').trim().toLowerCase();
   if (normalized) {
     return normalized.startsWith('win');

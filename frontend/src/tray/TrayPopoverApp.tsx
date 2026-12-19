@@ -215,5 +215,3 @@ export const TrayPopoverApp: React.FC = () => {
     </div>
   );
 };
-
-export default TrayPopoverApp;
