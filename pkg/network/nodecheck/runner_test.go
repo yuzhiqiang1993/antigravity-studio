@@ -238,7 +238,6 @@ func TestNodeCheckRetainsConfirmedCandidateAfterRegionLimit(t *testing.T) {
 	r.probe = func(context.Context, Node, int, func() bool) (*Probe, error) { return fake(), nil }
 	a, b, c := &candidate{}, &candidate{}, &candidate{}
 	r.checkRegion(t.Context(), fake(), a)
-	r.nextTerms = time.Time{}
 	r.checkRegion(t.Context(), fake(), b)
 	r.checkRegion(t.Context(), fake(), c)
 	if a.result.Status != "candidate" || b.result.Status != "region_limited" || c.result.Status != "deferred" {

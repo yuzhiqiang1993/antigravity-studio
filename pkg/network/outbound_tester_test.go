@@ -86,8 +86,8 @@ func TestOutboundProxyValidatesRealSession(t *testing.T) {
 				model.OutboundProxyConfig{Mode: model.OutboundProxyModeDirect},
 				OutboundProbe{UserAgent: fixtureUserAgent(), BaseURL: server.URL, AccessToken: test.token}, 0)
 
-			if method != http.MethodPost || path != outboundProbePath {
-				t.Fatalf("probe = %s %s, want POST %s", method, path, outboundProbePath)
+			if method != http.MethodPost || path != CloudCodeLoadCodeAssistPath {
+				t.Fatalf("probe = %s %s, want POST %s", method, path, CloudCodeLoadCodeAssistPath)
 			}
 			wantAuthorization := ""
 			if test.token != "" {

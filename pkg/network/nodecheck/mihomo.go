@@ -77,33 +77,7 @@ func StartMihomo(ctx context.Context, kernel string, nodes []Node) (func() error
 		output.Close()
 		return nil, ErrKernelStartup
 	}
-	done := make(chan struct{})
-	var waitErr error
-	go func() { waitErr = cmd.Wait(); close(done) }()
-	var once sync.Once
-	var closeErr error
-	closeRun := func() error {
-		once.Do(func() {
-			_ = input.Close()
-			select {
-			case <-done:
-				if waitErr != nil {
-					closeErr = errors.New("nodecheck_cleanup_failed")
-				}
-			case <-time.After(kernelStopTimeout):
-				// The supervisor owns kernel cleanup. Do not kill it before it can reap the kernel.
-				closeErr = errors.New("nodecheck_cleanup_pending")
-			}
-		})
-		return closeErr
-	}
-	go func() {
-		select {
-		case <-ctx.Done():
-			_ = closeRun()
-		case <-done:
-		}
-	}()
+	closeRun := monitorSupervisor(ctx, cmd, input)
 	startupFailed := func(cause error) (func() error, error) {
 		if closeRun() != nil {
 			return nil, ErrKernelCleanup
@@ -151,6 +125,38 @@ func StartMihomo(ctx context.Context, kernel string, nodes []Node) (func() error
 	case <-timer.C:
 		return startupFailed(context.DeadlineExceeded)
 	}
+}
+
+// monitorSupervisor 同步正常退出和取消后的清理，必须等监督进程回收子进程。
+func monitorSupervisor(ctx context.Context, cmd *exec.Cmd, input io.Closer) func() error {
+	done := make(chan struct{})
+	var waitErr error
+	go func() { waitErr = cmd.Wait(); close(done) }()
+	var once sync.Once
+	var closeErr error
+	closeRun := func() error {
+		once.Do(func() {
+			_ = input.Close()
+			select {
+			case <-done:
+				if waitErr != nil {
+					closeErr = errors.New("nodecheck_cleanup_failed")
+				}
+			case <-time.After(kernelStopTimeout):
+				// The supervisor owns kernel cleanup. Do not kill it before it can reap the kernel.
+				closeErr = errors.New("nodecheck_cleanup_pending")
+			}
+		})
+		return closeErr
+	}
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = closeRun()
+		case <-done:
+		}
+	}()
+	return closeRun
 }
 
 type kernelListener struct {

@@ -122,48 +122,28 @@ func (r *Registry) ProbeCurrentNetwork(ctx context.Context, opts CurrentNetworkO
 	}
 
 	var (
-		agStatus  string
-		agLatency int64
-		agErr     string
-		egress    *model.EgressRegionResult
-		regions   model.AntigravityRegions
-		gw        checkOutcome
-		wg        sync.WaitGroup
+		regions model.AntigravityRegions
+		gw      checkOutcome
+		wg      sync.WaitGroup
 	)
-	wg.Add(3)
-	go func() {
-		defer wg.Done()
-		agStatus, agLatency, agErr = probeAntigravityEndpoint(ctx, &anonClient, agURL)
-	}()
-	go func() {
-		defer wg.Done()
-		egress = detectEgressRegionFromURL(ctx, &anonClient, egressURL)
-	}()
-	go func() {
-		defer wg.Done()
-		gw = probeGateway(ctx, opts.GatewayPort)
-	}()
+	wg.Go(func() {
+		out.AntigravityStatus, out.AntigravityLatencyMs, out.AntigravityError = probeAntigravityEndpoint(ctx, &anonClient, agURL)
+	})
+	wg.Go(func() { out.Egress = detectEgressRegionFromURL(ctx, &anonClient, egressURL) })
+	wg.Go(func() { gw = probeGateway(ctx, opts.GatewayPort) })
 	if opts.PublicRegionURL != "" {
 		wg.Go(func() { out.PublicRegionCode = probePublicRegion(ctx, &anonClient, opts.PublicRegionURL) })
 	}
 	if opts.Regions != nil {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			regions = opts.Regions.Get(ctx, &anonClient, false)
-		}()
+		wg.Go(func() { regions = opts.Regions.Get(ctx, &anonClient, false) })
 	}
 	wg.Wait()
 
-	out.AntigravityStatus = agStatus
-	out.AntigravityLatencyMs = agLatency
-	out.AntigravityError = agErr
-	out.Egress = egress
 	out.GatewayOK = gw.ok()
 	if !out.GatewayOK {
 		out.GatewayDetail = gw.detail
 	}
-	if egress != nil && egress.Error == "" {
+	if egress := out.Egress; egress != nil && egress.Error == "" {
 		out.RegionStatus = MatchAntigravityRegion(egress.RegionCode, egress.CountryName, regions.Countries)
 	}
 	out.Status = concludeCurrentNetworkStatus(out)
