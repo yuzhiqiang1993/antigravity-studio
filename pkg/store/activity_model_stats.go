@@ -25,7 +25,7 @@ func (s *ActivityStore) GetModelLatencyOverview(filter model.ActivityLogFilter) 
 	if err != nil {
 		return emptyOverview, err
 	}
-	whereSQL, args := buildActivityWhere(filter.Search, filter.ModelID, filter.StatusCode, &filter, bounds)
+	selection := buildActivityWhere(filter.Search, filter.ModelID, filter.StatusCode, &filter, bounds)
 
 	// 查询当前筛选范围内全部记录的指标关键列（不取大字段报文，极速轻量扫描）
 	querySQL := fmt.Sprintf(`SELECT
@@ -44,9 +44,9 @@ func (s *ActivityStore) GetModelLatencyOverview(filter model.ActivityLogFilter) 
 		coalesce(extra_metadata_json, ''),
 		coalesce(max_chunk_gap_ms, 0),
 		coalesce(stall_count, 0)
-	FROM activity_logs%s`, activityPerformanceEligibleSQL, whereSQL)
+	FROM activity_logs%s`, activityPerformanceEligibleSQL, selection.where())
 
-	rows, err := s.db.Query(querySQL, args...)
+	rows, err := selection.query(s.db, querySQL)
 	if err != nil {
 		return emptyOverview, fmt.Errorf("查询模型延迟日志失败: %w", err)
 	}

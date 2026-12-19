@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 )
 
 const (
@@ -95,10 +96,9 @@ const localStepCandidateSelectSQL = `
 		       coalesce(provider_name, ''), is_official_passthrough, coalesce(client_source, ''),
 		       is_subagent, coalesce(tool_call_name, ''),
 		       coalesce(input_tokens, 0) + coalesce(cache_read_tokens, 0) + coalesce(cache_write_tokens, 0),
-		       coalesce(output_tokens, 0), coalesce(model_identity_json, ''), coalesce(extra_metadata_json, '')
-		FROM activity_logs`
+		       coalesce(output_tokens, 0), coalesce(model_identity_json, ''), coalesce(extra_metadata_json, '')`
 
-func scanLocalStepActivityRow(scanner rowScanner) (LocalStepActivityRow, error) {
+func scanLocalStepActivityRow(scanner *sql.Rows) (LocalStepActivityRow, error) {
 	var r LocalStepActivityRow
 	err := scanner.Scan(
 		&r.SessionID, &r.StatusCode, &r.Timestamp, &r.DurationMs,
@@ -119,7 +119,7 @@ func (s *ActivityStore) ListRecentLocalStepCandidates(ctx context.Context, cutof
 	if limit <= 0 {
 		limit = 64
 	}
-	rows, err := s.db.QueryContext(ctx, localStepCandidateSelectSQL+`
+	rows, err := s.db.QueryContext(ctx, localStepCandidateSelectSQL+` FROM activity_logs
 		WHERE timestamp >= ?
 		  AND coalesce(session_id, '') != ''
 		  AND `+hudNonAuxCompressionWhereSQL+`
@@ -148,32 +148,43 @@ func (s *ActivityStore) ListLatestLocalStepCandidatesBySessions(ctx context.Cont
 	if s == nil || s.db == nil || len(sessionIDs) == 0 {
 		return nil, nil
 	}
-	query := localStepCandidateSelectSQL + `
-		WHERE session_id = ?
-		  AND ` + hudNonAuxCompressionWhereSQL + `
-		ORDER BY timestamp DESC, rowid DESC
-		LIMIT 1`
-	seen := make(map[string]struct{}, len(sessionIDs))
-	out := make([]LocalStepActivityRow, 0, len(sessionIDs))
+	seen := make(map[string]bool, len(sessionIDs))
+	ids := make([]string, 0, len(sessionIDs))
 	for _, sid := range sessionIDs {
-		if sid == "" {
-			continue
+		if sid != "" && !seen[sid] {
+			seen[sid] = true
+			ids = append(ids, sid)
 		}
-		if _, dup := seen[sid]; dup {
-			continue
-		}
-		seen[sid] = struct{}{}
-		row := s.db.QueryRowContext(ctx, query, sid)
-		r, err := scanLocalStepActivityRow(row)
+	}
+	out := make([]LocalStepActivityRow, 0, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	data, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	// 按请求的会话 ID 顺序，用会话与时间索引定位各自唯一的最新行。
+	rows, err := s.db.QueryContext(ctx, localStepCandidateSelectSQL+`
+		FROM json_each(?) AS requested CROSS JOIN activity_logs
+		WHERE activity_logs.rowid = (
+			SELECT latest.rowid FROM activity_logs AS latest
+			WHERE latest.session_id = requested.value AND `+hudNonAuxCompressionWhereSQL+`
+			ORDER BY latest.timestamp DESC, latest.rowid DESC LIMIT 1
+		)
+		ORDER BY requested.key`, string(data))
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		row, err := scanLocalStepActivityRow(rows)
 		if err != nil {
-			if err == sql.ErrNoRows {
-				continue
-			}
 			return out, err
 		}
-		out = append(out, r)
+		out = append(out, row)
 	}
-	return out, nil
+	return out, rows.Err()
 }
 
 // ListSubagentActivities 查询指定父会话关联的子代理非辅助活动日志（按时间升序）。

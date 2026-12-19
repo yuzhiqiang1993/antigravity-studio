@@ -388,13 +388,21 @@ func (s *ActivityStore) insertBatch(items []logItem) error {
 
 func (s *ActivityStore) applyExtraMetadataPatch(logID string, patch map[string]int64) error {
 	wdb := s.writerHandle()
-	row := wdb.QueryRow(fmt.Sprintf(`SELECT %s FROM activity_logs WHERE id = ?`, fullActivityLogColumns), logID)
-	updated, err := scanFullActivityLog(row)
+	rows, err := wdb.Query("SELECT "+fullActivityLogColumns+" FROM activity_logs WHERE id = ?", logID)
 	if err != nil {
-		if err == sql.ErrNoRows {
-			return nil
-		}
 		return err
+	}
+	if !rows.Next() {
+		rows.Close()
+		return rows.Err()
+	}
+	updated, err := scanFullActivityLog(rows)
+	closeErr := rows.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
 	}
 
 	meta := make(jsonwire.Object)

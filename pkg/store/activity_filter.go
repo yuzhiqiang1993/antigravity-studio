@@ -1,46 +1,73 @@
 package store
 
 import (
+	"database/sql"
+	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-// inClause 组装 IN (?, ?, ...) 子句。
-func inClause(column string, values []string) (string, []any) {
-	if len(values) == 0 {
-		return "1=1", nil
-	}
-	placeholders := make([]string, 0, len(values))
-	args := make([]any, 0, len(values))
-	for _, v := range values {
-		placeholders = append(placeholders, "?")
-		args = append(args, v)
-	}
-	return column + " IN (" + strings.Join(placeholders, ",") + ")", args
+// 一个查询只绑定一次已编码的过滤值，SQL 中的键和数组下标均由本地生成。
+// SQLite 对常量 JSON 只需提取一次。列表通过 json_each 展开，IN 左侧保留可索引的列。
+type activityBindings struct {
+	Start, End     int64
+	Pattern, Model string
+	Status         int
+	Aliases        []string
+	Lists          [][]string
 }
 
-// nullableColumnInClause 对非空值直接使用裸列 IN 谓词以保留复合索引，仅在包含空串时补充 NULL/空串分支。
-func nullableColumnInClause(column string, values []string) (string, []any) {
-	nonEmpty := make([]string, 0, len(values))
-	hasEmpty := false
-	for _, v := range values {
-		if v == "" {
-			hasEmpty = true
-		} else {
-			nonEmpty = append(nonEmpty, v)
+func (v *activityBindings) in(column string, values []string, nullable bool) string {
+	if nullable && slices.Contains(values, "") {
+		nonEmpty := make([]string, 0, len(values))
+		for _, value := range values {
+			if value != "" {
+				nonEmpty = append(nonEmpty, value)
+			}
 		}
+		missing := column + " IS NULL OR " + column + " = ''"
+		if len(nonEmpty) == 0 {
+			return "(" + missing + ")"
+		}
+		return "(" + v.in(column, nonEmpty, false) + " OR " + missing + ")"
 	}
-	if !hasEmpty {
-		return inClause(column, nonEmpty)
+	// 客户端的归并值与原始值、会话与父会话共用同一组候选。
+	index := len(v.Lists) - 1
+	if index < 0 || !slices.Equal(v.Lists[index], values) {
+		index++
+		v.Lists = append(v.Lists, values)
 	}
-	if len(nonEmpty) == 0 {
-		return "(" + column + " IS NULL OR " + column + " = '')", nil
+	return fmt.Sprintf("%s IN (SELECT value FROM json_each(?1,'$.Lists[%d]'))", column, index)
+}
+
+type activitySelection struct {
+	base, band string
+	values     string
+}
+
+func (q activitySelection) where() string {
+	if q.band == "" {
+		return q.base
 	}
-	inSQL, args := inClause(column, nonEmpty)
-	return "(" + inSQL + " OR " + column + " IS NULL OR " + column + " = '')", args
+	return q.base + " AND " + q.band
+}
+
+func (q activitySelection) query(db *sql.DB, stmt string) (*sql.Rows, error) {
+	if q.values == "" {
+		return db.Query(stmt)
+	}
+	return db.Query(stmt, q.values)
+}
+
+func (q activitySelection) row(db *sql.DB, stmt string) *sql.Row {
+	if q.values == "" {
+		return db.QueryRow(stmt)
+	}
+	return db.QueryRow(stmt, q.values)
 }
 
 // activityRouteKeySQL 归并路由标识：官方直连 / 未知服务商 / 服务商名。
@@ -226,28 +253,7 @@ func resolveActivityTimeBounds(filter *model.ActivityLogFilter, now time.Time) (
 	return &activityTimeBounds{start: start, end: end}, nil
 }
 
-// buildActivityWhere 构造日志查询的多维过滤 WHERE 子句与绑定参数。
-func buildActivityWhere(
-	search, modelID string,
-	statusCode int,
-	filter *model.ActivityLogFilter,
-	bounds *activityTimeBounds,
-) (string, []any) {
-	return buildActivityWhereInternal(search, modelID, statusCode, filter, bounds, true)
-}
-
-// buildActivityWhereWithoutStatus 构造不含状态过滤的 WHERE 子句（用于统计全量基数与异常数）。
-func buildActivityWhereWithoutStatus(
-	search, modelID string,
-	statusCode int,
-	filter *model.ActivityLogFilter,
-	bounds *activityTimeBounds,
-) (string, []any) {
-	return buildActivityWhereInternal(search, modelID, statusCode, filter, bounds, false)
-}
-
-func activitySearchClause(search string) (string, []any) {
-	var args []any
+func (v *activityBindings) searchClause(search string) string {
 	// 富匹配字段：
 	// 命中任一列即可（OR 连接），全部参数化；NULL 列 LIKE 结果为空、自然不命中。
 	searchColumns := []string{
@@ -256,111 +262,91 @@ func activitySearchClause(search string) (string, []any) {
 		"tool_call_name", "provider_name", "compression_state",
 		// 模型身份与工具元数据以 JSON 文本存储：LIKE 可覆盖全部模型 ID、展示名
 		// 以及工具 target / summary，无需为每个字段单独建列。
-		"model_identity_json", "extra_metadata_json",
+		"model_identity_json", "extra_metadata_json", "CAST(status_code AS TEXT)",
 	}
 	parts := make([]string, 0, len(searchColumns)+8)
-	pattern := "%" + search + "%"
+	v.Pattern = "%" + search + "%"
 	for _, col := range searchColumns {
-		parts = append(parts, col+" LIKE ?")
-		args = append(args, pattern)
+		parts = append(parts, col+" LIKE json_extract(?1,'$.Pattern')")
 	}
-	parts = append(parts, "CAST(status_code AS TEXT) LIKE ?")
-	args = append(args, pattern)
-
-	// 语义别名：压缩状态、端点展示名/描述、工具动作、子代理。
-	semanticClauses, semanticArgs := semanticSearchClauses(search)
-	parts = append(parts, semanticClauses...)
-	for _, arg := range semanticArgs {
-		args = append(args, arg)
+	aliases, values := semanticSearchClauses(search)
+	v.Aliases = values
+	index := 0
+	for _, expr := range aliases {
+		var clause strings.Builder
+		for {
+			before, tail, found := strings.Cut(expr, "?")
+			clause.WriteString(before)
+			if !found {
+				break
+			}
+			fmt.Fprintf(&clause, "json_extract(?1,'$.Aliases[%d]')", index)
+			index++
+			expr = tail
+		}
+		parts = append(parts, clause.String())
 	}
-
-	return "(" + strings.Join(parts, " OR ") + ")", args
+	return "(" + strings.Join(parts, " OR ") + ")"
 }
 
-func buildActivityWhereInternal(
-	search, modelID string,
-	statusCode int,
-	filter *model.ActivityLogFilter,
-	bounds *activityTimeBounds,
-	includeStatus bool,
-) (string, []any) {
-	whereClauses := []string{"1=1"}
-	var args []any
-
+// 分页和模型统计包含状态条件，其余统计以相同的基础条件计算。
+func buildActivityWhere(search, modelID string, statusCode int, filter *model.ActivityLogFilter, bounds *activityTimeBounds) activitySelection {
+	var q activitySelection
+	var values activityBindings
+	clauses := []string{"1=1"}
 	if bounds != nil {
-		whereClauses = append(whereClauses, "timestamp >= ?", "timestamp <= ?")
-		args = append(args, bounds.start, bounds.end)
+		values.Start, values.End = bounds.start, bounds.end
+		clauses = append(clauses, "timestamp >= json_extract(?1,'$.Start')", "timestamp <= json_extract(?1,'$.End')")
 	}
 	if search != "" {
-		clause, searchArgs := activitySearchClause(search)
-		whereClauses = append(whereClauses, clause)
-		args = append(args, searchArgs...)
+		clauses = append(clauses, values.searchClause(search))
 	}
 	if modelID != "" {
-		whereClauses = append(whereClauses, "model_id = ?")
-		args = append(args, modelID)
+		values.Model = modelID
+		clauses = append(clauses, "model_id = json_extract(?1,'$.Model')")
 	}
 	if statusCode > 0 {
-		whereClauses = append(whereClauses, "status_code = ?")
-		args = append(args, statusCode)
+		values.Status = statusCode
+		clauses = append(clauses, "status_code = json_extract(?1,'$.Status')")
 	}
-
-	// 多维过滤
 	if filter != nil {
 		if len(filter.Clients) > 0 {
-			// 归并 key（如 "app"）经派生列命中其全部原始值；并保留原始 client_source 精确匹配，
-			// 向后兼容直接传原始值的调用。
-			kindClause, kindArgs := inClause(clientKindCaseSQL(), filter.Clients)
-			rawClause, rawArgs := inClause("client_source", filter.Clients)
-			whereClauses = append(whereClauses, "("+kindClause+" OR "+rawClause+")")
-			args = append(args, kindArgs...)
-			args = append(args, rawArgs...)
+			kind := values.in(clientKindCaseSQL(), filter.Clients, false)
+			raw := values.in("client_source", filter.Clients, false)
+			clauses = append(clauses, "("+kind+" OR "+raw+")")
 		}
 		if len(filter.Endpoints) > 0 {
-			clause, clauseArgs := inClause("path", filter.Endpoints)
-			whereClauses = append(whereClauses, clause)
-			args = append(args, clauseArgs...)
+			clauses = append(clauses, values.in("path", filter.Endpoints, false))
 		}
 		if len(filter.Routes) > 0 {
-			// 路由维度归并：官方直连 / 未知服务商 / 服务商名。
-			clause, clauseArgs := inClause(activityRouteKeySQL(), filter.Routes)
-			whereClauses = append(whereClauses, clause)
-			args = append(args, clauseArgs...)
+			clauses = append(clauses, values.in(activityRouteKeySQL(), filter.Routes, false))
 		}
-		if includeStatus && len(filter.Statuses) > 0 {
-			if bandClause := buildActivityStatusBandsClause(filter.Statuses); bandClause != "" {
-				whereClauses = append(whereClauses, bandClause)
-			}
-		}
+		q.band = buildActivityStatusBandsClause(filter.Statuses)
 		if len(filter.CompressionStates) > 0 {
-			clause, clauseArgs := nullableColumnInClause("compression_state", filter.CompressionStates)
-			whereClauses = append(whereClauses, clause)
-			args = append(args, clauseArgs...)
+			clauses = append(clauses, values.in("compression_state", filter.CompressionStates, true))
 		}
 		if len(filter.ExcludeCompressionStates) > 0 {
-			clause, clauseArgs := nullableColumnInClause("compression_state", filter.ExcludeCompressionStates)
-			whereClauses = append(whereClauses, "NOT ("+clause+")")
-			args = append(args, clauseArgs...)
+			clauses = append(clauses, "NOT ("+values.in("compression_state", filter.ExcludeCompressionStates, true)+")")
 		}
 		if len(filter.Models) > 0 {
-			clause, clauseArgs := nullableColumnInClause("model_id", filter.Models)
-			whereClauses = append(whereClauses, clause)
-			args = append(args, clauseArgs...)
+			clauses = append(clauses, values.in("model_id", filter.Models, true))
 		}
 		if len(filter.Sessions) > 0 {
-			parentClause, parentArgs := inClause("json_extract(extra_metadata_json, '$.parent_session_id')", filter.Sessions)
-			sessClause, sessArgs := nullableColumnInClause("session_id", filter.Sessions)
-			whereClauses = append(whereClauses, "((json_valid(extra_metadata_json) AND "+parentClause+") OR ("+sessClause+" AND NOT (json_valid(extra_metadata_json) AND coalesce(json_extract(extra_metadata_json, '$.parent_session_id'), '') <> '')))")
-			args = append(args, parentArgs...)
-			args = append(args, sessArgs...)
+			parent := values.in("json_extract(extra_metadata_json, '$.parent_session_id')", filter.Sessions, false)
+			session := values.in("session_id", filter.Sessions, true)
+			clauses = append(clauses, "((json_valid(extra_metadata_json) AND "+parent+") OR ("+session+" AND NOT (json_valid(extra_metadata_json) AND coalesce(json_extract(extra_metadata_json, '$.parent_session_id'), '') <> '')))")
 		}
 		if filter.OnlyAiChat {
 			// Studio 辅助请求（提示词优化、会话标题生成）保留在默认 AI 请求列表；其余宿主后台辅助任务沿用既有排除口径。
-			whereClauses = append(whereClauses, "("+activityStudioAuxiliarySQL+" OR ((lower(path) LIKE '%generatecontent%' OR lower(path) LIKE '%chat%' OR lower(path) LIKE '%complet%' OR lower(path) LIKE '%messages%' OR lower(path) LIKE '%responses%') AND (compression_state IS NULL OR lower(compression_state) NOT IN ("+activityAuxiliaryCompressionStatesSQL+"))))")
+			clauses = append(clauses, "("+activityStudioAuxiliarySQL+" OR ((lower(path) LIKE '%generatecontent%' OR lower(path) LIKE '%chat%' OR lower(path) LIKE '%complet%' OR lower(path) LIKE '%messages%' OR lower(path) LIKE '%responses%') AND (compression_state IS NULL OR lower(compression_state) NOT IN ("+activityAuxiliaryCompressionStatesSQL+"))))")
 		}
 	}
-
-	return " WHERE " + strings.Join(whereClauses, " AND "), args
+	q.base = " WHERE " + strings.Join(clauses, " AND ")
+	if bounds != nil || search != "" || modelID != "" || statusCode > 0 || len(values.Lists) > 0 {
+		data, _ := json.Marshal(values)
+		q.values = string(data)
+	}
+	return q
 }
 
 func buildActivityStatusBandsClause(statuses []string) string {

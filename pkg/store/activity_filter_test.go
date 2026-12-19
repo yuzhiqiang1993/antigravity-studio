@@ -51,7 +51,7 @@ func newFilterFixture(t *testing.T) (*store.ActivityStore, time.Time) {
 func TestRecentSessionActivityFiltersAndOrdering(t *testing.T) {
 	reader, _ := newFilterFixture(t)
 	const sessionID = "recent-session"
-	insert := func(id string, timestamp int64, session, state string, subagent bool, extra any) {
+	insert := func(id string, timestamp int64, session, state string, subagent bool, extra *string) {
 		t.Helper()
 		_, err := reader.DB().Exec(`
 			INSERT INTO activity_logs (
@@ -69,7 +69,7 @@ func TestRecentSessionActivityFiltersAndOrdering(t *testing.T) {
 	for _, state := range []string{"TITLE_GENERATION", "chapter_title", "agent_monitoring", "web_search", "terminal_classifier", "compression_task", "prompt_optimize"} {
 		insert(state, 100, sessionID, state, false, nil)
 	}
-	insert("linked-subagent", 100, sessionID, "", true, `{"parent_session_id":"parent"}`)
+	insert("linked-subagent", 100, sessionID, "", true, new(`{"parent_session_id":"parent"}`))
 	insert("foreign-session", 100, "other-session", "", false, nil)
 	insert("unlinked-subagent", 100, sessionID, "", true, nil)
 
@@ -413,5 +413,68 @@ func TestCorruptExtraMetadataJSONDoesNotBreakQueriesOrIndexes(t *testing.T) {
 	subs, err := reader.ListSubagentActivities(t.Context(), "parent-conv", "")
 	if err != nil || len(subs) != 1 || subs[0].SessionID != sessSub {
 		t.Fatalf("ListSubagentActivities unexpected result: subs=%+v err=%v", subs, err)
+	}
+}
+
+func BenchmarkActivityStatusPage(b *testing.B) {
+	db, err := store.NewActivityStore(store.NewAppDataPaths(b.TempDir()), nil)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer db.Close()
+	_, err = db.DB().Exec(`WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<1024)
+ INSERT INTO activity_logs(id,timestamp,method,path,status_code,duration_ms,model_id,session_id,client_source)
+ SELECT 'a-'||n,n,'POST','/v1/messages',CASE WHEN n%4=0 THEN 429 ELSE 200 END,1000,'chat-test','s-'||(n%40),'app' FROM ids`)
+	if err != nil {
+		b.Fatal(err)
+	}
+	q := model.ActivityLogFilter{Search: "chat-test", PageSize: 20, Statuses: []string{"failed"}, Models: []string{"chat-test", "other"}}
+	b.ReportAllocs()
+	for b.Loop() {
+		page, err := db.QueryLogsFilter(q)
+		if err != nil || page.Total != 256 || page.Statistics.TotalCount != 1024 || len(page.Items) != 20 {
+			b.Fatalf("bad count %d/%d %v", page.Total, page.Statistics.TotalCount, err)
+		}
+	}
+}
+
+func BenchmarkLatestLocalStepBatch(b *testing.B) {
+	db, err := store.NewActivityStore(store.NewAppDataPaths(b.TempDir()), nil)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer db.Close()
+	_, err = db.DB().Exec(`WITH RECURSIVE ids(n) AS (VALUES(0) UNION ALL SELECT n+1 FROM ids WHERE n<1023)
+ INSERT INTO activity_logs(id,timestamp,method,path,status_code,duration_ms,session_id)
+ SELECT 'a-'||n,n,'POST','/v1/messages',200,1000,'s-'||(n%64) FROM ids`)
+	if err != nil {
+		b.Fatal(err)
+	}
+	sessions := make([]string, 64)
+	for i := range sessions {
+		sessions[i] = fmt.Sprintf("s-%d", i)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		rows, err := db.ListLatestLocalStepCandidatesBySessions(b.Context(), sessions)
+		if err != nil || len(rows) != len(sessions) || rows[0].Timestamp != 960 {
+			b.Fatalf("latest rows %d: %v", len(rows), err)
+		}
+	}
+}
+
+func TestLocalStepBatchSkipsAuxiliaryAndKeepsInputOrder(t *testing.T) {
+	db, _ := newFilterFixture(t)
+	_, err := db.DB().Exec(`INSERT INTO activity_logs(id,timestamp,method,path,status_code,duration_ms,session_id,compression_state) VALUES
+ ('first',1,'POST','/v1/messages',200,1,'a',NULL),
+ ('last',1,'POST','/v1/messages',302,1,'a',NULL),
+ ('helper',2,'POST','/v1/messages',429,1,'a','title_generation'),
+ ('other',3,'POST','/v1/messages',200,1,'b',NULL)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.ListLatestLocalStepCandidatesBySessions(t.Context(), []string{"b", "", "missing", "b", "a"})
+	if err != nil || len(rows) != 2 || rows[0].SessionID != "b" || rows[1].SessionID != "a" || rows[1].StatusCode != 302 {
+		t.Fatalf("latest candidates %+v, %v", rows, err)
 	}
 }
