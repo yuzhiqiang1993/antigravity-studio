@@ -3,121 +3,47 @@ package codec
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
-
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 func encodeGeminiNonStream(agg *aggregatedNeutral, cloudCode bool) ([]byte, error) {
-	cands := agg.sortedCandidates()
-	candidates := make([]any, 0, len(cands))
-	for _, cand := range cands {
-		parts := make([]any, 0, len(cand.geminiParts)+len(cand.images)+len(cand.toolCalls))
-		parts = append(parts, cand.geminiParts...)
-		for _, image := range cand.images {
-			parts = append(parts, map[string]any{
-				"inlineData": map[string]any{"mimeType": image.mimeType, "data": image.data},
-			})
+	candidates := make([]geminiCandidate, 0, len(agg.candidates))
+	for _, cand := range agg.candidates {
+		parts := cand.geminiParts
+		if parts == nil {
+			parts = []geminiPart{}
 		}
-		for _, index := range sortedToolIndexes(cand.toolCalls) {
-			tool := cand.toolCalls[index]
-			if strings.TrimSpace(tool.name) == "" {
-				continue
-			}
-			args, err := ParseToolArgumentsObject(tool.arguments)
-			if err != nil {
-				return nil, NewConversionFailure(model.ErrorSourceUpstreamProtocol, fmt.Errorf("工具 %s 参数无效: %w", tool.name, err))
-			}
-			functionCall := map[string]any{"name": tool.name, "args": args}
-			if tool.id != "" {
-				functionCall["id"] = tool.id
-			}
-			parts = append(parts, map[string]any{"functionCall": functionCall})
+		for i := range cand.images {
+			parts = append(parts, geminiPart{InlineData: &cand.images[i]})
 		}
-		candidates = append(candidates, map[string]any{
-			"index":        cand.index,
-			"content":      map[string]any{"role": "model", "parts": parts},
-			"finishReason": geminiFinishReasonFor(cand),
-		})
+		for _, tool := range cand.tools {
+			call := &geminiFunctionCall{Args: tool.input, ID: tool.id, Name: tool.name}
+			parts = append(parts, geminiPart{FunctionCall: call})
+		}
+		candidates = append(candidates, modelCandidate(cand.index, parts, geminiFinishReasonFor(cand)))
 	}
-
-	payload := map[string]any{"candidates": candidates}
-	if agg.modelID != "" {
-		payload["modelVersion"] = agg.modelID
-	}
-	if agg.responseID != "" {
-		payload["responseId"] = agg.responseID
-	}
-	if agg.usage != nil {
-		payload["usageMetadata"] = geminiUsageMetadata(agg.usage)
-	}
-
-	var target any = payload
-	if cloudCode {
-		target = map[string]any{"response": payload, "traceId": "", "metadata": map[string]any{}}
-	}
-	return json.Marshal(target)
+	payload := geminiResponse{Candidates: candidates, ModelVersion: agg.modelID, ResponseID: agg.responseID, Usage: geminiUsageMetadata(agg.usage)}
+	return payload.marshal(cloudCode)
 }
 
 func encodeOpenAINonStream(agg *aggregatedNeutral) ([]byte, error) {
-	cands := agg.sortedCandidates()
-	choices := make([]any, 0, len(cands))
-	for _, cand := range cands {
-		message := map[string]any{"role": "assistant", "content": cand.text.String()}
-		if cand.reasoning.Len() > 0 {
-			message["reasoning_content"] = cand.reasoning.String()
+	choices := make([]chatChoice, 0, len(agg.candidates))
+	for _, cand := range agg.candidates {
+		message := &chatMessage{Role: "assistant", Reasoning: cand.reasoning.String()}
+		if cand.text.Len() > 0 || len(cand.tools) == 0 {
+			message.Content = new(cand.text.String())
 		}
-		if len(cand.toolCalls) > 0 {
-			calls := make([]any, 0, len(cand.toolCalls))
-			for _, index := range sortedToolIndexes(cand.toolCalls) {
-				tool := cand.toolCalls[index]
-				if strings.TrimSpace(tool.name) == "" {
-					continue
-				}
-				argsText := strings.TrimSpace(tool.arguments)
-				if argsText == "" {
-					argsText = "{}"
-				}
-				calls = append(calls, map[string]any{
-					"id":   tool.id,
-					"type": "function",
-					"function": map[string]any{
-						"name":      tool.name,
-						"arguments": argsText,
-					},
-				})
-			}
-			if len(calls) > 0 {
-				message["tool_calls"] = calls
-				if cand.text.Len() == 0 {
-					message["content"] = nil
-				}
-			}
+		for _, tool := range cand.tools {
+			message.ToolCalls = append(message.ToolCalls, chatToolCall{ID: tool.id, Type: "function", Function: chatFunction{Name: tool.name, Arguments: tool.argsText()}})
 		}
-		choices = append(choices, map[string]any{
-			"index":         cand.index,
-			"message":       message,
-			"finish_reason": openAIFinishReason(cand.finishReason),
-		})
+		choices = append(choices, chatChoice{Index: cand.index, Message: message, FinishReason: new(openAIFinishReason(cand.finishReason))})
 	}
-
-	payload := map[string]any{
-		"id":      fmt.Sprintf("chatcmpl-%d", time.Now().UnixNano()),
-		"object":  "chat.completion",
-		"created": time.Now().Unix(),
-		"model":   agg.modelID,
-		"choices": choices,
-	}
-	if agg.usage != nil {
-		payload["usage"] = openAIUsagePayload(agg.usage)
-	}
-	return json.Marshal(payload)
+	return json.Marshal(chatResponse{ID: fmt.Sprintf("chatcmpl-%d", time.Now().UnixNano()), Object: "chat.completion", Created: time.Now().Unix(), Model: agg.modelID, Choices: choices, Usage: openAIUsagePayload(agg.usage)})
 }
 
 // encodeAnthropicNonStream 生成 Anthropic Messages 非流式响应体。
 func encodeAnthropicNonStream(agg *aggregatedNeutral) ([]byte, error) {
-	cands := agg.sortedCandidates()
+	cands := agg.candidates
 	if len(cands) > 1 {
 		return nil, fmt.Errorf("下游 Anthropic Messages 协议不支持多候选响应 (%d 个候选)", len(cands))
 	}
@@ -132,20 +58,12 @@ func encodeAnthropicNonStream(agg *aggregatedNeutral) ([]byte, error) {
 			"text": cand.text.String(),
 		})
 	}
-	for _, index := range sortedToolIndexes(cand.toolCalls) {
-		tool := cand.toolCalls[index]
-		if strings.TrimSpace(tool.name) == "" {
-			continue
-		}
-		input, err := ParseToolArgumentsObject(tool.arguments)
-		if err != nil {
-			return nil, NewConversionFailure(model.ErrorSourceUpstreamProtocol, fmt.Errorf("工具 %s 参数无效: %w", tool.name, err))
-		}
+	for _, tool := range cand.tools {
 		content = append(content, map[string]any{
 			"type":  "tool_use",
 			"id":    tool.id,
 			"name":  tool.name,
-			"input": input,
+			"input": tool.input,
 		})
 	}
 
@@ -189,7 +107,7 @@ func encodeAnthropicNonStream(agg *aggregatedNeutral) ([]byte, error) {
 
 // encodeResponsesNonStream 生成 Responses 非流式响应体。
 func encodeResponsesNonStream(agg *aggregatedNeutral) ([]byte, error) {
-	cands := agg.sortedCandidates()
+	cands := agg.candidates
 	if len(cands) > 1 {
 		return nil, fmt.Errorf("下游 OpenAI Responses 协议不支持多候选响应 (%d 个候选)", len(cands))
 	}
@@ -211,20 +129,14 @@ func encodeResponsesNonStream(agg *aggregatedNeutral) ([]byte, error) {
 			},
 		})
 	}
-	for _, index := range sortedToolIndexes(cand.toolCalls) {
-		tool := cand.toolCalls[index]
-		if strings.TrimSpace(tool.name) == "" {
-			continue
-		}
+	for _, tool := range cand.tools {
+		index := tool.index
 		name, namespace := splitNamespacedTool(tool.name, "")
 		callID := tool.id
 		if callID == "" {
 			callID = fmt.Sprintf("call_%d", index)
 		}
-		argsText := strings.TrimSpace(tool.arguments)
-		if argsText == "" {
-			argsText = "{}"
-		}
+		argsText := tool.argsText()
 		item := map[string]any{
 			"id":        fmt.Sprintf("fc_%d_%d", time.Now().UnixNano(), index),
 			"call_id":   callID,

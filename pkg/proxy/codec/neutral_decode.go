@@ -229,18 +229,16 @@ func ParseOpenAIUsage(root jsonwire.Object) *NeutralUsage {
 	return parseOpenAIUsage(root)
 }
 
-// ParseToolArgumentsObject 校验并解析工具调用参数为 JSON 对象；空串归一为空对象，拒绝损坏 JSON 或非对象值。
-func ParseToolArgumentsObject(raw string) (map[string]any, error) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return map[string]any{}, nil
+// ParseToolArgumentsObject 校验工具参数，返回可直接嵌入目标协议的独立对象。
+func ParseToolArgumentsObject(raw string) (json.RawMessage, error) {
+	text := strings.TrimSpace(raw)
+	if text == "" {
+		return json.RawMessage("{}"), nil
 	}
-	if !strings.HasPrefix(trimmed, "{") || !json.Valid([]byte(trimmed)) {
-		return nil, fmt.Errorf("工具调用参数不是合法 JSON 对象")
+	if text[0] == '{' {
+		if normalized, err := jsonwire.NormalizeValue([]byte(text)); err == nil {
+			return normalized, nil
+		}
 	}
-	var args map[string]any
-	if err := json.Unmarshal([]byte(trimmed), &args); err != nil || args == nil {
-		return nil, fmt.Errorf("工具调用参数不是合法 JSON 对象")
-	}
-	return args, nil
+	return nil, fmt.Errorf("工具调用参数不是合法 JSON 对象")
 }
