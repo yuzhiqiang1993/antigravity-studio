@@ -203,3 +203,20 @@ func (s *Service) MigrateSharedHostEnvironment() error {
 	}
 	return err
 }
+
+// ObserveTraffic 使用网关看到的真实请求确认热接管，无变化时不重复广播。
+func (s *Service) ObserveTraffic(hostType model.HostType) {
+	port := s.GatewayPort()
+	if !s.Routes.ObserveGatewayTraffic(hostType, port) {
+		return
+	}
+	if s.Manager != nil {
+		s.Manager.InvalidateDetectCache()
+	}
+	if s.Emit != nil {
+		s.Emit(model.HostStatusEvent{
+			HostType: hostType, IsRunning: true, IntegrationState: model.IntegrationManaged,
+			RuntimeRouteState: model.HostRuntimeRouteManaged, Port: port,
+		})
+	}
+}

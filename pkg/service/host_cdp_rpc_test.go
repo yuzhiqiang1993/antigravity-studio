@@ -2152,7 +2152,7 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 	if !foundLocalTopo || ovLive.ActiveChannelsCount < 1 {
 		t.Fatalf("expected Overview TopologySessions to include local running command for %s, got %+v (activeReqs=%d)", parentConv, ovLive.TopologySessions, ovLive.ActiveChannelsCount)
 	}
-	if quotaAccs := activeQuotaAccounts(svc.accountStore, ovLive.TopologySessions); len(quotaAccs) != 0 {
+	if quotaAccs := inflight.SessionActivity(ovLive.TopologySessions).IDs(svc.accountStore.AccountsSnapshotReadOnly()); len(quotaAccs) != 0 {
 		t.Fatalf("expected local_tool sessions not to trigger quota polling accounts, got %+v", quotaAccs)
 	}
 

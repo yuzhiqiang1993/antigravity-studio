@@ -60,7 +60,7 @@ func BuildMetrics(
 	}
 	out := base
 	if inFlight != nil {
-		if IsLocalExecutionActionKind(inFlight.ActionKind) {
+		if model.IsLocalExecutionActionKind(inFlight.ActionKind) {
 			out = applyLocalStepHUDMetrics(s, base, inFlight, convID, lang, nowMs)
 		} else {
 			out = applyInFlightHUDMetrics(s, base, sessionAgg, inFlight, convID, style, domLimit, lang, nowMs)

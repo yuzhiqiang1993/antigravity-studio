@@ -29,10 +29,6 @@ type backgroundTaskSummary struct {
 	DBPath              string
 }
 
-func IsLocalExecutionActionKind(kind string) bool {
-	return kind == "local_tool" || kind == "background_task"
-}
-
 func loadSummaryStatesForBackgroundTasks(s *Deps) *session.SummaryStatesSnapshot {
 	if s == nil {
 		return nil

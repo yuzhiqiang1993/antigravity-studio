@@ -24,6 +24,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/byok"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/inflight"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/accountmgr"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/providers"
@@ -1432,6 +1433,36 @@ func BenchmarkAccountIPCProjection(b *testing.B) {
 		rows := svc.GetAccounts()
 		if len(rows) != len(batch) || !rows[0].HasRefreshToken || rows[0].Tokens.RefreshToken != "" || rows[0].Tokens.IDToken != nil {
 			b.Fatal("invalid projection")
+		}
+	}
+}
+
+func BenchmarkActiveQuotaAccountIDs(b *testing.B) {
+	accounts, err := store.NewAccountStore(store.NewAppDataPaths(b.TempDir()))
+	if err != nil {
+		b.Fatal(err)
+	}
+	batch := make([]model.AccountInfo, 64)
+	sessions := make([]model.ActiveSessionNodeState, 0, 32)
+	for i := range batch {
+		id := fmt.Sprintf("account-%d", i)
+		email := id + "@example.com"
+		batch[i] = model.AccountInfo{ID: id, Profile: model.AccountProfile{Email: email}, Tags: []string{"primary"}, Status: model.AccountStatusActive}
+		if i < 16 {
+			sessions = append(sessions, model.ActiveSessionNodeState{IsOfficial: true, AccountID: id, AccountEmail: email})
+		}
+		if i < 8 {
+			sessions = append(sessions, model.ActiveSessionNodeState{IsOfficial: true, AccountID: id, IsRetiring: true})
+		}
+	}
+	if err := accounts.SaveAccounts(batch); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		ids := inflight.SessionActivity(sessions).IDs(accounts.AccountsSnapshotReadOnly())
+		if len(ids) != 16 {
+			b.Fatalf("expected 16 accounts, got %d", len(ids))
 		}
 	}
 }

@@ -3,6 +3,7 @@ package inflight
 import (
 	"net/http"
 	"slices"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -311,4 +312,36 @@ func TestInFlightReopenResumesTickerAndSkipsExpiredSnapshots(t *testing.T) {
 			t.Fatalf("expected empty final broadcast after retirement, got %+v", snaps)
 		}
 	})
+}
+
+func TestAccountActivityUsesLiveGatewayIdentityOnly(t *testing.T) {
+	reg := NewRegistry()
+	defer reg.Close()
+	reg.SetExternalSessionsProvider(func(time.Time, []model.ActiveSessionNodeState) []model.ActiveSessionNodeState {
+		t.Fatal("polling accounts should not load external sessions")
+		return nil
+	})
+	sessions := []model.ActiveSessionNodeState{
+		{IsOfficial: true, AccountID: "a"},
+		{IsOfficial: true, AccountEmail: " B@example.com "},
+		{IsOfficial: true, AccountID: "a"},
+		{IsOfficial: true, AccountID: "c", IsRetiring: true},
+		{IsOfficial: true, AccountID: "d", ActionKind: "local_tool"},
+		{IsOfficial: true, AccountID: "e", ActionKind: "background_task"},
+		{IsOfficial: false, AccountID: "f"},
+		{IsOfficial: true, AccountID: "missing"},
+	}
+	var accounts []model.AccountInfo
+	for _, id := range []string{"a", "b", "c", "d", "e", "f"} {
+		accounts = append(accounts, model.AccountInfo{ID: id, Profile: model.AccountProfile{Email: id + "@example.com"}})
+	}
+	for i, entry := range sessions {
+		reg.sessions[strconv.Itoa(i)] = &activeEntry{accountID: entry.AccountID, accountEmail: entry.AccountEmail, isOfficial: entry.IsOfficial, isRetiring: entry.IsRetiring, actionKind: entry.ActionKind}
+	}
+	for _, activity := range []AccountActivity{reg.AccountActivity(), SessionActivity(sessions)} {
+		ids := activity.IDs(accounts)
+		if len(ids) != 2 || !ids["a"] || !ids["b"] {
+			t.Fatalf("unexpected active IDs %v", ids)
+		}
+	}
 }

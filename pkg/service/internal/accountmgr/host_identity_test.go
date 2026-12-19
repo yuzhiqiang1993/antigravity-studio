@@ -1,4 +1,4 @@
-package service
+package accountmgr
 
 import "testing"
 
