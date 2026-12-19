@@ -8,16 +8,29 @@ import (
 
 // 模型身份解析工具集。
 
-// ReasoningLevelPriority 分层档位优选顺序。
-var ReasoningLevelPriority = []ReasoningLevel{
-	ReasoningLevelHigh,
-	ReasoningLevelMedium,
-	ReasoningLevelLow,
-	ReasoningLevelXHigh,
-	ReasoningLevelMax,
-	ReasoningLevelAdaptive,
-	ReasoningLevelAuto,
-	ReasoningLevelOff,
+// ReasoningLevelPriority 统一模型目录与 BYOK 选路的档位顺序。
+// 目录对未知档位保留原始的零权重，路由优选则仅接受已知档位。
+func ReasoningLevelPriority(level ReasoningLevel) (int, bool) {
+	switch level {
+	case ReasoningLevelHigh:
+		return 0, true
+	case ReasoningLevelMedium:
+		return 1, true
+	case ReasoningLevelLow:
+		return 2, true
+	case ReasoningLevelXHigh:
+		return 3, true
+	case ReasoningLevelMax:
+		return 4, true
+	case ReasoningLevelAdaptive:
+		return 5, true
+	case ReasoningLevelAuto:
+		return 6, true
+	case ReasoningLevelOff:
+		return 7, true
+	default:
+		return 0, false
+	}
 }
 
 // reasoningLevelSuffixes 推理档位后缀表（长前缀优先，避免误截短后缀）。

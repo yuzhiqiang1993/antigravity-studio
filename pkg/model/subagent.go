@@ -12,16 +12,6 @@ const (
 	SubagentRoleSelf     = "self"
 )
 
-// BuiltinSubagentRoleBuckets 定义展示与规则匹配顺序的内置标准子代理角色列表。
-var BuiltinSubagentRoleBuckets = []string{
-	SubagentRoleResearch,
-	SubagentRoleCoder,
-	SubagentRoleAuditor,
-	SubagentRoleBrowser,
-	SubagentRoleImage,
-	SubagentRoleSelf,
-}
-
 // SubagentIdentity 描述单个子代理会话经磁盘元数据或请求上下文归一化后的血缘与角色身份。
 type SubagentIdentity struct {
 	IsSubagent            bool   `json:"is_subagent"`
@@ -98,10 +88,9 @@ func NormalizeSubagentRuleMatch(raw string) string {
 	}
 	// 无前缀时，若命中内置角色桶名则归一化为 role:<bucket>，否则按精确 type:<name> 处理。
 	lower := strings.ToLower(trimmed)
-	for _, bucket := range BuiltinSubagentRoleBuckets {
-		if lower == bucket {
-			return "role:" + bucket
-		}
+	switch lower {
+	case SubagentRoleResearch, SubagentRoleCoder, SubagentRoleAuditor, SubagentRoleBrowser, SubagentRoleImage, SubagentRoleSelf:
+		return "role:" + lower
 	}
 	return "type:" + trimmed
 }

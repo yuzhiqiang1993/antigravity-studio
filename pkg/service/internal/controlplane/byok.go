@@ -81,19 +81,6 @@ func findExistingBYOKProvider(providers []model.Provider, req model.ControlBYOKU
 	return model.Provider{}, false
 }
 
-func findProviderPreset(presetID string) (model.ProviderPresetTemplate, bool) {
-	key := strings.ToLower(strings.TrimSpace(presetID))
-	if key == "" {
-		return model.ProviderPresetTemplate{}, false
-	}
-	for _, preset := range model.AllProviderPresets {
-		if strings.EqualFold(preset.ID, key) || strings.EqualFold(preset.NameEn, key) || strings.EqualFold(preset.Name, key) {
-			return preset, true
-		}
-	}
-	return model.ProviderPresetTemplate{}, false
-}
-
 func buildControlBYOKProvider(
 	s *Service,
 	existing model.Provider,
@@ -103,7 +90,7 @@ func buildControlBYOKProvider(
 	var preset model.ProviderPresetTemplate
 	hasPreset := false
 	if strings.TrimSpace(req.PresetID) != "" {
-		p, ok := findProviderPreset(req.PresetID)
+		p, ok := model.FindProviderPreset(req.PresetID)
 		if !ok {
 			return model.Provider{}, fmt.Errorf("未找到服务商预设 %q，请先运行 studioctl byok presets 查看可用预设", req.PresetID)
 		}
