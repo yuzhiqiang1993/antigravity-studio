@@ -1,54 +1,46 @@
 package quota
 
 import (
-	"encoding/json"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // parseModelQuotas 保留所有对象型模型条目；无 quotaInfo 时不推断额度耗尽。
 func parseModelQuotas(body string) []model.ModelQuotaInfo {
-	var root map[string]any
-	if err := json.Unmarshal([]byte(body), &root); err != nil {
+	root := quotaResponseObject(jsonwire.ParseObject([]byte(body)))
+	modelsObj := root.Object("models")
+	if modelsObj == nil {
 		return nil
 	}
-	if nested, ok := root["response"].(map[string]any); ok {
-		root = nested
-	}
-
-	modelsObj, ok := root["models"].(map[string]any)
-	if !ok {
-		return nil
-	}
-
 	out := make([]model.ModelQuotaInfo, 0, len(modelsObj))
 	agentOrder := parseAgentModelSortOrder(root)
 	deprecatedIDs := parseDeprecatedModelIDsSet(root)
 	for modelID, value := range modelsObj {
-		obj, ok := value.(map[string]any)
-		if !ok {
+		obj := jsonwire.ViewObject(value)
+		if obj == nil {
 			continue
 		}
-		disabled, _ := obj["disabled"].(bool)
-		quotaObj, hasQuota := obj["quotaInfo"].(map[string]any)
+		disabled, _ := obj.Bool("disabled")
+		quotaObj := obj.Object("quotaInfo")
+		fraction, percent := quotaRemaining(quotaObj)
+		resetISO, resetEpoch := quotaResetTime(quotaObj)
 
 		modelID = model.NormalizeModelID(modelID)
-		rawDisplayName := model.FirstTrimmedMapString(obj, "displayName", "label")
+		rawDisplayName := obj.FirstString("displayName", "label")
 		displayName := rawDisplayName
 		if displayName == "" {
 			displayName = modelID
 		}
-		tagTitle := model.FirstTrimmedMapString(obj, "tagTitle", "tag_title")
-		tagDescription := model.FirstTrimmedMapString(obj, "tagDescription", "tag_description")
-		recommended := false
+		tagTitle := obj.FirstString("tagTitle", "tag_title")
+		tagDescription := obj.FirstString("tagDescription", "tag_description")
+		recommended, hasRecommendation := obj.Bool("recommended")
 		var recommendedPtr *bool
-		if recVal, hasRec := obj["recommended"].(bool); hasRec {
-			recommended = recVal
-			v := recVal
-			recommendedPtr = &v
+		if hasRecommendation {
+			recommendedPtr = &recommended
 		}
 		isInternal := boolField(obj, "isInternal", "is_internal")
 		isDeprecated := deprecatedIDs[modelID] ||
@@ -56,39 +48,38 @@ func parseModelQuotas(body string) []model.ModelQuotaInfo {
 			hasReplacementTarget(obj)
 		var sortOrderPtr *int
 		if order, hasOrder := agentOrder[modelID]; hasOrder {
-			v := order
-			sortOrderPtr = &v
+			sortOrderPtr = &order
 		}
 
 		family := classifyFamily(modelID)
 		if (family == "other" || family == "") && !isInternal && !isInternalModelIDPrefix(modelID) &&
 			(sortOrderPtr != nil || recommended || tagTitle != "" || rawDisplayName != "" || disabled) {
-			apiProvider := model.FirstTrimmedMapString(obj, "apiProvider", "api_provider")
-			modelProvider := model.FirstTrimmedMapString(obj, "modelProvider", "model_provider")
+			apiProvider := obj.FirstString("apiProvider", "api_provider")
+			modelProvider := obj.FirstString("modelProvider", "model_provider")
 			if metaFamily := classifyFamilyFromMetadata(displayName, apiProvider, modelProvider); metaFamily != "" {
 				family = metaFamily
 			}
 		}
 
 		window := model.QuotaWindowFiveHour
-		if explicitWin := normalizeWindow(model.FirstTrimmedMapString(quotaObj, "refreshWindowLabel", "refresh_window_label", "window", "period", "interval")); explicitWin != "" {
+		if explicitWin := normalizeWindow(quotaObj.FirstString("refreshWindowLabel", "refresh_window_label", "window", "period", "interval")); explicitWin != "" {
 			window = explicitWin
 		}
-		if !hasQuota {
+		if quotaObj == nil {
 			window = model.QuotaWindowUnknown
 		}
 
 		out = append(out, model.ModelQuotaInfo{
 			ID:                    modelID,
-			RuntimeModelID:        model.NormalizeModelID(model.FirstTrimmedMapString(obj, "model")),
+			RuntimeModelID:        model.NormalizeModelID(obj.FirstString("model")),
 			DisplayName:           displayName,
 			Family:                strPtr(family),
 			Window:                window,
-			RemainingFraction:     fractionOf(quotaObj),
-			Percentage:            percentOf(quotaObj),
-			ResetTimeIso:          resetTimeIsoOf(quotaObj),
-			ResetTimeEpochSeconds: resetEpochOf(quotaObj),
-			IsExhausted:           hasQuota && fractionOf(quotaObj) <= 0,
+			RemainingFraction:     clamp01(fraction),
+			Percentage:            percent,
+			ResetTimeIso:          resetISO,
+			ResetTimeEpochSeconds: resetEpoch,
+			IsExhausted:           quotaObj != nil && fraction <= 0,
 			Disabled:              disabled,
 			TagTitle:              tagTitle,
 			TagDescription:        tagDescription,
@@ -101,82 +92,52 @@ func parseModelQuotas(body string) []model.ModelQuotaInfo {
 	return out
 }
 
-func boolField(obj map[string]any, keys ...string) bool {
-	value, _ := model.FirstMapBool(obj, keys...)
+func boolField(obj jsonwire.Object, keys ...string) bool {
+	value, _ := obj.Bool(keys...)
 	return value
 }
 
-func hasReplacementTarget(obj map[string]any) bool {
-	if model.FirstTrimmedMapString(obj, "replacementModelId", "replacement_model_id") != "" {
-		return true
+func replacementID(obj jsonwire.Object, key string) string {
+	if replacement := obj.FirstString(key); replacement != "" {
+		return replacement
 	}
-	switch v := obj["replacement"].(type) {
-	case string:
-		return strings.TrimSpace(v) != ""
-	case map[string]any:
-		return model.FirstTrimmedMapString(v, "replacement_catalog_model_id", "replacementCatalogModelId", "catalog_model_id", "catalogModelId") != ""
-	default:
-		return false
-	}
+	return obj.Object(key).FirstString("replacement_catalog_model_id", "replacementCatalogModelId", "catalog_model_id", "catalogModelId")
 }
 
-func parseDeprecatedModelIDsSet(root map[string]any) map[string]bool {
+func hasReplacementTarget(obj jsonwire.Object) bool {
+	return obj.FirstString("replacementModelId", "replacement_model_id") != "" || replacementID(obj, "replacement") != ""
+}
+
+func parseDeprecatedModelIDsSet(root jsonwire.Object) map[string]bool {
 	out := map[string]bool{}
-	deprecated, ok := root["deprecatedModelIds"].(map[string]any)
-	if !ok {
-		return out
-	}
-	for oldID, value := range deprecated {
-		normOld := model.NormalizeModelID(oldID)
-		if normOld == "" {
+	deprecated := root.Object("deprecatedModelIds")
+	for oldID := range deprecated {
+		normalized := model.NormalizeModelID(oldID)
+		if normalized == "" {
 			continue
 		}
-		switch v := value.(type) {
-		case string:
-			if strings.TrimSpace(v) != "" && model.NormalizeModelID(v) != normOld {
-				out[normOld] = true
-			}
-		case map[string]any:
-			repl := model.FirstTrimmedMapString(v, "replacement_catalog_model_id", "replacementCatalogModelId", "catalog_model_id", "catalogModelId")
-			if repl != "" && model.NormalizeModelID(repl) != normOld {
-				out[normOld] = true
-			}
-		case bool:
-			if v {
-				out[normOld] = true
-			}
+		replacement := replacementID(deprecated, oldID)
+		if boolField(deprecated, oldID) || replacement != "" && model.NormalizeModelID(replacement) != normalized {
+			out[normalized] = true
 		}
 	}
 	return out
 }
 
-// parseAgentModelSortOrder 解析官方 agentModelSorts[].groups[].modelIds[] 的顺序索引。
-func parseAgentModelSortOrder(root map[string]any) map[string]int {
-	if _, ok := root["agentModelSorts"].([]any); !ok {
-		return nil
-	}
+// parseAgentModelSortOrder 同一模型出现多次时，保留首次出现的序号。
+func parseAgentModelSortOrder(root jsonwire.Object) map[string]int {
 	out := make(map[string]int)
-	idx := 0
-	model.VisitAgentModelSortGroups(root, func(groupObj map[string]any) {
-		rawIDs, ok := groupObj["modelIds"].([]any)
-		if !ok {
-			return
-		}
-		for _, rawID := range rawIDs {
-			idStr, ok := rawID.(string)
-			if !ok {
-				continue
-			}
-			norm := model.NormalizeModelID(idStr)
-			if norm == "" {
-				continue
-			}
-			if _, exists := out[norm]; !exists {
-				out[norm] = idx
-				idx++
+	for _, order := range root.Objects("agentModelSorts") {
+		for _, group := range order.Objects("groups") {
+			for _, raw := range group.Array("modelIds") {
+				id, _ := jsonwire.String(raw)
+				normalized := model.NormalizeModelID(id)
+				if _, exists := out[normalized]; !exists && normalized != "" {
+					out[normalized] = len(out)
+				}
 			}
 		}
-	})
+	}
 	return out
 }
 
@@ -299,65 +260,33 @@ func sortModelQuotaWindows(list []model.ModelQuotaInfo) {
 // =========================================================================
 
 // fractionOf 从配额对象中提取剩余比例（0.0 ~ 1.0）。
-func fractionOf(obj map[string]any) float64 {
-	return clamp01(rawFractionOf(obj))
+// 汇总保留越界比例，交由严格准入拒绝。整数百分比只用于展示，
+// 即使同时收到两个字段也不能反推真实余量。
+func quotaRemaining(obj jsonwire.Object) (float64, int) {
+	fraction, hasFraction := obj.Float("remainingFraction", "remaining_fraction", "remaining", "fraction")
+	if percentage, ok := obj.Float("percentage", "percent", "remainingPercent"); ok {
+		if !hasFraction {
+			fraction = percentage / 100
+		}
+		return fraction, clampPercent(int(percentage))
+	}
+	return fraction, clampPercent(int(clamp01(fraction)*100 + 0.5))
 }
 
-// 汇总保留越界比例，交由严格准入拒绝；缺失值按零处理，不能补成健康额度。
-func rawFractionOf(obj map[string]any) float64 {
-	for _, key := range []string{"remainingFraction", "remaining_fraction", "remaining", "fraction"} {
-		if v, ok := obj[key].(float64); ok {
-			return v
-		}
+func quotaResetTime(obj jsonwire.Object) (*string, *int64) {
+	var iso *string
+	if text := obj.FirstString("resetTime", "reset_time", "resetsAt", "resetAt"); text != "" {
+		iso = &text
 	}
-	for _, key := range []string{"percentage", "percent", "remainingPercent"} {
-		if v, ok := obj[key].(float64); ok {
-			return v / 100.0
-		}
+	if v, ok := obj.Float("resetTimeEpochSeconds", "resetTimeEpoch", "resetTimestamp"); ok {
+		return iso, new(int64(v))
 	}
-	return 0
-}
-
-// percentOf 从配额对象中提取剩余百分比（0 ~ 100）。
-func percentOf(obj map[string]any) int {
-	for _, key := range []string{"percentage", "percent", "remainingPercent"} {
-		if v, ok := obj[key].(float64); ok {
-			return clampPercent(int(v))
-		}
-	}
-	return clampPercent(int(fractionOf(obj)*100 + 0.5))
-}
-
-// resetTimeIsoOf 提取重置时间的 ISO 字符串。
-func resetTimeIsoOf(obj map[string]any) *string {
-	for _, key := range []string{"resetTime", "reset_time", "resetsAt", "resetAt"} {
-		if v, ok := obj[key].(string); ok && strings.TrimSpace(v) != "" {
-			s := strings.TrimSpace(v)
-			return &s
-		}
-	}
-	return nil
-}
-
-// resetEpochOf 提取重置时间的 Unix 秒。
-func resetEpochOf(obj map[string]any) *int64 {
-	for _, key := range []string{"resetTimeEpochSeconds", "resetTimeEpoch", "resetTimestamp"} {
-		switch v := obj[key].(type) {
-		case float64:
-			i := int64(v)
-			return &i
-		case int64:
-			return &v
-		}
-	}
-	// 从 ISO 字符串解析
-	if iso := resetTimeIsoOf(obj); iso != nil {
+	if iso != nil {
 		if ts, err := time.Parse(time.RFC3339, *iso); err == nil {
-			i := ts.Unix()
-			return &i
+			return iso, new(ts.Unix())
 		}
 	}
-	return nil
+	return iso, nil
 }
 
 func clampRange[T ~int | ~float64](v, lo, hi T) T {

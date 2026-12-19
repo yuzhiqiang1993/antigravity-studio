@@ -35,8 +35,10 @@ func ViewObject(data []byte) Object {
 
 func (f Object) Object(key string) Object { return ViewObject(f[key]) }
 
-func (f Object) Array(key string) []json.RawMessage {
-	raw := f[key]
+func (f Object) Array(key string) []json.RawMessage { return Array(f[key]) }
+
+// Array 与 ViewObject 一样，只接受已验证的字段切片。
+func Array(raw json.RawMessage) []json.RawMessage {
 	if len(raw) == 0 || raw[0] != '[' {
 		return nil
 	}
@@ -47,13 +49,37 @@ func (f Object) Array(key string) []json.RawMessage {
 	return items
 }
 
+// Objects 忽略列表中的非对象项，保持其余条目的原始顺序。
+func (f Object) Objects(key string) []Object {
+	var out []Object
+	ScanArray(f[key], 0, func(_, _ int, item []byte) {
+		if obj := ViewObject(item); obj != nil {
+			out = append(out, obj)
+		}
+	})
+	return out
+}
+
 // Number 保留 JSON 数字的原始文本，调用者按协议决定是否接受小数或指数。
-func (f Object) Number(key string) (json.Number, bool) {
-	raw := f[key]
+func (f Object) Number(key string) (json.Number, bool) { return Number(f[key]) }
+
+func Number(raw json.RawMessage) (json.Number, bool) {
 	if len(raw) == 0 || (raw[0] != '-' && (raw[0] < '0' || raw[0] > '9')) {
 		return "", false
 	}
 	return json.Number(raw), true
+}
+
+// Float 按别名顺序读取数值，不把数字字符串当作数字。
+func (f Object) Float(keys ...string) (float64, bool) {
+	for _, key := range keys {
+		if number, ok := f.Number(key); ok {
+			if v, err := number.Float64(); err == nil {
+				return v, true
+			}
+		}
+	}
+	return 0, false
 }
 
 // Present 区分显式的 false、0、空串等值与未提供或 null。
@@ -63,10 +89,10 @@ func (f Object) Present(key string) bool {
 }
 
 func (f Object) String(key string) (string, bool) {
-	return decodeString(f[key])
+	return String(f[key])
 }
 
-func decodeString(raw []byte) (string, bool) {
+func String(raw []byte) (string, bool) {
 	if len(raw) < 2 || raw[0] != '"' || raw[len(raw)-1] != '"' {
 		return "", false
 	}
@@ -90,12 +116,14 @@ func (f Object) FirstString(keys ...string) string {
 	return ""
 }
 
-func (f Object) Bool(key string) (bool, bool) {
-	switch string(f[key]) {
-	case "true":
-		return true, true
-	case "false":
-		return false, true
+func (f Object) Bool(keys ...string) (bool, bool) {
+	for _, key := range keys {
+		switch string(f[key]) {
+		case "true":
+			return true, true
+		case "false":
+			return false, true
+		}
 	}
 	return false, false
 }

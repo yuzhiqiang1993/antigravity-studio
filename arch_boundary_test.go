@@ -31,7 +31,7 @@ var allowedImports = map[string][]string{
 	"pkg/session":           {"pkg/jsonwire", "pkg/sqliteutil", "pkg/limitio", "pkg/model"},
 	"pkg/auxiliary":         {"pkg/limitio", "pkg/model", "pkg/network"},
 	"pkg/auth":              {"pkg/jsonwire", "pkg/limitio", "pkg/model", "pkg/network", "pkg/store"},
-	"pkg/quota":             {"pkg/limitio", "pkg/model", "pkg/network", "pkg/store"},
+	"pkg/quota":             {"pkg/jsonwire", "pkg/limitio", "pkg/model", "pkg/network", "pkg/store"},
 	"pkg/store":             {"pkg/jsonwire", "pkg/sqliteutil", "pkg/model"},
 	"pkg/usage":             {"pkg/jsonwire", "pkg/model", "pkg/session", "pkg/store"},
 	"pkg/syncvault":         {"pkg/model"},
