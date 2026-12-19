@@ -342,41 +342,15 @@ func minThinkingBudget(profile *model.ReasoningProfile, reasoning model.Reasonin
 }
 
 // reasoningLevelBudget 从 levels 映射表中取出数值型预算。
-func reasoningLevelBudget(levels map[string]any, level string) (int, bool) {
-	if levels == nil {
-		return 0, false
+func reasoningLevelBudget(levels map[string]jsonwire.Value, level string) (int, bool) {
+	raw := []byte(levels[level])
+	if n, ok := jsonwire.Number(raw); ok {
+		budget, err := n.Float64()
+		return int(budget), err == nil
 	}
-	raw, ok := levels[level]
-	if !ok {
-		return 0, false
-	}
-	switch v := raw.(type) {
-	case float64:
-		return int(v), true
-	case int:
-		return v, true
-	case int64:
-		return int(v), true
-	case map[string]any:
-		for _, key := range []string{"budget_tokens", "budgetTokens", "value", "tokens"} {
-			if n, ok := numericFromAny(v[key]); ok {
-				return n, true
-			}
-		}
-	}
-	return 0, false
-}
-
-func numericFromAny(v any) (int, bool) {
-	switch n := v.(type) {
-	case float64:
-		return int(n), true
-	case int:
-		return n, true
-	case int64:
-		return int(n), true
-	}
-	return 0, false
+	obj := jsonwire.ViewObject(raw)
+	v, ok := obj.Float("budget_tokens", "budgetTokens", "value", "tokens")
+	return int(v), ok
 }
 
 func lowerCatalogValues[T ~string](values []T) []string {

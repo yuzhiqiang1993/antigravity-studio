@@ -72,14 +72,7 @@ func ValidateInputTokenBudget(
 
 // bindingSupportsTokenEstimate 判定绑定的分词器是否可用于本地估算。
 func bindingSupportsTokenEstimate(binding model.ProviderModelBinding) bool {
-	tokenizer, ok := binding.Tokenizer.(map[string]any)
-	if !ok {
-		return false
-	}
-	raw, ok := tokenizer["encoding"].(string)
-	if !ok {
-		return false
-	}
+	raw := jsonwire.ViewObject([]byte(binding.Tokenizer)).Text("encoding")
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "cl100k_base", "o200k_base":
 		return true

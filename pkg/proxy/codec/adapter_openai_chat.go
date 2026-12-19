@@ -267,7 +267,7 @@ func reasoningEffortOf(exec *ResolvedExecution) string {
 	case "disabled":
 		return "none"
 	case "effort":
-		if value, ok := exec.ReasoningMapping.Value.(string); ok {
+		if value, ok := exec.ReasoningMapping.Value.Text(); ok {
 			return value
 		}
 	}

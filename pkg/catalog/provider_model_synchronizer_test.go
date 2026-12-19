@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -31,8 +32,8 @@ func TestSynchronizeProviderModelsKeepsBindingIdentityAndProviderIsolation(t *te
 	provider := model.Provider{ID: "provider-main", Protocol: model.ProtocolGeminiGenerateContent, Enabled: true}
 	selected := []model.ProviderModelBinding{{
 		BindingID: "binding-main", ProviderConfigID: "stale-provider", ProviderModelID: "gemini-main", Enabled: true,
-		Capabilities: model.ModelCapabilities{Reasoning: model.ReasoningCapability{Levels: map[string]any{
-			"low": map[string]any{}, "high": map[string]any{},
+		Capabilities: model.ModelCapabilities{Reasoning: model.ReasoningCapability{Levels: map[string]jsonwire.Value{
+			"low": jsonwire.Value(`{}`), "high": jsonwire.Value(`{}`),
 		}}},
 	}}
 
@@ -115,9 +116,9 @@ func TestSynchronizeProviderModelsPreservesRemovedReasoningSlots(t *testing.T) {
 	cfg := model.AppConfig{}
 	syncLevels := func(levels ...string) map[string]string {
 		t.Helper()
-		binding.Capabilities.Reasoning.Levels = make(map[string]any)
+		binding.Capabilities.Reasoning.Levels = make(map[string]jsonwire.Value)
 		for _, level := range levels {
-			binding.Capabilities.Reasoning.Levels[level] = map[string]any{}
+			binding.Capabilities.Reasoning.Levels[level] = jsonwire.Value(`{}`)
 		}
 		res, err := SynchronizeProviderModels(&cfg, provider, []model.ProviderModelBinding{binding})
 		if err != nil {
@@ -192,8 +193,8 @@ func TestCustomRuntimeModelIDHighRangeDescendingAndDynamicAvoidance(t *testing.T
 	provider := model.Provider{ID: "provider-ds", Protocol: model.ProtocolOpenAIChatCompletions, Enabled: true}
 	selected := []model.ProviderModelBinding{{
 		BindingID: "binding-ds", ProviderConfigID: provider.ID, ProviderModelID: "deepseek-v4.1-flash", Enabled: true,
-		Capabilities: model.ModelCapabilities{Reasoning: model.ReasoningCapability{Levels: map[string]any{
-			"low": map[string]any{}, "medium": map[string]any{}, "high": map[string]any{},
+		Capabilities: model.ModelCapabilities{Reasoning: model.ReasoningCapability{Levels: map[string]jsonwire.Value{
+			"low": jsonwire.Value(`{}`), "medium": jsonwire.Value(`{}`), "high": jsonwire.Value(`{}`),
 		}}},
 	}}
 	officialOccupied := map[string]bool{
@@ -268,7 +269,7 @@ func TestSynchronizeGPTFastPreservesOrdinaryRoutes(t *testing.T) {
 		BindingID: "bind", ProviderModelID: "openai/gpt-6.2-sol", DisplayName: "Sol", Enabled: true,
 		Capabilities: model.ModelCapabilities{
 			Roles:     []string{model.ModelRoleAgent},
-			Reasoning: model.ReasoningCapability{Levels: map[string]any{"high": nil, "low": nil}},
+			Reasoning: model.ReasoningCapability{Levels: map[string]jsonwire.Value{"high": "", "low": ""}},
 		},
 	}
 	save := func(showFast bool, count int) []model.ModelRouteVariant {

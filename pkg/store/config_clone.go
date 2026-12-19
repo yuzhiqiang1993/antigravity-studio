@@ -7,39 +7,12 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-func clonePtr[T any](v *T) *T {
+func clonePtr[T comparable](v *T) *T {
 	if v == nil {
 		return nil
 	}
 	cp := *v
 	return &cp
-}
-
-func cloneAnyValue(v any) any {
-	switch val := v.(type) {
-	case map[string]any:
-		if val == nil {
-			return nil
-		}
-		out := make(map[string]any, len(val))
-		for k, item := range val {
-			out[k] = cloneAnyValue(item)
-		}
-		return out
-	case []any:
-		if val == nil {
-			return nil
-		}
-		out := make([]any, len(val))
-		for i, item := range val {
-			out[i] = cloneAnyValue(item)
-		}
-		return out
-	case []string:
-		return slices.Clone(val)
-	default:
-		return val
-	}
 }
 
 func cloneProviders(src []model.Provider) []model.Provider {
@@ -90,18 +63,11 @@ func cloneProviderModelBindings(src []model.ProviderModelBinding) []model.Provid
 		b.Capabilities.Reasoning.ThinkingBudget = clonePtr(b.Capabilities.Reasoning.ThinkingBudget)
 		b.Capabilities.Reasoning.MinThinkingBudget = clonePtr(b.Capabilities.Reasoning.MinThinkingBudget)
 		b.Capabilities.Reasoning.Type = clonePtr(b.Capabilities.Reasoning.Type)
-		if b.Capabilities.Reasoning.Levels != nil {
-			levels := make(map[string]any, len(b.Capabilities.Reasoning.Levels))
-			for k, v := range b.Capabilities.Reasoning.Levels {
-				levels[k] = cloneAnyValue(v)
-			}
-			b.Capabilities.Reasoning.Levels = levels
-		}
+		b.Capabilities.Reasoning.Levels = maps.Clone(b.Capabilities.Reasoning.Levels)
 		b.TokenLimits.ContextWindow = clonePtr(b.TokenLimits.ContextWindow)
 		b.TokenLimits.InputTokenLimit = clonePtr(b.TokenLimits.InputTokenLimit)
 		b.TokenLimits.OutputTokenLimit = clonePtr(b.TokenLimits.OutputTokenLimit)
 		b.CompressionPolicy = clonePtr(b.CompressionPolicy)
-		b.Tokenizer = cloneAnyValue(b.Tokenizer)
 		bindings[i] = b
 	}
 	return bindings
@@ -118,7 +84,6 @@ func cloneModelRouteVariants(src []model.ModelRouteVariant) []model.ModelRouteVa
 		if v.ReasoningProfile != nil {
 			rp := *v.ReasoningProfile
 			rp.Level = clonePtr(rp.Level)
-			rp.Mapping = cloneAnyValue(rp.Mapping)
 			rp.BudgetTokens = clonePtr(rp.BudgetTokens)
 			rp.MinBudgetTokens = clonePtr(rp.MinBudgetTokens)
 			v.ReasoningProfile = &rp

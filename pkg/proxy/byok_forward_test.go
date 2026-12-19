@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
@@ -605,9 +606,7 @@ func TestBYOKFastIsSelectedPerRequest(t *testing.T) {
 			provider := model.Provider{ID: "p", Name: "Test", Protocol: protocol, BaseURL: upstream.URL, Enabled: true}
 			binding := model.ProviderModelBinding{
 				BindingID: "gpt", ProviderModelID: "gpt-5.4", Enabled: true, ShowFast: true,
-				Capabilities: model.ModelCapabilities{Reasoning: model.ReasoningCapability{Levels: map[string]any{
-					"high": map[string]any{"kind": "effort", "value": "high"},
-				}}},
+				Capabilities: model.ModelCapabilities{Reasoning: model.ReasoningCapability{Levels: map[string]jsonwire.Value{"high": `{"kind":"effort","value":"high"}`}}},
 			}
 			save := func(show bool) {
 				t.Helper()

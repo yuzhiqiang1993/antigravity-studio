@@ -13,7 +13,6 @@ import (
 //   - 参数覆盖（temperature / maxTokens / topP / topK / extraBody）；
 //   - 推理档位 → 协议映射的解析结果与最终预算；
 //   - Anthropic 协议下由预算推导 max_tokens 的特殊规则；
-//   - 生效的推理画像（供适配器写入上游请求）。
 //
 // 本模块让 Go 的 BYOK 转发真正消费 ReasoningProfile，而非只做"协议拼装"。
 
@@ -49,7 +48,6 @@ type ResolvedExecution struct {
 	FinalReasoningLevel *model.ReasoningLevel
 	ReasoningMapping    *model.ReasoningMapping
 	EffectiveBudget     *int
-	ExecutionProfile    *model.ReasoningProfile
 
 	// 目标上游模型 ID（已剥离上下文窗口后缀）
 	TargetUpstreamModelID string
@@ -108,7 +106,6 @@ func ResolveExecution(
 	effectiveMaxTokens := deriveAnthropicMaxTokensFromBudget(
 		overrides.MaxTokens, provider.Protocol, mapping, effectiveBudget, binding.TokenLimits.OutputTokenLimit,
 	)
-	executionProfile := buildExecutionReasoningProfile(configuredProfile, finalLevel, mapping, effectiveBudget)
 
 	return &ResolvedExecution{
 		Variant:               *variant,
@@ -123,7 +120,6 @@ func ResolveExecution(
 		FinalReasoningLevel:   finalLevel,
 		ReasoningMapping:      mapping,
 		EffectiveBudget:       effectiveBudget,
-		ExecutionProfile:      executionProfile,
 		TargetUpstreamModelID: model.StripContextWindowSuffix(binding.ProviderModelID),
 	}, nil
 }
@@ -164,29 +160,6 @@ func deriveAnthropicMaxTokensFromBudget(
 	return &generated
 }
 
-func buildExecutionReasoningProfile(
-	configuredProfile *model.ReasoningProfile,
-	finalLevel *model.ReasoningLevel,
-	mapping *model.ReasoningMapping,
-	effectiveBudget *int,
-) *model.ReasoningProfile {
-	if finalLevel == nil && mapping == nil && effectiveBudget == nil &&
-		(configuredProfile == nil || configuredProfile.MinBudgetTokens == nil) {
-		return nil
-	}
-	source := "ROUTE_SNAPSHOT"
-	if configuredProfile != nil && configuredProfile.Source != "" {
-		source = configuredProfile.Source
-	}
-	return &model.ReasoningProfile{
-		Level:           finalLevel,
-		Mapping:         mapping,
-		BudgetTokens:    effectiveBudget,
-		MinBudgetTokens: minBudgetOf(configuredProfile),
-		Source:          source,
-	}
-}
-
 // resolveReasoningMappingFor 完整的推理映射解析。
 func resolveReasoningMappingFor(
 	provider model.Provider,
@@ -210,7 +183,7 @@ func resolveReasoningMappingFor(
 				len(configuredMappings) > 0 ||
 				reasoning.ThinkingBudget != nil ||
 				reasoning.MinThinkingBudget != nil ||
-				(configuredProfile != nil && configuredProfile.Mapping != nil) ||
+				(configuredProfile != nil && configuredProfile.Mapping != "") ||
 				(configuredProfile != nil && configuredProfile.BudgetTokens != nil)
 			if !hasCapability {
 				return nil, fmt.Errorf("模型 %s 未声明推理能力", binding.ProviderModelID)
@@ -218,10 +191,10 @@ func resolveReasoningMappingFor(
 		}
 
 		level := *reasoningLevel
-		if configuredProfile != nil && configuredProfile.Mapping != nil {
+		if configuredProfile != nil && configuredProfile.Mapping != "" {
 			profileMatches := configuredProfile.Level == nil || *configuredProfile.Level == level
 			if profileMatches {
-				if pm, ok := parseMappingValue(configuredProfile.Mapping); ok &&
+				if pm, ok := configuredProfile.ParsedMapping(); ok &&
 					model.IsReasoningMappingSupported(provider.Protocol, pm, outputLimit) {
 					mapping := pm
 					return applyRequestedBudget(&mapping, provider, requestedBudget, outputLimit)
@@ -236,8 +209,8 @@ func resolveReasoningMappingFor(
 		return applyRequestedBudget(mapping, provider, requestedBudget, outputLimit)
 	}
 
-	if configuredProfile != nil && configuredProfile.Mapping != nil {
-		if pm, ok := parseMappingValue(configuredProfile.Mapping); ok &&
+	if configuredProfile != nil && configuredProfile.Mapping != "" {
+		if pm, ok := configuredProfile.ParsedMapping(); ok &&
 			model.IsReasoningMappingSupported(provider.Protocol, pm, outputLimit) {
 			return &pm, nil
 		}
@@ -250,7 +223,7 @@ func resolveReasoningMappingFor(
 		if *budget == -1 && provider.Protocol == model.ProtocolAnthropicMessages {
 			return &model.ReasoningMapping{Kind: "adaptive"}, nil
 		}
-		mapping := model.ReasoningMapping{Kind: "budget_tokens", Value: *budget}
+		mapping := model.BudgetMapping(*budget)
 		if model.IsReasoningMappingSupported(provider.Protocol, mapping, outputLimit) {
 			return &mapping, nil
 		}
@@ -274,7 +247,7 @@ func applyRequestedBudget(
 	if *requestedBudget == -1 && provider.Protocol == model.ProtocolAnthropicMessages {
 		return &model.ReasoningMapping{Kind: "adaptive"}, nil
 	}
-	candidate := model.ReasoningMapping{Kind: "budget_tokens", Value: *requestedBudget}
+	candidate := model.BudgetMapping(*requestedBudget)
 	if !model.IsReasoningMappingSupported(provider.Protocol, candidate, outputTokenLimit) {
 		return nil, fmt.Errorf("推理预算 %d 不受 %s 支持", *requestedBudget, provider.Protocol)
 	}
@@ -328,30 +301,4 @@ func findProviderForBinding(cfg model.AppConfig, binding model.ProviderModelBind
 		}
 	}
 	return nil, fmt.Errorf("服务商未配置: %s", binding.ProviderConfigID)
-}
-
-// parseMappingValue 把任意形态的映射值规约为 ReasoningMapping。
-func parseMappingValue(raw any) (model.ReasoningMapping, bool) {
-	switch v := raw.(type) {
-	case model.ReasoningMapping:
-		return v, true
-	case *model.ReasoningMapping:
-		if v != nil {
-			return *v, true
-		}
-	case map[string]any:
-		kind, _ := v["kind"].(string)
-		if kind == "" {
-			return model.ReasoningMapping{}, false
-		}
-		return model.ReasoningMapping{Kind: kind, Value: v["value"]}, true
-	}
-	return model.ReasoningMapping{}, false
-}
-
-func minBudgetOf(profile *model.ReasoningProfile) *int {
-	if profile == nil {
-		return nil
-	}
-	return profile.MinBudgetTokens
 }

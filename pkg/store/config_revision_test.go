@@ -491,3 +491,44 @@ func TestOnboardingFlagFreshInstallVsLegacyConfig(t *testing.T) {
 		t.Fatalf("expected HasCompletedOnboarding=true when upgrading legacy config without field")
 	}
 }
+
+func TestModelConfigRetainsOpenJSONAcrossDrafts(t *testing.T) {
+	raw := []byte(`{"binding_id":"b","tokenizer":{"future":[0.5,true,null],"encoding":"cl100k_base"},"capabilities":{"reasoning":{"levels":{"high":{"value":8192.0,"kind":"budget_tokens"},"off":null}}}}`)
+	var binding model.ProviderModelBinding
+	if err := json.Unmarshal(raw, &binding); err != nil {
+		t.Fatal(err)
+	}
+	clear(raw)
+	draft := cloneProviderModelBindings([]model.ProviderModelBinding{binding})
+	delete(draft[0].Capabilities.Reasoning.Levels, "high")
+	saved, err := json.Marshal(binding)
+	if err != nil || !bytes.Contains(saved, []byte(`"levels":{"high":{"kind":"budget_tokens","value":8192},"off":null}`)) ||
+		!bytes.Contains(saved, []byte(`"tokenizer":{"encoding":"cl100k_base","future":[0.5,true,null]}`)) {
+		t.Fatalf("model config changed after editing draft: %s %v", saved, err)
+	}
+}
+
+func BenchmarkCloneProviderModelConfig(b *testing.B) {
+	const binding = `{"tokenizer":{"encoding":"cl100k_base","extensions":["v1",12]},"capabilities":{"reasoning":{"levels":{"low":{"kind":"effort","value":"low"},"high":{"kind":"effort","value":"high"}}}}}`
+	const variant = `{"reasoning_profile":{"mapping":{"kind":"effort","value":"high"},"level":"high"}}`
+	var cfg model.AppConfig
+	for range 64 {
+		var provider model.ProviderModelBinding
+		var route model.ModelRouteVariant
+		if err := json.Unmarshal([]byte(binding), &provider); err != nil {
+			b.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(variant), &route); err != nil {
+			b.Fatal(err)
+		}
+		cfg.ProviderModelBindings = append(cfg.ProviderModelBindings, provider)
+		cfg.ModelRouteVariants = append(cfg.ModelRouteVariants, route)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		draft := cloneAppConfigStruct(cfg)
+		if len(draft.ProviderModelBindings[0].Capabilities.Reasoning.Levels) != 2 || len(draft.ModelRouteVariants) != 64 {
+			b.Fatal("incomplete config clone")
+		}
+	}
+}
