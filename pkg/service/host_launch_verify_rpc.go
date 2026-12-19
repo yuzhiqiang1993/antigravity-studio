@@ -9,6 +9,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hostroute"
 )
 
 const hostLaunchVerifyTimeout = 15 * time.Second
@@ -16,7 +17,7 @@ const hostLaunchVerifyTimeout = 15 * time.Second
 // GetHostLaunchPreview 返回通过 Studio 启动指定宿主时将自动附加的命令行参数与环境变量预览。
 func (s *StudioService) GetHostLaunchPreview(hostType string) (*model.HostLaunchPreview, error) {
 	pm := s.processManager
-	syncHostLaunchConfig(pm, s.configStore)
+	hostroute.SyncLaunchConfig(pm, s.configStore)
 	ctx := s.operationContext()
 	cfg := model.AppConfig{}
 	if s.configStore != nil {
@@ -35,7 +36,7 @@ func (s *StudioService) GetHostLaunchPreview(hostType string) (*model.HostLaunch
 // hostType 为空时执行网络页的全局透传环境校验；非空时同时校验该宿主的安装路径和自定义参数。
 func (s *StudioService) VerifyHostLaunchConfig(hostType string) (*model.HostLaunchVerificationResult, error) {
 	pm := s.processManager
-	syncHostLaunchConfig(pm, s.configStore)
+	hostroute.SyncLaunchConfig(pm, s.configStore)
 
 	ctx, cancel := context.WithTimeout(s.operationContext(), hostLaunchVerifyTimeout)
 	defer cancel()

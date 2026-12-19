@@ -1,4 +1,4 @@
-package service
+package accountmgr
 
 import (
 	"encoding/json"
@@ -15,6 +15,54 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
+// 字段顺序与历史 map 的 JSON 排序一致。两种刷新令牌键都用于向旧客户端导出。
+type studioCredential struct {
+	Note               string `json:"custom_note,omitempty"`
+	Email              string `json:"email"`
+	Name               string `json:"name,omitempty"`
+	RefreshToken       string `json:"refreshToken"`
+	LegacyRefreshToken string `json:"refresh_token"`
+}
+
+// ExportAccounts 将当前全部账号安全导出为紧凑 JSON 格式
+func (s *Service) ExportAccounts() (string, error) {
+	accounts := s.Accounts.AccountsSnapshotReadOnly()
+	exportList := make([]studioCredential, 0, len(accounts))
+	for _, acc := range accounts {
+		token := acc.Tokens.RefreshToken
+		if strings.TrimSpace(token) == "" {
+			continue
+		}
+		item := studioCredential{Email: acc.Profile.Email, Name: strings.TrimSpace(acc.Profile.Name), RefreshToken: token, LegacyRefreshToken: token}
+		if acc.CustomNote != nil {
+			item.Note = strings.TrimSpace(*acc.CustomNote)
+		}
+		exportList = append(exportList, item)
+	}
+	bytes, err := json.MarshalIndent(exportList, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	return string(bytes), nil
+}
+
+// ExportAccountsForFormat 按目标格式导出凭据；refresh_tokens 仅用于复制，CPA 多账号须使用文件导出。
+func (s *Service) ExportAccountsForFormat(format string) (string, error) {
+	format, err := normalizeAccountExportFormat(format)
+	if err != nil {
+		return "", err
+	}
+	if format == "studio" {
+		return s.ExportAccounts()
+	}
+	return formatAccountExport(format, ExportableAccounts(s.Accounts.AccountsSnapshotReadOnly()))
+}
+
+// ExportAccountsToFile 安全导出凭据文件；CPA 多账号返回新建目录路径，取消时返回空路径。
+func (s *Service) ExportAccountsToFile(format string, title string) (string, error) {
+	return s.ExportWithDialog(format, title, mygo.Dialog.Save, mygo.Dialog.Open)
+}
+
 func normalizeAccountExportFormat(format string) (string, error) {
 	format = strings.TrimSpace(format)
 	switch format {
@@ -27,7 +75,7 @@ func normalizeAccountExportFormat(format string) (string, error) {
 	}
 }
 
-func exportableAccounts(accounts []model.AccountInfo) []model.AccountInfo {
+func ExportableAccounts(accounts []model.AccountInfo) []model.AccountInfo {
 	var result []model.AccountInfo
 	for _, account := range accounts {
 		account.Profile.Email = strings.TrimSpace(account.Profile.Email)
@@ -59,6 +107,7 @@ type sub2APIExport struct {
 	Type       string           `json:"type"`
 	Version    int              `json:"version"`
 }
+
 type sub2APIAccount struct {
 	Concurrency int               `json:"concurrency"`
 	Credentials map[string]string `json:"credentials"`
@@ -109,7 +158,7 @@ func formatAccountExport(format string, accounts []model.AccountInfo) (string, e
 	return string(data), nil
 }
 
-func exportAccountsToFile(s *StudioService, format, title string, save func(mygo.SaveDialogOptions) (string, error), open func(mygo.OpenDialogOptions) ([]string, error)) (string, error) {
+func (s *Service) ExportWithDialog(format, title string, save func(mygo.SaveDialogOptions) (string, error), open func(mygo.OpenDialogOptions) ([]string, error)) (string, error) {
 	format, err := normalizeAccountExportFormat(format)
 	if err != nil {
 		return "", err
@@ -118,8 +167,11 @@ func exportAccountsToFile(s *StudioService, format, title string, save func(mygo
 		return "", fmt.Errorf("Refresh Token 纯文本仅支持复制，不支持文件导出")
 	}
 
-	accounts := exportableAccounts(s.accountStore.GetAccounts())
-	win := s.window()
+	var accounts []model.AccountInfo
+	if format != "studio" {
+		accounts = ExportableAccounts(s.Accounts.AccountsSnapshotReadOnly())
+	}
+	win := s.Window()
 	if format == "cpa" && len(accounts) > 1 {
 		paths, err := open(mygo.OpenDialogOptions{Parent: win, Title: title, Directory: true})
 		if err != nil {
@@ -131,7 +183,7 @@ func exportAccountsToFile(s *StudioService, format, title string, save func(mygo
 		if len(paths) != 1 || paths[0] == "" {
 			return "", fmt.Errorf("请选择一个导出目录")
 		}
-		return writeCPAAccountFiles(paths[0], accounts, store.WriteFileAtomically)
+		return WriteCPAAccountFiles(paths[0], accounts, store.WriteFileAtomically)
 	}
 
 	var content string
@@ -169,7 +221,7 @@ func exportAccountsToFile(s *StudioService, format, title string, save func(mygo
 	return path, nil
 }
 
-func writeCPAAccountFiles(parent string, accounts []model.AccountInfo, write func(string, []byte, bool) error) (path string, err error) {
+func WriteCPAAccountFiles(parent string, accounts []model.AccountInfo, write func(string, []byte, bool) error) (path string, err error) {
 	dir, err := os.MkdirTemp(parent, "antigravity-studio-cpa-")
 	if err != nil {
 		return "", err

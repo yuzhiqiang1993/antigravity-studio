@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-
 	"maps"
 	"strings"
 	"time"
@@ -59,7 +58,7 @@ func wireQuotaAndCatalogServices(svc *StudioService) {
 	proxyServer, clientRegistry := svc.proxyServer, svc.clientRegistry
 	userAgentProvider := svc.officialUserAgentProvider
 	quotaFetcher := quota.NewFetcher(svc.identities, func(ctx context.Context, refreshToken string) (string, error) {
-		return refreshAccountTokenContext(svc, ctx, refreshToken)
+		return svc.accounts().RefreshToken(ctx, refreshToken)
 	}, clientRegistry, userAgentProvider)
 	if accountStore != nil {
 		quotaFetcher.SetProjectIDResolvedCallback(accountStore.UpdateCloudCodeProjectID)
@@ -165,7 +164,7 @@ func wireHostAndAuthServices(svc *StudioService) {
 		accountStore,
 		clientRegistry,
 		func(ctx context.Context, refreshToken string) (string, int64, error) {
-			accessToken, err := refreshAccountTokenContext(svc, ctx, refreshToken)
+			accessToken, err := svc.accounts().RefreshToken(ctx, refreshToken)
 			return accessToken, 0, err
 		},
 		func() []model.OfficialCatalogModel {

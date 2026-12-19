@@ -24,6 +24,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/byok"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/accountmgr"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/providers"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/reports"
@@ -117,7 +118,7 @@ func TestAccountIPCProjectionCredentials(t *testing.T) {
 		tokens.IDToken, tokens.TokenType = &idToken, "Bearer"
 		accounts[i] = model.AccountInfo{
 			ID: tc.name, Profile: model.AccountProfile{Email: tc.name + "@example.invalid"},
-			Tokens: tokens, HasUsableCredential: !tc.usable, HasRefreshToken: !tc.hasRefresh,
+			Tags: []string{"fixture"}, Tokens: tokens, HasUsableCredential: !tc.usable, HasRefreshToken: !tc.hasRefresh,
 		}
 	}
 	if err := accountStore.SaveAccounts(accounts); err != nil {
@@ -133,7 +134,7 @@ func TestAccountIPCProjectionCredentials(t *testing.T) {
 	for name, project := range map[string]func() []model.AccountInfo{
 		"get":           svc.GetAccounts,
 		"sync":          svc.SyncHostAccounts,
-		"event-payload": func() []model.AccountInfo { return accountsForIPC(before) },
+		"event-payload": func() []model.AccountInfo { return accountmgr.ListForIPC(before) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := project()
@@ -151,19 +152,26 @@ func TestAccountIPCProjectionCredentials(t *testing.T) {
 					t.Errorf("%s: tokens not redacted", tc.name)
 				}
 			}
+			got[0].Tags[0] = "changed"
+			if before[0].Tags[0] != "fixture" || accountStore.GetAccounts()[0].Tags[0] != "fixture" {
+				t.Fatal("IPC projection shared caller-owned tags")
+			}
 			data, err := json.Marshal(got)
 			if err != nil {
 				t.Fatal(err)
 			}
-			var payload []map[string]any
+			var payload []struct {
+				Usable  *bool `json:"has_usable_credential"`
+				Refresh *bool `json:"has_refresh_token"`
+			}
 			if err := json.Unmarshal(data, &payload); err != nil {
 				t.Fatal(err)
 			}
 			for i, tc := range cases {
-				if payload[i]["has_usable_credential"] != tc.usable {
+				if payload[i].Usable == nil || *payload[i].Usable != tc.usable {
 					t.Errorf("%s: missing or incorrect JSON credential flag", tc.name)
 				}
-				if payload[i]["has_refresh_token"] != tc.hasRefresh {
+				if payload[i].Refresh == nil || *payload[i].Refresh != tc.hasRefresh {
 					t.Errorf("%s: missing or incorrect JSON refresh-token flag", tc.name)
 				}
 			}
@@ -1397,5 +1405,33 @@ func TestCloseDrainsControlOAuthWaiter(t *testing.T) {
 	}
 	if GetControlOAuthStatus(svc).State == "pending" {
 		t.Fatal("shutdown returned with a pending OAuth waiter")
+	}
+}
+
+func BenchmarkAccountIPCProjection(b *testing.B) {
+	accounts, err := store.NewAccountStore(store.NewAppDataPaths(b.TempDir()))
+	if err != nil {
+		b.Fatal(err)
+	}
+	batch := make([]model.AccountInfo, 128)
+	for i := range batch {
+		id := fmt.Sprintf("account-%03d", i)
+		token := "fixture-" + id
+		batch[i] = model.AccountInfo{
+			ID: id, Profile: model.AccountProfile{Email: id + "@example.com", Name: id},
+			Tokens: model.OAuthTokens{RefreshToken: token, IDToken: &token},
+			Tags:   []string{"work", "active"}, CustomNote: &id, Status: model.AccountStatusActive,
+		}
+	}
+	if count, err := accounts.SaveAccountsBatch(batch); err != nil || count != len(batch) {
+		b.Fatalf("inserted %d accounts: %v", count, err)
+	}
+	svc := &StudioService{accountStore: accounts}
+	b.ReportAllocs()
+	for b.Loop() {
+		rows := svc.GetAccounts()
+		if len(rows) != len(batch) || !rows[0].HasRefreshToken || rows[0].Tokens.RefreshToken != "" || rows[0].Tokens.IDToken != nil {
+			b.Fatal("invalid projection")
+		}
 	}
 }

@@ -297,7 +297,7 @@ func (qp *QuotaPoller) RefreshState(accountID string) model.QuotaRefreshState {
 
 func (qp *QuotaPoller) RefreshStates() map[string]model.QuotaRefreshState {
 	states := make(map[string]model.QuotaRefreshState)
-	if qp.accountStore == nil || qp.refresher == nil {
+	if qp == nil || qp.accountStore == nil || qp.refresher == nil {
 		return states
 	}
 	cfg, active, now := qp.pollConfig(), qp.activeIDs(), time.Now()
