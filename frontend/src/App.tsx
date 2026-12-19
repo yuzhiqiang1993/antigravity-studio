@@ -19,6 +19,7 @@ import { StudioAmbientBackground } from './components/layout/StudioAmbientBackgr
 import { AppSnackbarHost } from './components/layout/AppSnackbarHost';
 import { ConfirmDialogHost } from './components/layout/ConfirmDialogHost';
 import { ErrorBoundary } from './components/layout/ErrorBoundary';
+import { createDisplayClocks, DisplayClocks } from './hooks/useDisplayClocks';
 import { useAppRuntime } from './hooks/useAppRuntime';
 import { UpdateDialogHost } from './components/update/UpdateDialogHost';
 import { NodeCheckDialogHost } from './components/network/NodeCheckDialogHost';
@@ -29,6 +30,7 @@ import { WelcomeGuideHost } from './components/onboarding/WelcomeGuideHost';
 
 export default function App() {
   const { s } = useTranslation();
+  const [clocks] = useState(createDisplayClocks);
   const [currentTab, setCurrentTab] = useState<NavTab>('overview');
   const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSectionId | undefined>();
   const [settingsSectionNonce, setSettingsSectionNonce] = useState(0);
@@ -71,14 +73,16 @@ export default function App() {
                   重试走整页重载：lazy 的 rejected promise 会被 React 缓存，原地重试无法恢复，
                   重载可重新拉取 index.html 与最新 hash 分包（升级后旧缓存引用的典型场景）。 */}
               <ErrorBoundary fallbackTitle={s.pageLoadFailed} labels={s} onReset={() => window.location.reload()}>
-                <ActiveScreen
-                  currentTab={currentTab}
-                  onRefresh={loadData}
-                  onNavigateTab={setCurrentTab}
-                  onOpenNetworkSettings={openNetworkSettings}
-                  settingsInitialSection={settingsInitialSection}
-                  settingsSectionNonce={settingsSectionNonce}
-                />
+                <DisplayClocks value={clocks}>
+                  <ActiveScreen
+                    currentTab={currentTab}
+                    onRefresh={loadData}
+                    onNavigateTab={setCurrentTab}
+                    onOpenNetworkSettings={openNetworkSettings}
+                    settingsInitialSection={settingsInitialSection}
+                    settingsSectionNonce={settingsSectionNonce}
+                  />
+                </DisplayClocks>
               </ErrorBoundary>
             </div>
           </main>

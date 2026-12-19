@@ -7,6 +7,8 @@ type ListMotionDecision =
   | { kind: 'container-fade'; fromOpacity: number; duration: number }
   | { kind: 'enter-new'; keys: string[] };
 
+const MAX_ENTER_ROWS = 4;
+
 interface ListMotionTracker {
   initialized: boolean;
   wasEnabled: boolean;
@@ -53,7 +55,8 @@ export function resolveListMotionStep(
     reducedMotion = false,
   } = input;
 
-  if (!enabled || reducedMotion) {
+  // 初次提交及折叠后重开仅重建基线，避免与外层动画叠加。
+  if (!enabled || reducedMotion || !tracker.initialized || !tracker.wasEnabled) {
     tracker.initialized = true;
     tracker.wasEnabled = enabled;
     tracker.wasEmpty = itemKeys.length === 0;
@@ -63,48 +66,13 @@ export function resolveListMotionStep(
     return { kind: 'none' };
   }
 
-  if (!tracker.initialized) {
-    tracker.initialized = true;
-    tracker.wasEnabled = true;
-    tracker.wasEmpty = itemKeys.length === 0;
+  if (tracker.lastViewKey !== viewKey || tracker.pendingViewFade) {
     tracker.lastViewKey = viewKey;
-    tracker.pendingViewFade = false;
-    tracker.seenKeys = new Set(itemKeys);
-    return { kind: 'none' };
-  }
-
-  // 折叠容器重新展开时，由外层手风琴动画负责显示，避免叠加二次闪入。
-  if (!tracker.wasEnabled && enabled) {
-    tracker.wasEnabled = true;
-    tracker.wasEmpty = itemKeys.length === 0;
-    tracker.lastViewKey = viewKey;
-    tracker.pendingViewFade = false;
-    tracker.seenKeys = new Set(itemKeys);
-    return { kind: 'none' };
-  }
-
-  tracker.wasEnabled = true;
-
-  if (tracker.lastViewKey !== viewKey) {
-    tracker.lastViewKey = viewKey;
+    tracker.pendingViewFade = isLoading;
     if (isLoading) {
-      tracker.pendingViewFade = true;
-      tracker.seenKeys = new Set();
+      tracker.seenKeys.clear();
       return { kind: 'none' };
     }
-    tracker.pendingViewFade = false;
-    tracker.wasEmpty = itemKeys.length === 0;
-    tracker.seenKeys = new Set(itemKeys);
-    return itemKeys.length > 0
-      ? { kind: 'container-fade', fromOpacity: 0.78, duration: 0.16 }
-      : { kind: 'none' };
-  }
-
-  if (tracker.pendingViewFade) {
-    if (isLoading) {
-      return { kind: 'none' };
-    }
-    tracker.pendingViewFade = false;
     tracker.wasEmpty = itemKeys.length === 0;
     tracker.seenKeys = new Set(itemKeys);
     return itemKeys.length > 0
@@ -130,7 +98,7 @@ export function resolveListMotionStep(
     const key = itemKeys[i];
     if (!tracker.seenKeys.has(key)) {
       totalAdded += 1;
-      if (i < 4) {
+      if (i < MAX_ENTER_ROWS) {
         addedHeadKeys.push(key);
       }
     }
@@ -139,7 +107,7 @@ export function resolveListMotionStep(
   tracker.seenKeys = new Set(itemKeys);
 
   // 仅对顶部新插入的小批量新条做轻量入场；历史行更新或尾部补位行保持绝对静止，消除闪动。
-  if (totalAdded > 0 && totalAdded <= 4 && addedHeadKeys.length === totalAdded) {
+  if (totalAdded > 0 && totalAdded <= MAX_ENTER_ROWS && addedHeadKeys.length === totalAdded) {
     return { kind: 'enter-new', keys: addedHeadKeys };
   }
 

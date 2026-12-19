@@ -1,34 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useDisplayClocks } from '../../../hooks/useDisplayClocks';
 import { useReducedMotion } from '../../../hooks/useReducedMotion';
-
-type FrameTick = (now: number) => boolean;
-
-const activeTicks = new Set<FrameTick>();
-let sharedRafId: number | null = null;
-
-function flushSharedFrame(now: number) {
-  sharedRafId = null;
-  for (const tick of [...activeTicks]) {
-    if (!tick(now)) activeTicks.delete(tick);
-  }
-  if (activeTicks.size > 0 && typeof requestAnimationFrame === 'function') {
-    sharedRafId = requestAnimationFrame(flushSharedFrame);
-  }
-}
-
-function subscribeFrame(tick: FrameTick): () => void {
-  activeTicks.add(tick);
-  if (sharedRafId === null && typeof requestAnimationFrame === 'function') {
-    sharedRafId = requestAnimationFrame(flushSharedFrame);
-  }
-  return () => {
-    activeTicks.delete(tick);
-    if (activeTicks.size === 0 && sharedRafId !== null && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(sharedRafId);
-      sharedRafId = null;
-    }
-  };
-}
 
 /**
  * 统一数字过渡组件（共享单 RAF 调度器，支持整数与高精度金额/百分比小数）。
@@ -51,6 +23,7 @@ export const StudioAnimatedCounter: React.FC<StudioAnimatedCounterProps> = ({
   duration = 420,
   className,
 }) => {
+  const { counter: subscribeFrame } = useDisplayClocks();
   const reducedMotion = useReducedMotion();
   const target = Number.isFinite(value) ? Math.max(0, value) : 0;
   const [display, setDisplay] = useState(target);
@@ -89,7 +62,7 @@ export const StudioAnimatedCounter: React.FC<StudioAnimatedCounterProps> = ({
       setDisplay(next);
       return true;
     });
-  }, [target, reducedMotion, duration]);
+  }, [target, reducedMotion, duration, subscribeFrame]);
 
   const shown = reducedMotion ? target : display;
   return <span className={className}>{format(round ? Math.round(shown) : shown)}</span>;
