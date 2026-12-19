@@ -1,183 +1,78 @@
 package model
 
 import (
+	_ "embed"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
 )
 
-// ToolActionLabels 维护全链路统一的工具调用中文动作标签（与前端 actionLabels.ts 严格同源）。
-var ToolActionLabels = map[string]string{
-	// 文件查看
-	"view_file":         "查看文件",
-	"read_file":         "查看文件",
-	"read_resource":     "查看文件",
-	"view_file_outline": "查看文件",
-	"view_code_item":    "查看文件",
-	"read_notebook":     "查看文件",
-	// 文件创建
-	"write_to_file": "创建文件",
-	"write_file":    "创建文件",
-	"create_file":   "创建文件",
-	// 文件编辑
-	"replace_file_content":       "编辑文件",
-	"multi_replace_file_content": "编辑文件",
-	"edit_file":                  "编辑文件",
-	"modify_file":                "编辑文件",
-	"notebook_edit":              "编辑文件",
-	// 文件删除
-	"delete_file": "删除文件",
-	"remove_file": "删除文件",
-	// 命令与终端
-	"run_command":        "执行命令",
-	"bash":               "执行命令",
-	"execute_command":    "执行命令",
-	"run_shell_command":  "执行命令",
-	"command_status":     "查看终端",
-	"send_command_input": "查看终端",
-	"read_terminal":      "查看终端",
-	"manage_task":        "查看终端",
-	// 代码与文件检索
-	"grep_search":  "检索文件",
-	"find_by_name": "检索文件",
-	"list_dir":     "检索文件",
-	"glob":         "检索文件",
-	"ripgrep":      "检索文件",
-	"search_code":  "检索文件",
-	// 联网与网页
-	"search_web":       "联网搜索",
-	"web_search":       "联网搜索",
-	"read_url_content": "读取网页",
-	"fetch_url":        "读取网页",
-	"web_fetch":        "读取网页",
-	// 浏览器交互
-	"open_browser_url":           "操作浏览器",
-	"read_browser_page":          "操作浏览器",
-	"click_browser_pixel":        "操作浏览器",
-	"capture_browser_screenshot": "操作浏览器",
-	"browser_subagent":           "操作浏览器",
-	// 规划与用户交互
-	"task_boundary": "规划任务",
-	"todo_write":    "规划任务",
-	"update_task":   "规划任务",
-	"schedule":      "规划任务",
-	"ask_question":   "等待确认",
-	"notify_user":    "生成回复",
-	"generate_image": "生成图片",
-	// 子代理与蜂群协作（精细分类）
-	"invoke_subagent":  "唤起子代理",
-	"agent":            "唤起子代理",
-	"task":             "唤起子代理",
-	"manage_subagents": "管理子代理",
-	"define_subagent":  "定义子代理",
-	"send_message":     "发送消息",
-	"post_message":     "发送消息",
-	"swarm":            "蜂群调度",
-	"read_board":       "读取看板",
-	"swarm_wait":       "等待协作",
+//go:embed action_labels.json
+var actionLabelsJSON []byte
+
+type actionText struct {
+	ZH string `json:"zh"`
+	EN string `json:"en"`
 }
 
-// ToolActionLabelsEN 维护全链路统一的工具调用英文动作标签（与 frontend/src/utils/actionLabels.ts 严格同源）。
-var ToolActionLabelsEN = map[string]string{
-	// 文件查看
-	"view_file":         "View File",
-	"read_file":         "View File",
-	"read_resource":     "View File",
-	"view_file_outline": "View File",
-	"view_code_item":    "View File",
-	"read_notebook":     "View File",
-	// 文件创建
-	"write_to_file": "Create File",
-	"write_file":    "Create File",
-	"create_file":   "Create File",
-	// 文件编辑
-	"replace_file_content":       "Edit File",
-	"multi_replace_file_content": "Edit File",
-	"edit_file":                  "Edit File",
-	"modify_file":                "Edit File",
-	"notebook_edit":              "Edit File",
-	// 文件删除
-	"delete_file": "Delete File",
-	"remove_file": "Delete File",
-	// 命令与终端
-	"run_command":        "Run Command",
-	"bash":               "Run Command",
-	"execute_command":    "Run Command",
-	"run_shell_command":  "Run Command",
-	"command_status":     "Check Terminal",
-	"send_command_input": "Check Terminal",
-	"read_terminal":      "Check Terminal",
-	"manage_task":        "Check Terminal",
-	// 代码与文件检索
-	"grep_search":  "Search Files",
-	"find_by_name": "Search Files",
-	"list_dir":     "Search Files",
-	"glob":         "Search Files",
-	"ripgrep":      "Search Files",
-	"search_code":  "Search Files",
-	// 联网与网页
-	"search_web":       "Web Search",
-	"web_search":       "Web Search",
-	"read_url_content": "Fetch Page",
-	"fetch_url":        "Fetch Page",
-	"web_fetch":        "Fetch Page",
-	// 浏览器交互
-	"open_browser_url":           "Browser Action",
-	"read_browser_page":          "Browser Action",
-	"click_browser_pixel":        "Browser Action",
-	"capture_browser_screenshot": "Browser Action",
-	"browser_subagent":           "Browser Action",
-	// 规划与用户交互
-	"task_boundary": "Plan Task",
-	"todo_write":    "Plan Task",
-	"update_task":   "Plan Task",
-	"schedule":      "Plan Task",
-	"ask_question":   "Wait Confirm",
-	"notify_user":    "Replying",
-	"generate_image": "Generate Image",
-	// 子代理与蜂群协作
-	"invoke_subagent":  "Invoke Subagent",
-	"agent":            "Invoke Subagent",
-	"task":             "Invoke Subagent",
-	"manage_subagents": "Manage Subagents",
-	"define_subagent":  "Define Subagent",
-	"send_message":     "Send Message",
-	"post_message":     "Send Message",
-	"swarm":            "Swarm Dispatch",
-	"read_board":       "Read Board",
-	"swarm_wait":       "Wait Collaboration",
+func (l actionText) forLanguage(english bool) string {
+	return localizedActionText(english, l.ZH, l.EN)
+}
+
+// 只在初始化时展开同义工具名，运行期查一次表即可取得双语标签。
+var actionLabels = loadActionLabels()
+
+type actionDictionary struct {
+	Tools     map[string]actionText
+	Auxiliary map[string]actionText
+	Phases    map[SessionFlowPhase]actionText
+}
+
+func loadActionLabels() actionDictionary {
+	var source struct {
+		Tools map[string][]struct {
+			Names []string
+			actionText
+		}
+		Auxiliary map[string]actionText
+		Phases    map[SessionFlowPhase]actionText
+	}
+	if err := json.Unmarshal(actionLabelsJSON, &source); err != nil {
+		panic(err)
+	}
+	tools := make(map[string]actionText)
+	for _, groups := range source.Tools {
+		for _, group := range groups {
+			for _, name := range group.Names {
+				if _, exists := tools[name]; exists {
+					panic("重复的工具名称: " + name)
+				}
+				tools[name] = group.actionText
+			}
+		}
+	}
+	return actionDictionary{Tools: tools, Auxiliary: source.Auxiliary, Phases: source.Phases}
 }
 
 // ResolveToolActionLabelForLang 按语言解析全端统一工具调用动作文案。
 func ResolveToolActionLabelForLang(toolName, lang string) string {
-	isEn := IsEnglishLanguage(lang)
+	label, _ := toolActionLabel(toolName, IsEnglishLanguage(lang))
+	return label
+}
+
+func toolActionLabel(toolName string, english bool) (string, bool) {
 	clean := strings.TrimSpace(strings.ToLower(toolName))
-	if clean == "" {
-		if isEn {
-			return "Tool Call"
-		}
-		return "调用工具"
-	}
-	if isEn {
-		if label, ok := ToolActionLabelsEN[clean]; ok {
-			return label
-		}
-	} else if label, ok := ToolActionLabels[clean]; ok {
-		return label
+	if label, ok := actionLabels.Tools[clean]; ok {
+		return label.forLanguage(english), true
 	}
 	if strings.HasPrefix(clean, "browser_") ||
 		strings.Contains(clean, "playwright") ||
 		strings.Contains(clean, "chrome-devtools") ||
 		strings.Contains(clean, "puppeteer") {
-		if isEn {
-			return "Browser Action"
-		}
-		return "操作浏览器"
+		return actionLabels.Tools["open_browser_url"].forLanguage(english), true
 	}
-	if isEn {
-		return "Tool Call"
-	}
-	return "调用工具"
+	return localizedActionText(english, "调用工具", "Tool Call"), false
 }
 
 // IsAuxiliaryCompressionState 判断是否为辅助压缩状态。复审动作不在此列。
@@ -250,82 +145,47 @@ func ResolveActionLabelForLang(flowPhase SessionFlowPhase, actionKind, toolCallN
 	target = strings.TrimSpace(actionTarget)
 
 	switch flowPhase {
-	case PhaseFailed:
-		return "", localizedActionText(isEn, "请求失败", "Failed"), target
-	case PhaseCancelled:
-		return "", localizedActionText(isEn, "已取消", "Cancelled"), target
-	case PhaseInterrupted:
-		return "", localizedActionText(isEn, "连接中断", "Interrupted"), target
-	case PhaseUnknown:
-		return "", localizedActionText(isEn, "状态未知", "Unknown"), target
+	case PhaseFailed, PhaseCancelled, PhaseInterrupted, PhaseUnknown:
+		return "", actionLabels.Phases[flowPhase].forLanguage(isEn), target
 	}
-
-	switch kind {
-	case "prompt_optimize":
-		return kind, localizedActionText(isEn, "提示词优化", "Prompt Optimization"), target
-	case "image_generation":
-		return kind, localizedActionText(isEn, "图像生成", "Image Generation"), target
-	case "compression_task":
-		return kind, localizedActionText(isEn, "上下文压缩", "Context Compression"), target
-	case "agent_monitoring":
-		if target == "" && toolName != "" {
+	if text, ok := actionLabels.Auxiliary[kind]; ok {
+		if (kind == "agent_monitoring" || kind == "agent_review") && target == "" {
 			target = toolName
 		}
-		return kind, localizedActionText(isEn, "安全审查", "Safety Review"), target
-	case "agent_review":
-		if target == "" && toolName != "" {
-			target = toolName
-		}
-		return kind, localizedActionText(isEn, "安全复审", "Safety Re-review"), target
-	case "web_search":
-		return kind, localizedActionText(isEn, "联网搜索", "Web Search"), target
-	case "terminal_classifier":
-		return kind, localizedActionText(isEn, "终端检测", "Terminal Check"), target
-	case "title_generation":
-		return kind, localizedActionText(isEn, "生成标题", "Session Title"), target
-	case "chapter_title":
-		return kind, localizedActionText(isEn, "章节标题", "Chapter Title"), target
-	case "background_task":
+		return kind, text.forLanguage(isEn), target
+	}
+	if kind == "background_task" {
 		return kind, FormatBackgroundTaskLabelForLang(1, lang), target
-	case "tool_call", "local_tool":
+	}
+	if kind == "tool_call" || kind == "local_tool" || toolName != "" {
 		if kind == "local_tool" && toolName == "" {
 			toolName = "run_command"
 		}
-		label = ResolveToolActionLabelForLang(toolName, lang)
-		if target == "" && (label == "调用工具" || label == "Tool Call") && toolName != "" {
+		text, known := toolActionLabel(toolName, isEn)
+		if target == "" && !known {
 			target = toolName
 		}
-		return "tool_call", label, target
+		return "tool_call", text, target
 	}
-
-	if toolName != "" {
-		label = ResolveToolActionLabelForLang(toolName, lang)
-		if target == "" && (label == "调用工具" || label == "Tool Call") {
-			target = toolName
-		}
-		return "tool_call", label, target
-	}
-
 	if flowPhase == PhaseCompleted || flowPhase == PhaseFinished {
-		return "", localizedActionText(isEn, "会话回复", "Chat Reply"), target
+		return "", actionLabels.Phases[flowPhase].forLanguage(isEn), target
 	}
 
 	switch kind {
 	case "dispatching":
-		return "dispatching", localizedActionText(isEn, "分发请求", "Dispatching"), ""
+		flowPhase = PhaseDispatching
 	case "responding":
-		return "responding", localizedActionText(isEn, "生成回复", "Replying"), ""
+		flowPhase = PhaseStreamingBack
 	case "thinking":
-		return "thinking", localizedActionText(isEn, "模型思考", "Thinking"), ""
+		flowPhase = PhaseThinking
+	}
+	switch flowPhase {
+	case PhaseDispatching:
+		return "dispatching", actionLabels.Phases[flowPhase].forLanguage(isEn), ""
+	case PhaseStreamingBack:
+		return "responding", actionLabels.Phases[flowPhase].forLanguage(isEn), ""
 	default:
-		switch flowPhase {
-		case PhaseDispatching:
-			return "dispatching", localizedActionText(isEn, "分发请求", "Dispatching"), ""
-		case PhaseStreamingBack:
-			return "responding", localizedActionText(isEn, "生成回复", "Replying"), ""
-		default:
-			return "thinking", localizedActionText(isEn, "模型思考", "Thinking"), ""
-		}
+		return "thinking", actionLabels.Phases[PhaseThinking].forLanguage(isEn), ""
 	}
 }
 
@@ -338,7 +198,7 @@ func ResolveSessionActionLabel(sess *ActiveSessionNodeState) (kind, label, targe
 func ResolveSessionActionLabelForLang(sess *ActiveSessionNodeState, lang string) (kind, label, target string) {
 	isEn := IsEnglishLanguage(lang)
 	if sess == nil {
-		return "thinking", localizedActionText(isEn, "模型思考", "Thinking"), ""
+		return "thinking", actionLabels.Phases[PhaseThinking].forLanguage(isEn), ""
 	}
 	rawLabel := strings.TrimSpace(sess.ActionLabel)
 	actionKind := strings.TrimSpace(sess.ActionKind)
