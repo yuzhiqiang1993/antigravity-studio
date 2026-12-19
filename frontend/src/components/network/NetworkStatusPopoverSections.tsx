@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useTranslation, type I18nDictionary } from '../../i18n';
-import type { CurrentNetworkStatus, NetworkDiagnosis, NodeCheckSnapshot } from '../../types/ipc';
+import type { CurrentNetworkStatus, NetworkDiagnosis } from '../../types/ipc';
 import {
   formatNetworkLatency,
   resolveDiagnosisConclusion,
@@ -22,7 +22,9 @@ import {
 } from '../../domain/network/diagnosisPresentation';
 import { formatEgressCountryDisplay } from '../../domain/quota/egressRegions';
 import { copyTextToClipboard } from '../../utils/clipboard';
-import { nodeCheckStageLabel } from '../../domain/network/nodeCheckPresentation';
+import { useShallow } from 'zustand/react/shallow';
+import { useNodeCheckStore } from '../../stores/useNodeCheckStore';
+import { effectiveNodeCheckReport, nodeCheckProgress, nodeCheckStageLabel } from '../../domain/network/nodeCheckPresentation';
 
 export type NetworkVisualTone = 'success' | 'warning' | 'error' | 'neutral';
 
@@ -154,14 +156,9 @@ export function NetworkMetricsCard({
   current: CurrentNetworkStatus | null;
   probeError: string | null;
 }) {
-  const { s, t, language } = useTranslation();
-  const isEn = language === 'en-US';
+  const { s, t } = useTranslation();
   const service = resolveServicePresentation(current, s);
-  const region = resolveRegionPresentation(current, isEn, s);
-  const publicRegion = formatEgressCountryDisplay({ region_code: current?.public_region_code }, isEn);
   const checkedClock = current?.checked_at ? formatClock(current.checked_at) : '';
-  const outboundText = formatOutboundText(current?.outbound_endpoint, s);
-  const proxyModeText = current?.proxy_mode && formatProxyModeLabel(current.proxy_mode, s);
   const gatewayTone: NetworkVisualTone = !current ? 'neutral' : current.gateway_ok ? 'success' : 'error';
 
   return (
@@ -185,53 +182,7 @@ export function NetworkMetricsCard({
           detail={service.detail || probeError || undefined}
         />
 
-        <MetricRow
-          icon={<Globe size={12} />}
-          label={s.sidebarNetworkFieldEgress}
-          value={
-            <span className="truncate text-[11.5px] font-semibold text-[var(--studio-text-primary)]" title={publicRegion}>
-              {publicRegion || s.sidebarNetworkEgressUnknown}
-            </span>
-          }
-        />
-
-        <MetricRow
-          icon={<Globe size={12} />}
-          label={s.sidebarNetworkFieldTerms}
-          detail={current?.status === 'region_mismatch' ? s.sidebarNetworkRegionMismatchHint : undefined}
-          value={
-            <span className="flex min-w-0 items-center gap-1.5">
-              <span className="truncate text-[11.5px] font-semibold text-[var(--studio-text-primary)]">
-                {region.display}
-              </span>
-              <span
-                className={clsx(
-                  'shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-semibold leading-none',
-                  TONE_BADGE_CLASS[region.badgeTone],
-                )}
-              >
-                {region.badgeText}
-              </span>
-            </span>
-          }
-        />
-
-        <MetricRow
-          icon={<ArrowRight size={12} />}
-          label={s.sidebarNetworkFieldOutbound}
-          value={
-            <span className="flex min-w-0 items-center gap-1.5">
-              <span className="truncate font-mono text-[11px] text-[var(--studio-text-primary)]" title={outboundText}>
-                {outboundText}
-              </span>
-              {proxyModeText && (
-                <span className="shrink-0 rounded-md bg-[var(--md-sys-color-surface-container)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--studio-text-secondary)]">
-                  {proxyModeText}
-                </span>
-              )}
-            </span>
-          }
-        />
+        <NetworkRouteMetrics current={current} />
 
         <MetricRow
           icon={<Server size={12} />}
@@ -256,6 +207,67 @@ export function NetworkMetricsCard({
         {checkedClock ? t('sidebarNetworkCheckedAt', { time: checkedClock }) : s.sidebarNetworkNotCheckedYet}
       </p>
     </div>
+  );
+}
+
+function NetworkRouteMetrics({ current }: { current: CurrentNetworkStatus | null }) {
+  const { s, language } = useTranslation();
+  const isEn = language === 'en-US';
+  const region = resolveRegionPresentation(current, isEn, s);
+  const publicRegion = formatEgressCountryDisplay({ region_code: current?.public_region_code }, isEn);
+  const outboundText = formatOutboundText(current?.outbound_endpoint, s);
+  const proxyModeText = current?.proxy_mode && formatProxyModeLabel(current.proxy_mode, s);
+
+  return (
+    <>
+      <MetricRow
+        icon={<Globe size={12} />}
+        label={s.sidebarNetworkFieldEgress}
+        value={
+          <span className="truncate text-[11.5px] font-semibold text-[var(--studio-text-primary)]" title={publicRegion}>
+            {publicRegion || s.sidebarNetworkEgressUnknown}
+          </span>
+        }
+      />
+
+      <MetricRow
+        icon={<Globe size={12} />}
+        label={s.sidebarNetworkFieldTerms}
+        detail={current?.status === 'region_mismatch' ? s.sidebarNetworkRegionMismatchHint : undefined}
+        value={
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-[11.5px] font-semibold text-[var(--studio-text-primary)]">
+              {region.display}
+            </span>
+            <span
+              className={clsx(
+                'shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-semibold leading-none',
+                TONE_BADGE_CLASS[region.badgeTone],
+              )}
+            >
+              {region.badgeText}
+            </span>
+          </span>
+        }
+      />
+
+      <MetricRow
+        icon={<ArrowRight size={12} />}
+        label={s.sidebarNetworkFieldOutbound}
+        value={
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate font-mono text-[11px] text-[var(--studio-text-primary)]" title={outboundText}>
+              {outboundText}
+            </span>
+            {proxyModeText && (
+              <span className="shrink-0 rounded-md bg-[var(--md-sys-color-surface-container)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--studio-text-secondary)]">
+                {proxyModeText}
+              </span>
+            )}
+          </span>
+        }
+      />
+    </>
   );
 }
 
@@ -379,21 +391,21 @@ export function DiagnosisSummaryBlock({
   );
 }
 
-export function NodeCheckSummaryBlock({
-  snapshot,
-  running,
-  bestName,
-  bestMeta,
-  onOpen,
-}: {
-  snapshot: NodeCheckSnapshot;
-  running: boolean;
-  bestName: string;
-  bestMeta: string;
-  onOpen: () => void;
-}) {
+export function NodeCheckSummaryBlock({ running, onOpen }: { running: boolean; onOpen: () => void }) {
   const { s, t } = useTranslation();
-  const progress = Math.min(100, Math.round((snapshot.completed / Math.max(snapshot.total, 1)) * 100));
+  const snapshot = useNodeCheckStore(useShallow(({ snapshot }) => ({
+    stage: snapshot.stage, completed: snapshot.completed, total: snapshot.total,
+  })));
+  const best = useNodeCheckStore((state) => running ? undefined
+    : effectiveNodeCheckReport(state.snapshot, state.lastCompletedSnapshot)?.results.find((item) => item.rank === 1),
+  );
+  if (!running && !best) return null;
+
+  const progress = nodeCheckProgress(snapshot);
+  const bestName = best ? (best.protocol === 'direct' ? s.nodeCheckDirect : best.name) : '';
+  const bestMeta = best
+    ? `${best.region || '—'}${best.worst_ms > 0 ? ` · ${formatNetworkLatency(best.worst_ms)}` : ''}`
+    : '';
 
   return (
     <button

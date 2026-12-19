@@ -13,7 +13,6 @@ import {
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useTranslation } from '../../i18n';
-import { formatNetworkLatency } from '../../domain/network/diagnosisPresentation';
 import { effectiveNodeCheckReport } from '../../domain/network/nodeCheckPresentation';
 import { useNetworkStatusStore } from '../../stores/useNetworkStatusStore';
 import { isNodeCheckRunning, useNodeCheckStore } from '../../stores/useNodeCheckStore';
@@ -88,17 +87,12 @@ export const NetworkStatusPopover: React.FC<NetworkStatusPopoverProps> = ({
   const current = useNetworkStatusStore((st) => st.current);
   const isProbing = useNetworkStatusStore((st) => st.isProbing);
   const probeError = useNetworkStatusStore((st) => st.probeError);
-  const diagnosis = useNetworkStatusStore((st) => st.diagnosis);
-  const diagnosisAiAdvice = useNetworkStatusStore((st) => st.diagnosisAiAdvice);
   const isDiagnosing = useNetworkStatusStore((st) => st.isDiagnosing);
-  const diagnosisError = useNetworkStatusStore((st) => st.diagnosisError);
-  const nodeCheckSnapshot = useNodeCheckStore((st) => st.snapshot);
-  const lastCompletedNodeCheck = useNodeCheckStore((st) => st.lastCompletedSnapshot);
-
+  const nodeCheckRunning = useNodeCheckStore((st) => isNodeCheckRunning(st.snapshot.stage));
+  const hasNodeCheckResults = useNodeCheckStore((st) =>
+    effectiveNodeCheckReport(st.snapshot, st.lastCompletedSnapshot) != null,
+  );
   const overall = resolveOverallVisual(current, s);
-  const nodeCheckRunning = isNodeCheckRunning(nodeCheckSnapshot.stage);
-  const nodeCheckReport = effectiveNodeCheckReport(nodeCheckSnapshot, lastCompletedNodeCheck);
-  const bestNode = nodeCheckReport?.results.find((item) => item.rank === 1);
 
   const handleRetest = () => {
     void useNetworkStatusStore.getState().probeCurrentNetwork({
@@ -112,7 +106,7 @@ export const NetworkStatusPopover: React.FC<NetworkStatusPopoverProps> = ({
   };
   const handleOpenNodeCheck = () => {
     onClose();
-    useNodeCheckStore.getState().openDialog(nodeCheckReport || nodeCheckRunning ? 'results' : 'setup');
+    useNodeCheckStore.getState().openDialog(hasNodeCheckResults || nodeCheckRunning ? 'results' : 'setup');
   };
   const handleOpenSettings = () => {
     onClose();
@@ -143,35 +137,15 @@ export const NetworkStatusPopover: React.FC<NetworkStatusPopoverProps> = ({
       <div className="flex-1 space-y-3 overflow-y-auto px-3.5 py-3">
         <NetworkMetricsCard current={current} probeError={probeError} />
 
-        {(isDiagnosing || diagnosis || diagnosisError) && (
-          <DiagnosisSummaryBlock
-            isDiagnosing={isDiagnosing}
-            diagnosis={diagnosis}
-            aiAdvice={diagnosisAiAdvice}
-            error={diagnosisError}
-            onViewDetails={handleOpenSettings}
-          />
-        )}
+        <NetworkDiagnosis isDiagnosing={isDiagnosing} onViewDetails={handleOpenSettings} />
 
-        {(nodeCheckRunning || bestNode) && (
-          <NodeCheckSummaryBlock
-            snapshot={nodeCheckSnapshot}
-            running={nodeCheckRunning}
-            bestName={bestNode ? (bestNode.protocol === 'direct' ? s.nodeCheckDirect : bestNode.name) : ''}
-            bestMeta={
-              bestNode
-                ? `${bestNode.region || '—'}${bestNode.worst_ms > 0 ? ` · ${formatNetworkLatency(bestNode.worst_ms)}` : ''}`
-                : ''
-            }
-            onOpen={handleOpenNodeCheck}
-          />
-        )}
+        <NodeCheckSummaryBlock running={nodeCheckRunning} onOpen={handleOpenNodeCheck} />
       </div>
 
       <PopoverFooter
         isDiagnosing={isDiagnosing}
         nodeCheckRunning={nodeCheckRunning}
-        hasNodeCheckResults={Boolean(nodeCheckReport)}
+        hasNodeCheckResults={hasNodeCheckResults}
         onDiagnose={handleDiagnose}
         onOpenNodeCheck={handleOpenNodeCheck}
         onOpenSettings={handleOpenSettings}
@@ -180,6 +154,25 @@ export const NetworkStatusPopover: React.FC<NetworkStatusPopoverProps> = ({
     document.body,
   );
 };
+
+function NetworkDiagnosis({ isDiagnosing, onViewDetails }: {
+  isDiagnosing: boolean;
+  onViewDetails: () => void;
+}) {
+  const diagnosis = useNetworkStatusStore((st) => st.diagnosis);
+  const diagnosisAiAdvice = useNetworkStatusStore((st) => st.diagnosisAiAdvice);
+  const diagnosisError = useNetworkStatusStore((st) => st.diagnosisError);
+  if (!isDiagnosing && !diagnosis && !diagnosisError) return null;
+  return (
+    <DiagnosisSummaryBlock
+      isDiagnosing={isDiagnosing}
+      diagnosis={diagnosis}
+      aiAdvice={diagnosisAiAdvice}
+      error={diagnosisError}
+      onViewDetails={onViewDetails}
+    />
+  );
+}
 
 function PopoverHeader({
   overall,

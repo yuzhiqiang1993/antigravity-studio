@@ -55,8 +55,7 @@ function useNodeCheckSetupDraft(profiles: ReadonlyArray<{ id: string }>, directA
   return { mode, setMode, excluded, selectProfile, kernel, setKernel, ports, setPorts, canStart, buildRequest };
 }
 
-export function NodeCheckDialog({ onDismiss }: { onDismiss: () => void }) {
-  const { s } = useTranslation();
+function useNodeCheckDialog(s: I18nDictionary) {
   const { snapshot, lastCompleted, loading, profiles, directAllowed, dialogView } = useNodeCheckStore(
     useShallow((state) => ({
       snapshot: state.snapshot,
@@ -73,8 +72,7 @@ export function NodeCheckDialog({ onDismiss }: { onDismiss: () => void }) {
 
   const running = isNodeCheckRunning(snapshot.stage);
   const report = effectiveNodeCheckReport(snapshot, lastCompleted);
-  const hasReport = report !== null;
-  const showingSetup = !running && (!hasReport || dialogView === 'setup');
+  const showingSetup = !running && (!report || dialogView === 'setup');
   const setView = (next: NodeCheckDialogView) => {
     setError('');
     useNodeCheckStore.getState().setDialogView(next);
@@ -94,6 +92,20 @@ export function NodeCheckDialog({ onDismiss }: { onDismiss: () => void }) {
   }, [showingSetup, s.nodeCheckError]);
 
   const start = () => perform(() => useNodeCheckStore.getState().start(draft.buildRequest()));
+
+  return {
+    draft, error, setError, submitting, setView, start, perform,
+    snapshot, report, running, loading, showingSetup, dialogView,
+  };
+}
+
+export function NodeCheckDialog({ onDismiss }: { onDismiss: () => void }) {
+  const { s } = useTranslation();
+  const {
+    draft, error, setError, submitting, setView, start, perform,
+    snapshot, report, running, loading, showingSetup, dialogView,
+  } = useNodeCheckDialog(s);
+  const hasReport = report !== null;
 
   return (
     <StudioDialogScaffold

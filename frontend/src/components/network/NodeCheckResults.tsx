@@ -137,34 +137,40 @@ function DetailsSection({
       ) : (
         <div className="space-y-3">
           {visibleGroups.map((group) => (
-            <div
-              key={group.id}
-              className="rounded-xl border border-[var(--md-sys-color-outline-variant)]/80 bg-[var(--md-sys-color-surface-container-low)] p-3"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--studio-text-primary)]">
-                  <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: GROUP_DOT_COLOR[group.id] }}
-                  />
-                  <span>{group.title} · {group.results.length}</span>
-                </span>
-              </div>
-              {['unsupported', 'component'].includes(group.id) && (
-                <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
-                  {s.nodeCheckNotTestedHelp}
-                </p>
-              )}
-              <div className="mt-2.5 space-y-1.5">
-                {group.results.map((result, index) => (
-                  <ResultRow key={`${group.id}-${result.provider}-${result.name}-${index}`} result={result} />
-                ))}
-              </div>
-            </div>
+            <ResultGroup key={group.id} group={group} />
           ))}
         </div>
       )}
     </section>
+  );
+}
+
+function ResultGroup({ group }: { group: ReturnType<typeof summarizeNodeCheckResults>['groups'][number] }) {
+  const { s } = useTranslation();
+  return (
+    <div
+      className="rounded-xl border border-[var(--md-sys-color-outline-variant)]/80 bg-[var(--md-sys-color-surface-container-low)] p-3"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--studio-text-primary)]">
+          <span
+            className="h-2 w-2 rounded-full"
+            style={{ backgroundColor: GROUP_DOT_COLOR[group.id] }}
+          />
+          <span>{group.title} · {group.results.length}</span>
+        </span>
+      </div>
+      {['unsupported', 'component'].includes(group.id) && (
+        <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
+          {s.nodeCheckNotTestedHelp}
+        </p>
+      )}
+      <div className="mt-2.5 space-y-1.5">
+        {group.results.map((result, index) => (
+          <ResultRow key={`${group.id}-${result.provider}-${result.name}-${index}`} result={result} />
+        ))}
+      </div>
+    </div>
   );
 }
 

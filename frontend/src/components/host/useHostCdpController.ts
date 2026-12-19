@@ -27,15 +27,12 @@ export function useHostCdpHeaderStatus() {
  * 统一连接 `useHostCdpStore` 与用户操作反馈，避免顶栏入口、配置弹窗与设置卡片重复实现逻辑。
  */
 export function useHostCdpController() {
-  const { s, t } = useTranslation();
-
-  const statuses = useHostCdpStore((state) => state.statuses);
-  const statusesLoaded = useHostCdpStore((state) => state.statusesLoaded);
+  const actions = useComposerActions();
+  const { statuses, statusesLoaded, pendingActionHost } = useHostCdpHeaderStatus();
   const config = useHostCdpStore((state) => state.config);
   const configLoaded = useHostCdpStore((state) => state.configLoaded);
   const optimizeModelOptions = useHostCdpStore((state) => state.optimizeModelOptions);
   const isProbing = useHostCdpStore((state) => state.isProbing);
-  const pendingActionHost = useHostCdpStore((state) => state.pendingActionHost);
   const pendingActionKind = useHostCdpStore((state) => state.pendingActionKind);
   const isSavingConfig = useHostCdpStore((state) => state.isSavingConfig);
   const restartNoticeHosts = useHostCdpStore((state) => state.restartNoticeHosts);
@@ -43,9 +40,6 @@ export function useHostCdpController() {
 
   useEffect(() => {
     const store = useHostCdpStore.getState();
-    if (!store.statusesLoaded && !store.isProbing) {
-      void store.fetchStatus(false);
-    }
     if (!store.configLoaded) {
       void store.fetchConfig();
     }
@@ -59,6 +53,25 @@ export function useHostCdpController() {
     void store.fetchOptimizeModelOptions();
   }, []);
 
+  return {
+    statuses,
+    statusesLoaded,
+    config,
+    configLoaded,
+    optimizeModelOptions,
+    isProbing,
+    pendingActionHost,
+    pendingActionKind,
+    isSavingConfig,
+    restartNoticeHosts,
+    lastError,
+    onRefresh: handleRefresh,
+    ...actions,
+  };
+}
+
+function useComposerActions() {
+  const { s, t } = useTranslation();
   const handleEnableDebug = useCallback(
     async (hostKey: CdpHostKey, hostName: string) => {
       const res = await useHostCdpStore.getState().enableDebug(hostKey);
@@ -114,18 +127,6 @@ export function useHostCdpController() {
   );
 
   return {
-    statuses,
-    statusesLoaded,
-    config,
-    configLoaded,
-    optimizeModelOptions,
-    isProbing,
-    pendingActionHost,
-    pendingActionKind,
-    isSavingConfig,
-    restartNoticeHosts,
-    lastError,
-    onRefresh: handleRefresh,
     onEnableDebug: handleEnableDebug,
     onInject: handleInject,
     onStop: handleStop,
