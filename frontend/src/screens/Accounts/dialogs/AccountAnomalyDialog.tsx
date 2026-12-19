@@ -1,3 +1,4 @@
+import { accountAnomalyTone } from '../../../domain/quota/accountAnomaly';
 import React from 'react';
 import {
   Lightbulb,
@@ -15,7 +16,7 @@ import {
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { AccountDialogOutlineButton, AccountDialogPrimaryButton } from './AccountDialogButtons';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
-import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
+import { COPY_FEEDBACK_MS, useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { AccountAnomaly } from '../../../domain/quota/types';
 
 /**
@@ -44,7 +45,7 @@ export const AccountAnomalyDialog: React.FC<AccountAnomalyDialogProps> = ({
   onOpenExternalUrl,
 }) => {
   const { t } = useTranslation();
-  const { copiedKey, triggerCopy } = useCopyFeedback<'url' | 'error'>(2000);
+  const { copiedKey, triggerCopy } = useCopyFeedback<'url' | 'error'>(COPY_FEEDBACK_MS.extended);
   const urlCopied = copiedKey === 'url';
   const errorCopied = copiedKey === 'error';
   const verificationUrl = anomaly.verificationUrl?.trim() || '';
@@ -178,8 +179,7 @@ function renderVerificationLink(
   urlCopied: boolean,
   onOpenExternalUrl?: ((url: string) => void) | null
 ) {
-  const isErrorTone =
-    anomaly.kind === 'suspended' || anomaly.kind === 'region' || anomaly.kind === 'no_license';
+  const isErrorTone = accountAnomalyTone(anomaly.kind) === 'error';
   const cardBg = isErrorTone
     ? 'color-mix(in srgb, var(--studio-status-error-container) 45%, transparent)'
     : 'color-mix(in srgb, var(--md-sys-color-primary-container) 32%, transparent)';

@@ -1,6 +1,7 @@
 import { test, expect } from 'bun:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { collectInactiveWakeAccountIds, wakeWindowStatuses } from '../src/domain/quota/wakeWindows.ts';
 import { relayAccountPercents } from '../src/domain/quota/accountPoolRelayLogic.ts';
 import { calculatePoolQuotaSummaries, formatPoolCapacityPercent } from '../src/domain/quota/poolQuotaAggregator.ts';
 import { buildAccountQuotaDisplay } from '../src/tray/trayDispatchHelpers.tsx';
@@ -48,6 +49,30 @@ test('候选、池汇总和托盘同时读取分组及模型中分开的真实�
     expect(summary.effectiveCapacity.overallPercentage).toBe(0);
     expect(buildAccountQuotaDisplay(account, snapshot, copy).text).toBe('5h 80% · 周 0%');
   }
+});
+
+test('唤醒筛选和倒计时共用未过期的真实 5h 桶，托盘仍保留正余量整数显示', () => {
+  const acc = { id: 'a', has_usable_credential: true };
+  const now = 100;
+  const buckets = [
+    { id: 'week', window: 'weekly', remainingFraction: 0.8, resetTimeEpochSeconds: 800 },
+    { id: 'past', window: '5h', remainingFraction: 0.0001, resetTimeEpochSeconds: now },
+    { id: 'off', window: '5h', remainingFraction: 0, resetTimeEpochSeconds: 340, disabled: true },
+  ];
+  const snap = { groups: [{ family: 'gemini', buckets }] };
+  const flags = { wakeGemini: true, wakeClaude: false, nowEpochSeconds: now };
+  const status = () => wakeWindowStatuses(acc, snap, now, key => ZH_DICT[key], false).gemini;
+  expect(status().tone).toBe('inactive');
+  expect(collectInactiveWakeAccountIds([acc], { a: snap }, flags)).toEqual(['a']);
+  const next = { groups: [{ family: 'gemini', buckets: [
+    ...buckets,
+    { id: 'large', window: '5h', remainingFraction: 0.7, resetTimeEpochSeconds: 220 },
+    { id: 'small', window: '5h', remainingFraction: 0.15, resetTimeEpochSeconds: 700 },
+  ] }] };
+  expect(wakeWindowStatuses(acc, next, now, key => ZH_DICT[key], false).gemini.text).toBe('5H · 10m');
+  expect(collectInactiveWakeAccountIds([acc], { a: next }, flags)).toEqual([]);
+  const copy = { dispatch: { fiveHourPrefix: '5h', weeklyPrefix: '周' } };
+  expect(buildAccountQuotaDisplay(acc, next, copy).text).toBe('5h 1% · 周 80%');
 });
 
 test('账号徽标仅统计当前模型组正在工作的会话，同一粘性会话只计一次', () => {

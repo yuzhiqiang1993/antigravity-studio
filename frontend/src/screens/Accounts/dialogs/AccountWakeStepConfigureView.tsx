@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
-import { wakeWindowStatuses, type FamilyStatusMeta } from './AccountWakeComponents';
+import { wakeWindowStatuses, type FamilyStatusMeta } from '../../../domain/quota/wakeWindows';
 
 /**
  * 唤醒向导 Step 2：模型与参数

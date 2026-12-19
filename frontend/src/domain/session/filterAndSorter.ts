@@ -18,6 +18,7 @@ import {
   workspaceFileName,
 } from '../../utils/path';
 import { sameContextBreakdown } from '../model/contextBreakdown';
+import { BYTES_PER_MIB } from '../../utils/format.ts';
 import { sameStringList } from '../../utils/sameStringList';
 
 export { normalizeWorkspaceKey, sanitizeWorkspacePath, workspaceFileName };
@@ -28,7 +29,7 @@ const SESSION_TITLE_ORDER = new Intl.Collator(undefined, { sensitivity: 'base' }
 /** 浅交互测试会话的防误杀豁免阈值：达到任一指标视为深度工作会话。 */
 const LOW_INTERACTION_GUARD_TOTAL_TOKENS = 50_000;
 const LOW_INTERACTION_GUARD_CONTEXT_TOKENS = 30_000;
-const LOW_INTERACTION_GUARD_SIZE_BYTES = 1024 * 1024;
+const LOW_INTERACTION_GUARD_SIZE_BYTES = BYTES_PER_MIB;
 
 const ROLE_PREFIX_ZH_RE =
   /^你是(?:一位|一名)?[^，,。.！!；;\n]{1,28}(?:工程师|专家|架构师|顾问|助手|设计师|研究员|开发者|审查员)[，,。.；;\s]+/;

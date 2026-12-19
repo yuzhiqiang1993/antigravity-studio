@@ -49,7 +49,7 @@ interface SessionCopyButtonProps {
 }
 
 function SessionCopyButton({ session, t }: SessionCopyButtonProps) {
-  const { copiedKey, triggerCopy } = useCopyFeedback<'id'>(1800);
+  const { copiedKey, triggerCopy } = useCopyFeedback<'id'>();
   const copied = copiedKey === 'id';
   const copyBtnRef = useRef<HTMLButtonElement | null>(null);
 

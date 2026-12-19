@@ -2,9 +2,6 @@ import type {
   AccountWakeItemState as BackendWakeItemState,
   AccountWakeProgress as BackendWakeProgress,
 } from '../../../ipc/bindings.ts';
-import type { AccountInfo, AccountQuotaSnapshot, QuotaGroup } from '../../../types';
-import { familyQuotaBuckets } from '../../../domain/quota/quotaBuckets.ts';
-import { isClaudeEligibleAccount, normalizedDisplayGroups } from '../../../domain/quota/types.ts';
 
 /** 唤醒目标模型族 */
 export type AccountWakeTarget = 'GEMINI' | 'CLAUDE';
@@ -132,44 +129,4 @@ export function mapBackendWakeProgress(progress: BackendWakeProgress): AccountWa
     failedCount: progress.failed_count,
     states,
   };
-}
-
-function hasActiveFamilyFiveHourWindow(
-  groups: QuotaGroup[],
-  family: 'gemini' | 'claude',
-  nowEpochSeconds: number,
-): boolean {
-  return familyQuotaBuckets(groups, family, '5h').some(
-    (bucket) => (bucket.resetTimeEpochSeconds ?? 0) > nowEpochSeconds,
-  );
-}
-
-/** 筛选在当前已启用唤醒目标下存在未激活配额窗口的账号 ID 列表。 */
-export function collectInactiveWakeAccountIds(
-  accounts: AccountInfo[],
-  quotas: Record<string, AccountQuotaSnapshot>,
-  options: {
-    wakeGemini: boolean;
-    wakeClaude: boolean;
-    nowEpochSeconds?: number;
-  },
-): string[] {
-  const now = options.nowEpochSeconds ?? Math.floor(Date.now() / 1000);
-  const inactiveIds: string[] = [];
-
-  for (const acc of accounts) {
-    const snapshot = quotas[acc.id];
-    if (!snapshot) {
-      inactiveIds.push(acc.id);
-      continue;
-    }
-    const groups = normalizedDisplayGroups(snapshot);
-    const inactive =
-      (options.wakeGemini && !hasActiveFamilyFiveHourWindow(groups, 'gemini', now)) ||
-      (options.wakeClaude && isClaudeEligibleAccount(acc, snapshot) &&
-        !hasActiveFamilyFiveHourWindow(groups, 'claude', now));
-    if (inactive) inactiveIds.push(acc.id);
-  }
-
-  return inactiveIds;
 }

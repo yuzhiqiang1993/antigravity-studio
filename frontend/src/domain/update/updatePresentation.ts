@@ -1,3 +1,4 @@
+import { BYTES_PER_KIB, BYTES_PER_MIB } from '../../utils/format.ts';
 import type { UpdateCheckResult, UpdateDownloadState } from '../../types/ipc';
 import { formatBytes } from '../../utils/format';
 
@@ -199,8 +200,8 @@ export function formatCompactTransferPair(downloaded: number, total: number): st
 /** 格式化下载速率。 */
 export function formatUpdateSpeed(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return '0 KB/s';
-  const mb = value / 1024 / 1024;
-  return mb >= 1 ? `${mb.toFixed(1)} MB/s` : `${Math.round(value / 1024)} KB/s`;
+  const mb = value / BYTES_PER_MIB;
+  return mb >= 1 ? `${mb.toFixed(1)} MB/s` : `${Math.round(value / BYTES_PER_KIB)} KB/s`;
 }
 
 /** 动态拼接非空版本元信息（过滤空值，绝不出现孤立分隔符）。 */

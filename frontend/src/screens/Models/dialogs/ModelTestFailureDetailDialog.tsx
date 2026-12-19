@@ -1,6 +1,6 @@
 import React from 'react';
 import { AlertCircle, Copy, Check, RefreshCw } from 'lucide-react';
-import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
+import { COPY_FEEDBACK_MS, useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { useTranslation, type I18nDictionary } from '../../../i18n';
 import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
@@ -51,7 +51,7 @@ export const ModelTestFailureDetailDialog: React.FC<ModelTestFailureDetailDialog
   onRetryTest,
 }) => {
   const { s } = useTranslation();
-  const { copiedKey, triggerCopy } = useCopyFeedback<'err'>(2000);
+  const { copiedKey, triggerCopy } = useCopyFeedback<'err'>(COPY_FEEDBACK_MS.extended);
   const copied = copiedKey === 'err';
   const diagnosis = resolveFailureDiagnosis(statusCode, s);
   const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);

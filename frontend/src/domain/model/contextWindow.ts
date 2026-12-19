@@ -1,3 +1,4 @@
+import { BINARY_MILLION_TOKENS } from './providerUtils.ts';
 import type { AppConfig } from '../../types';
 import type {
   EffectiveContextProfile,
@@ -232,8 +233,8 @@ export function resolveModelContextProfile(
 /** 格式化 Token 容量标签（如 1048576 -> "1M" / 256000 -> "256K"）。 */
 export function formatCompactTokens(tokens?: number | null): string {
   if (tokens == null || !Number.isFinite(tokens) || tokens <= 0) return '--';
-  if (tokens === 1_048_576 || tokens === 1_000_000) return '1M';
-  if (tokens === 2_097_152 || tokens === 2_000_000) return '2M';
+  if (tokens === BINARY_MILLION_TOKENS || tokens === 1_000_000) return '1M';
+  if (tokens === 2 * BINARY_MILLION_TOKENS || tokens === 2_000_000) return '2M';
   if (tokens >= 1_000_000) {
     const m = tokens / 1_000_000;
     return Number.isInteger(m) ? `${m}M` : `${m.toFixed(2).replace(/\.?0+$/, '')}M`;

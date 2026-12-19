@@ -30,7 +30,7 @@ import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioTextField } from '../../../components/ui/StudioTextField';
 import { DEFAULT_COUNTRY_ASSOCIATION_URL } from '../../../domain/quota/accountAnomaly';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
-import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
+import { COPY_FEEDBACK_MS, useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { useTranslation, type I18nDictionary, type I18nKey, type TranslationParams } from '../../../i18n';
 
 interface AccountQuickLinkItem {
@@ -326,7 +326,7 @@ export const AccountQuickLinksDialog: React.FC<AccountQuickLinksDialogProps> = (
 }) => {
   const { t } = useTranslation();
   const [searchQuery, setSearchQuery] = useState('');
-  const { copiedKey, triggerCopy } = useCopyFeedback<string>(1600);
+  const { copiedKey, triggerCopy } = useCopyFeedback<string>(COPY_FEEDBACK_MS.link);
 
   const filteredGroups = useMemo(
     () => filterQuickLinkGroups(searchQuery, t),

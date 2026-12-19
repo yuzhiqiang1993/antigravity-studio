@@ -1,3 +1,4 @@
+import { GATEWAY_HOST } from '../../../utils/gatewayPort';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from '../../../i18n';
 import { fillTemplate } from '../../../i18n/interpolate';
@@ -88,7 +89,7 @@ function GatewayAddress({ gatewayPort, isGatewayRunning, isDark, onCopyAddress, 
               : 'var(--studio-text-tertiary)',
           }}
         >
-          127.0.0.1:{gatewayPort}
+          {GATEWAY_HOST}:{gatewayPort}
         </span>
       </button>
     </StudioTooltip>

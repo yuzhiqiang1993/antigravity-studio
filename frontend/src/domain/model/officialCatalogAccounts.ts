@@ -1,7 +1,7 @@
 import type { I18nDictionary } from '../../i18n/types.ts';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../types';
 import { displayMaskedEmail } from '../../utils/privacy.ts';
-import { resolveAccountAnomaly, type AccountAnomalyKind } from '../quota/accountAnomaly.ts';
+import { accountAnomalyTone, resolveAccountAnomaly, type AccountAnomalyKind } from '../quota/accountAnomaly.ts';
 import { sortAccountsByTier } from '../quota/tierBadgeStyle.ts';
 import { toUiModel } from '../quota/types.ts';
 import { fillTemplate } from '../../i18n/interpolate.ts';
@@ -39,8 +39,6 @@ interface BuildOfficialCatalogAccountOptionsParams {
   isPrivacyMode: boolean;
   s: I18nDictionary;
 }
-
-const ERROR_TONE_ANOMALIES = new Set<AccountAnomalyKind>(['suspended', 'no_license', 'region']);
 
 /**
  * 判定账号在「模型管理 → 官方默认 → 使用账号」选择器中的可用性与状态徽章。
@@ -82,7 +80,7 @@ export function resolveOfficialCatalogAccountAvailability(
     selectable: anomaly.kind === 'error',
     anomalyKind: anomaly.kind,
     statusLabel: anomaly.badgeLabel,
-    statusTone: ERROR_TONE_ANOMALIES.has(anomaly.kind) ? 'error' : 'warning',
+    statusTone: accountAnomalyTone(anomaly.kind),
     statusTooltip: anomaly.summary || anomaly.title,
   };
 }

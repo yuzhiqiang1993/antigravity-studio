@@ -1,3 +1,4 @@
+import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import React, { useState, useEffect, useMemo } from 'react';
 import { Terminal, MonitorUp, Copy, Check, Folder } from 'lucide-react';
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
@@ -242,20 +243,21 @@ const HandoffFormBody: React.FC<HandoffFormBodyProps> = ({
   );
 };
 
+// 移交命令沿用浏览器剪贴板，权限不足时保持静默。
+async function copyHandoffCommand(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const HandoffResultPanel: React.FC<{ result: SessionHandoffResult }> = ({ result }) => {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
-
-  const handleCopy = async () => {
-    const text = result.cli_command || result.new_session_id;
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // 剪贴板不可用时静默忽略
-    }
-  };
+  const { copiedKey, triggerCopy } = useCopyFeedback<'command'>(undefined, copyHandoffCommand);
+  const copied = copiedKey === 'command';
+  const command = result.cli_command || result.new_session_id;
 
   const statusMessage =
     result.target === 'cli'
@@ -289,7 +291,7 @@ const HandoffResultPanel: React.FC<{ result: SessionHandoffResult }> = ({ result
               variant="tonal"
               size="xs"
               icon={copied ? <Check size={12} /> : <Copy size={12} />}
-              onClick={() => void handleCopy()}
+              onClick={() => void triggerCopy('command', command)}
             >
               {copied ? t('sessionsHandoffCopied') : t('sessionsHandoffCopyCommand')}
             </StudioButton>

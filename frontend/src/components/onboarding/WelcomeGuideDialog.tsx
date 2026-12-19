@@ -1,5 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Check, Copy, ExternalLink, Sparkles, Star, X } from 'lucide-react';
+import { DEFAULT_GUIDE_URL, DEFAULT_REPO_URL, projectGuideURL } from '../../domain/update/projectLinks';
+import { useCopyFeedback } from '../../hooks/useCopyFeedback';
 import { isMyGo } from 'mygo-runtime';
 import type { LocalControlInfo } from '../../types/ipc';
 import { StudioApi } from '../../ipc/bindings';
@@ -11,9 +13,6 @@ import { StudioBrandMark } from '../ui/StudioBrandMark';
 import { StudioButton } from '../ui/StudioButton';
 import { StudioDialogScaffold } from '../ui/StudioDialogScaffold';
 
-const DEFAULT_REPO_URL = 'https://github.com/yuzhiqiang1993/antigravity-studio';
-const DEFAULT_GUIDE_URL = 'https://yuzhiqiang1993.github.io/antigravity-studio/';
-
 interface WelcomeGuideDialogProps {
   onDismiss: () => void;
 }
@@ -23,15 +22,6 @@ interface CapabilityItem {
   title: string;
   desc: string;
   ready: boolean;
-}
-
-function deriveGuideURL(repoURL: string): string {
-  const trimmed = repoURL.trim().replace(/\/+$/, '');
-  const match = trimmed.match(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)$/i);
-  if (match) {
-    return `https://${match[1].toLowerCase()}.github.io/${match[2]}/`;
-  }
-  return DEFAULT_GUIDE_URL;
 }
 
 function fallbackUniversalPrompt(isEnglish: boolean): string {
@@ -138,7 +128,7 @@ function useWelcomeGuideState() {
   return {
     controlInfo,
     repoURL,
-    guideURL: deriveGuideURL(repoURL),
+    guideURL: projectGuideURL(repoURL, DEFAULT_GUIDE_URL),
     installing,
     isReady,
     capabilities,
@@ -311,27 +301,8 @@ const WelcomeInstallColumn: React.FC<WelcomeInstallColumnProps> = ({
 
 const WelcomePromptCard: React.FC<{ prompt: string }> = ({ prompt }) => {
   const { s } = useTranslation();
-  const [copied, setCopied] = useState(false);
-  const timerRef = useRef<number | null>(null);
-
-  useEffect(
-    () => () => {
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-    },
-    [],
-  );
-
-  const handleCopy = useCallback(async () => {
-    const ok = await copyTextToClipboard(prompt, s.welcomeAiPromptCopied);
-    if (ok) {
-      setCopied(true);
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-      timerRef.current = window.setTimeout(() => {
-        setCopied(false);
-        timerRef.current = null;
-      }, 1800);
-    }
-  }, [prompt, s.welcomeAiPromptCopied]);
+  const { copiedKey, triggerCopy } = useCopyFeedback<'prompt'>();
+  const copied = copiedKey === 'prompt';
 
   return (
     <section
@@ -371,7 +342,7 @@ const WelcomePromptCard: React.FC<{ prompt: string }> = ({ prompt }) => {
           size="sm"
           variant="primary"
           icon={copied ? <Check size={14} /> : <Copy size={14} />}
-          onClick={() => void handleCopy()}
+          onClick={() => void triggerCopy('prompt', prompt, s.welcomeAiPromptCopied)}
         >
           {copied ? s.welcomePromptCopiedBtn : s.welcomePromptCopy}
         </StudioButton>

@@ -7,7 +7,7 @@ import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { StudioTierBadge } from '../../../components/ui/StudioTierBadge';
 import { StudioCheckbox } from '../../../components/ui/StudioCheckbox';
 import { type TranslationContext, useTranslation } from '../../../i18n';
-import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
+import { COPY_FEEDBACK_MS, useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { maskEmail } from '../../../domain/quota/types';
 import { normalizeHostKey } from '../../../domain/topology/types';
@@ -152,7 +152,7 @@ export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
 function SwitchTarget({ targetAccount, snapshot, isDark, isPrivacyMode }:
   Pick<AccountSwitchDialogProps, 'targetAccount' | 'snapshot' | 'isDark' | 'isPrivacyMode'>) {
   const { t } = useTranslation();
-  const { copiedKey, triggerCopy } = useCopyFeedback<'email'>(2000);
+  const { copiedKey, triggerCopy } = useCopyFeedback<'email'>(COPY_FEEDBACK_MS.extended);
   const email = targetAccount.profile?.email || '';
   const displayEmail = isPrivacyMode ? maskEmail(email) : email;
   const badge = snapshot

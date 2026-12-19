@@ -1,38 +1,23 @@
+import { GROUP_DOT_COLOR, nodeGroupBadge } from './nodeGroupStyle';
 import { CheckCircle2, Loader2, Radio } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useTranslation } from '../../i18n';
 import type { NodeCheckActiveItem, NodeCheckResult, NodeCheckSnapshot } from '../../types/ipc';
 import {
   formatActiveNodeStep,
+  formatNodeThroughput,
   nodeCheckStageLabel,
   nodeResultGroup,
   nodeResultStatusLabel,
 } from '../../domain/network/nodeCheckPresentation';
 
-function liveResultTone(status: string): { dot: string; badge: string } {
-  if (status === 'passed' || status === 'candidate') {
-    return {
-      dot: 'var(--studio-badge-success-dot)',
-      badge: 'border-[var(--studio-badge-success-border)] bg-[var(--studio-badge-success-bg)] text-[var(--studio-badge-success-fg)]',
-    };
-  }
+function liveResultTone(status: string) {
   const group = nodeResultGroup(status);
-  if (group === 'failed') {
-    return {
-      dot: 'var(--studio-badge-error-dot)',
-      badge: 'border-[var(--studio-badge-error-border)] bg-[var(--studio-badge-error-bg)] text-[var(--studio-badge-error-fg)]',
-    };
-  }
-  if (group === 'region' || group === 'component' || status === 'rate_limited' || status === 'region_limited') {
-    return {
-      dot: 'var(--studio-badge-warning-dot)',
-      badge: 'border-[var(--studio-badge-warning-border)] bg-[var(--studio-badge-warning-bg)] text-[var(--studio-badge-warning-fg)]',
-    };
-  }
-  return {
-    dot: 'var(--studio-badge-neutral-dot)',
-    badge: 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] text-[var(--studio-text-secondary)]',
-  };
+  const tone = status === 'candidate' ? 'passed'
+    : status === 'rate_limited' || status === 'region_limited' ? 'region'
+    : group === 'unsupported' ? 'pending'
+    : group;
+  return { dot: GROUP_DOT_COLOR[tone], badge: nodeGroupBadge(tone) };
 }
 
 export function NodeCheckProgressPane({ snapshot }: { snapshot: NodeCheckSnapshot }) {
@@ -244,7 +229,7 @@ function RecentFeedRow({ item }: { item: NodeCheckResult }) {
   if (item.region) metricParts.push(item.region);
   if (item.worst_ms > 0) metricParts.push(`${item.worst_ms} ms`);
   else if (item.latency_ms > 0) metricParts.push(`${item.latency_ms} ms`);
-  if (item.bytes_per_sec > 0) metricParts.push(`${(item.bytes_per_sec / 1048576).toFixed(2)} MiB/s`);
+  if (item.bytes_per_sec > 0) metricParts.push(`${formatNodeThroughput(item.bytes_per_sec)}`);
 
   return (
     <div className="flex items-center justify-between gap-2 rounded-lg bg-[var(--md-sys-color-surface)] px-2.5 py-1.5 text-xs">

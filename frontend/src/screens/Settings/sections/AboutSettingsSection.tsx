@@ -1,3 +1,4 @@
+import { projectGuideURL } from '../../../domain/update/projectLinks';
 import type { UpdateCheckResult } from '../../../types/ipc';
 import React, { useEffect, useState } from 'react';
 import {
@@ -236,19 +237,9 @@ interface AboutLinksProps {
   dataDir: string;
 }
 
-function deriveUserGuideURL(repoURL: string): string {
-  const trimmed = repoURL.trim().replace(/\/+$/, '');
-  if (!trimmed) return '';
-  const match = trimmed.match(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)$/i);
-  if (match) {
-    return `https://${match[1].toLowerCase()}.github.io/${match[2]}/`;
-  }
-  return `${trimmed}/blob/main/docs/README.md`;
-}
-
 function AboutLinks({ repoURL, issuesURL, dataDir }: AboutLinksProps) {
   const { t, s } = useTranslation();
-  const guideURL = deriveUserGuideURL(repoURL);
+  const guideURL = projectGuideURL(repoURL);
   const actionCards: AboutActionCardProps[] = [
     {
       icon: <BookOpen size={16} />,

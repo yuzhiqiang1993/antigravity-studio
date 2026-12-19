@@ -1,6 +1,7 @@
+import { deriveCardAnomalyState } from '../../../domain/quota/accountAnomaly';
 import React, { useMemo } from 'react';
 import { Check, TriangleAlert, CircleAlert } from 'lucide-react';
-import type { AccountQuotaSnapshot, ModelQuotaInfo, QuotaGroup } from '../../../types';
+import type { AccountQuotaSnapshot, ModelQuotaInfo } from '../../../types';
 import type { AccountProxyConfig } from '../../../types/ipc';
 import { RefreshIcon } from '../../../components/icons/StudioIcons';
 import { type TranslationContext, useTranslation } from '../../../i18n';
@@ -14,7 +15,6 @@ import {
   effectiveGeminiActive,
   formatAccountCardDate,
   isServingInCurrentTab,
-  isSnapshotCredentialExpired,
   maskEmail,
   modelTabFamilyKey,
   normalizedDisplayGroups,
@@ -185,34 +185,6 @@ export function useAccountCardViewModel(params: {
     s,
     t,
   };
-}
-
-function deriveCardAnomalyState(
-  account: AccountCardUiModel,
-  quotaSnapshot: AccountQuotaSnapshot | null | undefined,
-  anomaly: AccountAnomaly | null,
-  groups: QuotaGroup[],
-) {
-  const isRestricted = quotaSnapshot?.isForbidden === true;
-  const isAnomaly = anomaly != null;
-  const isAuthFailed =
-    anomaly?.kind === 'expired' ||
-    account.status === 'EXPIRED' ||
-    (quotaSnapshot != null && isSnapshotCredentialExpired(quotaSnapshot));
-  const isSuspended = anomaly?.kind === 'suspended';
-  const anomalyTone: 'error' | 'warning' =
-    anomaly?.kind === 'suspended' || anomaly?.kind === 'no_license' || anomaly?.kind === 'region'
-      ? 'error'
-      : 'warning';
-  const isTerminalAnomaly =
-    anomaly != null &&
-    (anomaly.kind === 'suspended' ||
-      anomaly.kind === 'expired' ||
-      anomaly.kind === 'no_license' ||
-      anomaly.kind === 'region');
-  const showAnomalyPanel =
-    anomaly != null && (isTerminalAnomaly || groups.length === 0);
-  return { isAuthFailed, isRestricted, isSuspended, isAnomaly, anomalyTone, showAnomalyPanel };
 }
 
 function buildCardRuntimeBadges(

@@ -1,3 +1,4 @@
+import { BYTES_PER_KIB, BYTES_PER_MIB } from '../../../utils/format';
 import type { I18nKey } from '../../../i18n';
 import type { StatusBadgeVariant } from '../../../components/ui/StatusBadge';
 
@@ -151,9 +152,9 @@ export function normalizeBackendKind(raw?: string): SyncBackendKind {
 
 export function formatSyncBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  if (bytes < BYTES_PER_KIB) return `${bytes} B`;
+  if (bytes < BYTES_PER_MIB) return `${(bytes / BYTES_PER_KIB).toFixed(1)} KB`;
+  return `${(bytes / BYTES_PER_MIB).toFixed(2)} MB`;
 }
 
 export function formatSyncTimestamp(tsMs: number, language: string): string {

@@ -2,7 +2,7 @@
  * Accounts 卡片基础枚举、脱敏模型契约与账号异常分类诊断纯逻辑层
  */
 import type { AccountProxyConfig } from '../../types/ipc';
-import type { AccountInfo, AccountQuotaSnapshot } from '../../types';
+import type { AccountInfo, AccountQuotaSnapshot, QuotaGroup } from '../../types';
 import { isCredentialFailureMessage } from './credentialFailure.ts';
 import type { UltraTier } from './tierResolver.ts';
 
@@ -50,6 +50,11 @@ export function isSnapshotCredentialExpired(snapshot?: AccountQuotaSnapshot | nu
   return isCredentialFailureMessage(snapshot?.errorMessage);
 }
 
+/** 展示与选模按当前快照标识过期，刷新准入另行核对凭据的更新时间。 */
+export function hasExpiredCredential(status: string, snapshot?: AccountQuotaSnapshot | null): boolean {
+  return status === 'EXPIRED' || isSnapshotCredentialExpired(snapshot);
+}
+
 /**
  * 判定账号当前是否处于需要重新登录的状态（与后端 quota.AccountNeedsReauth 口径一致）。
  * 供批量刷新跳过卡片转圈态与提示前置判断复用。
@@ -94,6 +99,10 @@ export type AccountAnomalyKind =
   | 'region'
   | 'error';
 
+export function accountAnomalyTone(kind?: AccountAnomalyKind): 'error' | 'warning' {
+  return kind === 'suspended' || kind === 'no_license' || kind === 'region' ? 'error' : 'warning';
+}
+
 export interface AccountAnomaly {
   kind: AccountAnomalyKind;
   badgeLabel: string;
@@ -102,6 +111,24 @@ export interface AccountAnomaly {
   rawError: string;
   suggestion: string;
   verificationUrl?: string | null;
+}
+
+export function deriveCardAnomalyState(
+  account: AccountCardUiModel,
+  snapshot: AccountQuotaSnapshot | null | undefined,
+  anomaly: AccountAnomaly | null,
+  groups: QuotaGroup[],
+) {
+  const kind = anomaly?.kind;
+  const anomalyTone = accountAnomalyTone(kind);
+  return {
+    isAuthFailed: kind === 'expired' || hasExpiredCredential(account.status, snapshot),
+    isRestricted: snapshot?.isForbidden === true,
+    isSuspended: kind === 'suspended',
+    isAnomaly: anomaly != null,
+    anomalyTone,
+    showAnomalyPanel: anomaly != null && (kind === 'expired' || anomalyTone === 'error' || groups.length === 0),
+  };
 }
 
 const TOS_SUSPENSION_RE =
@@ -369,7 +396,7 @@ export function resolveAccountAnomaly(
   // 1. 登录失效（401 / EXPIRED / ERROR 携带凭据失效原因）
   const expiredErrorStatus =
     account.status === 'ERROR' && isCredentialFailureMessage(combinedError);
-  if (account.status === 'EXPIRED' || expiredErrorStatus || isSnapshotCredentialExpired(snapshot)) {
+  if (expiredErrorStatus || hasExpiredCredential(account.status, snapshot)) {
     const errorMsg =
       (isCredentialFailureMessage(snapshotError) ? snapshotError : '') ||
       (isCredentialFailureMessage(accountError) ? accountError : '') ||

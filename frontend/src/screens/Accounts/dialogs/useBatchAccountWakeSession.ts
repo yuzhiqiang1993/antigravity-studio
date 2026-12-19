@@ -11,7 +11,8 @@ import {
   type AccountWakeProgress,
   type AccountWakeTarget,
 } from './AccountWakeComponents';
-import { collectInactiveWakeAccountIds, mapBackendWakeProgress } from './accountWakeDefaults';
+import { collectInactiveWakeAccountIds } from '../../../domain/quota/wakeWindows';
+import { mapBackendWakeProgress } from './accountWakeDefaults';
 
 /**
  * 批量账号唤醒向导会话 Hook：
