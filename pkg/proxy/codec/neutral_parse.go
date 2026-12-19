@@ -361,23 +361,3 @@ func readOutputModalities(payload, root map[string]any) []string {
 	}
 	return nil
 }
-
-// MapValue 按候选键顺序读取嵌套对象。
-func MapValue(m map[string]any, keys ...string) (map[string]any, bool) {
-	return mapValue(m, keys...)
-}
-
-// ArrayValue 按候选键顺序读取嵌套数组。
-func ArrayValue(m map[string]any, keys ...string) []any {
-	return arrayValue(m, keys...)
-}
-
-// StringValue 读取字符串字段。
-func StringValue(m map[string]any, key string) string {
-	return stringValue(m, key)
-}
-
-// FirstStringValue 按 key 优先顺序读取非空字符串并修剪空白。
-func FirstStringValue(keys []string, containers ...map[string]any) string {
-	return firstStringValue(keys, containers...)
-}

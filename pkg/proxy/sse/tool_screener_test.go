@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 )
@@ -82,7 +83,7 @@ func TestLateResponsesReasoningBindsOnlyToDeliveredTools(t *testing.T) {
 		w := httptest.NewRecorder()
 		m, err := ConvertStreamWithHooks(w, strings.NewReader(input), model.ProtocolOpenAIResponses, codec.DownstreamGemini, false, "m", time.Time{}, ConvertStreamHooks{OfferedTools: allowed})
 		if err != nil || strings.Count(w.Body.String(), `"functionCall"`) != 1 || strings.Contains(w.Body.String(), "late") ||
-			len(m.ResponsesReasoning) != 1 || m.ResponsesReasoning[0].CallID != "c1" || m.ResponsesReasoning[0].PrefixItems[0]["encrypted_content"] != "late" {
+			len(m.ResponsesReasoning) != 1 || m.ResponsesReasoning[0].CallID != "c1" || m.ResponsesReasoning[0].PrefixItems[0].Text("encrypted_content") != "late" {
 			t.Fatalf("终帧补齐密文不能重复下发工具: %v %s", err, w.Body.String())
 		}
 	}
@@ -101,7 +102,7 @@ func TestLateResponsesReasoningMergesWithEarlierItems(t *testing.T) {
 		t.Fatalf("同一调用只能交付和缓存一次: %v %s", err, w.Body.String())
 	}
 	items := m.ResponsesReasoning[0].PrefixItems
-	if len(items) != 2 || items[0]["id"] != "r1" || items[1]["id"] != "r2" {
+	if len(items) != 2 || items[0].Text("id") != "r1" || items[1].Text("id") != "r2" {
 		t.Fatal("补齐密文后应保留终帧中的原始顺序")
 	}
 }
@@ -127,7 +128,7 @@ func TestGuardBoundsReasoningBeforeToolResolution(t *testing.T) {
 		replayObserver: codec.NewHistoryReplayObserver(), responsesObserver: codec.NewResponsesReasoningObserver(),
 		screener: newToolCallScreener(map[string]struct{}{"lookup": {}}), encoder: codec.NewGeminiStreamEncoder(false)}
 	for i := range count {
-		if err := c.deliverChunk(codec.NeutralChunk{Kind: codec.NeutralChunkReasoningState, RawItem: map[string]any{"encrypted_content": strings.Repeat("x", 220<<10)}}); err != nil {
+		if err := c.deliverChunk(codec.NeutralChunk{Kind: codec.NeutralChunkReasoningState, RawItem: jsonwire.Object{"encrypted_content": jsonwire.Scalar(strings.Repeat("x", 220<<10))}}); err != nil {
 			t.Fatal(err)
 		}
 		if err := c.deliverChunk(codec.NeutralChunk{Kind: codec.NeutralChunkToolCall, ToolIndex: i, ToolID: fmt.Sprint(i), ToolName: "lookup", ArgsText: "{}", IsComplete: true}); err != nil {
@@ -207,8 +208,8 @@ func TestToolScreenerFragmentNameEmptySkipReindexAndReasoningOrder(t *testing.T)
 			t.Fatalf("ConvertStreamWithHooks: %v", err)
 		}
 		if len(metrics.ResponsesReasoning) != 2 ||
-			metrics.ResponsesReasoning[0].CallID != "call_1" || len(metrics.ResponsesReasoning[0].PrefixItems) != 1 || metrics.ResponsesReasoning[0].PrefixItems[0]["encrypted_content"] != "enc-1" ||
-			metrics.ResponsesReasoning[1].CallID != "call_2" || len(metrics.ResponsesReasoning[1].PrefixItems) != 1 || metrics.ResponsesReasoning[1].PrefixItems[0]["encrypted_content"] != "enc-2" {
+			metrics.ResponsesReasoning[0].CallID != "call_1" || len(metrics.ResponsesReasoning[0].PrefixItems) != 1 || metrics.ResponsesReasoning[0].PrefixItems[0].Text("encrypted_content") != "enc-1" ||
+			metrics.ResponsesReasoning[1].CallID != "call_2" || len(metrics.ResponsesReasoning[1].PrefixItems) != 1 || metrics.ResponsesReasoning[1].PrefixItems[0].Text("encrypted_content") != "enc-2" {
 			t.Fatalf("misbound interleaved reasoning bundles: %+v", metrics.ResponsesReasoning)
 		}
 	})

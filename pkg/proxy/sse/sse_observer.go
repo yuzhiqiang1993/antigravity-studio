@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"strings"
-	"sync"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -170,13 +170,6 @@ func (o *DefaultStreamObserver) dropEvent() {
 	o.thirdPreviousByte = 0
 }
 
-var sseBufferPool = sync.Pool{
-	New: func() any {
-		b := make([]byte, 4096)
-		return &b
-	},
-}
-
 func (o *DefaultStreamObserver) processEvent(now time.Time) {
 	raw := bytes.TrimSpace(o.eventBuffer.Bytes())
 	o.previousByte = 0
@@ -239,12 +232,11 @@ func (o *DefaultStreamObserver) parsePayloadBytes(payload []byte, now time.Time)
 			payload = slim
 		}
 	}
-	var anyVal any
-	if err := json.Unmarshal(payload, &anyVal); err != nil {
+	if !json.Valid(payload) || jsonwire.CheckFloatRange(payload) != nil {
 		o.usageInvalid = true
 		return
 	}
-	o.parsePayloadValue(anyVal, now)
+	visitResponseValues(bytes.TrimSpace(payload), func(raw []byte) { o.observeFrame(raw, now) })
 }
 
 type sseFrameObservation struct {
@@ -257,37 +249,30 @@ type sseFrameObservation struct {
 	frameToolTarget string
 }
 
-// parsePayloadValue 观测已解码的 SSE 载荷；数组载荷逐元素递归，不再重新编解码。
-func (o *DefaultStreamObserver) parsePayloadValue(anyVal any, now time.Time) {
-	var root map[string]any
-	switch v := anyVal.(type) {
-	case map[string]any:
-		root = v
-	case []any:
-		for _, item := range v {
-			o.parsePayloadValue(item, now)
-		}
-		return
-	}
-	if root == nil {
+func (o *DefaultStreamObserver) observeFrame(raw []byte, now time.Time) {
+	root := make(jsonwire.Object)
+	if !root.ReadView(raw) {
 		o.usageInvalid = true
 		return
 	}
-
-	// Google Cloud Code 官方通常包装在 {"response": {...}} 结构中
-	effectiveRoot := root
-	if respObj, ok := root["response"].(map[string]any); ok && respObj != nil {
-		effectiveRoot = respObj
+	frame := responseFields{root: root}
+	response, message := make(jsonwire.Object), make(jsonwire.Object)
+	if response.ReadView(root["response"]) {
+		frame.response = response
 	}
-
-	// 元数据帧可能早于首个文本分片，不能依赖 onChunk 发布模型身份。
+	if message.ReadView(root["message"]) {
+		frame.message = message
+	}
+	effectiveRoot := frame.response
+	if effectiveRoot == nil {
+		effectiveRoot = root
+	}
 	if o.responseModelID == "" {
-		o.responseModelID = rawResponseModelID(anyVal)
+		o.responseModelID = frame.modelID()
 		NotifyResponseModel(o.responseModelID, o.onModel)
 	}
-
-	o.responseError = o.responseError || rawResponseFailed(anyVal)
-	o.observeUsage(root, effectiveRoot)
+	o.responseError = o.responseError || frame.failed()
+	o.observeUsage(frame, effectiveRoot)
 
 	var obs sseFrameObservation
 	o.observeOpenAIChatFrame(root, effectiveRoot, &obs)

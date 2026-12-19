@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -64,17 +65,17 @@ func DecodeOpenAIImageResponse(data []byte) ([]NeutralChunk, error) {
 	if err != nil {
 		return nil, err
 	}
-	if errObj, ok := mapValue(root, "error"); ok {
+	if errObj, ok := root.LookupObject("error"); ok {
 		return []NeutralChunk{neutralErrorChunk(errObj)}, nil
 	}
 
 	chunks := make([]NeutralChunk, 0, 2)
-	for _, item := range arrayValue(root, "data") {
-		entry, ok := item.(map[string]any)
+	for _, item := range root.Array("data") {
+		entry, ok := jsonwire.AsObject(item)
 		if !ok {
 			continue
 		}
-		b64 := stringValue(entry, "b64_json")
+		b64 := entry.Text("b64_json")
 		if b64 == "" {
 			continue
 		}

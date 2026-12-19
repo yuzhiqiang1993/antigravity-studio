@@ -10,7 +10,6 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 )
 
 // stripLargeInlineDataFields 在观测超大生图 SSE 帧前将 inlineData.data 置空，避免在观测分支重复分配数 MB Base64 字符串。
@@ -54,190 +53,139 @@ func stripLargeInlineDataFields(payload []byte) []byte {
 	return out.Bytes()
 }
 
-func (o *DefaultStreamObserver) observeOpenAIChatFrame(root, effectiveRoot map[string]any, obs *sseFrameObservation) {
-	choicesList, okChoices := effectiveRoot["choices"].([]any)
-	if !okChoices {
-		choicesList, okChoices = root["choices"].([]any)
+func (o *DefaultStreamObserver) observeOpenAIChatFrame(root, effectiveRoot jsonwire.Object, obs *sseFrameObservation) {
+	choicesList := effectiveRoot.Array("choices")
+	if choicesList == nil {
+		choicesList = root.Array("choices")
 	}
-	if !okChoices || len(choicesList) == 0 {
+	if len(choicesList) == 0 {
 		return
 	}
-	firstChoice, ok := choicesList[0].(map[string]any)
-	if !ok {
+	firstChoice, delta := make(jsonwire.Object), make(jsonwire.Object)
+	if !firstChoice.ReadView(choicesList[0]) || !delta.ReadView(firstChoice["delta"]) {
 		return
 	}
-	delta, ok := firstChoice["delta"].(map[string]any)
-	if !ok {
-		return
-	}
-	if content, ok := delta["content"].(string); ok && len(content) > 0 {
+	if content, ok := delta.String("content"); ok && len(content) > 0 {
 		obs.chunkTokens += max(1, len(content)/3)
 		obs.hasText = true
 		obs.deliversText = true
 		o.appendOutputText(content)
 	}
-	if refusal, ok := delta["refusal"].(string); ok && len(refusal) > 0 {
+	if refusal, ok := delta.String("refusal"); ok && len(refusal) > 0 {
 		obs.chunkTokens += max(1, len(refusal)/3)
 		obs.hasText = true
 		obs.deliversText = true
 		o.appendOutputText(refusal)
 	}
-	if reasoning, ok := delta["reasoning_content"].(string); ok && len(reasoning) > 0 {
+	if reasoning, ok := delta.String("reasoning_content"); ok && len(reasoning) > 0 {
 		obs.chunkTokens += max(1, len(reasoning)/3)
 		obs.hasText = true
 		obs.hasThinking = true
 	}
-	toolCalls, ok := delta["tool_calls"].([]any)
-	if !ok || len(toolCalls) == 0 {
+	toolCalls := delta.Array("tool_calls")
+	if len(toolCalls) == 0 {
 		return
 	}
 	for _, item := range toolCalls {
-		tc, ok := item.(map[string]any)
+		tc, ok := jsonwire.AsObject(item)
 		if !ok {
 			continue
 		}
-		fn, ok := tc["function"].(map[string]any)
+		fn, ok := tc.LookupObject("function")
 		if !ok {
 			continue
 		}
-		if name, ok := fn["name"].(string); ok && name != "" {
+		if name, ok := fn.String("name"); ok && name != "" {
 			o.toolCallName = name
 			obs.chunkTokens += max(1, len(name)/3)
 			obs.hasText = true
-			var callArgs map[string]any
-			if argsStr, ok := fn["arguments"].(string); ok && argsStr != "" {
-				_ = json.Unmarshal([]byte(argsStr), &callArgs)
-			}
-			digest := ExtractToolDigest(name, callArgs)
-			if id, ok := tc["id"].(string); ok {
+			digest := ExtractToolDigest(name, jsonwire.ParseObject([]byte(fn.Text("arguments"))))
+			if id, ok := tc.String("id"); ok {
 				digest.ID = id
 			}
 			obs.frameToolName = name
 			obs.frameToolTarget = digest.Target
 			o.recordToolCall(digest)
 		}
-		if args, ok := fn["arguments"].(string); ok && len(args) > 0 {
+		if args, ok := fn.String("arguments"); ok && len(args) > 0 {
 			obs.chunkTokens += max(1, len(args)/3)
 			obs.hasText = true
 		}
 	}
 }
 
-func (o *DefaultStreamObserver) observeAnthropicFrame(effectiveRoot map[string]any, obs *sseFrameObservation) {
-	switch codec.StringValue(effectiveRoot, "type") {
+func (o *DefaultStreamObserver) observeAnthropicFrame(effectiveRoot jsonwire.Object, obs *sseFrameObservation) {
+	switch effectiveRoot.Text("type") {
 	case "content_block_start":
-		block, ok := effectiveRoot["content_block"].(map[string]any)
+		block, ok := effectiveRoot.LookupObject("content_block")
 		if !ok {
 			return
 		}
-		blockType := codec.StringValue(block, "type")
+		blockType := block.Text("type")
 		if blockType == "tool_use" {
-			if name := codec.StringValue(block, "name"); name != "" {
+			if name := block.Text("name"); name != "" {
 				o.toolCallName = name
 				obs.frameToolName = name
 				obs.frameToolTarget = ""
 				o.recordToolCall(model.ActivityToolCall{
-					ID:   codec.StringValue(block, "id"),
+					ID:   block.Text("id"),
 					Name: name,
 				})
 			}
 		} else if blockType == "thinking" {
 			obs.hasThinking = true
 		}
-		if text := codec.StringValue(block, "text"); text != "" {
+		if text := block.Text("text"); text != "" {
 			obs.chunkTokens += max(1, len(text)/3)
 			obs.hasText = true
 			obs.deliversText = true
 			o.appendOutputText(text)
 		}
 	case "content_block_delta":
-		delta, ok := effectiveRoot["delta"].(map[string]any)
+		delta, ok := effectiveRoot.LookupObject("delta")
 		if !ok {
 			return
 		}
-		if text, ok := delta["text"].(string); ok && len(text) > 0 {
+		if text, ok := delta.String("text"); ok && len(text) > 0 {
 			obs.chunkTokens += max(1, len(text)/3)
 			obs.hasText = true
 			obs.deliversText = true
 			o.appendOutputText(text)
 		}
-		if thinking, ok := delta["thinking"].(string); ok && len(thinking) > 0 {
+		if thinking, ok := delta.String("thinking"); ok && len(thinking) > 0 {
 			obs.chunkTokens += max(1, len(thinking)/3)
 			obs.hasText = true
 			obs.hasThinking = true
 		}
-		if partialJSON, ok := delta["partial_json"].(string); ok && len(partialJSON) > 0 {
+		if partialJSON, ok := delta.String("partial_json"); ok && len(partialJSON) > 0 {
 			obs.chunkTokens += max(1, len(partialJSON)/3)
 			obs.hasText = true
 		}
 	}
 }
 
-func (o *DefaultStreamObserver) observeGeminiFrame(root, effectiveRoot map[string]any, obs *sseFrameObservation) {
-	candidatesList, okCandidates := effectiveRoot["candidates"].([]any)
-	if !okCandidates {
-		candidatesList, okCandidates = root["candidates"].([]any)
+func (o *DefaultStreamObserver) observeGeminiFrame(root, effectiveRoot jsonwire.Object, obs *sseFrameObservation) {
+	candidatesList := effectiveRoot.Array("candidates")
+	if candidatesList == nil {
+		candidatesList = root.Array("candidates")
 	}
-	if !okCandidates || len(candidatesList) == 0 {
+	if len(candidatesList) == 0 {
 		return
 	}
-	o.observeGeminiGeneratedImages(candidatesList)
-	firstCand, ok := candidatesList[0].(map[string]any)
-	if !ok {
-		return
-	}
-	content, ok := firstCand["content"].(map[string]any)
-	if !ok {
-		return
-	}
-	parts, ok := content["parts"].([]any)
-	if !ok {
-		return
-	}
+	cand, content, part := make(jsonwire.Object), make(jsonwire.Object), make(jsonwire.Object)
 	chars := 0
-	for _, p := range parts {
-		partMap, ok := p.(map[string]any)
-		if !ok {
+	for index, raw := range candidatesList {
+		if !cand.ReadView(raw) || !content.ReadView(cand["content"]) {
 			continue
 		}
-		if sig := codec.FirstStringValue([]string{"thoughtSignature", "thought_signature"}, partMap); sig != "" {
-			o.recordThoughtSignature(sig)
-		}
-		thoughtBool, _ := partMap["thought"].(bool)
-		if text, ok := partMap["text"].(string); ok && text != "" {
-			chars += len(text)
-			if thoughtBool {
-				obs.hasThinking = true
-			} else {
-				obs.deliversText = true
-				o.appendOutputText(text)
+		for _, item := range content.Array("parts") {
+			if !part.ReadView(item) {
+				continue
 			}
-		}
-		if thoughtStr, ok := partMap["thought"].(string); ok && thoughtStr != "" {
-			chars += len(thoughtStr)
-			obs.hasThinking = true
-		}
-		if fc, ok := partMap["functionCall"].(map[string]any); ok {
-			obs.hasBatchedTool = true
-			if name, ok := fc["name"].(string); ok && name != "" {
-				o.toolCallName = name
-				chars += len(name)
-				var callArgs map[string]any
-				if args, ok := fc["args"].(map[string]any); ok {
-					callArgs = args
-				}
-				digest := ExtractToolDigest(name, callArgs)
-				if id, ok := fc["id"].(string); ok {
-					digest.ID = id
-				}
-				obs.frameToolName = name
-				obs.frameToolTarget = digest.Target
-				o.recordToolCall(digest)
-			}
-			if args, ok := fc["args"]; ok && args != nil {
-				if argsBytes, err := json.Marshal(args); err == nil {
-					chars += len(argsBytes)
-				}
+			// 各候选都统计图片，仅首个候选用于正文、工具和速度观测。
+			o.observeGeminiImage(part)
+			if index == 0 {
+				chars += o.observeGeminiPart(part, obs)
 			}
 		}
 	}
@@ -247,43 +195,62 @@ func (o *DefaultStreamObserver) observeGeminiFrame(root, effectiveRoot map[strin
 	}
 }
 
-func (o *DefaultStreamObserver) observeGeminiGeneratedImages(candidatesList []any) {
-	for _, candRaw := range candidatesList {
-		cand, ok := candRaw.(map[string]any)
-		if !ok {
-			continue
+func (o *DefaultStreamObserver) observeGeminiPart(partMap jsonwire.Object, obs *sseFrameObservation) int {
+	chars := 0
+	if sig := partMap.SelectedString("thoughtSignature", "thought_signature"); sig != "" {
+		o.recordThoughtSignature(sig)
+	}
+	thoughtBool, _ := partMap.Bool("thought")
+	if text, ok := partMap.String("text"); ok && text != "" {
+		chars += len(text)
+		if thoughtBool {
+			obs.hasThinking = true
+		} else {
+			obs.deliversText = true
+			o.appendOutputText(text)
 		}
-		content, ok := cand["content"].(map[string]any)
-		if !ok {
-			continue
+	}
+	if thoughtStr, ok := partMap.String("thought"); ok && thoughtStr != "" {
+		chars += len(thoughtStr)
+		obs.hasThinking = true
+	}
+	if fc, ok := partMap.LookupObject("functionCall"); ok {
+		obs.hasBatchedTool = true
+		if name, ok := fc.String("name"); ok && name != "" {
+			o.toolCallName = name
+			chars += len(name)
+			digest := ExtractToolDigest(name, fc.Object("args"))
+			if id, ok := fc.String("id"); ok {
+				digest.ID = id
+			}
+			obs.frameToolName = name
+			obs.frameToolTarget = digest.Target
+			o.recordToolCall(digest)
 		}
-		parts, ok := content["parts"].([]any)
-		if !ok {
-			continue
+		if fc.Present("args") {
+			chars += len(jsonwire.CompactValue(fc["args"]))
 		}
-		for _, p := range parts {
-			partMap, ok := p.(map[string]any)
-			if !ok {
-				continue
-			}
-			inline, ok := codec.MapValue(partMap, "inlineData", "inline_data")
-			if !ok {
-				continue
-			}
-			mimeType := strings.ToLower(strings.TrimSpace(codec.FirstStringValue([]string{"mimeType", "mime_type"}, inline)))
-			_, hasData := inline["data"]
-			if strings.HasPrefix(mimeType, "image/") || (mimeType == "" && hasData) {
-				o.generatedImageCount++
-				if o.generatedImageMimeType == "" && mimeType != "" {
-					o.generatedImageMimeType = mimeType
-				}
-			}
+	}
+	return chars
+}
+
+func (o *DefaultStreamObserver) observeGeminiImage(partMap jsonwire.Object) {
+	inline, ok := partMap.LookupObject("inlineData", "inline_data")
+	if !ok {
+		return
+	}
+	mimeType := strings.ToLower(inline.SelectedString("mimeType", "mime_type"))
+	_, hasData := inline["data"]
+	if strings.HasPrefix(mimeType, "image/") || (mimeType == "" && hasData) {
+		o.generatedImageCount++
+		if o.generatedImageMimeType == "" && mimeType != "" {
+			o.generatedImageMimeType = mimeType
 		}
 	}
 }
 
-func (o *DefaultStreamObserver) observeResponsesFrame(root map[string]any, obs *sseFrameObservation) {
-	switch codec.StringValue(root, "type") {
+func (o *DefaultStreamObserver) observeResponsesFrame(root jsonwire.Object, obs *sseFrameObservation) {
+	switch root.Text("type") {
 	case "response.output_text.delta", "response.output_text.done", "response.refusal.delta", "response.refusal.done",
 		"response.content_part.done",
 		"response.output_item.added", "response.output_item.done", "response.completed", "response.done", "response.incomplete":
@@ -293,11 +260,11 @@ func (o *DefaultStreamObserver) observeResponsesFrame(root map[string]any, obs *
 			obs.deliversText = true
 			o.appendOutputText(chunk.Text)
 		}
-		if root["type"] == "response.output_item.done" {
+		if root.Text("type") == "response.output_item.done" {
 			o.observeResponsesDoneItem(root, obs)
-		} else if root["type"] == "response.output_item.added" {
-			if item, ok := codec.MapValue(root, "item"); ok && codec.StringValue(item, "type") == "function_call" {
-				if name := codec.StringValue(item, "name"); name != "" {
+		} else if root.Text("type") == "response.output_item.added" {
+			if item, ok := root.LookupObject("item"); ok && item.Text("type") == "function_call" {
+				if name := item.Text("name"); name != "" {
 					o.toolCallName = name
 					obs.frameToolName = name
 					obs.frameToolTarget = ""
@@ -305,37 +272,35 @@ func (o *DefaultStreamObserver) observeResponsesFrame(root map[string]any, obs *
 			}
 		}
 	case "response.reasoning_text.delta", "response.reasoning_summary_text.delta":
-		if delta := codec.StringValue(root, "delta"); delta != "" {
+		if delta := root.Text("delta"); delta != "" {
 			obs.chunkTokens += max(1, len(delta)/3)
 			obs.hasText = true
 			obs.hasThinking = true
 		}
 	case "response.function_call_arguments.delta":
-		if delta := codec.StringValue(root, "delta"); delta != "" {
+		if delta := root.Text("delta"); delta != "" {
 			obs.chunkTokens += max(1, len(delta)/3)
 			obs.hasText = true
 		}
 	}
 }
 
-func (o *DefaultStreamObserver) observeResponsesDoneItem(root map[string]any, obs *sseFrameObservation) {
-	item, ok := codec.MapValue(root, "item")
+func (o *DefaultStreamObserver) observeResponsesDoneItem(root jsonwire.Object, obs *sseFrameObservation) {
+	item, ok := root.LookupObject("item")
 	if !ok {
 		return
 	}
-	switch codec.StringValue(item, "type") {
+	switch item.Text("type") {
 	case "function_call":
-		if status := codec.StringValue(item, "status"); status == "incomplete" || status == "in_progress" {
+		if status := item.Text("status"); status == "incomplete" || status == "in_progress" {
 			return
 		}
 		// 工具调用的可读身份只在 item 收尾事件上完整；增量事件只有参数片段。
-		if name := codec.StringValue(item, "name"); name != "" {
+		if name := item.Text("name"); name != "" {
 			o.toolCallName = name
-			digest := model.ActivityToolCall{ID: codec.FirstStringValue([]string{"call_id", "id"}, item), Name: name}
-			if args := codec.StringValue(item, "arguments"); args != "" {
-				var callArgs map[string]any
-				_ = json.Unmarshal([]byte(args), &callArgs)
-				parsed := ExtractToolDigest(name, callArgs)
+			digest := model.ActivityToolCall{ID: item.SelectedString("call_id", "id"), Name: name}
+			if args := item.Text("arguments"); args != "" {
+				parsed := ExtractToolDigest(name, jsonwire.ParseObject([]byte(args)))
 				if parsed.ID == "" {
 					parsed.ID = digest.ID
 				}
@@ -349,7 +314,7 @@ func (o *DefaultStreamObserver) observeResponsesDoneItem(root map[string]any, ob
 }
 
 // ExtractToolDigest 从工具名与参数字典中提取语义特征
-func ExtractToolDigest(toolName string, args map[string]any) model.ActivityToolCall {
+func ExtractToolDigest(toolName string, args jsonwire.Object) model.ActivityToolCall {
 	cleanName := strings.TrimSpace(strings.ToLower(toolName))
 	tc := model.ActivityToolCall{Name: toolName}
 	if len(args) == 0 {
@@ -359,16 +324,16 @@ func ExtractToolDigest(toolName string, args map[string]any) model.ActivityToolC
 	var target string
 	switch cleanName {
 	case "replace_file_content", "write_to_file", "edit_file", "write_file":
-		filePath := firstNonEmptyString(args, "TargetFile", "target_file", "file_path", "path", "file", "Path")
+		filePath := args.FirstString("TargetFile", "target_file", "file_path", "path", "file", "Path")
 		if filePath != "" {
 			target = extractFileName(filePath)
 		}
 
 	case "view_file", "read_resource", "read_file":
-		filePath := firstNonEmptyString(args, "AbsolutePath", "absolute_path", "path", "Uri", "uri", "file", "Path")
+		filePath := args.FirstString("AbsolutePath", "absolute_path", "path", "Uri", "uri", "file", "Path")
 		base := extractFileName(filePath)
-		start := firstNonEmptyString(args, "StartLine", "start_line")
-		end := firstNonEmptyString(args, "EndLine", "end_line")
+		start := args.FirstString("StartLine", "start_line")
+		end := args.FirstString("EndLine", "end_line")
 		if base != "" {
 			target = base
 			if first, err := strconv.Atoi(start); err == nil && first > 0 {
@@ -389,23 +354,4 @@ func extractFileName(path string) string {
 		return ""
 	}
 	return filepath.Base(trimmed)
-}
-
-func firstNonEmptyString(m map[string]any, keys ...string) string {
-	for _, k := range keys {
-		if val, ok := m[k]; ok && val != nil {
-			switch v := val.(type) {
-			case string:
-				if strings.TrimSpace(v) != "" {
-					return strings.TrimSpace(v)
-				}
-			case fmt.Stringer:
-				s := strings.TrimSpace(v.String())
-				if s != "" {
-					return s
-				}
-			}
-		}
-	}
-	return ""
 }

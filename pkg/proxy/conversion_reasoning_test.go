@@ -313,7 +313,7 @@ func TestResponsesTerminalOnlyToolAcrossDownstreams(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ConvertStream: %v", err)
 			}
-			if bundles := metrics.ResponsesReasoning; len(bundles) != 1 || bundles[0].CallID != "call_snapshot" || bundles[0].CanonicalArgs != `{"place":"Tokyo"}` || len(bundles[0].PrefixItems) != 1 || bundles[0].PrefixItems[0]["encrypted_content"] != "snapshot-secret" {
+			if bundles := metrics.ResponsesReasoning; len(bundles) != 1 || bundles[0].CallID != "call_snapshot" || bundles[0].CanonicalArgs != `{"place":"Tokyo"}` || len(bundles[0].PrefixItems) != 1 || bundles[0].PrefixItems[0].Text("encrypted_content") != "snapshot-secret" {
 				t.Fatalf("terminal reasoning replay bundles = %+v", bundles)
 			}
 			body := w.Body.String()

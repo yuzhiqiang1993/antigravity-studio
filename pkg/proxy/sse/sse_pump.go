@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -21,7 +20,7 @@ type rawReadResult struct {
 }
 
 type sseEventReadResult struct {
-	payload          string
+	payload          []byte
 	event            string
 	done             bool
 	completeBoundary bool
@@ -59,46 +58,48 @@ func ReadSSEEvent(reader *bufio.Reader) (payload, event string, done bool, err e
 // ReadSSEEventBounded 额外返回 completeBoundary，仅在读到标准空行事件分隔符时为 true；
 // 未见空行即遇到 io.EOF 的尾帧返回 completeBoundary=false，供上层识别异常断流。
 func ReadSSEEventBounded(reader *bufio.Reader) (payload, event string, done, completeBoundary bool, err error) {
+	raw, event, done, completeBoundary, err := readSSEEventBytes(reader)
+	return string(raw), event, done, completeBoundary, err
+}
+
+// 转换器按字节解码。跨协程投递的 data 必须持有自己的存储，不能借用 reader 的下一行。
+func readSSEEventBytes(reader *bufio.Reader) (payload []byte, event string, done, completeBoundary bool, err error) {
 	var eventBytes int
-	var data strings.Builder
 	hasData := false
 	for {
 		line, completeLine, readErr := readBoundedSSELineWithState(reader)
 		if readErr != nil {
 			if errors.Is(readErr, io.EOF) && hasData {
-				payload = data.String()
-				return payload, event, payload == "[DONE]", false, nil
+				return payload, event, string(payload) == "[DONE]", false, nil
 			}
-			return "", "", false, false, readErr
+			return nil, "", false, false, readErr
 		}
 		if len(line) == 0 {
 			if hasData {
-				payload = data.String()
-				return payload, event, payload == "[DONE]", true, nil
+				return payload, event, string(payload) == "[DONE]", true, nil
 			}
 			event = ""
 			eventBytes = 0
 			continue
 		}
 		if len(line)+1 > MaxSSEEventBytes-eventBytes {
-			return "", "", false, false, &SSEProtocolError{Message: fmt.Sprintf("SSE 单事件超过 %d 字节上限", MaxSSEEventBytes)}
+			return nil, "", false, false, &SSEProtocolError{Message: fmt.Sprintf("SSE 单事件超过 %d 字节上限", MaxSSEEventBytes)}
 		}
 		eventBytes += len(line) + 1
 		if after, ok := bytes.CutPrefix(line, []byte("event:")); ok {
 			event = string(bytes.TrimPrefix(after, []byte(" ")))
 		} else if rawData, ok := bytes.CutPrefix(line, []byte("data:")); ok {
 			if hasData {
-				data.WriteByte('\n')
+				payload = append(payload, '\n')
 			}
-			data.Write(bytes.TrimSpace(rawData))
+			payload = append(payload, bytes.TrimSpace(rawData)...)
 			hasData = true
 		}
 		if !completeLine {
 			if hasData {
-				payload = data.String()
-				return payload, event, payload == "[DONE]", false, nil
+				return payload, event, string(payload) == "[DONE]", false, nil
 			}
-			return "", "", false, false, io.EOF
+			return nil, "", false, false, io.EOF
 		}
 	}
 }

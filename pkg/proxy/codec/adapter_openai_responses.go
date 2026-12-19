@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -287,7 +288,7 @@ func encodeResponsesAssistantMessage(message NeutralMessage) ([]any, error) {
 			args := CanonicalJSONString(block.Arguments)
 			if replay := block.responsesReplay; replay != nil && matchesResponsesReplay(replay, block, args) {
 				for _, item := range replay.PrefixItems {
-					if len(plan.messages) == 0 && stringValue(item, "type") == "message" {
+					if len(plan.messages) == 0 && item.Text("type") == "message" {
 						continue
 					}
 					items = append(items, item)
@@ -311,14 +312,14 @@ func matchesResponsesReplay(replay *ResponsesReasoningBundle, block NeutralConte
 	return replay.CallID == block.ToolCallID && replay.ToolName == block.ToolName && replay.CanonicalArgs == args
 }
 
-func replayAssistantMessageText(item map[string]any) (string, bool) {
-	if stringValue(item, "type") != "message" {
+func replayAssistantMessageText(item jsonwire.Object) (string, bool) {
+	if item.Text("type") != "message" {
 		return "", false
 	}
 	var b strings.Builder
-	for _, raw := range arrayValue(item, "content") {
-		if part, ok := raw.(map[string]any); ok {
-			if text := stringValue(part, "text"); text != "" {
+	for _, raw := range item.Array("content") {
+		if part, ok := jsonwire.AsObject(raw); ok {
+			if text := part.Text("text"); text != "" {
 				b.WriteString(text)
 			}
 		}

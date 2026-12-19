@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"hash"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 )
 
 // ResponsesTextTracker 以输出项和内容下标跟踪正文，供转换流和原生流观测共用。零值可用。
@@ -28,12 +30,12 @@ func (d *ResponsesTextTracker) full() bool {
 }
 
 // ObserveText 仅返回尚未交付的正文和拒绝文本，不保留正文原文。
-func (d *ResponsesTextTracker) ObserveText(root map[string]any) []NeutralChunk {
+func (d *ResponsesTextTracker) ObserveText(root jsonwire.Object) []NeutralChunk {
 	if d.full() {
 		return nil
 	}
 	var chunks []NeutralChunk
-	eventType := stringValue(root, "type")
+	eventType := root.Text("type")
 	switch eventType {
 	case "response.output_text.delta", "response.refusal.delta", "response.output_text.done", "response.refusal.done":
 		kind := strings.Split(eventType, ".")[1]
@@ -49,14 +51,14 @@ func (d *ResponsesTextTracker) ObserveText(root map[string]any) []NeutralChunk {
 			outIdx = -1
 		}
 		partIdx, _ := intValue(root, "content_index")
-		chunks = d.appendTextPart(chunks, stringValue(root, "item_id"), outIdx, partIdx, kind, stringValue(root, field), delta, false)
+		chunks = d.appendTextPart(chunks, root.Text("item_id"), outIdx, partIdx, kind, root.Text(field), delta, false)
 
 	case "response.content_part.done":
-		part, ok := mapValue(root, "part")
+		part, ok := root.LookupObject("part")
 		if !ok {
 			return nil
 		}
-		kind := stringValue(part, "type")
+		kind := part.Text("type")
 		if kind != "output_text" && kind != "refusal" {
 			return nil
 		}
@@ -65,25 +67,25 @@ func (d *ResponsesTextTracker) ObserveText(root map[string]any) []NeutralChunk {
 			outIdx = -1
 		}
 		partIdx, _ := intValue(root, "content_index")
-		chunks = d.appendTextPart(chunks, stringValue(root, "item_id"), outIdx, partIdx, kind, responsesMessagePartText(part), false, false)
+		chunks = d.appendTextPart(chunks, root.Text("item_id"), outIdx, partIdx, kind, responsesMessagePartText(part), false, false)
 
 	case "response.output_item.added", "response.output_item.done":
-		item, _ := mapValue(root, "item")
-		if stringValue(item, "type") != "message" {
+		item := root.Object("item")
+		if item.Text("type") != "message" {
 			return nil
 		}
-		id := stringValue(item, "id")
+		id := item.Text("id")
 		if id == "" {
-			id = stringValue(root, "item_id")
+			id = root.Text("item_id")
 		}
 		id, idx := d.resolveItemIndex(id, intValueOr(root, -1, "output_index"))
 		if eventType == "response.output_item.done" {
 			chunks = d.appendMessageText(chunks, item, id, idx, false)
 		}
 	case "response.completed", "response.done", "response.incomplete":
-		response, _ := mapValue(root, "response")
-		for idx, value := range arrayValue(response, "output") {
-			if item, ok := value.(map[string]any); ok && stringValue(item, "type") == "message" {
+		response := root.Object("response")
+		for idx, value := range response.Array("output") {
+			if item, ok := jsonwire.AsObject(value); ok && item.Text("type") == "message" {
 				chunks = d.appendMessageText(chunks, item, "", idx, true)
 			}
 		}
@@ -121,13 +123,13 @@ func (d *ResponsesTextTracker) resolveItemIndex(itemID string, outIdx int) (stri
 	return itemID, outIdx
 }
 
-func (d *ResponsesTextTracker) appendMessageText(chunks []NeutralChunk, item map[string]any, itemID string, outIdx int, terminal bool) []NeutralChunk {
-	if id := stringValue(item, "id"); id != "" {
+func (d *ResponsesTextTracker) appendMessageText(chunks []NeutralChunk, item jsonwire.Object, itemID string, outIdx int, terminal bool) []NeutralChunk {
+	if id := item.Text("id"); id != "" {
 		itemID = id
 	}
-	for partIdx, partVal := range arrayValue(item, "content") {
-		if part, ok := partVal.(map[string]any); ok {
-			kind := stringValue(part, "type")
+	for partIdx, partVal := range item.Array("content") {
+		if part, ok := jsonwire.AsObject(partVal); ok {
+			kind := part.Text("type")
 			if kind == "" {
 				kind = "output_text"
 			}

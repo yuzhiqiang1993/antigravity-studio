@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -42,7 +43,7 @@ func TestAdaptersOmitOrphanToolChoiceNoneAndFixResponses(t *testing.T) {
 	// 2. Responses OfficialOpenAI allowed_tools 必须与 req.Tools 求交集，且 encodeResponsesMessage 跳过残留 system 并将 PrefixItems 置于 content 之前。
 	replay := &ResponsesReasoningBundle{
 		CallID: "call_1", ToolName: "tool_a", CanonicalArgs: `{"x":1}`,
-		PrefixItems: []map[string]any{{"type": "reasoning", "encrypted_content": "enc_1"}},
+		PrefixItems: []jsonwire.Object{{"type": jsonwire.Scalar("reasoning"), "encrypted_content": jsonwire.Scalar("enc_1")}},
 	}
 	respReq := &NeutralRequest{
 		TargetModelID:  "gpt-5.4",
@@ -429,4 +430,23 @@ func TestAnthropicToolSchemaAndPromptCacheBreakpoints(t *testing.T) {
 	if turn2Res.Diagnostics == nil || turn2Res.Diagnostics.SystemChanged || turn2Res.Diagnostics.Matched != 1 {
 		t.Fatalf("ObservePrefix misclassified sliding cache_control: %+v", turn2Res.Diagnostics)
 	}
+}
+
+func TestResponsesReplaySurvivesFrameReuse(t *testing.T) {
+	frame := []byte(`{"output":[{"type":"reasoning","id":"r1","encrypted_content":"ciphertext","metadata":{"z":9007199254740993,"b":0,"b":1.00,"a":"\ud800"}}]}`)
+	chunks, err := DecodeResponsesResponse(frame)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clear(frame)
+	for _, chunk := range chunks {
+		if chunk.Kind != NeutralChunkReasoningState {
+			continue
+		}
+		if chunk.RawItem.Text("encrypted_content") != "ciphertext" || string(chunk.RawItem["metadata"]) != `{"a":"�","b":1,"z":9007199254740992}` {
+			t.Fatalf("corrupted replay %s", chunk.RawItem)
+		}
+		return
+	}
+	t.Fatal("missing reasoning state")
 }

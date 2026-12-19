@@ -44,3 +44,19 @@ func FuzzObjectView(f *testing.F) {
 		}
 	})
 }
+
+func TestProtocolNumberRange(t *testing.T) {
+	for _, tc := range []struct {
+		json     string
+		overflow bool
+	}{
+		{`{"text":"1e999","numeric":1e308}`, false},
+		{`{"metadata":[null,{"unknown":-1E309}]}`, true},
+		{`{"a":1e309,"a":0}`, true},
+		{`{"a":1.25,"b":1.20e-408}`, false},
+	} {
+		if err := CheckFloatRange([]byte(tc.json)); (err != nil) != tc.overflow {
+			t.Fatalf("CheckFloatRange(%s) = %v", tc.json, err)
+		}
+	}
+}

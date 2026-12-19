@@ -17,6 +17,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/inflight"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/sse"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
@@ -36,6 +37,7 @@ type UpstreamHealthSignal struct {
 }
 
 type Server struct {
+	streamBuffers       sse.ReadBuffers
 	relayDelay          func(context.Context) bool
 	reqCounter          atomic.Int64
 	identities          *store.OfficialIdentityRegistry
