@@ -14,7 +14,7 @@ import (
 
 // QuickWakeAccount 快捷唤醒指定单账号（支持 targets 并发探测与独立生命周期）。
 func (s *StudioService) QuickWakeAccount(accountID string, targets []model.AccountWakeTarget, prompt string) (*model.AccountWakeItemState, error) {
-	if s.lifecycle.isClosed() {
+	if s.lifecycle.IsClosed() {
 		return nil, fmt.Errorf("服务已关闭")
 	}
 	if s.accountWake == nil {
@@ -64,7 +64,7 @@ func (s *StudioService) SetAccountWakeSelection(accountIDs []string, selected bo
 
 // StartAccountWake 启动后端托管的批量账号唤醒任务。
 func (s *StudioService) StartAccountWake(req model.AccountWakeRequest) error {
-	closed, ctx := s.lifecycle.isClosedAndContext()
+	closed, ctx := s.lifecycle.IsClosedAndContext()
 	if closed {
 		return fmt.Errorf("服务已关闭")
 	}
@@ -137,7 +137,7 @@ func (s *StudioService) SetAllClaudeScreeningSelected(selected bool) {
 
 // StartClaudeScreening 启动 Claude 批量发信筛查
 func (s *StudioService) StartClaudeScreening(modelIDs []string, rounds, concurrency int) error {
-	closed, ctx := s.lifecycle.isClosedAndContext()
+	closed, ctx := s.lifecycle.IsClosedAndContext()
 	if closed {
 		return fmt.Errorf("服务已关闭")
 	}
@@ -229,7 +229,7 @@ func (s *StudioService) SyncHostAccounts() []model.AccountInfo {
 // SwitchAccount 逐项更新认证并处理宿主，单项失败不撤销其他已完成项。
 func (s *StudioService) SwitchAccount(req model.AccountSwitchRequest) (*model.AccountSwitchReport, error) {
 	// Close waits for in-flight updates and any item-local recovery before releasing the app lock.
-	ctx, release, ok := s.lifecycle.acquireForeground()
+	ctx, release, ok := s.lifecycle.AcquireForeground()
 	if !ok {
 		return nil, context.Canceled
 	}

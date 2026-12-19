@@ -1,7 +1,6 @@
 package service
 
 import (
-	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -109,9 +108,6 @@ func TestStartUpdateDownloadDoesNotDeadlock(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
 	cfgStore, err := store.NewConfigStore(store.NewAppDataPaths(t.TempDir()))
 	if err != nil {
 		t.Fatalf("NewConfigStore failed: %v", err)
@@ -119,7 +115,6 @@ func TestStartUpdateDownloadDoesNotDeadlock(t *testing.T) {
 
 	svc := &StudioService{
 		configStore: cfgStore,
-		lifecycle:   serviceLifecycle{ctx: ctx, cancel: cancel},
 		updater: updatemgr.NewTestManager(updatemgr.TestManagerOptions{
 			Downloader: update.NewDownloaderWithTransport(t.TempDir(), srv.Client().Transport),
 			Release: &model.ReleaseInfo{
@@ -133,6 +128,8 @@ func TestStartUpdateDownloadDoesNotDeadlock(t *testing.T) {
 			},
 		}),
 	}
+	svc.lifecycle.BeginStart()
+	defer CloseStudioService(svc)
 
 	done := make(chan error, 1)
 	go func() {
@@ -176,22 +173,20 @@ func TestStartUpdateDownloadSetsConnectingStateImmediately(t *testing.T) {
 		srv.Close()
 	}()
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
 	cfgStore, err := store.NewConfigStore(store.NewAppDataPaths(t.TempDir()))
 	if err != nil {
 		t.Fatalf("NewConfigStore failed: %v", err)
 	}
 	svc := &StudioService{
 		configStore: cfgStore,
-		lifecycle:   serviceLifecycle{ctx: ctx, cancel: cancel},
 		updater: updatemgr.NewTestManager(updatemgr.TestManagerOptions{
 			Downloader: update.NewDownloaderWithTransport(t.TempDir(), srv.Client().Transport),
 			Release:    &model.ReleaseInfo{TagName: "v99.0.2"},
 			Asset:      &model.ReleaseAsset{Name: "Antigravity-Studio-99.0.2-macos-arm64.dmg", DownloadURL: srv.URL + "/pkg.dmg", SizeBytes: 4096},
 		}),
 	}
+	svc.lifecycle.BeginStart()
+	defer CloseStudioService(svc)
 
 	if err := svc.StartUpdateDownload("v99.0.2"); err != nil {
 		t.Fatalf("StartUpdateDownload failed: %v", err)

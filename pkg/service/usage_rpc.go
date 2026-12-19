@@ -22,7 +22,7 @@ func startActivityLogPruner(s *StudioService, ctx context.Context) {
 	if s.activityStore == nil {
 		return
 	}
-	s.lifecycle.goTracked(func() {
+	s.lifecycle.GoTracked(func() {
 		pruneActivityLogsNowContext(s, ctx)
 		if !s.automaticTasks {
 			return

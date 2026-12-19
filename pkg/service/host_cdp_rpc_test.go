@@ -223,10 +223,7 @@ func TestComposerAutoInjectionWorker(t *testing.T) {
 			case <-svc.hud.AutoWakeCh():
 			default:
 			}
-			svc.lifecycle.mu.Lock()
-			svc.lifecycle.ctx, svc.lifecycle.cancel = context.WithCancel(context.Background())
-			ctx := svc.lifecycle.ctx
-			svc.lifecycle.mu.Unlock()
+			ctx, _ := svc.lifecycle.BeginStart()
 			startCDPAutoInject(svc, ctx)
 			if !startup {
 				if err := svc.SaveComposerConfig(model.ComposerHUDConfig{AutoInject: true}); err != nil {
@@ -294,10 +291,7 @@ func TestComposerAutoInjectionStatusAfterTimeout(t *testing.T) {
 		}
 		return nil, ctx.Err()
 	})
-	svc.lifecycle.mu.Lock()
-	svc.lifecycle.ctx, svc.lifecycle.cancel = context.WithCancel(context.Background())
-	ctx := svc.lifecycle.ctx
-	svc.lifecycle.mu.Unlock()
+	ctx, _ := svc.lifecycle.BeginStart()
 	startCDPAutoInject(svc, ctx)
 	if err := svc.SaveComposerConfig(model.ComposerHUDConfig{AutoInject: true}); err != nil {
 		t.Fatal(err)

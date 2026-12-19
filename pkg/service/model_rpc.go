@@ -210,9 +210,7 @@ func (s *StudioService) GetProviderPresets() []model.ProviderPresetTemplate {
 // SelectGoogleCredentialsFile 打开系统文件选择器选取 Google 服务账号凭据文件并校验；
 // 返回路径与项目 ID、服务账号邮箱等非敏感摘要，取消选择时返回 nil。
 func (s *StudioService) SelectGoogleCredentialsFile(title string) (*model.GoogleCredentialsFileInfo, error) {
-	s.mu.RLock()
-	win := s.mainWindow
-	s.mu.RUnlock()
+	win := s.window()
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 		Parent:  win,
 		Title:   title,

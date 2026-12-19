@@ -1,0 +1,275 @@
+package syncmgr
+
+import (
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/syncvault"
+)
+
+// GetSyncStatus 返回当前同步目标配置摘要、本机资产统计与待同步变更计数（不含明文凭据）。
+func (s *Coordinator) GetSyncStatus() (model.SyncTargetStatus, error) {
+	return s.buildSyncTargetStatus()
+}
+
+// SaveSyncScope 持久化同步范围偏好（Google 账号池 / BYOK 策略 / 单账号代理开关）。
+func (s *Coordinator) SaveSyncScope(scope model.SyncScopeConfig) (model.SyncTargetStatus, error) {
+	localStore, err := s.syncLocalStore()
+	if err != nil {
+		return model.SyncTargetStatus{}, err
+	}
+	cfg, _, err := localStore.LoadTargetConfig()
+	if err != nil {
+		return model.SyncTargetStatus{}, err
+	}
+	cfg.Scope = scope
+	if err := localStore.SaveTargetConfig(cfg); err != nil {
+		return model.SyncTargetStatus{}, err
+	}
+	return s.buildSyncTargetStatus()
+}
+
+// TestSyncTargetConfig 测试目标存储的连通性、写权限以及远端 Vault 加密口令是否匹配。
+func (s *Coordinator) TestSyncTargetConfig(req model.SyncTargetSaveRequest) (model.SyncConnectionTestResult, error) {
+	cfg := syncvault.NormalizeTargetConfig(req.Config)
+	secret, passphrase, _, err := s.resolveTargetSecrets(req)
+	if err != nil {
+		return model.SyncConnectionTestResult{}, err
+	}
+	if err := validateTargetSaveInputs(cfg, secret, passphrase); err != nil {
+		return model.SyncConnectionTestResult{}, err
+	}
+	backend, err := syncvault.NewBackend(cfg, secret, s.syncHTTPClient(cfg.NetworkMode))
+	if err != nil {
+		return model.SyncConnectionTestResult{}, err
+	}
+
+	ctx := s.Tasks.OperationContext()
+	start := time.Now()
+	if err := backend.Check(ctx); err != nil {
+		return model.SyncConnectionTestResult{}, err
+	}
+	header, err := syncvault.LoadVaultHeader(ctx, backend)
+	if err != nil {
+		return model.SyncConnectionTestResult{}, err
+	}
+	wantEncrypted := cfg.EncryptionMode != model.SyncEncryptionNone
+	res := model.SyncConnectionTestResult{
+		Success:           true,
+		RemoteInitialized: header != nil,
+		LatencyMs:         time.Since(start).Milliseconds(),
+		Message:           "存储可正常读写，首次同步将自动初始化加密同步仓",
+	}
+	if !wantEncrypted {
+		res.Message = "存储可正常读写，首次同步将初始化未加密 JSON 同步目录"
+	}
+	if header != nil {
+		res.RemoteEncryptionMode = header.EffectiveMode()
+		if err := checkRemoteEncryptionMatch(header, wantEncrypted); err != nil {
+			return model.SyncConnectionTestResult{}, err
+		}
+		if wantEncrypted && !req.ChangePassphrase {
+			if _, err := syncvault.OpenVault(*header, passphrase); err != nil {
+				return model.SyncConnectionTestResult{}, err
+			}
+			res.Message = "存储可正常读写，同步加密口令验证通过"
+		} else if !wantEncrypted {
+			res.Message = "存储可正常读写，已匹配远端未加密备份目录"
+		}
+	}
+	return res, nil
+}
+
+// SaveSyncTargetConfig 保存同步存储目标与本机加密口令；支持保存前连通性校验与在线更换主口令。
+func (s *Coordinator) SaveSyncTargetConfig(req model.SyncTargetSaveRequest) (model.SyncTargetStatus, error) {
+	localStore, err := s.syncLocalStore()
+	if err != nil {
+		return model.SyncTargetStatus{}, err
+	}
+	cfg := syncvault.NormalizeTargetConfig(req.Config)
+	secret, passphrase, oldPassphrase, err := s.resolveTargetSecrets(req)
+	if err != nil {
+		return model.SyncTargetStatus{}, err
+	}
+	if err := validateTargetSaveInputs(cfg, secret, passphrase); err != nil {
+		return model.SyncTargetStatus{}, err
+	}
+
+	wantEncrypted := cfg.EncryptionMode != model.SyncEncryptionNone
+	if req.TestConnection || (wantEncrypted && req.ChangePassphrase) {
+		backend, err := syncvault.NewBackend(cfg, secret, s.syncHTTPClient(cfg.NetworkMode))
+		if err != nil {
+			return model.SyncTargetStatus{}, err
+		}
+		ctx := s.Tasks.OperationContext()
+		if err := backend.Check(ctx); err != nil {
+			return model.SyncTargetStatus{}, err
+		}
+		header, err := syncvault.LoadVaultHeader(ctx, backend)
+		if err != nil {
+			return model.SyncTargetStatus{}, err
+		}
+		if header != nil {
+			if err := checkRemoteEncryptionMatch(header, wantEncrypted); err != nil {
+				return model.SyncTargetStatus{}, err
+			}
+			if wantEncrypted {
+				if req.ChangePassphrase && oldPassphrase != "" && oldPassphrase != passphrase {
+					nextHeader, _, err := syncvault.RewrapVault(*header, oldPassphrase, passphrase)
+					if err != nil {
+						return model.SyncTargetStatus{}, fmt.Errorf("更换远端加密口令失败: %w", err)
+					}
+					if err := syncvault.SaveVaultHeader(ctx, backend, nextHeader); err != nil {
+						return model.SyncTargetStatus{}, fmt.Errorf("更新远端密钥信封失败: %w", err)
+					}
+				} else if _, err := syncvault.OpenVault(*header, passphrase); err != nil {
+					return model.SyncTargetStatus{}, err
+				}
+			}
+		}
+	}
+
+	storedPassphrase := passphrase
+	if !wantEncrypted {
+		storedPassphrase = ""
+	}
+	// 先落盘凭据与配置，再返回最新状态
+	if err := localStore.SaveSecrets(syncvault.LocalSecrets{
+		Secret:     secret,
+		Passphrase: storedPassphrase,
+	}); err != nil {
+		return model.SyncTargetStatus{}, err
+	}
+	if err := localStore.SaveTargetConfig(cfg); err != nil {
+		return model.SyncTargetStatus{}, err
+	}
+	return s.buildSyncTargetStatus()
+}
+
+// PreviewSyncPlan 读取远端加密快照并与本机对比，返回可视化变更预览（不改写本机或远端）。
+func (s *Coordinator) PreviewSyncPlan(scope model.SyncScopeConfig) (model.SyncPreviewResult, error) {
+	backend, cfg, sec, err := s.openConfiguredBackend()
+	if err != nil {
+		return model.SyncPreviewResult{}, err
+	}
+	plan, _, _, err := s.planSyncAgainstRemote(s.Tasks.OperationContext(), backend, cfg, sec.Passphrase, scope, "")
+	if err != nil {
+		return model.SyncPreviewResult{}, err
+	}
+	return plan.Preview, nil
+}
+
+// ExecuteSync 执行一次端到端加密双向同步，合入前自动保留本机原文件回滚副本。
+func (s *Coordinator) ExecuteSync(req model.SyncExecuteRequest) (model.SyncExecuteResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if !req.Scope.Accounts && !req.Scope.BYOK {
+		return model.SyncExecuteResult{}, errors.New("请至少勾选一项要同步的内容")
+	}
+	backend, cfg, sec, err := s.openConfiguredBackend()
+	if err != nil {
+		return model.SyncExecuteResult{}, err
+	}
+	ctx := s.Tasks.OperationContext()
+	plan, remote, cipher, err := s.planSyncAgainstRemote(ctx, backend, cfg, sec.Passphrase, req.Scope, req.BYOKConflictResolution)
+	if err != nil {
+		return model.SyncExecuteResult{}, err
+	}
+	if plan.Preview.BYOK.Conflict {
+		return model.SyncExecuteResult{}, errors.New("BYOK 配置存在双端冲突，请先选择以远端或本机为准后再同步")
+	}
+
+	if !remote.Initialized {
+		header, newCipher, err := syncvault.CreateVaultWithMode(cfg.EncryptionMode, sec.Passphrase)
+		if err != nil {
+			return model.SyncExecuteResult{}, err
+		}
+		if err := syncvault.SaveVaultHeader(ctx, backend, header); err != nil {
+			return model.SyncExecuteResult{}, fmt.Errorf("初始化远端同步仓失败: %w", err)
+		}
+		cipher = newCipher
+	}
+
+	var backupDir string
+	applyAccounts := len(plan.LocalAccountsUpsert) > 0 || len(plan.LocalAccountsDelete) > 0 || plan.ShouldApplyLocalMeta
+	if applyAccounts || plan.BYOKApplyToLocal != nil {
+		if backupDir, err = s.createPreSyncBackup(); err != nil {
+			return model.SyncExecuteResult{}, err
+		}
+	}
+
+	var mergeRes store.AccountSyncMergeResult
+	if applyAccounts {
+		mergeRes, err = s.applySyncedAccountsToLocal(
+			plan.LocalAccountsUpsert,
+			plan.LocalAccountsDelete,
+			req.Scope.IncludeAccountProxy,
+			plan.MergedCustomTags,
+			plan.MergedSuppressed,
+		)
+		if err != nil {
+			return model.SyncExecuteResult{}, fmt.Errorf("合入本机账号失败: %w", err)
+		}
+	}
+	if req.Scope.BYOK && plan.BYOKApplyToLocal != nil {
+		if err := s.applySyncedBYOKToLocal(*plan.BYOKApplyToLocal); err != nil {
+			return model.SyncExecuteResult{}, fmt.Errorf("合入本机 BYOK 配置失败: %w", err)
+		}
+	}
+
+	now := time.Now().UnixMilli()
+	summary := formatSyncSummary(mergeRes.Added, mergeRes.Updated, mergeRes.Deleted, len(plan.RemoteAccountsPut), plan.Preview)
+	watermark := syncvault.MachineWatermarkShard{
+		MachineID:   plan.NextLocalState.MachineID,
+		MachineName: plan.NextLocalState.MachineName,
+		LastSyncAt:  now,
+		Summary:     summary,
+	}
+	if err := syncvault.PushSyncChanges(ctx, backend, cipher, plan, watermark); err != nil {
+		return model.SyncExecuteResult{}, err
+	}
+
+	status, err := s.persistOutcome(plan.NextLocalState, cfg, req.Scope, watermark, backupDir)
+	if err != nil {
+		return model.SyncExecuteResult{}, err
+	}
+	return model.SyncExecuteResult{
+		SyncedAt:        now,
+		AccountsAdded:   mergeRes.Added,
+		AccountsUpdated: mergeRes.Updated,
+		AccountsDeleted: mergeRes.Deleted,
+		AccountsPushed:  len(plan.RemoteAccountsPut),
+		BYOKAction:      plan.Preview.BYOK.Action,
+		BackupDir:       backupDir,
+		Warnings:        plan.Preview.Warnings,
+		Status:          status,
+	}, nil
+}
+
+// persistOutcome 仅在远端提交成功后写入本机游标，并区分每个可能失败的本地步骤。
+func (s *Coordinator) persistOutcome(nextState syncvault.LocalSyncState, cfg model.SyncTargetConfig, scope model.SyncScopeConfig, watermark syncvault.MachineWatermarkShard, backupDir string) (model.SyncTargetStatus, error) {
+	nextState.LastSyncAt = watermark.LastSyncAt
+	nextState.LastSyncMachine = nextState.MachineName
+	nextState.LastSyncSummary = watermark.Summary
+	if backupDir != "" {
+		nextState.LastBackupDir = backupDir
+	}
+	if err := s.Store.SaveState(nextState); err != nil {
+		return model.SyncTargetStatus{}, fmt.Errorf("远端已写入，但本机同步状态保存失败，请重新检查差异后再同步。%w", err)
+	}
+	if cfg.Scope != scope {
+		cfg.Scope = scope
+		if err := s.Store.SaveTargetConfig(cfg); err != nil {
+			return model.SyncTargetStatus{}, fmt.Errorf("远端已写入，但本机同步范围保存失败。%w", err)
+		}
+	}
+	status, err := s.buildSyncTargetStatus()
+	if err != nil {
+		return model.SyncTargetStatus{}, fmt.Errorf("远端已写入，但读取本机同步状态失败。%w", err)
+	}
+	return status, nil
+}

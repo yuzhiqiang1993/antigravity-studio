@@ -18,12 +18,11 @@ import (
 
 func TestDesktopNotificationUsesServiceLifecycle(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		firstCtx, cancelFirst := context.WithCancel(context.Background())
-		defer cancelFirst()
-		secondCtx, cancelSecond := context.WithCancel(context.Background())
-		defer cancelSecond()
-		first := &StudioService{lifecycle: serviceLifecycle{ctx: firstCtx, cancel: cancelFirst}}
-		second := &StudioService{lifecycle: serviceLifecycle{ctx: secondCtx, cancel: cancelSecond}}
+		first, second := &StudioService{}, &StudioService{}
+		first.lifecycle.BeginStart()
+		second.lifecycle.BeginStart()
+		defer CloseStudioService(first)
+		defer CloseStudioService(second)
 
 		release := make(chan struct{})
 		finish := sync.OnceFunc(func() { close(release) })
@@ -79,8 +78,6 @@ func TestNotifyDesktopHelper(t *testing.T) {
 	// 验证 s == nil 防御
 	NotifyDesktop(nil, "ignored")
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	paths := store.NewAppDataPaths(t.TempDir())
 	configStore, err := store.NewConfigStore(paths)
 	if err != nil {
@@ -93,10 +90,9 @@ func TestNotifyDesktopHelper(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s := &StudioService{
-		lifecycle:   serviceLifecycle{ctx: ctx, cancel: cancel},
-		configStore: configStore,
-	}
+	s := &StudioService{configStore: configStore}
+	ctx, _ := s.lifecycle.BeginStart()
+	defer CloseStudioService(s)
 
 	notified := make(chan string, 1)
 	SetDesktopHostBridge(s, DesktopHostBridge{DesktopNotifier: func(_ context.Context, _, msg string) {

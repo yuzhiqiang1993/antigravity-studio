@@ -1,4 +1,5 @@
-package service
+// Package syncmgr 编排账号池与 BYOK 备份、合并和本地提交。
+package syncmgr
 
 import (
 	"context"
@@ -11,43 +12,55 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/lifecycle"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/syncvault"
 )
 
-type syncCoordinator struct {
-	mu    sync.Mutex
-	store *syncvault.LocalStore
+// Coordinator 为一个实例串行化执行与导入，读操作不占用写入锁。
+type Coordinator struct {
+	mu              sync.Mutex
+	Store           *syncvault.LocalStore
+	Paths           *store.AppDataPaths
+	Accounts        *store.AccountStore
+	Config          *store.ConfigStore
+	Clients         *network.Registry
+	Tasks           *lifecycle.Group
+	OfficialIDs     func() map[string]bool
+	UpdateConfig    func(func(*model.AppConfig, []model.AccountInfo) error) (model.AppConfig, error)
+	AccountsChanged func([]string)
+	BYOKChanged     func()
 }
 
-func (s *StudioService) syncLocalStore() (*syncvault.LocalStore, error) {
-	if s == nil || s.syncCoord.store == nil {
+func (s *Coordinator) syncLocalStore() (*syncvault.LocalStore, error) {
+	if s == nil || s.Store == nil {
 		return nil, errors.New("同步存储未初始化")
 	}
-	return s.syncCoord.store, nil
+	return s.Store, nil
 }
 
-func (s *StudioService) recordSyncAccountDeletions(emails ...string) {
-	if s == nil || s.syncCoord.store == nil || len(emails) == 0 {
+func (s *Coordinator) RecordAccountDeletions(emails ...string) {
+	if s == nil || s.Store == nil || len(emails) == 0 {
 		return
 	}
-	_ = s.syncCoord.store.RecordAccountDeletion(emails...)
+	_ = s.Store.RecordAccountDeletion(emails...)
 }
 
-func (s *StudioService) clearSyncAccountTombstones(emails ...string) {
-	if s == nil || s.syncCoord.store == nil || len(emails) == 0 {
+func (s *Coordinator) ClearAccountTombstones(emails ...string) {
+	if s == nil || s.Store == nil || len(emails) == 0 {
 		return
 	}
-	_ = s.syncCoord.store.ClearAccountTombstone(emails...)
+	_ = s.Store.ClearAccountTombstone(emails...)
 }
 
-func (s *StudioService) syncHTTPClient(networkMode string) *http.Client {
+func (s *Coordinator) syncHTTPClient(networkMode string) *http.Client {
 	const timeout = 45 * time.Second
 	if networkMode == model.SyncNetworkFollowStudio {
-		if s == nil || s.clientRegistry == nil {
+		if s == nil || s.Clients == nil {
 			return nil
 		}
-		tr := s.clientRegistry.GlobalTransport()
+		tr := s.Clients.GlobalTransport()
 		if tr == nil {
 			return nil
 		}
@@ -67,7 +80,7 @@ func (s *StudioService) syncHTTPClient(networkMode string) *http.Client {
 	return &http.Client{Timeout: timeout, Transport: directTransport}
 }
 
-func (s *StudioService) buildSyncTargetStatus() (model.SyncTargetStatus, error) {
+func (s *Coordinator) buildSyncTargetStatus() (model.SyncTargetStatus, error) {
 	localStore, err := s.syncLocalStore()
 	if err != nil {
 		return model.SyncTargetStatus{}, err
@@ -86,12 +99,12 @@ func (s *StudioService) buildSyncTargetStatus() (model.SyncTargetStatus, error) 
 	}
 
 	var accounts []model.AccountInfo
-	if s.accountStore != nil {
-		accounts = s.accountStore.GetAccounts()
+	if s.Accounts != nil {
+		accounts = s.Accounts.GetAccounts()
 	}
 	var appCfg model.AppConfig
-	if s.configStore != nil {
-		appCfg = s.configStore.Get()
+	if s.Config != nil {
+		appCfg = s.Config.Get()
 	}
 	_, skippedCreds := syncvault.ExtractBYOKPayload(appCfg, accounts)
 	if skippedCreds == nil {
@@ -119,7 +132,7 @@ func (s *StudioService) buildSyncTargetStatus() (model.SyncTargetStatus, error) 
 	}, nil
 }
 
-func (s *StudioService) resolveTargetSecrets(req model.SyncTargetSaveRequest) (secret string, passphrase string, oldPassphrase string, err error) {
+func (s *Coordinator) resolveTargetSecrets(req model.SyncTargetSaveRequest) (secret string, passphrase string, oldPassphrase string, err error) {
 	localStore, err := s.syncLocalStore()
 	if err != nil {
 		return "", "", "", err
@@ -185,7 +198,7 @@ func checkRemoteEncryptionMatch(header *syncvault.VaultHeader, wantEncrypted boo
 	return nil
 }
 
-func (s *StudioService) openConfiguredBackend() (syncvault.StorageBackend, model.SyncTargetConfig, syncvault.LocalSecrets, error) {
+func (s *Coordinator) openConfiguredBackend() (syncvault.StorageBackend, model.SyncTargetConfig, syncvault.LocalSecrets, error) {
 	localStore, err := s.syncLocalStore()
 	if err != nil {
 		return nil, model.SyncTargetConfig{}, syncvault.LocalSecrets{}, err
@@ -209,7 +222,7 @@ func (s *StudioService) openConfiguredBackend() (syncvault.StorageBackend, model
 	return backend, cfg, sec, nil
 }
 
-func (s *StudioService) planSyncAgainstRemote(
+func (s *Coordinator) planSyncAgainstRemote(
 	ctx context.Context,
 	backend syncvault.StorageBackend,
 	cfg model.SyncTargetConfig,
@@ -238,14 +251,14 @@ func (s *StudioService) planSyncAgainstRemote(
 
 	var localAccounts []model.AccountInfo
 	var localTags, localSuppressed []string
-	if s.accountStore != nil {
-		localAccounts = s.accountStore.GetAccounts()
-		localTags = s.accountStore.GetCustomTags()
-		localSuppressed = s.accountStore.GetSuppressedHostSyncEmails()
+	if s.Accounts != nil {
+		localAccounts = s.Accounts.GetAccounts()
+		localTags = s.Accounts.GetCustomTags()
+		localSuppressed = s.Accounts.GetSuppressedHostSyncEmails()
 	}
 	var localCfg model.AppConfig
-	if s.configStore != nil {
-		localCfg = s.configStore.Get()
+	if s.Config != nil {
+		localCfg = s.Config.Get()
 	}
 
 	targetLabel := cfg.DisplayName
@@ -269,21 +282,21 @@ func (s *StudioService) planSyncAgainstRemote(
 	return plan, remote, cipher, nil
 }
 
-func (s *StudioService) applySyncedAccountsToLocal(
+func (s *Coordinator) applySyncedAccountsToLocal(
 	shards []syncvault.AccountShard,
 	deleteEmails []string,
 	includeProxy bool,
 	customTags []string,
 	suppressedEmails []string,
 ) (store.AccountSyncMergeResult, error) {
-	if s.accountStore == nil {
+	if s.Accounts == nil {
 		return store.AccountSyncMergeResult{}, nil
 	}
 	upserts := make([]model.AccountInfo, 0, len(shards))
 	for _, shard := range shards {
 		upserts = append(upserts, accountInfoFromShard(shard, includeProxy))
 	}
-	res, err := s.accountStore.ApplySyncedAccounts(store.AccountSyncMergeBatch{
+	res, err := s.Accounts.ApplySyncedAccounts(store.AccountSyncMergeBatch{
 		Upserts:               upserts,
 		DeleteEmails:          deleteEmails,
 		IncludeProxy:          includeProxy,
@@ -294,22 +307,18 @@ func (s *StudioService) applySyncedAccountsToLocal(
 		return store.AccountSyncMergeResult{}, err
 	}
 	if res.Added > 0 || res.Updated > 0 || res.Deleted > 0 {
-		pruneStaleAccountProxyClients(s)
-		emitAccountMutation(s, true)
-		for _, id := range res.AddedAccountID {
-			refreshAccountQuotaAsync(s, id, time.Now().Add(-5*time.Second))
-		}
+		s.AccountsChanged(res.AddedAccountID)
 	}
 	return res, nil
 }
 
-func (s *StudioService) applySyncedBYOKToLocal(payload syncvault.BYOKPayload) error {
-	if s.configStore == nil {
+func (s *Coordinator) applySyncedBYOKToLocal(payload syncvault.BYOKPayload) error {
+	if s.Config == nil {
 		return nil
 	}
-	if _, err := s.updateConfigWithAccounts(func(cfg *model.AppConfig, accounts []model.AccountInfo) error {
+	if _, err := s.UpdateConfig(func(cfg *model.AppConfig, accounts []model.AccountInfo) error {
 		syncvault.ApplyBYOKPayload(cfg, payload, accounts)
-		if officialIDs := officialRuntimeModelIDs(s.catalogProbe); len(officialIDs) > 0 {
+		if officialIDs := s.OfficialIDs(); len(officialIDs) > 0 {
 			if _, err := model.MigrateCustomRuntimeModelIDs(cfg, officialIDs); err != nil {
 				return err
 			}
@@ -318,20 +327,19 @@ func (s *StudioService) applySyncedBYOKToLocal(payload syncvault.BYOKPayload) er
 	}); err != nil {
 		return err
 	}
-	s.catalogState.providerListings.Clear()
-	s.applyRelayConfig()
+	s.BYOKChanged()
 	return nil
 }
 
-func (s *StudioService) createPreSyncBackup() (string, error) {
+func (s *Coordinator) createPreSyncBackup() (string, error) {
 	localStore, err := s.syncLocalStore()
-	if err != nil || s.paths == nil {
+	if err != nil || s.Paths == nil {
 		return "", err
 	}
-	return localStore.CreatePreSyncBackup(s.paths.AccountsFile(), s.paths.ConfigFile())
+	return localStore.CreatePreSyncBackup(s.Paths.AccountsFile(), s.Paths.ConfigFile())
 }
 
-func (s *StudioService) resolveBackupPassphrase(explicit string, useVault bool) (string, error) {
+func (s *Coordinator) resolveBackupPassphrase(explicit string, useVault bool) (string, error) {
 	trimmed := strings.TrimSpace(explicit)
 	if trimmed != "" {
 		return trimmed, nil

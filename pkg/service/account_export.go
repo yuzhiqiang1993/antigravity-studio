@@ -119,9 +119,7 @@ func exportAccountsToFile(s *StudioService, format, title string, save func(mygo
 	}
 
 	accounts := exportableAccounts(s.accountStore.GetAccounts())
-	s.mu.RLock()
-	win := s.mainWindow
-	s.mu.RUnlock()
+	win := s.window()
 	if format == "cpa" && len(accounts) > 1 {
 		paths, err := open(mygo.OpenDialogOptions{Parent: win, Title: title, Directory: true})
 		if err != nil {

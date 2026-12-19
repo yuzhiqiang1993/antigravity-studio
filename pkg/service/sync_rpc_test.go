@@ -40,7 +40,7 @@ func TestSyncRPC_ReportsLocalWriteFailureAfterPush(t *testing.T) {
 				t.Fatal(err)
 			}
 			writeErr := errors.New("simulated write failure")
-			svc.syncCoord.store = syncvault.NewLocalStore(syncvault.LocalStorePaths{
+			svc.syncCoord.Store = syncvault.NewLocalStore(syncvault.LocalStorePaths{
 				RootDir: paths.RootDir(), ConfigPath: paths.SyncVaultConfigFile(), SecretsPath: paths.SyncVaultSecretsFile(),
 				StatePath: paths.SyncStateFile(), BackupsDir: paths.SyncBackupsDir(),
 			}, func(path string, data []byte, guard bool) error {
@@ -211,7 +211,7 @@ func TestSyncRPC_TwoDevicesEndToEndWithAntiResurrectionAndRewrap(t *testing.T) {
 
 	// 6. 离线加密归档导出 + 解密预览 + 合并恢复到全新设备 C
 	archivePath := filepath.Join(t.TempDir(), "backup.agysync")
-	expRes, err := svcA.exportEncryptedBackupToPath(archivePath, model.EncryptedBackupExportRequest{
+	expRes, err := svcA.syncCoord.ExportToPath(archivePath, model.EncryptedBackupExportRequest{
 		Scope:              model.DefaultSyncScopeConfig(),
 		UseVaultPassphrase: true,
 	})
@@ -339,7 +339,7 @@ func TestSyncRPC_PlainModeAndModeMismatchAndPlainArchive(t *testing.T) {
 	// 离线明文归档导出 + 免密预览 + 免密恢复
 	noEnc := false
 	plainArchivePath := filepath.Join(t.TempDir(), "plain.agysync")
-	expRes, err := svcA.exportEncryptedBackupToPath(plainArchivePath, model.EncryptedBackupExportRequest{
+	expRes, err := svcA.syncCoord.ExportToPath(plainArchivePath, model.EncryptedBackupExportRequest{
 		Scope:     model.DefaultSyncScopeConfig(),
 		Encrypted: &noEnc,
 	})

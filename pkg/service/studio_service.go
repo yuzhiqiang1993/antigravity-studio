@@ -19,11 +19,14 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/quota"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hostroute"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/lifecycle"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/sessionstate"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/syncmgr"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/updatemgr"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/syncvault"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/usage"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/nodechecks"
 )
 
 // StudioService 面向前端暴露的统一应用服务（MyGo 自动生成前端 TypeScript 绑定）。
@@ -65,8 +68,8 @@ type StudioService struct {
 	subagentIdentityResolver func(string) model.SubagentIdentity
 
 	// 领域子协调器（值嵌入保证零值安全，各持独立细粒度锁）。
-	lifecycle      serviceLifecycle
-	nodeChecks     nodeCheckCoordinator
+	lifecycle      lifecycle.Group
+	nodeChecks     nodechecks.Coordinator
 	pricing        pricingCoordinator
 	catalogState   officialCatalogCoordinator
 	upstreamHealth upstreamHealthMonitor
@@ -77,7 +80,7 @@ type StudioService struct {
 	sessionMgr     sessionstate.SessionCoordinator
 	overviewStats  overviewStatsCache
 	updater        *updatemgr.Manager
-	syncCoord      syncCoordinator
+	syncCoord      syncmgr.Coordinator
 	controlOAuth   controlOAuthCoordinator
 
 	// sessionRootsOverride 仅供测试注入沙箱会话根目录。
@@ -262,18 +265,10 @@ func NewStudioServiceWithDependencies(
 		parentSessionResolver:    resolver,
 		subagentIdentityResolver: identityResolver,
 		pricing:                  pricingCoordinator{catalog: pricingCatalog},
-		lifecycle:                serviceLifecycle{closeDone: make(chan struct{})},
 		hud:                      *hud.NewCoordinator(),
-		syncCoord: syncCoordinator{
-			store: syncvault.NewLocalStore(syncvault.LocalStorePaths{
-				RootDir:     p.RootDir(),
-				ConfigPath:  p.SyncVaultConfigFile(),
-				SecretsPath: p.SyncVaultSecretsFile(),
-				StatePath:   p.SyncStateFile(),
-				BackupsDir:  p.SyncBackupsDir(),
-			}, store.WriteFileAtomically),
-		},
 	}
+	svc.syncCoord = newSyncCoordinator(svc)
+	svc.nodeChecks = newNodeChecks(svc)
 	if pricingCatalog != nil {
 		svc.usageRepo = newUsageRepository(svc, pricingCatalog)
 	}
@@ -348,7 +343,7 @@ func (s *StudioService) hudDeps() *hud.Deps {
 			return out
 		},
 		OpContext:           s.operationContext,
-		GoTracked:           s.lifecycle.goTracked,
+		GoTracked:           s.lifecycle.GoTracked,
 		TriggerQuotaRefresh: func(id string, since time.Time) { refreshAccountQuotaAsync(s, id, since) },
 		SkipAutoBackground:  func() bool { return !s.automaticTasks },
 	}

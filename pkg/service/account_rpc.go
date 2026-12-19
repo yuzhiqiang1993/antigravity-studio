@@ -89,7 +89,7 @@ func (s *StudioService) SaveAccount(acc model.AccountInfo) error {
 	if err := s.accountStore.SaveAccount(acc); err != nil {
 		return err
 	}
-	s.clearSyncAccountTombstones(acc.Profile.Email)
+	s.syncCoord.ClearAccountTombstones(acc.Profile.Email)
 	pruneStaleAccountProxyClients(s)
 	emitAccountMutation(s, true)
 	return nil
@@ -117,7 +117,7 @@ func (s *StudioService) DeleteAccount(id string) error {
 		return err
 	}
 	if deletedEmail != "" {
-		s.recordSyncAccountDeletions(deletedEmail)
+		s.syncCoord.RecordAccountDeletions(deletedEmail)
 	}
 	pruneStaleAccountProxyClients(s)
 	emitAccountMutation(s, true)
@@ -176,7 +176,7 @@ func (s *StudioService) CleanInvalidAccounts() (int, error) {
 			for email := range beforeEmails {
 				removed = append(removed, email)
 			}
-			s.recordSyncAccountDeletions(removed...)
+			s.syncCoord.RecordAccountDeletions(removed...)
 		}
 		pruneStaleAccountProxyClients(s)
 	}
@@ -291,7 +291,7 @@ func (s *StudioService) WaitForOAuthResult(timeoutSeconds int) (*model.AccountIn
 		if err := s.accountStore.SaveAccount(*acc); err != nil {
 			return nil, err
 		}
-		s.clearSyncAccountTombstones(acc.Profile.Email)
+		s.syncCoord.ClearAccountTombstones(acc.Profile.Email)
 		emitAccountMutation(s, true)
 		refreshQuotaAfterSignIn(s, acc)
 		projected := accountForIPC(*acc)
@@ -334,7 +334,7 @@ func (s *StudioService) SubmitOAuthCode(rawInput string) (*model.AccountInfo, er
 	if err := s.accountStore.SaveAccount(*acc); err != nil {
 		return nil, fmt.Errorf("保存新账号失败: %w", err)
 	}
-	s.clearSyncAccountTombstones(acc.Profile.Email)
+	s.syncCoord.ClearAccountTombstones(acc.Profile.Email)
 	emitAccountMutation(s, true)
 	refreshQuotaAfterSignIn(s, acc)
 	projected := accountForIPC(*acc)
@@ -364,7 +364,7 @@ func (s *StudioService) ImportBatchInput(rawText string) (*auth.BatchImportResul
 				for _, a := range imported {
 					emails = append(emails, a.Profile.Email)
 				}
-				s.clearSyncAccountTombstones(emails...)
+				s.syncCoord.ClearAccountTombstones(emails...)
 				emitAccountMutation(s, true)
 			}
 		}
@@ -478,7 +478,7 @@ func (s *StudioService) ImportAccounts(jsonContent string) (int, error) {
 			for _, a := range fullAccounts {
 				emails = append(emails, a.Profile.Email)
 			}
-			s.clearSyncAccountTombstones(emails...)
+			s.syncCoord.ClearAccountTombstones(emails...)
 			pruneStaleAccountProxyClients(s)
 			emitAccountMutation(s, true)
 		}
@@ -532,7 +532,7 @@ func (s *StudioService) ImportAccounts(jsonContent string) (int, error) {
 		for _, a := range batch {
 			emails = append(emails, a.Profile.Email)
 		}
-		s.clearSyncAccountTombstones(emails...)
+		s.syncCoord.ClearAccountTombstones(emails...)
 		pruneStaleAccountProxyClients(s)
 		emitAccountMutation(s, true)
 	}

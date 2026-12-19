@@ -1,7 +1,6 @@
 package service
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -37,13 +36,12 @@ func TestRefreshQuotaAfterSignInFetchesImmediately(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new account store: %v", err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	svc := &StudioService{
 		accountStore: accountStore,
 		quotaService: NewQuotaService(quota.NewFetcher(nil, nil, network.NewRegistry(), fixtureQuotaUserAgent), accountStore, nil, nil, nil),
-		lifecycle:    serviceLifecycle{ctx: ctx},
 	}
+	svc.lifecycle.BeginStart()
+	defer CloseStudioService(svc)
 
 	acc := model.AccountInfo{
 		ID:      "signed-in",
@@ -62,7 +60,7 @@ func TestRefreshQuotaAfterSignInFetchesImmediately(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if snapshot, ok := accountStore.GetQuotaSnapshot(acc.ID); ok && snapshot.FetchedAt > 0 {
-			svc.lifecycle.wait()
+			svc.lifecycle.Wait()
 			if !snapshot.IsForbidden {
 				t.Fatal("post-sign-in control-plane refresh cleared the existing restriction")
 			}
