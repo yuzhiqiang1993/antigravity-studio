@@ -87,7 +87,7 @@ func testFakeKernelPath(t *testing.T) string {
 func TestMihomoCancellationReapsListeners(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	nodes := []Node{{Proxy: map[string]any{"type": "ss", "server": "unused.invalid", "port": 443, "cipher": "aes-128-gcm", "password": "test"}}}
+	nodes := []Node{{Proxy: profileFields{"type": newTextField("ss"), "server": newTextField("unused.invalid"), "port": numberField(443), "cipher": newTextField("aes-128-gcm"), "password": newTextField("test")}}}
 	kernel := testFakeKernelPath(t)
 	scratch := t.TempDir()
 	for _, key := range []string{"TMPDIR", "TEMP", "TMP"} {
@@ -129,7 +129,7 @@ func TestMihomoParentHelper(t *testing.T) {
 	if os.Getenv("NODECHECK_TEST_PARENT") != "1" {
 		t.Skip("subprocess helper")
 	}
-	nodes := []Node{{Proxy: map[string]any{"type": "ss", "server": "unused.invalid", "port": 443, "cipher": "aes-128-gcm", "password": "test"}}}
+	nodes := []Node{{Proxy: profileFields{"type": newTextField("ss"), "server": newTextField("unused.invalid"), "port": numberField(443), "cipher": newTextField("aes-128-gcm"), "password": newTextField("test")}}}
 	closeRun, err := StartMihomo(context.Background(), os.Getenv("NODECHECK_TEST_KERNEL"), nodes)
 	if err != nil {
 		t.Fatal(err)

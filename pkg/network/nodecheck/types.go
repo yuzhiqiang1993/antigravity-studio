@@ -9,7 +9,7 @@ type Source struct {
 // Node contains credentials and must never be logged, persisted or returned over IPC.
 type Node struct {
 	Provider, Name, Protocol, Transport string
-	Proxy                               map[string]any
+	Proxy                               profileFields
 	Endpoint                            string
 	dial                                dialFunc
 }

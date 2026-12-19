@@ -8,9 +8,9 @@ import (
 	"strings"
 )
 
-func providerCachePath(source Source, key string, cfg map[string]any, providers map[string]any) (string, bool) {
+func providerCachePath(source Source, key string, cfg profileFields, providers profileFields) (string, bool) {
 	if source.Client != "FlClash" {
-		path, _ := cfg["path"].(string)
+		path := fieldText(cfg["path"])
 		return localProviderPath(source.Path, path)
 	}
 	return flClashProviderCachePath(source, key, cfg, providers)
@@ -18,7 +18,7 @@ func providerCachePath(source Source, key string, cfg map[string]any, providers 
 
 // FlClash confines each provider to its numeric profile's cache, ignoring the original path.
 // lib/common/task.dart uses MD5(name + "@" + url), or MD5(section + "/" + name).
-func flClashProviderCachePath(source Source, key string, cfg map[string]any, providers map[string]any) (string, bool) {
+func flClashProviderCachePath(source Source, key string, cfg profileFields, providers profileFields) (string, bool) {
 	root := filepath.Dir(source.Path)
 	id := strings.TrimSuffix(filepath.Base(source.Path), filepath.Ext(source.Path))
 	if filepath.Base(root) != "profiles" {
@@ -27,7 +27,7 @@ func flClashProviderCachePath(source Source, key string, cfg map[string]any, pro
 	if _, err := strconv.ParseUint(id, 10, 64); err != nil {
 		return "", false
 	}
-	url, _ := cfg["url"].(string)
+	url := fieldText(cfg["url"])
 	identity := "proxy-providers/" + key
 	if url != "" {
 		identity = key + "@" + url
@@ -56,11 +56,10 @@ func flClashProviderCachePath(source Source, key string, cfg map[string]any, pro
 	return "", false
 }
 
-func uniqueProviderURL(url string, providers map[string]any) bool {
+func uniqueProviderURL(url string, providers profileFields) bool {
 	matches := 0
 	for _, raw := range providers {
-		cfg, ok := raw.(map[string]any)
-		if ok && cfg["url"] == url {
+		if fieldText(fieldsOf(raw)["url"]) == url {
 			matches++
 		}
 	}

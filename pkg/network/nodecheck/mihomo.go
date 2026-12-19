@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/url"
 	"os"
@@ -22,8 +23,16 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-const supervisorFlag = "ANTIGRAVITY_NODECHECK_SUPERVISOR"
-const maxKernelConfig = 8 << 20
+const (
+	supervisorFlag       = "ANTIGRAVITY_NODECHECK_SUPERVISOR"
+	maxKernelConfig      = 8 << 20
+	maxKernelNodes       = 256
+	maxReadyLineBytes    = 4096
+	kernelProxyUser      = "nodecheck"
+	kernelStartupTimeout = 12 * time.Second
+	kernelStopTimeout    = 5 * time.Second
+	maxKernelLifetime    = 30 * time.Minute
+)
 
 var (
 	ErrKernelStartup = errors.New("nodecheck_kernel_startup")
@@ -39,7 +48,7 @@ type kernelEnvelope struct {
 // StartMihomo uses an independent supervisor and stdin-only configuration.
 // Endpoint contains temporary proxy credentials and must stay on the Go side.
 func StartMihomo(ctx context.Context, kernel string, nodes []Node) (func() error, error) {
-	if ctx.Err() != nil || len(nodes) == 0 || len(nodes) > 256 || !ValidKernel(kernel) {
+	if ctx.Err() != nil || len(nodes) == 0 || len(nodes) > maxKernelNodes || !ValidKernel(kernel) {
 		return nil, ErrKernelStartup
 	}
 	envelope, credentials, err := buildKernelConfig(kernel, nodes)
@@ -81,7 +90,7 @@ func StartMihomo(ctx context.Context, kernel string, nodes []Node) (func() error
 				if waitErr != nil {
 					closeErr = errors.New("nodecheck_cleanup_failed")
 				}
-			case <-time.After(5 * time.Second):
+			case <-time.After(kernelStopTimeout):
 				// The supervisor owns kernel cleanup. Do not kill it before it can reap the kernel.
 				closeErr = errors.New("nodecheck_cleanup_pending")
 			}
@@ -113,7 +122,7 @@ func StartMihomo(ctx context.Context, kernel string, nodes []Node) (func() error
 		}
 		writeDone <- err
 	}()
-	timer := time.NewTimer(12 * time.Second)
+	timer := time.NewTimer(kernelStartupTimeout)
 	defer timer.Stop()
 	select {
 	case err = <-writeDone:
@@ -133,7 +142,7 @@ func StartMihomo(ctx context.Context, kernel string, nodes []Node) (func() error
 			return startupFailed(ErrKernelStartup)
 		}
 		for i := range nodes {
-			u := &url.URL{Scheme: "http", Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(ports[i])), User: url.UserPassword("nodecheck", credentials)}
+			u := &url.URL{Scheme: "http", Host: net.JoinHostPort(model.LoopbackIPv4, strconv.Itoa(ports[i])), User: url.UserPassword(kernelProxyUser, credentials)}
 			nodes[i].Endpoint = u.String()
 		}
 		return closeRun, nil
@@ -144,37 +153,64 @@ func StartMihomo(ctx context.Context, kernel string, nodes []Node) (func() error
 	}
 }
 
+type kernelListener struct {
+	Name   string              `json:"name"`
+	Type   string              `json:"type"`
+	Listen string              `json:"listen"`
+	Port   string              `json:"port"`
+	Proxy  string              `json:"proxy"`
+	Users  []map[string]string `json:"users"`
+}
+
+// 即使为零值也要显式关闭所有全局入口、控制端口和持久化能力。
+type kernelConfig struct {
+	Mode           string           `json:"mode"`
+	LogLevel       string           `json:"log-level"`
+	AllowLAN       bool             `json:"allow-lan"`
+	IPv6           bool             `json:"ipv6"`
+	Port           int              `json:"port"`
+	Socks          int              `json:"socks-port"`
+	Mixed          int              `json:"mixed-port"`
+	Redir          int              `json:"redir-port"`
+	TProxy         int              `json:"tproxy-port"`
+	Controller     string           `json:"external-controller"`
+	ControllerTLS  string           `json:"external-controller-tls"`
+	ControllerUnix string           `json:"external-controller-unix"`
+	ControllerPipe string           `json:"external-controller-pipe"`
+	UI             string           `json:"external-ui"`
+	GeoAutoUpdate  bool             `json:"geo-auto-update"`
+	TUN            map[string]bool  `json:"tun"`
+	DNS            map[string]bool  `json:"dns"`
+	Profile        map[string]bool  `json:"profile"`
+	Proxies        []profileFields  `json:"proxies"`
+	Listeners      []kernelListener `json:"listeners"`
+	Rules          []string         `json:"rules"`
+}
+
 func buildKernelConfig(kernel string, nodes []Node) (kernelEnvelope, string, error) {
 	random := make([]byte, 24)
 	if _, err := rand.Read(random); err != nil {
 		return kernelEnvelope{}, "", err
 	}
 	secret := hex.EncodeToString(random)
-	proxies := make([]map[string]any, 0, len(nodes))
-	listeners := make([]map[string]any, 0, len(nodes))
+	config := kernelConfig{
+		Mode: "rule", LogLevel: "info", IPv6: true,
+		TUN: map[string]bool{"enable": false}, DNS: map[string]bool{"enable": false},
+		Profile: map[string]bool{"store-selected": false, "store-fake-ip": false},
+		Proxies: make([]profileFields, len(nodes)), Listeners: make([]kernelListener, len(nodes)), Rules: []string{"MATCH,REJECT"},
+	}
 	names := make([]string, len(nodes))
 	for i, node := range nodes {
 		name := fmt.Sprintf("check-%s-%d", secret[:12], i)
 		names[i] = name
-		proxy := make(map[string]any, len(node.Proxy)+1)
-		for key, value := range node.Proxy {
-			proxy[key] = value
+		proxy := make(profileFields, len(node.Proxy)+1)
+		maps.Copy(proxy, node.Proxy)
+		proxy["name"] = newTextField(name)
+		config.Proxies[i] = proxy
+		config.Listeners[i] = kernelListener{
+			Name: name, Type: "http", Listen: model.LoopbackIPv4, Port: "0", Proxy: name,
+			Users: []map[string]string{{"username": kernelProxyUser, "password": secret}},
 		}
-		proxy["name"] = name
-		proxies = append(proxies, proxy)
-		listeners = append(listeners, map[string]any{
-			"name": name, "type": "http", "listen": "127.0.0.1", "port": "0", "proxy": name,
-			"users": []map[string]string{{"username": "nodecheck", "password": secret}},
-		})
-	}
-	config := map[string]any{
-		"mode": "rule", "log-level": "info", "allow-lan": false, "ipv6": true,
-		"port": 0, "socks-port": 0, "mixed-port": 0, "redir-port": 0, "tproxy-port": 0,
-		"external-controller": "", "external-controller-tls": "", "external-controller-unix": "", "external-controller-pipe": "",
-		"external-ui": "", "geo-auto-update": false,
-		"tun": map[string]any{"enable": false}, "dns": map[string]any{"enable": false},
-		"profile": map[string]any{"store-selected": false, "store-fake-ip": false},
-		"proxies": proxies, "listeners": listeners, "rules": []string{"MATCH,REJECT"},
 	}
 	data, err := json.Marshal(config)
 	return kernelEnvelope{Kernel: kernel, Config: data, Names: names}, secret, err
@@ -183,7 +219,7 @@ func buildKernelConfig(kernel string, nodes []Node) (kernelEnvelope, string, err
 func readReadyPorts(reader io.Reader, count int) map[int]int {
 	ports := make(map[int]int)
 	scanner := bufio.NewScanner(reader)
-	scanner.Buffer(make([]byte, 1024), 4096)
+	scanner.Buffer(make([]byte, 1024), maxReadyLineBytes)
 	for scanner.Scan() {
 		var index, port int
 		if _, err := fmt.Sscanf(scanner.Text(), "READY %d %d", &index, &port); err != nil {
@@ -229,7 +265,7 @@ func RunSupervisor() bool {
 		return true
 	}
 	var envelope kernelEnvelope
-	if json.Unmarshal(payload, &envelope) != nil || len(envelope.Names) == 0 || len(envelope.Names) > 256 || !ValidKernel(envelope.Kernel) {
+	if json.Unmarshal(payload, &envelope) != nil || len(envelope.Names) == 0 || len(envelope.Names) > maxKernelNodes || !ValidKernel(envelope.Kernel) {
 		return true
 	}
 	if superviseKernel(envelope) != nil {
@@ -273,7 +309,7 @@ func superviseKernel(envelope kernelEnvelope) (runErr error) {
 	case <-exited:
 		return nil
 	case <-parentClosed:
-	case <-time.After(30 * time.Minute):
+	case <-time.After(maxKernelLifetime):
 	}
 	stopKernelProcess(cmd)
 	<-exited
@@ -299,7 +335,7 @@ func (w *kernelReadyWriter) Write(data []byte) (int, error) {
 			}
 			w.line = w.line[:0]
 			w.overflow = false
-		} else if len(w.line) < 4096 && !w.overflow {
+		} else if len(w.line) < maxReadyLineBytes && !w.overflow {
 			w.line = append(w.line, b)
 		} else {
 			w.overflow = true
@@ -318,7 +354,7 @@ func (w *kernelReadyWriter) readyLine(line string) {
 		value := strings.Trim(strings.TrimSpace(line[start+len(marker):]), "\"'")
 		host, rawPort, err := net.SplitHostPort(value)
 		port, numberErr := strconv.Atoi(rawPort)
-		if err == nil && numberErr == nil && host == "127.0.0.1" && model.ValidTCPPort(port) {
+		if err == nil && numberErr == nil && host == model.LoopbackIPv4 && model.ValidTCPPort(port) {
 			_, _ = fmt.Fprintf(w.out, "READY %d %d\n", i, port)
 		}
 	}
