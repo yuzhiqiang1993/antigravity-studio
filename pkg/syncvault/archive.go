@@ -62,14 +62,22 @@ func EncodeArchive(payload ArchivePayload, encrypted bool, passphrase string) ([
 
 // IsArchiveEncrypted 检查 .agysync 文件是否需要解密口令。
 func IsArchiveEncrypted(raw []byte) (bool, error) {
-	var envelope EncryptedArchive
-	if err := json.Unmarshal(raw, &envelope); err != nil {
-		return false, errors.New("无法识别的备份文件格式，请确认选择了有效的 .agysync 文件")
-	}
-	if envelope.FormatVersion != VaultFormatVersion {
-		return false, fmt.Errorf("不支持的备份文件版本: %d", envelope.FormatVersion)
+	envelope, err := parseArchive(raw)
+	if err != nil {
+		return false, err
 	}
 	return envelope.Header.IsEncrypted(), nil
+}
+
+func parseArchive(raw []byte) (*EncryptedArchive, error) {
+	var envelope EncryptedArchive
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return nil, errors.New("无法识别的备份文件格式，请确认选择了有效的 .agysync 文件")
+	}
+	if envelope.FormatVersion != VaultFormatVersion {
+		return nil, fmt.Errorf("不支持的备份文件版本: %d", envelope.FormatVersion)
+	}
+	return &envelope, nil
 }
 
 // EncodeEncryptedArchive 将 ArchivePayload 进行 gzip 压缩并以 XChaCha20-Poly1305 信封加密。
@@ -115,18 +123,24 @@ func EncodeEncryptedArchive(payload ArchivePayload, passphrase string) ([]byte, 
 
 // DecodeArchive 读取 .agysync 文件并自动识别加密与明文模式，返回负载与是否加密标记。
 func DecodeArchive(raw []byte, passphrase string) (*ArchivePayload, bool, error) {
-	var envelope EncryptedArchive
-	if err := json.Unmarshal(raw, &envelope); err != nil {
-		return nil, false, errors.New("无法识别的备份文件格式，请确认选择了有效的 .agysync 文件")
-	}
-	if envelope.FormatVersion != VaultFormatVersion {
-		return nil, false, fmt.Errorf("不支持的备份文件版本: %d", envelope.FormatVersion)
+	return DecodeArchiveWithPassphrase(raw, func() (string, error) { return passphrase, nil })
+}
+
+// DecodeArchiveWithPassphrase 仅在容器校验通过且确实加密时读取口令，避免预览和恢复重复解析整个文件。
+func DecodeArchiveWithPassphrase(raw []byte, resolve func() (string, error)) (*ArchivePayload, bool, error) {
+	envelope, err := parseArchive(raw)
+	if err != nil {
+		return nil, false, err
 	}
 	if !envelope.Header.IsEncrypted() {
 		if envelope.Payload == nil {
 			return nil, false, ErrCiphertextCorrupted
 		}
 		return envelope.Payload, false, nil
+	}
+	passphrase, err := resolve()
+	if err != nil {
+		return nil, true, err
 	}
 	cipher, err := OpenVault(envelope.Header, passphrase)
 	if err != nil {
