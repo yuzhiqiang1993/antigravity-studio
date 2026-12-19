@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	_ "modernc.org/sqlite"
@@ -280,5 +281,40 @@ func TestCodeWorkspaceImportApplyPreservesFieldsAndBacksUp(t *testing.T) {
 	}
 	if len(rescan.Items) != 1 || rescan.Items[0].RecommendedAction != model.WorkspaceImportActionUpToDate {
 		t.Fatalf("expected up_to_date after sync, got: %+v", rescan.Items)
+	}
+}
+
+func BenchmarkAppProjectSummary(b *testing.B) {
+	root := b.TempDir()
+	uri, _ := json.Marshal(WorkspaceFileURI(root))
+	raw := []byte(`{"id":"project","name":"Example","projectResources":{"resources":[{"folderUri":` + string(uri) + `}]},"editorState":"` + strings.Repeat("x", 32<<10) + `"}`)
+	b.SetBytes(int64(len(raw)))
+	b.ReportAllocs()
+	for b.Loop() {
+		project, ok := parseAppProjectSummary(raw, nil)
+		if !ok || len(project.Folders) != 1 {
+			b.Fatal("invalid project")
+		}
+	}
+}
+
+func TestProjectSummaryExactSidecarKey(t *testing.T) {
+	uri, err := json.Marshal(WorkspaceFileURI(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		extra    string
+		accepted bool
+	}{
+		{`"sidecar":null`, false},
+		{`"s\u0069decar":{}`, false},
+		{`"Sidecar":{}`, true},
+		{`"metadata":{"sidecar":true}`, true},
+	} {
+		raw := []byte(`{"id":"project","projectResources":{"resources":[{"folderUri":` + string(uri) + `}]},` + tc.extra + `}`)
+		if _, ok := parseAppProjectSummary(raw, nil); ok != tc.accepted {
+			t.Fatalf("%s: got %v", tc.extra, ok)
+		}
 	}
 }

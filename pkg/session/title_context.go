@@ -22,6 +22,9 @@ const (
 	titleContextEarlierBudget = 1500
 	titleContextRefsBudget    = 350
 	titleContextTotalBudget   = 6000
+	maxTitleInputs            = 256
+	maxTitleSummaries         = 10
+	maxTitleFiles             = 20
 )
 
 // TitleContextOptions 上下文提取入参（路径均为绝对路径，缺省即跳过）。
@@ -59,8 +62,8 @@ var (
 // ExtractTitleContext 收集用于生成标题的会话上下文；没有可用用户诉求时返回空串。
 func ExtractTitleContext(opts TitleContextOptions) string {
 	userInputs := make([]string, 0, 16)
-	assistantSummaries := make([]string, 0, 10)
-	touchedFiles := make([]string, 0, 20)
+	assistantSummaries := make([]string, 0, maxTitleSummaries)
+	touchedFiles := make([]string, 0, maxTitleFiles)
 	seenFiles := make(map[string]bool)
 	var latestGitCommit string
 
@@ -77,7 +80,7 @@ func ExtractTitleContext(opts TitleContextOptions) string {
 			}
 		}
 		userInputs = append(userInputs, cleaned)
-		if len(userInputs) > 256 {
+		if len(userInputs) > maxTitleInputs {
 			userInputs = userInputs[1:]
 		}
 	}
@@ -87,7 +90,7 @@ func ExtractTitleContext(opts TitleContextOptions) string {
 		if sanitized == "" {
 			return
 		}
-		if len(assistantSummaries) >= 10 {
+		if len(assistantSummaries) >= maxTitleSummaries {
 			assistantSummaries = assistantSummaries[1:]
 		}
 		assistantSummaries = append(assistantSummaries, sanitized)
@@ -95,7 +98,7 @@ func ExtractTitleContext(opts TitleContextOptions) string {
 
 	addTouchedFile := func(raw string) {
 		name := strings.Trim(strings.TrimSpace(raw), "\"'` ")
-		if name == "" || seenFiles[name] || len(touchedFiles) >= 20 {
+		if name == "" || seenFiles[name] || len(touchedFiles) >= maxTitleFiles {
 			return
 		}
 		if strings.HasSuffix(name, ".log") || strings.HasSuffix(name, ".jsonl") || name == "transcript.json" {
@@ -106,12 +109,11 @@ func ExtractTitleContext(opts TitleContextOptions) string {
 	}
 
 	// 0. 规划 / 成果 / 任务文档的标题只作为辅助资料
-	docTitle := firstMarkdownTitle(opts.PlanPath)
-	if docTitle == "" {
-		docTitle = firstMarkdownTitle(opts.WalkthroughPath)
-	}
-	if docTitle == "" {
-		docTitle = firstMarkdownTitle(opts.TaskPath)
+	var docTitle string
+	for _, path := range []string{opts.PlanPath, opts.WalkthroughPath, opts.TaskPath} {
+		if docTitle = firstMarkdownTitle(path); docTitle != "" {
+			break
+		}
 	}
 
 	// 1. 遍历 transcript，同时收集诉求、助手结论、涉及文件与提交信息
@@ -128,24 +130,8 @@ func ExtractTitleContext(opts TitleContextOptions) string {
 		return ""
 	}
 
-	// transcript 里被截断的用户输入，用 transcript_full 补原文；
-	// 补读不到时退回截断内容，至少保留该条诉求的时序位置。
-	if len(truncatedSteps) > 0 {
-		wanted := make(map[string]bool, len(truncatedSteps))
-		for _, step := range truncatedSteps {
-			wanted[step.Index] = true
-		}
-		full := readFullUserInputs(opts.Ctx, opts.TranscriptFullPath, wanted)
-		if opts.Ctx != nil && opts.Ctx.Err() != nil {
-			return ""
-		}
-		for _, step := range truncatedSteps {
-			if content, ok := full[step.Index]; ok {
-				addUserInput(content)
-			} else {
-				addUserInput(step.Content)
-			}
-		}
+	if !restoreTruncatedInputs(opts, truncatedSteps, addUserInput) {
+		return ""
 	}
 
 	// 2. CLI 历史同样是用户来源
@@ -157,6 +143,29 @@ func ExtractTitleContext(opts TitleContextOptions) string {
 	}
 
 	return formatTitleContext(opts, userInputs, assistantSummaries, touchedFiles, latestGitCommit, docTitle)
+}
+
+// restoreTruncatedInputs 用 transcript_full 补全被截断的输入，缺失的步骤沿用原文。
+func restoreTruncatedInputs(opts TitleContextOptions, steps []truncatedStep, add func(string)) bool {
+	if len(steps) == 0 {
+		return true
+	}
+	wanted := make(map[string]bool, len(steps))
+	for _, step := range steps {
+		wanted[step.Index] = true
+	}
+	full := readFullUserInputs(opts.Ctx, opts.TranscriptFullPath, wanted)
+	if opts.Ctx != nil && opts.Ctx.Err() != nil {
+		return false
+	}
+	for _, step := range steps {
+		content, ok := full[step.Index]
+		if !ok {
+			content = step.Content
+		}
+		add(content)
+	}
+	return true
 }
 
 func formatTitleContext(opts TitleContextOptions, userInputs, assistantSummaries, touchedFiles []string, latestGitCommit, docTitle string) string {
