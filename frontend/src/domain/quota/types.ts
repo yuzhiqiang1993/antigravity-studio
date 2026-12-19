@@ -21,11 +21,11 @@ export {
   isQuotaTrulyExhausted,
   resolveQuotaPercent,
 } from './quotaFormat.ts';
-import { isPaidTier, normalizeUltraTier, type UltraTierPreference } from './tierResolver.ts';
+import { isPaidTier, normalizeProfileTier, normalizeUltraTier, type UltraTierPreference } from './tierResolver.ts';
 export {
   inferUltraTierFromSnapshot,
   normalizeUltraTier,
-  resolveAccountQuotaWeight,
+  isClaudeEligibleAccount,
   resolveAccountTier,
   resolveUltraTier,
   type ResolvedTier,
@@ -38,12 +38,10 @@ import type {
   AccountCardUiModel,
   AccountProChannelTier,
   AccountStatus,
-  AccountTier,
   ModelAvailabilityStatus,
 } from './accountAnomaly.ts';
 import type {
   AccountInfo,
-  AccountQuotaSnapshot,
   ModelQuotaInfo,
 } from '../../types';
 
@@ -109,14 +107,6 @@ export const DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS = 60;
 
 export { maskEmail } from '../../utils/privacy.ts';
 
-function normalizeTier(tier?: string | null): AccountTier {
-  const t = String(tier || '').toUpperCase();
-  if (t === 'ULTRA') return 'ULTRA';
-  if (t === 'ENTERPRISE') return 'ENTERPRISE';
-  if (t === 'PRO') return 'PRO';
-  return 'FREE';
-}
-
 function normalizeStatus(status?: string | null): AccountStatus {
   const s = String(status || '').toUpperCase();
   if (s === 'ACTIVE') return 'ACTIVE';
@@ -136,7 +126,7 @@ function normalizeAvailability(status?: string | null): ModelAvailabilityStatus 
 /** 将核心领域 AccountInfo 映射为表现层脱敏的 AccountCardUiModel */
 export function toUiModel(account: AccountInfo): AccountCardUiModel {
   const email = account.profile?.email || '';
-  const tier = normalizeTier(account.profile?.tier);
+  const tier = normalizeProfileTier(account.profile?.tier);
   const status = normalizeStatus(account.status);
   const claudeStatus = normalizeAvailability(account.claude_status);
   const tags = account.tags || [];
@@ -181,43 +171,6 @@ export function isProxyValid(proxy?: AccountProxyConfig | null): boolean {
 }
 
 // 配额快照派生与分桶纯函数见 `./poolQuotaAggregator.ts`（通过顶部 `export *` 保持兼容导出）。
-
-// ============================================================================
-// 4. 账号视图角标与统计（1:1 对齐 AccountsViewTypes.kt）
-// ============================================================================
-
-/**
- * 判定账号是否具备 Claude 模型使用资格（1:1 对齐 isClaudeEligibleAccount）
- *
- * 快照权威排他原则：
- * 1. claudeStatus 明确 RESTRICTED → 直接判定无资格；
- * 2. 已有快照（非网络错误态）→ 快照为运行时权威数据，必须实际包含 Claude 模型或配额组；
- *    若快照中完全不包含 Claude 模型（如官方取消 Claude 下发），即使是商业付费账号也无资格；
- * 3. 无快照（冷启动离线态）→ 静态推测：PRO 且未携带 "jio" 标签。
- */
-export function isClaudeEligibleAccount(
-  account: AccountInfo,
-  snapshot?: AccountQuotaSnapshot | null
-): boolean {
-  if (normalizeAvailability(account.claude_status) === 'RESTRICTED') return false;
-
-  if (snapshot && !snapshot.isError) {
-    const groups = snapshot.groups || [];
-    const models = snapshot.models || [];
-    const hasClaude =
-      groups.some((g) => (g.family || '').toLowerCase() === 'claude') ||
-      models.some((m) => {
-        const fam = (m.family || '').toLowerCase();
-        const id = (m.id || '').toLowerCase();
-        return fam === 'claude' || id.includes('claude');
-      });
-    return hasClaude;
-  }
-
-  const tier = normalizeTier(account.profile?.tier);
-  const tags = account.tags || [];
-  return isPaidTier(tier) && !tags.some((t) => t.toLowerCase() === 'jio');
-}
 
 // ============================================================================
 // 5. 时间与倒计时格式化（1:1 对齐 TimeFormatters.kt / ModelQuotaUiExt.kt）

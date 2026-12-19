@@ -5,16 +5,21 @@
  *   周耗尽锁死 5h 修正、换号阈值受限统计与池内成员明细。
  */
 import {
-  isPaidTier,
-  resolveAccountQuotaWeight,
-  resolveAccountTier,
-  resolveUltraTier,
+  isClaudeEligibleAccount,
+  resolvePoolCapacity,
   type ResolvedTier,
   type UltraTier,
 } from './tierResolver.ts';
+import {
+  createWindowAccumulator,
+  finalizeWindow,
+  recordWindowSample,
+  resolveFutureResetSec,
+  type PoolWindowQuota,
+  type WindowAccumulator,
+} from './poolQuotaWindows.ts';
 import { representativeQuotaWindows } from './quotaBuckets.ts';
 import {
-  clampQuotaPercent2,
   isQuotaTrulyExhausted,
   isQuotaTrulyFull,
   isValidQuotaItem,
@@ -41,6 +46,7 @@ import {
 } from './accountAnomaly.ts';
 import { effectiveProChannelTier, normalizedDisplayGroups } from './quotaSnapshotGroups.ts';
 
+export { formatPoolCapacityPercent, type PoolWindowQuota } from './poolQuotaWindows.ts';
 export {
   effectiveProChannelTier,
   extractAppealUrl,
@@ -57,30 +63,6 @@ export {
 };
 
 const DISPLAY_FAMILIES = [['gemini', 'Gemini'], ['claude', 'Claude']] as const;
-
-export interface PoolWindowQuota {
-  remainingSum: number;
-  validAccounts: number;
-  /** 按 Free=0.25×、Pro=1×、Ultra=5×/20× 折算后的剩余等效 Pro 容量 */
-  remainingWeight: number;
-  /** 按 Free=0.25×、Pro=1×、Ultra=5×/20× 折算后的总等效 Pro 容量 */
-  totalWeight: number;
-  /** 以 1 Pro = 100% 累加的剩余百分比（Free=25%、Pro=100%、Ultra=500%/2000%） */
-  remainingCapacityPercent: number;
-  /** 以 1 Pro = 100% 累加的总容量上限百分比（如 2300） */
-  totalCapacityPercent: number;
-  /** 高于换号阈值且未被周耗尽锁死的可调度账号数 */
-  schedulableAccounts: number;
-  /** 0 < 余量 <= 换号阈值 的受限账号数 */
-  belowThresholdAccounts: number;
-  /** 5h 尚有余量但因周耗尽而锁死的账号数 */
-  weeklyLockedAccounts: number;
-  /** 真正耗尽（0%）的账号数 */
-  exhaustedAccounts: number;
-  /** 受限/耗尽账号中最早的重置时间戳（Unix 秒） */
-  earliestResetAt: number | null;
-  overallPercentage: number;
-}
 
 export interface PoolTierBreakdown {
   ultra20x: number;
@@ -133,141 +115,9 @@ export interface PoolFamilyQuotaSummary {
   members: PoolMemberQuotaItem[];
 }
 
-/**
- * 格式化 Pro 累加百分比数值（不含 `%` 符号，1 Pro = 100%）：
- * - 真正耗尽返回 "0"，真正满额返回上限整数（如 "2300"）；
- * - 微弱正余量（<1%）保留至多 2 位小数（最低 "0.01"），避免伪装成 "0%"；
- * - 未真正满额时四舍五入不越过上限（如 2299.6/2300 显示 "2299"），避免伪装成满额。
- */
-export function formatPoolCapacityPercent(
-  quota: Pick<PoolWindowQuota, 'remainingCapacityPercent' | 'totalCapacityPercent' | 'overallPercentage'>,
-): string {
-  const { remainingCapacityPercent: raw, totalCapacityPercent: total, overallPercentage } = quota;
-  if (!Number.isFinite(raw) || raw <= 0 || overallPercentage <= 0) return '0';
-  if (overallPercentage >= 100 || raw >= total) return String(Math.round(total));
-  if (raw < 1) {
-    const clamped = Math.max(0.01, Math.round(raw * 100) / 100);
-    return clamped.toFixed(2).replace(/\.?0+$/, '');
-  }
-  const rounded = Math.round(raw);
-  const maxNotFull = Math.max(1, Math.round(total) - 1);
-  return String(Math.min(rounded, maxNotFull));
-}
-
 interface PoolQuotaCalculationOptions {
   candidateMinPercent?: number;
   nowEpochSeconds?: number;
-}
-
-interface WindowAccumulator {
-  weightedSum: number;
-  validAccounts: number;
-  totalWeight: number;
-  schedulableAccounts: number;
-  belowThresholdAccounts: number;
-  weeklyLockedAccounts: number;
-  exhaustedAccounts: number;
-  fullAccounts: number;
-  earliestResetAt: number | null;
-}
-
-function createWindowAccumulator(): WindowAccumulator {
-  return {
-    weightedSum: 0,
-    validAccounts: 0,
-    totalWeight: 0,
-    schedulableAccounts: 0,
-    belowThresholdAccounts: 0,
-    weeklyLockedAccounts: 0,
-    exhaustedAccounts: 0,
-    fullAccounts: 0,
-    earliestResetAt: null,
-  };
-}
-
-function resolveFutureResetSec(bucket: ModelQuotaInfo | null, nowSec: number): number | null {
-  if (!bucket) return null;
-  const raw = Number.isFinite(bucket.resetTimeEpochSeconds)
-    ? bucket.resetTimeEpochSeconds!
-    : bucket.resetTimeIso
-      ? Math.floor(Date.parse(bucket.resetTimeIso) / 1000)
-      : NaN;
-  return Number.isFinite(raw) && raw > nowSec ? raw : null;
-}
-
-function recordEarliestReset(acc: WindowAccumulator, resetAt: number | null) {
-  if (resetAt == null) return;
-  if (acc.earliestResetAt == null || resetAt < acc.earliestResetAt) {
-    acc.earliestResetAt = resetAt;
-  }
-}
-
-function finalizeWindow(acc: WindowAccumulator): PoolWindowQuota | null {
-  if (acc.validAccounts <= 0 || acc.totalWeight <= 0) return null;
-  const totalWeight = Math.round(acc.totalWeight * 100) / 100;
-  const totalCapacityPercent = Math.round(totalWeight * 100);
-  const remainingWeight = Math.round((acc.weightedSum / 100) * 100) / 100;
-  const trulyFull = acc.fullAccounts === acc.validAccounts;
-  const trulyExhausted = acc.exhaustedAccounts + acc.weeklyLockedAccounts === acc.validAccounts;
-  const remainingCapacityPercent = trulyExhausted
-    ? 0
-    : trulyFull
-      ? totalCapacityPercent
-      : Math.min(totalCapacityPercent, Math.max(0, Math.round(acc.weightedSum * 100) / 100));
-  return {
-    remainingSum: Math.round(acc.weightedSum * 100) / 100,
-    validAccounts: acc.validAccounts,
-    remainingWeight: trulyExhausted ? 0 : Math.min(totalWeight, Math.max(0, remainingWeight)),
-    totalWeight,
-    remainingCapacityPercent,
-    totalCapacityPercent,
-    schedulableAccounts: acc.schedulableAccounts,
-    belowThresholdAccounts: acc.belowThresholdAccounts,
-    weeklyLockedAccounts: acc.weeklyLockedAccounts,
-    exhaustedAccounts: acc.exhaustedAccounts,
-    earliestResetAt: acc.earliestResetAt,
-    overallPercentage: clampQuotaPercent2(acc.weightedSum / acc.totalWeight, {
-      trulyFull,
-      trulyExhausted,
-    }),
-  };
-}
-
-function resolveEffectiveMemberTier(
-  account: AccountInfo,
-  snapshot: AccountQuotaSnapshot | undefined,
-): ResolvedTier {
-  const resolved = resolveAccountTier(snapshot);
-  if (resolved) return resolved;
-  const fallback = String(account.profile?.tier || '').trim().toUpperCase();
-  if (fallback === 'ULTRA') return 'ULTRA';
-  if (fallback === 'ENTERPRISE') return 'ENTERPRISE';
-  if (fallback === 'PRO') return 'PRO';
-  return 'FREE';
-}
-
-function isEligibleForFamily(
-  account: AccountInfo,
-  snapshot: AccountQuotaSnapshot | undefined,
-  family: 'gemini' | 'claude',
-): boolean {
-  if (family !== 'claude') return true;
-  if (String(account.claude_status || '').toUpperCase() === 'RESTRICTED') return false;
-  if (snapshot && !snapshot.isError) {
-    const groups = snapshot.groups || [];
-    const models = snapshot.models || [];
-    return (
-      groups.some((g) => (g.family || '').toLowerCase() === 'claude') ||
-      models.some((m) => {
-        const fam = (m.family || '').toLowerCase();
-        const id = (m.id || '').toLowerCase();
-        return fam === 'claude' || id.includes('claude');
-      })
-    );
-  }
-  const tier = resolveEffectiveMemberTier(account, snapshot);
-  const tags = account.tags || [];
-  return isPaidTier(tier) && !tags.some((t) => t.toLowerCase() === 'jio');
 }
 
 function addTierCount(breakdown: PoolTierBreakdown, tier: ResolvedTier, ultraTier: UltraTier | null) {
@@ -322,36 +172,6 @@ interface MemberBucketMetrics {
   weeklyRaw: number;
   fiveHourResetAt: number | null;
   weeklyResetAt: number | null;
-}
-
-function recordWindowSample(
-  acc: WindowAccumulator,
-  rawPercent: number,
-  weight: number,
-  opts: {
-    exhausted: boolean;
-    weeklyLocked?: boolean;
-    belowThreshold: boolean;
-    full: boolean;
-    resetAt: number | null;
-  },
-) {
-  acc.weightedSum += rawPercent * weight;
-  acc.validAccounts += 1;
-  acc.totalWeight += weight;
-  if (opts.weeklyLocked) {
-    acc.weeklyLockedAccounts += 1;
-    recordEarliestReset(acc, opts.resetAt);
-  } else if (opts.exhausted) {
-    acc.exhaustedAccounts += 1;
-    recordEarliestReset(acc, opts.resetAt);
-  } else if (opts.belowThreshold) {
-    acc.belowThresholdAccounts += 1;
-    recordEarliestReset(acc, opts.resetAt);
-  } else {
-    acc.schedulableAccounts += 1;
-  }
-  if (opts.full) acc.fullAccounts += 1;
 }
 
 function updateFiveHourAccumulators(
@@ -471,9 +291,6 @@ function aggregateFamilyQuota(
   threshold: number,
   nowSec: number,
 ): PoolFamilyQuotaSummary | null {
-  const familyEntries = entries.filter((e) => isEligibleForFamily(e.account, e.snapshot, family));
-  if (familyEntries.length === 0) return null;
-
   const rawFiveHourAcc = createWindowAccumulator();
   const effFiveHourAcc = createWindowAccumulator();
   const weeklyAcc = createWindowAccumulator();
@@ -481,12 +298,19 @@ function aggregateFamilyQuota(
   const tierBreakdown: PoolTierBreakdown = { ultra20x: 0, ultra5x: 0, pro: 0, enterprise: 0, free: 0 };
   const members: PoolMemberQuotaItem[] = [];
 
-  for (const entry of familyEntries) {
+  let syncedMembers = 0;
+  let schedulableMembers = 0;
+  for (const entry of entries) {
+    if (family === 'claude' && !isClaudeEligibleAccount(entry.account, entry.snapshot, entry.tier)) continue;
     addTierCount(tierBreakdown, entry.tier, entry.ultraTier);
-    members.push(
-      accumulateMemberWindows(entry, family, threshold, nowSec, rawFiveHourAcc, effFiveHourAcc, weeklyAcc, effCapAcc),
+    const member = accumulateMemberWindows(
+      entry, family, threshold, nowSec, rawFiveHourAcc, effFiveHourAcc, weeklyAcc, effCapAcc,
     );
+    members.push(member);
+    if (member.status !== 'unsynced') syncedMembers += 1;
+    if (member.status === 'ready') schedulableMembers += 1;
   }
+  if (members.length === 0) return null;
 
   members.sort((a, b) => b.weight - a.weight || a.email.localeCompare(b.email));
 
@@ -496,8 +320,6 @@ function aggregateFamilyQuota(
   const effectiveCapacity = finalizeWindow(effCapAcc);
   if (!fiveHour && !weekly && !effectiveCapacity) return null;
 
-  const syncedMembers = members.filter((m) => m.status !== 'unsynced').length;
-  const schedulableMembers = members.filter((m) => m.status === 'ready').length;
   const totalCapacityPercent = Math.round(members.reduce((sum, m) => sum + m.weight, 0) * 100);
   return {
     family,
@@ -506,11 +328,11 @@ function aggregateFamilyQuota(
     effectiveFiveHour,
     weekly,
     effectiveCapacity,
-    totalPoolMembers: familyEntries.length,
+    totalPoolMembers: members.length,
     schedulableMembers,
     totalCapacityPercent,
     syncedMembers,
-    unsyncedMembers: familyEntries.length - syncedMembers,
+    unsyncedMembers: members.length - syncedMembers,
     tierBreakdown,
     members,
   };
@@ -533,15 +355,11 @@ export function calculatePoolQuotaSummaries(
     .filter((acc) => isAccountPoolMember(acc, quotas[acc.id], excludedAccountIds))
     .map((acc) => {
       const snapshot = quotas[acc.id];
-      const tier = resolveEffectiveMemberTier(acc, snapshot);
-      const ultraTier = tier === 'ULTRA' ? resolveUltraTier(snapshot, acc.ultra_tier).tier : null;
       return {
         account: acc,
         snapshot,
         groups: normalizedDisplayGroups(snapshot),
-        tier,
-        ultraTier,
-        weight: resolveAccountQuotaWeight(snapshot, acc.profile?.tier, acc.ultra_tier),
+        ...resolvePoolCapacity(snapshot, acc.profile?.tier, acc.ultra_tier),
       };
     });
 

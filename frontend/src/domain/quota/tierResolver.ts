@@ -11,6 +11,7 @@
  * 2. 有快照时以快照为准，绝不回退账号资料里的静态猜测；
  * 3. 快照里没有付费计划证据时视为 Free。
  */
+import type { AccountInfo, AccountQuotaSnapshot } from '../../types';
 import { isCredentialFailureMessage } from './credentialFailure.ts';
 
 export type ResolvedTier = 'FREE' | 'PRO' | 'ULTRA' | 'ENTERPRISE';
@@ -143,6 +144,45 @@ export function resolveUltraTier(
   return { tier: '5x', multiplier: 5, source: 'default' };
 }
 
+export function normalizeProfileTier(tier?: string | null): ResolvedTier {
+  const t = String(tier || '').toUpperCase();
+  if (t === 'ULTRA') return 'ULTRA';
+  if (t === 'ENTERPRISE') return 'ENTERPRISE';
+  if (t === 'PRO') return 'PRO';
+  return 'FREE';
+}
+
+/**
+ * 为账号列表和号池汇总判断 Claude 展示资格。
+ *
+ * 快照权威排他原则：
+ * 1. claudeStatus 明确 RESTRICTED → 直接判定无资格；
+ * 2. 已有快照（非网络错误态）→ 快照为运行时权威数据，必须实际包含 Claude 模型或配额组；
+ *    若快照中完全不包含 Claude 模型（如官方取消 Claude 下发），即使是商业付费账号也无资格；
+ * 3. 无有效快照时使用展示层传入的套餐和标签。仅供界面筛选，不替代网关的模型权限准入。
+ */
+export function isClaudeEligibleAccount(
+  account: AccountInfo,
+  snapshot?: AccountQuotaSnapshot | null,
+  fallbackTier?: ResolvedTier,
+): boolean {
+  if (String(account.claude_status || '').toUpperCase() === 'RESTRICTED') return false;
+
+  if (snapshot && !snapshot.isError) {
+    const groups = snapshot.groups || [];
+    const models = snapshot.models || [];
+    return groups.some((g) => (g.family || '').toLowerCase() === 'claude') ||
+      models.some((m) => {
+        const fam = (m.family || '').toLowerCase();
+        const id = (m.id || '').toLowerCase();
+        return fam === 'claude' || id.includes('claude');
+      });
+  }
+
+  const tags = account.tags || [];
+  return isPaidTier(fallbackTier ?? normalizeProfileTier(account.profile?.tier)) && !tags.some((t) => t.toLowerCase() === 'jio');
+}
+
 /**
  * 计算账号在号池额度聚合中的容量倍率（以 Pro = 1× 为基准）：
  * - Free：0.25× Pro（Pro 为 Free 的 4 倍，且 Free 仅周重置）；
@@ -150,29 +190,18 @@ export function resolveUltraTier(
  * - Ultra 5×（$99）：5× Pro；
  * - Ultra 20×（$199）：20× Pro。
  */
-export function resolveAccountQuotaWeight(
+export function resolvePoolCapacity(
   snapshot?: TierEvidence | null,
   fallbackTier?: string | null,
   manualUltraTier?: string | null,
-): number {
-  const resolved = resolveAccountTier(snapshot);
-  const rawFallback = String(fallbackTier || '').trim().toUpperCase();
-  const effectiveTier: ResolvedTier =
-    resolved ??
-    (rawFallback === 'ULTRA'
-      ? 'ULTRA'
-      : rawFallback === 'ENTERPRISE'
-        ? 'ENTERPRISE'
-        : rawFallback === 'PRO'
-          ? 'PRO'
-          : 'FREE');
-  if (effectiveTier === 'ULTRA') {
-    return resolveUltraTier(snapshot, manualUltraTier).multiplier;
-  }
-  if (effectiveTier === 'FREE') {
-    return 0.25;
-  }
-  return 1;
+) {
+  const tier = resolveAccountTier(snapshot) ?? normalizeProfileTier(String(fallbackTier || '').trim());
+  const ultra = tier === 'ULTRA' ? resolveUltraTier(snapshot, manualUltraTier) : null;
+  return {
+    tier,
+    ultraTier: ultra?.tier ?? null,
+    weight: ultra?.multiplier ?? (tier === 'FREE' ? 0.25 : 1),
+  };
 }
 
 /** 账号筛选分组：三档订阅 + 不可用 + 未拉取。 */

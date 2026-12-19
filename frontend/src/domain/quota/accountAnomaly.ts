@@ -4,7 +4,7 @@
 import type { AccountProxyConfig } from '../../types/ipc';
 import type { AccountInfo, AccountQuotaSnapshot, QuotaGroup } from '../../types';
 import { isCredentialFailureMessage } from './credentialFailure.ts';
-import type { UltraTier } from './tierResolver.ts';
+import type { ResolvedTier, UltraTier } from './tierResolver.ts';
 
 /** 模型可用性状态（1:1 对齐 ModelAvailabilityStatus / ClaudeStatus） */
 export type ModelAvailabilityStatus = 'AVAILABLE' | 'RATE_LIMITED' | 'RESTRICTED' | 'UNTESTED';
@@ -13,7 +13,6 @@ export type ModelAvailabilityStatus = 'AVAILABLE' | 'RATE_LIMITED' | 'RESTRICTED
 export type AccountStatus = 'ACTIVE' | 'STANDBY' | 'EXPIRED' | 'ERROR';
 
 /** 账号等级 */
-export type AccountTier = 'FREE' | 'PRO' | 'ULTRA' | 'ENTERPRISE';
 
 /** Pro 渠道层级 */
 export type AccountProChannelTier =
@@ -27,7 +26,7 @@ export interface AccountCardUiModel {
   email: string;
   name: string;
   avatarUrl?: string | null;
-  tier: AccountTier;
+  tier: ResolvedTier;
   ultraTier?: UltraTier | null;
   claudeStatus: ModelAvailabilityStatus;
   tags: string[];
