@@ -118,7 +118,7 @@ func (m *OAuthFlowManager) StartOAuthFlow(openBrowser bool) (*OAuthURLResponse, 
 	state := generateOAuthToken()
 	codeVerifier := generateOAuthToken()
 	codeChallenge := generateCodeChallenge(codeVerifier)
-	redirectURI := fmt.Sprintf("http://localhost:%d/auth/callback", port)
+	redirectURI := fmt.Sprintf("http://localhost:%d"+oauthCallbackPath, port)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	flow := &activeOAuthFlow{
@@ -251,27 +251,15 @@ func (m *OAuthFlowManager) ExchangeTokenAndFetchProfile(code string) (*model.Acc
 	return m.exchangeTokenAndFetchProfile(flow, code)
 }
 
-func (m *OAuthFlowManager) exchangeTokenAndFetchProfile(flow *activeOAuthFlow, code string) (*model.AccountInfo, error) {
-	verifier := ""
-	redirectURI := "http://localhost/auth/callback"
-	ctx := context.Background()
-	if flow != nil {
-		flow.exchangeMu.Lock()
-		defer flow.exchangeMu.Unlock()
-		if flow.ctx != nil {
-			ctx = flow.ctx
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
-		}
-		if flow.lastAccount != nil && flow.lastCode == code {
-			return flow.lastAccount, nil
-		}
-		verifier = flow.codeVerifier
-		redirectURI = flow.redirectURI
-	}
+type codeExchangeResponse struct {
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
+	ExpiresIn    int64  `json:"expires_in"`
+	TokenType    string `json:"token_type"`
+	IDToken      string `json:"id_token"`
+}
 
-	// 1. 发起 Token 兑换
+func (m *OAuthFlowManager) exchangeCode(ctx context.Context, client *http.Client, code, verifier, redirectURI string) (*codeExchangeResponse, error) {
 	form := url.Values{}
 	form.Set("client_id", GoogleClientID)
 	form.Set("client_secret", GoogleClientSecret)
@@ -282,7 +270,6 @@ func (m *OAuthFlowManager) exchangeTokenAndFetchProfile(flow *activeOAuthFlow, c
 		form.Set("code_verifier", verifier)
 	}
 
-	client := m.resolveHTTPClient(nil, nil)
 	resp, err := doOAuthRequestWithRetry(
 		ctx,
 		client,
@@ -305,18 +292,39 @@ func (m *OAuthFlowManager) exchangeTokenAndFetchProfile(flow *activeOAuthFlow, c
 		return nil, fmt.Errorf("Token 兑换错误 (HTTP %d): %s", resp.StatusCode, string(body))
 	}
 
-	var tokenResp struct {
-		AccessToken  string `json:"access_token"`
-		RefreshToken string `json:"refresh_token"`
-		ExpiresIn    int64  `json:"expires_in"`
-		TokenType    string `json:"token_type"`
-		IDToken      string `json:"id_token"`
-	}
+	var tokenResp codeExchangeResponse
 	if err := json.Unmarshal(body, &tokenResp); err != nil {
 		return nil, fmt.Errorf("解析 Token 响应失败: %w", err)
 	}
 
-	// 2. 获取用户 Profile
+	return &tokenResp, nil
+}
+
+func (m *OAuthFlowManager) exchangeTokenAndFetchProfile(flow *activeOAuthFlow, code string) (*model.AccountInfo, error) {
+	verifier := ""
+	redirectURI := "http://localhost" + oauthCallbackPath
+	ctx := context.Background()
+	if flow != nil {
+		flow.exchangeMu.Lock()
+		defer flow.exchangeMu.Unlock()
+		if flow.ctx != nil {
+			ctx = flow.ctx
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
+		if flow.lastAccount != nil && flow.lastCode == code {
+			return flow.lastAccount, nil
+		}
+		verifier = flow.codeVerifier
+		redirectURI = flow.redirectURI
+	}
+
+	client := m.resolveHTTPClient(nil, nil)
+	tokenResp, err := m.exchangeCode(ctx, client, code, verifier, redirectURI)
+	if err != nil {
+		return nil, err
+	}
 	userInfo, err := m.fetchGoogleUserInfo(ctx, client, tokenResp.AccessToken)
 	if err != nil {
 		return nil, err
@@ -434,11 +442,4 @@ func generateOAuthToken() string {
 func generateCodeChallenge(verifier string) string {
 	h := sha256.Sum256([]byte(verifier))
 	return base64.RawURLEncoding.EncodeToString(h[:])
-}
-
-func trySend[T any](ch chan<- T, val T) {
-	select {
-	case ch <- val:
-	default:
-	}
 }

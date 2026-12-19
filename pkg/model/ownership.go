@@ -110,9 +110,14 @@ type ExtensionReceipt struct {
 	RemovedFields map[string]json.RawMessage `json:"removedFields"`
 }
 
+// 无自定义解码方法的收据类型，用于字段归一化后解码，避免递归调用 UnmarshalJSON。
+type environmentFields EnvironmentReceipt
+type ideFields IdeReceipt
+type extensionFields ExtensionReceipt
+
 // 读取环境与设置收据时，将早期 Go 的 snake_case 别名归入对应的 camelCase 字段。
 // 两种拼写同时出现时必须相等，不能把显式 null/空串当作缺失再回退。
-func decodeOwnershipReceipt(data []byte, target any, aliases map[string]string, booleanFields ...string) error {
+func decodeOwnershipReceipt[T environmentFields | ideFields | extensionFields](data []byte, target *T, aliases map[string]string, booleanFields ...string) error {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return err
@@ -159,8 +164,7 @@ func decodeOwnershipReceipt(data []byte, target any, aliases map[string]string, 
 }
 
 func (r *EnvironmentReceipt) UnmarshalJSON(data []byte) error {
-	type plain EnvironmentReceipt
-	var value plain
+	var value environmentFields
 	if err := decodeOwnershipReceipt(data, &value, map[string]string{
 		"managedEndpoint": "managed_endpoint", "originalEndpoint": "original_endpoint",
 		"appOwner": "app_owner", "cliOwner": "cli_owner",
@@ -174,9 +178,8 @@ func (r *EnvironmentReceipt) UnmarshalJSON(data []byte) error {
 }
 
 func (r *IdeReceipt) UnmarshalJSON(data []byte) error {
-	type plain IdeReceipt
-	var value plain
-	if err := decodeOwnershipReceipt(data, &value, settingsReceiptAliases); err != nil {
+	var value ideFields
+	if err := decodeOwnershipReceipt(data, &value, settingsReceiptAliases()); err != nil {
 		return err
 	}
 	*r = IdeReceipt(value)
@@ -184,18 +187,19 @@ func (r *IdeReceipt) UnmarshalJSON(data []byte) error {
 }
 
 func (r *ExtensionReceipt) UnmarshalJSON(data []byte) error {
-	type plain ExtensionReceipt
-	var value plain
-	if err := decodeOwnershipReceipt(data, &value, settingsReceiptAliases); err != nil {
+	var value extensionFields
+	if err := decodeOwnershipReceipt(data, &value, settingsReceiptAliases()); err != nil {
 		return err
 	}
 	*r = ExtensionReceipt(value)
 	return nil
 }
 
-var settingsReceiptAliases = map[string]string{
-	"settingsPath": "settings_path", "managedEndpoint": "managed_endpoint", "originalContent": "original_content",
-	"previousManagedEndpoint": "previous_managed_endpoint", "removedFields": "removed_fields",
+func settingsReceiptAliases() map[string]string {
+	return map[string]string{
+		"settingsPath": "settings_path", "managedEndpoint": "managed_endpoint", "originalContent": "original_content",
+		"previousManagedEndpoint": "previous_managed_endpoint", "removedFields": "removed_fields",
+	}
 }
 
 // HostControlResult 宿主进程与服务控制回执

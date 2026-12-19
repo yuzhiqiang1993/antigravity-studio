@@ -82,7 +82,7 @@ func (s *HostOwnershipStore) EnableExtension(proxyPort int, settingsPath string)
 			return err
 		}
 	}
-	if err := s.atomicWriteJSON(s.extFile, receipt); err != nil {
+	if err := writeJSONReceipt(s.extFile, receipt); err != nil {
 		return err
 	}
 	if updated != content {
@@ -201,7 +201,7 @@ func (s *HostOwnershipStore) EnableIde(proxyPort int, settingsPath string) error
 			receipt.PreviousManagedEndpoint = prev.ManagedEndpoint
 		}
 	}
-	if err := s.atomicWriteJSON(s.ideFile, receipt); err != nil {
+	if err := writeJSONReceipt(s.ideFile, receipt); err != nil {
 		return err
 	}
 
@@ -214,7 +214,7 @@ func (s *HostOwnershipStore) EnableIde(proxyPort int, settingsPath string) error
 	}
 	if receipt.PreviousManagedEndpoint != "" {
 		receipt.PreviousManagedEndpoint = ""
-		return s.atomicWriteJSON(s.ideFile, receipt)
+		return writeJSONReceipt(s.ideFile, receipt)
 	}
 	return nil
 }

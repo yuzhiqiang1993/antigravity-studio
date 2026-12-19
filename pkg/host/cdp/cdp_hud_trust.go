@@ -19,12 +19,8 @@ type cdpRootFrame struct {
 }
 
 func (s *cdpHostSession) rootFrame(ctx context.Context, sessionID string) (cdpRootFrame, error) {
-	var tree struct {
-		FrameTree struct {
-			Frame cdpRootFrame `json:"frame"`
-		} `json:"frameTree"`
-	}
-	err := s.call(ctx, sessionID, "Page.getFrameTree", nil, &tree)
+	var tree frameTreeResult
+	err := s.call(ctx, sessionID, "Page.getFrameTree", nil, decodeCDP(&tree))
 	if err == nil && tree.FrameTree.Frame.ID == "" {
 		err = errors.New("缺少根 frame ID")
 	}

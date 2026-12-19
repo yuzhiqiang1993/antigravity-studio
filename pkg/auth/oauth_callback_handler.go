@@ -46,7 +46,7 @@ func ExtractAuthCode(rawInput string) (string, error) {
 func (m *OAuthFlowManager) callbackHandler(flow *activeOAuthFlow) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/app-icon.png", handleAppIcon)
-	mux.HandleFunc("/auth/callback", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc(oauthCallbackPath, func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		callbackState := q.Get("state")
 		code := q.Get("code")
@@ -57,7 +57,7 @@ func (m *OAuthFlowManager) callbackHandler(flow *activeOAuthFlow) http.Handler {
 				"授权失败",
 				"Google 返回错误："+authErr,
 				"关掉这个标签页，回到客户端重新发起授权。")
-			trySend(flow.errChan, fmt.Errorf("google auth error: %s", authErr))
+			flow.reportError(fmt.Errorf("google auth error: %s", authErr))
 			return
 		}
 
@@ -66,7 +66,7 @@ func (m *OAuthFlowManager) callbackHandler(flow *activeOAuthFlow) http.Handler {
 				"授权校验未通过",
 				"回调状态校验失败，授权链接可能已失效或来自其他窗口。",
 				"关掉这个标签页，回到客户端重新发起授权。")
-			trySend(flow.errChan, fmt.Errorf("state mismatch or missing code"))
+			flow.reportError(fmt.Errorf("state mismatch or missing code"))
 			return
 		}
 
@@ -77,7 +77,7 @@ func (m *OAuthFlowManager) callbackHandler(flow *activeOAuthFlow) http.Handler {
 				"授权未完成",
 				"向 Google 换取凭据失败："+err.Error(),
 				"请检查系统代理或 Studio「设置 → 网络代理」配置后，回到客户端重新发起授权，或复制浏览器地址栏链接粘贴至客户端重试。")
-			trySend(flow.errChan, err)
+			flow.reportError(err)
 			return
 		}
 
@@ -86,10 +86,23 @@ func (m *OAuthFlowManager) callbackHandler(flow *activeOAuthFlow) http.Handler {
 			"Google 账号已成功关联，额度数据正在同步。",
 			"可以关掉这个标签页了，回到客户端即可继续使用。")
 
-		trySend(flow.accountChan, acc)
+		select {
+		case flow.accountChan <- acc:
+		default:
+		}
 		// 异步关闭监听，避免在当前回调请求内同步等待 server.Shutdown 超时，
 		// 且保证已写入的 flow.accountChan 先被等待方消费。
 		go m.finishFlow(flow)
 	})
 	return mux
+}
+
+const oauthCallbackPath = "/auth/callback"
+
+// 回调可能重入，不让过期错误阻塞 HTTP 响应。
+func (flow *activeOAuthFlow) reportError(err error) {
+	select {
+	case flow.errChan <- err:
+	default:
+	}
 }

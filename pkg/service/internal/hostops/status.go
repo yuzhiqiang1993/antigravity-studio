@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -78,13 +79,6 @@ func (s *Service) HostPathExists(targetPath string) bool {
 	return err == nil
 }
 
-func versionKey(ht model.HostType) string {
-	if ht == model.HostTypeVSCode {
-		return model.HostTypeExtension
-	}
-	return string(ht)
-}
-
 const versionCheckTimeout = 10 * time.Second
 
 // CheckHostVersions 强制或非强制检测所有宿主组件最新版本
@@ -94,14 +88,14 @@ func (s *Service) CheckHostVersions(force bool) []model.HostDetailedStatus {
 	if s.Manager != nil && s.Manager.GetVersionChecker() != nil {
 		versions := make(map[string]string, len(hosts))
 		for _, h := range hosts {
-			key := versionKey(h.Type)
+			key := host.VersionKey(h.Type)
 			versions[key] = h.Version
 		}
 		ctx, cancel := context.WithTimeout(s.Tasks.OperationContext(), versionCheckTimeout)
 		defer cancel()
 		results := s.Manager.GetVersionChecker().CheckAll(ctx, versions, force)
 		for i := range hosts {
-			key := versionKey(hosts[i].Type)
+			key := host.VersionKey(hosts[i].Type)
 			if verInfo, ok := results[key]; ok && verInfo.LatestVersion != "" {
 				hosts[i].LatestVersion = verInfo.LatestVersion
 				hosts[i].HasUpdate = verInfo.HasUpdate

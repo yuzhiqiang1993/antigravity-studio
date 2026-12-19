@@ -347,7 +347,7 @@ func TestCDPBridgeOneOptimizePerBinding(t *testing.T) {
 					t.Error(err)
 					return
 				}
-				result := map[string]any{}
+				result := mockResult{}
 				switch cmd.Method {
 				case "Page.getFrameTree":
 
@@ -356,7 +356,7 @@ func TestCDPBridgeOneOptimizePerBinding(t *testing.T) {
 						loaderChanged = true
 					}
 					if loaderChanged {
-						result["frameTree"].(map[string]any)["frame"].(map[string]any)["loaderId"] = "other-loader"
+						result.FrameTree.Frame.LoaderID = "other-loader"
 					}
 				case "Runtime.enable":
 					if cmd.SessionID != owner {
@@ -386,7 +386,7 @@ func TestCDPBridgeOneOptimizePerBinding(t *testing.T) {
 					switch {
 					case strings.Contains(p.Expression, mockHUDDocumentCheck):
 						checkedWorld = p.UniqueID
-						result["result"] = map[string]any{"value": doc.documentValue()}
+						result.Result = doc.documentValue()
 					case strings.Contains(p.Expression, "mock-hud"):
 						injections = append(injections, p.UniqueID)
 						if holdHUD {
@@ -397,7 +397,7 @@ func TestCDPBridgeOneOptimizePerBinding(t *testing.T) {
 						replies = append(replies, p.UniqueID)
 					}
 				}
-				resp, _ := json.Marshal(map[string]any{"id": cmd.ID, "result": result})
+				resp, _ := json.Marshal(mockResponse{ID: cmd.ID, Result: &result})
 				_ = ws.writeText(resp)
 			}
 		}()
@@ -421,11 +421,8 @@ func TestCDPBridgeOneOptimizePerBinding(t *testing.T) {
 			}
 		}
 		binding := func(session string, contextID int64, payload string) {
-			p := map[string]any{"name": "__studioBridge", "payload": payload}
-			if contextID != 0 { // 0 用来模拟缺少 executionContextId 的事件。
-				p["executionContextId"] = contextID
-			}
-			params, _ := json.Marshal(p)
+			// 0 用来模拟缺少 executionContextId 的事件。
+			params, _ := json.Marshal(mockBinding{Name: "__studioBridge", Payload: payload, ExecutionContextID: contextID})
 			s.dispatchEvent(cdpWireMessage{Method: "Runtime.bindingCalled", SessionID: session, Params: params})
 		}
 		optimize := func(reqID string) string { return fmt.Sprintf(`{"reqId":%q,"action":"optimize_prompt"}`, reqID) }
@@ -902,9 +899,9 @@ func TestCDPAutoInjectionRetriesFailedTargets(t *testing.T) {
 				if !failing.Load() {
 					return false
 				}
-				response := map[string]any{"id": req.ID, "error": map[string]any{"code": -32000, "message": "temporary failure"}}
+				response := mockFailure(req.ID, -32000, "temporary failure")
 				if failure == "exception" {
-					response = map[string]any{"id": req.ID, "result": map[string]any{"exceptionDetails": map[string]any{"text": "temporary failure"}}}
+					response = mockResponse{ID: req.ID, Result: &mockResult{ExceptionDetails: map[string]string{"text": "temporary failure"}}}
 				}
 				raw, _ := json.Marshal(response)
 				_ = ws.writeText(raw)
@@ -1167,10 +1164,7 @@ func TestCDPAutoInjectionSkipsUnsupportedAutoAttach(t *testing.T) {
 	mock.handleRequest = func(ws *mockWSConn, req cdpWireMessage) bool {
 		if req.Method == "Target.setAutoAttach" && req.SessionID != "" {
 			autoAttachAttempts.Add(1)
-			raw, _ := json.Marshal(map[string]any{
-				"id":    req.ID,
-				"error": map[string]any{"code": -32601, "message": "'Target.setAutoAttach' wasn't found"},
-			})
+			raw, _ := json.Marshal(mockFailure(req.ID, -32601, "'Target.setAutoAttach' wasn't found"))
 			_ = ws.writeText(raw)
 			return true
 		}
@@ -1312,10 +1306,7 @@ func TestCDPManualStartInjectionRetriesPendingTargets(t *testing.T) {
 	failing.Store(true)
 	mock.handleRequest = func(ws *mockWSConn, req cdpWireMessage) bool {
 		if req.Method == "Runtime.evaluate" && strings.Contains(string(req.Params), "mock-hud") && failing.Load() {
-			raw, _ := json.Marshal(map[string]any{
-				"id":    req.ID,
-				"error": map[string]any{"code": -32000, "message": "temporary eval failure"},
-			})
+			raw, _ := json.Marshal(mockFailure(req.ID, -32000, "temporary eval failure"))
 			_ = ws.writeText(raw)
 			return true
 		}
@@ -1521,10 +1512,6 @@ type mockCDPTarget struct {
 
 const mockHUDDocumentCheck = "({hudURL:location.href,"
 
-func (t mockCDPTarget) documentValue() map[string]any {
-	return map[string]any{"hudURL": t.URL, "hasFooter": t.HasComposerFooter}
-}
-
 type mockCDPServer struct {
 	t      *testing.T
 	server *httptest.Server
@@ -1567,16 +1554,16 @@ func newMockCDPServer(t *testing.T, topTargets []mockCDPTarget) *mockCDPServer {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/json/version", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]string{
 			"Browser":              "Chrome/130.0.0.0",
 			"webSocketDebuggerUrl": fmt.Sprintf("ws://127.0.0.1:%d/devtools/browser/test-browser-id", m.port),
 		})
 	})
 	mux.HandleFunc("/json/list", func(w http.ResponseWriter, r *http.Request) {
 		m.mu.Lock()
-		var list []map[string]any
+		var list []map[string]string
 		for _, tgt := range m.targets {
-			list = append(list, map[string]any{
+			list = append(list, map[string]string{
 				"id":   tgt.TargetID,
 				"type": tgt.Type,
 				"url":  tgt.URL,
@@ -1644,15 +1631,8 @@ func (m *mockCDPServer) SendBindingCalled(targetID, name, payload string) {
 	if sessID == "" {
 		return
 	}
-	ev, _ := json.Marshal(map[string]any{
-		"method":    "Runtime.bindingCalled",
-		"sessionId": sessID,
-		"params": map[string]any{
-			"name":               name,
-			"executionContextId": 1,
-			"payload":            payload,
-		},
-	})
+	params, _ := json.Marshal(mockBinding{Name: name, ExecutionContextID: 1, Payload: payload})
+	ev := mockEvent("Runtime.bindingCalled", sessID, params)
 	for _, c := range conns {
 		_ = c.writeText(ev)
 	}
@@ -1667,10 +1647,8 @@ func (m *mockCDPServer) DestroyTarget(targetID string) {
 	conns := append([]*mockWSConn(nil), m.conns...)
 	m.mu.Unlock()
 
-	ev, _ := json.Marshal(map[string]any{
-		"method": "Target.targetDestroyed",
-		"params": map[string]any{"targetId": targetID},
-	})
+	params, _ := json.Marshal(mockTargetParams{TargetID: targetID})
+	ev := mockEvent("Target.targetDestroyed", "", params)
 	for _, c := range conns {
 		_ = c.writeText(ev)
 	}
@@ -1817,18 +1795,25 @@ func mockDocumentOrigin(rawURL string) string {
 	return u.Scheme + "://" + u.Host
 }
 
-func mockFrameTree(frameID, rawURL string) map[string]any {
-	return map[string]any{"frameTree": map[string]any{"frame": map[string]any{"id": frameID, "url": rawURL, "loaderId": "loader-" + frameID, "securityOrigin": mockDocumentOrigin(rawURL)}}}
-}
-
 func mockContextCreated(sessionID string, id int64, uniqueID, frameID string, isDefault bool) cdpWireMessage {
 	return mockContextAtOrigin(sessionID, id, uniqueID, frameID, isDefault, "file://")
 }
 
 func mockContextAtOrigin(sessionID string, id int64, uniqueID, frameID string, isDefault bool, origin string) cdpWireMessage {
-	params, _ := json.Marshal(map[string]any{"context": map[string]any{
-		"id": id, "uniqueId": uniqueID, "origin": origin, "auxData": map[string]any{"frameId": frameID, "isDefault": isDefault},
-	}})
+	var event struct {
+		Context struct {
+			ID       int64  `json:"id"`
+			UniqueID string `json:"uniqueId"`
+			Origin   string `json:"origin"`
+			Aux      struct {
+				FrameID string `json:"frameId"`
+				Default bool   `json:"isDefault"`
+			} `json:"auxData"`
+		} `json:"context"`
+	}
+	event.Context.ID, event.Context.UniqueID, event.Context.Origin = id, uniqueID, origin
+	event.Context.Aux.FrameID, event.Context.Aux.Default = frameID, isDefault
+	params, _ := json.Marshal(event)
 	return cdpWireMessage{Method: "Runtime.executionContextCreated", SessionID: sessionID, Params: params}
 }
 
@@ -1840,31 +1825,17 @@ func (m *mockCDPServer) handleCDPRequest(ws *mockWSConn, req cdpWireMessage) {
 	if m.handleRequest != nil && m.handleRequest(ws, req) {
 		return
 	}
-	sendReply := func(result any) {
-		b, _ := json.Marshal(map[string]any{
-			"id":     req.ID,
-			"result": result,
-		})
-		_ = ws.writeText(b)
-	}
-	sendEvent := func(method string, sessID string, params any) {
-		msg := map[string]any{
-			"method": method,
-			"params": params,
-		}
-		if sessID != "" {
-			msg["sessionId"] = sessID
-		}
-		b, _ := json.Marshal(msg)
+	sendReply := func(result mockResult) {
+		b, _ := json.Marshal(mockResponse{ID: req.ID, Result: &result})
 		_ = ws.writeText(b)
 	}
 
 	switch req.Method {
 	case "Target.setDiscoverTargets":
-		sendReply(map[string]any{})
+		sendReply(mockResult{})
 
 	case "Target.setAutoAttach":
-		sendReply(map[string]any{})
+		sendReply(mockResult{})
 		// 仅在父 webview 会话开启 setAutoAttach 时才推送其子 iframe（模拟真实 OOPIF 穿透）
 		if req.SessionID != "" {
 			m.mu.Lock()
@@ -1874,14 +1845,9 @@ func (m *mockCDPServer) handleCDPRequest(ws *mockWSConn, req cdpWireMessage) {
 			for _, kid := range kids {
 				kidSess, tgt, ok := m.attachTarget(kid.TargetID)
 				if ok {
-					sendEvent("Target.attachedToTarget", req.SessionID, map[string]any{
-						"sessionId": kidSess,
-						"targetInfo": map[string]any{
-							"targetId": tgt.TargetID,
-							"type":     tgt.Type,
-							"url":      tgt.URL,
-						},
-					})
+					info := tgt.info()
+					params, _ := json.Marshal(mockTargetParams{SessionID: kidSess, Target: &info})
+					_ = ws.writeText(mockEvent("Target.attachedToTarget", req.SessionID, params))
 				}
 			}
 		}
@@ -1895,19 +1861,15 @@ func (m *mockCDPServer) handleCDPRequest(ws *mockWSConn, req cdpWireMessage) {
 				isChild[k.TargetID] = true
 			}
 		}
-		var infos []map[string]any
+		var infos []mockTargetInfo
 		for _, tgt := range m.targets {
 			if isChild[tgt.TargetID] {
 				continue
 			}
-			infos = append(infos, map[string]any{
-				"targetId": tgt.TargetID,
-				"type":     tgt.Type,
-				"url":      tgt.URL,
-			})
+			infos = append(infos, tgt.info())
 		}
 		m.mu.Unlock()
-		sendReply(map[string]any{"targetInfos": infos})
+		sendReply(mockResult{TargetInfos: &infos})
 
 	case "Target.attachToTarget":
 		var p struct {
@@ -1916,14 +1878,11 @@ func (m *mockCDPServer) handleCDPRequest(ws *mockWSConn, req cdpWireMessage) {
 		_ = json.Unmarshal(req.Params, &p)
 		sessID, _, ok := m.attachTarget(p.TargetID)
 		if !ok {
-			b, _ := json.Marshal(map[string]any{
-				"id":    req.ID,
-				"error": map[string]any{"code": -32000, "message": "target not found"},
-			})
+			b, _ := json.Marshal(mockFailure(req.ID, -32000, "target not found"))
 			_ = ws.writeText(b)
 			return
 		}
-		sendReply(map[string]any{"sessionId": sessID})
+		sendReply(mockResult{SessionID: sessID})
 
 	case "Page.getFrameTree":
 		m.mu.Lock()
@@ -1932,7 +1891,7 @@ func (m *mockCDPServer) handleCDPRequest(ws *mockWSConn, req cdpWireMessage) {
 		sendReply(mockFrameTree("frame-"+req.SessionID, rawURL))
 
 	case "Runtime.enable":
-		sendReply(map[string]any{})
+		sendReply(mockResult{})
 		// 只在首次 enable 时通知；失败恢复必须靠重试，而不是新事件。
 		if req.SessionID != "" && !ws.runtimeEnabled[req.SessionID] {
 			if ws.runtimeEnabled == nil {
@@ -1961,7 +1920,7 @@ func (m *mockCDPServer) handleCDPRequest(ws *mockWSConn, req cdpWireMessage) {
 			m.bindings[targetID] = append(m.bindings[targetID], p.Name)
 		}
 		m.mu.Unlock()
-		sendReply(map[string]any{})
+		sendReply(mockResult{})
 
 	case "Runtime.evaluate":
 		var p struct {
@@ -1985,14 +1944,14 @@ func (m *mockCDPServer) handleCDPRequest(ws *mockWSConn, req cdpWireMessage) {
 		}
 		m.mu.Unlock()
 
-		var val any = true
+		val := &mockValue{Value: json.RawMessage("true")}
 		if documentCheck {
 			val = tgt.documentValue()
 		}
-		sendReply(map[string]any{"result": map[string]any{"value": val}})
+		sendReply(mockResult{Result: val})
 
 	default:
-		sendReply(map[string]any{})
+		sendReply(mockResult{})
 	}
 }
 
