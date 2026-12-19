@@ -175,6 +175,34 @@ function TrendPeakAnimatedValue({
   );
 }
 
+function FocusedDimensionLabel({ dimension, color, onClear }: {
+  dimension: UsageTokenDimension;
+  color: string;
+  onClear: () => void;
+}) {
+  const { s, t } = useTranslation();
+  return (
+    <span
+      className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold border"
+      style={{
+        backgroundColor: `color-mix(in srgb, ${color} 12%, transparent)`,
+        borderColor: `color-mix(in srgb, ${color} 40%, transparent)`,
+        color: color,
+      }}
+    >
+      <span>{t('usageWbDimensionFocusActive', { label: dimensionLabel(dimension, s) })}</span>
+      <button
+        type="button"
+        onClick={onClear}
+        aria-label={s.usageWbDimensionFocusClear}
+        className="rounded-full p-0.5 hover:bg-black/10 dark:hover:bg-white/15 cursor-pointer"
+      >
+        <X size={10} />
+      </button>
+    </span>
+  );
+}
+
 function TrendOscilloscopeStatus({
   hoveredRect,
   peakRect,
@@ -243,26 +271,7 @@ function TrendOscilloscopeStatus({
   }
 
   if (focusedDimension) {
-    return (
-      <span
-        className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold border"
-        style={{
-          backgroundColor: `color-mix(in srgb, ${accentColor} 12%, transparent)`,
-          borderColor: `color-mix(in srgb, ${accentColor} 40%, transparent)`,
-          color: accentColor,
-        }}
-      >
-        <span>{t('usageWbDimensionFocusActive', { label: dimensionLabel(focusedDimension, s) })}</span>
-        <button
-          type="button"
-          onClick={onClearFocusedDimension}
-          aria-label={s.usageWbDimensionFocusClear}
-          className="rounded-full p-0.5 hover:bg-black/10 dark:hover:bg-white/15 cursor-pointer"
-        >
-          <X size={10} />
-        </button>
-      </span>
-    );
+    return <FocusedDimensionLabel dimension={focusedDimension} color={accentColor} onClear={onClearFocusedDimension} />;
   }
 
   if (peakRect && peakRect.slot.kind === 'bucket' && rawMax > 0) {
@@ -356,28 +365,14 @@ function IdleCollapseButton({
   );
 }
 
-export const UsageTrendPulseCard = React.memo<UsageTrendPulseCardProps>(({
-  pricingMatched,
-  incomplete,
-  stats,
-  timeRange,
-  currency,
-  isDark,
-  metric,
-  onMetricChange,
-  collapseIdle,
-  onCollapseIdleChange,
-  focusedDimension,
-  onClearFocusedDimension,
-}) => {
-  const { s, language } = useTranslation();
-  const isEnglish = language === 'en-US';
+function useTrendSeries({
+  stats, timeRange, currency, pricingMatched, metric, collapseIdle, focusedDimension,
+}: UsageTrendPulseCardProps) {
   const { ref, width } = useContainerWidth();
   const [hoverSlotIdx, setHoverSlotIdx] = useState<number | null>(null);
   const [manualCostRequested, setManualCostRequested] = useState(false);
 
   const cnyRate = stats.cny_rate && stats.cny_rate > 0 ? stats.cny_rate : DEFAULT_CNY_RATE;
-  const spectrum = useMemo(() => usageSpectrumColors(isDark), [isDark]);
   const isHourly = timeRange === 'today' || timeRange === '1d' || timeRange === '24h';
 
   const activeMetric: UsageTrendMetric =
@@ -402,6 +397,25 @@ export const UsageTrendPulseCard = React.memo<UsageTrendPulseCardProps>(({
     [slots, plotWidth, effectiveMetric, focusedDimension, currency, cnyRate],
   );
   const visibleAxisSet = useMemo(() => calculateVisibleAxisIndices(rects.length, plotWidth, 46), [rects.length, plotWidth]);
+  return {
+    ref, width, cnyRate, isHourly, activeMetric, effectiveMetric, rects, rawMax, axisMax, peakSlotIdx,
+    hoverSlotIdx, setHoverSlotIdx, setManualCostRequested, visibleAxisSet, plotRight, canCollapse,
+  };
+}
+
+export const UsageTrendPulseCard = React.memo<UsageTrendPulseCardProps>((props) => {
+  const {
+    pricingMatched, incomplete, currency, isDark, onMetricChange,
+    collapseIdle, onCollapseIdleChange, focusedDimension, onClearFocusedDimension,
+  } = props;
+  const { s, language } = useTranslation();
+  const isEnglish = language === 'en-US';
+  const {
+    ref, width, cnyRate, isHourly, activeMetric, effectiveMetric, rects, rawMax, axisMax, peakSlotIdx,
+    hoverSlotIdx, setHoverSlotIdx, setManualCostRequested, visibleAxisSet, plotRight, canCollapse,
+  } = useTrendSeries(props);
+  const spectrum = usageSpectrumColors(isDark);
+  const expandIdle = React.useCallback(() => onCollapseIdleChange(false), [onCollapseIdleChange]);
   const accentColor = focusedDimension ? spectrum[focusedDimension] : 'var(--md-sys-color-primary)';
   const showUnpricedCostEmpty = !focusedDimension && effectiveMetric === 'cost' && !pricingMatched;
 
@@ -465,7 +479,7 @@ export const UsageTrendPulseCard = React.memo<UsageTrendPulseCardProps>(({
         plotProps={{
           width, plotRight, rects, rawMax, axisMax, peakSlotIdx, hoverSlotIdx, visibleAxisSet,
           effectiveMetric, focusedDimension, currency, incomplete, isHourly, isEnglish, isDark,
-          accentColor, onHoverSlot: setHoverSlotIdx, onExpandIdle: () => onCollapseIdleChange(false),
+          accentColor, onHoverSlot: setHoverSlotIdx, onExpandIdle: expandIdle,
         }}
       />
     </div>

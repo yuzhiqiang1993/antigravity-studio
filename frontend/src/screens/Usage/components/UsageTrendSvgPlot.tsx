@@ -195,6 +195,79 @@ function selectNonCollidingAxisLabels(
   return chosen;
 }
 
+// 悬停时只有移入、移出的柱子需要重新绘制。
+const TrendBar = React.memo(function TrendBar({
+  rect: r, isHovered, isPeak, isDark, accentColor, onExpandIdle, unpricedHint,
+}: Pick<UsageTrendSvgPlotProps, 'isDark' | 'accentColor' | 'onExpandIdle'> & {
+  rect: TrendBarRect;
+  isHovered: boolean;
+  isPeak: boolean;
+  unpricedHint: string;
+}) {
+  if (r.slot.kind === 'idle_gap') {
+    // 低矮贴底斜纹折断胶囊：明确表达“折叠跳过零消费空窗”，绝不画成满高柱误导视觉
+    const gapH = 16;
+    const gapY = TREND_PLOT_BOTTOM - gapH - 2;
+    return (
+      <g className="cursor-pointer" onClick={onExpandIdle}>
+        <rect
+          x={r.barX}
+          y={gapY}
+          width={r.barW}
+          height={gapH}
+          rx={4}
+          fill="url(#usage-idle-hatch)"
+          stroke="var(--md-sys-color-outline-variant)"
+          strokeOpacity={isHovered ? 0.95 : 0.6}
+          strokeDasharray="2 2"
+        />
+        <path
+          d={`M ${r.cx - 4} ${gapY + gapH / 2 + 2} L ${r.cx - 1} ${gapY + gapH / 2 - 2} M ${r.cx + 1} ${gapY + gapH / 2 + 2} L ${r.cx + 4} ${gapY + gapH / 2 - 2}`}
+          stroke="var(--studio-text-muted)"
+          strokeWidth="1.2"
+          strokeLinecap="round"
+        />
+      </g>
+    );
+  }
+  const fill =
+    r.value <= 0
+      ? 'color-mix(in srgb, var(--md-sys-color-outline-variant) 48%, transparent)'
+      : isHovered || isPeak
+        ? accentColor
+        : `color-mix(in srgb, ${accentColor} 54%, var(--md-sys-color-surface-variant))`;
+
+  return (
+    <g>
+      {isHovered && (
+        <rect
+          x={r.x + 1}
+          y={TREND_PLOT_TOP}
+          width={Math.max(2, r.w - 2)}
+          height={TREND_PLOT_HEIGHT}
+          rx={4}
+          fill={accentColor}
+          fillOpacity={isDark ? 0.12 : 0.08}
+        />
+      )}
+      <rect
+        x={r.barX}
+        y={r.barY}
+        width={r.barW}
+        height={r.barH}
+        rx={Math.min(5, r.barW / 2)}
+        fill={fill}
+        style={{ transition: 'y 220ms cubic-bezier(0.22,1,0.36,1), height 220ms cubic-bezier(0.22,1,0.36,1)' }}
+      />
+      {r.hasActiveUnpricedCall && (
+        <circle cx={r.cx} cy={TREND_PLOT_BOTTOM - 3} r={2.5} fill={accentColor}>
+          <title>{unpricedHint}</title>
+        </circle>
+      )}
+    </g>
+  );
+});
+
 function TrendBarsAndAxes({
   rects,
   peakSlotIdx,
@@ -210,76 +283,25 @@ function TrendBarsAndAxes({
   'rects' | 'peakSlotIdx' | 'hoverSlotIdx' | 'visibleAxisSet' | 'isHourly' | 'isEnglish' | 'isDark' | 'accentColor' | 'onExpandIdle'
 >) {
   const { s } = useTranslation();
-  const axisLabels = selectNonCollidingAxisLabels(rects, visibleAxisSet, isHourly, isEnglish);
+  const axisLabels = React.useMemo(
+    () => selectNonCollidingAxisLabels(rects, visibleAxisSet, isHourly, isEnglish),
+    [rects, visibleAxisSet, isHourly, isEnglish],
+  );
 
   return (
     <>
-      {rects.map((r) => {
-        const isHovered = hoverSlotIdx === r.slotIdx;
-        const isPeak = peakSlotIdx === r.slotIdx && r.value > 0;
-        if (r.slot.kind === 'idle_gap') {
-          // 低矮贴底斜纹折断胶囊：明确表达“折叠跳过零消费空窗”，绝不画成满高柱误导视觉
-          const gapH = 16;
-          const gapY = TREND_PLOT_BOTTOM - gapH - 2;
-          return (
-            <g key={r.slot.key} className="cursor-pointer" onClick={onExpandIdle}>
-              <rect
-                x={r.barX}
-                y={gapY}
-                width={r.barW}
-                height={gapH}
-                rx={4}
-                fill="url(#usage-idle-hatch)"
-                stroke="var(--md-sys-color-outline-variant)"
-                strokeOpacity={isHovered ? 0.95 : 0.6}
-                strokeDasharray="2 2"
-              />
-              <path
-                d={`M ${r.cx - 4} ${gapY + gapH / 2 + 2} L ${r.cx - 1} ${gapY + gapH / 2 - 2} M ${r.cx + 1} ${gapY + gapH / 2 + 2} L ${r.cx + 4} ${gapY + gapH / 2 - 2}`}
-                stroke="var(--studio-text-muted)"
-                strokeWidth="1.2"
-                strokeLinecap="round"
-              />
-            </g>
-          );
-        }
-        const fill =
-          r.value <= 0
-            ? 'color-mix(in srgb, var(--md-sys-color-outline-variant) 48%, transparent)'
-            : isHovered || isPeak
-              ? accentColor
-              : `color-mix(in srgb, ${accentColor} 54%, var(--md-sys-color-surface-variant))`;
-
-        return (
-          <g key={r.slot.key}>
-            {isHovered && (
-              <rect
-                x={r.x + 1}
-                y={TREND_PLOT_TOP}
-                width={Math.max(2, r.w - 2)}
-                height={TREND_PLOT_HEIGHT}
-                rx={4}
-                fill={accentColor}
-                fillOpacity={isDark ? 0.12 : 0.08}
-              />
-            )}
-            <rect
-              x={r.barX}
-              y={r.barY}
-              width={r.barW}
-              height={r.barH}
-              rx={Math.min(5, r.barW / 2)}
-              fill={fill}
-              style={{ transition: 'y 220ms cubic-bezier(0.22,1,0.36,1), height 220ms cubic-bezier(0.22,1,0.36,1)' }}
-            />
-            {r.hasActiveUnpricedCall && (
-              <circle cx={r.cx} cy={TREND_PLOT_BOTTOM - 3} r={2.5} fill={accentColor}>
-                <title>{s.usageWbTrendUnpricedActiveDot}</title>
-              </circle>
-            )}
-          </g>
-        );
-      })}
+      {rects.map((r) => (
+        <TrendBar
+          key={r.slot.key}
+          rect={r}
+          isHovered={hoverSlotIdx === r.slotIdx}
+          isPeak={peakSlotIdx === r.slotIdx && r.value > 0}
+          isDark={isDark}
+          accentColor={accentColor}
+          onExpandIdle={onExpandIdle}
+          unpricedHint={s.usageWbTrendUnpricedActiveDot}
+        />
+      ))}
 
       {axisLabels.map(({ rect: r, idx, label }) => {
         const isHighlighted = hoverSlotIdx === idx;

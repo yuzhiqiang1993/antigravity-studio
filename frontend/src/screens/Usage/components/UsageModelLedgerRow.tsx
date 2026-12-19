@@ -1,18 +1,13 @@
+import { LedgerRow, LedgerActivity } from './UsageLedgerCells';
 import React, { useMemo } from 'react';
-import { ChevronRight, Filter, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { Filter, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import type { ModelPricingOverride, UsageModelBucket } from '../../../types/ipc';
 import { readableModelName } from '../../../domain/model/modelDisplayName';
-import {
-  formatCount,
-  formatPercent,
-  formatTokens,
-  modelCostCoverage,
-} from '../../../domain/usage/usageNumberFormatter';
+import { formatPercent, formatTokens, modelCostCoverage } from '../../../domain/usage/usageNumberFormatter';
 import {
   computeModelCacheInputShare,
   formatCurrencyAmount,
   hasVisibleCurrencyAmount,
-  modelSortMetricValue,
   type UsageCurrency,
   type UsageModelSortKey,
 } from '../../../domain/usage/usageWorkbench';
@@ -275,74 +270,6 @@ function ModelCostAndSavingsCells({
   );
 }
 
-function ModelIdentityAndBarCells({
-  index,
-  name,
-  overrideBadge,
-  sharePct,
-  isExpanded,
-}: {
-  index: number;
-  name: string;
-  overrideBadge: string | null;
-  sharePct: number;
-  isExpanded: boolean;
-}) {
-  return (
-    <>
-      <span className="inline-flex items-center gap-0.5 font-mono text-[11px] font-bold tabular-nums">
-        <ChevronRight
-          size={12}
-          className="shrink-0 text-[var(--studio-text-muted)] transition-transform duration-200 group-hover:text-[var(--studio-text-accent)]"
-          style={{ transform: isExpanded ? 'rotate(90deg)' : 'rotate(0deg)' }}
-        />
-        <span style={{ color: index < 3 ? 'var(--studio-text-accent)' : 'var(--studio-text-muted)' }}>
-          {index + 1}
-        </span>
-      </span>
-
-      <div className="min-w-0 flex items-center gap-1.5">
-        <span
-          className="truncate font-semibold text-[var(--studio-text-primary)] group-hover:text-[var(--studio-text-accent)] transition-colors"
-          title={name}
-        >
-          {name}
-        </span>
-        {overrideBadge && (
-          <span
-            className="shrink-0 rounded px-1.5 py-px text-[11px] font-semibold"
-            style={{
-              backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary) 11%, transparent)',
-              color: 'var(--studio-text-accent)',
-            }}
-          >
-            {overrideBadge}
-          </span>
-        )}
-      </div>
-
-      <div
-        className="h-2 w-full rounded-full overflow-hidden"
-        style={{ backgroundColor: 'color-mix(in srgb, var(--md-sys-color-on-surface) 7%, transparent)' }}
-      >
-        {sharePct > 0 && (
-          <div
-            className="h-full rounded-full transition-[width] duration-300 ease-out"
-            style={{
-              width: `${sharePct}%`,
-              minWidth: 6,
-              backgroundColor:
-                index === 0
-                  ? 'var(--md-sys-color-primary)'
-                  : 'color-mix(in srgb, var(--md-sys-color-primary) 62%, transparent)',
-            }}
-          />
-        )}
-      </div>
-    </>
-  );
-}
-
 interface UsageModelLedgerRowProps {
   bucket: UsageModelBucket;
   index: number;
@@ -383,79 +310,59 @@ export const UsageModelLedgerRow: React.FC<UsageModelLedgerRowProps> = ({
   const { s } = useTranslation();
   const name = readableModelName(bucket.id, bucket.display_name, null) || '—';
   const overrideBadge = resolveOverrideBadge(bucket, pricingOverrides, s);
-  const metricVal = modelSortMetricValue(bucket, sortBy);
-  const sharePct = maxMetric > 0 && metricVal > 0 ? Math.max(8, Math.min(100, (metricVal / maxMetric) * 100)) : 0;
 
   return (
-    <div
-      className="transition-colors"
-      style={{
-        opacity: isFilteredOut ? 0.52 : 1,
-        backgroundColor: isExpanded
-          ? isDark
-            ? 'color-mix(in srgb, var(--md-sys-color-primary) 9%, transparent)'
-            : 'color-mix(in srgb, var(--md-sys-color-primary) 4.5%, transparent)'
-          : 'transparent',
-      }}
-    >
-      <div
-        role="button"
-        tabIndex={0}
-        aria-expanded={isExpanded}
-        onClick={onToggleExpand}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            onToggleExpand();
-          }
-        }}
-        className={`group grid ${MODEL_LEDGER_GRID_COLS} items-center gap-2 px-3.5 py-2.5 text-xs transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_3.5%,transparent)] cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[var(--md-sys-color-primary)]`}
-      >
-        <ModelIdentityAndBarCells
-          index={index}
-          name={name}
-          overrideBadge={overrideBadge}
-          sharePct={sharePct}
-          isExpanded={isExpanded}
-        />
-
-        <span className="text-right font-mono tabular-nums text-[var(--studio-text-secondary)]">
-          <StudioAnimatedCounter value={bucket.calls ?? 0} format={formatCount} />
-        </span>
-
-        <span className="text-right font-mono tabular-nums text-[var(--studio-text-secondary)] whitespace-nowrap">
-          <StudioAnimatedCounter
-            value={bucket.total_tokens ?? 0}
-            format={(v) => formatTokens(v, isEnglish)}
-          />
-        </span>
-
-        <ModelCostAndSavingsCells
+    <LedgerRow
+      gridCols={MODEL_LEDGER_GRID_COLS}
+      index={index}
+      isDark={isDark}
+      isExpanded={isExpanded}
+      onToggleExpand={onToggleExpand}
+      opacity={isFilteredOut ? 0.52 : 1}
+      details={isExpanded && (
+        <ModelExpandedDetail
           bucket={bucket}
-          currency={currency}
-          cnyRate={cnyRate}
+          isDark={isDark}
+          isEnglish={isEnglish}
+          isOnlySelected={isOnlySelected}
+          onFilterSingleModel={onFilterSingleModel}
+          onResetModelFilter={onResetModelFilter}
           onConfigurePricing={onConfigurePricing}
         />
+      )}
+    >
+      <div className="min-w-0 flex items-center gap-1.5">
+        <span
+          className="truncate font-semibold text-[var(--studio-text-primary)] group-hover:text-[var(--studio-text-accent)] transition-colors"
+          title={name}
+        >
+          {name}
+        </span>
+        {overrideBadge && (
+          <span
+            className="shrink-0 rounded px-1.5 py-px text-[11px] font-semibold"
+            style={{
+              backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary) 11%, transparent)',
+              color: 'var(--studio-text-accent)',
+            }}
+          >
+            {overrideBadge}
+          </span>
+        )}
       </div>
-
-      <div
-        className="grid transition-[grid-template-rows,opacity] duration-200 ease-out"
-        style={{ gridTemplateRows: isExpanded ? '1fr' : '0fr', opacity: isExpanded ? 1 : 0 }}
-      >
-        <div className="overflow-hidden">
-          {isExpanded && (
-            <ModelExpandedDetail
-              bucket={bucket}
-              isDark={isDark}
-              isEnglish={isEnglish}
-              isOnlySelected={isOnlySelected}
-              onFilterSingleModel={onFilterSingleModel}
-              onResetModelFilter={onResetModelFilter}
-              onConfigurePricing={onConfigurePricing}
-            />
-          )}
-        </div>
-      </div>
-    </div>
+      <LedgerActivity
+        bucket={bucket}
+        index={index}
+        maxMetric={maxMetric}
+        sortBy={sortBy}
+        isEnglish={isEnglish}
+      />
+      <ModelCostAndSavingsCells
+        bucket={bucket}
+        currency={currency}
+        cnyRate={cnyRate}
+        onConfigurePricing={onConfigurePricing}
+      />
+    </LedgerRow>
   );
 };
