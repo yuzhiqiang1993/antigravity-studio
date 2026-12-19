@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/statedb"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/statedb"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 func (c *AccountSwitchCoordinator) updateSwitchSharedFile(ctx context.Context, account model.AccountInfo) (model.AccountSwitchTargetResult, bool, error) {

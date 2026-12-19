@@ -1,17 +1,20 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 func TestGenerateBindingsWithRunningInstance(t *testing.T) {
@@ -101,5 +104,44 @@ func TestIdleFlyoutTrimUsesRuntimeMode(t *testing.T) {
 	a.trimServiceAndOSMemory()
 	if db.Stats().MaxIdleClosed == before {
 		t.Fatal("轻量模式应释放 SQLite 空闲连接")
+	}
+}
+
+func TestFileLoggingRedactsCredentialsAcrossRotation(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "logs")
+	path := filepath.Join(dir, "app.log")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("legacy\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	prev := log.Writer()
+	defer log.SetOutput(prev)
+	closeLogs := initFileLogging(root)
+	defer closeLogs()
+	w, ok := log.Writer().(*rotatingLogWriter)
+	if !ok {
+		t.Fatal("file logger not installed")
+	}
+	var mirror bytes.Buffer
+	w.mirror = &mirror
+	w.size = maxAppLogFileBytes
+	line := "task-ready: Bearer fixtureA bEaReR\tfixtureB ya29.fixtureC 1//fixtureD AIzafixtureE sk-fixtureF \"refresh_token\":\"fixtureG\" api_key=fixtureH\n"
+	input := []byte(line)
+	if n, err := w.Write(input); err != nil || n != len(line) || string(input) != line {
+		t.Fatalf("invalid Write result: n=%d err=%v", n, err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(data, mirror.Bytes()) || bytes.Contains(data, []byte("fixture")) ||
+		!bytes.HasPrefix(data, []byte("task-ready")) || bytes.Count(data, []byte("[REDACTED]")) != 8 {
+		t.Fatalf("unexpected log filtering, read error: %v", err)
+	}
+	for name, mode := range map[string]os.FileMode{dir: 0o700, path: 0o600, path + ".1": 0o600} {
+		info, err := os.Stat(name)
+		if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != mode) {
+			t.Errorf("expected %s with mode %o: %v", filepath.Base(name), mode, err)
+		}
 	}
 }

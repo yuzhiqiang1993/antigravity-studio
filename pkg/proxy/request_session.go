@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
 )
 
 // requestSessionContext 聚合官方透传与 BYOK 链路共享的会话、客户端来源、意图与子代理上下文。

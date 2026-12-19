@@ -6,8 +6,8 @@ import (
 	"math"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 )
 
 // ContextWeights 保存请求体中各上下文分类的原始字节/字符权重

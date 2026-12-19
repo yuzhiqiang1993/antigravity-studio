@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // ClaimAccountBankedQuotaReset 为指定账号核销一枚预存配额重置券并返回最新配额快照。

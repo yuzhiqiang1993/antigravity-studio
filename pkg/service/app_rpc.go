@@ -12,9 +12,9 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auth"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/sysmetrics"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auth"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/sysmetrics"
 )
 
 // SetMainWindow 设置关联的主窗口引用（包级函数，避免暴露为 MyGo 前端 RPC）。

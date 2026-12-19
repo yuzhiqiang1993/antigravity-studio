@@ -14,10 +14,10 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/google/uuid"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network/nodecheck"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network/nodecheck"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 // RunNodeCheckSupervisor 仅供桌面自启动的监护子进程使用，不注册为 RPC。

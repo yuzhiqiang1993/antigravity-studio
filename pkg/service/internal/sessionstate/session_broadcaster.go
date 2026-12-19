@@ -4,8 +4,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/inflight"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/inflight"
 )
 
 // SessionBroadcaster 以固定频率检查在途会话指标，与即时通知共用 registry 的去重出口。

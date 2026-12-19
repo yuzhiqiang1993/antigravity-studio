@@ -3,7 +3,7 @@ package pool
 import (
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // AdmissionRejectionReason 标识账号准入评估在各阶段的拒绝原因。

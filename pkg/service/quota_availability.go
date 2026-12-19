@@ -7,9 +7,9 @@ import (
 	"math/rand/v2"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/quota"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/quota"
 )
 
 var availabilityBatchJitterFn = defaultAvailabilityBatchJitter

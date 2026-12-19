@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // ErrCloudCodeInsufficientScope 表示令牌缺少当前接口的授权范围，不表示凭据撤销或节点故障。

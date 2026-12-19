@@ -1,4 +1,4 @@
-module github.com/yuzhiqiang1993/antigravity-studio-core-go
+module github.com/yuzhiqiang1993/antigravity-studio
 
 go 1.27.3
 

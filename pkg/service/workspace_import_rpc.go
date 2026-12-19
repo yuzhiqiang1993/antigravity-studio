@@ -6,9 +6,9 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 // PickWorkspaceImportDirectory 打开系统目录选择器，选取包含 .code-workspace 文件的目录。

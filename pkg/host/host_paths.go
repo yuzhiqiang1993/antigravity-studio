@@ -9,8 +9,8 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/statedb"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/statedb"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 type hostInstallation struct{ Root, Executable string }

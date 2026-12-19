@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/inflight"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/inflight"
 )
 
 func (p *officialPipeline) handlePreflightRejected() {

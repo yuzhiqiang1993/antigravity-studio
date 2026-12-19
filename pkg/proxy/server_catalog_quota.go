@@ -5,9 +5,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
 )
 
 // projectCatalogQuotaForRelay 在开启账号池调度时，使用账号池实时配额快照覆写下发给宿主的官方模型 quotaInfo。

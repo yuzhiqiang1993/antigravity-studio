@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // NeedsLiveSessionPolling 判断当前是否存在已附着活跃 HUD 目标的宿主会话。

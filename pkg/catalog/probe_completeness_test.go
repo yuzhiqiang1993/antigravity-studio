@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)

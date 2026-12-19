@@ -9,12 +9,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/quota"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/quota"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 // QuotaService 组装手动刷新结果，并协调成功提交后的配额事件副作用。
@@ -89,15 +89,15 @@ func NewQuotaService(
 ) *QuotaService {
 	baseCtx, cancel := context.WithCancel(context.Background())
 	service := &QuotaService{
-		baseCtx:      baseCtx,
-		cancel:       cancel,
+		baseCtx:         baseCtx,
+		cancel:          cancel,
 		manualSlots:     make(chan struct{}, 2),
 		singleSlots:     make(chan struct{}, 2),
 		probeBatchSlots: make(chan struct{}, 1),
-		accountStore: accountStore,
-		proxyServer:  proxyServer,
-		accountPool:  accountPool,
-		eventBus:     eventBus,
+		accountStore:    accountStore,
+		proxyServer:     proxyServer,
+		accountPool:     accountPool,
+		eventBus:        eventBus,
 	}
 	service.refresher = quota.NewRefresher(fetcher, accountStore, service)
 	return service

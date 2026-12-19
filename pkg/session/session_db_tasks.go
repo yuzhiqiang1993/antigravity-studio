@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // SessionDBBackgroundTask 宿主会话库 steps 表中转入后台且仍在执行的命令任务快照。

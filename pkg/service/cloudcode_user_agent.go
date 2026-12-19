@@ -4,10 +4,10 @@ import (
 	"context"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/hostroute"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hostroute"
 )
 
 func updateObservedHosts(s *StudioService, hosts []model.HostDetailedStatus) {

@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // 周余量 0.4% 显示为 0%，但严格准入仍放行；429 后必须刷新配额，否则同号会在短冷却后被反复选中。

@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/updatemgr"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/update"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/updatemgr"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/update"
 )
 
 func TestUpdateSnapshotReadOnlyAndIgnoreClearsCache(t *testing.T) {

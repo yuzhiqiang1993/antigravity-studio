@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // ResolveModelFamily 将模型名称标准化映射至模型族 ("claude" 或 "gemini")

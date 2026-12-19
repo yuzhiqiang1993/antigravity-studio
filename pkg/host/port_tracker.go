@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // PortHostTracker 本地 TCP 端口与发起端真实进程反查追踪器。

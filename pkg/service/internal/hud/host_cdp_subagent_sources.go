@@ -5,11 +5,11 @@ import (
 	"math"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/sessionrpc"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/inflight"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/sessionrpc"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/inflight"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 func applyHUDSubagentDiskEntries(parsed []session.SubagentDiskEntry, ensureState func(string) *hudSubagentWorkState) {

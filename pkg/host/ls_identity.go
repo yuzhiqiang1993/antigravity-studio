@@ -8,7 +8,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // ps 的未加引号路径可能含空格；只识别进程入口，不使用工作区等参数中的路径。

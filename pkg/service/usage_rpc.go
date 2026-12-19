@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/usage"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/usage"
 )
 
 // startActivityLogPruner 启动活动日志保留清理循环：启动即清理一轮，随后每小时一次。

@@ -3,9 +3,9 @@ package requestctx
 import (
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 // BYOKRouteRef 描述上下文画像解析所需的 BYOK 路由轻量引用，避免 requestctx 依赖 byok 子包。

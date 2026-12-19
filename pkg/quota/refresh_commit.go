@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 func (r *Refresher) fetchAndCommitWithOutcome(ctx context.Context, account model.AccountInfo) (*model.AccountQuotaSnapshot, bool, error) {

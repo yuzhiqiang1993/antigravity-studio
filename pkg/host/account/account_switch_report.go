@@ -3,7 +3,7 @@ package account
 import (
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 func initSwitchReport(account model.AccountInfo, req model.AccountSwitchRequest) *model.AccountSwitchReport {

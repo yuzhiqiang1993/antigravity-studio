@@ -3,8 +3,8 @@ package host
 import (
 	"context"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/ownership"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/ownership"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // 根包向子包及外部服务暴露的宿主与进程操作契约类型及门面方法。

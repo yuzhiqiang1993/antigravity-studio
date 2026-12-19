@@ -4,7 +4,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // BYOKRoute 解析后的自备模型（BYOK）执行路由

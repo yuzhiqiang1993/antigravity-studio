@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // ResolveQuotaScope 返回目标模型对应的额度池作用域（当前统一为 "gemini" 或 "claude"）。

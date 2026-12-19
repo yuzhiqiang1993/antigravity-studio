@@ -90,7 +90,7 @@ jobs:
           bun run --cwd frontend verify
           bun run --cwd frontend check:bindings
           bun run --cwd frontend check:hud
-          go test . ./pkg/auth ./pkg/pool ./pkg/proxy ./pkg/quota ./pkg/service ./pkg/session ./pkg/store ./pkg/update ./pkg/usage ./scripts -count=1 -timeout=180s
+          go test ./... -count=1 -timeout=240s
           go run ./test/e2e/rpcprobe
 
       - name: Extract Exact CHANGELOG Section

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // EnvCloudCodeURL 是覆盖官方 CloudCode 上游基地址的环境变量名。

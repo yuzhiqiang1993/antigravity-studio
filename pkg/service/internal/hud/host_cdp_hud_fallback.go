@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/sessionrpc"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/session"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/sessionrpc"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 )
 
 func queryHUDCascadeRPCSnapshot(
@@ -74,22 +74,22 @@ func queryHUDCascadeRPCSnapshot(
 			TpsEstimated:            snap.LatestTPS != nil && *snap.LatestTPS > 0,
 			EndToEndTokensPerSecond: e2ePtr,
 			DurationMs:              snap.LatestDurationMs,
-			DurationFallbackUsed:   snap.DurationFallbackUsed,
-			InputTokens:            positiveInt64Ptr(snap.LatestInputTokens),
-			OutputTokens:           positiveInt64Ptr(snap.LatestOutputTokens),
-			CacheReadTokens:        positiveInt64Ptr(snap.LatestCacheRead),
-			CacheWriteTokens:       positiveInt64Ptr(snap.LatestCacheWrite),
-			ReasoningTokens:        positiveInt64Ptr(snap.LatestReasoning),
-			EstimatedCostUsd:       latestCost,
-			SessionCostUsd:         rpcAgg.TotalCostUSD,
-			SessionTotalTokens:     snap.TotalTokens,
-			ModelID:                snap.LatestModelID,
-			Status:                 snap.Status,
-			ErrorHint:              snap.ErrorHint,
-			Timestamp:              time.Now().UnixMilli(),
-			Scope:                  "conversation",
-			SourceKind:             "rpc",
-			SourceLabel:            srcLabel,
+			DurationFallbackUsed:    snap.DurationFallbackUsed,
+			InputTokens:             positiveInt64Ptr(snap.LatestInputTokens),
+			OutputTokens:            positiveInt64Ptr(snap.LatestOutputTokens),
+			CacheReadTokens:         positiveInt64Ptr(snap.LatestCacheRead),
+			CacheWriteTokens:        positiveInt64Ptr(snap.LatestCacheWrite),
+			ReasoningTokens:         positiveInt64Ptr(snap.LatestReasoning),
+			EstimatedCostUsd:        latestCost,
+			SessionCostUsd:          rpcAgg.TotalCostUSD,
+			SessionTotalTokens:      snap.TotalTokens,
+			ModelID:                 snap.LatestModelID,
+			Status:                  snap.Status,
+			ErrorHint:               snap.ErrorHint,
+			Timestamp:               time.Now().UnixMilli(),
+			Scope:                   "conversation",
+			SourceKind:              "rpc",
+			SourceLabel:             srcLabel,
 		}
 		applySessionPerfFallback(perf, rpcAgg, true)
 		applySessionAggregatesToPerf(perf, rpcAgg, snap.StepCount)
@@ -265,19 +265,19 @@ func buildHUDMetricsFromSessionDB(
 			DurationMs:              durPtr,
 			LastTurnDurationMs:      latestRow.DurationMs,
 			InputTokens:             positiveInt64Ptr(latestRow.InputTokens),
-			OutputTokens:       positiveInt64Ptr(latestRow.OutputTotal),
-			CacheReadTokens:    positiveInt64Ptr(latestRow.CacheRead),
-			CacheWriteTokens:   positiveInt64Ptr(latestRow.CacheWrite),
-			ReasoningTokens:    positiveInt64Ptr(latestRow.Reasoning),
-			EstimatedCostUsd:   latestCost,
-			SessionCostUsd:     dbAgg.TotalCostUSD,
-			SessionTotalTokens: detail.TotalTokens,
-			ModelID:            modelID,
-			Status:             "ok",
-			Timestamp:          detail.UpdatedAtMs,
-			Scope:              "conversation",
-			SourceKind:         "session_db",
-			SourceLabel:        srcLabel,
+			OutputTokens:            positiveInt64Ptr(latestRow.OutputTotal),
+			CacheReadTokens:         positiveInt64Ptr(latestRow.CacheRead),
+			CacheWriteTokens:        positiveInt64Ptr(latestRow.CacheWrite),
+			ReasoningTokens:         positiveInt64Ptr(latestRow.Reasoning),
+			EstimatedCostUsd:        latestCost,
+			SessionCostUsd:          dbAgg.TotalCostUSD,
+			SessionTotalTokens:      detail.TotalTokens,
+			ModelID:                 modelID,
+			Status:                  "ok",
+			Timestamp:               detail.UpdatedAtMs,
+			Scope:                   "conversation",
+			SourceKind:              "session_db",
+			SourceLabel:             srcLabel,
 		}
 		applySessionPerfFallback(perf, dbAgg, true)
 		applySessionAggregatesToPerf(perf, dbAgg, detail.StepCount)

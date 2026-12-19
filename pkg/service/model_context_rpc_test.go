@@ -3,9 +3,9 @@ package service
 import (
 	"testing"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/catalog"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 func TestGetOfficialCatalogAndResolveModelContextProfiles(t *testing.T) {

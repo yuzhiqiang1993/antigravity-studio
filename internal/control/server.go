@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
 
 const maxControlBodyBytes = 2 << 20

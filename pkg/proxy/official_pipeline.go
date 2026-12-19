@@ -6,13 +6,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/pool"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/byok"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/inflight"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/byok"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/inflight"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/sse"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 // officialPipeline 封装官方透传请求的状态机与生命周期，消除长函数中的隐式闭包共享。

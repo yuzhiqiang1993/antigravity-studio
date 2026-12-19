@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/statedb"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/statedb"
 )
 
 type sessionGitMetadata struct {

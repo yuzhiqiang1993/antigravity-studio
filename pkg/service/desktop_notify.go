@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/desktopnotify"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/desktopnotify"
 )
 
 // NotifyDesktop 供桌面组合根（如系统托盘快捷操作）在配置允许时发送系统通知。

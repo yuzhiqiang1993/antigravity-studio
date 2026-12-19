@@ -9,8 +9,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/requestctx"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
 )
 
 // geminiSkipThoughtSignatureValidatorBase64 是 Google Gemini / Vertex AI 官方内置的

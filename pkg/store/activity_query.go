@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // HTTP 状态码保留上游原值，流读取等终态错误通过错误字段判定。

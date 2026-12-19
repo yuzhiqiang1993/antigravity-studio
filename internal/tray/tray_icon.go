@@ -12,7 +12,7 @@ import (
 	"sync"
 
 	"github.com/egoist/mygo"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // trayVisualState 定义托盘图标的四态视觉枚举。

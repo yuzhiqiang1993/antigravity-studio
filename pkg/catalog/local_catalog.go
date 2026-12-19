@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // 本地自定义模型目录响应拼装器：在目录根上注入 BYOK 变体条目、

@@ -5,8 +5,8 @@ import (
 	"log"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/hud"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/usage"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/usage"
 )
 
 // StartStudioService 由应用组合根显式启动后台任务，不暴露为 MyGo RPC。

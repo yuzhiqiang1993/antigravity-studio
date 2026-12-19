@@ -12,9 +12,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/codec"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy/sse"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/sse"
 )
 
 // 阶段 4：回写响应头、按生图/协议转换/直通分支交付流式或非流式响应。

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 func TestHostExperimentsNormalizationAndSanitize(t *testing.T) {
@@ -138,10 +138,10 @@ func TestHandleOfficialExperimentsLifecycleAndRelayDisabled(t *testing.T) {
 		cfg.HostExperiments = model.HostExperimentsConfig{
 			Enabled: true,
 			Overrides: map[string]bool{
-				"enable-battle-mode":           true,
-				"enable-legacy":                false,
-				"enable-conversation-forking":  true,
-				"enable-holiday-frost":         false,
+				"enable-battle-mode":          true,
+				"enable-legacy":               false,
+				"enable-conversation-forking": true,
+				"enable-holiday-frost":        false,
 			},
 		}
 		return nil

@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 const officialIdentityCacheSchemaVersion = 1
@@ -37,9 +37,9 @@ type OfficialIdentityCacheFile struct {
 	CloudCodeHostBuilds   map[string]CloudCodeHostBuildCache `json:"cloud_code_host_builds,omitempty"`
 	Placeholders          map[string]string                  `json:"placeholders"`
 	CanonicalDisplayNames map[string]string                  `json:"canonical_display_names"`
-	ModelFamilies         map[string]string `json:"model_families"`
-	ModelContextWindows   map[string]int64  `json:"model_context_windows"`
-	Aliases               map[string]string `json:"aliases"`
+	ModelFamilies         map[string]string                  `json:"model_families"`
+	ModelContextWindows   map[string]int64                   `json:"model_context_windows"`
+	Aliases               map[string]string                  `json:"aliases"`
 }
 
 // OfficialIdentityRegistry 维护运行期动态学习到的官方模型占位符、展示名、家族与上下文窗口。

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
 const hostProbeCommandTimeout = 3 * time.Second

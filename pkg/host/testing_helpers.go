@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // 供跨包单元测试（pkg/host/account、pkg/service 等）使用的可控测试钩子与桩构造器。

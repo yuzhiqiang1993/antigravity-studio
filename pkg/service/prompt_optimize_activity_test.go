@@ -1,8 +1,9 @@
-package proxy_test
+package service
 
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -13,9 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/auxiliary"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auxiliary"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 func TestBYOKPromptOptimizeSingleActivity(t *testing.T) {
@@ -60,23 +62,50 @@ func TestBYOKPromptOptimizeSingleActivity(t *testing.T) {
 			defer upstream.Close()
 			var releaseOnce sync.Once
 			defer releaseOnce.Do(func() { close(release) })
-			cfgStore, _, activityStore, server := newSandboxServer(t)
-			configureProvider(t, cfgStore, model.ProtocolOpenAIChatCompletions, upstream.URL, "provider-model")
+			svc, _ := newTestStudioServiceForCDP(t)
+			cfgStore, activityStore := svc.configStore, svc.activityStore
+			server := proxy.NewServer(cfgStore, svc.accountStore, activityStore, svc.accountPool, nil, nil)
+			server.SetClientRegistry(svc.clientRegistry)
 			server.SetPricingCatalog(store.NewPricingCatalogFromJSON([]byte(`{"provider-model":{"input":1,"output":2}}`)))
 			if err := cfgStore.Update(func(cfg *model.AppConfig) error {
 				cfg.DeveloperMode = tc.developer
+				cfg.Providers = []model.Provider{{ID: "provider", Name: "Test Provider", Protocol: model.ProtocolOpenAIChatCompletions, BaseURL: upstream.URL, APIKey: ptr("test-key"), Enabled: true}}
+				cfg.ProviderModelBindings = []model.ProviderModelBinding{{BindingID: "binding", ProviderConfigID: "provider", ProviderModelID: "provider-model", Enabled: true}}
+				cfg.ModelRouteVariants = []model.ModelRouteVariant{{VariantID: "studio-custom-model", BindingID: ptr("binding"), CatalogModelID: "studio-custom-model", RuntimeModelID: "studio-custom-model", Kind: model.ModelVariantDirect, Enabled: true}}
 				return nil
 			}); err != nil {
 				t.Fatal(err)
 			}
-			port := startProxy(t, server)
+			port := startAuxiliaryTestProxy(t, server)
+			records := make(chan model.ActivityLog, 4)
+			activityStore.SetRecordListener(func(log *model.ActivityLog) {
+				select {
+				case records <- *log:
+				default:
+				}
+			})
+			defer activityStore.SetRecordListener(nil)
+			waitRecord := func(code int) model.ActivityLog {
+				t.Helper()
+				timeout := time.After(5 * time.Second)
+				for {
+					select {
+					case item := <-records:
+						if item.StatusCode == code {
+							return item
+						}
+					case <-timeout:
+						t.Fatalf("missing optimization activity with status %d", code)
+					}
+				}
+			}
 			var attempts []auxiliary.PromptOptimizeAttempt
 			done := make(chan error, 1)
 			go func() {
 				_, err := auxiliary.OptimizePrompt(context.Background(), auxiliary.PromptOptimizeRequest{
 					Text: "improve this prompt " + strings.Repeat("x", 20*1024), ModelID: "studio-custom-model", ForceLocalProxy: true,
 					ConversationID: "opt-conversation", ClientSource: "Antigravity IDE", OperationID: "opt-operation",
-					LocalProxyBaseURL: proxyURL(port, ""),
+					LocalProxyBaseURL: fmt.Sprintf("http://127.0.0.1:%d", port),
 					OnAttempt:         func(a auxiliary.PromptOptimizeAttempt) { attempts = append(attempts, a) },
 				})
 				done <- err
@@ -94,7 +123,7 @@ func TestBYOKPromptOptimizeSingleActivity(t *testing.T) {
 			case <-time.After(5 * time.Second):
 				t.Fatal("optimization did not reach upstream")
 			}
-			pending := waitActivity(t, activityStore, func(item model.ActivityLog) bool { return item.StatusCode == 0 })
+			pending := waitRecord(0)
 			assertPurpose := func(item model.ActivityLog) {
 				t.Helper()
 				if item.SessionID == nil || *item.SessionID != "opt-conversation" || item.ClientSource == nil || *item.ClientSource != "Antigravity IDE" || item.CompressionState == nil || *item.CompressionState != "prompt_optimize" || item.ExtraMetadataJSON == nil {
@@ -122,13 +151,13 @@ func TestBYOKPromptOptimizeSingleActivity(t *testing.T) {
 			if len(attempts) != 1 || !attempts[0].LocalProxy || attempts[0].StatusCode != status {
 				t.Fatalf("callbacks: %+v", attempts)
 			}
-			final := waitActivity(t, activityStore, func(item model.ActivityLog) bool { return item.StatusCode == status })
+			final := waitRecord(status)
 			assertPurpose(final)
 			page, err := activityStore.QueryLogs(1, 20, "", "", 0)
 			if err != nil || len(page.Items) != 1 || final.ID != pending.ID {
 				t.Fatalf("duplicate activity: items=%d err=%v", len(page.Items), err)
 			}
-			assertOptimizeResult(t, tc, final, activityStore, logFile, privateError)
+			assertOptimizeResult(t, tc, page.Items[0], activityStore, logFile, privateError)
 		})
 	}
 }

@@ -1,6 +1,6 @@
 package service
 
-import "github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service/internal/sysmetrics"
+import "github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/sysmetrics"
 
 const (
 	MemoryLimitNormal      = sysmetrics.MemoryLimitNormal

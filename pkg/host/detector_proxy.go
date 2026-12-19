@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/ownership"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/ownership"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // InjectProxy 注入代理配置到对应宿主（严格按已注册能力路由）。

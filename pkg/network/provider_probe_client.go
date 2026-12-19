@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // ProviderProbeClient 只为目录和模型探测（含其服务账号换票）收紧重定向，不修改共享客户端。

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // GetActiveSessions 获取所有活跃在途会话快照（含宿主本地执行步骤会话）
@@ -102,27 +102,27 @@ func (r *Registry) snapshotLocked(now time.Time) []model.ActiveSessionNodeState 
 		}
 		_, actionLabel, _ := model.ResolveActionLabel(e.flowPhase, e.actionKind, e.toolCallName, e.actionTarget)
 		result = append(result, model.ActiveSessionNodeState{
-			SessionAttribution: e.attribution,
-			SessionID:          e.sessionID,
-			SourceHost:         e.sourceHost,
-			ClientSourceName:   e.clientSourceName,
-			AccountEmail:       e.accountEmail,
-			AccountID:          e.accountID,
-			IsOfficial:         e.isOfficial,
-			ModelName:          e.modelName,
-			QuotaBadgeText:     badge,
-			TokensPerSecond:    e.tokensPerSecond,
-			TimeToFirstTokenMs: e.timeToFirstTokenMs,
-			ElapsedSeconds:     e.elapsedSeconds,
-			TokenCount:         e.tokens,
-			ContextTokens:      e.contextTokens,
-			ContextBreakdown:   e.contextBreakdown,
-			FlowPhase:          e.flowPhase,
-			ActionKind:         e.actionKind,
-			ActionLabel:        actionLabel,
-			ToolCallName:       e.toolCallName,
-			ActionTarget:       e.actionTarget,
-			ExitAlpha:          alpha,
+			SessionAttribution:  e.attribution,
+			SessionID:           e.sessionID,
+			SourceHost:          e.sourceHost,
+			ClientSourceName:    e.clientSourceName,
+			AccountEmail:        e.accountEmail,
+			AccountID:           e.accountID,
+			IsOfficial:          e.isOfficial,
+			ModelName:           e.modelName,
+			QuotaBadgeText:      badge,
+			TokensPerSecond:     e.tokensPerSecond,
+			TimeToFirstTokenMs:  e.timeToFirstTokenMs,
+			ElapsedSeconds:      e.elapsedSeconds,
+			TokenCount:          e.tokens,
+			ContextTokens:       e.contextTokens,
+			ContextBreakdown:    e.contextBreakdown,
+			FlowPhase:           e.flowPhase,
+			ActionKind:          e.actionKind,
+			ActionLabel:         actionLabel,
+			ToolCallName:        e.toolCallName,
+			ActionTarget:        e.actionTarget,
+			ExitAlpha:           alpha,
 			IsRetiring:          e.isRetiring,
 			IsSubagent:          e.isSubagent,
 			ParentSessionID:     e.parentSessionID,

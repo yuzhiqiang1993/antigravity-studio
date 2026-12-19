@@ -3,8 +3,8 @@ package byok
 import (
 	"net/http"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
 // BuildUpstreamURL 按 Provider 协议与配置拼装真实上游请求地址。

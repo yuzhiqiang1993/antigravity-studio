@@ -6,14 +6,15 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime/debug"
 	"sync"
 
 	"github.com/egoist/mygo"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/internal/control"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/service"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 const (
@@ -44,33 +45,51 @@ func init() {
 
 const maxAppLogFileBytes = 5 << 20
 
+// 标准库 log 每次 Write 传入一条完整记录。原始字节仍归调用方所有。
+var logCredential = regexp.MustCompile(`(?i:\bbearer[ \t]+|\b(?:x-)?(?:access[_-]?token|refresh[_-]?token|api[_-]?key)["']?\s*[:=]\s*["']?(?:bearer[ \t]+)?)[^\s"',;&}\]]+|(?:ya29\.|1//|AIza|\bsk-)[a-zA-Z0-9_./+~=-]+`)
+
 type rotatingLogWriter struct {
-	mu   sync.Mutex
-	path string
-	file *os.File
-	size int64
+	mirror io.Writer
+	mu     sync.Mutex
+	path   string
+	file   *os.File
+	size   int64
 }
 
 func (w *rotatingLogWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	inputLen := len(p)
+	if logCredential.Match(p) {
+		p = logCredential.ReplaceAllLiteral(p, []byte("[REDACTED]"))
+	}
+	if w.mirror != nil {
+		if _, err := w.mirror.Write(p); err != nil {
+			return 0, err
+		}
+	}
 	if w.file == nil {
-		return len(p), nil
+		return inputLen, nil
 	}
 	if w.size+int64(len(p)) > maxAppLogFileBytes {
 		_ = w.file.Close()
-		_ = os.Rename(w.path, w.path+".1")
-		next, err := os.OpenFile(w.path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+		w.file = nil
+		if err := os.Rename(w.path, w.path+".1"); err != nil {
+			return 0, err
+		}
+		next, err := os.OpenFile(w.path, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
 		if err != nil {
-			w.file = nil
-			return len(p), nil
+			return 0, err
 		}
 		w.file = next
 		w.size = 0
 	}
 	n, err := w.file.Write(p)
 	w.size += int64(n)
-	return n, err
+	if err != nil {
+		return 0, err
+	}
+	return inputLen, nil
 }
 
 func (w *rotatingLogWriter) Close() error {
@@ -89,24 +108,37 @@ func (w *rotatingLogWriter) Close() error {
 // 路径：<数据目录>/logs/app.log；超过 5MB 时自动滚动为 app.log.1（含长周期运行期间）。
 func initFileLogging(rootDir string) func() {
 	logDir := filepath.Join(rootDir, "logs")
-	if err := os.MkdirAll(logDir, 0o755); err != nil {
+	if err := os.MkdirAll(logDir, 0o700); err != nil {
+		return func() {}
+	}
+	if fi, err := os.Lstat(logDir); err != nil || !fi.IsDir() || os.Chmod(logDir, 0o700) != nil {
 		return func() {}
 	}
 	logPath := filepath.Join(logDir, "app.log")
-	var initialSize int64
-	if fi, err := os.Stat(logPath); err == nil {
-		if fi.Size() > maxAppLogFileBytes {
+	// 覆盖升级时同时收紧旧日志与轮转副本。仅修改当前目录中的普通文件。
+	for _, path := range []string{logPath + ".1", logPath} {
+		fi, err := os.Lstat(path)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil || !fi.Mode().IsRegular() || os.Chmod(path, 0o600) != nil {
+			return func() {}
+		}
+		if path == logPath && fi.Size() > maxAppLogFileBytes {
 			_ = os.Rename(logPath, logPath+".1")
-		} else {
-			initialSize = fi.Size()
 		}
 	}
-	file, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	file, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return func() {}
 	}
-	writer := &rotatingLogWriter{path: logPath, file: file, size: initialSize}
-	log.SetOutput(io.MultiWriter(os.Stderr, writer))
+	info, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return func() {}
+	}
+	writer := &rotatingLogWriter{path: logPath, file: file, size: info.Size(), mirror: os.Stderr}
+	log.SetOutput(writer)
 	return func() {
 		log.SetOutput(os.Stderr)
 		_ = writer.Close()

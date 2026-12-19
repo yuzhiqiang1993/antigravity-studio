@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // ProxyURL 组装账号专属代理 URL，含可选的 Basic 鉴权。

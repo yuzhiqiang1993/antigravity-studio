@@ -3,9 +3,9 @@ package hud
 import (
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host/cdp"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/cdp"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
 )
 
 func (h *Coordinator) RecordObservedHostStatuses(hosts []model.HostDetailedStatus, proxyServer *proxy.Server, cdpManager *cdp.CDPManager) {

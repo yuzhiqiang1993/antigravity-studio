@@ -14,15 +14,15 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
 const (
-	officialCLIBaseURL = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app"
-	officialAppURL     = "https://antigravity-hub-auto-updater-974169037036.us-central1.run.app/"
-	officialIdeURL     = "https://antigravity-ide-auto-updater-974169037036.us-central1.run.app/"
-	vsMarketplaceURL   = "https://marketplace.visualstudio.com/_apis/public/gallery/extensionquery"
+	officialCLIBaseURL      = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app"
+	officialAppURL          = "https://antigravity-hub-auto-updater-974169037036.us-central1.run.app/"
+	officialIdeURL          = "https://antigravity-ide-auto-updater-974169037036.us-central1.run.app/"
+	vsMarketplaceURL        = "https://marketplace.visualstudio.com/_apis/public/gallery/extensionquery"
 	defaultCacheTTL         = 30 * time.Minute
 	fallbackCacheTTL        = 5 * time.Minute
 	versionCheckHTTPTimeout = 8 * time.Second

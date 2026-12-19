@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // Source 标识目录所属宿主与账号；Generation 阻止切走再切回后的旧请求提交。

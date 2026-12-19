@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 func TestEnrichUsageSessionAndProjectBucketsAggregatesBeforeLimit(t *testing.T) {
@@ -92,7 +92,7 @@ func TestEnrichUsageFiltersGhostDeletedAndMergesSubagents(t *testing.T) {
 	}
 	metaBytes, _ := json.Marshal(map[string]any{
 		"title":         "真实主会话",
-		"workspacePath": "/Users/dev/antigravity-studio-core",
+		"workspacePath": "/Users/dev/antigravity-studio",
 	})
 	if err := os.WriteFile(filepath.Join(mainBrain, "custom-meta.json"), metaBytes, 0644); err != nil {
 		t.Fatal(err)
@@ -152,8 +152,7 @@ func TestEnrichUsageFiltersGhostDeletedAndMergesSubagents(t *testing.T) {
 			len(stats.ProjectBuckets), stats.ProjectBuckets)
 	}
 	pb := stats.ProjectBuckets[0]
-	if pb.Name != "antigravity-studio-core" || pb.SessionCount != 1 || pb.TotalTokens != 13000 || pb.Calls != 2 {
+	if pb.Name != "antigravity-studio" || pb.SessionCount != 1 || pb.TotalTokens != 13000 || pb.Calls != 2 {
 		t.Fatalf("unexpected project bucket: %+v", pb)
 	}
 }
-

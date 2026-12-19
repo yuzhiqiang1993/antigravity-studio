@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // IsActivityGenerationTpsValid 判断单条记录是否具备有效的 Version 5 流式输出速率样本。

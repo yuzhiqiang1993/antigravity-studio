@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // GetModelLatencyOverview 结构化查询当前筛选范围内的全量模型耗时与生成速率统计。

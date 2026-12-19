@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // disambiguateBYOKCatalogDisplayNames 仅在展示名与其他 BYOK 来源或官方目录冲突时，

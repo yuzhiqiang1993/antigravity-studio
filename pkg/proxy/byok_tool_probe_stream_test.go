@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 const toolProbeChatStreamCall = `data: {"choices":[{"index":0,"delta":{"reasoning_content":"same-origin ","tool_calls":[{"index":0,"id":"call_one","type":"function","function":{"name":"studio_read_","arguments":"{\"mode\":"}}]}}]}

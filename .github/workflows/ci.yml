@@ -15,7 +15,7 @@ jobs:
   verify:
     name: verify (go + frontend + gates)
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     env:
       GOTOOLCHAIN: local
       GOENV: 'off'
@@ -56,6 +56,7 @@ jobs:
         run: |
           bun install --frozen-lockfile
           bun install --cwd frontend --frozen-lockfile
+          bun install --cwd docs --frozen-lockfile
 
       - name: Frontend typecheck, logic, bindings and HUD checks
         working-directory: ${{ steps.sandbox.outputs.source }}
@@ -64,10 +65,13 @@ jobs:
           bun run --cwd frontend verify
           bun run --cwd frontend check:bindings
           bun run --cwd frontend check:hud
+          bun run --cwd frontend build
+          bun run --cwd docs docs:build
 
       - name: Go vet, unit/boundary/line tests and RPC/JSON probe
         working-directory: ${{ steps.sandbox.outputs.source }}
         run: |
           go vet ./...
-          go test ./... -count=1 -timeout=180s
+          go test ./... -count=1 -timeout=240s
+          CGO_ENABLED=1 go test -race ./pkg/pool ./pkg/proxy/... ./pkg/quota ./pkg/service/... ./pkg/store -count=1 -timeout=240s
           go run ./test/e2e/rpcprobe

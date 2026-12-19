@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // Fixtures follow archive/cmp e45a6ddb HostOwnershipStore.kt's @Serializable

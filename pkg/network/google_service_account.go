@@ -20,7 +20,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // Google 服务账号鉴权：Provider 的 API Key 填入服务账号 JSON 时，

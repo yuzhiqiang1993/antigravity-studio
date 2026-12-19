@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
 )
 
 func TestQueryCascadeGeneratorMetadataFromEndpoint(t *testing.T) {

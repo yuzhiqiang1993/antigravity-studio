@@ -4,8 +4,8 @@ import (
 	"math"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
 )
 
 func snapshotActiveInFlightSessions(proxyServer *proxy.Server) []model.ActiveSessionNodeState {

@@ -3,8 +3,8 @@ package service
 import (
 	"context"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/quota"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/quota"
 )
 
 func debugAccountAPI(s *StudioService, accountID, endpoint, targetModel string) (*model.AccountAPIDebugResult, error) {

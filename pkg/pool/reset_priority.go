@@ -7,7 +7,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // ExtractFamilyQuotaInfo 从快照中提取目标模型族的周配额与 5h 配额

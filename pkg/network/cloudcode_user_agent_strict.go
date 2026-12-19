@@ -5,7 +5,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // ErrCloudCodeUserAgentUnavailable 表示本机既未检测到任何已安装的 Antigravity 官方客户端，
