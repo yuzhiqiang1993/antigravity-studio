@@ -90,7 +90,7 @@ var allowedImports = map[string][]string{
 	"pkg/service/internal/lifecycle":     {},
 	"pkg/service/internal/syncmgr":       {"pkg/model", "pkg/network", "pkg/service/internal/lifecycle", "pkg/store", "pkg/syncvault"},
 	"pkg/service/internal/nodechecks":    {"pkg/limitio", "pkg/model", "pkg/network", "pkg/network/nodecheck", "pkg/service/internal/lifecycle", "pkg/store"},
-	"pkg/service/internal/quotas":        {"pkg/model", "pkg/network", "pkg/pool", "pkg/proxy", "pkg/quota", "pkg/store"},
+	"pkg/service/internal/quotas":        {"pkg/model", "pkg/network", "pkg/pool", "pkg/proxy", "pkg/proxy/inflight", "pkg/quota", "pkg/store"},
 	"pkg/service/internal/pricebook":     {"pkg/limitio", "pkg/model", "pkg/network", "pkg/service/internal/lifecycle", "pkg/store"},
 	"pkg/service/internal/sessions":      {"pkg/host", "pkg/host/ownership", "pkg/host/sessionrpc", "pkg/host/statedb", "pkg/jsonwire", "pkg/model", "pkg/proxy", "pkg/service/internal/hud", "pkg/service/internal/lifecycle", "pkg/service/internal/sessionstate", "pkg/session", "pkg/store"},
 	"pkg/service/internal/controlplane":  {"pkg/auth", "pkg/model", "pkg/network", "pkg/service/internal/lifecycle", "pkg/store"},

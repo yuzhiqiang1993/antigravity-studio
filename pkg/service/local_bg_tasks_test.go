@@ -11,6 +11,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/inflight"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/sqliteutil"
@@ -230,7 +231,7 @@ func TestBackgroundTaskOverviewHUDTrayAndIsolation(t *testing.T) {
 		summary.ProxyPort != ov.GatewayPort || summary.IsRunning != ov.IsGatewayRunning || summary.Strategy != ov.RoutingStrategyName {
 		t.Fatal("summary and overview disagree on the same gateway state")
 	}
-	if quotaAccs := activeQuotaAccounts(svc.accountStore, ov.TopologySessions); len(quotaAccs) != 0 {
+	if quotaAccs := inflight.SessionActivity(ov.TopologySessions).IDs(svc.accountStore.AccountsSnapshotReadOnly()); len(quotaAccs) != 0 {
 		t.Fatalf("expected background_task not to trigger quota polling, got %+v", quotaAccs)
 	}
 

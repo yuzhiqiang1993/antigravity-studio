@@ -1,10 +1,13 @@
 package accountmgr
 
 import (
+	"context"
 	"fmt"
+	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 // QuickWakeAccount 快捷唤醒指定单账号（支持 targets 并发探测与独立生命周期）。
@@ -192,4 +195,28 @@ func (s *Service) GetClaudeScreeningProgress() auth.ClaudeScreeningProgress {
 		return auth.ClaudeScreeningProgress{}
 	}
 	return s.Screening.GetProgress()
+}
+
+// RefreshForScreening 筛查输入允许令牌两端有空白，沿用匹配账号的专属出站策略。
+func (s *Service) RefreshForScreening(ctx context.Context, refreshToken string) (string, int64, error) {
+	var account *model.AccountInfo
+	if token := strings.TrimSpace(refreshToken); token != "" {
+		for _, acc := range s.Accounts.AccountsSnapshotReadOnly() {
+			if strings.TrimSpace(acc.Tokens.RefreshToken) == token {
+				account = new(store.SnapshotAccount(acc))
+				break
+			}
+		}
+	}
+	return s.OAuth.RefreshAccessTokenContext(ctx, refreshToken, account, s.Clients)
+}
+
+func (s *Service) MarkSuspended(accountID, reason string) error {
+	if err := s.Accounts.MarkAccountStatus(accountID, model.AccountStatusError, &reason); err != nil {
+		return err
+	}
+	if s.Events != nil {
+		s.Events.EmitAccountListChanged(s.Accounts.AccountsSnapshotReadOnly())
+	}
+	return nil
 }

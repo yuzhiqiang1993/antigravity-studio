@@ -35,28 +35,28 @@ type SessionAttribution struct {
 // ActiveSessionNodeState 表示展示在拓扑上的单条在途会话状态
 type ActiveSessionNodeState struct {
 	SessionAttribution
-	SessionID          string           `json:"session_id"`
-	SessionTitle       string           `json:"session_title,omitempty"`
-	SourceHost         string           `json:"source_host"` // app, vscode, cli, ide
-	ClientSourceName   string           `json:"client_source_name,omitempty"`
-	AccountEmail       string           `json:"account_email"`
-	AccountID          string           `json:"account_id,omitempty"`
-	IsOfficial         bool             `json:"is_official"`
-	ModelName          string           `json:"model_name"`
-	QuotaBadgeText     string           `json:"quota_badge_text"`
-	TokensPerSecond    float64          `json:"tokens_per_second"`
-	TimeToFirstTokenMs int64            `json:"time_to_first_token_ms"`
-	ElapsedSeconds     int              `json:"elapsed_seconds"`
-	TokenCount         int64             `json:"token_count,omitempty"`
-	ContextTokens      int64             `json:"context_tokens,omitempty"`
-	ContextBreakdown   *ContextBreakdown `json:"context_breakdown,omitempty"`
-	FlowPhase          SessionFlowPhase  `json:"flow_phase"`
+	SessionID           string            `json:"session_id"`
+	SessionTitle        string            `json:"session_title,omitempty"`
+	SourceHost          string            `json:"source_host"` // app, vscode, cli, ide
+	ClientSourceName    string            `json:"client_source_name,omitempty"`
+	AccountEmail        string            `json:"account_email"`
+	AccountID           string            `json:"account_id,omitempty"`
+	IsOfficial          bool              `json:"is_official"`
+	ModelName           string            `json:"model_name"`
+	QuotaBadgeText      string            `json:"quota_badge_text"`
+	TokensPerSecond     float64           `json:"tokens_per_second"`
+	TimeToFirstTokenMs  int64             `json:"time_to_first_token_ms"`
+	ElapsedSeconds      int               `json:"elapsed_seconds"`
+	TokenCount          int64             `json:"token_count,omitempty"`
+	ContextTokens       int64             `json:"context_tokens,omitempty"`
+	ContextBreakdown    *ContextBreakdown `json:"context_breakdown,omitempty"`
+	FlowPhase           SessionFlowPhase  `json:"flow_phase"`
 	ActionKind          string            `json:"action_kind,omitempty"`
 	ActionLabel         string            `json:"action_label,omitempty"`
 	ToolCallName        string            `json:"tool_call_name,omitempty"`
 	ActionTarget        string            `json:"action_target,omitempty"`
 	BackgroundTaskCount int               `json:"background_task_count,omitempty"`
-	ExitAlpha          float64           `json:"exit_alpha"`
+	ExitAlpha           float64           `json:"exit_alpha"`
 	IsRetiring          bool              `json:"is_retiring"`
 	IsSubagent          bool              `json:"is_subagent"`
 	ParentSessionID     string            `json:"parent_session_id,omitempty"`
@@ -87,4 +87,9 @@ func (s ActiveSessionNodeState) ToSessionItem() SessionItem {
 		IsSubagent:           s.IsSubagent,
 		HostDetail:           &account,
 	}
+}
+
+// IsLocalExecutionActionKind 标记本地工具与后台任务。此类活动显示在拓扑中，不代表官方请求仍在途。
+func IsLocalExecutionActionKind(kind string) bool {
+	return kind == "local_tool" || kind == "background_task"
 }

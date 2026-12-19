@@ -82,17 +82,7 @@ func (s *Environment) UserAgent() string {
 		return ""
 	}
 	hostType, hosts := s.catalogHosts()
-	installedVer := make(map[model.HostType]string, len(hosts))
-	for _, h := range hosts {
-		if !h.IsInstalled || strings.TrimSpace(h.Version) == "" {
-			continue
-		}
-		norm := model.NormalizeOfficialCatalogHostType(h.Type)
-		if norm != "" && installedVer[norm] == "" {
-			installedVer[norm] = strings.TrimSpace(h.Version)
-		}
-	}
-
+	installedVer := installedVersions(hosts)
 	if ver := installedVer[hostType]; ver != "" {
 		if ua := s.Clients.Hosts().CloudCodeUserAgentForHost(hostType, ver); ua != "" {
 			return ua
@@ -115,4 +105,39 @@ func (s *Environment) UserAgent() string {
 		}
 	}
 	return ""
+}
+
+func installedVersions(hosts []model.HostDetailedStatus) map[model.HostType]string {
+	installedVer := make(map[model.HostType]string, len(hosts))
+	for _, h := range hosts {
+		if !h.IsInstalled || strings.TrimSpace(h.Version) == "" {
+			continue
+		}
+		norm := model.NormalizeOfficialCatalogHostType(h.Type)
+		if norm != "" && installedVer[norm] == "" {
+			installedVer[norm] = strings.TrimSpace(h.Version)
+		}
+	}
+
+	return installedVer
+}
+
+// LoadCachedVersions 仅从磁盘确认安装信息，版本已变化的宿主不复用旧构建标记。
+func (s *Environment) LoadCachedVersions(reg *store.OfficialIdentityRegistry) {
+	versions := installedVersions(s.DetectLocal(s.Tasks.OperationContext()))
+	if reg == nil || s.Clients == nil {
+		return
+	}
+	profiles := s.Clients.Hosts()
+	if ver, cl := reg.CloudCodeHostBuild(); ver != "" || cl != "" {
+		if app := versions[model.HostTypeApp]; app == "" || app == ver {
+			profiles.AdvanceCloudCodeHostBuild(ver, cl)
+		}
+	}
+	for key, entry := range reg.CloudCodeHostBuilds() {
+		if current := versions[key]; current != "" && entry.Version != current {
+			continue
+		}
+		profiles.AdvanceHostBuildProfile(key, entry.Subclient, entry.Version, entry.BuildCL)
+	}
 }
