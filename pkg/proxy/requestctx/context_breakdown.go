@@ -3,6 +3,7 @@ package requestctx
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"math"
 	"strings"
 
@@ -158,16 +159,19 @@ func extractSystemInstructionText(payload, root map[string]jsonwire.FieldSpan) s
 		if len(raw) == 0 {
 			continue
 		}
-		var str string
-		if json.Unmarshal(raw, &str) == nil {
-			sb.WriteString(str)
+		if text, ok := jsonwire.String(raw); ok {
+			sb.WriteString(text)
 			continue
 		}
-		var val any
-		if json.Unmarshal(raw, &val) == nil && val != nil {
-			enc := json.NewEncoder(&sb)
-			enc.SetEscapeHTML(false)
-			_ = enc.Encode(val)
+		if string(raw) == "null" {
+			continue
+		}
+		// 保留标签中的 < > & 以及原来 Encoder.Encode 附加的换行。
+		if normalized, err := jsonwire.NormalizeValue(raw); err == nil {
+			if plain, err := jsontext.AppendFormat(nil, normalized, jsontext.EscapeForJS(true)); err == nil {
+				sb.Write(plain)
+				sb.WriteByte('\n')
+			}
 		}
 	}
 	return sb.String()

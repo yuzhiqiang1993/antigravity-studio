@@ -181,30 +181,21 @@ func stripCacheControlForDigest(raw []byte) []byte {
 	if !bytes.Contains(raw, []byte(`"cache_control"`)) {
 		return raw
 	}
-	var decoded any
-	if json.Unmarshal(raw, &decoded) != nil {
+	if !json.Valid(raw) || jsonwire.CheckFloatRange(raw) != nil {
 		return raw
 	}
-	stripCacheControlValue(decoded)
-	cleaned, err := json.Marshal(decoded)
+	without, _ := jsonwire.RewriteObjects(bytes.TrimSpace(raw), func(node jsonwire.Object) int {
+		if _, found := node["cache_control"]; !found {
+			return 0
+		}
+		delete(node, "cache_control")
+		return 1
+	})
+	normalized, err := jsonwire.NormalizeDocument(string(without))
 	if err != nil {
 		return raw
 	}
-	return cleaned
-}
-
-func stripCacheControlValue(v any) {
-	switch node := v.(type) {
-	case map[string]any:
-		delete(node, "cache_control")
-		for _, child := range node {
-			stripCacheControlValue(child)
-		}
-	case []any:
-		for _, item := range node {
-			stripCacheControlValue(item)
-		}
-	}
+	return normalized
 }
 
 func (prev *promptPrefix) compare(next promptPrefix) *PromptDiagnostics {

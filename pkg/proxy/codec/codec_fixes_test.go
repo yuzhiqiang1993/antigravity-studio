@@ -28,7 +28,7 @@ func TestAdaptersOmitOrphanToolChoiceNoneAndFixResponses(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		var body map[string]any
+		var body jsonwire.Object
 		if err := json.Unmarshal(raw, &body); err != nil {
 			t.Fatal(err)
 		}
@@ -66,23 +66,23 @@ func TestAdaptersOmitOrphanToolChoiceNoneAndFixResponses(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildOpenAIResponsesRequestBody: %v", err)
 	}
-	var body map[string]any
+	var body jsonwire.Object
 	if err := json.Unmarshal(raw, &body); err != nil {
 		t.Fatal(err)
 	}
-	tc := body["tool_choice"].(map[string]any)
-	tcTools := tc["tools"].([]any)
-	if len(tcTools) != 1 || tcTools[0].(map[string]any)["name"] != "tool_a" {
+	tc := body.Object("tool_choice")
+	tcTools := tc.Objects("tools")
+	if len(tcTools) != 1 || tcTools[0].Text("name") != "tool_a" {
 		t.Fatalf("allowed_tools = %+v, want only [tool_a]", tcTools)
 	}
-	input := body["input"].([]any)
+	input := body.Objects("input")
 	if len(input) != 4 {
 		t.Fatalf("expected 4 input items (stray system skipped), got %d: %s", len(input), raw)
 	}
-	if input[0].(map[string]any)["role"] != "user" ||
-		input[1].(map[string]any)["type"] != "reasoning" ||
-		input[2].(map[string]any)["role"] != "assistant" ||
-		input[3].(map[string]any)["type"] != "function_call" {
+	if input[0].Text("role") != "user" ||
+		input[1].Text("type") != "reasoning" ||
+		input[2].Text("role") != "assistant" ||
+		input[3].Text("type") != "function_call" {
 		t.Fatalf("unexpected input ordering: %s", raw)
 	}
 }
@@ -343,54 +343,54 @@ func TestAnthropicToolSchemaAndPromptCacheBreakpoints(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildAnthropicRequestBody(cached): %v", err)
 	}
-	var body map[string]any
+	var body jsonwire.Object
 	if err := json.Unmarshal(cachedRaw, &body); err != nil {
 		t.Fatal(err)
 	}
-	tools := body["tools"].([]any)
+	tools := body.Objects("tools")
 	if len(tools) != 4 {
 		t.Fatalf("tools len = %d", len(tools))
 	}
 	// 检查每个工具的 input_schema
 	for idx, want := range []struct {
 		name  string
-		check func(schema map[string]any)
+		check func(schema jsonwire.Object)
 	}{
-		{"t_upper", func(s map[string]any) {
-			if s["type"] != "object" || s["properties"].(map[string]any)["a"].(map[string]any)["type"] != "string" {
+		{"t_upper", func(s jsonwire.Object) {
+			if s.Text("type") != "object" || s.Object("properties").Object("a").Text("type") != "string" {
 				t.Errorf("t_upper schema = %+v", s)
 			}
 		}},
-		{"t_no_type", func(s map[string]any) {
-			if s["type"] != "object" || s["properties"].(map[string]any)["b"].(map[string]any)["type"] != "integer" {
+		{"t_no_type", func(s jsonwire.Object) {
+			if s.Text("type") != "object" || s.Object("properties").Object("b").Text("type") != "integer" {
 				t.Errorf("t_no_type schema = %+v", s)
 			}
 		}},
-		{"t_empty", func(s map[string]any) {
-			if s["type"] != "object" {
+		{"t_empty", func(s jsonwire.Object) {
+			if s.Text("type") != "object" {
 				t.Errorf("t_empty schema = %+v", s)
 			}
-			if _, ok := s["properties"].(map[string]any); !ok {
+			if s.Object("properties") == nil {
 				t.Errorf("t_empty missing properties: %+v", s)
 			}
 		}},
-		{"t_raw", func(s map[string]any) {
-			if s["type"] != "object" {
-				t.Errorf("t_raw type = %v, want object", s["type"])
+		{"t_raw", func(s jsonwire.Object) {
+			if s.Text("type") != "object" {
+				t.Errorf("t_raw type = %v, want object", s.Text("type"))
 			}
-			if ref := s["properties"].(map[string]any)["name"].(map[string]any)["$ref"]; ref != "#/definitions/Nm" {
+			if ref := s.Object("properties").Object("name").Text("$ref"); ref != "#/definitions/Nm" {
 				t.Errorf("t_raw lost $ref: %+v", s)
 			}
-			if defType := s["definitions"].(map[string]any)["Nm"].(map[string]any)["type"]; defType != "string" {
+			if defType := s.Object("definitions").Object("Nm").Text("type"); defType != "string" {
 				t.Errorf("t_raw definition type = %v, want string", defType)
 			}
 		}},
 	} {
-		toolObj := tools[idx].(map[string]any)
-		if toolObj["name"] != want.name {
-			t.Fatalf("tools[%d].name = %v, want %s", idx, toolObj["name"], want.name)
+		toolObj := tools[idx]
+		if toolObj.Text("name") != want.name {
+			t.Fatalf("tools[%d].name = %v, want %s", idx, toolObj.Text("name"), want.name)
 		}
-		want.check(toolObj["input_schema"].(map[string]any))
+		want.check(toolObj.Object("input_schema"))
 		_, hasCC := toolObj["cache_control"]
 		if (idx == len(tools)-1) != hasCC {
 			t.Errorf("tools[%d] cache_control presence = %t", idx, hasCC)
@@ -401,14 +401,14 @@ func TestAnthropicToolSchemaAndPromptCacheBreakpoints(t *testing.T) {
 	if gotCount := strings.Count(string(cachedRaw), `"cache_control"`); gotCount != 4 {
 		t.Fatalf("cache_control count = %d, want 4: %s", gotCount, cachedRaw)
 	}
-	msgs := body["messages"].([]any)
-	u1Block := msgs[0].(map[string]any)["content"].([]any)[0].(map[string]any)
-	u2Block := msgs[2].(map[string]any)["content"].([]any)[0].(map[string]any)
-	u3Block := msgs[4].(map[string]any)["content"].([]any)[0].(map[string]any)
+	msgs := body.Objects("messages")
+	u1Block := msgs[0].Objects("content")[0]
+	u2Block := msgs[2].Objects("content")[0]
+	u3Block := msgs[4].Objects("content")[0]
 	if _, has := u1Block["cache_control"]; has {
 		t.Fatalf("oldest user message should not carry cache_control: %+v", u1Block)
 	}
-	if u2Block["type"] != "tool_result" || u2Block["cache_control"] == nil || u3Block["cache_control"] == nil {
+	if u2Block.Text("type") != "tool_result" || !u2Block.Present("cache_control") || !u3Block.Present("cache_control") {
 		t.Fatalf("expected cache_control on last 2 user messages (including tool_result): u2=%+v u3=%+v", u2Block, u3Block)
 	}
 

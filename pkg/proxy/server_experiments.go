@@ -268,6 +268,11 @@ func countExperimentFlags(rawFlags json.RawMessage) int {
 	return len(items)
 }
 
+type experimentBoolFlag struct {
+	Value bool   `json:"boolValue"`
+	Name  string `json:"name"`
+}
+
 func patchExperimentsFlagsArray(
 	rawFlags json.RawMessage,
 	overrides map[string]bool,
@@ -336,10 +341,7 @@ func patchExperimentsFlagsArray(
 		for _, key := range missingKeys {
 			changed = true
 			applied[key] = struct{}{}
-			encoded, err := marshalJSONNoEscapeHTML(struct {
-				Value bool   `json:"boolValue"`
-				Name  string `json:"name"`
-			}{Value: effective[key], Name: key})
+			encoded, err := marshalJSONNoEscapeHTML(experimentBoolFlag{Value: effective[key], Name: key})
 			if err != nil {
 				return nil, 0, false, err
 			}
