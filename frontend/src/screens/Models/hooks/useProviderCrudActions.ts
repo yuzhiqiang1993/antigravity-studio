@@ -107,48 +107,8 @@ function useProviderChanges(params: ProviderActionsParams, applyConfig: ApplyCon
   return { handleSaveProvider, handleDeleteProvider };
 }
 
-function useBindingChanges(params: ProviderActionsParams, applyConfig: ApplyConfig) {
-  const { s, t, onSaveConfig } = params;
-  const [pendingBindingEnabled, setPendingBindingEnabled] = useState<Record<string, boolean>>({});
-  const [pendingBindingFast, setPendingBindingFast] = useState<Record<string, boolean>>({});
-  const [savingFastBindingIds, setSavingFastBindingIds] = useState<ReadonlySet<string>>(() => new Set());
-  const toggleSeqRef = useRef<Record<string, number>>({});
-  const fastToggleInFlightRef = useRef<Set<string>>(new Set());
-
-  const handleToggleCustomModel = useCallback(
-    async (model: ProviderModelBinding) => {
-      const bindingId = model.binding_id;
-      const nextEnabled = !model.enabled;
-      const seq = (toggleSeqRef.current[bindingId] || 0) + 1;
-      toggleSeqRef.current[bindingId] = seq;
-      // 待确认状态仅保存在局部展示草稿中，绝不写入 useConfigStore.config 污染全量保存底稿。
-      setPendingBindingEnabled((prev) => ({ ...prev, [bindingId]: nextEnabled }));
-
-      try {
-        await StudioApi.toggleCustomModel(bindingId);
-        try {
-          const cfg = await StudioApi.getConfig();
-          if (cfg) applyConfig(cfg);
-        } catch {
-          // 后端已提交，后续 config_changed 事件仍会完成对账。
-        }
-      } catch (err: unknown) {
-        notify.error(t('modelsToggleFailed', { error: readErrorMessage(err) || s.commonUnknownError }));
-      } finally {
-        if (toggleSeqRef.current[bindingId] === seq) {
-          setPendingBindingEnabled((prev) => {
-            if (!(bindingId in prev)) return prev;
-            const next = { ...prev };
-            delete next[bindingId];
-            return next;
-          });
-        }
-      }
-    },
-    [applyConfig, s.commonUnknownError, t]
-  );
-
-  const handleDeleteSingleModel = useCallback(
+function useDeleteSingleModel({ s, t }: ProviderActionsParams, applyConfig: ApplyConfig) {
+  return useCallback(
     (model: ProviderModelBinding) => {
       notify.confirm({
         title: s.modelsDeleteModelConfirmTitle,
@@ -169,6 +129,51 @@ function useBindingChanges(params: ProviderActionsParams, applyConfig: ApplyConf
     },
     [s, t, applyConfig]
   );
+}
+
+function useBindingChanges(params: ProviderActionsParams, applyConfig: ApplyConfig) {
+  const { s, t, onSaveConfig } = params;
+  const [pendingBindingEnabled, setPendingBindingEnabled] = useState<Record<string, boolean>>({});
+  const [pendingBindingFast, setPendingBindingFast] = useState<Record<string, boolean>>({});
+  const savingFastBindingIds = useMemo(() => new Set(Object.keys(pendingBindingFast)), [pendingBindingFast]);
+  const toggleSeqRef = useRef(new Map<string, symbol>());
+  const fastToggleInFlightRef = useRef<Set<string>>(new Set());
+
+  const handleToggleCustomModel = useCallback(
+    async (model: ProviderModelBinding) => {
+      const bindingId = model.binding_id;
+      const nextEnabled = !model.enabled;
+      const token = Symbol(bindingId);
+      toggleSeqRef.current.set(bindingId, token);
+      // 待确认状态仅保存在局部展示草稿中，绝不写入 useConfigStore.config 污染全量保存底稿。
+      setPendingBindingEnabled((prev) => ({ ...prev, [bindingId]: nextEnabled }));
+
+      try {
+        await StudioApi.toggleCustomModel(bindingId);
+        try {
+          const cfg = await StudioApi.getConfig();
+          if (cfg) applyConfig(cfg);
+        } catch {
+          // 后端已提交，后续 config_changed 事件仍会完成对账。
+        }
+      } catch (err: unknown) {
+        notify.error(t('modelsToggleFailed', { error: readErrorMessage(err) || s.commonUnknownError }));
+      } finally {
+        if (toggleSeqRef.current.get(bindingId) === token) {
+          toggleSeqRef.current.delete(bindingId);
+          setPendingBindingEnabled((prev) => {
+            if (!(bindingId in prev)) return prev;
+            const next = { ...prev };
+            delete next[bindingId];
+            return next;
+          });
+        }
+      }
+    },
+    [applyConfig, s.commonUnknownError, t]
+  );
+
+  const handleDeleteSingleModel = useDeleteSingleModel(params, applyConfig);
 
   const handleToggleCustomModelFast = useCallback(
     async (model: ProviderModelBinding) => {
@@ -177,7 +182,6 @@ function useBindingChanges(params: ProviderActionsParams, applyConfig: ApplyConf
       fastToggleInFlightRef.current.add(bindingId);
       const nextFast = !model.show_fast;
       setPendingBindingFast((prev) => ({ ...prev, [bindingId]: nextFast }));
-      setSavingFastBindingIds((prev) => new Set(prev).add(bindingId));
 
       try {
         const updated: ProviderModelBinding = {
@@ -196,12 +200,6 @@ function useBindingChanges(params: ProviderActionsParams, applyConfig: ApplyConf
         notify.error(t('modelsFastToggleFailed', { error: readErrorMessage(err) || s.commonUnknownError }));
       } finally {
         fastToggleInFlightRef.current.delete(bindingId);
-        setSavingFastBindingIds((prev) => {
-          if (!prev.has(bindingId)) return prev;
-          const next = new Set(prev);
-          next.delete(bindingId);
-          return next;
-        });
         setPendingBindingFast((prev) => {
           if (!(bindingId in prev)) return prev;
           const next = { ...prev };

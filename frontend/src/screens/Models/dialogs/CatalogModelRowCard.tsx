@@ -19,6 +19,46 @@ import { maskTextEmails } from '../../../utils/privacy';
 
 export type { CatalogModelRowCardProps };
 
+function CatalogNameLabel({ config, onEdit }: {
+  config: CatalogModelRowCardProps['config'];
+  onEdit: () => void;
+}) {
+  const { s } = useTranslation();
+  return (
+    <div className="group/name flex min-w-0 items-center gap-1.5">
+      <span
+        className="min-w-0 truncate text-[14px] font-semibold"
+        style={{ color: 'var(--md-sys-color-on-surface)' }}
+        title={config.name}
+      >
+        {config.name}
+      </span>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onEdit();
+        }}
+        className="flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded text-[var(--studio-icon-muted)] opacity-0 transition-opacity group-hover/name:opacity-100 hover:text-[var(--studio-text-accent)]"
+        title={s.providerModelNameEditTooltip}
+      >
+        <Pencil size={12} />
+      </button>
+      {config.isUnavailable && (
+        <span
+          className="shrink-0 rounded px-1.5 py-px text-[10px] font-medium"
+          style={{
+            backgroundColor: 'var(--studio-badge-warning-bg)',
+            color: 'var(--studio-badge-warning-fg)',
+          }}
+        >
+          {s.providerUnprobedCatalog}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function CatalogModelName(props: CatalogModelRowCardProps) {
   const { config, onUpdateModelConfig } = props;
 
@@ -80,38 +120,13 @@ function CatalogModelName(props: CatalogModelRowCardProps) {
           </button>
         </div>
       ) : (
-        <div className="group/name flex min-w-0 items-center gap-1.5">
-          <span
-            className="min-w-0 truncate text-[14px] font-semibold"
-            style={{ color: 'var(--md-sys-color-on-surface)' }}
-            title={config.name}
-          >
-            {config.name}
-          </span>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setNameDraft(config.name);
-              setIsEditingName(true);
-            }}
-            className="flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded text-[var(--studio-icon-muted)] opacity-0 transition-opacity group-hover/name:opacity-100 hover:text-[var(--studio-text-accent)]"
-            title={s.providerModelNameEditTooltip}
-          >
-            <Pencil size={12} />
-          </button>
-          {config.isUnavailable && (
-            <span
-              className="shrink-0 rounded px-1.5 py-px text-[10px] font-medium"
-              style={{
-                backgroundColor: 'var(--studio-badge-warning-bg)',
-                color: 'var(--studio-badge-warning-fg)',
-              }}
-            >
-              {s.providerUnprobedCatalog}
-            </span>
-          )}
-        </div>
+        <CatalogNameLabel
+          config={config}
+          onEdit={() => {
+            setNameDraft(config.name);
+            setIsEditingName(true);
+          }}
+        />
       )}
       <span
         className="truncate font-mono text-[12px]"

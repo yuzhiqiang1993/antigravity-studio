@@ -8,7 +8,7 @@ import { Plus, AlertTriangle } from 'lucide-react';
 import { PageHeader } from '../../components/layout/PageHeader';
 import { SegmentedTab } from './components/SegmentedTab';
 import { OfficialModelsView } from './components/OfficialModelsView';
-import { CustomProviderView } from './components/CustomProviderView';
+import { CustomProviderView, type CustomProviderViewProps } from './components/CustomProviderView';
 import { ModelsDialogsHost } from './dialogs/ModelsDialogsHost';
 
 export type { ModelsScreenProps };
@@ -86,7 +86,7 @@ function renderOfficialCatalog(
   );
 }
 
-function renderCustomProvider({ config, tests, dialogs, changes, tabs }: ModelsScreenState) {
+function CustomProviderRegion({ config, tests, dialogs, changes, tabs }: ModelsScreenState) {
   const { compressionPolicyAssignments } = config;
   const {
     modelTestStatuses, providerTestingIds, providerRetryProgress, handleTestProvider,
@@ -106,6 +106,21 @@ function renderCustomProvider({ config, tests, dialogs, changes, tabs }: ModelsS
     savingFastBindingIds,
   } = changes;
   const { currentProvider, currentProviderModels } = tabs;
+
+  const editorActions = React.useMemo<Pick<CustomProviderViewProps,
+    'onEditSingleModel' | 'onEditPolicy' | 'onOpenVisionDetail' | 'onOpenReasoningDetail' | 'onOpenInfoDetail'
+  >>(() => ({
+    onEditSingleModel: (model) => {
+      setEditingProvider(currentProvider);
+      setEditingSingleModel(model);
+      setShowProviderEditor(true);
+    },
+    onEditPolicy: (targetId) => setPolicyEditingTarget({ targetType: 'provider_model_binding', targetId }),
+    onOpenVisionDetail: (name, supportsVision) => setActiveMultimodalModelInfo({ name, supportsVision }),
+    onOpenReasoningDetail: (name, levels) => setActiveReasoningModelInfo({ name, levels }),
+    onOpenInfoDetail: setActiveModelMetaInfo,
+  }), [currentProvider, setEditingProvider, setEditingSingleModel, setShowProviderEditor,
+    setPolicyEditingTarget, setActiveMultimodalModelInfo, setActiveReasoningModelInfo, setActiveModelMetaInfo]);
 
   if (!currentProvider) return null;
   return (
@@ -133,11 +148,7 @@ function renderCustomProvider({ config, tests, dialogs, changes, tabs }: ModelsS
       onRetryFailedModels={(failedModels) =>
         handleRetryFailedModels(currentProvider.id, failedModels)
       }
-      onEditSingleModel={(model) => {
-        setEditingProvider(currentProvider);
-        setEditingSingleModel(model);
-        setShowProviderEditor(true);
-      }}
+      {...editorActions}
       onDeleteSingleModel={handleDeleteSingleModel}
       onTestSingleModel={handleTestSingleModel}
       onOpenTestFailure={handleOpenTestFailure}
@@ -148,21 +159,6 @@ function renderCustomProvider({ config, tests, dialogs, changes, tabs }: ModelsS
       onToggleModelEnabled={handleToggleCustomModel}
       onToggleModelFast={handleToggleCustomModelFast}
       savingFastBindingIds={savingFastBindingIds}
-      onEditPolicy={(bindingId) => {
-        setPolicyEditingTarget({
-          targetType: 'provider_model_binding',
-          targetId: bindingId,
-        });
-      }}
-      onOpenVisionDetail={(name, supportsVision) => {
-        setActiveMultimodalModelInfo({ name, supportsVision });
-      }}
-      onOpenReasoningDetail={(name, levels) => {
-        setActiveReasoningModelInfo({ name, levels });
-      }}
-      onOpenInfoDetail={(meta) => {
-        setActiveModelMetaInfo(meta);
-      }}
     />
   );
 }
@@ -264,7 +260,7 @@ export const ModelsScreen: React.FC<ModelsScreenProps> = (props) => {
         {selectedTabId === 'official' ? (
           renderOfficialCatalog(page, props.onNavigateToAccounts, props.onOpenNetworkSettings)
         ) : currentProvider ? (
-          renderCustomProvider(page)
+          <CustomProviderRegion {...page} />
         ) : (
           <div className="flex h-64 flex-col items-center justify-center gap-2 text-[var(--studio-text-muted)]">
             <AlertTriangle size={32} />

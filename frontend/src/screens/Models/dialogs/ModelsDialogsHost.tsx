@@ -74,14 +74,7 @@ export const ModelsDialogsHost: React.FC<ModelsDialogsHostProps> = ({
   onSavePolicy,
   debugJsonState,
   setDebugJsonState,
-  activeReasoningModelInfo,
-  setActiveReasoningModelInfo,
-  activeMultimodalModelInfo,
-  setActiveMultimodalModelInfo,
-  activeModelMetaInfo,
-  setActiveModelMetaInfo,
-  failureDetail,
-  setFailureDetail,
+  ...details
 }) => {
   const { s } = useTranslation();
   const { copiedKey, triggerCopy, clear } = useCopyFeedback(COPY_FEEDBACK_MS.extended);
@@ -132,6 +125,27 @@ export const ModelsDialogsHost: React.FC<ModelsDialogsHostProps> = ({
         />
       )}
 
+      <ModelDetailDialogs {...details} />
+    </>
+  );
+};
+
+function ModelDetailDialogs({
+  activeReasoningModelInfo,
+  setActiveReasoningModelInfo,
+  activeMultimodalModelInfo,
+  setActiveMultimodalModelInfo,
+  activeModelMetaInfo,
+  setActiveModelMetaInfo,
+  failureDetail,
+  setFailureDetail,
+}: Pick<ModelsDialogsHostProps,
+  'activeReasoningModelInfo' | 'setActiveReasoningModelInfo' | 'activeMultimodalModelInfo' |
+  'setActiveMultimodalModelInfo' | 'activeModelMetaInfo' | 'setActiveModelMetaInfo' |
+  'failureDetail' | 'setFailureDetail'
+>) {
+  return (
+    <>
       {activeReasoningModelInfo && (
         <ReasoningDetailDialog
           modelName={activeReasoningModelInfo.name}
@@ -169,4 +183,4 @@ export const ModelsDialogsHost: React.FC<ModelsDialogsHostProps> = ({
       )}
     </>
   );
-};
+}

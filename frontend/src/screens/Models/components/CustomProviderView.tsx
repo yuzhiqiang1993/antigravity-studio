@@ -17,7 +17,7 @@ import { createCustomCardState, buildCustomMetaInfo, resolveCustomReasoningLevel
 import { toCatalogModelConfig } from '../lib/configMapper';
 import { normalizedModalities } from '../lib/discoveredCatalogMerge';
 import { canOfferFast, protocolShortLabel } from '../../../domain/model/providerUtils';
-import type { ModelCompressionPolicy, ProviderModelBinding, ProviderProtocol } from '../../../domain/model/types';
+import type { ModelCompressionPolicy, ModelTestStatus, ProviderModelBinding, ProviderProtocol } from '../../../domain/model/types';
 
 export type { CustomProviderViewProps };
 
@@ -61,119 +61,84 @@ function useProviderUrlCopy(props: CustomProviderViewProps) {
   return { s, urlCopied: copiedKey === 'url', baseUrl, handleCopyUrl };
 }
 
-function useProviderModelCards(props: CustomProviderViewProps) {
-  const {
-    provider, models, modelTestStatuses, compressionPolicyAssignments, onEditSingleModel,
-    onDeleteSingleModel, onTestSingleModel, onOpenTestFailure, onToggleModelEnabled,
-    onToggleModelFast, savingFastBindingIds,
-    onEditPolicy, onOpenVisionDetail, onOpenReasoningDetail, onOpenInfoDetail,
-    toolTestStatuses, onTestTools, onOpenToolTestFailure,
-    fastTestStatuses, onTestFast, onOpenFastTestFailure,
-  } = props;
+// 测试事件按绑定持续到达，卡片只接收本模型的状态，避免为整个目录重复创建推理档位与操作回调。
+const ProviderModelCard = React.memo(function ProviderModelCard({
+  model, protocol, policy, testStatus, toolStatus, fastStatus, isFastSaving,
+  onEditSingleModel, onDeleteSingleModel, onTestSingleModel, onOpenTestFailure,
+  onToggleModelEnabled, onToggleModelFast, onEditPolicy, onOpenVisionDetail,
+  onOpenReasoningDetail, onOpenInfoDetail, onTestTools, onOpenToolTestFailure,
+  onTestFast, onOpenFastTestFailure,
+}: Pick<CustomProviderViewProps,
+  'onEditSingleModel' | 'onDeleteSingleModel' | 'onTestSingleModel' | 'onOpenTestFailure' |
+  'onToggleModelEnabled' | 'onToggleModelFast' | 'onEditPolicy' | 'onOpenVisionDetail' |
+  'onOpenReasoningDetail' | 'onOpenInfoDetail' | 'onTestTools' | 'onOpenToolTestFailure' |
+  'onTestFast' | 'onOpenFastTestFailure'
+> & {
+  model: ProviderModelBinding;
+  protocol: string;
+  policy?: ModelCompressionPolicy | null;
+  testStatus: ModelTestStatus | null;
+  toolStatus: ModelTestStatus | null;
+  fastStatus: ModelTestStatus | null;
+  isFastSaving: boolean;
+}) {
   const { s } = useTranslation();
-
-  // 历史配置可重复指派，同一绑定仍按配置顺序取首条。
-  const assignedPolicies = useMemo(() => {
-    const policies = new Map<string, ModelCompressionPolicy>();
-    for (const assignment of compressionPolicyAssignments) {
-      if (assignment.target_type !== 'provider_model_binding') continue;
-      const id = assignment.target_id;
-      if (!policies.has(id)) policies.set(id, assignment.policy);
-    }
-    return policies;
-  }, [compressionPolicyAssignments]);
-
-  return useMemo(
-    () =>
-      models.map((model) => {
-        const testStatus = modelTestStatuses[model.binding_id] ?? null;
-        const toolStatus = toolTestStatuses[model.binding_id] ?? null;
-        const fastStatus = fastTestStatuses?.[model.binding_id] ?? null;
-        const fastToggleable = canToggleModelFast(provider.protocol, model);
-        return {
-          key: model.binding_id,
-          testStatus,
-          toolTest: supportsToolCallTest(model)
-            ? {
-                status: toolStatus,
-                onTest: () => onTestTools(model),
-                onOpenFailure:
-                  toolStatus?.status === 'ERROR'
-                    ? () => onOpenToolTestFailure(model, toolStatus)
-                    : undefined,
-              }
-            : null,
-          fastTest: onTestFast && supportsFastTierTest(provider.protocol, model)
-            ? {
-                status: fastStatus,
-                onTest: () => onTestFast(model),
-                onOpenFailure:
-                  onOpenFastTestFailure && fastStatus?.status === 'ERROR'
-                    ? () => onOpenFastTestFailure(model, fastStatus)
-                    : undefined,
-              }
-            : null,
-          state: createCustomCardState(
-            {
-              model,
-              policy: assignedPolicies.get(model.binding_id) ?? model.compression_policy,
-              onEditModel: () => onEditSingleModel(model),
-              onDeleteModel: () => onDeleteSingleModel(model),
-              onTestModel: () => onTestSingleModel(model),
-              onOpenTestFailure:
-                onOpenTestFailure && testStatus?.status === 'ERROR'
-                  ? () => onOpenTestFailure(model, testStatus)
-                  : undefined,
-              onToggleEnabled: () => onToggleModelEnabled(model),
-              canToggleFast: fastToggleable,
-              isFastSaving: Boolean(savingFastBindingIds?.has(model.binding_id)),
-              onToggleFast:
-                fastToggleable && onToggleModelFast
-                  ? () => onToggleModelFast(model)
-                  : undefined,
-              onEditPolicy: () => onEditPolicy(model.binding_id),
-              onOpenVisionDetail: () =>
-                onOpenVisionDetail(
-                  model.display_name || model.provider_model_id,
-                  model.capabilities?.input_modalities?.includes('image') ?? false,
-                ),
-              onOpenReasoningDetail: () =>
-                onOpenReasoningDetail(
-                  model.display_name || model.provider_model_id,
-                  resolveCustomReasoningLevels(model),
-                ),
-              onOpenInfoDetail: () => onOpenInfoDetail(buildCustomMetaInfo(model)),
-            },
-            s,
-          ),
-        };
-      }),
-    [
-      models,
-      modelTestStatuses,
-      assignedPolicies,
-      onEditSingleModel,
-      onDeleteSingleModel,
-      onTestSingleModel,
-      onOpenTestFailure,
-      onToggleModelEnabled,
-      onToggleModelFast,
-      savingFastBindingIds,
-      onEditPolicy,
-      onOpenVisionDetail,
-      onOpenReasoningDetail,
-      onOpenInfoDetail,
-      toolTestStatuses,
-      onTestTools,
-      onOpenToolTestFailure,
-      fastTestStatuses,
-      onTestFast,
-      onOpenFastTestFailure,
-      provider.protocol,
-      s,
-    ],
+  const fastToggleable = canToggleModelFast(protocol, model);
+  const toolTest = supportsToolCallTest(model)
+    ? {
+        status: toolStatus,
+        onTest: () => onTestTools(model),
+        onOpenFailure:
+          toolStatus?.status === 'ERROR'
+            ? () => onOpenToolTestFailure(model, toolStatus)
+            : undefined,
+      }
+    : null;
+  const fastTest = onTestFast && supportsFastTierTest(protocol, model)
+    ? {
+        status: fastStatus,
+        onTest: () => onTestFast(model),
+        onOpenFailure:
+          onOpenFastTestFailure && fastStatus?.status === 'ERROR'
+            ? () => onOpenFastTestFailure(model, fastStatus)
+            : undefined,
+      }
+    : null;
+  const state = createCustomCardState(
+    {
+      model,
+      policy,
+      onEditModel: () => onEditSingleModel(model),
+      onDeleteModel: () => onDeleteSingleModel(model),
+      onTestModel: () => onTestSingleModel(model),
+      onOpenTestFailure:
+        onOpenTestFailure && testStatus?.status === 'ERROR'
+          ? () => onOpenTestFailure(model, testStatus)
+          : undefined,
+      onToggleEnabled: () => onToggleModelEnabled(model),
+      canToggleFast: fastToggleable,
+      isFastSaving,
+      onToggleFast:
+        fastToggleable && onToggleModelFast
+          ? () => onToggleModelFast(model)
+          : undefined,
+      onEditPolicy: () => onEditPolicy(model.binding_id),
+      onOpenVisionDetail: () =>
+        onOpenVisionDetail(
+          model.display_name || model.provider_model_id,
+          model.capabilities?.input_modalities?.includes('image') ?? false,
+        ),
+      onOpenReasoningDetail: () =>
+        onOpenReasoningDetail(
+          model.display_name || model.provider_model_id,
+          resolveCustomReasoningLevels(model),
+        ),
+      onOpenInfoDetail: () => onOpenInfoDetail(buildCustomMetaInfo(model)),
+    },
+    s,
   );
-}
+  return <UniversalModelCard state={state} testStatus={testStatus} toolTest={toolTest} fastTest={fastTest} />;
+});
 
 /**
  * 与官方目录工具条对齐的轻量服务商上下文栏：
@@ -258,9 +223,19 @@ function ProviderHeader(props: CustomProviderViewProps) {
 }
 
 export const CustomProviderView: React.FC<CustomProviderViewProps> = (props) => {
-  const { models, onEditProvider, className } = props;
+  const { models, provider, compressionPolicyAssignments, modelTestStatuses, toolTestStatuses,
+    fastTestStatuses, savingFastBindingIds, onEditProvider, className } = props;
   const { s } = useTranslation();
-  const cards = useProviderModelCards(props);
+  // 历史配置可重复指派，同一绑定仍按配置顺序取首条。
+  const assignedPolicies = useMemo(() => {
+    const policies = new Map<string, ModelCompressionPolicy>();
+    for (const assignment of compressionPolicyAssignments) {
+      if (assignment.target_type !== 'provider_model_binding') continue;
+      const id = assignment.target_id;
+      if (!policies.has(id)) policies.set(id, assignment.policy);
+    }
+    return policies;
+  }, [compressionPolicyAssignments]);
 
   return (
     <div className={`flex w-full flex-col gap-3.5 ${className ?? ''}`}>
@@ -293,13 +268,30 @@ export const CustomProviderView: React.FC<CustomProviderViewProps> = (props) => 
         </div>
       ) : (
         <ModelCardGrid>
-          {cards.map((card) => (
-            <UniversalModelCard
-              key={card.key}
-              state={card.state}
-              testStatus={card.testStatus}
-              toolTest={card.toolTest}
-              fastTest={card.fastTest}
+          {models.map((model) => (
+            <ProviderModelCard
+              key={model.binding_id}
+              model={model}
+              protocol={provider.protocol}
+              policy={assignedPolicies.get(model.binding_id) ?? model.compression_policy}
+              testStatus={modelTestStatuses[model.binding_id] ?? null}
+              toolStatus={toolTestStatuses[model.binding_id] ?? null}
+              fastStatus={fastTestStatuses?.[model.binding_id] ?? null}
+              isFastSaving={Boolean(savingFastBindingIds?.has(model.binding_id))}
+              onEditSingleModel={props.onEditSingleModel}
+              onDeleteSingleModel={props.onDeleteSingleModel}
+              onTestSingleModel={props.onTestSingleModel}
+              onOpenTestFailure={props.onOpenTestFailure}
+              onToggleModelEnabled={props.onToggleModelEnabled}
+              onToggleModelFast={props.onToggleModelFast}
+              onEditPolicy={props.onEditPolicy}
+              onOpenVisionDetail={props.onOpenVisionDetail}
+              onOpenReasoningDetail={props.onOpenReasoningDetail}
+              onOpenInfoDetail={props.onOpenInfoDetail}
+              onTestTools={props.onTestTools}
+              onOpenToolTestFailure={props.onOpenToolTestFailure}
+              onTestFast={props.onTestFast}
+              onOpenFastTestFailure={props.onOpenFastTestFailure}
             />
           ))}
         </ModelCardGrid>

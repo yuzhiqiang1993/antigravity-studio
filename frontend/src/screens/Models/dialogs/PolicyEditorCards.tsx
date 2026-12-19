@@ -54,6 +54,31 @@ export const MetricCard: React.FC<{
   </div>
 );
 
+function ThresholdEnd({ value, active, label, onChange }: {
+  value: number;
+  active: boolean;
+  label: string;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onChange(value)}
+      className={`cursor-pointer rounded px-1.5 py-0.5 font-medium transition-colors ${
+        active ? 'font-semibold' : 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_8%,transparent)]'
+      }`}
+      style={{
+        backgroundColor: active
+          ? 'color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent)'
+          : 'transparent',
+        color: active ? 'var(--studio-text-accent)' : 'var(--studio-text-tertiary)',
+      }}
+    >
+      {label}
+    </button>
+  );
+}
+
 /** 预设模式可调压缩预备线卡片：在 50K 到保留 128K 缓冲上限之间拖动或一键定位。 */
 export const ThresholdSliderCard: React.FC<{
   title: string;
@@ -112,37 +137,19 @@ export const ThresholdSliderCard: React.FC<{
             {formatCommaNumber(value)}
           </span>
           <div className="flex shrink-0 items-center gap-1 text-[10.5px] tabular-nums">
-            <button
-              type="button"
-              onClick={() => onChange(bounds.min)}
-              className={`cursor-pointer rounded px-1.5 py-0.5 font-medium transition-colors ${
-                isAtMin ? 'font-semibold' : 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_8%,transparent)]'
-              }`}
-              style={{
-                backgroundColor: isAtMin
-                  ? 'color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent)'
-                  : 'transparent',
-                color: isAtMin ? 'var(--studio-text-accent)' : 'var(--studio-text-tertiary)',
-              }}
-            >
-              {formatTokenDisplay(bounds.min, s.commonNotSet)}
-            </button>
+            <ThresholdEnd
+              value={bounds.min}
+              active={isAtMin}
+              label={formatTokenDisplay(bounds.min, s.commonNotSet)}
+              onChange={onChange}
+            />
             <span style={{ color: 'var(--studio-text-muted)' }}>~</span>
-            <button
-              type="button"
-              onClick={() => onChange(bounds.snappedMax)}
-              className={`cursor-pointer rounded px-1.5 py-0.5 font-medium transition-colors ${
-                isAtMax ? 'font-semibold' : 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_8%,transparent)]'
-              }`}
-              style={{
-                backgroundColor: isAtMax
-                  ? 'color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent)'
-                  : 'transparent',
-                color: isAtMax ? 'var(--studio-text-accent)' : 'var(--studio-text-tertiary)',
-              }}
-            >
-              {fillTemplate(s.policyMaxShort, { value: formatTokenDisplay(bounds.snappedMax, s.commonNotSet) })}
-            </button>
+            <ThresholdEnd
+              value={bounds.snappedMax}
+              active={isAtMax}
+              label={fillTemplate(s.policyMaxShort, { value: formatTokenDisplay(bounds.snappedMax, s.commonNotSet) })}
+              onChange={onChange}
+            />
           </div>
         </div>
 
