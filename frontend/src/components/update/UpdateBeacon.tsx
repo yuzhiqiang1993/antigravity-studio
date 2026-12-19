@@ -19,10 +19,12 @@ import {
   formatCompactTransferPair,
   formatUpdateSpeed,
   getDownloadProgressInfo,
-  getUpdateAssetPresentation,
+  updateAvailability,
   isDownloadConnecting,
 } from '../../domain/update/updatePresentation';
 import type { UpdateCheckResult, UpdateDownloadState } from '../../types/ipc';
+
+const RELEASE_PULSE_MS = 650;
 
 interface UpdateBeaconProps {
   isCollapsed: boolean;
@@ -54,35 +56,14 @@ const ActiveUpdateBeacon: React.FC<{
 
   const { liveCount, isSettling, isIdleStable } = useStableInFlightGuard();
 
-  const asset = useMemo(
-    () => getUpdateAssetPresentation(activeRelease, downloadState),
+  const { downloading, failed, completed, canDownload, canAutoInstall, canInstall } = useMemo(
+    () => updateAvailability(activeRelease, downloadState),
     [activeRelease, downloadState],
   );
-
-  const isWaitingForRelease = Boolean(
-    activeRelease.has_update &&
-      asset &&
-      downloadState.status === 'completed' &&
-      asset.matchesDownload &&
-      activeRelease.download_url &&
-      asset.name &&
-      activeRelease.can_auto_install &&
-      !isIdleStable,
-  );
-  const pulsing = useReleasePulse(isWaitingForRelease, Boolean(activeRelease.has_update && downloadState.status === 'completed'));
-
-  if (!asset) return null;
-
+  const isWaitingInFlight = canAutoInstall && !isIdleStable;
+  const pulsing = useReleasePulse(isWaitingInFlight, downloadState.status === 'completed');
   const version = activeRelease.latest_version;
-  const status = downloadState.status;
-  const downloading = status === 'downloading';
-  const completed = status === 'completed' && asset.matchesDownload;
-  const failed = status === 'failed';
-  const canDownload = Boolean(activeRelease.download_url) && Boolean(asset.name);
-  const canAutoInstall = completed && canDownload && Boolean(activeRelease.can_auto_install);
-  const canInstall = completed && canDownload && asset.canLaunch;
   const progressInfo = getDownloadProgressInfo(downloadState);
-  const isWaitingInFlight = completed && canAutoInstall && !isIdleStable;
 
   const handleReadyPrimaryClick = async () => {
     if (installing) return;
@@ -146,12 +127,53 @@ function useReleasePulse(isWaitingForRelease: boolean, completed: boolean) {
     prevWaitingRef.current = isWaitingForRelease;
     if (!releasedFromWait) return;
     setPulsing(true);
-    const timer = window.setTimeout(() => setPulsing(false), 650);
+    const timer = window.setTimeout(() => setPulsing(false), RELEASE_PULSE_MS);
     return () => window.clearTimeout(timer);
   }, [isWaitingForRelease, completed]);
   return pulsing;
 }
 
+function DownloadProgressRing({ progressInfo }: { progressInfo: ReturnType<typeof getDownloadProgressInfo> }) {
+  const radius = 14;
+  const circumference = 2 * Math.PI * radius;
+  const ratio = progressInfo.ratio ?? 0.28;
+  const offset = circumference * (1 - Math.max(0.08, ratio));
+  return (
+    <>
+      <svg
+        width="34"
+        height="34"
+        viewBox="0 0 34 34"
+        className={`absolute pointer-events-none ${progressInfo.hasTotal ? '' : 'studio-spin'}`}
+        aria-hidden="true"
+      >
+        <circle
+          cx="17"
+          cy="17"
+          r={radius}
+          fill="none"
+          stroke="var(--md-sys-color-outline-variant)"
+          strokeWidth="2.2"
+          opacity="0.45"
+        />
+        <circle
+          cx="17"
+          cy="17"
+          r={radius}
+          fill="none"
+          stroke="var(--md-sys-color-primary)"
+          strokeWidth="2.2"
+          strokeDasharray={circumference}
+          strokeDashoffset={offset}
+          strokeLinecap="round"
+          transform="rotate(-90 17 17)"
+          style={{ transition: 'stroke-dashoffset 220ms ease-out' }}
+        />
+      </svg>
+      <Download size={14} strokeWidth={2.2} />
+    </>
+  );
+}
 
 function CollapsedUpdateBeacon({version, downloading, progressInfo, downloadState, isWaitingInFlight, liveCount, completed, failed, openUpdateDialog, pulsing}: {
   version: string;
@@ -172,10 +194,6 @@ function CollapsedUpdateBeacon({version, downloading, progressInfo, downloadStat
   let iconNode: React.ReactNode = <ArrowUpCircle size={18} strokeWidth={2} />;
 
   if (downloading) {
-    const r = 14;
-    const c = 2 * Math.PI * r;
-    const ratio = progressInfo.ratio ?? 0.28;
-    const offset = c * (1 - Math.max(0.08, ratio));
     const connecting = isDownloadConnecting(downloadState);
     const progressLabel = connecting
       ? s.updateBeaconConnecting
@@ -185,41 +203,7 @@ function CollapsedUpdateBeacon({version, downloading, progressInfo, downloadStat
     tooltipText = s.updateBeaconCollapsedDownloading
       .replace('$version', version)
       .replace('$progress', progressLabel);
-    iconNode = (
-      <>
-        <svg
-          width="34"
-          height="34"
-          viewBox="0 0 34 34"
-          className={`absolute pointer-events-none ${progressInfo.hasTotal ? '' : 'studio-spin'}`}
-          aria-hidden="true"
-        >
-          <circle
-            cx="17"
-            cy="17"
-            r={r}
-            fill="none"
-            stroke="var(--md-sys-color-outline-variant)"
-            strokeWidth="2.2"
-            opacity="0.45"
-          />
-          <circle
-            cx="17"
-            cy="17"
-            r={r}
-            fill="none"
-            stroke="var(--md-sys-color-primary)"
-            strokeWidth="2.2"
-            strokeDasharray={c}
-            strokeDashoffset={offset}
-            strokeLinecap="round"
-            transform="rotate(-90 17 17)"
-            style={{ transition: 'stroke-dashoffset 220ms ease-out' }}
-          />
-        </svg>
-        <Download size={14} strokeWidth={2.2} />
-      </>
-    );
+    iconNode = <DownloadProgressRing progressInfo={progressInfo} />;
   } else if (isWaitingInFlight) {
     toneClass = 'studio-badge-warning hover:border-[var(--studio-status-warning)]';
     tooltipText = s.updateBeaconCollapsedWaiting

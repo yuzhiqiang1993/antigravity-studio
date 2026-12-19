@@ -7,7 +7,7 @@ import { useThemeStore } from './useThemeStore';
 import { translateMessage } from '../i18n/lookup';
 import { createLatestRequestGuard, type LatestRequestGuard } from '../utils/latestRequestGuard';
 import { formatErrorMessage } from '../utils/errorMessage';
-import { getUpdateAssetPresentation } from '../domain/update/updatePresentation';
+import { updateAvailability } from '../domain/update/updatePresentation';
 
 const storeMessage = (
   key:
@@ -97,8 +97,11 @@ function downloadFields(downloadState: UpdateDownloadState) {
   };
 }
 
-function stripUpdateErrorTag(message: string): string {
-  return message.replace(/^\[(rate_limited|server_error|network_error)\]\s*/, '');
+// 保留旧版 RPC 的方括号错误码，正文中的同名片段不是状态。
+function readUpdateError(error: unknown) {
+  const message = formatErrorMessage(error, storeMessage('storeUpdateCheckFailed'));
+  const tag = /^\[(rate_limited|server_error|network_error)\]\s*/.exec(message);
+  return { code: tag?.[1], message: tag ? message.slice(tag[0].length) : message };
 }
 
 const AUTO_UPDATE_FOCUS_COOLDOWN_MS = 30 * 60 * 1000;
@@ -187,9 +190,7 @@ const createDialogActions: ActionSlice<UpdateStore,
         set({ showUpdateDialog: true });
       } catch (err: unknown) {
         set({
-          updateRestrictedError: stripUpdateErrorTag(
-            formatErrorMessage(err, storeMessage('storeUpdateCheckFailed')),
-          ),
+          updateRestrictedError: readUpdateError(err).message,
         });
       }
     })();
@@ -245,10 +246,9 @@ const createDownloadActions = (
 
   startDownload: async () => {
     const { activeRelease, downloadState, startingDownload, installing } = get();
-    if (!activeRelease?.has_update || !activeRelease.download_url) return;
-    const asset = getUpdateAssetPresentation(activeRelease, downloadState);
-    if (!asset.name || startingDownload || installing || downloadState.status === 'downloading') return;
-    if (downloadState.status === 'completed' && asset.matchesDownload) return;
+    if (!activeRelease || startingDownload || installing) return;
+    const { canDownload, downloading, completed } = updateAvailability(activeRelease, downloadState);
+    if (!canDownload || downloading || completed) return;
 
     const prevState = downloadState;
     const reqSeq = ++guards.downloadStateSeq;
@@ -368,15 +368,13 @@ const createCheckActions = (
       if (isManual) set({ showUpdateDialog: true });
       await get().refreshDownloadState();
     } catch (err: unknown) {
-      const message = formatErrorMessage(err, storeMessage('storeUpdateCheckFailed'));
-      const isRateLimited = message.includes('[rate_limited]');
-      const displayMessage = stripUpdateErrorTag(message);
+      const { code, message: displayMessage } = readUpdateError(err);
       set({
         updateRestrictedError: displayMessage,
         ...(preserveBadgeOnError ? { hasNewVersionBadge: Boolean(get().activeRelease?.has_update) } : {}),
       });
       if (isManual) {
-        set({ showUpdateRestrictedDialog: isRateLimited });
+        set({ showUpdateRestrictedDialog: code === 'rate_limited' });
         notify.error(storeMessage('storeUpdateCheckFailedDetail', { error: displayMessage }));
       }
     } finally {
