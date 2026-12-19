@@ -16,9 +16,10 @@ import (
 // 同包测试和外部测试遵守相同方向，跨层集成用例放在调用方。
 var allowedImports = map[string][]string{
 	"pkg/jsonwire":          {},
+	"pkg/privatefs":         {},
 	"pkg/sqliteutil":        {},
 	"pkg/limitio":           {},
-	".":                     {"internal/control", "internal/tray", "internal/webview", "pkg/host", "pkg/host/ownership", "pkg/model", "pkg/pool", "pkg/proxy", "pkg/service", "pkg/store"},
+	".":                     {"pkg/privatefs", "internal/control", "internal/tray", "internal/webview", "pkg/host", "pkg/host/ownership", "pkg/model", "pkg/pool", "pkg/proxy", "pkg/service", "pkg/store"},
 	"scripts":               {"pkg/model"},
 	"test/itemtable":        {"pkg/sqliteutil"},
 	"test/e2e/rpcprobe":     {"pkg/model", "pkg/service"},
@@ -29,7 +30,7 @@ var allowedImports = map[string][]string{
 	"pkg/model":             {},
 	"pkg/network":           {"pkg/jsonwire", "pkg/limitio", "pkg/model"},
 	"pkg/network/nodecheck": {"pkg/jsonwire", "pkg/limitio", "pkg/model", "pkg/network"},
-	"pkg/update":            {"pkg/limitio", "pkg/model"},
+	"pkg/update":            {"pkg/privatefs", "pkg/limitio", "pkg/model"},
 	"pkg/pool":              {"pkg/model", "pkg/store"},
 	"pkg/catalog":           {"pkg/jsonwire", "pkg/limitio", "pkg/model", "pkg/network"},
 	"pkg/session":           {"pkg/jsonwire", "pkg/sqliteutil", "pkg/limitio", "pkg/model"},

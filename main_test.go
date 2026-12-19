@@ -145,3 +145,28 @@ func TestFileLoggingRedactsCredentialsAcrossRotation(t *testing.T) {
 		}
 	}
 }
+
+func TestLogWriterRedactsQuotedSecretsAndProxyURLs(t *testing.T) {
+	var out bytes.Buffer
+	w := rotatingLogWriter{mirror: &out}
+	for _, record := range []string{
+		`{"password":"private prefix \"fixture-A\" suffix","clientSecret":"fixture-B"}`,
+		`Proxy-Authorization: Basic fixture-C==`,
+		`http://user:fixture-D@proxy.test:8080/`,
+		`socks5h://fixture-E:p%40ss@127.0.0.1:1080`,
+		`https://localhost/auth/callback?state=ok&code=fixture-F&scope=a`,
+		`Authorization: Bearer fixture-G`,
+		`x-goog-api-key: fixture-H`,
+		`{"private_key":"-----BEGIN PRIVATE KEY-----\nfixture-I\n-----END PRIVATE KEY-----"}`,
+	} {
+		out.Reset()
+		if n, err := w.Write([]byte(record)); err != nil || n != len(record) || strings.Contains(out.String(), "fixture") || !strings.Contains(out.String(), "[REDACTED]") {
+			t.Fatal("unfiltered credential or invalid write result")
+		}
+	}
+	const ordinary = "account=demo token_count=30 status=200 mode=basic"
+	out.Reset()
+	if _, err := w.Write([]byte(ordinary)); err != nil || out.String() != ordinary {
+		t.Fatal("unexpected redaction of ordinary fields")
+	}
+}

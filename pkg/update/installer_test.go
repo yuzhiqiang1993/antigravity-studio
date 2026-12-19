@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -147,5 +148,33 @@ func TestBuildWindowsUpdateScript_EscapeSingleQuote(t *testing.T) {
 	}
 	if !strings.Contains(script, `C:\Program Files (x86)\O''Connor''s Studio`) {
 		t.Fatalf("安装目录路径中的单引号未正确转义: %s", script)
+	}
+}
+
+func TestInstallScriptPrivateFiles(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
+	t.Setenv("TEMP", dir)
+	t.Setenv("TMP", dir)
+	path, err := prepareInstallScript("install.sh", buildDarwinUpdateScript())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer discardInstallScript(path)
+	folder := filepath.Dir(path)
+	if filepath.Clean(folder) == filepath.Clean(os.TempDir()) {
+		t.Fatal("installer has no private directory")
+	}
+	for name, mode := range map[string]os.FileMode{path: 0600, folder: 0700, filepath.Join(folder, installerLogName): 0600} {
+		fi, err := os.Stat(name)
+		if err != nil || runtime.GOOS != "windows" && fi.Mode().Perm() != mode {
+			t.Fatalf("unexpected installer permissions for %s: %v", filepath.Base(name), err)
+		}
+	}
+	script := buildWindowsUpdateScript(1, "test-path", "app-path")
+	for _, line := range strings.Split(script, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "Write-UpdateLog ") && (strings.Contains(line, "-path") || strings.Contains(line, "$installerPath") || strings.Contains(line, "$appExe") || strings.Contains(line, "$errMsg")) {
+			t.Fatal("installer logs include file paths")
+		}
 	}
 }
