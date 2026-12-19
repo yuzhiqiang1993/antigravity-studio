@@ -17,6 +17,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/quotas"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/relay"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
@@ -446,8 +447,8 @@ func TestRelayPoolEmptyOrHostOnlyAutoDisablesAndBlocksEnable(t *testing.T) {
 		t.Fatalf("empty pool SetRelayConfig enabled=false: %v", err)
 	}
 	summary := svc.GetSummary()
-	if summary.RelayPoolCount != 0 || summary.RelayPoolDisabledReason != relayDisableReasonEmptyPool {
-		t.Fatalf("GetSummary relay pool = (%d, %q), want (0, %q)", summary.RelayPoolCount, summary.RelayPoolDisabledReason, relayDisableReasonEmptyPool)
+	if summary.RelayPoolCount != 0 || summary.RelayPoolDisabledReason != relay.DisabledEmptyPool {
+		t.Fatalf("GetSummary relay pool = (%d, %q), want (0, %q)", summary.RelayPoolCount, summary.RelayPoolDisabledReason, relay.DisabledEmptyPool)
 	}
 
 	// 3. 只排除备用号，仅剩当前宿主自己（host-acc）：禁止开启（ErrRelayHostOnlyPool）。
@@ -662,7 +663,7 @@ func TestRelayGuardDoesNotFallbackToStaleIsActiveOnRestartOrHostExit(t *testing.
 	if restarted.GetConfig().AccountPoolRelayConfig.Enabled {
 		t.Fatal("relay must auto-disable when confirmed running host matches the sole pool member")
 	}
-	if summary := restarted.GetSummary(); summary.RelayPoolDisabledReason != relayDisableReasonHostOnlyPool {
-		t.Fatalf("RelayPoolDisabledReason = %q, want %q", summary.RelayPoolDisabledReason, relayDisableReasonHostOnlyPool)
+	if summary := restarted.GetSummary(); summary.RelayPoolDisabledReason != relay.DisabledHostOnlyPool {
+		t.Fatalf("RelayPoolDisabledReason = %q, want %q", summary.RelayPoolDisabledReason, relay.DisabledHostOnlyPool)
 	}
 }

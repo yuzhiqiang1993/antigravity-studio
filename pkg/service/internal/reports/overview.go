@@ -1,4 +1,4 @@
-package service
+package reports
 
 import (
 	"fmt"
@@ -6,10 +6,18 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/relay"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/sessions"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/usage"
 )
 
-type overviewStatsCache struct {
+// State 按活动日志版本缓存汇总数据。Repository 与费率目录共享提交锁。
+type State struct {
+	Repository *usage.UsageRepository
+
 	mu            sync.Mutex
 	summaryInit   bool
 	summaryVer    uint64
@@ -23,7 +31,7 @@ type overviewStatsCache struct {
 	avgLatencySec float64
 }
 
-func (c *overviewStatsCache) cachedSummaryStats(activityStore *store.ActivityStore) (int64, int64) {
+func (c *State) cachedSummaryStats(activityStore *store.ActivityStore) (int64, int64) {
 	if activityStore == nil {
 		return 0, 0
 	}
@@ -50,7 +58,7 @@ func (c *overviewStatsCache) cachedSummaryStats(activityStore *store.ActivitySto
 	return reqs, toks
 }
 
-func (c *overviewStatsCache) cachedTodayStats(activityStore *store.ActivityStore) (int64, float64) {
+func (c *State) cachedTodayStats(activityStore *store.ActivityStore) (int64, float64) {
 	if activityStore == nil {
 		return 0, 0
 	}
@@ -81,16 +89,32 @@ func (c *overviewStatsCache) cachedTodayStats(activityStore *store.ActivityStore
 	return reqs, lat
 }
 
-func routingStrategySummaryName(s *StudioService) string {
-	if s.configStore != nil {
-		if snap := s.configStore.ReadOnlySnapshot(); snap != nil && !snap.AccountPoolRelayConfig.Enabled {
+type Overview struct {
+	State           *State
+	Activity        *store.ActivityStore
+	Accounts        *store.AccountStore
+	Config          *store.ConfigStore
+	Pool            *pool.AccountPool
+	Proxy           *proxy.Server
+	Hosts           func() []model.HostDetailedStatus
+	Sessions        func() *sessions.Service
+	Relay           func() *relay.Coordinator
+	GatewayPort     func() int
+	WindowVisible   func() bool
+	UpdateConfig    func(func(*model.AppConfig) error) (model.AppConfig, error)
+	EmitProxyStatus func(model.ProxyStatusEvent)
+}
+
+func (s *Overview) routingStrategyName() string {
+	if s.Config != nil {
+		if snap := s.Config.ReadOnlySnapshot(); snap != nil && !snap.AccountPoolRelayConfig.Enabled {
 			return "调度已关闭"
 		}
 	}
-	if s.accountPool == nil {
+	if s.Pool == nil {
 		return "故障转移"
 	}
-	switch strategy := s.accountPool.GetStrategy(); strategy {
+	switch strategy := s.Pool.GetStrategy(); strategy {
 	case model.StrategyResetFirst, model.StrategyFailoverRelay, model.StrategyStickySession, model.StrategyRoundRobin:
 		return model.SelectionStrategyDisplayName(strategy)
 	default:
@@ -99,24 +123,24 @@ func routingStrategySummaryName(s *StudioService) string {
 }
 
 // gatewayOverview 从同一份在途快照统计请求和宿主接力的本地步骤，退场节点仅用于展示。
-func (s *StudioService) gatewayOverview() model.OverviewData {
-	todayReqs, avgLatencySec := s.overviewStats.cachedTodayStats(s.activityStore)
+func (s *Overview) gatewayOverview() model.OverviewData {
+	todayReqs, avgLatencySec := s.State.cachedTodayStats(s.Activity)
 	overview := model.OverviewData{
-		GatewayPort:         s.gatewayPort(),
+		GatewayPort:         s.GatewayPort(),
 		TotalRequestsToday:  todayReqs,
 		AvgLatencyText:      "--",
-		RoutingStrategyName: routingStrategySummaryName(s),
+		RoutingStrategyName: s.routingStrategyName(),
 	}
 	if avgLatencySec > 0 {
 		overview.AvgLatencyText = fmt.Sprintf("%.2f s", avgLatencySec)
 	}
-	if s.proxyServer == nil {
+	if s.Proxy == nil {
 		return overview
 	}
-	overview.IsGatewayRunning = s.proxyServer.IsRunning()
-	registry := s.proxyServer.GetInFlightRegistry()
+	overview.IsGatewayRunning = s.Proxy.IsRunning()
+	registry := s.Proxy.GetInFlightRegistry()
 	if registry == nil {
-		overview.ActiveChannelsCount = s.proxyServer.GetActiveRequestsCount()
+		overview.ActiveChannelsCount = s.Proxy.GetActiveRequestsCount()
 		return overview
 	}
 	overview.TopologySessions = registry.GetActiveSessions()
@@ -129,12 +153,12 @@ func (s *StudioService) gatewayOverview() model.OverviewData {
 }
 
 // GetOverviewData 聚合全景调度驾驶舱综合状态数据。
-func (s *StudioService) GetOverviewData() (*model.OverviewData, error) {
-	hosts := getHosts(s, false)
+func (s *Overview) GetOverviewData() (*model.OverviewData, error) {
+	hosts := s.Hosts()
 	overview := s.gatewayOverview()
 	overview.Hosts = hosts
 	if overview.TopologySessions != nil {
-		s.sessions().EnrichActiveSessions(overview.TopologySessions)
+		s.Sessions().EnrichActiveSessions(overview.TopologySessions)
 		overview.ActiveSessions = make([]model.SessionItem, len(overview.TopologySessions))
 		for i := range overview.TopologySessions {
 			overview.ActiveSessions[i] = overview.TopologySessions[i].ToSessionItem()
@@ -144,20 +168,20 @@ func (s *StudioService) GetOverviewData() (*model.OverviewData, error) {
 }
 
 // GetSummary 获取系统汇总指标。
-func (s *StudioService) GetSummary() model.SystemSummaryDTO {
-	reqCount, tokenCount := s.overviewStats.cachedSummaryStats(s.activityStore)
+func (s *Overview) GetSummary() model.SystemSummaryDTO {
+	reqCount, tokenCount := s.State.cachedSummaryStats(s.Activity)
 	overview := s.gatewayOverview()
 
 	var accounts []model.AccountInfo
-	if s.accountStore != nil {
-		accounts = s.accountStore.AccountsSnapshotReadOnly()
+	if s.Accounts != nil {
+		accounts = s.Accounts.AccountsSnapshotReadOnly()
 	}
 	accountCount := len(accounts)
 
-	var relayStatus relayPoolStatus
-	if s.configStore != nil && s.accountStore != nil {
-		if snap := s.configStore.ReadOnlySnapshot(); snap != nil {
-			relayStatus = evaluateRelayPoolStatus(s, accounts, s.accountStore.QuotasSnapshotReadOnly(), snap.AccountPoolRelayConfig)
+	var relayStatus relay.Status
+	if s.Config != nil && s.Accounts != nil {
+		if snap := s.Config.ReadOnlySnapshot(); snap != nil {
+			relayStatus = s.Relay().Evaluate(accounts, s.Accounts.QuotasSnapshotReadOnly(), snap.AccountPoolRelayConfig)
 		}
 	}
 
@@ -167,7 +191,7 @@ func (s *StudioService) GetSummary() model.SystemSummaryDTO {
 		TotalTokens:             tokenCount,
 		ProxyPort:               overview.GatewayPort,
 		IsRunning:               overview.IsGatewayRunning,
-		WindowVisible:           s.isMainWindowVisible(),
+		WindowVisible:           s.WindowVisible(),
 		AccountCount:            accountCount,
 		RelayPoolCount:          relayStatus.PoolMemberCount,
 		RelayPoolDisabledReason: relayStatus.DisableReason,
@@ -178,25 +202,25 @@ func (s *StudioService) GetSummary() model.SystemSummaryDTO {
 }
 
 // RestartProxy 切换网关监听并持久化实际端口，失败时保留原监听和配置。
-func (s *StudioService) RestartProxy(desiredPort int) (int, error) {
-	newPort, err := s.proxyServer.RebindPort(desiredPort, func(port int) error {
-		if s.configStore.ReadOnlySnapshot().GoProxyPort == port {
+func (s *Overview) RestartProxy(desiredPort int) (int, error) {
+	newPort, err := s.Proxy.RebindPort(desiredPort, func(port int) error {
+		if s.Config.ReadOnlySnapshot().GoProxyPort == port {
 			return nil
 		}
-		_, err := s.updateConfig(func(cfg *model.AppConfig) error {
+		_, err := s.UpdateConfig(func(cfg *model.AppConfig) error {
 			cfg.GoProxyPort = port
 			return nil
 		})
 		return err
 	})
-	if s.eventBus != nil {
+	if s.EmitProxyStatus != nil {
 		errMsg := ""
 		if err != nil {
 			errMsg = err.Error()
 		}
-		s.eventBus.EmitProxyStatusChanged(model.ProxyStatusEvent{
-			IsRunning: s.proxyServer.IsRunning(),
-			Port:      s.proxyServer.GetActualPort(),
+		s.EmitProxyStatus(model.ProxyStatusEvent{
+			IsRunning: s.Proxy.IsRunning(),
+			Port:      s.Proxy.GetActualPort(),
 			Error:     errMsg,
 		})
 	}

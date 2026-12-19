@@ -93,7 +93,7 @@ func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 		if cfg.ConfigRevision != current.ConfigRevision {
 			return fmt.Errorf("%w (配置已更新，请重新加载后再保存)", ErrConfigConflict)
 		}
-		if err := validateRelayConfigWithAccounts(s, accounts, cfg.AccountPoolRelayConfig); err != nil {
+		if err := s.relay().Validate(accounts, cfg.AccountPoolRelayConfig); err != nil {
 			return err
 		}
 		if cfg.QuotaActiveIntervalSeconds != current.QuotaActiveIntervalSeconds || cfg.QuotaBackgroundIntervalSeconds != current.QuotaBackgroundIntervalSeconds {
@@ -150,7 +150,7 @@ func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 		_, pricingErr = s.pricing.Reload()
 	}
 	if relayChanged {
-		s.applyRelayConfig()
+		s.relay().Apply()
 	}
 	if !previousOutbound.Equal(s.configStore.GetOutboundProxy()) && s.clientRegistry != nil {
 		// 出站代理目标切换后旧 Transport 仍持有指向旧代理的空闲连接，必须整体替换。
@@ -171,7 +171,7 @@ func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 	if s.quotaPoller != nil {
 		s.quotaPoller.Wake()
 	}
-	pruneActivityLogsNow(s)
+	s.usageReports().Prune()
 	if pricingErr != nil {
 		return fmt.Errorf("configuration saved, but pricing is unavailable: %w", pricingErr)
 	}

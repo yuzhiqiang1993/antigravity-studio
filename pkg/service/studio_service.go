@@ -21,17 +21,16 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hostroute"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/lifecycle"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/nodechecks"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/pricebook"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/quotas"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/reports"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/sessions"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/sessionstate"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/syncmgr"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/updatemgr"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/usage"
-
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/nodechecks"
 )
 
 // StudioService 面向前端暴露的统一应用服务（MyGo 自动生成前端 TypeScript 绑定）。
@@ -43,32 +42,32 @@ type StudioService struct {
 	desktopHost    DesktopHostBridge
 
 	// 外部注入的核心存储与基础组件（装配后只读）。
-	identities               *store.OfficialIdentityRegistry
-	systemCredentials        *account.SystemCredentials
-	paths                    *store.AppDataPaths
-	configStore              *store.ConfigStore
-	accountStore             *store.AccountStore
-	activityStore            *store.ActivityStore
-	accountPool              *pool.AccountPool
-	proxyServer              *proxy.Server
-	hostManager              *host.HostManager
-	cdpManager               *cdp.CDPManager
-	processManager           *host.ProcessManager
-	ownershipStore           *ownership.HostOwnershipStore
-	vsCodeSessionHelper      *host.VsCodeSessionStorageHelper
-	portHostTracker          *host.PortHostTracker
-	oauthManager             *auth.OAuthFlowManager
-	userAgentProvider        func() string
-	eventBus                 *EventBus
-	catalogProbe             *catalog.Probe
-	quotaService             *quotas.Service
-	clientRegistry           *network.Registry
-	antigravityRegions       network.AntigravityRegionCache
-	hostAccountSync          *account.HostAccountSyncService
-	claudeScreening          *auth.ClaudeScreeningService
-	accountWake              *auth.AccountWakeRunner
-	quotaPoller              *quota.QuotaPoller
-	usageRepo                *usage.UsageRepository
+	identities          *store.OfficialIdentityRegistry
+	systemCredentials   *account.SystemCredentials
+	paths               *store.AppDataPaths
+	configStore         *store.ConfigStore
+	accountStore        *store.AccountStore
+	activityStore       *store.ActivityStore
+	accountPool         *pool.AccountPool
+	proxyServer         *proxy.Server
+	hostManager         *host.HostManager
+	cdpManager          *cdp.CDPManager
+	processManager      *host.ProcessManager
+	ownershipStore      *ownership.HostOwnershipStore
+	vsCodeSessionHelper *host.VsCodeSessionStorageHelper
+	portHostTracker     *host.PortHostTracker
+	oauthManager        *auth.OAuthFlowManager
+	userAgentProvider   func() string
+	eventBus            *EventBus
+	catalogProbe        *catalog.Probe
+	quotaService        *quotas.Service
+	clientRegistry      *network.Registry
+	antigravityRegions  network.AntigravityRegionCache
+	hostAccountSync     *account.HostAccountSyncService
+	claudeScreening     *auth.ClaudeScreeningService
+	accountWake         *auth.AccountWakeRunner
+	quotaPoller         *quota.QuotaPoller
+
 	parentSessionResolver    func(string) string
 	subagentIdentityResolver func(string) model.SubagentIdentity
 
@@ -83,7 +82,7 @@ type StudioService struct {
 	hud            hud.Coordinator
 	optimizeGuard  officialOptimizeGuard
 	sessionMgr     sessionstate.SessionCoordinator
-	overviewStats  overviewStatsCache
+	reports        reports.State
 	updater        *updatemgr.Manager
 	syncCoord      syncmgr.Coordinator
 	controlOAuth   controlplane.OAuthState
@@ -275,7 +274,7 @@ func NewStudioServiceWithDependencies(
 	svc.syncCoord = newSyncCoordinator(svc)
 	svc.nodeChecks = newNodeChecks(svc)
 	if pricingCatalog != nil {
-		svc.usageRepo = newUsageRepository(svc, pricingCatalog)
+		svc.reports.Repository = svc.usageReports().NewRepository(pricingCatalog)
 	}
 	svc.userAgentProvider = func() string { return resolveOfficialCloudCodeUserAgent(svc) }
 	svc.hostRoutes.Init(p.HostGatewayRoutesFile(), ownershipStore)
