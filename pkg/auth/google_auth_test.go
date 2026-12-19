@@ -446,8 +446,15 @@ func TestOAuthCallbackFailureRendersErrorPageAndAllowsManualRetry(t *testing.T) 
 	if !strings.HasPrefix(resp.RedirectURI, "http://localhost:") || !strings.HasSuffix(resp.RedirectURI, "/auth/callback") {
 		t.Fatalf("unexpected RedirectURI: %s", resp.RedirectURI)
 	}
-	wantScopes := strings.Join(GoogleOAuthScopes, " ")
-	if q.Get("scope") != wantScopes || !strings.Contains(wantScopes, "https://www.googleapis.com/auth/aicode") {
+	wantScopes := strings.Join([]string{
+		"https://www.googleapis.com/auth/cloud-platform",
+		"https://www.googleapis.com/auth/userinfo.email",
+		"https://www.googleapis.com/auth/userinfo.profile",
+		"https://www.googleapis.com/auth/cclog",
+		"https://www.googleapis.com/auth/experimentsandconfigs",
+		"https://www.googleapis.com/auth/aicode",
+	}, " ")
+	if q.Get("scope") != wantScopes {
 		t.Fatalf("unexpected OAuth scopes: %q", q.Get("scope"))
 	}
 

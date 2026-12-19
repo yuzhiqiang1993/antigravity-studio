@@ -1,7 +1,5 @@
 package model
 
-import "strings"
-
 // ActivityLog.ErrorSource 使用的来源标识，同时用于转换错误和前端诊断。
 const (
 	ErrorSourceStudioProxy         = "STUDIO_PROXY"
@@ -437,44 +435,6 @@ type UsageFilter struct {
 	Sources []string `json:"sources"`
 	Models  []string `json:"models,omitempty"`
 	Model   string   `json:"model,omitempty"`
-}
-
-// IsZero 判断筛选条件是否等价于无筛选（nil 或全量）。
-func (f *UsageFilter) IsZero() bool {
-	if f == nil {
-		return true
-	}
-	hasSource := false
-	for _, src := range f.Sources {
-		s := strings.TrimSpace(src)
-		if strings.EqualFold(s, "all") {
-			hasSource = false
-			break
-		}
-		if s != "" {
-			hasSource = true
-		}
-	}
-	if hasSource {
-		return false
-	}
-	hasModel := false
-	if m := strings.TrimSpace(f.Model); m != "" {
-		if strings.EqualFold(m, "all") {
-			return true
-		}
-		hasModel = true
-	}
-	for _, raw := range f.Models {
-		m := strings.TrimSpace(raw)
-		if strings.EqualFold(m, "all") {
-			return true
-		}
-		if m != "" {
-			hasModel = true
-		}
-	}
-	return !hasModel
 }
 
 // UsageModelFilterOption 用量页模型筛选项。
