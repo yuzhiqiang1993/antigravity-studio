@@ -1,3 +1,4 @@
+import { validateProxyAddress } from '../../../domain/network/proxyAddress.ts';
 import type { OutboundProxyConfig } from '../../../types/ipc';
 
 /** 出站代理连接方式。 */
@@ -50,7 +51,9 @@ export function outboundProxyConfig(draft: OutboundProxyDraft): OutboundProxyCon
 }
 
 export function validateManualProxy({ mode, host, port }: OutboundProxyDraft) {
-  const hostError = mode === 'manual' && (!host.trim() || host.includes('/'));
-  const portError = mode === 'manual' && (!Number.isInteger(port) || port < 1 || port > 65535);
+  if (mode !== 'manual') return { hostError: false, portError: false, invalid: false };
+  const { isHostEmpty, isHostFormatInvalid, isPortValid } = validateProxyAddress(host, port);
+  const hostError = isHostEmpty || isHostFormatInvalid;
+  const portError = !isPortValid;
   return { hostError, portError, invalid: hostError || portError };
 }

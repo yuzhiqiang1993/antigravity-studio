@@ -36,7 +36,7 @@ function harness(accountId = 'target-id', endpoint = 'loadCodeAssist', selectedM
   const state = { loading: false, failure: '', result: null, attemptIndex: 0, copied: null };
   const context = {
     accountId, endpoint, busy: { current: false }, requestSequence: { current: 0 },
-    selectedModelRef: { current: selectedModel },
+    selectedModel,
     t: (key) => key,
     StudioApi: { debugAccountAPI: (...args) => { calls.push(args); return pending.promise; } },
     clearCopied: () => { state.copied = null; },
@@ -202,8 +202,11 @@ test('identifies banned accounts and detects streamGenerateContent endpoint', as
 
   // 动态评分与目录回退排序验证（高版本 Flash > 低版本 Flash > Pro > 占位符/参数标）
   const availableExpr = initializer('availableModels');
+  const helpers = source.statements
+    .filter((node) => ts.isFunctionDeclaration(node) && ['excludeDebugModel', 'debugModelScore'].includes(node.name?.text))
+    .map((node) => node.getText(source)).join('\n');
   const computeModels = (quotaSnapshot, officialCatalog) =>
-    compile(`() => { const useMemo = (fn) => fn(); return ${availableExpr}; }`, {
+    compile(`() => { ${helpers} const useMemo = (fn) => fn(); return ${availableExpr}; }`, {
       quotaSnapshot,
       officialCatalog,
     })();

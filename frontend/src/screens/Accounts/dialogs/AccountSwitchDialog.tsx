@@ -10,12 +10,12 @@ import { type TranslationContext, useTranslation } from '../../../i18n';
 import { COPY_FEEDBACK_MS, useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { maskEmail } from '../../../domain/quota/types';
-import { normalizeHostKey } from '../../../domain/topology/types';
+import { HOST_DISPLAY_NAME, normalizeHostKey } from '../../../domain/topology/types';
 import { resolveAccountTierBadge } from '../../../domain/quota/tierBadgeStyle';
 
 const RESTART_HOSTS = [
-  { key: 'ide', title: 'Antigravity IDE' },
-  { key: 'app', title: 'Antigravity App' },
+  { key: 'ide', title: HOST_DISPLAY_NAME.ide },
+  { key: 'app', title: HOST_DISPLAY_NAME.app },
   { key: 'extension', title: 'VS Code' },
 ] as const;
 
@@ -187,6 +187,61 @@ function SwitchTarget({ targetAccount, snapshot, isDark, isPrivacyMode }:
   </div>;
 }
 
+function RestartOption({ host, checked, isSwitching, setRestartHostSelected }: {
+  host: (typeof RESTART_HOSTS)[number];
+  checked: boolean;
+  isSwitching: boolean;
+  setRestartHostSelected: (key: RestartHostKey, next: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <li
+      onClick={() => setRestartHostSelected(host.key, !checked)}
+      className={`flex items-center justify-between gap-3 rounded-[10px] border px-3 py-2.5 transition-colors ${isSwitching
+        ? 'cursor-not-allowed opacity-60'
+        : 'cursor-pointer hover:bg-black/[0.02] dark:hover:bg-white/[0.04]'}`}
+      style={{
+        borderColor: checked
+          ? 'color-mix(in srgb, var(--md-sys-color-primary) 45%, var(--md-sys-color-outline-variant))'
+          : 'var(--md-sys-color-outline-variant)',
+      }}
+    >
+      <div className="flex min-w-0 items-center gap-2.5">
+        <RotateCw
+          size={15}
+          aria-hidden="true"
+          className="shrink-0 transition-colors"
+          style={{
+            color: checked ? 'var(--studio-text-accent)' : 'var(--studio-icon-muted)',
+          }} />
+        <span
+          className="truncate text-[14px] font-medium"
+          style={{
+            color: checked ? 'var(--md-sys-color-on-surface)' : 'var(--studio-text-secondary)',
+          }}
+        >
+          {host.title}
+        </span>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        <span
+          className="text-[11px] font-medium"
+          style={{
+            color: checked ? 'var(--studio-text-accent)' : 'var(--studio-text-muted)',
+          }}
+        >
+          {checked ? t('accountsSwitchWillRestart') : t('accountsSwitchSkipRestart')}
+        </span>
+        <StudioCheckbox
+          checked={checked}
+          disabled={isSwitching}
+          size={18}
+          onChange={(next) => setRestartHostSelected(host.key, next)} />
+      </div>
+    </li>
+  );
+}
+
 function renderHostRestartOptions(
   t: TranslationContext['t'],
   { runningHosts, cliRunning, payload }: ReturnType<typeof buildSwitchPlan>,
@@ -224,56 +279,15 @@ function renderHostRestartOptions(
           <>
             <p className="text-[12px] leading-relaxed" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{t('accountsSwitchAutoRestartNotice')}</p>
             <ul className="flex flex-col gap-2">
-              {runningHosts.map((host) => {
-                const checked = restartSelection[host.key];
-                return (
-                  <li
-                    key={host.key}
-                    onClick={() => setRestartHostSelected(host.key, !checked)}
-                    className={`flex items-center justify-between gap-3 rounded-[10px] border px-3 py-2.5 transition-colors ${isSwitching
-                      ? 'cursor-not-allowed opacity-60'
-                      : 'cursor-pointer hover:bg-black/[0.02] dark:hover:bg-white/[0.04]'}`}
-                    style={{
-                      borderColor: checked
-                        ? 'color-mix(in srgb, var(--md-sys-color-primary) 45%, var(--md-sys-color-outline-variant))'
-                        : 'var(--md-sys-color-outline-variant)',
-                    }}
-                  >
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <RotateCw
-                        size={15}
-                        aria-hidden="true"
-                        className="shrink-0 transition-colors"
-                        style={{
-                          color: checked ? 'var(--studio-text-accent)' : 'var(--studio-icon-muted)',
-                        }} />
-                      <span
-                        className="truncate text-[14px] font-medium"
-                        style={{
-                          color: checked ? 'var(--md-sys-color-on-surface)' : 'var(--studio-text-secondary)',
-                        }}
-                      >
-                        {host.title}
-                      </span>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <span
-                        className="text-[11px] font-medium"
-                        style={{
-                          color: checked ? 'var(--studio-text-accent)' : 'var(--studio-text-muted)',
-                        }}
-                      >
-                        {checked ? t('accountsSwitchWillRestart') : t('accountsSwitchSkipRestart')}
-                      </span>
-                      <StudioCheckbox
-                        checked={checked}
-                        disabled={isSwitching}
-                        size={18}
-                        onChange={(next) => setRestartHostSelected(host.key, next)} />
-                    </div>
-                  </li>
-                );
-              })}
+              {runningHosts.map((host) => (
+                <RestartOption
+                  key={host.key}
+                  host={host}
+                  checked={restartSelection[host.key]}
+                  isSwitching={isSwitching}
+                  setRestartHostSelected={setRestartHostSelected}
+                />
+              ))}
             </ul>
             {payload.restartVsCode && (
               <p className="text-[12px] leading-relaxed" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{t('accountsSwitchVsCodeRestartNotice')}</p>

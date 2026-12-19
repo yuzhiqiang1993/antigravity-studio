@@ -7,10 +7,12 @@ import { StudioTextField } from '../../../components/ui/StudioTextField';
 import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import { StudioDropdownMenu, StudioDropdownMenuItem } from '../../../components/ui/StudioMenu';
 import { useTranslation } from '../../../i18n';
+import { validateProxyAddress } from '../../../domain/network/proxyAddress';
 import { AccountProxyConfig } from '../../../domain/quota/types';
 import { formatEgressCountryDisplay } from '../../../domain/quota/egressRegions';
 import { AccountDialogOutlineButton, AccountDialogPrimaryButton, runAccountDialogSave } from './AccountDialogButtons';
 
+const DEFAULT_ACCOUNT_PROXY_PORT = 1080;
 const PROTOCOLS: { value: 'http' | 'socks5'; label: string }[] = [
   { value: 'socks5', label: 'SOCKS5' },
   { value: 'http', label: 'HTTP' },
@@ -43,7 +45,7 @@ export const AccountProxyConfigDialog: React.FC<AccountProxyConfigDialogProps> =
 
   const proxyDraftState = useProxyDraft(props);
   const { t, isCustomMode, setIsCustomMode, setTestResult, isPortValid, portText, isHostEmpty,
-    isHostFormatInvalid, username, setUsername, password, setPassword } = proxyDraftState;
+    isHostFormatInvalid } = proxyDraftState;
 
   return (
     <StudioDialogScaffold
@@ -115,30 +117,7 @@ export const AccountProxyConfigDialog: React.FC<AccountProxyConfigDialogProps> =
             )}
 
             {/* 第二行：用户名 + 密码 */}
-            <div className="flex w-full items-center gap-2">
-              <StudioTextField
-                value={username}
-                onValueChange={(v) => {
-                  setUsername(v);
-                  setTestResult(null);
-                }}
-                placeholder={t('accountsProxyUsername')}
-                leadingIcon={<User size={16} style={{ color: 'var(--studio-text-muted)' }} />}
-                className="flex-1"
-              />
-              <StudioTextField
-                type="password"
-                passwordToggle
-                value={password}
-                onValueChange={(v) => {
-                  setPassword(v);
-                  setTestResult(null);
-                }}
-                placeholder={t('accountsProxyPassword')}
-                leadingIcon={<Lock size={16} style={{ color: 'var(--studio-text-muted)' }} />}
-                className="flex-1"
-              />
-            </div>
+            <ProxyCredentials {...proxyDraftState} />
 
             {/* 第三行：连通性测试 */}
             {renderProxyTest(props, proxyDraftState)}
@@ -154,7 +133,7 @@ function useProxyDraft(
 ) {
   const { t, language } = useTranslation();
   const isEn = language === 'en-US';
-  const initial = account.proxy_config as AccountProxyConfig | null | undefined;
+  const initial = account.proxy_config;
 
   const [isCustomMode, setIsCustomMode] = useState(initial?.enabled === true);
   const [protocol, setProtocol] = useState<'http' | 'socks5'>(
@@ -162,7 +141,7 @@ function useProxyDraft(
   );
   const [host, setHost] = useState(initial?.host || '');
   const [portText, setPortText] = useState(
-    initial?.port && initial.port > 0 ? String(initial.port) : '1080'
+    initial?.port && initial.port > 0 ? String(initial.port) : String(DEFAULT_ACCOUNT_PROXY_PORT)
   );
   const [username, setUsername] = useState(initial?.username || '');
   const [password, setPassword] = useState(initial?.password || '');
@@ -173,10 +152,7 @@ function useProxyDraft(
   const [testResult, setTestResult] = useState<{ status: 'success' | 'warning' | 'error'; text: string } | null>(null);
 
   const portNumber = Number.parseInt(portText, 10);
-  const isPortValid = Number.isFinite(portNumber) && portNumber >= 1 && portNumber <= 65535;
-  const trimmedHost = host.trim();
-  const isHostEmpty = trimmedHost === '';
-  const isHostFormatInvalid = trimmedHost.includes('://') || trimmedHost.includes('/');
+  const { isPortValid, trimmedHost, isHostEmpty, isHostFormatInvalid } = validateProxyAddress(host, portNumber);
   const isHostValid = !isHostEmpty && !isHostFormatInvalid;
   const canSave = !isCustomMode || (isHostValid && isPortValid);
 
@@ -186,7 +162,7 @@ function useProxyDraft(
       enabled: true,
       protocol,
       host: trimmedHost,
-      port: isPortValid ? portNumber : 1080,
+      port: isPortValid ? portNumber : DEFAULT_ACCOUNT_PROXY_PORT,
       username: trimmedUser !== '' ? trimmedUser : undefined,
       password: trimmedUser !== '' && password !== '' ? password : undefined,
     };
@@ -365,6 +341,35 @@ function renderProxyAddress(
         placeholder={t('accountsProxyPort')}
         isError={portText !== '' && !isPortValid}
         className="w-[88px] shrink-0"
+      />
+    </div>
+  );
+}
+
+function ProxyCredentials({ t, username, setUsername, password, setPassword, setTestResult }: ReturnType<typeof useProxyDraft>) {
+  return (
+    <div className="flex w-full items-center gap-2">
+      <StudioTextField
+        value={username}
+        onValueChange={(v) => {
+          setUsername(v);
+          setTestResult(null);
+        }}
+        placeholder={t('accountsProxyUsername')}
+        leadingIcon={<User size={16} style={{ color: 'var(--studio-text-muted)' }} />}
+        className="flex-1"
+      />
+      <StudioTextField
+        type="password"
+        passwordToggle
+        value={password}
+        onValueChange={(v) => {
+          setPassword(v);
+          setTestResult(null);
+        }}
+        placeholder={t('accountsProxyPassword')}
+        leadingIcon={<Lock size={16} style={{ color: 'var(--studio-text-muted)' }} />}
+        className="flex-1"
       />
     </div>
   );

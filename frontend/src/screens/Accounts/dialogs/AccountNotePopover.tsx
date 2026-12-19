@@ -7,6 +7,8 @@ import { maskEmail } from '../../../domain/quota/types';
 import { useTranslation } from '../../../i18n';
 import {
   ACCOUNT_NOTE_MAX_LENGTH,
+  ACCOUNT_NOTE_INPUT_LIMIT,
+  ACCOUNT_NOTE_WARN_LENGTH,
   computeAnchoredPopoverPosition,
   type PopoverRectLike,
 } from '../lib/accountNoteUtils';
@@ -296,7 +298,7 @@ function useAccountNoteDraft(params: {
 
   const trimmedDraft = draft.trim();
   const overLimit = draft.length > ACCOUNT_NOTE_MAX_LENGTH;
-  const nearLimit = draft.length >= 100 && !overLimit;
+  const nearLimit = draft.length >= ACCOUNT_NOTE_WARN_LENGTH && !overLimit;
   const canSave = !isSaving && trimmedDraft !== initialNote && !overLimit;
 
   const appendPhrase = (phrase: string) => {
@@ -418,25 +420,12 @@ export const AccountNotePopover: React.FC<AccountNotePopoverProps> = ({
         onDismiss={onDismiss}
       />
 
-      <textarea
-        ref={textareaRef}
-        value={draft}
-        disabled={isSaving}
-        maxLength={160}
-        onChange={(e) => setDraft(e.target.value)}
-        onKeyDown={(e) => {
-          if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-            e.preventDefault();
-            handleSave();
-          }
-        }}
-        placeholder={t('accountsNoteInputPlaceholder')}
-        className="w-full min-h-[68px] max-h-[136px] resize-none rounded-[10px] border px-2.5 py-2 text-[13px] leading-[1.55] outline-none transition-colors select-text focus:border-[var(--md-sys-color-primary)]"
-        style={{
-          backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 65%, transparent)',
-          borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 88%, transparent)',
-          color: 'var(--studio-text-primary)',
-        }}
+      <NoteInput
+        textareaRef={textareaRef}
+        draft={draft}
+        isSaving={isSaving}
+        setDraft={setDraft}
+        handleSave={handleSave}
       />
 
       <NoteQuickPhrases phrases={quickPhrases} disabled={isSaving} onSelect={appendPhrase} />
@@ -456,3 +445,32 @@ export const AccountNotePopover: React.FC<AccountNotePopoverProps> = ({
     portalRoot,
   );
 };
+
+function NoteInput({ textareaRef, draft, isSaving, setDraft, handleSave }:
+  Pick<ReturnType<typeof useAccountNoteDraft>, 'draft' | 'isSaving' | 'setDraft' | 'handleSave'> &
+  { textareaRef: React.RefObject<HTMLTextAreaElement | null> }
+) {
+  const { t } = useTranslation();
+  return (
+    <textarea
+      ref={textareaRef}
+      value={draft}
+      disabled={isSaving}
+      maxLength={ACCOUNT_NOTE_INPUT_LIMIT}
+      onChange={(e) => setDraft(e.target.value)}
+      onKeyDown={(e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+          e.preventDefault();
+          handleSave();
+        }
+      }}
+      placeholder={t('accountsNoteInputPlaceholder')}
+      className="w-full min-h-[68px] max-h-[136px] resize-none rounded-[10px] border px-2.5 py-2 text-[13px] leading-[1.55] outline-none transition-colors select-text focus:border-[var(--md-sys-color-primary)]"
+      style={{
+        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 65%, transparent)',
+        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 88%, transparent)',
+        color: 'var(--studio-text-primary)',
+      }}
+    />
+  );
+}
