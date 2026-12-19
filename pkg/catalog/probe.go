@@ -431,6 +431,11 @@ func (p *Probe) applyRawCatalogWithMode(body string, excludedModelIDs []string, 
 	}
 	identityModels := filterExcludedModels(buildCatalogSnapshotFromObjects(response, modelsObject, true).Models, excluded)
 	observedRuntimeIDs := CollectOfficialRuntimeModelIDs(root, excludedModelIDs...)
+	for _, m := range incoming {
+		if norm := model.NormalizeModelID(m.RuntimeModelID); norm != "" {
+			observedRuntimeIDs[norm] = true
+		}
+	}
 	sortModels(incoming)
 	sortModels(identityModels)
 
@@ -461,9 +466,7 @@ func (p *Probe) applyRawCatalogWithMode(body string, excludedModelIDs []string, 
 		reflect.DeepEqual(p.identityModels, identityModels) &&
 		sameCatalogSnapshotContent(p.snapshot, snapshot) {
 		if !fromDisk {
-			p.lastOnlineSyncAt = time.Now()
-			p.fromDiskCache = false
-			p.recordBaselineLocked(source, incoming)
+			p.recordOnlineSyncLocked(source, incoming)
 		}
 		return false, nil
 	}
@@ -471,15 +474,6 @@ func (p *Probe) applyRawCatalogWithMode(body string, excludedModelIDs []string, 
 	p.modifiedCache = modifiedCatalogCacheEntry{}
 	p.rawBody = body
 	p.recordRuntimeIDsLocked(observedRuntimeIDs)
-	for _, m := range incoming {
-		if norm := model.NormalizeModelID(m.RuntimeModelID); norm != "" {
-			if p.officialRuntimeIDs == nil {
-				p.officialRuntimeIDs = make(map[string]bool)
-			}
-			p.officialRuntimeIDs[norm] = true
-		}
-	}
-
 	// 服务端声明废弃的模型仍保留在列表中并标记 IsDeprecated，由展示层与下发层各自处理，
 	// 这里不再额外过滤，保证「接口返回什么就有什么」。
 	p.models = incoming
@@ -491,11 +485,15 @@ func (p *Probe) applyRawCatalogWithMode(body string, excludedModelIDs []string, 
 			p.recordBaselineLocked(source, incoming)
 		}
 	} else {
-		p.lastOnlineSyncAt = time.Now()
-		p.fromDiskCache = false
-		p.recordBaselineLocked(source, incoming)
+		p.recordOnlineSyncLocked(source, incoming)
 	}
 	return true, nil
+}
+
+func (p *Probe) recordOnlineSyncLocked(source Source, models []model.OfficialCatalogModel) {
+	p.lastOnlineSyncAt = time.Now()
+	p.fromDiskCache = false
+	p.recordBaselineLocked(source, models)
 }
 
 func sameCatalogSnapshotContent(a, b model.OfficialCatalogSnapshot) bool {

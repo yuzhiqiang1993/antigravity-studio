@@ -86,14 +86,7 @@ func DetectRequestPurpose(bodyBytes []byte, path string, requestedModel string) 
 	if agentRequestRegex.Match(snippet) ||
 		(len(tailSnippet) > 0 && agentRequestRegex.Match(tailSnippet)) ||
 		(len(bodyBytes) > len(snippet) && hasJSONStringFieldPrefix(bodyBytes, "requestid", "agent/")) {
-		if hasCompressedContextSummary(bodyBytes) {
-			info.CompressionState = CompressionStateCompressed
-			info.CheckpointIndex = ExtractCheckpointIndex(bodyBytes)
-		} else {
-			info.CompressionState = CompressionStateNone
-		}
-		extractStepInfoFromRequest(bodyBytes, snippet, &info)
-		return info
+		return conversationPurpose(bodyBytes, snippet)
 	}
 
 	sysInstruction, hasJSONSys := extractPurposeSystemInstruction(bodyBytes)
@@ -141,14 +134,16 @@ func DetectRequestPurpose(bodyBytes []byte, path string, requestedModel string) 
 		return populateImageGenerationInfo(bodyBytes, snippet, tailSnippet)
 	}
 
-	// 9. 其它携带压缩摘要的请求
+	return conversationPurpose(bodyBytes, snippet)
+}
+
+// conversationPurpose 同时处理带显式 agent 路径及依据正文识别的普通对话。
+func conversationPurpose(bodyBytes, snippet []byte) RequestPurposeInfo {
+	info := RequestPurposeInfo{CompressionState: CompressionStateNone}
 	if hasCompressedContextSummary(bodyBytes) {
 		info.CompressionState = CompressionStateCompressed
 		info.CheckpointIndex = ExtractCheckpointIndex(bodyBytes)
-		extractStepInfoFromRequest(bodyBytes, snippet, &info)
-		return info
 	}
-
 	extractStepInfoFromRequest(bodyBytes, snippet, &info)
 	return info
 }

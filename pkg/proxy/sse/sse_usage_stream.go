@@ -74,29 +74,20 @@ func StreamSSEThroughWithHooks(
 	observer.onContext = hooks.OnContext
 	observer.onActivity = hooks.OnActivity
 
-	type rawReadResult struct {
-		chunk []byte
-		err   error
-	}
+	// 缓冲区归消费端所有，生产者退出且尾片写完后再归还。
+	bufPtr := sseBufferPool.Get().(*[]byte)
+	defer sseBufferPool.Put(bufPtr)
+	buf := *bufPtr
 
 	streamErr := pumpWithKeepAlive[rawReadResult](
 		sseKeepAliveInterval,
 		func(emit func(rawReadResult, bool) bool) {
-			bufPtr := sseBufferPool.Get().(*[]byte)
-			defer sseBufferPool.Put(bufPtr)
-			buf := *bufPtr
 			for {
 				n, err := r.Read(buf)
 				if err != nil {
-					// 归还 bufPtr 前退出：若携带尾片则独立拷贝，避免主循环读写已归还池中的缓冲区产生数据竞争。
-					var tail []byte
-					if n > 0 {
-						tail = append([]byte(nil), buf[:n]...)
-					}
-					emit(rawReadResult{chunk: tail, err: err}, false)
+					emit(rawReadResult{chunk: buf[:n], err: err}, false)
 					return
 				}
-				// 零拷贝交付：读协程在收到 nextRead 前不会复用 buf，消费方用完 chunk 后才发 nextRead。
 				if !emit(rawReadResult{chunk: buf[:n], err: nil}, true) {
 					return
 				}
