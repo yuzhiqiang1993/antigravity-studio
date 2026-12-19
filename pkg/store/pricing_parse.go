@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -138,15 +139,14 @@ func normalizePricingOverrides(overrides map[string]model.ModelPricingOverride) 
 
 func parsePricingJSON(raw []byte) (*pricingData, error) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	var root map[string]any
+	var root jsonwire.Object
 	if err := decoder.Decode(&root); err != nil {
 		return nil, err
 	}
 	if root == nil {
 		return nil, fmt.Errorf("pricing catalog must be an object")
 	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
+	if err := decoder.Decode(new(json.RawMessage)); err != io.EOF {
 		return nil, fmt.Errorf("trailing pricing JSON: %v", err)
 	}
 	rates := make(map[string]ModelPricingRate)
@@ -157,19 +157,19 @@ func parsePricingJSON(raw []byte) (*pricingData, error) {
 		if topKey == "sample_spec" {
 			continue // LiteLLM's schema documentation contains strings, not rates.
 		}
-		obj, ok := root[topKey].(map[string]any)
-		if !ok {
+		obj := root.Object(topKey)
+		if obj == nil {
 			continue // Catalog metadata (e.g. LiteLLM sample_spec) is not a rate.
 		}
-		if models, ok := obj["models"].(map[string]any); ok {
+		if models := obj.Object("models"); models != nil {
 			provider := topKey
-			if id, ok := obj["id"].(string); ok && strings.TrimSpace(id) != "" {
+			if id, ok := obj.String("id"); ok && strings.TrimSpace(id) != "" {
 				provider = id
 			}
 			provider = pricingKey(provider)
 			for _, modelKey := range slices.Sorted(maps.Keys(models)) {
-				modelObj, ok := models[modelKey].(map[string]any)
-				if !ok {
+				modelObj := models.Object(modelKey)
+				if modelObj == nil {
 					continue
 				}
 				rate, valid, err := parseCost(modelObj)
@@ -183,7 +183,7 @@ func parsePricingJSON(raw []byte) (*pricingData, error) {
 				if err := registerPricingKey(rates, key, rate); err != nil {
 					return nil, err
 				}
-				if id, ok := modelObj["id"].(string); ok && pricingKey(id) != "" {
+				if id, ok := modelObj.String("id"); ok && pricingKey(id) != "" {
 					id = qualifiedPricingKey(provider, id)
 					if id != key {
 						if err := registerPricingKey(rates, id, rate); err != nil {
@@ -191,7 +191,7 @@ func parsePricingJSON(raw []byte) (*pricingData, error) {
 						}
 					}
 				}
-				if canonical, ok := modelObj["canonical_model_id"].(string); ok && pricingKey(canonical) != "" {
+				if canonical, ok := modelObj.String("canonical_model_id"); ok && pricingKey(canonical) != "" {
 					canonical = pricingKey(canonical)
 					if _, exists := canonicalKeys[canonical]; exists {
 						canonicalKeys[canonical] = ""
@@ -253,7 +253,7 @@ var pricingDimensions = [...]struct {
 	{"reasoning", "output_cost_per_reasoning_token", pricingReasoning},
 }
 
-func parsePricingDimensions(obj map[string]any, modelMetadata bool) (ModelPricingRate, error) {
+func parsePricingDimensions(obj jsonwire.Object, modelMetadata bool) (ModelPricingRate, error) {
 	var rate ModelPricingRate
 	values := []*float64{&rate.Input, &rate.Output, &rate.CacheRead, &rate.CacheWrite, &rate.Reasoning}
 	for i, dim := range pricingDimensions {
@@ -261,16 +261,15 @@ func parsePricingDimensions(obj map[string]any, modelMetadata bool) (ModelPricin
 			key   string
 			scale float64
 		}{{dim.flat, 1}, {dim.token, 1_000_000}} {
-			raw, exists := obj[field.key]
-			if !exists || raw == nil {
+			if !obj.Present(field.key) {
 				continue // null is unspecified, never an explicit free rate.
 			}
 			// At model level, reasoning: true/false is a capability flag, not a
 			// price. Inside cost or a tier, boolean rates remain invalid.
-			if _, capability := raw.(bool); modelMetadata && capability && field.key == "reasoning" {
+			if _, capability := obj.Bool(field.key); modelMetadata && capability && field.key == "reasoning" {
 				continue
 			}
-			value, ok := toFloat(raw)
+			value, ok := parsePricingRate(obj[field.key])
 			value *= field.scale
 			if !ok || math.IsInf(value, 0) || math.IsNaN(value) {
 				return rate, fmt.Errorf("%s must be a finite nonnegative rate", field.key)
@@ -285,7 +284,7 @@ func parsePricingDimensions(obj map[string]any, modelMetadata bool) (ModelPricin
 	return rate, nil
 }
 
-func (rate *ModelPricingRate) addTier(threshold int64, obj map[string]any) error {
+func (rate *ModelPricingRate) addTier(threshold int64, obj jsonwire.Object) error {
 	parsed, err := parsePricingDimensions(obj, false)
 	if err != nil {
 		return err
@@ -322,13 +321,12 @@ func (rate *ModelPricingRate) addTier(threshold int64, obj map[string]any) error
 	return nil
 }
 
-func parseCost(obj map[string]any) (ModelPricingRate, bool, error) {
+func parseCost(obj jsonwire.Object) (ModelPricingRate, bool, error) {
 	cost := obj
 	nested := false
-	if raw, exists := obj["cost"]; exists && raw != nil {
-		var ok bool
-		cost, ok = raw.(map[string]any)
-		if !ok {
+	if obj.Present("cost") {
+		cost = obj.Object("cost")
+		if cost == nil {
 			return ModelPricingRate{}, false, fmt.Errorf("cost must be an object")
 		}
 		nested = true
@@ -359,22 +357,22 @@ func parseCost(obj map[string]any) (ModelPricingRate, bool, error) {
 	return rate, rate.present != 0 || len(rate.tiers) != 0, nil
 }
 
-func (rate *ModelPricingRate) addCatalogTiers(cost map[string]any) error {
+func (rate *ModelPricingRate) addCatalogTiers(cost jsonwire.Object) error {
 	if raw, exists := cost["tiers"]; exists {
-		tiers, ok := raw.([]any)
-		if !ok {
+		tiers := jsonwire.Array(raw)
+		if tiers == nil {
 			return fmt.Errorf("tiers must be an array")
 		}
 		for _, rawTier := range tiers {
-			tier, ok := rawTier.(map[string]any)
-			if !ok {
+			tier := jsonwire.ViewObject(rawTier)
+			if tier == nil {
 				return fmt.Errorf("tier must be an object")
 			}
 			size := tier["threshold_tokens"]
-			if meta, ok := tier["tier"].(map[string]any); ok && size == nil {
-				size = meta["size"]
+			if !tier.Present("threshold_tokens") {
+				size = tier.Object("tier")["size"]
 			}
-			threshold, ok := toInt64(size)
+			threshold, ok := parsePricingThreshold(size)
 			if !ok {
 				return fmt.Errorf("tier needs an explicit integer threshold")
 			}
@@ -384,8 +382,8 @@ func (rate *ModelPricingRate) addCatalogTiers(cost map[string]any) error {
 		}
 	}
 	if raw, exists := cost["context_over_200k"]; exists {
-		tier, ok := raw.(map[string]any)
-		if !ok {
+		tier := jsonwire.ViewObject(raw)
+		if tier == nil {
 			return fmt.Errorf("context_over_200k must be an object")
 		}
 		if err := rate.addTier(200000, tier); err != nil {
@@ -395,10 +393,10 @@ func (rate *ModelPricingRate) addCatalogTiers(cost map[string]any) error {
 	return nil
 }
 
-func (rate *ModelPricingRate) addTokenTiers(cost map[string]any) error {
+func (rate *ModelPricingRate) addTokenTiers(cost jsonwire.Object) error {
 	// LiteLLM keeps tiered per-token prices in sibling *_above_200k_tokens
 	// (and analogous threshold) fields rather than the nested cost schema.
-	tokenTiers := make(map[int64]map[string]any)
+	tokenTiers := make(map[int64]jsonwire.Object)
 	for key, value := range cost {
 		parts := pricingTokenTierPattern.FindStringSubmatch(key)
 		if parts == nil {
@@ -419,7 +417,7 @@ func (rate *ModelPricingRate) addTokenTiers(cost map[string]any) error {
 			threshold *= 1000
 		}
 		if tokenTiers[threshold] == nil {
-			tokenTiers[threshold] = make(map[string]any)
+			tokenTiers[threshold] = make(jsonwire.Object)
 		}
 		if _, exists := tokenTiers[threshold][parts[1]]; exists {
 			return fmt.Errorf("duplicate tier dimension %q at threshold %d", parts[1], threshold)
@@ -434,39 +432,22 @@ func (rate *ModelPricingRate) addTokenTiers(cost map[string]any) error {
 	return nil
 }
 
-func toFloat(val any) (float64, bool) {
-	var value float64
-	switch v := val.(type) {
-	case json.Number:
-		if strings.HasPrefix(v.String(), "-") {
-			return 0, false
-		}
-		var err error
-		value, err = v.Float64()
-		if err != nil {
-			return 0, false
-		}
-	case float64:
-		value = v
-	case float32:
-		value = float64(v)
-	case int:
-		value = float64(v)
-	case int64:
-		value = float64(v)
-	default:
+func parsePricingRate(raw json.RawMessage) (float64, bool) {
+	n, ok := jsonwire.Number(raw)
+	if !ok || strings.HasPrefix(n.String(), "-") {
 		return 0, false
 	}
-	return value, value >= 0 && !math.IsNaN(value) && !math.IsInf(value, 0)
+	value, err := n.Float64()
+	return value, err == nil && value >= 0 && !math.IsNaN(value) && !math.IsInf(value, 0)
 }
 
-func toInt64(val any) (int64, bool) {
-	if number, ok := val.(json.Number); ok {
+func parsePricingThreshold(raw json.RawMessage) (int64, bool) {
+	if number, ok := jsonwire.Number(raw); ok {
 		if value, err := number.Int64(); err == nil {
 			return value, value >= 0
 		}
 	}
-	value, ok := toFloat(val)
+	value, ok := parsePricingRate(raw)
 	if !ok || value >= float64(math.MaxInt64) || math.Trunc(value) != value {
 		return 0, false
 	}

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -23,49 +24,44 @@ type quotaSummaryPayload struct {
 }
 
 func parseQuotaSummaryResponse(body string) quotaSummaryPayload {
-	var root map[string]any
+	var root jsonwire.Object
 	if err := json.Unmarshal([]byte(body), &root); err != nil {
 		return quotaSummaryPayload{}
 	}
 	return parseQuotaSummaryObject(root)
 }
 
-func parseQuotaSummaryObject(root map[string]any) quotaSummaryPayload {
+func parseQuotaSummaryObject(root jsonwire.Object) quotaSummaryPayload {
 	root = quotaResponseObject(root)
-	groups := parseQuotaSummaryGroups(root)
-	if summary := nestedQuotaSummary(root); summary != nil {
+	groupRoot, summary := nestedQuotaSummary(root)
+	if summary != nil {
 		root = summary
 	}
 	return quotaSummaryPayload{
-		Groups:              groups,
+		Groups:              parseQuotaSummaryGroups(groupRoot),
 		BankedResets:        parseBankedQuotaResets(root),
 		ModelAvailabilities: parseModelAvailabilities(root),
 	}
 }
 
-func quotaResponseObject(root map[string]any) map[string]any {
-	if nested, ok := root["response"].(map[string]any); ok {
+func quotaResponseObject(root jsonwire.Object) jsonwire.Object {
+	if nested := root.Object("response"); nested != nil {
 		return nested
 	}
 	return root
 }
 
-func nestedQuotaSummary(root map[string]any) map[string]any {
-	for _, key := range []string{"quotaSummary", "quota_summary"} {
-		if nested, ok := root[key].(map[string]any); ok && nested != nil {
-			return nested
-		}
+// 分组只识别 quotaSummary 包装。重置券与可用性还兼容旧版 quota_summary。
+func nestedQuotaSummary(root jsonwire.Object) (groups, summary jsonwire.Object) {
+	if nested := root.Object("quotaSummary"); nested != nil {
+		return nested, nested
 	}
-	return nil
+	return root, root.Object("quota_summary")
 }
 
 // parseQuotaSummaryGroups 归一化 5h / weekly 窗口，合并 Claude / Anthropic / GPT / 3P 模型族。
-func parseQuotaSummaryGroups(container map[string]any) []model.QuotaGroup {
-	// 保留分组与附属字段不同的旧包装规则：分组只下钻 quotaSummary。
-	if nested, ok := container["quotaSummary"].(map[string]any); ok {
-		container = nested
-	}
-	if nested, ok := container["groups"].(map[string]any); ok {
+func parseQuotaSummaryGroups(container jsonwire.Object) []model.QuotaGroup {
+	if nested := container.Object("groups"); nested != nil {
 		container = nested
 	}
 
@@ -111,49 +107,44 @@ func parseQuotaSummaryGroups(container map[string]any) []model.QuotaGroup {
 	return groups
 }
 
-func buildSummaryBucketInfo(displayName, family string, obj map[string]any, fallbackWindow model.QuotaWindow) model.ModelQuotaInfo {
+func buildSummaryBucketInfo(displayName, family string, obj jsonwire.Object, fallbackWindow model.QuotaWindow) model.ModelQuotaInfo {
 	window := quotaSummaryWindow(obj)
 	if window == model.QuotaWindowUnknown {
 		window = fallbackWindow
 	}
-	fraction := rawFractionOf(obj)
+	return summaryBucket(displayName, family, obj, window, obj.FirstString("id", "bucketId", "bucket_id"))
+}
+
+func summaryBucket(displayName, family string, obj jsonwire.Object, window model.QuotaWindow, id string) model.ModelQuotaInfo {
+	fraction, percentage := quotaRemaining(obj)
+	resetISO, resetEpoch := quotaResetTime(obj)
 	return model.ModelQuotaInfo{
-		ID:                    model.FirstTrimmedMapString(obj, "id", "bucketId", "bucket_id"),
+		ID:                    id,
 		DisplayName:           displayName,
 		Family:                strPtr(family),
 		Window:                window,
 		RemainingFraction:     fraction,
-		Percentage:            percentOf(obj),
-		ResetTimeIso:          resetTimeIsoOf(obj),
-		ResetTimeEpochSeconds: resetEpochOf(obj),
+		Percentage:            percentage,
+		ResetTimeIso:          resetISO,
+		ResetTimeEpochSeconds: resetEpoch,
 		IsExhausted:           fraction <= 0,
 	}
 }
 
 // parseNestedSummaryGroupBuckets 解析官方形态：groups[] 的族信息可能只出现在展示元数据或 bucket ID 中。
-func parseNestedSummaryGroupBuckets(container map[string]any) []parsedQuotaBucket {
-	groups, ok := container["groups"].([]any)
-	if !ok {
-		return nil
-	}
+func parseNestedSummaryGroupBuckets(container jsonwire.Object) []parsedQuotaBucket {
 	var out []parsedQuotaBucket
-	for _, entry := range groups {
-		obj, ok := entry.(map[string]any)
-		if !ok {
+	for _, obj := range container.Objects("groups") {
+		buckets := obj.Objects("buckets")
+		if len(buckets) == 0 {
 			continue
 		}
-		buckets, ok := obj["buckets"].([]any)
-		if !ok {
-			continue
-		}
-		groupTitle := model.FirstTrimmedMapString(obj, "displayName", "label", "title")
-		groupIdentity := groupTitle + " " + model.FirstTrimmedMapString(obj, "id", "name")
-		groupMetadata := groupIdentity + " " + model.FirstTrimmedMapString(obj, "description")
+		groupTitle := obj.FirstString("displayName", "label", "title")
+		groupIdentity := groupTitle + " " + obj.FirstString("id", "name")
+		groupMetadata := groupIdentity + " " + obj.FirstString("description")
 		metadata := groupMetadata
-		for _, entry := range buckets {
-			if bucket, ok := entry.(map[string]any); ok {
-				metadata += " " + model.FirstTrimmedMapString(bucket, "bucketId", "bucket_id", "id")
-			}
+		for _, bucket := range buckets {
+			metadata += " " + bucket.FirstString("bucketId", "bucket_id", "id")
 		}
 		family := quotaSummaryFamily(metadata)
 		if family == "other" || family == "" {
@@ -163,84 +154,50 @@ func parseNestedSummaryGroupBuckets(container map[string]any) []parsedQuotaBucke
 		if displayName == "" {
 			displayName = familyLabel(family)
 		}
-		for _, entry := range buckets {
-			if bucket, ok := entry.(map[string]any); ok {
-				out = append(out, parsedQuotaBucket{
-					groupID:     family,
-					family:      family,
-					displayName: displayName,
-					bucket:      buildSummaryBucketInfo(displayName, family, bucket, model.QuotaWindowUnknown),
-				})
-			}
+		for _, bucket := range buckets {
+			out = append(out, parsedQuotaBucket{groupID: family, family: family, displayName: displayName, bucket: buildSummaryBucketInfo(displayName, family, bucket, model.QuotaWindowUnknown)})
 		}
 	}
 	return out
 }
 
 // parseKeyedFamilySummaryBuckets 解析形态 A：`{ "claude": { "fiveHour": {...}, "weekly": {...} }, "gemini": {...} }`
-func parseKeyedFamilySummaryBuckets(container map[string]any) []parsedQuotaBucket {
+func parseKeyedFamilySummaryBuckets(container jsonwire.Object) []parsedQuotaBucket {
 	var out []parsedQuotaBucket
 	for key, value := range container {
-		obj, ok := value.(map[string]any)
-		if !ok {
-			continue
-		}
 		family := quotaSummaryFamily(key)
 		if family == "" {
 			continue
 		}
-		groupID := family
 		label := familyLabel(family)
-		for windowKey, windowValue := range obj {
-			windowObj, ok := windowValue.(map[string]any)
-			if !ok {
-				continue
-			}
+		for windowKey, windowValue := range jsonwire.ViewObject(value) {
 			window := normalizeWindow(windowKey)
 			if window == "" {
 				continue
 			}
-			fraction := rawFractionOf(windowObj)
-			out = append(out, parsedQuotaBucket{
-				groupID:     groupID,
-				family:      family,
-				displayName: label,
-				bucket: model.ModelQuotaInfo{
-					ID:                    groupID + "-" + window,
-					DisplayName:           label,
-					Family:                strPtr(family),
-					Window:                window,
-					RemainingFraction:     fraction,
-					Percentage:            percentOf(windowObj),
-					ResetTimeIso:          resetTimeIsoOf(windowObj),
-					ResetTimeEpochSeconds: resetEpochOf(windowObj),
-					IsExhausted:           fraction <= 0,
-				},
-			})
+			obj := jsonwire.ViewObject(windowValue)
+			if obj == nil {
+				continue
+			}
+			// 键控形态的窗口及 ID 始终由外层键决定。
+			bucket := summaryBucket(label, family, obj, window, family+"-"+window)
+			out = append(out, parsedQuotaBucket{groupID: family, family: family, displayName: label, bucket: bucket})
 		}
 	}
 	return out
 }
 
 // parseFlatSummaryBuckets 解析形态 B：`{ "buckets": [ {family, window, remainingFraction, ...}, ... ] }`
-func parseFlatSummaryBuckets(container map[string]any) []parsedQuotaBucket {
-	buckets, ok := container["buckets"].([]any)
-	if !ok {
-		return nil
-	}
+func parseFlatSummaryBuckets(container jsonwire.Object) []parsedQuotaBucket {
 	var out []parsedQuotaBucket
-	for _, entry := range buckets {
-		obj, ok := entry.(map[string]any)
-		if !ok {
-			continue
-		}
-		rawFamily := model.FirstTrimmedMapString(obj, "family", "modelFamily", "group", "id", "name", "bucketId", "bucket_id")
+	for _, obj := range container.Objects("buckets") {
+		rawFamily := obj.FirstString("family", "modelFamily", "group", "id", "name", "bucketId", "bucket_id")
 		family := quotaSummaryFamily(rawFamily)
 		if family == "" {
 			family = "other"
 		}
 
-		displayName := model.FirstTrimmedMapString(obj, "displayName", "label", "title")
+		displayName := obj.FirstString("displayName", "label", "title")
 		if displayName == "" {
 			displayName = familyLabel(family)
 		}
@@ -267,12 +224,12 @@ func quotaSummaryFamily(raw string) string {
 	return family
 }
 
-func quotaSummaryWindow(obj map[string]any) model.QuotaWindow {
-	if window := normalizeWindow(model.FirstTrimmedMapString(obj, "refreshWindowLabel", "refresh_window_label", "window", "period", "interval")); window != "" {
+func quotaSummaryWindow(obj jsonwire.Object) model.QuotaWindow {
+	if window := normalizeWindow(obj.FirstString("refreshWindowLabel", "refresh_window_label", "window", "period", "interval")); window != "" {
 		return window
 	}
 	// 不对 ID 使用数字子串推断，避免模型版本号被误认成配额窗口。
-	id := strings.ToLower(model.FirstTrimmedMapString(obj, "bucketId", "bucket_id", "id"))
+	id := strings.ToLower(obj.FirstString("bucketId", "bucket_id", "id"))
 	switch {
 	case strings.Contains(id, "weekly"):
 		return model.QuotaWindowWeekly

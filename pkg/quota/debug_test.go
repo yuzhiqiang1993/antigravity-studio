@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -344,32 +345,45 @@ func TestAccountDebugTimeout(t *testing.T) {
 		}
 	})
 	t.Run("refresh", func(t *testing.T) {
-		var calls atomic.Int32
-		debugTestServer(t, func(w http.ResponseWriter, r *http.Request) { calls.Add(1); w.WriteHeader(401) })
-		fetcher := NewFetcher(nil, func(ctx context.Context, _ string) (string, error) {
-			<-ctx.Done()
-			return "", ctx.Err()
-		}, nil, fixtureUserAgent)
-		start := time.Now()
-		got := fetcher.debugAccountAPI(context.Background(), debugTestAccount(), "loadCodeAssist", 30*time.Millisecond)
-
-		if !strings.Contains(got.Error, "deadline exceeded") || len(got.Attempts) != 1 || time.Since(start) > time.Second || calls.Load() != 1 {
-			t.Fatalf("refresh timeout result: %+v", got)
-		}
+		synctest.Test(t, func(t *testing.T) {
+			const timeout = 30 * time.Millisecond
+			fetcher := NewFetcher(nil, func(ctx context.Context, _ string) (string, error) {
+				<-ctx.Done()
+				return "", ctx.Err()
+			}, nil, fixtureUserAgent)
+			var calls int
+			fetcher.clientRegistry.GlobalAPIClient().Transport = quotaRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+				calls++
+				return &http.Response{StatusCode: http.StatusUnauthorized, Body: http.NoBody}, nil
+			})
+			start := time.Now()
+			got := fetcher.debugAccountAPI(t.Context(), debugTestAccount(), "loadCodeAssist", timeout)
+			if !strings.Contains(got.Error, context.DeadlineExceeded.Error()) || len(got.Attempts) != 1 || time.Since(start) != timeout || calls != 1 {
+				t.Fatalf("refresh timeout: attempts=%d calls=%d elapsed=%v err=%s", len(got.Attempts), calls, time.Since(start), got.Error)
+			}
+		})
 	})
 	t.Run("wholeChain", func(t *testing.T) {
-		debugTestServer(t, func(w http.ResponseWriter, r *http.Request) {
-			select {
-			case <-time.After(40 * time.Millisecond):
-			case <-r.Context().Done():
-				return
+		// 只让模拟传输推进时钟，排除调度与回环连接耗时，精确断言第二段只剩 25ms。
+		synctest.Test(t, func(t *testing.T) {
+			const timeout = 65 * time.Millisecond
+			const latency = 40 * time.Millisecond
+			fetcher := NewFetcher(nil, nil, nil, fixtureUserAgent)
+			fetcher.clientRegistry.GlobalAPIClient().Transport = quotaRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+				select {
+				case <-time.After(latency):
+					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"cloudaicompanionProject":"real-project"}`))}, nil
+				case <-r.Context().Done():
+					return nil, r.Context().Err()
+				}
+			})
+			start := time.Now()
+			got := fetcher.debugAccountAPI(t.Context(), debugTestAccount(), "fetchAvailableModels", timeout)
+			if got.Error == "" || len(got.Attempts) != 2 || got.Attempts[0].StatusCode != http.StatusOK || got.Attempts[1].StatusCode != 0 ||
+				got.Attempts[1].DurationMs != (timeout-latency).Milliseconds() || time.Since(start) != timeout {
+				t.Fatalf("timeout reset between requests: attempts=%d elapsed=%v err=%s", len(got.Attempts), time.Since(start), got.Error)
 			}
-			_, _ = io.WriteString(w, `{"cloudaicompanionProject":"real-project"}`)
 		})
-		got := NewFetcher(nil, nil, nil, fixtureUserAgent).debugAccountAPI(context.Background(), debugTestAccount(), "fetchAvailableModels", 65*time.Millisecond)
-		if got.Error == "" || len(got.Attempts) != 2 || got.Attempts[0].StatusCode != 200 || got.Attempts[1].StatusCode != 0 {
-			t.Fatalf("timeout reset between requests: %+v", got)
-		}
 	})
 }
 

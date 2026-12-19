@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -42,47 +43,36 @@ type loadCodeAssistResult struct {
 func tryParseLoadCodeAssist(body string) (loadCodeAssistResult, bool) {
 	out := loadCodeAssistResult{Tier: model.TierFree}
 
-	var root map[string]any
+	var root jsonwire.Object
 	if err := json.Unmarshal([]byte(body), &root); err != nil {
 		return out, false
 	}
-	if nested, ok := root["response"].(map[string]any); ok {
-		root = nested
+	root = quotaResponseObject(root)
+	out.ProjectID = root.FirstString("cloudaicompanionProject")
+	if out.ProjectID == "" {
+		out.ProjectID = root.Object("cloudaicompanionProject").FirstString("id")
 	}
 
-	if v, ok := root["cloudaicompanionProject"].(string); ok {
-		out.ProjectID = strings.TrimSpace(v)
-	}
-	if id := projectIDOf(root["cloudaicompanionProject"]); out.ProjectID == "" && id != "" {
-		out.ProjectID = id
-	}
-
-	if tierObj, ok := root["currentTier"].(map[string]any); ok {
-		out.CurrentTierID = model.FirstTrimmedMapString(tierObj, "id", "tierId")
-		out.TierName = model.FirstTrimmedMapString(tierObj, "name", "tierName", "displayName")
+	if tierObj := root.Object("currentTier"); tierObj != nil {
+		out.CurrentTierID = tierObj.FirstString("id", "tierId")
+		out.TierName = tierObj.FirstString("name", "tierName", "displayName")
 		if out.TierName == "" {
 			out.TierName = out.CurrentTierID
 		}
 	}
 	hasGoogleOneAICredits := false
-	if tierObj, ok := root["paidTier"].(map[string]any); ok {
-		out.PaidTierID = model.FirstTrimmedMapString(tierObj, "id", "tierId")
-		out.PaidTierName = model.FirstTrimmedMapString(tierObj, "name", "tierName", "displayName")
+	if tierObj := root.Object("paidTier"); tierObj != nil {
+		out.PaidTierID = tierObj.FirstString("id", "tierId")
+		out.PaidTierName = tierObj.FirstString("name", "tierName", "displayName")
 		hasGoogleOneAICredits = hasPaidTierAICredits(tierObj)
 	}
-	if tiers, ok := root["ineligibleTiers"].([]any); ok {
-		for _, raw := range tiers {
-			tierObj, ok := raw.(map[string]any)
-			if !ok {
-				continue
-			}
-			out.IneligibleTiers = append(out.IneligibleTiers, ineligibleTier{
-				TierID:        model.FirstTrimmedMapString(tierObj, "tierId", "id"),
-				ReasonCode:    model.FirstTrimmedMapString(tierObj, "reasonCode"),
-				ReasonMessage: model.FirstTrimmedMapString(tierObj, "reasonMessage", "validationErrorMessage"),
-				ValidationURL: extractValidationURLFromAny(tierObj),
-			})
-		}
+	for _, tierObj := range root.Objects("ineligibleTiers") {
+		out.IneligibleTiers = append(out.IneligibleTiers, ineligibleTier{
+			TierID:        tierObj.FirstString("tierId", "id"),
+			ReasonCode:    tierObj.FirstString("reasonCode"),
+			ReasonMessage: tierObj.FirstString("reasonMessage", "validationErrorMessage"),
+			ValidationURL: validationURLInObject(tierObj),
+		})
 	}
 	if out.ValidationURL == "" {
 		out.ValidationURL = firstValidationHTTPURL(root)
@@ -97,45 +87,25 @@ func tryParseLoadCodeAssist(body string) (loadCodeAssistResult, bool) {
 	out.IsPro = out.Tier == model.TierPro || out.Tier == model.TierUltra || out.Tier == model.TierEnterprise
 
 	// Google One AI 积分
-	if credits, ok := root["g1Credits"].(map[string]any); ok {
-		if v, ok := credits["remaining"].(float64); ok {
+	if credits := root.Object("g1Credits"); credits != nil {
+		if v, ok := credits.Float("remaining"); ok {
 			out.AICredits = &v
 		}
-	} else if v, ok := root["aiCredits"].(float64); ok {
+	} else if v, ok := root.Float("aiCredits"); ok {
 		out.AICredits = &v
 	}
 
 	return out, true
 }
 
-func hasPaidTierAICredits(tierObj map[string]any) bool {
-	credits, ok := tierObj["availableCredits"].([]any)
-	if !ok {
-		return false
-	}
-	for _, raw := range credits {
-		creditObj, ok := raw.(map[string]any)
-		if !ok {
-			continue
-		}
-		creditType := strings.ToUpper(model.FirstTrimmedMapString(creditObj, "creditType"))
+func hasPaidTierAICredits(tierObj jsonwire.Object) bool {
+	for _, creditObj := range tierObj.Objects("availableCredits") {
+		creditType := strings.ToUpper(creditObj.FirstString("creditType"))
 		if creditType == "GOOGLE_ONE_AI" || strings.Contains(creditType, "GOOGLE_ONE") {
 			return true
 		}
 	}
 	return false
-}
-
-// projectIDOf 兼容 project 的字符串与 {id} 两种形态。
-func projectIDOf(raw any) string {
-	switch value := raw.(type) {
-	case string:
-		return strings.TrimSpace(value)
-	case map[string]any:
-		return model.FirstTrimmedMapString(value, "id")
-	default:
-		return ""
-	}
 }
 
 // classifyAccountTier 先看付费计划，再看产品当前层级；两者都没有有效证据时为 FREE。
@@ -196,84 +166,66 @@ func normalizeValidationHTTPURL(raw string) string {
 	return cleaned
 }
 
-func firstValidationHTTPURL(obj map[string]any) string {
+func firstValidationHTTPURL(obj jsonwire.Object) string {
 	for _, key := range validationURLKeys {
-		if url := normalizeValidationHTTPURL(model.FirstTrimmedMapString(obj, key)); url != "" {
+		if url := normalizeValidationHTTPURL(obj.FirstString(key)); url != "" {
 			return url
 		}
 	}
 	return ""
 }
 
-func extractValidationURLFromAny(node any) string {
-	switch v := node.(type) {
-	case map[string]any:
-		if url := firstValidationHTTPURL(v); url != "" {
+func validationURLInObject(obj jsonwire.Object) string {
+	if url := firstValidationHTTPURL(obj); url != "" {
+		return url
+	}
+	for _, raw := range obj {
+		if url := validationURLInValue(raw); url != "" {
 			return url
-		}
-		for _, child := range v {
-			if url := extractValidationURLFromAny(child); url != "" {
-				return url
-			}
-		}
-	case []any:
-		for _, child := range v {
-			if url := extractValidationURLFromAny(child); url != "" {
-				return url
-			}
 		}
 	}
 	return ""
 }
 
-func decodeJSONObjectWithPrefixFallback(body string) (map[string]any, bool) {
-	trimmed := strings.TrimSpace(body)
-	if trimmed == "" {
-		return nil, false
-	}
-	var root map[string]any
-	if json.Unmarshal([]byte(trimmed), &root) == nil && root != nil {
-		return root, true
-	}
-	firstBrace := strings.IndexByte(trimmed, '{')
-	lastBrace := strings.LastIndexByte(trimmed, '}')
-	if firstBrace >= 0 && lastBrace > firstBrace {
-		if json.Unmarshal([]byte(trimmed[firstBrace:lastBrace+1]), &root) == nil && root != nil {
-			return root, true
-		}
-	}
-	return nil, false
-}
-
-func extractValidationURLFromDetailLinks(root map[string]any) string {
-	container := root
-	if errObj, ok := root["error"].(map[string]any); ok && errObj != nil {
-		container = errObj
-	}
-	details, ok := container["details"].([]any)
-	if !ok {
+func validationURLInValue(raw json.RawMessage) string {
+	if len(raw) == 0 {
 		return ""
 	}
-	for _, rawDetail := range details {
-		detail, ok := rawDetail.(map[string]any)
-		if !ok {
-			continue
-		}
-		links, ok := detail["links"].([]any)
-		if !ok {
-			continue
-		}
-		for _, rawLink := range links {
-			linkObj, ok := rawLink.(map[string]any)
-			if !ok {
-				continue
+	switch raw[0] {
+	case '{':
+		return validationURLInObject(jsonwire.ViewObject(raw))
+	case '[':
+		for _, child := range jsonwire.Array(raw) {
+			if url := validationURLInValue(child); url != "" {
+				return url
 			}
-			url := normalizeValidationHTTPURL(model.FirstTrimmedMapString(linkObj, "url"))
-			if url == "" {
-				continue
-			}
-			desc := model.FirstTrimmedMapString(linkObj, "description")
-			if strings.Contains(strings.ToLower(url), "support.google.com") || strings.EqualFold(desc, "learn more") {
+		}
+	}
+	return ""
+}
+
+func decodeJSONObjectWithPrefixFallback(body string) (jsonwire.Object, bool) {
+	trimmed := strings.TrimSpace(body)
+	first, last := strings.IndexByte(trimmed, '{'), strings.LastIndexByte(trimmed, '}')
+	if first < 0 || last <= first {
+		return nil, false
+	}
+	obj := jsonwire.ParseObject([]byte(trimmed[first : last+1]))
+	return obj, obj != nil
+}
+
+func quotaErrorDetails(root jsonwire.Object) []jsonwire.Object {
+	if nested := root.Object("error"); nested != nil {
+		root = nested
+	}
+	return root.Objects("details")
+}
+
+func extractValidationURLFromDetailLinks(root jsonwire.Object) string {
+	for _, detail := range quotaErrorDetails(root) {
+		for _, link := range detail.Objects("links") {
+			url := normalizeValidationHTTPURL(link.FirstString("url"))
+			if url == "" || strings.Contains(strings.ToLower(url), "support.google.com") || strings.EqualFold(link.FirstString("description"), "learn more") {
 				continue
 			}
 			return url
@@ -287,7 +239,7 @@ func extractValidationURLFromErrorBody(body string) string {
 	if !ok {
 		return ""
 	}
-	if url := extractValidationURLFromAny(root); url != "" {
+	if url := validationURLInObject(root); url != "" {
 		return url
 	}
 	return extractValidationURLFromDetailLinks(root)
@@ -295,19 +247,9 @@ func extractValidationURLFromErrorBody(body string) string {
 
 func extractErrorReasonFromErrorBody(body string) string {
 	if root, ok := decodeJSONObjectWithPrefixFallback(body); ok {
-		container := root
-		if errObj, ok := root["error"].(map[string]any); ok && errObj != nil {
-			container = errObj
-		}
-		if details, ok := container["details"].([]any); ok {
-			for _, rawDetail := range details {
-				detail, ok := rawDetail.(map[string]any)
-				if !ok {
-					continue
-				}
-				if reason := strings.ToUpper(strings.TrimSpace(model.FirstTrimmedMapString(detail, "reason"))); reason != "" {
-					return reason
-				}
+		for _, detail := range quotaErrorDetails(root) {
+			if reason := strings.ToUpper(detail.FirstString("reason")); reason != "" {
+				return reason
 			}
 		}
 	}

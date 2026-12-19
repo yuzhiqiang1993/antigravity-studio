@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
@@ -112,7 +113,9 @@ func TestFetcherStrictUserAgentMissingProjectAndFreeNoDoubleCall(t *testing.T) {
 		var onboardCalls atomic.Int32
 		var seenSummaryProj, seenModelsProj, persistedProj string
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			var body map[string]any
+			var body struct {
+				Project string `json:"project"`
+			}
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			auth := r.Header.Get("Authorization")
 			switch r.URL.Path {
@@ -130,11 +133,11 @@ func TestFetcherStrictUserAgentMissingProjectAndFreeNoDoubleCall(t *testing.T) {
 				_, _ = io.WriteString(w, `{"done":true,"response":{"cloudaicompanionProject":{"id":"proj-onboarded-quota"}}}`)
 			case "/v1internal:retrieveUserQuotaSummary":
 				stage2Or3Calls.Add(1)
-				seenSummaryProj, _ = body["project"].(string)
+				seenSummaryProj = body.Project
 				_, _ = io.WriteString(w, `{"groups":[{"displayName":"Gemini","buckets":[{"bucketId":"gemini-5h","remainingFraction":0.85}]}]}`)
 			case "/v1internal:fetchAvailableModels":
 				stage2Or3Calls.Add(1)
-				seenModelsProj, _ = body["project"].(string)
+				seenModelsProj = body.Project
 				_, _ = io.WriteString(w, `{"models":{"gemini-2.5-flash":{"displayName":"Gemini Flash"}}}`)
 			default:
 				w.WriteHeader(http.StatusNotFound)
@@ -187,7 +190,7 @@ func TestFetcherStrictUserAgentMissingProjectAndFreeNoDoubleCall(t *testing.T) {
 
 	t.Run("known free account does not double-send loadCodeAssist and inference probe uses full envelope", func(t *testing.T) {
 		var loadCount atomic.Int32
-		var streamEnvelope map[string]any
+		var streamEnvelope jsonwire.Object
 		var streamQuery string
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
@@ -239,7 +242,7 @@ func TestFetcherStrictUserAgentMissingProjectAndFreeNoDoubleCall(t *testing.T) {
 				t.Fatalf("stream envelope missing %q: %+v", k, streamEnvelope)
 			}
 		}
-		if streamEnvelope["project"] != "proj-free-real" || streamEnvelope["requestType"] != "agent" {
+		if streamEnvelope.FirstString("project") != "proj-free-real" || streamEnvelope.FirstString("requestType") != "agent" {
 			t.Fatalf("unexpected envelope metadata: %+v", streamEnvelope)
 		}
 	})

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
@@ -25,39 +26,33 @@ type BankedQuotaResetOutcome struct {
 	ModelAvailabilities map[string]model.ModelAvailabilityState
 }
 
-func parseBankedQuotaResets(root map[string]any) []model.BankedQuotaReset {
-	var rawList []any
-	for _, key := range []string{"bankedResets", "banked_resets"} {
-		if list, ok := root[key].([]any); ok {
-			rawList = list
-			break
-		}
+func parseBankedQuotaResets(root jsonwire.Object) []model.BankedQuotaReset {
+	items := root.Array("bankedResets")
+	if items == nil {
+		items = root.Array("banked_resets")
 	}
-	if len(rawList) == 0 {
+	if len(items) == 0 {
 		return nil
 	}
-	out := make([]model.BankedQuotaReset, 0, len(rawList))
-	for _, item := range rawList {
-		obj, ok := item.(map[string]any)
-		if !ok || obj == nil {
-			continue
-		}
-		resetID := model.FirstTrimmedMapString(obj, "resetId", "reset_id")
+	out := make([]model.BankedQuotaReset, 0, len(items))
+	for _, raw := range items {
+		obj := jsonwire.ViewObject(raw)
+		resetID := obj.FirstString("resetId", "reset_id")
 		if resetID == "" {
 			continue
 		}
-		expireIso := model.FirstTrimmedMapString(obj, "expireTime", "expire_time")
+		expireIso := obj.FirstString("expireTime", "expire_time")
 		expireEpoch := parseRFC3339Unix(expireIso)
-		claimable, _ := obj["claimable"].(bool)
+		claimable, _ := obj.Bool("claimable")
 		out = append(out, model.BankedQuotaReset{
 			ResetID:                resetID,
-			DisplayLabel:           model.FirstTrimmedMapString(obj, "displayLabel", "display_label"),
+			DisplayLabel:           obj.FirstString("displayLabel", "display_label"),
 			ExpireTimeIso:          expireIso,
 			ExpireTimeEpochSeconds: expireEpoch,
 			Claimable:              claimable,
-			IneligibleReason:       normalizeIneligibleReason(obj["ineligibleReason"], obj["ineligible_reason"]),
-			RemainingCount:         parseIntValue(obj["remainingCount"], obj["remaining_count"]),
-			BucketIDs:              parseUniqueStringSlice(obj["bucketIds"], obj["bucket_ids"]),
+			IneligibleReason:       normalizeIneligibleReason(obj),
+			RemainingCount:         remainingResetCount(obj),
+			BucketIDs:              resetBucketIDs(obj),
 		})
 	}
 	if len(out) == 0 {
@@ -66,44 +61,27 @@ func parseBankedQuotaResets(root map[string]any) []model.BankedQuotaReset {
 	return out
 }
 
-func parseModelAvailabilities(root map[string]any) map[string]model.ModelAvailabilityState {
-	var raw any
-	for _, key := range []string{"modelAvailabilities", "model_availabilities"} {
-		if v, exists := root[key]; exists && v != nil {
-			raw = v
-			break
-		}
-	}
-	if raw == nil {
-		return nil
+func parseModelAvailabilities(root jsonwire.Object) map[string]model.ModelAvailabilityState {
+	key := "modelAvailabilities"
+	if !root.Present(key) {
+		key = "model_availabilities"
 	}
 	out := make(map[string]model.ModelAvailabilityState)
-	switch typed := raw.(type) {
-	case map[string]any:
-		for rawModel, rawState := range typed {
-			modelID := model.NormalizeModelID(rawModel)
-			state := normalizeModelAvailabilityState(rawState)
-			if modelID != "" && state != "" {
-				out[modelID] = state
-			}
+	add := func(rawID string, rawState json.RawMessage) {
+		id := model.NormalizeModelID(rawID)
+		if state := normalizeModelAvailabilityState(rawState); id != "" && state != "" {
+			out[id] = state
 		}
-	case []any:
-		for _, item := range typed {
-			obj, ok := item.(map[string]any)
-			if !ok || obj == nil {
-				continue
-			}
-			modelID := model.NormalizeModelID(model.FirstTrimmedMapString(obj, "model", "modelId", "model_id", "key"))
-			rawState := obj["state"]
-			if rawState == nil {
-				rawState = obj["availability"]
-			}
-			if rawState == nil {
-				rawState = obj["value"]
-			}
-			state := normalizeModelAvailabilityState(rawState)
-			if modelID != "" && state != "" {
-				out[modelID] = state
+	}
+	for id, state := range root.Object(key) {
+		add(id, state)
+	}
+	for _, obj := range root.Objects(key) {
+		id := obj.FirstString("model", "modelId", "model_id", "key")
+		for _, field := range []string{"state", "availability", "value"} {
+			if obj.Present(field) {
+				add(id, obj[field])
+				break
 			}
 		}
 	}
@@ -113,21 +91,15 @@ func parseModelAvailabilities(root map[string]any) map[string]model.ModelAvailab
 	return out
 }
 
-func normalizeIneligibleReason(values ...any) string {
-	for _, val := range values {
-		switch v := val.(type) {
-		case string:
-			trimmed := strings.TrimSpace(v)
-			if trimmed == "" {
-				continue
+func normalizeIneligibleReason(obj jsonwire.Object) string {
+	for _, key := range []string{"ineligibleReason", "ineligible_reason"} {
+		if v, ok := obj.String(key); ok {
+			reason := strings.TrimPrefix(strings.ToUpper(strings.TrimSpace(v)), "QUOTA_SUMMARY_BANKED_RESET_INELIGIBLE_REASON_")
+			if reason != "" && reason != "UNSPECIFIED" {
+				return reason
 			}
-			upper := strings.ToUpper(trimmed)
-			upper = strings.TrimPrefix(upper, "QUOTA_SUMMARY_BANKED_RESET_INELIGIBLE_REASON_")
-			if upper == "UNSPECIFIED" || upper == "" {
-				continue
-			}
-			return upper
-		case float64:
+		}
+		if v, ok := obj.Float(key); ok {
 			switch int(v) {
 			case 1:
 				return "USAGE_BELOW_THRESHOLD"
@@ -139,29 +111,29 @@ func normalizeIneligibleReason(values ...any) string {
 	return ""
 }
 
-func normalizeModelAvailabilityState(raw any) model.ModelAvailabilityState {
-	switch v := raw.(type) {
-	case string:
-		upper := strings.ToUpper(strings.TrimSpace(v))
-		upper = strings.TrimPrefix(upper, "MODEL_AVAILABILITY_STATE_")
+func normalizeModelAvailabilityState(raw json.RawMessage) model.ModelAvailabilityState {
+	if v, ok := jsonwire.String(raw); ok {
+		upper := strings.TrimPrefix(strings.ToUpper(strings.TrimSpace(v)), "MODEL_AVAILABILITY_STATE_")
 		switch upper {
-		case model.ModelAvailabilityOperational,
-			model.ModelAvailabilityHighTraffic,
-			model.ModelAvailabilityCongested:
+		case model.ModelAvailabilityOperational, model.ModelAvailabilityHighTraffic, model.ModelAvailabilityCongested:
 			return upper
 		}
-	case float64:
-		switch int(v) {
-		case 1:
-			return model.ModelAvailabilityOperational
-		case 2:
-			return model.ModelAvailabilityHighTraffic
-		case 3:
-			return model.ModelAvailabilityCongested
+	}
+	if n, ok := jsonwire.Number(raw); ok {
+		if v, err := n.Float64(); err == nil {
+			switch int(v) {
+			case 1:
+				return model.ModelAvailabilityOperational
+			case 2:
+				return model.ModelAvailabilityHighTraffic
+			case 3:
+				return model.ModelAvailabilityCongested
+			}
 		}
-	case map[string]any:
+	}
+	if obj := jsonwire.ViewObject(raw); obj != nil {
 		for _, key := range []string{"state", "availability", "status"} {
-			if state := normalizeModelAvailabilityState(v[key]); state != "" {
+			if state := normalizeModelAvailabilityState(obj[key]); state != "" {
 				return state
 			}
 		}
@@ -182,17 +154,13 @@ func parseRFC3339Unix(raw string) int64 {
 	return 0
 }
 
-func parseIntValue(values ...any) int {
-	for _, val := range values {
-		switch v := val.(type) {
-		case float64:
+func remainingResetCount(obj jsonwire.Object) int {
+	for _, key := range []string{"remainingCount", "remaining_count"} {
+		if v, ok := obj.Float(key); ok {
 			return int(v)
-		case int:
-			return v
-		case int64:
-			return int(v)
-		case string:
-			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+		}
+		if s, ok := obj.String(key); ok {
+			if n, err := strconv.Atoi(strings.TrimSpace(s)); err == nil {
 				return n
 			}
 		}
@@ -200,16 +168,16 @@ func parseIntValue(values ...any) int {
 	return 0
 }
 
-func parseUniqueStringSlice(values ...any) []string {
-	for _, val := range values {
-		rawList, ok := val.([]any)
-		if !ok {
+func resetBucketIDs(obj jsonwire.Object) []string {
+	for _, key := range []string{"bucketIds", "bucket_ids"} {
+		rawList := obj.Array(key)
+		if len(rawList) == 0 {
 			continue
 		}
 		seen := make(map[string]struct{}, len(rawList))
 		out := make([]string, 0, len(rawList))
 		for _, elem := range rawList {
-			str, ok := elem.(string)
+			str, ok := jsonwire.String(elem)
 			if !ok {
 				continue
 			}
@@ -351,11 +319,7 @@ func (f *Fetcher) executeClaimBankedReset(
 }
 
 func parseClaimBankedResetOutcome(body string) BankedQuotaResetOutcome {
-	var raw map[string]any
-	if err := json.Unmarshal([]byte(body), &raw); err != nil || raw == nil {
-		return BankedQuotaResetOutcome{}
-	}
-	summary := nestedQuotaSummary(quotaResponseObject(raw))
+	_, summary := nestedQuotaSummary(quotaResponseObject(jsonwire.ParseObject([]byte(body))))
 	if summary == nil {
 		return BankedQuotaResetOutcome{}
 	}

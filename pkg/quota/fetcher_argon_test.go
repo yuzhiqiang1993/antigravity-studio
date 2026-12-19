@@ -453,3 +453,17 @@ func TestReconcileSummaryGroupsWindowMatchingAndSharedGemini(t *testing.T) {
 		t.Fatal("expected EffectiveAdvancedModelsCohort=false to self-heal stale HasAdvancedModelsCohort on live snapshot")
 	}
 }
+
+func TestQuotaPrecisionAndLegacyFields(t *testing.T) {
+	const bucket = `{"remainingFraction":0.05001,"percentage":5,"resetTime":"2026-02-11T11:13:10Z","resetTimestamp":123}`
+	models := parseModelQuotas(`{"models":{"claude":{"quotaInfo":` + bucket + `}}}`)
+	groups := parseQuotaSummaryResponse(`{"response":{"quotaSummary":{"groups":[{"id":"claude","buckets":[null,` + bucket + `]}]}}}`).Groups
+	if len(models) != 1 || len(groups) != 1 || len(groups[0].Buckets) != 1 {
+		t.Fatalf("models=%+v groups=%+v", models, groups)
+	}
+	for _, q := range []model.ModelQuotaInfo{models[0], groups[0].Buckets[0]} {
+		if q.RemainingFraction != 0.05001 || q.Percentage != 5 || q.ResetTimeEpochSeconds == nil || *q.ResetTimeEpochSeconds != 123 || q.ResetTimeIso == nil || *q.ResetTimeIso != "2026-02-11T11:13:10Z" {
+			t.Fatalf("display percentage or ISO time replaced raw quota evidence: %+v", q)
+		}
+	}
+}

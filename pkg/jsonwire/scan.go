@@ -117,7 +117,7 @@ func scanObject(data []byte, visit func(key string, start, end int)) bool {
 		if keyEnd < 0 {
 			return false
 		}
-		key, ok := decodeString(data[pos:keyEnd])
+		key, ok := String(data[pos:keyEnd])
 		if !ok {
 			return false
 		}

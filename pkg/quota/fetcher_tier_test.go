@@ -364,7 +364,7 @@ func TestFetchAccountQuotaLearnsIdentitySnapshot(t *testing.T) {
 	reg := store.NewOfficialIdentityRegistry("")
 
 	var streamCalls atomic.Int32
-	var fetchModelsReq map[string]any
+	var fetchModelsReq map[string]string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1internal:loadCodeAssist":

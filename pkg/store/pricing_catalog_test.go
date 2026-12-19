@@ -318,8 +318,8 @@ func TestPricingRejectsInvalidCatalogWithoutReplacingValidState(t *testing.T) {
 			t.Fatalf("bad load replaced valid catalog: %s", raw)
 		}
 	}
-	for _, value := range []any{-1, math.NaN(), math.Inf(1), math.Inf(-1), float32(math.NaN()), json.Number("-1e-999")} {
-		if _, ok := toFloat(value); ok {
+	for _, value := range []string{"-1", "NaN", "+Inf", "-Inf", "-1e-999", "1e999", `"1"`, "false", "null"} {
+		if _, ok := parsePricingRate(json.RawMessage(value)); ok {
 			t.Errorf("invalid numeric rate accepted: %v", value)
 		}
 	}
