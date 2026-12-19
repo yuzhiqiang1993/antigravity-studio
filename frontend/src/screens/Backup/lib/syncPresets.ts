@@ -1,6 +1,21 @@
 import { BYTES_PER_KIB, BYTES_PER_MIB } from '../../../utils/format';
+import type { SyncPreviewResult, SyncScopeConfig, SyncTargetStatus } from '../../../types/ipc';
 import type { I18nKey } from '../../../i18n';
 import type { StatusBadgeVariant } from '../../../components/ui/StatusBadge';
+
+export const DEFAULT_SCOPE: SyncScopeConfig = {
+  accounts: true,
+  byok: true,
+  include_account_proxy: false,
+};
+
+export function localBackupCounts(status: SyncTargetStatus | null, preview: SyncPreviewResult | null) {
+  return {
+    totalAccounts: preview?.accounts.length ?? status?.local_account_count ?? 0,
+    providerCount: status?.local_provider_count ?? 0,
+    routeCount: status?.local_variant_count || status?.local_binding_count || 0,
+  };
+}
 
 export type SyncBackendKind = 'local' | 'github' | 's3' | 'webdav';
 

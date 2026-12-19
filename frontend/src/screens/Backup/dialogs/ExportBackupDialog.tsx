@@ -27,7 +27,7 @@ export const ExportBackupDialog: React.FC<ExportBackupDialogProps> = ({
   onDismiss,
 }) => {
   const { t } = useTranslation();
-  const [scope, setScope] = useState<SyncScopeConfig>({ ...initialScope });
+  const [scope, setScope] = useState<SyncScopeConfig>(initialScope);
   const [encrypted, setEncrypted] = useState(defaultEncrypted);
   const [useVaultPass, setUseVaultPass] = useState(hasVaultPassphrase);
   const [passphrase, setPassphrase] = useState('');
@@ -84,34 +84,7 @@ export const ExportBackupDialog: React.FC<ExportBackupDialogProps> = ({
       }
     >
       <div className="flex flex-col gap-3.5 py-1">
-        <div
-          className="flex flex-col gap-2.5 rounded-xl border p-3.5"
-          style={{
-            backgroundColor: 'var(--md-sys-color-surface-container-low)',
-            borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
-          }}
-        >
-          <StudioCheckbox
-            checked={scope.accounts}
-            onCheckedChange={(v) => setScope((prev) => ({ ...prev, accounts: v }))}
-            label={t('backupScopeAccountsTitle')}
-          />
-          <StudioCheckbox
-            checked={scope.byok}
-            onCheckedChange={(v) => setScope((prev) => ({ ...prev, byok: v }))}
-            label={t('backupScopeByokTitle')}
-          />
-          {scope.accounts && (
-            <div className="pt-1 border-t" style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)' }}>
-              <StudioSwitch
-                size="sm"
-                checked={scope.include_account_proxy}
-                onCheckedChange={(v) => setScope((prev) => ({ ...prev, include_account_proxy: v }))}
-                label={<span className="text-xs text-[var(--studio-text-secondary)]">{t('backupSyncProxyToggle')}</span>}
-              />
-            </div>
-          )}
-        </div>
+        <ExportScopeFields scope={scope} setScope={setScope} />
 
         <ExportEncryptionFields
           encrypted={encrypted}
@@ -128,6 +101,43 @@ export const ExportBackupDialog: React.FC<ExportBackupDialogProps> = ({
     </StudioDialogScaffold>
   );
 };
+
+function ExportScopeFields({ scope, setScope }: {
+  scope: SyncScopeConfig;
+  setScope: React.Dispatch<React.SetStateAction<SyncScopeConfig>>;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div
+      className="flex flex-col gap-2.5 rounded-xl border p-3.5"
+      style={{
+        backgroundColor: 'var(--md-sys-color-surface-container-low)',
+        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
+      }}
+    >
+      <StudioCheckbox
+        checked={scope.accounts}
+        onCheckedChange={(v) => setScope((prev) => ({ ...prev, accounts: v }))}
+        label={t('backupScopeAccountsTitle')}
+      />
+      <StudioCheckbox
+        checked={scope.byok}
+        onCheckedChange={(v) => setScope((prev) => ({ ...prev, byok: v }))}
+        label={t('backupScopeByokTitle')}
+      />
+      {scope.accounts && (
+        <div className="pt-1 border-t" style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)' }}>
+          <StudioSwitch
+            size="sm"
+            checked={scope.include_account_proxy}
+            onCheckedChange={(v) => setScope((prev) => ({ ...prev, include_account_proxy: v }))}
+            label={<span className="text-xs text-[var(--studio-text-secondary)]">{t('backupSyncProxyToggle')}</span>}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
 
 const ExportEncryptionFields: React.FC<{
   encrypted: boolean;

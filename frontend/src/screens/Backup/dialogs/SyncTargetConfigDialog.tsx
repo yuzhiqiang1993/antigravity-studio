@@ -11,6 +11,7 @@ import { useTranslation } from '../../../i18n';
 import { readErrorMessage } from '../../../utils/errorMessage';
 import type { SyncTargetSaveRequest, SyncTargetStatus } from '../../../types/ipc';
 import {
+  DEFAULT_SCOPE,
   DEFAULT_SYNC_FOLDER_NAME,
   ensureLocalBackupFolder,
   findPreset,
@@ -68,13 +69,51 @@ function buildInitialTargetForm(status: SyncTargetStatus | null, preferredBacken
   };
 }
 
+function useTargetSubmission(buildRequest: () => SyncTargetSaveRequest, onSaved: SyncTargetConfigDialogProps['onSaved']) {
+  const { t } = useTranslation();
+  const [isTesting, setIsTesting] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [testNotice, setTestNotice] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const clearNotice = () => {
+    setErrorMsg(null);
+    setTestNotice(null);
+  };
+  const handleTest = async () => {
+    setIsTesting(true);
+    clearNotice();
+    try {
+      const res = await StudioApi.testSyncTargetConfig(buildRequest());
+      setTestNotice(t('backupTestSuccess', { ms: res.latency_ms, message: res.message || '' }));
+    } catch (err: unknown) {
+      setErrorMsg(readErrorMessage(err) || t('commonError'));
+    } finally {
+      setIsTesting(false);
+    }
+  };
+
+  const handleSave = async () => {
+    setIsSaving(true);
+    clearNotice();
+    try {
+      onSaved(await StudioApi.saveSyncTargetConfig(buildRequest()));
+    } catch (err: unknown) {
+      setErrorMsg(t('backupConfigFailed', { error: readErrorMessage(err) || t('commonError') }));
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return { isTesting, isSaving, testNotice, setTestNotice, errorMsg, clearNotice, handleTest, handleSave };
+}
+
 function useSyncTargetForm(
   status: SyncTargetStatus | null,
   preferredBackend: SyncBackendKind | undefined,
   onSaved: (next: SyncTargetStatus) => void,
 ) {
-  const { t } = useTranslation();
-  const init = buildInitialTargetForm(status, preferredBackend);
+  const [init] = useState(() => buildInitialTargetForm(status, preferredBackend));
 
   const [backend, setBackend] = useState<SyncBackendKind>(init.backend);
   const [presetId, setPresetId] = useState(init.presetId);
@@ -93,35 +132,15 @@ function useSyncTargetForm(
   const [passphrase, setPassphrase] = useState('');
   const [changePassphrase, setChangePassphrase] = useState(false);
   const [preferDirect, setPreferDirect] = useState(init.preferDirect);
-  const [isTesting, setIsTesting] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
-  const [testNotice, setTestNotice] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
   const hasSavedSecret = Boolean(status?.has_secret);
   const hasSavedPass = Boolean(status?.has_passphrase);
 
-  const applyPresetValues = (nextBackend: SyncBackendKind, id: string) => {
-    const hit = findPreset(nextBackend, id) ?? SYNC_STORAGE_PRESETS[nextBackend][0];
-    setPresetId(hit.id);
-    setDisplayName(hit.name);
-    if (nextBackend === 'local') setLocalPath(hit.endpointOrPath);
-    else if (nextBackend === 's3' || nextBackend === 'webdav') setEndpoint(hit.endpointOrPath);
-    if (nextBackend === 's3') {
-      setPathStyle(hit.pathStyle ?? true);
-      setRegion(hit.region ?? '');
-    }
-    setPreferDirect(hit.preferDirect);
-    setTestNotice(null);
-    setErrorMsg(null);
-  };
-
-  const buildRequest = (testConn: boolean): SyncTargetSaveRequest => ({
+  const buildRequest = (): SyncTargetSaveRequest => ({
     config: {
       backend,
       preset: presetId,
       display_name: backend === 'github'
-        ? (repo.trim() ? `GitHub · ${repo.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '')}` : 'GitHub 私有仓库')
+        ? (repo.trim() ? `GitHub · ${repo.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '')}` : SYNC_STORAGE_PRESETS.github[0].name)
         : displayName.trim() || findPreset(backend, presetId)?.name || backend.toUpperCase(),
       local_path: backend === 'local' ? localPath.trim() : '',
       endpoint: backend === 's3' || backend === 'webdav' ? endpoint.trim() : '',
@@ -134,41 +153,30 @@ function useSyncTargetForm(
       username: backend === 's3' || backend === 'webdav' ? username.trim() : '',
       network_mode: preferDirect ? 'direct' : 'follow_studio',
       encryption_mode: enableEncryption ? 'encrypted' : 'none',
-      scope: status?.config?.scope ?? { accounts: true, byok: true, include_account_proxy: false },
+      scope: status?.config?.scope ?? DEFAULT_SCOPE,
     },
     secret: secret.trim() || undefined,
     keep_existing_secret: !secret.trim() && hasSavedSecret,
     passphrase: enableEncryption ? (passphrase.trim() || undefined) : undefined,
     keep_existing_passphrase: enableEncryption && !passphrase.trim() && hasSavedPass && !changePassphrase,
     change_passphrase: enableEncryption && changePassphrase && hasSavedPass,
-    test_connection: testConn,
+    test_connection: true,
   });
 
-  const handleTest = async () => {
-    setIsTesting(true);
-    setErrorMsg(null);
-    setTestNotice(null);
-    try {
-      const res = await StudioApi.testSyncTargetConfig(buildRequest(true));
-      setTestNotice(t('backupTestSuccess', { ms: res.latency_ms, message: res.message || '' }));
-    } catch (err: unknown) {
-      setErrorMsg(readErrorMessage(err) || t('commonError'));
-    } finally {
-      setIsTesting(false);
-    }
-  };
+  const submission = useTargetSubmission(buildRequest, onSaved);
 
-  const handleSave = async () => {
-    setIsSaving(true);
-    setErrorMsg(null);
-    setTestNotice(null);
-    try {
-      onSaved(await StudioApi.saveSyncTargetConfig(buildRequest(true)));
-    } catch (err: unknown) {
-      setErrorMsg(t('backupConfigFailed', { error: readErrorMessage(err) || t('commonError') }));
-    } finally {
-      setIsSaving(false);
+  const applyPresetValues = (nextBackend: SyncBackendKind, id: string) => {
+    const hit = findPreset(nextBackend, id) ?? SYNC_STORAGE_PRESETS[nextBackend][0];
+    setPresetId(hit.id);
+    setDisplayName(hit.name);
+    if (nextBackend === 'local') setLocalPath(hit.endpointOrPath);
+    else if (nextBackend === 's3' || nextBackend === 'webdav') setEndpoint(hit.endpointOrPath);
+    if (nextBackend === 's3') {
+      setPathStyle(hit.pathStyle ?? true);
+      setRegion(hit.region ?? '');
     }
+    setPreferDirect(hit.preferDirect);
+    submission.clearNotice();
   };
 
   return {
@@ -177,10 +185,9 @@ function useSyncTargetForm(
     pathStyle, setPathStyle, username, setUsername, secret, setSecret,
     enableEncryption, setEnableEncryption, passphrase, setPassphrase,
     changePassphrase, setChangePassphrase, preferDirect, setPreferDirect,
-    hasSavedSecret, hasSavedPass, isTesting, isSaving, testNotice, setTestNotice, errorMsg,
+    hasSavedSecret, hasSavedPass, ...submission,
     applyBackend: (next: SyncBackendKind) => { setBackend(next); applyPresetValues(next, SYNC_STORAGE_PRESETS[next][0].id); },
     applyPreset: (id: string) => applyPresetValues(backend, id),
-    handleTest, handleSave,
   };
 }
 
@@ -194,14 +201,6 @@ export const SyncTargetConfigDialog: React.FC<SyncTargetConfigDialogProps> = ({
   const f = useSyncTargetForm(status, initialBackend, onSaved);
   const busy = f.isTesting || f.isSaving;
   const presets = SYNC_STORAGE_PRESETS[f.backend];
-
-  const handlePickLocalDir = async () => {
-    const picked = await StudioApi.pickSyncLocalDirectory(t('backupFieldLocalPath'));
-    if (picked) {
-      f.setLocalPath(ensureLocalBackupFolder(picked));
-      f.setTestNotice(null);
-    }
-  };
 
   return (
     <StudioDialogScaffold
@@ -244,33 +243,7 @@ export const SyncTargetConfigDialog: React.FC<SyncTargetConfigDialogProps> = ({
           <PresetPickerRow backend={f.backend} presetId={f.presetId} onSelect={f.applyPreset} />
         )}
 
-        <BackendFieldsSection
-          backend={f.backend}
-          repo={f.repo}
-          onRepoChange={f.setRepo}
-          branch={f.branch}
-          onBranchChange={f.setBranch}
-          endpoint={f.endpoint}
-          onEndpointChange={f.setEndpoint}
-          localPath={f.localPath}
-          onLocalPathChange={f.setLocalPath}
-          onPickLocalDir={() => void handlePickLocalDir()}
-          bucket={f.bucket}
-          onBucketChange={f.setBucket}
-          region={f.region}
-          onRegionChange={f.setRegion}
-          prefix={f.prefix}
-          onPrefixChange={f.setPrefix}
-          pathStyle={f.pathStyle}
-          onPathStyleChange={f.setPathStyle}
-          username={f.username}
-          onUsernameChange={f.setUsername}
-          secret={f.secret}
-          onSecretChange={f.setSecret}
-          hasSavedSecret={f.hasSavedSecret}
-          preferDirect={f.preferDirect}
-          onPreferDirectChange={f.setPreferDirect}
-        />
+        <TargetBackendFields form={f} />
 
         <EncryptionSection
           enableEncryption={f.enableEncryption}
@@ -288,6 +261,47 @@ export const SyncTargetConfigDialog: React.FC<SyncTargetConfigDialogProps> = ({
     </StudioDialogScaffold>
   );
 };
+
+function TargetBackendFields({ form: f }: { form: ReturnType<typeof useSyncTargetForm> }) {
+  const { t } = useTranslation();
+  const handlePickLocalDir = async () => {
+    const picked = await StudioApi.pickSyncLocalDirectory(t('backupFieldLocalPath'));
+    if (picked) {
+      f.setLocalPath(ensureLocalBackupFolder(picked));
+      f.setTestNotice(null);
+    }
+  };
+
+  return (
+    <BackendFieldsSection
+      backend={f.backend}
+      repo={f.repo}
+      onRepoChange={f.setRepo}
+      branch={f.branch}
+      onBranchChange={f.setBranch}
+      endpoint={f.endpoint}
+      onEndpointChange={f.setEndpoint}
+      localPath={f.localPath}
+      onLocalPathChange={f.setLocalPath}
+      onPickLocalDir={() => void handlePickLocalDir()}
+      bucket={f.bucket}
+      onBucketChange={f.setBucket}
+      region={f.region}
+      onRegionChange={f.setRegion}
+      prefix={f.prefix}
+      onPrefixChange={f.setPrefix}
+      pathStyle={f.pathStyle}
+      onPathStyleChange={f.setPathStyle}
+      username={f.username}
+      onUsernameChange={f.setUsername}
+      secret={f.secret}
+      onSecretChange={f.setSecret}
+      hasSavedSecret={f.hasSavedSecret}
+      preferDirect={f.preferDirect}
+      onPreferDirectChange={f.setPreferDirect}
+    />
+  );
+}
 
 const PresetPickerRow: React.FC<{ backend: SyncBackendKind; presetId: string; onSelect: (id: string) => void }> = ({
   backend,

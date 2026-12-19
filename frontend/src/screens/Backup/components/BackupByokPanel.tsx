@@ -3,11 +3,11 @@ import { Shield } from 'lucide-react';
 import { StatusBadge } from '../../../components/ui/StatusBadge';
 import { StudioInlineAlert } from '../../../components/ui/StudioInlineAlert';
 import { useConfigStore } from '../../../stores/useConfigStore';
-import { accountPoolStrategyLabel } from '../../../domain/quota/accountPoolStrategy';
+import { accountPoolStrategyLabel, DEFAULT_ACCOUNT_POOL_STRATEGY } from '../../../domain/quota/accountPoolStrategy';
 import { useTranslation } from '../../../i18n';
 import type { Provider, SyncPreviewResult, SyncTargetStatus } from '../../../types/ipc';
 import type { BackupDetailTab } from '../hooks/useBackupWorkspace';
-import { getSyncActionBadgeMeta } from '../lib/syncPresets';
+import { getSyncActionBadgeMeta, localBackupCounts } from '../lib/syncPresets';
 import { LedgerTabs } from './BackupAccountsPanel';
 
 interface BackupByokPanelProps {
@@ -32,11 +32,11 @@ function countRoutesByProvider(
   variants: ReadonlyArray<{ binding_id?: string }> | undefined,
 ): Map<string, number> {
   const map = new Map<string, number>();
-  const bindingToProvider = new Map<string, string>();
-  for (const b of bindings ?? []) {
-    if (b.binding_id && b.provider_config_id) bindingToProvider.set(b.binding_id, b.provider_config_id);
-  }
   if (variants && variants.length > 0) {
+    const bindingToProvider = new Map<string, string>();
+    for (const b of bindings ?? []) {
+      if (b.binding_id && b.provider_config_id) bindingToProvider.set(b.binding_id, b.provider_config_id);
+    }
     for (const v of variants) {
       const pid = v.binding_id ? bindingToProvider.get(v.binding_id) : undefined;
       if (pid) map.set(pid, (map.get(pid) ?? 0) + 1);
@@ -49,33 +49,20 @@ function countRoutesByProvider(
   return map;
 }
 
-export const BackupByokPanel: React.FC<BackupByokPanelProps> = ({
+export const BackupByokPanel = React.memo(function BackupByokPanel({
   status,
   preview,
   activeTab,
   onSelectTab,
   totalAccounts,
   byokBadge,
-}) => {
-  const { t, language } = useTranslation();
-  const config = useConfigStore((s) => s.config);
-  const providers = config?.providers ?? [];
-
-  const routeCountByProvider = useMemo(
-    () => countRoutesByProvider(config?.provider_model_bindings, config?.model_route_variants),
-    [config?.model_route_variants, config?.provider_model_bindings],
-  );
-
+}: BackupByokPanelProps) {
+  const { t } = useTranslation();
+  const providers = useConfigStore((s) => s.config?.providers) ?? [];
   const byok = preview?.byok;
   const skippedCredFiles = byok?.skipped_credentials_files?.length
     ? byok.skipped_credentials_files
     : status?.local_credentials_file_providers ?? [];
-
-  const rawStrategy = config?.account_pool_relay_config?.strategy || byok?.relay_strategy_local || 'FAILOVER_RELAY';
-  const strategyDisplay = accountPoolStrategyLabel(rawStrategy, t, language);
-  const hasSubagentPolicy = Boolean(
-    config?.subagent_model_policy?.mode && config.subagent_model_policy.mode !== 'default',
-  );
 
   const providersCountLabel = byok
     ? t('backupByokCountsLocalRemote', { local: byok.providers_local, remote: byok.providers_remote })
@@ -85,7 +72,7 @@ export const BackupByokPanel: React.FC<BackupByokPanelProps> = ({
         local: byok.variants_local || byok.bindings_local,
         remote: byok.variants_remote || byok.bindings_remote,
       })
-    : t('backupByokCountsLocalOnly', { local: (status?.local_variant_count ?? 0) || (status?.local_binding_count ?? 0) });
+    : t('backupByokCountsLocalOnly', { local: localBackupCounts(status, preview).routeCount });
 
   const statusCell = renderByokStatusCell(byok?.action, t);
 
@@ -120,7 +107,7 @@ export const BackupByokPanel: React.FC<BackupByokPanelProps> = ({
             description={t('backupByokRowProvidersDesc')}
             extra={
               providers.length > 0 ? (
-                <ProviderListLine providers={providers} routeCountByProvider={routeCountByProvider} />
+                <ProviderListLine providers={providers} />
               ) : (
                 <span className="text-xs text-[var(--studio-text-muted)]">{t('backupByokNoProviders')}</span>
               )
@@ -133,14 +120,7 @@ export const BackupByokPanel: React.FC<BackupByokPanelProps> = ({
             description={t('backupByokRowRoutesDesc')}
             badge={statusCell}
           />
-          <ByokLedgerItem
-            title={t('backupByokRowRelay')}
-            subtitle={`${t('backupByokStrategyLabel', { strategy: strategyDisplay })} · ${
-              hasSubagentPolicy ? t('backupByokSubagentConfigured') : t('backupByokPolicyDefault')
-            }`}
-            description={t('backupByokRowRelayDesc')}
-            badge={statusCell}
-          />
+          <RelayPolicyRow fallbackStrategy={byok?.relay_strategy_local} badge={statusCell} />
           {skippedCredFiles.length > 0 && (
             <ByokLedgerItem
               title={t('backupByokRowVertexPath')}
@@ -159,7 +139,26 @@ export const BackupByokPanel: React.FC<BackupByokPanelProps> = ({
       </div>
     </div>
   );
-};
+});
+
+function RelayPolicyRow({ fallbackStrategy, badge }: { fallbackStrategy?: string; badge: React.ReactNode }) {
+  const { t, language } = useTranslation();
+  const strategy = useConfigStore((s) => s.config?.account_pool_relay_config?.strategy);
+  const mode = useConfigStore((s) => s.config?.subagent_model_policy?.mode);
+  const strategyDisplay = accountPoolStrategyLabel(strategy || fallbackStrategy || DEFAULT_ACCOUNT_POOL_STRATEGY, t, language);
+  const hasSubagentPolicy = mode && mode !== 'default';
+
+  return (
+    <ByokLedgerItem
+      title={t('backupByokRowRelay')}
+      subtitle={`${t('backupByokStrategyLabel', { strategy: strategyDisplay })} · ${
+        hasSubagentPolicy ? t('backupByokSubagentConfigured') : t('backupByokPolicyDefault')
+      }`}
+      description={t('backupByokRowRelayDesc')}
+      badge={badge}
+    />
+  );
+}
 
 function renderByokStatusCell(action: string | undefined, t: ReturnType<typeof useTranslation>['t']): React.ReactNode {
   if (!action) {
@@ -179,9 +178,11 @@ function renderByokStatusCell(action: string | undefined, t: ReturnType<typeof u
 
 const ProviderListLine: React.FC<{
   providers: Provider[];
-  routeCountByProvider: Map<string, number>;
-}> = ({ providers, routeCountByProvider }) => {
+}> = ({ providers }) => {
   const { t } = useTranslation();
+  const bindings = useConfigStore((s) => s.config?.provider_model_bindings);
+  const variants = useConfigStore((s) => s.config?.model_route_variants);
+  const routeCountByProvider = useMemo(() => countRoutesByProvider(bindings, variants), [bindings, variants]);
   return (
     <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
       {providers.map((p) => {

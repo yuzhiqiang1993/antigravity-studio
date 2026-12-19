@@ -10,7 +10,7 @@ import { useIsDarkTheme } from '../../../hooks/useIsDarkTheme';
 import { resolveAccountTierBadge, sortAccountsByTier } from '../../../domain/quota/tierBadgeStyle';
 import { maskEmail } from '../../../utils/privacy';
 import { useTranslation } from '../../../i18n';
-import type { AccountInfo, AccountQuotaSnapshot, SyncAccountDiffItem, SyncPreviewResult } from '../../../types/ipc';
+import type { AccountInfo, AccountQuotaSnapshot, SyncPreviewResult } from '../../../types/ipc';
 import type { BackupDetailTab } from '../hooks/useBackupWorkspace';
 import { getSyncActionBadgeMeta } from '../lib/syncPresets';
 
@@ -37,7 +37,6 @@ interface AccountRowModel {
   isActive: boolean;
   hasRefreshToken: boolean;
   hasProxy: boolean;
-  detail: string;
   action: string;
   isChanged: boolean;
 }
@@ -70,13 +69,12 @@ function buildAccountRows(
   quotas: Record<string, AccountQuotaSnapshot | undefined>,
   sourceMachineFormatter: (machine: string) => string,
 ): AccountRowModel[] {
-  const byEmail = new Map<string, AccountInfo>();
-  for (const acc of localAccounts) {
-    const email = (acc.profile.email || '').trim().toLowerCase();
-    if (email) byEmail.set(email, acc);
-  }
-
   if (preview) {
+    const byEmail = new Map<string, AccountInfo>();
+    for (const acc of localAccounts) {
+      const email = (acc.profile.email || '').trim().toLowerCase();
+      if (email) byEmail.set(email, acc);
+    }
     return [...preview.accounts]
       .sort((a, b) => actionSortWeight(a.action) - actionSortWeight(b.action) || a.email.localeCompare(b.email))
       .map((item) => {
@@ -93,7 +91,6 @@ function buildAccountRows(
           isActive: Boolean(local?.is_active),
           hasRefreshToken: local ? local.has_refresh_token : true,
           hasProxy: Boolean(local?.proxy_config?.enabled),
-          detail: item.detail || '',
           action: item.action,
           isChanged: CHANGED_ACTIONS.has(item.action),
         };
@@ -112,26 +109,15 @@ function buildAccountRows(
     isActive: acc.is_active,
     hasRefreshToken: acc.has_refresh_token,
     hasProxy: Boolean(acc.proxy_config?.enabled),
-    detail: '',
     action: acc.has_refresh_token ? 'local_ready' : 'skipped',
     isChanged: false,
   }));
 }
 
-export const BackupAccountsPanel: React.FC<BackupAccountsPanelProps> = ({
-  preview,
-  includeAccountProxy,
-  activeTab,
-  onSelectTab,
-  totalAccounts,
-  byokBadge,
-}) => {
-  const { t, s } = useTranslation();
+function useBackupAccounts(preview: SyncPreviewResult | null) {
+  const { t } = useTranslation();
   const localAccounts = useAccountStore((st) => st.accounts);
   const quotas = useAccountStore((st) => st.quotas);
-  const isPrivacyMode = usePrivacyStore((st) => st.isPrivacyMode);
-  const isDark = useIsDarkTheme();
-
   const [query, setQuery] = useState('');
   const [filterMode, setFilterMode] = useState<AccountsFilterMode>('all');
 
@@ -139,10 +125,11 @@ export const BackupAccountsPanel: React.FC<BackupAccountsPanelProps> = ({
     () => buildAccountRows(preview, localAccounts, quotas, (m) => t('backupSourceMachineSub', { machine: m })),
     [localAccounts, preview, quotas, t],
   );
-  const changeCount = useMemo(() => allRows.filter((r) => r.isChanged).length, [allRows]);
+  const changeCount = useMemo(() => allRows.reduce((n, row) => n + Number(row.isChanged), 0), [allRows]);
 
   const filteredRows = useMemo(() => {
     const keyword = query.trim().toLowerCase();
+    if (!keyword && (!preview || filterMode === 'all')) return allRows;
     return allRows.filter((row) => {
       if (preview && filterMode === 'changes' && !row.isChanged) return false;
       if (preview && filterMode === 'up_to_date' && row.isChanged) return false;
@@ -154,6 +141,23 @@ export const BackupAccountsPanel: React.FC<BackupAccountsPanelProps> = ({
       );
     });
   }, [allRows, filterMode, preview, query]);
+
+  return { allRows, filteredRows, changeCount, query, setQuery, filterMode, setFilterMode };
+}
+
+export const BackupAccountsPanel = React.memo(function BackupAccountsPanel({
+  preview,
+  includeAccountProxy,
+  activeTab,
+  onSelectTab,
+  totalAccounts,
+  byokBadge,
+}: BackupAccountsPanelProps) {
+  const { t, s } = useTranslation();
+  const isPrivacyMode = usePrivacyStore((st) => st.isPrivacyMode);
+  const isDark = useIsDarkTheme();
+
+  const { allRows, filteredRows, changeCount, query, setQuery, filterMode, setFilterMode } = useBackupAccounts(preview);
 
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
@@ -228,7 +232,7 @@ export const BackupAccountsPanel: React.FC<BackupAccountsPanelProps> = ({
       </div>
     </div>
   );
-};
+});
 
 export const LedgerTabs: React.FC<{
   activeTab: BackupDetailTab;
@@ -396,14 +400,18 @@ const LedgerHeaderBar: React.FC<{
   );
 };
 
-const AccountTableRow: React.FC<{
+interface AccountTableRowProps {
   row: AccountRowModel;
   isPreviewMode: boolean;
   includeAccountProxy: boolean;
   isPrivacyMode: boolean;
   isDark: boolean;
   tierLabels: ReturnType<typeof useTranslation>['s'];
-}> = ({ row, isPreviewMode, includeAccountProxy, isPrivacyMode, isDark, tierLabels }) => {
+}
+
+const AccountTableRow = React.memo(function AccountTableRow({
+  row, isPreviewMode, includeAccountProxy, isPrivacyMode, isDark, tierLabels,
+}: AccountTableRowProps) {
   const { t } = useTranslation();
   const displayEmail = isPrivacyMode ? maskEmail(row.email) : row.email;
   const displaySub = isPrivacyMode && row.subIsNote ? t('backupRowPrivacyNoteHidden') : row.sub;
@@ -487,6 +495,4 @@ const AccountTableRow: React.FC<{
       </td>
     </tr>
   );
-};
-
-export type { SyncAccountDiffItem };
+});

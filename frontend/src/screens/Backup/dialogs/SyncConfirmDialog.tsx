@@ -25,19 +25,6 @@ export const SyncConfirmDialog: React.FC<SyncConfirmDialogProps> = ({
   const needConflictChoice = preview.byok.conflict;
   const confirmDisabled = isSyncing || (needConflictChoice && !resolution);
 
-  const accountSummaryParts: string[] = [];
-  if (preview.accounts_added_local > 0) accountSummaryParts.push(`+${preview.accounts_added_local} ${t('backupActionAddLocal')}`);
-  if (preview.accounts_updated_local > 0) accountSummaryParts.push(`${preview.accounts_updated_local} ${t('backupActionUpdateLocal')}`);
-  if (preview.accounts_deleted_local > 0) accountSummaryParts.push(`${preview.accounts_deleted_local} ${t('backupActionDeleteLocal')}`);
-  if (preview.accounts_pushed_remote > 0) accountSummaryParts.push(`${preview.accounts_pushed_remote} ${t('backupActionPushRemote')}`);
-  if (preview.accounts_deleted_remote > 0) accountSummaryParts.push(`${preview.accounts_deleted_remote} ${t('backupActionDeleteRemote')}`);
-  if (preview.account_meta_changed) accountSummaryParts.push(t('backupConfirmAccountMeta'));
-  const accountSummary = !preview.scope.accounts
-    ? t('backupActionSkipped')
-    : accountSummaryParts.length > 0
-      ? accountSummaryParts.join(' · ')
-      : t('backupActionUpToDate');
-
   return (
     <StudioDialogScaffold
       title={t('backupConfirmTitle')}
@@ -63,23 +50,7 @@ export const SyncConfirmDialog: React.FC<SyncConfirmDialogProps> = ({
       }
     >
       <div className="flex flex-col gap-3 py-1">
-        <div
-          className="rounded-xl border p-3.5 flex flex-col gap-2 text-xs"
-          style={{
-            backgroundColor: 'var(--md-sys-color-surface-container-low)',
-            borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
-          }}
-        >
-          <SummaryRow
-            label={t('backupConfirmTarget')}
-            value={t(preview.encrypted ? 'backupConfirmTargetEncrypted' : 'backupConfirmTargetPlain', {
-              name: preview.target_label,
-            })}
-          />
-          <SummaryRow label={t('backupConfirmAccountsRow')} value={accountSummary} />
-          <SummaryRow label={t('backupConfirmByokRow')} value={preview.byok.summary || t('backupActionUpToDate')} />
-          <SummaryRow label={t('backupConfirmSafetyRow')} value={t('backupConfirmSafetyValue')} />
-        </div>
+        <SyncSummary preview={preview} />
 
         {!preview.has_changes && (
           <StudioInlineAlert variant="info" compact>{t('backupConfirmNoChanges')}</StudioInlineAlert>
@@ -127,6 +98,42 @@ export const SyncConfirmDialog: React.FC<SyncConfirmDialogProps> = ({
     </StudioDialogScaffold>
   );
 };
+
+function SyncSummary({ preview }: Pick<SyncConfirmDialogProps, 'preview'>) {
+  const { t } = useTranslation();
+  const accountSummaryParts: string[] = [];
+  if (preview.accounts_added_local > 0) accountSummaryParts.push(`+${preview.accounts_added_local} ${t('backupActionAddLocal')}`);
+  if (preview.accounts_updated_local > 0) accountSummaryParts.push(`${preview.accounts_updated_local} ${t('backupActionUpdateLocal')}`);
+  if (preview.accounts_deleted_local > 0) accountSummaryParts.push(`${preview.accounts_deleted_local} ${t('backupActionDeleteLocal')}`);
+  if (preview.accounts_pushed_remote > 0) accountSummaryParts.push(`${preview.accounts_pushed_remote} ${t('backupActionPushRemote')}`);
+  if (preview.accounts_deleted_remote > 0) accountSummaryParts.push(`${preview.accounts_deleted_remote} ${t('backupActionDeleteRemote')}`);
+  if (preview.account_meta_changed) accountSummaryParts.push(t('backupConfirmAccountMeta'));
+  const accountSummary = !preview.scope.accounts
+    ? t('backupActionSkipped')
+    : accountSummaryParts.length > 0
+      ? accountSummaryParts.join(' · ')
+      : t('backupActionUpToDate');
+
+  return (
+    <div
+      className="rounded-xl border p-3.5 flex flex-col gap-2 text-xs"
+      style={{
+        backgroundColor: 'var(--md-sys-color-surface-container-low)',
+        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
+      }}
+    >
+      <SummaryRow
+        label={t('backupConfirmTarget')}
+        value={t(preview.encrypted ? 'backupConfirmTargetEncrypted' : 'backupConfirmTargetPlain', {
+          name: preview.target_label,
+        })}
+      />
+      <SummaryRow label={t('backupConfirmAccountsRow')} value={accountSummary} />
+      <SummaryRow label={t('backupConfirmByokRow')} value={preview.byok.summary || t('backupActionUpToDate')} />
+      <SummaryRow label={t('backupConfirmSafetyRow')} value={t('backupConfirmSafetyValue')} />
+    </div>
+  );
+}
 
 const SummaryRow: React.FC<{ label: string; value: string }> = ({ label, value }) => (
   <div className="flex items-start justify-between gap-4">

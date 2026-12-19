@@ -169,34 +169,7 @@ export const ImportBackupDialog: React.FC<ImportBackupDialogProps> = ({
           </StudioButton>
         </div>
 
-        {f.needsPassphrase && !f.inspectRes && !f.errorMsg && (
-          <StudioInlineAlert variant="info" compact>{t('backupImportNeedPassPrompt')}</StudioInlineAlert>
-        )}
-
-        {f.needsPassphrase && !f.inspectRes && (
-          <>
-            {hasVaultPassphrase && (
-              <StudioSwitch
-                size="sm"
-                checked={f.useVaultPass}
-                onCheckedChange={(v) => { f.setUseVaultPass(v); f.setInspectRes(null); }}
-                label={<span className="text-xs font-medium text-[var(--studio-text-primary)]">{t('backupImportUseVaultPass')}</span>}
-              />
-            )}
-            {!f.useVaultPass && (
-              <div className="flex flex-col gap-1">
-                <label className="text-xs font-semibold text-[var(--studio-text-primary)]">{t('backupImportPassLabel')}</label>
-                <StudioTextField
-                  passwordToggle
-                  surface="card"
-                  value={f.passphrase}
-                  onValueChange={(v) => { f.setPassphrase(v); f.setInspectRes(null); }}
-                  placeholder={t('backupImportPassPlaceholder')}
-                />
-              </div>
-            )}
-          </>
-        )}
+        {f.needsPassphrase && !f.inspectRes && <ImportPasswordFields form={f} hasVaultPassphrase={hasVaultPassphrase} />}
 
         {f.inspectRes && (
           <ImportPreviewSection
@@ -218,6 +191,40 @@ export const ImportBackupDialog: React.FC<ImportBackupDialogProps> = ({
     </StudioDialogScaffold>
   );
 };
+
+function ImportPasswordFields({ form: f, hasVaultPassphrase }: {
+  form: ReturnType<typeof useImportBackupForm>;
+  hasVaultPassphrase: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
+      {!f.errorMsg && (
+        <StudioInlineAlert variant="info" compact>{t('backupImportNeedPassPrompt')}</StudioInlineAlert>
+      )}
+      {hasVaultPassphrase && (
+        <StudioSwitch
+          size="sm"
+          checked={f.useVaultPass}
+          onCheckedChange={(v) => { f.setUseVaultPass(v); f.setInspectRes(null); }}
+          label={<span className="text-xs font-medium text-[var(--studio-text-primary)]">{t('backupImportUseVaultPass')}</span>}
+        />
+      )}
+      {!f.useVaultPass && (
+        <div className="flex flex-col gap-1">
+          <label className="text-xs font-semibold text-[var(--studio-text-primary)]">{t('backupImportPassLabel')}</label>
+          <StudioTextField
+            passwordToggle
+            surface="card"
+            value={f.passphrase}
+            onValueChange={(v) => { f.setPassphrase(v); f.setInspectRes(null); }}
+            placeholder={t('backupImportPassPlaceholder')}
+          />
+        </div>
+      )}
+    </>
+  );
+}
 
 interface ImportPreviewSectionProps {
   inspect: EncryptedBackupInspectResult;
