@@ -4,16 +4,16 @@
 
 # Antigravity Studio
 
-Desktop multi-account scheduler and local model proxy for Antigravity. Purely local gateway, zero telemetry, no third-party relay server.
+Desktop multi-account scheduler and local model proxy for Antigravity. Purely local, zero telemetry, no third-party relay server.
 
 [简体中文](README.md) · **English**
 
 [![Release](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?style=flat-square&label=release&color=2ea44f)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/yuzhiqiang1993/antigravity-studio/total?style=flat-square&logo=github)](https://github.com/yuzhiqiang1993/antigravity-studio/releases)
 [![License](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](LICENSE)
-[![QQ Group](https://img.shields.io/badge/QQ%20Group-613214996-12B7F5?style=flat-square)](#feedback--community)
+[![QQ Group](https://img.shields.io/badge/QQ%20Group-613214996-12B7F5?style=flat-square)](#support)
 
-[Features](#features) · [Download](#download) · [Usage](#usage) · [使用指南 / User Guide (ZH)](https://yuzhiqiang1993.github.io/antigravity-studio/) · [Screenshots](#screenshots) · [Build from Source](#tech-stack--building-from-source) · [FAQ](#faq) · [Changelog](CHANGELOG.md)
+[Demo Video](#demo-video) · [Features](#features) · [Download](#download) · [Usage](#usage) · [使用指南 / User Guide (ZH)](https://yuzhiqiang1993.github.io/antigravity-studio/) · [Screenshots](#screenshots) · [FAQ](#faq) · [Changelog](CHANGELOG.md)
 
 </div>
 
@@ -24,6 +24,12 @@ Desktop multi-account scheduler and local model proxy for Antigravity. Purely lo
   </picture>
 </p>
 
+## Demo Video
+
+https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
+
+> Walkthrough (`02:18` · Chinese narration): 4-client integration, multi-account failover, per-account proxy & Google quick links, BYOK DeepSeek / Ollama, Composer HUD, cross-client sessions, and local usage.
+
 ## Features
 
 - **Covers all four clients**: Detects Antigravity App, Antigravity IDE, Antigravity CLI, and the VS Code extension automatically so you can switch local proxying on or restore direct access in one click. Desktop clients accept custom launch arguments and run a quick node/catalog check before launch.
@@ -32,7 +38,7 @@ Desktop multi-account scheduler and local model proxy for Antigravity. Purely lo
 - **Live topology & Composer HUD**: See which client routed to which account, why it was picked, and what upstream model actually replied—plus a privacy toggle in the header for clean screenshots. Supported clients also get a compact bar above the chat input showing active account, remaining quota, speed, context usage, and one-click prompt polish.
 - **Subagent routing to save main quota**: Research, browsing, and review subagents don't all need your top-tier model. Set a global fallback or override specific roles and exact agent types to use official defaults, follow the main session, or pin another model.
 - **Cross-client sessions & AI titles**: Pull conversations from all four clients into one searchable list, filter by project, source, context usage, or cleanup rules, and expand parent-child subagent trees to compare cost. When default titles say nothing useful, click once to let a model you pick draft a few short options.
-- **Local usage, logs, encrypted sync & AI control plane**: Break down input, cache read, output, and thinking tokens, cache hit rate, estimated spend, and model speed comparisons with custom pricing rules. Optional end-to-end encrypted backup sync supports local/iCloud folders, WebDAV, S3, and GitHub, alongside a loopback-authenticated `studioctl` CLI & MCP control surface. When a request acts up, inspect full payloads and routing decisions in Activity, or run Network Check to isolate DNS, direct TLS, or local gateway issues.
+- **Local usage, logs & network check**: Break down input, cache read, output, and thinking tokens, cache hit rate, estimated spend, and model speed comparisons with custom pricing rules. When a request acts up, inspect full payloads and routing decisions in Activity, or run Network Check to isolate DNS, direct TLS, or local gateway issues.
 - **Light in the background, signed updates**: Tray menus on macOS, Windows, and Linux; turn on Lightweight Mode to free frontend memory on window close (and hide the macOS Dock icon) while routing keeps running. In-app updates verify both Ed25519 signatures and SHA-256 digests without falling back to unsigned binaries.
 
 ## Download
@@ -105,8 +111,6 @@ Antigravity Clients (App / IDE / CLI / VS Code Extension)
 
 ## Screenshots
 
-> All accounts, sessions, and usage metrics shown in the screenshots are synthetic demo data.
-
 <details>
 <summary>Overview, Composer HUD, and system tray popover</summary>
 
@@ -154,43 +158,12 @@ Antigravity Clients (App / IDE / CLI / VS Code Extension)
 
 </details>
 
-## Tech Stack & Building from Source
-
-Antigravity Studio runs as a single-process local desktop application:
-
-- **Backend & Gateway**: Go `1.27.3` + pure-Go SQLite (`modernc.org/sqlite`), zero CGO required
-- **Desktop Runtime**: MyGo `0.7.4`
-- **Frontend UI**: React 19 + TypeScript + Tailwind CSS v4 + Zustand + Vite 8 (managed with Bun)
-
-To reproduce CI builds, install **Go 1.27.3, Bun 1.3.14**, and **Node.js 22.13+ LTS** (building the Windows installer also requires NSIS `makensis`). From the repository root:
-
-```bash
-# Install root and frontend dependencies
-bun install --frozen-lockfile
-bun install --cwd frontend --frozen-lockfile
-
-# Run desktop app in live-reload dev mode
-bunx --no-install mygo dev
-
-# Build installer for the current OS/arch (or pass -platform, e.g. darwin/arm64, windows/amd64)
-bunx --no-install mygo build
-```
-
-With [Task](https://taskfile.dev/) installed, you can use `task setup`, `task dev`, and `task build`. To produce verified public-named installers on macOS or Linux, run `task release PLATFORM=darwin/arm64` (or `sh scripts/release-build.sh darwin/arm64` without Task; local builds do not require the update signing private key and never upload artifacts).
-
-> MyGo 0.7.4 embeds packaging timestamps inside Linux `.deb` and `.tar.gz` archives, so rebuilding identical source can yield a different archive SHA-256; always verify downloaded binaries against the official release checksums.
-
-Run development checks against isolated directories and synthetic fixtures. See [AGENTS.md](AGENTS.md) for package boundaries and development rules, and read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
-
 ## FAQ
 
 <details>
 <summary>What if port 8321 is already in use?</summary>
 
-If `8321` is occupied, Studio automatically tries consecutive ports from `8322` through `8341` and binds the first free one (up to +20 ports for custom port settings as well, capped at `65535`).
-
-- Copy the active listen address from **Overview** and reconnect any client still pointing at the old port (restart CLI sessions with the updated launch command).
-- If the entire range is busy, pick another free port under **Settings → Network → Local Proxy Service** and click **Apply**.
+Studio won't silently hop ports in the background and break existing client configs. Pick a free port under **Settings → Network**, then follow the prompt to sync it to your clients—anything still pointed at the old port won't connect.
 
 </details>
 
@@ -217,25 +190,14 @@ Walk through these four checks in order:
 <details>
 <summary>Where is my data stored, and what leaves my computer?</summary>
 
-Credentials, settings, usage history, and logs stay on disk (session views also read existing local client session databases/files), with zero telemetry. **Local storage does not mean offline operation**:
-
-| Feature | Outbound Destination & Payload |
-| :--- | :--- |
-| Sign-in, token refresh, quota & official catalog sync | Contacts Google endpoints using OAuth codes, refresh tokens, or access tokens (runs periodically in the background if auto-refresh is enabled). |
-| Chat, AI titles & prompt optimization | Official requests go to Google; BYOK requests go to your configured provider (or local server). Triggering AI titles or prompt polish sends the relevant snippet/prompt to your selected model. |
-| Sidebar region status, connectivity tests & network check | Anonymously queries Cloudflare (retaining only region code) and Google's terms page via your global outbound settings; diagnostics probe the target endpoints (AI diagnosis sends probe results to your chosen model). |
-| Encrypted backup sync (optional) | Only when configured by you, reads/writes end-to-end encrypted ciphertext to your chosen local/iCloud folder, WebDAV, S3 bucket, or private GitHub repo. |
-| Update check & download | Queries this project's GitHub Releases for version metadata, signed manifests, and platform installers without sending credentials or session data. |
-
-Privacy Mode only masks values in the UI without erasing local files. Always redact emails, paths, tokens, and API keys before sharing screenshots or logs, and never upload exported account files.
+Credentials, settings, usage history, and logs stay on disk with zero telemetry. Only two things leave your machine: model requests from your clients (sent straight to Google or your configured provider through your chosen outbound proxy), and text sent when you manually trigger AI titles or prompt optimization. Strip tokens, API keys, and private details before sharing logs or screenshots (or toggle Privacy Mode from the **Overview** header).
 
 </details>
 
-## Feedback & Community
+## Support
 
 If this saves you time, a Star helps.
 
-- **Security vulnerabilities**: Please report privately following [SECURITY.md](SECURITY.md) rather than posting details in public issues or group chats.
 - **Bugs & ideas**: Open an issue on [GitHub Issues](https://github.com/yuzhiqiang1993/antigravity-studio/issues) with your app version, OS version, repro steps, and redacted errors. Never post tokens, API keys, or private chats.
 - **QQ Group**: `613214996` (setup help and release notes).
 
@@ -248,5 +210,5 @@ If this saves you time, a Star helps.
 
 ## License & Disclaimer
 
-- **License**: Project source code is licensed under the [MIT License](LICENSE). Third-party dependencies and assets remain under their respective licenses, including [Inter Font (SIL OFL 1.1)](frontend/public/Inter%20Font%20License.txt) and [Lucide Icons (ISC / MIT)](frontend/public/lucide-react-LICENSE.txt). No third-party trademark rights are granted.
+- **License**: [MIT License](LICENSE).
 - **Disclaimer**: Independent third-party tool, unaffiliated with Google or Antigravity. Follow each provider's terms of service; account pooling and per-account proxies cannot bypass provider access rules, quotas, or risk controls, and carry no guarantee against bans or downtime. Back up important accounts and data.

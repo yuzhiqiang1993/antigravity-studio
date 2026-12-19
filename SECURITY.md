@@ -6,7 +6,7 @@
 
 首选渠道是本仓库的 GitHub 私密漏洞报告。进入 [Security Advisories](https://github.com/yuzhiqiang1993/antigravity-studio/security/advisories/new) 或仓库的 **Security** 页面；如果看到 **Report a vulnerability**，请使用该表单，不要提交到公开 Issues。
 
-如果看不到按钮，可以在 [README 的反馈入口](README.md#反馈与社区)只问「如何私下联系维护者报告安全问题？」。在维护者确认私密联系方式前，不要发送漏洞细节或附件。
+如果看不到按钮，可以在 [README 的支持入口](README.md#支持)只问「如何私下联系维护者报告安全问题？」。在维护者确认私密联系方式前，不要发送漏洞细节或附件。
 
 ## 报告中写什么
 
