@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -39,12 +40,8 @@ func IsStudioProxyServing(port int) bool {
 		return false
 	}
 
-	var data map[string]any
-	if err := json.Unmarshal(bodyBytes, &data); err != nil {
-		return false
-	}
-	prod, ok := data["product"].(string)
-	return ok && prod == StudioProductID
+	product, ok := jsonwire.ParseObject(bodyBytes).String("product")
+	return ok && product == StudioProductID
 }
 
 // HealthResponse /health 端点返回数据契约

@@ -273,6 +273,20 @@ func (p *byokPipeline) deliverPassthroughResponse(upstreamResp *http.Response, i
 	p.result.metrics = metrics
 }
 
+// 多个下游共用同一错误信封，协议未定义的字段不写入。
+type gatewayErrorEnvelope struct {
+	Error gatewayErrorDetail `json:"error"`
+	Type  string             `json:"type,omitempty"`
+}
+
+type gatewayErrorDetail struct {
+	Category string `json:"category,omitempty"`
+	Code     int    `json:"code,omitempty"`
+	Message  string `json:"message"`
+	Status   string `json:"status,omitempty"`
+	Type     string `json:"type,omitempty"`
+}
+
 // writeBYOKStreamHTTPError 仅在下游尚未收到响应头时使用普通协议错误体。
 func (p *byokPipeline) writeBYOKStreamHTTPError(status int, cause error) error {
 	if p.in.deferFailureWrite && status != model.StatusClientClosedRequest {
@@ -294,20 +308,17 @@ func (p *byokPipeline) writeBYOKStreamHTTPError(status int, cause error) error {
 	if cause != nil && strings.TrimSpace(cause.Error()) != "" {
 		errMessage = cause.Error()
 	}
-	detail := map[string]any{"message": errMessage}
-	payload := map[string]any{"error": detail}
+	payload := gatewayErrorEnvelope{Error: gatewayErrorDetail{Message: errMessage}}
 	switch p.downstream {
 	case codec.DownstreamGemini:
-		detail["code"] = status
-		if rpcStatus := byokStreamRPCStatus[status]; rpcStatus != "" {
-			detail["status"] = rpcStatus
-		}
+		payload.Error.Code = status
+		payload.Error.Status = byokStreamRPCStatus[status]
 	case codec.DownstreamAnthropic:
-		payload["type"] = "error"
-		detail["type"] = "api_error"
+		payload.Type = "error"
+		payload.Error.Type = "api_error"
 	default:
-		detail["type"] = "upstream_error"
-		detail["code"] = status
+		payload.Error.Type = "upstream_error"
+		payload.Error.Code = status
 	}
 	w.Header().Set(model.HeaderContentType, model.ContentTypeJSON)
 	emitDiagnostics(w, p.diag)

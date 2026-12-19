@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 )
@@ -23,150 +24,122 @@ func ApplyParamOverrides(upstreamBody []byte, exec *codec.ResolvedExecution, dia
 	}
 	exec.Diagnostics = diag
 
-	var rawRoot map[string]json.RawMessage
-	if err := json.Unmarshal(upstreamBody, &rawRoot); err != nil || rawRoot == nil {
+	root := jsonwire.ParseObject(upstreamBody)
+	if root == nil {
 		return upstreamBody
 	}
-
-	preservedRaw := make(map[string]json.RawMessage, 4)
-	root := make(map[string]any, len(rawRoot))
-	for k, rawVal := range rawRoot {
-		if IsHeavyConversationField(k) {
-			preservedRaw[k] = rawVal
+	for key, value := range exec.ExtraBody {
+		if model.IsControlledExtraBodyKey(key) || (root[key] != nil && isHeavyConversationField(key)) {
 			continue
 		}
-		var v any
-		if err := json.Unmarshal(rawVal, &v); err != nil {
-			return upstreamBody
-		}
-		root[k] = v
+		root[key] = mergeExtraField(root[key], value)
 	}
-
-	mergeExtraBody(root, exec.ExtraBody)
 	if exec.Variant.Fast {
 		// 直通请求可能还保留客户端的扩展参数包装，避免重复声明付费档。
 		for _, key := range []string{"extra_body", "extraBody"} {
-			extra, _ := root[key].(map[string]any)
+			extra := root.Object(key)
 			if _, ok := extra["service_tier"]; ok {
 				delete(extra, "service_tier")
 				if len(extra) == 0 {
 					delete(root, key)
+				} else {
+					root[key], _ = json.Marshal(extra)
 				}
 			}
 		}
 	}
 
+	var err error
 	switch exec.Provider.Protocol {
 	case model.ProtocolAnthropicMessages:
-		applyAnthropicParams(root, exec, diag)
+		err = applyAnthropicParams(root, exec, diag)
 	case model.ProtocolGeminiGenerateContent:
-		applyGeminiParams(root, exec, exec.TargetUpstreamModelID, diag)
-	case model.ProtocolOpenAIResponses:
-		applyOpenAIResponsesParams(root, exec)
-		exec.ApplyOpenAIServiceTier(root)
-	default: // model.ProtocolOpenAIChatCompletions
-		applyOpenAIChatParams(root, exec)
-		exec.ApplyOpenAIServiceTier(root)
+		err = applyGeminiParams(root, exec, diag)
+	default:
+		err = applyOpenAIParams(root, exec)
 	}
-
-	out := make(map[string]any, len(root)+len(preservedRaw))
-	for k, v := range root {
-		out[k] = v
+	if err != nil {
+		return upstreamBody
 	}
-	for k, rawVal := range preservedRaw {
-		out[k] = rawVal
-	}
-	marshaled, err := json.Marshal(out)
+	marshaled, err := json.Marshal(root)
 	if err != nil {
 		return upstreamBody
 	}
 	return marshaled
 }
 
-// mergeExtraBody 合并自定义扩展字段。
-//
-// 受协议保护的键已在 sanitizeExtraBody 阶段剔除，这里只做深合并，
-// 避免 extra_body 的对象值整块覆盖适配器产出的嵌套结构。
-func mergeExtraBody(root map[string]any, extra map[string]any) {
-	for k, v := range extra {
-		if model.IsControlledExtraBodyKey(k) {
-			continue
-		}
-		if child, ok := v.(map[string]any); ok {
-			if existing, ok2 := root[k].(map[string]any); ok2 {
-				root[k] = mergeJSONObject(existing, child)
-				continue
-			}
-		}
-		root[k] = v
+// 自定义对象只覆盖同名叶子，未触及的字段和大整数保持原始 JSON。
+func mergeExtraField(base, patch json.RawMessage) json.RawMessage {
+	if len(base) == 0 || len(patch) == 0 || base[0] != '{' || patch[0] != '{' {
+		return patch
 	}
-}
-
-// mergeJSONObject 递归合并两个 JSON 对象。
-func mergeJSONObject(parent, child map[string]any) map[string]any {
-	merged := make(map[string]any, len(parent)+len(child))
-	for k, v := range parent {
-		merged[k] = v
+	fields := jsonwire.ViewObject(base)
+	for key, value := range jsonwire.ViewObject(patch) {
+		fields[key] = mergeExtraField(fields[key], value)
 	}
-	for k, v := range child {
-		if childObj, ok := v.(map[string]any); ok {
-			if parentObj, ok2 := merged[k].(map[string]any); ok2 {
-				merged[k] = mergeJSONObject(parentObj, childObj)
-				continue
-			}
-		}
-		merged[k] = v
-	}
+	merged, _ := json.Marshal(fields)
 	return merged
 }
 
-// applyAnthropicParams Anthropic 协议参数写回。
-func applyAnthropicParams(root map[string]any, exec *codec.ResolvedExecution, diag *model.DiagnosticCollector) {
-	// budget 下限 1024；-1 视为自适应
-	budget, hasBudget := anthropicEffectiveBudget(exec, diag)
-	hasThinking := hasBudget || exec.ReasoningMapping != nil &&
-		!strings.EqualFold(exec.ReasoningMapping.Kind, "disabled")
-
-	// hasThinking 时丢弃 temperature/top_p（Anthropic 会报错），并记录诊断
-	if !hasThinking {
-		if exec.Temperature != nil {
-			root["temperature"] = *exec.Temperature
+func applySampling(fields jsonwire.Object, exec *codec.ResolvedExecution, topPKey string) error {
+	var err error
+	if exec.Temperature != nil {
+		fields["temperature"], err = json.Marshal(*exec.Temperature)
+		if err != nil {
+			return err
 		}
-		if exec.TopP != nil {
-			root["top_p"] = *exec.TopP
+	}
+	if exec.TopP != nil {
+		fields[topPKey], err = json.Marshal(*exec.TopP)
+	}
+	return err
+}
+
+type anthropicThinking struct {
+	Budget *int   `json:"budget_tokens,omitempty"`
+	Type   string `json:"type"`
+}
+
+func applyAnthropicParams(root jsonwire.Object, exec *codec.ResolvedExecution, diag *model.DiagnosticCollector) error {
+	budget, hasBudget := anthropicEffectiveBudget(exec, diag)
+	mapping := exec.ReasoningMapping
+	hasThinking := hasBudget || mapping != nil && !strings.EqualFold(mapping.Kind, "disabled")
+	if !hasThinking {
+		if err := applySampling(root, exec, "top_p"); err != nil {
+			return err
 		}
 	} else if exec.Temperature != nil || exec.TopP != nil {
 		diag.RecordWarning(model.DiagnosticAnthropicSamplingStripped,
-			"Anthropic 开启 thinking 时清洗了 temperature/top_p 采样参数",
-			model.ProtocolAnthropicMessages)
+			"Anthropic 开启 thinking 时清洗了 temperature/top_p 采样参数", model.ProtocolAnthropicMessages)
 	}
-
-	// max_tokens 由预算推导，必须大于 budget
-	root["max_tokens"] = anthropicMaxTokens(exec, budget)
-
-	if exec.ReasoningMapping != nil {
-		switch strings.ToLower(strings.TrimSpace(exec.ReasoningMapping.Kind)) {
-		case "disabled":
-			root["thinking"] = map[string]any{"type": "disabled"}
-		case "budget_tokens":
-			// budget == -1 时降级为 adaptive
-			if !hasBudget || *budget == -1 {
-				root["thinking"] = map[string]any{"type": "adaptive"}
-			} else {
-				root["thinking"] = map[string]any{
-					"type":          "enabled",
-					"budget_tokens": *budget,
-				}
-			}
-		case "adaptive":
-			root["thinking"] = map[string]any{"type": "adaptive"}
-		case "effort":
-			if effort, ok := exec.ReasoningMapping.MappingValueAsString(); ok {
-				root["thinking"] = map[string]any{"type": "adaptive"}
-				root["output_config"] = map[string]any{"effort": effort}
-			}
+	effective := 0
+	if hasBudget {
+		effective = *budget
+	}
+	root["max_tokens"] = jsonwire.Scalar(model.AnthropicMaxTokens(exec.MaxTokens, effective))
+	if mapping == nil {
+		return nil
+	}
+	thinking := anthropicThinking{Type: "adaptive"}
+	switch strings.ToLower(strings.TrimSpace(mapping.Kind)) {
+	case "disabled":
+		thinking.Type = "disabled"
+	case "budget_tokens":
+		if hasBudget {
+			thinking = anthropicThinking{Type: "enabled", Budget: budget}
 		}
+	case "adaptive":
+	case "effort":
+		effort, ok := mapping.MappingValueAsString()
+		if !ok {
+			return nil
+		}
+		root["output_config"], _ = json.Marshal(map[string]string{"effort": effort})
+	default:
+		return nil
 	}
+	root["thinking"], _ = json.Marshal(thinking)
+	return nil
 }
 
 // anthropicEffectiveBudget 取出钳位后的思考预算。
@@ -182,58 +155,42 @@ func anthropicEffectiveBudget(exec *codec.ResolvedExecution, diag *model.Diagnos
 	if raw == nil || *raw == -1 {
 		return nil, false
 	}
-	if *raw < 1024 {
-		clamped := 1024
+	if *raw < model.AnthropicMinThinkingBudget {
+		clamped := model.AnthropicMinThinkingBudget
 		diag.RecordWarning(model.DiagnosticClaudeBudgetClamped,
-			fmt.Sprintf("Claude 思考预算低于 1024 被钳位至 1024 (原值 %d)", *raw),
+			fmt.Sprintf("Claude 思考预算低于 %d 被钳位至 %d (原值 %d)", clamped, clamped, *raw),
 			model.ProtocolAnthropicMessages)
 		return &clamped, true
 	}
 	return raw, true
 }
 
-// anthropicMaxTokens 推导 Anthropic max_tokens。
-func anthropicMaxTokens(exec *codec.ResolvedExecution, budget *int) int {
-	requested := 4096
-	if exec.MaxTokens != nil {
-		requested = *exec.MaxTokens
-	}
-	if budget != nil && *budget > 0 && requested <= *budget {
-		return *budget + 4096
-	}
-	if budget != nil && *budget > 0 {
-		if requested < *budget+1 {
-			return *budget + 1
-		}
-	}
-	return requested
+type geminiThinking struct {
+	Include *bool   `json:"includeThoughts,omitempty"`
+	Budget  *int    `json:"thinkingBudget,omitempty"`
+	Level   *string `json:"thinkingLevel,omitempty"`
 }
 
-// applyGeminiParams Gemini 协议参数写回。
-func applyGeminiParams(root map[string]any, exec *codec.ResolvedExecution, targetModel string, diag *model.DiagnosticCollector) {
-	gen, _ := root["generationConfig"].(map[string]any)
+func applyGeminiParams(root jsonwire.Object, exec *codec.ResolvedExecution, diag *model.DiagnosticCollector) error {
+	gen := root.Object("generationConfig")
 	if gen == nil {
-		gen = make(map[string]any)
-		root["generationConfig"] = gen
+		gen = make(jsonwire.Object)
 	}
-
-	if exec.Temperature != nil {
-		gen["temperature"] = *exec.Temperature
+	if err := applySampling(gen, exec, "topP"); err != nil {
+		return err
 	}
 	if exec.MaxTokens != nil {
-		gen["maxOutputTokens"] = *exec.MaxTokens
-	}
-	if exec.TopP != nil {
-		gen["topP"] = *exec.TopP
+		gen["maxOutputTokens"] = jsonwire.Scalar(*exec.MaxTokens)
 	}
 	if exec.TopK != nil {
-		gen["topK"] = *exec.TopK
+		gen["topK"] = jsonwire.Scalar(*exec.TopK)
 	}
-
-	thinking := buildGeminiThinkingConfig(exec, targetModel, diag)
-	if thinking != nil {
-		gen["thinkingConfig"] = thinking
+	if thinking := buildGeminiThinkingConfig(exec, exec.TargetUpstreamModelID, diag); thinking != nil {
+		gen["thinkingConfig"], _ = json.Marshal(thinking)
 	}
+	raw, err := json.Marshal(gen)
+	root["generationConfig"] = raw
+	return err
 }
 
 // buildGeminiThinkingConfig 按目标模型思考样式生成 thinkingConfig。
@@ -241,7 +198,7 @@ func applyGeminiParams(root map[string]any, exec *codec.ResolvedExecution, targe
 // 样式分流是关键：Gemini 3 系列只认 thinkingLevel，
 // Gemini 2.5 Flash 只认 thinkingBudget（且需钳位），
 // 其它模型原样写 thinkingBudget 不做钳位。
-func buildGeminiThinkingConfig(exec *codec.ResolvedExecution, targetModel string, diag *model.DiagnosticCollector) map[string]any {
+func buildGeminiThinkingConfig(exec *codec.ResolvedExecution, targetModel string, diag *model.DiagnosticCollector) *geminiThinking {
 	style := model.ResolveThinkingStyle(targetModel)
 
 	if exec.ReasoningMapping != nil {
@@ -280,26 +237,27 @@ func buildGeminiThinkingConfig(exec *codec.ResolvedExecution, targetModel string
 }
 
 // geminiDisabledThinking 关闭思考。
-func geminiDisabledThinking(style model.ThinkingStyle, exec *codec.ResolvedExecution) map[string]any {
-	cfg := map[string]any{}
+func geminiDisabledThinking(style model.ThinkingStyle, exec *codec.ResolvedExecution) *geminiThinking {
+	cfg := &geminiThinking{Include: exec.IncludeThoughts}
 	switch style {
 	case model.ThinkingStyleLevel:
-		cfg["thinkingLevel"] = "OFF"
+		cfg.Level = new("OFF")
 	case model.ThinkingStyleBudget, model.ThinkingStyleNone:
-		cfg["thinkingBudget"] = 0
+		cfg.Budget = new(0)
 	}
-	setIncludeThoughts(cfg, exec.IncludeThoughts)
 	return cfg
 }
 
 // geminiThinkingByBudget 预算型写入。
-func geminiThinkingByBudget(style model.ThinkingStyle, budget int, exec *codec.ResolvedExecution, diag *model.DiagnosticCollector) map[string]any {
-	cfg := map[string]any{}
+func geminiThinkingByBudget(style model.ThinkingStyle, budget int, exec *codec.ResolvedExecution, diag *model.DiagnosticCollector) *geminiThinking {
+	cfg := &geminiThinking{Include: exec.IncludeThoughts}
 	switch style {
 	case model.ThinkingStyleLevel:
 		// LEVEL 样式下把预算梯度反算成档位
-		cfg["thinkingLevel"] = model.BudgetToThinkingLevel(budget)
-		setIncludeThoughtsDefault(cfg, exec.IncludeThoughts, true)
+		cfg.Level = new(model.BudgetToThinkingLevel(budget))
+		if cfg.Include == nil {
+			cfg.Include = new(true)
+		}
 	case model.ThinkingStyleBudget:
 		// BUDGET 样式下钳位，越界时记录 GEMINI_BUDGET_CLAMPED 诊断
 		clamped := model.ClampGeminiThinkingBudget(budget)
@@ -309,131 +267,99 @@ func geminiThinkingByBudget(style model.ThinkingStyle, budget int, exec *codec.R
 					exec.TargetUpstreamModelID, budget, clamped),
 				model.ProtocolGeminiGenerateContent)
 		}
-		cfg["thinkingBudget"] = clamped
-		setIncludeThoughts(cfg, exec.IncludeThoughts)
+		cfg.Budget = new(clamped)
 	default: // ThinkingStyleNone
-		cfg["thinkingBudget"] = budget
-		setIncludeThoughts(cfg, exec.IncludeThoughts)
+		cfg.Budget = new(budget)
 	}
 	return cfg
 }
 
 // geminiThinkingByLevelString 档位字符串写入。
-func geminiThinkingByLevelString(style model.ThinkingStyle, rawLevel string, exec *codec.ResolvedExecution) map[string]any {
-	cfg := map[string]any{}
+func geminiThinkingByLevelString(style model.ThinkingStyle, rawLevel string, exec *codec.ResolvedExecution) *geminiThinking {
+	cfg := &geminiThinking{Include: exec.IncludeThoughts}
 	switch style {
 	case model.ThinkingStyleLevel:
-		cfg["thinkingLevel"] = model.NormalizeThinkingLevelString(rawLevel)
-		setIncludeThoughtsDefault(cfg, exec.IncludeThoughts, true)
+		cfg.Level = new(model.NormalizeThinkingLevelString(rawLevel))
+		if cfg.Include == nil {
+			cfg.Include = new(true)
+		}
 	case model.ThinkingStyleBudget:
-		cfg["thinkingBudget"] = model.LevelStringToBudget(rawLevel)
-		setIncludeThoughts(cfg, exec.IncludeThoughts)
+		cfg.Budget = new(model.LevelStringToBudget(rawLevel))
 	default: // ThinkingStyleNone
-		cfg["thinkingLevel"] = rawLevel
-		setIncludeThoughts(cfg, exec.IncludeThoughts)
+		cfg.Level = new(rawLevel)
 	}
 	return cfg
 }
 
 // geminiThinkingByLevel 推理档位写入。
-func geminiThinkingByLevel(style model.ThinkingStyle, level model.ReasoningLevel, exec *codec.ResolvedExecution) map[string]any {
-	cfg := map[string]any{}
+func geminiThinkingByLevel(style model.ThinkingStyle, level model.ReasoningLevel, exec *codec.ResolvedExecution) *geminiThinking {
+	cfg := &geminiThinking{Include: exec.IncludeThoughts}
 	switch style {
 	case model.ThinkingStyleLevel:
 		normalized := model.NormalizeThinkingLevel(level)
-		cfg["thinkingLevel"] = normalized
-		setIncludeThoughtsDefault(cfg, exec.IncludeThoughts, normalized != "OFF")
+		cfg.Level = new(normalized)
+		if cfg.Include == nil {
+			cfg.Include = new(normalized != "OFF")
+		}
 	case model.ThinkingStyleBudget:
-		cfg["thinkingBudget"] = model.ReasoningLevelToBudget(level)
-		setIncludeThoughts(cfg, exec.IncludeThoughts)
+		cfg.Budget = new(model.ReasoningLevelToBudget(level))
 	default: // ThinkingStyleNone
-		cfg["thinkingLevel"] = string(level)
-		setIncludeThoughts(cfg, exec.IncludeThoughts)
+		cfg.Level = new(string(level))
 	}
 	return cfg
 }
 
 // geminiThinkingByIncludeThoughts 仅声明思考回传。
-func geminiThinkingByIncludeThoughts(style model.ThinkingStyle, include bool) map[string]any {
-	cfg := map[string]any{}
+func geminiThinkingByIncludeThoughts(style model.ThinkingStyle, include bool) *geminiThinking {
+	cfg := &geminiThinking{Include: &include}
 	switch style {
 	case model.ThinkingStyleLevel:
 		if include {
-			cfg["thinkingLevel"] = "HIGH"
+			cfg.Level = new("HIGH")
 		} else {
-			cfg["thinkingLevel"] = "OFF"
+			cfg.Level = new("OFF")
 		}
 	}
-	cfg["includeThoughts"] = include
 	return cfg
 }
 
-// setIncludeThoughts 按需写 includeThoughts。
-func setIncludeThoughts(cfg map[string]any, include *bool) {
-	if include != nil {
-		cfg["includeThoughts"] = *include
+// Chat 和 Responses 共用采样参数，最大输出与推理强度字段由协议决定。
+func applyOpenAIParams(root jsonwire.Object, exec *codec.ResolvedExecution) error {
+	if err := applySampling(root, exec, "top_p"); err != nil {
+		return err
 	}
-}
-
-// setIncludeThoughtsDefault 写入 includeThoughts，缺省时使用 fallback 兜底值
-// （LEVEL 样式分支传 true，directLevel 分支传 level != "OFF"）。
-func setIncludeThoughtsDefault(cfg map[string]any, include *bool, fallback bool) {
-	if include != nil {
-		cfg["includeThoughts"] = *include
-		return
-	}
-	cfg["includeThoughts"] = fallback
-}
-
-// applyOpenAIChatParams OpenAI Chat Completions 协议参数写回。
-func applyOpenAIChatParams(root map[string]any, exec *codec.ResolvedExecution) {
-	if exec.Temperature != nil {
-		root["temperature"] = *exec.Temperature
-	}
+	responses := exec.Provider.Protocol == model.ProtocolOpenAIResponses
 	if exec.MaxTokens != nil {
-		root["max_tokens"] = *exec.MaxTokens
+		key := "max_tokens"
+		if responses {
+			key = "max_output_tokens"
+		}
+		root[key] = jsonwire.Scalar(*exec.MaxTokens)
 	}
-	if exec.TopP != nil {
-		root["top_p"] = *exec.TopP
+	if exec.Variant.Fast {
+		root["service_tier"] = jsonwire.Scalar(model.OpenAIFastTier)
 	}
-	if exec.ReasoningMapping != nil {
-		switch strings.ToLower(strings.TrimSpace(exec.ReasoningMapping.Kind)) {
+	if mapping := exec.ReasoningMapping; mapping != nil {
+		switch strings.ToLower(strings.TrimSpace(mapping.Kind)) {
 		case "effort":
-			if effort, ok := exec.ReasoningMapping.MappingValueAsString(); ok {
-				root["reasoning_effort"] = effort
+			if effort, ok := mapping.MappingValueAsString(); ok {
+				if responses {
+					root["reasoning"], _ = json.Marshal(map[string]string{"effort": effort})
+				} else {
+					root["reasoning_effort"] = jsonwire.Scalar(effort)
+				}
 			}
 		case "disabled":
-			root["reasoning_effort"] = "none"
-		}
-	}
-}
-
-// applyOpenAIResponsesParams OpenAI Responses 协议参数写回。
-//
-// 该协议的推理档位嵌在 reasoning.effort 里，且 max_tokens 字段名为 max_output_tokens。
-func applyOpenAIResponsesParams(root map[string]any, exec *codec.ResolvedExecution) {
-	if exec.Temperature != nil {
-		root["temperature"] = *exec.Temperature
-	}
-	if exec.MaxTokens != nil {
-		root["max_output_tokens"] = *exec.MaxTokens
-	}
-	if exec.TopP != nil {
-		root["top_p"] = *exec.TopP
-	}
-	if exec.ReasoningMapping != nil {
-		kind := strings.ToLower(strings.TrimSpace(exec.ReasoningMapping.Kind))
-		if kind == "effort" {
-			if effort, ok := exec.ReasoningMapping.MappingValueAsString(); ok {
-				root["reasoning"] = map[string]any{"effort": effort}
+			if !responses {
+				root["reasoning_effort"] = jsonwire.Scalar("none")
 			}
 		}
-		// disabled 与其它 kind 均不写 reasoning 字段
 	}
+	return nil
 }
 
-// IsHeavyConversationField 判定请求顶层是否为大体积历史或工具定义字段。
-func IsHeavyConversationField(key string) bool {
+// isHeavyConversationField 判定请求顶层是否为大体积历史或工具定义字段。
+func isHeavyConversationField(key string) bool {
 	switch key {
 	case "messages", "contents", "input", "tools", "system", "systemInstruction", "system_instruction":
 		return true

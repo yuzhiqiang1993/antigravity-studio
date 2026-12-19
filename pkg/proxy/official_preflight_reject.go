@@ -206,14 +206,9 @@ func (p *officialPipeline) writePreflightRejection(reason, errorMessage string) 
 			p.w.Header().Set(model.HeaderRetryAfter, fmt.Sprintf("%d", retryAfterSec))
 		}
 		p.w.WriteHeader(statusCode)
-		_ = json.NewEncoder(p.w).Encode(map[string]any{
-			"error": map[string]any{
-				"code":     statusCode,
-				"status":   rpcStatus,
-				"category": category,
-				"message":  errorMessage,
-			},
-		})
+		_ = json.NewEncoder(p.w).Encode(gatewayErrorEnvelope{Error: gatewayErrorDetail{
+			Code: statusCode, Status: rpcStatus, Category: category, Message: errorMessage,
+		}})
 	}
 	return statusCode
 }

@@ -230,7 +230,7 @@ func finalizeProviderModelProbeResponse(
 
 func requestedProbeServiceTier(opts ProviderModelProbeOptions) string {
 	if opts.Fast {
-		return "priority"
+		return model.OpenAIFastTier
 	}
 	return ""
 }

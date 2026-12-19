@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -22,7 +23,7 @@ type RequestParameterOverrides struct {
 	MaxTokens        *int
 	TopP             *float64
 	TopK             *int
-	ExtraBody        map[string]any
+	ExtraBody        jsonwire.Object
 	ReasoningLevel   *model.ReasoningLevel
 	ReasoningBudget  *int
 	IncludeThoughts  *bool
@@ -40,7 +41,7 @@ type ResolvedExecution struct {
 	MaxTokens   *int
 	TopP        *float64
 	TopK        *int
-	ExtraBody   map[string]any
+	ExtraBody   jsonwire.Object
 	// IncludeThoughts 是否回传思考过程（Gemini thinkingConfig.includeThoughts）。
 	IncludeThoughts *bool
 
@@ -58,12 +59,9 @@ type ResolvedExecution struct {
 	Diagnostics *model.DiagnosticCollector
 }
 
-// OpenAIFastTier 与 fast 等价，兼容仍使用旧枚举的 OpenAI 兼容服务。
-const OpenAIFastTier = "priority"
-
 func (e *ResolvedExecution) ApplyOpenAIServiceTier(body map[string]any) {
 	if e != nil && e.Variant.Fast {
-		body["service_tier"] = OpenAIFastTier
+		body["service_tier"] = model.OpenAIFastTier
 	}
 }
 
@@ -163,7 +161,7 @@ func deriveAnthropicMaxTokensFromBudget(
 	if effectiveBudget != nil {
 		budget = *effectiveBudget
 	}
-	generated := budget + 4096
+	generated := budget + model.AnthropicDefaultMaxTokens
 	if outputLimit != nil {
 		if limit := int(*outputLimit); limit < generated {
 			generated = limit
@@ -290,11 +288,11 @@ func applyRequestedBudget(
 }
 
 // sanitizeExtraBody 剔除受协议保护的键（1:1 对齐 withoutControlledExtraBody）。
-func sanitizeExtraBody(extra map[string]any) map[string]any {
+func sanitizeExtraBody(extra jsonwire.Object) jsonwire.Object {
 	if len(extra) == 0 {
 		return nil
 	}
-	out := make(map[string]any, len(extra))
+	out := make(jsonwire.Object, len(extra))
 	for k, v := range extra {
 		if model.IsControlledExtraBodyKey(k) {
 			continue

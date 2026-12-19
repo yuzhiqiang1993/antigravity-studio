@@ -1,25 +1,20 @@
 package catalog
 
 import (
+	"cmp"
+	"encoding/json"
 	"sort"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // populateReasoningInfo 解析推理相关元数据。
-func populateReasoningInfo(info *model.DiscoveredModelInfo, object map[string]any, protocol model.ProviderProtocol) {
-	capabilities, _ := object["capabilities"].(map[string]any)
-	topProvider, _ := object["top_provider"].(map[string]any)
-	limits, _ := object["limits"].(map[string]any)
-	tokenLimits, _ := object["token_limits"].(map[string]any)
-
-	supportedParameters := mergeStringSlices(
-		stringSlice(object["supported_parameters"]),
-		stringSlice(object["supportedParameters"]),
-		stringSlice(capabilities["supported_parameters"]),
-		stringSlice(capabilities["supportedParameters"]),
-	)
+func populateReasoningInfo(info *model.DiscoveredModelInfo, object, capabilities jsonwire.Object, supportedParameters []string, protocol model.ProviderProtocol) {
+	topProvider := object.Object("top_provider")
+	limits := object.Object("limits")
+	tokenLimits := object.Object("token_limits")
 	supportedFeatures := mergeStringSlices(
 		stringSlice(object["supported_features"]),
 		stringSlice(object["supportedFeatures"]),
@@ -63,42 +58,33 @@ func populateReasoningInfo(info *model.DiscoveredModelInfo, object map[string]an
 		firstIntAllowSentinel(tokenLimits, "min_thinking_budget", "minThinkingBudget"),
 	)
 
-	explicitThinking := firstNonNilBool(
-		itemBool(object, "thinking", "supports_thinking", "supportsThinking", "supports_reasoning", "supportsReasoning", "reasoning", "is_reasoning", "isReasoning"),
-		itemBool(capabilities, "thinking", "supports_thinking", "supportsThinking", "reasoning", "supports_reasoning", "supportsReasoning"),
-		itemBool(topProvider, "supports_thinking", "supportsThinking", "supports_reasoning", "supportsReasoning", "reasoning"),
+	explicitThinking := cmp.Or(
+		object.BoolPtr("thinking", "supports_thinking", "supportsThinking", "supports_reasoning", "supportsReasoning", "reasoning", "is_reasoning", "isReasoning"),
+		capabilities.BoolPtr("thinking", "supports_thinking", "supportsThinking", "reasoning", "supports_reasoning", "supportsReasoning"),
+		topProvider.BoolPtr("supports_thinking", "supportsThinking", "supports_reasoning", "supportsReasoning", "reasoning"),
 	)
 
 	discoveredSupport := collector.supports
 	if discoveredSupport == nil {
 		if containsAnyFold(supportedParameters, "reasoning", "reasoning_effort", "thinking", "thinking_budget", "budget_tokens", "include_thoughts") ||
 			containsAnyFold(supportedFeatures, "reasoning", "thinking", "extended_thinking") ||
-			strings.EqualFold(model.FirstTrimmedMapString(object, "type"), "reasoning") {
+			strings.EqualFold(object.FirstString("type"), "reasoning") {
 			t := true
 			discoveredSupport = &t
 		} else if thinkingBudget != nil || minThinkingBudget != nil {
-			b := *thinkingBudgetSafe(thinkingBudget) > 0 || *thinkingBudgetSafe(thinkingBudget) == -1 ||
-				(minThinkingBudget != nil && *minThinkingBudget > 0)
+			b := thinkingBudget != nil || minThinkingBudget != nil && *minThinkingBudget > 0
 			discoveredSupport = &b
 		}
 	}
 
-	var supportsReasoning *bool
-	switch {
-	case explicitThinking != nil:
-		supportsReasoning = explicitThinking
-	case discoveredSupport != nil:
-		supportsReasoning = discoveredSupport
-	case len(collector.levels) > 0:
-		t := true
-		supportsReasoning = &t
+	info.SupportsReasoning = cmp.Or(explicitThinking, discoveredSupport)
+	if info.SupportsReasoning == nil && len(collector.levels) > 0 {
+		info.SupportsReasoning = new(true)
 	}
-
-	info.SupportsReasoning = supportsReasoning
 	if collector.defaultLevel != "" {
 		info.DefaultReasoningLevel = collector.defaultLevel
 	} else {
-		if rawDefault := model.FirstTrimmedMapString(object, "default_reasoning_level", "defaultReasoningLevel", "default_reasoning_effort", "defaultReasoningEffort", "reasoning_effort", "reasoningEffort"); rawDefault != "" {
+		if rawDefault := object.FirstString("default_reasoning_level", "defaultReasoningLevel", "default_reasoning_effort", "defaultReasoningEffort", "reasoning_effort", "reasoningEffort"); rawDefault != "" {
 			if lv, ok := normalizeCatalogReasoningLevel(rawDefault); ok {
 				info.DefaultReasoningLevel = lv
 			}
@@ -124,23 +110,23 @@ type reasoningCollector struct {
 	minThinkingBudget *int
 }
 
-func (c *reasoningCollector) collect(element any) {
-	if element == nil {
+func (c *reasoningCollector) collect(element json.RawMessage) {
+	if len(element) == 0 {
 		return
 	}
-	switch v := element.(type) {
-	case bool:
+	switch element[0] {
+	case 't', 'f':
 		if c.supports == nil {
-			b := v
-			c.supports = &b
+			c.supports = new(element[0] == 't')
 		}
-	case string:
-		raw := strings.TrimSpace(v)
+	case '"':
+		value, _ := jsonwire.String(element)
+		raw := strings.TrimSpace(value)
 		if raw == "" {
 			return
 		}
-		if b, ok := parseCatalogBoolString(raw); ok && c.supports == nil {
-			c.supports = &b
+		if enabled, ok := parseCatalogBoolString(raw); ok && c.supports == nil {
+			c.supports = &enabled
 		}
 		if lv, ok := normalizeCatalogReasoningLevel(raw); ok {
 			if c.defaultLevel == "" {
@@ -148,60 +134,64 @@ func (c *reasoningCollector) collect(element any) {
 			}
 			c.addLevel(lv, nil)
 		}
-	case []any:
-		for _, item := range v {
-			switch elem := item.(type) {
-			case string:
-				if lv, ok := normalizeCatalogReasoningLevel(elem); ok {
-					c.addLevel(lv, nil)
-				}
-			case map[string]any:
-				rawName := model.FirstTrimmedMapString(elem, "id", "level", "name", "value", "effort")
-				budget := firstIntAllowSentinel(elem, "budget_tokens", "budgetTokens", "thinking_budget", "thinkingBudget", "max_tokens", "maxTokens")
-				if lv, ok := normalizeCatalogReasoningLevel(rawName); ok {
-					c.addLevel(lv, budget)
-				}
-			}
-		}
-	case map[string]any:
-		if c.supports == nil {
-			c.supports = itemBool(v, "supported", "enabled", "available", "supports_reasoning", "supportsReasoning", "supports_thinking", "supportsThinking")
-		}
-		if c.supports == nil {
-			for _, k := range []string{"type", "mode", "status", "state"} {
-				if b, ok := parseCatalogBoolString(model.FirstTrimmedMapString(v, k)); ok {
-					c.supports = &b
-					break
-				}
-			}
-		}
-		if c.defaultLevel == "" {
-			for _, k := range []string{"default_level", "defaultLevel", "default_effort", "defaultEffort", "level", "effort", "mode"} {
-				if lv, ok := normalizeCatalogReasoningLevel(model.FirstTrimmedMapString(v, k)); ok {
-					c.defaultLevel = lv
-					break
-				}
-			}
-		}
-		if c.thinkingBudget == nil {
-			c.thinkingBudget = firstIntAllowSentinel(v, "thinking_budget", "thinkingBudget", "budget_tokens", "budgetTokens", "max_budget_tokens", "maxBudgetTokens", "max_tokens", "maxTokens")
-		}
-		if c.minThinkingBudget == nil {
-			c.minThinkingBudget = firstIntAllowSentinel(v, "min_thinking_budget", "minThinkingBudget", "min_budget_tokens", "minBudgetTokens", "min_tokens", "minTokens")
-		}
+	case '[':
+		c.collectLevels(jsonwire.Array(element))
+	case '{':
+		c.collectCapability(jsonwire.ViewObject(element))
+	}
+}
 
-		for _, key := range []string{"levels", "supported_levels", "supportedLevels", "efforts", "supported_efforts", "supportedEfforts", "options", "values"} {
-			switch node := v[key].(type) {
-			case []any:
-				c.collect(node)
-			case map[string]any:
-				c.collectLevelsMap(node)
-			}
+func (c *reasoningCollector) collectLevels(items []json.RawMessage) {
+	for _, raw := range items {
+		name, _ := jsonwire.String(raw)
+		var budget *int
+		if obj := jsonwire.ViewObject(raw); obj != nil {
+			name = obj.FirstString("id", "level", "name", "value", "effort")
+			budget = firstIntAllowSentinel(obj, "budget_tokens", "budgetTokens", "thinking_budget", "thinkingBudget", "max_tokens", "maxTokens")
+		}
+		if lv, ok := normalizeCatalogReasoningLevel(name); ok {
+			c.addLevel(lv, budget)
 		}
 	}
 }
 
-func (c *reasoningCollector) collectLevelsMap(node map[string]any) {
+func (c *reasoningCollector) collectCapability(v jsonwire.Object) {
+	if c.supports == nil {
+		c.supports = v.BoolPtr("supported", "enabled", "available", "supports_reasoning", "supportsReasoning", "supports_thinking", "supportsThinking")
+	}
+	if c.supports == nil {
+		for _, k := range []string{"type", "mode", "status", "state"} {
+			if b, ok := parseCatalogBoolString(v.FirstString(k)); ok {
+				c.supports = &b
+				break
+			}
+		}
+	}
+	if c.defaultLevel == "" {
+		for _, k := range []string{"default_level", "defaultLevel", "default_effort", "defaultEffort", "level", "effort", "mode"} {
+			if lv, ok := normalizeCatalogReasoningLevel(v.FirstString(k)); ok {
+				c.defaultLevel = lv
+				break
+			}
+		}
+	}
+	if c.thinkingBudget == nil {
+		c.thinkingBudget = firstIntAllowSentinel(v, "thinking_budget", "thinkingBudget", "budget_tokens", "budgetTokens", "max_budget_tokens", "maxBudgetTokens", "max_tokens", "maxTokens")
+	}
+	if c.minThinkingBudget == nil {
+		c.minThinkingBudget = firstIntAllowSentinel(v, "min_thinking_budget", "minThinkingBudget", "min_budget_tokens", "minBudgetTokens", "min_tokens", "minTokens")
+	}
+
+	for _, key := range []string{"levels", "supported_levels", "supportedLevels", "efforts", "supported_efforts", "supportedEfforts", "options", "values"} {
+		if obj := v.Object(key); obj != nil {
+			c.collectLevelsMap(obj)
+		} else {
+			c.collectLevels(v.Array(key))
+		}
+	}
+}
+
+func (c *reasoningCollector) collectLevelsMap(node jsonwire.Object) {
 	keys := make([]string, 0, len(node))
 	for k := range node {
 		keys = append(keys, k)
@@ -213,21 +203,21 @@ func (c *reasoningCollector) collectLevelsMap(node map[string]any) {
 			continue
 		}
 		rawVal := node[k]
-		if obj, isObj := rawVal.(map[string]any); isObj {
-			if enabled := itemBool(obj, "enabled", "supported", "available"); enabled != nil && !*enabled {
+		if obj := jsonwire.ViewObject(rawVal); obj != nil {
+			if enabled := obj.BoolPtr("enabled", "supported", "available"); enabled != nil && !*enabled {
 				continue
 			}
 			budget := firstIntAllowSentinel(obj, "budget_tokens", "budgetTokens", "thinking_budget", "thinkingBudget", "max_tokens", "maxTokens")
 			c.addLevel(lv, budget)
 			continue
 		}
-		if b, isBool := rawVal.(bool); isBool {
+		if b, isBool := node.Bool(k); isBool {
 			if b {
 				c.addLevel(lv, nil)
 			}
 			continue
 		}
-		if n := intFromAnyAllowSentinel(rawVal); n != nil {
+		if n := parseBudget(rawVal); n != nil {
 			c.addLevel(lv, n)
 		}
 	}
@@ -291,28 +281,22 @@ func parseCatalogBoolString(raw string) (bool, bool) {
 	return false, false
 }
 
-func firstIntAllowSentinel(object map[string]any, keys ...string) *int {
+func firstIntAllowSentinel(object jsonwire.Object, keys ...string) *int {
 	if object == nil {
 		return nil
 	}
 	for _, key := range keys {
-		if n := intFromAnyAllowSentinel(object[key]); n != nil {
+		if n := parseBudget(object[key]); n != nil {
 			return n
 		}
 	}
 	return nil
 }
 
-func intFromAnyAllowSentinel(raw any) *int {
-	switch value := raw.(type) {
-	case float64:
-		n := int(value)
-		if n > 0 || n == -1 {
-			return &n
-		}
-	case int:
-		if value > 0 || value == -1 {
-			return &value
+func parseBudget(raw json.RawMessage) *int {
+	if n, ok := jsonwire.Number(raw); ok {
+		if v, err := n.Float64(); err == nil && (int(v) > 0 || int(v) == -1) {
+			return new(int(v))
 		}
 	}
 	return nil
@@ -325,21 +309,4 @@ func firstPositiveOrSentinelInt(values ...*int) *int {
 		}
 	}
 	return nil
-}
-
-func firstNonNilBool(values ...*bool) *bool {
-	for _, v := range values {
-		if v != nil {
-			return v
-		}
-	}
-	return nil
-}
-
-func thinkingBudgetSafe(v *int) *int {
-	if v == nil {
-		zero := 0
-		return &zero
-	}
-	return v
 }

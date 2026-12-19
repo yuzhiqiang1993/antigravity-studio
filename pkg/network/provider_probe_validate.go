@@ -187,7 +187,7 @@ func hasProbeText(obj jsonwire.Object, key string) bool {
 
 func classifyFastTierStatus(responseTier string) (status string, message string) {
 	switch responseTier {
-	case "priority", "fast":
+	case model.OpenAIFastTier, model.OpenAILegacyFastTier:
 		return "confirmed", fmt.Sprintf("Fast 已确认 (%s)", responseTier)
 	case "default":
 		return "default", "已返回有效回答，但服务商回显 default（未走 Fast）"

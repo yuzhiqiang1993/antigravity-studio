@@ -336,10 +336,10 @@ func patchExperimentsFlagsArray(
 		for _, key := range missingKeys {
 			changed = true
 			applied[key] = struct{}{}
-			encoded, err := marshalJSONNoEscapeHTML(map[string]any{
-				"name":      key,
-				"boolValue": effective[key],
-			})
+			encoded, err := marshalJSONNoEscapeHTML(struct {
+				Value bool   `json:"boolValue"`
+				Name  string `json:"name"`
+			}{Value: effective[key], Name: key})
 			if err != nil {
 				return nil, 0, false, err
 			}

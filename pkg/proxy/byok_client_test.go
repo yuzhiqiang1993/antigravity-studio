@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/byok"
@@ -23,7 +24,7 @@ func TestBYOKThinkingOverridePrecedence(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
 		body        string
-		root        map[string]any
+		root        jsonwire.Object
 		wantLevel   model.ReasoningLevel
 		wantBudget  int
 		wantInclude bool
@@ -49,11 +50,8 @@ func TestBYOKThinkingOverridePrecedence(t *testing.T) {
 			wantLevel: model.ReasoningLevelLow, wantBudget: 5, wantInclude: false,
 		},
 		{
-			name: "typed nil config falls back to generation snake key",
-			root: map[string]any{"generationConfig": map[string]any{
-				"thinkingConfig":  map[string]any(nil),
-				"thinking_config": map[string]any{"thinkingLevel": "high", "thinkingBudget": "32", "includeThoughts": true},
-			}},
+			name:      "null config falls back to generation snake key",
+			root:      jsonwire.ParseObject([]byte(`{"generationConfig":{"thinkingConfig":null,"thinking_config":{"thinkingLevel":"high","thinkingBudget":"32","includeThoughts":true}}}`)),
 			wantLevel: model.ReasoningLevelHigh, wantBudget: 32, wantInclude: true,
 		},
 	} {
