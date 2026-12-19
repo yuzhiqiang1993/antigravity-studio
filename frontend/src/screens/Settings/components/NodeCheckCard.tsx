@@ -1,3 +1,4 @@
+import { nodeGroupBadge } from '../../../components/network/nodeGroupStyle';
 import { useMemo } from 'react';
 import {
   CheckCircle2,
@@ -17,22 +18,13 @@ import {
   effectiveNodeCheckReport,
   formatActiveNodeStep,
   formatNodeCheckTimestamp,
+  formatNodeThroughput,
   nodeCheckStageLabel,
   summarizeNodeCheckResults,
-  type NodeCheckResultGroup,
 } from '../../../domain/network/nodeCheckPresentation';
 import { SettingsCard } from '../../../components/ui/SettingRow';
 import { StudioInlineAlert } from '../../../components/ui/StudioInlineAlert';
 import { copyTextToClipboard } from '../../../utils/clipboard';
-
-const GROUP_BADGE_TONE: Record<NodeCheckResultGroup, string> = {
-  passed: 'border-[var(--studio-badge-success-border)] bg-[var(--studio-badge-success-bg)] text-[var(--studio-badge-success-fg)]',
-  failed: 'border-[var(--studio-badge-error-border)] bg-[var(--studio-badge-error-bg)] text-[var(--studio-badge-error-fg)]',
-  region: 'border-[var(--studio-badge-warning-border)] bg-[var(--studio-badge-warning-bg)] text-[var(--studio-badge-warning-fg)]',
-  pending: 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container)] text-[var(--studio-text-secondary)]',
-  unsupported: 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container)] text-[var(--studio-text-muted)]',
-  component: 'border-[var(--studio-badge-warning-border)] bg-[var(--studio-badge-warning-bg)] text-[var(--studio-badge-warning-fg)]',
-};
 
 export function NodeCheckCard() {
   const { s } = useTranslation();
@@ -218,7 +210,7 @@ function SavedReportSummary({
               key={group.id}
               type="button"
               onClick={onOpenDetails}
-              className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold transition-opacity hover:opacity-80 ${GROUP_BADGE_TONE[group.id]}`}
+              className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold transition-opacity hover:opacity-80 ${nodeGroupBadge(group.id, true)}`}
             >
               <span>{group.title}</span>
               <span className="font-mono tabular-nums">{group.results.length}</span>
@@ -288,7 +280,7 @@ function PrimaryRecommendationTile({ result }: { result: NodeCheckResult }) {
             <span className="font-mono tabular-nums">{t('nodeCheckMean', { count: result.mean_ms })}</span>
           )}
           <span className="font-mono tabular-nums">{t('nodeCheckWorst', { count: result.worst_ms })}</span>
-          <span className="font-mono tabular-nums">{(result.bytes_per_sec / 1048576).toFixed(2)} MiB/s</span>
+          <span className="font-mono tabular-nums">{formatNodeThroughput(result.bytes_per_sec)}</span>
         </div>
       </div>
 
@@ -342,7 +334,7 @@ function BackupRecommendationTile({ result, primary }: { result: NodeCheckResult
         </div>
         <p className="truncate text-[10.5px] text-[var(--studio-text-muted)]">
           {result.region || '—'} · {t('nodeCheckWorst', { count: result.worst_ms })}
-          {result.bytes_per_sec > 0 ? ` · ${(result.bytes_per_sec / 1048576).toFixed(2)} MiB/s` : ''}
+          {result.bytes_per_sec > 0 ? ` · ${formatNodeThroughput(result.bytes_per_sec)}` : ''}
           {exitHint ? ` · ${exitHint}` : ''}
         </p>
       </div>

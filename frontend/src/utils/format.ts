@@ -30,12 +30,16 @@ export function formatDateTime(timestampMs?: number | null): string {
   return `${d.getMonth() + 1}/${d.getDate()} ${d.toLocaleTimeString('zh-CN', { hour12: false })}`;
 }
 
+export const BYTES_PER_KIB = 1024;
+export const BYTES_PER_MIB = BYTES_PER_KIB * BYTES_PER_KIB;
+const BYTES_PER_GIB = BYTES_PER_MIB * BYTES_PER_KIB;
+
 export function formatBytes(bytes?: number | null): string {
   if (bytes === undefined || bytes === null || !Number.isFinite(bytes) || bytes <= 0) {
     return '0 B';
   }
-  if (bytes < 1024) return `${bytes.toFixed(0)} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  if (bytes < BYTES_PER_KIB) return `${bytes.toFixed(0)} B`;
+  if (bytes < BYTES_PER_MIB) return `${(bytes / BYTES_PER_KIB).toFixed(1)} KB`;
+  if (bytes < BYTES_PER_GIB) return `${(bytes / BYTES_PER_MIB).toFixed(1)} MB`;
+  return `${(bytes / BYTES_PER_GIB).toFixed(2)} GB`;
 }

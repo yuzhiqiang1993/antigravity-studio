@@ -4,7 +4,7 @@ import type { TranslationContext } from '../../../i18n';
 import type { SessionSummary } from '../../../domain/session/types';
 import { formatCompactTokens, type ModelContextProfile } from '../../../domain/model/contextWindow';
 import { ContextUsageIndicator } from '../../../components/shared/ContextUsageIndicator';
-import { formatBytes } from '../../../utils/format';
+import { BYTES_PER_MIB, formatBytes } from '../../../utils/format';
 
 const LARGE_SESSION_MB = 50;
 
@@ -107,7 +107,7 @@ function SessionContextUsage({ session, contextProfile, t }: SessionCardTelemetr
 export function SessionCardTelemetry({ session, contextProfile, t }: SessionCardTelemetryProps) {
   const sizeText = useMemo(() => formatBytes(session.sizeBytes), [session.sizeBytes]);
   const hasSize = (session.sizeBytes || 0) > 0;
-  const isLargeFile = (session.sizeBytes || 0) >= LARGE_SESSION_MB * 1024 * 1024;
+  const isLargeFile = (session.sizeBytes || 0) >= LARGE_SESSION_MB * BYTES_PER_MIB;
   const sizeTooltip = hasSize
     ? t(isLargeFile ? 'sessionsStorageLarge' : 'sessionsStorage', { size: sizeText, limit: LARGE_SESSION_MB })
     : '';

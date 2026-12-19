@@ -1,3 +1,4 @@
+import { BYTES_PER_MIB } from '../../utils/format.ts';
 import type { NodeCheckActiveItem, NodeCheckResult, NodeCheckSnapshot } from '../../types/ipc';
 import type { I18nDictionary } from '../../i18n';
 import { interpolateMessage } from '../../i18n';
@@ -44,6 +45,10 @@ export function nodeResultStatusLabel(status: string, s: I18nDictionary): string
     unsupported_protocol: s.nodeCheckProtocolUnsupported,
   };
   return labels[status] || s.nodeCheckError;
+}
+
+export function formatNodeThroughput(bytesPerSecond: number): string {
+  return (bytesPerSecond / BYTES_PER_MIB).toFixed(2) + ' MiB/s';
 }
 
 function positiveLatency(ms: number): number {

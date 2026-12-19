@@ -208,7 +208,7 @@ function useDebugRequest(
   const [attemptIndex, setAttemptIndex] = useState(0);
   const [detailTab, setDetailTab] = useState<'response' | 'request'>('response');
   const [formatted, setFormatted] = useState(true);
-  const { copiedKey: copied, triggerCopy, clear: clearCopied } = useCopyFeedback<'body' | 'trace'>(1800);
+  const { copiedKey: copied, triggerCopy, clear: clearCopied } = useCopyFeedback<'body' | 'trace'>();
   const requestSequence = useRef(0);
   const busy = useRef(false);
   const selectedModelRef = useRef(selectedModel);

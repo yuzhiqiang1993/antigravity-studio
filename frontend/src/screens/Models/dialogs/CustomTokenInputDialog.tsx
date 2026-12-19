@@ -1,9 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { useTranslation } from '../../../i18n';
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { DialogDismissActions } from './DialogDismissActions';
 import { fillTemplate } from '../../../i18n/interpolate';
-import { formatTokenDisplay } from '../../../domain/model/providerUtils';
+import { formatTokenDisplay, parseTokenLimit } from '../../../domain/model/providerUtils';
 
 /** 自定义 Token 输入弹窗。 */
 export const CustomTokenInputDialog: React.FC<{
@@ -17,22 +17,8 @@ export const CustomTokenInputDialog: React.FC<{
   const { s } = useTranslation();
   const [text, setText] = useState(() => (initialValue !== null ? formatTokenDisplay(initialValue, '') : ''));
 
-  const parsed = useMemo(() => {
-    const current = value !== '' ? value : text;
-    if (current.trim() === '') return null;
-    const clean = current.trim().toLowerCase().replace(/,/g, '').replace(/_/g, '');
-    if (clean.endsWith('m')) {
-      const num = Number.parseFloat(clean.slice(0, -1));
-      return Number.isFinite(num) ? Math.trunc(num * 1_048_576) : null;
-    }
-    if (clean.endsWith('k')) {
-      const num = Number.parseFloat(clean.slice(0, -1));
-      return Number.isFinite(num) ? Math.trunc(num * 1024) : null;
-    }
-    return /^\d+$/.test(clean) ? Number.parseInt(clean, 10) : null;
-  }, [value, text]);
-
   const currentValue = value !== '' ? value : text;
+  const parsed = parseTokenLimit(currentValue);
 
   return (
     <StudioDialogScaffold

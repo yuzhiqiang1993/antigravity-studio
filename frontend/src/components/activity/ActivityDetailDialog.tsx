@@ -5,7 +5,7 @@ import type { ActivityLog, ActivityPayload } from '../../types';
 import { StudioDialogScaffold } from '../ui/StudioDialogScaffold';
 import { StudioButton } from '../ui/StudioButton';
 import { StatusBadge } from '../ui/StatusBadge';
-import { useCopyFeedback } from '../../hooks/useCopyFeedback';
+import { COPY_FEEDBACK_MS, useCopyFeedback } from '../../hooks/useCopyFeedback';
 import { buildSanitizedActivityDiagnostics } from '../../domain/activity/sanitizedDiagnostics';
 import {
   buildActivityExportDoc,
@@ -123,7 +123,7 @@ function DialogActions({
 }
 
 function useDetailCopyFeedback(logId: string | undefined, copiedMessage: string) {
-  const { copiedKey: copiedField, triggerCopy, clear } = useCopyFeedback(1500);
+  const { copiedKey: copiedField, triggerCopy, clear } = useCopyFeedback(COPY_FEEDBACK_MS.activity);
   useEffect(() => { clear(); }, [logId, clear]);
 
   const handleCopy = (text: string, field: string) => {

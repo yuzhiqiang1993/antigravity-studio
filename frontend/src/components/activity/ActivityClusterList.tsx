@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo } from 'react';
 import { Bot, ChevronDown, Folder, MessageSquare } from 'lucide-react';
-import { useCopyFeedback } from '../../hooks/useCopyFeedback';
+import { COPY_FEEDBACK_MS, useCopyFeedback } from '../../hooks/useCopyFeedback';
 import { useTranslation } from '../../i18n';
 import { formatSessionCopyText } from '../../utils/sessionCopy';
 import { resolveClusterSessionId } from '../../domain/activity/streamRowSession';
@@ -336,7 +336,7 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
   onSelectEntry,
 }) => {
   const { s } = useTranslation();
-  const { copiedKey: copiedSessionId, triggerCopy } = useCopyFeedback(1500);
+  const { copiedKey: copiedSessionId, triggerCopy } = useCopyFeedback(COPY_FEEDBACK_MS.activity);
   const onCopySessionId = useCallback((id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     void triggerCopy(id, formatSessionCopyText(id), s.commonCopied);

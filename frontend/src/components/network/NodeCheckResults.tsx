@@ -1,3 +1,4 @@
+import { GROUP_DOT_COLOR, nodeGroupBadge } from './nodeGroupStyle';
 import { useMemo, useState } from 'react';
 import { CheckCircle2, Copy, Search, Trophy, X } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -5,6 +6,7 @@ import { useTranslation } from '../../i18n';
 import type { NodeCheckResult, NodeCheckSnapshot } from '../../types/ipc';
 import {
   formatNodeCheckTimestamp,
+  formatNodeThroughput,
   nodeResultGroup,
   nodeResultStatusLabel,
   summarizeNodeCheckResults,
@@ -15,24 +17,6 @@ import { StudioInlineAlert } from '../ui/StudioInlineAlert';
 import { copyTextToClipboard } from '../../utils/clipboard';
 
 export { nodeResultGroup };
-
-const GROUP_DOT_COLOR: Record<NodeCheckResultGroup, string> = {
-  passed: 'var(--studio-badge-success-dot)',
-  failed: 'var(--studio-badge-error-dot)',
-  region: 'var(--studio-badge-warning-dot)',
-  pending: 'var(--studio-badge-neutral-dot)',
-  unsupported: 'var(--md-sys-color-outline)',
-  component: 'var(--studio-badge-warning-dot)',
-};
-
-const GROUP_STATUS_BADGE: Record<NodeCheckResultGroup, string> = {
-  passed: 'border-[var(--studio-badge-success-border)] bg-[var(--studio-badge-success-bg)] text-[var(--studio-badge-success-fg)]',
-  failed: 'border-[var(--studio-badge-error-border)] bg-[var(--studio-badge-error-bg)] text-[var(--studio-badge-error-fg)]',
-  region: 'border-[var(--studio-badge-warning-border)] bg-[var(--studio-badge-warning-bg)] text-[var(--studio-badge-warning-fg)]',
-  pending: 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] text-[var(--studio-text-secondary)]',
-  unsupported: 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] text-[var(--studio-text-muted)]',
-  component: 'border-[var(--studio-badge-warning-border)] bg-[var(--studio-badge-warning-bg)] text-[var(--studio-badge-warning-fg)]',
-};
 
 type GroupFilter = 'all' | NodeCheckResultGroup;
 
@@ -259,7 +243,7 @@ function ResultRow({ result }: { result: NodeCheckResult }) {
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          <span className={clsx('rounded-full border px-2 py-0.5 text-[10.5px] font-semibold', GROUP_STATUS_BADGE[group])}>
+          <span className={clsx('rounded-full border px-2 py-0.5 text-[10.5px] font-semibold', nodeGroupBadge(group))}>
             {nodeResultStatusLabel(result.status, s)}
           </span>
           {!direct && (
@@ -286,7 +270,7 @@ function ResultRow({ result }: { result: NodeCheckResult }) {
           {t('nodeCheckSuccess', { count: result.success, total: Math.max(3, result.success) })} · {t('nodeCheckTransfers', { count: result.transfers })}
           {result.mean_ms > 0 && ` · ${t('nodeCheckMean', { count: result.mean_ms })}`}
           {result.worst_ms > 0 && ` · ${t('nodeCheckWorst', { count: result.worst_ms })}`}
-          {result.bytes_per_sec > 0 && ` · ${(result.bytes_per_sec / 1048576).toFixed(2)} MiB/s`}
+          {result.bytes_per_sec > 0 && ` · ${formatNodeThroughput(result.bytes_per_sec)}`}
         </p>
       )}
     </div>
@@ -361,7 +345,7 @@ function PrimaryRankCard({ result }: { result: NodeCheckResult }) {
         )}
         <span className="font-mono tabular-nums">{t('nodeCheckWorst', { count: result.worst_ms })}</span>
         <span>{t('nodeCheckTransfers', { count: result.transfers })}</span>
-        <span className="font-mono tabular-nums">{(result.bytes_per_sec / 1048576).toFixed(2)} MiB/s</span>
+        <span className="font-mono tabular-nums">{formatNodeThroughput(result.bytes_per_sec)}</span>
       </div>
       {result.compatibility && (
         <p className="mt-2 text-[11px] leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
@@ -445,7 +429,7 @@ function RankedNodeRow({ result, primary }: { result: NodeCheckResult; primary: 
           <div className="flex flex-wrap items-center justify-end gap-x-2.5 gap-y-0.5 font-mono text-[11px] tabular-nums text-[var(--studio-text-secondary)]">
             {result.mean_ms > 0 && <span>{t('nodeCheckMean', { count: result.mean_ms })}</span>}
             <span>{t('nodeCheckWorst', { count: result.worst_ms })}</span>
-            <span>{(result.bytes_per_sec / 1048576).toFixed(2)} MiB/s</span>
+            <span>{formatNodeThroughput(result.bytes_per_sec)}</span>
           </div>
           <StudioButton
             size="xs"

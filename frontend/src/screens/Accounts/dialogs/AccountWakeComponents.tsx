@@ -2,18 +2,8 @@ import React from 'react';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { StudioTierBadge } from '../../../components/ui/StudioTierBadge';
-import { useTranslation, type TranslationContext } from '../../../i18n';
-import { familyQuotaBuckets, lowestQuota } from '../../../domain/quota/quotaBuckets';
-import {
-  proStandardBadgeStyle,
-  resolveAccountTierBadge,
-  type AccountTierBadgeMeta,
-} from '../../../domain/quota/tierBadgeStyle';
-import {
-  isClaudeEligibleAccount,
-  isSnapshotCredentialExpired,
-  normalizedDisplayGroups,
-} from '../../../domain/quota/types';
+import { useTranslation } from '../../../i18n';
+import { resolveWakeAccountTierBadge, wakeWindowStatuses, type FamilyStatusMeta } from '../../../domain/quota/wakeWindows';
 export {
   EMPTY_WAKE_PROGRESS,
   type AccountWakeItemState,
@@ -22,29 +12,6 @@ export {
   type AccountWakeStep,
   type AccountWakeTarget,
 } from './accountWakeDefaults';
-
-/** 解析与账号卡片一致的 Tier 徽章元数据；认证失效或既无快照又无资料档位时不展示 */
-function resolveWakeAccountTierBadge(
-  account: AccountInfo,
-  snapshot: AccountQuotaSnapshot | null | undefined,
-  isDark: boolean,
-): AccountTierBadgeMeta | null {
-  const isAuthFailed =
-    account.status === 'EXPIRED' ||
-    (snapshot != null && isSnapshotCredentialExpired(snapshot));
-  if (isAuthFailed) return null;
-  if (!snapshot && !account.profile?.tier) return null;
-
-  const badge = resolveAccountTierBadge(snapshot, account.profile?.tier, isDark, account.ultra_tier);
-  if (!snapshot && badge.tier === 'PRO' && account.claude_status === 'RESTRICTED') {
-    return {
-      ...badge,
-      style: proStandardBadgeStyle(isDark),
-      tooltipKey: 'accountsTierProGeminiOnlyTooltip',
-    };
-  }
-  return badge;
-}
 
 /** 账号订阅层级徽章（1:1 复用账号卡片 Pro/Ultra/Enterprise/Free 样式与悬浮提示） */
 export const AccountWakeTierBadge: React.FC<{
@@ -123,62 +90,6 @@ export const AccountWakeQuotaPills: React.FC<{
     </>
   );
 };
-
-/** 紧凑倒计时格式化（如 '3d 5h', '12h 30m', '< 1m'）；未设置或已过期返回 null */
-function formatCompactCountdown(
-  resetTimeEpochSeconds: number | null | undefined,
-  nowEpochSeconds: number
-): string | null {
-  if (!resetTimeEpochSeconds || resetTimeEpochSeconds <= nowEpochSeconds) return null;
-  const seconds = resetTimeEpochSeconds - nowEpochSeconds;
-  const totalMinutes = Math.floor(seconds / 60);
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  const days = Math.floor(hours / 24);
-  const remHours = hours % 24;
-  if (days > 0) return remHours > 0 ? `${days}d ${remHours}h` : `${days}d`;
-  if (hours > 0) return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
-  if (minutes > 0) return `${minutes}m`;
-  return '< 1m';
-}
-
-export interface FamilyStatusMeta {
-  text: string;
-  tone: 'active' | 'inactive' | 'unavailable';
-}
-
-/** 向导各步共用真实的 5H 窗口，单次显示只归并一次额度分组。 */
-export function wakeWindowStatuses(
-  account: AccountInfo | null | undefined,
-  snapshot: AccountQuotaSnapshot | null | undefined,
-  now: number,
-  t: TranslationContext['t'],
-  showClaude = true,
-): { gemini: FamilyStatusMeta; claude: FamilyStatusMeta } {
-  if (!account) {
-    const automatic: FamilyStatusMeta = { text: `5H · ${t('accountsWakeTargetAutoDetectBadge')}`, tone: 'inactive' };
-    return { gemini: automatic, claude: automatic };
-  }
-
-  const groups = normalizedDisplayGroups(snapshot);
-  const status = (family: 'gemini' | 'claude'): FamilyStatusMeta => {
-    const active = familyQuotaBuckets(groups, family, '5h').filter(
-      (bucket) => (bucket.resetTimeEpochSeconds ?? 0) > now
-    );
-    const countdown = formatCompactCountdown(lowestQuota(active)?.resetTimeEpochSeconds, now);
-    return {
-      text: `5H · ${countdown ?? t('accountsWakeWindowInactive')}`,
-      tone: countdown ? 'active' : 'inactive',
-    };
-  };
-
-  return {
-    gemini: status('gemini'),
-    claude: showClaude && isClaudeEligibleAccount(account, snapshot)
-      ? status('claude')
-      : { text: t('accountsWakeTargetSkippedReason'), tone: 'unavailable' },
-  };
-}
 
 /** 唤醒向导底部按钮（对齐 App M3 现代设计语言） */
 export const FooterButton: React.FC<{

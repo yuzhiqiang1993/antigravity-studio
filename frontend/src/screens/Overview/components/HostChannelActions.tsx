@@ -12,7 +12,7 @@ import {
   MoreHorizontal,
   ExternalLink,
 } from 'lucide-react';
-import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
+import { COPY_FEEDBACK_MS, useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { StudioApi } from '../../../ipc/bindings';
 import {
   StudioDropdownMenu,
@@ -51,7 +51,7 @@ interface HostActionStatus {
 }
 
 function useActionView({ actualPort, host }: HostChannelActionProps, status: HostActionStatus) {
-  const { copiedKey, triggerCopy } = useCopyFeedback<'cli'>(2000);
+  const { copiedKey, triggerCopy } = useCopyFeedback<'cli'>(COPY_FEEDBACK_MS.extended);
   const copied = copiedKey === 'cli';
   const [showMenu, setShowMenu] = useState(false);
 

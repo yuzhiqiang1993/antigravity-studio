@@ -4,7 +4,7 @@ import { readableModelName } from '../../../domain/model/modelDisplayName';
 import { useModelRouteConfig } from '../../../hooks/useModelContextSources';
 import { StudioApi } from '../../../ipc/bindings';
 import type { SessionSubagentNode, SessionSubagentTree } from '../../../types/ipc';
-import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
+import { COPY_FEEDBACK_MS, useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { useTranslation } from '../../../i18n';
 import { readErrorMessage } from '../../../utils/errorMessage';
 import { StatusBadge } from '../../../components/ui/StatusBadge';
@@ -160,7 +160,7 @@ const SubagentBreakdownHeader: React.FC<SubagentBreakdownHeaderProps> = ({ tree,
 
 const SubagentTreeNodeRow: React.FC<{ node: SessionSubagentNode }> = ({ node }) => {
   const { t } = useTranslation();
-  const { copiedKey, triggerCopy } = useCopyFeedback<'id'>(1200);
+  const { copiedKey, triggerCopy } = useCopyFeedback<'id'>(COPY_FEEDBACK_MS.brief);
   const copied = copiedKey === 'id';
   const indentPx = Math.max(0, Math.min(node.depth - 1, 5)) * 16;
   const title = node.role?.trim() || node.type_name?.trim() || node.id.slice(0, 8);

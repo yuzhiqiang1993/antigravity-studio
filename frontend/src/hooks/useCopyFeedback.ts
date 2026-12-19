@@ -1,11 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { copyTextToClipboard } from '../utils/clipboard';
 
+export const COPY_FEEDBACK_MS = {
+  brief: 1200,
+  activity: 1500,
+  link: 1600,
+  standard: 1800,
+  extended: 2000,
+} as const;
+
 /**
  * 通用复制反馈 Hook：
  * 自动管理定时器清理、卸载防泄漏与并发请求版本号防晚到回调串台。
  */
-export function useCopyFeedback<K extends string = string>(durationMs = 1800) {
+export function useCopyFeedback<K extends string = string>(
+  durationMs: number = COPY_FEEDBACK_MS.standard,
+  copy = copyTextToClipboard,
+) {
   const [copiedKey, setCopiedKey] = useState<K | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seqRef = useRef(0);
@@ -40,7 +51,7 @@ export function useCopyFeedback<K extends string = string>(durationMs = 1800) {
       const token = ++seqRef.current;
       clearTimer();
       const isCurrent = () => mountedRef.current && token === seqRef.current;
-      const ok = await copyTextToClipboard(text, successNotice, isCurrent);
+      const ok = await copy(text, successNotice, isCurrent);
       if (!isCurrent()) return false;
       setCopiedKey(ok ? key : null);
       if (ok) {
@@ -51,7 +62,7 @@ export function useCopyFeedback<K extends string = string>(durationMs = 1800) {
       }
       return ok;
     },
-    [clearTimer, durationMs],
+    [clearTimer, copy, durationMs],
   );
 
   return { copiedKey, triggerCopy, clear };

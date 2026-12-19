@@ -1,6 +1,7 @@
 import type { AccountQuotaSnapshot, ModelQuotaInfo } from '../../types';
 import type { SchedulingGroup } from './modelCapabilities.ts';
-import { isSnapshotCredentialExpired, isSnapshotNetworkError, type AccountCardUiModel } from './types.ts';
+import { hasExpiredCredential } from './accountAnomaly.ts';
+import { isSnapshotNetworkError, type AccountCardUiModel } from './types.ts';
 
 export interface AccountModelAvailability {
   state: 'active' | 'available' | 'unavailable' | 'unknown' | 'error';
@@ -43,7 +44,7 @@ export function resolveAccountModelAvailability(
       bannedAccount.test(lastErr));
   // isForbidden is account-wide (including license/region rejection), not a model denial.
   // A bare 403/forbidden message without that flag cannot establish account-wide failure.
-  if (account.has_usable_credential !== true || account.status === 'EXPIRED' || isSnapshotCredentialExpired(snapshot) || confirmedAccountError ||
+  if (account.has_usable_credential !== true || hasExpiredCredential(account.status, snapshot) || confirmedAccountError ||
       (snapshot?.isError && bannedAccount.test(snapshot.errorMessage || '')) ||
       (snapshot?.isForbidden && !isSnapshotNetworkError(snapshot))) {
     return { state: 'error', reason: 'account-error' };

@@ -3,7 +3,7 @@ import { Check } from 'lucide-react';
 import type { Animation, Interaction } from 'react-useanimations';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { StudioAnimatedIcon } from '../../../components/ui/StudioAnimatedIcon';
-import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
+import { COPY_FEEDBACK_MS, useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { useTranslation } from '../../../i18n';
 
 /** 卡片操作按钮 */
@@ -102,7 +102,7 @@ export const AccountEmailCopyButton: React.FC<{
   compact?: boolean;
 }> = ({ displayEmail, copyValue, compact = false }) => {
   const { t, s } = useTranslation();
-  const { copiedKey, triggerCopy } = useCopyFeedback<'email'>(1200);
+  const { copiedKey, triggerCopy } = useCopyFeedback<'email'>(COPY_FEEDBACK_MS.brief);
   const copied = copiedKey === 'email';
   const tooltip = t('accountsEmailTooltip', { email: displayEmail });
   const iconSize = compact ? 10.5 : 11.5;

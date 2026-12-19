@@ -4,7 +4,7 @@ import { StudioApi } from '../../../ipc/bindings';
 import { StudioEvents } from '../../../ipc/events';
 import { translateMessage, useTranslation } from '../../../i18n';
 import { useThemeStore } from '../../../stores/useThemeStore';
-import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
+import { COPY_FEEDBACK_MS, useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
@@ -80,7 +80,7 @@ function useAccountEntryDraft(
   const [mode, setMode] = useState<AddAccountMode>('BROWSER_OAUTH');
   const [isAuthorizing, setIsAuthorizing] = useState(false);
   const [authUrl, setAuthUrl] = useState<string | null>(null);
-  const { copiedKey, triggerCopy, clear: clearUrlCopied } = useCopyFeedback<'url'>(2000);
+  const { copiedKey, triggerCopy, clear: clearUrlCopied } = useCopyFeedback<'url'>(COPY_FEEDBACK_MS.extended);
   const urlCopied = copiedKey === 'url';
   const [manualCallback, setManualCallback] = useState('');
   const [isSubmittingCallback, setIsSubmittingCallback] = useState(false);

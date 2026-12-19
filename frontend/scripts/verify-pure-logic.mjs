@@ -517,6 +517,17 @@ async function main() {
   check('se blank', prov.suggestedEndpoints('', 'openai_chat_completions'), { models: '', generate: '' });
 
   // 预设反查
+  check('token custom binary K', prov.parseTokenLimit('1.5k'), 1536);
+  check('token custom binary M', prov.parseTokenLimit('2M'), 2097152);
+  check('token plain integer separators', prov.parseTokenLimit('1,000_000'), 1000000);
+  check('token plain fractions rejected', prov.parseTokenLimit('1.5'), null);
+
+  const links = await loadModule('src/domain/update/projectLinks.ts');
+  check('guide owner casing and trailing slash', links.projectGuideURL('https://github.com/Owner/Repo/'), 'https://owner.github.io/Repo/');
+  check('guide unknown repository', links.projectGuideURL(''), '');
+  check('welcome guide fallback', links.projectGuideURL('https://example.invalid/', links.DEFAULT_GUIDE_URL), links.DEFAULT_GUIDE_URL);
+  check('self-hosted about guide', links.projectGuideURL('https://example.invalid/'), 'https://example.invalid/blob/main/docs/README.md');
+
   check('host with scheme', prov.extractHost('https://API.openai.com/v1'), 'api.openai.com');
   check('host blank', prov.extractHost('   '), '');
   const provPresets = [

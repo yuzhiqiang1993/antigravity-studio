@@ -1,3 +1,4 @@
+import { BYTES_PER_MIB } from '../../utils/format.ts';
 import type { CustomDateRange, UsageFilter, UsageStats } from '../../types/ipc';
 
 interface UsageQuery {
@@ -118,7 +119,7 @@ interface Request {
 }
 
 const MAX_CACHE_ENTRIES = 3;
-const MAX_CACHE_BYTES = 1024 * 1024;
+const MAX_CACHE_BYTES = BYTES_PER_MIB;
 const HIDDEN_RELEASE_MS = 30_000;
 const detachedUsageListener = () => {};
 

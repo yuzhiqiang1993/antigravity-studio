@@ -5,8 +5,7 @@ import { UpdateDialog } from './UpdateDialog';
 import { useUpdateStore } from '../../stores/useUpdateStore';
 import { StudioDialogScaffold } from '../ui/StudioDialogScaffold';
 import { StudioButton } from '../ui/StudioButton';
-
-const RELEASES_PAGE_URL = 'https://github.com/yuzhiqiang1993/antigravity-studio/releases';
+import { RELEASES_PAGE_URL } from '../../domain/update/projectLinks';
 
 /** 全局更新弹窗宿主，保证启动静默检查、侧栏红点和关于页共享同一份状态。 */
 export const UpdateDialogHost: React.FC = () => {

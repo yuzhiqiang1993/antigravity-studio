@@ -1,3 +1,4 @@
+import { accountAnomalyTone } from '../../../domain/quota/accountAnomaly';
 import { useEgressRegionStore } from '../../../stores/useEgressRegionStore';
 import React, { useState } from 'react';
 import {
@@ -370,8 +371,7 @@ export const AccountAnomalyBadge: React.FC<{
   onClick?: () => void;
 }> = ({ anomaly, isDark, onClick }) => {
   const { t } = useTranslation();
-  const isErrorTone =
-    anomaly.kind === 'suspended' || anomaly.kind === 'no_license' || anomaly.kind === 'region';
+  const isErrorTone = accountAnomalyTone(anomaly.kind) === 'error';
   const style = isErrorTone ? errorBadgeStyle(isDark) : suspendedBadgeStyle(isDark);
   const icon =
     anomaly.kind === 'suspended' ? (

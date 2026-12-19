@@ -1,6 +1,6 @@
 import React from 'react';
 import { useTranslation } from '../../../i18n';
-import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
+import { COPY_FEEDBACK_MS, useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import type {
   CompressionPolicyTargetType,
   ModelCompressionPolicy,
@@ -84,7 +84,7 @@ export const ModelsDialogsHost: React.FC<ModelsDialogsHostProps> = ({
   setFailureDetail,
 }) => {
   const { s } = useTranslation();
-  const { copiedKey, triggerCopy, clear } = useCopyFeedback(2000);
+  const { copiedKey, triggerCopy, clear } = useCopyFeedback(COPY_FEEDBACK_MS.extended);
   const jsonCopied = copiedKey === 'debug_json';
 
   return (

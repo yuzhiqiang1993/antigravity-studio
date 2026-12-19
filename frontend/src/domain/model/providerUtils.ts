@@ -17,6 +17,18 @@ export function isMissingTokenLimit(limit?: number | null): boolean {
   return !limit || limit <= 0;
 }
 
+const BINARY_THOUSAND_TOKENS = 1024;
+export const BINARY_MILLION_TOKENS = BINARY_THOUSAND_TOKENS ** 2;
+
+/** 自定义上限沿用二进制 K/M 后缀。无单位时只接受整数。 */
+export function parseTokenLimit(value: string): number | null {
+  const clean = value.trim().toLowerCase().replace(/[,_]/g, '');
+  const unit = clean.endsWith('m') ? BINARY_MILLION_TOKENS : clean.endsWith('k') ? BINARY_THOUSAND_TOKENS : null;
+  if (!unit) return /^\d+$/.test(clean) ? Number.parseInt(clean, 10) : null;
+  const num = Number.parseFloat(clean.slice(0, -1));
+  return Number.isFinite(num) ? Math.trunc(num * unit) : null;
+}
+
 /** 输入上下文窗口快捷选项。 */
 export const INPUT_TOKEN_LIMIT_OPTIONS: TokenLimitOption[] = [
   { limit: 131_072, label: '128K' },
@@ -24,8 +36,8 @@ export const INPUT_TOKEN_LIMIT_OPTIONS: TokenLimitOption[] = [
   { limit: 262_144, label: '256K' },
   { limit: 380_928, label: '372K' },
   { limit: 524_288, label: '512K' },
-  { limit: 1_048_576, label: '1M' },
-  { limit: 2_097_152, label: '2M' },
+  { limit: BINARY_MILLION_TOKENS, label: '1M' },
+  { limit: 2 * BINARY_MILLION_TOKENS, label: '2M' },
 ];
 
 /** 输出上限快捷选项。 */
@@ -59,10 +71,10 @@ export function formatTokenDisplay(limit?: number | null, notSetText = '--'): st
   if (outputHit) return outputHit.label;
 
   if (limit >= 1_000_000 && limit % 1_000_000 === 0) return `${limit / 1_000_000}M`;
-  if (limit >= 1_048_576 && limit % 1_048_576 === 0) return `${limit / 1_048_576}M`;
+  if (limit >= BINARY_MILLION_TOKENS && limit % BINARY_MILLION_TOKENS === 0) return `${limit / BINARY_MILLION_TOKENS}M`;
   if (limit >= 1_000_000) return `${Math.floor(limit / 100_000) / 10}M`;
   if (limit >= 1000 && limit % 1000 === 0) return `${limit / 1000}K`;
-  if (limit >= 1024 && limit % 1024 === 0) return `${limit / 1024}K`;
+  if (limit >= BINARY_THOUSAND_TOKENS && limit % BINARY_THOUSAND_TOKENS === 0) return `${limit / BINARY_THOUSAND_TOKENS}K`;
   if (limit >= 1000) return `${Math.floor(limit / 1000)}K`;
   return String(limit);
 }

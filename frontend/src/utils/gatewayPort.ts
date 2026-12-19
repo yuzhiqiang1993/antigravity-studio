@@ -4,6 +4,7 @@
  * 默认值与后端 `model.DefaultGoProxyPort` 保持一致（8321）。
  * 自定义端口由后端实际监听值或配置值覆盖。
  */
+export const GATEWAY_HOST = '127.0.0.1';
 export const DEFAULT_GATEWAY_PORT = 8321;
 export const MIN_GATEWAY_PORT = 1024;
 export const MAX_GATEWAY_PORT = 65535;
@@ -35,5 +36,5 @@ export function resolveGatewayPort(
 
 /** 构造本地回环网关 Origin（唯一格式化入口）。 */
 export function formatGatewayOrigin(port: number = DEFAULT_GATEWAY_PORT): string {
-  return `http://127.0.0.1:${isValidGatewayPort(port) ? port : DEFAULT_GATEWAY_PORT}`;
+  return `http://${GATEWAY_HOST}:${isValidGatewayPort(port) ? port : DEFAULT_GATEWAY_PORT}`;
 }

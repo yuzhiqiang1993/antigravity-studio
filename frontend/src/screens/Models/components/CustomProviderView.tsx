@@ -13,7 +13,7 @@ import { ProviderBatchTestControl, type CustomProviderViewProps } from './Provid
 import { ModernToolButton } from './ModernToolButton';
 import { ModelCardGrid, UniversalModelCard } from './UniversalModelCard';
 import { StatusBadge } from '../../../components/ui/StatusBadge';
-import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
+import { COPY_FEEDBACK_MS, useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { useTranslation } from '../../../i18n';
 import { createCustomCardState, buildCustomMetaInfo, resolveCustomReasoningLevels } from '../lib/stateFactory';
 import { toCatalogModelConfig } from '../lib/configMapper';
@@ -50,7 +50,7 @@ function canToggleModelFast(providerProtocol: string, model: ProviderModelBindin
 function useProviderUrlCopy(props: CustomProviderViewProps) {
   const { provider } = props;
   const { s } = useTranslation();
-  const { copiedKey, triggerCopy, clear } = useCopyFeedback<'url'>(1600);
+  const { copiedKey, triggerCopy, clear } = useCopyFeedback<'url'>(COPY_FEEDBACK_MS.link);
   const baseUrl = provider.base_url?.trim() ?? '';
   useEffect(() => {
     clear();
