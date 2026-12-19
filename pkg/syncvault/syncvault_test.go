@@ -405,6 +405,9 @@ func TestEncryptedArchive_RoundTripAndInspect(t *testing.T) {
 	if bytes.Contains(raw, []byte("1//archive-rt")) {
 		t.Fatalf("encrypted archive must not leak plaintext refresh token")
 	}
+	if encrypted, err := IsArchiveEncrypted(raw); err != nil || !encrypted {
+		t.Fatalf("未识别加密备份: %v", err)
+	}
 	decoded, err := DecodeEncryptedArchive(raw, "archive-secret")
 	if err != nil {
 		t.Fatalf("DecodeEncryptedArchive failed: %v", err)
@@ -412,5 +415,32 @@ func TestEncryptedArchive_RoundTripAndInspect(t *testing.T) {
 	inspect := PreviewEncryptedArchiveImport("test.agysync", int64(len(raw)), decoded, nil, model.AppConfig{}, false)
 	if inspect.AccountsAdded != 1 || !inspect.HasAccounts {
 		t.Fatalf("unexpected archive inspect result: %+v", inspect)
+	}
+}
+
+func TestArchivePassphraseResolution(t *testing.T) {
+	plain, err := EncodeArchive(ArchivePayload{SourceMachine: "test"}, false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolve := func() (string, error) {
+		t.Fatal("明文、无效或不支持的容器不应访问本机口令")
+		return "", nil
+	}
+	got, encrypted, err := DecodeArchiveWithPassphrase(plain, resolve)
+	if err != nil || encrypted || got.SourceMachine != "test" {
+		t.Fatalf("明文解包失败: %v", err)
+	}
+	for _, raw := range []string{"{", `{"format_version": -1}`} {
+		if _, _, err := DecodeArchiveWithPassphrase([]byte(raw), resolve); err == nil {
+			t.Fatal("无效容器应在访问本机口令前被拒绝")
+		}
+	}
+
+	raw := []byte(fmt.Sprintf(`{"format_version":%d,"header":{"mode":"encrypted"}}`, VaultFormatVersion))
+	missing := errors.New("口令不可用")
+	_, encrypted, err = DecodeArchiveWithPassphrase(raw, func() (string, error) { return "", missing })
+	if !encrypted || !errors.Is(err, missing) {
+		t.Fatalf("应原样返回口令读取错误: %v", err)
 	}
 }

@@ -92,28 +92,24 @@ func (s *Coordinator) ExportToPath(targetPath string, req model.EncryptedBackupE
 	}, nil
 }
 
-// InspectEncryptedBackup 读取 .agysync 文件（自动识别是否加密）并生成与当前本机的合并预览。
-func (s *Coordinator) InspectEncryptedBackup(req model.EncryptedBackupInspectRequest) (model.EncryptedBackupInspectResult, error) {
-	filePath := strings.TrimSpace(req.FilePath)
+func (s *Coordinator) readBackup(filePath, passphrase string, useVault bool) (*syncvault.ArchivePayload, int64, bool, error) {
 	if filePath == "" {
-		return model.EncryptedBackupInspectResult{}, errors.New("请先选择备份文件")
+		return nil, 0, false, errors.New("请先选择备份文件")
 	}
 	raw, err := os.ReadFile(filePath)
 	if err != nil {
-		return model.EncryptedBackupInspectResult{}, fmt.Errorf("读取备份文件失败: %w", err)
+		return nil, 0, false, fmt.Errorf("读取备份文件失败: %w", err)
 	}
-	isEnc, err := syncvault.IsArchiveEncrypted(raw)
-	if err != nil {
-		return model.EncryptedBackupInspectResult{}, err
-	}
-	var passphrase string
-	if isEnc {
-		passphrase, err = s.resolveBackupPassphrase(req.Passphrase, req.UseVaultPassphrase)
-		if err != nil {
-			return model.EncryptedBackupInspectResult{}, err
-		}
-	}
-	payload, encrypted, err := syncvault.DecodeArchive(raw, passphrase)
+	payload, encrypted, err := syncvault.DecodeArchiveWithPassphrase(raw, func() (string, error) {
+		return s.resolveBackupPassphrase(passphrase, useVault)
+	})
+	return payload, int64(len(raw)), encrypted, err
+}
+
+// InspectEncryptedBackup 读取 .agysync 文件（自动识别是否加密）并生成与当前本机的合并预览。
+func (s *Coordinator) InspectEncryptedBackup(req model.EncryptedBackupInspectRequest) (model.EncryptedBackupInspectResult, error) {
+	filePath := strings.TrimSpace(req.FilePath)
+	payload, size, encrypted, err := s.readBackup(filePath, req.Passphrase, req.UseVaultPassphrase)
 	if err != nil {
 		return model.EncryptedBackupInspectResult{}, err
 	}
@@ -125,7 +121,7 @@ func (s *Coordinator) InspectEncryptedBackup(req model.EncryptedBackupInspectReq
 	if s.Config != nil {
 		appCfg = s.Config.Get()
 	}
-	res := syncvault.PreviewEncryptedArchiveImport(filePath, int64(len(raw)), payload, accounts, appCfg, false)
+	res := syncvault.PreviewEncryptedArchiveImport(filePath, size, payload, accounts, appCfg, false)
 	res.Encrypted = encrypted
 	return res, nil
 }
@@ -138,26 +134,7 @@ func (s *Coordinator) ImportEncryptedBackup(req model.EncryptedBackupImportReque
 	if !req.ImportAccounts && !req.ImportBYOK {
 		return model.EncryptedBackupImportResult{}, errors.New("请至少选择一项要恢复的数据")
 	}
-	filePath := strings.TrimSpace(req.FilePath)
-	if filePath == "" {
-		return model.EncryptedBackupImportResult{}, errors.New("请先选择备份文件")
-	}
-	raw, err := os.ReadFile(filePath)
-	if err != nil {
-		return model.EncryptedBackupImportResult{}, fmt.Errorf("读取备份文件失败: %w", err)
-	}
-	isEnc, err := syncvault.IsArchiveEncrypted(raw)
-	if err != nil {
-		return model.EncryptedBackupImportResult{}, err
-	}
-	var passphrase string
-	if isEnc {
-		passphrase, err = s.resolveBackupPassphrase(req.Passphrase, req.UseVaultPassphrase)
-		if err != nil {
-			return model.EncryptedBackupImportResult{}, err
-		}
-	}
-	payload, _, err := syncvault.DecodeArchive(raw, passphrase)
+	payload, _, _, err := s.readBackup(strings.TrimSpace(req.FilePath), req.Passphrase, req.UseVaultPassphrase)
 	if err != nil {
 		return model.EncryptedBackupImportResult{}, err
 	}
