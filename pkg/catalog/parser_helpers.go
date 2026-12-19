@@ -181,18 +181,18 @@ func maxOf(values ...*int64) *int64 {
 	return best
 }
 
-func catalogTokenLimits(value func(...string) *int64) (maxTokens, contextWindow, inputTokenLimit, outputTokenLimit *int64) {
-	maxTokens = value("maxTokens")
+func catalogTokenLimits(item jsonwire.Object) (maxTokens, contextWindow, inputTokenLimit, outputTokenLimit *int64) {
+	maxTokens = itemInt64(item, "maxTokens")
 	contextWindow = maxOf(
-		value("maxContextWindow", "max_context_window", "contextWindow", "context_window"),
+		itemInt64(item, "maxContextWindow", "max_context_window", "contextWindow", "context_window"),
 		maxTokens,
 	)
 	inputTokenLimit = maxOf(
-		value("maxInputTokens", "max_input_tokens", "inputTokenLimit", "input_token_limit"),
+		itemInt64(item, "maxInputTokens", "max_input_tokens", "inputTokenLimit", "input_token_limit"),
 		contextWindow,
 		maxTokens,
 	)
-	outputTokenLimit = value("outputTokenLimit", "output_token_limit", "maxOutputTokens")
+	outputTokenLimit = itemInt64(item, "outputTokenLimit", "output_token_limit", "maxOutputTokens")
 	return maxTokens, contextWindow, inputTokenLimit, outputTokenLimit
 }
 

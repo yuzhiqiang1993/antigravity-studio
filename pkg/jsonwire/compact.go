@@ -11,11 +11,12 @@ import (
 // CheckFloatRange 保留解码到 float64 时对溢出的拒绝，包括未使用的字段。
 // 输入须已通过语法校验。跳过字符串，仅指数或超过 308 位的数值需要检查上界。
 func CheckFloatRange(data []byte) error {
-	_, err := checkNumbers(data)
+	_, err := CheckNumbers(data)
 	return err
 }
 
-func checkNumbers(data []byte) (negativeZero bool, err error) {
+// CheckNumbers 同时报告是否存在对规范化规则敏感的负零，输入须已通过语法校验。
+func CheckNumbers(data []byte) (negativeZero bool, err error) {
 	for pos := 0; pos < len(data); {
 		c := data[pos]
 		switch {
@@ -48,7 +49,7 @@ func NormalizeDocument(body string) ([]byte, error) {
 		jsontext.EscapeForHTML(true), jsontext.EscapeForJS(true), jsontext.ReorderRawObjects(true),
 		jsontext.CanonicalizeRawInts(true), jsontext.CanonicalizeRawFloats(true))
 	if err == nil {
-		negativeZero, err := checkNumbers([]byte(body))
+		negativeZero, err := CheckNumbers([]byte(body))
 		if err != nil {
 			return nil, err
 		}

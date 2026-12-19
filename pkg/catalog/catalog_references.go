@@ -2,10 +2,11 @@ package catalog
 
 import (
 	"cmp"
-	"maps"
+	"encoding/json"
 	"slices"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -23,178 +24,109 @@ type byokModelGroup struct {
 	DefaultSuffix string
 }
 
-func mergeCatalogEntries(container map[string]any, entries []map[string]any, grouped ...byokModelGroup) map[string]any {
-	updated := appendCatalogEntries(container, entries)
-	updated = injectRoleReferences(updated, entries)
-	updated = injectTieredReferences(updated, entries)
-	return injectGroupedModels(updated, grouped)
+func (doc *catalogDocument) mergeEntries(entries []jsonwire.Object, groups []byokModelGroup) {
+	if doc.models != nil {
+		for _, entry := range entries {
+			key := entryKeyOf(entry)
+			if key != "" {
+				delete(entry, "id")
+				delete(entry, "name")
+				doc.models[key] = catalogJSON(entry)
+			}
+		}
+		injectTieredReferences(doc.response, entries)
+		injectGroupedModels(doc.response, groups)
+	} else if doc.list != nil {
+		existing := make(map[string]bool, len(doc.list))
+		doc.visitModels(func(_ string, item jsonwire.Object) { existing[catalogModelIDOf(item)] = true })
+		for _, entry := range entries {
+			if strings.HasSuffix(catalogKeyOf(entry), "-tiered") {
+				continue
+			}
+			if id := catalogModelIDOf(entry); id != "" && existing[id] {
+				continue
+			}
+			doc.list = append(doc.list, catalogJSON(entry))
+		}
+	} else {
+		for _, entry := range entries {
+			doc.list = append(doc.list, catalogJSON(entry))
+		}
+	}
+	agent, others := agentRoleIDs(entries)
+	if len(agent) == 0 {
+		return
+	}
+	editSortGroups(doc.response, func(group jsonwire.Object) {
+		current := toStringList(group["modelIds"])
+		current = slices.DeleteFunc(current, func(id string) bool { return slices.Contains(others, id) })
+		group["modelIds"] = catalogJSON(appendMissingIDs(current, agent))
+	})
 }
 
-// appendCatalogEntries 把条目合入目录容器。
-func appendCatalogEntries(container map[string]any, entries []map[string]any) map[string]any {
-	switch models := container["models"].(type) {
-	case []any:
-		existing := make(map[string]bool, len(models))
-		for _, item := range models {
-			if m, ok := item.(map[string]any); ok {
-				if id := catalogModelIDOf(m); id != "" {
-					existing[id] = true
-				}
-			}
-		}
-		var additions []any
-		for _, e := range entries {
-			if strings.HasSuffix(catalogKeyOf(e), "-tiered") {
-				continue
-			}
-			if id := catalogModelIDOf(e); id != "" && existing[id] {
-				continue
-			}
-			additions = append(additions, e)
-		}
-		out := cloneMap(container)
-		out["models"] = append(append([]any{}, models...), additions...)
-		return out
-
-	case map[string]any:
-		updated := cloneMap(models)
-		for _, e := range entries {
-			key := entryKeyOf(e)
-			if key == "" {
-				continue
-			}
-			trimmed := make(map[string]any, len(e))
-			for k, v := range e {
-				if k == "id" || k == "name" {
-					continue
-				}
-				trimmed[k] = v
-			}
-			updated[key] = trimmed
-		}
-		out := cloneMap(container)
-		out["models"] = updated
-		return out
-
-	default:
-		out := cloneMap(container)
-		var items []any
-		for _, e := range entries {
-			items = append(items, e)
-		}
-		out["models"] = items
-		return out
+func appendMissingIDs(current, incoming []string) []string {
+	seen := make(map[string]bool, len(current)+len(incoming))
+	for _, id := range current {
+		seen[id] = true
 	}
+	for _, id := range incoming {
+		if !seen[id] {
+			current = append(current, id)
+			seen[id] = true
+		}
+	}
+	return current
 }
 
-// injectRoleReferences 仅把 agent 角色条目写入排序分组。
-func injectRoleReferences(container map[string]any, entries []map[string]any) map[string]any {
-	out := cloneMap(container)
-
-	agentIDs, nonAgentIDs := agentRoleIDs(entries)
-	sorts, ok := out["agentModelSorts"].([]any)
-	if !ok {
-		return out
+// 保留未识别的排序方案、分组和条目，只回写可识别分组中的模型引用。
+func editSortGroups(response jsonwire.Object, edit func(jsonwire.Object)) {
+	sorts := response.Array("agentModelSorts")
+	if len(sorts) == 0 {
+		return
 	}
-	if len(agentIDs) == 0 {
-		return out
-	}
-
 	for i, raw := range sorts {
-		sortObject, ok := raw.(map[string]any)
-		if !ok {
+		entry := jsonwire.ViewObject(raw)
+		groups := entry.Array("groups")
+		if len(groups) == 0 {
 			continue
 		}
-		groups, ok := sortObject["groups"].([]any)
-		if !ok {
-			continue
-		}
-		newGroups := make([]any, 0, len(groups))
-		for _, g := range groups {
-			groupObject, ok := g.(map[string]any)
-			if !ok {
-				newGroups = append(newGroups, g)
+		for j, value := range groups {
+			group := jsonwire.ViewObject(value)
+			if group == nil {
 				continue
 			}
-			current := toStringList(groupObject["modelIds"])
-			current = removeAllStrings(current, nonAgentIDs)
-			for _, id := range agentIDs {
-				if !slices.Contains(current, id) {
-					current = append(current, id)
-				}
-			}
-			newGroup := cloneMap(groupObject)
-			newGroup["modelIds"] = current
-			newGroups = append(newGroups, newGroup)
+			edit(group)
+			groups[j] = catalogJSON(group)
 		}
-		newSort := cloneMap(sortObject)
-		newSort["groups"] = newGroups
-		sorts[i] = newSort
+		entry["groups"] = catalogJSON(groups)
+		sorts[i] = catalogJSON(entry)
 	}
-
-	out["agentModelSorts"] = sorts
-	return out
+	response["agentModelSorts"] = catalogJSON(sorts)
 }
 
-// injectTieredReferences 写入自定义分层档位引用（不再篡改官方 flash/pro/flashLite 档位）。
-func injectTieredReferences(container map[string]any, entries []map[string]any) map[string]any {
-	if _, ok := container["models"].(map[string]any); !ok {
-		return container
-	}
-
-	var tieredIDs []string
-	for _, e := range entries {
-		key := catalogKeyOf(e)
-		if strings.HasSuffix(key, "-tiered") {
-			if !slices.Contains(tieredIDs, key) {
-				tieredIDs = append(tieredIDs, key)
-			}
+// 自定义档位只写 custom，不修改官方 flash / pro 等分组。
+func injectTieredReferences(response jsonwire.Object, entries []jsonwire.Object) {
+	var tiered []string
+	for _, entry := range entries {
+		if key := catalogKeyOf(entry); strings.HasSuffix(key, "-tiered") {
+			tiered = append(tiered, key)
 		}
 	}
-
-	if len(tieredIDs) == 0 {
-		return container
+	if len(tiered) == 0 {
+		return
 	}
-
-	out := cloneMap(container)
-	current, _ := out["tieredModelIds"].(map[string]any)
-	if current == nil {
-		current = map[string]any{}
-	} else {
-		current = cloneMap(current)
-	}
-
-	existing := toStringList(current["custom"])
-	for _, id := range tieredIDs {
-		if !slices.Contains(existing, id) {
-			existing = append(existing, id)
-		}
-	}
-	current["custom"] = existing
-
-	out["tieredModelIds"] = current
-	return out
+	tiers := objectOrEmpty(response["tieredModelIds"])
+	tiers["custom"] = catalogJSON(appendMissingIDs(toStringList(tiers["custom"]), tiered))
+	response["tieredModelIds"] = catalogJSON(tiers)
 }
 
-// injectGroupedModels 将多推理档位的 BYOK 变体写入宿主原生 groupedModels，
-// 使模型选择器将其折叠为带思考强度子菜单的单行条目；不覆盖已存在的官方分组。
-func injectGroupedModels(container map[string]any, groups []byokModelGroup) map[string]any {
+// 多思考档位折叠为一个宿主分组，不覆盖已有的官方声明。
+func injectGroupedModels(response jsonwire.Object, groups []byokModelGroup) {
 	if len(groups) == 0 {
-		return container
+		return
 	}
-	if _, ok := container["models"].(map[string]any); !ok {
-		return container
-	}
-
-	out := cloneMap(container)
-	grouped, _ := out["groupedModels"].(map[string]any)
-	if grouped == nil {
-		grouped = map[string]any{}
-	} else {
-		grouped = cloneMap(grouped)
-	}
-
-	added := false
+	grouped := objectOrEmpty(response["groupedModels"])
+	initial := len(grouped)
 	for _, group := range groups {
 		if group.GroupKey == "" || len(group.Levels) < 2 {
 			continue
@@ -202,29 +134,19 @@ func injectGroupedModels(container map[string]any, groups []byokModelGroup) map[
 		if _, exists := grouped[group.GroupKey]; exists {
 			continue
 		}
-		levels := make([]any, 0, len(group.Levels))
+		levels := make([]map[string]string, 0, len(group.Levels))
 		for _, lv := range group.Levels {
-			levels = append(levels, map[string]any{
-				"thinkingSuffix":      lv.Suffix,
-				"thinkingDisplayName": lv.DisplayName,
-			})
+			levels = append(levels, map[string]string{"thinkingSuffix": lv.Suffix, "thinkingDisplayName": lv.DisplayName})
 		}
-		entry := map[string]any{
-			"displayName":             group.DisplayName,
-			"supportedThinkingLevels": levels,
-		}
+		entry := jsonwire.Object{"displayName": jsonwire.Scalar(group.DisplayName), "supportedThinkingLevels": catalogJSON(levels)}
 		if group.DefaultSuffix != "" {
-			entry["defaultThinkingSuffix"] = group.DefaultSuffix
+			entry["defaultThinkingSuffix"] = jsonwire.Scalar(group.DefaultSuffix)
 		}
-		grouped[group.GroupKey] = entry
-		added = true
+		grouped[group.GroupKey] = catalogJSON(entry)
 	}
-	if !added {
-		return container
+	if len(grouped) > initial {
+		response["groupedModels"] = catalogJSON(grouped)
 	}
-
-	out["groupedModels"] = grouped
-	return out
 }
 
 func buildBYOKGroupedModels(records []byokVariantRecord) []byokModelGroup {
@@ -261,7 +183,7 @@ func buildBYOKGroupedModels(records []byokVariantRecord) []byokModelGroup {
 				}
 			}
 			if baseName == "" {
-				if dn, _ := rec.entry["displayName"].(string); dn != "" {
+				if dn, _ := rec.entry.String("displayName"); dn != "" {
 					baseName = strings.TrimSpace(model.StripDisplayLevelSuffix(dn))
 				}
 			}
@@ -413,33 +335,33 @@ func thinkingLevelDefaultRank(level model.ReasoningLevel, _ string) int {
 }
 
 // catalogKeyOf 返回条目的 catalogKey，优先 catalogKey 字段。
-func catalogKeyOf(entry map[string]any) string {
-	if v, ok := entry["catalogKey"].(string); ok {
+func catalogKeyOf(entry jsonwire.Object) string {
+	if v, ok := entry.String("catalogKey"); ok {
 		return v
 	}
 	return catalogModelIDOf(entry)
 }
 
 // catalogModelIDOf 返回条目的目录模型 ID。
-func catalogModelIDOf(entry map[string]any) string {
-	if v, ok := entry["id"].(string); ok {
+func catalogModelIDOf(entry jsonwire.Object) string {
+	if v, ok := entry.String("id"); ok {
 		return model.NormalizeModelID(v)
 	}
 	return ""
 }
 
 // entryKeyOf 返回条目在 models 字典中的键。
-func entryKeyOf(entry map[string]any) string {
-	if v, ok := entry["catalogKey"].(string); ok && v != "" {
+func entryKeyOf(entry jsonwire.Object) string {
+	if v, ok := entry.String("catalogKey"); ok && v != "" {
 		return v
 	}
-	if v, ok := entry["id"].(string); ok && v != "" {
+	if v, ok := entry.String("id"); ok && v != "" {
 		return v
 	}
 	return catalogModelIDOf(entry)
 }
 
-func agentRoleIDs(entries []map[string]any) (agentIDs, otherIDs []string) {
+func agentRoleIDs(entries []jsonwire.Object) (agentIDs, otherIDs []string) {
 	for _, entry := range entries {
 		if strings.HasSuffix(catalogKeyOf(entry), "-tiered") {
 			continue
@@ -457,7 +379,7 @@ func agentRoleIDs(entries []map[string]any) (agentIDs, otherIDs []string) {
 	return agentIDs, otherIDs
 }
 
-func entryHasRole(entry map[string]any, role string) bool {
+func entryHasRole(entry jsonwire.Object, role string) bool {
 	for _, r := range toStringList(entry["roles"]) {
 		if strings.EqualFold(r, role) {
 			return true
@@ -466,38 +388,16 @@ func entryHasRole(entry map[string]any, role string) bool {
 	return false
 }
 
-func toStringList(v any) []string {
-	switch raw := v.(type) {
-	case []string:
-		return append([]string{}, raw...)
-	case []any:
-		out := make([]string, 0, len(raw))
-		for _, item := range raw {
-			if s, ok := item.(string); ok {
-				out = append(out, s)
-			}
-		}
-		return out
+func toStringList(raw json.RawMessage) []string {
+	items := jsonwire.Array(raw)
+	if items == nil {
+		return nil
 	}
-	return nil
-}
-
-func removeAllStrings(list []string, removals []string) []string {
-	if len(removals) == 0 {
-		return list
-	}
-	out := make([]string, 0, len(list))
-	for _, item := range list {
-		if !slices.Contains(removals, item) {
-			out = append(out, item)
+	out := make([]string, 0, len(items))
+	for _, value := range items {
+		if text, ok := jsonwire.String(value); ok {
+			out = append(out, text)
 		}
 	}
 	return out
-}
-
-func cloneMap(src map[string]any) map[string]any {
-	if src == nil {
-		return map[string]any{}
-	}
-	return maps.Clone(src)
 }

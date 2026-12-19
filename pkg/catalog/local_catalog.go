@@ -2,10 +2,12 @@ package catalog
 
 import (
 	"cmp"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -14,12 +16,12 @@ import (
 
 // BuildLocalCatalogResponse 生成 `/v1/models` 的本地目录响应报文。
 func BuildLocalCatalogResponse(cfg *model.AppConfig, officialOccupiedOpt ...map[string]bool) (string, error) {
-	return buildLocalCatalogFromRoot(map[string]any{"models": []any{}}, cfg, false, officialOccupiedOpt...)
+	return buildLocalCatalog(cfg, false, false, officialOccupiedOpt...)
 }
 
 // BuildCLIGatewayCatalog 只为 agy Gateway 的 /v1beta/models 适配输入预算。
 func BuildCLIGatewayCatalog(cfg *model.AppConfig, officialOccupiedOpt ...map[string]bool) (string, error) {
-	return buildLocalCatalogFromRoot(map[string]any{"models": []any{}}, cfg, true, officialOccupiedOpt...)
+	return buildLocalCatalog(cfg, false, true, officialOccupiedOpt...)
 }
 
 // BuildFallbackCatalog 生成「上游目录不可用」时的兜底目录。
@@ -28,53 +30,36 @@ func BuildCLIGatewayCatalog(cfg *model.AppConfig, officialOccupiedOpt ...map[str
 // 否则使用 {"models":[]}（OpenAI 风格 /v1/models）。
 // 两种形态都会注入本地自定义模型，保证宿主断网时仍能看到 BYOK 模型。
 func BuildFallbackCatalog(cfg *model.AppConfig, cloudCode bool, officialOccupiedOpt ...map[string]bool) (string, error) {
-	if cloudCode {
-		return buildLocalCatalogFromRoot(map[string]any{
-			"response": map[string]any{"models": map[string]any{}},
-		}, cfg, false, officialOccupiedOpt...)
-	}
-	return BuildLocalCatalogResponse(cfg, officialOccupiedOpt...)
+	return buildLocalCatalog(cfg, cloudCode, false, officialOccupiedOpt...)
 }
 
-// InjectCustomModels 把本地 BYOK 路由变体注入目录根。
-//
-// 与本地目录共用同一套条目构造（catalogKey = 变体 ID），并补齐角色引用与分层档位引用。
-// 官方目录（含 response 信封）与本地目录（models 数组/字典）两种形态都支持。
-func InjectCustomModels(root map[string]any, cfg *model.AppConfig, officialOccupiedOpt ...map[string]bool) {
+// 官方信封按 ID 写入字典，CLI 和本地 /v1/models 保持模型数组。
+func buildLocalCatalog(cfg *model.AppConfig, cloudCode, cliGateway bool, occupied ...map[string]bool) (string, error) {
+	doc := catalogDocument{root: make(jsonwire.Object), wrapped: cloudCode}
+	if cloudCode {
+		doc.response = make(jsonwire.Object)
+		doc.models = make(jsonwire.Object)
+	} else {
+		doc.response = doc.root
+		doc.list = []json.RawMessage{}
+	}
+	doc.injectCustomModels(cfg, cliGateway, occupied...)
+	return doc.render("")
+}
+
+func (doc *catalogDocument) injectCustomModels(cfg *model.AppConfig, cliGateway bool, occupied ...map[string]bool) {
 	if cfg == nil {
 		return
 	}
-	officialOccupied := model.NormalizeModelIDSet(
-		append([]map[string]bool{CollectOfficialRuntimeModelIDs(root, customCatalogKeys(cfg)...)}, officialOccupiedOpt...)...,
-	)
-	// 定位内容容器：优先 response 子对象（fetchAvailableModels 信封）
-	container := root
-	nestedKey := ""
-	if nested, ok := root["response"].(map[string]any); ok {
-		container = nested
-		nestedKey = "response"
+	if doc.models == nil && doc.list == nil && !doc.response.Present("models") {
+		doc.models = make(jsonwire.Object)
 	}
-	if container["models"] == nil {
-		container["models"] = map[string]any{}
-	}
-
-	officialIcons := extractOfficialIconsByProvider(container)
-	entries, groups := buildLocalCatalogEntriesForContainer(cfg, container, officialIcons, false, officialOccupied)
-	if len(entries) == 0 {
+	if len(cfg.ModelRouteVariants) == 0 {
 		return
 	}
-
-	final := mergeCatalogEntries(container, entries, groups...)
-
-	if nestedKey == "response" {
-		root["response"] = final
-		return
-	}
-	for key := range root {
-		delete(root, key)
-	}
-	for key, value := range final {
-		root[key] = value
+	entries, groups := buildLocalCatalogEntriesForContainer(cfg, *doc, extractOfficialIconsByProvider(doc.models), cliGateway, occupied...)
+	if len(entries) > 0 {
+		doc.mergeEntries(entries, groups)
 	}
 }
 
@@ -111,54 +96,28 @@ func HasCustomModels(cfg *model.AppConfig) bool {
 	return false
 }
 
-func buildLocalCatalogFromRoot(root map[string]any, cfg *model.AppConfig, cliGateway bool, officialOccupiedOpt ...map[string]bool) (string, error) {
-	// 先按官方目录口径应用压缩策略指派。
-	applyCompressionPolicies(root, cfg.CompressionPolicyAssignments)
-
-	hasResponse := false
-	container := root
-	if nested, ok := root["response"].(map[string]any); ok && nested["models"] != nil {
-		container = nested
-		hasResponse = true
-	}
-
-	entries, groups := buildLocalCatalogEntriesForContainer(cfg, container, extractOfficialIconsByProvider(container), cliGateway, officialOccupiedOpt...)
-	if len(entries) == 0 {
-		return marshalIndent(root)
-	}
-
-	final := mergeCatalogEntries(container, entries, groups...)
-
-	if hasResponse {
-		root["response"] = final
-		return marshalIndent(root)
-	}
-
-	return marshalIndent(final)
-}
-
 type byokVariantRecord struct {
 	variant          model.ModelRouteVariant
 	binding          *model.ProviderModelBinding
 	provider         *model.Provider
-	entry            map[string]any
+	entry            jsonwire.Object
 	groupDisplayName string
 }
 
 func buildLocalCatalogEntriesForContainer(
 	cfg *model.AppConfig,
-	container map[string]any,
+	doc catalogDocument,
 	officialIcons map[string]catalogIconDetails,
 	cliGateway bool,
 	officialOccupiedOpt ...map[string]bool,
-) ([]map[string]any, []byokModelGroup) {
+) ([]jsonwire.Object, []byokModelGroup) {
 	effectiveRuntimeIDs := model.ResolveEffectiveRuntimeModelIDs(cfg, officialOccupiedOpt...)
 	if len(effectiveRuntimeIDs) == 0 {
 		return nil, []byokModelGroup{}
 	}
 	bindings := indexCatalogBindings(cfg)
 	policies := indexCatalogPolicies(cfg.CompressionPolicyAssignments)
-	var entries []map[string]any
+	var entries []jsonwire.Object
 	var records []byokVariantRecord
 	for _, variant := range cfg.ModelRouteVariants {
 		if !variant.Enabled || variant.Kind == model.ModelVariantTiered || variant.BindingID == nil {
@@ -176,7 +135,7 @@ func buildLocalCatalogEntriesForContainer(
 		entry := buildCatalogEntry(variant, *source.binding, *source.provider, policy, officialIcons)
 		if cliGateway && policy != nil && entry["modelExperiments"] != nil {
 			if input, _ := source.binding.TokenLimits.CLIGatewayWindow(policy.MaxTokenLimit); input > 0 {
-				entry["inputTokenLimit"] = input
+				entry["inputTokenLimit"] = jsonwire.Scalar(input)
 			}
 		}
 		entries = append(entries, entry)
@@ -185,7 +144,7 @@ func buildLocalCatalogEntriesForContainer(
 		})
 	}
 
-	disambiguateBYOKCatalogDisplayNames(records, container, customCatalogKeys(cfg))
+	disambiguateBYOKCatalogDisplayNames(records, doc, customCatalogKeys(cfg))
 	return entries, buildBYOKGroupedModels(records)
 }
 
@@ -267,7 +226,7 @@ func buildCatalogEntry(
 	provider model.Provider,
 	policy *model.ModelCompressionPolicy,
 	officialIcons map[string]catalogIconDetails,
-) map[string]any {
+) jsonwire.Object {
 	catalogModelID := model.CatalogKey(variant)
 	runtimeModelID := model.EffectiveRuntimeModelID(variant)
 	limits := binding.TokenLimits
@@ -282,56 +241,56 @@ func buildCatalogEntry(
 		displayName = binding.EffectiveDisplayName()
 	}
 
-	entry := map[string]any{
-		"id":                         catalogModelID,
-		"catalogKey":                 catalogModelID,
-		"runtimeModelId":             runtimeModelID,
-		"providerModelId":            binding.ProviderModelID,
-		"variantId":                  variant.VariantID,
-		"bindingId":                  binding.BindingID,
-		"name":                       "models/" + runtimeModelID,
-		"model":                      runtimeModelID,
-		"planModel":                  runtimeModelID,
-		"requestedModel":             runtimeModelID,
-		"displayName":                displayName,
-		"description":                fmt.Sprintf("Custom BYOK Model (Provider: %s)", provider.Name),
-		"apiProvider":                "API_PROVIDER_GOOGLE_GEMINI",
-		"modelProvider":              providerModelProvider(provider.Protocol),
-		"recommended":                false,
-		"supportsImages":             slices.Contains(capabilities.InputModalities, model.ModelModalityImage),
-		"supportsAudio":              slices.Contains(capabilities.InputModalities, model.ModelModalityAudio),
-		"supportsVideo":              slices.Contains(capabilities.InputModalities, model.ModelModalityVideo),
-		"supportsTools":              capabilities.Tools,
-		"supportsThinking":           capabilities.Reasoning.Supported != nil && *capabilities.Reasoning.Supported,
-		"roles":                      lowerCatalogValues(capabilities.Roles),
-		"inputModalities":            lowerCatalogValues(capabilities.InputModalities),
-		"outputModalities":           lowerCatalogValues(capabilities.OutputModalities),
-		"supportedMimeTypes":         mimeTypeMap(capabilities.InputMimeTypes),
-		"supportedGenerationMethods": []string{"generateContent", "streamGenerateContent"},
+	entry := jsonwire.Object{
+		"id":                         jsonwire.Scalar(catalogModelID),
+		"catalogKey":                 jsonwire.Scalar(catalogModelID),
+		"runtimeModelId":             jsonwire.Scalar(runtimeModelID),
+		"providerModelId":            jsonwire.Scalar(binding.ProviderModelID),
+		"variantId":                  jsonwire.Scalar(variant.VariantID),
+		"bindingId":                  jsonwire.Scalar(binding.BindingID),
+		"name":                       jsonwire.Scalar("models/" + runtimeModelID),
+		"model":                      jsonwire.Scalar(runtimeModelID),
+		"planModel":                  jsonwire.Scalar(runtimeModelID),
+		"requestedModel":             jsonwire.Scalar(runtimeModelID),
+		"displayName":                jsonwire.Scalar(displayName),
+		"description":                jsonwire.Scalar(fmt.Sprintf("Custom BYOK Model (Provider: %s)", provider.Name)),
+		"apiProvider":                jsonwire.Scalar("API_PROVIDER_GOOGLE_GEMINI"),
+		"modelProvider":              jsonwire.Scalar(providerModelProvider(provider.Protocol)),
+		"recommended":                jsonwire.Scalar(false),
+		"supportsImages":             jsonwire.Scalar(slices.Contains(capabilities.InputModalities, model.ModelModalityImage)),
+		"supportsAudio":              jsonwire.Scalar(slices.Contains(capabilities.InputModalities, model.ModelModalityAudio)),
+		"supportsVideo":              jsonwire.Scalar(slices.Contains(capabilities.InputModalities, model.ModelModalityVideo)),
+		"supportsTools":              jsonwire.Scalar(capabilities.Tools),
+		"supportsThinking":           jsonwire.Scalar(capabilities.Reasoning.Supported != nil && *capabilities.Reasoning.Supported),
+		"roles":                      catalogJSON(lowerCatalogValues(capabilities.Roles)),
+		"inputModalities":            catalogJSON(lowerCatalogValues(capabilities.InputModalities)),
+		"outputModalities":           catalogJSON(lowerCatalogValues(capabilities.OutputModalities)),
+		"supportedMimeTypes":         catalogJSON(mimeTypeMap(capabilities.InputMimeTypes)),
+		"supportedGenerationMethods": catalogJSON([]string{"generateContent", "streamGenerateContent"}),
 	}
 	if contextWindow != nil {
-		entry["contextWindow"] = *contextWindow
+		entry["contextWindow"] = jsonwire.Scalar(*contextWindow)
 	}
 	if inputLimit != nil {
-		entry["inputTokenLimit"] = *inputLimit
-		entry["maxTokens"] = *inputLimit
+		entry["inputTokenLimit"] = jsonwire.Scalar(*inputLimit)
+		entry["maxTokens"] = jsonwire.Scalar(*inputLimit)
 	}
 	if outputLimit != nil {
-		entry["outputTokenLimit"] = *outputLimit
-		entry["maxOutputTokens"] = *outputLimit
+		entry["outputTokenLimit"] = jsonwire.Scalar(*outputLimit)
+		entry["maxOutputTokens"] = jsonwire.Scalar(*outputLimit)
 	}
 	if capabilities.Reasoning.Supported != nil && *capabilities.Reasoning.Supported {
-		entry["thinkingBudget"] = effectiveThinkingBudget(binding, variant.ReasoningProfile)
+		entry["thinkingBudget"] = jsonwire.Scalar(effectiveThinkingBudget(binding, variant.ReasoningProfile))
 		if minBudget := minThinkingBudget(variant.ReasoningProfile, capabilities.Reasoning); minBudget != nil {
-			entry["minThinkingBudget"] = *minBudget
+			entry["minThinkingBudget"] = jsonwire.Scalar(*minBudget)
 		}
 	}
 	if name := strings.TrimSpace(provider.Name); name != "" {
-		entry["tagTitle"] = name
-		entry["tagDescription"] = "BYOK"
+		entry["tagTitle"] = jsonwire.Scalar(name)
+		entry["tagDescription"] = jsonwire.Scalar("BYOK")
 	}
 	if iconDetails := resolveBYOKIconDetails(binding, provider, displayName, officialIcons); len(iconDetails) > 0 {
-		entry["iconDetails"] = iconDetails
+		entry["iconDetails"] = catalogJSON(iconDetails)
 	}
 
 	var resolved *model.ModelCompressionPolicy
@@ -339,7 +298,7 @@ func buildCatalogEntry(
 		resolved = model.ResolveEffectiveCompressionPolicy(policy, contextWindow, outputLimit)
 	}
 	if resolved != nil {
-		entry["modelExperiments"] = checkpointExperiments(resolved)
+		entry["modelExperiments"] = catalogJSON(checkpointExperiments(resolved))
 	}
 
 	return entry
@@ -428,8 +387,8 @@ func lowerCatalogValues[T ~string](values []T) []string {
 	return out
 }
 
-func mimeTypeMap(mimes []string) map[string]any {
-	out := make(map[string]any, len(mimes))
+func mimeTypeMap(mimes []string) map[string]bool {
+	out := make(map[string]bool, len(mimes))
 	for _, m := range mimes {
 		if m == "" {
 			continue

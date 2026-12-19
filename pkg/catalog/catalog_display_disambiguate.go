@@ -7,16 +7,17 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // disambiguateBYOKCatalogDisplayNames 仅在展示名与其他 BYOK 来源或官方目录冲突时，
 // 在 Fast / 推理档位后缀前追加安全的供应商标识；不改动模型 ID、槽位或原始配置。
-func disambiguateBYOKCatalogDisplayNames(records []byokVariantRecord, container map[string]any, excludeCustomKeys []string) {
+func disambiguateBYOKCatalogDisplayNames(records []byokVariantRecord, doc catalogDocument, excludeCustomKeys []string) {
 	if len(records) == 0 {
 		return
 	}
-	official := collectOfficialCatalogDisplayNames(container, excludeCustomKeys)
+	official := collectOfficialCatalogDisplayNames(doc, excludeCustomKeys)
 	type display struct {
 		base, suffix, full, source string
 		candidate                  string
@@ -25,8 +26,7 @@ func disambiguateBYOKCatalogDisplayNames(records []byokVariantRecord, container 
 	names := make([]display, len(records))
 	uses := make(displayNameUses, len(records))
 	for i, rec := range records {
-		raw, _ := rec.entry["displayName"].(string)
-		raw = strings.TrimSpace(raw)
+		raw := strings.TrimSpace(rec.entry.Text("displayName"))
 		base, suffix := splitBYOKDisplaySuffix(raw, rec.variant.Fast)
 		source := byokDisplaySourceKey(rec)
 		names[i] = display{base: base, suffix: suffix, full: raw, source: source}
@@ -66,7 +66,7 @@ func disambiguateBYOKCatalogDisplayNames(records []byokVariantRecord, container 
 		if base == p.base || uses.conflicts(base, base+p.suffix, fast, official) {
 			base += " #" + shortCatalogSourceTag(records[i])
 		}
-		records[i].entry["displayName"] = base + p.suffix
+		records[i].entry["displayName"] = jsonwire.Scalar(base + p.suffix)
 		if fast {
 			base += " Fast"
 		}
@@ -103,11 +103,9 @@ func (uses displayNameUses) conflicts(base, full string, fast bool, official map
 		official[fullKey] || official[baseKey] || (fast && official[normalizeDisplayKey(base+" Fast")])
 }
 
-func collectOfficialCatalogDisplayNames(container map[string]any, excludeCustomKeys []string) map[string]bool {
+func collectOfficialCatalogDisplayNames(doc catalogDocument, excludeCustomKeys []string) map[string]bool {
 	out := make(map[string]bool)
-	if container == nil {
-		return out
-	}
+
 	excluded := make(map[string]bool, len(excludeCustomKeys))
 	for _, k := range excludeCustomKeys {
 		if k != "" {
@@ -124,45 +122,17 @@ func collectOfficialCatalogDisplayNames(container map[string]any, excludeCustomK
 			out[normalizeDisplayKey(stripped)] = true
 		}
 	}
-	switch models := container["models"].(type) {
-	case map[string]any:
-		for key, val := range models {
-			if excluded[key] {
-				continue
-			}
-			item, ok := val.(map[string]any)
-			if !ok {
-				continue
-			}
-			if excluded[catalogKeyOf(item)] {
-				continue
-			}
-			if dn, _ := item["displayName"].(string); dn != "" {
-				recordName(dn)
-			}
+	doc.visitModels(func(key string, item jsonwire.Object) {
+		if excluded[catalogKeyOf(item)] {
+			return
 		}
-	case []any:
-		for _, val := range models {
-			item, ok := val.(map[string]any)
-			if !ok {
-				continue
-			}
-			if excluded[catalogKeyOf(item)] || excluded[catalogModelIDOf(item)] {
-				continue
-			}
-			if dn, _ := item["displayName"].(string); dn != "" {
-				recordName(dn)
-			}
+		if doc.models != nil && excluded[key] || doc.list != nil && excluded[catalogModelIDOf(item)] {
+			return
 		}
-	}
-	if grouped, ok := container["groupedModels"].(map[string]any); ok {
-		for _, val := range grouped {
-			if item, ok := val.(map[string]any); ok {
-				if dn, _ := item["displayName"].(string); dn != "" {
-					recordName(dn)
-				}
-			}
-		}
+		recordName(item.Text("displayName"))
+	})
+	for _, raw := range doc.response.Object("groupedModels") {
+		recordName(jsonwire.ViewObject(raw).Text("displayName"))
 	}
 	return out
 }
