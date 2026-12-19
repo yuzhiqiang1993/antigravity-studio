@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/accountmgr"
 )
 
 // MyGo 强类型桌面事件通道声明
@@ -217,7 +218,7 @@ func (eb *EventBus) EmitQuotaRefreshState(state model.QuotaRefreshState) {
 
 // EmitAccountListChanged 派发脱敏账号列表及当前凭据可用性，不修改输入账号。
 func (eb *EventBus) EmitAccountListChanged(accounts []model.AccountInfo) {
-	emitToVisibleWindows(eb, MyGoEventAccountListUpdate, accountsForIPC(accounts))
+	emitToVisibleWindows(eb, MyGoEventAccountListUpdate, accountmgr.ListForIPC(accounts))
 	eb.notifyTrayListeners()
 }
 
@@ -257,7 +258,7 @@ func (eb *EventBus) EmitConfigChanged(cfg model.AppConfig) {
 // EmitOAuthCompleted 向主窗口派发 Google OAuth 授权完成事件，账号沿用 IPC 脱敏投影。
 func (eb *EventBus) EmitOAuthCompleted(event model.OAuthCompletedEvent) {
 	if event.Account != nil {
-		account := accountForIPC(*event.Account)
+		account := accountmgr.ForIPC(*event.Account)
 		event.Account = &account
 	}
 	emitToMainWindow(eb, MyGoEventOAuthCompleted, event)

@@ -1,318 +1,136 @@
 package service
 
 import (
-	"context"
-	"encoding/json"
-	"fmt"
-	"log"
-	"strings"
-	"time"
-
-	"github.com/egoist/mygo"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/accountmgr"
 )
 
-// =========================================================================
-// 3. 多账号管理与配额大盘 (Multi-Account & Quota Pool)
-// =========================================================================
-
-// accountForIPC 从真实凭据计算可用性，再清空 Token；不修改仓储或调用方持有的账号。
-func accountForIPC(account model.AccountInfo) model.AccountInfo {
-	account.HasUsableCredential = pool.HasUsableCredential(account)
-	account.HasRefreshToken = strings.TrimSpace(account.Tokens.RefreshToken) != ""
-	account.Tokens = model.OAuthTokens{}
-	return account
-}
-
-func accountsForIPC(accounts []model.AccountInfo) []model.AccountInfo {
-	projected := make([]model.AccountInfo, len(accounts))
-	for i, account := range accounts {
-		projected[i] = accountForIPC(account)
+func (s *StudioService) accounts() *accountmgr.Service {
+	a := &accountmgr.Service{
+		Accounts: s.accountStore, Config: s.configStore, Identities: s.identities, Pool: s.accountPool,
+		Clients: s.clientRegistry, OAuth: s.oauthManager, Wake: s.accountWake, Screening: s.claudeScreening,
+		HostSync: s.hostAccountSync, Processes: s.processManager, Ownership: s.ownershipStore, Credentials: s.systemCredentials,
+		Catalog: s.catalogProbe, Sync: &s.syncCoord, Tasks: &s.lifecycle, Quotas: s.quotaService,
+		Window: s.window, UserAgent: s.officialUserAgentProvider, GatewayPort: s.gatewayPort, EnforceRelay: s.enforceRelayAccountCountGuard,
+		HostChanged: func() { s.upstream().HostAccountChanged() }, Notify: s.notifyDesktop,
 	}
-	return projected
+	if s.eventBus != nil {
+		a.Events = s.eventBus
+	}
+	return a
 }
 
 // GetAccounts 获取所有账号列表（Token 脱敏，附带实时凭据可用性）。
 func (s *StudioService) GetAccounts() []model.AccountInfo {
-	return accountsForIPC(s.accountStore.GetAccounts())
+	return accountmgr.ListForIPC(s.accountStore.AccountsSnapshotReadOnly())
 }
 
 // DebugAccountAPI 调试指定账号的白名单上游接口，仅开发者模式可用。
 // targetModel 为可选的目标模型 ID（当 endpoint 为 streamGenerateContent 时生效；为空时自动选用账号实际可用模型）。
 func (s *StudioService) DebugAccountAPI(accountID string, endpoint string, targetModel ...string) (*model.AccountAPIDebugResult, error) {
-	var modelID string
-	if len(targetModel) > 0 {
-		modelID = targetModel[0]
-	}
-	return debugAccountAPI(s, accountID, endpoint, modelID)
+	return s.accounts().DebugAccountAPI(accountID, endpoint, targetModel...)
 }
 
 // GetTopRelayBackupAccounts 返回模型或模型族的接力候选预览，不修改配置或服务绑定。
 func (s *StudioService) GetTopRelayBackupAccounts(hostAccountID string, modelID string) []model.AccountInfo {
-	if s.accountPool == nil {
-		return []model.AccountInfo{}
-	}
-	return accountsForIPC(s.accountPool.GetTopRelayBackupAccounts(hostAccountID, modelID))
+	return s.accounts().GetTopRelayBackupAccounts(hostAccountID, modelID)
 }
 
 // GetActiveRelayAssignments 获取当前活跃的代跑接力绑定清单
 // 结果附带宿主让位原因，供账号卡片区分“官方限流 / 额度告急 / 待命中”。
 func (s *StudioService) GetActiveRelayAssignments() []model.RelayServingAssignment {
-	if s.accountPool == nil {
-		return []model.RelayServingAssignment{}
-	}
-	return s.accountPool.AnnotateSuspendedReasons(s.accountPool.GetActiveRelayAssignments())
+	return s.accounts().GetActiveRelayAssignments()
 }
 
 // GetAccountPoolCooldownScopes 返回各账号当前因 429 限流冷却、配额版本锁或断路器熔断而不可用的作用域映射。
 func (s *StudioService) GetAccountPoolCooldownScopes() map[string][]string {
-	if s.accountPool == nil {
-		return map[string][]string{}
-	}
-	return s.accountPool.GetCooldownScopesByAccount()
-}
-
-func emitAccountMutation(s *StudioService, emitServing bool) {
-	s.enforceRelayAccountCountGuard()
-	if s.eventBus != nil && s.accountStore != nil {
-		s.eventBus.EmitAccountListChanged(s.accountStore.GetAccounts())
-		if emitServing {
-			s.eventBus.EmitAccountPoolServingChanged()
-		}
-	}
+	return s.accounts().GetAccountPoolCooldownScopes()
 }
 
 // SaveAccount 新增或更新账号
 func (s *StudioService) SaveAccount(acc model.AccountInfo) error {
-	if err := s.accountStore.SaveAccount(acc); err != nil {
-		return err
-	}
-	s.syncCoord.ClearAccountTombstones(acc.Profile.Email)
-	pruneStaleAccountProxyClients(s)
-	emitAccountMutation(s, true)
-	return nil
-}
-
-func pruneStaleAccountProxyClients(s *StudioService) {
-	if s == nil || s.clientRegistry == nil || s.accountStore == nil {
-		return
-	}
-	s.clientRegistry.PruneUnusedProxyClients(s.accountStore.AccountsSnapshotReadOnly())
+	return s.accounts().SaveAccount(acc)
 }
 
 // DeleteAccount 删除指定账号
 func (s *StudioService) DeleteAccount(id string) error {
-	var deletedEmail string
-	if s.accountStore != nil {
-		for _, a := range s.accountStore.GetAccounts() {
-			if a.ID == id || strings.EqualFold(strings.TrimSpace(a.Profile.Email), strings.TrimSpace(id)) {
-				deletedEmail = a.Profile.Email
-				break
-			}
-		}
-	}
-	if err := s.accountStore.DeleteAccount(id); err != nil {
-		return err
-	}
-	if deletedEmail != "" {
-		s.syncCoord.RecordAccountDeletions(deletedEmail)
-	}
-	pruneStaleAccountProxyClients(s)
-	emitAccountMutation(s, true)
-	return nil
+	return s.accounts().DeleteAccount(id)
 }
 
 // SetPrimaryAccount 设为主账号
 func (s *StudioService) SetPrimaryAccount(id string) error {
-	if err := s.accountStore.SetPrimaryAccount(id); err != nil {
-		return err
-	}
-	if s.accountPool != nil {
-		s.accountPool.ClearCooldown(id)
-		s.accountPool.CheckAndRestoreHostRelay()
-	}
-	emitAccountMutation(s, true)
-	return nil
-}
-
-func emitAccountStoreAndPoolChanged(s *StudioService) {
-	if s.eventBus != nil {
-		s.eventBus.EmitAccountListChanged(s.accountStore.GetAccounts())
-		s.eventBus.EmitAccountPoolServingChanged()
-	}
+	return s.accounts().SetPrimaryAccount(id)
 }
 
 // TogglePinAccount 切换账号的置顶状态
 func (s *StudioService) TogglePinAccount(id string) error {
-	if err := s.accountStore.TogglePinAccount(id); err != nil {
-		return err
-	}
-	emitAccountStoreAndPoolChanged(s)
-	return nil
+	return s.accounts().TogglePinAccount(id)
 }
 
 // CleanInvalidAccounts 清理所有错误或过期的失效账号
 func (s *StudioService) CleanInvalidAccounts() (int, error) {
-	beforeEmails := map[string]bool{}
-	if s.accountStore != nil {
-		for _, a := range s.accountStore.GetAccounts() {
-			if email := strings.ToLower(strings.TrimSpace(a.Profile.Email)); email != "" {
-				beforeEmails[email] = true
-			}
-		}
-	}
-	count, err := s.accountStore.CleanInvalidAccounts()
-	if err != nil {
-		return 0, err
-	}
-	if count > 0 {
-		if s.accountStore != nil && len(beforeEmails) > 0 {
-			for _, a := range s.accountStore.GetAccounts() {
-				delete(beforeEmails, strings.ToLower(strings.TrimSpace(a.Profile.Email)))
-			}
-			var removed []string
-			for email := range beforeEmails {
-				removed = append(removed, email)
-			}
-			s.syncCoord.RecordAccountDeletions(removed...)
-		}
-		pruneStaleAccountProxyClients(s)
-	}
-	emitAccountMutation(s, true)
-	return count, nil
+	return s.accounts().CleanInvalidAccounts()
 }
 
 // GetCustomTags 获取全局自定义分类标签列表
 func (s *StudioService) GetCustomTags() []string {
-	if s.accountStore == nil {
-		return []string{}
-	}
-	return s.accountStore.GetCustomTags()
+	return s.accounts().GetCustomTags()
 }
 
 // GetSuppressedHostSyncEmails 获取用户主动删除后暂停宿主自动同步的邮箱列表
 func (s *StudioService) GetSuppressedHostSyncEmails() []string {
-	if s.accountStore == nil {
-		return []string{}
-	}
-	return s.accountStore.GetSuppressedHostSyncEmails()
+	return s.accounts().GetSuppressedHostSyncEmails()
 }
 
 // CreateCustomTag 创建全局自定义分类标签
 func (s *StudioService) CreateCustomTag(tag string) error {
-	if err := s.accountStore.CreateCustomTag(tag); err != nil {
-		return err
-	}
-	emitAccountStoreAndPoolChanged(s)
-	return nil
+	return s.accounts().CreateCustomTag(tag)
 }
 
 // RenameCustomTag 重命名全局自定义标签并级联更新所有引用该标签的账号
 func (s *StudioService) RenameCustomTag(oldTag, newTag string) error {
-	if err := s.accountStore.RenameCustomTag(oldTag, newTag); err != nil {
-		return err
-	}
-	emitAccountStoreAndPoolChanged(s)
-	return nil
+	return s.accounts().RenameCustomTag(oldTag, newTag)
 }
 
 // DeleteCustomTag 删除全局自定义分类标签并级联移除
 func (s *StudioService) DeleteCustomTag(tag string) error {
-	if err := s.accountStore.DeleteCustomTag(tag); err != nil {
-		return err
-	}
-	emitAccountStoreAndPoolChanged(s)
-	return nil
+	return s.accounts().DeleteCustomTag(tag)
 }
 
 // UpdateAccountTags 更新账号标签与备注
 func (s *StudioService) UpdateAccountTags(id string, tags []string, note string) error {
-	if err := s.accountStore.UpdateAccountTags(id, tags, note); err != nil {
-		return err
-	}
-	emitAccountStoreAndPoolChanged(s)
-	return nil
+	return s.accounts().UpdateAccountTags(id, tags, note)
 }
 
 // UpdateAccountNote 单独更新账号自定义备注（空串清除），保留既有标签不变
 func (s *StudioService) UpdateAccountNote(id string, note string) error {
-	if err := s.accountStore.UpdateAccountNote(id, note); err != nil {
-		return err
-	}
-	emitAccountStoreAndPoolChanged(s)
-	return nil
+	return s.accounts().UpdateAccountNote(id, note)
 }
 
 // UpdateAccountUltraTier 更新账号的 Ultra 倍率档位标记（"5x" | "20x" | ""，空串恢复自动识别）
 func (s *StudioService) UpdateAccountUltraTier(id string, ultraTier string) error {
-	if err := s.accountStore.UpdateAccountUltraTier(id, ultraTier); err != nil {
-		return err
-	}
-	emitAccountStoreAndPoolChanged(s)
-	return nil
+	return s.accounts().UpdateAccountUltraTier(id, ultraTier)
 }
 
 // UpdateAccountProxyConfig 更新单个账号的专属出站代理配置
 func (s *StudioService) UpdateAccountProxyConfig(id string, proxyConfig *model.AccountProxyConfig) error {
-	normalized, err := normalizeAccountProxyConfig(proxyConfig, s.gatewayPort())
-	if err != nil {
-		return err
-	}
-	if err := s.accountStore.UpdateAccountProxyConfig(id, normalized); err != nil {
-		return err
-	}
-	pruneStaleAccountProxyClients(s)
-	emitAccountStoreAndPoolChanged(s)
-	return nil
+	return s.accounts().UpdateAccountProxyConfig(id, proxyConfig)
 }
 
 // StartGoogleOAuth 启动本地回调监听并生成 Google 授权 URL
 func (s *StudioService) StartGoogleOAuth(openBrowser bool) (*auth.OAuthURLResponse, error) {
-	return s.oauthManager.StartOAuthFlow(openBrowser)
+	return s.accounts().StartGoogleOAuth(openBrowser)
 }
 
 // CancelOAuthFlow 取消当前正在进行的 Google OAuth 流程
 func (s *StudioService) CancelOAuthFlow() {
-	s.oauthManager.CancelAuthorization()
+	s.accounts().CancelOAuthFlow()
 }
 
 // WaitForOAuthResult 供前端显式挂起等待 OAuth 结果
 func (s *StudioService) WaitForOAuthResult(timeoutSeconds int) (*model.AccountInfo, error) {
-	if timeoutSeconds <= 0 {
-		timeoutSeconds = 120
-	}
-	acc, err := s.oauthManager.WaitForOAuthResult(time.Duration(timeoutSeconds) * time.Second)
-	if err != nil {
-		return nil, err
-	}
-	if acc != nil {
-		if err := s.accountStore.SaveAccount(*acc); err != nil {
-			return nil, err
-		}
-		s.syncCoord.ClearAccountTombstones(acc.Profile.Email)
-		emitAccountMutation(s, true)
-		refreshQuotaAfterSignIn(s, acc)
-		projected := accountForIPC(*acc)
-		return &projected, nil
-	}
-	return nil, nil
-}
-
-// refreshQuotaAfterSignIn 新账号入池后主动拉取一次额度，
-// 避免账号卡片停留在“配额未知”直到下一次定时轮询。
-// 异步执行：不拖慢登录返回；失败只记日志，不影响账号入池。
-func refreshQuotaAfterSignIn(s *StudioService, acc *model.AccountInfo) {
-	if acc == nil || s.quotaService == nil {
-		return
-	}
-	accountID := acc.ID
-	s.spawnBackground(false, false, func(ctx context.Context) {
-		if err := s.quotaService.RefreshAfterSignIn(ctx, accountID); err != nil {
-			log.Printf("[Quota] 账号 %s 登录后首次额度刷新失败: %v", accountID, err)
-		}
-	})
+	return s.accounts().WaitForOAuthResult(timeoutSeconds)
 }
 
 // SubmitOAuthCode 提交授权码换取 Token 并保存新账号
@@ -320,221 +138,165 @@ func refreshQuotaAfterSignIn(s *StudioService, acc *model.AccountInfo) {
 // 入参既可能是纯 code，也可能是浏览器地址栏里的完整回调 URL，
 // 必须统一提取后再向 Google 换票。
 func (s *StudioService) SubmitOAuthCode(rawInput string) (*model.AccountInfo, error) {
-	code, err := auth.ExtractAuthCode(rawInput)
-	if err != nil {
-		return nil, err
-	}
-	manager := s.oauthManager
-	acc, err := manager.ExchangeTokenAndFetchProfile(code)
-	if err != nil {
-		return nil, err
-	}
-	// 手动换票已成功，关闭本次授权启动的本地回调监听
-	manager.CancelAuthorization()
-	if err := s.accountStore.SaveAccount(*acc); err != nil {
-		return nil, fmt.Errorf("保存新账号失败: %w", err)
-	}
-	s.syncCoord.ClearAccountTombstones(acc.Profile.Email)
-	emitAccountMutation(s, true)
-	refreshQuotaAfterSignIn(s, acc)
-	projected := accountForIPC(*acc)
-	return &projected, nil
+	return s.accounts().SubmitOAuthCode(rawInput)
 }
 
 // ImportBatchInput 批量解析并并发导入输入内容（支持多行 Token、email:token、JSON 及备份数据）
 func (s *StudioService) ImportBatchInput(rawText string) (*auth.BatchImportResult, error) {
-	res, err := s.oauthManager.ImportBatchRawTextContext(s.operationContext(), rawText)
-	if err != nil {
-		return nil, err
-	}
-	if res != nil {
-		if len(res.ImportedAccounts) > 0 {
-			imported, storeErrors, err := s.accountStore.ImportAuthenticatedAccountsPartial(res.ImportedAccounts)
-			if err != nil {
-				return nil, err
-			}
-			res.ImportedAccounts = imported
-			if len(storeErrors) > 0 {
-				res.Errors = append(res.Errors, storeErrors...)
-			}
-			res.SuccessCount = len(imported)
-			res.FailedCount = len(res.Errors)
-			if len(imported) > 0 {
-				var emails []string
-				for _, a := range imported {
-					emails = append(emails, a.Profile.Email)
-				}
-				s.syncCoord.ClearAccountTombstones(emails...)
-				emitAccountMutation(s, true)
-			}
-		}
-		projected := *res
-		projected.ImportedAccounts = accountsForIPC(res.ImportedAccounts)
-		return &projected, nil
-	}
-	return nil, nil
+	return s.accounts().ImportBatchInput(rawText)
 }
 
 // GetAccountToken 仅在用户明确复制凭据时读取指定账号的 Token，不通过列表或事件下发。
 func (s *StudioService) GetAccountToken(accountID string) (string, error) {
-	for _, account := range s.accountStore.GetAccounts() {
-		if account.ID != accountID {
-			continue
-		}
-		if token := strings.TrimSpace(account.Tokens.RefreshToken); token != "" {
-			return token, nil
-		}
-		if pool.HasUsableCredential(account) {
-			return strings.TrimSpace(account.Tokens.AccessToken), nil
-		}
-		return "", fmt.Errorf("该账号暂无有效 Token")
-	}
-	return "", fmt.Errorf("account not found: %s", accountID)
+	return s.accounts().GetAccountToken(accountID)
 }
 
 // ExportAccounts 将当前全部账号安全导出为紧凑 JSON 格式
 func (s *StudioService) ExportAccounts() (string, error) {
-	accounts := s.accountStore.GetAccounts()
-	exportList := make([]map[string]string, 0, len(accounts))
-	for _, acc := range accounts {
-		if strings.TrimSpace(acc.Tokens.RefreshToken) == "" {
-			continue
-		}
-		item := map[string]string{
-			"email":         acc.Profile.Email,
-			"refresh_token": acc.Tokens.RefreshToken,
-			"refreshToken":  acc.Tokens.RefreshToken,
-		}
-		if name := strings.TrimSpace(acc.Profile.Name); name != "" {
-			item["name"] = name
-		}
-		if acc.CustomNote != nil && strings.TrimSpace(*acc.CustomNote) != "" {
-			item["custom_note"] = strings.TrimSpace(*acc.CustomNote)
-		}
-		exportList = append(exportList, item)
-	}
-	bytes, err := json.MarshalIndent(exportList, "", "  ")
-	if err != nil {
-		return "", err
-	}
-	return string(bytes), nil
+	return s.accounts().ExportAccounts()
 }
 
 // ExportAccountsForFormat 按目标格式导出凭据；refresh_tokens 仅用于复制，CPA 多账号须使用文件导出。
 func (s *StudioService) ExportAccountsForFormat(format string) (string, error) {
-	format, err := normalizeAccountExportFormat(format)
-	if err != nil {
-		return "", err
-	}
-	if format == "studio" {
-		return s.ExportAccounts()
-	}
-	return formatAccountExport(format, exportableAccounts(s.accountStore.GetAccounts()))
+	return s.accounts().ExportAccountsForFormat(format)
 }
 
 // ExportAccountsToFile 安全导出凭据文件；CPA 多账号返回新建目录路径，取消时返回空路径。
 func (s *StudioService) ExportAccountsToFile(format string, title string) (string, error) {
-	return exportAccountsToFile(s, format, title, mygo.Dialog.Save, mygo.Dialog.Open)
+	return s.accounts().ExportAccountsToFile(format, title)
 }
 
 // ImportAccounts 批量导入外部账号 JSON
 func (s *StudioService) ImportAccounts(jsonContent string) (int, error) {
-	trimmed := strings.TrimSpace(jsonContent)
-	if trimmed == "" {
-		return 0, nil
-	}
+	return s.accounts().ImportAccounts(jsonContent)
+}
 
-	// 在完整备份分支前校验平台，避免第三方记录借助 profile 字段绕过凭据边界。
-	entries, parseErr := auth.ParseWithError(trimmed)
+// QuickWakeAccount 快捷唤醒指定单账号（支持 targets 并发探测与独立生命周期）。
+func (s *StudioService) QuickWakeAccount(accountID string, targets []model.AccountWakeTarget, prompt string) (*model.AccountWakeItemState, error) {
+	return s.accounts().QuickWakeAccount(accountID, targets, prompt)
+}
 
-	// 1. 尝试作为完整的 model.AccountInfo 备份数组反序列化
-	var fullAccounts []model.AccountInfo
-	if err := json.Unmarshal([]byte(trimmed), &fullAccounts); err == nil && len(fullAccounts) > 0 && fullAccounts[0].Profile.Email != "" {
-		if parseErr != nil {
-			// 原生完整备份允许仅含 AT；只有完全不带第三方格式标记时才保留此兼容路径。
-			var records []map[string]json.RawMessage
-			if err := json.Unmarshal([]byte(trimmed), &records); err != nil {
-				return 0, parseErr
-			}
-			for _, record := range records {
-				for _, key := range []string{"type", "platform", "credentials"} {
-					if _, exists := record[key]; exists {
-						return 0, parseErr
-					}
-				}
-			}
-		}
-		for i := range fullAccounts {
-			if fullAccounts[i].ID == "" && strings.TrimSpace(fullAccounts[i].Profile.Email) != "" {
-				fullAccounts[i].ID = auth.NewAccountID(fullAccounts[i].Profile.Email)
-			}
-		}
-		count, err := s.accountStore.SaveAccountsBatch(fullAccounts)
-		if err != nil {
-			return 0, err
-		}
-		if count > 0 {
-			var emails []string
-			for _, a := range fullAccounts {
-				emails = append(emails, a.Profile.Email)
-			}
-			s.syncCoord.ClearAccountTombstones(emails...)
-			pruneStaleAccountProxyClients(s)
-			emitAccountMutation(s, true)
-		}
-		return count, nil
-	}
+// StopQuickWakeAccount 中止指定单账号的快捷唤醒任务。
+func (s *StudioService) StopQuickWakeAccount(accountID string) error {
+	return s.accounts().StopQuickWakeAccount(accountID)
+}
 
-	// 2. 使用已经过结构与平台校验的紧凑凭据/文本解析结果
-	if parseErr != nil {
-		return 0, parseErr
-	}
-	if len(entries) == 0 {
-		return 0, fmt.Errorf("未能从输入中识别出有效的账号凭据")
-	}
+// PrepareAccountWake 初始化账号唤醒选择态与进度快照。
+func (s *StudioService) PrepareAccountWake(accounts []model.AccountWakeSelectionAccount) model.AccountWakeProgress {
+	return s.accounts().PrepareAccountWake(accounts)
+}
 
-	batch := make([]model.AccountInfo, 0, len(entries))
-	for _, entry := range entries {
-		email := strings.TrimSpace(entry.Email)
-		token := strings.TrimSpace(entry.Token)
-		if token == "" {
-			continue
-		}
-		if email == "" {
-			continue
-		}
+// SetAccountWakeSelection 设置唤醒账号的选中态；传空 accountIDs 表示全选或全不选。
+func (s *StudioService) SetAccountWakeSelection(accountIDs []string, selected bool) model.AccountWakeProgress {
+	return s.accounts().SetAccountWakeSelection(accountIDs, selected)
+}
 
-		acc := model.AccountInfo{
-			ID: auth.NewAccountID(email),
-			Profile: model.AccountProfile{
-				Email: email,
-				Name:  entry.Name,
-				Tier:  model.TierPro,
-			},
-			Tokens: model.OAuthTokens{
-				RefreshToken: token,
-			},
-			Status:   model.AccountStatusActive,
-			IsActive: false,
-		}
-		if entry.CustomNote != "" {
-			note := entry.CustomNote
-			acc.CustomNote = &note
-		}
-		batch = append(batch, acc)
-	}
-	count, err := s.accountStore.SaveAccountsBatch(batch)
-	if err != nil {
-		return 0, err
-	}
-	if count > 0 {
-		var emails []string
-		for _, a := range batch {
-			emails = append(emails, a.Profile.Email)
-		}
-		s.syncCoord.ClearAccountTombstones(emails...)
-		pruneStaleAccountProxyClients(s)
-		emitAccountMutation(s, true)
-	}
-	return count, nil
+// StartAccountWake 启动后端托管的批量账号唤醒任务。
+func (s *StudioService) StartAccountWake(req model.AccountWakeRequest) error {
+	return s.accounts().StartAccountWake(req)
+}
+
+// StopAccountWake 中止当前批量唤醒任务。
+func (s *StudioService) StopAccountWake() model.AccountWakeProgress {
+	return s.accounts().StopAccountWake()
+}
+
+// GetAccountWakeProgress 返回当前批量唤醒进度。
+func (s *StudioService) GetAccountWakeProgress() model.AccountWakeProgress {
+	return s.accounts().GetAccountWakeProgress()
+}
+
+// GetAvailableClaudeModels 获取候选 Claude 官方模型
+func (s *StudioService) GetAvailableClaudeModels() []auth.ClaudeModelOption {
+	return s.accounts().GetAvailableClaudeModels()
+}
+
+// PrepareClaudeScreening 初始化 Claude 批量筛查进度状态
+func (s *StudioService) PrepareClaudeScreening(defaultRounds, modelCount int) auth.ClaudeScreeningProgress {
+	return s.accounts().PrepareClaudeScreening(defaultRounds, modelCount)
+}
+
+// ToggleClaudeScreeningAccount 切换筛查单个账号的选中态
+func (s *StudioService) ToggleClaudeScreeningAccount(accountID string, isSelected bool) {
+	s.accounts().ToggleClaudeScreeningAccount(accountID, isSelected)
+}
+
+// SetAllClaudeScreeningSelected 批量切换筛查账号全选/全不选
+func (s *StudioService) SetAllClaudeScreeningSelected(selected bool) {
+	s.accounts().SetAllClaudeScreeningSelected(selected)
+}
+
+// StartClaudeScreening 启动 Claude 批量发信筛查
+func (s *StudioService) StartClaudeScreening(modelIDs []string, rounds, concurrency int) error {
+	return s.accounts().StartClaudeScreening(modelIDs, rounds, concurrency)
+}
+
+// StopClaudeScreening 中止正在进行的 Claude 筛查
+func (s *StudioService) StopClaudeScreening() {
+	s.accounts().StopClaudeScreening()
+}
+
+// ApplyClaudeScreeningResults 将筛查出的状态结果批量持久化回写账号库
+func (s *StudioService) ApplyClaudeScreeningResults() (int, error) {
+	return s.accounts().ApplyClaudeScreeningResults()
+}
+
+// GetClaudeScreeningProgress 查询当前 Claude 筛查的实时进度
+func (s *StudioService) GetClaudeScreeningProgress() auth.ClaudeScreeningProgress {
+	return s.accounts().GetClaudeScreeningProgress()
+}
+
+// GetHostActiveEmails 返回宿主当前（含 60s 宽限期）的活跃登录邮箱。
+func (s *StudioService) GetHostActiveEmails() map[string]string {
+	return accountmgr.ActiveEmails(s.hostAccountSync)
+}
+
+// SyncHostAccounts 立即触发一次宿主账号同步。
+func (s *StudioService) SyncHostAccounts() []model.AccountInfo {
+	return s.accounts().SyncHostAccounts()
+}
+
+// SwitchAccount 逐项更新认证并处理宿主，单项失败不撤销其他已完成项。
+func (s *StudioService) SwitchAccount(req model.AccountSwitchRequest) (*model.AccountSwitchReport, error) {
+	return s.accounts().SwitchAccount(req)
+}
+
+// GetQuotas 获取所有账号配额快照
+func (s *StudioService) GetQuotas() map[string]model.AccountQuotaSnapshot {
+	return s.accountStore.GetQuotas()
+}
+
+// GetQuotaRefreshStates 获取后台调度的真实倒计时和在途状态，不请求上游。
+func (s *StudioService) GetQuotaRefreshStates() map[string]model.QuotaRefreshState {
+	return s.quotaPoller.RefreshStates()
+}
+
+// RefreshQuotas 向 Google 官方上游真实拉取所有账号的最新配额。
+func (s *StudioService) RefreshQuotas() (map[string]model.QuotaRefreshResult, error) {
+	return s.quotaService.RefreshAll(s.operationContext())
+}
+
+// RefreshQuotasWithOptions 向 Google 官方上游拉取全部可刷新账号配额，并按需附带 TOS 服务可用性检测。
+func (s *StudioService) RefreshQuotasWithOptions(checkAvailability bool) (map[string]model.QuotaRefreshResult, error) {
+	return s.quotaService.RefreshAllWithOptions(s.operationContext(), checkAvailability)
+}
+
+// RefreshAccountQuota 单独向 Google 官方上游真实拉取指定账号的最新配额。
+func (s *StudioService) RefreshAccountQuota(accountID string) (*model.QuotaRefreshResult, error) {
+	return s.quotaService.RefreshAccount(s.operationContext(), accountID)
+}
+
+// RefreshAccountQuotaWithOptions 单独拉取指定账号最新配额，并按需附带 TOS 服务可用性检测。
+func (s *StudioService) RefreshAccountQuotaWithOptions(accountID string, checkAvailability bool) (*model.QuotaRefreshResult, error) {
+	return s.quotaService.RefreshAccountWithOptions(s.operationContext(), accountID, checkAvailability)
+}
+
+// CheckAccountAvailability 单独对指定账号发送一次推理探针，检测反重力 TOS 服务是否可用。
+func (s *StudioService) CheckAccountAvailability(accountID string) (*model.AccountAvailabilityCheckResult, error) {
+	return s.quotaService.CheckAccountAvailability(s.operationContext(), accountID)
+}
+
+// ClaimAccountBankedQuotaReset 为指定账号核销一枚预存配额重置券并返回最新配额快照。
+func (s *StudioService) ClaimAccountBankedQuotaReset(accountID string, resetID string) (*model.AccountQuotaSnapshot, error) {
+	return s.quotaService.ClaimBankedQuotaReset(s.operationContext(), accountID, resetID)
 }

@@ -27,7 +27,7 @@ func (s *StudioService) upstream() *catalogmgr.Service {
 		ProbeContext: func() network.OutboundProbe { return outboundProbe(s) },
 		CanNotify:    func() bool { return canSendBackgroundDesktopNotice(s) },
 		RefreshToken: func(ctx context.Context, token string) (string, error) {
-			return refreshAccountTokenContext(s, ctx, token)
+			return s.accounts().RefreshToken(ctx, token)
 		},
 		RefreshQuota: func(id string, since time.Time) { refreshAccountQuotaAsync(s, id, since) },
 		UpdateConfig: s.updateConfigAndWakePoller,

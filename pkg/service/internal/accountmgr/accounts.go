@@ -1,0 +1,223 @@
+package accountmgr
+
+import (
+	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
+)
+
+// ForIPC 从真实凭据计算可用性，再清空 Token；不修改仓储或调用方持有的账号。
+func ForIPC(account model.AccountInfo) model.AccountInfo {
+	account.HasUsableCredential = pool.HasUsableCredential(account)
+	account.HasRefreshToken = strings.TrimSpace(account.Tokens.RefreshToken) != ""
+	account.Tokens = model.OAuthTokens{}
+	return account
+}
+
+func ListForIPC(accounts []model.AccountInfo) []model.AccountInfo {
+	projected := make([]model.AccountInfo, len(accounts))
+	for i, account := range accounts {
+		projected[i] = store.SnapshotAccount(ForIPC(account))
+	}
+	return projected
+}
+
+// GetTopRelayBackupAccounts 返回模型或模型族的接力候选预览，不修改配置或服务绑定。
+func (s *Service) GetTopRelayBackupAccounts(hostAccountID string, modelID string) []model.AccountInfo {
+	if s.Pool == nil {
+		return []model.AccountInfo{}
+	}
+	return ListForIPC(s.Pool.GetTopRelayBackupAccounts(hostAccountID, modelID))
+}
+
+// GetActiveRelayAssignments 获取当前活跃的代跑接力绑定清单
+// 结果附带宿主让位原因，供账号卡片区分“官方限流 / 额度告急 / 待命中”。
+func (s *Service) GetActiveRelayAssignments() []model.RelayServingAssignment {
+	if s.Pool == nil {
+		return []model.RelayServingAssignment{}
+	}
+	return s.Pool.AnnotateSuspendedReasons(s.Pool.GetActiveRelayAssignments())
+}
+
+// GetAccountPoolCooldownScopes 返回各账号当前因 429 限流冷却、配额版本锁或断路器熔断而不可用的作用域映射。
+func (s *Service) GetAccountPoolCooldownScopes() map[string][]string {
+	if s.Pool == nil {
+		return map[string][]string{}
+	}
+	return s.Pool.GetCooldownScopesByAccount()
+}
+
+func (s *Service) emitMutation() {
+	s.EnforceRelay()
+	s.emitStoreChanged()
+}
+
+// AccountsChanged 在导入或恢复整批账号后清理失效的专属代理，再通知调度与界面。
+func (s *Service) AccountsChanged() {
+	s.pruneClients()
+	s.emitMutation()
+}
+
+// SaveAccount 新增或更新账号
+func (s *Service) SaveAccount(acc model.AccountInfo) error {
+	if err := s.Accounts.SaveAccount(acc); err != nil {
+		return err
+	}
+	s.Sync.ClearAccountTombstones(acc.Profile.Email)
+	s.AccountsChanged()
+	return nil
+}
+
+func (s *Service) pruneClients() {
+	if s == nil || s.Clients == nil || s.Accounts == nil {
+		return
+	}
+	s.Clients.PruneUnusedProxyClients(s.Accounts.AccountsSnapshotReadOnly())
+}
+
+// DeleteAccount 删除指定账号
+func (s *Service) DeleteAccount(id string) error {
+	var deletedEmail string
+	if s.Accounts != nil {
+		for _, a := range s.Accounts.AccountsSnapshotReadOnly() {
+			if a.ID == id || strings.EqualFold(strings.TrimSpace(a.Profile.Email), strings.TrimSpace(id)) {
+				deletedEmail = a.Profile.Email
+				break
+			}
+		}
+	}
+	if err := s.Accounts.DeleteAccount(id); err != nil {
+		return err
+	}
+	if deletedEmail != "" {
+		s.Sync.RecordAccountDeletions(deletedEmail)
+	}
+	s.AccountsChanged()
+	return nil
+}
+
+// SetPrimaryAccount 设为主账号
+func (s *Service) SetPrimaryAccount(id string) error {
+	if err := s.Accounts.SetPrimaryAccount(id); err != nil {
+		return err
+	}
+	if s.Pool != nil {
+		s.Pool.ClearCooldown(id)
+		s.Pool.CheckAndRestoreHostRelay()
+	}
+	s.emitMutation()
+	return nil
+}
+
+func (s *Service) emitStoreChanged() {
+	if s.Events != nil && s.Accounts != nil {
+		s.Events.EmitAccountListChanged(s.Accounts.AccountsSnapshotReadOnly())
+		s.Events.EmitAccountPoolServingChanged()
+	}
+}
+
+func (s *Service) afterEdit(err error) error {
+	if err == nil {
+		s.emitStoreChanged()
+	}
+	return err
+}
+
+// TogglePinAccount 切换账号的置顶状态
+func (s *Service) TogglePinAccount(id string) error {
+	return s.afterEdit(s.Accounts.TogglePinAccount(id))
+}
+
+// CleanInvalidAccounts 清理所有错误或过期的失效账号
+func (s *Service) CleanInvalidAccounts() (int, error) {
+	beforeEmails := map[string]bool{}
+	if s.Accounts != nil {
+		for _, a := range s.Accounts.AccountsSnapshotReadOnly() {
+			if email := strings.ToLower(strings.TrimSpace(a.Profile.Email)); email != "" {
+				beforeEmails[email] = true
+			}
+		}
+	}
+	count, err := s.Accounts.CleanInvalidAccounts()
+	if err != nil {
+		return 0, err
+	}
+	if count > 0 {
+		if s.Accounts != nil && len(beforeEmails) > 0 {
+			for _, a := range s.Accounts.AccountsSnapshotReadOnly() {
+				delete(beforeEmails, strings.ToLower(strings.TrimSpace(a.Profile.Email)))
+			}
+			var removed []string
+			for email := range beforeEmails {
+				removed = append(removed, email)
+			}
+			s.Sync.RecordAccountDeletions(removed...)
+		}
+		s.pruneClients()
+	}
+	s.emitMutation()
+	return count, nil
+}
+
+// GetCustomTags 获取全局自定义分类标签列表
+func (s *Service) GetCustomTags() []string {
+	if s.Accounts == nil {
+		return []string{}
+	}
+	return s.Accounts.GetCustomTags()
+}
+
+// GetSuppressedHostSyncEmails 获取用户主动删除后暂停宿主自动同步的邮箱列表
+func (s *Service) GetSuppressedHostSyncEmails() []string {
+	if s.Accounts == nil {
+		return []string{}
+	}
+	return s.Accounts.GetSuppressedHostSyncEmails()
+}
+
+// CreateCustomTag 创建全局自定义分类标签
+func (s *Service) CreateCustomTag(tag string) error {
+	return s.afterEdit(s.Accounts.CreateCustomTag(tag))
+}
+
+// RenameCustomTag 重命名全局自定义标签并级联更新所有引用该标签的账号
+func (s *Service) RenameCustomTag(oldTag, newTag string) error {
+	return s.afterEdit(s.Accounts.RenameCustomTag(oldTag, newTag))
+}
+
+// DeleteCustomTag 删除全局自定义分类标签并级联移除
+func (s *Service) DeleteCustomTag(tag string) error {
+	return s.afterEdit(s.Accounts.DeleteCustomTag(tag))
+}
+
+// UpdateAccountTags 更新账号标签与备注
+func (s *Service) UpdateAccountTags(id string, tags []string, note string) error {
+	return s.afterEdit(s.Accounts.UpdateAccountTags(id, tags, note))
+}
+
+// UpdateAccountNote 单独更新账号自定义备注（空串清除），保留既有标签不变
+func (s *Service) UpdateAccountNote(id string, note string) error {
+	return s.afterEdit(s.Accounts.UpdateAccountNote(id, note))
+}
+
+// UpdateAccountUltraTier 更新账号的 Ultra 倍率档位标记（"5x" | "20x" | ""，空串恢复自动识别）
+func (s *Service) UpdateAccountUltraTier(id string, ultraTier string) error {
+	return s.afterEdit(s.Accounts.UpdateAccountUltraTier(id, ultraTier))
+}
+
+// UpdateAccountProxyConfig 更新单个账号的专属出站代理配置
+func (s *Service) UpdateAccountProxyConfig(id string, proxyConfig *model.AccountProxyConfig) error {
+	normalized, err := network.NormalizeAccountProxyConfig(proxyConfig, s.GatewayPort())
+	if err != nil {
+		return err
+	}
+	if err := s.Accounts.UpdateAccountProxyConfig(id, normalized); err != nil {
+		return err
+	}
+	s.pruneClients()
+	s.emitStoreChanged()
+	return nil
+}

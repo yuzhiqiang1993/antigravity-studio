@@ -14,7 +14,7 @@ func (s *StudioService) providers() *providers.Service {
 		GatewayPort: s.gatewayPort, Window: s.window, UserAgent: s.officialUserAgentProvider,
 		Update: s.updateConfigAndWakePoller,
 		RefreshToken: func(ctx context.Context, token string) (string, error) {
-			return refreshAccountTokenContext(s, ctx, token)
+			return s.accounts().RefreshToken(ctx, token)
 		},
 	}
 }

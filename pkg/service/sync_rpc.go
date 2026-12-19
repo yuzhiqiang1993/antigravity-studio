@@ -22,8 +22,7 @@ func newSyncCoordinator(s *StudioService) syncmgr.Coordinator {
 		OfficialIDs:  func() map[string]bool { return s.catalogProbe.OfficialRuntimeModelIDs() },
 		UpdateConfig: s.updateConfigWithAccounts,
 		AccountsChanged: func(added []string) {
-			pruneStaleAccountProxyClients(s)
-			emitAccountMutation(s, true)
+			s.accounts().AccountsChanged()
 			for _, id := range added {
 				refreshAccountQuotaAsync(s, id, time.Now().Add(-5*time.Second))
 			}
