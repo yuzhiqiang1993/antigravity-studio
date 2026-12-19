@@ -149,7 +149,7 @@ func applyAnthropicThinkingAndMaxTokens(
 		}
 	}
 	if mapping != nil && mapping.Kind == "budget_tokens" {
-		if raw, ok := mapping.Value.(float64); ok {
+		if raw, ok := mapping.DeclaredBudget(); ok {
 			budget = int(raw)
 			hasBudget = true
 		}
@@ -187,7 +187,7 @@ func applyAnthropicThinkingAndMaxTokens(
 			body.Thinking = &anthropicThinking{Type: "adaptive"}
 		case "effort":
 			body.Thinking = &anthropicThinking{Type: "adaptive"}
-			if effort, ok := mapping.Value.(string); ok && effort != "" {
+			if effort, ok := mapping.Value.Text(); ok && effort != "" {
 				body.OutputConfig = map[string]string{"effort": effort}
 			}
 		}

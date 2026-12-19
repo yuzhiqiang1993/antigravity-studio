@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/sse"
@@ -292,7 +293,7 @@ func TestCriticalInputRejections(t *testing.T) {
 		cfg := cfgStore.Get()
 		cfg.ProviderModelBindings[0].TokenLimits.InputTokenLimit = &limit
 		cfg.ProviderModelBindings[0].TokenLimits.InputTokenLimitSource = model.TokenLimitSourceCatalog
-		cfg.ProviderModelBindings[0].Tokenizer = map[string]any{"encoding": "cl100k_base"}
+		cfg.ProviderModelBindings[0].Tokenizer = jsonwire.Value(`{"encoding":"cl100k_base"}`)
 		if err := cfgStore.Save(cfg); err != nil {
 			t.Fatalf("save token limit: %v", err)
 		}

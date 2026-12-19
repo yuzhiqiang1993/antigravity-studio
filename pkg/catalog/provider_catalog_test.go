@@ -57,7 +57,7 @@ func TestParseModelCatalogReasoningAndModalities(t *testing.T) {
 	if len(codex.SupportedReasoningLevels) != 2 || codex.SupportedReasoningLevels[0] != "high" || codex.SupportedReasoningLevels[1] != "x_high" {
 		t.Fatalf("unexpected SupportedReasoningLevels: %v", codex.SupportedReasoningLevels)
 	}
-	if codex.ReasoningMappings["x_high"].Kind != "effort" || codex.ReasoningMappings["x_high"].Value != "xhigh" {
+	if value, ok := codex.ReasoningMappings["x_high"].MappingValueAsString(); !ok || codex.ReasoningMappings["x_high"].Kind != "effort" || value != "xhigh" {
 		t.Fatalf("unexpected x_high mapping: %+v", codex.ReasoningMappings["x_high"])
 	}
 	if codex.SupportsVision == nil || !*codex.SupportsVision {
@@ -72,7 +72,7 @@ func TestParseModelCatalogReasoningAndModalities(t *testing.T) {
 	if opus.MinThinkingBudget == nil || *opus.MinThinkingBudget != 1024 {
 		t.Fatalf("expected MinThinkingBudget=1024, got %v", opus.MinThinkingBudget)
 	}
-	if opus.ReasoningMappings["high"].Kind != "budget_tokens" || opus.ReasoningMappings["high"].Value != 16384 {
+	if value, ok := opus.ReasoningMappings["high"].MappingValueAsInt(); !ok || opus.ReasoningMappings["high"].Kind != "budget_tokens" || value != 16384 {
 		t.Fatalf("unexpected anthropic high mapping: %+v", opus.ReasoningMappings["high"])
 	}
 	if opus.ReasoningMappings["adaptive"].Kind != "adaptive" {

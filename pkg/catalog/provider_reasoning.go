@@ -240,7 +240,7 @@ func (c *reasoningCollector) addLevel(level string, budget *int) {
 	}
 	if budget != nil && (*budget > 0 || *budget == -1) &&
 		(c.protocol == model.ProtocolAnthropicMessages || c.protocol == model.ProtocolGeminiGenerateContent) {
-		c.mappings[level] = model.ReasoningMapping{Kind: "budget_tokens", Value: *budget}
+		c.mappings[level] = model.BudgetMapping(*budget)
 		return
 	}
 	if suggested := model.DefaultReasoningMapping(c.protocol, model.ReasoningLevel(level)); suggested != nil {

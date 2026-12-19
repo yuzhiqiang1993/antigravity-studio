@@ -263,9 +263,9 @@ func (r *OfficialIdentityRegistry) CloudCodeHostBuilds() map[string]CloudCodeHos
 	return maps.Clone(r.cloudCodeHostBuilds)
 }
 
-func cloneNonNilMap[K comparable, V any](src map[K]V) map[K]V {
+func cloneNonNilMap[V string | int64 | model.AccountQuotaSnapshot](src map[string]V) map[string]V {
 	if len(src) == 0 {
-		return map[K]V{}
+		return map[string]V{}
 	}
 	return maps.Clone(src)
 }

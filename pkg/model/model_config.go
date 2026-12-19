@@ -1,5 +1,7 @@
 package model
 
+import "github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
+
 type ProviderProtocol = string
 
 const (
@@ -81,11 +83,11 @@ const (
 )
 
 type ReasoningCapability struct {
-	Supported         *bool          `json:"supported,omitempty"`
-	ThinkingBudget    *int           `json:"thinking_budget,omitempty"`
-	MinThinkingBudget *int           `json:"min_thinking_budget,omitempty"`
-	Levels            map[string]any `json:"levels,omitempty"`
-	Type              *string        `json:"type,omitempty"`
+	Supported         *bool                     `json:"supported,omitempty"`
+	ThinkingBudget    *int                      `json:"thinking_budget,omitempty"`
+	MinThinkingBudget *int                      `json:"min_thinking_budget,omitempty"`
+	Levels            map[string]jsonwire.Value `json:"levels,omitempty"`
+	Type              *string                   `json:"type,omitempty"`
 }
 
 type ModelCapabilities struct {
@@ -131,7 +133,7 @@ type ProviderModelBinding struct {
 	Capabilities       ModelCapabilities       `json:"capabilities"`
 	TokenLimits        ModelTokenLimits        `json:"token_limits"`
 	CompressionPolicy  *ModelCompressionPolicy `json:"compression_policy,omitempty"`
-	Tokenizer          any                     `json:"tokenizer,omitempty"`
+	Tokenizer          jsonwire.Value          `json:"tokenizer,omitempty"`
 	ShowFast           bool                    `json:"show_fast,omitempty"` // 额外公布 Fast 变体，保持普通变体不变。
 	Enabled            bool                    `json:"enabled"`
 }
@@ -146,7 +148,7 @@ const (
 
 type ReasoningProfile struct {
 	Level           *ReasoningLevel `json:"level,omitempty"`
-	Mapping         any             `json:"mapping,omitempty"`
+	Mapping         jsonwire.Value  `json:"mapping,omitempty"`
 	BudgetTokens    *int            `json:"budget_tokens,omitempty"`
 	MinBudgetTokens *int            `json:"min_budget_tokens,omitempty"`
 	Source          string          `json:"source"`

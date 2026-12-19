@@ -98,7 +98,7 @@ func BuildGeminiRequestBody(req *NeutralRequest, exec *ResolvedExecution) ([]byt
 	if exec != nil {
 		body.Generation.Thinking.Include = exec.IncludeThoughts
 		if mapping := exec.ReasoningMapping; mapping != nil && mapping.Kind == "budget_tokens" {
-			if budget, ok := mapping.Value.(float64); ok && budget > 0 {
+			if budget, ok := mapping.DeclaredBudget(); ok && budget > 0 {
 				body.Generation.Thinking.Budget = new(int(budget))
 			}
 		}

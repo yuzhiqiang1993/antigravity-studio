@@ -2,7 +2,10 @@ package model
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 )
 
 // 推理档位 → 协议映射解析：
@@ -32,38 +35,68 @@ func AnthropicMaxTokens(requested *int, budget int) int {
 
 // ReasoningMapping 单条推理映射。
 type ReasoningMapping struct {
-	Kind  string `json:"kind"`
-	Value any    `json:"value,omitempty"`
+	Kind           string         `json:"kind"`
+	Value          jsonwire.Value `json:"value,omitempty"`
+	computedBudget bool
 }
 
-// MappingValueAsString 取字符串型映射值。
-func (m ReasoningMapping) MappingValueAsString() (string, bool) {
-	switch v := m.Value.(type) {
-	case string:
-		if strings.TrimSpace(v) == "" {
-			return "", false
-		}
-		return v, true
+// BudgetMapping 用于在本地计算出的整数预算。既有适配器仅将配置中显式声明的
+// 数字再写入原生 thinking 配置，本地预算仍通过 EffectiveBudget 参与钳位。
+func BudgetMapping(budget int) ReasoningMapping {
+	return ReasoningMapping{Kind: "budget_tokens", Value: jsonwire.Value(strconv.Itoa(budget)), computedBudget: true}
+}
+
+func (m ReasoningMapping) DeclaredBudget() (float64, bool) {
+	if m.computedBudget {
+		return 0, false
 	}
-	return "", false
+	if n, ok := jsonwire.Number([]byte(m.Value)); ok {
+		v, err := n.Float64()
+		return v, err == nil
+	}
+	return 0, false
 }
 
-// MappingValueAsInt 取整型映射值。
+func (m ReasoningMapping) MappingValueAsString() (string, bool) {
+	v, ok := m.Value.Text()
+	if !ok || strings.TrimSpace(v) == "" {
+		return "", false
+	}
+	return v, true
+}
+
 func (m ReasoningMapping) MappingValueAsInt() (int, bool) {
-	switch v := m.Value.(type) {
-	case int:
-		return v, true
-	case int64:
-		return int(v), true
-	case float64:
-		return int(v), true
-	case string:
+	if m.computedBudget {
+		v, err := strconv.Atoi(string(m.Value))
+		return v, err == nil
+	}
+	if n, ok := m.DeclaredBudget(); ok {
+		return int(n), true
+	}
+	if text, ok := m.MappingValueAsString(); ok {
 		var n int
-		if _, err := fmt.Sscanf(strings.TrimSpace(v), "%d", &n); err == nil {
+		if _, err := fmt.Sscanf(strings.TrimSpace(text), "%d", &n); err == nil {
 			return n, true
 		}
 	}
 	return 0, false
+}
+
+// 配置中的 mapping 是开放字段。旧版不认识的非对象、额外字段仍可原样保存。
+func (p *ReasoningProfile) ParsedMapping() (ReasoningMapping, bool) {
+	if p == nil || p.Mapping == "" {
+		return ReasoningMapping{}, false
+	}
+	m := mappingFromObject(jsonwire.ViewObject([]byte(p.Mapping)))
+	return m, m.Kind != ""
+}
+
+func mappingFromObject(obj jsonwire.Object) ReasoningMapping {
+	m := ReasoningMapping{Kind: obj.Text("kind")}
+	if obj.Present("value") {
+		m.Value = jsonwire.Value(obj["value"])
+	}
+	return m
 }
 
 // ProtocolValue 返回档位在协议中的字面值。
@@ -102,7 +135,7 @@ func DefaultReasoningMapping(protocol ProviderProtocol, level ReasoningLevel) *R
 		case ReasoningLevelAuto:
 			return nil
 		default:
-			return &ReasoningMapping{Kind: "native_level", Value: protocolValue(level)}
+			return &ReasoningMapping{Kind: "native_level", Value: jsonwire.Value(jsonwire.Scalar(protocolValue(level)))}
 		}
 	case ProtocolAnthropicMessages:
 		switch level {
@@ -113,7 +146,7 @@ func DefaultReasoningMapping(protocol ProviderProtocol, level ReasoningLevel) *R
 		case ReasoningLevelAdaptive:
 			return &ReasoningMapping{Kind: "adaptive"}
 		default:
-			return &ReasoningMapping{Kind: "budget_tokens", Value: anthropicBudget(level)}
+			return new(BudgetMapping(anthropicBudget(level)))
 		}
 	default: // openai_chat_completions / openai_responses
 		switch level {
@@ -122,7 +155,7 @@ func DefaultReasoningMapping(protocol ProviderProtocol, level ReasoningLevel) *R
 		case ReasoningLevelAuto:
 			return nil
 		default:
-			return &ReasoningMapping{Kind: "effort", Value: protocolValue(level)}
+			return &ReasoningMapping{Kind: "effort", Value: jsonwire.Value(jsonwire.Scalar(protocolValue(level)))}
 		}
 	}
 }
@@ -187,15 +220,15 @@ func IsReasoningMappingSupported(protocol ProviderProtocol, mapping ReasoningMap
 //
 // levels 的每个 value 形如 {"kind":"effort","value":"high"}，
 // 无法识别或结构不符时显式报错，避免把脏配置静默吞掉。
-func ParseReasoningMappings(levels map[string]any) (map[ReasoningLevel]ReasoningMapping, error) {
+func ParseReasoningMappings(levels map[string]jsonwire.Value) (map[ReasoningLevel]ReasoningMapping, error) {
 	out := make(map[ReasoningLevel]ReasoningMapping, len(levels))
 	for rawLevel, rawMapping := range levels {
 		level, ok := ParseReasoningLevelKey(rawLevel)
 		if !ok {
 			return nil, fmt.Errorf("未知 reasoning level：%s", rawLevel)
 		}
-		obj, ok := rawMapping.(map[string]any)
-		if !ok {
+		obj := jsonwire.ViewObject([]byte(rawMapping))
+		if obj == nil {
 			return nil, fmt.Errorf("reasoning level %s 必须是对象", rawLevel)
 		}
 		for key := range obj {
@@ -203,15 +236,15 @@ func ParseReasoningMappings(levels map[string]any) (map[ReasoningLevel]Reasoning
 				return nil, fmt.Errorf("reasoning level %s 包含未知字段 %s", rawLevel, key)
 			}
 		}
-		kindRaw, ok := obj["kind"]
+		_, ok = obj["kind"]
 		if !ok {
 			return nil, fmt.Errorf("reasoning level %s 缺少 kind", rawLevel)
 		}
-		kind, ok := kindRaw.(string)
-		if !ok || strings.TrimSpace(kind) == "" {
+		mapping := mappingFromObject(obj)
+		if strings.TrimSpace(mapping.Kind) == "" {
 			return nil, fmt.Errorf("reasoning level %s 的 kind 必须是非空字符串", rawLevel)
 		}
-		out[level] = ReasoningMapping{Kind: kind, Value: obj["value"]}
+		out[level] = mapping
 	}
 	return out, nil
 }
