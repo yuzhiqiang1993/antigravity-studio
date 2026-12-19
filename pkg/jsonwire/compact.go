@@ -32,16 +32,17 @@ func CheckFloatRange(data []byte) error {
 	return nil
 }
 
-// CompactValue 对已验证的工具参数沿用标准解码再编码的数值语义。
-// 字段缺失时保留旧协议中序列化 null 的行为。
-func CompactValue(raw json.RawMessage) string {
+// NormalizeValue 按标准 JSON 解码、重编码的语义归一工具参数。缺失字段沿用 null。
+func NormalizeValue(raw json.RawMessage) (json.RawMessage, error) {
 	if len(raw) == 0 {
-		return "null"
+		return json.RawMessage("null"), nil
 	}
-	result, err := canonical(raw, false)
-	if err != nil {
-		return ""
-	}
+	return canonical(raw, false)
+}
+
+// CompactValue 返回已验证参数的文本表示，供以字符串传递参数的协议使用。
+func CompactValue(raw json.RawMessage) string {
+	result, _ := NormalizeValue(raw)
 	return string(result)
 }
 
@@ -58,7 +59,7 @@ func (f Object) Snapshot() Object {
 	}
 	dst := make(Object, len(f))
 	for key, raw := range f {
-		value, err := canonical(raw, false)
+		value, err := NormalizeValue(raw)
 		if err != nil {
 			return nil
 		}

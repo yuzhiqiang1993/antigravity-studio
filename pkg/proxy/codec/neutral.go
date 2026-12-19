@@ -315,3 +315,23 @@ func IsNormalNeutralFinishReason(reason *string) bool {
 	normalized := NeutralFinishReason(reason)
 	return normalized == "STOP" || normalized == "TOOL_CALL"
 }
+
+// Chat 与 Gemini 的协议错误帧以相同方式补齐默认状态码和消息。
+type upstreamError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+	Type    string `json:"type,omitempty"`
+}
+
+func (c NeutralChunk) upstreamError() upstreamError {
+	status, message := c.ErrStatus, c.ErrMessage
+	if status == 0 {
+		status = 502
+	}
+	if message == "" {
+		message = "上游响应异常"
+	}
+	return upstreamError{Code: status, Message: message}
+}
+
+const doneFrame = "data: [DONE]\n\n"

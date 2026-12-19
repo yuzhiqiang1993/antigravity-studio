@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"unicode"
@@ -16,14 +17,76 @@ import (
 //   - 工具调用参数在本地聚合，候选正常结束时统一成帧；
 //   - 候选完成与流终止解耦，最终帧统一携带 finishReason 与 usageMetadata。
 
-// geminiPendingTool 非流式聚合中的工具调用。
-type geminiPendingTool struct {
-	id        string
-	name      string
-	arguments string
+// 同一套候选结构供流式帧和完整响应使用。text 需要区分未提供与显式空串。
+type geminiPart struct {
+	FunctionCall *geminiFunctionCall `json:"functionCall,omitempty"`
+	InlineData   *geminiInlineData   `json:"inlineData,omitempty"`
+	Text         *string             `json:"text,omitempty"`
+	Thought      bool                `json:"thought,omitempty"`
+	Signature    string              `json:"thoughtSignature,omitempty"`
 }
 
-// 流式参数单独使用 Builder，保留非流式聚合共用的 geminiPendingTool。
+type geminiFunctionCall struct {
+	Args json.RawMessage `json:"args"`
+	ID   string          `json:"id,omitempty"`
+	Name string          `json:"name"`
+}
+
+type geminiInlineData struct {
+	Data     string `json:"data"`
+	MimeType string `json:"mimeType"`
+}
+
+type geminiContent struct {
+	Parts []geminiPart `json:"parts"`
+	Role  string       `json:"role"`
+}
+
+type geminiCandidate struct {
+	Content      geminiContent `json:"content"`
+	FinishReason string        `json:"finishReason,omitempty"`
+	Index        int           `json:"index"`
+}
+
+type geminiResponse struct {
+	Candidates   []geminiCandidate `json:"candidates"`
+	Error        *upstreamError    `json:"error,omitempty"`
+	ModelVersion string            `json:"modelVersion,omitempty"`
+	ResponseID   string            `json:"responseId,omitempty"`
+	Usage        *geminiUsage      `json:"usageMetadata,omitempty"`
+}
+
+type geminiUsage struct {
+	Cached     *int64 `json:"cachedContentTokenCount,omitempty"`
+	Candidates int64  `json:"candidatesTokenCount"`
+	Prompt     int64  `json:"promptTokenCount"`
+	Thoughts   *int64 `json:"thoughtsTokenCount,omitempty"`
+	Total      int64  `json:"totalTokenCount"`
+}
+
+func geminiTextPart(chunk NeutralChunk) geminiPart {
+	part := geminiPart{Text: new(chunk.Text), Thought: chunk.Kind == NeutralChunkReasoning}
+	if part.Thought && chunk.Signature != nil {
+		part.Signature = *chunk.Signature
+	}
+	return part
+}
+
+func modelCandidate(index int, parts []geminiPart, finish string) geminiCandidate {
+	return geminiCandidate{Index: index, Content: geminiContent{Parts: parts, Role: "model"}, FinishReason: finish}
+}
+
+func (p geminiResponse) marshal(cloudCode bool) ([]byte, error) {
+	if !cloudCode {
+		return json.Marshal(p)
+	}
+	return json.Marshal(struct {
+		Metadata struct{}       `json:"metadata"`
+		Response geminiResponse `json:"response"`
+		TraceID  string         `json:"traceId"`
+	}{Response: p})
+}
+
 type geminiPendingStreamTool struct {
 	id        string
 	name      string
@@ -60,9 +123,9 @@ type GeminiStreamEncoder struct {
 	finishReasons     map[int]*string
 	usage             *NeutralUsage
 	finished          bool
-	hasContent        bool
-	toolEmitted       map[int]bool
-	err               error
+
+	toolEmitted map[int]bool
+	err         error
 }
 
 // NewGeminiStreamEncoder 创建 Gemini 编码器。
@@ -91,32 +154,13 @@ func (e *GeminiStreamEncoder) Encode(chunk NeutralChunk) []string {
 		}
 		return nil
 
-	case NeutralChunkText:
+	case NeutralChunkText, NeutralChunkReasoning:
 		if chunk.Text == "" {
 			return nil
 		}
-		e.hasContent = true
-		return []string{e.sse(e.candidatePayload(chunk.Index, []any{
-			map[string]any{"text": chunk.Text},
-		}, nil))}
-
-	case NeutralChunkReasoning:
-		if chunk.Text == "" {
-			return nil
-		}
-		part := map[string]any{"thought": true, "text": chunk.Text}
-		if chunk.Signature != nil && *chunk.Signature != "" {
-			part["thoughtSignature"] = *chunk.Signature
-		}
-		return []string{e.sse(e.candidatePayload(chunk.Index, []any{part}, nil))}
-
+		return e.partFrame(chunk.Index, geminiTextPart(chunk))
 	case NeutralChunkInlineData:
-		return []string{e.sse(e.candidatePayload(chunk.Index, []any{
-			map[string]any{"inlineData": map[string]any{
-				"mimeType": chunk.MimeType,
-				"data":     chunk.Data,
-			}},
-		}, nil))}
+		return e.partFrame(chunk.Index, geminiPart{InlineData: &geminiInlineData{MimeType: chunk.MimeType, Data: chunk.Data}})
 
 	case NeutralChunkToolCall:
 		key := [2]int{chunk.Index, chunk.ToolIndex}
@@ -176,33 +220,17 @@ func (e *GeminiStreamEncoder) Finish() []string {
 		return frames
 	}
 
-	candidates := make([]any, 0, len(e.finishReasons)+1)
-	indexes := e.candidateIndexes()
+	indexes := slices.Sorted(maps.Keys(e.finishReasons))
+	if len(indexes) == 0 {
+		indexes = []int{0}
+	}
+	candidates := make([]geminiCandidate, 0, len(indexes))
 	for _, index := range indexes {
-		reason := e.finishReasonFor(index)
-		candidates = append(candidates, map[string]any{
-			"index": index,
-			"content": map[string]any{
-				"role":  "model",
-				"parts": []any{map[string]any{"text": ""}},
-			},
-			"finishReason": reason,
-		})
+		candidates = append(candidates, modelCandidate(index, []geminiPart{{Text: new("")}}, e.finishReasonFor(index)))
 	}
-
-	payload := map[string]any{"candidates": candidates}
-	if e.modelVersion != "" {
-		payload["modelVersion"] = e.modelVersion
-	}
-	if e.responseID != "" {
-		payload["responseId"] = e.responseID
-	}
-	if e.usage != nil {
-		payload["usageMetadata"] = geminiUsageMetadata(e.usage)
-	}
-	frames = append(frames, e.sse(payload))
+	frames = append(frames, e.sse(geminiResponse{Candidates: candidates, ModelVersion: e.modelVersion, ResponseID: e.responseID, Usage: geminiUsageMetadata(e.usage)}))
 	if !e.cloudCode && !e.JSONOnly {
-		frames = append(frames, "data: [DONE]\n\n")
+		frames = append(frames, doneFrame)
 	}
 	e.finished = true
 	return frames
@@ -222,28 +250,9 @@ func (e *GeminiStreamEncoder) Failure() error {
 // 内部实现
 // ---------------------------------------------------------------------------
 
-func (e *GeminiStreamEncoder) candidatePayload(index int, parts []any, extra map[string]any) map[string]any {
-	payload := map[string]any{
-		"candidates": []any{
-			map[string]any{
-				"index": index,
-				"content": map[string]any{
-					"role":  "model",
-					"parts": parts,
-				},
-			},
-		},
-	}
-	if e.modelVersion != "" {
-		payload["modelVersion"] = e.modelVersion
-	}
-	if e.responseID != "" {
-		payload["responseId"] = e.responseID
-	}
-	for key, value := range extra {
-		payload[key] = value
-	}
-	return payload
+func (e *GeminiStreamEncoder) partFrame(index int, part geminiPart) []string {
+	candidate := modelCandidate(index, []geminiPart{part}, "")
+	return []string{e.sse(geminiResponse{Candidates: []geminiCandidate{candidate}, ModelVersion: e.modelVersion, ResponseID: e.responseID})}
 }
 
 // flushTools 把聚合完成的工具调用编码为 functionCall 帧。
@@ -277,43 +286,14 @@ func (e *GeminiStreamEncoder) flushTools(choiceIndex, toolIndex int) []string {
 			e.finished = true
 			return append(frames, e.errorFrames(NeutralChunk{Kind: NeutralChunkError, ErrMessage: e.err.Error(), ErrStatus: 502})...)
 		}
-		functionCall := map[string]any{"name": pending.name, "args": args}
-		if pending.id != "" {
-			functionCall["id"] = pending.id
-		}
-		// 工具帧不携带 modelVersion
-		payload := map[string]any{
-			"candidates": []any{
-				map[string]any{
-					"index": key[0],
-					"content": map[string]any{
-						"role":  "model",
-						"parts": []any{map[string]any{"functionCall": functionCall}},
-					},
-				},
-			},
-		}
-		frames = append(frames, e.sse(payload))
+		// 工具帧沿用独立的候选，不携带 modelVersion 或 responseId。
+		part := geminiPart{FunctionCall: &geminiFunctionCall{Name: pending.name, ID: pending.id, Args: args}}
+		candidate := modelCandidate(key[0], []geminiPart{part}, "")
+		frames = append(frames, e.sse(geminiResponse{Candidates: []geminiCandidate{candidate}}))
 		pending.emitted = true
 		e.toolEmitted[key[0]] = true
 	}
 	return frames
-}
-
-func (e *GeminiStreamEncoder) candidateIndexes() []int {
-	set := make(map[int]struct{}, len(e.finishReasons)+1)
-	for index := range e.finishReasons {
-		set[index] = struct{}{}
-	}
-	if len(set) == 0 {
-		set[0] = struct{}{}
-	}
-	indexes := make([]int, 0, len(set))
-	for index := range set {
-		indexes = append(indexes, index)
-	}
-	slices.Sort(indexes)
-	return indexes
 }
 
 func (e *GeminiStreamEncoder) finishReasonFor(index int) string {
@@ -325,53 +305,18 @@ func (e *GeminiStreamEncoder) finishReasonFor(index int) string {
 }
 
 func (e *GeminiStreamEncoder) errorFrames(chunk NeutralChunk) []string {
-	message := chunk.ErrMessage
-	if message == "" {
-		message = "上游响应异常"
-	}
-	status := chunk.ErrStatus
-	if status == 0 {
-		status = 502
-	}
-	payload := map[string]any{
-		"candidates": []any{
-			map[string]any{
-				"index": 0,
-				"content": map[string]any{
-					"role":  "model",
-					"parts": []any{map[string]any{"text": fmt.Sprintf("\n\n[上游返回错误 (%d)]: %s", status, message)}},
-				},
-				"finishReason": "OTHER",
-			},
-		},
-		"error": map[string]any{
-			"code":    status,
-			"message": message,
-		},
-	}
-	if e.modelVersion != "" {
-		payload["modelVersion"] = e.modelVersion
-	}
-	if e.responseID != "" {
-		payload["responseId"] = e.responseID
-	}
-	frames := []string{e.sse(payload)}
+	failure := chunk.upstreamError()
+	text := fmt.Sprintf("\n\n[上游返回错误 (%d)]: %s", failure.Code, failure.Message)
+	candidate := modelCandidate(0, []geminiPart{{Text: &text}}, "OTHER")
+	frames := []string{e.sse(geminiResponse{Candidates: []geminiCandidate{candidate}, Error: &failure, ModelVersion: e.modelVersion, ResponseID: e.responseID})}
 	if !e.cloudCode {
-		frames = append(frames, "data: [DONE]\n\n")
+		frames = append(frames, doneFrame)
 	}
 	return frames
 }
 
-func (e *GeminiStreamEncoder) sse(payload map[string]any) string {
-	target := payload
-	if e.cloudCode {
-		target = map[string]any{
-			"response": payload,
-			"traceId":  "",
-			"metadata": map[string]any{},
-		}
-	}
-	raw, err := json.Marshal(target)
+func (e *GeminiStreamEncoder) sse(payload geminiResponse) string {
+	raw, err := payload.marshal(e.cloudCode)
 	if err != nil {
 		return ""
 	}
@@ -379,16 +324,13 @@ func (e *GeminiStreamEncoder) sse(payload map[string]any) string {
 }
 
 // geminiUsageMetadata 生成 Gemini usageMetadata。
-func geminiUsageMetadata(usage *NeutralUsage) map[string]any {
-	var input, cacheRead, cacheWrite, output, reasoning, total int64
+func geminiUsageMetadata(usage *NeutralUsage) *geminiUsage {
+	if usage == nil {
+		return nil
+	}
+	var input, output, reasoning, total int64
 	if usage.InputTokens != nil {
 		input = *usage.InputTokens
-	}
-	if usage.CacheReadTokens != nil {
-		cacheRead = *usage.CacheReadTokens
-	}
-	if usage.CacheWriteTokens != nil {
-		cacheWrite = *usage.CacheWriteTokens
 	}
 	if usage.OutputTokens != nil {
 		output = *usage.OutputTokens
@@ -398,7 +340,12 @@ func geminiUsageMetadata(usage *NeutralUsage) map[string]any {
 	}
 	prompt := input
 	if usage.InputExcludesCache {
-		prompt += cacheRead + cacheWrite
+		if usage.CacheReadTokens != nil {
+			prompt += *usage.CacheReadTokens
+		}
+		if usage.CacheWriteTokens != nil {
+			prompt += *usage.CacheWriteTokens
+		}
 	}
 	if !usage.OutputExcludesReasoning && reasoning > 0 && output >= reasoning {
 		output -= reasoning
@@ -409,16 +356,5 @@ func geminiUsageMetadata(usage *NeutralUsage) map[string]any {
 		total = prompt + output + reasoning
 	}
 
-	metadata := map[string]any{
-		"promptTokenCount":     prompt,
-		"candidatesTokenCount": output,
-		"totalTokenCount":      total,
-	}
-	if usage.ReasoningTokens != nil {
-		metadata["thoughtsTokenCount"] = reasoning
-	}
-	if usage.CacheReadTokens != nil {
-		metadata["cachedContentTokenCount"] = cacheRead
-	}
-	return metadata
+	return &geminiUsage{Prompt: prompt, Candidates: output, Total: total, Thoughts: usage.ReasoningTokens, Cached: usage.CacheReadTokens}
 }
