@@ -25,24 +25,16 @@ const PHASE_WEIGHTS: Record<SessionFlowPhase, number> = {
   FINISHED: 8,
 };
 
-/** 宿主、会话与模型卡片使用相同优先级，活跃传输优先于终态。 */
-function dominantFlowPhase(phases: SessionFlowPhase[]): SessionFlowPhase | null {
-  let best: SessionFlowPhase | null = null;
-  let bestWeight = Number.POSITIVE_INFINITY;
-  for (const phase of phases) {
-    const weight = PHASE_WEIGHTS[phase] ?? PHASE_WEIGHTS.UNKNOWN;
-    if (weight < bestWeight) {
-      bestWeight = weight;
-      best = phase;
-    }
-  }
-  return best;
-}
-
 interface ResolvedModelQuota {
   percent: number;
   window: '5h' | 'weekly';
   badgeText: string;
+}
+
+function modelQuotaFamily(modelName?: string, schedulingGroup?: string | null) {
+  return String(schedulingGroup || '').toLowerCase() === 'claude' || (modelName || '').toLowerCase().includes('claude')
+    ? 'claude'
+    : 'gemini';
 }
 
 function findAccountQuotaSnapshot(
@@ -63,8 +55,7 @@ function toWindowQuota(
   const slot = lowestQuota(items.filter((b) => b.window === window && !b.disabled));
   if (!isValidQuotaItem(slot)) return null;
   const pct = resolveQuotaPercent(slot);
-  const prefix = window === 'weekly' ? '周' : '5h';
-  return { percent: pct, window, badgeText: `${prefix} ${formatQuotaPercent(pct)}%` };
+  return { percent: pct, window, badgeText: quotaBadge(pct, window) };
 }
 
 /**
@@ -84,10 +75,7 @@ export function resolveAccountModelQuota(
   const snapshot = findAccountQuotaSnapshot(accounts, quotas, email);
   if (!snapshot || snapshot.isError || snapshot.isForbidden) return null;
 
-  const isClaude =
-    String(schedulingGroup || '').toLowerCase() === 'claude' ||
-    (modelName || '').toLowerCase().includes('claude');
-  const family = isClaude ? 'claude' : 'gemini';
+  const family = modelQuotaFamily(modelName, schedulingGroup);
   const groups = snapshot.groups || [];
   const familyGroups = groups.filter(
     (g) => g.family?.toLowerCase() === family || g.id?.toLowerCase() === family,
@@ -108,168 +96,156 @@ export function resolveAccountModelQuota(
 }
 
 function resolveSessionQuotaKey(session: TopologySession): string {
-  const isClaude = (session.modelName || '').toLowerCase().includes('claude');
-  const groupKey = isClaude ? 'claude' : 'gemini';
+  const groupKey = modelQuotaFamily(session.modelName);
   return `${(session.accountEmailOrProvider || '').toLowerCase().trim()}@@${groupKey}`;
 }
 
-function latestQuotasByGroup(sessions: TopologySession[]) {
-  // 1. 扫描当前同屏所有会话，按 (账号邮箱, 模型分组) 建立最新会话配额映射。
-  const latestSessionQuotaMap = new Map<string, ResolvedModelQuota>();
-  const sortedSessions = [...sessions].sort((a, b) => b.startedAtMs - a.startedAtMs);
-  for (const s of sortedSessions) {
-    if (!s.isOfficial) continue;
-    const quotaKey = resolveSessionQuotaKey(s);
-    if (latestSessionQuotaMap.has(quotaKey)) continue;
-    if (s.quotaPercent !== null && s.quotaPercent !== undefined) {
-      latestSessionQuotaMap.set(quotaKey, {
-        percent: s.quotaPercent,
-        window: s.quotaWindow ?? '5h',
-        badgeText:
-          s.quotaBadgeText ||
-          (s.quotaWindow === 'weekly'
-            ? `周 ${formatQuotaPercent(s.quotaPercent)}%`
-            : `5h ${formatQuotaPercent(s.quotaPercent)}%`),
-      });
-    } else if (s.fiveHourQuotaPercent !== null && s.fiveHourQuotaPercent !== undefined) {
-      latestSessionQuotaMap.set(quotaKey, {
-        percent: s.fiveHourQuotaPercent,
-        window: '5h',
-        badgeText: s.quotaBadgeText || `5h ${formatQuotaPercent(s.fiveHourQuotaPercent)}%`,
-      });
-    }
-  }
-  return latestSessionQuotaMap;
+function quotaBadge(percent: number, window: TopologySession['quotaWindow']): string {
+  return `${window === 'weekly' ? '周' : '5h'} ${formatQuotaPercent(percent)}%`;
 }
 
-function groupSessionsByTarget(sessions: TopologySession[]) {
+function hasQuota(session: TopologySession): boolean {
+  return session.quotaPercent != null || session.fiveHourQuotaPercent != null;
+}
+
+/** 同一账号和模型族共用最新的官方会话额度，开始时间相等时保留原顺序。 */
+function groupTargets(sessions: TopologySession[]) {
+  const latest = new Map<string, TopologySession>();
   const groups = new Map<string, TopologySession[]>();
   for (const session of sessions) {
     const key = targetCardKey(session);
     const bucket = groups.get(key);
     if (bucket) bucket.push(session);
     else groups.set(key, [session]);
+
+    if (!session.isOfficial || !hasQuota(session)) continue;
+    const quotaKey = resolveSessionQuotaKey(session);
+    const previous = latest.get(quotaKey);
+    if (!previous || session.startedAtMs > previous.startedAtMs) latest.set(quotaKey, session);
   }
-  return groups;
+  return { groups, latest };
 }
 
-/** 将活跃会话列表按 (宿主, 账号, 模型) 聚合为目标卡片列表 */
+function quotaForTarget(
+  list: TopologySession[],
+  latest: Map<string, TopologySession>,
+  resolved: Map<string, ResolvedModelQuota | null>,
+  accounts?: AccountInfo[],
+  quotas?: Record<string, AccountQuotaSnapshot>,
+) {
+  const first = list[0];
+  if (!first.isOfficial) return null;
+  const key = resolveSessionQuotaKey(first);
+  if (accounts && quotas && first.accountEmailOrProvider) {
+    let globalQuota = resolved.get(key);
+    if (globalQuota === undefined) {
+      globalQuota = resolveAccountModelQuota(accounts, quotas, first.accountEmailOrProvider, first.modelName);
+      resolved.set(key, globalQuota);
+    }
+    if (globalQuota) return globalQuota;
+  }
+
+  const shared = latest.get(key);
+  let local: TopologySession | undefined;
+  if (!shared) {
+    for (const session of list) {
+      if (hasQuota(session) && (!local || session.startedAtMs > local.startedAtMs)) local = session;
+    }
+  }
+  const selected = shared ?? local;
+  if (!selected) return null;
+  const percent = selected.quotaPercent ?? selected.fiveHourQuotaPercent;
+  if (percent == null) return null;
+  const window = shared
+    ? (shared.quotaPercent != null ? shared.quotaWindow ?? '5h' : '5h')
+    : selected.quotaWindow ?? (selected.fiveHourQuotaPercent !== null ? '5h' : null);
+  return { percent, window, badgeText: selected.quotaBadgeText || quotaBadge(percent, window) };
+}
+
+function actionPriority(session: TopologySession): number {
+  if (session.isActivelyWorking && session.toolCallName) return 3;
+  if (session.isActivelyWorking && (session.actionKind || session.actionLabel)) return 2;
+  return session.toolCallName ? 1 : 0;
+}
+
+/** 每组只累加一次时延和用量，速度沿用输入顺序中最后一次有效采样。 */
+function targetActivity(list: TopologySession[]) {
+  const sessionIds = new Set<string>();
+  const requestIds = new Set<string>();
+  const sources: string[] = [];
+  let active = list[0];
+  let priority = 0;
+  let phase = active.phase;
+  let elapsedSeconds = active.elapsedSeconds;
+  let tokenCount: number | null = null;
+  let contextTokens: number | null = null;
+  let tokensPerSecond: number | null = null;
+  let timeToFirstTokenMs: number | null = null;
+  let exitAlpha = 0;
+  let isSubagent = false;
+  let isActivelyWorking = false;
+  for (const session of list) {
+    sessionIds.add(session.sessionId);
+    requestIds.add(session.requestId);
+    sources.push(session.clientSourceName);
+    elapsedSeconds = Math.max(elapsedSeconds, session.elapsedSeconds);
+    exitAlpha = Math.max(exitAlpha, session.exitAlpha);
+    if (session.tokenCount != null) tokenCount = (tokenCount ?? 0) + session.tokenCount;
+    if (session.contextTokens != null && session.contextTokens > (contextTokens ?? 0)) contextTokens = session.contextTokens;
+    if (session.tokensPerSecond != null && session.tokensPerSecond > 0) tokensPerSecond = session.tokensPerSecond;
+    const ttft = session.timeToFirstTokenMs;
+    if (ttft != null && ttft > 0) timeToFirstTokenMs = Math.min(timeToFirstTokenMs ?? ttft, ttft);
+    const weight = PHASE_WEIGHTS[session.phase] ?? PHASE_WEIGHTS.UNKNOWN;
+    if (weight < (PHASE_WEIGHTS[phase] ?? PHASE_WEIGHTS.UNKNOWN)) phase = session.phase;
+    const rank = actionPriority(session);
+    if (rank > priority) {
+      active = session;
+      priority = rank;
+    }
+    if (session.isSubagent) isSubagent = true;
+    if (session.isActivelyWorking) isActivelyWorking = true;
+  }
+  const contextBreakdown =
+    list.find((s) => s.contextTokens === contextTokens && s.contextBreakdown)?.contextBreakdown ??
+    list.find((s) => s.contextBreakdown)?.contextBreakdown ??
+    null;
+  return {
+    activeSessionCount: sessionIds.size, elapsedSeconds, tokenCount, contextTokens, contextBreakdown,
+    tokensPerSecond, timeToFirstTokenMs, exitAlpha, sessionIds: [...sessionIds], requestIds: [...requestIds],
+    phase, clientSourceNames: deduplicateClientSourceNames(sources), isSubagent, isActivelyWorking,
+    actionKind: active.actionKind, actionLabel: active.actionLabel, toolCallName: active.toolCallName,
+    actionTarget: active.actionTarget, backgroundTaskCount: active.backgroundTaskCount,
+  };
+}
+
+/** 将活跃会话列表按宿主、账号、模型和子代理身份聚合为目标卡片。 */
 export function aggregateByAccountAndModel(
   sessions: TopologySession[],
   accounts?: AccountInfo[],
   quotas?: Record<string, AccountQuotaSnapshot>,
 ): TargetCardNode[] {
   if (sessions.length === 0) return [];
-
-  const latestSessionQuotaMap = latestQuotasByGroup(sessions);
+  const { groups, latest } = groupTargets(sessions);
+  // 只在本次聚合内复用账号和模型族的快照，切号或额度事件不会命中旧结果。
+  const resolved = new Map<string, ResolvedModelQuota | null>();
   const result: TargetCardNode[] = [];
-  groupSessionsByTarget(sessions).forEach((list, key) => {
+  for (const [key, list] of groups) {
     const first = list[0];
-    const totalTokens = list.map((s) => s.tokenCount).filter((v): v is number => v !== null && v !== undefined);
-    const contextTokensList = list.map((s) => s.contextTokens).filter((v): v is number => v !== null && v !== undefined && v > 0);
-    const tpsList = list.map((s) => s.tokensPerSecond).filter((v): v is number => v !== null && v !== undefined && v > 0);
-    const ttftList = list.map((s) => s.timeToFirstTokenMs).filter((v): v is number => v !== null && v !== undefined && v > 0);
-    const maxContextTokens = contextTokensList.length > 0 ? Math.max(...contextTokensList) : null;
-    const maxContextBreakdown =
-      list.find((s) => s.contextTokens === maxContextTokens && s.contextBreakdown)?.contextBreakdown ??
-      list.find((s) => s.contextBreakdown)?.contextBreakdown ??
-      null;
-    const latestTps = tpsList.length > 0 ? tpsList[tpsList.length - 1] : null;
-    const minTtft = ttftList.length > 0 ? Math.min(...ttftList) : null;
-    const distinctSessions = Array.from(new Set(list.map((s) => s.sessionId)));
-    const dominant = dominantFlowPhase(list.map((s) => s.phase)) ?? first.phase;
-    const activeToolSession =
-      list.find((s) => s.isActivelyWorking && s.toolCallName) ??
-      list.find((s) => s.isActivelyWorking && (s.actionKind || s.actionLabel)) ??
-      list.find((s) => s.toolCallName) ??
-      first;
-
-    const baseNode = {
+    const quota = quotaForTarget(list, latest, resolved, accounts, quotas);
+    result.push({
       key,
       accountEmailOrProvider: first.accountEmailOrProvider,
       modelName: first.modelName,
       inferenceTier: first.inferenceTier,
-      activeSessionCount: distinctSessions.length,
-      elapsedSeconds: list.reduce((acc, s) => Math.max(acc, s.elapsedSeconds), first.elapsedSeconds),
-      tokenCount: totalTokens.length > 0 ? totalTokens.reduce((a, b) => a + b, 0) : null,
-      contextTokens: maxContextTokens,
-      contextBreakdown: maxContextBreakdown,
-      tokensPerSecond: latestTps,
-      timeToFirstTokenMs: minTtft,
-      exitAlpha: list.reduce((acc, s) => Math.max(acc, s.exitAlpha), 0),
-      sessionIds: distinctSessions,
-      requestIds: Array.from(new Set(list.map((s) => s.requestId))),
-      phase: dominant,
-      clientSourceNames: deduplicateClientSourceNames(list.map((s) => s.clientSourceName)),
       sourceHost: first.sourceHost,
-      isSubagent: list.some((s) => s.isSubagent),
-      isActivelyWorking: list.some((s) => s.isActivelyWorking),
-      actionKind: activeToolSession?.actionKind,
-      actionLabel: activeToolSession?.actionLabel,
-      toolCallName: activeToolSession?.toolCallName,
-      actionTarget: activeToolSession?.actionTarget,
-      backgroundTaskCount: activeToolSession?.backgroundTaskCount,
-    };
-
-    // 三方模型：都获取不到或者是三方模型，就不显示
-    if (!first.isOfficial) {
-      result.push({
-        ...baseNode,
-        isOfficial: false,
-        quotaBadgeText: '',
-        fiveHourQuotaPercent: null,
-        quotaPercent: null,
-        quotaWindow: null,
-      });
-      return;
-    }
-
-    // 官方模型：优先从全局真理源解析目标模型的 5h 或周配额
-    const globalQuota = resolveAccountModelQuota(accounts, quotas, first.accountEmailOrProvider, first.modelName);
-
-    // 备选 2: 同屏同账号最新发起的会话携带的配额
-    const quotaKey = resolveSessionQuotaKey(first);
-    const latestSessionQuota = latestSessionQuotaMap.get(quotaKey) ?? null;
-
-    // 备选 3: 本组内会话携带的配额
-    const localSession = list
-      .slice()
-      .sort((a, b) => b.startedAtMs - a.startedAtMs)
-      .find((s) => (s.quotaPercent !== null && s.quotaPercent !== undefined) || (s.fiveHourQuotaPercent !== null && s.fiveHourQuotaPercent !== undefined));
-
-    let finalPercent: number | null = null;
-    let finalWindow: '5h' | 'weekly' | null = null;
-    let finalBadgeText = '';
-
-    if (globalQuota) {
-      finalPercent = globalQuota.percent;
-      finalWindow = globalQuota.window;
-      finalBadgeText = globalQuota.badgeText;
-    } else if (latestSessionQuota) {
-      finalPercent = latestSessionQuota.percent;
-      finalWindow = latestSessionQuota.window;
-      finalBadgeText = latestSessionQuota.badgeText;
-    } else if (localSession) {
-      finalPercent = localSession.quotaPercent ?? localSession.fiveHourQuotaPercent ?? null;
-      finalWindow = localSession.quotaWindow ?? (localSession.fiveHourQuotaPercent !== null ? '5h' : null);
-      finalBadgeText =
-        localSession.quotaBadgeText ||
-        (finalPercent !== null
-          ? finalWindow === 'weekly'
-            ? `周 ${formatQuotaPercent(finalPercent)}%`
-            : `5h ${formatQuotaPercent(finalPercent)}%`
-          : '');
-    }
-
-    result.push({
-      ...baseNode,
-      isOfficial: true,
-      quotaBadgeText: finalBadgeText,
-      fiveHourQuotaPercent: finalWindow === '5h' ? finalPercent : null,
-      quotaPercent: finalPercent,
-      quotaWindow: finalWindow,
+      ...targetActivity(list),
+      isOfficial: Boolean(first.isOfficial),
+      quotaBadgeText: quota?.badgeText ?? '',
+      fiveHourQuotaPercent: quota?.window === '5h' ? quota.percent : null,
+      quotaPercent: quota?.percent ?? null,
+      quotaWindow: quota?.window ?? null,
     });
-  });
+  }
   return result;
 }
 

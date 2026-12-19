@@ -6,7 +6,7 @@ const {
   isPaidTier,
   resolveTierGroup,
   resolveUltraTier,
-  resolveAccountQuotaWeight,
+  resolvePoolCapacity,
 } = await import(
   '../src/domain/quota/tierResolver.ts'
 );
@@ -199,10 +199,10 @@ test('ultra tier inference prefers manual mark, then paidTierId, then defaults t
     source: 'manual',
   });
 
-  assert.equal(resolveAccountQuotaWeight({ paidTierId: 'g1-ultra-lite-tier' }, 'ULTRA'), 5);
-  assert.equal(resolveAccountQuotaWeight({ paidTierId: 'g1-ultra-tier' }, 'ULTRA'), 20);
-  assert.equal(resolveAccountQuotaWeight({ paidTierId: 'g1-pro-tier' }, 'PRO', '20x'), 1);
-  assert.equal(resolveAccountQuotaWeight({ paidTierId: 'free-tier' }, 'FREE', '5x'), 0.25);
+  assert.equal(resolvePoolCapacity({ paidTierId: 'g1-ultra-lite-tier' }, 'ULTRA').weight, 5);
+  assert.equal(resolvePoolCapacity({ paidTierId: 'g1-ultra-tier' }, 'ULTRA').weight, 20);
+  assert.equal(resolvePoolCapacity({ paidTierId: 'g1-pro-tier' }, 'PRO', '20x').weight, 1);
+  assert.equal(resolvePoolCapacity({ paidTierId: 'free-tier' }, 'FREE', '5x').weight, 0.25);
 
   const ordered = sortAccountsByTier(
     [
