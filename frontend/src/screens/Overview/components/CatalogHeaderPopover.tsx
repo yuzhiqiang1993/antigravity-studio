@@ -132,6 +132,50 @@ const CatalogPopoverHeader: React.FC<{
   );
 };
 
+function CatalogSourceHost({ summary }: { summary: CatalogHeaderSummary }) {
+  const { s } = useTranslation();
+  return (
+    <div
+      className="flex items-center justify-between gap-2 px-3 py-2"
+      style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}
+    >
+      <div className="flex min-w-0 items-center gap-2.5">
+        <span className="inline-flex w-[66px] shrink-0 items-center gap-1 text-[11px] font-medium text-[var(--studio-text-muted)]">
+          <Monitor size={12} className="shrink-0 opacity-80" />
+          <span>{s.catalogHeaderSourceHostLabel}</span>
+        </span>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span
+            className="h-1.5 w-1.5 shrink-0 rounded-full"
+            style={{
+              backgroundColor: summary.hostIsRunning
+                ? 'var(--studio-badge-success-dot)'
+                : 'var(--studio-text-muted)',
+              opacity: summary.hostIsRunning ? 1 : 0.45,
+            }}
+          />
+          <span className="truncate text-xs font-semibold text-[var(--studio-text-primary)]" title={summary.hostFullName}>
+            {summary.hostFullName}
+          </span>
+          {summary.hostVersion && (
+            <span className="shrink-0 rounded bg-[var(--md-sys-color-surface)] px-1.5 py-[1px] font-mono text-[10px] font-medium text-[var(--studio-text-muted)]">
+              v{summary.hostVersion.replace(/^v/i, '')}
+            </span>
+          )}
+        </div>
+      </div>
+      <div className="flex shrink-0 items-center gap-1.5">
+        <span className="text-[10px] text-[var(--studio-text-muted)]">
+          {summary.hostIsRunning ? s.modelsOfficialHostRunning : s.modelsOfficialHostStopped}
+        </span>
+        <span className="rounded-md border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] px-1.5 py-[1px] text-[10px] font-medium text-[var(--studio-text-secondary)]">
+          {summary.hostIsManual ? s.catalogHeaderSourceManual : s.modelsOfficialHostAutoShort}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 const CatalogSourcePanel: React.FC<{ summary: CatalogHeaderSummary }> = ({ summary }) => {
   const { s } = useTranslation();
 
@@ -162,44 +206,7 @@ const CatalogSourcePanel: React.FC<{ summary: CatalogHeaderSummary }> = ({ summa
           borderColor: 'var(--md-sys-color-outline-variant)',
         }}
       >
-        <div
-          className="flex items-center justify-between gap-2 px-3 py-2"
-          style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}
-        >
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span className="inline-flex w-[66px] shrink-0 items-center gap-1 text-[11px] font-medium text-[var(--studio-text-muted)]">
-              <Monitor size={12} className="shrink-0 opacity-80" />
-              <span>{s.catalogHeaderSourceHostLabel}</span>
-            </span>
-            <div className="flex min-w-0 items-center gap-1.5">
-              <span
-                className="h-1.5 w-1.5 shrink-0 rounded-full"
-                style={{
-                  backgroundColor: summary.hostIsRunning
-                    ? 'var(--studio-badge-success-dot)'
-                    : 'var(--studio-text-muted)',
-                  opacity: summary.hostIsRunning ? 1 : 0.45,
-                }}
-              />
-              <span className="truncate text-xs font-semibold text-[var(--studio-text-primary)]" title={summary.hostFullName}>
-                {summary.hostFullName}
-              </span>
-              {summary.hostVersion && (
-                <span className="shrink-0 rounded bg-[var(--md-sys-color-surface)] px-1.5 py-[1px] font-mono text-[10px] font-medium text-[var(--studio-text-muted)]">
-                  v{summary.hostVersion.replace(/^v/i, '')}
-                </span>
-              )}
-            </div>
-          </div>
-          <div className="flex shrink-0 items-center gap-1.5">
-            <span className="text-[10px] text-[var(--studio-text-muted)]">
-              {summary.hostIsRunning ? s.modelsOfficialHostRunning : s.modelsOfficialHostStopped}
-            </span>
-            <span className="rounded-md border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] px-1.5 py-[1px] text-[10px] font-medium text-[var(--studio-text-secondary)]">
-              {summary.hostIsManual ? s.catalogHeaderSourceManual : s.modelsOfficialHostAutoShort}
-            </span>
-          </div>
-        </div>
+        <CatalogSourceHost summary={summary} />
 
         <div className="space-y-1 px-3 py-2" style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}>
           <div className="flex items-center justify-between gap-2">

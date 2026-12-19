@@ -13,6 +13,11 @@ import type { AccountInfo, AppConfig, HostDetailedStatus } from '../../../types'
 import type { OfficialCatalogSnapshot, UpstreamHealthStatus } from '../../../types/ipc';
 import { displayMaskedEmail } from '../../../utils/privacy';
 
+type CatalogHeaderConfig = Pick<AppConfig,
+  'official_catalog_account_id' | 'official_catalog_host' | 'disabled_official_catalog_model_ids' |
+  'providers' | 'provider_model_bindings' | 'model_route_variants'
+>;
+
 type CatalogHeaderMode = 'issue' | 'online' | 'disk_cache' | 'unauthenticated' | 'empty';
 type CatalogAccountMissingReason = 'not_logged_in' | 'not_imported' | 'missing' | null;
 
@@ -162,7 +167,7 @@ export function formatShortSyncClock(timestampMs: number): string {
   return `${hh}:${mm}`;
 }
 
-function resolveEnabledCustomModels(config: AppConfig | null | undefined): CatalogHeaderCustomItem[] {
+function resolveEnabledCustomModels(config: CatalogHeaderConfig | null | undefined): CatalogHeaderCustomItem[] {
   if (!config) return [];
   const enabledProviders = new Map<string, string>();
   for (const p of config.providers ?? []) {
@@ -239,7 +244,7 @@ function buildOfficialItems(
 }
 
 function resolveCatalogAccountInfo(params: {
-  config: AppConfig | null | undefined;
+  config: CatalogHeaderConfig | null | undefined;
   status: UpstreamHealthStatus | null | undefined;
   accounts: readonly AccountInfo[];
   hostType: CanonicalOfficialHost;
@@ -284,7 +289,7 @@ function resolveCatalogAccountInfo(params: {
 
 export function buildCatalogHeaderSummary(params: {
   status: UpstreamHealthStatus | null | undefined;
-  config: AppConfig | null | undefined;
+  config: CatalogHeaderConfig | null | undefined;
   officialCatalog: OfficialCatalogSnapshot | null | undefined;
   hosts: readonly HostDetailedStatus[];
   accounts: readonly AccountInfo[];

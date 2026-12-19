@@ -37,14 +37,40 @@ function modelQuotaFamily(modelName?: string, schedulingGroup?: string | null) {
     : 'gemini';
 }
 
+function quotaEmail(email: string) {
+  return email.toLowerCase().trim();
+}
+
+// 沿用账号列表首次匹配的优先级。没有官方会话时无需跟踪账号与额度变化。
+export function createTopologyAccountSelector(sessions: TopologySession[]) {
+  const emails = new Set<string>();
+  for (const session of sessions) {
+    if (session.isOfficial && session.accountEmailOrProvider) emails.add(quotaEmail(session.accountEmailOrProvider));
+  }
+  let previous: AccountInfo[] | undefined;
+  let selected: AccountInfo[] = [];
+  return ({ accounts }: { accounts: AccountInfo[] }) => {
+    if (!emails.size || accounts === previous) return selected;
+    previous = accounts;
+    const remaining = new Set(emails);
+    selected = [];
+    for (const account of accounts) {
+      const email = account.profile?.email;
+      if (email != null && remaining.delete(quotaEmail(email))) selected.push(account);
+      if (!remaining.size) break;
+    }
+    return selected;
+  };
+}
+
 function findAccountQuotaSnapshot(
   accounts?: AccountInfo[],
   quotas?: Record<string, AccountQuotaSnapshot>,
   email?: string,
 ): AccountQuotaSnapshot | undefined {
   if (!email || !accounts || !quotas) return undefined;
-  const targetEmail = email.toLowerCase().trim();
-  const account = accounts.find((a) => a.profile?.email?.toLowerCase().trim() === targetEmail);
+  const targetEmail = quotaEmail(email);
+  const account = accounts.find((a) => a.profile?.email != null && quotaEmail(a.profile.email) === targetEmail);
   return account ? quotas[account.id] : undefined;
 }
 
@@ -97,7 +123,7 @@ export function resolveAccountModelQuota(
 
 function resolveSessionQuotaKey(session: TopologySession): string {
   const groupKey = modelQuotaFamily(session.modelName);
-  return `${(session.accountEmailOrProvider || '').toLowerCase().trim()}@@${groupKey}`;
+  return `${quotaEmail(session.accountEmailOrProvider || '')}@@${groupKey}`;
 }
 
 function quotaBadge(percent: number, window: TopologySession['quotaWindow']): string {

@@ -96,11 +96,61 @@ function GatewayAddress({ gatewayPort, isGatewayRunning, isDark, onCopyAddress, 
   );
 }
 
+function GatewayDailyMetrics({ totalRequestsToday, avgLatencyText, s }:
+  Pick<StudioGatewayHubProps, 'totalRequestsToday' | 'avgLatencyText'> & { s: HubLabels }
+) {
+  const latency = useMemo(() => splitLatencyText(avgLatencyText), [avgLatencyText]);
+  const formattedCount = useMemo(() => formatGroupedInt(totalRequestsToday), [totalRequestsToday]);
+  return (
+    <div className="flex w-full gap-2.5">
+      <div className="min-w-0 flex-1">
+        <StudioTooltip text={s.topologyGatewayTodayRequestsTooltip} className="w-full">
+          <div className="w-full">
+            <div className="text-[10px] font-medium leading-4" style={{ color: 'var(--studio-text-secondary)' }}>
+              {s.topologyGatewayTodayRequests}
+            </div>
+            <div className="mt-0.5 text-[14px] font-semibold leading-5 tabular-nums" style={{ color: 'var(--studio-text-primary)' }}>
+              {formattedCount}
+              {s.topologyGatewayTodayRequestsUnit.trim() !== '' && (
+                <span
+                  className="ml-0.5 text-[10.5px] font-normal leading-none"
+                  style={{ color: 'var(--studio-text-tertiary)' }}
+                >
+                  {s.topologyGatewayTodayRequestsUnit}
+                </span>
+              )}
+            </div>
+          </div>
+        </StudioTooltip>
+      </div>
+
+      <div className="min-w-0 flex-1">
+        <StudioTooltip text={s.topologyGatewayAvgLatencyTooltip} className="w-full">
+          <div className="w-full">
+            <div className="text-[10px] font-medium leading-4" style={{ color: 'var(--studio-text-secondary)' }}>
+              {s.topologyGatewayAvgLatency}
+            </div>
+            <div className="mt-0.5 text-[14px] font-semibold leading-5 tabular-nums">
+              <span className="font-mono" style={{ color: 'var(--studio-text-success)' }}>
+                {latency.value}
+              </span>
+              <span
+                className="ml-0.5 text-[10.5px] font-normal leading-none"
+                style={{ color: 'var(--studio-text-secondary)' }}
+              >
+                {latency.unit}
+              </span>
+            </div>
+          </div>
+        </StudioTooltip>
+      </div>
+    </div>
+  );
+}
+
 function GatewayMetrics({ activeSessionCount, isDark, routingStrategyName, avgLatencyText, totalRequestsToday, s }: Pick<StudioGatewayHubProps,
   'activeSessionCount' | 'isDark' | 'routingStrategyName' | 'avgLatencyText' | 'totalRequestsToday'> & { s: HubLabels }) {
   const strategyName = useMemo(() => formatStrategyName(routingStrategyName, s), [routingStrategyName, s]);
-  const latency = useMemo(() => splitLatencyText(avgLatencyText), [avgLatencyText]);
-  const formattedCount = useMemo(() => formatGroupedInt(totalRequestsToday), [totalRequestsToday]);
   return (
     <div className="flex w-full flex-col gap-2">
       <div
@@ -154,49 +204,7 @@ function GatewayMetrics({ activeSessionCount, isDark, routingStrategyName, avgLa
           </div>
         </div>
 
-        <div className="flex w-full gap-2.5">
-          <div className="min-w-0 flex-1">
-            <StudioTooltip text={s.topologyGatewayTodayRequestsTooltip} className="w-full">
-              <div className="w-full">
-                <div className="text-[10px] font-medium leading-4" style={{ color: 'var(--studio-text-secondary)' }}>
-                  {s.topologyGatewayTodayRequests}
-                </div>
-                <div className="mt-0.5 text-[14px] font-semibold leading-5 tabular-nums" style={{ color: 'var(--studio-text-primary)' }}>
-                  {formattedCount}
-                  {s.topologyGatewayTodayRequestsUnit.trim() !== '' && (
-                    <span
-                      className="ml-0.5 text-[10.5px] font-normal leading-none"
-                      style={{ color: 'var(--studio-text-tertiary)' }}
-                    >
-                      {s.topologyGatewayTodayRequestsUnit}
-                    </span>
-                  )}
-                </div>
-              </div>
-            </StudioTooltip>
-          </div>
-
-          <div className="min-w-0 flex-1">
-            <StudioTooltip text={s.topologyGatewayAvgLatencyTooltip} className="w-full">
-              <div className="w-full">
-                <div className="text-[10px] font-medium leading-4" style={{ color: 'var(--studio-text-secondary)' }}>
-                  {s.topologyGatewayAvgLatency}
-                </div>
-                <div className="mt-0.5 text-[14px] font-semibold leading-5 tabular-nums">
-                  <span className="font-mono" style={{ color: 'var(--studio-text-success)' }}>
-                    {latency.value}
-                  </span>
-                  <span
-                    className="ml-0.5 text-[10.5px] font-normal leading-none"
-                    style={{ color: 'var(--studio-text-secondary)' }}
-                  >
-                    {latency.unit}
-                  </span>
-                </div>
-              </div>
-            </StudioTooltip>
-          </div>
-        </div>
+        <GatewayDailyMetrics totalRequestsToday={totalRequestsToday} avgLatencyText={avgLatencyText} s={s} />
       </div>
     </div>
   );

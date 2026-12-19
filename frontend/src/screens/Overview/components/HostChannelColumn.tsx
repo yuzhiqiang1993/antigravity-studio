@@ -104,18 +104,10 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
   isDark,
   operatingHost,
   refreshingHost,
-  onToggleProxy,
-  onControlHost,
   onRefreshHost,
-  onConfigurePath,
-  onClearLocalApiKey,
-  onAnchorPositioned,
-  anchorOffsets,
-  sessionColors,
-  sessionAlphas,
-  onRequestHover,
   onMotion,
   className,
+  ...controls
 }) => {
   const { s, t } = useTranslation();
   const hostsLoaded = useOverviewStore((state) => state.hostsLoaded);
@@ -144,9 +136,9 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
       isDark={isDark}
       operatingHost={operatingHost}
       isBusy={isBusy}
-      onToggleProxy={onToggleProxy}
-      onControlHost={onControlHost}
-      onConfigurePath={onConfigurePath}
+      onToggleProxy={controls.onToggleProxy}
+      onControlHost={controls.onControlHost}
+      onConfigurePath={controls.onConfigurePath}
     />
   );
 
@@ -175,17 +167,9 @@ export const HostChannelColumn: React.FC<HostChannelColumnProps> = ({
                 isLoading={operatingHost === key}
                 actionsDisabled={isBusy}
                 isRefreshing={refreshingHost === key}
-                onToggleProxy={onToggleProxy}
-                onControlHost={onControlHost}
+                {...controls}
                 onRefreshHost={onRefreshHost}
-                onConfigurePath={onConfigurePath}
-                onClearLocalApiKey={onClearLocalApiKey}
-                onAnchorPositioned={onAnchorPositioned}
                 activeRequests={activeRequestsByHost[key]}
-                anchorOffsets={anchorOffsets}
-                sessionColors={sessionColors}
-                sessionAlphas={sessionAlphas}
-                onRequestHover={onRequestHover}
               />
             ))}
           </div>
