@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { allUsageValues } from '../../../domain/usage/usageStatsController';
 import { readableModelName } from '../../../domain/model/modelDisplayName';
 import { modelCostCoverage, usageCostCoverage } from '../../../domain/usage/usageNumberFormatter';
 import {
@@ -24,11 +25,17 @@ function useReferenceSnapshots(query: ReturnType<typeof useUsageQuery>) {
   const customKey = customRange
     ? `${customRange.start_date}|${customRange.end_date}|${customRange.start_time}|${customRange.end_time}|${customRange.follow_now}`
     : '';
-  const modelKey = `${timeRange}::${customKey}::${[...selectedSources].sort().join(',')}`;
-  const sourceKey = `${timeRange}::${customKey}::${[...selectedModels].sort().join(',')}`;
+  const modelKey = useMemo(
+    () => `${timeRange}::${customKey}::${[...selectedSources].sort().join(',')}`,
+    [timeRange, customKey, selectedSources],
+  );
+  const sourceKey = useMemo(
+    () => `${timeRange}::${customKey}::${[...selectedModels].sort().join(',')}`,
+    [timeRange, customKey, selectedModels],
+  );
 
-  const modelsAll = selectedModels.includes('all') || selectedModels.length === 0;
-  const sourcesAll = selectedSources.includes('all') || selectedSources.length === 0;
+  const modelsAll = allUsageValues(selectedModels);
+  const sourcesAll = allUsageValues(selectedSources);
 
   if (stats && modelsAll) {
     modelRef.current = { key: modelKey, items: stats.model_buckets ?? [] };
@@ -53,6 +60,36 @@ function useReferenceSnapshots(query: ReturnType<typeof useUsageQuery>) {
     referenceModels: modelRef.current?.key === modelKey ? modelRef.current.items : null,
     referenceSources: sourceRef.current?.key === sourceKey ? sourceRef.current.items : null,
   };
+}
+
+function useUsagePricing(
+  stats: ReturnType<typeof useUsageQuery>['stats'],
+  setPricingTarget: (target: ModelPricingTarget) => void,
+) {
+  const handleOpenPricingModal = useCallback((bucket: UsageModelBucket) => {
+    setPricingTarget({
+      title: readableModelName(bucket.id, bucket.display_name, null) || '—',
+      modelId: bucket.id,
+      targetKey: bucket.pricing_target_key || bucket.id,
+      responseKey: bucket.pricing_response_key || undefined,
+      matchedKey: bucket.pricing_matched_key || undefined,
+      overrideKey: bucket.pricing_override_key || undefined,
+    });
+  }, [setPricingTarget]);
+
+  const firstUnpricedBucket = useMemo(
+    () =>
+      (stats?.model_buckets ?? []).find(
+        (b) => (b.total_tokens ?? 0) > 0 && !modelCostCoverage(b).pricingMatched,
+      ) ?? null,
+    [stats],
+  );
+
+  const handleQuickConfigureUnpriced = useMemo(
+    () => firstUnpricedBucket ? () => handleOpenPricingModal(firstUnpricedBucket) : undefined,
+    [firstUnpricedBucket, handleOpenPricingModal],
+  );
+  return { handleOpenPricingModal, handleQuickConfigureUnpriced };
 }
 
 export function useUsageWorkbenchState(query: ReturnType<typeof useUsageQuery>) {
@@ -96,25 +133,7 @@ export function useUsageWorkbenchState(query: ReturnType<typeof useUsageQuery>) 
     }
   }, [stats, focusedDimension]);
 
-  const handleOpenPricingModal = useCallback((bucket: UsageModelBucket) => {
-    setPricingTarget({
-      title: readableModelName(bucket.id, bucket.display_name, null) || '—',
-      modelId: bucket.id,
-      targetKey: bucket.pricing_target_key || bucket.id,
-      responseKey: bucket.pricing_response_key || undefined,
-      matchedKey: bucket.pricing_matched_key || undefined,
-      overrideKey: bucket.pricing_override_key || undefined,
-    });
-  }, []);
-
-  const firstUnpricedBucket = useMemo(
-    () =>
-      (stats?.model_buckets ?? []).find(
-        (b) => (b.total_tokens ?? 0) > 0 && !modelCostCoverage(b).pricingMatched,
-      ) ?? null,
-    [stats],
-  );
-
+  const pricing = useUsagePricing(stats, setPricingTarget);
   const handleSelectSource = useCallback(
     (sourceId: string) => {
       const active = selectedSources.filter((id) => id && id !== 'all');
@@ -141,22 +160,20 @@ export function useUsageWorkbenchState(query: ReturnType<typeof useUsageQuery>) 
     setCollapseIdleGaps,
     setTimeRange,
     setCustomRange,
-    setSelectedModels,
-    setSelectedSources,
+    onFilterSingleModel: useCallback((id: string) => setSelectedModels([id]), [setSelectedModels]),
+    onResetModelFilter: useCallback(() => setSelectedModels(['all']), [setSelectedModels]),
+    onResetSources: useCallback(() => setSelectedSources(['all']), [setSelectedSources]),
+    onClearFocusedDimension: useCallback(() => setFocusedDimension(null), []),
     showDatePicker,
     setShowDatePicker,
     pricingTarget,
     setPricingTarget,
     focusedDimension,
-    setFocusedDimension,
     handleToggleDimension: useCallback(
       (dim: UsageTokenDimension) => setFocusedDimension((prev) => (prev === dim ? null : dim)),
       [],
     ),
-    handleOpenPricingModal,
-    handleQuickConfigureUnpriced: firstUnpricedBucket
-      ? () => handleOpenPricingModal(firstUnpricedBucket)
-      : undefined,
+    ...pricing,
     handleSelectSource,
     costCoverage,
     ...snapshots,

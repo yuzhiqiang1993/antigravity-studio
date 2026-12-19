@@ -4,25 +4,10 @@ import {
   extractBucketDimensions,
   formatSharePercent,
   type TokenBreakdownLike,
-  type UsageTokenDimension,
 } from '../../../domain/usage/usageWorkbench';
-import { usageSpectrumColors } from '../../../domain/usage/usageTokens';
+import { dimensionLabel, usageSpectrumColors } from '../../../domain/usage/usageTokens';
 import { StudioAnimatedCounter } from './StudioAnimatedCounter';
 import { useTranslation } from '../../../i18n';
-
-function dimensionShortLabel(
-  key: UsageTokenDimension,
-  s: ReturnType<typeof useTranslation>['s'],
-): string {
-  switch (key) {
-    case 'input': return s.usageWbDimInput;
-    case 'cacheRead': return s.usageWbDimCacheRead;
-    case 'cacheWrite': return s.usageWbDimCacheWrite;
-    case 'output': return s.usageWbDimOutput;
-    case 'reasoning': return s.usageWbDimReasoning;
-    case 'unattributed': return s.usageWbDimUnattributed;
-  }
-}
 
 interface UsageTokenBreakdownStripProps {
   bucket: TokenBreakdownLike;
@@ -55,7 +40,7 @@ export const UsageTokenBreakdownStrip: React.FC<UsageTokenBreakdownStripProps> =
             key={d.key}
             className="h-full min-w-[4px] first:rounded-l-full last:rounded-r-full transition-[width] duration-300 ease-out"
             style={{ width: `${d.ratio * 100}%`, backgroundColor: colors[d.key] }}
-            title={`${dimensionShortLabel(d.key, s)}: ${formatTokens(d.tokens, isEnglish)} (${formatSharePercent(d.ratio, d.tokens)})`}
+            title={`${dimensionLabel(d.key, s)}: ${formatTokens(d.tokens, isEnglish)} (${formatSharePercent(d.ratio, d.tokens)})`}
           />
         ))}
       </div>
@@ -64,7 +49,7 @@ export const UsageTokenBreakdownStrip: React.FC<UsageTokenBreakdownStripProps> =
         {dims.map((d) => (
           <span key={d.key} className="inline-flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: colors[d.key] }} />
-            <span className="text-[var(--studio-text-secondary)]">{dimensionShortLabel(d.key, s)}</span>
+            <span className="text-[var(--studio-text-secondary)]">{dimensionLabel(d.key, s)}</span>
             <StudioAnimatedCounter
               value={d.tokens}
               className="font-mono font-semibold tabular-nums text-[var(--studio-text-primary)]"

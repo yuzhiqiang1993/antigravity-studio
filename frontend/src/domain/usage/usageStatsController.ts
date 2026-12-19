@@ -1,6 +1,20 @@
 import { BYTES_PER_MIB } from '../../utils/format.ts';
 import type { CustomDateRange, UsageFilter, UsageStats } from '../../types/ipc';
 
+export const USAGE_REFRESH_DEFAULT_SECONDS = 60;
+
+export function allUsageValues(values: readonly string[]) {
+  return !values.length || values.includes('all');
+}
+
+export function usageFilterFor(selectedSources: string[], selectedModels: string[]): UsageFilter | null {
+  const sourcesAll = allUsageValues(selectedSources);
+  const modelsAll = allUsageValues(selectedModels);
+  return sourcesAll && modelsAll
+    ? null
+    : { sources: sourcesAll ? [] : selectedSources, models: modelsAll ? [] : selectedModels };
+}
+
 interface UsageQuery {
   timeRange: string;
   custom: CustomDateRange | null;
@@ -38,13 +52,15 @@ export function toggleMultiFilterBatch(prev: readonly string[], keys: readonly s
   const validKeys = keys.filter((k) => k && k !== 'all');
   if (validKeys.length === 0) return [...prev];
   const withoutAll = prev.filter((k) => k !== 'all');
-  const allSelected = validKeys.every((k) => withoutAll.includes(k));
+  const selected = new Set(withoutAll);
+  const allSelected = validKeys.every((k) => selected.has(k));
   if (allSelected) {
     const removeSet = new Set(validKeys);
     const next = withoutAll.filter((k) => !removeSet.has(k));
     return next.length === 0 ? ['all'] : next;
   }
-  return Array.from(new Set([...withoutAll, ...validKeys]));
+  for (const key of validKeys) selected.add(key);
+  return [...selected];
 }
 
 export function usageQueryKey(query: UsageQuery, now = new Date()): string {

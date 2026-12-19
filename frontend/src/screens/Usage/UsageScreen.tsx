@@ -11,6 +11,7 @@ import { UsageSummaryCompositionCard } from './components/UsageSummaryCompositio
 import { UsageModelLedgerCard } from './components/UsageModelLedgerCard';
 import { UsageTrendPulseCard } from './components/UsageTrendPulseCard';
 import { UsageSourceBreakdownCard } from './components/UsageSourceBreakdownCard';
+import type { UsageStatsController } from '../../domain/usage/usageStatsController';
 import { useUsageQuery } from './hooks/useUsageQuery';
 import { useUsageWorkbenchState } from './hooks/useUsageWorkbenchState';
 
@@ -62,13 +63,43 @@ function UsageScreenDialogs({
   );
 }
 
+function UsageSummary({ stats, wb, isDark }: {
+  stats: NonNullable<ReturnType<typeof useUsageQuery>['stats']>;
+  wb: ReturnType<typeof useUsageWorkbenchState>;
+  isDark: boolean;
+}) {
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch shrink-0">
+      <div className="lg:col-span-5 flex flex-col [&>*]:flex-1">
+        <UsageCostSpotlightCard
+          stats={stats}
+          currency={wb.currency}
+          {...wb.costCoverage}
+          onCurrencyChange={wb.setDisplayCurrency}
+          isDark={isDark}
+          onQuickConfigureUnpriced={wb.handleQuickConfigureUnpriced}
+        />
+      </div>
+      <div className="lg:col-span-7 flex flex-col [&>*]:flex-1">
+        <UsageSummaryCompositionCard
+          stats={stats}
+          isDark={isDark}
+          focusedDimension={wb.focusedDimension}
+          onToggleDimension={wb.handleToggleDimension}
+        />
+      </div>
+    </div>
+  );
+}
+
 interface UsageScreenProps {
+  controller: UsageStatsController;
   onNavigateToSession?: (sessionId: string) => void;
 }
 
-export const UsageScreen: React.FC<UsageScreenProps> = ({ onNavigateToSession }) => {
+export const UsageScreen: React.FC<UsageScreenProps> = ({ controller, onNavigateToSession }) => {
   const isDark = useIsDarkTheme();
-  const query = useUsageQuery();
+  const query = useUsageQuery(controller);
   const wb = useUsageWorkbenchState(query);
   const pricingOverrides = useConfigStore((st) => st.config?.pricing_overrides);
   const { customRange, selectedModels, selectedSources, stats, isLoading, fetchStats, chartTimeRange } = query;
@@ -88,25 +119,7 @@ export const UsageScreen: React.FC<UsageScreenProps> = ({ onNavigateToSession })
           <UsageDashboardSkeleton />
         ) : stats ? (
           <div className="flex flex-col gap-3 min-h-full lg:h-full">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch shrink-0">
-              <div className="lg:col-span-5 flex flex-col [&>*]:flex-1">
-                <UsageCostSpotlightCard
-                  stats={stats}
-                  currency={wb.currency}
-                  onCurrencyChange={wb.setDisplayCurrency}
-                  isDark={isDark}
-                  onQuickConfigureUnpriced={wb.handleQuickConfigureUnpriced}
-                />
-              </div>
-              <div className="lg:col-span-7 flex flex-col [&>*]:flex-1">
-                <UsageSummaryCompositionCard
-                  stats={stats}
-                  isDark={isDark}
-                  focusedDimension={wb.focusedDimension}
-                  onToggleDimension={wb.handleToggleDimension}
-                />
-              </div>
-            </div>
+            <UsageSummary stats={stats} wb={wb} isDark={isDark} />
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch flex-1 min-h-0">
               {/* 桌面端锁定高度随网格行高（与右侧双卡/首屏齐平），列表项过多时自动在卡片内部滚动，不再撑破整页 */}
@@ -128,8 +141,8 @@ export const UsageScreen: React.FC<UsageScreenProps> = ({ onNavigateToSession })
                     onSortChange={wb.setModelSortBy}
                     pricingOverrides={pricingOverrides}
                     onConfigurePricing={wb.handleOpenPricingModal}
-                    onFilterSingleModel={(id) => wb.setSelectedModels([id])}
-                    onResetModelFilter={() => wb.setSelectedModels(['all'])}
+                    onFilterSingleModel={wb.onFilterSingleModel}
+                    onResetModelFilter={wb.onResetModelFilter}
                     onNavigateToSession={onNavigateToSession}
                   />
                 </div>
@@ -137,6 +150,7 @@ export const UsageScreen: React.FC<UsageScreenProps> = ({ onNavigateToSession })
               <div className="lg:col-span-5 flex flex-col gap-3 min-h-0">
                 <UsageTrendPulseCard
                   stats={stats}
+                  {...wb.costCoverage}
                   timeRange={chartTimeRange}
                   currency={wb.currency}
                   isDark={isDark}
@@ -145,7 +159,7 @@ export const UsageScreen: React.FC<UsageScreenProps> = ({ onNavigateToSession })
                   collapseIdle={wb.collapseIdleGaps}
                   onCollapseIdleChange={wb.setCollapseIdleGaps}
                   focusedDimension={wb.focusedDimension}
-                  onClearFocusedDimension={() => wb.setFocusedDimension(null)}
+                  onClearFocusedDimension={wb.onClearFocusedDimension}
                 />
                 <UsageSourceBreakdownCard
                   buckets={stats.source_buckets ?? []}
@@ -157,7 +171,7 @@ export const UsageScreen: React.FC<UsageScreenProps> = ({ onNavigateToSession })
                   incomplete={wb.costCoverage.incomplete}
                   isDark={isDark}
                   onSelectSource={wb.handleSelectSource}
-                  onResetSources={() => wb.setSelectedSources(['all'])}
+                  onResetSources={wb.onResetSources}
                 />
               </div>
             </div>

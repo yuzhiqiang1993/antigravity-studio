@@ -1,4 +1,4 @@
-import { memo, useCallback, useState } from 'react';
+import { memo, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from './i18n';
 import { Sidebar } from './components/layout/Sidebar';
 import { OverviewScreen } from './screens/Overview/OverviewScreen';
@@ -6,7 +6,7 @@ import { AccountsScreen } from './screens/Accounts/AccountsScreen';
 import { ModelsScreen } from './screens/Models/ModelsScreen';
 import { SessionScreen } from './screens/Sessions/SessionScreen';
 import { UsageScreen } from './screens/Usage/UsageScreen';
-import { preloadDefaultUsageStats } from './screens/Usage/hooks/useUsageQuery';
+import { createUsageRuntime } from './screens/Usage/hooks/useUsageQuery';
 import { ActivityScreen } from './screens/Activity/ActivityScreen';
 import { BackupScreen } from './screens/Backup/BackupScreen';
 import { SettingsScreen } from './screens/Settings/SettingsScreen';
@@ -31,13 +31,15 @@ import { WelcomeGuideHost } from './components/onboarding/WelcomeGuideHost';
 export default function App() {
   const { s } = useTranslation();
   const [clocks] = useState(createDisplayClocks);
+  const [usage] = useState(createUsageRuntime);
+  useEffect(() => () => usage.controller.dispose(), [usage]);
   const [currentTab, setCurrentTab] = useState<NavTab>('overview');
   const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSectionId | undefined>();
   const [settingsSectionNonce, setSettingsSectionNonce] = useState(0);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [welcomeGuideOpen, setWelcomeGuideOpen] = useState(false);
   const loadData = useAppRuntime({
-    currentTab, setCurrentTab, setIsSidebarCollapsed, preloadDefaultUsageStats,
+    currentTab, setCurrentTab, setIsSidebarCollapsed, preloadDefaultUsageStats: usage.preload,
   });
 
   const openNetworkSettings = useCallback(() => {
@@ -75,6 +77,7 @@ export default function App() {
               <ErrorBoundary fallbackTitle={s.pageLoadFailed} labels={s} onReset={() => window.location.reload()}>
                 <DisplayClocks value={clocks}>
                   <ActiveScreen
+                    usageController={usage.controller}
                     currentTab={currentTab}
                     onRefresh={loadData}
                     onNavigateTab={setCurrentTab}
@@ -103,6 +106,7 @@ export default function App() {
 }
 
 interface ActiveScreenProps {
+  usageController: ReturnType<typeof createUsageRuntime>['controller'];
   currentTab: NavTab;
   onRefresh: () => void;
   onNavigateTab: (tab: NavTab) => void;
@@ -113,7 +117,7 @@ interface ActiveScreenProps {
 
 // 折叠侧栏或打开引导时，保留当前页和列表的渲染结果。
 const ActiveScreen = memo(function ActiveScreen({
-  currentTab, onRefresh, onNavigateTab, onOpenNetworkSettings, settingsInitialSection, settingsSectionNonce,
+  currentTab, usageController, onRefresh, onNavigateTab, onOpenNetworkSettings, settingsInitialSection, settingsSectionNonce,
 }: ActiveScreenProps) {
   const { s } = useTranslation();
   const onNavigateToSession = useCallback((sessionId: string) => {
@@ -144,7 +148,7 @@ const ActiveScreen = memo(function ActiveScreen({
     case 'usage':
       return (
         <ErrorBoundary fallbackTitle={s.usagePageLoadFailed} labels={s}>
-          <UsageScreen onNavigateToSession={onNavigateToSession} />
+          <UsageScreen controller={usageController} onNavigateToSession={onNavigateToSession} />
         </ErrorBoundary>
       );
     case 'activity':

@@ -1,5 +1,6 @@
 import React from 'react';
-import { ArrowUpRight, ChevronRight, Code2, Laptop, Monitor, Terminal } from 'lucide-react';
+import { ArrowUpRight, ChevronRight } from 'lucide-react';
+import { usageSourceLabel, UsageSourceIcon } from './usageSources';
 import type { UsageSessionBucket } from '../../../types/ipc';
 import { readableModelName } from '../../../domain/model/modelDisplayName';
 import { formatCount, formatTokens } from '../../../domain/usage/usageNumberFormatter';
@@ -22,26 +23,6 @@ import { useTranslation } from '../../../i18n';
 export const SESSION_LEDGER_GRID_COLS =
   'grid-cols-[36px_minmax(144px,1.9fr)_minmax(44px,0.58fr)_46px_80px_66px_66px_24px]';
 
-function sessionSourceIcon(source: string) {
-  switch (source) {
-    case 'standalone': return <Monitor size={12} strokeWidth={1.9} />;
-    case 'ide': return <Laptop size={12} strokeWidth={1.9} />;
-    case 'cli': return <Terminal size={12} strokeWidth={1.9} />;
-    case 'vscode': return <Code2 size={12} strokeWidth={1.9} />;
-    default: return <Monitor size={12} strokeWidth={1.9} />;
-  }
-}
-
-function sessionSourceLabel(source: string, s: ReturnType<typeof useTranslation>['s']): string {
-  switch (source) {
-    case 'standalone': return s.usageSourceApp;
-    case 'ide': return s.usageSourceIde;
-    case 'cli': return s.usageSourceCli;
-    case 'vscode': return s.usageSourceVsCode;
-    default: return source;
-  }
-}
-
 function SessionExpandedDetail({
   bucket,
   isDark,
@@ -60,7 +41,7 @@ function SessionExpandedDetail({
     : '';
   const timeText = formatUsageTimestampBrief(bucket.last_active_ms, isEnglish);
   const metaParts = [
-    sessionSourceLabel(bucket.source, s),
+    usageSourceLabel(bucket.source, s),
     primaryModel,
     bucket.model_count > 1 ? t('usageWbSessionModelCount', { count: bucket.model_count }) : '',
     timeText,
@@ -304,9 +285,9 @@ export const UsageSessionLedgerRow: React.FC<UsageSessionLedgerRowProps> = ({
           <div className="flex items-center gap-1.5 min-w-0">
             <span
               className="shrink-0 text-[var(--studio-text-muted)]"
-              title={sessionSourceLabel(bucket.source, s)}
+              title={usageSourceLabel(bucket.source, s)}
             >
-              {sessionSourceIcon(bucket.source)}
+              <UsageSourceIcon source={bucket.source} size={12} />
             </span>
             <span
               className="truncate font-semibold text-[var(--studio-text-primary)] group-hover:text-[var(--studio-text-accent)] transition-colors"

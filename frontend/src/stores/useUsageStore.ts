@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { CustomDateRange, UsageModelFilterOption } from '../types/ipc';
 import {
+  USAGE_REFRESH_DEFAULT_SECONDS,
   toggleMultiFilterItem,
   toggleMultiFilterBatch,
 } from '../domain/usage/usageStatsController';
@@ -49,7 +50,7 @@ export const useUsageStore = create<UsageState>()((set) => ({
   selectedSources: ['all'],
   // 模型 ID 是原始数据，不能与 Object.prototype 的成员混用。
   knownModelNames: Object.create(null),
-  autoRefreshInterval: 60,
+  autoRefreshInterval: USAGE_REFRESH_DEFAULT_SECONDS,
   lastFinishedAt: null,
   displayCurrency: null,
   trendMetric: 'cost',
