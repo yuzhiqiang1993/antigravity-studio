@@ -91,7 +91,7 @@ func (s *StudioService) OpenUpdateDialog() {
 // 后端只信任 CheckForUpdate 缓存的 release/asset；前端仅提供版本号用于复核，
 // 不允许直接传 URL，避免把安装器变成任意文件下载入口。
 func (s *StudioService) StartUpdateDownload(version string) error {
-	closed, parentCtx := s.lifecycle.isClosedAndContext()
+	closed, parentCtx := s.lifecycle.IsClosedAndContext()
 	if closed {
 		return errors.New("服务已关闭")
 	}
@@ -167,7 +167,7 @@ const (
 
 // startUpdatePoller 启动后台定时更新检查。间隔默认 2 小时。
 func startUpdatePoller(s *StudioService, ctx context.Context) {
-	s.lifecycle.goTracked(func() {
+	s.lifecycle.GoTracked(func() {
 		ticker := time.NewTicker(backgroundUpdateCheckInterval)
 		defer ticker.Stop()
 		for {

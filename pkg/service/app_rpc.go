@@ -27,11 +27,15 @@ func SetMainWindow(s *StudioService, win *mygo.Window) {
 	s.mainWindow = win
 }
 
+func (s *StudioService) window() *mygo.Window {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.mainWindow
+}
+
 // SetWindowBackgroundColor 让窗口及 WebView 的底色跟随前端主题，避免缩放时露出默认底色。
 func (s *StudioService) SetWindowBackgroundColor(color string) error {
-	s.mu.RLock()
-	win := s.mainWindow
-	s.mu.RUnlock()
+	win := s.window()
 	if win == nil {
 		return errors.New("main window is not initialized")
 	}
@@ -99,9 +103,7 @@ func (s *StudioService) isMainWindowVisible() bool {
 	if fn := s.desktopHostBridge().IsWindowVisible; fn != nil {
 		return fn()
 	}
-	s.mu.RLock()
-	win := s.mainWindow
-	s.mu.RUnlock()
+	win := s.window()
 	return win != nil && !win.IsDestroyed() && win.IsVisible()
 }
 
@@ -111,9 +113,7 @@ func (s *StudioService) ShowWindow() {
 		fn()
 		return
 	}
-	s.mu.RLock()
-	win := s.mainWindow
-	s.mu.RUnlock()
+	win := s.window()
 	if win != nil {
 		if win.IsMinimized() {
 			win.Restore()
@@ -131,9 +131,7 @@ func (s *StudioService) HideWindow() {
 		fn()
 		return
 	}
-	s.mu.RLock()
-	win := s.mainWindow
-	s.mu.RUnlock()
+	win := s.window()
 	if win != nil {
 		win.Hide()
 		ApplyGCProfile(true)

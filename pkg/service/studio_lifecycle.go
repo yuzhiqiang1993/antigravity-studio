@@ -20,7 +20,7 @@ func (s *StudioService) start() {
 	if s == nil {
 		return
 	}
-	ctx, ok := s.lifecycle.beginStart()
+	ctx, ok := s.lifecycle.BeginStart()
 	if !ok {
 		return
 	}
@@ -54,7 +54,7 @@ func (s *StudioService) start() {
 
 // startAutomaticTasks 延时执行启动扫描；取消发生在延时结束前时不会触发扫描。
 func (s *StudioService) startAutomaticTasks(ctx context.Context) {
-	s.lifecycle.goTracked(func() {
+	s.lifecycle.GoTracked(func() {
 		timer := time.NewTimer(time.Second)
 		defer timer.Stop()
 		select {
@@ -68,7 +68,7 @@ func (s *StudioService) startAutomaticTasks(ctx context.Context) {
 	})
 
 	if s.currentUsageRepo() != nil {
-		s.lifecycle.goTracked(func() {
+		s.lifecycle.GoTracked(func() {
 			if s.configStore != nil && s.configStore.ReadOnlySnapshot().LightweightMode {
 				return
 			}
@@ -105,7 +105,7 @@ func (s *StudioService) close() {
 	if s == nil {
 		return
 	}
-	cancel, done, first := s.lifecycle.beginClose()
+	cancel, done, first := s.lifecycle.BeginClose()
 	if !first {
 		<-done
 		return
@@ -134,7 +134,7 @@ func (s *StudioService) close() {
 	if s.updater != nil {
 		s.updater.Close(s.updateEventSink())
 	}
-	s.lifecycle.wait()
+	s.lifecycle.Wait()
 	if s.cdpManager != nil {
 		s.cdpManager.Close()
 	}
@@ -153,7 +153,7 @@ func (s *StudioService) operationContext() context.Context {
 	if s == nil {
 		return context.Background()
 	}
-	return s.lifecycle.operationContext()
+	return s.lifecycle.OperationContext()
 }
 
 // spawnBackground 在受管生命周期内派生后台协程并纳入退出等待。
@@ -161,7 +161,7 @@ func (s *StudioService) spawnBackground(requireStarted bool, fallbackToBackgroun
 	if s == nil {
 		return false
 	}
-	return s.lifecycle.spawn(requireStarted, fallbackToBackground, fn)
+	return s.lifecycle.Spawn(requireStarted, fallbackToBackground, fn)
 }
 
 // NeedsSessionBroadcaster 判断后台无可见窗口时是否仍需保持在途与本地工具步骤采样（供宿主 Composer HUD 消费，不暴露为 MyGo RPC）。

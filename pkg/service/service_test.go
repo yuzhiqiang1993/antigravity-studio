@@ -212,10 +212,8 @@ func TestSwitchAccountCloseCancelsWaitingTransaction(t *testing.T) {
 	}()
 	deadline := time.After(time.Second)
 	for {
-		svc.lifecycle.mu.Lock()
-		entered := svc.lifecycle.ctx != nil
-		svc.lifecycle.mu.Unlock()
-		if entered {
+		_, ctx := svc.lifecycle.IsClosedAndContext()
+		if ctx != nil {
 			break
 		}
 		select {
@@ -283,8 +281,8 @@ func TestNewStudioServiceConstructionIsInert(t *testing.T) {
 	} else if rate, ok := snapshot.LookupRate("test-model"); !ok || rate.Input != 2 {
 		t.Fatalf("constructor ignored configured path/aliases: %+v, %v", rate, ok)
 	}
-	if svc.lifecycle.started || svc.lifecycle.closed || svc.lifecycle.ctx != nil || svc.lifecycle.cancel != nil {
-		t.Fatalf("constructor changed lifecycle state: started=%v closed=%v ctx=%v", svc.lifecycle.started, svc.lifecycle.closed, svc.lifecycle.ctx)
+	if closed, ctx := svc.lifecycle.IsClosedAndContext(); closed || ctx != nil || svc.lifecycle.Spawn(true, true, func(context.Context) {}) {
+		t.Fatalf("constructor changed lifecycle state: closed=%v ctx=%v", closed, ctx)
 	}
 	if svc.hostSup.Watcher != nil || svc.hostSup.ReconcilerStop != nil {
 		t.Fatal("constructor started host background work")
@@ -698,12 +696,12 @@ func TestStudioServiceStartCloseIdempotent(t *testing.T) {
 	if svc.proxyServer.GetPricingCatalog() != nil {
 		t.Fatal("startup kept old proxy pricing after explicit source failure")
 	}
-	firstCtx := svc.lifecycle.ctx
-	if !svc.lifecycle.started || firstCtx == nil {
+	alreadyClosed, firstCtx := svc.lifecycle.IsClosedAndContext()
+	if alreadyClosed || firstCtx == nil || !svc.lifecycle.Spawn(true, false, func(context.Context) {}) {
 		t.Fatal("Start did not initialize lifecycle")
 	}
 	StartStudioService(svc)
-	if svc.lifecycle.ctx != firstCtx {
+	if svc.operationContext() != firstCtx {
 		t.Fatal("second Start replaced lifecycle context")
 	}
 
@@ -728,7 +726,7 @@ func TestStudioServiceStartCloseIdempotent(t *testing.T) {
 	}
 
 	StartStudioService(svc)
-	if svc.lifecycle.ctx != firstCtx {
+	if svc.operationContext() != firstCtx {
 		t.Fatal("Start after Close restarted service")
 	}
 }
@@ -1270,7 +1268,7 @@ func TestStudioServiceSyncPricingCatalogAndExchangeRate(t *testing.T) {
 	if _, err := svc.RefreshUsageStats("24h", nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	svc.lifecycle.wait()
+	svc.lifecycle.Wait()
 	refreshed, err := svc.GetUsageStats("24h", nil, nil)
 	if err != nil || math.Abs(refreshed.EstimatedCostUsd-20.2) > 1e-9 {
 		t.Fatalf("expected async manual refresh to update catalog to 20.2, got %+v, %v", refreshed, err)

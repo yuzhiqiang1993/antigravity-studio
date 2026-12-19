@@ -14,9 +14,7 @@ import (
 // PickWorkspaceImportDirectory 打开系统目录选择器，选取包含 .code-workspace 文件的目录。
 // 用户取消选择时返回空字符串与 nil 错误。
 func (s *StudioService) PickWorkspaceImportDirectory(title string) (string, error) {
-	s.mu.RLock()
-	win := s.mainWindow
-	s.mu.RUnlock()
+	win := s.window()
 	if strings.TrimSpace(title) == "" {
 		title = "选择工作区目录"
 	}
@@ -34,9 +32,7 @@ func (s *StudioService) PickWorkspaceImportDirectory(title string) (string, erro
 // PickWorkspaceImportFile 打开系统文件选择器，选取单个 .code-workspace 工作区文件。
 // 用户取消选择时返回空字符串与 nil 错误。
 func (s *StudioService) PickWorkspaceImportFile(title string) (string, error) {
-	s.mu.RLock()
-	win := s.mainWindow
-	s.mu.RUnlock()
+	win := s.window()
 	if strings.TrimSpace(title) == "" {
 		title = "选择 .code-workspace 工作区文件"
 	}

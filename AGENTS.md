@@ -44,13 +44,14 @@ Antigravity Studio 是一个单进程桌面网关，为 Antigravity IDE、桌面
 │   ├── auxiliary/          # 上游辅助推理（会话标题生成与提示词优化）
 │   ├── catalog/            # 官方模型目录抓取、缓存、BYOK 注入与地址改写
 │   ├── host/               # 宿主探测、代理接管/恢复、账号与会话同步
+│   ├── jsonwire/           # 有界输入的 JSON 字段索引与协议类型读取
 │   ├── limitio/            # 限长读取，区分超限与底层 I/O 错误
 │   ├── model/              # 共享数据结构、配置和策略契约
 │   ├── network/            # 账号出站代理、客户端复用、服务商目录与连接探测
 │   ├── pool/               # 准入、选号、会话亲和、冷却/断路器与结果反馈
 │   ├── proxy/              # HTTP 网关、官方转发、BYOK 协议转换与流式观测
 │   ├── quota/              # 额度/权限抓取、刷新去重、提交与自动轮询
-│   ├── service/            # StudioService RPC 门面、事件广播与 internal/{desktopnotify,hostroute,hud,sessionstate,sysmetrics,updatemgr}
+│   ├── service/            # StudioService RPC 门面、事件广播与 internal/{desktopnotify,hostroute,hud,lifecycle,nodechecks,sessionstate,syncmgr,sysmetrics,updatemgr}
 │   ├── session/            # 宿主会话索引与 SQLite/CLI 历史解析
 │   ├── sqliteutil/         # SQLite 驱动注册、文件 URI 和连接参数
 │   ├── store/              # 路径、JSON 状态、SQLite 日志、用量及计价仓储

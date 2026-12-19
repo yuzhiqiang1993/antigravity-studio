@@ -18,6 +18,8 @@ var allowedImports = map[string][]string{
 	"pkg/sqliteutil":        {},
 	"pkg/limitio":           {},
 	".":                     {"internal/control", "internal/tray", "internal/webview", "pkg/host", "pkg/host/ownership", "pkg/model", "pkg/pool", "pkg/proxy", "pkg/service", "pkg/store"},
+	"scripts":               {"pkg/model"},
+	"test/e2e/rpcprobe":     {"pkg/model", "pkg/service"},
 	"cmd/studioctl":         {"internal/control"},
 	"internal/webview":      {},
 	"internal/tray":         {"internal/webview", "pkg/model", "pkg/pool", "pkg/proxy", "pkg/service", "pkg/store"},
@@ -51,6 +53,9 @@ var allowedImports = map[string][]string{
 	"pkg/host/statedb":    {"pkg/sqliteutil", "pkg/limitio", "pkg/model", "pkg/session"},
 
 	"pkg/service": {
+		"pkg/service/internal/nodechecks",
+		"pkg/service/internal/syncmgr",
+		"pkg/service/internal/lifecycle",
 		"pkg/jsonwire",
 		"pkg/limitio",
 		"pkg/auth", "pkg/auxiliary", "pkg/catalog", "pkg/host", "pkg/host/account", "pkg/host/cdp",
@@ -70,6 +75,34 @@ var allowedImports = map[string][]string{
 	"pkg/service/internal/sessionstate": {"pkg/host/statedb", "pkg/model", "pkg/proxy/inflight", "pkg/session", "pkg/store"},
 	"pkg/service/internal/sysmetrics":   {"pkg/model"},
 	"pkg/service/internal/updatemgr":    {"pkg/model", "pkg/update"},
+	"pkg/service/internal/lifecycle":    {},
+	"pkg/service/internal/syncmgr":      {"pkg/model", "pkg/network", "pkg/service/internal/lifecycle", "pkg/store", "pkg/syncvault"},
+	"pkg/service/internal/nodechecks":   {"pkg/limitio", "pkg/model", "pkg/network", "pkg/network/nodecheck", "pkg/service/internal/lifecycle", "pkg/store"},
+}
+
+// 跨平台文件不会同时编译，在白名单上检查依赖环，禁止引入反向授权。
+func TestPackageDependenciesAcyclic(t *testing.T) {
+	done := make(map[string]bool)
+	var visit func(string, []string)
+	visit = func(pkg string, path []string) {
+		if done[pkg] {
+			return
+		}
+		if i := slices.Index(path, pkg); i >= 0 {
+			t.Fatalf("dependency cycle: %s", strings.Join(append(path[i:], pkg), " -> "))
+		}
+		deps, ok := allowedImports[pkg]
+		if !ok {
+			t.Fatalf("unknown package %s, imported by %v", pkg, path)
+		}
+		for _, dep := range deps {
+			visit(dep, append(path, pkg))
+		}
+		done[pkg] = true
+	}
+	for pkg := range allowedImports {
+		visit(pkg, nil)
+	}
 }
 
 func TestPackageDependencyBoundaries(t *testing.T) {
@@ -80,7 +113,7 @@ func TestPackageDependencyBoundaries(t *testing.T) {
 			return err
 		}
 		if entry.IsDir() {
-			if entry.Name() == "testdata" || filepath.Dir(path) == "." && !slices.Contains([]string{".", "pkg", "internal", "cmd"}, path) {
+			if entry.Name() == "testdata" || filepath.Dir(path) == "." && !slices.Contains([]string{".", "pkg", "internal", "cmd", "scripts", "test"}, path) {
 				return filepath.SkipDir
 			}
 			return nil

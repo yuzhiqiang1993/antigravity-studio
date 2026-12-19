@@ -17,7 +17,7 @@ const hostWatchInterval = 3 * time.Second
 const hostAccountSyncInterval = 5 * time.Second
 
 func startHostWatcherWithParent(s *StudioService, parent context.Context) {
-	if s == nil || s.proxyServer == nil || s.lifecycle.isClosed() {
+	if s == nil || s.proxyServer == nil || s.lifecycle.IsClosed() {
 		return
 	}
 	s.hostSup.Mu.Lock()
@@ -61,7 +61,7 @@ func startHostWatcherWithParent(s *StudioService, parent context.Context) {
 	// 接管是运行时状态，重启后只剩收据，必须主动补齐，否则界面显示已接管、实际直连。
 	reapplyDone := make(chan struct{})
 	s.hostSup.ReapplyDone = reapplyDone
-	s.lifecycle.goTracked(func() {
+	s.lifecycle.GoTracked(func() {
 		defer close(reapplyDone)
 		reapplyHostIntegrations(s, ctx)
 	})
@@ -77,7 +77,7 @@ func startHostReconcilerLocked(s *StudioService, ctx context.Context) {
 	done := make(chan struct{})
 	s.hostSup.ReconcilerStop = stop
 	s.hostSup.ReconcilerDone = done
-	s.lifecycle.goTracked(func() {
+	s.lifecycle.GoTracked(func() {
 		defer close(done)
 		ticker := time.NewTicker(hostReconcileInterval)
 		defer ticker.Stop()

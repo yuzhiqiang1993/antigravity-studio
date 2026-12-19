@@ -297,7 +297,7 @@ func startPricingAndExchangeSync(s *StudioService, ctx context.Context) {
 	if s == nil || s.paths == nil {
 		return
 	}
-	s.lifecycle.goTracked(func() {
+	s.lifecycle.GoTracked(func() {
 
 		// 启动短暂延时后再拉取，避免与首屏初始化争抢资源。
 		initialTimer := time.NewTimer(1500 * time.Millisecond)

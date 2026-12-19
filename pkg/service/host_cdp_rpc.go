@@ -146,7 +146,7 @@ func startCDPAutoInject(s *StudioService, ctx context.Context) {
 	}
 	s.hud.EnsureChannels()
 	wakeCh := s.hud.AutoWakeCh()
-	s.lifecycle.goTracked(func() {
+	s.lifecycle.GoTracked(func() {
 		startupPending := true
 		var timer *time.Timer
 		stopTimer := func() {

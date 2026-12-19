@@ -1,13 +1,13 @@
-package service
+// Package lifecycle 协调桌面服务的取消、后台任务登记与退出等待。
+package lifecycle
 
 import (
 	"context"
 	"sync"
 )
 
-// serviceLifecycle 集中管理 StudioService 的启动、关闭、父上下文与后台协程计数，
-// 消除分散在各 RPC/同步文件中的重复锁+WaitGroup 样板。
-type serviceLifecycle struct {
+// Group 管理服务的启动、关闭、父上下文和在途任务。零值可直接使用。
+type Group struct {
 	mu        sync.Mutex
 	ctx       context.Context
 	cancel    context.CancelFunc
@@ -17,7 +17,7 @@ type serviceLifecycle struct {
 	wg        sync.WaitGroup
 }
 
-func (l *serviceLifecycle) beginStart() (context.Context, bool) {
+func (l *Group) BeginStart() (context.Context, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.started || l.closed {
@@ -30,8 +30,8 @@ func (l *serviceLifecycle) beginStart() (context.Context, bool) {
 	return l.ctx, true
 }
 
-// beginClose 原子切换到关闭态。若已完成过关闭，waitCh 非空且 first 为 false，调用方等待 waitCh 即可。
-func (l *serviceLifecycle) beginClose() (cancel context.CancelFunc, done chan struct{}, first bool) {
+// BeginClose 原子切换到关闭态。若已完成过关闭，waitCh 非空且 first 为 false，调用方等待 waitCh 即可。
+func (l *Group) BeginClose() (cancel context.CancelFunc, done chan struct{}, first bool) {
 	l.mu.Lock()
 	if l.closeDone == nil {
 		l.closeDone = make(chan struct{})
@@ -47,19 +47,19 @@ func (l *serviceLifecycle) beginClose() (cancel context.CancelFunc, done chan st
 	return cancel, done, true
 }
 
-func (l *serviceLifecycle) isClosed() bool {
+func (l *Group) IsClosed() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.closed
 }
 
-func (l *serviceLifecycle) isClosedAndContext() (bool, context.Context) {
+func (l *Group) IsClosedAndContext() (bool, context.Context) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.closed, l.ctx
 }
 
-func (l *serviceLifecycle) operationContext() context.Context {
+func (l *Group) OperationContext() context.Context {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.ctx != nil {
@@ -68,19 +68,19 @@ func (l *serviceLifecycle) operationContext() context.Context {
 	return context.Background()
 }
 
-// addTrackedDirect 仅供 start() 持有或启动阶段直接受管后台循环使用。
-func (l *serviceLifecycle) goTracked(fn func()) {
-	l.wg.Add(1)
-	go func() {
-		defer l.wg.Done()
-		fn()
-	}()
+// GoTracked 登记已持有上下文的后台任务，与 BeginClose 串行，排空后禁止追加新任务。
+func (l *Group) GoTracked(fn func()) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.closed {
+		l.wg.Go(fn)
+	}
 }
 
-// spawn 在受管生命周期内派生后台协程并纳入 WaitGroup 退出等待。
+// Spawn 在受管生命周期内派生后台协程并纳入 WaitGroup 退出等待。
 // requireStarted=true 时要求服务已 StartStudioService；
 // fallbackToBackground=true 时允许在未初始化 lifecycleCtx 的单元测试中降级使用 Background()。
-func (l *serviceLifecycle) spawn(requireStarted bool, fallbackToBackground bool, fn func(context.Context)) bool {
+func (l *Group) Spawn(requireStarted bool, fallbackToBackground bool, fn func(context.Context)) bool {
 	if fn == nil {
 		return false
 	}
@@ -97,18 +97,13 @@ func (l *serviceLifecycle) spawn(requireStarted bool, fallbackToBackground bool,
 		}
 		ctx = context.Background()
 	}
-	l.wg.Add(1)
+	l.wg.Go(func() { fn(ctx) })
 	l.mu.Unlock()
-
-	go func() {
-		defer l.wg.Done()
-		fn(ctx)
-	}()
 	return true
 }
 
-// acquireForeground 为需要被 Close 等待的同步前台关键操作（如切号）获取上下文与释放句柄。
-func (l *serviceLifecycle) acquireForeground() (context.Context, func(), bool) {
+// AcquireForeground 为需要被 Close 等待的同步前台关键操作（如切号）获取上下文与释放句柄。
+func (l *Group) AcquireForeground() (context.Context, func(), bool) {
 	l.mu.Lock()
 	if l.closed {
 		l.mu.Unlock()
@@ -123,6 +118,6 @@ func (l *serviceLifecycle) acquireForeground() (context.Context, func(), bool) {
 	return ctx, l.wg.Done, true
 }
 
-func (l *serviceLifecycle) wait() {
+func (l *Group) Wait() {
 	l.wg.Wait()
 }
