@@ -1,4 +1,4 @@
-package service
+package controlplane
 
 import (
 	"fmt"
@@ -8,38 +8,25 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-// ControlStateFilePath 返回当前服务的 control.json 路径。
-func ControlStateFilePath(s *StudioService) string {
-	if s == nil || s.paths == nil {
+// controlStateFilePath 返回当前服务的 control.json 路径。
+func controlStateFilePath(s *Service) string {
+	if s == nil || s.Paths == nil {
 		return ""
 	}
-	return s.paths.ControlStateFile()
-}
-
-// EmitExternalControlAction 向可见前端窗口推送一条轻量外部 AI 控制操作提示。
-func EmitExternalControlAction(s *StudioService, action, summary, detail string) {
-	if s == nil || s.eventBus == nil || strings.TrimSpace(summary) == "" {
-		return
-	}
-	s.eventBus.EmitExternalControlAction(model.ExternalControlActionEvent{
-		Action:    strings.TrimSpace(action),
-		Summary:   strings.TrimSpace(summary),
-		Detail:    strings.TrimSpace(detail),
-		Timestamp: time.Now().UnixMilli(),
-	})
+	return s.Paths.ControlStateFile()
 }
 
 // BuildControlAccounts 返回全脱敏的账号与双池配额摘要（不含任何 OAuth Token）。
-func BuildControlAccounts(s *StudioService) []model.ControlAccountSummary {
-	if s == nil || s.accountStore == nil {
+func BuildControlAccounts(s *Service) []model.ControlAccountSummary {
+	if s == nil || s.Accounts == nil {
 		return []model.ControlAccountSummary{}
 	}
 	accounts := s.GetAccounts()
-	quotas := s.accountStore.GetQuotas()
+	quotas := s.Accounts.QuotasSnapshotReadOnly()
 	cooldowns := s.GetAccountPoolCooldownScopes()
 	excluded := map[string]bool{}
-	if s.configStore != nil {
-		for _, id := range s.configStore.Get().AccountPoolRelayConfig.ExcludedAccountIDs {
+	if s.Config != nil {
+		for _, id := range s.Config.GetRelayConfig().ExcludedAccountIDs {
 			excluded[id] = true
 		}
 	}
@@ -105,7 +92,7 @@ func minWindowSummary(buckets []model.ModelQuotaInfo, window model.QuotaWindow) 
 }
 
 // BuildControlHosts 返回四个宿主的精简状态、冲突标记与 CLI 启动命令。
-func BuildControlHosts(s *StudioService, fresh bool) []model.ControlHostSummary {
+func BuildControlHosts(s *Service, fresh bool) []model.ControlHostSummary {
 	if s == nil {
 		return []model.ControlHostSummary{}
 	}
@@ -115,7 +102,7 @@ func BuildControlHosts(s *StudioService, fresh bool) []model.ControlHostSummary 
 	} else {
 		raw = s.GetHosts()
 	}
-	port := s.gatewayPort()
+	port := s.GatewayPort()
 	out := make([]model.ControlHostSummary, 0, len(raw))
 	for _, h := range raw {
 		item := model.ControlHostSummary{
@@ -152,11 +139,14 @@ func BuildControlHosts(s *StudioService, fresh bool) []model.ControlHostSummary 
 }
 
 // BuildControlBYOKProviders 返回全脱敏的 BYOK 服务商与已绑定模型列表（严禁返回明文 API Key）。
-func BuildControlBYOKProviders(s *StudioService) []model.ControlBYOKProviderSummary {
-	if s == nil || s.configStore == nil {
+func BuildControlBYOKProviders(s *Service) []model.ControlBYOKProviderSummary {
+	if s == nil || s.Config == nil {
 		return []model.ControlBYOKProviderSummary{}
 	}
-	cfg := s.configStore.Get()
+	return providerSummaries(s.Config.Get())
+}
+
+func providerSummaries(cfg model.AppConfig) []model.ControlBYOKProviderSummary {
 	bindingsByProvider := make(map[string][]model.ControlBYOKModelSummary, len(cfg.Providers))
 	for _, b := range cfg.ProviderModelBindings {
 		bindingsByProvider[b.ProviderConfigID] = append(bindingsByProvider[b.ProviderConfigID], toControlBYOKModelSummary(b))
@@ -233,11 +223,11 @@ func maskSecretTail(raw string) string {
 }
 
 // BuildControlStatus 一次性聚合面向外部 AI 的全局只读状态快照（全脱敏）。
-func BuildControlStatus(s *StudioService) model.ControlStatusSnapshot {
+func BuildControlStatus(s *Service) model.ControlStatusSnapshot {
 	cfg := s.GetConfig()
 	hosts := BuildControlHosts(s, false)
 	accounts := BuildControlAccounts(s)
-	providers := BuildControlBYOKProviders(s)
+	providers := providerSummaries(cfg)
 	cdpStatuses, _ := s.GetHostCDPStatus()
 	hudCfg, _ := s.GetComposerConfig()
 	upstream := s.GetUpstreamHealth()
@@ -255,7 +245,7 @@ func BuildControlStatus(s *StudioService) model.ControlStatusSnapshot {
 		Summary:            s.GetSummary(),
 		UpstreamHealth:     upstream,
 		OutboundProxyMode:  cfg.OutboundProxy.Mode,
-		OutboundEndpoint:   s.clientRegistry.EffectiveOutboundEndpointLabel(cfg.OutboundProxy, s.gatewayPort()),
+		OutboundEndpoint:   s.Clients.EffectiveOutboundEndpointLabel(cfg.OutboundProxy, s.GatewayPort()),
 		RelayConfig:        cfg.AccountPoolRelayConfig,
 		Hosts:              hosts,
 		Accounts:           accounts,
@@ -299,11 +289,11 @@ func deriveControlStatusHints(snap model.ControlStatusSnapshot) ([]string, []str
 }
 
 // BuildControlDoctor 运行面向外部 AI 排障的综合网络、宿主与脱敏异常日志体检。
-func BuildControlDoctor(s *StudioService, hostType string) model.ControlDoctorReport {
+func BuildControlDoctor(s *Service, hostType string) model.ControlDoctorReport {
 	report := model.ControlDoctorReport{
 		CheckedAt:        time.Now().UnixMilli(),
-		GatewayRunning:   s.proxyServer != nil && s.proxyServer.IsRunning(),
-		GatewayPort:      s.gatewayPort(),
+		GatewayRunning:   s.GatewayRunning(),
+		GatewayPort:      s.GatewayPort(),
 		UpstreamHealth:   s.GetUpstreamHealth(),
 		NetworkDiagnosis: s.DiagnoseNetwork(),
 		CurrentNetwork:   s.ProbeCurrentNetwork(),
@@ -317,8 +307,8 @@ func BuildControlDoctor(s *StudioService, hostType string) model.ControlDoctorRe
 	return report
 }
 
-func recentFailedLogSummaries(s *StudioService, limit int) []model.ControlDoctorLogEntry {
-	if s == nil || s.activityStore == nil || limit <= 0 {
+func recentFailedLogSummaries(s *Service, limit int) []model.ControlDoctorLogEntry {
+	if s == nil || s.Activity == nil || limit <= 0 {
 		return nil
 	}
 	page, err := s.GetActivityLogs(&model.ActivityQuery{
@@ -382,14 +372,14 @@ func summarizeDoctorIssues(report model.ControlDoctorReport) ([]string, []string
 
 // ApplyControlRelayConfig 在后端自动持有最新 ConfigRevision 执行账号池调度局部更新。
 func ApplyControlRelayConfig(
-	s *StudioService,
+	s *Service,
 	enabled *bool,
 	strategy *string,
 	minPercent *int,
 	cooldownSec *int,
 	excludeIDs *[]string,
 ) (model.AccountPoolRelayConfig, error) {
-	if s == nil || s.configStore == nil {
+	if s == nil || s.Config == nil {
 		return model.AccountPoolRelayConfig{}, fmt.Errorf("配置存储未初始化")
 	}
 	cfg := s.GetConfig()

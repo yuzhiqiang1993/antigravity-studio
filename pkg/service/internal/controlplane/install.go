@@ -1,4 +1,4 @@
-package service
+package controlplane
 
 import (
 	_ "embed"
@@ -14,7 +14,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
-//go:embed assets/SKILL.md
+//go:embed SKILL.md
 var embeddedControlSkillMD []byte
 
 const (
@@ -22,8 +22,8 @@ const (
 	controlSkillDirName     = "antigravity-studio"
 )
 
-// DefaultControlCLIPath 返回推荐的 studioctl 安装路径（与 agy-studio 共用用户本地 bin 目录）。
-func DefaultControlCLIPath() string {
+// defaultControlCLIPath 返回推荐的 studioctl 安装路径（与 agy-studio 共用用户本地 bin 目录）。
+func defaultControlCLIPath() string {
 	home, _ := os.UserHomeDir()
 	if runtime.GOOS == "windows" {
 		localAppData := strings.TrimSpace(os.Getenv("LOCALAPPDATA"))
@@ -36,20 +36,20 @@ func DefaultControlCLIPath() string {
 }
 
 // GetLocalControlInfo 返回本地 AI 控制面状态、CLI/Skill 安装状态与快捷引导语（不含访问令牌明文）。
-func (s *StudioService) GetLocalControlInfo() model.LocalControlInfo {
+func (s *Service) GetLocalControlInfo() model.LocalControlInfo {
 	enabled := true
 	lang := "zh-CN"
-	if s.configStore != nil {
-		cfg := s.configStore.Get()
+	if s.Config != nil {
+		cfg := s.Config.ReadOnlySnapshot()
 		enabled = cfg.IsLocalControlEnabled()
 		lang = cfg.Language
 	}
 	running := false
 	port := 0
-	if fn := s.desktopHostBridge().LocalControlStatus; fn != nil {
+	if fn := s.Hooks().LocalControlStatus; fn != nil {
 		running, port = fn()
 	}
-	cliPath := DefaultControlCLIPath()
+	cliPath := defaultControlCLIPath()
 	cliInstalled := isControlCLIInstalled(cliPath)
 	_, lookErr := exec.LookPath("studioctl")
 	cliInPath := lookErr == nil
@@ -58,7 +58,7 @@ func (s *StudioService) GetLocalControlInfo() model.LocalControlInfo {
 		Enabled:         enabled,
 		Running:         running,
 		Port:            port,
-		StateFilePath:   ControlStateFilePath(s),
+		StateFilePath:   controlStateFilePath(s),
 		CLIPath:         cliPath,
 		CLIInstalled:    cliInstalled,
 		CLIInPath:       cliInPath,
@@ -70,18 +70,18 @@ func (s *StudioService) GetLocalControlInfo() model.LocalControlInfo {
 }
 
 // SetLocalControlEnabled 启用或关闭本机 AI / CLI 控制面并立即启停监听。
-func (s *StudioService) SetLocalControlEnabled(enabled bool) (model.LocalControlInfo, error) {
-	if s.configStore == nil {
+func (s *Service) SetLocalControlEnabled(enabled bool) (model.LocalControlInfo, error) {
+	if s.Config == nil {
 		return model.LocalControlInfo{}, fmt.Errorf("配置存储未初始化")
 	}
 	val := enabled
-	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
+	if _, err := s.UpdateConfig(func(cfg *model.AppConfig) error {
 		cfg.LocalControlEnabled = &val
 		return nil
 	}); err != nil {
 		return model.LocalControlInfo{}, err
 	}
-	if hook := s.desktopHostBridge().SetLocalControlEnabled; hook != nil {
+	if hook := s.Hooks().SetLocalControlEnabled; hook != nil {
 		if err := hook(enabled); err != nil {
 			return s.GetLocalControlInfo(), err
 		}
@@ -90,8 +90,8 @@ func (s *StudioService) SetLocalControlEnabled(enabled bool) (model.LocalControl
 }
 
 // RotateLocalControlToken 轮换本地控制面访问令牌并原子刷新 control.json（旧令牌立即失效）。
-func (s *StudioService) RotateLocalControlToken() (model.LocalControlInfo, error) {
-	hook := s.desktopHostBridge().RotateLocalControlToken
+func (s *Service) RotateLocalControlToken() (model.LocalControlInfo, error) {
+	hook := s.Hooks().RotateLocalControlToken
 	if hook == nil {
 		return s.GetLocalControlInfo(), fmt.Errorf("本地控制面尚未初始化")
 	}
@@ -102,7 +102,7 @@ func (s *StudioService) RotateLocalControlToken() (model.LocalControlInfo, error
 }
 
 // InstallLocalControlCLI 将 studioctl 包装脚本安装到用户本地可执行目录。
-func (s *StudioService) InstallLocalControlCLI() (model.LocalControlInfo, error) {
+func (s *Service) InstallLocalControlCLI() (model.LocalControlInfo, error) {
 	exePath, err := os.Executable()
 	if err != nil || strings.TrimSpace(exePath) == "" {
 		return s.GetLocalControlInfo(), fmt.Errorf("无法解析 Studio 可执行文件路径: %w", err)
@@ -110,7 +110,7 @@ func (s *StudioService) InstallLocalControlCLI() (model.LocalControlInfo, error)
 	if resolved, rErr := filepath.EvalSymlinks(exePath); rErr == nil && resolved != "" {
 		exePath = resolved
 	}
-	target := DefaultControlCLIPath()
+	target := defaultControlCLIPath()
 	if err := writeControlCLIWrapper(target, exePath); err != nil {
 		return s.GetLocalControlInfo(), err
 	}
@@ -118,7 +118,7 @@ func (s *StudioService) InstallLocalControlCLI() (model.LocalControlInfo, error)
 }
 
 // InstallLocalControlSkills 将内嵌的 antigravity-studio Skill 安装到指定（或全部已检测到）本机 AI 工具目录。
-func (s *StudioService) InstallLocalControlSkills(targetIDs []string) (model.LocalControlInfo, error) {
+func (s *Service) InstallLocalControlSkills(targetIDs []string) (model.LocalControlInfo, error) {
 	targets := detectControlSkillTargets()
 	selected := make(map[string]bool, len(targetIDs))
 	for _, id := range targetIDs {

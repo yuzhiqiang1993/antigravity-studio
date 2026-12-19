@@ -223,7 +223,10 @@ func TestSwitchAccountCloseCancelsWaitingTransaction(t *testing.T) {
 		}
 	}
 	closed := make(chan struct{})
-	go func() { CloseStudioService(svc); close(closed) }()
+	go func() {
+		CloseStudioService(svc)
+		close(closed)
+	}()
 	select {
 	case <-closed:
 	case <-time.After(time.Second):
@@ -1369,5 +1372,28 @@ func TestDeleteProviderRetiresSlotsWithoutCrossOwnerReuse(t *testing.T) {
 	}
 	if !reflect.DeepEqual(svc.GetConfig(), committed) {
 		t.Fatal("exhausted SaveProviderWithBindings modified committed config")
+	}
+}
+
+func TestCloseDrainsControlOAuthWaiter(t *testing.T) {
+	clients, oauth := NewStudioClients()
+	svc := &StudioService{oauthManager: oauth, clientRegistry: clients}
+	defer CloseStudioService(svc)
+	status, err := StartControlOAuth(svc, false, 0)
+	if err != nil || status.State != "pending" {
+		t.Fatalf("begin local OAuth: %s, %v", status.State, err)
+	}
+	closed := make(chan struct{})
+	go func() {
+		CloseStudioService(svc)
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(3 * time.Second):
+		t.Fatal("shutdown waited for OAuth timeout")
+	}
+	if GetControlOAuthStatus(svc).State == "pending" {
+		t.Fatal("shutdown returned with a pending OAuth waiter")
 	}
 }

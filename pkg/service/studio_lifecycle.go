@@ -115,6 +115,9 @@ func (s *StudioService) close() {
 	if cancel != nil {
 		cancel()
 	}
+	if s.oauthManager != nil {
+		s.oauthManager.CancelAuthorization()
+	}
 	stopHostWatcher(s)
 	if s.hostAccountSync != nil {
 		s.hostAccountSync.Stop()
