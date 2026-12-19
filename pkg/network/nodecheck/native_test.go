@@ -44,8 +44,8 @@ func TestNativeShadowsocksStream(t *testing.T) {
 		_, err = shadowsocks.NewWriter(conn, key).Write([]byte("world"))
 		done <- err
 	}()
-	node := Node{Protocol: "ss", Proxy: map[string]any{
-		"server": "127.0.0.1", "port": listener.Addr().(*net.TCPAddr).Port, "cipher": cipher, "password": password,
+	node := Node{Protocol: "ss", Proxy: profileFields{
+		"server": newTextField("127.0.0.1"), "port": numberField(listener.Addr().(*net.TCPAddr).Port), "cipher": newTextField(cipher), "password": newTextField(password),
 	}}
 	dial := nativeDialer(node)
 	if dial == nil {
@@ -67,7 +67,7 @@ func TestNativeShadowsocksStream(t *testing.T) {
 	if _, err = io.ReadFull(conn, reply); err != nil || string(reply) != "world" {
 		t.Fatal("bad reply", err)
 	}
-	node.Proxy["cipher"] = "dummy"
+	node.Proxy["cipher"] = newTextField("dummy")
 	if nativeDialer(node) != nil {
 		t.Fatal("accepted plaintext")
 	}

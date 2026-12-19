@@ -49,7 +49,7 @@ func TestProfileFlClashResolvesOnlyDeclaredProfileProviderCache(t *testing.T) {
 	if nodes[0].Name != "Japan Current" || nodes[1].Name != "Japan Local" || nodes[0].Provider != "My Airport · Airport A" {
 		t.Fatal("wrong cache or provider identity selected")
 	}
-	if _, ok := flClashProviderCachePath(Source{Path: filepath.Join(profiles, "unknown.yaml")}, "Airport A", map[string]any{"url": url}, nil); ok {
+	if _, ok := flClashProviderCachePath(Source{Path: filepath.Join(profiles, "unknown.yaml")}, "Airport A", profileFields{"url": newTextField(url)}, nil); ok {
 		t.Fatal("accepted unknown profile ID")
 	}
 }

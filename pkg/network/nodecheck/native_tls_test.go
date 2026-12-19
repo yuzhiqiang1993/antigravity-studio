@@ -20,7 +20,7 @@ import (
 const nativeUUID = "00112233-4455-6677-8899-aabbccddeeff"
 
 func testTLSNode(protocol, transport string) Node {
-	return Node{Protocol: protocol, Proxy: map[string]any{"password": "local-secret", "uuid": nativeUUID, "tls": true, "network": transport}}
+	return Node{Protocol: protocol, Proxy: profileFields{"password": newTextField("local-secret"), "uuid": newTextField(nativeUUID), "tls": boolFieldForTest(true), "network": newTextField(transport)}}
 }
 
 func expectedNativeHeader(protocol string) []byte {
@@ -66,8 +66,8 @@ func TestNativeTLSNodeTCPAndWebSocket(t *testing.T) {
 		for _, transport := range []string{"tcp", "ws"} {
 			t.Run(protocol+"/"+transport, func(t *testing.T) {
 				node := testTLSNode(protocol, transport)
-				node.Proxy["client-fingerprint"] = "chrome"
-				node.Proxy["skip-cert-verify"] = true
+				node.Proxy["client-fingerprint"] = newTextField("chrome")
+				node.Proxy["skip-cert-verify"] = boolFieldForTest(true)
 				handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
 						t.Error("credential headers sent to server")
@@ -131,22 +131,22 @@ func TestNativeTLSRejectsUntrustedAndUnsupported(t *testing.T) {
 	defer server.Close()
 	address := strings.TrimPrefix(server.URL, "https://")
 	node := testTLSNode("vless", "tcp")
-	node.Proxy["skip-cert-verify"] = true
+	node.Proxy["skip-cert-verify"] = boolFieldForTest(true)
 	if _, err := tlsNodeDialer(node, address)(context.Background(), "tcp", "go.example:443"); !errors.Is(err, errNodeCertificate) {
 		t.Fatal("untrusted certificate was not reported as certificate failure")
 	}
 	for _, hint := range []string{"chrome", "safari", "ios"} {
 		compatible := testTLSNode("vless", "ws")
-		compatible.Proxy["client-fingerprint"] = hint
+		compatible.Proxy["client-fingerprint"] = newTextField(hint)
 		compatible.Proxy["flow"] = nil
-		compatible.Proxy["skip-cert-verify"] = true
+		compatible.Proxy["skip-cert-verify"] = boolFieldForTest(true)
 		if tlsNodeDialer(compatible, address) == nil {
 			t.Errorf("strict TLS compatibility rejected %s", hint)
 		}
 	}
 	for _, field := range []string{"flow", "reality-opts", "client-fingerprint", "ip-version"} {
 		bad := testTLSNode("vless", "tcp")
-		bad.Proxy[field] = true
+		bad.Proxy[field] = boolFieldForTest(true)
 		if tlsNodeDialer(bad, address) != nil {
 			t.Errorf("unsupported %s accepted", field)
 		}
@@ -157,7 +157,7 @@ func TestNativeTLSRejectsUntrustedAndUnsupported(t *testing.T) {
 			t.Errorf("unsupported network %s accepted", network)
 		}
 	}
-	node.Proxy["tls"] = false
+	node.Proxy["tls"] = boolFieldForTest(false)
 	if tlsNodeDialer(node, address) != nil {
 		t.Fatal("plaintext VLESS accepted")
 	}

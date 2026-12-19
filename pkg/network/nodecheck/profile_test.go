@@ -3,8 +3,11 @@ package nodecheck
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+
+	"go.yaml.in/yaml/v3"
 )
 
 const sampleProxy = `name: Japan 01
@@ -70,21 +73,25 @@ func TestProfileRejectsUnsafeNodeCapabilitiesAndNames(t *testing.T) {
 	}
 	for _, name := range []string{"edge.example.invalid", "private-password", "127.0.0.1", "ss://encoded", "user@example.invalid", "uuid=private"} {
 		proxy := profileMap(t, sampleProxy)
-		proxy["name"] = name
+		proxy["name"] = newTextField(name)
 		if _, ok := parseProfileNode(proxy, "Airport"); ok {
 			t.Errorf("accepted sensitive node name %q", name)
 		}
 	}
 }
 
-func profileMap(t *testing.T, body string) map[string]any {
+func boolFieldForTest(value bool) *yaml.Node {
+	return &yaml.Node{Kind: yaml.ScalarNode, Tag: yamlBoolTag, Value: strconv.FormatBool(value)}
+}
+
+func profileMap(t *testing.T, body string) profileFields {
 	t.Helper()
 	path := writeProfileFixture(t, t.TempDir(), "fixture.yaml", "proxies:\n  - "+strings.ReplaceAll(body, "\n", "\n    "))
 	root, err := readProfile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return root["proxies"].([]any)[0].(map[string]any)
+	return fieldsOf(sequenceOf(root["proxies"])[0])
 }
 
 func TestProfileIgnoresUnrelatedAnchorsAndPreservesProviderIdentity(t *testing.T) {
@@ -116,6 +123,7 @@ proxy-providers:
 func TestProfileRejectsAliasesMultipleDocumentsAndMalformedInput(t *testing.T) {
 	for _, body := range []string{
 		"proxies: &nodes []\nother: *nodes\n", "proxies: []\n---\nproxies: []\n",
+		"proxies: [{name: one, name: two}]\n", "proxies: [{tls: !!bool invalid}]\n",
 		"proxies: !command x\n", "proxies: []\nproxies: []\n", "[broken",
 	} {
 		path := writeProfileFixture(t, t.TempDir(), "fixture.yaml", body)
@@ -145,14 +153,14 @@ func TestProfileCacheCannotEscapeConfigurationDirectory(t *testing.T) {
 
 func TestProfileSupportsCommonEncryptedProtocols(t *testing.T) {
 	for _, protocol := range []string{"ss", "trojan", "vmess", "vless", "hysteria2", "tuic"} {
-		proxy := map[string]any{"name": "Japan 01", "type": protocol, "server": "edge.example.invalid", "port": 443}
+		proxy := profileFields{"name": newTextField("Japan 01"), "type": newTextField(protocol), "server": newTextField("edge.example.invalid"), "port": numberField(443)}
 		for _, key := range []string{"password", "uuid", "cipher"} {
 			if _, needed := protocolNodeFields[protocol][key]; needed {
-				proxy[key] = "test-value"
+				proxy[key] = newTextField("test-value")
 			}
 		}
 		node, ok := parseProfileNode(proxy, "Airport")
-		if !ok || node.Protocol != protocol || node.Proxy["server"] != "edge.example.invalid" {
+		if !ok || node.Protocol != protocol || fieldText(node.Proxy["server"]) != "edge.example.invalid" {
 			t.Errorf("protocol %s was not preserved", protocol)
 		}
 	}
@@ -175,7 +183,7 @@ func TestExportedProfileOptionsAndNotices(t *testing.T) {
 	if nodes[0].Protocol != "vless" || nativeDialer(nodes[0]) == nil {
 		t.Fatal("compatible WS/TLS route dropped")
 	}
-	if nodes[1].Proxy["ports"] != "443-446" || nodes[1].Proxy["mport"] != nil || nativeDialer(nodes[1]) != nil {
+	if fieldText(nodes[1].Proxy["ports"]) != "443-446" || nodes[1].Proxy["mport"] != nil || nativeDialer(nodes[1]) != nil {
 		t.Fatal("port hopping cannot be tested on a fixed port")
 	}
 	if nodes[2].Protocol != "anytls" || nativeDialer(nodes[2]) != nil {

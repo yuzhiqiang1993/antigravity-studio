@@ -12,24 +12,23 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-func supportedWebSocket(p map[string]any) bool {
-	opts, _ := p["ws-opts"].(map[string]any)
+func supportedWebSocket(p profileFields) bool {
+	opts := fieldsOf(p["ws-opts"])
 	for key := range opts {
 		if key != "path" && key != "headers" {
 			return false
 		}
 	}
-	path, _ := opts["path"].(string)
+	path := fieldText(opts["path"])
 	if path != "" && (!strings.HasPrefix(path, "/") || strings.ContainsAny(path, "\r\n\x00")) {
 		return false
 	}
-	headers, _ := opts["headers"].(map[string]any)
+	headers := fieldsOf(opts["headers"])
 	for key, value := range headers {
 		if !strings.EqualFold(key, "Host") && !strings.EqualFold(key, model.HeaderUserAgent) {
 			return false
 		}
-		s, ok := value.(string)
-		if !ok || strings.ContainsAny(s, "\r\n\x00") {
+		if value == nil || value.Tag != yamlStringTag || strings.ContainsAny(value.Value, "\r\n\x00") {
 			return false
 		}
 	}
@@ -37,19 +36,19 @@ func supportedWebSocket(p map[string]any) bool {
 }
 
 func openTLSWebSocket(conn *tls.Conn, node Node, address string) (net.Conn, error) {
-	opts, _ := node.Proxy["ws-opts"].(map[string]any)
-	path, _ := opts["path"].(string)
+	opts := fieldsOf(node.Proxy["ws-opts"])
+	path := fieldText(opts["path"])
 	if path == "" {
 		path = "/"
 	}
 	host := address
 	headers := http.Header{}
-	rawHeaders, _ := opts["headers"].(map[string]any)
+	rawHeaders := fieldsOf(opts["headers"])
 	for key, value := range rawHeaders {
 		if strings.EqualFold(key, "Host") {
-			host = value.(string)
+			host = fieldText(value)
 		} else {
-			headers.Set(key, value.(string))
+			headers.Set(key, fieldText(value))
 		}
 	}
 	if host == "" || strings.ContainsAny(host, "/\\@?#") {

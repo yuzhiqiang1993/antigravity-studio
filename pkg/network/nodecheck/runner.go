@@ -152,13 +152,13 @@ func (r *run) prepare(ctx context.Context, nodes []Node) (all, native, compat []
 		c := &candidate{node: node, result: model.NodeCheckResult{Provider: node.Provider, Name: node.Name, Protocol: node.Protocol}}
 		all = append(all, c)
 		// 明文 VLESS 会直接暴露用户 UUID，匿名体检不能发送这种握手。
-		if node.Protocol == "vless" && node.Proxy["tls"] != true {
+		if node.Protocol == "vless" && !enabled(node.Proxy["tls"]) {
 			c.result.Status = "insecure_transport"
 			r.state.Completed++
 			continue
 		}
-		fp, _ := node.Proxy["client-fingerprint"].(string)
-		hints := fp != "" || node.Proxy["skip-cert-verify"] == true
+		fp := fieldText(node.Proxy["client-fingerprint"])
+		hints := fp != "" || enabled(node.Proxy["skip-cert-verify"])
 		if node.Endpoint == "" && (node.dial == nil || hints) && r.Kernel != "" {
 			if !checked {
 				code := r.checkKernel(ctx)
@@ -189,7 +189,7 @@ func (r *run) prepare(ctx context.Context, nodes []Node) (all, native, compat []
 
 func (r *run) checkKernel(ctx context.Context) string {
 	// 先用假节点验证 stdin 和动态监听能力，不能把用户配置交给不兼容的程序。
-	dummy := []Node{{Proxy: map[string]any{"type": "http", "server": "127.0.0.1", "port": 1}}}
+	dummy := []Node{{Proxy: profileFields{"type": newTextField("http"), "server": newTextField("127.0.0.1"), "port": numberField(1)}}}
 	closeRun, err := StartMihomo(ctx, r.Kernel, dummy)
 	if err == ErrKernelCleanup || (err == nil && closeRun() != nil) {
 		return "cleanup"

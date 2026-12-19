@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -30,24 +32,24 @@ var nestedNodeFields = map[string]map[string]string{
 	"headers": {"Host": "string", "host": "string", model.HeaderUserAgent: "string"},
 }
 
-func parseProfileNode(proxy map[string]any, provider string) (Node, bool) {
-	protocol, _ := proxy["type"].(string)
+func parseProfileNode(proxy profileFields, provider string) (Node, bool) {
+	protocol := fieldText(proxy["type"])
 	// 部分订阅生成器给 VLESS 带上 VMess 默认值，空 flow 在 YAML 中是 null。
 	// 只识别明确的无效占位值，不能忽略真实的传输选项。
 	if protocol == "vless" {
-		if proxy["flow"] == nil {
+		if !present(proxy["flow"]) {
 			delete(proxy, "flow")
 		}
-		if proxy["alterId"] == 0 {
+		if id, ok := fieldNumber(proxy["alterId"]); ok && id == 0 {
 			delete(proxy, "alterId")
 		}
-		if proxy["cipher"] == "auto" {
+		if fieldText(proxy["cipher"]) == "auto" {
 			delete(proxy, "cipher")
 		}
 	}
 	if protocol == "hysteria2" {
 		// mport 为部分客户端使用的 ports 别名。冲突时不自行选择跳跃范围。
-		if m, ok := proxy["mport"].(string); ok && (proxy["ports"] == nil || proxy["ports"] == m) {
+		if m := proxy["mport"]; m != nil && m.Tag == yamlStringTag && (!present(proxy["ports"]) || proxy["ports"].Tag == yamlStringTag && proxy["ports"].Value == m.Value) {
 			proxy["ports"] = m
 			delete(proxy, "mport")
 		}
@@ -56,14 +58,14 @@ func parseProfileNode(proxy map[string]any, provider string) (Node, bool) {
 	if !supported || !validNodeFields(proxy, fields, true) {
 		return Node{}, false
 	}
-	name, _ := proxy["name"].(string)
+	name := fieldText(proxy["name"])
 	name = SafeLabel(name)
-	server, _ := proxy["server"].(string)
+	server := fieldText(proxy["server"])
 	if name == "" || !validNodeServer(server) || !validField(proxy["port"], "port") {
 		return Node{}, false
 	}
 	for _, key := range []string{"server", "password", "uuid", "obfs-password"} {
-		secret, _ := proxy[key].(string)
+		secret := fieldText(proxy[key])
 		if len(secret) >= 4 && (strings.Contains(strings.ToLower(name), strings.ToLower(secret)) || strings.Contains(strings.ToLower(provider), strings.ToLower(secret))) {
 			return Node{}, false
 		}
@@ -71,7 +73,7 @@ func parseProfileNode(proxy map[string]any, provider string) (Node, bool) {
 	if !requiredNodeFields(proxy, protocol) {
 		return Node{}, false
 	}
-	network, _ := proxy["network"].(string)
+	network := fieldText(proxy["network"])
 	if network != "" && network != "tcp" && network != "ws" && network != "grpc" {
 		return Node{}, false
 	}
@@ -82,7 +84,7 @@ func parseProfileNode(proxy map[string]any, provider string) (Node, bool) {
 	return Node{Provider: provider, Name: name, Protocol: protocol, Transport: transport, Proxy: proxy}, true
 }
 
-func validNodeFields(object map[string]any, fields map[string]string, common bool) bool {
+func validNodeFields(object profileFields, fields map[string]string, common bool) bool {
 	for key, value := range object {
 		kind, ok := fields[key]
 		if !ok && common {
@@ -95,27 +97,26 @@ func validNodeFields(object map[string]any, fields map[string]string, common boo
 	return true
 }
 
-func validField(value any, kind string) bool {
+func validField(value *yaml.Node, kind string) bool {
+	if !present(value) {
+		return false
+	}
 	switch kind {
 	case "string":
-		s, ok := value.(string)
-		return ok && len(s) <= 8192 && !strings.ContainsRune(s, 0)
+		return value.Tag == yamlStringTag && len(value.Value) <= 8192 && !strings.ContainsRune(value.Value, 0)
 	case "bool":
-		_, ok := value.(bool)
-		return ok
+		return value.Tag == yamlBoolTag
 	case "number", "port":
-		n, ok := value.(int)
-		if !ok && kind == "port" {
-			if s, isString := value.(string); isString {
-				var err error
-				n, err = strconv.Atoi(s)
-				ok = err == nil
-			}
+		n, ok := fieldNumber(value)
+		if !ok && kind == "port" && value.Tag == yamlStringTag {
+			var err error
+			n, err = strconv.Atoi(value.Value)
+			ok = err == nil
 		}
 		return ok && n >= 0 && (kind != "port" || model.ValidTCPPort(n))
 	case "ports":
-		ports, ok := value.(string)
-		if !ok || len(ports) > 1024 {
+		ports := fieldText(value)
+		if ports == "" || len(ports) > 1024 {
 			return false
 		}
 		for _, part := range strings.Split(ports, ",") {
@@ -133,13 +134,13 @@ func validField(value any, kind string) bool {
 		}
 		return true
 	case "speed":
-		if _, ok := value.(int); ok {
+		if value.Tag == yamlIntTag {
 			return validField(value, "number")
 		}
 		return validField(value, "string")
 	case "strings":
-		list, ok := value.([]any)
-		if !ok || len(list) > 16 {
+		list := sequenceOf(value)
+		if value.Kind != yaml.SequenceNode || len(list) > 16 {
 			return false
 		}
 		for _, item := range list {
@@ -149,13 +150,13 @@ func validField(value any, kind string) bool {
 		}
 		return true
 	default:
-		nested, ok := value.(map[string]any)
+		nested := fieldsOf(value)
 		fields, known := nestedNodeFields[kind]
-		return ok && known && validNodeFields(nested, fields, false)
+		return nested != nil && known && validNodeFields(nested, fields, false)
 	}
 }
 
-func requiredNodeFields(proxy map[string]any, protocol string) bool {
+func requiredNodeFields(proxy profileFields, protocol string) bool {
 	keys := []string{"password"}
 	switch protocol {
 	case "ss":
@@ -168,7 +169,7 @@ func requiredNodeFields(proxy map[string]any, protocol string) bool {
 		keys = []string{"uuid", "password"}
 	}
 	for _, key := range keys {
-		value, _ := proxy[key].(string)
+		value := fieldText(proxy[key])
 		if strings.TrimSpace(value) == "" {
 			return false
 		}

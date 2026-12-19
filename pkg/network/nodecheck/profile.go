@@ -1,6 +1,7 @@
 package nodecheck
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"net"
@@ -17,8 +18,12 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
 )
 
-const maxProfileBytes = 4 << 20
-const maxProfileNodes = 4096
+const (
+	maxProfileBytes     = 4 << 20
+	maxProfileNodes     = 4096
+	maxProfileProviders = 128
+	maxProfileDepth     = 24
+)
 
 var unsafeLabel = regexp.MustCompile(`(?i)(://|www\.|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,63}\b|\b(?:\d{1,3}\.){3}\d{1,3}\b|(?:[0-9a-f]{0,4}:){2,}[0-9a-f:.]*|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32}|@|(?:token|password|passwd|uuid|secret|api[_-]?key)\s*[:=])`)
 
@@ -52,9 +57,9 @@ func LoadProfile(source Source) ([]Node, int, int, error) {
 	if provider == "" {
 		provider = "Local configuration"
 	}
-	nodes, skipped, notices := extractProfileNodes(root["proxies"], provider)
-	caches, _ := root["proxy-providers"].(map[string]any)
-	if len(caches) > 128 {
+	nodes, skipped, notices := extractProfileNodes(root["proxies"], provider, "", "")
+	caches := fieldsOf(root["proxy-providers"])
+	if len(caches) > maxProfileProviders {
 		return nil, 0, 0, errors.New("too many local providers")
 	}
 	keys := make([]string, 0, len(caches))
@@ -63,9 +68,8 @@ func LoadProfile(source Source) ([]Node, int, int, error) {
 	}
 	sort.Strings(keys)
 	for _, key := range keys {
-		value := caches[key]
-		cfg, ok := value.(map[string]any)
-		if !ok {
+		cfg := fieldsOf(caches[key])
+		if cfg == nil {
 			skipped++
 			continue
 		}
@@ -80,22 +84,13 @@ func LoadProfile(source Source) ([]Node, int, int, error) {
 			continue
 		}
 		// 客户端按 provider 前后缀显示节点，复制名称时保持一致。不能安全还原的改名规则跳过。
-		override, _ := cfg["override"].(map[string]any)
-		if override["proxy-name"] != nil || override["dialer-proxy"] != nil {
+		override := fieldsOf(cfg["override"])
+		if present(override["proxy-name"]) || present(override["dialer-proxy"]) {
 			skipped++
 			continue
 		}
-		prefix, _ := override["additional-prefix"].(string)
-		suffix, _ := override["additional-suffix"].(string)
-		entries, _ := cached["proxies"].([]any)
-		for _, entry := range entries {
-			if proxy, ok := entry.(map[string]any); ok {
-				if name, ok := proxy["name"].(string); ok {
-					proxy["name"] = prefix + name + suffix
-				}
-			}
-		}
-		extra, rejected, messages := extractProfileNodes(entries, cachedProviderLabel(provider, key))
+		prefix, suffix := fieldText(override["additional-prefix"]), fieldText(override["additional-suffix"])
+		extra, rejected, messages := extractProfileNodes(cached["proxies"], cachedProviderLabel(provider, key), prefix, suffix)
 		nodes = append(nodes, extra...)
 		skipped += rejected
 		notices += messages
@@ -147,7 +142,7 @@ func localProviderPath(profile, candidate string) (string, bool) {
 	return path, err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-func readProfile(path string) (map[string]any, error) {
+func readProfile(path string) (profileFields, error) {
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, errors.New("node configuration must be a regular file")
@@ -159,7 +154,7 @@ func readProfile(path string) (map[string]any, error) {
 	return decodeProfile(file)
 }
 
-func readCachedProfile(profile, path string) (map[string]any, error) {
+func readCachedProfile(profile, path string) (profileFields, error) {
 	root, err := filepath.EvalSymlinks(filepath.Dir(profile))
 	if err != nil {
 		return nil, errors.New("cannot read local provider directory")
@@ -183,7 +178,7 @@ func readCachedProfile(profile, path string) (map[string]any, error) {
 	return decodeProfile(file)
 }
 
-func decodeProfile(file *os.File) (map[string]any, error) {
+func decodeProfile(file *os.File) (profileFields, error) {
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() > maxProfileBytes {
@@ -193,18 +188,21 @@ func decodeProfile(file *os.File) (map[string]any, error) {
 	if err != nil || exceeded {
 		return nil, errors.New("cannot read bounded node configuration")
 	}
-	decoder := yaml.NewDecoder(strings.NewReader(string(data)))
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	var document yaml.Node
-	if decoder.Decode(&document) != nil || !selectProfileFields(&document) || !safeYAML(&document, 0) {
-		return nil, errors.New("invalid or unsupported node configuration")
+	if decoder.Decode(&document) != nil || !selectProfileFields(&document) {
+		return nil, errUnsafeProfile
+	}
+	if err := validateProfileYAML(&document, 0); err != nil {
+		return nil, err
 	}
 	var extra yaml.Node
 	if decoder.Decode(&extra) != io.EOF {
 		return nil, errors.New("multiple YAML documents are unsupported")
 	}
-	var root map[string]any
-	if document.Decode(&root) != nil || root == nil {
-		return nil, errors.New("node configuration must contain a mapping")
+	root := fieldsOf(document.Content[0])
+	if root == nil {
+		return nil, errInvalidMapping
 	}
 	return root, nil
 }
@@ -225,29 +223,59 @@ func selectProfileFields(document *yaml.Node) bool {
 	return true
 }
 
-func safeYAML(node *yaml.Node, depth int) bool {
-	if depth > 24 || node.Kind == yaml.AliasNode || node.Anchor != "" {
-		return false
+var (
+	errUnsafeProfile  = errors.New("invalid or unsupported node configuration")
+	errInvalidMapping = errors.New("node configuration must contain a mapping")
+)
+
+func validateProfileYAML(node *yaml.Node, depth int) error {
+	if depth > maxProfileDepth || node.Anchor != "" || len(node.Content) > maxProfileNodes*2 {
+		return errUnsafeProfile
 	}
-	if node.Tag != "" && node.Tag != "!!map" && node.Tag != "!!seq" && node.Tag != "!!str" && node.Tag != "!!bool" && node.Tag != "!!int" && node.Tag != "!!float" && node.Tag != "!!null" {
-		return false
-	}
-	if len(node.Content) > maxProfileNodes*2 {
-		return false
+	switch node.Kind {
+	case yaml.DocumentNode:
+	case yaml.MappingNode:
+		if node.Tag != yamlMappingTag {
+			return errUnsafeProfile
+		}
+		// 保持原解码器对重复键的拒绝和错误分类，不能由后写入的值掩盖前一个。
+		seen := make(map[string]bool, len(node.Content)/2)
+		for i := 0; i < len(node.Content); i += 2 {
+			key := node.Content[i]
+			if key.Kind != yaml.ScalarNode || seen[key.Value] {
+				return errInvalidMapping
+			}
+			seen[key.Value] = true
+		}
+	case yaml.SequenceNode:
+		if node.Tag != yamlSequenceTag {
+			return errUnsafeProfile
+		}
+	case yaml.ScalarNode:
+		switch node.Tag {
+		case yamlStringTag, yamlNullTag, yamlIntTag, yamlFloatTag, yamlBoolTag:
+			if node.Style&yaml.TaggedStyle != 0 && node.Decode(new(string)) != nil {
+				return errInvalidMapping
+			}
+		default:
+			return errUnsafeProfile
+		}
+	default:
+		return errUnsafeProfile
 	}
 	for _, child := range node.Content {
-		if !safeYAML(child, depth+1) {
-			return false
+		if err := validateProfileYAML(child, depth+1); err != nil {
+			return err
 		}
 	}
-	return true
+	return nil
 }
 
 // 订阅中常用外观像节点的行展示流量、到期和更新提示。不能测速或推荐给用户。
 var profileNotice = regexp.MustCompile(`(?i)剩余流量|流量剩余|套餐到期|订阅到期|距离下次.{0,10}重置|流量重置|重置时间|更新软件|如果.{0,8}节点可用|官网[：: ]|(?:刷新|更新).{0,10}订阅|订阅.{0,8}(?:刷新|更新)|(?:traffic|data) remaining|remaining (?:traffic|data)|(?:plan|subscription) expires`)
 
-func extractProfileNodes(raw any, provider string) ([]Node, int, int) {
-	entries, _ := raw.([]any)
+func extractProfileNodes(raw *yaml.Node, provider, prefix, suffix string) ([]Node, int, int) {
+	entries := sequenceOf(raw)
 	var nodes []Node
 	skipped, notices := 0, 0
 	for i, entry := range entries {
@@ -255,12 +283,17 @@ func extractProfileNodes(raw any, provider string) ([]Node, int, int) {
 			skipped += len(entries) - i
 			break
 		}
-		proxy, ok := entry.(map[string]any)
-		if !ok {
+		proxy := fieldsOf(entry)
+		if proxy == nil {
 			skipped++
 			continue
 		}
-		if name, _ := proxy["name"].(string); profileNotice.MatchString(name) || (strings.Contains(name, "官网") && SafeLabel(name) == "") {
+		name := fieldText(proxy["name"])
+		if (prefix != "" || suffix != "") && proxy["name"] != nil && proxy["name"].Tag == yamlStringTag {
+			name = prefix + name + suffix
+			proxy["name"] = newTextField(name)
+		}
+		if profileNotice.MatchString(name) || (strings.Contains(name, "官网") && SafeLabel(name) == "") {
 			notices++
 			continue
 		}

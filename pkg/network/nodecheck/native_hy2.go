@@ -27,13 +27,19 @@ func hy2NodeDialer(node Node, address string) dialFunc {
 
 func hy2NodeDialerWithRoots(node Node, address string, roots *x509.CertPool) dialFunc {
 	p := node.Proxy
-	password, _ := p["password"].(string)
+	password := fieldText(p["password"])
 	host, _, err := net.SplitHostPort(address)
 	if err != nil || node.Protocol != "hysteria2" || password == "" || strings.ContainsAny(password, "\r\n") {
 		return nil
 	}
 	for _, key := range []string{"obfs", "obfs-password", "fingerprint", "up", "down", "ports", "hop-interval"} {
-		if value, ok := p[key]; ok && value != "" && value != 0 {
+		if value, ok := p[key]; ok {
+			if value != nil && value.Tag == yamlStringTag && value.Value == "" {
+				continue
+			}
+			if n, ok := fieldNumber(value); ok && n == 0 {
+				continue
+			}
 			return nil
 		}
 	}
@@ -41,10 +47,10 @@ func hy2NodeDialerWithRoots(node Node, address string, roots *x509.CertPool) dia
 	if !compatibleTLSHints(p) || family == "" {
 		return nil
 	}
-	if alpn, ok := p["alpn"].([]any); ok && (len(alpn) != 1 || alpn[0] != "h3") {
+	if alpn := sequenceOf(p["alpn"]); alpn != nil && (len(alpn) != 1 || fieldText(alpn[0]) != "h3") {
 		return nil
 	}
-	if sni, ok := p["sni"].(string); ok && sni != "" {
+	if sni := fieldText(p["sni"]); sni != "" {
 		host = sni
 	}
 	cfg := &tls.Config{ServerName: host, RootCAs: roots, NextProtos: []string{http3.NextProtoH3}, MinVersion: tls.VersionTLS13}

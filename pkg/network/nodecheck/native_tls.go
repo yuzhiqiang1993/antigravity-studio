@@ -38,18 +38,16 @@ func tlsNodeDialerWithRoots(node Node, address string, roots *x509.CertPool) dia
 	if node.Protocol == "trojan" {
 		key = "sni"
 	}
-	if value, ok := node.Proxy[key].(string); ok && value != "" {
+	if value := fieldText(node.Proxy[key]); value != "" {
 		serverName = value
 	}
 	config := &tls.Config{ServerName: serverName, RootCAs: roots, MinVersion: tls.VersionTLS12}
-	if raw, ok := node.Proxy["alpn"].([]any); ok {
-		for _, value := range raw {
-			if v, ok := value.(string); ok {
-				config.NextProtos = append(config.NextProtos, v)
-			}
+	for _, value := range sequenceOf(node.Proxy["alpn"]) {
+		if value.Tag == yamlStringTag {
+			config.NextProtos = append(config.NextProtos, value.Value)
 		}
 	}
-	if node.Proxy["network"] == "ws" {
+	if fieldText(node.Proxy["network"]) == "ws" {
 		config.NextProtos = []string{"http/1.1"}
 	}
 	return func(ctx context.Context, network, target string) (net.Conn, error) {
@@ -71,7 +69,7 @@ func tlsNodeDialerWithRoots(node Node, address string, roots *x509.CertPool) dia
 		}
 		conn.SetDeadline(deadline)
 		var stream net.Conn = conn
-		if node.Proxy["network"] == "ws" {
+		if fieldText(node.Proxy["network"]) == "ws" {
 			stream, err = openTLSWebSocket(conn, node, address)
 		}
 		if err == nil {
@@ -103,31 +101,31 @@ func supportedTLSNode(node Node) bool {
 	if !compatibleTLSHints(p) || serverNetwork(p, "tcp") == "" {
 		return false
 	}
-	if node.Protocol == "vless" && p["tls"] != true {
+	if node.Protocol == "vless" && !enabled(p["tls"]) {
 		return false
 	}
 	for _, key := range []string{"flow", "reality-opts", "grpc-opts", "packet-encoding", "dialer-proxy", "interface-name", "routing-mark"} {
 		if value, exists := p[key]; exists {
-			if text, ok := value.(string); value != nil && (!ok || text != "") {
+			if present(value) && (value.Tag != yamlStringTag || value.Value != "") {
 				return false
 			}
 		}
 	}
-	network, _ := p["network"].(string)
+	network := fieldText(p["network"])
 	if network != "" && network != "tcp" && network != "ws" {
 		return false
 	}
 	if network == "ws" && !supportedWebSocket(p) {
 		return false
 	}
-	if network != "ws" && p["ws-opts"] != nil {
+	if network != "ws" && present(p["ws-opts"]) {
 		return false
 	}
 	if node.Protocol == "trojan" {
-		password, _ := p["password"].(string)
+		password := fieldText(p["password"])
 		return password != ""
 	}
-	raw, _ := p["uuid"].(string)
+	raw := fieldText(p["uuid"])
 	_, err := uuid.Parse(raw)
 	return err == nil
 }
@@ -135,14 +133,15 @@ func supportedTLSNode(node Node) bool {
 // Browser hints describe the client's outer TLS handshake. A standard verified
 // handshake can still establish this protocol, with the caller labeling compatibility mode.
 // skip-cert-verify never disables verification here.
-func compatibleTLSHints(p map[string]any) bool {
-	if value, ok := p["skip-cert-verify"]; ok && value != nil {
-		if _, ok := value.(bool); !ok {
-			return false
-		}
+func compatibleTLSHints(p profileFields) bool {
+	if value := p["skip-cert-verify"]; present(value) && value.Tag != yamlBoolTag {
+		return false
 	}
-	switch p["client-fingerprint"] {
-	case nil, "", "chrome", "firefox", "safari", "ios", "android", "edge", "random", "randomized":
+	if value := p["client-fingerprint"]; present(value) && value.Tag != yamlStringTag {
+		return false
+	}
+	switch fieldText(p["client-fingerprint"]) {
+	case "", "chrome", "firefox", "safari", "ios", "android", "edge", "random", "randomized":
 		return true
 	default:
 		return false
@@ -184,11 +183,11 @@ func tlsNodeHeader(node Node, target string) ([]byte, error) {
 	var addr []byte
 	ip := net.ParseIP(host)
 	if node.Protocol == "trojan" {
-		sum := sha256.Sum224([]byte(node.Proxy["password"].(string)))
+		sum := sha256.Sum224([]byte(fieldText(node.Proxy["password"])))
 		addr = append(addr, hex.EncodeToString(sum[:])...)
 		addr = append(addr, '\r', '\n', 1)
 	} else {
-		id, err := uuid.Parse(node.Proxy["uuid"].(string))
+		id, err := uuid.Parse(fieldText(node.Proxy["uuid"]))
 		if err != nil {
 			return nil, err
 		}

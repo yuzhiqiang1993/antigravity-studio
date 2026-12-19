@@ -3,7 +3,6 @@ package nodecheck
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net"
 	"strconv"
 	"strings"
@@ -19,8 +18,11 @@ var errNodeCertificate = errors.New("node_certificate")
 type dialFunc func(ctx context.Context, network, target string) (net.Conn, error)
 
 func (n Node) server() (string, int) {
-	host, _ := n.Proxy["server"].(string)
-	port, _ := strconv.Atoi(fmt.Sprint(n.Proxy["port"]))
+	host := fieldText(n.Proxy["server"])
+	port, ok := fieldNumber(n.Proxy["port"])
+	if !ok {
+		port, _ = strconv.Atoi(fieldText(n.Proxy["port"]))
+	}
 	return host, port
 }
 
@@ -44,12 +46,15 @@ func nativeDialer(node Node) dialFunc {
 }
 
 // 约束的是到代理服务器的地址族，目标主机名仍由远端代理解析。
-func serverNetwork(p map[string]any, network string) string {
-	if p["tfo"] == true || p["mptcp"] == true {
+func serverNetwork(p profileFields, network string) string {
+	if enabled(p["tfo"]) || enabled(p["mptcp"]) {
 		return ""
 	}
-	switch p["ip-version"] {
-	case nil, "", "dual":
+	if v := p["ip-version"]; present(v) && v.Tag != yamlStringTag {
+		return ""
+	}
+	switch fieldText(p["ip-version"]) {
+	case "", "dual":
 		return network
 	case "ipv4":
 		return network + "4"
@@ -63,11 +68,11 @@ func serverNetwork(p map[string]any, network string) string {
 func ssNodeDialer(node Node, address string) dialFunc {
 	p := node.Proxy
 	network := serverNetwork(p, "tcp")
-	if p["plugin"] != nil || network == "" {
+	if present(p["plugin"]) || network == "" {
 		return nil
 	}
-	cipher, _ := p["cipher"].(string)
-	password, _ := p["password"].(string)
+	cipher := fieldText(p["cipher"])
+	password := fieldText(p["password"])
 	if strings.TrimSpace(password) == "" {
 		return nil
 	}

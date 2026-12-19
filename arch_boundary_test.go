@@ -24,7 +24,7 @@ var allowedImports = map[string][]string{
 	"internal/control":      {"pkg/model", "pkg/service", "pkg/store"},
 	"pkg/model":             {},
 	"pkg/network":           {"pkg/jsonwire", "pkg/limitio", "pkg/model"},
-	"pkg/network/nodecheck": {"pkg/limitio", "pkg/model", "pkg/network"},
+	"pkg/network/nodecheck": {"pkg/jsonwire", "pkg/limitio", "pkg/model", "pkg/network"},
 	"pkg/update":            {"pkg/limitio", "pkg/model"},
 	"pkg/pool":              {"pkg/model", "pkg/store"},
 	"pkg/catalog":           {"pkg/jsonwire", "pkg/limitio", "pkg/model", "pkg/network"},

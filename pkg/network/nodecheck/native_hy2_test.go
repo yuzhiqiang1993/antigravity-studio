@@ -129,7 +129,7 @@ func hy2Fixture(t *testing.T, authStatus int, hang bool) (string, *x509.CertPool
 
 func TestNativeHY2TLSAuthAndTCP(t *testing.T) {
 	address, roots, done := hy2Fixture(t, 233, false)
-	node := Node{Protocol: "hysteria2", Proxy: map[string]any{"password": "fixture-password", "skip-cert-verify": true}}
+	node := Node{Protocol: "hysteria2", Proxy: profileFields{"password": newTextField("fixture-password"), "skip-cert-verify": boolFieldForTest(true)}}
 	dial := hy2NodeDialerWithRoots(node, address, roots)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -155,7 +155,7 @@ func TestNativeHY2TLSAuthAndTCP(t *testing.T) {
 }
 
 func TestNativeHY2RejectsAndCancels(t *testing.T) {
-	node := Node{Protocol: "hysteria2", Proxy: map[string]any{"password": "fixture-password", "skip-cert-verify": true}}
+	node := Node{Protocol: "hysteria2", Proxy: profileFields{"password": newTextField("fixture-password"), "skip-cert-verify": boolFieldForTest(true)}}
 	for _, test := range []struct {
 		name        string
 		status      int
@@ -189,9 +189,9 @@ func TestNativeHY2RejectsAndCancels(t *testing.T) {
 		})
 	}
 	for _, key := range []string{"obfs", "fingerprint", "up", "down", "ip-version", "tfo", "mptcp"} {
-		p := map[string]any{"password": "fixture-password", key: "unsupported"}
+		p := profileFields{"password": newTextField("fixture-password"), key: newTextField("unsupported")}
 		if key == "tfo" || key == "mptcp" {
-			p[key] = true
+			p[key] = boolFieldForTest(true)
 		}
 		if hy2NodeDialer(Node{Protocol: "hysteria2", Proxy: p}, net.JoinHostPort("127.0.0.1", "443")) != nil {
 			t.Fatalf("unsupported %s accepted", key)
