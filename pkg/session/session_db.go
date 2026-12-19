@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"math"
 	"os"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
@@ -56,7 +57,11 @@ const (
 	maxSessionDBLiveStepCacheSize = 2048
 )
 
-func evictCacheFraction[K comparable, V any](cache map[K]V, maxEntries int) {
+type sessionCacheEntry interface {
+	sessionDBMetaCacheEntry | sessionDBSigCacheEntry | sessionDBLiveStepCacheEntry | time.Time | transcriptMetaCacheEntry
+}
+
+func evictCacheFraction[V sessionCacheEntry](cache map[string]V, maxEntries int) {
 	if len(cache) < maxEntries {
 		return
 	}

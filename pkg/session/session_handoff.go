@@ -1,6 +1,7 @@
 package session
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -203,13 +204,13 @@ func rewriteClonedConversationDB(dstDBPath, oldCID, newCID, newTID string, targe
 	if _, err := tx.Exec("UPDATE trajectory_meta SET trajectory_id = ?, cascade_id = ?, source = ?", newTID, newCID, targetSource); err != nil {
 		return "", 0, fmt.Errorf("更新 trajectory_meta 失败: %w", err)
 	}
-	if err := rewriteBlobColumnTx(tx, "trajectory_metadata_blob", "id", "data", replaceBytes); err != nil {
+	if err := rewriteBlobColumnTx[string](tx, "trajectory_metadata_blob", "id", "data", replaceBytes); err != nil {
 		return "", 0, err
 	}
 	if err := rewriteStepsBlobsTx(tx, replaceBytes); err != nil {
 		return "", 0, err
 	}
-	if err := rewriteBlobColumnTx(tx, "gen_metadata", "idx", "data", replaceBytes); err != nil {
+	if err := rewriteBlobColumnTx[int64](tx, "gen_metadata", "idx", "data", replaceBytes); err != nil {
 		return "", 0, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -219,36 +220,45 @@ func rewriteClonedConversationDB(dstDBPath, oldCID, newCID, newTID string, targe
 }
 
 func replaceExactBytes(src, oldVal, newVal []byte) []byte {
-	s := string(src)
-	replaced := strings.ReplaceAll(s, string(oldVal), string(newVal))
-	if replaced == s {
+	if !bytes.Contains(src, oldVal) {
 		return src
 	}
-	return []byte(replaced)
+	return bytes.ReplaceAll(src, oldVal, newVal)
 }
 
-func rewriteBlobColumnTx(tx *sql.Tx, table, keyCol, valCol string, fn func([]byte) []byte) error {
+func rewriteBlobColumnTx[K string | int64](tx *sql.Tx, table, keyCol, valCol string, fn func([]byte) []byte) error {
 	rows, err := tx.Query(fmt.Sprintf("SELECT %s, %s FROM %s", keyCol, valCol, table))
 	if err != nil {
 		return nil
 	}
 	type pair struct {
-		key any
+		key K
 		val []byte
 	}
 	var updates []pair
 	for rows.Next() {
-		var k any
+		var k K
 		var v []byte
 		if rows.Scan(&k, &v) == nil && len(v) > 0 {
-			if next := fn(v); string(next) != string(v) {
+			if next := fn(v); !bytes.Equal(next, v) {
 				updates = append(updates, pair{key: k, val: next})
 			}
 		}
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(updates) == 0 {
+		return nil
+	}
+	stmt, err := tx.Prepare(fmt.Sprintf("UPDATE %s SET %s = ? WHERE %s = ?", table, valCol, keyCol))
+	if err != nil {
+		return fmt.Errorf("更新 %s 失败: %w", table, err)
+	}
+	defer stmt.Close()
 	for _, u := range updates {
-		if _, err := tx.Exec(fmt.Sprintf("UPDATE %s SET %s = ? WHERE %s = ?", table, valCol, keyCol), u.val, u.key); err != nil {
+		if _, err := stmt.Exec(u.val, u.key); err != nil {
 			return fmt.Errorf("更新 %s 失败: %w", table, err)
 		}
 	}
@@ -271,17 +281,25 @@ func rewriteStepsBlobsTx(tx *sql.Tx, fn func([]byte) []byte) error {
 			continue
 		}
 		nm, ned, nperm, ntd, nri, nsp := fn(r.m), fn(r.ed), fn(r.perm), fn(r.td), fn(r.ri), fn(r.sp)
-		if string(nm) != string(r.m) || string(ned) != string(r.ed) || string(nperm) != string(r.perm) ||
-			string(ntd) != string(r.td) || string(nri) != string(r.ri) || string(nsp) != string(r.sp) {
+		if !bytes.Equal(nm, r.m) || !bytes.Equal(ned, r.ed) || !bytes.Equal(nperm, r.perm) ||
+			!bytes.Equal(ntd, r.td) || !bytes.Equal(nri, r.ri) || !bytes.Equal(nsp, r.sp) {
 			updates = append(updates, stepRow{idx: r.idx, m: nm, ed: ned, perm: nperm, td: ntd, ri: nri, sp: nsp})
 		}
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(updates) == 0 {
+		return nil
+	}
+	stmt, err := tx.Prepare("UPDATE steps SET metadata=?, error_details=?, permissions=?, task_details=?, render_info=?, step_payload=? WHERE idx=?")
+	if err != nil {
+		return fmt.Errorf("更新 steps[%d] 失败: %w", updates[0].idx, err)
+	}
+	defer stmt.Close()
 	for _, u := range updates {
-		if _, err := tx.Exec(
-			"UPDATE steps SET metadata=?, error_details=?, permissions=?, task_details=?, render_info=?, step_payload=? WHERE idx=?",
-			u.m, u.ed, u.perm, u.td, u.ri, u.sp, u.idx,
-		); err != nil {
+		if _, err := stmt.Exec(u.m, u.ed, u.perm, u.td, u.ri, u.sp, u.idx); err != nil {
 			return fmt.Errorf("更新 steps[%d] 失败: %w", u.idx, err)
 		}
 	}
@@ -358,50 +376,33 @@ func UpsertHandoffSummaryRow(rootDir string, entry HandoffSummaryWrite) error {
 	urisJSON, _ := json.Marshal(entry.WorkspaceURIs)
 	nowStr := time.Now().UTC().Format("2006-01-02 15:04:05.999999+00:00")
 
-	allCols := []struct {
-		name string
-		val  any
-	}{
-		{"conversation_id", entry.SessionID},
-		{"title", entry.Title},
-		{"preview", entry.Preview},
-		{"step_count", entry.StepCount},
-		{"last_modified_time", nowStr},
-		{"workspace_uris", string(urisJSON)},
-		{"status", "CASCADE_RUN_STATUS_IDLE"},
-		{"source", entry.Source},
-		{"project_id", entry.ProjectID},
-		{"agent_name", ""},
-		{"parent_conversation_id", ""},
-		{"nesting_depth", 0},
-		{"battle_id", ""},
-		{"winning_conversation_id", ""},
-		{"not_fully_idle", 0},
-		{"killed", 0},
-		{"last_user_input_time", nowStr},
-		{"last_user_input_step_index", 0},
-		{"app_data_dir", entry.AppDataDir},
-		{"raw_summary", entry.RawSummary},
-		{"group_id", ""},
+	// 用固定参数行适配不同版本的宿主表。投影只允许本地列名，值始终经 SQLite 参数绑定。
+	names := []string{
+		"conversation_id", "title", "preview", "step_count",
+		"last_modified_time", "workspace_uris", "status", "source",
+		"project_id", "agent_name", "parent_conversation_id", "nesting_depth",
+		"battle_id", "winning_conversation_id", "not_fully_idle", "killed",
+		"last_user_input_time", "last_user_input_step_index", "app_data_dir", "raw_summary",
+		"group_id",
 	}
-
-	var names []string
-	var marks []string
-	var vals []any
-	for _, c := range allCols {
-		if !cols[c.name] {
-			continue
+	available := make([]string, 0, len(names))
+	for _, name := range names {
+		if cols[name] {
+			available = append(available, name)
 		}
-		names = append(names, c.name)
-		marks = append(marks, "?")
-		vals = append(vals, c.val)
 	}
-	sqlStmt := fmt.Sprintf(
-		"INSERT OR REPLACE INTO conversation_summaries (%s) VALUES (%s)",
-		strings.Join(names, ", "),
-		strings.Join(marks, ", "),
+	fields := strings.Join(available, ",")
+	marks := strings.Repeat("?,", len(names)-1) + "?"
+	query := "WITH handoff(" + strings.Join(names, ",") + ") AS (VALUES(" + marks + ")) " +
+		"INSERT OR REPLACE INTO conversation_summaries (" + fields + ") SELECT " + fields + " FROM handoff"
+	_, err = db.Exec(query,
+		entry.SessionID, entry.Title, entry.Preview, entry.StepCount,
+		nowStr, string(urisJSON), "CASCADE_RUN_STATUS_IDLE", entry.Source,
+		entry.ProjectID, "", "", 0,
+		"", "", 0, 0,
+		nowStr, 0, entry.AppDataDir, entry.RawSummary,
+		"",
 	)
-	_, err = db.Exec(sqlStmt, vals...)
 	return err
 }
 
