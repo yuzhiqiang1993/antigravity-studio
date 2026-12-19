@@ -33,7 +33,7 @@ func (s *Service) resolveHost(ctx context.Context) (model.HostType, string, bool
 	if email := strings.ToLower(strings.TrimSpace(emails[key])); email != "" {
 		return normalized, email, true
 	}
-	email, observed := catalogmgr.ObservedEmail(s.Catalog.Hosts.ObservedSnapshot(), key)
+	email, observed := catalogmgr.ObservedEmail(s.Catalog.Hosts.ReadOnlyObserved(), key)
 	return normalized, email, observed
 }
 

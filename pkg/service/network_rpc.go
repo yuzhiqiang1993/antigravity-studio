@@ -30,7 +30,7 @@ func (s *StudioService) TestOutboundProxy(cfg model.OutboundProxyConfig) (*model
 func outboundProbe(s *StudioService) network.OutboundProbe {
 	probe := network.OutboundProbe{
 		BaseURL:   network.CloudCodeEnvBaseURL(),
-		UserAgent: resolveOfficialCloudCodeUserAgent(s),
+		UserAgent: s.hostEnv().UserAgent(),
 	}
 	if s.accountStore == nil {
 		return probe
@@ -75,7 +75,7 @@ func (s *StudioService) TestAccountProxy(accountID string, proxyConfig model.Acc
 func accountOutboundProbe(s *StudioService, accountID string) network.OutboundProbe {
 	probe := network.OutboundProbe{
 		BaseURL:   network.CloudCodeEnvBaseURL(),
-		UserAgent: resolveOfficialCloudCodeUserAgent(s),
+		UserAgent: s.hostEnv().UserAgent(),
 	}
 	if s == nil || s.accountStore == nil || strings.TrimSpace(accountID) == "" {
 		return probe

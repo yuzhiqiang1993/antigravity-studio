@@ -49,7 +49,7 @@ func TestOfficialCatalogAccountSelectionAndScopedClient(t *testing.T) {
 	staleEmail := "primary@example.com"
 	app := fixtureInstalledApp()
 	app.IsRunning, app.ActiveEmail = true, &staleEmail
-	updateObservedHosts(s, []model.HostDetailedStatus{app})
+	s.hostEnv().Observe([]model.HostDetailedStatus{app})
 	if source := s.catalogResolver().Source(); source.AccountID != "" {
 		t.Fatal("explicit logout was overridden by observed host or primary account")
 	}
@@ -345,7 +345,7 @@ func TestEnsureOfficialCatalogSingleFlightDiskFallbackAndHostReconcile(t *testin
 		eventBus:       NewEventBus(),
 	}
 	s.catalogProbe.SetSourceProvider(func() catalog.Source { return s.catalogResolver().Source() })
-	updateObservedHosts(s, []model.HostDetailedStatus{fixtureInstalledApp()})
+	s.hostEnv().Observe([]model.HostDetailedStatus{fixtureInstalledApp()})
 	if err := s.SetOfficialCatalogAccount("selected"); err != nil {
 		t.Fatal(err)
 	}
@@ -413,5 +413,38 @@ func TestEnsureOfficialCatalogSingleFlightDiskFallbackAndHostReconcile(t *testin
 	s.upstream().ReconcileAfterHostChange(context.Background())
 	if snap := s.GetOfficialCatalog(); snap.Models == nil || len(snap.Models) != 0 {
 		t.Fatalf("logged-out host reconcile must return non-nil empty models slice, got %#v", snap.Models)
+	}
+}
+
+func BenchmarkOfficialCatalogSource(b *testing.B) {
+	paths := store.NewAppDataPaths(b.TempDir())
+	cfg, err := store.NewConfigStore(paths)
+	if err != nil {
+		b.Fatal(err)
+	}
+	accounts, err := store.NewAccountStore(paths)
+	if err != nil {
+		b.Fatal(err)
+	}
+	if err := accounts.SaveAccount(model.AccountInfo{ID: "selected", Profile: model.AccountProfile{Email: "selected@example.com"}, Tags: []string{"work"}, Tokens: model.OAuthTokens{AccessToken: "fixture"}}); err != nil {
+		b.Fatal(err)
+	}
+	if err := cfg.Update(func(draft *model.AppConfig) error { draft.OfficialCatalogAccountID = "selected"; return nil }); err != nil {
+		b.Fatal(err)
+	}
+	s := &StudioService{accountStore: accounts, configStore: cfg}
+	s.hostSup.SetObserved([]model.HostDetailedStatus{
+		{Type: model.HostTypeApp, IsInstalled: true},
+		{Type: model.HostTypeCLI, IsInstalled: true, IsRunning: true},
+		{Type: model.HostTypeExtension, IsInstalled: true},
+		{Type: model.HostTypeIDE, IsInstalled: true},
+	})
+	resolver := s.catalogResolver()
+	b.ReportAllocs()
+	for b.Loop() {
+		source := resolver.Source()
+		if source.AccountID != "selected" || source.Host != model.HostTypeCLI {
+			b.Fatal("unexpected official catalog source")
+		}
 	}
 }

@@ -22,7 +22,7 @@ func isHUDHostDirect(s *Deps, ctx context.Context, hostType model.HostType, conv
 	if norm == "" {
 		return false
 	}
-	for _, observed := range s.HostSup.ObservedSnapshot() {
+	for _, observed := range s.HostSup.ReadOnlyObserved() {
 		if observed.IsRunning && model.NormalizeCoreHostType(observed.Type) == norm {
 			return observed.IntegrationState != model.IntegrationManaged
 		}
@@ -186,7 +186,7 @@ func resolveDirectHostHUDAccount(
 
 	seenObserved := false
 	hostRunning := false
-	for _, observed := range s.HostSup.ObservedSnapshot() {
+	for _, observed := range s.HostSup.ReadOnlyObserved() {
 		if model.NormalizeCoreHostType(observed.Type) != norm {
 			continue
 		}

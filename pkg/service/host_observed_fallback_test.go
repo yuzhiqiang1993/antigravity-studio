@@ -29,9 +29,9 @@ func TestGetHostsContextFallsBackToObservedSnapshotOnEmptyError(t *testing.T) {
 		IsInstalled:      true,
 		IntegrationState: model.IntegrationManaged,
 	}}
-	updateObservedHosts(svc, cached)
+	svc.hostEnv().Observe(cached)
 
-	got := getHostsContext(svc, context.Background(), false)
+	got := svc.hosts().Detect(context.Background(), false)
 	if len(got) != 1 || got[0].Type != model.HostTypeApp || got[0].Name != "Antigravity App" {
 		t.Fatalf("expected fallback to observed snapshot, got %+v", got)
 	}
@@ -41,7 +41,7 @@ func TestGetHostsContextFallsBackToObservedSnapshotOnEmptyError(t *testing.T) {
 
 	canceledCtx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if canceledGot := getHostsContext(svc, canceledCtx, false); len(canceledGot) != 0 {
+	if canceledGot := svc.hosts().Detect(canceledCtx, false); len(canceledGot) != 0 {
 		t.Fatalf("canceled context should not return fallback snapshot, got %+v", canceledGot)
 	}
 }

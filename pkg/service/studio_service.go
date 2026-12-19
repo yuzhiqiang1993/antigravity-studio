@@ -124,7 +124,7 @@ func (s *StudioService) officialUserAgentProvider() string {
 	if s != nil && s.userAgentProvider != nil {
 		return s.userAgentProvider()
 	}
-	return resolveOfficialCloudCodeUserAgent(s)
+	return s.hostEnv().UserAgent()
 }
 
 // NewStudioService 创建 StudioService 统一外观实例。
@@ -279,7 +279,7 @@ func NewStudioServiceWithDependencies(
 	if pricingCatalog != nil {
 		svc.reports.Repository = svc.usageReports().NewRepository(pricingCatalog)
 	}
-	svc.userAgentProvider = func() string { return resolveOfficialCloudCodeUserAgent(svc) }
+	svc.userAgentProvider = func() string { return svc.hostEnv().UserAgent() }
 	svc.hostRoutes.Init(p.HostGatewayRoutesFile(), ownershipStore)
 	if deps.OAuthManager != nil {
 		svc.oauthManager = deps.OAuthManager

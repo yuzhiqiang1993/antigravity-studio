@@ -38,13 +38,14 @@ func (s *StudioService) start() {
 		s.upstream().LearnStoredQuotas()
 	}
 	if s.hostAccountSync != nil {
+		const hostAccountSyncInterval = 5 * time.Second
 		s.hostAccountSync.Start(hostAccountSyncInterval)
 	}
 	if s.quotaPoller != nil {
 		s.quotaPoller.Start(ctx)
 	}
 	s.usageReports().StartPruner(ctx)
-	startHostWatcherWithParent(s, ctx)
+	s.hosts().StartWatcher(ctx)
 	hud.StartPushWorker(s.hudDeps(), ctx)
 	if s.automaticTasks {
 		s.startAutomaticTasks(ctx)
@@ -118,7 +119,7 @@ func (s *StudioService) close() {
 	if s.oauthManager != nil {
 		s.oauthManager.CancelAuthorization()
 	}
-	stopHostWatcher(s)
+	s.hosts().StopWatcher()
 	if s.hostAccountSync != nil {
 		s.hostAccountSync.Stop()
 	}

@@ -1,4 +1,4 @@
-package service
+package hostops
 
 import (
 	"context"
@@ -17,7 +17,7 @@ const (
 
 // PrepareHostLaunch 在从 Studio 启动或重启宿主前执行官方模型目录实时校验，
 // 防止因代理节点不可用或地区受限导致宿主启动后注入缺失或错误的模型列表。
-func (s *StudioService) PrepareHostLaunch(hostType string) model.HostLaunchPreflightResult {
+func (s *Service) PrepareHostLaunch(hostType string) model.HostLaunchPreflightResult {
 	ht := normalizePreflightHostType(hostType)
 	result := model.HostLaunchPreflightResult{
 		HostType: ht,
@@ -27,35 +27,35 @@ func (s *StudioService) PrepareHostLaunch(hostType string) model.HostLaunchPrefl
 		result.SkipReason = "service_unavailable"
 		return result
 	}
-	if s.configStore != nil {
-		result.OutboundEndpoint = s.clientRegistry.EffectiveOutboundEndpointLabel(s.configStore.Get().OutboundProxy, s.gatewayPort())
+	if s.Config != nil {
+		result.OutboundEndpoint = s.Clients.EffectiveOutboundEndpointLabel(s.Config.GetOutboundProxy(), s.GatewayPort())
 	}
 
 	// 1. 未接管宿主直连官方，不经 Studio 注入模型目录，跳过预检。
-	if !isHostManagedForLaunch(s, ht) {
+	if !s.managedForLaunch(ht) {
 		result.SkipReason = "not_managed"
 		return result
 	}
 
 	var localKeyActive bool
 	var localKeySource string
-	if ht == model.HostTypeApp && s.hostManager != nil {
-		localKeyActive, localKeySource = s.hostManager.DetectLocalGeminiAPIKeyContext(s.operationContext(), ht)
+	if ht == model.HostTypeApp && s.Manager != nil {
+		localKeyActive, localKeySource = s.Manager.DetectLocalGeminiAPIKeyContext(s.Tasks.OperationContext(), ht)
 	}
 
 	// 2. 当前尚无可用官方目录账号（未登录或未录入）时不阻断首次拉起登录。
-	_ = effectiveOfficialCatalogHost(s)
-	source := s.catalogResolver().Source()
-	if _, err := s.catalogResolver().Account(source.Host); err != nil {
+	_ = s.CatalogHost()
+	source := s.Catalog.Resolver.Source()
+	if _, err := s.Catalog.Resolver.Account(source.Host); err != nil {
 		result.SkipReason = "no_catalog_account"
 		return applyLocalGeminiAPIKeyPreflight(result, localKeyActive, localKeySource)
 	}
 
 	// 3. 短窗口复用：15 秒内同源刚实时在线同步成功且节点健康，避免连点重复请求。
-	if s.catalogProbe != nil {
-		lastOnline := s.catalogProbe.LastOnlineSyncAt(source)
-		cachedCount := s.catalogProbe.VisibleModelCount(source)
-		if cachedCount > 0 && !lastOnline.IsZero() && time.Since(lastOnline) <= hostLaunchReuseWindow && s.officialCatalog.IsHealthy() {
+	if s.Catalog.Probe != nil {
+		lastOnline := s.Catalog.Probe.LastOnlineSyncAt(source)
+		cachedCount := s.Catalog.Probe.VisibleModelCount(source)
+		if cachedCount > 0 && !lastOnline.IsZero() && time.Since(lastOnline) <= hostLaunchReuseWindow && s.Catalog.State.IsHealthy() {
 			result.Status = model.HostLaunchPreflightOK
 			result.ModelCount = cachedCount
 			result.HasCachedCatalog = true
@@ -64,18 +64,18 @@ func (s *StudioService) PrepareHostLaunch(hostType string) model.HostLaunchPrefl
 		}
 	}
 
-	// 5. 主动清理系统代理缓存与空闲连接，在短超时预算内强制在线同步官方目录。
-	catalogmgr.RefreshRoutes(s.clientRegistry)
-	ctx, cancel := context.WithTimeout(s.operationContext(), hostLaunchPreflightTimeout)
+	// 4. 主动清理系统代理缓存与空闲连接，在短超时预算内强制在线同步官方目录。
+	catalogmgr.RefreshRoutes(s.Clients)
+	ctx, cancel := context.WithTimeout(s.Tasks.OperationContext(), hostLaunchPreflightTimeout)
 	defer cancel()
 
-	if err := s.upstream().Sync(ctx); err != nil {
-		return applyLocalGeminiAPIKeyPreflight(buildFailedLaunchPreflightResult(s, result, err), localKeyActive, localKeySource)
+	if err := s.Catalog.Sync(ctx); err != nil {
+		return applyLocalGeminiAPIKeyPreflight(s.failedPreflight(result, err), localKeyActive, localKeySource)
 	}
 
 	modelCount := 0
-	if s.catalogProbe != nil {
-		modelCount = s.catalogProbe.VisibleModelCount(s.catalogResolver().Source())
+	if s.Catalog.Probe != nil {
+		modelCount = s.Catalog.Probe.VisibleModelCount(s.Catalog.Resolver.Source())
 	}
 	result.Status = model.HostLaunchPreflightOK
 	result.ModelCount = modelCount
@@ -96,16 +96,15 @@ func applyLocalGeminiAPIKeyPreflight(res model.HostLaunchPreflightResult, active
 	return res
 }
 
-func buildFailedLaunchPreflightResult(
-	s *StudioService,
+func (s *Service) failedPreflight(
 	base model.HostLaunchPreflightResult,
 	err error,
 ) model.HostLaunchPreflightResult {
 	base.Status = model.HostLaunchPreflightFailed
 	base.Message = strings.TrimSpace(err.Error())
-	if s.catalogProbe != nil {
-		curSource := s.catalogResolver().Source()
-		base.ModelCount = s.catalogProbe.VisibleModelCount(curSource)
+	if s.Catalog.Probe != nil {
+		curSource := s.Catalog.Resolver.Source()
+		base.ModelCount = s.Catalog.Probe.VisibleModelCount(curSource)
 		base.HasCachedCatalog = base.ModelCount > 0
 	}
 	if typed, ok := network.AsUpstreamNodeError(err); ok {
@@ -136,17 +135,17 @@ func buildFailedLaunchPreflightResult(
 	return base
 }
 
-func isHostManagedForLaunch(s *StudioService, ht model.HostType) bool {
+func (s *Service) managedForLaunch(ht model.HostType) bool {
 	if s == nil {
 		return false
 	}
-	for _, h := range s.hostSup.ObservedSnapshot() {
+	for _, h := range s.Supervisor.ReadOnlyObserved() {
 		if normalizePreflightHostType(string(h.Type)) == ht {
 			return h.IntegrationState == model.IntegrationManaged
 		}
 	}
-	if s.hostManager != nil {
-		status := s.hostManager.DetectHost(ht, s.gatewayPort())
+	if s.Manager != nil {
+		status := s.Manager.DetectHost(ht, s.GatewayPort())
 		return status.IntegrationState == model.IntegrationManaged
 	}
 	return false
