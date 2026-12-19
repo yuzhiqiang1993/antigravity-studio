@@ -37,11 +37,6 @@ func AccountKeyForEmail(email string) string {
 	return "acc_" + hex.EncodeToString(sum[:8])
 }
 
-// AccountObjectKey 返回单账号分片在远端存储的对象键（默认 .enc）。
-func AccountObjectKey(accountKey string) string {
-	return AccountObjectKeyForMode(accountKey, true)
-}
-
 // AccountObjectKeyForMode 按加密模式返回单账号分片键（加密用 .enc，不加密用 .json）。
 func AccountObjectKeyForMode(accountKey string, encrypted bool) string {
 	ext := ".json"
@@ -49,11 +44,6 @@ func AccountObjectKeyForMode(accountKey string, encrypted bool) string {
 		ext = ".enc"
 	}
 	return AccountsPrefix + "/" + accountKey + ext
-}
-
-// MachineObjectKey 返回设备同步水印在远端存储的对象键（默认 .enc）。
-func MachineObjectKey(machineID string) string {
-	return MachineObjectKeyForMode(machineID, true)
 }
 
 // MachineObjectKeyForMode 按加密模式返回设备水印键（加密用 .enc，不加密用 .json）。

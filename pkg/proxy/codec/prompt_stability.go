@@ -80,7 +80,7 @@ func (c *PromptStabilityCache) Clear() {
 }
 
 func (c *PromptStabilityCache) draft(opts PromptStabilityOptions) (*promptSession, func()) {
-	if c == nil || !opts.Enabled || opts.SessionID == "" || len(opts.SessionID) > 512 {
+	if c == nil || !opts.Enabled || opts.SessionID == "" || len(opts.SessionID) > maxSessionIDBytes {
 		return nil, nil
 	}
 	key := promptSessionKey{opts.CatalogKey, opts.SessionID}

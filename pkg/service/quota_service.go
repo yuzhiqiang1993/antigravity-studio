@@ -16,6 +16,8 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
+const accountRefreshTimeout = 45 * time.Second
+
 // QuotaService 组装手动刷新结果，并协调成功提交后的配额事件副作用。
 type QuotaService struct {
 	eventMu                   sync.Mutex
@@ -349,7 +351,7 @@ func (s *QuotaService) refreshAccount(ctx context.Context, accountID string, exp
 	s.refreshMu.Unlock()
 	if owner {
 		run := func(parent context.Context) {
-			callCtx, cancel := context.WithTimeout(parent, 45*time.Second)
+			callCtx, cancel := context.WithTimeout(parent, accountRefreshTimeout)
 			defer cancel()
 			s.runQuotaCall(callCtx, *account, call, s.singleSlots, false, false)
 		}

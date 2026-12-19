@@ -3,11 +3,11 @@ package statedb
 import (
 	"encoding/json"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -45,11 +45,11 @@ func ReadAppStorageEmail(path string) (string, error) {
 	}
 	defer file.Close()
 
-	raw, err := io.ReadAll(io.LimitReader(file, maxAppStorageBytes+1))
+	raw, exceeded, err := limitio.Read(file, maxAppStorageBytes)
 	if err != nil {
 		return "", err
 	}
-	if len(raw) == 0 || len(raw) > maxAppStorageBytes {
+	if len(raw) == 0 || exceeded {
 		return "", nil
 	}
 

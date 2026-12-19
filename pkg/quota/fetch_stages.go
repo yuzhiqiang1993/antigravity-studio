@@ -310,7 +310,7 @@ func (q *quotaFetch) loadGroups(ctx context.Context) (*model.AccountQuotaSnapsho
 	host := network.EffectiveCloudCodeBaseURL()
 	reqBody := fmt.Sprintf(`{"project":%s}`, jsonString(q.projectID))
 	for range maxQuotaStageAttempts {
-		body, status, err := q.fetcher.postJSON(ctx, q.client, host+"/v1internal:retrieveUserQuotaSummary", q.token, reqBody)
+		body, status, err := q.fetcher.postJSON(ctx, q.client, host+network.CloudCodeQuotaSummaryPath, q.token, reqBody)
 		if err != nil {
 			if ctxErr := q.noteTransportFailure(ctx, err); ctxErr != nil {
 				return nil, ctxErr

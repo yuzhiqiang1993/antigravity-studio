@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
 
@@ -186,43 +187,43 @@ func (s *Server) Token() string {
 
 func (s *Server) buildMux() *http.ServeMux {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /v1/ping", s.handlePing)
-	mux.HandleFunc("GET /v1/status", s.handleStatus)
-	mux.HandleFunc("GET /v1/doctor", s.handleDoctor)
+	mux.HandleFunc("GET "+pathPing, s.handlePing)
+	mux.HandleFunc("GET "+pathStatus, s.handleStatus)
+	mux.HandleFunc("GET "+pathDoctor, s.handleDoctor)
 
-	mux.HandleFunc("GET /v1/accounts", s.handleAccountsList)
-	mux.HandleFunc("POST /v1/accounts/login", s.handleAccountLoginStart)
-	mux.HandleFunc("GET /v1/accounts/login/status", s.handleAccountLoginStatus)
-	mux.HandleFunc("POST /v1/accounts/login/submit", s.handleAccountLoginSubmit)
-	mux.HandleFunc("POST /v1/accounts/login/cancel", s.handleAccountLoginCancel)
-	mux.HandleFunc("POST /v1/accounts/pool", s.handleAccountPoolSet)
-	mux.HandleFunc("POST /v1/accounts/delete", s.handleAccountDelete)
+	mux.HandleFunc("GET "+pathAccounts, s.handleAccountsList)
+	mux.HandleFunc("POST "+pathAccountsLogin, s.handleAccountLoginStart)
+	mux.HandleFunc("GET "+pathAccountsLoginStatus, s.handleAccountLoginStatus)
+	mux.HandleFunc("POST "+pathAccountsLoginSubmit, s.handleAccountLoginSubmit)
+	mux.HandleFunc("POST "+pathAccountsLoginCancel, s.handleAccountLoginCancel)
+	mux.HandleFunc("POST "+pathAccountsPool, s.handleAccountPoolSet)
+	mux.HandleFunc("POST "+pathAccountsDelete, s.handleAccountDelete)
 
-	mux.HandleFunc("GET /v1/hosts", s.handleHostsList)
-	mux.HandleFunc("POST /v1/hosts/connect", s.handleHostConnect)
-	mux.HandleFunc("POST /v1/hosts/disconnect", s.handleHostDisconnect)
-	mux.HandleFunc("POST /v1/hosts/control", s.handleHostControl)
-	mux.HandleFunc("POST /v1/hosts/clear-local-key", s.handleHostClearLocalKey)
+	mux.HandleFunc("GET "+pathHosts, s.handleHostsList)
+	mux.HandleFunc("POST "+pathHostsConnect, s.handleHostConnect)
+	mux.HandleFunc("POST "+pathHostsDisconnect, s.handleHostDisconnect)
+	mux.HandleFunc("POST "+pathHostsControl, s.handleHostControl)
+	mux.HandleFunc("POST "+pathHostsClearLocalKey, s.handleHostClearLocalKey)
 
-	mux.HandleFunc("GET /v1/hud", s.handleHUDStatus)
-	mux.HandleFunc("POST /v1/hud/enable", s.handleHUDEnable)
-	mux.HandleFunc("POST /v1/hud/disable", s.handleHUDDisable)
+	mux.HandleFunc("GET "+pathHUD, s.handleHUDStatus)
+	mux.HandleFunc("POST "+pathHUDEnable, s.handleHUDEnable)
+	mux.HandleFunc("POST "+pathHUDDisable, s.handleHUDDisable)
 
-	mux.HandleFunc("GET /v1/experiments", s.handleExperimentsGet)
-	mux.HandleFunc("POST /v1/experiments", s.handleExperimentsSet)
+	mux.HandleFunc("GET "+pathExperiments, s.handleExperimentsGet)
+	mux.HandleFunc("POST "+pathExperiments, s.handleExperimentsSet)
 
-	mux.HandleFunc("GET /v1/byok/presets", s.handleBYOKPresets)
-	mux.HandleFunc("GET /v1/byok/providers", s.handleBYOKProviders)
-	mux.HandleFunc("POST /v1/byok/upsert", s.handleBYOKUpsert)
-	mux.HandleFunc("POST /v1/byok/test", s.handleBYOKTest)
-	mux.HandleFunc("POST /v1/byok/toggle", s.handleBYOKToggle)
-	mux.HandleFunc("POST /v1/byok/remove", s.handleBYOKRemove)
+	mux.HandleFunc("GET "+pathBYOKPresets, s.handleBYOKPresets)
+	mux.HandleFunc("GET "+pathBYOKProviders, s.handleBYOKProviders)
+	mux.HandleFunc("POST "+pathBYOKUpsert, s.handleBYOKUpsert)
+	mux.HandleFunc("POST "+pathBYOKTest, s.handleBYOKTest)
+	mux.HandleFunc("POST "+pathBYOKToggle, s.handleBYOKToggle)
+	mux.HandleFunc("POST "+pathBYOKRemove, s.handleBYOKRemove)
 	return mux
 }
 
 func (s *Server) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.TrimSpace(r.Header.Get("Origin")) != "" {
+		if strings.TrimSpace(r.Header.Get(model.HeaderOrigin)) != "" {
 			writeEnvelope(w, http.StatusForbidden, Envelope{
 				OK:        false,
 				Error:     "禁止带 Origin 头的浏览器跨域请求访问本机控制面",
@@ -241,9 +242,9 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 		s.mu.RLock()
 		expected := s.token
 		s.mu.RUnlock()
-		authz := strings.TrimSpace(r.Header.Get("Authorization"))
-		provided := strings.TrimSpace(strings.TrimPrefix(authz, "Bearer "))
-		if expected == "" || !strings.HasPrefix(authz, "Bearer ") ||
+		authz := strings.TrimSpace(r.Header.Get(model.HeaderAuthorization))
+		provided := strings.TrimSpace(strings.TrimPrefix(authz, model.BearerPrefix))
+		if expected == "" || !strings.HasPrefix(authz, model.BearerPrefix) ||
 			subtle.ConstantTimeCompare([]byte(provided), []byte(expected)) != 1 {
 			writeEnvelope(w, http.StatusUnauthorized, Envelope{
 				OK:        false,
@@ -286,8 +287,8 @@ func decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any) error {
 }
 
 func writeEnvelope(w http.ResponseWriter, statusCode int, env Envelope) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set(model.HeaderContentType, model.ContentTypeJSONUTF8)
+	w.Header().Set(model.HeaderCacheControl, "no-store")
 	w.WriteHeader(statusCode)
 	_ = json.NewEncoder(w).Encode(env)
 }

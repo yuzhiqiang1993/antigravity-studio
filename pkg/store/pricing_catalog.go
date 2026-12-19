@@ -101,9 +101,9 @@ func NewPricingCatalog(p *AppDataPaths, identities *OfficialIdentityRegistry) *P
 	if fi, err := os.Stat(catalogPath); err != nil || fi.Size() == 0 {
 		userHome, _ := os.UserHomeDir()
 		candidates := []string{
-			filepath.Join(userHome, ".gemini", "antigravity-ide", "pricing_catalog.json"),
-			filepath.Join(userHome, ".gemini", "antigravity", "pricing_catalog.json"),
-			filepath.Join(userHome, ".gemini", "pricing_catalog.json"),
+			filepath.Join(userHome, model.GeminiDirName, model.IDEDataDirName, PricingCatalogFileName),
+			filepath.Join(userHome, model.GeminiDirName, model.AppDataDirName, PricingCatalogFileName),
+			filepath.Join(userHome, model.GeminiDirName, PricingCatalogFileName),
 		}
 		for _, cand := range candidates {
 			if s, err := os.Stat(cand); err == nil && s.Size() > 0 {

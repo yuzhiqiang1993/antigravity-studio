@@ -31,7 +31,7 @@ func (b *GitHubBackend) PutBatch(ctx context.Context, files map[string][]byte, m
 	resolved := make(map[string][]byte, len(files))
 	keys := make([]string, 0, len(files))
 	for k, v := range files {
-		full, err := b.fullPath(k)
+		full, err := prefixedObjectKey(b.prefix, k)
 		if err != nil {
 			return err
 		}

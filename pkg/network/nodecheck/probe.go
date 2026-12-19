@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -14,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
@@ -109,7 +110,7 @@ func validProbeProxy(u *url.URL, gatewayPort int) bool {
 	}
 	ip := net.ParseIP(u.Hostname())
 	port, err := strconv.Atoi(u.Port())
-	if err != nil || port < 1 || port > 65535 || port == gatewayPort || ip == nil || !ip.IsLoopback() {
+	if err != nil || !model.ValidTCPPort(port) || port == gatewayPort || ip == nil || !ip.IsLoopback() {
 		return false
 	}
 	return u.Scheme == "http" || u.User == nil
@@ -126,9 +127,9 @@ func (t anonymousTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	clean := r.Clone(r.Context())
 	clean.Header = make(http.Header)
-	clean.Header.Set("Accept-Encoding", "identity")
-	clean.Header.Set("Accept-Language", "en-US,en;q=0.9")
-	clean.Header.Set("User-Agent", "Mozilla/5.0 AntigravityStudio-NetworkCheck")
+	clean.Header.Set(model.HeaderAcceptEncoding, "identity")
+	clean.Header.Set(model.HeaderAcceptLanguage, "en-US,en;q=0.9")
+	clean.Header.Set(model.HeaderUserAgent, network.NetworkCheckUserAgent)
 	return t.next.RoundTrip(clean)
 }
 
@@ -187,12 +188,12 @@ func (p *Probe) reachOne(ctx context.Context, target string) (int64, string) {
 		return time.Since(start).Milliseconds(), probeFailure(err)
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxReachBodyBytes+1))
+	body, exceeded, err := limitio.Read(resp.Body, maxReachBodyBytes)
 	ms := time.Since(start).Milliseconds()
 	if resp.StatusCode == http.StatusTooManyRequests {
 		return ms, "rate_limited"
 	}
-	if err != nil || len(body) > maxReachBodyBytes || !network.ValidAnonymousCloudCodeResponse(resp.StatusCode, body) {
+	if err != nil || exceeded || !network.ValidAnonymousCloudCodeResponse(resp.StatusCode, body) {
 		return ms, "unreachable"
 	}
 	return ms, ""
@@ -218,8 +219,8 @@ func (p *Probe) Exit(ctx context.Context, key []byte) string {
 		return ""
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxExitBodyBytes+1))
-	if err != nil || resp.StatusCode != http.StatusOK || len(body) > maxExitBodyBytes {
+	body, exceeded, err := limitio.Read(resp.Body, maxExitBodyBytes)
+	if err != nil || resp.StatusCode != http.StatusOK || exceeded {
 		return ""
 	}
 	ip := net.ParseIP(strings.TrimSpace(string(body)))

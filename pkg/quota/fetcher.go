@@ -18,7 +18,7 @@ import (
 
 const (
 	maxQuotaStageAttempts = 2
-	maxQuotaResponseBytes = 8 << 20
+	maxQuotaResponseBytes = network.MaxCatalogResponseBytes
 
 	// backgroundTierSyncTTL 后台自动轮询复用已缓存真实 projectID 与订阅层级元数据的窗口。
 	backgroundTierSyncTTL = 6 * time.Hour

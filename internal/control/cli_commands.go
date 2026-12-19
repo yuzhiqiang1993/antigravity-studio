@@ -16,7 +16,7 @@ func (c *cliContext) callAndEmit(method, path string, body any) int {
 }
 
 func (c *cliContext) cmdStatus(_ []string) int {
-	return c.callAndEmit(http.MethodGet, "/v1/status", nil)
+	return c.callAndEmit(http.MethodGet, pathStatus, nil)
 }
 
 func (c *cliContext) cmdDoctor(args []string) int {
@@ -25,7 +25,7 @@ func (c *cliContext) cmdDoctor(args []string) int {
 	if err := fs.Parse(args); err != nil {
 		return c.emitFlagError(err)
 	}
-	path := "/v1/doctor"
+	path := pathDoctor
 	if h := strings.TrimSpace(*host); h != "" {
 		path += "?host=" + url.QueryEscape(h)
 	}
@@ -41,18 +41,18 @@ func (c *cliContext) cmdAccount(args []string) int {
 	rest := args[1:]
 	switch sub {
 	case "list":
-		return c.callAndEmit(http.MethodGet, "/v1/accounts", nil)
+		return c.callAndEmit(http.MethodGet, pathAccounts, nil)
 	case "login":
 		return c.cmdAccountLogin(rest)
 	case "login-status":
-		return c.callAndEmit(http.MethodGet, "/v1/accounts/login/status", nil)
+		return c.callAndEmit(http.MethodGet, pathAccountsLoginStatus, nil)
 	case "submit-code":
 		if len(rest) == 0 {
 			return c.emitArgError("用法: studioctl account submit-code <callback_url_or_code>")
 		}
-		return c.callAndEmit(http.MethodPost, "/v1/accounts/login/submit", map[string]any{"input": rest[0]})
+		return c.callAndEmit(http.MethodPost, pathAccountsLoginSubmit, map[string]any{"input": rest[0]})
 	case "cancel-login":
-		return c.callAndEmit(http.MethodPost, "/v1/accounts/login/cancel", nil)
+		return c.callAndEmit(http.MethodPost, pathAccountsLoginCancel, nil)
 	case "pool":
 		return c.cmdAccountPool(rest)
 	case "delete":
@@ -70,7 +70,7 @@ func (c *cliContext) cmdAccountLogin(args []string) int {
 		return c.emitFlagError(err)
 	}
 	openBrowser := !*noBrowser
-	return c.callAndEmit(http.MethodPost, "/v1/accounts/login", map[string]any{
+	return c.callAndEmit(http.MethodPost, pathAccountsLogin, map[string]any{
 		"open_browser": openBrowser,
 		"wait_seconds": *waitSec,
 	})
@@ -107,7 +107,7 @@ func (c *cliContext) cmdAccountPool(args []string) int {
 	if *cooldown >= 0 {
 		payload["rate_limit_cooldown_seconds"] = *cooldown
 	}
-	return c.callAndEmit(http.MethodPost, "/v1/accounts/pool", payload)
+	return c.callAndEmit(http.MethodPost, pathAccountsPool, payload)
 }
 
 func (c *cliContext) cmdAccountDelete(args []string) int {
@@ -123,7 +123,7 @@ func (c *cliContext) cmdAccountDelete(args []string) int {
 	if target == "" {
 		return c.emitArgError("用法: studioctl account delete <id_or_email> --confirm")
 	}
-	return c.callAndEmit(http.MethodPost, "/v1/accounts/delete", map[string]any{
+	return c.callAndEmit(http.MethodPost, pathAccountsDelete, map[string]any{
 		"target":  target,
 		"confirm": *confirm,
 	})
@@ -143,7 +143,7 @@ func (c *cliContext) cmdHost(args []string) int {
 		if err := fs.Parse(rest); err != nil {
 			return c.emitFlagError(err)
 		}
-		path := "/v1/hosts"
+		path := pathHosts
 		if *fresh {
 			path += "?fresh=true"
 		}
@@ -153,13 +153,13 @@ func (c *cliContext) cmdHost(args []string) int {
 		if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
 			host = rest[0]
 		}
-		return c.callAndEmit(http.MethodPost, "/v1/hosts/connect", map[string]any{"host": host})
+		return c.callAndEmit(http.MethodPost, pathHostsConnect, map[string]any{"host": host})
 	case "disconnect":
 		host := "all"
 		if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
 			host = rest[0]
 		}
-		return c.callAndEmit(http.MethodPost, "/v1/hosts/disconnect", map[string]any{"host": host})
+		return c.callAndEmit(http.MethodPost, pathHostsDisconnect, map[string]any{"host": host})
 	case "start", "restart", "stop":
 		return c.cmdHostControl(sub, rest)
 	case "clear-local-key":
@@ -183,7 +183,7 @@ func (c *cliContext) cmdHostControl(action string, args []string) int {
 	if target == "" {
 		return c.emitArgError(fmt.Sprintf("用法: studioctl host %s <app|ide|vscode> [--confirm]", action))
 	}
-	return c.callAndEmit(http.MethodPost, "/v1/hosts/control", map[string]any{
+	return c.callAndEmit(http.MethodPost, pathHostsControl, map[string]any{
 		"host":           target,
 		"action":         action,
 		"confirm":        *confirm,
@@ -204,7 +204,7 @@ func (c *cliContext) cmdHostClearLocalKey(args []string) int {
 	if target == "" {
 		target = "app"
 	}
-	return c.callAndEmit(http.MethodPost, "/v1/hosts/clear-local-key", map[string]any{
+	return c.callAndEmit(http.MethodPost, pathHostsClearLocalKey, map[string]any{
 		"host":    target,
 		"confirm": *confirm,
 	})
@@ -219,7 +219,7 @@ func (c *cliContext) cmdHUD(args []string) int {
 	rest := args[1:]
 	switch sub {
 	case "status":
-		return c.callAndEmit(http.MethodGet, "/v1/hud", nil)
+		return c.callAndEmit(http.MethodGet, pathHUD, nil)
 	case "enable":
 		fs := newQuietFlagSet("hud enable")
 		host := fs.String("host", "all", "目标宿主 (all|app|ide|vscode)")
@@ -231,14 +231,14 @@ func (c *cliContext) cmdHUD(args []string) int {
 		if strings.TrimSpace(*optModel) != "" {
 			payload["optimize_model"] = strings.TrimSpace(*optModel)
 		}
-		return c.callAndEmit(http.MethodPost, "/v1/hud/enable", payload)
+		return c.callAndEmit(http.MethodPost, pathHUDEnable, payload)
 	case "disable":
 		fs := newQuietFlagSet("hud disable")
 		host := fs.String("host", "all", "目标宿主 (all|app|ide|vscode)")
 		if err := fs.Parse(rest); err != nil {
 			return c.emitFlagError(err)
 		}
-		return c.callAndEmit(http.MethodPost, "/v1/hud/disable", map[string]any{"host": *host})
+		return c.callAndEmit(http.MethodPost, pathHUDDisable, map[string]any{"host": *host})
 	default:
 		return c.emitArgError(fmt.Sprintf("未知 hud 子命令 %q", sub))
 	}
@@ -253,7 +253,7 @@ func (c *cliContext) cmdExperiments(args []string) int {
 	rest := args[1:]
 	switch sub {
 	case "get":
-		return c.callAndEmit(http.MethodGet, "/v1/experiments", nil)
+		return c.callAndEmit(http.MethodGet, pathExperiments, nil)
 	case "set":
 		return c.cmdExperimentsSet(rest)
 	default:
@@ -297,7 +297,7 @@ func (c *cliContext) cmdExperimentsSet(args []string) int {
 	} else if *disable {
 		payload["enabled"] = false
 	}
-	return c.callAndEmit(http.MethodPost, "/v1/experiments", payload)
+	return c.callAndEmit(http.MethodPost, pathExperiments, payload)
 }
 
 type multiStringFlag []string

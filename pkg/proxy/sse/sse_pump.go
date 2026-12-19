@@ -11,6 +11,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 var sseKeepAliveIntervalNs atomic.Int64
@@ -45,10 +47,10 @@ type sseEventReadResult struct {
 
 // SetSSEHeaders 写入标准 SSE 无缓冲响应头。
 func SetSSEHeaders(w http.ResponseWriter) {
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("X-Accel-Buffering", "no")
+	w.Header().Set(model.HeaderContentType, model.ContentTypeEventStream)
+	w.Header().Set(model.HeaderCacheControl, "no-cache")
+	w.Header().Set(model.HeaderConnection, "keep-alive")
+	w.Header().Set(model.HeaderXAccelBuffering, "no")
 }
 
 // CloseReaderIfCloser 在 reader 实现 io.Closer 时静默关闭它。

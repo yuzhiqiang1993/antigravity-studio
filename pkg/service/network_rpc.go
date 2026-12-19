@@ -104,7 +104,7 @@ func normalizeAccountProxyConfig(raw *model.AccountProxyConfig, gatewayPort int)
 	if host == "" || strings.Contains(host, "://") || strings.Contains(host, "/") {
 		return nil, errors.New("代理主机格式无效，请仅填写主机名或 IP")
 	}
-	if raw.Port < 1 || raw.Port > 65535 {
+	if !model.ValidTCPPort(raw.Port) {
 		return nil, errors.New("代理端口需在 1~65535 之间")
 	}
 	if network.IsSelfProxyEndpoint(host, raw.Port, gatewayPort) {

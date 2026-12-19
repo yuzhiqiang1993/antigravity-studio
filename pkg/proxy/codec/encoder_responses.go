@@ -336,7 +336,7 @@ func (e *ResponsesStreamEncoder) encodeToolCall(chunk NeutralChunk) []string {
 	frames := e.ensureStart()
 	item, ok := e.toolItems[chunk.ToolIndex]
 	if !ok {
-		if len(e.toolItems) >= 1024 || len(chunk.ToolID)+len(chunk.ToolName)+len(chunk.ToolNamespace) > maxResponsesBufferedText-e.bufferedBytes {
+		if len(e.toolItems) >= maxResponseItems || len(chunk.ToolID)+len(chunk.ToolName)+len(chunk.ToolNamespace) > maxResponsesBufferedText-e.bufferedBytes {
 			return e.Encode(NeutralChunk{Kind: NeutralChunkError, ErrMessage: "Responses 工具调用超过缓冲上限", ErrStatus: 502})
 		}
 		e.bufferedBytes += len(chunk.ToolID) + len(chunk.ToolName) + len(chunk.ToolNamespace)

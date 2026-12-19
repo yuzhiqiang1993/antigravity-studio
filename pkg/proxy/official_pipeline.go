@@ -149,7 +149,7 @@ func (p *officialPipeline) prepareRequest() bool {
 	if _, directBypass := s.observeAndShouldDirectPassthrough(p.r, extractedSessionID); directBypass {
 		preferStream := requestctx.IsGenerationPath(p.cleanPath) ||
 			strings.Contains(strings.ToLower(p.cleanPath), "stream") ||
-			strings.Contains(strings.ToLower(p.r.Header.Get("Accept")), "text/event-stream")
+			strings.Contains(strings.ToLower(p.r.Header.Get(model.HeaderAccept)), model.ContentTypeEventStream)
 		s.serveHostDirectPassthrough(p.w, p.r, p.cleanPath, p.bodyBytes, preferStream)
 		return true
 	}
@@ -276,7 +276,7 @@ func (p *officialPipeline) resolveHostAccountContext() {
 		ClientSource:    p.sess.ClientSource,
 		IsAuxiliaryTask: p.sess.IsAuxTask,
 	}
-	p.incomingToken = extractBearerToken(p.r.Header.Get("Authorization"))
+	p.incomingToken = extractBearerToken(p.r.Header.Get(model.HeaderAuthorization))
 	s.observeRequestHostAccount(p.r, p.incomingToken)
 	if !p.isAiChat || p.relayDisabled {
 		p.hostAccount = s.controlPlaneAccount(p.r, p.incomingToken)

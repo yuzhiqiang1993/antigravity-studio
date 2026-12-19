@@ -49,7 +49,7 @@ func (c *ConnectRPCHandler) markAuthUnsupported(cand LSCandidate) {
 func (c *ConnectRPCHandler) reloadProxyURL(ctx context.Context, lspPort int, csrfToken string, proxyPort int, protocols []string) error {
 	effectiveURL := DefaultCloudCodeEndpoint
 	if proxyPort > 0 {
-		effectiveURL = fmt.Sprintf("http://127.0.0.1:%d", proxyPort)
+		effectiveURL = model.LoopbackHTTPURL(proxyPort)
 	}
 
 	payload := map[string]string{
@@ -217,14 +217,6 @@ func matchesLanguageServerHost(targetHost model.HostType, snapshot ProcessSnapsh
 	}
 	owner, known := languageServerHost(snapshot)
 	return known && owner == targetHost
-}
-
-// NotifyProxyPortChanged 代理端口顺延变更后的事件广播
-func (c *ConnectRPCHandler) NotifyProxyPortChanged(newPort int) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	_, err := c.BroadcastProxyURL(ctx, newPort)
-	return err
 }
 
 // DiscoverLanguageServersForHost 按目标宿主过滤并扫描运行中的语言服务进程。

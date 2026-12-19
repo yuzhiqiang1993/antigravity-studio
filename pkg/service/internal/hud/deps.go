@@ -101,13 +101,6 @@ func SessionRootDirs(roots []SessionRoot) []string {
 	return dirs
 }
 
-func hostEmailMapKey(h string) string {
-	if h == model.HostTypeExtension {
-		return model.HostTypeVSCode
-	}
-	return h
-}
-
 // CurrentLanguage 返回规范化后的 HUD 显示语言。
 func CurrentLanguage(configStore *store.ConfigStore) string {
 	if configStore == nil {

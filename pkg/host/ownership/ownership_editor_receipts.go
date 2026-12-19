@@ -31,7 +31,7 @@ func (s *HostOwnershipStore) readExtUnlocked() (*model.ExtensionReceipt, error) 
 func (s *HostOwnershipStore) EnableExtension(proxyPort int, settingsPath string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if proxyPort < 1 || proxyPort > 65535 {
+	if !model.ValidTCPPort(proxyPort) {
 		return fmt.Errorf("invalid proxy port")
 	}
 	prev, _ := s.readExtUnlocked()
@@ -48,7 +48,7 @@ func (s *HostOwnershipStore) EnableExtension(proxyPort int, settingsPath string)
 	}
 	receipt := &model.ExtensionReceipt{
 		SchemaVersion: ReceiptSchemaVersion, SettingsPath: settingsPath,
-		ManagedEndpoint: fmt.Sprintf("http://127.0.0.1:%d", proxyPort),
+		ManagedEndpoint: model.LoopbackHTTPURL(proxyPort),
 		OriginalContent: content, RemovedFields: make(map[string]json.RawMessage),
 	}
 	if prev != nil {
@@ -165,10 +165,10 @@ func (s *HostOwnershipStore) EnableIde(proxyPort int, settingsPath string) error
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if proxyPort < 1 || proxyPort > 65535 {
+	if !model.ValidTCPPort(proxyPort) {
 		return fmt.Errorf("invalid proxy port")
 	}
-	endpoint := fmt.Sprintf("http://127.0.0.1:%d", proxyPort)
+	endpoint := model.LoopbackHTTPURL(proxyPort)
 	currentContent, err := readOwnershipSettings(settingsPath)
 	if err != nil {
 		return err
@@ -227,7 +227,7 @@ func (s *HostOwnershipStore) DisableIde(settingsPath string) error {
 
 // DisconnectIde 在恢复收据后清理仍指向本网关的残留。
 func (s *HostOwnershipStore) DisconnectIde(settingsPath string, proxyPort int) error {
-	if proxyPort < 1 || proxyPort > 65535 {
+	if !model.ValidTCPPort(proxyPort) {
 		return fmt.Errorf("invalid proxy port")
 	}
 	s.mu.Lock()
@@ -270,7 +270,7 @@ func (s *HostOwnershipStore) disableIdeUnlocked(settingsPath string, proxyPort i
 		}
 		if proxyPort > 0 {
 			endpoint, ok := ExtractJetskiEndpoint(updated)
-			isGateway := endpoint == fmt.Sprintf("http://127.0.0.1:%d", proxyPort) ||
+			isGateway := endpoint == model.LoopbackHTTPURL(proxyPort) ||
 				(receipt != nil && (endpoint == receipt.ManagedEndpoint ||
 					(receipt.PreviousManagedEndpoint != "" && endpoint == receipt.PreviousManagedEndpoint)))
 			if ok && isGateway {

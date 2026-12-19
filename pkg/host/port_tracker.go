@@ -32,6 +32,8 @@ type portProcessCache struct {
 	expires time.Time
 }
 
+const windowsNetstat = "netstat.exe"
+
 // NewPortHostTracker 创建独立的本地 TCP 端口反查追踪器。
 func NewPortHostTracker() *PortHostTracker {
 	return &PortHostTracker{}
@@ -103,7 +105,7 @@ func (t *PortHostTracker) scanPortOwner(remoteIP netip.Addr, remotePort int, loc
 		return parseLsofConnOwner(string(out), remoteIP, remotePort, localIP, proxyPort, selfPID, classify)
 
 	case "windows":
-		out, err := run(ctx, "netstat.exe", "-ano", "-p", "tcp")
+		out, err := run(ctx, windowsNetstat, "-ano", "-p", "tcp")
 		if err != nil {
 			return "", ""
 		}
@@ -120,7 +122,7 @@ func parseHostPortAddr(raw string) (netip.Addr, int, bool) {
 		return netip.Addr{}, 0, false
 	}
 	port, err := strconv.Atoi(portStr)
-	if err != nil || port <= 0 || port > 65535 {
+	if err != nil || !model.ValidTCPPort(port) {
 		return netip.Addr{}, 0, false
 	}
 	ip, err := netip.ParseAddr(host)

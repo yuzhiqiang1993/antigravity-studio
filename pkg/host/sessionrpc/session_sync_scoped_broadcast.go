@@ -359,7 +359,7 @@ func ReadScopedAppSessionSummary(rootDir, sessionID string) []byte {
 	if !session.IsValidSessionID(sessionID) || !filepath.IsAbs(rootDir) {
 		return nil
 	}
-	raw, err := scopedReadFile(filepath.Join(rootDir, "agyhub_summaries_proto.pb"))
+	raw, err := scopedReadFile(filepath.Join(rootDir, session.AppSummaryName))
 	if err != nil || len(raw) == 0 {
 		return nil
 	}

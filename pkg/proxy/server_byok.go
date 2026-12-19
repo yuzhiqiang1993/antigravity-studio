@@ -66,7 +66,7 @@ type preparedBYOKDispatch struct {
 func isBYOKStreamRequest(r *http.Request, bodyBytes []byte) bool {
 	if r != nil {
 		if strings.Contains(strings.ToLower(r.URL.Path), "streamgeneratecontent") ||
-			strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/event-stream") {
+			strings.Contains(strings.ToLower(r.Header.Get(model.HeaderAccept)), model.ContentTypeEventStream) {
 			return true
 		}
 	}
@@ -110,7 +110,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	}
 	isStream := reqMeta.Stream ||
 		strings.Contains(strings.ToLower(r.URL.Path), "streamgeneratecontent") ||
-		strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/event-stream")
+		strings.Contains(strings.ToLower(r.Header.Get(model.HeaderAccept)), model.ContentTypeEventStream)
 
 	sess := s.resolveRequestSessionContext(r, bodyBytes, r.URL.Path, reqMeta.SessionID, requestedModelID)
 
@@ -165,7 +165,7 @@ func (s *Server) handleBYOKWithPrepared(d preparedBYOKDispatch) {
 func (s *Server) handleBYOKWithPreparedResult(d preparedBYOKDispatch) byokForwardResult {
 	var hostAccountEmail string
 	if d.r != nil {
-		incomingToken := extractBearerToken(d.r.Header.Get("Authorization"))
+		incomingToken := extractBearerToken(d.r.Header.Get(model.HeaderAuthorization))
 		if hostAccount := s.findHostOrActiveAccount(incomingToken, d.sess.ClientSource); hostAccount != nil {
 			hostAccountEmail = hostAccount.Profile.Email
 		}

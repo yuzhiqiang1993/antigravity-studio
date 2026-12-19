@@ -164,7 +164,7 @@ func hostInstallationCandidates(goos, home string, hostType model.HostType, gete
 		}
 		if hostType == model.HostTypeCLI {
 			paths = append(paths,
-				filepath.Join(home, ".gemini", "bin", "agy.exe"),
+				filepath.Join(home, model.GeminiDirName, "bin", "agy.exe"),
 				filepath.Join(home, "bin", "agy.exe"),
 				filepath.Join(local, "agy", "bin", "agy.exe"),
 			)

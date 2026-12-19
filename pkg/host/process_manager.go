@@ -413,7 +413,7 @@ func (p *ProcessManager) findSwitchHostProcessesContext(parent context.Context, 
 // 「点了打开没有反应」；NODE_OPTIONS 会把 Studio 自己注入的 --require 中间层带进
 // 宿主的 Node 运行时。这两类只属于 Studio 自己的运行环境，一律不向下转发。
 var launchEnvBlockedKeys = []string{
-	"CLOUD_CODE_URL", // 由 endpoint 参数按需重新写入
+	model.CloudCodeURLEnv, // 由 endpoint 参数按需重新写入
 	"ELECTRON_RUN_AS_NODE",
 	"NODE_OPTIONS",
 	"NODE_EXTRA_CA_CERTS", // Studio 的抓包/代理根证书不该带进宿主

@@ -27,7 +27,7 @@ func (s *ClaudeScreeningService) testAccountClaude(
 	}
 
 	token := strings.TrimSpace(account.Tokens.AccessToken)
-	expired := account.Tokens.IsExpiringSoon(60)
+	expired := account.Tokens.IsExpiringSoon(model.TokenRefreshSkewSeconds)
 	if (token == "" || expired) && strings.TrimSpace(account.Tokens.RefreshToken) != "" {
 		onProgress(0, len(models)*rounds, "正在刷新 Access Token...")
 		if s.deps.RefreshAccessToken == nil {
@@ -190,17 +190,15 @@ func (s *ClaudeScreeningService) postClaudeProbe(ctx context.Context, client *ht
 		return 0, "", "", err
 	}
 
-	reqCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	reqCtx, cancel := context.WithTimeout(ctx, network.APITimeout)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
 	if err != nil {
 		return 0, "", "", err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("User-Agent", ua)
-	req.Header.Set("Accept", "text/event-stream")
+	network.SetCloudCodeHeaders(req, token, ua)
+	req.Header.Set(model.HeaderAccept, model.ContentTypeEventStream)
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -208,8 +206,8 @@ func (s *ClaudeScreeningService) postClaudeProbe(ctx context.Context, client *ht
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	retryAfter := resp.Header.Get("Retry-After")
-	data, err := network.DrainStreamResponse(reqCtx, resp.Body, 2<<20)
+	retryAfter := resp.Header.Get(model.HeaderRetryAfter)
+	data, err := network.DrainStreamResponse(reqCtx, resp.Body, network.DefaultDrainStreamMaxBytes)
 	if err != nil {
 		return resp.StatusCode, "", retryAfter, err
 	}

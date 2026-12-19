@@ -162,9 +162,9 @@ func executeMCPTool(ctx context.Context, client *Client, name string, args map[s
 	}
 	switch name {
 	case "studio_status":
-		return do(http.MethodGet, "/v1/status", nil)
+		return do(http.MethodGet, pathStatus, nil)
 	case "studio_doctor":
-		path := "/v1/doctor"
+		path := pathDoctor
 		if h, ok := args["host"].(string); ok && strings.TrimSpace(h) != "" {
 			path += "?host=" + url.QueryEscape(strings.TrimSpace(h))
 		}
@@ -177,32 +177,32 @@ func executeMCPTool(ctx context.Context, client *Client, name string, args map[s
 		if v, ok := args["wait_seconds"]; ok {
 			payload["wait_seconds"] = v
 		}
-		return do(http.MethodPost, "/v1/accounts/login", payload)
+		return do(http.MethodPost, pathAccountsLogin, payload)
 	case "studio_account_login_status":
-		return do(http.MethodGet, "/v1/accounts/login/status", nil)
+		return do(http.MethodGet, pathAccountsLoginStatus, nil)
 	case "studio_account_submit_oauth_code":
-		return do(http.MethodPost, "/v1/accounts/login/submit", args)
+		return do(http.MethodPost, pathAccountsLoginSubmit, args)
 	case "studio_account_pool_configure":
-		return do(http.MethodPost, "/v1/accounts/pool", args)
+		return do(http.MethodPost, pathAccountsPool, args)
 	case "studio_host_connect":
-		return do(http.MethodPost, "/v1/hosts/connect", args)
+		return do(http.MethodPost, pathHostsConnect, args)
 	case "studio_host_disconnect":
-		return do(http.MethodPost, "/v1/hosts/disconnect", args)
+		return do(http.MethodPost, pathHostsDisconnect, args)
 	case "studio_host_control":
-		return do(http.MethodPost, "/v1/hosts/control", args)
+		return do(http.MethodPost, pathHostsControl, args)
 	case "studio_hud_configure":
 		if enabled, _ := args["enabled"].(bool); enabled {
-			return do(http.MethodPost, "/v1/hud/enable", args)
+			return do(http.MethodPost, pathHUDEnable, args)
 		}
-		return do(http.MethodPost, "/v1/hud/disable", args)
+		return do(http.MethodPost, pathHUDDisable, args)
 	case "studio_experiments_set":
-		return do(http.MethodPost, "/v1/experiments", args)
+		return do(http.MethodPost, pathExperiments, args)
 	case "studio_byok_presets":
-		return do(http.MethodGet, "/v1/byok/presets", nil)
+		return do(http.MethodGet, pathBYOKPresets, nil)
 	case "studio_byok_upsert":
-		return do(http.MethodPost, "/v1/byok/upsert", args)
+		return do(http.MethodPost, pathBYOKUpsert, args)
 	case "studio_byok_test":
-		return do(http.MethodPost, "/v1/byok/test", args)
+		return do(http.MethodPost, pathBYOKTest, args)
 	default:
 		return Envelope{}, false
 	}
@@ -220,6 +220,12 @@ func objectSchemaRequired(props map[string]any, required ...string) map[string]a
 	return map[string]any{"type": "object", "properties": props, "required": required}
 }
 
-func propString(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
-func propBool(desc string) map[string]any   { return map[string]any{"type": "boolean", "description": desc} }
-func propInt(desc string) map[string]any    { return map[string]any{"type": "integer", "description": desc} }
+func propString(desc string) map[string]any {
+	return map[string]any{"type": "string", "description": desc}
+}
+func propBool(desc string) map[string]any {
+	return map[string]any{"type": "boolean", "description": desc}
+}
+func propInt(desc string) map[string]any {
+	return map[string]any{"type": "integer", "description": desc}
+}

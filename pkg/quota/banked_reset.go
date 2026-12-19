@@ -279,7 +279,7 @@ func (f *Fetcher) resolveValidAccessToken(ctx context.Context, account model.Acc
 		return "", false, nil, model.MarkPermanentTokenRefreshError(errors.New("账号暂无可用凭据"))
 	}
 	token = account.Tokens.AccessToken
-	if account.Tokens.IsExpiringSoon(60) && account.Tokens.RefreshToken != "" && f.tokenRefresh != nil {
+	if account.Tokens.IsExpiringSoon(model.TokenRefreshSkewSeconds) && account.Tokens.RefreshToken != "" && f.tokenRefresh != nil {
 		attemptedRefresh = true
 		newToken, refreshErr := f.tokenRefresh(ctx, account.Tokens.RefreshToken)
 		if refreshErr == nil && newToken != "" {
@@ -311,7 +311,7 @@ func (f *Fetcher) executeClaimBankedReset(
 	reqBody string,
 ) (BankedQuotaResetOutcome, error) {
 	client := f.clientFor(&account)
-	endpoint := network.EffectiveCloudCodeBaseURL() + "/v1internal:claimBankedQuotaReset"
+	endpoint := network.EffectiveCloudCodeBaseURL() + network.CloudCodeClaimResetPath
 
 	for {
 		body, status, err := f.postJSON(ctx, client, endpoint, token, reqBody)

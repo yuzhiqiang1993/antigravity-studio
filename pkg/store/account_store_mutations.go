@@ -33,7 +33,7 @@ func (s *AccountStore) GetAccount(ctx context.Context, id string) (*model.Accoun
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if idx := findAccountIndex(s.accounts, id, accountLookupByIDOrTrimmedEmail); idx >= 0 {
-		cp := snapshotAccount(s.accounts[idx])
+		cp := SnapshotAccount(s.accounts[idx])
 		return &cp, nil
 	}
 	return nil, fmt.Errorf("account not found: %s", id)

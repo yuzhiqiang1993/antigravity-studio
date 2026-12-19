@@ -242,7 +242,7 @@ func (c *ResponsesReasoningCache) Begin(sessionID string, scope [32]byte, conver
 
 // Store 写入本轮 Responses 响应产生的加密推理状态。
 func (c *ResponsesReasoningCache) Store(sessionID string, scope [32]byte, bundles []ResponsesReasoningBundle, generation uint64) {
-	if c == nil || sessionID == "" || len(sessionID) > 512 || len(bundles) == 0 {
+	if c == nil || sessionID == "" || len(sessionID) > maxSessionIDBytes || len(bundles) == 0 {
 		return
 	}
 	c.mu.Lock()

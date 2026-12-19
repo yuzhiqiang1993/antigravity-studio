@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // appIcon 是回调页顶部展示的应用图标，源自 build/appicon.png（缩至 256px 以控制二进制体积）。
@@ -28,8 +30,8 @@ func getAppIconDataURI() string {
 
 // handleAppIcon 在同一回调服务器上返回应用图标，避免页面引用外部资源。
 func handleAppIcon(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "image/png")
-	w.Header().Set("Cache-Control", "public, max-age=3600")
+	w.Header().Set(model.HeaderContentType, "image/png")
+	w.Header().Set(model.HeaderCacheControl, "public, max-age=3600")
 	_, _ = w.Write(appIcon)
 }
 
@@ -315,8 +317,8 @@ func writeOAuthCallbackPage(w http.ResponseWriter, status int, success bool, tit
 		"{{HINT}}", html.EscapeString(hint),
 	).Replace(oauthCallbackPageTemplate)
 
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set(model.HeaderContentType, "text/html; charset=utf-8")
+	w.Header().Set(model.HeaderCacheControl, "no-store")
 	w.WriteHeader(status)
 	_, _ = w.Write([]byte(page))
 }

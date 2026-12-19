@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
@@ -366,7 +365,7 @@ func callLocalProxyAuxiliaryText[T any](
 	if err != nil {
 		return result, err
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(model.HeaderContentType, model.ContentTypeJSON)
 	req.Header.Set(model.HeaderSessionID, auxReq.ConversationID)
 	req.Header.Set(model.HeaderClientSource, auxReq.ClientSource)
 	req.Header.Set(model.HeaderStudioRequestPurpose, spec.Purpose)
@@ -425,14 +424,12 @@ func postCloudCodeJSONAttemptWithAction(
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Content-Type", "application/json")
+	network.SetCloudCodeHeaders(req, token, ua)
 	if sse {
-		req.Header.Set("Accept", "text/event-stream")
+		req.Header.Set(model.HeaderAccept, model.ContentTypeEventStream)
 	} else {
-		req.Header.Set("Accept", "application/json")
+		req.Header.Set(model.HeaderAccept, model.ContentTypeJSON)
 	}
-	req.Header.Set("User-Agent", ua)
 
 	if attempt != nil {
 		attempt.StartedAt = time.Now()
@@ -448,7 +445,7 @@ func postCloudCodeJSONAttemptWithAction(
 
 	if resp.StatusCode != http.StatusOK {
 		if attempt != nil && resp.StatusCode == http.StatusTooManyRequests {
-			attempt.RetryAfterMs = parseHTTPHeaderRetryAfterMs(resp.Header.Get("Retry-After"))
+			attempt.RetryAfterMs = parseHTTPHeaderRetryAfterMs(resp.Header.Get(model.HeaderRetryAfter))
 		}
 		const maxErrorBytes = 1024
 		rawErr, readErr := io.ReadAll(io.LimitReader(resp.Body, maxErrorBytes))
@@ -507,12 +504,4 @@ func extractChatCompletionContent(raw []byte) string {
 		return strings.TrimSpace(sb.String())
 	}
 	return ""
-}
-
-// sanitizeUTF8 丢弃非法 UTF-8 字节，避免辅助文本包耦合会话解析层。
-func sanitizeUTF8(value string) string {
-	if utf8.ValidString(value) {
-		return value
-	}
-	return strings.ToValidUTF8(value, "")
 }

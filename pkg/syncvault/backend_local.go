@@ -131,33 +131,6 @@ func (b *LocalBackend) List(ctx context.Context, prefix string) ([]RemoteObject,
 	return out, nil
 }
 
-// Stat 查询单个对象是否存在及大小。
-func (b *LocalBackend) Stat(ctx context.Context, key string) (*RemoteObject, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	target, err := b.resolvePath(key)
-	if err != nil {
-		return nil, err
-	}
-	info, err := os.Stat(target)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, ErrNotFound
-		}
-		return nil, err
-	}
-	if info.IsDir() {
-		return nil, ErrNotFound
-	}
-	cleaned, _ := cleanObjectKey(key)
-	return &RemoteObject{
-		Key:          cleaned,
-		Size:         info.Size(),
-		LastModified: info.ModTime().UTC(),
-	}, nil
-}
-
 // Get 读取对象全部字节。
 func (b *LocalBackend) Get(ctx context.Context, key string) ([]byte, error) {
 	if err := ctx.Err(); err != nil {

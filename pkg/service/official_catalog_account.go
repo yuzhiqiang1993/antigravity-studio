@@ -37,13 +37,6 @@ func (s *StudioService) SetOfficialCatalogAccount(accountID string) error {
 	return err
 }
 
-func hostEmailMapKey(host string) string {
-	if host == model.HostTypeExtension {
-		return model.HostTypeVSCode
-	}
-	return host
-}
-
 func runningHostUsesEmailKey(hostType, key string) bool {
 	return hostType == key || (key == model.HostTypeVSCode && hostType == model.HostTypeExtension)
 }
@@ -62,7 +55,7 @@ func officialCatalogHostEmail(host string, emails map[string]string, hosts []mod
 	if host == "" {
 		return ""
 	}
-	key := hostEmailMapKey(host)
+	key := model.HostEmailKey(host)
 	if email, present := emails[key]; present {
 		return strings.ToLower(strings.TrimSpace(email))
 	}
@@ -98,8 +91,7 @@ func resolveOfficialCatalogAccountWithHosts(s *StudioService, host string, hosts
 	if s.accountStore != nil {
 		for _, a := range s.accountStore.AccountsSnapshotReadOnly() {
 			if (id != "" && a.ID == id) || (id == "" && strings.EqualFold(strings.TrimSpace(a.Profile.Email), email)) {
-				cp := store.SnapshotAccount(a)
-				return &cp, nil
+				return new(store.SnapshotAccount(a)), nil
 			}
 		}
 	}

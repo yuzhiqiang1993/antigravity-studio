@@ -327,9 +327,9 @@ func collectRootCandidates(root sessionRoot, summaries map[string]map[string]app
 	}
 	var cliHistory map[string]session.CliConversation
 	if root.sourceType == model.SessionSourceCLI {
-		cliHistory = session.ReadCliHistory(filepath.Join(root.rootDir, "history.jsonl"))
+		cliHistory = session.ReadCliHistory(filepath.Join(root.rootDir, session.CLIHistoryName))
 	}
-	dbPath := filepath.Join(root.rootDir, "conversation_summaries.db")
+	dbPath := filepath.Join(root.rootDir, session.SummaryDBName)
 	rows, loaded := summaries[dbPath]
 	if !loaded {
 		rows, err = session.LoadSummaryRows(dbPath)

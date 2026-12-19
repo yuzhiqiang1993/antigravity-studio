@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
@@ -58,7 +59,7 @@ func discoverListeningPorts(ctx context.Context, goos string, pid int, run probe
 			return nil, nil
 		}
 	case "windows":
-		out, err = run(ctx, "netstat.exe", "-ano", "-p", "tcp")
+		out, err = run(ctx, windowsNetstat, "-ano", "-p", "tcp")
 	default:
 		return nil, fmt.Errorf("TCP port discovery unsupported on %s", goos)
 	}
@@ -121,7 +122,7 @@ func parseListeningSocket(goos, line string) (listeningSocket, bool) {
 		return listeningSocket{}, false
 	}
 	port, err := strconv.Atoi(portString)
-	if err != nil || port <= 0 || port > 65535 {
+	if err != nil || !model.ValidTCPPort(port) {
 		return listeningSocket{}, false
 	}
 	wildcard := !windows && host == "*"
@@ -140,7 +141,7 @@ func parseListeningSocket(goos, line string) (listeningSocket, bool) {
 
 func portDiscoveryTool(goos string) string {
 	if goos == "windows" {
-		return "netstat.exe"
+		return windowsNetstat
 	}
 	return "lsof"
 }

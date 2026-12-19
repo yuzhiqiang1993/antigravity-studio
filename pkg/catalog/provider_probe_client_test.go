@@ -23,7 +23,7 @@ func TestProviderProbeClientsGuardEachHop(t *testing.T) {
 			return catalog.FetchProviderModels(context.Background(), p, client).ErrorMessage
 		},
 		"inline": func(client *network.Registry) string {
-			return client.TestProviderModel(context.Background(), p, "fixture", network.ProviderModelProbeOptions{}).Error
+			return network.TestProviderModelWithClient(context.Background(), client, p, "fixture", network.ProviderModelProbeOptions{}).Error
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

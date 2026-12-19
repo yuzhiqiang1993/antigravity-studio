@@ -297,7 +297,7 @@ func LoadMergedSummaryStatesSnapshot(rootDirs []string) *SummaryStatesSnapshot {
 			continue
 		}
 		cleanRoots = append(cleanRoots, rootDir)
-		rows, colPresent, ver, ok := readSummaryDBSubagentStatesWithCap(filepath.Join(rootDir, summaryDBName))
+		rows, colPresent, ver, ok := readSummaryDBSubagentStatesWithCap(filepath.Join(rootDir, SummaryDBName))
 		if !ok {
 			versions = append(versions, 0)
 			continue

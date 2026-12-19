@@ -226,7 +226,7 @@ func CleanOptimizedPrompt(raw string) string {
 }
 
 func cleanOptimizedPromptWithTag(raw, rawTag string) string {
-	text := strings.TrimSpace(sanitizeUTF8(raw))
+	text := strings.TrimSpace(strings.ToValidUTF8(raw, ""))
 	if text == "" {
 		return ""
 	}

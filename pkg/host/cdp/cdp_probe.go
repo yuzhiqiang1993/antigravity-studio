@@ -3,7 +3,6 @@ package cdp
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -156,13 +155,13 @@ func (m *CDPManager) probeSingleHost(ctx context.Context, hostType model.HostTyp
 }
 
 func (m *CDPManager) verifyCDPAlive(ctx context.Context, info *host.DevToolsActivePortInfo) bool {
-	if info == nil || info.Port < 1 || info.Port > 65535 {
+	if info == nil || !model.ValidTCPPort(info.Port) {
 		return false
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, 700*time.Millisecond)
 	defer cancel()
 
-	endpoint := fmt.Sprintf("http://127.0.0.1:%d/json/version", info.Port)
+	endpoint := model.LoopbackHTTPURL(info.Port) + "/json/version"
 	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return false

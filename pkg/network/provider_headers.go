@@ -43,11 +43,11 @@ func ApplyProviderHeaders(header http.Header, provider model.Provider, opts ...P
 	case model.ProtocolAnthropicMessages:
 		if apiKey != "" {
 			if cfg.dualBearerCompat {
-				header.Set("Authorization", "Bearer "+apiKey)
+				header.Set(model.HeaderAuthorization, model.BearerPrefix+apiKey)
 			} else {
-				header.Del("Authorization")
+				header.Del(model.HeaderAuthorization)
 			}
-			header.Set("x-api-key", apiKey)
+			header.Set(model.HeaderXAPIKey, apiKey)
 		}
 		if header.Get("anthropic-version") == "" {
 			header.Set("anthropic-version", "2023-06-01")
@@ -55,16 +55,16 @@ func ApplyProviderHeaders(header http.Header, provider model.Provider, opts ...P
 	case model.ProtocolGeminiGenerateContent:
 		if apiKey != "" {
 			if cfg.dualBearerCompat {
-				header.Set("Authorization", "Bearer "+apiKey)
+				header.Set(model.HeaderAuthorization, model.BearerPrefix+apiKey)
 			} else {
-				header.Del("Authorization")
+				header.Del(model.HeaderAuthorization)
 			}
-			header.Del("x-api-key")
-			header.Set("x-goog-api-key", apiKey)
+			header.Del(model.HeaderXAPIKey)
+			header.Set(model.HeaderGoogleAPIKey, apiKey)
 		}
 	default:
 		if apiKey != "" {
-			header.Set("Authorization", "Bearer "+apiKey)
+			header.Set(model.HeaderAuthorization, model.BearerPrefix+apiKey)
 		}
 	}
 

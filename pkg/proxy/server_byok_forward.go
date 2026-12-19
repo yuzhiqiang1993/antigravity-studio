@@ -285,7 +285,7 @@ func validateFastRequest(root map[string]any, header http.Header, provider model
 	}
 	effective := header.Clone()
 	network.ApplyProviderHeaders(effective, provider)
-	for _, tier := range effective.Values("OpenAI-Service-Tier") {
+	for _, tier := range effective.Values(model.HeaderOpenAIServiceTier) {
 		if tier != "fast" && tier != codec.OpenAIFastTier {
 			return errors.New("OpenAI-Service-Tier 与所选 Fast 版本冲突")
 		}
@@ -468,7 +468,7 @@ func outgoingFastServiceTier(bodyBytes []byte, inboundReq *http.Request, route *
 	}
 	if hasServiceTierHeaderCandidate(inboundReq, route) {
 		headers := buildBYOKOutboundHeaders(inboundReq, route, false, false)
-		for _, tier := range headers.Values("OpenAI-Service-Tier") {
+		for _, tier := range headers.Values(model.HeaderOpenAIServiceTier) {
 			switch strings.ToLower(strings.TrimSpace(tier)) {
 			case "priority", "fast":
 				return codec.OpenAIFastTier
@@ -479,19 +479,19 @@ func outgoingFastServiceTier(bodyBytes []byte, inboundReq *http.Request, route *
 }
 
 func hasServiceTierHeaderCandidate(inboundReq *http.Request, route *byok.BYOKRoute) bool {
-	if inboundReq != nil && len(inboundReq.Header.Values("OpenAI-Service-Tier")) > 0 {
+	if inboundReq != nil && len(inboundReq.Header.Values(model.HeaderOpenAIServiceTier)) > 0 {
 		return true
 	}
 	if route == nil {
 		return false
 	}
 	for k := range route.Provider.Headers {
-		if strings.EqualFold(strings.TrimSpace(k), "OpenAI-Service-Tier") {
+		if strings.EqualFold(strings.TrimSpace(k), model.HeaderOpenAIServiceTier) {
 			return true
 		}
 	}
 	for k := range route.Provider.HeaderOverrides {
-		if strings.EqualFold(strings.TrimSpace(k), "OpenAI-Service-Tier") {
+		if strings.EqualFold(strings.TrimSpace(k), model.HeaderOpenAIServiceTier) {
 			return true
 		}
 	}

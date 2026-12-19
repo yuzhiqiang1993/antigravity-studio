@@ -317,8 +317,8 @@ func trustedDefaultControlPath(s ProcessSnapshot, hostType model.HostType) bool 
 	// Generic PATH/bin directories do not prove that a same-named binary is
 	// the configured CLI installation. Only product-specific layouts qualify.
 	candidates := []string{
-		filepath.Join(home, ".gemini", "bin", name),
-		filepath.Join(home, ".gemini", "antigravity", "bin", name),
+		filepath.Join(home, model.GeminiDirName, "bin", name),
+		filepath.Join(home, model.GeminiDirName, model.AppDataDirName, "bin", name),
 		filepath.Join(home, ".antigravity", "bin", name),
 	}
 	if runtime.GOOS == "windows" {

@@ -5,19 +5,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httputil"
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 const (
-	accountDebugTimeout   = 30 * time.Second
+	accountDebugTimeout   = network.APITimeout
 	accountDebugBodyLimit = 2 << 20
 	debugReadErrorPrefix  = "读取响应失败: "
 )
@@ -87,7 +87,7 @@ func (f *Fetcher) debugAccountAPI(ctx context.Context, account model.AccountInfo
 			if err := ctx.Err(); err != nil {
 				return "", err
 			}
-			targetURL := network.EffectiveCloudCodeBaseURL() + "/v1internal:" + name
+			targetURL := network.EffectiveCloudCodeBaseURL() + network.CloudCodeAPIPath + name
 			if name == "streamGenerateContent" {
 				targetURL += "?alt=sse"
 			}
@@ -201,11 +201,9 @@ func debugPostJSON(ctx context.Context, client *http.Client, target, endpoint, t
 		attempt.Error = uaErr.Error()
 		return
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("User-Agent", ua)
-	req.Header.Set("Content-Type", "application/json")
+	network.SetCloudCodeHeaders(req, token, ua)
 	if endpoint == "streamGenerateContent" {
-		req.Header.Set("Accept", "text/event-stream")
+		req.Header.Set(model.HeaderAccept, model.ContentTypeEventStream)
 	}
 	if dump, dumpErr := httputil.DumpRequestOut(req, false); dumpErr == nil {
 		if _, headers, ok := strings.Cut(string(dump), "\r\n"); ok {
@@ -219,8 +217,8 @@ func debugPostJSON(ctx context.Context, client *http.Client, target, endpoint, t
 	}
 	defer resp.Body.Close()
 	attempt.StatusCode = resp.StatusCode
-	data, readErr := io.ReadAll(io.LimitReader(resp.Body, accountDebugBodyLimit+1))
-	if len(data) > accountDebugBodyLimit {
+	data, exceeded, readErr := limitio.Read(resp.Body, accountDebugBodyLimit)
+	if exceeded {
 		attempt.Truncated = true
 		data = data[:accountDebugBodyLimit]
 	}

@@ -104,7 +104,7 @@ func fetchAntigravityRegions(ctx context.Context, client *http.Client) ([]string
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Accept-Language", "en")
+	req.Header.Set(model.HeaderAcceptLanguage, "en")
 	probe := *client
 	probe.Jar = nil
 	probe.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }

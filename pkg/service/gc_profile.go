@@ -3,11 +3,8 @@ package service
 import "github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/sysmetrics"
 
 const (
-	MemoryLimitNormal      = sysmetrics.MemoryLimitNormal
-	MemoryLimitLightweight = sysmetrics.MemoryLimitLightweight
-	GCPercentForeground    = sysmetrics.GCPercentForeground
-	GCPercentBackground    = sysmetrics.GCPercentBackground
-	GCPercentLightweight   = sysmetrics.GCPercentLightweight
+	MemoryLimitNormal   = sysmetrics.MemoryLimitNormal
+	GCPercentForeground = sysmetrics.GCPercentForeground
 )
 
 // ApplyGCProfile 按窗口可见性统一切换 GC 口径。

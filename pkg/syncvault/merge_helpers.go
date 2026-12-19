@@ -1,6 +1,7 @@
 package syncvault
 
 import (
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -143,12 +144,10 @@ func cloneLocalSyncState(src LocalSyncState) LocalSyncState {
 }
 
 func sortedKeys(m map[string]bool) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
+	if len(m) == 0 {
+		return []string{}
 	}
-	sort.Strings(out)
-	return out
+	return slices.Sorted(maps.Keys(m))
 }
 
 func sortedClone(in []string) []string {

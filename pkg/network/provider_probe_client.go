@@ -63,8 +63,8 @@ func ProviderGenerationClient(base *http.Client) *http.Client {
 
 func probeRequestHasIdentity(r *http.Request) bool {
 	// 自定义端点也可能用签名查询串鉴权，不能只检查重定向后仍可见的 Authorization。
-	return r.URL.User != nil || r.URL.RawQuery != "" || r.Header.Get("Authorization") != "" ||
-		r.Header.Get("Cookie") != "" || r.Header.Get("Proxy-Authorization") != ""
+	return r.URL.User != nil || r.URL.RawQuery != "" || r.Header.Get(model.HeaderAuthorization) != "" ||
+		r.Header.Get("Cookie") != "" || r.Header.Get(model.HeaderProxyAuthorization) != ""
 }
 
 func sameProviderOrigin(a, b *url.URL) bool {

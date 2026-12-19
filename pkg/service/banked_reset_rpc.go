@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
 // ClaimAccountBankedQuotaReset 为指定账号核销一枚预存配额重置券并返回最新配额快照。
@@ -31,7 +31,7 @@ func (s *QuotaService) ClaimBankedQuotaReset(ctx context.Context, accountID stri
 		return nil, fmt.Errorf("账号项目标识未同步，请先刷新该账号额度")
 	}
 
-	claimCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	claimCtx, cancel := context.WithTimeout(ctx, network.APITimeout)
 	defer cancel()
 
 	snapshot, needsEmit, err := s.refresher.ClaimBankedQuotaReset(claimCtx, *account, resetID, "")

@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
@@ -320,8 +321,8 @@ func (c *HostVersionChecker) checkExtension(ctx context.Context, currentVersion 
 	releaseURL := "https://marketplace.visualstudio.com/items?itemName=google.google-antigravity"
 	reqBody := `{"filters":[{"criteria":[{"filterType":7,"value":"google.google-antigravity"}]}],"flags":1}`
 	headers := map[string]string{
-		"Content-Type": "application/json",
-		"Accept":       "application/json;api-version=3.0-preview.1",
+		model.HeaderContentType: model.ContentTypeJSON,
+		model.HeaderAccept:      "application/json;api-version=3.0-preview.1",
 	}
 
 	body, err := c.fetch(ctx, vsMarketplaceURL, http.MethodPost, headers, reqBody)
@@ -386,7 +387,7 @@ func (c *HostVersionChecker) checkOfficialUpdaterRoot(ctx context.Context, hostK
 
 func (c *HostVersionChecker) checkCask(ctx context.Context, hostKey, caskName, currentVersion, fallbackHomepage string) model.HostVersionInfo {
 	apiURL := fmt.Sprintf("https://formulae.brew.sh/api/cask/%s.json", caskName)
-	headers := map[string]string{"Accept": "application/json"}
+	headers := map[string]string{model.HeaderAccept: model.ContentTypeJSON}
 	body, err := c.fetch(ctx, apiURL, http.MethodGet, headers, "")
 	if err != nil || body == "" {
 		return model.HostVersionInfo{
@@ -474,7 +475,7 @@ func (c *HostVersionChecker) fetch(ctx context.Context, url, method string, head
 	if ua == "" {
 		ua = "Mozilla/5.0"
 	}
-	req.Header.Set("User-Agent", ua)
+	req.Header.Set(model.HeaderUserAgent, ua)
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
@@ -489,11 +490,11 @@ func (c *HostVersionChecker) fetch(ctx context.Context, url, method string, head
 		return "", fmt.Errorf("HTTP %d for %s", resp.StatusCode, url)
 	}
 
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxVersionResponseBytes+1))
+	data, exceeded, err := limitio.Read(resp.Body, maxVersionResponseBytes)
 	if err != nil {
 		return "", err
 	}
-	if len(data) > maxVersionResponseBytes {
+	if exceeded {
 		return "", fmt.Errorf("response body too large for %s", url)
 	}
 	return string(bytes.TrimSpace(data)), nil

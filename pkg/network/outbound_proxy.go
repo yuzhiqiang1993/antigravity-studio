@@ -190,7 +190,7 @@ func resolveEnvironmentProxy(environment map[string]string) *model.NetworkProxyE
 			}
 		}
 		numericPort, err := strconv.Atoi(port)
-		if err != nil || numericPort < 1 || numericPort > 65535 {
+		if err != nil || !model.ValidTCPPort(numericPort) {
 			continue
 		}
 		protocol := model.OutboundProxyProtocolHTTP
@@ -217,7 +217,7 @@ func effectiveProxies(
 	case model.OutboundProxyModeSystem:
 		out = append(out, systemProxies...)
 	case model.OutboundProxyModeManual:
-		if strings.TrimSpace(cfg.Host) != "" && cfg.Port >= 1 && cfg.Port <= 65535 {
+		if strings.TrimSpace(cfg.Host) != "" && model.ValidTCPPort(cfg.Port) {
 			out = append(out, model.NetworkProxyEndpoint{Protocol: cfg.Protocol, Host: cfg.Host, Port: cfg.Port})
 		}
 	}
@@ -280,7 +280,7 @@ func resolveGlobalProxyURL(req *http.Request, cfg model.OutboundProxyConfig, gat
 	case model.OutboundProxyModeDirect:
 		return nil
 	case model.OutboundProxyModeManual:
-		if strings.TrimSpace(cfg.Host) == "" || cfg.Port < 1 || cfg.Port > 65535 {
+		if strings.TrimSpace(cfg.Host) == "" || !model.ValidTCPPort(cfg.Port) {
 			return nil
 		}
 		return pick(model.NetworkProxyEndpoint{Protocol: cfg.Protocol, Host: cfg.Host, Port: cfg.Port})
@@ -328,7 +328,7 @@ func strictRouteBlockedReason(cfg model.OutboundProxyConfig) string {
 	case model.OutboundProxyModeSystem:
 		return "未检测到可用的系统代理，且已关闭直连回退；请在系统中配置代理或开启直连回退"
 	case model.OutboundProxyModeManual:
-		if strings.TrimSpace(cfg.Host) == "" || cfg.Port < 1 || cfg.Port > 65535 {
+		if strings.TrimSpace(cfg.Host) == "" || !model.ValidTCPPort(cfg.Port) {
 			return "手动代理未配置有效的主机与端口，且已关闭直连回退"
 		}
 		return "手动代理指向 Studio 本地监听端口，已被剔除，且已关闭直连回退；请改用其他代理端口"

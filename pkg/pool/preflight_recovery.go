@@ -180,7 +180,7 @@ func (p *AccountPool) selectSingleSoftBypassAccount(
 		return nil
 	}
 	return &model.AccountSelectionDecision{
-		SelectedAccount: cloneSelectedAccountPtr(&acc),
+		SelectedAccount: store.SnapshotAccountPtr(&acc),
 		Strategy:        strategy,
 		IsRelayed:       IsRelayedAccount(&acc, host),
 		ReasonCode:      model.ReasonCircuitBreakerSoftBypass,
@@ -240,7 +240,7 @@ func (p *AccountPool) selectMultiSoftBypassAccount(
 		}
 	}
 	return &model.AccountSelectionDecision{
-		SelectedAccount: cloneSelectedAccountPtr(&chosen),
+		SelectedAccount: store.SnapshotAccountPtr(&chosen),
 		Strategy:        strategy,
 		IsRelayed:       IsRelayedAccount(&chosen, host),
 		ReasonCode:      model.ReasonCircuitBreakerSoftBypass,

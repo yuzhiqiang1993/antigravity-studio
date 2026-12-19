@@ -10,6 +10,14 @@ import (
 	"sync"
 )
 
+const (
+	maxSessionIDBytes        = 512
+	maxHistoryToolFieldBytes = 512
+	maxHistoryTools          = 128
+	maxHistoryReceipts       = 128
+	maxHistorySessions       = 1024
+)
+
 // HistoryReplayReceipt 记录单轮推理与工具调用的来源摘要。
 type HistoryReplayReceipt struct{ digest [32]byte }
 
@@ -44,7 +52,7 @@ func (o *HistoryReplayObserver) Observe(chunk NeutralChunk) {
 		if chunk.ToolName != "" {
 			tool.name = chunk.ToolName
 		}
-		if len(tool.id) > 512 || len(tool.name) > 512 || (len(o.tools) >= 128 && o.tools[chunk.ToolIndex] == (historyReplayTool{})) {
+		if len(tool.id) > maxHistoryToolFieldBytes || len(tool.name) > maxHistoryToolFieldBytes || (len(o.tools) >= maxHistoryTools && o.tools[chunk.ToolIndex] == (historyReplayTool{})) {
 			o.disabled = true
 			return
 		}
@@ -98,7 +106,7 @@ type HistoryReplayCache struct {
 }
 
 func (c *HistoryReplayCache) Store(sessionID string, scope [32]byte, receipt *HistoryReplayReceipt, generation ...uint64) {
-	if sessionID == "" || len(sessionID) > 512 {
+	if sessionID == "" || len(sessionID) > maxSessionIDBytes {
 		return
 	}
 	c.mu.Lock()
@@ -113,7 +121,7 @@ func (c *HistoryReplayCache) Store(sessionID string, scope [32]byte, receipt *Hi
 	if c.entries == nil {
 		c.entries = make(map[string]historyReplayEntry)
 	}
-	if _, exists := c.entries[sessionID]; !exists && len(c.entries) >= 1024 {
+	if _, exists := c.entries[sessionID]; !exists && len(c.entries) >= maxHistorySessions {
 		var oldest string
 		var order uint64 = ^uint64(0)
 		for key, entry := range c.entries {
@@ -129,7 +137,7 @@ func (c *HistoryReplayCache) Store(sessionID string, scope [32]byte, receipt *Hi
 		entry.receipts = nil
 	}
 	entry.scope, entry.order = scope, c.order
-	if len(entry.receipts) >= 128 {
+	if len(entry.receipts) >= maxHistoryReceipts {
 		entry.receipts = nil
 	}
 	entry.receipts = append(entry.receipts, *receipt)
@@ -143,7 +151,7 @@ type historyReplayGate struct {
 
 // Acquire 同一会话的续请求等待上一响应完成提交，避免客户端收到终止帧后抢先读取回执。
 func (c *HistoryReplayCache) Acquire(ctx context.Context, sessionID string) (func(), uint64, error) {
-	if sessionID == "" || len(sessionID) > 512 {
+	if sessionID == "" || len(sessionID) > maxSessionIDBytes {
 		return func() {}, 0, nil
 	}
 	c.mu.Lock()
@@ -152,7 +160,7 @@ func (c *HistoryReplayCache) Acquire(ctx context.Context, sessionID string) (fun
 	}
 	gate := c.gates[sessionID]
 	if gate == nil {
-		if len(c.gates) >= 1024 {
+		if len(c.gates) >= maxHistorySessions {
 			c.mu.Unlock()
 			return nil, 0, fmt.Errorf("同时进行的会话过多，无法安全续接工具轮次")
 		}

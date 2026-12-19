@@ -400,7 +400,7 @@ func (r *AccountWakeRunner) wakeOne(
 }
 
 func (r *AccountWakeRunner) accessToken(ctx context.Context, account model.AccountInfo) string {
-	if strings.TrimSpace(account.Tokens.AccessToken) != "" && !account.Tokens.IsExpiringSoon(60) {
+	if strings.TrimSpace(account.Tokens.AccessToken) != "" && !account.Tokens.IsExpiringSoon(model.TokenRefreshSkewSeconds) {
 		return account.Tokens.AccessToken
 	}
 	if ctx != nil && ctx.Err() != nil {

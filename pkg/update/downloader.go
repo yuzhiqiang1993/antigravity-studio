@@ -340,7 +340,7 @@ func (d *Downloader) open(ctx context.Context, target string) (*http.Response, e
 		if err != nil {
 			return nil, err
 		}
-		req.Header.Set("User-Agent", "AntigravityStudio/UpdateClient")
+		req.Header.Set(model.HeaderUserAgent, "AntigravityStudio/UpdateClient")
 		resp, err := d.client.Do(req)
 		if err != nil {
 			if ctx.Err() != nil {

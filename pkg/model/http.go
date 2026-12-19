@@ -1,0 +1,33 @@
+package model
+
+// 与上游、宿主和本机客户端共用的 HTTP 协议字面量。保留服务商自定义头约定的大小写。
+const (
+	HeaderAuthorization        = "Authorization"
+	HeaderContentType          = "Content-Type"
+	HeaderUserAgent            = "User-Agent"
+	HeaderAccept               = "Accept"
+	HeaderAcceptEncoding       = "Accept-Encoding"
+	HeaderContentEncoding      = "Content-Encoding"
+	HeaderContentLength        = "Content-Length"
+	HeaderRetryAfter           = "Retry-After"
+	HeaderAcceptLanguage       = "Accept-Language"
+	HeaderCacheControl         = "Cache-Control"
+	HeaderXAccelBuffering      = "X-Accel-Buffering"
+	HeaderLastModified         = "Last-Modified"
+	HeaderXRequestID           = "X-Request-Id"
+	HeaderOpenAIServiceTier    = "OpenAI-Service-Tier"
+	HeaderConnection           = "Connection"
+	HeaderOrigin               = "Origin"
+	HeaderProxyAuthorization   = "Proxy-Authorization"
+	HeaderGoogleAPIKey         = "x-goog-api-key"
+	HeaderXAPIKey              = "x-api-key"
+	HeaderAPIKey               = "api-key"
+	BearerPrefix               = "Bearer "
+	ContentTypeJSON            = "application/json"
+	ContentTypeJSONUTF8        = ContentTypeJSON + "; charset=utf-8"
+	ContentTypeEventStream     = "text/event-stream"
+	ContentTypeEventStreamUTF8 = ContentTypeEventStream + "; charset=utf-8"
+	ContentTypeForm            = "application/x-www-form-urlencoded"
+	ContentTypeBinary          = "application/octet-stream"
+	ContentTypeProto           = "application/proto"
+)

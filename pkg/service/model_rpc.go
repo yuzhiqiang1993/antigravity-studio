@@ -64,14 +64,16 @@ func persistCustomRuntimeModelIDs(s *StudioService, officialIDs map[string]bool)
 	return nil
 }
 
+const modelProbeTimeout = 25 * time.Second
+
 // TestProviderModelInline 用「尚未保存」的供应商配置测试单个模型。
 //
 // 供「添加供应商」向导使用：此时 Provider 还没落库，无法按 ID 查找，
-// 因此直接接受内联配置并复用 s.clientRegistry.TestProviderModel 的真实探测。
+// 因此直接接受内联配置并复用 network.TestProviderModelWithClient 的真实探测。
 func (s *StudioService) TestProviderModelInline(provider model.Provider, modelID string) *model.ModelTestResult {
-	ctx, cancel := context.WithTimeout(s.operationContext(), 25*time.Second)
+	ctx, cancel := context.WithTimeout(s.operationContext(), modelProbeTimeout)
 	defer cancel()
-	return s.clientRegistry.TestProviderModel(ctx, provider, modelID, network.ProviderModelProbeOptions{})
+	return network.TestProviderModelWithClient(ctx, s.clientRegistry, provider, modelID, network.ProviderModelProbeOptions{})
 }
 
 // FetchProviderModels 探测供应商真实模型列表（只读探测，不写入配置）。
@@ -275,8 +277,8 @@ func (s *StudioService) TestProviderModels(providerID string) ([]model.ModelTest
 
 func toolProbeTimeout(provider model.Provider) time.Duration {
 	const (
-		minPerTurn = 10 * time.Second
-		maxPerTurn = 30 * time.Second
+		minPerTurn = network.DefaultProbeTimeout
+		maxPerTurn = network.MaxProbeTimeout
 		minTotal   = 45 * time.Second
 		maxTotal   = 65 * time.Second
 		extraGrace = 5 * time.Second
@@ -338,7 +340,7 @@ func (s *StudioService) TestModelConnection(req model.TestModelRequest) (*model.
 					if probeOpts.Fast && !b.CanOfferFast(p.Protocol) {
 						return &model.ModelTestResult{BindingID: b.BindingID, Status: "error", Error: "当前模型或协议不支持 Fast 加速档测试"}, nil
 					}
-					timeout := 25 * time.Second
+					timeout := modelProbeTimeout
 					if req.CheckTools {
 						timeout = toolProbeTimeout(p)
 					}
@@ -348,7 +350,7 @@ func (s *StudioService) TestModelConnection(req model.TestModelRequest) (*model.
 					if req.CheckTools {
 						res = proxy.TestProviderToolsWithStream(ctx, p, b.ProviderModelID, s.clientRegistry, req.ToolProbeStream)
 					} else {
-						res = s.clientRegistry.TestProviderModel(ctx, p, b.ProviderModelID, probeOpts)
+						res = network.TestProviderModelWithClient(ctx, s.clientRegistry, p, b.ProviderModelID, probeOpts)
 					}
 					res.BindingID = b.BindingID
 					return res, nil
@@ -364,13 +366,13 @@ func (s *StudioService) TestModelConnection(req model.TestModelRequest) (*model.
 		return &model.ModelTestResult{BindingID: modelID, Status: "error", Error: "请选择一个已保存的自定义模型进行 Fast 测试"}, nil
 	}
 
-	ctx, cancel := context.WithTimeout(s.operationContext(), 25*time.Second)
+	ctx, cancel := context.WithTimeout(s.operationContext(), modelProbeTimeout)
 	defer cancel()
 
 	// 2. 若指定了 Provider 自身 ID（未选定具体模型），直接测试服务商端点健康
 	for _, p := range cfg.Providers {
 		if p.ID == modelID {
-			res := s.clientRegistry.TestProviderModel(ctx, p, "", network.ProviderModelProbeOptions{})
+			res := network.TestProviderModelWithClient(ctx, s.clientRegistry, p, "", network.ProviderModelProbeOptions{})
 			res.BindingID = modelID
 			return res, nil
 		}

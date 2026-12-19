@@ -80,19 +80,26 @@ func IsAPIVersionSegment(segment string) bool {
 	return rest == ""
 }
 
+const (
+	MinProbeTimeout     = 3 * time.Second
+	DefaultProbeTimeout = 10 * time.Second
+	MaxProbeTimeout     = 30 * time.Second
+)
+
 // ProviderModelProbeClient 在当前出站连接池上应用服务商的超时和重定向约束。
 func (r *Registry) ProviderModelProbeClient(provider model.Provider) *http.Client {
 	timeoutMs := provider.RequestTimeoutMs
-	if timeoutMs < 3000 {
-		timeoutMs = 10000
+	if timeoutMs < MinProbeTimeout.Milliseconds() {
+		timeoutMs = DefaultProbeTimeout.Milliseconds()
 	}
-	timeout := time.Duration(min(timeoutMs, 30000)) * time.Millisecond
+	timeout := time.Duration(min(timeoutMs, MaxProbeTimeout.Milliseconds())) * time.Millisecond
 	return ProviderProbeClient(r.GlobalAPIClient(), timeout, provider)
 }
 
-// TestProviderModel 探测服务商模型，并可选核验 Fast 加速档或指定推理档位。
-func (r *Registry) TestProviderModel(
+// TestProviderModelWithClient 通过注入的账号网络注册表探测服务商模型，并可选核验 Fast 加速档或指定推理档位。
+func TestProviderModelWithClient(
 	ctx context.Context,
+	r *Registry,
 	provider model.Provider,
 	modelID string,
 	opts ProviderModelProbeOptions,
@@ -146,14 +153,14 @@ func (r *Registry) TestProviderModel(
 			ReasoningLevel:       opts.ReasoningLevel,
 		}
 	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Accept", "application/json")
+	httpReq.Header.Set(model.HeaderContentType, model.ContentTypeJSON)
+	httpReq.Header.Set(model.HeaderAccept, model.ContentTypeJSON)
 	ApplyProviderHeaders(httpReq.Header, effectiveProvider)
 	if opts.Fast {
-		httpReq.Header.Del("OpenAI-Service-Tier")
+		httpReq.Header.Del(model.HeaderOpenAIServiceTier)
 	}
 	ApplyGoogleBearer(httpReq.Header, effectiveProvider, googleToken)
-	httpReq.Header.Set("Accept-Encoding", "identity")
+	httpReq.Header.Set(model.HeaderAcceptEncoding, "identity")
 
 	resp, err := client.Do(httpReq)
 	latency := time.Since(start).Milliseconds()
@@ -201,7 +208,7 @@ func finalizeProviderModelProbeResponse(
 			result.Status, result.Message, result.Error = "error", "", readErr.Error()
 			return result
 		}
-		parsed, valErr := validateModelProbeResponse(protocol, resp.Header.Get("Content-Type"), rawBody)
+		parsed, valErr := validateModelProbeResponse(protocol, resp.Header.Get(model.HeaderContentType), rawBody)
 		if valErr != nil {
 			result.Status, result.Message, result.Error = "error", "", valErr.Error()
 			return result
@@ -411,16 +418,14 @@ func probeLoadCodeAssist(ctx context.Context, client *http.Client, baseURL, acce
 	if err != nil {
 		return nil, 0, &model.ModelTestResult{BindingID: modelID, Status: "error", Error: err.Error()}
 	}
-	req.Header.Set("Authorization", "Bearer "+accessToken)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", userAgent)
+	SetCloudCodeHeaders(req, accessToken, userAgent)
 
 	resp, err := client.Do(req)
 	latency := time.Since(start).Milliseconds()
 	if err != nil {
 		return nil, 0, &model.ModelTestResult{BindingID: modelID, Status: "error", LatencyMs: latency, Error: "官方网络探测失败: " + err.Error()}
 	}
-	loadBody, readErr := DrainStreamResponse(ctx, resp.Body, maxLoadCodeAssistResponseBytes)
+	loadBody, readErr := DrainStreamResponse(ctx, resp.Body, maxProjectResponseBytes)
 	resp.Body.Close()
 	if readErr != nil {
 		return nil, resp.StatusCode, &model.ModelTestResult{BindingID: modelID, Status: "error", LatencyMs: time.Since(start).Milliseconds(), StatusCode: resp.StatusCode, Error: "读取官方接口响应失败: " + readErr.Error()}
@@ -463,10 +468,8 @@ func probeOfficialGeneration(ctx context.Context, client *http.Client, account *
 			Error:      err.Error(),
 		}
 	}
-	probeReq.Header.Set("Authorization", "Bearer "+account.Tokens.AccessToken)
-	probeReq.Header.Set("Content-Type", "application/json")
-	probeReq.Header.Set("Accept", "text/event-stream")
-	probeReq.Header.Set("User-Agent", userAgent)
+	SetCloudCodeHeaders(probeReq, account.Tokens.AccessToken, userAgent)
+	probeReq.Header.Set(model.HeaderAccept, model.ContentTypeEventStream)
 
 	probeResp, err := client.Do(probeReq)
 	latency := time.Since(start).Milliseconds()

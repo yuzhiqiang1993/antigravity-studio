@@ -141,22 +141,6 @@ func normalizeMoveWorkspace(raw string) (string, error) {
 	return dir, nil
 }
 
-func workspaceFileURI(dir string) string {
-	slash := filepath.ToSlash(dir)
-	if runtime.GOOS == "windows" {
-		if rest, ok := strings.CutPrefix(slash, "//"); ok {
-			parts := strings.SplitN(rest, "/", 2)
-			if len(parts) == 2 {
-				return (&url.URL{Scheme: "file", Host: parts[0], Path: "/" + parts[1]}).String()
-			}
-		}
-	}
-	if !strings.HasPrefix(slash, "/") {
-		slash = "/" + slash
-	}
-	return (&url.URL{Scheme: "file", Path: slash}).String()
-}
-
 func resolveWorkspaceProject(s *StudioService, rootDir, id, workspace string) (string, error) {
 	if s.hostManager != nil {
 		ctx, cancel := context.WithTimeout(s.operationContext(), 3*time.Second)

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
@@ -108,12 +109,12 @@ func doOAuthRequestWithRetry(
 		for k, v := range headers {
 			req.Header.Set(k, v)
 		}
-		if req.Header.Get("User-Agent") == "" {
+		if req.Header.Get(model.HeaderUserAgent) == "" {
 			ua, uaErr := network.ResolveCloudCodeUserAgentStrict(userAgentProvider...)
 			if uaErr != nil {
 				return nil, uaErr
 			}
-			req.Header.Set("User-Agent", ua)
+			req.Header.Set(model.HeaderUserAgent, ua)
 		}
 		resp, err := client.Do(req)
 		if err == nil {
@@ -131,11 +132,11 @@ func doOAuthRequestWithRetry(
 
 func readGoogleOAuthResponse(body io.Reader) ([]byte, error) {
 	const maxOAuthResponseBytes = 1 << 20
-	data, err := io.ReadAll(io.LimitReader(body, maxOAuthResponseBytes+1))
+	data, exceeded, err := limitio.Read(body, maxOAuthResponseBytes)
 	if err != nil {
 		return nil, err
 	}
-	if len(data) > maxOAuthResponseBytes {
+	if exceeded {
 		return nil, fmt.Errorf("Google OAuth 响应超过 %d 字节限制", maxOAuthResponseBytes)
 	}
 	return data, nil

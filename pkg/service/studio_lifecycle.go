@@ -41,7 +41,7 @@ func (s *StudioService) start() {
 		learnStoredAccountQuotas(s.identities, s.accountStore)
 	}
 	if s.hostAccountSync != nil {
-		s.hostAccountSync.Start(5 * time.Second)
+		s.hostAccountSync.Start(hostAccountSyncInterval)
 	}
 	if s.quotaPoller != nil {
 		s.quotaPoller.Start(ctx)

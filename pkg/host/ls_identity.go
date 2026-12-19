@@ -144,7 +144,7 @@ func languageServerOwner(s ProcessSnapshot, isAgy, ide, app, extension bool) (mo
 
 		dataDir := strings.ToLower(extractCommandFlag(s.CommandLine, "--app_data_dir"))
 		subclient := strings.ToLower(extractCommandFlag(s.CommandLine, "--subclient_type"))
-		ide = ide || dataDir == "antigravity-ide" || subclient == "ide"
+		ide = ide || dataDir == model.IDEDataDirName || subclient == "ide"
 	}
 
 	var owner model.HostType

@@ -195,14 +195,14 @@ func (s *Server) bindPort(desiredPort int, persist func(int) error) (int, error)
 	var err error
 	var boundPort int
 
-	maxPort := min(desiredPort+20, 65535)
+	maxPort := min(desiredPort+model.GatewayPortFallbackCount, model.MaxTCPPort)
 
 	for port := desiredPort; port <= maxPort; port++ {
 		if port == current && s.IsRunning() {
 			boundPort = port
 			break
 		}
-		addr := fmt.Sprintf("127.0.0.1:%d", port)
+		addr := model.LoopbackAddress(port)
 		listener, err = net.Listen("tcp", addr)
 		if err == nil {
 			boundPort = port

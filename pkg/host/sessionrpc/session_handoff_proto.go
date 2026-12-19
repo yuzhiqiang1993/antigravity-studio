@@ -8,9 +8,8 @@ import (
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite"
-
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/statedb"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/sqliteutil"
 )
 
 const summaryTrajectorySourceField = 20
@@ -74,7 +73,7 @@ func RewriteHandoffDatabaseMetadata(dbPath string, workspaces []string, projectI
 	if len(workspaces) == 0 && strings.TrimSpace(projectID) == "" {
 		return nil
 	}
-	db, err := sql.Open("sqlite", dbPath+"?_pragma=busy_timeout(5000)")
+	db, err := sqliteutil.Open(dbPath, sqliteutil.WriteTimeout)
 	if err != nil {
 		return fmt.Errorf("打开克隆会话库失败: %w", err)
 	}

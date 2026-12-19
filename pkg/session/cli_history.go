@@ -351,7 +351,7 @@ func IsValidSessionID(id string) bool {
 // 依次剥离 file:// 前缀与 localhost 主机段、解码百分号转义、统一分隔符并修正 Windows 盘符，
 // 避免 `file:///Users/foo%20bar` 这类 URI 在工程胶囊里显示成畸形路径。
 func SanitizeWorkspacePath(raw string) string {
-	path := strings.TrimSpace(SanitizeUTF8(raw))
+	path := strings.TrimSpace(strings.ToValidUTF8(raw, ""))
 	if path == "" {
 		return ""
 	}

@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/sessionrpc"
@@ -272,7 +271,7 @@ func broadcastDeleteHostNotifications(s *StudioService, notifyByHost map[model.H
 		return
 	}
 	client := sessionrpc.NewClient(s.hostManager.GetConnectRPCHandler())
-	ctx, cancel := context.WithTimeout(s.operationContext(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(s.operationContext(), sessionMutationTimeout)
 	defer cancel()
 	for target, ids := range notifyByHost {
 		if target == "" || len(ids) == 0 {

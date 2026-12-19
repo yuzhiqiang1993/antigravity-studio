@@ -6,8 +6,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"io"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -15,8 +13,10 @@ import (
 	"sync"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/statedb"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/sqliteutil"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
@@ -69,7 +69,7 @@ func HasScopedAppSessionSummary(scope ScopedSessionIndex, id string) (bool, erro
 		}
 		return false, err
 	}
-	raw, err := scopedReadFile(filepath.Join(scope.RootDir, "agyhub_summaries_proto.pb"))
+	raw, err := scopedReadFile(filepath.Join(scope.RootDir, session.AppSummaryName))
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}
@@ -111,9 +111,9 @@ func mutateScopedSessionIndex(scope ScopedSessionIndex, id, op, value string, pr
 	var err error
 	switch scope.Source {
 	case model.SessionSourceStandaloneApp:
-		changed, err = scopedPBFile(filepath.Join(scope.RootDir, "agyhub_summaries_proto.pb"), id, op, value, projectID...)
+		changed, err = scopedPBFile(filepath.Join(scope.RootDir, session.AppSummaryName), id, op, value, projectID...)
 	case model.SessionSourceCLI:
-		return scopedCLIFile(filepath.Join(scope.RootDir, "history.jsonl"), id, op, value)
+		return scopedCLIFile(filepath.Join(scope.RootDir, session.CLIHistoryName), id, op, value)
 	case model.SessionSourceIDE:
 		changed, err = scopedStateDB(scope.IDEStateDB, id, op, value, projectID...)
 	}
@@ -158,11 +158,11 @@ func scopedReadFile(path string) ([]byte, error) {
 	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
 		return nil, fmt.Errorf("session index changed while opening: %s", path)
 	}
-	data, err := io.ReadAll(io.LimitReader(file, scopedSessionMaxFile+1))
+	data, exceeded, err := limitio.Read(file, scopedSessionMaxFile)
 	if err != nil {
 		return nil, err
 	}
-	if len(data) > scopedSessionMaxFile {
+	if exceeded {
 		return nil, fmt.Errorf("session index too large: %s", path)
 	}
 	return data, nil
@@ -292,12 +292,7 @@ func scopedCheckDBFile(path string) error {
 }
 
 func openScopedRWDatabase(dbPath string) (*sql.DB, error) {
-	u := url.URL{
-		Scheme:   "file",
-		Path:     "/" + strings.TrimPrefix(filepath.ToSlash(dbPath), "/"),
-		RawQuery: "mode=rw&_pragma=busy_timeout(3000)",
-	}
-	return sql.Open("sqlite", u.String())
+	return sqliteutil.Open(dbPath, "mode=rw&"+sqliteutil.SharedTimeout)
 }
 
 func scopedStateDB(path, id, op, value string, projectID ...string) (bool, error) {

@@ -2,7 +2,6 @@ package proxy
 
 import (
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"time"
@@ -21,7 +20,7 @@ func IsStudioProxyServing(port int) bool {
 			DisableKeepAlives: true,
 		},
 	}
-	url := fmt.Sprintf("http://127.0.0.1:%d/health", port)
+	url := model.LoopbackHTTPURL(port) + model.GatewayHealthPath
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
 		return false
@@ -35,7 +34,7 @@ func IsStudioProxyServing(port int) bool {
 	if resp.StatusCode != http.StatusOK {
 		return false
 	}
-	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, model.GatewayHealthBodyBytes))
 	if err != nil {
 		return false
 	}
@@ -61,12 +60,12 @@ type HealthResponse struct {
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	cleanPath := r.URL.Path
-	if cleanPath != "/" && cleanPath != "/health" && cleanPath != "/healthz" {
+	if cleanPath != "/" && cleanPath != model.GatewayHealthPath && cleanPath != "/healthz" {
 		s.handleFallback(w, r)
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set(model.HeaderContentType, model.ContentTypeJSON)
 	w.WriteHeader(http.StatusOK)
 
 	if r.Method == http.MethodHead {

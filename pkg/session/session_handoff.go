@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/sqliteutil"
 )
 
 // HandoffSummarySource 记录源会话摘要库的只读元数据，供克隆接力复用。
@@ -86,7 +87,7 @@ func ResolveAppProjectByID(sharedRuntimeDir, projectID string) (model.SessionHan
 
 // ReadSourceSummaryForHandoff 只读加载源会话在汇总库中的摘要与 raw_summary。
 func ReadSourceSummaryForHandoff(rootDir, sessionID string) (HandoffSummarySource, bool) {
-	dbPath := filepath.Join(rootDir, summaryDBName)
+	dbPath := filepath.Join(rootDir, SummaryDBName)
 	if !FileExists(dbPath) {
 		return HandoffSummarySource{}, false
 	}
@@ -152,7 +153,7 @@ func CloneConversationDBForHandoff(srcDBPath, dstDBPath, oldCID, newCID, newTID 
 }
 
 func snapshotSQLiteReadOnly(srcDBPath, dstDBPath string) error {
-	srcDB, err := openSessionSQLite(srcDBPath, "mode=ro&_pragma=busy_timeout(5000)")
+	srcDB, err := sqliteutil.Open(srcDBPath, "mode=ro&"+sqliteutil.WriteTimeout)
 	if err != nil {
 		return fmt.Errorf("只读打开源会话库失败: %w", err)
 	}
@@ -166,7 +167,7 @@ func snapshotSQLiteReadOnly(srcDBPath, dstDBPath string) error {
 }
 
 func rewriteClonedConversationDB(dstDBPath, oldCID, newCID, newTID string, targetSource int) (string, int, error) {
-	db, err := openSessionSQLite(dstDBPath, "_pragma=busy_timeout(5000)")
+	db, err := sqliteutil.Open(dstDBPath, sqliteutil.WriteTimeout)
 	if err != nil {
 		return "", 0, fmt.Errorf("打开克隆会话库失败: %w", err)
 	}

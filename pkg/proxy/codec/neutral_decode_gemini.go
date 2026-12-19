@@ -2,6 +2,8 @@ package codec
 
 import (
 	"encoding/json"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // Gemini GenerateContent 上游响应解码。
@@ -71,7 +73,7 @@ func decodeGeminiPayload(root map[string]any) []NeutralChunk {
 				if inline, ok := mapValue(part, "inlineData", "inline_data"); ok {
 					mimeType := firstStringValue([]string{"mimeType", "mime_type"}, inline)
 					if mimeType == "" {
-						mimeType = "application/octet-stream"
+						mimeType = model.ContentTypeBinary
 					}
 					chunks = append(chunks, NeutralChunk{
 						Kind:     NeutralChunkInlineData,

@@ -3,6 +3,8 @@ package host
 import (
 	"fmt"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // The CMD entry is ASCII. Paths live in a UTF-8 BOM PowerShell companion so the
@@ -13,7 +15,7 @@ func buildWindowsCliLauncherEntry() string {
 
 func buildWindowsCliLauncherHelper(executable, receipt string, port int) string {
 	literal := func(value string) string { return "'" + strings.ReplaceAll(value, "'", "''") + "'" }
-	endpoint := fmt.Sprintf("http://127.0.0.1:%d", port)
+	endpoint := model.LoopbackHTTPURL(port)
 	return "\ufeff# " + cliLauncherMarker + "\n" + fmt.Sprintf(`$ErrorActionPreference = 'Stop'
 try {
  $receipt = Get-Content -Raw -LiteralPath %s -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop

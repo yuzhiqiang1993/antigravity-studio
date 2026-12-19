@@ -391,7 +391,7 @@ func (r *Registry) Close() {
 
 func generateRequestID(req *http.Request) string {
 	if req != nil {
-		if rid := req.Header.Get("X-Request-Id"); rid != "" {
+		if rid := req.Header.Get(model.HeaderXRequestID); rid != "" {
 			return rid
 		}
 	}

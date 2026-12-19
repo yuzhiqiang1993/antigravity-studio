@@ -342,7 +342,7 @@ func (p *officialPipeline) applyUpstreamAuth(upstreamReq *http.Request) bool {
 		return false
 	}
 	if overrideToken != "" {
-		upstreamReq.Header.Set("Authorization", "Bearer "+overrideToken)
+		upstreamReq.Header.Set(model.HeaderAuthorization, model.BearerPrefix+overrideToken)
 		if p.relayDisabled && overrideToken != p.incomingToken {
 			p.tokenRefreshed = true
 		}

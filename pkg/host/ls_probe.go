@@ -257,7 +257,7 @@ func languageServerCandidates(ctx context.Context, hostType string, snapshots []
 }
 
 func ContainsPort(ports []int, port int) bool {
-	if port <= 0 || port > 65535 {
+	if !model.ValidTCPPort(port) {
 		return false
 	}
 	return slices.Contains(ports, port)

@@ -89,7 +89,7 @@ func (s *Server) serveHostDirectPassthrough(
 	copyUpstreamResponseHeaders(w.Header(), resp.Header)
 	w.WriteHeader(resp.StatusCode)
 
-	contentType := strings.ToLower(resp.Header.Get("Content-Type"))
+	contentType := strings.ToLower(resp.Header.Get(model.HeaderContentType))
 	isStreaming := preferStreamClient || strings.Contains(contentType, "event-stream")
 	if !isStreaming {
 		_, _ = io.Copy(w, resp.Body)

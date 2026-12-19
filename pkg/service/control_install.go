@@ -238,8 +238,8 @@ func detectControlSkillTargets() []model.LocalControlSkillTarget {
 		{
 			id:         "antigravity",
 			name:       "Antigravity / Gemini",
-			parentDir:  filepath.Join(home, ".gemini"),
-			skillsRoot: filepath.Join(home, ".gemini", "config", "skills"),
+			parentDir:  filepath.Join(home, model.GeminiDirName),
+			skillsRoot: filepath.Join(home, model.GeminiDirName, "config", "skills"),
 		},
 		{
 			id:         "agents",

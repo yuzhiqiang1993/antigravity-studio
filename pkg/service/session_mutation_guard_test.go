@@ -992,8 +992,8 @@ func TestMoveSessionWorkspaceSeamlessMultiHostReferences(t *testing.T) {
 		sdb.Close()
 		t.Fatal(err)
 	}
-	activeURI := workspaceFileURI(activeTarget)
-	otherURI := workspaceFileURI(filepath.Join(home, "other-workspace"))
+	activeURI := session.WorkspaceFileURI(activeTarget)
+	otherURI := session.WorkspaceFileURI(filepath.Join(home, "other-workspace"))
 	multiURIsJSON, _ := json.Marshal([]string{activeURI, otherURI})
 	singleURIsJSON, _ := json.Marshal([]string{activeURI})
 	if _, err := sdb.Exec(`

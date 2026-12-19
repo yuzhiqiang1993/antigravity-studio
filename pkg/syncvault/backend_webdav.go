@@ -14,11 +14,12 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 const (
 	webdavMaxRetries = 3
-	webdavMaxBody    = 32 << 20
 )
 
 // WebDAVBackend 基于 Go 标准库 net/http + encoding/xml 实现的零依赖 WebDAV 存储后端。
@@ -113,8 +114,8 @@ func (b *WebDAVBackend) doWithRetry(ctx context.Context, method, targetURL strin
 			return nil, err
 		}
 		if (resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable) && attempt < webdavMaxRetries {
-			retryAfter := resp.Header.Get("Retry-After")
-			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+			retryAfter := resp.Header.Get(model.HeaderRetryAfter)
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, remoteErrorPrefixBytes))
 			_ = resp.Body.Close()
 			if !sleepContext(ctx, retryBackoff(attempt, retryAfter)) {
 				return nil, ctx.Err()
@@ -129,8 +130,8 @@ func (b *WebDAVBackend) doWithRetry(ctx context.Context, method, targetURL strin
 // Check 验证 WebDAV 鉴权、根目录可创建及实际读写权限。
 func (b *WebDAVBackend) Check(ctx context.Context) error {
 	resp, err := b.doWithRetry(ctx, "PROPFIND", b.dirURL(""), map[string]string{
-		"Depth":        "0",
-		"Content-Type": "application/xml; charset=utf-8",
+		"Depth":                 "0",
+		model.HeaderContentType: "application/xml; charset=utf-8",
 	}, nil)
 	if err != nil {
 		return fmt.Errorf("连接 WebDAV 失败: %w", err)
@@ -192,7 +193,7 @@ func (b *WebDAVBackend) ensureDir(ctx context.Context, relDir string) error {
 		if err != nil {
 			return err
 		}
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, remoteErrorPrefixBytes))
 		_ = resp.Body.Close()
 		// 201 创建成功，405 已存在，301/302/200/204/409(目录已存在) 视为可用。
 		if resp.StatusCode == http.StatusCreated || resp.StatusCode == http.StatusMethodNotAllowed ||
@@ -243,8 +244,8 @@ func (b *WebDAVBackend) List(ctx context.Context, prefix string) ([]RemoteObject
 func (b *WebDAVBackend) propfindDir(ctx context.Context, relDir string) ([]RemoteObject, []string, error) {
 	propBody := []byte(`<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getetag/></d:prop></d:propfind>`)
 	resp, err := b.doWithRetry(ctx, "PROPFIND", b.dirURL(relDir), map[string]string{
-		"Depth":        "1",
-		"Content-Type": "application/xml; charset=utf-8",
+		"Depth":                 "1",
+		model.HeaderContentType: "application/xml; charset=utf-8",
 	}, propBody)
 	if err != nil {
 		return nil, nil, err
@@ -256,41 +257,11 @@ func (b *WebDAVBackend) propfindDir(ctx context.Context, relDir string) ([]Remot
 	if resp.StatusCode >= 400 {
 		return nil, nil, fmt.Errorf("WebDAV 列举目录失败（HTTP %d）", resp.StatusCode)
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, webdavMaxBody))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxRemoteBody))
 	if err != nil {
 		return nil, nil, err
 	}
 	return parseWebDAVMultiStatus(raw, b.baseURL.Path, relDir)
-}
-
-// Stat 获取单个对象的元信息。
-func (b *WebDAVBackend) Stat(ctx context.Context, key string) (*RemoteObject, error) {
-	targetURL, err := b.keyURL(key)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := b.doWithRetry(ctx, http.MethodHead, targetURL, nil, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound {
-		return nil, ErrNotFound
-	}
-	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("WebDAV Stat 失败（HTTP %d）", resp.StatusCode)
-	}
-	cleaned, _ := cleanObjectKey(key)
-	var lm time.Time
-	if rawLM := resp.Header.Get("Last-Modified"); rawLM != "" {
-		lm, _ = http.ParseTime(rawLM)
-	}
-	return &RemoteObject{
-		Key:          cleaned,
-		Size:         resp.ContentLength,
-		LastModified: lm.UTC(),
-		ETag:         strings.Trim(resp.Header.Get("ETag"), `"`),
-	}, nil
 }
 
 // Get 下载对象内容。
@@ -310,7 +281,7 @@ func (b *WebDAVBackend) Get(ctx context.Context, key string) ([]byte, error) {
 	if resp.StatusCode >= 400 {
 		return nil, fmt.Errorf("WebDAV 下载对象失败（HTTP %d）", resp.StatusCode)
 	}
-	return io.ReadAll(io.LimitReader(resp.Body, webdavMaxBody))
+	return io.ReadAll(io.LimitReader(resp.Body, maxRemoteBody))
 }
 
 // Put 上传对象，自动创建父目录；优先使用临时文件 + MOVE 保证覆盖原子性，不支持 MOVE 时降级直接 PUT。
@@ -346,7 +317,7 @@ func (b *WebDAVBackend) Put(ctx context.Context, key string, data []byte) error 
 		"Overwrite":   "T",
 	}, nil)
 	if err == nil {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, remoteErrorPrefixBytes))
 		_ = resp.Body.Close()
 		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 			return nil
@@ -367,13 +338,13 @@ func (b *WebDAVBackend) putDirect(ctx context.Context, key string, data []byte) 
 		return err
 	}
 	resp, err := b.doWithRetry(ctx, http.MethodPut, targetURL, map[string]string{
-		"Content-Type": "application/octet-stream",
+		model.HeaderContentType: model.ContentTypeBinary,
 	}, data)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, remoteErrorPrefixBytes))
 	if resp.StatusCode >= 400 {
 		return fmt.Errorf("WebDAV 上传对象失败（HTTP %d）", resp.StatusCode)
 	}
@@ -391,7 +362,7 @@ func (b *WebDAVBackend) Delete(ctx context.Context, key string) error {
 		return err
 	}
 	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, remoteErrorPrefixBytes))
 	if resp.StatusCode == http.StatusNotFound || (resp.StatusCode >= 200 && resp.StatusCode < 300) {
 		return nil
 	}

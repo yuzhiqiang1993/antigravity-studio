@@ -126,7 +126,7 @@ func removeAccountsByEmail(accounts []model.AccountInfo, deleteEmails []string) 
 }
 
 func mergeSyncedIntoExisting(existing, incoming model.AccountInfo, includeProxy bool) model.AccountInfo {
-	next := snapshotAccount(existing)
+	next := SnapshotAccount(existing)
 	if strings.TrimSpace(incoming.Profile.Name) != "" {
 		next.Profile.Name = strings.TrimSpace(incoming.Profile.Name)
 	}
@@ -175,7 +175,7 @@ func mergeSyncedIntoExisting(existing, incoming model.AccountInfo, includeProxy 
 }
 
 func buildNewSyncedAccount(existing []model.AccountInfo, incoming model.AccountInfo, includeProxy bool) model.AccountInfo {
-	acc := snapshotAccount(incoming)
+	acc := SnapshotAccount(incoming)
 	acc.ID = ensureUniqueAccountID(existing, acc.ID)
 	acc.IsActive = false
 	acc.CloudCodeProjectID = ""

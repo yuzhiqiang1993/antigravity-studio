@@ -12,12 +12,13 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 const (
 	defaultGitHubAPIBase = "https://api.github.com"
 	githubAPIVersion     = "2022-11-28"
-	githubMaxBody        = 32 << 20
 )
 
 // GitHubConfig 定义 GitHub 私有仓库同步连接参数。
@@ -109,17 +110,6 @@ func NewGitHubBackend(cfg GitHubConfig, httpClient *http.Client) (*GitHubBackend
 	}, nil
 }
 
-func (b *GitHubBackend) fullPath(key string) (string, error) {
-	cleaned, err := cleanObjectKey(key)
-	if err != nil {
-		return "", err
-	}
-	if b.prefix == "" {
-		return cleaned, nil
-	}
-	return b.prefix + "/" + cleaned, nil
-}
-
 func (b *GitHubBackend) stripPrefix(full string) string {
 	trimmed := strings.TrimPrefix(full, "/")
 	if b.prefix == "" {
@@ -148,19 +138,19 @@ func (b *GitHubBackend) doAPI(ctx context.Context, method, targetURL, accept str
 	if accept == "" {
 		accept = "application/vnd.github+json"
 	}
-	req.Header.Set("Accept", accept)
-	req.Header.Set("Authorization", "Bearer "+b.token)
+	req.Header.Set(model.HeaderAccept, accept)
+	req.Header.Set(model.HeaderAuthorization, model.BearerPrefix+b.token)
 	req.Header.Set("X-GitHub-Api-Version", githubAPIVersion)
-	req.Header.Set("User-Agent", "Antigravity-Studio-Sync")
+	req.Header.Set(model.HeaderUserAgent, "Antigravity-Studio-Sync")
 	if bodyObj != nil {
-		req.Header.Set("Content-Type", "application/json; charset=utf-8")
+		req.Header.Set(model.HeaderContentType, model.ContentTypeJSONUTF8)
 	}
 	resp, err := b.client.Do(req)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer resp.Body.Close()
-	data, readErr := io.ReadAll(io.LimitReader(resp.Body, githubMaxBody))
+	data, readErr := io.ReadAll(io.LimitReader(resp.Body, maxRemoteBody))
 	return resp, data, readErr
 }
 
@@ -323,31 +313,13 @@ func (b *GitHubBackend) fetchContentMeta(ctx context.Context, fullPath, branch s
 	return &meta, nil
 }
 
-// Stat 查询单个对象大小与 blob SHA。
-func (b *GitHubBackend) Stat(ctx context.Context, key string) (*RemoteObject, error) {
-	branch, err := b.verifyRepo(ctx, false)
-	if err != nil {
-		return nil, err
-	}
-	full, err := b.fullPath(key)
-	if err != nil {
-		return nil, err
-	}
-	meta, err := b.fetchContentMeta(ctx, full, branch)
-	if err != nil {
-		return nil, err
-	}
-	cleaned, _ := cleanObjectKey(key)
-	return &RemoteObject{Key: cleaned, Size: meta.Size, ETag: meta.SHA}, nil
-}
-
 // Get 通过 raw media type 直接下载原始密文字节（免 base64 编码开销）。
 func (b *GitHubBackend) Get(ctx context.Context, key string) ([]byte, error) {
 	branch, err := b.verifyRepo(ctx, false)
 	if err != nil {
 		return nil, err
 	}
-	full, err := b.fullPath(key)
+	full, err := prefixedObjectKey(b.prefix, key)
 	if err != nil {
 		return nil, err
 	}
@@ -373,7 +345,7 @@ func (b *GitHubBackend) Put(ctx context.Context, key string, data []byte) error 
 	if err != nil {
 		return err
 	}
-	full, err := b.fullPath(key)
+	full, err := prefixedObjectKey(b.prefix, key)
 	if err != nil {
 		return err
 	}
@@ -425,7 +397,7 @@ func (b *GitHubBackend) Delete(ctx context.Context, key string) error {
 	if err != nil {
 		return err
 	}
-	full, err := b.fullPath(key)
+	full, err := prefixedObjectKey(b.prefix, key)
 	if err != nil {
 		return err
 	}

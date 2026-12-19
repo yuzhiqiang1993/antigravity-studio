@@ -26,8 +26,7 @@ type SessionProtoField struct {
 type EntryAction int
 
 const (
-	EntryActionKeep EntryAction = iota
-	EntryActionDelete
+	EntryActionDelete EntryAction = iota + 1 // 零值保留原条目。
 	EntryActionReplace
 )
 

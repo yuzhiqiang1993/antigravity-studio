@@ -145,7 +145,7 @@ func exchangeGoogleToken(ctx context.Context, client *http.Client, account *Goog
 	if err != nil {
 		return "", time.Time{}, err
 	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set(model.HeaderContentType, model.ContentTypeForm)
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("服务账号换取令牌失败: %w", err)
@@ -295,16 +295,16 @@ func ApplyGoogleBearer(header http.Header, provider model.Provider, token string
 	if token == "" {
 		return
 	}
-	header.Del("x-goog-api-key")
-	header.Del("x-api-key")
+	header.Del(model.HeaderGoogleAPIKey)
+	header.Del(model.HeaderXAPIKey)
 	for _, custom := range []map[string]string{provider.Headers, provider.HeaderOverrides} {
 		for key := range custom {
-			if strings.EqualFold(key, "Authorization") {
+			if strings.EqualFold(key, model.HeaderAuthorization) {
 				return
 			}
 		}
 	}
-	header.Set("Authorization", "Bearer "+token)
+	header.Set(model.HeaderAuthorization, model.BearerPrefix+token)
 }
 
 // VertexPublisherModelsEndpoint 把 Vertex 模型列表地址改写为 v1beta1 publisher 列表：

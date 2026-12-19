@@ -203,7 +203,7 @@ func TestSessionMutationPhysicalSource(t *testing.T) {
 				t.Fatalf("unknown JSON changed: %s, %v", raw, err)
 			}
 			var title, workspace string
-			expectedWorkspace, _ := json.Marshal([]string{workspaceFileURI(newWorkspace)})
+			expectedWorkspace, _ := json.Marshal([]string{session.WorkspaceFileURI(newWorkspace)})
 			if err := db.QueryRow("SELECT title, workspace_uris FROM conversation_summaries WHERE conversation_id = ?", id).Scan(&title, &workspace); err != nil || title != "renamed" || workspace != string(expectedWorkspace) {
 				t.Fatalf("physical summary not updated: %q, %q, %v", title, workspace, err)
 			}

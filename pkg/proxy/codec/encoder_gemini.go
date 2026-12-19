@@ -34,11 +34,12 @@ type geminiPendingStreamTool struct {
 const (
 	maxGeminiBufferedToolArgs = 4 << 20
 	maxGeminiPendingTools     = 1024
-	maxResponseIDBytes        = 256
+	MaxResponseIDBytes        = 256
 )
 
-func safeResponseID(id string) string {
-	if id == "" || len(id) > maxResponseIDBytes || !utf8.ValidString(id) ||
+// SafeResponseID 校验上游响应 ID 的长度与字符安全性。
+func SafeResponseID(id string) string {
+	if id == "" || len(id) > MaxResponseIDBytes || !utf8.ValidString(id) ||
 		strings.IndexFunc(id, func(r rune) bool { return unicode.IsControl(r) || unicode.IsSpace(r) }) >= 0 {
 		return ""
 	}
@@ -85,7 +86,7 @@ func (e *GeminiStreamEncoder) Encode(chunk NeutralChunk) []string {
 		if chunk.ModelID != "" {
 			e.modelVersion = chunk.ModelID
 		}
-		if id := safeResponseID(chunk.ResponseID); id != "" {
+		if id := SafeResponseID(chunk.ResponseID); id != "" {
 			e.responseID = id
 		}
 		return nil

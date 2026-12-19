@@ -211,7 +211,7 @@ func lookupSessionTitlesUncached(s *StudioService, ids []string) map[string]stri
 }
 
 func lookupSessionTitlesInRoot(root sessionRoot, validIDs []string, out map[string]string, bestPhysical map[string]bool) {
-	summaryRows, _ := session.QuerySummaryTitlesBatch(filepath.Join(root.rootDir, "conversation_summaries.db"), validIDs)
+	summaryRows, _ := session.QuerySummaryTitlesBatch(filepath.Join(root.rootDir, session.SummaryDBName), validIDs)
 
 	var pbIndex map[string]session.AgyHubSummaryItem
 	pbLoaded := false
@@ -253,7 +253,7 @@ func lookupSessionTitlesInRoot(root sessionRoot, validIDs []string, out map[stri
 		title := selectSessionAuthoritativeTitle(custom, annotationTitle, annotationModMs, indexTitle, rowTitle)
 		if title == "" && root.sourceType == model.SessionSourceCLI {
 			if !cliLoaded {
-				cliHistory = session.ReadCliHistory(filepath.Join(root.rootDir, "history.jsonl"))
+				cliHistory = session.ReadCliHistory(filepath.Join(root.rootDir, session.CLIHistoryName))
 				cliLoaded = true
 			}
 			if cliHistory != nil {

@@ -157,7 +157,7 @@ func formatBelowThresholdMessage(diag pool.PreflightDiagnosis, familyName, model
 }
 
 func (p *officialPipeline) writePreflightRejection(reason, errorMessage string) int {
-	isStreaming := strings.Contains(p.r.Header.Get("Accept"), "text/event-stream") ||
+	isStreaming := strings.Contains(p.r.Header.Get(model.HeaderAccept), model.ContentTypeEventStream) ||
 		strings.Contains(p.cleanPath, "streamGenerateContent")
 
 	statusCode := http.StatusTooManyRequests
@@ -182,9 +182,9 @@ func (p *officialPipeline) writePreflightRejection(reason, errorMessage string) 
 	// 瞬时可恢复的熔断/短时冷却返回真实 HTTP 503/429，不伪装成 HTTP 200 模型回复，
 	// 避免直接终结正在运行的 Agent 长会话，交由客户端原生退避重试接管。
 	if isStreaming && !p.dCtx.IsAuxiliaryTask && !retryablePreflight {
-		p.w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
-		p.w.Header().Set("Cache-Control", "no-cache")
-		p.w.Header().Set("X-Accel-Buffering", "no")
+		p.w.Header().Set(model.HeaderContentType, model.ContentTypeEventStreamUTF8)
+		p.w.Header().Set(model.HeaderCacheControl, "no-cache")
+		p.w.Header().Set(model.HeaderXAccelBuffering, "no")
 		p.w.WriteHeader(http.StatusOK)
 		// Cloud Code 逐帧按 protobuf JSON 解析，不能混入 OpenAI 的 [DONE] 标记。
 		// 池内确定无合格账号是终态错误：不能复用 429/RESOURCE_EXHAUSTED，
@@ -199,11 +199,11 @@ func (p *officialPipeline) writePreflightRejection(reason, errorMessage string) 
 			f.Flush()
 		}
 	} else {
-		p.w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		p.w.Header().Set(model.HeaderContentType, model.ContentTypeJSONUTF8)
 		if retryablePreflight {
 			retryAfterSec := int((retryWait + time.Second - 1) / time.Second)
 			retryAfterSec = min(max(retryAfterSec, minPreflightRetryAfterSec), maxPreflightRetryAfterSec)
-			p.w.Header().Set("Retry-After", fmt.Sprintf("%d", retryAfterSec))
+			p.w.Header().Set(model.HeaderRetryAfter, fmt.Sprintf("%d", retryAfterSec))
 		}
 		p.w.WriteHeader(statusCode)
 		_ = json.NewEncoder(p.w).Encode(map[string]any{

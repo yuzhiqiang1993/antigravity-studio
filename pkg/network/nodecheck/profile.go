@@ -13,6 +13,8 @@ import (
 	"unicode"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
 )
 
 const maxProfileBytes = 4 << 20
@@ -187,8 +189,8 @@ func decodeProfile(file *os.File) (map[string]any, error) {
 	if err != nil || !info.Mode().IsRegular() || info.Size() > maxProfileBytes {
 		return nil, errors.New("node configuration must be a regular file under 4 MiB")
 	}
-	data, err := io.ReadAll(io.LimitReader(file, maxProfileBytes+1))
-	if err != nil || len(data) > maxProfileBytes {
+	data, exceeded, err := limitio.Read(file, maxProfileBytes)
+	if err != nil || exceeded {
 		return nil, errors.New("cannot read bounded node configuration")
 	}
 	decoder := yaml.NewDecoder(strings.NewReader(string(data)))

@@ -2,7 +2,11 @@ package codec
 
 import "fmt"
 
-// OpenAI Responses 上游响应解码。
+// 同时约束 Responses 正文、推理与工具状态的索引大小，防止长流无界增长。
+const (
+	maxResponseItems = 1024
+	maxResponseParts = 2048
+)
 
 // ResponsesStreamDecoder Responses SSE 有状态解码器。
 type ResponsesStreamDecoder struct {
@@ -115,7 +119,7 @@ func (d *ResponsesStreamDecoder) Decode(data []byte) ([]NeutralChunk, error) {
 }
 
 func (d *ResponsesStreamDecoder) exceededPartLimit() bool {
-	return d.full() || len(d.reasoningSeen) > 2048 || len(d.reasoningParts) > 1024 || len(d.stateSeen) > 2048
+	return d.full() || len(d.reasoningSeen) > maxResponseParts || len(d.reasoningParts) > maxResponseItems || len(d.stateSeen) > maxResponseParts
 }
 
 func (d *ResponsesStreamDecoder) decodeTerminal(root map[string]any, eventType string) ([]NeutralChunk, error) {

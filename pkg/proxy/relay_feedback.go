@@ -3,13 +3,13 @@ package proxy
 import (
 	"bytes"
 	"encoding/json"
-	"io"
 	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
@@ -103,10 +103,10 @@ func inspectRelayResponse(resp *http.Response) relayResponseInspection {
 	}
 
 	body := resp.Body
-	prefix, err := io.ReadAll(io.LimitReader(body, 64*1024+1))
+	prefix, exceeded, err := limitio.Read(body, 64*1024)
 	prependResponseBody(resp, prefix)
 	res := inspectUnparsedError(resp.StatusCode, headerRetryAfterMs)
-	if err != nil || len(prefix) > 64*1024 {
+	if err != nil || exceeded {
 		res.stopRetry = true // 无法确定拒绝原因，不换身份试探（仅允许原地请求体清洗）。
 		return res
 	}

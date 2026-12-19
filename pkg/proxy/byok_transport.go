@@ -20,7 +20,7 @@ import (
 )
 
 func collectConnectionHopHeaders(header http.Header) map[string]struct{} {
-	vals := header.Values("Connection")
+	vals := header.Values(model.HeaderConnection)
 	if len(vals) == 0 {
 		return nil
 	}
@@ -85,7 +85,7 @@ func buildBYOKOutboundHeaders(r *http.Request, route *byok.BYOKRoute, applyDefau
 		// 透传客户端头（剥离逐跳头、代理转发头与网关内部头），再覆盖协议鉴权与 Provider 自定义头
 		for k, vv := range r.Header {
 			if isHopByHopHeader(k) || isProxyForwardHeader(k) || isBYOKGatewayInternalHeader(k) ||
-				strings.EqualFold(k, "Host") || strings.EqualFold(k, "Content-Length") {
+				strings.EqualFold(k, "Host") || strings.EqualFold(k, model.HeaderContentLength) {
 				continue
 			}
 			if _, isConnHop := extraHopHeaders[strings.ToLower(k)]; isConnHop {
@@ -97,20 +97,20 @@ func buildBYOKOutboundHeaders(r *http.Request, route *byok.BYOKRoute, applyDefau
 		}
 	}
 	if applyDefaults {
-		header.Set("Content-Type", "application/json")
+		header.Set(model.HeaderContentType, model.ContentTypeJSON)
 		if stream {
-			header.Set("Accept", "text/event-stream")
+			header.Set(model.HeaderAccept, model.ContentTypeEventStream)
 		}
 	}
 	// /v1internal 入站携带的是宿主访问官方 Cloud Code 的 OAuth 令牌，禁止透传给 BYOK 上游
 	if r != nil && r.URL != nil && codec.IsCloudCodeEnvelope(r.URL.Path) {
-		header.Del("Authorization")
+		header.Del(model.HeaderAuthorization)
 	}
 	if route != nil {
 		byok.ApplyProviderAuth(header, route.Provider)
 		if route.Variant != nil && route.Variant.Fast {
 			// 仅用请求体声明档位，避免 fast 和 priority 两个别名在头与正文之间冲突。
-			header.Del("OpenAI-Service-Tier")
+			header.Del(model.HeaderOpenAIServiceTier)
 		}
 	}
 	stripInternalRequestHeaders(header)
@@ -133,13 +133,13 @@ func (p *byokPipeline) sendBYOKUpstreamRequest(req *http.Request, stream bool) (
 	p.applyVendorCacheAffinityHeadersForRequest(r, req, route.Provider, p.in.prepared.sessionID, p.in.isAuxTask)
 	// 网关需要解析响应，不能沿用客户端（或自定义头）的压缩协商。
 	// 优先请求明文，仍兼容不遵循 identity、主动返回 gzip 的上游。
-	req.Header.Set("Accept-Encoding", "identity")
+	req.Header.Set(model.HeaderAcceptEncoding, "identity")
 
 	resp, doErr := p.client.Do(req)
 	if doErr != nil {
 		return nil, &byokSendError{kind: upstreamErrTransport, err: doErr}
 	}
-	encoding := strings.ToLower(strings.TrimSpace(strings.Join(resp.Header.Values("Content-Encoding"), ",")))
+	encoding := strings.ToLower(strings.TrimSpace(strings.Join(resp.Header.Values(model.HeaderContentEncoding), ",")))
 	switch encoding {
 	case "", "identity":
 	case "gzip", "x-gzip":
@@ -152,13 +152,13 @@ func (p *byokPipeline) sendBYOKUpstreamRequest(req *http.Request, stream bool) (
 		resp.Body = &gzipReadCloser{Reader: decoded, underlying: origBody}
 		resp.Uncompressed = true
 		resp.ContentLength = -1
-		resp.Header.Del("Content-Length")
+		resp.Header.Del(model.HeaderContentLength)
 	default:
 		_ = resp.Body.Close()
 		return nil, &byokSendError{kind: upstreamErrDecompress, err: fmt.Errorf("上游响应解压失败: 不支持的上游 Content-Encoding: %s", encoding)}
 	}
 	// 解析与转码后回写的是明文，绝不能保留上游压缩标记。
-	resp.Header.Del("Content-Encoding")
+	resp.Header.Del(model.HeaderContentEncoding)
 	return resp, nil
 }
 
@@ -187,7 +187,7 @@ func (s *Server) executeBYOKWithRetries(
 			restoreBody, _ = json.Marshal(map[string]any{"error": map[string]any{"message": message}})
 			upstreamResp = &http.Response{
 				StatusCode:    http.StatusBadGateway,
-				Header:        http.Header{"Content-Type": {"application/json"}},
+				Header:        http.Header{model.HeaderContentType: {model.ContentTypeJSON}},
 				ContentLength: int64(len(restoreBody)),
 			}
 		}
@@ -215,7 +215,7 @@ func (s *Server) executeBYOKWithRetries(
 
 	// 明确拒绝可选参数时只重试一次，上游接受新请求后才发布缓存。
 	if upstreamResp.StatusCode == http.StatusBadRequest || upstreamResp.StatusCode == http.StatusUnprocessableEntity {
-		snippet, err := io.ReadAll(io.LimitReader(upstreamResp.Body, 4096))
+		snippet, err := io.ReadAll(io.LimitReader(upstreamResp.Body, maxUpstreamErrorPrefixBytes))
 		prependResponseBody(upstreamResp, snippet)
 		if err != nil {
 			return upstreamResp, upstreamBody
@@ -288,7 +288,7 @@ func vendorScopeURL(rawURL string) string {
 // 同一请求的重试共用匿名会话，结束时随管线释放。
 func (p *byokPipeline) anonOpenCodeSessionToken(r *http.Request, provider model.Provider, targetURL string) string {
 	if r != nil {
-		if reqID := strings.TrimSpace(r.Header.Get("X-Request-Id")); reqID != "" {
+		if reqID := strings.TrimSpace(r.Header.Get(model.HeaderXRequestID)); reqID != "" {
 			return "agy-studio-" + codec.DigestShortHex(provider.ID, vendorScopeURL(targetURL), "req", reqID)
 		}
 	}

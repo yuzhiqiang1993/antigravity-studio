@@ -7,7 +7,6 @@ import (
 	"sync"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	_ "modernc.org/sqlite"
 )
 
 // ConversationFilesMu 协调 Studio 内的会话数据库访问与物理删除，不约束宿主进程。

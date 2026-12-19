@@ -187,7 +187,7 @@ func parseDataURL(raw string) (mimeType, data string, ok bool) {
 	}
 	mimeType = strings.TrimSuffix(header, ";base64")
 	if mimeType == "" {
-		mimeType = "application/octet-stream"
+		mimeType = model.ContentTypeBinary
 	}
 	return mimeType, payload, true
 }

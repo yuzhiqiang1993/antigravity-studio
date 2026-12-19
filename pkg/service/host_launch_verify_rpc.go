@@ -77,10 +77,10 @@ func (s *StudioService) VerifyHostLaunchConfig(hostType string) (*model.HostLaun
 	if noProxy == "" {
 		noProxy = network.LookupHostLaunchNoProxyEnv()
 	}
-	gatewayEndpoint := extractPreviewEnv(preview.AutoEnv, "CLOUD_CODE_URL")
+	gatewayEndpoint := extractPreviewEnv(preview.AutoEnv, model.CloudCodeURLEnv)
 	if trimmedHost == "" && gatewayEndpoint == "" {
 		if port := s.gatewayPort(); port > 0 {
-			gatewayEndpoint = fmt.Sprintf("http://127.0.0.1:%d", port)
+			gatewayEndpoint = model.LoopbackHTTPURL(port)
 		}
 	}
 

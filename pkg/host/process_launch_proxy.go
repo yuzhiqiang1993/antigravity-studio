@@ -234,7 +234,7 @@ func (p *ProcessManager) PreviewHostLaunchContext(
 		if endpoint := strings.TrimSpace(p.managedLaunchEndpoint(norm)); endpoint != "" {
 			preview.AutoEnv = append(preview.AutoEnv, model.HostLaunchEnvItem{
 				ID:        model.HostLaunchInjectionEnvGateway,
-				Key:       "CLOUD_CODE_URL",
+				Key:       model.CloudCodeURLEnv,
 				Value:     endpoint,
 				Source:    "gateway",
 				Removable: false,
