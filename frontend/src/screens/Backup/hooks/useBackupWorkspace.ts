@@ -141,12 +141,16 @@ export function useBackupWorkspace() {
       notify.success(t('backupSyncSuccessNotice', { summary: res.status.last_sync_summary || t('backupActionUpToDate') }));
     } catch (err: unknown) {
       const msg = t('backupSyncFailed', { error: readErrorMessage(err) || t('commonError') });
+      // 部分数据可能已写入，清除旧预览并重新读取本机的实际状态。
+      setPreview(null);
+      dialogs.setShowSyncConfirm(false);
+      await Promise.allSettled([refreshStatus(), refreshAppStoresAfterSync()]);
       setErrorMsg(msg);
       notify.error(msg);
     } finally {
       setIsSyncing(false);
     }
-  }, [dialogs, scope, t]);
+  }, [dialogs, refreshStatus, scope, t]);
 
   const handleConfigSaved = useCallback((nextStatus: SyncTargetStatus) => {
     setStatus(nextStatus);

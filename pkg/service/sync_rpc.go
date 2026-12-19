@@ -243,12 +243,19 @@ func (s *StudioService) ExecuteSync(req model.SyncExecuteRequest) (model.SyncExe
 	if backupDir != "" {
 		nextState.LastBackupDir = backupDir
 	}
-	if localStore, err := s.syncLocalStore(); err == nil {
-		_ = localStore.SaveState(nextState)
-		cfg.Scope = req.Scope
-		_ = localStore.SaveTargetConfig(cfg)
+	if err := s.syncCoord.store.SaveState(nextState); err != nil {
+		return model.SyncExecuteResult{}, fmt.Errorf("远端已写入，但本机同步状态保存失败，请重新检查差异后再同步。%w", err)
 	}
-	status, _ := s.buildSyncTargetStatus()
+	if cfg.Scope != req.Scope {
+		cfg.Scope = req.Scope
+		if err := s.syncCoord.store.SaveTargetConfig(cfg); err != nil {
+			return model.SyncExecuteResult{}, fmt.Errorf("远端已写入，但本机同步范围保存失败。%w", err)
+		}
+	}
+	status, err := s.buildSyncTargetStatus()
+	if err != nil {
+		return model.SyncExecuteResult{}, fmt.Errorf("远端已写入，但读取本机同步状态失败。%w", err)
+	}
 	return model.SyncExecuteResult{
 		SyncedAt:        now,
 		AccountsAdded:   mergeRes.Added,
