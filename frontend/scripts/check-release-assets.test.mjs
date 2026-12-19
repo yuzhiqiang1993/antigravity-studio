@@ -61,7 +61,7 @@ test('accepts normal nested release assets, literals, licenses and SVG', async (
     'lucide-react-LICENSE.txt': 'Permission is hereby granted...',
     'assets/environment.js': 'export const label = "test coverage secrets";',
     'assets/latest.js': 'console.log("not a test file");',
-    'Inter-Medium.ttf': Buffer.from([0, 1, 0, 0]),
+    'Inter-Medium.woff2': Buffer.from('wOF2'),
     'bg-desktop.jpg': Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
   });
   const result = run(dist);
