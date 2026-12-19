@@ -1,4 +1,4 @@
-package service
+package quotas
 
 import (
 	"context"
@@ -20,8 +20,8 @@ func applyProbeOutcomeToRefreshResult(result *model.QuotaRefreshResult, outcome 
 }
 
 // RefreshAllWithOptions 刷新全部可刷新账号配额，并按需串行执行轻量推理探针检测 TOS 服务可用性。
-func (s *QuotaService) RefreshAllWithOptions(ctx context.Context, checkAvailability bool) (map[string]model.QuotaRefreshResult, error) {
-	if s == nil || s.accountStore == nil || s.refresher == nil {
+func (s *Service) RefreshAllWithOptions(ctx context.Context, checkAvailability bool) (map[string]model.QuotaRefreshResult, error) {
+	if s == nil || s.accountStore == nil || s.Refresher == nil {
 		return nil, fmt.Errorf("quota service not initialized")
 	}
 	if err := ctx.Err(); err != nil {
@@ -113,13 +113,13 @@ func (s *QuotaService) RefreshAllWithOptions(ctx context.Context, checkAvailabil
 }
 
 // RefreshAccountWithOptions 单独刷新指定账号配额，并严格按用户选择决定是否附带推理探针。
-func (s *QuotaService) RefreshAccountWithOptions(ctx context.Context, accountID string, checkAvailability bool) (*model.QuotaRefreshResult, error) {
+func (s *Service) RefreshAccountWithOptions(ctx context.Context, accountID string, checkAvailability bool) (*model.QuotaRefreshResult, error) {
 	return s.refreshAccount(ctx, accountID, true, &checkAvailability)
 }
 
 // CheckAccountAvailability 单独对指定账号发起反重力 TOS 服务可用性推理探针。
-func (s *QuotaService) CheckAccountAvailability(ctx context.Context, accountID string) (*model.AccountAvailabilityCheckResult, error) {
-	if s == nil || s.accountStore == nil || s.refresher == nil {
+func (s *Service) CheckAccountAvailability(ctx context.Context, accountID string) (*model.AccountAvailabilityCheckResult, error) {
+	if s == nil || s.accountStore == nil || s.Refresher == nil {
 		return nil, fmt.Errorf("quota service not initialized")
 	}
 	if err := ctx.Err(); err != nil {
@@ -143,13 +143,13 @@ func (s *QuotaService) CheckAccountAvailability(ctx context.Context, accountID s
 
 	callCtx, cancel := context.WithTimeout(ctx, accountRefreshTimeout)
 	defer cancel()
-	res, err := s.refresher.CheckAccountAvailability(callCtx, *account)
+	res, err := s.Refresher.CheckAccountAvailability(callCtx, *account)
 	if err != nil {
 		return nil, err
 	}
-	if res != nil && s.onUpstreamOutcome != nil && res.Status == model.AvailabilityProbeAvailable && callCtx.Err() == nil {
+	if res != nil && s.OnUpstreamOutcome != nil && res.Status == model.AvailabilityProbeAvailable && callCtx.Err() == nil {
 		if latest, getErr := s.accountStore.GetAccount(callCtx, accountID); getErr == nil && latest != nil {
-			s.onUpstreamOutcome(latest, nil)
+			s.OnUpstreamOutcome(latest, nil)
 		}
 	}
 	return res, nil

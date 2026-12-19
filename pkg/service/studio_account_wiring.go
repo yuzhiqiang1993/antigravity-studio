@@ -14,6 +14,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/quota"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/quotas"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
@@ -63,12 +64,12 @@ func wireQuotaAndCatalogServices(svc *StudioService) {
 	if accountStore != nil {
 		quotaFetcher.SetProjectIDResolvedCallback(accountStore.UpdateCloudCodeProjectID)
 	}
-	svc.quotaService = NewQuotaService(quotaFetcher, accountStore, proxyServer, svc.accountPool, eventBus)
-	svc.quotaService.onRelayEligibilityChanged = svc.enforceRelayAccountCountGuard
-	svc.quotaService.onQuotaCommitted = func(string) {
+	svc.quotaService = quotas.New(quotaFetcher, accountStore, proxyServer, svc.accountPool, eventBus)
+	svc.quotaService.OnRelayEligibilityChanged = svc.enforceRelayAccountCountGuard
+	svc.quotaService.OnQuotaCommitted = func(string) {
 		svc.hud.EnqueuePush(svc.cdpManager, "")
 	}
-	svc.quotaService.onUpstreamOutcome = func(account *model.AccountInfo, err error) {
+	svc.quotaService.OnUpstreamOutcome = func(account *model.AccountInfo, err error) {
 		observeQuotaUpstreamOutcome(svc, account, err)
 	}
 	svc.catalogProbe = catalog.NewProbe(clientRegistry, userAgentProvider)
@@ -77,9 +78,31 @@ func wireQuotaAndCatalogServices(svc *StudioService) {
 	})
 }
 
+func wireQuotaPolling(svc *StudioService) {
+	proxyServer := svc.proxyServer
+	svc.quotaPoller = quota.NewQuotaPollerWithRefresher(
+		svc.quotaService.Refresher,
+		svc.accountStore,
+		svc.configStore,
+		func() []model.AccountInfo {
+			if proxyServer == nil || proxyServer.GetInFlightRegistry() == nil {
+				return nil
+			}
+			return activeQuotaAccounts(svc.accountStore, proxyServer.GetInFlightRegistry().GetActiveSessions())
+		},
+	)
+	svc.quotaPoller.SetIdleDetector(func() bool {
+		return isQuotaPollerBackgroundIdle(svc, proxyServer, svc.accountStore)
+	})
+	if proxyServer != nil {
+		proxyServer.SetOnTrafficResumed(svc.quotaPoller.Wake)
+	}
+	svc.quotaService.RefreshStateProvider = svc.quotaPoller.RefreshState
+}
+
 func wireHostAndAuthServices(svc *StudioService) {
 	accountStore, eventBus := svc.accountStore, svc.eventBus
-	proxyServer, clientRegistry := svc.proxyServer, svc.clientRegistry
+	clientRegistry := svc.clientRegistry
 	svc.hostAccountSync = account.NewHostAccountSyncService(
 		svc.systemCredentials,
 		accountStore,
@@ -139,25 +162,7 @@ func wireHostAndAuthServices(svc *StudioService) {
 		},
 	})
 
-	svc.quotaPoller = quota.NewQuotaPollerWithRefresher(
-		svc.quotaService.refresher,
-		accountStore,
-		svc.configStore,
-		func() []model.AccountInfo {
-			if proxyServer == nil || proxyServer.GetInFlightRegistry() == nil {
-				return nil
-			}
-			return activeQuotaAccounts(accountStore, proxyServer.GetInFlightRegistry().GetActiveSessions())
-		},
-	)
-	svc.quotaPoller.SetIdleDetector(func() bool {
-		return isQuotaPollerBackgroundIdle(svc, proxyServer, accountStore)
-	})
-	if proxyServer != nil {
-		proxyServer.SetOnTrafficResumed(svc.quotaPoller.Wake)
-	}
-	svc.quotaService.refreshStateProvider = svc.quotaPoller.RefreshState
-
+	wireQuotaPolling(svc)
 	svc.accountWake = auth.NewAccountWakeRunner(
 		svc.identities,
 		accountStore,

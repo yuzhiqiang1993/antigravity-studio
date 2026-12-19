@@ -20,6 +20,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/quota"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/quotas"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
@@ -90,7 +91,7 @@ func TestQuotaServiceRefreshAllDisablesInferenceProbeAndCapsConcurrency(t *testi
 
 	fetcher := quota.NewFetcher(nil, nil, network.NewRegistry(), fixtureQuotaUserAgent)
 	fetcher.SetProjectIDResolvedCallback(accountStore.UpdateCloudCodeProjectID)
-	svc := NewQuotaService(fetcher, accountStore, nil, nil, nil)
+	svc := quotas.New(fetcher, accountStore, nil, nil, nil)
 
 	results, err := svc.RefreshAll(context.Background())
 	if err != nil {
@@ -194,7 +195,7 @@ func TestQuotaServiceRefreshAccountProbesOnlySuspendedAccounts(t *testing.T) {
 		trayNotifications.Add(1)
 	})
 	defer unsub()
-	svc := NewQuotaService(quota.NewFetcher(nil, nil, network.NewRegistry(), fixtureQuotaUserAgent), accountStore, nil, nil, eventBus)
+	svc := quotas.New(quota.NewFetcher(nil, nil, network.NewRegistry(), fixtureQuotaUserAgent), accountStore, nil, nil, eventBus)
 
 	beforeHealthy := trayNotifications.Load()
 	resHealthy, err := svc.RefreshAccount(context.Background(), "healthy")
@@ -265,7 +266,7 @@ func TestRestrictedSingleDuringQuotaBatchWaitsForOwnRecheck(t *testing.T) {
 			}
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 		})
-		svc := NewQuotaService(quota.NewFetcher(nil, nil, registry, fixtureQuotaUserAgent), accounts, nil, nil, nil)
+		svc := quotas.New(quota.NewFetcher(nil, nil, registry, fixtureQuotaUserAgent), accounts, nil, nil, nil)
 		// 1. RefreshAll 跳过已确认封禁账号，零上游请求。
 		batchResults, err := svc.RefreshAll(context.Background())
 		if err != nil || !batchResults[acc.ID].Skipped || loads.Load() != 0 {

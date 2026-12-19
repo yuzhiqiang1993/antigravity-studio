@@ -243,7 +243,7 @@ func applyAuxiliaryUsage(
 	// 与网关一致：空 usage 或仅有总量不计价，显式零分项仍是已知用量。
 	hasPricedUsage := usage.InputTokens != nil || usage.OutputTokens != nil ||
 		usage.CacheReadTokens != nil || usage.CacheWriteTokens != nil || usage.ReasoningTokens != nil
-	snapshot := s.pricing.currentSnapshot()
+	snapshot := s.pricing.CurrentSnapshot()
 	if snapshot == nil || !hasPricedUsage {
 		return
 	}

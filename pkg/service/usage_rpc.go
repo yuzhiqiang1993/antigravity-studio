@@ -3,10 +3,8 @@ package service
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -15,6 +13,8 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/usage"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/pricebook"
 )
 
 // startActivityLogPruner 启动活动日志保留清理循环：启动即清理一轮，随后每小时一次。
@@ -83,7 +83,7 @@ func (s *StudioService) GetUsageStats(timeRange string, customRange *model.Custo
 
 // RefreshUsageStats 绕过汇总缓存及扫描间隔，供用量页手动刷新。
 func (s *StudioService) RefreshUsageStats(timeRange string, customRange *model.CustomDateRange, filters *model.UsageFilter) (*model.UsageStats, error) {
-	maybeSyncPricingOnManualRefresh(s)
+	s.pricing.RefreshOnDemand()
 	return queryUsageStats(s, timeRange, customRange, filters, true)
 }
 
@@ -96,10 +96,10 @@ func newUsageRepository(s *StudioService, pricing *store.PricingCatalog) *usage.
 }
 
 func queryUsageStats(s *StudioService, timeRange string, customRange *model.CustomDateRange, filters *model.UsageFilter, force bool) (*model.UsageStats, error) {
-	s.pricing.commitMu.Lock()
-	pricing, err := pricingSnapshotLocked(s)
+	s.pricing.CommitMu.Lock()
+	pricing, err := s.pricing.ReloadLocked()
 	repo := s.usageRepo
-	s.pricing.commitMu.Unlock()
+	s.pricing.CommitMu.Unlock()
 	if err != nil {
 		return nil, err
 	}
@@ -115,107 +115,15 @@ func queryUsageStats(s *StudioService, timeRange string, customRange *model.Cust
 	return stats, nil
 }
 
-func pricingSnapshot(s *StudioService) (*store.PricingCatalog, error) {
-	s.pricing.commitMu.Lock()
-	defer s.pricing.commitMu.Unlock()
-	return pricingSnapshotLocked(s)
-}
-
-// 调用方持有 pricing.commitMu；配置必须在锁内读取，不能发布并发保存前的旧配置。
-func pricingSnapshotLocked(s *StudioService) (*store.PricingCatalog, error) {
-	var cfg model.AppConfig
-	if s.configStore != nil {
-		cfg = s.configStore.Get()
-	}
-	path := ""
-	if cfg.CustomPricingPath != nil {
-		path = *cfg.CustomPricingPath
-	}
-	aliases := make(map[string][]string)
-	for _, canonical := range cfg.CanonicalModels {
-		if len(canonical.PricingAliases) > 0 {
-			aliases[canonical.CanonicalModelID] = canonical.PricingAliases
-		}
-	}
-	providerNamespaces := store.BuildProviderPricingNamespaces(cfg.Providers)
-	if s.pricing.catalog == nil {
-		s.pricing.catalog = store.NewPricingCatalog(s.paths, s.identities)
-	}
-	catalog := s.pricing.catalog
-	if err := catalog.ConfigureWithOverrides(path, aliases, cfg.PricingOverrides, providerNamespaces); err != nil {
-		if path != "" || !errors.Is(err, os.ErrNotExist) {
-			if s.proxyServer != nil {
-				s.proxyServer.SetPricingCatalog(nil)
-			}
-			return nil, fmt.Errorf("configure usage pricing: %w", err)
-		}
-		// 默认文件缺失不复用上次的价格，也不替换目录，以便下次查询重试原路径；
-		// 仍保留显式别名与用户自定义/免费覆盖规则。
-		catalog = store.NewPricingCatalogFromJSON(nil)
-		if cfgErr := catalog.ConfigureWithOverrides("", aliases, cfg.PricingOverrides, providerNamespaces); cfgErr != nil {
-			if s.proxyServer != nil {
-				s.proxyServer.SetPricingCatalog(nil)
-			}
-			return nil, fmt.Errorf("configure usage pricing: %w", cfgErr)
-		}
-	}
-	snapshot := catalog.Snapshot()
-	if s.proxyServer != nil {
-		s.proxyServer.SetPricingCatalog(snapshot)
-	}
-	return snapshot, nil
-}
-
 // SearchPricingCatalog 在当前生效的费率目录中搜索参考模型单价，供计费覆盖配置弹窗筛选。
 func (s *StudioService) SearchPricingCatalog(query string, limit int) ([]model.PricingCatalogCandidate, error) {
-	snapshot, err := pricingSnapshot(s)
-	if err != nil {
-		return nil, err
-	}
-	if snapshot == nil {
-		return []model.PricingCatalogCandidate{}, nil
-	}
-	results := snapshot.SearchRates(query, limit)
-	if results == nil {
-		return []model.PricingCatalogCandidate{}, nil
-	}
-	return results, nil
+	return s.pricing.SearchPricingCatalog(query, limit)
 }
 
 // SetModelPricingOverride 为指定计价键保存或清除（override == nil）自定义计费覆盖规则，
 // 并立即发布新费率快照以重算历史与实时用量成本。
 func (s *StudioService) SetModelPricingOverride(targetKey string, override *model.ModelPricingOverride) error {
-	cleanKey := strings.ToLower(strings.TrimSpace(targetKey))
-	if cleanKey == "" {
-		return fmt.Errorf("计价键不能为空")
-	}
-	var normalized model.ModelPricingOverride
-	if override != nil {
-		var err error
-		normalized, _, err = store.NormalizePricingOverride(*override)
-		if err != nil {
-			return fmt.Errorf("计费配置无效: %w", err)
-		}
-	}
-	if _, err := s.updateConfig(func(cfg *model.AppConfig) error {
-		if override == nil {
-			if len(cfg.PricingOverrides) > 0 {
-				delete(cfg.PricingOverrides, cleanKey)
-			}
-			return nil
-		}
-		if cfg.PricingOverrides == nil {
-			cfg.PricingOverrides = make(map[string]model.ModelPricingOverride)
-		}
-		cfg.PricingOverrides[cleanKey] = normalized
-		return nil
-	}); err != nil {
-		return err
-	}
-	if _, err := pricingSnapshot(s); err != nil {
-		return err
-	}
-	return nil
+	return s.pricing.SetModelPricingOverride(targetKey, override)
 }
 
 // =========================================================================
@@ -249,11 +157,11 @@ func (s *StudioService) GetActivityLogs(query *model.ActivityQuery) (*model.Acti
 
 // enrichActivityLogsPricing 读时按当前最新费率快照（含刚同步的新目录与用户 PricingOverrides）
 // 重算过期或未定价的日志费用投影，使活动日志页与用量大盘/HUD 保持一致。
-func enrichActivityLogsPricing(pricing *pricingCoordinator, logs []model.ActivityLog) {
+func enrichActivityLogsPricing(pricing *pricebook.Coordinator, logs []model.ActivityLog) {
 	if pricing == nil || len(logs) == 0 {
 		return
 	}
-	snapshot := pricing.currentSnapshot()
+	snapshot := pricing.CurrentSnapshot()
 	if snapshot == nil {
 		return
 	}

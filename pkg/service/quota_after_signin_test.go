@@ -9,6 +9,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/quota"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/quotas"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
@@ -38,7 +39,7 @@ func TestRefreshQuotaAfterSignInFetchesImmediately(t *testing.T) {
 	}
 	svc := &StudioService{
 		accountStore: accountStore,
-		quotaService: NewQuotaService(quota.NewFetcher(nil, nil, network.NewRegistry(), fixtureQuotaUserAgent), accountStore, nil, nil, nil),
+		quotaService: quotas.New(quota.NewFetcher(nil, nil, network.NewRegistry(), fixtureQuotaUserAgent), accountStore, nil, nil, nil),
 	}
 	svc.lifecycle.BeginStart()
 	defer CloseStudioService(svc)

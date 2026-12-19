@@ -53,6 +53,8 @@ var allowedImports = map[string][]string{
 	"pkg/host/statedb":    {"pkg/sqliteutil", "pkg/limitio", "pkg/model", "pkg/session"},
 
 	"pkg/service": {
+		"pkg/service/internal/pricebook",
+		"pkg/service/internal/quotas",
 		"pkg/service/internal/nodechecks",
 		"pkg/service/internal/syncmgr",
 		"pkg/service/internal/lifecycle",
@@ -78,6 +80,8 @@ var allowedImports = map[string][]string{
 	"pkg/service/internal/lifecycle":    {},
 	"pkg/service/internal/syncmgr":      {"pkg/model", "pkg/network", "pkg/service/internal/lifecycle", "pkg/store", "pkg/syncvault"},
 	"pkg/service/internal/nodechecks":   {"pkg/limitio", "pkg/model", "pkg/network", "pkg/network/nodecheck", "pkg/service/internal/lifecycle", "pkg/store"},
+	"pkg/service/internal/quotas":       {"pkg/model", "pkg/network", "pkg/pool", "pkg/proxy", "pkg/quota", "pkg/store"},
+	"pkg/service/internal/pricebook":    {"pkg/limitio", "pkg/model", "pkg/network", "pkg/service/internal/lifecycle", "pkg/store"},
 }
 
 // 跨平台文件不会同时编译，在白名单上检查依赖环，禁止引入反向授权。

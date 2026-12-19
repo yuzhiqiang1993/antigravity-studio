@@ -1,4 +1,4 @@
-package service
+package quotas
 
 import (
 	"context"
@@ -13,6 +13,8 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/quota"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
+
+func fixtureQuotaUserAgent() string { return "quota-test/1" }
 
 // 凭据恢复后重新拉取成功，账号必须从 EXPIRED 回到 ACTIVE，并清除失效原因。
 func TestQuotaSuccessClearsExpiredStatus(t *testing.T) {
@@ -36,7 +38,7 @@ func TestQuotaSuccessClearsExpiredStatus(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new account store: %v", err)
 	}
-	service := NewQuotaService(quota.NewFetcher(nil, nil, network.NewRegistry(), fixtureQuotaUserAgent), accountStore, nil, nil, nil)
+	service := New(quota.NewFetcher(nil, nil, network.NewRegistry(), fixtureQuotaUserAgent), accountStore, nil, nil, nil)
 
 	expiredReason := "HTTP 401 Unauthorized: Access Token 已失效"
 	account := model.AccountInfo{
@@ -108,7 +110,7 @@ func TestQuotaSuccessKeepsNonCredentialFailure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new account store: %v", err)
 	}
-	service := NewQuotaService(quota.NewFetcher(nil, nil, network.NewRegistry()), accountStore, nil, nil, nil)
+	service := New(quota.NewFetcher(nil, nil, network.NewRegistry()), accountStore, nil, nil, nil)
 
 	banned := "account banned by upstream"
 	account := model.AccountInfo{
@@ -185,7 +187,7 @@ func TestQuotaServiceRefreshAllSkipsAccountsNeedingReauth(t *testing.T) {
 		t.Fatalf("save reauthed snapshot: %v", err)
 	}
 
-	service := NewQuotaService(quota.NewFetcher(nil, nil, network.NewRegistry(), fixtureQuotaUserAgent), accountStore, nil, nil, nil)
+	service := New(quota.NewFetcher(nil, nil, network.NewRegistry(), fixtureQuotaUserAgent), accountStore, nil, nil, nil)
 	results, err := service.RefreshAll(context.Background())
 	if err != nil {
 		t.Fatalf("RefreshAll: %v", err)
@@ -239,7 +241,7 @@ func TestQuotaServiceRefreshAllSkipsAccountsNeedingReauth(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("save only-exp: %v", err)
 	}
-	onlyExpSvc := NewQuotaService(quota.NewFetcher(nil, nil, network.NewRegistry(), fixtureQuotaUserAgent), onlyExpiredStore, nil, nil, nil)
+	onlyExpSvc := New(quota.NewFetcher(nil, nil, network.NewRegistry(), fixtureQuotaUserAgent), onlyExpiredStore, nil, nil, nil)
 	onlyResults, err := onlyExpSvc.RefreshAll(context.Background())
 	if err != nil {
 		t.Fatalf("only-expired RefreshAll: %v", err)
@@ -281,7 +283,7 @@ func TestQuotaSuccessClearsStale401EOFErrorOnActiveAccount(t *testing.T) {
 		}
 	}
 
-	service := NewQuotaService(nil, accountStore, nil, nil, nil)
+	service := New(nil, accountStore, nil, nil, nil)
 
 	if changed := service.syncCredentialState(model.QuotaUpdateEvent{
 		AccountID: "acc-stale-eof",

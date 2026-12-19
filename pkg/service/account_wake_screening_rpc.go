@@ -408,3 +408,8 @@ func refreshAccountTokenWithMode(s *StudioService, ctx context.Context, refreshT
 	}
 	return accessToken, nil
 }
+
+// ClaimAccountBankedQuotaReset 为指定账号核销一枚预存配额重置券并返回最新配额快照。
+func (s *StudioService) ClaimAccountBankedQuotaReset(accountID string, resetID string) (*model.AccountQuotaSnapshot, error) {
+	return s.quotaService.ClaimBankedQuotaReset(s.operationContext(), accountID, resetID)
+}

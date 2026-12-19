@@ -16,6 +16,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/quotas"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
@@ -415,8 +416,8 @@ func TestRelayPoolEmptyOrHostOnlyAutoDisablesAndBlocksEnable(t *testing.T) {
 		svc.enforceRelayAccountCountGuard()
 	})
 	svc.hostAccountSync.RecordObservedHostEmail(model.HostTypeApp, host.Profile.Email)
-	qs := NewQuotaService(nil, as, nil, ap, bus)
-	qs.onRelayEligibilityChanged = svc.enforceRelayAccountCountGuard
+	qs := quotas.New(nil, as, nil, ap, bus)
+	qs.OnRelayEligibilityChanged = svc.enforceRelayAccountCountGuard
 	svc.quotaService = qs
 
 	// 1. 两个账号都在池中：允许开启调度。

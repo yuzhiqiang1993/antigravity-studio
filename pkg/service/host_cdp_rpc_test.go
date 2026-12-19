@@ -924,7 +924,7 @@ func TestOptimizePromptViaService(t *testing.T) {
 
 func TestRecordPromptOptimizeAttemptBoundaries(t *testing.T) {
 	svc, _ := newTestStudioServiceForCDP(t)
-	svc.pricing.catalog = store.NewPricingCatalogFromJSON([]byte(`{"gemini-3-flash":{"input":1,"output":2,"reasoning":2}}`))
+	svc.pricing.Catalog = store.NewPricingCatalogFromJSON([]byte(`{"gemini-3-flash":{"input":1,"output":2,"reasoning":2}}`))
 	// 复用组合根的落盘通知入口，不启动 HUD worker 或连接真实宿主。
 	persisted := make(chan struct{}, 1)
 	svc.activityStore.SetRecordListener(func(row *model.ActivityLog) {
@@ -1129,7 +1129,7 @@ func TestComposerHUDFourTierTPSFallbackAndSessionDB(t *testing.T) {
 			"reasoning": 10.0
 		}
 	}`
-	svc.pricing.catalog = store.NewPricingCatalogFromJSON([]byte(pricingJSON))
+	svc.pricing.Catalog = store.NewPricingCatalogFromJSON([]byte(pricingJSON))
 
 	// 1. L1 多轮整体均值兜底：第 3 轮缺失 TTFT/耗时/TPS 且存在限流失败记录时，只取有效成功轮次的会话均值（不被 429 短延迟拉低）
 	const convTPS = "conv-tps-backtrack-01"
@@ -1322,7 +1322,7 @@ func TestComposerHUDFourTierTPSFallbackAndSessionDB(t *testing.T) {
 
 func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 	svc, paths := newTestStudioServiceForCDP(t)
-	proxySrv := proxy.NewServer(svc.configStore, svc.accountStore, svc.activityStore, svc.accountPool, svc.pricing.catalog, nil)
+	proxySrv := proxy.NewServer(svc.configStore, svc.accountStore, svc.activityStore, svc.accountPool, svc.pricing.Catalog, nil)
 	t.Cleanup(func() {
 		_ = proxySrv.Stop()
 	})
@@ -1335,7 +1335,7 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 		StudioServiceDependencies{
 			Paths:          paths,
 			EventBus:       svc.eventBus,
-			PricingCatalog: svc.pricing.catalog,
+			PricingCatalog: svc.pricing.Catalog,
 		},
 	)
 	isolateTestHostProcesses(svcWithProxy.hostManager)
@@ -1836,7 +1836,7 @@ func waitForHUDPush(ch <-chan string, want string, timeout time.Duration) bool {
 
 func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 	baseSvc, paths := newTestStudioServiceForCDP(t)
-	proxySrv := proxy.NewServer(baseSvc.configStore, baseSvc.accountStore, baseSvc.activityStore, baseSvc.accountPool, baseSvc.pricing.catalog, nil)
+	proxySrv := proxy.NewServer(baseSvc.configStore, baseSvc.accountStore, baseSvc.activityStore, baseSvc.accountPool, baseSvc.pricing.Catalog, nil)
 	t.Cleanup(func() {
 		_ = proxySrv.Stop()
 	})
@@ -1855,7 +1855,7 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 		StudioServiceDependencies{
 			Paths:          paths,
 			EventBus:       baseSvc.eventBus,
-			PricingCatalog: baseSvc.pricing.catalog,
+			PricingCatalog: baseSvc.pricing.Catalog,
 			ParentSessionResolver: func(id string) string {
 				return parentByChild[id]
 			},
@@ -2290,7 +2290,7 @@ func makeStepMetadataProto(createdMs int64, toolName string) []byte {
 
 func TestStudioOverviewIgnoresUnproxiedSessions(t *testing.T) {
 	baseSvc, paths := newTestStudioServiceForCDP(t)
-	proxySrv := proxy.NewServer(baseSvc.configStore, baseSvc.accountStore, baseSvc.activityStore, baseSvc.accountPool, baseSvc.pricing.catalog, nil)
+	proxySrv := proxy.NewServer(baseSvc.configStore, baseSvc.accountStore, baseSvc.activityStore, baseSvc.accountPool, baseSvc.pricing.Catalog, nil)
 	t.Cleanup(func() {
 		_ = proxySrv.Stop()
 	})
@@ -2303,7 +2303,7 @@ func TestStudioOverviewIgnoresUnproxiedSessions(t *testing.T) {
 		StudioServiceDependencies{
 			Paths:          paths,
 			EventBus:       baseSvc.eventBus,
-			PricingCatalog: baseSvc.pricing.catalog,
+			PricingCatalog: baseSvc.pricing.Catalog,
 		},
 	)
 	isolateTestHostProcesses(svc.hostManager)
@@ -2469,7 +2469,7 @@ func TestStudioOverviewIgnoresUnproxiedSessions(t *testing.T) {
 
 func TestComposerHUDLocalizationAndHotLanguageSwitch(t *testing.T) {
 	baseSvc, paths := newTestStudioServiceForCDP(t)
-	proxySrv := proxy.NewServer(baseSvc.configStore, baseSvc.accountStore, baseSvc.activityStore, baseSvc.accountPool, baseSvc.pricing.catalog, nil)
+	proxySrv := proxy.NewServer(baseSvc.configStore, baseSvc.accountStore, baseSvc.activityStore, baseSvc.accountPool, baseSvc.pricing.Catalog, nil)
 	t.Cleanup(func() {
 		_ = proxySrv.Stop()
 	})
@@ -2482,7 +2482,7 @@ func TestComposerHUDLocalizationAndHotLanguageSwitch(t *testing.T) {
 		StudioServiceDependencies{
 			Paths:          paths,
 			EventBus:       baseSvc.eventBus,
-			PricingCatalog: baseSvc.pricing.catalog,
+			PricingCatalog: baseSvc.pricing.Catalog,
 		},
 	)
 	isolateTestHostProcesses(svc.hostManager)
@@ -2930,7 +2930,7 @@ func TestPromptOptimizeHostIsolationFeedbackAndThrottle(t *testing.T) {
 
 func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testing.T) {
 	baseSvc, paths := newTestStudioServiceForCDP(t)
-	proxySrv := proxy.NewServer(baseSvc.configStore, baseSvc.accountStore, baseSvc.activityStore, baseSvc.accountPool, baseSvc.pricing.catalog, nil)
+	proxySrv := proxy.NewServer(baseSvc.configStore, baseSvc.accountStore, baseSvc.activityStore, baseSvc.accountPool, baseSvc.pricing.Catalog, nil)
 	t.Cleanup(func() { _ = proxySrv.Stop() })
 
 	svc := NewStudioServiceWithDependencies(
@@ -2942,7 +2942,7 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 		StudioServiceDependencies{
 			Paths:          paths,
 			EventBus:       baseSvc.eventBus,
-			PricingCatalog: baseSvc.pricing.catalog,
+			PricingCatalog: baseSvc.pricing.Catalog,
 		},
 	)
 	isolateTestHostProcesses(svc.hostManager)
@@ -3184,7 +3184,7 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 	// 5. Antigravity App 2.34+ 从未经过网关（无 ObservedHostEmail、无 state.vscdb），
 	// 仅在系统凭据库（Keychain / Credential Manager）持有登录凭据时，同样能识别当前账号与额度
 	svc2, paths2 := newTestStudioServiceForCDP(t)
-	proxySrv2 := proxy.NewServer(svc2.configStore, svc2.accountStore, svc2.activityStore, svc2.accountPool, svc2.pricing.catalog, nil)
+	proxySrv2 := proxy.NewServer(svc2.configStore, svc2.accountStore, svc2.activityStore, svc2.accountPool, svc2.pricing.Catalog, nil)
 	t.Cleanup(func() { _ = proxySrv2.Stop() })
 	appSvc := NewStudioServiceWithDependencies(
 		svc2.configStore,
@@ -3196,7 +3196,7 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 			Paths:                 paths2,
 			SystemCredentialStore: fakeSystemCredStoreForTest{payload: []byte(account.BuildCredentialPayload(hostOwner, true))},
 			EventBus:              svc2.eventBus,
-			PricingCatalog:        svc2.pricing.catalog,
+			PricingCatalog:        svc2.pricing.Catalog,
 		},
 	)
 	isolateTestHostProcesses(appSvc.hostManager)
@@ -3575,7 +3575,7 @@ func TestComposerHUDDecisionReasonCodePriority(t *testing.T) {
 
 func TestComposerHUDSubagentQuotaAndStalePreservation(t *testing.T) {
 	baseSvc, paths := newTestStudioServiceForCDP(t)
-	proxySrv := proxy.NewServer(baseSvc.configStore, baseSvc.accountStore, baseSvc.activityStore, baseSvc.accountPool, baseSvc.pricing.catalog, nil)
+	proxySrv := proxy.NewServer(baseSvc.configStore, baseSvc.accountStore, baseSvc.activityStore, baseSvc.accountPool, baseSvc.pricing.Catalog, nil)
 	t.Cleanup(func() { _ = proxySrv.Stop() })
 	svc := NewStudioServiceWithDependencies(
 		baseSvc.configStore,
@@ -3586,7 +3586,7 @@ func TestComposerHUDSubagentQuotaAndStalePreservation(t *testing.T) {
 		StudioServiceDependencies{
 			Paths:          paths,
 			EventBus:       baseSvc.eventBus,
-			PricingCatalog: baseSvc.pricing.catalog,
+			PricingCatalog: baseSvc.pricing.Catalog,
 		},
 	)
 	isolateTestHostProcesses(svc.hostManager)

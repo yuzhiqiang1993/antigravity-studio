@@ -31,7 +31,7 @@ func (s *StudioService) updateConfig(mutator func(*model.AppConfig) error) (mode
 }
 
 func (s *StudioService) updateConfigWithAccounts(mutator func(*model.AppConfig, []model.AccountInfo) error) (model.AppConfig, error) {
-	s.pricing.commitMu.Lock()
+	s.pricing.CommitMu.Lock()
 	prevLang := ""
 	prevThemeMode := ""
 	if s.configStore != nil {
@@ -55,7 +55,7 @@ func (s *StudioService) updateConfigWithAccounts(mutator func(*model.AppConfig, 
 		cfg.AccountPoolRelayConfig = relay
 		return nil
 	}); err != nil {
-		s.pricing.commitMu.Unlock()
+		s.pricing.CommitMu.Unlock()
 		return model.AppConfig{}, err
 	}
 	committed := s.configStore.Get()
@@ -71,7 +71,7 @@ func (s *StudioService) updateConfigWithAccounts(mutator func(*model.AppConfig, 
 	if s.eventBus != nil {
 		s.eventBus.EmitConfigChanged(committed)
 	}
-	s.pricing.commitMu.Unlock()
+	s.pricing.CommitMu.Unlock()
 	if prevThemeMode != "" && prevThemeMode != nextThemeMode {
 		if hook := s.desktopHostBridge().SetThemeMode; hook != nil {
 			hook(nextThemeMode)
@@ -147,7 +147,7 @@ func (s *StudioService) SaveConfig(cfg model.AppConfig) error {
 	}
 	var pricingErr error
 	if s.proxyServer != nil {
-		_, pricingErr = pricingSnapshot(s)
+		_, pricingErr = s.pricing.Reload()
 	}
 	if relayChanged {
 		s.applyRelayConfig()

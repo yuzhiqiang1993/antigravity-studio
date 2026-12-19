@@ -172,7 +172,7 @@ func initializeProxyCatalog(svc *StudioService) {
 		proxyServer.SetOfficialCatalogHostProvider(func() model.HostType {
 			return effectiveOfficialCatalogHost(svc)
 		})
-		if _, err := pricingSnapshot(svc); err != nil {
+		if _, err := svc.pricing.Reload(); err != nil {
 			log.Printf("[Pricing] 初始化计价失败: %v", err)
 		}
 	}

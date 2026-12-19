@@ -52,8 +52,8 @@ func persistCustomRuntimeModelIDs(s *StudioService, officialIDs map[string]bool)
 	if s.configStore == nil || len(officialIDs) == 0 {
 		return nil
 	}
-	s.pricing.commitMu.Lock()
-	defer s.pricing.commitMu.Unlock()
+	s.pricing.CommitMu.Lock()
+	defer s.pricing.CommitMu.Unlock()
 	changed, err := s.configStore.ReconcileCustomRuntimeModelIDs(officialIDs)
 	if err != nil || !changed {
 		return err

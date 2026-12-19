@@ -287,10 +287,10 @@ func TestNewStudioServiceConstructionIsInert(t *testing.T) {
 	if svc.hostSup.Watcher != nil || svc.hostSup.ReconcilerStop != nil {
 		t.Fatal("constructor started host background work")
 	}
-	if svc.paths != paths || svc.eventBus != bus || svc.pricing.catalog != pricing {
+	if svc.paths != paths || svc.eventBus != bus || svc.pricing.Catalog != pricing {
 		t.Fatal("constructor did not retain injected process dependencies")
 	}
-	if svc.quotaService == nil || svc.quotaService.refresher == nil || svc.quotaPoller == nil {
+	if svc.quotaService == nil || svc.quotaService.Refresher == nil || svc.quotaPoller == nil {
 		t.Fatal("constructor did not assemble the shared quota refresh pipeline")
 	}
 
@@ -885,8 +885,9 @@ func newUsagePricingService(t *testing.T, pricing *store.PricingCatalog) *Studio
 	repo := usage.NewUsageRepository(session.NewReader(), paths, pricing, nil)
 	repo.SetDB(activity.DB())
 	t.Cleanup(func() { _ = repo.Close() })
-	return &StudioService{paths: paths, configStore: config, activityStore: activity,
-		pricing: pricingCoordinator{catalog: pricing}, usageRepo: repo, proxyServer: &proxy.Server{}}
+	svc := &StudioService{paths: paths, configStore: config, activityStore: activity, usageRepo: repo, proxyServer: &proxy.Server{}}
+	svc.pricing = newPriceBook(svc, pricing)
+	return svc
 }
 
 func TestStudioServiceUsageManualRefreshBypassesSummary(t *testing.T) {
@@ -1218,8 +1219,8 @@ func TestStudioServiceSyncPricingCatalogAndExchangeRate(t *testing.T) {
 		StudioServiceDependencies{Paths: paths, PricingCatalog: pricing},
 	)
 	defer CloseStudioService(svc)
-	svc.pricing.catalogURL = catalogServer.URL
-	svc.pricing.exchangeURLs = []string{fxServer.URL}
+	svc.pricing.CatalogURL = catalogServer.URL
+	svc.pricing.ExchangeURLs = []string{fxServer.URL}
 
 	// 同步前本地无目录，gemini-4-neon-xhigh 未定价，汇率使用默认 7.25
 	before, err := svc.GetUsageStats("24h", nil, nil)
@@ -1232,11 +1233,11 @@ func TestStudioServiceSyncPricingCatalogAndExchangeRate(t *testing.T) {
 
 	// 1. 远端同步最新 models.dev 费率目录（含 google/gemini-4-neon）与汇率
 	setCatalogBody(`{"google":{"models":{"gemini-4-neon":{"cost":{"input":3,"output":15,"cache_read":0.15}}}}}`)
-	updated, err := syncPricingCatalog(svc, context.Background(), false)
+	updated, err := svc.pricing.SyncCatalog(context.Background(), false)
 	if err != nil || !updated {
 		t.Fatalf("syncPricingCatalog = (%v, %v), want (true, nil)", updated, err)
 	}
-	if rate, err := syncExchangeRate(svc, context.Background(), false); err != nil || math.Abs(rate-7.12) > 1e-9 {
+	if rate, err := svc.pricing.SyncExchangeRate(context.Background(), false); err != nil || math.Abs(rate-7.12) > 1e-9 {
 		t.Fatalf("syncExchangeRate = (%v, %v), want (7.12, nil)", rate, err)
 	}
 
@@ -1251,7 +1252,7 @@ func TestStudioServiceSyncPricingCatalogAndExchangeRate(t *testing.T) {
 
 	// 2. 损坏的远端 JSON 必须被拒绝且不得污染本地已落盘的有效目录
 	setCatalogBody(`{"google":{"models":{"bad":{"cost":{"input":-5}}}}}`)
-	if _, err := syncPricingCatalog(svc, context.Background(), true); err == nil {
+	if _, err := svc.pricing.SyncCatalog(context.Background(), true); err == nil {
 		t.Fatal("expected invalid remote catalog to fail validation")
 	}
 	stillValid, err := svc.GetUsageStats("24h", nil, nil)
