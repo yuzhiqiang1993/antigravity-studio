@@ -53,13 +53,28 @@ function renderList(incomplete, language = 'zh-CN', sessions = [], sessionsError
       onFilterChange() {}, onSourceTabChange() {}, onRefresh() {}, onToggleBatchMode() {},
       onToggleAllGroups() {}, onToggleGroupExpanded() {}, onToggleSelectGroup() {},
       onToggleSelectSession() {}, onSelectAllVisible() {}, onClearSelection() {},
-      onRename() {}, onMove() {}, onBatchMove() {}, onReveal() {}, onDelete() {},
+      onRename() {}, onMove() {}, onHandoff() {}, onBatchMove() {}, onReveal() {}, onDelete() {},
       onBatchDelete() {}, onOpenCleanupRuleDialog() {},
     }));
   } finally {
     theme.language = previousLanguage;
   }
 }
+
+test('handoff follows the only host or the physical source of a multi-host session', () => {
+  for (const [source, hosts, target] of [
+    ['cli', ['cli'], 'shared_app'],
+    ['cli', undefined, 'shared_app'],
+    ['cli', ['ide', 'cli'], 'shared_app'],
+    ['ide', ['ide', 'cli'], 'cli'],
+    ['standalone_app', ['standalone_app'], 'cli'],
+  ]) {
+    const sessions = mapSessionItems([{ id: 'handoff', source_type: source, source_hosts: hosts }]);
+    const label = target === 'shared_app' ? '接力到 App / IDE / VS Code' : '接力到 CLI';
+    assert.ok(renderList(false, 'zh-CN', sessions).includes(label), label);
+    assert.equal(sessions[0].handoffTarget, target);
+  }
+});
 
 test('empty incomplete catalog displays a warning instead of asserting there is no history', () => {
   const zh = renderList(true);
