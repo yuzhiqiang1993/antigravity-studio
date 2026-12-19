@@ -156,23 +156,6 @@ func poolMember(accountID string, dCtx model.AccountDecisionContext) bool {
 	return slices.Contains(dCtx.PoolAccountIDs, accountID)
 }
 
-// selectTemporaryBackupLocked 在 serving 映射保持不变的前提下，为本次请求挑选一个
-// 能服务当前模型的临时账号。调用方必须持有 s.mu。
-//
-// 与正常选举的区别：不写回 serving 映射。映射代表「本模型族的长期代跑选择」，
-// 而这里只是当前模型权限带来的单次例外。
-func (s *FailoverRelayAccountSelector) selectTemporaryBackupLocked(
-	accounts []model.AccountInfo,
-	quotas map[string]model.AccountQuotaSnapshot,
-	family string,
-) *model.AccountInfo {
-	if len(accounts) == 0 {
-		return nil
-	}
-	sorted := SortAccountsByResetPriority(accounts, quotas, family)
-	return &sorted[0]
-}
-
 func (s *FailoverRelayAccountSelector) SelectAccount(
 	ctx context.Context,
 	accounts []model.AccountInfo,
@@ -230,7 +213,7 @@ func (s *FailoverRelayAccountSelector) SelectAccount(
 			}
 			if poolMember(current, dCtx) {
 				// 账号仍存在，仅缺本模型权限：临时另选，映射保持不变。
-				if temp := s.selectTemporaryBackupLocked(accounts, quotas, family); temp != nil {
+				if temp := firstByReset(accounts, quotas, family); temp != nil {
 					return &model.AccountSelectionDecision{
 						SelectedAccount: temp,
 						Strategy:        model.StrategyFailoverRelay,
@@ -248,8 +231,7 @@ func (s *FailoverRelayAccountSelector) SelectAccount(
 	}
 
 	// 3. 主号冷却、熔断或受限时，按周重置优先级挑选备用号接力。
-	sorted := SortAccountsByResetPriority(accounts, quotas, family)
-	backup := &sorted[0]
+	backup := firstByReset(accounts, quotas, family)
 	if hostID != "" && !dCtx.IsAuxiliaryTask {
 		s.setServingAccountLocked(hostID, family, backup.ID)
 	}
@@ -313,8 +295,7 @@ func (s *FailoverRelayAccountSelector) SelectNextAfterFailure(
 		backups = append(backups, acc)
 	}
 	if len(backups) > 0 {
-		sorted := SortAccountsByResetPriority(backups, quotas, family)
-		next := &sorted[0]
+		next := firstByReset(backups, quotas, family)
 		if hostID != "" && !preserveMapping && !dCtx.IsAuxiliaryTask {
 			s.setServingAccountLocked(hostID, family, next.ID)
 		}

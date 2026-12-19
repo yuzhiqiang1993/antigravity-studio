@@ -37,19 +37,23 @@ func ResolveQuotaFamily(modelID string) string {
 	return ResolveModelFamily(modelID)
 }
 
-// passModelSupport requires account-specific evidence for an exact official model.
-// Family-only IDs are internal quota/dashboard queries, not concrete model permissions.
 func passModelSupport(identities *store.OfficialIdentityRegistry, snap *model.AccountQuotaSnapshot, modelID string, poolQuotas ...map[string]model.AccountQuotaSnapshot) bool {
+	_, ok := supportedRoute(identities, snap, modelID, poolQuotas...)
+	return ok
+}
+
+// 模型权限和冷却作用域需要基于同一份账号目录映射。
+func supportedRoute(identities *store.OfficialIdentityRegistry, snap *model.AccountQuotaSnapshot, modelID string, poolQuotas ...map[string]model.AccountQuotaSnapshot) (string, bool) {
 	id := model.NormalizeModelID(modelID)
 	routingID, valid := accountRoutingModelID(identities, snap, id, poolQuotas...)
 	if !valid {
-		return false
+		return "", false
 	}
 	if id == "" || id == "claude" || id == "gemini" {
-		return true
+		return routingID, true
 	}
 	if !quotaSnapshotAvailable(snap) {
-		return false
+		return "", false
 	}
 	targetBase := model.CapabilityModelBaseKey(routingID)
 	if targetBase == "" {
@@ -60,22 +64,22 @@ func passModelSupport(identities *store.OfficialIdentityRegistry, snap *model.Ac
 		if q.Disabled && targetBase != "" &&
 			strings.HasSuffix(strings.ToLower(q.ID), "-disabled") &&
 			model.CapabilityModelBaseKey(q.ID) == targetBase {
-			return false
+			return "", false
 		}
 		if !modelQuotaMatches(q, id) {
 			continue
 		}
 		// Conflicting alias entries must not override an explicit denial.
 		if q.Disabled {
-			return false
+			return "", false
 		}
 		found = true
 	}
 	if found {
-		return true
+		return routingID, true
 	}
 	_, ok := ResolveAccountEquivalentModel(identities, snap, id, poolQuotas...)
-	return ok
+	return routingID, ok
 }
 
 func modelQuotaMatches(q model.ModelQuotaInfo, id string) bool {
@@ -194,7 +198,7 @@ func admittedCandidates(accounts []model.AccountInfo, opts AdmissionOptions) []m
 	var eligible []model.AccountInfo
 	var relaxedIndexes []int
 	for i := range accounts {
-		res := EvaluateAccountAdmission(accounts[i], opts)
+		res := evaluateAdmission(accounts[i], opts, snapshotForAccount(opts.PoolQuotas, accounts[i].ID))
 		if res.Eligible {
 			if eligible == nil {
 				eligible = make([]model.AccountInfo, 0, len(accounts)-i)

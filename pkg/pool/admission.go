@@ -53,25 +53,31 @@ type AdmissionResult struct {
 // EvaluateAccountAdmission 统一评估单账号在指定模型与调度上下文下的准入资格。
 // 各调用方（选号过滤、备选预览、后台恢复、无号预检诊断）共用此单一事实来源。
 func EvaluateAccountAdmission(acc model.AccountInfo, opts AdmissionOptions) AdmissionResult {
+	return evaluateAdmission(acc, opts, snapshotForAccount(opts.PoolQuotas, acc.ID))
+}
+
+// 只读本次决策的快照。仅消费准入结论时，快照副本无需逃逸到堆上。
+func evaluateAdmission(acc model.AccountInfo, opts AdmissionOptions, snap *model.AccountQuotaSnapshot) AdmissionResult {
 	var res AdmissionResult
 	if opts.ExcludeActiveHosts && acc.ID != opts.HostAccountID && opts.ActiveHostMap[acc.ID] {
 		res.Rejection = AdmissionRejectedActiveHost
 		return res
 	}
 
-	if opts.PoolQuotas != nil {
-		if s, ok := opts.PoolQuotas[acc.ID]; ok {
-			res.Snapshot = &s
-			res.HasQuotaRecord = true
-		}
-	}
+	res.Snapshot = snap
+	res.HasQuotaRecord = snap != nil
 	if opts.RequireSnapshot && !res.HasQuotaRecord {
 		res.Rejection = AdmissionRejectedQuota
 		return res
 	}
 
 	// Stage 1: Provider Match & Model Support
-	if !passStage1ProviderMatch(acc, res.Snapshot, opts.RoutingModelID) || !passModelSupport(opts.Identities, res.Snapshot, opts.ModelID, opts.PoolQuotas) {
+	if !passStage1ProviderMatch(acc, snap, opts.RoutingModelID) {
+		res.Rejection = AdmissionRejectedProviderOrModel
+		return res
+	}
+	routingID, supported := supportedRoute(opts.Identities, snap, opts.ModelID, opts.PoolQuotas)
+	if !supported {
 		res.Rejection = AdmissionRejectedProviderOrModel
 		return res
 	}
@@ -84,7 +90,7 @@ func EvaluateAccountAdmission(acc model.AccountInfo, opts AdmissionOptions) Admi
 
 	// Stage 3: Scoped Cooldown & Breaker
 	if !opts.SkipScopedRouting {
-		if !passScopedRouting(opts.Identities, acc, res.Snapshot, opts.ModelID, opts.Tracker, opts.Breaker, opts.PoolQuotas) {
+		if !passResolvedRouting(acc, snap, opts.ModelID, routingID, opts.Tracker, opts.Breaker) {
 			res.Rejection = AdmissionRejectedRoutingBlock
 			return res
 		}

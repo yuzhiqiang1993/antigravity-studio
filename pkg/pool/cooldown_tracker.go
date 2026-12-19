@@ -121,11 +121,19 @@ func (ct *CooldownTracker) HasQuotaExhaustionLock(accountID, scope string) bool 
 	return ok
 }
 
+// 冷却计时和配额版本锁均不存在时，无需展开模型别名与额度作用域。
+func (ct *CooldownTracker) empty() bool {
+	ct.mu.RLock()
+	defer ct.mu.RUnlock()
+	return len(ct.cooldowns) == 0 && len(ct.exhaustedVersions) == 0
+}
+
 // IsCoolingDown 检查账号是否处于冷却期（支持模型族隔离）。
 // 时间窗未过，或仍存在未清理的配额版本锁，都视为不可调度。
 func (ct *CooldownTracker) IsCoolingDown(accountID string, family ...string) bool {
 	ct.mu.RLock()
 	defer ct.mu.RUnlock()
+
 	now := time.Now()
 
 	// 1. 若检查指定模型族，看特定模型族冷却或全局冷却

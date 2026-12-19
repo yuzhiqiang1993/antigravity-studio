@@ -13,7 +13,9 @@ import (
 // ExtractFamilyQuotaInfo 从快照中提取目标模型族的周配额与 5h 配额
 func ExtractFamilyQuotaInfo(snap *model.AccountQuotaSnapshot, family string) (weeklyInfo *model.ModelQuotaInfo, fiveHourInfo *model.ModelQuotaInfo) {
 	weeklyInfo = FamilyWeeklyQuota(snap, family)
-	fiveHourInfo = pickLowestQuota(FamilyFiveHourQuotas(snap, family))
+	if bucket := lowestFiveHourBucket(snap, family); bucket != nil {
+		fiveHourInfo = new(*bucket)
+	}
 	return weeklyInfo, fiveHourInfo
 }
 
@@ -31,34 +33,26 @@ type AccountSortKey struct {
 
 // BuildSortKey 构建指定账号与模型族的排序键
 func BuildSortKey(acc model.AccountInfo, snap *model.AccountQuotaSnapshot, family string, nowSec int64) AccountSortKey {
-	weekly := FamilyWeeklyQuota(snap, family)
-	fiveHours := FamilyFiveHourQuotas(snap, family)
-	fiveHour := pickLowestQuota(fiveHours)
-
-	isExhausted := false
+	weekly := lowestWeeklyBucket(snap, family)
+	var fiveHour *model.ModelQuotaInfo
+	anyFiveHourRemaining := false
+	resetSeconds := int64(math.MaxInt64)
+	visitFiveHourBuckets(snap, family, func(q *model.ModelQuotaInfo) {
+		if fiveHour == nil || quotaLess(*q, *fiveHour) {
+			fiveHour = q
+		}
+		if !q.IsExhausted && q.RemainingFraction > 0 {
+			anyFiveHourRemaining = true
+		}
+		if q.ResetTimeEpochSeconds != nil && *q.ResetTimeEpochSeconds > nowSec {
+			resetSeconds = min(resetSeconds, *q.ResetTimeEpochSeconds-nowSec)
+		}
+	})
+	isExhausted := fiveHour != nil && !anyFiveHourRemaining
 	if weekly != nil {
 		isExhausted = weekly.IsExhausted || weekly.RemainingFraction <= 0
-	} else if len(fiveHours) > 0 {
-		isExhausted = true
-		for _, q := range fiveHours {
-			if !q.IsExhausted && q.RemainingFraction > 0 {
-				isExhausted = false
-				break
-			}
-		}
-	}
-
-	resetSeconds := int64(math.MaxInt64)
-	if weekly != nil && weekly.ResetTimeEpochSeconds != nil && *weekly.ResetTimeEpochSeconds > nowSec {
-		resetSeconds = *weekly.ResetTimeEpochSeconds - nowSec
-	} else {
-		for _, q := range fiveHours {
-			if q.ResetTimeEpochSeconds != nil && *q.ResetTimeEpochSeconds > nowSec {
-				sec := *q.ResetTimeEpochSeconds - nowSec
-				if sec < resetSeconds {
-					resetSeconds = sec
-				}
-			}
+		if weekly.ResetTimeEpochSeconds != nil && *weekly.ResetTimeEpochSeconds > nowSec {
+			resetSeconds = *weekly.ResetTimeEpochSeconds - nowSec
 		}
 	}
 
@@ -86,6 +80,50 @@ func BuildSortKey(acc model.AccountInfo, snap *model.AccountQuotaSnapshot, famil
 	}
 }
 
+func resetBefore(a, b *AccountSortKey) bool {
+	// 1. 耗尽账号置底
+	if a.IsExhausted != b.IsExhausted {
+		return !a.IsExhausted
+	}
+	// 2. 未来重置时间升序（越早重置越优先；无有效重置时间置底）
+	if a.ResetSeconds != b.ResetSeconds {
+		return a.ResetSeconds < b.ResetSeconds
+	}
+	// 3. 周额度剩余比例从大到小
+	if a.WeeklyRemaining != b.WeeklyRemaining {
+		return a.WeeklyRemaining > b.WeeklyRemaining
+	}
+	// 4. 5h 剩余比例从大到小
+	if a.FiveHourRemaining != b.FiveHourRemaining {
+		return a.FiveHourRemaining > b.FiveHourRemaining
+	}
+	// 5. AddedAt 升序 (早期加入的号优先)
+	if a.AddedAt != b.AddedAt {
+		return a.AddedAt < b.AddedAt
+	}
+	// 6. ID 字典序稳定打破平局
+	return a.ID < b.ID
+}
+
+// 选举只需要第一名，复用预览排序的比较规则，同分时保留输入顺序。
+func firstByReset(accounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot, family string) *model.AccountInfo {
+	if len(accounts) == 0 {
+		return nil
+	}
+	if len(accounts) == 1 {
+		return new(accounts[0])
+	}
+	now := time.Now().Unix()
+	best := BuildSortKey(accounts[0], snapshotForAccount(quotas, accounts[0].ID), family, now)
+	for i := 1; i < len(accounts); i++ {
+		key := BuildSortKey(accounts[i], snapshotForAccount(quotas, accounts[i].ID), family, now)
+		if resetBefore(&key, &best) {
+			best = key
+		}
+	}
+	return new(best.Account)
+}
+
 // SortAccountsByResetPriority 根据周重置优先分与多维平局打破规则排序候选切片
 func SortAccountsByResetPriority(accounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot, family string) []model.AccountInfo {
 	if len(accounts) <= 1 {
@@ -104,30 +142,7 @@ func SortAccountsByResetPriority(accounts []model.AccountInfo, quotas map[string
 		keys[i] = BuildSortKey(acc, snap, family, nowSec)
 	}
 
-	sort.SliceStable(keys, func(i, j int) bool {
-		// 1. 耗尽账号置底
-		if keys[i].IsExhausted != keys[j].IsExhausted {
-			return !keys[i].IsExhausted
-		}
-		// 2. 未来重置时间升序（越早重置越优先；无有效重置时间置底）
-		if keys[i].ResetSeconds != keys[j].ResetSeconds {
-			return keys[i].ResetSeconds < keys[j].ResetSeconds
-		}
-		// 3. 周额度剩余比例从大到小
-		if keys[i].WeeklyRemaining != keys[j].WeeklyRemaining {
-			return keys[i].WeeklyRemaining > keys[j].WeeklyRemaining
-		}
-		// 4. 5h 剩余比例从大到小
-		if keys[i].FiveHourRemaining != keys[j].FiveHourRemaining {
-			return keys[i].FiveHourRemaining > keys[j].FiveHourRemaining
-		}
-		// 5. AddedAt 升序 (早期加入的号优先)
-		if keys[i].AddedAt != keys[j].AddedAt {
-			return keys[i].AddedAt < keys[j].AddedAt
-		}
-		// 6. ID 字典序稳定打破平局
-		return keys[i].ID < keys[j].ID
-	})
+	sort.SliceStable(keys, func(i, j int) bool { return resetBefore(&keys[i], &keys[j]) })
 
 	sorted := make([]model.AccountInfo, len(keys))
 	for i, k := range keys {
@@ -167,9 +182,7 @@ func (s *ResetFirstAccountSelector) SelectAccount(
 	}
 
 	family := ResolveQuotaFamily(dCtx.ModelID)
-	sorted := SortAccountsByResetPriority(accounts, quotas, family)
-
-	chosen := sorted[0]
+	chosen := firstByReset(accounts, quotas, family)
 	host := ResolveHostAccount(accounts, dCtx)
 	hostID := ResolveHostKey(host, dCtx)
 	if hostID != "" && !dCtx.IsAuxiliaryTask {
@@ -179,10 +192,10 @@ func (s *ResetFirstAccountSelector) SelectAccount(
 			s.SetServingAccount(hostID, family, chosen.ID)
 		}
 	}
-	isRelayed := IsRelayedAccount(&chosen, host)
+	isRelayed := IsRelayedAccount(chosen, host)
 
 	return &model.AccountSelectionDecision{
-		SelectedAccount: &chosen,
+		SelectedAccount: chosen,
 		Strategy:        model.StrategyResetFirst,
 		IsRelayed:       isRelayed,
 		ReasonCode:      model.ReasonResetFirstEarliestWeekly,

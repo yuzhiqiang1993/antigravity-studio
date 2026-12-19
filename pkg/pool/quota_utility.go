@@ -22,7 +22,7 @@ func WeeklyUrgencyScore(snap *model.AccountQuotaSnapshot, family string, nowSec 
 	if !quotaSnapshotAvailable(snap) {
 		return 0
 	}
-	return quotaUrgencyScore(FamilyWeeklyQuota(snap, family), nowSec, weeklyScoreBaselineSeconds)
+	return quotaUrgencyScore(lowestWeeklyBucket(snap, family), nowSec, weeklyScoreBaselineSeconds)
 }
 
 // FiveHourUrgencyScore 5 小时窗口紧迫分：剩余比例 * 100 * 3600 / max(距 5h 重置秒数, 60)。
@@ -30,7 +30,7 @@ func FiveHourUrgencyScore(snap *model.AccountQuotaSnapshot, family string, nowSe
 	if !quotaSnapshotAvailable(snap) {
 		return 0
 	}
-	return quotaUrgencyScore(pickLowestQuota(FamilyFiveHourQuotas(snap, family)), nowSec, fiveHourScoreBaselineSeconds)
+	return quotaUrgencyScore(lowestFiveHourBucket(snap, family), nowSec, fiveHourScoreBaselineSeconds)
 }
 
 func quotaUrgencyScore(quota *model.ModelQuotaInfo, nowSec int64, baselineSeconds float64) float64 {
@@ -49,7 +49,7 @@ func CombinedUrgencyScore(snap *model.AccountQuotaSnapshot, family string, nowSe
 	if !quotaSnapshotAvailable(snap) {
 		return 0
 	}
-	weekly, fiveHour := ExtractFamilyQuotaInfo(snap, family)
+	weekly, fiveHour := lowestWeeklyBucket(snap, family), lowestFiveHourBucket(snap, family)
 	_, combined := windowUrgencyScores(weekly, fiveHour, nowSec)
 	return combined
 }

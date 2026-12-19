@@ -91,7 +91,7 @@ func swrrUrgency(
 	if !ok || !quotaSnapshotAvailable(&snap) || CredentialExpired(acc, &snap) {
 		return 0, false
 	}
-	weekly, fiveHour := ExtractFamilyQuotaInfo(&snap, family)
+	weekly, fiveHour := lowestWeeklyBucket(&snap, family), lowestFiveHourBucket(&snap, family)
 	if quotaWindowsLow(weekly, fiveHour, thresholdPercent) {
 		return 0, false
 	}

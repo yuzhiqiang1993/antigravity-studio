@@ -39,7 +39,7 @@ func relayTestQuota(id, family string, weekly, fiveHour float64) model.AccountQu
 	}}}
 }
 
-func relayTestStore(t *testing.T, accounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot) *store.AccountStore {
+func relayTestStore(t testing.TB, accounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot) *store.AccountStore {
 	t.Helper()
 	as, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
 	if err != nil {
