@@ -174,18 +174,17 @@ func QuerySummaryTitlesBatch(dbPath string, ids []string) (map[string]SummaryRow
 	cols, _ := querySummaryDBColumnsWithErr(db)
 	hasWorkspaces := cols["workspace_uris"]
 
-	placeholders := make([]string, len(ids))
-	args := make([]any, len(ids))
-	for i, id := range ids {
-		placeholders[i] = "?"
-		args[i] = id
+	// 单参数绑定避免宿主摘要批量查询受 SQLite 占位符数量上限限制。
+	encoded, err := json.Marshal(ids)
+	if err != nil {
+		return rowsMap, modMs
 	}
 	projection := "conversation_id, title, preview, last_modified_time, NULL"
 	if hasWorkspaces {
 		projection = "conversation_id, title, preview, last_modified_time, workspace_uris"
 	}
-	query := "SELECT " + projection + " FROM conversation_summaries WHERE conversation_id IN (" + strings.Join(placeholders, ",") + ")"
-	res, err := db.Query(query, args...)
+	query := "SELECT " + projection + " FROM conversation_summaries WHERE conversation_id IN (SELECT value FROM json_each(?))"
+	res, err := db.Query(query, string(encoded))
 	if err != nil {
 		return rowsMap, modMs
 	}

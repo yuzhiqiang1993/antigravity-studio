@@ -25,19 +25,20 @@ func (r *UsageRepository) loadActivityEntries(start, end int64, host []ParsedEnt
 		return nil, fmt.Errorf("begin usage log snapshot: %w", err)
 	}
 	defer tx.Rollback()
-	read := func(where string, related map[usageRespKey]bool, args ...any) ([]ParsedEntry, error) {
-		rows, err := tx.Query(`SELECT id, timestamp, coalesce(session_id,''), coalesce(client_source,''),
+	const selectLogs = `SELECT id, timestamp, coalesce(session_id,''), coalesce(client_source,''),
 			coalesce(model_id,''), coalesce(model_identity_json,''), coalesce(extra_metadata_json,''),
 			input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens,
 			unattributed_tokens, total_tokens, is_official_passthrough
 			FROM activity_logs WHERE (input_tokens IS NOT NULL OR output_tokens IS NOT NULL OR total_tokens IS NOT NULL)
-			AND `+where+` ORDER BY timestamp, id`, args...)
-		if err != nil {
-			return nil, fmt.Errorf("read usage logs: %w", err)
+			AND %s ORDER BY timestamp, id`
+	read := func(rows *sql.Rows, queryErr error, related map[usageRespKey]bool) ([]ParsedEntry, error) {
+		if queryErr != nil {
+			return nil, fmt.Errorf("read usage logs: %w", queryErr)
 		}
 		return r.readUsageActivityRows(rows, related)
 	}
-	entries, err := read("timestamp >= ? AND timestamp <= ?", nil, start, end)
+	rows, err := tx.Query(fmt.Sprintf(selectLogs, "timestamp >= ? AND timestamp <= ?"), start, end)
+	entries, err := read(rows, err, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +74,8 @@ func (r *UsageRepository) loadActivityEntries(start, end int64, host []ParsedEnt
 	}
 	// The session index bounds the lookup; stream and discard unrelated rows
 	// instead of retaining or decoding every historical log into ParsedEntry.
-	outside, err := read("session_id IN (SELECT value FROM json_each(?)) AND (timestamp < ? OR timestamp > ?)", related, string(encoded), start, end)
+	rows, err = tx.Query(fmt.Sprintf(selectLogs, "session_id IN (SELECT value FROM json_each(?)) AND (timestamp < ? OR timestamp > ?)"), string(encoded), start, end)
+	outside, err := read(rows, err, related)
 	if err != nil {
 		return nil, err
 	}

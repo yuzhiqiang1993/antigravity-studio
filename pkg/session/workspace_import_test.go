@@ -10,6 +10,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -100,41 +101,19 @@ func TestCodeWorkspaceImportScanRankingAndJSONC(t *testing.T) {
 		t.Fatalf("write workspace: %v", err)
 	}
 
-	// 项目 A：单目录但首目录命中且有 17 条历史会话（应优先推荐）
-	projA := map[string]any{
-		"id":   "proj-kfc-sessions",
-		"name": "KFC_Android",
-		"projectResources": map[string]any{
-			"resources": []any{
-				map[string]any{"gitFolder": map[string]any{"folderUri": localPathToFileURI(repoMain), "defaultBranch": "master"}},
-			},
-		},
-	}
-	// 项目 B：重合 2 个目录但 0 会话且首目录不匹配
-	projB := map[string]any{
-		"id":   "proj-kfc-empty",
-		"name": "kfc",
-		"projectResources": map[string]any{
-			"resources": []any{
-				map[string]any{"folderUri": localPathToFileURI(dirShared)},
-				map[string]any{"folderUri": localPathToFileURI(dirDocs)},
-			},
-		},
-	}
-	// 项目 C：Sidecar 项目必须被过滤
-	projSidecar := map[string]any{
-		"id":      "proj-sidecar",
-		"name":    "swarm/board",
-		"sidecar": map[string]any{"sidecarId": "swarm/board"},
-		"projectResources": map[string]any{
-			"resources": []any{map[string]any{"folderUri": localPathToFileURI(repoMain)}},
-		},
-	}
-	for _, p := range []map[string]any{projA, projB, projSidecar} {
-		raw, _ := json.MarshalIndent(p, "", "  ")
-		if err := os.WriteFile(filepath.Join(projectsDir, p["id"].(string)+".json"), raw, 0600); err != nil {
-			t.Fatalf("write project: %v", err)
-		}
+	// 首目录有历史会话的项目 A 应优先于重合目录更多的 B，Sidecar 项目不参与匹配。
+	for _, project := range []workspaceProjectFixture{
+		{ID: "proj-kfc-sessions", Name: "KFC_Android", Resources: fixtureResources{
+			{GitFolder: map[string]string{"folderUri": localPathToFileURI(repoMain), "defaultBranch": "master"}},
+		}},
+		{ID: "proj-kfc-empty", Name: "kfc", Resources: fixtureResources{
+			{FolderURI: localPathToFileURI(dirShared)}, {FolderURI: localPathToFileURI(dirDocs)},
+		}},
+		{ID: "proj-sidecar", Name: "swarm/board", Sidecar: map[string]string{"sidecarId": "swarm/board"}, Resources: fixtureResources{
+			{FolderURI: localPathToFileURI(repoMain)},
+		}},
+	} {
+		project.write(t, projectsDir)
 	}
 	seedSummarySessionCounts(t, sharedDir, map[string]int{"proj-kfc-sessions": 5})
 
@@ -184,34 +163,16 @@ func TestCodeWorkspaceImportApplyPreservesFieldsAndBacksUp(t *testing.T) {
 
 	// 构造带权限设置、会话列表、defaultBranch 和未知云资源的原项目
 	existingID := "027ac74a-75d9-4402-9cf9-26b668658a0e"
-	original := map[string]any{
-		"id":   existingID,
-		"name": "D3App_store",
-		"projectResources": map[string]any{
-			"resources": []any{
-				map[string]any{
-					"gitFolder": map[string]any{
-						"folderUri":     localPathToFileURI(repoA),
-						"defaultBranch": "release",
-					},
-				},
-				map[string]any{
-					"cloudRepo": map[string]any{"url": "https://example.invalid/repo"},
-				},
-			},
+	original := workspaceProjectFixture{
+		ID: existingID, Name: "D3App_store", Resources: fixtureResources{
+			{GitFolder: map[string]string{"folderUri": localPathToFileURI(repoA), "defaultBranch": "release"}},
+			{CloudRepo: map[string]string{"url": "https://example.invalid/repo"}},
 		},
-		"permissionGrants": map[string]any{"v2Migrated": true},
-		"settings": map[string]any{
-			"fileAccessPolicy": "AGENT_SETTING_POLICY_ALLOW",
-			"sandboxMode":      false,
-		},
-		"customExtensionField": "keep-me",
+		Grants:    map[string]bool{"v2Migrated": true},
+		Settings:  json.RawMessage(`{"fileAccessPolicy":"AGENT_SETTING_POLICY_ALLOW","sandboxMode":false}`),
+		Extension: "keep-me",
 	}
-	origBytes, _ := json.MarshalIndent(original, "", "  ")
-	origPath := filepath.Join(projectsDir, existingID+".json")
-	if err := os.WriteFile(origPath, origBytes, 0600); err != nil {
-		t.Fatalf("write existing project: %v", err)
-	}
+	origPath, origBytes := original.write(t, projectsDir)
 
 	res, err := ApplyCodeWorkspaceImports(sharedDir, backupBase, []model.WorkspaceImportItemRequest{
 		{
@@ -251,26 +212,26 @@ func TestCodeWorkspaceImportApplyPreservesFieldsAndBacksUp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read updated project: %v", err)
 	}
-	var updated map[string]any
+	var updated jsonwire.Object
 	if err := json.Unmarshal(updatedBytes, &updated); err != nil {
 		t.Fatalf("unmarshal updated: %v", err)
 	}
-	if updated["customExtensionField"] != "keep-me" || updated["name"] != "D3App_store" {
+	if updated.Text("customExtensionField") != "keep-me" || updated.Text("name") != "D3App_store" {
 		t.Fatalf("lost preserved top-level fields: %+v", updated)
 	}
-	settings, _ := updated["settings"].(map[string]any)
-	if settings["fileAccessPolicy"] != "AGENT_SETTING_POLICY_ALLOW" {
+	settings := updated.Object("settings")
+	if settings.Text("fileAccessPolicy") != "AGENT_SETTING_POLICY_ALLOW" {
 		t.Fatalf("lost settings: %+v", settings)
 	}
-	pr := updated["projectResources"].(map[string]any)["resources"].([]any)
+	pr := updated.Object("projectResources").Objects("resources")
 	if len(pr) != 3 {
 		t.Fatalf("expected 2 local folders + 1 preserved unknown resource, got %d: %+v", len(pr), pr)
 	}
-	firstGit := pr[0].(map[string]any)["gitFolder"].(map[string]any)
-	if firstGit["defaultBranch"] != "release" {
+	firstGit := pr[0].Object("gitFolder")
+	if firstGit.Text("defaultBranch") != "release" {
 		t.Fatalf("lost defaultBranch on existing gitFolder: %+v", firstGit)
 	}
-	if _, hasCloud := pr[2].(map[string]any)["cloudRepo"]; !hasCloud {
+	if _, hasCloud := pr[2]["cloudRepo"]; !hasCloud {
 		t.Fatalf("lost unknown resource entry: %+v", pr[2])
 	}
 
@@ -317,4 +278,36 @@ func TestProjectSummaryExactSidecarKey(t *testing.T) {
 			t.Fatalf("%s: got %v", tc.extra, ok)
 		}
 	}
+}
+
+type fixtureResources []struct {
+	FolderURI string            `json:"folderUri,omitempty"`
+	GitFolder map[string]string `json:"gitFolder,omitempty"`
+	CloudRepo map[string]string `json:"cloudRepo,omitempty"`
+}
+
+type workspaceProjectFixture struct {
+	ID        string            `json:"id"`
+	Name      string            `json:"name"`
+	Resources fixtureResources  `json:"-"`
+	Grants    map[string]bool   `json:"permissionGrants,omitempty"`
+	Settings  json.RawMessage   `json:"settings,omitempty"`
+	Extension string            `json:"customExtensionField,omitempty"`
+	Sidecar   map[string]string `json:"sidecar,omitempty"`
+}
+
+func (p workspaceProjectFixture) write(t *testing.T, dir string) (string, []byte) {
+	t.Helper()
+	path := filepath.Join(dir, p.ID+".json")
+	raw, err := json.MarshalIndent(struct {
+		workspaceProjectFixture
+		Resources map[string]fixtureResources `json:"projectResources"`
+	}{p, map[string]fixtureResources{"resources": p.Resources}}, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path, raw
 }

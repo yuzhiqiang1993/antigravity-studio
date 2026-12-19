@@ -2,7 +2,6 @@ package session
 
 import (
 	"database/sql"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -104,15 +103,8 @@ func TestSessionHandoffSummaryProjectsAndBrainCopy(t *testing.T) {
 
 	repoDir := filepath.Join(t.TempDir(), "studio")
 	_ = os.MkdirAll(repoDir, 0755)
-	projDoc := map[string]any{
-		"id":   "proj-a",
-		"name": "Studio Project",
-		"projectResources": map[string]any{
-			"resources": []any{map[string]any{"folderUri": localPathToFileURI(repoDir)}},
-		},
-	}
-	raw, _ := json.Marshal(projDoc)
-	_ = os.WriteFile(filepath.Join(projectsDir, "proj-a.json"), raw, 0600)
+	project := workspaceProjectFixture{ID: "proj-a", Name: "Studio Project", Resources: fixtureResources{{FolderURI: localPathToFileURI(repoDir)}}}
+	project.write(t, projectsDir)
 
 	projects := ListAppHandoffProjects(sharedDir)
 	if len(projects) != 1 || projects[0].ProjectID != "proj-a" || projects[0].SessionCount != 3 {

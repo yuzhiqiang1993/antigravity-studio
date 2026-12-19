@@ -57,7 +57,6 @@ func UpdateSummaryTitle(
 	rewriteRaw func([]byte, string) ([]byte, error),
 ) error {
 	return withSessionSummaryTx(rootDir, []string{"title", "conversation_id"}, "宿主会话汇总表缺少标题字段", func(tx *sql.Tx, columns map[string]bool) error {
-		sets, args := []string{"title = ?"}, []any{title}
 		if columns["raw_summary"] {
 			var size sql.NullInt64
 			var raw []byte
@@ -76,12 +75,11 @@ func UpdateSummaryTitle(
 				if err != nil {
 					return fmt.Errorf("宿主会话摘要损坏，未覆盖: %w", err)
 				}
-				sets = append(sets, "raw_summary = ?")
-				args = append(args, updated)
+				_, err = tx.Exec("UPDATE conversation_summaries SET title=?, raw_summary=? WHERE conversation_id=?", title, updated, id)
+				return err
 			}
 		}
-		args = append(args, id)
-		_, err := tx.Exec("UPDATE conversation_summaries SET "+strings.Join(sets, ", ")+" WHERE conversation_id = ?", args...)
+		_, err := tx.Exec("UPDATE conversation_summaries SET title=? WHERE conversation_id=?", title, id)
 		return err
 	})
 }
@@ -93,11 +91,9 @@ func UpdateSummaryWorkspace(
 ) ([]byte, error) {
 	var updatedRaw []byte
 	err := withSessionSummaryTx(rootDir, []string{"workspace_uris", "conversation_id"}, "宿主会话汇总表缺少工作区字段", func(tx *sql.Tx, columns map[string]bool) error {
-		sets := []string{"workspace_uris = ?"}
-		args := []any{workspaceURIsJSON}
+		fields := []string{"workspace_uris"}
 		if columns["project_id"] {
-			sets = append(sets, "project_id = ?")
-			args = append(args, projectID)
+			fields = append(fields, "project_id")
 		}
 		if columns["raw_summary"] {
 			var raw []byte
@@ -112,12 +108,15 @@ func UpdateSummaryWorkspace(
 					return fmt.Errorf("宿主会话摘要损坏，未覆盖: %w", err)
 				}
 				updatedRaw = updated
-				sets = append(sets, "raw_summary = ?")
-				args = append(args, updated)
+				fields = append(fields, "raw_summary")
 			}
 		}
-		args = append(args, sessionID)
-		_, err := tx.Exec("UPDATE conversation_summaries SET "+strings.Join(sets, ", ")+" WHERE conversation_id = ?", args...)
+		// 只更新宿主已有且确实需要改写的列，未提供的 raw_summary 保留原值。
+		selected := strings.Join(fields, ",")
+		query := "WITH patch(workspace_uris,project_id,raw_summary) AS (VALUES(?,?,?)) " +
+			"UPDATE conversation_summaries SET (" + selected + ")=(SELECT " + selected + " FROM patch) WHERE conversation_id=?"
+		_, err := tx.Exec(query, workspaceURIsJSON, projectID, updatedRaw, sessionID)
+
 		return err
 	})
 	if err != nil {

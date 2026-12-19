@@ -11,7 +11,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-func createSummaryDBFixture(t *testing.T, rootDir string, schema string, inserts ...string) string {
+func createSummaryDBFixture(t testing.TB, rootDir string, schema string, inserts ...string) string {
 	t.Helper()
 	if err := os.MkdirAll(rootDir, 0755); err != nil {
 		t.Fatal(err)
@@ -71,7 +71,13 @@ func TestSummaryDBReadWriteAndProjectResolution(t *testing.T) {
 	if err != nil || len(rows) != 2 || rows["11111111-1111-1111-1111-111111111111"].Title != "Initial" {
 		t.Fatalf("LoadSummaryRows = %+v, %v", rows, err)
 	}
-	batch, _ := QuerySummaryTitlesBatch(dbPath, []string{"11111111-1111-1111-1111-111111111111"})
+	// 超过 SQLite 常见的 32766 个变量上限，重复 ID 也不应影响单次批量读取。
+	ids := make([]string, 33000)
+	for i := range ids {
+		ids[i] = "missing"
+	}
+	ids[len(ids)-1] = "11111111-1111-1111-1111-111111111111"
+	batch, _ := QuerySummaryTitlesBatch(dbPath, ids)
 	if batch["11111111-1111-1111-1111-111111111111"].Title != "Initial" {
 		t.Fatalf("QuerySummaryTitlesBatch = %+v", batch)
 	}
@@ -178,12 +184,72 @@ func TestSessionDBCacheRetainsMoreThan2048SessionsAndEvictsFractionally(t *testi
 		t.Fatalf("expected all 4000 session cache entries retained (got=%d, firstKept=%v)", gotLen, firstKept)
 	}
 
-	m := make(map[string]int, 16)
+	m := make(map[string]sessionDBMetaCacheEntry, 16)
 	for i := 0; i < 16; i++ {
-		m[fmt.Sprintf("k-%d", i)] = i
+		m[fmt.Sprintf("k-%d", i)] = sessionDBMetaCacheEntry{stepCount: i}
 	}
 	evictCacheFraction(m, 16)
 	if len(m) != 14 {
 		t.Fatalf("expected 1/8 fractional eviction leaving 14 entries, got %d", len(m))
+	}
+}
+
+func BenchmarkSummaryTitleBatch(b *testing.B) {
+	path := createSummaryDBFixture(b, b.TempDir(), `CREATE TABLE conversation_summaries(conversation_id TEXT PRIMARY KEY,title TEXT, preview TEXT, last_modified_time TEXT)`,
+		`INSERT INTO conversation_summaries VALUES ('saved-id','saved title','','2026-01-01')`)
+	ids := make([]string, 2048)
+	for i := range ids {
+		ids[i] = fmt.Sprintf("missing-%d", i)
+	}
+	ids[len(ids)-1] = "saved-id"
+	b.ReportAllocs()
+	for b.Loop() {
+		rows, _ := QuerySummaryTitlesBatch(path, ids)
+		if len(rows) != 1 || rows["saved-id"].Title != "saved title" {
+			b.Fatal("batch missed the only matching row")
+		}
+	}
+}
+
+func TestHandoffAndWorkspaceAcrossSummaryVersions(t *testing.T) {
+	for _, extra := range []string{"", ",project_id TEXT", ",raw_summary BLOB", ",project_id TEXT,raw_summary BLOB"} {
+		t.Run("base"+extra, func(t *testing.T) {
+			root := t.TempDir()
+			path := createSummaryDBFixture(t, root, "CREATE TABLE conversation_summaries(conversation_id TEXT PRIMARY KEY,title TEXT,workspace_uris TEXT,step_count INTEGER"+extra+")")
+			const id = "11111111-1111-1111-1111-111111111111"
+			err := UpsertHandoffSummaryRow(root, HandoffSummaryWrite{SessionID: id, Title: "first", StepCount: 17, WorkspaceURIs: []string{"old"}, ProjectID: "p1", RawSummary: []byte{0, 1}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			rewrite := func(raw []byte) ([]byte, error) { return append(raw, 2), nil }
+			if _, err := UpdateSummaryWorkspace(root, id, `["new"]`, "p2", rewrite); err != nil {
+				t.Fatal(err)
+			}
+			if err := UpdateSummaryTitle(root, id, "second", nil); err != nil {
+				t.Fatal(err)
+			}
+			db, err := OpenReadOnlySQLite(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			var title, uris string
+			var count int
+			if err := db.QueryRow("SELECT title,workspace_uris,step_count FROM conversation_summaries WHERE conversation_id=?", id).Scan(&title, &uris, &count); err != nil || title != "second" || uris != `["new"]` || count != 17 {
+				t.Fatalf("summary %q %q %d, %v", title, uris, count, err)
+			}
+			if strings.Contains(extra, "project_id") {
+				var project string
+				if err := db.QueryRow("SELECT project_id FROM conversation_summaries").Scan(&project); err != nil || project != "p2" {
+					t.Fatalf("project %q: %v", project, err)
+				}
+			}
+			if strings.Contains(extra, "raw_summary") {
+				var blob string
+				if err := db.QueryRow("SELECT hex(raw_summary) FROM conversation_summaries").Scan(&blob); err != nil || blob != "000102" {
+					t.Fatalf("summary blob %s: %v", blob, err)
+				}
+			}
+		})
 	}
 }

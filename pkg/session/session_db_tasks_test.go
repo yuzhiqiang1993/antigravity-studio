@@ -247,16 +247,16 @@ func TestSessionDBHUDLargeWALCooldownAndTruncationFallback(t *testing.T) {
 		}
 		defer writer.Close()
 		writer.SetMaxOpenConns(1)
-		exec := func(query string, args ...any) {
+		mustExec := func(_ sql.Result, err error) {
 			t.Helper()
-			if _, err := writer.Exec(query, args...); err != nil {
+			if err != nil {
 				t.Fatal(err)
 			}
 		}
-		exec(`PRAGMA wal_autocheckpoint=0; CREATE TABLE padding (data BLOB)`)
-		exec(`INSERT INTO padding VALUES (zeroblob(?))`, sessionDBMediumWALBytes)
-		exec(`INSERT INTO steps VALUES (2, 15, 8, NULL)`)
-		exec(`INSERT INTO gen_metadata VALUES (3, ?)`, encodeTestGenMetadataBlob("gemini-3-pro", 300, 100))
+		mustExec(writer.Exec(`PRAGMA wal_autocheckpoint=0; CREATE TABLE padding (data BLOB)`))
+		mustExec(writer.Exec(`INSERT INTO padding VALUES (zeroblob(?))`, sessionDBMediumWALBytes))
+		mustExec(writer.Exec(`INSERT INTO steps VALUES (2, 15, 8, NULL)`))
+		mustExec(writer.Exec(`INSERT INTO gen_metadata VALUES (3, ?)`, encodeTestGenMetadataBlob("gemini-3-pro", 300, 100)))
 		if _, _, _, walSize, ok := r.sessionDBFileMetaWithSize(dbPath); !ok || walSize < sessionDBMediumWALBytes {
 			t.Fatalf("expected a large WAL, got %d bytes", walSize)
 		}
