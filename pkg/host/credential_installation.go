@@ -54,7 +54,7 @@ func credentialInstallBases(host model.HostType) []string {
 }
 
 func credentialMainHost(s ProcessSnapshot, configured map[model.HostType]string) (model.HostType, uint8) {
-	if !filepath.IsAbs(s.executablePath) || s.executableUnverified || isStudioProcess(processExecutable(s)) || hasCommandFlag(s.CommandLine, "--type") || isLanguageServerProcess(s) {
+	if !filepath.IsAbs(s.executablePath) || s.executableUnverified || isStudioProcess(processExecutable(s)) || processTypeFlag.present(s.CommandLine) || isLanguageServerProcess(s) {
 		return "", 0
 	}
 	owner, _ := installedMainHost(s)
@@ -123,7 +123,7 @@ func credentialProcessOwner(s ProcessSnapshot, configured map[model.HostType]str
 		}
 		return ""
 	}
-	if !filepath.IsAbs(s.executablePath) || s.executableUnverified || isStudioProcess(processExecutable(s)) || hasCommandFlag(s.CommandLine, "--type") {
+	if !filepath.IsAbs(s.executablePath) || s.executableUnverified || isStudioProcess(processExecutable(s)) || processTypeFlag.present(s.CommandLine) {
 		return ""
 	}
 	dir := filepath.Dir(s.executablePath)

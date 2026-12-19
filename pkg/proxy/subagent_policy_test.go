@@ -14,6 +14,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
@@ -121,7 +122,7 @@ func newSubagentPolicyTestEnv(t *testing.T) (*Server, *store.ConfigStore, *store
 		t.Fatal(err)
 	}
 
-	probe := catalog.NewProbe()
+	probe := catalog.NewProbe(network.NewRegistry())
 	if err := probe.SetRawCatalog(`{"response":{"models":{
 		"gemini-4-argon-medium":{"model":"MODEL_PLACEHOLDER_M418","displayName":"Gemini 4 Argon (Medium)","supportsThinking":true,"thinkingLevel":2},
 		"gemini-3.8-flash-high":{"model":"MODEL_PLACEHOLDER_M318","displayName":"Gemini 3.8 Flash (High)","supportsThinking":true,"thinkingLevel":3},
@@ -305,7 +306,7 @@ func TestResolveOfficialThinkingSpecRegistryAndZeroHardcode(t *testing.T) {
 	}
 
 	// 3. 接入真实目录时，优先通过注册表展开或运行时 ID 匹配读取目录真实 ReasoningProfile。
-	probe := catalog.NewProbe()
+	probe := catalog.NewProbe(network.NewRegistry())
 	if err := probe.SetRawCatalog(`{"models":{
 		"gemini-3-flash":{"displayName":"Gemini 3 Flash","supportsThinking":true,"thinkingLevel":3},
 		"gemini-4-argon-medium":{"model":"MODEL_PLACEHOLDER_M418","displayName":"Gemini 4 Argon (Medium)","supportsThinking":true,"thinkingLevel":2},

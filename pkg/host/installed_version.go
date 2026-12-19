@@ -13,7 +13,6 @@ import (
 
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -32,15 +31,10 @@ type cliVersionEntry struct {
 	at      time.Time
 }
 
-var (
-	cliVersionMu    sync.Mutex
-	cliVersionCache = make(map[string]cliVersionEntry)
-)
-
-func clearCliVersionCache() {
-	cliVersionMu.Lock()
-	clear(cliVersionCache)
-	cliVersionMu.Unlock()
+func (m *HostManager) clearCliVersionCache() {
+	m.cliVersionMu.Lock()
+	clear(m.cliVersionCache)
+	m.cliVersionMu.Unlock()
 }
 
 func statCliSignature(cliPath string) (string, bool) {
@@ -63,20 +57,20 @@ func statCliSignature(cliPath string) (string, bool) {
 //
 // 解析失败或命令超时返回空串，由前端隐藏版本徽章；
 // 严禁回退硬编码版本（历史上曾固定为 1.3.3）。
-func readCliVersionContext(ctx context.Context, cliPath string) string {
+func (m *HostManager) readCliVersionContext(ctx context.Context, cliPath string) string {
 	cliPath = strings.TrimSpace(cliPath)
 	if cliPath == "" {
 		return ""
 	}
 
 	sig, sigOK := statCliSignature(cliPath)
-	cliVersionMu.Lock()
-	if entry, ok := cliVersionCache[cliPath]; ok && sigOK && entry.fileSig == sig && time.Since(entry.at) < cliVersionCacheTTL {
+	m.cliVersionMu.Lock()
+	if entry, ok := m.cliVersionCache[cliPath]; ok && sigOK && entry.fileSig == sig && time.Since(entry.at) < cliVersionCacheTTL {
 		version := entry.version
-		cliVersionMu.Unlock()
+		m.cliVersionMu.Unlock()
 		return version
 	}
-	cliVersionMu.Unlock()
+	m.cliVersionMu.Unlock()
 
 	version := probeCliVersionContext(ctx, cliPath)
 	if ctx.Err() != nil {
@@ -84,9 +78,12 @@ func readCliVersionContext(ctx context.Context, cliPath string) string {
 	}
 
 	if version != "" && sigOK {
-		cliVersionMu.Lock()
-		cliVersionCache[cliPath] = cliVersionEntry{version: version, fileSig: sig, at: time.Now()}
-		cliVersionMu.Unlock()
+		m.cliVersionMu.Lock()
+		if m.cliVersionCache == nil {
+			m.cliVersionCache = make(map[string]cliVersionEntry)
+		}
+		m.cliVersionCache[cliPath] = cliVersionEntry{version: version, fileSig: sig, at: time.Now()}
+		m.cliVersionMu.Unlock()
 	}
 	return version
 }
@@ -365,7 +362,7 @@ func readMacAppVersion(appPath string) string {
 
 // DetectInstalledHostsLocal 仅从本地安装目录与扩展目录探测 4 大宿主的安装态与真实版本号，
 // 不扫描系统进程表、也不发起任何网络请求，专用于冷启动或请求前的真实宿主 UA 同步引导。
-func DetectInstalledHostsLocal(ctx context.Context, customPaths map[string]string) []model.HostDetailedStatus {
+func (m *HostManager) DetectInstalledHostsLocal(ctx context.Context, customPaths map[string]string) []model.HostDetailedStatus {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -389,7 +386,7 @@ func DetectInstalledHostsLocal(ctx context.Context, customPaths map[string]strin
 		switch hostType {
 		case model.HostTypeCLI:
 			if status.IsInstalled {
-				status.Version = readCliVersionContext(ctx, status.InstallPath)
+				status.Version = m.readCliVersionContext(ctx, status.InstallPath)
 			}
 		case model.HostTypeExtension:
 			setExtensionInstallation(&status, custom)

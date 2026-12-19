@@ -14,8 +14,8 @@ import (
 
 // InspectOutboundProxy 报告系统代理、环境代理与当前配置的生效路由。
 // actualProxyPort 为 Studio 本地监听端口；匹配该端口的本机代理必须剔除，避免请求打回自身。
-func InspectOutboundProxy(cfg model.OutboundProxyConfig, environment map[string]string, actualProxyPort int) model.OutboundProxyInspection {
-	return inspectOutboundProxy(cfg, environment, actualProxyPort, detectNativeSystemProxiesCached)
+func (r *Registry) InspectOutboundProxy(cfg model.OutboundProxyConfig, environment map[string]string, actualProxyPort int) model.OutboundProxyInspection {
+	return inspectOutboundProxy(cfg, environment, actualProxyPort, r.systemProxies)
 }
 
 func inspectOutboundProxy(
@@ -258,7 +258,7 @@ func dedupeEndpoints(items []model.NetworkProxyEndpoint) []model.NetworkProxyEnd
 //   - manual ：指定代理，无效或指向自身时返回 nil
 //
 // 返回 nil 表示本次未命中显式代理，调用方按 direct / 直连回退策略决定是否放行。
-func resolveGlobalProxyURL(req *http.Request, cfg model.OutboundProxyConfig, gatewayPort int) *url.URL {
+func (r *Registry) resolveGlobalProxyURL(req *http.Request, cfg model.OutboundProxyConfig, gatewayPort int) *url.URL {
 	pick := func(endpoint model.NetworkProxyEndpoint) *url.URL {
 		if isSelfProxy(endpoint, gatewayPort) {
 			return nil
@@ -286,7 +286,7 @@ func resolveGlobalProxyURL(req *http.Request, cfg model.OutboundProxyConfig, gat
 		return pick(model.NetworkProxyEndpoint{Protocol: cfg.Protocol, Host: cfg.Host, Port: cfg.Port})
 	}
 
-	for _, endpoint := range detectSystemProxies(req, detectNativeSystemProxiesCached) {
+	for _, endpoint := range detectSystemProxies(req, r.systemProxies) {
 		if proxyURL := pick(endpoint); proxyURL != nil {
 			return proxyURL
 		}

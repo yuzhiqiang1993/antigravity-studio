@@ -11,12 +11,13 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
 func TestHostDirectPassthroughHotToggle(t *testing.T) {
 	s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
 
-	probe := catalog.NewProbe()
+	probe := catalog.NewProbe(network.NewRegistry())
 	s.SetCatalogProbe(probe)
 	source := catalog.Source{Host: model.HostTypeApp, AccountID: "selected-acc"}
 	provider := func() catalog.Source { return source }

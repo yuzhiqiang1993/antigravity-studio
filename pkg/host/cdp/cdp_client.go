@@ -68,7 +68,7 @@ func NewCDPManager(hudScript ...string) *CDPManager {
 			// 只探测 DevToolsActivePort 指定的端口，不跟随重定向到其他服务。
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
-		ownsHUDPort:     ownsHostComposerPort,
+		ownsHUDPort:     new(composerPortOwners).ownsHostComposerPort,
 		hudScript:       script,
 		resolveInstall:  host.ResolveHostInstallation,
 		readActivePort:  host.ReadHostDevToolsActivePort,

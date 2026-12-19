@@ -411,7 +411,7 @@ func TestRelayPoolEmptyOrHostOnlyAutoDisablesAndBlocksEnable(t *testing.T) {
 	bus := NewEventBus()
 	ap := pool.NewAccountPool(as, pool.WithConfigStore(cs))
 	svc := &StudioService{configStore: cs, accountStore: as, accountPool: ap, eventBus: bus, paths: paths}
-	svc.hostAccountSync = account.NewHostAccountSyncService(as, nil, nil, func(_, _ string) {
+	svc.hostAccountSync = account.NewHostAccountSyncService(account.NewSystemCredentials(nil), as, nil, nil, func(_, _ string) {
 		svc.enforceRelayAccountCountGuard()
 	})
 	svc.hostAccountSync.RecordObservedHostEmail(model.HostTypeApp, host.Profile.Email)
@@ -529,7 +529,7 @@ func TestGetAccountPoolCooldownScopes(t *testing.T) {
 
 func TestRelayGuardIgnoresTransientErrorSnapshotWithRefreshToken(t *testing.T) {
 	svc, _ := newRelayConfigService(t)
-	svc.hostAccountSync = account.NewHostAccountSyncService(svc.accountStore, nil, nil)
+	svc.hostAccountSync = account.NewHostAccountSyncService(account.NewSystemCredentials(nil), svc.accountStore, nil, nil)
 	svc.hostAccountSync.RecordObservedHostEmail(model.HostTypeApp, "alice@example.invalid")
 	if err := svc.SetRelayConfig(model.AccountPoolRelayConfig{
 		Enabled:  true,

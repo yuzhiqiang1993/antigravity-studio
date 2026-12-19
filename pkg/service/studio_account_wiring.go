@@ -71,7 +71,7 @@ func wireQuotaAndCatalogServices(svc *StudioService) {
 	svc.quotaService.onUpstreamOutcome = func(account *model.AccountInfo, err error) {
 		observeQuotaUpstreamOutcome(svc, account, err)
 	}
-	svc.catalogProbe = catalog.NewProbeWithHTTPDoer(clientRegistry.Projects(), clientRegistry.GlobalAPIClient(), userAgentProvider)
+	svc.catalogProbe = catalog.NewProbe(clientRegistry, userAgentProvider)
 	svc.catalogProbe.SetSourceProvider(func() catalog.Source {
 		return officialCatalogSource(svc)
 	})
@@ -81,6 +81,7 @@ func wireHostAndAuthServices(svc *StudioService) {
 	accountStore, eventBus := svc.accountStore, svc.eventBus
 	proxyServer, clientRegistry := svc.proxyServer, svc.clientRegistry
 	svc.hostAccountSync = account.NewHostAccountSyncService(
+		svc.systemCredentials,
 		accountStore,
 		svc.hostManager,
 		nil,

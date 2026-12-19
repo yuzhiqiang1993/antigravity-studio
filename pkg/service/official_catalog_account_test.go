@@ -43,7 +43,7 @@ func TestOfficialCatalogAccountSelectionAndScopedClient(t *testing.T) {
 	}
 	registry := network.NewRegistry()
 	defer registry.CloseAll()
-	s := &StudioService{configStore: cfg, accountStore: accounts, catalogProbe: catalog.NewProbe(fixtureQuotaUserAgent), clientRegistry: registry, paths: paths}
+	s := &StudioService{configStore: cfg, accountStore: accounts, catalogProbe: catalog.NewProbe(network.NewRegistry(), fixtureQuotaUserAgent), clientRegistry: registry, paths: paths}
 	s.catalogProbe.SetSourceProvider(func() catalog.Source { return officialCatalogSource(s) })
 	staleEmail := "primary@example.com"
 	app := fixtureInstalledApp()
@@ -87,7 +87,7 @@ func TestOfficialCatalogAccountSelectionAndScopedClient(t *testing.T) {
 		t.Fatalf("selected client calls=%d", calls)
 	}
 	// 新进程代次回到零，磁盘缓存只以宿主/账号匹配，再绑定新代次。
-	restarted := &StudioService{configStore: cfg, accountStore: accounts, paths: paths, catalogProbe: catalog.NewProbe(fixtureQuotaUserAgent)}
+	restarted := &StudioService{configStore: cfg, accountStore: accounts, paths: paths, catalogProbe: catalog.NewProbe(network.NewRegistry(), fixtureQuotaUserAgent)}
 	restarted.catalogProbe.SetSourceProvider(func() catalog.Source { return officialCatalogSource(restarted) })
 	if options := restarted.GetAiTitleModelOptions(); len(options) != 1 || options[0].ID != "selected-model" {
 		t.Fatalf("title fallback did not unwrap matching cache after restart: %+v", options)
@@ -166,7 +166,7 @@ func TestSelectedCatalogGatewayMatchesStudioModifiedCatalog(t *testing.T) {
 	registry.Hosts().SetInstalledCloudCodeHosts([]model.HostDetailedStatus{fixtureInstalledApp()})
 	defer registry.CloseAll()
 	gateway := proxy.NewServer(cfg, accounts, nil, nil, nil, nil)
-	s := &StudioService{paths: paths, configStore: cfg, accountStore: accounts, clientRegistry: registry, catalogProbe: catalog.NewProbe(fixtureQuotaUserAgent), proxyServer: gateway}
+	s := &StudioService{paths: paths, configStore: cfg, accountStore: accounts, clientRegistry: registry, catalogProbe: catalog.NewProbe(network.NewRegistry(), fixtureQuotaUserAgent), proxyServer: gateway}
 	s.catalogProbe.SetSourceProvider(func() catalog.Source { return officialCatalogSource(s) })
 	gateway.SetOfficialCatalogSourceProvider(func() catalog.Source { return officialCatalogSource(s) })
 	gateway.SetOfficialCatalogSync(func(ctx context.Context) error { return syncOfficialModels(s, ctx) })
@@ -340,7 +340,7 @@ func TestEnsureOfficialCatalogSingleFlightDiskFallbackAndHostReconcile(t *testin
 		configStore:    cfg,
 		accountStore:   accounts,
 		clientRegistry: registry,
-		catalogProbe:   catalog.NewProbe(fixtureQuotaUserAgent),
+		catalogProbe:   catalog.NewProbe(network.NewRegistry(), fixtureQuotaUserAgent),
 		eventBus:       NewEventBus(),
 	}
 	s.catalogProbe.SetSourceProvider(func() catalog.Source { return officialCatalogSource(s) })

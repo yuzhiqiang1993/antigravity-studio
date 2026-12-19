@@ -293,8 +293,7 @@ func TestRestoreRunningHostWithoutLanguageServer(t *testing.T) {
 }
 
 func TestCachedLanguageServerPortsRequireCurrentPIDListener(t *testing.T) {
-	ClearLanguageServerPortCache()
-	t.Cleanup(ClearLanguageServerPortCache)
+	var hints languageServerPorts
 	snapshot := ProcessSnapshot{PID: 42, CommandLine: `/opt/antigravity/resources/bin/language_server --csrf_token=fixture --https_server_port=11111`}
 	listeners := []int{11111}
 	var discoveryErr error
@@ -328,16 +327,16 @@ func TestCachedLanguageServerPortsRequireCurrentPIDListener(t *testing.T) {
 	if n, err := h.BroadcastProxyURLForHost(context.Background(), 8321, model.HostTypeApp); n != 0 || !errors.Is(err, os.ErrPermission) || len(requests) != 0 {
 		t.Fatalf("unverified cached broadcast %d %v requests=%d", n, err, len(requests))
 	}
-	if _, err := languageServerCandidates(context.Background(), "app", []ProcessSnapshot{snapshot}, h.findListeningPorts); !errors.Is(err, os.ErrPermission) {
+	if _, err := hints.languageServerCandidates(context.Background(), "app", []ProcessSnapshot{snapshot}, h.findListeningPorts); !errors.Is(err, os.ErrPermission) {
 		t.Fatalf("email listener error lost: %v", err)
 	}
 	discoveryErr = nil
-	candidates, err := languageServerCandidates(context.Background(), "app", []ProcessSnapshot{snapshot}, h.findListeningPorts)
+	candidates, err := hints.languageServerCandidates(context.Background(), "app", []ProcessSnapshot{snapshot}, h.findListeningPorts)
 	if err != nil || len(candidates) != 1 {
 		t.Fatalf("candidate discovery: %v", err)
 	}
-	lsPortCache.Store(candidates[0].identity, lsCachedPort{Port: 11111, Timestamp: time.Now()})
-	candidates, err = languageServerCandidates(context.Background(), "app", []ProcessSnapshot{snapshot}, h.findListeningPorts)
+	hints.remember(candidates[0].identity, 11111)
+	candidates, err = hints.languageServerCandidates(context.Background(), "app", []ProcessSnapshot{snapshot}, h.findListeningPorts)
 	if err != nil || len(candidates) != 1 || len(candidates[0].Ports) != 1 || candidates[0].Ports[0] != 22222 {
 		t.Fatalf("email used unowned port: %v", err)
 	}

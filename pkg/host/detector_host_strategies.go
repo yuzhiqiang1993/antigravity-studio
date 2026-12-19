@@ -51,7 +51,7 @@ func (m *HostManager) detectExtensionDetail(p hostDetectDetailParams) string {
 func (m *HostManager) detectCLIDetail(p hostDetectDetailParams) string {
 	if p.status.IsInstalled {
 		// 真实执行 `agy --version` 读取版本；读不到即留空（前端隐藏版本徽章）
-		p.status.Version = readCliVersionContext(p.ctx, p.status.InstallPath)
+		p.status.Version = m.readCliVersionContext(p.ctx, p.status.InstallPath)
 	}
 	store := m.ownershipStore
 	envReceipt, _ := p.scan.readEnvironmentReceipt(store)

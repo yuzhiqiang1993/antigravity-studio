@@ -101,7 +101,7 @@ func TestHUDContextPreservesWorkingLimitOverPhysicalFallback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewConfigStore: %v", err)
 	}
-	probe := catalog.NewProbe()
+	probe := &catalog.Probe{}
 
 	// 1. L1 在 CatalogProbe 缺席退回物理窗口(1048576)时，保留网关落盘的 official_compression 工作窗口
 	cb := &model.ContextBreakdown{

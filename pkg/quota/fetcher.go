@@ -43,12 +43,9 @@ type Fetcher struct {
 // NewFetcher 创建配额抓取器实例。
 //
 // `tokenRefresh` 可为 nil；为 nil 时 401 不会触发续期重试。
-// 生产实例共享服务的出站注册表；独立实例单独持有自己的连接池。
+// clientRegistry 必须由调用方传入，账号专属代理与连接池沿用对应服务的策略。
 // `provider` 可选，每次 HTTP 请求动态读取宿主 UA；缺省不虚构版本。
 func NewFetcher(identities *store.OfficialIdentityRegistry, tokenRefresh TokenRefreshFunc, clientRegistry *network.Registry, provider ...func() string) *Fetcher {
-	if clientRegistry == nil {
-		clientRegistry = network.NewRegistry()
-	}
 	f := &Fetcher{
 		identities:     identities,
 		clientRegistry: clientRegistry,

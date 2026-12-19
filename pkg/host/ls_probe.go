@@ -42,10 +42,51 @@ type lsCachedPort struct {
 	Timestamp time.Time
 }
 
-var lsPortCache sync.Map
+type languageServerPorts struct {
+	mu      sync.Mutex
+	entries map[lsPortIdentity]lsCachedPort
+}
 
-func ClearLanguageServerPortCache() {
-	lsPortCache.Clear()
+func (m *HostManager) ClearLanguageServerPortCache() {
+	if m == nil {
+		return
+	}
+	m.lsPorts.mu.Lock()
+	clear(m.lsPorts.entries)
+	m.lsPorts.mu.Unlock()
+}
+
+func (p *languageServerPorts) remember(identity lsPortIdentity, port int) {
+	if identity.cacheUnsafe {
+		return
+	}
+	p.mu.Lock()
+	if p.entries == nil {
+		p.entries = make(map[lsPortIdentity]lsCachedPort)
+	}
+	p.entries[identity] = lsCachedPort{Port: port, Timestamp: time.Now()}
+	p.mu.Unlock()
+}
+
+func (p *languageServerPorts) forget(identity lsPortIdentity) {
+	p.mu.Lock()
+	delete(p.entries, identity)
+	p.mu.Unlock()
+}
+
+// 已缓存端口只能决定尝试顺序，当前进程必须仍在监听。
+func (p *languageServerPorts) preferred(identity lsPortIdentity, discovered []int) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	cached, ok := p.entries[identity]
+	if !ok || identity.cacheUnsafe {
+		return 0
+	}
+	if !ContainsPort(discovered, cached.Port) {
+		delete(p.entries, identity)
+		return 0
+	}
+	return cached.Port
 }
 
 type lsCandidate struct {
@@ -73,11 +114,11 @@ func (m *HostManager) probeLanguageServerEmailFromSnapshotContext(ctx context.Co
 func (m *HostManager) probeLanguageServerUserStatusFromSnapshotContext(ctx context.Context, hostType string, snapshots []ProcessSnapshot) (*lsUserStatusInfo, error) {
 	ctx, cancel := context.WithTimeout(ctx, lsProbeTimeout)
 	defer cancel()
-	candidates, discoveryErr := discoverLanguageServerCandidatesContext(ctx, hostType, snapshots)
-	return probeLanguageServerCandidateUserStatus(ctx, candidates, discoveryErr, m.requestLanguageServerUserStatusInfoContext)
+	candidates, discoveryErr := m.lsPorts.discoverLanguageServerCandidatesContext(ctx, hostType, snapshots)
+	return m.lsPorts.probeLanguageServerCandidateUserStatus(ctx, candidates, discoveryErr, m.requestLanguageServerUserStatusInfoContext)
 }
 
-func probeLanguageServerCandidateUserStatus(
+func (p *languageServerPorts) probeLanguageServerCandidateUserStatus(
 	ctx context.Context,
 	candidates []lsCandidate,
 	discoveryErr error,
@@ -104,9 +145,7 @@ func probeLanguageServerCandidateUserStatus(
 					continue
 				}
 				confirmed = true
-				if !c.identity.cacheUnsafe {
-					lsPortCache.Store(c.identity, lsCachedPort{Port: port, Timestamp: time.Now()})
-				}
+				p.remember(c.identity, port)
 				if info.IsUsingLocalGeminiAPIKey && fallbackInfo == nil {
 					cp := info
 					fallbackInfo = &cp
@@ -122,7 +161,7 @@ func probeLanguageServerCandidateUserStatus(
 			return info, err
 		}
 		if !confirmed && c.findPorts != nil {
-			lsPortCache.Delete(c.identity)
+			p.forget(c.identity)
 			discovered, err := c.findPorts(ctx, c.PID)
 			if err != nil {
 				candidateErrors = append(candidateErrors, err)
@@ -144,7 +183,7 @@ func probeLanguageServerCandidateUserStatus(
 func (m *HostManager) clearLanguageServerLocalGeminiAPIKeyContext(ctx context.Context, hostType model.HostType, snapshots []ProcessSnapshot) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, lsProbeTimeout)
 	defer cancel()
-	candidates, discoveryErr := discoverLanguageServerCandidatesContext(ctx, string(hostType), snapshots)
+	candidates, discoveryErr := m.lsPorts.discoverLanguageServerCandidatesContext(ctx, string(hostType), snapshots)
 	if len(candidates) == 0 {
 		return false, errors.Join(discoveryErr, ctx.Err())
 	}
@@ -187,7 +226,7 @@ func clearCandidateLocalGeminiAPIKeyWithClient(ctx context.Context, c lsCandidat
 	return false, errors.Join(failures...)
 }
 
-func discoverLanguageServerCandidatesContext(ctx context.Context, hostType string, snapshots []ProcessSnapshot) ([]lsCandidate, error) {
+func (p *languageServerPorts) discoverLanguageServerCandidatesContext(ctx context.Context, hostType string, snapshots []ProcessSnapshot) ([]lsCandidate, error) {
 	if snapshots == nil {
 		var err error
 		snapshots, err = NewProcessProbe().ScanProcesses(ctx)
@@ -195,17 +234,18 @@ func discoverLanguageServerCandidatesContext(ctx context.Context, hostType strin
 			return nil, err
 		}
 	}
-	return languageServerCandidates(ctx, hostType, snapshots, (&ConnectRPCHandler{}).FindListeningPortsContext)
+	return p.languageServerCandidates(ctx, hostType, snapshots, (&ConnectRPCHandler{}).FindListeningPortsContext)
 }
 
-func languageServerCandidates(ctx context.Context, hostType string, snapshots []ProcessSnapshot, findPorts func(context.Context, int) ([]int, error)) ([]lsCandidate, error) {
+func (p *languageServerPorts) languageServerCandidates(ctx context.Context, hostType string, snapshots []ProcessSnapshot, findPorts func(context.Context, int) ([]int, error)) ([]lsCandidate, error) {
 	now := time.Now()
-	lsPortCache.Range(func(key, value any) bool {
-		if now.Sub(value.(lsCachedPort).Timestamp) >= EndpointCacheTTL {
-			lsPortCache.Delete(key)
+	p.mu.Lock()
+	for identity, cached := range p.entries {
+		if now.Sub(cached.Timestamp) >= EndpointCacheTTL {
+			delete(p.entries, identity)
 		}
-		return true
-	})
+	}
+	p.mu.Unlock()
 	var result []lsCandidate
 	var failures []error
 	for _, snapshot := range ResolveProcessAncestry(snapshots) {
@@ -215,7 +255,7 @@ func languageServerCandidates(ctx context.Context, hostType string, snapshots []
 		if snapshot.PID <= 0 || !matchesLanguageServerHost(model.HostType(hostType), snapshot) {
 			continue
 		}
-		token := extractCommandFlag(snapshot.CommandLine, "--csrf_token")
+		token := csrfFlag.extract(snapshot.CommandLine)
 		if token == "" {
 			failures = append(failures, fmt.Errorf("LS user status token unavailable for PID %d", snapshot.PID))
 			continue
@@ -226,20 +266,15 @@ func languageServerCandidates(ctx context.Context, hostType string, snapshots []
 		// reassigned while the original process is still alive.
 		discovered, err := findPorts(ctx, snapshot.PID)
 		if err != nil {
-			lsPortCache.Delete(identity)
+			p.forget(identity)
 			failures = append(failures, err)
 			continue
 		}
 		var ports []int
-		if cached, ok := lsPortCache.Load(identity); ok && !identity.cacheUnsafe {
-			port := cached.(lsCachedPort).Port
-			if ContainsPort(discovered, port) {
-				ports = appendUniquePort(ports, port)
-			} else {
-				lsPortCache.Delete(identity)
-			}
+		if port := p.preferred(identity, discovered); port > 0 {
+			ports = append(ports, port)
 		}
-		if port, err := strconv.Atoi(extractCommandFlag(snapshot.CommandLine, "--https_server_port")); err == nil && ContainsPort(discovered, port) {
+		if port, err := strconv.Atoi(httpsPortFlag.extract(snapshot.CommandLine)); err == nil && ContainsPort(discovered, port) {
 			ports = appendUniquePort(ports, port)
 		}
 		for _, port := range discovered {

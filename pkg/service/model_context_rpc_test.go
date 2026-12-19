@@ -5,6 +5,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
@@ -14,7 +15,7 @@ func TestGetOfficialCatalogAndResolveModelContextProfiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewConfigStore: %v", err)
 	}
-	probe := catalog.NewProbe()
+	probe := catalog.NewProbe(network.NewRegistry())
 
 	rawCatalog := `{
 		"models": {

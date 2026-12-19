@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
 // ControlStateFilePath 返回当前服务的 control.json 路径。
@@ -256,7 +255,7 @@ func BuildControlStatus(s *StudioService) model.ControlStatusSnapshot {
 		Summary:            s.GetSummary(),
 		UpstreamHealth:     upstream,
 		OutboundProxyMode:  cfg.OutboundProxy.Mode,
-		OutboundEndpoint:   network.EffectiveOutboundEndpointLabel(cfg.OutboundProxy, s.gatewayPort()),
+		OutboundEndpoint:   s.clientRegistry.EffectiveOutboundEndpointLabel(cfg.OutboundProxy, s.gatewayPort()),
 		RelayConfig:        cfg.AccountPoolRelayConfig,
 		Hosts:              hosts,
 		Accounts:           accounts,

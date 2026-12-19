@@ -182,9 +182,9 @@ func (c *ConnectRPCHandler) discoverLanguageServers(ctx context.Context, targetH
 		cmd := s.CommandLine
 		hostType, known := languageServerHost(s)
 		if known && s.PID > 0 {
-			csrf := extractCommandFlag(cmd, "--csrf_token")
-			appData := extractCommandFlag(cmd, "--app_data_dir")
-			isGlobal := !hasCommandFlag(cmd, "--workspace_id")
+			csrf := csrfFlag.extract(cmd)
+			appData := dataDirFlag.extract(cmd)
+			isGlobal := !workspaceFlag.present(cmd)
 
 			candidates = append(candidates, LSCandidate{
 				PID:            s.PID,

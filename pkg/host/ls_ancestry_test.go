@@ -314,14 +314,13 @@ func TestSharedAgyNativeEvidenceAndCache(t *testing.T) {
 	if n, err := h.BroadcastProxyURLForHost(context.Background(), 8321, model.HostTypeIDE); n != 0 || err != nil || finds != 2 {
 		t.Fatalf("warm cache=%d %v finds=%d", n, err, finds)
 	}
-	ClearLanguageServerPortCache()
-	t.Cleanup(ClearLanguageServerPortCache)
-	candidates, err := languageServerCandidates(context.Background(), "ide", snapshots, h.findListeningPorts)
+	var hints languageServerPorts
+	candidates, err := hints.languageServerCandidates(context.Background(), "ide", snapshots, h.findListeningPorts)
 	if err != nil || len(candidates) != 1 {
 		t.Fatalf("email candidates=%v %v", candidates, err)
 	}
-	lsPortCache.Store(candidates[0].identity, lsCachedPort{Port: 55555, Timestamp: time.Now()})
-	candidates, err = languageServerCandidates(context.Background(), "ide", snapshots, h.findListeningPorts)
+	hints.remember(candidates[0].identity, 55555)
+	candidates, err = hints.languageServerCandidates(context.Background(), "ide", snapshots, h.findListeningPorts)
 	if err != nil || len(candidates) != 1 || len(candidates[0].Ports) != 1 || candidates[0].Ports[0] != 12345 {
 		t.Fatalf("email cache=%v %v", candidates, err)
 	}
@@ -329,7 +328,7 @@ func TestSharedAgyNativeEvidenceAndCache(t *testing.T) {
 	if n, err := h.BroadcastProxyURLForHost(context.Background(), 8321, model.HostTypeIDE); n != 1 || err != nil || finds != 5 {
 		t.Fatalf("changed ancestry=%d %v finds=%d", n, err, finds)
 	}
-	candidates, err = languageServerCandidates(context.Background(), "ide", snapshots, h.findListeningPorts)
+	candidates, err = hints.languageServerCandidates(context.Background(), "ide", snapshots, h.findListeningPorts)
 	if err != nil || len(candidates) != 1 || candidates[0].Ports[0] != 12345 {
 		t.Fatalf("changed ancestry email cache=%v %v", candidates, err)
 	}
@@ -352,8 +351,7 @@ func TestSharedAgyNativeEvidenceAndCache(t *testing.T) {
 }
 
 func TestSharedAgyDeliveryAndPortIsolation(t *testing.T) {
-	ClearLanguageServerPortCache()
-	t.Cleanup(ClearLanguageServerPortCache)
+	var hints languageServerPorts
 	child := ProcessSnapshot{PID: 30, PPID: 10, CommandLine: `/home/test/.gemini/bin/agy --hub --csrf_token=fixture`}
 	ide := ProcessSnapshot{PID: 10, PPID: 1, CommandLine: `/Applications/Antigravity IDE.app/Contents/MacOS/Antigravity IDE`, executablePath: `/Applications/Antigravity IDE.app/Contents/MacOS/Antigravity IDE`}
 	code := ProcessSnapshot{PID: 10, PPID: 1, CommandLine: `/Applications/Visual Studio Code.app/Contents/MacOS/Electron`, executablePath: `/Applications/Visual Studio Code.app/Contents/MacOS/Electron`}
@@ -389,11 +387,11 @@ func TestSharedAgyDeliveryAndPortIsolation(t *testing.T) {
 	if n, err := h.BroadcastProxyURLForHost(context.Background(), 8321, model.HostTypeExtension); n != 0 || err != nil {
 		t.Fatalf("cross-host broadcast=%d %v", n, err)
 	}
-	candidates, err := languageServerCandidates(context.Background(), "ide", snapshots, h.findListeningPorts)
+	candidates, err := hints.languageServerCandidates(context.Background(), "ide", snapshots, h.findListeningPorts)
 	if err != nil || len(candidates) != 1 {
 		t.Fatalf("IDE email candidates=%v %v", candidates, err)
 	}
-	lsPortCache.Store(candidates[0].identity, lsCachedPort{Port: 55555, Timestamp: time.Now()})
+	hints.remember(candidates[0].identity, 55555)
 	// Same PID and command under a different parent must not reuse prior identity or throttling.
 	snapshots = []ProcessSnapshot{child, code}
 	if got := tracker.classifyPID("30"); got != "VS Code" {
@@ -402,7 +400,7 @@ func TestSharedAgyDeliveryAndPortIsolation(t *testing.T) {
 	if n, err := h.BroadcastProxyURLForHost(context.Background(), 8321, model.HostTypeExtension); n != 1 || err != nil {
 		t.Fatalf("VS Code broadcast=%d %v", n, err)
 	}
-	candidates, err = languageServerCandidates(context.Background(), "vscode", snapshots, h.findListeningPorts)
+	candidates, err = hints.languageServerCandidates(context.Background(), "vscode", snapshots, h.findListeningPorts)
 	if err != nil || len(candidates) != 1 || len(candidates[0].Ports) != 1 || candidates[0].Ports[0] != 12345 {
 		t.Fatalf("VS Code email candidates=%v %v", candidates, err)
 	}

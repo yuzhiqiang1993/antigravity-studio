@@ -95,7 +95,7 @@ func TestSwitchIDEUpdatesSharedCredentialsAndStudioPrimary(t *testing.T) {
 	if err := c.accountStore.SaveAccount(previous); err != nil {
 		t.Fatal(err)
 	}
-	c.switchLock = NewCrossProcessAccountSwitchLock(filepath.Join(home, "switch-lock"))
+	c.switchLock = c.credentials.switches.newLock(filepath.Join(home, "switch-lock"))
 	var phases []string
 	report, err := c.ExecuteSwitch(model.AccountSwitchRequest{TargetAccountID: account.ID, ApplyToIDE: true}, func(phase string) { phases = append(phases, phase) })
 	if err != nil {
@@ -124,7 +124,7 @@ func TestSwitchIDEUpdatesSharedCredentialsAndStudioPrimary(t *testing.T) {
 		t.Fatal("unobserved runtimes were reported as confirmed")
 	}
 	// 旧宿主进程的后续同步不得把 Studio 主账号切回去。
-	sync := NewHostAccountSyncService(c.accountStore, nil, nil)
+	sync := NewHostAccountSyncService(NewSystemCredentials(nil), c.accountStore, nil, nil)
 	sync.importHostAccount(previous.Profile.Email, "", "", model.TierPro, true)
 	if c.accountStore.GetActiveAccountID() != account.ID {
 		t.Fatal("host observation replaced the chosen Studio primary")

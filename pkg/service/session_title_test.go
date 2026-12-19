@@ -29,7 +29,7 @@ import (
 
 func newTestTitleCatalogProbe(t *testing.T, raw string) *catalog.Probe {
 	t.Helper()
-	probe := catalog.NewProbe()
+	probe := catalog.NewProbe(network.NewRegistry())
 	if err := probe.SetRawCatalog(raw, nil); err != nil {
 		t.Fatalf("set raw catalog: %v", err)
 	}

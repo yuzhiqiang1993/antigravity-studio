@@ -21,7 +21,7 @@ func TestProbeRejectsOldAccountRequestAfterSwitch(t *testing.T) {
 	a := Source{Host: "app", AccountID: "a"}
 	b := Source{Host: "app", AccountID: "b", Generation: 1}
 	current.Store(a)
-	probe := NewProbe(fixtureUserAgent)
+	probe := NewProbe(network.NewRegistry(), fixtureUserAgent)
 	probe.SetSourceProvider(func() Source { return current.Load().(Source) })
 	started, release := make(chan struct{}), make(chan struct{})
 	done := make(chan error, 1)
@@ -78,7 +78,7 @@ func probeResponse(status int, body string) *http.Response {
 }
 
 func TestProbeReplacesOnlyWithValidOfficialCatalog(t *testing.T) {
-	probe := NewProbe()
+	probe := NewProbe(network.NewRegistry())
 	initial := `{"response":{"models":{"stable":{"displayName":"Stable v1"},"removed":{"displayName":"Removed"}}}}`
 	latest := `{"response":{"models":{"stable":{"displayName":"Stable v2"},"added":{"displayName":"Added"}}}}`
 

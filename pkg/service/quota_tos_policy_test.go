@@ -88,7 +88,7 @@ func TestQuotaServiceRefreshAllDisablesInferenceProbeAndCapsConcurrency(t *testi
 		t.Fatalf("save forbidden snapshot: %v", err)
 	}
 
-	fetcher := quota.NewFetcher(nil, nil, nil, fixtureQuotaUserAgent)
+	fetcher := quota.NewFetcher(nil, nil, network.NewRegistry(), fixtureQuotaUserAgent)
 	fetcher.SetProjectIDResolvedCallback(accountStore.UpdateCloudCodeProjectID)
 	svc := NewQuotaService(fetcher, accountStore, nil, nil, nil)
 
@@ -194,7 +194,7 @@ func TestQuotaServiceRefreshAccountProbesOnlySuspendedAccounts(t *testing.T) {
 		trayNotifications.Add(1)
 	})
 	defer unsub()
-	svc := NewQuotaService(quota.NewFetcher(nil, nil, nil, fixtureQuotaUserAgent), accountStore, nil, nil, eventBus)
+	svc := NewQuotaService(quota.NewFetcher(nil, nil, network.NewRegistry(), fixtureQuotaUserAgent), accountStore, nil, nil, eventBus)
 
 	beforeHealthy := trayNotifications.Load()
 	resHealthy, err := svc.RefreshAccount(context.Background(), "healthy")

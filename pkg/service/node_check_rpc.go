@@ -15,7 +15,6 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/google/uuid"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network/nodecheck"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
@@ -101,7 +100,7 @@ func (s *StudioService) nodeCheckDirectAllowed() bool {
 		return false
 	}
 	cfg := s.configStore.ReadOnlySnapshot()
-	return cfg != nil && network.NodeCheckDirectAllowed(cfg.OutboundProxy, s.gatewayPort())
+	return cfg != nil && s.clientRegistry.NodeCheckDirectAllowed(cfg.OutboundProxy, s.gatewayPort())
 }
 
 // DiscoverNodeSources 只查找本机配置和内核，不执行内核或更新订阅。

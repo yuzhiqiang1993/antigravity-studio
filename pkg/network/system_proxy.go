@@ -235,45 +235,58 @@ type systemProxyDetectCall struct {
 	result []model.NetworkProxyEndpoint
 }
 
-var (
-	systemProxyCacheMu       sync.Mutex
-	systemProxyCache         []model.NetworkProxyEndpoint
-	systemProxyCacheTime     time.Time
-	systemProxyDetectPending *systemProxyDetectCall
-)
-
-// InvalidateSystemProxyCache 立即清空系统代理探测缓存，用于用户切换代理或重试同步前强制重新读取。
-func InvalidateSystemProxyCache() {
-	systemProxyCacheMu.Lock()
-	systemProxyCacheTime = time.Time{}
-	systemProxyCacheMu.Unlock()
+type systemProxyCache struct {
+	mu      sync.Mutex
+	entries []model.NetworkProxyEndpoint
+	checked time.Time
+	pending *systemProxyDetectCall
 }
 
-// detectNativeSystemProxiesCached 带 TTL 缓存与在途合并的系统代理探测，不在持锁期间执行外部子进程。
-func detectNativeSystemProxiesCached() []model.NetworkProxyEndpoint {
-	systemProxyCacheMu.Lock()
-	if time.Since(systemProxyCacheTime) < systemProxyCacheTTL {
-		cached := systemProxyCache
-		systemProxyCacheMu.Unlock()
+// InvalidateSystemProxyCache 让后续请求立即重新探测。旧请求可以等待原探测完成，
+// 但切换配置前启动的结果不能覆盖新缓存。
+func (r *Registry) InvalidateSystemProxyCache() {
+	if r == nil {
+		return
+	}
+	c := &r.systemProxy
+	c.mu.Lock()
+	c.checked = time.Time{}
+	c.pending = nil
+	c.mu.Unlock()
+}
+
+func (r *Registry) systemProxies() []model.NetworkProxyEndpoint {
+	if r == nil {
+		return detectNativeSystemProxies()
+	}
+	return r.systemProxy.load(detectNativeSystemProxies)
+}
+
+func (c *systemProxyCache) load(detect func() []model.NetworkProxyEndpoint) []model.NetworkProxyEndpoint {
+	c.mu.Lock()
+	if time.Since(c.checked) < systemProxyCacheTTL {
+		cached := c.entries
+		c.mu.Unlock()
 		return cached
 	}
-	if call := systemProxyDetectPending; call != nil {
-		systemProxyCacheMu.Unlock()
-		<-call.done
-		return call.result
+	if pending := c.pending; pending != nil {
+		c.mu.Unlock()
+		<-pending.done
+		return pending.result
 	}
 	call := &systemProxyDetectCall{done: make(chan struct{})}
-	systemProxyDetectPending = call
-	systemProxyCacheMu.Unlock()
+	c.pending = call
+	c.mu.Unlock()
 
-	detected := detectNativeSystemProxies()
-
-	systemProxyCacheMu.Lock()
-	systemProxyCache = detected
-	systemProxyCacheTime = time.Now()
-	call.result = detected
-	systemProxyDetectPending = nil
+	// 系统命令在锁外执行，多个请求可等待同一轮结果。
+	call.result = detect()
+	c.mu.Lock()
+	if c.pending == call {
+		c.entries = call.result
+		c.checked = time.Now()
+		c.pending = nil
+	}
+	c.mu.Unlock()
 	close(call.done)
-	systemProxyCacheMu.Unlock()
-	return detected
+	return call.result
 }

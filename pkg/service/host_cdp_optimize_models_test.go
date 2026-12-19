@@ -19,7 +19,7 @@ import (
 
 func TestPromptOptimizeOptionsMergeCatalogAndQuota(t *testing.T) {
 	s, _ := newRelayConfigService(t)
-	s.catalogProbe = catalog.NewProbe()
+	s.catalogProbe = catalog.NewProbe(network.NewRegistry())
 	if err := s.catalogProbe.SetRawCatalog(`{"response":{"models":{
 		"models/gemini-3-flash-low":{}, "claude-opus":{"recommended":false,"model":"MODEL_PLACEHOLDER_M12"},
 		"argon":{"displayName":"Argon"}, "vision-chat":{"inputModalities":["TEXT","IMAGE"],"outputModalities":["TEXT"]},
@@ -65,7 +65,7 @@ func TestPromptOptimizeOptionsMergeCatalogAndQuota(t *testing.T) {
 }
 
 func TestPromptOptimizeDefaultByCatalogRole(t *testing.T) {
-	s := &StudioService{catalogProbe: catalog.NewProbe()}
+	s := &StudioService{catalogProbe: catalog.NewProbe(network.NewRegistry())}
 	if err := s.catalogProbe.SetRawCatalog(`{"response":{
 		"models":{"z-first":{},"z-second":{},"c-query":{},"b-command":{},"a-search":{},"ordinary":{},
 			"a-media":{"outputModalities":["IMAGE"]},"a-empty":{"quotaInfo":{"remainingFraction":0}}},
@@ -108,7 +108,7 @@ func newOptimizeTestProvider(t *testing.T, id, catalogBody string) model.Provide
 
 func TestPromptOptimizeOptionsUseOnlyAddressableBYOKIDs(t *testing.T) {
 	s, _ := newRelayConfigService(t)
-	s.catalogProbe = catalog.NewProbe()
+	s.catalogProbe = catalog.NewProbe(network.NewRegistry())
 	if err := s.catalogProbe.SetRawCatalog(`{"models":{"official":{"displayName":"BYOK (High)"}}}`, nil); err != nil {
 		t.Fatal(err)
 	}

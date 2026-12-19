@@ -40,9 +40,6 @@ func ProviderProbeClient(base *http.Client, timeout time.Duration, provider mode
 // ProviderGenerationClient 为 BYOK 正式生成复制客户端策略，保留底层连接池、代理与超时配置，
 // 默认拦截跨源重定向和 HTTPS 降级，避免对话正文或凭据被自动发送到非预期端点。
 func ProviderGenerationClient(base *http.Client) *http.Client {
-	if base == nil {
-		base = NewRegistry().GetGatewayClient(nil)
-	}
 	client := *base
 	previous := client.CheckRedirect
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {

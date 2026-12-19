@@ -9,8 +9,8 @@ import (
 // NodeCheckDirectAllowed reports whether an anonymous direct comparison is permitted.
 // A configured proxy is never bypassed because it is unavailable. The caller must
 // still construct an explicitly direct client rather than reuse automatic routing.
-func NodeCheckDirectAllowed(cfg model.OutboundProxyConfig, gatewayPort int) bool {
-	return nodeCheckDirectAllowed(cfg, environmentMapForProxy(), gatewayPort, detectNativeSystemProxiesCached)
+func (r *Registry) NodeCheckDirectAllowed(cfg model.OutboundProxyConfig, gatewayPort int) bool {
+	return nodeCheckDirectAllowed(cfg, environmentMapForProxy(), gatewayPort, r.systemProxies)
 }
 
 func nodeCheckDirectAllowed(

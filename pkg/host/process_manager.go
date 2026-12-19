@@ -489,7 +489,7 @@ func waitHostProcessesExited(ctx context.Context, pids []int) error {
 // VS Code 的 Helper（--type=gpu-process/renderer/utility/extensionHost 等）
 // 和 chrome_crashpad_handler 共享同一 .app 路径，但不应单独作为关闭/重启目标。
 func isVsCodeMainProcess(s ProcessSnapshot) bool {
-	if hasCommandFlag(s.CommandLine, "--type") {
+	if processTypeFlag.present(s.CommandLine) {
 		return false
 	}
 

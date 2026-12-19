@@ -24,7 +24,7 @@ import (
 
 func TestOfficialCatalogPersistsBYOKSlotBeforePublishing(t *testing.T) {
 	s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
-	s.SetCatalogProbe(catalog.NewProbe())
+	s.SetCatalogProbe(catalog.NewProbe(network.NewRegistry()))
 	const oldSlot = "MODEL_PLACEHOLDER_M990"
 	binding := model.ProviderModelBinding{BindingID: "b", ProviderConfigID: "p", ProviderModelID: "custom", Enabled: true}
 	if err := s.configStore.Update(func(cfg *model.AppConfig) error {
@@ -59,7 +59,7 @@ func TestOfficialCatalogPersistsBYOKSlotBeforePublishing(t *testing.T) {
 	if doc.Response.Models["official-new"].Model != oldSlot || doc.Response.Models["byok-custom"].Model != newSlot {
 		t.Fatalf("directory did not publish the committed slots: %s", rec.Body.String())
 	}
-	s.SetCatalogProbe(catalog.NewProbe()) // 切换来源后也不能恢复被官方占用过的旧槽位。
+	s.SetCatalogProbe(catalog.NewProbe(network.NewRegistry())) // 切换来源后也不能恢复被官方占用过的旧槽位。
 	if route, ok := byok.ResolveBYOKRouteWithIntent(after, oldSlot, false); ok {
 		t.Fatalf("retired slot unexpectedly resolved to %+v", route)
 	}
@@ -70,7 +70,7 @@ func TestOfficialCatalogPersistsBYOKSlotBeforePublishing(t *testing.T) {
 
 func TestOfficialCatalogSelectedSourceColdStartAndPassthrough(t *testing.T) {
 	s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
-	probe := catalog.NewProbe()
+	probe := catalog.NewProbe(network.NewRegistry())
 	s.SetCatalogProbe(probe)
 	source := catalog.Source{Host: "app", AccountID: "other"}
 	provider := func() catalog.Source { return source }
@@ -168,7 +168,7 @@ func TestOfficialCatalogLearningPreservesProbeAndResolvesEmptyModels(t *testing.
 				t.Fatal(err)
 			}
 
-			probe := catalog.NewProbe()
+			probe := catalog.NewProbe(network.NewRegistry())
 			const existingRaw = `{"models":{"app-existing":{"model":"MODEL_PLACEHOLDER_M90","displayName":"App Existing"}}}`
 			if err := probe.SetRawCatalog(existingRaw, nil); err != nil {
 				t.Fatal(err)
@@ -232,7 +232,7 @@ func TestEmptyModelRequestHandlingD3(t *testing.T) {
 	}
 
 	// 3. 官方动态默认模型解析顺序：DefaultAgentModelID -> TierGroups 首可用文本模型 -> 最高分非内部文本模型。
-	probe := catalog.NewProbe()
+	probe := catalog.NewProbe(network.NewRegistry())
 	s.SetCatalogProbe(probe)
 
 	if err := probe.SetRawCatalog(`{
@@ -290,7 +290,7 @@ func TestOfficialCatalogAuthoritativeOverwriteAndCallback(t *testing.T) {
 		clients.GetAPIClient(nil).Transport = transport
 		clients.GetGatewayClient(nil).Transport = transport
 	}
-	probe := catalog.NewProbe()
+	probe := catalog.NewProbe(network.NewRegistry())
 	if err := probe.SetRawCatalog(`{"models":{"stale-model":{"model":"MODEL_PLACEHOLDER_M90","displayName":"Stale Model"}}}`, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -393,7 +393,7 @@ func TestOfficialCatalogAuthoritativeOverwriteAndCallback(t *testing.T) {
 
 func TestOfficialCatalogBootstrapPassthroughBreaksLoginDeadlock(t *testing.T) {
 	s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
-	probe := catalog.NewProbe()
+	probe := catalog.NewProbe(network.NewRegistry())
 	s.SetCatalogProbe(probe)
 	source := catalog.Source{Host: "app", AccountID: ""}
 	provider := func() catalog.Source { return source }
@@ -445,7 +445,7 @@ func TestOfficialCatalogBootstrapPassthroughBreaksLoginDeadlock(t *testing.T) {
 
 func TestOfficialCatalogIncompleteUpstreamFallsBackToHealthyCache(t *testing.T) {
 	s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
-	probe := catalog.NewProbe()
+	probe := catalog.NewProbe(network.NewRegistry())
 	s.SetCatalogProbe(probe)
 	source := catalog.Source{Host: "app", AccountID: "primary"}
 	provider := func() catalog.Source { return source }
@@ -551,7 +551,7 @@ func TestOfficialCatalogRelayProjectsLivePoolQuotaInfo(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	probe := catalog.NewProbe()
+	probe := catalog.NewProbe(network.NewRegistry())
 	s.SetCatalogProbe(probe)
 	source := catalog.Source{Host: "app", AccountID: "primary"}
 	provider := func() catalog.Source { return source }
@@ -717,7 +717,7 @@ func TestOfficialCatalogRelayProjectsLivePoolQuotaInfo(t *testing.T) {
 
 func TestHandleSelectedOfficialCatalogReconcilesBYOKConflictAndPreservesObservedIDsOnSourceSwitch(t *testing.T) {
 	s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
-	probe := catalog.NewProbe()
+	probe := catalog.NewProbe(network.NewRegistry())
 	s.SetCatalogProbe(probe)
 
 	sourceA := catalog.Source{Host: "app", AccountID: "primary", Generation: 1}

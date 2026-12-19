@@ -82,7 +82,7 @@ func TestOutboundProxyValidatesRealSession(t *testing.T) {
 			}))
 			defer server.Close()
 
-			res := TestOutboundProxy(context.Background(),
+			res := NewRegistry().TestOutboundProxy(context.Background(),
 				model.OutboundProxyConfig{Mode: model.OutboundProxyModeDirect},
 				OutboundProbe{UserAgent: fixtureUserAgent(), BaseURL: server.URL, AccessToken: test.token}, 0)
 
@@ -123,7 +123,7 @@ func TestOutboundProxyDiagnosesDeadProxy(t *testing.T) {
 	defer server.Close()
 
 	port := closedPort(t)
-	res := TestOutboundProxy(context.Background(), model.OutboundProxyConfig{
+	res := NewRegistry().TestOutboundProxy(context.Background(), model.OutboundProxyConfig{
 		Mode:             model.OutboundProxyModeManual,
 		Protocol:         model.OutboundProxyProtocolHTTP,
 		Host:             "127.0.0.1",
@@ -157,7 +157,7 @@ func TestOutboundProxyNeverProbesDirectWhenStrict(t *testing.T) {
 	}))
 	defer server.Close()
 
-	res := TestOutboundProxy(context.Background(), model.OutboundProxyConfig{
+	res := NewRegistry().TestOutboundProxy(context.Background(), model.OutboundProxyConfig{
 		Mode:             model.OutboundProxyModeManual,
 		Protocol:         model.OutboundProxyProtocolHTTP,
 		Host:             "127.0.0.1",
@@ -196,7 +196,7 @@ func TestOutboundProxyBlocksStrictWithoutRoute(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			res := TestOutboundProxy(context.Background(), test.cfg, OutboundProbe{}, test.port)
+			res := NewRegistry().TestOutboundProxy(context.Background(), test.cfg, OutboundProbe{}, test.port)
 			if res.Success || !strings.Contains(res.Error, test.want) {
 				t.Fatalf("result = %+v, want error containing %q", res, test.want)
 			}
@@ -370,5 +370,32 @@ func TestResolveCloudCodeProjectIDOnboardsRealOrRejectsMissing(t *testing.T) {
 	})
 	if err != nil || proj != "real-proj-direct" || resolved != "real-proj-direct" || onboardCalls.Load() != 2 {
 		t.Fatalf("real project = (%q, %q, %v, onboardCalls=%d)", proj, resolved, err, onboardCalls.Load())
+	}
+}
+
+func TestRegistryProxyInvalidationDuringDetection(t *testing.T) {
+	first, other := NewRegistry(), NewRegistry()
+	started, release := make(chan struct{}), make(chan struct{})
+	done := make(chan []model.NetworkProxyEndpoint, 1)
+	go func() {
+		done <- first.systemProxy.load(func() []model.NetworkProxyEndpoint {
+			close(started)
+			<-release
+			return []model.NetworkProxyEndpoint{{Host: "old"}}
+		})
+	}()
+	<-started
+	first.InvalidateSystemProxyCache()
+	first.systemProxy.load(func() []model.NetworkProxyEndpoint { return []model.NetworkProxyEndpoint{{Host: "new"}} })
+	close(release)
+	if got := (<-done)[0].Host; got != "old" {
+		t.Fatalf("in-flight result=%q", got)
+	}
+	detect := func() []model.NetworkProxyEndpoint { return []model.NetworkProxyEndpoint{{Host: "other"}} }
+	if got := first.systemProxy.load(detect)[0].Host; got != "new" {
+		t.Fatalf("invalidated result overwrote current proxy: %q", got)
+	}
+	if got := other.systemProxy.load(detect)[0].Host; got != "other" {
+		t.Fatalf("proxy leaked between registries: %q", got)
 	}
 }

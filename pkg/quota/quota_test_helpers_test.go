@@ -64,7 +64,7 @@ func TestQuotaProjectWriteFailureStopsFetch(t *testing.T) {
 	f := NewFetcher(nil, func(context.Context, string) (string, error) {
 		t.Fatal("retried authentication after a storage error")
 		return "", nil
-	}, nil, func() string { return "fixture" })
+	}, network.NewRegistry(), func() string { return "fixture" })
 	f.SetProjectIDResolvedCallback(accounts.UpdateCloudCodeProjectID)
 	calls := 0
 	f.clientRegistry.GlobalAPIClient().Transport = quotaRoundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -95,7 +95,7 @@ func TestFetcherStrictUserAgentMissingProjectAndFreeNoDoubleCall(t *testing.T) {
 		defer srv.Close()
 		t.Setenv(network.EnvCloudCodeURL, srv.URL)
 
-		fetcher := NewFetcher(nil, nil, nil)
+		fetcher := NewFetcher(nil, nil, network.NewRegistry())
 		_, err := fetcher.FetchAccountQuota(model.AccountInfo{
 			ID:     "acc-no-ua",
 			Tokens: model.OAuthTokens{AccessToken: "tok"},
@@ -146,7 +146,7 @@ func TestFetcherStrictUserAgentMissingProjectAndFreeNoDoubleCall(t *testing.T) {
 		defer srv.Close()
 		t.Setenv(network.EnvCloudCodeURL, srv.URL)
 
-		fetcher := NewFetcher(nil, nil, nil, fixtureUserAgent)
+		fetcher := NewFetcher(nil, nil, network.NewRegistry(), fixtureUserAgent)
 		fetcher.SetProjectIDResolvedCallback(func(_ model.AccountInfo, pid string) error {
 			persistedProj = pid
 			return nil
@@ -215,7 +215,7 @@ func TestFetcherStrictUserAgentMissingProjectAndFreeNoDoubleCall(t *testing.T) {
 		t.Setenv(network.EnvCloudCodeURL, srv.URL)
 
 		var resolvedID, resolvedProj string
-		fetcher := NewFetcher(nil, nil, nil, fixtureUserAgent)
+		fetcher := NewFetcher(nil, nil, network.NewRegistry(), fixtureUserAgent)
 		fetcher.SetProjectIDResolvedCallback(func(a model.AccountInfo, projectID string) error {
 			resolvedID, resolvedProj = a.ID, projectID
 			return nil
@@ -255,7 +255,7 @@ func TestFetcherStrictUserAgentMissingProjectAndFreeNoDoubleCall(t *testing.T) {
 			_ = oldTransport
 		}()
 		t.Setenv(network.EnvCloudCodeURL, "")
-		fetcher := NewFetcher(nil, nil, nil, fixtureUserAgent)
+		fetcher := NewFetcher(nil, nil, network.NewRegistry(), fixtureUserAgent)
 		fetcher.clientRegistry.GlobalAPIClient().Transport = quotaRoundTripFunc(func(r *http.Request) (*http.Response, error) {
 			calls.Add(1)
 			return &http.Response{
@@ -282,7 +282,7 @@ func TestFetcherStrictUserAgentMissingProjectAndFreeNoDoubleCall(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}
 		}
 		var modelCalls atomic.Int32
-		fetcher := NewFetcher(nil, nil, nil, fixtureUserAgent)
+		fetcher := NewFetcher(nil, nil, network.NewRegistry(), fixtureUserAgent)
 		fetcher.clientRegistry.GlobalAPIClient().Transport = quotaRoundTripFunc(func(r *http.Request) (*http.Response, error) {
 			if r.URL.Host != network.DefaultCloudCodeHost {
 				t.Fatalf("unexpected upstream host %q, want %q", r.URL.Host, network.DefaultCloudCodeHost)

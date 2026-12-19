@@ -11,12 +11,13 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 )
 
 func TestOfficialPipelineRejectsDeletedBYOKSlotAndAllowsOfficialSlot(t *testing.T) {
 	s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
-	probe := catalog.NewProbe()
+	probe := catalog.NewProbe(network.NewRegistry())
 	s.SetCatalogProbe(probe)
 
 	const deletedSlot = "MODEL_PLACEHOLDER_M912"

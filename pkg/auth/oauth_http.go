@@ -41,9 +41,6 @@ func (m *OAuthFlowManager) resolveUserAgentProvider() func() string {
 func (m *OAuthFlowManager) clients() *network.Registry {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.clientRegistry == nil {
-		m.clientRegistry = network.NewRegistry()
-	}
 	return m.clientRegistry
 }
 

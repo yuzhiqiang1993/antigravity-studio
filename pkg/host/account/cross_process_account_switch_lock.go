@@ -70,6 +70,7 @@ func (p lockPayload) effectiveHeartbeat() int64 {
 
 // CrossProcessAccountSwitchLock 跨进程排他锁。
 type CrossProcessAccountSwitchLock struct {
+	recovery          *switchRecovery
 	lockDir           string
 	lockTimeout       time.Duration
 	heartbeatInterval time.Duration
@@ -78,9 +79,9 @@ type CrossProcessAccountSwitchLock struct {
 	lastReleaseErr error
 }
 
-// 只登记 block 已结束且心跳已退出的 session；跨实例共享，绝不按 PID 回收活锁。
+// 同一应用的锁实例共享已结束且心跳已退出的切号记录，绝不按 PID 回收活锁。
 // 成功释放或确认原 session 已不存在后删除，不启动后台重试任务。
-var completedAccountSwitchSessions sync.Map // absolute lock path -> sessionID
+type switchRecovery struct{ completed sync.Map } // absolute lock path -> sessionID
 
 func (l *CrossProcessAccountSwitchLock) completedSessionKey() string {
 	path, err := filepath.Abs(l.LockFile())
@@ -99,19 +100,20 @@ func (l *CrossProcessAccountSwitchLock) LastReleaseError() error {
 	return l.lastReleaseErr
 }
 
-// NewCrossProcessAccountSwitchLock 创建跨进程锁。
+// newLock 创建跨进程锁。
 //
 // lockDir 为空时使用 ~/.gemini/antigravity。
-func NewCrossProcessAccountSwitchLock(lockDir string) *CrossProcessAccountSwitchLock {
+func (r *switchRecovery) newLock(lockDir string) *CrossProcessAccountSwitchLock {
 	if lockDir == "" {
 		home, err := os.UserHomeDir()
 		if err == nil && home != "" {
 			lockDir = filepath.Join(home, model.GeminiDirName, model.AppDataDirName)
 		} else {
-			lockDir = ".gemini/antigravity"
+			lockDir = filepath.Join(model.GeminiDirName, model.AppDataDirName)
 		}
 	}
 	return &CrossProcessAccountSwitchLock{
+		recovery:          r,
 		lockDir:           lockDir,
 		lockTimeout:       120 * time.Second,
 		heartbeatInterval: 5 * time.Second,
@@ -175,13 +177,13 @@ func (l *CrossProcessAccountSwitchLock) WithLockContext(ctx context.Context, own
 		close(stop)
 		<-done
 		key := l.completedSessionKey()
-		completedAccountSwitchSessions.Store(key, sessionID)
+		l.recovery.completed.Store(key, sessionID)
 		l.lastReleaseErr = l.release(sessionID)
 		if l.lastReleaseErr != nil {
 			l.lastReleaseErr = fmt.Errorf("切号事务已结束但锁释放失败 (path=%s session=%s): %w", l.LockFile(), sessionID, l.lastReleaseErr)
 			slog.Warn("切号锁待补偿释放，原事务结果保持不变；下次同路径获取时重试", "error", l.lastReleaseErr)
 		} else {
-			completedAccountSwitchSessions.CompareAndDelete(key, sessionID)
+			l.recovery.completed.CompareAndDelete(key, sessionID)
 		}
 	}()
 
@@ -211,11 +213,11 @@ func (l *CrossProcessAccountSwitchLock) acquireContext(ctx context.Context, owne
 
 	file := l.LockFile()
 	key := l.completedSessionKey()
-	if completed, ok := completedAccountSwitchSessions.Load(key); ok {
+	if completed, ok := l.recovery.completed.Load(key); ok {
 		if err := l.releaseUnderGuard(completed.(string)); err != nil {
 			return &AccountSwitchLockException{Path: file, Err: err}
 		}
-		completedAccountSwitchSessions.CompareAndDelete(key, completed)
+		l.recovery.completed.CompareAndDelete(key, completed)
 	}
 	now := time.Now().UnixMilli()
 	payload := lockPayload{

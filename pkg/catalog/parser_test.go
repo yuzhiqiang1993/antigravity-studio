@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
 func TestParseCatalogSnapshotExcludesDisabledAndIndexes(t *testing.T) {
@@ -48,7 +49,7 @@ func TestParseCatalogSnapshotExcludesDisabledAndIndexes(t *testing.T) {
 	}
 
 	// Filtering the parsed catalog must not erase disabled entries from raw diagnostics.
-	probe := NewProbe()
+	probe := NewProbe(network.NewRegistry())
 	if err := probe.SetRawCatalog(payload, nil); err != nil {
 		t.Fatal(err)
 	}

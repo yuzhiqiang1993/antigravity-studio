@@ -65,7 +65,7 @@ func ValidAnonymousCloudCodeResponse(status int, body []byte) bool {
 }
 
 // ProbeCurrentNetwork 并发执行匿名快速探测，汇聚 Antigravity 可达性、出口地区与本地网关健康。
-func ProbeCurrentNetwork(ctx context.Context, opts CurrentNetworkOptions) model.CurrentNetworkStatus {
+func (r *Registry) ProbeCurrentNetwork(ctx context.Context, opts CurrentNetworkOptions) model.CurrentNetworkStatus {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -76,7 +76,7 @@ func ProbeCurrentNetwork(ctx context.Context, opts CurrentNetworkOptions) model.
 
 	out := model.CurrentNetworkStatus{
 		ProxyMode:        cfg.Mode,
-		OutboundEndpoint: EffectiveOutboundEndpointLabel(cfg, opts.GatewayPort),
+		OutboundEndpoint: r.EffectiveOutboundEndpointLabel(cfg, opts.GatewayPort),
 		RegionStatus:     model.RegionStatusUnknown,
 	}
 
@@ -96,8 +96,15 @@ func ProbeCurrentNetwork(ctx context.Context, opts CurrentNetworkOptions) model.
 
 	client := opts.Client
 	cleanup := func() {}
+	if client == nil && r == nil {
+		out.AntigravityStatus = model.AntigravityBlocked
+		out.AntigravityError = ErrMissingOutboundClient.Error()
+		out.Status = model.CurrentNetworkUnavailable
+		out.CheckedAt = time.Now().UnixMilli()
+		return out
+	}
 	if client == nil {
-		client, cleanup = newAutoProxyClient(currentNetworkProbeTimeout)
+		client, cleanup = r.NewEphemeralAPIClient(currentNetworkProbeTimeout)
 	}
 	defer cleanup()
 

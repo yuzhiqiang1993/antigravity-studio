@@ -28,6 +28,7 @@ type hostAccountActivity struct {
 //   - 自动把宿主已登录账号导入 Studio 账号池（含 refresh_token 补齐）；
 //   - 切号事务通过 BeginSwitch / EndSwitch 暂停同步，PrepareForSwitch 仅失效旧证据。
 type HostAccountSyncService struct {
+	credentials     *SystemCredentials
 	mu              sync.Mutex
 	persistMu       sync.Mutex
 	syncMu          host.ContextMutex
@@ -55,12 +56,14 @@ type HostAccountSyncService struct {
 
 // NewHostAccountSyncService 创建宿主账号同步服务。
 func NewHostAccountSyncService(
+	credentials *SystemCredentials,
 	accountStore *store.AccountStore,
 	hostManager *host.HostManager,
 	onQuotaRefresh func(accountID string),
 	onActiveChanged ...func(ideEmail, appCliEmail string),
 ) *HostAccountSyncService {
 	service := &HostAccountSyncService{
+		credentials:    credentials,
 		accountStore:   accountStore,
 		hostManager:    hostManager,
 		onQuotaRefresh: onQuotaRefresh,
@@ -161,7 +164,7 @@ func (s *HostAccountSyncService) EndSwitchCommitted(committed bool, switchErrors
 		s.syncBlockedErr = nil
 	}
 	s.mu.Unlock()
-	host.ClearLanguageServerPortCache()
+	s.hostManager.ClearLanguageServerPortCache()
 	if s.hostManager != nil {
 		s.hostManager.InvalidateDetectCache()
 	}
@@ -179,7 +182,7 @@ func (s *HostAccountSyncService) PrepareForSwitch(appCli, ide bool) {
 	}
 	s.mu.Lock()
 	s.generation++
-	host.ClearLanguageServerPortCache()
+	s.hostManager.ClearLanguageServerPortCache()
 	shouldPersist := false
 	if appCli {
 		s.appCliActiveEmail = ""
@@ -367,8 +370,8 @@ func (s *HostAccountSyncService) SyncContext(ctx context.Context) error {
 	}
 	hosts = s.reconcileObservedHosts(hosts)
 
-	ideEvidence := detectIdeEvidence(ctx, hosts)
-	appCliEvidence := detectAppCliEvidence(hosts)
+	ideEvidence := s.credentials.detectIdeEvidence(ctx, hosts)
+	appCliEvidence := s.credentials.detectAppCliEvidence(hosts)
 	runtimeEmails := runtimeAccountEmails(hosts)
 	if err := ctx.Err(); err != nil {
 		return err

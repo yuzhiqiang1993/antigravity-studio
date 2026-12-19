@@ -98,9 +98,7 @@ func detectEgressRegionFromURL(ctx context.Context, client *http.Client, targetU
 	defer cancel()
 
 	if client == nil {
-		var cleanup func()
-		client, cleanup = newAutoProxyClient(egressRegionProbeTimeout)
-		defer cleanup()
+		return &model.EgressRegionResult{CheckedAt: time.Now().UnixMilli(), Error: "出口地区探测失败: " + ErrMissingOutboundClient.Error()}
 	}
 
 	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, targetURL, nil)

@@ -61,7 +61,7 @@ func TestAccountDebugResponses(t *testing.T) {
 				w.WriteHeader(tt.status)
 				_, _ = io.WriteString(w, tt.body)
 			})
-			got := NewFetcher(nil, nil, nil, fixtureUserAgent).DebugAccountAPI(context.Background(), debugTestAccount(), "loadCodeAssist")
+			got := NewFetcher(nil, nil, network.NewRegistry(), fixtureUserAgent).DebugAccountAPI(context.Background(), debugTestAccount(), "loadCodeAssist")
 			if (got.Error != "") != tt.wantError || len(got.Attempts) != 1 {
 				t.Fatalf("unexpected result: %+v", got)
 			}
@@ -96,7 +96,7 @@ func TestAccountDebugProject(t *testing.T) {
 					}
 					_, _ = io.WriteString(w, `{"models":{}}`)
 				})
-				got := NewFetcher(nil, nil, nil, fixtureUserAgent).DebugAccountAPI(context.Background(), debugTestAccount(), endpoint)
+				got := NewFetcher(nil, nil, network.NewRegistry(), fixtureUserAgent).DebugAccountAPI(context.Background(), debugTestAccount(), endpoint)
 				if got.Error != "" || len(got.Attempts) != 2 || calls.Load() != 2 {
 					t.Fatalf("unexpected result: %+v", got)
 				}
@@ -147,7 +147,7 @@ func TestAccountDebugStreamGenerateContent(t *testing.T) {
 			_, _ = io.WriteString(w, `data: {"response":{"candidates":[{"content":{"parts":[{"text":"pong"}]}}]}}`+"\n\n")
 		})
 
-		got := NewFetcher(nil, nil, nil, fixtureUserAgent).DebugAccountAPI(context.Background(), debugTestAccount(), "streamGenerateContent", "gemini-2.5-pro")
+		got := NewFetcher(nil, nil, network.NewRegistry(), fixtureUserAgent).DebugAccountAPI(context.Background(), debugTestAccount(), "streamGenerateContent", "gemini-2.5-pro")
 		if got.Error != "" || len(got.Attempts) != 2 || calls.Load() != 2 {
 			t.Fatalf("unexpected result: %+v", got)
 		}
@@ -182,7 +182,7 @@ func TestAccountDebugStreamGenerateContent(t *testing.T) {
 			_, _ = io.WriteString(w, `data: {"response":{}}`+"\n\n")
 		})
 
-		got := NewFetcher(nil, nil, nil, fixtureUserAgent).DebugAccountAPI(context.Background(), debugTestAccount(), "streamGenerateContent")
+		got := NewFetcher(nil, nil, network.NewRegistry(), fixtureUserAgent).DebugAccountAPI(context.Background(), debugTestAccount(), "streamGenerateContent")
 		if got.Error != "" || len(got.Attempts) != 3 || calls.Load() != 3 {
 			t.Fatalf("unexpected dynamic result: %+v", got)
 		}
@@ -206,7 +206,7 @@ func TestAccountDebugStreamGenerateContent(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 		})
 
-		got := NewFetcher(nil, nil, nil, fixtureUserAgent).DebugAccountAPI(context.Background(), debugTestAccount(), "streamGenerateContent")
+		got := NewFetcher(nil, nil, network.NewRegistry(), fixtureUserAgent).DebugAccountAPI(context.Background(), debugTestAccount(), "streamGenerateContent")
 		if got.Error == "" || streamCalls.Load() != 0 || len(got.Attempts) != 2 {
 			t.Fatalf("expected explicit error without probing fictitious model: got=%+v streamCalls=%d", got, streamCalls.Load())
 		}
@@ -234,7 +234,7 @@ func TestAccountDebugProjectPreflightFailure(t *testing.T) {
 				w.WriteHeader(tt.status)
 				_, _ = io.WriteString(w, tt.body)
 			})
-			got := NewFetcher(nil, nil, nil, fixtureUserAgent).DebugAccountAPI(context.Background(), debugTestAccount(), "fetchAvailableModels")
+			got := NewFetcher(nil, nil, network.NewRegistry(), fixtureUserAgent).DebugAccountAPI(context.Background(), debugTestAccount(), "fetchAvailableModels")
 			if !strings.Contains(got.Error, tt.message) || calls.Load() != 1 || len(got.Attempts) != 1 {
 				t.Fatalf("preflight did not stop: %+v", got)
 			}
@@ -260,7 +260,7 @@ func TestAccountDebug401Retry(t *testing.T) {
 					t.Error("wrong refresh token")
 				}
 				return "renewed-access-token-secret", nil
-			}, nil, fixtureUserAgent)
+			}, network.NewRegistry(), fixtureUserAgent)
 			got := fetcher.DebugAccountAPI(context.Background(), debugTestAccount(), "fetchAvailableModels")
 			if got.Error != "" || refreshes.Load() != 1 || len(got.Attempts) != 3 {
 				t.Fatalf("retry result: %+v", got)
@@ -285,7 +285,7 @@ func TestAccountDebugRefreshOnlyOnce(t *testing.T) {
 	fetcher := NewFetcher(nil, func(context.Context, string) (string, error) {
 		refreshes.Add(1)
 		return "renewed-access-token-secret", nil
-	}, nil, fixtureUserAgent)
+	}, network.NewRegistry(), fixtureUserAgent)
 	got := fetcher.DebugAccountAPI(context.Background(), debugTestAccount(), "loadCodeAssist")
 	if refreshes.Load() != 1 || len(got.Attempts) != 2 || got.Error == "" {
 		t.Fatalf("unbounded retry: %+v", got)
@@ -314,7 +314,7 @@ func TestQuotaRefreshCancellation(t *testing.T) {
 				}
 				cancel()
 				return "", refreshCtx.Err()
-			}, nil, fixtureUserAgent)
+			}, network.NewRegistry(), fixtureUserAgent)
 			account := debugTestAccount()
 			wantRequests := int32(1)
 			if preflight {
@@ -339,7 +339,7 @@ func TestAccountDebugTimeout(t *testing.T) {
 			}
 		})
 		start := time.Now()
-		got := NewFetcher(nil, nil, nil, fixtureUserAgent).debugAccountAPI(context.Background(), debugTestAccount(), "loadCodeAssist", 30*time.Millisecond)
+		got := NewFetcher(nil, nil, network.NewRegistry(), fixtureUserAgent).debugAccountAPI(context.Background(), debugTestAccount(), "loadCodeAssist", 30*time.Millisecond)
 		if got.Error == "" || len(got.Attempts) != 1 || got.Attempts[0].StatusCode != 0 || time.Since(start) > time.Second {
 			t.Fatalf("timeout result: %+v", got)
 		}
@@ -350,7 +350,7 @@ func TestAccountDebugTimeout(t *testing.T) {
 			fetcher := NewFetcher(nil, func(ctx context.Context, _ string) (string, error) {
 				<-ctx.Done()
 				return "", ctx.Err()
-			}, nil, fixtureUserAgent)
+			}, network.NewRegistry(), fixtureUserAgent)
 			var calls int
 			fetcher.clientRegistry.GlobalAPIClient().Transport = quotaRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 				calls++
@@ -368,7 +368,7 @@ func TestAccountDebugTimeout(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			const timeout = 65 * time.Millisecond
 			const latency = 40 * time.Millisecond
-			fetcher := NewFetcher(nil, nil, nil, fixtureUserAgent)
+			fetcher := NewFetcher(nil, nil, network.NewRegistry(), fixtureUserAgent)
 			fetcher.clientRegistry.GlobalAPIClient().Transport = quotaRoundTripFunc(func(r *http.Request) (*http.Response, error) {
 				select {
 				case <-time.After(latency):
@@ -391,7 +391,7 @@ func TestAccountDebugBodyLimit(t *testing.T) {
 	for _, size := range []int{accountDebugBodyLimit, accountDebugBodyLimit + 1} {
 		t.Run(strconv.Itoa(size), func(t *testing.T) {
 			debugTestServer(t, func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, strings.Repeat("x", size)) })
-			got := NewFetcher(nil, nil, nil, fixtureUserAgent).DebugAccountAPI(context.Background(), debugTestAccount(), "loadCodeAssist")
+			got := NewFetcher(nil, nil, network.NewRegistry(), fixtureUserAgent).DebugAccountAPI(context.Background(), debugTestAccount(), "loadCodeAssist")
 			a := got.Attempts[0]
 			if len(a.Body) != accountDebugBodyLimit || a.Truncated != (size > accountDebugBodyLimit) || (got.Error != "") != a.Truncated {
 				t.Fatalf("limit result: size=%d length=%d truncated=%v error=%s", size, len(a.Body), a.Truncated, got.Error)
@@ -404,7 +404,7 @@ func TestAccountDebugPreservesRawCredentials(t *testing.T) {
 	account := debugTestAccount()
 	body := `{"access_token":"unknown-access-secret","echo":"known-access-token-secret","largeNumber":9007199254740993}`
 	debugTestServer(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(403); _, _ = io.WriteString(w, body) })
-	got := NewFetcher(nil, nil, nil, fixtureUserAgent).DebugAccountAPI(context.Background(), account, "loadCodeAssist")
+	got := NewFetcher(nil, nil, network.NewRegistry(), fixtureUserAgent).DebugAccountAPI(context.Background(), account, "loadCodeAssist")
 	if len(got.Attempts) != 1 || got.Attempts[0].Body != body {
 		t.Fatalf("raw response changed: %+v", got)
 	}
@@ -420,7 +420,7 @@ func TestAccountDebugPreservesRefreshErrorCredentials(t *testing.T) {
 	debugTestServer(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(401) })
 	fetcher := NewFetcher(nil, func(context.Context, string) (string, error) {
 		return "renewed-access-token-secret", errors.New(`known-refresh-token-secret Authorization: Bearer unknown-error-secret; {"access_token":"renewed-access-token-secret","refresh_token":"unknown-refresh-error-secret"}`)
-	}, nil, fixtureUserAgent)
+	}, network.NewRegistry(), fixtureUserAgent)
 	got := fetcher.DebugAccountAPI(context.Background(), debugTestAccount(), "loadCodeAssist")
 	for _, secret := range []string{"known-refresh-token-secret", "renewed-access-token-secret", "unknown-error-secret", "unknown-refresh-error-secret"} {
 		if !strings.Contains(got.Error, secret) {
@@ -441,7 +441,7 @@ func TestAccountDebugRejectRedirect(t *testing.T) {
 		w.WriteHeader(307)
 		_, _ = io.WriteString(w, "redirect response")
 	})
-	fetcher := NewFetcher(nil, nil, nil, fixtureUserAgent)
+	fetcher := NewFetcher(nil, nil, network.NewRegistry(), fixtureUserAgent)
 	got := fetcher.DebugAccountAPI(context.Background(), debugTestAccount(), "loadCodeAssist")
 	if leaked.Load() != 0 || got.Error == "" || len(got.Attempts) != 1 || got.Attempts[0].StatusCode != 307 || got.Attempts[0].Body != "redirect response" {
 		t.Fatalf("redirect result: %+v", got)
@@ -482,7 +482,7 @@ func TestAccountDebugPreservesRenewedTokens(t *testing.T) {
 		}
 		_, _ = io.WriteString(w, `{"message":"renewed-access-token-secret known-access-token-secret"}`)
 	})
-	fetcher := NewFetcher(nil, func(context.Context, string) (string, error) { return "renewed-access-token-secret", nil }, nil, fixtureUserAgent)
+	fetcher := NewFetcher(nil, func(context.Context, string) (string, error) { return "renewed-access-token-secret", nil }, network.NewRegistry(), fixtureUserAgent)
 	got := fetcher.DebugAccountAPI(context.Background(), debugTestAccount(), "loadCodeAssist")
 	if got.Error != "" || len(got.Attempts) != 2 ||
 		!strings.Contains(got.Attempts[0].RequestHeaders, "Bearer known-access-token-secret") ||
@@ -500,24 +500,42 @@ func TestAccountDebugTruncatedTokenAndProject(t *testing.T) {
 		calls.Add(1)
 		_, _ = io.WriteString(w, strings.Repeat("x", accountDebugBodyLimit-len(prefix))+account.Tokens.AccessToken)
 	})
-	got := NewFetcher(nil, nil, nil, fixtureUserAgent).DebugAccountAPI(context.Background(), account, "fetchAvailableModels")
+	got := NewFetcher(nil, nil, network.NewRegistry(), fixtureUserAgent).DebugAccountAPI(context.Background(), account, "fetchAvailableModels")
 	if got.Error == "" || len(got.Attempts) != 1 || calls.Load() != 1 || !got.Attempts[0].Truncated || !strings.Contains(got.Attempts[0].Body, prefix) {
 		t.Fatalf("truncated preflight/credential handling: attempts=%d error=%s", len(got.Attempts), got.Error)
 	}
 }
 
-func TestAccountDebugReadTimeoutPreservesPartialBody(t *testing.T) {
-	release := make(chan struct{})
-	defer close(release)
-	debugTestServer(t, func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(403)
-		_, _ = io.WriteString(w, "partial response")
-		w.(http.Flusher).Flush()
-		<-release
+// 首段正文先到，下一次 Read 才等到请求超时，避免本机负载影响响应头是否已送达。
+func debugPartialReadTimeout(t *testing.T, status int, partial string) *model.AccountAPIDebugResult {
+	t.Helper()
+	var got *model.AccountAPIDebugResult
+	synctest.Test(t, func(t *testing.T) {
+		const timeout = 40 * time.Millisecond
+		clients := network.NewRegistry()
+		defer clients.Close()
+		clients.GlobalAPIClient().Transport = quotaRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+			body, upstream := io.Pipe()
+			go func() {
+				_, _ = io.WriteString(upstream, partial)
+				<-req.Context().Done()
+				_ = upstream.CloseWithError(req.Context().Err())
+			}()
+			return &http.Response{StatusCode: status, Body: body}, nil
+		})
+		got = NewFetcher(nil, nil, clients, fixtureUserAgent).debugAccountAPI(t.Context(), debugTestAccount(), "loadCodeAssist", timeout)
+		if len(got.Attempts) != 1 || got.Attempts[0].DurationMs != timeout.Milliseconds() || !strings.Contains(got.Error, context.DeadlineExceeded.Error()) {
+			t.Fatalf("unexpected timeout: attempts=%d error=%q", len(got.Attempts), got.Error)
+		}
 	})
-	got := NewFetcher(nil, nil, nil, fixtureUserAgent).debugAccountAPI(context.Background(), debugTestAccount(), "loadCodeAssist", 40*time.Millisecond)
-	if got.Error == "" || len(got.Attempts) != 1 || got.Attempts[0].StatusCode != 403 || got.Attempts[0].Body != "partial response" || got.Attempts[0].Error == "" {
-		t.Fatalf("partial HTTP response lost: %+v", got)
+	return got
+}
+
+func TestAccountDebugReadTimeoutPreservesPartialBody(t *testing.T) {
+	got := debugPartialReadTimeout(t, http.StatusForbidden, "partial response")
+	a := got.Attempts[0]
+	if a.StatusCode != http.StatusForbidden || a.Body != "partial response" || a.Error == "" {
+		t.Fatalf("partial HTTP response lost: status=%d length=%d error=%q", a.StatusCode, len(a.Body), a.Error)
 	}
 }
 
@@ -528,17 +546,17 @@ func TestAccountDebugReadFailurePreservesTokenPrefix(t *testing.T) {
 			t.Run(failure+"/"+secret, func(t *testing.T) {
 				prefix := strings.TrimSuffix(secret, "secret")
 				partial := "echo: " + prefix
-				release := make(chan struct{})
-				defer close(release)
-				debugTestServer(t, func(w http.ResponseWriter, r *http.Request) {
-					w.Header().Set("Content-Length", strconv.Itoa(len(partial)+len("secret")))
-					_, _ = io.WriteString(w, partial)
-					w.(http.Flusher).Flush()
-					if failure == "timeout" {
-						<-release
-					}
-				})
-				got := NewFetcher(nil, nil, nil, fixtureUserAgent).debugAccountAPI(context.Background(), account, "loadCodeAssist", 150*time.Millisecond)
+				var got *model.AccountAPIDebugResult
+				if failure == "timeout" {
+					got = debugPartialReadTimeout(t, http.StatusOK, partial)
+				} else {
+					debugTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+						w.Header().Set("Content-Length", strconv.Itoa(len(partial)+len("secret")))
+						_, _ = io.WriteString(w, partial)
+						w.(http.Flusher).Flush()
+					})
+					got = NewFetcher(nil, nil, network.NewRegistry(), fixtureUserAgent).DebugAccountAPI(t.Context(), account, "loadCodeAssist")
+				}
 				if len(got.Attempts) != 1 {
 					t.Fatalf("expected one failed read: %+v", got)
 				}
@@ -562,20 +580,20 @@ func TestAccountDebugEmptyAttempts(t *testing.T) {
 	var calls atomic.Int32
 	debugTestServer(t, func(w http.ResponseWriter, r *http.Request) { calls.Add(1) })
 	for _, endpoint := range []string{"", "unknown", "http://debug.invalid", "LoadCodeAssist"} {
-		got := NewFetcher(nil, nil, nil, fixtureUserAgent).DebugAccountAPI(context.Background(), debugTestAccount(), endpoint)
+		got := NewFetcher(nil, nil, network.NewRegistry(), fixtureUserAgent).DebugAccountAPI(context.Background(), debugTestAccount(), endpoint)
 		if got.Error == "" || got.Attempts == nil || len(got.Attempts) != 0 {
 			t.Fatalf("invalid endpoint result: %+v", got)
 		}
 	}
 	account := debugTestAccount()
 	account.Tokens = model.OAuthTokens{}
-	got := NewFetcher(nil, nil, nil, fixtureUserAgent).DebugAccountAPI(context.Background(), account, "loadCodeAssist")
+	got := NewFetcher(nil, nil, network.NewRegistry(), fixtureUserAgent).DebugAccountAPI(context.Background(), account, "loadCodeAssist")
 	if got.Error == "" || len(got.Attempts) != 0 || calls.Load() != 0 {
 		t.Fatalf("missing credentials sent request: %+v", got)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	got = NewFetcher(nil, nil, nil, fixtureUserAgent).DebugAccountAPI(ctx, debugTestAccount(), "loadCodeAssist")
+	got = NewFetcher(nil, nil, network.NewRegistry(), fixtureUserAgent).DebugAccountAPI(ctx, debugTestAccount(), "loadCodeAssist")
 	if got.Error == "" || len(got.Attempts) != 0 || calls.Load() != 0 {
 		t.Fatalf("canceled context sent request: %+v", got)
 	}

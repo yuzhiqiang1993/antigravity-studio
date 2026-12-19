@@ -44,12 +44,15 @@ const (
 // 无需重建 Client，下一次请求即按最新配置选路。
 type OutboundProxyProvider func() model.OutboundProxyConfig
 
+var ErrMissingOutboundClient = errors.New("出站客户端未初始化")
+
 // Registry 账号专属 HTTP 客户端注册表。
 type Registry struct {
-	profiles *HostProfiles
-	projects *CloudCodeProjects
-	google   googleTokenCache
-	mu       sync.RWMutex
+	systemProxy systemProxyCache
+	profiles    *HostProfiles
+	projects    *CloudCodeProjects
+	google      googleTokenCache
+	mu          sync.RWMutex
 
 	apiClients     map[string]*http.Client
 	gatewayClients map[string]*http.Client
@@ -206,7 +209,7 @@ func (r *Registry) globalProxyFunc() func(*http.Request) (*url.URL, error) {
 		if portProvider != nil {
 			gatewayPort = portProvider()
 		}
-		if proxyURL := resolveGlobalProxyURL(req, cfg, gatewayPort); proxyURL != nil {
+		if proxyURL := r.resolveGlobalProxyURL(req, cfg, gatewayPort); proxyURL != nil {
 			return proxyURL, nil
 		}
 		// resolveGlobalProxyURL 已覆盖 auto/system 的系统与环境变量代理（含 NO_PROXY），
@@ -219,7 +222,7 @@ func (r *Registry) globalProxyFunc() func(*http.Request) (*url.URL, error) {
 	}
 }
 
-// GlobalAPIClient 返回全局 apiClient 单例，供测试与需要显式走全局链路的调用方使用。
+// GlobalAPIClient 返回本注册表内共享的短请求客户端。
 func (r *Registry) GlobalAPIClient() *http.Client {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -250,9 +253,6 @@ func (r *Registry) GetGatewayClient(account *model.AccountInfo) *http.Client {
 func (r *Registry) NewEphemeralAPIClient(timeout time.Duration) (*http.Client, func()) {
 	if timeout <= 0 {
 		timeout = APITimeout
-	}
-	if r == nil {
-		r = NewRegistry()
 	}
 	tr := newRegistryTransport(r.globalProxyFunc())
 	tr.MaxIdleConns = 2

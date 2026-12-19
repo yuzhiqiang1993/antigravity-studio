@@ -105,6 +105,7 @@ func TestBYOKPromptOptimizeSingleActivity(t *testing.T) {
 				_, err := auxiliary.OptimizePrompt(context.Background(), auxiliary.PromptOptimizeRequest{
 					Text: "improve this prompt " + strings.Repeat("x", 20*1024), ModelID: "studio-custom-model", ForceLocalProxy: true,
 					ConversationID: "opt-conversation", ClientSource: "Antigravity IDE", OperationID: "opt-operation",
+					HTTPClient:        svc.clientRegistry.GlobalAPIClient(),
 					LocalProxyBaseURL: fmt.Sprintf("http://127.0.0.1:%d", port),
 					OnAttempt:         func(a auxiliary.PromptOptimizeAttempt) { attempts = append(attempts, a) },
 				})
