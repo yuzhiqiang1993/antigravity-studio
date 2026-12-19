@@ -1,4 +1,7 @@
 export const ACCOUNT_NOTE_MAX_LENGTH = 120;
+// 草稿允许暂时超出保存上限，用户可以继续编辑，超限时不可提交。
+export const ACCOUNT_NOTE_INPUT_LIMIT = 160;
+export const ACCOUNT_NOTE_WARN_LENGTH = 100;
 
 export interface PopoverRectLike {
   left: number;

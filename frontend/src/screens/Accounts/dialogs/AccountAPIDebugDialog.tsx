@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { Braces, Check, Copy, Info, Send, ShieldCheck } from 'lucide-react';
 import type { AccountAPIDebugAttempt, AccountAPIDebugResult } from '../../../types/ipc';
 import type { AccountDebugEndpoint } from '../../../ipc/bindings';
@@ -143,6 +143,31 @@ export const AccountAPIDebugDialog: React.FC<AccountAPIDebugDialogProps> = (prop
   );
 };
 
+function excludeDebugModel(rawId: string) {
+  const lower = rawId.trim().toLowerCase();
+  if (!lower || lower.endsWith('-disabled')) return true;
+  if (/^(?:tab_|chat_|internal_)/.test(lower) || lower.includes('checkpointer') || lower.includes('summarizer')) return true;
+  return /(?:image|imagen|audio|tts|embedding|veo|live)/.test(lower);
+}
+
+function debugModelScore(id: string) {
+  const lower = id.toLowerCase();
+  let s = 0;
+  if (lower.includes('flash')) s += 1000;
+  else if (lower.includes('pro')) s += 500;
+  if (lower.includes('lite')) s += 25;
+  else if (lower.includes('-low') || lower.includes('_low')) s += 10;
+  if (lower.includes('-high') || lower.includes('_high') || lower.includes('thinking') || lower.includes('-max')) s -= 30;
+  const clean = lower.replace(/\b\d+b\b/gi, '').replace(/\b20\d{6}\b/g, '');
+  const match = clean.match(/(\d+)(?:[._-](\d+))?/);
+  if (match) {
+    const major = parseInt(match[1], 10) || 0;
+    const minor = parseInt(match[2] || '0', 10) || 0;
+    if (major < 20) s += major * 100 + minor * 10;
+  }
+  return s;
+}
+
 function useDebugModelSelection(
   { accountId }: AccountAPIDebugDialogProps
 ) {
@@ -152,41 +177,19 @@ function useDebugModelSelection(
   const officialCatalog = useModelStore((state) => state.officialCatalog);
 
   const availableModels = useMemo(() => {
-    const isExcluded = (rawId: string) => {
-      const lower = rawId.trim().toLowerCase();
-      if (!lower || lower.endsWith('-disabled')) return true;
-      if (/^(?:tab_|chat_|internal_)/.test(lower) || lower.includes('checkpointer') || lower.includes('summarizer')) return true;
-      return /(?:image|imagen|audio|tts|embedding|veo|live)/.test(lower);
-    };
     const list = quotaSnapshot?.models || [];
     let valid = list
-      .filter((m) => !m.disabled && m.id?.trim() && !isExcluded(m.id))
+      .filter((m) => !m.disabled && m.id?.trim() && !excludeDebugModel(m.id))
       .map((m) => ({ id: m.id, displayName: m.displayName || m.id }));
     if (valid.length === 0 && officialCatalog?.models) {
       valid = officialCatalog.models
-        .filter((m) => !m.is_deprecated && m.catalog_model_id?.trim() && !isExcluded(m.catalog_model_id))
+        .filter((m) => !m.is_deprecated && m.catalog_model_id?.trim() && !excludeDebugModel(m.catalog_model_id))
         .map((m) => ({ id: m.catalog_model_id, displayName: m.display_name || m.catalog_model_id }));
     }
-    return [...valid].sort((a, b) => {
-      const score = (id: string) => {
-        const lower = id.toLowerCase();
-        let s = 0;
-        if (lower.includes('flash')) s += 1000;
-        else if (lower.includes('pro')) s += 500;
-        if (lower.includes('lite')) s += 25;
-        else if (lower.includes('-low') || lower.includes('_low')) s += 10;
-        if (lower.includes('-high') || lower.includes('_high') || lower.includes('thinking') || lower.includes('-max')) s -= 30;
-        const clean = lower.replace(/\b\d+b\b/gi, '').replace(/\b20\d{6}\b/g, '');
-        const match = clean.match(/(\d+)(?:[._-](\d+))?/);
-        if (match) {
-          const major = parseInt(match[1], 10) || 0;
-          const minor = parseInt(match[2] || '0', 10) || 0;
-          if (major < 20) s += major * 100 + minor * 10;
-        }
-        return s;
-      };
-      return score(b.id) - score(a.id);
-    });
+    // 每个候选只解析一次版本、尺寸和推理档位。分数相同时沿用上游顺序。
+    return valid.map((model) => ({ model, score: debugModelScore(model.id) }))
+      .sort((a, b) => b.score - a.score)
+      .map(({ model }) => model);
   }, [quotaSnapshot, officialCatalog]);
 
   const [selectedModel, setSelectedModel] = useState<string>('');
@@ -196,6 +199,24 @@ function useDebugModelSelection(
     }
   }, [availableModels, selectedModel]);
   return { selectedModel, t, endpoint, setEndpoint, setSelectedModel, availableModels, language };
+}
+
+function useDebugBody(
+  attempt: AccountAPIDebugAttempt | undefined,
+  detailTab: 'request' | 'response',
+  formatted: boolean,
+  t: ReturnType<typeof useTranslation>['t'],
+) {
+  const body = attempt?.body ?? '';
+  const pretty = useMemo(() => detailTab === 'response' ? formatBody(body) : body, [body, detailTab]);
+  if (detailTab === 'request') {
+    const detailBody = attempt
+      ? `${t('accountsDebugApiRequestHeaders')}\n${attempt.requestHeaders}\n\n${t('accountsDebugApiRequest')}\n${attempt.requestBody}`
+      : '';
+    return { detailBody, isStructuredBody: false };
+  }
+  const isStructuredBody = body.trim() !== '' && pretty !== body;
+  return { detailBody: formatted && isStructuredBody ? pretty : body, isStructuredBody };
 }
 
 function useDebugRequest(
@@ -211,8 +232,6 @@ function useDebugRequest(
   const { copiedKey: copied, triggerCopy, clear: clearCopied } = useCopyFeedback<'body' | 'trace'>();
   const requestSequence = useRef(0);
   const busy = useRef(false);
-  const selectedModelRef = useRef(selectedModel);
-  selectedModelRef.current = selectedModel;
 
   // 关闭弹窗时递增请求序号并清理复制反馈计时器，丢弃迟到响应。
   useEffect(() => {
@@ -225,13 +244,7 @@ function useDebugRequest(
   const attempt: AccountAPIDebugAttempt | undefined = result?.attempts[attemptIndex];
   const banned = isBannedAttempt(attempt);
   const appealUrl = banned && attempt ? extractAppealUrl(attempt.body) : null;
-  const requestDetail = attempt
-    ? `${t('accountsDebugApiRequestHeaders')}\n${attempt.requestHeaders}\n\n${t('accountsDebugApiRequest')}\n${attempt.requestBody}`
-    : '';
-  const rawDetailBody = detailTab === 'response' ? (attempt?.body ?? '') : requestDetail;
-  const prettyDetailBody = useMemo(() => formatBody(rawDetailBody), [rawDetailBody]);
-  const isStructuredBody = detailTab === 'response' && rawDetailBody.trim() !== '' && prettyDetailBody !== rawDetailBody;
-  const detailBody = formatted && isStructuredBody ? prettyDetailBody : rawDetailBody;
+  const { detailBody, isStructuredBody } = useDebugBody(attempt, detailTab, formatted, t);
   const error = failure || result?.error || '';
   const canCopy = !!result && !loading;
 
@@ -243,7 +256,7 @@ function useDebugRequest(
     setFailure('');
     clearCopied();
     try {
-      const targetModel = endpoint === 'streamGenerateContent' ? selectedModelRef.current : '';
+      const targetModel = endpoint === 'streamGenerateContent' ? selectedModel : '';
       const next = targetModel
         ? await StudioApi.debugAccountAPI(accountId, endpoint, targetModel)
         : await StudioApi.debugAccountAPI(accountId, endpoint);
@@ -264,14 +277,12 @@ function useDebugRequest(
     }
   };
 
-  const sendRequestRef = useRef(sendRequest);
-  sendRequestRef.current = sendRequest;
-
+  const sendFromKeyboard = useEffectEvent(sendRequest);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
         event.preventDefault();
-        void sendRequestRef.current();
+        void sendFromKeyboard();
       }
     };
     window.addEventListener('keydown', onKeyDown);

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { useGatewayPort } from '../hooks/useGatewayPort';
-import { MIN_GATEWAY_PORT, MAX_GATEWAY_PORT } from '../../../utils/gatewayPort';
+import { MIN_GATEWAY_PORT, MAX_TCP_PORT } from '../../../utils/gatewayPort';
 import { useOutboundProxySettings } from '../hooks/useOutboundProxySettings';
 import { Globe, Loader2, Network, RefreshCw, ShieldCheck } from "lucide-react";
 import type { AppConfig } from "../../../types";
@@ -33,7 +33,7 @@ function GatewayPortSetting({
           <input
             type="number"
             min={MIN_GATEWAY_PORT}
-            max={MAX_GATEWAY_PORT}
+            max={MAX_TCP_PORT}
             value={proxyPort || ''}
             disabled={isRestartingProxy}
             onChange={(e) => setProxyPort(Number(e.target.value))}

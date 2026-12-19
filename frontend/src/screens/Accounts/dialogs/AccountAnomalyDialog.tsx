@@ -172,6 +172,36 @@ function renderAnomalyActions(
   );
 }
 
+function AnomalySuggestion({ iconAccent, suggestion }: { iconAccent: string; suggestion: string }) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex w-full items-start gap-2.5">
+      <span
+        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full"
+        style={{
+          backgroundColor: `color-mix(in srgb, ${iconAccent} 12%, transparent)`,
+        }}
+      >
+        <Lightbulb size={14} style={{ color: iconAccent }} />
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <span
+          className="text-[12px] font-bold"
+          style={{ color: 'var(--md-sys-color-on-surface)' }}
+        >
+          {t('accountsAnomalySuggestionLabel')}
+        </span>
+        <span
+          className="text-[12px] leading-[18px]"
+          style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
+        >
+          {suggestion}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 function renderVerificationLink(
   t: (key: I18nKey, params?: TranslationParams) => string,
   anomaly: AccountAnomaly,
@@ -201,30 +231,7 @@ function renderVerificationLink(
       borderColor: cardBorder,
     }}
   >
-    <div className="flex w-full items-start gap-2.5">
-      <span
-        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full"
-        style={{
-          backgroundColor: `color-mix(in srgb, ${iconAccent} 12%, transparent)`,
-        }}
-      >
-        <Lightbulb size={14} style={{ color: iconAccent }} />
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <span
-          className="text-[12px] font-bold"
-          style={{ color: 'var(--md-sys-color-on-surface)' }}
-        >
-          {t('accountsAnomalySuggestionLabel')}
-        </span>
-        <span
-          className="text-[12px] leading-[18px]"
-          style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-        >
-          {anomaly.suggestion}
-        </span>
-      </div>
-    </div>
+    <AnomalySuggestion iconAccent={iconAccent} suggestion={anomaly.suggestion} />
 
     {anomaly.verificationUrl && anomaly.verificationUrl.trim() !== '' && (
       <div

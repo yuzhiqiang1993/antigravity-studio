@@ -94,6 +94,46 @@ const ResetVoucherSpareNotice: React.FC<{
   </div>
 );
 
+function VoucherSummary({ reset, snapshot, s }: Pick<ResetVoucherRowProps, 'reset' | 'snapshot' | 's'>) {
+  const coverage = describeBankedResetCoverage(reset, snapshot);
+  const scopeText =
+    coverage.length > 0
+      ? fillTemplate(s.accountsBankedResetScopeBuckets, { buckets: coverage.join(' · ') })
+      : s.accountsBankedResetScopeAll;
+  const remainingLabel = fillTemplate(s.accountsBankedResetRemaining, {
+    count: String(reset.remainingCount),
+  });
+
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <span
+          className="truncate text-[13px] font-semibold"
+          style={{ color: 'var(--md-sys-color-on-surface)' }}
+        >
+          {reset.displayLabel?.trim() || reset.resetId}
+        </span>
+        <span
+          className="inline-flex h-5 items-center rounded-full px-2 text-[11px] font-semibold"
+          style={{
+            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent)',
+            color: 'var(--md-sys-color-primary)',
+          }}
+        >
+          {remainingLabel}
+        </span>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--studio-text-secondary)]">
+        <span className="inline-flex items-center gap-1">
+          <Clock size={12} />
+          {formatResetExpiry(reset, s)}
+        </span>
+        <span>{scopeText}</span>
+      </div>
+    </div>
+  );
+}
+
 const ResetVoucherRow: React.FC<ResetVoucherRowProps> = ({
   reset,
   snapshot,
@@ -109,15 +149,6 @@ const ResetVoucherRow: React.FC<ResetVoucherRowProps> = ({
   const isConfirming = confirmingId === reset.resetId;
   const canClaim = reset.claimable && !missingProject && claimingId === null;
   const spareWarning = reset.claimable && hasQuotaToSpareForReset(reset, snapshot);
-  const coverage = describeBankedResetCoverage(reset, snapshot);
-  const scopeText =
-    coverage.length > 0
-      ? fillTemplate(s.accountsBankedResetScopeBuckets, { buckets: coverage.join(' · ') })
-      : s.accountsBankedResetScopeAll;
-  const remainingLabel = fillTemplate(s.accountsBankedResetRemaining, {
-    count: String(reset.remainingCount),
-  });
-
   return (
     <div
       className="flex flex-col gap-2.5 rounded-xl border p-3.5"
@@ -131,32 +162,7 @@ const ResetVoucherRow: React.FC<ResetVoucherRowProps> = ({
       }}
     >
       <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              className="truncate text-[13px] font-semibold"
-              style={{ color: 'var(--md-sys-color-on-surface)' }}
-            >
-              {reset.displayLabel?.trim() || reset.resetId}
-            </span>
-            <span
-              className="inline-flex h-5 items-center rounded-full px-2 text-[11px] font-semibold"
-              style={{
-                backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent)',
-                color: 'var(--md-sys-color-primary)',
-              }}
-            >
-              {remainingLabel}
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--studio-text-secondary)]">
-            <span className="inline-flex items-center gap-1">
-              <Clock size={12} />
-              {formatResetExpiry(reset, s)}
-            </span>
-            <span>{scopeText}</span>
-          </div>
-        </div>
+        <VoucherSummary reset={reset} snapshot={snapshot} s={s} />
 
         {reset.claimable && !isConfirming && (
           <StudioButton

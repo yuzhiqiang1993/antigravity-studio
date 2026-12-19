@@ -7,11 +7,15 @@
 export const GATEWAY_HOST = '127.0.0.1';
 export const DEFAULT_GATEWAY_PORT = 8321;
 export const MIN_GATEWAY_PORT = 1024;
-export const MAX_GATEWAY_PORT = 65535;
+export const MAX_TCP_PORT = 65535;
+
+export function isValidTcpPort(port: number): boolean {
+  return Number.isInteger(port) && port >= 1 && port <= MAX_TCP_PORT;
+}
 
 /** 与后端 model.ValidGoProxyPort 保持一致。 */
 export function isValidGatewayPort(port?: number | null): port is number {
-  return typeof port === 'number' && Number.isInteger(port) && port >= MIN_GATEWAY_PORT && port <= MAX_GATEWAY_PORT;
+  return typeof port === 'number' && isValidTcpPort(port) && port >= MIN_GATEWAY_PORT;
 }
 
 /**

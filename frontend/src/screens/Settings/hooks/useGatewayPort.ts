@@ -5,7 +5,7 @@ import { formatErrorMessage } from '../../../utils/errorMessage';
 import { StudioApi } from '../../../ipc/bindings';
 import { notify } from '../../../stores/useNotificationStore';
 import { useConfigStore } from '../../../stores/useConfigStore';
-import { isValidGatewayPort, MAX_GATEWAY_PORT, MIN_GATEWAY_PORT, resolveGatewayPort } from '../../../utils/gatewayPort';
+import { isValidGatewayPort, MAX_TCP_PORT, MIN_GATEWAY_PORT, resolveGatewayPort } from '../../../utils/gatewayPort';
 
 export function useGatewayPort(activeConfig: AppConfig | null) {
   const { t, s } = useTranslation();
@@ -18,7 +18,7 @@ export function useGatewayPort(activeConfig: AppConfig | null) {
 
   const proxyPortError = isValidGatewayPort(proxyPort)
     ? null
-    : t('settingsPortInvalidRange', { min: MIN_GATEWAY_PORT, max: MAX_GATEWAY_PORT });
+    : t('settingsPortInvalidRange', { min: MIN_GATEWAY_PORT, max: MAX_TCP_PORT });
 
   const handleRestartProxy = async () => {
     if (proxyPortError || restarting.current) return;
