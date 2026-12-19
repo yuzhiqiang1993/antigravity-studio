@@ -71,7 +71,7 @@ func RunCLI(args []string, stdout, stderr io.Writer, stdin io.Reader, clientOpts
 	rest := filtered[1:]
 	switch cmd {
 	case "version", "--version", "-v":
-		return cctx.emit(Envelope{OK: true, Data: map[string]any{"product": "studioctl", "version": model.AppVersion}})
+		return cctx.emit(Envelope{OK: true, Data: map[string]string{"product": "studioctl", "version": model.AppVersion}})
 	case "help":
 		printRootHelp(stdout)
 		return 0

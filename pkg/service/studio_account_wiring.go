@@ -87,7 +87,7 @@ func wireHostAndAuthServices(svc *StudioService) {
 		func(_, _ string) {
 			svc.enforceRelayAccountCountGuard()
 			if eventBus != nil && svc.hostAccountSync != nil {
-				eventBus.Emit(EventHostActiveEmailsChanged, svc.hostAccountSync.ActiveHostEmails())
+				eventBus.EmitHostActiveEmailsChanged(svc.hostAccountSync.ActiveHostEmails())
 			}
 			handleHostActiveAccountChanged(svc)
 		},
@@ -133,7 +133,7 @@ func wireHostAndAuthServices(svc *StudioService) {
 		},
 		OnProgress: func(progress auth.ClaudeScreeningProgress) {
 			if eventBus != nil {
-				eventBus.Emit(EventClaudeScreeningProgress, progress)
+				eventBus.EmitClaudeScreeningProgress(progress)
 			}
 		},
 	})
@@ -216,7 +216,7 @@ func wireTopologyEvents(svc *StudioService) {
 			}
 			enrichActiveSessionsTitles(svc, sessions)
 			hud.NotifyInFlightHUD(svc.hudDeps(), sessions)
-			eventBus.Emit(EventTopology, sessions)
+			eventBus.EmitActiveSessions(sessions)
 		})
 	}
 }

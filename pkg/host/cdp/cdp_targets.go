@@ -13,7 +13,7 @@ func (s *cdpHostSession) discoverAndAttachExisting(ctx context.Context) error {
 	var resp struct {
 		TargetInfos []cdpTargetInfo `json:"targetInfos"`
 	}
-	if err := s.call(ctx, "", "Target.getTargets", map[string]any{}, &resp); err != nil {
+	if err := s.call(ctx, "", "Target.getTargets", &cdpParams{}, &resp); err != nil {
 		err = fmt.Errorf("获取现有 CDP Targets 失败: %w", err)
 		s.setDiscoveryError(err)
 		return err
@@ -61,10 +61,7 @@ func (s *cdpHostSession) ensureTargetAttached(ctx context.Context, info cdpTarge
 	}
 	callCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	err := s.call(callCtx, "", "Target.attachToTarget", map[string]any{
-		"targetId": info.TargetID,
-		"flatten":  true,
-	}, &attachResp)
+	err := s.call(callCtx, "", "Target.attachToTarget", &cdpParams{TargetID: info.TargetID, Flatten: true}, &attachResp)
 	if err == nil && attachResp.SessionID == "" {
 		err = errors.New("未返回 sessionId")
 	}
@@ -260,7 +257,7 @@ func (s *cdpHostSession) detachDuplicateSession(parentSessionID, sessionID strin
 		ctx, cancel := context.WithTimeout(s.ctx, 2*time.Second)
 		defer cancel()
 		// 事件和回包也可能分别报告同一个副本；已经脱离不影响 owner 或发现状态。
-		_ = s.call(ctx, parentSessionID, "Target.detachFromTarget", map[string]string{"sessionId": sessionID}, nil)
+		_ = s.call(ctx, parentSessionID, "Target.detachFromTarget", &cdpParams{SessionID: sessionID}, nil)
 	})
 }
 
@@ -304,11 +301,7 @@ func (s *cdpHostSession) processTargetLocked(ctx context.Context, target *cdpAtt
 	// 1. 穿透嵌套容器（例如 VS Code Workbench -> vscode-webview:// -> jetski-frame iframe）
 	if !target.autoAtSet {
 		autoCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		err := s.call(autoCtx, target.sessionID, "Target.setAutoAttach", map[string]any{
-			"autoAttach":             true,
-			"waitForDebuggerOnStart": false,
-			"flatten":                true,
-		}, nil)
+		err := s.call(autoCtx, target.sessionID, "Target.setAutoAttach", autoAttachParams(), nil)
 		cancel()
 		if err != nil {
 			if isCDPUnsupportedMethodError(err) {

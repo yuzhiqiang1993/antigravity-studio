@@ -34,10 +34,22 @@ func TestPromptOptimizePurposeAndInFlightIsolation(t *testing.T) {
 		t.Fatalf("metadata = %+v", meta)
 	}
 
-	mainID := registry.RegisterSession(nil, sess.SessionID, sess.ClientSource, "", "main-model", false)
+	mainID := registry.RegisterSessionWithParams(inflight.RegisterSessionParams{
+		SessionID:  sess.SessionID,
+		Host:       sess.ClientSource,
+		ModelName:  "main-model",
+		IsOfficial: true,
+	})
 	registry.SetContextTokens(mainID, 10000)
 	registry.CompleteSession(mainID, 100, 10000)
-	optID := registry.RegisterSession(req, sess.SessionID, sess.ClientSource, "", "opt-model", false, sess.Purpose)
+	optID := registry.RegisterSessionWithParams(inflight.RegisterSessionParams{
+		Request:    req,
+		SessionID:  sess.SessionID,
+		Host:       sess.ClientSource,
+		ModelName:  "opt-model",
+		IsOfficial: true,
+		Purpose:    sess.Purpose,
+	})
 	// 不依赖后续 seed 调用：首次快照就必须可供 service 过滤。
 	registry.SetLiveAction(optID, "responding", "", "", false)
 	registry.SetContextTokens(optID, 12)
@@ -102,7 +114,14 @@ func TestPromptOptimizePurposeAndInFlightIsolation(t *testing.T) {
 		titleMeta["generated_title"] != "优化模型目录复用" {
 		t.Fatalf("title metadata = %+v", titleMeta)
 	}
-	titleInFlightID := registry.RegisterSession(titleReq, titleSess.SessionID, titleSess.ClientSource, "", "byok-model", false, titleSess.Purpose)
+	titleInFlightID := registry.RegisterSessionWithParams(inflight.RegisterSessionParams{
+		Request:    titleReq,
+		SessionID:  titleSess.SessionID,
+		Host:       titleSess.ClientSource,
+		ModelName:  "byok-model",
+		IsOfficial: true,
+		Purpose:    titleSess.Purpose,
+	})
 	indexedAfterTitle := registry.GetSessionRequestID(titleSess.SessionID)
 	if indexedAfterTitle != mainID || titleInFlightID == mainID {
 		t.Fatalf("studio title generation replaced main session index: got %s want %s", indexedAfterTitle, mainID)

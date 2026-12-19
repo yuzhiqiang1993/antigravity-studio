@@ -29,6 +29,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/inflight"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
@@ -1375,8 +1376,16 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 	}
 
 	reg := proxySrv.GetInFlightRegistry()
-	reqID := reg.RegisterSession(nil, convLive, "app", "a@example.com", "gemini-3-flash", false, true, "acc-1", model.SessionAttribution{
-		RuntimeModelID: "gemini-3-flash",
+	reqID := reg.RegisterSessionWithParams(inflight.RegisterSessionParams{
+		SessionID:  convLive,
+		Host:       "app",
+		Email:      "a@example.com",
+		ModelName:  "gemini-3-flash",
+		IsOfficial: true,
+		AccountID:  "acc-1",
+		Attribution: model.SessionAttribution{
+			RuntimeModelID: "gemini-3-flash",
+		},
 	})
 	reg.SetContextWeights(reqID, requestctx.ContextWeights{
 		SystemPromptLen: 200,
@@ -1501,7 +1510,14 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 	}
 
 	// 上下文压缩任务即使在主会话名下流式返回摘要，也必须显示“上下文压缩”并保持主会话已提交上下文，退场后平滑回归“网关实时”
-	reqComp := reg.RegisterSession(nil, convLive, "app", "a@example.com", "gemini-3-flash", false, true, "acc-1", model.SessionAttribution{})
+	reqComp := reg.RegisterSessionWithParams(inflight.RegisterSessionParams{
+		SessionID:  convLive,
+		Host:       "app",
+		Email:      "a@example.com",
+		ModelName:  "gemini-3-flash",
+		IsOfficial: true,
+		AccountID:  "acc-1",
+	})
 	reg.SetLiveAction(reqComp, "compression_task", "", "", true)
 	reg.RecordChunk(reqComp, 15, true, 52130)
 	compJSON, err := handleCDPBridgeRequest(svcWithProxy, context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convLive+`"}`)
@@ -1939,11 +1955,17 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 
 	drainHUDPushChan(svc.hud.PushCh())
 	reg := proxySrv.GetInFlightRegistry()
-	subReqID := reg.RegisterSession(nil, "sub-live-gateway-3", "app", "", "GPT-6.2-Astra (Max)", true, false, "", model.SessionAttribution{
-		RequestedModelID: "byok-gpt-6-2-astra-ed9e8edc-max",
-		RuntimeModelID:   "MODEL_PLACEHOLDER_M995",
-		UpstreamModelID:  "provider/actual-target",
-		ProviderName:     "Magpie",
+	subReqID := reg.RegisterSessionWithParams(inflight.RegisterSessionParams{
+		SessionID:  "sub-live-gateway-3",
+		Host:       "app",
+		ModelName:  "GPT-6.2-Astra (Max)",
+		IsSubagent: true,
+		Attribution: model.SessionAttribution{
+			RequestedModelID: "byok-gpt-6-2-astra-ed9e8edc-max",
+			RuntimeModelID:   "MODEL_PLACEHOLDER_M995",
+			UpstreamModelID:  "provider/actual-target",
+			ProviderName:     "Magpie",
+		},
 	})
 	reg.SetLiveAction(subReqID, "tool_call", "replace_file_content", "/repo/pkg/service/host_cdp_rpc.go", false)
 	reg.RecordChunk(subReqID, 240, true, 180)
@@ -2048,7 +2070,15 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 	}
 
 	drainHUDPushChan(svc.hud.PushCh())
-	rootInFlightID := reg.RegisterSession(nil, compactedRootConv, "app", "acc@example.com", "gemini-4-hydrogen", true, true, "acc-1", model.SessionAttribution{})
+	rootInFlightID := reg.RegisterSessionWithParams(inflight.RegisterSessionParams{
+		SessionID:  compactedRootConv,
+		Host:       "app",
+		Email:      "acc@example.com",
+		ModelName:  "gemini-4-hydrogen",
+		IsSubagent: true,
+		IsOfficial: true,
+		AccountID:  "acc-1",
+	})
 	reg.SetLiveAction(rootInFlightID, "tool_call", "run_command", "go test", false)
 	hud.NotifyInFlightHUD(svc.hudDeps(), reg.GetActiveSessions())
 	if !waitForHUDPush(svc.hud.PushCh(), compactedRootConv, 500*time.Millisecond) {
@@ -2528,7 +2558,14 @@ func TestComposerHUDLocalizationAndHotLanguageSwitch(t *testing.T) {
 
 	// 4. 在途工具调用应返回英文动作标签
 	reg := svc.proxyServer.GetInFlightRegistry()
-	reqID := reg.RegisterSession(nil, convID, "app", "acc@example.com", "gemini-4-hydrogen", true, false, "acc-1", model.SessionAttribution{})
+	reqID := reg.RegisterSessionWithParams(inflight.RegisterSessionParams{
+		SessionID:  convID,
+		Host:       "app",
+		Email:      "acc@example.com",
+		ModelName:  "gemini-4-hydrogen",
+		IsSubagent: true,
+		AccountID:  "acc-1",
+	})
 	reg.SetLiveAction(reqID, "tool_call", "run_command", "go test", false)
 	rawLive, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t1", `{"action":"get_metrics","conversationId":"`+convID+`"}`)
 	if err != nil {
@@ -3658,10 +3695,19 @@ func TestComposerHUDSubagentQuotaAndStalePreservation(t *testing.T) {
 	}
 
 	reg := proxySrv.GetInFlightRegistry()
-	reg.RegisterSession(nil, parentConv1+"::"+subConv1, "app", poolEmail, "gemini-4-hydrogen-tiered-high", true, true, "acc-pool", model.SessionAttribution{
-		HostAccountEmail: hostEmail,
-		IsRelayed:        true,
-		RoutingStrategy:  model.StrategyResetFirst,
+	reg.RegisterSessionWithParams(inflight.RegisterSessionParams{
+		SessionID:  parentConv1 + "::" + subConv1,
+		Host:       "app",
+		Email:      poolEmail,
+		ModelName:  "gemini-4-hydrogen-tiered-high",
+		IsSubagent: true,
+		IsOfficial: true,
+		AccountID:  "acc-pool",
+		Attribution: model.SessionAttribution{
+			HostAccountEmail: hostEmail,
+			IsRelayed:        true,
+			RoutingStrategy:  model.StrategyResetFirst,
+		},
 	})
 
 	raw1, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t-sub1",
@@ -3696,10 +3742,19 @@ func TestComposerHUDSubagentQuotaAndStalePreservation(t *testing.T) {
 	createTestSessionDBWithSteps(t, filepath.Join(convDir, parentConv2+".db"), [][]byte{
 		encodeTestGenMetadataBlob("gemini-4-neon-xhigh", 12000, 0, 8000, 0, 120),
 	}, [][3]int64{{0, 14, 3}, {1, 15, 3}}, nil)
-	reg.RegisterSession(nil, parentConv2+"::"+subConv2, "app", subWorkerEmail, "gemini-4-hydrogen-tiered-high", true, true, "acc-sub", model.SessionAttribution{
-		HostAccountEmail: hostEmail,
-		IsRelayed:        true,
-		RoutingStrategy:  model.StrategyFailoverRelay,
+	reg.RegisterSessionWithParams(inflight.RegisterSessionParams{
+		SessionID:  parentConv2 + "::" + subConv2,
+		Host:       "app",
+		Email:      subWorkerEmail,
+		ModelName:  "gemini-4-hydrogen-tiered-high",
+		IsSubagent: true,
+		IsOfficial: true,
+		AccountID:  "acc-sub",
+		Attribution: model.SessionAttribution{
+			HostAccountEmail: hostEmail,
+			IsRelayed:        true,
+			RoutingStrategy:  model.StrategyFailoverRelay,
+		},
 	})
 
 	raw2, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t-sub2",

@@ -180,12 +180,10 @@ func (p *CloudCodeProjects) onboardCloudCodeProject(
 	}
 	defer release()
 
-	reqBody, err := json.Marshal(map[string]any{
-		"tierId": tierID,
-		"metadata": map[string]string{
-			"ideType": "ANTIGRAVITY",
-		},
-	})
+	reqBody, err := json.Marshal(struct {
+		Metadata map[string]string `json:"metadata"`
+		TierID   string            `json:"tierId"`
+	}{Metadata: map[string]string{"ideType": "ANTIGRAVITY"}, TierID: tierID})
 	if err != nil {
 		return "", err
 	}

@@ -29,7 +29,7 @@ type pendingCompressionState struct {
 
 type compressionTaskPatch struct {
 	logID string
-	patch map[string]any
+	patch map[string]int64
 }
 
 // sessionCompressionTracker 记录各会话在上下文压缩前后的真实上下文 Token 变化。
@@ -150,7 +150,7 @@ func (t *sessionCompressionTracker) record(
 	metaMap["compression_task_log_id"] = pending.logID
 	return &compressionTaskPatch{
 		logID: pending.logID,
-		patch: map[string]any{
+		patch: map[string]int64{
 			"compression_after_tokens": ctxTokens,
 			"compression_saved_tokens": savedTokens,
 		},
@@ -227,5 +227,5 @@ func (s *Server) commitCompressionTaskPatch(patch *compressionTaskPatch) {
 	if s == nil || s.activityStore == nil || patch == nil || patch.logID == "" || len(patch.patch) == 0 {
 		return
 	}
-	s.activityStore.PatchExtraMetadata(patch.logID, patch.patch)
+	s.activityStore.PatchCompressionTokens(patch.logID, patch.patch)
 }

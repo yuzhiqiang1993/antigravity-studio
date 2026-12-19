@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
 type optimizeSupport uint8
@@ -298,8 +299,6 @@ func ExtractModelVersionScore(lowerID string) int {
 	return best
 }
 
-var gemini3Or4AuxPattern = regexp.MustCompile(`(?i)(?:^|[/._-])gemini[-_]?[34](?:\D|$)`)
-
 type auxiliaryThinkingResolveOpts struct {
 	officialModels    []model.OfficialCatalogModel
 	lookupPlaceholder func(string) (string, bool)
@@ -310,7 +309,7 @@ func auxiliaryThinkingConfig(
 	account *model.AccountInfo,
 	quotas map[string]model.AccountQuotaSnapshot,
 	opts ...auxiliaryThinkingResolveOpts,
-) map[string]any {
+) *network.ThinkingConfig {
 	norm := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(model.NormalizeModelID(modelID))), "models/")
 	if norm == "" {
 		return nil
@@ -340,10 +339,10 @@ func auxiliaryThinkingConfig(
 		}
 	}
 	if model.IsGemini25Flash(resolved) && !strings.Contains(resolved, "lite") {
-		return map[string]any{"thinkingBudget": 0}
+		return &network.ThinkingConfig{Budget: new(0)}
 	}
-	if gemini3Or4AuxPattern.MatchString(resolved) && !strings.Contains(resolved, "lite") {
-		return map[string]any{"thinkingLevel": "LOW"}
+	if network.SupportsLowThinkingLevel(resolved) {
+		return &network.ThinkingConfig{Level: "LOW"}
 	}
 	return nil
 }

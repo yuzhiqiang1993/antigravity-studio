@@ -314,14 +314,8 @@ func outboundProbeClient(proxyURL *url.URL) *http.Client {
 //
 // 门户劫持、企业网关拦截页通常是 HTML，必须在解析前拦下，否则会被误判为成功。
 func isJSONObject(body []byte) bool {
-	var root map[string]any
-	if len(bytes.TrimSpace(body)) == 0 {
-		return false
-	}
-	if json.Unmarshal(body, &root) != nil {
-		return false
-	}
-	return root != nil
+	trimmed := bytes.TrimSpace(body)
+	return len(trimmed) > 0 && trimmed[0] == '{' && json.Valid(trimmed)
 }
 
 // outboundBodySnippet 截取失败响应摘要，并抹掉可能被回显的凭据。

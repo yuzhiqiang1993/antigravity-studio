@@ -36,32 +36,32 @@ type LocalStepActivityRow struct {
 
 // SubagentActivityRow 表示子代理追踪所需的活动日志投影行。
 type SubagentActivityRow struct {
-	SessionID             string
-	StatusCode            int
-	Timestamp             int64
-	DurationMs            int64
-	TokensPerSecond       *float64
-	SpeedMetricsVersion   int
+	SessionID               string
+	StatusCode              int
+	Timestamp               int64
+	DurationMs              int64
+	TokensPerSecond         *float64
+	SpeedMetricsVersion     int
 	SpeedUnmeasurableReason string
-	FirstChunkTokens      int
-	ToolCallName          string
-	InputTokens           int
-	OutputTokens          int
-	CacheReadTokens       int
-	CacheWriteTokens      int
-	ReasoningTokens       int
-	ModelID               string
-	IsOfficialPassthrough bool
-	RoutedAccountID       string
-	RoutedAccountEmail    string
-	HostAccountEmail      string
-	ProviderName          string
-	RoutingStrategy       string
-	IsRelayed             bool
-	ModelIdentityJSON     string
-	ErrorSource           string
-	ErrorMessage          string
-	ExtraMetadataJSON     string
+	FirstChunkTokens        int
+	ToolCallName            string
+	InputTokens             int
+	OutputTokens            int
+	CacheReadTokens         int
+	CacheWriteTokens        int
+	ReasoningTokens         int
+	ModelID                 string
+	IsOfficialPassthrough   bool
+	RoutedAccountID         string
+	RoutedAccountEmail      string
+	HostAccountEmail        string
+	ProviderName            string
+	RoutingStrategy         string
+	IsRelayed               bool
+	ModelIdentityJSON       string
+	ErrorSource             string
+	ErrorMessage            string
+	ExtraMetadataJSON       string
 }
 
 // ConversationHUDActivityRow 表示单会话 HUD 汇总所需的成功活动日志行。
@@ -98,7 +98,7 @@ const localStepCandidateSelectSQL = `
 		       coalesce(output_tokens, 0), coalesce(model_identity_json, ''), coalesce(extra_metadata_json, '')
 		FROM activity_logs`
 
-func scanLocalStepActivityRow(scanner interface{ Scan(dest ...any) error }) (LocalStepActivityRow, error) {
+func scanLocalStepActivityRow(scanner rowScanner) (LocalStepActivityRow, error) {
 	var r LocalStepActivityRow
 	err := scanner.Scan(
 		&r.SessionID, &r.StatusCode, &r.Timestamp, &r.DurationMs,

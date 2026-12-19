@@ -88,26 +88,22 @@ func BuildCredentialPayload(account model.AccountInfo, isDarwin bool) string {
 		tokenType = "Bearer"
 	}
 
-	tokenObj := map[string]any{
+	tokenObj := map[string]string{
 		"access_token":  account.Tokens.AccessToken,
 		"token_type":    tokenType,
 		"refresh_token": account.Tokens.RefreshToken,
 		"expiry":        expiryIso,
 	}
 
-	root := map[string]any{
-		"token":       tokenObj,
-		"auth_method": "consumer",
+	root := struct {
+		AuthMethod string            `json:"auth_method"`
+		IDToken    string            `json:"id_token,omitempty"`
+		Email      string            `json:"id_token_email,omitempty"`
+		Token      map[string]string `json:"token"`
+	}{AuthMethod: "consumer", Email: strings.TrimSpace(account.Profile.Email), Token: tokenObj}
+	if account.Tokens.IDToken != nil {
+		root.IDToken = strings.TrimSpace(*account.Tokens.IDToken)
 	}
-
-	if email := strings.TrimSpace(account.Profile.Email); email != "" {
-		root["id_token_email"] = email
-	}
-
-	if account.Tokens.IDToken != nil && strings.TrimSpace(*account.Tokens.IDToken) != "" {
-		root["id_token"] = strings.TrimSpace(*account.Tokens.IDToken)
-	}
-
 	data, _ := json.Marshal(root)
 
 	if isDarwin {
@@ -145,14 +141,14 @@ func ParseSystemCredentialPayload(raw []byte) (email, accessToken, refreshToken 
 		}
 		data = bytes.TrimSpace(decoded)
 	}
-	var root map[string]any
+	var root model.JSONFields
 	if err := json.Unmarshal(data, &root); err != nil || root == nil {
 		return "", "", "", false
 	}
-	tokenObj, _ := root["token"].(map[string]any)
-	email = stringField(root, "id_token_email", "email", "user_email", "antigravity_cockpit_active_email")
+	tokenObj := root.Object("token")
+	email = root.FirstString("id_token_email", "email", "user_email", "antigravity_cockpit_active_email")
 	if email == "" && tokenObj != nil {
-		email = stringField(tokenObj, "id_token_email", "email", "user_email")
+		email = tokenObj.FirstString("id_token_email", "email", "user_email")
 	}
 	accessToken = nestedStringField(root, tokenObj, "access_token")
 	refreshToken = nestedStringField(root, tokenObj, "refresh_token")

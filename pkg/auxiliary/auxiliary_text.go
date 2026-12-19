@@ -120,7 +120,7 @@ func beginAuxiliaryCall(ctx context.Context, lang string, spec AuxiliaryTextSpec
 	return ctx, nil
 }
 
-func executeAuxiliaryText[T any](
+func executeAuxiliaryText[T string | []string](
 	ctx context.Context,
 	req AuxiliaryTextRequest,
 	spec AuxiliaryTextSpec,
@@ -187,7 +187,7 @@ func resolveAccountAuxiliaryClient(req AuxiliaryTextRequest, fallback *http.Clie
 	return fallback
 }
 
-func executeOfficialAuxiliaryText[T any](
+func executeOfficialAuxiliaryText[T string | []string](
 	ctx context.Context,
 	req AuxiliaryTextRequest,
 	spec AuxiliaryTextSpec,
@@ -262,7 +262,7 @@ func executeOfficialAuxiliaryText[T any](
 	)
 }
 
-func callCloudCodeAuxiliaryText[T any](
+func callCloudCodeAuxiliaryText[T string | []string](
 	ctx context.Context,
 	endpoint string,
 	account *model.AccountInfo,
@@ -277,33 +277,16 @@ func callCloudCodeAuxiliaryText[T any](
 	attempt := AuxiliaryTextAttempt{ModelID: modelID, Account: account}
 	defer func() { finishAuxiliaryAttempt(req.OnAttempt, attempt, retErr) }()
 
-	genConfig := map[string]any{
-		"candidateCount":  1,
-		"maxOutputTokens": effectiveMaxOutputTokens(req, spec),
-		"temperature":     spec.Temperature,
-	}
-	if thinkingCfg := auxiliaryThinkingConfig(modelID, account, req.Quotas, auxiliaryThinkingResolveOpts{
-		officialModels:    req.OfficialModels,
-		lookupPlaceholder: req.LookupPlaceholder,
-	}); thinkingCfg != nil {
-		genConfig["thinkingConfig"] = thinkingCfg
-	}
-
+	thinking := auxiliaryThinkingConfig(modelID, account, req.Quotas, auxiliaryThinkingResolveOpts{
+		officialModels: req.OfficialModels, lookupPlaceholder: req.LookupPlaceholder,
+	})
 	ua, uaErr := network.ResolveCloudCodeUserAgentStrict(req.UserAgentProvider)
 	if uaErr != nil {
 		return result, uaErr
 	}
-	innerReq := map[string]any{
-		"systemInstruction": map[string]any{
-			"parts": []map[string]string{{"text": req.SystemPrompt}},
-		},
-		"contents": []map[string]any{
-			{
-				"role":  "user",
-				"parts": []map[string]string{{"text": req.UserInput}},
-			},
-		},
-		"generationConfig": genConfig,
+	innerReq := network.OfficialTextRequest{
+		Prompt: req.UserInput, SystemPrompt: &req.SystemPrompt,
+		MaxOutputTokens: effectiveMaxOutputTokens(req, spec), Temperature: &spec.Temperature, Thinking: thinking,
 	}
 	bodyBytes, err := network.BuildOfficialGenerateEnvelope(projectID, modelID, innerReq, ua)
 	if err != nil {
@@ -333,7 +316,7 @@ type chatCompletionsMsg struct {
 	Content string `json:"content"`
 }
 
-func callLocalProxyAuxiliaryText[T any](
+func callLocalProxyAuxiliaryText[T string | []string](
 	ctx context.Context,
 	baseURL string,
 	modelID string,

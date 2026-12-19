@@ -129,9 +129,9 @@ func (s *cdpHostSession) invokeBridge(ctx context.Context, targetID, action, pay
 }
 
 func encodeBridgeErrorJSON(err error) string {
-	b, _ := json.Marshal(map[string]any{
-		"ok":    false,
-		"error": err.Error(),
-	})
+	b, _ := json.Marshal(struct {
+		Error string `json:"error"`
+		OK    bool   `json:"ok"`
+	}{Error: err.Error()})
 	return string(b)
 }

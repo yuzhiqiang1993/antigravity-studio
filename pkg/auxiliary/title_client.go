@@ -1,12 +1,14 @@
 package auxiliary
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
 // 会话 AI 标题提炼客户端。
@@ -296,46 +298,20 @@ func extractGeminiResponseText(trimmed string, allowReason func(string) bool) (s
 // collectGeminiChunkText 取出单个响应分片里的正文：
 // 只用第一个候选、跳过思考分片，并兼容服务端发送“累积文本”而非增量片段的情况。
 func collectGeminiChunkText(chunk string, allowReason func(string) bool) string {
-	var root map[string]any
-	if json.Unmarshal([]byte(chunk), &root) != nil {
+	decoded := network.DecodeTextChunk([]byte(chunk))
+	if len(decoded.Candidates) == 0 {
 		return ""
 	}
-	node := root
-	if wrapped, ok := root["response"].(map[string]any); ok {
-		node = wrapped
-	}
-	candidates, ok := node["candidates"].([]any)
-	if !ok || len(candidates) == 0 {
-		return ""
-	}
-	candidate, ok := candidates[0].(map[string]any)
-	if !ok {
-		return ""
-	}
-	if reason, _ := candidate["finishReason"].(string); allowReason != nil && !allowReason(reason) {
-		return ""
-	}
-	content, ok := candidate["content"].(map[string]any)
-	if !ok {
-		return ""
-	}
-	parts, ok := content["parts"].([]any)
-	if !ok {
+	candidate := decoded.Candidates[0]
+	if allowReason != nil && !allowReason(candidate.FinishReason) {
 		return ""
 	}
 	var sb strings.Builder
-	for _, part := range parts {
-		partObj, ok := part.(map[string]any)
-		if !ok {
+	for _, part := range candidate.Content.Parts {
+		if bytes.Equal(part.Thought, []byte("true")) {
 			continue
 		}
-		if thought, _ := partObj["thought"].(bool); thought {
-			continue
-		}
-		text, ok := partObj["text"].(string)
-		if !ok {
-			continue
-		}
+		text := part.Text
 		// 服务端可能发整段累积文本，此时应替换而不是追加
 		if sb.Len() > 0 && strings.HasPrefix(text, sb.String()) {
 			sb.Reset()

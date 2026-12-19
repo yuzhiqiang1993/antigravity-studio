@@ -309,8 +309,8 @@ func resolveModelTestVariant(cfg model.AppConfig, req model.TestModelRequest, mo
 			if v.ReasoningProfile.Level != nil {
 				opts.ReasoningLevel = strings.TrimSpace(*v.ReasoningProfile.Level)
 			}
-			if mapping, ok := v.ReasoningProfile.Mapping.(map[string]any); ok && len(mapping) > 0 {
-				opts.ReasoningMapping = mapping
+			if mapping, ok := v.ReasoningProfile.Mapping.(map[string]any); ok && mapping["kind"] == "effort" {
+				opts.ReasoningEffort, _ = mapping["value"].(string)
 			}
 		}
 		return strings.TrimSpace(*v.BindingID), opts, true, ""

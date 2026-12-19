@@ -364,12 +364,12 @@ func isModelSpecificWakeDenial(executedModelID, message string) bool {
 func assignedWakeStatus(current model.ProviderStatus, hasSnapshotModels bool, result *AccountWakeResult) *model.ProviderStatus {
 	if result.IsRateLimited {
 		if current == model.ProviderStatusAvailable {
-			return ptr(model.ProviderStatusAvailable)
+			return new(model.ProviderStatusAvailable)
 		}
-		return ptr(model.ProviderStatusRateLimited)
+		return new(model.ProviderStatusRateLimited)
 	}
 	if result.responseStatus == http.StatusForbidden && result.responseBody != "" && hasSnapshotModels && !isModelSpecificWakeDenial(result.ExecutedModelID, result.responseBody) {
-		return ptr(model.ProviderStatusRestricted)
+		return new(model.ProviderStatusRestricted)
 	}
 	return nil
 }
@@ -384,7 +384,7 @@ func finalizeAccountWakeItemState(
 ) {
 	if ctxErr != nil && executedTargets > 0 && successCount == 0 && !rateLimited {
 		state.Status = model.AccountWakeStatusFailed
-		state.ErrorMessage = ptr("唤醒任务已中止")
+		state.ErrorMessage = new("唤醒任务已中止")
 		return
 	}
 
@@ -399,7 +399,7 @@ func finalizeAccountWakeItemState(
 		state.Status = model.AccountWakeStatusFailed
 	}
 	if len(errs) > 0 {
-		state.ErrorMessage = ptr(strings.Join(errs, "; "))
+		state.ErrorMessage = new(strings.Join(errs, "; "))
 	}
 }
 
@@ -409,7 +409,7 @@ func (r *AccountWakeRunner) persistWakeAccountStatuses(ctx context.Context, acco
 	}
 	var status *model.AccountStatus
 	if outcome.suspended != nil {
-		status = ptr(model.AccountStatusError)
+		status = new(model.AccountStatusError)
 	}
 	state := outcome.state
 	if changed, err := r.account.UpdateWakeStatusesContext(ctx, accountID, status, outcome.suspended, state.GeminiAssignedStatus, state.ClaudeAssignedStatus); err == nil && changed {
@@ -418,5 +418,3 @@ func (r *AccountWakeRunner) persistWakeAccountStatuses(ctx context.Context, acco
 		}
 	}
 }
-
-func ptr[T any](v T) *T { return &v }

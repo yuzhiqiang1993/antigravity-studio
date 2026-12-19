@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -19,9 +18,55 @@ import (
 
 const DefaultDrainStreamMaxBytes int64 = 2 << 20
 
+// OfficialTextRequest 用于主动发起的文本探测与辅助推理。系统指令和温度可以省略。
+type OfficialTextRequest struct {
+	Prompt          string
+	SystemPrompt    *string
+	MaxOutputTokens int
+	Temperature     *float64
+	Thinking        *ThinkingConfig
+}
+
+type ThinkingConfig struct {
+	Budget *int   `json:"thinkingBudget,omitempty"`
+	Level  string `json:"thinkingLevel,omitempty"`
+}
+
+type textPart struct {
+	Text string `json:"text"`
+}
+type textContent struct {
+	Parts []textPart `json:"parts"`
+	Role  string     `json:"role,omitempty"`
+}
+
+type generationConfig struct {
+	CandidateCount  int             `json:"candidateCount"`
+	MaxOutputTokens int             `json:"maxOutputTokens"`
+	Temperature     *float64        `json:"temperature,omitempty"`
+	Thinking        *ThinkingConfig `json:"thinkingConfig,omitempty"`
+}
+
+type generateRequest struct {
+	Contents   []textContent    `json:"contents"`
+	Generation generationConfig `json:"generationConfig"`
+	Model      string           `json:"model"`
+	SessionID  string           `json:"sessionId"`
+	System     *textContent     `json:"systemInstruction,omitempty"`
+}
+
+type generateEnvelope struct {
+	Model       string          `json:"model"`
+	Project     string          `json:"project"`
+	Request     generateRequest `json:"request"`
+	RequestID   string          `json:"requestId"`
+	RequestType string          `json:"requestType"`
+	UserAgent   string          `json:"userAgent"`
+}
+
 // BuildOfficialGenerateEnvelope 构造与 Antigravity 官方客户端一致的 v1internal 生成请求信封。
 // 必须提供真实的 projectID、modelID 与 userAgent，禁止缺失核心路由与标识字段。
-func BuildOfficialGenerateEnvelope(projectID, modelID string, innerRequest map[string]any, userAgent string) ([]byte, error) {
+func BuildOfficialGenerateEnvelope(projectID, modelID string, request OfficialTextRequest, userAgent string) ([]byte, error) {
 	project := strings.TrimSpace(projectID)
 	modelName := strings.TrimSpace(modelID)
 	ua := normalizeUAHeaderValue(userAgent)
@@ -35,25 +80,18 @@ func BuildOfficialGenerateEnvelope(projectID, modelID string, innerRequest map[s
 		return nil, ErrCloudCodeUserAgentUnavailable
 	}
 
-	inner := maps.Clone(innerRequest)
-	if inner == nil {
-		inner = make(map[string]any, 4)
+	inner := generateRequest{
+		Model: modelName, SessionID: generateOfficialSessionID(),
+		Contents:   []textContent{{Role: "user", Parts: []textPart{{Text: request.Prompt}}}},
+		Generation: generationConfig{CandidateCount: 1, MaxOutputTokens: request.MaxOutputTokens, Temperature: request.Temperature, Thinking: request.Thinking},
 	}
-	inner["model"] = modelName
-	if sessID, _ := inner["sessionId"].(string); strings.TrimSpace(sessID) == "" {
-		inner["sessionId"] = generateOfficialSessionID()
+	if request.SystemPrompt != nil {
+		inner.System = &textContent{Parts: []textPart{{Text: *request.SystemPrompt}}}
 	}
-
-	requestID := fmt.Sprintf("agent/%s/%d/%s/1", uuid.NewString(), time.Now().UnixMilli(), uuid.NewString())
-	envelope := map[string]any{
-		"project":     project,
-		"model":       modelName,
-		"userAgent":   ua,
-		"requestType": "agent",
-		"requestId":   requestID,
-		"request":     inner,
+	envelope := generateEnvelope{
+		Project: project, Model: modelName, UserAgent: ua, RequestType: "agent",
+		RequestID: fmt.Sprintf("agent/%s/%d/%s/1", uuid.NewString(), time.Now().UnixMilli(), uuid.NewString()), Request: inner,
 	}
-
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)

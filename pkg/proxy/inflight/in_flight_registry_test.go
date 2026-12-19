@@ -34,7 +34,13 @@ func TestInFlightBroadcastSerializesReentryAndConcurrentTriggers(t *testing.T) {
 			}
 			snapshot[0].AccountEmail = "callback-mutated"
 		})
-		reqID := r.RegisterSession(nil, "session", "app", "test@example.invalid", "model", false)
+		reqID := r.RegisterSessionWithParams(RegisterSessionParams{
+			SessionID:  "session",
+			Host:       "app",
+			Email:      "test@example.invalid",
+			ModelName:  "model",
+			IsOfficial: true,
+		})
 		<-entered
 		r.UpdatePhase(reqID, model.PhaseThinking, 0, 0)
 		r.UpdatePhase(reqID, model.PhaseStreamingBack, 12, 25)
@@ -64,7 +70,13 @@ func TestInFlightBroadcastSerializesReentryAndConcurrentTriggers(t *testing.T) {
 		}
 
 		r.SetBroadcaster(nil)
-		r.RegisterSession(&http.Request{Header: http.Header{"X-Request-Id": {"a"}}}, "second", "cli", "", "model", false)
+		r.RegisterSessionWithParams(RegisterSessionParams{
+			Request:    &http.Request{Header: http.Header{"X-Request-Id": {"a"}}},
+			SessionID:  "second",
+			Host:       "cli",
+			ModelName:  "model",
+			IsOfficial: true,
+		})
 		synctest.Wait()
 		want := r.GetActiveSessions()
 		for range 20 {
@@ -111,7 +123,13 @@ func TestInFlightBroadcastRetirementStepsAndReappearance(t *testing.T) {
 			t.Fatal("initial idle snapshot was broadcast")
 		}
 		req := &http.Request{Header: http.Header{"X-Request-Id": {"request"}}}
-		reqID := r.RegisterSession(req, "session", "app", "", "model", false)
+		reqID := r.RegisterSessionWithParams(RegisterSessionParams{
+			Request:    req,
+			SessionID:  "session",
+			Host:       "app",
+			ModelName:  "model",
+			IsOfficial: true,
+		})
 		collect()
 		r.CompleteSession(reqID, 10)
 		collect()
@@ -145,7 +163,13 @@ func TestInFlightBroadcastRetirementStepsAndReappearance(t *testing.T) {
 				t.Fatalf("periodic path duplicated retirement tick %d", tick)
 			}
 		}
-		r.RegisterSession(req, "session", "app", "", "model", false)
+		r.RegisterSessionWithParams(RegisterSessionParams{
+			Request:    req,
+			SessionID:  "session",
+			Host:       "app",
+			ModelName:  "model",
+			IsOfficial: true,
+		})
 		collect()
 		if len(snapshots) != 8 || len(snapshots[7]) != 1 || snapshots[7][0].IsRetiring {
 			t.Fatalf("identical session did not reappear: %+v", snapshots)
@@ -163,7 +187,13 @@ func TestInFlightBroadcastRetirementStepsAndReappearance(t *testing.T) {
 func TestInFlightContextTokensAndCompressionDetection(t *testing.T) {
 	reg := NewRegistry()
 	defer reg.Close()
-	reqID := reg.RegisterSession(nil, "sess-1", "app", "user@example.com", "gemini-4-argon-medium", false)
+	reqID := reg.RegisterSessionWithParams(RegisterSessionParams{
+		SessionID:  "sess-1",
+		Host:       "app",
+		Email:      "user@example.com",
+		ModelName:  "gemini-4-argon-medium",
+		IsOfficial: true,
+	})
 	reg.SetContextTokens(reqID, 73200)
 
 	snap := reg.GetActiveSessions()
@@ -198,7 +228,13 @@ func TestInFlightContextTokensAndCompressionDetection(t *testing.T) {
 func TestInFlightAuxiliaryLock(t *testing.T) {
 	reg := NewRegistry()
 	defer reg.Close()
-	reqComp := reg.RegisterSession(nil, "conv-lock", "app", "a@example.com", "gemini-3-flash", false, true)
+	reqComp := reg.RegisterSessionWithParams(RegisterSessionParams{
+		SessionID:  "conv-lock",
+		Host:       "app",
+		Email:      "a@example.com",
+		ModelName:  "gemini-3-flash",
+		IsOfficial: true,
+	})
 	reg.SetLiveAction(reqComp, "compression_task", "", "", true)
 	reg.SetLiveAction(reqComp, "responding", "", "", false)
 	active := reg.GetActiveSessions()
@@ -226,14 +262,26 @@ func TestInFlightReopenResumesTickerAndSkipsExpiredSnapshots(t *testing.T) {
 
 		// Close 后应忽略新注册，避免关闭窗口期遗留无法清理的孤儿条目。
 		r.Close()
-		r.RegisterSession(nil, "closed-sess", "app", "closed@example.com", "model", false)
+		r.RegisterSessionWithParams(RegisterSessionParams{
+			SessionID:  "closed-sess",
+			Host:       "app",
+			Email:      "closed@example.com",
+			ModelName:  "model",
+			IsOfficial: true,
+		})
 		if got := r.GetActiveSessions(); len(got) != 0 {
 			t.Fatalf("expected closed registry to stay empty, got %+v", got)
 		}
 
 		// Reopen 后恢复定时器（耗时递增 + 退场回收）与广播能力。
 		r.Reopen()
-		reqID := r.RegisterSession(nil, "reopened-sess", "app", "user@example.com", "gemini-4-neon-xhigh", false)
+		reqID := r.RegisterSessionWithParams(RegisterSessionParams{
+			SessionID:  "reopened-sess",
+			Host:       "app",
+			Email:      "user@example.com",
+			ModelName:  "gemini-4-neon-xhigh",
+			IsOfficial: true,
+		})
 		_ = drain()
 
 		time.Sleep(1100 * time.Millisecond)

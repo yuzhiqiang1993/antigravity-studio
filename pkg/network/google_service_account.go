@@ -191,12 +191,15 @@ func signGoogleJWT(account *GoogleServiceAccount, now time.Time) (string, error)
 		tokenURI = googleDefaultTokenURI
 	}
 	header, _ := json.Marshal(map[string]string{"alg": "RS256", "typ": "JWT", "kid": account.PrivateKeyID})
-	claims, _ := json.Marshal(map[string]any{
-		"iss":   account.ClientEmail,
-		"scope": googleCloudScope,
-		"aud":   tokenURI,
-		"iat":   now.Unix(),
-		"exp":   now.Add(time.Hour).Unix(),
+	claims, _ := json.Marshal(struct {
+		Audience   string `json:"aud"`
+		Expiration int64  `json:"exp"`
+		IssuedAt   int64  `json:"iat"`
+		Issuer     string `json:"iss"`
+		Scope      string `json:"scope"`
+	}{
+		Audience: tokenURI, Expiration: now.Add(time.Hour).Unix(), IssuedAt: now.Unix(),
+		Issuer: account.ClientEmail, Scope: googleCloudScope,
 	})
 	enc := base64.RawURLEncoding
 	signingInput := enc.EncodeToString(header) + "." + enc.EncodeToString(claims)

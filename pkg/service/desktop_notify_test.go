@@ -176,9 +176,9 @@ func TestEventBusSubscribeTrayState(t *testing.T) {
 		t.Fatalf("EmitAccountPoolServingChanged trigger count=%d, want 7", got)
 	}
 
-	bus.Emit(EventTopology, []model.ActiveSessionNodeState{})
+	bus.EmitActiveSessions([]model.ActiveSessionNodeState{})
 	if got := triggerCount.Load(); got != 8 {
-		t.Fatalf("Emit(EventTopology, []ActiveSessionNodeState) trigger count=%d, want 8", got)
+		t.Fatalf("EmitActiveSessions trigger count=%d, want 8", got)
 	}
 
 	bus.EmitActivityLogRecord(model.ActivityLog{})
@@ -187,10 +187,6 @@ func TestEventBusSubscribeTrayState(t *testing.T) {
 	}
 
 	// 2. 验证不会触发托盘通知的事件
-	bus.Emit(EventTopology, model.TopologyEvent{})
-	if got := triggerCount.Load(); got != 9 {
-		t.Fatalf("Emit(EventTopology, TopologyEvent) should not trigger tray listeners, got=%d", got)
-	}
 
 	bus.EmitTopologyEvent(model.TopologyEvent{})
 	if got := triggerCount.Load(); got != 9 {
@@ -202,9 +198,9 @@ func TestEventBusSubscribeTrayState(t *testing.T) {
 		t.Fatalf("EmitHostStatusChanged should not trigger tray listeners, got=%d", got)
 	}
 
-	bus.Emit(EventModelCatalogUpdate, map[string]any{})
+	bus.EmitCatalogSource(0, "disk_cache")
 	if got := triggerCount.Load(); got != 9 {
-		t.Fatalf("Emit(EventModelCatalogUpdate) should not trigger tray listeners, got=%d", got)
+		t.Fatalf("EmitCatalogSource should not trigger tray listeners, got=%d", got)
 	}
 
 	// 3. 验证幂等退订
@@ -227,7 +223,7 @@ func TestEventBusSubscribeTrayState(t *testing.T) {
 			defer wg.Done()
 			for j := 0; j < 50; j++ {
 				bus.EmitConfigChanged(model.AppConfig{})
-				bus.Emit(EventTopology, []model.ActiveSessionNodeState{})
+				bus.EmitActiveSessions([]model.ActiveSessionNodeState{})
 			}
 		}()
 		go func() {
@@ -244,7 +240,7 @@ func TestEventBusSubscribeTrayState(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for j := 0; j < 50; j++ {
-				bus.Emit(EventTopology, model.TopologyEvent{})
+				bus.EmitTopologyEvent(model.TopologyEvent{})
 			}
 		}()
 	}
@@ -437,7 +433,7 @@ func TestEventBusWindowTargetResolverKeepsTrayNotifications(t *testing.T) {
 	bus.EmitQuotaUpdated(model.QuotaUpdateEvent{})
 	bus.EmitActivityLogRecord(model.ActivityLog{})
 	bus.EmitTopologyEvent(model.TopologyEvent{})
-	bus.Emit(EventTopology, []model.ActiveSessionNodeState{})
+	bus.EmitActiveSessions([]model.ActiveSessionNodeState{})
 	if got := visibleLookups.Load(); got != 5 {
 		t.Fatalf("visibleLookups = %d, want 5", got)
 	}
@@ -452,7 +448,7 @@ func TestEventBusWindowTargetResolverKeepsTrayNotifications(t *testing.T) {
 	bus.EmitOAuthCompleted(model.OAuthCompletedEvent{})
 	bus.EmitOpenUpdateDialog()
 	bus.EmitAccountWakeProgress(model.AccountWakeProgress{})
-	bus.Emit(EventClaudeScreeningProgress, auth.ClaudeScreeningProgress{})
+	bus.EmitClaudeScreeningProgress(auth.ClaudeScreeningProgress{})
 	if got := mainLookups.Load(); got != 4 {
 		t.Fatalf("mainLookups = %d, want 4", got)
 	}

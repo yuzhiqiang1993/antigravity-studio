@@ -239,7 +239,7 @@ func recordCompressionTask(t *testing.T, srv *Server, sessionID string) {
 	}
 
 	// 2. 真实成功的压缩任务执行，写入 compression_before_tokens 并入库
-	compMeta := map[string]any{"purpose_subtype": "compression"}
+	compMeta := map[string]any{"purpose_subtype": "compression", "provider_revision": int64(9007199254740993)}
 	compState := string(requestctx.CompressionStateCompressionTask)
 	compPatch := srv.applySessionCompressionMetadata(
 		compMeta, "req_compress_1",
@@ -288,6 +288,9 @@ func checkPersistedCompression(t *testing.T, activityStore *store.ActivityStore,
 		var parsed map[string]any
 		if updated.ExtraMetadataJSON == nil || json.Unmarshal([]byte(*updated.ExtraMetadataJSON), &parsed) != nil {
 			t.Fatalf("failed to decode patched metadata: %v", updated.ExtraMetadataJSON)
+		}
+		if !strings.Contains(*updated.ExtraMetadataJSON, `"provider_revision":9007199254740993`) {
+			t.Fatal("compression patch changed opaque provider revision")
 		}
 		if parsed["compression_before_tokens"] != float64(259073) ||
 			parsed["compression_after_tokens"] != float64(33833) ||

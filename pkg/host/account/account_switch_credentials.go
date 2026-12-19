@@ -134,7 +134,7 @@ func writeAppCliCredentialFile(ctx context.Context, primary string, acc model.Ac
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	fields := make(map[string]any)
+	fields := make(model.JSONFields)
 	if raw, err := os.ReadFile(primary); err == nil {
 		if err := json.Unmarshal(raw, &fields); err != nil {
 			return fmt.Errorf("解析凭据文件失败 %s: %w", primary, err)
@@ -162,40 +162,35 @@ func writeAppCliCredentialFile(ctx context.Context, primary string, acc model.Ac
 		return fmt.Errorf("目标账号缺少 access_token，请重新授权后再切换")
 	}
 
-	fields["access_token"] = accessToken
-	fields["refresh_token"] = refreshToken
-	fields["email"] = acc.Profile.Email
-	fields["id_token_email"] = acc.Profile.Email
-	fields["name"] = acc.Profile.Name
-	fields["expiry_timestamp"] = expirySeconds
-	fields["expiry_date"] = expirySeconds * 1000
-	fields["token_type"] = tokenType
+	email := model.JSONScalar(acc.Profile.Email)
+	fields["email"], fields["id_token_email"], fields["antigravity_cockpit_active_email"] = email, email, email
 	if _, ok := fields["user_email"]; ok {
-		fields["user_email"] = acc.Profile.Email
+		fields["user_email"] = email
 	}
-	fields["antigravity_cockpit_active_email"] = acc.Profile.Email
-	tokenObj, _ := fields["token"].(map[string]any)
+	fields["name"] = model.JSONScalar(acc.Profile.Name)
+	fields["expiry_date"] = model.JSONScalar(expirySeconds * 1000)
+	fields["auth_method"] = model.JSONScalar("consumer")
+	tokenObj := fields.Object("token")
 	if tokenObj == nil {
-		tokenObj = make(map[string]any)
+		tokenObj = make(model.JSONFields)
 	}
-	fields["token"] = tokenObj
-	fields["auth_method"] = "consumer"
-	tokenObj["access_token"] = accessToken
-	tokenObj["refresh_token"] = refreshToken
-	tokenObj["token_type"] = tokenType
-	tokenObj["expiry_timestamp"] = expirySeconds
-	tokenObj["expiry"] = time.Unix(expirySeconds, 0).UTC().Format(time.RFC3339Nano)
-	if acc.Tokens.IDToken != nil && strings.TrimSpace(*acc.Tokens.IDToken) != "" {
-		tokenObj["id_token"] = *acc.Tokens.IDToken
-	} else {
-		delete(tokenObj, "id_token")
+	for _, target := range []model.JSONFields{fields, tokenObj} {
+		target["access_token"] = model.JSONScalar(accessToken)
+		target["refresh_token"] = model.JSONScalar(refreshToken)
+		target["token_type"] = model.JSONScalar(tokenType)
+		target["expiry_timestamp"] = model.JSONScalar(expirySeconds)
+		if acc.Tokens.IDToken != nil && strings.TrimSpace(*acc.Tokens.IDToken) != "" {
+			target["id_token"] = model.JSONScalar(*acc.Tokens.IDToken)
+		} else {
+			delete(target, "id_token")
+		}
 	}
-	if acc.Tokens.IDToken != nil && strings.TrimSpace(*acc.Tokens.IDToken) != "" {
-		fields["id_token"] = *acc.Tokens.IDToken
-	} else {
-		delete(fields, "id_token")
+	tokenObj["expiry"] = model.JSONScalar(time.Unix(expirySeconds, 0).UTC().Format(time.RFC3339Nano))
+	tokenJSON, err := json.Marshal(tokenObj)
+	if err != nil {
+		return err
 	}
-
+	fields["token"] = tokenJSON
 	data, err := json.MarshalIndent(fields, "", "  ")
 	if err != nil {
 		return err

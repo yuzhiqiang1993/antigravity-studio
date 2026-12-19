@@ -53,7 +53,7 @@ func validateModelProbeResponse(protocol string, contentType string, raw []byte)
 	if strings.EqualFold(mediaType, "text/html") || trimmed[0] == '<' {
 		return nil, fmt.Errorf("端点返回了 HTML 页面而非模型响应，请检查 Base URL 或生成端点")
 	}
-	var root map[string]any
+	var root model.JSONFields
 	if err := json.Unmarshal(trimmed, &root); err != nil || root == nil {
 		return nil, fmt.Errorf("上游返回的不是有效 JSON 对象")
 	}
@@ -64,12 +64,12 @@ func validateModelProbeResponse(protocol string, contentType string, raw []byte)
 	var hasAnswer bool
 	switch protocol {
 	case model.ProtocolOpenAIResponses:
-		if status, _ := root["status"].(string); status != "" && status != "completed" {
+		if status, _ := root.String("status"); status != "" && status != "completed" {
 			return nil, fmt.Errorf("Responses 响应未完成 (status=%s)", status)
 		}
 		hasAnswer = hasResponsesProbeAnswer(root)
 	case model.ProtocolAnthropicMessages:
-		if t, _ := root["type"].(string); t == "error" {
+		if t, _ := root.String("type"); t == "error" {
 			return nil, fmt.Errorf("Anthropic 上游返回错误响应")
 		}
 		hasAnswer = hasAnthropicProbeAnswer(root)
@@ -81,81 +81,53 @@ func validateModelProbeResponse(protocol string, contentType string, raw []byte)
 	if !hasAnswer {
 		return nil, fmt.Errorf("上游返回 HTTP 200 但未包含有效回答内容")
 	}
-	tier, _ := root["service_tier"].(string)
+	tier, _ := root.String("service_tier")
 	return &modelProbeParsed{serviceTier: strings.ToLower(strings.TrimSpace(tier))}, nil
 }
 
-func extractProbeJSONError(root map[string]any) string {
-	rawErr, exists := root["error"]
-	if !exists || rawErr == nil {
+func extractProbeJSONError(root model.JSONFields) string {
+	if !root.Present("error") {
 		return ""
 	}
-	switch v := rawErr.(type) {
-	case string:
-		return strings.TrimSpace(v)
-	case map[string]any:
-		if msg, _ := v["message"].(string); strings.TrimSpace(msg) != "" {
-			return strings.TrimSpace(msg)
-		}
-		if code, _ := v["code"].(string); strings.TrimSpace(code) != "" {
-			return strings.TrimSpace(code)
-		}
-		return "error"
-	default:
-		return "error"
+	if message, ok := root.String("error"); ok {
+		return strings.TrimSpace(message)
 	}
+	if message := root.Object("error").FirstString("message", "code"); message != "" {
+		return message
+	}
+	return "error"
 }
 
-func hasOpenAIChatProbeAnswer(root map[string]any) bool {
-	choices, _ := root["choices"].([]any)
-	for _, item := range choices {
-		choice, _ := item.(map[string]any)
-		if choice == nil {
-			continue
-		}
-		msg, _ := choice["message"].(map[string]any)
+func hasOpenAIChatProbeAnswer(root model.JSONFields) bool {
+	for _, item := range root.Array("choices") {
+		choice := model.ParseJSONFields(item)
+		msg := choice.Object("message")
 		if msg == nil {
-			msg, _ = choice["delta"].(map[string]any)
+			msg = choice.Object("delta")
 		}
-		if msg == nil {
-			continue
-		}
-		if hasNonEmptyTextValue(msg["content"]) || hasNonEmptyTextValue(msg["refusal"]) {
-			return true
-		}
-		if calls, _ := msg["tool_calls"].([]any); len(calls) > 0 {
-			return true
-		}
-		if calls, _ := msg["toolCalls"].([]any); len(calls) > 0 {
+		if hasProbeText(msg, "content") || hasProbeText(msg, "refusal") ||
+			len(msg.Array("tool_calls")) > 0 || len(msg.Array("toolCalls")) > 0 {
 			return true
 		}
 	}
 	return false
 }
 
-func hasResponsesProbeAnswer(root map[string]any) bool {
-	if text, _ := root["output_text"].(string); strings.TrimSpace(text) != "" {
+func hasResponsesProbeAnswer(root model.JSONFields) bool {
+	if root.FirstString("output_text") != "" {
 		return true
 	}
-	output, _ := root["output"].([]any)
-	for _, itemVal := range output {
-		item, _ := itemVal.(map[string]any)
-		if item == nil {
-			continue
-		}
-		switch item["type"] {
+	for _, raw := range root.Array("output") {
+		item := model.ParseJSONFields(raw)
+		switch kind, _ := item.String("type"); kind {
 		case "function_call":
-			if name, _ := item["name"].(string); strings.TrimSpace(name) != "" {
+			if item.FirstString("name") != "" {
 				return true
 			}
 		case "message":
-			content, _ := item["content"].([]any)
-			for _, partVal := range content {
-				part, _ := partVal.(map[string]any)
-				if part == nil {
-					continue
-				}
-				if hasNonEmptyTextValue(part["text"]) || hasNonEmptyTextValue(part["refusal"]) {
+			for _, partRaw := range item.Array("content") {
+				part := model.ParseJSONFields(partRaw)
+				if hasProbeText(part, "text") || hasProbeText(part, "refusal") {
 					return true
 				}
 			}
@@ -164,20 +136,16 @@ func hasResponsesProbeAnswer(root map[string]any) bool {
 	return false
 }
 
-func hasAnthropicProbeAnswer(root map[string]any) bool {
-	content, _ := root["content"].([]any)
-	for _, itemVal := range content {
-		part, _ := itemVal.(map[string]any)
-		if part == nil {
-			continue
-		}
-		switch part["type"] {
+func hasAnthropicProbeAnswer(root model.JSONFields) bool {
+	for _, raw := range root.Array("content") {
+		part := model.ParseJSONFields(raw)
+		switch kind, _ := part.String("type"); kind {
 		case "text":
-			if hasNonEmptyTextValue(part["text"]) {
+			if hasProbeText(part, "text") {
 				return true
 			}
 		case "tool_use":
-			if name, _ := part["name"].(string); strings.TrimSpace(name) != "" {
+			if part.FirstString("name") != "" {
 				return true
 			}
 		}
@@ -185,27 +153,18 @@ func hasAnthropicProbeAnswer(root map[string]any) bool {
 	return false
 }
 
-func hasGeminiProbeAnswer(root map[string]any) bool {
-	if inner, ok := root["response"].(map[string]any); ok && inner != nil {
+func hasGeminiProbeAnswer(root model.JSONFields) bool {
+	if inner := root.Object("response"); inner != nil {
 		root = inner
 	}
-	candidates, _ := root["candidates"].([]any)
-	for _, itemVal := range candidates {
-		cand, _ := itemVal.(map[string]any)
-		if cand == nil {
-			continue
-		}
-		content, _ := cand["content"].(map[string]any)
-		parts, _ := content["parts"].([]any)
-		for _, partVal := range parts {
-			part, _ := partVal.(map[string]any)
-			if part == nil {
+	for _, candidate := range root.Array("candidates") {
+		content := model.ParseJSONFields(candidate).Object("content")
+		for _, raw := range content.Array("parts") {
+			part := model.ParseJSONFields(raw)
+			if thought, _ := part.Bool("thought"); thought {
 				continue
 			}
-			if thought, _ := part["thought"].(bool); thought {
-				continue
-			}
-			if hasNonEmptyTextValue(part["text"]) || part["functionCall"] != nil || part["inlineData"] != nil {
+			if hasProbeText(part, "text") || part.Present("functionCall") || part.Present("inlineData") {
 				return true
 			}
 		}
@@ -213,16 +172,13 @@ func hasGeminiProbeAnswer(root map[string]any) bool {
 	return false
 }
 
-func hasNonEmptyTextValue(v any) bool {
-	switch val := v.(type) {
-	case string:
-		return strings.TrimSpace(val) != ""
-	case []any:
-		for _, elem := range val {
-			part, _ := elem.(map[string]any)
-			if part != nil && hasNonEmptyTextValue(part["text"]) {
-				return true
-			}
+func hasProbeText(obj model.JSONFields, key string) bool {
+	if obj.FirstString(key) != "" {
+		return true
+	}
+	for _, raw := range obj.Array(key) {
+		if hasProbeText(model.ParseJSONFields(raw), "text") {
+			return true
 		}
 	}
 	return false

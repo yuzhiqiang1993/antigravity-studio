@@ -69,9 +69,9 @@ func TestBYOKPromptOptimizeSingleActivity(t *testing.T) {
 			server.SetPricingCatalog(store.NewPricingCatalogFromJSON([]byte(`{"provider-model":{"input":1,"output":2}}`)))
 			if err := cfgStore.Update(func(cfg *model.AppConfig) error {
 				cfg.DeveloperMode = tc.developer
-				cfg.Providers = []model.Provider{{ID: "provider", Name: "Test Provider", Protocol: model.ProtocolOpenAIChatCompletions, BaseURL: upstream.URL, APIKey: ptr("test-key"), Enabled: true}}
+				cfg.Providers = []model.Provider{{ID: "provider", Name: "Test Provider", Protocol: model.ProtocolOpenAIChatCompletions, BaseURL: upstream.URL, APIKey: new("test-key"), Enabled: true}}
 				cfg.ProviderModelBindings = []model.ProviderModelBinding{{BindingID: "binding", ProviderConfigID: "provider", ProviderModelID: "provider-model", Enabled: true}}
-				cfg.ModelRouteVariants = []model.ModelRouteVariant{{VariantID: "studio-custom-model", BindingID: ptr("binding"), CatalogModelID: "studio-custom-model", RuntimeModelID: "studio-custom-model", Kind: model.ModelVariantDirect, Enabled: true}}
+				cfg.ModelRouteVariants = []model.ModelRouteVariant{{VariantID: "studio-custom-model", BindingID: new("binding"), CatalogModelID: "studio-custom-model", RuntimeModelID: "studio-custom-model", Kind: model.ModelVariantDirect, Enabled: true}}
 				return nil
 			}); err != nil {
 				t.Fatal(err)

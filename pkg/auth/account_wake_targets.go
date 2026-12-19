@@ -67,7 +67,7 @@ func (o *wakeOutcome) observeResponse(status int, body, message string) {
 		return
 	}
 	if o.suspended == nil && model.IsAccountSuspendedMessage(body) {
-		o.suspended = ptr(message)
+		o.suspended = new(message)
 	}
 	if status == http.StatusForbidden {
 		lower := strings.ToLower(body)
@@ -90,27 +90,27 @@ func (o *wakeOutcome) applyWakeTargetOutcome(
 			o.projectLimited = o.projectLimited || projectErr.StatusCode == http.StatusTooManyRequests
 		}
 		if result != nil && strings.TrimSpace(result.ExecutedModelID) != "" {
-			*spec.model = ptr(result.ExecutedModelID)
+			*spec.model = new(result.ExecutedModelID)
 		}
-		*spec.success = ptr(false)
-		*spec.message = ptr(err.Error())
+		*spec.success = new(false)
+		*spec.message = new(err.Error())
 		*errs = append(*errs, spec.errorPrefix+err.Error())
 		return
 	}
 	if result.Success {
 		*successCount++
-		*spec.success = ptr(true)
-		*spec.message = ptr(spec.successMessage)
-		*spec.response = ptr(result.ResponseText)
-		*spec.model = ptr(result.ExecutedModelID)
-		*spec.assignedStatus = ptr(model.ProviderStatusAvailable)
+		*spec.success = new(true)
+		*spec.message = new(spec.successMessage)
+		*spec.response = new(result.ResponseText)
+		*spec.model = new(result.ExecutedModelID)
+		*spec.assignedStatus = new(model.ProviderStatusAvailable)
 		return
 	}
 	o.observeResponse(result.responseStatus, result.responseBody, result.ErrorMessage)
 	*rateLimited = *rateLimited || result.IsRateLimited
-	*spec.success = ptr(false)
-	*spec.message = ptr(result.ErrorMessage)
-	*spec.model = ptr(result.ExecutedModelID)
+	*spec.success = new(false)
+	*spec.message = new(result.ErrorMessage)
+	*spec.model = new(result.ExecutedModelID)
 	*errs = append(*errs, spec.errorPrefix+result.ErrorMessage)
 	if spec.currentStatus != nil {
 		*spec.assignedStatus = assignedWakeStatus(*spec.currentStatus, hasSnapshotModels, result)
@@ -135,7 +135,7 @@ func (r *AccountWakeRunner) executeSingleAccountWake(
 		Email:      account.Profile.Email,
 		Status:     model.AccountWakeStatusRunning,
 		IsSelected: true,
-		Prompt:     ptr(prompt),
+		Prompt:     new(prompt),
 	}
 
 	emitUpdate := func(snapshot model.AccountWakeItemState) {
@@ -168,12 +168,12 @@ func (r *AccountWakeRunner) executeSingleAccountWake(
 		}
 		candidates := r.resolveAccountWakeCandidates(account, spec.target)
 		if len(candidates) == 0 {
-			*spec.skipped = ptr(true)
-			*spec.message = ptr(spec.skipMessage)
+			*spec.skipped = new(true)
+			*spec.message = new(spec.skipMessage)
 			continue
 		}
 		executedTargets++
-		*spec.model = ptr(candidates[0])
+		*spec.model = new(candidates[0])
 		spec := spec
 		tasks = append(tasks, func() {
 			if ctx.Err() != nil {
@@ -181,7 +181,7 @@ func (r *AccountWakeRunner) executeSingleAccountWake(
 			}
 			targetCtx := WithWakeCandidateObserver(ctx, func(modelID string) {
 				if *spec.model == nil || **spec.model != modelID {
-					*spec.model = ptr(modelID)
+					*spec.model = new(modelID)
 					emitUpdate(state)
 				}
 			})

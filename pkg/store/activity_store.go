@@ -22,7 +22,7 @@ type logItem struct {
 	payload    *model.ActivityPayload
 	transient  bool
 	patchLogID string
-	patchMeta  map[string]any
+	patchMeta  map[string]int64
 }
 
 const (
@@ -175,9 +175,9 @@ func (s *ActivityStore) enqueueItem(log *model.ActivityLog, payload *model.Activ
 	}
 }
 
-// PatchExtraMetadata 将扩展元数据合并写入指定日志的 extra_metadata_json。
+// PatchCompressionTokens 将后续请求确认的压缩统计合并到原始活动日志。
 // 复用同一写入通道确保晚于同 ID 日志的入库时机，并在更新后通知前端按 id upsert。
-func (s *ActivityStore) PatchExtraMetadata(logID string, patch map[string]any) {
+func (s *ActivityStore) PatchCompressionTokens(logID string, patch map[string]int64) {
 	if s == nil || logID == "" || len(patch) == 0 {
 		return
 	}
@@ -385,7 +385,7 @@ func (s *ActivityStore) insertBatch(items []logItem) error {
 	return nil
 }
 
-func (s *ActivityStore) applyExtraMetadataPatch(logID string, patch map[string]any) error {
+func (s *ActivityStore) applyExtraMetadataPatch(logID string, patch map[string]int64) error {
 	wdb := s.writerHandle()
 	row := wdb.QueryRow(fmt.Sprintf(`SELECT %s FROM activity_logs WHERE id = ?`, fullActivityLogColumns), logID)
 	updated, err := scanFullActivityLog(row)
@@ -396,15 +396,15 @@ func (s *ActivityStore) applyExtraMetadataPatch(logID string, patch map[string]a
 		return err
 	}
 
-	meta := make(map[string]any)
+	meta := make(model.JSONFields)
 	if updated.ExtraMetadataJSON != nil && *updated.ExtraMetadataJSON != "" {
 		_ = json.Unmarshal([]byte(*updated.ExtraMetadataJSON), &meta)
 		if meta == nil {
-			meta = make(map[string]any)
+			meta = make(model.JSONFields)
 		}
 	}
 	for k, v := range patch {
-		meta[k] = v
+		meta[k] = model.JSONScalar(v)
 	}
 	raw, err := json.Marshal(meta)
 	if err != nil {

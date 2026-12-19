@@ -1,0 +1,66 @@
+package control
+
+// 命令行构造和 HTTP 解码共用字段定义。指针区分零值和未提供的可选参数。
+type loginRequest struct {
+	OpenBrowser *bool `json:"open_browser"`
+	WaitSeconds int   `json:"wait_seconds"`
+}
+
+type codeRequest struct {
+	Input string `json:"input"`
+}
+
+type poolRequest struct {
+	Enabled                  *bool     `json:"enabled,omitempty"`
+	Strategy                 *string   `json:"strategy,omitempty"`
+	CandidateMinPercent      *int      `json:"candidate_min_percent,omitempty"`
+	RateLimitCooldownSeconds *int      `json:"rate_limit_cooldown_seconds,omitempty"`
+	ExcludedAccountIDs       *[]string `json:"excluded_account_ids,omitempty"`
+}
+
+type deleteAccountRequest struct {
+	Target  string `json:"target"`
+	Confirm bool   `json:"confirm"`
+}
+
+type hostRequest struct {
+	Host string `json:"host"`
+}
+
+type hostControlRequest struct {
+	Host          string `json:"host"`
+	Action        string `json:"action"` // start | restart | stop
+	Confirm       bool   `json:"confirm"`
+	SkipPreflight bool   `json:"skip_preflight"`
+}
+
+type hostClearRequest struct {
+	Host    string `json:"host"`
+	Confirm bool   `json:"confirm"`
+}
+
+type enableHUDRequest struct {
+	Host          string  `json:"host"`
+	OptimizeModel *string `json:"optimize_model,omitempty"`
+}
+
+type experimentsRequest struct {
+	Enabled   *bool           `json:"enabled,omitempty"`
+	Overrides map[string]bool `json:"overrides"`
+	Remove    []string        `json:"remove"`
+	Replace   bool            `json:"replace"`
+}
+
+type testModelRequest struct {
+	Target     string `json:"target"`
+	CheckTools bool   `json:"check_tools"`
+}
+
+type toggleBindingRequest struct {
+	BindingID string `json:"binding_id"`
+}
+
+type removeProviderRequest struct {
+	ProviderID string `json:"provider_id"`
+	Confirm    bool   `json:"confirm"`
+}

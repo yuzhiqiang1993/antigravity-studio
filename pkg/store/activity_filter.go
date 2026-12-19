@@ -55,39 +55,39 @@ func activityRouteKeySQL() string {
 type searchGroup struct {
 	terms   []string
 	clauses []string
-	args    []any
+	args    []string
 }
 
 var compressionSearchGroups = []searchGroup{
-	{terms: []string{"提示词优化", "prompt optimize", "prompt optimization", "prompt_optimize"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"prompt_optimize"}},
-	{terms: []string{"安全审查", "安全复审", "安全护栏", "护栏", "safety", "monitoring", "agent_monitoring"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"agent_monitoring"}},
-	{terms: []string{"上下文压缩", "压缩任务", "checkpoint"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"compression_task"}},
-	{terms: []string{"压缩上下文", "已压缩", "checkpoint"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"compressed"}},
-	{terms: []string{"生成标题", "会话标题", "会话标题生成", "标题生成", "title"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"title_generation"}},
-	{terms: []string{"章节标题", "章节标题生成", "章节", "chapter", "chapter_title"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"chapter_title"}},
-	{terms: []string{"终端检测", "终端交互检测", "终端交互", "终端输入", "终端", "terminal", "stdin", "interaction"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"terminal_classifier"}},
-	{terms: []string{"联网搜索", "搜索", "search"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"web_search"}},
-	{terms: []string{"图像生成", "图片生成", "生图", "画图", "image generation", "image_generation", "image_gen", "nano banana"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []any{"image_generation"}},
+	{terms: []string{"提示词优化", "prompt optimize", "prompt optimization", "prompt_optimize"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []string{"prompt_optimize"}},
+	{terms: []string{"安全审查", "安全复审", "安全护栏", "护栏", "safety", "monitoring", "agent_monitoring"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []string{"agent_monitoring"}},
+	{terms: []string{"上下文压缩", "压缩任务", "checkpoint"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []string{"compression_task"}},
+	{terms: []string{"压缩上下文", "已压缩", "checkpoint"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []string{"compressed"}},
+	{terms: []string{"生成标题", "会话标题", "会话标题生成", "标题生成", "title"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []string{"title_generation"}},
+	{terms: []string{"章节标题", "章节标题生成", "章节", "chapter", "chapter_title"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []string{"chapter_title"}},
+	{terms: []string{"终端检测", "终端交互检测", "终端交互", "终端输入", "终端", "terminal", "stdin", "interaction"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []string{"terminal_classifier"}},
+	{terms: []string{"联网搜索", "搜索", "search"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []string{"web_search"}},
+	{terms: []string{"图像生成", "图片生成", "生图", "画图", "image generation", "image_generation", "image_gen", "nano banana"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []string{"image_generation"}},
 }
 
 // endpointSearchGroups 把端点展示名/描述映射到路径片段；
 // 展示名与 frontend/src/screens/Activity/endpointClassifier.ts 保持同源。
 var endpointSearchGroups = []searchGroup{
 	{terms: []string{"服务连通性探测", "connectivity ping", "客户端网络连通", "liveness check"}, clauses: []string{"path = '/'"}},
-	{terms: []string{"服务健康检查", "health check", "运行状态健康"}, clauses: []string{"lower(path) LIKE ?"}, args: []any{"%health%"}},
-	{terms: []string{"流式内容生成", "stream generation", "流式文本生成"}, clauses: []string{"lower(path) LIKE ?"}, args: []any{"%streamgeneratecontent%"}},
-	{terms: []string{"内容生成", "content generation", "单次文本生成"}, clauses: []string{"lower(path) LIKE ?"}, args: []any{"%generatecontent%"}},
-	{terms: []string{"代码智能补全", "code completion", "编辑器代码补全"}, clauses: []string{"lower(path) LIKE ? OR lower(path) LIKE ? OR lower(path) LIKE ?"}, args: []any{"%completecode%", "%inlinecompletion%", "%getcompletions%"}},
-	{terms: []string{"指标数据上报", "telemetry", "性能监控"}, clauses: []string{"lower(path) LIKE ?"}, args: []any{"%recordmetrics%"}},
-	{terms: []string{"可用模型拉取", "available models", "模型目录"}, clauses: []string{"lower(path) LIKE ?"}, args: []any{"%models%"}},
-	{terms: []string{"账号配额同步", "quota sync", "账号配额"}, clauses: []string{"lower(path) LIKE ?"}, args: []any{"%quotas%"}},
-	{terms: []string{"用户资料同步", "user profile", "用户账号信息"}, clauses: []string{"lower(path) LIKE ?"}, args: []any{"%userinfo%"}},
-	{terms: []string{"实验特性检测", "experiment", "灰度"}, clauses: []string{"lower(path) LIKE ?"}, args: []any{"%experiments%"}},
-	{terms: []string{"新手指引", "onboarding", "引导"}, clauses: []string{"lower(path) LIKE ?"}, args: []any{"%nuxes%"}},
-	{terms: []string{"辅助模块配置", "assist config", "辅助配置"}, clauses: []string{"lower(path) LIKE ?"}, args: []any{"%loadcodeassist%"}},
-	{terms: []string{"企业策略", "admin controls", "管理员控制"}, clauses: []string{"lower(path) LIKE ?"}, args: []any{"%fetchadmincontrols%"}},
-	{terms: []string{"消息接口", "messages api", "anthropic messages"}, clauses: []string{"lower(path) LIKE ?"}, args: []any{"%messages%"}},
-	{terms: []string{"响应接口", "responses api", "openai responses"}, clauses: []string{"lower(path) LIKE ?"}, args: []any{"%responses%"}},
+	{terms: []string{"服务健康检查", "health check", "运行状态健康"}, clauses: []string{"lower(path) LIKE ?"}, args: []string{"%health%"}},
+	{terms: []string{"流式内容生成", "stream generation", "流式文本生成"}, clauses: []string{"lower(path) LIKE ?"}, args: []string{"%streamgeneratecontent%"}},
+	{terms: []string{"内容生成", "content generation", "单次文本生成"}, clauses: []string{"lower(path) LIKE ?"}, args: []string{"%generatecontent%"}},
+	{terms: []string{"代码智能补全", "code completion", "编辑器代码补全"}, clauses: []string{"lower(path) LIKE ? OR lower(path) LIKE ? OR lower(path) LIKE ?"}, args: []string{"%completecode%", "%inlinecompletion%", "%getcompletions%"}},
+	{terms: []string{"指标数据上报", "telemetry", "性能监控"}, clauses: []string{"lower(path) LIKE ?"}, args: []string{"%recordmetrics%"}},
+	{terms: []string{"可用模型拉取", "available models", "模型目录"}, clauses: []string{"lower(path) LIKE ?"}, args: []string{"%models%"}},
+	{terms: []string{"账号配额同步", "quota sync", "账号配额"}, clauses: []string{"lower(path) LIKE ?"}, args: []string{"%quotas%"}},
+	{terms: []string{"用户资料同步", "user profile", "用户账号信息"}, clauses: []string{"lower(path) LIKE ?"}, args: []string{"%userinfo%"}},
+	{terms: []string{"实验特性检测", "experiment", "灰度"}, clauses: []string{"lower(path) LIKE ?"}, args: []string{"%experiments%"}},
+	{terms: []string{"新手指引", "onboarding", "引导"}, clauses: []string{"lower(path) LIKE ?"}, args: []string{"%nuxes%"}},
+	{terms: []string{"辅助模块配置", "assist config", "辅助配置"}, clauses: []string{"lower(path) LIKE ?"}, args: []string{"%loadcodeassist%"}},
+	{terms: []string{"企业策略", "admin controls", "管理员控制"}, clauses: []string{"lower(path) LIKE ?"}, args: []string{"%fetchadmincontrols%"}},
+	{terms: []string{"消息接口", "messages api", "anthropic messages"}, clauses: []string{"lower(path) LIKE ?"}, args: []string{"%messages%"}},
+	{terms: []string{"响应接口", "responses api", "openai responses"}, clauses: []string{"lower(path) LIKE ?"}, args: []string{"%responses%"}},
 }
 
 // routeSearchGroups 覆盖路由与重试的展示文案。
@@ -116,13 +116,13 @@ var actionSearchGroups = []searchGroup{
 }
 
 // semanticSearchClauses 语义搜索匹配：展示名/别名包含查询词即命中。
-func semanticSearchClauses(search string) ([]string, []any) {
+func semanticSearchClauses(search string) ([]string, []string) {
 	query := strings.ToLower(strings.TrimSpace(search))
 	if query == "" {
 		return nil, nil
 	}
 	var clauses []string
-	var args []any
+	var args []string
 	for _, groups := range [][]searchGroup{compressionSearchGroups, endpointSearchGroups, actionSearchGroups, routeSearchGroups} {
 		for _, group := range groups {
 			if !matchesSearchTerm(query, group.terms) {
@@ -270,7 +270,9 @@ func activitySearchClause(search string) (string, []any) {
 	// 语义别名：压缩状态、端点展示名/描述、工具动作、子代理。
 	semanticClauses, semanticArgs := semanticSearchClauses(search)
 	parts = append(parts, semanticClauses...)
-	args = append(args, semanticArgs...)
+	for _, arg := range semanticArgs {
+		args = append(args, arg)
+	}
 
 	return "(" + strings.Join(parts, " OR ") + ")", args
 }

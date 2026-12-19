@@ -93,11 +93,30 @@ type cdpBridgeKey struct {
 	reqID   string
 }
 
+// CDP 区分省略 params、空对象和显式 false。执行脚本时绑定已验证的唯一上下文。
+type cdpParams struct {
+	Discover           bool    `json:"discover,omitempty"`
+	AutoAttach         bool    `json:"autoAttach,omitempty"`
+	WaitForDebugger    *bool   `json:"waitForDebuggerOnStart,omitempty"`
+	Flatten            bool    `json:"flatten,omitempty"`
+	TargetID           string  `json:"targetId,omitempty"`
+	SessionID          string  `json:"sessionId,omitempty"`
+	Name               string  `json:"name,omitempty"`
+	ExecutionContextID *int64  `json:"executionContextId,omitempty"`
+	Expression         *string `json:"expression,omitempty"`
+	ReturnByValue      bool    `json:"returnByValue,omitempty"`
+	UniqueContextID    *string `json:"uniqueContextId,omitempty"`
+}
+
+func autoAttachParams() *cdpParams {
+	return &cdpParams{AutoAttach: true, WaitForDebugger: new(false), Flatten: true}
+}
+
 type cdpRPCRequest struct {
-	ID        int64  `json:"id"`
-	Method    string `json:"method"`
-	Params    any    `json:"params,omitempty"`
-	SessionID string `json:"sessionId,omitempty"`
+	ID        int64      `json:"id"`
+	Method    string     `json:"method"`
+	Params    *cdpParams `json:"params,omitempty"`
+	SessionID string     `json:"sessionId,omitempty"`
 }
 
 type cdpRPCError struct {
@@ -341,7 +360,7 @@ func (s *cdpHostSession) clearAllTargets() {
 	}
 }
 
-func (s *cdpHostSession) call(ctx context.Context, sessionID, method string, params any, out any) error {
+func (s *cdpHostSession) call(ctx context.Context, sessionID, method string, params *cdpParams, out any) error {
 	if !s.isAlive() {
 		return errors.New("CDP 会话未连接或已关闭")
 	}
@@ -411,14 +430,10 @@ func (s *cdpHostSession) bootstrap(ctx context.Context) error {
 	defer cancel()
 
 	// 1. 开启全局 Target 发现与自动平坦附着（支持穿透 vscode-webview:// 及 OOPIF iframe）
-	if err := s.call(bootCtx, "", "Target.setDiscoverTargets", map[string]any{"discover": true}, nil); err != nil {
+	if err := s.call(bootCtx, "", "Target.setDiscoverTargets", &cdpParams{Discover: true}, nil); err != nil {
 		return fmt.Errorf("开启 Target.setDiscoverTargets 失败: %w", err)
 	}
-	if err := s.call(bootCtx, "", "Target.setAutoAttach", map[string]any{
-		"autoAttach":             true,
-		"waitForDebuggerOnStart": false,
-		"flatten":                true,
-	}, nil); err != nil {
+	if err := s.call(bootCtx, "", "Target.setAutoAttach", autoAttachParams(), nil); err != nil {
 		return fmt.Errorf("开启 Target.setAutoAttach 失败: %w", err)
 	}
 

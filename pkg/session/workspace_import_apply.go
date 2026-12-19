@@ -211,13 +211,12 @@ func applyCreateNewProject(
 		ProjectResources struct {
 			Resources []json.RawMessage `json:"resources"`
 		} `json:"projectResources"`
-		Settings        map[string]any `json:"settings"`
-		UpdatedAt       string         `json:"updatedAt"`
-		IsWorkspaceOnly bool           `json:"isWorkspaceOnly"`
+		Settings        struct{} `json:"settings"`
+		UpdatedAt       string   `json:"updatedAt"`
+		IsWorkspaceOnly bool     `json:"isWorkspaceOnly"`
 	}{
 		ID:              projectID,
 		Name:            projectName,
-		Settings:        map[string]any{},
 		UpdatedAt:       now.Format(time.RFC3339Nano),
 		IsWorkspaceOnly: false,
 	}
@@ -317,8 +316,8 @@ func extractLocalResourceKey(item json.RawMessage) (string, bool) {
 func marshalNativeFolderResource(f model.WorkspaceImportFolder) json.RawMessage {
 	uri := localPathToFileURI(f.Path)
 	if f.IsGitRepo {
-		raw, _ := json.Marshal(map[string]any{
-			"gitFolder": map[string]string{
+		raw, _ := json.Marshal(map[string]map[string]string{
+			"gitFolder": {
 				"folderUri": uri,
 			},
 		})

@@ -1,10 +1,13 @@
 package auth
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -51,8 +54,8 @@ func ParseWithError(input string) ([]RefreshTokenEntry, error) {
 	}
 
 	// 已识别的 JSON 不得回退到文本扫描，避免误导入 access_token 或其他字段中的凭据。
-	var raw any
-	if err := json.Unmarshal([]byte(trimmed), &raw); err == nil {
+	raw := json.RawMessage(trimmed)
+	if json.Valid(raw) {
 		entries, err := parseCredentialJSON(raw)
 		if err != nil {
 			return nil, err
@@ -87,137 +90,128 @@ func ParseWithError(input string) ([]RefreshTokenEntry, error) {
 	return nil, nil
 }
 
-func parseCredentialJSON(raw any) ([]RefreshTokenEntry, error) {
-	if obj, ok := raw.(map[string]any); ok {
+// 只接受字符串型标记，缺失、空串和非字符串在兼容校验中语义不同。
+func credentialMatches(obj model.JSONFields, field string, values ...string) bool {
+	value, ok := obj.String(field)
+	return ok && slices.Contains(values, value)
+}
+
+func parseCredentialJSON(raw json.RawMessage) ([]RefreshTokenEntry, error) {
+	obj := model.ParseJSONFields(raw)
+	var list []json.RawMessage
+	if obj != nil {
 		if err := validateCredentialContainer(obj); err != nil {
 			return nil, err
 		}
-		// API 只解包明确的 data.accounts，不递归遍历任意 data 或其他字段。
-		if _, hasAccounts := obj["accounts"]; !hasAccounts {
-			if data, ok := obj["data"].(map[string]any); ok {
-				if _, ok := data["accounts"]; ok {
-					if err := validateCredentialContainer(data); err != nil {
-						return nil, err
-					}
-					obj = data
+		if obj["accounts"] == nil {
+			if data := obj.Object("data"); data["accounts"] != nil {
+				if err := validateCredentialContainer(data); err != nil {
+					return nil, err
 				}
+				obj = data
 			}
 		}
-		if accounts, exists := obj["accounts"]; exists {
-			list, ok := accounts.([]any)
-			if !ok {
+		switch {
+		case obj["accounts"] != nil:
+			list = obj.Array("accounts")
+			if list == nil {
 				return nil, fmt.Errorf("JSON accounts 必须为数组")
 			}
-			if err := validateSub2APIHeader(obj, list); err != nil {
-				return nil, err
-			}
-			raw = list
-		} else if accounts, exists := obj["trackedAccounts"]; exists {
-			list, ok := accounts.([]any)
-			if !ok {
+		case obj["trackedAccounts"] != nil:
+			list = obj.Array("trackedAccounts")
+			if list == nil {
 				return nil, fmt.Errorf("JSON trackedAccounts 必须为数组")
 			}
-			raw = list
-		} else {
-			raw = []any{obj}
-		}
-	}
-
-	var entries []RefreshTokenEntry
-	if list, ok := raw.([]any); ok {
-		for _, item := range list {
-			entry, err := parseCredentialRecord(item)
-			if err != nil {
+		default:
+			entry, err := parseCredentialRecord(obj)
+			if entry == nil {
 				return nil, err
 			}
-			if entry != nil {
-				entries = append(entries, *entry)
-			}
+			return []RefreshTokenEntry{*entry}, err
+		}
+	} else if len(raw) == 0 || raw[0] != '[' || json.Unmarshal(raw, &list) != nil {
+		return nil, nil
+	}
+	records := make([]model.JSONFields, 0, len(list))
+	sub2API := obj["type"] != nil || obj["proxies"] != nil
+	for _, item := range list {
+		if record := model.ParseJSONFields(item); record != nil {
+			sub2API = sub2API || record["credentials"] != nil || record["platform"] != nil
+			records = append(records, record)
+		}
+	}
+	if obj["accounts"] != nil && sub2API {
+		if err := validateSub2APIHeader(obj); err != nil {
+			return nil, err
+		}
+	}
+	var entries []RefreshTokenEntry
+	for _, record := range records {
+		entry, err := parseCredentialRecord(record)
+		if err != nil {
+			return nil, err
+		}
+		if entry != nil {
+			entries = append(entries, *entry)
 		}
 	}
 	return entries, nil
 }
 
-func validateCredentialContainer(obj map[string]any) error {
-	if platform, exists := obj["platform"]; exists && platform != "antigravity" {
-		return fmt.Errorf("仅支持 Antigravity OAuth 账号，请仅选择 Antigravity OAuth 后重新导出")
+const unsupportedCredential = "仅支持 Antigravity OAuth 账号，请仅选择 Antigravity OAuth 后重新导出"
+
+func validateCredentialContainer(obj model.JSONFields) error {
+	if obj["platform"] != nil && !credentialMatches(obj, "platform", "antigravity") {
+		return errors.New(unsupportedCredential)
 	}
-	if kind, exists := obj["type"]; exists && kind != "" && kind != "antigravity" && kind != "sub2api-data" && kind != "sub2api-bundle" && !(kind == "oauth" && obj["platform"] == "antigravity") {
-		return fmt.Errorf("仅支持 Antigravity OAuth 账号，请仅选择 Antigravity OAuth 后重新导出")
+	if obj["type"] != nil && !credentialMatches(obj, "type", "", "antigravity", "sub2api-data", "sub2api-bundle") && !(credentialMatches(obj, "type", "oauth") && credentialMatches(obj, "platform", "antigravity")) {
+		return errors.New(unsupportedCredential)
 	}
 	return nil
 }
 
-func validateSub2APIHeader(obj map[string]any, accounts []any) error {
-	_, sub2API := obj["proxies"]
-	if _, hasType := obj["type"]; hasType {
-		sub2API = true
-	}
-	for _, item := range accounts {
-		if record, ok := item.(map[string]any); ok {
-			_, credentials := record["credentials"]
-			_, platform := record["platform"]
-			sub2API = sub2API || credentials || platform
-		}
-	}
-	if !sub2API {
-		return nil // Studio 自有备份的 version 不属于 Sub2API 契约。
-	}
-	if kind, exists := obj["type"]; exists && kind != "" && kind != "sub2api-data" && kind != "sub2api-bundle" {
+func validateSub2APIHeader(obj model.JSONFields) error {
+	if obj["type"] != nil && !credentialMatches(obj, "type", "", "sub2api-data", "sub2api-bundle") {
 		return fmt.Errorf("不支持的 Sub2API 导出类型")
 	}
-	if version, exists := obj["version"]; exists && version != float64(0) && version != float64(1) {
-		return fmt.Errorf("不支持的 Sub2API 导出版本，仅支持版本 0 或 1")
-	}
-	if proxies, exists := obj["proxies"]; exists {
-		if _, ok := proxies.([]any); !ok {
-			return fmt.Errorf("Sub2API proxies 必须为数组")
+	if raw := obj["version"]; raw != nil {
+		var version *float64
+		if json.Unmarshal(raw, &version) != nil || version == nil || (*version != 0 && *version != 1) {
+			return fmt.Errorf("不支持的 Sub2API 导出版本，仅支持版本 0 或 1")
 		}
+	}
+	if raw := obj["proxies"]; len(raw) > 0 && raw[0] != '[' {
+		return fmt.Errorf("Sub2API proxies 必须为数组")
 	}
 	return nil
 }
 
-func parseCredentialRecord(item any) (*RefreshTokenEntry, error) {
-	obj, ok := item.(map[string]any)
-	if !ok {
-		return nil, nil
-	}
-	_, hasCredentials := obj["credentials"]
-	_, hasPlatform := obj["platform"]
-	if hasCredentials || hasPlatform {
-		if obj["platform"] != "antigravity" || obj["type"] != "oauth" {
-			return nil, fmt.Errorf("仅支持 Antigravity OAuth 账号，请仅选择 Antigravity OAuth 后重新导出")
+func parseCredentialRecord(obj model.JSONFields) (*RefreshTokenEntry, error) {
+	if obj["credentials"] != nil || obj["platform"] != nil {
+		if !credentialMatches(obj, "platform", "antigravity") || !credentialMatches(obj, "type", "oauth") {
+			return nil, errors.New(unsupportedCredential)
 		}
-		credentials, ok := obj["credentials"].(map[string]any)
-		if !ok {
+		credentials := obj.Object("credentials")
+		if credentials == nil {
 			return nil, fmt.Errorf("Antigravity OAuth 账号的 credentials 必须为对象")
 		}
 		entry := extractEntryFromMap(credentials)
 		if entry == nil {
 			return nil, fmt.Errorf("Antigravity OAuth 账号缺少 Refresh Token，不能仅凭 Access Token 迁移")
 		}
-		entry.Email = validCredentialEmail(credentialString(credentials["email"]))
+		entry.Email = validCredentialEmail(credentials.FirstString("email"))
 		entry.Name = ""
-		entry.CustomNote = credentialString(obj["notes"], obj["name"])
+		entry.CustomNote = obj.FirstString("notes", "name")
 		return entry, nil
 	}
-	if kind, exists := obj["type"]; exists && kind != "antigravity" {
-		return nil, fmt.Errorf("仅支持 Antigravity OAuth 账号，请仅选择 Antigravity OAuth 后重新导出")
+	if obj["type"] != nil && !credentialMatches(obj, "type", "antigravity") {
+		return nil, errors.New(unsupportedCredential)
 	}
 	entry := extractEntryFromMap(obj)
-	if obj["type"] == "antigravity" && entry == nil {
+	if obj["type"] != nil && entry == nil {
 		return nil, fmt.Errorf("CPA Antigravity 账号缺少 Refresh Token，不能仅凭 Access Token 迁移")
 	}
 	return entry, nil
-}
-
-func credentialString(values ...any) string {
-	for _, value := range values {
-		if s, ok := value.(string); ok && strings.TrimSpace(s) != "" {
-			return strings.TrimSpace(s)
-		}
-	}
-	return ""
 }
 
 func validCredentialEmail(email string) string {
@@ -227,17 +221,11 @@ func validCredentialEmail(email string) string {
 	return ""
 }
 
-func extractEntryFromMap(item any) *RefreshTokenEntry {
-	obj, ok := item.(map[string]any)
-	if !ok {
-		return nil
-	}
-
-	tokensObj, _ := obj["tokens"].(map[string]any)
-	profileObj, _ := obj["profile"].(map[string]any)
-
-	token := credentialString(obj["refresh_token"], obj["refreshToken"], tokensObj["refresh_token"], tokensObj["refreshToken"])
-	if alias := credentialString(obj["token"]); token == "" && alias != "" && tokenRegex.FindString(alias) == alias {
+func extractEntryFromMap(obj model.JSONFields) *RefreshTokenEntry {
+	tokensObj := obj.Object("tokens")
+	profileObj := obj.Object("profile")
+	token := cmp.Or(obj.FirstString("refresh_token", "refreshToken"), tokensObj.FirstString("refresh_token", "refreshToken"))
+	if alias := obj.FirstString("token"); token == "" && alias != "" && tokenRegex.FindString(alias) == alias {
 		token = alias
 	}
 
@@ -245,9 +233,9 @@ func extractEntryFromMap(item any) *RefreshTokenEntry {
 		return nil
 	}
 
-	email := credentialString(obj["email"], obj["user_email"], obj["antigravity_cockpit_active_email"], profileObj["email"])
-	name := credentialString(obj["name"], profileObj["name"])
-	customNote := credentialString(obj["custom_note"], obj["customNote"], obj["note"])
+	email := cmp.Or(obj.FirstString("email", "user_email", "antigravity_cockpit_active_email"), profileObj.FirstString("email"))
+	name := cmp.Or(obj.FirstString("name"), profileObj.FirstString("name"))
+	customNote := obj.FirstString("custom_note", "customNote", "note")
 
 	return &RefreshTokenEntry{
 		Token:      token,

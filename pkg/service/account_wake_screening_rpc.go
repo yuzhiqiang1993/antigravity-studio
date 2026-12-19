@@ -286,7 +286,7 @@ func (s *StudioService) SwitchAccount(req model.AccountSwitchRequest) (*model.Ac
 	}
 	if s.eventBus != nil {
 		s.eventBus.EmitAccountListChanged(s.accountStore.GetAccounts())
-		s.eventBus.Emit(EventHostActiveEmailsChanged, s.GetHostActiveEmails())
+		s.eventBus.EmitHostActiveEmailsChanged(s.GetHostActiveEmails())
 		s.eventBus.EmitAccountPoolServingChanged()
 	}
 	notifySwitchResult(s, report, rpcErr)

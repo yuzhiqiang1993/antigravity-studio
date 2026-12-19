@@ -24,7 +24,10 @@ const (
 	activityAuxiliaryCompressionStatesSQL = "'title_generation', 'chapter_title', 'agent_monitoring', 'web_search', 'terminal_classifier', 'compression_task', 'prompt_optimize'"
 )
 
-func scanFullActivityLog(scanner interface{ Scan(dest ...any) error }) (model.ActivityLog, error) {
+// *sql.Row 和 *sql.Rows 的共同扫描接口。
+type rowScanner interface{ Scan(dest ...any) error }
+
+func scanFullActivityLog(scanner rowScanner) (model.ActivityLog, error) {
 	var l model.ActivityLog
 	var isOfficial, isRelayed, hasPayload, isSubagent int
 
