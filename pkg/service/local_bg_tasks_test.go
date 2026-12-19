@@ -234,7 +234,7 @@ func TestBackgroundTaskOverviewHUDTrayAndIsolation(t *testing.T) {
 	}
 
 	// HUD 代理会话断言
-	rawProxyHUD, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t-bg", `{"action":"get_metrics","conversationId":"`+proxyConv+`"}`)
+	rawProxyHUD, err := svc.composer().Handle(context.Background(), model.HostTypeApp, "t-bg", `{"action":"get_metrics","conversationId":"`+proxyConv+`"}`)
 	if err != nil {
 		t.Fatalf("get_metrics proxyConv: %v", err)
 	}
@@ -249,7 +249,7 @@ func TestBackgroundTaskOverviewHUDTrayAndIsolation(t *testing.T) {
 	}
 
 	// HUD 直连新会话（空 L1/L2b 历史）仍展示后台任务芯片，且 SourceKind != "empty"
-	rawDirectHUD, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t-direct", `{"action":"get_metrics","conversationId":"`+directConv+`"}`)
+	rawDirectHUD, err := svc.composer().Handle(context.Background(), model.HostTypeApp, "t-direct", `{"action":"get_metrics","conversationId":"`+directConv+`"}`)
 	if err != nil {
 		t.Fatalf("get_metrics directConv: %v", err)
 	}
@@ -291,7 +291,7 @@ func TestBackgroundTaskOverviewHUDTrayAndIsolation(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	rawProxyHUDEN, err := handleCDPBridgeRequest(svc, context.Background(), model.HostTypeApp, "t-bg-en", `{"action":"get_metrics","conversationId":"`+proxyConv+`"}`)
+	rawProxyHUDEN, err := svc.composer().Handle(context.Background(), model.HostTypeApp, "t-bg-en", `{"action":"get_metrics","conversationId":"`+proxyConv+`"}`)
 	if err != nil {
 		t.Fatalf("get_metrics proxyConv en: %v", err)
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/quota"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/assistance"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/catalogmgr"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/controlplane"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hostroute"
@@ -82,7 +83,7 @@ type StudioService struct {
 	hostSup         hostroute.HostSupervisor
 	hostRoutes      hostroute.RuntimeRouteTracker
 	hud             hud.Coordinator
-	optimizeGuard   officialOptimizeGuard
+	optimizeGuard   assistance.OptimizeGuard
 	sessionMgr      sessionstate.SessionCoordinator
 	reports         reports.State
 	updater         *updatemgr.Manager
@@ -290,7 +291,7 @@ func NewStudioServiceWithDependencies(
 
 	wireAccountServices(svc)
 	cdpManager.SetBridgeHandler(func(ctx context.Context, hostType model.HostType, targetID, payloadJSON string) (string, error) {
-		return handleCDPBridgeRequest(svc, ctx, hostType, targetID, payloadJSON)
+		return svc.composer().Handle(ctx, hostType, targetID, payloadJSON)
 	})
 	wireTopologyEvents(svc)
 	wireProxyRouting(svc)

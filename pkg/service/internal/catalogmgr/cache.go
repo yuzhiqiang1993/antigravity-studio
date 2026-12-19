@@ -3,8 +3,10 @@ package catalogmgr
 import (
 	"encoding/json"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
@@ -86,4 +88,15 @@ func (s *Service) PersistRuntimeIDs(officialIDs map[string]bool) error {
 		s.Events.EmitConfigChanged(s.GetConfig())
 	}
 	return nil
+}
+
+func (s *Service) LearnStoredQuotas() {
+	reg, accountStore := s.Identities, s.Accounts
+	if accountStore == nil || reg == nil {
+		return
+	}
+	quotas := accountStore.GetQuotas()
+	for _, key := range slices.Sorted(maps.Keys(quotas)) {
+		reg.LearnFromQuotaSnapshot(quotas[key])
+	}
 }

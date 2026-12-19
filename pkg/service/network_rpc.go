@@ -185,7 +185,7 @@ func (s *StudioService) ExplainNetworkDiagnosis(diag model.NetworkDiagnosis) str
 		return ""
 	}
 	cfg := s.configStore.Get()
-	modelID := resolvePreferredAdviceModelID(s, cfg.AITitleModel)
+	modelID := s.assist().AdviceModelID(cfg.AITitleModel)
 	if modelID == "" {
 		return ""
 	}

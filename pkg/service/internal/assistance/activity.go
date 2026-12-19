@@ -1,4 +1,4 @@
-package service
+package assistance
 
 import (
 	"context"
@@ -22,6 +22,10 @@ import (
 // 宿主由已附着的 CDP 会话提供，不接受网页 payload 自报身份。
 type promptOptimizeHostKey struct{}
 
+func WithHost(ctx context.Context, hostType model.HostType) context.Context {
+	return context.WithValue(ctx, promptOptimizeHostKey{}, hostType)
+}
+
 func promptOptimizeClientSource(ctx context.Context) string {
 	if h, ok := ctx.Value(promptOptimizeHostKey{}).(model.HostType); ok {
 		if normalized, valid := host.NormalizeCDPHostType(h); valid {
@@ -40,8 +44,8 @@ type studioAuxiliaryLogSpec struct {
 	actionEn            string
 }
 
-var (
-	studioAuxLogSpecPromptOptimize = studioAuxiliaryLogSpec{
+func promptLog() studioAuxiliaryLogSpec {
+	return studioAuxiliaryLogSpec{
 		idPrefix:            "opt_",
 		path:                "/studio/prompt-optimize",
 		compressionState:    string(requestctx.CompressionStatePromptOptimize),
@@ -49,7 +53,10 @@ var (
 		errorSourceFallback: "PROMPT_OPTIMIZE",
 		actionEn:            "Prompt optimization",
 	}
-	studioAuxLogSpecSessionTitle = studioAuxiliaryLogSpec{
+}
+
+func titleLog() studioAuxiliaryLogSpec {
+	return studioAuxiliaryLogSpec{
 		idPrefix:            "title_",
 		path:                "/studio/session-title",
 		compressionState:    string(requestctx.CompressionStateTitleGeneration),
@@ -57,7 +64,7 @@ var (
 		errorSourceFallback: "SESSION_TITLE",
 		actionEn:            "Session title generation",
 	}
-)
+}
 
 func auxiliaryActivityError(spec studioAuxiliaryLogSpec, err error, status int) (source, message string) {
 	switch {
@@ -108,25 +115,23 @@ func truncateLogTitle(raw string) string {
 	return string(runes[:maxRunes-3]) + "..."
 }
 
-func recordPromptOptimizeAttempt(
-	s *StudioService,
+func (s *Service) RecordPromptAttempt(
 	convID, clientSource, operationID string,
 	attempt auxiliary.PromptOptimizeAttempt,
 	decision *model.AccountSelectionDecision,
 	hostAccountEmail string,
 ) {
-	recordStudioAuxiliaryAttempt(s, studioAuxLogSpecPromptOptimize, convID, clientSource, operationID, attempt, "", decision, hostAccountEmail)
+	s.recordAttempt(promptLog(), convID, clientSource, operationID, attempt, "", decision, hostAccountEmail)
 }
 
-func recordSessionTitleAttempt(
-	s *StudioService,
+func (s *Service) recordTitleAttempt(
 	sessionID, clientSource, operationID string,
 	attempt auxiliary.AuxiliaryTextAttempt,
 	generatedTitle string,
 	decision *model.AccountSelectionDecision,
 	hostAccountEmail string,
 ) {
-	recordStudioAuxiliaryAttempt(s, studioAuxLogSpecSessionTitle, sessionID, clientSource, operationID, attempt, generatedTitle, decision, hostAccountEmail)
+	s.recordAttempt(titleLog(), sessionID, clientSource, operationID, attempt, generatedTitle, decision, hostAccountEmail)
 }
 
 type auxiliaryMetadata struct {
@@ -140,8 +145,7 @@ type auxiliaryMetadata struct {
 	Title           string  `json:"generated_title,omitempty"`
 }
 
-func recordStudioAuxiliaryAttempt(
-	s *StudioService,
+func (s *Service) recordAttempt(
 	spec studioAuxiliaryLogSpec,
 	convID, clientSource, operationID string,
 	attempt auxiliary.AuxiliaryTextAttempt,
@@ -149,7 +153,7 @@ func recordStudioAuxiliaryAttempt(
 	decision *model.AccountSelectionDecision,
 	hostAccountEmail string,
 ) {
-	if s.activityStore == nil || (s.configStore != nil && !s.configStore.ReadOnlySnapshot().ActivityPersistenceEnabled) {
+	if s.Activity == nil || (s.Config != nil && !s.Config.ReadOnlySnapshot().ActivityPersistenceEnabled) {
 		return
 	}
 	purpose := spec.compressionState
@@ -199,12 +203,12 @@ func recordStudioAuxiliaryAttempt(
 	if title := truncateLogTitle(generatedTitle); title != "" && success {
 		meta.Title = title
 	}
-	applyAuxiliaryUsage(s, row, meta, &attempt, success)
+	s.applyUsage(row, meta, &attempt, success)
 	encoded, _ := json.Marshal(meta)
 	metadata := string(encoded)
 	row.ExtraMetadataJSON = &metadata
 	var payload *model.ActivityPayload
-	if s.configStore != nil && s.configStore.ReadOnlySnapshot().DeveloperMode {
+	if s.Config != nil && s.Config.ReadOnlySnapshot().DeveloperMode {
 		payload = &model.ActivityPayload{
 			LogID: row.ID, RequestBody: optimizeBodyExcerpt(attempt.RequestBody), ResponseBody: optimizeBodyExcerpt(attempt.ResponseBody),
 		}
@@ -213,11 +217,11 @@ func recordStudioAuxiliaryAttempt(
 			payload = nil
 		}
 	}
-	s.activityStore.Enqueue(row, payload)
+	s.Activity.Enqueue(row, payload)
 }
 
-func applyAuxiliaryUsage(
-	s *StudioService, row *model.ActivityLog, meta *auxiliaryMetadata,
+func (s *Service) applyUsage(
+	row *model.ActivityLog, meta *auxiliaryMetadata,
 	attempt *auxiliary.AuxiliaryTextAttempt, success bool,
 ) {
 	usage, complete := sse.ObserveResponseUsage(attempt.ResponseBody)
@@ -243,7 +247,7 @@ func applyAuxiliaryUsage(
 	// 与网关一致：空 usage 或仅有总量不计价，显式零分项仍是已知用量。
 	hasPricedUsage := usage.InputTokens != nil || usage.OutputTokens != nil ||
 		usage.CacheReadTokens != nil || usage.CacheWriteTokens != nil || usage.ReasoningTokens != nil
-	snapshot := s.pricing.CurrentSnapshot()
+	snapshot := s.Prices.CurrentSnapshot()
 	if snapshot == nil || !hasPricedUsage {
 		return
 	}

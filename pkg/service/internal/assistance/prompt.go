@@ -1,4 +1,4 @@
-package service
+package assistance
 
 import (
 	"context"
@@ -14,13 +14,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
 )
 
-// OptimizePrompt 调用官方或本地 BYOK 模型对用户输入提示词进行结构化增强优化。
-func (s *StudioService) OptimizePrompt(req model.PromptOptimizeRequest) (*model.PromptOptimizeResult, error) {
-	return optimizePromptWithEndpoint(s, s.operationContext(), req, "")
-}
-
-func validatePromptOptimizeInput(
-	s *StudioService,
+func (s *Service) validatePrompt(
 	appCfg model.AppConfig,
 	lang string,
 	req model.PromptOptimizeRequest,
@@ -52,15 +46,14 @@ func validatePromptOptimizeInput(
 		return "", "", "", opt, errors.New(model.LocalizedText(lang, "请求的模型与设置中的提示词优化模型不一致，请刷新后重试", "The requested model differs from the saved optimization model; refresh and retry"))
 	}
 
-	opt, err = selectedOptimizeOption(s, appCfg, selected)
+	opt, err = s.SelectPrompt(appCfg, selected)
 	if err != nil {
 		return "", "", "", opt, err
 	}
 	return rawText, style, convID, opt, nil
 }
 
-func optimizePromptWithEndpoint(
-	s *StudioService,
+func (s *Service) OptimizeAt(
 	ctx context.Context,
 	req model.PromptOptimizeRequest,
 	officialEndpoint string,
@@ -70,18 +63,15 @@ func optimizePromptWithEndpoint(
 	}
 	opCtx, cancel := context.WithTimeout(ctx, model.PromptOptimizeTimeout)
 	defer cancel()
-	var appCfg model.AppConfig
-	if s.configStore != nil {
-		appCfg = s.configStore.Get()
-	}
+	appCfg := s.readConfig()
 	lang := model.NormalizeHUDLanguage(appCfg.Language)
-	rawText, style, convID, opt, err := validatePromptOptimizeInput(s, appCfg, lang, req)
+	rawText, style, convID, opt, err := s.validatePrompt(appCfg, lang, req)
 	if err != nil {
 		return nil, err
 	}
 	selected := opt.ID
 	forceLocalProxy := opt.GroupName == "BYOK"
-	releaseSlot, guardErr := s.optimizeGuard.acquireOfficialOptimizeSlot(opCtx, convID, lang)
+	releaseSlot, guardErr := s.Guard.acquireOfficialOptimizeSlot(opCtx, convID, lang)
 	if guardErr != nil {
 		return nil, guardErr
 	}
@@ -90,11 +80,11 @@ func optimizePromptWithEndpoint(
 	started := time.Now()
 	operationID := uuid.NewString()
 	clientSource := promptOptimizeClientSource(ctx)
-	execCtx := prepareAuxiliaryExecution(s, opCtx, selected, convID, clientSource, forceLocalProxy)
-	defer func() { releaseAuxiliaryReservation(s, execCtx.takeReservation()) }()
+	execCtx := s.prepareExecution(opCtx, selected, convID, clientSource, operationID, officialEndpoint, forceLocalProxy)
+	defer func() { s.releaseReservation(execCtx.takeReservation()) }()
 
-	if cause := auxiliaryMissingAccountCause(execCtx, forceLocalProxy); cause != nil {
-		recordPromptOptimizeAttempt(s, convID, clientSource, operationID, auxiliary.PromptOptimizeAttempt{
+	if cause := execCtx.missingAccountCause(); cause != nil {
+		s.RecordPromptAttempt(convID, clientSource, operationID, auxiliary.PromptOptimizeAttempt{
 			StartedAt: started, DurationMs: time.Since(started).Milliseconds(), ModelID: selected, Err: cause,
 		}, execCtx.Decision, execCtx.HostAccountEmail)
 		return nil, cause
@@ -103,9 +93,9 @@ func optimizePromptWithEndpoint(
 	attempts := 0
 	onAttempt := func(attempt auxiliary.PromptOptimizeAttempt) {
 		attempts++
-		reportAuxiliaryUpstreamFeedback(s, attempt, execCtx.takeReservation())
+		s.ReportFeedback(attempt, execCtx.takeReservation())
 		if shouldRecordAuxiliaryAttempt(attempt) {
-			recordPromptOptimizeAttempt(s, convID, clientSource, operationID, attempt, execCtx.Decision, execCtx.HostAccountEmail)
+			s.RecordPromptAttempt(convID, clientSource, operationID, attempt, execCtx.Decision, execCtx.HostAccountEmail)
 		}
 	}
 
@@ -115,7 +105,7 @@ func optimizePromptWithEndpoint(
 		ModelID:            selected,
 		ConversationID:     convID,
 		Language:           lang,
-		AuxiliaryExecution: execCtx.execution(s.officialUserAgentProvider, strings.TrimSpace(officialEndpoint), clientSource, operationID),
+		AuxiliaryExecution: execCtx.AuxiliaryExecution,
 		OnAttempt:          onAttempt,
 	})
 	if err != nil {
@@ -123,14 +113,18 @@ func optimizePromptWithEndpoint(
 			applyCooldown = true
 		}
 		if attempts == 0 {
-			recordPromptOptimizeAttempt(s, convID, clientSource, operationID, auxiliary.PromptOptimizeAttempt{
+			s.RecordPromptAttempt(convID, clientSource, operationID, auxiliary.PromptOptimizeAttempt{
 				StartedAt: started, DurationMs: time.Since(started).Milliseconds(), ModelID: selected, Err: auxiliaryUnattemptedCause(err, opCtx),
 			}, execCtx.Decision, execCtx.HostAccountEmail)
 		}
-		source, message := auxiliaryActivityError(studioAuxLogSpecPromptOptimize, err, 0)
+		source, message := auxiliaryActivityError(promptLog(), err, 0)
 		log.Printf("[ComposerHUD] 提示词优化失败 (%s): %s", source, message)
 		return nil, err
 	}
 	applyCooldown = true
 	return out.ToModel(), nil
+}
+
+func (s *Service) OptimizePrompt(ctx context.Context, req model.PromptOptimizeRequest) (*model.PromptOptimizeResult, error) {
+	return s.OptimizeAt(ctx, req, "")
 }

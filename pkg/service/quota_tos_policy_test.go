@@ -516,8 +516,7 @@ func TestSingleQuotaRefreshBypassesBatchQueueAndOfficialModelTestSkipsSuspended(
 	// [P1-5] 辅助请求遇到普通单模型 403 PERMISSION_DENIED 时走模型级局部冷却，不升级为全账号 30 分钟冷却
 	ap := pool.NewAccountPool(accStore)
 	defer ap.Close()
-	reportAuxiliaryUpstreamFeedback(
-		&StudioService{accountPool: ap},
+	(&StudioService{accountPool: ap}).assist().ReportFeedback(
 		sessionAttemptFixture("fast", "claude-opus-5-5", http.StatusForbidden, `{"error":{"status":"PERMISSION_DENIED","message":"You do not have access to this model"}}`),
 	)
 	ct := ap.GetCooldownTracker()

@@ -1,4 +1,4 @@
-package service
+package assistance
 
 import (
 	"errors"
@@ -10,47 +10,37 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/byok"
-
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/providers"
 )
 
-type auxiliaryModelPurpose uint8
+type modelPurpose uint8
 
 const (
-	auxiliaryPurposePromptOptimize auxiliaryModelPurpose = iota
-	auxiliaryPurposeSessionTitle
+	promptOptimization modelPurpose = iota
+	sessionTitle
 )
 
-// GetPromptOptimizeModelOptions 返回已报告的官方文本生成模型及可路由的 BYOK 目录项，不发起探测。
-func (s *StudioService) GetPromptOptimizeModelOptions() []model.TitleModelOption {
-	return auxiliaryModelOptionsFromConfig(s)
+func (s *Service) GetPromptOptimizeModelOptions() []model.TitleModelOption {
+	return s.ModelOptions(s.readConfig())
 }
 
-func auxiliaryModelOptionsFromConfig(s *StudioService) []model.TitleModelOption {
-	var cfg model.AppConfig
-	if s != nil && s.configStore != nil {
-		cfg = s.configStore.Get()
-	}
-	return auxiliaryModelOptions(s, cfg)
-}
-
-func auxiliaryModelOptions(s *StudioService, cfg model.AppConfig) []model.TitleModelOption {
-	options, byID := officialAuxiliaryModelOptions(s, cfg)
+func (s *Service) ModelOptions(cfg model.AppConfig) []model.TitleModelOption {
+	options, byID := s.officialOptions(cfg)
 	if options == nil {
 		return []model.TitleModelOption{}
 	}
-	return append(options, byokAuxiliaryModelOptions(s, cfg, byID)...)
+	return append(options, s.byokOptions(cfg, byID)...)
 }
 
-func officialAuxiliaryModelOptions(s *StudioService, cfg model.AppConfig) ([]model.TitleModelOption, map[string]model.TitleModelOption) {
+func (s *Service) officialOptions(cfg model.AppConfig) ([]model.TitleModelOption, map[string]model.TitleModelOption) {
 	options := []model.TitleModelOption{}
 	byID := map[string]model.TitleModelOption{}
 	if s == nil {
 		return nil, byID
 	}
 	var quotas map[string]model.AccountQuotaSnapshot
-	if s.accountStore != nil {
-		quotas = s.accountStore.GetQuotas()
+	if s.Accounts != nil {
+		quotas = s.Accounts.GetQuotas()
 	}
 	// 一个账号的禁用/耗尽不是全局否决；只有各有效快照均报告不可用时才隐藏。
 	quotaAvailable := map[string]bool{}
@@ -70,7 +60,7 @@ func officialAuxiliaryModelOptions(s *StudioService, cfg model.AppConfig) ([]mod
 	}
 
 	// 目录元数据优先，包括隐藏项：旧额度快照不能重新引入已废弃、非生成或内部模型。
-	snap := optimizeCatalogSnapshot(s)
+	snap := s.catalogSnapshot()
 	for _, m := range snap.Models {
 		id := model.NormalizeModelID(m.CatalogModelID)
 		available, reported := quotaAvailable[id]
@@ -98,7 +88,7 @@ func officialAuxiliaryModelOptions(s *StudioService, cfg model.AppConfig) ([]mod
 
 	// 只在可用的官方条目里标记一个默认值，同角色按上面的稳定 ID 顺序选择。
 markDefault:
-	for _, role := range optimizeDefaultRoles {
+	for _, role := range defaultRoles() {
 		for i := range options {
 			if slices.Contains(snap.RoleModelIDs[role], options[i].ID) {
 				options[i].IsDefault = true
@@ -109,7 +99,7 @@ markDefault:
 	return options, byID
 }
 
-func byokAuxiliaryModelOptions(s *StudioService, cfg model.AppConfig, officialByID map[string]model.TitleModelOption) []model.TitleModelOption {
+func (s *Service) byokOptions(cfg model.AppConfig, officialByID map[string]model.TitleModelOption) []model.TitleModelOption {
 	options := []model.TitleModelOption{}
 	byID := maps.Clone(officialByID)
 	if byID == nil {
@@ -117,7 +107,7 @@ func byokAuxiliaryModelOptions(s *StudioService, cfg model.AppConfig, officialBy
 	}
 	// 与本地 /v1/models 一样只公布具体变体的 catalog key。再用代理校验这个确切 ID，
 	// 避免同名 alias 被前面的变体截走；可直连的官方选项优先占用同名 ID。
-	occupied := s.catalogProbe.OfficialRuntimeModelIDs()
+	occupied := s.Catalog.Probe.OfficialRuntimeModelIDs()
 	listed := make(map[string]map[string]providers.ListedModel)
 	for _, v := range cfg.ModelRouteVariants {
 		id := model.CatalogKey(v)
@@ -129,7 +119,7 @@ func byokAuxiliaryModelOptions(s *StudioService, cfg model.AppConfig, officialBy
 			continue
 		}
 		if _, checked := listed[route.Provider.ID]; !checked {
-			listed[route.Provider.ID] = s.listings.Models(route.Provider)
+			listed[route.Provider.ID] = s.Listings.Models(route.Provider)
 		}
 		opt, valid := evaluateBYOKAuxiliaryRoute(id, route, listed[route.Provider.ID])
 		if !valid {
@@ -167,15 +157,15 @@ func evaluateBYOKAuxiliaryRoute(
 	return model.TitleModelOption{ID: id, DisplayName: route.ProviderModelID, GroupName: "BYOK"}, true
 }
 
-func resolveSingleBYOKAuxiliaryOption(s *StudioService, cfg model.AppConfig, id string) (model.TitleModelOption, bool, error) {
+func (s *Service) byokOption(cfg model.AppConfig, id string) (model.TitleModelOption, bool, error) {
 	if s == nil {
 		return model.TitleModelOption{}, false, nil
 	}
-	route, ok := byok.ResolveBYOKRouteWithIntent(cfg, id, false, s.catalogProbe.OfficialRuntimeModelIDs())
+	route, ok := byok.ResolveBYOKRouteWithIntent(cfg, id, false, s.Catalog.Probe.OfficialRuntimeModelIDs())
 	if !ok || route.Variant == nil || model.CatalogKey(*route.Variant) != id {
 		return model.TitleModelOption{}, false, nil
 	}
-	listed := s.listings.Models(route.Provider)
+	listed := s.Listings.Models(route.Provider)
 	if _, found := listed[route.ProviderModelID]; !found {
 		return model.TitleModelOption{}, false, fmt.Errorf(model.LocalizedText(cfg.Language,
 			"当前服务商列表中没有所选自定义模型 %q，请在「模型」页打开服务商 %q 并重新获取模型列表；若仍未列出，请改选其他模型",
@@ -186,20 +176,24 @@ func resolveSingleBYOKAuxiliaryOption(s *StudioService, cfg model.AppConfig, id 
 	return opt, valid, nil
 }
 
-func selectedOptimizeOption(s *StudioService, cfg model.AppConfig, id string) (model.TitleModelOption, error) {
-	return selectedAuxiliaryModelOption(s, cfg, id, auxiliaryPurposePromptOptimize)
+func (s *Service) SelectTitle(cfg model.AppConfig, id string) (model.TitleModelOption, error) {
+	return s.selectModel(cfg, id, sessionTitle)
 }
 
-func selectedAuxiliaryModelOption(s *StudioService, cfg model.AppConfig, id string, purpose auxiliaryModelPurpose) (model.TitleModelOption, error) {
+func (s *Service) SelectPrompt(cfg model.AppConfig, id string) (model.TitleModelOption, error) {
+	return s.selectModel(cfg, id, promptOptimization)
+}
+
+func (s *Service) selectModel(cfg model.AppConfig, id string, purpose modelPurpose) (model.TitleModelOption, error) {
 	id = strings.TrimSpace(id)
-	officialOpts, officialByID := officialAuxiliaryModelOptions(s, cfg)
+	officialOpts, officialByID := s.officialOptions(cfg)
 	if id == "" {
 		for _, opt := range officialOpts {
 			if opt.IsDefault {
 				return opt, nil
 			}
 		}
-		if purpose == auxiliaryPurposeSessionTitle {
+		if purpose == sessionTitle {
 			return model.TitleModelOption{}, errors.New(model.LocalizedText(cfg.Language,
 				"当前目录没有可用的默认轻量模型，请在设置或修改会话标题弹窗中手动选择会话标题提炼模型",
 				"No lightweight default is available; choose a session title model in Settings or the Rename Session dialog"))
@@ -211,12 +205,12 @@ func selectedAuxiliaryModelOption(s *StudioService, cfg model.AppConfig, id stri
 	if opt, ok := officialByID[id]; ok {
 		return opt, nil
 	}
-	if opt, ok, unlistedErr := resolveSingleBYOKAuxiliaryOption(s, cfg, id); unlistedErr != nil {
+	if opt, ok, unlistedErr := s.byokOption(cfg, id); unlistedErr != nil {
 		return model.TitleModelOption{}, unlistedErr
 	} else if ok {
 		return opt, nil
 	}
-	if purpose == auxiliaryPurposeSessionTitle {
+	if purpose == sessionTitle {
 		return model.TitleModelOption{}, fmt.Errorf(model.LocalizedText(cfg.Language,
 			"所选会话标题提炼模型 %q 已不可用，请重新选择",
 			"The selected session title model %q is no longer available; select another model"), id)
@@ -226,16 +220,18 @@ func selectedAuxiliaryModelOption(s *StudioService, cfg model.AppConfig, id stri
 		"The selected optimization model %q is no longer available; select another model"), id)
 }
 
-func optimizeCatalogSnapshot(s *StudioService) model.OfficialCatalogSnapshot {
-	if s.catalogProbe != nil && s.catalogProbe.HasData() {
-		snap := s.catalogProbe.Snapshot()
-		snap.Models = s.catalogProbe.IdentityModels() // includes disabled and isInternal
-		return snap
+func (s *Service) catalogSnapshot() model.OfficialCatalogSnapshot {
+	if s.Catalog.Probe != nil {
+		snap, identities := s.Catalog.Probe.ReadOnlySnapshot()
+		if len(snap.Models) > 0 {
+			snap.Models = identities // 包含隐藏条目，旧快照不得将其恢复为可选模型。
+			return snap
+		}
 	}
-	if cached, ok := s.upstream().ReadCache(); ok {
+	if cached, ok := s.Catalog.ReadCache(); ok {
 		snap, _ := catalog.ParseCatalogSnapshot(cached.Body)
 		snap.Models = catalog.ParseCatalogIdentityModels(cached.Body)
-		if cached.Source == s.catalogResolver().Source() {
+		if cached.Source == s.Catalog.Source() {
 			return snap
 		}
 	}
@@ -282,10 +278,10 @@ func optimizeCatalogTextModel(m model.OfficialCatalogModel) bool {
 }
 
 // 按轻量文本用途选取，而不是按型号名字或版本号猜测延迟。
-var optimizeDefaultRoles = []string{"commit_message", "mquery", "command", "web_search"}
+func defaultRoles() []string { return []string{"commit_message", "mquery", "command", "web_search"} }
 
 func optimizeTextCapabilities(roles, inputs, outputs []string, names ...string) bool {
-	if len(roles) > 0 && !model.ContainsTrimmedFold(roles, "agent", "chat", "completion") && !model.ContainsTrimmedFold(roles, optimizeDefaultRoles...) {
+	if len(roles) > 0 && !model.ContainsTrimmedFold(roles, "agent", "chat", "completion") && !model.ContainsTrimmedFold(roles, defaultRoles()...) {
 		return false
 	}
 	if len(inputs) > 0 && !model.ContainsTrimmedFold(inputs, "text") {
@@ -316,4 +312,56 @@ func optimizeCatalogStrings(raw map[string]any, keys ...string) []string {
 		}
 	}
 	return nil
+}
+
+// AdviceModelID 动态选取网络诊断 AI 建议使用的模型（复用共享辅助模型目录），无可用模型时返回空串。
+func (s *Service) AdviceModelID(preferred string) string {
+	if cleaned := strings.TrimSpace(preferred); cleaned != "" {
+		return cleaned
+	}
+	if s != nil {
+		options := s.GetPromptOptimizeModelOptions()
+		for _, opt := range options {
+			if opt.IsDefault && opt.ID != "" {
+				return opt.ID
+			}
+		}
+		if len(options) > 0 && options[0].ID != "" {
+			return options[0].ID
+		}
+	}
+	if s != nil && s.Config != nil {
+		snap := s.Config.ReadOnlySnapshot()
+		if snap == nil {
+			return ""
+		}
+		cfg := *snap
+		for _, variant := range cfg.ModelRouteVariants {
+			if !variant.Enabled || variant.Fast {
+				continue
+			}
+			if key := strings.TrimSpace(model.CatalogKey(variant)); key != "" {
+				return key
+			}
+			if runtimeID := strings.TrimSpace(variant.RuntimeModelID); runtimeID != "" {
+				return runtimeID
+			}
+		}
+		for _, binding := range cfg.ProviderModelBindings {
+			if binding.Enabled && strings.TrimSpace(binding.ProviderModelID) != "" {
+				return strings.TrimSpace(binding.ProviderModelID)
+			}
+		}
+	}
+	return ""
+}
+
+func isPlaceholderOrInternalTitleID(id string) bool {
+	lower := strings.ToLower(strings.TrimSpace(model.NormalizeModelID(id)))
+	if lower == "" || strings.HasPrefix(lower, "model_placeholder_") ||
+		strings.HasPrefix(lower, "tab_") || strings.HasPrefix(lower, "chat_") ||
+		strings.HasPrefix(lower, "byok-") || strings.HasSuffix(lower, "-trial") {
+		return true
+	}
+	return model.IsShortPlaceholderModelID(lower)
 }
