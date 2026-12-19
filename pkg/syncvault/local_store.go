@@ -29,13 +29,13 @@ type LocalSecrets struct {
 
 // LocalStore 管理本机同步目标配置、0600 静态加密凭据、同步水位线与写前回滚备份。
 type LocalStore struct {
-	mu           sync.Mutex
-	configPath   string
-	secretsPath  string
-	statePath    string
-	backupsDir   string
-	scopeSeed    string
-	writeAtomic  func(path string, data []byte, disallowSymlinks bool) error
+	mu          sync.Mutex
+	configPath  string
+	secretsPath string
+	statePath   string
+	backupsDir  string
+	scopeSeed   string
+	writeAtomic func(path string, data []byte, disallowSymlinks bool) error
 }
 
 // LocalStorePaths 指定本机同步文件落位路径（由 store.AppDataPaths 提供）。
@@ -170,7 +170,9 @@ func (s *LocalStore) loadStateLocked() (LocalSyncState, error) {
 		st.Tombstones = map[string]TombstoneRecord{}
 	}
 	if changed {
-		_ = s.saveStateLocked(st)
+		if err := s.saveStateLocked(st); err != nil {
+			return LocalSyncState{}, fmt.Errorf("初始化本机同步状态失败: %w", err)
+		}
 	}
 	return st, nil
 }

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio-core-go/pkg/syncvault"
 )
 
 func newTestSyncStudioService(t *testing.T) (*StudioService, *store.AppDataPaths) {
@@ -26,6 +28,36 @@ func newTestSyncStudioService(t *testing.T) (*StudioService, *store.AppDataPaths
 	})
 	t.Cleanup(func() { CloseStudioService(svc) })
 	return svc, paths
+}
+
+func TestSyncRPC_ReportsLocalWriteFailureAfterPush(t *testing.T) {
+	for _, name := range []string{store.SyncStateFileName, store.SyncVaultConfigFileName} {
+		t.Run(name, func(t *testing.T) {
+			svc, paths := newTestSyncStudioService(t)
+			cfg := model.SyncTargetConfig{Backend: model.SyncBackendLocal, LocalPath: t.TempDir(), EncryptionMode: model.SyncEncryptionNone}
+			if _, err := svc.SaveSyncTargetConfig(model.SyncTargetSaveRequest{Config: cfg}); err != nil {
+				t.Fatal(err)
+			}
+			writeErr := errors.New("simulated write failure")
+			svc.syncCoord.store = syncvault.NewLocalStore(syncvault.LocalStorePaths{
+				RootDir: paths.RootDir(), ConfigPath: paths.SyncVaultConfigFile(), SecretsPath: paths.SyncVaultSecretsFile(),
+				StatePath: paths.SyncStateFile(), BackupsDir: paths.SyncBackupsDir(),
+			}, func(path string, data []byte, guard bool) error {
+				if filepath.Base(path) == name {
+					return writeErr
+				}
+				return store.WriteFileAtomically(path, data, guard)
+			})
+			_, err := svc.ExecuteSync(model.SyncExecuteRequest{Scope: model.SyncScopeConfig{Accounts: true}})
+			if !errors.Is(err, writeErr) || !strings.Contains(err.Error(), "远端已写入") {
+				t.Fatalf("expected a partial sync error, got %v", err)
+			}
+			status, err := svc.GetSyncStatus()
+			if err != nil || (status.LastSyncAt == 0) != (name == store.SyncStateFileName) {
+				t.Fatalf("unexpected persisted sync time %d, err=%v", status.LastSyncAt, err)
+			}
+		})
+	}
 }
 
 func TestSyncRPC_TwoDevicesEndToEndWithAntiResurrectionAndRewrap(t *testing.T) {
