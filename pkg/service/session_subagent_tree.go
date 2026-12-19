@@ -78,7 +78,7 @@ func mergeSubagentTreeSummaryStates(
 	nodeMap map[string]*subagentTreeWorkNode,
 	ensureNode func(string) *subagentTreeWorkNode,
 ) {
-	summaryStates := session.LoadMergedSummarySubagentStates(sessionRootDirs(sessionRoots(s)))
+	summaryStates := s.sessionMgr.Reader().LoadMergedSummarySubagentStates(sessionRootDirs(sessionRoots(s)))
 	if len(summaryStates) == 0 {
 		return
 	}

@@ -14,7 +14,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 
@@ -38,13 +37,6 @@ type transcriptBreakdownFlight struct {
 	result ContextBreakdownResult
 	err    error
 }
-
-var (
-	transcriptBreakdownCacheMu sync.Mutex
-	transcriptBreakdownCache   = make(map[string]transcriptBreakdownCacheEntry)
-	transcriptBreakdownFlights = make(map[string]*transcriptBreakdownFlight)
-	transcriptBreakdownNowFunc = time.Now
-)
 
 const (
 	maxTranscriptBreakdownCacheSize = 32
@@ -228,7 +220,7 @@ func EstimateTextTokens(text string) (tokens int64, chars int64) {
 
 // AnalyzeSessionContext 定位指定会话的 transcript.jsonl 并进行结构化上下文拆解统计。
 // 当会话或转录文件不存在时，优雅返回空指标与默认参考预算而不报错。
-func AnalyzeSessionContext(ctx context.Context, conversationID string, appDataDir string) (*ContextBreakdownResult, error) {
+func (r *Reader) AnalyzeSessionContext(ctx context.Context, conversationID string, appDataDir string) (*ContextBreakdownResult, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -252,12 +244,12 @@ func AnalyzeSessionContext(ctx context.Context, conversationID string, appDataDi
 		res.ApplyBudgetLimit(defaultUnknownContextBudget)
 		return res, nil
 	}
-	return AnalyzeTranscriptFile(ctx, cleanID, transcriptPath)
+	return r.AnalyzeTranscriptFile(ctx, cleanID, transcriptPath)
 }
 
 // AnalyzeTranscriptFile 直接流式解析指定 transcript.jsonl 路径并输出结构化上下文拆解结果。
 // 文件缺失时返回空指标；单行超长（>64KB）或个别损坏 JSON 行不会中断整体解析。
-func AnalyzeTranscriptFile(ctx context.Context, conversationID string, transcriptPath string) (*ContextBreakdownResult, error) {
+func (r *Reader) AnalyzeTranscriptFile(ctx context.Context, conversationID string, transcriptPath string) (*ContextBreakdownResult, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -289,19 +281,19 @@ func AnalyzeTranscriptFile(ctx context.Context, conversationID string, transcrip
 	}
 	mtimeNano := fi.ModTime().UnixNano()
 	fileSize := fi.Size()
-	now := transcriptBreakdownNowFunc()
+	now := r.now()
 
-	transcriptBreakdownCacheMu.Lock()
-	cached, hasCached := transcriptBreakdownCache[res.TranscriptPath]
+	r.transcriptBreakdownCacheMu.Lock()
+	cached, hasCached := r.transcriptBreakdownCache[res.TranscriptPath]
 	if hasCached && (cached.mtimeNano == mtimeNano && cached.size == fileSize ||
 		(fileSize >= transcriptLargeFileBytes && now.Sub(cached.checkedAt) < transcriptLargeFileCooldown)) {
 		cp := cached.result
 		cp.ConversationID = res.ConversationID
-		transcriptBreakdownCacheMu.Unlock()
+		r.transcriptBreakdownCacheMu.Unlock()
 		return &cp, nil
 	}
-	if flight := transcriptBreakdownFlights[res.TranscriptPath]; flight != nil {
-		transcriptBreakdownCacheMu.Unlock()
+	if flight := r.transcriptBreakdownFlights[res.TranscriptPath]; flight != nil {
+		r.transcriptBreakdownCacheMu.Unlock()
 		select {
 		case <-flight.done:
 			if flight.err != nil {
@@ -315,32 +307,32 @@ func AnalyzeTranscriptFile(ctx context.Context, conversationID string, transcrip
 		}
 	}
 	flight := &transcriptBreakdownFlight{done: make(chan struct{})}
-	transcriptBreakdownFlights[res.TranscriptPath] = flight
-	transcriptBreakdownCacheMu.Unlock()
+	r.transcriptBreakdownFlights[res.TranscriptPath] = flight
+	r.transcriptBreakdownCacheMu.Unlock()
 
 	var (
 		parsedRes ContextBreakdownResult
 		parseErr  error
 	)
 	defer func() {
-		transcriptBreakdownCacheMu.Lock()
+		r.transcriptBreakdownCacheMu.Lock()
 		flight.result = parsedRes
 		flight.err = parseErr
-		if transcriptBreakdownFlights[res.TranscriptPath] == flight {
-			delete(transcriptBreakdownFlights, res.TranscriptPath)
+		if r.transcriptBreakdownFlights[res.TranscriptPath] == flight {
+			delete(r.transcriptBreakdownFlights, res.TranscriptPath)
 		}
-		transcriptBreakdownCacheMu.Unlock()
+		r.transcriptBreakdownCacheMu.Unlock()
 		close(flight.done)
 	}()
 
-	parsedRes, parseErr = analyzeTranscriptFileFromDisk(ctx, res.ConversationID, res.TranscriptPath, mtimeNano, fileSize, cached, hasCached)
+	parsedRes, parseErr = r.analyzeTranscriptFileFromDisk(ctx, res.ConversationID, res.TranscriptPath, mtimeNano, fileSize, cached, hasCached)
 	if parseErr != nil {
 		return nil, parseErr
 	}
 	return &parsedRes, nil
 }
 
-func analyzeTranscriptFileFromDisk(
+func (r *Reader) analyzeTranscriptFileFromDisk(
 	ctx context.Context,
 	conversationID string,
 	transcriptPath string,
@@ -402,22 +394,22 @@ func analyzeTranscriptFileFromDisk(
 	}
 	applyTranscriptBuckets(&finalRes, finalBuckets)
 
-	transcriptBreakdownCacheMu.Lock()
-	if _, exists := transcriptBreakdownCache[transcriptPath]; !exists && len(transcriptBreakdownCache) >= maxTranscriptBreakdownCacheSize {
-		clear(transcriptBreakdownCache)
+	r.transcriptBreakdownCacheMu.Lock()
+	if _, exists := r.transcriptBreakdownCache[transcriptPath]; !exists && len(r.transcriptBreakdownCache) >= maxTranscriptBreakdownCacheSize {
+		clear(r.transcriptBreakdownCache)
 	}
-	transcriptBreakdownCache[transcriptPath] = transcriptBreakdownCacheEntry{
+	r.transcriptBreakdownCache[transcriptPath] = transcriptBreakdownCacheEntry{
 		mtimeNano:    mtimeNano,
 		size:         fileSize,
 		parsedOffset: completeEnd,
 		headHash:     headHash,
-		checkedAt:    transcriptBreakdownNowFunc(),
+		checkedAt:    r.now(),
 		buckets:      buckets,
 		sawToolCalls: sawToolCalls,
 		committed:    committed,
 		result:       finalRes,
 	}
-	transcriptBreakdownCacheMu.Unlock()
+	r.transcriptBreakdownCacheMu.Unlock()
 	return finalRes, nil
 }
 

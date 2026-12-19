@@ -186,7 +186,7 @@ func TestHUDContextPreservesWorkingLimitOverPhysicalFallback(t *testing.T) {
 			ModelID:              "gemini-4-neon-high",
 		},
 	}
-	applyDirectHostHUDOverride(&Deps{ConfigStore: cfgStore, CatalogProbe: probe, HostSup: &hostroute.HostSupervisor{}}, context.Background(), model.HostTypeIDE, "conv-1", directMetrics, "Orchestrator Gemini 4 Neon High", 1_000_000, "zh-CN")
+	applyDirectHostHUDOverride(&Deps{Sessions: session.NewReader(), ConfigStore: cfgStore, CatalogProbe: probe, HostSup: &hostroute.HostSupervisor{}}, context.Background(), model.HostTypeIDE, "conv-1", directMetrics, "Orchestrator Gemini 4 Neon High", 1_000_000, "zh-CN")
 	if directMetrics.Context.LimitTokens != 896_000 || directMetrics.Context.LimitKind != requestctx.LimitKindOfficialCompression {
 		t.Fatalf("direct host override clobbered working limit with dom/physical: %+v", directMetrics.Context)
 	}
@@ -269,7 +269,7 @@ func TestInFlightHUDContextPreservesBYOKAliasAndRecalculatesOnModelSwitch(t *tes
 	}); err != nil {
 		t.Fatalf("cfgStore.Update: %v", err)
 	}
-	deps := &Deps{ConfigStore: cfgStore}
+	deps := &Deps{Sessions: session.NewReader(), ConfigStore: cfgStore}
 
 	// 1. BYOK 同模型在途流式尚未返回 usage 时，anchor.ModelID（请求占位 ID）与 sess.RuntimeModelID 不同，
 	//    仍应识别为同一模型并完整保留上下文，不得置空隐藏。

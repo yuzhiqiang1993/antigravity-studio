@@ -238,7 +238,7 @@ func sessionCurrentTitle(s *StudioService, sessionID string, root sessionRoot) s
 		rowTitle, _ = session.QuerySummaryTitle(filepath.Join(root.rootDir, session.SummaryDBName), sessionID)
 		pbPath := session.JetboxSummariesProtoPath(root.rootDir, root.sourceType)
 		if session.FileExists(pbPath) {
-			indexTitle = strings.TrimSpace(session.DecodeAgyHubSummaries(pbPath)[sessionID].Title)
+			indexTitle = strings.TrimSpace(s.sessionMgr.Reader().DecodeAgyHubSummaries(pbPath)[sessionID].Title)
 		}
 	}
 
@@ -246,7 +246,7 @@ func sessionCurrentTitle(s *StudioService, sessionID string, root sessionRoot) s
 		return title
 	}
 	if root.sourceType == model.SessionSourceCLI {
-		return strings.TrimSpace(session.ReadCliHistory(filepath.Join(root.rootDir, session.CLIHistoryName))[sessionID].Title)
+		return strings.TrimSpace(s.sessionMgr.Reader().ReadCliHistory(filepath.Join(root.rootDir, session.CLIHistoryName))[sessionID].Title)
 	}
 	return ""
 }
@@ -256,7 +256,7 @@ func sessionWorkspaceName(s *StudioService, sessionID string, root sessionRoot) 
 	if custom, _ := readSessionCustomMeta(s, sessionID, root); strings.TrimSpace(custom.Workspace) != "" {
 		return filepath.Base(custom.Workspace)
 	}
-	if workspace := session.ReadSessionDBWorkspace(session.ConversationDBPath(root.rootDir, sessionID)); workspace != "" {
+	if workspace := s.sessionMgr.Reader().ReadSessionDBWorkspace(session.ConversationDBPath(root.rootDir, sessionID)); workspace != "" {
 		return filepath.Base(workspace)
 	}
 	return ""

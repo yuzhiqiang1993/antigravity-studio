@@ -313,8 +313,8 @@ func strongUsageResponseID(id string) string {
 // ReadConversationEntries 从指定会话 SQLite 数据库（conversations/<id>.db）
 // 中提取全部有效的用量条目。
 func (r *UsageRepository) ReadConversationEntries(dbPath string, conversationID string, appSource string) ([]ParsedEntry, string, error) {
-	session.ConversationFilesMu.RLock()
-	defer session.ConversationFilesMu.RUnlock()
+	r.sessions.Files.RLock()
+	defer r.sessions.Files.RUnlock()
 
 	fi, err := os.Stat(dbPath)
 	if err != nil {

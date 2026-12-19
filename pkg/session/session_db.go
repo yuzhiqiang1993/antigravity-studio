@@ -4,13 +4,9 @@ import (
 	"database/sql"
 	"math"
 	"os"
-	"sync"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
-
-// ConversationFilesMu 协调 Studio 内的会话数据库访问与物理删除，不约束宿主进程。
-var ConversationFilesMu sync.RWMutex
 
 type sessionDBMetaCacheEntry struct {
 	sig            int64
@@ -55,13 +51,6 @@ type sessionDBSigCacheEntry struct {
 	sig          int64
 }
 
-var (
-	sessionDBMetaMu    sync.Mutex
-	sessionDBMetaCache = make(map[string]sessionDBMetaCacheEntry)
-	sessionDBSigMu     sync.Mutex
-	sessionDBSigCache  = make(map[string]sessionDBSigCacheEntry)
-)
-
 const (
 	maxSessionDBMetaCacheSize     = 16384
 	maxSessionDBLiveStepCacheSize = 2048
@@ -97,26 +86,26 @@ type SessionDBMetadata struct {
 
 // ReadSessionDBMetadata 使用单个只读数据库连接按需聚合读取步数、工作区与 Token 统计，
 // 避免在目录扫描时对同一物理 .db 文件多次 open/close。
-func ReadSessionDBMetadata(dbFile string, needStepCount, needWorkspace, needTokens bool) SessionDBMetadata {
+func (r *Reader) ReadSessionDBMetadata(dbFile string, needStepCount, needWorkspace, needTokens bool) SessionDBMetadata {
 	var result SessionDBMetadata
 	if !needStepCount && !needWorkspace && !needTokens {
 		return result
 	}
 
-	ConversationFilesMu.RLock()
-	defer ConversationFilesMu.RUnlock()
+	r.Files.RLock()
+	defer r.Files.RUnlock()
 
 	info, err := os.Stat(dbFile)
 	if err != nil || info.IsDir() {
 		return result
 	}
 
-	sig, _, _, _, hasSig := sessionDBFileMetaFromInfo(dbFile, info)
+	sig, _, _, _, hasSig := r.sessionDBFileMetaFromInfo(dbFile, info)
 	updated := sessionDBMetaCacheEntry{sig: sig}
 	if hasSig {
-		sessionDBMetaMu.Lock()
-		entry, hit := sessionDBMetaCache[dbFile]
-		sessionDBMetaMu.Unlock()
+		r.sessionDBMetaMu.Lock()
+		entry, hit := r.sessionDBMetaCache[dbFile]
+		r.sessionDBMetaMu.Unlock()
 		if hit && entry.sig == sig {
 			updated = entry
 			if needStepCount && entry.hasStepCount {
@@ -134,7 +123,7 @@ func ReadSessionDBMetadata(dbFile string, needStepCount, needWorkspace, needToke
 			}
 		}
 		if needTokens {
-			if stats, ok := lookupSessionDBHUDTokenStats(dbFile, sig); ok {
+			if stats, ok := r.lookupSessionDBHUDTokenStats(dbFile, sig); ok {
 				result.TokenStats = stats
 				updated.tokenStats = stats
 				updated.hasTokenStats = true
@@ -183,7 +172,7 @@ func ReadSessionDBMetadata(dbFile string, needStepCount, needWorkspace, needToke
 		}
 	}
 	if hasSig && (updated.hasStepCount || updated.hasWorkspace || updated.hasTokenStats) {
-		storeSessionDBMetaCache(dbFile, updated)
+		r.storeSessionDBMetaCache(dbFile, updated)
 	}
 	return result
 }
@@ -239,28 +228,23 @@ func querySessionDBTokenStats(db *sql.DB) (SessionDBTokenStats, bool) {
 	}, true
 }
 
-func storeSessionDBMetaCache(dbFile string, entry sessionDBMetaCacheEntry) {
-	sessionDBMetaMu.Lock()
-	defer sessionDBMetaMu.Unlock()
-	if _, exists := sessionDBMetaCache[dbFile]; !exists {
-		evictCacheFraction(sessionDBMetaCache, maxSessionDBMetaCacheSize)
+func (r *Reader) storeSessionDBMetaCache(dbFile string, entry sessionDBMetaCacheEntry) {
+	r.sessionDBMetaMu.Lock()
+	defer r.sessionDBMetaMu.Unlock()
+	if _, exists := r.sessionDBMetaCache[dbFile]; !exists {
+		evictCacheFraction(r.sessionDBMetaCache, maxSessionDBMetaCacheSize)
 	}
-	sessionDBMetaCache[dbFile] = entry
+	r.sessionDBMetaCache[dbFile] = entry
 }
 
 // ReadSessionDBWorkspace 从会话级 sqlite 的 trajectory_metadata_blob 提取工作区路径（复用元数据签名缓存）。
-func ReadSessionDBWorkspace(dbFile string) string {
-	return ReadSessionDBMetadata(dbFile, false, true, false).Workspace
-}
-
-// ReadSessionDBTotalTokens 汇总会话级 sqlite gen_metadata 中的累计 Token（含 .db/.db-wal 签名缓存）。
-func ReadSessionDBTotalTokens(dbFile string) int64 {
-	return ReadSessionDBTokenStats(dbFile).TotalTokens
+func (r *Reader) ReadSessionDBWorkspace(dbFile string) string {
+	return r.ReadSessionDBMetadata(dbFile, false, true, false).Workspace
 }
 
 // ReadSessionDBTokenStats 汇总会话级 sqlite gen_metadata 中的累计 Token、末轮上下文 Token 水位与最近模型。
-func ReadSessionDBTokenStats(dbFile string) SessionDBTokenStats {
-	return ReadSessionDBMetadata(dbFile, false, false, true).TokenStats
+func (r *Reader) ReadSessionDBTokenStats(dbFile string) SessionDBTokenStats {
+	return r.ReadSessionDBMetadata(dbFile, false, false, true).TokenStats
 }
 
 // SessionDBModTimeMillis 返回会话物理库（含 -wal）的最新修改时间毫秒值。
@@ -283,23 +267,16 @@ func sessionDBWALMeta(dbFile string, info os.FileInfo) (updatedAtMs, walMtime, w
 	return updatedAtMs, walMtime, walSize
 }
 
-// sessionDBFileMeta 单次 stat 同时返回 .db/.db-wal 的内容签名、最新修改时间毫秒值与 WAL 体积，
-// 供会话 HUD 与活步骤缓存避免重复 stat 及按 WAL 体积实施冷却节流。
-func sessionDBFileMeta(dbFile string) (sig int64, updatedAtMs int64, walSize int64, ok bool) {
-	sig, updatedAtMs, _, walSize, ok = sessionDBFileMetaWithSize(dbFile)
-	return sig, updatedAtMs, walSize, ok
-}
-
-// sessionDBFileMetaWithSize 在 sessionDBFileMeta 基础上额外返回主 .db 文件体积，供大库体积感知冷却使用。
-func sessionDBFileMetaWithSize(dbFile string) (sig, updatedAtMs, dbSize, walSize int64, ok bool) {
+// sessionDBFileMetaWithSize 一次取得主库与 WAL 的签名、修改时间和体积，供 HUD 与步骤缓存判断冷却。
+func (r *Reader) sessionDBFileMetaWithSize(dbFile string) (sig, updatedAtMs, dbSize, walSize int64, ok bool) {
 	info, err := os.Stat(dbFile)
 	if err != nil || info.IsDir() {
 		return 0, 0, 0, 0, false
 	}
-	return sessionDBFileMetaFromInfo(dbFile, info)
+	return r.sessionDBFileMetaFromInfo(dbFile, info)
 }
 
-func sessionDBFileMetaFromInfo(dbFile string, info os.FileInfo) (sig, updatedAtMs, dbSize, walSize int64, ok bool) {
+func (r *Reader) sessionDBFileMetaFromInfo(dbFile string, info os.FileInfo) (sig, updatedAtMs, dbSize, walSize int64, ok bool) {
 	if info.Size() <= 0 {
 		return 0, 0, 0, 0, false
 	}
@@ -307,14 +284,14 @@ func sessionDBFileMetaFromInfo(dbFile string, info os.FileInfo) (sig, updatedAtM
 	dbSize = info.Size()
 	updatedAtMs, walMtime, walSize := sessionDBWALMeta(dbFile, info)
 
-	sessionDBSigMu.Lock()
-	if cached, hit := sessionDBSigCache[dbFile]; hit &&
+	r.sessionDBSigMu.Lock()
+	if cached, hit := r.sessionDBSigCache[dbFile]; hit &&
 		cached.dbMtimeNano == dbMtime && cached.dbSize == dbSize &&
 		cached.walMtimeNano == walMtime && cached.walSize == walSize {
-		sessionDBSigMu.Unlock()
+		r.sessionDBSigMu.Unlock()
 		return cached.sig, updatedAtMs, dbSize, walSize, true
 	}
-	sessionDBSigMu.Unlock()
+	r.sessionDBSigMu.Unlock()
 
 	sig = (int64(17)*31+dbMtime)*31 + dbSize
 	if f, openErr := os.Open(dbFile); openErr == nil {
@@ -331,15 +308,15 @@ func sessionDBFileMetaFromInfo(dbFile string, info os.FileInfo) (sig, updatedAtM
 		sig = sig * 31 * 31
 	}
 
-	sessionDBSigMu.Lock()
-	if _, exists := sessionDBSigCache[dbFile]; !exists {
-		evictCacheFraction(sessionDBSigCache, maxSessionDBMetaCacheSize)
+	r.sessionDBSigMu.Lock()
+	if _, exists := r.sessionDBSigCache[dbFile]; !exists {
+		evictCacheFraction(r.sessionDBSigCache, maxSessionDBMetaCacheSize)
 	}
-	sessionDBSigCache[dbFile] = sessionDBSigCacheEntry{
+	r.sessionDBSigCache[dbFile] = sessionDBSigCacheEntry{
 		dbMtimeNano: dbMtime, dbSize: dbSize,
 		walMtimeNano: walMtime, walSize: walSize,
 		sig: sig,
 	}
-	sessionDBSigMu.Unlock()
+	r.sessionDBSigMu.Unlock()
 	return sig, updatedAtMs, dbSize, walSize, true
 }

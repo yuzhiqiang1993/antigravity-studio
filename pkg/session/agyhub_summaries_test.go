@@ -7,6 +7,7 @@ import (
 )
 
 func TestSessionSourceLifecycle(t *testing.T) {
+	r := NewReader()
 	file := filepath.Join(t.TempDir(), "agyhub_summaries_proto.pb")
 	writeSummary := func(title string, steps uint64) {
 		t.Helper()
@@ -16,13 +17,13 @@ func TestSessionSourceLifecycle(t *testing.T) {
 	}
 
 	writeSummary("初始标题", 1)
-	initial := DecodeAgyHubSummaries(file)["session-123"]
+	initial := r.DecodeAgyHubSummaries(file)["session-123"]
 	if initial.Title != "初始标题" || initial.StepCount != 1 || initial.WorkspacePath != "/tmp/project one" {
 		t.Fatalf("initial production read = %+v", initial)
 	}
 
 	writeSummary("修改后的标题", 2)
-	modified := DecodeAgyHubSummaries(file)["session-123"]
+	modified := r.DecodeAgyHubSummaries(file)["session-123"]
 	if modified.Title != "修改后的标题" || modified.StepCount != 2 {
 		t.Fatalf("production reader did not observe source update: %+v", modified)
 	}
@@ -30,7 +31,7 @@ func TestSessionSourceLifecycle(t *testing.T) {
 	if err := os.Remove(file); err != nil {
 		t.Fatal(err)
 	}
-	if sessions := DecodeAgyHubSummaries(file); len(sessions) != 0 {
+	if sessions := r.DecodeAgyHubSummaries(file); len(sessions) != 0 {
 		t.Fatalf("deleted source still returned %d sessions", len(sessions))
 	}
 
@@ -40,7 +41,7 @@ func TestSessionSourceLifecycle(t *testing.T) {
 		if err := os.WriteFile(historyFile, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		conversation, ok := ReadCliHistory(historyFile)["session-123"]
+		conversation, ok := r.ReadCliHistory(historyFile)["session-123"]
 		if !ok || conversation.Title != "BOM title" || conversation.StepCount != 1 {
 			t.Fatalf("BOM CLI conversation = %+v, exists=%v", conversation, ok)
 		}
@@ -64,7 +65,7 @@ func TestSessionSourceLifecycle(t *testing.T) {
 		if err := os.WriteFile(protoFile, payload, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		items := DecodeAgyHubSummaries(protoFile)
+		items := r.DecodeAgyHubSummaries(protoFile)
 		if !items["workflow-child"].IsSubagent {
 			t.Fatalf("workflow child with agent_name=research must be marked IsSubagent: %+v", items["workflow-child"])
 		}
@@ -73,7 +74,6 @@ func TestSessionSourceLifecycle(t *testing.T) {
 		}
 	})
 }
-
 
 func buildSummaryIndex(id, title string, steps uint64, workspace string) []byte {
 	summary := append(protoStringField(1, title), protoVarintField(2, steps)...)

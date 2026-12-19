@@ -21,6 +21,7 @@ func resolveSessionCandidate(
 ) (model.SessionItem, sessionCustomMeta, bool, bool) {
 	id := candidate.id
 	root := candidate.root
+	sessions := s.sessionMgr.Reader()
 
 	dbFile := session.ConversationDBPath(root.rootDir, id)
 	pbFile := session.ConversationStoreFilePath(root.rootDir, id, ".pb")
@@ -37,18 +38,13 @@ func resolveSessionCandidate(
 	}
 
 	custom, _ := readSessionCustomMeta(s, id, root)
-	if custom.IsSubagent || subagents[id] || (candidate.index != nil && candidate.index.IsSubagent) {
-		return model.SessionItem{}, sessionCustomMeta{}, false, false
-	}
-	if hasTranscript && s.sessionMgr.TranscriptHasSubagentMarker(transcriptPath) {
+	if isSubagentCandidate(s, candidate, custom, subagents, transcriptPath) {
 		return model.SessionItem{}, sessionCustomMeta{}, false, false
 	}
 
-	hasWorkspaceFromMemory := custom.Workspace != "" ||
-		(candidate.index != nil && candidate.index.WorkspacePath != "") ||
-		(candidate.cli != nil && candidate.cli.WorkspacePath != "") ||
-		(candidate.row != nil && len(candidate.row.Workspaces) > 0)
-	needDBWorkspace := !hasWorkspaceFromMemory && hasSQLiteDB
+	// 先按显示规则归一工作区。即使索引中只有空路径，也只打开一次会话库。
+	workspace, workspaces := sessionCandidateWorkspace(candidate, custom)
+	needDBWorkspace := custom.Workspace == "" && workspace == "" && hasSQLiteDB
 
 	var needDBTokens bool
 	var st store.SessionTokenStats
@@ -59,7 +55,7 @@ func resolveSessionCandidate(
 
 	var dbMeta session.SessionDBMetadata
 	if hasSQLiteDB {
-		dbMeta = session.ReadSessionDBMetadata(dbFile, true, needDBWorkspace, needDBTokens)
+		dbMeta = sessions.ReadSessionDBMetadata(dbFile, true, needDBWorkspace, needDBTokens)
 	}
 
 	annotationTitle, annotationModMs := session.ReadAnnotationTitle(root.rootDir, id)
@@ -70,74 +66,59 @@ func resolveSessionCandidate(
 	needTranscriptTokens := tokensBySession != nil &&
 		(max(st.TotalTokens, dbMeta.TokenStats.TotalTokens) <= 0 || max(st.ContextTokens, dbMeta.TokenStats.ContextTokens) <= 0)
 
-	stepCount, meta := sessionCandidateSteps(candidate, transcriptPath, dbMeta.StepCount, hasKnownTitle && !needTranscriptTokens)
+	stepCount, meta := sessionCandidateSteps(sessions, candidate, transcriptPath, dbMeta.StepCount, hasKnownTitle && !needTranscriptTokens)
 	if root.sourceType == model.SessionSourceCLI && stepCount <= 0 {
 		return model.SessionItem{}, sessionCustomMeta{}, false, false
 	}
 
-	item := buildCandidateSessionItem(candidate, custom, vsCodeHelper, dbMeta, annotationTitle, annotationModMs, meta, stepCount, dbFile, pbFile, brainDir, transcriptPath, hasPhysicalDB, hasSQLiteDB, needDBWorkspace, needDBTokens, st, tokensBySession != nil)
-	return item, custom, hasPhysicalDB || hasTranscript, true
-}
-
-func buildCandidateSessionItem(
-	candidate sessionCandidate,
-	custom sessionCustomMeta,
-	vsCodeHelper *host.VsCodeSessionStorageHelper,
-	dbMeta session.SessionDBMetadata,
-	annotationTitle string,
-	annotationModMs int64,
-	meta *session.TranscriptMeta,
-	stepCount int,
-	dbFile, pbFile, brainDir, transcriptPath string,
-	hasPhysicalDB, hasSQLiteDB, needDBWorkspace, needDBTokens bool,
-	st store.SessionTokenStats,
-	hasTokens bool,
-) model.SessionItem {
-	id := candidate.id
-	root := candidate.root
-	title := sessionCandidateTitleWithAnnotation(candidate, custom, annotationTitle, annotationModMs, meta, brainDir)
-	workspacePath, workspacePaths := sessionCandidateWorkspace(candidate, custom, dbFile, hasSQLiteDB, needDBWorkspace, dbMeta)
-	workspaceName := ""
-	if workspacePath != "" {
-		workspaceName = filepath.Base(workspacePath)
+	if needDBWorkspace {
+		workspace = dbMeta.Workspace
 	}
-	updatedMs := sessionCandidateUpdatedAt(candidate, transcriptPath, dbFile, pbFile, brainDir)
-	sourceType, hostDetail := resolveSessionSource(root, custom, id, vsCodeHelper)
-
+	if custom.Workspace == "" {
+		workspaces = dedupeSessionPaths(append(workspaces, workspace))
+	}
+	title := sessionCandidateTitleWithAnnotation(candidate, custom, annotationTitle, annotationModMs, meta, brainDir)
+	updated := sessionCandidateUpdatedAt(candidate, transcriptPath, dbFile, pbFile, brainDir)
+	source, hostDetail := resolveSessionSource(root, custom, id, vsCodeHelper)
 	item := model.SessionItem{
 		ID:                   id,
 		Title:                title,
-		SourceType:           sourceType,
-		WorkspacePath:        workspacePath,
-		WorkspaceName:        workspaceName,
+		SourceType:           source,
 		StepCount:            stepCount,
 		ModelCallCount:       dbMeta.ModelCallCount,
-		UpdatedAtEpochMillis: updatedMs,
-		CreatedAtEpochMillis: updatedMs,
+		UpdatedAtEpochMillis: updated,
+		CreatedAtEpochMillis: updated,
 		SizeBytes:            session.SessionPhysicalSizeWithTranscript(root.rootDir, id, transcriptPath),
 		IsAbnormal:           !hasPhysicalDB && transcriptPath == "",
 		IsEmpty:              transcriptPath == "",
 		IsPinned:             custom.IsPinned,
-		IsSubagent:           false,
-		WorkspacePaths:       workspacePaths,
 		BrainPath:            brainDir,
-		IsRelay:              root.sourceType == model.SessionSourceStandaloneApp && sourceType == model.SessionSourceVSCode,
+		IsRelay:              root.sourceType == model.SessionSourceStandaloneApp && source == model.SessionSourceVSCode,
+		WorkspacePath:        workspace,
+		WorkspacePaths:       workspaces,
 	}
-	if hasTokens {
+	if workspace != "" {
+		item.WorkspaceName = filepath.Base(workspace)
+	}
+	if tokensBySession != nil {
 		applyCandidateUsage(&item, st, dbMeta, needDBTokens, meta)
 	}
 	if hostDetail != "" {
-		detail := hostDetail
-		item.ClientSourceName = detail
-		item.HostDetail = &detail
+		item.ClientSourceName = hostDetail
+		item.HostDetail = &hostDetail
 	}
-	return item
+	return item, custom, hasPhysicalDB || hasTranscript, true
 }
 
-func sessionCandidateSteps(candidate sessionCandidate, transcriptPath string, stepCount int, skipTranscriptForTitle bool) (int, *session.TranscriptMeta) {
+func isSubagentCandidate(s *StudioService, candidate sessionCandidate, custom sessionCustomMeta, subagents map[string]bool, transcriptPath string) bool {
+	return custom.IsSubagent || subagents[candidate.id] || (candidate.index != nil && candidate.index.IsSubagent) ||
+		(transcriptPath != "" && s.sessionMgr.TranscriptHasSubagentMarker(transcriptPath))
+}
+
+func sessionCandidateSteps(sessions *session.Reader, candidate sessionCandidate, transcriptPath string, stepCount int, skipTranscriptForTitle bool) (int, *session.TranscriptMeta) {
 	var meta *session.TranscriptMeta
 	if transcriptPath != "" && (stepCount <= 0 || !skipTranscriptForTitle) {
-		meta = session.ReadTranscriptMeta(transcriptPath)
+		meta = sessions.ReadTranscriptMeta(transcriptPath)
 	}
 	if stepCount <= 0 && meta != nil && meta.StepCount > 0 {
 		stepCount = meta.StepCount
@@ -182,39 +163,27 @@ func sessionCandidateTitleWithAnnotation(
 	return cleanSessionDisplayTitle(title)
 }
 
-func sessionCandidateWorkspace(candidate sessionCandidate, custom sessionCustomMeta, dbFile string, hasSQLiteDB, needDBWorkspace bool, dbMeta session.SessionDBMetadata) (string, []string) {
-	var workspacePath string
-	var workspacePaths []string
+func sessionCandidateWorkspace(candidate sessionCandidate, custom sessionCustomMeta) (string, []string) {
 	if custom.Workspace != "" {
-		workspacePath = session.SanitizeWorkspacePath(custom.Workspace)
-		workspacePaths = []string{workspacePath}
-	} else {
-		if candidate.index != nil {
-			workspacePaths = append(workspacePaths, candidate.index.WorkspacePaths...)
-			if workspacePath == "" {
-				workspacePath = candidate.index.WorkspacePath
-			}
-		}
-		if candidate.cli != nil && workspacePath == "" {
-			workspacePath = session.SanitizeWorkspacePath(candidate.cli.WorkspacePath)
-		}
-		if candidate.row != nil {
-			workspacePaths = append(workspacePaths, candidate.row.Workspaces...)
-			if workspacePath == "" && len(candidate.row.Workspaces) > 0 {
-				workspacePath = session.SanitizeWorkspacePath(candidate.row.Workspaces[0])
-			}
-		}
-		if workspacePath == "" && hasSQLiteDB {
-			if needDBWorkspace {
-				workspacePath = dbMeta.Workspace
-			} else {
-				workspacePath = session.ReadSessionDBWorkspace(dbFile)
-			}
-		}
-		workspacePaths = append(workspacePaths, workspacePath)
-		workspacePaths = dedupeSessionPaths(workspacePaths)
+		path := session.SanitizeWorkspacePath(custom.Workspace)
+		return path, []string{path}
 	}
-	return workspacePath, workspacePaths
+	var path string
+	var paths []string
+	if candidate.index != nil {
+		paths = append(paths, candidate.index.WorkspacePaths...)
+		path = candidate.index.WorkspacePath
+	}
+	if candidate.cli != nil && path == "" {
+		path = session.SanitizeWorkspacePath(candidate.cli.WorkspacePath)
+	}
+	if candidate.row != nil {
+		paths = append(paths, candidate.row.Workspaces...)
+		if path == "" && len(candidate.row.Workspaces) > 0 {
+			path = session.SanitizeWorkspacePath(candidate.row.Workspaces[0])
+		}
+	}
+	return path, paths
 }
 
 func sessionCandidateUpdatedAt(candidate sessionCandidate, transcriptPath, dbFile, pbFile, brainDir string) int64 {

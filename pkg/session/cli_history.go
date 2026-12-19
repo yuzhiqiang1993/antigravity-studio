@@ -77,11 +77,6 @@ func (c *CLIHistoryRefCache) Clear() {
 	c.mu.Unlock()
 }
 
-var (
-	cliHistoryCacheMu sync.Mutex
-	cliHistoryCache   = make(map[string]cliHistoryCacheEntry)
-)
-
 // CLI 会话历史读取。
 //
 // 读取 `~/.gemini/antigravity-cli/history.jsonl`，按 conversationId 聚合，
@@ -113,7 +108,7 @@ func DecodeCLIHistoryLine(line []byte) (jsonwire.Object, bool) {
 }
 
 // ReadCliHistory 解析 CLI 历史文件；文件不存在或损坏时返回空集合。
-func ReadCliHistory(historyFile string) map[string]CliConversation {
+func (r *Reader) ReadCliHistory(historyFile string) map[string]CliConversation {
 	result := make(map[string]CliConversation)
 	fi, err := os.Stat(historyFile)
 	if err != nil || fi.IsDir() || fi.Size() == 0 {
@@ -122,28 +117,28 @@ func ReadCliHistory(historyFile string) map[string]CliConversation {
 	mtimeNano := fi.ModTime().UnixNano()
 	fileSize := fi.Size()
 
-	cliHistoryCacheMu.Lock()
-	if cached, ok := cliHistoryCache[historyFile]; ok && cached.mtimeNano == mtimeNano && cached.size == fileSize {
-		cloned := maps.Clone(cached.items)
-		cliHistoryCacheMu.Unlock()
-		return cloned
+	r.cliHistoryCacheMu.Lock()
+	if cached, ok := r.cliHistoryCache[historyFile]; ok && cached.mtimeNano == mtimeNano && cached.size == fileSize {
+		r.cliHistoryCacheMu.Unlock()
+		return maps.Clone(cached.items)
 	}
-	cliHistoryCacheMu.Unlock()
+	r.cliHistoryCacheMu.Unlock()
 
 	result, ok := parseCliHistoryFile(historyFile, fi.ModTime().UnixMilli())
 	if !ok {
 		return result
 	}
-	cliHistoryCacheMu.Lock()
-	if _, exists := cliHistoryCache[historyFile]; !exists && len(cliHistoryCache) >= 16 {
-		clear(cliHistoryCache)
+	snapshot := maps.Clone(result)
+	r.cliHistoryCacheMu.Lock()
+	if _, exists := r.cliHistoryCache[historyFile]; !exists && len(r.cliHistoryCache) >= 16 {
+		clear(r.cliHistoryCache)
 	}
-	cliHistoryCache[historyFile] = cliHistoryCacheEntry{
+	r.cliHistoryCache[historyFile] = cliHistoryCacheEntry{
 		mtimeNano: mtimeNano,
 		size:      fileSize,
-		items:     maps.Clone(result),
+		items:     snapshot,
 	}
-	cliHistoryCacheMu.Unlock()
+	r.cliHistoryCacheMu.Unlock()
 	return result
 }
 

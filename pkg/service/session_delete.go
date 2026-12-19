@@ -91,7 +91,7 @@ func (s *StudioService) DeleteSessions(sessionIDs []string) (int, error) {
 		}
 	}
 
-	results := executeDeleteFromRoots(byRoot)
+	results := executeDeleteFromRoots(s.sessionMgr.Reader(), byRoot)
 	deleted, syncFailures := dispatchDeleteHostSyncs(s, cleaned, plansByID, cascadeRootsByID, results)
 	failures = append(failures, syncFailures...)
 	if deleted > 0 {
@@ -152,10 +152,10 @@ func resolveDeleteTargetHost(root sessionRoot, sessionID string, refs sessionRef
 	return renameHostForSource(root.sourceType)
 }
 
-func executeDeleteFromRoots(byRoot map[sessionRoot][]string) map[string]session.DeleteResult {
+func executeDeleteFromRoots(sessions *session.Reader, byRoot map[sessionRoot][]string) map[string]session.DeleteResult {
 	results := make(map[string]session.DeleteResult)
 	for root, ids := range byRoot {
-		local, rootErr := session.DeleteSessionsFromRoot(root.rootDir, ids, store.WriteFileAtomically)
+		local, rootErr := sessions.DeleteSessionsFromRoot(root.rootDir, ids, store.WriteFileAtomically)
 		for _, id := range ids {
 			result := results[id]
 			result.Found = result.Found || local[id].Found

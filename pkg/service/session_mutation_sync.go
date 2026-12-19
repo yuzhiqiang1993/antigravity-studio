@@ -151,11 +151,11 @@ func broadcastSessionRename(s *StudioService, id, title string) error {
 }
 
 func persistSessionWorkspace(s *StudioService, root sessionRoot, ideScope *sessionrpc.ScopedSessionIndex, sessionID, newWorkspace, projectID string) error {
-	if _, err := sessionrpc.UpdateSessionDatabaseWorkspace(root.rootDir, sessionID, newWorkspace, projectID); err != nil {
+	if _, err := sessionrpc.UpdateSessionDatabaseWorkspace(s.sessionMgr.Reader(), root.rootDir, sessionID, newWorkspace, projectID); err != nil {
 		return fmt.Errorf("会话 %s 迁移未完成，底层会话数据库更新失败: %w", sessionID, err)
 	}
 	if ideScope != nil && ideScope.RootDir != "" && ideScope.RootDir != root.rootDir {
-		if _, err := sessionrpc.UpdateSessionDatabaseWorkspace(ideScope.RootDir, sessionID, newWorkspace, projectID); err != nil {
+		if _, err := sessionrpc.UpdateSessionDatabaseWorkspace(s.sessionMgr.Reader(), ideScope.RootDir, sessionID, newWorkspace, projectID); err != nil {
 			return err
 		}
 	}

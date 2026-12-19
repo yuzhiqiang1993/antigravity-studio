@@ -175,7 +175,7 @@ func ReadSessionDBHUDDetail(s *Deps, convID string) (session.SessionDBHUDDetail,
 			continue
 		}
 		dbPath := session.ConversationDBPath(root.RootDir, convID)
-		detail, ok := session.ReadSessionDBHUDDetail(dbPath)
+		detail, ok := s.Sessions.ReadSessionDBHUDDetail(dbPath)
 		if !ok {
 			continue
 		}
@@ -357,7 +357,7 @@ func buildHUDMetricsFromTranscript(
 	if s.Paths != nil {
 		appDataDir = s.Paths.SharedRuntimeDir()
 	}
-	if bd, err := session.AnalyzeSessionContext(ctx, convID, appDataDir); err == nil && hasTranscriptBreakdownData(bd) {
+	if bd, err := s.Sessions.AnalyzeSessionContext(ctx, convID, appDataDir); err == nil && hasTranscriptBreakdownData(bd) {
 		breakdown = bd
 	} else {
 		checkedRoots := make(map[string]bool, 3)
@@ -375,7 +375,7 @@ func buildHUDMetricsFromTranscript(
 				continue
 			}
 			transcriptPath := filepath.Join(root.RootDir, "brain", convID, ".system_generated", "logs", session.TranscriptName)
-			if bd, err := session.AnalyzeTranscriptFile(ctx, convID, transcriptPath); err == nil && hasTranscriptBreakdownData(bd) {
+			if bd, err := s.Sessions.AnalyzeTranscriptFile(ctx, convID, transcriptPath); err == nil && hasTranscriptBreakdownData(bd) {
 				breakdown = bd
 				break
 			}

@@ -300,7 +300,7 @@ func TestUsageReaderRawIdentityAndTime(t *testing.T) {
 		usageTestGen(usage, "", "Gemini 3.8 Flash"),
 		usageTestBytes(1, usageTestBytes(19, []byte("custom-model"))), // 缺失整个 usage。
 	}, nil)
-	reader := &UsageRepository{identities: reg}
+	reader := &UsageRepository{sessions: session.NewReader(), identities: reg}
 	entries, _, err := reader.ReadConversationEntries(path, "conversation", "cli")
 	if err != nil || len(entries) != 4 {
 		t.Fatalf("read = %+v, %v", entries, err)
@@ -371,7 +371,7 @@ func TestUsageScannerColdRescanAndCacheProvenance(t *testing.T) {
 	if err := os.WriteFile(paths.DeepStatsCacheFile(), []byte(oldCache), 0600); err != nil {
 		t.Fatal(err)
 	}
-	repository := NewUsageRepository(paths, store.NewPricingCatalogFromJSON([]byte(`{}`)), reg)
+	repository := NewUsageRepository(session.NewReader(), paths, store.NewPricingCatalogFromJSON([]byte(`{}`)), reg)
 	defer repository.Close()
 	repository.conversationRoots = []conversationScanRoot{{dir: filepath.Dir(path), appSource: "cli"}}
 	if _, _, err := repository.ScanHostConversations(); err != nil {
@@ -427,7 +427,7 @@ func TestUsageRequestPricingAndUnifiedQueries(t *testing.T) {
 		"free":{"input":0,"output":0},
 		"partial":{"input":1,"output":2}
 	}`))
-	repo := NewUsageRepository(paths, pricing, nil)
+	repo := NewUsageRepository(session.NewReader(), paths, pricing, nil)
 	repo.SetDB(activity.DB())
 	t.Cleanup(func() { repo.Close() })
 	now := time.Now()
@@ -667,7 +667,7 @@ func TestUsageV12ConflictCacheRescan(t *testing.T) {
 	if err := os.WriteFile(paths.DeepStatsCacheFile(), old, 0600); err != nil {
 		t.Fatal(err)
 	}
-	repo := NewUsageRepository(paths, store.NewPricingCatalogFromJSON([]byte(`{}`)), nil)
+	repo := NewUsageRepository(session.NewReader(), paths, store.NewPricingCatalogFromJSON([]byte(`{}`)), nil)
 	defer repo.Close()
 	repo.conversationRoots = []conversationScanRoot{{dir: filepath.Dir(path), appSource: "cli"}}
 	if _, _, err := repo.ScanHostConversations(); err != nil {
@@ -792,7 +792,7 @@ func TestUsageLegacyCacheAndReadFailure(t *testing.T) {
 	if err := os.WriteFile(paths.DeepStatsCacheFile(), []byte(cache), 0600); err != nil {
 		t.Fatal(err)
 	}
-	repo := NewUsageRepository(paths, store.NewPricingCatalogFromJSON([]byte(`{"gemini-3.8-flash":{"input":1}}`)), nil)
+	repo := NewUsageRepository(session.NewReader(), paths, store.NewPricingCatalogFromJSON([]byte(`{"gemini-3.8-flash":{"input":1}}`)), nil)
 	entries, _, _ := repo.loadDiskCacheEntries()
 	if len(entries) != 1 || !entries[0].IdentityUncertain || entries[0].ModelID != "unresolved:gemini-3.8-flash" {
 		t.Fatalf("legacy identity fabricated: %+v", entries)
@@ -826,7 +826,7 @@ func usageQueryTestRepository(t testing.TB) (*UsageRepository, *sql.DB, *store.P
 	}
 	t.Cleanup(func() { _ = activity.Close() })
 	pricing := store.NewPricingCatalogFromJSON([]byte(`{"m":{"input":1,"output":2,"tiers":[{"threshold_tokens":200000,"input":10}]}}`)).Snapshot()
-	repo := NewUsageRepository(paths, pricing, nil)
+	repo := NewUsageRepository(session.NewReader(), paths, pricing, nil)
 	// Explicitly isolated, missing roots preserve synthetic committed host data.
 	repo.conversationRoots = []conversationScanRoot{{filepath.Join(paths.RootDir(), "no-host"), "cli"}}
 	repo.SetDB(activity.DB())
@@ -1025,7 +1025,7 @@ func TestUsageQueryCacheCommittedFileAndScanInterval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	coldRepo := NewUsageRepository(repo.paths, pricing, nil)
+	coldRepo := NewUsageRepository(session.NewReader(), repo.paths, pricing, nil)
 	defer coldRepo.Close()
 	coldRepo.conversationRoots = repo.conversationRoots
 	if count, tokens, err := coldRepo.ScanHostConversations(); err != nil || count != 1 || tokens != 0 || len(coldRepo.scannedMtimes) != 1 {
@@ -1629,7 +1629,7 @@ func TestUsageCurrentPricingAliasesOverrideRecordedKey(t *testing.T) {
 
 func TestUsageBrainTranscriptDiscoveryAndMultiRangeSwitch(t *testing.T) {
 	paths := store.NewAppDataPaths(t.TempDir())
-	repo := NewUsageRepository(paths, pricingTestCatalog(t, `{"gemini-3-flash":{"input":1,"output":2}}`), nil)
+	repo := NewUsageRepository(session.NewReader(), paths, pricingTestCatalog(t, `{"gemini-3-flash":{"input":1,"output":2}}`), nil)
 	t.Cleanup(func() { _ = repo.Close() })
 
 	hostRoot := filepath.Join(t.TempDir(), "antigravity")
@@ -1870,7 +1870,7 @@ func TestUsageRepositoryTrimMemory(t *testing.T) {
 }
 
 func TestGenMetadataIncrementalAndLatencyFields(t *testing.T) {
-	reader := &UsageRepository{}
+	reader := &UsageRepository{sessions: session.NewReader()}
 
 	usage1 := usageTestJoin(usageTestVarint(2, 100), usageTestVarint(10, 50))
 	ttft1 := usageTestJoin(usageTestVarint(1, 1), usageTestVarint(2, 250_000_000)) // 1250ms
@@ -1892,7 +1892,7 @@ func TestGenMetadataIncrementalAndLatencyFields(t *testing.T) {
 	if entries[0].FirstTokenMs != 1250 || entries[0].StreamDurationMs != 3500 || entries[0].TotalTokens != 150 {
 		t.Fatalf("unexpected latency/token fields: %+v", entries[0])
 	}
-	if gotTokens := session.ReadSessionDBTotalTokens(path); gotTokens != 150 {
+	if gotTokens := reader.sessions.ReadSessionDBTokenStats(path).TotalTokens; gotTokens != 150 {
 		t.Fatalf("ReadSessionDBTotalTokens = %d, want 150", gotTokens)
 	}
 

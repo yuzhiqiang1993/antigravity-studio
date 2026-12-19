@@ -23,7 +23,7 @@ func readSessionDBLiveStep(s *Deps, convID string) (*session.SessionDBLiveStep, 
 			continue
 		}
 		dbPath := session.ConversationDBPath(root.RootDir, convID)
-		step, ok := session.ReadSessionDBLiveStep(dbPath)
+		step, ok := s.Sessions.ReadSessionDBLiveStep(dbPath)
 		if !ok || step == nil {
 			continue
 		}
@@ -285,7 +285,7 @@ func resolveLocalCandidateNodeMeta(
 	modelID = model.FirstNonEmptyTrimmed(cand.runtimeModelID, cand.upstreamModelID, cand.responseModelID, cand.requestedModelID, cand.modelID)
 	ctxTokens = cand.contextTokens
 	if (modelID == "" || ctxTokens <= 0) && dbPath != "" {
-		dbStats := session.ReadSessionDBTokenStats(dbPath)
+		dbStats := s.Sessions.ReadSessionDBTokenStats(dbPath)
 		if modelID == "" && dbStats.LastModelID != "" {
 			modelID = dbStats.LastModelID
 		}

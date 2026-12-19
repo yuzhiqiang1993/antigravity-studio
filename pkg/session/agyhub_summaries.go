@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"unicode"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
@@ -101,8 +100,8 @@ func unescapeAnnotationString(raw string) string {
 }
 
 // DecodeAgyHubSummaries 解析 App 端会话汇总索引；无法读取时保留已解析的条目。
-func DecodeAgyHubSummaries(file string) map[string]AgyHubSummaryItem {
-	result, _ := DecodeAgyHubSummariesWithStatus(file)
+func (r *Reader) DecodeAgyHubSummaries(file string) map[string]AgyHubSummaryItem {
+	result, _ := r.DecodeAgyHubSummariesWithStatus(file)
 	return result
 }
 
@@ -111,11 +110,6 @@ type agyHubSummaryCacheEntry struct {
 	size      int64
 	items     map[string]AgyHubSummaryItem
 }
-
-var (
-	agyHubCacheMu sync.Mutex
-	agyHubCache   = make(map[string]agyHubSummaryCacheEntry)
-)
 
 func cloneAgyHubSummaries(src map[string]AgyHubSummaryItem) map[string]AgyHubSummaryItem {
 	out := make(map[string]AgyHubSummaryItem, len(src))
@@ -127,7 +121,7 @@ func cloneAgyHubSummaries(src map[string]AgyHubSummaryItem) map[string]AgyHubSum
 }
 
 // DecodeAgyHubSummariesWithStatus 区分不存在的索引和读取或解析失败。
-func DecodeAgyHubSummariesWithStatus(file string) (map[string]AgyHubSummaryItem, error) {
+func (r *Reader) DecodeAgyHubSummariesWithStatus(file string) (map[string]AgyHubSummaryItem, error) {
 	result := make(map[string]AgyHubSummaryItem)
 	if strings.TrimSpace(file) == "" {
 		return result, fmt.Errorf("empty summary path")
@@ -145,13 +139,12 @@ func DecodeAgyHubSummariesWithStatus(file string) (map[string]AgyHubSummaryItem,
 	mtimeNano := fi.ModTime().UnixNano()
 	fileSize := fi.Size()
 
-	agyHubCacheMu.Lock()
-	if cached, ok := agyHubCache[file]; ok && cached.mtimeNano == mtimeNano && cached.size == fileSize {
-		cloned := cloneAgyHubSummaries(cached.items)
-		agyHubCacheMu.Unlock()
-		return cloned, nil
+	r.agyHubCacheMu.Lock()
+	if cached, ok := r.agyHubCache[file]; ok && cached.mtimeNano == mtimeNano && cached.size == fileSize {
+		r.agyHubCacheMu.Unlock()
+		return cloneAgyHubSummaries(cached.items), nil
 	}
-	agyHubCacheMu.Unlock()
+	r.agyHubCacheMu.Unlock()
 
 	f, err := os.Open(file)
 	if err != nil {
@@ -174,16 +167,17 @@ func DecodeAgyHubSummariesWithStatus(file string) (map[string]AgyHubSummaryItem,
 	}
 	decoded, decErr := decodeAgyHubSummaries(raw, fi.ModTime().UnixMilli())
 	if decErr == nil {
-		agyHubCacheMu.Lock()
-		if _, exists := agyHubCache[file]; !exists && len(agyHubCache) >= 16 {
-			clear(agyHubCache)
+		snapshot := cloneAgyHubSummaries(decoded)
+		r.agyHubCacheMu.Lock()
+		if _, exists := r.agyHubCache[file]; !exists && len(r.agyHubCache) >= 16 {
+			clear(r.agyHubCache)
 		}
-		agyHubCache[file] = agyHubSummaryCacheEntry{
+		r.agyHubCache[file] = agyHubSummaryCacheEntry{
 			mtimeNano: fi.ModTime().UnixNano(),
 			size:      fi.Size(),
-			items:     cloneAgyHubSummaries(decoded),
+			items:     snapshot,
 		}
-		agyHubCacheMu.Unlock()
+		r.agyHubCacheMu.Unlock()
 	}
 	return decoded, decErr
 }
