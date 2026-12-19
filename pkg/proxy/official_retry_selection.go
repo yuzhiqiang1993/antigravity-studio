@@ -96,7 +96,7 @@ func (p *officialPipeline) onRelayDecision(decision *model.AccountSelectionDecis
 }
 
 func (p *officialPipeline) waitAndSwitchRelayAccount(nextAccount *model.AccountInfo, nextRelayed bool) bool {
-	if !waitRelayFailoverDelay(p.r.Context()) || p.r.Context().Err() != nil || !p.relayModeActive() {
+	if !p.server.waitRelayFailoverDelay(p.r.Context()) || p.r.Context().Err() != nil || !p.relayModeActive() {
 		return false
 	}
 	p.finalAccount = nextAccount

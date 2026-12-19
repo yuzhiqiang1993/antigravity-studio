@@ -4,11 +4,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-func init() {
-	manualBatchJitterFn = nil
-	catalogBackfillJitterFn = nil
-}
-
 func fixtureInstalledApp() model.HostDetailedStatus {
 	return model.HostDetailedStatus{Type: model.HostTypeApp, IsInstalled: true, Version: "0.0.1"}
 }

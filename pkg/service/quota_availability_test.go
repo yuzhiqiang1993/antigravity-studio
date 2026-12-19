@@ -16,15 +16,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
-func setAvailabilityJitterForTest(t *testing.T, fn func(context.Context) bool) {
-	t.Helper()
-	prev := availabilityBatchJitterFn
-	availabilityBatchJitterFn = fn
-	t.Cleanup(func() { availabilityBatchJitterFn = prev })
-}
-
 func TestRefreshAllWithOptionsChecksDarkSuspendedAccountsSerially(t *testing.T) {
-	setAvailabilityJitterForTest(t, func(context.Context) bool { return true })
 	var streamInFlight atomic.Int32
 	var maxStreamInFlight atomic.Int32
 	var streamCalls atomic.Int32
@@ -111,7 +103,6 @@ func TestRefreshAllWithOptionsChecksDarkSuspendedAccountsSerially(t *testing.T) 
 }
 
 func TestRefreshAllWithOptionsDoesNotCollapseIntoInFlightPlainBatch(t *testing.T) {
-	setAvailabilityJitterForTest(t, func(context.Context) bool { return true })
 	plainStarted := make(chan struct{})
 	releasePlain := make(chan struct{})
 	var phase atomic.Int32

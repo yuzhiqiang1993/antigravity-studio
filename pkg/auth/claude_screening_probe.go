@@ -86,7 +86,7 @@ func (s *ClaudeScreeningService) testAccountClaude(
 				return resStatus, fmt.Errorf("%s 第 %d 轮测试失败 (%w)", m.DisplayName, round, err)
 			}
 			if step < total {
-				if !waitAuthPacing(ctx, claudeRoundDelayFn) {
+				if !network.SleepJitter(ctx, 1500, 3000) {
 					return model.ProviderStatusUntested, ctx.Err()
 				}
 			}
@@ -139,7 +139,7 @@ func (s *ClaudeScreeningService) executeRound(ctx context.Context, account model
 				case http.StatusTooManyRequests:
 					if rateLimitRetries < claudeRateLimitRetries {
 						rateLimitRetries++
-						backoff := claudeRateLimitBackoffFn(rateLimitRetries, retryAfter)
+						backoff := claudeRateLimitBackoff(rateLimitRetries, retryAfter)
 						timer := time.NewTimer(backoff)
 						select {
 						case <-ctx.Done():

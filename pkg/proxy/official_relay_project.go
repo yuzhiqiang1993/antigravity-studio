@@ -8,49 +8,25 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"math/rand/v2"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
 )
 
-var officialFailoverJitterFn = defaultOfficialFailoverJitter
-
-func defaultOfficialFailoverJitter(ctx context.Context) bool {
-	return network.SleepContext(ctx, time.Duration(150+rand.IntN(201))*time.Millisecond)
-}
-
 func waitOfficialFailoverJitter(ctx context.Context) bool {
-	if ctx != nil && ctx.Err() != nil {
-		return false
-	}
-	if fn := officialFailoverJitterFn; fn != nil {
-		return fn(ctx)
-	}
-	return true
+	return network.SleepJitter(ctx, 150, 350)
 }
 
-// relayFailoverDelayFn 在跨账号接力/故障转移切换前引入 300~1000ms 随机退避，
-// 降低上游边缘网关识别为瞬时连发号池探针的风险；测试可在 TestMain 中置 nil。
-var relayFailoverDelayFn = defaultRelayFailoverDelay
-
+// 跨账号接力前分散请求，避免多个账号对上游瞬时连发。
 func defaultRelayFailoverDelay(ctx context.Context) bool {
-	return network.SleepContext(ctx, time.Duration(300+rand.IntN(701))*time.Millisecond)
+	return network.SleepJitter(ctx, 300, 1000)
 }
 
-func waitRelayFailoverDelay(ctx context.Context) bool {
-	if ctx != nil && ctx.Err() != nil {
-		return false
-	}
-	fn := relayFailoverDelayFn
-	if fn == nil {
-		return true
-	}
-	return fn(ctx)
+func (s *Server) waitRelayFailoverDelay(ctx context.Context) bool {
+	return ctx.Err() == nil && (s.relayDelay == nil || s.relayDelay(ctx))
 }
 
 // fields 只引用已校验的不可变正文；重试可以复用解析结果，但不能复用其他账号的 project。

@@ -6,7 +6,6 @@ import (
 
 	"fmt"
 	"log"
-	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -257,12 +256,6 @@ func handleOfficialHostBuildUpdated(s *StudioService, version, buildCL string) {
 	refreshAccountsMissingVisibleCatalogModelsAsync(s, time.Now().Add(-2*time.Second))
 }
 
-var catalogBackfillJitterFn = defaultCatalogBackfillJitter
-
-func defaultCatalogBackfillJitter(ctx context.Context) bool {
-	return network.SleepContext(ctx, time.Duration(500+rand.IntN(1001))*time.Millisecond)
-}
-
 func refreshAccountsMissingVisibleCatalogModelsAsync(s *StudioService, since time.Time) {
 	if s == nil || s.quotaService == nil || s.accountStore == nil {
 		return
@@ -303,10 +296,8 @@ func refreshAccountsMissingVisibleCatalogModelsAsync(s *StudioService, since tim
 			go func(i int, accountID string) {
 				defer wg.Done()
 				defer func() { <-sem }()
-				if i > 0 && len(targetIDs) > 1 {
-					if fn := catalogBackfillJitterFn; fn != nil && !fn(ctx) {
-						return
-					}
+				if i > 0 && !network.SleepBatchJitter(ctx) {
+					return
 				}
 				_, _ = s.quotaService.RefreshAccountSince(ctx, accountID, since)
 			}(idx, id)

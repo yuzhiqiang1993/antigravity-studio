@@ -9,33 +9,12 @@ import (
 	"net/http"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-var sseKeepAliveIntervalNs atomic.Int64
-
-func init() {
-	sseKeepAliveIntervalNs.Store(int64(15 * time.Second))
-}
-
-// SetSSEKeepAliveIntervalForTest 覆写 SSE 保活帧发送间隔，供测试使用。
-func SetSSEKeepAliveIntervalForTest(d time.Duration) func() {
-	prev := sseKeepAliveIntervalNs.Swap(int64(d))
-	return func() {
-		sseKeepAliveIntervalNs.Store(prev)
-	}
-}
-
-func currentSSEKeepAliveInterval() time.Duration {
-	ns := sseKeepAliveIntervalNs.Load()
-	if ns <= 0 {
-		return 15 * time.Second
-	}
-	return time.Duration(ns)
-}
+const sseKeepAliveInterval = 15 * time.Second
 
 type sseEventReadResult struct {
 	payload          string

@@ -157,7 +157,7 @@ func NewController(deps Deps) (*Controller, error) {
 }
 
 func (c *Controller) setupLinuxTrayMenu(deps Deps, lightweight bool) {
-	icons := getTrayMenuIcons()
+	icons := newTrayMenuIcons()
 	winVisible := deps.IsWindowVisible != nil && deps.IsWindowVisible()
 	c.linuxHideWinItem = &mygo.MenuItem{
 		Label:    "隐藏主窗口",

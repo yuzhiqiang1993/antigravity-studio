@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -20,16 +19,6 @@ import (
 )
 
 func fixtureUserAgent() string { return network.CloudCodeUserAgent("2.34.0", "hub") }
-
-func TestMain(m *testing.M) {
-	wakeTargetDelayFn = nil
-	wakeAccountJitterFn = nil
-	wakeCandidateRetryDelayFn = nil
-	claudeRoundDelayFn = nil
-	claudeAccountJitterFn = nil
-	batchImportJitterFn = nil
-	os.Exit(m.Run())
-}
 
 func TestClaudeScreeningRiskRequiresForbiddenStatus(t *testing.T) {
 	for _, tc := range []struct {
@@ -463,15 +452,6 @@ func TestBatchRiskBreakerTripsPerRouteAndRespectsRetryAfter(t *testing.T) {
 	if got := parseRetryAfterDuration("120", 3*time.Second); got != 30*time.Second {
 		t.Fatalf("parseRetryAfterDuration(120) should clamp to 30s, got %v", got)
 	}
-
-	origAccountJitter := claudeAccountJitterFn
-	origRoundDelay := claudeRoundDelayFn
-	claudeAccountJitterFn = nil
-	claudeRoundDelayFn = nil
-	t.Cleanup(func() {
-		claudeAccountJitterFn = origAccountJitter
-		claudeRoundDelayFn = origRoundDelay
-	})
 
 	var calls atomic.Int32
 	var isolatedHit atomic.Bool

@@ -468,9 +468,7 @@ func TestRelayWaitCannotUseCancelledOrDisabledDecision(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			waits, attempts := 0, 0
-			previous := relayFailoverDelayFn
-			t.Cleanup(func() { relayFailoverDelayFn = previous })
-			relayFailoverDelayFn = func(context.Context) bool {
+			s.relayDelay = func(context.Context) bool {
 				waits++
 				if mode == "cancel" {
 					cancel()

@@ -21,7 +21,7 @@ import (
 
 const maxToolProbeResponseBytes = 1 << 20
 
-var toolProbeTailWaitTimeout = 1500 * time.Millisecond
+const toolProbeTailWaitTimeout = 1500 * time.Millisecond
 
 type toolProbeStream struct {
 	protocol  string
