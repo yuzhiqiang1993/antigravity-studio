@@ -248,16 +248,47 @@ function renderPolicyFields(
   );
 }
 
+function PolicyPresetSelector({ inputs, changes, isExactDefault }: {
+  inputs: ReturnType<typeof usePolicyInputs>;
+  changes: ReturnType<typeof usePolicyInputChanges>;
+  isExactDefault: boolean;
+}) {
+  const { s, selectedTab, isDefaultMode, isCustomMode } = inputs;
+  const { selectPreset, isPresetAvailable } = changes;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <StudioSegmented<PolicyPresetTab>
+        size="md"
+        equalWidth
+        value={selectedTab}
+        onChange={selectPreset}
+        options={PRESET_TABS.map((definition) => ({
+          value: definition.tab,
+          label: presetLabel(definition.tab, s),
+          disabled: !isPresetAvailable(definition.tab),
+        }))}
+      />
+
+      <span className="text-[12px] leading-relaxed" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
+        {isDefaultMode && isExactDefault
+          ? s.policyDefaultDesc
+          : isCustomMode
+            ? s.policyCustomDesc
+            : s.policyPresetDesc}
+      </span>
+    </div>
+  );
+}
+
 export const PolicyEditorDialog: React.FC<PolicyEditorDialogProps> = (props) => {
   const { modelId, modelDisplayName, contextWindow, isCustomModel, onDismiss } = props;
 
   const inputs = usePolicyInputs(props);
-  const { s, selectedTab, isDefaultMode, isCustomMode } = inputs;
+  const { s } = inputs;
   const values = usePolicyValues(props, inputs);
   const { displayLimit, displayThreshold, isExactDefault } = values;
   const validation = usePolicyValidation(props, inputs, values);
   const changes = usePolicyInputChanges(props, inputs, values);
-  const { selectPreset, isPresetAvailable } = changes;
   const save = usePolicySave(props, inputs, values, validation);
   const { saving } = save;
   const cleanDisplayName = useMemo(
@@ -299,27 +330,7 @@ export const PolicyEditorDialog: React.FC<PolicyEditorDialogProps> = (props) => 
         renderPolicyActions(props, inputs, validation, save)
       }
     >
-      <div className="flex flex-col gap-1.5">
-        <StudioSegmented<PolicyPresetTab>
-          size="md"
-          equalWidth
-          value={selectedTab}
-          onChange={selectPreset}
-          options={PRESET_TABS.map((definition) => ({
-            value: definition.tab,
-            label: presetLabel(definition.tab, s),
-            disabled: !isPresetAvailable(definition.tab),
-          }))}
-        />
-
-        <span className="text-[12px] leading-relaxed" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
-          {isDefaultMode && isExactDefault
-            ? s.policyDefaultDesc
-            : isCustomMode
-              ? s.policyCustomDesc
-              : s.policyPresetDesc}
-        </span>
-      </div>
+      <PolicyPresetSelector inputs={inputs} changes={changes} isExactDefault={isExactDefault} />
 
       {renderPolicyFields(props, inputs, values, validation, changes)}
 

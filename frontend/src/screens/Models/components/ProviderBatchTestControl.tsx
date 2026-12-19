@@ -57,43 +57,43 @@ function useProviderTestSummary(props: CustomProviderViewProps) {
 
   const { s } = useTranslation();
   const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
-  const passedModels = models.filter(
-    (model) => modelTestStatuses[model.binding_id]?.status === 'SUCCESS',
-  );
-  const failedModels = models.filter(
-    (model) => modelTestStatuses[model.binding_id]?.status === 'ERROR',
-  );
-  const pendingCount = models.filter(
-    (model) =>
-      modelTestStatuses[model.binding_id]?.status === 'PENDING' ||
-      toolTestStatuses[model.binding_id]?.status === 'PENDING' ||
-      fastTestStatuses?.[model.binding_id]?.status === 'PENDING',
-  ).length;
-  const passedCount = passedModels.length;
-  const failedCount = failedModels.length;
-  const testedCount = passedCount + failedCount;
-  const hasTested = testedCount > 0;
-  const isAnyTesting = isProviderTesting || pendingCount > 0;
-  const latencyTooltip = useMemo(() => {
-    if (passedModels.length === 0) return '';
-    const latencies = passedModels
-      .map((model) => modelTestStatuses[model.binding_id]?.latencyMs)
-      .filter((value): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0);
-    if (latencies.length === 0) return '';
-    if (latencies.length === 1) {
-      return fillTemplate(s.modelsTestLatencySingleTooltip, {
-        latency: formatDuration(latencies[0]),
-      });
+  const { passedCount, failedModels, hasPending, latencyTooltip } = useMemo(() => {
+    const failedModels: ProviderModelBinding[] = [];
+    let hasPending = false;
+    let passedCount = 0;
+    let min = Infinity;
+    let max = 0;
+    let sum = 0;
+    let measured = 0;
+    for (const model of models) {
+      const id = model.binding_id;
+      const status = modelTestStatuses[id];
+      if (status?.status === 'ERROR') failedModels.push(model);
+      if (status?.status === 'PENDING' || toolTestStatuses[id]?.status === 'PENDING' ||
+          fastTestStatuses?.[id]?.status === 'PENDING') hasPending = true;
+      if (status?.status !== 'SUCCESS') continue;
+      passedCount++;
+      const latency = status.latencyMs;
+      if (typeof latency !== 'number' || !Number.isFinite(latency) || latency < 0) continue;
+      min = Math.min(min, latency);
+      max = Math.max(max, latency);
+      sum += latency;
+      measured++;
     }
-    const min = Math.min(...latencies);
-    const max = Math.max(...latencies);
-    const avg = Math.round(latencies.reduce((acc, cur) => acc + cur, 0) / latencies.length);
-    return fillTemplate(s.modelsTestLatencyAvgRangeTooltip, {
-      avg: formatDuration(avg),
-      min: formatDuration(min),
-      max: formatDuration(max),
-    });
-  }, [passedModels, modelTestStatuses, s.modelsTestLatencyAvgRangeTooltip, s.modelsTestLatencySingleTooltip]);
+    const latencyTooltip = measured === 0
+      ? ''
+      : measured === 1
+        ? fillTemplate(s.modelsTestLatencySingleTooltip, { latency: formatDuration(min) })
+        : fillTemplate(s.modelsTestLatencyAvgRangeTooltip, {
+            avg: formatDuration(Math.round(sum / measured)),
+            min: formatDuration(min),
+            max: formatDuration(max),
+          });
+    return { passedCount, failedModels, hasPending, latencyTooltip };
+  }, [models, modelTestStatuses, toolTestStatuses, fastTestStatuses, s]);
+  const failedCount = failedModels.length;
+  const hasTested = passedCount + failedCount > 0;
+  const isAnyTesting = isProviderTesting || hasPending;
 
   return { s, isPrivacyMode, failedModels, passedCount, failedCount, hasTested, isAnyTesting, latencyTooltip };
 }
