@@ -28,9 +28,8 @@ func TestPromptOptimizePurposeAndInFlightIsolation(t *testing.T) {
 	if sess.CompressionState != requestctx.CompressionStatePromptOptimize || !sess.IsAuxTask || !requestctx.IsAuxiliaryTask(sess.CompressionState) || sess.CheckpointIndex != nil || sess.SessionID != "conversation" || sess.ClientSource != "Antigravity IDE" {
 		t.Fatalf("session context = %+v", sess)
 	}
-	meta := make(map[string]any)
-	requestctx.ApplyPurposeToMetadata(meta, sess.Purpose)
-	if meta["purpose_subtype"] != "prompt_optimize" || meta["prompt_optimize_operation_id"] != "operation" {
+	meta := sess.Purpose.Metadata()
+	if meta.PurposeSubtype != "prompt_optimize" || meta.PromptOptimizeOperationID != "operation" {
 		t.Fatalf("metadata = %+v", meta)
 	}
 
@@ -72,8 +71,8 @@ func TestPromptOptimizePurposeAndInFlightIsolation(t *testing.T) {
 
 	tracker := &sessionCompressionTracker{}
 	now := time.Now()
-	tracker.record(make(map[string]any), "main", requestctx.RequestPurposeInfo{}, sess.SessionID, false, false, &sse.SSEMetrics{InputTokens: 10000}, true, now)
-	tracker.record(meta, "opt", sess.Purpose, sess.SessionID, sess.IsAuxTask, false, &sse.SSEMetrics{InputTokens: 12}, true, now)
+	tracker.record(&compressionMetadata{}, "main", requestctx.RequestPurposeInfo{}, sess.SessionID, false, false, &sse.SSEMetrics{InputTokens: 10000}, true, now)
+	tracker.record(&compressionMetadata{}, "opt", sess.Purpose, sess.SessionID, sess.IsAuxTask, false, &sse.SSEMetrics{InputTokens: 12}, true, now)
 	if tracker.lastCtx[sess.SessionID].ctxTokens != 10000 || len(tracker.pending) != 0 {
 		t.Fatal("optimization contaminated compression context")
 	}
@@ -106,12 +105,11 @@ func TestPromptOptimizePurposeAndInFlightIsolation(t *testing.T) {
 		titleSess.Purpose.OperationID != "title-op-1" || titleSess.ClientSource != "Studio" || !titleSess.IsAuxTask {
 		t.Fatalf("title session context = %+v", titleSess)
 	}
-	titleMeta := make(map[string]any)
-	requestctx.ApplyPurposeToMetadata(titleMeta, titleSess.Purpose)
-	requestctx.ExtractResponsePurpose(`{"titles":["优化模型目录复用","对齐标题生成日志"]}`, titleSess.Purpose, titleMeta)
-	if titleMeta["purpose_subtype"] != requestctx.StudioSessionTitlePurposeSubtype ||
-		titleMeta["title_generation_operation_id"] != "title-op-1" ||
-		titleMeta["generated_title"] != "优化模型目录复用" {
+	titleMeta := titleSess.Purpose.Metadata()
+	titleMeta.ExtractResponsePurpose(`{"titles":["优化模型目录复用","对齐标题生成日志"]}`, titleSess.Purpose)
+	if titleMeta.PurposeSubtype != requestctx.StudioSessionTitlePurposeSubtype ||
+		titleMeta.TitleGenerationOperationID != "title-op-1" ||
+		titleMeta.GeneratedTitle != "优化模型目录复用" {
 		t.Fatalf("title metadata = %+v", titleMeta)
 	}
 	titleInFlightID := registry.RegisterSessionWithParams(inflight.RegisterSessionParams{
@@ -154,10 +152,9 @@ func TestDetectRequestPurposeBeyond16KBAndMetadata(t *testing.T) {
 			t.Fatalf("expected IsBackgroundNonAgentRequest=true when keys move past 16KB")
 		}
 
-		meta := map[string]any{}
-		requestctx.ApplyPurposeToMetadata(meta, info)
-		requestctx.ExtractResponsePurpose("```json\n{\"severity\":0,\"confidence\":9,\"reason\":\"只读状态检查\"}\n```", info, meta)
-		if meta["severity"] != float64(0) || meta["confidence"] != float64(9) || meta["reason"] != "只读状态检查" {
+		meta := info.Metadata()
+		meta.ExtractResponsePurpose("```json\n{\"severity\":0,\"confidence\":9,\"reason\":\"只读状态检查\"}\n```", info)
+		if meta.Severity == nil || *meta.Severity != float64(0) || meta.Confidence == nil || *meta.Confidence != float64(9) || meta.Reason != "只读状态检查" {
 			t.Fatalf("unexpected response metadata: %+v", meta)
 		}
 	})
@@ -175,10 +172,10 @@ func TestDetectRequestPurposeBeyond16KBAndMetadata(t *testing.T) {
 			t.Fatalf("chapterInfo = %+v, want chapter_title", chapterInfo)
 		}
 
-		meta := map[string]any{}
-		requestctx.ExtractResponsePurpose(`  "排查网关 429 限流"  `, chapterInfo, meta)
-		if meta["generated_title"] != "排查网关 429 限流" {
-			t.Fatalf("generated_title = %v", meta["generated_title"])
+		var meta requestctx.PurposeMetadata
+		meta.ExtractResponsePurpose(`  "排查网关 429 限流"  `, chapterInfo)
+		if meta.GeneratedTitle != "排查网关 429 限流" {
+			t.Fatalf("generated_title = %v", meta.GeneratedTitle)
 		}
 	})
 
@@ -224,9 +221,9 @@ func TestDetectRequestPurposeBeyond16KBAndMetadata(t *testing.T) {
 		if m.OutputText != `{"severity":2,"confidence":8,"reason":"修改配置需留意"}` {
 			t.Fatalf("OutputText = %q", m.OutputText)
 		}
-		meta := map[string]any{}
-		requestctx.ExtractResponsePurpose(m.OutputText, requestctx.RequestPurposeInfo{CompressionState: requestctx.CompressionStateAgentMonitoring}, meta)
-		if meta["severity"] != float64(2) || meta["confidence"] != float64(8) || meta["reason"] != "修改配置需留意" {
+		var meta requestctx.PurposeMetadata
+		meta.ExtractResponsePurpose(m.OutputText, requestctx.RequestPurposeInfo{CompressionState: requestctx.CompressionStateAgentMonitoring})
+		if meta.Severity == nil || *meta.Severity != float64(2) || meta.Confidence == nil || *meta.Confidence != float64(8) || meta.Reason != "修改配置需留意" {
 			t.Fatalf("extracted meta = %+v", meta)
 		}
 	})
@@ -248,9 +245,8 @@ func TestDetectRequestPurposeBeyond16KBAndMetadata(t *testing.T) {
 		if editInfo.CompressionState != requestctx.CompressionStateImageGeneration || editInfo.ImageMode != "img2img" || editInfo.ImageAspectRatio != "4:3" {
 			t.Fatalf("img2img info = %+v", editInfo)
 		}
-		meta := map[string]any{}
-		requestctx.ApplyPurposeToMetadata(meta, editInfo)
-		if meta["image_mode"] != "img2img" || meta["image_aspect_ratio"] != "4:3" || meta["purpose_subtype"] != "image_gen" {
+		meta := editInfo.Metadata()
+		if meta.ImageMode != "img2img" || meta.ImageAspectRatio != "4:3" || meta.PurposeSubtype != "image_gen" {
 			t.Fatalf("image purpose meta = %+v", meta)
 		}
 	})

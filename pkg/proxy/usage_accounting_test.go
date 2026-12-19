@@ -68,8 +68,8 @@ func TestNonstreamResponseStatusActivityMetadata(t *testing.T) {
 				body = `{"response":` + body + `}`
 			}
 			m := sse.ObserveNonStreamUsage([]byte(body), nil)
-			meta := (&Server{}).activityUsageMetadata("model", m, true, false)
-			if m.UsageComplete != (status == "completed") || meta["usage_complete"] != (status == "completed") || m.InputTokens != 100 || m.OutputTokens != 40 || m.ResponseID != "resp-upstream" {
+			meta := (&Server{}).activityUsageMetadata("model", nil, m, true, false, requestctx.RequestPurposeInfo{})
+			if m.UsageComplete != (status == "completed") || meta.UsageComplete != (status == "completed") || m.InputTokens != 100 || m.OutputTokens != 40 || m.ResponseID != "resp-upstream" {
 				t.Fatalf("status=%q wrapped=%v: metrics=%+v metadata=%v", status, wrapped, m, meta)
 			}
 		}

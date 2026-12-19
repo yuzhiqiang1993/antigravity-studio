@@ -158,18 +158,8 @@ func (ar ActivityRecorder) RecordFailure(p terminalActivityParams) {
 		failedLog.RoutingStrategy = &st
 	}
 
-	purposeMeta := make(map[string]any)
-	requestctx.ApplyPurposeToMetadata(purposeMeta, p.Session.Purpose)
-	if len(purposeMeta) > 0 {
-		if raw, err := json.Marshal(purposeMeta); err == nil {
-			encoded := string(raw)
-			failedLog.ExtraMetadataJSON = &encoded
-		}
-	}
-
-	if p.IsOfficial {
-		applyOfficialActivityAttribution(failedLog, p.Attribution)
-	}
+	meta := activityMetadata{PurposeMetadata: p.Session.Purpose.Metadata()}
+	meta.writeTo(failedLog, p.Attribution)
 	payload := s.captureActivityPayload(s.developerModeEnabled(), p.Request, p.BodyBytes, nil, nil)
 	s.enqueueActivity(failedLog, payload)
 }
@@ -181,9 +171,9 @@ func (ar ActivityRecorder) RecordTerminal(p terminalActivityParams) {
 		return
 	}
 
-	metaMap := s.terminalActivityMetadata(p)
+	meta := s.terminalActivityMetadata(p)
 	compressionPatch := s.applySessionCompressionMetadata(
-		metaMap,
+		&meta.compressionMetadata,
 		p.ReqID,
 		p.Session.Purpose,
 		p.Session.SessionID,
@@ -193,23 +183,14 @@ func (ar ActivityRecorder) RecordTerminal(p terminalActivityParams) {
 		p.RequestSucceeded,
 	)
 
-	finalLog := buildTerminalActivityLog(p, metaMap)
+	finalLog := buildTerminalActivityLog(p)
+	meta.writeTo(finalLog, p.Attribution)
 	payload := s.captureActivityPayload(s.developerModeEnabled(), p.Request, p.BodyBytes, nil, nil)
-	if p.IsOfficial {
-		applyOfficialActivityAttribution(finalLog, p.Attribution)
-	}
 	s.enqueueActivity(finalLog, payload)
 	s.commitCompressionTaskPatch(compressionPatch)
 }
 
-func buildTerminalActivityLog(p terminalActivityParams, metaMap map[string]any) *model.ActivityLog {
-	var extraMetaJSON *string
-	if p.IsOfficial || len(metaMap) > 0 {
-		if meta, err := json.Marshal(metaMap); err == nil {
-			mStr := string(meta)
-			extraMetaJSON = &mStr
-		}
-	}
+func buildTerminalActivityLog(p terminalActivityParams) *model.ActivityLog {
 	var identityJSON *string
 	if !p.IsOfficial && p.Identity != nil {
 		if raw, err := json.Marshal(p.Identity); err == nil {
@@ -240,7 +221,6 @@ func buildTerminalActivityLog(p terminalActivityParams, metaMap map[string]any) 
 		RoutedAccountID:       routedID,
 		RoutedAccountEmail:    routedEmail,
 		IsRelayed:             p.IsRelayed,
-		ExtraMetadataJSON:     extraMetaJSON,
 		IsSubagent:            p.Session.IsSubagent,
 		RetryCount:            p.RetryCount,
 	}
@@ -367,7 +347,7 @@ func (s *Server) newStreamActivityCallback(reqID string, observe bool) func(kind
 	}
 }
 
-func (s *Server) terminalActivityMetadata(p terminalActivityParams) map[string]any {
+func (s *Server) terminalActivityMetadata(p terminalActivityParams) *activityMetadata {
 	pricingModelID := p.PricingModelID
 	if pricingModelID == "" {
 		pricingModelID = p.ModelID
@@ -381,37 +361,34 @@ func (s *Server) terminalActivityMetadata(p terminalActivityParams) map[string]a
 			ResponseModelID:  nonEmptyString(p.Attribution.ResponseModelID),
 		}
 	}
-	metaMap := s.activityUsageMetadataWithIdentity(pricingModelID, pricingIdentity, p.Metrics, p.UsageComplete, p.IsOfficial, p.Session.Purpose)
-	requestctx.ApplyPurposeToMetadata(metaMap, p.Session.Purpose)
+	meta := s.activityUsageMetadata(pricingModelID, pricingIdentity, p.Metrics, p.UsageComplete, p.IsOfficial, p.Session.Purpose)
 	if p.Metrics != nil {
 		if p.Metrics.OutputText != "" {
-			requestctx.ExtractResponsePurpose(p.Metrics.OutputText, p.Session.Purpose, metaMap)
+			meta.ExtractResponsePurpose(p.Metrics.OutputText, p.Session.Purpose)
 		}
 		if ctxTokens := p.Metrics.ContextTokens(); ctxTokens > 0 {
-			if cb := requestctx.BuildContextBreakdownWithProfile(p.ContextWeights, ctxTokens, p.ContextProfile); cb != nil {
-				metaMap["context_breakdown"] = cb
-			}
+			meta.ContextBreakdown = requestctx.BuildContextBreakdownWithProfile(p.ContextWeights, ctxTokens, p.ContextProfile)
 		}
 	}
 	if !p.IsOfficial {
 		if d := p.ByokDiagnostics; d != nil && d.PostAttempts > 0 {
-			metaMap["byok_diagnostics"] = d
+			meta.BYOKDiagnostics = d
 		}
 		if p.ByokProviderName != "" {
-			metaMap["relay_category"] = p.ByokRelayCategory
+			meta.RelayCategory = &p.ByokRelayCategory
 		}
 		if p.DecisionReason != "" {
-			metaMap["decision_reason"] = p.DecisionReason
+			meta.DecisionReason = &p.DecisionReason
 		}
 	}
 	if p.FailureKind != "" {
-		metaMap["failure_kind"] = p.FailureKind
+		meta.FailureKind = p.FailureKind
 	}
 	if p.ContextLimitTokens > 0 {
-		metaMap["context_limit_tokens"] = p.ContextLimitTokens
+		meta.ContextLimitTokens = p.ContextLimitTokens
 	}
 	if p.RetryAfterMs > 0 {
-		metaMap["retry_after_ms"] = p.RetryAfterMs
+		meta.RetryAfterMs = p.RetryAfterMs
 	}
-	return metaMap
+	return meta
 }

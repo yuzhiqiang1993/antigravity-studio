@@ -22,7 +22,7 @@ func (p *officialPipeline) writeNoUpstreamResponse() {
 	if p.lastErr != nil {
 		msg = formatOfficialUpstreamTransportError(p.lastErr)
 	}
-	log.Printf("[ProxyServer] 上游请求转发异常: %v (lastStatus=%d)", requestLogValue(p.r, p.lastErr), p.lastStatusCode)
+	log.Printf("[ProxyServer] 上游请求转发异常: %v (lastStatus=%d)", requestLogError(p.r, p.lastErr), p.lastStatusCode)
 	if p.lastErr == nil {
 		errorSource = model.ErrorSourceStudioProxy
 	} else if p.r.Context().Err() == nil && network.UsesGlobalOutboundRoute(p.finalAccount) {

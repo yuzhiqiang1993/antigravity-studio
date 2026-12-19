@@ -181,7 +181,7 @@ func (s *Server) executeBYOKWithRetries(
 			_ = retryResp.Body.Close()
 		}
 		log.Printf("[ProxyServer] BYOK 重试失败 provider=%s model=%s status=%d retry_error=%v original_body_error=%v",
-			route.Provider.Name, targetUpstreamModelID, upstreamResp.StatusCode, requestLogValue(r, retryErr), requestLogValue(r, readErr))
+			route.Provider.Name, targetUpstreamModelID, upstreamResp.StatusCode, requestLogError(r, retryErr), requestLogError(r, readErr))
 		if readErr != nil {
 			message := fmt.Sprintf("BYOK 重试失败，原始上游 HTTP %d 错误正文读取失败或超过 %d 字节，无法完整恢复", upstreamResp.StatusCode, maxOfficialErrorBodyBytes)
 			restoreBody, _ = json.Marshal(map[string]any{"error": map[string]any{"message": message}})
@@ -222,7 +222,7 @@ func (s *Server) executeBYOKWithRetries(
 		}
 		if strippedBody, strippedKeys, rules := tryStripUnsupportedBYOKParams(upstreamBody, snippet); len(strippedKeys) > 0 {
 			log.Printf("[ProxyServer] BYOK 上游拒绝可选参数 %v，自动剥离并重试 provider=%s model=%s",
-				requestLogValue(r, strippedKeys), route.Provider.Name, targetUpstreamModelID)
+				requestLogValue(r, fmt.Sprint(strippedKeys)), route.Provider.Name, targetUpstreamModelID)
 			if attemptRetry(strippedBody, "unsupported_parameters") {
 				s.cacheUnsupportedBYOKParams(route.Provider, targetUpstreamModelID, rules)
 			}

@@ -2,7 +2,6 @@ package proxy
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
@@ -16,47 +15,6 @@ func (s *Server) handleOfficialRequest(w http.ResponseWriter, r *http.Request) {
 	defer s.activeReqs.Add(-1)
 
 	newOfficialPipeline(s, w, r).run()
-}
-
-// applyOfficialActivityAttribution 复用执行时捕获的身份，不在终态重新解析路由。
-// 空串显式表示未知/已清除，防止前端合并同一请求时沿用上一账号的决策。
-func applyOfficialActivityAttribution(log *model.ActivityLog, attribution model.SessionAttribution) {
-	identity, _ := json.Marshal(map[string]string{
-		"requested_model_id": attribution.RequestedModelID,
-		"upstream_model_id":  attribution.UpstreamModelID,
-		"response_model_id":  attribution.ResponseModelID,
-	})
-	identityJSON := string(identity)
-	log.ModelIdentityJSON = &identityJSON
-	log.RoutingStrategy = nonEmptyString(attribution.RoutingStrategy)
-
-	var metadata map[string]any
-	if log.ExtraMetadataJSON != nil {
-		_ = json.Unmarshal([]byte(*log.ExtraMetadataJSON), &metadata)
-	}
-	if metadata == nil {
-		metadata = make(map[string]any)
-	}
-	if _, ok := metadata["usage_complete"]; !ok {
-		metadata["usage_complete"] = false
-		metadata["usage_semantics_version"] = 1
-		metadata["pricing_matched"] = false
-		metadata["cost_lower_bound"] = true
-	}
-	metadata["requested_model_id"] = attribution.RequestedModelID
-	metadata["upstream_model_id"] = attribution.UpstreamModelID
-	metadata["response_model_id"] = attribution.ResponseModelID
-	metadata["routing_strategy"] = attribution.RoutingStrategy
-	if attribution.DecisionReasonCode != "" {
-		metadata["decision_reason_code"] = attribution.DecisionReasonCode
-	} else {
-		delete(metadata, "decision_reason_code")
-	}
-	metadata["decision_reason"] = attribution.DecisionReason
-	delete(metadata, "relay_category")
-	raw, _ := json.Marshal(metadata)
-	metadataJSON := string(raw)
-	log.ExtraMetadataJSON = &metadataJSON
 }
 
 func accountEmailOf(acc *model.AccountInfo) string {

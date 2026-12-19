@@ -16,6 +16,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/sse"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 // 宿主由已附着的 CDP 会话提供，不接受网页 payload 自报身份。
@@ -35,7 +36,6 @@ type studioAuxiliaryLogSpec struct {
 	path                string
 	compressionState    string
 	purposeSubtype      string
-	operationIDKey      string
 	errorSourceFallback string
 	actionEn            string
 }
@@ -46,7 +46,6 @@ var (
 		path:                "/studio/prompt-optimize",
 		compressionState:    string(requestctx.CompressionStatePromptOptimize),
 		purposeSubtype:      string(requestctx.CompressionStatePromptOptimize),
-		operationIDKey:      "prompt_optimize_operation_id",
 		errorSourceFallback: "PROMPT_OPTIMIZE",
 		actionEn:            "Prompt optimization",
 	}
@@ -55,7 +54,6 @@ var (
 		path:                "/studio/session-title",
 		compressionState:    string(requestctx.CompressionStateTitleGeneration),
 		purposeSubtype:      requestctx.StudioSessionTitlePurposeSubtype,
-		operationIDKey:      "title_generation_operation_id",
 		errorSourceFallback: "SESSION_TITLE",
 		actionEn:            "Session title generation",
 	}
@@ -131,6 +129,17 @@ func recordSessionTitleAttempt(
 	recordStudioAuxiliaryAttempt(s, studioAuxLogSpecSessionTitle, sessionID, clientSource, operationID, attempt, generatedTitle, decision, hostAccountEmail)
 }
 
+type auxiliaryMetadata struct {
+	*store.ActivityUsage
+	PurposeSubtype  string  `json:"purpose_subtype"`
+	PromptOperation *string `json:"prompt_optimize_operation_id,omitempty"`
+	TitleOperation  *string `json:"title_generation_operation_id,omitempty"`
+	Strategy        string  `json:"routing_strategy,omitempty"`
+	ReasonCode      string  `json:"decision_reason_code,omitempty"`
+	Reason          string  `json:"decision_reason,omitempty"`
+	Title           string  `json:"generated_title,omitempty"`
+}
+
 func recordStudioAuxiliaryAttempt(
 	s *StudioService,
 	spec studioAuxiliaryLogSpec,
@@ -168,28 +177,27 @@ func recordStudioAuxiliaryAttempt(
 		row.ErrorSource, row.ErrorMessage = &source, &message
 	}
 	success := attempt.Err == nil && attempt.StatusCode >= http.StatusOK && attempt.StatusCode < http.StatusBadRequest
-	meta := map[string]any{
-		"purpose_subtype":         spec.purposeSubtype,
-		spec.operationIDKey:       operationID,
-		"usage_semantics_version": 1,
-		"pricing_matched":         false,
-		"cost_lower_bound":        true,
+	meta := &auxiliaryMetadata{PurposeSubtype: spec.purposeSubtype}
+	if spec.compressionState == string(requestctx.CompressionStatePromptOptimize) {
+		meta.PromptOperation = &operationID
+	} else {
+		meta.TitleOperation = &operationID
 	}
 	if decision != nil {
 		row.IsRelayed = decision.IsRelayed
 		if strat := strings.TrimSpace(string(decision.Strategy)); strat != "" {
 			row.RoutingStrategy = &strat
-			meta["routing_strategy"] = strat
+			meta.Strategy = strat
 		}
 		if code := strings.TrimSpace(decision.ReasonCode); code != "" {
-			meta["decision_reason_code"] = code
+			meta.ReasonCode = code
 		}
 		if reason := strings.TrimSpace(decision.Reason); reason != "" {
-			meta["decision_reason"] = reason
+			meta.Reason = reason
 		}
 	}
 	if title := truncateLogTitle(generatedTitle); title != "" && success {
-		meta["generated_title"] = title
+		meta.Title = title
 	}
 	applyAuxiliaryUsage(s, row, meta, &attempt, success)
 	encoded, _ := json.Marshal(meta)
@@ -209,12 +217,12 @@ func recordStudioAuxiliaryAttempt(
 }
 
 func applyAuxiliaryUsage(
-	s *StudioService, row *model.ActivityLog, meta map[string]any,
+	s *StudioService, row *model.ActivityLog, meta *auxiliaryMetadata,
 	attempt *auxiliary.AuxiliaryTextAttempt, success bool,
 ) {
 	usage, complete := sse.ObserveResponseUsage(attempt.ResponseBody)
 	complete = complete && success
-	meta["usage_complete"] = complete
+	meta.ActivityUsage = store.NewActivityUsage(complete)
 	if usage == nil {
 		return
 	}
@@ -239,17 +247,6 @@ func applyAuxiliaryUsage(
 	if snapshot == nil || !hasPricedUsage {
 		return
 	}
-	value := func(p *int) int64 {
-		if p == nil {
-			return 0
-		}
-		return int64(*p)
-	}
-	estimate := snapshot.EstimateCostWithKeys(snapshot.ModelIdentities().UsagePriceKeys(attempt.ModelID, row.IsOfficialPassthrough, nil),
-		value(row.InputTokens), value(row.OutputTokens), value(row.CacheReadTokens), value(row.CacheWriteTokens), value(row.ReasoningTokens))
-	meta["pricing_revision"], meta["pricing_matched"] = snapshot.Revision(), estimate.Matched
-	meta["cost_lower_bound"] = !complete || !estimate.Complete
-	if estimate.Matched {
-		meta["pricing_key"], meta["cost_usd"], meta["savings_usd"] = estimate.Key, estimate.CostUSD, estimate.SavingsUSD
-	}
+	keys := snapshot.ModelIdentities().UsagePriceKeys(attempt.ModelID, row.IsOfficialPassthrough, nil)
+	meta.ApplyEstimate(snapshot.Revision(), snapshot.EstimateActivityCost(keys, row))
 }

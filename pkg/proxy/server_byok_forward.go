@@ -207,7 +207,7 @@ func (p *byokPipeline) prepareExecution() bool {
 
 	upstreamURL, err := byok.BuildUpstreamURL(route.Provider, route.ProviderModelID, p.in.stream)
 	if err != nil {
-		log.Printf("[ProxyServer] Provider 上游地址组装失败: %v", requestLogValue(p.in.r, err))
+		log.Printf("[ProxyServer] Provider 上游地址组装失败: %v", requestLogError(p.in.r, err))
 		return p.abortWithHTTP(http.StatusBadGateway, model.ErrorSourceStudioProxy, err, "上游地址组装失败: "+err.Error())
 	}
 	p.upstreamURL = upstreamURL
@@ -225,7 +225,7 @@ func (p *byokPipeline) prepareExecution() bool {
 	}
 	exec, err := codec.ResolveExecution(cfg, route.Variant, byok.ExtractParameterOverridesFromRoot(controlRoot, wantsImageOutput))
 	if err != nil {
-		log.Printf("[ProxyServer] 执行参数解析失败 variant=%s: %v", route.VariantID, requestLogValue(p.in.r, err))
+		log.Printf("[ProxyServer] 执行参数解析失败 variant=%s: %v", route.VariantID, requestLogError(p.in.r, err))
 		return p.abortWithHTTP(http.StatusBadRequest, model.ErrorSourceStudioProxy, err, "执行参数解析失败: "+err.Error())
 	}
 	p.exec = exec
@@ -235,7 +235,7 @@ func (p *byokPipeline) prepareExecution() bool {
 	if requestctx.NeedsInputTokenBudgetCheck(route.Provider, *route.Binding) {
 		fullRoot := decodeJSONObject(p.in.bodyBytes)
 		if budgetErr := requestctx.ValidateInputTokenBudget(route.Provider, *route.Binding, fullRoot, exec.ExtraBody); budgetErr != nil {
-			log.Printf("[ProxyServer] 输入 Token 预检拒绝 provider=%s: %v", route.Provider.Name, requestLogValue(p.in.r, budgetErr))
+			log.Printf("[ProxyServer] 输入 Token 预检拒绝 provider=%s: %v", route.Provider.Name, requestLogError(p.in.r, budgetErr))
 			return p.abortWithHTTP(http.StatusBadRequest, model.ErrorSourceStudioProxy, budgetErr, budgetErr.Error())
 		}
 	}
@@ -319,7 +319,7 @@ func (p *byokPipeline) buildUpstreamPayload() bool {
 		_, _ = p.server.thoughtSignatures.PrepareRequest(sessionID, p.thoughtScopeKey, nil)
 		neutralReq, parseErr := codec.ParseInboundRequestWithDiagnostics(p.in.bodyBytes, p.in.stream, p.diag, p.downstream)
 		if parseErr != nil {
-			log.Printf("[ProxyServer] 入站请求归一失败 variant=%s: %v", route.VariantID, requestLogValue(p.in.r, parseErr))
+			log.Printf("[ProxyServer] 入站请求归一失败 variant=%s: %v", route.VariantID, requestLogError(p.in.r, parseErr))
 			status := http.StatusBadRequest
 			if json.Valid(p.in.bodyBytes) {
 				status = http.StatusUnprocessableEntity
@@ -364,7 +364,7 @@ func (p *byokPipeline) buildUpstreamPayload() bool {
 			}
 		}
 		if err != nil {
-			log.Printf("[ProxyServer] 上游请求体构造失败 variant=%s: %v", route.VariantID, requestLogValue(p.in.r, err))
+			log.Printf("[ProxyServer] 上游请求体构造失败 variant=%s: %v", route.VariantID, requestLogError(p.in.r, err))
 			return p.abortWithHTTP(http.StatusBadGateway, model.ErrorSourceStudioAdapter, err, "上游请求体构造失败: "+err.Error())
 		}
 	} else {
@@ -374,7 +374,7 @@ func (p *byokPipeline) buildUpstreamPayload() bool {
 
 	if policyErr := p.diag.CheckLossPolicy(model.ParseToolLossPolicy(
 		p.in.r.Header.Get("X-Antigravity-Tool-Loss-Policy"))); policyErr != nil {
-		log.Printf("[ProxyServer] 工具丢失门禁拒绝 variant=%s: %v", route.VariantID, requestLogValue(p.in.r, policyErr))
+		log.Printf("[ProxyServer] 工具丢失门禁拒绝 variant=%s: %v", route.VariantID, requestLogError(p.in.r, policyErr))
 		return p.abortWithHTTP(http.StatusUnprocessableEntity, model.ErrorSourceStudioAdapter, policyErr, policyErr.Error())
 	}
 
@@ -394,7 +394,7 @@ func (p *byokPipeline) sendWithRetries() (*http.Response, bool) {
 	client := network.ProviderGenerationClient(p.server.generationHTTPClient(nil))
 	upstreamURL, googleToken, err := p.server.getClientRegistry().ResolveGoogleServiceAccountAuth(p.in.r.Context(), client, p.route.Provider, p.upstreamURL)
 	if err != nil {
-		log.Printf("[ProxyServer] Provider 服务账号鉴权失败 provider=%s: %v", p.route.Provider.Name, requestLogValue(p.in.r, err))
+		log.Printf("[ProxyServer] Provider 服务账号鉴权失败 provider=%s: %v", p.route.Provider.Name, requestLogError(p.in.r, err))
 		return nil, p.abortWithHTTP(http.StatusBadGateway, model.ErrorSourceUpstreamAuth, err, err.Error())
 	}
 	p.upstreamURL = upstreamURL
@@ -509,7 +509,7 @@ func (p *byokPipeline) sendUpstreamWithBody(bodyBytes []byte) (*http.Response, b
 	case upstreamErrRequestBuild:
 		return nil, p.abortWithHTTP(http.StatusInternalServerError, model.ErrorSourceStudioProxy, sendErr.err, "无法创建上游请求: "+sendErr.Error())
 	default:
-		log.Printf("[ProxyServer] BYOK 上游请求失败 provider=%s: %v", p.route.Provider.Name, requestLogValue(p.in.r, sendErr.err))
+		log.Printf("[ProxyServer] BYOK 上游请求失败 provider=%s: %v", p.route.Provider.Name, requestLogError(p.in.r, sendErr.err))
 		source, statusCode, message := model.ErrorSourceUpstreamTransport, http.StatusBadGateway, "上游服务不可达: "+sendErr.Error()
 		if errors.Is(p.in.r.Context().Err(), context.Canceled) {
 			source, statusCode, message = model.ErrorSourceRequestCancelled, model.StatusClientClosedRequest, "客户端取消了请求"

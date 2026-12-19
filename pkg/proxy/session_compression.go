@@ -15,6 +15,17 @@ const (
 	maxTrackedCompressionSessions = 512
 )
 
+// SavedTokens 为零时仍需写出，与尚未观察到压缩结果区分。
+type compressionMetadata struct {
+	JustHappened    bool   `json:"compression_just_happened,omitempty"`
+	BeforeTokens    int64  `json:"compression_before_tokens,omitempty"`
+	BeforeEstimated bool   `json:"compression_before_estimated,omitempty"`
+	AfterTokens     int64  `json:"compression_after_tokens,omitempty"`
+	SavedTokens     *int64 `json:"compression_saved_tokens,omitempty"`
+	TaskLogID       string `json:"compression_task_log_id,omitempty"`
+	SummaryTokens   int64  `json:"compression_summary_tokens,omitempty"`
+}
+
 type sessionContextSample struct {
 	ctxTokens int64
 	updatedAt time.Time
@@ -90,7 +101,7 @@ func sseMetricsContextAndOutputTokens(metrics *sse.SSEMetrics) (ctxTokens, outpu
 }
 
 func (t *sessionCompressionTracker) record(
-	metaMap map[string]any,
+	meta *compressionMetadata,
 	logID string,
 	purpose requestctx.RequestPurposeInfo,
 	sessionID string,
@@ -99,7 +110,7 @@ func (t *sessionCompressionTracker) record(
 	success bool,
 	now time.Time,
 ) *compressionTaskPatch {
-	if t == nil || metaMap == nil {
+	if t == nil || meta == nil {
 		return nil
 	}
 	ctxTokens, outputTokens := sseMetricsContextAndOutputTokens(metrics)
@@ -115,7 +126,7 @@ func (t *sessionCompressionTracker) record(
 	t.pruneLocked(now)
 
 	if purpose.CompressionState == requestctx.CompressionStateCompressionTask {
-		t.recordCompressionTaskLocked(metaMap, logID, purpose, sessionID, ctxTokens, outputTokens, success, now)
+		t.recordCompressionTaskLocked(meta, logID, purpose, sessionID, ctxTokens, outputTokens, success, now)
 		return nil
 	}
 	if !success || isAuxTask || isSubagent || sessionID == "" || ctxTokens <= 0 {
@@ -137,17 +148,17 @@ func (t *sessionCompressionTracker) record(
 
 	delete(t.pending, sessionID)
 	savedTokens := max(int64(0), pending.beforeTokens-ctxTokens)
-	metaMap["compression_just_happened"] = true
-	metaMap["compression_before_tokens"] = pending.beforeTokens
+	meta.JustHappened = true
+	meta.BeforeTokens = pending.beforeTokens
 	if pending.estimated {
-		metaMap["compression_before_estimated"] = true
+		meta.BeforeEstimated = true
 	}
-	metaMap["compression_after_tokens"] = ctxTokens
-	metaMap["compression_saved_tokens"] = savedTokens
+	meta.AfterTokens = ctxTokens
+	meta.SavedTokens = &savedTokens
 	if pending.logID == "" {
 		return nil
 	}
-	metaMap["compression_task_log_id"] = pending.logID
+	meta.TaskLogID = pending.logID
 	return &compressionTaskPatch{
 		logID: pending.logID,
 		patch: map[string]int64{
@@ -158,7 +169,7 @@ func (t *sessionCompressionTracker) record(
 }
 
 func (t *sessionCompressionTracker) recordCompressionTaskLocked(
-	metaMap map[string]any,
+	meta *compressionMetadata,
 	logID string,
 	purpose requestctx.RequestPurposeInfo,
 	sessionID string,
@@ -180,13 +191,13 @@ func (t *sessionCompressionTracker) recordCompressionTaskLocked(
 		}
 	}
 	if beforeTokens > 0 {
-		metaMap["compression_before_tokens"] = beforeTokens
+		meta.BeforeTokens = beforeTokens
 		if beforeEstimated {
-			metaMap["compression_before_estimated"] = true
+			meta.BeforeEstimated = true
 		}
 	}
 	if outputTokens > 0 {
-		metaMap["compression_summary_tokens"] = outputTokens
+		meta.SummaryTokens = outputTokens
 	}
 	if success && logID != "" && targetSession != "" && beforeTokens > 0 {
 		t.pending[targetSession] = &pendingCompressionState{
@@ -199,7 +210,7 @@ func (t *sessionCompressionTracker) recordCompressionTaskLocked(
 }
 
 func (s *Server) applySessionCompressionMetadata(
-	metaMap map[string]any,
+	meta *compressionMetadata,
 	logID string,
 	purpose requestctx.RequestPurposeInfo,
 	sessionID string,
@@ -211,7 +222,7 @@ func (s *Server) applySessionCompressionMetadata(
 		return nil
 	}
 	return s.sessionCompressions.record(
-		metaMap,
+		meta,
 		logID,
 		purpose,
 		sessionID,

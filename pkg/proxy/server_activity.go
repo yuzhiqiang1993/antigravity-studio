@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -12,6 +14,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/sse"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 func nonEmptyString(value string) *string {
@@ -147,13 +150,12 @@ func (s *Server) recordPendingActivity(reqID, method, path, sessionID, clientSou
 			pending.ModelIdentityJSON = nonEmptyString(string(identity))
 		}
 	}
-	metaMap := s.activityUsageMetadata(modelID, nil, false, false)
+	meta := &activityMetadata{ActivityUsage: store.NewActivityUsage(false)}
 	if purpose != nil {
-		requestctx.ApplyPurposeToMetadata(metaMap, *purpose)
+		meta.PurposeMetadata = purpose.Metadata()
 	}
-	metadata, _ := json.Marshal(metaMap)
-	encoded := string(metadata)
-	pending.ExtraMetadataJSON = &encoded
+	metadata, _ := json.Marshal(meta)
+	pending.ExtraMetadataJSON = new(string(metadata))
 	s.enqueueActivity(pending, nil)
 }
 
@@ -250,9 +252,13 @@ func (s *Server) activityPersistenceEnabled() bool {
 	return snap == nil || snap.ActivityPersistenceEnabled
 }
 
+func requestLogError(r *http.Request, err error) string {
+	return requestLogValue(r, fmt.Sprint(err))
+}
+
 // requestLogValue 不让 Studio 辅助请求的错误正文、URL 或响应片段进入普通进程日志。
 // 开发者模式的原文采集仍由有界 payload 单独控制。
-func requestLogValue(r *http.Request, value any) any {
+func requestLogValue(r *http.Request, value string) string {
 	if purpose, ok := isStudioAuxiliaryHeader(r); ok {
 		return "[" + purpose + " details omitted]"
 	}
@@ -282,38 +288,29 @@ func (s *Server) enqueueActivity(log *model.ActivityLog, payload *model.Activity
 }
 
 // activityUsageMetadata prices one observed attempt, never an aggregate across retries.
-func (s *Server) activityUsageMetadata(modelID string, metrics *sse.SSEMetrics, complete, official bool) map[string]any {
-	return s.activityUsageMetadataWithIdentity(modelID, nil, metrics, complete, official, requestctx.RequestPurposeInfo{})
-}
-
-func (s *Server) activityUsageMetadataWithIdentity(modelID string, identity *model.ActivityModelIdentity, metrics *sse.SSEMetrics, complete, official bool, purpose requestctx.RequestPurposeInfo) map[string]any {
+func (s *Server) activityUsageMetadata(modelID string, identity *model.ActivityModelIdentity, metrics *sse.SSEMetrics, complete, official bool, purpose requestctx.RequestPurposeInfo) *activityMetadata {
 	usageComplete := metrics != nil && metrics.UsageComplete && complete
-	metadata := map[string]any{
-		"usage_semantics_version": 1,
-		"usage_complete":          usageComplete,
-		"pricing_matched":         false,
-		"cost_lower_bound":        true,
-	}
+	metadata := &activityMetadata{ActivityUsage: store.NewActivityUsage(usageComplete), PurposeMetadata: purpose.Metadata()}
 	if metrics == nil {
 		return metadata
 	}
 	if len(metrics.ToolCalls) > 0 {
-		metadata["tool_calls"] = metrics.ToolCalls
+		metadata.ToolCalls = metrics.ToolCalls
 	}
 	if metrics.SpeedMetricsVersion == sse.SpeedMetricsVersionGeneration &&
 		metrics.SpeedUnmeasurableReason == nil &&
 		metrics.TokensPerSecond > 0 &&
 		metrics.SpeedPrecision != "" {
-		metadata["speed_precision"] = metrics.SpeedPrecision
+		metadata.SpeedPrecision = metrics.SpeedPrecision
 	}
 	if id := codec.SafeResponseID(metrics.ResponseID); id != "" {
-		metadata["response_id"] = id
+		metadata.ResponseID = id
 	}
 	if metrics.GeneratedImageCount > 0 {
-		metadata["generated_image_count"] = metrics.GeneratedImageCount
+		metadata.GeneratedImageCount = metrics.GeneratedImageCount
 	}
 	if metrics.GeneratedImageMimeType != "" {
-		metadata["generated_image_mime_type"] = metrics.GeneratedImageMimeType
+		metadata.GeneratedImageMimeType = metrics.GeneratedImageMimeType
 	}
 	if requestctx.IsStudioAuxiliaryPurposeInfo(purpose) {
 		usage := metrics.UpstreamUsage
@@ -326,29 +323,13 @@ func (s *Server) activityUsageMetadataWithIdentity(modelID string, identity *mod
 	if catalog := s.GetPricingCatalog(); catalog != nil {
 		// All candidate lookups and the recorded revision must use one immutable snapshot.
 		snapshot := catalog.Snapshot()
-		metadata["pricing_revision"] = snapshot.Revision()
 		keys := snapshot.ModelIdentities().UsagePriceKeys(modelID, official, identity)
-		if !official && identity.BYOKPriceSuffix() == "" && strings.TrimSpace(modelID) != "" {
-			hasModelID := false
-			for _, k := range keys {
-				if k == modelID {
-					hasModelID = true
-					break
-				}
-			}
-			if !hasModelID {
-				keys = append(keys, modelID)
-			}
+		if !official && identity.BYOKPriceSuffix() == "" && strings.TrimSpace(modelID) != "" && !slices.Contains(keys, modelID) {
+			keys = append(keys, modelID)
 		}
 		estimate := snapshot.EstimateCostWithKeys(keys, int64(metrics.InputTokens), int64(metrics.OutputTokens),
 			int64(metrics.CacheReadTokens), int64(metrics.CacheWriteTokens), int64(metrics.ReasoningTokens))
-		metadata["pricing_matched"] = estimate.Matched
-		metadata["cost_lower_bound"] = !usageComplete || !estimate.Complete
-		if estimate.Matched {
-			metadata["pricing_key"] = estimate.Key
-			metadata["cost_usd"] = estimate.CostUSD
-			metadata["savings_usd"] = estimate.SavingsUSD
-		}
+		metadata.ApplyEstimate(snapshot.Revision(), estimate)
 	}
 	return metadata
 }
