@@ -13,6 +13,23 @@ import (
 //
 // 本模块填补 Go 侧"有 ReasoningProfile 字段却从不参与路由"的空洞。
 
+const (
+	AnthropicMinThinkingBudget = 1024
+	AnthropicDefaultMaxTokens  = 4096
+)
+
+// AnthropicMaxTokens 在显式预算挤满输出上限时为正文预留默认的输出空间。
+func AnthropicMaxTokens(requested *int, budget int) int {
+	limit := AnthropicDefaultMaxTokens
+	if requested != nil {
+		limit = *requested
+	}
+	if budget > 0 && limit <= budget {
+		return budget + AnthropicDefaultMaxTokens
+	}
+	return limit
+}
+
 // ReasoningMapping 单条推理映射。
 type ReasoningMapping struct {
 	Kind  string `json:"kind"`
@@ -61,7 +78,7 @@ func protocolValue(level ReasoningLevel) string {
 func anthropicBudget(level ReasoningLevel) int {
 	switch level {
 	case ReasoningLevelLow:
-		return 1024
+		return AnthropicMinThinkingBudget
 	case ReasoningLevelMedium:
 		return 4096
 	case ReasoningLevelHigh:
@@ -71,7 +88,7 @@ func anthropicBudget(level ReasoningLevel) int {
 	case ReasoningLevelMax:
 		return 32768
 	default:
-		return 1024
+		return AnthropicMinThinkingBudget
 	}
 }
 
@@ -152,7 +169,7 @@ func IsReasoningMappingSupported(protocol ProviderProtocol, mapping ReasoningMap
 			if !ok {
 				return false
 			}
-			if !(budget >= 1024 || budget == -1) {
+			if !(budget >= AnthropicMinThinkingBudget || budget == -1) {
 				return false
 			}
 			// 预算必须严格小于输出上限

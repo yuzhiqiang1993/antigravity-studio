@@ -218,7 +218,7 @@ func (p *byokPipeline) prepareExecution() bool {
 		return p.abortWithHTTP(http.StatusInternalServerError, model.ErrorSourceStudioProxy, errors.New(msg), msg)
 	}
 
-	controlRoot := decodeJSONControlRoot(p.in.bodyBytes)
+	controlRoot := jsonwire.ParseObject(p.in.bodyBytes)
 	if route.Variant.Fast {
 		if err := validateFastRequest(controlRoot, p.in.r.Header, route.Provider, wantsImageOutput); err != nil {
 			return p.abortWithHTTP(http.StatusBadRequest, model.ErrorSourceStudioProxy, err, err.Error())
@@ -232,13 +232,10 @@ func (p *byokPipeline) prepareExecution() bool {
 	p.exec = exec
 	p.onResolved(route, exec, "")
 
-	// 输入 Token 本地预检：仅在协议与绑定实际开启预算闸门时才解码完整请求体。
-	if requestctx.NeedsInputTokenBudgetCheck(route.Provider, *route.Binding) {
-		fullRoot := decodeJSONObject(p.in.bodyBytes)
-		if budgetErr := requestctx.ValidateInputTokenBudget(route.Provider, *route.Binding, fullRoot, exec.ExtraBody); budgetErr != nil {
-			log.Printf("[ProxyServer] 输入 Token 预检拒绝 provider=%s: %v", route.Provider.Name, requestLogError(p.in.r, budgetErr))
-			return p.abortWithHTTP(http.StatusBadRequest, model.ErrorSourceStudioProxy, budgetErr, budgetErr.Error())
-		}
+	// 预检与覆盖参数使用同一份字段索引，只有启用预算检查时才读取消息块。
+	if budgetErr := requestctx.ValidateInputTokenBudget(route.Provider, *route.Binding, controlRoot, exec.ExtraBody); budgetErr != nil {
+		log.Printf("[ProxyServer] 输入 Token 预检拒绝 provider=%s: %v", route.Provider.Name, requestLogError(p.in.r, budgetErr))
+		return p.abortWithHTTP(http.StatusBadRequest, model.ErrorSourceStudioProxy, budgetErr, budgetErr.Error())
 	}
 
 	p.downstream = codec.DetectDownstreamProtocol(p.in.r.URL.Path)
@@ -270,16 +267,17 @@ func (p *byokPipeline) prepareExecution() bool {
 }
 
 // Fast 变体明确申请付费档。遇到相冲突的显式设置时，在发送前告知调用方。
-func validateFastRequest(root map[string]any, header http.Header, provider model.Provider, image bool) error {
+func validateFastRequest(root jsonwire.Object, header http.Header, provider model.Provider, image bool) error {
 	if root == nil || image {
 		return errors.New("Fast 版本仅支持 GPT 对话请求")
 	}
-	payload, _ := root["request"].(map[string]any)
-	for _, src := range []map[string]any{root, payload} {
-		extra, _ := src["extra_body"].(map[string]any)
-		camel, _ := src["extraBody"].(map[string]any)
-		for _, obj := range []map[string]any{src, extra, camel} {
-			if tier := obj["service_tier"]; tier != nil && tier != "fast" && tier != codec.OpenAIFastTier {
+	for _, src := range []jsonwire.Object{root, root.Object("request")} {
+		for _, obj := range []jsonwire.Object{src, src.Object("extra_body"), src.Object("extraBody")} {
+			if !obj.Present("service_tier") {
+				continue
+			}
+			tier, _ := obj.String("service_tier")
+			if tier != model.OpenAILegacyFastTier && tier != model.OpenAIFastTier {
 				return errors.New("service_tier 与所选 Fast 版本冲突")
 			}
 		}
@@ -287,7 +285,7 @@ func validateFastRequest(root map[string]any, header http.Header, provider model
 	effective := header.Clone()
 	network.ApplyProviderHeaders(effective, provider)
 	for _, tier := range effective.Values(model.HeaderOpenAIServiceTier) {
-		if tier != "fast" && tier != codec.OpenAIFastTier {
+		if tier != model.OpenAILegacyFastTier && tier != model.OpenAIFastTier {
 			return errors.New("OpenAI-Service-Tier 与所选 Fast 版本冲突")
 		}
 	}
@@ -452,7 +450,7 @@ func (p *byokPipeline) doSendUpstreamWithStream(bodyBytes []byte, stream bool, r
 
 func outgoingFastServiceTier(bodyBytes []byte, inboundReq *http.Request, route *byok.BYOKRoute) string {
 	if route != nil && route.Variant != nil && route.Variant.Fast {
-		return codec.OpenAIFastTier
+		return model.OpenAIFastTier
 	}
 	if bytes.Contains(bodyBytes, []byte(`"service_tier"`)) {
 		if fields, ok := jsonwire.IndexObject(bodyBytes, 0); ok {
@@ -460,8 +458,8 @@ func outgoingFastServiceTier(bodyBytes []byte, inboundReq *http.Request, route *
 				var tier string
 				if json.Unmarshal(span.Raw, &tier) == nil {
 					switch strings.ToLower(strings.TrimSpace(tier)) {
-					case "priority", "fast":
-						return codec.OpenAIFastTier
+					case model.OpenAIFastTier, model.OpenAILegacyFastTier:
+						return model.OpenAIFastTier
 					}
 				}
 			}
@@ -471,8 +469,8 @@ func outgoingFastServiceTier(bodyBytes []byte, inboundReq *http.Request, route *
 		headers := buildBYOKOutboundHeaders(inboundReq, route, false, false)
 		for _, tier := range headers.Values(model.HeaderOpenAIServiceTier) {
 			switch strings.ToLower(strings.TrimSpace(tier)) {
-			case "priority", "fast":
-				return codec.OpenAIFastTier
+			case model.OpenAIFastTier, model.OpenAILegacyFastTier:
+				return model.OpenAIFastTier
 			}
 		}
 	}
@@ -517,46 +515,4 @@ func (p *byokPipeline) sendUpstreamWithBody(bodyBytes []byte) (*http.Response, b
 		}
 		return nil, p.abortWithHTTP(statusCode, source, errors.New(message), message)
 	}
-}
-
-// decodeJSONControlRoot 仅解码请求体顶层（及 request 包装层）的非消息控制字段，跳过大型历史消息与内联媒体切片。
-func decodeJSONControlRoot(body []byte) map[string]any {
-	if !json.Valid(body) {
-		return nil
-	}
-	return decodeJSONControlRootValidated(body)
-}
-
-func decodeJSONControlRootValidated(body []byte) map[string]any {
-	fields, ok := jsonwire.IndexObject(body, 0)
-	if !ok {
-		return nil
-	}
-	out := make(map[string]any, len(fields))
-	for key, span := range fields {
-		if byok.IsHeavyConversationField(key) {
-			continue
-		}
-		if key == "request" {
-			if sub := decodeJSONControlRootValidated(span.Raw); sub != nil {
-				out[key] = sub
-				continue
-			}
-		}
-		var v any
-		if json.Unmarshal(span.Raw, &v) == nil {
-			out[key] = v
-		}
-	}
-	return out
-}
-
-// decodeJSONObject 解析请求体为 JSON 对象；非对象或解析失败时返回 nil，
-// 由调用方按"放行"处理。
-func decodeJSONObject(body []byte) map[string]any {
-	var root map[string]any
-	if err := json.Unmarshal(body, &root); err != nil {
-		return nil
-	}
-	return root
 }

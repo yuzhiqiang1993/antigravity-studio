@@ -71,6 +71,8 @@ func (i *ActivityModelIdentity) GenerationCacheCoverage() (reportedRead, reporte
 
 // BYOK 服务档同时用于计价键、用量分组和延迟分组。
 const (
+	OpenAIFastTier            = "priority"
+	OpenAILegacyFastTier      = "fast"
 	BYOKFastSuffix            = "#fast"
 	BYOKUnconfirmedFastSuffix = "#fast-unconfirmed"
 )
@@ -81,7 +83,7 @@ func (i *ActivityModelIdentity) BYOKPriceSuffix() string {
 		return ""
 	}
 	switch i.ResponseServiceTier {
-	case "priority", "fast":
+	case OpenAIFastTier, OpenAILegacyFastTier:
 		return BYOKFastSuffix
 	case "mixed":
 		return BYOKUnconfirmedFastSuffix

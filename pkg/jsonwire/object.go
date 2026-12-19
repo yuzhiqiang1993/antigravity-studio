@@ -128,6 +128,14 @@ func (f Object) Bool(keys ...string) (bool, bool) {
 	return false, false
 }
 
+// BoolPtr 让能力探测区分明确不支持和服务商没有声明。
+func (f Object) BoolPtr(keys ...string) *bool {
+	if v, ok := f.Bool(keys...); ok {
+		return &v
+	}
+	return nil
+}
+
 // Scalar 只接受能无条件编码的标量。复合对象和浮点数仍需单独检查编码错误。
 func Scalar[T ~string | ~int | ~int64 | ~bool](value T) json.RawMessage {
 	raw, _ := json.Marshal(value)

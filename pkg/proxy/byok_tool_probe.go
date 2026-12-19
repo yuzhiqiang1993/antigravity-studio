@@ -437,7 +437,10 @@ func replayToolProbeTurn(protocol string, body, first []byte) ([]byte, error) {
 		field = "input"
 		_ = json.Unmarshal(response["output"], &output)
 	case model.ProtocolAnthropicMessages:
-		message, err := json.Marshal(map[string]any{"role": "assistant", "content": response["content"]})
+		message, err := json.Marshal(struct {
+			Content json.RawMessage `json:"content"`
+			Role    string          `json:"role"`
+		}{Content: response["content"], Role: "assistant"})
 		if err != nil {
 			return nil, err
 		}

@@ -94,7 +94,7 @@ func (o *DefaultStreamObserver) observeUsageStatus(root, effective map[string]an
 	// Responses 只采信最终事件或非流式回包，忽略 created 中的预设档位。
 	if responsesTerminal || (eventType == "" && (!statusNonCompleted || knownIncomplete)) {
 		switch tier := codec.StringValue(effective, "service_tier"); tier {
-		case "priority", "fast", "default":
+		case model.OpenAIFastTier, model.OpenAILegacyFastTier, "default":
 			o.serviceTier = tier
 		}
 	}

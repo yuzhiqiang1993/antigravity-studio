@@ -184,7 +184,7 @@ func (s *Server) executeBYOKWithRetries(
 			route.Provider.Name, targetUpstreamModelID, upstreamResp.StatusCode, requestLogError(r, retryErr), requestLogError(r, readErr))
 		if readErr != nil {
 			message := fmt.Sprintf("BYOK 重试失败，原始上游 HTTP %d 错误正文读取失败或超过 %d 字节，无法完整恢复", upstreamResp.StatusCode, maxOfficialErrorBodyBytes)
-			restoreBody, _ = json.Marshal(map[string]any{"error": map[string]any{"message": message}})
+			restoreBody, _ = json.Marshal(gatewayErrorEnvelope{Error: gatewayErrorDetail{Message: message}})
 			upstreamResp = &http.Response{
 				StatusCode:    http.StatusBadGateway,
 				Header:        http.Header{model.HeaderContentType: {model.ContentTypeJSON}},

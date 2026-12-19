@@ -1,9 +1,11 @@
 package requestctx
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -22,8 +24,8 @@ import (
 // inputBudgetProtectedHeadroomTokens 估算值的固定保护余量。
 const inputBudgetProtectedHeadroomTokens int64 = 256
 
-// NeedsInputTokenBudgetCheck 判断当前 Provider 与模型绑定是否启用了本地输入 Token 预算闸门。
-func NeedsInputTokenBudgetCheck(provider model.Provider, binding model.ProviderModelBinding) bool {
+// needsInputTokenBudgetCheck 判断当前 Provider 与模型绑定是否启用了本地输入 Token 预算闸门。
+func needsInputTokenBudgetCheck(provider model.Provider, binding model.ProviderModelBinding) bool {
 	if provider.Protocol != model.ProtocolOpenAIChatCompletions &&
 		provider.Protocol != model.ProtocolOpenAIResponses {
 		return false
@@ -44,19 +46,16 @@ func NeedsInputTokenBudgetCheck(provider model.Provider, binding model.ProviderM
 func ValidateInputTokenBudget(
 	provider model.Provider,
 	binding model.ProviderModelBinding,
-	root map[string]any,
-	extraBody map[string]any,
+	root, extraBody jsonwire.Object,
 ) error {
-	if !NeedsInputTokenBudgetCheck(provider, binding) {
+	if !needsInputTokenBudgetCheck(provider, binding) {
 		return nil
 	}
 	limit := binding.TokenLimits.InputTokenLimit
-	// 含图片内容时无法按字符估算，直接放行交由上游判定
-	if bodyHasImageContent(root) {
+	tokens, hasImage := estimateInputTokens(root)
+	if hasImage {
 		return nil
 	}
-
-	tokens := estimateInputTokens(root)
 	for k, v := range extraBody {
 		tokens += 8 + estimateText(k) + estimateJSONValue(v)
 	}
@@ -88,104 +87,42 @@ func bindingSupportsTokenEstimate(binding model.ProviderModelBinding) bool {
 	return false
 }
 
-// bodyHasImageContent 判定请求体是否包含图片内容。
-//
-// OpenAI 多模态图片出现在 content 数组元素的 image_url 字段中；
-// Responses 协议则用 input_image。这里同时覆盖两种形态。
-func bodyHasImageContent(root map[string]any) bool {
-	for _, key := range []string{"messages", "input"} {
-		list, _ := root[key].([]any)
-		for _, item := range list {
-			msg, _ := item.(map[string]any)
-			content, _ := msg["content"].([]any)
-			for _, part := range content {
-				block, ok := part.(map[string]any)
-				if ok && hasAnyKey(block, "image_url", "input_image", "imageUrl") {
-					return true
-				}
-			}
+// estimateInputTokens 一次扫描同时识别图片和文本。图片无法按字符估算，
+// 无论 image_url、input_image、imageUrl 的值是否为 null，均交给上游判定。
+func estimateInputTokens(root jsonwire.Object) (tokens int64, hasImage bool) {
+	tokens = 3
+	for _, key := range []string{"instructions", "system"} {
+		if s, ok := root.String(key); ok && s != "" {
+			tokens += 4 + estimateText(s)
 		}
 	}
-	return false
-}
-
-// estimateInputTokens 估算 OpenAI 协议请求输入 Token：
-//
-//	tokens = 3
-//	tokens += 4 + estimate(systemPrompt)      // system 或 instructions
-//	messages: tokens += 4 + 各 content 估算
-//	tools:   tokens += 8 + estimate(name) + estimate(description) + estimateJson(parameters)
-//
-// 调用方已排除图片，thinking 和 reasoning 块按 8 + estimate(thinking) 计。
-func estimateInputTokens(root map[string]any) int64 {
-	tokens := int64(3)
-
-	if s, ok := root["instructions"].(string); ok && s != "" {
-		tokens += 4 + estimateText(s)
-	}
-	if s, ok := root["system"].(string); ok && s != "" {
-		tokens += 4 + estimateText(s)
-	}
-
 	for _, key := range []string{"messages", "input"} {
-		list, ok := root[key].([]any)
-		if !ok {
-			continue
-		}
-		for _, item := range list {
-			msg, ok := item.(map[string]any)
-			if !ok {
-				continue
-			}
+		for _, msg := range root.Objects(key) {
 			tokens += 4
-			tokens += estimateMessageContent(msg)
-		}
-	}
-
-	if tools, ok := root["tools"].([]any); ok {
-		for _, item := range tools {
-			tool, ok := item.(map[string]any)
-			if !ok {
+			if text, ok := msg.String("content"); ok {
+				tokens += estimateText(text)
 				continue
 			}
-			tokens += 8
-			tokens += estimateText(model.FirstTrimmedMapString(tool, "name"))
-			tokens += estimateText(model.FirstTrimmedMapString(tool, "description"))
-			// tools 的 schema 可能嵌在 function / parameters / input_schema 中
-			if fn, ok := tool["function"].(map[string]any); ok {
-				tokens += estimateText(model.FirstTrimmedMapString(fn, "name"))
-				tokens += estimateText(model.FirstTrimmedMapString(fn, "description"))
-				if params, ok := fn["parameters"]; ok {
-					tokens += estimateJSONValue(params)
+			for _, block := range msg.Objects("content") {
+				if block["image_url"] != nil || block["input_image"] != nil || block["imageUrl"] != nil {
+					return 0, true
+				}
+				switch kind, _ := block.String("type"); kind {
+				case "thinking", "reasoning":
+					tokens += 8 + estimateText(block.FirstString("thinking"))
+				default:
+					tokens += estimateText(block.FirstString("text"))
 				}
 			}
 		}
 	}
-
-	return tokens
-}
-
-// estimateMessageContent 估算单条消息内容的 Token 量。
-func estimateMessageContent(msg map[string]any) int64 {
-	var tokens int64
-	switch content := msg["content"].(type) {
-	case string:
-		tokens += estimateText(content)
-	case []any:
-		for _, part := range content {
-			block, ok := part.(map[string]any)
-			if !ok {
-				continue
-			}
-			switch block["type"] {
-			case "thinking", "reasoning":
-				tokens += 8 + estimateText(model.FirstTrimmedMapString(block, "thinking"))
-			default:
-				tokens += estimateText(model.FirstTrimmedMapString(block, "text"))
-			}
+	for _, tool := range root.Objects("tools") {
+		tokens += 8 + estimateText(tool.FirstString("name")) + estimateText(tool.FirstString("description"))
+		if fn := tool.Object("function"); fn != nil {
+			tokens += estimateText(fn.FirstString("name")) + estimateText(fn.FirstString("description")) + estimateJSONValue(fn["parameters"])
 		}
 	}
-	return tokens
+	return tokens, false
 }
 
 // estimateText 按 4 字符约等于 1 Token 估算。
@@ -199,32 +136,26 @@ func estimateText(text string) int64 {
 // estimateJSONValue 递归估算 JSON 值的 Token 量。
 //
 // 每个字符串按 content.length + 2 计，对象与数组各加 2。
-func estimateJSONValue(v any) int64 {
-	switch val := v.(type) {
-	case string:
-		return int64(len(val)) + 2
-	case map[string]any:
+func estimateJSONValue(raw json.RawMessage) int64 {
+	if len(raw) == 0 {
+		return 0
+	}
+	switch raw[0] {
+	case '"':
+		value, _ := jsonwire.String(raw)
+		return int64(len(value)) + 2
+	case '{':
 		total := int64(2)
-		for k, item := range val {
-			total += int64(len(k)) + 2 + estimateJSONValue(item)
+		for key, value := range jsonwire.ViewObject(raw) {
+			total += int64(len(key)) + 2 + estimateJSONValue(value)
 		}
 		return total
-	case []any:
+	case '[':
 		total := int64(2)
-		for _, item := range val {
-			total += estimateJSONValue(item)
+		for _, value := range jsonwire.Array(raw) {
+			total += estimateJSONValue(value)
 		}
 		return total
 	}
 	return 0
-}
-
-// hasAnyKey 判定对象是否包含任一给定键。
-func hasAnyKey(obj map[string]any, keys ...string) bool {
-	for _, k := range keys {
-		if _, ok := obj[k]; ok {
-			return true
-		}
-	}
-	return false
 }

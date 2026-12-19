@@ -37,12 +37,13 @@ type toolProbeStream struct {
 
 // toolProbeStreamHistory 保留同一端点第 1 轮续接所需的原生字段，复用非流式探测的回放入口。
 type toolProbeStreamHistory struct {
-	chatReasoning map[string]*strings.Builder
-	chatDetails   []json.RawMessage
-	geminiParts   []json.RawMessage
-	anthropic     map[int]*toolProbeAnthropicBlock
-	responses     map[int]json.RawMessage
-	responseFinal []json.RawMessage
+	chatReasoning        strings.Builder
+	chatReasoningContent strings.Builder
+	chatDetails          []json.RawMessage
+	geminiParts          []json.RawMessage
+	anthropic            map[int]*toolProbeAnthropicBlock
+	responses            map[int]json.RawMessage
+	responseFinal        []json.RawMessage
 }
 
 type toolProbeAnthropicBlock struct {
@@ -282,14 +283,8 @@ func (p *toolProbeStream) observeCandidate(candidate map[string]json.RawMessage)
 	if raw := candidate["delta"]; raw == nil || json.Unmarshal(raw, &delta) != nil {
 		return
 	}
-	for _, key := range []string{"reasoning_content", "reasoning"} {
-		if text := toolProbeRawString(delta[key]); text != "" {
-			if p.history.chatReasoning == nil {
-				p.history.chatReasoning = make(map[string]*strings.Builder)
-			}
-			appendToolProbeDelta(p.history.chatReasoning, key, text)
-		}
-	}
+	p.history.chatReasoning.WriteString(toolProbeRawString(delta["reasoning"]))
+	p.history.chatReasoningContent.WriteString(toolProbeRawString(delta["reasoning_content"]))
 	var details []json.RawMessage
 	if json.Unmarshal(delta["reasoning_details"], &details) == nil {
 		p.history.chatDetails = append(p.history.chatDetails, details...)
@@ -358,26 +353,53 @@ func (p *toolProbeStream) observeResponses(root map[string]json.RawMessage, term
 	}
 }
 
+type chatProbeCall struct {
+	Function map[string]string `json:"function"`
+	ID       string            `json:"id"`
+	Type     string            `json:"type"`
+}
+
+type chatProbeMessage struct {
+	Content          *string           `json:"content"`
+	Reasoning        string            `json:"reasoning,omitempty"`
+	ReasoningContent string            `json:"reasoning_content,omitempty"`
+	Details          []json.RawMessage `json:"reasoning_details,omitempty"`
+	Calls            []chatProbeCall   `json:"tool_calls"`
+}
+
+func (p *toolProbeStream) replayChatResponse() ([]byte, error) {
+	assistant := chatProbeMessage{
+		Reasoning: p.history.chatReasoning.String(), ReasoningContent: p.history.chatReasoningContent.String(),
+		Details: p.history.chatDetails,
+		Calls: []chatProbeCall{{
+			Type: "function", ID: p.call.ToolID,
+			Function: map[string]string{"name": p.call.ToolName, "arguments": p.args.String()},
+		}},
+	}
+	if p.text.Len() != 0 {
+		assistant.Content = new(p.text.String())
+	}
+	type choice struct {
+		Finish  string           `json:"finish_reason"`
+		Message chatProbeMessage `json:"message"`
+	}
+	return json.Marshal(map[string][]choice{"choices": {{Finish: *p.finish, Message: assistant}}})
+}
+
 func (p *toolProbeStream) replayResponse() ([]byte, error) {
 	switch p.protocol {
 	case model.ProtocolOpenAIChatCompletions:
-		assistant := map[string]any{"content": nil, "tool_calls": []any{map[string]any{
-			"type": "function", "id": p.call.ToolID,
-			"function": map[string]string{"name": p.call.ToolName, "arguments": p.args.String()},
-		}}}
-		if p.text.Len() != 0 {
-			assistant["content"] = p.text.String()
-		}
-		for key, value := range p.history.chatReasoning {
-			assistant[key] = value.String()
-		}
-		if len(p.history.chatDetails) != 0 {
-			assistant["reasoning_details"] = p.history.chatDetails
-		}
-		return json.Marshal(map[string]any{"choices": []any{map[string]any{"message": assistant, "finish_reason": *p.finish}}})
+		return p.replayChatResponse()
 	case model.ProtocolGeminiGenerateContent:
-		content := map[string]any{"role": "model", "parts": p.history.geminiParts}
-		return json.Marshal(map[string]any{"candidates": []any{map[string]any{"content": content, "finishReason": *p.finish}}})
+		type content struct {
+			Parts []json.RawMessage `json:"parts"`
+			Role  string            `json:"role"`
+		}
+		type candidate struct {
+			Content content `json:"content"`
+			Finish  string  `json:"finishReason"`
+		}
+		return json.Marshal(map[string][]candidate{"candidates": {{Content: content{Role: "model", Parts: p.history.geminiParts}, Finish: *p.finish}}})
 	case model.ProtocolAnthropicMessages:
 		blocks := make([]map[string]json.RawMessage, 0, len(p.history.anthropic))
 		for _, index := range slices.Sorted(maps.Keys(p.history.anthropic)) {
@@ -394,7 +416,10 @@ func (p *toolProbeStream) replayResponse() ([]byte, error) {
 			}
 			blocks = append(blocks, block.fields)
 		}
-		return json.Marshal(map[string]any{"content": blocks, "stop_reason": *p.finish})
+		return json.Marshal(struct {
+			Content []map[string]json.RawMessage `json:"content"`
+			Stop    string                       `json:"stop_reason"`
+		}{Content: blocks, Stop: *p.finish})
 	case model.ProtocolOpenAIResponses:
 		output := p.history.responseFinal
 		if len(output) == 0 {
@@ -411,7 +436,10 @@ func (p *toolProbeStream) replayResponse() ([]byte, error) {
 				output = append(output, item)
 			}
 		}
-		return json.Marshal(map[string]any{"status": "completed", "output": output})
+		return json.Marshal(struct {
+			Output []json.RawMessage `json:"output"`
+			Status string            `json:"status"`
+		}{Output: output, Status: "completed"})
 	}
 	return nil, fmt.Errorf("工具探测缺少可回放的助手轮次")
 }

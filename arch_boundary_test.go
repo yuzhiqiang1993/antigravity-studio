@@ -27,7 +27,7 @@ var allowedImports = map[string][]string{
 	"pkg/network/nodecheck": {"pkg/limitio", "pkg/model", "pkg/network"},
 	"pkg/update":            {"pkg/limitio", "pkg/model"},
 	"pkg/pool":              {"pkg/model", "pkg/store"},
-	"pkg/catalog":           {"pkg/limitio", "pkg/model", "pkg/network"},
+	"pkg/catalog":           {"pkg/jsonwire", "pkg/limitio", "pkg/model", "pkg/network"},
 	"pkg/session":           {"pkg/jsonwire", "pkg/sqliteutil", "pkg/limitio", "pkg/model"},
 	"pkg/auxiliary":         {"pkg/limitio", "pkg/model", "pkg/network"},
 	"pkg/auth":              {"pkg/jsonwire", "pkg/limitio", "pkg/model", "pkg/network", "pkg/store"},

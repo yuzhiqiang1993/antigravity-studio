@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
@@ -133,11 +135,10 @@ func applyCatalogAuth(req *http.Request, provider model.Provider) {
 // 覆盖：顶层数组、response/result/payload 包装、data/models 数组或对象映射、
 // 直接以模型 ID 为 key 的字典，以及单个模型对象。
 func ParseModelCatalog(body []byte, protocol model.ProviderProtocol) []model.DiscoveredModelInfo {
-	var root any
-	if err := json.Unmarshal(body, &root); err != nil {
+	if !json.Valid(body) {
 		return nil
 	}
-	models := parseCatalogNode(root, protocol)
+	models := parseCatalogNode(bytes.TrimSpace(body), protocol)
 	// 按 ID 去重并保持顺序
 	seen := make(map[string]struct{}, len(models))
 	result := make([]model.DiscoveredModelInfo, 0, len(models))
@@ -154,65 +155,54 @@ func ParseModelCatalog(body []byte, protocol model.ProviderProtocol) []model.Dis
 	return result
 }
 
-func parseCatalogNode(node any, protocol model.ProviderProtocol) []model.DiscoveredModelInfo {
-	switch value := node.(type) {
-	case []any:
-		models := make([]model.DiscoveredModelInfo, 0, len(value))
-		for _, item := range value {
-			if object, ok := item.(map[string]any); ok {
-				if parsed, ok := parseCatalogModelObject(object, "", protocol); ok {
+func parseCatalogNode(raw json.RawMessage, protocol model.ProviderProtocol) []model.DiscoveredModelInfo {
+	if list := jsonwire.Array(raw); list != nil {
+		models := make([]model.DiscoveredModelInfo, 0, len(list))
+		for _, item := range list {
+			if obj := jsonwire.ViewObject(item); obj != nil {
+				if parsed, ok := parseCatalogModelObject(obj, "", protocol); ok {
 					models = append(models, parsed)
 				}
-				continue
-			}
-			if text, ok := item.(string); ok && strings.TrimSpace(text) != "" {
+			} else if text, ok := jsonwire.String(item); ok && strings.TrimSpace(text) != "" {
 				models = append(models, model.DiscoveredModelInfo{ID: normalizeModelID(text, protocol)})
 			}
 		}
 		return models
+	}
 
-	case map[string]any:
-		for _, wrapper := range []string{"response", "result", "payload"} {
-			if nested, ok := value[wrapper].(map[string]any); ok {
-				return parseCatalogNode(nested, protocol)
-			}
-		}
-		if data, exists := value["data"]; exists {
-			return parseCatalogNode(data, protocol)
-		}
-		if publisherModels, exists := value["publisherModels"]; exists {
-			return parseCatalogNode(publisherModels, protocol) // Vertex AI publisher 模型列表
-		}
-		if modelsNode, exists := value["models"]; exists {
-			if modelMap, ok := modelsNode.(map[string]any); ok {
-				return parseCatalogModelMap(modelMap, protocol)
-			}
-			return parseCatalogNode(modelsNode, protocol)
-		}
-
-		// 直接字典：{"gpt-4o": {...}, "claude-3-5": {...}}
-		if len(value) > 0 {
-			allObjects := true
-			for _, item := range value {
-				if _, ok := item.(map[string]any); !ok {
-					allObjects = false
-					break
-				}
-			}
-			if allObjects {
-				return parseCatalogModelMap(value, protocol)
-			}
-		}
-
-		if parsed, ok := parseCatalogModelObject(value, "", protocol); ok {
-			return []model.DiscoveredModelInfo{parsed}
+	obj := jsonwire.ViewObject(raw)
+	if len(obj) == 0 {
+		return nil
+	}
+	for _, key := range []string{"response", "result", "payload"} {
+		if child := obj[key]; len(child) > 0 && child[0] == '{' {
+			return parseCatalogNode(child, protocol)
 		}
 	}
-	return nil
+	for _, key := range []string{"data", "publisherModels", "models"} {
+		if child, ok := obj[key]; ok {
+			if key == "models" {
+				if models := jsonwire.ViewObject(child); models != nil {
+					return parseCatalogModelMap(models, protocol)
+				}
+			}
+			return parseCatalogNode(child, protocol)
+		}
+	}
+	// 只有所有值均为对象时，将未包装的字典视为以模型 ID 为键的目录。
+	for _, item := range obj {
+		if item[0] != '{' {
+			if parsed, ok := parseCatalogModelObject(obj, "", protocol); ok {
+				return []model.DiscoveredModelInfo{parsed}
+			}
+			return nil
+		}
+	}
+	return parseCatalogModelMap(obj, protocol)
 }
 
 // parseCatalogModelMap 解析「以模型 ID 为 key」的对象映射，按 key 排序保证输出稳定。
-func parseCatalogModelMap(modelMap map[string]any, protocol model.ProviderProtocol) []model.DiscoveredModelInfo {
+func parseCatalogModelMap(modelMap jsonwire.Object, protocol model.ProviderProtocol) []model.DiscoveredModelInfo {
 	keys := make([]string, 0, len(modelMap))
 	for key := range modelMap {
 		keys = append(keys, key)
@@ -221,7 +211,7 @@ func parseCatalogModelMap(modelMap map[string]any, protocol model.ProviderProtoc
 
 	models := make([]model.DiscoveredModelInfo, 0, len(keys))
 	for _, key := range keys {
-		if object, ok := modelMap[key].(map[string]any); ok {
+		if object := modelMap.Object(key); object != nil {
 			if parsed, ok := parseCatalogModelObject(object, key, protocol); ok {
 				models = append(models, parsed)
 			}
@@ -232,8 +222,8 @@ func parseCatalogModelMap(modelMap map[string]any, protocol model.ProviderProtoc
 	return models
 }
 
-func parseCatalogModelObject(object map[string]any, fallbackID string, protocol model.ProviderProtocol) (model.DiscoveredModelInfo, bool) {
-	id := model.FirstTrimmedMapString(object, "id", "model", "model_id", "modelId", "slug", "name")
+func parseCatalogModelObject(object jsonwire.Object, fallbackID string, protocol model.ProviderProtocol) (model.DiscoveredModelInfo, bool) {
+	id := object.FirstString("id", "model", "model_id", "modelId", "slug", "name")
 	if id == "" {
 		id = fallbackID
 	}
@@ -243,83 +233,54 @@ func parseCatalogModelObject(object map[string]any, fallbackID string, protocol 
 	id = normalizeModelID(id, protocol)
 
 	info := model.DiscoveredModelInfo{ID: id}
-	info.DisplayName = model.FirstTrimmedMapString(object, "display_name", "displayName", "label", "title")
-	if info.DisplayName == "" {
-		info.DisplayName = model.FirstTrimmedMapString(object, "name")
-	}
+	info.DisplayName = object.FirstString("display_name", "displayName", "label", "title", "name")
 	if info.DisplayName != "" {
-		trimmedDisp := strings.TrimSpace(info.DisplayName)
+		trimmedDisp := info.DisplayName
 		if trimmedDisp == id || strings.HasPrefix(trimmedDisp, "models/") || strings.HasPrefix(trimmedDisp, "publishers/") {
 			info.DisplayName = ""
 		} else if strings.Contains(id, "/") && (strings.HasSuffix(id, "/"+trimmedDisp) || strings.EqualFold(id[strings.LastIndex(id, "/")+1:], trimmedDisp)) {
 			// 上游模型 ID 包含命名空间/渠道路径（如 Vertex/gemini-4-argon），而上游给出的 name 或 display_name
 			// 仅为末尾叶子名（gemini-4-argon），丢弃了上游命名空间。置空以直接沿用完整 ID，防止前缀被移除导致同名冲突（#29）。
 			info.DisplayName = ""
-		} else {
-			info.DisplayName = trimmedDisp
 		}
 	}
-	info.Vendor = model.FirstTrimmedMapString(object, "owned_by", "ownedBy", "provider", "vendor", "organization")
+	info.Vendor = object.FirstString("owned_by", "ownedBy", "provider", "vendor", "organization")
 
 	info.ContextWindow = firstInt(object, "context_window", "contextWindow", "context_length", "contextLength", "max_context_tokens", "maxContextTokens", "max_context_length", "maxContextLength")
 	info.InputTokenLimit = firstInt(object, "input_token_limit", "inputTokenLimit", "max_input_tokens", "maxInputTokens")
 	info.MaxTokens = firstInt(object, "max_tokens", "maxTokens", "max_output_tokens", "maxOutputTokens")
 	info.OutputTokenLimit = firstInt(object, "output_token_limit", "outputTokenLimit")
 
-	info.SupportsVision = itemBool(object, "supports_vision", "supportsVision", "vision")
-	info.SupportsTools = resolveDiscoveredToolsSupport(object)
+	info.SupportsVision = object.BoolPtr("supports_vision", "supportsVision", "vision")
+	capabilities := object.Object("capabilities")
+	supportedParameters := mergeStringSlices(
+		stringSlice(object["supported_parameters"]), stringSlice(object["supportedParameters"]),
+		stringSlice(capabilities["supported_parameters"]), stringSlice(capabilities["supportedParameters"]),
+	)
+	info.SupportsTools = resolveDiscoveredToolsSupport(object, capabilities, supportedParameters)
 
-	if architecture, ok := object["architecture"].(map[string]any); ok {
-		info.InputModalities = stringSlice(architecture["input_modalities"])
-		info.OutputModalities = stringSlice(architecture["output_modalities"])
-	}
-	if modalities, ok := object["modalities"].(map[string]any); ok {
-		if len(info.InputModalities) == 0 {
-			info.InputModalities = stringSlice(modalities["input"])
-		}
-		if len(info.OutputModalities) == 0 {
-			info.OutputModalities = stringSlice(modalities["output"])
-		}
-	}
-	if len(info.InputModalities) == 0 {
-		info.InputModalities = stringSlice(object["input_modalities"])
-	}
-	if len(info.OutputModalities) == 0 {
-		info.OutputModalities = stringSlice(object["output_modalities"])
-	}
-	if len(info.InputModalities) == 0 {
-		info.InputModalities = stringSlice(object["inputModalities"])
-	}
-	if len(info.OutputModalities) == 0 {
-		info.OutputModalities = stringSlice(object["outputModalities"])
-	}
+	arch, modalities := object.Object("architecture"), object.Object("modalities")
+	info.InputModalities = firstModalities(arch["input_modalities"], modalities["input"], object["input_modalities"], object["inputModalities"])
+	info.OutputModalities = firstModalities(arch["output_modalities"], modalities["output"], object["output_modalities"], object["outputModalities"])
 	if info.SupportsVision == nil && containsFold(info.InputModalities, "image") {
-		vision := true
-		info.SupportsVision = &vision
+		info.SupportsVision = new(true)
 	}
 
-	populateReasoningInfo(&info, object, protocol)
+	populateReasoningInfo(&info, object, capabilities, supportedParameters, protocol)
 	return info, true
 }
 
-func resolveDiscoveredToolsSupport(object map[string]any) *bool {
+func resolveDiscoveredToolsSupport(object, capabilities jsonwire.Object, params []string) *bool {
 	toolKeys := []string{
 		"supports_tools", "supportsTools", "function_calling", "functionCalling",
 		"tool_call", "toolCall", "tool_calling", "toolCalling",
 	}
-	if v := itemBool(object, toolKeys...); v != nil {
+	if v := object.BoolPtr(toolKeys...); v != nil {
 		return v
 	}
-	capabilities, _ := object["capabilities"].(map[string]any)
-	if v := itemBool(capabilities, toolKeys...); v != nil {
+	if v := capabilities.BoolPtr(toolKeys...); v != nil {
 		return v
 	}
-	params := mergeStringSlices(
-		stringSlice(object["supported_parameters"]),
-		stringSlice(object["supportedParameters"]),
-		stringSlice(capabilities["supported_parameters"]),
-		stringSlice(capabilities["supportedParameters"]),
-	)
 	if containsAnyFold(params, "tools", "tool_choice", "function_calling", "functions") {
 		t := true
 		return &t
@@ -360,31 +321,34 @@ func normalizeModelID(id string, _ model.ProviderProtocol) string {
 	return trimmed
 }
 
-func firstInt(object map[string]any, keys ...string) *int {
+func firstInt(object jsonwire.Object, keys ...string) *int {
 	for _, key := range keys {
-		switch value := object[key].(type) {
-		case float64:
-			n := int(value)
-			if n > 0 {
-				return &n
-			}
-		case int:
-			if value > 0 {
-				return &value
-			}
+		if value, ok := object.Float(key); ok && int(value) > 0 {
+			return new(int(value))
 		}
 	}
 	return nil
 }
 
-func stringSlice(value any) []string {
-	items, ok := value.([]any)
-	if !ok {
+func firstModalities(fields ...json.RawMessage) []string {
+	var result []string
+	for _, raw := range fields {
+		result = stringSlice(raw)
+		if len(result) > 0 {
+			break
+		}
+	}
+	return result
+}
+
+func stringSlice(value json.RawMessage) []string {
+	items := jsonwire.Array(value)
+	if items == nil {
 		return nil
 	}
 	result := make([]string, 0, len(items))
 	for _, item := range items {
-		if text, ok := item.(string); ok && strings.TrimSpace(text) != "" {
+		if text, ok := jsonwire.String(item); ok && strings.TrimSpace(text) != "" {
 			result = append(result, strings.ToLower(strings.TrimSpace(text)))
 		}
 	}

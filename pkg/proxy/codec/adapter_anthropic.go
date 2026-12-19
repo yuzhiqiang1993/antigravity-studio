@@ -12,12 +12,6 @@ import (
 // 顶层 system、messages 内容块（text / image / document / tool_use / tool_result）、
 // max_tokens 必填与思考预算钳位、开启 thinking 时清洗采样参数。
 
-// anthropicDefaultMaxTokens Anthropic 协议要求 max_tokens 必填，缺省 4096。
-const anthropicDefaultMaxTokens = 4096
-
-// anthropicMinThinkingBudget 思考预算下限。
-const anthropicMinThinkingBudget = 1024
-
 // anthropicProtectedKeys 不允许被 extra_body 覆盖的字段。
 var anthropicProtectedKeys = map[string]struct{}{
 	"model":       {},
@@ -138,31 +132,21 @@ func applyAnthropicThinkingAndMaxTokens(
 	effectiveBudget := 0
 	if hasBudget && budget != -1 {
 		effectiveBudget = budget
-		if effectiveBudget < anthropicMinThinkingBudget {
+		if effectiveBudget < model.AnthropicMinThinkingBudget {
 			diag.RecordWarning(
 				model.DiagnosticClaudeBudgetClamped,
-				fmt.Sprintf("Claude 思考预算低于 %d 被钳位 (原值 %d)", anthropicMinThinkingBudget, budget),
+				fmt.Sprintf("Claude 思考预算低于 %d 被钳位 (原值 %d)", model.AnthropicMinThinkingBudget, budget),
 				model.ProtocolAnthropicMessages,
 			)
-			effectiveBudget = anthropicMinThinkingBudget
+			effectiveBudget = model.AnthropicMinThinkingBudget
 		}
 	}
 
-	requestedMaxTokens := anthropicDefaultMaxTokens
+	requested := req.MaxTokens
 	if exec != nil && exec.MaxTokens != nil {
-		requestedMaxTokens = *exec.MaxTokens
-	} else if req.MaxTokens != nil {
-		requestedMaxTokens = *req.MaxTokens
+		requested = exec.MaxTokens
 	}
-	maxTokens := requestedMaxTokens
-	if effectiveBudget > 0 {
-		if requestedMaxTokens <= effectiveBudget {
-			maxTokens = effectiveBudget + anthropicDefaultMaxTokens
-		} else if requestedMaxTokens < effectiveBudget+1 {
-			maxTokens = effectiveBudget + 1
-		}
-	}
-	body["max_tokens"] = maxTokens
+	body["max_tokens"] = model.AnthropicMaxTokens(requested, effectiveBudget)
 
 	if mapping != nil {
 		switch mapping.Kind {
