@@ -43,7 +43,7 @@ func (s *StudioService) HandoffSession(req model.SessionHandoffRequest) (*model.
 	if err != nil {
 		return nil, err
 	}
-	srcRoot, srcDBPath, err := locateSourceConversationDB(sessionID, sharedDir, cliDir)
+	srcRoot, srcDBPath, err := locateSourceConversationDB(sessionID, sessionRoots(s))
 	if err != nil {
 		return nil, err
 	}
@@ -198,11 +198,11 @@ func (s *StudioService) handoffRuntimeDirs() (sharedDir, cliDir string, err erro
 	return sharedDir, cliDir, nil
 }
 
-func locateSourceConversationDB(sessionID, sharedDir, cliDir string) (rootDir, dbPath string, err error) {
-	for _, root := range []string{sharedDir, cliDir} {
-		candidate := filepath.Join(root, "conversations", sessionID+".db")
-		if session.FileExists(candidate) {
-			return root, candidate, nil
+func locateSourceConversationDB(sessionID string, roots []sessionRoot) (rootDir, dbPath string, err error) {
+	for _, root := range roots {
+		candidate := session.ConversationDBPath(root.rootDir, sessionID)
+		if session.FileExists(candidate) && !session.LoadDeletedSessionIDs(root.rootDir)[sessionID] {
+			return root.rootDir, candidate, nil
 		}
 	}
 	return "", "", fmt.Errorf("未找到会话 %s 的 SQLite 对话文件（旧版 .pb 格式暂不支持跨端克隆）", sessionID)
