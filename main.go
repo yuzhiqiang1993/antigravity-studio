@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/control"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/privatefs"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
@@ -46,7 +47,14 @@ func init() {
 const maxAppLogFileBytes = 5 << 20
 
 // 标准库 log 每次 Write 传入一条完整记录。原始字节仍归调用方所有。
-var logCredential = regexp.MustCompile(`(?i:\bbearer[ \t]+|\b(?:x-)?(?:access[_-]?token|refresh[_-]?token|api[_-]?key)["']?\s*[:=]\s*["']?(?:bearer[ \t]+)?)[^\s"',;&}\]]+|(?:ya29\.|1//|AIza|\bsk-)[a-zA-Z0-9_./+~=-]+`)
+var logCredential = regexp.MustCompile(
+	`(?i:\b(?:bearer|basic)[ \t]+[^\s"',;&}\]]+` +
+		`|\b(?:access[_-]?token|refresh[_-]?token|id[_-]?token|api[_-]?key|client[_-]?secret|private[_-]?key|pass(?:word|phrase)|csrf[_-]?token|code[_-]?verifier)["']?\s*[:=]\s*` +
+		`(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|(?:bearer[ \t]+)?[^\s"',;&}\]]+)` +
+		`|[?&](?:code|token|key|access_token|refresh_token)=[^&#\s"']+` +
+		`|(?:https?|socks5h?)://[^/\s?#@]+@)` +
+		`|(?:ya29\.|1//|AIza|\bsk-)[a-zA-Z0-9_./+\x7e=!-]+`,
+)
 
 type rotatingLogWriter struct {
 	mirror io.Writer
@@ -111,7 +119,7 @@ func initFileLogging(rootDir string) func() {
 	if err := os.MkdirAll(logDir, 0o700); err != nil {
 		return func() {}
 	}
-	if fi, err := os.Lstat(logDir); err != nil || !fi.IsDir() || os.Chmod(logDir, 0o700) != nil {
+	if fi, err := os.Lstat(logDir); err != nil || !fi.IsDir() || privatefs.RestrictDir(logDir) != nil {
 		return func() {}
 	}
 	logPath := filepath.Join(logDir, "app.log")
@@ -121,7 +129,7 @@ func initFileLogging(rootDir string) func() {
 		if os.IsNotExist(err) {
 			continue
 		}
-		if err != nil || !fi.Mode().IsRegular() || os.Chmod(path, 0o600) != nil {
+		if err != nil || !fi.Mode().IsRegular() || privatefs.RestrictFile(path) != nil {
 			return func() {}
 		}
 		if path == logPath && fi.Size() > maxAppLogFileBytes {

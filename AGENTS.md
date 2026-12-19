@@ -49,6 +49,7 @@ Antigravity Studio 是一个单进程桌面网关，为 Antigravity IDE、桌面
 │   ├── model/              # 共享数据结构、配置和策略契约
 │   ├── network/            # 账号出站代理、客户端复用、服务商目录与连接探测
 │   ├── pool/               # 准入、选号、会话亲和、冷却/断路器与结果反馈
+│   ├── privatefs/          # 应用日志与更新临时文件的本机权限
 │   ├── proxy/              # HTTP 网关、官方转发、BYOK 协议转换与流式观测
 │   ├── quota/              # 额度/权限抓取、刷新去重、提交与自动轮询
 │   ├── service/            # StudioService RPC 契约转发、事件与生命周期装配
