@@ -21,6 +21,28 @@ interface TopologyPinProps {
   opacity?: number;
 }
 
+function PinRipples({ cx, cy, radius, color, origin }: {
+  cx: number;
+  cy: number;
+  radius: number;
+  color: string;
+  origin: string;
+}) {
+  return [undefined, '1100ms'].map((animationDelay, i) => (
+    <circle
+      key={i}
+      cx={cx}
+      cy={cy}
+      r={radius}
+      fill="none"
+      stroke={color}
+      strokeWidth="0.75"
+      className="studio-topology-pin-ripple"
+      style={{ transformOrigin: origin, animationDelay }}
+    />
+  ));
+}
+
 /**
  * 拓扑卡片边缘锚点半圆与工作态半圆波纹扩散。
  *
@@ -83,30 +105,7 @@ export const TopologyPin: React.FC<TopologyPinProps> = ({
         }}
       >
         {/* 1. 活跃会话工作状态：半圆波纹向卡片内侧舒展扩散 (平缓微澜) */}
-        {active && (
-          <>
-            <circle
-              cx={cx}
-              cy={cy}
-              r={rRing}
-              fill="none"
-              stroke={dotColor}
-              strokeWidth="0.75"
-              className="studio-topology-pin-ripple"
-              style={{ transformOrigin: origin }}
-            />
-            <circle
-              cx={cx}
-              cy={cy}
-              r={rRing}
-              fill="none"
-              stroke={dotColor}
-              strokeWidth="0.75"
-              className="studio-topology-pin-ripple"
-              style={{ transformOrigin: origin, animationDelay: '1100ms' }}
-            />
-          </>
-        )}
+        {active && <PinRipples cx={cx} cy={cy} radius={rRing} color={dotColor} origin={origin} />}
 
         {/* 2. 基底内半圆环 (活跃时伴随常规呼吸动效) */}
         <circle

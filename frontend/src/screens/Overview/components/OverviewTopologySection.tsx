@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState, useCallback } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { ChevronDown } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import type { ActiveSessionInput, ActivityLog, HostDetailedStatus, SystemSummary } from '../../../types';
@@ -26,7 +27,7 @@ import { useReducedMotion } from '../../../hooks/useReducedMotion';
 interface OverviewTopologySectionProps extends Partial<HostChannelControls> {
   hosts: HostDetailedStatus[];
   activeSessions?: ActiveSessionInput[];
-  summary: (Partial<SystemSummary> & { recent_logs?: ActivityLog[] }) | null;
+  summary?: (Partial<SystemSummary> & { recent_logs?: ActivityLog[] }) | null;
   recentLogs?: ActivityLog[];
   isDark?: boolean;
   isPrivacy?: boolean;
@@ -43,18 +44,19 @@ const EMPTY_RECENT_LOGS: ActivityLog[] = [];
 const ConnectedTopologyTickerBar: React.FC<{
   activeSessions: TopologySession[];
   propRecentLogs?: ActivityLog[];
-  summaryRecentLogs?: ActivityLog[];
-  isGatewayRunning?: boolean;
+  summary: OverviewTopologySectionProps['summary'];
   isDark: boolean;
   isPrivacy: boolean;
   isCollapsed: boolean;
   onCollapseClick: () => void;
   onViewAllLogs?: () => void;
   onLayoutMotion: (durationMs: number) => void;
-}> = React.memo(({ propRecentLogs, summaryRecentLogs, ...rest }) => {
-  const storeRecentLogs = useOverviewStore((st) => st.recentLogs);
-  const recentLogs = propRecentLogs ?? (storeRecentLogs.length > 0 ? storeRecentLogs : summaryRecentLogs) ?? EMPTY_RECENT_LOGS;
-  return <TopologyTickerBar {...rest} recentLogs={recentLogs} />;
+}> = React.memo(({ propRecentLogs, summary, ...rest }) => {
+  const recentLogs = useOverviewStore((st) =>
+    propRecentLogs ?? (st.recentLogs.length > 0 ? st.recentLogs : summary?.recent_logs) ?? EMPTY_RECENT_LOGS,
+  );
+  const isGatewayRunning = useOverviewStore((st) => (summary === undefined ? st.summary : summary)?.is_running);
+  return <TopologyTickerBar {...rest} recentLogs={recentLogs} isGatewayRunning={isGatewayRunning} />;
 });
 
 interface OverviewTopologyStageProps extends HostChannelControls {
@@ -98,6 +100,27 @@ function usePositionedStage(options: StageMeasurementOptions) {
   return { ...measured, handleHostPositioned, handleHubPositioned, handleTargetCardPositioned, handleIdleAnchorPositioned };
 }
 
+// 请求计数和延迟只更新网关读数，避免触发两侧卡片、锚点和画布重绘。
+function ConnectedGatewayHub({ summary, ...props }: Omit<React.ComponentProps<typeof StudioGatewayHub>,
+  'isGatewayRunning' | 'totalRequestsToday' | 'avgLatencyText' | 'activeChannelsCount' | 'routingStrategyName'
+> & Pick<OverviewTopologyStageProps, 'summary'>) {
+  const { s } = useTranslation();
+  const relayEnabled = useConfigStore((st) => st.config?.account_pool_relay_config?.enabled);
+  const metrics = useOverviewStore(useShallow((st) => {
+    const data = summary === undefined ? st.summary : summary;
+    return {
+      isGatewayRunning: data?.is_running ?? true,
+      totalRequestsToday: data?.today_requests ?? data?.total_requests ?? 0,
+      avgLatencyText: data?.avg_latency || '--',
+      activeChannelsCount: data?.active_reqs ?? props.activeSessionCount,
+      routingStrategyName: relayEnabled === false
+        ? s.accountsPoolDisabledStatus
+        : data?.strategy || DEFAULT_ACCOUNT_POOL_STRATEGY,
+    };
+  }));
+  return <StudioGatewayHub {...props} {...metrics} />;
+}
+
 const OverviewTopologyStage: React.FC<OverviewTopologyStageProps> = React.memo(({
   containerRef,
   motionSyncRef,
@@ -112,7 +135,6 @@ const OverviewTopologyStage: React.FC<OverviewTopologyStageProps> = React.memo((
   onCopyAddress,
   ...hostControls
 }) => {
-  const { s } = useTranslation();
   const model = useTopologyStageModel(hosts, normalizedSessions, isDark);
   const { traffic, targetCards, sessionColorMap, sessionAlphaMap } = model;
   const { activeHostKeys } = traffic;
@@ -125,16 +147,6 @@ const OverviewTopologyStage: React.FC<OverviewTopologyStageProps> = React.memo((
   const { canvasAnchors, hostOffsetByRequest, targetOffsetByRequest, hubLeftPins, hubRightPins } =
     useTopologyStageLayout(normalizedSessions, measured, model);
   const [hoveredRequestId, setHoveredRequestId] = useState<string | null>(null);
-
-  const relayEnabled = useConfigStore((st) => st.config?.account_pool_relay_config?.enabled);
-  const isGatewayRunning = summary?.is_running ?? true;
-  const totalRequestsToday = summary?.today_requests ?? (summary?.total_requests ?? 0);
-  const avgLatencyText = summary?.avg_latency || '--';
-  const activeChannelsCount = summary?.active_reqs ?? normalizedSessions.length;
-  const routingStrategyName =
-    relayEnabled === false
-      ? s.accountsPoolDisabledStatus
-      : summary?.strategy || DEFAULT_ACCOUNT_POOL_STRATEGY;
 
   return (
     <>
@@ -169,14 +181,10 @@ const OverviewTopologyStage: React.FC<OverviewTopologyStageProps> = React.memo((
         </div>
 
         <div className="justify-self-center">
-          <StudioGatewayHub
+          <ConnectedGatewayHub
+            summary={summary}
             gatewayPort={actualPort}
-            isGatewayRunning={isGatewayRunning}
-            totalRequestsToday={totalRequestsToday}
-            avgLatencyText={avgLatencyText}
-            activeChannelsCount={activeChannelsCount}
             activeSessionCount={normalizedSessions.length}
-            routingStrategyName={routingStrategyName}
             isDark={isDark}
             onHubPositioned={measured.handleHubPositioned}
             onCopyAddress={onCopyAddress}
@@ -209,15 +217,20 @@ const NOOP_CONTROL_HOST = () => {};
 const NOOP_REFRESH_HOST = () => {};
 
 function useOverviewSessions(rawSessionsProp: OverviewTopologySectionProps['activeSessions']) {
-  const storeActiveSessions = useInFlightSessionStore((st) => st.activeSessions);
+  const rawSessions = useInFlightSessionStore((st) => rawSessionsProp ?? st.activeSessions);
   const config = useModelRouteConfig();
-  const rawSessions = rawSessionsProp ?? storeActiveSessions;
-  const startedAtMapRef = useRef<Map<string, number>>(new Map());
+  const [startedAt] = useState(() => new Map<string, number>());
 
-  return useMemo(
-    () => normalizeTopologySessionsWithCache(rawSessions, startedAtMapRef.current, config),
-    [rawSessions, config],
+  const normalizedSessions = useMemo(
+    () => normalizeTopologySessionsWithCache(rawSessions, startedAt, config),
+    [rawSessions, startedAt, config],
   );
+  // 仅拓扑画布和端口移除完全退场的会话，滚动条仍使用完整快照。
+  const stageSessions = useMemo(
+    () => normalizedSessions.filter((session) => session.exitAlpha > 0),
+    [normalizedSessions],
+  );
+  return { normalizedSessions, stageSessions };
 }
 
 export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = ({
@@ -241,25 +254,15 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
   onViewAllLogs,
   className,
 }) => {
-  const normalizedSessions = useOverviewSessions(rawSessionsProp);
-  // 拓扑画布与端口只渲染尚未完全退场的会话，防止异常或瞬态 exitAlpha=0 快照留下隐形占位卡片和孤立端口。
-  const stageSessions = useMemo(
-    () => normalizedSessions.filter((session) => session.exitAlpha > 0),
-    [normalizedSessions],
-  );
+  const { normalizedSessions, stageSessions } = useOverviewSessions(rawSessionsProp);
   const { s } = useTranslation();
   const reducedMotion = useReducedMotion();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const motionSyncRef = useRef<((durationMs: number) => void) | null>(null);
 
-
   const handleLayoutMotion = useCallback((durationMs: number) => {
     motionSyncRef.current?.(durationMs);
   }, []);
-
-  const handleExpandTicker = useCallback(() => {
-    onTickerCollapseChange?.(false);
-  }, [onTickerCollapseChange]);
 
   const handleToggleTickerCollapse = useCallback(() => {
     onTickerCollapseChange?.(!isTickerCollapsed);
@@ -304,7 +307,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
         {isTickerCollapsed && (
           <button
             type="button"
-            onClick={handleExpandTicker}
+            onClick={handleToggleTickerCollapse}
             className="absolute bottom-full right-6 z-30 px-3 py-1 rounded-t-md text-xs font-medium flex items-center gap-1 shadow-sm transition-colors cursor-pointer bg-[var(--md-sys-color-surface-container-high)] text-[var(--studio-text-secondary)] hover:bg-[var(--md-sys-color-surface-container-highest)] border border-b-0 border-[var(--md-sys-color-outline-variant)]"
             title={s.topologyTickerExpand}
           >
@@ -316,8 +319,7 @@ export const OverviewTopologySection: React.FC<OverviewTopologySectionProps> = (
         <ConnectedTopologyTickerBar
           activeSessions={normalizedSessions}
           propRecentLogs={recentLogs}
-          summaryRecentLogs={summary?.recent_logs}
-          isGatewayRunning={summary?.is_running}
+          summary={summary}
           isDark={isDark}
           isPrivacy={isPrivacy}
           onCollapseClick={handleToggleTickerCollapse}

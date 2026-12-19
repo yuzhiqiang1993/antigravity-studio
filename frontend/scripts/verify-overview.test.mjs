@@ -39,8 +39,21 @@ import { HostChannelColumn } from '../src/screens/Overview/components/HostChanne
 import { getCliUpgradeCommands, getCliLaunchCommand } from '../src/domain/topology/hostMeta.ts';
 import { resolveModelBrand } from '../src/screens/Models/components/ModelBrand.tsx';
 import { SessionCompactColumn } from '../src/screens/Overview/components/SessionCompactColumn.tsx';
-import { aggregateByAccountAndModel, composeModelLabel, identityDisplayName, resolveLogModelLabel, HOST_OFFICIAL_URL, normalizeTopologySessions } from '../src/domain/topology/types.ts';
+import { aggregateByAccountAndModel, createTopologyAccountSelector, composeModelLabel, identityDisplayName, resolveLogModelLabel, HOST_OFFICIAL_URL, normalizeTopologySessions } from '../src/domain/topology/types.ts';
 import { zhCN } from '../src/i18n/locales/zh-CN/index.ts';
+
+test('拓扑只订阅官方会话的首个匹配账号，支持同邮箱切换和列表重排', () => {
+  const a = { id: 'first', profile: { email: 'A@EXAMPLE.COM' } };
+  const b = { id: 'second', profile: { email: 'a@example.com' } };
+  const byok = { id: 'provider', profile: { email: 'vendor' } };
+  const select = createTopologyAccountSelector([
+    { isOfficial: true, accountEmailOrProvider: ' a@example.com ' },
+    { isOfficial: false, accountEmailOrProvider: 'vendor' },
+  ]);
+  assert.deepEqual(select({ accounts: [a, byok, b] }), [a]);
+  assert.deepEqual(select({ accounts: [byok, b, a] }), [b]);
+  assert.deepEqual(select({ accounts: [byok] }), []);
+});
 
 test('会话卡片和调用信息保留目录档位的等价写法', () => {
   const name = 'GPT-6.2-Astra (Extra High)';
@@ -710,6 +723,22 @@ test('CLI cards link to official manual installation without exposing shell comm
     assert.doesNotMatch(html, /POSIX/);
     assert.doesNotMatch(html, /curl|install\.sh|复制代码/);
   }
+});
+
+test('CLI 平台读取合并同窗请求，失败允许重试，仅缓存平台字段', async () => {
+  let calls = 0;
+  StudioApi.getAppInfo = async () => {
+    if (++calls === 1) throw new Error('not ready');
+    return { platform: ' darwin ' };
+  };
+  const { loadRuntimePlatform } = useOverviewStore.getState();
+  await Promise.all([loadRuntimePlatform(), loadRuntimePlatform()]);
+  assert.equal(calls, 1);
+  assert.equal(useOverviewStore.getState().runtimePlatform, undefined);
+  await loadRuntimePlatform();
+  await loadRuntimePlatform();
+  assert.equal(calls, 2);
+  assert.equal(useOverviewStore.getState().runtimePlatform, 'darwin');
 });
 
 test('CLI upgrade fallback distinguishes Darwin from Windows before platform RPC completes', () => {

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { ChevronRight, Loader2 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useTranslation } from '../../../i18n';
@@ -97,7 +98,14 @@ function useCatalogHeaderState(
   const retrySync = useUpstreamHealthStore((st) => st.retrySync);
   const fetchHealthStatus = useUpstreamHealthStore((st) => st.fetchStatus);
 
-  const config = useConfigStore((st) => st.config);
+  const config = useConfigStore(useShallow(({ config }) => config && ({
+    official_catalog_account_id: config.official_catalog_account_id,
+    official_catalog_host: config.official_catalog_host,
+    disabled_official_catalog_model_ids: config.disabled_official_catalog_model_ids,
+    providers: config.providers,
+    provider_model_bindings: config.provider_model_bindings,
+    model_route_variants: config.model_route_variants,
+  })));
   const officialCatalog = useModelStore((st) => st.officialCatalog);
   const catalogRefreshing = useModelStore((st) => st.catalogRefreshing);
   const fetchOfficialCatalog = useModelStore((st) => st.fetchOfficialCatalog);

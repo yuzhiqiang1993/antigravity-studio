@@ -143,10 +143,10 @@ function OverviewDialogs({
   );
 }
 
-function useOverviewConfigSlice() {
+function useOverviewConfigSlice(override?: AppConfig | null) {
   return useConfigStore(
     useShallow((st) =>
-      st.config
+      !override && st.config
         ? {
             go_proxy_port: st.config.go_proxy_port,
             custom_host_paths: st.config.custom_host_paths,
@@ -155,6 +155,16 @@ function useOverviewConfigSlice() {
         : null
     )
   );
+}
+
+async function migrateEnvironment({ t, s }: ReturnType<typeof useTranslation>, onRefresh: () => void) {
+  try {
+    await StudioApi.migrateSharedHostEnvironment();
+    notify.success(t('overviewEnvMigratedSuccess'));
+    onRefresh();
+  } catch (err) {
+    notify.error(t('overviewEnvMigrateFailed', { error: readErrorMessage(err) || s.commonUnknownError }));
+  }
 }
 
 const NOOP = () => {};
@@ -169,13 +179,10 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   onNavigateTab,
   onOpenNetworkSettings,
 }) => {
-  const storeSummary = useOverviewStore((st) => st.summary);
-  const storeHosts = useOverviewStore((st) => st.hosts);
-  const storeConfig = useOverviewConfigSlice();
-
+  const gatewayPort = useOverviewStore((st) => (propSummary ?? st.summary)?.proxy_port);
+  const hosts = useOverviewStore((st) => propHosts ?? st.hosts);
+  const storeConfig = useOverviewConfigSlice(propConfig);
   const config = propConfig ?? storeConfig;
-  const summary = propSummary ?? storeSummary;
-  const hosts = propHosts ?? storeHosts;
   const translation = useTranslation();
   const { t, s } = translation;
   const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
@@ -185,19 +192,10 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
   const [tickerCollapsed, setTickerCollapsed] = useState(false);
   const [showComposerCdpDialog, setShowComposerCdpDialog] = useState(false);
   // 端口口径统一走 resolveGatewayPort：真实监听端口 > 配置端口 > Go 版默认端口
-  const port = resolveGatewayPort(summary?.proxy_port, config?.go_proxy_port);
+  const port = resolveGatewayPort(gatewayPort, config?.go_proxy_port);
   const { hostMap, externalEndpoints, refreshingHost, handleRefreshHost } = useHostDetection(hosts, onRefresh, t);
   const hostOps = useHostOperations(translation);
   const { openHostPathDialog: configurePath, hostPathDialog: dialog } = useCustomHostPathDialog({ config, hostMap, onSaved: onRefresh });
-  const handleMigrateEnvironment = async () => {
-    try {
-      await StudioApi.migrateSharedHostEnvironment();
-      notify.success(t('overviewEnvMigratedSuccess'));
-      onRefresh();
-    } catch (err) {
-      notify.error(t('overviewEnvMigrateFailed', { error: readErrorMessage(err) || s.commonUnknownError }));
-    }
-  };
 
   const handleCopyAddress = useCallback(() => {
     void copyTextToClipboard(formatGatewayOrigin(port), s.overviewProxyAddressCopied);
@@ -224,7 +222,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
         <OverviewTopologySection
           hosts={hosts}
           activeSessions={propActiveSessions}
-          summary={summary}
+          summary={propSummary ?? undefined}
           recentLogs={propRecentLogs}
           isDark={isDark}
           isPrivacy={isPrivacyMode}
@@ -248,7 +246,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({
           <ExternalEnvironmentNoticeBanner
             key={endpoint}
             endpoint={endpoint}
-            onMigrate={handleMigrateEnvironment}
+            onMigrate={() => migrateEnvironment(translation, onRefresh)}
           />
         ))}
       </div>

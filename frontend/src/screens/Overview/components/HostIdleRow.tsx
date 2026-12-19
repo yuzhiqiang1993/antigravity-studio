@@ -223,6 +223,34 @@ const HostCompactControls: React.FC<HostCompactControlsProps> = ({
   );
 };
 
+function ConnectHostButton({ hostKey, compact, isBusy, operatingHost, onToggleProxy }: Pick<
+  HostIdleRowProps, 'hostKey' | 'compact' | 'isBusy' | 'operatingHost' | 'onToggleProxy'
+>) {
+  const { s } = useTranslation();
+  return (
+    <button
+      type="button"
+      disabled={isBusy}
+      onClick={() => onToggleProxy(hostKey, false)}
+      className={`inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-md font-semibold transition-colors shadow-xs ${
+        compact ? 'h-5 min-w-[46px] px-2 text-[9.5px]' : 'h-6 min-w-[52px] px-2 text-[10px]'
+      } ${
+        operatingHost === hostKey
+          ? 'bg-[var(--md-sys-color-primary)]/80 text-[var(--md-sys-color-on-primary)] cursor-wait'
+          : 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] hover:brightness-110 active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
+      }`}
+      title={s.hostConnectTitle}
+    >
+      {operatingHost === hostKey ? (
+        <RotateCw size={compact ? 9 : 10} className="animate-spin shrink-0" />
+      ) : (
+        <Link size={compact ? 9 : 10} className="shrink-0" />
+      )}
+      <span>{s.hostConnectBtn}</span>
+    </button>
+  );
+}
+
 export const HostIdleRow: React.FC<HostIdleRowProps> = ({
   hostKey,
   host,
@@ -285,26 +313,13 @@ export const HostIdleRow: React.FC<HostIdleRowProps> = ({
 
         <div className="shrink-0 flex items-center">
           {isInstalled ? (
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={() => onToggleProxy(hostKey, false)}
-              className={`inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-md font-semibold transition-colors shadow-xs ${
-                compact ? 'h-5 min-w-[46px] px-2 text-[9.5px]' : 'h-6 min-w-[52px] px-2 text-[10px]'
-              } ${
-                operatingHost === hostKey
-                  ? 'bg-[var(--md-sys-color-primary)]/80 text-[var(--md-sys-color-on-primary)] cursor-wait'
-                  : 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] hover:brightness-110 active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
-              }`}
-              title={s.hostConnectTitle}
-            >
-              {operatingHost === hostKey ? (
-                <RotateCw size={compact ? 9 : 10} className="animate-spin shrink-0" />
-              ) : (
-                <Link size={compact ? 9 : 10} className="shrink-0" />
-              )}
-              <span>{s.hostConnectBtn}</span>
-            </button>
+            <ConnectHostButton
+              hostKey={hostKey}
+              compact={compact}
+              isBusy={isBusy}
+              operatingHost={operatingHost}
+              onToggleProxy={onToggleProxy}
+            />
           ) : host && !isChecking ? (
             <a
               href={hostKey === 'cli' ? meta.officialUrl : meta.downloadUrl}

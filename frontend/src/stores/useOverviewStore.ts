@@ -102,6 +102,8 @@ function summaryEqual(a: SystemSummary | null, b: SystemSummary | null): boolean
 type HostStatusUpdate = Pick<HostStatusEvent, 'host_type'> & Partial<HostStatusEvent>;
 
 interface OverviewState {
+  runtimePlatform?: string;
+  loadRuntimePlatform: () => Promise<void>;
   summary: SystemSummary | null;
   hosts: HostDetailedStatus[];
   /** 首次宿主探测已结束（成功或失败）；安装态只能依据 hosts 中的记录。 */
@@ -444,6 +446,8 @@ const createHostActions: ActionSlice<OverviewState, 'toggleHostProxy'> = (set, g
 };
 
 export const useOverviewStore = create<OverviewState>()((...args) => {
+  const [set, get] = args;
+  let platformRequest: Promise<void> | undefined;
   const guards: OverviewStoreGuards = {
     summaryGuard: createLatestRequestGuard(),
     recentLogsGuard: createLatestRequestGuard(),
@@ -453,6 +457,16 @@ export const useOverviewStore = create<OverviewState>()((...args) => {
   return {
     summary: null,
     hosts: [],
+    loadRuntimePlatform() {
+      if (get().runtimePlatform) return Promise.resolve();
+      return platformRequest ??= StudioApi.getAppInfo()
+        .then((info) => {
+          const platform = info?.platform?.trim();
+          if (platform) set({ runtimePlatform: platform });
+        })
+        .catch(() => undefined)
+        .finally(() => { platformRequest = undefined; });
+    },
     hostsLoaded: false,
     hostsError: null,
     hostActiveEmails: {},

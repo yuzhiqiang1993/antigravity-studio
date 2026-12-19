@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronDown, Copy, ExternalLink, Terminal } from 'lucide-react';
 import { isMyGo } from 'mygo-runtime';
+import { useOverviewStore } from '../../../stores/useOverviewStore';
 import { useTranslation } from '../../../i18n';
 import { StudioApi } from '../../../ipc/bindings';
 import { copyTextToClipboard } from '../../../utils/clipboard';
@@ -22,30 +23,6 @@ interface HostUpdateBadgeProps {
 const BADGE_CLASS =
   'inline-flex items-center gap-0.5 px-1.5 py-px rounded text-[8.5px] font-mono font-bold studio-badge-warning border hover:bg-[var(--studio-badge-warning-hover-bg)] transition-colors shrink-0 whitespace-nowrap cursor-pointer shadow-2xs';
 
-let cachedRuntimePlatform: string | undefined;
-let platformRequest: Promise<string | undefined> | null = null;
-
-function resolveRuntimePlatform(): Promise<string | undefined> {
-  if (cachedRuntimePlatform !== undefined) {
-    return Promise.resolve(cachedRuntimePlatform);
-  }
-  if (!isMyGo()) {
-    return Promise.resolve(undefined);
-  }
-  if (!platformRequest) {
-    platformRequest = StudioApi.getAppInfo()
-      .then((info) => {
-        cachedRuntimePlatform = info?.platform?.trim() || undefined;
-        return cachedRuntimePlatform;
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        platformRequest = null;
-      });
-  }
-  return platformRequest;
-}
-
 function openDownloadPage(url: string) {
   if (isMyGo()) {
     void StudioApi.openExternalURL(url).catch(() => {
@@ -63,20 +40,13 @@ export const HostUpdateBadge: React.FC<HostUpdateBadgeProps> = ({
 }) => {
   const { s, t } = useTranslation();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [runtimePlatform, setRuntimePlatform] = useState<string | undefined>(cachedRuntimePlatform);
+  const runtimePlatform = useOverviewStore((st) => hostKey === 'cli' ? st.runtimePlatform : undefined);
   const cleanVersion = latestVersion.replace(/^v/, '');
 
   useEffect(() => {
-    if (hostKey !== 'cli' || runtimePlatform !== undefined) return;
-    let active = true;
-    void resolveRuntimePlatform().then((platform) => {
-      if (active && platform) {
-        setRuntimePlatform(platform);
-      }
-    });
-    return () => {
-      active = false;
-    };
+    if (hostKey === 'cli' && runtimePlatform === undefined && isMyGo()) {
+      void useOverviewStore.getState().loadRuntimePlatform();
+    }
   }, [hostKey, runtimePlatform]);
 
   if (hostKey !== 'cli') {
