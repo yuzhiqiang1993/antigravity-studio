@@ -9,9 +9,11 @@ export {
   type AccountWakeItemState,
   type AccountWakeProgress,
   type AccountWakeStatus,
-  type AccountWakeStep,
   type AccountWakeTarget,
-} from './accountWakeDefaults';
+} from '../../../domain/quota/wakeProgress';
+
+/** 向导步骤 */
+export type AccountWakeStep = 'SELECT_ACCOUNTS' | 'CONFIGURE_MODELS' | 'EXECUTION_RESULTS';
 
 /** 账号订阅层级徽章（1:1 复用账号卡片 Pro/Ultra/Enterprise/Free 样式与悬浮提示） */
 export const AccountWakeTierBadge: React.FC<{

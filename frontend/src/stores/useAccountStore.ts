@@ -191,7 +191,9 @@ const createQuotaSnapshotActions = (
 export const useAccountStore = create<AccountState>()((...args) => {
   const [set] = args;
   const runtime = createAccountStoreRuntime();
+  const singleWakeSessions: AccountState['singleWakeSessions'] = new Map();
   return {
+    singleWakeSessions,
     accounts: [],
     customTags: [],
     suppressedHostSyncEmails: [],
@@ -204,6 +206,7 @@ export const useAccountStore = create<AccountState>()((...args) => {
     ...createQuotaSnapshotActions(runtime, ...args),
     ...createQuotaRefreshActions(runtime, ...args),
     resetRuntime: () => {
+      singleWakeSessions.clear();
       resetAccountStoreRuntime(runtime);
       set(initialRefreshIndicators());
     },

@@ -130,6 +130,48 @@ const AssignedStatusBadge: React.FC<{ family: string; status: string }> = ({
   );
 };
 
+function TargetModelStatus({ modelName, isFamilyRunning, success }: {
+  modelName: string;
+  isFamilyRunning: boolean;
+  success?: boolean | null;
+}) {
+  return (
+    <div className="flex items-center gap-1.5">
+      <span
+        className="inline-flex items-center rounded-md border px-2 py-0.5 font-mono text-[11px] font-medium"
+        style={{
+          backgroundColor:
+            'color-mix(in srgb, var(--md-sys-color-surface-variant) 55%, transparent)',
+          borderColor:
+            'color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
+          color: 'var(--studio-text-secondary)',
+        }}
+      >
+        {modelName}
+      </span>
+      {isFamilyRunning && (
+        <Loader2
+          size={12}
+          className="animate-spin"
+          style={{ color: 'var(--md-sys-color-primary)' }}
+        />
+      )}
+      {success === true && (
+        <CheckCircle2
+          size={13}
+          style={{ color: 'var(--studio-status-success)' }}
+        />
+      )}
+      {success === false && (
+        <CircleAlert
+          size={13}
+          style={{ color: 'var(--md-sys-color-error)' }}
+        />
+      )}
+    </div>
+  );
+}
+
 /** 单模型族实时状态行（统一 M3 表面与文字层次，去除多色混杂） */
 export const FamilyTargetRow: React.FC<{
   label: string;
@@ -179,39 +221,7 @@ export const FamilyTargetRow: React.FC<{
           ) : (
             <>
               {modelName != null && (
-                <div className="flex items-center gap-1.5">
-                  <span
-                    className="inline-flex items-center rounded-md border px-2 py-0.5 font-mono text-[11px] font-medium"
-                    style={{
-                      backgroundColor:
-                        'color-mix(in srgb, var(--md-sys-color-surface-variant) 55%, transparent)',
-                      borderColor:
-                        'color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
-                      color: 'var(--studio-text-secondary)',
-                    }}
-                  >
-                    {modelName}
-                  </span>
-                  {isFamilyRunning && (
-                    <Loader2
-                      size={12}
-                      className="animate-spin"
-                      style={{ color: 'var(--md-sys-color-primary)' }}
-                    />
-                  )}
-                  {success === true && (
-                    <CheckCircle2
-                      size={13}
-                      style={{ color: 'var(--studio-status-success)' }}
-                    />
-                  )}
-                  {success === false && (
-                    <CircleAlert
-                      size={13}
-                      style={{ color: 'var(--md-sys-color-error)' }}
-                    />
-                  )}
-                </div>
+                <TargetModelStatus modelName={modelName} isFamilyRunning={isFamilyRunning} success={success} />
               )}
               <div className="flex items-center gap-1.5">
                 {modelName == null && isFamilyRunning && (

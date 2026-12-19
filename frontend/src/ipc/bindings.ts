@@ -9,7 +9,6 @@ import { updateApi } from "./domains/update";
 import { usageApi } from "./domains/usage";
 
 export type {
-  AccountWakeItemState,
   AccountWakeProgress,
   ClaudeScreeningProgress,
 } from "../types/ipc";

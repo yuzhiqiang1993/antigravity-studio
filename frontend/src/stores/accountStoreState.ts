@@ -1,8 +1,11 @@
+import type { SingleWakeSessions } from '../domain/quota/wakeProgress';
 import type { AccountInfo, AccountQuotaSnapshot } from '../types';
 import type { AccountAvailabilityCheckResult, QuotaRefreshResult, QuotaRefreshState } from '../types/ipc';
 import { createLatestRequestGuard, type LatestRequestGuard } from '../utils/latestRequestGuard';
 
 export interface AccountState {
+  /** 进度由每个单号任务独立通知，弹窗和页面卸载后仍能接回同一任务。 */
+  singleWakeSessions: SingleWakeSessions;
   accounts: AccountInfo[];
   customTags: string[];
   suppressedHostSyncEmails: string[];

@@ -1,4 +1,3 @@
-import React from 'react';
 import {
   CheckCircle2, ChevronUp,
   ChevronDown,
@@ -38,30 +37,24 @@ export function AccountWakeStepResultsView(props: AccountWakeStepResultsViewProp
   const { t } = useTranslation();
   const isRunning = progress.isRunning;
 
-  const allStates = Object.values(progress.states);
-  const successCount = allStates.filter(
-    (st) => st.status === 'SUCCESS' || st.status === 'PARTIAL_SUCCESS'
-  ).length;
-  const failedCount = allStates.filter(
-    (st) => st.status === 'FAILED' || st.status === 'RATE_LIMITED'
-  ).length;
+  let successCount = 0;
+  let failedCount = 0;
+  for (const { status } of Object.values(progress.states)) {
+    if (status === 'SUCCESS' || status === 'PARTIAL_SUCCESS') successCount++;
+    else if (status === 'FAILED' || status === 'RATE_LIMITED') failedCount++;
+  }
 
   const singleAccount = isSingleMode ? selectedAccounts[0] : undefined;
   const singleState = singleAccount ? progress.states[singleAccount.id] : undefined;
   const singleStatus: AccountWakeStatus = singleState?.status ?? (isRunning ? 'RUNNING' : 'PENDING');
-  const singleTargets = [
-    wakeGemini
-      ? { done: Boolean(singleState?.geminiSkipped || singleState?.geminiSuccess != null) }
-      : null,
-    wakeClaude
-      ? { done: Boolean(singleState?.claudeSkipped || singleState?.claudeSuccess != null) }
-      : null,
-  ].filter(Boolean) as { done: boolean }[];
-  const singleTargetTotal = Math.max(singleTargets.length, 1);
-  const singleTargetFinished =
-    !isRunning && progress.finishedCount > 0
-      ? singleTargetTotal
-      : singleTargets.filter((item) => item.done).length;
+  const singleTargetTotal = wakeGemini && wakeClaude ? 2 : 1;
+  let singleTargetFinished = 0;
+  if (!isRunning && progress.finishedCount > 0) {
+    singleTargetFinished = singleTargetTotal;
+  } else {
+    if (wakeGemini && (singleState?.geminiSkipped || singleState?.geminiSuccess != null)) singleTargetFinished++;
+    if (wakeClaude && (singleState?.claudeSkipped || singleState?.claudeSuccess != null)) singleTargetFinished++;
+  }
 
   const progressRatio = isSingleMode
     ? isRunning
@@ -93,6 +86,41 @@ export function AccountWakeStepResultsView(props: AccountWakeStepResultsViewProp
       >
         {selectedAccounts.map((account) => <WakeResultCard key={account.id} {...props} account={account} now={now} />)}
       </div>
+    </div>
+  );
+}
+
+function WakeProgressCounter({ single, isRunning, startedAtMs, elapsedMs, finished, total }: {
+  single?: boolean;
+  isRunning: boolean;
+  startedAtMs?: number;
+  elapsedMs?: number;
+  finished: number;
+  total: number;
+}) {
+  return (
+    <div className="flex shrink-0 items-center gap-1.5">
+      {single && (
+        <WakeElapsedBadge
+          isRunning={isRunning}
+          startedAtMs={startedAtMs}
+          elapsedMs={elapsedMs}
+        />
+      )}
+      <span
+        className="shrink-0 rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold"
+        style={{
+          backgroundColor:
+            'color-mix(in srgb, var(--md-sys-color-surface) 70%, transparent)',
+          borderColor:
+            'color-mix(in srgb, var(--md-sys-color-outline-variant) 40%, transparent)',
+          color: isRunning
+            ? 'var(--studio-text-accent)'
+            : 'var(--md-sys-color-on-surface)',
+        }}
+      >
+        {`${finished} / ${total}`}
+      </span>
     </div>
   );
 }
@@ -159,31 +187,14 @@ function renderWakeProgress({ wakeGemini, wakeClaude, isSingleMode, progress, el
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          {isSingleMode && (
-            <WakeElapsedBadge
-              isRunning={isRunning}
-              startedAtMs={startedAtMs}
-              elapsedMs={elapsedMs}
-            />
-          )}
-          <span
-            className="shrink-0 rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold"
-            style={{
-              backgroundColor:
-                'color-mix(in srgb, var(--md-sys-color-surface) 70%, transparent)',
-              borderColor:
-                'color-mix(in srgb, var(--md-sys-color-outline-variant) 40%, transparent)',
-              color: isRunning
-                ? 'var(--studio-text-accent)'
-                : 'var(--md-sys-color-on-surface)',
-            }}
-          >
-            {isSingleMode
-              ? `${singleTargetFinished} / ${singleTargetTotal}`
-              : `${progress.finishedCount} / ${progress.totalCount}`}
-          </span>
-        </div>
+        <WakeProgressCounter
+          single={isSingleMode}
+          isRunning={isRunning}
+          startedAtMs={startedAtMs}
+          elapsedMs={elapsedMs}
+          finished={isSingleMode ? singleTargetFinished : progress.finishedCount}
+          total={isSingleMode ? singleTargetTotal : progress.totalCount}
+        />
       </div>
 
       <div
@@ -211,15 +222,11 @@ type WakeResultCardProps = AccountWakeStepResultsViewProps & { account: AccountI
 function WakeResultCard(props: WakeResultCardProps) {
   const { isSingleMode = false, account, onToggleExpanded, now, wakeClaude } = props;
 
-  const wakeCardStateState = useWakeCardState(props);
-  const { cardStyle, snapshot, isExpanded } = wakeCardStateState;
-
-  const detailsPanel = (
-    renderTargetDetails(props, wakeCardStateState)
-  );
+  const card = useWakeCardState(props);
+  const { cardStyle, snapshot, isExpanded } = card;
 
   if (isSingleMode) {
-    return <React.Fragment key={account.id}>{detailsPanel}</React.Fragment>;
+    return renderTargetDetails(props, card);
   }
 
   return (
@@ -229,7 +236,7 @@ function WakeResultCard(props: WakeResultCardProps) {
       style={{ backgroundColor: cardStyle.bg, borderColor: cardStyle.border }}
     >
       {/* 行 1：邮箱 + 备注 + 订阅档位徽章 + 状态徽章 + 展开箭头 */}
-      {renderResultCardHeader(props, wakeCardStateState)}
+      {renderResultCardHeader(props, card)}
 
       {/* 行 2：配额状态药丸（与 Step 1 共用统一展示组件） */}
       <div
@@ -246,7 +253,7 @@ function WakeResultCard(props: WakeResultCardProps) {
       </div>
 
       {/* 折叠审计面板 */}
-      {isExpanded && detailsPanel}
+      {isExpanded && renderTargetDetails(props, card)}
     </div>
   );
 }
@@ -299,33 +306,19 @@ function useWakeCardState(
     }
   })();
 
-  const geminiText =
-    itemState?.geminiResponse ||
-    itemState?.geminiMessage ||
-    (status === 'RUNNING'
-      ? t('accountsWakeDetailsCalling')
-      : status === 'PENDING'
-        ? t('accountsWakeDetailsPendingCall')
-        : t('accountsWakeDetailsNoResponse'));
-
-  const claudeText =
-    itemState?.claudeResponse ||
-    itemState?.claudeMessage ||
-    (status === 'RUNNING'
-      ? t('accountsWakeDetailsCalling')
-      : status === 'PENDING'
-        ? t('accountsWakeDetailsPendingCall')
-        : t('accountsWakeDetailsNoResponse'));
   return {
-    cardStyle, t, itemState, geminiText, status, claudeText, displayEmail, customNote,
+    cardStyle, t, itemState, status, displayEmail, customNote,
     snapshot, isExpanded
   };
 }
 
 function renderTargetDetails(
   { isSingleMode = false, wakePrompt, wakeGemini, wakeClaude }: WakeResultCardProps,
-  { cardStyle, t, itemState, geminiText, status, claudeText }: ReturnType<typeof useWakeCardState>
+  { cardStyle, t, itemState, status }: ReturnType<typeof useWakeCardState>
 ) {
+  const fallback = status === 'RUNNING'
+    ? 'accountsWakeDetailsCalling'
+    : status === 'PENDING' ? 'accountsWakeDetailsPendingCall' : 'accountsWakeDetailsNoResponse';
   return (
     <div
       className={`flex w-full flex-col gap-2.5 rounded-xl border p-3.5 ${isSingleMode ? '' : 'mt-1'
@@ -362,7 +355,7 @@ function renderTargetDetails(
           modelName={itemState?.geminiModel}
           skipped={itemState?.geminiSkipped}
           success={itemState?.geminiSuccess}
-          text={geminiText}
+          text={itemState?.geminiResponse || itemState?.geminiMessage || t(fallback)}
           assignedStatus={itemState?.geminiAssignedStatus}
           statusFamilyName="Gemini"
           isAccountRunning={status === 'RUNNING'}
@@ -376,7 +369,7 @@ function renderTargetDetails(
           modelName={itemState?.claudeModel}
           skipped={itemState?.claudeSkipped}
           success={itemState?.claudeSuccess}
-          text={claudeText}
+          text={itemState?.claudeResponse || itemState?.claudeMessage || t(fallback)}
           assignedStatus={itemState?.claudeAssignedStatus}
           statusFamilyName="Claude"
           isAccountRunning={status === 'RUNNING'}

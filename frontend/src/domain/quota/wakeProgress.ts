@@ -1,7 +1,7 @@
 import type {
   AccountWakeItemState as BackendWakeItemState,
   AccountWakeProgress as BackendWakeProgress,
-} from '../../../ipc/bindings.ts';
+} from '../../types/ipc.ts';
 
 /** 唤醒目标模型族 */
 export type AccountWakeTarget = 'GEMINI' | 'CLAUDE';
@@ -54,9 +54,6 @@ export const EMPTY_WAKE_PROGRESS: AccountWakeProgress = {
   states: {},
 };
 
-/** 向导步骤 */
-export type AccountWakeStep = 'SELECT_ACCOUNTS' | 'CONFIGURE_MODELS' | 'EXECUTION_RESULTS';
-
 /** 单账号唤醒会话缓存（跨弹窗开关保持实时计时与子目标进度）。 */
 export interface SingleWakeSession {
   progress: AccountWakeProgress;
@@ -68,9 +65,10 @@ export interface SingleWakeSession {
   listeners: Set<(next: AccountWakeProgress, elapsedMs: number) => void>;
 }
 
-export const singleWakeSessions = new Map<string, SingleWakeSession>();
+export type SingleWakeSessions = Map<string, SingleWakeSession>;
 
 export function updateSingleWakeProgress(
+  singleWakeSessions: SingleWakeSessions,
   accountId: string,
   progress: AccountWakeProgress,
   elapsedMs?: number,
