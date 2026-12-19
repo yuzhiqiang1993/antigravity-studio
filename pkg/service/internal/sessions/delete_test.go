@@ -1,4 +1,4 @@
-package service
+package sessions
 
 import (
 	"database/sql"
@@ -29,13 +29,13 @@ func TestSessionCatalogDeleteLifecycle(t *testing.T) {
 	writeSessionFixture(t, conversation, "")
 	writeSessionFixture(t, transcript, `{"type":"USER_INPUT","content":"hello"}`+"\n")
 
-	svc := &StudioService{
-		paths: store.NewAppDataPaths(sandbox),
-		sessionRootsOverride: []sessionRoot{{
-			sourceType: model.SessionSourceStandaloneApp,
-			rootDir:    root,
+	svc := testService(Service{
+		Paths: store.NewAppDataPaths(sandbox),
+		RootsOverride: []session.Root{{
+			SourceType: model.SessionSourceStandaloneApp,
+			RootDir:    root,
 		}},
-	}
+	})
 
 	sessions, err := svc.GetSessions(model.SessionFilter{SortOrder: model.SessionSortOrderRecent})
 	if err != nil {
@@ -86,10 +86,10 @@ func TestSessionCatalogExcludesSubagentMetadata(t *testing.T) {
 	writeSessionFixture(t, filepath.Join(root, "brain", childID, ".system_generated", "subagents", nestedID+".json"), "{}")
 	// 有标题的子代理也应排除；没有标题的普通会话仍然保留。
 	writeSessionFixture(t, filepath.Join(root, "brain", childID, "custom-meta.json"), `{"customTitle":"A meaningful child title"}`)
-	svc := &StudioService{
-		paths:                store.NewAppDataPaths(home),
-		sessionRootsOverride: []sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: root}},
-	}
+	svc := testService(Service{
+		Paths:         store.NewAppDataPaths(home),
+		RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: root}},
+	})
 	items, err := svc.GetSessions(model.SessionFilter{})
 	if err != nil || len(items) != 2 {
 		t.Fatalf("expected only top-level sessions: %+v, %v", items, err)
@@ -158,16 +158,16 @@ func TestSessionMutationPhysicalSource(t *testing.T) {
 				INSERT INTO conversation_summaries VALUES (?, 'old', '[]', 'cli')`, id); err != nil {
 				t.Fatal(err)
 			}
-			roots := []sessionRoot{{sourceType: physicalSource, rootDir: root}}
+			roots := []session.Root{{SourceType: physicalSource, RootDir: root}}
 			if root != appRoot {
-				roots = append([]sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: appRoot}}, roots...)
+				roots = append([]session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: appRoot}}, roots...)
 			}
-			svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: roots}
+			svc := testService(Service{Paths: store.NewAppDataPaths(home), RootsOverride: roots})
 			resolved, resolvedSource, err := sessionMutationTarget(svc, id)
-			if err != nil || resolved.rootDir != root || resolvedSource != source {
+			if err != nil || resolved.RootDir != root || resolvedSource != source {
 				t.Fatalf("target = %+v, %s, %v", resolved, resolvedSource, err)
 			}
-			if sessionCurrentTitle(svc, id, resolved) != "legacy title" || sessionWorkspaceName(svc, id, resolved) != "legacy-workspace" {
+			if svc.CurrentTitle(id, resolved) != "legacy title" || sessionWorkspaceName(svc, id, resolved) != "legacy-workspace" {
 				t.Fatal("AI helpers did not use effective legacy metadata")
 			}
 			if err := svc.TogglePinSession(id); err != nil {
@@ -180,7 +180,7 @@ func TestSessionMutationPhysicalSource(t *testing.T) {
 			if err := svc.RenameSession(id, "renamed"); err != nil {
 				t.Fatal(err)
 			}
-			if sessionCurrentTitle(svc, id, resolved) != "renamed" || sessionWorkspaceName(svc, id, resolved) != "legacy-workspace" {
+			if svc.CurrentTitle(id, resolved) != "renamed" || sessionWorkspaceName(svc, id, resolved) != "legacy-workspace" {
 				t.Fatal("rename lost workspace or helpers ignored physical metadata")
 			}
 			newWorkspace := filepath.Join(t.TempDir(), "new-workspace")
@@ -247,7 +247,7 @@ func TestSessionMutationRejectsBrokenMetadata(t *testing.T) {
 			default:
 				writeSessionFixture(t, path, broken)
 			}
-			svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: root}}}
+			svc := testService(Service{Paths: store.NewAppDataPaths(home), RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: root}}})
 			if broken == "invalid-json" || broken == "null" {
 				if err := svc.TogglePinSession(id); err != nil {
 					t.Fatalf("TogglePinSession with %s failed: %v", broken, err)
@@ -321,7 +321,7 @@ func TestSessionDeletePartialFailures(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: root}}}
+			svc := testService(Service{Paths: store.NewAppDataPaths(home), RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: root}}})
 			count, err := svc.DeleteSessions([]string{badID, goodID, goodID, "..", "../escape"})
 			if failure == "tombstone" {
 				if count != 0 || err == nil || !strings.Contains(err.Error(), "墓碑") {
@@ -377,8 +377,8 @@ func TestSessionCatalogReflectsHostRenameAfterStudioRename(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	appRoot := sessionRoot{sourceType: model.SessionSourceStandaloneApp, rootDir: root}
-	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{appRoot}}
+	appRoot := session.Root{SourceType: model.SessionSourceStandaloneApp, RootDir: root}
+	svc := testService(Service{Paths: store.NewAppDataPaths(home), RootsOverride: []session.Root{appRoot}})
 
 	if err := svc.RenameSession(id, "修改ccswitch模型统计用量"); err != nil {
 		t.Fatalf("studio rename failed: %v", err)
@@ -411,11 +411,11 @@ func TestSessionCatalogReflectsHostRenameAfterStudioRename(t *testing.T) {
 	if err != nil || len(items) != 1 || items[0].Title != "修改ccswitch模型统计用量" {
 		t.Fatalf("stale shared summary index overrode studio rename = %+v, %v", items, err)
 	}
-	if got := sessionCurrentTitle(svc, id, appRoot); got != "修改ccswitch模型统计用量" {
+	if got := svc.CurrentTitle(id, appRoot); got != "修改ccswitch模型统计用量" {
 		t.Fatalf("sessionCurrentTitle overridden by stale shared index = %q", got)
 	}
 	logs := []model.ActivityLog{{ID: "log-1", SessionID: strPtr(id)}}
-	enrichActivityLogsSessionTitles(svc, logs)
+	svc.EnrichActivityLogs(logs)
 	if logs[0].SessionTitle == nil || *logs[0].SessionTitle != "修改ccswitch模型统计用量" {
 		t.Fatalf("activity log title overridden by stale shared index = %+v", logs[0].SessionTitle)
 	}
@@ -431,12 +431,12 @@ func TestSessionCatalogReflectsHostRenameAfterStudioRename(t *testing.T) {
 	if err != nil || len(items) != 1 || items[0].Title != "Token 上报" {
 		t.Fatalf("after host annotation rename = %+v, %v", items, err)
 	}
-	if got := sessionCurrentTitle(svc, id, appRoot); got != "Token 上报" {
+	if got := svc.CurrentTitle(id, appRoot); got != "Token 上报" {
 		t.Fatalf("sessionCurrentTitle = %q, want Token 上报", got)
 	}
-	svc.sessionMgr.InvalidateTitles(id)
+	svc.State.InvalidateTitles(id)
 	logs = []model.ActivityLog{{ID: "log-2", SessionID: strPtr(id)}}
-	enrichActivityLogsSessionTitles(svc, logs)
+	svc.EnrichActivityLogs(logs)
 	if logs[0].SessionTitle == nil || *logs[0].SessionTitle != "Token 上报" {
 		t.Fatalf("activity log title after host rename = %+v", logs[0].SessionTitle)
 	}
@@ -511,11 +511,11 @@ func TestSessionSubagentTreeAndCascadeDelete(t *testing.T) {
 		time.Sleep(15 * time.Millisecond)
 	}
 
-	svc := &StudioService{
-		paths:                paths,
-		activityStore:        actStore,
-		sessionRootsOverride: []sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: root}},
-	}
+	svc := testService(Service{
+		Paths:         paths,
+		ActivityStore: actStore,
+		RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: root}},
+	})
 
 	items, err := svc.GetSessions(model.SessionFilter{})
 	if err != nil || len(items) != 1 || items[0].ID != parentID || items[0].SubagentCount != 2 {

@@ -134,7 +134,7 @@ func (s *StudioService) GetOverviewData() (*model.OverviewData, error) {
 	overview := s.gatewayOverview()
 	overview.Hosts = hosts
 	if overview.TopologySessions != nil {
-		enrichActiveSessionsTitles(s, overview.TopologySessions)
+		s.sessions().EnrichActiveSessions(overview.TopologySessions)
 		overview.ActiveSessions = make([]model.SessionItem, len(overview.TopologySessions))
 		for i := range overview.TopologySessions {
 			overview.ActiveSessions[i] = overview.TopologySessions[i].ToSessionItem()

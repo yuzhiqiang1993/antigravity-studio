@@ -1,4 +1,4 @@
-package service
+package sessions
 
 import (
 	"errors"
@@ -25,72 +25,35 @@ const (
 	sessionDefaultTitlePrefix = "会话 "
 )
 
-// sessionRoot 会话物理存储根目录。
-type sessionRoot struct {
-	sourceType model.SessionSourceType
-	rootDir    string
-}
-
 type appSessionRow = session.SummaryRow
 
 // sessionCandidate 待解析的会话候选，承载各宿主索引来源。
 type sessionCandidate struct {
 	id    string
-	root  sessionRoot
+	root  session.Root
 	index *session.AgyHubSummaryItem
 	cli   *session.CliConversation
 	row   *appSessionRow
 }
 
-// sessionRoots 返回三端物理根目录。
-func sessionRoots(s *StudioService) []sessionRoot {
-	if len(s.sessionRootsOverride) > 0 {
-		return s.sessionRootsOverride
-	}
-	defaults := session.DefaultRoots(s.paths.SharedRuntimeDir())
-	out := make([]sessionRoot, len(defaults))
-	for i, r := range defaults {
-		out[i] = sessionRoot{sourceType: r.SourceType, rootDir: r.RootDir}
-	}
-	return out
-}
-
-func toSessionPkgRoots(roots []sessionRoot) []session.Root {
-	out := make([]session.Root, len(roots))
-	for i, r := range roots {
-		out[i] = session.Root{SourceType: r.sourceType, RootDir: r.rootDir}
-	}
-	return out
-}
-
-func sessionRootDirs(roots []sessionRoot) []string {
-	dirs := make([]string, 0, len(roots))
-	for _, r := range roots {
-		if r.rootDir != "" {
-			dirs = append(dirs, r.rootDir)
-		}
-	}
-	return dirs
-}
-
 // buildSessionCatalog 汇总三端会话，返回未经查询条件过滤的完整目录。
-func buildSessionCatalog(s *StudioService) []model.SessionItem {
+func buildSessionCatalog(s *Service) []model.SessionItem {
 	items, _ := buildSessionCatalogWithStatus(s)
 	return items
 }
 
 // buildSessionCatalogWithStatus 保留同一次来源扫描的完整性状态，即使没有候选会话。
-func buildSessionCatalogWithStatus(s *StudioService) ([]model.SessionItem, bool) {
+func buildSessionCatalogWithStatus(s *Service) ([]model.SessionItem, bool) {
 	if s == nil {
 		return nil, false
 	}
 	// 同一次扫描的结果只读共享；调用方在独立的筛选切片上排序。
-	return s.sessionMgr.RunCatalogScanCoalesced(func() ([]model.SessionItem, bool) {
+	return s.State.RunCatalogScanCoalesced(func() ([]model.SessionItem, bool) {
 		return buildSessionCatalogOnceWithStatus(s)
 	})
 }
 
-func buildSessionCatalogOnceWithStatus(s *StudioService) ([]model.SessionItem, bool) {
+func buildSessionCatalogOnceWithStatus(s *Service) ([]model.SessionItem, bool) {
 	summaries := make(map[string]map[string]appSessionRow)
 	references := collectSessionReferencesWithSummaries(s, summaries)
 	candidates, catalogIncomplete := collectSessionCandidatesWithSummaries(s, references, summaries)
@@ -101,8 +64,8 @@ func buildSessionCatalogOnceWithStatus(s *StudioService) ([]model.SessionItem, b
 		return nil, references.incomplete
 	}
 
-	tokensBySession := s.sessionMgr.QuerySessionTokenStats(s.activityStore)
-	vsCodeHelper := s.vsCodeSessionHelper
+	tokensBySession := s.State.QuerySessionTokenStats(s.ActivityStore)
+	vsCodeHelper := s.VSCode
 
 	items := make([]model.SessionItem, 0, len(candidates))
 	physicalRank := make(map[string]bool, len(candidates))
@@ -110,7 +73,7 @@ func buildSessionCatalogOnceWithStatus(s *StudioService) ([]model.SessionItem, b
 	fallbackRoot := make(map[string]string, len(candidates))
 	indexOf := make(map[string]int, len(candidates))
 	for _, candidate := range candidates {
-		transcriptPath, err := session.ResolveTranscriptPathWithStatus(filepath.Join(candidate.root.rootDir, "brain", candidate.id))
+		transcriptPath, err := session.ResolveTranscriptPathWithStatus(filepath.Join(candidate.root.RootDir, "brain", candidate.id))
 		if err != nil {
 			references.incomplete = true
 		}
@@ -125,7 +88,7 @@ func buildSessionCatalogOnceWithStatus(s *StudioService) ([]model.SessionItem, b
 			if inferred[item.ID] == nil {
 				inferred[item.ID] = make(map[string]bool)
 			}
-			inferred[item.ID][candidate.root.sourceType] = true
+			inferred[item.ID][candidate.root.SourceType] = true
 		}
 		if existing, seen := indexOf[item.ID]; seen {
 			if physical && !physicalRank[item.ID] {
@@ -135,7 +98,7 @@ func buildSessionCatalogOnceWithStatus(s *StudioService) ([]model.SessionItem, b
 			continue
 		}
 		indexOf[item.ID] = len(items)
-		fallbackRoot[item.ID] = candidate.root.sourceType
+		fallbackRoot[item.ID] = candidate.root.SourceType
 		physicalRank[item.ID] = physical
 		items = append(items, item)
 	}
@@ -162,19 +125,19 @@ func buildSessionCatalogOnceWithStatus(s *StudioService) ([]model.SessionItem, b
 	return items, references.incomplete
 }
 
-func applyActiveInFlightSubagentCounts(s *StudioService, items []model.SessionItem) {
-	if s.proxyServer == nil || s.proxyServer.GetInFlightRegistry() == nil || len(items) == 0 {
+func applyActiveInFlightSubagentCounts(s *Service, items []model.SessionItem) {
+	if s.Proxy == nil || s.Proxy.GetInFlightRegistry() == nil || len(items) == 0 {
 		return
 	}
 	activeByParent := make(map[string]map[string]struct{})
-	for _, sess := range s.proxyServer.GetInFlightRegistry().GetActiveSessions() {
+	for _, sess := range s.Proxy.GetInFlightRegistry().GetActiveSessions() {
 		if sess.IsRetiring || (!sess.IsSubagent && !strings.Contains(sess.SessionID, "::")) {
 			continue
 		}
 		if model.IsAuxiliaryActionKind(sess.ActionKind) {
 			continue
 		}
-		parentID, childID := hud.ResolveParentSessionID(s.hudDeps(), sess.SessionID, "")
+		parentID, childID := hud.ResolveParentSessionID(s.HUD, sess.SessionID, "")
 		if parentID == "" || childID == "" {
 			continue
 		}
@@ -208,27 +171,27 @@ type sessionMutationLookup struct {
 }
 
 // sessionMutationTarget 复用列表的物理优先级、墓碑过滤和宿主来源判定。
-func sessionMutationTarget(s *StudioService, sessionID string) (sessionRoot, model.SessionSourceType, error) {
+func sessionMutationTarget(s *Service, sessionID string) (session.Root, model.SessionSourceType, error) {
 	return sessionMutationTargetWithLookup(s, sessionID, nil)
 }
 
-func sessionMutationTargetWithLookup(s *StudioService, sessionID string, lookup *sessionMutationLookup) (sessionRoot, model.SessionSourceType, error) {
+func sessionMutationTargetWithLookup(s *Service, sessionID string, lookup *sessionMutationLookup) (session.Root, model.SessionSourceType, error) {
 	if !session.IsValidSessionID(sessionID) {
-		return sessionRoot{}, "", fmt.Errorf("无效会话 ID: %q", sessionID)
+		return session.Root{}, "", fmt.Errorf("无效会话 ID: %q", sessionID)
 	}
-	vsCodeHelper := s.vsCodeSessionHelper
-	findTarget := func(candidates []sessionCandidate, subagents map[string]bool) (sessionRoot, model.SessionSourceType, bool) {
+	vsCodeHelper := s.VSCode
+	findTarget := func(candidates []sessionCandidate, subagents map[string]bool) (session.Root, model.SessionSourceType, bool) {
 		if subagents == nil {
 			subagents = sessionCandidateSubagents(s, candidates)
 		}
-		var root sessionRoot
+		var root session.Root
 		var sourceType model.SessionSourceType
 		found := false
 		for _, candidate := range candidates {
 			if candidate.id != sessionID {
 				continue
 			}
-			transcriptPath := session.ResolveTranscriptPath(filepath.Join(candidate.root.rootDir, "brain", candidate.id))
+			transcriptPath := session.ResolveTranscriptPath(filepath.Join(candidate.root.RootDir, "brain", candidate.id))
 			item, _, physical, ok := resolveSessionCandidate(s, candidate, transcriptPath, subagents, vsCodeHelper, nil)
 			if !ok {
 				continue
@@ -278,25 +241,25 @@ func sessionMutationTargetWithLookup(s *StudioService, sessionID string, lookup 
 	if root, source, found := findTarget(refCandidates, refSubagents); found {
 		return root, source, nil
 	}
-	return sessionRoot{}, "", fmt.Errorf("未找到会话 %s 所属的数据目录", sessionID)
+	return session.Root{}, "", fmt.Errorf("未找到会话 %s 所属的数据目录", sessionID)
 }
 
-func collectSessionCandidates(s *StudioService) []sessionCandidate {
+func collectSessionCandidates(s *Service) []sessionCandidate {
 	return collectSessionCandidatesWithReferences(s, sessionReferences{})
 }
 
-func collectSessionCandidatesWithReferences(s *StudioService, references sessionReferences) []sessionCandidate {
+func collectSessionCandidatesWithReferences(s *Service, references sessionReferences) []sessionCandidate {
 	candidates, _ := collectSessionCandidatesWithSummaries(s, references, nil)
 	return candidates
 }
 
-func collectSessionCandidatesWithSummaries(s *StudioService, references sessionReferences, summaries map[string]map[string]appSessionRow) ([]sessionCandidate, bool) {
+func collectSessionCandidatesWithSummaries(s *Service, references sessionReferences, summaries map[string]map[string]appSessionRow) ([]sessionCandidate, bool) {
 	var candidates []sessionCandidate
 	incomplete := false
 	dup := make(map[string]bool)
 
-	for _, root := range sessionRoots(s) {
-		rootCandidates, rootIncomplete := collectRootCandidates(s.sessionMgr.Reader(), root, summaries, dup)
+	for _, root := range s.roots() {
+		rootCandidates, rootIncomplete := collectRootCandidates(s.State.Reader(), root, summaries, dup)
 		candidates = append(candidates, rootCandidates...)
 		if rootIncomplete {
 			incomplete = true
@@ -306,8 +269,8 @@ func collectSessionCandidatesWithSummaries(s *StudioService, references sessionR
 	return withRefs, incomplete || refsIncomplete
 }
 
-func collectRootCandidates(sessions *session.Reader, root sessionRoot, summaries map[string]map[string]appSessionRow, dup map[string]bool) ([]sessionCandidate, bool) {
-	exists, readable := session.CheckReadableDir(root.rootDir)
+func collectRootCandidates(sessions *session.Reader, root session.Root, summaries map[string]map[string]appSessionRow, dup map[string]bool) ([]sessionCandidate, bool) {
+	exists, readable := session.CheckReadableDir(root.RootDir)
 	if !exists {
 		return nil, false
 	}
@@ -318,29 +281,29 @@ func collectRootCandidates(sessions *session.Reader, root sessionRoot, summaries
 
 	incomplete := false
 	var index map[string]session.AgyHubSummaryItem
-	if root.sourceType == model.SessionSourceStandaloneApp || root.sourceType == model.SessionSourceCLI {
-		pbPath := session.JetboxSummariesProtoPath(root.rootDir, root.sourceType)
+	if root.SourceType == model.SessionSourceStandaloneApp || root.SourceType == model.SessionSourceCLI {
+		pbPath := session.JetboxSummariesProtoPath(root.RootDir, root.SourceType)
 		index, err = sessions.DecodeAgyHubSummariesWithStatus(pbPath)
-		if err != nil && root.sourceType == model.SessionSourceStandaloneApp {
+		if err != nil && root.SourceType == model.SessionSourceStandaloneApp {
 			incomplete = true
 		}
 	}
 	var cliHistory map[string]session.CliConversation
-	if root.sourceType == model.SessionSourceCLI {
-		cliHistory = sessions.ReadCliHistory(filepath.Join(root.rootDir, session.CLIHistoryName))
+	if root.SourceType == model.SessionSourceCLI {
+		cliHistory = sessions.ReadCliHistory(filepath.Join(root.RootDir, session.CLIHistoryName))
 	}
-	dbPath := filepath.Join(root.rootDir, session.SummaryDBName)
+	dbPath := filepath.Join(root.RootDir, session.SummaryDBName)
 	rows, loaded := summaries[dbPath]
 	if !loaded {
 		rows, err = session.LoadSummaryRows(dbPath)
 	} else {
 		err = nil
 	}
-	if err != nil && root.sourceType == model.SessionSourceStandaloneApp {
+	if err != nil && root.SourceType == model.SessionSourceStandaloneApp {
 		incomplete = true
 	}
 
-	deleted := session.LoadDeletedSessionIDs(root.rootDir)
+	deleted := session.LoadDeletedSessionIDs(root.RootDir)
 	ids := make([]string, 0, len(index)+len(cliHistory)+len(rows))
 	for id := range index {
 		ids = append(ids, id)
@@ -353,7 +316,7 @@ func collectRootCandidates(sessions *session.Reader, root sessionRoot, summaries
 			ids = append(ids, id)
 		}
 	}
-	physicalIDs, err := session.ListConversationSessionIDs(filepath.Join(root.rootDir, "conversations"))
+	physicalIDs, err := session.ListConversationSessionIDs(filepath.Join(root.RootDir, "conversations"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		incomplete = true
 	}
@@ -364,7 +327,7 @@ func collectRootCandidates(sessions *session.Reader, root sessionRoot, summaries
 		if id == "" || deleted[id] || !session.IsValidSessionID(id) {
 			continue
 		}
-		rootKey := root.rootDir + "\x00" + id
+		rootKey := root.RootDir + "\x00" + id
 		if dup[rootKey] {
 			continue
 		}
@@ -395,17 +358,17 @@ func collectRootCandidates(sessions *session.Reader, root sessionRoot, summaries
 
 // Append newly discovered transcript-only candidates after all legacy candidates,
 // so additional display evidence cannot redirect an existing mutation target.
-func appendReferencedCandidates(s *StudioService, candidates []sessionCandidate, references sessionReferences, dup map[string]bool) ([]sessionCandidate, bool) {
+func appendReferencedCandidates(s *Service, candidates []sessionCandidate, references sessionReferences, dup map[string]bool) ([]sessionCandidate, bool) {
 	incomplete := false
-	for _, root := range sessionRoots(s) {
-		deleted := session.LoadDeletedSessionIDs(root.rootDir)
+	for _, root := range s.roots() {
+		deleted := session.LoadDeletedSessionIDs(root.RootDir)
 		for id := range references.byID {
-			rootKey := root.rootDir + "\x00" + id
+			rootKey := root.RootDir + "\x00" + id
 			if dup[rootKey] || deleted[id] {
 				continue
 			}
-			if !session.HasConversationStoreFile(root.rootDir, id) {
-				transcript, err := session.ResolveTranscriptPathWithStatus(filepath.Join(root.rootDir, "brain", id))
+			if !session.HasConversationStoreFile(root.RootDir, id) {
+				transcript, err := session.ResolveTranscriptPathWithStatus(filepath.Join(root.RootDir, "brain", id))
 				if err != nil {
 					incomplete = true
 				}

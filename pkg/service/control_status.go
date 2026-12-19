@@ -212,8 +212,8 @@ func toControlBYOKProviderSummary(p model.Provider, models []model.ControlBYOKMo
 		HasAPIKey:          apiKey != "",
 		APIKeyMask:         maskSecretTail(apiKey),
 		HasCredentialsFile: credFile != "",
-		GCPProjectID:       derefStr(p.GCPProjectID),
-		GCPLocation:        derefStr(p.GCPLocation),
+		GCPProjectID:       model.StringOrEmpty(p.GCPProjectID),
+		GCPLocation:        model.StringOrEmpty(p.GCPLocation),
 		Models:             models,
 	}
 }
@@ -333,15 +333,15 @@ func recentFailedLogSummaries(s *StudioService, limit int) []model.ControlDoctor
 	for _, row := range page.Items {
 		out = append(out, model.ControlDoctorLogEntry{
 			Timestamp:     row.Timestamp,
-			ClientSource:  derefStr(row.ClientSource),
-			ModelID:       derefStr(row.ModelID),
+			ClientSource:  model.StringOrEmpty(row.ClientSource),
+			ModelID:       model.StringOrEmpty(row.ModelID),
 			StatusCode:    row.StatusCode,
 			DurationMs:    row.DurationMs,
-			ErrorSource:   derefStr(row.ErrorSource),
-			ErrorMessage:  truncateDiagnosticText(derefStr(row.ErrorMessage), 240),
-			AccountEmail:  derefStr(row.RoutedAccountEmail),
-			ProviderName:  derefStr(row.ProviderName),
-			RouteDecision: derefStr(row.RoutingStrategy),
+			ErrorSource:   model.StringOrEmpty(row.ErrorSource),
+			ErrorMessage:  truncateDiagnosticText(model.StringOrEmpty(row.ErrorMessage), 240),
+			AccountEmail:  model.StringOrEmpty(row.RoutedAccountEmail),
+			ProviderName:  model.StringOrEmpty(row.ProviderName),
+			RouteDecision: model.StringOrEmpty(row.RoutingStrategy),
 		})
 	}
 	return out

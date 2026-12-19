@@ -455,7 +455,7 @@ func buildComposerHUDRoutingFromActivity(
 	lang string,
 ) *model.ComposerHUDRoutingMetrics {
 	hasRouting := func(log model.ActivityLog) bool {
-		return model.FirstNonEmptyTrimmed(hudStringPtrVal(log.RoutedAccountEmail), hudStringPtrVal(log.ProviderName), hudStringPtrVal(log.RoutingStrategy)) != ""
+		return model.FirstNonEmptyTrimmed(model.StringOrEmpty(log.RoutedAccountEmail), model.StringOrEmpty(log.ProviderName), model.StringOrEmpty(log.RoutingStrategy)) != ""
 	}
 	routingRow := latest
 	if !hasRouting(routingRow) {
@@ -476,11 +476,11 @@ func buildComposerHUDRoutingFromActivity(
 	if routingRow.ID != latest.ID {
 		_, extraDoc = parseHUDActivityIdentityAndExtra(routingRow)
 	}
-	strategy := model.FirstNonEmptyTrimmed(hudStringPtrVal(routingRow.RoutingStrategy), extraDoc.RoutingStrategy)
-	accEmail := strings.TrimSpace(hudStringPtrVal(routingRow.RoutedAccountEmail))
-	hostEmail := strings.TrimSpace(hudStringPtrVal(routingRow.HostAccountEmail))
-	provider := strings.TrimSpace(hudStringPtrVal(routingRow.ProviderName))
-	modelID := hudStringPtrVal(latest.ModelID)
+	strategy := model.FirstNonEmptyTrimmed(model.StringOrEmpty(routingRow.RoutingStrategy), extraDoc.RoutingStrategy)
+	accEmail := strings.TrimSpace(model.StringOrEmpty(routingRow.RoutedAccountEmail))
+	hostEmail := strings.TrimSpace(model.StringOrEmpty(routingRow.HostAccountEmail))
+	provider := strings.TrimSpace(model.StringOrEmpty(routingRow.ProviderName))
+	modelID := model.StringOrEmpty(latest.ModelID)
 	route := activityHUDModels(identities, modelID, idDoc, evidence)
 	reasonCode := strings.TrimSpace(extraDoc.DecisionReasonCode)
 	rawReason := strings.TrimSpace(extraDoc.DecisionReason)
@@ -488,7 +488,7 @@ func buildComposerHUDRoutingFromActivity(
 
 	quota := anchorQuotaBadge
 	if routingRow.ID != anchor.ID || quota == "" {
-		quota = resolveHUDQuotaBadge(proxyServer, hudStringPtrVal(routingRow.RoutedAccountID), hudStringPtrVal(routingRow.RoutedAccountEmail), routingRow.IsOfficialPassthrough, hudStringPtrVal(routingRow.ModelID))
+		quota = resolveHUDQuotaBadge(proxyServer, model.StringOrEmpty(routingRow.RoutedAccountID), model.StringOrEmpty(routingRow.RoutedAccountEmail), routingRow.IsOfficialPassthrough, model.StringOrEmpty(routingRow.ModelID))
 	}
 
 	return &model.ComposerHUDRoutingMetrics{

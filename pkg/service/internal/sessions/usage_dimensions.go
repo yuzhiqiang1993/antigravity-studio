@@ -1,4 +1,4 @@
-package service
+package sessions
 
 import (
 	"cmp"
@@ -26,17 +26,17 @@ type usageSessionMeta struct {
 	parentID      string
 }
 
-// enrichUsageSessionAndProjectBuckets 为用量统计回填会话标题与所属项目目录，
+// EnrichUsage 为用量统计回填会话标题与所属项目目录，
 // 先将子代理归并至父会话并剔除会话页不可见的幽灵/临时/墓碑会话，再基于同一份真实主会话集合聚合项目明细，
 // 确保「按项目」与「按会话」的会话数、列表与展开下钻 100% 一致，最后收敛下发会话上限。
-func enrichUsageSessionAndProjectBuckets(s *StudioService, stats *model.UsageStats) {
+func (s *Service) EnrichUsage(stats *model.UsageStats) {
 	if stats == nil {
 		return
 	}
 	if stats.SessionBuckets == nil {
 		stats.SessionBuckets = []model.UsageSessionBucket{}
 	}
-	hasRoots := s != nil && (s.paths != nil || len(s.sessionRootsOverride) > 0)
+	hasRoots := s != nil && (s.Paths != nil || len(s.RootsOverride) > 0)
 	if len(stats.SessionBuckets) > 0 && hasRoots {
 		metaMap := applyUsageSessionMetadata(s, stats.SessionBuckets)
 		stats.SessionBuckets = filterAndMergeCatalogSessions(stats.SessionBuckets, metaMap)
@@ -49,7 +49,7 @@ func enrichUsageSessionAndProjectBuckets(s *StudioService, stats *model.UsageSta
 	}
 }
 
-func applyUsageSessionMetadata(s *StudioService, buckets []model.UsageSessionBucket) map[string]usageSessionMeta {
+func applyUsageSessionMetadata(s *Service, buckets []model.UsageSessionBucket) map[string]usageSessionMeta {
 	ids := make([]string, 0, len(buckets))
 	seen := make(map[string]bool, len(buckets))
 	for i := range buckets {
@@ -89,11 +89,11 @@ func applyUsageSessionMetadata(s *StudioService, buckets []model.UsageSessionBuc
 	return metaMap
 }
 
-func lookupUsageSessionMetaBatch(s *StudioService, validIDs []string) map[string]usageSessionMeta {
+func lookupUsageSessionMetaBatch(s *Service, validIDs []string) map[string]usageSessionMeta {
 	out := make(map[string]usageSessionMeta, len(validIDs))
 	dbLookupsLeft := maxUsageSessionDBLookups
-	for _, root := range sessionRoots(s) {
-		if strings.TrimSpace(root.rootDir) == "" {
+	for _, root := range s.roots() {
+		if strings.TrimSpace(root.RootDir) == "" {
 			continue
 		}
 		lookupUsageSessionMetaInRoot(s, root, validIDs, out, &dbLookupsLeft)
@@ -111,9 +111,9 @@ type rootMetaCaches struct {
 	cliLoaded  bool
 }
 
-func (c *rootMetaCaches) loadPB(root sessionRoot) map[string]session.AgyHubSummaryItem {
+func (c *rootMetaCaches) loadPB(root session.Root) map[string]session.AgyHubSummaryItem {
 	if !c.pbLoaded {
-		pbPath := session.JetboxSummariesProtoPath(root.rootDir, root.sourceType)
+		pbPath := session.JetboxSummariesProtoPath(root.RootDir, root.SourceType)
 		if session.FileExists(pbPath) {
 			c.pbIndex = c.sessions.DecodeAgyHubSummaries(pbPath)
 		}
@@ -122,26 +122,26 @@ func (c *rootMetaCaches) loadPB(root sessionRoot) map[string]session.AgyHubSumma
 	return c.pbIndex
 }
 
-func (c *rootMetaCaches) loadCLI(root sessionRoot) map[string]session.CliConversation {
+func (c *rootMetaCaches) loadCLI(root session.Root) map[string]session.CliConversation {
 	if !c.cliLoaded {
-		c.cliHistory = c.sessions.ReadCliHistory(filepath.Join(root.rootDir, session.CLIHistoryName))
+		c.cliHistory = c.sessions.ReadCliHistory(filepath.Join(root.RootDir, session.CLIHistoryName))
 		c.cliLoaded = true
 	}
 	return c.cliHistory
 }
 
 func lookupUsageSessionMetaInRoot(
-	s *StudioService,
-	root sessionRoot,
+	s *Service,
+	root session.Root,
 	validIDs []string,
 	out map[string]usageSessionMeta,
 	dbLookupsLeft *int,
 ) {
 	caches := &rootMetaCaches{
-		sessions: s.sessionMgr.Reader(),
-		deleted:  session.LoadDeletedSessionIDs(root.rootDir),
+		sessions: s.State.Reader(),
+		deleted:  session.LoadDeletedSessionIDs(root.RootDir),
 	}
-	caches.summary, _ = session.QuerySummaryTitlesBatch(filepath.Join(root.rootDir, session.SummaryDBName), validIDs)
+	caches.summary, _ = session.QuerySummaryTitlesBatch(filepath.Join(root.RootDir, session.SummaryDBName), validIDs)
 
 	for _, id := range validIDs {
 		inspectUsageSessionInRoot(s, root, id, caches, out, dbLookupsLeft)
@@ -149,8 +149,8 @@ func lookupUsageSessionMetaInRoot(
 }
 
 func inspectUsageSessionInRoot(
-	s *StudioService,
-	root sessionRoot,
+	s *Service,
+	root session.Root,
 	id string,
 	caches *rootMetaCaches,
 	out map[string]usageSessionMeta,
@@ -160,10 +160,10 @@ func inspectUsageSessionInRoot(
 		markUsageSessionDeleted(out, id)
 		return
 	}
-	brainDir := filepath.Join(root.rootDir, "brain", id)
-	dbFile := session.ConversationDBPath(root.rootDir, id)
+	brainDir := filepath.Join(root.RootDir, "brain", id)
+	dbFile := session.ConversationDBPath(root.RootDir, id)
 	hasSQLiteDB := session.FileExists(dbFile)
-	hasPhysicalDB := hasSQLiteDB || session.FileExists(session.ConversationStoreFilePath(root.rootDir, id, ".pb"))
+	hasPhysicalDB := hasSQLiteDB || session.FileExists(session.ConversationStoreFilePath(root.RootDir, id, ".pb"))
 	transcriptPath := session.ResolveTranscriptPath(brainDir)
 	hasTranscript := transcriptPath != ""
 	hasBrainDir := session.DirExists(brainDir)
@@ -176,7 +176,7 @@ func inspectUsageSessionInRoot(
 	}
 	var cliItem session.CliConversation
 	inCLI := false
-	if root.sourceType == model.SessionSourceCLI {
+	if root.SourceType == model.SessionSourceCLI {
 		if cliHistory := caches.loadCLI(root); cliHistory != nil {
 			cliItem, inCLI = cliHistory[id]
 		}
@@ -191,7 +191,7 @@ func inspectUsageSessionInRoot(
 
 	custom, _ := session.ReadCustomMetaFromBrainDir(brainDir)
 	isSubagent := custom.IsSubagent || (inPB && pbItem.IsSubagent) ||
-		(hasTranscript && s != nil && s.sessionMgr.TranscriptHasSubagentMarker(transcriptPath))
+		(hasTranscript && s != nil && s.State.TranscriptHasSubagentMarker(transcriptPath))
 
 	title, workspace := resolveRootSessionTitleAndWorkspace(
 		caches.sessions,
@@ -211,16 +211,16 @@ func inspectUsageSessionInRoot(
 
 func resolveRootSessionTitleAndWorkspace(
 	sessions *session.Reader,
-	root sessionRoot,
+	root session.Root,
 	id, brainDir, dbFile, transcriptPath string,
 	hasSQLiteDB, hasPhysical bool,
-	custom sessionCustomMeta,
+	custom session.CustomMeta,
 	row session.SummaryRow, hasRow bool,
 	pbItem session.AgyHubSummaryItem, inPB bool,
 	cliItem session.CliConversation, inCLI bool,
 	dbLookupsLeft *int,
 ) (string, string) {
-	annotationTitle, annotationModMs := session.ReadAnnotationTitle(root.rootDir, id)
+	annotationTitle, annotationModMs := session.ReadAnnotationTitle(root.RootDir, id)
 	workspace := session.SanitizeWorkspacePath(custom.Workspace)
 	if workspace == "" && hasRow && len(row.Workspaces) > 0 {
 		workspace = session.SanitizeWorkspacePath(row.Workspaces[0])
@@ -298,12 +298,12 @@ func mergeUsageSessionMeta(out map[string]usageSessionMeta, id string, next usag
 	out[id] = prev
 }
 
-func resolveMissingUsageParentMeta(s *StudioService, ids []string, metaMap map[string]usageSessionMeta) {
+func resolveMissingUsageParentMeta(s *Service, ids []string, metaMap map[string]usageSessionMeta) {
 	parentByChild := make(map[string]string)
 	parentQueries := make([]string, 0)
 	parentSeen := make(map[string]bool)
 	for _, id := range ids {
-		parentID := resolveTitleParentID(s.parentSessionResolver, id, "")
+		parentID := resolveTitleParentID(s.ParentSessionResolver, id, "")
 		if parentID == "" || parentID == id || !session.IsValidSessionID(parentID) {
 			continue
 		}

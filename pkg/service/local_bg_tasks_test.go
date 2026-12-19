@@ -12,6 +12,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 )
 
 func buildTestBgTaskStepPayloads(toolName string, startedMs, bgMs int64, taskID, logPath, cmd string, isDaemon bool, summary string) ([]byte, []byte) {
@@ -85,9 +86,9 @@ func TestBackgroundTaskOverviewHUDTrayAndIsolation(t *testing.T) {
 	t.Cleanup(func() { CloseStudioService(svc) })
 
 	runtimeDir := paths.SharedRuntimeDir()
-	svc.sessionRootsOverride = []sessionRoot{{
-		sourceType: model.SessionSourceStandaloneApp,
-		rootDir:    runtimeDir,
+	svc.sessionRootsOverride = []session.Root{{
+		SourceType: model.SessionSourceStandaloneApp,
+		RootDir:    runtimeDir,
 	}}
 	if err := svc.accountStore.SaveAccount(model.AccountInfo{
 		ID:       "acc-bg-1",

@@ -22,9 +22,11 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/lifecycle"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/pricebook"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/quotas"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/sessions"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/sessionstate"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/syncmgr"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/updatemgr"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/usage"
 
@@ -86,7 +88,7 @@ type StudioService struct {
 	controlOAuth   controlOAuthCoordinator
 
 	// sessionRootsOverride 仅供测试注入沙箱会话根目录。
-	sessionRootsOverride []sessionRoot
+	sessionRootsOverride []session.Root
 }
 
 // StudioServiceDependencies 注入需与应用其他组件共享的进程级依赖。
@@ -349,17 +351,14 @@ func (s *StudioService) hudDeps() *hud.Deps {
 		Pricing:                 &s.pricing,
 		ParentSessionResolver:   s.parentSessionResolver,
 		HasSessionRootsOverride: len(s.sessionRootsOverride) > 0,
-		SessionRootsList: func() []hud.SessionRoot {
-			src := sessionRoots(s)
-			out := make([]hud.SessionRoot, len(src))
-			for i, r := range src {
-				out[i] = hud.SessionRoot{SourceType: r.sourceType, RootDir: r.rootDir}
-			}
-			return out
-		},
-		OpContext:           s.operationContext,
-		GoTracked:           s.lifecycle.GoTracked,
-		TriggerQuotaRefresh: func(id string, since time.Time) { refreshAccountQuotaAsync(s, id, since) },
-		SkipAutoBackground:  func() bool { return !s.automaticTasks },
+		SessionRootsList:        s.sessionRoots,
+		OpContext:               s.operationContext,
+		GoTracked:               s.lifecycle.GoTracked,
+		TriggerQuotaRefresh:     func(id string, since time.Time) { refreshAccountQuotaAsync(s, id, since) },
+		SkipAutoBackground:      func() bool { return !s.automaticTasks },
 	}
+}
+
+func (s *StudioService) sessionRoots() []session.Root {
+	return sessions.ResolveRoots(s.paths, s.sessionRootsOverride)
 }

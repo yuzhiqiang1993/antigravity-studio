@@ -16,15 +16,9 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
-// PricingProvider 提供当前计价目录只读快照（解耦 pkg/service.pricingCoordinator）。
+// PricingProvider 提供当前计价目录只读快照。
 type PricingProvider interface {
 	CurrentSnapshot() *store.PricingCatalog
-}
-
-// SessionRoot 表示一个宿主或 CLI 会话数据根目录。
-type SessionRoot struct {
-	SourceType model.SessionSourceType
-	RootDir    string
 }
 
 // Deps 收口 Composer HUD 编排与遥测所需的组合根只读/受控依赖。
@@ -47,7 +41,7 @@ type Deps struct {
 	ParentSessionResolver func(string) string
 
 	HasSessionRootsOverride bool
-	SessionRootsList        func() []SessionRoot
+	SessionRootsList        func() []session.Root
 	OpContext               func() context.Context
 	GoTracked               func(func())
 	TriggerQuotaRefresh     func(accountID string, since time.Time)
@@ -68,7 +62,7 @@ func (d *Deps) operationContext() context.Context {
 	return context.Background()
 }
 
-func (d *Deps) sessionRoots() []SessionRoot {
+func (d *Deps) sessionRoots() []session.Root {
 	if d != nil && d.SessionRootsList != nil {
 		return d.SessionRootsList()
 	}
@@ -89,17 +83,6 @@ func (d *Deps) goTracked(fn func()) {
 	if d != nil && d.GoTracked != nil {
 		d.GoTracked(fn)
 	}
-}
-
-// SessionRootDirs 提取各会话根目录的物理路径切片。
-func SessionRootDirs(roots []SessionRoot) []string {
-	dirs := make([]string, 0, len(roots))
-	for _, root := range roots {
-		if root.RootDir != "" {
-			dirs = append(dirs, root.RootDir)
-		}
-	}
-	return dirs
 }
 
 // CurrentLanguage 返回规范化后的 HUD 显示语言。

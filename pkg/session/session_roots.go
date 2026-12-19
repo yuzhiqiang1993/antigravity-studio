@@ -456,3 +456,14 @@ func CheckReadableDir(dir string) (exists bool, readable bool) {
 	}
 	return true, true
 }
+
+// RootDirs 提取各会话根目录的物理路径切片。
+func RootDirs(roots []Root) []string {
+	dirs := make([]string, 0, len(roots))
+	for _, root := range roots {
+		if root.RootDir != "" {
+			dirs = append(dirs, root.RootDir)
+		}
+	}
+	return dirs
+}

@@ -1,4 +1,4 @@
-package service
+package sessions
 
 import (
 	"bufio"
@@ -16,13 +16,33 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/statedb"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 	_ "modernc.org/sqlite"
 )
 
-func sessionStateFixture(t *testing.T, path string, value any) *sql.DB {
+type extensionState struct {
+	LastID    string                     `json:"lastConversationId,omitempty"`
+	Storage   map[string]json.RawMessage `json:"antigravity-storage,omitempty"`
+	Unrelated json.RawMessage            `json:"unrelated,omitempty"`
+}
+
+// 宿主既可能将布局直接嵌入，也可能把整段 JSON 存成字符串。
+func layoutState(raw json.RawMessage) extensionState {
+	return extensionState{Storage: map[string]json.RawMessage{statedb.LayoutKeyPrefix + "layout": raw}}
+}
+
+func paneState(id string) extensionState {
+	return layoutState(json.RawMessage(fmt.Sprintf(`{"rootNode":{"type":"pane","cascadeId":%q}}`, id)))
+}
+
+func splitLayout(first, second string) json.RawMessage {
+	return json.RawMessage(fmt.Sprintf(`{"rootNode":{"type":"split","children":[{"type":"pane","cascadeId":%q},{"type":"pane","cascadeId":%q}]}}`, first, second))
+}
+
+func sessionStateFixture(t *testing.T, path string, value extensionState) *sql.DB {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		t.Fatal(err)
@@ -63,14 +83,15 @@ func TestSessionReferencesStructuredWALAndCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	layout := map[string]any{"rootNode": map[string]any{"type": "split", "children": []any{
-		map[string]any{"type": "pane", "id": other, "cascadeId": id},
-		map[string]any{"type": "split", "children": []any{map[string]any{"type": "pane", "cascadeId": ghost}, map[string]any{"type": "pane", "cascadeId": deleted}, map[string]any{"type": "pane", "cascadeId": child}}},
-	}}}
-	encoded, _ := json.Marshal(layout)
-	sessionStateFixture(t, idePath, map[string]any{"antigravity-storage": map[string]any{statedb.LayoutKeyPrefix + "layout": string(encoded), "unrelated": other}})
+	layout := fmt.Sprintf(`{"rootNode":{"type":"split","children":[
+ {"type":"pane","id":%q,"cascadeId":%q},
+ {"type":"split","children":[{"type":"pane","cascadeId":%q},{"type":"pane","cascadeId":%q},{"type":"pane","cascadeId":%q}]}
+ ]}}`, other, id, ghost, deleted, child)
+	state := layoutState(jsonwire.Scalar(layout))
+	state.Storage["unrelated"] = jsonwire.Scalar(other)
+	sessionStateFixture(t, idePath, state)
 	workspace := filepath.Join(filepath.Dir(filepath.Dir(vsPath)), "workspaceStorage", "workspace", "state.vscdb")
-	sessionStateFixture(t, workspace, map[string]any{"lastConversationId": id, "unrelated": other})
+	sessionStateFixture(t, workspace, extensionState{LastID: id, Unrelated: jsonwire.Scalar(other)})
 	appRoot, ideRoot := filepath.Join(home, "app"), filepath.Join(home, "ide")
 	writeSessionFixture(t, filepath.Join(appRoot, "conversations", id+".pb"), "physical")
 	writeSessionFixture(t, filepath.Join(ideRoot, "brain", id, ".system_generated", "logs", "transcript.jsonl"), "{\"type\":\"USER_INPUT\",\"content\":\"hello\"}\n")
@@ -78,7 +99,7 @@ func TestSessionReferencesStructuredWALAndCatalog(t *testing.T) {
 	writeSessionFixture(t, filepath.Join(ideRoot, ".trash", "deleted_sessions.txt"), deleted+"\n")
 	writeSessionFixture(t, filepath.Join(ideRoot, "brain", child, ".system_generated", "logs", "transcript.jsonl"), "x")
 	writeSessionFixture(t, filepath.Join(ideRoot, "brain", id, ".system_generated", "subagents", child+".json"), "{}")
-	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, appRoot}, {model.SessionSourceIDE, ideRoot}}}
+	svc := testService(Service{Paths: store.NewAppDataPaths(home), RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: appRoot}, {SourceType: model.SessionSourceIDE, RootDir: ideRoot}}})
 	refs := collectSessionReferences(svc)
 	if refs.incomplete || refs.byID[other] != nil {
 		t.Fatalf("bad references: %+v", refs)
@@ -96,7 +117,7 @@ func TestSessionReferencesStructuredWALAndCatalog(t *testing.T) {
 		t.Fatalf("shared root must not match App filter when references exist: %+v, %v", filtered, err)
 	}
 	root, source, err := sessionMutationTarget(svc, id)
-	if err != nil || root.rootDir != appRoot || source != items[0].SourceType {
+	if err != nil || root.RootDir != appRoot || source != items[0].SourceType {
 		t.Fatalf("mutation changed: %+v %s %v", root, source, err)
 	}
 }
@@ -109,23 +130,21 @@ func TestSessionReferencesPartialFailureKeepsAllEvidence(t *testing.T) {
 	id := "11111111-2222-3333-4444-555555555555"
 	second := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 	idePath, _ := statedb.ResolveStateDbPath(model.HostTypeIDE)
-	sessionStateFixture(t, idePath, map[string]any{"antigravity-storage": map[string]any{
-		statedb.LayoutKeyPrefix + "broken": "{bad json",
-		statedb.LayoutKeyPrefix + "mixed": map[string]any{"rootNode": map[string]any{"type": "split", "children": []any{
-			map[string]any{"type": "pane", "cascadeId": id},
-			map[string]any{"type": "unexpected"},
-			map[string]any{"type": "pane", "cascadeId": second},
-		}}},
+	sessionStateFixture(t, idePath, extensionState{Storage: map[string]json.RawMessage{
+		statedb.LayoutKeyPrefix + "broken": jsonwire.Scalar("{bad json"),
+		statedb.LayoutKeyPrefix + "mixed": json.RawMessage(fmt.Sprintf(`{"rootNode":{"type":"split","children":[
+ {"type":"pane","cascadeId":%q},{"type":"unexpected"},{"type":"pane","cascadeId":%q}
+ ]}}`, id, second)),
 	}})
 	vsPath, _ := statedb.ResolveStateDbPath(model.HostTypeVSCode)
 	workspace := filepath.Join(filepath.Dir(filepath.Dir(vsPath)), "workspaceStorage", "workspace", "state.vscdb")
-	sessionStateFixture(t, workspace, map[string]any{"lastConversationId": id})
+	sessionStateFixture(t, workspace, extensionState{LastID: id})
 	appRoot, cliRoot := filepath.Join(home, "app"), filepath.Join(home, "cli")
 	writeSessionFixture(t, filepath.Join(appRoot, "conversations", id+".pb"), "physical")
 	writeSessionFixture(t, filepath.Join(appRoot, "brain", id, "custom-meta.json"), `{"hostClient":"vscode"}`)
 	writeSessionFixture(t, filepath.Join(cliRoot, "conversations", id+".pb"), "physical")
 	writeSessionFixture(t, filepath.Join(cliRoot, "brain", id, ".system_generated", "logs", "transcript.jsonl"), "{\"type\":\"USER_INPUT\",\"content\":\"hello\"}\n")
-	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, appRoot}, {model.SessionSourceCLI, cliRoot}}}
+	svc := testService(Service{Paths: store.NewAppDataPaths(home), RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: appRoot}, {SourceType: model.SessionSourceCLI, RootDir: cliRoot}}})
 	refs := collectSessionReferences(svc)
 	if !refs.incomplete || !refs.byID[id]["ide"] || !refs.byID[second]["ide"] || !refs.byID[id]["vscode"] {
 		t.Fatalf("partial read lost valid references: %+v", refs)
@@ -138,7 +157,7 @@ func TestSessionReferencesPartialFailureKeepsAllEvidence(t *testing.T) {
 		t.Fatalf("mixed evidence = %+v", items)
 	}
 	root, source, err := sessionMutationTarget(svc, id)
-	if err != nil || root.rootDir != appRoot || source != "vscode" {
+	if err != nil || root.RootDir != appRoot || source != "vscode" {
 		t.Fatalf("mutation target changed: %+v, %s, %v", root, source, err)
 	}
 }
@@ -155,19 +174,16 @@ func TestSessionReferencesVSCodeStableAndInsiders(t *testing.T) {
 	stable, _ := statedb.ResolveStateDbPath(model.HostTypeVSCode)
 	codeDir := filepath.Dir(filepath.Dir(filepath.Dir(stable)))
 	insiders := filepath.Join(filepath.Dir(codeDir), "Code - Insiders", "User", "globalStorage", "state.vscdb")
-	layout := func(id string) map[string]any {
-		return map[string]any{"antigravity-storage": map[string]any{statedb.LayoutKeyPrefix + "layout": map[string]any{"rootNode": map[string]any{"type": "pane", "cascadeId": id}}}}
-	}
-	stableDB := sessionStateFixture(t, stable, layout(stableID))
-	sessionStateFixture(t, insiders, layout(insidersID))
+	stableDB := sessionStateFixture(t, stable, paneState(stableID))
+	sessionStateFixture(t, insiders, paneState(insidersID))
 	workspace := filepath.Join(filepath.Dir(filepath.Dir(insiders)), "workspaceStorage")
-	sessionStateFixture(t, filepath.Join(workspace, "valid", "state.vscdb"), map[string]any{"lastConversationId": workspaceID})
+	sessionStateFixture(t, filepath.Join(workspace, "valid", "state.vscdb"), extensionState{LastID: workspaceID})
 	writeSessionFixture(t, filepath.Join(workspace, "broken", "state.vscdb"), "not sqlite")
 	root := filepath.Join(home, "app")
 	for _, id := range []string{stableID, insidersID, workspaceID, fallbackID} {
 		writeSessionFixture(t, filepath.Join(root, "conversations", id+".pb"), "physical")
 	}
-	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, root}}}
+	svc := testService(Service{Paths: store.NewAppDataPaths(home), RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: root}}})
 	items, incomplete := buildSessionCatalogWithStatus(svc)
 	if !incomplete || len(items) != 4 {
 		t.Fatalf("catalog = %+v, incomplete=%v", items, incomplete)
@@ -205,7 +221,7 @@ func TestSessionCatalogDirectoryErrorsAreIncomplete(t *testing.T) {
 		t.Setenv(key, home)
 	}
 	root := filepath.Join(home, "app")
-	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, root}}}
+	svc := testService(Service{Paths: store.NewAppDataPaths(home), RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: root}}})
 	result, err := svc.GetSessionsWithStatus(model.SessionFilter{})
 	if err != nil || result.SourceDetectionIncomplete || len(result.Items) != 0 {
 		t.Fatalf("missing root = %+v, %v", result, err)
@@ -226,12 +242,12 @@ func TestSessionCatalogDirectoryErrorsAreIncomplete(t *testing.T) {
 	otherRoot := filepath.Join(home, "ide")
 	id := "partial-catalog-session"
 	writeSessionFixture(t, filepath.Join(otherRoot, "conversations", id+".pb"), "physical")
-	svc.sessionRootsOverride = append(svc.sessionRootsOverride, sessionRoot{model.SessionSourceIDE, otherRoot})
+	svc.RootsOverride = append(svc.RootsOverride, session.Root{SourceType: model.SessionSourceIDE, RootDir: otherRoot})
 	result, err = svc.GetSessionsWithStatus(model.SessionFilter{})
 	if err != nil || !result.SourceDetectionIncomplete || len(result.Items) != 1 || !result.Items[0].SourceDetectionIncomplete {
 		t.Fatalf("partial catalog = %+v, %v", result, err)
 	}
-	svc.sessionRootsOverride = svc.sessionRootsOverride[:1]
+	svc.RootsOverride = svc.RootsOverride[:1]
 	if err := os.Remove(filepath.Join(root, "conversations")); err != nil {
 		t.Fatal(err)
 	}
@@ -257,23 +273,23 @@ func TestSessionReferenceOnlyDiscoveryPreservesMutationPriority(t *testing.T) {
 	idePath, _ := statedb.ResolveStateDbPath(model.HostTypeIDE)
 	first := "11111111-2222-3333-4444-555555555555"
 	second := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-	sessionStateFixture(t, idePath, map[string]any{"antigravity-storage": map[string]any{statedb.LayoutKeyPrefix + "layout": map[string]any{"rootNode": map[string]any{"type": "split", "children": []any{map[string]any{"type": "pane", "cascadeId": first}, map[string]any{"type": "pane", "cascadeId": second}}}}}})
+	sessionStateFixture(t, idePath, layoutState(splitLayout(first, second)))
 	appRoot, ideRoot := filepath.Join(home, "app"), filepath.Join(home, "ide")
 	for _, id := range []string{first, second} {
 		writeSessionFixture(t, filepath.Join(appRoot, "brain", id, ".system_generated", "logs", "transcript.jsonl"), "{\"type\":\"USER_INPUT\",\"content\":\"hello\"}\n")
 	}
 	writeSessionFixture(t, filepath.Join(ideRoot, "conversations", first+".pb"), "physical")
-	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, appRoot}, {model.SessionSourceIDE, ideRoot}}}
+	svc := testService(Service{Paths: store.NewAppDataPaths(home), RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: appRoot}, {SourceType: model.SessionSourceIDE, RootDir: ideRoot}}})
 	items := buildSessionCatalog(svc)
 	if len(items) != 2 {
 		t.Fatalf("index-only discovery: %+v", items)
 	}
 	root, _, err := sessionMutationTarget(svc, first)
-	if err != nil || root.rootDir != ideRoot {
+	if err != nil || root.RootDir != ideRoot {
 		t.Fatalf("existing target changed: %+v %v", root, err)
 	}
 	root, _, err = sessionMutationTarget(svc, second)
-	if err != nil || root.rootDir != appRoot {
+	if err != nil || root.RootDir != appRoot {
 		t.Fatalf("new target missing: %+v %v", root, err)
 	}
 }
@@ -283,12 +299,12 @@ func TestSessionReferencesMalformedLayoutIsIncomplete(t *testing.T) {
 	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(key, home)
 	}
-	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, filepath.Join(home, "app")}}}
+	svc := testService(Service{Paths: store.NewAppDataPaths(home), RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: filepath.Join(home, "app")}}})
 	if refs := collectSessionReferences(svc); refs.incomplete {
 		t.Fatal("absent hosts must not be treated as errors")
 	}
 	path, _ := statedb.ResolveStateDbPath(model.HostTypeIDE)
-	sessionStateFixture(t, path, map[string]any{"antigravity-storage": map[string]any{statedb.LayoutKeyPrefix + "layout": `{"rootNode":{"type":"split","children":42}}`}})
+	sessionStateFixture(t, path, layoutState(jsonwire.Scalar(`{"rootNode":{"type":"split","children":42}}`)))
 	if refs := collectSessionReferences(svc); !refs.incomplete {
 		t.Fatal("malformed layout reported as complete")
 	}
@@ -303,7 +319,7 @@ func TestSessionReferencesCLIHistoryJSONValues(t *testing.T) {
 	id := "11111111-2222-3333-4444-555555555555"
 	fallback, emptyFallback, nullFallback, ignored := "session-only-id", "empty-fallback-id", "null-fallback-id", "ignored-session-id"
 	path := filepath.Join(root, "history.jsonl")
-	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceCLI, root}}}
+	svc := testService(Service{Paths: store.NewAppDataPaths(home), RootsOverride: []session.Root{{SourceType: model.SessionSourceCLI, RootDir: root}}})
 	history := fmt.Sprintf("\ufeff[1,2]\nnull\n123\ntrue\n\"text\"\n{}\n"+
 		`{"conversationId":%q,"sessionId":%q}`+"\n"+
 		`{"sessionId":%q}`+"\n"+
@@ -326,11 +342,11 @@ func TestSessionReferencesCLIHistoryJSONValues(t *testing.T) {
 	writeSessionFixture(t, path, fmt.Sprintf(`{"sessionId":%q}`+"\n", fallback))
 	idePath, _ := statedb.ResolveStateDbPath(model.HostTypeIDE)
 	workspace := filepath.Join(filepath.Dir(filepath.Dir(idePath)), "workspaceStorage", "test", "state.vscdb")
-	sessionStateFixture(t, workspace, map[string]any{"lastConversationId": fallback})
+	sessionStateFixture(t, workspace, extensionState{LastID: fallback})
 	app := filepath.Join(home, "app")
 	physical := filepath.Join(app, "conversations", fallback+".pb")
 	writeSessionFixture(t, physical, "physical")
-	svc.sessionRootsOverride = append([]sessionRoot{{model.SessionSourceStandaloneApp, app}}, svc.sessionRootsOverride...)
+	svc.RootsOverride = append([]session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: app}}, svc.RootsOverride...)
 	refs = collectSessionReferences(svc)
 	if !refs.byID[fallback][model.SessionSourceCLI] || !refs.byID[fallback][model.SessionSourceIDE] {
 		t.Fatalf("expected both CLI and IDE references for fallback: %+v", refs.byID[fallback])
@@ -353,22 +369,21 @@ func TestSessionReferencesIgnoreWeakVSCodeFingerprint(t *testing.T) {
 	ideID := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 	vsID := "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
 	vsPath, _ := statedb.ResolveStateDbPath(model.HostTypeVSCode)
-	sessionStateFixture(t, vsPath, map[string]any{
-		"unrelated":           []string{appID, ideID},
-		"antigravity-storage": map[string]any{statedb.LayoutKeyPrefix + "layout": map[string]any{"rootNode": map[string]any{"type": "pane", "cascadeId": vsID}}},
-	})
+	vs := paneState(vsID)
+	vs.Unrelated, _ = json.Marshal([]string{appID, ideID})
+	sessionStateFixture(t, vsPath, vs)
 	idePath, _ := statedb.ResolveStateDbPath(model.HostTypeIDE)
-	sessionStateFixture(t, idePath, map[string]any{"antigravity-storage": map[string]any{statedb.LayoutKeyPrefix + "layout": map[string]any{"rootNode": map[string]any{"type": "pane", "cascadeId": ideID}}}})
+	sessionStateFixture(t, idePath, paneState(ideID))
 	root := filepath.Join(home, "app")
 	for _, id := range []string{appID, ideID, vsID} {
 		writeSessionFixture(t, filepath.Join(root, "conversations", id+".pb"), "physical")
 	}
 	// The legacy helper really does match unrelated UUIDs; it must not affect source_hosts.
 	helper := &host.VsCodeSessionStorageHelper{}
-	if source, _ := resolveSessionSource(sessionRoot{model.SessionSourceStandaloneApp, root}, sessionCustomMeta{}, appID, helper); source != model.SessionSourceVSCode {
+	if source, _ := resolveSessionSource(session.Root{SourceType: model.SessionSourceStandaloneApp, RootDir: root}, session.CustomMeta{}, appID, helper); source != model.SessionSourceVSCode {
 		t.Fatalf("fixture did not exercise legacy fingerprint: %s", source)
 	}
-	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, root}}}
+	svc := testService(Service{Paths: store.NewAppDataPaths(home), RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: root}}})
 	items := buildSessionCatalog(svc)
 	if len(items) != 3 {
 		t.Fatalf("catalog = %+v", items)
@@ -394,11 +409,11 @@ func TestSessionReferencesTranscriptProbeErrors(t *testing.T) {
 	}
 	id := "11111111-2222-3333-4444-555555555555"
 	idePath, _ := statedb.ResolveStateDbPath(model.HostTypeIDE)
-	sessionStateFixture(t, idePath, map[string]any{"antigravity-storage": map[string]any{statedb.LayoutKeyPrefix + "layout": map[string]any{"rootNode": map[string]any{"type": "pane", "cascadeId": id}}}})
+	sessionStateFixture(t, idePath, paneState(id))
 	root := filepath.Join(home, "app")
 	logs := filepath.Join(root, "brain", id, ".system_generated", "logs")
 	writeSessionFixture(t, logs, "not a directory")
-	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, root}}}
+	svc := testService(Service{Paths: store.NewAppDataPaths(home), RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: root}}})
 	result, err := svc.GetSessionsWithStatus(model.SessionFilter{})
 	if err != nil || len(result.Items) != 0 || !result.SourceDetectionIncomplete {
 		t.Fatalf("index-only probe error = %+v, %v", result, err)
@@ -445,7 +460,7 @@ func TestSessionReferencesIDETrajectorySummaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db := sessionStateFixture(t, idePath, map[string]any{})
+	db := sessionStateFixture(t, idePath, extensionState{})
 	if _, err := db.Exec(`DELETE FROM ItemTable WHERE key = 'google.google-antigravity'`); err != nil {
 		t.Fatal(err)
 	}
@@ -468,7 +483,7 @@ func TestSessionReferencesIDETrajectorySummaries(t *testing.T) {
 	root := filepath.Join(home, "app")
 	physical := filepath.Join(root, "conversations", id+".pb")
 	writeSessionFixture(t, physical, "physical")
-	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, root}}}
+	svc := testService(Service{Paths: store.NewAppDataPaths(home), RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: root}}})
 	refs := collectSessionReferences(svc)
 	if refs.incomplete || !refs.byID[id]["ide"] || !refs.byID[priorityID]["ide"] || refs.byID[unrelated] != nil {
 		t.Fatalf("structured IDE summaries = %+v", refs)
@@ -498,7 +513,7 @@ func TestSessionReferencesIDETrajectorySummaries(t *testing.T) {
 	}
 	vsPath, _ := statedb.ResolveStateDbPath(model.HostTypeVSCode)
 	workspace := filepath.Join(filepath.Dir(filepath.Dir(vsPath)), "workspaceStorage", "test", "state.vscdb")
-	sessionStateFixture(t, workspace, map[string]any{"lastConversationId": id})
+	sessionStateFixture(t, workspace, extensionState{LastID: id})
 	if err := svc.DeleteSession(id); err != nil {
 		t.Fatalf("deletion with IDE and VS Code references failed: %v", err)
 	}
@@ -526,11 +541,8 @@ func TestSessionCatalogDeclaredHostSources(t *testing.T) {
 		writeSessionFixture(t, filepath.Join(root, "brain", tc.id, "custom-meta.json"), fmt.Sprintf(`{"hostClient":%q}`, tc.client))
 	}
 	idePath, _ := statedb.ResolveStateDbPath(model.HostTypeIDE)
-	sessionStateFixture(t, idePath, map[string]any{"antigravity-storage": map[string]any{statedb.LayoutKeyPrefix + "layout": map[string]any{"rootNode": map[string]any{"type": "split", "children": []any{
-		map[string]any{"type": "pane", "cascadeId": "declared-vscode"},
-		map[string]any{"type": "pane", "cascadeId": "declared-app"},
-	}}}}})
-	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, root}}}
+	sessionStateFixture(t, idePath, layoutState(splitLayout("declared-vscode", "declared-app")))
+	svc := testService(Service{Paths: store.NewAppDataPaths(home), RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: root}}})
 	items, incomplete := buildSessionCatalogWithStatus(svc)
 	if incomplete || len(items) != len(tests) {
 		t.Fatalf("catalog = %+v, incomplete=%v", items, incomplete)
@@ -572,7 +584,7 @@ func TestSessionCatalogAppSummaryErrors(t *testing.T) {
 	}
 	root, id := filepath.Join(home, "app"), "summary-session"
 	writeSessionFixture(t, filepath.Join(root, "conversations", id+".pb"), "physical")
-	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, root}}}
+	svc := testService(Service{Paths: store.NewAppDataPaths(home), RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: root}}})
 	check := func(wantIncomplete bool) {
 		t.Helper()
 		items, incomplete := buildSessionCatalogWithStatus(svc)
@@ -674,7 +686,7 @@ func TestSessionReferencesLargeCLIHistory(t *testing.T) {
 	}
 	physical := filepath.Join(app, "conversations", "app-session-id.pb")
 	writeSessionFixture(t, physical, "physical")
-	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, app}, {model.SessionSourceCLI, cli}}}
+	svc := testService(Service{Paths: store.NewAppDataPaths(home), RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: app}, {SourceType: model.SessionSourceCLI, RootDir: cli}}})
 	refs := collectSessionReferences(svc)
 	if refs.incomplete || !refs.byID["cli-session-id"]["cli"] {
 		t.Fatalf("large history = %+v", refs)
@@ -704,7 +716,7 @@ func TestSessionReferencesIncompleteAndCLIFallback(t *testing.T) {
 	writeSessionFixture(t, filepath.Join(root, "conversations", id+".pb"), "physical")
 	writeSessionFixture(t, filepath.Join(root, "brain", id, ".system_generated", "logs", "transcript.jsonl"), "{\"type\":\"USER_INPUT\",\"content\":\"hello\"}\n")
 	writeSessionFixture(t, filepath.Join(root, "history.jsonl"), "{\"display\":\"missing id\"}\n")
-	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceCLI, root}}}
+	svc := testService(Service{Paths: store.NewAppDataPaths(home), RootsOverride: []session.Root{{SourceType: model.SessionSourceCLI, RootDir: root}}})
 	items := buildSessionCatalog(svc)
 	if len(items) != 1 || !reflect.DeepEqual(items[0].SourceHosts, []string{"cli"}) || !reflect.DeepEqual(items[0].SourceInferredHosts, []string{"cli"}) || !items[0].SourceInferred || !items[0].SourceDetectionIncomplete {
 		t.Fatalf("fallback = %+v", items)
@@ -718,7 +730,7 @@ func TestSessionReferencesIncompleteAndCLIFallback(t *testing.T) {
 
 func TestCollectSessionReferencesExternalContext(t *testing.T) {
 	home := t.TempDir()
-	svc := &StudioService{paths: store.NewAppDataPaths(home)}
+	svc := testService(Service{Paths: store.NewAppDataPaths(home)})
 
 	// 1. 正常无 context 调用
 	refs := collectSessionReferences(svc)
@@ -734,13 +746,15 @@ func TestCollectSessionReferencesExternalContext(t *testing.T) {
 		t.Fatalf("expected incomplete=true when cancelled context passed")
 	}
 
-	// 3. 验证传入 StudioService 取消的 operationContext 时被正确取消
-	svcLifecycle := &StudioService{paths: store.NewAppDataPaths(home)}
-	svcLifecycle.lifecycle.BeginStart()
-	CloseStudioService(svcLifecycle)
-	refsLifecycleCancelled := collectSessionReferences(svcLifecycle, svcLifecycle.operationContext())
+	// 3. 验证传入 Service 取消的 operationContext 时被正确取消
+	svcLifecycle := testService(Service{Paths: store.NewAppDataPaths(home)})
+	svcLifecycle.Tasks.BeginStart()
+	closeLifecycle, done, _ := svcLifecycle.Tasks.BeginClose()
+	closeLifecycle()
+	close(done)
+	refsLifecycleCancelled := collectSessionReferences(svcLifecycle, svcLifecycle.Tasks.OperationContext())
 	if !refsLifecycleCancelled.incomplete {
-		t.Fatalf("expected incomplete=true when StudioService lifecycle context is cancelled")
+		t.Fatalf("expected incomplete=true when Service lifecycle context is cancelled")
 	}
 
 	// 4. 验证 ReadCLIHistoryRefs 接收已取消 context 时立即返回 context 取消错误
@@ -765,7 +779,12 @@ func TestSessionReferencesIgnoreCrossRootSummaryMirrors(t *testing.T) {
 	writeSessionFixture(t, filepath.Join(cliRoot, "conversations", cliID+".pb"), "physical")
 	writeSessionFixture(t, filepath.Join(cliRoot, "conversations", legacyCLIID+".pb"), "physical")
 
-	createSummaryDB := func(path string, rows [][]any) {
+	type summaryFixture struct {
+		id, title      string
+		steps          int
+		source, appDir string
+	}
+	createSummaryDB := func(path string, rows []summaryFixture) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 			t.Fatal(err)
@@ -788,31 +807,31 @@ func TestSessionReferencesIgnoreCrossRootSummaryMirrors(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, r := range rows {
-			if _, err := db.Exec(`INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, r...); err != nil {
+			if _, err := db.Exec(`INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, r.id, r.title, "", r.steps, "", "[]", r.source, r.appDir); err != nil {
 				t.Fatal(err)
 			}
 		}
 	}
 
 	// CLI 摘要库中包含 App 的镜像缓存行（app_data_dir="antigravity"）、真 CLI 行和无 app_data_dir 的旧版 CLI 行。
-	createSummaryDB(filepath.Join(cliRoot, "conversation_summaries.db"), [][]any{
-		{appID, "App 会话", "", 5, "", "[]", "", "antigravity"},
-		{cliID, "CLI 会话", "", 3, "", "[]", "", "antigravity-cli"},
-		{legacyCLIID, "旧 CLI 会话", "", 2, "", "[]", "", ""},
+	createSummaryDB(filepath.Join(cliRoot, "conversation_summaries.db"), []summaryFixture{
+		{appID, "App 会话", 5, "", "antigravity"},
+		{cliID, "CLI 会话", 3, "", "antigravity-cli"},
+		{legacyCLIID, "旧 CLI 会话", 2, "", ""},
 	})
 	// App 共享库中包含 CLI 的镜像缓存行（app_data_dir="antigravity-cli", source="CORTEX_TRAJECTORY_SOURCE_CLI"）。
-	createSummaryDB(filepath.Join(appRoot, "conversation_summaries.db"), [][]any{
-		{appID, "App 会话", "", 5, "", "[]", "", "antigravity"},
-		{cliID, "CLI 会话", "", 3, "", "[]", "CORTEX_TRAJECTORY_SOURCE_CLI", "antigravity-cli"},
+	createSummaryDB(filepath.Join(appRoot, "conversation_summaries.db"), []summaryFixture{
+		{appID, "App 会话", 5, "", "antigravity"},
+		{cliID, "CLI 会话", 3, "CORTEX_TRAJECTORY_SOURCE_CLI", "antigravity-cli"},
 	})
 
-	svc := &StudioService{
-		paths: store.NewAppDataPaths(home),
-		sessionRootsOverride: []sessionRoot{
-			{model.SessionSourceStandaloneApp, appRoot},
-			{model.SessionSourceCLI, cliRoot},
+	svc := testService(Service{
+		Paths: store.NewAppDataPaths(home),
+		RootsOverride: []session.Root{
+			{SourceType: model.SessionSourceStandaloneApp, RootDir: appRoot},
+			{SourceType: model.SessionSourceCLI, RootDir: cliRoot},
 		},
-	}
+	})
 
 	refs := collectSessionReferences(svc)
 	if refs.byID[appID][model.SessionSourceCLI] {

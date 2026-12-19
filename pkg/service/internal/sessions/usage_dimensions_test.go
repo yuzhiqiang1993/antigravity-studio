@@ -1,4 +1,4 @@
-package service
+package sessions
 
 import (
 	"encoding/json"
@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 )
 
 func TestEnrichUsageSessionAndProjectBucketsAggregatesBeforeLimit(t *testing.T) {
@@ -47,7 +48,7 @@ func TestEnrichUsageSessionAndProjectBucketsAggregatesBeforeLimit(t *testing.T) 
 		SessionBuckets:   sessions,
 	}
 
-	enrichUsageSessionAndProjectBuckets(nil, stats)
+	(*Service)(nil).EnrichUsage(stats)
 
 	if len(stats.SessionBuckets) != maxUsageSessionBuckets {
 		t.Fatalf("expected SessionBuckets capped at %d, got %d", maxUsageSessionBuckets, len(stats.SessionBuckets))
@@ -90,7 +91,7 @@ func TestEnrichUsageFiltersGhostDeletedAndMergesSubagents(t *testing.T) {
 	if err := os.MkdirAll(mainBrain, 0755); err != nil {
 		t.Fatal(err)
 	}
-	metaBytes, _ := json.Marshal(map[string]any{
+	metaBytes, _ := json.Marshal(map[string]string{
 		"title":         "真实主会话",
 		"workspacePath": "/Users/dev/antigravity-studio",
 	})
@@ -113,15 +114,15 @@ func TestEnrichUsageFiltersGhostDeletedAndMergesSubagents(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	svc := &StudioService{
-		sessionRootsOverride: []sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: rootDir}},
-		parentSessionResolver: func(id string) string {
+	svc := testService(Service{
+		RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: rootDir}},
+		ParentSessionResolver: func(id string) string {
 			if id == subID {
 				return mainID
 			}
 			return ""
 		},
-	}
+	})
 
 	stats := &model.UsageStats{
 		TotalTokens:      10000 + 3000 + 2000 + 2395,
@@ -135,7 +136,7 @@ func TestEnrichUsageFiltersGhostDeletedAndMergesSubagents(t *testing.T) {
 		},
 	}
 
-	enrichUsageSessionAndProjectBuckets(svc, stats)
+	svc.EnrichUsage(stats)
 
 	if len(stats.SessionBuckets) != 1 {
 		t.Fatalf("expected only 1 real catalog session after filtering ghost/deleted and merging subagent, got %d: %+v",

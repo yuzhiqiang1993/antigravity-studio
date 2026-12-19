@@ -24,6 +24,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/sessionstate"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
@@ -137,7 +138,7 @@ func TestGenerateSessionTitlesPhysicalRootAndNoLocalFallback(t *testing.T) {
 	svc := &StudioService{
 		paths: paths, configStore: config, accountStore: accounts, clientRegistry: registry,
 		catalogProbe: probe, activityStore: activityStore,
-		sessionRootsOverride: []sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: appRoot}, {sourceType: model.SessionSourceIDE, rootDir: ideRoot}},
+		sessionRootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: appRoot}, {SourceType: model.SessionSourceIDE, RootDir: ideRoot}},
 	}
 
 	titles, err := svc.GenerateSessionTitles(id, []string{"被拒绝"})
@@ -317,7 +318,7 @@ func TestGenerateSessionTitlesRefresh(t *testing.T) {
 				return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
 			})
 			svc := &StudioService{paths: paths, configStore: config, accountStore: accounts, clientRegistry: registry, oauthManager: auth.NewOAuthFlowManager(registry), catalogProbe: probe,
-				sessionRootsOverride: []sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: root}}}
+				sessionRootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: root}}}
 			titles, err := svc.GenerateSessionTitles(id, nil)
 			wantRefreshCalls := 1
 			if tc.noRefresh {
@@ -432,7 +433,7 @@ func TestGenerateSessionTitlesRejectsStaleRefresh(t *testing.T) {
 					return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
 				})
 				svc := &StudioService{paths: paths, configStore: config, accountStore: accounts, clientRegistry: registry, oauthManager: auth.NewOAuthFlowManager(registry), catalogProbe: probe,
-					sessionRootsOverride: []sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: root}}}
+					sessionRootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: root}}}
 				type result struct {
 					titles []string
 					err    error
@@ -624,7 +625,7 @@ func TestGenerateSessionTitlesBYOKWithoutGoogleToken(t *testing.T) {
 			oauthCalls, titleCalls := 0, 0
 			// 先拉取供应商清单再替换 GlobalAPIClient 传输拦截本地代理请求。
 			svc := &StudioService{paths: paths, configStore: config, accountStore: accounts, clientRegistry: registry, proxyServer: server,
-				sessionRootsOverride: []sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: root}}}
+				sessionRootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: root}}}
 			if res := svc.FetchProviderModels(provider); res.ErrorMessage != "" {
 				t.Fatalf("FetchProviderModels failed: %s", res.ErrorMessage)
 			}
@@ -845,7 +846,7 @@ func TestGenerateSessionTitlesUsesDefaultModelMultiAccountRetryAndColdStartError
 		clientRegistry:       registry,
 		catalogProbe:         probe,
 		activityStore:        activityStore,
-		sessionRootsOverride: []sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: root}},
+		sessionRootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: root}},
 	}
 
 	titles, err := svc.GenerateSessionTitles(id, nil)
@@ -878,7 +879,7 @@ func TestGenerateSessionTitlesUsesDefaultModelMultiAccountRetryAndColdStartError
 		configStore:          config,
 		accountStore:         accounts,
 		clientRegistry:       registry,
-		sessionRootsOverride: []sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: root}},
+		sessionRootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: root}},
 	}
 	mu.Lock()
 	calls = nil
@@ -988,5 +989,15 @@ func TestSessionCoordinatorCoalescesConcurrentTitleGeneration(t *testing.T) {
 	}
 	if got := runs.Load(); got != 2 {
 		t.Fatalf("expected 2 underlying runs (1 coalesced + 1 next-key), got %d", got)
+	}
+}
+
+func writeSessionFixture(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }

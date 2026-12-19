@@ -1,4 +1,4 @@
-package service
+package sessions
 
 import (
 	"context"
@@ -25,7 +25,7 @@ type SessionWorkspaceMoveResult struct {
 }
 
 // MoveSessionWorkspaceWithStatus 将会话迁移至目标工作区目录，并回写宿主物理库与索引。
-func (s *StudioService) MoveSessionWorkspaceWithStatus(sessionID, newWorkspace string) (*SessionWorkspaceMoveResult, error) {
+func (s *Service) MoveSessionWorkspaceWithStatus(sessionID, newWorkspace string) (*SessionWorkspaceMoveResult, error) {
 	if !session.IsValidSessionID(sessionID) {
 		return nil, fmt.Errorf("无效会话 ID: %q", sessionID)
 	}
@@ -41,7 +41,7 @@ func (s *StudioService) MoveSessionWorkspaceWithStatus(sessionID, newWorkspace s
 
 	var projectID string
 	for _, root := range roots {
-		if resolved, _ := resolveWorkspaceProject(s, root.rootDir, sessionID, workspace); resolved != "" {
+		if resolved, _ := resolveWorkspaceProject(s, root.RootDir, sessionID, workspace); resolved != "" {
 			projectID = resolved
 			break
 		}
@@ -84,13 +84,13 @@ func (s *StudioService) MoveSessionWorkspaceWithStatus(sessionID, newWorkspace s
 	return result, nil
 }
 
-func checkSessionWorkspace(s *StudioService, id, workspace, projectID string) (*sessionrpc.SessionWorkspaceSyncStatus, error) {
-	if s.hostManager == nil {
+func checkSessionWorkspace(s *Service, id, workspace, projectID string) (*sessionrpc.SessionWorkspaceSyncStatus, error) {
+	if s.Hosts == nil {
 		return &sessionrpc.SessionWorkspaceSyncStatus{SyncedHosts: []string{}, PendingHosts: []string{}, Warnings: []string{}}, nil
 	}
-	ctx, cancel := context.WithTimeout(s.operationContext(), 12*time.Second)
+	ctx, cancel := context.WithTimeout(s.Tasks.OperationContext(), 12*time.Second)
 	defer cancel()
-	return sessionrpc.NewClient(s.hostManager.GetConnectRPCHandler()).CheckSessionWorkspace(ctx, id, workspace, projectID)
+	return sessionrpc.NewClient(s.Hosts.GetConnectRPCHandler()).CheckSessionWorkspace(ctx, id, workspace, projectID)
 }
 
 func normalizeWorkspaceValue(raw string) (string, error) {
@@ -141,11 +141,11 @@ func normalizeMoveWorkspace(raw string) (string, error) {
 	return dir, nil
 }
 
-func resolveWorkspaceProject(s *StudioService, rootDir, id, workspace string) (string, error) {
-	if s.hostManager != nil {
-		ctx, cancel := context.WithTimeout(s.operationContext(), 3*time.Second)
+func resolveWorkspaceProject(s *Service, rootDir, id, workspace string) (string, error) {
+	if s.Hosts != nil {
+		ctx, cancel := context.WithTimeout(s.Tasks.OperationContext(), 3*time.Second)
 		defer cancel()
-		if projectID, err := sessionrpc.NewClient(s.hostManager.GetConnectRPCHandler()).ResolveSessionWorkspaceProject(ctx, id, workspace); err == nil && projectID != "" {
+		if projectID, err := sessionrpc.NewClient(s.Hosts.GetConnectRPCHandler()).ResolveSessionWorkspaceProject(ctx, id, workspace); err == nil && projectID != "" {
 			return projectID, nil
 		}
 	}

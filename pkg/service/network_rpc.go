@@ -64,7 +64,7 @@ func (s *StudioService) TestAccountProxy(accountID string, proxyConfig model.Acc
 	if normalized.Username != nil {
 		outboundCfg.Auth = &model.ProxyAuth{
 			Username: *normalized.Username,
-			Password: derefStr(normalized.Password),
+			Password: model.StringOrEmpty(normalized.Password),
 		}
 	}
 
@@ -126,13 +126,6 @@ func normalizeAccountProxyConfig(raw *model.AccountProxyConfig, gatewayPort int)
 		}
 	}
 	return out, nil
-}
-
-func derefStr(v *string) string {
-	if v == nil {
-		return ""
-	}
-	return *v
 }
 
 // InspectOutboundProxy 返回系统代理、环境代理与当前模式实际生效的路由。

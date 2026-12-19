@@ -111,7 +111,7 @@ func queryUsageStats(s *StudioService, timeRange string, customRange *model.Cust
 	if err != nil {
 		return nil, err
 	}
-	enrichUsageSessionAndProjectBuckets(s, stats)
+	s.sessions().EnrichUsage(stats)
 	return stats, nil
 }
 
@@ -136,7 +136,7 @@ func (s *StudioService) GetRecentLogs(limit int) ([]model.ActivityLog, error) {
 	if err != nil {
 		return nil, err
 	}
-	enrichActivityLogsSessionTitles(s, logs)
+	s.sessions().EnrichActivityLogs(logs)
 	enrichActivityLogsPricing(&s.pricing, logs)
 	return logs, nil
 }
@@ -150,7 +150,7 @@ func (s *StudioService) GetActivityLogs(query *model.ActivityQuery) (*model.Acti
 	if err != nil {
 		return nil, err
 	}
-	enrichActivityLogsSessionTitles(s, res.Items)
+	s.sessions().EnrichActivityLogs(res.Items)
 	enrichActivityLogsPricing(&s.pricing, res.Items)
 	return &res, nil
 }
@@ -277,7 +277,7 @@ func (s *StudioService) GetActivityFilterFacets(limit int, query *model.Activity
 		for _, sf := range facets.Sessions {
 			reqs[sf.Key] = sf.Key
 		}
-		titleMap := resolveSessionTitleMap(s, reqs)
+		titleMap := s.sessions().ResolveTitles(reqs)
 		for i := range facets.Sessions {
 			if title, ok := titleMap[facets.Sessions[i].Key]; ok && strings.TrimSpace(title) != "" {
 				facets.Sessions[i].Label = strings.TrimSpace(title)

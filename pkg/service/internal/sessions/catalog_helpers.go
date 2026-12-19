@@ -1,4 +1,4 @@
-package service
+package sessions
 
 import (
 	"strings"
@@ -11,26 +11,26 @@ import (
 
 // resolveSessionSource 判定会话真实宿主来源。
 func resolveSessionSource(
-	root sessionRoot,
-	custom sessionCustomMeta,
+	root session.Root,
+	custom session.CustomMeta,
 	id string,
 	vsCodeHelper *host.VsCodeSessionStorageHelper,
 ) (model.SessionSourceType, string) {
-	sourceType := root.sourceType
+	sourceType := root.SourceType
 	hostDetail := sessionSourceDisplayName(sourceType)
 
 	if custom.HostClient != "" {
 		parsed := sessionSourceTypeFromClientMeta(custom.HostClient)
-		if parsed != "" && sessionSourceCompatible(parsed, root.sourceType) {
+		if parsed != "" && sessionSourceCompatible(parsed, root.SourceType) {
 			sourceType = parsed
 			hostDetail = model.FirstNonEmptyTrimmed(custom.HostDetail, sessionSourceDisplayName(parsed))
 		} else {
-			hostDetail = model.FirstNonEmptyTrimmed(custom.HostDetail, sessionSourceDisplayName(root.sourceType))
+			hostDetail = model.FirstNonEmptyTrimmed(custom.HostDetail, sessionSourceDisplayName(root.SourceType))
 		}
 	}
 
 	// App 根目录上的 VS Code 指纹覆盖。
-	if root.sourceType == model.SessionSourceStandaloneApp {
+	if root.SourceType == model.SessionSourceStandaloneApp {
 		if strings.EqualFold(custom.HostClient, "vscode") ||
 			(sourceType != model.SessionSourceVSCode && vsCodeHelper != nil && vsCodeHelper.IsKnownVsCodeSession(id)) {
 			sourceType = model.SessionSourceVSCode
@@ -57,7 +57,7 @@ func sessionSourceCompatible(declared, physical model.SessionSourceType) bool {
 // summaryRowBelongsToRoot 判定 conversation_summaries.db 单行是否归属当前物理根。
 // CLI 1.5+ / App 2.42+ 会把其他 app_data_dir 的会话镜像缓存进本根汇总库，
 // 必须过滤跨根镜像行，防止把 App / IDE / VS Code 会话误判为 CLI。
-func summaryRowBelongsToRoot(root sessionRoot, row appSessionRow) bool {
+func summaryRowBelongsToRoot(root session.Root, row appSessionRow) bool {
 	owner := parseFourHostSessionSource(row.AppDataDir)
 	if owner == "" {
 		owner = parseFourHostSessionSource(row.Source)
@@ -65,7 +65,7 @@ func summaryRowBelongsToRoot(root sessionRoot, row appSessionRow) bool {
 	if owner == "" {
 		return true
 	}
-	return sessionSourceCompatible(owner, root.sourceType)
+	return sessionSourceCompatible(owner, root.SourceType)
 }
 
 // declaredSessionSource accepts known four-host declarations only.
@@ -113,13 +113,13 @@ func sessionSourceDisplayName(sourceType model.SessionSourceType) string {
 	}
 }
 
-func sessionCandidateSubagents(s *StudioService, candidates []sessionCandidate) map[string]bool {
+func sessionCandidateSubagents(s *Service, candidates []sessionCandidate) map[string]bool {
 	children, _ := sessionCandidateSubagentsWithStatus(s, candidates)
 	return children
 }
 
 // sessionCandidateSubagentsWithStatus 预扫描各根的子代理元数据。
-func sessionCandidateSubagentsWithStatus(s *StudioService, candidates []sessionCandidate) (map[string]bool, bool) {
+func sessionCandidateSubagentsWithStatus(s *Service, candidates []sessionCandidate) (map[string]bool, bool) {
 	scan := scanSessionSubagentLinks(s, candidates)
 	return scan.children, scan.incomplete
 }
@@ -130,7 +130,7 @@ func sessionCandidateSubagentsWithStatus(s *StudioService, candidates []sessionC
 //     且标题不同才视为宿主端后续改名，避免全库共享索引（agyhub_summaries_proto.pb /
 //     conversation_summaries.db）被无关会话刷新 mtime 后用陈旧标题覆盖自定义标题。
 func selectSessionAuthoritativeTitle(
-	custom sessionCustomMeta,
+	custom session.CustomMeta,
 	annotationTitle string, annotationModMs int64,
 	indexTitle string,
 	rowTitle string,
