@@ -44,10 +44,7 @@ type lsCachedPort struct {
 var lsPortCache sync.Map
 
 func ClearLanguageServerPortCache() {
-	lsPortCache.Range(func(key, _ any) bool {
-		lsPortCache.Delete(key)
-		return true
-	})
+	lsPortCache.Clear()
 }
 
 type lsCandidate struct {
@@ -310,23 +307,26 @@ func requestLanguageServerUserStatusInfoWithClient(ctx context.Context, c lsCand
 }
 
 func parseLanguageServerUserStatusInfo(body []byte) (lsUserStatusInfo, error) {
-	var root map[string]any
+	var root model.JSONFields
 	if err := json.Unmarshal(body, &root); err != nil {
 		return lsUserStatusInfo{}, fmt.Errorf("invalid LS user status JSON: %w", err)
 	}
-	status, _ := root["userStatus"].(map[string]any)
+	status := root.Object("userStatus")
 	if status == nil {
-		status, _ = root["user_status"].(map[string]any)
+		status = root.Object("user_status")
 	}
 	if status == nil {
 		return lsUserStatusInfo{}, fmt.Errorf("LS response has no user status object")
 	}
-	usingLocalKey := readJSONBoolField(status, "isUsingLocalGeminiApiKey", "is_using_local_gemini_api_key")
-	value, exists := status["email"]
+	usingLocalKey, known := status.Bool("isUsingLocalGeminiApiKey")
+	if !known {
+		usingLocalKey, _ = status.Bool("is_using_local_gemini_api_key")
+	}
+	_, exists := status["email"]
 	if !exists {
 		return lsUserStatusInfo{IsUsingLocalGeminiAPIKey: usingLocalKey}, nil
 	}
-	email, ok := value.(string)
+	email, ok := status.String("email")
 	if !ok {
 		return lsUserStatusInfo{}, fmt.Errorf("invalid LS user status email type")
 	}
@@ -335,15 +335,4 @@ func parseLanguageServerUserStatusInfo(body []byte) (lsUserStatusInfo, error) {
 		return lsUserStatusInfo{}, fmt.Errorf("invalid LS user status email")
 	}
 	return lsUserStatusInfo{Email: email, IsUsingLocalGeminiAPIKey: usingLocalKey}, nil
-}
-
-func readJSONBoolField(obj map[string]any, keys ...string) bool {
-	for _, key := range keys {
-		if raw, exists := obj[key]; exists {
-			if b, ok := raw.(bool); ok {
-				return b
-			}
-		}
-	}
-	return false
 }

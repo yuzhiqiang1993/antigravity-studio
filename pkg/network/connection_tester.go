@@ -14,13 +14,11 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-// ConnectionTester 负责对各模型与服务商发起真实网络探测。
-
 // ProviderModelProbeOptions 控制单模型连通性探测的可选变体参数（如 Fast 档位与推理档位）。
 type ProviderModelProbeOptions struct {
-	Fast             bool
-	ReasoningLevel   string
-	ReasoningMapping map[string]any
+	Fast            bool
+	ReasoningLevel  string
+	ReasoningEffort string
 }
 
 // WithTimeoutClient 复制 base 并设置超时，保留其 Transport（出站代理与连接池）；独立探测沿用注册表的自动代理策略。
@@ -250,73 +248,63 @@ func providerProbeRequest(provider model.Provider, modelID string, opts Provider
 	if err != nil {
 		return "", "", nil, err
 	}
-	var payload map[string]any
-	switch provider.Protocol {
-	case model.ProtocolAnthropicMessages:
-		payload = map[string]any{
-			"model":      modelID,
-			"messages":   []map[string]string{{"role": "user", "content": "Reply with OK."}},
-			"max_tokens": 16,
-		}
-	case model.ProtocolGeminiGenerateContent:
-		payload = map[string]any{
-			"contents": []map[string]any{
-				{"role": "user", "parts": []map[string]string{{"text": "Reply with OK."}}},
-			},
-			"generationConfig": map[string]any{
-				"maxOutputTokens": 16,
-			},
-		}
-	case model.ProtocolOpenAIResponses:
-		payload = map[string]any{
-			"model":             modelID,
-			"input":             []map[string]string{{"role": "user", "content": "Reply with OK."}},
-			"stream":            false,
-			"store":             false,
-			"max_output_tokens": 16,
-		}
-		if opts.Fast {
-			payload["service_tier"] = "priority"
-		}
-		applyProbeReasoningMapping(provider.Protocol, payload, opts.ReasoningMapping)
-	default: // model.ProtocolOpenAIChatCompletions
-		payload = map[string]any{
-			"model":      modelID,
-			"messages":   []map[string]string{{"role": "user", "content": "Reply with OK."}},
-			"max_tokens": 16,
-			"stream":     false,
-		}
-		if opts.Fast {
-			payload["service_tier"] = "priority"
-		}
-		applyProbeReasoningMapping(provider.Protocol, payload, opts.ReasoningMapping)
-	}
-	reqBody, err := json.Marshal(payload)
+	reqBody, err := marshalProbePayload(provider.Protocol, modelID, opts)
 	if err != nil {
 		return "", "", nil, fmt.Errorf("构造探测报文失败: %w", err)
 	}
 	return http.MethodPost, reqURL, reqBody, nil
 }
 
-func applyProbeReasoningMapping(protocol string, payload map[string]any, mapping map[string]any) {
-	if len(mapping) == 0 {
-		return
-	}
-	kind, _ := mapping["kind"].(string)
-	val := mapping["value"]
-	if kind != "effort" {
-		return
-	}
-	effort, _ := val.(string)
-	effort = strings.TrimSpace(effort)
-	if effort == "" {
-		return
-	}
+type probeMessage struct {
+	Content string `json:"content"`
+	Role    string `json:"role"`
+}
+
+func marshalProbePayload(protocol, modelID string, opts ProviderModelProbeOptions) ([]byte, error) {
+	const prompt = "Reply with OK."
+	const maxTokens = 16
+	messages := []probeMessage{{Role: "user", Content: prompt}}
+	tier := requestedProbeServiceTier(opts)
+	effort := strings.TrimSpace(opts.ReasoningEffort)
 	switch protocol {
+	case model.ProtocolGeminiGenerateContent:
+		return json.Marshal(struct {
+			Contents []textContent  `json:"contents"`
+			Config   map[string]int `json:"generationConfig"`
+		}{
+			Contents: []textContent{{Role: "user", Parts: []textPart{{Text: prompt}}}},
+			Config:   map[string]int{"maxOutputTokens": maxTokens},
+		})
 	case model.ProtocolOpenAIResponses:
-		payload["reasoning"] = map[string]any{"effort": effort}
-	case model.ProtocolOpenAIChatCompletions:
-		payload["reasoning_effort"] = effort
+		payload := struct {
+			Input     []probeMessage    `json:"input"`
+			MaxTokens int               `json:"max_output_tokens"`
+			Model     string            `json:"model"`
+			Reasoning map[string]string `json:"reasoning,omitempty"`
+			Tier      string            `json:"service_tier,omitempty"`
+			Store     bool              `json:"store"`
+			Stream    bool              `json:"stream"`
+		}{Input: messages, MaxTokens: maxTokens, Model: modelID, Tier: tier}
+		if effort != "" {
+			payload.Reasoning = map[string]string{"effort": effort}
+		}
+		return json.Marshal(payload)
+	default:
+		payload := struct {
+			MaxTokens int            `json:"max_tokens"`
+			Messages  []probeMessage `json:"messages"`
+			Model     string         `json:"model"`
+			Effort    string         `json:"reasoning_effort,omitempty"`
+			Tier      string         `json:"service_tier,omitempty"`
+			Stream    *bool          `json:"stream,omitempty"`
+		}{MaxTokens: maxTokens, Messages: messages, Model: modelID}
+		if protocol != model.ProtocolAnthropicMessages {
+			payload.Stream, payload.Tier = new(false), tier
+		}
+		if protocol == model.ProtocolOpenAIChatCompletions {
+			payload.Effort = effort
+		}
+		return json.Marshal(payload)
 	}
 }
 
@@ -352,9 +340,7 @@ func (r *Registry) TestOfficialModelWithProjectWriter(
 	}
 
 	if client == nil {
-		reg := NewRegistry()
-		client = reg.GetAPIClient(account)
-		defer reg.Close()
+		client = r.GetAPIClient(account)
 	}
 
 	targetModel := model.NormalizeModelID(modelID)

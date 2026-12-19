@@ -39,8 +39,8 @@ func exportableAccounts(accounts []model.AccountInfo) []model.AccountInfo {
 	return result
 }
 
-func cpaAccountExport(account model.AccountInfo) map[string]any {
-	return map[string]any{
+func cpaAccountExport(account model.AccountInfo) map[string]string {
+	return map[string]string{
 		"type":          "antigravity",
 		"email":         account.Profile.Email,
 		"refresh_token": account.Tokens.RefreshToken,
@@ -51,8 +51,27 @@ func cpaAccountFilename(account model.AccountInfo) string {
 	return "antigravity-" + auth.NewAccountID(account.Profile.Email) + ".json"
 }
 
+// 字段顺序沿用按键名排序的历史导出文件。空的 proxies 保持为数组。
+type sub2APIExport struct {
+	Accounts   []sub2APIAccount `json:"accounts"`
+	ExportedAt string           `json:"exported_at"`
+	Proxies    []struct{}       `json:"proxies"`
+	Type       string           `json:"type"`
+	Version    int              `json:"version"`
+}
+type sub2APIAccount struct {
+	Concurrency int               `json:"concurrency"`
+	Credentials map[string]string `json:"credentials"`
+	Name        string            `json:"name"`
+	Notes       string            `json:"notes,omitempty"`
+	Platform    string            `json:"platform"`
+	Priority    int               `json:"priority"`
+	Type        string            `json:"type"`
+}
+
 func formatAccountExport(format string, accounts []model.AccountInfo) (string, error) {
-	var payload any
+	var data []byte
+	var err error
 	switch format {
 	case "cpa":
 		if len(accounts) == 0 {
@@ -61,37 +80,20 @@ func formatAccountExport(format string, accounts []model.AccountInfo) (string, e
 		if len(accounts) != 1 {
 			return "", fmt.Errorf("CPA 仅支持单账号 JSON，请改用文件导出以为每个账号生成独立文件")
 		}
-		payload = cpaAccountExport(accounts[0])
+		data, err = json.MarshalIndent(cpaAccountExport(accounts[0]), "", "  ")
 	case "sub2api":
-		items := make([]map[string]any, 0, len(accounts))
+		export := sub2APIExport{Accounts: make([]sub2APIAccount, 0, len(accounts)), Type: "sub2api-data", Version: 1, Proxies: []struct{}{}, ExportedAt: time.Now().UTC().Format(time.RFC3339)}
 		for _, account := range accounts {
-			item := map[string]any{
-				"name":     account.Profile.Email,
-				"platform": "antigravity",
-				"type":     "oauth",
-				"credentials": map[string]any{
-					"email":         account.Profile.Email,
-					"refresh_token": account.Tokens.RefreshToken,
-					"token_type":    "Bearer",
-					"expires_at":    "0",
-				},
-				"concurrency": 1,
-				"priority":    0,
+			item := sub2APIAccount{
+				Name: account.Profile.Email, Platform: "antigravity", Type: "oauth", Concurrency: 1,
+				Credentials: map[string]string{"email": account.Profile.Email, "refresh_token": account.Tokens.RefreshToken, "token_type": "Bearer", "expires_at": "0"},
 			}
 			if account.CustomNote != nil {
-				if note := strings.TrimSpace(*account.CustomNote); note != "" {
-					item["notes"] = note
-				}
+				item.Notes = strings.TrimSpace(*account.CustomNote)
 			}
-			items = append(items, item)
+			export.Accounts = append(export.Accounts, item)
 		}
-		payload = map[string]any{
-			"type":        "sub2api-data",
-			"version":     1,
-			"exported_at": time.Now().UTC().Format(time.RFC3339),
-			"proxies":     []any{},
-			"accounts":    items,
-		}
+		data, err = json.MarshalIndent(export, "", "  ")
 	case "refresh_tokens":
 		tokens := make([]string, 0, len(accounts))
 		for _, account := range accounts {
@@ -101,7 +103,6 @@ func formatAccountExport(format string, accounts []model.AccountInfo) (string, e
 	default:
 		return "", fmt.Errorf("不支持的账号导出格式")
 	}
-	data, err := json.MarshalIndent(payload, "", "  ")
 	if err != nil {
 		return "", err
 	}

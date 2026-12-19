@@ -243,16 +243,6 @@ func (c *ConnectRPCHandler) ResolveOrCachedEndpoint(ctx context.Context, cand LS
 	return resolved, nil
 }
 
-// BroadcastSessionRPC 向指定候选语言服务端点切片并发广播会话 RPC。
-func (c *ConnectRPCHandler) BroadcastSessionRPC(ctx context.Context, candidates []LSCandidate, method string, payload any) (int, error) {
-	return c.broadcastSessionRPC(ctx, candidates, method, payload)
-}
-
-// SendConnectRPC 向指定语言服务端点发送 ConnectRPC JSON 请求。
-func (c *ConnectRPCHandler) SendConnectRPC(ctx context.Context, protocol string, lspPort int, csrfToken, method string, payload any) error {
-	return c.sendConnectRPC(ctx, protocol, lspPort, csrfToken, method, payload)
-}
-
 // HTTPClient 返回用于与本地语言服务通信的 HTTP 客户端。
 func (c *ConnectRPCHandler) HTTPClient() *http.Client {
 	return c.httpClient

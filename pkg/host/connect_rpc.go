@@ -369,20 +369,28 @@ func (c *ConnectRPCHandler) ResolveActiveEndpoint(ctx context.Context, cand LSCa
 	return nil, &lsEndpointNotReadyError{fmt.Errorf("failed to probe active RPC port for pid %d: %w", cand.PID, joined)}
 }
 
-// sendConnectRPC 向指定语言服务端点发送 ConnectRPC JSON 请求。
-func (c *ConnectRPCHandler) sendConnectRPC(
-	ctx context.Context,
-	protocol string,
-	lspPort int,
-	csrfToken string,
-	method string,
-	payload any,
-) error {
+// CascadeRequest 两类宿主写入共用 cascade_id。更新标题时必须保留显式 false 的合并标志。
+type CascadeRequest struct {
+	Annotations      map[string]string `json:"annotations,omitempty"`
+	CascadeID        string            `json:"cascade_id"`
+	MergeAnnotations *bool             `json:"merge_annotations,omitempty"`
+}
+
+func ConversationTitle(id, title string, merge bool) CascadeRequest {
+	return CascadeRequest{CascadeID: id, Annotations: map[string]string{"title": title}, MergeAnnotations: &merge}
+}
+
+// SendConnectRPC 向指定语言服务端点发送会话写入请求。
+func (c *ConnectRPCHandler) SendConnectRPC(ctx context.Context, endpoint *ActiveLSEndpoint, method string, payload CascadeRequest) error {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
-	statusCode, _, err := DoLanguageServerConnectRPC(ctx, c.httpClient, protocol, lspPort, method, csrfToken, body, 0)
+	return c.sendConnectRPC(ctx, endpoint, method, body)
+}
+
+func (c *ConnectRPCHandler) sendConnectRPC(ctx context.Context, endpoint *ActiveLSEndpoint, method string, body []byte) error {
+	statusCode, _, err := DoLanguageServerConnectRPC(ctx, c.httpClient, endpoint.Protocol, endpoint.Port, method, endpoint.CSRFToken, body, 0)
 	if err != nil {
 		return err
 	}
@@ -392,12 +400,17 @@ func (c *ConnectRPCHandler) sendConnectRPC(
 	return nil
 }
 
-func (c *ConnectRPCHandler) broadcastSessionRPC(
+// BroadcastSessionRPC 在分发给各端点之前只编码一次请求。
+func (c *ConnectRPCHandler) BroadcastSessionRPC(
 	ctx context.Context,
 	candidates []LSCandidate,
 	method string,
-	payload any,
+	payload CascadeRequest,
 ) (int, error) {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return 0, err
+	}
 	now := time.Now()
 	c.pruneEndpointCache(now)
 
@@ -412,7 +425,7 @@ func (c *ConnectRPCHandler) broadcastSessionRPC(
 			if endpoint == nil {
 				return
 			}
-			if err := c.sendConnectRPC(ctx, endpoint.Protocol, endpoint.Port, endpoint.CSRFToken, method, payload); err == nil {
+			if err := c.sendConnectRPC(ctx, endpoint, method, body); err == nil {
 				countMu.Lock()
 				successCount++
 				countMu.Unlock()

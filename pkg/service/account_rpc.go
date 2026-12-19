@@ -395,12 +395,12 @@ func (s *StudioService) GetAccountToken(accountID string) (string, error) {
 // ExportAccounts 将当前全部账号安全导出为紧凑 JSON 格式
 func (s *StudioService) ExportAccounts() (string, error) {
 	accounts := s.accountStore.GetAccounts()
-	var exportList []map[string]any
+	exportList := make([]map[string]string, 0, len(accounts))
 	for _, acc := range accounts {
 		if strings.TrimSpace(acc.Tokens.RefreshToken) == "" {
 			continue
 		}
-		item := map[string]any{
+		item := map[string]string{
 			"email":         acc.Profile.Email,
 			"refresh_token": acc.Tokens.RefreshToken,
 			"refreshToken":  acc.Tokens.RefreshToken,
@@ -412,9 +412,6 @@ func (s *StudioService) ExportAccounts() (string, error) {
 			item["custom_note"] = strings.TrimSpace(*acc.CustomNote)
 		}
 		exportList = append(exportList, item)
-	}
-	if exportList == nil {
-		exportList = []map[string]any{}
 	}
 	bytes, err := json.MarshalIndent(exportList, "", "  ")
 	if err != nil {

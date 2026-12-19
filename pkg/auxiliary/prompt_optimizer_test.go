@@ -480,7 +480,7 @@ func TestPromptOptimizeRiskAndAccuracyGuards(t *testing.T) {
 	}); cfg != nil {
 		t.Fatalf("catalog fixed reasoning level model got %+v, want nil", cfg)
 	}
-	if cfg := auxiliaryThinkingConfig("gemini-3.8-flash", nil, nil); cfg["thinkingLevel"] != "LOW" {
+	if cfg := auxiliaryThinkingConfig("gemini-3.8-flash", nil, nil); cfg == nil || cfg.Level != "LOW" {
 		t.Fatalf("auxiliaryThinkingConfig(gemini-3.8-flash) = %+v, want thinkingLevel=LOW", cfg)
 	}
 }

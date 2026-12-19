@@ -10,14 +10,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-// 动态事件派发名称常量
-const (
-	EventTopology                = "topology_event"
-	EventHostActiveEmailsChanged = "host_active_emails_changed"
-	EventModelCatalogUpdate      = "model_catalog_updated"
-	EventClaudeScreeningProgress = "claude_screening_progress"
-)
-
 // MyGo 强类型桌面事件通道声明
 var (
 	MyGoEventTopology                  = mygo.NewEvent[model.TopologyEvent]("topology_event")
@@ -169,38 +161,36 @@ func (eb *EventBus) notifyTrayListeners() {
 	}
 }
 
-// Emit 兼容动态事件派发
-func (eb *EventBus) Emit(eventName string, data any) {
-	switch eventName {
-	case EventModelCatalogUpdate:
-		if m, ok := data.(map[string]any); ok {
-			emitToVisibleWindows(eb, MyGoEventModelCatalogUpdate, m)
-		}
-	case EventTopology:
-		if sess, ok := data.([]model.ActiveSessionNodeState); ok {
-			emitToVisibleWindows(eb, MyGoEventActiveSessions, sess)
-			var inFlight int64
-			for i := range sess {
-				if !sess[i].IsRetiring && sess[i].ActionKind != "local_tool" && !strings.HasPrefix(sess[i].RequestID, "local_step_") {
-					inFlight++
-				}
-			}
-			// 托盘消费非退场网关会话与后台任务计数；流式 TPS/耗时跳动不唤醒托盘重算。
-			if eb != nil && eb.lastTrayInFlight.Swap(inFlight) != inFlight {
-				eb.notifyTrayListeners()
-			}
-		} else if top, ok := data.(model.TopologyEvent); ok {
-			emitToVisibleWindows(eb, MyGoEventTopology, top)
-		}
-	case EventHostActiveEmailsChanged:
-		if emails, ok := data.(map[string]string); ok {
-			emitToVisibleWindows(eb, MyGoEventHostActiveEmailsChanged, emails)
-		}
-	case EventClaudeScreeningProgress:
-		if prog, ok := data.(auth.ClaudeScreeningProgress); ok {
-			emitToMainWindow(eb, MyGoEventClaudeScreeningProgress, prog)
+// EmitActiveSessions 仅在网关在途会话数量变化时刷新托盘，避免 TPS 和时延更新触发重算。
+func (eb *EventBus) EmitActiveSessions(sessions []model.ActiveSessionNodeState) {
+	emitToVisibleWindows(eb, MyGoEventActiveSessions, sessions)
+	var inFlight int64
+	for i := range sessions {
+		sess := &sessions[i]
+		if !sess.IsRetiring && sess.ActionKind != "local_tool" && !strings.HasPrefix(sess.RequestID, "local_step_") {
+			inFlight++
 		}
 	}
+	if eb != nil && eb.lastTrayInFlight.Swap(inFlight) != inFlight {
+		eb.notifyTrayListeners()
+	}
+}
+
+func (eb *EventBus) EmitHostActiveEmailsChanged(emails map[string]string) {
+	emitToVisibleWindows(eb, MyGoEventHostActiveEmailsChanged, emails)
+}
+
+func (eb *EventBus) EmitClaudeScreeningProgress(progress auth.ClaudeScreeningProgress) {
+	emitToMainWindow(eb, MyGoEventClaudeScreeningProgress, progress)
+}
+
+// 旧绑定对目录事件使用开放对象。缓存命中和在线同步分别保留原来的字段集合。
+func (eb *EventBus) EmitCatalogSource(count int, source string) {
+	emitToVisibleWindows(eb, MyGoEventModelCatalogUpdate, map[string]any{"count": count, "source": source})
+}
+
+func (eb *EventBus) EmitCatalogSync(count int, projectID, host string) {
+	emitToVisibleWindows(eb, MyGoEventModelCatalogUpdate, map[string]any{"count": count, "project_id": projectID, "host": host})
 }
 
 // EmitAccountWakeProgress 向主窗口派发账号批量唤醒实时进度。

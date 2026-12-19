@@ -209,14 +209,11 @@ func buildControlMCPConfigJSON(cliPath string, installed, inPath bool) string {
 			args = []string{"ctl", "mcp"}
 		}
 	}
-	cfg := map[string]any{
-		"mcpServers": map[string]any{
-			"antigravity-studio": map[string]any{
-				"command": command,
-				"args":    args,
-			},
-		},
+	type mcpServer struct {
+		Args    []string `json:"args"`
+		Command string   `json:"command"`
 	}
+	cfg := map[string]map[string]mcpServer{"mcpServers": {"antigravity-studio": {Command: command, Args: args}}}
 	raw, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return ""

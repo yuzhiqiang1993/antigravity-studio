@@ -355,7 +355,7 @@ func (b *GitHubBackend) Put(ctx context.Context, key string, data []byte) error 
 func (b *GitHubBackend) putSingleLocked(ctx context.Context, fullPath, branch string, data []byte, message string) error {
 	for attempt := 0; attempt < 2; attempt++ {
 		sha := b.cachedOrRemoteSHA(ctx, fullPath, branch, attempt > 0)
-		payload := map[string]any{
+		payload := map[string]string{
 			"message": message,
 			"content": base64.StdEncoding.EncodeToString(data),
 			"branch":  branch,

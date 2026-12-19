@@ -30,7 +30,12 @@ func TestSessionBroadcasterSharesImmediateAndPeriodicSnapshots(t *testing.T) {
 		}
 		broadcaster.Start()
 		defer broadcaster.Stop()
-		reqID := registry.RegisterSession(nil, "session", "app", "", "model", false)
+		reqID := registry.RegisterSessionWithParams(inflight.RegisterSessionParams{
+			SessionID:  "session",
+			Host:       "app",
+			ModelName:  "model",
+			IsOfficial: true,
+		})
 		collect()
 		registry.RecordChunk(reqID, 10, true, 100)
 		collect()

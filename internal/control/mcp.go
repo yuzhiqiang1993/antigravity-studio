@@ -23,8 +23,23 @@ type jsonRPCRequest struct {
 type jsonRPCResponse struct {
 	JSONRPC string          `json:"jsonrpc"`
 	ID      json.RawMessage `json:"id"`
-	Result  any             `json:"result,omitempty"`
+	Result  *mcpResult      `json:"result,omitempty"`
 	Error   *jsonRPCError   `json:"error,omitempty"`
+}
+
+type mcpResult struct {
+	ProtocolVersion string                     `json:"protocolVersion,omitempty"`
+	Capabilities    map[string]map[string]bool `json:"capabilities,omitempty"`
+	ServerInfo      map[string]string          `json:"serverInfo,omitempty"`
+	Instructions    string                     `json:"instructions,omitempty"`
+	Tools           []mcpToolSpec              `json:"tools,omitempty"`
+	Content         []mcpContent               `json:"content,omitempty"`
+	IsError         *bool                      `json:"isError,omitempty"`
+}
+
+type mcpContent struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
 }
 
 type jsonRPCError struct {
@@ -92,25 +107,20 @@ func dispatchMCPRequest(ctx context.Context, client *Client, req jsonRPCRequest)
 		return jsonRPCResponse{
 			JSONRPC: "2.0",
 			ID:      req.ID,
-			Result: map[string]any{
-				"protocolVersion": mcpProtocolVersion,
-				"capabilities": map[string]any{
-					"tools": map[string]any{"listChanged": false},
-				},
-				"serverInfo": map[string]any{
-					"name":    "antigravity-studio",
-					"version": model.AppVersion,
-				},
-				"instructions": "Control local Antigravity Studio safely. Always call studio_status first. Never restart/stop an editor or delete accounts/providers without explicit user confirmation (confirm=true).",
+			Result: &mcpResult{
+				ProtocolVersion: mcpProtocolVersion,
+				Capabilities:    map[string]map[string]bool{"tools": {"listChanged": false}},
+				ServerInfo:      map[string]string{"name": "antigravity-studio", "version": model.AppVersion},
+				Instructions:    "Control local Antigravity Studio safely. Always call studio_status first. Never restart/stop an editor or delete accounts/providers without explicit user confirmation (confirm=true).",
 			},
 		}
 	case "ping":
-		return jsonRPCResponse{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{}}
+		return jsonRPCResponse{JSONRPC: "2.0", ID: req.ID, Result: &mcpResult{}}
 	case "tools/list":
 		return jsonRPCResponse{
 			JSONRPC: "2.0",
 			ID:      req.ID,
-			Result:  map[string]any{"tools": mcpToolDefinitions()},
+			Result:  &mcpResult{Tools: mcpToolDefinitions()},
 		}
 	case "tools/call":
 		return handleMCPToolCall(ctx, client, req)
@@ -125,8 +135,8 @@ func dispatchMCPRequest(ctx context.Context, client *Client, req jsonRPCRequest)
 
 func handleMCPToolCall(ctx context.Context, client *Client, req jsonRPCRequest) jsonRPCResponse {
 	var params struct {
-		Name      string         `json:"name"`
-		Arguments map[string]any `json:"arguments"`
+		Name      string                     `json:"name"`
+		Arguments map[string]json.RawMessage `json:"arguments"`
 	}
 	if err := json.Unmarshal(req.Params, &params); err != nil {
 		return jsonRPCResponse{
@@ -147,11 +157,6 @@ func handleMCPToolCall(ctx context.Context, client *Client, req jsonRPCRequest) 
 	return jsonRPCResponse{
 		JSONRPC: "2.0",
 		ID:      req.ID,
-		Result: map[string]any{
-			"content": []map[string]any{
-				{"type": "text", "text": string(textBytes)},
-			},
-			"isError": !env.OK,
-		},
+		Result:  &mcpResult{Content: []mcpContent{{Type: "text", Text: string(textBytes)}}, IsError: new(!env.OK)},
 	}
 }

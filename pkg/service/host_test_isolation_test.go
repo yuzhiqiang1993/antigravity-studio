@@ -15,7 +15,3 @@ func fixtureInstalledApp() model.HostDetailedStatus {
 
 // 只注入单个连接本地假上游的 fetcher，不注册进程级 provider。
 func fixtureQuotaUserAgent() string { return "service-test/1" }
-
-func ptr[T any](v T) *T {
-	return &v
-}

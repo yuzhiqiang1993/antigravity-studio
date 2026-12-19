@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"fmt"
 	"strings"
 )
@@ -142,7 +143,7 @@ func (s *ActivityStore) ensureActivityLogColumns() error {
 			name         string
 			columnType   string
 			notNull      int
-			defaultValue any
+			defaultValue sql.NullString
 			primaryKey   int
 		)
 		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {

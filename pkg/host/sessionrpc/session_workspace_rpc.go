@@ -135,7 +135,7 @@ func (c *Client) RenameSharedSessionTitle(ctx context.Context, id, title string,
 			err = errors.New("宿主仍持有旧工作区缓存；标题已保存，请先重载宿主以免覆盖新的会话归属")
 		}
 		if err == nil {
-			err = c.readSessionWorkspaceRPC(ctx, endpoint, "UpdateConversationAnnotations", map[string]any{"cascade_id": id, "annotations": map[string]string{"title": title}, "merge_annotations": true}, &struct{}{})
+			err = c.readSessionWorkspaceRPC(ctx, endpoint, "UpdateConversationAnnotations", host.ConversationTitle(id, title, true), &struct{}{})
 		}
 		if err == nil {
 			var actual string
@@ -358,7 +358,7 @@ func (c *Client) sessionWorkspaceProject(ctx context.Context, endpoint *host.Act
 	var read struct {
 		Projects []session.WorkspaceProject `json:"projects"`
 	}
-	if err := c.readSessionWorkspaceRPC(ctx, endpoint, "ReadProjects", map[string]any{"ids": listed.ProjectIDs}, &read); err != nil {
+	if err := c.readSessionWorkspaceRPC(ctx, endpoint, "ReadProjects", map[string][]string{"ids": listed.ProjectIDs}, &read); err != nil {
 		return "", err
 	}
 	var singleMatches []string

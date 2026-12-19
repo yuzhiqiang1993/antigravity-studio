@@ -16,9 +16,7 @@ func (s *Server) handleHostsList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleHostConnect(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Host string `json:"host"`
-	}
+	var req hostRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求参数格式无效: "+err.Error())
 		return
@@ -58,16 +56,14 @@ func (s *Server) handleHostConnect(w http.ResponseWriter, r *http.Request) {
 	service.EmitExternalControlAction(s.studioService, "host_connect", fmt.Sprintf("外部 AI 已接入宿主 (%s)", strings.Join(targets, ", ")), "")
 	writeEnvelope(w, http.StatusOK, Envelope{
 		OK:          true,
-		Data:        map[string]any{"results": results, "hosts": hosts},
+		Data:        hostToggleResponse{Results: results, Hosts: &hosts},
 		Warnings:    warnings,
 		NextActions: nextActions,
 	})
 }
 
 func (s *Server) handleHostDisconnect(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Host string `json:"host"`
-	}
+	var req hostRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求参数格式无效: "+err.Error())
 		return
@@ -97,19 +93,14 @@ func (s *Server) handleHostDisconnect(w http.ResponseWriter, r *http.Request) {
 	service.EmitExternalControlAction(s.studioService, "host_disconnect", fmt.Sprintf("外部 AI 已恢复宿主直连 (%s)", strings.Join(targets, ", ")), "")
 	writeEnvelope(w, http.StatusOK, Envelope{
 		OK:          true,
-		Data:        map[string]any{"results": results},
+		Data:        hostToggleResponse{Results: results},
 		Warnings:    warnings,
 		NextActions: nextActions,
 	})
 }
 
 func (s *Server) handleHostControl(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Host          string `json:"host"`
-		Action        string `json:"action"` // start | restart | stop
-		Confirm       bool   `json:"confirm"`
-		SkipPreflight bool   `json:"skip_preflight"`
-	}
+	var req hostControlRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求参数格式无效: "+err.Error())
 		return
@@ -141,7 +132,7 @@ func (s *Server) handleHostControl(w http.ResponseWriter, r *http.Request) {
 		if pf.Status == model.HostLaunchPreflightFailed {
 			writeEnvelope(w, http.StatusConflict, Envelope{
 				OK:        false,
-				Data:      map[string]any{"preflight": pf},
+				Data:      hostControlResponse{Preflight: &pf},
 				Error:     fmt.Sprintf("启动前节点与模型目录预检失败: %s", pf.Message),
 				ErrorCode: "LAUNCH_PREFLIGHT_FAILED",
 				NextActions: []string{
@@ -160,15 +151,12 @@ func (s *Server) handleHostControl(w http.ResponseWriter, r *http.Request) {
 	service.EmitExternalControlAction(s.studioService, "host_"+action, fmt.Sprintf("外部 AI 已对 %s 执行 %s", model.HostDisplayName(ht), action), "")
 	writeEnvelope(w, http.StatusOK, Envelope{
 		OK:   true,
-		Data: map[string]any{"result": res, "preflight": preflight},
+		Data: hostControlResponse{Result: res, Preflight: preflight},
 	})
 }
 
 func (s *Server) handleHostClearLocalKey(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Host    string `json:"host"`
-		Confirm bool   `json:"confirm"`
-	}
+	var req hostClearRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求参数格式无效: "+err.Error())
 		return
@@ -194,7 +182,7 @@ func (s *Server) handleHostClearLocalKey(w http.ResponseWriter, r *http.Request)
 	service.EmitExternalControlAction(s.studioService, "clear_local_key", fmt.Sprintf("外部 AI 已清除 %s 本地 Gemini API Key", model.HostDisplayName(ht)), "")
 	writeEnvelope(w, http.StatusOK, Envelope{
 		OK:          true,
-		Data:        map[string]any{"host": ht, "cleared": true},
+		Data:        clearKeyResponse{Host: ht, Cleared: true},
 		NextActions: []string{fmt.Sprintf("建议提醒用户保存工作并重启 %s 刷新模型列表", model.HostDisplayName(ht))},
 	})
 }
@@ -208,15 +196,12 @@ func (s *Server) handleHUDStatus(w http.ResponseWriter, _ *http.Request) {
 	}
 	writeEnvelope(w, http.StatusOK, Envelope{
 		OK:   true,
-		Data: map[string]any{"config": cfg, "hosts": statuses},
+		Data: hudResponse{Config: cfg, Hosts: statuses},
 	})
 }
 
 func (s *Server) handleHUDEnable(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Host          string  `json:"host"`
-		OptimizeModel *string `json:"optimize_model"`
-	}
+	var req enableHUDRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求参数格式无效: "+err.Error())
 		return
@@ -260,21 +245,15 @@ func (s *Server) handleHUDEnable(w http.ResponseWriter, r *http.Request) {
 	}
 	service.EmitExternalControlAction(s.studioService, "hud_enable", "外部 AI 已开启宿主界面增强 (Composer HUD)", "")
 	writeEnvelope(w, http.StatusOK, Envelope{
-		OK: true,
-		Data: map[string]any{
-			"config":                cfg,
-			"hosts":                 statuses,
-			"pending_restart_hosts": pendingRestart,
-		},
+		OK:          true,
+		Data:        hudResponse{Config: cfg, Hosts: statuses, PendingRestart: &pendingRestart},
 		Warnings:    warnings,
 		NextActions: nextActions,
 	})
 }
 
 func (s *Server) handleHUDDisable(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Host string `json:"host"`
-	}
+	var req hostRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求参数格式无效: "+err.Error())
 		return
@@ -294,28 +273,20 @@ func (s *Server) handleHUDDisable(w http.ResponseWriter, r *http.Request) {
 	service.EmitExternalControlAction(s.studioService, "hud_disable", "外部 AI 已关闭宿主界面增强 (Composer HUD)", "")
 	writeEnvelope(w, http.StatusOK, Envelope{
 		OK:   true,
-		Data: map[string]any{"config": cfg, "hosts": statuses},
+		Data: hudResponse{Config: cfg, Hosts: statuses},
 	})
 }
 
 func (s *Server) handleExperimentsGet(w http.ResponseWriter, _ *http.Request) {
 	cfg := s.studioService.GetConfig()
 	writeEnvelope(w, http.StatusOK, Envelope{
-		OK: true,
-		Data: map[string]any{
-			"config": cfg.HostExperiments,
-			"status": s.studioService.GetHostExperimentsStatus(),
-		},
+		OK:   true,
+		Data: experimentsResponse{Config: cfg.HostExperiments, Status: s.studioService.GetHostExperimentsStatus()},
 	})
 }
 
 func (s *Server) handleExperimentsSet(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Enabled   *bool           `json:"enabled"`
-		Overrides map[string]bool `json:"overrides"`
-		Remove    []string        `json:"remove"`
-		Replace   bool            `json:"replace"`
-	}
+	var req experimentsRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求参数格式无效: "+err.Error())
 		return
@@ -324,12 +295,8 @@ func (s *Server) handleExperimentsSet(w http.ResponseWriter, r *http.Request) {
 	if req.Enabled != nil {
 		next.Enabled = *req.Enabled
 	}
-	if req.Replace || next.Overrides == nil {
-		if req.Replace {
-			next.Overrides = map[string]bool{}
-		} else if next.Overrides == nil && len(req.Overrides) > 0 {
-			next.Overrides = map[string]bool{}
-		}
+	if req.Replace || next.Overrides == nil && len(req.Overrides) > 0 {
+		next.Overrides = map[string]bool{}
 	}
 	for _, k := range req.Remove {
 		delete(next.Overrides, strings.TrimSpace(k))
@@ -343,19 +310,16 @@ func (s *Server) handleExperimentsSet(w http.ResponseWriter, r *http.Request) {
 	}
 	service.EmitExternalControlAction(s.studioService, "host_experiments", "外部 AI 已更新宿主实验标志覆写配置", "")
 	writeEnvelope(w, http.StatusOK, Envelope{
-		OK: true,
-		Data: map[string]any{
-			"config": s.studioService.GetConfig().HostExperiments,
-			"status": s.studioService.GetHostExperimentsStatus(),
-		},
+		OK:   true,
+		Data: experimentsResponse{Config: s.studioService.GetConfig().HostExperiments, Status: s.studioService.GetHostExperimentsStatus()},
 	})
 }
 
 func (s *Server) handleBYOKPresets(w http.ResponseWriter, _ *http.Request) {
 	presets := s.studioService.GetProviderPresets()
-	out := make([]map[string]any, 0, len(presets))
+	out := make([]map[string]string, 0, len(presets))
 	for _, p := range presets {
-		out = append(out, map[string]any{
+		out = append(out, map[string]string{
 			"id":               p.ID,
 			"name":             p.Name,
 			"name_en":          p.NameEn,
@@ -412,10 +376,7 @@ func (s *Server) handleBYOKUpsert(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleBYOKTest(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Target     string `json:"target"`
-		CheckTools bool   `json:"check_tools"`
-	}
+	var req testModelRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.Target) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请提供要测试的 provider_id / binding_id / model_id")
 		return
@@ -432,9 +393,7 @@ func (s *Server) handleBYOKTest(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleBYOKToggle(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		BindingID string `json:"binding_id"`
-	}
+	var req toggleBindingRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.BindingID) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定 binding_id")
 		return
@@ -446,15 +405,12 @@ func (s *Server) handleBYOKToggle(w http.ResponseWriter, r *http.Request) {
 	service.EmitExternalControlAction(s.studioService, "byok_toggle", fmt.Sprintf("外部 AI 已切换自定义模型 %s 开关", req.BindingID), "")
 	writeEnvelope(w, http.StatusOK, Envelope{
 		OK:   true,
-		Data: map[string]any{"binding_id": req.BindingID},
+		Data: map[string]string{"binding_id": req.BindingID},
 	})
 }
 
 func (s *Server) handleBYOKRemove(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		ProviderID string `json:"provider_id"`
-		Confirm    bool   `json:"confirm"`
-	}
+	var req removeProviderRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.ProviderID) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定 provider_id")
 		return
@@ -476,7 +432,7 @@ func (s *Server) handleBYOKRemove(w http.ResponseWriter, r *http.Request) {
 	service.EmitExternalControlAction(s.studioService, "byok_remove", fmt.Sprintf("外部 AI 已删除 BYOK 服务商 %s", req.ProviderID), "")
 	writeEnvelope(w, http.StatusOK, Envelope{
 		OK:   true,
-		Data: map[string]any{"deleted_provider_id": req.ProviderID},
+		Data: map[string]string{"deleted_provider_id": req.ProviderID},
 	})
 }
 

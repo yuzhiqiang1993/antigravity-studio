@@ -217,7 +217,7 @@ func (r *Registry) RefreshAccountQuotas(accountID string) {
 	}
 }
 
-// RegisterSessionParams 强类型描述在途会话注册参数，避免生产代码依赖弱类型 opts ...any。
+// RegisterSessionParams 描述在途会话的归属、用途与模型证据。
 type RegisterSessionParams struct {
 	Request     *http.Request
 	SessionID   string
@@ -229,37 +229,6 @@ type RegisterSessionParams struct {
 	AccountID   string
 	Attribution model.SessionAttribution
 	Purpose     requestctx.RequestPurposeInfo
-}
-
-// RegisterSession 注册新的在途请求会话，返回生成的或传入的 requestID（保留变参重载兼容已有单测）。
-func (r *Registry) RegisterSession(
-	req *http.Request,
-	sessionID, host, email, modelName string,
-	isSubagent bool,
-	opts ...any,
-) string {
-	params := RegisterSessionParams{
-		Request:    req,
-		SessionID:  sessionID,
-		Host:       host,
-		Email:      email,
-		ModelName:  modelName,
-		IsSubagent: isSubagent,
-		IsOfficial: true,
-	}
-	for _, opt := range opts {
-		switch v := opt.(type) {
-		case bool:
-			params.IsOfficial = v
-		case string:
-			params.AccountID = v
-		case model.SessionAttribution:
-			params.Attribution = v
-		case requestctx.RequestPurposeInfo:
-			params.Purpose = v
-		}
-	}
-	return r.RegisterSessionWithParams(params)
 }
 
 func (r *Registry) resolveSessionHostIdentityLocked(req *http.Request, sessID, host string) (sourceHost, clientSourceName string) {

@@ -19,27 +19,22 @@ var officialImageKeywords = []string{
 }
 
 type modalityFieldSet struct {
-	ResponseModalities      any `json:"responseModalities"`
-	ResponseModalitiesSnake any `json:"response_modalities"`
-	OutputModalities        any `json:"outputModalities"`
-	OutputModalitiesSnake   any `json:"output_modalities"`
+	ResponseModalities      json.RawMessage `json:"responseModalities"`
+	ResponseModalitiesSnake json.RawMessage `json:"response_modalities"`
+	OutputModalities        json.RawMessage `json:"outputModalities"`
+	OutputModalitiesSnake   json.RawMessage `json:"output_modalities"`
 }
 
-func (m *modalityFieldSet) firstPresent() (any, bool) {
+func (m *modalityFieldSet) firstPresent() json.RawMessage {
 	if m == nil {
-		return nil, false
+		return nil
 	}
-	for _, v := range []any{
-		m.ResponseModalities,
-		m.ResponseModalitiesSnake,
-		m.OutputModalities,
-		m.OutputModalitiesSnake,
-	} {
-		if v != nil {
-			return v, true
+	for _, v := range [...]json.RawMessage{m.ResponseModalities, m.ResponseModalitiesSnake, m.OutputModalities, m.OutputModalitiesSnake} {
+		if len(v) > 0 && !bytes.Equal(v, []byte("null")) {
+			return v
 		}
 	}
-	return nil, false
+	return nil
 }
 
 type modalityContainer struct {
@@ -56,7 +51,7 @@ type modalityRequestEnvelope struct {
 //
 // 取值顺序：generationConfig -> payload 顶层 -> root，
 // 支持数组与逗号分隔字符串两种形态。
-// 采用轻量结构体跳过 contents/messages 大数组，避免全量反序列化 map[string]any 导致内存放大。
+// 采用轻量结构体跳过 contents/messages 大数组，仅解码实际生效的模态字段。
 func RequestWantsImageOutput(body []byte) bool {
 	if len(body) == 0 {
 		return false
@@ -74,42 +69,46 @@ func RequestWantsImageOutput(body []byte) bool {
 		payload = env.Request
 	}
 
-	var raw any
 	for _, src := range []*modalityFieldSet{payload.GenerationConfig, &payload.modalityFieldSet, &env.modalityFieldSet} {
-		if v, ok := src.firstPresent(); ok {
-			raw = v
-			break
-		}
-	}
-	for _, v := range normalizeModalityValues(raw) {
-		switch v {
-		case "image", "images":
-			return true
+		if raw := src.firstPresent(); len(raw) > 0 {
+			return containsImageModality(raw)
 		}
 	}
 	return false
 }
 
-// normalizeModalityValues 把模态字段归一化为小写字符串列表。
-func normalizeModalityValues(raw any) []string {
-	switch v := raw.(type) {
-	case []any:
-		out := make([]string, 0, len(v))
-		for _, item := range v {
-			if s, ok := item.(string); ok {
-				out = append(out, strings.ToLower(strings.TrimSpace(s)))
+// 数组中非字符串项不影响其他模态，字符串形态按逗号拆分。
+func containsImageModality(raw json.RawMessage) bool {
+	isImage := func(s string) bool {
+		switch strings.ToLower(strings.TrimSpace(s)) {
+		case "image", "images":
+			return true
+		}
+		return false
+	}
+	if raw[0] == '[' {
+		var items []json.RawMessage
+		if json.Unmarshal(raw, &items) != nil {
+			return false
+		}
+		for _, item := range items {
+			var modality string
+			if json.Unmarshal(item, &modality) == nil && isImage(modality) {
+				return true
 			}
 		}
-		return out
-	case string:
-		parts := strings.Split(v, ",")
-		out := make([]string, 0, len(parts))
-		for _, p := range parts {
-			out = append(out, strings.ToLower(strings.TrimSpace(p)))
-		}
-		return out
+		return false
 	}
-	return nil
+	var list string
+	if json.Unmarshal(raw, &list) != nil {
+		return false
+	}
+	for part := range strings.SplitSeq(list, ",") {
+		if isImage(part) {
+			return true
+		}
+	}
+	return false
 }
 
 // IsOfficialImageModelID 判定请求 ID 是否为官方生图模型。

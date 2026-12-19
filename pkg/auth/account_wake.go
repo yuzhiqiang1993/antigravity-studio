@@ -263,8 +263,7 @@ func (p wakeProbeRequest) run(ctx context.Context, client *http.Client, account 
 func extractStreamResponseText(body string) string {
 	var textBuf strings.Builder
 	var thoughtBuf strings.Builder
-	lines := strings.Split(body, "\n")
-	for _, line := range lines {
+	for line := range strings.SplitSeq(body, "\n") {
 		trimmed := strings.TrimSpace(line)
 		rawData, ok := strings.CutPrefix(trimmed, "data:")
 		if !ok {
@@ -274,45 +273,21 @@ func extractStreamResponseText(body string) string {
 		if data == "" || data == "[DONE]" {
 			continue
 		}
-		var obj map[string]any
-		if err := json.Unmarshal([]byte(data), &obj); err != nil {
+		chunk := network.DecodeTextChunk([]byte(data))
+		if len(chunk.Candidates) == 0 {
 			continue
 		}
-		target := obj
-		if nested, ok := obj["response"].(map[string]any); ok {
-			target = nested
-		}
-		candidates, ok := target["candidates"].([]any)
-		if !ok || len(candidates) == 0 {
-			continue
-		}
-		c0, ok := candidates[0].(map[string]any)
-		if !ok {
-			continue
-		}
-		content, ok := c0["content"].(map[string]any)
-		if !ok {
-			continue
-		}
-		parts, ok := content["parts"].([]any)
-		if !ok {
-			continue
-		}
-		for _, p := range parts {
-			pm, ok := p.(map[string]any)
-			if !ok {
-				continue
+		for _, part := range chunk.Candidates[0].Content.Parts {
+			if bytes.Equal(part.Thought, []byte("true")) {
+				thoughtBuf.WriteString(part.Text)
+			} else {
+				textBuf.WriteString(part.Text)
 			}
-			isThought, _ := pm["thought"].(bool)
-			if t, ok := pm["text"].(string); ok && t != "" {
-				if isThought {
-					thoughtBuf.WriteString(t)
-				} else {
-					textBuf.WriteString(t)
+			if len(part.Thought) > 0 && part.Thought[0] == '"' {
+				var thought string
+				if json.Unmarshal(part.Thought, &thought) == nil {
+					thoughtBuf.WriteString(thought)
 				}
-			}
-			if th, ok := pm["thought"].(string); ok && th != "" {
-				thoughtBuf.WriteString(th)
 			}
 		}
 	}

@@ -14,7 +14,7 @@ func NewSessionBroadcaster(registry *inflight.Registry, bus *EventBus) *SessionB
 	var emit func([]model.ActiveSessionNodeState)
 	if bus != nil {
 		emit = func(sessions []model.ActiveSessionNodeState) {
-			bus.Emit(EventTopology, sessions)
+			bus.EmitActiveSessions(sessions)
 		}
 	}
 	return sessionstate.NewSessionBroadcaster(registry, emit)

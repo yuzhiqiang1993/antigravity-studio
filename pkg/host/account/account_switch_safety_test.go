@@ -434,6 +434,7 @@ func TestCredentialCustomDirectoryAndFileOnlyOperations(t *testing.T) {
 				dir := filepath.Join(home, "custom")
 				t.Setenv(env, dir)
 				primary = filepath.Join(dir, "jetski-standalone-oauth-token")
+				writeCredentialFixture(t, primary, []byte(`{"unknown":9007199254740993,"token":{"provider_state":9007199254740995}}`))
 				if env == "ANTIGRAVITY_DATA_DIR" {
 					t.Setenv("GEMINI_DATA_DIR", filepath.Join(home, "ignored"))
 				}
@@ -448,6 +449,12 @@ func TestCredentialCustomDirectoryAndFileOnlyOperations(t *testing.T) {
 			}
 			if data, err := os.ReadFile(unrelated); err != nil || string(data) != "unrelated-cli-credential" {
 				t.Fatal("Antigravity switch touched generic CLI credentials")
+			}
+			if env != "" {
+				fields, token, err := readAppCliCredential(primary)
+				if err != nil || string(fields["unknown"]) != "9007199254740993" || string(token["provider_state"]) != "9007199254740995" {
+					t.Fatal("credential update changed opaque provider metadata")
+				}
 			}
 			if resolveJetskiStandaloneTokenFile(home) != primary {
 				t.Fatal("incorrect primary path")

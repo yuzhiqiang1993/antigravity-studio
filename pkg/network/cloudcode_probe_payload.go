@@ -23,27 +23,12 @@ var defaultProbePrompts = []string{
 
 // BuildOfficialProbeInnerRequest 构造轻量推理探测的内部请求体：
 // 避免极小 maxOutputTokens 被思考分片耗尽触发 MAX_TOKENS 截断，并按模型画像匹配安全思考档位。
-func BuildOfficialProbeInnerRequest(modelID, prompt string) map[string]any {
+func BuildOfficialProbeInnerRequest(modelID, prompt string) OfficialTextRequest {
 	text := strings.TrimSpace(prompt)
 	if text == "" {
 		text = defaultProbePrompts[rand.IntN(len(defaultProbePrompts))]
 	}
-	genCfg := map[string]any{
-		"candidateCount":  1,
-		"maxOutputTokens": probeMaxOutputTokens(modelID),
-	}
-	if thinkingCfg := probeThinkingConfig(modelID); thinkingCfg != nil {
-		genCfg["thinkingConfig"] = thinkingCfg
-	}
-	return map[string]any{
-		"contents": []map[string]any{
-			{
-				"role":  "user",
-				"parts": []map[string]any{{"text": text}},
-			},
-		},
-		"generationConfig": genCfg,
-	}
+	return OfficialTextRequest{Prompt: text, MaxOutputTokens: probeMaxOutputTokens(modelID), Thinking: probeThinkingConfig(modelID)}
 }
 
 // BuildOfficialProbePayload 构造完整的 CloudCode v1internal 轻量探测信封。
@@ -70,15 +55,20 @@ func probeMaxOutputTokens(modelID string) int {
 	return 64
 }
 
-func probeThinkingConfig(modelID string) map[string]any {
+// SupportsLowThinkingLevel 只判断轻量探测支持的基础系列；固定档位由各请求入口按真实模型证据排除。
+func SupportsLowThinkingLevel(lower string) bool {
+	return gemini3Or4Pattern.MatchString(lower) && !strings.Contains(lower, "lite")
+}
+
+func probeThinkingConfig(modelID string) *ThinkingConfig {
 	lower := strings.ToLower(strings.TrimSpace(modelID))
 	if lower == "" || strings.HasPrefix(lower, "model_placeholder_") {
 		return nil
 	}
 	if model.IsGemini25Flash(lower) && !strings.Contains(lower, "lite") {
-		return map[string]any{"thinkingBudget": 0}
+		return &ThinkingConfig{Budget: new(0)}
 	}
-	if !gemini3Or4Pattern.MatchString(lower) || strings.Contains(lower, "lite") {
+	if !SupportsLowThinkingLevel(lower) {
 		return nil
 	}
 	for _, explicit := range []string{
@@ -92,5 +82,5 @@ func probeThinkingConfig(modelID string) map[string]any {
 			return nil
 		}
 	}
-	return map[string]any{"thinkingLevel": "LOW"}
+	return &ThinkingConfig{Level: "LOW"}
 }

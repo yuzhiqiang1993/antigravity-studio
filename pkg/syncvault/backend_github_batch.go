@@ -161,10 +161,10 @@ func (b *GitHubBackend) createTree(ctx context.Context, baseTreeSHA string, path
 			"sha":  blobSHAs[fullPath],
 		})
 	}
-	resp, data, err := b.doAPI(ctx, http.MethodPost, b.repoURL("/git/trees"), "", map[string]any{
-		"base_tree": baseTreeSHA,
-		"tree":      entries,
-	})
+	resp, data, err := b.doAPI(ctx, http.MethodPost, b.repoURL("/git/trees"), "", struct {
+		BaseTree string              `json:"base_tree"`
+		Tree     []map[string]string `json:"tree"`
+	}{BaseTree: baseTreeSHA, Tree: entries})
 	if err != nil {
 		return "", err
 	}
@@ -181,11 +181,11 @@ func (b *GitHubBackend) createTree(ctx context.Context, baseTreeSHA string, path
 }
 
 func (b *GitHubBackend) createCommit(ctx context.Context, message, treeSHA, parentSHA string) (string, error) {
-	resp, data, err := b.doAPI(ctx, http.MethodPost, b.repoURL("/git/commits"), "", map[string]any{
-		"message": message,
-		"tree":    treeSHA,
-		"parents": []string{parentSHA},
-	})
+	resp, data, err := b.doAPI(ctx, http.MethodPost, b.repoURL("/git/commits"), "", struct {
+		Message string   `json:"message"`
+		Parents []string `json:"parents"`
+		Tree    string   `json:"tree"`
+	}{Message: message, Parents: []string{parentSHA}, Tree: treeSHA})
 	if err != nil {
 		return "", err
 	}
@@ -203,10 +203,10 @@ func (b *GitHubBackend) createCommit(ctx context.Context, message, treeSHA, pare
 
 func (b *GitHubBackend) updateBranchRef(ctx context.Context, branch, commitSHA string) error {
 	refURL := b.repoURL("/git/refs/heads/" + encodeGitHubPath(branch))
-	resp, data, err := b.doAPI(ctx, http.MethodPatch, refURL, "", map[string]any{
-		"sha":   commitSHA,
-		"force": false,
-	})
+	resp, data, err := b.doAPI(ctx, http.MethodPatch, refURL, "", struct {
+		Force bool   `json:"force"`
+		SHA   string `json:"sha"`
+	}{SHA: commitSHA})
 	if err != nil {
 		return err
 	}

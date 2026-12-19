@@ -60,10 +60,7 @@ func ensureOfficialCatalog(s *StudioService, ctx context.Context) error {
 	source = officialCatalogSource(s)
 	if s.catalogProbe.RawBodyForSource(source) != "" {
 		if s.eventBus != nil {
-			s.eventBus.Emit(EventModelCatalogUpdate, map[string]any{
-				"count":  len(s.catalogProbe.Models()),
-				"source": "disk_cache",
-			})
+			s.eventBus.EmitCatalogSource(len(s.catalogProbe.Models()), "disk_cache")
 		}
 		return nil
 	}
@@ -88,10 +85,7 @@ func handleHostActiveAccountChanged(s *StudioService) {
 			return
 		}
 		if !s.catalogProbe.HasData() && s.eventBus != nil && ctx.Err() == nil {
-			s.eventBus.Emit(EventModelCatalogUpdate, map[string]any{
-				"count":  0,
-				"source": "source_invalidated",
-			})
+			s.eventBus.EmitCatalogSource(0, "source_invalidated")
 		}
 	})
 }
@@ -107,10 +101,7 @@ func reconcileOfficialCatalogAfterHostChange(s *StudioService, ctx context.Conte
 		return
 	}
 	if !s.catalogProbe.HasData() && s.eventBus != nil && ctx.Err() == nil {
-		s.eventBus.Emit(EventModelCatalogUpdate, map[string]any{
-			"count":  0,
-			"source": "source_invalidated",
-		})
+		s.eventBus.EmitCatalogSource(0, "source_invalidated")
 	}
 }
 
@@ -183,11 +174,7 @@ func syncOfficialModelsLocked(s *StudioService, ctx context.Context) error {
 	}
 
 	if s.eventBus != nil {
-		s.eventBus.Emit(EventModelCatalogUpdate, map[string]any{
-			"count":      len(result.Models),
-			"project_id": result.ProjectID,
-			"host":       result.UsedHost,
-		})
+		s.eventBus.EmitCatalogSync(len(result.Models), result.ProjectID, result.UsedHost)
 	}
 	return nil
 }
@@ -248,10 +235,7 @@ func handleProxyOfficialCatalogUpdated(s *StudioService, rawBody, accountID stri
 		models = s.catalogProbe.Models()
 	}
 	if s.eventBus != nil {
-		s.eventBus.Emit(EventModelCatalogUpdate, map[string]any{
-			"count":  len(models),
-			"source": "proxy_passthrough",
-		})
+		s.eventBus.EmitCatalogSource(len(models), "proxy_passthrough")
 		emitUpstreamHealthSnapshot(s)
 	}
 

@@ -192,9 +192,7 @@ func (c *Client) BroadcastConversationAnnotationsForHost(ctx context.Context, id
 			selected = append(selected, candidate)
 		}
 	}
-	return c.rpc.BroadcastSessionRPC(ctx, selected, "UpdateConversationAnnotations", map[string]any{
-		"cascade_id": id, "annotations": map[string]string{"title": title}, "merge_annotations": true,
-	})
+	return c.rpc.BroadcastSessionRPC(ctx, selected, "UpdateConversationAnnotations", host.ConversationTitle(id, title, true))
 }
 
 // BroadcastDeleteCascadeForHost sends the existing delete RPC only to confirmed
@@ -242,11 +240,9 @@ func (c *Client) BroadcastDeleteCascadesForHost(ctx context.Context, ids []strin
 				return
 			}
 			for _, id := range ids {
-				sendErr := c.rpc.SendConnectRPC(ctx, endpoint.Protocol, endpoint.Port, endpoint.CSRFToken, "DeleteCascadeTrajectory", map[string]any{"cascade_id": id})
+				sendErr := c.rpc.SendConnectRPC(ctx, endpoint, "DeleteCascadeTrajectory", host.CascadeRequest{CascadeID: id})
 				if sendErr != nil {
-					fallbackErr := c.rpc.SendConnectRPC(ctx, endpoint.Protocol, endpoint.Port, endpoint.CSRFToken, "UpdateConversationAnnotations", map[string]any{
-						"cascade_id": id, "annotations": map[string]string{"title": ""}, "merge_annotations": false,
-					})
+					fallbackErr := c.rpc.SendConnectRPC(ctx, endpoint, "UpdateConversationAnnotations", host.ConversationTitle(id, "", false))
 					if fallbackErr == nil {
 						sendErr = fmt.Errorf("DeleteCascadeTrajectory failed; annotation fallback sent: %w", sendErr)
 					} else {

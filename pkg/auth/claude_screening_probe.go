@@ -254,64 +254,25 @@ func isValidClaudeResponse(bodyText string) bool {
 		return false
 	}
 
-	var element any
-	if err := json.Unmarshal([]byte(trimmed), &element); err == nil {
-		// 数组形态需逐元素校验
-		if arr, ok := element.([]any); ok {
-			for _, item := range arr {
-				if hasCandidateContent(item) {
-					return true
-				}
-			}
+	raw := []byte(trimmed)
+	if !json.Valid(raw) {
+		return network.CompletedCloudCodeProbe(bodyText)
+	}
+	if raw[0] == '[' {
+		var items []json.RawMessage
+		if json.Unmarshal(raw, &items) != nil {
 			return false
 		}
-		return hasCandidateContent(element)
-	}
-
-	return network.CompletedCloudCodeProbe(bodyText)
-}
-
-func hasCandidateContent(element any) bool {
-	obj, ok := element.(map[string]any)
-	if !ok {
+		for _, item := range items {
+			chunk := network.DecodeTextChunk(item)
+			if chunk.HasCandidateContent() {
+				return true
+			}
+		}
 		return false
 	}
-	target := obj
-	if nested, ok := obj["response"].(map[string]any); ok {
-		target = nested
-	}
-
-	if candidates, ok := target["candidates"].([]any); ok && len(candidates) > 0 {
-		for _, c := range candidates {
-			candObj, ok := c.(map[string]any)
-			if !ok {
-				continue
-			}
-			if content, ok := candObj["content"].(map[string]any); ok {
-				if parts, ok := content["parts"].([]any); ok {
-					for _, p := range parts {
-						pObj, ok := p.(map[string]any)
-						if !ok {
-							continue
-						}
-						text, _ := pObj["text"].(string)
-						thought, _ := pObj["thought"].(string)
-						if strings.TrimSpace(text) != "" || strings.TrimSpace(thought) != "" {
-							return true
-						}
-					}
-				}
-			}
-
-		}
-	}
-
-	if usage, ok := target["usageMetadata"].(map[string]any); ok {
-		if count, ok := claudeNumericFromAny(usage["candidatesTokenCount"]); ok && count > 0 {
-			return true
-		}
-	}
-	return false
+	chunk := network.DecodeTextChunk(raw)
+	return chunk.HasCandidateContent()
 }
 
 func usableScreeningToken(tokens model.OAuthTokens) bool {
@@ -355,21 +316,4 @@ func claudeModelAccessDenied(body string) bool {
 		return true
 	}
 	return false
-}
-
-// claudeNumericFromAny 宽松地把任意 JSON 数值转成 int。
-func claudeNumericFromAny(v any) (int, bool) {
-	switch n := v.(type) {
-	case float64:
-		return int(n), true
-	case int:
-		return n, true
-	case int64:
-		return int(n), true
-	case json.Number:
-		if i, err := n.Int64(); err == nil {
-			return int(i), true
-		}
-	}
-	return 0, false
 }

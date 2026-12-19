@@ -127,14 +127,14 @@ func TestPromptOptimizeOptionsUseOnlyAddressableBYOKIDs(t *testing.T) {
 			{BindingID: "other", Enabled: true, ProviderConfigID: "other", ProviderModelID: "official"},
 		}
 		c.ModelRouteVariants = []model.ModelRouteVariant{
-			{VariantID: "v1", CatalogModelID: "models/byok-chat", RuntimeModelID: "runtime", BindingID: ptr("chat"), Enabled: true},
-			{VariantID: "collision", CatalogModelID: "official", BindingID: ptr("chat"), Enabled: true},
-			{VariantID: "v2", CatalogModelID: "art", BindingID: ptr("image"), Enabled: true},
-			{VariantID: "v3", CatalogModelID: "missing-provider", BindingID: ptr("off"), Enabled: true},
+			{VariantID: "v1", CatalogModelID: "models/byok-chat", RuntimeModelID: "runtime", BindingID: new("chat"), Enabled: true},
+			{VariantID: "collision", CatalogModelID: "official", BindingID: new("chat"), Enabled: true},
+			{VariantID: "v2", CatalogModelID: "art", BindingID: new("image"), Enabled: true},
+			{VariantID: "v3", CatalogModelID: "missing-provider", BindingID: new("off"), Enabled: true},
 			{VariantID: "v4", CatalogModelID: "missing-binding", Enabled: true},
-			{VariantID: "v5", CatalogModelID: "missing-upstream", BindingID: ptr("broken"), Enabled: true},
-			{VariantID: "v6", CatalogModelID: "manual", BindingID: ptr("manual"), Enabled: true},
-			{VariantID: "v7", CatalogModelID: "other-provider", BindingID: ptr("other"), Enabled: true},
+			{VariantID: "v5", CatalogModelID: "missing-upstream", BindingID: new("broken"), Enabled: true},
+			{VariantID: "v6", CatalogModelID: "manual", BindingID: new("manual"), Enabled: true},
+			{VariantID: "v7", CatalogModelID: "other-provider", BindingID: new("other"), Enabled: true},
 		}
 		return nil
 	}); err != nil {
@@ -173,9 +173,9 @@ func TestPromptOptimizeOptionsUseOnlyAddressableBYOKIDs(t *testing.T) {
 	}
 	for name, change := range map[string]func(*model.Provider){
 		"base URL":          func(p *model.Provider) { p.BaseURL += "/new" },
-		"models endpoint":   func(p *model.Provider) { p.ModelsEndpoint = ptr(p.BaseURL + "/other-list") },
-		"generate endpoint": func(p *model.Provider) { p.GenerateEndpoint = ptr(p.BaseURL + "/other-generation") },
-		"key":               func(p *model.Provider) { p.APIKey = ptr("rotated-test-key") },
+		"models endpoint":   func(p *model.Provider) { p.ModelsEndpoint = new(p.BaseURL + "/other-list") },
+		"generate endpoint": func(p *model.Provider) { p.GenerateEndpoint = new(p.BaseURL + "/other-generation") },
+		"key":               func(p *model.Provider) { p.APIKey = new("rotated-test-key") },
 		"headers":           func(p *model.Provider) { p.HeaderOverrides = map[string]string{"Authorization": "test override"} },
 		"protocol":          func(p *model.Provider) { p.Protocol = model.ProtocolAnthropicMessages },
 	} {
@@ -209,7 +209,7 @@ func TestPromptOptimizeBYOKReportedModalities(t *testing.T) {
 			caps.OutputModalities = nil // 明确的输出不靠名字判断
 		}
 		cfg.ProviderModelBindings = append(cfg.ProviderModelBindings, model.ProviderModelBinding{BindingID: id, ProviderConfigID: p.ID, ProviderModelID: id, Enabled: true, Capabilities: caps})
-		cfg.ModelRouteVariants = append(cfg.ModelRouteVariants, model.ModelRouteVariant{VariantID: "v-" + id, CatalogModelID: id, BindingID: ptr(id), Enabled: true})
+		cfg.ModelRouteVariants = append(cfg.ModelRouteVariants, model.ModelRouteVariant{VariantID: "v-" + id, CatalogModelID: id, BindingID: new(id), Enabled: true})
 	}
 	if err := s.configStore.Save(cfg); err != nil {
 		t.Fatal(err)

@@ -13,13 +13,8 @@ import (
 func (s *Server) handlePing(w http.ResponseWriter, _ *http.Request) {
 	info := s.studioService.GetAppInfo()
 	writeEnvelope(w, http.StatusOK, Envelope{
-		OK: true,
-		Data: map[string]any{
-			"product":          "antigravity-studio",
-			"version":          info.Version,
-			"proxy_port":       info.ProxyPort,
-			"is_proxy_running": info.IsProxyRunning,
-		},
+		OK:   true,
+		Data: pingResponse{Product: "antigravity-studio", Version: info.Version, ProxyPort: info.ProxyPort, Running: info.IsProxyRunning},
 	})
 }
 
@@ -48,19 +43,13 @@ func (s *Server) handleAccountsList(w http.ResponseWriter, _ *http.Request) {
 	accounts := service.BuildControlAccounts(s.studioService)
 	cfg := s.studioService.GetConfig()
 	writeEnvelope(w, http.StatusOK, Envelope{
-		OK: true,
-		Data: map[string]any{
-			"accounts":     accounts,
-			"relay_config": cfg.AccountPoolRelayConfig,
-		},
+		OK:   true,
+		Data: accountsResponse{Accounts: accounts, Relay: cfg.AccountPoolRelayConfig},
 	})
 }
 
 func (s *Server) handleAccountLoginStart(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		OpenBrowser *bool `json:"open_browser"`
-		WaitSeconds int   `json:"wait_seconds"`
-	}
+	var req loginRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求参数格式无效: "+err.Error())
 		return
@@ -94,9 +83,7 @@ func (s *Server) handleAccountLoginStatus(w http.ResponseWriter, _ *http.Request
 }
 
 func (s *Server) handleAccountLoginSubmit(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Input string `json:"input"`
-	}
+	var req codeRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.Input) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请提供浏览器回调 URL 或授权码")
 		return
@@ -115,13 +102,7 @@ func (s *Server) handleAccountLoginCancel(w http.ResponseWriter, _ *http.Request
 }
 
 func (s *Server) handleAccountPoolSet(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Enabled                  *bool     `json:"enabled"`
-		Strategy                 *string   `json:"strategy"`
-		CandidateMinPercent      *int      `json:"candidate_min_percent"`
-		RateLimitCooldownSeconds *int      `json:"rate_limit_cooldown_seconds"`
-		ExcludedAccountIDs       *[]string `json:"excluded_account_ids"`
-	}
+	var req poolRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求参数格式无效: "+err.Error())
 		return
@@ -158,10 +139,7 @@ func (s *Server) handleAccountPoolSet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAccountDelete(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Target  string `json:"target"`
-		Confirm bool   `json:"confirm"`
-	}
+	var req deleteAccountRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.Target) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定要删除的账号 ID 或邮箱")
 		return
@@ -183,6 +161,6 @@ func (s *Server) handleAccountDelete(w http.ResponseWriter, r *http.Request) {
 	service.EmitExternalControlAction(s.studioService, "account_delete", fmt.Sprintf("外部 AI 已移除账号 %s", req.Target), "")
 	writeEnvelope(w, http.StatusOK, Envelope{
 		OK:   true,
-		Data: map[string]any{"deleted": req.Target},
+		Data: map[string]string{"deleted": req.Target},
 	})
 }

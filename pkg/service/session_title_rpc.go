@@ -63,13 +63,11 @@ func buildTitleGenerationRequestKey(
 			normalizedRejected = append(normalizedRejected, trimmed)
 		}
 	}
-	payload, _ := json.Marshal([]any{
-		strings.TrimSpace(sessionID),
-		model.NormalizeHUDLanguage(cfg.Language),
-		strings.TrimSpace(cfg.AITitleModel),
-		strings.TrimSpace(officialEndpoint),
-		normalizedRejected,
-	})
+	key := struct {
+		SessionID, Language, ModelID, Endpoint string
+		Rejected                               []string
+	}{strings.TrimSpace(sessionID), model.NormalizeHUDLanguage(cfg.Language), strings.TrimSpace(cfg.AITitleModel), strings.TrimSpace(officialEndpoint), normalizedRejected}
+	payload, _ := json.Marshal(key)
 	return string(payload)
 }
 

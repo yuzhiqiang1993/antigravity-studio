@@ -195,7 +195,7 @@ func readAppCliCredentialProfileFromPath(path string) *model.AccountProfile {
 	return profile
 }
 
-func readAppCliCredential(path string) (root, tokenObj map[string]any, err error) {
+func readAppCliCredential(path string) (root, tokenObj model.JSONFields, err error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, nil, err
@@ -203,15 +203,15 @@ func readAppCliCredential(path string) (root, tokenObj map[string]any, err error
 	if err := json.Unmarshal(raw, &root); err != nil {
 		return nil, nil, err
 	}
-	tokenObj, _ = root["token"].(map[string]any)
+	tokenObj = root.Object("token")
 	return root, tokenObj, nil
 }
 
-func appCliCredentialEmail(root, tokenObj map[string]any) string {
-	if email := stringField(root, "email", "id_token_email", "user_email", "antigravity_cockpit_active_email"); email != "" {
+func appCliCredentialEmail(root, tokenObj model.JSONFields) string {
+	if email := root.FirstString("email", "id_token_email", "user_email", "antigravity_cockpit_active_email"); email != "" {
 		return email
 	}
-	return stringField(tokenObj, "email", "id_token_email", "user_email")
+	return tokenObj.FirstString("email", "id_token_email", "user_email")
 }
 
 func parseAppCliCredentialProfile(path string) *model.AccountProfile {
@@ -241,7 +241,7 @@ func parseAppCliCredentialProfile(path string) *model.AccountProfile {
 		name = hostDisplayName(email)
 	}
 	tier := model.TierPro
-	if rawTier, ok := root["tier"].(string); ok {
+	if rawTier, ok := root.String("tier"); ok {
 		tier = statedb.NormalizeAccountTier(rawTier, model.TierPro)
 	}
 	return &model.AccountProfile{Email: email, Name: name, Tier: tier}
@@ -368,8 +368,8 @@ func findAvailableRefreshToken(email string) string {
 		return refresh
 	}
 	if fileEmail == "" {
-		for _, fields := range []map[string]any{root, tokenObj} {
-			profile := profileFromCredentialToken(stringField(fields, "access_token"))
+		for _, fields := range []model.JSONFields{root, tokenObj} {
+			profile := profileFromCredentialToken(fields.FirstString("access_token"))
 			if profile != nil && strings.EqualFold(profile.Email, target) {
 				return refresh
 			}
@@ -398,34 +398,24 @@ func profileFromCredentialToken(token string) *model.AccountProfile {
 	if err != nil {
 		return nil
 	}
-	var claims map[string]any
+	var claims model.JSONFields
 	if json.Unmarshal(decoded, &claims) != nil {
 		return nil
 	}
-	email, _ := claims["email"].(string)
+	email, _ := claims.String("email")
 	if !model.IsValidAccountEmail(email) {
 		return nil
 	}
-	name, _ := claims["name"].(string)
+	name, _ := claims.String("name")
 	return &model.AccountProfile{Email: strings.TrimSpace(email), Name: strings.TrimSpace(name)}
 }
 
-// stringField 按顺序取第一个非空字符串字段。
-func stringField(obj map[string]any, keys ...string) string {
-	for _, key := range keys {
-		if v, ok := obj[key].(string); ok && strings.TrimSpace(v) != "" {
-			return strings.TrimSpace(v)
-		}
-	}
-	return ""
-}
-
-func nestedStringField(root, tokenObj map[string]any, keys ...string) string {
-	if v := stringField(root, keys...); v != "" {
+func nestedStringField(root, tokenObj model.JSONFields, keys ...string) string {
+	if v := root.FirstString(keys...); v != "" {
 		return v
 	}
 	if tokenObj != nil {
-		return stringField(tokenObj, keys...)
+		return tokenObj.FirstString(keys...)
 	}
 	return ""
 }

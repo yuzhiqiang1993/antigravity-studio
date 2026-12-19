@@ -393,13 +393,11 @@ func estimateHUDActivityCostFromSnapshot(
 		}
 	}
 	if extraJSON != "" {
-		var meta map[string]any
-		if json.Unmarshal([]byte(extraJSON), &meta) == nil {
-			if rawCost, ok := meta["cost_usd"]; ok {
-				if val, ok := rawCost.(float64); ok && val > 0 {
-					return val
-				}
-			}
+		var meta struct {
+			CostUSD float64 `json:"cost_usd"`
+		}
+		if json.Unmarshal([]byte(extraJSON), &meta) == nil && meta.CostUSD > 0 {
+			return meta.CostUSD
 		}
 	}
 	return 0

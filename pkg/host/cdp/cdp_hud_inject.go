@@ -47,7 +47,7 @@ func (s *cdpHostSession) injectHUDLocked(ctx context.Context, target *cdpAttache
 func (s *cdpHostSession) enableTargetRuntime(ctx context.Context, target *cdpAttachedTarget) {
 	rtCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	if err := s.call(rtCtx, target.sessionID, "Runtime.enable", map[string]any{}, nil); err != nil {
+	if err := s.call(rtCtx, target.sessionID, "Runtime.enable", &cdpParams{}, nil); err != nil {
 		s.setTargetError(target, fmt.Errorf("Runtime.enable: %w", err))
 		return
 	}
@@ -86,9 +86,7 @@ func (s *cdpHostSession) prepareHUDWorld(probeCtx context.Context, target *cdpAt
 
 func (s *cdpHostSession) installHUDInWorld(ctx context.Context, target *cdpAttachedTarget, world *cdpHUDWorld) {
 	bindCtx, cancelBind := context.WithTimeout(ctx, 3*time.Second)
-	err := s.call(bindCtx, target.sessionID, "Runtime.addBinding", map[string]any{
-		"name": "__studioBridge", "executionContextId": world.id,
-	}, nil)
+	err := s.call(bindCtx, target.sessionID, "Runtime.addBinding", &cdpParams{Name: "__studioBridge", ExecutionContextID: &world.id}, nil)
 	cancelBind()
 	if err != nil {
 		s.setTargetError(target, fmt.Errorf("Runtime.addBinding: %w", err))
@@ -173,9 +171,7 @@ func (s *cdpHostSession) confirmHUDDocument(probeCtx context.Context, target *cd
 }
 
 func (s *cdpHostSession) evalInHUDWorld(ctx context.Context, target *cdpAttachedTarget, world *cdpHUDWorld, expr string, out any) error {
-	return s.call(ctx, target.sessionID, "Runtime.evaluate", map[string]any{
-		"expression": expr, "returnByValue": true, "uniqueContextId": world.uniqueID,
-	}, out)
+	return s.call(ctx, target.sessionID, "Runtime.evaluate", &cdpParams{Expression: &expr, ReturnByValue: true, UniqueContextID: &world.uniqueID}, out)
 }
 
 func (s *cdpHostSession) broadcastEval(expr string) {

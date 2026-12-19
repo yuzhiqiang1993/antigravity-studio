@@ -18,6 +18,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/byok"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/inflight"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/sse"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
@@ -531,7 +532,13 @@ func TestProxyServerRestartReopensInFlightRegistry(t *testing.T) {
 	}
 
 	reg := server.GetInFlightRegistry()
-	reqID := reg.RegisterSession(nil, "sess-after-restart", "app", "user@example.com", "gemini-4-neon-xhigh", false)
+	reqID := reg.RegisterSessionWithParams(inflight.RegisterSessionParams{
+		SessionID:  "sess-after-restart",
+		Host:       "app",
+		Email:      "user@example.com",
+		ModelName:  "gemini-4-neon-xhigh",
+		IsOfficial: true,
+	})
 	if got := reg.GetActiveSessions(); len(got) != 1 {
 		t.Fatalf("expected 1 active session after restart, got %+v", got)
 	}

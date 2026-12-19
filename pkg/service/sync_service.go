@@ -318,10 +318,7 @@ func (s *StudioService) applySyncedBYOKToLocal(payload syncvault.BYOKPayload) er
 	}); err != nil {
 		return err
 	}
-	s.catalogState.providerListings.Range(func(key, _ any) bool {
-		s.catalogState.providerListings.Delete(key)
-		return true
-	})
+	s.catalogState.providerListings.Clear()
 	s.applyRelayConfig()
 	return nil
 }
