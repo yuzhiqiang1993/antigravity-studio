@@ -58,7 +58,7 @@ test('accepts normal nested release assets, literals, licenses and SVG', async (
     'assets/app.css': 'a::after { content: "/*# sourceMappingURL=example.map */" }',
     'assets/key-icon.svg': '<svg><text>sourceMappingURL .env PRIVATE KEY</text></svg>',
     'Inter Font License.txt': 'License example: //# sourceMappingURL=example.map',
-    'react-useanimations-LICENSE.txt': 'Permission is hereby granted...',
+    'lucide-react-LICENSE.txt': 'Permission is hereby granted...',
     'assets/environment.js': 'export const label = "test coverage secrets";',
     'assets/latest.js': 'console.log("not a test file");',
     'Inter-Medium.ttf': Buffer.from([0, 1, 0, 0]),

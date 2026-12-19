@@ -2,8 +2,6 @@ import React from 'react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { Loader2 } from 'lucide-react';
-import type { Animation, EventProps, Interaction } from 'react-useanimations';
-import { StudioAnimatedIcon } from './StudioAnimatedIcon';
 
 export type StudioButtonVariant =
   | 'primary'
@@ -22,30 +20,7 @@ interface StudioButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement
   size?: StudioButtonSize;
   loading?: boolean;
   icon?: React.ReactNode;
-  animation?: Animation;
-  animationSize?: number;
-  strokeColor?: string;
-  fillColor?: string;
-  interaction?: Interaction;
   isDestructive?: boolean;
-}
-
-export function studioButtonEventProps(
-  props: React.ButtonHTMLAttributes<HTMLButtonElement>,
-  events: Partial<EventProps>,
-  isInteractive: boolean,
-  onClick?: React.MouseEventHandler<HTMLButtonElement>,
-): React.ButtonHTMLAttributes<HTMLButtonElement> {
-  return {
-    ...props,
-    ...(isInteractive ? events : {}),
-    onClick: isInteractive
-      ? (event) => {
-          events.onClick?.(event);
-          onClick?.(event);
-        }
-      : undefined,
-  };
 }
 
 export const StudioButton: React.FC<StudioButtonProps> = ({
@@ -54,11 +29,6 @@ export const StudioButton: React.FC<StudioButtonProps> = ({
   size = 'md',
   loading = false,
   icon,
-  animation,
-  animationSize,
-  strokeColor,
-  fillColor,
-  interaction = 'hover-replay',
   isDestructive = false,
   disabled,
   className,
@@ -97,44 +67,22 @@ export const StudioButton: React.FC<StudioButtonProps> = ({
   }[effectiveVariant];
 
   const spinnerSize = size === 'xs' ? 12 : 16;
-  const defaultIconSize = size === 'xs' ? 14 : size === 'sm' ? 16 : size === 'lg' ? 20 : 18;
-  const isInteractive = !disabled && !loading;
+  const inactive = disabled || loading;
 
-  const renderButton = (events: Partial<EventProps> = {}, animatedIcon?: React.ReactNode) => {
-    const buttonProps = studioButtonEventProps(props, events, isInteractive, onClick);
-
-    return (
-      <button
-        disabled={disabled || loading}
-        data-app-region="no-drag"
-        className={twMerge(clsx(baseClasses, sizeClasses, variantClasses, className))}
-        {...buttonProps}
-      >
-        {loading ? (
-          <Loader2 size={spinnerSize} className="animate-spin shrink-0" />
-        ) : animatedIcon || icon ? (
-          <span className="shrink-0 flex items-center justify-center">{animatedIcon || icon}</span>
-        ) : null}
-        {children}
-      </button>
-    );
-  };
-
-  if (animation) {
-    return (
-      <StudioAnimatedIcon
-        animation={animation}
-        fallback={icon || null}
-        size={animationSize || defaultIconSize}
-        strokeColor={strokeColor || 'currentColor'}
-        fillColor={fillColor}
-        disabled={disabled || loading}
-        interaction={interaction}
-        onActivate={onClick}
-        render={(events, animatedIcon) => renderButton(events, animatedIcon)}
-      />
-    );
-  }
-
-  return renderButton();
+  return (
+    <button
+      disabled={inactive}
+      data-app-region="no-drag"
+      className={twMerge(clsx(baseClasses, sizeClasses, variantClasses, className))}
+      {...props}
+      onClick={inactive ? undefined : onClick}
+    >
+      {loading ? (
+        <Loader2 size={spinnerSize} className="animate-spin shrink-0" />
+      ) : icon ? (
+        <span aria-hidden="true" className="studio-action-icon shrink-0 flex items-center justify-center">{icon}</span>
+      ) : null}
+      {children}
+    </button>
+  );
 };

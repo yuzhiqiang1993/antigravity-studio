@@ -1,7 +1,5 @@
 import React from 'react';
 import { Copy, Check, Braces } from 'lucide-react';
-import copy from 'react-useanimations/lib/copy';
-import { StudioAnimatedIcon } from '../../../components/ui/StudioAnimatedIcon';
 import { useTranslation } from '../../../i18n';
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { StudioButton } from '../../../components/ui/StudioButton';
@@ -33,29 +31,20 @@ export const DebugJsonDialog: React.FC<DebugJsonDialogProps> = ({
   const { s } = useTranslation();
 
   const copyHeaderButton = (
-    <StudioAnimatedIcon
-      animation={copy}
-      size={17}
-      disabled={copied}
-      fallback={copied ? <Check size={17} /> : <Copy size={17} />}
-      render={(events, icon) => (
-        <button
-          {...events}
-          type="button"
-          onClick={onCopy}
-          aria-label={s.modelsCopyJson}
-          title={s.modelsCopyJson}
-          className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-          style={{
-            color: copied
-              ? 'var(--studio-status-success)'
-              : 'var(--studio-text-tertiary)',
-          }}
-        >
-          {icon}
-        </button>
-      )}
-    />
+    <button
+      type="button"
+      onClick={onCopy}
+      aria-label={s.modelsCopyJson}
+      title={s.modelsCopyJson}
+      className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+      style={{
+        color: copied
+          ? 'var(--studio-status-success)'
+          : 'var(--studio-text-tertiary)',
+      }}
+    >
+      {copied ? <Check size={17} /> : <Copy className="studio-action-icon" size={17} />}
+    </button>
   );
 
   return (
@@ -78,29 +67,20 @@ export const DebugJsonDialog: React.FC<DebugJsonDialogProps> = ({
           >
             {s.commonClose}
           </StudioButton>
-          <StudioAnimatedIcon
-            animation={copy}
-            size={14}
-            disabled={copied}
-            fallback={copied ? <Check size={14} /> : <Copy size={14} />}
-            render={(events, icon) => (
-              <button
-                {...events}
-                type="button"
-                onClick={onCopy}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-all hover:brightness-[1.05] active:scale-[0.98]"
-                style={{
-                  backgroundColor: copied
-                    ? 'var(--studio-status-success)'
-                    : 'var(--md-sys-color-primary)',
-                  color: 'var(--md-sys-color-on-primary)',
-                }}
-              >
-                {icon}
-                <span>{s.modelsCopyJson}</span>
-              </button>
-            )}
-          />
+          <button
+            type="button"
+            onClick={onCopy}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-all hover:brightness-[1.05] active:scale-[0.98]"
+            style={{
+              backgroundColor: copied
+                ? 'var(--studio-status-success)'
+                : 'var(--md-sys-color-primary)',
+              color: 'var(--md-sys-color-on-primary)',
+            }}
+          >
+            {copied ? <Check size={14} /> : <Copy className="studio-action-icon" size={14} />}
+            <span>{s.modelsCopyJson}</span>
+          </button>
         </>
       }
     >

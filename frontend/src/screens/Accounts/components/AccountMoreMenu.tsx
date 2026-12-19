@@ -1,5 +1,5 @@
-import moreVertical from 'react-useanimations/lib/moreVertical';
 import {
+  EllipsisVertical,
   Zap,
   Copy,
   FolderOpen, Trash2,
@@ -7,9 +7,6 @@ import {
   Link2,
   RefreshCw,
 } from 'lucide-react';
-import {
-  MoreVertIcon,
-} from '../../../components/icons/StudioIcons';
 import { StudioIconButton } from '../../../components/ui/StudioIconButton';
 import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuSectionLabel, StudioMenuDivider } from '../../../components/ui/StudioMenu';
 import type { I18nDictionary } from '../../../i18n';
@@ -50,18 +47,11 @@ export function renderMoreTrigger(
           })
           : t('accountsMoreActionsTooltip')
       }
-      animation={isWakeRunning ? undefined : moreVertical}
-      interaction={isWakeRunning ? undefined : 'hover-replay'}
-      strokeColor={
-        moreMenuOpen || isWakeRunning
-          ? 'var(--md-sys-color-primary)'
-          : 'var(--studio-icon-base)'
-      }
       icon={
         isWakeRunning ? (
           <RefreshCw size={15} className="animate-spin" style={{ color: 'var(--md-sys-color-primary)' }} />
         ) : (
-          <MoreVertIcon
+          <EllipsisVertical
             size={18}
             style={{
               color: moreMenuOpen

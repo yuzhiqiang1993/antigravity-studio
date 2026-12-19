@@ -1,13 +1,9 @@
 import React from 'react';
-import type { Animation, EventProps } from 'react-useanimations';
-import { StudioAnimatedIcon } from '../../../components/ui/StudioAnimatedIcon';
 import { StudioButton } from '../../../components/ui/StudioButton';
 
 interface ModernToolButtonProps {
   /** 左侧图标元素 */
   icon: React.ReactNode;
-  /** Optional micro-interaction; the static icon remains the reduced-motion fallback. */
-  animation?: Animation;
   /** 按钮文案 */
   text: string;
   onClick: () => void;
@@ -30,7 +26,6 @@ interface ModernToolButtonProps {
  */
 export const ModernToolButton: React.FC<ModernToolButtonProps> = ({
   icon,
-  animation,
   text,
   onClick,
   enabled = true,
@@ -42,31 +37,17 @@ export const ModernToolButton: React.FC<ModernToolButtonProps> = ({
   const disabled = !enabled || isLoading;
   const variant = isDestructive ? 'destructive-outline' : isTonal ? 'tonal' : 'outlined';
 
-  const renderButton = (events: Partial<EventProps> = {}, animatedIcon?: React.ReactNode) => (
+  return (
     <StudioButton
       size="sm"
       variant={variant}
       disabled={disabled}
       loading={isLoading}
-      icon={animatedIcon ?? icon}
-      {...events}
+      icon={icon}
       onClick={disabled ? undefined : onClick}
       className={className}
     >
       <span>{text}</span>
     </StudioButton>
-  );
-
-  return animation ? (
-    <StudioAnimatedIcon
-      animation={animation}
-      fallback={icon}
-      size={14}
-      disabled={disabled}
-      playing={isLoading}
-      render={renderButton}
-    />
-  ) : (
-    renderButton()
   );
 };

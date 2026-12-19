@@ -1,8 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Check } from 'lucide-react';
-import settings from 'react-useanimations/lib/settings';
-import { StudioAnimatedIcon } from '../../../components/ui/StudioAnimatedIcon';
-import { SettingsIcon, ChevronDownIcon } from '../../../components/icons/StudioIcons';
+import { Check, Settings } from 'lucide-react';
+import { ChevronDownIcon } from '../../../components/icons/StudioIcons';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { StudioSwitch } from '../../../components/ui/StudioSwitch';
@@ -265,42 +263,29 @@ const PoolConfigureButton: React.FC<{
     : 'var(--studio-icon-base)';
 
   return (
-    <StudioAnimatedIcon
-      animation={settings}
-      fallback={<SettingsIcon size={13} />}
-      size={13}
-      strokeColor={iconColor}
-      interaction="hover"
-      render={(events, animatedIcon) => (
-        <StudioTooltip text={t('accountsPoolConfigureBtnTooltip')}>
-          <button
-            type="button"
-            {...events}
-            onClick={(e) => {
-              events.onClick?.(e);
-              onOpenSettings();
-            }}
-            aria-label={`${t('accountsPoolConfigureBtnLabel')} · ${t('accountsPoolQuotaSampleCount', { count: poolAccountCount })}`}
-            className="flex h-7 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border px-2 text-[12px] font-medium transition-colors hover:brightness-[0.97]"
-            style={btnStyle}
-          >
-            {animatedIcon}
-            <span>{t('accountsPoolConfigureBtnLabel')}</span>
-            <span aria-hidden="true" className="opacity-40">·</span>
-            <span
-              className="tabular-nums"
-              style={{
-                color: needsMemberConfig
-                  ? 'var(--studio-text-accent)'
-                  : 'var(--studio-text-secondary)',
-              }}
-            >
-              {t('accountsPoolQuotaSampleCount', { count: poolAccountCount })}
-            </span>
-          </button>
-        </StudioTooltip>
-      )}
-    />
+    <StudioTooltip text={t('accountsPoolConfigureBtnTooltip')}>
+      <button
+        type="button"
+        onClick={() => onOpenSettings()}
+        aria-label={`${t('accountsPoolConfigureBtnLabel')} · ${t('accountsPoolQuotaSampleCount', { count: poolAccountCount })}`}
+        className="flex h-7 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border px-2 text-[12px] font-medium transition-colors hover:brightness-[0.97]"
+        style={btnStyle}
+      >
+        <Settings className="studio-action-icon" size={13} color={iconColor} />
+        <span>{t('accountsPoolConfigureBtnLabel')}</span>
+        <span aria-hidden="true" className="opacity-40">·</span>
+        <span
+          className="tabular-nums"
+          style={{
+            color: needsMemberConfig
+              ? 'var(--studio-text-accent)'
+              : 'var(--studio-text-secondary)',
+          }}
+        >
+          {t('accountsPoolQuotaSampleCount', { count: poolAccountCount })}
+        </span>
+      </button>
+    </StudioTooltip>
   );
 };
 

@@ -198,6 +198,32 @@ html[data-page-hidden="true"] *::after {
   animation-play-state: paused !important;
 }
 
+/* 以整个按钮作为命中区，键盘焦点与鼠标悬停共享图标反馈。 */
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduced-motion="true"]) button:enabled .studio-action-icon {
+    transform-origin: center;
+    transition: transform 160ms cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  html:not([data-reduced-motion="true"]) button:enabled:is(:hover, :focus-visible) .studio-action-icon {
+    transform: translateY(-1px) scale(1.08);
+  }
+
+  html:not([data-reduced-motion="true"]) button:enabled .studio-action-icon.lucide-settings,
+  html:not([data-reduced-motion="true"]) button:enabled .studio-action-icon > .lucide-settings {
+    transition: rotate 260ms cubic-bezier(0.2, 0, 0, 1), transform 160ms cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  html:not([data-reduced-motion="true"]) button:enabled:is(:hover, :focus-visible) .lucide-settings {
+    rotate: 24deg;
+  }
+
+  html:not([data-reduced-motion="true"]) button:enabled:active .studio-action-icon {
+    transform: scale(0.9);
+    transition-duration: 70ms;
+  }
+}
+
 /* 统一的系统级 prefers-reduced-motion 规则 */
 @media (prefers-reduced-motion: reduce) {
   .studio-dot-gentle,

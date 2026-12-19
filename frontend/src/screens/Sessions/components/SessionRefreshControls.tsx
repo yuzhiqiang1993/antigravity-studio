@@ -1,6 +1,4 @@
 import { surfaceControlBg, surfaceControlBorder } from './sessionHeaderStyles';
-import clock from 'react-useanimations/lib/clock';
-import { StudioAnimatedIcon } from '../../../components/ui/StudioAnimatedIcon';
 import { ChevronDown, RefreshCw, Timer } from 'lucide-react';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { StudioDropdownMenu, StudioDropdownMenuItem } from '../../../components/ui/StudioMenu';
@@ -55,41 +53,25 @@ export function SessionRefreshControls({
       <div className="h-4 w-px bg-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)]" />
 
       <div className="relative">
-        <StudioAnimatedIcon
-          animation={clock}
-          fallback={<Timer size={13} />}
-          size={13}
-          strokeColor={
+        <StudioTooltip
+          text={
             isAutoActive
-              ? 'var(--studio-text-accent)'
-              : 'var(--studio-icon-muted)'
+              ? t('sessionsAutoRefreshActive', { seconds: autoInterval })
+              : t('sessionsAutoRefreshInactive')
           }
-          render={(events, animatedIcon) => (
-            <StudioTooltip
-              text={
-                isAutoActive
-                  ? t('sessionsAutoRefreshActive', { seconds: autoInterval })
-                  : t('sessionsAutoRefreshInactive')
-              }
-            >
-              <button
-                type="button"
-                {...events}
-                onClick={(e) => {
-                  events.onClick?.(e);
-                  onToggle();
-                }}
-                className={`flex h-8 items-center gap-1 rounded-r-lg px-2 text-xs font-medium transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_5%,transparent)] cursor-pointer ${
-                  isAutoActive ? 'text-[var(--studio-text-accent)] font-semibold' : 'text-[var(--studio-text-muted)]'
-                }`}
-              >
-                {animatedIcon}
-                {isAutoActive && <span className="font-mono tabular-nums">{autoInterval}s</span>}
-                <ChevronDown size={11} className="opacity-70" />
-              </button>
-            </StudioTooltip>
-          )}
-        />
+        >
+          <button
+            type="button"
+            onClick={() => onToggle()}
+            className={`flex h-8 items-center gap-1 rounded-r-lg px-2 text-xs font-medium transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_5%,transparent)] cursor-pointer ${
+              isAutoActive ? 'text-[var(--studio-text-accent)] font-semibold' : 'text-[var(--studio-text-muted)]'
+            }`}
+          >
+            <Timer className="studio-action-icon" size={13} color={isAutoActive ? 'var(--studio-text-accent)' : 'var(--studio-icon-muted)'} />
+            {isAutoActive && <span className="font-mono tabular-nums">{autoInterval}s</span>}
+            <ChevronDown size={11} className="opacity-70" />
+          </button>
+        </StudioTooltip>
 
         <StudioDropdownMenu
           open={open}

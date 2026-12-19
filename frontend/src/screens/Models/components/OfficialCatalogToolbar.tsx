@@ -1,6 +1,5 @@
 import React, { useMemo } from 'react';
 import { Activity, RefreshCw, Code2, FileCode2, WifiOff } from 'lucide-react';
-import activity from 'react-useanimations/lib/activity';
 import { ModernToolButton } from './ModernToolButton';
 import { StudioSelect, type StudioSelectOption } from '../../../components/ui/StudioMenu';
 import { ResolvedAccountTierBadge } from '../../../components/shared/ResolvedAccountTierBadge';
@@ -244,7 +243,6 @@ function OfficialCatalogActions(props: OfficialCatalogToolbarProps) {
     <>
       <ModernToolButton
         icon={<Activity size={14} />}
-        animation={activity}
         text={s.modelsTestConnection}
         onClick={onTestConnection}
         enabled={!isTesting && !isFetching && !isUpdatingHost && hasAccounts}

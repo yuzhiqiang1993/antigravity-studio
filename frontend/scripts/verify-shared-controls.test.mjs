@@ -197,121 +197,65 @@ for (const value of [null, 'missing']) {
   });
 }
 
-test('static animated icons keep business actions and active state without binding a player container', () => {
-  let activated = 0;
-  const AnimatedIcon = compileInitializer('ui/StudioAnimatedIcon.tsx', 'StudioAnimatedIcon', {
-    React, UseAnimations: 'animation-player', useReducedMotion: () => true,
-  });
-  const props = {
-    animation: {}, fallback: 'checked', active: true, playing: true,
-    onActivate: () => activated++,
-    render: (events, icon) => React.createElement('button', events, icon),
-  };
-  const tree = AnimatedIcon(props);
-  assert.equal(tree.props.active, true);
-  assert.equal(tree.props.autoplay, false);
-  assert.equal(tree.props.loop, false);
-  const button = tree.props.render({ onClick: () => assert.fail('player event') }, { ref: () => {} });
-  button.props.onClick();
-  assert.equal(activated, 1);
-  assert.equal(button.props.children.props.children, 'checked');
-  assert.equal(button.props.children.props.ref, undefined);
-  const disabled = AnimatedIcon({ ...props, disabled: true });
-  assert.equal(disabled.props.render({}, {}).props.onClick, undefined);
-});
-
 const ToolButton = compileInitializer('../screens/Models/components/ModernToolButton.tsx', 'ModernToolButton', {
-  React, StudioButton: 'button', StudioAnimatedIcon: 'animated-icon',
+  React, StudioButton: 'button',
 });
-
-test('animated tool buttons retain the business click callback', () => {
-  let refreshed = 0;
-  const tree = ToolButton({ icon: null, animation: {}, text: 'Refresh', onClick: () => refreshed++ });
-  const button = tree.props.render({ onClick: () => {} }, null);
-  button.props.onClick();
-  assert.equal(refreshed, 1);
-});
-
-test('animation events cannot re-enable a disabled tool button', () => {
-  const tree = ToolButton({ icon: null, animation: {}, text: 'Refresh', enabled: false, onClick: () => assert.fail('disabled click') });
-  const button = tree.props.render({ onClick: () => assert.fail('animation click') }, null);
-  assert.equal(button.props.disabled, true);
-  assert.equal(button.props.onClick, undefined);
-});
-
-const studioButtonEventProps = compileComponent('ui/StudioButton.tsx', 'studioButtonEventProps', {
-  React, clsx, twMerge, Loader2: 'loader', StudioAnimatedIcon: 'animated-icon',
-});
-
 const IconButton = compileComponent('ui/StudioIconButton.tsx', 'StudioIconButton', {
   React, clsx, twMerge, Loader2: 'loader', StudioTooltip: (props) => props.children,
-  StudioAnimatedIcon: 'animated-icon', studioButtonEventProps,
 });
-
-test('animated icon button delegates to StudioAnimatedIcon and forwards click', () => {
-  let clicked = 0;
-  const tree = IconButton({
-    icon: 'fallback-icon',
-    animation: {},
-    onClick: () => clicked++,
-  });
-  assert.equal(tree.type, 'animated-icon');
-  assert.equal(tree.props.fallback, 'fallback-icon');
-  const rendered = tree.props.render({ onClick: () => {} }, 'animated-svg');
-  rendered.props.onClick();
-  assert.equal(clicked, 1);
-});
-
-test('animated icon button preserves explicit hover interaction for reverse rewind', () => {
-  const tree = IconButton({
-    icon: 'fallback',
-    animation: { interaction: 'hover' },
-    interaction: 'hover',
-  });
-  assert.equal(tree.type, 'animated-icon');
-  assert.equal(tree.props.interaction, 'hover');
-});
-
 const Button = compileInitializer('ui/StudioButton.tsx', 'StudioButton', {
   React, clsx, twMerge, Loader2: 'loader',
-  StudioAnimatedIcon: 'animated-icon', studioButtonEventProps,
 });
 
-test('animated studio button delegates to StudioAnimatedIcon and forwards click', () => {
-  let clicked = 0;
-  const tree = Button({
-    children: 'Add Account',
-    icon: 'fallback-add-icon',
-    animation: {},
-    onClick: () => clicked++,
-  });
-  assert.equal(tree.type, 'animated-icon');
-  assert.equal(tree.props.fallback, 'fallback-add-icon');
-  const rendered = tree.props.render({ onClick: () => {} }, 'animated-svg');
-  rendered.props.onClick();
-  assert.equal(clicked, 1);
+test('tool actions are forwarded exactly once and disabled while busy', () => {
+  let clicks = 0;
+  const props = { icon: 'icon', text: 'Refresh', onClick: () => clicks++ };
+  ToolButton(props).props.onClick();
+  assert.equal(clicks, 1);
+  for (const status of [{ enabled: false }, { isLoading: true }]) {
+    const button = ToolButton({ ...props, ...status });
+    assert.equal(button.props.disabled, true);
+    assert.equal(button.props.onClick, undefined);
+  }
 });
 
-test('animated icon button disables click when disabled or loading', () => {
-  const disabledTree = IconButton({
-    icon: 'icon',
-    animation: {},
-    disabled: true,
-    onClick: () => assert.fail('disabled click'),
+for (const [name, render] of [['icon', IconButton], ['text', Button]]) {
+  test(name + ' button keeps its icon and business events without a player', () => {
+    let clicked = 0;
+    let hovered = 0;
+    const button = render({
+      icon: 'fixture-icon', 'aria-pressed': true,
+      onClick: () => clicked++, onMouseEnter: () => hovered++,
+    });
+    assert.equal(button.type, 'button');
+    assert.equal(button.props['aria-pressed'], true);
+    button.props.onMouseEnter();
+    button.props.onClick();
+    assert.equal(clicked, 1);
+    assert.equal(hovered, 1);
+    const html = renderToStaticMarkup(button);
+    assert.match(html, /studio-action-icon/);
+    assert.match(html, /fixture-icon/);
   });
-  assert.equal(disabledTree.props.disabled, true);
-  const disabledButton = disabledTree.props.render({ onClick: () => assert.fail('event click') }, null);
-  assert.equal(disabledButton.props.disabled, true);
-  assert.equal(disabledButton.props.onClick, undefined);
 
-  const loadingTree = IconButton({
-    icon: 'icon',
-    animation: {},
-    loading: true,
-    onClick: () => assert.fail('loading click'),
+  test(name + ' button blocks clicks when disabled or loading and keeps an accessible label', () => {
+    for (const state of [{ loading: true }, { disabled: true }]) {
+      const tree = render({ ...state, icon: 'icon', 'aria-label': 'Refresh', onClick: () => assert.fail('disabled click') });
+      assert.equal(tree.props.disabled, true);
+      assert.equal(tree.props.onClick, undefined);
+      assert.equal(tree.props['aria-label'], 'Refresh');
+      assert.equal(renderToStaticMarkup(tree).includes('animate-spin'), !!state.loading);
+    }
   });
-  assert.equal(loadingTree.props.disabled, true);
-  assert.equal(loadingTree.props.playing, true);
+}
+
+test('native icon motion respects system and app reduced motion and keyboard focus', () => {
+  const sheet = readFileSync(new URL('../src/styles/animations.css', import.meta.url), 'utf8');
+  const block = sheet.slice(sheet.indexOf('@media (prefers-reduced-motion: no-preference)'));
+  const rules = block.split('\n').filter(line => line.includes('.studio-action-icon'));
+  assert.ok(rules.length > 0);
+  assert.ok(rules.every(rule => rule.includes('html:not([data-reduced-motion="true"]) button:enabled')));
+  assert.ok(rules.some(rule => rule.includes(':focus-visible')));
 });
 
 test('policy dialog header dismissal is blocked during saving and restored afterwards', () => {
