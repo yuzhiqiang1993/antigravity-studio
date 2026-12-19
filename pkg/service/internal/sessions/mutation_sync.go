@@ -1,4 +1,4 @@
-package service
+package sessions
 
 import (
 	"context"
@@ -17,7 +17,7 @@ import (
 )
 
 // TogglePinSession 切换会话置顶状态
-func (s *StudioService) TogglePinSession(sessionID string) error {
+func (s *Service) TogglePinSession(sessionID string) error {
 	roots, err := sessionMutationRoots(s, sessionID)
 	if err != nil {
 		return err
@@ -44,7 +44,7 @@ func (s *StudioService) TogglePinSession(sessionID string) error {
 
 // RenameSession 重命名会话标题并更新 SQLite 数据库，同时回写宿主物理索引。
 // 若会话在多个物理根目录存在，将所有存在的物理位置及其宿主索引全部更新。
-func (s *StudioService) RenameSession(sessionID string, newTitle string) error {
+func (s *Service) RenameSession(sessionID string, newTitle string) error {
 	if !session.IsValidSessionID(sessionID) {
 		return fmt.Errorf("无效会话 ID: %q", sessionID)
 	}
@@ -66,22 +66,22 @@ func (s *StudioService) RenameSession(sessionID string, newTitle string) error {
 			meta["titleUpdatedAt"] = json.RawMessage(fmt.Sprintf("%d", time.Now().UnixMilli()))
 			return nil
 		}); metaErr != nil {
-			updateErrors = append(updateErrors, fmt.Errorf("目录 %s 元数据更新失败: %w", r.rootDir, metaErr))
+			updateErrors = append(updateErrors, fmt.Errorf("目录 %s 元数据更新失败: %w", r.RootDir, metaErr))
 			continue
 		}
-		if err := session.UpdateSummaryTitle(r.rootDir, sessionID, newTitle, statedb.RewriteSessionRawSummaryTitle); err != nil {
-			updateErrors = append(updateErrors, fmt.Errorf("目录 %s 汇总库更新失败: %w", r.rootDir, err))
+		if err := session.UpdateSummaryTitle(r.RootDir, sessionID, newTitle, statedb.RewriteSessionRawSummaryTitle); err != nil {
+			updateErrors = append(updateErrors, fmt.Errorf("目录 %s 汇总库更新失败: %w", r.RootDir, err))
 		}
 		updatedCount++
 
 		ideSc := findIDEScopeForRoot(s, r)
 		if err := syncHostSessionRename(r, ideSc, sessionID, newTitle); err != nil {
-			updateErrors = append(updateErrors, fmt.Errorf("目录 %s 宿主索引更新失败: %w", r.rootDir, err))
+			updateErrors = append(updateErrors, fmt.Errorf("目录 %s 宿主索引更新失败: %w", r.RootDir, err))
 		}
 	}
 
 	if updatedCount > 0 {
-		s.sessionMgr.InvalidateTitles(sessionID)
+		s.State.InvalidateTitles(sessionID)
 		_ = broadcastSessionRename(s, sessionID, newTitle)
 	}
 	if len(updateErrors) > 0 && updatedCount > 0 {
@@ -91,17 +91,17 @@ func (s *StudioService) RenameSession(sessionID string, newTitle string) error {
 }
 
 // MoveSessionWorkspace 变更会话归属的工作区，并回写宿主物理索引。
-func (s *StudioService) MoveSessionWorkspace(sessionID string, newWorkspace string) error {
+func (s *Service) MoveSessionWorkspace(sessionID string, newWorkspace string) error {
 	_, err := s.MoveSessionWorkspaceWithStatus(sessionID, newWorkspace)
 	return err
 }
 
 const sessionMutationTimeout = 5 * time.Second
 
-func updateSessionCustomMeta(s *StudioService, root sessionRoot, sessionID string, transform func(map[string]json.RawMessage) error) error {
+func updateSessionCustomMeta(s *Service, root session.Root, sessionID string, transform func(map[string]json.RawMessage) error) error {
 	return session.UpdateCustomMeta(
-		session.Root{SourceType: root.sourceType, RootDir: root.rootDir},
-		toSessionPkgRoots(sessionRoots(s)),
+		root,
+		s.roots(),
 		sessionID,
 		transform,
 		store.WriteFileAtomically,
@@ -123,12 +123,12 @@ func renameHostForSource(source string) model.HostType {
 	}
 }
 
-func broadcastSessionRename(s *StudioService, id, title string) error {
-	if s.hostManager == nil {
+func broadcastSessionRename(s *Service, id, title string) error {
+	if s.Hosts == nil {
 		return nil
 	}
 	rawExpected, err := session.QuerySummaryTitleWorkspaces(
-		toSessionPkgRoots(sessionRoots(s)),
+		s.roots(),
 		id,
 		normalizeWorkspaceValue,
 		session.WorkspaceFileURI,
@@ -144,18 +144,18 @@ func broadcastSessionRename(s *StudioService, id, title string) error {
 			HasProjectID:  w.HasProjectID,
 		}
 	}
-	ctx, cancel := context.WithTimeout(s.operationContext(), sessionMutationTimeout)
+	ctx, cancel := context.WithTimeout(s.Tasks.OperationContext(), sessionMutationTimeout)
 	defer cancel()
-	_, err = sessionrpc.NewClient(s.hostManager.GetConnectRPCHandler()).RenameSharedSessionTitle(ctx, id, title, expected...)
+	_, err = sessionrpc.NewClient(s.Hosts.GetConnectRPCHandler()).RenameSharedSessionTitle(ctx, id, title, expected...)
 	return err
 }
 
-func persistSessionWorkspace(s *StudioService, root sessionRoot, ideScope *sessionrpc.ScopedSessionIndex, sessionID, newWorkspace, projectID string) error {
-	if _, err := sessionrpc.UpdateSessionDatabaseWorkspace(s.sessionMgr.Reader(), root.rootDir, sessionID, newWorkspace, projectID); err != nil {
+func persistSessionWorkspace(s *Service, root session.Root, ideScope *sessionrpc.ScopedSessionIndex, sessionID, newWorkspace, projectID string) error {
+	if _, err := sessionrpc.UpdateSessionDatabaseWorkspace(s.State.Reader(), root.RootDir, sessionID, newWorkspace, projectID); err != nil {
 		return fmt.Errorf("会话 %s 迁移未完成，底层会话数据库更新失败: %w", sessionID, err)
 	}
-	if ideScope != nil && ideScope.RootDir != "" && ideScope.RootDir != root.rootDir {
-		if _, err := sessionrpc.UpdateSessionDatabaseWorkspace(s.sessionMgr.Reader(), ideScope.RootDir, sessionID, newWorkspace, projectID); err != nil {
+	if ideScope != nil && ideScope.RootDir != "" && ideScope.RootDir != root.RootDir {
+		if _, err := sessionrpc.UpdateSessionDatabaseWorkspace(s.State.Reader(), ideScope.RootDir, sessionID, newWorkspace, projectID); err != nil {
 			return err
 		}
 	}
@@ -164,11 +164,11 @@ func persistSessionWorkspace(s *StudioService, root sessionRoot, ideScope *sessi
 	rewriteRaw := func(raw []byte) ([]byte, error) {
 		return sessionrpc.RewriteSessionRawSummary(raw, newWorkspace, projectID)
 	}
-	rawSummary, err := session.UpdateSummaryWorkspace(root.rootDir, sessionID, string(workspaceURIsJSON), projectID, rewriteRaw)
+	rawSummary, err := session.UpdateSummaryWorkspace(root.RootDir, sessionID, string(workspaceURIsJSON), projectID, rewriteRaw)
 	if err != nil {
 		return fmt.Errorf("会话 %s 迁移未完成，部分数据可能已更新，汇总库更新失败: %w", sessionID, err)
 	}
-	if ideScope != nil && ideScope.RootDir != "" && ideScope.RootDir != root.rootDir {
+	if ideScope != nil && ideScope.RootDir != "" && ideScope.RootDir != root.RootDir {
 		if ideRaw, err := session.UpdateSummaryWorkspace(ideScope.RootDir, sessionID, string(workspaceURIsJSON), projectID, rewriteRaw); err != nil {
 			return err
 		} else if len(rawSummary) == 0 {
@@ -180,11 +180,11 @@ func persistSessionWorkspace(s *StudioService, root sessionRoot, ideScope *sessi
 		return fmt.Errorf("会话 %s 迁移未完成，部分数据可能已更新，宿主索引更新失败: %w", sessionID, err)
 	}
 	if len(rawSummary) == 0 {
-		rawSummary = sessionrpc.ReadScopedAppSessionSummary(root.rootDir, sessionID)
+		rawSummary = sessionrpc.ReadScopedAppSessionSummary(root.RootDir, sessionID)
 	}
-	if s.hostManager != nil && len(rawSummary) > 0 {
-		ctx, cancel := context.WithTimeout(s.operationContext(), sessionMutationTimeout)
-		_ = sessionrpc.NewClient(s.hostManager.GetConnectRPCHandler()).BroadcastSessionSummaryUpdate(ctx, sessionID, rawSummary)
+	if s.Hosts != nil && len(rawSummary) > 0 {
+		ctx, cancel := context.WithTimeout(s.Tasks.OperationContext(), sessionMutationTimeout)
+		_ = sessionrpc.NewClient(s.Hosts.GetConnectRPCHandler()).BroadcastSessionSummaryUpdate(ctx, sessionID, rawSummary)
 		cancel()
 	}
 
@@ -195,28 +195,28 @@ func persistSessionWorkspace(s *StudioService, root sessionRoot, ideScope *sessi
 	})
 }
 
-func sessionIndexScope(root sessionRoot) (sessionrpc.ScopedSessionIndex, error) {
-	rootDir, err := filepath.Abs(root.rootDir)
+func sessionIndexScope(root session.Root) (sessionrpc.ScopedSessionIndex, error) {
+	rootDir, err := filepath.Abs(root.RootDir)
 	if err != nil {
 		return sessionrpc.ScopedSessionIndex{}, err
 	}
-	scope := sessionrpc.ScopedSessionIndex{Source: root.sourceType, RootDir: filepath.Clean(rootDir)}
-	if root.sourceType == model.SessionSourceIDE {
+	scope := sessionrpc.ScopedSessionIndex{Source: root.SourceType, RootDir: filepath.Clean(rootDir)}
+	if root.SourceType == model.SessionSourceIDE {
 		scope.IDEStateDB, err = statedb.ResolveStateDbPath(model.HostTypeIDE)
 	}
 	return scope, err
 }
 
-func syncHostSessionRename(root sessionRoot, ideScope *sessionrpc.ScopedSessionIndex, sessionID string, newTitle string) error {
+func syncHostSessionRename(root session.Root, ideScope *sessionrpc.ScopedSessionIndex, sessionID string, newTitle string) error {
 	scope, err := sessionIndexScope(root)
 	if err != nil {
 		return err
 	}
 	_, indexErr := sessionrpc.RenameScopedSessionIndex(scope, sessionID, newTitle)
-	if root.sourceType == model.SessionSourceCLI {
+	if root.SourceType == model.SessionSourceCLI {
 		_, err := sessionrpc.RenameScopedSessionIndex(sessionrpc.ScopedSessionIndex{
 			Source:  model.SessionSourceStandaloneApp,
-			RootDir: root.rootDir,
+			RootDir: root.RootDir,
 		}, sessionID, newTitle)
 		indexErr = errors.Join(indexErr, err)
 	}
@@ -242,7 +242,7 @@ func syncHostSessionRename(root sessionRoot, ideScope *sessionrpc.ScopedSessionI
 	return nil
 }
 
-func syncHostSessionWorkspace(root sessionRoot, ideScope *sessionrpc.ScopedSessionIndex, sessionID string, newWorkspace string, projectID ...string) error {
+func syncHostSessionWorkspace(root session.Root, ideScope *sessionrpc.ScopedSessionIndex, sessionID string, newWorkspace string, projectID ...string) error {
 	scope, err := sessionIndexScope(root)
 	if err != nil {
 		return err

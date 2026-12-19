@@ -32,6 +32,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/inflight"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
@@ -2186,9 +2187,9 @@ func TestComposerHUDSubagentsAggregationAndWakeup(t *testing.T) {
 func TestSessionAndHUDStepCountUnified(t *testing.T) {
 	svc, paths := newTestStudioServiceForCDP(t)
 	runtimeDir := paths.SharedRuntimeDir()
-	svc.sessionRootsOverride = []sessionRoot{{
-		sourceType: model.SessionSourceStandaloneApp,
-		rootDir:    runtimeDir,
+	svc.sessionRootsOverride = []session.Root{{
+		SourceType: model.SessionSourceStandaloneApp,
+		RootDir:    runtimeDir,
 	}}
 
 	const convID = "12345678-1234-4234-8234-123456789012"

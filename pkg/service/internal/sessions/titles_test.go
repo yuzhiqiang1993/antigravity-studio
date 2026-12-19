@@ -1,4 +1,4 @@
-package service
+package sessions
 
 import (
 	"database/sql"
@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/sessionstate"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 )
 
 func TestEnrichActivitySessionTitles(t *testing.T) {
@@ -46,20 +46,20 @@ func TestEnrichActivitySessionTitles(t *testing.T) {
 	writeSessionFixture(t, filepath.Join(cliRoot, "history.jsonl"), `{"conversationId":"`+cliSessionID+`","display":"CLI 会话标题","timestamp":100}`+"\n")
 
 	now := time.Unix(1_700_000_000, 0)
-	svc := &StudioService{
-		sessionRootsOverride: []sessionRoot{
-			{sourceType: model.SessionSourceStandaloneApp, rootDir: appRoot},
-			{sourceType: model.SessionSourceCLI, rootDir: cliRoot},
+	svc := testService(Service{
+		RootsOverride: []session.Root{
+			{SourceType: model.SessionSourceStandaloneApp, RootDir: appRoot},
+			{SourceType: model.SessionSourceCLI, RootDir: cliRoot},
 		},
-		parentSessionResolver: func(id string) string {
+		ParentSessionResolver: func(id string) string {
 			if id == subagentID {
 				return dbSessionID
 			}
 			return ""
 		},
-		sessionMgr: sessionstate.SessionCoordinator{TitleNowFunc: func() time.Time { return now }},
-	}
+	})
 
+	svc.State.TitleNowFunc = func() time.Time { return now }
 	strPtr := func(v string) *string { return &v }
 	metaParent := `{"parent_session_id":"` + customSessionID + `"}`
 	compoundID := customSessionID + "::sub1"
@@ -75,7 +75,7 @@ func TestEnrichActivitySessionTitles(t *testing.T) {
 		{ID: "8", SessionID: nil},
 	}
 
-	enrichActivityLogsSessionTitles(svc, logs)
+	svc.EnrichActivityLogs(logs)
 
 	checkTitle := func(idx int, want string) {
 		t.Helper()
@@ -98,7 +98,7 @@ func TestEnrichActivitySessionTitles(t *testing.T) {
 
 	// 验证在途会话同步富集
 	active := []model.ActiveSessionNodeState{{SessionID: dbSessionID}, {SessionID: unknownID}}
-	enrichActiveSessionsTitles(svc, active)
+	svc.EnrichActiveSessions(active)
 	if active[0].SessionTitle != "优化调用日志标题" || active[1].SessionTitle != "" {
 		t.Fatalf("unexpected active titles: %+v", active)
 	}
@@ -106,14 +106,14 @@ func TestEnrichActivitySessionTitles(t *testing.T) {
 	// 验证缓存与失效：改写 custom-meta 后，TTL 内仍命中缓存；invalidate 后读取最新标题
 	writeSessionFixture(t, filepath.Join(appRoot, "brain", customSessionID, "custom-meta.json"), `{"customTitle":"已重命名标题","titleUpdatedAt":9999999999999}`)
 	cachedLogs := []model.ActivityLog{{ID: "9", SessionID: strPtr(customSessionID)}}
-	enrichActivityLogsSessionTitles(svc, cachedLogs)
+	svc.EnrichActivityLogs(cachedLogs)
 	if cachedLogs[0].SessionTitle == nil || *cachedLogs[0].SessionTitle != "自定义会话标题" {
 		t.Fatalf("expected cached title within TTL, got %+v", cachedLogs[0].SessionTitle)
 	}
 
-	svc.sessionMgr.InvalidateTitles(customSessionID)
+	svc.State.InvalidateTitles(customSessionID)
 	freshLogs := []model.ActivityLog{{ID: "10", SessionID: strPtr(customSessionID)}}
-	enrichActivityLogsSessionTitles(svc, freshLogs)
+	svc.EnrichActivityLogs(freshLogs)
 	if freshLogs[0].SessionTitle == nil || *freshLogs[0].SessionTitle != "已重命名标题" {
 		t.Fatalf("expected refreshed title after invalidation, got %+v", freshLogs[0].SessionTitle)
 	}

@@ -1,4 +1,4 @@
-package service
+package sessions
 
 import (
 	"bytes"
@@ -36,7 +36,7 @@ func TestSessionMutationUpdatesMultipleRootsAndReportsPartialFailure(t *testing.
 		writeSessionFixture(t, filepath.Join(root, "conversations", id+".pb"), "physical")
 	}
 	writeSessionFixture(t, filepath.Join(app, "conversations", good+".pb"), "good")
-	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, app}, {model.SessionSourceIDE, ide}}}
+	svc := testService(Service{Paths: store.NewAppDataPaths(home), RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: app}, {SourceType: model.SessionSourceIDE, RootDir: ide}}})
 	for _, op := range []func() error{
 		func() error { return svc.TogglePinSession(id) },
 		func() error { return svc.MoveSessionWorkspace(id, filepath.Join(home, "new")) },
@@ -92,9 +92,9 @@ func TestSessionMutationAllowsMultipleHostReferences(t *testing.T) {
 			t.Fatal(err)
 		}
 		workspace := filepath.Join(filepath.Dir(filepath.Dir(statePath)), "workspaceStorage", "test", "state.vscdb")
-		sessionStateFixture(t, workspace, map[string]any{"lastConversationId": id})
+		sessionStateFixture(t, workspace, extensionState{LastID: id})
 	}
-	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, root}}}
+	svc := testService(Service{Paths: store.NewAppDataPaths(home), RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: root}}})
 	if err := svc.TogglePinSession(id); err != nil {
 		t.Fatalf("TogglePinSession with multiple host references failed: %v", err)
 	}
@@ -123,8 +123,8 @@ func TestSessionMutationDoesNotRejectOtherRootMetadata(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			sessionStateFixture(t, filepath.Join(filepath.Dir(filepath.Dir(statePath)), "workspaceStorage", "test", "state.vscdb"), map[string]any{"lastConversationId": id})
-			svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, app}, {model.SessionSourceIDE, ide}}}
+			sessionStateFixture(t, filepath.Join(filepath.Dir(filepath.Dir(statePath)), "workspaceStorage", "test", "state.vscdb"), extensionState{LastID: id})
+			svc := testService(Service{Paths: store.NewAppDataPaths(home), RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: app}, {SourceType: model.SessionSourceIDE, RootDir: ide}}})
 			for _, op := range []func() error{
 				func() error { return svc.TogglePinSession(id) },
 				func() error { return svc.RenameSession(id, "changed") },
@@ -157,13 +157,13 @@ func TestSharedIDEMutationsOffline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db := sessionStateFixture(t, statePath, map[string]any{})
+	db := sessionStateFixture(t, statePath, extensionState{})
 	row := codec.EncodeStringField(1, base64.StdEncoding.EncodeToString(summary))
 	ideEntry := append(codec.EncodeStringField(1, id), codec.EncodeLengthDelimited(2, row)...)
 	if _, err := db.Exec(`INSERT INTO ItemTable VALUES ('custom.trajectorySummaries', ?)`, base64.StdEncoding.EncodeToString(codec.EncodeLengthDelimited(1, ideEntry))); err != nil {
 		t.Fatal(err)
 	}
-	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, app}, {model.SessionSourceIDE, ide}}}
+	svc := testService(Service{Paths: store.NewAppDataPaths(home), RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: app}, {SourceType: model.SessionSourceIDE, RootDir: ide}}})
 	if err := svc.RenameSession(id, "new-title"); err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestSessionPinIgnoresUnrelatedReferenceReadFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeSessionFixture(t, statePath, "not sqlite")
-	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, root}}}
+	svc := testService(Service{Paths: store.NewAppDataPaths(home), RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: root}}})
 	if err := svc.TogglePinSession(id); err != nil {
 		t.Fatalf("unrelated broken index blocked pin: %v", err)
 	}
@@ -264,7 +264,7 @@ func TestDeleteOrdinarySessionSources(t *testing.T) {
 				writeSessionFixture(t, filepath.Join(root, "history.jsonl"), `{"conversationId":"ordinary-session","display":"hello"}`+"\n")
 				writeSessionFixture(t, filepath.Join(root, "brain", id, ".system_generated", "logs", "transcript.jsonl"), `{"type":"USER_INPUT","content":"hello"}`+"\n")
 			}
-			svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{physicalSource, root}}}
+			svc := testService(Service{Paths: store.NewAppDataPaths(home), RootsOverride: []session.Root{{SourceType: physicalSource, RootDir: root}}})
 			if err := svc.DeleteSession(id); err != nil {
 				t.Fatalf("delete %s: %v", source, err)
 			}
@@ -299,12 +299,12 @@ func TestCLISessionWithoutHistoryJSONLCatalogAndDelete(t *testing.T) {
 	}
 	db.Close()
 
-	svc := &StudioService{
-		paths:                store.NewAppDataPaths(home),
-		sessionRootsOverride: []sessionRoot{{model.SessionSourceCLI, cliRoot}},
-		hostManager:          host.NewHostManager(ownership.NewHostOwnershipStore(t.TempDir())),
-	}
-	isolateTestHostProcesses(svc.hostManager)
+	svc := testService(Service{
+		Paths:         store.NewAppDataPaths(home),
+		RootsOverride: []session.Root{{SourceType: model.SessionSourceCLI, RootDir: cliRoot}},
+		Hosts:         host.NewHostManager(ownership.NewHostOwnershipStore(t.TempDir())),
+	})
+	isolateTestHostProcesses(svc.Hosts)
 
 	items, err := svc.GetSessions(model.SessionFilter{})
 	if err != nil || len(items) != 1 {
@@ -331,9 +331,10 @@ func TestCLISessionWithoutHistoryJSONLCatalogAndDelete(t *testing.T) {
 func TestHandoffSessionFromIndependentIDERoot(t *testing.T) {
 	home := t.TempDir()
 	app, ide, cli := filepath.Join(home, "app"), filepath.Join(home, "ide"), filepath.Join(home, "cli")
-	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{
-		{model.SessionSourceStandaloneApp, app}, {model.SessionSourceIDE, ide}, {model.SessionSourceCLI, cli},
-	}}
+	svc := testService(Service{
+		Paths: store.NewAppDataPaths(home), RootsOverride: []session.Root{
+			{SourceType: model.SessionSourceStandaloneApp, RootDir: app}, {SourceType: model.SessionSourceIDE, RootDir: ide}, {SourceType: model.SessionSourceCLI, RootDir: cli},
+		}})
 	id := "11111111-1111-4111-8111-111111111111"
 	writeSessionFixture(t, session.ConversationDBPath(app, id), "deleted copy")
 	writeSessionFixture(t, filepath.Join(app, ".trash", "deleted_sessions.txt"), id+"\n")
@@ -376,7 +377,7 @@ func TestDeleteUsesVisibleCandidateInsteadOfTombstonedPhysicalRoot(t *testing.T)
 	entry := append(codec.EncodeStringField(1, id), codec.EncodeLengthDelimited(2, summary)...)
 	index := codec.EncodeLengthDelimited(1, entry)
 	writeSessionFixture(t, filepath.Join(visible, "agyhub_summaries_proto.pb"), string(index))
-	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceIDE, hidden}, {model.SessionSourceStandaloneApp, visible}}}
+	svc := testService(Service{Paths: store.NewAppDataPaths(home), RootsOverride: []session.Root{{SourceType: model.SessionSourceIDE, RootDir: hidden}, {SourceType: model.SessionSourceStandaloneApp, RootDir: visible}}})
 	items, err := svc.GetSessions(model.SessionFilter{})
 	if err != nil || len(items) != 1 || items[0].ID != id || items[0].SourceType != model.SessionSourceStandaloneApp {
 		t.Fatalf("visible catalog = %+v, %v", items, err)
@@ -399,7 +400,7 @@ func TestDeleteUsesVisibleCandidateInsteadOfTombstonedPhysicalRoot(t *testing.T)
 }
 
 func TestConfirmedSessionDeleteHost(t *testing.T) {
-	root := sessionRoot{model.SessionSourceStandaloneApp, t.TempDir()}
+	root := session.Root{SourceType: model.SessionSourceStandaloneApp, RootDir: t.TempDir()}
 	id := "host-session"
 	target := func(evidence map[string]bool) model.HostType {
 		return resolveDeleteTargetHost(root, id, sessionReferences{byID: map[string]map[string]bool{id: evidence}})
@@ -413,7 +414,7 @@ func TestConfirmedSessionDeleteHost(t *testing.T) {
 	if got := target(map[string]bool{model.SessionSourceCLI: true}); got != "" {
 		t.Fatalf("incompatible CLI reference accepted: %s", got)
 	}
-	writeSessionFixture(t, filepath.Join(root.rootDir, "brain", id, "custom-meta.json"), `{"hostClient":"app"}`)
+	writeSessionFixture(t, filepath.Join(root.RootDir, "brain", id, "custom-meta.json"), `{"hostClient":"app"}`)
 	if got := target(nil); got != model.HostTypeApp {
 		t.Fatalf("explicit App metadata = %s", got)
 	}
@@ -472,7 +473,7 @@ func TestDeleteSharedIDESession(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			db := sessionStateFixture(t, idePath, map[string]any{})
+			db := sessionStateFixture(t, idePath, extensionState{})
 			ideEntries := entry(other, true)
 			if scenario != "metadata only" {
 				ideEntries = append(entry(id, true), ideEntries...)
@@ -481,7 +482,7 @@ func TestDeleteSharedIDESession(t *testing.T) {
 			if _, err := db.Exec(`INSERT INTO ItemTable VALUES ('custom.trajectorySummaries', ?)`, encoded); err != nil {
 				t.Fatal(err)
 			}
-			svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, app}, {model.SessionSourceIDE, ide}}}
+			svc := testService(Service{Paths: store.NewAppDataPaths(home), RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: app}, {SourceType: model.SessionSourceIDE, RootDir: ide}}})
 			if refs := collectSessionReferences(svc); refs.incomplete || (scenario != "metadata only" && (len(refs.byID[id]) != 1 || !refs.byID[id][model.SessionSourceIDE])) || (scenario == "metadata only" && len(refs.byID[id]) != 0) {
 				t.Fatalf("unexpected IDE references: %+v", refs)
 			}
@@ -526,7 +527,7 @@ func TestAppSummaryNotificationEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	workspace := filepath.Join(filepath.Dir(filepath.Dir(statePath)), "workspaceStorage", "test", "state.vscdb")
-	workspaceDB := sessionStateFixture(t, workspace, map[string]any{"lastConversationId": vscode})
+	workspaceDB := sessionStateFixture(t, workspace, extensionState{LastID: vscode})
 	codec := &statedb.ProtobufCodec{}
 	entry := func(sessionID string) []byte {
 		summary := codec.EncodeStringField(1, "old title")
@@ -534,7 +535,7 @@ func TestAppSummaryNotificationEvidence(t *testing.T) {
 	}
 	indexPath := filepath.Join(root, "agyhub_summaries_proto.pb")
 	writeSessionFixture(t, indexPath, string(append(entry(id), entry(vscode)...)))
-	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, root}}}
+	svc := testService(Service{Paths: store.NewAppDataPaths(home), RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: root}}})
 	items, err := svc.GetSessions(model.SessionFilter{})
 	if err != nil {
 		t.Fatal(err)
@@ -557,11 +558,11 @@ func TestAppSummaryNotificationEvidence(t *testing.T) {
 	if raw, err := os.ReadFile(indexPath); err != nil || !strings.Contains(string(raw), "new title") {
 		t.Fatalf("App summary was not renamed: %q, %v", raw, err)
 	}
-	svc.hostManager = host.NewHostManager(ownership.NewHostOwnershipStore(t.TempDir()))
-	isolateTestHostProcesses(svc.hostManager)
+	svc.Hosts = host.NewHostManager(ownership.NewHostOwnershipStore(t.TempDir()))
+	isolateTestHostProcesses(svc.Hosts)
 	var mu sync.Mutex
 	var calls []string
-	svc.hostManager.GetConnectRPCHandler().SetTestTransportHooks(
+	svc.Hosts.GetConnectRPCHandler().SetTestTransportHooks(
 		func(context.Context) ([]host.ProcessSnapshot, error) {
 			return []host.ProcessSnapshot{
 				{PID: 11, CommandLine: `/opt/antigravity/resources/bin/language_server --csrf_token=fixture`},
@@ -641,11 +642,11 @@ func TestDeleteSharedRootVSCodeSessionDoesNotNotifyApp(t *testing.T) {
 		})},
 	)
 
-	svc := &StudioService{
-		paths:                store.NewAppDataPaths(home),
-		sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, appRoot}},
-		hostManager:          hm,
-	}
+	svc := testService(Service{
+		Paths:         store.NewAppDataPaths(home),
+		RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: appRoot}},
+		Hosts:         hm,
+	})
 	count, err := svc.DeleteSessions([]string{id})
 	if count != 1 || err != nil {
 		t.Fatalf("DeleteSessions(vscode in shared app root) = (%d, %v), want (1, nil)", count, err)
@@ -675,7 +676,7 @@ func TestDeleteConflictingHostEvidenceDoesNotNotifyGuessedHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	workspace := filepath.Join(filepath.Dir(filepath.Dir(statePath)), "workspaceStorage", "conflict", "state.vscdb")
-	sessionStateFixture(t, workspace, map[string]any{"lastConversationId": id})
+	sessionStateFixture(t, workspace, extensionState{LastID: id})
 
 	hm := host.NewHostManager(ownership.NewHostOwnershipStore(t.TempDir()))
 	isolateTestHostProcesses(hm)
@@ -699,11 +700,11 @@ func TestDeleteConflictingHostEvidenceDoesNotNotifyGuessedHost(t *testing.T) {
 		})},
 	)
 
-	svc := &StudioService{
-		paths:                store.NewAppDataPaths(home),
-		sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, appRoot}},
-		hostManager:          hm,
-	}
+	svc := testService(Service{
+		Paths:         store.NewAppDataPaths(home),
+		RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: appRoot}},
+		Hosts:         hm,
+	})
 	count, err := svc.DeleteSessions([]string{id})
 	if count != 1 || err != nil {
 		t.Fatalf("DeleteSessions(conflicting host evidence) = (%d, %v), want (1, nil)", count, err)
@@ -749,11 +750,11 @@ func TestBatchDeleteIgnoresUnreachableHostRPCNotification(t *testing.T) {
 		})},
 	)
 
-	svc := &StudioService{
-		paths:                store.NewAppDataPaths(home),
-		sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, root}},
-		hostManager:          hm,
-	}
+	svc := testService(Service{
+		Paths:         store.NewAppDataPaths(home),
+		RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: root}},
+		Hosts:         hm,
+	})
 	count, err := svc.DeleteSessions([]string{id1, id2})
 	if count != 2 || err != nil {
 		t.Fatalf("DeleteSessions with unreachable host RPC = (%d, %v), want (2, nil)", count, err)
@@ -826,10 +827,10 @@ func TestMoveSessionWorkspaceUnifiedHostPersistence(t *testing.T) {
 	}
 
 	// 4. 执行 MoveSessionWorkspace
-	svc := &StudioService{
-		paths:                store.NewAppDataPaths(home),
-		sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, appRoot}},
-	}
+	svc := testService(Service{
+		Paths:         store.NewAppDataPaths(home),
+		RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: appRoot}},
+	})
 	newWS := filepath.Join(home, "my-new-project")
 	if err := os.MkdirAll(newWS, 0755); err != nil {
 		t.Fatal(err)
@@ -935,20 +936,20 @@ func TestMoveSessionWorkspaceSeamlessMultiHostReferences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessionStateFixture(t, filepath.Join(filepath.Dir(filepath.Dir(ideStatePath)), "workspaceStorage", "ws-ide", "state.vscdb"), map[string]any{"lastConversationId": id})
+	sessionStateFixture(t, filepath.Join(filepath.Dir(filepath.Dir(ideStatePath)), "workspaceStorage", "ws-ide", "state.vscdb"), extensionState{LastID: id})
 
 	vscodeStatePath, err := statedb.ResolveStateDbPath(model.HostTypeVSCode)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessionStateFixture(t, filepath.Join(filepath.Dir(filepath.Dir(vscodeStatePath)), "workspaceStorage", "ws-vscode", "state.vscdb"), map[string]any{"lastConversationId": id})
+	sessionStateFixture(t, filepath.Join(filepath.Dir(filepath.Dir(vscodeStatePath)), "workspaceStorage", "ws-vscode", "state.vscdb"), extensionState{LastID: id})
 
-	svc := &StudioService{
-		paths:                store.NewAppDataPaths(home),
-		sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, appRoot}, {model.SessionSourceIDE, ideRoot}},
-		hostManager:          host.NewHostManager(ownership.NewHostOwnershipStore(t.TempDir())),
-	}
-	isolateTestHostProcesses(svc.hostManager)
+	svc := testService(Service{
+		Paths:         store.NewAppDataPaths(home),
+		RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: appRoot}, {SourceType: model.SessionSourceIDE, RootDir: ideRoot}},
+		Hosts:         host.NewHostManager(ownership.NewHostOwnershipStore(t.TempDir())),
+	})
+	isolateTestHostProcesses(svc.Hosts)
 
 	// 3. 目标目录：全新目录，尚未被宿主打开，无 projectId
 	targetWorkspace := filepath.Join(home, "my-brand-new-workspace")
@@ -1016,3 +1017,11 @@ func TestMoveSessionWorkspaceSeamlessMultiHostReferences(t *testing.T) {
 		t.Fatalf("resolved ProjectID = %q, want active-single-proj", res.ProjectID)
 	}
 }
+
+func isolateTestHostProcesses(manager *host.HostManager) {
+	manager.SetProcessScanner(func(ctx context.Context) ([]host.ProcessSnapshot, error) { return nil, ctx.Err() })
+}
+
+type serviceRoundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f serviceRoundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }

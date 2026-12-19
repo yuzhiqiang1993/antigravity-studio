@@ -176,7 +176,7 @@ func resolveHUDParentFromSessionRoots(s *Deps, childID string) string {
 	if s == nil || childID == "" {
 		return ""
 	}
-	return session.FindParentSessionInRoots(SessionRootDirs(s.sessionRoots()), childID)
+	return session.FindParentSessionInRoots(session.RootDirs(s.sessionRoots()), childID)
 }
 
 // buildHUDInFlightSubagentDigest 为 NotifyInFlightHUD 生成父会话下在途子代理的稳定变化指纹与累计流式计量，
@@ -277,7 +277,7 @@ func isHUDSubagentSummaryFresh(s *Deps, st *hudSubagentWorkState, nowMs int64) b
 	if st == nil || !st.summaryRunning {
 		return false
 	}
-	freshMs := max(session.LatestSessionDBModTimeMillis(SessionRootDirs(s.sessionRoots()), st.item.ID), st.summaryModMs, st.diskModMs, st.lastActivityTs)
+	freshMs := max(session.LatestSessionDBModTimeMillis(session.RootDirs(s.sessionRoots()), st.item.ID), st.summaryModMs, st.diskModMs, st.lastActivityTs)
 	if freshMs <= 0 {
 		return false
 	}

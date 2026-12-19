@@ -1,4 +1,4 @@
-package service
+package sessions
 
 import (
 	"path/filepath"
@@ -12,20 +12,20 @@ import (
 // resolveSessionCandidate 将候选会话解析为主列表条目；返回 false 表示应被丢弃。
 // physical 表示该会话在本根目录下持有真实物理文件（会话库或转录）。
 func resolveSessionCandidate(
-	s *StudioService,
+	s *Service,
 	candidate sessionCandidate,
 	transcriptPath string,
 	subagents map[string]bool,
 	vsCodeHelper *host.VsCodeSessionStorageHelper,
 	tokensBySession map[string]store.SessionTokenStats,
-) (model.SessionItem, sessionCustomMeta, bool, bool) {
+) (model.SessionItem, session.CustomMeta, bool, bool) {
 	id := candidate.id
 	root := candidate.root
-	sessions := s.sessionMgr.Reader()
+	sessions := s.State.Reader()
 
-	dbFile := session.ConversationDBPath(root.rootDir, id)
-	pbFile := session.ConversationStoreFilePath(root.rootDir, id, ".pb")
-	brainDir := filepath.Join(root.rootDir, "brain", id)
+	dbFile := session.ConversationDBPath(root.RootDir, id)
+	pbFile := session.ConversationStoreFilePath(root.RootDir, id, ".pb")
+	brainDir := filepath.Join(root.RootDir, "brain", id)
 	hasSQLiteDB := session.FileExists(dbFile)
 	hasPhysicalDB := hasSQLiteDB || session.FileExists(pbFile)
 
@@ -34,12 +34,12 @@ func resolveSessionCandidate(
 
 	// 幽灵行防线：无物理库、无转录、且索引未指向有效 brain 目录时坚决丢弃。
 	if !hasPhysicalDB && !hasTranscript && !(inIndex && session.DirExists(brainDir)) {
-		return model.SessionItem{}, sessionCustomMeta{}, false, false
+		return model.SessionItem{}, session.CustomMeta{}, false, false
 	}
 
 	custom, _ := readSessionCustomMeta(s, id, root)
 	if isSubagentCandidate(s, candidate, custom, subagents, transcriptPath) {
-		return model.SessionItem{}, sessionCustomMeta{}, false, false
+		return model.SessionItem{}, session.CustomMeta{}, false, false
 	}
 
 	// 先按显示规则归一工作区。即使索引中只有空路径，也只打开一次会话库。
@@ -58,7 +58,7 @@ func resolveSessionCandidate(
 		dbMeta = sessions.ReadSessionDBMetadata(dbFile, true, needDBWorkspace, needDBTokens)
 	}
 
-	annotationTitle, annotationModMs := session.ReadAnnotationTitle(root.rootDir, id)
+	annotationTitle, annotationModMs := session.ReadAnnotationTitle(root.RootDir, id)
 	hasKnownTitle := custom.Title != "" || annotationTitle != "" ||
 		(candidate.index != nil && candidate.index.Title != "") ||
 		sessionCLITitle(candidate) != "" ||
@@ -67,8 +67,8 @@ func resolveSessionCandidate(
 		(max(st.TotalTokens, dbMeta.TokenStats.TotalTokens) <= 0 || max(st.ContextTokens, dbMeta.TokenStats.ContextTokens) <= 0)
 
 	stepCount, meta := sessionCandidateSteps(sessions, candidate, transcriptPath, dbMeta.StepCount, hasKnownTitle && !needTranscriptTokens)
-	if root.sourceType == model.SessionSourceCLI && stepCount <= 0 {
-		return model.SessionItem{}, sessionCustomMeta{}, false, false
+	if root.SourceType == model.SessionSourceCLI && stepCount <= 0 {
+		return model.SessionItem{}, session.CustomMeta{}, false, false
 	}
 
 	if needDBWorkspace {
@@ -88,12 +88,12 @@ func resolveSessionCandidate(
 		ModelCallCount:       dbMeta.ModelCallCount,
 		UpdatedAtEpochMillis: updated,
 		CreatedAtEpochMillis: updated,
-		SizeBytes:            session.SessionPhysicalSizeWithTranscript(root.rootDir, id, transcriptPath),
+		SizeBytes:            session.SessionPhysicalSizeWithTranscript(root.RootDir, id, transcriptPath),
 		IsAbnormal:           !hasPhysicalDB && transcriptPath == "",
 		IsEmpty:              transcriptPath == "",
 		IsPinned:             custom.IsPinned,
 		BrainPath:            brainDir,
-		IsRelay:              root.sourceType == model.SessionSourceStandaloneApp && source == model.SessionSourceVSCode,
+		IsRelay:              root.SourceType == model.SessionSourceStandaloneApp && source == model.SessionSourceVSCode,
 		WorkspacePath:        workspace,
 		WorkspacePaths:       workspaces,
 	}
@@ -110,9 +110,9 @@ func resolveSessionCandidate(
 	return item, custom, hasPhysicalDB || hasTranscript, true
 }
 
-func isSubagentCandidate(s *StudioService, candidate sessionCandidate, custom sessionCustomMeta, subagents map[string]bool, transcriptPath string) bool {
+func isSubagentCandidate(s *Service, candidate sessionCandidate, custom session.CustomMeta, subagents map[string]bool, transcriptPath string) bool {
 	return custom.IsSubagent || subagents[candidate.id] || (candidate.index != nil && candidate.index.IsSubagent) ||
-		(transcriptPath != "" && s.sessionMgr.TranscriptHasSubagentMarker(transcriptPath))
+		(transcriptPath != "" && s.State.TranscriptHasSubagentMarker(transcriptPath))
 }
 
 func sessionCandidateSteps(sessions *session.Reader, candidate sessionCandidate, transcriptPath string, stepCount int, skipTranscriptForTitle bool) (int, *session.TranscriptMeta) {
@@ -137,7 +137,7 @@ func sessionCandidateSteps(sessions *session.Reader, candidate sessionCandidate,
 
 func sessionCandidateTitleWithAnnotation(
 	candidate sessionCandidate,
-	custom sessionCustomMeta,
+	custom session.CustomMeta,
 	annotationTitle string,
 	annotationModMs int64,
 	meta *session.TranscriptMeta,
@@ -163,7 +163,7 @@ func sessionCandidateTitleWithAnnotation(
 	return cleanSessionDisplayTitle(title)
 }
 
-func sessionCandidateWorkspace(candidate sessionCandidate, custom sessionCustomMeta) (string, []string) {
+func sessionCandidateWorkspace(candidate sessionCandidate, custom session.CustomMeta) (string, []string) {
 	if custom.Workspace != "" {
 		path := session.SanitizeWorkspacePath(custom.Workspace)
 		return path, []string{path}

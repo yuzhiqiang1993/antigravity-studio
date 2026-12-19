@@ -1,4 +1,4 @@
-package service
+package sessions
 
 import (
 	"encoding/json"
@@ -9,6 +9,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/statedb"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
@@ -25,9 +26,9 @@ func TestSessionSourceFilterUsesAllHostReferences(t *testing.T) {
 			t.Fatal(err)
 		}
 		workspace := filepath.Join(filepath.Dir(filepath.Dir(statePath)), "workspaceStorage", "test", "state.vscdb")
-		sessionStateFixture(t, workspace, map[string]any{"lastConversationId": id})
+		sessionStateFixture(t, workspace, extensionState{LastID: id})
 	}
-	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, root}}}
+	svc := testService(Service{Paths: store.NewAppDataPaths(home), RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: root}}})
 	for _, source := range []model.SessionSourceType{model.SessionSourceIDE, model.SessionSourceVSCode} {
 		filter := model.SessionFilter{SourceType: &source}
 		items, err := svc.GetSessions(filter)
@@ -44,7 +45,7 @@ func TestSessionCatalogStatusWithEmptyResults(t *testing.T) {
 		t.Setenv(key, home)
 	}
 	root := filepath.Join(home, "runtime")
-	svc := &StudioService{paths: store.NewAppDataPaths(home), sessionRootsOverride: []sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: root}}}
+	svc := testService(Service{Paths: store.NewAppDataPaths(home), RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: root}}})
 
 	result, err := svc.GetSessionsWithStatus(model.SessionFilter{})
 	if err != nil || result.Items == nil || len(result.Items) != 0 || result.SourceDetectionIncomplete {
@@ -134,10 +135,10 @@ func TestSessionCatalogFiltersWorkflowAndSwarmSubagentsWithoutDroppingMainSessio
 	// 3. swarm worker 子会话（尚未落入摘要索引，仅存在于父会话 swarm/members.json）
 	writeSessionFixture(t, filepath.Join(root, "conversations", swarmWorkerID+".pb"), "physical")
 
-	svc := &StudioService{
-		paths:                store.NewAppDataPaths(home),
-		sessionRootsOverride: []sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: root}},
-	}
+	svc := testService(Service{
+		Paths:         store.NewAppDataPaths(home),
+		RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: root}},
+	})
 	items, err := svc.GetSessions(model.SessionFilter{})
 	if err != nil {
 		t.Fatalf("GetSessions failed: %v", err)

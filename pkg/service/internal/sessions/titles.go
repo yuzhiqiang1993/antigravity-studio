@@ -1,4 +1,4 @@
-package service
+package sessions
 
 import (
 	"encoding/json"
@@ -10,13 +10,8 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 )
 
-// EnrichActivityLogsSessionTitles 由应用组合根调用，为单条或批量日志回填可读会话标题（不暴露为 MyGo RPC）。
-func EnrichActivityLogsSessionTitles(s *StudioService, logs []model.ActivityLog) {
-	enrichActivityLogsSessionTitles(s, logs)
-}
-
-// enrichActivityLogsSessionTitles 为活动日志批量回填当前可读的会话标题（仅查页面内去重后的少量会话 ID）。
-func enrichActivityLogsSessionTitles(s *StudioService, logs []model.ActivityLog) {
+// EnrichActivityLogs 为活动日志批量回填当前可读的会话标题（仅查页面内去重后的少量会话 ID）。
+func (s *Service) EnrichActivityLogs(logs []model.ActivityLog) {
 	if s == nil || len(logs) == 0 {
 		return
 	}
@@ -46,7 +41,7 @@ func enrichActivityLogsSessionTitles(s *StudioService, logs []model.ActivityLog)
 	if len(requests) == 0 {
 		return
 	}
-	resolved := resolveSessionTitleMap(s, requests)
+	resolved := s.ResolveTitles(requests)
 	for i := range logs {
 		lookupID := rowLookupKeys[i]
 		if lookupID == "" {
@@ -59,8 +54,8 @@ func enrichActivityLogsSessionTitles(s *StudioService, logs []model.ActivityLog)
 	}
 }
 
-// enrichActiveSessionsTitles 为在途拓扑节点批量回填所属会话标题。
-func enrichActiveSessionsTitles(s *StudioService, sessions []model.ActiveSessionNodeState) {
+// EnrichActiveSessions 为在途拓扑节点批量回填所属会话标题。
+func (s *Service) EnrichActiveSessions(sessions []model.ActiveSessionNodeState) {
 	if s == nil || len(sessions) == 0 {
 		return
 	}
@@ -75,7 +70,7 @@ func enrichActiveSessionsTitles(s *StudioService, sessions []model.ActiveSession
 	if len(requests) == 0 {
 		return
 	}
-	resolved := resolveSessionTitleMap(s, requests)
+	resolved := s.ResolveTitles(requests)
 	for i := range sessions {
 		sid := strings.TrimSpace(sessions[i].SessionID)
 		if sid == "" {
@@ -100,14 +95,14 @@ func extractParentSessionIDFromMetadataJSON(raw *string) string {
 	return strings.TrimSpace(payload.ParentSessionID)
 }
 
-func resolveSessionTitleMap(s *StudioService, requests map[string]string) map[string]string {
+func (s *Service) ResolveTitles(requests map[string]string) map[string]string {
 	result := make(map[string]string, len(requests))
-	if s == nil || len(requests) == 0 || (s.paths == nil && len(s.sessionRootsOverride) == 0) {
+	if s == nil || len(requests) == 0 || (s.Paths == nil && len(s.RootsOverride) == 0) {
 		return result
 	}
 
-	now := s.sessionMgr.Now()
-	uncached := s.sessionMgr.CollectUncachedTitleIDs(requests, result, now)
+	now := s.State.Now()
+	uncached := s.State.CollectUncachedTitleIDs(requests, result, now)
 	if len(uncached) == 0 {
 		return result
 	}
@@ -115,7 +110,7 @@ func resolveSessionTitleMap(s *StudioService, requests map[string]string) map[st
 	directTitles := lookupSessionTitlesUncached(s, uncached)
 	resolveMissingParentTitles(s, requests, uncached, result, directTitles, now)
 
-	s.sessionMgr.StoreCachedSessionTitles(uncached, directTitles, now)
+	s.State.StoreCachedSessionTitles(uncached, directTitles, now)
 	for _, id := range uncached {
 		if title := directTitles[id]; title != "" {
 			result[id] = title
@@ -125,7 +120,7 @@ func resolveSessionTitleMap(s *StudioService, requests map[string]string) map[st
 }
 
 func resolveMissingParentTitles(
-	s *StudioService,
+	s *Service,
 	requests map[string]string,
 	uncached []string,
 	result, directTitles map[string]string,
@@ -138,7 +133,7 @@ func resolveMissingParentTitles(
 		if directTitles[id] != "" {
 			continue
 		}
-		parentID := resolveTitleParentID(s.parentSessionResolver, id, requests[id])
+		parentID := resolveTitleParentID(s.ParentSessionResolver, id, requests[id])
 		if parentID == "" || parentID == id {
 			continue
 		}
@@ -147,7 +142,7 @@ func resolveMissingParentTitles(
 			continue
 		}
 		parentSeen[parentID] = true
-		cachedParent, hit := s.sessionMgr.GetCachedTitle(parentID, now)
+		cachedParent, hit := s.State.GetCachedTitle(parentID, now)
 		if hit {
 			if cachedParent != "" {
 				directTitles[parentID] = cachedParent
@@ -159,7 +154,7 @@ func resolveMissingParentTitles(
 
 	if len(parentQueries) > 0 {
 		extraParents := lookupSessionTitlesUncached(s, parentQueries)
-		s.sessionMgr.StoreCachedSessionTitles(parentQueries, extraParents, now)
+		s.State.StoreCachedSessionTitles(parentQueries, extraParents, now)
 		for pid, title := range extraParents {
 			if title != "" {
 				directTitles[pid] = title
@@ -188,7 +183,7 @@ func resolveTitleParentID(resolver func(string) string, id, hint string) string 
 }
 
 // lookupSessionTitlesUncached 定向查询指定会话 ID 的可读标题，不扫描全量历史会话目录。
-func lookupSessionTitlesUncached(s *StudioService, ids []string) map[string]string {
+func lookupSessionTitlesUncached(s *Service, ids []string) map[string]string {
 	out := make(map[string]string, len(ids))
 	validIDs := make([]string, 0, len(ids))
 	for _, id := range ids {
@@ -201,17 +196,17 @@ func lookupSessionTitlesUncached(s *StudioService, ids []string) map[string]stri
 	}
 
 	bestPhysical := make(map[string]bool, len(validIDs))
-	for _, root := range sessionRoots(s) {
-		if strings.TrimSpace(root.rootDir) == "" {
+	for _, root := range s.roots() {
+		if strings.TrimSpace(root.RootDir) == "" {
 			continue
 		}
-		lookupSessionTitlesInRoot(s.sessionMgr.Reader(), root, validIDs, out, bestPhysical)
+		lookupSessionTitlesInRoot(s.State.Reader(), root, validIDs, out, bestPhysical)
 	}
 	return out
 }
 
-func lookupSessionTitlesInRoot(sessions *session.Reader, root sessionRoot, validIDs []string, out map[string]string, bestPhysical map[string]bool) {
-	summaryRows, _ := session.QuerySummaryTitlesBatch(filepath.Join(root.rootDir, session.SummaryDBName), validIDs)
+func lookupSessionTitlesInRoot(sessions *session.Reader, root session.Root, validIDs []string, out map[string]string, bestPhysical map[string]bool) {
+	summaryRows, _ := session.QuerySummaryTitlesBatch(filepath.Join(root.RootDir, session.SummaryDBName), validIDs)
 
 	var pbIndex map[string]session.AgyHubSummaryItem
 	pbLoaded := false
@@ -220,21 +215,21 @@ func lookupSessionTitlesInRoot(sessions *session.Reader, root sessionRoot, valid
 	cliLoaded := false
 
 	for _, id := range validIDs {
-		brainDir := filepath.Join(root.rootDir, "brain", id)
-		hasPhysical := session.HasConversationStoreFile(root.rootDir, id) || session.DirExists(brainDir)
+		brainDir := filepath.Join(root.RootDir, "brain", id)
+		hasPhysical := session.HasConversationStoreFile(root.RootDir, id) || session.DirExists(brainDir)
 		if bestPhysical[id] && !hasPhysical {
 			continue
 		}
 
 		custom, _ := session.ReadCustomMetaFromBrainDir(brainDir)
-		annotationTitle, annotationModMs := session.ReadAnnotationTitle(root.rootDir, id)
+		annotationTitle, annotationModMs := session.ReadAnnotationTitle(root.RootDir, id)
 		row, hasRow := summaryRows[id]
 
 		needIndex := strings.TrimSpace(custom.Title) == "" && strings.TrimSpace(annotationTitle) == "" && (!hasRow || strings.TrimSpace(row.Title) == "")
 		var indexTitle string
 		if needIndex {
 			if !pbLoaded {
-				pbPath := session.JetboxSummariesProtoPath(root.rootDir, root.sourceType)
+				pbPath := session.JetboxSummariesProtoPath(root.RootDir, root.SourceType)
 				if session.FileExists(pbPath) {
 					pbIndex = sessions.DecodeAgyHubSummaries(pbPath)
 				}
@@ -251,9 +246,9 @@ func lookupSessionTitlesInRoot(sessions *session.Reader, root sessionRoot, valid
 		}
 
 		title := selectSessionAuthoritativeTitle(custom, annotationTitle, annotationModMs, indexTitle, rowTitle)
-		if title == "" && root.sourceType == model.SessionSourceCLI {
+		if title == "" && root.SourceType == model.SessionSourceCLI {
 			if !cliLoaded {
-				cliHistory = sessions.ReadCliHistory(filepath.Join(root.rootDir, session.CLIHistoryName))
+				cliHistory = sessions.ReadCliHistory(filepath.Join(root.RootDir, session.CLIHistoryName))
 				cliLoaded = true
 			}
 			if cliHistory != nil {

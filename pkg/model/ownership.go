@@ -46,26 +46,6 @@ func (r *LaunchReceipt) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// FirstNonEmpty 返回第一个非空字符串。只含空白的字符串仍然算作有值。
-func FirstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if value != "" {
-			return value
-		}
-	}
-	return ""
-}
-
-// FirstNonEmptyTrimmed 返回第一个去掉首尾空白后仍非空的字符串。
-func FirstNonEmptyTrimmed(values ...string) string {
-	for _, value := range values {
-		if trimmed := strings.TrimSpace(value); trimmed != "" {
-			return trimmed
-		}
-	}
-	return ""
-}
-
 // FirstTrimmedMapString 返回对象里第一个去掉首尾空白后仍非空的字符串字段。
 // 非字符串、空白字符串和缺失字段都会跳过。
 func FirstTrimmedMapString(obj map[string]any, keys ...string) string {

@@ -1,4 +1,4 @@
-package service
+package sessions
 
 import (
 	"encoding/json"
@@ -15,14 +15,14 @@ type sessionSubagentLinkScan struct {
 }
 
 // scanSessionSubagentLinks 在同一次磁盘目录扫描中聚合子代理标记及直接父子邻接关系。
-func scanSessionSubagentLinks(s *StudioService, candidates []sessionCandidate) sessionSubagentLinkScan {
+func scanSessionSubagentLinks(s *Service, candidates []sessionCandidate) sessionSubagentLinkScan {
 	var preseeded []string
 	for _, candidate := range candidates {
 		if candidate.index != nil && candidate.index.IsSubagent {
 			preseeded = append(preseeded, candidate.id)
 		}
 	}
-	res := session.ScanBrainSubagentLinks(sessionRootDirs(sessionRoots(s)), preseeded)
+	res := session.ScanBrainSubagentLinks(session.RootDirs(s.roots()), preseeded)
 	return sessionSubagentLinkScan{
 		children:   res.Children,
 		byParent:   res.ByParent,

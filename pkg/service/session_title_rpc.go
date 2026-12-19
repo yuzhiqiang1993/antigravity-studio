@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -13,7 +12,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auxiliary"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
@@ -78,7 +76,8 @@ func executeSessionTitleGeneration(
 	rejectedTitles []string,
 	officialEndpoint string,
 ) ([]string, error) {
-	root, hasRoot := sessionRootFor(s, sessionID)
+	catalog := s.sessions()
+	root, hasRoot := catalog.TitleRoot(sessionID)
 	if !hasRoot {
 		return nil, fmt.Errorf("未找到会话 %s 所属的数据目录", sessionID)
 	}
@@ -92,8 +91,8 @@ func executeSessionTitleGeneration(
 	lang := model.NormalizeHUDLanguage(cfg.Language)
 	isZh := !model.IsEnglishLanguage(lang)
 
-	currentTitle := sessionCurrentTitle(s, sessionID, root)
-	contextText := extractSessionTitleInputContext(s, opCtx, sessionID, currentTitle, root, isZh)
+	currentTitle := catalog.CurrentTitle(sessionID, root)
+	contextText := catalog.TitleInput(opCtx, sessionID, currentTitle, root, isZh)
 	if strings.TrimSpace(contextText) == "" {
 		return nil, fmt.Errorf("%s", model.LocalizedText(lang, "没有可用于生成标题的会话内容", "No session content available for title generation"))
 	}
@@ -173,105 +172,6 @@ func newSessionTitleAttemptRecorder(
 		}
 		recordSessionTitleAttempt(s, sessionID, clientSource, operationID, attempt, generatedTitle, execCtx.Decision, execCtx.HostAccountEmail)
 	}
-}
-
-// sessionRootFor 定位会话所在的物理根目录（App / IDE / CLI），优先 O(1) 唯一物理文件直查。
-func sessionRootFor(s *StudioService, sessionID string) (sessionRoot, bool) {
-	if !session.IsValidSessionID(sessionID) {
-		return sessionRoot{}, false
-	}
-	var matched sessionRoot
-	matchCount := 0
-	for _, root := range sessionRoots(s) {
-		if root.rootDir == "" || session.LoadDeletedSessionIDs(root.rootDir)[sessionID] {
-			continue
-		}
-		if custom, _ := readSessionCustomMeta(s, sessionID, root); custom.IsSubagent {
-			continue
-		}
-		brainDir := filepath.Join(root.rootDir, "brain", sessionID)
-		transcriptPath := session.ResolveTranscriptPath(brainDir)
-		if transcriptPath != "" && s.sessionMgr.TranscriptHasSubagentMarker(transcriptPath) {
-			continue
-		}
-		if session.HasConversationStoreFile(root.rootDir, sessionID) || transcriptPath != "" {
-			matched = root
-			matchCount++
-		}
-	}
-	if matchCount == 1 {
-		return matched, true
-	}
-	root, _, err := sessionMutationTarget(s, sessionID)
-	return root, err == nil
-}
-
-func extractSessionTitleInputContext(s *StudioService, ctx context.Context, sessionID, currentTitle string, root sessionRoot, isZh bool) string {
-	brainDir := filepath.Join(root.rootDir, "brain", sessionID)
-	cliHistory := filepath.Join(filepath.Dir(root.rootDir), model.CLIDataDirName, session.CLIHistoryName)
-	contextText := session.ExtractTitleContext(session.TitleContextOptions{
-		Ctx:                ctx,
-		TranscriptPath:     session.ResolveTranscriptPath(brainDir),
-		TranscriptFullPath: filepath.Join(brainDir, ".system_generated", "logs", session.FullTranscriptName),
-		TaskPath:           filepath.Join(brainDir, "task.md"),
-		PlanPath:           filepath.Join(brainDir, "implementation_plan.md"),
-		WalkthroughPath:    filepath.Join(brainDir, "walkthrough.md"),
-		CLIHistoryPath:     cliHistory,
-		SessionID:          sessionID,
-		WorkspaceName:      sessionWorkspaceName(s, sessionID, root),
-		CurrentTitle:       currentTitle,
-		IsZh:               isZh,
-	})
-	if strings.TrimSpace(contextText) == "" && (ctx == nil || ctx.Err() == nil) {
-		contextText = fallbackSessionPrompt(s.paths, sessionID)
-	}
-	return contextText
-}
-
-// sessionCurrentTitle 读取会话当前标题（结合宿主实时注解与自定义标题更新时间裁决）。
-func sessionCurrentTitle(s *StudioService, sessionID string, root sessionRoot) string {
-	custom, _ := readSessionCustomMeta(s, sessionID, root)
-	annotationTitle, annotationModMs := session.ReadAnnotationTitle(root.rootDir, sessionID)
-
-	var rowTitle, indexTitle string
-	if strings.TrimSpace(custom.Title) == "" && strings.TrimSpace(annotationTitle) == "" {
-		rowTitle, _ = session.QuerySummaryTitle(filepath.Join(root.rootDir, session.SummaryDBName), sessionID)
-		pbPath := session.JetboxSummariesProtoPath(root.rootDir, root.sourceType)
-		if session.FileExists(pbPath) {
-			indexTitle = strings.TrimSpace(s.sessionMgr.Reader().DecodeAgyHubSummaries(pbPath)[sessionID].Title)
-		}
-	}
-
-	if title := selectSessionAuthoritativeTitle(custom, annotationTitle, annotationModMs, indexTitle, rowTitle); title != "" {
-		return title
-	}
-	if root.sourceType == model.SessionSourceCLI {
-		return strings.TrimSpace(s.sessionMgr.Reader().ReadCliHistory(filepath.Join(root.rootDir, session.CLIHistoryName))[sessionID].Title)
-	}
-	return ""
-}
-
-// sessionWorkspaceName 读取会话所属工程名（用于标题上下文里的辅助定位）。
-func sessionWorkspaceName(s *StudioService, sessionID string, root sessionRoot) string {
-	if custom, _ := readSessionCustomMeta(s, sessionID, root); strings.TrimSpace(custom.Workspace) != "" {
-		return filepath.Base(custom.Workspace)
-	}
-	if workspace := s.sessionMgr.Reader().ReadSessionDBWorkspace(session.ConversationDBPath(root.rootDir, sessionID)); workspace != "" {
-		return filepath.Base(workspace)
-	}
-	return ""
-}
-
-// fallbackSessionPrompt 旧口径兜底：steps 里的 user_prompt 或汇总库预览。
-func fallbackSessionPrompt(paths *store.AppDataPaths, sessionID string) string {
-	if paths == nil {
-		return ""
-	}
-	runtimeDir := paths.SharedRuntimeDir()
-	if prompt := session.ReadFirstStepUserPrompt(filepath.Join(runtimeDir, "brain", sessionID)); prompt != "" {
-		return prompt
-	}
-	return session.QuerySummaryFallbackPrompt(runtimeDir, sessionID)
 }
 
 func learnStoredAccountQuotas(reg *store.OfficialIdentityRegistry, accountStore *store.AccountStore) {

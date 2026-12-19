@@ -37,7 +37,7 @@ func loadSummaryStatesForBackgroundTasks(s *Deps) *session.SummaryStatesSnapshot
 	if s == nil {
 		return nil
 	}
-	return s.Sessions.LoadMergedSummaryStatesSnapshot(SessionRootDirs(s.sessionRoots()))
+	return s.Sessions.LoadMergedSummaryStatesSnapshot(session.RootDirs(s.sessionRoots()))
 }
 
 func readSessionDBBackgroundTasks(

@@ -15,15 +15,8 @@ import (
 
 func hudActivitySucceeded(log model.ActivityLog) bool {
 	return log.StatusCode >= 200 && log.StatusCode < 400 &&
-		strings.TrimSpace(hudStringPtrVal(log.ErrorSource)) == "" &&
-		strings.TrimSpace(hudStringPtrVal(log.ErrorMessage)) == ""
-}
-
-func hudStringPtrVal(value *string) string {
-	if value == nil {
-		return ""
-	}
-	return *value
+		strings.TrimSpace(model.StringOrEmpty(log.ErrorSource)) == "" &&
+		strings.TrimSpace(model.StringOrEmpty(log.ErrorMessage)) == ""
 }
 
 func loadOrQueryHUDGatewayData(
@@ -127,7 +120,7 @@ func buildHUDPerfFromGatewayAnchor(
 	reasVal := int(hudIntPtrVal(anchor.ReasoningTokens))
 
 	durPtr, ttftPtr, genDurPtr, tpsPtr, tpsEstimated, e2eTpsPtr := hudActivityTiming(anchor)
-	modelID, identityJSON, extraJSON := hudStringPtrVal(anchor.ModelID), hudStringPtrVal(anchor.ModelIdentityJSON), hudStringPtrVal(anchor.ExtraMetadataJSON)
+	modelID, identityJSON, extraJSON := model.StringOrEmpty(anchor.ModelID), model.StringOrEmpty(anchor.ModelIdentityJSON), model.StringOrEmpty(anchor.ExtraMetadataJSON)
 	costUSD := estimateHUDActivityCostFromSnapshot(pricingSnap, modelID, anchor.IsOfficialPassthrough, identityJSON, extraJSON, inVal, outVal, crVal, cwVal, reasVal)
 	sessionCostUSD := agg.TotalCostUSD
 	sessionTotalTokens := agg.TotalTokens
@@ -152,7 +145,7 @@ func buildHUDPerfFromGatewayAnchor(
 			agg.ReasoningTokens = int64(reasVal)
 		}
 	}
-	quotaBadge := localizeHUDQuotaBadge(resolveHUDQuotaBadge(s.ProxyServer, hudStringPtrVal(anchor.RoutedAccountID), hudStringPtrVal(anchor.RoutedAccountEmail), anchor.IsOfficialPassthrough, modelID), lang)
+	quotaBadge := localizeHUDQuotaBadge(resolveHUDQuotaBadge(s.ProxyServer, model.StringOrEmpty(anchor.RoutedAccountID), model.StringOrEmpty(anchor.RoutedAccountEmail), anchor.IsOfficialPassthrough, modelID), lang)
 	srcLabel := model.LocalizedText(lang, "网关实时", "Gateway Live")
 	perf := &model.ComposerHUDPerfMetrics{
 		FirstTokenMs:            ttftPtr,
@@ -190,8 +183,8 @@ func hudGatewayStatus(latest model.ActivityLog, lang string) (string, string) {
 	status := "ok"
 	errorHint := ""
 	if !hudActivitySucceeded(latest) {
-		status = sessionrpc.ClassifyHUDErrorStatus(latest.StatusCode, hudStringPtrVal(latest.ErrorSource), hudStringPtrVal(latest.ErrorMessage))
-		errorHint = truncateHUDErrorText(hudStringPtrVal(latest.ErrorMessage))
+		status = sessionrpc.ClassifyHUDErrorStatus(latest.StatusCode, model.StringOrEmpty(latest.ErrorSource), model.StringOrEmpty(latest.ErrorMessage))
+		errorHint = truncateHUDErrorText(model.StringOrEmpty(latest.ErrorMessage))
 		if errorHint == "" {
 			errorHint = defaultHUDErrorHint(status, latest.StatusCode, lang)
 		}
@@ -219,8 +212,8 @@ func hudActivityTiming(anchor model.ActivityLog) (durPtr, ttftPtr, genDurPtr *in
 		ttftPtr = anchor.FirstTextMs
 	}
 	ver := int(hudIntPtrVal(anchor.SpeedMetricsVersion))
-	reason := hudStringPtrVal(anchor.SpeedUnmeasurableReason)
-	extraJSON := hudStringPtrVal(anchor.ExtraMetadataJSON)
+	reason := model.StringOrEmpty(anchor.SpeedUnmeasurableReason)
+	extraJSON := model.StringOrEmpty(anchor.ExtraMetadataJSON)
 	outVal := int(hudIntPtrVal(anchor.OutputTokens))
 	reasVal := int(hudIntPtrVal(anchor.ReasoningTokens))
 	if anchor.TokensPerSecond != nil && store.IsActivityGenerationTpsValid(ver, reason, *anchor.TokensPerSecond) {
@@ -231,7 +224,7 @@ func hudActivityTiming(anchor model.ActivityLog) (durPtr, ttftPtr, genDurPtr *in
 			reasVal,
 			int(hudIntPtrVal(anchor.FirstChunkPerformanceTokens)),
 			anchor.IsOfficialPassthrough,
-			hudStringPtrVal(anchor.ToolCallName),
+			model.StringOrEmpty(anchor.ToolCallName),
 		)
 		if anchor.GenerationDurationMs != nil && *anchor.GenerationDurationMs > 0 {
 			g := *anchor.GenerationDurationMs

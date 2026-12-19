@@ -1,4 +1,4 @@
-package service
+package sessions
 
 import (
 	"context"
@@ -27,16 +27,16 @@ type subagentTreeWorkNode struct {
 }
 
 // GetSessionSubagents 按需聚合指定主会话下的完整子代理谱系树（含多级子代理、策略模型改写痕迹及父子分摊统计）。
-func (s *StudioService) GetSessionSubagents(sessionID string) (*model.SessionSubagentTree, error) {
+func (s *Service) GetSessionSubagents(sessionID string) (*model.SessionSubagentTree, error) {
 	convID := strings.TrimSpace(sessionID)
 	if !session.IsValidSessionID(convID) {
 		return nil, fmt.Errorf("无效会话 ID: %q", sessionID)
 	}
 	lang := ""
-	if s.configStore != nil {
-		lang = s.configStore.Get().Language
+	if s.Config != nil {
+		lang = s.Config.ReadOnlySnapshot().Language
 	}
-	ctx := s.operationContext()
+	ctx := s.Tasks.OperationContext()
 	nowMs := time.Now().UnixMilli()
 
 	tree := &model.SessionSubagentTree{
@@ -73,12 +73,12 @@ func (s *StudioService) GetSessionSubagents(sessionID string) (*model.SessionSub
 }
 
 func mergeSubagentTreeSummaryStates(
-	s *StudioService,
+	s *Service,
 	convID string,
 	nodeMap map[string]*subagentTreeWorkNode,
 	ensureNode func(string) *subagentTreeWorkNode,
 ) {
-	summaryStates := s.sessionMgr.Reader().LoadMergedSummarySubagentStates(sessionRootDirs(sessionRoots(s)))
+	summaryStates := s.State.Reader().LoadMergedSummarySubagentStates(session.RootDirs(s.roots()))
 	if len(summaryStates) == 0 {
 		return
 	}
@@ -117,8 +117,8 @@ func mergeSubagentTreeSummaryStates(
 	}
 }
 
-func collectSubagentTreeDisk(s *StudioService, rootID string, ensureNode func(string) *subagentTreeWorkNode) {
-	for _, n := range session.CollectSubagentTreeDisk(sessionRootDirs(sessionRoots(s)), rootID, 8) {
+func collectSubagentTreeDisk(s *Service, rootID string, ensureNode func(string) *subagentTreeWorkNode) {
+	for _, n := range session.CollectSubagentTreeDisk(session.RootDirs(s.roots()), rootID, 8) {
 		wn := ensureNode(n.Entry.ChildID)
 		if wn == nil {
 			continue
@@ -160,16 +160,16 @@ func applyTreeDiskEntry(wn *subagentTreeWorkNode, parentID string, depth int, e 
 }
 
 func mergeSubagentTreeActivities(
-	s *StudioService,
+	s *Service,
 	ctx context.Context,
 	convID string,
 	tree *model.SessionSubagentTree,
 	ensureNode func(string) *subagentTreeWorkNode,
 ) {
-	if s.activityStore == nil {
+	if s.ActivityStore == nil {
 		return
 	}
-	if mainRows, err := s.activityStore.ListConversationHUDActivityRows(ctx, convID); err == nil {
+	if mainRows, err := s.ActivityStore.ListConversationHUDActivityRows(ctx, convID); err == nil {
 		for _, r := range mainRows {
 			if r.IsSubagent {
 				continue
@@ -177,10 +177,10 @@ func mergeSubagentTreeActivities(
 			tree.MainCalls++
 			tok := int64(r.InputTokens) + int64(r.OutputTokens) + int64(r.CacheReadTokens) + int64(r.CacheWriteTokens)
 			tree.MainTotalTokens += tok
-			tree.MainCostUsd += hud.EstimateActivityCostWithIdentity(&s.pricing, r.ModelID, r.IsOfficialPassthrough, r.ModelIdentityJSON, r.ExtraMetadataJSON, r.InputTokens, r.OutputTokens, r.CacheReadTokens, r.CacheWriteTokens, r.ReasoningTokens)
+			tree.MainCostUsd += hud.EstimateActivityCostWithIdentity(s.Pricing, r.ModelID, r.IsOfficialPassthrough, r.ModelIdentityJSON, r.ExtraMetadataJSON, r.InputTokens, r.OutputTokens, r.CacheReadTokens, r.CacheWriteTokens, r.ReasoningTokens)
 		}
 	}
-	subRows, err := s.activityStore.ListSubagentActivities(ctx, convID, "")
+	subRows, err := s.ActivityStore.ListSubagentActivities(ctx, convID, "")
 	if err != nil {
 		return
 	}
@@ -199,8 +199,8 @@ func mergeSubagentTreeActivities(
 			wn.node.ModelID = m
 		}
 		ident := parseActivityModelIdentityJSON(row.ModelIdentityJSON)
-		wn.node.RequestedModelID = strings.TrimSpace(derefStr(ident.RequestedModelID))
-		wn.node.DisplayModel = hud.CompactModelLabel(s.identities, "", row.ModelID, derefStr(ident.ProviderModelID), derefStr(ident.ResponseModelID), derefStr(ident.DisplayName), "")
+		wn.node.RequestedModelID = strings.TrimSpace(model.StringOrEmpty(ident.RequestedModelID))
+		wn.node.DisplayModel = hud.CompactModelLabel(s.Identities, "", row.ModelID, model.StringOrEmpty(ident.ProviderModelID), model.StringOrEmpty(ident.ResponseModelID), model.StringOrEmpty(ident.DisplayName), "")
 		if profile := ident.ReasoningProfile; wn.node.DisplayModel != "" && profile != nil && profile.Level != nil {
 			wn.node.DisplayModel = model.FormatActivityModelLabel(wn.node.DisplayModel, *profile.Level)
 		}
@@ -242,7 +242,7 @@ func mergeSubagentTreeActivities(
 		wn.node.CacheWriteTokens += int64(cwVal)
 		wn.node.ReasoningTokens += int64(reasVal)
 		wn.node.TotalTokens += int64(inVal) + int64(outVal) + int64(crVal) + int64(cwVal)
-		wn.node.EstimatedCostUsd += hud.EstimateActivityCostWithIdentity(&s.pricing, row.ModelID, row.IsOfficialPassthrough, row.ModelIdentityJSON, row.ExtraMetadataJSON, inVal, outVal, crVal, cwVal, reasVal)
+		wn.node.EstimatedCostUsd += hud.EstimateActivityCostWithIdentity(s.Pricing, row.ModelID, row.IsOfficialPassthrough, row.ModelIdentityJSON, row.ExtraMetadataJSON, inVal, outVal, crVal, cwVal, reasVal)
 		if row.DurationMs > 0 {
 			wn.node.DurationMs += row.DurationMs
 		}
@@ -250,23 +250,23 @@ func mergeSubagentTreeActivities(
 }
 
 func mergeSubagentTreeInFlight(
-	s *StudioService,
+	s *Service,
 	convID string,
 	nowMs int64,
 	lang string,
 	ensureNode func(string) *subagentTreeWorkNode,
 ) {
-	if s.proxyServer == nil || s.proxyServer.GetInFlightRegistry() == nil {
+	if s.Proxy == nil || s.Proxy.GetInFlightRegistry() == nil {
 		return
 	}
-	for _, sess := range s.proxyServer.GetInFlightRegistry().GetActiveSessions() {
+	for _, sess := range s.Proxy.GetInFlightRegistry().GetActiveSessions() {
 		if !sess.IsSubagent && !strings.Contains(sess.SessionID, "::") {
 			continue
 		}
 		if model.IsAuxiliaryActionKind(sess.ActionKind) || (sess.IsRetiring && sess.FlowPhase != model.PhaseCompleted) {
 			continue
 		}
-		parentID, childID := hud.ResolveParentSessionID(s.hudDeps(), sess.SessionID, "")
+		parentID, childID := hud.ResolveParentSessionID(s.HUD, sess.SessionID, "")
 		if parentID != convID || childID == "" {
 			continue
 		}
@@ -280,7 +280,7 @@ func mergeSubagentTreeInFlight(
 		if mid := model.FirstNonEmptyTrimmed(sess.RuntimeModelID, sess.UpstreamModelID, sess.ResponseModelID, sess.RequestedModelID, sess.ModelName); mid != "" {
 			wn.node.ModelID = mid
 		}
-		wn.node.DisplayModel = hud.BuildRoutingFromSession(s.identities, &sess, "", lang).DisplayModel
+		wn.node.DisplayModel = hud.BuildRoutingFromSession(s.Identities, &sess, "", lang).DisplayModel
 		wn.node.RequestedModelID = strings.TrimSpace(sess.RequestedModelID)
 		if wn.node.TypeName == "" && sess.SubagentTypeName != "" {
 			wn.node.TypeName = sess.SubagentTypeName
@@ -306,18 +306,19 @@ func mergeSubagentTreeInFlight(
 }
 
 func finalizeSubagentTree(
-	s *StudioService,
+	s *Service,
 	convID string,
 	nowMs int64,
 	lang string,
 	tree *model.SessionSubagentTree,
 	nodeMap map[string]*subagentTreeWorkNode,
 ) {
-	hasLiveRegistry := s.proxyServer != nil && s.proxyServer.GetInFlightRegistry() != nil
+	rootDirs := session.RootDirs(s.roots())
+	hasLiveRegistry := s.Proxy != nil && s.Proxy.GetInFlightRegistry() != nil
 	nodes := make([]model.SessionSubagentNode, 0, len(nodeMap))
 	for _, wn := range nodeMap {
 		if wn.node.CallCount == 0 && wn.node.TotalTokens == 0 {
-			if detail, ok := hud.ReadSessionDBHUDDetail(s.hudDeps(), wn.node.ID); ok {
+			if detail, ok := hud.ReadSessionDBHUDDetail(s.HUD, wn.node.ID); ok {
 				if wn.node.ModelID == "" && strings.TrimSpace(detail.LastModelID) != "" {
 					wn.node.ModelID = strings.TrimSpace(detail.LastModelID)
 				}
@@ -331,13 +332,13 @@ func finalizeSubagentTree(
 					wn.node.CacheReadTokens += int64(r.CacheRead)
 					wn.node.CacheWriteTokens += int64(r.CacheWrite)
 					wn.node.ReasoningTokens += int64(r.Reasoning)
-					wn.node.EstimatedCostUsd += hud.EstimateSessionDBRowCost(&s.pricing, r)
+					wn.node.EstimatedCostUsd += hud.EstimateSessionDBRowCost(s.Pricing, r)
 				}
 				wn.node.UpdatedAtEpochMillis = max(wn.node.UpdatedAtEpochMillis, detail.UpdatedAtMs)
 			}
 		}
 		if wn.node.Status != "streaming" {
-			applySubagentTreeFallbackStatus(s, wn, nowMs, hasLiveRegistry, lang)
+			applySubagentTreeFallbackStatus(s, wn, nowMs, hasLiveRegistry, lang, rootDirs)
 		}
 		if wn.node.Role == "" {
 			if wn.node.Task != "" {
@@ -350,7 +351,7 @@ func finalizeSubagentTree(
 		}
 		wn.node.RoleBucket = model.ClassifySubagentRoleBucket(wn.node.TypeName, wn.node.Role)
 		if wn.node.DisplayModel == "" {
-			wn.node.DisplayModel = hud.CompactModelLabel(s.identities, "", "", "", "", "", wn.node.ModelID)
+			wn.node.DisplayModel = hud.CompactModelLabel(s.Identities, "", "", "", "", "", wn.node.ModelID)
 		}
 		if wn.node.ParentID == "" {
 			wn.node.ParentID = convID
@@ -385,24 +386,24 @@ func finalizeSubagentTree(
 	tree.CombinedCostUsd = tree.MainCostUsd + tree.SubagentCostUsd
 }
 
-func applySubagentTreeFallbackStatus(s *StudioService, wn *subagentTreeWorkNode, nowMs int64, hasLiveRegistry bool, lang string) {
+func applySubagentTreeFallbackStatus(s *Service, wn *subagentTreeWorkNode, nowMs int64, hasLiveRegistry bool, lang string, rootDirs []string) {
 	if wn == nil {
 		return
 	}
 	if !wn.killed && !wn.finishedDisk {
-		if step, _, _, ok := hud.FindValidLocalLiveStep(s.hudDeps(), wn.node.ID, wn.lastActivityMs, wn.lastActivityMs, true, nowMs); ok && step != nil {
+		if step, _, _, ok := hud.FindValidLocalLiveStep(s.HUD, wn.node.ID, wn.lastActivityMs, wn.lastActivityMs, true, nowMs); ok && step != nil {
 			_, _, actionLabel, _ := hud.ResolveLocalStepActionForLang(step, lang)
 			wn.node.Status = "streaming"
 			wn.node.ActionLabel = actionLabel
 			return
 		}
-		if bg, ok := hud.FindValidBackgroundTasksSummary(s.hudDeps(), wn.node.ID, nowMs); ok && bg.Count > 0 {
+		if bg, ok := hud.FindValidBackgroundTasksSummary(s.HUD, wn.node.ID, nowMs); ok && bg.Count > 0 {
 			wn.node.Status = "streaming"
 			wn.node.ActionLabel = model.FormatBackgroundTaskLabelForLang(bg.Count, lang)
 			return
 		}
 		if wn.summaryRunning {
-			freshMs := max(session.LatestSessionDBModTimeMillis(sessionRootDirs(sessionRoots(s)), wn.node.ID), wn.summaryModMs, wn.node.UpdatedAtEpochMillis, wn.lastActivityMs)
+			freshMs := max(session.LatestSessionDBModTimeMillis(rootDirs, wn.node.ID), wn.summaryModMs, wn.node.UpdatedAtEpochMillis, wn.lastActivityMs)
 			if freshMs > 0 && nowMs-freshMs <= hud.MaxLiveStepAgeMs && freshMs <= nowMs+60_000 {
 				wn.node.Status = "streaming"
 				wn.node.ActionLabel = model.LocalizedText(lang, "运行中", "Running")

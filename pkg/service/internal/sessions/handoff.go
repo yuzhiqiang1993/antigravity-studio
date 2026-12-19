@@ -1,4 +1,4 @@
-package service
+package sessions
 
 import (
 	"context"
@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/sessionrpc"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
@@ -16,7 +15,7 @@ import (
 )
 
 // ListSessionHandoffProjects 列出当前所有 Antigravity App 原生多目录项目，供跨端接力弹窗选择归属项目。
-func (s *StudioService) ListSessionHandoffProjects() []model.SessionHandoffProjectOption {
+func (s *Service) ListSessionHandoffProjects() []model.SessionHandoffProjectOption {
 	sharedDir := s.workspaceImportSharedDir()
 	if sharedDir == "" {
 		return []model.SessionHandoffProjectOption{}
@@ -30,7 +29,7 @@ func (s *StudioService) ListSessionHandoffProjects() []model.SessionHandoffProje
 
 // HandoffSession 将指定会话以全新双 UUID 只读克隆至目标宿主池（App/IDE/VS Code 共享库或 CLI），
 // 原会话保持完全只读不被修改，确保跨端续聊上下文完整且互不覆盖。
-func (s *StudioService) HandoffSession(req model.SessionHandoffRequest) (*model.SessionHandoffResult, error) {
+func (s *Service) HandoffSession(req model.SessionHandoffRequest) (*model.SessionHandoffResult, error) {
 	sessionID := strings.TrimSpace(req.SessionID)
 	if !session.IsValidSessionID(sessionID) || len(sessionID) != 36 {
 		return nil, fmt.Errorf("跨端接力仅支持标准 UUID 会话: %q", sessionID)
@@ -42,7 +41,7 @@ func (s *StudioService) HandoffSession(req model.SessionHandoffRequest) (*model.
 	if err != nil {
 		return nil, err
 	}
-	srcRoot, srcDBPath, err := locateSourceConversationDB(sessionID, sessionRoots(s))
+	srcRoot, srcDBPath, err := locateSourceConversationDB(sessionID, s.roots())
 	if err != nil {
 		return nil, err
 	}
@@ -108,12 +107,12 @@ func (s *StudioService) HandoffSession(req model.SessionHandoffRequest) (*model.
 	_ = session.WriteAnnotationTitleFile(targetCfg.rootDir, newCID, title, store.WriteFileAtomically)
 
 	delivered := 0
-	if req.Target == model.SessionHandoffTargetSharedApp && s.hostManager != nil && len(rawSummary) > 0 {
-		ctx, cancel := context.WithTimeout(s.operationContext(), sessionMutationTimeout)
-		delivered = sessionrpc.NewClient(s.hostManager.GetConnectRPCHandler()).BroadcastSessionSummaryUpdate(ctx, newCID, rawSummary)
+	if req.Target == model.SessionHandoffTargetSharedApp && s.Hosts != nil && len(rawSummary) > 0 {
+		ctx, cancel := context.WithTimeout(s.Tasks.OperationContext(), sessionMutationTimeout)
+		delivered = sessionrpc.NewClient(s.Hosts.GetConnectRPCHandler()).BroadcastSessionSummaryUpdate(ctx, newCID, rawSummary)
 		cancel()
 	}
-	s.sessionMgr.ClearWorkspaceState()
+	s.State.ClearWorkspaceState()
 
 	res := &model.SessionHandoffResult{
 		NewSessionID:    newCID,
@@ -176,17 +175,17 @@ func resolveHandoffTitle(requested string, srcSummary session.HandoffSummarySour
 	return strings.TrimSpace(srcSummary.Preview)
 }
 
-func (s *StudioService) handoffRuntimeDirs() (sharedDir, cliDir string, err error) {
-	for _, r := range s.sessionRootsOverride {
-		if r.sourceType == model.SessionSourceStandaloneApp && strings.TrimSpace(r.rootDir) != "" {
-			sharedDir = r.rootDir
+func (s *Service) handoffRuntimeDirs() (sharedDir, cliDir string, err error) {
+	for _, r := range s.RootsOverride {
+		if r.SourceType == model.SessionSourceStandaloneApp && strings.TrimSpace(r.RootDir) != "" {
+			sharedDir = r.RootDir
 		}
-		if r.sourceType == model.SessionSourceCLI && strings.TrimSpace(r.rootDir) != "" {
-			cliDir = r.rootDir
+		if r.SourceType == model.SessionSourceCLI && strings.TrimSpace(r.RootDir) != "" {
+			cliDir = r.RootDir
 		}
 	}
-	if sharedDir == "" && s.paths != nil {
-		sharedDir = s.paths.SharedRuntimeDir()
+	if sharedDir == "" && s.Paths != nil {
+		sharedDir = s.Paths.SharedRuntimeDir()
 	}
 	if sharedDir == "" {
 		return "", "", fmt.Errorf("未配置共享运行时目录")
@@ -197,11 +196,11 @@ func (s *StudioService) handoffRuntimeDirs() (sharedDir, cliDir string, err erro
 	return sharedDir, cliDir, nil
 }
 
-func locateSourceConversationDB(sessionID string, roots []sessionRoot) (rootDir, dbPath string, err error) {
+func locateSourceConversationDB(sessionID string, roots []session.Root) (rootDir, dbPath string, err error) {
 	for _, root := range roots {
-		candidate := session.ConversationDBPath(root.rootDir, sessionID)
-		if session.FileExists(candidate) && !session.LoadDeletedSessionIDs(root.rootDir)[sessionID] {
-			return root.rootDir, candidate, nil
+		candidate := session.ConversationDBPath(root.RootDir, sessionID)
+		if session.FileExists(candidate) && !session.LoadDeletedSessionIDs(root.RootDir)[sessionID] {
+			return root.RootDir, candidate, nil
 		}
 	}
 	return "", "", fmt.Errorf("未找到会话 %s 的 SQLite 对话文件（旧版 .pb 格式暂不支持跨端克隆）", sessionID)

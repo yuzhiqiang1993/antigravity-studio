@@ -220,7 +220,7 @@ func wireTopologyEvents(svc *StudioService) {
 					svc.quotaPoller.Wake()
 				}
 			}
-			enrichActiveSessionsTitles(svc, sessions)
+			svc.sessions().EnrichActiveSessions(sessions)
 			hud.NotifyInFlightHUD(svc.hudDeps(), sessions)
 			eventBus.EmitActiveSessions(sessions)
 		})

@@ -1,4 +1,4 @@
-package service
+package sessions
 
 import (
 	"context"
@@ -27,20 +27,20 @@ func (r *sessionReferences) add(id, source string) {
 	r.byID[id][source] = true
 }
 
-func collectSessionReferences(s *StudioService, parentCtx ...context.Context) sessionReferences {
+func collectSessionReferences(s *Service, parentCtx ...context.Context) sessionReferences {
 	return collectSessionReferencesWithSummaries(s, nil, parentCtx...)
 }
 
-func collectSessionReferencesWithSummaries(s *StudioService, summaries map[string]map[string]appSessionRow, parentCtx ...context.Context) sessionReferences {
+func collectSessionReferencesWithSummaries(s *Service, summaries map[string]map[string]appSessionRow, parentCtx ...context.Context) sessionReferences {
 	r := sessionReferences{byID: make(map[string]map[string]bool)}
-	baseCtx := s.operationContext()
+	baseCtx := s.Tasks.OperationContext()
 	if len(parentCtx) > 0 && parentCtx[0] != nil {
 		baseCtx = parentCtx[0]
 	}
 	ctx, cancel := context.WithTimeout(baseCtx, 10*time.Second)
 	defer cancel()
 
-	hostRefs := statedb.CollectHostStateReferences(ctx, &s.sessionMgr.StateRefCache)
+	hostRefs := statedb.CollectHostStateReferences(ctx, &s.State.StateRefCache)
 	r.incomplete = hostRefs.Incomplete
 	for id, sources := range hostRefs.ByID {
 		for src := range sources {
@@ -48,15 +48,15 @@ func collectSessionReferencesWithSummaries(s *StudioService, summaries map[strin
 		}
 	}
 
-	for _, root := range sessionRoots(s) {
+	for _, root := range s.roots() {
 		if ctx.Err() != nil {
 			r.incomplete = true
 			break
 		}
-		if root.sourceType != model.SessionSourceCLI {
+		if root.SourceType != model.SessionSourceCLI {
 			continue
 		}
-		cliIDs, cliErr := session.ReadCLIHistoryRefs(ctx, filepath.Join(root.rootDir, session.CLIHistoryName), &s.sessionMgr.CLIHistoryRefCache)
+		cliIDs, cliErr := session.ReadCLIHistoryRefs(ctx, filepath.Join(root.RootDir, session.CLIHistoryName), &s.State.CLIHistoryRefCache)
 		for _, id := range cliIDs {
 			r.add(id, model.SessionSourceCLI)
 		}
@@ -64,7 +64,7 @@ func collectSessionReferencesWithSummaries(s *StudioService, summaries map[strin
 			r.incomplete = true
 		}
 
-		dbPath := filepath.Join(root.rootDir, session.SummaryDBName)
+		dbPath := filepath.Join(root.RootDir, session.SummaryDBName)
 		rows, loaded := summaries[dbPath]
 		var err error
 		if !loaded {

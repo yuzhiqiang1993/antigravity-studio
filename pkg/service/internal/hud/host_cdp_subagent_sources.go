@@ -61,7 +61,7 @@ func applyHUDSubagentDiskEntries(parsed []session.SubagentDiskEntry, ensureState
 }
 
 func scanHUDSubagentDiskMetadata(s *Deps, convID string, nowMs int64, ensureState func(string) *hudSubagentWorkState) {
-	rootDirs := SessionRootDirs(s.sessionRoots())
+	rootDirs := session.RootDirs(s.sessionRoots())
 	quickStamp := session.ComputeSubagentDiskQuickStamp(rootDirs, convID)
 	if cached, ok := s.HUD.loadSubagentDiskCacheFresh(convID, quickStamp, nowMs); ok {
 		applyHUDSubagentDiskEntries(cached, ensureState)
