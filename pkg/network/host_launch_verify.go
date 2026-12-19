@@ -134,44 +134,38 @@ func verifyLoopbackAndGatewayCheck(
 	}
 }
 
-func verifyLaunchProxyTunnelCheck(
-	ctx context.Context,
-	targets HostLaunchProxyTargets,
-	probe OutboundProbe,
-	tcpProbe func(context.Context, string) bool,
-	sessionProbe func(context.Context, *url.URL, string, OutboundProbe) outboundProbeOutcome,
-) model.HostLaunchCheckItem {
-	switch targets.Status {
+func launchProxyPolicyCheck(status string) *model.HostLaunchCheckItem {
+	switch status {
 	case HostLaunchProxyStatusDisabled:
-		return model.HostLaunchCheckItem{
+		return &model.HostLaunchCheckItem{
 			ID:      "proxy_tunnel",
 			Status:  "skipped",
 			Summary: "未开启透传",
 			Detail:  "代理透传已关，启动时不注入代理变量",
 		}
 	case HostLaunchProxyStatusDirect:
-		return model.HostLaunchCheckItem{
+		return &model.HostLaunchCheckItem{
 			ID:      "proxy_tunnel",
 			Status:  "skipped",
 			Summary: "当前为直连模式",
 			Detail:  "出站代理设成了始终直连，启动时不注入代理变量",
 		}
 	case HostLaunchProxyStatusExcluded:
-		return model.HostLaunchCheckItem{
+		return &model.HostLaunchCheckItem{
 			ID:      "proxy_tunnel",
 			Status:  "skipped",
 			Summary: "代理项已手动移除",
 			Detail:  "HTTP_PROXY 和 HTTPS_PROXY 都已移除，启动时不注入代理变量",
 		}
 	case HostLaunchProxyStatusAuthSkipped:
-		return model.HostLaunchCheckItem{
+		return &model.HostLaunchCheckItem{
 			ID:      "proxy_tunnel",
 			Status:  "warn",
 			Summary: "带密码的代理已跳过",
 			Detail:  "手动代理含账号密码，为避免凭据写进环境变量，启动时不会注入",
 		}
 	case HostLaunchProxyStatusUnavailable:
-		return model.HostLaunchCheckItem{
+		return &model.HostLaunchCheckItem{
 			ID:      "proxy_tunnel",
 			Status:  "warn",
 			Summary: "没检测到可用 HTTP 代理",
@@ -179,6 +173,19 @@ func verifyLaunchProxyTunnelCheck(
 		}
 	}
 
+	return nil
+}
+
+func verifyLaunchProxyTunnelCheck(
+	ctx context.Context,
+	targets HostLaunchProxyTargets,
+	probe OutboundProbe,
+	tcpProbe func(context.Context, string) bool,
+	sessionProbe func(context.Context, *url.URL, string, OutboundProbe) outboundProbeOutcome,
+) model.HostLaunchCheckItem {
+	if item := launchProxyPolicyCheck(targets.Status); item != nil {
+		return *item
+	}
 	primaryRaw := strings.TrimSpace(targets.HTTPSProxyURL)
 	if primaryRaw == "" {
 		primaryRaw = strings.TrimSpace(targets.HTTPProxyURL)
@@ -207,11 +214,7 @@ func verifyLaunchProxyTunnelCheck(
 		}
 	}
 
-	target := strings.TrimRight(strings.TrimSpace(probe.BaseURL), "/")
-	if target == "" {
-		target = DefaultCloudCodeBaseURL
-	}
-	target += outboundProbePath
+	target := probe.targetURL()
 
 	outcome := sessionProbe(ctx, proxyURL, target, probe)
 	if outcome.err != "" {

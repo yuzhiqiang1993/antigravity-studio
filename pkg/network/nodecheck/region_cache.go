@@ -1,11 +1,11 @@
 package nodecheck
 
-import (
-	"context"
-	"time"
-)
+import "context"
 
-const maxConcurrentRegionLookups = 6
+const (
+	maxConcurrentRegionLookups = 6
+	maxCountryListAttempts     = 3
+)
 
 type exitRegionEntry struct {
 	done    chan struct{}
@@ -15,7 +15,7 @@ type exitRegionEntry struct {
 	ok      bool
 }
 
-func (r *run) acquireTermsSlot(ctx context.Context) bool {
+func (r *run) acquireTermsSlot(ctx context.Context) chan struct{} {
 	r.termsMu.Lock()
 	if r.termsSem == nil {
 		r.termsSem = make(chan struct{}, maxConcurrentRegionLookups)
@@ -24,18 +24,9 @@ func (r *run) acquireTermsSlot(ctx context.Context) bool {
 	r.termsMu.Unlock()
 	select {
 	case sem <- struct{}{}:
-		return true
+		return sem
 	case <-ctx.Done():
-		return false
-	}
-}
-
-func (r *run) releaseTermsSlot() {
-	r.termsMu.Lock()
-	sem := r.termsSem
-	r.termsMu.Unlock()
-	if sem != nil {
-		<-sem
+		return nil
 	}
 }
 
@@ -57,7 +48,7 @@ func (r *run) ensureCountries(ctx context.Context, p *Probe) []string {
 				return nil
 			}
 		}
-		if r.regionAttempts >= 3 || ctx.Err() != nil {
+		if r.regionAttempts >= maxCountryListAttempts || ctx.Err() != nil {
 			r.termsMu.Unlock()
 			return nil
 		}
@@ -80,8 +71,25 @@ func (r *run) ensureCountries(ctx context.Context, p *Probe) []string {
 	}
 }
 
-// checkRegion 按出口 IP 并发查询并去重复用地区结果：
-// 同一出口只查一次 Google Terms；不同出口最多 6 路并发；遇到 429 立即熔断未开始的查询。
+// claimExit 对同一出口复用已完成和在途的查询。限流后允许读缓存，禁止发起新查询。
+func (r *run) claimExit(exit string) (entry *exitRegionEntry, owner bool) {
+	r.termsMu.Lock()
+	defer r.termsMu.Unlock()
+	if existing := r.exitRegions[exit]; existing != nil {
+		return existing, false
+	}
+	if r.limited {
+		return nil, false
+	}
+	if r.exitRegions == nil {
+		r.exitRegions = make(map[string]*exitRegionEntry)
+	}
+	entry = &exitRegionEntry{done: make(chan struct{})}
+	r.exitRegions[exit] = entry
+	return entry, true
+}
+
+// checkRegion 按出口 IP 去重，遇到 429 时停止尚未发出的查询。
 func (r *run) checkRegion(ctx context.Context, p *Probe, c *candidate) {
 	countries := r.ensureCountries(ctx, p)
 	if len(countries) == 0 {
@@ -89,27 +97,17 @@ func (r *run) checkRegion(ctx context.Context, p *Probe, c *candidate) {
 		return
 	}
 
-	var entry *exitRegionEntry
-	var owner bool
+	var owned *exitRegionEntry
 	if c.exit != "" {
-		r.termsMu.Lock()
-		if r.exitRegions == nil {
-			r.exitRegions = make(map[string]*exitRegionEntry)
-		}
-		if existing, exists := r.exitRegions[c.exit]; exists {
-			entry = existing
-		} else if r.limited {
-			r.termsMu.Unlock()
+		entry, owner := r.claimExit(c.exit)
+		switch {
+		case entry == nil:
 			c.result.Status = "deferred"
 			return
-		} else {
-			entry = &exitRegionEntry{done: make(chan struct{})}
-			r.exitRegions[c.exit] = entry
-			owner = true
-		}
-		r.termsMu.Unlock()
-
-		if !owner {
+		case owner:
+			owned = entry
+			defer close(entry.done)
+		default:
 			select {
 			case <-entry.done:
 			case <-ctx.Done():
@@ -126,73 +124,50 @@ func (r *run) checkRegion(ctx context.Context, p *Probe, c *candidate) {
 		}
 	}
 
-	r.termsMu.Lock()
-	if r.limited {
-		if owner && entry != nil {
-			entry.limited = true
-			close(entry.done)
-		}
-		r.termsMu.Unlock()
-		c.result.Status = "deferred"
+	// 等待并发槽位期间，其他查询也可能已收到限流信号。
+	if r.deferIfLimited(c, owned) {
 		return
 	}
-	wait := time.Until(r.nextTerms)
-	r.termsMu.Unlock()
-
-	if wait > 0 {
-		select {
-		case <-ctx.Done():
-			if owner && entry != nil {
-				close(entry.done)
-			}
-			return
-		case <-time.After(wait):
-		}
-	}
-
-	if !r.acquireTermsSlot(ctx) {
-		if owner && entry != nil {
-			close(entry.done)
-		}
+	slots := r.acquireTermsSlot(ctx)
+	if slots == nil {
 		return
 	}
-	defer r.releaseTermsSlot()
-
-	r.termsMu.Lock()
-	if r.limited {
-		if owner && entry != nil {
-			entry.limited = true
-			close(entry.done)
-		}
-		r.termsMu.Unlock()
-		c.result.Status = "deferred"
+	defer func() { <-slots }()
+	if r.deferIfLimited(c, owned) {
 		return
 	}
-	r.termsMu.Unlock()
 
 	code, country, limited := p.Region(ctx)
-
 	r.termsMu.Lock()
 	if limited {
 		r.limited = true
 	}
-	if owner && entry != nil {
-		entry.code = code
-		entry.country = country
-		entry.limited = limited
-		entry.ok = !limited && (code != "" || country != "")
-		if !entry.ok && !limited {
+	if owned != nil {
+		owned.code, owned.country, owned.limited = code, country, limited
+		owned.ok = !limited && (code != "" || country != "")
+		if !owned.ok && !limited {
 			delete(r.exitRegions, c.exit)
 		}
-		close(entry.done)
 	}
 	r.termsMu.Unlock()
-
 	if limited {
 		c.result.Status = "region_limited"
 		return
 	}
 	applyRegionOutcome(c, code, country, countries)
+}
+
+func (r *run) deferIfLimited(c *candidate, owned *exitRegionEntry) bool {
+	r.termsMu.Lock()
+	limited := r.limited
+	r.termsMu.Unlock()
+	if limited {
+		if owned != nil {
+			owned.limited = true
+		}
+		c.result.Status = "deferred"
+	}
+	return limited
 }
 
 func applyRegionOutcome(c *candidate, code, country string, countries []string) {

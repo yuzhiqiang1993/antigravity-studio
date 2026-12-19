@@ -44,7 +44,6 @@ type run struct {
 	exitRegions    map[string]*exitRegionEntry
 	termsMu        sync.Mutex
 	termsSem       chan struct{}
-	nextTerms      time.Time
 	limited        bool
 	waitMu         sync.Mutex
 	waitExpired    bool

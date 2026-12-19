@@ -105,8 +105,6 @@ type OutboundProbe struct {
 }
 
 const (
-	// outboundProbePath Cloud Code 会话引导端点：宿主与网关都靠它加载模型与套餐。
-	outboundProbePath = CloudCodeLoadCodeAssistPath
 	// outboundProbeBody 与网关控制面请求保持一致的会话引导请求体。
 	outboundProbeBody = `{"metadata":{"ideType":"ANTIGRAVITY"}}`
 	// outboundProbeTimeout 单条路由的探测超时。
@@ -116,6 +114,14 @@ const (
 	// outboundProbeSnippetLimit 失败响应摘要的最大字符数。
 	outboundProbeSnippetLimit = 200
 )
+
+func (probe OutboundProbe) targetURL() string {
+	target := strings.TrimRight(strings.TrimSpace(probe.BaseURL), "/")
+	if target == "" {
+		target = DefaultCloudCodeBaseURL
+	}
+	return target + CloudCodeLoadCodeAssistPath
+}
 
 // TestOutboundProxy 用一次真实的 Cloud Code 会话验证出站代理链路。
 //
@@ -127,11 +133,7 @@ const (
 // 探测复用运行时选路（resolveGlobalProxyURL），确保测到的就是实际会走的出口；
 // 代理失败后的直连补测仅用于诊断，且严格受直连回退开关约束，不会在用户禁止直连时泄露流量。
 func (r *Registry) TestOutboundProxy(ctx context.Context, cfg model.OutboundProxyConfig, probe OutboundProbe, gatewayPort int) *model.OutboundProxyTestResult {
-	target := strings.TrimRight(strings.TrimSpace(probe.BaseURL), "/")
-	if target == "" {
-		target = DefaultCloudCodeBaseURL
-	}
-	target += outboundProbePath
+	target := probe.targetURL()
 
 	probeReq, err := http.NewRequest(http.MethodGet, target, nil)
 	if err != nil {
