@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { dialogRoot } from '../lib/dialogRoot';
 
 interface StudioModalBackdropProps {
   /** 弹窗是否可见（由外部控制受控状态，默认为 true） */
@@ -67,10 +68,7 @@ export const StudioModalBackdrop: React.FC<StudioModalBackdropProps> = ({
   if (!open) return null;
 
   // 优先挂载至专属顶层 #studio-dialog-root，兜底至 document.body
-  const mountTarget =
-    (typeof document !== 'undefined' &&
-      (document.getElementById('studio-dialog-root') || document.body)) ||
-    null;
+  const mountTarget = dialogRoot();
 
   if (!mountTarget) return null;
 

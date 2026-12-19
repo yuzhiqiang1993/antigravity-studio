@@ -64,25 +64,7 @@ export const StudioSwitch: React.FC<StudioSwitchProps> = ({
           : 'inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline) 42%, transparent)',
       }}
     >
-      <span
-        className={clsx(
-          'pointer-events-none inline-block rounded-full shadow-xs transition-all duration-200 ease-out',
-          'group-active:scale-x-125',
-          isSm ? 'h-3.5 w-3.5' : 'h-4 w-4'
-        )}
-        style={{
-          backgroundColor: checked
-            ? 'var(--md-sys-color-on-primary)'
-            : 'var(--md-sys-color-outline)',
-          transform: checked
-            ? isSm
-              ? 'translateX(16px)'
-              : 'translateX(19px)'
-            : isSm
-              ? 'translateX(2px)'
-              : 'translateX(3px)',
-        }}
-      />
+      <SwitchThumb checked={checked} small={isSm} />
     </button>
   );
 
@@ -117,3 +99,23 @@ export const StudioSwitch: React.FC<StudioSwitchProps> = ({
     </label>
   );
 };
+
+function SwitchThumb({ checked, small }: { checked: boolean; small: boolean }) {
+  const start = small ? 2 : 3;
+  const end = small ? 16 : 19;
+  return (
+    <span
+      className={clsx(
+        'pointer-events-none inline-block rounded-full shadow-xs transition-all duration-200 ease-out',
+        'group-active:scale-x-125',
+        small ? 'h-3.5 w-3.5' : 'h-4 w-4'
+      )}
+      style={{
+        backgroundColor: checked
+          ? 'var(--md-sys-color-on-primary)'
+          : 'var(--md-sys-color-outline)',
+        transform: `translateX(${checked ? end : start}px)`,
+      }}
+    />
+  );
+}

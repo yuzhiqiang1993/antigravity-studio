@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { dialogRoot } from '../../../components/lib/dialogRoot';
 import { ChevronDownIcon } from '../../../components/icons/StudioIcons';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { useTranslation } from '../../../i18n';
@@ -160,10 +161,7 @@ export const PoolQuotaAction: React.FC<PoolQuotaActionProps> = (props) => {
     });
   };
 
-  const portalTarget =
-    typeof document !== 'undefined'
-      ? document.getElementById('studio-dialog-root') || document.body
-      : null;
+  const portalTarget = dialogRoot();
 
   return (
     <div ref={triggerRef} className="relative max-w-full">
