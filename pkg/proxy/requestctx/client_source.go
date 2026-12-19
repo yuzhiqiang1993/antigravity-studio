@@ -109,12 +109,13 @@ type sessionSourceEntry struct {
 	proxyPort  int
 }
 
-type boundedSessionSourceCache struct {
+// SessionSourceCache 按会话与端口对缓存最近一次确认的宿主来源。
+type SessionSourceCache struct {
 	mu      sync.RWMutex
 	entries map[string]sessionSourceEntry
 }
 
-func (c *boundedSessionSourceCache) Load(key string) (sessionSourceEntry, bool) {
+func (c *SessionSourceCache) Load(key string) (sessionSourceEntry, bool) {
 	if key == "" {
 		return sessionSourceEntry{}, false
 	}
@@ -124,7 +125,7 @@ func (c *boundedSessionSourceCache) Load(key string) (sessionSourceEntry, bool) 
 	return val, ok && val.client != ""
 }
 
-func (c *boundedSessionSourceCache) Store(key string, val sessionSourceEntry) {
+func (c *SessionSourceCache) Store(key string, val sessionSourceEntry) {
 	if key == "" || val.client == "" {
 		return
 	}
@@ -146,76 +147,14 @@ func (c *boundedSessionSourceCache) Store(key string, val sessionSourceEntry) {
 	c.mu.Unlock()
 }
 
-func (c *boundedSessionSourceCache) Clear() {
+func (c *SessionSourceCache) Clear() {
 	c.mu.Lock()
 	clear(c.entries)
 	c.mu.Unlock()
 }
 
-var (
-	sessionSourceCache boundedSessionSourceCache // sessionID (lowercase) -> clientSource
-
-	parentSessionResolverMu     sync.RWMutex
-	globalParentSessionResolver func(string) string = model.ParseParentSessionID
-
-	clientSourceResolverMu     sync.RWMutex
-	globalClientSourceResolver ClientSourceResolver
-)
-
-// ClearSessionSourceCache 清空全局会话来源缓存。
-func ClearSessionSourceCache() {
-	sessionSourceCache.Clear()
-}
-
-// SetDefaultClientSourceResolver 注入全局默认宿主来源探测器（由组合根在启动时装配）。
-func SetDefaultClientSourceResolver(resolver ClientSourceResolver) {
-	clientSourceResolverMu.Lock()
-	defer clientSourceResolverMu.Unlock()
-	globalClientSourceResolver = resolver
-}
-
-// GetClientSourceResolver 读取全局默认宿主来源探测器。
-func GetClientSourceResolver() ClientSourceResolver {
-	clientSourceResolverMu.RLock()
-	defer clientSourceResolverMu.RUnlock()
-	return globalClientSourceResolver
-}
-
-// SetDefaultParentSessionResolver 注入全局默认父会话解析器（供 DetectClientSource / DetectIsSubagent 使用）
-func SetDefaultParentSessionResolver(resolver func(string) string) {
-	parentSessionResolverMu.Lock()
-	defer parentSessionResolverMu.Unlock()
-	if resolver == nil {
-		globalParentSessionResolver = model.ParseParentSessionID
-		return
-	}
-	globalParentSessionResolver = resolver
-}
-
-// ResolveGlobalParentSession 使用全局默认父会话解析器解析父会话 ID，未命中时回退约定格式解析。
-func ResolveGlobalParentSession(sessionID string) string {
-	parentSessionResolverMu.RLock()
-	resolver := globalParentSessionResolver
-	parentSessionResolverMu.RUnlock()
-	if resolver != nil {
-		if res := strings.TrimSpace(resolver(sessionID)); res != "" {
-			return res
-		}
-	}
-	return model.ParseParentSessionID(sessionID)
-}
-
-// DetectClientSource 精准探测请求发起方宿主身份（使用包级默认探测器）。
-func DetectClientSource(r *http.Request, sessionIDOpt ...string) string {
-	sessionID := ""
-	if len(sessionIDOpt) > 0 {
-		sessionID = sessionIDOpt[0]
-	}
-	return DetectClientSourceWithResolvers(r, sessionID, nil, nil)
-}
-
-// DetectClientSourceWithResolvers 使用显式注入的探测器探测请求来源，零值时回退包级默认解析器。
-func DetectClientSourceWithResolvers(
+// Detect 使用当前网关的宿主探测器和会话缓存。不同网关不共享来源证据。
+func (c *SessionSourceCache) Detect(
 	r *http.Request,
 	rawSessionID string,
 	sourceResolver ClientSourceResolver,
@@ -235,22 +174,22 @@ func DetectClientSourceWithResolvers(
 
 	// 1. 显式客户端声明 Header（最高优先级）
 	for _, key := range []string{"X-Antigravity-Client", "X-Client-Type", "X-Client-Name"} {
-		if c := r.Header.Get(key); c != "" {
-			return cacheAndReturn(sessionID, NormalizeClientName(c))
+		if client := r.Header.Get(key); client != "" {
+			return c.cacheAndReturn(sessionID, NormalizeClientName(client))
 		}
 	}
 	// 2. Codeium / IDE 内部特征
 	if r.Header.Get("x-codeium-csrf-token") != "" {
-		return cacheAndReturn(sessionID, "Antigravity IDE")
+		return c.cacheAndReturn(sessionID, "Antigravity IDE")
 	}
 	// 3. User-Agent 精准匹配（明确非歧义宿主优先短路）
 	ua := r.UserAgent()
 	lower := strings.ToLower(ua)
 	if client := detectClientSourceFromUA(ua, lower); client != "" {
-		return cacheAndReturn(sessionID, client)
+		return c.cacheAndReturn(sessionID, client)
 	}
 	// 4-5. 实时连接进程反查优先，端口不可反查时回退会话缓存与 VS Code 状态库
-	if resolved := resolveClientSourceBySessionOrPort(r, sessionID, sourceResolver, parentResolver); resolved != "" {
+	if resolved := c.resolveClientSourceBySessionOrPort(r, sessionID, sourceResolver, parentResolver); resolved != "" {
 		return resolved
 	}
 	// 7. 歧义客户端（包含 antigravity/hub/、antigravity-app 等）：保底为 Antigravity App
@@ -294,16 +233,13 @@ func detectClientSourceFromUA(ua, lower string) string {
 	}
 }
 
-func resolveClientSourceBySessionOrPort(
+func (c *SessionSourceCache) resolveClientSourceBySessionOrPort(
 	r *http.Request,
 	sessionID string,
 	sourceResolver ClientSourceResolver,
 	parentResolver func(string) string,
 ) string {
 	resolver := sourceResolver
-	if resolver == nil {
-		resolver = GetClientSourceResolver()
-	}
 
 	parentResolved := false
 	parentSessionID := ""
@@ -316,7 +252,7 @@ func resolveClientSourceBySessionOrPort(
 			parentSessionID = strings.ToLower(strings.TrimSpace(parentResolver(sessionID)))
 		}
 		if parentSessionID == "" {
-			parentSessionID = strings.ToLower(strings.TrimSpace(ResolveGlobalParentSession(sessionID)))
+			parentSessionID = strings.ToLower(strings.TrimSpace(model.ParseParentSessionID(sessionID)))
 		}
 		return parentSessionID
 	}
@@ -326,12 +262,12 @@ func resolveClientSourceBySessionOrPort(
 			return
 		}
 		entry := sessionSourceEntry{client: client, remotePort: remotePort, proxyPort: proxyPort}
-		if prev, ok := sessionSourceCache.Load(sessionID); ok && prev == entry {
+		if prev, ok := c.Load(sessionID); ok && prev == entry {
 			return
 		}
-		sessionSourceCache.Store(sessionID, entry)
+		c.Store(sessionID, entry)
 		if parentID := resolveParent(); parentID != "" {
-			sessionSourceCache.Store(parentID, entry)
+			c.Store(parentID, entry)
 		}
 	}
 
@@ -360,7 +296,7 @@ func resolveClientSourceBySessionOrPort(
 		// 无 ConnContext（如单测直接调用 Handler）：仅当远端与网关端口完全一致时复用会话缓存，
 		// 端口变化视作新连接，重新反查并覆盖刷新会话缓存。
 		if sessionID != "" {
-			if entry, ok := sessionSourceCache.Load(sessionID); ok && entry.remotePort == remotePort && entry.proxyPort == proxyPort {
+			if entry, ok := c.Load(sessionID); ok && entry.remotePort == remotePort && entry.proxyPort == proxyPort {
 				return entry.client
 			}
 		}
@@ -373,12 +309,12 @@ func resolveClientSourceBySessionOrPort(
 	// 5. 兜底回退：仅当当前连接无法反查进程（如短连接已关闭、无 RemoteAddr 或孤儿进程）时，
 	//    才回退历史会话缓存与 VS Code 状态库线索。
 	if sessionID != "" {
-		if entry, ok := sessionSourceCache.Load(sessionID); ok {
+		if entry, ok := c.Load(sessionID); ok {
 			return entry.client
 		}
 		if parentID := resolveParent(); parentID != "" {
-			if entry, ok := sessionSourceCache.Load(parentID); ok {
-				sessionSourceCache.Store(sessionID, sessionSourceEntry{client: entry.client})
+			if entry, ok := c.Load(parentID); ok {
+				c.Store(sessionID, sessionSourceEntry{client: entry.client})
 				return entry.client
 			}
 		}
@@ -405,9 +341,9 @@ func extractProxyPort(r *http.Request) int {
 	return model.DefaultGoProxyPort
 }
 
-func cacheAndReturn(sessionID, clientName string) string {
+func (c *SessionSourceCache) cacheAndReturn(sessionID, clientName string) string {
 	if sessionID != "" {
-		sessionSourceCache.Store(sessionID, sessionSourceEntry{client: clientName})
+		c.Store(sessionID, sessionSourceEntry{client: clientName})
 	}
 	return clientName
 }

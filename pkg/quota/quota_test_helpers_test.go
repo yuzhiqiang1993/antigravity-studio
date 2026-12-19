@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
@@ -21,6 +22,21 @@ func TestMain(m *testing.M) {
 	network.SetCloudCodeHostVersion("2.34.0")
 	pollerBgJitterFn = nil
 	os.Exit(m.Run())
+}
+
+func TestQuotaTransportMessageCannotTriggerAuthRetry(t *testing.T) {
+	registry := network.NewRegistry()
+	defer registry.Close()
+	cause := errors.New("proxy on port 4010 reports UNAUTHENTICATED in its log")
+	registry.GlobalAPIClient().Transport = quotaRoundTripFunc(func(*http.Request) (*http.Response, error) { return nil, cause })
+	f := NewFetcher(func(context.Context, string) (string, error) {
+		t.Fatal("transport message triggered a token refresh")
+		return "", nil
+	}, registry, func() string { return "fixture" })
+	_, err := f.FetchAccountQuotaContext(t.Context(), model.AccountInfo{ID: "test", Tokens: model.OAuthTokens{AccessToken: "access", RefreshToken: "refresh", ExpiryTimestamp: time.Now().Add(time.Hour).UnixMilli()}})
+	if !errors.Is(err, cause) {
+		t.Fatalf("lost upstream error: %v", err)
+	}
 }
 
 func TestQuotaProjectWriteFailureStopsFetch(t *testing.T) {
@@ -49,7 +65,7 @@ func TestQuotaProjectWriteFailureStopsFetch(t *testing.T) {
 	}, nil, func() string { return "fixture" })
 	f.SetProjectIDResolvedCallback(accounts.UpdateCloudCodeProjectID)
 	calls := 0
-	f.httpClient.Transport = quotaRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+	f.clientRegistry.GlobalAPIClient().Transport = quotaRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		calls++
 		if req.URL.Path != "/v1internal:loadCodeAssist" {
 			t.Fatalf("continued after write failed: %s", req.URL.Path)
@@ -246,14 +262,14 @@ func TestFetcherStrictUserAgentMissingProjectAndFreeNoDoubleCall(t *testing.T) {
 		}()
 		t.Setenv(network.EnvCloudCodeURL, "")
 		fetcher := NewFetcher(nil, nil)
-		fetcher.httpClient = &http.Client{Transport: quotaRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		fetcher.clientRegistry.GlobalAPIClient().Transport = quotaRoundTripFunc(func(r *http.Request) (*http.Response, error) {
 			calls.Add(1)
 			return &http.Response{
 				StatusCode: http.StatusTooManyRequests,
 				Header:     make(http.Header),
 				Body:       io.NopCloser(strings.NewReader(`{"error":"rate limited"}`)),
 			}, nil
-		})}
+		})
 		_, err := fetcher.FetchAccountQuota(model.AccountInfo{
 			ID:     "acc-429",
 			Tokens: model.OAuthTokens{AccessToken: "tok"},
@@ -273,7 +289,7 @@ func TestFetcherStrictUserAgentMissingProjectAndFreeNoDoubleCall(t *testing.T) {
 		}
 		var modelCalls atomic.Int32
 		fetcher := NewFetcher(nil, nil)
-		fetcher.httpClient = &http.Client{Transport: quotaRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		fetcher.clientRegistry.GlobalAPIClient().Transport = quotaRoundTripFunc(func(r *http.Request) (*http.Response, error) {
 			if r.URL.Host != network.DefaultCloudCodeHost {
 				t.Fatalf("unexpected upstream host %q, want %q", r.URL.Host, network.DefaultCloudCodeHost)
 			}
@@ -291,7 +307,7 @@ func TestFetcherStrictUserAgentMissingProjectAndFreeNoDoubleCall(t *testing.T) {
 				t.Fatalf("unexpected path %q", r.URL.Path)
 				return nil, nil
 			}
-		})}
+		})
 		snap, err := fetcher.FetchAccountQuota(model.AccountInfo{
 			ID:     "acc-daily-retry",
 			Tokens: model.OAuthTokens{AccessToken: "tok"},

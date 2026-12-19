@@ -11,6 +11,23 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
+// HTTPStatusError 保留上游响应状态和原始错误链，供鉴权重试、筛查和网络诊断判定。
+type HTTPStatusError struct {
+	StatusCode int
+	Cause      error
+}
+
+func (e *HTTPStatusError) Error() string             { return e.Cause.Error() }
+func (e *HTTPStatusError) Unwrap() error             { return e.Cause }
+func (e *HTTPStatusError) HTTPStatus() int           { return e.StatusCode }
+func (e *UpstreamNodeError) HTTPStatus() int         { return e.StatusCode }
+func (e *CloudCodeProjectHTTPError) HTTPStatus() int { return e.StatusCode }
+
+func HasHTTPStatus(err error, status int) bool {
+	var response interface{ HTTPStatus() int }
+	return errors.As(err, &response) && response.HTTPStatus() == status
+}
+
 // ErrCloudCodeInsufficientScope 表示令牌缺少当前接口的授权范围，不表示凭据撤销或节点故障。
 var ErrCloudCodeInsufficientScope = errors.New("Access Token 授权范围不足 (ACCESS_TOKEN_SCOPE_INSUFFICIENT)")
 

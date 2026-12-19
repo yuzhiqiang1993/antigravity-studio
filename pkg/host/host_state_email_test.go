@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/ownership"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/statedb"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
@@ -21,7 +22,7 @@ func TestHostManagerReadHostActiveEmailFromStateDB(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if email, err := NewHostManager().readHostActiveEmailContext(context.Background(), model.HostTypeIDE, nil); err != nil || email != nil {
+	if email, err := NewHostManager(ownership.NewHostOwnershipStore(t.TempDir())).readHostActiveEmailContext(context.Background(), model.HostTypeIDE, nil); err != nil || email != nil {
 		t.Fatalf("missing account database: email=%v err=%v", email, err)
 	}
 
@@ -38,7 +39,7 @@ func TestHostManagerReadHostActiveEmailFromStateDB(t *testing.T) {
 	if _, err := db.Exec("CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT); INSERT INTO ItemTable VALUES ('antigravityUnifiedStateSync.userStatus', ?)", valid); err != nil {
 		t.Fatal(err)
 	}
-	email, err := NewHostManager().readHostActiveEmailContext(context.Background(), model.HostTypeIDE, nil)
+	email, err := NewHostManager(ownership.NewHostOwnershipStore(t.TempDir())).readHostActiveEmailContext(context.Background(), model.HostTypeIDE, nil)
 	if err != nil || email == nil || *email != "fixture@example.com" {
 		t.Fatalf("readHostActiveEmailContext(ide) = (%v, %v), want fixture@example.com", email, err)
 	}
@@ -58,7 +59,7 @@ func TestHostManagerReadHostActiveEmailFromStateDB(t *testing.T) {
 	if _, err := vsDB.Exec(`CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT); INSERT INTO ItemTable VALUES ('google.google-antigravity', '{"antigravity-storage":{"agy.onboarding.lastLoginUsername":"vscode.user@example.com"}}')`); err != nil {
 		t.Fatal(err)
 	}
-	extEmail, err := NewHostManager().readHostActiveEmailContext(context.Background(), model.HostTypeExtension, &hostScan{})
+	extEmail, err := NewHostManager(ownership.NewHostOwnershipStore(t.TempDir())).readHostActiveEmailContext(context.Background(), model.HostTypeExtension, &hostScan{})
 	if err != nil || extEmail == nil || *extEmail != "vscode.user@example.com" {
 		t.Fatalf("readHostActiveEmailContext(extension) = (%v, %v), want vscode.user@example.com", extEmail, err)
 	}

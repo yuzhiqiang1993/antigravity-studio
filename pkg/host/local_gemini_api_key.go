@@ -141,7 +141,7 @@ func (m *HostManager) DetectLocalGeminiAPIKeyContext(ctx context.Context, hostTy
 	runtimeActive := false
 	if m != nil {
 		if scan, err := m.scanHostsContext(ctx); err == nil && scan != nil {
-			if info, lsErr := probeLanguageServerUserStatusFromSnapshotContext(ctx, string(model.HostTypeApp), scan.processes); lsErr == nil && info != nil {
+			if info, lsErr := m.probeLanguageServerUserStatusFromSnapshotContext(ctx, string(model.HostTypeApp), scan.processes); lsErr == nil && info != nil {
 				runtimeActive = info.IsUsingLocalGeminiAPIKey
 			}
 		}
@@ -165,7 +165,7 @@ func (m *HostManager) ClearLocalGeminiAPIKeyContext(ctx context.Context, hostTyp
 	scan, runtimeErr := m.scanHostsContext(ctx)
 	if runtimeErr == nil {
 		var cleared bool
-		cleared, runtimeErr = clearLanguageServerLocalGeminiAPIKeyContext(ctx, norm, scan.processes)
+		cleared, runtimeErr = m.clearLanguageServerLocalGeminiAPIKeyContext(ctx, norm, scan.processes)
 		if runtimeErr == nil && !cleared && len(scan.pidsFor(norm)) > 0 {
 			runtimeErr = errors.New("未找到运行中宿主的语言服务")
 		}

@@ -20,18 +20,17 @@ import (
 
 const languageServerServicePathPrefix = "/exa.language_server_pb.LanguageServerService/"
 
-// sharedLoopbackLSClient 供本地环回 Language Server ConnectRPC 探活复用的共享客户端，
-// 避免每次探测都新建 http.Transport 连接池。
-var sharedLoopbackLSClient = &http.Client{
-	Timeout: lsProbeTimeout,
-	Transport: &http.Transport{
-		Proxy:               nil,
-		TLSClientConfig:     &tls.Config{InsecureSkipVerify: true}, // 仅本地环回 127.0.0.1
-		DialContext:         (&net.Dialer{Timeout: lsProbeTimeout}).DialContext,
-		MaxIdleConns:        16,
-		MaxIdleConnsPerHost: 4,
-		IdleConnTimeout:     30 * time.Second,
-	},
+// 语言服务只连接本机环回地址，连接池与处理器同生命周期，不使用出站代理。
+func newLanguageServerClient(timeout time.Duration) *http.Client {
+	return &http.Client{
+		Timeout: timeout,
+		Transport: &http.Transport{
+			Proxy:           nil,
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, // 仅本地环回 127.0.0.1
+			DialContext:     (&net.Dialer{Timeout: lsProbeTimeout}).DialContext,
+			MaxIdleConns:    16, MaxIdleConnsPerHost: 4, IdleConnTimeout: 30 * time.Second,
+		},
+	}
 }
 
 // ErrConnectRPCResponseTooLarge 表示 ConnectRPC 响应超出大小上限。
@@ -44,7 +43,7 @@ func DoLanguageServerConnectRPC(
 	method, csrfToken string, body []byte, maxResponseBytes int64,
 ) (int, []byte, error) {
 	if client == nil {
-		client = sharedLoopbackLSClient
+		return 0, nil, errors.New("未配置语言服务环回客户端")
 	}
 	if scheme == "" {
 		scheme = "http"
@@ -136,19 +135,13 @@ type ConnectRPCHandler struct {
 }
 
 func NewConnectRPCHandler() *ConnectRPCHandler {
-	transport := &http.Transport{
-		TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, // 语言服务自签名证书容错
-	}
 	return &ConnectRPCHandler{
 		endpointCache:         make(map[int]ActiveLSEndpoint),
 		lastInjected:          make(map[int]time.Time),
 		lastInjectedPort:      make(map[int]int),
 		lastInjectedCandidate: make(map[int]LSCandidate),
 		authUnsupported:       make(map[int]LSCandidate),
-		httpClient: &http.Client{
-			Transport: transport,
-			Timeout:   2 * time.Second,
-		},
+		httpClient:            newLanguageServerClient(2 * time.Second),
 	}
 }
 

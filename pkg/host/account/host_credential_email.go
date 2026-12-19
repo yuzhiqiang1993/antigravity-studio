@@ -12,7 +12,9 @@ import (
 
 const systemCredentialEmailCacheTTL = 5 * time.Second
 
-type systemCredentialEmailCacheState struct {
+// SystemCredentials 持有当前实例的系统凭据后端和只读邮箱缓存。切号与 HUD 共用。
+type SystemCredentials struct {
+	store   SystemCredentialStore
 	mu      sync.Mutex
 	email   string
 	expires time.Time
@@ -28,17 +30,17 @@ type appStorageEmailCacheEntry struct {
 	modTime time.Time
 }
 
-var (
-	sysCredEmailCache    systemCredentialEmailCacheState
-	appStorageEmailCache sync.Map // path -> appStorageEmailCacheEntry
-)
+var appStorageEmailCache sync.Map // path -> appStorageEmailCacheEntry
 
-// InvalidateSystemCredentialEmailCache 在切号写入或恢复系统级凭据后清空短期邮箱缓存。
-func InvalidateSystemCredentialEmailCache() {
-	sysCredEmailCache.mu.Lock()
-	sysCredEmailCache.email = ""
-	sysCredEmailCache.expires = time.Time{}
-	sysCredEmailCache.mu.Unlock()
+func NewSystemCredentials(store SystemCredentialStore) *SystemCredentials {
+	return &SystemCredentials{store: store}
+}
+
+func (c *SystemCredentials) invalidateEmail() {
+	c.mu.Lock()
+	c.email = ""
+	c.expires = time.Time{}
+	c.mu.Unlock()
 }
 
 func readAppStorageEmailWithTime() (string, time.Time) {
@@ -78,37 +80,37 @@ func readAppStorageEmailFromPath(path string) (string, time.Time) {
 	return cleaned, modTime
 }
 
-func readCachedSystemCredentialEmail(ctx context.Context) string {
-	if DefaultSystemCredentialStore == nil {
+func (c *SystemCredentials) readCachedSystemCredentialEmail(ctx context.Context) string {
+	if c == nil || c.store == nil {
 		return ""
 	}
 	now := time.Now()
-	sysCredEmailCache.mu.Lock()
-	if now.Before(sysCredEmailCache.expires) {
-		cached := sysCredEmailCache.email
-		sysCredEmailCache.mu.Unlock()
+	c.mu.Lock()
+	if now.Before(c.expires) {
+		cached := c.email
+		c.mu.Unlock()
 		return cached
 	}
-	sysCredEmailCache.mu.Unlock()
+	c.mu.Unlock()
 
 	var (
 		snap *SystemCredentialSnapshot
 		err  error
 	)
-	if reader, ok := DefaultSystemCredentialStore.(systemCredentialReader); ok {
+	if reader, ok := c.store.(systemCredentialReader); ok {
 		snap, err = reader.Read(ctx)
 	} else {
-		snap, err = DefaultSystemCredentialStore.Capture(ctx)
+		snap, err = c.store.Capture(ctx)
 	}
 	if err != nil || snap == nil {
 		return ""
 	}
 	defer snap.Clear()
 	if !snap.Existed || len(snap.OriginalBytes) == 0 {
-		sysCredEmailCache.mu.Lock()
-		sysCredEmailCache.email = ""
-		sysCredEmailCache.expires = time.Now().Add(systemCredentialEmailCacheTTL)
-		sysCredEmailCache.mu.Unlock()
+		c.mu.Lock()
+		c.email = ""
+		c.expires = time.Now().Add(systemCredentialEmailCacheTTL)
+		c.mu.Unlock()
 		return ""
 	}
 
@@ -117,16 +119,16 @@ func readCachedSystemCredentialEmail(ctx context.Context) string {
 	if ok && model.IsValidAccountEmail(email) {
 		cleaned = strings.ToLower(strings.TrimSpace(email))
 	}
-	sysCredEmailCache.mu.Lock()
-	sysCredEmailCache.email = cleaned
-	sysCredEmailCache.expires = time.Now().Add(systemCredentialEmailCacheTTL)
-	sysCredEmailCache.mu.Unlock()
+	c.mu.Lock()
+	c.email = cleaned
+	c.expires = time.Now().Add(systemCredentialEmailCacheTTL)
+	c.mu.Unlock()
 	return cleaned
 }
 
 // ReadConfiguredHostEmail 只读读取指定宿主本地或系统凭据库记录的登录邮箱（带文件戳与短期内存缓存），
 // 供已建立 CDP 连接的宿主在无命令行 CSRF 令牌（如 Antigravity App 2.34+）时回退识别当前登录身份。
-func ReadConfiguredHostEmail(ctx context.Context, hostType model.HostType) string {
+func (c *SystemCredentials) ReadConfiguredHostEmail(ctx context.Context, hostType model.HostType) string {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -143,7 +145,7 @@ func ReadConfiguredHostEmail(ctx context.Context, hostType model.HostType) strin
 		if email, _ := readAppStorageEmailWithTime(); email != "" {
 			return strings.ToLower(email)
 		}
-		if email := readCachedSystemCredentialEmail(ctx); email != "" {
+		if email := c.readCachedSystemCredentialEmail(ctx); email != "" {
 			return email
 		}
 		if p := readStateDbProfile(ctx, model.HostTypeApp); p != nil {
@@ -153,7 +155,7 @@ func ReadConfiguredHostEmail(ctx context.Context, hostType model.HostType) strin
 			return strings.ToLower(strings.TrimSpace(p.Email))
 		}
 	case model.HostTypeCLI:
-		if email := readCachedSystemCredentialEmail(ctx); email != "" {
+		if email := c.readCachedSystemCredentialEmail(ctx); email != "" {
 			return email
 		}
 		if p := readAppCliCredentialProfile(); p != nil {

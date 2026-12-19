@@ -103,9 +103,6 @@ func TestHostLauncherInjectsProxyEnvOnlyWhenResolverReturnsURL(t *testing.T) {
 	}
 	dir := t.TempDir()
 	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(dir, "receipts"))
-	previous := ownership.GetDefaultOwnershipStore()
-	ownership.SetDefaultOwnershipStoreForTest(ownershipStore)
-	t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
 
 	t.Setenv("HTTP_PROXY", "")
 	t.Setenv("HTTPS_PROXY", "")
@@ -115,7 +112,7 @@ func TestHostLauncherInjectsProxyEnvOnlyWhenResolverReturnsURL(t *testing.T) {
 	exe := filepath.Join(dir, "antigravity-fixture")
 	pathFixture(t, exe, []byte("#!/bin/sh\nprintf '%s|%s|%s\\n' \"${HTTP_PROXY-unset}\" \"${HTTPS_PROXY-unset}\" \"${NO_PROXY-unset}\" > \""+outFile+"\"\n"), 0700)
 
-	manager := &ProcessManager{}
+	manager := NewProcessManager(ownershipStore)
 	manager.SetCustomPaths(map[string]string{"app": exe})
 	manager.SetLaunchProxyEnvResolver(func(context.Context) (string, string) {
 		return "http://127.0.0.1:6152", "http://127.0.0.1:6153"

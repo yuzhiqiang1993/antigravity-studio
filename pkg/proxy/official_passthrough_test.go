@@ -103,7 +103,7 @@ func TestOfficialDisabledHostCredentials(t *testing.T) {
 				t.Cleanup(s.clientRegistry.CloseAll)
 				s.clientRegistry.GlobalAPIClient().Transport = transport
 				s.clientRegistry.GetGatewayClient(nil).Transport = transport
-				s.httpClient = s.buildHttpClientWithRegistry(s.clientRegistry)
+				s.httpClient = s.clientRegistry.GlobalAPIClient()
 				body := `{"metadata":{"ideType":"ANTIGRAVITY"}}`
 				if strings.Contains(entry.path, "generateContent") {
 					body = `{"model":"claude-sonnet-4"}`
@@ -464,20 +464,14 @@ func TestObserveIncomingHostAccountResolvesExactAndOAuthTokens(t *testing.T) {
 }
 
 func TestOfficialChatSessionCachesClientSourceWithoutRepeatedPortProbe(t *testing.T) {
-	requestctx.ClearSessionSourceCache()
-	t.Cleanup(requestctx.ClearSessionSourceCache)
-
 	var portProbes atomic.Int32
-	previous := requestctx.GetClientSourceResolver()
-	requestctx.SetDefaultClientSourceResolver(requestctx.ClientSourceDetectors{
+	s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+	s.SetClientSourceResolver(requestctx.ClientSourceDetectors{
 		ResolvePortClientFn: func(int, int) string {
 			portProbes.Add(1)
 			return "Antigravity IDE"
 		},
 	})
-	t.Cleanup(func() { requestctx.SetDefaultClientSourceResolver(previous) })
-
-	s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
 	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
 		return &http.Response{
 			StatusCode: http.StatusOK,
@@ -505,9 +499,6 @@ func TestOfficialChatSessionCachesClientSourceWithoutRepeatedPortProbe(t *testin
 }
 
 func TestOfficialChatSessionRefreshesClientSourceAcrossHostSwitch(t *testing.T) {
-	requestctx.ClearSessionSourceCache()
-	t.Cleanup(requestctx.ClearSessionSourceCache)
-
 	const (
 		parentSessionID = "036bcb47-3bc1-4e6d-a13e-0b9b2e60e6c7"
 		subSessionID    = "fb14a98e-9bed-4809-8e5d-d13f18cdc198"

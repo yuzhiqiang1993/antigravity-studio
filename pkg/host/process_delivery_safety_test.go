@@ -71,9 +71,9 @@ func TestUnknownHubsDoNotBlockConfirmedProxyTargets(t *testing.T) {
 	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(key, home)
 	}
-	previous := ownership.GetDefaultOwnershipStore()
-	ownership.SetDefaultOwnershipStoreForTest(ownership.NewHostOwnershipStore(filepath.Join(home, "receipts")))
-	t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
+
+	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
+
 	fakeOwnershipEnvironment(t, "", false)
 	for _, target := range []model.HostType{model.HostTypeIDE, model.HostTypeExtension} {
 		for _, reverse := range []bool{false, true} {
@@ -100,7 +100,7 @@ func TestUnknownHubsDoNotBlockConfirmedProxyTargets(t *testing.T) {
 						t.Fatalf("PID %d owner=%q/%v, want %q/%v", process.PID, owner, known, want, wantKnown)
 					}
 				}
-				manager := NewHostManager()
+				manager := NewHostManager(ownershipStore)
 				manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) { return snapshots, nil }
 				targetPID := 40
 				if target == model.HostTypeExtension {
@@ -120,7 +120,7 @@ func TestUnknownHubsDoNotBlockConfirmedProxyTargets(t *testing.T) {
 					t.Fatalf("disconnect: %v", err)
 				}
 				assertDelivery(DefaultCloudCodeEndpoint)
-				if hosts := activeIntegrationHosts(manager.ownership()); len(hosts) != 0 {
+				if hosts := activeIntegrationHosts(manager.ownershipStore); len(hosts) != 0 {
 					t.Fatalf("disconnect retained receipts: %v", hosts)
 				}
 			})
@@ -134,12 +134,10 @@ func TestUnknownHubWithoutConfirmedLanguageServer(t *testing.T) {
 		t.Setenv(key, home)
 	}
 	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
-	previous := ownership.GetDefaultOwnershipStore()
-	ownership.SetDefaultOwnershipStoreForTest(ownershipStore)
-	t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
+
 	fakeOwnershipEnvironment(t, "", false)
 	snapshots := []ProcessSnapshot{{PID: 30, PPID: 99, CommandLine: `/tmp/agy --hub --csrf_token=fixture`, executablePath: `/tmp/agy`, startTime: 200}}
-	manager := NewHostManager()
+	manager := NewHostManager(ownershipStore)
 	manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) { return snapshots, nil }
 	assertDelivery := fakeTargetProxyDelivery(t, manager, 0)
 	ctx := context.Background()
@@ -189,15 +187,13 @@ func TestRestoreRunningHostWithoutLanguageServer(t *testing.T) {
 				}
 				t.Setenv("ANTIGRAVITY_STUDIO_CONFIG_PATH", filepath.Join(home, "config.json"))
 				ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
-				previous := ownership.GetDefaultOwnershipStore()
-				ownership.SetDefaultOwnershipStoreForTest(ownershipStore)
-				t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
+
 				fakeOwnershipEnvironment(t, "", false)
 				canonical := host
 				if canonical == model.HostTypeVSCode {
 					canonical = model.HostTypeExtension
 				}
-				manager := NewHostManager()
+				manager := NewHostManager(ownershipStore)
 				mainPath := map[model.HostType]string{
 					model.HostTypeIDE:       `/Applications/Antigravity IDE.app/Contents/MacOS/Antigravity IDE`,
 					model.HostTypeExtension: `/Applications/Visual Studio Code.app/Contents/MacOS/Electron`,

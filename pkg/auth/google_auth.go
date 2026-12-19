@@ -79,11 +79,6 @@ type activeOAuthFlow struct {
 	lastAccount  *model.AccountInfo
 }
 
-var (
-	defaultOAuthManager *OAuthFlowManager
-	oauthOnce           sync.Once
-)
-
 // NewOAuthFlowManager 创建独立的 OAuth 流程与令牌续期管理器。
 func NewOAuthFlowManager(clientRegistry *network.Registry, userAgentProvider ...func() string) *OAuthFlowManager {
 	m := &OAuthFlowManager{
@@ -93,13 +88,6 @@ func NewOAuthFlowManager(clientRegistry *network.Registry, userAgentProvider ...
 		m.userAgentProvider = userAgentProvider[0]
 	}
 	return m
-}
-
-func GetDefaultOAuthManager() *OAuthFlowManager {
-	oauthOnce.Do(func() {
-		defaultOAuthManager = &OAuthFlowManager{}
-	})
-	return defaultOAuthManager
 }
 
 // OAuthURLResponse 返回给前端的授权 URL 及状态

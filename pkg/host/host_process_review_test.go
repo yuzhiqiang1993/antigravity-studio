@@ -185,9 +185,9 @@ func TestUnknownLanguageServerAncestorAndConflict(t *testing.T) {
 	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(key, home)
 	}
-	previous := ownership.GetDefaultOwnershipStore()
-	ownership.SetDefaultOwnershipStoreForTest(ownership.NewHostOwnershipStore(filepath.Join(home, "receipts")))
-	t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
+
+	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
+
 	fakeOwnershipEnvironment(t, "", false)
 	ide := ProcessSnapshot{PID: 10, PPID: 1, CommandLine: `/Applications/Antigravity IDE.app/Contents/MacOS/Antigravity IDE`, executablePath: `/Applications/Antigravity IDE.app/Contents/MacOS/Antigravity IDE`, startTime: 100}
 	ls := ProcessSnapshot{PID: 30, PPID: 10, CommandLine: `/opt/custom/extensions/antigravity/bin/language_server --csrf_token=fixture`, executablePath: `/opt/custom/extensions/antigravity/bin/language_server`, executableUnverified: true, startTime: 200}
@@ -212,7 +212,7 @@ func TestUnknownLanguageServerAncestorAndConflict(t *testing.T) {
 					t.Fatalf("PID %d unexpectedly confirmed as %q", process.PID, owner)
 				}
 			}
-			manager := NewHostManager()
+			manager := NewHostManager(ownershipStore)
 			manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) { return tt.processes, nil }
 			assertDelivery := fakeTargetProxyDelivery(t, manager, 0)
 			for _, host := range []model.HostType{model.HostTypeApp, model.HostTypeIDE, model.HostTypeExtension, model.HostTypeVSCode} {
@@ -286,7 +286,7 @@ func TestCustomEditorHubOwnership(t *testing.T) {
 				{PID: 30, PPID: 10, CommandLine: `/tmp/agy --hub`, executablePath: `/tmp/agy`, startTime: 200},
 				{PID: 10, PPID: 1, CommandLine: exe, executablePath: exe, startTime: 100},
 			}
-			manager := NewHostManager()
+			manager := NewHostManager(ownership.NewHostOwnershipStore(t.TempDir()))
 			manager.SetCustomPaths(map[string]string{string(hostType): exe})
 			manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) { return snapshots, nil }
 			manager.connectRPCHandler.scanProcesses = manager.scanProcessesHook
@@ -317,9 +317,9 @@ func TestCustomInstallationUnidentifiedProcessesFailSafely(t *testing.T) {
 	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(key, home)
 	}
-	previous := ownership.GetDefaultOwnershipStore()
-	ownership.SetDefaultOwnershipStoreForTest(ownership.NewHostOwnershipStore(filepath.Join(home, "receipts")))
-	t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
+
+	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
+
 	fakeOwnershipEnvironment(t, "", false)
 	for _, hostType := range []model.HostType{model.HostTypeApp, model.HostTypeIDE} {
 		t.Run(string(hostType), func(t *testing.T) {
@@ -339,7 +339,7 @@ func TestCustomInstallationUnidentifiedProcessesFailSafely(t *testing.T) {
 			}
 			pathFixture(t, executable, []byte("fixture, never executed"), 0700)
 			processes := []ProcessSnapshot{{PID: 42, CommandLine: `"` + ls + `" --csrf_token=fixture`, executablePath: ls, startTime: 100}}
-			manager := NewHostManager()
+			manager := NewHostManager(ownershipStore)
 			manager.SetCustomPaths(map[string]string{string(hostType): executable})
 			manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) { return processes, nil }
 			manager.connectRPCHandler.scanProcesses = manager.scanProcessesHook
@@ -366,7 +366,7 @@ func TestCustomInstallationUnidentifiedProcessesFailSafely(t *testing.T) {
 						if unknownFirst {
 							mixed[0], mixed[1] = mixed[1], mixed[0]
 						}
-						coexisting := NewHostManager()
+						coexisting := NewHostManager(ownershipStore)
 						coexisting.SetCustomPaths(map[string]string{string(hostType): executable})
 						coexisting.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) { return mixed, nil }
 						assertDelivery := fakeTargetProxyDelivery(t, coexisting, confirmed.PID)
@@ -384,7 +384,7 @@ func TestCustomInstallationUnidentifiedProcessesFailSafely(t *testing.T) {
 			if found, err := manager.hasDeliveryTargetContext(context.Background(), hostType); err != nil || found {
 				t.Fatalf("inaccessible configured process accepted: %v %v", found, err)
 			}
-			control := &ProcessManager{scanProcesses: manager.scanProcessesHook, controller: &launcherFailController{}}
+			control := &ProcessManager{ownershipStore: ownershipStore, scanProcesses: manager.scanProcessesHook, controller: &launcherFailController{}}
 			control.SetCustomPaths(map[string]string{string(hostType): executable})
 			if pids, err := control.findHostPidsContext(context.Background(), hostType); err != nil || len(pids) != 0 {
 				t.Fatalf("inaccessible configured process accepted: %v %v", pids, err)

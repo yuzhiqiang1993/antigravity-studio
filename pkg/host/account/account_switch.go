@@ -22,6 +22,7 @@ var ErrSwitchRollbackIncomplete = errors.New("切号回滚不完整")
 
 // AccountSwitchCoordinator 串行协调各宿主的独立认证更新。
 type AccountSwitchCoordinator struct {
+	credentials    *SystemCredentials
 	mu             host.ContextMutex
 	accountStore   *store.AccountStore
 	processManager *host.ProcessManager
@@ -34,57 +35,18 @@ type AccountSwitchCoordinator struct {
 
 // NewAccountSwitchCoordinator 为指定账号仓储创建独立协调器。
 // 禁止用进程级 singleton 复用首个 store，否则测试与多实例会串账号。
-func NewAccountSwitchCoordinator(accountStore *store.AccountStore, registries ...*network.Registry) *AccountSwitchCoordinator {
-	var registry *network.Registry
-	if len(registries) > 0 {
-		registry = registries[0]
-	}
-	hostManager := host.NewHostManager()
-	hostManager.SetCustomPaths(host.DefaultProcessManager.CustomPathsCopy())
+func NewAccountSwitchCoordinator(accounts *store.AccountStore, registry *network.Registry, oauth *auth.OAuthFlowManager, pm *host.ProcessManager, receipts *ownership.HostOwnershipStore, credentials *SystemCredentials) *AccountSwitchCoordinator {
+	hosts := host.NewHostManager(receipts)
+	hosts.SetCustomPaths(pm.CustomPathsCopy())
 	return &AccountSwitchCoordinator{
+		credentials:    credentials,
 		clientRegistry: registry,
-		accountStore:   accountStore,
-		processManager: host.DefaultProcessManager,
-		hostManager:    hostManager,
-		oauthManager:   auth.NewOAuthFlowManager(registry),
+		accountStore:   accounts,
+		processManager: pm,
+		hostManager:    hosts,
+		oauthManager:   oauth,
 		switchLock:     NewCrossProcessAccountSwitchLock(""),
 	}
-}
-
-// SetOAuthManager 显式注入 OAuth 令牌续期管理器（nil 时自动回退）。
-func (c *AccountSwitchCoordinator) SetOAuthManager(mgr *auth.OAuthFlowManager) {
-	if c == nil {
-		return
-	}
-	c.oauthManager = mgr
-}
-
-// SetProcessManager 显式注入进程管理器并同步自定义路径及接管仓储。
-func (c *AccountSwitchCoordinator) SetProcessManager(pm *host.ProcessManager) {
-	if c == nil || pm == nil {
-		return
-	}
-	c.processManager = pm
-	if c.hostManager != nil {
-		c.hostManager.SetCustomPaths(pm.CustomPathsCopy())
-	}
-}
-
-// SetOwnershipStore 显式注入宿主接管仓储。
-func (c *AccountSwitchCoordinator) SetOwnershipStore(s *ownership.HostOwnershipStore) {
-	if c == nil {
-		return
-	}
-	if c.hostManager != nil {
-		c.hostManager.SetOwnershipStore(s)
-	}
-}
-
-func (c *AccountSwitchCoordinator) oauthFlowManager() *auth.OAuthFlowManager {
-	if c != nil && c.oauthManager != nil {
-		return c.oauthManager
-	}
-	return auth.GetDefaultOAuthManager()
 }
 
 // FileSnapshot 记录单个被修改文件的原始状态用于回滚
@@ -224,7 +186,7 @@ func (c *AccountSwitchCoordinator) executeSwitchLocked(ctx context.Context, req 
 
 	progress("2/4 正在更新共享认证...")
 	// 初始扫描仅用于报告，不能作为后续发信号的授权。
-	initial, initialErr := c.switchHosts().ScanHostsContext(ctx)
+	initial, initialErr := c.hostManager.ScanHostsContext(ctx)
 	if initialErr == nil {
 		report.IDEWasRunning = req.ApplyToIDE && len(initial.PidsFor(model.HostTypeIDE)) > 0
 		report.AppWasRunning = req.ApplyToAppCli && len(initial.PidsFor(model.HostTypeApp)) > 0
@@ -300,7 +262,7 @@ func (c *AccountSwitchCoordinator) prepareSwitchAccount(ctx context.Context, req
 		return model.AccountInfo{}, errors.New("目标账号邮箱无效，请重新授权后再切换")
 	}
 	if account.Tokens.RefreshToken != "" {
-		token, expiry, err := c.oauthFlowManager().RefreshAccessTokenContext(ctx, account.Tokens.RefreshToken, &account, c.clientRegistry)
+		token, expiry, err := c.oauthManager.RefreshAccessTokenContext(ctx, account.Tokens.RefreshToken, &account, c.clientRegistry)
 		if err == nil && strings.TrimSpace(token) != "" {
 			account.Tokens.AccessToken, account.Tokens.ExpiryTimestamp = token, expiry
 		}
@@ -330,7 +292,7 @@ func (c *AccountSwitchCoordinator) applySharedSwitchCredentials(
 	if err := ctx.Err(); err != nil {
 		return fileRbErr, err
 	}
-	sysRes, sysRbErr := updateSwitchSystemCredential(ctx, account)
+	sysRes, sysRbErr := c.updateSwitchSystemCredential(ctx, account)
 	report.Targets["system"] = sysRes
 	return errors.Join(fileRbErr, sysRbErr), nil
 }
@@ -345,11 +307,4 @@ func (c *AccountSwitchCoordinator) commitSwitchedPrimaryAccount(ctx context.Cont
 	if stored, err := c.accountStore.GetAccount(ctx, account.Profile.Email); err == nil {
 		report.AppliedAccount = *stored
 	}
-}
-
-func (c *AccountSwitchCoordinator) switchHosts() *host.HostManager {
-	if c.hostManager != nil {
-		return c.hostManager
-	}
-	return host.NewHostManager()
 }

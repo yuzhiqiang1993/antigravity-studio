@@ -142,7 +142,7 @@ func DetectIsSubagentWithParentResolver(r *http.Request, sessionID string, bodyB
 			parentID = strings.TrimSpace(parentResolver(cleanID))
 		}
 		if parentID == "" {
-			parentID = ResolveGlobalParentSession(cleanID)
+			parentID = model.ParseParentSessionID(cleanID)
 		}
 		if parentID != "" {
 			return true

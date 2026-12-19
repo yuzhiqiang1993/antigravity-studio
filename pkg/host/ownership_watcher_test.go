@@ -38,12 +38,11 @@ func TestOwnershipWatcherStopsEnvironmentProbe(t *testing.T) {
 	})
 	t.Cleanup(func() { ownership.SetSystemEnvironmentHooksForTest(nil, nil, nil) })
 
-	previous := ownership.GetDefaultOwnershipStore()
-	ownership.SetDefaultOwnershipStoreForTest(ownership.NewHostOwnershipStore(filepath.Join(home, "receipts")))
-	t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
+	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
+
 	gui := filepath.Join(home, "Antigravity.app", "Contents", "MacOS", "Antigravity")
 	pathFixture(t, gui, []byte("fixture, never executed"), 0700)
-	manager := NewHostManager()
+	manager := NewHostManager(ownershipStore)
 	manager.SetCustomPaths(map[string]string{model.HostTypeApp: gui})
 	manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) { return []ProcessSnapshot{}, nil }
 	probeResult := make(chan error, 1)

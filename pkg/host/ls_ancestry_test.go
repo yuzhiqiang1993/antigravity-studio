@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/ownership"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -368,7 +369,7 @@ func TestSharedAgyDeliveryAndPortIsolation(t *testing.T) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
 	})}
 	tracker := &PortHostTracker{scanProcesses: h.scanProcesses}
-	manager := NewHostManager()
+	manager := NewHostManager(ownership.NewHostOwnershipStore(t.TempDir()))
 	manager.scanProcessesHook = h.scanProcesses
 	if found, err := manager.hasDeliveryTargetContext(context.Background(), model.HostTypeIDE); !found || err != nil {
 		t.Fatalf("IDE delivery target=%v %v", found, err)

@@ -10,38 +10,14 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
-	"sync"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/ownership"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
-var (
-	cliLauncherMu          sync.RWMutex
-	cliLauncherDirOverride string
-)
-
-// SetCliLauncherDirOverride 设置 CLI 启动器目录覆盖（主要供测试隔离使用）
-func SetCliLauncherDirOverride(dir string) {
-	cliLauncherMu.Lock()
-	defer cliLauncherMu.Unlock()
-	cliLauncherDirOverride = dir
-}
-
-// GetDefaultCliLauncherPath 获取推荐的 agy-studio 启动器脚本路径
-func GetDefaultCliLauncherPath() string {
-	cliLauncherMu.RLock()
-	override := cliLauncherDirOverride
-	cliLauncherMu.RUnlock()
-
-	if override != "" {
-		if runtime.GOOS == "windows" {
-			return filepath.Join(override, "agy-studio.cmd")
-		}
-		return filepath.Join(override, "agy-studio")
-	}
-
+// CliLauncherPath 返回当前用户的 agy-studio 启动脚本路径。
+func CliLauncherPath() string {
 	home, _ := os.UserHomeDir()
 	if runtime.GOOS == "windows" {
 		localAppData := os.Getenv("LOCALAPPDATA")
@@ -56,7 +32,7 @@ func GetDefaultCliLauncherPath() string {
 
 // UninstallCliLauncher 安全卸载 agy-studio 启动脚本
 func UninstallCliLauncher() error {
-	path := GetDefaultCliLauncherPath()
+	path := CliLauncherPath()
 	paths := cliLauncherFiles(path)
 	for _, file := range paths {
 		if _, _, err := readOwnedCliLauncher(file); err != nil {
@@ -74,7 +50,7 @@ func UninstallCliLauncher() error {
 
 // IsCliLauncherInstalled 检查启动器脚本是否已安装且可执行
 func IsCliLauncherInstalled() bool {
-	path := GetDefaultCliLauncherPath()
+	path := CliLauncherPath()
 	_, exists, err := readOwnedCliLauncher(path)
 	if err != nil || !exists {
 		return false
@@ -212,7 +188,7 @@ func enableCliLauncher(ownership *ownership.HostOwnershipStore, port int, custom
 	if err != nil {
 		return err
 	}
-	path := GetDefaultCliLauncherPath()
+	path := CliLauncherPath()
 	if cliTargetsLauncher(installation.Executable, path) {
 		return fmt.Errorf("CLI launcher cannot target itself")
 	}

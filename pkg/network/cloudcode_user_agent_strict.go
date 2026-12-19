@@ -3,7 +3,6 @@ package network
 import (
 	"errors"
 	"strings"
-	"sync"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
@@ -12,40 +11,16 @@ import (
 // 也没有有效的本地构建缓存，拒绝伪造 User-Agent 向 Google 上游发包。
 var ErrCloudCodeUserAgentUnavailable = errors.New("未检测到已安装的 Antigravity 官方客户端或本地构建记录，已拒绝伪造 User-Agent，请先安装或启动一次官方客户端")
 
-var (
-	defaultCloudCodeUAMu       sync.RWMutex
-	defaultCloudCodeUAProvider func() string
-)
-
-// SetDefaultCloudCodeUserAgentProvider 注册进程级本机宿主 UA 提供者（传 nil 可清除）。
-func SetDefaultCloudCodeUserAgentProvider(provider func() string) {
-	defaultCloudCodeUAMu.Lock()
-	defaultCloudCodeUAProvider = provider
-	defaultCloudCodeUAMu.Unlock()
-}
-
-func currentDefaultCloudCodeUAProvider() func() string {
-	defaultCloudCodeUAMu.RLock()
-	fn := defaultCloudCodeUAProvider
-	defaultCloudCodeUAMu.RUnlock()
-	return fn
-}
-
 func normalizeUAHeaderValue(raw string) string {
 	return strings.Join(strings.Fields(raw), " ")
 }
 
 // ResolveCloudCodeUserAgentStrict 解析发往官方 CloudCode 的真实宿主 User-Agent。
-// 依次检查：显式 provider → 进程级本机宿主提供者 → 进程内已观测/探测宿主档案（app > cli > extension > ide）；
+// 依次检查：显式 provider → 已观测/探测宿主档案（app > cli > extension > ide）；
 // 全部缺失时返回 ErrCloudCodeUserAgentUnavailable，绝不回退任何硬编码版本号。
 func ResolveCloudCodeUserAgentStrict(provider ...func() string) (string, error) {
 	if len(provider) > 0 && provider[0] != nil {
 		if ua := normalizeUAHeaderValue(provider[0]()); ua != "" {
-			return ua, nil
-		}
-	}
-	if defProvider := currentDefaultCloudCodeUAProvider(); defProvider != nil {
-		if ua := normalizeUAHeaderValue(defProvider()); ua != "" {
 			return ua, nil
 		}
 	}

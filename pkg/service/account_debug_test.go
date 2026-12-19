@@ -16,7 +16,6 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
@@ -42,7 +41,9 @@ func newAccountDebugTestService(t *testing.T) (*StudioService, *store.AppDataPat
 	if err := accountStore.SetPrimaryAccount("primary-id"); err != nil {
 		t.Fatal(err)
 	}
-	return &StudioService{configStore: configStore, accountStore: accountStore, clientRegistry: network.NewRegistry(), quotaService: &QuotaService{}}, paths
+	clients, oauth := NewStudioClients()
+	t.Cleanup(clients.Close)
+	return &StudioService{configStore: configStore, accountStore: accountStore, clientRegistry: clients, oauthManager: oauth, quotaService: &QuotaService{}}, paths
 }
 
 func enableAccountDebug(t *testing.T, svc *StudioService) {

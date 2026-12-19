@@ -7,19 +7,13 @@ import (
 	"log"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
-const (
-	// fetchTimeout 单次上游请求超时
-	fetchTimeout = 30 * time.Second
-
-	// maxCatalogResponseBytes 限制单个上游响应，避免异常响应耗尽内存。
-	maxCatalogResponseBytes = 8 << 20
-)
+// maxCatalogResponseBytes 限制单个上游响应，避免异常响应撑爆内存。
+const maxCatalogResponseBytes = 8 << 20
 
 // HTTPDoer 执行目录探针的上游 HTTP 请求。
 type HTTPDoer interface {

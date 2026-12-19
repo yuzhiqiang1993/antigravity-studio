@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/ownership"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/statedb"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
@@ -301,7 +302,7 @@ func TestCLISessionWithoutHistoryJSONLCatalogAndDelete(t *testing.T) {
 	svc := &StudioService{
 		paths:                store.NewAppDataPaths(home),
 		sessionRootsOverride: []sessionRoot{{model.SessionSourceCLI, cliRoot}},
-		hostManager:          host.NewHostManager(),
+		hostManager:          host.NewHostManager(ownership.NewHostOwnershipStore(t.TempDir())),
 	}
 	isolateTestHostProcesses(svc.hostManager)
 
@@ -556,7 +557,7 @@ func TestAppSummaryNotificationEvidence(t *testing.T) {
 	if raw, err := os.ReadFile(indexPath); err != nil || !strings.Contains(string(raw), "new title") {
 		t.Fatalf("App summary was not renamed: %q, %v", raw, err)
 	}
-	svc.hostManager = host.NewHostManager()
+	svc.hostManager = host.NewHostManager(ownership.NewHostOwnershipStore(t.TempDir()))
 	isolateTestHostProcesses(svc.hostManager)
 	var mu sync.Mutex
 	var calls []string
@@ -619,7 +620,7 @@ func TestDeleteSharedRootVSCodeSessionDoesNotNotifyApp(t *testing.T) {
 	writeSessionFixture(t, filepath.Join(appRoot, "conversations", id+".db"), "physical")
 	writeSessionFixture(t, filepath.Join(appRoot, "brain", id, "custom-meta.json"), `{"hostClient":"vscode"}`)
 
-	hm := host.NewHostManager()
+	hm := host.NewHostManager(ownership.NewHostOwnershipStore(t.TempDir()))
 	isolateTestHostProcesses(hm)
 	var mu sync.Mutex
 	var calls []string
@@ -676,7 +677,7 @@ func TestDeleteConflictingHostEvidenceDoesNotNotifyGuessedHost(t *testing.T) {
 	workspace := filepath.Join(filepath.Dir(filepath.Dir(statePath)), "workspaceStorage", "conflict", "state.vscdb")
 	sessionStateFixture(t, workspace, map[string]any{"lastConversationId": id})
 
-	hm := host.NewHostManager()
+	hm := host.NewHostManager(ownership.NewHostOwnershipStore(t.TempDir()))
 	isolateTestHostProcesses(hm)
 	var mu sync.Mutex
 	var calls []string
@@ -730,7 +731,7 @@ func TestBatchDeleteIgnoresUnreachableHostRPCNotification(t *testing.T) {
 	}
 
 	var scanCalls, portCalls atomic.Int32
-	hm := host.NewHostManager()
+	hm := host.NewHostManager(ownership.NewHostOwnershipStore(t.TempDir()))
 	isolateTestHostProcesses(hm)
 	hm.GetConnectRPCHandler().SetTestTransportHooks(
 		func(context.Context) ([]host.ProcessSnapshot, error) {
@@ -945,7 +946,7 @@ func TestMoveSessionWorkspaceSeamlessMultiHostReferences(t *testing.T) {
 	svc := &StudioService{
 		paths:                store.NewAppDataPaths(home),
 		sessionRootsOverride: []sessionRoot{{model.SessionSourceStandaloneApp, appRoot}, {model.SessionSourceIDE, ideRoot}},
-		hostManager:          host.NewHostManager(),
+		hostManager:          host.NewHostManager(ownership.NewHostOwnershipStore(t.TempDir())),
 	}
 	isolateTestHostProcesses(svc.hostManager)
 

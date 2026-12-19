@@ -24,9 +24,9 @@ func TestProviderProbeRedirectPolicy(t *testing.T) {
 	key, path := "fixture", "unused-fixture-file"
 	for _, p := range []model.Provider{{APIKey: &key}, {CredentialsFile: &path}, {Headers: map[string]string{"X-Tenant": key}}, {HeaderOverrides: map[string]string{"X-Tenant": key}}} {
 		client := network.ProviderProbeClient(nil, time.Second, p)
-		if client.Transport != nil || client.CheckRedirect(same, via) != nil || client.CheckRedirect(other, via) == nil ||
+		if client.Transport == nil || client.CheckRedirect(same, via) != nil || client.CheckRedirect(other, via) == nil ||
 			client.CheckRedirect(request("http://catalog.invalid/next"), via) == nil || client.CheckRedirect(request("https://elsewhere.invalid/next"), via) == nil {
-			t.Fatal("unexpected origin policy on default transport")
+			t.Fatal("missing registry transport or unexpected origin policy")
 		}
 	}
 	anonymous := network.ProviderProbeClient(nil, time.Second, model.Provider{})

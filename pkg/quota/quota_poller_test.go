@@ -184,7 +184,7 @@ func TestQuotaPoller_StopAndRestartWaitForGeneration(t *testing.T) {
 	started := make(chan int32, 32)
 	cancelled := make(chan int32, 32)
 	fetcher := NewFetcher(nil, nil)
-	fetcher.httpClient.Transport = quotaRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+	fetcher.clientRegistry.GlobalAPIClient().Transport = quotaRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		call := calls.Add(1)
 		started <- call
 		<-req.Context().Done()
@@ -471,7 +471,7 @@ func TestQuotaPoller_BackgroundJitterAndConcurrencyCap(t *testing.T) {
 		release := make(chan struct{})
 		unblock := sync.OnceFunc(func() { close(release) })
 		defer unblock()
-		poller.refresher.fetcher.httpClient.Transport = quotaRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		poller.refresher.fetcher.clientRegistry.GlobalAPIClient().Transport = quotaRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 			started.Add(1)
 			<-release
 			return &http.Response{StatusCode: 400, Body: io.NopCloser(strings.NewReader("{}"))}, nil

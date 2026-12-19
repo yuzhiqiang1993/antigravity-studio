@@ -29,9 +29,7 @@ func newUpstreamHealthTestService(t *testing.T, cloudCodeURL string) (*StudioSer
 	))
 	t.Setenv("ANTIGRAVITY_STUDIO_DISABLE_AUTO_TASKS", "1")
 	t.Setenv(network.EnvCloudCodeURL, cloudCodeURL)
-	network.SetDefaultCloudCodeUserAgentProvider(func() string {
-		return "antigravity/1.18.4 darwin/arm64"
-	})
+	isolateCloudCodeHosts(t)
 
 	paths := store.NewAppDataPaths(t.TempDir())
 	cfgStore, err := store.NewConfigStore(paths)
@@ -272,7 +270,7 @@ func TestPrepareHostLaunchLocalGeminiAPIKeyConflictAndClear(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("set custom host path: %v", err)
 	}
-	if err := svc.ownership().EnableLaunchIntegration(model.HostTypeApp, svc.gatewayPort()); err != nil {
+	if err := svc.ownershipStore.EnableLaunchIntegration(model.HostTypeApp, svc.gatewayPort()); err != nil {
 		t.Fatalf("EnableLaunchIntegration: %v", err)
 	}
 	var credPresent atomic.Bool
@@ -284,8 +282,7 @@ func TestPrepareHostLaunchLocalGeminiAPIKeyConflictAndClear(t *testing.T) {
 			return nil
 		},
 	))
-	hm := host.NewHostManager()
-	hm.SetOwnershipStore(svc.ownership())
+	hm := host.NewHostManager(svc.ownershipStore)
 	hm.SetProcessScanner(func(context.Context) ([]host.ProcessSnapshot, error) { return nil, nil })
 	svc.hostManager = hm
 
@@ -395,8 +392,7 @@ func TestHostStatusEventLocalGeminiKeySerializationAndClearProbeTolerance(t *tes
 	var scanCall atomic.Int32
 	var failSecondScan atomic.Bool
 	scanErr := errors.New("process table denied")
-	hm := host.NewHostManager()
-	hm.SetOwnershipStore(svc.ownership())
+	hm := host.NewHostManager(svc.ownershipStore)
 	hm.SetProcessScanner(func(context.Context) ([]host.ProcessSnapshot, error) {
 		if failSecondScan.Load() && scanCall.Add(1) >= 2 {
 			return nil, scanErr

@@ -102,7 +102,7 @@ func buildSessionCatalogOnceWithStatus(s *StudioService) ([]model.SessionItem, b
 	}
 
 	tokensBySession := s.sessionMgr.QuerySessionTokenStats(s.activityStore)
-	vsCodeHelper := s.vsCodeHelper()
+	vsCodeHelper := s.vsCodeSessionHelper
 
 	items := make([]model.SessionItem, 0, len(candidates))
 	physicalRank := make(map[string]bool, len(candidates))
@@ -216,7 +216,7 @@ func sessionMutationTargetWithLookup(s *StudioService, sessionID string, lookup 
 	if !session.IsValidSessionID(sessionID) {
 		return sessionRoot{}, "", fmt.Errorf("无效会话 ID: %q", sessionID)
 	}
-	vsCodeHelper := s.vsCodeHelper()
+	vsCodeHelper := s.vsCodeSessionHelper
 	findTarget := func(candidates []sessionCandidate, subagents map[string]bool) (sessionRoot, model.SessionSourceType, bool) {
 		if subagents == nil {
 			subagents = sessionCandidateSubagents(s, candidates)

@@ -314,7 +314,7 @@ func TestGenerateSessionTitlesRefresh(t *testing.T) {
 				}
 				return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
 			})
-			svc := &StudioService{paths: paths, configStore: config, accountStore: accounts, clientRegistry: registry, catalogProbe: probe,
+			svc := &StudioService{paths: paths, configStore: config, accountStore: accounts, clientRegistry: registry, oauthManager: auth.NewOAuthFlowManager(registry), catalogProbe: probe,
 				sessionRootsOverride: []sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: root}}}
 			titles, err := svc.GenerateSessionTitles(id, nil)
 			wantRefreshCalls := 1
@@ -428,7 +428,7 @@ func TestGenerateSessionTitlesRejectsStaleRefresh(t *testing.T) {
 					}
 					return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
 				})
-				svc := &StudioService{paths: paths, configStore: config, accountStore: accounts, clientRegistry: registry, catalogProbe: probe,
+				svc := &StudioService{paths: paths, configStore: config, accountStore: accounts, clientRegistry: registry, oauthManager: auth.NewOAuthFlowManager(registry), catalogProbe: probe,
 					sessionRootsOverride: []sessionRoot{{sourceType: model.SessionSourceStandaloneApp, rootDir: root}}}
 				type result struct {
 					titles []string

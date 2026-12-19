@@ -30,7 +30,7 @@ func (c *AccountSwitchCoordinator) processSwitchHostTarget(
 	}
 	progress("3/4 正在处理 " + host.HostTypeLabel(target.host) + "...")
 	processes, controlErr := c.processManager.FindSwitchHostProcessesContext(ctx, target.host)
-	scan, scanErr := c.switchHosts().ScanHostsContext(ctx)
+	scan, scanErr := c.hostManager.ScanHostsContext(ctx)
 	running := len(processes) > 0 || (scanErr == nil && len(scan.PidsFor(target.host)) > 0)
 	if target.host == model.HostTypeIDE {
 		report.IDEWasRunning = report.IDEWasRunning || running
@@ -133,11 +133,11 @@ func (c *AccountSwitchCoordinator) verifySwitchHostRuntime(
 	var lastScanErr error
 	var sawRunning bool
 	for {
-		current, err := c.switchHosts().ScanHostsContext(verifyCtx)
+		current, err := c.hostManager.ScanHostsContext(verifyCtx)
 		lastScanErr = err
 		if err == nil && len(current.PidsFor(hostType)) > 0 {
 			sawRunning = true
-			email, probeErr := c.switchHosts().ReadHostActiveEmailContext(verifyCtx, hostType, current)
+			email, probeErr := c.hostManager.ReadHostActiveEmailContext(verifyCtx, hostType, current)
 			if probeErr == nil && email != nil && strings.EqualFold(strings.TrimSpace(*email), targetEmail) && item.Status != model.SwitchTargetFailed {
 				confirmed := switchTargetResult(model.SwitchTargetConfirmed, "已通过运行态确认此宿主使用目标账号")
 				confirmed.ActualEmail = email

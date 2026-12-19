@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/ownership"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
@@ -20,7 +21,7 @@ func TestRemoteHostVersionCheckDoesNotMutateRequestUA(t *testing.T) {
 		t.Fatal("failed to seed baseline host build")
 	}
 
-	hm := newStudioHostManager(NewEventBus(), network.NewRegistry())
+	hm := newStudioHostManager(NewEventBus(), network.NewRegistry(), ownership.NewHostOwnershipStore(t.TempDir()))
 	hm.GetVersionChecker().SetHTTPTransport(serviceRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		return &http.Response{
 			StatusCode: http.StatusOK,
@@ -58,16 +59,13 @@ func TestSingleInstalledCLIAndEmptyHostStrictUA(t *testing.T) {
 		if got := resolveOfficialCloudCodeUserAgent(svc); got != want || !strings.HasPrefix(got, "antigravity/cli/1.5.9 ") {
 			t.Fatalf("CLI UA = %q, want %q", got, want)
 		}
-		network.SetDefaultCloudCodeUserAgentProvider(func() string {
-			return resolveOfficialCloudCodeUserAgent(svc)
-		})
-		if strictUA, err := network.ResolveCloudCodeUserAgentStrict(); err != nil || strictUA != want {
+		if strictUA, err := network.ResolveCloudCodeUserAgentStrict(svc.officialUserAgentProvider); err != nil || strictUA != want {
 			t.Fatalf("ResolveCloudCodeUserAgentStrict = (%q, %v), want (%q, nil)", strictUA, err, want)
 		}
 	})
 
 	t.Run("no installed host and no cache rejects forging UA", func(t *testing.T) {
-		// 不在这里清理：上一个子用例的安装快照和默认 provider 必须已经失效。
+		// 不在这里清理：上一个子用例的安装快照 必须已经失效。
 		svc := &StudioService{}
 		if ua := resolveOfficialCloudCodeUserAgent(svc); ua != "" {
 			t.Fatalf("expected empty UA when no host installed or cached, got %q", ua)

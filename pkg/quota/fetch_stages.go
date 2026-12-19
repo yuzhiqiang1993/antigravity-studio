@@ -2,6 +2,7 @@ package quota
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -99,13 +100,7 @@ func (q *quotaFetch) shouldFallbackToLoadTier(ctx context.Context, snap *model.A
 	if !q.skippedLoadTier || !q.projectInvalidErr || snap != nil || ctx.Err() != nil {
 		return false
 	}
-	if err != nil {
-		msg := strings.ToUpper(err.Error())
-		if strings.Contains(msg, "401") || strings.Contains(msg, "UNAUTHENTICATED") {
-			return false
-		}
-	}
-	return true
+	return !network.HasHTTPStatus(err, http.StatusUnauthorized)
 }
 
 func (q *quotaFetch) resetForFullLoadTier() {
@@ -157,7 +152,7 @@ func (q *quotaFetch) forbidden(body string) *model.AccountQuotaSnapshot {
 // checkForbidden 只处理有明确归因的 403；其他响应沿用各端点的失败或降级策略。
 func (q *quotaFetch) checkForbidden(endpoint, body string, allowChallenge bool) (*model.AccountQuotaSnapshot, error) {
 	if network.IsCloudCodeInsufficientScope(body) {
-		return nil, fmt.Errorf("%s HTTP 403: %w", endpoint, network.ErrCloudCodeInsufficientScope)
+		return nil, &network.HTTPStatusError{StatusCode: http.StatusForbidden, Cause: fmt.Errorf("%s HTTP 403: %w", endpoint, network.ErrCloudCodeInsufficientScope)}
 	}
 	if IsFatalAccountProbeError(body, http.StatusForbidden) || (allowChallenge && hasValidationChallengeMarker(body)) {
 		return q.forbidden(body), nil
@@ -172,7 +167,7 @@ func evictIdleConnections(client *http.Client) {
 }
 
 func errQuotaUnauthorized() error {
-	return fmt.Errorf("HTTP 401 Unauthorized: Access Token 已失效")
+	return &network.HTTPStatusError{StatusCode: http.StatusUnauthorized, Cause: errors.New("HTTP 401 Unauthorized: Access Token 已失效")}
 }
 
 func (q *quotaFetch) noteTransportFailure(ctx context.Context, err error) error {
@@ -205,11 +200,11 @@ func (q *quotaFetch) loadTier(ctx context.Context) (*model.AccountQuotaSnapshot,
 			if snapshot, err := q.checkForbidden("loadCodeAssist", body, true); snapshot != nil || err != nil {
 				return snapshot, err
 			}
-			q.lastErr = fmt.Errorf("loadCodeAssist HTTP 403 Forbidden: 非官方风控响应或代理网关拦截")
+			q.lastErr = &network.HTTPStatusError{StatusCode: status, Cause: fmt.Errorf("loadCodeAssist HTTP 403 Forbidden: 非官方风控响应或代理网关拦截")}
 			break
 		}
 		if status < 200 || status >= 300 {
-			q.lastErr = fmt.Errorf("loadCodeAssist HTTP %d", status)
+			q.lastErr = &network.HTTPStatusError{StatusCode: status, Cause: fmt.Errorf("loadCodeAssist HTTP %d", status)}
 			if status >= http.StatusInternalServerError {
 				continue
 			}
@@ -330,14 +325,14 @@ func (q *quotaFetch) loadGroups(ctx context.Context) (*model.AccountQuotaSnapsho
 			if snapshot, err := q.checkForbidden("retrieveUserQuotaSummary", body, true); snapshot != nil || err != nil {
 				return snapshot, err
 			}
-			q.lastErr = fmt.Errorf("retrieveUserQuotaSummary HTTP 403 Forbidden: 非官方风控响应或代理网关拦截")
+			q.lastErr = &network.HTTPStatusError{StatusCode: status, Cause: fmt.Errorf("retrieveUserQuotaSummary HTTP 403 Forbidden: 非官方风控响应或代理网关拦截")}
 			break
 		}
 		if status < 200 || status >= 300 {
 			if status == http.StatusBadRequest || status == http.StatusNotFound {
 				q.projectInvalidErr = true
 			}
-			q.lastErr = fmt.Errorf("retrieveUserQuotaSummary HTTP %d", status)
+			q.lastErr = &network.HTTPStatusError{StatusCode: status, Cause: fmt.Errorf("retrieveUserQuotaSummary HTTP %d", status)}
 			if status >= http.StatusInternalServerError {
 				continue
 			}
@@ -382,7 +377,7 @@ func (q *quotaFetch) loadModels(ctx context.Context) (*model.AccountQuotaSnapsho
 			if snapshot, err := q.checkForbidden("fetchAvailableModels", body, len(q.groups) == 0); snapshot != nil || err != nil {
 				return snapshot, err
 			}
-			stage3Err = fmt.Errorf("fetchAvailableModels HTTP 403 Forbidden: 非官方风控或局部模型限制")
+			stage3Err = &network.HTTPStatusError{StatusCode: status, Cause: fmt.Errorf("fetchAvailableModels HTTP 403 Forbidden: 非官方风控或局部模型限制")}
 			q.lastErr = stage3Err
 			log.Printf("[Quota] %s (%s) fetchAvailableModels HTTP 403 (%s): %s",
 				q.account.Profile.Email, q.account.ID, host, network.SummarizeCloudCodeErrorBody(body, 200))
@@ -392,7 +387,7 @@ func (q *quotaFetch) loadModels(ctx context.Context) (*model.AccountQuotaSnapsho
 			if status == http.StatusBadRequest || status == http.StatusNotFound {
 				q.projectInvalidErr = true
 			}
-			stage3Err = fmt.Errorf("fetchAvailableModels HTTP %d", status)
+			stage3Err = &network.HTTPStatusError{StatusCode: status, Cause: fmt.Errorf("fetchAvailableModels HTTP %d", status)}
 			q.lastErr = stage3Err
 			log.Printf("[Quota] %s (%s) fetchAvailableModels HTTP %d (%s, attempt=%d): %s",
 				q.account.Profile.Email, q.account.ID, status, host, attempt+1, network.SummarizeCloudCodeErrorBody(body, 200))

@@ -9,7 +9,6 @@ import (
 	"sync"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 const (
@@ -50,25 +49,6 @@ func (s *HostOwnershipStore) LaunchFile() string {
 // IdeFile 返回 IDE 配置收据文件路径。
 func (s *HostOwnershipStore) IdeFile() string {
 	return s.ideFile
-}
-
-// DefaultOwnershipStore 单例工厂
-var (
-	defaultOwnershipStore *HostOwnershipStore
-	ownershipOnce         sync.Once
-)
-
-func GetDefaultOwnershipStore() *HostOwnershipStore {
-	ownershipOnce.Do(func() {
-		defaultOwnershipStore = NewHostOwnershipStore(store.DefaultAppDataDir())
-	})
-	return defaultOwnershipStore
-}
-
-// SetDefaultOwnershipStoreForTest 替换默认收据仓储，供测试隔离磁盘副作用。
-func SetDefaultOwnershipStoreForTest(store *HostOwnershipStore) {
-	ownershipOnce.Do(func() {})
-	defaultOwnershipStore = store
 }
 
 // --------------------------------------------------------------------------

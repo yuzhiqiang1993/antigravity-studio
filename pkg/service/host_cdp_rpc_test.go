@@ -3165,9 +3165,10 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 		svc2.accountPool,
 		proxySrv2,
 		StudioServiceDependencies{
-			Paths:          paths2,
-			EventBus:       svc2.eventBus,
-			PricingCatalog: svc2.pricing.catalog,
+			Paths:                 paths2,
+			SystemCredentialStore: fakeSystemCredStoreForTest{payload: []byte(account.BuildCredentialPayload(hostOwner, true))},
+			EventBus:              svc2.eventBus,
+			PricingCatalog:        svc2.pricing.catalog,
 		},
 	)
 	isolateTestHostProcesses(appSvc.hostManager)
@@ -3188,16 +3189,6 @@ func TestComposerHUDDisconnectClearsStalePoolRoutingAndSyncsDirectTurns(t *testi
 	}); err != nil {
 		t.Fatalf("appSvc SaveQuotaSnapshot: %v", err)
 	}
-
-	origCredStore := account.DefaultSystemCredentialStore
-	account.DefaultSystemCredentialStore = fakeSystemCredStoreForTest{
-		payload: []byte(account.BuildCredentialPayload(hostOwner, true)),
-	}
-	account.InvalidateSystemCredentialEmailCache()
-	t.Cleanup(func() {
-		account.DefaultSystemCredentialStore = origCredStore
-		account.InvalidateSystemCredentialEmailCache()
-	})
 
 	appDBPath := filepath.Join(paths2.SharedRuntimeDir(), "conversations", pureDirectConv+".db")
 	createTestSessionDB(t, appDBPath, [][]byte{

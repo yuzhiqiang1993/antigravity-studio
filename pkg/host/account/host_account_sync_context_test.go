@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/ownership"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/statedb"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
@@ -29,7 +30,7 @@ func newIsolatedHostAccountSync(t *testing.T) (*HostAccountSyncService, string) 
 		t.Fatal(err)
 	}
 	// Only error scans or explicitly seeded snapshots are allowed: no OS probe or network.
-	manager := host.NewTestHostManager(time.Hour, func(context.Context) ([]host.ProcessSnapshot, error) {
+	manager := host.NewTestHostManager(ownership.NewHostOwnershipStore(t.TempDir()), time.Hour, func(context.Context) ([]host.ProcessSnapshot, error) {
 		return nil, errors.New("fixture: no snapshot seeded")
 	})
 	return NewHostAccountSyncService(accounts, manager, nil), home
@@ -624,7 +625,7 @@ func TestHostAccountSyncAppStorageAndPersistedObservedRecovery(t *testing.T) {
 	}
 
 	// 2. 模拟重启 Studio：新建 HostAccountSyncService 并加载持久化观测文件。
-	manager2 := host.NewTestHostManager(time.Hour, func(context.Context) ([]host.ProcessSnapshot, error) {
+	manager2 := host.NewTestHostManager(ownership.NewHostOwnershipStore(t.TempDir()), time.Hour, func(context.Context) ([]host.ProcessSnapshot, error) {
 		return nil, errors.New("fixture: no snapshot seeded")
 	})
 	s2 := NewHostAccountSyncService(s.accountStore, manager2, nil)
@@ -664,7 +665,7 @@ func TestHostAccountSyncAppStorageAndPersistedObservedRecovery(t *testing.T) {
 	if err := os.Chtimes(appStoragePath, future, future); err != nil {
 		t.Fatal(err)
 	}
-	if got := ReadConfiguredHostEmail(context.Background(), model.HostTypeApp); got != "switched-c@example.com" {
+	if got := NewSystemCredentials(&NoOpCredentialStore{}).ReadConfiguredHostEmail(context.Background(), model.HostTypeApp); got != "switched-c@example.com" {
 		t.Fatalf("ReadConfiguredHostEmail(app) = %q, want switched-c@example.com", got)
 	}
 	if got := s2.FallbackRunningHostEmail(model.HostTypeApp); got != "switched-c@example.com" {

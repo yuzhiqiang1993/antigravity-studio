@@ -377,6 +377,7 @@ func (r *Registry) Close() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.closed = true
+	r.sessionSources.Clear()
 	r.lastBroadcast = nil
 	if r.tickerRunning && r.stopTicker != nil {
 		close(r.stopTicker)

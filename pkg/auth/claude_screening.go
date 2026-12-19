@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -90,7 +91,7 @@ type ClaudeScreeningDeps struct {
 	RefreshAccessToken func(ctx context.Context, refreshToken string) (string, int64, error)
 	// GetQuotaSnapshot 读取被测账号的配额快照，用于优先选取该账号自身可用的 Claude 模型探测（可选）。
 	GetQuotaSnapshot func(accountID string) (model.AccountQuotaSnapshot, bool)
-	// ClientRegistry 账号级网络客户端注册表（可为 nil，回退全局客户端）。
+	// ClientRegistry 账号级网络客户端注册表。
 	ClientRegistry *network.Registry
 	// UserAgentProvider 解析发往 CloudCode 的宿主 User-Agent（可选，默认走进程级兜底）。
 	UserAgentProvider func() string
@@ -121,6 +122,9 @@ type ClaudeScreeningService struct {
 
 // NewClaudeScreeningService 创建筛查服务。
 func NewClaudeScreeningService(deps ClaudeScreeningDeps) *ClaudeScreeningService {
+	if deps.ClientRegistry == nil {
+		deps.ClientRegistry = network.NewRegistry()
+	}
 	return &ClaudeScreeningService{
 		deps: deps,
 		progress: ClaudeScreeningProgress{
@@ -420,7 +424,7 @@ func (s *ClaudeScreeningService) screenOneWithBreaker(ctx context.Context, runID
 	if err != nil {
 		switch {
 		case errors.Is(err, errClaudeAccountSuspended),
-			assigned == model.ProviderStatusUntested && strings.Contains(err.Error(), "HTTP 403"):
+			assigned == model.ProviderStatusUntested && network.HasHTTPStatus(err, http.StatusForbidden):
 			breaker.RecordRisk(routeKey)
 		case assigned == model.ProviderStatusRateLimited:
 			breaker.RecordRateLimit(routeKey)

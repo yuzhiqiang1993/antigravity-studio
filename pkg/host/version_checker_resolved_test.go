@@ -96,9 +96,9 @@ func TestEditorAloneCannotSupplyExtensionIdentity(t *testing.T) {
 	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(key, home)
 	}
-	previous := ownership.GetDefaultOwnershipStore()
-	ownership.SetDefaultOwnershipStoreForTest(ownership.NewHostOwnershipStore(home))
-	t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
+
+	ownershipStore := ownership.NewHostOwnershipStore(home)
+
 	write := func(path, data string, mode os.FileMode) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
@@ -120,7 +120,7 @@ func TestEditorAloneCannotSupplyExtensionIdentity(t *testing.T) {
 	}
 	missing := filepath.Join(home, "absent")
 	paths := map[string]string{model.HostTypeVSCode: editor, model.HostTypeApp: missing, model.HostTypeIDE: missing, model.HostTypeCLI: missing}
-	m := NewHostManager()
+	m := NewHostManager(ownershipStore)
 	m.SetCustomPaths(paths)
 	check := func(want string) {
 		t.Helper()

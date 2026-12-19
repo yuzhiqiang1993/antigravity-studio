@@ -1,8 +1,8 @@
-# Antigravity Studio Core - 项目指南与开发规则
+# Antigravity Studio - 项目指南与开发规则
 
 ## 1. 项目定位与事实来源
 
-Antigravity Studio Core 是一个单进程桌面网关，为 Antigravity IDE、桌面端、CLI 和 VS Code 插件提供多账号调度、BYOK 模型接入、宿主代理接管、会话管理、本地用量统计、加密备份同步及本机 AI 控制面（`studioctl` CLI / stdio MCP）。
+Antigravity Studio 是一个单进程桌面网关，为 Antigravity IDE、桌面端、CLI 和 VS Code 插件提供多账号调度、BYOK 模型接入、宿主代理接管、会话管理、本地用量统计、加密备份同步及本机 AI 控制面（`studioctl` CLI / stdio MCP）。
 
 - **当前架构为 Go + MyGo + React 19**。禁止引入 Kotlin、Gradle 或 Compose Multiplatform 代码与依赖。读取旧数据和恢复宿主时必须保留已有的格式兼容。
 - 项目没有动态插件运行时；协议、调度策略、宿主适配器与同步存储后端通过编译期注册与依赖注入扩展。

@@ -23,10 +23,10 @@ type ProviderModelProbeOptions struct {
 	ReasoningMapping map[string]any
 }
 
-// WithTimeoutClient 复制 base 并设置超时，保留其 Transport（出站代理与连接池）；base 为空时回落默认 Transport。
+// WithTimeoutClient 复制 base 并设置超时，保留其 Transport（出站代理与连接池）；独立探测沿用注册表的自动代理策略。
 func WithTimeoutClient(base *http.Client, timeout time.Duration) *http.Client {
 	if base == nil {
-		return &http.Client{Timeout: timeout}
+		base = NewRegistry().GlobalAPIClient()
 	}
 	copied := *base
 	copied.Timeout = timeout
@@ -330,6 +330,7 @@ func TestOfficialModelWithProjectWriter(
 	modelID string,
 	client *http.Client,
 	writeProject ProjectIDWriter,
+	userAgentProvider ...func() string,
 ) *model.ModelTestResult {
 	start := time.Now()
 	if account == nil || strings.TrimSpace(account.Tokens.AccessToken) == "" {
@@ -343,7 +344,7 @@ func TestOfficialModelWithProjectWriter(
 	}
 
 	baseURL := EffectiveCloudCodeBaseURL()
-	userAgent, uaErr := ResolveCloudCodeUserAgentStrict()
+	userAgent, uaErr := ResolveCloudCodeUserAgentStrict(userAgentProvider...)
 	if uaErr != nil {
 		return &model.ModelTestResult{
 			BindingID:  modelID,
@@ -520,15 +521,5 @@ func probeOfficialGeneration(ctx context.Context, client *http.Client, account *
 }
 
 func newAutoProxyClient(timeout time.Duration) (*http.Client, func()) {
-	tr := &http.Transport{
-		Proxy: func(req *http.Request) (*url.URL, error) {
-			return resolveGlobalProxyURL(req, model.OutboundProxyConfig{Mode: model.OutboundProxyModeAuto}, 0), nil
-		},
-		ResponseHeaderTimeout: timeout,
-		TLSHandshakeTimeout:   10 * time.Second,
-	}
-	return &http.Client{
-		Timeout:   timeout,
-		Transport: tr,
-	}, tr.CloseIdleConnections
+	return NewRegistry().NewEphemeralAPIClient(timeout)
 }

@@ -63,8 +63,8 @@ type lsUserStatusInfo struct {
 	IsUsingLocalGeminiAPIKey bool
 }
 
-func probeLanguageServerEmailFromSnapshotContext(ctx context.Context, hostType string, snapshots []ProcessSnapshot) (*string, error) {
-	info, err := probeLanguageServerUserStatusFromSnapshotContext(ctx, hostType, snapshots)
+func (m *HostManager) probeLanguageServerEmailFromSnapshotContext(ctx context.Context, hostType string, snapshots []ProcessSnapshot) (*string, error) {
+	info, err := m.probeLanguageServerUserStatusFromSnapshotContext(ctx, hostType, snapshots)
 	if err != nil || info == nil || info.Email == "" {
 		return nil, err
 	}
@@ -72,11 +72,11 @@ func probeLanguageServerEmailFromSnapshotContext(ctx context.Context, hostType s
 	return &email, nil
 }
 
-func probeLanguageServerUserStatusFromSnapshotContext(ctx context.Context, hostType string, snapshots []ProcessSnapshot) (*lsUserStatusInfo, error) {
+func (m *HostManager) probeLanguageServerUserStatusFromSnapshotContext(ctx context.Context, hostType string, snapshots []ProcessSnapshot) (*lsUserStatusInfo, error) {
 	ctx, cancel := context.WithTimeout(ctx, lsProbeTimeout)
 	defer cancel()
 	candidates, discoveryErr := discoverLanguageServerCandidatesContext(ctx, hostType, snapshots)
-	return probeLanguageServerCandidateUserStatus(ctx, candidates, discoveryErr, requestLanguageServerUserStatusInfoContext)
+	return probeLanguageServerCandidateUserStatus(ctx, candidates, discoveryErr, m.requestLanguageServerUserStatusInfoContext)
 }
 
 func probeLanguageServerCandidateUserStatus(
@@ -143,7 +143,7 @@ func probeLanguageServerCandidateUserStatus(
 	return nil, errors.Join(append(failures, ctx.Err())...)
 }
 
-func clearLanguageServerLocalGeminiAPIKeyContext(ctx context.Context, hostType model.HostType, snapshots []ProcessSnapshot) (bool, error) {
+func (m *HostManager) clearLanguageServerLocalGeminiAPIKeyContext(ctx context.Context, hostType model.HostType, snapshots []ProcessSnapshot) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, lsProbeTimeout)
 	defer cancel()
 	candidates, discoveryErr := discoverLanguageServerCandidatesContext(ctx, string(hostType), snapshots)
@@ -153,7 +153,7 @@ func clearLanguageServerLocalGeminiAPIKeyContext(ctx context.Context, hostType m
 	var clearedAny bool
 	var failures []error
 	for _, c := range candidates {
-		ok, err := clearCandidateLocalGeminiAPIKeyWithClient(ctx, c, sharedLoopbackLSClient)
+		ok, err := clearCandidateLocalGeminiAPIKeyWithClient(ctx, c, m.lsClient)
 		if ok {
 			clearedAny = true
 			continue
@@ -271,10 +271,10 @@ func appendUniquePort(ports []int, port int) []int {
 }
 
 // 先试本地自签 https，再试 http；两次尝试共享调用方的取消与期限，并复用共享环回连接池。
-func requestLanguageServerUserStatusInfoContext(parent context.Context, c lsCandidate, port int) (lsUserStatusInfo, error) {
+func (m *HostManager) requestLanguageServerUserStatusInfoContext(parent context.Context, c lsCandidate, port int) (lsUserStatusInfo, error) {
 	ctx, cancel := context.WithTimeout(parent, lsProbeTimeout)
 	defer cancel()
-	return requestLanguageServerUserStatusInfoWithClient(ctx, c, port, sharedLoopbackLSClient)
+	return requestLanguageServerUserStatusInfoWithClient(ctx, c, port, m.lsClient)
 }
 
 func requestLanguageServerUserStatusInfoWithClient(ctx context.Context, c lsCandidate, port int, client *http.Client) (lsUserStatusInfo, error) {

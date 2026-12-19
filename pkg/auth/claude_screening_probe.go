@@ -112,7 +112,7 @@ func (s *ClaudeScreeningService) executeRound(ctx context.Context, account model
 				status, body, retryAfter, err := s.postClaudeProbe(ctx, client, endpoint, candidateModel, token, projectID)
 				if err != nil {
 					if status != 0 { // 已拿到响应头但未完整读出，不能把它当成未执行再发一次。
-						return fmt.Errorf("读取筛查响应失败 (HTTP %d): %w", status, err)
+						return &network.HTTPStatusError{StatusCode: status, Cause: fmt.Errorf("读取筛查响应失败 (HTTP %d): %w", status, err)}
 					}
 					lastErr = fmt.Errorf("网络异常: %w", err)
 					break
@@ -130,12 +130,12 @@ func (s *ClaudeScreeningService) executeRound(ctx context.Context, account model
 					if claudeModelAccessDenied(body) {
 						return errClaudeModelDenied
 					}
-					return fmt.Errorf("HTTP 403: 请求被拒绝，无法确认 Claude 模型资格")
+					return &network.HTTPStatusError{StatusCode: status, Cause: fmt.Errorf("HTTP 403: 请求被拒绝，无法确认 Claude 模型资格")}
 				case http.StatusBadRequest:
 					if model.IsAccountSuspendedMessage(body) {
 						return fmt.Errorf("%w: %s", errClaudeAccountSuspended, network.SummarizeCloudCodeErrorBody(body, 200))
 					}
-					lastErr = fmt.Errorf("HTTP 400")
+					lastErr = &network.HTTPStatusError{StatusCode: status, Cause: fmt.Errorf("HTTP 400")}
 				case http.StatusTooManyRequests:
 					if rateLimitRetries < claudeRateLimitRetries {
 						rateLimitRetries++
@@ -157,12 +157,12 @@ func (s *ClaudeScreeningService) executeRound(ctx context.Context, account model
 						if label == "" {
 							label = candidateModel
 						}
-						lastErr = fmt.Errorf("404: 模型未就绪 (%s)", label)
+						lastErr = &network.HTTPStatusError{StatusCode: status, Cause: fmt.Errorf("404: 模型未就绪 (%s)", label)}
 					}
 				case http.StatusUnauthorized:
-					return fmt.Errorf("401: Token 失效")
+					return &network.HTTPStatusError{StatusCode: status, Cause: fmt.Errorf("401: Token 失效")}
 				default:
-					lastErr = fmt.Errorf("HTTP %d", status)
+					lastErr = &network.HTTPStatusError{StatusCode: status, Cause: fmt.Errorf("HTTP %d", status)}
 				}
 				break
 			}
@@ -234,13 +234,8 @@ func (s *ClaudeScreeningService) resolveProjectID(ctx context.Context, account m
 
 // clientFor 返回账号生效的 HTTP 客户端。
 func (s *ClaudeScreeningService) clientFor(account *model.AccountInfo) *http.Client {
-	if s.deps.ClientRegistry == nil {
-		return defaultHTTPClient
-	}
 	return s.deps.ClientRegistry.GetAPIClient(account)
 }
-
-var defaultHTTPClient = &http.Client{Timeout: 30 * time.Second}
 
 // claudeEndpoints 返回待尝试的上游端点。
 func claudeEndpoints() []string {

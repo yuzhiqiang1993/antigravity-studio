@@ -29,7 +29,7 @@ type hostTestTransport func(*http.Request) (*http.Response, error)
 func (f hostTestTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 func TestHostManagerSharesInjectedProcessScanner(t *testing.T) {
-	manager := NewHostManager()
+	manager := NewHostManager(ownership.NewHostOwnershipStore(t.TempDir()))
 	scans := 0
 	manager.SetProcessScanner(func(ctx context.Context) ([]ProcessSnapshot, error) {
 		scans++
@@ -242,9 +242,7 @@ func TestHostRestoreIDEGatewaySettings(t *testing.T) {
 			}
 			t.Setenv("ANTIGRAVITY_STUDIO_CONFIG_PATH", filepath.Join(home, "config.json"))
 			ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
-			previous := ownership.GetDefaultOwnershipStore()
-			ownership.SetDefaultOwnershipStoreForTest(ownershipStore)
-			t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
+
 			fakeOwnershipEnvironment(t, "", false)
 			settingsFile, err := hostSettingsPath(model.HostTypeIDE)
 			if err != nil {
@@ -272,7 +270,7 @@ func TestHostRestoreIDEGatewaySettings(t *testing.T) {
 				t.Fatalf("initial managed endpoint = %v, want %v", got, wantManaged)
 			}
 
-			manager := NewHostManager()
+			manager := NewHostManager(ownershipStore)
 			emptyScan := func(context.Context) ([]ProcessSnapshot, error) { return nil, nil }
 			manager.scanProcessesHook = emptyScan
 			manager.connectRPCHandler.scanProcesses = emptyScan
@@ -317,9 +315,7 @@ func TestHostRestoreSerializesWithReconciliation(t *testing.T) {
 			}
 			t.Setenv("ANTIGRAVITY_STUDIO_CONFIG_PATH", filepath.Join(home, "config.json"))
 			ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
-			previous := ownership.GetDefaultOwnershipStore()
-			ownership.SetDefaultOwnershipStoreForTest(ownershipStore)
-			t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(previous) })
+
 			env := fakeOwnershipEnvironment(t, "", false)
 			settingsFile, err := hostSettingsPath(model.HostTypeIDE)
 			if err != nil {
@@ -358,7 +354,7 @@ func TestHostRestoreSerializesWithReconciliation(t *testing.T) {
 				}
 				return []ProcessSnapshot{{PID: 11, CommandLine: `/opt/custom/extensions/antigravity/bin/language_server --csrf_token=fixture`}}, nil
 			}
-			manager := NewHostManager()
+			manager := NewHostManager(ownershipStore)
 			manager.scanProcessesHook = scan
 			h := manager.connectRPCHandler
 			h.scanProcesses = scan
@@ -523,7 +519,7 @@ func TestHostTakeoverRestoreAndFailureRollback(t *testing.T) {
 		if alias, ok := registeredHostAdapter(model.HostTypeVSCode); !ok || alias.hostType != model.HostTypeExtension {
 			t.Fatal("VS Code must remain an alias of the extension host")
 		}
-		manager := NewHostManager()
+		manager := NewHostManager(ownership.NewHostOwnershipStore(t.TempDir()))
 		for _, unsupported := range []model.HostType{"cursor", "windsurf", "trae", "vscodium", "code-oss"} {
 			if _, ok := registeredHostAdapter(unsupported); ok {
 				t.Fatalf("unrelated host %q is registered", unsupported)
@@ -783,9 +779,7 @@ func TestDetectExternalEnterpriseGatewayConflict(t *testing.T) {
 	t.Cleanup(func() { antigravityAdminSettingsPathForTest = prevAdminPath })
 
 	ownershipStore := ownership.NewHostOwnershipStore(filepath.Join(home, "receipts"))
-	prevOwnership := ownership.GetDefaultOwnershipStore()
-	ownership.SetDefaultOwnershipStoreForTest(ownershipStore)
-	t.Cleanup(func() { ownership.SetDefaultOwnershipStoreForTest(prevOwnership) })
+
 	fakeOwnershipEnvironment(t, "", false)
 
 	// 创建假的 CLI 可执行文件并登记已接管收据
@@ -805,7 +799,7 @@ func TestDetectExternalEnterpriseGatewayConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	manager := NewHostManager()
+	manager := NewHostManager(ownershipStore)
 	manager.SetCustomPaths(map[string]string{"cli": cliExe})
 	manager.scanProcessesHook = func(context.Context) ([]ProcessSnapshot, error) { return nil, nil }
 

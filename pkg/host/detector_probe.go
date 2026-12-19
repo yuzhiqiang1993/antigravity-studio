@@ -175,7 +175,7 @@ func (m *HostManager) detectHostWithPIDsContext(ctx context.Context, hostType mo
 		status.ConfiguredEndpoint = &configuredEndpoint
 	}
 	var envErr error
-	configuredEndpoint, envErr = resolveHostExternalEndpoints(ctx, scan, &status, hostType, configuredEndpoint, targetEndpoint)
+	configuredEndpoint, envErr = m.resolveHostExternalEndpoints(ctx, scan, &status, hostType, configuredEndpoint, targetEndpoint)
 	if envErr != nil {
 		return status, envErr
 	}
@@ -215,7 +215,7 @@ func (m *HostManager) detectHostWithPIDsContext(ctx context.Context, hostType mo
 	return status, ctx.Err()
 }
 
-func resolveHostExternalEndpoints(
+func (m *HostManager) resolveHostExternalEndpoints(
 	ctx context.Context,
 	scan *hostScan,
 	status *model.HostDetailedStatus,
@@ -224,7 +224,7 @@ func resolveHostExternalEndpoints(
 	targetEndpoint string,
 ) (string, error) {
 	// 检查系统全局环境变量残留（如 launchctl / Windows 用户环境残留旧端口）
-	externalUrl, envErr := scan.readExternalSystemUrl(ctx)
+	externalUrl, envErr := scan.readExternalSystemUrl(ctx, m.ownershipStore)
 	if envErr != nil && ctx.Err() != nil {
 		return configuredEndpoint, envErr
 	}
@@ -277,7 +277,7 @@ func (m *HostManager) readHostAppOrCLIStatusContext(parent context.Context, host
 	if scan != nil {
 		snapshots = scan.processes
 	}
-	info, err := probeLanguageServerUserStatusFromSnapshotContext(parent, hostType, snapshots)
+	info, err := m.probeLanguageServerUserStatusFromSnapshotContext(parent, hostType, snapshots)
 	var runtimeLocalKey bool
 	var email *string
 	if info != nil {
@@ -323,7 +323,7 @@ func (m *HostManager) readHostActiveEmailContext(parent context.Context, hostTyp
 			return &email, nil
 		}
 		if hostType == model.HostTypeExtension || hostType == model.HostTypeVSCode {
-			if email, lsErr := probeLanguageServerEmailFromSnapshotContext(parent, string(model.HostTypeExtension), snapshots); lsErr == nil && email != nil && model.IsValidAccountEmail(*email) {
+			if email, lsErr := m.probeLanguageServerEmailFromSnapshotContext(parent, string(model.HostTypeExtension), snapshots); lsErr == nil && email != nil && model.IsValidAccountEmail(*email) {
 				trimmed := strings.TrimSpace(*email)
 				return &trimmed, nil
 			}

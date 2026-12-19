@@ -91,10 +91,7 @@ func NewHostVersionChecker(onUpdate ...func(hostKey string, info model.HostVersi
 		inFlight:      make(map[string]bool),
 		cacheTTL:      defaultCacheTTL,
 		fallbackTTL:   fallbackCacheTTL,
-		httpClient: &http.Client{
-			Timeout: versionCheckHTTPTimeout,
-		},
-		onUpdate: cb,
+		onUpdate:      cb,
 	}
 }
 
@@ -453,7 +450,7 @@ func (c *HostVersionChecker) fetch(ctx context.Context, url, method string, head
 		return customFetcher(ctx, url, method, headers, body)
 	}
 	if client == nil {
-		client = &http.Client{Timeout: versionCheckHTTPTimeout}
+		return "", fmt.Errorf("宿主版本检测未配置出站客户端")
 	}
 
 	var bodyReader io.Reader

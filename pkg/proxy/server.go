@@ -34,6 +34,7 @@ type UpstreamHealthSignal struct {
 }
 
 type Server struct {
+	sessionSources      requestctx.SessionSourceCache
 	lifecycleMu         sync.Mutex // 串行化端口切换与启停，不阻塞处理请求时读取运行状态。
 	catalogSyncMu       sync.Mutex
 	syncOfficialCatalog func(context.Context) error
@@ -122,60 +123,41 @@ func NewServer(
 	return srv
 }
 
-// buildHttpClientWithRegistry 构造无账号上下文时的上游客户端（官方目录拉取等控制面链路）。
-//
-// 出站代理选路统一由 network.Registry 的动态 Proxy 函数负责：优先复用注册表
-// 注入的全局客户端，保证用户在设置页保存的出站代理对控制面同样生效；
-// 注册表缺失时（测试或极简装配）回退到仅遵循环境代理的独立连接池。
-func (s *Server) buildHttpClientWithRegistry(cr *network.Registry) *http.Client {
-	if cr != nil {
-		return cr.GlobalAPIClient()
+// upstreamClients 优先使用组合根注入的注册表。独立启动的网关同样遵守账号代理和防自环规则。
+// 仅在测试直接注入请求客户端时使用第二个返回值。
+func (s *Server) upstreamClients() (*network.Registry, *http.Client) {
+	s.mu.RLock()
+	reg, client := s.clientRegistry, s.httpClient
+	s.mu.RUnlock()
+	if reg != nil || client != nil {
+		return reg, client
 	}
-	transport := &http.Transport{
-		Proxy: http.ProxyFromEnvironment,
-		DialContext: (&net.Dialer{
-			Timeout:   10 * time.Second,
-			KeepAlive: 30 * time.Second,
-		}).DialContext,
-		MaxIdleConns:        100,
-		MaxIdleConnsPerHost: 20,
-		IdleConnTimeout:     90 * time.Second,
-		TLSHandshakeTimeout: 10 * time.Second,
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.clientRegistry == nil {
+		s.clientRegistry = network.NewRegistry()
+		s.clientRegistry.SetGatewayPortProvider(s.GetActualPort)
+		if s.configStore != nil {
+			s.clientRegistry.SetOutboundProxyProvider(s.configStore.GetOutboundProxy)
+		}
 	}
-
-	return &http.Client{
-		Transport: transport,
-		Timeout:   network.APITimeout,
-	}
+	return s.clientRegistry, nil
 }
 
 func (s *Server) apiHTTPClient(account *model.AccountInfo) *http.Client {
-	if cr := s.getClientRegistry(); cr != nil {
-		return cr.GetAPIClient(account)
+	reg, client := s.upstreamClients()
+	if reg != nil {
+		return reg.GetAPIClient(account)
 	}
-	s.mu.RLock()
-	client := s.httpClient
-	s.mu.RUnlock()
-	if client != nil {
-		return client
-	}
-	return s.buildHttpClientWithRegistry(nil)
+	return client
 }
 
-// generationHTTPClient 的长请求超时不依赖账号是否匹配；无注册表时也不修改共享短请求客户端。
 func (s *Server) generationHTTPClient(account *model.AccountInfo) *http.Client {
-	if cr := s.getClientRegistry(); cr != nil {
-		return cr.GetGatewayClient(account)
+	reg, client := s.upstreamClients()
+	if reg != nil {
+		return reg.GetGatewayClient(account)
 	}
-	s.mu.RLock()
-	client := s.httpClient
-	s.mu.RUnlock()
-	if client == nil {
-		client = s.buildHttpClientWithRegistry(nil)
-	}
-	gatewayClient := *client
-	gatewayClient.Timeout = network.GatewayTimeout
-	return &gatewayClient
+	return network.WithTimeoutClient(client, network.GatewayTimeout)
 }
 
 // Start 启动本地代理服务，目标端口不可用时最多顺延 20 个端口。
@@ -256,7 +238,6 @@ func (s *Server) serve(listener net.Listener, boundPort int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.actualPort = boundPort
-	s.httpClient = s.buildHttpClientWithRegistry(s.clientRegistry)
 	s.observeCtx, s.observeCancel = context.WithCancel(context.Background())
 
 	mux := http.NewServeMux()
@@ -337,7 +318,7 @@ func (s *Server) stopLocked() {
 	s.promptStability.Clear()
 	s.mainSessionModels.Clear()
 	s.thoughtSignatures.Clear()
-	requestctx.ClearSessionSourceCache()
+	s.sessionSources.Clear()
 }
 
 func (s *Server) GetActualPort() int {
