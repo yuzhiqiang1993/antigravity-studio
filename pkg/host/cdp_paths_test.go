@@ -56,6 +56,42 @@ func TestCDPPathsAndDevToolsActivePort(t *testing.T) {
 }
 
 func TestArgvJSONCSafeReadWriteAndBackup(t *testing.T) {
+	var editor ArgvEditor
+	t.Run("并发启用只提交一次并保留最初的备份", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "argv.json")
+		const original = "{\"sample\":1}"
+		if err := os.WriteFile(path, []byte(original), 0600); err != nil {
+			t.Fatal(err)
+		}
+		type result struct {
+			changed bool
+			backup  string
+			err     error
+		}
+		results := make(chan result, 8)
+		for range cap(results) {
+			go func() {
+				changed, backup, err := editor.EnableDebugFile(path)
+				results <- result{changed, backup, err}
+			}()
+		}
+		changes := 0
+		var backup string
+		for range cap(results) {
+			r := <-results
+			if r.err != nil {
+				t.Error(r.err)
+			}
+			if r.changed {
+				changes++
+				backup = r.backup
+			}
+		}
+		data, err := os.ReadFile(backup)
+		if err != nil || changes != 1 || string(data) != original {
+			t.Fatalf("commits=%d, backup=%q, err=%v", changes, data, err)
+		}
+	})
 	t.Run("真实带注释argv格式保留注释并备份", func(t *testing.T) {
 		dir := t.TempDir()
 		argvPath := filepath.Join(dir, ".vscode", "argv.json")
@@ -79,9 +115,9 @@ func TestArgvJSONCSafeReadWriteAndBackup(t *testing.T) {
 			t.Fatalf("unexpected initial status: %+v %v", st, err)
 		}
 
-		changed, backupPath, err := EnableArgvRemoteDebugFile(argvPath)
+		changed, backupPath, err := editor.EnableDebugFile(argvPath)
 		if err != nil || !changed || backupPath != argvPath+".studio.bak" {
-			t.Fatalf("EnableArgvRemoteDebugFile failed: changed=%v backup=%q err=%v", changed, backupPath, err)
+			t.Fatalf("EnableDebugFile failed: changed=%v backup=%q err=%v", changed, backupPath, err)
 		}
 
 		// 验证备份原样保留
@@ -115,7 +151,7 @@ func TestArgvJSONCSafeReadWriteAndBackup(t *testing.T) {
 		}
 
 		// 再次调用保持幂等，不修改也不覆写首次备份
-		changed2, _, err := EnableArgvRemoteDebugFile(argvPath)
+		changed2, _, err := editor.EnableDebugFile(argvPath)
 		if err != nil || changed2 {
 			t.Fatalf("expected idempotent no-op, got changed=%v err=%v", changed2, err)
 		}
@@ -127,7 +163,7 @@ func TestArgvJSONCSafeReadWriteAndBackup(t *testing.T) {
 		original := "{\n\t// 保留顶部注释\n\t\"crash-reporter-id\": \"abc-123\", // 行尾注释\n}\n"
 		pathFixture(t, argvPath, []byte(original), 0600)
 
-		changed, _, err := EnableArgvRemoteDebugFile(argvPath)
+		changed, _, err := editor.EnableDebugFile(argvPath)
 		if err != nil || !changed {
 			t.Fatalf("trailing comma JSONC failed: changed=%v err=%v", changed, err)
 		}
@@ -153,7 +189,7 @@ func TestArgvJSONCSafeReadWriteAndBackup(t *testing.T) {
 		original := "{\n\t\"crash-reporter-id\": \"abc-456\" // keep comment\n}\n"
 		pathFixture(t, argvPath, []byte(original), 0600)
 
-		changed, _, err := EnableArgvRemoteDebugFile(argvPath)
+		changed, _, err := editor.EnableDebugFile(argvPath)
 		if err != nil || !changed {
 			t.Fatalf("inline comment JSONC failed: changed=%v err=%v", changed, err)
 		}
@@ -180,7 +216,7 @@ func TestArgvJSONCSafeReadWriteAndBackup(t *testing.T) {
 			t.Fatalf("numeric 0 must not be treated as configured: %+v %v", st, err)
 		}
 
-		changed, _, err := EnableArgvRemoteDebugFile(argvPath)
+		changed, _, err := editor.EnableDebugFile(argvPath)
 		if err != nil || !changed {
 			t.Fatalf("expected numeric 0 to be rewritten to string \"0\": changed=%v err=%v", changed, err)
 		}
@@ -200,7 +236,7 @@ func TestArgvJSONCSafeReadWriteAndBackup(t *testing.T) {
 	t.Run("文件缺失时创建最小配置且损坏JSONC与软链接拒绝覆盖", func(t *testing.T) {
 		dir := t.TempDir()
 		missing := filepath.Join(dir, "new", "argv.json")
-		changed, backup, err := EnableArgvRemoteDebugFile(missing)
+		changed, backup, err := editor.EnableDebugFile(missing)
 		if err != nil || !changed || backup != "" {
 			t.Fatalf("create missing failed: changed=%v backup=%q err=%v", changed, backup, err)
 		}
@@ -210,7 +246,7 @@ func TestArgvJSONCSafeReadWriteAndBackup(t *testing.T) {
 
 		corrupt := filepath.Join(dir, "corrupt.json")
 		pathFixture(t, corrupt, []byte(`{"crash-reporter-id": `), 0600)
-		if _, _, err := EnableArgvRemoteDebugFile(corrupt); err == nil {
+		if _, _, err := editor.EnableDebugFile(corrupt); err == nil {
 			t.Fatal("expected error for corrupt argv.json")
 		}
 		if data, _ := os.ReadFile(corrupt); string(data) != `{"crash-reporter-id": ` {
@@ -220,7 +256,7 @@ func TestArgvJSONCSafeReadWriteAndBackup(t *testing.T) {
 		if runtime.GOOS != "windows" {
 			linkPath := filepath.Join(dir, "link-argv.json")
 			if err := os.Symlink(missing, linkPath); err == nil {
-				if _, _, err := EnableArgvRemoteDebugFile(linkPath); err == nil {
+				if _, _, err := editor.EnableDebugFile(linkPath); err == nil {
 					t.Fatal("expected symlink modification to be rejected")
 				}
 			}
@@ -229,6 +265,7 @@ func TestArgvJSONCSafeReadWriteAndBackup(t *testing.T) {
 }
 
 func TestProcessManagerRemoteDebugLaunch(t *testing.T) {
+	var editor ArgvEditor
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -260,7 +297,7 @@ func TestProcessManagerRemoteDebugLaunch(t *testing.T) {
 	// 3. argv.json 开启后默认自动附加参数
 	pmAuto := &ProcessManager{}
 	ideArgv := filepath.Join(home, ".antigravity-ide", "argv.json")
-	if _, _, err := EnableArgvRemoteDebugFile(ideArgv); err != nil {
+	if _, _, err := editor.EnableDebugFile(ideArgv); err != nil {
 		t.Fatal(err)
 	}
 	if !pmAuto.shouldLaunchWithRemoteDebug(model.HostTypeIDE) {

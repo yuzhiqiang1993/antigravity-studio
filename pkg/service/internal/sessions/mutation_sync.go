@@ -75,7 +75,7 @@ func (s *Service) RenameSession(sessionID string, newTitle string) error {
 		updatedCount++
 
 		ideSc := findIDEScopeForRoot(s, r)
-		if err := syncHostSessionRename(r, ideSc, sessionID, newTitle); err != nil {
+		if err := syncHostSessionRename(s.State.Reader(), r, ideSc, sessionID, newTitle); err != nil {
 			updateErrors = append(updateErrors, fmt.Errorf("目录 %s 宿主索引更新失败: %w", r.RootDir, err))
 		}
 	}
@@ -176,11 +176,11 @@ func persistSessionWorkspace(s *Service, root session.Root, ideScope *sessionrpc
 		}
 	}
 
-	if err := syncHostSessionWorkspace(root, ideScope, sessionID, newWorkspace, projectID); err != nil {
+	if err := syncHostSessionWorkspace(s.State.Reader(), root, ideScope, sessionID, newWorkspace, projectID); err != nil {
 		return fmt.Errorf("会话 %s 迁移未完成，部分数据可能已更新，宿主索引更新失败: %w", sessionID, err)
 	}
 	if len(rawSummary) == 0 {
-		rawSummary = sessionrpc.ReadScopedAppSessionSummary(root.RootDir, sessionID)
+		rawSummary = sessionrpc.ReadScopedAppSessionSummary(s.State.Reader(), root.RootDir, sessionID)
 	}
 	if s.Hosts != nil && len(rawSummary) > 0 {
 		ctx, cancel := context.WithTimeout(s.Tasks.OperationContext(), sessionMutationTimeout)
@@ -207,21 +207,21 @@ func sessionIndexScope(root session.Root) (sessionrpc.ScopedSessionIndex, error)
 	return scope, err
 }
 
-func syncHostSessionRename(root session.Root, ideScope *sessionrpc.ScopedSessionIndex, sessionID string, newTitle string) error {
+func syncHostSessionRename(reader *session.Reader, root session.Root, ideScope *sessionrpc.ScopedSessionIndex, sessionID string, newTitle string) error {
 	scope, err := sessionIndexScope(root)
 	if err != nil {
 		return err
 	}
-	_, indexErr := sessionrpc.RenameScopedSessionIndex(scope, sessionID, newTitle)
+	_, indexErr := sessionrpc.RenameScopedSessionIndex(reader, scope, sessionID, newTitle)
 	if root.SourceType == model.SessionSourceCLI {
-		_, err := sessionrpc.RenameScopedSessionIndex(sessionrpc.ScopedSessionIndex{
+		_, err := sessionrpc.RenameScopedSessionIndex(reader, sessionrpc.ScopedSessionIndex{
 			Source:  model.SessionSourceStandaloneApp,
 			RootDir: root.RootDir,
 		}, sessionID, newTitle)
 		indexErr = errors.Join(indexErr, err)
 	}
 	if ideScope != nil {
-		_, err := sessionrpc.RenameScopedSessionIndex(*ideScope, sessionID, newTitle)
+		_, err := sessionrpc.RenameScopedSessionIndex(reader, *ideScope, sessionID, newTitle)
 		indexErr = errors.Join(indexErr, err)
 	}
 	if indexErr != nil {
@@ -235,21 +235,21 @@ func syncHostSessionRename(root session.Root, ideScope *sessionrpc.ScopedSession
 		if ideScope != nil && path == ideScope.IDEStateDB {
 			continue
 		}
-		if _, err := sessionrpc.SyncHostStateDBTitle(path, sessionID, newTitle); err != nil {
+		if _, err := sessionrpc.SyncHostStateDBTitle(reader, path, sessionID, newTitle); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func syncHostSessionWorkspace(root session.Root, ideScope *sessionrpc.ScopedSessionIndex, sessionID string, newWorkspace string, projectID ...string) error {
+func syncHostSessionWorkspace(reader *session.Reader, root session.Root, ideScope *sessionrpc.ScopedSessionIndex, sessionID string, newWorkspace string, projectID ...string) error {
 	scope, err := sessionIndexScope(root)
 	if err != nil {
 		return err
 	}
-	_, indexErr := sessionrpc.MoveScopedSessionIndexWorkspace(scope, sessionID, newWorkspace, projectID...)
+	_, indexErr := sessionrpc.MoveScopedSessionIndexWorkspace(reader, scope, sessionID, newWorkspace, projectID...)
 	if ideScope != nil {
-		_, err := sessionrpc.MoveScopedSessionIndexWorkspace(*ideScope, sessionID, newWorkspace, projectID...)
+		_, err := sessionrpc.MoveScopedSessionIndexWorkspace(reader, *ideScope, sessionID, newWorkspace, projectID...)
 		indexErr = errors.Join(indexErr, err)
 	}
 
@@ -258,7 +258,7 @@ func syncHostSessionWorkspace(root session.Root, ideScope *sessionrpc.ScopedSess
 			if ideScope != nil && ideScope.IDEStateDB == statePath {
 				continue
 			}
-			_, err := sessionrpc.SyncHostStateDBWorkspace(statePath, sessionID, newWorkspace, projectID...)
+			_, err := sessionrpc.SyncHostStateDBWorkspace(reader, statePath, sessionID, newWorkspace, projectID...)
 			indexErr = errors.Join(indexErr, err)
 		}
 	}

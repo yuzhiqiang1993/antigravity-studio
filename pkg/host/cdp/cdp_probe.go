@@ -25,7 +25,7 @@ func (m *CDPManager) detectRunningHosts(ctx context.Context) map[model.HostType]
 		return map[model.HostType]bool{}
 	}
 
-	running := make(map[model.HostType]bool, len(host.CDPSupportedHosts))
+	running := make(map[model.HostType]bool, len(host.CDPSupportedHosts()))
 	snapshots, scanErr := hm.ScanProcessesContext(ctx)
 	if scanErr != nil {
 		return running
@@ -75,9 +75,9 @@ func (m *CDPManager) ProbeAllHosts(ctx context.Context) ([]model.HostCDPStatus, 
 	}
 
 	runningMap := m.detectRunningHosts(ctx)
-	results := make([]model.HostCDPStatus, 0, len(host.CDPSupportedHosts))
+	results := make([]model.HostCDPStatus, 0, len(host.CDPSupportedHosts()))
 
-	for _, hostType := range host.CDPSupportedHosts {
+	for _, hostType := range host.CDPSupportedHosts() {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}

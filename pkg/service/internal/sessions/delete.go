@@ -33,7 +33,7 @@ type sessionDeleteRootPlan struct {
 // DeleteSessions 清理各会话所属的物理根目录、汇总库、墓碑及宿主索引。
 // 文件、汇总库、墓碑和宿主索引不构成跨资源事务，失败时报告本地已提交数量。
 func (s *Service) DeleteSessions(sessionIDs []string) (int, error) {
-	cleaned := validSessionIDs(sessionIDs)
+	cleaned, wanted := validSessionIDs(sessionIDs)
 	if len(cleaned) == 0 {
 		if len(sessionIDs) > 0 {
 			return 0, fmt.Errorf("没有有效的会话 ID，未删除")
@@ -42,6 +42,7 @@ func (s *Service) DeleteSessions(sessionIDs []string) (int, error) {
 	}
 
 	structured := collectSessionReferences(s)
+	evidence := deleteEvidence{refs: structured, reader: s.State.Reader(), wanted: wanted}
 	candidates := collectSessionCandidates(s)
 	subagentScan := scanSessionSubagentLinks(s, candidates)
 	lookup := &sessionMutationLookup{
@@ -67,7 +68,7 @@ func (s *Service) DeleteSessions(sessionIDs []string) (int, error) {
 			plans = append(plans, sessionDeleteRootPlan{
 				root:       r,
 				ideScope:   findIDEScopeForRoot(s, r),
-				targetHost: resolveDeleteTargetHost(r, id, structured),
+				targetHost: evidence.targetHost(r, id),
 			})
 		}
 		plansByID[id] = plans
@@ -103,14 +104,34 @@ func (s *Service) DeleteSessions(sessionIDs []string) (int, error) {
 	return deleted, nil
 }
 
-// resolveDeleteTargetHost 仅在存在唯一且无冲突的宿主归属证据时返回跨进程通知目标；
+type deleteEvidence struct {
+	refs   sessionReferences
+	reader *session.Reader
+	wanted map[string]struct{}
+	// 同一批内每个根目录最多按需读取一次，不跨删除操作缓存归属证据。
+	summaryIDs map[string]map[string]bool
+}
+
+func (e *deleteEvidence) hasSummary(root, id string) bool {
+	if e.summaryIDs == nil {
+		e.summaryIDs = make(map[string]map[string]bool)
+	}
+	ids, ok := e.summaryIDs[root]
+	if !ok {
+		ids = sessionrpc.AppSummaryIDs(e.reader, root, e.wanted)
+		e.summaryIDs[root] = ids
+	}
+	return ids[id]
+}
+
+// targetHost 仅在存在唯一且无冲突的宿主归属证据时返回跨进程通知目标；
 // 证据冲突（如 VS Code 引用 + App 元数据声明）或共享根目录缺少独立证据时返回空，避免向猜测宿主发送 DeleteCascadeTrajectory。
-func resolveDeleteTargetHost(root session.Root, sessionID string, refs sessionReferences) model.HostType {
+func (e *deleteEvidence) targetHost(root session.Root, sessionID string) model.HostType {
 	// 共享根可能还属于未扫描到的宿主；此时仅清理本地数据，不投递跨进程删除。
-	if root.SourceType == model.SessionSourceStandaloneApp && refs.incomplete {
+	if root.SourceType == model.SessionSourceStandaloneApp && e.refs.incomplete {
 		return ""
 	}
-	references := refs.byID[sessionID]
+	references := e.refs.byID[sessionID]
 	var refSource model.SessionSourceType
 	for _, candidate := range []model.SessionSourceType{model.SessionSourceStandaloneApp, model.SessionSourceIDE, model.SessionSourceVSCode, model.SessionSourceCLI} {
 		if references[candidate] {
@@ -144,7 +165,7 @@ func resolveDeleteTargetHost(root session.Root, sessionID string, refs sessionRe
 	}
 	if root.SourceType == model.SessionSourceStandaloneApp {
 		// 共享 App 根缺少引用与元数据声明时，仅当 App 摘要索引明确记录该会话才通知 App。
-		if len(sessionrpc.ReadScopedAppSessionSummary(root.RootDir, sessionID)) > 0 {
+		if e.hasSummary(root.RootDir, sessionID) {
 			return model.HostTypeApp
 		}
 		return ""
@@ -191,7 +212,7 @@ func dispatchDeleteHostSyncs(
 		}
 		var syncErr error
 		for _, plan := range plans {
-			if err := syncHostSessionDeleteIndex(plan.root, id, plan.ideScope); err != nil {
+			if err := syncHostSessionDeleteIndex(s.State.Reader(), plan.root, id, plan.ideScope); err != nil {
 				syncErr = errors.Join(syncErr, err)
 			}
 			if plan.targetHost != "" {
@@ -214,14 +235,14 @@ func dispatchDeleteHostSyncs(
 			continue
 		}
 		for _, root := range cRoots {
-			_ = syncHostSessionDeleteIndex(root, cid, findIDEScopeForRoot(s, root))
+			_ = syncHostSessionDeleteIndex(s.State.Reader(), root, cid, findIDEScopeForRoot(s, root))
 		}
 	}
 	broadcastDeleteHostNotifications(s, notifyByHost)
 	return deleted, failures
 }
 
-func validSessionIDs(sessionIDs []string) []string {
+func validSessionIDs(sessionIDs []string) ([]string, map[string]struct{}) {
 	seen := make(map[string]struct{}, len(sessionIDs))
 	out := make([]string, 0, len(sessionIDs))
 	for _, raw := range sessionIDs {
@@ -235,20 +256,20 @@ func validSessionIDs(sessionIDs []string) []string {
 		seen[id] = struct{}{}
 		out = append(out, id)
 	}
-	return out
+	return out, seen
 }
 
-func syncHostSessionDeleteIndex(root session.Root, sessionID string, ideScope *sessionrpc.ScopedSessionIndex) error {
+func syncHostSessionDeleteIndex(reader *session.Reader, root session.Root, sessionID string, ideScope *sessionrpc.ScopedSessionIndex) error {
 	scope, indexErr := sessionIndexScope(root)
 	if indexErr == nil {
-		_, indexErr = sessionrpc.DeleteScopedSessionIndex(scope, sessionID)
+		_, indexErr = sessionrpc.DeleteScopedSessionIndex(reader, scope, sessionID)
 	}
 	if root.SourceType == model.SessionSourceCLI {
 		// annotations/<id>.pbtxt 属可选残留文件，仅忽略不存在错误；符号链接等越界拒绝仍通过 indexErr 向上暴露。
 		if err := session.DeleteSessionAnnotationFile(root.RootDir, sessionID); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			indexErr = errors.Join(indexErr, fmt.Errorf("清理会话标注文件失败: %w", err))
 		}
-		_, _ = sessionrpc.DeleteScopedSessionIndex(sessionrpc.ScopedSessionIndex{
+		_, _ = sessionrpc.DeleteScopedSessionIndex(reader, sessionrpc.ScopedSessionIndex{
 			Source:  model.SessionSourceStandaloneApp,
 			RootDir: root.RootDir,
 		}, sessionID)
@@ -257,7 +278,7 @@ func syncHostSessionDeleteIndex(root session.Root, sessionID string, ideScope *s
 		indexErr = fmt.Errorf("宿主索引更新失败: %w", indexErr)
 	}
 	if ideScope != nil {
-		if _, err := sessionrpc.DeleteScopedSessionIndex(*ideScope, sessionID); err != nil {
+		if _, err := sessionrpc.DeleteScopedSessionIndex(reader, *ideScope, sessionID); err != nil {
 			indexErr = errors.Join(indexErr, fmt.Errorf("IDE 宿主索引更新失败: %w", err))
 		}
 	}

@@ -402,8 +402,10 @@ func TestDeleteUsesVisibleCandidateInsteadOfTombstonedPhysicalRoot(t *testing.T)
 func TestConfirmedSessionDeleteHost(t *testing.T) {
 	root := session.Root{SourceType: model.SessionSourceStandaloneApp, RootDir: t.TempDir()}
 	id := "host-session"
+	reader := session.NewReader()
 	target := func(evidence map[string]bool) model.HostType {
-		return resolveDeleteTargetHost(root, id, sessionReferences{byID: map[string]map[string]bool{id: evidence}})
+		batch := deleteEvidence{refs: sessionReferences{byID: map[string]map[string]bool{id: evidence}}, reader: reader, wanted: map[string]struct{}{id: {}}}
+		return batch.targetHost(root, id)
 	}
 	if got := target(nil); got != "" {
 		t.Fatalf("physical App root alone is not confirmation: %s", got)

@@ -11,6 +11,8 @@ import (
 type Reader struct {
 	// Files 协调同一应用内的数据库访问和物理删除，不约束宿主进程。
 	Files sync.RWMutex
+	// HostIndexes 保护同一应用内的宿主索引读改写。在需要同时持有两把锁时先锁 HostIndexes。
+	HostIndexes sync.RWMutex
 	// 同一应用在不同计价快照下构造的用量仓储仍写同一个缓存文件。
 	UsageScan sync.Mutex
 
