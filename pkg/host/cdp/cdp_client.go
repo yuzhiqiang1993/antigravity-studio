@@ -21,6 +21,7 @@ type BridgeHandler func(ctx context.Context, hostType model.HostType, targetID s
 
 // CDPManager 管理三大桌面宿主的 Browser-Level CDP 探测、目标穿透与 Composer HUD 热注入。
 type CDPManager struct {
+	argv          host.ArgvEditor
 	injectionMu   sync.Mutex // 串行自动检查、手动启停，避免停用后被在途注入覆盖。
 	autoEnabled   bool
 	autoPaused    map[model.HostType]bool
@@ -68,12 +69,11 @@ func NewCDPManager(hudScript ...string) *CDPManager {
 			// 只探测 DevToolsActivePort 指定的端口，不跟随重定向到其他服务。
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
-		ownsHUDPort:     new(composerPortOwners).ownsHostComposerPort,
-		hudScript:       script,
-		resolveInstall:  host.ResolveHostInstallation,
-		readActivePort:  host.ReadHostDevToolsActivePort,
-		inspectArgv:     host.InspectHostArgvDebug,
-		enableArgvDebug: host.EnableHostArgvDebug,
+		ownsHUDPort:    new(composerPortOwners).ownsHostComposerPort,
+		hudScript:      script,
+		resolveInstall: host.ResolveHostInstallation,
+		readActivePort: host.ReadHostDevToolsActivePort,
+		inspectArgv:    host.InspectHostArgvDebug,
 	}
 }
 
@@ -170,7 +170,7 @@ func (m *CDPManager) EnableHostDebug(hostType model.HostType) error {
 	enableFn := m.enableArgvDebug
 	m.mu.RUnlock()
 	if enableFn == nil {
-		enableFn = host.EnableHostArgvDebug
+		enableFn = m.argv.EnableHostDebug
 	}
 	changed, backupPath, err := enableFn(norm)
 	if err != nil {
@@ -345,7 +345,7 @@ func (m *CDPManager) StopInjection(hostType model.HostType) error {
 	if trimmed == "" || strings.EqualFold(trimmed, "all") {
 		m.mu.Lock()
 		toStop := make([]*cdpHostSession, 0, len(m.sessions))
-		for _, ht := range host.CDPSupportedHosts {
+		for _, ht := range host.CDPSupportedHosts() {
 			m.autoPaused[ht] = true
 		}
 		for k, s := range m.sessions {

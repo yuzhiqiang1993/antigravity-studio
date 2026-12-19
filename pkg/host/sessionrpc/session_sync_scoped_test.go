@@ -6,6 +6,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -17,6 +19,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/statedb"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 )
 
 type sessionRPCTestTransport func(*http.Request) (*http.Response, error)
@@ -24,6 +27,7 @@ type sessionRPCTestTransport func(*http.Request) (*http.Response, error)
 func (f sessionRPCTestTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestScopedSessionIndexes(t *testing.T) {
+	reader := session.NewReader()
 	base := t.TempDir()
 	app, ide, cli := filepath.Join(base, "app"), filepath.Join(base, "ide"), filepath.Join(base, "cli")
 	for _, root := range []string{app, ide, cli} {
@@ -54,8 +58,20 @@ func TestScopedSessionIndexes(t *testing.T) {
 		return b
 	}
 	write(appPB, appRaw)
+	// Exercise the same match and malformed-entry checks used by the scoped writer, without committing a rename.
+	matchesAppSummary := func() (bool, error) {
+		raw, err := scopedReadFile(appPB)
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		_, matched, err := scopedRewritePB(raw, id, "title", "", false)
+		return matched, err
+	}
 	appScope := ScopedSessionIndex{Source: model.SessionSourceStandaloneApp, RootDir: app}
-	if matched, err := HasScopedAppSessionSummary(appScope, id); !matched || err != nil {
+	if matched, err := matchesAppSummary(); !matched || err != nil {
 		t.Fatalf("exact App summary = %v, %v", matched, err)
 	}
 	for _, weak := range [][]byte{
@@ -63,18 +79,18 @@ func TestScopedSessionIndexes(t *testing.T) {
 		codec.EncodeLengthDelimited(1, append(codec.EncodeStringField(1, " "+id+" "), codec.EncodeLengthDelimited(2, summary)...)),
 	} {
 		write(appPB, weak)
-		if matched, err := HasScopedAppSessionSummary(appScope, id); matched || err != nil {
+		if matched, err := matchesAppSummary(); matched || err != nil {
 			t.Fatalf("weak App summary matched = %v, %v", matched, err)
 		}
 	}
 	write(appPB, codec.EncodeLengthDelimited(1, append(codec.EncodeStringField(1, id), codec.EncodeLengthDelimited(2, []byte{0x0a})...)))
-	if matched, err := HasScopedAppSessionSummary(appScope, id); matched || err == nil {
+	if matched, err := matchesAppSummary(); matched || err == nil {
 		t.Fatalf("malformed App summary = %v, %v", matched, err)
 	}
 	if err := os.Remove(appPB); err != nil {
 		t.Fatal(err)
 	}
-	if matched, err := HasScopedAppSessionSummary(appScope, id); matched || err != nil {
+	if matched, err := matchesAppSummary(); matched || err != nil {
 		t.Fatalf("missing App summary = %v, %v", matched, err)
 	}
 	write(appPB, appRaw)
@@ -101,14 +117,14 @@ func TestScopedSessionIndexes(t *testing.T) {
 	}
 	ideScope := ScopedSessionIndex{Source: model.SessionSourceIDE, RootDir: ide, IDEStateDB: dbPath}
 	cliScope := ScopedSessionIndex{Source: model.SessionSourceCLI, RootDir: cli}
-	if changed, err := RenameScopedSessionIndex(cliScope, id, "title"); changed || err != nil || string(read(history)) != original {
+	if changed, err := RenameScopedSessionIndex(reader, cliScope, id, "title"); changed || err != nil || string(read(history)) != original {
 		t.Fatalf("CLI rename: %v %v", changed, err)
 	}
 	for _, scope := range []ScopedSessionIndex{appScope, ideScope} {
-		if changed, err := RenameScopedSessionIndex(scope, id, "new $1"); !changed || err != nil {
+		if changed, err := RenameScopedSessionIndex(reader, scope, id, "new $1"); !changed || err != nil {
 			t.Fatalf("rename %s: %v %v", scope.Source, changed, err)
 		}
-		if changed, err := MoveScopedSessionIndexWorkspace(scope, id, filepath.Join(base, "new")); !changed || err != nil {
+		if changed, err := MoveScopedSessionIndexWorkspace(reader, scope, id, filepath.Join(base, "new")); !changed || err != nil {
 			t.Fatalf("workspace %s: %v %v", scope.Source, changed, err)
 		}
 		if !strings.Contains(string(read(filepath.Join(scope.RootDir, "annotations", id+".pbtxt"))), "new $1") {
@@ -126,7 +142,7 @@ func TestScopedSessionIndexes(t *testing.T) {
 	if err != nil || !bytes.Contains(decoded, []byte("unknown-row")) {
 		t.Fatal("unknown IDE row lost", err)
 	}
-	if changed, err := MoveScopedSessionIndexWorkspace(cliScope, id, "/new"); !changed || err != nil {
+	if changed, err := MoveScopedSessionIndexWorkspace(reader, cliScope, id, "/new"); !changed || err != nil {
 		t.Fatalf("CLI workspace: %v %v", changed, err)
 	}
 	cliBefore := string(read(history))
@@ -135,7 +151,7 @@ func TestScopedSessionIndexes(t *testing.T) {
 			t.Fatalf("history lost %s", marker)
 		}
 	}
-	if changed, err := DeleteScopedSessionIndex(appScope, id); !changed || err != nil {
+	if changed, err := DeleteScopedSessionIndex(reader, appScope, id); !changed || err != nil {
 		t.Fatalf("App delete: %v %v", changed, err)
 	}
 	if string(read(history)) != cliBefore {
@@ -148,10 +164,10 @@ func TestScopedSessionIndexes(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(ide, "annotations", id+".pbtxt")); err != nil {
 		t.Fatal("App delete removed IDE annotation", err)
 	}
-	if changed, err := DeleteScopedSessionIndex(ideScope, id); !changed || err != nil {
+	if changed, err := DeleteScopedSessionIndex(reader, ideScope, id); !changed || err != nil {
 		t.Fatalf("IDE delete: %v %v", changed, err)
 	}
-	if changed, err := DeleteScopedSessionIndex(cliScope, id); !changed || err != nil {
+	if changed, err := DeleteScopedSessionIndex(reader, cliScope, id); !changed || err != nil {
 		t.Fatalf("CLI delete: %v %v", changed, err)
 	}
 	if text := string(read(history)); strings.Contains(text, "first prompt") || !strings.Contains(text, "no ID") || !strings.Contains(text, "other") {
@@ -160,22 +176,24 @@ func TestScopedSessionIndexes(t *testing.T) {
 }
 
 func TestScopedSessionRenameCreatesAnnotation(t *testing.T) {
+	reader := session.NewReader()
 	root := t.TempDir()
 	scope := ScopedSessionIndex{Source: model.SessionSourceStandaloneApp, RootDir: root}
 	id := "session-1234"
-	if changed, err := RenameScopedSessionIndex(scope, id, "new $1\nquoted\""); !changed || err != nil {
+	if changed, err := RenameScopedSessionIndex(reader, scope, id, "new $1\nquoted\""); !changed || err != nil {
 		t.Fatalf("create annotation: %v, %v", changed, err)
 	}
 	path := filepath.Join(root, "annotations", id+".pbtxt")
 	if raw, err := os.ReadFile(path); err != nil || string(raw) != "title: \"new $1\\nquoted\\\"\"\n" {
 		t.Fatalf("annotation = %q, %v", raw, err)
 	}
-	if changed, err := RenameScopedSessionIndex(scope, id, "new $1\nquoted\""); changed || err != nil {
+	if changed, err := RenameScopedSessionIndex(reader, scope, id, "new $1\nquoted\""); changed || err != nil {
 		t.Fatalf("unchanged annotation: %v, %v", changed, err)
 	}
 }
 
 func TestScopedCLILargeHistory(t *testing.T) {
+	reader := session.NewReader()
 	root := t.TempDir()
 	path := filepath.Join(root, "history.jsonl")
 	f, err := os.Create(path)
@@ -205,7 +223,7 @@ func TestScopedCLILargeHistory(t *testing.T) {
 		t.Fatalf("history is not large enough: %v, %v", info, err)
 	}
 	scope := ScopedSessionIndex{Source: model.SessionSourceCLI, RootDir: root}
-	if changed, err := MoveScopedSessionIndexWorkspace(scope, "session-1234", "/new space"); !changed || err != nil {
+	if changed, err := MoveScopedSessionIndexWorkspace(reader, scope, "session-1234", "/new space"); !changed || err != nil {
 		t.Fatalf("large history workspace: %v, %v", changed, err)
 	}
 	f, err = os.Open(path)
@@ -217,7 +235,7 @@ func TestScopedCLILargeHistory(t *testing.T) {
 	if err != nil || !strings.HasPrefix(first, "\ufeff") || !strings.HasSuffix(first, "\r\n") || !strings.Contains(first, `"workspace":"/new space"`) {
 		t.Fatalf("first entry = %q, %v", first, err)
 	}
-	if changed, err := DeleteScopedSessionIndex(scope, "session-1234"); !changed || err != nil {
+	if changed, err := DeleteScopedSessionIndex(reader, scope, "session-1234"); !changed || err != nil {
 		t.Fatalf("large history delete: %v, %v", changed, err)
 	}
 	f, err = os.Open(path)
@@ -239,6 +257,7 @@ func TestScopedCLILargeHistory(t *testing.T) {
 }
 
 func TestScopedCLIHistorySessionIDFallback(t *testing.T) {
+	reader := session.NewReader()
 	root := t.TempDir()
 	path := filepath.Join(root, "history.jsonl")
 	original := "\ufeff{\"sessionId\":\"session-1234\",\"display\":\"fallback\"}\r\n" +
@@ -250,7 +269,7 @@ func TestScopedCLIHistorySessionIDFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	scope := ScopedSessionIndex{Source: model.SessionSourceCLI, RootDir: root}
-	if changed, err := MoveScopedSessionIndexWorkspace(scope, "session-1234", "/new"); !changed || err != nil {
+	if changed, err := MoveScopedSessionIndexWorkspace(reader, scope, "session-1234", "/new"); !changed || err != nil {
 		t.Fatalf("move fallback entries: %v, %v", changed, err)
 	}
 	raw, err := os.ReadFile(path)
@@ -269,7 +288,7 @@ func TestScopedCLIHistorySessionIDFallback(t *testing.T) {
 	if lines[3] != `{"conversationId":"another-session","sessionId":"session-1234","display":"primary wins"}` {
 		t.Fatalf("fallback overrode conversationId: %s", lines[3])
 	}
-	if changed, err := DeleteScopedSessionIndex(scope, "session-1234"); !changed || err != nil {
+	if changed, err := DeleteScopedSessionIndex(reader, scope, "session-1234"); !changed || err != nil {
 		t.Fatalf("delete fallback entries: %v, %v", changed, err)
 	}
 	if raw, err := os.ReadFile(path); err != nil || string(raw) != lines[3]+"\n" {
@@ -350,6 +369,7 @@ func TestScopedDeleteNotificationTargetsHostAndReportsFailures(t *testing.T) {
 }
 
 func TestScopedSessionIndexInvalidAndMalformed(t *testing.T) {
+	reader := session.NewReader()
 	root := t.TempDir()
 	scope := ScopedSessionIndex{Source: model.SessionSourceCLI, RootDir: root}
 	path := filepath.Join(root, "history.jsonl")
@@ -357,7 +377,7 @@ func TestScopedSessionIndexInvalidAndMalformed(t *testing.T) {
 	if err := os.WriteFile(path, []byte(original), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if changed, err := DeleteScopedSessionIndex(scope, "session-1234"); changed || err == nil {
+	if changed, err := DeleteScopedSessionIndex(reader, scope, "session-1234"); changed || err == nil {
 		t.Fatalf("malformed history: %v %v", changed, err)
 	}
 	if data, _ := os.ReadFile(path); string(data) != original {
@@ -370,17 +390,17 @@ func TestScopedSessionIndexInvalidAndMalformed(t *testing.T) {
 		if err := os.WriteFile(path, []byte(invalidFallback), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if changed, err := DeleteScopedSessionIndex(scope, "session-1234"); changed || err == nil || !strings.Contains(err.Error(), "sessionId") {
+		if changed, err := DeleteScopedSessionIndex(reader, scope, "session-1234"); changed || err == nil || !strings.Contains(err.Error(), "sessionId") {
 			t.Fatalf("invalid fallback ID accepted: %v, %v", changed, err)
 		}
 		if data, _ := os.ReadFile(path); string(data) != invalidFallback {
 			t.Fatal("invalid fallback history changed")
 		}
 	}
-	if _, err := DeleteScopedSessionIndex(scope, "../escape"); err == nil {
+	if _, err := DeleteScopedSessionIndex(reader, scope, "../escape"); err == nil {
 		t.Fatal("accepted invalid ID")
 	}
-	if _, err := DeleteScopedSessionIndex(ScopedSessionIndex{Source: model.SessionSourceIDE, RootDir: root}, "session-1234"); err == nil {
+	if _, err := DeleteScopedSessionIndex(reader, ScopedSessionIndex{Source: model.SessionSourceIDE, RootDir: root}, "session-1234"); err == nil {
 		t.Fatal("accepted missing IDE DB path")
 	}
 	if err := os.Remove(path); err != nil {
@@ -389,7 +409,34 @@ func TestScopedSessionIndexInvalidAndMalformed(t *testing.T) {
 	if err := os.Symlink(filepath.Join(root, "outside"), path); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := DeleteScopedSessionIndex(scope, "session-1234"); err == nil {
+	if _, err := DeleteScopedSessionIndex(reader, scope, "session-1234"); err == nil {
 		t.Fatal("accepted symlink")
+	}
+}
+
+// 模拟批量删除时共享根没有其他宿主归属证据的场景。
+func BenchmarkAppSummaryMembership(b *testing.B) {
+	root := b.TempDir()
+	var codec statedb.ProtobufCodec
+	var file []byte
+	wanted := make(map[string]struct{})
+	for i := 0; i < 256; i++ {
+		id := fmt.Sprintf("session-%04d", i)
+		summary := codec.EncodeStringField(1, strings.Repeat("x", 96))
+		entry := append(codec.EncodeStringField(1, id), codec.EncodeLengthDelimited(2, summary)...)
+		file = append(file, codec.EncodeLengthDelimited(1, entry)...)
+		if i%16 == 0 {
+			wanted[id] = struct{}{}
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, session.AppSummaryName), file, 0600); err != nil {
+		b.Fatal(err)
+	}
+	reader := session.NewReader()
+	b.ReportAllocs()
+	for b.Loop() {
+		if got := AppSummaryIDs(reader, root, wanted); len(got) != len(wanted) {
+			b.Fatal(len(got))
+		}
 	}
 }

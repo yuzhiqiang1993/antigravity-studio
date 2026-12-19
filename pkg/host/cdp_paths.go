@@ -17,18 +17,17 @@ import (
 )
 
 // CDPSupportedHosts 定义支持 Browser-Level CDP 注入的三端桌面宿主顺序。
-var CDPSupportedHosts = []model.HostType{
-	model.HostTypeApp,
-	model.HostTypeIDE,
-	model.HostTypeExtension,
+func CDPSupportedHosts() [3]model.HostType {
+	return [...]model.HostType{model.HostTypeApp, model.HostTypeIDE, model.HostTypeExtension}
 }
 
-var (
-	// ErrArgvDebugUnsupported 表示当前宿主不需要或不支持通过 argv.json 开启 CDP。
-	ErrArgvDebugUnsupported = errors.New("该宿主无需通过 argv.json 配置远程调试")
+// ErrArgvDebugUnsupported 表示当前宿主不需要或不支持通过 argv.json 开启 CDP。
+var ErrArgvDebugUnsupported = errors.New("该宿主无需通过 argv.json 配置远程调试")
 
-	argvWriteMu sync.Mutex
-)
+// ArgvEditor 串行化同一个 CDP 管理器的备份和写入，避免读取旧版本后覆盖新配置。
+type ArgvEditor struct {
+	mu sync.Mutex
+}
 
 // DevToolsActivePortInfo 描述从宿主 DevToolsActivePort 解析出的 CDP 调试端点。
 type DevToolsActivePortInfo struct {
@@ -243,21 +242,21 @@ func isValidArgvDebugPortString(val string) bool {
 	return port >= 0 && port <= model.MaxTCPPort
 }
 
-// EnableHostArgvDebug 为 Antigravity IDE 或 VS Code 安全写入 "remote-debugging-port": "0"。
+// EnableHostDebug 为 Antigravity IDE 或 VS Code 安全写入 "remote-debugging-port": "0"。
 // 保留原文件注释及现有字段，并在首次修改时生成 .studio.bak 备份。
-func EnableHostArgvDebug(hostType model.HostType) (bool, string, error) {
+func (e *ArgvEditor) EnableHostDebug(hostType model.HostType) (bool, string, error) {
 	filePath, err := ResolveHostArgvPath(hostType)
 	if err != nil {
 		return false, "", err
 	}
-	return EnableArgvRemoteDebugFile(filePath)
+	return e.EnableDebugFile(filePath)
 }
 
-// EnableArgvRemoteDebugFile 安全修改指定 argv.json 文件以启用 "remote-debugging-port": "0"。
+// EnableDebugFile 安全修改指定 argv.json 文件以启用 "remote-debugging-port": "0"。
 // 返回值：是否实际改动文件、备份文件路径（若有）、以及错误信息。
-func EnableArgvRemoteDebugFile(filePath string) (bool, string, error) {
-	argvWriteMu.Lock()
-	defer argvWriteMu.Unlock()
+func (e *ArgvEditor) EnableDebugFile(filePath string) (bool, string, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
 
 	if strings.TrimSpace(filePath) == "" {
 		return false, "", fmt.Errorf("argv.json 路径不能为空")

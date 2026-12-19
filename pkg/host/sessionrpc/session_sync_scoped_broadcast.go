@@ -265,8 +265,8 @@ func (c *Client) BroadcastDeleteCascadesForHost(ctx context.Context, ids []strin
 // UpdateSessionDatabaseWorkspace 更新指定根目录下 conversations/<id>.db 中已有的 trajectory_metadata_blob。
 // 显式传入 projectID 时替换 project_id（空串表示清除）并清除 environment_id；省略时沿用原有行为。
 func UpdateSessionDatabaseWorkspace(reader *session.Reader, rootDir, sessionID, workspacePath string, projectID ...string) (bool, error) {
-	scopedSessionIndexMu.Lock()
-	defer scopedSessionIndexMu.Unlock()
+	reader.HostIndexes.Lock()
+	defer reader.HostIndexes.Unlock()
 	reader.Files.RLock()
 	defer reader.Files.RUnlock()
 
@@ -346,21 +346,20 @@ func UpdateSessionDatabaseWorkspace(reader *session.Reader, rootDir, sessionID, 
 	return changed, nil
 }
 
-// ReadScopedAppSessionSummary 从 agyhub_summaries_proto.pb 中读取指定会话的 CascadeTrajectorySummary 二进制记录。
-func ReadScopedAppSessionSummary(rootDir, sessionID string) []byte {
-	scopedSessionIndexMu.Lock()
-	defer scopedSessionIndexMu.Unlock()
-
-	if !session.IsValidSessionID(sessionID) || !filepath.IsAbs(rootDir) {
-		return nil
+// walkAppSummaries 仅在调用期间借用原始字段，读取单条记录时可提前停止。
+func walkAppSummaries(reader *session.Reader, rootDir string, visit func(id, summary []byte) bool) {
+	if !filepath.IsAbs(rootDir) {
+		return
 	}
+	reader.HostIndexes.RLock()
+	defer reader.HostIndexes.RUnlock()
 	raw, err := scopedReadFile(filepath.Join(rootDir, session.AppSummaryName))
 	if err != nil || len(raw) == 0 {
-		return nil
+		return
 	}
 	top, err := statedb.ReadSessionProtoFields(raw)
 	if err != nil {
-		return nil
+		return
 	}
 	for _, field := range top {
 		if field.Number != 1 || field.WireType != 2 {
@@ -372,17 +371,44 @@ func ReadScopedAppSessionSummary(rootDir, sessionID string) []byte {
 		}
 		key := statedb.FindSessionField(entry, 1, 2)
 		val := statedb.FindSessionField(entry, 2, 2)
-		if key != nil && val != nil && string(key.Bytes) == sessionID && len(val.Bytes) > 0 {
-			return append([]byte(nil), val.Bytes...)
+		if key != nil && val != nil && len(val.Bytes) > 0 && !visit(key.Bytes, val.Bytes) {
+			return
 		}
 	}
-	return nil
+}
+
+// ReadScopedAppSessionSummary 返回匹配会话的独立副本，避免单条记录长期持有整个摘要文件。
+func ReadScopedAppSessionSummary(reader *session.Reader, rootDir, sessionID string) []byte {
+	if !session.IsValidSessionID(sessionID) {
+		return nil
+	}
+	var result []byte
+	walkAppSummaries(reader, rootDir, func(id, summary []byte) bool {
+		if string(id) != sessionID {
+			return true
+		}
+		result = bytes.Clone(summary)
+		return false
+	})
+	return result
+}
+
+// AppSummaryIDs 供一次批量删除确定通知目标。只提取存在非空摘要的精确会话 ID。
+func AppSummaryIDs(reader *session.Reader, rootDir string, wanted map[string]struct{}) map[string]bool {
+	ids := make(map[string]bool)
+	walkAppSummaries(reader, rootDir, func(id, _ []byte) bool {
+		if _, ok := wanted[string(id)]; ok {
+			ids[string(id)] = true
+		}
+		return len(ids) < len(wanted)
+	})
+	return ids
 }
 
 // SyncHostStateDBTitle 只更新已存在的宿主会话索引，不创建其他宿主的标题副本。
-func SyncHostStateDBTitle(path, id, title string) (bool, error) {
-	scopedSessionIndexMu.Lock()
-	defer scopedSessionIndexMu.Unlock()
+func SyncHostStateDBTitle(reader *session.Reader, path, id, title string) (bool, error) {
+	reader.HostIndexes.Lock()
+	defer reader.HostIndexes.Unlock()
 	if !session.IsValidSessionID(id) || !filepath.IsAbs(path) {
 		return false, fmt.Errorf("invalid session ID or state database path")
 	}
@@ -391,9 +417,9 @@ func SyncHostStateDBTitle(path, id, title string) (bool, error) {
 
 // SyncHostStateDBWorkspace 更新指定 state.vscdb 路径下的会话工作区记录。
 // 显式传入 projectID 时替换 project_id（空串表示清除）并清除 environment_id。
-func SyncHostStateDBWorkspace(path, id, workspace string, projectID ...string) (bool, error) {
-	scopedSessionIndexMu.Lock()
-	defer scopedSessionIndexMu.Unlock()
+func SyncHostStateDBWorkspace(reader *session.Reader, path, id, workspace string, projectID ...string) (bool, error) {
+	reader.HostIndexes.Lock()
+	defer reader.HostIndexes.Unlock()
 	return scopedStateDB(path, id, "workspace", workspace, projectID...)
 }
 

@@ -144,7 +144,7 @@ func TestCDPManagerProbeInjectBridgeAndLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	ideArgv := filepath.Join(dir, "ide-argv.json")
-	_, _, _ = host.EnableArgvRemoteDebugFile(ideArgv)
+	_, _, _ = new(host.ArgvEditor).EnableDebugFile(ideArgv)
 
 	mgr := NewCDPManager()
 	mgr.ownsHUDPort = mockHUDPortOwner(model.HostTypeIDE, 59876)
@@ -1069,7 +1069,7 @@ func TestCDPAutoInjectionPreconfigurationAndRecovery(t *testing.T) {
 			t.Fatalf("attempt to configure unsupported/uninstalled host: %s", ht)
 		}
 		writes++
-		return host.EnableArgvRemoteDebugFile(argv)
+		return mgr.argv.EnableDebugFile(argv)
 	}
 	mgr.readActivePort = func(model.HostType) (*host.DevToolsActivePortInfo, error) { return nil, os.ErrNotExist }
 	ctx := context.Background()

@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/statedb"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
@@ -36,53 +35,24 @@ type ScopedSessionIndex struct {
 // RenameScopedSessionIndex updates the selected index and creates a missing title annotation.
 // CLI rename is a no-op: history display fields contain user input, not titles.
 // A true result with an error means an earlier independent write succeeded.
-func RenameScopedSessionIndex(scope ScopedSessionIndex, id, title string) (bool, error) {
-	return mutateScopedSessionIndex(scope, id, "title", title)
+func RenameScopedSessionIndex(reader *session.Reader, scope ScopedSessionIndex, id, title string) (bool, error) {
+	return mutateScopedSessionIndex(reader, scope, id, "title", title)
 }
 
 // MoveScopedSessionIndexWorkspace updates the selected index's workspace.
 // An explicit projectID replaces project_id (empty clears it) and clears environment_id.
-func MoveScopedSessionIndexWorkspace(scope ScopedSessionIndex, id, workspace string, projectID ...string) (bool, error) {
-	return mutateScopedSessionIndex(scope, id, "workspace", workspace, projectID...)
+func MoveScopedSessionIndexWorkspace(reader *session.Reader, scope ScopedSessionIndex, id, workspace string, projectID ...string) (bool, error) {
+	return mutateScopedSessionIndex(reader, scope, id, "workspace", workspace, projectID...)
 }
 
 // DeleteScopedSessionIndex deletes only from the specified physical source.
-func DeleteScopedSessionIndex(scope ScopedSessionIndex, id string) (bool, error) {
-	return mutateScopedSessionIndex(scope, id, "delete", "")
+func DeleteScopedSessionIndex(reader *session.Reader, scope ScopedSessionIndex, id string) (bool, error) {
+	return mutateScopedSessionIndex(reader, scope, id, "delete", "")
 }
 
-// This only serializes scoped calls in this process, not external host writes.
-var scopedSessionIndexMu sync.Mutex
-
-// HasScopedAppSessionSummary checks whether the scoped App writer can match and
-// parse an entry. An App summary is a reference, not proof of exclusive ownership.
-func HasScopedAppSessionSummary(scope ScopedSessionIndex, id string) (bool, error) {
-	scopedSessionIndexMu.Lock()
-	defer scopedSessionIndexMu.Unlock()
-	if scope.Source != model.SessionSourceStandaloneApp || scope.IDEStateDB != "" ||
-		!session.IsValidSessionID(id) || !filepath.IsAbs(scope.RootDir) || filepath.Clean(scope.RootDir) != scope.RootDir {
-		return false, fmt.Errorf("invalid App session index scope or ID")
-	}
-	if err := scopedCheckDir(scope.RootDir); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return false, nil
-		}
-		return false, err
-	}
-	raw, err := scopedReadFile(filepath.Join(scope.RootDir, session.AppSummaryName))
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	_, matched, err := scopedRewritePB(raw, id, "title", "", false)
-	return matched, err
-}
-
-func mutateScopedSessionIndex(scope ScopedSessionIndex, id, op, value string, projectID ...string) (bool, error) {
-	scopedSessionIndexMu.Lock()
-	defer scopedSessionIndexMu.Unlock()
+func mutateScopedSessionIndex(reader *session.Reader, scope ScopedSessionIndex, id, op, value string, projectID ...string) (bool, error) {
+	reader.HostIndexes.Lock()
+	defer reader.HostIndexes.Unlock()
 	if !session.IsValidSessionID(id) || !filepath.IsAbs(scope.RootDir) || filepath.Clean(scope.RootDir) != scope.RootDir {
 		return false, fmt.Errorf("invalid session ID or root")
 	}
