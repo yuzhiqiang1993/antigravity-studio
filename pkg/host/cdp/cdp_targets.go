@@ -10,10 +10,8 @@ import (
 )
 
 func (s *cdpHostSession) discoverAndAttachExisting(ctx context.Context) error {
-	var resp struct {
-		TargetInfos []cdpTargetInfo `json:"targetInfos"`
-	}
-	if err := s.call(ctx, "", "Target.getTargets", &cdpParams{}, &resp); err != nil {
+	var resp targetsResult
+	if err := s.call(ctx, "", "Target.getTargets", &cdpParams{}, decodeCDP(&resp)); err != nil {
 		err = fmt.Errorf("获取现有 CDP Targets 失败: %w", err)
 		s.setDiscoveryError(err)
 		return err
@@ -56,12 +54,10 @@ func (s *cdpHostSession) ensureTargetAttached(ctx context.Context, info cdpTarge
 	s.attachedTargets[info.TargetID] = reservation
 	s.targetsMu.Unlock()
 
-	var attachResp struct {
-		SessionID string `json:"sessionId"`
-	}
+	var attachResp attachResult
 	callCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	err := s.call(callCtx, "", "Target.attachToTarget", &cdpParams{TargetID: info.TargetID, Flatten: true}, &attachResp)
+	err := s.call(callCtx, "", "Target.attachToTarget", &cdpParams{TargetID: info.TargetID, Flatten: true}, decodeCDP(&attachResp))
 	if err == nil && attachResp.SessionID == "" {
 		err = errors.New("未返回 sessionId")
 	}

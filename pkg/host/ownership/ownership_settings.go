@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 func readOwnershipSettings(path string) (string, error) {
@@ -213,14 +212,6 @@ func editOwnershipSetting(content, key string, value json.RawMessage) (string, e
 	}
 	encodedKey, _ := json.Marshal(key)
 	return content[:end] + separator + "\n  " + string(encodedKey) + ": " + string(value) + "\n" + content[end:], nil
-}
-
-func (s *HostOwnershipStore) atomicWriteJSON(target string, v any) error {
-	bytes, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return err
-	}
-	return store.WriteFileAtomically(target, bytes, true)
 }
 
 // ExtractJetskiEndpoint 只读取顶层端点，避免误命中嵌套对象或字符串内容。

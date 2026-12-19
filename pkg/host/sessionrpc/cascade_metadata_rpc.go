@@ -220,11 +220,7 @@ func (c *Client) queryCascadeGeneratorMetadataFromEndpoint(ctx context.Context, 
 			return nil, ctx.Err()
 		}
 		var resp rawCascadeGeneratorResponse
-		err := c.readSessionWorkspaceRPC(ctx, endpoint, cascadeMetadataMethod, struct {
-			CascadeID       string `json:"cascadeId"`
-			Offset          int    `json:"generatorMetadataOffset"`
-			IncludeMessages bool   `json:"includeMessages"`
-		}{CascadeID: cascadeID, Offset: offset}, &resp)
+		err := readWorkspaceRPC(ctx, c, endpoint, cascadeMetadataMethod, cascadeMetadataRequest{CascadeID: cascadeID, Offset: offset}, &resp)
 		if err != nil {
 			if page == 0 {
 				return nil, err

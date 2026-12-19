@@ -182,6 +182,24 @@ func (m *HostManager) detectHostWithPIDsContext(ctx context.Context, hostType mo
 
 	setHostConfigurationState(&status, hostType, actualPort, configuredEndpoint, targetEndpoint, scan.pidsUnavailable)
 
+	if err := m.fillAccountStatus(ctx, hostType, scan, &status); err != nil {
+		return status, err
+	}
+
+	// 附加上次检测到的最新版本与更新信息
+	if m.versionChecker != nil {
+		if verInfo, ok := m.versionChecker.GetCached(VersionKey(hostType)); ok && verInfo.LatestVersion != "" {
+			status.LatestVersion = verInfo.LatestVersion
+			status.HasUpdate = status.Version != "" && model.IsNewer(verInfo.LatestVersion, status.Version)
+			status.RolloutPercent = verInfo.RolloutPercent
+			status.VersionUpdateURL = verInfo.ReleaseURL
+		}
+	}
+
+	return status, ctx.Err()
+}
+
+func (m *HostManager) fillAccountStatus(ctx context.Context, hostType model.HostType, scan *hostScan, status *model.HostDetailedStatus) error {
 	// 真实读取宿主当前登录账号：只有宿主处于运行态且凭据库可读时才回填，
 	// 读不到即保持 nil，禁止用池内主账号反推宿主登录态。
 	credentialActive := status.IsInstalled && hostType == model.HostTypeApp && m.gemini.exists(ctx)
@@ -199,20 +217,10 @@ func (m *HostManager) detectHostWithPIDsContext(ctx context.Context, hostType mo
 	}
 	if accountErr != nil {
 		status.ActiveEmail = nil
-		return status, &hostAccountProbeError{fmt.Errorf("账号状态读取失败: %w", accountErr)}
+		return &hostAccountProbeError{fmt.Errorf("账号状态读取失败: %w", accountErr)}
 	}
 
-	// 附加上次检测到的最新版本与更新信息
-	if m.versionChecker != nil {
-		if verInfo, ok := m.versionChecker.GetCached(hostVersionKey(hostType)); ok && verInfo.LatestVersion != "" {
-			status.LatestVersion = verInfo.LatestVersion
-			status.HasUpdate = status.Version != "" && model.IsNewer(verInfo.LatestVersion, status.Version)
-			status.RolloutPercent = verInfo.RolloutPercent
-			status.VersionUpdateURL = verInfo.ReleaseURL
-		}
-	}
-
-	return status, ctx.Err()
+	return nil
 }
 
 func (m *HostManager) resolveHostExternalEndpoints(

@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 const (
@@ -110,7 +111,7 @@ func (s *HostOwnershipStore) EnableEnvironment(owner model.HostType, proxyPort i
 	if prev != nil && prev.ManagedEndpoint != endpoint {
 		receipt.PreviousManagedEndpoint = prev.ManagedEndpoint
 	}
-	if err := s.atomicWriteJSON(s.envFile, receipt); err != nil {
+	if err := writeJSONReceipt(s.envFile, receipt); err != nil {
 		return err
 	}
 
@@ -120,7 +121,7 @@ func (s *HostOwnershipStore) EnableEnvironment(owner model.HostType, proxyPort i
 	}
 	if receipt.PreviousManagedEndpoint != "" {
 		receipt.PreviousManagedEndpoint = ""
-		return s.atomicWriteJSON(s.envFile, receipt)
+		return writeJSONReceipt(s.envFile, receipt)
 	}
 	return nil
 }
@@ -153,7 +154,7 @@ func (s *HostOwnershipStore) DisableEnvironment(owner model.HostType) error {
 
 	if !prev.HasNoOwner() {
 		// 还有其他宿主在托管，更新收据并保留全局环境
-		return s.atomicWriteJSON(s.envFile, prev)
+		return writeJSONReceipt(s.envFile, prev)
 	}
 
 	return s.restoreEnvironmentUnlocked(prev)
@@ -242,8 +243,20 @@ func (s *HostOwnershipStore) readLaunchUnlocked() (*model.LaunchReceipt, error) 
 	return readJSONReceipt[model.LaunchReceipt](s.launchFile, nil)
 }
 
+type receipt interface {
+	model.EnvironmentReceipt | model.LaunchReceipt | model.ExtensionReceipt | model.IdeReceipt
+}
+
+func writeJSONReceipt[T receipt](target string, v *T) error {
+	bytes, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	return store.WriteFileAtomically(target, bytes, true)
+}
+
 // readJSONReceipt 读取收据文件。文件不存在时返回 nil，校验失败时保留调用方原来的错误文案。
-func readJSONReceipt[T any](path string, valid func(*T) error) (*T, error) {
+func readJSONReceipt[T receipt](path string, valid func(*T) error) (*T, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -282,7 +295,7 @@ func (s *HostOwnershipStore) EnableLaunchIntegration(owner model.HostType, proxy
 		receipt.IdeEndpoint = endpoint
 	}
 
-	return s.atomicWriteJSON(s.launchFile, receipt)
+	return writeJSONReceipt(s.launchFile, receipt)
 }
 
 func (s *HostOwnershipStore) DisableLaunchIntegration(owner model.HostType) error {
@@ -310,7 +323,7 @@ func (s *HostOwnershipStore) DisableLaunchIntegration(owner model.HostType) erro
 		return removeOwnershipReceipt(s.launchFile)
 	}
 
-	return s.atomicWriteJSON(s.launchFile, receipt)
+	return writeJSONReceipt(s.launchFile, receipt)
 }
 
 // --------------------------------------------------------------------------

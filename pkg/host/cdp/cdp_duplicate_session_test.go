@@ -23,9 +23,9 @@ func TestCDPDuplicateSessionCleanup(t *testing.T) {
 		defer s.stop(false)
 		ws := &mockWSConn{conn: peer, br: bufio.NewReader(peer)}
 		const info = `{"targetId":"page","type":"page","url":"about:blank"}`
-		send := func(format string, args ...any) {
+		send := func(message string) {
 			t.Helper()
-			if err := ws.writeText([]byte(fmt.Sprintf(format, args...))); err != nil {
+			if err := ws.writeText([]byte(message)); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -39,9 +39,9 @@ func TestCDPDuplicateSessionCleanup(t *testing.T) {
 			return cmd
 		}
 		attached := func(parent, session string) {
-			send(`{"method":"Target.attachedToTarget","sessionId":%q,"params":{"sessionId":%q,"targetInfo":%s}}`, parent, session, info)
+			send(fmt.Sprintf(`{"method":"Target.attachedToTarget","sessionId":%q,"params":{"sessionId":%q,"targetInfo":%s}}`, parent, session, info))
 		}
-		reply := func(cmd cdpWireMessage) { send(`{"id":%d,"result":{}}`, cmd.ID) }
+		reply := func(cmd cdpWireMessage) { send(fmt.Sprintf(`{"id":%d,"result":{}}`, cmd.ID)) }
 		detach := func(parent, session string) cdpWireMessage {
 			t.Helper()
 			cmd := command("Target.detachFromTarget", parent)
@@ -54,7 +54,7 @@ func TestCDPDuplicateSessionCleanup(t *testing.T) {
 			return cmd
 		}
 
-		send(`{"method":"Target.targetCreated","params":{"targetInfo":%s}}`, info)
+		send(fmt.Sprintf(`{"method":"Target.targetCreated","params":{"targetInfo":%s}}`, info))
 		manual := command("Target.attachToTarget", "")
 		attached("", "owner")
 		reply(command("Target.setAutoAttach", "owner"))
@@ -82,15 +82,15 @@ func TestCDPDuplicateSessionCleanup(t *testing.T) {
 		done := make(chan error, 1)
 		go func() { done <- s.discoverAndAttachExisting(s.ctx) }()
 		scan := command("Target.getTargets", "")
-		send(`{"id":%d,"result":{"targetInfos":[%s]}}`, scan.ID, info)
+		send(fmt.Sprintf(`{"id":%d,"result":{"targetInfos":[%s]}}`, scan.ID, info))
 		replacement := command("Target.attachToTarget", "")
 		// 上一轮的成功回包此刻才到，不能占用 replacement 的登记位置。
-		send(`{"id":%d,"result":{"sessionId":"late-copy"}}`, manual.ID)
+		send(fmt.Sprintf(`{"id":%d,"result":{"sessionId":"late-copy"}}`, manual.ID))
 		reply(detach("", "late-copy"))
 		attached("", "replacement")
 		reply(command("Target.setAutoAttach", "replacement"))
 		reply(command("Runtime.enable", "replacement"))
-		send(`{"id":%d,"result":{"sessionId":"replacement"}}`, replacement.ID)
+		send(fmt.Sprintf(`{"id":%d,"result":{"sessionId":"replacement"}}`, replacement.ID))
 		if err := <-done; err != nil {
 			t.Fatal(err)
 		}

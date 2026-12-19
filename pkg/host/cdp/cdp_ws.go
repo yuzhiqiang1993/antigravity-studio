@@ -19,6 +19,9 @@ import (
 )
 
 const (
+	wsConnectTimeout   = 5 * time.Second
+	wsUpgradeTimeout   = 10 * time.Second
+	wsBufferSize       = 64 << 10
 	wsGUID             = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 	wsOpcodeCont       = 0x0
 	wsOpcodeText       = 0x1
@@ -55,7 +58,7 @@ func dialCDPWebSocket(ctx context.Context, rawURL string) (*cdpWSConn, error) {
 		host += ":80"
 	}
 
-	dialer := net.Dialer{Timeout: 5 * time.Second}
+	dialer := net.Dialer{Timeout: wsConnectTimeout}
 	conn, err := dialer.DialContext(ctx, "tcp", host)
 	if err != nil {
 		return nil, fmt.Errorf("连接 CDP WebSocket 失败: %w", err)
@@ -71,12 +74,35 @@ func dialCDPWebSocket(ctx context.Context, rawURL string) (*cdpWSConn, error) {
 	if deadline, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(deadline)
 	} else {
-		_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+		_ = conn.SetDeadline(time.Now().Add(wsUpgradeTimeout))
 	}
 
+	br, err := upgradeWebSocket(conn, parsed)
+	if err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	if !stopCancelWatch() {
+		_ = conn.Close()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, errors.New("WebSocket 握手连接已取消")
+	}
+
+	// 清除握手阶段设置的读写截止时间，交由上层生命周期控制
+	_ = conn.SetDeadline(time.Time{})
+
+	return &cdpWSConn{
+		conn:     conn,
+		br:       br,
+		closedCh: make(chan struct{}),
+	}, nil
+}
+
+func upgradeWebSocket(conn net.Conn, parsed *url.URL) (*bufio.Reader, error) {
 	keyBytes := make([]byte, 16)
 	if _, err := rand.Read(keyBytes); err != nil {
-		_ = conn.Close()
 		return nil, fmt.Errorf("生成 WebSocket 握手密钥失败: %w", err)
 	}
 	secKey := base64.StdEncoding.EncodeToString(keyBytes)
@@ -95,50 +121,29 @@ func dialCDPWebSocket(ctx context.Context, rawURL string) (*cdpWSConn, error) {
 		reqURI, parsed.Host, secKey,
 	)
 	if _, err := io.WriteString(conn, handshake); err != nil {
-		_ = conn.Close()
 		return nil, fmt.Errorf("发送 WebSocket 握手请求失败: %w", err)
 	}
 
-	br := bufio.NewReaderSize(conn, 64*1024)
-	dummyReq, _ := http.NewRequest(http.MethodGet, rawURL, nil)
-	resp, err := http.ReadResponse(br, dummyReq)
+	br := bufio.NewReaderSize(conn, wsBufferSize)
+	resp, err := http.ReadResponse(br, &http.Request{Method: http.MethodGet, URL: parsed})
 	if err != nil {
-		_ = conn.Close()
 		return nil, fmt.Errorf("读取 WebSocket 握手响应失败: %w", err)
 	}
 	_ = resp.Body.Close()
 
 	if resp.StatusCode != http.StatusSwitchingProtocols {
-		_ = conn.Close()
 		return nil, fmt.Errorf("WebSocket 握手被拒绝: HTTP %d", resp.StatusCode)
 	}
 	if !strings.EqualFold(resp.Header.Get("Upgrade"), "websocket") {
-		_ = conn.Close()
 		return nil, fmt.Errorf("WebSocket 握手响应缺少 Upgrade: websocket")
 	}
 
 	expectedAccept := computeWSAccept(secKey)
 	if strings.TrimSpace(resp.Header.Get("Sec-WebSocket-Accept")) != expectedAccept {
-		_ = conn.Close()
 		return nil, fmt.Errorf("WebSocket Sec-WebSocket-Accept 校验失败")
 	}
 
-	if !stopCancelWatch() {
-		_ = conn.Close()
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, errors.New("WebSocket 握手连接已取消")
-	}
-
-	// 清除握手阶段设置的读写截止时间，交由上层生命周期控制
-	_ = conn.SetDeadline(time.Time{})
-
-	return &cdpWSConn{
-		conn:     conn,
-		br:       br,
-		closedCh: make(chan struct{}),
-	}, nil
+	return br, nil
 }
 
 func computeWSAccept(secKey string) string {

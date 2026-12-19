@@ -229,9 +229,10 @@ func configuredHostExecutables(paths map[string]string) (map[model.HostType]stri
 	return configured, candidates
 }
 
-func hostVersionKey(hostType model.HostType) string {
-	if hostType == model.HostTypeExtension || hostType == model.HostTypeVSCode {
-		return "extension"
+// VersionKey 让 VS Code 与扩展共用版本缓存键。
+func VersionKey(hostType model.HostType) string {
+	if hostType == model.HostTypeVSCode {
+		return model.HostTypeExtension
 	}
 	return string(hostType)
 }
@@ -369,7 +370,7 @@ func (m *HostManager) detectAllOnceContext(ctx context.Context, actualPort int, 
 	if onlyHostAccountProbeErrors(scan.err) && m.versionChecker != nil && m.autoCheckVersions {
 		versions := make(map[string]string, len(results))
 		for _, r := range results {
-			versions[hostVersionKey(r.Type)] = r.Version
+			versions[VersionKey(r.Type)] = r.Version
 		}
 		versionParent := ctx
 		if len(versionParents) > 0 {

@@ -2,7 +2,6 @@ package sessionrpc
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -53,15 +52,8 @@ type SessionTitleWorkspace struct {
 }
 
 func (c *Client) readNativeSessionTitle(ctx context.Context, endpoint *host.ActiveLSEndpoint, id string) (string, error) {
-	var reply struct {
-		Summaries map[string]struct {
-			Summary     string `json:"summary"`
-			Annotations struct {
-				Title string `json:"title"`
-			} `json:"annotations"`
-		} `json:"trajectorySummaries"`
-	}
-	if err := c.readSessionWorkspaceRPC(ctx, endpoint, "GetAllCascadeTrajectories", struct{}{}, &reply); err != nil {
+	var reply nativeTitleReply
+	if err := readWorkspaceRPC(ctx, c, endpoint, "GetAllCascadeTrajectories", struct{}{}, &reply); err != nil {
 		return "", err
 	}
 	item, exists := reply.Summaries[id]
@@ -135,7 +127,7 @@ func (c *Client) RenameSharedSessionTitle(ctx context.Context, id, title string,
 			err = errors.New("宿主仍持有旧工作区缓存；标题已保存，请先重载宿主以免覆盖新的会话归属")
 		}
 		if err == nil {
-			err = c.readSessionWorkspaceRPC(ctx, endpoint, "UpdateConversationAnnotations", host.ConversationTitle(id, title, true), &struct{}{})
+			err = readWorkspaceRPC(ctx, c, endpoint, "UpdateConversationAnnotations", host.ConversationTitle(id, title, true), &struct{}{})
 		}
 		if err == nil {
 			var actual string
@@ -314,10 +306,8 @@ func (c *Client) resolveCandidateEndpoint(ctx context.Context, cand host.LSCandi
 }
 
 func (c *Client) readConversationMetadataFromEndpoint(ctx context.Context, endpoint *host.ActiveLSEndpoint, id string) (*sessionWorkspaceMetadata, error) {
-	var response struct {
-		Metadata *sessionWorkspaceMetadata `json:"metadata"`
-	}
-	if err := c.readSessionWorkspaceRPC(ctx, endpoint, "GetConversationMetadata", map[string]string{"conversation_id": id}, &response); err != nil {
+	var response conversationMetadataReply
+	if err := readWorkspaceRPC(ctx, c, endpoint, "GetConversationMetadata", conversationMetadataRequest{ID: id}, &response); err != nil {
 		return nil, err
 	}
 	if response.Metadata == nil {
@@ -339,10 +329,8 @@ func (c *Client) sessionWorkspaceConversation(ctx context.Context, cand host.LSC
 }
 
 func (c *Client) sessionWorkspaceProject(ctx context.Context, endpoint *host.ActiveLSEndpoint, target string) (string, error) {
-	var listed struct {
-		ProjectIDs []string `json:"projectIds"`
-	}
-	if err := c.readSessionWorkspaceRPC(ctx, endpoint, "ListProjects", struct{}{}, &listed); err != nil {
+	var listed projectListReply
+	if err := readWorkspaceRPC(ctx, c, endpoint, "ListProjects", struct{}{}, &listed); err != nil {
 		return "", err
 	}
 	if len(listed.ProjectIDs) == 0 {
@@ -355,10 +343,8 @@ func (c *Client) sessionWorkspaceProject(ctx context.Context, endpoint *host.Act
 		}
 		ids[id] = false
 	}
-	var read struct {
-		Projects []session.WorkspaceProject `json:"projects"`
-	}
-	if err := c.readSessionWorkspaceRPC(ctx, endpoint, "ReadProjects", map[string][]string{"ids": listed.ProjectIDs}, &read); err != nil {
+	var read readProjectsReply
+	if err := readWorkspaceRPC(ctx, c, endpoint, "ReadProjects", readProjectsRequest{IDs: listed.ProjectIDs}, &read); err != nil {
 		return "", err
 	}
 	var singleMatches []string
@@ -412,39 +398,6 @@ func (c *Client) writeSessionWorkspaceProtoRPC(ctx context.Context, endpoint *ho
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64*1024))
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("%s returned HTTP %d", method, resp.StatusCode)
-	}
-	return nil
-}
-
-// Keep both successful and error JSON bounded. Only the Connect not_found code
-// proves absence; a bare HTTP 404 can mean an unsupported RPC route instead.
-func (c *Client) readSessionWorkspaceRPC(ctx context.Context, endpoint *host.ActiveLSEndpoint, method string, payload, result any) error {
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return fmt.Errorf("%s request encoding failed", method)
-	}
-	const maxJSON = 4 << 20
-	statusCode, data, err := host.DoLanguageServerConnectRPC(ctx, c.rpc.HTTPClient(), endpoint.Protocol, endpoint.Port, method, endpoint.CSRFToken, body, maxJSON)
-	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if statusCode > 0 || errors.Is(err, host.ErrConnectRPCResponseTooLarge) {
-			return fmt.Errorf("%s response unreadable or exceeds 4 MiB", method)
-		}
-		return fmt.Errorf("%s request failed", method)
-	}
-	if statusCode != http.StatusOK {
-		var rpcError struct {
-			Code string `json:"code"`
-		}
-		if statusCode == http.StatusNotFound && json.Unmarshal(data, &rpcError) == nil && rpcError.Code == "not_found" && method == "GetConversationMetadata" {
-			return errSessionWorkspaceNotFound
-		}
-		return fmt.Errorf("%s returned HTTP %d", method, statusCode)
-	}
-	if err := json.Unmarshal(data, result); err != nil {
-		return fmt.Errorf("%s returned invalid JSON", method)
 	}
 	return nil
 }

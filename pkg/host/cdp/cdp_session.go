@@ -360,7 +360,7 @@ func (s *cdpHostSession) clearAllTargets() {
 	}
 }
 
-func (s *cdpHostSession) call(ctx context.Context, sessionID, method string, params *cdpParams, out any) error {
+func (s *cdpHostSession) call(ctx context.Context, sessionID, method string, params *cdpParams, decode cdpDecoder) error {
 	if !s.isAlive() {
 		return errors.New("CDP 会话未连接或已关闭")
 	}
@@ -381,6 +381,11 @@ func (s *cdpHostSession) call(ctx context.Context, sessionID, method string, par
 	s.pending[id] = ch
 	s.pendingMu.Unlock()
 
+	forget := func() {
+		s.pendingMu.Lock()
+		delete(s.pending, id)
+		s.pendingMu.Unlock()
+	}
 	payload, err := json.Marshal(cdpRPCRequest{
 		ID:        id,
 		Method:    method,
@@ -388,16 +393,12 @@ func (s *cdpHostSession) call(ctx context.Context, sessionID, method string, par
 		SessionID: sessionID,
 	})
 	if err != nil {
-		s.pendingMu.Lock()
-		delete(s.pending, id)
-		s.pendingMu.Unlock()
+		forget()
 		return err
 	}
 
 	if err := s.ws.WriteText(payload); err != nil {
-		s.pendingMu.Lock()
-		delete(s.pending, id)
-		s.pendingMu.Unlock()
+		forget()
 		return err
 	}
 
@@ -406,21 +407,15 @@ func (s *cdpHostSession) call(ctx context.Context, sessionID, method string, par
 		if res.Err != nil {
 			return res.Err
 		}
-		if out != nil && len(res.Result) > 0 {
-			if err := json.Unmarshal(res.Result, out); err != nil {
-				return err
-			}
+		if decode != nil && len(res.Result) > 0 {
+			return decode(res.Result)
 		}
 		return nil
 	case <-ctx.Done():
-		s.pendingMu.Lock()
-		delete(s.pending, id)
-		s.pendingMu.Unlock()
+		forget()
 		return ctx.Err()
 	case <-s.ctx.Done():
-		s.pendingMu.Lock()
-		delete(s.pending, id)
-		s.pendingMu.Unlock()
+		forget()
 		return errors.New("CDP 连接已终止")
 	}
 }

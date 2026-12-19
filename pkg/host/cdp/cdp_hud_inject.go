@@ -94,11 +94,7 @@ func (s *cdpHostSession) installHUDInWorld(ctx context.Context, target *cdpAttac
 	}
 
 	evalCtx, cancelEval := context.WithTimeout(ctx, 4*time.Second)
-	var evalResp struct {
-		ExceptionDetails *struct {
-			Text string `json:"text"`
-		} `json:"exceptionDetails"`
-	}
+	var evalResp installResult
 	install := &cdpHUDInstall{done: make(chan struct{})}
 	s.targetsMu.Lock()
 	if target.world != world {
@@ -109,7 +105,7 @@ func (s *cdpHostSession) installHUDInWorld(ctx context.Context, target *cdpAttac
 	world.install = install
 	s.targetsMu.Unlock()
 	defer close(install.done)
-	err = s.evalInHUDWorld(evalCtx, target, world, s.manager.hudInjectionScript(), &evalResp)
+	err = s.evalInHUDWorld(evalCtx, target, world, s.manager.hudInjectionScript(), decodeCDP(&evalResp))
 	cancelEval()
 	if err != nil {
 		s.setTargetError(target, fmt.Errorf("Runtime.evaluate: %w", err))
@@ -134,15 +130,8 @@ func (s *cdpHostSession) installHUDInWorld(ctx context.Context, target *cdpAttac
 
 func (s *cdpHostSession) confirmHUDDocument(probeCtx context.Context, target *cdpAttachedTarget, world *cdpHUDWorld, frame cdpRootFrame) bool {
 	// target 可跨文档复用；初筛时的 URL/DOM 不为导航后的世界授予权限。
-	var doc struct {
-		Result struct {
-			Value struct {
-				HUDURL    string `json:"hudURL"`
-				HasFooter bool   `json:"hasFooter"`
-			} `json:"value"`
-		} `json:"result"`
-	}
-	err := s.evalInHUDWorld(probeCtx, target, world, `({hudURL:location.href,hasFooter:!!document.querySelector('.agy-composer-footer,[class~="@container/input-footer"],[data-testid="agent-input-box"]')})`, &doc)
+	var doc documentResult
+	err := s.evalInHUDWorld(probeCtx, target, world, `({hudURL:location.href,hasFooter:!!document.querySelector('.agy-composer-footer,[class~="@container/input-footer"],[data-testid="agent-input-box"]')})`, decodeCDP(&doc))
 	if err != nil {
 		s.setTargetError(target, fmt.Errorf("确认 HUD 文档: %w", err))
 		return false
@@ -170,8 +159,8 @@ func (s *cdpHostSession) confirmHUDDocument(probeCtx context.Context, target *cd
 	return current
 }
 
-func (s *cdpHostSession) evalInHUDWorld(ctx context.Context, target *cdpAttachedTarget, world *cdpHUDWorld, expr string, out any) error {
-	return s.call(ctx, target.sessionID, "Runtime.evaluate", &cdpParams{Expression: &expr, ReturnByValue: true, UniqueContextID: &world.uniqueID}, out)
+func (s *cdpHostSession) evalInHUDWorld(ctx context.Context, target *cdpAttachedTarget, world *cdpHUDWorld, expr string, decode cdpDecoder) error {
+	return s.call(ctx, target.sessionID, "Runtime.evaluate", &cdpParams{Expression: &expr, ReturnByValue: true, UniqueContextID: &world.uniqueID}, decode)
 }
 
 func (s *cdpHostSession) broadcastEval(expr string) {
