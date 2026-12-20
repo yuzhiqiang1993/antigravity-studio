@@ -379,7 +379,7 @@ const WelcomeFooter: React.FC<WelcomeFooterProps> = ({ repoURL, onDismiss }) => 
     <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-[var(--md-sys-color-outline-variant)]/50 px-8 py-4">
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] text-[var(--md-sys-color-on-surface-variant)]">
         <span className="inline-flex items-center gap-1.5 text-[var(--md-sys-color-on-surface)]">
-          <Star size={14} className="shrink-0 text-amber-500" fill="currentColor" />
+          <Star size={14} className="shrink-0 text-[var(--md-sys-color-primary)]" fill="currentColor" />
           <span>{s.welcomeStarDesc}</span>
         </span>
         <span aria-hidden="true" className="opacity-40">·</span>
@@ -388,9 +388,10 @@ const WelcomeFooter: React.FC<WelcomeFooterProps> = ({ repoURL, onDismiss }) => 
 
       <div className="flex shrink-0 items-center gap-2.5">
         <StudioButton
-          variant="outlined"
+          variant="tonal"
           size="sm"
-          icon={<Star size={13} className="text-amber-500" fill="currentColor" />}
+          className="studio-badge-active border hover:bg-[var(--studio-badge-active-hover-bg)]"
+          icon={<Star size={13} fill="currentColor" />}
           onClick={() => void StudioApi.openExternalURL(repoURL)}
         >
           {s.welcomeStarBtn}
