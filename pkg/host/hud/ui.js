@@ -249,7 +249,7 @@
       portalEl.setAttribute("data-theme", theme);
     }
     setClassFlag(portalEl, "has-host-surface", src.classList.contains("has-host-surface"));
-    ["--hud-host-surface", "--hud-host-fg"].forEach(function (name) {
+    ["--hud-host-surface", "--hud-host-fg", "--hud-host-accent"].forEach(function (name) {
       var val = src.style.getPropertyValue(name);
       if (val) {
         portalEl.style.setProperty(name, val);

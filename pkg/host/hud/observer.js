@@ -165,6 +165,7 @@
       return;
     }
     state.lastUserActiveAt = Date.now();
+    syncTheme();
     checkConversationSwitch();
     if (detectConversationId() !== "") {
       requestMetrics(true);
@@ -248,6 +249,35 @@
     }
   }
 
+  function isOwnHudStyleMutation(mutations) {
+    if (!mutations || mutations.length === 0) {
+      return false;
+    }
+    for (var i = 0; i < mutations.length; i++) {
+      var m = mutations[i];
+      var t = m && m.target;
+      if (t && t.id === STYLE_ID) {
+        continue;
+      }
+      if (t === document.head && m.type === "childList") {
+        var added = m.addedNodes || [];
+        var removed = m.removedNodes || [];
+        var touchedOther = false;
+        for (var a = 0; a < added.length; a++) {
+          if (added[a] && added[a].id !== STYLE_ID) touchedOther = true;
+        }
+        for (var r = 0; r < removed.length; r++) {
+          if (removed[r] && removed[r].id !== STYLE_ID) touchedOther = true;
+        }
+        if (!touchedOther) {
+          continue;
+        }
+      }
+      return false;
+    }
+    return true;
+  }
+
   function observeComposerTheme(footer) {
     if (!state.themeObserver) {
       return;
@@ -262,8 +292,8 @@
       state.themeSyncDirty = false;
     }
     state.themeObserver.disconnect();
-    var opts = { attributes: true, attributeFilter: ["class", "style", "data-theme", "data-vscode-theme-id", "data-vscode-theme-kind"] };
-    // 仅监听输入区祖先，不监听 HUD 自己，避免样式写入触发反馈循环。
+    var opts = { attributes: true, attributeFilter: ["class", "style", "data-theme", "data-color-scheme", "data-vscode-theme-id", "data-vscode-theme-kind"] };
+    // 仅监听输入区祖先与 head 外部样式表变更，不监听 HUD 自己，避免样式写入触发反馈循环。
     var node = footer && (findComposerInput(footer) || findComposerCard(footer) || footer);
     state.themeInput = node;
     for (var depth = 0; node && depth < 32; depth++, node = node.parentElement) {
@@ -275,10 +305,13 @@
     if (document.body) {
       state.themeObserver.observe(document.body, opts);
     }
+    if (document.head) {
+      state.themeObserver.observe(document.head, { childList: true, subtree: true, characterData: true });
+    }
   }
 
-  function scheduleThemeSync() {
-    if (state.unmounted) {
+  function scheduleThemeSync(mutations) {
+    if (state.unmounted || isOwnHudStyleMutation(mutations)) {
       return;
     }
     if (state.themeRafId) {
@@ -400,6 +433,7 @@
         if (state.unmounted || (typeof document !== "undefined" && document.hidden)) {
           return;
         }
+        syncTheme();
         checkConversationSwitch();
         state.pollTickCount = (state.pollTickCount + 1) % IDLE_POLL_STRIDE;
         var idleLong = Date.now() - state.lastUserActiveAt > USER_IDLE_MS;

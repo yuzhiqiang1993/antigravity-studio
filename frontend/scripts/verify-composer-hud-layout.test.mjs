@@ -56,6 +56,101 @@ test('HUD samples local surfaces and follows theme changes and input replacement
   assert.ok(env.mutationObservers.every((obs) => obs.targets.size === 0), 'all theme observers must be disconnected on unmount');
 });
 
+test('HUD adapts to light wallpaper custom themes, rejects low-contrast foregrounds, and tracks head style swaps', () => {
+  let themeState = {
+    mode: 'light-wallpaper',
+    cardBg: 'rgba(255, 255, 255, 0.92)',
+    parentBgImg: 'url("data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=")',
+    fg: '#243242',
+    primary: '#276382',
+    rootBg: '#f6f8fb',
+  };
+  const env = createFakeDOMSandbox({
+    getComputedStyle(node) {
+      const isRoot = node.tagName === 'HTML';
+      const isCard = node.classList.contains('surface-composer-card');
+      const isConv = node.getAttribute('data-testid') === 'conversation-view';
+      const vars = {
+        '--background': themeState.rootBg,
+        '--foreground': themeState.fg,
+        '--primary': themeState.primary,
+      };
+      return {
+        color: themeState.fg,
+        backgroundColor: isCard ? themeState.cardBg : 'rgba(0, 0, 0, 0)',
+        backgroundImage: isConv ? themeState.parentBgImg : 'none',
+        getPropertyValue(name) {
+          return isRoot ? (vars[name] || '') : '';
+        },
+      };
+    },
+  });
+  try {
+    // 1. 浅色自定义主题 + 半透明卡片 + 父容器壁纸 + Tailwind dark: 类名干扰：必须准确识别为 light 并跟随主题主色
+    env.document.documentElement.className = 'antialiased dark:bg-slate-950';
+    env.triggerMutations([{ target: env.document.documentElement, type: 'attributes', attributeName: 'class' }]);
+    const top = env.topHud();
+    const hud = env.hud();
+    assert.equal(top.getAttribute('data-theme'), 'light');
+    assert.equal(hud.getAttribute('data-theme'), 'light');
+    assert.equal(top.classList.contains('has-host-surface'), true);
+    assert.equal(top.style.getPropertyValue('--hud-host-surface'), 'rgb(255, 255, 255)');
+    assert.equal(top.style.getPropertyValue('--hud-host-fg'), '#243242');
+    assert.equal(top.style.getPropertyValue('--hud-host-accent'), 'rgb(39, 99, 130)');
+
+    // 2. 纯壁纸透明卡片（alpha=0）：不留过期表面色，但凭深色前景色与 --background 仍准确判定为 light，绝不落入暗色白字隐身
+    themeState = {
+      mode: 'pure-wallpaper-light',
+      cardBg: 'rgba(0, 0, 0, 0)',
+      parentBgImg: 'url("data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=")',
+      fg: '#243242',
+      primary: '#276382',
+      rootBg: '#f6f8fb',
+    };
+    env.triggerMutations([{ target: env.card, type: 'attributes', attributeName: 'style' }]);
+    env.flushRAF();
+    assert.equal(top.classList.contains('has-host-surface'), false);
+    assert.equal(top.style.getPropertyValue('--hud-host-surface'), '');
+    assert.equal(top.getAttribute('data-theme'), 'light');
+    assert.equal(top.style.getPropertyValue('--hud-host-fg'), '#243242');
+
+    // 3. 异常低对比度前景色（白字落白底）：自动丢弃 --hud-host-fg，由浅色保底高对比色接管防止隐身
+    themeState = {
+      mode: 'low-contrast-guard',
+      cardBg: 'rgb(255, 255, 255)',
+      parentBgImg: 'none',
+      fg: '#f1f5f9',
+      primary: '#276382',
+      rootBg: '#ffffff',
+    };
+    env.triggerMutations([{ target: env.card, type: 'attributes', attributeName: 'style' }]);
+    env.flushRAF();
+    assert.equal(top.getAttribute('data-theme'), 'light');
+    assert.equal(top.style.getPropertyValue('--hud-host-fg'), '', 'low-contrast foreground must be rejected on light surface');
+
+    // 4. <head> 动态注入/更新暗色主题 <style>：立即响应切换为 dark 与暗色强调色
+    themeState = {
+      mode: 'dark-plugin',
+      cardBg: '#1c2533',
+      parentBgImg: 'url("data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=")',
+      fg: '#e7eef7',
+      primary: '#7cc4e6',
+      rootBg: '#141b26',
+    };
+    const hostStyle = env.document.createElement('style');
+    env.document.head.appendChild(hostStyle);
+    env.triggerMutations([{ target: env.document.head, type: 'childList', addedNodes: [hostStyle], removedNodes: [] }]);
+    env.flushRAF();
+    assert.equal(top.getAttribute('data-theme'), 'dark');
+    assert.equal(top.style.getPropertyValue('--hud-host-surface'), 'rgb(28, 37, 51)');
+    assert.equal(top.style.getPropertyValue('--hud-host-fg'), '#e7eef7');
+    assert.equal(top.style.getPropertyValue('--hud-host-accent'), 'rgb(124, 196, 230)');
+  } finally {
+    env.window.__studioHudUnmount();
+  }
+  assert.ok(env.mutationObservers.every((obs) => obs.targets.size === 0), 'all theme observers including head observer must disconnect');
+});
+
 test('composer_hud preserves host left/right footer widths and progressively trims or hides HUD when space is tight', () => {
   const env = createFakeDOMSandbox({ cascadeId: '11111111-1111-4111-8111-111111111111', footerWidth: 760 });
   const FakeEl = env.footer.constructor;

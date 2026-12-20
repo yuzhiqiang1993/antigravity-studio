@@ -19,6 +19,7 @@ export const HUD_OUTPUT_PATH = resolve(REPO_ROOT, 'pkg/host/composer_hud.js');
 
 export const HUD_PART_FILES = [
   'core.js',
+  'theme_adapt.js',
   'conversation.js',
   'hud_language.js',
   'hud_bridge.js',
