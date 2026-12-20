@@ -8,6 +8,7 @@ import {
   AppCollapsedTopBar,
   AppNativeSidebar,
 } from './StageMockChrome';
+import { WallpaperSurface } from './WallpaperSurface';
 
 export interface WallpaperLayer {
   spec: ThemeWallpaperSpec;
@@ -45,15 +46,12 @@ export const AppHomeMockView: React.FC<{
           >
             {homeWallpaper && (
               <div className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[62%] overflow-hidden" aria-hidden="true">
-                <img
+                <WallpaperSurface
                   src={homeWallpaper.dataUrl}
-                  alt=""
-                  draggable={false}
-                  className="h-full w-full object-cover object-center"
-                  style={{
-                    opacity: homeWallpaper.spec.opacity || 1,
-                    imageRendering: homeWallpaper.spec.rendering === 'pixelated' ? 'pixelated' : 'auto',
-                  }}
+                  opacity={homeWallpaper.spec.opacity || 1}
+                  rendering={homeWallpaper.spec.rendering === 'pixelated' ? 'pixelated' : 'auto'}
+                  objectFit="cover"
+                  className="h-full w-full"
                 />
                 <div
                   className="absolute inset-0"
@@ -185,30 +183,25 @@ export const AppChatMockView: React.FC<{
           style={{ backgroundColor: 'var(--ag-bg)', borderColor: 'var(--ag-border)' }}
         >
           {chatWallpaper && (
-            <img
-              src={chatWallpaper.dataUrl}
-              alt=""
-              draggable={false}
-              className="pointer-events-none absolute inset-0 z-0 h-full w-full object-cover object-center"
-              style={{
-                opacity: chatWallpaper.spec.opacity || 1,
-                imageRendering: chatWallpaper.spec.rendering === 'pixelated' ? 'pixelated' : 'auto',
-              }}
-            />
+            <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden="true">
+              <WallpaperSurface
+                src={chatWallpaper.dataUrl}
+                opacity={chatWallpaper.spec.opacity || 1}
+                rendering={chatWallpaper.spec.rendering === 'pixelated' ? 'pixelated' : 'auto'}
+                objectFit="cover"
+                className="h-full w-full"
+              />
+            </div>
           )}
 
           {chatColumnWallpaper && (
-            <div className="pointer-events-none absolute inset-y-0 left-1/2 z-0 w-[min(100%,540px)] -translate-x-1/2 overflow-hidden">
-              <img
+            <div className="pointer-events-none absolute inset-y-0 left-1/2 z-0 w-[min(100%,540px)] -translate-x-1/2 overflow-hidden" aria-hidden="true">
+              <WallpaperSurface
                 src={chatColumnWallpaper.dataUrl}
-                alt=""
-                draggable={false}
+                opacity={chatColumnWallpaper.spec.opacity || 1}
+                rendering={chatColumnWallpaper.spec.rendering === 'pixelated' ? 'pixelated' : 'auto'}
+                objectFit={chatColumnWallpaper.dataUrl.startsWith('data:image/svg+xml') ? 'fill' : 'cover'}
                 className="h-full w-full"
-                style={{
-                  objectFit: chatColumnWallpaper.dataUrl.startsWith('data:image/svg+xml') ? 'fill' : 'cover',
-                  opacity: chatColumnWallpaper.spec.opacity || 1,
-                  imageRendering: chatColumnWallpaper.spec.rendering === 'pixelated' ? 'pixelated' : 'auto',
-                }}
               />
             </div>
           )}

@@ -37,21 +37,22 @@
       <rect width="1600" height="900" fill="url(#stMaskGradL)"/>
     </mask>
     <style>
-      .aura { animation: stFloat 16s ease-in-out infinite alternate; }
-      .aura2 { animation: stFloat 20s ease-in-out infinite alternate-reverse; }
-      .emblem { animation: stHover 9s ease-in-out infinite alternate; }
-      .ring { animation: stSpin 56s linear infinite; transform-origin: 800px 214px; }
-      .sigA { stroke-dasharray: 84 360; animation: stPulseLine 9s linear infinite; }
-      .sigB { stroke-dasharray: 72 380; animation: stPulseLine 12s linear infinite reverse; }
-      .node { animation: stBlink 5.2s ease-in-out infinite alternate; }
-      .n2 { animation-delay: -1.8s; }
-      .n3 { animation-delay: -3.4s; }
+      .aura { animation: stFloat 8s ease-in-out infinite alternate; }
+      .aura2 { animation: stFloat 11s ease-in-out infinite alternate-reverse; }
+      .emblem { animation: stHover 4.8s ease-in-out infinite alternate; }
+      .ring { animation: stSpin 20s linear infinite; transform-origin: 800px 214px; }
+      .ringOuter { animation: stSpin 30s linear infinite reverse; transform-origin: 800px 214px; }
+      .sigA { stroke-dasharray: 96 348; animation: stPulseLine 3.8s linear infinite; }
+      .sigB { stroke-dasharray: 78 366; animation: stPulseLine 5.2s linear infinite reverse; }
+      .node { animation: stBlink 2.4s ease-in-out infinite alternate; }
+      .n2 { animation-delay: -0.9s; }
+      .n3 { animation-delay: -1.6s; }
       @keyframes stFloat {
-        0% { transform: translate(-18px, -8px); }
-        100% { transform: translate(22px, 12px); }
+        0% { transform: translate(-28px, -12px); }
+        100% { transform: translate(32px, 16px); }
       }
       @keyframes stHover {
-        0% { transform: translateY(0px); }
+        0% { transform: translateY(2px); }
         100% { transform: translateY(-7px); }
       }
       @keyframes stSpin {
@@ -64,10 +65,10 @@
       }
       @keyframes stBlink {
         0% { opacity: 0.28; }
-        100% { opacity: 0.88; }
+        100% { opacity: 1; }
       }
       @media (prefers-reduced-motion: reduce) {
-        .aura, .aura2, .emblem, .ring, .sigA, .sigB, .node { animation: none; }
+        .aura, .aura2, .emblem, .ring, .ringOuter, .sigA, .sigB, .node { animation: none; }
       }
     </style>
   </defs>
@@ -80,31 +81,35 @@
   <!-- 左右对称极简电路导轨，汇向中央 Studio 徽标 -->
   <g fill="none" stroke-linecap="round" stroke-linejoin="round">
     <path d="M120 176 H412 L456 214 H676" stroke="url(#stTraceGradL)" stroke-width="1.5"/>
-    <path class="sigA" d="M120 176 H412 L456 214 H676" stroke="#0284c7" stroke-opacity="0.55" stroke-width="1.8"/>
+    <path class="sigA" d="M120 176 H412 L456 214 H676" stroke="#0284c7" stroke-opacity="0.85" stroke-width="2.2"/>
 
-    <path d="M180 264 H390 L432 232 H676" stroke="url(#stTraceGradL)" stroke-width="1.3" opacity="0.8"/>
-    <path class="sigB" d="M180 264 H390 L432 232 H676" stroke="#0d9488" stroke-opacity="0.52" stroke-width="1.6"/>
+    <path d="M180 264 H390 L432 232 H676" stroke="url(#stTraceGradL)" stroke-width="1.3" opacity="0.85"/>
+    <path class="sigB" d="M180 264 H390 L432 232 H676" stroke="#0d9488" stroke-opacity="0.8" stroke-width="2"/>
 
     <path d="M1480 176 H1188 L1144 214 H924" stroke="url(#stTraceGradL)" stroke-width="1.5"/>
-    <path class="sigA" d="M1480 176 H1188 L1144 214 H924" stroke="#0d9488" stroke-opacity="0.55" stroke-width="1.8"/>
+    <path class="sigA" d="M1480 176 H1188 L1144 214 H924" stroke="#0d9488" stroke-opacity="0.85" stroke-width="2.2"/>
 
-    <path d="M1420 264 H1210 L1168 232 H924" stroke="url(#stTraceGradL)" stroke-width="1.3" opacity="0.8"/>
-    <path class="sigB" d="M1420 264 H1210 L1168 232 H924" stroke="#0284c7" stroke-opacity="0.52" stroke-width="1.6"/>
+    <path d="M1420 264 H1210 L1168 232 H924" stroke="url(#stTraceGradL)" stroke-width="1.3" opacity="0.85"/>
+    <path class="sigB" d="M1420 264 H1210 L1168 232 H924" stroke="#0284c7" stroke-opacity="0.8" stroke-width="2"/>
   </g>
 
   <g fill="#0284c7">
-    <circle class="node" cx="412" cy="176" r="3.2"/>
-    <circle class="node n2" cx="390" cy="264" r="2.8" fill="#0d9488"/>
-    <circle class="node n3" cx="1188" cy="176" r="3.2" fill="#0d9488"/>
-    <circle class="node" cx="1210" cy="264" r="2.8"/>
+    <circle class="node" cx="412" cy="176" r="3.6"/>
+    <circle class="node n2" cx="390" cy="264" r="3.2" fill="#0d9488"/>
+    <circle class="node n3" cx="1188" cy="176" r="3.6" fill="#0d9488"/>
+    <circle class="node" cx="1210" cy="264" r="3.2"/>
   </g>
 
   <!-- 中央 Studio 轨道光环 -->
+  <g class="ringOuter" fill="none">
+    <circle cx="800" cy="214" r="118" stroke="#0284c7" stroke-opacity="0.22" stroke-width="1.3" stroke-dasharray="12 14"/>
+    <circle cx="800" cy="96" r="4" fill="#0284c7" fill-opacity="0.78"/>
+    <circle cx="800" cy="332" r="3" fill="#0d9488" fill-opacity="0.65"/>
+  </g>
   <g class="ring" fill="none">
-    <circle cx="800" cy="214" r="118" stroke="#0284c7" stroke-opacity="0.16" stroke-width="1.2" stroke-dasharray="10 14"/>
-    <circle cx="800" cy="214" r="90" stroke="#0d9488" stroke-opacity="0.2" stroke-width="1.1" stroke-dasharray="28 18"/>
-    <circle cx="800" cy="96" r="3.5" fill="#0284c7" fill-opacity="0.55"/>
-    <circle cx="890" cy="214" r="3" fill="#0d9488" fill-opacity="0.55"/>
+    <circle cx="800" cy="214" r="90" stroke="#0d9488" stroke-opacity="0.26" stroke-width="1.2" stroke-dasharray="28 18"/>
+    <circle cx="890" cy="214" r="3.5" fill="#0d9488" fill-opacity="0.78"/>
+    <circle cx="710" cy="214" r="3" fill="#0284c7" fill-opacity="0.68"/>
   </g>
 
   <!-- 悬浮 Antigravity Studio 品牌电路 A 徽标 -->

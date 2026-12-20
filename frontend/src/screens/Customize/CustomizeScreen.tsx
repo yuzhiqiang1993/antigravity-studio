@@ -3,7 +3,7 @@ import { FlaskConical, Monitor, Palette } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { useConfigStore } from '../../stores/useConfigStore';
 import { useThemeWorkbenchStore } from '../../stores/useThemeWorkbenchStore';
-import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
+import { dragRegionStyle } from '../../utils/windowControls';
 import { StudioSegmented } from '../../components/ui/StudioSegmented';
 import { useCustomHostPathDialog } from '../../components/host/CustomHostPathDialog';
 import { useTabContentTransition } from '../../components/motion/motionPrimitives';
@@ -30,22 +30,27 @@ function HostEnhanceHeader({
   const { s } = useTranslation();
   return (
     <header
-      className="flex min-h-[60px] shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-4 py-2.5 sm:px-6 app-region-drag"
-      data-app-region="drag"
+      className="z-20 shrink-0 border-b px-4 pb-4 sm:px-6 lg:px-8"
       style={{
-        ...dragRegionStyle,
-        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
+        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 60%, transparent)',
       }}
     >
-      <h1 className="shrink-0 text-[18px] font-bold tracking-tight text-[var(--studio-text-accent)] sm:text-[20px]">
-        {s.hostEnhancePageTitle}
-      </h1>
+      <div className="mx-auto w-full max-w-[1440px] space-y-4">
+        <div
+          className="-mx-4 px-4 pt-7 pb-0.5 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 app-region-drag"
+          data-app-region="drag"
+          style={dragRegionStyle}
+        >
+          <h1 className="text-2xl font-bold tracking-tight text-[var(--studio-text-accent)]">
+            {s.hostEnhancePageTitle}
+          </h1>
+        </div>
 
-      <div className="flex max-w-full shrink-0 items-center overflow-x-auto" data-app-region="no-drag" style={noDragStyle}>
         <StudioSegmented<HostEnhanceTabId>
-          size="sm"
+          size="md"
           value={activeTab}
           onChange={onSelectTab}
+          className="w-fit flex-wrap"
           options={[
             { value: 'host', label: s.hostEnhanceTabConfig, icon: <Monitor size={14} /> },
             { value: 'themes', label: s.hostEnhanceTabThemes, icon: <Palette size={14} /> },

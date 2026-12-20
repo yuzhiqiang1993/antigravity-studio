@@ -54,22 +54,24 @@ export const ThemeWorkbench: React.FC<{ controller: ThemeWorkbenchController }> 
   };
 
   return (
-    <div className="flex h-full flex-col overflow-hidden bg-transparent text-[var(--md-sys-color-on-background)] select-none">
+    <div className="@container flex h-full flex-col overflow-hidden bg-transparent text-[var(--md-sys-color-on-background)] select-none">
       <WorkbenchTopBar
         controller={controller}
         onExportSavedArchive={() => void controller.exportPackArchive(savedPackStub)}
       />
 
-      <div className="@container flex min-h-0 flex-1 flex-col overflow-y-auto @4xl:flex-row @4xl:overflow-hidden">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto @4xl:flex-row @4xl:overflow-hidden">
         <WorkbenchStage />
 
         <aside
-          className="flex w-full shrink-0 flex-col border-t bg-[var(--md-sys-color-surface)] @4xl:w-[356px] @4xl:border-t-0 @4xl:border-l @6xl:w-[392px]"
+          className="flex w-full shrink-0 flex-col border-t bg-[var(--md-sys-color-surface)] @4xl:h-full @4xl:min-h-0 @4xl:w-[356px] @4xl:border-t-0 @4xl:border-l @6xl:w-[392px]"
           style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)' }}
         >
           <div className="shrink-0 border-b border-[var(--md-sys-color-outline-variant)]/55 px-3.5 py-2.5">
             <StudioSegmented<WorkbenchInspectorTab>
               size="sm"
+              equalWidth
+              className="w-full"
               value={inspectorTab}
               onChange={setInspectorTab}
               options={[
@@ -81,7 +83,7 @@ export const ThemeWorkbench: React.FC<{ controller: ThemeWorkbenchController }> 
             />
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-3.5 py-3.5 select-text">
+          <div className="px-3.5 py-3.5 select-text @4xl:min-h-0 @4xl:flex-1 @4xl:overflow-y-auto">
             {inspectorTab === 'colors' && (
               <InspectorColorsTab variant={variant} onChangeVariant={controller.updateActiveVariant} />
             )}

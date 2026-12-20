@@ -10,6 +10,7 @@ import { useThemeWorkbenchStore } from '../../../../stores/useThemeWorkbenchStor
 import type { WallpaperSlotKey } from '../lib/draftUtils';
 import type { ThemeWorkbenchController } from '../hooks/useThemeWorkbench';
 import { ImageBackdropStudio } from './ImageBackdropStudio';
+import { WallpaperSurface } from './WallpaperSurface';
 
 function PresetWallpaperPicker({
   options,
@@ -82,12 +83,12 @@ function ActiveSlotPreviewCard({
   return (
     <div className="space-y-2.5 rounded-xl border border-[var(--md-sys-color-outline-variant)]/70 p-2.5">
       <div className="relative h-20 overflow-hidden rounded-lg border border-[var(--md-sys-color-outline-variant)]/60">
-        <img
+        <WallpaperSurface
           src={previewUrl}
-          alt=""
-          draggable={false}
-          className="h-full w-full object-cover object-center"
-          style={{ opacity: opacityPct / 100, imageRendering: rendering }}
+          opacity={opacityPct / 100}
+          rendering={rendering}
+          objectFit="cover"
+          className="h-full w-full"
         />
         <span className="absolute right-1.5 bottom-1 rounded bg-black/60 px-1.5 py-0.5 font-mono text-[10px] text-white">
           {src}

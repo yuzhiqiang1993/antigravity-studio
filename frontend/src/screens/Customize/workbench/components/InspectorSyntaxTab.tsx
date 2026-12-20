@@ -38,17 +38,20 @@ const EXTRA_SYNTAX: SyntaxFieldDef[] = [
 
 export const InspectorSyntaxTab: React.FC<{
   variant: EditableThemeVariant;
-  onChangeVariant: (mutator: (v: EditableThemeVariant) => EditableThemeVariant) => void;
+  onChangeVariant: (mutator: (v: EditableThemeVariant) => EditableThemeVariant, recordUndo?: boolean) => void;
 }> = ({ variant, onChangeVariant }) => {
   const { s } = useTranslation();
   const [showMore, setShowMore] = useState(false);
   const isDark = variant.mode !== 'light';
 
-  const setSyntax = (key: keyof ThemeSyntax, value: string | undefined) => {
-    onChangeVariant((prev) => ({
-      ...prev,
-      syntax: { ...prev.syntax, [key]: value },
-    }));
+  const setSyntax = (key: keyof ThemeSyntax, value: string | undefined, recordUndo = true) => {
+    onChangeVariant(
+      (prev) => ({
+        ...prev,
+        syntax: { ...prev.syntax, [key]: value },
+      }),
+      recordUndo,
+    );
   };
 
   return (
@@ -65,7 +68,7 @@ export const InspectorSyntaxTab: React.FC<{
             hint={field.hint}
             value={variant.syntax[field.key]}
             fallbackHex={isDark ? field.darkFallback : field.lightFallback}
-            onChange={(val) => setSyntax(field.key, val)}
+            onChange={(val, recordUndo) => setSyntax(field.key, val, recordUndo)}
           />
         ))}
       </div>
@@ -88,7 +91,7 @@ export const InspectorSyntaxTab: React.FC<{
               hint={field.hint}
               value={variant.syntax[field.key]}
               fallbackHex={isDark ? field.darkFallback : field.lightFallback}
-              onChange={(val) => setSyntax(field.key, val)}
+              onChange={(val, recordUndo) => setSyntax(field.key, val, recordUndo)}
             />
           ))}
         </div>
