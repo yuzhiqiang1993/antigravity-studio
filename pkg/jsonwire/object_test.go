@@ -60,3 +60,19 @@ func TestProtocolNumberRange(t *testing.T) {
 		}
 	}
 }
+
+func TestArrayAndRewriteObjectsSkipLeadingSpaces(t *testing.T) {
+	if got := Array(json.RawMessage(" \n\t[ 1, {\"k\":true} ] ")); len(got) != 2 {
+		t.Fatalf("Array with leading spaces = %v", got)
+	}
+	rewritten, n := RewriteObjects(json.RawMessage(" \n [ {\"drop\":1,\"keep\":2} ] "), func(obj Object) int {
+		if obj.Present("drop") {
+			delete(obj, "drop")
+			return 1
+		}
+		return 0
+	})
+	if n != 1 || string(rewritten) != `[{"keep":2}]` {
+		t.Fatalf("RewriteObjects = (%s, %d)", rewritten, n)
+	}
+}
