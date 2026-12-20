@@ -246,8 +246,6 @@ export const EN_COMMON = {
   settingsThemeSystem: "System Default",
   settingsThemeLight: "Light Theme",
   settingsThemeDark: "Dark Theme",
-  settingsThemePalette: "Color Palette",
-  settingsThemePaletteDescription: "Choose core theme color scheme (Material Design 3)",
   settingsAiTitleModel: "Session Title Generation",
   settingsAiTitleModelDescription: "Model used to draft session titles. Defaults to a lightweight model unless pinned.",
   settingsSubagentModel: "Subagent Model",

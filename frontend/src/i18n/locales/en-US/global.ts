@@ -16,8 +16,6 @@ export const EN_GLOBAL = {
   usagePageLoadFailed: "Could not load the usage page",
   renderErrorDetail: "An unexpected error occurred while rendering this view.",
   retryLoading: "Retry",
-  storeSaveThemeFailed: 'Failed to save theme: $error',
-  storeSavePaletteFailed: 'Failed to save palette: $error',
   storeSaveLanguageFailed: 'Failed to save language: $error',
   storeUpdateCheckFailed: 'Update check failed',
   storeUpdateCheckFailedDetail: 'Update check failed: $error',

@@ -17,8 +17,6 @@ export const ZH_GLOBAL = {
   usagePageLoadFailed: "用量页加载异常",
   renderErrorDetail: "组件渲染过程中发生未捕获的错误。",
   retryLoading: "重试加载",
-  storeSaveThemeFailed: '保存主题失败：$error',
-  storeSavePaletteFailed: '保存配色失败：$error',
   storeSaveLanguageFailed: '保存语言失败：$error',
   storeUpdateCheckFailed: '更新检查失败',
   storeUpdateCheckFailedDetail: '检查更新失败：$error',

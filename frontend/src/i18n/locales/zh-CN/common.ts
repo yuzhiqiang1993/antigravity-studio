@@ -246,8 +246,6 @@ export const ZH_COMMON = {
   settingsThemeSystem: "跟随系统",
   settingsThemeLight: "浅色模式",
   settingsThemeDark: "深色模式",
-  settingsThemePalette: "配色方案",
-  settingsThemePaletteDescription: "选择应用主题色",
   settingsAiTitleModel: "会话标题生成",
   settingsAiTitleModelDescription: "重命名或自动归纳会话标题时用的模型，默认走轻量模型，也可按需固定。",
   settingsSubagentModel: "子代理模型",

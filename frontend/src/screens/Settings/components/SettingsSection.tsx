@@ -1,5 +1,5 @@
 import React from 'react';
-import { Settings, Monitor, FlaskConical, Router, Bot, HardDrive, Gauge, Info } from 'lucide-react';
+import { Settings, Palette, Monitor, FlaskConical, Router, Bot, HardDrive, Gauge, Info } from 'lucide-react';
 import type { I18nDictionary } from '../../../i18n';
 
 /**
@@ -9,6 +9,7 @@ import type { I18nDictionary } from '../../../i18n';
  */
 export type SettingsSectionId =
   | 'general'
+  | 'appearance'
   | 'host'
   | 'experiments'
   | 'subagent'
@@ -19,6 +20,7 @@ export type SettingsSectionId =
 
 export const SETTINGS_SECTION_ORDER: SettingsSectionId[] = [
   'general',
+  'appearance',
   'host',
   'experiments',
   'subagent',
@@ -33,6 +35,8 @@ export const settingsSectionIcon = (section: SettingsSectionId, size = 15): Reac
   switch (section) {
     case 'general':
       return <Settings size={size} />;
+    case 'appearance':
+      return <Palette size={size} />;
     case 'host':
       return <Monitor size={size} />;
     case 'experiments':
@@ -60,6 +64,8 @@ export const settingsSectionTitle = (section: SettingsSectionId, s: I18nDictiona
   switch (section) {
     case 'general':
       return s.settingsGeneral;
+    case 'appearance':
+      return s.settingsAppearanceTab;
     case 'host':
       return s.settingsHost;
     case 'experiments':
