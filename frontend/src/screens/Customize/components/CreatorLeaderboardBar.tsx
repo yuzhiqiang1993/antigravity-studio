@@ -85,14 +85,14 @@ export const CreatorLeaderboardBar: React.FC<CreatorLeaderboardBarProps> = ({
   if (contributors.length === 0) return null;
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[var(--md-sys-color-outline-variant)]/75 bg-[var(--md-sys-color-surface)] px-3.5 py-2.5 shadow-2xs">
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-        <div className="inline-flex shrink-0 items-center gap-1.5 pr-1 text-[12px] font-semibold text-[var(--studio-text-primary)]">
-          <Trophy size={13} className="text-amber-500" />
+    <div className="flex items-center justify-between gap-2.5 py-0.5">
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        <div className="inline-flex shrink-0 items-center gap-1 text-[11.5px] font-semibold text-[var(--studio-text-secondary)]">
+          <Trophy size={12} className="text-amber-500" />
           <span>{s.hostThemeLeaderboardTitle}</span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {contributors.slice(0, 8).map((c) => {
             const active = selectedAuthorId === c.id;
             return (
@@ -109,10 +109,10 @@ export const CreatorLeaderboardBar: React.FC<CreatorLeaderboardBarProps> = ({
           <button
             type="button"
             onClick={() => onOpenExternal(submitUrl)}
-            className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-dashed border-[var(--md-sys-color-outline-variant)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--studio-text-accent)] transition-colors hover:border-[var(--md-sys-color-primary)] hover:bg-[var(--md-sys-color-primary-container)]/35"
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-dashed border-[var(--md-sys-color-outline-variant)] px-2 py-0.5 text-[11px] font-medium text-[var(--studio-text-accent)] transition-colors hover:border-[var(--md-sys-color-primary)] hover:bg-[var(--md-sys-color-primary-container)]/35"
           >
             <span>{s.hostThemeLeaderboardJoin}</span>
-            <ArrowUpRight size={12} />
+            <ArrowUpRight size={11} />
           </button>
         </div>
       </div>

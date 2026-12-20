@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowUpCircle, ArrowUpRight, Check, Download, SlidersHorizontal } from 'lucide-react';
+import { ArrowUpCircle, ArrowUpRight, Check, Download, SlidersHorizontal, Zap } from 'lucide-react';
 import type { CommunityThemeItem } from '../../../types';
 import { useTranslation } from '../../../i18n';
 import { StudioButton } from '../../../components/ui/StudioButton';
@@ -14,6 +14,7 @@ interface CommunityThemeCardProps {
   onToggleSelect?: () => void;
   onPreview: (item: CommunityThemeItem) => void;
   onInstall: (item: CommunityThemeItem) => void;
+  onActivate?: (item: CommunityThemeItem) => void;
   onOpenExternal: (url: string) => void;
   onFilterByAuthor?: (authorId: string) => void;
 }
@@ -160,6 +161,11 @@ function CommunityCoverBadges({
           >
             <ArrowUpCircle size={10} />
             {s.hostThemeUpdateBadge}
+          </span>
+        ) : item.active_in_host ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-[var(--md-sys-color-primary)]/95 px-2 py-0.5 text-[10.5px] font-semibold text-white shadow-2xs backdrop-blur-xs">
+            <Check size={10} strokeWidth={2.75} />
+            {s.hostThemeActiveBadge}
           </span>
         ) : (
           item.installed_in_app && (
@@ -348,22 +354,31 @@ function CommunityCardActions({
   busyKey,
   onPreview,
   onInstall,
+  onActivate,
 }: {
   item: CommunityThemeItem;
   busyKey: string | null;
   onPreview: (item: CommunityThemeItem) => void;
   onInstall: (item: CommunityThemeItem) => void;
+  onActivate?: (item: CommunityThemeItem) => void;
 }) {
   const { s, t } = useTranslation();
   const openKey = `community-open:${item.id}`;
   const installKey = `community-install:${item.id}`;
+  const activateKey = `activate:antigravity_plugin:${item.installed_pack_id || item.id}`;
   const cleanVer = (item.version ?? '').trim().replace(/^v/i, '');
   const sizeLabel = formatByteSize(item.size_bytes);
+  const canActivate = Boolean(onActivate && item.installed_in_app && item.installed_pack_id && !item.has_update);
+  const activeBusyKey = canActivate ? activateKey : installKey;
   const actionLabel = item.has_update
     ? t('hostThemeUpdateBtn', { version: cleanVer || 'new' })
-    : item.installed_in_app
-      ? s.hostThemeReinstallBtn
-      : s.hostThemeInstallBtn;
+    : canActivate
+      ? item.active_in_host
+        ? s.hostThemeActiveBadge
+        : s.hostThemeApplyBtn
+      : item.installed_in_app
+        ? s.hostThemeReinstallBtn
+        : s.hostThemeInstallBtn;
 
   return (
     <div className="flex items-center justify-between gap-2">
@@ -390,11 +405,17 @@ function CommunityCardActions({
         </StudioButton>
         <StudioButton
           size="xs"
-          variant={item.has_update || !item.installed_in_app ? 'primary' : 'tonal'}
-          loading={busyKey === installKey}
-          disabled={Boolean(busyKey) && busyKey !== installKey}
-          icon={item.has_update ? <ArrowUpCircle size={12} /> : undefined}
-          onClick={() => onInstall(item)}
+          variant={item.has_update || !item.installed_in_app || (canActivate && !item.active_in_host) ? 'primary' : 'tonal'}
+          loading={busyKey === activeBusyKey}
+          disabled={Boolean(busyKey) && busyKey !== activeBusyKey}
+          icon={
+            item.has_update ? (
+              <ArrowUpCircle size={12} />
+            ) : canActivate ? (
+              item.active_in_host ? <Check size={12} /> : <Zap size={12} />
+            ) : undefined
+          }
+          onClick={() => (canActivate && onActivate ? onActivate(item) : onInstall(item))}
         >
           {actionLabel}
         </StudioButton>
@@ -403,11 +424,13 @@ function CommunityCardActions({
   );
 }
 
-function resolveCommunityCardClass(selectionMode: boolean, selected: boolean): string {
+function resolveCommunityCardClass(selectionMode: boolean, selected: boolean, activeInHost: boolean): string {
   const base =
     'group flex flex-col overflow-hidden rounded-2xl border bg-[var(--md-sys-color-surface)] shadow-2xs transition-[border-color,box-shadow] duration-200';
   if (!selectionMode) {
-    return `${base} border-[var(--md-sys-color-outline-variant)] hover:border-[var(--md-sys-color-outline)] hover:shadow-sm`;
+    return activeInHost
+      ? `${base} border-[var(--md-sys-color-primary)]/55 shadow-xs hover:border-[var(--md-sys-color-primary)]`
+      : `${base} border-[var(--md-sys-color-outline-variant)] hover:border-[var(--md-sys-color-outline)] hover:shadow-sm`;
   }
   return selected
     ? `${base} cursor-pointer border-[var(--md-sys-color-primary)] ring-2 ring-[var(--md-sys-color-primary)]/35`
@@ -425,12 +448,13 @@ export const CommunityThemeCard: React.FC<CommunityThemeCardProps> = ({
   onToggleSelect,
   onPreview,
   onInstall,
+  onActivate,
   onOpenExternal,
   onFilterByAuthor,
 }) => (
   <article
     onClick={selectionMode ? onToggleSelect : undefined}
-    className={resolveCommunityCardClass(selectionMode, selected)}
+    className={resolveCommunityCardClass(selectionMode, selected, Boolean(item.active_in_host))}
   >
     <div
       role="button"
@@ -459,7 +483,7 @@ export const CommunityThemeCard: React.FC<CommunityThemeCardProps> = ({
       )}
       <div className="space-y-2.5">
         <AuthorIdentityRow item={item} onOpenExternal={onOpenExternal} onFilterByAuthor={onFilterByAuthor} />
-        <CommunityCardActions item={item} busyKey={busyKey} onPreview={onPreview} onInstall={onInstall} />
+        <CommunityCardActions item={item} busyKey={busyKey} onPreview={onPreview} onInstall={onInstall} onActivate={onActivate} />
       </div>
     </div>
   </article>

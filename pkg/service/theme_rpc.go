@@ -4,6 +4,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/statedb"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/thememgr"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 func (s *StudioService) themeManager() *thememgr.Service {
@@ -13,6 +14,9 @@ func (s *StudioService) themeManager() *thememgr.Service {
 		UpdateConfig: s.updateConfig,
 		OpContext:    s.lifecycle.OperationContext,
 		HostAppStoragePath: func() string {
+			if s.paths != nil && s.paths.RootDir() != store.DefaultAppDataDir() {
+				return ""
+			}
 			p, err := statedb.ResolveAppStoragePath()
 			if err != nil {
 				return ""
@@ -104,11 +108,6 @@ func (s *StudioService) SaveThemePackDraft(req model.SaveThemePackDraftRequest) 
 	return s.themeManager().SaveDraftPack(req)
 }
 
-// PollDirectoryThemePreview 轻量比对外部主题目录指纹，仅在变更时返回最新完整预览与校验结果。
-func (s *StudioService) PollDirectoryThemePreview(dirPath, lastFingerprint string) model.ThemeDirWatchResult {
-	return s.themeManager().PollDirectoryTheme(dirPath, lastFingerprint)
-}
-
 // InstallHostThemeFromPath 将 .agtheme 压缩包或 /theme 目录直接安装至 Antigravity 插件目录。
 func (s *StudioService) InstallHostThemeFromPath(sourcePath string) (model.ThemePackActionResult, error) {
 	return s.themeManager().InstallHostThemeFromPath(sourcePath)
@@ -132,4 +131,9 @@ func (s *StudioService) InstallCommunityTheme(themeID string) (model.ThemePackAc
 // PreviewCommunityTheme 下载社区主题并在隔离目录加载完整预览结构，供主题工坊试看或二创。
 func (s *StudioService) PreviewCommunityTheme(themeID string) (model.EditableThemePack, error) {
 	return s.themeManager().PreviewCommunityTheme(themeID)
+}
+
+// ActivateHostTheme 将指定主题包直接设为 Antigravity 宿主当前生效主题（未安装时先自动导出至插件目录）。
+func (s *StudioService) ActivateHostTheme(source, packID string) (model.ThemeActivateHostResult, error) {
+	return s.themeManager().ActivateHostTheme(source, packID)
 }

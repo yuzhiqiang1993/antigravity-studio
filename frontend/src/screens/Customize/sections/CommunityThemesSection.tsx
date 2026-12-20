@@ -61,6 +61,93 @@ function sortCommunityThemes(themes: CommunityThemeItem[], sortMode: DiscoverSor
   });
 }
 
+function DiscoverThemesGrid({
+  showBuiltin,
+  builtinPacks,
+  orderedCommunity,
+  liveDownloads,
+  selectedAuthorId,
+  showSkeletons,
+  batchMode,
+  selectedKeys,
+  controller,
+  onToggleSelect,
+  onSelectAuthor,
+}: {
+  showBuiltin: boolean;
+  builtinPacks: ThemePackSummary[];
+  orderedCommunity: CommunityThemeItem[];
+  liveDownloads: Record<string, number>;
+  selectedAuthorId: string | null;
+  showSkeletons: boolean;
+  batchMode: boolean;
+  selectedKeys: Set<string>;
+  controller: ThemeWorkbenchController;
+  onToggleSelect: (key: string) => void;
+  onSelectAuthor: (authorId: string | null) => void;
+}) {
+  return (
+    <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-2 @5xl:grid-cols-3">
+      {showBuiltin &&
+        builtinPacks.map((pack) => {
+          const uidKey = (pack.uid || `yuzhiqiang1993/${pack.pack_id}`).toLowerCase();
+          const selKey = packBatchKey(pack);
+          return (
+            <HostThemeCard
+              key={`${pack.source}:${pack.pack_id}`}
+              pack={pack}
+              downloads={liveDownloads[uidKey] ?? 0}
+              busyKey={controller.busyKey}
+              selectionMode={batchMode}
+              selected={selectedKeys.has(selKey)}
+              onToggleSelect={() => onToggleSelect(selKey)}
+              onPreview={(p) => void controller.openPackInWorkbench(p)}
+              onInstallToHost={(p) => void controller.installPackToHost(p)}
+              onActivateHostTheme={(p) =>
+                void controller.activateHostTheme(
+                  p.installed_in_app ? 'antigravity_plugin' : p.source,
+                  p.pack_id,
+                  p.display_name,
+                )
+              }
+              onExportArchive={(p) => void controller.exportPackArchive(p)}
+              onRevealDir={controller.revealDirectory}
+              onUninstall={controller.uninstallHostTheme}
+              onOpenExternal={controller.openExternalUrl}
+            />
+          );
+        })}
+
+      {orderedCommunity.map((item) => {
+        const selKey = communityBatchKey(item);
+        return (
+          <CommunityThemeCard
+            key={item.uid || item.id}
+            item={item}
+            busyKey={controller.busyKey}
+            selectionMode={batchMode}
+            selected={selectedKeys.has(selKey)}
+            onToggleSelect={() => onToggleSelect(selKey)}
+            onPreview={(target) => void controller.previewCommunityTheme(target)}
+            onInstall={(target) => void controller.installCommunityTheme(target)}
+            onActivate={(target) =>
+              void controller.activateHostTheme(
+                'antigravity_plugin',
+                target.installed_pack_id || target.id,
+                target.display_name,
+              )
+            }
+            onOpenExternal={controller.openExternalUrl}
+            onFilterByAuthor={(authorId) => onSelectAuthor(selectedAuthorId === authorId ? null : authorId)}
+          />
+        );
+      })}
+
+      {showSkeletons && <SkeletonCards count={Math.max(2, 6 - (showBuiltin ? builtinPacks.length : 0))} />}
+    </div>
+  );
+}
+
 /**
  * 主题广场视图：顶部紧凑创作者榜 + Studio 内置品牌主题置顶与 antigravity-themes 社区主题合并网格。
  */
@@ -78,7 +165,7 @@ export const DiscoverThemesView: React.FC<DiscoverThemesViewProps> = (props) => 
   const showSkeletons = loading && !hasAnyCommunity;
 
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-2.5">
       <CreatorLeaderboardBar
         contributors={contributors}
         selectedAuthorId={selectedAuthorId}
@@ -104,50 +191,19 @@ export const DiscoverThemesView: React.FC<DiscoverThemesViewProps> = (props) => 
       )}
 
       {totalVisible > 0 || showSkeletons ? (
-        <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-2 @5xl:grid-cols-3">
-          {showBuiltin &&
-            builtinPacks.map((pack) => {
-              const uidKey = (pack.uid || `yuzhiqiang1993/${pack.pack_id}`).toLowerCase();
-              const selKey = packBatchKey(pack);
-              return (
-                <HostThemeCard
-                  key={`${pack.source}:${pack.pack_id}`}
-                  pack={pack}
-                  downloads={liveDownloads[uidKey] ?? 0}
-                  busyKey={controller.busyKey}
-                  selectionMode={batchMode}
-                  selected={selectedKeys.has(selKey)}
-                  onToggleSelect={() => onToggleSelect(selKey)}
-                  onPreview={(p) => void controller.openPackInWorkbench(p)}
-                  onInstallToHost={(p) => void controller.installPackToHost(p)}
-                  onExportArchive={(p) => void controller.exportPackArchive(p)}
-                  onRevealDir={controller.revealDirectory}
-                  onUninstall={controller.uninstallHostTheme}
-                  onOpenExternal={controller.openExternalUrl}
-                />
-              );
-            })}
-
-          {orderedCommunity.map((item) => {
-            const selKey = communityBatchKey(item);
-            return (
-              <CommunityThemeCard
-                key={item.uid || item.id}
-                item={item}
-                busyKey={controller.busyKey}
-                selectionMode={batchMode}
-                selected={selectedKeys.has(selKey)}
-                onToggleSelect={() => onToggleSelect(selKey)}
-                onPreview={(target) => void controller.previewCommunityTheme(target)}
-                onInstall={(target) => void controller.installCommunityTheme(target)}
-                onOpenExternal={controller.openExternalUrl}
-                onFilterByAuthor={(authorId) => onSelectAuthor(selectedAuthorId === authorId ? null : authorId)}
-              />
-            );
-          })}
-
-          {showSkeletons && <SkeletonCards count={Math.max(2, 6 - (showBuiltin ? builtinPacks.length : 0))} />}
-        </div>
+        <DiscoverThemesGrid
+          showBuiltin={showBuiltin}
+          builtinPacks={builtinPacks}
+          orderedCommunity={orderedCommunity}
+          liveDownloads={liveDownloads}
+          selectedAuthorId={selectedAuthorId}
+          showSkeletons={showSkeletons}
+          batchMode={batchMode}
+          selectedKeys={selectedKeys}
+          controller={controller}
+          onToggleSelect={onToggleSelect}
+          onSelectAuthor={onSelectAuthor}
+        />
       ) : (
         <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-[var(--md-sys-color-outline-variant)] px-6 py-12 text-center">
           <p className="text-[13px] text-[var(--studio-text-muted)]">{s.hostThemeFilterEmpty}</p>

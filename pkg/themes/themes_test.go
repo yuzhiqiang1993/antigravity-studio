@@ -341,23 +341,6 @@ func TestEditableDraftSaveAndDirectoryWatch(t *testing.T) {
 		t.Fatalf("expected invalid inline webp magic bytes to be rejected")
 	}
 
-	// 验证目录指纹热监听：首次命中变更，二次无变更快速跳过，写入修改后再次命中变更
-	first := themes.PollDirectoryThemeDraft(saved.Directory, "")
-	if !first.Changed || !first.Valid || first.Pack == nil {
-		t.Fatalf("expected initial poll changed & valid, got: %+v", first)
-	}
-	second := themes.PollDirectoryThemeDraft(saved.Directory, first.Fingerprint)
-	if second.Changed || second.Fingerprint != first.Fingerprint {
-		t.Fatalf("expected unchanged second poll, got: %+v", second)
-	}
-	if err := os.WriteFile(filepath.Join(saved.Directory, "plugin.json"), []byte(`{"name":"studio-remix","displayName":"Studio Remix v2"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	third := themes.PollDirectoryThemeDraft(saved.Directory, first.Fingerprint)
-	if !third.Changed || !third.Valid || third.Pack == nil || third.Pack.Manifest.DisplayName != "Studio Remix v2" {
-		t.Fatalf("expected updated manifest after file edit, got: %+v", third)
-	}
-
 	// 验证纯主题插件安全安装与卸载，同时保护含 skills/ 的功能插件不被误删
 	pluginsDir := filepath.Join(t.TempDir(), "plugins")
 	installedPlugin, err := themes.InstallHostThemePlugin(saved.Directory, pluginsDir)

@@ -1,6 +1,6 @@
 import React from 'react';
 import { clsx } from 'clsx';
-import { ArrowLeft, Download, Moon, Plus, Radio, Save, Sun, Undo2, X } from 'lucide-react';
+import { ArrowLeft, Download, Moon, Plus, Save, Sun, Undo2 } from 'lucide-react';
 import { useTranslation } from '../../../../i18n';
 import { dragRegionStyle, noDragStyle } from '../../../../utils/windowControls';
 import { StudioButton } from '../../../../components/ui/StudioButton';
@@ -69,10 +69,8 @@ export const WorkbenchTopBar: React.FC<{
   const dirty = useThemeWorkbenchStore((st) => st.dirty);
   const undoCount = useThemeWorkbenchStore((st) => st.undoStack.length);
   const activeVariantIndex = useThemeWorkbenchStore((st) => st.activeVariantIndex);
-  const watchDir = useThemeWorkbenchStore((st) => st.watchDir);
   const setActiveVariantIndex = useThemeWorkbenchStore((st) => st.setActiveVariantIndex);
   const updateDraft = useThemeWorkbenchStore((st) => st.updateDraft);
-  const stopWatchDir = useThemeWorkbenchStore((st) => st.stopWatchDir);
   const undo = useThemeWorkbenchStore((st) => st.undo);
 
   if (!draft) return null;
@@ -134,16 +132,6 @@ export const WorkbenchTopBar: React.FC<{
       </div>
 
       <div className="flex flex-wrap items-center gap-2" data-app-region="no-drag" style={noDragStyle}>
-        {watchDir && (
-          <span className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-            <Radio size={12} className="animate-pulse" />
-            <span>{s.themeWorkbenchWatchingBadge}</span>
-            <button type="button" onClick={stopWatchDir} title={s.themeWorkbenchStopWatch} className="cursor-pointer opacity-75 hover:opacity-100">
-              <X size={11} />
-            </button>
-          </span>
-        )}
-
         <StudioIconButton size="sm" icon={<Undo2 size={14} />} tooltip={s.themeWorkbenchUndo} disabled={undoCount === 0} onClick={undo} />
 
         {canExport && onExportSavedArchive && (

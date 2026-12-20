@@ -249,6 +249,7 @@ type ThemePackSummary struct {
 	InstalledInApp   bool                  `json:"installed_in_app"`
 	InstalledVersion string                `json:"installed_version,omitempty"`
 	HasUpdate        bool                  `json:"has_update,omitempty"`
+	ActiveInHost     bool                  `json:"active_in_host,omitempty"`
 	CanUninstall     bool                  `json:"can_uninstall"`
 	CoverDataURL     string                `json:"cover_data_url,omitempty"`
 	CoverRendering   string                `json:"cover_rendering,omitempty"`
@@ -258,11 +259,14 @@ type ThemePackSummary struct {
 
 // ThemeCatalogSnapshot 汇总本地与 Antigravity 插件中发现的全部可插拔主题包。
 type ThemeCatalogSnapshot struct {
-	Packs              []ThemePackSummary `json:"packs"`
-	StudioThemesDir    string             `json:"studio_themes_dir"`
-	AppPluginsDir      string             `json:"app_plugins_dir"`
-	DiscoverAppPlugins bool               `json:"discover_app_plugins"`
-	Warnings           []string           `json:"warnings,omitempty"`
+	Packs                 []ThemePackSummary `json:"packs"`
+	StudioThemesDir       string             `json:"studio_themes_dir"`
+	AppPluginsDir         string             `json:"app_plugins_dir"`
+	DiscoverAppPlugins    bool               `json:"discover_app_plugins"`
+	HostThemeMode         string             `json:"host_theme_mode,omitempty"`
+	HostActiveLightPreset string             `json:"host_active_light_preset,omitempty"`
+	HostActiveDarkPreset  string             `json:"host_active_dark_preset,omitempty"`
+	Warnings              []string           `json:"warnings,omitempty"`
 }
 
 // ActiveThemeWallpaper 当前激活变体按需加载的壁纸载荷（仅通过 <img src="data:..."> 安全渲染）。
@@ -311,6 +315,16 @@ type ThemeExportToAppResult struct {
 	PackID      string `json:"pack_id"`
 	TargetDir   string `json:"target_dir"`
 	Overwritten bool   `json:"overwritten"`
+}
+
+// ThemeActivateHostResult 将主题插件直接设为 Antigravity 宿主当前生效主题的执行结果。
+type ThemeActivateHostResult struct {
+	PackID            string `json:"pack_id"`
+	DisplayName       string `json:"display_name,omitempty"`
+	AppliedLightLabel string `json:"applied_light_label,omitempty"`
+	AppliedDarkLabel  string `json:"applied_dark_label,omitempty"`
+	AppliedThemeMode  string `json:"applied_theme_mode,omitempty"`
+	ConfigPath        string `json:"config_path,omitempty"`
 }
 
 // ApplyThemeRequest 用于 UI、CLI 与 MCP 统一应用主题或调整外观偏好。
@@ -395,15 +409,6 @@ type SaveThemePackDraftRequest struct {
 	ActiveThemeID       string                 `json:"active_theme_id,omitempty"`
 }
 
-// ThemeDirWatchResult 返回本地目录指纹比对与热重载结果（无变更时仅返回 changed=false）。
-type ThemeDirWatchResult struct {
-	Changed     bool               `json:"changed"`
-	Fingerprint string             `json:"fingerprint"`
-	Valid       bool               `json:"valid"`
-	Errors      []string           `json:"errors,omitempty"`
-	Pack        *EditableThemePack `json:"pack,omitempty"`
-}
-
 // CommunityThemeContributor 描述公开社区主题仓库的创作者排行榜条目。
 type CommunityThemeContributor struct {
 	Rank       int      `json:"rank"`
@@ -441,8 +446,10 @@ type CommunityThemeItem struct {
 	HasDark          bool                  `json:"has_dark"`
 	HasWallpaper     bool                  `json:"has_wallpaper"`
 	InstalledInApp   bool                  `json:"installed_in_app"`
+	InstalledPackID  string                `json:"installed_pack_id,omitempty"`
 	InstalledVersion string                `json:"installed_version,omitempty"`
 	HasUpdate        bool                  `json:"has_update,omitempty"`
+	ActiveInHost     bool                  `json:"active_in_host,omitempty"`
 	CoverURL         string                `json:"cover_url,omitempty"`
 	CoverFallback    string                `json:"cover_fallback_url,omitempty"`
 	CoverRendering   string                `json:"cover_rendering,omitempty"`

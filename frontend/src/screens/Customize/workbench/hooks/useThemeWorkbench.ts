@@ -34,8 +34,6 @@ function sanitizeAssetFileName(raw: string, fallback: string): string {
 
 function useWorkbenchRuntimeEffects() {
   const isOpen = useThemeWorkbenchStore((st) => st.isOpen);
-  const watchDir = useThemeWorkbenchStore((st) => st.watchDir);
-  const watchFingerprint = useThemeWorkbenchStore((st) => st.watchFingerprint);
   const presetWallpapers = useThemeWorkbenchStore((st) => st.presetWallpapers);
 
   useEffect(() => {
@@ -50,32 +48,6 @@ function useWorkbenchRuntimeEffects() {
       active = false;
     };
   }, [isOpen, presetWallpapers.length]);
-
-  useEffect(() => {
-    if (!isOpen || !watchDir || !isMyGo()) return;
-    let cancelled = false;
-    const poll = async () => {
-      try {
-        const res = await StudioApi.pollDirectoryThemePreview(
-          watchDir,
-          useThemeWorkbenchStore.getState().watchFingerprint,
-        );
-        if (cancelled || !res.changed) return;
-        if (res.pack) {
-          useThemeWorkbenchStore.getState().replaceWatchedPack(res.pack, res.fingerprint, res.errors ?? []);
-        } else {
-          useThemeWorkbenchStore.getState().setWatchErrors(res.errors ?? [], res.fingerprint);
-        }
-      } catch (err) {
-        if (!cancelled) useThemeWorkbenchStore.getState().setWatchErrors([readError(err)]);
-      }
-    };
-    const timer = setInterval(() => void poll(), 1000);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [isOpen, watchDir, watchFingerprint]);
 }
 
 function useHostPluginGalleryActions(setBusyKey: (k: string | null) => void) {
@@ -202,32 +174,6 @@ function useWorkbenchOpenActions(setBusyKey: (k: string | null) => void) {
     useThemeWorkbenchStore.getState().openWithSnapshot(createBlankDraftSnapshot(mode, existingIds));
   }, []);
 
-  const openWatchDirectory = useCallback(async () => {
-    if (!isMyGo()) {
-      notify.info(s.themeWorkbenchWatchDesktopOnly);
-      return;
-    }
-    setBusyKey('watch-dir');
-    try {
-      const dir = await StudioApi.pickThemeDirectory(s.themeWorkbenchWatchDirBtn);
-      if (!dir) return;
-      const res = await StudioApi.pollDirectoryThemePreview(dir, '');
-      if (res.pack) {
-        useThemeWorkbenchStore.getState().openWithPack(res.pack, { watchDir: dir, fingerprint: res.fingerprint });
-        if ((res.errors?.length ?? 0) > 0) {
-          useThemeWorkbenchStore.getState().setWatchErrors(res.errors ?? [], res.fingerprint);
-        }
-        notify.success(s.themeWorkbenchWatchStarted);
-      } else {
-        notify.error((res.errors ?? []).join('; ') || s.themeWorkbenchWatchInvalid);
-      }
-    } catch (err) {
-      notify.error(t('themeWorkbenchOpenFailed', { error: readError(err) }));
-    } finally {
-      setBusyKey(null);
-    }
-  }, [s, setBusyKey, t]);
-
   const closeWorkbench = useCallback(() => {
     const st = useThemeWorkbenchStore.getState();
     if (!st.dirty) {
@@ -243,7 +189,7 @@ function useWorkbenchOpenActions(setBusyKey: (k: string | null) => void) {
     });
   }, [s]);
 
-  return { openPackInWorkbench, openBlankTheme, openWatchDirectory, closeWorkbench };
+  return { openPackInWorkbench, openBlankTheme, closeWorkbench };
 }
 
 function useWorkbenchWallpaperActions(setBusyKey: (k: string | null) => void) {
@@ -490,18 +436,46 @@ function useWorkbenchSaveActions(setBusyKey: (k: string | null) => void) {
   return { updateActiveVariant, addPairedVariant, saveToHostPlugins };
 }
 
+function useHostThemeActivateAction(setBusyKey: (k: string | null) => void) {
+  const { t } = useTranslation();
+
+  const activateHostTheme = useCallback(
+    async (source: string, packID: string, displayName?: string) => {
+      if (!isMyGo() || !packID) return;
+      setBusyKey(`activate:${source}:${packID}`);
+      try {
+        const res = await StudioApi.activateHostTheme(source, packID);
+        const st = useThemeWorkbenchStore.getState();
+        await st.fetchCatalog();
+        if (st.communityCatalog !== null) {
+          void st.fetchCommunityCatalog(false);
+        }
+        notify.success(t('hostThemeActivateSuccess', { name: res.display_name || displayName || packID }));
+      } catch (err) {
+        notify.error(t('hostThemeActivateFailed', { error: readError(err) }));
+      } finally {
+        setBusyKey(null);
+      }
+    },
+    [setBusyKey, t],
+  );
+
+  return { activateHostTheme };
+}
+
 /** 宿主主题画廊与 1:1 Antigravity App 预览工坊统一控制器 Hook。 */
 export function useThemeWorkbench() {
   const [busyKey, setBusyKey] = useState<string | null>(null);
   useWorkbenchRuntimeEffects();
   const gallery = useHostPluginGalleryActions(setBusyKey);
+  const activate = useHostThemeActivateAction(setBusyKey);
   const community = useCommunityThemeActions(setBusyKey);
   const batch = useThemeBatchActions(setBusyKey);
   const open = useWorkbenchOpenActions(setBusyKey);
   const wallpaper = useWorkbenchWallpaperActions(setBusyKey);
   const image = useWorkbenchImageActions();
   const save = useWorkbenchSaveActions(setBusyKey);
-  return { busyKey, ...gallery, ...community, ...batch, ...open, ...wallpaper, ...image, ...save };
+  return { busyKey, ...gallery, ...activate, ...community, ...batch, ...open, ...wallpaper, ...image, ...save };
 }
 
 export type ThemeWorkbenchController = ReturnType<typeof useThemeWorkbench>;

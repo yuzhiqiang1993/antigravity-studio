@@ -15,7 +15,6 @@ import {
 import type { EditableThemeVariant } from '../../../../types/ipc';
 import { useTranslation } from '../../../../i18n';
 import { StudioSegmented } from '../../../../components/ui/StudioSegmented';
-import { StudioInlineAlert } from '../../../../components/ui/StudioInlineAlert';
 import { useThemeWorkbenchStore, type WorkbenchSceneId } from '../../../../stores/useThemeWorkbenchStore';
 import {
   appTokensToStyle,
@@ -216,7 +215,6 @@ export const WorkbenchStage: React.FC = () => {
   const strongContrast = useThemeWorkbenchStore((st) => st.strongContrast);
   const stageShowWallpaper = useThemeWorkbenchStore((st) => st.stageShowWallpaper);
   const fullscreenPreview = useThemeWorkbenchStore((st) => st.fullscreenPreview);
-  const watchErrors = useThemeWorkbenchStore((st) => st.watchErrors);
   const setScene = useThemeWorkbenchStore((st) => st.setScene);
   const setStrongContrast = useThemeWorkbenchStore((st) => st.setStrongContrast);
   const setStageShowWallpaper = useThemeWorkbenchStore((st) => st.setStageShowWallpaper);
@@ -277,16 +275,6 @@ export const WorkbenchStage: React.FC = () => {
         onToggleSidebar={() => setShowSidebar((v) => !v)}
         onToggleFullscreen={() => setFullscreenPreview(!fullscreenPreview)}
       />
-
-      {watchErrors.length > 0 && (
-        <StudioInlineAlert variant="error" title={s.themeWorkbenchWatchErrorTitle}>
-          <ul className="list-disc space-y-0.5 pl-4 text-[12px]">
-            {watchErrors.slice(0, 4).map((err, i) => (
-              <li key={i}>{err}</li>
-            ))}
-          </ul>
-        </StudioInlineAlert>
-      )}
 
       <div className="min-h-[360px] flex-1 @4xl:min-h-0">{canvasNode}</div>
       <OfficialContrastBar checks={checks} />

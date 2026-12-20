@@ -42,22 +42,16 @@ interface ThemeWorkbenchState {
   strongContrast: boolean;
   stageShowWallpaper: boolean;
   fullscreenPreview: boolean;
-  watchDir: string | null;
-  watchFingerprint: string;
-  watchErrors: string[];
   presetWallpapers: PresetWallpaperOption[];
 
   fetchCatalog: () => Promise<ThemeCatalogSnapshot | null>;
   refreshCatalogIfLoaded: () => Promise<void>;
   fetchCommunityCatalog: (force?: boolean) => Promise<CommunityThemeCatalog | null>;
   refreshCommunityIfLoaded: () => Promise<void>;
-  openWithPack: (pack: EditableThemePack, options?: { watchDir?: string; fingerprint?: string }) => void;
+  openWithPack: (pack: EditableThemePack) => void;
   openWithSnapshot: (snapshot: ThemeDraftSnapshot) => void;
   closeWorkbench: () => void;
   updateDraft: (updater: (prev: ThemeDraftSnapshot) => ThemeDraftSnapshot, recordUndo?: boolean) => void;
-  replaceWatchedPack: (pack: EditableThemePack, fingerprint: string, errors: string[]) => void;
-  setWatchErrors: (errors: string[], fingerprint?: string) => void;
-  stopWatchDir: () => void;
   undo: () => void;
   markSaved: (savedPackId: string) => void;
   setActiveVariantIndex: (index: number) => void;
@@ -84,9 +78,6 @@ const INITIAL_WORKBENCH_FIELDS = {
   strongContrast: false,
   stageShowWallpaper: true,
   fullscreenPreview: false,
-  watchDir: null as string | null,
-  watchFingerprint: '',
-  watchErrors: [] as string[],
 };
 
 function cloneSnapshot(s: ThemeDraftSnapshot): ThemeDraftSnapshot {
@@ -296,15 +287,13 @@ export const useThemeWorkbenchStore = create<ThemeWorkbenchState>((set, get) => 
     if (get().communityCatalog !== null) await runFetchCommunityCatalog(set, get, false);
   },
 
-  openWithPack: (pack, options) => {
+  openWithPack: (pack) => {
     const lightIdx = pack.variants.findIndex((v) => v.mode === 'light');
     set({
       ...INITIAL_WORKBENCH_FIELDS,
       isOpen: true,
       activeVariantIndex: lightIdx >= 0 ? lightIdx : 0,
       draft: packToDraftSnapshot(pack),
-      watchDir: options?.watchDir ?? null,
-      watchFingerprint: options?.fingerprint ?? '',
     });
   },
 
@@ -327,23 +316,6 @@ export const useThemeWorkbenchStore = create<ThemeWorkbenchState>((set, get) => 
       undoStack: prevCopy ? [...state.undoStack.slice(-(MAX_UNDO_STEPS - 1)), prevCopy] : state.undoStack,
     }));
   },
-
-  replaceWatchedPack: (pack, fingerprint, errors) =>
-    set((state) => {
-      const next = packToDraftSnapshot(pack);
-      return {
-        draft: next,
-        activeVariantIndex: Math.min(state.activeVariantIndex, Math.max(0, next.variants.length - 1)),
-        watchFingerprint: fingerprint,
-        watchErrors: errors,
-        dirty: false,
-      };
-    }),
-
-  setWatchErrors: (errors, fingerprint) =>
-    set((state) => ({ watchErrors: errors, watchFingerprint: fingerprint ?? state.watchFingerprint })),
-
-  stopWatchDir: () => set({ watchDir: null, watchFingerprint: '', watchErrors: [] }),
 
   undo: () => {
     const stack = get().undoStack;
