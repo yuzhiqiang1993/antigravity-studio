@@ -1,18 +1,22 @@
-import { projectGuideURL } from '../../../domain/update/projectLinks';
-import type { UpdateCheckResult } from '../../../types/ipc';
 import React, { useEffect, useState } from 'react';
 import {
-  Terminal,
-  ShieldCheck,
+  ArrowUpRight,
+  Download,
   RefreshCw,
   RotateCw,
-  Download,
-  Code2,
-  BookOpen,
-  MessageSquareWarning,
-  FolderCog,
+  ShieldCheck,
+  Star,
+  Terminal,
 } from 'lucide-react';
+import type { UpdateCheckResult } from '../../../types/ipc';
 import type { AppConfig } from '../../../types';
+import {
+  CREATOR_GITHUB_HANDLE,
+  CREATOR_GITHUB_URL,
+  DEFAULT_ISSUES_URL,
+  DEFAULT_REPO_URL,
+  RELEASES_PAGE_URL,
+} from '../../../domain/update/projectLinks';
 import { StudioApi } from '../../../ipc/bindings';
 import { useTranslation } from '../../../i18n';
 import { StudioBrandMark } from '../../../components/ui/StudioBrandMark';
@@ -23,6 +27,7 @@ import {
   getDownloadProgressInfo,
   updateAvailability,
 } from '../../../domain/update/updatePresentation';
+import { AboutEcosystemSection } from './AboutEcosystemSection';
 
 interface AboutSettingsSectionProps {
   config: AppConfig | null;
@@ -33,72 +38,6 @@ const BRAND_CLICKS_TO_UNLOCK = 8;
 const BRAND_CLICK_INTERVAL_MS = 600;
 const UPDATE_BADGE_FRESHNESS_MS = 7 * 24 * 60 * 60 * 1000;
 
-interface AboutActionCardProps {
-  icon: React.ReactNode;
-  title: string;
-  subtitle: string;
-  onClick: () => void;
-  disabled?: boolean;
-}
-
-/**
- * 关于页快捷操作卡片。
- *
- * 悬停：容器底色由 `surface` 提升到 `surface-variant` 的半透明层，
- * 边框转为 primary 45%，图标底板同步换成 primary 容器色。
- * 过渡曲线复用全局 `--md-sys-motion-*` 令牌，不在此处另起一套时长。
- */
-const AboutActionCard: React.FC<AboutActionCardProps> = ({
-  icon,
-  title,
-  subtitle,
-  onClick,
-  disabled = false,
-}) => (
-  <button
-    type="button"
-    onClick={onClick}
-    disabled={disabled}
-    className={[
-      'group flex w-full items-center gap-3 rounded-xl border px-4 py-3 text-left',
-      'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)]',
-      'bg-[var(--md-sys-color-surface)]',
-      'transition-[background-color,border-color] duration-200 ease-[cubic-bezier(0.2,0,0,1)]',
-      'hover:border-[color-mix(in_srgb,var(--md-sys-color-primary)_45%,transparent)]',
-      'hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_55%,transparent)]',
-      'active:scale-[0.995]',
-      'disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)] disabled:hover:bg-[var(--md-sys-color-surface)]',
-    ].join(' ')}
-  >
-    <span
-      className={[
-        'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg',
-        'bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_70%,transparent)]',
-        'text-[var(--md-sys-color-primary)]',
-        'transition-colors duration-200 ease-[cubic-bezier(0.2,0,0,1)]',
-        'group-hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_14%,transparent)]',
-      ].join(' ')}
-    >
-      {icon}
-    </span>
-    <span className="min-w-0">
-      <span className="block truncate text-[13px] font-semibold leading-tight text-[var(--md-sys-color-on-surface)]">
-        {title}
-      </span>
-      <span className="mt-0.5 block truncate text-[11px] leading-snug text-[var(--md-sys-color-on-surface-variant)]">
-        {subtitle}
-      </span>
-    </span>
-  </button>
-);
-
-/**
- * 关于页。
- *
- * 结构：品牌头部（Logo + 名称 + 版本胶囊 + 更新状态徽章 + 副标题 + 检查更新按钮），
- * 下方 2×2 快捷操作卡片。刻意不展示 Go 版本、平台、构建时间等进程元数据——
- * 这些是诊断信息，不属于用户视角的「关于我装了什么版本」。
- */
 function useAboutUpdateState() {
   const activeRelease = useUpdateStore((state) => state.activeRelease);
   const downloadState = useUpdateStore((state) => state.downloadState);
@@ -143,13 +82,54 @@ function useAboutUpdateState() {
   };
 }
 
+function AboutStarButton({ repoURL }: { repoURL: string }) {
+  const { s } = useTranslation();
+  return (
+    <button
+      type="button"
+      onClick={() => void StudioApi.openExternalURL(repoURL)}
+      title={s.aboutStarSupportHint}
+      className="studio-badge-active inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 text-[13px] font-semibold transition-[background-color,border-color,transform] duration-150 hover:bg-[var(--studio-badge-active-hover-bg)] active:scale-[0.98]"
+    >
+      <Star size={14} className="fill-current" />
+      <span>{s.aboutStarAction}</span>
+      <ArrowUpRight size={13} className="opacity-75" />
+    </button>
+  );
+}
+
+function AboutDeveloperBanner() {
+  const { s } = useTranslation();
+  return (
+    <div
+      className="mt-4 space-y-1 rounded-xl p-3.5 text-[12px]"
+      style={{
+        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-tertiary) 8%, transparent)',
+        border: '1px solid color-mix(in srgb, var(--md-sys-color-tertiary) 30%, transparent)',
+        color: 'var(--md-sys-color-on-surface)',
+      }}
+    >
+      <div className="flex items-center gap-1.5 font-semibold text-[var(--md-sys-color-tertiary)]">
+        <ShieldCheck size={14} />
+        <span>{s.settingsDeveloperActiveTitle}</span>
+      </div>
+      <p className="text-[12px] text-[var(--md-sys-color-on-surface-variant)]">
+        {s.settingsDeveloperActiveHint}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * 关于页：品牌主舞台（版本 / Star 支持 / 检查更新）+ 开源双仓库（主程序 & 社区主题库）+ 文档与快捷入口。
+ */
 export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
   config,
   onUpdateConfig,
 }) => {
   const { s } = useTranslation();
   const { handleLogoClick, isDev } = useDeveloperModeGesture({ config, onUpdateConfig });
-  const { appVersion, repoURL, issuesURL, dataDir } = useAppInfo();
+  const { appVersion, repoURL, releasesURL, issuesURL, dataDir } = useAppInfo();
   const update = useAboutUpdateState();
 
   // 最近 7 天内检查过更新，才显示"最新版本"徽章；未检查过时不误导用户
@@ -160,66 +140,66 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
 
   return (
     <div className="flex w-full flex-col gap-4">
-      <section className="w-full rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] px-5 py-5 shadow-xs">
-        <div className="flex items-center gap-4">
-          {/* 品牌标识：连续点击 8 次切换开发者模式 */}
-          <button
-            type="button"
-            onClick={handleLogoClick}
-            aria-label={s.settingsDeveloperHint}
-            title={s.settingsDeveloperHint}
-            className="shrink-0 cursor-pointer rounded-xl p-0.5 transition-transform duration-200 ease-[cubic-bezier(0.2,0,0,1)] hover:scale-[1.04] active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-sys-color-primary)]"
-          >
-            <StudioBrandMark className="h-12 w-12" />
-          </button>
+      <section
+        className="relative w-full overflow-hidden rounded-2xl border bg-[var(--md-sys-color-surface)] px-6 py-5"
+        style={{
+          borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 75%, transparent)',
+          backgroundImage:
+            'radial-gradient(640px circle at 0% 0%, color-mix(in srgb, var(--md-sys-color-primary) 9%, transparent), transparent 62%)',
+        }}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex min-w-0 flex-1 items-center gap-4">
+            {/* 品牌标识：连续点击 8 次切换开发者模式 */}
+            <button
+              type="button"
+              onClick={handleLogoClick}
+              aria-label={s.settingsDeveloperHint}
+              title={s.settingsDeveloperHint}
+              className="flex h-14 w-14 shrink-0 cursor-pointer items-center justify-center rounded-2xl border transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-[1.04] active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--md-sys-color-primary)]"
+              style={{
+                backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary-container) 36%, var(--md-sys-color-surface))',
+                borderColor: 'color-mix(in srgb, var(--md-sys-color-primary) 26%, transparent)',
+              }}
+            >
+              <StudioBrandMark className="h-9 w-9" />
+            </button>
 
-          <AboutVersionDetails
-            appVersion={appVersion}
-            hasUpdate={update.hasUpdate}
-            activeRelease={update.activeRelease}
-            openUpdateDialog={update.openUpdateDialog}
-            isDownloading={update.isDownloading}
-            downloadPercent={update.downloadPercent}
-            isUpdateReady={update.isUpdateReady}
-            config={config}
-            isChecking={update.isChecking}
-            checkForUpdates={update.checkForUpdates}
-            hasCheckedRecently={hasCheckedRecently}
-            isDev={isDev}
-          />
+            <AboutVersionDetails
+              appVersion={appVersion}
+              hasUpdate={update.hasUpdate}
+              activeRelease={update.activeRelease}
+              openUpdateDialog={update.openUpdateDialog}
+              isDownloading={update.isDownloading}
+              downloadPercent={update.downloadPercent}
+              isUpdateReady={update.isUpdateReady}
+              config={config}
+              isChecking={update.isChecking}
+              checkForUpdates={update.checkForUpdates}
+              hasCheckedRecently={hasCheckedRecently}
+              isDev={isDev}
+            />
+          </div>
 
-          <AboutUpdateAction
-            handlePrimaryAction={update.handlePrimaryAction}
-            isChecking={update.isChecking}
-            isDownloading={update.isDownloading}
-            installing={update.installing}
-            canAutoInstallReady={update.canAutoInstallReady}
-            hasUpdate={update.hasUpdate}
-          />
+          <div className="flex flex-wrap items-center gap-2.5">
+            <AboutStarButton repoURL={repoURL} />
+            <AboutUpdateAction
+              handlePrimaryAction={update.handlePrimaryAction}
+              isChecking={update.isChecking}
+              isDownloading={update.isDownloading}
+              installing={update.installing}
+              canAutoInstallReady={update.canAutoInstallReady}
+              hasUpdate={update.hasUpdate}
+            />
+          </div>
         </div>
 
-        {isDev && (
-          <div
-            className="mt-4 space-y-1 rounded-xl p-3.5 text-xs"
-            style={{
-              backgroundColor: 'color-mix(in srgb, var(--md-sys-color-tertiary) 8%, transparent)',
-              border: '1px solid color-mix(in srgb, var(--md-sys-color-tertiary) 30%, transparent)',
-              color: 'var(--md-sys-color-on-surface)',
-            }}
-          >
-            <div className="flex items-center gap-1.5 font-bold text-[var(--md-sys-color-tertiary)]">
-              <ShieldCheck size={14} />
-              <span>{s.settingsDeveloperActiveTitle}</span>
-            </div>
-            <p className="text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
-              {s.settingsDeveloperActiveHint}
-            </p>
-          </div>
-        )}
+        {isDev && <AboutDeveloperBanner />}
       </section>
 
-      <AboutLinks
+      <AboutEcosystemSection
         repoURL={repoURL}
+        releasesURL={releasesURL}
         issuesURL={issuesURL}
         dataDir={dataDir}
       />
@@ -227,73 +207,13 @@ export const AboutSettingsSection: React.FC<AboutSettingsSectionProps> = ({
   );
 };
 
-interface AboutLinksProps {
-  repoURL: string;
-  issuesURL: string;
-  dataDir: string;
-}
-
-function AboutLinks({ repoURL, issuesURL, dataDir }: AboutLinksProps) {
-  const { t, s } = useTranslation();
-  const guideURL = projectGuideURL(repoURL);
-  const actionCards: AboutActionCardProps[] = [
-    {
-      icon: <BookOpen size={16} />,
-      title: s.settingsUserGuide,
-      subtitle: s.settingsUserGuideDesc,
-      onClick: () => void StudioApi.openExternalURL(guideURL),
-      disabled: !guideURL,
-    },
-    {
-      icon: <Code2 size={16} />,
-      title: s.settingsRepo,
-      subtitle: repoURL ? repoURL.replace(/^https?:\/\//, '') : 'GitHub',
-      onClick: () => void StudioApi.openExternalURL(repoURL),
-      disabled: !repoURL,
-    },
-    {
-      icon: <MessageSquareWarning size={16} />,
-      title: s.settingsFeedback,
-      subtitle: s.settingsFeedbackDesc,
-      onClick: () => void StudioApi.openExternalURL(issuesURL),
-      disabled: !issuesURL,
-    },
-    {
-      icon: <FolderCog size={16} />,
-      title: s.settingsConfigDir,
-      subtitle: s.settingsOpenConfigDir,
-      onClick: () => {
-        void StudioApi.revealInFileManager(dataDir).catch((err: unknown) => {
-          const message = err instanceof Error ? err.message : s.commonUnknownError;
-          notify.error(t('settingsDataOpenDirFailed', { error: message || s.commonUnknownError }));
-        });
-      },
-      disabled: !dataDir,
-    },
-  ];
-
-  return (
-    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-      {actionCards.map((card) => (
-        <AboutActionCard
-          key={card.title}
-          icon={card.icon}
-          title={card.title}
-          subtitle={card.subtitle}
-          onClick={card.onClick}
-          disabled={card.disabled}
-        />
-      ))}
-    </div>
-  );
-}
-
 function useAppInfo() {
-  // 版本来自后端 GetAppInfo（唯一事实源 model.AppVersion）；其余字段仅用于说明链接
+  // 版本来自后端 GetAppInfo（唯一事实源 model.AppVersion）；其余链接提供默认值以防首帧空态
   const [appVersion, setAppVersion] = useState('');
   const [dataDir, setDataDir] = useState('');
-  const [repoURL, setRepoURL] = useState('');
-  const [issuesURL, setIssuesURL] = useState('');
+  const [repoURL, setRepoURL] = useState(DEFAULT_REPO_URL);
+  const [releasesURL, setReleasesURL] = useState(RELEASES_PAGE_URL);
+  const [issuesURL, setIssuesURL] = useState(DEFAULT_ISSUES_URL);
 
   useEffect(() => {
     let cancelled = false;
@@ -302,8 +222,9 @@ function useAppInfo() {
         if (cancelled || !info) return;
         setAppVersion(info.version || '');
         setDataDir(info.data_dir || '');
-        setRepoURL(info.repo_url || '');
-        setIssuesURL(info.issues_url || '');
+        if (info.repo_url) setRepoURL(info.repo_url);
+        if (info.releases_url) setReleasesURL(info.releases_url);
+        if (info.issues_url) setIssuesURL(info.issues_url);
       })
       .catch(() => {});
     return () => {
@@ -311,7 +232,7 @@ function useAppInfo() {
     };
   }, []);
 
-  return { appVersion, repoURL, issuesURL, dataDir };
+  return { appVersion, repoURL, releasesURL, issuesURL, dataDir };
 }
 
 interface UseDeveloperModeGestureProps {
@@ -384,13 +305,11 @@ function AboutVersionDetails({
   return (
     <div className="min-w-0 flex-1">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-base font-bold leading-tight text-[var(--md-sys-color-on-surface)]">
+        <h3 className="text-[17px] font-bold leading-tight tracking-tight text-[var(--studio-text-primary)]">
           Antigravity Studio
         </h3>
         {appVersion && (
-          <span
-            className="studio-badge-neutral rounded-full border px-2 py-0.5 font-mono text-[11px] font-bold leading-none"
-          >
+          <span className="studio-badge-neutral rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-bold leading-none">
             v{appVersion}
           </span>
         )}
@@ -398,7 +317,7 @@ function AboutVersionDetails({
           <button
             type="button"
             onClick={openUpdateDialog}
-            className={`${isUpdateReady ? 'studio-badge-success' : 'studio-badge-active'} rounded-full border px-2 py-0.5 font-mono text-[11px] font-bold leading-none transition-opacity hover:opacity-85 cursor-pointer`}
+            className={`${isUpdateReady ? 'studio-badge-success' : 'studio-badge-active'} rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-bold leading-none transition-opacity hover:opacity-85 cursor-pointer`}
           >
             {isUpdateReady
               ? `${s.settingsUpdateReadyBadge} v${activeRelease.latest_version}`
@@ -415,7 +334,7 @@ function AboutVersionDetails({
                 notify.info(s.settingsClearIgnoredVersionNotice);
                 void checkForUpdates(true);
               }}
-              className="rounded-full px-2 py-0.5 text-[11px] leading-none transition-opacity hover:opacity-80 cursor-pointer"
+              className="rounded-full px-2.5 py-0.5 text-[11px] leading-none transition-opacity hover:opacity-80 cursor-pointer"
               style={{
                 backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline) 15%, transparent)',
                 color: 'var(--md-sys-color-on-surface-variant)',
@@ -426,14 +345,14 @@ function AboutVersionDetails({
           )
         ) : (
           !isChecking && appVersion && hasCheckedRecently && (
-            <span className="rounded-full bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_80%,transparent)] px-2 py-0.5 text-[11px] leading-none text-[var(--md-sys-color-on-surface-variant)]">
+            <span className="rounded-full bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_80%,transparent)] px-2.5 py-0.5 text-[11px] leading-none text-[var(--md-sys-color-on-surface-variant)]">
               {s.settingsLatestVersionBadge}
             </span>
           )
         )}
         {isDev && (
           <span
-            className="flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] font-bold leading-none"
+            className="flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-bold leading-none"
             style={{
               backgroundColor: 'color-mix(in srgb, var(--md-sys-color-tertiary) 12%, transparent)',
               color: 'var(--md-sys-color-tertiary)',
@@ -445,9 +364,22 @@ function AboutVersionDetails({
           </span>
         )}
       </div>
-      <p className="mt-1 truncate text-xs leading-snug text-[var(--md-sys-color-on-surface-variant)]">
+
+      <p className="mt-1 text-[13px] leading-snug text-[var(--md-sys-color-on-surface-variant)]">
         {s.appSubtitle}
       </p>
+
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-[var(--md-sys-color-on-surface-variant)]">
+        <button
+          type="button"
+          onClick={() => void StudioApi.openExternalURL(CREATOR_GITHUB_URL)}
+          className="cursor-pointer font-mono font-medium text-[var(--studio-text-accent)] hover:underline"
+        >
+          @{CREATOR_GITHUB_HANDLE}
+        </button>
+        <span aria-hidden="true" className="opacity-45">·</span>
+        <span>{s.aboutStarSupportHint}</span>
+      </div>
     </div>
   );
 }
@@ -476,20 +408,20 @@ function AboutUpdateAction({
       type="button"
       onClick={handlePrimaryAction}
       disabled={isChecking || installing}
-      className="flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.2,0,0,1)] hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+      className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl px-4 text-[13px] font-semibold transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
       style={{
         backgroundColor: 'var(--md-sys-color-primary)',
         color: 'var(--md-sys-color-on-primary)',
       }}
     >
       {isChecking || isDownloading ? (
-        <RefreshCw size={13} className="animate-spin" />
+        <RefreshCw size={14} className="animate-spin" />
       ) : canAutoInstallReady ? (
-        <RotateCw size={13} className={installing ? 'animate-spin' : undefined} />
+        <RotateCw size={14} className={installing ? 'animate-spin' : undefined} />
       ) : hasUpdate ? (
-        <Download size={13} />
+        <Download size={14} />
       ) : (
-        <RefreshCw size={13} />
+        <RefreshCw size={14} />
       )}
       <span>
         {isChecking
