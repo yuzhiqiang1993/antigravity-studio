@@ -145,22 +145,22 @@ type ComposerHUDPerfMetrics struct {
 	DurationMs                 *int64   `json:"duration_ms,omitempty"`
 	DurationFallbackUsed       bool     `json:"duration_fallback_used,omitempty"`
 	LastTurnDurationMs         int64    `json:"-"`
-	StartedAtMs               int64    `json:"started_at_ms,omitempty"`
-	InputTokens               *int     `json:"input_tokens,omitempty"`
-	OutputTokens              *int     `json:"output_tokens,omitempty"`
-	CacheReadTokens           *int     `json:"cache_read_tokens,omitempty"`
-	CacheWriteTokens          *int     `json:"cache_write_tokens,omitempty"`
-	ReasoningTokens           *int     `json:"reasoning_tokens,omitempty"`
-	EstimatedCostUsd          float64  `json:"estimated_cost_usd"`
-	SessionCostUsd            float64  `json:"session_cost_usd"`
-	SessionTotalTokens        int64    `json:"session_total_tokens,omitempty"`
-	SessionInputTokens        int64    `json:"session_input_tokens,omitempty"`
-	SessionOutputTokens       int64    `json:"session_output_tokens,omitempty"`
-	SessionCacheReadTokens    int64    `json:"session_cache_read_tokens,omitempty"`
-	SessionCacheWriteTokens   int64    `json:"session_cache_write_tokens,omitempty"`
-	SessionReasoningTokens    int64    `json:"session_reasoning_tokens,omitempty"`
-	SessionStepsCount         int      `json:"session_steps_count,omitempty"`
-	SessionRequestCount       int      `json:"session_request_count,omitempty"`
+	StartedAtMs                int64    `json:"started_at_ms,omitempty"`
+	InputTokens                *int     `json:"input_tokens,omitempty"`
+	OutputTokens               *int     `json:"output_tokens,omitempty"`
+	CacheReadTokens            *int     `json:"cache_read_tokens,omitempty"`
+	CacheWriteTokens           *int     `json:"cache_write_tokens,omitempty"`
+	ReasoningTokens            *int     `json:"reasoning_tokens,omitempty"`
+	EstimatedCostUsd           float64  `json:"estimated_cost_usd"`
+	SessionCostUsd             float64  `json:"session_cost_usd"`
+	SessionTotalTokens         int64    `json:"session_total_tokens,omitempty"`
+	SessionInputTokens         int64    `json:"session_input_tokens,omitempty"`
+	SessionOutputTokens        int64    `json:"session_output_tokens,omitempty"`
+	SessionCacheReadTokens     int64    `json:"session_cache_read_tokens,omitempty"`
+	SessionCacheWriteTokens    int64    `json:"session_cache_write_tokens,omitempty"`
+	SessionReasoningTokens     int64    `json:"session_reasoning_tokens,omitempty"`
+	SessionStepsCount          int      `json:"session_steps_count,omitempty"`
+	SessionRequestCount        int      `json:"session_request_count,omitempty"`
 	SessionAvgFirstTokenMs     *int64   `json:"session_avg_first_token_ms,omitempty"`
 	SessionAvgDurationMs       *int64   `json:"session_avg_duration_ms,omitempty"`
 	SessionAvgTokensPerSecond  *float64 `json:"session_avg_tokens_per_second,omitempty"`
@@ -170,18 +170,18 @@ type ComposerHUDPerfMetrics struct {
 	SessionEstimatedP50Tps     *float64 `json:"session_estimated_p50_tps,omitempty"`
 	SessionEstimatedTpsSamples int      `json:"session_estimated_tps_samples,omitempty"`
 	QuotaBadge                 string   `json:"quota_badge,omitempty"`
-	ModelID                   string   `json:"model_id,omitempty"`
-	Status                    string   `json:"status,omitempty"`
-	ActionKind                string   `json:"action_kind,omitempty"`
-	ActionLabel               string   `json:"action_label,omitempty"`
-	ActionTarget              string   `json:"action_target,omitempty"`
-	BackgroundTaskCount       int      `json:"background_task_count,omitempty"`
-	ErrorHint                 string   `json:"error_hint,omitempty"`
-	Timestamp                 int64    `json:"timestamp,omitempty"`
-	LogID                     string   `json:"log_id,omitempty"`
-	Scope                     string   `json:"scope,omitempty"`
-	SourceKind                string   `json:"source_kind,omitempty"`
-	SourceLabel               string   `json:"source_label,omitempty"`
+	ModelID                    string   `json:"model_id,omitempty"`
+	Status                     string   `json:"status,omitempty"`
+	ActionKind                 string   `json:"action_kind,omitempty"`
+	ActionLabel                string   `json:"action_label,omitempty"`
+	ActionTarget               string   `json:"action_target,omitempty"`
+	BackgroundTaskCount        int      `json:"background_task_count,omitempty"`
+	ErrorHint                  string   `json:"error_hint,omitempty"`
+	Timestamp                  int64    `json:"timestamp,omitempty"`
+	LogID                      string   `json:"log_id,omitempty"`
+	Scope                      string   `json:"scope,omitempty"`
+	SourceKind                 string   `json:"source_kind,omitempty"`
+	SourceLabel                string   `json:"source_label,omitempty"`
 }
 
 // ComposerHUDRoutingMetrics 宿主 HUD 展示的全链路调度与模型路由信息

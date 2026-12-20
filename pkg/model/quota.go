@@ -79,7 +79,7 @@ type AccountQuotaSnapshot struct {
 	ProChannelTier ProChannelTier `json:"proChannelTier"`
 	// HasAdvancedModelsCohort 记录最近一次有效模型列表是否同时开放高级模型（新一代 Gemini 4+ 与高阶 Claude Opus）。
 	// 仅用于在账号被封禁或凭据过期导致 models 清空后保留金色 Pro 徽章区分，不参与调度准入或能力筛选。
-	HasAdvancedModelsCohort bool             `json:"hasAdvancedModelsCohort,omitempty"`
+	HasAdvancedModelsCohort bool                              `json:"hasAdvancedModelsCohort,omitempty"`
 	AICredits               *float64                          `json:"aiCredits,omitempty"`
 	Models                  []ModelQuotaInfo                  `json:"models"`
 	Groups                  []QuotaGroup                      `json:"groups"`
@@ -264,19 +264,19 @@ const (
 // 供 `StudioService.RefreshQuotas` 向前端返回每个账号的真实拉取结果，
 // 让 UI 能明确提示「哪些账号成功、哪些失败、哪些已跳过及原因」。
 type QuotaRefreshResult struct {
-	AccountID    string                  `json:"accountId"`
-	Email        string                  `json:"email"`
-	Success      bool                    `json:"success"`
-	Skipped      bool                    `json:"skipped,omitempty"`
-	Message      string                  `json:"message,omitempty"`
-	GroupCount   int                     `json:"groupCount"`
-	ModelCount   int                     `json:"modelCount"`
-	IsForbidden  bool                    `json:"isForbidden"`
-	TierName     *string                 `json:"tierName,omitempty"`
-	FetchedAt    int64                   `json:"fetchedAt"`
-	ProbeExecuted bool                   `json:"probeExecuted,omitempty"`
-	ProbeStatus  AvailabilityProbeStatus `json:"probeStatus,omitempty"`
-	ProbeMessage string                  `json:"probeMessage,omitempty"`
+	AccountID     string                  `json:"accountId"`
+	Email         string                  `json:"email"`
+	Success       bool                    `json:"success"`
+	Skipped       bool                    `json:"skipped,omitempty"`
+	Message       string                  `json:"message,omitempty"`
+	GroupCount    int                     `json:"groupCount"`
+	ModelCount    int                     `json:"modelCount"`
+	IsForbidden   bool                    `json:"isForbidden"`
+	TierName      *string                 `json:"tierName,omitempty"`
+	FetchedAt     int64                   `json:"fetchedAt"`
+	ProbeExecuted bool                    `json:"probeExecuted,omitempty"`
+	ProbeStatus   AvailabilityProbeStatus `json:"probeStatus,omitempty"`
+	ProbeMessage  string                  `json:"probeMessage,omitempty"`
 }
 
 // AccountAvailabilityCheckResult 单个账号反重力 TOS 服务可用性检测结果。

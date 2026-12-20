@@ -20,14 +20,14 @@ const (
 
 // UpstreamHealthStatus 向前端广播的上游节点与官方模型目录健康快照。
 type UpstreamHealthStatus struct {
-	Status              string             `json:"status"`
-	Kind                UpstreamHealthKind `json:"kind"`
-	Source              string             `json:"source,omitempty"`
-	Message             string             `json:"message,omitempty"`
-	OutboundEndpoint    string             `json:"outbound_endpoint,omitempty"`
-	DetectedAt          int64              `json:"detected_at,omitempty"`
-	LastCheckedAt       int64              `json:"last_checked_at,omitempty"`
-	LastHealthyAt       int64              `json:"last_healthy_at,omitempty"`
+	Status                  string             `json:"status"`
+	Kind                    UpstreamHealthKind `json:"kind"`
+	Source                  string             `json:"source,omitempty"`
+	Message                 string             `json:"message,omitempty"`
+	OutboundEndpoint        string             `json:"outbound_endpoint,omitempty"`
+	DetectedAt              int64              `json:"detected_at,omitempty"`
+	LastCheckedAt           int64              `json:"last_checked_at,omitempty"`
+	LastHealthyAt           int64              `json:"last_healthy_at,omitempty"`
 	CachedModelCount        int                `json:"cached_model_count"`
 	ExpectedModelCount      int                `json:"expected_model_count,omitempty"`
 	ObservedModelCount      int                `json:"observed_model_count,omitempty"`
