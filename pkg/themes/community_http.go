@@ -210,6 +210,27 @@ func resolveAuthorFields(author rawCommunityAuthor) (name, link, github, avatar 
 	return name, link, github, avatar
 }
 
+const officialCommunityAuthorKey = "yuzhiqiang1993"
+
+func isOfficialCommunityAuthor(id, github string) bool {
+	return strings.EqualFold(strings.TrimSpace(id), officialCommunityAuthorKey) ||
+		strings.EqualFold(strings.TrimSpace(github), officialCommunityAuthorKey)
+}
+
+func assignContributorRanks(list []model.CommunityThemeContributor) {
+	communityCursor := 0
+	for i := range list {
+		list[i].Rank = i + 1
+		if list[i].IsOfficial || isOfficialCommunityAuthor(list[i].ID, list[i].GitHub) {
+			list[i].IsOfficial = true
+			list[i].CommunityRank = 0
+			continue
+		}
+		communityCursor++
+		list[i].CommunityRank = communityCursor
+	}
+}
+
 func resolveCommunityContributors(
 	raw []rawCommunityContributor,
 	items []model.CommunityThemeItem,
@@ -234,24 +255,24 @@ func resolveCommunityContributors(
 			if id == "" {
 				id = ResolveAuthorKey(name, link, gh)
 			}
-			rank := row.Rank
-			if rank <= 0 {
-				rank = len(out) + 1
-			}
+			isOfficial := row.IsOfficial || isOfficialCommunityAuthor(id, gh)
 			out = append(out, model.CommunityThemeContributor{
-				Rank:       rank,
-				ID:         id,
-				Name:       name,
-				GitHub:     gh,
-				URL:        link,
-				AvatarURL:  avatar,
-				ThemeCount: row.ThemeCount,
-				Downloads:  max(0, row.Downloads),
-				Score:      row.Score,
-				Themes:     cleanTagSlice(row.Themes),
+				Rank:          row.Rank,
+				CommunityRank: row.CommunityRank,
+				IsOfficial:    isOfficial,
+				ID:            id,
+				Name:          name,
+				GitHub:        gh,
+				URL:           link,
+				AvatarURL:     avatar,
+				ThemeCount:    row.ThemeCount,
+				Downloads:     max(0, row.Downloads),
+				Score:         row.Score,
+				Themes:        cleanTagSlice(row.Themes),
 			})
 		}
 		if len(out) > 0 {
+			assignContributorRanks(out)
 			return out
 		}
 	}
@@ -275,11 +296,12 @@ func aggregateContributorsFromItems(items []model.CommunityThemeItem) []model.Co
 			}
 			b = &acc{
 				entry: model.CommunityThemeContributor{
-					ID:        key,
-					Name:      name,
-					GitHub:    it.AuthorGitHub,
-					URL:       it.AuthorURL,
-					AvatarURL: it.AuthorAvatar,
+					IsOfficial: isOfficialCommunityAuthor(key, it.AuthorGitHub),
+					ID:         key,
+					Name:       name,
+					GitHub:     it.AuthorGitHub,
+					URL:        it.AuthorURL,
+					AvatarURL:  it.AuthorAvatar,
 				},
 				seen: make(map[string]bool),
 			}
@@ -309,28 +331,34 @@ func aggregateContributorsFromItems(items []model.CommunityThemeItem) []model.Co
 		if out[i].Score != out[j].Score {
 			return out[i].Score > out[j].Score
 		}
+		if out[i].Downloads != out[j].Downloads {
+			return out[i].Downloads > out[j].Downloads
+		}
 		if out[i].ThemeCount != out[j].ThemeCount {
 			return out[i].ThemeCount > out[j].ThemeCount
 		}
 		return out[i].Name < out[j].Name
 	})
-	for i := range out {
-		out[i].Rank = i + 1
-	}
+	assignContributorRanks(out)
 	return out
 }
 
 func attachContributorRanks(items []model.CommunityThemeItem, contributors []model.CommunityThemeContributor) {
 	rankByKey := make(map[string]int, len(contributors))
 	for _, c := range contributors {
+		// 官方账号独立标注，不赋予社区争榜名次，避免挤占社区创作者的 #1 席位
+		if c.IsOfficial || c.CommunityRank <= 0 {
+			continue
+		}
 		if c.ID != "" {
-			rankByKey[strings.ToLower(c.ID)] = c.Rank
+			rankByKey[strings.ToLower(c.ID)] = c.CommunityRank
 		}
 		if c.GitHub != "" {
-			rankByKey[strings.ToLower(c.GitHub)] = c.Rank
+			rankByKey[strings.ToLower(c.GitHub)] = c.CommunityRank
 		}
 	}
 	for i := range items {
+		items[i].AuthorRank = 0
 		key := itemAuthorKey(items[i])
 		if r := rankByKey[key]; r > 0 {
 			items[i].AuthorRank = r

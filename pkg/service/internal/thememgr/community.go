@@ -153,7 +153,9 @@ func (s *Service) decorateCommunityCatalog(catalog model.CommunityThemeCatalog) 
 	pluginPacks, _ := themes.ScanRoot(s.Paths.AntigravityPluginsDir(), model.ThemeSourceAntigravityPlugin)
 	for i := range pluginPacks {
 		pluginPacks[i].InstalledInApp = true
-		pluginPacks[i].ActiveInHost = themes.IsPackActiveInHost(pluginPacks[i], hostState)
+		activeMode := themes.PackActiveHostMode(pluginPacks[i], hostState)
+		pluginPacks[i].ActiveInHost = activeMode != ""
+		pluginPacks[i].ActiveHostMode = activeMode
 		installedByPackID[strings.ToLower(pluginPacks[i].PackID)] = pluginPacks[i]
 		if uid := themes.NormalizeThemeUID(pluginPacks[i].UID); uid != "" {
 			installedByUID[uid] = pluginPacks[i]
@@ -167,11 +169,13 @@ func (s *Service) decorateCommunityCatalog(catalog model.CommunityThemeCatalog) 
 			out.Themes[i].InstalledVersion = matched.Version
 			out.Themes[i].HasUpdate = themes.CompareThemeVersions(out.Themes[i].Version, matched.Version) > 0
 			out.Themes[i].ActiveInHost = matched.ActiveInHost
+			out.Themes[i].ActiveHostMode = matched.ActiveHostMode
 		} else {
 			out.Themes[i].InstalledPackID = ""
 			out.Themes[i].InstalledVersion = ""
 			out.Themes[i].HasUpdate = false
 			out.Themes[i].ActiveInHost = false
+			out.Themes[i].ActiveHostMode = ""
 		}
 	}
 	return out

@@ -467,8 +467,24 @@ func TestCommunityRegistryFetchInstallPreviewAndSHA256Guard(t *testing.T) {
 	if len(cat.Themes) != 1 || cat.Themes[0].DisplayName != "东京极光 · Tokyo Aurora" {
 		t.Fatalf("unexpected community catalog: %+v", cat.Themes)
 	}
-	if len(cat.Contributors) != 1 || cat.Contributors[0].Rank != 1 || cat.Themes[0].AuthorRank != 1 {
-		t.Fatalf("expected aggregated contributor rank 1, got contributors=%+v itemRank=%d", cat.Contributors, cat.Themes[0].AuthorRank)
+	if len(cat.Contributors) != 1 || cat.Contributors[0].Rank != 1 || cat.Contributors[0].CommunityRank != 1 || cat.Contributors[0].IsOfficial || cat.Themes[0].AuthorRank != 1 {
+		t.Fatalf("expected community contributor rank 1, got contributors=%+v itemRank=%d", cat.Contributors, cat.Themes[0].AuthorRank)
+	}
+	// 验证官方账号独立标注且不占用社区创作者的 #1 席位
+	mixedItems := []model.CommunityThemeItem{
+		{ID: "official-a", UID: "yuzhiqiang1993/official-a", AuthorKey: "yuzhiqiang1993", AuthorName: "yuzhiqiang1993", AuthorGitHub: "yuzhiqiang1993", HasLight: true, HasDark: true},
+		{ID: "official-b", UID: "yuzhiqiang1993/official-b", AuthorKey: "yuzhiqiang1993", AuthorName: "yuzhiqiang1993", AuthorGitHub: "yuzhiqiang1993", HasDark: true},
+		{ID: "alice-a", UID: "alice/alice-a", AuthorKey: "alice", AuthorName: "Alice", AuthorGitHub: "alice", HasLight: true, HasDark: true},
+	}
+	merged := themes.MergeCommunityThemeStats(mixedItems, nil, map[string]int64{
+		"yuzhiqiang1993/official-a": 50,
+		"alice/alice-a":             12,
+	})
+	if len(merged) != 2 || !merged[0].IsOfficial || merged[0].CommunityRank != 0 {
+		t.Fatalf("expected official creator badged without community_rank, got %+v", merged)
+	}
+	if merged[1].IsOfficial || merged[1].CommunityRank != 1 || mixedItems[0].AuthorRank != 0 || mixedItems[2].AuthorRank != 1 {
+		t.Fatalf("expected community creator alice to hold rank #1, got contributors=%+v items=%+v", merged, mixedItems)
 	}
 	rec := records["tokyo-aurora"]
 

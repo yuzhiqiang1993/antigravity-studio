@@ -64,11 +64,17 @@ func ReadHostActiveThemeState(configPath string) HostActiveThemeState {
 
 // IsPackActiveInHost 判断指定主题包当前是否在 Antigravity 宿主中处于生效状态。
 func IsPackActiveInHost(pack model.ThemePackSummary, state HostActiveThemeState) bool {
+	return PackActiveHostMode(pack, state) != ""
+}
+
+// PackActiveHostMode 返回指定主题包当前在 Antigravity 宿主中生效的明暗模式：
+// "light" | "dark" | "both"（跟随系统且双槽均匹配）| ""（未生效）。
+func PackActiveHostMode(pack model.ThemePackSummary, state HostActiveThemeState) string {
 	if !pack.InstalledInApp && pack.Source != model.ThemeSourceAntigravityPlugin {
-		return false
+		return ""
 	}
 	if state.ActiveLightPreset == "" && state.ActiveDarkPreset == "" {
-		return false
+		return ""
 	}
 	matchLight := false
 	matchDark := false
@@ -86,19 +92,39 @@ func IsPackActiveInHost(pack model.ThemePackSummary, state HostActiveThemeState)
 	}
 	switch state.ThemeMode {
 	case "light":
-		return matchLight
+		if matchLight {
+			return "light"
+		}
+		return ""
 	case "dark":
-		return matchDark
+		if matchDark {
+			return "dark"
+		}
+		return ""
 	default:
-		return matchLight || matchDark
+		switch {
+		case matchLight && matchDark:
+			return "both"
+		case matchLight:
+			return "light"
+		case matchDark:
+			return "dark"
+		default:
+			return ""
+		}
 	}
 }
 
 // ActivateHostThemePack 将已安装到 Antigravity 插件目录的主题包直接写入 config.json 设为当前生效主题，
 // 仅更新 userSettings 下的主题字段并无损保留其余全部配置；可选同步 app_storage.json 启动缓存。
-func ActivateHostThemePack(packDir, packID, configPath, appStoragePath string) (model.ThemeActivateHostResult, error) {
+// preferredMode 为可选目标模式（"" | "light" | "dark"）：显式指定时仅切换对应槽位并同步宿主明暗模式。
+func ActivateHostThemePack(packDir, packID, preferredMode, configPath, appStoragePath string) (model.ThemeActivateHostResult, error) {
 	if strings.TrimSpace(configPath) == "" {
 		return model.ThemeActivateHostResult{}, errors.New("未解析到 Antigravity 配置文件路径")
+	}
+	targetMode, err := normalizePreferredApplyMode(preferredMode)
+	if err != nil {
+		return model.ThemeActivateHostResult{}, err
 	}
 	loaded, err := loadPackDirectory(packDir, model.ThemeSourceAntigravityPlugin, packID)
 	if err != nil {
@@ -107,6 +133,10 @@ func ActivateHostThemePack(packDir, packID, configPath, appStoragePath string) (
 	lightVar, darkVar := pickActivatableVariants(loaded.variants)
 	if lightVar == nil && darkVar == nil {
 		return model.ThemeActivateHostResult{}, errors.New("该主题包缺少可激活的自定义变体（或与 Antigravity 内置预设重名）")
+	}
+	applyLight, applyDark, err := selectVariantsForTargetMode(lightVar, darkVar, targetMode)
+	if err != nil {
+		return model.ThemeActivateHostResult{}, err
 	}
 
 	root, err := readOrInitJSONObjectMap(configPath)
@@ -123,19 +153,19 @@ func ActivateHostThemePack(packDir, packID, configPath, appStoragePath string) (
 		DisplayName: loaded.summary.DisplayName,
 		ConfigPath:  configPath,
 	}
-	if lightVar != nil {
-		if err := assignPluginThemeField(settings, "pluginThemeLight", "customThemeSeedsLight", lightVar.variant); err != nil {
+	if applyLight != nil {
+		if err := assignPluginThemeField(settings, "pluginThemeLight", "customThemeSeedsLight", applyLight.variant); err != nil {
 			return model.ThemeActivateHostResult{}, err
 		}
-		result.AppliedLightLabel = lightVar.variant.Label
+		result.AppliedLightLabel = applyLight.variant.Label
 	}
-	if darkVar != nil {
-		if err := assignPluginThemeField(settings, "pluginThemeDark", "customThemeSeedsDark", darkVar.variant); err != nil {
+	if applyDark != nil {
+		if err := assignPluginThemeField(settings, "pluginThemeDark", "customThemeSeedsDark", applyDark.variant); err != nil {
 			return model.ThemeActivateHostResult{}, err
 		}
-		result.AppliedDarkLabel = darkVar.variant.Label
+		result.AppliedDarkLabel = applyDark.variant.Label
 	}
-	result.AppliedThemeMode, err = applyHostThemeMode(settings, lightVar != nil, darkVar != nil)
+	result.AppliedThemeMode, err = applyHostThemeMode(settings, applyLight != nil, applyDark != nil, targetMode)
 	if err != nil {
 		return model.ThemeActivateHostResult{}, err
 	}
@@ -152,6 +182,36 @@ func ActivateHostThemePack(packDir, packID, configPath, appStoragePath string) (
 	}
 	syncAppStorageThemeCache(appStoragePath, result.AppliedLightLabel, result.AppliedDarkLabel)
 	return result, nil
+}
+
+func normalizePreferredApplyMode(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "":
+		return "", nil
+	case "light":
+		return "light", nil
+	case "dark":
+		return "dark", nil
+	default:
+		return "", fmt.Errorf("不支持的主题模式 %q（仅支持 light 或 dark）", raw)
+	}
+}
+
+func selectVariantsForTargetMode(lightVar, darkVar *parsedVariant, targetMode string) (*parsedVariant, *parsedVariant, error) {
+	switch targetMode {
+	case "light":
+		if lightVar == nil {
+			return nil, nil, errors.New("该主题包不包含可应用的浅色变体")
+		}
+		return lightVar, nil, nil
+	case "dark":
+		if darkVar == nil {
+			return nil, nil, errors.New("该主题包不包含可应用的暗色变体")
+		}
+		return nil, darkVar, nil
+	default:
+		return lightVar, darkVar, nil
+	}
 }
 
 func pickActivatableVariants(variants []parsedVariant) (lightVar *parsedVariant, darkVar *parsedVariant) {
@@ -187,13 +247,17 @@ func assignPluginThemeField(settings map[string]json.RawMessage, pluginKey, cust
 	return nil
 }
 
-func applyHostThemeMode(settings map[string]json.RawMessage, hasLight, hasDark bool) (string, error) {
+func applyHostThemeMode(settings map[string]json.RawMessage, hasLight, hasDark bool, targetMode string) (string, error) {
 	var currentRaw string
 	if existing, ok := settings["themeMode"]; ok {
 		_ = json.Unmarshal(existing, &currentRaw)
 	}
 	nextRaw := currentRaw
 	switch {
+	case targetMode == "light":
+		nextRaw = hostThemeModeLightRaw
+	case targetMode == "dark":
+		nextRaw = hostThemeModeDarkRaw
 	case hasLight && !hasDark:
 		nextRaw = hostThemeModeLightRaw
 	case hasDark && !hasLight:

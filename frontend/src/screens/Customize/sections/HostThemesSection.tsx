@@ -106,7 +106,9 @@ function PackGridView({
               onToggleSelect={() => onToggleSelect(selKey)}
               onPreview={(p) => void controller.openPackInWorkbench(p)}
               onInstallToHost={(p) => void controller.installPackToHost(p)}
-              onActivateHostTheme={(p) => void controller.activateHostTheme(p.source, p.pack_id, p.display_name)}
+              onActivateHostTheme={(p, mode) =>
+                void controller.activateHostTheme(p.source, p.pack_id, p.display_name, mode)
+              }
               onUpdateFromCommunity={(item) => void controller.installCommunityTheme(item)}
               onExportArchive={(p) => void controller.exportPackArchive(p)}
               onRevealDir={controller.revealDirectory}

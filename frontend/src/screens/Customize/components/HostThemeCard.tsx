@@ -1,11 +1,18 @@
 import React from 'react';
-import { ArrowUpCircle, ArrowUpRight, Check, Download, FolderOpen, ShieldCheck, SlidersHorizontal, Trash2, Zap } from 'lucide-react';
+import { ArrowUpCircle, ArrowUpRight, Check, Download, FolderOpen, SlidersHorizontal, Trash2 } from 'lucide-react';
 import type { CommunityThemeItem, ThemePackSummary } from '../../../types';
 import { useTranslation } from '../../../i18n';
 import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioIconButton } from '../../../components/ui/StudioIconButton';
 import { parseHexColor, relativeLuminance } from '../../../theme/colorMath';
-import { AuthorAvatar, formatCompactCount } from './AuthorAvatar';
+import {
+  AuthorAvatar,
+  StudioCreatorBadge,
+  formatCompactCount,
+  resolveThemeAuthorIdentity,
+  type ResolvedThemeAuthor,
+} from './AuthorAvatar';
+import { HostThemeApplyButton, type HostThemeApplyMode } from './HostThemeApplyButton';
 
 interface HostThemeCardProps {
   pack: ThemePackSummary;
@@ -18,7 +25,7 @@ interface HostThemeCardProps {
   onToggleSelect?: () => void;
   onPreview: (pack: ThemePackSummary) => void;
   onInstallToHost: (pack: ThemePackSummary) => void;
-  onActivateHostTheme?: (pack: ThemePackSummary) => void;
+  onActivateHostTheme?: (pack: ThemePackSummary, mode: HostThemeApplyMode) => void;
   onUpdateFromCommunity?: (item: CommunityThemeItem) => void;
   onExportArchive: (pack: ThemePackSummary) => void;
   onRevealDir: (dir: string) => void;
@@ -34,11 +41,6 @@ function isLightHex(hex: string): boolean {
 function formatVersionBadge(version?: string): string {
   const clean = (version ?? '').trim().replace(/^v/i, '');
   return clean ? `v${clean}` : '';
-}
-
-function extractGitHubAvatar(rawUrl?: string): string {
-  const match = (rawUrl ?? '').trim().match(/^https?:\/\/(?:www\.)?github\.com\/([a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?)(?:\/|$|\?)/i);
-  return match ? `https://avatars.githubusercontent.com/${match[1]}?s=64` : '';
 }
 
 function CoverFooterBar({
@@ -289,19 +291,14 @@ function ThemeArtworkCover({
 }
 
 function PackAuthorStrip({
-  authorName,
-  profileUrl,
-  isOfficial,
+  author,
   onOpenExternal,
 }: {
-  authorName: string;
-  profileUrl: string;
-  isOfficial: boolean;
+  author: ResolvedThemeAuthor;
   onOpenExternal?: (url: string) => void;
 }) {
   const { s } = useTranslation();
-  const avatarUrl = extractGitHubAvatar(profileUrl) || (isOfficial ? 'https://avatars.githubusercontent.com/yuzhiqiang1993?s=64' : '');
-  const canOpen = Boolean(profileUrl && onOpenExternal);
+  const canOpen = Boolean(author.profileUrl && onOpenExternal);
 
   return (
     <div className="flex items-center justify-between gap-2 rounded-xl bg-[var(--md-sys-color-surface-container-low)]/70 px-2.5 py-1.5">
@@ -309,32 +306,27 @@ function PackAuthorStrip({
         {canOpen ? (
           <button
             type="button"
-            onClick={() => onOpenExternal?.(profileUrl)}
+            onClick={() => onOpenExternal?.(author.profileUrl)}
             title={s.hostThemeOpenAuthorProfile}
             className="group/author flex min-w-0 cursor-pointer items-center gap-1.5 text-left"
           >
-            <AuthorAvatar name={authorName} avatarUrl={avatarUrl} size="xs" />
-            <span className="truncate text-[12px] font-medium text-[var(--studio-text-primary)] group-hover/author:text-[var(--studio-text-accent)] group-hover/author:underline">
-              {authorName}
+            <AuthorAvatar name={author.githubHandle || author.displayName} avatarUrl={author.avatarUrl} size="xs" />
+            <span className="truncate font-mono text-[11.5px] font-medium text-[var(--studio-text-primary)] group-hover/author:text-[var(--studio-text-accent)] group-hover/author:underline">
+              {author.displayName}
             </span>
           </button>
         ) : (
           <div className="flex min-w-0 items-center gap-1.5">
-            <AuthorAvatar name={authorName} avatarUrl={avatarUrl} size="xs" />
-            <span className="truncate text-[12px] font-medium text-[var(--studio-text-primary)]">{authorName}</span>
+            <AuthorAvatar name={author.githubHandle || author.displayName} avatarUrl={author.avatarUrl} size="xs" />
+            <span className="truncate font-mono text-[11.5px] font-medium text-[var(--studio-text-primary)]">{author.displayName}</span>
           </div>
         )}
-        {isOfficial && (
-          <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-[var(--md-sys-color-primary)]/30 bg-[var(--md-sys-color-primary)]/10 px-1.5 py-0 text-[10px] leading-[17px] font-semibold text-[var(--studio-text-accent)]">
-            <ShieldCheck size={10} />
-            {s.hostThemeOfficialAuthorBadge}
-          </span>
-        )}
+        {author.isStudioCreator && <StudioCreatorBadge compact />}
       </div>
       {canOpen && (
         <button
           type="button"
-          onClick={() => onOpenExternal?.(profileUrl)}
+          onClick={() => onOpenExternal?.(author.profileUrl)}
           title={s.hostThemeOpenAuthorProfile}
           className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-[var(--studio-text-muted)] transition-colors hover:bg-[var(--md-sys-color-surface-variant)] hover:text-[var(--studio-text-accent)]"
         >
@@ -406,16 +398,15 @@ function HostThemeCardActions({
           </StudioButton>
         )}
         {showActivatePrimary && onActivateHostTheme && (
-          <StudioButton
-            size="xs"
-            variant={pack.active_in_host ? 'tonal' : 'primary'}
+          <HostThemeApplyButton
+            hasLight={pack.has_light}
+            hasDark={pack.has_dark}
+            activeInHost={Boolean(pack.active_in_host)}
+            activeHostMode={pack.active_host_mode}
             loading={busyKey === activateKey}
             disabled={Boolean(busyKey) && busyKey !== activateKey}
-            icon={pack.active_in_host ? <Check size={12} /> : <Zap size={12} />}
-            onClick={() => onActivateHostTheme(pack)}
-          >
-            {pack.active_in_host ? s.hostThemeActiveBadge : s.hostThemeApplyBtn}
-          </StudioButton>
+            onApply={(mode) => onActivateHostTheme(pack, mode)}
+          />
         )}
         {!isInstalledPlugin && !showActivatePrimary && (
           <StudioButton
@@ -460,10 +451,15 @@ function resolveHostCardClass(selectionMode: boolean, selected: boolean, selecti
 export const HostThemeCard: React.FC<HostThemeCardProps> = (props) => {
   const { pack, communityUpdate, selectionMode = false, selected = false, selectionDisabled = false, onToggleSelect, onPreview, onOpenExternal } = props;
   const { s } = useTranslation();
-  const isBuiltinPreset = pack.source === 'preset';
-  const isOfficial = isBuiltinPreset || Boolean(pack.uid?.startsWith('yuzhiqiang1993/'));
-  const authorName = pack.author_name || (isBuiltinPreset ? 'Antigravity Studio' : '');
-  const authorProfileUrl = pack.author_url || (isOfficial ? 'https://github.com/yuzhiqiang1993' : pack.repository || '');
+  const author = resolveThemeAuthorIdentity({
+    authorName: pack.author_name,
+    authorGithub: communityUpdate?.author_github,
+    authorUrl: pack.author_url || communityUpdate?.author_url,
+    authorAvatar: communityUpdate?.author_avatar,
+    repository: pack.repository || communityUpdate?.repository,
+    uid: pack.uid || communityUpdate?.uid,
+    isBuiltinPreset: pack.source === 'preset',
+  });
 
   return (
     <article
@@ -505,9 +501,7 @@ export const HostThemeCard: React.FC<HostThemeCardProps> = (props) => {
           <p className="line-clamp-2 text-[12px] leading-relaxed text-[var(--studio-text-secondary)]">{pack.description}</p>
         )}
         <div className="space-y-2.5">
-          {authorName && (
-            <PackAuthorStrip authorName={authorName} profileUrl={authorProfileUrl} isOfficial={isOfficial} onOpenExternal={onOpenExternal} />
-          )}
+          {author.displayName && <PackAuthorStrip author={author} onOpenExternal={onOpenExternal} />}
           <HostThemeCardActions {...props} />
         </div>
       </div>

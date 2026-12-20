@@ -639,6 +639,8 @@ export interface CommunityThemeCatalog {
 /** CommunityThemeContributor 描述公开社区主题仓库的创作者排行榜条目。 */
 export interface CommunityThemeContributor {
   rank: number;
+  community_rank?: number;
+  is_official?: boolean;
   id: string;
   name: string;
   github?: string;
@@ -677,6 +679,7 @@ export interface CommunityThemeItem {
   installed_version?: string;
   has_update?: boolean;
   active_in_host?: boolean;
+  active_host_mode?: string;
   cover_url?: string;
   cover_fallback_url?: string;
   cover_rendering?: string;
@@ -2343,6 +2346,7 @@ export interface ThemePackSummary {
   installed_version?: string;
   has_update?: boolean;
   active_in_host?: boolean;
+  active_host_mode?: string;
   can_uninstall: boolean;
   cover_data_url?: string;
   cover_rendering?: string;
@@ -2823,9 +2827,9 @@ export interface WorkspaceImportTargetCandidate {
  * 仅保留门面级别的依赖句柄与子协调器组合，内部状态锁与生命周期全部下沉至各领域子协调器。
  */
 export const StudioService = {
-  /** ActivateHostTheme 将指定主题包直接设为 Antigravity 宿主当前生效主题（未安装时先自动导出至插件目录）。 */
-  activateHostTheme(source: string, packID: string): Promise<ThemeActivateHostResult> {
-    return call("StudioService.ActivateHostTheme", source, packID);
+  /** ActivateHostTheme 将指定主题包直接设为 Antigravity 宿主当前生效主题（未安装时先自动导出至插件目录；preferredMode 可选 "" | "light" | "dark"）。 */
+  activateHostTheme(source: string, packID: string, preferredMode: string): Promise<ThemeActivateHostResult> {
+    return call("StudioService.ActivateHostTheme", source, packID, preferredMode);
   },
   /** ApplyClaudeScreeningResults 将筛查出的状态结果批量持久化回写账号库 */
   applyClaudeScreeningResults(): Promise<number> {

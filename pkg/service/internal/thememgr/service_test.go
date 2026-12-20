@@ -490,25 +490,25 @@ func TestThemeManagerActivateHostThemeAutoExportsAndMarksActive(t *testing.T) {
 		Config: cfgStore,
 	}
 
-	res, err := mgr.ActivateHostTheme(model.ThemeSourcePreset, "antigravity-studio")
+	res, err := mgr.ActivateHostTheme(model.ThemeSourcePreset, "antigravity-studio", "dark")
 	if err != nil {
 		t.Fatalf("ActivateHostTheme failed: %v", err)
 	}
-	if res.PackID != "antigravity-studio" || res.AppliedLightLabel == "" || res.AppliedDarkLabel == "" {
+	if res.PackID != "antigravity-studio" || res.AppliedDarkLabel == "" || res.AppliedThemeMode != "dark" {
 		t.Fatalf("unexpected activate result: %+v", res)
 	}
 
 	snap := mgr.ListThemes()
-	if snap.HostActiveLightPreset != res.AppliedLightLabel || snap.HostActiveDarkPreset != res.AppliedDarkLabel {
-		t.Fatalf("expected snapshot host presets synced, got light=%q dark=%q", snap.HostActiveLightPreset, snap.HostActiveDarkPreset)
+	if snap.HostThemeMode != "dark" || snap.HostActiveDarkPreset != res.AppliedDarkLabel {
+		t.Fatalf("expected snapshot host dark preset synced, got mode=%q dark=%q", snap.HostThemeMode, snap.HostActiveDarkPreset)
 	}
 	foundActivePlugin := false
 	for _, p := range snap.Packs {
-		if p.Source == model.ThemeSourceAntigravityPlugin && p.PackID == "antigravity-studio" && p.ActiveInHost {
+		if p.Source == model.ThemeSourceAntigravityPlugin && p.PackID == "antigravity-studio" && p.ActiveInHost && p.ActiveHostMode == "dark" {
 			foundActivePlugin = true
 		}
 	}
 	if !foundActivePlugin {
-		t.Fatalf("expected installed antigravity-studio plugin marked active_in_host=true")
+		t.Fatalf("expected installed antigravity-studio plugin marked active_in_host=true active_host_mode=dark")
 	}
 }

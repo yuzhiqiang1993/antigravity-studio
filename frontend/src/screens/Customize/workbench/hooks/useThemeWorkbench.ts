@@ -437,27 +437,38 @@ function useWorkbenchSaveActions(setBusyKey: (k: string | null) => void) {
 }
 
 function useHostThemeActivateAction(setBusyKey: (k: string | null) => void) {
-  const { t } = useTranslation();
+  const { s, t } = useTranslation();
 
   const activateHostTheme = useCallback(
-    async (source: string, packID: string, displayName?: string) => {
+    async (source: string, packID: string, displayName?: string, preferredMode: '' | 'light' | 'dark' = '') => {
       if (!isMyGo() || !packID) return;
       setBusyKey(`activate:${source}:${packID}`);
       try {
-        const res = await StudioApi.activateHostTheme(source, packID);
+        const res = await StudioApi.activateHostTheme(source, packID, preferredMode);
         const st = useThemeWorkbenchStore.getState();
         await st.fetchCatalog();
         if (st.communityCatalog !== null) {
           void st.fetchCommunityCatalog(false);
         }
-        notify.success(t('hostThemeActivateSuccess', { name: res.display_name || displayName || packID }));
+        const name = res.display_name || displayName || packID;
+        const appliedMode = preferredMode || (res.applied_theme_mode === 'light' || res.applied_theme_mode === 'dark' ? res.applied_theme_mode : '');
+        if (appliedMode === 'light' || appliedMode === 'dark') {
+          notify.success(
+            t('hostThemeActivateModeSuccess', {
+              name,
+              mode: appliedMode === 'light' ? s.hostThemeModeLight : s.hostThemeModeDark,
+            }),
+          );
+        } else {
+          notify.success(t('hostThemeActivateSuccess', { name }));
+        }
       } catch (err) {
         notify.error(t('hostThemeActivateFailed', { error: readError(err) }));
       } finally {
         setBusyKey(null);
       }
     },
-    [setBusyKey, t],
+    [s.hostThemeModeDark, s.hostThemeModeLight, setBusyKey, t],
   );
 
   return { activateHostTheme };

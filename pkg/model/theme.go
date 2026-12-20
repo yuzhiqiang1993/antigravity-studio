@@ -250,6 +250,7 @@ type ThemePackSummary struct {
 	InstalledVersion string                `json:"installed_version,omitempty"`
 	HasUpdate        bool                  `json:"has_update,omitempty"`
 	ActiveInHost     bool                  `json:"active_in_host,omitempty"`
+	ActiveHostMode   string                `json:"active_host_mode,omitempty"`
 	CanUninstall     bool                  `json:"can_uninstall"`
 	CoverDataURL     string                `json:"cover_data_url,omitempty"`
 	CoverRendering   string                `json:"cover_rendering,omitempty"`
@@ -411,16 +412,18 @@ type SaveThemePackDraftRequest struct {
 
 // CommunityThemeContributor 描述公开社区主题仓库的创作者排行榜条目。
 type CommunityThemeContributor struct {
-	Rank       int      `json:"rank"`
-	ID         string   `json:"id"`
-	Name       string   `json:"name"`
-	GitHub     string   `json:"github,omitempty"`
-	URL        string   `json:"url,omitempty"`
-	AvatarURL  string   `json:"avatar_url,omitempty"`
-	ThemeCount int      `json:"theme_count"`
-	Downloads  int64    `json:"downloads,omitempty"`
-	Score      int64    `json:"score"`
-	Themes     []string `json:"themes"`
+	Rank          int      `json:"rank"`
+	CommunityRank int      `json:"community_rank,omitempty"`
+	IsOfficial    bool     `json:"is_official,omitempty"`
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	GitHub        string   `json:"github,omitempty"`
+	URL           string   `json:"url,omitempty"`
+	AvatarURL     string   `json:"avatar_url,omitempty"`
+	ThemeCount    int      `json:"theme_count"`
+	Downloads     int64    `json:"downloads,omitempty"`
+	Score         int64    `json:"score"`
+	Themes        []string `json:"themes"`
 }
 
 // CommunityThemeItem 描述公开社区主题仓库（antigravity-themes）中的单个主题条目。
@@ -450,6 +453,7 @@ type CommunityThemeItem struct {
 	InstalledVersion string                `json:"installed_version,omitempty"`
 	HasUpdate        bool                  `json:"has_update,omitempty"`
 	ActiveInHost     bool                  `json:"active_in_host,omitempty"`
+	ActiveHostMode   string                `json:"active_host_mode,omitempty"`
 	CoverURL         string                `json:"cover_url,omitempty"`
 	CoverFallback    string                `json:"cover_fallback_url,omitempty"`
 	CoverRendering   string                `json:"cover_rendering,omitempty"`

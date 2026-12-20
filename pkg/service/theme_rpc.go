@@ -133,7 +133,7 @@ func (s *StudioService) PreviewCommunityTheme(themeID string) (model.EditableThe
 	return s.themeManager().PreviewCommunityTheme(themeID)
 }
 
-// ActivateHostTheme 将指定主题包直接设为 Antigravity 宿主当前生效主题（未安装时先自动导出至插件目录）。
-func (s *StudioService) ActivateHostTheme(source, packID string) (model.ThemeActivateHostResult, error) {
-	return s.themeManager().ActivateHostTheme(source, packID)
+// ActivateHostTheme 将指定主题包直接设为 Antigravity 宿主当前生效主题（未安装时先自动导出至插件目录；preferredMode 可选 "" | "light" | "dark"）。
+func (s *StudioService) ActivateHostTheme(source, packID, preferredMode string) (model.ThemeActivateHostResult, error) {
+	return s.themeManager().ActivateHostTheme(source, packID, preferredMode)
 }
