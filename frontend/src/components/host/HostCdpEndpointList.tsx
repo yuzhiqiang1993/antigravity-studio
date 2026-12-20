@@ -14,7 +14,7 @@ import {
   supportsArgvDebugEnable,
 } from '../../domain/host/cdpLogic';
 
-function useHostBadgeMapper() {
+export function useHostBadgeMapper() {
   const { s } = useTranslation();
 
   return useCallback(
@@ -257,7 +257,7 @@ function HostEndpoint({
   );
 }
 
-function HostEndpointActions({
+export function HostEndpointActions({
   host,
   showEnableDebugBtn,
   isRowBusy,

@@ -4,6 +4,7 @@ import {
   ArrowRight,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   Eye,
   Mic,
   Plus,
@@ -256,14 +257,18 @@ function BottomToolbarPreviewRow({
   );
 }
 
-/**
- * 客户端输入框 HUD 交互式效果示例：1:1 模拟 Antigravity 输入框，直观标出 Studio 注入的顶部状态栏与底部性能/润色条。
- */
-export const ComposerHudPreviewCard: React.FC = () => {
+function PreviewHeaderBar({
+  spotlight,
+  collapsed,
+  onSelectSpot,
+  onToggleCollapse,
+}: {
+  spotlight: HudSpotlightId;
+  collapsed: boolean;
+  onSelectSpot: (id: HudSpotlightId) => void;
+  onToggleCollapse: () => void;
+}) {
   const { s } = useTranslation();
-  const [spotlight, setSpotlight] = useState<HudSpotlightId>('all');
-  const [polished, setPolished] = useState(false);
-
   const spots: Array<{ id: HudSpotlightId; label: string }> = [
     { id: 'all', label: s.composerHudPreviewSpotAll },
     { id: 'quota', label: s.composerHudPreviewSpotQuota },
@@ -272,80 +277,102 @@ export const ComposerHudPreviewCard: React.FC = () => {
     { id: 'polish', label: s.composerHudPreviewSpotPolish },
   ];
 
+  return (
+    <div className={clsx('flex flex-wrap items-center justify-between gap-2', !collapsed && 'mb-2.5')}>
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--md-sys-color-primary-container)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--md-sys-color-on-primary-container)]">
+          <Sparkles size={10.5} />
+          {s.composerHudPreviewBadge}
+        </span>
+        <span className="text-[11.5px] text-[var(--studio-text-muted)]">{s.composerHudPreviewHint}</span>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1">
+        {!collapsed &&
+          spots.map((spot) => (
+            <button
+              key={spot.id}
+              type="button"
+              onClick={() => onSelectSpot(spot.id)}
+              className={clsx(
+                'cursor-pointer rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors duration-150',
+                spotlight === spot.id
+                  ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
+                  : 'border-[var(--md-sys-color-outline-variant)]/80 bg-[var(--md-sys-color-surface)] text-[var(--studio-text-secondary)] hover:border-[var(--md-sys-color-primary)]/60 hover:text-[var(--studio-text-primary)]',
+              )}
+            >
+              {spot.label}
+            </button>
+          ))}
+        <button
+          type="button"
+          onClick={onToggleCollapse}
+          className="ml-0.5 inline-flex cursor-pointer items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-medium text-[var(--studio-text-muted)] transition-colors hover:bg-[var(--md-sys-color-surface)] hover:text-[var(--studio-text-primary)]"
+        >
+          <span>{collapsed ? s.composerHudPreviewExpand : s.composerHudPreviewCollapse}</span>
+          {collapsed ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 客户端输入框 HUD 交互式效果示例：1:1 模拟 Antigravity 输入框，直观标出 Studio 注入的顶部状态栏与底部性能/润色条。
+ */
+export const ComposerHudPreviewCard: React.FC = () => {
+  const { s } = useTranslation();
+  const [spotlight, setSpotlight] = useState<HudSpotlightId>('all');
+  const [polished, setPolished] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+
   const handleSelectSpot = (id: HudSpotlightId) => {
     setSpotlight(id);
-    if (id === 'polish') {
-      setPolished(true);
-    } else if (id === 'all') {
-      setPolished(false);
-    }
+    if (id === 'polish') setPolished(true);
+    else if (id === 'all') setPolished(false);
   };
 
   return (
-    <div className="rounded-2xl border border-[var(--md-sys-color-outline-variant)]/80 bg-[var(--md-sys-color-surface-container-low)]/60 p-3.5">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--md-sys-color-primary-container)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--md-sys-color-on-primary-container)]">
-            <Sparkles size={10.5} />
-            {s.composerHudPreviewBadge}
-          </span>
-          <span className="text-[11.5px] text-[var(--studio-text-muted)]">
-            {s.composerHudPreviewHint}
-          </span>
-        </div>
+    <div className="rounded-2xl border border-[var(--md-sys-color-outline-variant)]/80 bg-[var(--md-sys-color-surface-container-low)]/60 px-3.5 py-2.5">
+      <PreviewHeaderBar
+        spotlight={spotlight}
+        collapsed={collapsed}
+        onSelectSpot={handleSelectSpot}
+        onToggleCollapse={() => setCollapsed((prev) => !prev)}
+      />
 
-        <div className="flex flex-wrap items-center gap-1">
-          {spots.map((spot) => {
-            const active = spotlight === spot.id;
-            return (
-              <button
-                key={spot.id}
-                type="button"
-                onClick={() => handleSelectSpot(spot.id)}
-                className={clsx(
-                  'cursor-pointer rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors duration-150',
-                  active
-                    ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
-                    : 'border-[var(--md-sys-color-outline-variant)]/80 bg-[var(--md-sys-color-surface)] text-[var(--studio-text-secondary)] hover:border-[var(--md-sys-color-primary)]/60 hover:text-[var(--studio-text-primary)]',
-                )}
-              >
-                {spot.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      {!collapsed && (
+        <div className="rounded-2xl border border-[var(--md-sys-color-outline-variant)]/90 bg-[var(--md-sys-color-surface)] px-2.5 pt-3.5 pb-1.5 shadow-xs">
+          <TopHudPreviewBand spotlight={spotlight} />
 
-      <div className="rounded-2xl border border-[var(--md-sys-color-outline-variant)]/90 bg-[var(--md-sys-color-surface)] px-2.5 pt-3.5 pb-1.5 shadow-xs">
-        <TopHudPreviewBand spotlight={spotlight} />
-
-        <div className="mx-1 mt-2 border-t border-[var(--md-sys-color-outline-variant)]/55 px-2.5 pt-2.5 pb-2">
-          <div className="flex items-start justify-between gap-2">
-            <p className="text-[12.5px] leading-relaxed text-[var(--studio-text-primary)]">
-              <span>{polished ? s.composerHudPreviewPolishedPrompt : s.composerHudPreviewDraftPrompt}</span>
-              <span
-                aria-hidden="true"
-                className="ml-0.5 inline-block h-3.5 w-[1.5px] translate-y-[2px] bg-[var(--studio-text-accent)]/80"
-              />
-            </p>
-            {polished && (
-              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300">
-                <Sparkles size={10} />
-                {s.composerHudPreviewPolishedTag}
-              </span>
-            )}
+          <div className="mx-1 mt-2 border-t border-[var(--md-sys-color-outline-variant)]/55 px-2.5 pt-2.5 pb-2">
+            <div className="flex items-start justify-between gap-2">
+              <p className="text-[12.5px] leading-relaxed text-[var(--studio-text-primary)]">
+                <span>{polished ? s.composerHudPreviewPolishedPrompt : s.composerHudPreviewDraftPrompt}</span>
+                <span
+                  aria-hidden="true"
+                  className="ml-0.5 inline-block h-3.5 w-[1.5px] translate-y-[2px] bg-[var(--studio-text-accent)]/80"
+                />
+              </p>
+              {polished && (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300">
+                  <Sparkles size={10} />
+                  {s.composerHudPreviewPolishedTag}
+                </span>
+              )}
+            </div>
           </div>
-        </div>
 
-        <BottomToolbarPreviewRow
-          spotlight={spotlight}
-          polished={polished}
-          onTogglePolish={() => {
-            setSpotlight('polish');
-            setPolished((prev) => !prev);
-          }}
-        />
-      </div>
+          <BottomToolbarPreviewRow
+            spotlight={spotlight}
+            polished={polished}
+            onTogglePolish={() => {
+              setSpotlight('polish');
+              setPolished((prev) => !prev);
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 };

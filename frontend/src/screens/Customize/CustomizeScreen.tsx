@@ -37,7 +37,7 @@ function HostEnhanceHeader({
         borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)',
       }}
     >
-      <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center gap-x-5 gap-y-2.5">
+      <div className="flex w-full flex-wrap items-center gap-x-5 gap-y-2.5">
         <h1 className="shrink-0 text-xl font-bold tracking-tight text-[var(--studio-text-accent)] sm:text-2xl">
           {s.hostEnhancePageTitle}
         </h1>
@@ -89,7 +89,7 @@ export const CustomizeScreen: React.FC<CustomizeScreenProps> = ({ onRefresh = ()
       <HostEnhanceHeader activeTab={activeTab} onSelectTab={setActiveTab} />
 
       <div ref={tabContentRef} className="@container min-h-0 flex-1 overflow-y-auto px-4 pt-3.5 pb-12 sm:px-6 lg:px-8">
-        <div className="mx-auto w-full max-w-[1440px]">
+        <div className="w-full">
           {activeTab === 'host' && (
             <HostSettingsSection config={activeConfig} onConfigureHostPath={openHostPathDialog} />
           )}

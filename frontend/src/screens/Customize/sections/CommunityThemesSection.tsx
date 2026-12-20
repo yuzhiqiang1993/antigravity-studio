@@ -87,7 +87,7 @@ function DiscoverThemesGrid({
   onSelectAuthor: (authorId: string | null) => void;
 }) {
   return (
-    <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-2 @5xl:grid-cols-3">
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,308px),1fr))] gap-4">
       {showBuiltin &&
         builtinPacks.map((pack) => {
           const uidKey = (pack.uid || `yuzhiqiang1993/${pack.pack_id}`).toLowerCase();

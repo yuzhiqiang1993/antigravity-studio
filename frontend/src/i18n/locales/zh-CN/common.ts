@@ -332,8 +332,6 @@ export const ZH_COMMON = {
   settingsOutboundDirectActiveDesc: "当前出站：始终直连（忽略系统代理）",
   settingsOutboundAutoActiveNoProxyDesc: "自动选择：未检测到系统代理 · 直连",
   settingsOutboundManualInvalidDesc: "未配置有效的手动代理服务器",
-  settingsHostPathsTitle: "宿主路径与启动参数",
-  settingsHostPathsDesc: "自动探测不到，或想附带自定义启动参数时，可在这里单独指定各宿主的路径。",
   settingsStorageDescription: "查看或备份本地保存的服务商与策略配置",
   settingsOpenDirectory: "打开目录",
   settingsUserGuide: "使用说明",
