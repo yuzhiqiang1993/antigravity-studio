@@ -113,6 +113,17 @@ type ControlBYOKProviderSummary struct {
 	Models             []ControlBYOKModelSummary `json:"models"`
 }
 
+// ControlThemeSummary 描述 Studio 自身外观与 Antigravity 宿主当前主题的精简状态摘要。
+type ControlThemeSummary struct {
+	ThemeMode             string `json:"theme_mode"`
+	ThemePalette          string `json:"theme_palette"`
+	HostThemeMode         string `json:"host_theme_mode,omitempty"`
+	HostActiveLightPreset string `json:"host_active_light_preset,omitempty"`
+	HostActiveDarkPreset  string `json:"host_active_dark_preset,omitempty"`
+	ActiveHostPackID      string `json:"active_host_pack_id,omitempty"`
+	InstalledHostThemes   int    `json:"installed_host_themes"`
+}
+
 // ControlStatusSnapshot 一次性聚合给外部 AI 的完整只读状态快照（全脱敏）。
 type ControlStatusSnapshot struct {
 	App                 AppInfo                      `json:"app"`
@@ -127,6 +138,7 @@ type ControlStatusSnapshot struct {
 	ComposerHUDConfig   ComposerHUDConfig            `json:"composer_hud_config"`
 	HostCDPStatuses     []HostCDPStatus              `json:"host_cdp_statuses"`
 	HostExperiments     HostExperimentsStatus        `json:"host_experiments"`
+	Theme               ControlThemeSummary          `json:"theme"`
 	OfficialModelCount  int                          `json:"official_model_count"`
 	EnabledBYOKCount    int                          `json:"enabled_byok_count"`
 	Warnings            []string                     `json:"warnings,omitempty"`

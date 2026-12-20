@@ -1,6 +1,6 @@
 ---
 name: antigravity-studio
-description: Control local Antigravity Studio via `studioctl` CLI or MCP to sign in Google accounts, configure account-pool scheduling, connect Antigravity hosts (App/IDE/VS Code/CLI), enable Composer HUD or host experiments, add/test BYOK model providers, and run diagnostics. Use whenever the user asks to configure, operate, or troubleshoot Antigravity Studio.
+description: Control local Antigravity Studio via `studioctl` CLI or MCP to sign in Google accounts, configure account-pool scheduling, connect Antigravity hosts (App/IDE/VS Code/CLI), enable Composer HUD or host experiments, browse/install/create/activate Studio and Antigravity host themes, add/test BYOK model providers, and run diagnostics. Use whenever the user asks to configure, operate, or troubleshoot Antigravity Studio.
 ---
 
 # Antigravity Studio 控制指南
@@ -13,7 +13,7 @@ description: Control local Antigravity Studio via `studioctl` CLI or MCP to sign
 2. **先看状态再动手**：执行写操作前，先跑 `studioctl status --json` 摸清当前网关、宿主、账号、HUD 和 BYOK 状态。
 3. **涉及影响工作区或不可逆操作，必须先征得用户明确同意**：
    - 重启或停止正在运行的编辑器/客户端（`host restart` / `host stop`）：先提醒用户保存代码；
-   - 清除本地 Gemini API Key（`host clear-local-key`）、删除账号（`account delete`）、删除 BYOK 服务商（`byok remove`）：确认后再加 `--confirm`。
+   - 清除本地 Gemini API Key（`host clear-local-key`）、删除账号（`account delete`）、删除 BYOK 服务商（`byok remove`）、卸载主题插件（`theme uninstall`）：确认后再加 `--confirm`。
 4. **敏感凭据最小暴露**：添加 BYOK 优先通过环境变量（`--api-key-env`）或标准输入（`--api-key-stdin`）传入 Key；回复用户时不要复述完整 API Key。
 5. **只读命令带 `--json`**：始终优先传 `--json`，并认真读取返回中的 `warnings` 与 `next_actions`。
 
@@ -99,6 +99,43 @@ studioctl byok test <provider_or_binding_or_model_id> --json
 studioctl byok toggle <binding_id> --json
 studioctl byok remove <provider_id> --confirm --json
 ```
+
+### 6. 管理 Studio 外观与 Antigravity 宿主主题
+支持两类外观配置：Studio 自身界面（浅/深/跟随系统 + 四款主题色 `white | red | green | blue`），以及 Antigravity 宿主主题插件（社区主题广场 `antigravity-themes`、本地目录/`.agtheme`、自定义创建并一键激活）。
+```bash
+# 1. 切换 Studio 自身明暗模式或四款内置主题色
+studioctl theme apply --mode light --palette blue --json
+
+# 2. 查看当前 Studio 外观、宿主生效主题及本机已安装主题插件
+studioctl theme list --json
+
+# 3. 浏览或强制刷新社区主题广场（返回下载量、版本、安装/可更新态与创作者榜）
+studioctl theme community --json
+studioctl theme community --fresh --json
+
+# 4. 从社区一键安装或更新主题，并可直接激活为宿主当前主题（双模式可指定 --mode light|dark）
+studioctl theme install-community yuzhiqiang1993/sakura-washi --activate --mode light --json
+
+# 5. 将已安装的宿主主题或内置主题（如 antigravity-studio）设为 Antigravity 当前生效主题
+studioctl theme activate antigravity-studio --mode light --json
+studioctl theme activate yuzhiqiang1993-nordic-snow --mode dark --json
+
+# 6. 校验、安装本地主题目录或 .agtheme 归档（加 --host 装到宿主插件目录，加 --activate 立即生效）
+studioctl theme validate /path/to/my-theme --json
+studioctl theme install --host --activate --mode dark /path/to/my-theme --json
+studioctl theme pack /path/to/my-theme --out /path/to/my-theme.agtheme --json
+
+# 7. 直接提交结构化 JSON 创建或修改宿主主题包（经过安全校验后原子写入，可配本地壁纸或内置壁纸）
+cat draft.json | studioctl theme save --stdin --json
+studioctl theme save --file /path/to/draft.json --json
+
+# 8. 卸载宿主纯主题插件或本地主题包（安全拒绝含 skills/MCP/hooks 的功能插件；需用户确认）
+studioctl theme uninstall --target host <pack_id> --confirm --json
+```
+提示：
+- 双模式主题同时包含浅色和暗色变体时，激活前优先确认用户想要浅色还是暗色，通过 `--mode light|dark`（或 MCP `mode` 参数）指定；
+- 激活宿主主题后会同步更新 Antigravity 宿主配置，若 Antigravity App 正在运行，按 `⌘R` 重载窗口或重新打开即可看到新主题；
+- MCP 对应工具：`studio_theme_list`、`studio_theme_community_list`、`studio_theme_community_install`、`studio_theme_activate_host`、`studio_theme_apply`、`studio_theme_save`、`studio_theme_validate`、`studio_theme_install`、`studio_theme_pack`、`studio_theme_export_app`、`studio_theme_uninstall`。
 
 ## 交互汇报规范
 

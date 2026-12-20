@@ -180,14 +180,18 @@ func printRootHelp(w io.Writer) {
     test <target>      测试指定 provider_id / binding_id / model_id [--tools]
     toggle <binding>   切换单个自定义模型启停
     remove <provider>  删除服务商及其模型（需 --confirm）
-  theme                可插拔主题包管理（兼容 Antigravity /theme 规范）:
-    list               列出当前生效主题、本地主题包与发现的 Antigravity 插件主题
+  theme                Studio 外观与 Antigravity 宿主主题管理（兼容 /theme 规范）:
+    list               列出 Studio 外观、宿主当前生效主题、内置与已安装主题插件
+    community          浏览公开社区主题广场 antigravity-themes [--fresh]
+    install-community  从社区下载安装或更新主题 <id_or_uid> [--activate] [--mode light|dark]
+    activate <id>      立即将指定主题设为 Antigravity 宿主生效主题 [--source ...] [--mode light|dark]
+    apply              切换 Studio 自身明暗模式与内置色板 [--mode system|light|dark] [--palette white|red|green|blue]
+    save               提交结构化草稿 JSON 创建或更新主题包 [--file <draft.json> | --stdin]
     validate <path>    校验主题目录或 .agtheme 压缩包安全性与结构
-    install <path>     安装本地主题目录或 .agtheme [--apply]
+    install <path>     安装本地主题目录或 .agtheme [--host] [--activate] [--mode light|dark] [--apply]
     pack <dir>         将主题目录打包为单文件 .agtheme [--out <path>]
-    apply              切换主题模式/内置色板/外部主题包/壁纸选项
     export-app <id>    复制导出主题包到 Antigravity 插件目录
-    uninstall <id>     卸载本地安装的主题包（需 --confirm）
+    uninstall <id>     卸载宿主纯主题插件或本地主题包 [--target host|studio] --confirm
   mcp                  以 stdio MCP Server 模式运行（供无终端 AI 客户端接入）
 `)
 }

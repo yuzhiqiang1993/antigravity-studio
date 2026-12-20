@@ -334,3 +334,135 @@ func TestMCPStdioInitializeListAndCall(t *testing.T) {
 		t.Fatalf("unexpected tools/call response: %s", lines[2])
 	}
 }
+
+func TestControlThemeCLIAndMCPWorkflow(t *testing.T) {
+	h := newTestControlHarness(t)
+	runCLI := func(stdin string, args ...string) (int, Envelope) {
+		var stdout, stderr bytes.Buffer
+		code := RunCLI(
+			append(args, "--json"),
+			&stdout,
+			&stderr,
+			strings.NewReader(stdin),
+			WithStatePath(h.paths.ControlStateFile()),
+			WithAutoStart(false),
+		)
+		var env Envelope
+		if err := json.Unmarshal(stdout.Bytes(), &env); err != nil {
+			t.Fatalf("decode envelope for %v: %v (raw=%s)", args, err, stdout.String())
+		}
+		return code, env
+	}
+
+	// 1. 切换 Studio 自身模式和内置色板，并通过 status 摘要确认同步可见
+	code, env := runCLI("", "theme", "apply", "--mode", "light", "--palette", "blue")
+	if code != 0 || !env.OK {
+		t.Fatalf("theme apply failed: code=%d env=%+v", code, env)
+	}
+	code, statusEnv := runCLI("", "status")
+	if code != 0 || !statusEnv.OK {
+		t.Fatalf("status failed: code=%d env=%+v", code, statusEnv)
+	}
+	var statusSnap model.ControlStatusSnapshot
+	if err := json.Unmarshal(statusEnv.Data, &statusSnap); err != nil {
+		t.Fatalf("unmarshal status: %v", err)
+	}
+	if statusSnap.Theme.ThemeMode != "light" || statusSnap.Theme.ThemePalette != "blue" {
+		t.Fatalf("unexpected theme summary in status: %+v", statusSnap.Theme)
+	}
+
+	// 2. 通过结构化草稿 JSON (stdin) 直接创建双模式宿主主题并立即激活
+	draft := model.SaveThemePackDraftRequest{
+		PackID: "ai-ocean-test",
+		Target: model.ThemeSourceAntigravityPlugin,
+		Apply:  true,
+		Manifest: model.ThemePackManifest{
+			Name:        "ai-ocean-test",
+			DisplayName: "AI Ocean Test",
+			Version:     "1.0.0",
+			Description: "Created by external AI",
+		},
+		Variants: []model.EditableThemeVariant{
+			{
+				ID:    "ai-ocean-light",
+				Label: "AI Ocean",
+				Mode:  "light",
+				Seeds: model.ThemeSeeds{Background: "#F7FAFC", Foreground: "#0F172A", Primary: "#0284C7"},
+			},
+			{
+				ID:    "ai-ocean-dark",
+				Label: "AI Ocean",
+				Mode:  "dark",
+				Seeds: model.ThemeSeeds{Background: "#0B132B", Foreground: "#F8FAFC", Primary: "#38BDF8"},
+			},
+		},
+	}
+	draftBytes, _ := json.Marshal(draft)
+	code, saveEnv := runCLI(string(draftBytes), "theme", "save", "--stdin")
+	if code != 0 || !saveEnv.OK {
+		t.Fatalf("theme save failed: code=%d env=%+v", code, saveEnv)
+	}
+
+	// 3. 显式激活暗色变体，并检查 list 输出已剥离 cover_data_url
+	code, actEnv := runCLI("", "theme", "activate", "ai-ocean-test", "--mode", "dark")
+	if code != 0 || !actEnv.OK {
+		t.Fatalf("theme activate failed: code=%d env=%+v", code, actEnv)
+	}
+	var actRes model.ThemeActivateHostResult
+	if err := json.Unmarshal(actEnv.Data, &actRes); err != nil {
+		t.Fatalf("unmarshal activate result: %v", err)
+	}
+	if actRes.AppliedThemeMode != "dark" || actRes.AppliedDarkLabel != "AI Ocean" {
+		t.Fatalf("unexpected activate result: %+v", actRes)
+	}
+	code, listEnv := runCLI("", "theme", "list")
+	if code != 0 || !listEnv.OK {
+		t.Fatalf("theme list failed: code=%d env=%+v", code, listEnv)
+	}
+	var listRes themesListResponse
+	if err := json.Unmarshal(listEnv.Data, &listRes); err != nil {
+		t.Fatalf("unmarshal theme list: %v", err)
+	}
+	foundCreated := false
+	for _, p := range listRes.Catalog.Packs {
+		if p.CoverDataURL != "" {
+			t.Fatalf("expected CoverDataURL stripped in control response for pack %q", p.PackID)
+		}
+		if p.PackID == "ai-ocean-test" && p.ActiveInHost {
+			foundCreated = true
+		}
+	}
+	if !foundCreated {
+		t.Fatalf("expected ai-ocean-test active in host theme list")
+	}
+
+	// 4. 卸载宿主主题必须有 --confirm 保护
+	code, guardEnv := runCLI("", "theme", "uninstall", "--target", "host", "ai-ocean-test")
+	if code == 0 || guardEnv.OK || guardEnv.ErrorCode != "CONFIRMATION_REQUIRED" {
+		t.Fatalf("expected CONFIRMATION_REQUIRED, got code=%d env=%+v", code, guardEnv)
+	}
+	code, rmEnv := runCLI("", "theme", "uninstall", "--target", "host", "ai-ocean-test", "--confirm")
+	if code != 0 || !rmEnv.OK {
+		t.Fatalf("expected confirmed host theme uninstall to succeed: code=%d env=%+v", code, rmEnv)
+	}
+
+	// 5. MCP tools/list 包含全部主题扩展工具
+	expectedTools := map[string]bool{
+		"studio_theme_list":              false,
+		"studio_theme_community_list":    false,
+		"studio_theme_community_install": false,
+		"studio_theme_activate_host":     false,
+		"studio_theme_save":              false,
+		"studio_theme_uninstall":         false,
+	}
+	for _, def := range mcpToolDefinitions() {
+		if _, ok := expectedTools[def.Name]; ok {
+			expectedTools[def.Name] = true
+		}
+	}
+	for name, seen := range expectedTools {
+		if !seen {
+			t.Fatalf("missing expected MCP theme tool %q", name)
+		}
+	}
+}

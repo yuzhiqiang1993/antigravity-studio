@@ -7,7 +7,8 @@ type controlRequest interface {
 	loginRequest | codeRequest | poolRequest | deleteAccountRequest |
 		hostRequest | hostControlRequest | hostClearRequest | enableHUDRequest | experimentsRequest |
 		model.ControlBYOKUpsertRequest | testModelRequest | toggleBindingRequest | removeProviderRequest |
-		themePathRequest | themeInstallRequest | themePackRequest | model.ApplyThemeRequest |
+		themePathRequest | themeInstallRequest | themeCommunityInstallRequest | themeActivateHostRequest |
+		model.SaveThemePackDraftRequest | themePackRequest | model.ApplyThemeRequest |
 		themeExportAppRequest | themeUninstallRequest
 }
 
@@ -81,8 +82,23 @@ type themePathRequest struct {
 }
 
 type themeInstallRequest struct {
-	Path  string `json:"path"`
-	Apply bool   `json:"apply,omitempty"`
+	Path     string `json:"path"`
+	Target   string `json:"target,omitempty"` // "host" | "studio"
+	Apply    bool   `json:"apply,omitempty"`
+	Activate bool   `json:"activate,omitempty"`
+	Mode     string `json:"mode,omitempty"` // "" | "light" | "dark"
+}
+
+type themeCommunityInstallRequest struct {
+	ThemeID  string `json:"theme_id"`
+	Activate bool   `json:"activate,omitempty"`
+	Mode     string `json:"mode,omitempty"` // "" | "light" | "dark"
+}
+
+type themeActivateHostRequest struct {
+	Source string `json:"source,omitempty"` // "" | "antigravity_plugin" | "preset" | "pack"
+	PackID string `json:"pack_id"`
+	Mode   string `json:"mode,omitempty"` // "" | "light" | "dark"
 }
 
 type themePackRequest struct {
@@ -97,5 +113,6 @@ type themeExportAppRequest struct {
 
 type themeUninstallRequest struct {
 	PackID  string `json:"pack_id"`
+	Target  string `json:"target,omitempty"` // "" | "host" | "studio"
 	Confirm bool   `json:"confirm"`
 }

@@ -253,11 +253,35 @@ func BuildControlStatus(s *Service) model.ControlStatusSnapshot {
 		ComposerHUDConfig:  hudCfg,
 		HostCDPStatuses:    cdpStatuses,
 		HostExperiments:    s.GetHostExperimentsStatus(),
+		Theme:              buildControlThemeSummary(s, cfg),
 		OfficialModelCount: upstream.CachedModelCount,
 		EnabledBYOKCount:   enabledBYOK,
 	}
 	snap.Warnings, snap.SuggestedNextAction = deriveControlStatusHints(snap)
 	return snap
+}
+
+func buildControlThemeSummary(s *Service, cfg model.AppConfig) model.ControlThemeSummary {
+	summary := model.ControlThemeSummary{
+		ThemeMode:    cfg.ThemeMode,
+		ThemePalette: cfg.ThemePalette,
+	}
+	if s == nil || s.API == nil {
+		return summary
+	}
+	catalog := s.ListThemes()
+	summary.HostThemeMode = catalog.HostThemeMode
+	summary.HostActiveLightPreset = catalog.HostActiveLightPreset
+	summary.HostActiveDarkPreset = catalog.HostActiveDarkPreset
+	for _, pack := range catalog.Packs {
+		if pack.InstalledInApp || pack.Source == model.ThemeSourceAntigravityPlugin {
+			summary.InstalledHostThemes++
+		}
+		if pack.ActiveInHost && summary.ActiveHostPackID == "" {
+			summary.ActiveHostPackID = pack.PackID
+		}
+	}
+	return summary
 }
 
 func deriveControlStatusHints(snap model.ControlStatusSnapshot) ([]string, []string) {
