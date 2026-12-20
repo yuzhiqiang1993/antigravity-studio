@@ -10,10 +10,11 @@ import (
 type controlResponse interface {
 	pingResponse | accountsResponse | hostToggleResponse | hostControlResponse | clearKeyResponse |
 		hudResponse | experimentsResponse | themesListResponse | themeApplyResponse | themeUninstallResponse |
-		model.ControlStatusSnapshot | model.ControlDoctorReport |
+		themeInstallResponse | model.ControlStatusSnapshot | model.ControlDoctorReport |
 		model.ControlOAuthStatus | model.AccountPoolRelayConfig | []model.ControlHostSummary |
 		[]model.ControlBYOKProviderSummary | *model.ControlBYOKUpsertResult | *model.TestModelResult |
 		model.ThemeValidationReport | model.ThemePackActionResult | model.ThemeExportToAppResult |
+		model.ThemeActivateHostResult | model.CommunityThemeCatalog |
 		map[string]string | []map[string]string
 }
 
@@ -73,7 +74,13 @@ type themeApplyResponse struct {
 	ThemeProfile model.ThemeProfileConfig `json:"theme_profile"`
 }
 
+type themeInstallResponse struct {
+	model.ThemePackActionResult
+	Activated *model.ThemeActivateHostResult `json:"activated,omitempty"`
+}
+
 type themeUninstallResponse struct {
 	PackID  string `json:"pack_id"`
+	Target  string `json:"target,omitempty"`
 	Removed bool   `json:"removed"`
 }

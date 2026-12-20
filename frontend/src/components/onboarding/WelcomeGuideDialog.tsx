@@ -26,9 +26,9 @@ interface CapabilityItem {
 
 function fallbackUniversalPrompt(isEnglish: boolean): string {
   if (isEnglish) {
-    return 'I have Antigravity Studio installed locally. Run `studioctl --help` and `studioctl status --json` first to learn its commands and current state, then ask what I want to do (sign in, connect hosts, enable HUD, add BYOK models, or troubleshoot) and handle it for me. Ask before restarting any editor.';
+    return 'I have Antigravity Studio installed locally. Run `studioctl --help` and `studioctl status --json` first to learn its commands and current state, then ask what I want to do (sign in, connect hosts, enable HUD, customize themes, add BYOK models, or troubleshoot) and handle it for me. Ask before restarting any editor.';
   }
-  return '我本机装了 Antigravity Studio。请先运行 `studioctl --help` 和 `studioctl status --json` 熟悉命令与当前状态，再问我想做什么（登录账号、接入客户端、开界面增强、加第三方模型或排查报错等），按我的需求直接帮我操作；涉及重启编辑器前先问我。';
+  return '我本机装了 Antigravity Studio。请先运行 `studioctl --help` 和 `studioctl status --json` 熟悉命令与当前状态，再问我想做什么（登录账号、接入客户端、开界面增强、定制主题、加第三方模型或排查报错等），按我的需求直接帮我操作；涉及重启编辑器前先问我。';
 }
 
 function renderPromptText(text: string): React.ReactNode {

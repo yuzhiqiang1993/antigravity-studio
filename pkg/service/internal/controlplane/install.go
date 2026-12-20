@@ -287,12 +287,17 @@ func buildControlPromptTemplates(cliCmd string, isEnglish bool) []model.LocalCon
 			{
 				ID:     "universal",
 				Title:  "Universal guide",
-				Prompt: fmt.Sprintf("I have Antigravity Studio installed locally. Run `%s --help` and `%s status --json` first to learn its commands and current state, then ask what I want to do (sign in, connect hosts, enable HUD, add BYOK models, or troubleshoot) and handle it for me. Ask before restarting any editor.", cliCmd, cliCmd),
+				Prompt: fmt.Sprintf("I have Antigravity Studio installed locally. Run `%s --help` and `%s status --json` first to learn its commands and current state, then ask what I want to do (sign in, connect hosts, enable HUD, customize themes, add BYOK models, or troubleshoot) and handle it for me. Ask before restarting any editor.", cliCmd, cliCmd),
 			},
 			{
 				ID:     "onboarding",
 				Title:  "Quick setup",
 				Prompt: fmt.Sprintf("Run `%s status --json` first, then help me sign in to Google, connect my Antigravity clients, and enable Composer HUD. Ask before restarting any editor.", cliCmd),
+			},
+			{
+				ID:     "theme",
+				Title:  "Customize themes",
+				Prompt: fmt.Sprintf("Use `%s theme list --json` and `%s theme community --json` to browse or customize Antigravity host themes (or Studio palette), then install and activate the one I pick.", cliCmd, cliCmd),
 			},
 			{
 				ID:     "byok",
@@ -310,12 +315,17 @@ func buildControlPromptTemplates(cliCmd string, isEnglish bool) []model.LocalCon
 		{
 			ID:     "universal",
 			Title:  "通用引导",
-			Prompt: fmt.Sprintf("我本机装了 Antigravity Studio。请先运行 `%s --help` 和 `%s status --json` 熟悉命令与当前状态，再问我想做什么（登录账号、接入客户端、开界面增强、加第三方模型或排查报错等），按我的需求直接帮我操作；涉及重启编辑器前先问我。", cliCmd, cliCmd),
+			Prompt: fmt.Sprintf("我本机装了 Antigravity Studio。请先运行 `%s --help` 和 `%s status --json` 熟悉命令与当前状态，再问我想做什么（登录账号、接入客户端、开界面增强、定制主题、加第三方模型或排查报错等），按我的需求直接帮我操作；涉及重启编辑器前先问我。", cliCmd, cliCmd),
 		},
 		{
 			ID:     "onboarding",
 			Title:  "首次上手",
 			Prompt: fmt.Sprintf("请先运行 `%s status --json` 了解当前状态，再帮我完成账号登录、把客户端接入中枢并开启界面增强。涉及重启编辑器前先问我。", cliCmd),
+		},
+		{
+			ID:     "theme",
+			Title:  "定制主题",
+			Prompt: fmt.Sprintf("请用 `%s theme list --json` 和 `%s theme community --json` 查看当前主题和社区主题广场，帮我挑一款安装并立即应用到 Antigravity，或按我的配色想法直接生成一套自定义主题。", cliCmd, cliCmd),
 		},
 		{
 			ID:     "byok",

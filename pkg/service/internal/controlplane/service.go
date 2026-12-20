@@ -26,6 +26,7 @@ type API interface {
 	GetSummary() model.SystemSummaryDTO
 	GetUpstreamHealth() model.UpstreamHealthStatus
 	InspectGoogleCredentialsFile(path string) (*model.GoogleCredentialsFileInfo, error)
+	ListThemes() model.ThemeCatalogSnapshot
 	ProbeCurrentNetwork() model.CurrentNetworkStatus
 	RefreshHosts() []model.HostDetailedStatus
 	SaveProviderWithBindings(provider model.ProviderConfig, bindings []model.ProviderModelBinding) error
