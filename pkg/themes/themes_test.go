@@ -460,7 +460,7 @@ func TestCommunityRegistryFetchInstallPreviewAndSHA256Guard(t *testing.T) {
 	defer srv.Close()
 
 	t.Setenv(themes.EnvCommunityRegistryBaseURL, srv.URL)
-	cat, records, err := themes.FetchCommunityRegistry(context.Background(), srv.Client().Transport, true)
+	cat, records, err := themes.FetchCommunityRegistry(context.Background(), srv.Client().Transport, true, false)
 	if err != nil {
 		t.Fatalf("FetchCommunityRegistry failed: %v", err)
 	}
@@ -515,6 +515,27 @@ func TestCommunityRegistryFetchInstallPreviewAndSHA256Guard(t *testing.T) {
 	}
 	if _, err := themes.DownloadAndPreviewCommunityTheme(context.Background(), srv.Client().Transport, rec, true); err == nil {
 		t.Fatalf("expected tampered archive preview to fail SHA-256 verification")
+	}
+	tamperArchive = false
+	var sawNoCache bool
+	var sawTimestampQuery bool
+	forceSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/registry.json" {
+			sawNoCache = strings.Contains(strings.ToLower(r.Header.Get("Cache-Control")), "no-cache")
+			sawTimestampQuery = r.URL.Query().Get("_ts") != ""
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"schema_version":2,"themes":[]}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer forceSrv.Close()
+	t.Setenv(themes.EnvCommunityRegistryBaseURL, forceSrv.URL)
+	if _, _, err := themes.FetchCommunityRegistry(context.Background(), forceSrv.Client().Transport, true, true); err != nil {
+		t.Fatalf("force FetchCommunityRegistry failed: %v", err)
+	}
+	if !sawNoCache || !sawTimestampQuery {
+		t.Fatalf("expected force refresh to send no-cache header and _ts query, got noCache=%v ts=%v", sawNoCache, sawTimestampQuery)
 	}
 }
 

@@ -44,7 +44,7 @@ interface ThemeWorkbenchState {
   fullscreenPreview: boolean;
   presetWallpapers: PresetWallpaperOption[];
 
-  fetchCatalog: () => Promise<ThemeCatalogSnapshot | null>;
+  fetchCatalog: (options?: { syncCommunity?: boolean }) => Promise<ThemeCatalogSnapshot | null>;
   refreshCatalogIfLoaded: () => Promise<void>;
   fetchCommunityCatalog: (force?: boolean) => Promise<CommunityThemeCatalog | null>;
   refreshCommunityIfLoaded: () => Promise<void>;
@@ -66,6 +66,7 @@ interface ThemeWorkbenchState {
 const MAX_UNDO_STEPS = 30;
 const catalogGuard = createLatestRequestGuard();
 const communityGuard = createLatestRequestGuard();
+let inFlightCommunity: { token: number; force: boolean; promise: Promise<CommunityThemeCatalog | null> } | null = null;
 
 const INITIAL_WORKBENCH_FIELDS = {
   isOpen: false,
@@ -231,6 +232,7 @@ function applySavedSnapshot(draft: ThemeDraftSnapshot, savedPackId: string): The
 async function runFetchCatalog(
   set: (partial: Partial<ThemeWorkbenchState>) => void,
   get: () => ThemeWorkbenchState,
+  syncCommunity = true,
 ): Promise<ThemeCatalogSnapshot | null> {
   const token = catalogGuard.next();
   set({ catalogLoading: true });
@@ -238,7 +240,8 @@ async function runFetchCatalog(
     const snapshot = await StudioApi.listThemes();
     if (!catalogGuard.isCurrent(token)) return get().catalog;
     set({ catalog: snapshot, catalogLoading: false });
-    if (get().communityCatalog !== null) {
+    // 若用户正在手动强制刷新主题广场，跳过被动缓存同步，避免冲掉在途的强制网络请求
+    if (syncCommunity && get().communityCatalog !== null && !inFlightCommunity?.force) {
       void runFetchCommunityCatalog(set, get, false);
     }
     return snapshot;
@@ -255,19 +258,30 @@ async function runFetchCommunityCatalog(
   get: () => ThemeWorkbenchState,
   force: boolean,
 ): Promise<CommunityThemeCatalog | null> {
+  if (inFlightCommunity && (!force || inFlightCommunity.force)) {
+    return inFlightCommunity.promise;
+  }
   const token = communityGuard.next();
   set({ communityLoading: true });
-  try {
-    const snapshot = await StudioApi.listCommunityThemes(force);
-    if (!communityGuard.isCurrent(token)) return get().communityCatalog;
-    set({ communityCatalog: snapshot, communityLoading: false });
-    return snapshot;
-  } catch (err) {
-    if (!communityGuard.isCurrent(token)) return get().communityCatalog;
-    console.error('[useThemeWorkbenchStore] listCommunityThemes failed:', err);
-    set({ communityLoading: false });
-    return null;
-  }
+  const reqPromise = (async () => {
+    try {
+      const snapshot = await StudioApi.listCommunityThemes(force);
+      if (!communityGuard.isCurrent(token)) return get().communityCatalog;
+      set({ communityCatalog: snapshot, communityLoading: false });
+      return snapshot;
+    } catch (err) {
+      if (!communityGuard.isCurrent(token)) return get().communityCatalog;
+      console.error('[useThemeWorkbenchStore] listCommunityThemes failed:', err);
+      set({ communityLoading: false });
+      return null;
+    } finally {
+      if (inFlightCommunity?.token === token) {
+        inFlightCommunity = null;
+      }
+    }
+  })();
+  inFlightCommunity = { token, force, promise: reqPromise };
+  return reqPromise;
 }
 
 export const useThemeWorkbenchStore = create<ThemeWorkbenchState>((set, get) => ({
@@ -278,9 +292,9 @@ export const useThemeWorkbenchStore = create<ThemeWorkbenchState>((set, get) => 
   ...INITIAL_WORKBENCH_FIELDS,
   presetWallpapers: [],
 
-  fetchCatalog: () => runFetchCatalog(set, get),
+  fetchCatalog: (options) => runFetchCatalog(set, get, options?.syncCommunity ?? true),
   refreshCatalogIfLoaded: async () => {
-    if (get().catalog !== null) await runFetchCatalog(set, get);
+    if (get().catalog !== null) await runFetchCatalog(set, get, true);
   },
   fetchCommunityCatalog: (force = false) => runFetchCommunityCatalog(set, get, force),
   refreshCommunityIfLoaded: async () => {

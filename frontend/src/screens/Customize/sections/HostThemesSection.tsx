@@ -3,6 +3,7 @@ import { Compass, Plus } from 'lucide-react';
 import type { CommunityThemeItem, ThemePackSummary } from '../../../types';
 import { useTranslation } from '../../../i18n';
 import { useIsDarkTheme } from '../../../hooks/useIsDarkTheme';
+import { notify } from '../../../stores/useNotificationStore';
 import { useThemeWorkbenchStore } from '../../../stores/useThemeWorkbenchStore';
 import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioInlineAlert } from '../../../components/ui/StudioInlineAlert';
@@ -236,6 +237,9 @@ function useHostThemesState() {
     setView: (next: HostThemeViewId) => {
       userTouchedViewRef.current = true;
       setView(next);
+      if (next === 'discover' && !communityLoading && (communityCatalog === null || Boolean(communityCatalog.error))) {
+        void fetchCommunityCatalog(Boolean(communityCatalog?.error));
+      }
     },
     resetFilters: () => {
       setQuery('');
@@ -280,6 +284,7 @@ function HostThemesGalleryBody({
   selectedKeys,
   controller,
   onToggleSelect,
+  onRetryCommunity,
 }: {
   st: HostThemesState;
   communityByUid: Map<string, CommunityThemeItem>;
@@ -289,6 +294,7 @@ function HostThemesGalleryBody({
   selectedKeys: Set<string>;
   controller: ThemeWorkbenchController;
   onToggleSelect: (key: string) => void;
+  onRetryCommunity: () => void;
 }) {
   if (st.view === 'discover') {
     return (
@@ -310,7 +316,7 @@ function HostThemesGalleryBody({
         onToggleSelect={onToggleSelect}
         onSelectAuthor={st.setSelectedAuthorId}
         onSortModeChange={st.setSortMode}
-        onRetry={() => void st.fetchCommunityCatalog(true)}
+        onRetry={onRetryCommunity}
         onResetFilters={st.resetFilters}
       />
     );
@@ -333,12 +339,54 @@ function HostThemesGalleryBody({
   );
 }
 
+function useRefreshThemesWithFeedback(st: HostThemesState) {
+  const { s, t } = useTranslation();
+
+  return async () => {
+    if (st.communityLoading || st.catalogLoading) {
+      notify.info(s.hostThemeRefreshingNotice, 15000);
+      return;
+    }
+    notify.info(s.hostThemeRefreshingNotice, 15000);
+    const [localSnap, communitySnap] = await Promise.all([
+      st.fetchCatalog({ syncCommunity: false }),
+      st.fetchCommunityCatalog(true),
+    ]);
+    if (!communitySnap) {
+      notify.error(t('hostThemeRefreshFailed', { error: s.hostThemeCommunityLoadFailed }));
+      return;
+    }
+    if (communitySnap.error) {
+      if (communitySnap.themes.length > 0) {
+        notify.warning(s.hostThemeRefreshFallbackNotice);
+      } else {
+        notify.error(t('hostThemeRefreshFailed', { error: communitySnap.error }));
+      }
+      return;
+    }
+    const builtinCount = (localSnap?.packs ?? st.catalog?.packs ?? []).filter((p) => p.source === 'preset').length;
+    const totalDiscover = builtinCount + communitySnap.themes.length;
+    const updatableCount = communitySnap.themes.filter((item) => item.has_update).length;
+    if (updatableCount > 0) {
+      notify.success(
+        t('hostThemeRefreshSuccessWithUpdates', {
+          count: String(totalDiscover),
+          updates: String(updatableCount),
+        }),
+      );
+      return;
+    }
+    notify.success(t('hostThemeRefreshSuccess', { count: String(totalDiscover) }));
+  };
+}
+
 /**
  * Antigravity 宿主主题管理画廊：双视角（已安装 / 主题广场）+ 批量多选安装/更新/卸载。
  */
 export const HostThemesSection: React.FC<{ controller: ThemeWorkbenchController }> = ({ controller }) => {
   const isDark = useIsDarkTheme();
   const st = useHostThemesState();
+  const handleRefreshAll = useRefreshThemesWithFeedback(st);
   const repoUrl = st.communityCatalog?.repository || 'https://github.com/yuzhiqiang1993/antigravity-themes';
   const submitUrl =
     st.communityCatalog?.submit_url ||
@@ -354,11 +402,6 @@ export const HostThemesSection: React.FC<{ controller: ThemeWorkbenchController 
     selectedAuthorId: st.selectedAuthorId,
     communityByUid,
   });
-
-  const handleRefreshAll = () => {
-    void st.fetchCatalog();
-    void st.fetchCommunityCatalog(true);
-  };
 
   return (
     <div className="flex w-full flex-col gap-3">
@@ -398,7 +441,7 @@ export const HostThemesSection: React.FC<{ controller: ThemeWorkbenchController 
           onQueryChange={st.setQuery}
           onModeFilterChange={st.setModeFilter}
           onToggleBatchMode={batch.toggleBatchMode}
-          onRefresh={handleRefreshAll}
+          onRefresh={() => void handleRefreshAll()}
         />
       )}
 
@@ -413,6 +456,7 @@ export const HostThemesSection: React.FC<{ controller: ThemeWorkbenchController 
         selectedKeys={batch.selectedKeys}
         controller={controller}
         onToggleSelect={batch.toggleSelect}
+        onRetryCommunity={() => void handleRefreshAll()}
       />
     </div>
   );

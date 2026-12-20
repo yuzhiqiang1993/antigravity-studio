@@ -113,7 +113,7 @@ func (s *Service) loadCommunityRegistry(
 		}
 	}
 
-	catalog, records, err := themes.FetchCommunityRegistry(s.opContext(), s.HTTPTransport, studioZH)
+	catalog, records, err := themes.FetchCommunityRegistry(s.opContext(), s.HTTPTransport, studioZH, force)
 	if err != nil {
 		if stale, ok := readStaleCommunityCache(cacheKey); ok {
 			cat := cloneCommunityCatalog(stale.catalog)

@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,16 +17,58 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
+func buildRegistryCandidateURLs(rawBases []string, forceRefresh bool) ([]string, []string) {
+	bases := make([]string, len(rawBases))
+	copy(bases, rawBases)
+	if forceRefresh && len(bases) > 1 {
+		// 手动强刷时把非 jsDelivr 源（如 GitHub Raw）提到前面，避免 jsDelivr 边缘缓存导致新版本延迟可见；
+		// 若直连超时仍自动回退至后续镜像源。
+		fresh := make([]string, 0, len(bases))
+		cdn := make([]string, 0, len(bases))
+		for _, b := range bases {
+			if strings.Contains(strings.ToLower(b), "cdn.jsdelivr.net") {
+				cdn = append(cdn, b)
+			} else {
+				fresh = append(fresh, b)
+			}
+		}
+		if len(fresh) > 0 && len(cdn) > 0 {
+			bases = append(fresh, cdn...)
+		}
+	}
+	suffix := "/registry.json"
+	if forceRefresh {
+		suffix += "?_ts=" + strconv.FormatInt(time.Now().Unix(), 10)
+	}
+	urls := make([]string, 0, len(bases))
+	for _, base := range bases {
+		urls = append(urls, base+suffix)
+	}
+	return bases, urls
+}
+
 func fetchFromMirrors(
 	ctx context.Context,
 	transport http.RoundTripper,
 	urls []string,
 	maxBytes int64,
 ) ([]byte, int, error) {
+	return fetchFromMirrorsWithOptions(ctx, transport, urls, maxBytes, false)
+}
+
+func fetchFromMirrorsWithOptions(
+	ctx context.Context,
+	transport http.RoundTripper,
+	urls []string,
+	maxBytes int64,
+	noCache bool,
+) ([]byte, int, error) {
 	client := &http.Client{Transport: transport}
 	var lastErr error
 	for idx, target := range urls {
-		data, err := fetchSingleURL(ctx, client, target, maxBytes)
+		attemptCtx, cancel := mirrorAttemptContext(ctx, len(urls)-idx)
+		data, err := fetchSingleURLWithOptions(attemptCtx, client, target, maxBytes, noCache)
+		cancel()
 		if err == nil {
 			return data, idx, nil
 		}
@@ -40,13 +83,39 @@ func fetchFromMirrors(
 	return nil, -1, lastErr
 }
 
+func mirrorAttemptContext(parent context.Context, remainingMirrors int) (context.Context, context.CancelFunc) {
+	if remainingMirrors <= 1 {
+		return parent, func() {}
+	}
+	if deadline, ok := parent.Deadline(); ok {
+		if slice := time.Until(deadline) / time.Duration(remainingMirrors); slice > 0 {
+			return context.WithTimeout(parent, slice)
+		}
+	}
+	return parent, func() {}
+}
+
 func fetchSingleURL(ctx context.Context, client *http.Client, target string, maxBytes int64) ([]byte, error) {
+	return fetchSingleURLWithOptions(ctx, client, target, maxBytes, false)
+}
+
+func fetchSingleURLWithOptions(
+	ctx context.Context,
+	client *http.Client,
+	target string,
+	maxBytes int64,
+	noCache bool,
+) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/json, application/octet-stream, */*")
 	req.Header.Set("User-Agent", "Antigravity-Studio-Themes")
+	if noCache {
+		req.Header.Set("Cache-Control", "no-cache")
+		req.Header.Set("Pragma", "no-cache")
+	}
 
 	resp, err := client.Do(req)
 	if err != nil {

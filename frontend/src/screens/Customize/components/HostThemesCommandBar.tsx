@@ -234,7 +234,8 @@ export const HostThemesCommandBar: React.FC<HostThemesCommandBarProps> = (props)
         <StudioIconButton
           size="sm"
           icon={<RefreshCw size={14} className={loading ? 'animate-spin' : ''} />}
-          tooltip={s.commonRefresh}
+          tooltip={loading ? s.hostThemeRefreshingNotice : s.hostThemeRefreshTooltip}
+          aria-busy={loading}
           onClick={onRefresh}
         />
 
