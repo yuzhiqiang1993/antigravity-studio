@@ -345,19 +345,18 @@ export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = (props)
   } = props;
   const { t } = useTranslation();
 
+  const insufficientAccounts = relayDisableReason !== null;
+  const relayEnabled = !insufficientAccounts && relayConfig.enabled;
   const summaries = useMemo(
     () =>
       calculatePoolQuotaSummaries(
         accounts,
         quotas,
         excludedAccountSet,
-        { candidateMinPercent: relayConfig.candidate_min_percent },
+        { candidateMinPercent: relayConfig.candidate_min_percent, relayEnabled },
       ),
-    [accounts, quotas, excludedAccountSet, relayConfig.candidate_min_percent]
+    [accounts, quotas, excludedAccountSet, relayConfig.candidate_min_percent, relayEnabled]
   );
-
-  const insufficientAccounts = relayDisableReason !== null;
-  const relayEnabled = !insufficientAccounts && relayConfig.enabled;
   const needsMemberConfig =
     relayDisableReason === 'empty_pool' || relayDisableReason === 'host_only_pool';
   const disabledTooltip = relayDisableReason

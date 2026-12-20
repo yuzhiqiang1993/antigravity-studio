@@ -4,6 +4,7 @@ import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { useTranslation } from '../../../i18n';
 import type { AccountInfo, AccountQuotaSnapshot, ModelQuotaInfo } from '../../../types';
 import {
+  formatPoolCapacityNumber,
   formatPoolCapacityPercent,
   resolvePrimaryFiveHourQuota,
   formatQuotaPercent,
@@ -184,7 +185,7 @@ function WindowCapacity({ label, quota, percent, barColor }: {
               {formatPoolCapacityPercent(quota)}%
             </span>
             <span className="text-[11px] font-medium" style={{ color: 'var(--studio-text-muted)' }}>
-              / {quota.totalCapacityPercent}%
+              / {formatPoolCapacityNumber(quota.totalCapacityPercent)}%
             </span>
           </div>
         </StudioTooltip>
@@ -202,20 +203,17 @@ function PoolWindowRow({
   quota,
   exhaustedKey,
   candidateMinPercent,
-  relayEnabled,
   emptyHint,
 }: {
   label: string;
   quota: PoolWindowQuota | null;
   exhaustedKey: 'accountsPoolQuotaFiveHourExhaustedCount' | 'accountsPoolQuotaWeeklyExhaustedCount';
   candidateMinPercent: number;
-  relayEnabled: boolean;
   emptyHint?: string;
 }) {
   const { t } = useTranslation();
   const pct = quota?.overallPercentage ?? 0;
   const barColor = quota ? quotaColorVar(pct) : 'transparent';
-  const showThresholdMarker = relayEnabled && candidateMinPercent >= 1 && candidateMinPercent <= 50;
   const resetCountdown = quota?.earliestResetAt
     ? formattedCountdown({ resetTimeEpochSeconds: quota.earliestResetAt } as ModelQuotaInfo, t)
     : null;
@@ -233,18 +231,6 @@ function PoolWindowRow({
           className="h-full rounded-full transition-all duration-300 motion-reduce:transition-none"
           style={{ width: `${pct}%`, backgroundColor: barColor }}
         />
-        {showThresholdMarker && (
-          <StudioTooltip text={t('accountsPoolQuotaThresholdLineTooltip', { percent: candidateMinPercent })} position="above">
-            <span
-              aria-hidden="true"
-              className="absolute inset-y-0 w-[1.5px] opacity-85"
-              style={{
-                left: `${candidateMinPercent}%`,
-                backgroundColor: 'var(--md-sys-color-on-surface)',
-              }}
-            />
-          </StudioTooltip>
-        )}
       </div>
 
       {!quota && emptyHint ? (
@@ -368,7 +354,14 @@ const PoolQuotaBreakdownBar: React.FC<{
       </div>
       {summary.totalCapacityPercent > 0 && (
         <span className="text-[10.5px] tabular-nums" style={{ color: 'var(--studio-text-muted)' }}>
-          {t('accountsPoolQuotaUnitHint', { percent: summary.totalCapacityPercent })}
+          {summary.effectiveThreshold > 0
+            ? t('accountsPoolQuotaSchedulableUnitHint', {
+                threshold: summary.effectiveThreshold,
+                percent: formatPoolCapacityNumber(summary.schedulableCapacityPercent),
+              })
+            : t('accountsPoolQuotaUnitHint', {
+                percent: formatPoolCapacityNumber(summary.totalCapacityPercent),
+              })}
         </span>
       )}
     </div>
@@ -433,7 +426,6 @@ export const PoolQuotaPanelContent: React.FC<PoolQuotaPanelProps> = (props) => {
               quota={primaryFiveHour}
               exhaustedKey="accountsPoolQuotaFiveHourExhaustedCount"
               candidateMinPercent={candidateMinPercent}
-              relayEnabled={relayEnabled}
               emptyHint={weekly ? t('accountsPoolQuotaFreeOnlyFiveHourHint') : undefined}
             />
             <PoolWindowRow
@@ -441,7 +433,6 @@ export const PoolQuotaPanelContent: React.FC<PoolQuotaPanelProps> = (props) => {
               quota={weekly}
               exhaustedKey="accountsPoolQuotaWeeklyExhaustedCount"
               candidateMinPercent={candidateMinPercent}
-              relayEnabled={relayEnabled}
             />
           </div>
 

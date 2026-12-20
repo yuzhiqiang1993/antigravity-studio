@@ -46,7 +46,7 @@ interface TrayDispatchViewProps {
   appConfig: AppConfig | null;
 }
 
-function usePoolQuota({ accounts, quotas, excludedAccountIds, candidateMinPercent }: TrayDispatchViewProps) {
+function usePoolQuota({ accounts, quotas, excludedAccountIds, candidateMinPercent, relayEnabled }: TrayDispatchViewProps) {
   const excludedSet = useMemo(
     () => normalizeExcludedAccountIDs(excludedAccountIds, accounts),
     [excludedAccountIds, accounts]
@@ -59,8 +59,8 @@ function usePoolQuota({ accounts, quotas, excludedAccountIds, candidateMinPercen
   );
 
   const poolSummaries = useMemo(
-    () => calculatePoolQuotaSummaries(accounts, quotas, excludedSet, { candidateMinPercent }),
-    [accounts, quotas, excludedSet, candidateMinPercent]
+    () => calculatePoolQuotaSummaries(accounts, quotas, excludedSet, { candidateMinPercent, relayEnabled }),
+    [accounts, quotas, excludedSet, candidateMinPercent, relayEnabled]
   );
 
   const geminiPool = useMemo(

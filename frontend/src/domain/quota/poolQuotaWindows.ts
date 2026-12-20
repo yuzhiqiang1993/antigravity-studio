@@ -4,19 +4,19 @@ import { clampQuotaPercent2 } from './quotaFormat.ts';
 export interface PoolWindowQuota {
   remainingSum: number;
   validAccounts: number;
-  /** 按 Free=0.25×、Pro=1×、Ultra=5×/20× 折算后的剩余等效 Pro 容量 */
+  /** 按 Free=0.25×、Pro=1×、Ultra=5×/20× 折算后的剩余净等效 Pro 容量 */
   remainingWeight: number;
   /** 按 Free=0.25×、Pro=1×、Ultra=5×/20× 折算后的总等效 Pro 容量 */
   totalWeight: number;
-  /** 以 1 Pro = 100% 累加的剩余百分比（Free=25%、Pro=100%、Ultra=500%/2000%） */
+  /** 以 1 Pro = 100% 累加的净可调度剩余百分比（开启调度时已扣除每号阈值保留区） */
   remainingCapacityPercent: number;
-  /** 以 1 Pro = 100% 累加的总容量上限百分比（如 2300） */
+  /** 以 1 Pro = 100% 累加的可调度容量上限百分比（开启调度时单 Pro 上限为 100 - threshold） */
   totalCapacityPercent: number;
-  /** 高于换号阈值且未被周耗尽锁死的可调度账号数 */
+  /** 高于换号阈值且未被周额度锁死的可调度账号数 */
   schedulableAccounts: number;
   /** 0 < 余量 <= 换号阈值 的受限账号数 */
   belowThresholdAccounts: number;
-  /** 5h 尚有余量但因周耗尽而锁死的账号数 */
+  /** 5h 未耗尽但因周耗尽或周低于阈值而锁死的账号数 */
   weeklyLockedAccounts: number;
   /** 真正耗尽（0%）的账号数 */
   exhaustedAccounts: number;
@@ -25,9 +25,16 @@ export interface PoolWindowQuota {
   overallPercentage: number;
 }
 
+/** 格式化容量百分比上限/微弱余量数值（保留至多 2 位小数并去掉多余尾零）。 */
+export function formatPoolCapacityNumber(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '0';
+  const rounded = Math.round(value * 100) / 100;
+  return rounded.toFixed(2).replace(/\.?0+$/, '');
+}
+
 /**
  * 格式化 Pro 累加百分比数值（不含 `%` 符号，1 Pro = 100%）：
- * - 真正耗尽返回 "0"，真正满额返回上限整数（如 "2300"）；
+ * - 无可用净余量返回 "0"，真正满额返回上限值（如 "855"、"2300"、"23.75"）；
  * - 微弱正余量（<1%）保留至多 2 位小数（最低 "0.01"），避免伪装成 "0%"；
  * - 未真正满额时四舍五入不越过上限（如 2299.6/2300 显示 "2299"），避免伪装成满额。
  */
@@ -36,13 +43,13 @@ export function formatPoolCapacityPercent(
 ): string {
   const { remainingCapacityPercent: raw, totalCapacityPercent: total, overallPercentage } = quota;
   if (!Number.isFinite(raw) || raw <= 0 || overallPercentage <= 0) return '0';
-  if (overallPercentage >= 100 || raw >= total) return String(Math.round(total));
+  if (overallPercentage >= 100 || raw >= total) return formatPoolCapacityNumber(total);
   if (raw < 1) {
-    const clamped = Math.max(0.01, Math.round(raw * 100) / 100);
-    return clamped.toFixed(2).replace(/\.?0+$/, '');
+    const clamped = Math.min(total, Math.max(0.01, Math.round(raw * 100) / 100));
+    return formatPoolCapacityNumber(clamped);
   }
   const rounded = Math.round(raw);
-  const maxNotFull = Math.max(1, Math.round(total) - 1);
+  const maxNotFull = Math.max(1, Math.floor(total - 1e-9));
   return String(Math.min(rounded, maxNotFull));
 }
 
@@ -89,19 +96,21 @@ function recordEarliestReset(acc: WindowAccumulator, resetAt: number | null) {
   }
 }
 
-export function finalizeWindow(acc: WindowAccumulator): PoolWindowQuota | null {
-  if (acc.validAccounts <= 0 || acc.totalWeight <= 0) return null;
+export function finalizeWindow(acc: WindowAccumulator, unitCapacityPercent = 100): PoolWindowQuota | null {
+  if (acc.validAccounts <= 0 || acc.totalWeight <= 0 || unitCapacityPercent <= 0) return null;
   const totalWeight = Math.round(acc.totalWeight * 100) / 100;
-  const totalCapacityPercent = Math.round(totalWeight * 100);
+  const maxWeightedSum = acc.totalWeight * unitCapacityPercent;
+  const totalCapacityPercent = Math.round(maxWeightedSum * 100) / 100;
   const remainingWeight = Math.round((acc.weightedSum / 100) * 100) / 100;
   const remainingSum = Math.round(acc.weightedSum * 100) / 100;
   const trulyFull = acc.fullAccounts === acc.validAccounts;
-  const trulyExhausted = acc.exhaustedAccounts + acc.weeklyLockedAccounts === acc.validAccounts;
+  const trulyExhausted = acc.weightedSum <= 0;
   const remainingCapacityPercent = trulyExhausted
     ? 0
     : trulyFull
       ? totalCapacityPercent
       : Math.min(totalCapacityPercent, Math.max(0, remainingSum));
+  const rawRatioPercent = trulyExhausted ? 0 : (acc.weightedSum / maxWeightedSum) * 100;
   return {
     remainingSum,
     validAccounts: acc.validAccounts,
@@ -114,7 +123,7 @@ export function finalizeWindow(acc: WindowAccumulator): PoolWindowQuota | null {
     weeklyLockedAccounts: acc.weeklyLockedAccounts,
     exhaustedAccounts: acc.exhaustedAccounts,
     earliestResetAt: acc.earliestResetAt,
-    overallPercentage: clampQuotaPercent2(acc.weightedSum / acc.totalWeight, {
+    overallPercentage: clampQuotaPercent2(rawRatioPercent, {
       trulyFull,
       trulyExhausted,
     }),
