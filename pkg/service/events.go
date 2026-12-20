@@ -37,6 +37,7 @@ var (
 	MyGoEventHostCDPStatusChanged      = mygo.NewEvent[[]model.HostCDPStatus]("host_cdp_status_changed")
 	MyGoEventUpstreamHealthChanged     = mygo.NewEvent[model.UpstreamHealthStatus]("upstream_health_changed")
 	MyGoEventExternalControlAction     = mygo.NewEvent[model.ExternalControlActionEvent]("external_control_action")
+	MyGoEventThemesUpdated             = mygo.NewEvent[bool]("themes_updated")
 )
 
 // EventBus 统一事件广播总线，按窗口可见性向前端页面派发事件，并驱动进程内托盘状态更新。
@@ -305,4 +306,9 @@ func (eb *EventBus) EmitUpstreamHealthChanged(status model.UpstreamHealthStatus)
 // EmitExternalControlAction 派发外部 AI / CLI 通过本地控制面完成写操作后的轻量提示事件。
 func (eb *EventBus) EmitExternalControlAction(event model.ExternalControlActionEvent) {
 	emitToVisibleWindows(eb, MyGoEventExternalControlAction, event)
+}
+
+// EmitThemesUpdated 派发主题库安装、卸载或导出后的刷新通知事件。
+func (eb *EventBus) EmitThemesUpdated() {
+	emitToVisibleWindows(eb, MyGoEventThemesUpdated, true)
 }

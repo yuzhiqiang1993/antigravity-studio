@@ -143,6 +143,9 @@ func cloneAppConfigStruct(cfg model.AppConfig) model.AppConfig {
 	cfg.HostLaunchExcludedInjections = cloneStringSliceMap(cfg.HostLaunchExcludedInjections)
 	cfg.LocalControlEnabled = clonePtr(cfg.LocalControlEnabled)
 	cfg.ModelPresets = slices.Clone(cfg.ModelPresets)
+	cfg.ThemeProfile.WallpaperEnabled = clonePtr(cfg.ThemeProfile.WallpaperEnabled)
+	cfg.ThemeProfile.WallpaperOpacity = clonePtr(cfg.ThemeProfile.WallpaperOpacity)
+	cfg.ThemeProfile.DiscoverAppPlugins = clonePtr(cfg.ThemeProfile.DiscoverAppPlugins)
 	return cfg
 }
 

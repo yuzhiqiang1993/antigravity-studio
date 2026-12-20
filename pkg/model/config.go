@@ -65,6 +65,7 @@ type AppConfig struct {
 	ThemeMode                       string                             `json:"theme_mode"`
 	ReduceMotion                    bool                               `json:"reduce_motion"`
 	ThemePalette                    string                             `json:"theme_palette"`
+	ThemeProfile                    ThemeProfileConfig                 `json:"theme_profile,omitempty"`
 	AutoCheckUpdate                 bool                               `json:"auto_check_update"`
 	IgnoredVersion                  *string                            `json:"ignored_version"`
 	LastCheckUpdateTimestamp        int64                              `json:"last_check_update_timestamp"`
