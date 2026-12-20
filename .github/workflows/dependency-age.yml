@@ -5,8 +5,10 @@ on:
     paths:
       - 'bun.lock'
       - 'frontend/bun.lock'
+      - 'docs/bun.lock'
       - 'package.json'
       - 'frontend/package.json'
+      - 'docs/package.json'
       - 'scripts/check-dep-age.mjs'
       - '.github/workflows/dependency-age.yml'
 
@@ -37,8 +39,8 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           git cat-file -e "$BASE_SHA^{commit}"
-          mkdir -p "$TMPDIR/base/frontend"
-          for f in bun.lock frontend/bun.lock; do
+          mkdir -p "$TMPDIR/base/frontend" "$TMPDIR/base/docs"
+          for f in bun.lock frontend/bun.lock docs/bun.lock; do
             if git cat-file -e "$BASE_SHA:$f" 2>/dev/null; then
               git show "$BASE_SHA:$f" > "$TMPDIR/base/$f"
             else
@@ -53,3 +55,7 @@ jobs:
       - name: Check frontend lockfile
         working-directory: ${{ steps.sandbox.outputs.source }}
         run: node scripts/check-dep-age.mjs --head frontend/bun.lock --base "$TMPDIR/base/frontend/bun.lock" --days 7
+
+      - name: Check docs lockfile
+        working-directory: ${{ steps.sandbox.outputs.source }}
+        run: node scripts/check-dep-age.mjs --head docs/bun.lock --base "$TMPDIR/base/docs/bun.lock" --days 7

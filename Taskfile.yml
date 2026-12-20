@@ -102,3 +102,4 @@ tasks:
     cmds:
       - node scripts/check-dep-age.mjs --head bun.lock --days {{.DAYS | default 7}}
       - node scripts/check-dep-age.mjs --head frontend/bun.lock --days {{.DAYS | default 7}}
+      - node scripts/check-dep-age.mjs --head docs/bun.lock --days {{.DAYS | default 7}}
