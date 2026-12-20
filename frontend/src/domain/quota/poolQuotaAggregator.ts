@@ -20,6 +20,7 @@ import {
 } from './poolQuotaWindows.ts';
 import { representativeQuotaWindows } from './quotaBuckets.ts';
 import {
+  clampQuotaPercent2,
   isQuotaTrulyExhausted,
   isQuotaTrulyFull,
   isValidQuotaItem,
@@ -46,7 +47,11 @@ import {
 } from './accountAnomaly.ts';
 import { effectiveProChannelTier, normalizedDisplayGroups } from './quotaSnapshotGroups.ts';
 
-export { formatPoolCapacityPercent, type PoolWindowQuota } from './poolQuotaWindows.ts';
+export {
+  formatPoolCapacityNumber,
+  formatPoolCapacityPercent,
+  type PoolWindowQuota,
+} from './poolQuotaWindows.ts';
 export {
   effectiveProChannelTier,
   extractAppealUrl,
@@ -96,19 +101,23 @@ export interface PoolMemberQuotaItem {
 export interface PoolFamilyQuotaSummary {
   family: string;
   label: string;
-  /** 裸 5h 窗口加权汇总（未扣除周耗尽锁死） */
+  /** 裸 5h 窗口加权汇总（未扣除周锁死与换号阈值保留区） */
   fiveHour: PoolWindowQuota | null;
-  /** 真实可调度 5h 窗口汇总（周耗尽账号 5h 贡献记为 0） */
+  /** 真实净可调度 5h 窗口汇总（周耗尽/低于阈值时记 0，其余扣除每号阈值保留区） */
   effectiveFiveHour: PoolWindowQuota | null;
-  /** 周窗口加权汇总 */
+  /** 净可调度周窗口加权汇总（周耗尽/低于阈值时记 0，其余扣除每号阈值保留区） */
   weekly: PoolWindowQuota | null;
-  /** 有效可调度容量（优先有效 5h；仅含周窗口的账号按真实周剩余计入） */
+  /** 有效净可调度容量（优先有效 5h；仅含周窗口的账号按净周剩余计入） */
   effectiveCapacity: PoolWindowQuota | null;
   totalPoolMembers: number;
-  /** 当前高于阈值且未被周耗尽锁死、可立即接力调度的成员数 */
+  /** 当前高于阈值且未被周额度锁死、可立即接力调度的成员数 */
   schedulableMembers: number;
-  /** 入池成员按 1 Pro = 100% 累加的总容量上限百分比 */
+  /** 入池成员按 1 Pro = 100% 累加的物理总容量上限百分比 */
   totalCapacityPercent: number;
+  /** 扣除换号阈值保留区后的全池可调度容量上限百分比 */
+  schedulableCapacityPercent: number;
+  /** 本次聚合生效的换号阈值百分比（调度关闭时为 0） */
+  effectiveThreshold: number;
   syncedMembers: number;
   unsyncedMembers: number;
   tierBreakdown: PoolTierBreakdown;
@@ -117,6 +126,8 @@ export interface PoolFamilyQuotaSummary {
 
 interface PoolQuotaCalculationOptions {
   candidateMinPercent?: number;
+  /** 是否开启账号池调度；关闭时无换号阈值约束（按 0% 处理）。默认 true。 */
+  relayEnabled?: boolean;
   nowEpochSeconds?: number;
 }
 
@@ -142,22 +153,17 @@ interface PoolMemberEntry {
   weight: number;
 }
 
-function classifyMemberStatus(params: {
-  hasValidFiveHour: boolean;
-  hasValidWeekly: boolean;
-  isFiveHourExhausted: boolean;
-  isWeeklyExhausted: boolean;
-  fiveHourRaw: number;
-  weeklyRaw: number;
-  threshold: number;
-}): PoolMemberQuotaStatus {
-  const { hasValidFiveHour, hasValidWeekly, isFiveHourExhausted, isWeeklyExhausted, fiveHourRaw, weeklyRaw, threshold } = params;
-  if (!hasValidFiveHour && !hasValidWeekly) return 'unsynced';
-  if (isWeeklyExhausted && hasValidFiveHour && !isFiveHourExhausted) return 'weekly_locked';
-  if (isWeeklyExhausted || isFiveHourExhausted) return 'exhausted';
-  if ((hasValidFiveHour && fiveHourRaw <= threshold) || (hasValidWeekly && weeklyRaw <= threshold)) {
-    return 'below_threshold';
-  }
+function resolveLaterResetAt(a: number | null, b: number | null): number | null {
+  if (a == null) return b;
+  if (b == null) return a;
+  return Math.max(a, b);
+}
+
+function classifyMemberStatus(m: MemberBucketMetrics): PoolMemberQuotaStatus {
+  if (!m.hasValidFiveHour && !m.hasValidWeekly) return 'unsynced';
+  if (m.isWeeklyBlocked && m.hasValidFiveHour && !m.isFiveHourExhausted) return 'weekly_locked';
+  if (m.isWeeklyExhausted || m.isFiveHourExhausted) return 'exhausted';
+  if (m.isFiveHourBelowThreshold || m.isWeeklyBelowThreshold) return 'below_threshold';
   return 'ready';
 }
 
@@ -168,6 +174,10 @@ interface MemberBucketMetrics {
   hasValidWeekly: boolean;
   isFiveHourExhausted: boolean;
   isWeeklyExhausted: boolean;
+  isFiveHourBelowThreshold: boolean;
+  isWeeklyBelowThreshold: boolean;
+  isFiveHourBlocked: boolean;
+  isWeeklyBlocked: boolean;
   fiveHourRaw: number;
   weeklyRaw: number;
   fiveHourResetAt: number | null;
@@ -185,17 +195,23 @@ function updateFiveHourAccumulators(
   const full5h = isQuotaTrulyFull(m.fiveHourBucket);
   recordWindowSample(rawAcc, m.fiveHourRaw, weight, {
     exhausted: m.isFiveHourExhausted,
-    belowThreshold: !m.isFiveHourExhausted && m.fiveHourRaw <= threshold,
+    belowThreshold: m.isFiveHourBelowThreshold,
     full: full5h,
     resetAt: m.fiveHourResetAt,
   });
-  // 有效可调度 5h：周耗尽锁死时贡献归 0，恢复时间看周重置。
-  recordWindowSample(effAcc, m.isWeeklyExhausted ? 0 : m.fiveHourRaw, weight, {
-    weeklyLocked: m.isWeeklyExhausted && !m.isFiveHourExhausted,
+  // 净可调度 5h：周耗尽或低于阈值时锁死归 0，5h 耗尽或低于阈值时归 0，其余扣除阈值保留区。
+  const netFiveHour = m.isWeeklyBlocked || m.isFiveHourBlocked
+    ? 0
+    : Math.max(0, m.fiveHourRaw - threshold);
+  const resetAt = m.isWeeklyBlocked
+    ? (m.isFiveHourBlocked ? resolveLaterResetAt(m.fiveHourResetAt, m.weeklyResetAt) : m.weeklyResetAt)
+    : m.fiveHourResetAt;
+  recordWindowSample(effAcc, netFiveHour, weight, {
+    weeklyLocked: m.isWeeklyBlocked && !m.isFiveHourExhausted,
     exhausted: m.isFiveHourExhausted,
-    belowThreshold: !m.isWeeklyExhausted && !m.isFiveHourExhausted && m.fiveHourRaw <= threshold,
-    full: !m.isWeeklyExhausted && full5h,
-    resetAt: m.isWeeklyExhausted ? m.weeklyResetAt : m.fiveHourResetAt,
+    belowThreshold: !m.isWeeklyBlocked && m.isFiveHourBelowThreshold,
+    full: !m.isWeeklyBlocked && !m.isFiveHourBlocked && full5h,
+    resetAt,
   });
 }
 
@@ -207,24 +223,37 @@ function updateWeeklyAndCapAccumulators(
   effCapAcc: WindowAccumulator,
 ) {
   if (m.hasValidWeekly) {
-    recordWindowSample(weeklyAcc, m.weeklyRaw, weight, {
+    const netWeekly = m.isWeeklyBlocked ? 0 : Math.max(0, m.weeklyRaw - threshold);
+    recordWindowSample(weeklyAcc, netWeekly, weight, {
       exhausted: m.isWeeklyExhausted,
-      belowThreshold: !m.isWeeklyExhausted && m.weeklyRaw <= threshold,
-      full: isQuotaTrulyFull(m.weeklyBucket),
+      belowThreshold: m.isWeeklyBelowThreshold,
+      full: !m.isWeeklyBlocked && isQuotaTrulyFull(m.weeklyBucket),
       resetAt: m.weeklyResetAt,
     });
   }
   if (!m.hasValidFiveHour && !m.hasValidWeekly) return;
-  const capRaw = m.isWeeklyExhausted ? 0 : m.hasValidFiveHour ? m.fiveHourRaw : m.weeklyRaw;
-  const capExhausted = m.isWeeklyExhausted || (m.hasValidFiveHour ? m.isFiveHourExhausted : m.isWeeklyExhausted);
-  const capFull = !capExhausted && (m.hasValidFiveHour ? isQuotaTrulyFull(m.fiveHourBucket) : isQuotaTrulyFull(m.weeklyBucket));
-  const use5hReset = m.hasValidFiveHour && (m.isFiveHourExhausted || m.fiveHourRaw <= threshold);
-  recordWindowSample(effCapAcc, capRaw, weight, {
-    weeklyLocked: m.isWeeklyExhausted && m.hasValidFiveHour && !m.isFiveHourExhausted,
+  const capBlocked = m.isWeeklyBlocked || (m.hasValidFiveHour && m.isFiveHourBlocked);
+  const capNet = capBlocked
+    ? 0
+    : Math.max(0, (m.hasValidFiveHour ? m.fiveHourRaw : m.weeklyRaw) - threshold);
+  const capExhausted = m.isWeeklyExhausted || (m.hasValidFiveHour && m.isFiveHourExhausted);
+  const capFull = !capBlocked && (
+    m.hasValidFiveHour ? isQuotaTrulyFull(m.fiveHourBucket) : isQuotaTrulyFull(m.weeklyBucket)
+  );
+  const capResetAt = m.isWeeklyBlocked
+    ? (m.hasValidFiveHour && m.isFiveHourBlocked
+      ? resolveLaterResetAt(m.fiveHourResetAt, m.weeklyResetAt)
+      : m.weeklyResetAt)
+    : (m.hasValidFiveHour && m.isFiveHourBlocked ? m.fiveHourResetAt : m.weeklyResetAt);
+  recordWindowSample(effCapAcc, capNet, weight, {
+    weeklyLocked: m.isWeeklyBlocked && m.hasValidFiveHour && !m.isFiveHourExhausted,
     exhausted: capExhausted,
-    belowThreshold: !capExhausted && (capRaw <= threshold || (m.hasValidWeekly && m.weeklyRaw <= threshold)),
+    belowThreshold: !capExhausted && (
+      (m.hasValidFiveHour && !m.isWeeklyBlocked && m.isFiveHourBelowThreshold) ||
+      (!m.hasValidFiveHour && m.isWeeklyBelowThreshold)
+    ),
     full: capFull,
-    resetAt: m.isWeeklyExhausted ? m.weeklyResetAt : use5hReset ? m.fiveHourResetAt : m.weeklyResetAt,
+    resetAt: capResetAt,
   });
 }
 
@@ -242,15 +271,25 @@ function accumulateMemberWindows(
   const { fiveHour: fiveHourBucket, weekly: weeklyBucket } = representativeQuotaWindows(groups, family);
   const hasValidFiveHour = isValidQuotaItem(fiveHourBucket);
   const hasValidWeekly = isValidQuotaItem(weeklyBucket);
+  const isFiveHourExhausted = hasValidFiveHour && isQuotaTrulyExhausted(fiveHourBucket);
+  const isWeeklyExhausted = hasValidWeekly && isQuotaTrulyExhausted(weeklyBucket);
+  const fiveHourRaw = hasValidFiveHour ? resolveRawQuotaPercent(fiveHourBucket) : 0;
+  const weeklyRaw = hasValidWeekly ? resolveRawQuotaPercent(weeklyBucket) : 0;
+  const isFiveHourBelowThreshold = hasValidFiveHour && !isFiveHourExhausted && threshold > 0 && fiveHourRaw <= threshold;
+  const isWeeklyBelowThreshold = hasValidWeekly && !isWeeklyExhausted && threshold > 0 && weeklyRaw <= threshold;
   const m: MemberBucketMetrics = {
     fiveHourBucket,
     weeklyBucket,
     hasValidFiveHour,
     hasValidWeekly,
-    isFiveHourExhausted: hasValidFiveHour && isQuotaTrulyExhausted(fiveHourBucket),
-    isWeeklyExhausted: hasValidWeekly && isQuotaTrulyExhausted(weeklyBucket),
-    fiveHourRaw: hasValidFiveHour ? resolveRawQuotaPercent(fiveHourBucket) : 0,
-    weeklyRaw: hasValidWeekly ? resolveRawQuotaPercent(weeklyBucket) : 0,
+    isFiveHourExhausted,
+    isWeeklyExhausted,
+    isFiveHourBelowThreshold,
+    isWeeklyBelowThreshold,
+    isFiveHourBlocked: isFiveHourExhausted || isFiveHourBelowThreshold,
+    isWeeklyBlocked: isWeeklyExhausted || isWeeklyBelowThreshold,
+    fiveHourRaw,
+    weeklyRaw,
     fiveHourResetAt: resolveFutureResetSec(fiveHourBucket, nowSec),
     weeklyResetAt: resolveFutureResetSec(weeklyBucket, nowSec),
   };
@@ -260,6 +299,13 @@ function accumulateMemberWindows(
 
   const fiveHourPct = hasValidFiveHour ? resolveQuotaPercent(fiveHourBucket) : null;
   const weeklyPct = hasValidWeekly ? resolveQuotaPercent(weeklyBucket) : null;
+  const effectiveFiveHourPercent = !hasValidFiveHour
+    ? null
+    : m.isWeeklyBlocked || m.isFiveHourBlocked
+      ? 0
+      : threshold > 0
+        ? clampQuotaPercent2(fiveHourRaw - threshold, { trulyFull: false, trulyExhausted: false })
+        : fiveHourPct;
   return {
     accountId: account.id,
     email: account.profile?.email || account.id,
@@ -267,19 +313,11 @@ function accumulateMemberWindows(
     ultraTier,
     weight,
     fiveHourPercent: fiveHourPct,
-    effectiveFiveHourPercent: hasValidFiveHour ? (m.isWeeklyExhausted ? 0 : fiveHourPct) : null,
+    effectiveFiveHourPercent,
     weeklyPercent: weeklyPct,
     fiveHourResetAt: m.fiveHourResetAt,
     weeklyResetAt: m.weeklyResetAt,
-    status: classifyMemberStatus({
-      hasValidFiveHour,
-      hasValidWeekly,
-      isFiveHourExhausted: m.isFiveHourExhausted,
-      isWeeklyExhausted: m.isWeeklyExhausted,
-      fiveHourRaw: m.fiveHourRaw,
-      weeklyRaw: m.weeklyRaw,
-      threshold,
-    }),
+    status: classifyMemberStatus(m),
   };
 }
 
@@ -314,13 +352,16 @@ function aggregateFamilyQuota(
 
   members.sort((a, b) => b.weight - a.weight || a.email.localeCompare(b.email));
 
-  const fiveHour = finalizeWindow(rawFiveHourAcc);
-  const effectiveFiveHour = finalizeWindow(effFiveHourAcc);
-  const weekly = finalizeWindow(weeklyAcc);
-  const effectiveCapacity = finalizeWindow(effCapAcc);
+  const unitCapacityPercent = 100 - threshold;
+  const fiveHour = finalizeWindow(rawFiveHourAcc, 100);
+  const effectiveFiveHour = finalizeWindow(effFiveHourAcc, unitCapacityPercent);
+  const weekly = finalizeWindow(weeklyAcc, unitCapacityPercent);
+  const effectiveCapacity = finalizeWindow(effCapAcc, unitCapacityPercent);
   if (!fiveHour && !weekly && !effectiveCapacity) return null;
 
-  const totalCapacityPercent = Math.round(members.reduce((sum, m) => sum + m.weight, 0) * 100);
+  const totalWeightSum = members.reduce((sum, m) => sum + m.weight, 0);
+  const totalCapacityPercent = Math.round(totalWeightSum * 100);
+  const schedulableCapacityPercent = Math.round(totalWeightSum * unitCapacityPercent * 100) / 100;
   return {
     family,
     label,
@@ -331,6 +372,8 @@ function aggregateFamilyQuota(
     totalPoolMembers: members.length,
     schedulableMembers,
     totalCapacityPercent,
+    schedulableCapacityPercent,
+    effectiveThreshold: threshold,
     syncedMembers,
     unsyncedMembers: members.length - syncedMembers,
     tierBreakdown,
@@ -345,9 +388,13 @@ export function calculatePoolQuotaSummaries(
   excludedAccountIds: Set<string>,
   options?: PoolQuotaCalculationOptions,
 ): PoolFamilyQuotaSummary[] {
+  const relayEnabled = options?.relayEnabled !== false;
   const threshold =
-    options?.candidateMinPercent != null && Number.isFinite(options.candidateMinPercent) && options.candidateMinPercent >= 1
-      ? options.candidateMinPercent
+    relayEnabled &&
+    options?.candidateMinPercent != null &&
+    Number.isFinite(options.candidateMinPercent) &&
+    options.candidateMinPercent >= 1
+      ? Math.min(options.candidateMinPercent, 99)
       : 0;
   const nowSec = options?.nowEpochSeconds ?? Math.floor(Date.now() / 1000);
 

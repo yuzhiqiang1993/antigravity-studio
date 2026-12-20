@@ -211,31 +211,114 @@ test('周耗尽锁死 5h、Free 0.25x 仅周窗口、阈值受限与凭据/Claud
   expect(gemini.totalPoolMembers).toBe(3);
   expect(gemini.schedulableMembers).toBe(1); // 仅 free 高于 5% 阈值
   expect(gemini.tierBreakdown).toEqual({ ultra20x: 1, ultra5x: 0, pro: 1, enterprise: 0, free: 1 });
-  // 有效 5h 仅含 u20(周耗尽锁死→0) 与 pro-low(4%<=5%阈值)：(0*20 + 4*1)/21 = 0.19%
+  // 有效 5h 仅含 u20(周耗尽锁死→0) 与 pro-low(4%<=5%阈值→0)：全员受限归 0，不伪装正余量
+  expect(gemini.effectiveThreshold).toBe(5);
+  expect(gemini.totalCapacityPercent).toBe(2125);
+  expect(gemini.schedulableCapacityPercent).toBe(2018.75);
   expect(gemini.effectiveFiveHour.validAccounts).toBe(2);
   expect(gemini.effectiveFiveHour.totalWeight).toBe(21);
-  expect(gemini.effectiveFiveHour.overallPercentage).toBe(0.19);
+  expect(gemini.effectiveFiveHour.totalCapacityPercent).toBe(1995);
+  expect(gemini.effectiveFiveHour.remainingCapacityPercent).toBe(0);
+  expect(gemini.effectiveFiveHour.overallPercentage).toBe(0);
   expect(gemini.effectiveFiveHour.weeklyLockedAccounts).toBe(1);
   expect(gemini.effectiveFiveHour.belowThresholdAccounts).toBe(1);
   expect(gemini.effectiveFiveHour.schedulableAccounts).toBe(0);
   expect(gemini.effectiveFiveHour.earliestResetAt).toBe(nowSec + 1200);
-  // 周额度含 Free(0.25×80%=0.20) + pro-low(1×50%=0.50) + u20(20×0%=0) => 0.70 / 21.25 = 3.29%
+  // 周额度扣除 5% 保留区：Free(0.25×75%=18.75) + pro-low(1×45%=45) + u20(0) => 63.75 / 2018.75 = 3.16%
   expect(gemini.weekly.totalWeight).toBe(21.25);
-  expect(gemini.weekly.remainingWeight).toBe(0.7);
-  expect(gemini.weekly.overallPercentage).toBe(3.29);
-  // Claude 池过滤掉 RESTRICTED 的 pro-low 与 Free，只剩 u20
+  expect(gemini.weekly.totalCapacityPercent).toBe(2018.75);
+  expect(gemini.weekly.remainingCapacityPercent).toBe(63.75);
+  expect(gemini.weekly.remainingWeight).toBe(0.64);
+  expect(gemini.weekly.overallPercentage).toBe(3.16);
+  // Claude 池过滤掉 RESTRICTED 的 pro-low 与 Free，只剩 u20（50%-5%=45%，分母 20×95%=1900%）
   expect(claude.totalPoolMembers).toBe(1);
   expect(claude.totalCapacityPercent).toBe(2000);
+  expect(claude.schedulableCapacityPercent).toBe(1900);
   expect(claude.effectiveFiveHour.totalWeight).toBe(20);
-  expect(claude.effectiveFiveHour.remainingWeight).toBe(10);
-  expect(claude.effectiveFiveHour.remainingCapacityPercent).toBe(1000);
-  expect(claude.effectiveFiveHour.totalCapacityPercent).toBe(2000);
-  expect(claude.effectiveFiveHour.overallPercentage).toBe(50);
+  expect(claude.effectiveFiveHour.remainingWeight).toBe(9);
+  expect(claude.effectiveFiveHour.remainingCapacityPercent).toBe(900);
+  expect(claude.effectiveFiveHour.totalCapacityPercent).toBe(1900);
+  expect(claude.effectiveFiveHour.overallPercentage).toBe(47.37);
 
-  // Pro=100% 累加百分比格式化边界：满额、零、微弱正余量、接近满额不伪装满额
+  // Pro=100% 累加百分比格式化边界：满额、零、微弱正余量、接近满额及小数上限不越界
   expect(formatPoolCapacityPercent({ remainingCapacityPercent: 1970.68, totalCapacityPercent: 2300, overallPercentage: 85.68 })).toBe('1971');
   expect(formatPoolCapacityPercent({ remainingCapacityPercent: 2299.8, totalCapacityPercent: 2300, overallPercentage: 99.99 })).toBe('2299');
   expect(formatPoolCapacityPercent({ remainingCapacityPercent: 2300, totalCapacityPercent: 2300, overallPercentage: 100 })).toBe('2300');
+  expect(formatPoolCapacityPercent({ remainingCapacityPercent: 23.75, totalCapacityPercent: 23.75, overallPercentage: 100 })).toBe('23.75');
+  expect(formatPoolCapacityPercent({ remainingCapacityPercent: 23.5, totalCapacityPercent: 23.75, overallPercentage: 98.95 })).toBe('23');
   expect(formatPoolCapacityPercent({ remainingCapacityPercent: 0.25, totalCapacityPercent: 25, overallPercentage: 1 })).toBe('0.25');
   expect(formatPoolCapacityPercent({ remainingCapacityPercent: 0, totalCapacityPercent: 2300, overallPercentage: 0 })).toBe('0');
+});
+
+test('周低于阈值锁死 5h、扣除阈值保留区与关闭调度退化为物理容量', () => {
+  const nowSec = 1_700_000_000;
+  const makePro = (id) => ({ id, profile: { email: `${id}@test.dev`, tier: 'PRO' }, has_usable_credential: true });
+  const makeSnap = (five, week, fiveResetOffset = 3600, weekResetOffset = 86400) => ({
+    paidTierId: 'g1-pro-tier',
+    groups: [{
+      family: 'gemini',
+      buckets: [
+        { id: 'g5', family: 'gemini', window: '5h', remainingFraction: five, resetTimeEpochSeconds: nowSec + fiveResetOffset },
+        { id: 'gw', family: 'gemini', window: 'weekly', remainingFraction: week, resetTimeEpochSeconds: nowSec + weekResetOffset },
+      ],
+    }],
+  });
+
+  const accounts = [makePro('ready1'), makePro('ready2'), makePro('weekLow'), makePro('fiveLow')];
+  const quotas = {
+    ready1: makeSnap(0.9344, 0.9836),
+    ready2: makeSnap(0.3977, 0.8311),
+    weekLow: makeSnap(1, 0.0432, 14400, 172800),
+    fiveLow: makeSnap(0.0371, 0.6855, 2100, 500000),
+  };
+
+  // 开启调度（5% 阈值）：4 Pro 可调度上限 380%
+  const [active] = calculatePoolQuotaSummaries(accounts, quotas, new Set(), {
+    candidateMinPercent: 5,
+    relayEnabled: true,
+    nowEpochSeconds: nowSec,
+  });
+  expect(active.schedulableMembers).toBe(2);
+  expect(active.schedulableCapacityPercent).toBe(380);
+  // 5h 净可调度：(93.44-5) + (39.77-5) = 123.21 / 380 = 32.42%
+  expect(active.effectiveFiveHour.remainingCapacityPercent).toBe(123.21);
+  expect(active.effectiveFiveHour.totalCapacityPercent).toBe(380);
+  expect(active.effectiveFiveHour.overallPercentage).toBe(32.42);
+  expect(active.effectiveFiveHour.weeklyLockedAccounts).toBe(1);
+  expect(active.effectiveFiveHour.belowThresholdAccounts).toBe(1);
+  expect(active.effectiveFiveHour.schedulableAccounts).toBe(2);
+  expect(active.effectiveFiveHour.earliestResetAt).toBe(nowSec + 2100);
+  // 周净可调度：(98.36-5) + (83.11-5) + (68.55-5) = 235.02 / 380 = 61.85%（fiveLow 周仍计入，weekLow 归 0）
+  expect(active.weekly.remainingCapacityPercent).toBe(235.02);
+  expect(active.weekly.totalCapacityPercent).toBe(380);
+  expect(active.weekly.belowThresholdAccounts).toBe(1);
+  expect(active.weekly.earliestResetAt).toBe(nowSec + 172800);
+  // 成员状态：weekLow 标 weekly_locked 且有效 5h 归 0；fiveLow 标 below_threshold
+  expect(active.members.find((m) => m.accountId === 'weekLow').status).toBe('weekly_locked');
+  expect(active.members.find((m) => m.accountId === 'weekLow').effectiveFiveHourPercent).toBe(0);
+  expect(active.members.find((m) => m.accountId === 'fiveLow').status).toBe('below_threshold');
+
+  // 关闭调度：阈值不生效，退化为物理容量 400%，weekLow(4.32%) 不锁死 5h
+  const [paused] = calculatePoolQuotaSummaries(accounts, quotas, new Set(), {
+    candidateMinPercent: 5,
+    relayEnabled: false,
+    nowEpochSeconds: nowSec,
+  });
+  expect(paused.effectiveThreshold).toBe(0);
+  expect(paused.schedulableCapacityPercent).toBe(400);
+  expect(paused.effectiveFiveHour.totalCapacityPercent).toBe(400);
+  expect(paused.effectiveFiveHour.remainingCapacityPercent).toBe(236.92);
+  expect(paused.effectiveFiveHour.weeklyLockedAccounts).toBe(0);
+
+  // 高阈值贴线（20% 阈值，单号剩 21%）：净余量 1 / 80 = 1.25%，满血仍为 100%
+  const [nearFloor] = calculatePoolQuotaSummaries([makePro('edge')], { edge: makeSnap(0.21, 1) }, new Set(), {
+    candidateMinPercent: 20,
+    relayEnabled: true,
+    nowEpochSeconds: nowSec,
+  });
+  expect(nearFloor.effectiveFiveHour.remainingCapacityPercent).toBe(1);
+  expect(nearFloor.effectiveFiveHour.totalCapacityPercent).toBe(80);
+  expect(nearFloor.effectiveFiveHour.overallPercentage).toBe(1.25);
+  expect(nearFloor.weekly.remainingCapacityPercent).toBe(80);
+  expect(nearFloor.weekly.overallPercentage).toBe(100);
 });
