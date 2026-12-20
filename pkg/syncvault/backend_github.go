@@ -49,17 +49,28 @@ type GitHubBackend struct {
 
 // NormalizeGitHubRepo 将 owner/repo 或完整 GitHub URL 规范化为 owner/repo。
 func NormalizeGitHubRepo(raw string) (owner, repo string, ok bool) {
+	return normalizeGitRepo(raw, "github.com")
+}
+
+func normalizeGitRepo(raw, host string) (owner, repo string, ok bool) {
 	s := strings.TrimSpace(raw)
 	s = strings.TrimSuffix(s, "/")
 	s = strings.TrimSuffix(s, ".git")
 	if strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://") {
-		if parsed, err := url.Parse(s); err == nil {
-			s = strings.Trim(parsed.Path, "/")
+		parsed, err := url.Parse(s)
+		if err != nil {
+			return "", "", false
 		}
-	} else if strings.HasPrefix(s, "git@github.com:") {
-		s = strings.TrimPrefix(s, "git@github.com:")
+		h := strings.ToLower(parsed.Hostname())
+		if h != "" && host != "" && h != host && h != "www."+host {
+			return "", "", false
+		}
+		s = strings.Trim(parsed.Path, "/")
+	} else if strings.HasPrefix(s, "git@"+host+":") {
+		s = strings.TrimPrefix(s, "git@"+host+":")
 	} else {
-		s = strings.TrimPrefix(s, "github.com/")
+		s = strings.TrimPrefix(s, "www."+host+"/")
+		s = strings.TrimPrefix(s, host+"/")
 	}
 	parts := strings.Split(strings.Trim(s, "/"), "/")
 	if len(parts) < 2 {

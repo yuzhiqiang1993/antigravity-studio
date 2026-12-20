@@ -5,7 +5,15 @@ import { StudioSwitch } from '../../../components/ui/StudioSwitch';
 import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioApi } from '../../../ipc/bindings';
 import { useTranslation } from '../../../i18n';
-import { DEFAULT_SYNC_FOLDER_NAME, GITHUB_CREATE_PAT_URL, GITHUB_NEW_REPO_URL, type SyncBackendKind } from '../lib/syncPresets';
+import {
+  DEFAULT_SYNC_FOLDER_NAME,
+  GITEE_CREATE_PAT_URL,
+  GITEE_NEW_REPO_URL,
+  GITHUB_CREATE_PAT_URL,
+  GITHUB_NEW_REPO_URL,
+  isGitBackend,
+  type SyncBackendKind,
+} from '../lib/syncPresets';
 
 interface BackendFieldsSectionProps {
   backend: SyncBackendKind;
@@ -39,9 +47,10 @@ export const BackendFieldsSection: React.FC<BackendFieldsSectionProps> = (props)
   if (props.backend === 'local') {
     return <LocalBackendFields localPath={props.localPath} onLocalPathChange={props.onLocalPathChange} onPickLocalDir={props.onPickLocalDir} />;
   }
-  if (props.backend === 'github') {
+  if (isGitBackend(props.backend)) {
     return (
-      <GitHubBackendFields
+      <GitRepoBackendFields
+        provider={props.backend}
         repo={props.repo}
         onRepoChange={props.onRepoChange}
         branch={props.branch}
@@ -87,7 +96,8 @@ const LocalBackendFields: React.FC<{
   );
 };
 
-const GitHubBackendFields: React.FC<{
+const GitRepoBackendFields: React.FC<{
+  provider: 'github' | 'gitee';
   repo: string;
   onRepoChange: (v: string) => void;
   branch: string;
@@ -100,10 +110,14 @@ const GitHubBackendFields: React.FC<{
   preferDirect: boolean;
   onPreferDirectChange: (v: boolean) => void;
 }> = ({
-  repo, onRepoChange, branch, onBranchChange, prefix, onPrefixChange,
+  provider, repo, onRepoChange, branch, onBranchChange, prefix, onPrefixChange,
   secret, onSecretChange, hasSavedSecret, preferDirect, onPreferDirectChange,
 }) => {
   const { t } = useTranslation();
+  const isGitee = provider === 'gitee';
+  const newRepoURL = isGitee ? GITEE_NEW_REPO_URL : GITHUB_NEW_REPO_URL;
+  const createTokenURL = isGitee ? GITEE_CREATE_PAT_URL : GITHUB_CREATE_PAT_URL;
+
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
@@ -111,7 +125,7 @@ const GitHubBackendFields: React.FC<{
           <label className="text-xs font-semibold text-[var(--studio-text-primary)]">{t('backupFieldGitHubRepo')}</label>
           <button
             type="button"
-            onClick={() => void StudioApi.openExternalURL(GITHUB_NEW_REPO_URL)}
+            onClick={() => void StudioApi.openExternalURL(newRepoURL)}
             className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--studio-text-accent)] hover:underline cursor-pointer"
           >
             <span>{t('backupFieldGitHubCreateRepo')}</span>
@@ -133,7 +147,7 @@ const GitHubBackendFields: React.FC<{
             surface="card"
             value={branch}
             onValueChange={onBranchChange}
-            placeholder={t('backupFieldGitHubBranchPlaceholder')}
+            placeholder={t(isGitee ? 'backupFieldGiteeBranchPlaceholder' : 'backupFieldGitHubBranchPlaceholder')}
           />
         </div>
         <div className="flex flex-col gap-1">
@@ -149,13 +163,15 @@ const GitHubBackendFields: React.FC<{
 
       <div className="flex flex-col gap-1">
         <div className="flex items-center justify-between gap-2">
-          <label className="text-xs font-semibold text-[var(--studio-text-primary)]">{t('backupFieldGitHubToken')}</label>
+          <label className="text-xs font-semibold text-[var(--studio-text-primary)]">
+            {t(isGitee ? 'backupFieldGiteeToken' : 'backupFieldGitHubToken')}
+          </label>
           <button
             type="button"
-            onClick={() => void StudioApi.openExternalURL(GITHUB_CREATE_PAT_URL)}
+            onClick={() => void StudioApi.openExternalURL(createTokenURL)}
             className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--studio-text-accent)] hover:underline cursor-pointer"
           >
-            <span>{t('backupFieldGitHubCreateToken')}</span>
+            <span>{t(isGitee ? 'backupFieldGiteeCreateToken' : 'backupFieldGitHubCreateToken')}</span>
             <ExternalLink size={11} />
           </button>
         </div>
@@ -164,10 +180,14 @@ const GitHubBackendFields: React.FC<{
           surface="card"
           value={secret}
           onValueChange={onSecretChange}
-          placeholder={hasSavedSecret ? t('backupFieldSecretSavedPlaceholder') : t('backupFieldGitHubTokenPlaceholder')}
+          placeholder={
+            hasSavedSecret
+              ? t('backupFieldSecretSavedPlaceholder')
+              : t(isGitee ? 'backupFieldGiteeTokenPlaceholder' : 'backupFieldGitHubTokenPlaceholder')
+          }
         />
         <p className="text-[11px] text-[var(--studio-text-tertiary)] leading-relaxed">
-          {t('backupFieldGitHubTokenHint')}
+          {t(isGitee ? 'backupFieldGiteeTokenHint' : 'backupFieldGitHubTokenHint')}
         </p>
       </div>
 

@@ -28,7 +28,7 @@ type RemoteObject struct {
 	ETag         string
 }
 
-// StorageBackend 统一抽象 LocalDir / WebDAV / S3 / GitHub 的对象读写能力。
+// StorageBackend 统一抽象 LocalDir / WebDAV / S3 / GitHub / Gitee 的对象读写能力。
 type StorageBackend interface {
 	Check(ctx context.Context) error
 	List(ctx context.Context, prefix string) ([]RemoteObject, error)
@@ -61,6 +61,14 @@ func NewBackend(cfg model.SyncTargetConfig, secret string, httpClient *http.Clie
 		}, httpClient)
 	case model.SyncBackendGitHub:
 		return NewGitHubBackend(GitHubConfig{
+			APIBase: cfg.Endpoint,
+			Repo:    cfg.Repo,
+			Branch:  cfg.Branch,
+			Prefix:  cfg.Prefix,
+			Token:   secret,
+		}, httpClient)
+	case model.SyncBackendGitee:
+		return NewGiteeBackend(GiteeConfig{
 			APIBase: cfg.Endpoint,
 			Repo:    cfg.Repo,
 			Branch:  cfg.Branch,
