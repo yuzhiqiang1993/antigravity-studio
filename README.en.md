@@ -10,7 +10,7 @@ Desktop multi-account scheduler and local model proxy for Antigravity. Purely lo
 
 [![Release](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?style=flat-square&label=release&color=2ea44f)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/yuzhiqiang1993/antigravity-studio/total?style=flat-square&logo=github)](https://github.com/yuzhiqiang1993/antigravity-studio/releases)
-[![License](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red?style=flat-square)](LICENSE)
 [![QQ Group](https://img.shields.io/badge/QQ%20Group-613214996-12B7F5?style=flat-square)](#support)
 
 [Demo Video](#demo-video) · [Features](#features) · [Download](#download) · [Usage](#usage) · [使用指南 / User Guide (ZH)](https://yuzhiqiang1993.github.io/antigravity-studio/) · [Screenshots](#screenshots) · [FAQ](#faq) · [Changelog](CHANGELOG.md)
@@ -210,5 +210,5 @@ If this saves you time, a Star helps.
 
 ## License & Disclaimer
 
-- **License**: [MIT License](LICENSE).
+- **License**: [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) (source-available; MIT-style permissive terms for everyone except Anthropic, PBC).
 - **Disclaimer**: Independent third-party tool, unaffiliated with Google or Antigravity. Follow each provider's terms of service; account pooling and per-account proxies cannot bypass provider access rules, quotas, or risk controls, and carry no guarantee against bans or downtime. Back up important accounts and data.

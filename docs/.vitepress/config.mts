@@ -129,7 +129,7 @@ export default defineConfig({
     },
 
     footer: {
-      message: '基于 MIT 协议发布 · 纯本地运行，无遥测',
+      message: '基于 MITNC-1.0 (MIT + NO CLAUDE) 协议发布 · 纯本地运行，无遥测',
       copyright: 'Antigravity Studio',
     },
   },
