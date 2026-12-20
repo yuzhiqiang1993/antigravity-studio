@@ -182,8 +182,18 @@ func isLegacyPackSameSource(pack model.ThemePackSummary, item model.CommunityThe
 	if packGH != "" && itemGH != "" {
 		return strings.EqualFold(packGH, itemGH)
 	}
-	if strings.TrimSpace(pack.AuthorName) != "" && strings.TrimSpace(item.AuthorName) != "" {
-		return strings.EqualFold(strings.TrimSpace(pack.AuthorName), strings.TrimSpace(item.AuthorName))
+	packAuthor := strings.TrimSpace(pack.AuthorName)
+	itemAuthor := strings.TrimSpace(item.AuthorName)
+	if packAuthor != "" && itemAuthor != "" {
+		if strings.EqualFold(packAuthor, itemAuthor) {
+			return true
+		}
+		// 早期内置精选包写入的作者名为 "Antigravity Studio"，社区仓库统一为官方 GitHub 用户名后仍视为同源旧包
+		if strings.EqualFold(packAuthor, "Antigravity Studio") &&
+			isOfficialCommunityAuthor(item.AuthorKey, item.AuthorGitHub) {
+			return true
+		}
+		return false
 	}
 	return true
 }

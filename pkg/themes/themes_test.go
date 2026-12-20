@@ -537,6 +537,33 @@ func TestCommunityRegistryFetchInstallPreviewAndSHA256Guard(t *testing.T) {
 	if !sawNoCache || !sawTimestampQuery {
 		t.Fatalf("expected force refresh to send no-cache header and _ts query, got noCache=%v ts=%v", sawNoCache, sawTimestampQuery)
 	}
+
+	// 验证早期作者名为 "Antigravity Studio" 的旧版无指纹插件能匹配到官方 GitHub 账号的新版本
+	legacyPack := model.ThemePackSummary{
+		PackID:     "latte-cloud",
+		Version:    "1.0.0",
+		AuthorName: "Antigravity Studio",
+	}
+	officialItem := model.CommunityThemeItem{
+		ID:           "latte-cloud-4fc6a70a",
+		UID:          "yuzhiqiang1993/latte-cloud",
+		LegacyID:     "latte-cloud",
+		AuthorKey:    "yuzhiqiang1993",
+		AuthorName:   "yuzhiqiang1993",
+		AuthorGitHub: "yuzhiqiang1993",
+		Version:      "1.0.1",
+	}
+	matchedLegacy, ok := themes.FindInstalledCommunityPack(
+		officialItem,
+		map[string]model.ThemePackSummary{},
+		map[string]model.ThemePackSummary{"latte-cloud": legacyPack},
+	)
+	if !ok || matchedLegacy.PackID != "latte-cloud" {
+		t.Fatalf("expected legacy official pack to match renamed official community item, got ok=%v pack=%+v", ok, matchedLegacy)
+	}
+	if themes.CompareThemeVersions(officialItem.Version, matchedLegacy.Version) <= 0 {
+		t.Fatalf("expected 1.0.1 > 1.0.0")
+	}
 }
 
 func TestThemeIdentityCollisionIsolation(t *testing.T) {

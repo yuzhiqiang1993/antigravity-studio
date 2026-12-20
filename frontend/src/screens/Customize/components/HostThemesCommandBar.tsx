@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  ArrowUpCircle,
   Compass,
   ExternalLink,
   FolderArchive,
@@ -7,6 +8,7 @@ import {
   FolderPlus,
   HardDrive,
   ListChecks,
+  Loader2,
   MoreHorizontal,
   PackageCheck,
   Plus,
@@ -39,6 +41,7 @@ export interface HostThemesCommandBarProps {
   query: string;
   modeFilter: ThemeModeFilter;
   loading: boolean;
+  updatableCount: number;
   appPluginsDir: string;
   repoUrl: string;
   submitUrl: string;
@@ -48,6 +51,7 @@ export interface HostThemesCommandBarProps {
   onQueryChange: (next: string) => void;
   onModeFilterChange: (next: ThemeModeFilter) => void;
   onToggleBatchMode: () => void;
+  onUpdateAll: () => void;
   onRefresh: () => void;
 }
 
@@ -187,12 +191,14 @@ function HostThemesSearchFilter({
 
 /** 宿主主题页单行无框命令栏：视角切换、紧凑检索与明暗筛选、批量模式入口、更多工具收纳菜单与新建主按钮。 */
 export const HostThemesCommandBar: React.FC<HostThemesCommandBarProps> = (props) => {
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
   const {
-    view, installedCount, discoverCount, localCount, query, modeFilter, loading,
+    view, installedCount, discoverCount, localCount, query, modeFilter, loading, updatableCount,
     appPluginsDir, repoUrl, submitUrl, isDark, controller,
-    onViewChange, onQueryChange, onModeFilterChange, onToggleBatchMode, onRefresh,
+    onViewChange, onQueryChange, onModeFilterChange, onToggleBatchMode, onUpdateAll, onRefresh,
   } = props;
+  const updatingProgress = controller.batchProgress?.kind === 'update' ? controller.batchProgress : null;
+  const showUpdateAll = updatableCount > 0 || Boolean(updatingProgress);
 
   const viewOptions: StudioSegmentedOption<HostThemeViewId>[] = [
     { value: 'installed', label: s.hostThemeTabInstalled, icon: <PackageCheck size={13} />, count: installedCount },
@@ -221,6 +227,29 @@ export const HostThemesCommandBar: React.FC<HostThemesCommandBarProps> = (props)
       />
 
       <div className="order-2 ml-auto flex shrink-0 items-center gap-1.5 @4xl:order-3 @4xl:ml-0">
+        {showUpdateAll && (
+          <button
+            type="button"
+            disabled={Boolean(controller.busyKey) || Boolean(controller.batchProgress)}
+            onClick={onUpdateAll}
+            className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-amber-500/45 bg-amber-500/12 px-2.5 text-xs font-semibold text-amber-700 transition-colors hover:bg-amber-500/20 disabled:pointer-events-none disabled:opacity-55 dark:border-amber-400/40 dark:bg-amber-400/15 dark:text-amber-300 dark:hover:bg-amber-400/25"
+          >
+            {updatingProgress ? (
+              <Loader2 size={13} className="shrink-0 animate-spin" />
+            ) : (
+              <ArrowUpCircle size={13} className="shrink-0" />
+            )}
+            <span>
+              {updatingProgress
+                ? t('hostThemeUpdatingProgress', {
+                    done: String(updatingProgress.done),
+                    total: String(updatingProgress.total),
+                  })
+                : t('hostThemeUpdateAllBtn', { count: String(updatableCount) })}
+            </span>
+          </button>
+        )}
+
         <StudioButton
           size="sm"
           variant="outlined"
