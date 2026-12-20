@@ -8,25 +8,37 @@ import (
 	"strings"
 )
 
-// DetectSystemChineseLocale 检测当前操作系统首选界面语言是否为中文（zh-*）。
-// Antigravity App 开启 enable-i18n 后默认跟随系统语言展示中文或英文。
-func DetectSystemChineseLocale() bool {
+// DetectSystemLocaleTag 检测当前操作系统首选界面语言的规范 BCP 47 标签（如 "zh-CN"、"ja-JP"、"en-US"）。
+// 无法检测时返回空串，由调用方回退至 "en"。
+func DetectSystemLocaleTag() string {
 	if envLocale := firstNonEmptyEnv("LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"); envLocale != "" {
-		return isChineseLocaleTag(envLocale)
+		if norm := NormalizeLocaleTag(envLocale); norm != "" {
+			return norm
+		}
 	}
 	if runtime.GOOS == "darwin" {
 		if out, err := exec.Command("defaults", "read", "-g", "AppleLanguages").Output(); err == nil {
 			if first := parseAppleLanguagesFirst(string(out)); first != "" {
-				return isChineseLocaleTag(first)
+				if norm := NormalizeLocaleTag(first); norm != "" {
+					return norm
+				}
 			}
 		}
 	}
 	if runtime.GOOS == "windows" {
 		if out, err := exec.Command("powershell", "-NoProfile", "-Command", "(Get-UICulture).Name").Output(); err == nil {
-			return isChineseLocaleTag(strings.TrimSpace(string(out)))
+			if norm := NormalizeLocaleTag(strings.TrimSpace(string(out))); norm != "" {
+				return norm
+			}
 		}
 	}
-	return false
+	return ""
+}
+
+// DetectSystemChineseLocale 检测当前操作系统首选界面语言是否为中文（zh-*）。
+// Antigravity App 开启 enable-i18n 后默认跟随系统语言展示中文或英文。
+func DetectSystemChineseLocale() bool {
+	return isChineseLocaleTag(DetectSystemLocaleTag())
 }
 
 // ReadHostI18nEnabled 只读检查 Antigravity App 的 app_storage.json 中是否手动开启了 enable-i18n。

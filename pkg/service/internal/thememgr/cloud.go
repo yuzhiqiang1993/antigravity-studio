@@ -29,10 +29,7 @@ var (
 )
 
 func (s *Service) studioLocaleCode() string {
-	if s.studioUsesChinese() {
-		return "zh-CN"
-	}
-	return "en-US"
+	return s.studioLocaleTag()
 }
 
 func (s *Service) anonymousInstallID() string {

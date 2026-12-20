@@ -134,6 +134,7 @@ studioctl theme uninstall --target host <pack_id> --confirm --json
 ```
 提示：
 - 双模式主题同时包含浅色和暗色变体时，激活前优先确认用户想要浅色还是暗色，通过 `--mode light|dark`（或 MCP `mode` 参数）指定；
+- 主题多语言仅支持中文（`zh-CN`）与英文（`en`），可在 `manifest.i18n` 中同时声明 `en` 和 `zh-CN` 的 `displayName`、`description` 与 `labels`（按 `light` / `dark` 指定），安装后会自动离线随 Studio 与宿主语言切换；
 - 激活宿主主题后会同步更新 Antigravity 宿主配置，若 Antigravity App 正在运行，按 `⌘R` 重载窗口或重新打开即可看到新主题；
 - MCP 对应工具：`studio_theme_list`、`studio_theme_community_list`、`studio_theme_community_install`、`studio_theme_activate_host`、`studio_theme_apply`、`studio_theme_save`、`studio_theme_validate`、`studio_theme_install`、`studio_theme_pack`、`studio_theme_export_app`、`studio_theme_uninstall`。
 

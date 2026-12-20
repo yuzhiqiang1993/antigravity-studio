@@ -25,7 +25,7 @@ type Service struct {
 	OpContext          func() context.Context
 }
 
-func (s *Service) hostUsesChinese() bool {
+func (s *Service) hostLocaleTag() string {
 	var expEnabled bool
 	var overrides map[string]bool
 	if s.Config != nil {
@@ -38,25 +38,30 @@ func (s *Service) hostUsesChinese() bool {
 	if s.HostAppStoragePath != nil {
 		appStoragePath = s.HostAppStoragePath()
 	}
-	return themes.ResolveHostUsesChinese(expEnabled, overrides, appStoragePath)
+	return themes.ResolveHostLocaleTag(expEnabled, overrides, appStoragePath)
 }
 
-func (s *Service) studioUsesChinese() bool {
+func (s *Service) studioLocaleTag() string {
 	if s.Config == nil {
-		return true
+		return "zh-CN"
 	}
 	if snap := s.Config.ReadOnlySnapshot(); snap != nil {
-		return !model.IsEnglishLanguage(snap.Language)
+		if norm := themes.NormalizeLocaleTag(snap.Language); norm != "" {
+			return norm
+		}
+		if model.IsEnglishLanguage(snap.Language) {
+			return "en-US"
+		}
 	}
-	return true
+	return "zh-CN"
 }
 
-// SyncInstalledHostThemeLabels 让已安装的精选主题在 Antigravity 预设下拉框里自动跟随当前宿主语言（中/英文）。
+// SyncInstalledHostThemeLabels 让已安装的带 i18n 主题在 Antigravity 预设下拉框里自动跟随当前宿主语言。
 func (s *Service) SyncInstalledHostThemeLabels() {
 	if s.Paths == nil {
 		return
 	}
-	if updated, err := themes.SyncInstalledPresetLabels(s.Paths.AntigravityPluginsDir(), s.hostUsesChinese()); err == nil && updated > 0 {
+	if updated, err := themes.SyncInstalledHostLabels(s.Paths.AntigravityPluginsDir(), s.hostLocaleTag()); err == nil && updated > 0 {
 		s.notifyChanged()
 	}
 }
@@ -70,25 +75,39 @@ func (s *Service) ListThemes() model.ThemeCatalogSnapshot {
 		discoverPlugins = s.Config.Get().ThemeProfile.IsDiscoverAppPluginsEnabled()
 	}
 	if discoverPlugins {
-		_, _ = themes.SyncInstalledPresetLabels(pluginsDir, s.hostUsesChinese())
+		_, _ = themes.SyncInstalledHostLabels(pluginsDir, s.hostLocaleTag())
 	}
 
+	studioLocale := s.studioLocaleTag()
 	packs, warnings := themes.ScanEmbeddedPresets()
-	studioZH := s.studioUsesChinese()
+	presetI18nByID := make(map[string]map[string]model.ThemeLocaleEntry, len(packs))
 	for i := range packs {
-		themes.LocalizePresetSummary(&packs[i], studioZH)
+		if len(packs[i].I18n) > 0 {
+			presetI18nByID[strings.ToLower(packs[i].PackID)] = packs[i].I18n
+		}
+		themes.LocalizePackSummary(&packs[i], studioLocale)
 	}
 	hostState := s.readHostActiveState()
 	localPacks, localWarnings := themes.ScanRoot(themesDir, model.ThemeSourcePack)
+	for i := range localPacks {
+		themes.LocalizePackSummary(&localPacks[i], studioLocale)
+	}
 	installedByID := make(map[string]model.ThemePackSummary)
 	installedByUID := make(map[string]model.ThemePackSummary)
 	if discoverPlugins {
 		pluginPacks, pluginWarnings := themes.ScanRoot(pluginsDir, model.ThemeSourceAntigravityPlugin)
 		for i := range pluginPacks {
+			if len(pluginPacks[i].I18n) == 0 {
+				if presetI18n, ok := presetI18nByID[strings.ToLower(pluginPacks[i].PackID)]; ok {
+					pluginPacks[i].I18n = themes.CloneThemeI18n(presetI18n)
+					_, _ = themes.SyncPackHostLabelsForLocale(pluginPacks[i].Directory, s.hostLocaleTag(), presetI18n, true)
+				}
+			}
 			pluginPacks[i].InstalledInApp = true
 			activeMode := themes.PackActiveHostMode(pluginPacks[i], hostState)
 			pluginPacks[i].ActiveInHost = activeMode != ""
 			pluginPacks[i].ActiveHostMode = activeMode
+			themes.LocalizePackSummary(&pluginPacks[i], studioLocale)
 			installedByID[strings.ToLower(pluginPacks[i].PackID)] = pluginPacks[i]
 			if uid := themes.NormalizeThemeUID(pluginPacks[i].UID); uid != "" {
 				installedByUID[uid] = pluginPacks[i]
@@ -230,7 +249,7 @@ func (s *Service) ExportToAntigravity(source, packID string) (model.ThemeExportT
 		return model.ThemeExportToAppResult{}, errors.New("该主题已位于 Antigravity 插件目录中，无需重复导出")
 	}
 	if normSource == model.ThemeSourcePreset {
-		res, err := themes.ExportEmbeddedPresetToDirectoryForLocale(packID, s.Paths.AntigravityPluginsDir(), s.hostUsesChinese())
+		res, err := themes.ExportEmbeddedPresetToDirectoryForLocale(packID, s.Paths.AntigravityPluginsDir(), s.hostLocaleTag())
 		if err != nil {
 			return model.ThemeExportToAppResult{}, err
 		}
@@ -241,7 +260,7 @@ func (s *Service) ExportToAntigravity(source, packID string) (model.ThemeExportT
 	if normSource == "" {
 		normSource = model.ThemeSourcePack
 		if _, err := s.resolvePackDirectory(model.ThemeSourcePack, packID); err != nil && themes.IsEmbeddedPreset(packID) {
-			res, presetErr := themes.ExportEmbeddedPresetToDirectoryForLocale(packID, s.Paths.AntigravityPluginsDir(), s.hostUsesChinese())
+			res, presetErr := themes.ExportEmbeddedPresetToDirectoryForLocale(packID, s.Paths.AntigravityPluginsDir(), s.hostLocaleTag())
 			if presetErr != nil {
 				return model.ThemeExportToAppResult{}, presetErr
 			}
@@ -423,14 +442,19 @@ func (s *Service) GetEditablePack(source, packID string) (model.EditableThemePac
 		if err != nil {
 			return model.EditableThemePack{}, err
 		}
-		themes.LocalizeEditablePresetPack(&pack, s.hostUsesChinese())
+		themes.LocalizeEditablePack(&pack, s.studioLocaleTag(), nil)
 		return pack, nil
 	}
 	packDir, err := s.resolvePackDirectory(normSource, packID)
 	if err != nil {
 		return model.EditableThemePack{}, err
 	}
-	return themes.LoadEditableDirectory(packDir, normSource, strings.TrimSpace(packID))
+	pack, err := themes.LoadEditableDirectory(packDir, normSource, strings.TrimSpace(packID))
+	if err != nil {
+		return model.EditableThemePack{}, err
+	}
+	themes.LocalizeEditablePack(&pack, s.studioLocaleTag(), nil)
+	return pack, nil
 }
 
 // ListPresetWallpapers 返回内置精选包自带的动态 SVG 壁纸目录，供主题工坊自由混搭。

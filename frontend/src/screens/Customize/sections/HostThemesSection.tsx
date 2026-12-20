@@ -7,6 +7,7 @@ import { notify } from '../../../stores/useNotificationStore';
 import { useThemeWorkbenchStore } from '../../../stores/useThemeWorkbenchStore';
 import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioInlineAlert } from '../../../components/ui/StudioInlineAlert';
+import { collectThemeSearchTexts, resolveLocalizedThemeText } from '../../../domain/theme/locale';
 import { HostThemeCard } from '../components/HostThemeCard';
 import {
   HostThemesCommandBar,
@@ -28,7 +29,13 @@ function matchesMode(item: { has_light: boolean; has_dark: boolean }, filter: Th
 
 function matchesPackQuery(pack: ThemePackSummary, q: string): boolean {
   if (!q) return true;
-  const hay = [pack.display_name, pack.pack_id, pack.uid, pack.slug, pack.description, pack.author_name, ...(pack.tags ?? [])]
+  const hay = [
+    ...collectThemeSearchTexts(pack),
+    pack.pack_id,
+    pack.uid,
+    pack.slug,
+    pack.author_name,
+  ]
     .filter(Boolean)
     .join(' ')
     .toLowerCase();
@@ -38,14 +45,12 @@ function matchesPackQuery(pack: ThemePackSummary, q: string): boolean {
 function matchesCommunityQuery(item: CommunityThemeItem, q: string): boolean {
   if (!q) return true;
   const hay = [
-    item.display_name,
+    ...collectThemeSearchTexts(item),
     item.id,
     item.uid,
     item.slug,
-    item.description,
     item.author_name,
     item.author_github,
-    ...(item.tags ?? []),
   ]
     .filter(Boolean)
     .join(' ')
@@ -86,7 +91,7 @@ function PackGridView({
   onGoDiscover: () => void;
   onResetFilters: () => void;
 }) {
-  const { s } = useTranslation();
+  const { s, language } = useTranslation();
 
   if (packs.length > 0) {
     return (
@@ -94,6 +99,7 @@ function PackGridView({
         {packs.map((pack) => {
           const matchedCommunity = communityByUid.get(pack.pack_id.toLowerCase());
           const selKey = packBatchKey(pack);
+          const { displayName } = resolveLocalizedThemeText(pack, language, pack.pack_id);
           return (
             <HostThemeCard
               key={`${pack.source}:${pack.uid || pack.pack_id}`}
@@ -107,7 +113,7 @@ function PackGridView({
               onPreview={(p) => void controller.openPackInWorkbench(p)}
               onInstallToHost={(p) => void controller.installPackToHost(p)}
               onActivateHostTheme={(p, mode) =>
-                void controller.activateHostTheme(p.source, p.pack_id, p.display_name, mode)
+                void controller.activateHostTheme(p.source, p.pack_id, displayName, mode)
               }
               onUpdateFromCommunity={(item) => void controller.installCommunityTheme(item)}
               onExportArchive={(p) => void controller.exportPackArchive(p)}

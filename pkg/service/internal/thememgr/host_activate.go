@@ -64,6 +64,13 @@ func (s *Service) ActivateHostTheme(source, packID, preferredMode string) (model
 	if err != nil {
 		return model.ThemeActivateHostResult{}, err
 	}
+	if loaded, loadErr := themes.LoadEditableDirectory(packDir, model.ThemeSourceAntigravityPlugin, targetPackID); loadErr == nil {
+		if len(loaded.Manifest.I18n) > 0 {
+			if name, _ := themes.ResolveLocalizedPackTexts(loaded.Manifest.I18n, res.DisplayName, "", s.studioLocaleTag()); name != "" {
+				res.DisplayName = name
+			}
+		}
+	}
 	s.notifyChanged()
 	return res, nil
 }

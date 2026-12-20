@@ -12,6 +12,7 @@ import { useTranslation } from '../../../../i18n';
 import { StudioApi } from '../../../../ipc/bindings';
 import { notify } from '../../../../stores/useNotificationStore';
 import { useThemeWorkbenchStore, type ThemeDraftSnapshot } from '../../../../stores/useThemeWorkbenchStore';
+import { resolveLocalizedThemeText } from '../../../../domain/theme/locale';
 import {
   buildPairedVariant,
   createBlankDraftSnapshot,
@@ -51,7 +52,7 @@ function useWorkbenchRuntimeEffects() {
 }
 
 function useHostPluginGalleryActions(setBusyKey: (k: string | null) => void) {
-  const { t, s } = useTranslation();
+  const { t, s, language } = useTranslation();
 
   const installPackToHost = useCallback(
     async (pack: ThemePackSummary) => {
@@ -107,7 +108,7 @@ function useHostPluginGalleryActions(setBusyKey: (k: string | null) => void) {
 
   const uninstallHostTheme = useCallback(
     (pack: ThemePackSummary) => {
-      const label = pack.display_name || pack.pack_id;
+      const label = resolveLocalizedThemeText(pack, language, pack.pack_id).displayName;
       notify.confirm({
         title: s.hostThemeUninstallTitle,
         message: t('hostThemeUninstallMsg', { name: label }),
@@ -131,7 +132,7 @@ function useHostPluginGalleryActions(setBusyKey: (k: string | null) => void) {
         },
       });
     },
-    [s, setBusyKey, t],
+    [language, s, setBusyKey, t],
   );
 
   const revealDirectory = useCallback(

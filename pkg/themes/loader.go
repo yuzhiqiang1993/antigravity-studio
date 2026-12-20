@@ -14,17 +14,18 @@ import (
 )
 
 type rawPluginManifest struct {
-	Name        string                     `json:"name"`
-	StudioUID   string                     `json:"studioUid"`
-	StudioSlug  string                     `json:"studioSlug"`
-	DisplayName string                     `json:"displayName"`
-	Description string                     `json:"description"`
-	Version     string                     `json:"version"`
-	Author      model.ThemeAuthorField     `json:"author"`
-	Homepage    string                     `json:"homepage"`
-	Repository  model.ThemeRepositoryField `json:"repository"`
-	Logo        string                     `json:"logo"`
-	Tags        []string                   `json:"tags"`
+	Name        string                            `json:"name"`
+	StudioUID   string                            `json:"studioUid"`
+	StudioSlug  string                            `json:"studioSlug"`
+	DisplayName string                            `json:"displayName"`
+	Description string                            `json:"description"`
+	Version     string                            `json:"version"`
+	Author      model.ThemeAuthorField            `json:"author"`
+	Homepage    string                            `json:"homepage"`
+	Repository  model.ThemeRepositoryField        `json:"repository"`
+	Logo        string                            `json:"logo"`
+	Tags        []string                          `json:"tags"`
+	I18n        map[string]model.ThemeLocaleEntry `json:"i18n,omitempty"`
 }
 
 type rawThemeWallpapers struct {
@@ -337,6 +338,13 @@ func parseManifestBytes(
 			logo = ""
 		}
 	}
+	if len(raw.I18n) > 0 {
+		for k := range raw.I18n {
+			if NormalizeLocaleTag(k) == "" {
+				warnings = append(warnings, fmt.Sprintf("plugin.json i18n 包含不受支持的语言 %q（仅支持中文 zh-CN 与英文 en），已忽略", k))
+			}
+		}
+	}
 	manifest := model.ThemePackManifest{
 		Name:        name,
 		UID:         NormalizeThemeUID(raw.StudioUID),
@@ -350,6 +358,7 @@ func parseManifestBytes(
 		Repository:  safeHTTPURL(raw.Repository.URL),
 		Logo:        logo,
 		Tags:        cleanTags(raw.Tags),
+		I18n:        SanitizeThemeI18n(raw.I18n),
 	}
 	return manifest, warnings, nil
 }
@@ -448,21 +457,23 @@ func buildPackSummary(
 	variants []parsedVariant,
 ) model.ThemePackSummary {
 	summary := model.ThemePackSummary{
-		Source:      source,
-		PackID:      packID,
-		UID:         manifest.UID,
-		Slug:        manifest.Slug,
-		Name:        manifest.Name,
-		DisplayName: manifest.DisplayName,
-		Description: manifest.Description,
-		Version:     manifest.Version,
-		AuthorName:  manifest.AuthorName,
-		AuthorURL:   manifest.AuthorURL,
-		Homepage:    manifest.Homepage,
-		Repository:  manifest.Repository,
-		Tags:        manifest.Tags,
-		Directory:   packDir,
-		Themes:      make([]model.ThemeVariantSummary, 0, len(variants)),
+		Source:        source,
+		PackID:        packID,
+		UID:           manifest.UID,
+		Slug:          manifest.Slug,
+		Name:          manifest.Name,
+		DisplayName:   manifest.DisplayName,
+		Description:   manifest.Description,
+		Version:       manifest.Version,
+		AuthorName:    manifest.AuthorName,
+		AuthorURL:     manifest.AuthorURL,
+		Homepage:      manifest.Homepage,
+		Repository:    manifest.Repository,
+		Tags:          manifest.Tags,
+		Directory:     packDir,
+		I18n:          CloneThemeI18n(manifest.I18n),
+		SearchAliases: CollectI18nSearchAliases(manifest.I18n, manifest.DisplayName, manifest.Description),
+		Themes:        make([]model.ThemeVariantSummary, 0, len(variants)),
 	}
 	for _, v := range variants {
 		summary.Themes = append(summary.Themes, v.summary)

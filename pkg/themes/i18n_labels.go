@@ -9,114 +9,70 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-type presetLocalizedMeta struct {
-	LabelZH       string
-	LabelEN       string
-	DisplayNameZH string
-	DisplayNameEN string
-	DescriptionZH string
-	DescriptionEN string
-}
-
-// curatedPresetI18n 维护内置精选主题的中英文名称与简介；安装到 Antigravity 时按宿主语言写入对应的单语 label。
-var curatedPresetI18n = map[string]presetLocalizedMeta{
-	"antigravity-studio": {
-		LabelZH:       "Antigravity Studio",
-		LabelEN:       "Antigravity Studio",
-		DisplayNameZH: "Antigravity Studio",
-		DisplayNameEN: "Antigravity Studio",
-		DescriptionZH: "复刻 Studio 自身极简白与深空蓝双模式色板，背景融入品牌电路 A 字徽标和轻柔脉冲光点。",
-		DescriptionEN: "Mirrors Studio's signature clean-white and deep-slate palettes with the brand circuit-A emblem and subtle pulse trails.",
-	},
-	"sakura-washi": {
-		LabelZH:       "樱雪和纸",
-		LabelEN:       "Sakura Washi",
-		DisplayNameZH: "樱雪和纸",
-		DisplayNameEN: "Sakura Washi",
-		DescriptionZH: "暖白宣纸底色，顶部垂着两枝水彩樱花，配色偏柔，参考了 Rosé Pine Dawn。",
-		DescriptionEN: "Warm washi paper with soft sakura branches overhead, inspired by Rosé Pine Dawn.",
-	},
-	"latte-cloud": {
-		LabelZH:       "拿铁云窗",
-		LabelEN:       "Latte Cloud",
-		DisplayNameZH: "拿铁云窗",
-		DisplayNameEN: "Latte Cloud",
-		DescriptionZH: "Catppuccin Latte 风格的雾灰底色，配晴天积云插画，白天看着不刺眼。",
-		DescriptionEN: "Soft misty grey palette inspired by Catppuccin Latte with sunny clouds, easy on the eyes.",
-	},
-	"matcha-mist": {
-		LabelZH:       "抹茶晨雾",
-		LabelEN:       "Matcha Mist",
-		DisplayNameZH: "抹茶晨雾",
-		DisplayNameEN: "Matcha Mist",
-		DescriptionZH: "米白纸底配晨雾竹林，走 Everforest Light 路子，适合长时间看代码。",
-		DescriptionEN: "Warm cream paper with misty bamboo groves, following Everforest Light for long reading sessions.",
-	},
-	"nordic-snow": {
-		LabelZH:       "初雪极境",
-		LabelEN:       "Nordic Snow",
-		DisplayNameZH: "初雪极境",
-		DisplayNameEN: "Nordic Snow",
-		DescriptionZH: "日夜双模式：白天是浅灰蓝的北欧雪岭，晚上切到深蓝极夜，带动态极光和落雪。",
-		DescriptionEN: "Light & Dark pair: pale Nordic snow ridges by day, animated aurora and snowfall by night.",
-	},
-	"floating-greenhouse": {
-		LabelZH:       "浮空温室",
-		LabelEN:       "Floating Greenhouse",
-		DisplayNameZH: "浮空温室",
-		DisplayNameEN: "Floating Greenhouse",
-		DescriptionZH: "像素风浮空玻璃温室，自带日夜两套配色：白天晴空流云，夜里星空萤火。",
-		DescriptionEN: "16-bit pixel floating greenhouse in Light and Dark: drifting clouds by day, fireflies by night.",
-	},
-	"porcelain-ink": {
-		LabelZH:       "青花山岚",
-		LabelEN:       "Porcelain Ink",
-		DisplayNameZH: "青花山岚",
-		DisplayNameEN: "Porcelain Ink",
-		DescriptionZH: "水墨青花日夜双模式，白天是宣纸釉青，夜里是月下墨山，比较素净。",
-		DescriptionEN: "Porcelain-blue ink wash in Light and Dark: glazed paper daylight and moonlit ink peaks.",
-	},
-	"kyoto-midnight-rain": {
-		LabelZH:       "京都夜雨",
-		LabelEN:       "Kyoto Midnight Rain",
-		DisplayNameZH: "京都夜雨",
-		DisplayNameEN: "Kyoto Midnight Rain",
-		DescriptionZH: "深夜雨幕配暖黄灯笼和飘落的樱花，暗色偏温润，晚上看屏幕很舒服。",
-		DescriptionEN: "Midnight shrine rain with warm amber lanterns and drifting petals on a soft dark canvas.",
-	},
-	"abyssal-biolume": {
-		LabelZH:       "深渊荧光",
-		LabelEN:       "Abyssal Biolume",
-		DisplayNameZH: "深渊荧光",
-		DisplayNameEN: "Abyssal Biolume",
-		DescriptionZH: "深海青蓝暗底，背景有游动的荧光水母和光束，整体偏冷色调。",
-		DescriptionEN: "Deep-sea blue-teal dark theme with glowing jellyfish and drifting caustic light beams.",
-	},
-	"sunken-dragon": {
-		LabelZH:       "沉渊火龙",
-		LabelEN:       "Sunken Dragon",
-		DisplayNameZH: "沉渊火龙",
-		DisplayNameEN: "Sunken Dragon",
-		DescriptionZH: "偏 Monokai 风格的深炭黑配色，熔岩橙红做高亮，背景画着古堡和喷火巨龙。",
-		DescriptionEN: "Monokai-inspired charcoal dark palette with lava-orange accents, citadel silhouettes, and dragon fire.",
-	},
-}
-
-// ResolveHostThemeLabel 返回指定精选主题在目标语言下应写入 Antigravity 预设下拉框的标签名。
-func ResolveHostThemeLabel(packID string, useChinese bool) (string, bool) {
-	meta, ok := curatedPresetI18n[SanitizePackID(packID)]
-	if !ok {
+// ResolveHostThemeLabel 返回指定内置精选主题在目标语言（en / zh-CN）下应写入 Antigravity 下拉框的标签名。
+// 数据完全来自内嵌主题包自身的 plugin.json.i18n，不维护硬编码映射表。
+func ResolveHostThemeLabel(packID, targetLocale string) (string, bool) {
+	loaded, err := loadEmbeddedPack(packID)
+	if err != nil || len(loaded.manifest.I18n) == 0 {
 		return "", false
 	}
-	if useChinese {
-		return meta.LabelZH, true
+	mode := "dark"
+	variantID := ""
+	if len(loaded.variants) > 0 {
+		mode = loaded.variants[0].variant.Mode
+		variantID = loaded.variants[0].variant.ID
 	}
-	return meta.LabelEN, true
+	if lbl := ResolveLocalizedVariantLabel(loaded.manifest.I18n, variantID, mode, "", targetLocale); lbl != "" {
+		return lbl, true
+	}
+	return "", false
 }
 
-// SyncInstalledPresetLabels 将已安装在 Antigravity 插件目录中的内置精选主题标签与当前宿主语言对齐。
-// 仅更新未经用户改名的精选预设（原 label 匹配中文名或英文名），绝不覆盖用户自定义名称。
-func SyncInstalledPresetLabels(pluginsRoot string, useChinese bool) (int, error) {
+// LocalizePackSummary 根据目标语言（en / zh-CN），使用主题包自带 plugin.json.i18n 动态本地化摘要展示字段。
+// 仅在内存态调整 DisplayName / Description / SearchAliases，不改写磁盘文件，不包含任何硬编码预设表。
+func LocalizePackSummary(summary *model.ThemePackSummary, targetLocale string) {
+	if summary == nil || len(summary.I18n) == 0 {
+		return
+	}
+	summary.SearchAliases = CollectI18nSearchAliases(summary.I18n, summary.DisplayName, summary.Description)
+	display, desc := ResolveLocalizedPackTexts(summary.I18n, summary.DisplayName, summary.Description, targetLocale)
+	if display != "" {
+		summary.DisplayName = display
+	}
+	if desc != "" {
+		summary.Description = desc
+	}
+}
+
+// LocalizeEditablePack 在主题工坊打开主题包时，按目标语言对齐展示名、简介与默认变体标签。
+func LocalizeEditablePack(pack *model.EditableThemePack, targetLocale string, overlayI18n map[string]model.ThemeLocaleEntry) {
+	if pack == nil {
+		return
+	}
+	i18n := MergeThemeI18n(pack.Manifest.I18n, overlayI18n)
+	if len(i18n) == 0 {
+		return
+	}
+	pack.Manifest.I18n = i18n
+	display, desc := ResolveLocalizedPackTexts(i18n, pack.Manifest.DisplayName, pack.Manifest.Description, targetLocale)
+	if display != "" {
+		pack.Manifest.DisplayName = display
+	}
+	if desc != "" {
+		pack.Manifest.Description = desc
+	}
+	knownLabels := CollectAllKnownLabels(i18n, pack.Manifest.DisplayName)
+	for i := range pack.Variants {
+		targetLabel := ResolveLocalizedVariantLabel(i18n, pack.Variants[i].ID, pack.Variants[i].Mode, pack.Variants[i].Label, targetLocale)
+		if targetLabel != "" && (len(knownLabels) == 0 || matchesAnyLabel(pack.Variants[i].Label, knownLabels)) {
+			pack.Variants[i].Label = targetLabel
+		}
+	}
+}
+
+// SyncInstalledHostLabels 遍历 Antigravity 插件目录，使所有携带 i18n 字典的纯主题插件
+// 的宿主 preset label 与当前宿主语言对齐。仅更新未经用户手工改名的默认标签，绝不破坏用户自定义名称。
+func SyncInstalledHostLabels(pluginsRoot, hostLocale string) (int, error) {
 	entries, err := os.ReadDir(pluginsRoot)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -135,44 +91,37 @@ func SyncInstalledPresetLabels(pluginsRoot string, useChinese bool) (int, error)
 		}
 		packID := SanitizePackID(entry.Name())
 		manifest, _, _ := readManifest(packDir, packID)
-		presetKey := resolveOfficialPresetLocaleKey(packID, manifest)
-		meta, ok := curatedPresetI18n[presetKey]
-		if !ok {
+		if len(manifest.I18n) == 0 {
 			continue
 		}
-		changed, syncErr := applyLocalizedPresetMetadata(packDir, meta, useChinese, true)
-		if syncErr != nil {
-			continue
-		}
-		if changed {
+		changed, syncErr := SyncPackHostLabelsForLocale(packDir, hostLocale, manifest.I18n, true)
+		if syncErr == nil && changed {
 			updated++
 		}
 	}
 	return updated, nil
 }
 
-func resolveOfficialPresetLocaleKey(packID string, manifest model.ThemePackManifest) string {
-	if uid := NormalizeThemeUID(manifest.UID); uid != "" {
-		scope, slug, ok := strings.Cut(uid, "/")
-		if ok && scope == "yuzhiqiang1993" {
-			return slug
-		}
-		return ""
+// SyncPackHostLabelsForLocale 按目标宿主语言更新单个主题包的 themes/*.json 预设 label，
+// 并将规范化后的中英文 i18n 字典持久化到 plugin.json 中（确保离线切换零丢失）。
+func SyncPackHostLabelsForLocale(
+	packDir, hostLocale string,
+	extraI18n map[string]model.ThemeLocaleEntry,
+	onlyIfDefault bool,
+) (bool, error) {
+	packID := SanitizePackID(filepath.Base(packDir))
+	manifest, _, err := readManifest(packDir, packID)
+	if err != nil {
+		return false, err
 	}
-	return packID
-}
-
-func applyLocalizedPresetMetadata(packDir string, meta presetLocalizedMeta, useChinese bool, onlyIfDefault bool) (bool, error) {
-	targetLabel := meta.LabelEN
-	targetDisplay := meta.DisplayNameEN
-	targetDesc := meta.DescriptionEN
-	if useChinese {
-		targetLabel = meta.LabelZH
-		targetDisplay = meta.DisplayNameZH
-		targetDesc = meta.DescriptionZH
+	mergedI18n := MergeThemeI18n(manifest.I18n, extraI18n)
+	if len(mergedI18n) == 0 {
+		return false, nil
 	}
 
+	knownLabels := CollectAllKnownLabels(mergedI18n, manifest.DisplayName)
 	changed := false
+
 	themesDir := filepath.Join(packDir, "themes")
 	entries, err := os.ReadDir(themesDir)
 	if err != nil {
@@ -187,39 +136,55 @@ func applyLocalizedPresetMetadata(packDir string, meta presetLocalizedMeta, useC
 			continue
 		}
 		filePath := filepath.Join(themesDir, entry.Name())
-		fileChanged, rewriteErr := rewriteThemeFileLabel(filePath, meta, targetLabel, onlyIfDefault)
-		if rewriteErr != nil {
-			return changed, rewriteErr
+		fileChanged, rwErr := rewriteThemeFileLabelByI18n(filePath, mergedI18n, hostLocale, knownLabels, onlyIfDefault)
+		if rwErr != nil {
+			return changed, rwErr
 		}
 		if fileChanged {
 			changed = true
 		}
 	}
 
-	manifestChanged, err := rewritePluginManifestLocale(filepath.Join(packDir, "plugin.json"), meta, targetDisplay, targetDesc, onlyIfDefault)
+	manifestChanged, err := persistManifestI18nAndLocale(filepath.Join(packDir, "plugin.json"), mergedI18n, hostLocale, onlyIfDefault)
 	if err != nil {
 		return changed, err
 	}
 	return changed || manifestChanged, nil
 }
 
-func rewriteThemeFileLabel(filePath string, meta presetLocalizedMeta, targetLabel string, onlyIfDefault bool) (bool, error) {
+func rewriteThemeFileLabelByI18n(
+	filePath string,
+	i18n map[string]model.ThemeLocaleEntry,
+	targetLocale string,
+	knownLabels []string,
+	onlyIfDefault bool,
+) (bool, error) {
 	rawBytes, err := os.ReadFile(filePath)
 	if err != nil {
 		return false, err
 	}
-	var doc rawThemeFile
-	if err := json.Unmarshal(StripJSONC(rawBytes), &doc); err != nil {
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(StripJSONC(rawBytes), &doc); err != nil || doc == nil {
 		return false, err
 	}
-	cur := strings.TrimSpace(doc.Label)
-	if cur == targetLabel {
+	var curID, curMode, curLabel string
+	_ = json.Unmarshal(doc["id"], &curID)
+	_ = json.Unmarshal(doc["mode"], &curMode)
+	_ = json.Unmarshal(doc["label"], &curLabel)
+	curLabel = strings.TrimSpace(curLabel)
+
+	targetLabel := ResolveLocalizedVariantLabel(i18n, curID, curMode, curLabel, targetLocale)
+	if targetLabel == "" || curLabel == targetLabel {
 		return false, nil
 	}
-	if onlyIfDefault && !isKnownPresetLabel(cur, meta) {
+	if onlyIfDefault && !matchesAnyLabel(curLabel, knownLabels) {
 		return false, nil
 	}
-	doc.Label = targetLabel
+	encLabel, err := json.Marshal(targetLabel)
+	if err != nil {
+		return false, err
+	}
+	doc["label"] = encLabel
 	encoded, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
 		return false, err
@@ -230,7 +195,12 @@ func rewriteThemeFileLabel(filePath string, meta presetLocalizedMeta, targetLabe
 	return true, nil
 }
 
-func rewritePluginManifestLocale(manifestPath string, meta presetLocalizedMeta, targetDisplay, targetDesc string, onlyIfDefault bool) (bool, error) {
+func persistManifestI18nAndLocale(
+	manifestPath string,
+	mergedI18n map[string]model.ThemeLocaleEntry,
+	hostLocale string,
+	onlyIfDefault bool,
+) (bool, error) {
 	rawBytes, err := os.ReadFile(manifestPath)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -238,30 +208,49 @@ func rewritePluginManifestLocale(manifestPath string, meta presetLocalizedMeta, 
 		}
 		return false, err
 	}
-	manifest, _, err := parseManifestBytes(rawBytes, "", nil)
-	if err != nil {
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(StripJSONC(rawBytes), &doc); err != nil || doc == nil {
 		return false, err
 	}
-	curDisplay := strings.TrimSpace(manifest.DisplayName)
-	curDesc := strings.TrimSpace(manifest.Description)
-	if onlyIfDefault && !isKnownPresetDisplayName(curDisplay, meta) {
+	changed := false
+
+	var existingI18n map[string]model.ThemeLocaleEntry
+	if rawI18n, ok := doc["i18n"]; ok {
+		_ = json.Unmarshal(rawI18n, &existingI18n)
+	}
+	sanitizedExisting := SanitizeThemeI18n(existingI18n)
+	if !i18nMapsEqual(sanitizedExisting, mergedI18n) {
+		encI18n, encErr := json.Marshal(mergedI18n)
+		if encErr != nil {
+			return false, encErr
+		}
+		doc["i18n"] = encI18n
+		changed = true
+	}
+
+	var curDisplay, curDesc string
+	_ = json.Unmarshal(doc["displayName"], &curDisplay)
+	_ = json.Unmarshal(doc["description"], &curDesc)
+	curDisplay = strings.TrimSpace(curDisplay)
+	curDesc = strings.TrimSpace(curDesc)
+	targetDisplay, targetDesc := ResolveLocalizedPackTexts(mergedI18n, curDisplay, curDesc, hostLocale)
+	knownNames := CollectAllKnownLabels(mergedI18n)
+	canUpdateDisplay := !onlyIfDefault || curDisplay == "" || matchesKnownDisplayName(curDisplay, knownNames)
+	if canUpdateDisplay && targetDisplay != "" && curDisplay != targetDisplay {
+		if enc, encErr := json.Marshal(targetDisplay); encErr == nil {
+			doc["displayName"] = enc
+			changed = true
+		}
+	}
+	if canUpdateDisplay && targetDesc != "" && curDesc != targetDesc {
+		if enc, encErr := json.Marshal(targetDesc); encErr == nil {
+			doc["description"] = enc
+			changed = true
+		}
+	}
+
+	if !changed {
 		return false, nil
-	}
-	if curDisplay == targetDisplay && curDesc == targetDesc {
-		return false, nil
-	}
-	doc := draftManifestFile{
-		Name:        manifest.Name,
-		DisplayName: targetDisplay,
-		Description: targetDesc,
-		Version:     manifest.Version,
-		Homepage:    manifest.Homepage,
-		Repository:  manifest.Repository,
-		StudioUID:   manifest.UID,
-		StudioSlug:  manifest.Slug,
-	}
-	if manifest.AuthorName != "" || manifest.AuthorURL != "" {
-		doc.Author = &draftManifestAuthor{Name: manifest.AuthorName, URL: manifest.AuthorURL}
 	}
 	encoded, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
@@ -273,63 +262,43 @@ func rewritePluginManifestLocale(manifestPath string, meta presetLocalizedMeta, 
 	return true, nil
 }
 
-func isKnownPresetLabel(label string, meta presetLocalizedMeta) bool {
-	return strings.EqualFold(label, meta.LabelEN) || label == meta.LabelZH
-}
-
-func isKnownPresetDisplayName(name string, meta presetLocalizedMeta) bool {
-	if name == meta.DisplayNameZH || strings.EqualFold(name, meta.DisplayNameEN) {
+func matchesAnyLabel(candidate string, known []string) bool {
+	trimmed := strings.TrimSpace(candidate)
+	if trimmed == "" {
 		return true
 	}
-	combined := meta.DisplayNameZH + " · " + meta.DisplayNameEN
-	return name == combined
-}
-
-// LocalizePresetSummary 根据界面语言为内置精选包补充对应展示名与简介。
-func LocalizePresetSummary(summary *model.ThemePackSummary, useChinese bool) {
-	if summary == nil {
-		return
-	}
-	meta, ok := curatedPresetI18n[SanitizePackID(summary.PackID)]
-	if !ok {
-		return
-	}
-	if useChinese {
-		if meta.DisplayNameZH == meta.DisplayNameEN {
-			summary.DisplayName = meta.DisplayNameZH
-		} else {
-			summary.DisplayName = meta.DisplayNameZH + " · " + meta.DisplayNameEN
-		}
-		summary.Description = meta.DescriptionZH
-	} else {
-		summary.DisplayName = meta.DisplayNameEN
-		summary.Description = meta.DescriptionEN
-	}
-}
-
-// LocalizeEditablePresetPack 在主题工坊打开内置精选包时，将变体 label 与清单按宿主语言对齐，
-// 避免二次修改另存后下拉框仍显示英文名。
-func LocalizeEditablePresetPack(pack *model.EditableThemePack, useChinese bool) {
-	if pack == nil {
-		return
-	}
-	meta, ok := curatedPresetI18n[SanitizePackID(pack.PackID)]
-	if !ok {
-		return
-	}
-	targetLabel := meta.LabelEN
-	targetDisplay := meta.DisplayNameEN
-	targetDesc := meta.DescriptionEN
-	if useChinese {
-		targetLabel = meta.LabelZH
-		targetDisplay = meta.DisplayNameZH
-		targetDesc = meta.DescriptionZH
-	}
-	pack.Manifest.DisplayName = targetDisplay
-	pack.Manifest.Description = targetDesc
-	for i := range pack.Variants {
-		if isKnownPresetLabel(pack.Variants[i].Label, meta) {
-			pack.Variants[i].Label = targetLabel
+	for _, k := range known {
+		if strings.EqualFold(trimmed, k) {
+			return true
 		}
 	}
+	return false
+}
+
+func matchesKnownDisplayName(cur string, known []string) bool {
+	if matchesAnyLabel(cur, known) {
+		return true
+	}
+	if left, right, ok := strings.Cut(cur, " · "); ok {
+		return matchesAnyLabel(left, known) && matchesAnyLabel(right, known)
+	}
+	return false
+}
+
+func i18nMapsEqual(a, b map[string]model.ThemeLocaleEntry) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, va := range a {
+		vb, ok := b[k]
+		if !ok || va.DisplayName != vb.DisplayName || va.Description != vb.Description || len(va.Labels) != len(vb.Labels) {
+			return false
+		}
+		for lk, lv := range va.Labels {
+			if vb.Labels[lk] != lv {
+				return false
+			}
+		}
+	}
+	return true
 }

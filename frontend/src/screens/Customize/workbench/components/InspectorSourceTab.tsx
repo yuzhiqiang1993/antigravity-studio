@@ -90,7 +90,10 @@ function PackMetaEditor() {
           value={draft.manifest.description ?? ''}
           onChange={(e) => {
             const val = e.target.value;
-            updateDraft((prev) => ({ ...prev, manifest: { ...prev.manifest, description: val } }), false);
+            updateDraft(
+              (prev) => ({ ...prev, manifest: { ...prev.manifest, description: val, i18n: undefined } }),
+              false,
+            );
           }}
           className="w-full resize-none rounded-lg border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] px-2.5 py-1.5 text-[12px] text-[var(--studio-text-primary)] outline-none focus:border-[var(--md-sys-color-primary)]"
         />
