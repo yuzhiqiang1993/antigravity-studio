@@ -73,15 +73,13 @@ function resolveUpdatableTargets(
   view: BatchViewMode,
   selected: Set<string>,
   visibleInstalled: ThemePackSummary[],
-  communityByUid: Map<string, CommunityThemeItem>,
+  communityByInstalled: Map<string, CommunityThemeItem>,
 ): BatchInstallTarget[] {
   if (view !== 'installed') return [];
   const out: BatchInstallTarget[] = [];
   for (const pack of visibleInstalled) {
     if (!selected.has(packBatchKey(pack))) continue;
-    const matched =
-      (pack.uid && communityByUid.get(pack.uid.toLowerCase())) ||
-      communityByUid.get(pack.pack_id.toLowerCase());
+    const matched = communityByInstalled.get(pack.pack_id.toLowerCase());
     if (matched?.has_update) out.push({ kind: 'community', item: matched });
   }
   return out;

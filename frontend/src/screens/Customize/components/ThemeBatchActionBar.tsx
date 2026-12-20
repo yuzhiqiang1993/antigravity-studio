@@ -139,7 +139,7 @@ function BatchActionButtons({
           size="xs"
           variant="primary"
           icon={<ArrowUpCircle size={12} />}
-          loading={progress?.kind === 'install'}
+          loading={progress?.kind === 'update'}
           disabled={busy}
           onClick={onBatchUpdate}
         >

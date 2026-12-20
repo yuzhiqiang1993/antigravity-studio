@@ -17,6 +17,7 @@ import { ThemeBatchActionBar } from '../components/ThemeBatchActionBar';
 import type { DiscoverSortMode } from '../components/CreatorLeaderboardBar';
 import { packBatchKey, useThemeBatchSelection } from '../hooks/useThemeBatchSelection';
 import { DiscoverThemesView } from './CommunityThemesSection';
+import type { BatchInstallTarget } from '../workbench/hooks/useThemeBatchActions';
 import type { ThemeWorkbenchController } from '../workbench/hooks/useThemeWorkbench';
 
 function matchesMode(item: { has_light: boolean; has_dark: boolean }, filter: ThemeModeFilter): boolean {
@@ -91,9 +92,7 @@ function PackGridView({
     return (
       <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-2 @5xl:grid-cols-3">
         {packs.map((pack) => {
-          const matchedCommunity =
-            (pack.uid && communityByUid.get(pack.uid.toLowerCase())) ||
-            communityByUid.get(pack.pack_id.toLowerCase());
+          const matchedCommunity = communityByUid.get(pack.pack_id.toLowerCase());
           const selKey = packBatchKey(pack);
           return (
             <HostThemeCard
@@ -249,14 +248,32 @@ function useHostThemesState() {
   };
 }
 
-function buildCommunityByUid(items: CommunityThemeItem[]): Map<string, CommunityThemeItem> {
+function buildCommunityByInstalledPack(items: CommunityThemeItem[]): Map<string, CommunityThemeItem> {
   const map = new Map<string, CommunityThemeItem>();
   for (const item of items) {
-    if (item.uid) map.set(item.uid.toLowerCase(), item);
-    map.set(item.id.toLowerCase(), item);
-    if (item.legacy_id) map.set(item.legacy_id.toLowerCase(), item);
+    if (item.installed_in_app && item.installed_pack_id) {
+      map.set(item.installed_pack_id.toLowerCase(), item);
+    }
   }
   return map;
+}
+
+function collectAllUpdatableTargets(
+  builtinPresets: ThemePackSummary[],
+  communityThemes: CommunityThemeItem[],
+): BatchInstallTarget[] {
+  const targets: BatchInstallTarget[] = [];
+  for (const pack of builtinPresets) {
+    if (pack.installed_in_app && pack.has_update) {
+      targets.push({ kind: 'preset', pack });
+    }
+  }
+  for (const item of communityThemes) {
+    if (item.has_update) {
+      targets.push({ kind: 'community', item });
+    }
+  }
+  return targets;
 }
 
 function HostThemesWarnings({ warnings }: { warnings?: string[] }) {
@@ -339,7 +356,7 @@ function HostThemesGalleryBody({
   );
 }
 
-function useRefreshThemesWithFeedback(st: HostThemesState) {
+function useRefreshThemesWithFeedback(st: HostThemesState, controller: ThemeWorkbenchController) {
   const { s, t } = useTranslation();
 
   return async () => {
@@ -364,15 +381,20 @@ function useRefreshThemesWithFeedback(st: HostThemesState) {
       }
       return;
     }
-    const builtinCount = (localSnap?.packs ?? st.catalog?.packs ?? []).filter((p) => p.source === 'preset').length;
-    const totalDiscover = builtinCount + communitySnap.themes.length;
-    const updatableCount = communitySnap.themes.filter((item) => item.has_update).length;
-    if (updatableCount > 0) {
+    const presets = (localSnap?.packs ?? st.catalog?.packs ?? []).filter((p) => p.source === 'preset');
+    const totalDiscover = presets.length + communitySnap.themes.length;
+    const updatableTargets = collectAllUpdatableTargets(presets, communitySnap.themes);
+    if (updatableTargets.length > 0) {
       notify.success(
         t('hostThemeRefreshSuccessWithUpdates', {
           count: String(totalDiscover),
-          updates: String(updatableCount),
+          updates: String(updatableTargets.length),
         }),
+        6500,
+        {
+          label: s.hostThemeUpdateAllAction,
+          onClick: () => void controller.batchUpdateThemes(updatableTargets),
+        },
       );
       return;
     }
@@ -381,18 +403,25 @@ function useRefreshThemesWithFeedback(st: HostThemesState) {
 }
 
 /**
- * Antigravity 宿主主题管理画廊：双视角（已安装 / 主题广场）+ 批量多选安装/更新/卸载。
+ * Antigravity 宿主主题管理画廊：双视角（已安装 / 主题广场）+ 一键更新 + 批量多选安装/更新/卸载。
  */
 export const HostThemesSection: React.FC<{ controller: ThemeWorkbenchController }> = ({ controller }) => {
   const isDark = useIsDarkTheme();
   const st = useHostThemesState();
-  const handleRefreshAll = useRefreshThemesWithFeedback(st);
+  const handleRefreshAll = useRefreshThemesWithFeedback(st, controller);
   const repoUrl = st.communityCatalog?.repository || 'https://github.com/yuzhiqiang1993/antigravity-themes';
   const submitUrl =
     st.communityCatalog?.submit_url ||
     'https://github.com/yuzhiqiang1993/antigravity-themes/issues/new?template=submit-theme.yml';
 
-  const communityByUid = useMemo(() => buildCommunityByUid(st.communityThemes), [st.communityThemes]);
+  const communityByInstalled = useMemo(
+    () => buildCommunityByInstalledPack(st.communityThemes),
+    [st.communityThemes],
+  );
+  const allUpdatableTargets = useMemo(
+    () => collectAllUpdatableTargets(st.builtinPresets, st.communityThemes),
+    [st.builtinPresets, st.communityThemes],
+  );
   const batch = useThemeBatchSelection({
     view: st.view,
     visibleInstalled: st.visibleInstalled,
@@ -400,7 +429,7 @@ export const HostThemesSection: React.FC<{ controller: ThemeWorkbenchController 
     visibleBuiltin: st.visibleBuiltin,
     visibleCommunity: st.visibleCommunity,
     selectedAuthorId: st.selectedAuthorId,
-    communityByUid,
+    communityByUid: communityByInstalled,
   });
 
   return (
@@ -420,7 +449,7 @@ export const HostThemesSection: React.FC<{ controller: ThemeWorkbenchController 
           onClearSelection={batch.clearSelection}
           onExitBatch={batch.exitBatchMode}
           onBatchInstall={() => void controller.batchInstallThemes(batch.selectedDiscoverTargets, batch.exitBatchMode)}
-          onBatchUpdate={() => void controller.batchInstallThemes(batch.selectedUpdatableTargets, batch.clearSelection)}
+          onBatchUpdate={() => void controller.batchUpdateThemes(batch.selectedUpdatableTargets, batch.clearSelection)}
           onBatchUninstall={() => controller.batchUninstallPacks(batch.selectedRemovablePacks, batch.exitBatchMode)}
         />
       ) : (
@@ -432,6 +461,7 @@ export const HostThemesSection: React.FC<{ controller: ThemeWorkbenchController 
           query={st.query}
           modeFilter={st.modeFilter}
           loading={st.catalogLoading || st.communityLoading}
+          updatableCount={allUpdatableTargets.length}
           appPluginsDir={st.catalog?.app_plugins_dir ?? ''}
           repoUrl={repoUrl}
           submitUrl={submitUrl}
@@ -441,6 +471,7 @@ export const HostThemesSection: React.FC<{ controller: ThemeWorkbenchController 
           onQueryChange={st.setQuery}
           onModeFilterChange={st.setModeFilter}
           onToggleBatchMode={batch.toggleBatchMode}
+          onUpdateAll={() => void controller.batchUpdateThemes(allUpdatableTargets)}
           onRefresh={() => void handleRefreshAll()}
         />
       )}
@@ -449,7 +480,7 @@ export const HostThemesSection: React.FC<{ controller: ThemeWorkbenchController 
 
       <HostThemesGalleryBody
         st={st}
-        communityByUid={communityByUid}
+        communityByUid={communityByInstalled}
         submitUrl={submitUrl}
         isDark={isDark}
         batchMode={batch.batchMode}

@@ -11,7 +11,7 @@ export type BatchInstallTarget =
   | { kind: 'community'; item: CommunityThemeItem };
 
 export interface ThemeBatchProgress {
-  kind: 'install' | 'uninstall';
+  kind: 'install' | 'update' | 'uninstall';
   done: number;
   total: number;
 }
@@ -91,22 +91,26 @@ export function useThemeBatchActions(setBusyKey: (k: string | null) => void) {
   const { t, s } = useTranslation();
   const [batchProgress, setBatchProgress] = useState<ThemeBatchProgress | null>(null);
 
-  const batchInstallThemes = useCallback(
-    async (targets: BatchInstallTarget[], onFinished?: () => void) => {
+  const runInstallOrUpdate = useCallback(
+    async (kind: 'install' | 'update', targets: BatchInstallTarget[], onFinished?: () => void) => {
       if (!isMyGo() || targets.length === 0) return;
-      setBusyKey('batch:install');
-      setBatchProgress({ kind: 'install', done: 0, total: targets.length });
+      setBusyKey(`batch:${kind}`);
+      setBatchProgress({ kind, done: 0, total: targets.length });
       try {
         const { okCount, errors } = await runBatchInstall(targets, (done) =>
-          setBatchProgress({ kind: 'install', done, total: targets.length }),
+          setBatchProgress({ kind, done, total: targets.length }),
         );
         await useThemeWorkbenchStore.getState().fetchCatalog();
         reportBatchOutcome(
           okCount,
           errors,
-          t('hostThemeBatchInstallSuccess', { count: String(okCount) }),
+          t(kind === 'update' ? 'hostThemeBatchUpdateSuccess' : 'hostThemeBatchInstallSuccess', {
+            count: String(okCount),
+          }),
           t('hostThemeBatchPartialResult', { ok: String(okCount), failed: String(errors.length), error: errors[0] || '' }),
-          t('hostThemeInstallFailed', { error: errors[0] || 'unknown' }),
+          t(kind === 'update' ? 'hostThemeUpdateFailed' : 'hostThemeInstallFailed', {
+            error: errors[0] || 'unknown',
+          }),
           onFinished,
         );
       } finally {
@@ -115,6 +119,16 @@ export function useThemeBatchActions(setBusyKey: (k: string | null) => void) {
       }
     },
     [setBusyKey, t],
+  );
+
+  const batchInstallThemes = useCallback(
+    (targets: BatchInstallTarget[], onFinished?: () => void) => runInstallOrUpdate('install', targets, onFinished),
+    [runInstallOrUpdate],
+  );
+
+  const batchUpdateThemes = useCallback(
+    (targets: BatchInstallTarget[], onFinished?: () => void) => runInstallOrUpdate('update', targets, onFinished),
+    [runInstallOrUpdate],
   );
 
   const batchUninstallPacks = useCallback(
@@ -153,5 +167,5 @@ export function useThemeBatchActions(setBusyKey: (k: string | null) => void) {
     [s.hostThemeUninstall, setBusyKey, t],
   );
 
-  return { batchProgress, batchInstallThemes, batchUninstallPacks };
+  return { batchProgress, batchInstallThemes, batchUpdateThemes, batchUninstallPacks };
 }
