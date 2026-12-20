@@ -8,11 +8,11 @@ type AppShortcutAction =
   | 'NAVIGATE_OVERVIEW'
   | 'NAVIGATE_ACCOUNTS'
   | 'NAVIGATE_MODELS'
+  | 'NAVIGATE_CUSTOMIZE'
   | 'NAVIGATE_SESSIONS'
   | 'NAVIGATE_USAGE'
   | 'NAVIGATE_ACTIVITY'
   | 'NAVIGATE_BACKUP'
-  | 'NAVIGATE_CUSTOMIZE'
   | 'NAVIGATE_SETTINGS'
   | 'TOGGLE_SIDEBAR'
   | 'GLOBAL_REFRESH';
@@ -41,15 +41,15 @@ function resolveShortcutAction(e: KeyboardEvent): AppShortcutAction | null {
     case '3':
       return 'NAVIGATE_MODELS';
     case '4':
-      return 'NAVIGATE_SESSIONS';
-    case '5':
-      return 'NAVIGATE_USAGE';
-    case '6':
-      return 'NAVIGATE_ACTIVITY';
-    case '7':
-      return 'NAVIGATE_BACKUP';
-    case '8':
       return 'NAVIGATE_CUSTOMIZE';
+    case '5':
+      return 'NAVIGATE_SESSIONS';
+    case '6':
+      return 'NAVIGATE_USAGE';
+    case '7':
+      return 'NAVIGATE_ACTIVITY';
+    case '8':
+      return 'NAVIGATE_BACKUP';
     case '9':
       return 'NAVIGATE_SETTINGS';
     case ',':
@@ -69,11 +69,11 @@ const ACTION_TO_TAB: Partial<Record<AppShortcutAction, NavTab>> = {
   NAVIGATE_OVERVIEW: 'overview',
   NAVIGATE_ACCOUNTS: 'accounts',
   NAVIGATE_MODELS: 'models',
+  NAVIGATE_CUSTOMIZE: 'customize',
   NAVIGATE_SESSIONS: 'sessions',
   NAVIGATE_USAGE: 'usage',
   NAVIGATE_ACTIVITY: 'activity',
   NAVIGATE_BACKUP: 'backup',
-  NAVIGATE_CUSTOMIZE: 'customize',
   NAVIGATE_SETTINGS: 'settings',
 };
 

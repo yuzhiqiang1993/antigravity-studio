@@ -1,10 +1,10 @@
 export const ZH_COMMON = {
   appSubtitle: "Antigravity 账号管理、本地代理与自定义模型工具",
   navOverview: "调度中枢",
-  navAccounts: "账号与额度",
+  navAccounts: "账号额度",
   navModels: "模型服务",
   navActivity: "调用日志",
-  navBackup: "备份与同步",
+  navBackup: "备份同步",
   navCustomize: "宿主增强",
   navSessions: "会话管理",
   navSettings: "设置",
