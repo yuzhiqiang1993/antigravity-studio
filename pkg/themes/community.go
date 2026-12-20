@@ -151,21 +151,19 @@ func CommunityRegistryBases() []string {
 }
 
 // FetchCommunityRegistry 从公开社区仓库（带多源容灾）拉取主题广场清单。
+// forceRefresh=true 时优先使用非 CDN 实时源并附带防缓存参数与请求头，避免手动刷新读到滞后索引。
 func FetchCommunityRegistry(
 	ctx context.Context,
 	transport http.RoundTripper,
 	studioChinese bool,
+	forceRefresh bool,
 ) (model.CommunityThemeCatalog, map[string]CommunityRegistryRecord, error) {
-	bases := CommunityRegistryBases()
-	urls := make([]string, 0, len(bases))
-	for _, base := range bases {
-		urls = append(urls, base+"/registry.json")
-	}
+	bases, urls := buildRegistryCandidateURLs(CommunityRegistryBases(), forceRefresh)
 
 	reqCtx, cancel := withDefaultTimeout(ctx, communityRegistryTimeout)
 	defer cancel()
 
-	body, hitIndex, err := fetchFromMirrors(reqCtx, transport, urls, maxCommunityRegistryBytes)
+	body, hitIndex, err := fetchFromMirrorsWithOptions(reqCtx, transport, urls, maxCommunityRegistryBytes, forceRefresh)
 	if err != nil {
 		return emptyCommunityCatalog(err.Error()), nil, err
 	}
