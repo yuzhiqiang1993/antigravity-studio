@@ -3,6 +3,7 @@ import { ArrowUpCircle, ArrowUpRight, Check, Download, SlidersHorizontal } from 
 import type { CommunityThemeItem } from '../../../types';
 import { useTranslation } from '../../../i18n';
 import { StudioButton } from '../../../components/ui/StudioButton';
+import { resolveLocalizedThemeText } from '../../../domain/theme/locale';
 import { parseHexColor, relativeLuminance } from '../../../theme/colorMath';
 import {
   AuthorAvatar,
@@ -216,11 +217,13 @@ function resolveCoverPalette(item: CommunityThemeItem) {
 
 function CommunityArtworkCover({
   item,
+  displayTitle,
   selectionMode,
   selected,
   onOpenExternal,
 }: {
   item: CommunityThemeItem;
+  displayTitle: string;
   selectionMode?: boolean;
   selected?: boolean;
   onOpenExternal: (url: string) => void;
@@ -285,7 +288,7 @@ function CommunityArtworkCover({
       />
 
       <CommunityCoverFooter
-        title={item.display_name || item.id}
+        title={displayTitle}
         id={item.uid || item.id}
         version={item.version || ''}
         themeUrl={selectionMode ? '' : item.homepage || item.repository || ''}
@@ -467,40 +470,50 @@ export const CommunityThemeCard: React.FC<CommunityThemeCardProps> = ({
   onActivate,
   onOpenExternal,
   onFilterByAuthor,
-}) => (
-  <article
-    onClick={selectionMode ? onToggleSelect : undefined}
-    className={resolveCommunityCardClass(selectionMode, selected, Boolean(item.active_in_host))}
-  >
-    <div
-      role="button"
-      tabIndex={0}
-      onClick={(e) => {
-        if (selectionMode) return;
-        e.stopPropagation();
-        onPreview(item);
-      }}
-      onKeyDown={(e) => {
-        if (e.key !== 'Enter' && e.key !== ' ') return;
-        e.preventDefault();
-        if (selectionMode) onToggleSelect?.();
-        else onPreview(item);
-      }}
-      className="cursor-pointer outline-none"
+}) => {
+  const { language } = useTranslation();
+  const localized = resolveLocalizedThemeText(item, language, item.id);
+  return (
+    <article
+      onClick={selectionMode ? onToggleSelect : undefined}
+      className={resolveCommunityCardClass(selectionMode, selected, Boolean(item.active_in_host))}
     >
-      <CommunityArtworkCover item={item} selectionMode={selectionMode} selected={selected} onOpenExternal={onOpenExternal} />
-    </div>
-
-    <div className={selectionMode ? 'pointer-events-none flex flex-1 flex-col justify-between gap-2.5 px-3.5 py-2.5' : 'flex flex-1 flex-col justify-between gap-2.5 px-3.5 py-2.5'}>
-      {item.description && (
-        <p className="line-clamp-2 text-[12px] leading-relaxed text-[var(--studio-text-secondary)]">
-          {item.description}
-        </p>
-      )}
-      <div className="space-y-2.5">
-        <AuthorIdentityRow item={item} onOpenExternal={onOpenExternal} onFilterByAuthor={onFilterByAuthor} />
-        <CommunityCardActions item={item} busyKey={busyKey} onPreview={onPreview} onInstall={onInstall} onActivate={onActivate} />
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={(e) => {
+          if (selectionMode) return;
+          e.stopPropagation();
+          onPreview(item);
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter' && e.key !== ' ') return;
+          e.preventDefault();
+          if (selectionMode) onToggleSelect?.();
+          else onPreview(item);
+        }}
+        className="cursor-pointer outline-none"
+      >
+        <CommunityArtworkCover
+          item={item}
+          displayTitle={localized.displayName}
+          selectionMode={selectionMode}
+          selected={selected}
+          onOpenExternal={onOpenExternal}
+        />
       </div>
-    </div>
-  </article>
-);
+
+      <div className={selectionMode ? 'pointer-events-none flex flex-1 flex-col justify-between gap-2.5 px-3.5 py-2.5' : 'flex flex-1 flex-col justify-between gap-2.5 px-3.5 py-2.5'}>
+        {localized.description && (
+          <p className="line-clamp-2 text-[12px] leading-relaxed text-[var(--studio-text-secondary)]">
+            {localized.description}
+          </p>
+        )}
+        <div className="space-y-2.5">
+          <AuthorIdentityRow item={item} onOpenExternal={onOpenExternal} onFilterByAuthor={onFilterByAuthor} />
+          <CommunityCardActions item={item} busyKey={busyKey} onPreview={onPreview} onInstall={onInstall} onActivate={onActivate} />
+        </div>
+      </div>
+    </article>
+  );
+};

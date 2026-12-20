@@ -3,6 +3,7 @@ import type { CommunityThemeContributor, CommunityThemeItem, ThemePackSummary } 
 import { useTranslation } from '../../../i18n';
 import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioInlineAlert } from '../../../components/ui/StudioInlineAlert';
+import { resolveLocalizedThemeText } from '../../../domain/theme/locale';
 import { HostThemeCard } from '../components/HostThemeCard';
 import { CommunityThemeCard } from '../components/CommunityThemeCard';
 import { CreatorLeaderboardBar, type DiscoverSortMode } from '../components/CreatorLeaderboardBar';
@@ -86,12 +87,14 @@ function DiscoverThemesGrid({
   onToggleSelect: (key: string) => void;
   onSelectAuthor: (authorId: string | null) => void;
 }) {
+  const { language } = useTranslation();
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,308px),1fr))] gap-4">
       {showBuiltin &&
         builtinPacks.map((pack) => {
           const uidKey = (pack.uid || `yuzhiqiang1993/${pack.pack_id}`).toLowerCase();
           const selKey = packBatchKey(pack);
+          const { displayName } = resolveLocalizedThemeText(pack, language, pack.pack_id);
           return (
             <HostThemeCard
               key={`${pack.source}:${pack.pack_id}`}
@@ -107,7 +110,7 @@ function DiscoverThemesGrid({
                 void controller.activateHostTheme(
                   p.installed_in_app ? 'antigravity_plugin' : p.source,
                   p.pack_id,
-                  p.display_name,
+                  displayName,
                   mode,
                 )
               }
@@ -121,6 +124,7 @@ function DiscoverThemesGrid({
 
       {orderedCommunity.map((item) => {
         const selKey = communityBatchKey(item);
+        const { displayName } = resolveLocalizedThemeText(item, language, item.id);
         return (
           <CommunityThemeCard
             key={item.uid || item.id}
@@ -135,7 +139,7 @@ function DiscoverThemesGrid({
               void controller.activateHostTheme(
                 'antigravity_plugin',
                 target.installed_pack_id || target.id,
-                target.display_name,
+                displayName,
                 mode,
               )
             }

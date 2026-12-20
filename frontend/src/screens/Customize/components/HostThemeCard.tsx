@@ -4,6 +4,7 @@ import type { CommunityThemeItem, ThemePackSummary } from '../../../types';
 import { useTranslation } from '../../../i18n';
 import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioIconButton } from '../../../components/ui/StudioIconButton';
+import { resolveLocalizedThemeText } from '../../../domain/theme/locale';
 import { parseHexColor, relativeLuminance } from '../../../theme/colorMath';
 import {
   AuthorAvatar,
@@ -204,6 +205,7 @@ function HostCoverBadges({
 
 function ThemeArtworkCover({
   pack,
+  displayTitle,
   communityUpdate,
   selectionMode,
   selected,
@@ -211,6 +213,7 @@ function ThemeArtworkCover({
   onOpenExternal,
 }: {
   pack: ThemePackSummary;
+  displayTitle: string;
   communityUpdate?: CommunityThemeItem;
   selectionMode?: boolean;
   selected?: boolean;
@@ -277,7 +280,7 @@ function ThemeArtworkCover({
       />
 
       <CoverFooterBar
-        title={pack.display_name || pack.pack_id}
+        title={displayTitle}
         packId={pack.uid || pack.pack_id}
         version={pack.version || ''}
         themeUrl={selectionMode ? '' : themeUrl}
@@ -450,7 +453,8 @@ function resolveHostCardClass(selectionMode: boolean, selected: boolean, selecti
  */
 export const HostThemeCard: React.FC<HostThemeCardProps> = (props) => {
   const { pack, communityUpdate, selectionMode = false, selected = false, selectionDisabled = false, onToggleSelect, onPreview, onOpenExternal } = props;
-  const { s } = useTranslation();
+  const { s, language } = useTranslation();
+  const localized = resolveLocalizedThemeText(pack, language, pack.pack_id);
   const author = resolveThemeAuthorIdentity({
     authorName: pack.author_name,
     authorGithub: communityUpdate?.author_github,
@@ -488,6 +492,7 @@ export const HostThemeCard: React.FC<HostThemeCardProps> = (props) => {
       >
         <ThemeArtworkCover
           pack={pack}
+          displayTitle={localized.displayName}
           communityUpdate={communityUpdate}
           selectionMode={selectionMode}
           selected={selected}
@@ -497,8 +502,8 @@ export const HostThemeCard: React.FC<HostThemeCardProps> = (props) => {
       </div>
 
       <div className={selectionMode ? 'pointer-events-none flex flex-1 flex-col justify-between gap-2.5 px-3.5 py-2.5' : 'flex flex-1 flex-col justify-between gap-2.5 px-3.5 py-2.5'}>
-        {pack.description && (
-          <p className="line-clamp-2 text-[12px] leading-relaxed text-[var(--studio-text-secondary)]">{pack.description}</p>
+        {localized.description && (
+          <p className="line-clamp-2 text-[12px] leading-relaxed text-[var(--studio-text-secondary)]">{localized.description}</p>
         )}
         <div className="space-y-2.5">
           {author.displayName && <PackAuthorStrip author={author} onOpenExternal={onOpenExternal} />}

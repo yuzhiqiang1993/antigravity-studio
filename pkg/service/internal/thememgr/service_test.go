@@ -512,3 +512,130 @@ func TestThemeManagerActivateHostThemeAutoExportsAndMarksActive(t *testing.T) {
 		t.Fatalf("expected installed antigravity-studio plugin marked active_in_host=true active_host_mode=dark")
 	}
 }
+
+func TestThemeManagerCommunityLocalePatchAndLegacyPluginBackfill(t *testing.T) {
+	tmp := t.TempDir()
+	uid, fp, installID := themes.BuildCanonicalThemeIdentity("yuzhiqiang1993", "sakura-washi")
+	srcDir := filepath.Join(tmp, "src-sakura")
+	if err := os.MkdirAll(filepath.Join(srcDir, "themes"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{"name":"` + installID + `","studioUid":"` + uid + `","studioSlug":"sakura-washi","displayName":"Sakura Washi","description":"Warm washi paper.","version":"1.0.1","author":{"name":"yuzhiqiang1993","url":"https://github.com/yuzhiqiang1993"}}`
+	if err := os.WriteFile(filepath.Join(srcDir, "plugin.json"), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	themeJSON := `{"id":"sakura-washi-light-` + fp + `","label":"Sakura Washi","mode":"light","seeds":{"background":"#faf5f2","foreground":"#3c2d31","primary":"#a83e58"}}`
+	if err := os.WriteFile(filepath.Join(srcDir, "themes", "light.json"), []byte(themeJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	archivePath := filepath.Join(tmp, installID+".agtheme")
+	if _, err := themes.PackDirectory(srcDir, archivePath); err != nil {
+		t.Fatal(err)
+	}
+	archiveBytes, err := os.ReadFile(archivePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(archiveBytes)
+	hashHex := hex.EncodeToString(sum[:])
+
+	patchHits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/registry.json":
+			w.Header().Set("Content-Type", "application/json")
+			// 模拟主索引仅含英文、中文拆在 i18n/zh-CN.json 的稀疏补丁场景
+			_, _ = w.Write([]byte(`{
+				"schema_version": 2,
+				"repository": "https://github.com/yuzhiqiang1993/antigravity-themes",
+				"available_locales": ["zh-CN"],
+				"themes": [{
+					"id": "` + installID + `",
+					"uid": "` + uid + `",
+					"slug": "sakura-washi",
+					"legacy_id": "sakura-washi",
+					"author_key": "yuzhiqiang1993",
+					"name": "` + installID + `",
+					"display_name": "Sakura Washi",
+					"description": "Warm washi paper.",
+					"version": "1.0.1",
+					"author": {"name": "yuzhiqiang1993", "url": "https://github.com/yuzhiqiang1993", "github": "yuzhiqiang1993"},
+					"has_light": true,
+					"archive_path": "dist/` + installID + `.agtheme",
+					"sha256": "` + hashHex + `",
+					"variants": [{"id": "sakura-washi-light-` + fp + `", "label": "Sakura Washi", "mode": "light"}]
+				}]
+			}`))
+		case "/i18n/zh-CN.json":
+			patchHits++
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{
+				"schema_version": 1,
+				"locale": "zh-CN",
+				"themes": {
+					"` + uid + `": {
+						"displayName": "樱雪和纸",
+						"description": "暖白宣纸底色。",
+						"labels": { "light": "樱雪和纸" }
+					}
+				}
+			}`))
+		case "/dist/" + installID + ".agtheme":
+			_, _ = w.Write(archiveBytes)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	t.Setenv(themes.EnvCommunityRegistryBaseURL, srv.URL)
+	paths := store.NewAppDataPaths(t.TempDir())
+	cfgStore, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 放一个早期本机留存的旧版 local/sakura-washi 插件（无 i18n 字段，作者为 Antigravity Studio）
+	legacyDir := filepath.Join(paths.AntigravityPluginsDir(), "sakura-washi")
+	if err := os.MkdirAll(filepath.Join(legacyDir, "themes"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(legacyDir, "plugin.json"), []byte(`{"name":"sakura-washi","displayName":"樱雪和纸","description":"暖白宣纸底色。","version":"1.0.0","author":{"name":"Antigravity Studio"},"studioUid":"local/sakura-washi","studioSlug":"sakura-washi"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(legacyDir, "themes", "light.json"), []byte(`{"id":"sakura-washi-light","label":"樱雪和纸","mode":"light","seeds":{"background":"#faf5f2","foreground":"#3c2d31","primary":"#a83e58"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	mgr := &thememgr.Service{
+		Paths:         paths,
+		Config:        cfgStore,
+		HTTPTransport: srv.Client().Transport,
+	}
+
+	// 中文界面拉取广场应自动按需补拉 i18n/zh-CN.json 并为旧本地插件回填完整中英文 i18n
+	catZH := mgr.ListCommunityThemes(true)
+	if patchHits != 1 || len(catZH.Themes) != 1 || catZH.Themes[0].DisplayName != "樱雪和纸" {
+		t.Fatalf("expected sparse locale patch applied, patchHits=%d themes=%+v", patchHits, catZH.Themes)
+	}
+	if !catZH.Themes[0].InstalledInApp || !catZH.Themes[0].HasUpdate {
+		t.Fatalf("expected legacy local/sakura-washi matched as installed v1.0.0 with update to v1.0.1, got %+v", catZH.Themes[0])
+	}
+
+	// 切换为英文后，旧插件不依赖任何硬编码映射也应切换为英文名与英文简介
+	if err := cfgStore.Update(func(c *model.AppConfig) error {
+		c.Language = "en-US"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	snapEN := mgr.ListThemes()
+	foundSakuraEN := false
+	for _, p := range snapEN.Packs {
+		if p.Source == model.ThemeSourceAntigravityPlugin && p.PackID == "sakura-washi" {
+			foundSakuraEN = p.DisplayName == "Sakura Washi" && p.Description == "Warm washi paper."
+		}
+	}
+	if !foundSakuraEN {
+		t.Fatalf("expected backfilled legacy sakura-washi to render in English after switching language, got %+v", snapEN.Packs)
+	}
+}

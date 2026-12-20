@@ -81,10 +81,22 @@ const INITIAL_WORKBENCH_FIELDS = {
   fullscreenPreview: false,
 };
 
+function cloneManifest(m: ThemePackManifest): ThemePackManifest {
+  if (!m.i18n) return { ...m };
+  const i18n: NonNullable<ThemePackManifest['i18n']> = {};
+  for (const [k, v] of Object.entries(m.i18n)) {
+    i18n[k] = {
+      ...v,
+      labels: v.labels ? { ...v.labels } : undefined,
+    };
+  }
+  return { ...m, i18n };
+}
+
 function cloneSnapshot(s: ThemeDraftSnapshot): ThemeDraftSnapshot {
   return {
     ...s,
-    manifest: { ...s.manifest },
+    manifest: cloneManifest(s.manifest),
     variants: s.variants.map((v) => ({
       ...v,
       seeds: { ...v.seeds },
@@ -196,6 +208,7 @@ function promoteReadOnlyDraftToRemix(
       uid,
       slug: packId,
       display_name: displayName,
+      i18n: undefined,
     },
     variants: next.variants.map((v, idx) => {
       const mode = v.mode === 'light' ? 'light' : 'dark';

@@ -79,15 +79,14 @@ func PackActiveHostMode(pack model.ThemePackSummary, state HostActiveThemeState)
 	matchLight := false
 	matchDark := false
 	for _, v := range pack.Themes {
-		label := strings.TrimSpace(v.Label)
-		if label == "" {
-			continue
-		}
-		if v.Mode == "light" && state.ActiveLightPreset != "" && strings.EqualFold(label, state.ActiveLightPreset) {
-			matchLight = true
-		}
-		if v.Mode == "dark" && state.ActiveDarkPreset != "" && strings.EqualFold(label, state.ActiveDarkPreset) {
-			matchDark = true
+		candidates := collectVariantHostLabels(pack.I18n, v.ID, v.Mode, v.Label)
+		for _, label := range candidates {
+			if v.Mode == "light" && state.ActiveLightPreset != "" && strings.EqualFold(label, state.ActiveLightPreset) {
+				matchLight = true
+			}
+			if v.Mode == "dark" && state.ActiveDarkPreset != "" && strings.EqualFold(label, state.ActiveDarkPreset) {
+				matchDark = true
+			}
 		}
 	}
 	switch state.ThemeMode {
@@ -471,4 +470,27 @@ func writeJSONObjectMapAtomically(filePath string, payload map[string]json.RawMe
 	}
 	success = true
 	return nil
+}
+
+func collectVariantHostLabels(i18n map[string]model.ThemeLocaleEntry, variantID, mode, curLabel string) []string {
+	seen := make(map[string]bool, 4)
+	var out []string
+	add := func(s string) {
+		trimmed := strings.TrimSpace(s)
+		if trimmed == "" {
+			return
+		}
+		key := strings.ToLower(trimmed)
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		out = append(out, trimmed)
+	}
+	add(curLabel)
+	normMode := normalizeMode(mode)
+	for _, entry := range i18n {
+		add(pickLabelFromEntry(entry, variantID, normMode))
+	}
+	return out
 }

@@ -1,7 +1,7 @@
 {
   "name": "antigravity-studio",
   "displayName": "Antigravity Studio",
-  "description": "复刻 Studio 自身极简白与深空蓝双模式色板，背景融入品牌电路 A 字徽标和轻柔脉冲光点。",
+  "description": "Mirrors Studio's signature clean-white and deep-slate palettes with the brand circuit-A emblem and subtle pulse trails.",
   "version": "1.0.0",
   "author": {
     "name": "yuzhiqiang1993",
@@ -10,5 +10,24 @@
   "homepage": "https://github.com/yuzhiqiang1993/antigravity-studio",
   "repository": "https://github.com/yuzhiqiang1993/antigravity-studio",
   "studioUid": "yuzhiqiang1993/antigravity-studio",
-  "studioSlug": "antigravity-studio"
+  "studioSlug": "antigravity-studio",
+  "tags": ["dual", "light", "dark", "minimal", "animated"],
+  "i18n": {
+    "en": {
+      "displayName": "Antigravity Studio",
+      "description": "Mirrors Studio's signature clean-white and deep-slate palettes with the brand circuit-A emblem and subtle pulse trails.",
+      "labels": {
+        "light": "Antigravity Studio",
+        "dark": "Antigravity Studio"
+      }
+    },
+    "zh-CN": {
+      "displayName": "Antigravity Studio",
+      "description": "复刻 Studio 自身极简白与深空蓝双模式色板，背景融入品牌电路 A 字徽标和轻柔脉冲光点。",
+      "labels": {
+        "light": "Antigravity Studio",
+        "dark": "Antigravity Studio"
+      }
+    }
+  }
 }

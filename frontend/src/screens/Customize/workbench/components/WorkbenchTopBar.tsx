@@ -109,7 +109,7 @@ export const WorkbenchTopBar: React.FC<{
             updateDraft(
               (prev) => ({
                 ...prev,
-                manifest: { ...prev.manifest, display_name: val },
+                manifest: { ...prev.manifest, display_name: val, i18n: undefined },
                 variants: trimmed ? prev.variants.map((v) => ({ ...v, label: trimmed })) : prev.variants,
               }),
               false,

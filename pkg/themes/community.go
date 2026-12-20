@@ -30,15 +30,10 @@ var defaultCommunityRegistryBases = []string{
 	"https://raw.githubusercontent.com/yuzhiqiang1993/antigravity-themes/main",
 }
 
-// CommunityRegistryRecord 保留社区主题条目的展示摘要与双语元信息，供按需安装与工坊预览复用。
+// CommunityRegistryRecord 保留社区主题条目的展示摘要与完整 BCP 47 多语言字典，供按需安装与工坊预览复用。
 type CommunityRegistryRecord struct {
-	Item          model.CommunityThemeItem
-	LabelZH       string
-	LabelEN       string
-	DisplayNameZH string
-	DisplayNameEN string
-	DescriptionZH string
-	DescriptionEN string
+	Item model.CommunityThemeItem
+	I18n map[string]model.ThemeLocaleEntry
 }
 
 type rawCommunityAuthor struct {
@@ -82,40 +77,42 @@ type rawCommunityContributor struct {
 }
 
 type rawCommunityRegistry struct {
-	SchemaVersion int                       `json:"schema_version"`
-	GeneratedAt   string                    `json:"generated_at"`
-	Repository    string                    `json:"repository"`
-	Contributors  []rawCommunityContributor `json:"contributors"`
-	Themes        []rawCommunityThemeRow    `json:"themes"`
+	SchemaVersion    int                       `json:"schema_version"`
+	GeneratedAt      string                    `json:"generated_at"`
+	Repository       string                    `json:"repository"`
+	AvailableLocales []string                  `json:"available_locales,omitempty"`
+	Contributors     []rawCommunityContributor `json:"contributors"`
+	Themes           []rawCommunityThemeRow    `json:"themes"`
 }
 
 type rawCommunityThemeRow struct {
-	ID              string                   `json:"id"`
-	UID             string                   `json:"uid"`
-	Slug            string                   `json:"slug"`
-	LegacyID        string                   `json:"legacy_id"`
-	AuthorKey       string                   `json:"author_key"`
-	Name            string                   `json:"name"`
-	DisplayName     string                   `json:"display_name"`
-	DisplayNameZH   string                   `json:"display_name_zh"`
-	Description     string                   `json:"description"`
-	DescriptionZH   string                   `json:"description_zh"`
-	Version         string                   `json:"version"`
-	Author          rawCommunityAuthor       `json:"author"`
-	Homepage        string                   `json:"homepage"`
-	Repository      string                   `json:"repository"`
-	Tags            []string                 `json:"tags"`
-	HasLight        bool                     `json:"has_light"`
-	HasDark         bool                     `json:"has_dark"`
-	HasWallpaper    bool                     `json:"has_wallpaper"`
-	CoverPath       string                   `json:"cover_path"`
-	CoverRendering  string                   `json:"cover_rendering"`
-	CoverBackground string                   `json:"cover_background"`
-	ArchivePath     string                   `json:"archive_path"`
-	SHA256          string                   `json:"sha256"`
-	SizeBytes       int64                    `json:"size_bytes"`
-	Downloads       int64                    `json:"downloads"`
-	Variants        []rawCommunityVariantRow `json:"variants"`
+	ID              string                            `json:"id"`
+	UID             string                            `json:"uid"`
+	Slug            string                            `json:"slug"`
+	LegacyID        string                            `json:"legacy_id"`
+	AuthorKey       string                            `json:"author_key"`
+	Name            string                            `json:"name"`
+	DisplayName     string                            `json:"display_name"`
+	DisplayNameZH   string                            `json:"display_name_zh"`
+	Description     string                            `json:"description"`
+	DescriptionZH   string                            `json:"description_zh"`
+	I18n            map[string]model.ThemeLocaleEntry `json:"i18n,omitempty"`
+	Version         string                            `json:"version"`
+	Author          rawCommunityAuthor                `json:"author"`
+	Homepage        string                            `json:"homepage"`
+	Repository      string                            `json:"repository"`
+	Tags            []string                          `json:"tags"`
+	HasLight        bool                              `json:"has_light"`
+	HasDark         bool                              `json:"has_dark"`
+	HasWallpaper    bool                              `json:"has_wallpaper"`
+	CoverPath       string                            `json:"cover_path"`
+	CoverRendering  string                            `json:"cover_rendering"`
+	CoverBackground string                            `json:"cover_background"`
+	ArchivePath     string                            `json:"archive_path"`
+	SHA256          string                            `json:"sha256"`
+	SizeBytes       int64                             `json:"size_bytes"`
+	Downloads       int64                             `json:"downloads"`
+	Variants        []rawCommunityVariantRow          `json:"variants"`
 }
 
 type rawCommunityVariantRow struct {
@@ -150,12 +147,12 @@ func CommunityRegistryBases() []string {
 	return bases
 }
 
-// FetchCommunityRegistry 从公开社区仓库（带多源容灾）拉取主题广场清单。
-// forceRefresh=true 时优先使用非 CDN 实时源并附带防缓存参数与请求头，避免手动刷新读到滞后索引。
+// FetchCommunityRegistry 从公开社区仓库（带多源容灾）拉取主题广场清单，并按目标 BCP 47 语言完成本地化解析。
+// 当仓库声明了按语种拆分的静态语言包（available_locales + i18n/<locale>.json）且主索引未内联该语种时，自动按需补拉该语言包。
 func FetchCommunityRegistry(
 	ctx context.Context,
 	transport http.RoundTripper,
-	studioChinese bool,
+	targetLocale string,
 	forceRefresh bool,
 ) (model.CommunityThemeCatalog, map[string]CommunityRegistryRecord, error) {
 	bases, urls := buildRegistryCandidateURLs(CommunityRegistryBases(), forceRefresh)
@@ -191,7 +188,7 @@ func FetchCommunityRegistry(
 	records := make(map[string]CommunityRegistryRecord, len(parsed.Themes)*2)
 	seenKeys := make(map[string]bool, len(parsed.Themes))
 	for _, row := range parsed.Themes {
-		rec, ok := buildCommunityRecord(row, primaryBase, fallbackBase, studioChinese)
+		rec, ok := buildCommunityRecord(row, primaryBase, fallbackBase, targetLocale)
 		if !ok {
 			continue
 		}
@@ -210,6 +207,13 @@ func FetchCommunityRegistry(
 		}
 	}
 
+	availableLocales := normalizeAvailableLocales(parsed.AvailableLocales)
+	if matchedLocale := matchAvailableLocaleTag(availableLocales, targetLocale); matchedLocale != "" && needsLocalePatch(records, matchedLocale) {
+		if patch := fetchCommunityLocalePatch(ctx, transport, primaryBase, fallbackBase, matchedLocale, forceRefresh); len(patch) > 0 {
+			applyLocalePatchToCommunityItems(items, records, matchedLocale, patch, targetLocale)
+		}
+	}
+
 	contributors := resolveCommunityContributors(parsed.Contributors, items)
 	attachContributorRanks(items, contributors)
 	liveStats := FetchCommunityThemeStats(ctx, transport)
@@ -218,24 +222,26 @@ func FetchCommunityRegistry(
 	}
 
 	return model.CommunityThemeCatalog{
-		Repository:    repoURL,
-		SubmitURL:     DefaultCommunitySubmitURL,
-		SourceBase:    primaryBase,
-		GeneratedAt:   strings.TrimSpace(parsed.GeneratedAt),
-		FetchedAt:     time.Now().UTC().Format(time.RFC3339),
-		LiveDownloads: liveStats,
-		Contributors:  contributors,
-		Themes:        items,
+		Repository:       repoURL,
+		SubmitURL:        DefaultCommunitySubmitURL,
+		SourceBase:       primaryBase,
+		GeneratedAt:      strings.TrimSpace(parsed.GeneratedAt),
+		FetchedAt:        time.Now().UTC().Format(time.RFC3339),
+		AvailableLocales: availableLocales,
+		LiveDownloads:    liveStats,
+		Contributors:     contributors,
+		Themes:           items,
 	}, records, nil
 }
 
 // DownloadAndInstallCommunityTheme 下载社区 .agtheme、核对 SHA-256 并安全安装到 Antigravity 插件目录。
+// 同时将多语言 i18n 字典合并落盘到 plugin.json，并按当前宿主语言写入单语 preset label。
 func DownloadAndInstallCommunityTheme(
 	ctx context.Context,
 	transport http.RoundTripper,
 	pluginsRoot string,
 	rec CommunityRegistryRecord,
-	hostChinese bool,
+	hostLocale string,
 ) (model.ThemePackActionResult, error) {
 	tmpArchive, cleanup, err := downloadVerifiedCommunityArchive(ctx, transport, rec.Item)
 	if err != nil {
@@ -248,8 +254,8 @@ func DownloadAndInstallCommunityTheme(
 		return model.ThemePackActionResult{}, err
 	}
 	cleanupMigratedLegacyPlugin(pluginsRoot, res.PackID, rec.Item)
-	if meta, ok := buildCommunityLocaleMeta(rec); ok {
-		_, _ = applyLocalizedPresetMetadata(res.Directory, meta, hostChinese, false)
+	if len(rec.I18n) > 0 {
+		_, _ = SyncPackHostLabelsForLocale(res.Directory, hostLocale, rec.I18n, false)
 	}
 	return res, nil
 }
@@ -259,7 +265,7 @@ func DownloadAndPreviewCommunityTheme(
 	ctx context.Context,
 	transport http.RoundTripper,
 	rec CommunityRegistryRecord,
-	hostChinese bool,
+	targetLocale string,
 ) (model.EditableThemePack, error) {
 	tmpArchive, cleanupArchive, err := downloadVerifiedCommunityArchive(ctx, transport, rec.Item)
 	if err != nil {
@@ -296,7 +302,7 @@ func DownloadAndPreviewCommunityTheme(
 	if pack.Manifest.Slug == "" && rec.Item.Slug != "" {
 		pack.Manifest.Slug = rec.Item.Slug
 	}
-	localizeCommunityEditablePack(&pack, rec, hostChinese)
+	LocalizeEditablePack(&pack, targetLocale, rec.I18n)
 	return pack, nil
 }
 
@@ -341,8 +347,7 @@ func downloadVerifiedCommunityArchive(
 
 func buildCommunityRecord(
 	row rawCommunityThemeRow,
-	primaryBase, fallbackBase string,
-	studioChinese bool,
+	primaryBase, fallbackBase, targetLocale string,
 ) (CommunityRegistryRecord, bool) {
 	id := SanitizePackID(row.ID)
 	if id == "" {
@@ -353,16 +358,13 @@ func buildCommunityRecord(
 		return CommunityRegistryRecord{}, false
 	}
 
-	displayEN := strings.TrimSpace(row.DisplayName)
-	if displayEN == "" {
-		displayEN = id
+	baseDisplay := strings.TrimSpace(row.DisplayName)
+	if baseDisplay == "" {
+		baseDisplay = id
 	}
-	displayZH := strings.TrimSpace(row.DisplayNameZH)
-	descEN := strings.TrimSpace(row.Description)
-	descZH := strings.TrimSpace(row.DescriptionZH)
-
-	display, desc := resolveCommunityDisplayTexts(displayEN, displayZH, descEN, descZH, studioChinese)
-	variants, labelEN, labelZH := buildCommunityVariants(row.Variants, displayEN, displayZH, studioChinese)
+	baseDesc := strings.TrimSpace(row.Description)
+	i18n := buildCommunityRowI18n(row, baseDisplay, baseDesc)
+	variants := buildCommunityVariants(row.Variants, i18n, targetLocale)
 
 	coverURL, coverFallback := buildAssetMirrorURLs(primaryBase, fallbackBase, row.CoverPath)
 	archiveURL, archiveFallback := buildAssetMirrorURLs(primaryBase, fallbackBase, archiveRel)
@@ -384,6 +386,7 @@ func buildCommunityRecord(
 	if downloads < 0 {
 		downloads = 0
 	}
+
 	item := model.CommunityThemeItem{
 		ID:              id,
 		UID:             uid,
@@ -391,8 +394,8 @@ func buildCommunityRecord(
 		LegacyID:        legacyID,
 		AuthorKey:       authorKey,
 		Name:            id,
-		DisplayName:     display,
-		Description:     desc,
+		DisplayName:     baseDisplay,
+		Description:     baseDesc,
 		Version:         strings.TrimSpace(row.Version),
 		AuthorName:      authorName,
 		AuthorURL:       authorURL,
@@ -413,114 +416,64 @@ func buildCommunityRecord(
 		SHA256:          strings.ToLower(strings.TrimSpace(row.SHA256)),
 		SizeBytes:       row.SizeBytes,
 		Downloads:       downloads,
+		I18n:            CloneThemeI18n(i18n),
 		Variants:        variants,
 	}
+	applyLocalizedCommunityItem(&item, targetLocale)
 	return CommunityRegistryRecord{
-		Item:          item,
-		LabelZH:       labelZH,
-		LabelEN:       labelEN,
-		DisplayNameZH: displayZH,
-		DisplayNameEN: displayEN,
-		DescriptionZH: descZH,
-		DescriptionEN: descEN,
+		Item: item,
+		I18n: i18n,
 	}, true
 }
 
-func resolveCommunityDisplayTexts(displayEN, displayZH, descEN, descZH string, studioChinese bool) (string, string) {
-	if !studioChinese {
-		return displayEN, descEN
+func buildCommunityRowI18n(row rawCommunityThemeRow, baseDisplay, baseDesc string) map[string]model.ThemeLocaleEntry {
+	legacy := make(map[string]model.ThemeLocaleEntry, 2)
+	enLabels := make(map[string]string, len(row.Variants))
+	zhLabels := make(map[string]string, len(row.Variants))
+	for _, v := range row.Variants {
+		mode := normalizeThemeModeValue(v.Mode)
+		if lbl := strings.TrimSpace(v.Label); lbl != "" {
+			enLabels[mode] = lbl
+		}
+		if lblZH := strings.TrimSpace(v.LabelZH); lblZH != "" {
+			zhLabels[mode] = lblZH
+		}
 	}
-	display := displayEN
-	if displayZH != "" && !strings.EqualFold(displayZH, displayEN) {
-		display = displayZH + " · " + displayEN
-	} else if displayZH != "" {
-		display = displayZH
+	legacy["en"] = model.ThemeLocaleEntry{
+		DisplayName: baseDisplay,
+		Description: baseDesc,
+		Labels:      enLabels,
 	}
-	desc := descEN
-	if descZH != "" {
-		desc = descZH
+	if strings.TrimSpace(row.DisplayNameZH) != "" || strings.TrimSpace(row.DescriptionZH) != "" || len(zhLabels) > 0 {
+		legacy["zh-CN"] = model.ThemeLocaleEntry{
+			DisplayName: strings.TrimSpace(row.DisplayNameZH),
+			Description: strings.TrimSpace(row.DescriptionZH),
+			Labels:      zhLabels,
+		}
 	}
-	return display, desc
+	return MergeThemeI18n(SanitizeThemeI18n(legacy), row.I18n)
 }
 
 func buildCommunityVariants(
 	rows []rawCommunityVariantRow,
-	displayEN, displayZH string,
-	studioChinese bool,
-) ([]model.ThemeVariantSummary, string, string) {
+	i18n map[string]model.ThemeLocaleEntry,
+	targetLocale string,
+) []model.ThemeVariantSummary {
 	variants := make([]model.ThemeVariantSummary, 0, len(rows))
-	labelEN := displayEN
-	labelZH := displayZH
 	for _, v := range rows {
-		vLabel := strings.TrimSpace(v.Label)
-		if vLabel != "" && labelEN == displayEN {
-			labelEN = vLabel
-		}
-		vLabelZH := strings.TrimSpace(v.LabelZH)
-		if vLabelZH != "" && labelZH == displayZH {
-			labelZH = vLabelZH
-		}
-		shownLabel := vLabel
-		if studioChinese && vLabelZH != "" {
-			shownLabel = vLabelZH
-		}
+		mode := normalizeThemeModeValue(v.Mode)
+		id := strings.TrimSpace(v.ID)
+		fallback := strings.TrimSpace(v.Label)
+		shown := ResolveLocalizedVariantLabel(i18n, id, mode, fallback, targetLocale)
 		variants = append(variants, model.ThemeVariantSummary{
-			ID:           strings.TrimSpace(v.ID),
-			Label:        shownLabel,
-			Mode:         normalizeThemeModeValue(v.Mode),
+			ID:           id,
+			Label:        shown,
+			Mode:         mode,
 			HasWallpaper: v.HasWallpaper,
 			Preview:      v.Preview,
 		})
 	}
-	return variants, labelEN, labelZH
-}
-
-func buildCommunityLocaleMeta(rec CommunityRegistryRecord) (presetLocalizedMeta, bool) {
-	if rec.LabelZH == "" && rec.DisplayNameZH == "" {
-		return presetLocalizedMeta{}, false
-	}
-	labelZH := rec.LabelZH
-	if labelZH == "" {
-		labelZH = rec.DisplayNameZH
-	}
-	displayZH := rec.DisplayNameZH
-	if displayZH == "" {
-		displayZH = labelZH
-	}
-	descZH := rec.DescriptionZH
-	if descZH == "" {
-		descZH = rec.DescriptionEN
-	}
-	return presetLocalizedMeta{
-		LabelZH:       labelZH,
-		LabelEN:       rec.LabelEN,
-		DisplayNameZH: displayZH,
-		DisplayNameEN: rec.DisplayNameEN,
-		DescriptionZH: descZH,
-		DescriptionEN: rec.DescriptionEN,
-	}, true
-}
-
-func localizeCommunityEditablePack(pack *model.EditableThemePack, rec CommunityRegistryRecord, hostChinese bool) {
-	meta, ok := buildCommunityLocaleMeta(rec)
-	if !ok {
-		return
-	}
-	targetLabel := meta.LabelEN
-	targetDisplay := meta.DisplayNameEN
-	targetDesc := meta.DescriptionEN
-	if hostChinese {
-		targetLabel = meta.LabelZH
-		targetDisplay = meta.DisplayNameZH
-		targetDesc = meta.DescriptionZH
-	}
-	pack.Manifest.DisplayName = targetDisplay
-	pack.Manifest.Description = targetDesc
-	for i := range pack.Variants {
-		if isKnownPresetLabel(pack.Variants[i].Label, meta) {
-			pack.Variants[i].Label = targetLabel
-		}
-	}
+	return variants
 }
 
 func emptyCommunityCatalog(errMsg string) model.CommunityThemeCatalog {

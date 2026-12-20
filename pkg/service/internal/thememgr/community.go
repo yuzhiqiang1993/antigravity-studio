@@ -36,8 +36,8 @@ func (s *Service) opContext() context.Context {
 
 // ListCommunityThemes 按需拉取公开社区主题仓库（antigravity-themes）清单并标注本机安装态。
 func (s *Service) ListCommunityThemes(force bool) model.CommunityThemeCatalog {
-	studioZH := s.studioUsesChinese()
-	catalog, _, _ := s.loadCommunityRegistry(force, studioZH)
+	studioLocale := s.studioLocaleTag()
+	catalog, _, _ := s.loadCommunityRegistry(force, studioLocale)
 	return s.decorateCommunityCatalog(catalog)
 }
 
@@ -56,7 +56,7 @@ func (s *Service) InstallCommunityTheme(themeID string) (model.ThemePackActionRe
 		s.HTTPTransport,
 		s.Paths.AntigravityPluginsDir(),
 		rec,
-		s.hostUsesChinese(),
+		s.hostLocaleTag(),
 	)
 	if err != nil {
 		return model.ThemePackActionResult{}, err
@@ -80,16 +80,17 @@ func (s *Service) PreviewCommunityTheme(themeID string) (model.EditableThemePack
 		s.opContext(),
 		s.HTTPTransport,
 		rec,
-		s.hostUsesChinese(),
+		s.studioLocaleTag(),
 	)
 }
 
 func (s *Service) resolveCommunityRecord(cleanID string) (themes.CommunityRegistryRecord, error) {
-	_, records, err := s.loadCommunityRegistry(false, s.studioUsesChinese())
+	studioLocale := s.studioLocaleTag()
+	_, records, err := s.loadCommunityRegistry(false, studioLocale)
 	if rec, ok := records[cleanID]; ok {
 		return rec, nil
 	}
-	_, records, err = s.loadCommunityRegistry(true, s.studioUsesChinese())
+	_, records, err = s.loadCommunityRegistry(true, studioLocale)
 	if err != nil {
 		return themes.CommunityRegistryRecord{}, err
 	}
@@ -102,9 +103,9 @@ func (s *Service) resolveCommunityRecord(cleanID string) (themes.CommunityRegist
 
 func (s *Service) loadCommunityRegistry(
 	force bool,
-	studioZH bool,
+	targetLocale string,
 ) (model.CommunityThemeCatalog, map[string]themes.CommunityRegistryRecord, error) {
-	cacheKey := communityRegistryCacheKey(studioZH)
+	cacheKey := communityRegistryCacheKey(targetLocale)
 	if !force {
 		if entry, ok := readFreshCommunityCache(cacheKey); ok {
 			cat := cloneCommunityCatalog(entry.catalog)
@@ -113,7 +114,7 @@ func (s *Service) loadCommunityRegistry(
 		}
 	}
 
-	catalog, records, err := themes.FetchCommunityRegistry(s.opContext(), s.HTTPTransport, studioZH, force)
+	catalog, records, err := themes.FetchCommunityRegistry(s.opContext(), s.HTTPTransport, targetLocale, force)
 	if err != nil {
 		if stale, ok := readStaleCommunityCache(cacheKey); ok {
 			cat := cloneCommunityCatalog(stale.catalog)
@@ -132,7 +133,49 @@ func (s *Service) loadCommunityRegistry(
 		records:   records,
 	}
 	communityCacheMu.Unlock()
+	if s.Paths != nil {
+		s.backfillInstalledI18nFromCommunity(catalog.Themes)
+	}
 	return catalog, records, nil
+}
+
+// backfillInstalledI18nFromCommunity 利用刚拉取到的社区索引，为本机已安装但尚缺 i18n 块的早期纯主题插件
+// 补写 plugin.json.i18n，实现“不硬编码、无需手工重装也能立刻支持中英文切换”。
+func (s *Service) backfillInstalledI18nFromCommunity(items []model.CommunityThemeItem) {
+	if s.Paths == nil || len(items) == 0 {
+		return
+	}
+	pluginsDir := s.Paths.AntigravityPluginsDir()
+	pluginPacks, _ := themes.ScanRoot(pluginsDir, model.ThemeSourceAntigravityPlugin)
+	if len(pluginPacks) == 0 {
+		return
+	}
+	installedByUID := make(map[string]model.ThemePackSummary, len(pluginPacks))
+	installedByPackID := make(map[string]model.ThemePackSummary, len(pluginPacks))
+	for _, p := range pluginPacks {
+		installedByPackID[strings.ToLower(p.PackID)] = p
+		if uid := themes.NormalizeThemeUID(p.UID); uid != "" {
+			installedByUID[uid] = p
+		}
+	}
+	hostLocale := s.hostLocaleTag()
+	updated := false
+	for _, item := range items {
+		if len(item.I18n) == 0 {
+			continue
+		}
+		if matched, ok := themes.FindInstalledCommunityPack(item, installedByUID, installedByPackID); ok && matched.Directory != "" {
+			if len(matched.I18n) > 0 {
+				continue
+			}
+			if changed, err := themes.SyncPackHostLabelsForLocale(matched.Directory, hostLocale, item.I18n, true); err == nil && changed {
+				updated = true
+			}
+		}
+	}
+	if updated {
+		s.notifyChanged()
+	}
 }
 
 func normalizeCommunityLookupKey(raw string) string {
@@ -181,12 +224,12 @@ func (s *Service) decorateCommunityCatalog(catalog model.CommunityThemeCatalog) 
 	return out
 }
 
-func communityRegistryCacheKey(studioZH bool) string {
-	lang := "en"
-	if studioZH {
-		lang = "zh"
+func communityRegistryCacheKey(targetLocale string) string {
+	norm := themes.NormalizeLocaleTag(targetLocale)
+	if norm == "" {
+		norm = "en"
 	}
-	return lang + "|" + strings.Join(themes.CommunityRegistryBases(), ",")
+	return norm + "|" + strings.Join(themes.CommunityRegistryBases(), ",")
 }
 
 func readFreshCommunityCache(key string) (communityCacheEntry, bool) {
@@ -212,6 +255,10 @@ func readStaleCommunityCache(key string) (communityCacheEntry, bool) {
 
 func cloneCommunityCatalog(src model.CommunityThemeCatalog) model.CommunityThemeCatalog {
 	out := src
+	if len(src.AvailableLocales) > 0 {
+		out.AvailableLocales = make([]string, len(src.AvailableLocales))
+		copy(out.AvailableLocales, src.AvailableLocales)
+	}
 	if len(src.LiveDownloads) > 0 {
 		out.LiveDownloads = make(map[string]int64, len(src.LiveDownloads))
 		for k, v := range src.LiveDownloads {
@@ -226,7 +273,17 @@ func cloneCommunityCatalog(src model.CommunityThemeCatalog) model.CommunityTheme
 	}
 	if len(src.Themes) > 0 {
 		out.Themes = make([]model.CommunityThemeItem, len(src.Themes))
-		copy(out.Themes, src.Themes)
+		for i := range src.Themes {
+			item := src.Themes[i]
+			item.I18n = themes.CloneThemeI18n(src.Themes[i].I18n)
+			if len(src.Themes[i].SearchAliases) > 0 {
+				item.SearchAliases = append([]string(nil), src.Themes[i].SearchAliases...)
+			}
+			if len(src.Themes[i].Variants) > 0 {
+				item.Variants = append([]model.ThemeVariantSummary(nil), src.Themes[i].Variants...)
+			}
+			out.Themes[i] = item
+		}
 	} else {
 		out.Themes = []model.CommunityThemeItem{}
 	}

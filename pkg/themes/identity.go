@@ -175,7 +175,16 @@ func MatchesInstalledCommunityTheme(
 func isLegacyPackSameSource(pack model.ThemePackSummary, item model.CommunityThemeItem) bool {
 	itemUID := NormalizeThemeUID(item.UID)
 	if packUID := NormalizeThemeUID(pack.UID); packUID != "" {
-		return itemUID != "" && packUID == itemUID
+		if itemUID != "" && packUID == itemUID {
+			return true
+		}
+		// 兼容早期本机安装/保存时被写成了 local/<slug> 但作者仍为 Antigravity Studio 的旧版官方包
+		if strings.HasPrefix(packUID, "local/") &&
+			strings.EqualFold(strings.TrimSpace(pack.AuthorName), "Antigravity Studio") &&
+			isOfficialCommunityAuthor(item.AuthorKey, item.AuthorGitHub) {
+			return true
+		}
+		return false
 	}
 	packGH := extractGitHubHandle(pack.AuthorURL, "")
 	itemGH := strings.ToLower(strings.TrimSpace(item.AuthorGitHub))

@@ -369,15 +369,43 @@ func TestHostLocalePresetLabelExportAndSync(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(latteDir, "themes"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(latteDir, "plugin.json"), []byte(`{"name":"latte-cloud","displayName":"Latte Cloud"}`), 0o600); err != nil {
+	manifestJSON := `{
+		"name": "latte-cloud",
+		"displayName": "Latte Cloud",
+		"i18n": {
+			"en": {
+				"displayName": "Latte Cloud",
+				"description": "Soft misty grey palette.",
+				"labels": { "light": "Latte Cloud" }
+			},
+			"zh-CN": {
+				"displayName": "拿铁云窗",
+				"description": "柔和的雾灰配色。",
+				"labels": { "light": "拿铁云窗" }
+			},
+			"ja": {
+				"displayName": "ラテクラウド"
+			}
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(latteDir, "plugin.json"), []byte(manifestJSON), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(latteDir, "themes", "light.json"), []byte(`{"id":"latte-cloud-light","label":"Latte Cloud","mode":"light","seeds":{"background":"#eff1f5","foreground":"#383b52","primary":"#4f5bd5"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	// 同步已安装的社区/精选主题到中文宿主语言
-	updatedZH, err := themes.SyncInstalledPresetLabels(pluginsDir, true)
+	// 验证仅允许中英文白名单：ja 应被自动忽略并产生警告，且仅保留 en 与 zh-CN
+	report := themes.ValidateDirectory(latteDir)
+	if !report.Valid || len(report.Manifest.I18n) != 2 {
+		t.Fatalf("expected valid pack with only en/zh-CN i18n retained, got valid=%v i18n=%+v warnings=%v", report.Valid, report.Manifest.I18n, report.Warnings)
+	}
+	if _, hasJA := report.Manifest.I18n["ja"]; hasJA {
+		t.Fatalf("expected unsupported locale ja to be filtered out")
+	}
+
+	// 同步已安装主题到中文宿主语言（同时保留完整中英 i18n，确保离线切换）
+	updatedZH, err := themes.SyncInstalledHostLabels(pluginsDir, "zh-CN")
 	if err != nil || updatedZH != 1 {
 		t.Fatalf("expected 1 plugin synced to ZH, got updated=%d err=%v", updatedZH, err)
 	}
@@ -385,15 +413,39 @@ func TestHostLocalePresetLabelExportAndSync(t *testing.T) {
 	if err != nil || len(zhPack.Variants) != 1 || zhPack.Variants[0].Label != "拿铁云窗" {
 		t.Fatalf("expected zh label 拿铁云窗, got %+v err=%v", zhPack.Variants, err)
 	}
+	if len(zhPack.Manifest.I18n) != 2 || zhPack.Manifest.I18n["zh-CN"].DisplayName != "拿铁云窗" || zhPack.Manifest.I18n["en"].DisplayName != "Latte Cloud" {
+		t.Fatalf("expected persisted en/zh-CN i18n map in plugin.json, got %+v", zhPack.Manifest.I18n)
+	}
 
-	// 切回英文宿主模式同步时应切换回英文 label
-	updatedEN, err := themes.SyncInstalledPresetLabels(pluginsDir, false)
+	// 切回英文宿主模式同步时应切换回英文 label，同时保留多语言字典
+	updatedEN, err := themes.SyncInstalledHostLabels(pluginsDir, "en")
 	if err != nil || updatedEN != 1 {
 		t.Fatalf("expected 1 plugin synced to EN, got updated=%d err=%v", updatedEN, err)
 	}
 	enPack, err := themes.LoadEditableDirectory(latteDir, model.ThemeSourceAntigravityPlugin, "latte-cloud")
 	if err != nil || enPack.Variants[0].Label != "Latte Cloud" {
 		t.Fatalf("expected en label Latte Cloud, got %+v err=%v", enPack.Variants, err)
+	}
+
+	// 验证 SaveDraftPack 明确拒绝非中英文语种
+	if _, saveErr := themes.SaveDraftPack(t.TempDir(), "", model.SaveThemePackDraftRequest{
+		PackID: "bad-locale-pack",
+		Manifest: model.ThemePackManifest{
+			Name:        "bad-locale-pack",
+			DisplayName: "Bad Locale",
+			I18n: map[string]model.ThemeLocaleEntry{
+				"fr": {DisplayName: "Mauvaise Langue"},
+			},
+		},
+		Variants: []model.EditableThemeVariant{{
+			FileName: "dark.json",
+			ID:       "bad-locale-pack-dark",
+			Label:    "Bad Locale",
+			Mode:     "dark",
+			Seeds:    model.ThemeSeeds{Background: "#111827", Foreground: "#f8fafc", Primary: "#38bdf8"},
+		}},
+	}); saveErr == nil {
+		t.Fatalf("expected SaveDraftPack to reject unsupported locale fr")
 	}
 
 	// 宿主 app_storage.json 的本地 enable-i18n 覆写应优先于 Studio 配置
@@ -403,6 +455,9 @@ func TestHostLocalePresetLabelExportAndSync(t *testing.T) {
 	}
 	if themes.ResolveHostUsesChinese(true, map[string]bool{"enable-i18n": true}, storageFile) {
 		t.Fatalf("expected local host enable-i18n=false override to take precedence")
+	}
+	if got := themes.ResolveHostLocaleTag(true, map[string]bool{"enable-i18n": true}, storageFile); got != "en" {
+		t.Fatalf("expected ResolveHostLocaleTag=en when enable-i18n=false, got %q", got)
 	}
 }
 
@@ -460,12 +515,15 @@ func TestCommunityRegistryFetchInstallPreviewAndSHA256Guard(t *testing.T) {
 	defer srv.Close()
 
 	t.Setenv(themes.EnvCommunityRegistryBaseURL, srv.URL)
-	cat, records, err := themes.FetchCommunityRegistry(context.Background(), srv.Client().Transport, true, false)
+	cat, records, err := themes.FetchCommunityRegistry(context.Background(), srv.Client().Transport, "zh-CN", false)
 	if err != nil {
 		t.Fatalf("FetchCommunityRegistry failed: %v", err)
 	}
-	if len(cat.Themes) != 1 || cat.Themes[0].DisplayName != "东京极光 · Tokyo Aurora" {
+	if len(cat.Themes) != 1 || cat.Themes[0].DisplayName != "东京极光" {
 		t.Fatalf("unexpected community catalog: %+v", cat.Themes)
+	}
+	if len(cat.Themes[0].I18n) < 2 || cat.Themes[0].I18n["en"].DisplayName != "Tokyo Aurora" || cat.Themes[0].I18n["zh-CN"].DisplayName != "东京极光" {
+		t.Fatalf("expected normalized bilingual i18n map, got %+v", cat.Themes[0].I18n)
 	}
 	if len(cat.Contributors) != 1 || cat.Contributors[0].Rank != 1 || cat.Contributors[0].CommunityRank != 1 || cat.Contributors[0].IsOfficial || cat.Themes[0].AuthorRank != 1 {
 		t.Fatalf("expected community contributor rank 1, got contributors=%+v itemRank=%d", cat.Contributors, cat.Themes[0].AuthorRank)
@@ -488,9 +546,9 @@ func TestCommunityRegistryFetchInstallPreviewAndSHA256Guard(t *testing.T) {
 	}
 	rec := records["tokyo-aurora"]
 
-	// 1. 正常安装并按中文宿主模式写入中文 label
+	// 1. 正常安装并按中文宿主模式写入中文 label，同时把多语言 i18n 写入本地 plugin.json
 	pluginsDir := filepath.Join(t.TempDir(), "plugins")
-	installed, err := themes.DownloadAndInstallCommunityTheme(context.Background(), srv.Client().Transport, pluginsDir, rec, true)
+	installed, err := themes.DownloadAndInstallCommunityTheme(context.Background(), srv.Client().Transport, pluginsDir, rec, "zh-CN")
 	if err != nil || installed.PackID != "tokyo-aurora" {
 		t.Fatalf("DownloadAndInstallCommunityTheme failed: %+v err=%v", installed, err)
 	}
@@ -498,9 +556,12 @@ func TestCommunityRegistryFetchInstallPreviewAndSHA256Guard(t *testing.T) {
 	if err != nil || len(loaded.Variants) != 2 || loaded.Variants[0].Label != "东京极光" {
 		t.Fatalf("expected localized installed community theme label 东京极光, got %+v err=%v", loaded.Variants, err)
 	}
+	if loaded.Manifest.I18n["en"].DisplayName != "Tokyo Aurora" || loaded.Manifest.I18n["zh-CN"].DisplayName != "东京极光" {
+		t.Fatalf("expected installed plugin.json to carry full i18n map, got %+v", loaded.Manifest.I18n)
+	}
 
 	// 2. 正常预览加载：应返回完整壁纸 DataURL 且 ReadOnly=true、Source=community
-	preview, err := themes.DownloadAndPreviewCommunityTheme(context.Background(), srv.Client().Transport, rec, true)
+	preview, err := themes.DownloadAndPreviewCommunityTheme(context.Background(), srv.Client().Transport, rec, "zh-CN")
 	if err != nil {
 		t.Fatalf("DownloadAndPreviewCommunityTheme failed: %v", err)
 	}
@@ -510,10 +571,10 @@ func TestCommunityRegistryFetchInstallPreviewAndSHA256Guard(t *testing.T) {
 
 	// 3. 归档被篡改时 SHA-256 门禁必须拦截
 	tamperArchive = true
-	if _, err := themes.DownloadAndInstallCommunityTheme(context.Background(), srv.Client().Transport, pluginsDir, rec, true); err == nil {
+	if _, err := themes.DownloadAndInstallCommunityTheme(context.Background(), srv.Client().Transport, pluginsDir, rec, "zh-CN"); err == nil {
 		t.Fatalf("expected tampered archive to fail SHA-256 verification")
 	}
-	if _, err := themes.DownloadAndPreviewCommunityTheme(context.Background(), srv.Client().Transport, rec, true); err == nil {
+	if _, err := themes.DownloadAndPreviewCommunityTheme(context.Background(), srv.Client().Transport, rec, "zh-CN"); err == nil {
 		t.Fatalf("expected tampered archive preview to fail SHA-256 verification")
 	}
 	tamperArchive = false
@@ -531,7 +592,7 @@ func TestCommunityRegistryFetchInstallPreviewAndSHA256Guard(t *testing.T) {
 	}))
 	defer forceSrv.Close()
 	t.Setenv(themes.EnvCommunityRegistryBaseURL, forceSrv.URL)
-	if _, _, err := themes.FetchCommunityRegistry(context.Background(), forceSrv.Client().Transport, true, true); err != nil {
+	if _, _, err := themes.FetchCommunityRegistry(context.Background(), forceSrv.Client().Transport, "zh-CN", true); err != nil {
 		t.Fatalf("force FetchCommunityRegistry failed: %v", err)
 	}
 	if !sawNoCache || !sawTimestampQuery {

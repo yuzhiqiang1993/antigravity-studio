@@ -137,12 +137,12 @@ func PackEmbeddedPreset(packID, outputPath string) (model.ThemePackActionResult,
 
 // ExportEmbeddedPresetToDirectory 将指定内置精选主题包原子复制到目标目录（如 Antigravity 插件目录）。
 func ExportEmbeddedPresetToDirectory(packID, destRoot string) (model.ThemeExportToAppResult, error) {
-	return ExportEmbeddedPresetToDirectoryForLocale(packID, destRoot, false)
+	return ExportEmbeddedPresetToDirectoryForLocale(packID, destRoot, "en")
 }
 
-// ExportEmbeddedPresetToDirectoryForLocale 按宿主语言将内置精选主题包原子写入目标插件目录。
-// 当 useChinese 为 true 时，themes/*.json 的 label 与 plugin.json 写入中文名；否则写入英文名。
-func ExportEmbeddedPresetToDirectoryForLocale(packID, destRoot string, useChinese bool) (model.ThemeExportToAppResult, error) {
+// ExportEmbeddedPresetToDirectoryForLocale 按宿主语言（BCP 47 标签，如 "zh-CN" / "en" / "ja"）将内置精选主题包原子写入目标插件目录。
+// 始终在 plugin.json 保留完整 i18n 字典，并按目标宿主语言更新 themes/*.json 的单语 label。
+func ExportEmbeddedPresetToDirectoryForLocale(packID, destRoot, targetLocale string) (model.ThemeExportToAppResult, error) {
 	loaded, err := loadEmbeddedPack(packID)
 	if err != nil {
 		return model.ThemeExportToAppResult{}, err
@@ -169,10 +169,8 @@ func ExportEmbeddedPresetToDirectoryForLocale(packID, destRoot string, useChines
 	if err := ensurePluginManifest(stagingDir, cleanID, loaded.manifest); err != nil {
 		return model.ThemeExportToAppResult{}, err
 	}
-	if meta, ok := curatedPresetI18n[cleanID]; ok {
-		if _, locErr := applyLocalizedPresetMetadata(stagingDir, meta, useChinese, false); locErr != nil {
-			return model.ThemeExportToAppResult{}, locErr
-		}
+	if _, locErr := SyncPackHostLabelsForLocale(stagingDir, targetLocale, loaded.manifest.I18n, false); locErr != nil {
+		return model.ThemeExportToAppResult{}, locErr
 	}
 	if err := replaceDirectoryAtomically(stagingDir, targetDir); err != nil {
 		return model.ThemeExportToAppResult{}, err

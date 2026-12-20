@@ -20,15 +20,17 @@ type draftManifestAuthor struct {
 }
 
 type draftManifestFile struct {
-	Name        string               `json:"name"`
-	DisplayName string               `json:"displayName"`
-	Description string               `json:"description,omitempty"`
-	Version     string               `json:"version,omitempty"`
-	Author      *draftManifestAuthor `json:"author,omitempty"`
-	Homepage    string               `json:"homepage,omitempty"`
-	Repository  string               `json:"repository,omitempty"`
-	StudioUID   string               `json:"studioUid,omitempty"`
-	StudioSlug  string               `json:"studioSlug,omitempty"`
+	Name        string                            `json:"name"`
+	DisplayName string                            `json:"displayName"`
+	Description string                            `json:"description,omitempty"`
+	Version     string                            `json:"version,omitempty"`
+	Author      *draftManifestAuthor              `json:"author,omitempty"`
+	Homepage    string                            `json:"homepage,omitempty"`
+	Repository  string                            `json:"repository,omitempty"`
+	StudioUID   string                            `json:"studioUid,omitempty"`
+	StudioSlug  string                            `json:"studioSlug,omitempty"`
+	Tags        []string                          `json:"tags,omitempty"`
+	I18n        map[string]model.ThemeLocaleEntry `json:"i18n,omitempty"`
 }
 
 // IsPureThemePluginDir 判断目标插件目录是否仅为纯主题插件（不包含 skills/agents/rules/mcp/hooks），
@@ -332,6 +334,9 @@ func writeDraftFiles(
 	if studioSlug == "" {
 		studioSlug = packID
 	}
+	if err := validateDraftI18nLocales(manifest.I18n); err != nil {
+		return err
+	}
 	pluginDoc := draftManifestFile{
 		Name:        packID,
 		DisplayName: displayName,
@@ -341,6 +346,8 @@ func writeDraftFiles(
 		Repository:  safeHTTPURL(manifest.Repository),
 		StudioUID:   studioUID,
 		StudioSlug:  studioSlug,
+		Tags:        cleanTags(manifest.Tags),
+		I18n:        SanitizeThemeI18n(manifest.I18n),
 	}
 	if strings.TrimSpace(manifest.AuthorName) != "" || strings.TrimSpace(manifest.AuthorURL) != "" {
 		pluginDoc.Author = &draftManifestAuthor{
@@ -405,4 +412,13 @@ func sanitizeVariantFileName(raw, mode string, index int, used map[string]bool) 
 	}
 	used[candidate] = true
 	return candidate
+}
+
+func validateDraftI18nLocales(i18n map[string]model.ThemeLocaleEntry) error {
+	for k := range i18n {
+		if NormalizeLocaleTag(k) == "" {
+			return fmt.Errorf("主题多语言仅支持中文（zh-CN）和英文（en），不支持 %q", k)
+		}
+	}
+	return nil
 }

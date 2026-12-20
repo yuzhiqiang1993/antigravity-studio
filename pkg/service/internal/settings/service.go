@@ -16,18 +16,19 @@ import (
 
 // Service 统一配置提交顺序和提交成功后对网关、托盘与轮询器的通知。
 type Service struct {
-	Config     *store.ConfigStore
-	Accounts   *store.AccountStore
-	Prices     *pricebook.Coordinator
-	Poller     *quota.QuotaPoller
-	CDP        *cdp.CDPManager
-	HUD        *hud.Coordinator
-	Probe      *catalog.Probe
-	Clients    *network.Registry
-	HasGateway bool
-	Relay      *relay.Coordinator
-	Desktop    func() desktop.Bridge
-	Assistance func() *assistance.Service
-	Emit       func(model.AppConfig)
-	PruneUsage func()
+	Config            *store.ConfigStore
+	Accounts          *store.AccountStore
+	Prices            *pricebook.Coordinator
+	Poller            *quota.QuotaPoller
+	CDP               *cdp.CDPManager
+	HUD               *hud.Coordinator
+	Probe             *catalog.Probe
+	Clients           *network.Registry
+	HasGateway        bool
+	Relay             *relay.Coordinator
+	Desktop           func() desktop.Bridge
+	Assistance        func() *assistance.Service
+	Emit              func(model.AppConfig)
+	OnLanguageChanged func()
+	PruneUsage        func()
 }

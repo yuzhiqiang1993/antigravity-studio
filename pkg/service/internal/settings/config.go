@@ -75,6 +75,9 @@ func (s *Service) UpdateWithAccounts(mutator func(*model.AppConfig, []model.Acco
 	}
 	if prevLang != "" && prevLang != nextLang {
 		s.HUD.EnqueuePush(s.CDP, "")
+		if s.OnLanguageChanged != nil {
+			s.OnLanguageChanged()
+		}
 	}
 	return committed, nil
 }
