@@ -64,3 +64,44 @@ func (s *Service) ExportEncryptedBackup(req model.EncryptedBackupExportRequest) 
 	}
 	return s.Export(targetPath, req)
 }
+
+const themeArchiveExtension = "agtheme"
+
+func themeArchiveFilters() []mygo.FileFilter {
+	return []mygo.FileFilter{{Name: "Antigravity Theme Pack", Extensions: []string{themeArchiveExtension, "zip"}}}
+}
+
+func (s *Service) PickThemeArchiveFile(title string) (string, error) {
+	return s.pick(title, "选择主题包文件 (.agtheme)", themeArchiveFilters())
+}
+
+func (s *Service) PickThemeDirectory(title string) (string, error) {
+	return s.pick(title, "选择主题目录", nil)
+}
+
+// ExportThemeArchive 弹出保存对话框并将指定主题包打包导出为单文件 .agtheme。
+func (s *Service) ExportThemeArchive(source, packID, title string) (model.ThemePackActionResult, error) {
+	win := s.Window()
+	dialogTitle := strings.TrimSpace(title)
+	if dialogTitle == "" {
+		dialogTitle = "导出主题包 (.agtheme)"
+	}
+	defaultName := strings.TrimSpace(packID)
+	if defaultName == "" {
+		defaultName = "theme-pack"
+	}
+	defaultName += "." + themeArchiveExtension
+	targetPath, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
+		Parent:      win,
+		Title:       dialogTitle,
+		DefaultPath: defaultName,
+		Filters:     []mygo.FileFilter{{Name: "Antigravity Theme Pack", Extensions: []string{themeArchiveExtension}}},
+	})
+	if err != nil || strings.TrimSpace(targetPath) == "" {
+		return model.ThemePackActionResult{}, err
+	}
+	if !strings.HasSuffix(strings.ToLower(targetPath), "."+themeArchiveExtension) {
+		targetPath += "." + themeArchiveExtension
+	}
+	return s.ExportTheme(source, packID, targetPath)
+}

@@ -221,3 +221,21 @@ func (p *AppDataPaths) SyncStateFile() string {
 func (p *AppDataPaths) SyncBackupsDir() string {
 	return filepath.Join(p.RootDir(), "sync_backups")
 }
+
+// ThemesDir 返回 Studio 本地可插拔主题包目录（<RootDir>/themes）。
+func (p *AppDataPaths) ThemesDir() string {
+	return filepath.Join(p.RootDir(), "themes")
+}
+
+// AntigravityPluginsDir 返回 Antigravity 全局插件目录（~/.gemini/config/plugins）。
+// 当启用自定义根目录隔离沙箱时，重定向至 <customRootDir>/antigravity_plugins，绝不接触真实用户目录。
+func (p *AppDataPaths) AntigravityPluginsDir() string {
+	if p.customRootDir != "" {
+		return filepath.Join(p.customRootDir, "antigravity_plugins")
+	}
+	userHome, err := os.UserHomeDir()
+	if err != nil {
+		userHome = "."
+	}
+	return filepath.Join(userHome, model.GeminiDirName, "config", "plugins")
+}

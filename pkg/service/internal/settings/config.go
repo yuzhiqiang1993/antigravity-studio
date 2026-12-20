@@ -126,6 +126,7 @@ func (s *Service) SaveConfig(cfg model.AppConfig) error {
 			return err
 		}
 		cfg.HostExperiments = normalizedExperiments
+		cfg.ThemeProfile = model.NormalizeThemeProfileConfig(cfg.ThemeProfile)
 		cfg.CustomRuntimeModelSlots = current.CustomRuntimeModelSlots
 		if !reflect.DeepEqual(cfg.ModelRouteVariants, current.ModelRouteVariants) ||
 			!reflect.DeepEqual(cfg.ProviderModelBindings, current.ProviderModelBindings) ||

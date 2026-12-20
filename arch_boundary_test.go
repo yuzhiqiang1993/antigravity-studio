@@ -40,6 +40,7 @@ var allowedImports = map[string][]string{
 	"pkg/store":             {"pkg/jsonwire", "pkg/sqliteutil", "pkg/model"},
 	"pkg/usage":             {"pkg/jsonwire", "pkg/model", "pkg/session", "pkg/store"},
 	"pkg/syncvault":         {"pkg/model"},
+	"pkg/themes":            {"pkg/limitio", "pkg/model"},
 
 	"pkg/proxy":            {"pkg/jsonwire", "pkg/limitio", "pkg/catalog", "pkg/model", "pkg/network", "pkg/pool", "pkg/proxy/byok", "pkg/proxy/codec", "pkg/proxy/inflight", "pkg/proxy/requestctx", "pkg/proxy/sse", "pkg/store"},
 	"pkg/proxy/byok":       {"pkg/jsonwire", "pkg/model", "pkg/network", "pkg/proxy/codec", "pkg/proxy/requestctx"},
@@ -73,6 +74,7 @@ var allowedImports = map[string][]string{
 		"pkg/service/internal/quotas",
 		"pkg/service/internal/nodechecks",
 		"pkg/service/internal/syncmgr",
+		"pkg/service/internal/thememgr",
 		"pkg/service/internal/lifecycle",
 		"pkg/jsonwire",
 		"pkg/limitio",
@@ -91,6 +93,7 @@ var allowedImports = map[string][]string{
 	"pkg/service/internal/updatemgr":     {"pkg/model", "pkg/network", "pkg/service/internal/lifecycle", "pkg/store", "pkg/update"},
 	"pkg/service/internal/lifecycle":     {},
 	"pkg/service/internal/syncmgr":       {"pkg/model", "pkg/network", "pkg/service/internal/lifecycle", "pkg/store", "pkg/syncvault"},
+	"pkg/service/internal/thememgr":      {"pkg/model", "pkg/store", "pkg/themes"},
 	"pkg/service/internal/nodechecks":    {"pkg/limitio", "pkg/model", "pkg/network", "pkg/network/nodecheck", "pkg/service/internal/lifecycle", "pkg/store"},
 	"pkg/service/internal/quotas":        {"pkg/model", "pkg/network", "pkg/pool", "pkg/proxy", "pkg/proxy/inflight", "pkg/quota", "pkg/store"},
 	"pkg/service/internal/pricebook":     {"pkg/limitio", "pkg/model", "pkg/network", "pkg/service/internal/lifecycle", "pkg/store"},

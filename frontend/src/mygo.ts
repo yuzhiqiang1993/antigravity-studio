@@ -286,6 +286,26 @@ export interface ActiveSessionNodeState {
   request_id: string;
 }
 
+/** ActiveThemePayload 前端按需拉取的当前激活外部主题完整数据。 */
+export interface ActiveThemePayload {
+  found: boolean;
+  source?: string;
+  pack_id?: string;
+  display_name?: string;
+  variant: ThemeVariant;
+  wallpaper?: ActiveThemeWallpaper;
+  fallback_reason?: string;
+}
+
+/** ActiveThemeWallpaper 当前激活变体按需加载的壁纸载荷（仅通过 <img src="data:..."> 安全渲染）。 */
+export interface ActiveThemeWallpaper {
+  data_url: string;
+  mime_type: string;
+  rendering: string;
+  opacity: number;
+  slot: string;
+}
+
 /** ActivityFilterFacet 单个筛选项及其真实命中计数。 */
 export interface ActivityFilterFacet {
   key: string;
@@ -483,6 +503,7 @@ export interface AppConfig {
   theme_mode: string;
   reduce_motion: boolean;
   theme_palette: string;
+  theme_profile?: ThemeProfileConfig;
   auto_check_update: boolean;
   ignored_version: string | null;
   last_check_update_timestamp: number;
@@ -533,6 +554,19 @@ export interface AppInfo {
   repo_url: string;
   releases_url: string;
   issues_url: string;
+}
+
+/** ApplyThemeRequest 用于 UI、CLI 与 MCP 统一应用主题或调整外观偏好。 */
+export interface ApplyThemeRequest {
+  theme_mode?: string;
+  theme_palette?: string;
+  source?: string;
+  pack_id?: string;
+  theme_label?: string;
+  theme_id?: string;
+  wallpaper_enabled?: boolean;
+  wallpaper_opacity?: number;
+  discover_app_plugins?: boolean;
 }
 
 /** AvailabilityProbeStatus 描述反重力 TOS 服务可用性推理探针的判定结论。 */
@@ -2077,6 +2111,179 @@ export interface SystemSummaryDTO {
   strategy: string;
 }
 
+/** ThemeCatalogSnapshot 汇总本地与 Antigravity 插件中发现的全部可插拔主题包。 */
+export interface ThemeCatalogSnapshot {
+  packs: ThemePackSummary[];
+  studio_themes_dir: string;
+  app_plugins_dir: string;
+  discover_app_plugins: boolean;
+  warnings?: string[];
+}
+
+/** ThemeExportToAppResult 导出主题包至 Antigravity 插件目录的执行结果。 */
+export interface ThemeExportToAppResult {
+  pack_id: string;
+  target_dir: string;
+  overwritten: boolean;
+}
+
+/** ThemePackActionResult 主题安装、打包或复制操作的统一结果。 */
+export interface ThemePackActionResult {
+  pack_id: string;
+  source?: string;
+  directory?: string;
+  output_path?: string;
+  theme_count: number;
+  warnings?: string[];
+}
+
+/** ThemePackManifest 对应规范化后的 plugin.json 元信息。 */
+export interface ThemePackManifest {
+  name: string;
+  display_name: string;
+  description?: string;
+  version?: string;
+  author_name?: string;
+  author_url?: string;
+  homepage?: string;
+  repository?: string;
+  logo?: string;
+  tags?: string[];
+}
+
+/** ThemePackSummary 主题包轻量索引项（列表 RPC 仅返回该结构，严禁携带壁纸二进制内容）。 */
+export interface ThemePackSummary {
+  source: string;
+  pack_id: string;
+  name: string;
+  display_name: string;
+  description?: string;
+  version?: string;
+  author_name?: string;
+  author_url?: string;
+  homepage?: string;
+  repository?: string;
+  tags?: string[];
+  directory: string;
+  has_dark: boolean;
+  has_light: boolean;
+  has_wallpaper: boolean;
+  themes: ThemeVariantSummary[];
+}
+
+/** ThemePreviewPalette 仅包含用于主题卡片迷你窗口骨架预览的核心 5 色，不携带壁纸数据。 */
+export interface ThemePreviewPalette {
+  background: string;
+  surface: string;
+  sidebar: string;
+  primary: string;
+  foreground: string;
+}
+
+/**
+ * ThemeProfileConfig 记录用户当前选中的外部主题包与壁纸覆写偏好。
+ * 留空或 Source == "builtin" 时回退使用 AppConfig.ThemePalette 内置四套色板。
+ */
+export interface ThemeProfileConfig {
+  source?: string;
+  pack_id?: string;
+  theme_label?: string;
+  theme_id?: string;
+  wallpaper_enabled?: boolean;
+  wallpaper_opacity?: number;
+  discover_app_plugins?: boolean;
+}
+
+/** ThemeSeeds 对应 /theme 规范的 Core 与 Extra 色彩种子。 */
+export interface ThemeSeeds {
+  background?: string;
+  foreground?: string;
+  primary?: string;
+  primaryForeground?: string;
+  codeForeground?: string;
+  sidebar?: string;
+  card?: string;
+  homeGlow?: string;
+  border?: string;
+  cardBorder?: string;
+  link?: string;
+  success?: string;
+  warning?: string;
+  error?: string;
+  sidebarStrong?: string;
+  cardStrong?: string;
+  borderStrong?: string;
+  cardBorderStrong?: string;
+}
+
+/** ThemeStudioOptions 为 Studio 专属的可选视觉微调块（Antigravity App 按规范静默忽略未知字段）。 */
+export interface ThemeStudioOptions {
+  ambientGlow?: boolean;
+  /** "none" | "subtle" | "frosted" */
+  surfaceBlur?: string;
+  /** [0.65, 1.0] */
+  cardOpacity?: number;
+  /** "background" | "home" | "none" */
+  wallpaperSlot?: string;
+}
+
+/** ThemeSyntax 对应 /theme 规范的可选代码语法高亮覆写。 */
+export interface ThemeSyntax {
+  comment?: string;
+  punctuation?: string;
+  property?: string;
+  deleted?: string;
+  inserted?: string;
+  tag?: string;
+  constant?: string;
+  number?: string;
+  string?: string;
+  attrName?: string;
+  builtin?: string;
+  operator?: string;
+  variable?: string;
+  attrValue?: string;
+  keyword?: string;
+  function?: string;
+  className?: string;
+  regex?: string;
+}
+
+/** ThemeValidationReport 主题目录或 .agtheme 归档的静态校验报告。 */
+export interface ThemeValidationReport {
+  valid: boolean;
+  pack_id?: string;
+  manifest: ThemePackManifest;
+  theme_count: number;
+  themes?: ThemeVariantSummary[];
+  errors?: string[];
+  warnings?: string[];
+}
+
+/** ThemeVariant 完整单变体主题定义（含全部种子、语法与壁纸元信息，不含壁纸二进制数据）。 */
+export interface ThemeVariant {
+  id: string;
+  label: string;
+  mode: string;
+  seeds: ThemeSeeds;
+  syntax: ThemeSyntax;
+  has_wallpaper: boolean;
+  wallpaper_slot?: string;
+  wallpaper_rendering?: string;
+  wallpaper_opacity?: number;
+  studio?: ThemeStudioOptions;
+}
+
+/** ThemeVariantSummary 轻量主题变体摘要，供主题列表展示与预览使用。 */
+export interface ThemeVariantSummary {
+  id: string;
+  label: string;
+  /** "dark" | "light" */
+  mode: string;
+  has_wallpaper: boolean;
+  preview: ThemePreviewPalette;
+}
+
 /** TitleModelOption 辅助模型（会话标题与提示词优化）下拉项。 */
 export interface TitleModelOption {
   id: string;
@@ -2424,6 +2631,10 @@ export const StudioService = {
   applyClaudeScreeningResults(): Promise<number> {
     return call("StudioService.ApplyClaudeScreeningResults");
   },
+  /** ApplyTheme 原子更新主题模式、内置色板、外部主题包及壁纸偏好。 */
+  applyTheme(req: ApplyThemeRequest): Promise<AppConfig> {
+    return call("StudioService.ApplyTheme", req);
+  },
   /**
    * ApplyWorkspaceImport 将用户确认的工作区列表同步写入 Antigravity App 原生项目配置。
    * 更新已有项目前自动在 Studio 数据目录保留原文件备份，写入后 App 自动热刷新生效。
@@ -2585,6 +2796,14 @@ export const StudioService = {
   exportEncryptedBackup(req: EncryptedBackupExportRequest): Promise<EncryptedBackupExportResult> {
     return call("StudioService.ExportEncryptedBackup", req);
   },
+  /** ExportThemeArchive 弹出保存对话框并将指定主题包导出为单文件 .agtheme。 */
+  exportThemeArchive(source: string, packID: string, title: string): Promise<ThemePackActionResult> {
+    return call("StudioService.ExportThemeArchive", source, packID, title);
+  },
+  /** ExportThemeToAntigravity 将 Studio 主题包复制导出到 Antigravity 插件目录供 App 启用。 */
+  exportThemeToAntigravity(source: string, packID: string): Promise<ThemeExportToAppResult> {
+    return call("StudioService.ExportThemeToAntigravity", source, packID);
+  },
   /**
    * FetchProviderModels 探测供应商真实模型列表（只读探测，不写入配置）。
    *
@@ -2626,6 +2845,10 @@ export const StudioService = {
    */
   getActiveRelayAssignments(): Promise<RelayServingAssignment[]> {
     return call("StudioService.GetActiveRelayAssignments");
+  },
+  /** GetActiveTheme 按需加载当前激活外部主题的完整变体与壁纸资产（内置色板返回 Found=false）。 */
+  getActiveTheme(resolvedMode: string): Promise<ActiveThemePayload> {
+    return call("StudioService.GetActiveTheme", resolvedMode);
   },
   /** GetActivityDbDirectory 返回调用日志数据库所在目录，供前端"打开目录"使用。 */
   getActivityDbDirectory(): Promise<string> {
@@ -2881,6 +3104,10 @@ export const StudioService = {
   installLocalControlSkills(targetIDs: string[]): Promise<LocalControlInfo> {
     return call("StudioService.InstallLocalControlSkills", targetIDs);
   },
+  /** InstallThemeFromPath 安装本地主题目录或 .agtheme 压缩包到 Studio 主题目录。 */
+  installThemeFromPath(sourcePath: string): Promise<ThemePackActionResult> {
+    return call("StudioService.InstallThemeFromPath", sourcePath);
+  },
   /** InstallUpdate 启动已下载并校验过的安装包。 */
   installUpdate(): Promise<void> {
     return call("StudioService.InstallUpdate");
@@ -2888,6 +3115,10 @@ export const StudioService = {
   /** ListSessionHandoffProjects 列出当前所有 Antigravity App 原生多目录项目，供跨端接力弹窗选择归属项目。 */
   listSessionHandoffProjects(): Promise<SessionHandoffProjectOption[]> {
     return call("StudioService.ListSessionHandoffProjects");
+  },
+  /** ListThemes 返回 Studio 本地主题库与 Antigravity 插件目录中发现的全部可插拔主题摘要。 */
+  listThemes(): Promise<ThemeCatalogSnapshot> {
+    return call("StudioService.ListThemes");
   },
   /** MigrateSharedHostEnvironment 仅按已有 ownership 收据安全恢复本应用托管的环境变量。 */
   migrateSharedHostEnvironment(): Promise<void> {
@@ -2924,6 +3155,10 @@ export const StudioService = {
   optimizePrompt(req: PromptOptimizeRequest): Promise<PromptOptimizeResult | null> {
     return call("StudioService.OptimizePrompt", req);
   },
+  /** PackThemeDirectory 将本地主题目录打包为单文件 .agtheme 归档。 */
+  packThemeDirectory(sourceDir: string, outputPath: string): Promise<ThemePackActionResult> {
+    return call("StudioService.PackThemeDirectory", sourceDir, outputPath);
+  },
   /** PickEncryptedBackupFile 打开系统文件选择器，选取本地 .agysync 加密备份文件。 */
   pickEncryptedBackupFile(title: string): Promise<string> {
     return call("StudioService.PickEncryptedBackupFile", title);
@@ -2931,6 +3166,14 @@ export const StudioService = {
   /** PickSyncLocalDirectory 打开系统目录选择器，选取本地同步文件夹（如 iCloud / OneDrive / Syncthing）。 */
   pickSyncLocalDirectory(title: string): Promise<string> {
     return call("StudioService.PickSyncLocalDirectory", title);
+  },
+  /** PickThemeArchiveFile 弹出系统文件选择器，选取本地 .agtheme 或 .zip 主题压缩包。 */
+  pickThemeArchiveFile(title: string): Promise<string> {
+    return call("StudioService.PickThemeArchiveFile", title);
+  },
+  /** PickThemeDirectory 弹出系统目录选择器，选取本地主题文件夹。 */
+  pickThemeDirectory(title: string): Promise<string> {
+    return call("StudioService.PickThemeDirectory", title);
   },
   /**
    * PickWorkspaceImportDirectory 打开系统目录选择器，选取包含 .code-workspace 文件的目录。
@@ -3301,6 +3544,10 @@ export const StudioService = {
   triggerGC(): Promise<MemoryTrimStats> {
     return call("StudioService.TriggerGC");
   },
+  /** UninstallThemePack 卸载 Studio 本地已安装的主题包（不影响 Antigravity 插件目录）。 */
+  uninstallThemePack(packID: string): Promise<void> {
+    return call("StudioService.UninstallThemePack", packID);
+  },
   /** UpdateAccountNote 单独更新账号自定义备注（空串清除），保留既有标签不变 */
   updateAccountNote(id: string, note: string): Promise<void> {
     return call("StudioService.UpdateAccountNote", id, note);
@@ -3332,6 +3579,10 @@ export const StudioService = {
   /** UpdateSessionAutoRefresh 持久化会话页自动刷新周期（秒，0 表示关闭）。 */
   updateSessionAutoRefresh(seconds: number): Promise<void> {
     return call("StudioService.UpdateSessionAutoRefresh", seconds);
+  },
+  /** ValidateThemePath 校验指定目录或 .agtheme 压缩包是否符合主题安全规范。 */
+  validateThemePath(sourcePath: string): Promise<ThemeValidationReport> {
+    return call("StudioService.ValidateThemePath", sourcePath);
   },
   /**
    * VerifyHostLaunchConfig 对通过 Studio 启动宿主时的路径、参数、回环放行、透传代理和 Google OAuth 认证链路执行一键真实探测。
@@ -3372,4 +3623,5 @@ export const events = {
   hostCdpStatusChanged: event<HostCDPStatus[]>("host_cdp_status_changed"),
   upstreamHealthChanged: event<UpstreamHealthStatus>("upstream_health_changed"),
   externalControlAction: event<ExternalControlActionEvent>("external_control_action"),
+  themesUpdated: event<boolean>("themes_updated"),
 } as const;

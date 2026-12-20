@@ -8,7 +8,14 @@ import (
 )
 
 func (s *StudioService) desktop() *desktop.Service {
-	return &desktop.Service{Window: s.window, Host: s.desktopHostBridge, Paths: s.paths, Proxy: s.proxyServer, Export: s.syncCoord.ExportToPath}
+	return &desktop.Service{
+		Window:      s.window,
+		Host:        s.desktopHostBridge,
+		Paths:       s.paths,
+		Proxy:       s.proxyServer,
+		Export:      s.syncCoord.ExportToPath,
+		ExportTheme: s.themeManager().ExportPackArchive,
+	}
 }
 
 func (s *StudioService) isMainWindowVisible() bool {
