@@ -9,6 +9,9 @@ import { AuthorAvatar, CreatorRankBadge, formatCompactCount } from './AuthorAvat
 interface CommunityThemeCardProps {
   item: CommunityThemeItem;
   busyKey: string | null;
+  selectionMode?: boolean;
+  selected?: boolean;
+  onToggleSelect?: () => void;
   onPreview: (item: CommunityThemeItem) => void;
   onInstall: (item: CommunityThemeItem) => void;
   onOpenExternal: (url: string) => void;
@@ -120,52 +123,93 @@ function CommunityCoverBadges({
   item,
   lightCover,
   modeLabel,
+  selectionMode,
+  selected,
 }: {
   item: CommunityThemeItem;
   lightCover: boolean;
   modeLabel: string;
+  selectionMode?: boolean;
+  selected?: boolean;
 }) {
   const { s } = useTranslation();
   return (
-    <div className="absolute top-2.5 right-3 flex items-center gap-1.5">
-      {item.has_update ? (
-        <span
-          title={
-            item.installed_version
-              ? `v${item.installed_version.replace(/^v/i, '')} → ${formatVersionBadge(item.version)}`
-              : formatVersionBadge(item.version)
-          }
-          className="inline-flex items-center gap-1 rounded-full bg-amber-500/95 px-2 py-0.5 text-[10.5px] font-semibold text-white shadow-2xs backdrop-blur-xs"
-        >
-          <ArrowUpCircle size={10} />
-          {s.hostThemeUpdateBadge}
-        </span>
-      ) : (
-        item.installed_in_app && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600/90 px-2 py-0.5 text-[10.5px] font-semibold text-white shadow-2xs backdrop-blur-xs">
-            <Check size={10} />
-            {s.hostThemeInstalledBadge}
+    <>
+      {selectionMode && (
+        <div className="pointer-events-none absolute top-2.5 left-3">
+          <span
+            className={
+              selected
+                ? 'inline-flex h-5 w-5 items-center justify-center rounded-md bg-[var(--md-sys-color-primary)] text-white shadow-sm'
+                : 'inline-flex h-5 w-5 items-center justify-center rounded-md border border-white/80 bg-black/35 backdrop-blur-xs'
+            }
+          >
+            {selected && <Check size={13} strokeWidth={3} />}
           </span>
-        )
+        </div>
       )}
-      <span
-        className={
-          lightCover
-            ? 'rounded-full border border-black/10 bg-white/75 px-2.5 py-0.5 text-[10.5px] font-medium text-slate-800 backdrop-blur-xs'
-            : 'rounded-full bg-black/50 px-2.5 py-0.5 text-[10.5px] font-medium text-white/95 backdrop-blur-xs'
-        }
-      >
-        {modeLabel}
-      </span>
-    </div>
+      <div className="absolute top-2.5 right-3 flex items-center gap-1.5">
+        {item.has_update ? (
+          <span
+            title={
+              item.installed_version
+                ? `v${item.installed_version.replace(/^v/i, '')} → ${formatVersionBadge(item.version)}`
+                : formatVersionBadge(item.version)
+            }
+            className="inline-flex items-center gap-1 rounded-full bg-amber-500/95 px-2 py-0.5 text-[10.5px] font-semibold text-white shadow-2xs backdrop-blur-xs"
+          >
+            <ArrowUpCircle size={10} />
+            {s.hostThemeUpdateBadge}
+          </span>
+        ) : (
+          item.installed_in_app && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600/90 px-2 py-0.5 text-[10.5px] font-semibold text-white shadow-2xs backdrop-blur-xs">
+              <Check size={10} />
+              {s.hostThemeInstalledBadge}
+            </span>
+          )
+        )}
+        <span
+          className={
+            lightCover
+              ? 'rounded-full border border-black/10 bg-white/75 px-2.5 py-0.5 text-[10.5px] font-medium text-slate-800 backdrop-blur-xs'
+              : 'rounded-full bg-black/50 px-2.5 py-0.5 text-[10.5px] font-medium text-white/95 backdrop-blur-xs'
+          }
+        >
+          {modeLabel}
+        </span>
+      </div>
+    </>
   );
+}
+
+function resolveCoverPalette(item: CommunityThemeItem) {
+  const coverVariant =
+    item.variants.find(
+      (v) => item.cover_background && v.preview.background.toLowerCase() === item.cover_background.toLowerCase(),
+    ) ??
+    item.variants.find((v) => v.mode === 'light') ??
+    item.variants[0];
+  const preview = coverVariant?.preview;
+  const bg = item.cover_background || preview?.background || '#0d111a';
+  return {
+    bg,
+    primary: preview?.primary || '#38bdf8',
+    fg: preview?.foreground || '#f8fafc',
+    surface: preview?.surface || '#151b29',
+    lightCover: coverVariant ? coverVariant.mode === 'light' : isLightHex(bg),
+  };
 }
 
 function CommunityArtworkCover({
   item,
+  selectionMode,
+  selected,
   onOpenExternal,
 }: {
   item: CommunityThemeItem;
+  selectionMode?: boolean;
+  selected?: boolean;
   onOpenExternal: (url: string) => void;
 }) {
   const { s } = useTranslation();
@@ -175,24 +219,9 @@ function CommunityArtworkCover({
     setImgStage(item.cover_url ? 'primary' : item.cover_fallback_url ? 'fallback' : 'none');
   }, [item.cover_url, item.cover_fallback_url]);
 
-  const coverVariant =
-    item.variants.find(
-      (v) => item.cover_background && v.preview.background.toLowerCase() === item.cover_background.toLowerCase(),
-    ) ??
-    item.variants.find((v) => v.mode === 'light') ??
-    item.variants[0];
-  const preview = coverVariant?.preview;
-  const bg = item.cover_background || preview?.background || '#0d111a';
-  const primary = preview?.primary || '#38bdf8';
-  const fg = preview?.foreground || '#f8fafc';
-  const surface = preview?.surface || '#151b29';
-  const lightCover = coverVariant ? coverVariant.mode === 'light' : isLightHex(bg);
+  const { bg, primary, fg, surface, lightCover } = resolveCoverPalette(item);
   const modeLabel =
-    item.has_dark && item.has_light
-      ? s.hostThemeModeDual
-      : item.has_light
-        ? s.hostThemeModeLight
-        : s.hostThemeModeDark;
+    item.has_dark && item.has_light ? s.hostThemeModeDual : item.has_light ? s.hostThemeModeLight : s.hostThemeModeDark;
   const activeSrc = imgStage === 'primary' ? item.cover_url : imgStage === 'fallback' ? item.cover_fallback_url : '';
 
   const handleImgError = () => {
@@ -234,13 +263,19 @@ function CommunityArtworkCover({
         }}
       />
 
-      <CommunityCoverBadges item={item} lightCover={lightCover} modeLabel={modeLabel} />
+      <CommunityCoverBadges
+        item={item}
+        lightCover={lightCover}
+        modeLabel={modeLabel}
+        selectionMode={selectionMode}
+        selected={selected}
+      />
 
       <CommunityCoverFooter
         title={item.display_name || item.id}
         id={item.uid || item.id}
         version={item.version || ''}
-        themeUrl={item.homepage || item.repository || ''}
+        themeUrl={selectionMode ? '' : item.homepage || item.repository || ''}
         fg={fg}
         swatches={[bg, surface, primary, fg]}
         lightCover={lightCover}
@@ -308,23 +343,22 @@ function AuthorIdentityRow({
   );
 }
 
-/**
- * 社区主题广场卡片：版本更新感知 + 点击作者/主题直达 GitHub + 底部安装量与主操作均衡排布。
- */
-export const CommunityThemeCard: React.FC<CommunityThemeCardProps> = ({
+function CommunityCardActions({
   item,
   busyKey,
   onPreview,
   onInstall,
-  onOpenExternal,
-  onFilterByAuthor,
-}) => {
+}: {
+  item: CommunityThemeItem;
+  busyKey: string | null;
+  onPreview: (item: CommunityThemeItem) => void;
+  onInstall: (item: CommunityThemeItem) => void;
+}) {
   const { s, t } = useTranslation();
   const openKey = `community-open:${item.id}`;
   const installKey = `community-install:${item.id}`;
   const cleanVer = (item.version ?? '').trim().replace(/^v/i, '');
   const sizeLabel = formatByteSize(item.size_bytes);
-  const downloads = item.downloads ?? 0;
   const actionLabel = item.has_update
     ? t('hostThemeUpdateBtn', { version: cleanVer || 'new' })
     : item.installed_in_app
@@ -332,68 +366,101 @@ export const CommunityThemeCard: React.FC<CommunityThemeCardProps> = ({
       : s.hostThemeInstallBtn;
 
   return (
-    <article className="group flex flex-col overflow-hidden rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] shadow-2xs transition-[border-color,box-shadow] duration-200 hover:border-[var(--md-sys-color-outline)] hover:shadow-sm">
+    <div className="flex items-center justify-between gap-2">
       <div
-        role="button"
-        tabIndex={0}
-        onClick={() => onPreview(item)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            onPreview(item);
-          }
-        }}
-        className="cursor-pointer outline-none"
+        title={sizeLabel ? `${s.hostThemeDownloadsLabel} · ${sizeLabel}` : s.hostThemeDownloadsLabel}
+        className="inline-flex min-w-0 items-center gap-1 text-[11.5px] text-[var(--studio-text-muted)]"
       >
-        <CommunityArtworkCover item={item} onOpenExternal={onOpenExternal} />
+        <Download size={12} className="shrink-0 opacity-75" />
+        <span className="truncate font-mono tabular-nums">
+          {t('hostThemeDownloadsCount', { count: formatCompactCount(item.downloads ?? 0) })}
+        </span>
       </div>
 
-      <div className="flex flex-1 flex-col justify-between gap-2.5 px-3.5 py-2.5">
-        {item.description && (
-          <p className="line-clamp-2 text-[12px] leading-relaxed text-[var(--studio-text-secondary)]">
-            {item.description}
-          </p>
-        )}
-
-        <div className="space-y-2.5">
-          <AuthorIdentityRow item={item} onOpenExternal={onOpenExternal} onFilterByAuthor={onFilterByAuthor} />
-
-          <div className="flex items-center justify-between gap-2">
-            <div
-              title={sizeLabel ? `${s.hostThemeDownloadsLabel} · ${sizeLabel}` : s.hostThemeDownloadsLabel}
-              className="inline-flex min-w-0 items-center gap-1 text-[11.5px] text-[var(--studio-text-muted)]"
-            >
-              <Download size={12} className="shrink-0 opacity-75" />
-              <span className="truncate font-mono tabular-nums">
-                {t('hostThemeDownloadsCount', { count: formatCompactCount(downloads) })}
-              </span>
-            </div>
-
-            <div className="flex shrink-0 items-center gap-1.5">
-              <StudioButton
-                size="xs"
-                variant="outlined"
-                loading={busyKey === openKey}
-                disabled={Boolean(busyKey) && busyKey !== openKey}
-                icon={<SlidersHorizontal size={12} />}
-                onClick={() => onPreview(item)}
-              >
-                {s.hostThemePreviewBtn}
-              </StudioButton>
-              <StudioButton
-                size="xs"
-                variant={item.has_update || !item.installed_in_app ? 'primary' : 'tonal'}
-                loading={busyKey === installKey}
-                disabled={Boolean(busyKey) && busyKey !== installKey}
-                icon={item.has_update ? <ArrowUpCircle size={12} /> : undefined}
-                onClick={() => onInstall(item)}
-              >
-                {actionLabel}
-              </StudioButton>
-            </div>
-          </div>
-        </div>
+      <div className="flex shrink-0 items-center gap-1.5">
+        <StudioButton
+          size="xs"
+          variant="outlined"
+          loading={busyKey === openKey}
+          disabled={Boolean(busyKey) && busyKey !== openKey}
+          icon={<SlidersHorizontal size={12} />}
+          onClick={() => onPreview(item)}
+        >
+          {s.hostThemePreviewBtn}
+        </StudioButton>
+        <StudioButton
+          size="xs"
+          variant={item.has_update || !item.installed_in_app ? 'primary' : 'tonal'}
+          loading={busyKey === installKey}
+          disabled={Boolean(busyKey) && busyKey !== installKey}
+          icon={item.has_update ? <ArrowUpCircle size={12} /> : undefined}
+          onClick={() => onInstall(item)}
+        >
+          {actionLabel}
+        </StudioButton>
       </div>
-    </article>
+    </div>
   );
-};
+}
+
+function resolveCommunityCardClass(selectionMode: boolean, selected: boolean): string {
+  const base =
+    'group flex flex-col overflow-hidden rounded-2xl border bg-[var(--md-sys-color-surface)] shadow-2xs transition-[border-color,box-shadow] duration-200';
+  if (!selectionMode) {
+    return `${base} border-[var(--md-sys-color-outline-variant)] hover:border-[var(--md-sys-color-outline)] hover:shadow-sm`;
+  }
+  return selected
+    ? `${base} cursor-pointer border-[var(--md-sys-color-primary)] ring-2 ring-[var(--md-sys-color-primary)]/35`
+    : `${base} cursor-pointer border-[var(--md-sys-color-outline-variant)] hover:border-[var(--md-sys-color-primary)]/60`;
+}
+
+/**
+ * 社区主题广场卡片：版本更新感知 + 点击作者/主题直达 GitHub + 底部安装量与主操作均衡排布。
+ */
+export const CommunityThemeCard: React.FC<CommunityThemeCardProps> = ({
+  item,
+  busyKey,
+  selectionMode = false,
+  selected = false,
+  onToggleSelect,
+  onPreview,
+  onInstall,
+  onOpenExternal,
+  onFilterByAuthor,
+}) => (
+  <article
+    onClick={selectionMode ? onToggleSelect : undefined}
+    className={resolveCommunityCardClass(selectionMode, selected)}
+  >
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={(e) => {
+        if (selectionMode) return;
+        e.stopPropagation();
+        onPreview(item);
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        if (selectionMode) onToggleSelect?.();
+        else onPreview(item);
+      }}
+      className="cursor-pointer outline-none"
+    >
+      <CommunityArtworkCover item={item} selectionMode={selectionMode} selected={selected} onOpenExternal={onOpenExternal} />
+    </div>
+
+    <div className={selectionMode ? 'pointer-events-none flex flex-1 flex-col justify-between gap-2.5 px-3.5 py-2.5' : 'flex flex-1 flex-col justify-between gap-2.5 px-3.5 py-2.5'}>
+      {item.description && (
+        <p className="line-clamp-2 text-[12px] leading-relaxed text-[var(--studio-text-secondary)]">
+          {item.description}
+        </p>
+      )}
+      <div className="space-y-2.5">
+        <AuthorIdentityRow item={item} onOpenExternal={onOpenExternal} onFilterByAuthor={onFilterByAuthor} />
+        <CommunityCardActions item={item} busyKey={busyKey} onPreview={onPreview} onInstall={onInstall} />
+      </div>
+    </div>
+  </article>
+);
