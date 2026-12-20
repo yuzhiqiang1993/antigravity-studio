@@ -5,6 +5,7 @@ import { modelApi } from "./domains/model";
 import { createSessionApi } from "./domains/session";
 import { syncApi } from "./domains/sync";
 import { systemApi } from "./domains/system";
+import { themeApi } from "./domains/theme";
 import { updateApi } from "./domains/update";
 import { usageApi } from "./domains/usage";
 
@@ -26,6 +27,7 @@ export const StudioApi = {
   ...hostApi,
   ...createSessionApi(),
   ...syncApi,
+  ...themeApi,
   ...usageApi,
   ...modelApi,
   ...updateApi,

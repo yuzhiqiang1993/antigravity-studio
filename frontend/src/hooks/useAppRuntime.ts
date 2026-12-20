@@ -136,6 +136,13 @@ function bindStoreEvents() {
         notify.info(event.summary);
       }
     }),
+    StudioEvents.onThemesUpdated(() => {
+      const themeState = useThemeStore.getState();
+      void themeState.refreshActiveExternalTheme();
+      if (themeState.catalog !== null) {
+        void themeState.fetchCatalog();
+      }
+    }),
   ];
   if (isMyGo()) void useNodeCheckStore.getState().restore();
 
@@ -301,15 +308,16 @@ function useWindowAppearance() {
   const isDark = useIsDarkTheme();
   const themeMode = useThemeStore((s) => s.themeMode);
   const palette = useThemeStore((s) => s.palette);
+  const activeExternalTheme = useThemeStore((s) => s.activeExternalTheme);
 
   // 仅主窗口同步原生窗口底色，避免托盘弹出面板/右键菜单误改主窗口背景。
   useEffect(() => {
     if (!isMyGo()) return;
-    const { surfaceColor } = resolveThemeAppearance(themeMode, palette);
+    const { surfaceColor } = resolveThemeAppearance(themeMode, palette, activeExternalTheme);
     void StudioApi.setWindowBackgroundColor(surfaceColor).catch((error) => {
       console.warn('[Theme] Failed to sync window background:', error);
     });
-  }, [themeMode, palette, isDark]);
+  }, [themeMode, palette, activeExternalTheme, isDark]);
 
   // 放在 html 上，让 Portal 中的弹窗、菜单也使用同一动态偏好。
   useLayoutEffect(() => {

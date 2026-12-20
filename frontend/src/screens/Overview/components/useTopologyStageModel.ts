@@ -36,7 +36,11 @@ export function useTopologyStageModel(hosts: HostDetailedStatus[], sessions: Top
   const hostSlotMap = useSessionSlots(sessions, hostSlotGroup);
   const targetSlotMap = useSessionSlots(sessions, targetCardKey);
   const palette = useThemeStore((st) => st.palette);
-  const themeAccentHex = useMemo(() => resolveThemeAccentHex(palette, isDark), [palette, isDark]);
+  const activeExternalTheme = useThemeStore((st) => st.activeExternalTheme);
+  const themeAccentHex = useMemo(
+    () => resolveThemeAccentHex(palette, isDark, activeExternalTheme),
+    [palette, isDark, activeExternalTheme],
+  );
   const sessionColorMap = useMemo(
     () => resolveSessionColorMap(sessions, isDark, themeAccentHex),
     [sessions, isDark, themeAccentHex],

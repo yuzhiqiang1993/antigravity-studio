@@ -51,7 +51,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <aside
-      className="h-full flex flex-col justify-between bg-transparent border-r select-none relative z-20 shrink-0"
+      className="studio-sidebar-surface h-full flex flex-col justify-between border-r select-none relative z-20 shrink-0"
       style={{
         width: isCollapsed ? '92px' : '228px',
         paddingInline: gutter,

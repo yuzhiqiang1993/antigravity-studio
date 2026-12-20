@@ -7,8 +7,14 @@ const DarkTheme = createContext<boolean | null>(null);
 function watchSystemTheme(notify: () => void) {
   const media = systemThemeMedia();
   const onChange = () => {
-    const { themeMode, palette } = useThemeStore.getState();
-    if (themeMode === 'system') applyTheme(themeMode, palette);
+    const state = useThemeStore.getState();
+    if (state.themeMode === 'system') {
+      if (state.themeProfile.source !== 'builtin' && state.themeProfile.pack_id) {
+        void state.refreshActiveExternalTheme(media?.matches ? 'dark' : 'light');
+      } else {
+        applyTheme(state.themeMode, state.palette, null);
+      }
+    }
     notify();
   };
   media?.addEventListener?.('change', onChange);
@@ -17,15 +23,27 @@ function watchSystemTheme(notify: () => void) {
 
 const fixedTheme = () => () => {};
 
-/** 每个 WebView 在入口处统一跟随系统配色，避免每个账号徽章重复监听和写入整套 CSS 变量。 */
+/** 每个 WebView 在入口处统一跟随系统配色与激活外部主题的真实明暗态。 */
 export function WindowTheme({ children }: { children: ReactNode }) {
   const mode = useThemeStore((s) => s.themeMode);
-  const read = () => isDarkMode(mode);
+  const externalVariantMode = useThemeStore((s) =>
+    s.activeExternalTheme?.found ? s.activeExternalTheme.variant.mode : null,
+  );
+  const read = () => {
+    if (externalVariantMode === 'light') return false;
+    if (externalVariantMode === 'dark') return true;
+    return isDarkMode(mode);
+  };
   const dark = useSyncExternalStore(mode === 'system' ? watchSystemTheme : fixedTheme, read, read);
   return createElement(DarkTheme, { value: dark }, children);
 }
 
 export function useIsDarkTheme(): boolean {
-  // 独立渲染的组件没有窗口入口，沿用与其他 Zustand selector 一致的初始快照。
-  return useContext(DarkTheme) ?? isDarkMode(useThemeStore.getInitialState().themeMode);
+  const ctx = useContext(DarkTheme);
+  if (ctx !== null) return ctx;
+  const state = useThemeStore.getInitialState();
+  if (state.activeExternalTheme?.found) {
+    return state.activeExternalTheme.variant.mode !== 'light';
+  }
+  return isDarkMode(state.themeMode);
 }
