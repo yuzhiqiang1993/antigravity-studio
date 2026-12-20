@@ -219,6 +219,14 @@ func (s *Server) buildMux() *http.ServeMux {
 	mux.HandleFunc("POST "+pathBYOKTest, s.handleBYOKTest)
 	mux.HandleFunc("POST "+pathBYOKToggle, s.handleBYOKToggle)
 	mux.HandleFunc("POST "+pathBYOKRemove, s.handleBYOKRemove)
+
+	mux.HandleFunc("GET "+pathThemes, s.handleThemesList)
+	mux.HandleFunc("POST "+pathThemesValidate, s.handleThemesValidate)
+	mux.HandleFunc("POST "+pathThemesInstall, s.handleThemesInstall)
+	mux.HandleFunc("POST "+pathThemesPack, s.handleThemesPack)
+	mux.HandleFunc("POST "+pathThemesApply, s.handleThemesApply)
+	mux.HandleFunc("POST "+pathThemesExportApp, s.handleThemesExportApp)
+	mux.HandleFunc("POST "+pathThemesUninstall, s.handleThemesUninstall)
 	return mux
 }
 

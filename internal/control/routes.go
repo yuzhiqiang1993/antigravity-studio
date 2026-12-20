@@ -27,4 +27,11 @@ const (
 	pathBYOKTest            = "/v1/byok/test"
 	pathBYOKToggle          = "/v1/byok/toggle"
 	pathBYOKRemove          = "/v1/byok/remove"
+	pathThemes              = "/v1/themes"
+	pathThemesValidate      = "/v1/themes/validate"
+	pathThemesInstall       = "/v1/themes/install"
+	pathThemesPack          = "/v1/themes/pack"
+	pathThemesApply         = "/v1/themes/apply"
+	pathThemesExportApp     = "/v1/themes/export-app"
+	pathThemesUninstall     = "/v1/themes/uninstall"
 )

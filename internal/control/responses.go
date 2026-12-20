@@ -9,9 +9,11 @@ import (
 // 仅允许对外响应类型进入 data。账号和服务商使用控制面摘要，不能返回含凭据的内部对象。
 type controlResponse interface {
 	pingResponse | accountsResponse | hostToggleResponse | hostControlResponse | clearKeyResponse |
-		hudResponse | experimentsResponse | model.ControlStatusSnapshot | model.ControlDoctorReport |
+		hudResponse | experimentsResponse | themesListResponse | themeApplyResponse | themeUninstallResponse |
+		model.ControlStatusSnapshot | model.ControlDoctorReport |
 		model.ControlOAuthStatus | model.AccountPoolRelayConfig | []model.ControlHostSummary |
 		[]model.ControlBYOKProviderSummary | *model.ControlBYOKUpsertResult | *model.TestModelResult |
+		model.ThemeValidationReport | model.ThemePackActionResult | model.ThemeExportToAppResult |
 		map[string]string | []map[string]string
 }
 
@@ -56,4 +58,22 @@ type hudResponse struct {
 type experimentsResponse struct {
 	Config model.HostExperimentsConfig `json:"config"`
 	Status model.HostExperimentsStatus `json:"status"`
+}
+
+type themesListResponse struct {
+	ThemeMode    string                     `json:"theme_mode"`
+	ThemePalette string                     `json:"theme_palette"`
+	ThemeProfile model.ThemeProfileConfig   `json:"theme_profile"`
+	Catalog      model.ThemeCatalogSnapshot `json:"catalog"`
+}
+
+type themeApplyResponse struct {
+	ThemeMode    string                   `json:"theme_mode"`
+	ThemePalette string                   `json:"theme_palette"`
+	ThemeProfile model.ThemeProfileConfig `json:"theme_profile"`
+}
+
+type themeUninstallResponse struct {
+	PackID  string `json:"pack_id"`
+	Removed bool   `json:"removed"`
 }
