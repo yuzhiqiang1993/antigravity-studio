@@ -6,7 +6,9 @@ import "github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 type controlRequest interface {
 	loginRequest | codeRequest | poolRequest | deleteAccountRequest |
 		hostRequest | hostControlRequest | hostClearRequest | enableHUDRequest | experimentsRequest |
-		model.ControlBYOKUpsertRequest | testModelRequest | toggleBindingRequest | removeProviderRequest
+		model.ControlBYOKUpsertRequest | testModelRequest | toggleBindingRequest | removeProviderRequest |
+		themePathRequest | themeInstallRequest | themePackRequest | model.ApplyThemeRequest |
+		themeExportAppRequest | themeUninstallRequest
 }
 
 // 命令行构造和 HTTP 解码共用字段定义。指针区分零值和未提供的可选参数。
@@ -72,4 +74,28 @@ type toggleBindingRequest struct {
 type removeProviderRequest struct {
 	ProviderID string `json:"provider_id"`
 	Confirm    bool   `json:"confirm"`
+}
+
+type themePathRequest struct {
+	Path string `json:"path"`
+}
+
+type themeInstallRequest struct {
+	Path  string `json:"path"`
+	Apply bool   `json:"apply,omitempty"`
+}
+
+type themePackRequest struct {
+	Dir    string `json:"dir"`
+	Output string `json:"output,omitempty"`
+}
+
+type themeExportAppRequest struct {
+	Source string `json:"source,omitempty"`
+	PackID string `json:"pack_id"`
+}
+
+type themeUninstallRequest struct {
+	PackID  string `json:"pack_id"`
+	Confirm bool   `json:"confirm"`
 }

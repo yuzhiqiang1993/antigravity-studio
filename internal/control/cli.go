@@ -95,6 +95,8 @@ func RunCLI(args []string, stdout, stderr io.Writer, stdin io.Reader, clientOpts
 		return cctx.cmdExperiments(rest)
 	case "byok":
 		return cctx.cmdBYOK(rest)
+	case "theme", "themes":
+		return cctx.cmdTheme(rest)
 	default:
 		return cctx.emit(Envelope{
 			OK:          false,
@@ -178,6 +180,14 @@ func printRootHelp(w io.Writer) {
     test <target>      测试指定 provider_id / binding_id / model_id [--tools]
     toggle <binding>   切换单个自定义模型启停
     remove <provider>  删除服务商及其模型（需 --confirm）
+  theme                可插拔主题包管理（兼容 Antigravity /theme 规范）:
+    list               列出当前生效主题、本地主题包与发现的 Antigravity 插件主题
+    validate <path>    校验主题目录或 .agtheme 压缩包安全性与结构
+    install <path>     安装本地主题目录或 .agtheme [--apply]
+    pack <dir>         将主题目录打包为单文件 .agtheme [--out <path>]
+    apply              切换主题模式/内置色板/外部主题包/壁纸选项
+    export-app <id>    复制导出主题包到 Antigravity 插件目录
+    uninstall <id>     卸载本地安装的主题包（需 --confirm）
   mcp                  以 stdio MCP Server 模式运行（供无终端 AI 客户端接入）
 `)
 }

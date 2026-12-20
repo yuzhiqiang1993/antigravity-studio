@@ -31,7 +31,8 @@ type mcpProperty struct {
 }
 
 func mcpToolDefinitions() []mcpToolSpec {
-	return append(mcpCoreToolDefinitions(), mcpConfigToolDefinitions()...)
+	defs := append(mcpCoreToolDefinitions(), mcpConfigToolDefinitions()...)
+	return append(defs, mcpThemeToolDefinitions()...)
 }
 
 func mcpCoreToolDefinitions() []mcpToolSpec {
@@ -232,7 +233,7 @@ func executeMCPTool(ctx context.Context, client *Client, name string, args map[s
 	case "studio_byok_test":
 		return do(http.MethodPost, pathBYOKTest, args)
 	default:
-		return Envelope{}, false
+		return executeMCPThemeTool(ctx, client, name, args)
 	}
 }
 
