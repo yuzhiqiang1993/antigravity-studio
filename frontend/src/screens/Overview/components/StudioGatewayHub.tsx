@@ -235,8 +235,7 @@ export const StudioGatewayHub: React.FC<StudioGatewayHubProps> = ({
   const isWorking = activeChannelsCount > 0 || activeSessionCount > 0;
   const reduceMotion = useReducedMotion();
   const palette = useThemeStore((st) => st.palette);
-  const activeExternalTheme = useThemeStore((st) => st.activeExternalTheme);
-  const primary = resolveThemeAccentHex(palette, isDark, activeExternalTheme);
+  const primary = resolveThemeAccentHex(palette, isDark);
   useLayoutEffect(
     () => bindElementResizeReport(hubRef.current, onHubPositioned),
     [onHubPositioned],

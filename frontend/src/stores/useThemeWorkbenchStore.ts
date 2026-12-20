@@ -1,0 +1,285 @@
+import { create } from 'zustand';
+import type {
+  CommunityThemeCatalog,
+  EditableThemePack,
+  EditableThemeVariant,
+  PresetWallpaperOption,
+  ThemeCatalogSnapshot,
+  ThemePackManifest,
+} from '../types/ipc';
+import { StudioApi } from '../ipc/bindings';
+import { createLatestRequestGuard } from '../utils/latestRequestGuard';
+
+export type WorkbenchSceneId = 'app_home' | 'app_chat' | 'compare';
+export type WorkbenchInspectorTab = 'colors' | 'wallpaper' | 'syntax' | 'source';
+
+export interface ThemeDraftSnapshot {
+  packId: string;
+  sourcePackId: string;
+  sourceType: string;
+  readOnly: boolean;
+  manifest: ThemePackManifest;
+  variants: EditableThemeVariant[];
+  wallpaperUrls: Record<string, string>;
+  localWallpaperFiles: Record<string, string>;
+  presetWallpapers: Record<string, string>;
+  inlineWallpapers: Record<string, string>;
+}
+
+interface ThemeWorkbenchState {
+  catalog: ThemeCatalogSnapshot | null;
+  catalogLoading: boolean;
+  communityCatalog: CommunityThemeCatalog | null;
+  communityLoading: boolean;
+  isOpen: boolean;
+  draft: ThemeDraftSnapshot | null;
+  undoStack: ThemeDraftSnapshot[];
+  dirty: boolean;
+  activeVariantIndex: number;
+  scene: WorkbenchSceneId;
+  inspectorTab: WorkbenchInspectorTab;
+  strongContrast: boolean;
+  stageShowWallpaper: boolean;
+  fullscreenPreview: boolean;
+  watchDir: string | null;
+  watchFingerprint: string;
+  watchErrors: string[];
+  presetWallpapers: PresetWallpaperOption[];
+
+  fetchCatalog: () => Promise<ThemeCatalogSnapshot | null>;
+  refreshCatalogIfLoaded: () => Promise<void>;
+  fetchCommunityCatalog: (force?: boolean) => Promise<CommunityThemeCatalog | null>;
+  refreshCommunityIfLoaded: () => Promise<void>;
+  openWithPack: (pack: EditableThemePack, options?: { watchDir?: string; fingerprint?: string }) => void;
+  openWithSnapshot: (snapshot: ThemeDraftSnapshot) => void;
+  closeWorkbench: () => void;
+  updateDraft: (updater: (prev: ThemeDraftSnapshot) => ThemeDraftSnapshot, recordUndo?: boolean) => void;
+  replaceWatchedPack: (pack: EditableThemePack, fingerprint: string, errors: string[]) => void;
+  setWatchErrors: (errors: string[], fingerprint?: string) => void;
+  stopWatchDir: () => void;
+  undo: () => void;
+  markSaved: (savedPackId: string) => void;
+  setActiveVariantIndex: (index: number) => void;
+  setScene: (scene: WorkbenchSceneId) => void;
+  setInspectorTab: (tab: WorkbenchInspectorTab) => void;
+  setStrongContrast: (enabled: boolean) => void;
+  setStageShowWallpaper: (show: boolean) => void;
+  setFullscreenPreview: (open: boolean) => void;
+  setPresetWallpapers: (items: PresetWallpaperOption[]) => void;
+}
+
+const MAX_UNDO_STEPS = 30;
+const catalogGuard = createLatestRequestGuard();
+const communityGuard = createLatestRequestGuard();
+
+const INITIAL_WORKBENCH_FIELDS = {
+  isOpen: false,
+  draft: null as ThemeDraftSnapshot | null,
+  undoStack: [] as ThemeDraftSnapshot[],
+  dirty: false,
+  activeVariantIndex: 0,
+  scene: 'app_home' as WorkbenchSceneId,
+  inspectorTab: 'colors' as WorkbenchInspectorTab,
+  strongContrast: false,
+  stageShowWallpaper: true,
+  fullscreenPreview: false,
+  watchDir: null as string | null,
+  watchFingerprint: '',
+  watchErrors: [] as string[],
+};
+
+function cloneSnapshot(s: ThemeDraftSnapshot): ThemeDraftSnapshot {
+  return {
+    ...s,
+    manifest: { ...s.manifest },
+    variants: s.variants.map((v) => ({
+      ...v,
+      seeds: { ...v.seeds },
+      syntax: { ...v.syntax },
+      wallpapers: {
+        home: v.wallpapers.home ? { ...v.wallpapers.home } : undefined,
+        chat: v.wallpapers.chat ? { ...v.wallpapers.chat } : undefined,
+        chatColumn: v.wallpapers.chatColumn ? { ...v.wallpapers.chatColumn } : undefined,
+      },
+    })),
+    wallpaperUrls: { ...s.wallpaperUrls },
+    localWallpaperFiles: { ...s.localWallpaperFiles },
+    presetWallpapers: { ...s.presetWallpapers },
+    inlineWallpapers: { ...s.inlineWallpapers },
+  };
+}
+
+function packToDraftSnapshot(pack: EditableThemePack): ThemeDraftSnapshot {
+  const isRemix = pack.read_only;
+  const baseId = pack.pack_id || 'custom-host-theme';
+  const targetId = isRemix && !baseId.endsWith('-custom') ? `${baseId}-custom` : baseId;
+  const displayName = pack.manifest.display_name || baseId;
+  const remixName = isRemix ? `${displayName} · 自定义` : displayName;
+  return {
+    packId: targetId,
+    sourcePackId: pack.pack_id,
+    sourceType: pack.source,
+    readOnly: pack.read_only,
+    manifest: {
+      ...pack.manifest,
+      name: targetId,
+      display_name: remixName,
+    },
+    variants: pack.variants.map((v) => ({
+      ...v,
+      label: isRemix ? remixName : v.label,
+      seeds: { ...(v.seeds ?? {}) },
+      syntax: { ...(v.syntax ?? {}) },
+      wallpapers: {
+        home: v.wallpapers?.home ? { ...v.wallpapers.home } : undefined,
+        chat: v.wallpapers?.chat ? { ...v.wallpapers.chat } : undefined,
+        chatColumn: v.wallpapers?.chatColumn ? { ...v.wallpapers.chatColumn } : undefined,
+      },
+    })),
+    wallpaperUrls: { ...(pack.wallpaper_urls ?? {}) },
+    localWallpaperFiles: {},
+    presetWallpapers: {},
+    inlineWallpapers: pack.source === 'community' ? { ...(pack.wallpaper_urls ?? {}) } : {},
+  };
+}
+
+function applySavedSnapshot(draft: ThemeDraftSnapshot, savedPackId: string): ThemeDraftSnapshot {
+  return {
+    ...draft,
+    packId: savedPackId,
+    sourcePackId: savedPackId,
+    sourceType: 'antigravity_plugin',
+    readOnly: false,
+    localWallpaperFiles: {},
+    presetWallpapers: {},
+    inlineWallpapers: {},
+  };
+}
+
+async function runFetchCatalog(
+  set: (partial: Partial<ThemeWorkbenchState>) => void,
+  get: () => ThemeWorkbenchState,
+): Promise<ThemeCatalogSnapshot | null> {
+  const token = catalogGuard.next();
+  set({ catalogLoading: true });
+  try {
+    const snapshot = await StudioApi.listThemes();
+    if (!catalogGuard.isCurrent(token)) return get().catalog;
+    set({ catalog: snapshot, catalogLoading: false });
+    if (get().communityCatalog !== null) {
+      void runFetchCommunityCatalog(set, get, false);
+    }
+    return snapshot;
+  } catch (err) {
+    if (!catalogGuard.isCurrent(token)) return get().catalog;
+    console.error('[useThemeWorkbenchStore] listThemes failed:', err);
+    set({ catalogLoading: false });
+    return null;
+  }
+}
+
+async function runFetchCommunityCatalog(
+  set: (partial: Partial<ThemeWorkbenchState>) => void,
+  get: () => ThemeWorkbenchState,
+  force: boolean,
+): Promise<CommunityThemeCatalog | null> {
+  const token = communityGuard.next();
+  set({ communityLoading: true });
+  try {
+    const snapshot = await StudioApi.listCommunityThemes(force);
+    if (!communityGuard.isCurrent(token)) return get().communityCatalog;
+    set({ communityCatalog: snapshot, communityLoading: false });
+    return snapshot;
+  } catch (err) {
+    if (!communityGuard.isCurrent(token)) return get().communityCatalog;
+    console.error('[useThemeWorkbenchStore] listCommunityThemes failed:', err);
+    set({ communityLoading: false });
+    return null;
+  }
+}
+
+export const useThemeWorkbenchStore = create<ThemeWorkbenchState>((set, get) => ({
+  catalog: null,
+  catalogLoading: false,
+  communityCatalog: null,
+  communityLoading: false,
+  ...INITIAL_WORKBENCH_FIELDS,
+  presetWallpapers: [],
+
+  fetchCatalog: () => runFetchCatalog(set, get),
+  refreshCatalogIfLoaded: async () => {
+    if (get().catalog !== null) await runFetchCatalog(set, get);
+  },
+  fetchCommunityCatalog: (force = false) => runFetchCommunityCatalog(set, get, force),
+  refreshCommunityIfLoaded: async () => {
+    if (get().communityCatalog !== null) await runFetchCommunityCatalog(set, get, false);
+  },
+
+  openWithPack: (pack, options) => {
+    const lightIdx = pack.variants.findIndex((v) => v.mode === 'light');
+    set({
+      ...INITIAL_WORKBENCH_FIELDS,
+      isOpen: true,
+      activeVariantIndex: lightIdx >= 0 ? lightIdx : 0,
+      draft: packToDraftSnapshot(pack),
+      watchDir: options?.watchDir ?? null,
+      watchFingerprint: options?.fingerprint ?? '',
+    });
+  },
+
+  openWithSnapshot: (snapshot) =>
+    set({ ...INITIAL_WORKBENCH_FIELDS, isOpen: true, draft: cloneSnapshot(snapshot), dirty: true }),
+
+  closeWorkbench: () => set({ ...INITIAL_WORKBENCH_FIELDS }),
+
+  updateDraft: (updater, recordUndo = true) => {
+    const cur = get().draft;
+    if (!cur) return;
+    const prevCopy = recordUndo ? cloneSnapshot(cur) : null;
+    const next = updater(cloneSnapshot(cur));
+    set((state) => ({
+      draft: next,
+      dirty: true,
+      undoStack: prevCopy ? [...state.undoStack.slice(-(MAX_UNDO_STEPS - 1)), prevCopy] : state.undoStack,
+    }));
+  },
+
+  replaceWatchedPack: (pack, fingerprint, errors) =>
+    set((state) => {
+      const next = packToDraftSnapshot(pack);
+      return {
+        draft: next,
+        activeVariantIndex: Math.min(state.activeVariantIndex, Math.max(0, next.variants.length - 1)),
+        watchFingerprint: fingerprint,
+        watchErrors: errors,
+        dirty: false,
+      };
+    }),
+
+  setWatchErrors: (errors, fingerprint) =>
+    set((state) => ({ watchErrors: errors, watchFingerprint: fingerprint ?? state.watchFingerprint })),
+
+  stopWatchDir: () => set({ watchDir: null, watchFingerprint: '', watchErrors: [] }),
+
+  undo: () => {
+    const stack = get().undoStack;
+    if (stack.length === 0) return;
+    const previous = stack[stack.length - 1];
+    set({
+      draft: previous,
+      undoStack: stack.slice(0, -1),
+      activeVariantIndex: Math.min(get().activeVariantIndex, Math.max(0, previous.variants.length - 1)),
+    });
+  },
+
+  markSaved: (savedPackId) =>
+    set((state) => (state.draft ? { dirty: false, draft: applySavedSnapshot(state.draft, savedPackId) } : {})),
+
+  setActiveVariantIndex: (index) => set({ activeVariantIndex: Math.max(0, index) }),
+  setScene: (scene) => set({ scene }),
+  setInspectorTab: (inspectorTab) => set({ inspectorTab }),
+  setStrongContrast: (strongContrast) => set({ strongContrast }),
+  setStageShowWallpaper: (stageShowWallpaper) => set({ stageShowWallpaper }),
+  setFullscreenPreview: (fullscreenPreview) => set({ fullscreenPreview }),
+  setPresetWallpapers: (presetWallpapers) => set({ presetWallpapers }),
+}));

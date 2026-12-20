@@ -113,7 +113,7 @@ export const SettingsCard: React.FC<SettingsCardProps> = ({
   <section
     className={twMerge(
       clsx(
-        'studio-card-surface w-full rounded-2xl border border-[var(--md-sys-color-outline-variant)]',
+        'w-full rounded-2xl border border-[var(--md-sys-color-outline-variant)]',
         'bg-[var(--md-sys-color-surface)] shadow-xs',
         className
       )

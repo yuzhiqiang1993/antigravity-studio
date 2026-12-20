@@ -284,53 +284,40 @@ export const HostComposerCdpDialog: React.FC<HostComposerCdpDialogProps> = ({ on
   );
 };
 
-/** 宿主设置页的 Composer HUD 控制卡片。 */
+/** 宿主配置页的 Composer HUD 扁平画廊风格区块（对齐宿主主题页的轻盈层级与宽窄屏自适应）。 */
 export const HostComposerCdpPanelView: React.FC<HostComposerCdpSharedActionProps> = (props) => {
   const { s, endpointProps, preferences, errorBanner, configNotReady, badge, buttons, manualStopHint } = useHostCdpSections(props);
   return (
-    <section
-      aria-label={s.composerHudTitle}
-      className="w-full rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] shadow-xs"
-    >
-      <div className="flex flex-col gap-3 px-5 py-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span
-              className="shrink-0"
-              style={{ color: 'var(--studio-text-accent)' }}
-            >
-              <Sparkles size={18} />
+    <section aria-label={s.composerHudTitle} className="flex w-full flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--md-sys-color-outline-variant)]/65 pb-4">
+        <div className="min-w-0 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="shrink-0" style={{ color: 'var(--studio-text-accent)' }}>
+              <Sparkles size={16} />
             </span>
-            <span className="text-sm font-semibold text-[var(--md-sys-color-on-surface)]">
+            <h2 className="text-[14px] font-semibold text-[var(--studio-text-primary)]">
               {s.composerHudTitle}
-            </span>
+            </h2>
             {badge}
             <span className="inline-flex items-center rounded-full border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_75%,transparent)] bg-[var(--md-sys-color-surface-container-low)] px-2 py-0.5 text-[11px] font-medium text-[var(--studio-text-muted)]">
               {s.composerHudConcisePolicyBadge}
             </span>
           </div>
-
-          {buttons}
+          <p className="text-[12px] text-[var(--studio-text-muted)]">{s.composerHudSubtitle}</p>
         </div>
 
-        <div
-          className="h-px w-full"
-          style={{
-            backgroundColor:
-              'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
-          }}
-        />
-
-        {errorBanner}
-        {preferences ? <HostCdpPreferenceRows {...preferences} /> : configNotReady}
-
-        <HostCdpEndpointList
-          {...endpointProps}
-          surfaceClassName="bg-[var(--md-sys-color-surface-container-low)] dark:bg-[var(--md-sys-color-surface-container)]"
-        />
-
-        {manualStopHint}
+        <div className="flex flex-wrap items-center gap-2">{buttons}</div>
       </div>
+
+      {errorBanner}
+      {preferences ? <HostCdpPreferenceRows {...preferences} /> : configNotReady}
+
+      <HostCdpEndpointList
+        {...endpointProps}
+        surfaceClassName="bg-[var(--md-sys-color-surface)] dark:bg-[var(--md-sys-color-surface-container)]"
+      />
+
+      {manualStopHint}
     </section>
   );
 };

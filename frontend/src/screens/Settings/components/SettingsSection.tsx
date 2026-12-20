@@ -1,17 +1,15 @@
 import React from 'react';
-import { Settings, Palette, Monitor, FlaskConical, Router, Bot, HardDrive, Gauge, Info } from 'lucide-react';
+import { Settings, Router, Bot, HardDrive, Gauge, Info } from 'lucide-react';
 import type { I18nDictionary } from '../../../i18n';
 
 /**
  * 设置页分区枚举。
  *
- * Tab 栏与方向感知动画依赖该声明顺序（用于判定滑动方向）。
+ * 外观主题、宿主增强与实验开关已迁入独立主导航「外观与增强」，
+ * 此处仅保留系统偏好与基础运维配置（常规 / AI 策略 / 网络代理 / 数据与日志 / 性能监控 / 关于）。
  */
 export type SettingsSectionId =
   | 'general'
-  | 'appearance'
-  | 'host'
-  | 'experiments'
   | 'subagent'
   | 'network'
   | 'data'
@@ -20,9 +18,6 @@ export type SettingsSectionId =
 
 export const SETTINGS_SECTION_ORDER: SettingsSectionId[] = [
   'general',
-  'appearance',
-  'host',
-  'experiments',
   'subagent',
   'network',
   'data',
@@ -35,12 +30,6 @@ export const settingsSectionIcon = (section: SettingsSectionId, size = 15): Reac
   switch (section) {
     case 'general':
       return <Settings size={size} />;
-    case 'appearance':
-      return <Palette size={size} />;
-    case 'host':
-      return <Monitor size={size} />;
-    case 'experiments':
-      return <FlaskConical size={size} />;
     case 'subagent':
       return <Bot size={size} />;
     case 'network':
@@ -54,22 +43,11 @@ export const settingsSectionIcon = (section: SettingsSectionId, size = 15): Reac
   }
 };
 
-/**
- * 分区标题。
- *
- * 性能监控分区仅在开发者模式下可见
- * `sections.filter { it != PERFORMANCE || config.isDebugMode }` 完全一致。
- */
+/** 分区标题。 */
 export const settingsSectionTitle = (section: SettingsSectionId, s: I18nDictionary): string => {
   switch (section) {
     case 'general':
       return s.settingsGeneral;
-    case 'appearance':
-      return s.settingsAppearanceTab;
-    case 'host':
-      return s.settingsHost;
-    case 'experiments':
-      return s.settingsExperimentsTab;
     case 'subagent':
       return s.settingsAiPolicyTab;
     case 'network':

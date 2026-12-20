@@ -68,9 +68,9 @@ function ExperimentFilters({
   query, filter, s, onQueryChange, onFilterChange, activeCount, totalCount,
 }: Pick<ExperimentsCommandBarProps, 'query' | 'filter' | 's' | 'onQueryChange' | 'onFilterChange' | 'activeCount' | 'totalCount'>) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="flex flex-wrap items-center justify-between gap-2.5">
       <label
-        className="flex h-8 min-w-[220px] flex-1 items-center gap-2 rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_32%,transparent)] px-3 transition-colors duration-150 focus-within:border-[var(--md-sys-color-primary)]"
+        className="flex h-8 min-w-[180px] flex-1 items-center gap-2 rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] px-3 transition-colors duration-150 focus-within:border-[var(--md-sys-color-primary)]"
       >
         <Search size={14} className="shrink-0 text-[var(--md-sys-color-on-surface-variant)]" />
         <input
@@ -92,16 +92,18 @@ function ExperimentFilters({
         )}
       </label>
 
-      <StudioSegmented<ExperimentFilterMode>
-        size="sm"
-        value={filter}
-        onChange={onFilterChange}
-        options={[
-          { value: 'all', label: s.settingsHostFlagsFilterAll, count: totalCount },
-          { value: 'enabled', label: s.settingsHostFlagsFilterEnabled, count: activeCount },
-          { value: 'disabled', label: s.settingsHostFlagsFilterDisabled, count: totalCount - activeCount },
-        ]}
-      />
+      <div className="max-w-full overflow-x-auto">
+        <StudioSegmented<ExperimentFilterMode>
+          size="sm"
+          value={filter}
+          onChange={onFilterChange}
+          options={[
+            { value: 'all', label: s.settingsHostFlagsFilterAll, count: totalCount },
+            { value: 'enabled', label: s.settingsHostFlagsFilterEnabled, count: activeCount },
+            { value: 'disabled', label: s.settingsHostFlagsFilterDisabled, count: totalCount - activeCount },
+          ]}
+        />
+      </div>
     </div>
   );
 }
@@ -120,15 +122,13 @@ function ExperimentsCommandBar(props: ExperimentsCommandBarProps) {
     onRefresh,
   } = props;
   return (
-    <section
-      className="w-full rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] px-5 py-4 shadow-xs"
-    >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1 space-y-1">
+    <div className="flex flex-col gap-3.5 border-b border-[var(--md-sys-color-outline-variant)]/65 pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-1 space-y-0.5">
           <div className="flex flex-wrap items-baseline gap-2.5">
-            <h2 className="text-sm font-semibold text-[var(--md-sys-color-on-surface)]">
+            <div className="text-[13px] font-medium text-[var(--studio-text-primary)]">
               {s.settingsHostDevModeCardTitle}
-            </h2>
+            </div>
             <span className="text-xs font-medium tabular-nums text-[var(--studio-text-accent)]">
               {fillTemplate(s.settingsHostFlagsActiveSummary, {
                 count: String(activeCount),
@@ -136,20 +136,26 @@ function ExperimentsCommandBar(props: ExperimentsCommandBarProps) {
               })}
             </span>
           </div>
-          <p className="text-xs leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
+          <p className="text-[12px] leading-relaxed text-[var(--studio-text-muted)]">
             {s.settingsHostFlagsScopeHint}
             {telemetryText ? (
-              <span className="ml-2 tabular-nums opacity-80">· {telemetryText}</span>
+              <span className="ml-2 tabular-nums opacity-85">· {telemetryText}</span>
             ) : null}
           </p>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <StudioIconButton
+            icon={<RefreshCw size={14} />}
+            size="sm"
+            tooltip={s.commonRefresh}
+            onClick={onRefresh}
+          />
           {anyEnabled && (
             <StudioButton
               variant="destructive-outline"
-              size="xs"
-              icon={<PowerOff size={11.5} />}
+              size="sm"
+              icon={<PowerOff size={13} />}
               disabled={saving}
               onClick={onDisableAll}
             >
@@ -159,32 +165,19 @@ function ExperimentsCommandBar(props: ExperimentsCommandBarProps) {
           {!allEnabled && (
             <StudioButton
               variant="primary"
-              size="xs"
-              icon={<Power size={11.5} />}
+              size="sm"
+              icon={<Power size={13} />}
               disabled={saving}
               onClick={onEnableAll}
             >
               {s.settingsHostFlagsEnableAll}
             </StudioButton>
           )}
-          <StudioIconButton
-            icon={<RefreshCw size={13} />}
-            size="xs"
-            variant="outlined"
-            className="!h-[26px] !w-[26px]"
-            tooltip={s.commonRefresh}
-            onClick={onRefresh}
-          />
         </div>
       </div>
 
-      <div
-        className="my-3 h-px w-full"
-        style={{ backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent)' }}
-      />
-
       <ExperimentFilters {...props} />
-    </section>
+    </div>
   );
 }
 
@@ -346,7 +339,7 @@ export const HostDeveloperModeCard: React.FC<HostDeveloperModeCardProps> = ({ co
   );
 
   return (
-    <div className="flex w-full flex-col gap-4">
+    <div className="flex w-full flex-col gap-6">
       <ExperimentsCommandBar
         activeCount={ctrl.activeCount}
         totalCount={ctrl.totalCount}
