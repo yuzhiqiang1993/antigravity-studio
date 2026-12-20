@@ -20,12 +20,13 @@ import (
 )
 
 type Service struct {
-	Window      func() *mygo.Window
-	Host        func() Bridge
-	Paths       *store.AppDataPaths
-	Proxy       *proxy.Server
-	Export      func(string, model.EncryptedBackupExportRequest) (model.EncryptedBackupExportResult, error)
-	ExportTheme func(source, packID, outputPath string) (model.ThemePackActionResult, error)
+	Window           func() *mygo.Window
+	Host             func() Bridge
+	Paths            *store.AppDataPaths
+	Proxy            *proxy.Server
+	Export           func(string, model.EncryptedBackupExportRequest) (model.EncryptedBackupExportResult, error)
+	ExportTheme      func(source, packID, outputPath string) (model.ThemePackActionResult, error)
+	PreviewWallpaper func(filePath string) (model.PickedThemeWallpaper, error)
 }
 
 // SetWindowBackgroundColor 让窗口及 WebView 的底色跟随前端主题，避免缩放时露出默认底色。

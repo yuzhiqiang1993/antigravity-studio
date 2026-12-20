@@ -7,8 +7,10 @@ import (
 
 const (
 	ThemeSourceBuiltin           = "builtin"
+	ThemeSourcePreset            = "preset"
 	ThemeSourcePack              = "pack"
 	ThemeSourceAntigravityPlugin = "antigravity_plugin"
+	ThemeSourceCommunity         = "community"
 )
 
 // ThemeProfileConfig 记录用户当前选中的外部主题包与壁纸覆写偏好。
@@ -36,6 +38,8 @@ func (c ThemeProfileConfig) IsWallpaperEnabled() bool {
 // NormalizeThemeProfileConfig 归一主题来源与壁纸透明度边界。
 func NormalizeThemeProfileConfig(cfg ThemeProfileConfig) ThemeProfileConfig {
 	switch strings.ToLower(strings.TrimSpace(cfg.Source)) {
+	case ThemeSourcePreset:
+		cfg.Source = ThemeSourcePreset
 	case ThemeSourcePack:
 		cfg.Source = ThemeSourcePack
 	case ThemeSourceAntigravityPlugin:
@@ -221,24 +225,29 @@ type ThemeVariant struct {
 	Studio             *ThemeStudioOptions `json:"studio,omitempty"`
 }
 
-// ThemePackSummary 主题包轻量索引项（列表 RPC 仅返回该结构，严禁携带壁纸二进制内容）。
+// ThemePackSummary 主题包轻量索引项（仅对 <= 64 KiB SVG 或 <= 260 KiB 轻量位图内联封面，杜绝大图进入列表）。
 type ThemePackSummary struct {
-	Source       string                `json:"source"`
-	PackID       string                `json:"pack_id"`
-	Name         string                `json:"name"`
-	DisplayName  string                `json:"display_name"`
-	Description  string                `json:"description,omitempty"`
-	Version      string                `json:"version,omitempty"`
-	AuthorName   string                `json:"author_name,omitempty"`
-	AuthorURL    string                `json:"author_url,omitempty"`
-	Homepage     string                `json:"homepage,omitempty"`
-	Repository   string                `json:"repository,omitempty"`
-	Tags         []string              `json:"tags,omitempty"`
-	Directory    string                `json:"directory"`
-	HasDark      bool                  `json:"has_dark"`
-	HasLight     bool                  `json:"has_light"`
-	HasWallpaper bool                  `json:"has_wallpaper"`
-	Themes       []ThemeVariantSummary `json:"themes"`
+	Source          string                `json:"source"`
+	PackID          string                `json:"pack_id"`
+	Name            string                `json:"name"`
+	DisplayName     string                `json:"display_name"`
+	Description     string                `json:"description,omitempty"`
+	Version         string                `json:"version,omitempty"`
+	AuthorName      string                `json:"author_name,omitempty"`
+	AuthorURL       string                `json:"author_url,omitempty"`
+	Homepage        string                `json:"homepage,omitempty"`
+	Repository      string                `json:"repository,omitempty"`
+	Tags            []string              `json:"tags,omitempty"`
+	Directory       string                `json:"directory"`
+	HasDark         bool                  `json:"has_dark"`
+	HasLight        bool                  `json:"has_light"`
+	HasWallpaper    bool                  `json:"has_wallpaper"`
+	InstalledInApp  bool                  `json:"installed_in_app"`
+	CanUninstall    bool                  `json:"can_uninstall"`
+	CoverDataURL    string                `json:"cover_data_url,omitempty"`
+	CoverRendering  string                `json:"cover_rendering,omitempty"`
+	CoverBackground string                `json:"cover_background,omitempty"`
+	Themes          []ThemeVariantSummary `json:"themes"`
 }
 
 // ThemeCatalogSnapshot 汇总本地与 Antigravity 插件中发现的全部可插拔主题包。
@@ -309,4 +318,121 @@ type ApplyThemeRequest struct {
 	WallpaperEnabled   *bool    `json:"wallpaper_enabled,omitempty"`
 	WallpaperOpacity   *float64 `json:"wallpaper_opacity,omitempty"`
 	DiscoverAppPlugins *bool    `json:"discover_app_plugins,omitempty"`
+}
+
+// ThemeWallpapersSpec 完整对应 /theme 规范的四个壁纸槽位，供主题工坊无损编辑与双端预览。
+type ThemeWallpapersSpec struct {
+	Background *ThemeWallpaperSpec `json:"background,omitempty"`
+	Home       *ThemeWallpaperSpec `json:"home,omitempty"`
+	Chat       *ThemeWallpaperSpec `json:"chat,omitempty"`
+	ChatColumn *ThemeWallpaperSpec `json:"chatColumn,omitempty"`
+}
+
+// EditableThemeVariant 供主题预览工坊加载与保存的完整单变体结构。
+type EditableThemeVariant struct {
+	FileName   string              `json:"file_name"`
+	ID         string              `json:"id"`
+	Label      string              `json:"label"`
+	Mode       string              `json:"mode"`
+	Seeds      ThemeSeeds          `json:"seeds"`
+	Syntax     ThemeSyntax         `json:"syntax"`
+	Wallpapers ThemeWallpapersSpec `json:"wallpapers"`
+	Studio     *ThemeStudioOptions `json:"studio,omitempty"`
+}
+
+// EditableThemePack 供主题工坊读取的完整包信息（含按需解码后的预览壁纸 DataURL 映射）。
+type EditableThemePack struct {
+	Source        string                 `json:"source"`
+	PackID        string                 `json:"pack_id"`
+	Directory     string                 `json:"directory,omitempty"`
+	ReadOnly      bool                   `json:"read_only"`
+	Manifest      ThemePackManifest      `json:"manifest"`
+	Variants      []EditableThemeVariant `json:"variants"`
+	WallpaperURLs map[string]string      `json:"wallpaper_urls,omitempty"`
+	Warnings      []string               `json:"warnings,omitempty"`
+}
+
+// PickedThemeWallpaper 表示经后端安全校验通过的本地壁纸预览结果。
+type PickedThemeWallpaper struct {
+	FilePath  string `json:"file_path"`
+	FileName  string `json:"file_name"`
+	MimeType  string `json:"mime_type"`
+	DataURL   string `json:"data_url"`
+	SizeBytes int64  `json:"size_bytes"`
+}
+
+// PresetWallpaperOption 描述内置精选包自带、可供工坊混搭复用的动态 SVG 壁纸选项。
+type PresetWallpaperOption struct {
+	Key       string `json:"key"`       // "<presetPackID>/<relPath>"
+	PackID    string `json:"pack_id"`   // 来源精选包 ID
+	PackName  string `json:"pack_name"` // 展示名称
+	RelPath   string `json:"rel_path"`  // 包内相对路径
+	Label     string `json:"label"`     // 变体或画幅名
+	Mode      string `json:"mode"`      // "dark" | "light"
+	Rendering string `json:"rendering"` // "auto" | "pixelated"
+	DataURL   string `json:"data_url"`  // 安全解码后的 SVG DataURL
+}
+
+// SaveThemePackDraftRequest 用于从宿主主题工坊原子保存至 Antigravity 插件目录或本地主题库。
+type SaveThemePackDraftRequest struct {
+	PackID              string                 `json:"pack_id"`
+	Target              string                 `json:"target,omitempty"` // "antigravity_plugin" | "pack"
+	SourcePackID        string                 `json:"source_pack_id,omitempty"`
+	SourceType          string                 `json:"source_type,omitempty"`
+	Manifest            ThemePackManifest      `json:"manifest"`
+	Variants            []EditableThemeVariant `json:"variants"`
+	LocalWallpaperFiles map[string]string      `json:"local_wallpaper_files,omitempty"` // relSrc -> absFilePath
+	PresetWallpapers    map[string]string      `json:"preset_wallpapers,omitempty"`     // relSrc -> "presetPackID/relPath"
+	InlineWallpapers    map[string]string      `json:"inline_wallpapers,omitempty"`     // relSrc -> data:image/...;base64,...
+	Apply               bool                   `json:"apply"`
+	ActiveLabel         string                 `json:"active_label,omitempty"`
+	ActiveThemeID       string                 `json:"active_theme_id,omitempty"`
+}
+
+// ThemeDirWatchResult 返回本地目录指纹比对与热重载结果（无变更时仅返回 changed=false）。
+type ThemeDirWatchResult struct {
+	Changed     bool               `json:"changed"`
+	Fingerprint string             `json:"fingerprint"`
+	Valid       bool               `json:"valid"`
+	Errors      []string           `json:"errors,omitempty"`
+	Pack        *EditableThemePack `json:"pack,omitempty"`
+}
+
+// CommunityThemeItem 描述公开社区主题仓库（antigravity-themes）中的单个主题条目。
+type CommunityThemeItem struct {
+	ID              string                `json:"id"`
+	Name            string                `json:"name"`
+	DisplayName     string                `json:"display_name"`
+	Description     string                `json:"description,omitempty"`
+	Version         string                `json:"version,omitempty"`
+	AuthorName      string                `json:"author_name,omitempty"`
+	AuthorURL       string                `json:"author_url,omitempty"`
+	Homepage        string                `json:"homepage,omitempty"`
+	Repository      string                `json:"repository,omitempty"`
+	Tags            []string              `json:"tags,omitempty"`
+	HasLight        bool                  `json:"has_light"`
+	HasDark         bool                  `json:"has_dark"`
+	HasWallpaper    bool                  `json:"has_wallpaper"`
+	InstalledInApp  bool                  `json:"installed_in_app"`
+	CoverURL        string                `json:"cover_url,omitempty"`
+	CoverFallback   string                `json:"cover_fallback_url,omitempty"`
+	CoverRendering  string                `json:"cover_rendering,omitempty"`
+	CoverBackground string                `json:"cover_background,omitempty"`
+	ArchiveURL      string                `json:"archive_url,omitempty"`
+	ArchiveFallback string                `json:"archive_fallback_url,omitempty"`
+	SHA256          string                `json:"sha256,omitempty"`
+	SizeBytes       int64                 `json:"size_bytes,omitempty"`
+	Variants        []ThemeVariantSummary `json:"variants"`
+}
+
+// CommunityThemeCatalog 汇总远程社区主题广场的拉取结果与仓库元数据。
+type CommunityThemeCatalog struct {
+	Repository  string               `json:"repository"`
+	SubmitURL   string               `json:"submit_url"`
+	SourceBase  string               `json:"source_base,omitempty"`
+	GeneratedAt string               `json:"generated_at,omitempty"`
+	FetchedAt   string               `json:"fetched_at,omitempty"`
+	FromCache   bool                 `json:"from_cache,omitempty"`
+	Error       string               `json:"error,omitempty"`
+	Themes      []CommunityThemeItem `json:"themes"`
 }

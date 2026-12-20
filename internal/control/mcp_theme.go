@@ -10,7 +10,7 @@ func mcpThemeToolDefinitions() []mcpToolSpec {
 	return []mcpToolSpec{
 		{
 			Name:        "studio_theme_list",
-			Description: "List active Studio theme config, installed local theme packs, and read-only discovered Antigravity /theme plugins.",
+			Description: "List active Studio theme config, curated built-in animated theme packs (source=preset), installed local theme packs, and read-only discovered Antigravity /theme plugins.",
 			InputSchema: objectSchema(map[string]mcpProperty{}),
 			Annotations: map[string]bool{"readOnlyHint": true, "idempotentHint": true},
 		},
@@ -36,8 +36,8 @@ func mcpThemeToolDefinitions() []mcpToolSpec {
 			InputSchema: objectSchema(map[string]mcpProperty{
 				"theme_mode":           propString("system | light | dark"),
 				"theme_palette":        propString("Built-in fallback palette: white | red | green | blue"),
-				"source":               propString("builtin | pack | antigravity_plugin"),
-				"pack_id":              propString("External theme pack directory ID"),
+				"source":               propString("builtin | preset | pack | antigravity_plugin"),
+				"pack_id":              propString("Theme pack ID (curated preset ID or installed directory ID)"),
 				"theme_label":          propString("Theme display label (auto-pairs dark/light variants sharing the same label)"),
 				"theme_id":             propString("Explicit variant ID inside the pack"),
 				"wallpaper_enabled":    propBool("Enable or hide theme wallpapers"),
@@ -55,9 +55,10 @@ func mcpThemeToolDefinitions() []mcpToolSpec {
 		},
 		{
 			Name:        "studio_theme_export_app",
-			Description: "Copy an installed Studio theme pack into ~/.gemini/config/plugins/<pack_id> so the user can also enable it in Antigravity App.",
+			Description: "Copy a curated preset or installed Studio theme pack into ~/.gemini/config/plugins/<pack_id> so the user can also enable it in Antigravity App.",
 			InputSchema: objectSchema(map[string]mcpProperty{
-				"pack_id": propString("Installed Studio theme pack ID"),
+				"source":  propString("Optional source: pack | preset (defaults to pack, auto-falls back to preset)"),
+				"pack_id": propString("Curated preset or installed Studio theme pack ID"),
 			}, "pack_id"),
 		},
 	}

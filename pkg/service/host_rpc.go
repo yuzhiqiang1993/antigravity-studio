@@ -25,7 +25,8 @@ func (s *StudioService) hosts() *hostops.Service {
 		Environment: s.hostEnv(), Routes: &s.hostRoutes, Processes: s.processManager, Ownership: s.ownershipStore,
 		HUD: &s.hud, CDP: s.cdpManager, Proxy: s.proxyServer, GatewayPort: s.gatewayPort,
 		Catalog: s.upstream(), Probe: func() network.OutboundProbe { return s.netOps().OutboundProbe() },
-		UpdateConfig: s.updateConfig,
+		UpdateConfig:           s.updateConfig,
+		OnHostExperimentsSaved: func() { s.themeManager().SyncInstalledHostThemeLabels() },
 	}
 	if s.eventBus != nil {
 		h.Emit = s.eventBus.EmitHostStatusChanged
