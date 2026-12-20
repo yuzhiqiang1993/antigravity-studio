@@ -5,7 +5,7 @@ export const EN_COMMON = {
   navModels: "Models",
   navActivity: "Activity Log",
   navBackup: "Backup & Sync",
-  navCustomize: "Host",
+  navCustomize: "Customize",
   navSessions: "Sessions",
   navSettings: "Settings",
   sidebarCollapse: "Collapse sidebar",
