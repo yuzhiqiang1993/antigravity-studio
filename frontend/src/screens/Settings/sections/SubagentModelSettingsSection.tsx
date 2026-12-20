@@ -5,7 +5,7 @@ import { StudioApi } from '../../../ipc/bindings';
 import { AuxiliaryModelSelector } from '../../../components/shared/AuxiliaryModelSelector';
 import { useModelStore } from '../../../stores/useModelStore';
 import { useTranslation } from '../../../i18n';
-import { SettingsCard, SettingsDivider, SettingRow } from '../../../components/ui/SettingRow';
+import { SettingsDivider, SettingsPanel, SettingRow } from '../../../components/ui/SettingRow';
 import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import { toFrontendOfficialModel } from '../../../domain/model/catalogModelMapper';
 import type { OfficialCatalogModel } from '../../../domain/model/types';
@@ -91,25 +91,27 @@ export const SubagentModelSettingsSection: React.FC<SubagentModelSettingsSection
 
   return (
     <div className="flex w-full flex-col gap-4">
-      <SettingsCard title={s.settingsSubagentModel} icon={<Bot size={18} />}>
-        <div className="py-1">
-          <SettingRow
-            icon={<SlidersHorizontal size={18} />}
-            title={s.settingsSubagentModeTitle}
-            description={s.settingsSubagentModeDesc}
-          >
-            <StudioSegmented<SubagentModelMode>
-              size="xs"
-              value={selectedMode}
-              onChange={(mode) => updatePolicy(mode, modelForMode(mode))}
-              options={[
-                { value: 'official_default', label: s.settingsSubagentModeOfficialDefault },
-                { value: 'inherit', label: s.settingsSubagentModeInherit },
-                { value: 'custom', label: s.settingsSubagentModeCustom },
-              ]}
-            />
-          </SettingRow>
-        </div>
+      <SettingsPanel
+        title={s.settingsSubagentModel}
+        icon={<Bot size={15} />}
+        bodyClassName="gap-4"
+      >
+        <SettingRow
+          icon={<SlidersHorizontal size={16} />}
+          title={s.settingsSubagentModeTitle}
+          description={s.settingsSubagentModeDesc}
+        >
+          <StudioSegmented<SubagentModelMode>
+            size="sm"
+            value={selectedMode}
+            onChange={(mode) => updatePolicy(mode, modelForMode(mode))}
+            options={[
+              { value: 'official_default', label: s.settingsSubagentModeOfficialDefault },
+              { value: 'inherit', label: s.settingsSubagentModeInherit },
+              { value: 'custom', label: s.settingsSubagentModeCustom },
+            ]}
+          />
+        </SettingRow>
 
         <PolicyModeBanner
           mode={selectedMode}
@@ -119,20 +121,18 @@ export const SubagentModelSettingsSection: React.FC<SubagentModelSettingsSection
         {selectedMode === 'custom' && (
           <>
             <SettingsDivider />
-            <div className="py-1">
-              <SettingRow
-                icon={<Bot size={18} />}
-                title={s.settingsSubagentTargetModel}
-                description={s.settingsSubagentTargetModelDesc}
-              >
-                <SubagentModelDropdown
-                  selectedModelId={selectedModelId}
-                  candidates={candidates}
-                  groupedCandidates={groupedCandidates}
-                  onSelect={(modelId) => updatePolicy('custom', modelId)}
-                />
-              </SettingRow>
-            </div>
+            <SettingRow
+              icon={<Bot size={16} />}
+              title={s.settingsSubagentTargetModel}
+              description={s.settingsSubagentTargetModelDesc}
+            >
+              <SubagentModelDropdown
+                selectedModelId={selectedModelId}
+                candidates={candidates}
+                groupedCandidates={groupedCandidates}
+                onSelect={(modelId) => updatePolicy('custom', modelId)}
+              />
+            </SettingRow>
           </>
         )}
 
@@ -143,7 +143,7 @@ export const SubagentModelSettingsSection: React.FC<SubagentModelSettingsSection
           groupedCandidates={groupedCandidates}
           onChangeRules={(nextRules) => updatePolicy(selectedMode, selectedModelId, nextRules)}
         />
-      </SettingsCard>
+      </SettingsPanel>
 
       <PolicyGuardianSettingsCard
         policy={config?.policy_guardian_model_policy}
@@ -186,26 +186,27 @@ function AuxiliaryModelCard({ currentModel, onUpdateConfig }: AuxiliaryModelCard
   }, []);
 
   return (
-    <SettingsCard title={s.settingsAuxiliaryModelCardTitle} icon={<Sparkles size={18} />}>
-      <div className="py-1">
-        <SettingRow
-          icon={<Sparkles size={18} />}
-          title={s.settingsAiTitleModel}
-          description={s.settingsAiTitleModelDescription}
-        >
-          <AuxiliaryModelSelector
-            activeModel={currentModel}
-            options={titleModelOptions}
-            widthClassName="w-[248px]"
-            menuMinWidth={248}
-            menuAlign="right"
-            icon={<Sparkles size={12} className="shrink-0 text-[var(--md-sys-color-primary)]" />}
-            ariaLabelPrefix={s.settingsAiTitleModel}
-            onSelectModel={(modelId) => onUpdateConfig({ ai_title_model: modelId })}
-          />
-        </SettingRow>
-      </div>
-    </SettingsCard>
+    <SettingsPanel
+      title={s.settingsAuxiliaryModelCardTitle}
+      icon={<Sparkles size={15} />}
+    >
+      <SettingRow
+        icon={<Sparkles size={16} />}
+        title={s.settingsAiTitleModel}
+        description={s.settingsAiTitleModelDescription}
+      >
+        <AuxiliaryModelSelector
+          activeModel={currentModel}
+          options={titleModelOptions}
+          widthClassName="w-[260px] max-w-full"
+          menuMinWidth={260}
+          menuAlign="right"
+          icon={<Sparkles size={12} className="shrink-0 text-[var(--md-sys-color-primary)]" />}
+          ariaLabelPrefix={s.settingsAiTitleModel}
+          onSelectModel={(modelId) => onUpdateConfig({ ai_title_model: modelId })}
+        />
+      </SettingRow>
+    </SettingsPanel>
   );
 }
 
@@ -254,7 +255,7 @@ const PolicyModeBanner: React.FC<{ mode: SubagentModelMode; isModelAvailable: bo
 
   return (
     <div
-      className="mt-3 flex items-center gap-2.5 rounded-lg border px-3 py-2"
+      className="flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5"
       style={{
         backgroundColor: meta.bg,
         borderColor: meta.border,
@@ -264,10 +265,10 @@ const PolicyModeBanner: React.FC<{ mode: SubagentModelMode; isModelAvailable: bo
         {meta.icon}
       </span>
       <div className="min-w-0">
-        <div className="text-xs font-semibold" style={{ color: meta.fg }}>
+        <div className="text-[12px] font-semibold" style={{ color: meta.fg }}>
           {meta.title}
         </div>
-        <div className="mt-0.5 text-[11px] leading-snug text-[var(--studio-text-secondary)]">
+        <div className="mt-0.5 text-[12px] leading-snug text-[var(--studio-text-secondary)]">
           {meta.desc}
         </div>
       </div>

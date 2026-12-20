@@ -79,29 +79,33 @@ export const SubagentRoleRulesSection: React.FC<SubagentRoleRulesSectionProps> =
         </div>
       </div>
 
-      <div className="flex flex-col divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_45%,transparent)] rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_55%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-container)_55%,transparent)]">
+      <div className="grid grid-cols-1 gap-2.5 @[1160px]:grid-cols-2">
         {SUBAGENT_ROLE_BUCKETS.map((bucket) => {
           const meta = getBucketDisplayMeta(bucket, s);
           const matchKey = `role:${bucket}`;
           return (
-            <SubagentRuleRow
+            <div
               key={matchKey}
-              icon={meta.icon}
-              title={meta.title}
-              subtitle={meta.desc}
-              rule={rulesByMatch.get(matchKey)}
-              candidates={candidates}
-              groupedCandidates={groupedCandidates}
-              onToggle={(checked) => updateRule(matchKey, { enabled: checked })}
-              onSelectMode={(mode) =>
-                updateRule(matchKey, {
-                  mode,
-                  enabled: true,
-                  model_id: mode === 'custom' ? rulesByMatch.get(matchKey)?.model_id ?? defaultCandidateId : undefined,
-                })
-              }
-              onSelectModel={(modelId) => updateRule(matchKey, { mode: 'custom', model_id: modelId, enabled: true })}
-            />
+              className="rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_50%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_34%,var(--md-sys-color-surface))]"
+            >
+              <SubagentRuleRow
+                icon={meta.icon}
+                title={meta.title}
+                subtitle={meta.desc}
+                rule={rulesByMatch.get(matchKey)}
+                candidates={candidates}
+                groupedCandidates={groupedCandidates}
+                onToggle={(checked) => updateRule(matchKey, { enabled: checked })}
+                onSelectMode={(mode) =>
+                  updateRule(matchKey, {
+                    mode,
+                    enabled: true,
+                    model_id: mode === 'custom' ? rulesByMatch.get(matchKey)?.model_id ?? defaultCandidateId : undefined,
+                  })
+                }
+                onSelectModel={(modelId) => updateRule(matchKey, { mode: 'custom', model_id: modelId, enabled: true })}
+              />
+            </div>
           );
         })}
       </div>

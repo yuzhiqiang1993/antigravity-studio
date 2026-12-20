@@ -8,7 +8,12 @@ import { useTranslation } from '../../../i18n';
 import { readErrorMessage } from '../../../utils/errorMessage';
 import { useConfigStore } from '../../../stores/useConfigStore';
 import { notify } from '../../../stores/useNotificationStore';
-import { SettingRow, SettingsCard, SettingsDivider } from '../../../components/ui/SettingRow';
+import {
+  SettingRow,
+  SettingsDivider,
+  SettingsPanel,
+  SettingTile,
+} from '../../../components/ui/SettingRow';
 import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import { StudioSwitch } from '../../../components/ui/StudioSwitch';
 
@@ -85,19 +90,18 @@ const LightweightModeRow = React.memo(function LightweightModeRow() {
   };
 
   return (
-    <div className="py-1">
-      <SettingRow
-        icon={<Feather size={18} />}
-        title={s.settingsLightweightModeTitle}
-        description={s.settingsLightweightModeDesc}
-      >
-        <StudioSwitch
-          checked={lightweightMode}
-          disabled={isTogglingLightweight}
-          onChange={(checked) => void handleToggleLightweight(checked)}
-        />
-      </SettingRow>
-    </div>
+    <SettingTile
+      icon={<Feather size={16} />}
+      title={s.settingsLightweightModeTitle}
+      description={s.settingsLightweightModeDesc}
+      active={lightweightMode}
+    >
+      <StudioSwitch
+        checked={lightweightMode}
+        disabled={isTogglingLightweight}
+        onChange={(checked) => void handleToggleLightweight(checked)}
+      />
+    </SettingTile>
   );
 });
 
@@ -142,55 +146,62 @@ export const PerformanceSettingsSection: React.FC<PerformanceSettingsSectionProp
   };
 
   return (
-    <SettingsCard title={s.settingsPerfRealtimeTitle} icon={<Activity size={18} />}>
-      <PerformanceResourcePanels snapshot={snapshot} />
-
-      <SettingsDivider />
-      <LightweightModeRow />
-
-      <SettingsDivider />
-      <SessionAutoRefreshRow />
-
-      <SettingsDivider />
-      <div className="py-1">
-        <SettingRow
-          icon={<Settings2 size={18} />}
-          title={s.settingsMemoryStrategyLabel}
-          description={s.settingsMemoryStrategyDesc}
-        >
-          <button
-            type="button"
-            onClick={() => void handleTrim()}
-            disabled={isTrimming}
-            className="flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors disabled:opacity-60"
-            style={{
-              borderColor: 'var(--md-sys-color-outline-variant)',
-              color: 'var(--md-sys-color-on-surface)',
-            }}
-          >
-            <RefreshCw size={13} className={isTrimming ? 'animate-spin' : ''} />
-            {isTrimming ? s.settingsPerfGcRunning : s.settingsMemoryTrimBtn}
-          </button>
-        </SettingRow>
-      </div>
-
-      {/* 原生轻量优势说明：解释 Go + MyGo 相比 JVM 版本的常驻内存差异 */}
-      <SettingsDivider />
-      <div
-        className="mx-1 mb-1 rounded-xl px-3.5 py-2.5"
-        style={{
-          backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent)',
-          border: '1px solid color-mix(in srgb, var(--md-sys-color-primary) 22%, transparent)',
-        }}
+    <div className="flex w-full flex-col gap-4">
+      <SettingsPanel
+        title={s.settingsPerfRealtimeTitle}
+        subtitle={s.settingsPerfAdvantageTitle}
+        icon={<Activity size={15} />}
+        bodyClassName="gap-3.5"
       >
-        <div className="text-xs font-semibold text-[var(--studio-text-accent)]">
-          {s.settingsPerfAdvantageTitle}
+        <PerformanceResourcePanels snapshot={snapshot} />
+
+        <div
+          className="rounded-xl px-3.5 py-2.5"
+          style={{
+            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent)',
+            border: '1px solid color-mix(in srgb, var(--md-sys-color-primary) 22%, transparent)',
+          }}
+        >
+          <p className="text-[12px] leading-relaxed text-[var(--md-sys-color-on-surface-variant)]">
+            {s.settingsPerfAdvantageDesc}
+          </p>
         </div>
-        <p className="mt-1 text-[11px] leading-snug text-[var(--md-sys-color-on-surface-variant)]">
-          {s.settingsPerfAdvantageDesc}
-        </p>
-      </div>
-    </SettingsCard>
+      </SettingsPanel>
+
+      <SettingsPanel
+        title={s.settingsMemoryStrategyLabel}
+        icon={<Settings2 size={15} />}
+        bodyClassName="gap-4"
+      >
+        <div className="grid grid-cols-1 gap-3 @[720px]:grid-cols-2">
+          <LightweightModeRow />
+
+          <SettingTile
+            icon={<Settings2 size={16} />}
+            title={s.settingsMemoryStrategyLabel}
+            description={s.settingsMemoryStrategyDesc}
+          >
+            <button
+              type="button"
+              onClick={() => void handleTrim()}
+              disabled={isTrimming}
+              className="flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[12px] font-semibold cursor-pointer transition-[border-color,color] duration-150 hover:border-[var(--md-sys-color-primary)] hover:text-[var(--studio-text-accent)] disabled:opacity-60"
+              style={{
+                backgroundColor: 'var(--md-sys-color-surface)',
+                borderColor: 'var(--md-sys-color-outline-variant)',
+                color: 'var(--studio-text-primary)',
+              }}
+            >
+              <RefreshCw size={13} className={isTrimming ? 'animate-spin' : ''} />
+              {isTrimming ? s.settingsPerfGcRunning : s.settingsMemoryTrimBtn}
+            </button>
+          </SettingTile>
+        </div>
+
+        <SettingsDivider />
+        <SessionAutoRefreshRow />
+      </SettingsPanel>
+    </div>
   );
 };
 

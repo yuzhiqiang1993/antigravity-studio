@@ -45,7 +45,7 @@ export const SubagentModelDropdown: React.FC<SubagentModelDropdownProps> = ({
       : (placeholder ?? s.commonNotSet);
 
   return (
-    <div className={`relative ${compact ? 'w-[216px]' : 'w-[280px]'} ${className ?? ''}`}>
+    <div className={`relative ${compact ? 'w-[216px] max-w-full' : 'w-[260px] max-w-full'} ${className ?? ''}`}>
       <button
         type="button"
         disabled={disabled}

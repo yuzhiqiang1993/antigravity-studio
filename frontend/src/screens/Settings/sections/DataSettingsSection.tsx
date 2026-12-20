@@ -3,7 +3,13 @@ import { Database, Folder, Trash2, FileText, BarChart2, RefreshCw } from 'lucide
 import type { AppConfig, ModelPricingOverride } from '../../../types';
 import { useTranslation } from '../../../i18n';
 import { readErrorMessage } from '../../../utils/errorMessage';
-import { SettingRow, SettingsCard, SettingsDivider } from '../../../components/ui/SettingRow';
+import {
+  SettingRow,
+  SettingsDivider,
+  SettingsPanel,
+  SettingTile,
+} from '../../../components/ui/SettingRow';
+import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import { StudioSwitch } from '../../../components/ui/StudioSwitch';
 import { StudioApi } from '../../../ipc/bindings';
 import { notify } from '../../../stores/useNotificationStore';
@@ -32,24 +38,30 @@ export const DataSettingsSection: React.FC<DataSettingsSectionProps> = ({
   const [editingPricingTarget, setEditingPricingTarget] = useState<ModelPricingTarget | null>(null);
 
   return (
-    <div className="flex w-full flex-col gap-4">
-      {/* ── 卡片 1：数据存储与目录 ── */}
-      <SettingsCard title={s.settingsStorageCardTitle} icon={<Folder size={18} />}>
-        <StorageDirectories />
+    <>
+      <div className="flex w-full flex-col gap-4">
+        {/* ── 面板 1：数据存储与计费规则 ── */}
+        <SettingsPanel
+          title={s.settingsStorageCardTitle}
+          icon={<Folder size={15} />}
+          bodyClassName="gap-4"
+        >
+          <StorageDirectories />
 
-        <SettingsDivider />
+          <SettingsDivider />
 
-        {/* 自定义费率文件：后端按路径热加载 LiteLLM pricing JSON */}
-        <PricingFileSetting config={config} onUpdateConfig={onUpdateConfig} />
+          {/* 自定义费率文件：后端按路径热加载 LiteLLM pricing JSON */}
+          <PricingFileSetting config={config} onUpdateConfig={onUpdateConfig} />
 
-        <SettingsDivider />
+          <SettingsDivider />
 
-        {/* 模型计费覆盖规则：查看、修改或清理已保存的关联/自定义/免费计费规则 */}
-        <PricingOverrideSettings pricingOverrides={pricingOverrides} setEditingPricingTarget={setEditingPricingTarget} />
-      </SettingsCard>
+          {/* 模型计费覆盖规则：查看、修改或清理已保存的关联/自定义/免费计费规则 */}
+          <PricingOverrideSettings pricingOverrides={pricingOverrides} setEditingPricingTarget={setEditingPricingTarget} />
+        </SettingsPanel>
 
-      {/* ── 卡片 2：审计与日志治理 ── */}
-      <ActivityLogSettings config={config} onUpdateConfig={onUpdateConfig} />
+        {/* ── 面板 2：审计与日志治理 ── */}
+        <ActivityLogSettings config={config} onUpdateConfig={onUpdateConfig} />
+      </div>
 
       <ModelPricingOverrideDialog
         open={editingPricingTarget !== null}
@@ -60,7 +72,7 @@ export const DataSettingsSection: React.FC<DataSettingsSectionProps> = ({
           await useConfigStore.getState().fetchConfig();
         }}
       />
-    </div>
+    </>
   );
 };
 
@@ -82,64 +94,48 @@ function LogRetentionSetting({
   const { s, t } = useTranslation();
 
   return (
-    <div className="py-1">
-      <SettingRow
-        icon={<Database size={18} />}
-        title={s.settingsActivityRetentionTitle}
-        description={t('settingsActivityRetentionDesc', { databaseSize: formatBytes(dbSizeBytes) })}
-      >
-        <div className="flex items-center gap-1.5">
-          {RETENTION_DAY_OPTIONS.map((days) => {
-            const isSelected = retentionDays === days;
-            return (
-              <button
-                key={days}
-                type="button"
-                onClick={() => onUpdateConfig({ activity_retention_days: days })}
-                className="h-[30px] cursor-pointer rounded-lg border px-3 text-xs font-bold transition-colors"
-                style={{
-                  backgroundColor: isSelected
-                    ? 'var(--md-sys-color-primary)'
-                    : 'color-mix(in srgb, var(--md-sys-color-surface) 92%, transparent)',
-                  borderColor: isSelected
-                    ? 'var(--md-sys-color-primary)'
-                    : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
-                  color: isSelected
-                    ? 'var(--md-sys-color-on-primary)'
-                    : 'var(--md-sys-color-on-surface)',
-                }}
-              >
-                {t('formatCountdownDays', { days })}
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            onClick={() => void refreshDbSize()}
-            title={s.commonReload}
-            className="flex h-[30px] w-[30px] items-center justify-center rounded-lg border cursor-pointer"
-            style={{
-              borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
-              color: 'var(--md-sys-color-on-surface-variant)',
-            }}
-          >
-            <RefreshCw size={12} />
-          </button>
-          <button
-            type="button"
-            onClick={handleClearLogs}
-            className="ml-1 flex h-[30px] items-center gap-1 rounded-lg border px-3 text-xs font-bold cursor-pointer"
-            style={{
-              borderColor: 'color-mix(in srgb, var(--md-sys-color-error) 45%, transparent)',
-              color: 'var(--md-sys-color-error)',
-            }}
-          >
-            <Trash2 size={12} />
-            <span>{s.settingsDataClearLogs}</span>
-          </button>
-        </div>
-      </SettingRow>
-    </div>
+    <SettingRow
+      icon={<Database size={16} />}
+      title={s.settingsActivityRetentionTitle}
+      description={t('settingsActivityRetentionDesc', { databaseSize: formatBytes(dbSizeBytes) })}
+    >
+      <div className="flex max-w-full flex-wrap items-center justify-end gap-2">
+        <StudioSegmented<number>
+          size="sm"
+          value={retentionDays}
+          onChange={(days) => onUpdateConfig({ activity_retention_days: days })}
+          options={RETENTION_DAY_OPTIONS.map((days) => ({
+            value: days,
+            label: t('formatCountdownDays', { days }),
+          }))}
+        />
+        <button
+          type="button"
+          onClick={() => void refreshDbSize()}
+          title={s.commonReload}
+          aria-label={s.commonReload}
+          className="flex h-8 w-8 items-center justify-center rounded-lg border cursor-pointer transition-[border-color,color] duration-150 hover:border-[var(--md-sys-color-primary)] hover:text-[var(--studio-text-accent)]"
+          style={{
+            borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 75%, transparent)',
+            color: 'var(--md-sys-color-on-surface-variant)',
+          }}
+        >
+          <RefreshCw size={13} />
+        </button>
+        <button
+          type="button"
+          onClick={handleClearLogs}
+          className="flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[12px] font-semibold cursor-pointer transition-[background-color] duration-150 hover:bg-[var(--studio-badge-error-bg)]"
+          style={{
+            borderColor: 'color-mix(in srgb, var(--md-sys-color-error) 45%, transparent)',
+            color: 'var(--md-sys-color-error)',
+          }}
+        >
+          <Trash2 size={13} />
+          <span>{s.settingsDataClearLogs}</span>
+        </button>
+      </div>
+    </SettingRow>
   );
 }
 
@@ -192,35 +188,35 @@ function ActivityLogSettings({ config, onUpdateConfig }: ActivityLogSettingsProp
   const { dbSizeBytes, refreshDbSize, handleClearLogs } = useActivityLogStorage();
 
   return (
-    <SettingsCard title={s.settingsUsageAndLogsTitle} icon={<Database size={18} />}>
-      {/* 收集非会话接口日志 */}
-      <div className="py-1">
-        <SettingRow
-          icon={<FileText size={18} />}
+    <SettingsPanel
+      title={s.settingsUsageAndLogsTitle}
+      icon={<Database size={15} />}
+      bodyClassName="gap-4"
+    >
+      <div className="grid grid-cols-1 gap-3 @[820px]:grid-cols-2">
+        <SettingTile
+          icon={<FileText size={16} />}
           title={s.settingsCollectNonChatLogs}
           description={s.settingsCollectNonChatLogsDesc}
+          active={collectNonChat}
         >
           <StudioSwitch
             checked={collectNonChat}
             onChange={(checked) => onUpdateConfig({ collect_non_chat_logs: checked })}
           />
-        </SettingRow>
-      </div>
+        </SettingTile>
 
-      <SettingsDivider />
-
-      {/* 日志持久化开关 */}
-      <div className="py-1">
-        <SettingRow
-          icon={<BarChart2 size={18} />}
+        <SettingTile
+          icon={<BarChart2 size={16} />}
           title={s.settingsActivityPersistenceTitle}
           description={s.settingsActivityPersistenceDesc}
+          active={activityPersistence}
         >
           <StudioSwitch
             checked={activityPersistence}
             onChange={(checked) => onUpdateConfig({ activity_persistence_enabled: checked })}
           />
-        </SettingRow>
+        </SettingTile>
       </div>
 
       {activityPersistence && (
@@ -235,6 +231,6 @@ function ActivityLogSettings({ config, onUpdateConfig }: ActivityLogSettingsProp
           />
         </>
       )}
-    </SettingsCard>
+    </SettingsPanel>
   );
 }
