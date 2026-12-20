@@ -96,7 +96,7 @@ func (f Object) SelectedString(keys ...string) string {
 
 // Array 与 ViewObject 一样，只接受已验证的字段切片。
 func Array(raw json.RawMessage) []json.RawMessage {
-	if len(raw) == 0 || raw[0] != '[' {
+	if start := SkipSpaces(raw, 0); start >= len(raw) || raw[start] != '[' {
 		return nil
 	}
 	items := make([]json.RawMessage, 0)
@@ -214,11 +214,12 @@ func (f Object) Clone() Object {
 // RewriteObjects 对已验证的对象或数组逐层处理，未发生变化的分支仍引用原始字段。
 // edit 在访问子节点之前执行，已删除的媒体等大字段不再遍历或分配。
 func RewriteObjects(raw json.RawMessage, edit func(Object) int) (json.RawMessage, int) {
-	if len(raw) == 0 {
+	start := SkipSpaces(raw, 0)
+	if start >= len(raw) {
 		return raw, 0
 	}
 	total := 0
-	switch raw[0] {
+	switch raw[start] {
 	case '{':
 		obj := ViewObject(raw)
 		total = edit(obj)
