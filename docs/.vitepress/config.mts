@@ -70,10 +70,11 @@ export default defineConfig({
         ],
       },
       {
-        text: '第五卷 · 配置、后台与排障',
+        text: '第五卷 · 配置、备份与排障',
         collapsed: false,
         items: [
           { text: '第 10 章：系统设置、网络代理、托盘与高频排障', link: '/10-settings-tray-and-faq' },
+          { text: '第 11 章：多机备份与加密同步', link: '/11-backup-and-sync' },
         ],
       },
     ],

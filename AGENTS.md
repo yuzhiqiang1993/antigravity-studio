@@ -62,7 +62,7 @@ Antigravity Studio 是一个单进程桌面网关，为 Antigravity IDE、桌面
 │   ├── session/            # 宿主会话索引与 SQLite/CLI 历史解析
 │   ├── sqliteutil/         # SQLite 驱动注册、文件 URI 和连接参数
 │   ├── store/              # 路径、JSON 状态、SQLite 日志、用量及计价仓储
-│   ├── syncvault/          # 账号池与 BYOK 端到端加密备份、合并与多介质后端（Local / iCloud / WebDAV / S3 / GitHub）
+│   ├── syncvault/          # 账号池与 BYOK 端到端加密备份、合并与多介质后端（Local / iCloud / WebDAV / S3 / GitHub / Gitee）
 │   ├── update/             # 更新检查、下载、签名/摘要验证与安装
 │   └── usage/              # 跨端用量聚合、会话读取、对账与查询缓存
 ├── frontend/
