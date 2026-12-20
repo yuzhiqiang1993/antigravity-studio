@@ -9,6 +9,7 @@ import { configSaveErrorMessage, runConfigSave } from "../../utils/configSave";
 import { useGatewayPort } from "./hooks/useGatewayPort";
 import { dragRegionStyle } from "../../utils/windowControls";
 import { GeneralSettingsSection } from "./sections/GeneralSettingsSection";
+import { AppearanceSettingsSection } from "./sections/AppearanceSettingsSection";
 import { HostSettingsSection, type HostPathKey } from "./sections/HostSettingsSection";
 import { HostDeveloperModeCard } from "./sections/HostDeveloperModeCard";
 import { DataSettingsSection } from "./sections/DataSettingsSection";
@@ -84,6 +85,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             gateway={gateway}
             onRefresh={onRefresh}
             onConfigureHostPath={openHostPathDialog}
+            onSelectTab={setActiveTab}
           />
         </div>
       </div>
@@ -100,6 +102,7 @@ interface SettingsTabBodyProps {
   gateway: ReturnType<typeof useGatewayPort>;
   onRefresh: () => void;
   onConfigureHostPath: (key: HostPathKey, title: string) => void;
+  onSelectTab: (tab: SettingsSectionId) => void;
 }
 
 function SettingsTabBody({
@@ -109,11 +112,20 @@ function SettingsTabBody({
   gateway,
   onRefresh,
   onConfigureHostPath,
+  onSelectTab,
 }: SettingsTabBodyProps) {
   switch (activeTab) {
     case "general":
       return (
         <GeneralSettingsSection
+          config={activeConfig}
+          onUpdateConfig={handleUpdateConfig}
+          onOpenAppearance={() => onSelectTab("appearance")}
+        />
+      );
+    case "appearance":
+      return (
+        <AppearanceSettingsSection
           config={activeConfig}
           onUpdateConfig={handleUpdateConfig}
         />

@@ -1,117 +1,61 @@
-import { clsx } from 'clsx';
 import {
   Palette,
   Languages,
-  Sparkles,
   RefreshCw,
   Zap,
   Bell,
+  ChevronRight,
 } from 'lucide-react';
 import type { AppConfig } from '../../../types';
 import { useTranslation } from '../../../i18n';
 import { useConfigStore } from '../../../stores/useConfigStore';
 import { notify } from '../../../stores/useNotificationStore';
 import { useThemeStore } from '../../../stores/useThemeStore';
-import { type ThemePaletteId, normalizePaletteId } from '../../../theme/tokens';
 import { Palettes } from '../../../theme/palettes';
 import { configSaveErrorMessage, runConfigSave } from '../../../utils/configSave';
 import { SettingRow, SettingsCard, SettingsDivider } from '../../../components/ui/SettingRow';
+import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import { StudioSwitch } from '../../../components/ui/StudioSwitch';
 
-/** 主题调色板选项：白曜 / 赤霞 / 绿岚 / 蓝海。 */
-const PALETTE_IDS: ThemePaletteId[] = ['white', 'red', 'green', 'blue'];
+interface AppearancePreferenceCardProps {
+  onUpdateConfig: (patch: Partial<AppConfig> & Record<string, unknown>) => void;
+  onOpenAppearance?: () => void;
+}
 
-function useAppearancePreferences() {
-  const { t } = useTranslation();
+/** 常规卡片：界面语言、快捷主题入口、减少动态效果。 */
+export function AppearancePreferenceCard({
+  onUpdateConfig,
+  onOpenAppearance,
+}: AppearancePreferenceCardProps) {
+  const { t, s, language } = useTranslation();
+  const palette = useThemeStore((st) => st.palette);
+  const themeProfile = useThemeStore((st) => st.themeProfile);
+  const activeExternalTheme = useThemeStore((st) => st.activeExternalTheme);
+  const reduceMotion = useThemeStore((st) => st.reduceMotion);
+  const setReduceMotion = useThemeStore((st) => st.setReduceMotion);
 
-  const saveAppearancePatch = (
-    patch: Partial<AppConfig>,
-    errorKey: 'storeSaveThemeFailed' | 'storeSavePaletteFailed' | 'storeSaveLanguageFailed',
-  ) => {
+  const setLanguage = (nextLang: 'zh-CN' | 'en-US') => {
     void runConfigSave(
-      () => useConfigStore.getState().patchAndSave(patch),
+      () => useConfigStore.getState().patchAndSave({ language: nextLang }),
       () => {},
-      (error) => notify.error(t(errorKey, { error: configSaveErrorMessage(error) })),
+      (error) => notify.error(t('storeSaveLanguageFailed', { error: configSaveErrorMessage(error) })),
     );
   };
 
-  return {
-    setThemeMode: (theme_mode: 'system' | 'light' | 'dark') =>
-      saveAppearancePatch({ theme_mode }, 'storeSaveThemeFailed'),
-    setPalette: (palette: ThemePaletteId) =>
-      saveAppearancePatch({ theme_palette: normalizePaletteId(palette) }, 'storeSavePaletteFailed'),
-    setLanguage: (language: 'zh-CN' | 'en-US') =>
-      saveAppearancePatch({ language }, 'storeSaveLanguageFailed'),
-  };
-}
-
-interface AppearancePreferencesProps {
-  onUpdateConfig: (patch: Partial<AppConfig> & Record<string, unknown>) => void;
-}
-
-function PaletteSelector({ setPalette }: Pick<ReturnType<typeof useAppearancePreferences>, 'setPalette'>) {
-  const { s } = useTranslation();
-  const palette = useThemeStore((st) => st.palette);
-  return (
-    <div className="py-1">
-      <SettingRow
-        icon={<Sparkles size={18} />}
-        title={s.settingsThemePalette}
-        description={s.settingsThemePaletteDescription}
-      >
-        <div className="flex max-w-[520px] flex-wrap items-center justify-end gap-1.5">
-          {PALETTE_IDS.map((paletteId) => {
-            const definition = Palettes[paletteId];
-            const label = s[definition.labelKey] ?? paletteId;
-            const isSelected = palette === paletteId || (paletteId === 'white' && !palette);
-            return (
-              <button
-                key={paletteId}
-                type="button"
-                onClick={() => setPalette(paletteId)}
-                className={clsx(
-                  'inline-flex h-[30px] cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs transition-all',
-                  isSelected
-                    ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary)] font-bold text-[var(--md-sys-color-on-primary)]'
-                    : 'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_45%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_55%,transparent)] font-medium text-[var(--md-sys-color-on-surface-variant)] hover:border-[var(--md-sys-color-outline)]'
-                )}
-              >
-                <span
-                  className="h-2 w-2 shrink-0 rounded-full border"
-                  style={{
-                    backgroundColor: isSelected && paletteId !== 'white' ? 'var(--color-white)' : definition.previewColor,
-                    borderColor: isSelected
-                      ? 'color-mix(in srgb, var(--md-sys-color-on-primary) 80%, transparent)'
-                      : 'color-mix(in srgb, var(--md-sys-color-outline) 50%, transparent)',
-                  }}
-                />
-                <span className="whitespace-nowrap">{label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </SettingRow>
-    </div>
-  );
-}
-
-function AppearancePreferences({ onUpdateConfig }: AppearancePreferencesProps) {
-  const { s, language } = useTranslation();
-  const themeMode = useThemeStore((st) => st.themeMode);
-  const reduceMotion = useThemeStore((st) => st.reduceMotion);
-  const { setThemeMode, setPalette, setLanguage } = useAppearancePreferences();
-  const setReduceMotion = useThemeStore((st) => st.setReduceMotion);
+  const currentThemeName =
+    themeProfile.source !== 'builtin' && themeProfile.pack_id
+      ? activeExternalTheme?.variant?.label || themeProfile.theme_label || themeProfile.pack_id
+      : s[Palettes[palette].labelKey] ?? palette;
 
   return (
-    <>
-      {/* 界面语言 */}
+    <SettingsCard title={s.settingsAppearanceCardTitle} icon={<Palette size={18} />}>
       <div className="py-1">
         <SettingRow icon={<Languages size={18} />} title={s.settingsLanguage} description={s.settingsLanguageDescription}>
           <StudioSegmented<'zh-CN' | 'en-US'>
             size="sm"
             value={language}
-            onChange={(value) => void setLanguage(value)}
+            onChange={(value) => setLanguage(value)}
             options={[
               { value: 'zh-CN', label: '简体中文' },
               { value: 'en-US', label: 'English' },
@@ -120,35 +64,31 @@ function AppearancePreferences({ onUpdateConfig }: AppearancePreferencesProps) {
         </SettingRow>
       </div>
 
-      <SettingsDivider />
-
-      {/* 主题模式 */}
-      <div className="py-1">
-        <SettingRow
-          icon={<Palette size={18} />}
-          title={s.settingsTheme}
-          description={s.settingsThemeDescription}
-        >
-          <StudioSegmented<'system' | 'light' | 'dark'>
-            size="sm"
-            value={themeMode}
-            onChange={setThemeMode}
-            options={[
-              { value: 'system', label: s.settingsThemeSystem },
-              { value: 'light', label: s.settingsThemeLight },
-              { value: 'dark', label: s.settingsThemeDark },
-            ]}
-          />
-        </SettingRow>
-      </div>
-
-      <SettingsDivider />
-
-      <PaletteSelector setPalette={setPalette} />
+      {onOpenAppearance && (
+        <>
+          <SettingsDivider />
+          <div className="py-1">
+            <SettingRow
+              icon={<Palette size={18} />}
+              title={s.settingsAppearanceManageThemes}
+              description={s.settingsAppearanceManageThemesDesc}
+            >
+              <div className="flex items-center gap-2">
+                <span className="rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-variant)]/55 px-2.5 py-0.5 text-[11px] font-medium text-[var(--md-sys-color-on-surface-variant)]">
+                  {currentThemeName}
+                </span>
+                <StudioButton size="xs" variant="tonal" onClick={onOpenAppearance}>
+                  {s.settingsAppearanceOpenTab}
+                  <ChevronRight size={13} />
+                </StudioButton>
+              </div>
+            </SettingRow>
+          </div>
+        </>
+      )}
 
       <SettingsDivider />
 
-      {/* 减少动态效果 */}
       <SettingRow icon={<Zap size={18} />} title={s.settingsReduceMotion} description={s.settingsReduceMotionDescription}>
         <StudioSwitch
           checked={reduceMotion}
@@ -158,21 +98,6 @@ function AppearancePreferences({ onUpdateConfig }: AppearancePreferencesProps) {
           }}
         />
       </SettingRow>
-    </>
-  );
-}
-
-interface AppearancePreferenceCardProps {
-  onUpdateConfig: (patch: Partial<AppConfig> & Record<string, unknown>) => void;
-}
-
-/** 外观与界面卡片：界面语言、外观主题、配色方案、减少动态效果。 */
-export function AppearancePreferenceCard({ onUpdateConfig }: AppearancePreferenceCardProps) {
-  const { s } = useTranslation();
-
-  return (
-    <SettingsCard title={s.settingsAppearanceCardTitle} icon={<Palette size={18} />}>
-      <AppearancePreferences onUpdateConfig={onUpdateConfig} />
     </SettingsCard>
   );
 }
@@ -188,7 +113,6 @@ export function SystemPreferenceCard({ config, onUpdateConfig }: SystemPreferenc
 
   return (
     <SettingsCard title={s.settingsSystemCardTitle} icon={<Bell size={18} />}>
-      {/* 自动检查更新 */}
       <SettingRow
         icon={<RefreshCw size={18} />}
         title={s.settingsAutoCheckUpdate}
@@ -202,7 +126,6 @@ export function SystemPreferenceCard({ config, onUpdateConfig }: SystemPreferenc
 
       <SettingsDivider />
 
-      {/* 桌面通知：控制账号切换等长耗时操作的系统级通知 */}
       <SettingRow
         icon={<Bell size={18} />}
         title={s.settingsDesktopNotifications}
