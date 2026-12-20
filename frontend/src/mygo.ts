@@ -622,7 +622,7 @@ export interface ClaudeScreeningProgress {
 /** ClaudeScreeningStatus 单账号筛查状态。 */
 export type ClaudeScreeningStatus = "PENDING" | "TESTING" | "SUCCESS" | "FAILED";
 
-/** CommunityThemeCatalog 汇总远程社区主题广场的拉取结果与仓库元数据。 */
+/** CommunityThemeCatalog 汇总远程社区主题广场的拉取结果、仓库元数据与创作者榜。 */
 export interface CommunityThemeCatalog {
   repository: string;
   submit_url: string;
@@ -631,18 +631,41 @@ export interface CommunityThemeCatalog {
   fetched_at?: string;
   from_cache?: boolean;
   error?: string;
+  live_downloads?: Record<string, number>;
+  contributors?: CommunityThemeContributor[];
   themes: CommunityThemeItem[];
+}
+
+/** CommunityThemeContributor 描述公开社区主题仓库的创作者排行榜条目。 */
+export interface CommunityThemeContributor {
+  rank: number;
+  id: string;
+  name: string;
+  github?: string;
+  url?: string;
+  avatar_url?: string;
+  theme_count: number;
+  downloads?: number;
+  score: number;
+  themes: string[];
 }
 
 /** CommunityThemeItem 描述公开社区主题仓库（antigravity-themes）中的单个主题条目。 */
 export interface CommunityThemeItem {
   id: string;
+  uid?: string;
+  slug?: string;
+  legacy_id?: string;
+  author_key?: string;
   name: string;
   display_name: string;
   description?: string;
   version?: string;
   author_name?: string;
   author_url?: string;
+  author_github?: string;
+  author_avatar?: string;
+  author_rank?: number;
   homepage?: string;
   repository?: string;
   tags?: string[];
@@ -650,6 +673,8 @@ export interface CommunityThemeItem {
   has_dark: boolean;
   has_wallpaper: boolean;
   installed_in_app: boolean;
+  installed_version?: string;
+  has_update?: boolean;
   cover_url?: string;
   cover_fallback_url?: string;
   cover_rendering?: string;
@@ -658,6 +683,7 @@ export interface CommunityThemeItem {
   archive_fallback_url?: string;
   sha256?: string;
   size_bytes?: number;
+  downloads?: number;
   variants: ThemeVariantSummary[];
 }
 
@@ -2044,6 +2070,20 @@ export interface SessionWorkspaceMoveResult {
   warnings: string[];
 }
 
+/** StudioAnnouncement 描述由后端按版本、平台和语言动态下发的客户端公告。 */
+export interface StudioAnnouncement {
+  id: string;
+  title: string;
+  body: string;
+  /** "info" | "warning" | "important" */
+  level: string;
+  action_label?: string;
+  action_url?: string;
+  dismissible: boolean;
+  pinned: boolean;
+  updated_at: number;
+}
+
 export interface SubagentModelPolicy {
   mode: string;
   model_id: string | null;
@@ -2261,6 +2301,8 @@ export interface ThemePackActionResult {
 /** ThemePackManifest 对应规范化后的 plugin.json 元信息。 */
 export interface ThemePackManifest {
   name: string;
+  uid?: string;
+  slug?: string;
   display_name: string;
   description?: string;
   version?: string;
@@ -2276,6 +2318,8 @@ export interface ThemePackManifest {
 export interface ThemePackSummary {
   source: string;
   pack_id: string;
+  uid?: string;
+  slug?: string;
   name: string;
   display_name: string;
   description?: string;
@@ -2290,6 +2334,8 @@ export interface ThemePackSummary {
   has_light: boolean;
   has_wallpaper: boolean;
   installed_in_app: boolean;
+  installed_version?: string;
+  has_update?: boolean;
   can_uninstall: boolean;
   cover_data_url?: string;
   cover_rendering?: string;
@@ -3146,6 +3192,10 @@ export const StudioService = {
   /** GetSessionsWithStatus 返回筛选结果及同一次来源扫描的完整性状态。 */
   getSessionsWithStatus(filter: SessionFilter): Promise<SessionCatalogResult> {
     return call("StudioService.GetSessionsWithStatus", filter);
+  },
+  /** GetStudioAnnouncements 获取当前面向本版本与平台生效的系统公告（离线或无公告时返回空列表）。 */
+  getStudioAnnouncements(): Promise<StudioAnnouncement[]> {
+    return call("StudioService.GetStudioAnnouncements");
   },
   /** GetSummary 获取系统汇总指标。 */
   getSummary(): Promise<SystemSummaryDTO> {

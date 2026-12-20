@@ -129,13 +129,15 @@ func SyncInstalledPresetLabels(pluginsRoot string, useChinese bool) (int, error)
 		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
 			continue
 		}
-		packID := SanitizePackID(entry.Name())
-		meta, ok := curatedPresetI18n[packID]
-		if !ok {
-			continue
-		}
 		packDir := filepath.Join(pluginsRoot, entry.Name())
 		if !IsPureThemePluginDir(packDir) {
+			continue
+		}
+		packID := SanitizePackID(entry.Name())
+		manifest, _, _ := readManifest(packDir, packID)
+		presetKey := resolveOfficialPresetLocaleKey(packID, manifest)
+		meta, ok := curatedPresetI18n[presetKey]
+		if !ok {
 			continue
 		}
 		changed, syncErr := applyLocalizedPresetMetadata(packDir, meta, useChinese, true)
@@ -147,6 +149,17 @@ func SyncInstalledPresetLabels(pluginsRoot string, useChinese bool) (int, error)
 		}
 	}
 	return updated, nil
+}
+
+func resolveOfficialPresetLocaleKey(packID string, manifest model.ThemePackManifest) string {
+	if uid := NormalizeThemeUID(manifest.UID); uid != "" {
+		scope, slug, ok := strings.Cut(uid, "/")
+		if ok && scope == "yuzhiqiang1993" {
+			return slug
+		}
+		return ""
+	}
+	return packID
 }
 
 func applyLocalizedPresetMetadata(packDir string, meta presetLocalizedMeta, useChinese bool, onlyIfDefault bool) (bool, error) {
@@ -244,6 +257,8 @@ func rewritePluginManifestLocale(manifestPath string, meta presetLocalizedMeta, 
 		Version:     manifest.Version,
 		Homepage:    manifest.Homepage,
 		Repository:  manifest.Repository,
+		StudioUID:   manifest.UID,
+		StudioSlug:  manifest.Slug,
 	}
 	if manifest.AuthorName != "" || manifest.AuthorURL != "" {
 		doc.Author = &draftManifestAuthor{Name: manifest.AuthorName, URL: manifest.AuthorURL}

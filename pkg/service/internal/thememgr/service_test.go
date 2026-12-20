@@ -233,3 +233,248 @@ func TestThemeManagerCommunityCatalogInstallAndPreview(t *testing.T) {
 		t.Fatalf("expected cloud-garden marked InstalledInApp after install: %+v", afterInstall.Themes)
 	}
 }
+
+func TestServiceCommunitySameNameMultiAuthorIsolation(t *testing.T) {
+	tmp := t.TempDir()
+	buildArchive := func(authorKey, authorName, gh string) (string, string, []byte, string) {
+		uid, fp, installID := themes.BuildCanonicalThemeIdentity(authorKey, "sakura")
+		packDir := filepath.Join(tmp, "src-"+authorKey)
+		if err := os.MkdirAll(filepath.Join(packDir, "themes"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		manifest := `{"name":"` + installID + `","studioUid":"` + uid + `","studioSlug":"sakura","displayName":"Sakura","version":"1.0.0","author":{"name":"` + authorName + `","url":"https://github.com/` + gh + `"}}`
+		if err := os.WriteFile(filepath.Join(packDir, "plugin.json"), []byte(manifest), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		themeJSON := `{"id":"sakura-light-` + fp + `","label":"Sakura (@` + gh + `)","mode":"light","seeds":{"background":"#ffffff","foreground":"#111111","primary":"#0284c7"}}`
+		if err := os.WriteFile(filepath.Join(packDir, "themes", "light.json"), []byte(themeJSON), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		archivePath := filepath.Join(tmp, installID+".agtheme")
+		if _, err := themes.PackDirectory(packDir, archivePath); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := os.ReadFile(archivePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(raw)
+		return uid, installID, raw, hex.EncodeToString(sum[:])
+	}
+
+	aliceUID, aliceID, aliceBytes, aliceHash := buildArchive("alice", "Alice", "alice")
+	bobUID, bobID, bobBytes, bobHash := buildArchive("bob", "Bob", "bob")
+	if aliceID == bobID || aliceUID == bobUID {
+		t.Fatalf("expected distinct canonical identities, got alice=(%s,%s) bob=(%s,%s)", aliceUID, aliceID, bobUID, bobID)
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/registry.json":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{
+				"schema_version": 2,
+				"repository": "https://github.com/yuzhiqiang1993/antigravity-themes",
+				"themes": [
+					{
+						"id": "` + aliceID + `",
+						"uid": "` + aliceUID + `",
+						"slug": "sakura",
+						"author_key": "alice",
+						"name": "` + aliceID + `",
+						"display_name": "Sakura",
+						"version": "1.0.0",
+						"author": {"name": "Alice", "url": "https://github.com/alice", "github": "alice"},
+						"has_light": true,
+						"archive_path": "dist/` + aliceID + `.agtheme",
+						"sha256": "` + aliceHash + `",
+						"downloads": 42,
+						"variants": [{"id": "sakura-light", "label": "Sakura (@alice)", "mode": "light"}]
+					},
+					{
+						"id": "` + bobID + `",
+						"uid": "` + bobUID + `",
+						"slug": "sakura",
+						"author_key": "bob",
+						"name": "` + bobID + `",
+						"display_name": "Sakura",
+						"version": "1.0.0",
+						"author": {"name": "Bob", "url": "https://github.com/bob", "github": "bob"},
+						"has_light": true,
+						"archive_path": "dist/` + bobID + `.agtheme",
+						"sha256": "` + bobHash + `",
+						"downloads": 7,
+						"variants": [{"id": "sakura-light", "label": "Sakura (@bob)", "mode": "light"}]
+					}
+				]
+			}`))
+		case "/dist/" + aliceID + ".agtheme":
+			_, _ = w.Write(aliceBytes)
+		case "/dist/" + bobID + ".agtheme":
+			_, _ = w.Write(bobBytes)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	t.Setenv(themes.EnvCommunityRegistryBaseURL, srv.URL)
+	paths := store.NewAppDataPaths(t.TempDir())
+	cfgStore, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr := &thememgr.Service{
+		Paths:         paths,
+		Config:        cfgStore,
+		HTTPTransport: srv.Client().Transport,
+	}
+
+	// 仅安装 Alice 的 sakura：Alice 标为已安装，Bob 必须保持未安装
+	if _, err := mgr.InstallCommunityTheme(aliceUID); err != nil {
+		t.Fatalf("install alice/sakura failed: %v", err)
+	}
+	cat1 := mgr.ListCommunityThemes(true)
+	if len(cat1.Themes) != 2 || len(cat1.Contributors) != 2 {
+		t.Fatalf("expected 2 themes and 2 distinct contributors, got themes=%d contributors=%d", len(cat1.Themes), len(cat1.Contributors))
+	}
+	if !cat1.Themes[0].InstalledInApp || cat1.Themes[1].InstalledInApp {
+		t.Fatalf("expected only alice/sakura installed, got alice=%v bob=%v", cat1.Themes[0].InstalledInApp, cat1.Themes[1].InstalledInApp)
+	}
+	if cat1.Contributors[0].ID != "alice" || cat1.Contributors[0].Downloads != 42 || cat1.Contributors[1].ID != "bob" || cat1.Contributors[1].Downloads != 7 {
+		t.Fatalf("unexpected contributor stats separation: %+v", cat1.Contributors)
+	}
+
+	// 再安装 Bob 的 sakura：两者独立落盘互不覆盖，且都标记为已安装
+	if _, err := mgr.InstallCommunityTheme(bobID); err != nil {
+		t.Fatalf("install bob/sakura failed: %v", err)
+	}
+	cat2 := mgr.ListCommunityThemes(false)
+	if !cat2.Themes[0].InstalledInApp || !cat2.Themes[1].InstalledInApp {
+		t.Fatalf("expected both themes installed independently, got %+v", cat2.Themes)
+	}
+	installed, _ := themes.ScanRoot(paths.AntigravityPluginsDir(), model.ThemeSourceAntigravityPlugin)
+	if len(installed) != 2 {
+		t.Fatalf("expected 2 coexisting plugin dirs, got %d", len(installed))
+	}
+}
+
+func TestServiceCloudLiveStatsReportAndAnnouncements(t *testing.T) {
+	tmp := t.TempDir()
+	uid, fp, installID := themes.BuildCanonicalThemeIdentity("alice", "dawn")
+	packDir := filepath.Join(tmp, "src-dawn")
+	if err := os.MkdirAll(filepath.Join(packDir, "themes"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{"name":"` + installID + `","studioUid":"` + uid + `","studioSlug":"dawn","displayName":"Dawn","version":"1.0.0","author":{"name":"Alice","url":"https://github.com/alice"}}`
+	if err := os.WriteFile(filepath.Join(packDir, "plugin.json"), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	themeJSON := `{"id":"dawn-light-` + fp + `","label":"Dawn","mode":"light","seeds":{"background":"#ffffff","foreground":"#111111","primary":"#0284c7"}}`
+	if err := os.WriteFile(filepath.Join(packDir, "themes", "light.json"), []byte(themeJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	archivePath := filepath.Join(tmp, installID+".agtheme")
+	if _, err := themes.PackDirectory(packDir, archivePath); err != nil {
+		t.Fatal(err)
+	}
+	archiveBytes, err := os.ReadFile(archivePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(archiveBytes)
+	hashHex := hex.EncodeToString(sum[:])
+
+	reportedCh := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/registry.json":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{
+				"schema_version": 2,
+				"repository": "https://github.com/yuzhiqiang1993/antigravity-themes",
+				"themes": [{
+					"id": "` + installID + `",
+					"uid": "` + uid + `",
+					"slug": "dawn",
+					"author_key": "alice",
+					"name": "` + installID + `",
+					"display_name": "Dawn",
+					"version": "1.0.0",
+					"author": {"name": "Alice", "url": "https://github.com/alice", "github": "alice"},
+					"has_light": true,
+					"archive_path": "dist/` + installID + `.agtheme",
+					"sha256": "` + hashHex + `",
+					"downloads": 0,
+					"variants": [{"id": "dawn-light", "label": "Dawn", "mode": "light"}]
+				}]
+			}`))
+		case "/dist/" + installID + ".agtheme":
+			_, _ = w.Write(archiveBytes)
+		case "/api/v1/themes/stats":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"total_installs":128,"themes":{"` + uid + `":128}}`))
+		case "/api/v1/themes/install":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"uid":"` + uid + `","counted":true,"installs":129}`))
+			select {
+			case reportedCh <- uid:
+			default:
+			}
+		case "/api/v1/announcements":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"items":[{"id":"launch-1","title":"Welcome","body":"Live stats enabled","level":"info","dismissible":true,"updated_at":100}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	t.Setenv(themes.EnvCommunityRegistryBaseURL, srv.URL)
+	t.Setenv(themes.EnvStudioAPIBaseURL, srv.URL)
+
+	paths := store.NewAppDataPaths(t.TempDir())
+	cfgStore, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr := &thememgr.Service{
+		Paths:         paths,
+		Config:        cfgStore,
+		HTTPTransport: srv.Client().Transport,
+	}
+
+	cat := mgr.ListCommunityThemes(true)
+	if len(cat.Themes) != 1 || cat.Themes[0].Downloads != 128 {
+		t.Fatalf("expected live downloads 128 merged into catalog, got %+v", cat.Themes)
+	}
+	if len(cat.Contributors) != 1 || cat.Contributors[0].Downloads != 128 || cat.Contributors[0].Score != 228 {
+		t.Fatalf("expected contributor leaderboard recomputed from live stats, got %+v", cat.Contributors)
+	}
+
+	if _, err := mgr.InstallCommunityTheme(uid); err != nil {
+		t.Fatalf("InstallCommunityTheme failed: %v", err)
+	}
+	select {
+	case gotUID := <-reportedCh:
+		if gotUID != uid {
+			t.Fatalf("unexpected reported uid: %s", gotUID)
+		}
+	case <-t.Context().Done():
+		t.Fatal("timed out waiting for theme install report")
+	}
+
+	announcements := mgr.GetStudioAnnouncements()
+	if len(announcements) != 1 || announcements[0].ID != "launch-1" {
+		t.Fatalf("unexpected announcements: %+v", announcements)
+	}
+
+	// 验证版本对比：已装 1.0.0 与远端 1.0.0 不提示更新；CompareThemeVersions 对 1.1.0 > 1.0.0 返回正值
+	afterCat := mgr.ListCommunityThemes(true)
+	if len(afterCat.Themes) != 1 || !afterCat.Themes[0].InstalledInApp || afterCat.Themes[0].InstalledVersion != "1.0.0" || afterCat.Themes[0].HasUpdate {
+		t.Fatalf("expected installed v1.0.0 with no update, got %+v", afterCat.Themes)
+	}
+	if themes.CompareThemeVersions("1.1.0", afterCat.Themes[0].InstalledVersion) <= 0 {
+		t.Fatalf("expected 1.1.0 > 1.0.0")
+	}
+}

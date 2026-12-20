@@ -15,6 +15,7 @@ import type {
   OutboundProxyTestResult,
   OverviewData,
   RuntimePerformanceSnapshot,
+  StudioAnnouncement,
   UpstreamHealthStatus,
 } from "../../types/ipc";
 import type { SystemSummary } from "../../types";
@@ -51,6 +52,15 @@ export const systemApi = {
   // App info
   getAppInfo: async (): Promise<AppInfo> => {
     return await StudioService.getAppInfo();
+  },
+
+  getStudioAnnouncements: async (): Promise<StudioAnnouncement[]> => {
+    if (!isMyGo()) return [];
+    try {
+      return (await StudioService.getStudioAnnouncements()) ?? [];
+    } catch {
+      return [];
+    }
   },
 
   getRuntimePerformanceSnapshot: async (): Promise<RuntimePerformanceSnapshot> => {

@@ -17,6 +17,7 @@ import { useSessionStore } from './stores/useSessionStore';
 
 // 全局 UI 基础设施
 import { StudioAmbientBackground } from './components/layout/StudioAmbientBackground';
+import { StudioAnnouncementBar } from './components/layout/StudioAnnouncementBar';
 import { AppSnackbarHost } from './components/layout/AppSnackbarHost';
 import { ConfirmDialogHost } from './components/layout/ConfirmDialogHost';
 import { ErrorBoundary } from './components/layout/ErrorBoundary';
@@ -69,6 +70,7 @@ export default function App() {
 
         {/* 主工作区：顶格沉浸式排布 */}
         <div className="flex flex-col flex-1 h-full min-w-0 overflow-hidden bg-transparent">
+          <StudioAnnouncementBar />
           <main className="flex-1 overflow-hidden relative">
             {/* 页面切换导航动效（180ms） */}
             <div key={currentTab} className="studio-navigation-enter h-full">

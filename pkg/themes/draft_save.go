@@ -18,13 +18,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-const (
-	// MaxInlineCoverSVGBytes 列表封面内联 SVG 的体积上限（64 KiB），避免大图撑爆内存。
-	MaxInlineCoverSVGBytes = 64 << 10
-	// MaxInlineCoverRasterBytes 列表封面内联轻量位图（WebP/JPG/PNG）的体积上限（260 KiB）。
-	MaxInlineCoverRasterBytes = 260 << 10
-)
-
 type draftManifestAuthor struct {
 	Name string `json:"name,omitempty"`
 	URL  string `json:"url,omitempty"`
@@ -38,53 +31,8 @@ type draftManifestFile struct {
 	Author      *draftManifestAuthor `json:"author,omitempty"`
 	Homepage    string               `json:"homepage,omitempty"`
 	Repository  string               `json:"repository,omitempty"`
-}
-
-func attachInlineCover(
-	summary *model.ThemePackSummary,
-	variants []parsedVariant,
-	loader func(src string) (string, []byte, error),
-) {
-	if summary == nil || len(variants) == 0 || loader == nil {
-		return
-	}
-	chosen := pickCoverVariant(variants)
-	summary.CoverBackground = chosen.summary.Preview.Background
-	if chosen.wallpaperSrc == "" {
-		return
-	}
-	mimeType, rawBytes, err := loader(chosen.wallpaperSrc)
-	if err != nil {
-		return
-	}
-	limit := MaxInlineCoverRasterBytes
-	if mimeType == "image/svg+xml" {
-		limit = MaxInlineCoverSVGBytes
-	}
-	if len(rawBytes) == 0 || len(rawBytes) > limit {
-		return
-	}
-	summary.CoverDataURL = "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(rawBytes)
-	summary.CoverRendering = chosen.variant.WallpaperRendering
-}
-
-func pickCoverVariant(variants []parsedVariant) parsedVariant {
-	for _, v := range variants {
-		if v.wallpaperSrc != "" && v.variant.Mode == "light" {
-			return v
-		}
-	}
-	for _, v := range variants {
-		if v.wallpaperSrc != "" {
-			return v
-		}
-	}
-	for _, v := range variants {
-		if v.variant.Mode == "light" {
-			return v
-		}
-	}
-	return variants[0]
+	StudioUID   string               `json:"studioUid,omitempty"`
+	StudioSlug  string               `json:"studioSlug,omitempty"`
 }
 
 // IsPureThemePluginDir 判断目标插件目录是否仅为纯主题插件（不包含 skills/agents/rules/mcp/hooks），
@@ -139,6 +87,11 @@ func UninstallPureThemePlugin(pluginsRoot, packID string) error {
 
 // InstallHostThemePlugin 将 .agtheme 或主题目录经安全校验后原子安装到 Antigravity 插件目录。
 func InstallHostThemePlugin(sourcePath, pluginsRoot string) (model.ThemePackActionResult, error) {
+	return InstallHostThemePluginWithIdentity(sourcePath, pluginsRoot, "", "", "")
+}
+
+// InstallHostThemePluginWithIdentity 按指定的全局唯一安装 ID 与联合 UID 原子安装到 Antigravity 插件目录。
+func InstallHostThemePluginWithIdentity(sourcePath, pluginsRoot, preferredPackID, uid, slug string) (model.ThemePackActionResult, error) {
 	fi, err := os.Stat(sourcePath)
 	if err != nil {
 		return model.ThemePackActionResult{}, fmt.Errorf("无法读取主题源: %w", err)
@@ -165,18 +118,20 @@ func InstallHostThemePlugin(sourcePath, pluginsRoot string) (model.ThemePackActi
 	if err := EnsureErrInvalidPack(report); err != nil {
 		return model.ThemePackActionResult{}, err
 	}
-	packID := report.PackID
-	if packID == "" {
-		packID = SanitizePackID(filepath.Base(sourcePath))
+	packID, resolvedUID, resolvedSlug, conflictWarn, err := resolveInstallTargetIdentity(
+		pluginsRoot, stagingDir, preferredPackID, uid, slug, report, sourcePath,
+	)
+	if err != nil {
+		return model.ThemePackActionResult{}, err
 	}
-	if packID == "" {
-		return model.ThemePackActionResult{}, errors.New("无法推导有效的主题插件 ID")
+	if conflictWarn != "" {
+		report.Warnings = append(report.Warnings, conflictWarn)
 	}
 	targetDir := filepath.Join(pluginsRoot, packID)
-	if _, statErr := os.Stat(targetDir); statErr == nil && !IsPureThemePluginDir(targetDir) {
-		return model.ThemePackActionResult{}, fmt.Errorf("插件目录 %q 已存在非主题插件，已拒绝覆盖", packID)
-	}
 	if err := ensurePluginManifest(stagingDir, packID, report.Manifest); err != nil {
+		return model.ThemePackActionResult{}, err
+	}
+	if err := ensureInstalledPluginIdentity(stagingDir, packID, resolvedUID, resolvedSlug); err != nil {
 		return model.ThemePackActionResult{}, err
 	}
 	if err := replaceDirectoryAtomically(stagingDir, targetDir); err != nil {
@@ -408,6 +363,14 @@ func writeDraftFiles(
 	if version == "" {
 		version = "1.0.0"
 	}
+	studioUID := NormalizeThemeUID(manifest.UID)
+	if studioUID == "" {
+		studioUID = "local/" + packID
+	}
+	studioSlug := SanitizePackID(manifest.Slug)
+	if studioSlug == "" {
+		studioSlug = packID
+	}
 	pluginDoc := draftManifestFile{
 		Name:        packID,
 		DisplayName: displayName,
@@ -415,6 +378,8 @@ func writeDraftFiles(
 		Version:     version,
 		Homepage:    safeHTTPURL(manifest.Homepage),
 		Repository:  safeHTTPURL(manifest.Repository),
+		StudioUID:   studioUID,
+		StudioSlug:  studioSlug,
 	}
 	if strings.TrimSpace(manifest.AuthorName) != "" || strings.TrimSpace(manifest.AuthorURL) != "" {
 		pluginDoc.Author = &draftManifestAuthor{
@@ -433,8 +398,9 @@ func writeDraftFiles(
 	if err := os.MkdirAll(themesDir, 0o700); err != nil {
 		return err
 	}
-	usedFiles := make(map[string]bool, len(variants))
-	for i, v := range variants {
+	scopedVariants := ensureDraftVariantIDs(packID, variants)
+	usedFiles := make(map[string]bool, len(scopedVariants))
+	for i, v := range scopedVariants {
 		fileName := sanitizeVariantFileName(v.FileName, v.Mode, i, usedFiles)
 		doc := rawThemeFile{
 			ID:     strings.TrimSpace(v.ID),

@@ -24,7 +24,19 @@ function PackMetaEditor() {
           value={draft.packId}
           onChange={(e) => {
             const val = e.target.value.toLowerCase().replace(/[^a-z0-9._-]+/g, '-');
-            updateDraft((prev) => ({ ...prev, packId: val, manifest: { ...prev.manifest, name: val } }), false);
+            updateDraft(
+              (prev) => ({
+                ...prev,
+                packId: val,
+                manifest: {
+                  ...prev.manifest,
+                  name: val,
+                  slug: val,
+                  uid: prev.manifest.uid?.startsWith('local/') || !prev.manifest.uid ? (val ? `local/${val}` : '') : prev.manifest.uid,
+                },
+              }),
+              false,
+            );
           }}
           spellCheck={false}
           className="w-full rounded-lg border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] px-2.5 py-1.5 font-mono text-[12px] text-[var(--studio-text-primary)] outline-none focus:border-[var(--md-sys-color-primary)]"
@@ -52,10 +64,25 @@ function PackMetaEditor() {
               const val = e.target.value;
               updateDraft((prev) => ({ ...prev, manifest: { ...prev.manifest, version: val } }), false);
             }}
+            placeholder="1.0.0"
             className="w-full rounded-lg border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] px-2.5 py-1.5 font-mono text-[12px] text-[var(--studio-text-primary)] outline-none focus:border-[var(--md-sys-color-primary)]"
           />
         </label>
       </div>
+      <label className="block space-y-1">
+        <span className="text-[11px] text-[var(--studio-text-muted)]">{s.themeWorkbenchAuthorUrl}</span>
+        <input
+          type="url"
+          value={draft.manifest.author_url ?? ''}
+          onChange={(e) => {
+            const val = e.target.value;
+            updateDraft((prev) => ({ ...prev, manifest: { ...prev.manifest, author_url: val } }), false);
+          }}
+          placeholder="https://github.com/your-handle"
+          spellCheck={false}
+          className="w-full rounded-lg border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] px-2.5 py-1.5 font-mono text-[12px] text-[var(--studio-text-primary)] outline-none focus:border-[var(--md-sys-color-primary)]"
+        />
+      </label>
       <label className="block space-y-1">
         <span className="text-[11px] text-[var(--studio-text-muted)]">{s.themeWorkbenchDesc}</span>
         <textarea

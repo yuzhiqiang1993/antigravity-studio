@@ -41,22 +41,65 @@ type CommunityRegistryRecord struct {
 	DescriptionEN string
 }
 
+type rawCommunityAuthor struct {
+	Name   string `json:"name"`
+	URL    string `json:"url"`
+	GitHub string `json:"github"`
+	Avatar string `json:"avatar"`
+}
+
+func (a *rawCommunityAuthor) UnmarshalJSON(data []byte) error {
+	var plain string
+	if err := json.Unmarshal(data, &plain); err == nil {
+		a.Name = strings.TrimSpace(plain)
+		return nil
+	}
+	type alias rawCommunityAuthor
+	var obj alias
+	if err := json.Unmarshal(data, &obj); err != nil {
+		return err
+	}
+	a.Name = strings.TrimSpace(obj.Name)
+	a.URL = strings.TrimSpace(obj.URL)
+	a.GitHub = strings.TrimSpace(obj.GitHub)
+	a.Avatar = strings.TrimSpace(obj.Avatar)
+	return nil
+}
+
+type rawCommunityContributor struct {
+	Rank       int      `json:"rank"`
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	GitHub     string   `json:"github"`
+	URL        string   `json:"url"`
+	AvatarURL  string   `json:"avatar_url"`
+	ThemeCount int      `json:"theme_count"`
+	Downloads  int64    `json:"downloads"`
+	Score      int64    `json:"score"`
+	Themes     []string `json:"themes"`
+}
+
 type rawCommunityRegistry struct {
-	SchemaVersion int                    `json:"schema_version"`
-	GeneratedAt   string                 `json:"generated_at"`
-	Repository    string                 `json:"repository"`
-	Themes        []rawCommunityThemeRow `json:"themes"`
+	SchemaVersion int                       `json:"schema_version"`
+	GeneratedAt   string                    `json:"generated_at"`
+	Repository    string                    `json:"repository"`
+	Contributors  []rawCommunityContributor `json:"contributors"`
+	Themes        []rawCommunityThemeRow    `json:"themes"`
 }
 
 type rawCommunityThemeRow struct {
 	ID              string                   `json:"id"`
+	UID             string                   `json:"uid"`
+	Slug            string                   `json:"slug"`
+	LegacyID        string                   `json:"legacy_id"`
+	AuthorKey       string                   `json:"author_key"`
 	Name            string                   `json:"name"`
 	DisplayName     string                   `json:"display_name"`
 	DisplayNameZH   string                   `json:"display_name_zh"`
 	Description     string                   `json:"description"`
 	DescriptionZH   string                   `json:"description_zh"`
 	Version         string                   `json:"version"`
-	Author          model.ThemeAuthorField   `json:"author"`
+	Author          rawCommunityAuthor       `json:"author"`
 	Homepage        string                   `json:"homepage"`
 	Repository      string                   `json:"repository"`
 	Tags            []string                 `json:"tags"`
@@ -69,6 +112,7 @@ type rawCommunityThemeRow struct {
 	ArchivePath     string                   `json:"archive_path"`
 	SHA256          string                   `json:"sha256"`
 	SizeBytes       int64                    `json:"size_bytes"`
+	Downloads       int64                    `json:"downloads"`
 	Variants        []rawCommunityVariantRow `json:"variants"`
 }
 
@@ -144,23 +188,44 @@ func FetchCommunityRegistry(
 		repoURL = DefaultCommunityRepoURL
 	}
 	items := make([]model.CommunityThemeItem, 0, len(parsed.Themes))
-	records := make(map[string]CommunityRegistryRecord, len(parsed.Themes))
+	records := make(map[string]CommunityRegistryRecord, len(parsed.Themes)*2)
+	seenKeys := make(map[string]bool, len(parsed.Themes))
 	for _, row := range parsed.Themes {
 		rec, ok := buildCommunityRecord(row, primaryBase, fallbackBase, studioChinese)
 		if !ok {
 			continue
 		}
+		dedupeKey := strings.ToLower(rec.Item.UID)
+		if dedupeKey == "" {
+			dedupeKey = strings.ToLower(rec.Item.ID)
+		}
+		if seenKeys[dedupeKey] {
+			continue
+		}
+		seenKeys[dedupeKey] = true
 		items = append(items, rec.Item)
 		records[strings.ToLower(rec.Item.ID)] = rec
+		if rec.Item.UID != "" {
+			records[strings.ToLower(rec.Item.UID)] = rec
+		}
+	}
+
+	contributors := resolveCommunityContributors(parsed.Contributors, items)
+	attachContributorRanks(items, contributors)
+	liveStats := FetchCommunityThemeStats(ctx, transport)
+	if len(liveStats) > 0 {
+		contributors = MergeCommunityThemeStats(items, contributors, liveStats)
 	}
 
 	return model.CommunityThemeCatalog{
-		Repository:  repoURL,
-		SubmitURL:   DefaultCommunitySubmitURL,
-		SourceBase:  primaryBase,
-		GeneratedAt: strings.TrimSpace(parsed.GeneratedAt),
-		FetchedAt:   time.Now().UTC().Format(time.RFC3339),
-		Themes:      items,
+		Repository:    repoURL,
+		SubmitURL:     DefaultCommunitySubmitURL,
+		SourceBase:    primaryBase,
+		GeneratedAt:   strings.TrimSpace(parsed.GeneratedAt),
+		FetchedAt:     time.Now().UTC().Format(time.RFC3339),
+		LiveDownloads: liveStats,
+		Contributors:  contributors,
+		Themes:        items,
 	}, records, nil
 }
 
@@ -178,10 +243,11 @@ func DownloadAndInstallCommunityTheme(
 	}
 	defer cleanup()
 
-	res, err := InstallHostThemePlugin(tmpArchive, pluginsRoot)
+	res, err := InstallHostThemePluginWithIdentity(tmpArchive, pluginsRoot, rec.Item.ID, rec.Item.UID, rec.Item.Slug)
 	if err != nil {
 		return model.ThemePackActionResult{}, err
 	}
+	cleanupMigratedLegacyPlugin(pluginsRoot, res.PackID, rec.Item)
 	if meta, ok := buildCommunityLocaleMeta(rec); ok {
 		_, _ = applyLocalizedPresetMetadata(res.Directory, meta, hostChinese, false)
 	}
@@ -224,6 +290,12 @@ func DownloadAndPreviewCommunityTheme(
 	}
 	pack.Directory = ""
 	pack.ReadOnly = true
+	if pack.Manifest.UID == "" && rec.Item.UID != "" {
+		pack.Manifest.UID = rec.Item.UID
+	}
+	if pack.Manifest.Slug == "" && rec.Item.Slug != "" {
+		pack.Manifest.Slug = rec.Item.Slug
+	}
 	localizeCommunityEditablePack(&pack, rec, hostChinese)
 	return pack, nil
 }
@@ -294,14 +366,38 @@ func buildCommunityRecord(
 
 	coverURL, coverFallback := buildAssetMirrorURLs(primaryBase, fallbackBase, row.CoverPath)
 	archiveURL, archiveFallback := buildAssetMirrorURLs(primaryBase, fallbackBase, archiveRel)
+	authorName, authorURL, authorGH, authorAvatar := resolveAuthorFields(row.Author)
+	authorKey := sanitizeSlugSegment(row.AuthorKey, 48)
+	if authorKey == "" {
+		authorKey = ResolveAuthorKey(authorName, authorURL, authorGH)
+	}
+	slug := SanitizePackID(row.Slug)
+	if slug == "" {
+		slug = id
+	}
+	uid := NormalizeThemeUID(row.UID)
+	if uid == "" {
+		uid, _, _ = BuildCanonicalThemeIdentity(authorKey, slug)
+	}
+	legacyID := SanitizePackID(row.LegacyID)
+	downloads := row.Downloads
+	if downloads < 0 {
+		downloads = 0
+	}
 	item := model.CommunityThemeItem{
 		ID:              id,
+		UID:             uid,
+		Slug:            slug,
+		LegacyID:        legacyID,
+		AuthorKey:       authorKey,
 		Name:            id,
 		DisplayName:     display,
 		Description:     desc,
 		Version:         strings.TrimSpace(row.Version),
-		AuthorName:      strings.TrimSpace(row.Author.Name),
-		AuthorURL:       sanitizeExternalURL(row.Author.URL),
+		AuthorName:      authorName,
+		AuthorURL:       authorURL,
+		AuthorGitHub:    authorGH,
+		AuthorAvatar:    authorAvatar,
 		Homepage:        sanitizeExternalURL(row.Homepage),
 		Repository:      sanitizeExternalURL(row.Repository),
 		Tags:            cleanTagSlice(row.Tags),
@@ -316,6 +412,7 @@ func buildCommunityRecord(
 		ArchiveFallback: archiveFallback,
 		SHA256:          strings.ToLower(strings.TrimSpace(row.SHA256)),
 		SizeBytes:       row.SizeBytes,
+		Downloads:       downloads,
 		Variants:        variants,
 	}
 	return CommunityRegistryRecord{

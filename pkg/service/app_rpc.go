@@ -88,3 +88,8 @@ func (s *StudioService) GetRuntimePerformanceSnapshot() model.RuntimePerformance
 func (s *StudioService) RevealInFileManager(targetPath string) error {
 	return s.desktop().RevealInFileManager(targetPath)
 }
+
+// GetStudioAnnouncements 获取当前面向本版本与平台生效的系统公告（离线或无公告时返回空列表）。
+func (s *StudioService) GetStudioAnnouncements() []model.StudioAnnouncement {
+	return s.themeManager().GetStudioAnnouncements()
+}

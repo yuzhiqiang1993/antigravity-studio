@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Check, ExternalLink, SlidersHorizontal } from 'lucide-react';
+import { ArrowUpCircle, ArrowUpRight, Check, Download, SlidersHorizontal } from 'lucide-react';
 import type { CommunityThemeItem } from '../../../types';
 import { useTranslation } from '../../../i18n';
 import { StudioButton } from '../../../components/ui/StudioButton';
-import { StudioIconButton } from '../../../components/ui/StudioIconButton';
 import { parseHexColor, relativeLuminance } from '../../../theme/colorMath';
+import { AuthorAvatar, CreatorRankBadge, formatCompactCount } from './AuthorAvatar';
 
 interface CommunityThemeCardProps {
   item: CommunityThemeItem;
@@ -12,6 +12,7 @@ interface CommunityThemeCardProps {
   onPreview: (item: CommunityThemeItem) => void;
   onInstall: (item: CommunityThemeItem) => void;
   onOpenExternal: (url: string) => void;
+  onFilterByAuthor?: (authorId: string) => void;
 }
 
 function isLightHex(hex: string): boolean {
@@ -26,28 +27,71 @@ function formatByteSize(bytes?: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function formatVersionBadge(version?: string): string {
+  const clean = (version ?? '').trim().replace(/^v/i, '');
+  return clean ? `v${clean}` : '';
+}
+
 function CommunityCoverFooter({
   title,
   id,
+  version,
+  themeUrl,
   fg,
   swatches,
   lightCover,
+  onOpenExternal,
 }: {
   title: string;
   id: string;
+  version: string;
+  themeUrl: string;
   fg: string;
   swatches: string[];
   lightCover: boolean;
+  onOpenExternal: (url: string) => void;
 }) {
+  const { s } = useTranslation();
+  const verLabel = formatVersionBadge(version);
+
   return (
     <div className="absolute right-4 bottom-3 left-4 flex items-end justify-between gap-3">
       <div className="min-w-0">
-        <h3 className="truncate text-[15px] font-semibold tracking-tight" style={{ color: fg }}>
-          {title}
-        </h3>
-        <div className="mt-0.5 truncate font-mono text-[10.5px] opacity-70" style={{ color: fg }}>
-          {id}
+        <div className="flex items-center gap-1.5">
+          <h3 className="truncate text-[15px] font-semibold tracking-tight" style={{ color: fg }}>
+            {title}
+          </h3>
+          {verLabel && (
+            <span
+              className={
+                lightCover
+                  ? 'shrink-0 rounded-md border border-black/10 bg-white/65 px-1.5 py-0 font-mono text-[10px] leading-[16px] font-medium text-slate-700'
+                  : 'shrink-0 rounded-md bg-black/35 px-1.5 py-0 font-mono text-[10px] leading-[16px] font-medium text-white/85'
+              }
+            >
+              {verLabel}
+            </span>
+          )}
         </div>
+        {themeUrl ? (
+          <button
+            type="button"
+            title={s.hostThemeOpenThemeRepo}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenExternal(themeUrl);
+            }}
+            className="mt-0.5 inline-flex max-w-full cursor-pointer items-center gap-0.5 truncate font-mono text-[10.5px] opacity-75 transition-opacity hover:underline hover:opacity-100"
+            style={{ color: fg }}
+          >
+            <span className="truncate">{id}</span>
+            <ArrowUpRight size={10} className="shrink-0" />
+          </button>
+        ) : (
+          <div className="mt-0.5 truncate font-mono text-[10.5px] opacity-70" style={{ color: fg }}>
+            {id}
+          </div>
+        )}
       </div>
       <div
         className={
@@ -72,7 +116,58 @@ function CommunityCoverFooter({
   );
 }
 
-function CommunityArtworkCover({ item }: { item: CommunityThemeItem }) {
+function CommunityCoverBadges({
+  item,
+  lightCover,
+  modeLabel,
+}: {
+  item: CommunityThemeItem;
+  lightCover: boolean;
+  modeLabel: string;
+}) {
+  const { s } = useTranslation();
+  return (
+    <div className="absolute top-2.5 right-3 flex items-center gap-1.5">
+      {item.has_update ? (
+        <span
+          title={
+            item.installed_version
+              ? `v${item.installed_version.replace(/^v/i, '')} → ${formatVersionBadge(item.version)}`
+              : formatVersionBadge(item.version)
+          }
+          className="inline-flex items-center gap-1 rounded-full bg-amber-500/95 px-2 py-0.5 text-[10.5px] font-semibold text-white shadow-2xs backdrop-blur-xs"
+        >
+          <ArrowUpCircle size={10} />
+          {s.hostThemeUpdateBadge}
+        </span>
+      ) : (
+        item.installed_in_app && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600/90 px-2 py-0.5 text-[10.5px] font-semibold text-white shadow-2xs backdrop-blur-xs">
+            <Check size={10} />
+            {s.hostThemeInstalledBadge}
+          </span>
+        )
+      )}
+      <span
+        className={
+          lightCover
+            ? 'rounded-full border border-black/10 bg-white/75 px-2.5 py-0.5 text-[10.5px] font-medium text-slate-800 backdrop-blur-xs'
+            : 'rounded-full bg-black/50 px-2.5 py-0.5 text-[10.5px] font-medium text-white/95 backdrop-blur-xs'
+        }
+      >
+        {modeLabel}
+      </span>
+    </div>
+  );
+}
+
+function CommunityArtworkCover({
+  item,
+  onOpenExternal,
+}: {
+  item: CommunityThemeItem;
+  onOpenExternal: (url: string) => void;
+}) {
   const { s } = useTranslation();
   const [imgStage, setImgStage] = useState<'primary' | 'fallback' | 'none'>(item.cover_url ? 'primary' : 'none');
 
@@ -139,37 +234,82 @@ function CommunityArtworkCover({ item }: { item: CommunityThemeItem }) {
         }}
       />
 
-      <div className="absolute top-2.5 right-3 flex items-center gap-1.5">
-        {item.installed_in_app && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600/90 px-2 py-0.5 text-[10.5px] font-semibold text-white shadow-2xs backdrop-blur-xs">
-            <Check size={10} />
-            {s.hostThemeInstalledBadge}
-          </span>
-        )}
-        <span
-          className={
-            lightCover
-              ? 'rounded-full border border-black/10 bg-white/75 px-2.5 py-0.5 text-[10.5px] font-medium text-slate-800 backdrop-blur-xs'
-              : 'rounded-full bg-black/50 px-2.5 py-0.5 text-[10.5px] font-medium text-white/95 backdrop-blur-xs'
-          }
-        >
-          {modeLabel}
-        </span>
-      </div>
+      <CommunityCoverBadges item={item} lightCover={lightCover} modeLabel={modeLabel} />
 
       <CommunityCoverFooter
         title={item.display_name || item.id}
-        id={item.id}
+        id={item.uid || item.id}
+        version={item.version || ''}
+        themeUrl={item.homepage || item.repository || ''}
         fg={fg}
         swatches={[bg, surface, primary, fg]}
         lightCover={lightCover}
+        onOpenExternal={onOpenExternal}
       />
     </div>
   );
 }
 
+function AuthorIdentityRow({
+  item,
+  onOpenExternal,
+  onFilterByAuthor,
+}: {
+  item: CommunityThemeItem;
+  onOpenExternal: (url: string) => void;
+  onFilterByAuthor?: (authorId: string) => void;
+}) {
+  const { s } = useTranslation();
+  const authorName = item.author_name || 'Community';
+  const authorKey = (item.author_key || item.author_github || authorName).toLowerCase();
+  const profileUrl = item.author_url || (item.author_github ? `https://github.com/${item.author_github}` : '');
+  const authorTooltip = profileUrl
+    ? item.author_github
+      ? `@${item.author_github} · ${s.hostThemeOpenAuthorProfile}`
+      : s.hostThemeOpenAuthorProfile
+    : s.hostThemeFilterByAuthorHint;
+
+  const handleAuthorClick = () => {
+    if (profileUrl) {
+      onOpenExternal(profileUrl);
+      return;
+    }
+    onFilterByAuthor?.(authorKey);
+  };
+
+  return (
+    <div className="flex items-center justify-between gap-2 rounded-xl bg-[var(--md-sys-color-surface-container-low)]/70 px-2.5 py-1.5">
+      <div className="flex min-w-0 items-center gap-1.5">
+        <button
+          type="button"
+          onClick={handleAuthorClick}
+          title={authorTooltip}
+          className="group/author flex min-w-0 cursor-pointer items-center gap-1.5 text-left"
+        >
+          <AuthorAvatar name={authorName} avatarUrl={item.author_avatar} size="xs" />
+          <span className="truncate text-[12px] font-medium text-[var(--studio-text-primary)] group-hover/author:text-[var(--studio-text-accent)] group-hover/author:underline">
+            {authorName}
+          </span>
+        </button>
+        <CreatorRankBadge rank={item.author_rank} compact />
+      </div>
+
+      {profileUrl && (
+        <button
+          type="button"
+          onClick={() => onOpenExternal(profileUrl)}
+          title={authorTooltip}
+          className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-[var(--studio-text-muted)] transition-colors hover:bg-[var(--md-sys-color-surface-variant)] hover:text-[var(--studio-text-accent)]"
+        >
+          <ArrowUpRight size={12} />
+        </button>
+      )}
+    </div>
+  );
+}
+
 /**
- * 社区主题广场卡片：支持远程封面懒加载+双源容灾、按需预览编辑与一键校验安装。
+ * 社区主题广场卡片：版本更新感知 + 点击作者/主题直达 GitHub + 底部安装量与主操作均衡排布。
  */
 export const CommunityThemeCard: React.FC<CommunityThemeCardProps> = ({
   item,
@@ -177,12 +317,19 @@ export const CommunityThemeCard: React.FC<CommunityThemeCardProps> = ({
   onPreview,
   onInstall,
   onOpenExternal,
+  onFilterByAuthor,
 }) => {
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
   const openKey = `community-open:${item.id}`;
   const installKey = `community-install:${item.id}`;
+  const cleanVer = (item.version ?? '').trim().replace(/^v/i, '');
   const sizeLabel = formatByteSize(item.size_bytes);
-  const linkTarget = item.homepage || item.repository;
+  const downloads = item.downloads ?? 0;
+  const actionLabel = item.has_update
+    ? t('hostThemeUpdateBtn', { version: cleanVer || 'new' })
+    : item.installed_in_app
+      ? s.hostThemeReinstallBtn
+      : s.hostThemeInstallBtn;
 
   return (
     <article className="group flex flex-col overflow-hidden rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] shadow-2xs transition-[border-color,box-shadow] duration-200 hover:border-[var(--md-sys-color-outline)] hover:shadow-sm">
@@ -198,7 +345,7 @@ export const CommunityThemeCard: React.FC<CommunityThemeCardProps> = ({
         }}
         className="cursor-pointer outline-none"
       >
-        <CommunityArtworkCover item={item} />
+        <CommunityArtworkCover item={item} onOpenExternal={onOpenExternal} />
       </div>
 
       <div className="flex flex-1 flex-col justify-between gap-2.5 px-3.5 py-2.5">
@@ -208,43 +355,42 @@ export const CommunityThemeCard: React.FC<CommunityThemeCardProps> = ({
           </p>
         )}
 
-        <div className="flex items-center justify-between gap-2 pt-0.5">
-          <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-[var(--studio-text-muted)]">
-            {item.author_name && (
-              <span className="truncate font-medium text-[var(--studio-text-secondary)]">{item.author_name}</span>
-            )}
-            {item.author_name && sizeLabel && <span aria-hidden="true">·</span>}
-            {sizeLabel && <span className="shrink-0 font-mono">{sizeLabel}</span>}
-            {linkTarget && (
-              <StudioIconButton
-                size="xs"
-                icon={<ExternalLink size={12} />}
-                tooltip={s.hostThemeCommunityOpenHomepage}
-                onClick={() => onOpenExternal(linkTarget)}
-              />
-            )}
-          </div>
+        <div className="space-y-2.5">
+          <AuthorIdentityRow item={item} onOpenExternal={onOpenExternal} onFilterByAuthor={onFilterByAuthor} />
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            <StudioButton
-              size="xs"
-              variant="outlined"
-              loading={busyKey === openKey}
-              disabled={Boolean(busyKey) && busyKey !== openKey}
-              icon={<SlidersHorizontal size={12} />}
-              onClick={() => onPreview(item)}
+          <div className="flex items-center justify-between gap-2">
+            <div
+              title={sizeLabel ? `${s.hostThemeDownloadsLabel} · ${sizeLabel}` : s.hostThemeDownloadsLabel}
+              className="inline-flex min-w-0 items-center gap-1 text-[11.5px] text-[var(--studio-text-muted)]"
             >
-              {s.hostThemePreviewBtn}
-            </StudioButton>
-            <StudioButton
-              size="xs"
-              variant={item.installed_in_app ? 'tonal' : 'primary'}
-              loading={busyKey === installKey}
-              disabled={Boolean(busyKey) && busyKey !== installKey}
-              onClick={() => onInstall(item)}
-            >
-              {item.installed_in_app ? s.hostThemeReinstallBtn : s.hostThemeInstallBtn}
-            </StudioButton>
+              <Download size={12} className="shrink-0 opacity-75" />
+              <span className="truncate font-mono tabular-nums">
+                {t('hostThemeDownloadsCount', { count: formatCompactCount(downloads) })}
+              </span>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              <StudioButton
+                size="xs"
+                variant="outlined"
+                loading={busyKey === openKey}
+                disabled={Boolean(busyKey) && busyKey !== openKey}
+                icon={<SlidersHorizontal size={12} />}
+                onClick={() => onPreview(item)}
+              >
+                {s.hostThemePreviewBtn}
+              </StudioButton>
+              <StudioButton
+                size="xs"
+                variant={item.has_update || !item.installed_in_app ? 'primary' : 'tonal'}
+                loading={busyKey === installKey}
+                disabled={Boolean(busyKey) && busyKey !== installKey}
+                icon={item.has_update ? <ArrowUpCircle size={12} /> : undefined}
+                onClick={() => onInstall(item)}
+              >
+                {actionLabel}
+              </StudioButton>
+            </div>
           </div>
         </div>
       </div>

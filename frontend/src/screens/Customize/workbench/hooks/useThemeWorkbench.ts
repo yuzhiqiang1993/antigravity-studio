@@ -197,7 +197,8 @@ function useWorkbenchOpenActions(setBusyKey: (k: string | null) => void) {
   );
 
   const openBlankTheme = useCallback((mode: 'dark' | 'light' = 'dark') => {
-    useThemeWorkbenchStore.getState().openWithSnapshot(createBlankDraftSnapshot(mode));
+    const existingIds = (useThemeWorkbenchStore.getState().catalog?.packs ?? []).map((p) => p.pack_id);
+    useThemeWorkbenchStore.getState().openWithSnapshot(createBlankDraftSnapshot(mode, existingIds));
   }, []);
 
   const openWatchDirectory = useCallback(async () => {
@@ -450,6 +451,19 @@ function useWorkbenchSaveActions(setBusyKey: (k: string | null) => void) {
     }
     setBusyKey('save-host');
     try {
+      // 只读预览（内置/社区主题）未做任何改动时，直接安装原版，避免额外生成重复的自定义副本
+      if (st.draft.readOnly && !st.dirty && st.draft.sourcePackId) {
+        if (st.draft.sourceType === 'preset') {
+          await StudioApi.exportThemeToAntigravity('preset', st.draft.sourcePackId);
+        } else if (st.draft.sourceType === 'community') {
+          await StudioApi.installCommunityTheme(st.draft.sourcePackId);
+        } else {
+          await StudioApi.exportThemeToAntigravity(st.draft.sourceType, st.draft.sourcePackId);
+        }
+        await useThemeWorkbenchStore.getState().fetchCatalog();
+        notify.success(s.hostThemeInstallSuccess);
+        return;
+      }
       const res = await StudioApi.saveThemePackDraft({
         pack_id: st.draft.packId,
         target: 'antigravity_plugin',
@@ -470,7 +484,7 @@ function useWorkbenchSaveActions(setBusyKey: (k: string | null) => void) {
     } finally {
       setBusyKey(null);
     }
-  }, [s.hostThemeSaveSuccess, setBusyKey, t]);
+  }, [s.hostThemeInstallSuccess, s.hostThemeSaveSuccess, setBusyKey, t]);
 
   return { updateActiveVariant, addPairedVariant, saveToHostPlugins };
 }

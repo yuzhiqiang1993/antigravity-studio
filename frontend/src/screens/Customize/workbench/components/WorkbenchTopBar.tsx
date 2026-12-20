@@ -77,6 +77,11 @@ export const WorkbenchTopBar: React.FC<{
 
   if (!draft) return null;
   const canExport = !draft.readOnly && !dirty && Boolean(draft.sourcePackId) && Boolean(onExportSavedArchive);
+  const saveLabel = !draft.readOnly
+    ? s.themeWorkbenchSaveToHost
+    : dirty
+      ? s.themeWorkbenchSaveRemix
+      : s.themeWorkbenchInstallOriginal;
 
   return (
     <header
@@ -147,14 +152,8 @@ export const WorkbenchTopBar: React.FC<{
           </StudioButton>
         )}
 
-        <StudioButton
-          size="sm"
-          variant="primary"
-          loading={controller.busyKey === 'save-host'}
-          icon={<Save size={14} />}
-          onClick={() => void controller.saveToHostPlugins()}
-        >
-          {draft.readOnly ? s.themeWorkbenchSaveAsHost : s.themeWorkbenchSaveToHost}
+        <StudioButton size="sm" variant="primary" loading={controller.busyKey === 'save-host'} icon={<Save size={14} />} onClick={() => void controller.saveToHostPlugins()}>
+          {saveLabel}
         </StudioButton>
       </div>
     </header>

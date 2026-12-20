@@ -18,6 +18,7 @@ export interface ThemeDraftSnapshot {
   sourcePackId: string;
   sourceType: string;
   readOnly: boolean;
+  remixDerived?: boolean;
   manifest: ThemePackManifest;
   variants: EditableThemeVariant[];
   wallpaperUrls: Record<string, string>;
@@ -109,25 +110,61 @@ function cloneSnapshot(s: ThemeDraftSnapshot): ThemeDraftSnapshot {
   };
 }
 
+function generateShortToken(len = 6): string {
+  const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  const bytes = new Uint8Array(len);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < len; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  let out = '';
+  for (let i = 0; i < len; i++) out += alphabet[bytes[i] % alphabet.length];
+  return out;
+}
+
+function stripGeneratedIdSuffix(rawId: string): string {
+  return rawId
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-(?:[0-9a-f]{8}|custom(?:-[a-z0-9]{4,8})?)$/i, '')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+/** 联合基础 slug 与随机短码分配一个绝不与现有主题碰撞的安全 kebab-case packId（<= 63 字符）。 */
+export function allocateUniquePackId(baseSlug: string, existingIds: Iterable<string> = []): string {
+  const taken = new Set<string>();
+  for (const id of existingIds) {
+    const clean = id.trim().toLowerCase();
+    if (clean) taken.add(clean);
+  }
+  const cleanBase =
+    (stripGeneratedIdSuffix(baseSlug) || 'custom-theme').slice(0, 50).replace(/-+$/g, '') || 'custom-theme';
+  for (let i = 0; i < 32; i++) {
+    const candidate = `${cleanBase}-${generateShortToken(6)}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+  return `${cleanBase}-${Date.now().toString(36).slice(-6)}`;
+}
+
+/** 打开只读包时保持原样（不预拼 -custom，避免未修改就安装制造重复副本）；真正开始编辑时再动态派生唯一 ID。 */
 function packToDraftSnapshot(pack: EditableThemePack): ThemeDraftSnapshot {
-  const isRemix = pack.read_only;
-  const baseId = pack.pack_id || 'custom-host-theme';
-  const targetId = isRemix && !baseId.endsWith('-custom') ? `${baseId}-custom` : baseId;
+  const baseId = pack.pack_id || 'custom-theme';
   const displayName = pack.manifest.display_name || baseId;
-  const remixName = isRemix ? `${displayName} · 自定义` : displayName;
   return {
-    packId: targetId,
+    packId: baseId,
     sourcePackId: pack.pack_id,
     sourceType: pack.source,
     readOnly: pack.read_only,
+    remixDerived: false,
     manifest: {
       ...pack.manifest,
-      name: targetId,
-      display_name: remixName,
+      name: baseId,
+      display_name: displayName,
     },
     variants: pack.variants.map((v) => ({
       ...v,
-      label: isRemix ? remixName : v.label,
       seeds: { ...(v.seeds ?? {}) },
       syntax: { ...(v.syntax ?? {}) },
       wallpapers: {
@@ -143,6 +180,44 @@ function packToDraftSnapshot(pack: EditableThemePack): ThemeDraftSnapshot {
   };
 }
 
+function promoteReadOnlyDraftToRemix(
+  prev: ThemeDraftSnapshot,
+  next: ThemeDraftSnapshot,
+  existingPackIds: string[],
+): ThemeDraftSnapshot {
+  if (!prev.readOnly || prev.remixDerived) return next;
+  const userEditedPackId = next.packId !== prev.packId;
+  const baseSlug = next.manifest.slug || prev.sourcePackId || prev.packId;
+  const packId = userEditedPackId ? next.packId : allocateUniquePackId(baseSlug, existingPackIds);
+  const userEditedName = next.manifest.display_name !== prev.manifest.display_name;
+  const displayName = userEditedName
+    ? next.manifest.display_name
+    : `${prev.manifest.display_name || baseSlug} · Custom`;
+  const uid = `local/${packId}`;
+  return {
+    ...next,
+    packId,
+    remixDerived: true,
+    manifest: {
+      ...next.manifest,
+      name: packId,
+      uid,
+      slug: packId,
+      display_name: displayName,
+    },
+    variants: next.variants.map((v, idx) => {
+      const mode = v.mode === 'light' ? 'light' : 'dark';
+      const sameModeBefore = next.variants.slice(0, idx).filter((x) => x.mode === mode).length;
+      const vid = sameModeBefore > 0 ? `${packId}-${mode}-${sameModeBefore + 1}` : `${packId}-${mode}`;
+      return {
+        ...v,
+        id: vid,
+        label: userEditedName ? v.label : displayName,
+      };
+    }),
+  };
+}
+
 function applySavedSnapshot(draft: ThemeDraftSnapshot, savedPackId: string): ThemeDraftSnapshot {
   return {
     ...draft,
@@ -150,6 +225,12 @@ function applySavedSnapshot(draft: ThemeDraftSnapshot, savedPackId: string): The
     sourcePackId: savedPackId,
     sourceType: 'antigravity_plugin',
     readOnly: false,
+    remixDerived: false,
+    manifest: {
+      ...draft.manifest,
+      name: savedPackId,
+      uid: draft.manifest.uid || `local/${savedPackId}`,
+    },
     localWallpaperFiles: {},
     presetWallpapers: {},
     inlineWallpapers: {},
@@ -233,10 +314,13 @@ export const useThemeWorkbenchStore = create<ThemeWorkbenchState>((set, get) => 
   closeWorkbench: () => set({ ...INITIAL_WORKBENCH_FIELDS }),
 
   updateDraft: (updater, recordUndo = true) => {
-    const cur = get().draft;
+    const st = get();
+    const cur = st.draft;
     if (!cur) return;
     const prevCopy = recordUndo ? cloneSnapshot(cur) : null;
-    const next = updater(cloneSnapshot(cur));
+    const existingIds = (st.catalog?.packs ?? []).map((p) => p.pack_id);
+    const updated = updater(cloneSnapshot(cur));
+    const next = promoteReadOnlyDraftToRemix(cur, updated, existingIds);
     set((state) => ({
       draft: next,
       dirty: true,
