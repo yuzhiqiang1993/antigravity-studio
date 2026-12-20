@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   ArrowRight,
@@ -14,8 +15,10 @@ import {
 import { clsx } from 'clsx';
 import { useTranslation } from '../../../i18n';
 import type { UpstreamHealthStatus } from '../../../types/ipc';
+import { dialogRoot } from '../../../components/lib/dialogRoot';
 import { ResolvedAccountTierBadge } from '../../../components/shared/ResolvedAccountTierBadge';
 import { StudioButton } from '../../../components/ui/StudioButton';
+import { noDragStyle } from '../../../utils/windowControls';
 import { CatalogModelPreviewList } from './CatalogHeaderModelList';
 import {
   formatCatalogStateText,
@@ -25,7 +28,89 @@ import {
   type CatalogHealthCopy,
 } from './catalogHeaderLogic';
 
+const POPOVER_MAX_WIDTH = 468;
+const POPOVER_VIEWPORT_MARGIN = 16;
+const POPOVER_ANCHOR_GAP = 6;
+
+interface PopoverCoords {
+  top: number;
+  left: number;
+  width: number;
+  maxHeight: number;
+}
+
+function computePopoverCoords(anchorEl: HTMLElement | null): PopoverCoords | null {
+  if (!anchorEl || typeof window === 'undefined') return null;
+  const rect = anchorEl.getBoundingClientRect();
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const width = Math.min(POPOVER_MAX_WIDTH, Math.max(280, vw - POPOVER_VIEWPORT_MARGIN * 2));
+  const left = Math.round(
+    Math.max(POPOVER_VIEWPORT_MARGIN, Math.min(rect.right - width, vw - width - POPOVER_VIEWPORT_MARGIN)),
+  );
+  const top = Math.round(rect.bottom + POPOVER_ANCHOR_GAP);
+  const maxHeight = Math.round(Math.max(220, vh - top - POPOVER_VIEWPORT_MARGIN));
+  return { top, left, width, maxHeight };
+}
+
+function useCatalogPopoverLifecycle(
+  anchorRef: React.RefObject<HTMLElement | null>,
+  popoverRef: React.RefObject<HTMLDivElement | null>,
+  onClose: () => void,
+) {
+  const [coords, setCoords] = useState<PopoverCoords | null>(null);
+
+  useLayoutEffect(() => {
+    const syncPosition = () => {
+      const next = computePopoverCoords(anchorRef.current);
+      setCoords((prev) => {
+        if (
+          prev &&
+          next &&
+          prev.top === next.top &&
+          prev.left === next.left &&
+          prev.width === next.width &&
+          prev.maxHeight === next.maxHeight
+        ) {
+          return prev;
+        }
+        return next;
+      });
+    };
+    syncPosition();
+    window.addEventListener('resize', syncPosition);
+    window.addEventListener('scroll', syncPosition, true);
+    return () => {
+      window.removeEventListener('resize', syncPosition);
+      window.removeEventListener('scroll', syncPosition, true);
+    };
+  }, [anchorRef]);
+
+  useEffect(() => {
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (popoverRef.current?.contains(target) || anchorRef.current?.contains(target)) return;
+      onClose();
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      window.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [anchorRef, popoverRef, onClose]);
+
+  return coords;
+}
+
 interface CatalogHeaderPopoverProps {
+  anchorRef: React.RefObject<HTMLElement | null>;
   summary: CatalogHeaderSummary;
   status: UpstreamHealthStatus | null;
   healthCopy: CatalogHealthCopy | null;
@@ -90,7 +175,7 @@ const CatalogPopoverHeader: React.FC<{
 
   return (
     <div
-      className="flex items-center justify-between gap-2 border-b px-4 py-3"
+      className="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-3"
       style={{ borderColor: 'var(--md-sys-color-outline-variant)' }}
     >
       <div className="flex min-w-0 items-center gap-2">
@@ -198,7 +283,7 @@ const CatalogSourcePanel: React.FC<{ summary: CatalogHeaderSummary }> = ({ summa
       : formatEndpointText(summary.outboundEndpoint, s);
 
   return (
-    <div className="px-4 pt-3">
+    <div className="shrink-0 px-4 pt-3">
       <div
         className="overflow-hidden rounded-xl border divide-y"
         style={{
@@ -259,7 +344,7 @@ const CatalogNodeIssueCallout: React.FC<{
   return (
     <div
       className={clsx(
-        'mx-4 mt-2.5 rounded-xl border px-3 py-2.5 text-xs',
+        'mx-4 mt-2.5 shrink-0 rounded-xl border px-3 py-2.5 text-xs',
         healthCopy.isWarning
           ? 'border-[var(--studio-badge-warning-border)] bg-[var(--studio-badge-warning-bg)]'
           : 'border-[var(--studio-badge-error-border)] bg-[var(--studio-badge-error-bg)]',
@@ -338,7 +423,7 @@ const CatalogPopoverFooter: React.FC<{
 
   return (
     <div
-      className="flex items-center justify-between gap-2 border-t px-4 py-2.5"
+      className="flex shrink-0 items-center justify-between gap-2 border-t px-4 py-2.5"
       style={{
         borderColor: 'var(--md-sys-color-outline-variant)',
         backgroundColor: 'var(--md-sys-color-surface-container-low)',
@@ -375,6 +460,7 @@ const CatalogPopoverFooter: React.FC<{
 };
 
 export const CatalogHeaderPopover: React.FC<CatalogHeaderPopoverProps> = ({
+  anchorRef,
   summary,
   status,
   healthCopy,
@@ -386,13 +472,25 @@ export const CatalogHeaderPopover: React.FC<CatalogHeaderPopoverProps> = ({
   onNavigateToAccounts,
 }) => {
   const { s } = useTranslation();
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const coords = useCatalogPopoverLifecycle(anchorRef, popoverRef, onClose);
+  const portalTarget = dialogRoot();
 
-  return (
+  if (!portalTarget || !coords) return null;
+
+  return createPortal(
     <div
+      ref={popoverRef}
       role="dialog"
       aria-label={s.catalogHeaderPopoverTitle}
-      className="absolute right-0 top-[36px] z-50 w-[468px] max-w-[calc(100vw-32px)] overflow-hidden rounded-2xl border shadow-[0_20px_50px_-14px_rgba(15,23,42,0.22),0_4px_16px_-4px_rgba(15,23,42,0.08)] backdrop-blur-md"
+      data-app-region="no-drag"
+      className="fixed z-[9300] flex flex-col overflow-hidden rounded-2xl border shadow-[0_20px_50px_-14px_rgba(15,23,42,0.22),0_4px_16px_-4px_rgba(15,23,42,0.08)] backdrop-blur-md"
       style={{
+        ...noDragStyle,
+        top: coords.top,
+        left: coords.left,
+        width: coords.width,
+        maxHeight: coords.maxHeight,
         backgroundColor: 'var(--md-sys-color-surface-container-high)',
         borderColor: 'var(--md-sys-color-outline-variant)',
       }}
@@ -428,6 +526,7 @@ export const CatalogHeaderPopover: React.FC<CatalogHeaderPopoverProps> = ({
       />
 
       <CatalogPopoverFooter summary={summary} onClose={onClose} onNavigateToModels={onNavigateToModels} />
-    </div>
+    </div>,
+    portalTarget,
   );
 };
