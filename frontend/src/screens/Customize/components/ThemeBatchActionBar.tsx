@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { ArrowUpCircle, CheckSquare, Download, Square, Trash2, X } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { StudioButton } from '../../../components/ui/StudioButton';
@@ -168,11 +168,26 @@ function BatchActionButtons({
 }
 
 /**
- * 宿主主题批量管理操作条：支持全选、智能选中未装/可更新项、进度显示与批量安装/更新/卸载。
+ * 宿主主题批量管理操作条（原地替换顶部工具栏，零垂直位移，支持 Esc 退出）。
  */
-export const ThemeBatchActionBar: React.FC<ThemeBatchActionBarProps> = (props) => (
-  <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[var(--md-sys-color-primary)]/35 bg-[var(--md-sys-color-primary-container)]/35 px-3.5 py-2.5 shadow-2xs">
-    <BatchSelectionControls {...props} />
-    <BatchActionButtons {...props} />
-  </div>
-);
+export const ThemeBatchActionBar: React.FC<ThemeBatchActionBarProps> = (props) => {
+  const { busy, onExitBatch } = props;
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) {
+        e.preventDefault();
+        onExitBatch();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [busy, onExitBatch]);
+
+  return (
+    <div className="flex min-h-[38px] flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--md-sys-color-primary)]/35 bg-[var(--md-sys-color-primary-container)]/30 px-3 py-1">
+      <BatchSelectionControls {...props} />
+      <BatchActionButtons {...props} />
+    </div>
+  );
+};

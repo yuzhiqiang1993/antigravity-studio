@@ -1,9 +1,7 @@
 package themes
 
 import (
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,8 +9,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -197,41 +193,6 @@ func SaveDraftPack(destThemesRoot, sourceDir string, req model.SaveThemePackDraf
 		ThemeCount: report.ThemeCount,
 		Warnings:   report.Warnings,
 	}, nil
-}
-
-// PollDirectoryThemeDraft 轻量比对本地主题目录指纹，文件变更时返回最新完整可编辑包与校验错误。
-func PollDirectoryThemeDraft(packDir, lastFingerprint string) model.ThemeDirWatchResult {
-	fp, err := computeThemeDirFingerprint(packDir)
-	if err != nil {
-		return model.ThemeDirWatchResult{
-			Changed: true,
-			Valid:   false,
-			Errors:  []string{fmt.Sprintf("无法读取监听目录: %v", err)},
-		}
-	}
-	if lastFingerprint != "" && fp == lastFingerprint {
-		return model.ThemeDirWatchResult{Changed: false, Fingerprint: fp, Valid: true}
-	}
-	dirName := filepath.Base(filepath.Clean(packDir))
-	packID := SanitizePackID(dirName)
-	if packID == "" {
-		packID = "preview-dir"
-	}
-	report := ValidateDirectory(packDir)
-	pack, loadErr := LoadEditableDirectory(packDir, model.ThemeSourcePack, packID)
-	res := model.ThemeDirWatchResult{
-		Changed:     true,
-		Fingerprint: fp,
-		Valid:       report.Valid && loadErr == nil,
-		Errors:      report.Errors,
-	}
-	if loadErr != nil {
-		res.Errors = append(res.Errors, loadErr.Error())
-		return res
-	}
-	pack.ReadOnly = true
-	res.Pack = &pack
-	return res
 }
 
 func seedDraftAssets(stagingDir, sourceDir string, req model.SaveThemePackDraftRequest) error {
@@ -444,44 +405,4 @@ func sanitizeVariantFileName(raw, mode string, index int, used map[string]bool) 
 	}
 	used[candidate] = true
 	return candidate
-}
-
-func computeThemeDirFingerprint(packDir string) (string, error) {
-	var records []string
-	count := 0
-	err := filepath.WalkDir(packDir, func(p string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		rel, relErr := filepath.Rel(packDir, p)
-		if relErr != nil || rel == "." {
-			return relErr
-		}
-		slashRel := filepath.ToSlash(rel)
-		if !isPackableThemeEntry(slashRel, d.IsDir()) {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if d.IsDir() {
-			return nil
-		}
-		count++
-		if count > MaxArchiveFiles {
-			return nil
-		}
-		info, infoErr := d.Info()
-		if infoErr != nil {
-			return nil
-		}
-		records = append(records, slashRel+"|"+strconv.FormatInt(info.ModTime().UnixNano(), 10)+"|"+strconv.FormatInt(info.Size(), 10))
-		return nil
-	})
-	if err != nil {
-		return "", err
-	}
-	sort.Strings(records)
-	sum := sha256.Sum256([]byte(strings.Join(records, "\n")))
-	return hex.EncodeToString(sum[:12]), nil
 }

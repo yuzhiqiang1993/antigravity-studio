@@ -3,7 +3,7 @@ import { FlaskConical, Monitor, Palette } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { useConfigStore } from '../../stores/useConfigStore';
 import { useThemeWorkbenchStore } from '../../stores/useThemeWorkbenchStore';
-import { dragRegionStyle } from '../../utils/windowControls';
+import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
 import { StudioSegmented } from '../../components/ui/StudioSegmented';
 import { useCustomHostPathDialog } from '../../components/host/CustomHostPathDialog';
 import { useTabContentTransition } from '../../components/motion/motionPrimitives';
@@ -30,33 +30,31 @@ function HostEnhanceHeader({
   const { s } = useTranslation();
   return (
     <header
-      className="z-20 shrink-0 border-b px-4 pb-4 sm:px-6 lg:px-8"
+      className="z-20 shrink-0 border-b px-4 pt-5 pb-3 sm:px-6 lg:px-8 app-region-drag"
+      data-app-region="drag"
       style={{
-        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 60%, transparent)',
+        ...dragRegionStyle,
+        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)',
       }}
     >
-      <div className="mx-auto w-full max-w-[1440px] space-y-4">
-        <div
-          className="-mx-4 px-4 pt-7 pb-0.5 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 app-region-drag"
-          data-app-region="drag"
-          style={dragRegionStyle}
-        >
-          <h1 className="text-2xl font-bold tracking-tight text-[var(--studio-text-accent)]">
-            {s.hostEnhancePageTitle}
-          </h1>
-        </div>
+      <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center gap-x-5 gap-y-2.5">
+        <h1 className="shrink-0 text-xl font-bold tracking-tight text-[var(--studio-text-accent)] sm:text-2xl">
+          {s.hostEnhancePageTitle}
+        </h1>
 
-        <StudioSegmented<HostEnhanceTabId>
-          size="md"
-          value={activeTab}
-          onChange={onSelectTab}
-          className="w-fit flex-wrap"
-          options={[
-            { value: 'host', label: s.hostEnhanceTabConfig, icon: <Monitor size={14} /> },
-            { value: 'themes', label: s.hostEnhanceTabThemes, icon: <Palette size={14} /> },
-            { value: 'experiments', label: s.settingsExperimentsTab, icon: <FlaskConical size={14} /> },
-          ]}
-        />
+        <div data-app-region="no-drag" style={noDragStyle}>
+          <StudioSegmented<HostEnhanceTabId>
+            size="md"
+            value={activeTab}
+            onChange={onSelectTab}
+            className="w-fit flex-wrap"
+            options={[
+              { value: 'host', label: s.hostEnhanceTabConfig, icon: <Monitor size={14} /> },
+              { value: 'themes', label: s.hostEnhanceTabThemes, icon: <Palette size={14} /> },
+              { value: 'experiments', label: s.settingsExperimentsTab, icon: <FlaskConical size={14} /> },
+            ]}
+          />
+        </div>
       </div>
     </header>
   );
@@ -90,7 +88,7 @@ export const CustomizeScreen: React.FC<CustomizeScreenProps> = ({ onRefresh = ()
     <div className="flex h-full flex-col overflow-hidden bg-transparent text-[var(--md-sys-color-on-background)] select-none">
       <HostEnhanceHeader activeTab={activeTab} onSelectTab={setActiveTab} />
 
-      <div ref={tabContentRef} className="@container min-h-0 flex-1 overflow-y-auto px-4 py-5 pb-12 sm:px-6 lg:px-8">
+      <div ref={tabContentRef} className="@container min-h-0 flex-1 overflow-y-auto px-4 pt-3.5 pb-12 sm:px-6 lg:px-8">
         <div className="mx-auto w-full max-w-[1440px]">
           {activeTab === 'host' && (
             <HostSettingsSection config={activeConfig} onConfigureHostPath={openHostPathDialog} />

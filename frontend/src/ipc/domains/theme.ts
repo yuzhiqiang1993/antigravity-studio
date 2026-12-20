@@ -9,8 +9,8 @@ import type {
   PickedThemeWallpaper,
   PresetWallpaperOption,
   SaveThemePackDraftRequest,
+  ThemeActivateHostResult,
   ThemeCatalogSnapshot,
-  ThemeDirWatchResult,
   ThemeExportToAppResult,
   ThemePackActionResult,
   ThemeValidationReport,
@@ -99,11 +99,6 @@ export const themeApi = {
     return await StudioService.saveThemePackDraft(req);
   },
 
-  pollDirectoryThemePreview: async (dirPath: string, lastFingerprint = ''): Promise<ThemeDirWatchResult> => {
-    if (!isMyGo()) return { changed: false, fingerprint: lastFingerprint, valid: false };
-    return await StudioService.pollDirectoryThemePreview(dirPath, lastFingerprint);
-  },
-
   installHostThemeFromPath: async (sourcePath: string): Promise<ThemePackActionResult> => {
     return await StudioService.installHostThemeFromPath(sourcePath);
   },
@@ -129,5 +124,9 @@ export const themeApi = {
 
   previewCommunityTheme: async (themeID: string): Promise<EditableThemePack> => {
     return await StudioService.previewCommunityTheme(themeID);
+  },
+
+  activateHostTheme: async (source: string, packID: string): Promise<ThemeActivateHostResult> => {
+    return await StudioService.activateHostTheme(source, packID);
   },
 };

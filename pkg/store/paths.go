@@ -245,3 +245,16 @@ func (p *AppDataPaths) AntigravityPluginsDir() string {
 	}
 	return filepath.Join(userHome, model.GeminiDirName, "config", "plugins")
 }
+
+// AntigravityConfigFile 返回 Antigravity 全局配置文件路径（~/.gemini/config/config.json）。
+// 当启用自定义根目录隔离沙箱时，重定向至 <customRootDir>/antigravity_config.json，绝不触碰真实配置。
+func (p *AppDataPaths) AntigravityConfigFile() string {
+	if p.customRootDir != "" {
+		return filepath.Join(p.customRootDir, "antigravity_config.json")
+	}
+	userHome, err := os.UserHomeDir()
+	if err != nil {
+		userHome = "."
+	}
+	return filepath.Join(userHome, model.GeminiDirName, "config", "config.json")
+}

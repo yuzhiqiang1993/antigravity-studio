@@ -147,24 +147,31 @@ func (s *Service) decorateCommunityCatalog(catalog model.CommunityThemeCatalog) 
 	if s.Paths == nil || len(out.Themes) == 0 {
 		return out
 	}
+	hostState := s.readHostActiveState()
 	installedByUID := make(map[string]model.ThemePackSummary)
 	installedByPackID := make(map[string]model.ThemePackSummary)
 	pluginPacks, _ := themes.ScanRoot(s.Paths.AntigravityPluginsDir(), model.ThemeSourceAntigravityPlugin)
-	for _, p := range pluginPacks {
-		installedByPackID[strings.ToLower(p.PackID)] = p
-		if uid := themes.NormalizeThemeUID(p.UID); uid != "" {
-			installedByUID[uid] = p
+	for i := range pluginPacks {
+		pluginPacks[i].InstalledInApp = true
+		pluginPacks[i].ActiveInHost = themes.IsPackActiveInHost(pluginPacks[i], hostState)
+		installedByPackID[strings.ToLower(pluginPacks[i].PackID)] = pluginPacks[i]
+		if uid := themes.NormalizeThemeUID(pluginPacks[i].UID); uid != "" {
+			installedByUID[uid] = pluginPacks[i]
 		}
 	}
 	for i := range out.Themes {
 		matched, ok := themes.FindInstalledCommunityPack(out.Themes[i], installedByUID, installedByPackID)
 		out.Themes[i].InstalledInApp = ok
 		if ok {
+			out.Themes[i].InstalledPackID = matched.PackID
 			out.Themes[i].InstalledVersion = matched.Version
 			out.Themes[i].HasUpdate = themes.CompareThemeVersions(out.Themes[i].Version, matched.Version) > 0
+			out.Themes[i].ActiveInHost = matched.ActiveInHost
 		} else {
+			out.Themes[i].InstalledPackID = ""
 			out.Themes[i].InstalledVersion = ""
 			out.Themes[i].HasUpdate = false
+			out.Themes[i].ActiveInHost = false
 		}
 	}
 	return out

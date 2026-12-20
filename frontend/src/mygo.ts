@@ -673,8 +673,10 @@ export interface CommunityThemeItem {
   has_dark: boolean;
   has_wallpaper: boolean;
   installed_in_app: boolean;
+  installed_pack_id?: string;
   installed_version?: string;
   has_update?: boolean;
+  active_in_host?: boolean;
   cover_url?: string;
   cover_fallback_url?: string;
   cover_rendering?: string;
@@ -2263,22 +2265,26 @@ export interface SystemSummaryDTO {
   strategy: string;
 }
 
+/** ThemeActivateHostResult 将主题插件直接设为 Antigravity 宿主当前生效主题的执行结果。 */
+export interface ThemeActivateHostResult {
+  pack_id: string;
+  display_name?: string;
+  applied_light_label?: string;
+  applied_dark_label?: string;
+  applied_theme_mode?: string;
+  config_path?: string;
+}
+
 /** ThemeCatalogSnapshot 汇总本地与 Antigravity 插件中发现的全部可插拔主题包。 */
 export interface ThemeCatalogSnapshot {
   packs: ThemePackSummary[];
   studio_themes_dir: string;
   app_plugins_dir: string;
   discover_app_plugins: boolean;
+  host_theme_mode?: string;
+  host_active_light_preset?: string;
+  host_active_dark_preset?: string;
   warnings?: string[];
-}
-
-/** ThemeDirWatchResult 返回本地目录指纹比对与热重载结果（无变更时仅返回 changed=false）。 */
-export interface ThemeDirWatchResult {
-  changed: boolean;
-  fingerprint: string;
-  valid: boolean;
-  errors?: string[];
-  pack?: EditableThemePack;
 }
 
 /** ThemeExportToAppResult 导出主题包至 Antigravity 插件目录的执行结果。 */
@@ -2336,6 +2342,7 @@ export interface ThemePackSummary {
   installed_in_app: boolean;
   installed_version?: string;
   has_update?: boolean;
+  active_in_host?: boolean;
   can_uninstall: boolean;
   cover_data_url?: string;
   cover_rendering?: string;
@@ -2816,6 +2823,10 @@ export interface WorkspaceImportTargetCandidate {
  * 仅保留门面级别的依赖句柄与子协调器组合，内部状态锁与生命周期全部下沉至各领域子协调器。
  */
 export const StudioService = {
+  /** ActivateHostTheme 将指定主题包直接设为 Antigravity 宿主当前生效主题（未安装时先自动导出至插件目录）。 */
+  activateHostTheme(source: string, packID: string): Promise<ThemeActivateHostResult> {
+    return call("StudioService.ActivateHostTheme", source, packID);
+  },
   /** ApplyClaudeScreeningResults 将筛查出的状态结果批量持久化回写账号库 */
   applyClaudeScreeningResults(): Promise<number> {
     return call("StudioService.ApplyClaudeScreeningResults");
@@ -3405,10 +3416,6 @@ export const StudioService = {
    */
   pickWorkspaceImportFile(title: string): Promise<string> {
     return call("StudioService.PickWorkspaceImportFile", title);
-  },
-  /** PollDirectoryThemePreview 轻量比对外部主题目录指纹，仅在变更时返回最新完整预览与校验结果。 */
-  pollDirectoryThemePreview(dirPath: string, lastFingerprint: string): Promise<ThemeDirWatchResult> {
-    return call("StudioService.PollDirectoryThemePreview", dirPath, lastFingerprint);
   },
   /** PrepareAccountWake 初始化账号唤醒选择态与进度快照。 */
   prepareAccountWake(accounts: AccountWakeSelectionAccount[]): Promise<AccountWakeProgress> {

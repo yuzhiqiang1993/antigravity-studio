@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowUpCircle, ArrowUpRight, Check, Download, FolderOpen, ShieldCheck, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { ArrowUpCircle, ArrowUpRight, Check, Download, FolderOpen, ShieldCheck, SlidersHorizontal, Trash2, Zap } from 'lucide-react';
 import type { CommunityThemeItem, ThemePackSummary } from '../../../types';
 import { useTranslation } from '../../../i18n';
 import { StudioButton } from '../../../components/ui/StudioButton';
@@ -18,6 +18,7 @@ interface HostThemeCardProps {
   onToggleSelect?: () => void;
   onPreview: (pack: ThemePackSummary) => void;
   onInstallToHost: (pack: ThemePackSummary) => void;
+  onActivateHostTheme?: (pack: ThemePackSummary) => void;
   onUpdateFromCommunity?: (item: CommunityThemeItem) => void;
   onExportArchive: (pack: ThemePackSummary) => void;
   onRevealDir: (dir: string) => void;
@@ -170,6 +171,11 @@ function HostCoverBadges({
           <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/95 px-2 py-0.5 text-[10.5px] font-semibold text-white shadow-2xs backdrop-blur-xs">
             <ArrowUpCircle size={10} />
             {s.hostThemeUpdateBadge}
+          </span>
+        ) : pack.active_in_host ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-[var(--md-sys-color-primary)]/95 px-2 py-0.5 text-[10.5px] font-semibold text-white shadow-2xs backdrop-blur-xs">
+            <Check size={10} strokeWidth={2.75} />
+            {s.hostThemeActiveBadge}
           </span>
         ) : (
           pack.installed_in_app &&
@@ -346,6 +352,7 @@ function HostThemeCardActions({
   busyKey,
   onPreview,
   onInstallToHost,
+  onActivateHostTheme,
   onUpdateFromCommunity,
   onExportArchive,
   onRevealDir,
@@ -355,10 +362,13 @@ function HostThemeCardActions({
   const isInstalledPlugin = pack.source === 'antigravity_plugin';
   const isBuiltinPreset = pack.source === 'preset';
   const installKey = `install:${pack.source}:${pack.pack_id}`;
+  const activateSource = pack.installed_in_app ? 'antigravity_plugin' : pack.source;
+  const activateKey = `activate:${activateSource}:${pack.pack_id}`;
   const openKey = `open:${pack.source}:${pack.pack_id}`;
   const updateKey = communityUpdate ? `community-install:${communityUpdate.id}` : '';
   const cleanPackVer = (pack.version ?? '').trim().replace(/^v/i, '');
   const cleanCommunityVer = (communityUpdate?.version ?? '').trim().replace(/^v/i, '');
+  const showActivatePrimary = Boolean(onActivateHostTheme) && (isInstalledPlugin || pack.installed_in_app) && !pack.has_update && !communityUpdate?.has_update;
 
   return (
     <div className="flex items-center justify-between gap-2">
@@ -395,7 +405,19 @@ function HostThemeCardActions({
             {t('hostThemeUpdateBtn', { version: cleanCommunityVer || 'new' })}
           </StudioButton>
         )}
-        {!isInstalledPlugin && (
+        {showActivatePrimary && onActivateHostTheme && (
+          <StudioButton
+            size="xs"
+            variant={pack.active_in_host ? 'tonal' : 'primary'}
+            loading={busyKey === activateKey}
+            disabled={Boolean(busyKey) && busyKey !== activateKey}
+            icon={pack.active_in_host ? <Check size={12} /> : <Zap size={12} />}
+            onClick={() => onActivateHostTheme(pack)}
+          >
+            {pack.active_in_host ? s.hostThemeActiveBadge : s.hostThemeApplyBtn}
+          </StudioButton>
+        )}
+        {!isInstalledPlugin && !showActivatePrimary && (
           <StudioButton
             size="xs"
             variant={pack.has_update || !pack.installed_in_app ? 'primary' : 'tonal'}
@@ -416,11 +438,13 @@ function HostThemeCardActions({
   );
 }
 
-function resolveHostCardClass(selectionMode: boolean, selected: boolean, selectionDisabled: boolean): string {
+function resolveHostCardClass(selectionMode: boolean, selected: boolean, selectionDisabled: boolean, activeInHost: boolean): string {
   const base =
     'group flex flex-col overflow-hidden rounded-2xl border bg-[var(--md-sys-color-surface)] shadow-2xs transition-[border-color,box-shadow] duration-200';
   if (!selectionMode) {
-    return `${base} border-[var(--md-sys-color-outline-variant)] hover:border-[var(--md-sys-color-outline)] hover:shadow-sm`;
+    return activeInHost
+      ? `${base} border-[var(--md-sys-color-primary)]/55 shadow-xs hover:border-[var(--md-sys-color-primary)]`
+      : `${base} border-[var(--md-sys-color-outline-variant)] hover:border-[var(--md-sys-color-outline)] hover:shadow-sm`;
   }
   if (selectionDisabled) {
     return `${base} cursor-not-allowed border-[var(--md-sys-color-outline-variant)] opacity-60`;
@@ -445,7 +469,7 @@ export const HostThemeCard: React.FC<HostThemeCardProps> = (props) => {
     <article
       title={selectionMode && selectionDisabled ? s.hostThemeBatchNotUninstallable : undefined}
       onClick={selectionMode && !selectionDisabled ? onToggleSelect : undefined}
-      className={resolveHostCardClass(selectionMode, selected, selectionDisabled)}
+      className={resolveHostCardClass(selectionMode, selected, selectionDisabled, Boolean(pack.active_in_host))}
     >
       <div
         role="button"

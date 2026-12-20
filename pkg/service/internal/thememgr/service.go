@@ -78,6 +78,7 @@ func (s *Service) ListThemes() model.ThemeCatalogSnapshot {
 	for i := range packs {
 		themes.LocalizePresetSummary(&packs[i], studioZH)
 	}
+	hostState := s.readHostActiveState()
 	localPacks, localWarnings := themes.ScanRoot(themesDir, model.ThemeSourcePack)
 	installedByID := make(map[string]model.ThemePackSummary)
 	installedByUID := make(map[string]model.ThemePackSummary)
@@ -85,6 +86,7 @@ func (s *Service) ListThemes() model.ThemeCatalogSnapshot {
 		pluginPacks, pluginWarnings := themes.ScanRoot(pluginsDir, model.ThemeSourceAntigravityPlugin)
 		for i := range pluginPacks {
 			pluginPacks[i].InstalledInApp = true
+			pluginPacks[i].ActiveInHost = themes.IsPackActiveInHost(pluginPacks[i], hostState)
 			installedByID[strings.ToLower(pluginPacks[i].PackID)] = pluginPacks[i]
 			if uid := themes.NormalizeThemeUID(pluginPacks[i].UID); uid != "" {
 				installedByUID[uid] = pluginPacks[i]
@@ -100,6 +102,7 @@ func (s *Service) ListThemes() model.ThemeCatalogSnapshot {
 				p.InstalledInApp = true
 				p.InstalledVersion = inst.Version
 				p.HasUpdate = themes.CompareThemeVersions(p.Version, inst.Version) > 0
+				p.ActiveInHost = inst.ActiveInHost
 				return
 			}
 		}
@@ -107,6 +110,7 @@ func (s *Service) ListThemes() model.ThemeCatalogSnapshot {
 			p.InstalledInApp = true
 			p.InstalledVersion = inst.Version
 			p.HasUpdate = themes.CompareThemeVersions(p.Version, inst.Version) > 0
+			p.ActiveInHost = inst.ActiveInHost
 		}
 	}
 	for i := range packs {
@@ -123,11 +127,14 @@ func (s *Service) ListThemes() model.ThemeCatalogSnapshot {
 		packs = []model.ThemePackSummary{}
 	}
 	return model.ThemeCatalogSnapshot{
-		Packs:              packs,
-		StudioThemesDir:    themesDir,
-		AppPluginsDir:      pluginsDir,
-		DiscoverAppPlugins: discoverPlugins,
-		Warnings:           warnings,
+		Packs:                 packs,
+		StudioThemesDir:       themesDir,
+		AppPluginsDir:         pluginsDir,
+		DiscoverAppPlugins:    discoverPlugins,
+		HostThemeMode:         hostState.ThemeMode,
+		HostActiveLightPreset: hostState.ActiveLightPreset,
+		HostActiveDarkPreset:  hostState.ActiveDarkPreset,
+		Warnings:              warnings,
 	}
 }
 
@@ -488,13 +495,4 @@ func (s *Service) UninstallHostThemePlugin(packID string) error {
 	}
 	s.notifyChanged()
 	return nil
-}
-
-// PollDirectoryTheme 轻量检测本地主题目录变更，返回增量指纹与最新预览载荷。
-func (s *Service) PollDirectoryTheme(dirPath, lastFingerprint string) model.ThemeDirWatchResult {
-	trimmed := strings.TrimSpace(dirPath)
-	if trimmed == "" {
-		return model.ThemeDirWatchResult{Valid: false, Errors: []string{"请提供有效的主题目录路径"}}
-	}
-	return themes.PollDirectoryThemeDraft(trimmed, strings.TrimSpace(lastFingerprint))
 }

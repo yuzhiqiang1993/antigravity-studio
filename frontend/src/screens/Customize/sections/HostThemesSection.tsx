@@ -106,6 +106,7 @@ function PackGridView({
               onToggleSelect={() => onToggleSelect(selKey)}
               onPreview={(p) => void controller.openPackInWorkbench(p)}
               onInstallToHost={(p) => void controller.installPackToHost(p)}
+              onActivateHostTheme={(p) => void controller.activateHostTheme(p.source, p.pack_id, p.display_name)}
               onUpdateFromCommunity={(item) => void controller.installCommunityTheme(item)}
               onExportArchive={(p) => void controller.exportPackArchive(p)}
               onRevealDir={controller.revealDirectory}
@@ -358,29 +359,8 @@ export const HostThemesSection: React.FC<{ controller: ThemeWorkbenchController 
   };
 
   return (
-    <div className="flex w-full flex-col gap-4">
-      <HostThemesCommandBar
-        view={st.view}
-        installedCount={st.installedPlugins.length}
-        discoverCount={st.builtinPresets.length + st.communityThemes.length}
-        localCount={st.legacyLocalPacks.length}
-        query={st.query}
-        modeFilter={st.modeFilter}
-        loading={st.catalogLoading || st.communityLoading}
-        batchMode={batch.batchMode}
-        appPluginsDir={st.catalog?.app_plugins_dir ?? ''}
-        repoUrl={repoUrl}
-        submitUrl={submitUrl}
-        isDark={isDark}
-        controller={controller}
-        onViewChange={st.setView}
-        onQueryChange={st.setQuery}
-        onModeFilterChange={st.setModeFilter}
-        onToggleBatchMode={batch.toggleBatchMode}
-        onRefresh={handleRefreshAll}
-      />
-
-      {batch.batchMode && (
+    <div className="flex w-full flex-col gap-3">
+      {batch.batchMode ? (
         <ThemeBatchActionBar
           mode={st.view}
           totalSelectable={batch.totalSelectable}
@@ -397,6 +377,26 @@ export const HostThemesSection: React.FC<{ controller: ThemeWorkbenchController 
           onBatchInstall={() => void controller.batchInstallThemes(batch.selectedDiscoverTargets, batch.exitBatchMode)}
           onBatchUpdate={() => void controller.batchInstallThemes(batch.selectedUpdatableTargets, batch.clearSelection)}
           onBatchUninstall={() => controller.batchUninstallPacks(batch.selectedRemovablePacks, batch.exitBatchMode)}
+        />
+      ) : (
+        <HostThemesCommandBar
+          view={st.view}
+          installedCount={st.installedPlugins.length}
+          discoverCount={st.builtinPresets.length + st.communityThemes.length}
+          localCount={st.legacyLocalPacks.length}
+          query={st.query}
+          modeFilter={st.modeFilter}
+          loading={st.catalogLoading || st.communityLoading}
+          appPluginsDir={st.catalog?.app_plugins_dir ?? ''}
+          repoUrl={repoUrl}
+          submitUrl={submitUrl}
+          isDark={isDark}
+          controller={controller}
+          onViewChange={st.setView}
+          onQueryChange={st.setQuery}
+          onModeFilterChange={st.setModeFilter}
+          onToggleBatchMode={batch.toggleBatchMode}
+          onRefresh={handleRefreshAll}
         />
       )}
 

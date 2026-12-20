@@ -478,3 +478,37 @@ func TestServiceCloudLiveStatsReportAndAnnouncements(t *testing.T) {
 		t.Fatalf("expected 1.1.0 > 1.0.0")
 	}
 }
+
+func TestThemeManagerActivateHostThemeAutoExportsAndMarksActive(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	cfgStore, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr := &thememgr.Service{
+		Paths:  paths,
+		Config: cfgStore,
+	}
+
+	res, err := mgr.ActivateHostTheme(model.ThemeSourcePreset, "antigravity-studio")
+	if err != nil {
+		t.Fatalf("ActivateHostTheme failed: %v", err)
+	}
+	if res.PackID != "antigravity-studio" || res.AppliedLightLabel == "" || res.AppliedDarkLabel == "" {
+		t.Fatalf("unexpected activate result: %+v", res)
+	}
+
+	snap := mgr.ListThemes()
+	if snap.HostActiveLightPreset != res.AppliedLightLabel || snap.HostActiveDarkPreset != res.AppliedDarkLabel {
+		t.Fatalf("expected snapshot host presets synced, got light=%q dark=%q", snap.HostActiveLightPreset, snap.HostActiveDarkPreset)
+	}
+	foundActivePlugin := false
+	for _, p := range snap.Packs {
+		if p.Source == model.ThemeSourceAntigravityPlugin && p.PackID == "antigravity-studio" && p.ActiveInHost {
+			foundActivePlugin = true
+		}
+	}
+	if !foundActivePlugin {
+		t.Fatalf("expected installed antigravity-studio plugin marked active_in_host=true")
+	}
+}
