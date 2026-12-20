@@ -80,3 +80,58 @@ html.dark .studio-ambient-glows {
 html[data-palette="white"]:not(.dark) .studio-ambient-glows {
   display: none;
 }
+
+/* 可插拔外部主题扩展：支持关闭氛围光斑、安全壁纸渐变遮罩与半透明高可读卡片材质 */
+html[data-ambient-glow="false"] .studio-ambient-glows {
+  display: none;
+}
+
+html[data-has-wallpaper="true"] .studio-ambient-background {
+  background-color: var(--md-sys-color-background);
+  background-image: none;
+}
+
+.studio-wallpaper-veil {
+  background-image:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--md-sys-color-background) 18%, transparent) 0%,
+      color-mix(in srgb, var(--md-sys-color-background) 42%, transparent) 52%,
+      color-mix(in srgb, var(--md-sys-color-background) 78%, transparent) 100%
+    ),
+    radial-gradient(
+      circle at 88% 10%,
+      var(--studio-home-glow, transparent) 0%,
+      transparent 65%
+    );
+}
+
+html[data-has-wallpaper="true"] .studio-card-surface {
+  background-color: color-mix(
+    in srgb,
+    var(--md-sys-color-surface) calc(var(--studio-card-opacity, 90) * 1%),
+    transparent
+  );
+  backdrop-filter: blur(var(--studio-surface-blur, 10px));
+}
+
+html[data-has-wallpaper="true"] .studio-glass-surface {
+  background-color: color-mix(
+    in srgb,
+    var(--md-sys-color-surface-container) calc(var(--studio-card-opacity, 90) * 1%),
+    transparent
+  );
+  backdrop-filter: blur(var(--studio-surface-blur, 10px));
+}
+
+.studio-sidebar-surface {
+  background-color: var(--studio-sidebar-bg, transparent);
+}
+
+html[data-has-wallpaper="true"] .studio-sidebar-surface {
+  background-color: var(
+    --studio-sidebar-bg,
+    color-mix(in srgb, var(--md-sys-color-background) 62%, transparent)
+  );
+  backdrop-filter: blur(var(--studio-surface-blur, 10px));
+}

@@ -46,6 +46,7 @@ export function useTrayWindowLifecycle({
 }: TrayWindowLifecycleOptions) {
   const themeMode = useThemeStore((s) => s.themeMode);
   const palette = useThemeStore((s) => s.palette);
+  const activeExternalTheme = useThemeStore((s) => s.activeExternalTheme);
   const language = useThemeStore((s) => s.language);
 
   const isDark = useIsDarkTheme();
@@ -67,10 +68,10 @@ export function useTrayWindowLifecycle({
 
   // 系统配色由窗口统一监听，托盘额外维持透明根视口。
   useEffect(() => {
-    applyTheme(themeMode, palette);
-  }, [themeMode, palette]);
+    applyTheme(themeMode, palette, activeExternalTheme);
+  }, [themeMode, palette, activeExternalTheme]);
 
-  useEffect(enforceTransparentViewport, [themeMode, palette, isDark]);
+  useEffect(enforceTransparentViewport, [themeMode, palette, activeExternalTheme, isDark]);
 
   // 可见性与焦点同步（按节流窗口合并唤醒/聚焦脉冲）
   useEffect(() => {

@@ -70,4 +70,6 @@ export const StudioEvents = {
     bindEvent(events?.upstreamHealthChanged, cb),
   onExternalControlAction: (cb: EventCallback<ExternalControlActionEvent>) =>
     bindEvent(events?.externalControlAction, cb),
+  onThemesUpdated: (cb: EventCallback<boolean>) =>
+    bindEvent(events?.themesUpdated, (updated) => cb(Boolean(updated))),
 };
