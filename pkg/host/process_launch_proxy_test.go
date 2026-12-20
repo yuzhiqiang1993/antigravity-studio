@@ -107,6 +107,9 @@ func TestHostLauncherInjectsProxyEnvOnlyWhenResolverReturnsURL(t *testing.T) {
 	t.Setenv("HTTP_PROXY", "")
 	t.Setenv("HTTPS_PROXY", "")
 	t.Setenv("NO_PROXY", "corp.internal")
+	t.Setenv("http_proxy", "")
+	t.Setenv("https_proxy", "")
+	t.Setenv("no_proxy", "")
 
 	outFile := filepath.Join(dir, "env.txt")
 	exe := filepath.Join(dir, "antigravity-fixture")
