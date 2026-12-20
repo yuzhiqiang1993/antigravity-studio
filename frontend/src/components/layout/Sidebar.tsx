@@ -1,6 +1,6 @@
 import React from 'react';
 import { clsx } from 'clsx';
-import { ChevronLeft, LayoutGrid, Users, Layers, MessageCircle, ChartColumn, FileText, CloudUpload, Settings, Sparkles } from 'lucide-react';
+import { ChevronLeft, LayoutGrid, Users, Layers, MessageCircle, ChartColumn, FileText, CloudUpload, SlidersHorizontal, Settings, Sparkles } from 'lucide-react';
 import { StudioBrandMark } from '../ui/StudioBrandMark';
 import type { NavTab } from '../../types';
 import { useTranslation } from '../../i18n';
@@ -51,7 +51,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <aside
-      className="studio-sidebar-surface h-full flex flex-col justify-between border-r select-none relative z-20 shrink-0"
+      className="h-full flex flex-col justify-between border-r select-none relative z-20 shrink-0"
       style={{
         width: isCollapsed ? '92px' : '228px',
         paddingInline: gutter,
@@ -292,6 +292,7 @@ function SidebarNavigation({ currentTab, isCollapsed, onSelectTab }: Pick<Sideba
     { tab: 'usage', label: t('navUsage'), icon: <ChartColumn size={22} /> },
     { tab: 'activity', label: t('navActivity'), icon: <FileText size={22} /> },
     { tab: 'backup', label: t('navBackup'), icon: <CloudUpload size={22} /> },
+    { tab: 'customize', label: t('navCustomize'), icon: <SlidersHorizontal size={22} /> },
   ];
 
   const activeIndex = mainNavItems.findIndex((item) => item.tab === currentTab);

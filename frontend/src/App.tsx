@@ -9,6 +9,7 @@ import { UsageScreen } from './screens/Usage/UsageScreen';
 import { createUsageRuntime } from './screens/Usage/hooks/useUsageQuery';
 import { ActivityScreen } from './screens/Activity/ActivityScreen';
 import { BackupScreen } from './screens/Backup/BackupScreen';
+import { CustomizeScreen } from './screens/Customize/CustomizeScreen';
 import { SettingsScreen } from './screens/Settings/SettingsScreen';
 import type { SettingsSectionId } from './screens/Settings/components/SettingsSection';
 import type { NavTab } from './types';
@@ -155,6 +156,8 @@ const ActiveScreen = memo(function ActiveScreen({
       return <ActivityScreen onOpenNetworkSettings={onOpenNetworkSettings} />;
     case 'backup':
       return <BackupScreen />;
+    case 'customize':
+      return <CustomizeScreen onRefresh={onRefresh} />;
     case 'settings':
       return (
         <SettingsScreen

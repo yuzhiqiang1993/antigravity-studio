@@ -1,7 +1,5 @@
-import type { ActiveThemePayload } from '../types/ipc';
 import { StudioTextColors, normalizePaletteId, type MD3ColorScheme, type ThemePaletteId } from './tokens';
 import { Palettes } from './palettes';
-import { EXTERNAL_MANAGED_CSS_VARS, deriveExternalTheme } from './deriveScheme';
 
 const DARK_TEXT_ACCENT: Record<ThemePaletteId, string> = {
   white: '#38BDF8',
@@ -10,15 +8,8 @@ const DARK_TEXT_ACCENT: Record<ThemePaletteId, string> = {
   red: '#FB7185',
 };
 
-/** 返回当前主题（内置色板或已激活外部主题）在明/暗态下的权威强调色。 */
-export function resolveThemeAccentHex(
-  paletteId: string,
-  isDark: boolean,
-  activeExternalTheme?: ActiveThemePayload | null,
-): string {
-  if (activeExternalTheme?.found) {
-    return deriveExternalTheme(activeExternalTheme.variant, Boolean(activeExternalTheme.wallpaper)).accentHex;
-  }
+/** 返回当前调色板在明/暗态下的权威主题强调色（浅色取 primary，深色取高对比强调色）。 */
+export function resolveThemeAccentHex(paletteId: string, isDark: boolean): string {
   const normalizedId = normalizePaletteId(paletteId);
   if (isDark) return DARK_TEXT_ACCENT[normalizedId];
   return (Palettes[normalizedId] || Palettes.white).light.primary;
@@ -32,70 +23,28 @@ export function isDarkMode(mode: 'system' | 'light' | 'dark'): boolean {
   return mode === 'dark' || (mode === 'system' && systemThemeMedia()?.matches === true);
 }
 
-export interface ThemeAppearance {
+interface ThemeAppearance {
   isDark: boolean;
   paletteId: ThemePaletteId;
-  datasetPalette: string;
   scheme: MD3ColorScheme;
   surfaceColor: string;
-  textColors: {
-    primary: string;
-    secondary: string;
-    tertiary: string;
-    muted: string;
-    accent: string;
-  };
-  ambientGlow: boolean;
-  hasWallpaper: boolean;
-  extraVars: Record<string, string>;
 }
 
-/**
- * 解析当前主题模式、内置调色板及可选外部主题对应的深浅态与 MD3 色彩方案。
- */
+/** 解析当前主题模式与主题色对应的深浅态及色彩方案。 */
 export function resolveThemeAppearance(
   mode: 'system' | 'light' | 'dark',
   paletteId: string,
-  activeExternalTheme?: ActiveThemePayload | null,
 ): ThemeAppearance {
-  const normalizedId = normalizePaletteId(paletteId);
-  if (activeExternalTheme?.found) {
-    const hasWallpaper = Boolean(activeExternalTheme.wallpaper?.data_url);
-    const derived = deriveExternalTheme(activeExternalTheme.variant, hasWallpaper);
-    return {
-      isDark: derived.isDark,
-      paletteId: normalizedId,
-      datasetPalette: `pack:${activeExternalTheme.pack_id || 'external'}`,
-      scheme: derived.scheme,
-      surfaceColor: derived.scheme.surface,
-      textColors: derived.textColors,
-      ambientGlow: derived.ambientGlow,
-      hasWallpaper,
-      extraVars: derived.extraVars,
-    };
-  }
-
   const isDark = isDarkMode(mode);
+  const normalizedId = normalizePaletteId(paletteId);
   const palette = Palettes[normalizedId] || Palettes.white;
   const scheme = isDark ? palette.dark : palette.light;
-  const baseText = isDark ? StudioTextColors.dark : StudioTextColors.light;
 
   return {
     isDark,
     paletteId: normalizedId,
-    datasetPalette: normalizedId,
     scheme,
     surfaceColor: scheme.surface,
-    textColors: {
-      primary: baseText.primary,
-      secondary: baseText.secondary,
-      tertiary: baseText.tertiary,
-      muted: baseText.muted,
-      accent: isDark ? DARK_TEXT_ACCENT[normalizedId] : scheme.onPrimaryContainer,
-    },
-    ambientGlow: true,
-    hasWallpaper: false,
-    extraVars: {},
   };
 }
 
@@ -141,43 +90,30 @@ function applySchemeProperties(root: HTMLElement, scheme: MD3ColorScheme): void 
   }
 }
 
-/**
- * Apply Material 3 Theme CSS Custom Properties & Dark Mode Class
- */
-export function applyTheme(
-  mode: 'system' | 'light' | 'dark',
-  paletteId: string,
-  activeExternalTheme?: ActiveThemePayload | null,
-): string | null {
+/** 将 Studio 自身 4 套原生主题色与深浅模式写入根文档 CSS 变量。 */
+export function applyTheme(mode: 'system' | 'light' | 'dark', paletteId: string): string | null {
   if (typeof document === 'undefined') return null;
 
   const root = document.documentElement;
-  const appearance = resolveThemeAppearance(mode, paletteId, activeExternalTheme);
+  const { isDark, paletteId: normalizedId, scheme, surfaceColor } = resolveThemeAppearance(mode, paletteId);
 
-  root.classList.toggle('dark', appearance.isDark);
-  root.dataset.theme = appearance.isDark ? 'dark' : 'light';
-  root.dataset.palette = appearance.datasetPalette;
-  root.dataset.ambientGlow = appearance.ambientGlow ? 'true' : 'false';
-  root.dataset.hasWallpaper = appearance.hasWallpaper ? 'true' : 'false';
+  root.classList.toggle('dark', isDark);
+  root.dataset.theme = isDark ? 'dark' : 'light';
+  root.dataset.palette = normalizedId;
+  delete root.dataset.ambientGlow;
+  delete root.dataset.hasWallpaper;
 
-  applySchemeProperties(root, appearance.scheme);
+  applySchemeProperties(root, scheme);
 
-  // WCAG AA/AAA Text Tokens
-  root.style.setProperty('--studio-text-primary', appearance.textColors.primary);
-  root.style.setProperty('--studio-text-secondary', appearance.textColors.secondary);
-  root.style.setProperty('--studio-text-tertiary', appearance.textColors.tertiary);
-  root.style.setProperty('--studio-text-muted', appearance.textColors.muted);
-  root.style.setProperty('--studio-text-accent', appearance.textColors.accent);
+  const textColors = isDark ? StudioTextColors.dark : StudioTextColors.light;
+  root.style.setProperty('--studio-text-primary', textColors.primary);
+  root.style.setProperty('--studio-text-secondary', textColors.secondary);
+  root.style.setProperty('--studio-text-tertiary', textColors.tertiary);
+  root.style.setProperty('--studio-text-muted', textColors.muted);
+  root.style.setProperty(
+    '--studio-text-accent',
+    isDark ? DARK_TEXT_ACCENT[normalizedId] : scheme.onPrimaryContainer,
+  );
 
-  // 先清理旧外部主题覆写的额外变量，再写入当前主题的覆写项，避免切回内置主题时残余串台。
-  for (const cssVar of EXTERNAL_MANAGED_CSS_VARS) {
-    const nextValue = appearance.extraVars[cssVar];
-    if (nextValue !== undefined) {
-      root.style.setProperty(cssVar, nextValue);
-    } else {
-      root.style.removeProperty(cssVar);
-    }
-  }
-
-  return appearance.surfaceColor;
+  return surfaceColor;
 }

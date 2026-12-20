@@ -3,7 +3,6 @@ import { Play, RefreshCw, Square, Zap } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useTranslation } from '../../i18n';
 import type { ComposerHUDConfig, TitleModelOption } from '../../types/ipc';
-import { SettingRow } from '../ui/SettingRow';
 import { AuxiliaryModelSelector } from '../shared/AuxiliaryModelSelector';
 import type { StatusBadgeVariant } from '../ui/StatusBadge';
 import { StudioButton } from '../ui/StudioButton';
@@ -200,26 +199,37 @@ export const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = ({
   }
 
   return (
-    <div className="space-y-2.5">
+    <div className="grid grid-cols-1 gap-3 @2xl:grid-cols-2">
       <HostCdpAutoInjectControl
         config={config}
         isSavingConfig={isSavingConfig}
         onSaveConfigPatch={onSaveConfigPatch}
       />
 
-      <div className="rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_75%,transparent)] bg-[var(--md-sys-color-surface-container-low)]/50 px-3.5 py-2.5 dark:bg-[var(--md-sys-color-surface-container)]">
-        <SettingRow
-          icon={<Zap size={18} />}
-          title={s.composerHudOptimizeModelLabel}
-          description={s.composerHudOptimizeModelDesc}
-        >
+      <div className="flex flex-col justify-between gap-2.5 rounded-xl border border-[var(--md-sys-color-outline-variant)]/80 bg-[var(--md-sys-color-surface)] px-4 py-3.5 shadow-2xs">
+        <div className="flex items-start gap-2.5">
+          <span className="mt-0.5 shrink-0" style={{ color: 'var(--studio-text-accent)' }}>
+            <Zap size={16} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="text-[13px] font-semibold text-[var(--studio-text-primary)]">
+              {s.composerHudOptimizeModelLabel}
+            </div>
+            <p className="mt-0.5 text-[11.5px] leading-relaxed text-[var(--studio-text-muted)]">
+              {s.composerHudOptimizeModelDesc}
+            </p>
+          </div>
+        </div>
+        <div className="pt-0.5">
           <OptimizeModelSelector
             activeModel={activeModel}
             optimizeModelOptions={optimizeModelOptions}
             isSavingConfig={isSavingConfig}
+            fullWidth
+            menuAlign="left"
             onSelectModel={(modelId) => void onSaveConfigPatch({ optimize_model: modelId })}
           />
-        </SettingRow>
+        </div>
       </div>
     </div>
   );

@@ -9,14 +9,10 @@ import { configSaveErrorMessage, runConfigSave } from "../../utils/configSave";
 import { useGatewayPort } from "./hooks/useGatewayPort";
 import { dragRegionStyle } from "../../utils/windowControls";
 import { GeneralSettingsSection } from "./sections/GeneralSettingsSection";
-import { AppearanceSettingsSection } from "./sections/AppearanceSettingsSection";
-import { HostSettingsSection, type HostPathKey } from "./sections/HostSettingsSection";
-import { HostDeveloperModeCard } from "./sections/HostDeveloperModeCard";
 import { DataSettingsSection } from "./sections/DataSettingsSection";
 import { SubagentModelSettingsSection } from "./sections/SubagentModelSettingsSection";
 import { PerformanceSettingsSection } from "./sections/PerformanceSettingsSection";
 import { AboutSettingsSection } from "./sections/AboutSettingsSection";
-import { useCustomHostPathDialog } from "../../components/host/CustomHostPathDialog";
 import { StudioSegmented } from "../../components/ui/StudioSegmented";
 import { useTabContentTransition } from "../../components/motion/motionPrimitives";
 import {
@@ -43,7 +39,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   initialSectionNonce = 0,
 }) => {
   const activeConfig = useConfigStore((s) => propConfig ?? s.config);
-
   const [activeTab, setActiveTab] = useState<SettingsSectionId>(initialSection);
 
   useEffect(() => {
@@ -52,11 +47,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
   const handleUpdateConfig = useSaveConfig(activeConfig);
   const gateway = useGatewayPort(activeConfig);
-  const { openHostPathDialog, hostPathDialog } = useCustomHostPathDialog({
-    config: activeConfig,
-    onSaved: onRefresh,
-  });
-
   const developerMode = Boolean(activeConfig?.developer_mode);
   const tabContentRef = useTabContentTransition<HTMLDivElement>(activeTab, SETTINGS_SECTION_ORDER);
 
@@ -68,15 +58,13 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
   return (
     <div className="flex flex-col h-full overflow-hidden bg-transparent text-[var(--md-sys-color-on-background)] select-none">
-      {/* 顶部固定吸顶区（标题 + 6 大 Tab 切换栏，固定在顶部不参与滚动） */}
       <SettingsTabHeader
         developerMode={developerMode}
         activeTab={activeTab}
         setActiveTab={setActiveTab}
       />
 
-      {/* 下方设置内容独立滚动容器 */}
-      <div ref={tabContentRef} className="flex-1 min-h-0 overflow-y-auto px-8 pb-12">
+      <div ref={tabContentRef} className="flex-1 min-h-0 overflow-y-auto px-8 py-5 pb-12">
         <div className="w-full max-w-5xl space-y-6">
           <SettingsTabBody
             activeTab={activeTab}
@@ -84,13 +72,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             handleUpdateConfig={handleUpdateConfig}
             gateway={gateway}
             onRefresh={onRefresh}
-            onConfigureHostPath={openHostPathDialog}
-            onSelectTab={setActiveTab}
           />
         </div>
       </div>
-
-      {hostPathDialog}
     </div>
   );
 };
@@ -101,8 +85,6 @@ interface SettingsTabBodyProps {
   handleUpdateConfig: (patch: Partial<AppConfig> & Record<string, unknown>) => Promise<boolean>;
   gateway: ReturnType<typeof useGatewayPort>;
   onRefresh: () => void;
-  onConfigureHostPath: (key: HostPathKey, title: string) => void;
-  onSelectTab: (tab: SettingsSectionId) => void;
 }
 
 function SettingsTabBody({
@@ -111,8 +93,6 @@ function SettingsTabBody({
   handleUpdateConfig,
   gateway,
   onRefresh,
-  onConfigureHostPath,
-  onSelectTab,
 }: SettingsTabBodyProps) {
   switch (activeTab) {
     case "general":
@@ -120,25 +100,8 @@ function SettingsTabBody({
         <GeneralSettingsSection
           config={activeConfig}
           onUpdateConfig={handleUpdateConfig}
-          onOpenAppearance={() => onSelectTab("appearance")}
         />
       );
-    case "appearance":
-      return (
-        <AppearanceSettingsSection
-          config={activeConfig}
-          onUpdateConfig={handleUpdateConfig}
-        />
-      );
-    case "host":
-      return (
-        <HostSettingsSection
-          config={activeConfig}
-          onConfigureHostPath={onConfigureHostPath}
-        />
-      );
-    case "experiments":
-      return <HostDeveloperModeCard config={activeConfig} />;
     case "network":
       return (
         <NetworkSettingsTab
@@ -170,7 +133,6 @@ function useSaveConfig(activeConfig: AppConfig | null) {
           notify.success(s.settingsConfigSaved);
         },
         (error) => {
-          // 常规分区会先预览动效开关，失败时恢复已保存值。
           if ('reduce_motion' in patch) {
             useThemeStore.getState().setReduceMotion(Boolean(activeConfig.reduce_motion));
           }
@@ -191,18 +153,19 @@ interface SettingsTabHeaderProps {
 function SettingsTabHeader({ developerMode, activeTab, setActiveTab }: SettingsTabHeaderProps) {
   const { s } = useTranslation();
   const showUpdateBadge = useUpdateStore((s) => s.hasNewVersionBadge || s.downloadState.status === "downloading");
-
   const sections = visibleSections(developerMode);
 
   return (
-    <div className="shrink-0 px-8 pb-4 space-y-4 z-20">
+    <div
+      className="shrink-0 border-b px-8 pb-4 space-y-4 z-20"
+      style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 60%, transparent)' }}
+    >
       <div className="-mx-8 px-8 pt-8 pb-1 app-region-drag" data-app-region="drag" style={dragRegionStyle}>
         <h1 className="text-2xl font-bold text-[var(--studio-text-accent)] tracking-tight">
           {s.settingsTitle}
         </h1>
       </div>
 
-      {/* 分区 Tab 切换栏（固定在顶部，切换时不随下方内容滚动） */}
       <StudioSegmented<SettingsSectionId>
         size="md"
         value={activeTab}
