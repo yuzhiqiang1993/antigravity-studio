@@ -5,7 +5,7 @@ export type {
   SystemSummaryDTO as SystemSummary,
 } from './ipc';
 
-export type NavTab = 'overview' | 'accounts' | 'models' | 'sessions' | 'usage' | 'activity' | 'backup' | 'customize' | 'settings';
+export type NavTab = 'overview' | 'accounts' | 'models' | 'customize' | 'sessions' | 'usage' | 'activity' | 'backup' | 'settings';
 
 export type HostKey = 'app' | 'extension' | 'cli' | 'ide';
 

@@ -288,11 +288,11 @@ function SidebarNavigation({ currentTab, isCollapsed, onSelectTab }: Pick<Sideba
     { tab: 'overview', label: t('navOverview'), icon: <LayoutGrid size={22} /> },
     { tab: 'accounts', label: t('navAccounts'), icon: <Users size={22} /> },
     { tab: 'models', label: t('navModels'), icon: <Layers size={22} /> },
+    { tab: 'customize', label: t('navCustomize'), icon: <SlidersHorizontal size={22} /> },
     { tab: 'sessions', label: t('navSessions'), icon: <MessageCircle size={22} /> },
     { tab: 'usage', label: t('navUsage'), icon: <ChartColumn size={22} /> },
     { tab: 'activity', label: t('navActivity'), icon: <FileText size={22} /> },
     { tab: 'backup', label: t('navBackup'), icon: <CloudUpload size={22} /> },
-    { tab: 'customize', label: t('navCustomize'), icon: <SlidersHorizontal size={22} /> },
   ];
 
   const activeIndex = mainNavItems.findIndex((item) => item.tab === currentTab);

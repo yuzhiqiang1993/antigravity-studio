@@ -1,5 +1,5 @@
 export const ZH_BACKUP = {
-  backupPageTitle: "备份与同步",
+  backupPageTitle: "备份同步",
   backupNotConfiguredSubtitle: "支持端到端加密或明文同步 · 无需关闭客户端",
   backupEncryptedBadge: "端到端加密",
   backupPlaintextBadge: "未加密 JSON",

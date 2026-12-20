@@ -13,8 +13,8 @@ import { HostThemesSection } from './sections/HostThemesSection';
 import { HostSettingsSection } from './sections/HostSettingsSection';
 import { HostDeveloperModeCard } from './sections/HostDeveloperModeCard';
 
-type HostEnhanceTabId = 'host' | 'themes' | 'experiments';
-const HOST_ENHANCE_TAB_ORDER: HostEnhanceTabId[] = ['host', 'themes', 'experiments'];
+type HostEnhanceTabId = 'themes' | 'host' | 'experiments';
+const HOST_ENHANCE_TAB_ORDER: HostEnhanceTabId[] = ['themes', 'host', 'experiments'];
 
 interface CustomizeScreenProps {
   onRefresh?: () => void;
@@ -49,8 +49,8 @@ function HostEnhanceHeader({
             onChange={onSelectTab}
             className="w-fit flex-wrap"
             options={[
-              { value: 'host', label: s.hostEnhanceTabConfig, icon: <Monitor size={14} /> },
               { value: 'themes', label: s.hostEnhanceTabThemes, icon: <Palette size={14} /> },
+              { value: 'host', label: s.hostEnhanceTabConfig, icon: <Monitor size={14} /> },
               { value: 'experiments', label: s.settingsExperimentsTab, icon: <FlaskConical size={14} /> },
             ]}
           />
