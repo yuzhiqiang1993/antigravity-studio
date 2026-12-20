@@ -26,6 +26,7 @@ const (
 	SyncStateFileName            = "sync_state.v1.json"
 	ControlStateFileName         = "control.json"
 	GoAppLockFileName            = "app-go.lock" // Go 版单实例锁文件名
+	TelemetryIDFileName          = ".studio_install_id"
 )
 
 // AppDataPaths 统一跨平台存储路径解析器
@@ -121,6 +122,11 @@ func (p *AppDataPaths) DeepStatsCacheFile() string {
 // ExchangeRateCacheFile 返回 exchange_rate_cache.json 绝对路径
 func (p *AppDataPaths) ExchangeRateCacheFile() string {
 	return filepath.Join(p.RootDir(), "exchange_rate_cache.json")
+}
+
+// TelemetryIDFile 返回匿名安装实例标识文件路径（不含任何个人或账号信息）。
+func (p *AppDataPaths) TelemetryIDFile() string {
+	return filepath.Join(p.RootDir(), TelemetryIDFileName)
 }
 
 // PricingCatalogFile 返回 Studio 主目录下的 pricing_catalog.json 绝对路径

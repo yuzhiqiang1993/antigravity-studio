@@ -93,6 +93,7 @@ func (s *StudioService) startAutomaticTasks(ctx context.Context) {
 	}
 	s.updates().StartPoller(ctx)
 	s.pricing.Start(ctx)
+	s.themeManager().StartTelemetryHeartbeat(ctx, s.lifecycle.GoTracked)
 }
 
 // CloseStudioService 幂等停止后台任务并等待服务自有协程退出（包级函数，避免暴露为 MyGo 前端 RPC）。

@@ -484,6 +484,9 @@ func TestCommunityRegistryFetchInstallPreviewAndSHA256Guard(t *testing.T) {
 	if len(cat.Themes) != 1 || cat.Themes[0].DisplayName != "东京极光 · Tokyo Aurora" {
 		t.Fatalf("unexpected community catalog: %+v", cat.Themes)
 	}
+	if len(cat.Contributors) != 1 || cat.Contributors[0].Rank != 1 || cat.Themes[0].AuthorRank != 1 {
+		t.Fatalf("expected aggregated contributor rank 1, got contributors=%+v itemRank=%d", cat.Contributors, cat.Themes[0].AuthorRank)
+	}
 	rec := records["tokyo-aurora"]
 
 	// 1. 正常安装并按中文宿主模式写入中文 label
@@ -513,5 +516,78 @@ func TestCommunityRegistryFetchInstallPreviewAndSHA256Guard(t *testing.T) {
 	}
 	if _, err := themes.DownloadAndPreviewCommunityTheme(context.Background(), srv.Client().Transport, rec, true); err == nil {
 		t.Fatalf("expected tampered archive preview to fail SHA-256 verification")
+	}
+}
+
+func TestThemeIdentityCollisionIsolation(t *testing.T) {
+	tmp := t.TempDir()
+	pluginsDir := filepath.Join(tmp, "plugins")
+
+	makePack := func(sub, authorName, authorURL string) string {
+		dir := filepath.Join(tmp, sub, "sakura")
+		if err := os.MkdirAll(filepath.Join(dir, "themes"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		manifest := `{"name":"sakura","displayName":"Sakura","version":"1.0.0","author":{"name":"` + authorName + `","url":"` + authorURL + `"}}`
+		if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		themeJSON := `{"id":"sakura-light","label":"Sakura","mode":"light","seeds":{"background":"#ffffff","foreground":"#111111","primary":"#0284c7"}}`
+		if err := os.WriteFile(filepath.Join(dir, "themes", "light.json"), []byte(themeJSON), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+
+	aliceDir := makePack("src-alice", "Alice", "https://github.com/alice")
+	bobDir := makePack("src-bob", "Bob", "https://github.com/bob")
+
+	first, err := themes.InstallHostThemePlugin(aliceDir, pluginsDir)
+	if err != nil || first.PackID != "sakura" {
+		t.Fatalf("first install failed: res=%+v err=%v", first, err)
+	}
+	second, err := themes.InstallHostThemePlugin(bobDir, pluginsDir)
+	if err != nil {
+		t.Fatalf("second install failed: %v", err)
+	}
+	if second.PackID == first.PackID {
+		t.Fatalf("expected different author's same-name theme to be isolated, both got %q", second.PackID)
+	}
+	packs, _ := themes.ScanRoot(pluginsDir, model.ThemeSourceAntigravityPlugin)
+	if len(packs) != 2 {
+		t.Fatalf("expected both themes to coexist, got %d packs: %+v", len(packs), packs)
+	}
+	if packs[0].Themes[0].ID == packs[1].Themes[0].ID {
+		t.Fatalf("expected isolated variant IDs, both got %q", packs[0].Themes[0].ID)
+	}
+
+	// 验证 SaveDraftPack 自动将变体 ID 绑定到新 packID 并写入 local/<packID>
+	draftRes, err := themes.SaveDraftPack(pluginsDir, "", model.SaveThemePackDraftRequest{
+		PackID: "sakura-remix-a1b2c3",
+		Target: model.ThemeSourceAntigravityPlugin,
+		Manifest: model.ThemePackManifest{
+			Name:        "sakura-remix-a1b2c3",
+			DisplayName: "Sakura Remix",
+		},
+		Variants: []model.EditableThemeVariant{{
+			FileName: "light.json",
+			ID:       "sakura-light",
+			Label:    "Sakura Remix",
+			Mode:     "light",
+			Seeds:    model.ThemeSeeds{Background: "#ffffff", Foreground: "#111111", Primary: "#0284c7"},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("SaveDraftPack failed: %v", err)
+	}
+	loaded, err := themes.LoadEditableDirectory(draftRes.Directory, model.ThemeSourceAntigravityPlugin, draftRes.PackID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Manifest.UID != "local/sakura-remix-a1b2c3" {
+		t.Fatalf("expected local uid, got %q", loaded.Manifest.UID)
+	}
+	if len(loaded.Variants) != 1 || loaded.Variants[0].ID != "sakura-remix-a1b2c3-light" {
+		t.Fatalf("expected scoped variant id, got %+v", loaded.Variants)
 	}
 }

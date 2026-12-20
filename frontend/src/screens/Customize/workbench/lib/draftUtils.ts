@@ -5,7 +5,7 @@ import type {
   ThemeSyntax,
   ThemeWallpaperSpec,
 } from '../../../../types/ipc';
-import type { ThemeDraftSnapshot } from '../../../../stores/useThemeWorkbenchStore';
+import { allocateUniquePackId, type ThemeDraftSnapshot } from '../../../../stores/useThemeWorkbenchStore';
 import {
   contrastRatioHex,
   ensureContrast,
@@ -51,12 +51,16 @@ export interface OfficialContrastItem {
   bgHex: string;
 }
 
-/** 创建一套严格符合官方 /theme 规范的空白起手主题草稿（无多余扩展字段）。 */
-export function createBlankDraftSnapshot(mode: 'dark' | 'light' = 'dark'): ThemeDraftSnapshot {
+/** 创建一套严格符合官方 /theme 规范的空白起手主题草稿（自动分配不冲突的唯一 packId 与本地 UID）。 */
+export function createBlankDraftSnapshot(
+  mode: 'dark' | 'light' = 'dark',
+  existingIds: Iterable<string> = [],
+): ThemeDraftSnapshot {
   const isDark = mode === 'dark';
+  const packId = allocateUniquePackId('custom-theme', existingIds);
   const variant: EditableThemeVariant = {
     file_name: `${mode}.json`,
-    id: `custom-host-theme-${mode}`,
+    id: `${packId}-${mode}`,
     label: 'Custom Host Theme',
     mode,
     seeds: isDark
@@ -120,12 +124,14 @@ export function createBlankDraftSnapshot(mode: 'dark' | 'light' = 'dark'): Theme
     wallpapers: {},
   };
   return {
-    packId: 'custom-host-theme',
+    packId,
     sourcePackId: '',
     sourceType: '',
     readOnly: false,
     manifest: {
-      name: 'custom-host-theme',
+      name: packId,
+      uid: `local/${packId}`,
+      slug: packId,
       display_name: '我的主题',
       description: '自定义 Antigravity 主题。',
       version: '1.0.0',

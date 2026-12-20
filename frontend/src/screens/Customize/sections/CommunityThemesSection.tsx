@@ -1,20 +1,28 @@
-import React from 'react';
-import type { CommunityThemeItem, ThemePackSummary } from '../../../types';
+import React, { useMemo } from 'react';
+import type { CommunityThemeContributor, CommunityThemeItem, ThemePackSummary } from '../../../types';
 import { useTranslation } from '../../../i18n';
 import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioInlineAlert } from '../../../components/ui/StudioInlineAlert';
 import { HostThemeCard } from '../components/HostThemeCard';
 import { CommunityThemeCard } from '../components/CommunityThemeCard';
+import { CreatorLeaderboardBar, type DiscoverSortMode } from '../components/CreatorLeaderboardBar';
 import type { ThemeWorkbenchController } from '../workbench/hooks/useThemeWorkbench';
 
 interface DiscoverThemesViewProps {
   builtinPacks: ThemePackSummary[];
   communityThemes: CommunityThemeItem[];
+  liveDownloads: Record<string, number>;
+  contributors: CommunityThemeContributor[];
+  selectedAuthorId: string | null;
+  sortMode: DiscoverSortMode;
+  submitUrl: string;
   hasAnyCommunity: boolean;
   loading: boolean;
   errorMsg: string;
   hasFilter: boolean;
   controller: ThemeWorkbenchController;
+  onSelectAuthor: (authorId: string | null) => void;
+  onSortModeChange: (mode: DiscoverSortMode) => void;
   onRetry: () => void;
   onResetFilters: () => void;
 }
@@ -38,27 +46,45 @@ function SkeletonCards({ count }: { count: number }) {
   );
 }
 
+function sortCommunityThemes(themes: CommunityThemeItem[], sortMode: DiscoverSortMode): CommunityThemeItem[] {
+  if (sortMode !== 'popular') return themes;
+  return [...themes].sort((a, b) => {
+    const dlDiff = (b.downloads ?? 0) - (a.downloads ?? 0);
+    if (dlDiff !== 0) return dlDiff;
+    const dualDiff = Number(b.has_light && b.has_dark) - Number(a.has_light && a.has_dark);
+    if (dualDiff !== 0) return dualDiff;
+    return (a.author_rank || 999) - (b.author_rank || 999);
+  });
+}
+
 /**
- * 主题广场视图：将 Studio 内置品牌主题置顶与 antigravity-themes 社区主题合并在同一网格内，
- * 支持统一筛选、远程懒加载、离线容灾与一键预览/安装。
+ * 主题广场视图：顶部紧凑创作者榜 + Studio 内置品牌主题置顶与 antigravity-themes 社区主题合并网格。
  */
-export const DiscoverThemesView: React.FC<DiscoverThemesViewProps> = ({
-  builtinPacks,
-  communityThemes,
-  hasAnyCommunity,
-  loading,
-  errorMsg,
-  hasFilter,
-  controller,
-  onRetry,
-  onResetFilters,
-}) => {
+export const DiscoverThemesView: React.FC<DiscoverThemesViewProps> = (props) => {
+  const {
+    builtinPacks, communityThemes, liveDownloads, contributors, selectedAuthorId, sortMode,
+    submitUrl, hasAnyCommunity, loading, errorMsg, hasFilter, controller,
+    onSelectAuthor, onSortModeChange, onRetry, onResetFilters,
+  } = props;
   const { s } = useTranslation();
-  const totalVisible = builtinPacks.length + communityThemes.length;
+
+  const orderedCommunity = useMemo(() => sortCommunityThemes(communityThemes, sortMode), [communityThemes, sortMode]);
+  const showBuiltin = !selectedAuthorId && builtinPacks.length > 0;
+  const totalVisible = (showBuiltin ? builtinPacks.length : 0) + orderedCommunity.length;
   const showSkeletons = loading && !hasAnyCommunity;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5">
+      <CreatorLeaderboardBar
+        contributors={contributors}
+        selectedAuthorId={selectedAuthorId}
+        sortMode={sortMode}
+        submitUrl={submitUrl}
+        onSelectAuthor={onSelectAuthor}
+        onSortModeChange={onSortModeChange}
+        onOpenExternal={controller.openExternalUrl}
+      />
+
       {errorMsg && (
         <StudioInlineAlert
           variant={hasAnyCommunity ? 'warning' : 'error'}
@@ -75,31 +101,38 @@ export const DiscoverThemesView: React.FC<DiscoverThemesViewProps> = ({
 
       {totalVisible > 0 || showSkeletons ? (
         <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-2 @5xl:grid-cols-3">
-          {builtinPacks.map((pack) => (
-            <HostThemeCard
-              key={`${pack.source}:${pack.pack_id}`}
-              pack={pack}
-              busyKey={controller.busyKey}
-              onPreview={(p) => void controller.openPackInWorkbench(p)}
-              onInstallToHost={(p) => void controller.installPackToHost(p)}
-              onExportArchive={(p) => void controller.exportPackArchive(p)}
-              onRevealDir={controller.revealDirectory}
-              onUninstall={controller.uninstallHostTheme}
-            />
-          ))}
+          {showBuiltin &&
+            builtinPacks.map((pack) => {
+              const uidKey = (pack.uid || `yuzhiqiang1993/${pack.pack_id}`).toLowerCase();
+              return (
+                <HostThemeCard
+                  key={`${pack.source}:${pack.pack_id}`}
+                  pack={pack}
+                  downloads={liveDownloads[uidKey] ?? 0}
+                  busyKey={controller.busyKey}
+                  onPreview={(p) => void controller.openPackInWorkbench(p)}
+                  onInstallToHost={(p) => void controller.installPackToHost(p)}
+                  onExportArchive={(p) => void controller.exportPackArchive(p)}
+                  onRevealDir={controller.revealDirectory}
+                  onUninstall={controller.uninstallHostTheme}
+                  onOpenExternal={controller.openExternalUrl}
+                />
+              );
+            })}
 
-          {communityThemes.map((item) => (
+          {orderedCommunity.map((item) => (
             <CommunityThemeCard
-              key={item.id}
+              key={item.uid || item.id}
               item={item}
               busyKey={controller.busyKey}
               onPreview={(target) => void controller.previewCommunityTheme(target)}
               onInstall={(target) => void controller.installCommunityTheme(target)}
               onOpenExternal={controller.openExternalUrl}
+              onFilterByAuthor={(authorId) => onSelectAuthor(selectedAuthorId === authorId ? null : authorId)}
             />
           ))}
 
-          {showSkeletons && <SkeletonCards count={Math.max(2, 6 - builtinPacks.length)} />}
+          {showSkeletons && <SkeletonCards count={Math.max(2, 6 - (showBuiltin ? builtinPacks.length : 0))} />}
         </div>
       ) : (
         <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-[var(--md-sys-color-outline-variant)] px-6 py-12 text-center">

@@ -123,6 +123,8 @@ func (r *ThemeRepositoryField) UnmarshalJSON(data []byte) error {
 // ThemePackManifest 对应规范化后的 plugin.json 元信息。
 type ThemePackManifest struct {
 	Name        string   `json:"name"`
+	UID         string   `json:"uid,omitempty"`
+	Slug        string   `json:"slug,omitempty"`
 	DisplayName string   `json:"display_name"`
 	Description string   `json:"description,omitempty"`
 	Version     string   `json:"version,omitempty"`
@@ -227,27 +229,31 @@ type ThemeVariant struct {
 
 // ThemePackSummary 主题包轻量索引项（仅对 <= 64 KiB SVG 或 <= 260 KiB 轻量位图内联封面，杜绝大图进入列表）。
 type ThemePackSummary struct {
-	Source          string                `json:"source"`
-	PackID          string                `json:"pack_id"`
-	Name            string                `json:"name"`
-	DisplayName     string                `json:"display_name"`
-	Description     string                `json:"description,omitempty"`
-	Version         string                `json:"version,omitempty"`
-	AuthorName      string                `json:"author_name,omitempty"`
-	AuthorURL       string                `json:"author_url,omitempty"`
-	Homepage        string                `json:"homepage,omitempty"`
-	Repository      string                `json:"repository,omitempty"`
-	Tags            []string              `json:"tags,omitempty"`
-	Directory       string                `json:"directory"`
-	HasDark         bool                  `json:"has_dark"`
-	HasLight        bool                  `json:"has_light"`
-	HasWallpaper    bool                  `json:"has_wallpaper"`
-	InstalledInApp  bool                  `json:"installed_in_app"`
-	CanUninstall    bool                  `json:"can_uninstall"`
-	CoverDataURL    string                `json:"cover_data_url,omitempty"`
-	CoverRendering  string                `json:"cover_rendering,omitempty"`
-	CoverBackground string                `json:"cover_background,omitempty"`
-	Themes          []ThemeVariantSummary `json:"themes"`
+	Source           string                `json:"source"`
+	PackID           string                `json:"pack_id"`
+	UID              string                `json:"uid,omitempty"`
+	Slug             string                `json:"slug,omitempty"`
+	Name             string                `json:"name"`
+	DisplayName      string                `json:"display_name"`
+	Description      string                `json:"description,omitempty"`
+	Version          string                `json:"version,omitempty"`
+	AuthorName       string                `json:"author_name,omitempty"`
+	AuthorURL        string                `json:"author_url,omitempty"`
+	Homepage         string                `json:"homepage,omitempty"`
+	Repository       string                `json:"repository,omitempty"`
+	Tags             []string              `json:"tags,omitempty"`
+	Directory        string                `json:"directory"`
+	HasDark          bool                  `json:"has_dark"`
+	HasLight         bool                  `json:"has_light"`
+	HasWallpaper     bool                  `json:"has_wallpaper"`
+	InstalledInApp   bool                  `json:"installed_in_app"`
+	InstalledVersion string                `json:"installed_version,omitempty"`
+	HasUpdate        bool                  `json:"has_update,omitempty"`
+	CanUninstall     bool                  `json:"can_uninstall"`
+	CoverDataURL     string                `json:"cover_data_url,omitempty"`
+	CoverRendering   string                `json:"cover_rendering,omitempty"`
+	CoverBackground  string                `json:"cover_background,omitempty"`
+	Themes           []ThemeVariantSummary `json:"themes"`
 }
 
 // ThemeCatalogSnapshot 汇总本地与 Antigravity 插件中发现的全部可插拔主题包。
@@ -398,41 +404,67 @@ type ThemeDirWatchResult struct {
 	Pack        *EditableThemePack `json:"pack,omitempty"`
 }
 
-// CommunityThemeItem 描述公开社区主题仓库（antigravity-themes）中的单个主题条目。
-type CommunityThemeItem struct {
-	ID              string                `json:"id"`
-	Name            string                `json:"name"`
-	DisplayName     string                `json:"display_name"`
-	Description     string                `json:"description,omitempty"`
-	Version         string                `json:"version,omitempty"`
-	AuthorName      string                `json:"author_name,omitempty"`
-	AuthorURL       string                `json:"author_url,omitempty"`
-	Homepage        string                `json:"homepage,omitempty"`
-	Repository      string                `json:"repository,omitempty"`
-	Tags            []string              `json:"tags,omitempty"`
-	HasLight        bool                  `json:"has_light"`
-	HasDark         bool                  `json:"has_dark"`
-	HasWallpaper    bool                  `json:"has_wallpaper"`
-	InstalledInApp  bool                  `json:"installed_in_app"`
-	CoverURL        string                `json:"cover_url,omitempty"`
-	CoverFallback   string                `json:"cover_fallback_url,omitempty"`
-	CoverRendering  string                `json:"cover_rendering,omitempty"`
-	CoverBackground string                `json:"cover_background,omitempty"`
-	ArchiveURL      string                `json:"archive_url,omitempty"`
-	ArchiveFallback string                `json:"archive_fallback_url,omitempty"`
-	SHA256          string                `json:"sha256,omitempty"`
-	SizeBytes       int64                 `json:"size_bytes,omitempty"`
-	Variants        []ThemeVariantSummary `json:"variants"`
+// CommunityThemeContributor 描述公开社区主题仓库的创作者排行榜条目。
+type CommunityThemeContributor struct {
+	Rank       int      `json:"rank"`
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	GitHub     string   `json:"github,omitempty"`
+	URL        string   `json:"url,omitempty"`
+	AvatarURL  string   `json:"avatar_url,omitempty"`
+	ThemeCount int      `json:"theme_count"`
+	Downloads  int64    `json:"downloads,omitempty"`
+	Score      int64    `json:"score"`
+	Themes     []string `json:"themes"`
 }
 
-// CommunityThemeCatalog 汇总远程社区主题广场的拉取结果与仓库元数据。
+// CommunityThemeItem 描述公开社区主题仓库（antigravity-themes）中的单个主题条目。
+type CommunityThemeItem struct {
+	ID               string                `json:"id"`
+	UID              string                `json:"uid,omitempty"`
+	Slug             string                `json:"slug,omitempty"`
+	LegacyID         string                `json:"legacy_id,omitempty"`
+	AuthorKey        string                `json:"author_key,omitempty"`
+	Name             string                `json:"name"`
+	DisplayName      string                `json:"display_name"`
+	Description      string                `json:"description,omitempty"`
+	Version          string                `json:"version,omitempty"`
+	AuthorName       string                `json:"author_name,omitempty"`
+	AuthorURL        string                `json:"author_url,omitempty"`
+	AuthorGitHub     string                `json:"author_github,omitempty"`
+	AuthorAvatar     string                `json:"author_avatar,omitempty"`
+	AuthorRank       int                   `json:"author_rank,omitempty"`
+	Homepage         string                `json:"homepage,omitempty"`
+	Repository       string                `json:"repository,omitempty"`
+	Tags             []string              `json:"tags,omitempty"`
+	HasLight         bool                  `json:"has_light"`
+	HasDark          bool                  `json:"has_dark"`
+	HasWallpaper     bool                  `json:"has_wallpaper"`
+	InstalledInApp   bool                  `json:"installed_in_app"`
+	InstalledVersion string                `json:"installed_version,omitempty"`
+	HasUpdate        bool                  `json:"has_update,omitempty"`
+	CoverURL         string                `json:"cover_url,omitempty"`
+	CoverFallback    string                `json:"cover_fallback_url,omitempty"`
+	CoverRendering   string                `json:"cover_rendering,omitempty"`
+	CoverBackground  string                `json:"cover_background,omitempty"`
+	ArchiveURL       string                `json:"archive_url,omitempty"`
+	ArchiveFallback  string                `json:"archive_fallback_url,omitempty"`
+	SHA256           string                `json:"sha256,omitempty"`
+	SizeBytes        int64                 `json:"size_bytes,omitempty"`
+	Downloads        int64                 `json:"downloads,omitempty"`
+	Variants         []ThemeVariantSummary `json:"variants"`
+}
+
+// CommunityThemeCatalog 汇总远程社区主题广场的拉取结果、仓库元数据与创作者榜。
 type CommunityThemeCatalog struct {
-	Repository  string               `json:"repository"`
-	SubmitURL   string               `json:"submit_url"`
-	SourceBase  string               `json:"source_base,omitempty"`
-	GeneratedAt string               `json:"generated_at,omitempty"`
-	FetchedAt   string               `json:"fetched_at,omitempty"`
-	FromCache   bool                 `json:"from_cache,omitempty"`
-	Error       string               `json:"error,omitempty"`
-	Themes      []CommunityThemeItem `json:"themes"`
+	Repository    string                      `json:"repository"`
+	SubmitURL     string                      `json:"submit_url"`
+	SourceBase    string                      `json:"source_base,omitempty"`
+	GeneratedAt   string                      `json:"generated_at,omitempty"`
+	FetchedAt     string                      `json:"fetched_at,omitempty"`
+	FromCache     bool                        `json:"from_cache,omitempty"`
+	Error         string                      `json:"error,omitempty"`
+	LiveDownloads map[string]int64            `json:"live_downloads,omitempty"`
+	Contributors  []CommunityThemeContributor `json:"contributors,omitempty"`
+	Themes        []CommunityThemeItem        `json:"themes"`
 }

@@ -24,6 +24,7 @@ import { StudioIconButton } from '../../../components/ui/StudioIconButton';
 import { StudioInlineAlert } from '../../../components/ui/StudioInlineAlert';
 import { StudioSegmented, type StudioSegmentedOption } from '../../../components/ui/StudioSegmented';
 import { HostThemeCard } from '../components/HostThemeCard';
+import type { DiscoverSortMode } from '../components/CreatorLeaderboardBar';
 import { DiscoverThemesView } from './CommunityThemesSection';
 import type { ThemeWorkbenchController } from '../workbench/hooks/useThemeWorkbench';
 
@@ -38,7 +39,7 @@ function matchesMode(item: { has_light: boolean; has_dark: boolean }, filter: Th
 
 function matchesPackQuery(pack: ThemePackSummary, q: string): boolean {
   if (!q) return true;
-  const hay = [pack.display_name, pack.pack_id, pack.description, pack.author_name, ...(pack.tags ?? [])]
+  const hay = [pack.display_name, pack.pack_id, pack.uid, pack.slug, pack.description, pack.author_name, ...(pack.tags ?? [])]
     .filter(Boolean)
     .join(' ')
     .toLowerCase();
@@ -47,11 +48,26 @@ function matchesPackQuery(pack: ThemePackSummary, q: string): boolean {
 
 function matchesCommunityQuery(item: CommunityThemeItem, q: string): boolean {
   if (!q) return true;
-  const hay = [item.display_name, item.id, item.description, item.author_name, ...(item.tags ?? [])]
+  const hay = [
+    item.display_name,
+    item.id,
+    item.uid,
+    item.slug,
+    item.description,
+    item.author_name,
+    item.author_github,
+    ...(item.tags ?? []),
+  ]
     .filter(Boolean)
     .join(' ')
     .toLowerCase();
   return hay.includes(q);
+}
+
+function matchesSelectedAuthor(item: CommunityThemeItem, authorId: string | null): boolean {
+  if (!authorId) return true;
+  const key = (item.author_key || item.author_github || item.author_name || 'community').toLowerCase();
+  return key === authorId;
 }
 
 interface CommandBarProps {
@@ -217,6 +233,7 @@ function HostThemesCommandBar(props: CommandBarProps) {
 
 function PackGridView({
   packs,
+  communityByUid,
   totalCount,
   isInstalledTab,
   hasFilter,
@@ -226,6 +243,7 @@ function PackGridView({
   onResetFilters,
 }: {
   packs: ThemePackSummary[];
+  communityByUid: Map<string, CommunityThemeItem>;
   totalCount: number;
   isInstalledTab: boolean;
   hasFilter: boolean;
@@ -239,18 +257,26 @@ function PackGridView({
   if (packs.length > 0) {
     return (
       <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-2 @5xl:grid-cols-3">
-        {packs.map((pack) => (
-          <HostThemeCard
-            key={`${pack.source}:${pack.pack_id}`}
-            pack={pack}
-            busyKey={controller.busyKey}
-            onPreview={(p) => void controller.openPackInWorkbench(p)}
-            onInstallToHost={(p) => void controller.installPackToHost(p)}
-            onExportArchive={(p) => void controller.exportPackArchive(p)}
-            onRevealDir={controller.revealDirectory}
-            onUninstall={controller.uninstallHostTheme}
-          />
-        ))}
+        {packs.map((pack) => {
+          const matchedCommunity =
+            (pack.uid && communityByUid.get(pack.uid.toLowerCase())) ||
+            communityByUid.get(pack.pack_id.toLowerCase());
+          return (
+            <HostThemeCard
+              key={`${pack.source}:${pack.uid || pack.pack_id}`}
+              pack={pack}
+              communityUpdate={matchedCommunity}
+              busyKey={controller.busyKey}
+              onPreview={(p) => void controller.openPackInWorkbench(p)}
+              onInstallToHost={(p) => void controller.installPackToHost(p)}
+              onUpdateFromCommunity={(item) => void controller.installCommunityTheme(item)}
+              onExportArchive={(p) => void controller.exportPackArchive(p)}
+              onRevealDir={controller.revealDirectory}
+              onUninstall={controller.uninstallHostTheme}
+              onOpenExternal={controller.openExternalUrl}
+            />
+          );
+        })}
       </div>
     );
   }
@@ -294,6 +320,8 @@ function useHostThemesState() {
   const [view, setView] = useState<HostThemeViewId>('installed');
   const [query, setQuery] = useState('');
   const [modeFilter, setModeFilter] = useState<ThemeModeFilter>('all');
+  const [selectedAuthorId, setSelectedAuthorId] = useState<string | null>(null);
+  const [sortMode, setSortMode] = useState<DiscoverSortMode>('featured');
   const userTouchedViewRef = useRef(false);
 
   useEffect(() => {
@@ -305,6 +333,7 @@ function useHostThemesState() {
   const builtinPresets = useMemo(() => packs.filter((p) => p.source === 'preset'), [packs]);
   const legacyLocalPacks = useMemo(() => packs.filter((p) => p.source === 'pack'), [packs]);
   const communityThemes = communityCatalog?.themes ?? [];
+  const contributors = communityCatalog?.contributors ?? [];
 
   useEffect(() => {
     if (catalog && !userTouchedViewRef.current && installedPlugins.length === 0) setView('discover');
@@ -324,8 +353,14 @@ function useHostThemesState() {
     [builtinPresets, modeFilter, trimmedQuery],
   );
   const visibleCommunity = useMemo(
-    () => communityThemes.filter((item) => matchesMode(item, modeFilter) && matchesCommunityQuery(item, trimmedQuery)),
-    [communityThemes, modeFilter, trimmedQuery],
+    () =>
+      communityThemes.filter(
+        (item) =>
+          matchesMode(item, modeFilter) &&
+          matchesCommunityQuery(item, trimmedQuery) &&
+          matchesSelectedAuthor(item, selectedAuthorId),
+      ),
+    [communityThemes, modeFilter, selectedAuthorId, trimmedQuery],
   );
   const visibleLocal = useMemo(
     () => legacyLocalPacks.filter((p) => matchesMode(p, modeFilter) && matchesPackQuery(p, trimmedQuery)),
@@ -342,17 +377,22 @@ function useHostThemesState() {
     view,
     query,
     modeFilter,
-    hasFilter: trimmedQuery !== '' || modeFilter !== 'all',
+    selectedAuthorId,
+    sortMode,
+    hasFilter: trimmedQuery !== '' || modeFilter !== 'all' || selectedAuthorId !== null,
     installedPlugins,
     builtinPresets,
     legacyLocalPacks,
     communityThemes,
+    contributors,
     visibleInstalled,
     visibleBuiltin,
     visibleCommunity,
     visibleLocal,
     setQuery,
     setModeFilter,
+    setSelectedAuthorId,
+    setSortMode,
     setView: (next: HostThemeViewId) => {
       userTouchedViewRef.current = true;
       setView(next);
@@ -360,6 +400,7 @@ function useHostThemesState() {
     resetFilters: () => {
       setQuery('');
       setModeFilter('all');
+      setSelectedAuthorId(null);
     },
   };
 }
@@ -376,6 +417,16 @@ export const HostThemesSection: React.FC<{ controller: ThemeWorkbenchController 
   const submitUrl =
     st.communityCatalog?.submit_url ||
     'https://github.com/yuzhiqiang1993/antigravity-themes/issues/new?template=submit-theme.yml';
+
+  const communityByUid = useMemo(() => {
+    const map = new Map<string, CommunityThemeItem>();
+    for (const item of st.communityThemes) {
+      if (item.uid) map.set(item.uid.toLowerCase(), item);
+      map.set(item.id.toLowerCase(), item);
+      if (item.legacy_id) map.set(item.legacy_id.toLowerCase(), item);
+    }
+    return map;
+  }, [st.communityThemes]);
 
   const handleRefreshAll = () => {
     void st.fetchCatalog();
@@ -420,17 +471,25 @@ export const HostThemesSection: React.FC<{ controller: ThemeWorkbenchController 
         <DiscoverThemesView
           builtinPacks={st.visibleBuiltin}
           communityThemes={st.visibleCommunity}
+          liveDownloads={st.communityCatalog?.live_downloads ?? {}}
+          contributors={st.contributors}
+          selectedAuthorId={st.selectedAuthorId}
+          sortMode={st.sortMode}
+          submitUrl={submitUrl}
           hasAnyCommunity={st.communityThemes.length > 0}
           loading={st.communityLoading}
           errorMsg={st.communityCatalog?.error || ''}
           hasFilter={st.hasFilter}
           controller={controller}
+          onSelectAuthor={st.setSelectedAuthorId}
+          onSortModeChange={st.setSortMode}
           onRetry={() => void st.fetchCommunityCatalog(true)}
           onResetFilters={st.resetFilters}
         />
       ) : (
         <PackGridView
           packs={st.view === 'local' ? st.visibleLocal : st.visibleInstalled}
+          communityByUid={communityByUid}
           totalCount={st.view === 'local' ? st.legacyLocalPacks.length : st.installedPlugins.length}
           isInstalledTab={st.view === 'installed'}
           hasFilter={st.hasFilter}

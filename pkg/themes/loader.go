@@ -15,6 +15,8 @@ import (
 
 type rawPluginManifest struct {
 	Name        string                     `json:"name"`
+	StudioUID   string                     `json:"studioUid"`
+	StudioSlug  string                     `json:"studioSlug"`
 	DisplayName string                     `json:"displayName"`
 	Description string                     `json:"description"`
 	Version     string                     `json:"version"`
@@ -337,6 +339,8 @@ func parseManifestBytes(
 	}
 	manifest := model.ThemePackManifest{
 		Name:        name,
+		UID:         NormalizeThemeUID(raw.StudioUID),
+		Slug:        SanitizePackID(raw.StudioSlug),
 		DisplayName: display,
 		Description: strings.TrimSpace(raw.Description),
 		Version:     strings.TrimSpace(raw.Version),
@@ -446,6 +450,8 @@ func buildPackSummary(
 	summary := model.ThemePackSummary{
 		Source:      source,
 		PackID:      packID,
+		UID:         manifest.UID,
+		Slug:        manifest.Slug,
 		Name:        manifest.Name,
 		DisplayName: manifest.DisplayName,
 		Description: manifest.Description,

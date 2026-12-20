@@ -79,23 +79,43 @@ func (s *Service) ListThemes() model.ThemeCatalogSnapshot {
 		themes.LocalizePresetSummary(&packs[i], studioZH)
 	}
 	localPacks, localWarnings := themes.ScanRoot(themesDir, model.ThemeSourcePack)
-	installedInApp := make(map[string]bool)
+	installedByID := make(map[string]model.ThemePackSummary)
+	installedByUID := make(map[string]model.ThemePackSummary)
 	if discoverPlugins {
 		pluginPacks, pluginWarnings := themes.ScanRoot(pluginsDir, model.ThemeSourceAntigravityPlugin)
 		for i := range pluginPacks {
 			pluginPacks[i].InstalledInApp = true
-			installedInApp[strings.ToLower(pluginPacks[i].PackID)] = true
+			installedByID[strings.ToLower(pluginPacks[i].PackID)] = pluginPacks[i]
+			if uid := themes.NormalizeThemeUID(pluginPacks[i].UID); uid != "" {
+				installedByUID[uid] = pluginPacks[i]
+			}
 		}
 		packs = append(packs, pluginPacks...)
 		warnings = append(warnings, pluginWarnings...)
 	}
+	matchInstalled := func(p *model.ThemePackSummary) {
+		uid := themes.NormalizeThemeUID(p.UID)
+		if uid != "" {
+			if inst, ok := installedByUID[uid]; ok {
+				p.InstalledInApp = true
+				p.InstalledVersion = inst.Version
+				p.HasUpdate = themes.CompareThemeVersions(p.Version, inst.Version) > 0
+				return
+			}
+		}
+		if inst, ok := installedByID[strings.ToLower(p.PackID)]; ok {
+			p.InstalledInApp = true
+			p.InstalledVersion = inst.Version
+			p.HasUpdate = themes.CompareThemeVersions(p.Version, inst.Version) > 0
+		}
+	}
 	for i := range packs {
 		if packs[i].Source == model.ThemeSourcePreset {
-			packs[i].InstalledInApp = installedInApp[strings.ToLower(packs[i].PackID)]
+			matchInstalled(&packs[i])
 		}
 	}
 	for i := range localPacks {
-		localPacks[i].InstalledInApp = installedInApp[strings.ToLower(localPacks[i].PackID)]
+		matchInstalled(&localPacks[i])
 	}
 	packs = append(packs, localPacks...)
 	warnings = append(warnings, localWarnings...)
@@ -203,6 +223,7 @@ func (s *Service) ExportToAntigravity(source, packID string) (model.ThemeExportT
 		if err != nil {
 			return model.ThemeExportToAppResult{}, err
 		}
+		s.reportCommunityInstallAsync("yuzhiqiang1993/"+res.PackID, res.PackID)
 		s.notifyChanged()
 		return res, nil
 	}

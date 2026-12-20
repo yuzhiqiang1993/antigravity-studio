@@ -41,13 +41,13 @@ func (s *Service) ListCommunityThemes(force bool) model.CommunityThemeCatalog {
 	return s.decorateCommunityCatalog(catalog)
 }
 
-// InstallCommunityTheme 按 ID 从社区仓库下载 .agtheme、校验 SHA-256 并安全安装到 Antigravity 插件目录。
+// InstallCommunityTheme 按唯一 ID 或 UID 从社区仓库下载 .agtheme、校验 SHA-256 并安全安装到 Antigravity 插件目录。
 func (s *Service) InstallCommunityTheme(themeID string) (model.ThemePackActionResult, error) {
-	cleanID := themes.SanitizePackID(themeID)
-	if cleanID == "" {
+	lookupKey := normalizeCommunityLookupKey(themeID)
+	if lookupKey == "" {
 		return model.ThemePackActionResult{}, fmt.Errorf("无效的社区主题 ID %q", themeID)
 	}
-	rec, err := s.resolveCommunityRecord(cleanID)
+	rec, err := s.resolveCommunityRecord(lookupKey)
 	if err != nil {
 		return model.ThemePackActionResult{}, err
 	}
@@ -61,17 +61,18 @@ func (s *Service) InstallCommunityTheme(themeID string) (model.ThemePackActionRe
 	if err != nil {
 		return model.ThemePackActionResult{}, err
 	}
+	s.reportCommunityInstallAsync(rec.Item.UID, res.PackID)
 	s.notifyChanged()
 	return res, nil
 }
 
 // PreviewCommunityTheme 下载社区 .agtheme 并在隔离临时目录中加载为完整可编辑结构，供 1:1 主题工坊试看或二创。
 func (s *Service) PreviewCommunityTheme(themeID string) (model.EditableThemePack, error) {
-	cleanID := themes.SanitizePackID(themeID)
-	if cleanID == "" {
+	lookupKey := normalizeCommunityLookupKey(themeID)
+	if lookupKey == "" {
 		return model.EditableThemePack{}, fmt.Errorf("无效的社区主题 ID %q", themeID)
 	}
-	rec, err := s.resolveCommunityRecord(cleanID)
+	rec, err := s.resolveCommunityRecord(lookupKey)
 	if err != nil {
 		return model.EditableThemePack{}, err
 	}
@@ -134,18 +135,37 @@ func (s *Service) loadCommunityRegistry(
 	return catalog, records, nil
 }
 
+func normalizeCommunityLookupKey(raw string) string {
+	if uid := themes.NormalizeThemeUID(raw); uid != "" {
+		return uid
+	}
+	return themes.SanitizePackID(raw)
+}
+
 func (s *Service) decorateCommunityCatalog(catalog model.CommunityThemeCatalog) model.CommunityThemeCatalog {
 	out := cloneCommunityCatalog(catalog)
 	if s.Paths == nil || len(out.Themes) == 0 {
 		return out
 	}
-	installed := make(map[string]bool)
+	installedByUID := make(map[string]model.ThemePackSummary)
+	installedByPackID := make(map[string]model.ThemePackSummary)
 	pluginPacks, _ := themes.ScanRoot(s.Paths.AntigravityPluginsDir(), model.ThemeSourceAntigravityPlugin)
 	for _, p := range pluginPacks {
-		installed[strings.ToLower(p.PackID)] = true
+		installedByPackID[strings.ToLower(p.PackID)] = p
+		if uid := themes.NormalizeThemeUID(p.UID); uid != "" {
+			installedByUID[uid] = p
+		}
 	}
 	for i := range out.Themes {
-		out.Themes[i].InstalledInApp = installed[strings.ToLower(out.Themes[i].ID)]
+		matched, ok := themes.FindInstalledCommunityPack(out.Themes[i], installedByUID, installedByPackID)
+		out.Themes[i].InstalledInApp = ok
+		if ok {
+			out.Themes[i].InstalledVersion = matched.Version
+			out.Themes[i].HasUpdate = themes.CompareThemeVersions(out.Themes[i].Version, matched.Version) > 0
+		} else {
+			out.Themes[i].InstalledVersion = ""
+			out.Themes[i].HasUpdate = false
+		}
 	}
 	return out
 }
@@ -181,6 +201,18 @@ func readStaleCommunityCache(key string) (communityCacheEntry, bool) {
 
 func cloneCommunityCatalog(src model.CommunityThemeCatalog) model.CommunityThemeCatalog {
 	out := src
+	if len(src.LiveDownloads) > 0 {
+		out.LiveDownloads = make(map[string]int64, len(src.LiveDownloads))
+		for k, v := range src.LiveDownloads {
+			out.LiveDownloads[k] = v
+		}
+	}
+	if len(src.Contributors) > 0 {
+		out.Contributors = make([]model.CommunityThemeContributor, len(src.Contributors))
+		copy(out.Contributors, src.Contributors)
+	} else {
+		out.Contributors = []model.CommunityThemeContributor{}
+	}
 	if len(src.Themes) > 0 {
 		out.Themes = make([]model.CommunityThemeItem, len(src.Themes))
 		copy(out.Themes, src.Themes)

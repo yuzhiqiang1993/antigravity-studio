@@ -1,10 +1,65 @@
 package themes
 
 import (
+	"encoding/base64"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
+
+const (
+	// MaxInlineCoverSVGBytes 列表封面内联 SVG 的体积上限（64 KiB），避免大图撑爆内存。
+	MaxInlineCoverSVGBytes = 64 << 10
+	// MaxInlineCoverRasterBytes 列表封面内联轻量位图（WebP/JPG/PNG）的体积上限（260 KiB）。
+	MaxInlineCoverRasterBytes = 260 << 10
+)
+
+func attachInlineCover(
+	summary *model.ThemePackSummary,
+	variants []parsedVariant,
+	loader func(src string) (string, []byte, error),
+) {
+	if summary == nil || len(variants) == 0 || loader == nil {
+		return
+	}
+	chosen := pickCoverVariant(variants)
+	summary.CoverBackground = chosen.summary.Preview.Background
+	if chosen.wallpaperSrc == "" {
+		return
+	}
+	mimeType, rawBytes, err := loader(chosen.wallpaperSrc)
+	if err != nil {
+		return
+	}
+	limit := MaxInlineCoverRasterBytes
+	if mimeType == "image/svg+xml" {
+		limit = MaxInlineCoverSVGBytes
+	}
+	if len(rawBytes) == 0 || len(rawBytes) > limit {
+		return
+	}
+	summary.CoverDataURL = "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(rawBytes)
+	summary.CoverRendering = chosen.variant.WallpaperRendering
+}
+
+func pickCoverVariant(variants []parsedVariant) parsedVariant {
+	for _, v := range variants {
+		if v.wallpaperSrc != "" && v.variant.Mode == "light" {
+			return v
+		}
+	}
+	for _, v := range variants {
+		if v.wallpaperSrc != "" {
+			return v
+		}
+	}
+	for _, v := range variants {
+		if v.variant.Mode == "light" {
+			return v
+		}
+	}
+	return variants[0]
+}
 
 func pickStudioWallpaper(wp rawThemeWallpapers, studio *model.ThemeStudioOptions) (string, *model.ThemeWallpaperSpec) {
 	preferred := ""

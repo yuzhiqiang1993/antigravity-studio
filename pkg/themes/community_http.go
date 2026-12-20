@@ -8,10 +8,12 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 func fetchFromMirrors(
@@ -159,4 +161,190 @@ func withDefaultTimeout(ctx context.Context, timeout time.Duration) (context.Con
 		ctx = context.Background()
 	}
 	return context.WithTimeout(ctx, timeout)
+}
+
+func extractGitHubHandle(rawURL, explicit string) string {
+	cleaned := strings.TrimPrefix(strings.TrimSpace(explicit), "@")
+	if isValidGitHubHandle(cleaned) {
+		return cleaned
+	}
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || !strings.EqualFold(u.Host, "github.com") && !strings.EqualFold(u.Host, "www.github.com") {
+		return ""
+	}
+	seg := strings.Split(strings.Trim(u.Path, "/"), "/")[0]
+	if isValidGitHubHandle(seg) {
+		return seg
+	}
+	return ""
+}
+
+func isValidGitHubHandle(raw string) bool {
+	if len(raw) == 0 || len(raw) > 39 {
+		return false
+	}
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || (c == '-' && i > 0 && i < len(raw)-1)
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func resolveAuthorFields(author rawCommunityAuthor) (name, link, github, avatar string) {
+	name = strings.TrimSpace(author.Name)
+	if name == "" {
+		name = "Community"
+	}
+	link = sanitizeExternalURL(author.URL)
+	github = extractGitHubHandle(link, author.GitHub)
+	if link == "" && github != "" {
+		link = "https://github.com/" + github
+	}
+	avatar = sanitizeExternalURL(author.Avatar)
+	if avatar == "" && github != "" {
+		avatar = "https://avatars.githubusercontent.com/" + github + "?s=64"
+	}
+	return name, link, github, avatar
+}
+
+func resolveCommunityContributors(
+	raw []rawCommunityContributor,
+	items []model.CommunityThemeItem,
+) []model.CommunityThemeContributor {
+	if len(raw) > 0 {
+		out := make([]model.CommunityThemeContributor, 0, len(raw))
+		for _, row := range raw {
+			name := strings.TrimSpace(row.Name)
+			if name == "" {
+				continue
+			}
+			link := sanitizeExternalURL(row.URL)
+			gh := extractGitHubHandle(link, row.GitHub)
+			if link == "" && gh != "" {
+				link = "https://github.com/" + gh
+			}
+			avatar := sanitizeExternalURL(row.AvatarURL)
+			if avatar == "" && gh != "" {
+				avatar = "https://avatars.githubusercontent.com/" + gh + "?s=64"
+			}
+			id := strings.ToLower(strings.TrimSpace(row.ID))
+			if id == "" {
+				id = ResolveAuthorKey(name, link, gh)
+			}
+			rank := row.Rank
+			if rank <= 0 {
+				rank = len(out) + 1
+			}
+			out = append(out, model.CommunityThemeContributor{
+				Rank:       rank,
+				ID:         id,
+				Name:       name,
+				GitHub:     gh,
+				URL:        link,
+				AvatarURL:  avatar,
+				ThemeCount: row.ThemeCount,
+				Downloads:  max(0, row.Downloads),
+				Score:      row.Score,
+				Themes:     cleanTagSlice(row.Themes),
+			})
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	return aggregateContributorsFromItems(items)
+}
+
+func aggregateContributorsFromItems(items []model.CommunityThemeItem) []model.CommunityThemeContributor {
+	type acc struct {
+		entry     model.CommunityThemeContributor
+		dualCount int
+		seen      map[string]bool
+	}
+	buckets := make(map[string]*acc)
+	for _, it := range items {
+		key := itemAuthorKey(it)
+		b, ok := buckets[key]
+		if !ok {
+			name := strings.TrimSpace(it.AuthorName)
+			if name == "" {
+				name = "Community"
+			}
+			b = &acc{
+				entry: model.CommunityThemeContributor{
+					ID:        key,
+					Name:      name,
+					GitHub:    it.AuthorGitHub,
+					URL:       it.AuthorURL,
+					AvatarURL: it.AuthorAvatar,
+				},
+				seen: make(map[string]bool),
+			}
+			buckets[key] = b
+		}
+		themeKey := strings.ToLower(it.UID)
+		if themeKey == "" {
+			themeKey = strings.ToLower(it.ID)
+		}
+		if b.seen[themeKey] {
+			continue
+		}
+		b.seen[themeKey] = true
+		b.entry.ThemeCount++
+		if it.HasLight && it.HasDark {
+			b.dualCount++
+		}
+		b.entry.Downloads += max(0, it.Downloads)
+		b.entry.Themes = append(b.entry.Themes, it.ID)
+	}
+	out := make([]model.CommunityThemeContributor, 0, len(buckets))
+	for _, b := range buckets {
+		b.entry.Score = int64(b.entry.ThemeCount)*100 + int64(b.dualCount)*25 + b.entry.Downloads
+		out = append(out, b.entry)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Score != out[j].Score {
+			return out[i].Score > out[j].Score
+		}
+		if out[i].ThemeCount != out[j].ThemeCount {
+			return out[i].ThemeCount > out[j].ThemeCount
+		}
+		return out[i].Name < out[j].Name
+	})
+	for i := range out {
+		out[i].Rank = i + 1
+	}
+	return out
+}
+
+func attachContributorRanks(items []model.CommunityThemeItem, contributors []model.CommunityThemeContributor) {
+	rankByKey := make(map[string]int, len(contributors))
+	for _, c := range contributors {
+		if c.ID != "" {
+			rankByKey[strings.ToLower(c.ID)] = c.Rank
+		}
+		if c.GitHub != "" {
+			rankByKey[strings.ToLower(c.GitHub)] = c.Rank
+		}
+	}
+	for i := range items {
+		key := itemAuthorKey(items[i])
+		if r := rankByKey[key]; r > 0 {
+			items[i].AuthorRank = r
+		} else if items[i].AuthorGitHub != "" {
+			if r := rankByKey[strings.ToLower(items[i].AuthorGitHub)]; r > 0 {
+				items[i].AuthorRank = r
+			}
+		}
+	}
+}
+
+func itemAuthorKey(it model.CommunityThemeItem) string {
+	if k := strings.ToLower(strings.TrimSpace(it.AuthorKey)); k != "" {
+		return k
+	}
+	return ResolveAuthorKey(it.AuthorName, it.AuthorURL, it.AuthorGitHub)
 }
