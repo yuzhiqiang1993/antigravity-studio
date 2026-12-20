@@ -159,7 +159,7 @@ const CatalogFilterBar: React.FC<{
   ];
 
   return (
-    <div className="flex items-center justify-between gap-2 px-4 pt-3">
+    <div className="flex shrink-0 items-center justify-between gap-2 px-4 pt-3">
       <div
         className="inline-flex items-center rounded-lg border p-0.5"
         style={{
@@ -224,7 +224,7 @@ export const CatalogModelPreviewList: React.FC<CatalogModelPreviewListProps> = (
           ? s.catalogHeaderEmptyMissingAccount
           : s.catalogHeaderEmptyNotLoggedIn;
     return (
-      <div className="flex flex-col items-center gap-2 px-4 py-7 text-center">
+      <div className="flex min-h-0 flex-col items-center gap-2 overflow-y-auto px-4 py-7 text-center">
         <CircleUserRound size={26} className="text-[var(--studio-text-muted)] opacity-70" />
         <div className="text-xs font-semibold text-[var(--studio-text-primary)]">{emptyDesc}</div>
         <div className="mt-1 flex items-center gap-2">
@@ -259,7 +259,7 @@ export const CatalogModelPreviewList: React.FC<CatalogModelPreviewListProps> = (
 
   if (summary.officialItems.length === 0 && summary.customItems.length === 0) {
     return (
-      <div className="flex flex-col items-center gap-2 px-4 py-7 text-center">
+      <div className="flex min-h-0 flex-col items-center gap-2 overflow-y-auto px-4 py-7 text-center">
         <Cpu size={24} className="text-[var(--studio-text-muted)] opacity-70" />
         <div className="text-xs font-semibold text-[var(--studio-text-primary)]">{s.catalogHeaderEmptyModels}</div>
         <StudioButton
@@ -279,9 +279,9 @@ export const CatalogModelPreviewList: React.FC<CatalogModelPreviewListProps> = (
   const effectiveTab: CatalogFilterTab = hasBothGroups ? filterTab : 'all';
 
   return (
-    <div>
+    <div className="flex min-h-0 flex-col">
       {hasBothGroups && <CatalogFilterBar activeTab={effectiveTab} onChange={setFilterTab} summary={summary} />}
-      <div className="max-h-[296px] space-y-3 overflow-y-auto px-4 py-3">
+      <div className="min-h-0 max-h-[296px] space-y-3 overflow-y-auto px-4 py-3">
         {(effectiveTab === 'all' || effectiveTab === 'official') && (
           <OfficialModelsPreviewSection summary={summary} showHeading={!hasBothGroups || effectiveTab === 'all'} />
         )}

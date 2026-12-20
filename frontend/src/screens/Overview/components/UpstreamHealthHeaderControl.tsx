@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { ChevronRight, Loader2 } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -118,23 +118,11 @@ function useCatalogHeaderState(
   const isRefreshing = isRetrying || catalogRefreshing;
 
   useEffect(() => {
-    if (!open) return undefined;
+    if (!open) return;
     void fetchHealthStatus().catch(() => {});
     if (!officialCatalog?.models?.length) {
       void fetchOfficialCatalog().catch(() => {});
     }
-    const handlePointerDown = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    window.addEventListener('mousedown', handlePointerDown);
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('mousedown', handlePointerDown);
-      window.removeEventListener('keydown', handleKeyDown);
-    };
   }, [open, fetchHealthStatus, fetchOfficialCatalog, officialCatalog?.models?.length]);
 
   const summary = useMemo(
@@ -189,6 +177,7 @@ export const UpstreamHealthHeaderControl: React.FC<UpstreamHealthHeaderControlPr
   const { s, t } = useTranslation();
   const { status, summary, healthCopy, isRefreshing, open, setOpen, containerRef, handleRefresh } =
     useCatalogHeaderState(s, t);
+  const handleClose = useCallback(() => setOpen(false), []);
   const pill = resolvePillVisual(summary, healthCopy, isRefreshing, s, t);
 
   return (
@@ -245,6 +234,7 @@ export const UpstreamHealthHeaderControl: React.FC<UpstreamHealthHeaderControlPr
 
       {open && (
         <CatalogHeaderPopover
+          anchorRef={containerRef}
           summary={summary}
           status={status}
           healthCopy={healthCopy}
@@ -252,7 +242,7 @@ export const UpstreamHealthHeaderControl: React.FC<UpstreamHealthHeaderControlPr
           onRefresh={() => {
             void handleRefresh();
           }}
-          onClose={() => setOpen(false)}
+          onClose={handleClose}
           onOpenNetworkSettings={onOpenNetworkSettings}
           onNavigateToModels={onNavigateToModels}
           onNavigateToAccounts={onNavigateToAccounts}
