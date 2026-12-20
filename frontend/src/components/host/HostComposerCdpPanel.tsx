@@ -21,6 +21,7 @@ import {
   summarizeOrderedHostCdpStatuses,
 } from '../../domain/host/cdpLogic';
 import { HostCdpEndpointList } from './HostCdpEndpointList';
+import { ComposerHudPreviewCard } from './ComposerHudPreviewCard';
 import {
   HostCdpAutoInjectControl,
   HostCdpPreferenceRows,
@@ -310,6 +311,7 @@ export const HostComposerCdpPanelView: React.FC<HostComposerCdpSharedActionProps
       </div>
 
       {errorBanner}
+      <ComposerHudPreviewCard />
       {preferences ? <HostCdpPreferenceRows {...preferences} /> : configNotReady}
 
       <HostCdpEndpointList
