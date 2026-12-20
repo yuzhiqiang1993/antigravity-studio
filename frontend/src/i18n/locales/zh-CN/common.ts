@@ -5,7 +5,7 @@ export const ZH_COMMON = {
   navModels: "模型服务",
   navActivity: "调用日志",
   navBackup: "备份同步",
-  navCustomize: "宿主增强",
+  navCustomize: "应用定制",
   navSessions: "会话管理",
   navSettings: "设置",
   sidebarCollapse: "折叠侧边栏",
