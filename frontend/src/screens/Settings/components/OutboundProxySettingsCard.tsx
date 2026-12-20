@@ -43,7 +43,7 @@ const CompactManualProxyForm: React.FC<{
     <div className="flex w-full flex-col gap-2">
       <div
         className={clsx(
-          'flex w-full items-center gap-2 rounded-xl border px-4 py-2',
+          'flex w-full flex-wrap items-center gap-2 rounded-xl border px-4 py-2',
           'border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)]',
           'bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_28%,transparent)]'
         )}
@@ -66,7 +66,7 @@ const CompactManualProxyForm: React.FC<{
           placeholder={s.settingsOutboundHost}
           onChange={(e) => onHostChange(e.target.value)}
           onKeyDown={applyOnEnter}
-          className={clsx(inputBase, 'min-w-0 flex-1')}
+          className={clsx(inputBase, 'min-w-[120px] flex-1')}
           style={{
             borderColor: hostError
               ? 'var(--md-sys-color-error)'
@@ -115,7 +115,7 @@ function ProxyAuthentication({ draft, onAuthChange }: Pick<
 >) {
   const { t } = useTranslation();
   return (
-    <div className="flex w-full items-center gap-2 rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_28%,transparent)] px-4 py-2">
+    <div className="flex w-full flex-wrap items-center gap-2 rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)] bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_28%,transparent)] px-4 py-2">
       <span className="shrink-0 text-[11px] font-semibold text-[var(--md-sys-color-on-surface-variant)]">
         {t('settingsOutboundAuthTitle')}
       </span>
@@ -125,7 +125,7 @@ function ProxyAuthentication({ draft, onAuthChange }: Pick<
         placeholder={t('settingsOutboundAuthUsername')}
         autoComplete="off"
         onChange={(e) => onAuthChange({ username: e.target.value, password: draft.password ?? '' })}
-        className={clsx(inputBase, 'min-w-0 flex-1')}
+        className={clsx(inputBase, 'min-w-[110px] flex-1')}
       />
       <input
         type="password"
@@ -133,9 +133,39 @@ function ProxyAuthentication({ draft, onAuthChange }: Pick<
         placeholder={t('settingsOutboundAuthPassword')}
         autoComplete="new-password"
         onChange={(e) => onAuthChange({ username: draft.username ?? '', password: e.target.value })}
-        className={clsx(inputBase, 'min-w-0 flex-1 font-mono')}
+        className={clsx(inputBase, 'min-w-[110px] flex-1 font-mono')}
       />
     </div>
+  );
+}
+
+function OutboundProxyCardFrame({
+  title,
+  icon,
+  children,
+}: {
+  title: React.ReactNode;
+  icon: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="w-full rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)]">
+      <div className="flex flex-col gap-1 px-5 py-4">
+        <div className="flex items-center gap-2">
+          <span className="shrink-0" style={{ color: 'var(--md-sys-color-primary)' }}>
+            {icon}
+          </span>
+          <span className="text-[14px] font-semibold text-[var(--studio-text-primary)]">{title}</span>
+        </div>
+        <div
+          className="my-2 h-px w-full"
+          style={{
+            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)',
+          }}
+        />
+        {children}
+      </div>
+    </section>
   );
 }
 
@@ -159,6 +189,8 @@ export const OutboundProxySettingsCard: React.FC<{
   title: React.ReactNode;
   icon: React.ReactNode;
   footer?: React.ReactNode;
+  /** 嵌入 SettingsGroup 容器时省略外框与重复标题头。 */
+  embedded?: boolean;
 }> = ({
   savedConfig,
   inspection,
@@ -170,6 +202,7 @@ export const OutboundProxySettingsCard: React.FC<{
   title,
   icon,
   footer,
+  embedded = false,
 }) => {
   const { s } = useTranslation();
   const {
@@ -177,84 +210,67 @@ export const OutboundProxySettingsCard: React.FC<{
     hasChanges, updateDraftOnly, systemUnavailable
   } = useOutboundDraft({ savedConfig, inspection, onClearTestResult, onSave });
 
-  return (
-    <section className="w-full rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] shadow-xs">
-      <div className="flex flex-col gap-1 px-5 py-4">
-        <div className="flex items-center gap-2">
-          <span className="shrink-0" style={{ color: 'var(--md-sys-color-primary)' }}>
-            {icon}
-          </span>
-          <span className="text-sm font-semibold text-[var(--md-sys-color-on-surface)]">{title}</span>
-        </div>
-        <div className="h-0.5" />
-        <div
-          className="h-px w-full"
-          style={{
-            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
-          }}
+  const body = (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-1">
+        <StudioSegmented<OutboundProxyMode>
+          size="sm"
+          value={draft.mode}
+          onChange={handleSelectMode}
+          className="w-fit flex-wrap"
+          options={[
+            { value: 'auto', label: s.settingsOutboundAuto, badge: s.settingsOutboundRecommended },
+            { value: 'direct', label: s.settingsOutboundDirect },
+            { value: 'system', label: s.settingsOutboundSystem },
+            { value: 'manual', label: s.settingsOutboundManual },
+          ]}
         />
-        <div className="flex flex-col gap-1 pt-1">
-          <StudioSegmented<OutboundProxyMode>
-            size="xs"
-            value={draft.mode}
-            onChange={handleSelectMode}
-            options={[
-              { value: 'auto', label: s.settingsOutboundAuto, badge: s.settingsOutboundRecommended },
-              { value: 'direct', label: s.settingsOutboundDirect },
-              { value: 'system', label: s.settingsOutboundSystem },
-              { value: 'manual', label: s.settingsOutboundManual },
-            ]}
+      </div>
+
+      {/* 直连回退开关（仅在系统代理或手动代理模式下显示） */}
+      {showFallbackSwitch && (
+        <DirectFallbackSetting draft={draft} updateDraftAndSave={updateDraftAndSave} />
+      )}
+
+      {/* 手动代理配置输入行（仅在手动代理模式下平滑展开） */}
+      {draft.mode === 'manual' && (
+        <div className="studio-card-enter flex flex-col py-1">
+          <CompactManualProxyForm
+            draft={draft}
+            hasChanges={hasChanges}
+            onProtocolChange={(protocol) => {
+              const updated = { ...draft, protocol };
+              if (savedConfig.mode === 'manual') updateDraftAndSave(updated);
+              else updateDraftOnly(updated);
+            }}
+            onHostChange={(host) => updateDraftOnly({ ...draft, host })}
+            onPortChange={(port) => updateDraftOnly({ ...draft, port })}
+            onAuthChange={(auth) => updateDraftOnly({ ...draft, ...auth })}
+            onApply={() => updateDraftAndSave(draft)}
           />
         </div>
+      )}
 
-        {/* 直连回退开关（仅在系统代理或手动代理模式下显示） */}
-        {showFallbackSwitch && (
-          <DirectFallbackSetting draft={draft} updateDraftAndSave={updateDraftAndSave} />
-        )}
+      {systemUnavailable && (
+        <p className="py-0.5 text-[12px] leading-snug text-[var(--md-sys-color-error)]">
+          {s.settingsOutboundSystemUnavailable}
+        </p>
+      )}
 
-        {/* 手动代理配置输入行（仅在手动代理模式下平滑展开） */}
-        {draft.mode === 'manual' && (
-          <div className="studio-card-enter flex flex-col py-1">
-            <CompactManualProxyForm
-              draft={draft}
-              hasChanges={hasChanges}
-              onProtocolChange={(protocol) => {
-                const updated = { ...draft, protocol };
-                if (savedConfig.mode === 'manual') {
-                  updateDraftAndSave(updated);
-                } else {
-                  updateDraftOnly(updated);
-                }
-              }}
-              onHostChange={(host) => updateDraftOnly({ ...draft, host })}
-              onPortChange={(port) => updateDraftOnly({ ...draft, port })}
-              onAuthChange={(auth) => updateDraftOnly({ ...draft, ...auth })}
-              onApply={() => updateDraftAndSave(draft)}
-            />
-          </div>
-        )}
+      {/* 底部一体化状态与连通性测试条 */}
+      <OutboundProxyStatusBar
+        draft={draft}
+        inspection={inspection}
+        testResult={testResult}
+        isTesting={isTesting}
+        onTest={() => onTest(draft)}
+      />
 
-        {systemUnavailable && (
-          <p className="py-0.5 text-[11px] leading-snug text-[var(--md-sys-color-error)]">
-            {s.settingsOutboundSystemUnavailable}
-          </p>
-        )}
-
-        <div className="h-1" />
-
-        {/* 底部一体化状态与连通性测试条 */}
-        <OutboundProxyStatusBar
-          draft={draft}
-          inspection={inspection}
-          testResult={testResult}
-          isTesting={isTesting}
-          onTest={() => onTest(draft)}
-        />
-
-        {footer}
-      </div>
-    </section>
+      {footer}
+    </div>
   );
+
+  return embedded ? body : <OutboundProxyCardFrame title={title} icon={icon}>{body}</OutboundProxyCardFrame>;
 };
 
 interface DirectFallbackSettingProps {
@@ -273,8 +289,8 @@ function DirectFallbackSetting({ draft, updateDraftAndSave }: DirectFallbackSett
           backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
         }}
       />
-      <div className="flex items-center justify-between gap-4 py-0.5">
-        <div className="flex min-w-[220px] flex-1 flex-col gap-0.5">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-0.5">
+        <div className="flex min-w-[180px] flex-1 flex-col gap-0.5">
           <span className="text-[13px] font-semibold text-[var(--md-sys-color-on-surface)]">
             {s.settingsOutboundFallback}
           </span>

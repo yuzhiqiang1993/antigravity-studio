@@ -9,7 +9,7 @@ interface GeneralSettingsSectionProps {
 }
 
 /**
- * 常规偏好分区：界面语言、减少动态效果、通知与更新、状态栏显示。
+ * 常规偏好分区：全宽三块对称流式面板（外观与界面、状态栏显示、通知与更新）。
  */
 export const GeneralSettingsSection: React.FC<GeneralSettingsSectionProps> = ({
   config,
@@ -20,12 +20,12 @@ export const GeneralSettingsSection: React.FC<GeneralSettingsSectionProps> = ({
   return (
     <div className="flex w-full flex-col gap-4">
       <AppearancePreferenceCard onUpdateConfig={onUpdateConfig} />
-      <SystemPreferenceCard config={config} onUpdateConfig={onUpdateConfig} />
       <TraySettingsCard
         config={config}
         onUpdateConfig={onUpdateConfig}
         currentModel={currentModel}
       />
+      <SystemPreferenceCard config={config} onUpdateConfig={onUpdateConfig} />
     </div>
   );
 };

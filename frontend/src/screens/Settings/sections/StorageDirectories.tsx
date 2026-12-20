@@ -1,7 +1,7 @@
 import { Folder, FolderCog } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { readErrorMessage } from '../../../utils/errorMessage';
-import { SettingRow, SettingsDivider } from '../../../components/ui/SettingRow';
+import { SettingTile } from '../../../components/ui/SettingRow';
 import { StudioApi } from '../../../ipc/bindings';
 import { notify } from '../../../stores/useNotificationStore';
 
@@ -27,10 +27,11 @@ export function StorageDirectories() {
       <button
         type="button"
         onClick={open}
-        className="px-3.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-colors"
+        className="h-8 px-3 rounded-lg border text-[12px] font-semibold cursor-pointer transition-[border-color,color] duration-150 hover:border-[var(--md-sys-color-primary)] hover:text-[var(--studio-text-accent)]"
         style={{
-          borderColor: 'var(--md-sys-color-outline-variant)',
-          color: 'var(--md-sys-color-on-surface)',
+          backgroundColor: 'var(--md-sys-color-surface)',
+          borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 80%, transparent)',
+          color: 'var(--studio-text-primary)',
         }}
       >
         {s.settingsOpenDirectory}
@@ -39,28 +40,22 @@ export function StorageDirectories() {
   };
 
   return (
-    <>
-      <div className="py-1">
-        <SettingRow
-          icon={<FolderCog size={18} />}
-          title={s.settingsConfigDir}
-          description={s.settingsDataConfigDirDesc}
-        >
-          {openDirectoryButton('config')}
-        </SettingRow>
-      </div>
+    <div className="grid grid-cols-1 gap-3 @[820px]:grid-cols-2">
+      <SettingTile
+        icon={<FolderCog size={16} />}
+        title={s.settingsConfigDir}
+        description={s.settingsDataConfigDirDesc}
+      >
+        {openDirectoryButton('config')}
+      </SettingTile>
 
-      <SettingsDivider />
-
-      <div className="py-1">
-        <SettingRow
-          icon={<Folder size={18} />}
-          title={s.settingsActivityDbDirTitle}
-          description={s.settingsStorageDescription}
-        >
-          {openDirectoryButton('activity')}
-        </SettingRow>
-      </div>
-    </>
+      <SettingTile
+        icon={<Folder size={16} />}
+        title={s.settingsActivityDbDirTitle}
+        description={s.settingsStorageDescription}
+      >
+        {openDirectoryButton('activity')}
+      </SettingTile>
+    </div>
   );
 }

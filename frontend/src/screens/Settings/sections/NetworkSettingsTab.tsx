@@ -11,7 +11,7 @@ import { readErrorMessage } from "../../../utils/errorMessage";
 import { OutboundProxySettingsCard } from "../components/OutboundProxySettingsCard";
 import { NodeCheckCard } from "../components/NodeCheckCard";
 import { NetworkDiagnosisCard } from "../components/NetworkDiagnosisCard";
-import { SettingsCard, SettingRow, SettingsDivider } from "../../../components/ui/SettingRow";
+import { SettingsDivider, SettingsPanel, SettingRow } from "../../../components/ui/SettingRow";
 import { StudioSwitch } from "../../../components/ui/StudioSwitch";
 import { HostLaunchVerifyBanner } from "../../../components/host/HostLaunchVerifyBanner";
 
@@ -22,9 +22,12 @@ function GatewayPortSetting({
   const { t, s } = useTranslation();
 
   return (
-    <SettingsCard title={s.settingsLocalProxyTitle} icon={<Network size={18} />}>
+    <SettingsPanel
+      title={s.settingsLocalProxyTitle}
+      icon={<Network size={15} />}
+    >
       <SettingRow
-        icon={<Network size={18} />}
+        icon={<Network size={16} />}
         title={s.settingsPort}
         description={s.settingsPortDescription}
         error={proxyPortError}
@@ -40,7 +43,7 @@ function GatewayPortSetting({
             onKeyDown={(e) => {
               if (e.key === "Enter") void handleRestartProxy();
             }}
-            className="w-24 px-3 py-1.5 rounded-xl border text-xs text-center font-mono font-bold"
+            className="h-9 w-28 px-3 rounded-xl border text-[13px] text-center font-mono font-semibold tabular-nums"
             style={{
               borderColor: proxyPortError
                 ? "var(--md-sys-color-error)"
@@ -53,14 +56,14 @@ function GatewayPortSetting({
             type="button"
             onClick={handleRestartProxy}
             disabled={isRestartingProxy || Boolean(proxyPortError)}
-            className="px-3.5 py-1.5 rounded-xl bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] text-xs font-bold cursor-pointer disabled:opacity-50 flex items-center gap-1"
+            className="h-9 px-4 rounded-xl bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] text-[13px] font-semibold cursor-pointer disabled:opacity-50 flex items-center gap-1.5 transition-[opacity] duration-150 hover:opacity-90"
           >
-            {isRestartingProxy && <RefreshCw size={12} className="animate-spin" />}
+            {isRestartingProxy && <RefreshCw size={13} className="animate-spin" />}
             <span>{isRestartingProxy ? t("settingsPortApplying") : t("settingsPortApply")}</span>
           </button>
         </div>
       </SettingRow>
-    </SettingsCard>
+    </SettingsPanel>
   );
 }
 
@@ -79,32 +82,40 @@ export function NetworkSettingsTab({ config, onUpdateConfig, gateway, onRefresh 
 
   return (
     <div className="flex w-full flex-col gap-4">
-      {/* 网络体检：分层探测后给出唯一结论，放在代理配置之前 */}
-      <NetworkDiagnosisCard />
-      <NodeCheckCard />
+      {/* 1. 网络体检与节点筛选：全宽等高双卡并排 */}
+      <div className="grid grid-cols-1 items-stretch gap-4 @[860px]:grid-cols-2">
+        <NetworkDiagnosisCard />
+        <NodeCheckCard />
+      </div>
 
-      {/* 本地代理端口配置卡片 */}
-      <GatewayPortSetting {...gateway} />
-
-      {/* 出站代理设置卡片 (真实探测与网络配置) */}
-      <OutboundProxySettingsCard
+      {/* 2. 出站代理设置：全宽展开 */}
+      <SettingsPanel
         title={s.settingsOutboundCardTitle}
-        icon={<Network size={18} />}
-        savedConfig={outbound.savedOutboundConfig}
-        inspection={outboundInspection}
-        isTesting={outbound.isTestingOutbound}
-        testResult={outboundTestResult}
-        onSave={outbound.handleSaveOutboundProxy}
-        onTest={outbound.handleTestOutboundProxy}
-        onClearTestResult={outbound.clearOutboundTest}
-        footer={
-          <HostLaunchProxyFooter
-            enabled={hostLaunchProxyEnvEnabled}
-            outboundTestResult={outboundTestResult}
-            onToggle={(checked) => onUpdateConfig({ host_launch_proxy_env_enabled: checked })}
-          />
-        }
-      />
+        icon={<Globe size={15} />}
+      >
+        <OutboundProxySettingsCard
+          embedded
+          title={s.settingsOutboundCardTitle}
+          icon={<Network size={16} />}
+          savedConfig={outbound.savedOutboundConfig}
+          inspection={outboundInspection}
+          isTesting={outbound.isTestingOutbound}
+          testResult={outboundTestResult}
+          onSave={outbound.handleSaveOutboundProxy}
+          onTest={outbound.handleTestOutboundProxy}
+          onClearTestResult={outbound.clearOutboundTest}
+          footer={
+            <HostLaunchProxyFooter
+              enabled={hostLaunchProxyEnvEnabled}
+              outboundTestResult={outboundTestResult}
+              onToggle={(checked) => onUpdateConfig({ host_launch_proxy_env_enabled: checked })}
+            />
+          }
+        />
+      </SettingsPanel>
+
+      {/* 3. 本地代理服务端口 */}
+      <GatewayPortSetting {...gateway} />
     </div>
   );
 }

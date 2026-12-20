@@ -2,7 +2,7 @@ import React from 'react';
 import { Info, RefreshCw, ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert } from 'lucide-react';
 import type { AppConfig, PolicyGuardianModelPolicy } from '../../../types/ipc';
 import { useTranslation } from '../../../i18n';
-import { SettingsCard, SettingsDivider, SettingRow } from '../../../components/ui/SettingRow';
+import { SettingsDivider, SettingsPanel, SettingRow } from '../../../components/ui/SettingRow';
 import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import {
   resolveSubagentModelSelection,
@@ -38,25 +38,27 @@ export const PolicyGuardianSettingsCard: React.FC<PolicyGuardianSettingsCardProp
   };
 
   return (
-    <SettingsCard title={s.settingsPolicyGuardianCardTitle} icon={<ShieldCheck size={18} />}>
-      <div className="py-1">
-        <SettingRow
-          icon={<SlidersHorizontal size={18} />}
-          title={s.settingsPolicyGuardianModeTitle}
-          description={s.settingsPolicyGuardianModeDesc}
-        >
-          <StudioSegmented<SubagentModelMode>
-            size="xs"
-            value={selectedMode}
-            onChange={(mode) => updatePolicy(mode, modelForMode(mode))}
-            options={[
-              { value: 'official_default', label: s.settingsSubagentModeOfficialDefault },
-              { value: 'inherit', label: s.settingsSubagentModeInherit },
-              { value: 'custom', label: s.settingsPolicyGuardianModeCustom },
-            ]}
-          />
-        </SettingRow>
-      </div>
+    <SettingsPanel
+      title={s.settingsPolicyGuardianCardTitle}
+      icon={<ShieldCheck size={15} />}
+      bodyClassName="gap-4"
+    >
+      <SettingRow
+        icon={<SlidersHorizontal size={16} />}
+        title={s.settingsPolicyGuardianModeTitle}
+        description={s.settingsPolicyGuardianModeDesc}
+      >
+        <StudioSegmented<SubagentModelMode>
+          size="sm"
+          value={selectedMode}
+          onChange={(mode) => updatePolicy(mode, modelForMode(mode))}
+          options={[
+            { value: 'official_default', label: s.settingsSubagentModeOfficialDefault },
+            { value: 'inherit', label: s.settingsSubagentModeInherit },
+            { value: 'custom', label: s.settingsPolicyGuardianModeCustom },
+          ]}
+        />
+      </SettingRow>
 
       <GuardianModeBanner
         mode={selectedMode}
@@ -66,24 +68,22 @@ export const PolicyGuardianSettingsCard: React.FC<PolicyGuardianSettingsCardProp
       {selectedMode === 'custom' && (
         <>
           <SettingsDivider />
-          <div className="py-1">
-            <SettingRow
-              icon={<ShieldCheck size={18} />}
-              title={s.settingsPolicyGuardianTargetModel}
-              description={s.settingsPolicyGuardianTargetModelDesc}
-            >
-              <SubagentModelDropdown
-                selectedModelId={selectedModelId}
-                candidates={candidates}
-                groupedCandidates={groupedCandidates}
-                isInvalid={!isCurrentModelAvailable && !isCatalogLoading}
-                onSelect={(modelId) => updatePolicy('custom', modelId)}
-              />
-            </SettingRow>
-          </div>
+          <SettingRow
+            icon={<ShieldCheck size={16} />}
+            title={s.settingsPolicyGuardianTargetModel}
+            description={s.settingsPolicyGuardianTargetModelDesc}
+          >
+            <SubagentModelDropdown
+              selectedModelId={selectedModelId}
+              candidates={candidates}
+              groupedCandidates={groupedCandidates}
+              isInvalid={!isCurrentModelAvailable && !isCatalogLoading}
+              onSelect={(modelId) => updatePolicy('custom', modelId)}
+            />
+          </SettingRow>
         </>
       )}
-    </SettingsCard>
+    </SettingsPanel>
   );
 };
 
@@ -131,7 +131,7 @@ const GuardianModeBanner: React.FC<{ mode: SubagentModelMode; isModelAvailable: 
 
   return (
     <div
-      className="mt-3 flex items-center gap-2.5 rounded-lg border px-3 py-2"
+      className="flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5"
       style={{
         backgroundColor: meta.bg,
         borderColor: meta.border,
@@ -141,10 +141,10 @@ const GuardianModeBanner: React.FC<{ mode: SubagentModelMode; isModelAvailable: 
         {meta.icon}
       </span>
       <div className="min-w-0">
-        <div className="text-xs font-semibold" style={{ color: meta.fg }}>
+        <div className="text-[12px] font-semibold" style={{ color: meta.fg }}>
           {meta.title}
         </div>
-        <div className="mt-0.5 text-[11px] leading-snug text-[var(--studio-text-secondary)]">
+        <div className="mt-0.5 text-[12px] leading-snug text-[var(--studio-text-secondary)]">
           {meta.desc}
         </div>
       </div>

@@ -4,76 +4,73 @@ import type { AppConfig } from '../../../types';
 import type { TrayTitleConfig } from '../../../types/ipc';
 import { StudioBrandMark } from '../../../components/ui/StudioBrandMark';
 import { useTranslation } from '../../../i18n';
-import { SettingRow, SettingsCard, SettingsDivider } from '../../../components/ui/SettingRow';
+import { SettingsDivider, SettingsPanel, SettingTile } from '../../../components/ui/SettingRow';
 import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import { StudioSwitch } from '../../../components/ui/StudioSwitch';
 
 interface TrayMetricSwitchesProps {
   trayConfig: TrayTitleConfig;
+  disabled: boolean;
   handleUpdateTrayConfig: (patch: Partial<TrayTitleConfig>) => void;
 }
 
-function TrayMetricSwitches({ trayConfig, handleUpdateTrayConfig }: TrayMetricSwitchesProps) {
+function TrayMetricSwitches({ trayConfig, disabled, handleUpdateTrayConfig }: TrayMetricSwitchesProps) {
   const { t } = useTranslation();
+  const metrics = [
+    {
+      key: 'active_sessions',
+      icon: <Radio size={15} />,
+      title: t('settingsTrayActiveSessions'),
+      description: t('settingsTrayActiveSessionsDesc'),
+      checked: trayConfig.show_active_sessions !== false,
+      onChange: (checked: boolean) => handleUpdateTrayConfig({ show_active_sessions: checked }),
+    },
+    {
+      key: 'avg_duration',
+      icon: <Clock size={15} />,
+      title: t('settingsTrayAvgDuration'),
+      description: t('settingsTrayAvgDurationDesc'),
+      checked: Boolean(trayConfig.show_avg_duration),
+      onChange: (checked: boolean) => handleUpdateTrayConfig({ show_avg_duration: checked }),
+    },
+    {
+      key: 'tps',
+      icon: <Gauge size={15} />,
+      title: t('settingsTrayTps'),
+      description: t('settingsTrayTpsDesc'),
+      checked: Boolean(trayConfig.show_tps),
+      onChange: (checked: boolean) => handleUpdateTrayConfig({ show_tps: checked }),
+    },
+    {
+      key: 'latest_model',
+      icon: <Sparkles size={15} />,
+      title: t('settingsTrayLatestModel'),
+      description: t('settingsTrayLatestModelDesc'),
+      checked: Boolean(trayConfig.show_latest_model),
+      onChange: (checked: boolean) => handleUpdateTrayConfig({ show_latest_model: checked }),
+    },
+  ];
 
   return (
-    <>
-      <SettingsDivider />
-
-      {/* 活跃会话数 */}
-      <SettingRow
-        icon={<Radio size={18} />}
-        title={t('settingsTrayActiveSessions')}
-        description={t('settingsTrayActiveSessionsDesc')}
-      >
-        <StudioSwitch
-          checked={trayConfig.show_active_sessions !== false}
-          onChange={(checked) => handleUpdateTrayConfig({ show_active_sessions: checked })}
-        />
-      </SettingRow>
-
-      <SettingsDivider />
-
-      {/* 今日平均响应耗时 */}
-      <SettingRow
-        icon={<Clock size={18} />}
-        title={t('settingsTrayAvgDuration')}
-        description={t('settingsTrayAvgDurationDesc')}
-      >
-        <StudioSwitch
-          checked={!!trayConfig.show_avg_duration}
-          onChange={(checked) => handleUpdateTrayConfig({ show_avg_duration: checked })}
-        />
-      </SettingRow>
-
-      <SettingsDivider />
-
-      {/* 输出吞吐速率 TPS */}
-      <SettingRow
-        icon={<Gauge size={18} />}
-        title={t('settingsTrayTps')}
-        description={t('settingsTrayTpsDesc')}
-      >
-        <StudioSwitch
-          checked={!!trayConfig.show_tps}
-          onChange={(checked) => handleUpdateTrayConfig({ show_tps: checked })}
-        />
-      </SettingRow>
-
-      <SettingsDivider />
-
-      {/* 最新使用模型 */}
-      <SettingRow
-        icon={<Sparkles size={18} />}
-        title={t('settingsTrayLatestModel')}
-        description={t('settingsTrayLatestModelDesc')}
-      >
-        <StudioSwitch
-          checked={!!trayConfig.show_latest_model}
-          onChange={(checked) => handleUpdateTrayConfig({ show_latest_model: checked })}
-        />
-      </SettingRow>
-    </>
+    <div className="grid grid-cols-1 gap-3 @[620px]:grid-cols-2 @[1140px]:grid-cols-4">
+      {metrics.map((item) => (
+        <SettingTile
+          key={item.key}
+          layout="stacked"
+          icon={item.icon}
+          title={item.title}
+          description={item.description}
+          active={!disabled && item.checked}
+          disabled={disabled}
+        >
+          <StudioSwitch
+            checked={item.checked}
+            disabled={disabled}
+            onChange={item.onChange}
+          />
+        </SettingTile>
+      ))}
+    </div>
   );
 }
 
@@ -83,6 +80,7 @@ interface TraySettingsCardProps {
   currentModel: string;
 }
 
+/** 菜单栏状态显示全宽面板：顶栏右侧嵌拟真菜单栏预览条，下方主控 2 列 + 4 列流式指标格。 */
 export function TraySettingsCard({ config, onUpdateConfig, currentModel }: TraySettingsCardProps) {
   const { t } = useTranslation();
   const trayConfig: TrayTitleConfig = useMemo(() => ({
@@ -100,55 +98,63 @@ export function TraySettingsCard({ config, onUpdateConfig, currentModel }: TrayS
     onUpdateConfig({ tray_config: next });
   }, [onUpdateConfig, trayConfig]);
 
+  const iconOnly = Boolean(trayConfig.show_only_icon);
+
   return (
-    <SettingsCard title={t('settingsTrayCardTitle')} icon={<Activity size={18} />}>
-      {/* 仅显示图标 */}
-      <SettingRow
-        icon={<LayoutDashboard size={18} />}
-        title={t('settingsTrayOnlyIcon')}
-        description={t('settingsTrayOnlyIconDesc')}
-      >
-        <StudioSwitch
-          checked={!!trayConfig.show_only_icon}
-          onChange={(checked) => handleUpdateTrayConfig({ show_only_icon: checked })}
-        />
-      </SettingRow>
+    <SettingsPanel
+      title={t('settingsTrayCardTitle')}
+      subtitle={t('settingsTrayPreviewDesc')}
+      icon={<Activity size={15} />}
+      trailing={<TrayPreview trayConfig={trayConfig} currentModel={currentModel} />}
+      bodyClassName="gap-3.5 p-4"
+    >
+      <div className="grid grid-cols-1 gap-3 @[940px]:grid-cols-2">
+        <SettingTile
+          icon={<LayoutDashboard size={16} />}
+          title={t('settingsTrayOnlyIcon')}
+          description={t('settingsTrayOnlyIconDesc')}
+          active={iconOnly}
+        >
+          <StudioSwitch
+            checked={iconOnly}
+            onChange={(checked) => handleUpdateTrayConfig({ show_only_icon: checked })}
+          />
+        </SettingTile>
 
-      {!trayConfig.show_only_icon && (
-        <>
-          <SettingsDivider />
+        <SettingTile
+          icon={<Sliders size={16} />}
+          title={t('settingsTrayStyle')}
+          description={t('settingsTrayStyleDesc')}
+          disabled={iconOnly}
+        >
+          <StudioSegmented<'compact' | 'labeled'>
+            size="sm"
+            value={trayConfig.style === 'labeled' ? 'labeled' : 'compact'}
+            onChange={(style) => handleUpdateTrayConfig({ style })}
+            options={[
+              { value: 'compact', label: t('settingsTrayStyleCompact'), disabled: iconOnly },
+              { value: 'labeled', label: t('settingsTrayStyleLabeled'), disabled: iconOnly },
+            ]}
+          />
+        </SettingTile>
+      </div>
 
-          <TrayPreview trayConfig={trayConfig} currentModel={currentModel} />
+      <SettingsDivider />
 
-          <SettingsDivider />
-
-          {/* 排布风格 */}
-          <SettingRow
-            icon={<Sliders size={18} />}
-            title={t('settingsTrayStyle')}
-            description={t('settingsTrayStyleDesc')}
-          >
-            <StudioSegmented<'compact' | 'labeled'>
-              size="sm"
-              value={trayConfig.style === 'labeled' ? 'labeled' : 'compact'}
-              onChange={(style) => handleUpdateTrayConfig({ style })}
-              options={[
-                { value: 'compact', label: t('settingsTrayStyleCompact') },
-                { value: 'labeled', label: t('settingsTrayStyleLabeled') },
-              ]}
-            />
-          </SettingRow>
-
-          <TrayMetricSwitches trayConfig={trayConfig} handleUpdateTrayConfig={handleUpdateTrayConfig} />
-        </>
-      )}
-    </SettingsCard>
+      <TrayMetricSwitches
+        trayConfig={trayConfig}
+        disabled={iconOnly}
+        handleUpdateTrayConfig={handleUpdateTrayConfig}
+      />
+    </SettingsPanel>
   );
 }
 
 function TrayPreview({ trayConfig, currentModel }: { trayConfig: TrayTitleConfig; currentModel: string }) {
   const { t, language } = useTranslation();
+  const iconOnly = Boolean(trayConfig.show_only_icon);
   const previewText = useMemo(() => {
+    if (iconOnly) return '';
     const isLabeled = trayConfig.style === 'labeled';
     const isZh = language === 'zh-CN';
     const parts: string[] = [];
@@ -160,33 +166,32 @@ function TrayPreview({ trayConfig, currentModel }: { trayConfig: TrayTitleConfig
       parts.push(sampleModel);
     }
     return parts.join(' · ');
-  }, [language, trayConfig, currentModel]);
+  }, [iconOnly, language, trayConfig, currentModel]);
 
   return (
-    <div className="py-2 flex items-center justify-between gap-4">
-      <div className="flex flex-col gap-0.5">
-        <span className="text-xs font-semibold text-[var(--md-sys-color-on-surface)]">
-          {t('settingsTrayPreviewTitle')}
-        </span>
-        <span className="text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
-          {t('settingsTrayPreviewDesc')}
-        </span>
-      </div>
+    <div className="flex items-center gap-2 select-none">
+      <span className="hidden text-[12px] text-[var(--md-sys-color-on-surface-variant)] @[640px]:inline">
+        {t('settingsTrayPreviewTitle')}
+      </span>
       <div
-        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-mono font-medium shadow-2xs select-none"
+        className="inline-flex max-w-[320px] items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[12px] font-medium tabular-nums"
         style={{
-          backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 70%, transparent)',
-          border: '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
+          backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 68%, transparent)',
+          borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent)',
         }}
       >
-        <StudioBrandMark className="w-3.5 h-3.5 shrink-0" />
-        <span
-          className="w-1.5 h-1.5 rounded-full shrink-0"
-          style={{ backgroundColor: 'var(--studio-badge-success-dot)' }}
-        />
-        <span className="text-[var(--studio-text-primary)]">
-          {previewText || t('settingsTrayPreviewEmpty')}
-        </span>
+        <StudioBrandMark className="h-3.5 w-3.5 shrink-0" />
+        {!iconOnly && (
+          <>
+            <span
+              className="h-1.5 w-1.5 shrink-0 rounded-full"
+              style={{ backgroundColor: 'var(--studio-badge-success-dot)' }}
+            />
+            <span className="truncate text-[var(--studio-text-primary)]">
+              {previewText || t('settingsTrayPreviewEmpty')}
+            </span>
+          </>
+        )}
       </div>
     </div>
   );

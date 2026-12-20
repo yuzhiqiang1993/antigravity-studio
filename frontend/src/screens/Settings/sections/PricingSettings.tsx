@@ -38,56 +38,54 @@ export function PricingFileSetting({ config, onUpdateConfig }: PricingFileSettin
   };
 
   return (
-    <div className="py-1">
-      <SettingRow
-        icon={<DollarSign size={18} />}
-        title={s.settingsDataPricingTitle}
-        description={s.settingsDataPricingDesc}
-      >
-        <div className="flex items-center gap-1.5">
-          <input
-            type="text"
-            value={pricingDraft}
-            placeholder={s.settingsDataPricingSelected.replace('$file', '')}
-            onChange={(e) => setPricingDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && pricingDraft.trim() !== customPricingPath) handleSavePricing();
-            }}
-            className="h-8 w-[240px] rounded-lg border px-2.5 font-mono text-xs outline-none"
-            style={{
-              borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent)',
-              backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 55%, transparent)',
-              color: 'var(--md-sys-color-on-surface)',
-            }}
-          />
+    <SettingRow
+      icon={<DollarSign size={16} />}
+      title={s.settingsDataPricingTitle}
+      description={s.settingsDataPricingDesc}
+    >
+      <div className="flex max-w-full flex-wrap items-center justify-end gap-2">
+        <input
+          type="text"
+          value={pricingDraft}
+          placeholder={s.settingsDataPricingSelected.replace('$file', '')}
+          onChange={(e) => setPricingDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && pricingDraft.trim() !== customPricingPath) handleSavePricing();
+          }}
+          className="h-8 w-[280px] max-w-full rounded-lg border px-3 font-mono text-[12px] outline-none transition-[border-color] duration-150 focus:border-[var(--md-sys-color-primary)]"
+          style={{
+            borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 75%, transparent)',
+            backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 50%, transparent)',
+            color: 'var(--md-sys-color-on-surface)',
+          }}
+        />
+        <button
+          type="button"
+          onClick={handleSavePricing}
+          disabled={pricingDraft.trim() === customPricingPath}
+          className="h-8 rounded-lg px-3.5 text-[12px] font-semibold cursor-pointer transition-[opacity] duration-150 disabled:cursor-not-allowed disabled:opacity-40"
+          style={{
+            backgroundColor: 'var(--md-sys-color-primary)',
+            color: 'var(--md-sys-color-on-primary)',
+          }}
+        >
+          {s.commonSave}
+        </button>
+        {customPricingPath && (
           <button
             type="button"
-            onClick={handleSavePricing}
-            disabled={pricingDraft.trim() === customPricingPath}
-            className="h-8 rounded-lg px-3 text-xs font-semibold transition-opacity disabled:cursor-not-allowed disabled:opacity-40"
+            onClick={handleClearPricing}
+            className="h-8 rounded-lg border px-3 text-[12px] font-semibold cursor-pointer"
             style={{
-              backgroundColor: 'var(--md-sys-color-primary)',
-              color: 'var(--md-sys-color-on-primary)',
+              borderColor: 'var(--md-sys-color-outline-variant)',
+              color: 'var(--md-sys-color-on-surface-variant)',
             }}
           >
-            {s.commonSave}
+            {s.commonReset}
           </button>
-          {customPricingPath && (
-            <button
-              type="button"
-              onClick={handleClearPricing}
-              className="h-8 rounded-lg border px-3 text-xs font-semibold"
-              style={{
-                borderColor: 'var(--md-sys-color-outline-variant)',
-                color: 'var(--md-sys-color-on-surface-variant)',
-              }}
-            >
-              {s.commonReset}
-            </button>
-          )}
-        </div>
-      </SettingRow>
-    </div>
+        )}
+      </div>
+    </SettingRow>
   );
 }
 

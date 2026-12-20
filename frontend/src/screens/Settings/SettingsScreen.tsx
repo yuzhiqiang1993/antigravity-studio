@@ -7,7 +7,7 @@ import { useThemeStore } from "../../stores/useThemeStore";
 import { useUpdateStore } from "../../stores/useUpdateStore";
 import { configSaveErrorMessage, runConfigSave } from "../../utils/configSave";
 import { useGatewayPort } from "./hooks/useGatewayPort";
-import { dragRegionStyle } from "../../utils/windowControls";
+import { dragRegionStyle, noDragStyle } from "../../utils/windowControls";
 import { GeneralSettingsSection } from "./sections/GeneralSettingsSection";
 import { DataSettingsSection } from "./sections/DataSettingsSection";
 import { SubagentModelSettingsSection } from "./sections/SubagentModelSettingsSection";
@@ -64,8 +64,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         setActiveTab={setActiveTab}
       />
 
-      <div ref={tabContentRef} className="flex-1 min-h-0 overflow-y-auto px-8 py-5 pb-12">
-        <div className="w-full max-w-5xl space-y-6">
+      <div ref={tabContentRef} className="@container flex-1 min-h-0 overflow-y-auto px-4 pt-4 pb-12 sm:px-6 lg:px-8">
+        <div className="w-full">
           <SettingsTabBody
             activeTab={activeTab}
             activeConfig={activeConfig}
@@ -156,33 +156,39 @@ function SettingsTabHeader({ developerMode, activeTab, setActiveTab }: SettingsT
   const sections = visibleSections(developerMode);
 
   return (
-    <div
-      className="shrink-0 border-b px-8 pb-4 space-y-4 z-20"
-      style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 60%, transparent)' }}
+    <header
+      className="z-20 shrink-0 border-b px-4 pt-5 pb-3 sm:px-6 lg:px-8 app-region-drag"
+      data-app-region="drag"
+      style={{
+        ...dragRegionStyle,
+        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)',
+      }}
     >
-      <div className="-mx-8 px-8 pt-8 pb-1 app-region-drag" data-app-region="drag" style={dragRegionStyle}>
-        <h1 className="text-2xl font-bold text-[var(--studio-text-accent)] tracking-tight">
+      <div className="flex w-full flex-wrap items-center gap-x-5 gap-y-2.5">
+        <h1 className="shrink-0 text-xl font-bold tracking-tight text-[var(--studio-text-accent)] sm:text-2xl">
           {s.settingsTitle}
         </h1>
-      </div>
 
-      <StudioSegmented<SettingsSectionId>
-        size="md"
-        value={activeTab}
-        onChange={setActiveTab}
-        className="w-fit flex-wrap"
-        options={sections.map((section) => ({
-          value: section,
-          label: settingsSectionTitle(section, s),
-          icon: settingsSectionIcon(section, 14),
-          badge: section === "about" && showUpdateBadge ? (
-            <span className="flex items-center">
-              <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[var(--md-sys-color-primary)]" />
-              <span className="sr-only">{s.updateAvailableTitle}</span>
-            </span>
-          ) : undefined,
-        }))}
-      />
-    </div>
+        <div data-app-region="no-drag" style={noDragStyle}>
+          <StudioSegmented<SettingsSectionId>
+            size="md"
+            value={activeTab}
+            onChange={setActiveTab}
+            className="w-fit flex-wrap"
+            options={sections.map((section) => ({
+              value: section,
+              label: settingsSectionTitle(section, s),
+              icon: settingsSectionIcon(section, 14),
+              badge: section === "about" && showUpdateBadge ? (
+                <span className="flex items-center">
+                  <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[var(--md-sys-color-primary)]" />
+                  <span className="sr-only">{s.updateAvailableTitle}</span>
+                </span>
+              ) : undefined,
+            }))}
+          />
+        </div>
+      </div>
+    </header>
   );
 }
