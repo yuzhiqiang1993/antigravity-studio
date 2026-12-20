@@ -261,7 +261,7 @@ export const WorkbenchStage: React.FC = () => {
       className={
         fullscreenPreview
           ? 'fixed inset-3 z-50 flex flex-col gap-3 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] p-4 shadow-2xl'
-          : 'flex min-h-[420px] min-w-0 flex-1 flex-col gap-3 p-4 @4xl:min-h-0 @4xl:p-5'
+          : 'flex min-h-[460px] shrink-0 min-w-0 flex-col gap-3 p-4 @4xl:min-h-0 @4xl:shrink @4xl:flex-1 @4xl:p-5'
       }
     >
       <StageToolbar
@@ -288,7 +288,7 @@ export const WorkbenchStage: React.FC = () => {
         </StudioInlineAlert>
       )}
 
-      <div className="min-h-[380px] flex-1">{canvasNode}</div>
+      <div className="min-h-[360px] flex-1 @4xl:min-h-0">{canvasNode}</div>
       <OfficialContrastBar checks={checks} />
     </section>
   );

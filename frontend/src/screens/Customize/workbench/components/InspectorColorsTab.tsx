@@ -55,7 +55,7 @@ function SeedSection({
   fields: SeedFieldDef[];
   isDark: boolean;
   seeds: ThemeSeeds;
-  onSetSeed: (key: keyof ThemeSeeds, value: string | undefined) => void;
+  onSetSeed: (key: keyof ThemeSeeds, value: string | undefined, recordUndo?: boolean) => void;
 }) {
   return (
     <div className="space-y-2">
@@ -71,7 +71,7 @@ function SeedSection({
             value={seeds[field.key]}
             fallbackHex={isDark ? field.darkFallback : field.lightFallback}
             allowAlpha={field.allowAlpha}
-            onChange={(val) => onSetSeed(field.key, val)}
+            onChange={(val, recordUndo) => onSetSeed(field.key, val, recordUndo)}
           />
         ))}
       </div>
@@ -81,14 +81,14 @@ function SeedSection({
 
 export const InspectorColorsTab: React.FC<{
   variant: EditableThemeVariant;
-  onChangeVariant: (mutator: (v: EditableThemeVariant) => EditableThemeVariant) => void;
+  onChangeVariant: (mutator: (v: EditableThemeVariant) => EditableThemeVariant, recordUndo?: boolean) => void;
 }> = ({ variant, onChangeVariant }) => {
   const { s } = useTranslation();
   const [showStrong, setShowStrong] = useState(false);
   const isDark = variant.mode !== 'light';
 
-  const setSeed = (key: keyof ThemeSeeds, value: string | undefined) => {
-    onChangeVariant((prev) => ({ ...prev, seeds: { ...prev.seeds, [key]: value } }));
+  const setSeed = (key: keyof ThemeSeeds, value: string | undefined, recordUndo = true) => {
+    onChangeVariant((prev) => ({ ...prev, seeds: { ...prev.seeds, [key]: value } }), recordUndo);
   };
 
   return (
