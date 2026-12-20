@@ -90,7 +90,7 @@ function PackGridView({
 
   if (packs.length > 0) {
     return (
-      <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-2 @5xl:grid-cols-3">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,308px),1fr))] gap-4">
         {packs.map((pack) => {
           const matchedCommunity = communityByUid.get(pack.pack_id.toLowerCase());
           const selKey = packBatchKey(pack);

@@ -332,8 +332,6 @@ export const EN_COMMON = {
   settingsOutboundDirectActiveDesc: "Current outbound route: Always direct (system & env proxies bypassed)",
   settingsOutboundAutoActiveNoProxyDesc: "Smart select: No system proxy detected · Direct connection",
   settingsOutboundManualInvalidDesc: "No valid manual proxy configured",
-  settingsHostPathsTitle: "Host Paths & Launch Args",
-  settingsHostPathsDesc: "Specify custom paths or desktop launch arguments when auto-detection misses a host.",
   settingsStorageDescription: "Inspect or back up persisted providers and compression policies",
   settingsOpenDirectory: "Open Directory",
   settingsUserGuide: "User Guide",

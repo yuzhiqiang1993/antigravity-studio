@@ -9,7 +9,7 @@ import { useTranslation } from '../../i18n';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { useHostCdpController, useHostCdpHeaderStatus } from './useHostCdpController';
 import type { HostCdpActionKind } from '../../stores/useHostCdpStore';
-import type { ComposerHUDConfig, HostCDPStatus, TitleModelOption } from '../../types/ipc';
+import type { AppConfig, ComposerHUDConfig, HostCDPStatus, TitleModelOption } from '../../types/ipc';
 import { noDragStyle } from '../../utils/windowControls';
 import { StatusBadge } from '../ui/StatusBadge';
 import { StudioDialogScaffold } from '../ui/StudioDialogScaffold';
@@ -22,6 +22,7 @@ import {
 } from '../../domain/host/cdpLogic';
 import { HostCdpEndpointList } from './HostCdpEndpointList';
 import { ComposerHudPreviewCard } from './ComposerHudPreviewCard';
+import { HostClientCardsGrid, type HostPathKey } from './HostClientCardsGrid';
 import {
   HostCdpAutoInjectControl,
   HostCdpPreferenceRows,
@@ -47,6 +48,8 @@ interface HostComposerCdpSharedActionProps {
   onInject: (hostType?: string) => void | Promise<void>;
   onStop: (hostType?: string) => void | Promise<void>;
   onSaveConfigPatch: (patch: Partial<ComposerHUDConfig>) => void | Promise<void>;
+  appConfig?: AppConfig | null;
+  onConfigureHostPath?: (key: HostPathKey, dialogTitle: string) => void;
 }
 
 interface HostComposerCdpHeaderControlViewProps {
@@ -285,26 +288,26 @@ export const HostComposerCdpDialog: React.FC<HostComposerCdpDialogProps> = ({ on
   );
 };
 
-/** 宿主配置页的 Composer HUD 扁平画廊风格区块（对齐宿主主题页的轻盈层级与宽窄屏自适应）。 */
+/** 客户端配置页的紧凑控制台：单行标题 + 可折叠效果示例 + 紧凑控制条 + 统一四客户端状态与路径卡片。 */
 export const HostComposerCdpPanelView: React.FC<HostComposerCdpSharedActionProps> = (props) => {
   const { s, endpointProps, preferences, errorBanner, configNotReady, badge, buttons, manualStopHint } = useHostCdpSections(props);
   return (
-    <section aria-label={s.composerHudTitle} className="flex w-full flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--md-sys-color-outline-variant)]/65 pb-4">
-        <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="shrink-0" style={{ color: 'var(--studio-text-accent)' }}>
-              <Sparkles size={16} />
-            </span>
-            <h2 className="text-[14px] font-semibold text-[var(--studio-text-primary)]">
-              {s.composerHudTitle}
-            </h2>
-            {badge}
-            <span className="inline-flex items-center rounded-full border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_75%,transparent)] bg-[var(--md-sys-color-surface-container-low)] px-2 py-0.5 text-[11px] font-medium text-[var(--studio-text-muted)]">
-              {s.composerHudConcisePolicyBadge}
-            </span>
-          </div>
-          <p className="text-[12px] text-[var(--studio-text-muted)]">{s.composerHudSubtitle}</p>
+    <section aria-label={s.composerHudTitle} className="flex w-full flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--md-sys-color-outline-variant)]/55 pb-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="shrink-0" style={{ color: 'var(--studio-text-accent)' }}>
+            <Sparkles size={15} />
+          </span>
+          <h2 className="text-[14px] font-semibold text-[var(--studio-text-primary)]">
+            {s.composerHudTitle}
+          </h2>
+          {badge}
+          <span className="inline-flex items-center rounded-full border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_75%,transparent)] bg-[var(--md-sys-color-surface-container-low)] px-2 py-0.5 text-[11px] font-medium text-[var(--studio-text-muted)]">
+            {s.composerHudConcisePolicyBadge}
+          </span>
+          <span className="hidden text-[12px] text-[var(--studio-text-muted)] @3xl:inline">
+            · {s.composerHudSubtitle}
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">{buttons}</div>
@@ -314,9 +317,10 @@ export const HostComposerCdpPanelView: React.FC<HostComposerCdpSharedActionProps
       <ComposerHudPreviewCard />
       {preferences ? <HostCdpPreferenceRows {...preferences} /> : configNotReady}
 
-      <HostCdpEndpointList
+      <HostClientCardsGrid
         {...endpointProps}
-        surfaceClassName="bg-[var(--md-sys-color-surface)] dark:bg-[var(--md-sys-color-surface-container)]"
+        appConfig={props.appConfig}
+        onConfigureHostPath={props.onConfigureHostPath}
       />
 
       {manualStopHint}
@@ -324,7 +328,16 @@ export const HostComposerCdpPanelView: React.FC<HostComposerCdpSharedActionProps
   );
 };
 
-export const HostComposerCdpPanel: React.FC = () => {
+export const HostComposerCdpPanel: React.FC<{
+  appConfig?: AppConfig | null;
+  onConfigureHostPath?: (key: HostPathKey, dialogTitle: string) => void;
+}> = ({ appConfig, onConfigureHostPath }) => {
   const controller = useHostCdpController();
-  return <HostComposerCdpPanelView {...controller} />;
+  return (
+    <HostComposerCdpPanelView
+      {...controller}
+      appConfig={appConfig}
+      onConfigureHostPath={onConfigureHostPath}
+    />
+  );
 };

@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Play, RefreshCw, Square, Zap } from 'lucide-react';
+import { Info, Play, RefreshCw, Square, Zap } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useTranslation } from '../../i18n';
 import type { ComposerHUDConfig, TitleModelOption } from '../../types/ipc';
@@ -158,6 +158,78 @@ interface HostCdpPreferenceRowsProps {
   onSaveConfigPatch: (patch: Partial<ComposerHUDConfig>) => void | Promise<void>;
 }
 
+function HostCdpCompactPreferenceBar({
+  config,
+  activeModel,
+  optimizeModelOptions,
+  isSavingConfig,
+  onSaveConfigPatch,
+}: Omit<HostCdpPreferenceRowsProps, 'layout'> & { activeModel: string }) {
+  const { s } = useTranslation();
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl border border-[var(--md-sys-color-outline-variant)]/85 bg-[var(--md-sys-color-surface)] px-4 py-3 shadow-2xs @3xl:flex-row @3xl:items-center @3xl:gap-4">
+      <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[13px] font-semibold text-[var(--studio-text-primary)]">
+              {s.composerHudAutoInjectLabel}
+            </span>
+            <StudioTooltip
+              text={config.auto_inject ? s.composerHudAutoInjectHint : s.composerHudAutoInjectOffHint}
+              position="above"
+              delay={180}
+            >
+              <span className="inline-flex cursor-help items-center text-[var(--studio-text-muted)] hover:text-[var(--studio-text-primary)]">
+                <Info size={13} />
+              </span>
+            </StudioTooltip>
+          </div>
+          <p className="mt-0.5 truncate text-[11.5px] text-[var(--studio-text-muted)]">
+            {s.composerHudAutoInjectDesc}
+          </p>
+        </div>
+        <StudioSwitch
+          ariaLabel={s.composerHudAutoInjectLabel}
+          checked={Boolean(config.auto_inject)}
+          disabled={isSavingConfig}
+          onChange={(checked) => void onSaveConfigPatch({ auto_inject: checked })}
+        />
+      </div>
+
+      <span
+        aria-hidden="true"
+        className="h-px w-full bg-[var(--md-sys-color-outline-variant)]/55 @3xl:h-8 @3xl:w-px @3xl:shrink-0"
+      />
+
+      <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2.5 @lg:flex-nowrap">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="shrink-0" style={{ color: 'var(--studio-text-accent)' }}>
+            <Zap size={15} />
+          </span>
+          <div className="min-w-0">
+            <div className="truncate text-[13px] font-semibold text-[var(--studio-text-primary)]">
+              {s.composerHudOptimizeModelLabel}
+            </div>
+            <p className="mt-0.5 truncate text-[11.5px] text-[var(--studio-text-muted)]">
+              {s.composerHudOptimizeModelDesc}
+            </p>
+          </div>
+        </div>
+        <div className="w-full shrink-0 @lg:w-[232px]">
+          <OptimizeModelSelector
+            activeModel={activeModel}
+            optimizeModelOptions={optimizeModelOptions}
+            isSavingConfig={isSavingConfig}
+            fullWidth
+            menuAlign="right"
+            onSelectModel={(modelId) => void onSaveConfigPatch({ optimize_model: modelId })}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = ({
   config,
   optimizeModelOptions,
@@ -199,39 +271,13 @@ export const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = ({
   }
 
   return (
-    <div className="grid grid-cols-1 gap-3 @2xl:grid-cols-2">
-      <HostCdpAutoInjectControl
-        config={config}
-        isSavingConfig={isSavingConfig}
-        onSaveConfigPatch={onSaveConfigPatch}
-      />
-
-      <div className="flex flex-col justify-between gap-2.5 rounded-xl border border-[var(--md-sys-color-outline-variant)]/80 bg-[var(--md-sys-color-surface)] px-4 py-3.5 shadow-2xs">
-        <div className="flex items-start gap-2.5">
-          <span className="mt-0.5 shrink-0" style={{ color: 'var(--studio-text-accent)' }}>
-            <Zap size={16} />
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="text-[13px] font-semibold text-[var(--studio-text-primary)]">
-              {s.composerHudOptimizeModelLabel}
-            </div>
-            <p className="mt-0.5 text-[11.5px] leading-relaxed text-[var(--studio-text-muted)]">
-              {s.composerHudOptimizeModelDesc}
-            </p>
-          </div>
-        </div>
-        <div className="pt-0.5">
-          <OptimizeModelSelector
-            activeModel={activeModel}
-            optimizeModelOptions={optimizeModelOptions}
-            isSavingConfig={isSavingConfig}
-            fullWidth
-            menuAlign="left"
-            onSelectModel={(modelId) => void onSaveConfigPatch({ optimize_model: modelId })}
-          />
-        </div>
-      </div>
-    </div>
+    <HostCdpCompactPreferenceBar
+      config={config}
+      activeModel={activeModel}
+      optimizeModelOptions={optimizeModelOptions}
+      isSavingConfig={isSavingConfig}
+      onSaveConfigPatch={onSaveConfigPatch}
+    />
   );
 };
 
