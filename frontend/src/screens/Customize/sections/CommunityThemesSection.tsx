@@ -6,6 +6,7 @@ import { StudioInlineAlert } from '../../../components/ui/StudioInlineAlert';
 import { HostThemeCard } from '../components/HostThemeCard';
 import { CommunityThemeCard } from '../components/CommunityThemeCard';
 import { CreatorLeaderboardBar, type DiscoverSortMode } from '../components/CreatorLeaderboardBar';
+import { communityBatchKey, packBatchKey } from '../hooks/useThemeBatchSelection';
 import type { ThemeWorkbenchController } from '../workbench/hooks/useThemeWorkbench';
 
 interface DiscoverThemesViewProps {
@@ -20,7 +21,10 @@ interface DiscoverThemesViewProps {
   loading: boolean;
   errorMsg: string;
   hasFilter: boolean;
+  batchMode: boolean;
+  selectedKeys: Set<string>;
   controller: ThemeWorkbenchController;
+  onToggleSelect: (key: string) => void;
   onSelectAuthor: (authorId: string | null) => void;
   onSortModeChange: (mode: DiscoverSortMode) => void;
   onRetry: () => void;
@@ -63,8 +67,8 @@ function sortCommunityThemes(themes: CommunityThemeItem[], sortMode: DiscoverSor
 export const DiscoverThemesView: React.FC<DiscoverThemesViewProps> = (props) => {
   const {
     builtinPacks, communityThemes, liveDownloads, contributors, selectedAuthorId, sortMode,
-    submitUrl, hasAnyCommunity, loading, errorMsg, hasFilter, controller,
-    onSelectAuthor, onSortModeChange, onRetry, onResetFilters,
+    submitUrl, hasAnyCommunity, loading, errorMsg, hasFilter, batchMode, selectedKeys, controller,
+    onToggleSelect, onSelectAuthor, onSortModeChange, onRetry, onResetFilters,
   } = props;
   const { s } = useTranslation();
 
@@ -104,12 +108,16 @@ export const DiscoverThemesView: React.FC<DiscoverThemesViewProps> = (props) => 
           {showBuiltin &&
             builtinPacks.map((pack) => {
               const uidKey = (pack.uid || `yuzhiqiang1993/${pack.pack_id}`).toLowerCase();
+              const selKey = packBatchKey(pack);
               return (
                 <HostThemeCard
                   key={`${pack.source}:${pack.pack_id}`}
                   pack={pack}
                   downloads={liveDownloads[uidKey] ?? 0}
                   busyKey={controller.busyKey}
+                  selectionMode={batchMode}
+                  selected={selectedKeys.has(selKey)}
+                  onToggleSelect={() => onToggleSelect(selKey)}
                   onPreview={(p) => void controller.openPackInWorkbench(p)}
                   onInstallToHost={(p) => void controller.installPackToHost(p)}
                   onExportArchive={(p) => void controller.exportPackArchive(p)}
@@ -120,17 +128,23 @@ export const DiscoverThemesView: React.FC<DiscoverThemesViewProps> = (props) => 
               );
             })}
 
-          {orderedCommunity.map((item) => (
-            <CommunityThemeCard
-              key={item.uid || item.id}
-              item={item}
-              busyKey={controller.busyKey}
-              onPreview={(target) => void controller.previewCommunityTheme(target)}
-              onInstall={(target) => void controller.installCommunityTheme(target)}
-              onOpenExternal={controller.openExternalUrl}
-              onFilterByAuthor={(authorId) => onSelectAuthor(selectedAuthorId === authorId ? null : authorId)}
-            />
-          ))}
+          {orderedCommunity.map((item) => {
+            const selKey = communityBatchKey(item);
+            return (
+              <CommunityThemeCard
+                key={item.uid || item.id}
+                item={item}
+                busyKey={controller.busyKey}
+                selectionMode={batchMode}
+                selected={selectedKeys.has(selKey)}
+                onToggleSelect={() => onToggleSelect(selKey)}
+                onPreview={(target) => void controller.previewCommunityTheme(target)}
+                onInstall={(target) => void controller.installCommunityTheme(target)}
+                onOpenExternal={controller.openExternalUrl}
+                onFilterByAuthor={(authorId) => onSelectAuthor(selectedAuthorId === authorId ? null : authorId)}
+              />
+            );
+          })}
 
           {showSkeletons && <SkeletonCards count={Math.max(2, 6 - (showBuiltin ? builtinPacks.length : 0))} />}
         </div>

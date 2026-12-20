@@ -18,6 +18,7 @@ import {
   type WallpaperSlotKey,
 } from '../lib/draftUtils';
 import { useCommunityThemeActions } from './useCommunityThemeActions';
+import { useThemeBatchActions } from './useThemeBatchActions';
 
 function readError(err: unknown): string {
   return err instanceof Error ? err.message : String(err || 'unknown error');
@@ -495,11 +496,12 @@ export function useThemeWorkbench() {
   useWorkbenchRuntimeEffects();
   const gallery = useHostPluginGalleryActions(setBusyKey);
   const community = useCommunityThemeActions(setBusyKey);
+  const batch = useThemeBatchActions(setBusyKey);
   const open = useWorkbenchOpenActions(setBusyKey);
   const wallpaper = useWorkbenchWallpaperActions(setBusyKey);
   const image = useWorkbenchImageActions();
   const save = useWorkbenchSaveActions(setBusyKey);
-  return { busyKey, ...gallery, ...community, ...open, ...wallpaper, ...image, ...save };
+  return { busyKey, ...gallery, ...community, ...batch, ...open, ...wallpaper, ...image, ...save };
 }
 
 export type ThemeWorkbenchController = ReturnType<typeof useThemeWorkbench>;

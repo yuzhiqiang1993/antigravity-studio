@@ -12,6 +12,10 @@ interface HostThemeCardProps {
   downloads?: number;
   communityUpdate?: CommunityThemeItem;
   busyKey: string | null;
+  selectionMode?: boolean;
+  selected?: boolean;
+  selectionDisabled?: boolean;
+  onToggleSelect?: () => void;
   onPreview: (pack: ThemePackSummary) => void;
   onInstallToHost: (pack: ThemePackSummary) => void;
   onUpdateFromCommunity?: (item: CommunityThemeItem) => void;
@@ -125,22 +129,42 @@ function HostCoverBadges({
   hasUpdate,
   lightCover,
   modeLabel,
+  selectionMode,
+  selected,
+  selectionDisabled,
 }: {
   pack: ThemePackSummary;
   hasUpdate: boolean;
   lightCover: boolean;
   modeLabel: string;
+  selectionMode?: boolean;
+  selected?: boolean;
+  selectionDisabled?: boolean;
 }) {
   const { s } = useTranslation();
   return (
     <>
-      {pack.source === 'preset' && (
-        <div className="absolute top-2.5 left-3">
+      <div className="absolute top-2.5 left-3 flex items-center gap-1.5">
+        {selectionMode && (
+          <span
+            title={selectionDisabled ? s.hostThemeBatchNotUninstallable : undefined}
+            className={
+              selectionDisabled
+                ? 'inline-flex h-5 w-5 items-center justify-center rounded-md border border-white/40 bg-black/25 opacity-45'
+                : selected
+                  ? 'inline-flex h-5 w-5 items-center justify-center rounded-md bg-[var(--md-sys-color-primary)] text-white shadow-sm'
+                  : 'inline-flex h-5 w-5 items-center justify-center rounded-md border border-white/80 bg-black/35 backdrop-blur-xs'
+            }
+          >
+            {selected && <Check size={13} strokeWidth={3} />}
+          </span>
+        )}
+        {pack.source === 'preset' && (
           <span className="inline-flex items-center rounded-full bg-[var(--md-sys-color-primary)]/90 px-2 py-0.5 text-[10.5px] font-semibold text-white shadow-2xs backdrop-blur-xs">
             {s.hostThemeBuiltinBadge}
           </span>
-        </div>
-      )}
+        )}
+      </div>
       <div className="absolute top-2.5 right-3 flex items-center gap-1.5">
         {hasUpdate ? (
           <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/95 px-2 py-0.5 text-[10.5px] font-semibold text-white shadow-2xs backdrop-blur-xs">
@@ -173,10 +197,16 @@ function HostCoverBadges({
 function ThemeArtworkCover({
   pack,
   communityUpdate,
+  selectionMode,
+  selected,
+  selectionDisabled,
   onOpenExternal,
 }: {
   pack: ThemePackSummary;
   communityUpdate?: CommunityThemeItem;
+  selectionMode?: boolean;
+  selected?: boolean;
+  selectionDisabled?: boolean;
   onOpenExternal?: (url: string) => void;
 }) {
   const { s } = useTranslation();
@@ -228,13 +258,21 @@ function ThemeArtworkCover({
         }}
       />
 
-      <HostCoverBadges pack={pack} hasUpdate={hasUpdate} lightCover={lightCover} modeLabel={modeLabel} />
+      <HostCoverBadges
+        pack={pack}
+        hasUpdate={hasUpdate}
+        lightCover={lightCover}
+        modeLabel={modeLabel}
+        selectionMode={selectionMode}
+        selected={selected}
+        selectionDisabled={selectionDisabled}
+      />
 
       <CoverFooterBar
         title={pack.display_name || pack.pack_id}
         packId={pack.uid || pack.pack_id}
         version={pack.version || ''}
-        themeUrl={themeUrl}
+        themeUrl={selectionMode ? '' : themeUrl}
         fg={fg}
         swatches={[bg, surface, primary, fg]}
         lightCover={lightCover}
@@ -378,74 +416,75 @@ function HostThemeCardActions({
   );
 }
 
+function resolveHostCardClass(selectionMode: boolean, selected: boolean, selectionDisabled: boolean): string {
+  const base =
+    'group flex flex-col overflow-hidden rounded-2xl border bg-[var(--md-sys-color-surface)] shadow-2xs transition-[border-color,box-shadow] duration-200';
+  if (!selectionMode) {
+    return `${base} border-[var(--md-sys-color-outline-variant)] hover:border-[var(--md-sys-color-outline)] hover:shadow-sm`;
+  }
+  if (selectionDisabled) {
+    return `${base} cursor-not-allowed border-[var(--md-sys-color-outline-variant)] opacity-60`;
+  }
+  return selected
+    ? `${base} cursor-pointer border-[var(--md-sys-color-primary)] ring-2 ring-[var(--md-sys-color-primary)]/35`
+    : `${base} cursor-pointer border-[var(--md-sys-color-outline-variant)] hover:border-[var(--md-sys-color-primary)]/60`;
+}
+
 /**
  * 宿主主题画册卡片：展示版本号、更新提示、作者直达 GitHub 与核心色板。
  */
-export const HostThemeCard: React.FC<HostThemeCardProps> = ({
-  pack,
-  downloads,
-  communityUpdate,
-  busyKey,
-  onPreview,
-  onInstallToHost,
-  onUpdateFromCommunity,
-  onExportArchive,
-  onRevealDir,
-  onUninstall,
-  onOpenExternal,
-}) => {
+export const HostThemeCard: React.FC<HostThemeCardProps> = (props) => {
+  const { pack, communityUpdate, selectionMode = false, selected = false, selectionDisabled = false, onToggleSelect, onPreview, onOpenExternal } = props;
+  const { s } = useTranslation();
   const isBuiltinPreset = pack.source === 'preset';
   const isOfficial = isBuiltinPreset || Boolean(pack.uid?.startsWith('yuzhiqiang1993/'));
   const authorName = pack.author_name || (isBuiltinPreset ? 'Antigravity Studio' : '');
-  const authorProfileUrl =
-    pack.author_url || (isOfficial ? 'https://github.com/yuzhiqiang1993' : pack.repository || '');
+  const authorProfileUrl = pack.author_url || (isOfficial ? 'https://github.com/yuzhiqiang1993' : pack.repository || '');
 
   return (
-    <article className="group flex flex-col overflow-hidden rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] shadow-2xs transition-[border-color,box-shadow] duration-200 hover:border-[var(--md-sys-color-outline)] hover:shadow-sm">
+    <article
+      title={selectionMode && selectionDisabled ? s.hostThemeBatchNotUninstallable : undefined}
+      onClick={selectionMode && !selectionDisabled ? onToggleSelect : undefined}
+      className={resolveHostCardClass(selectionMode, selected, selectionDisabled)}
+    >
       <div
         role="button"
         tabIndex={0}
-        onClick={() => onPreview(pack)}
+        onClick={(e) => {
+          if (selectionMode) return;
+          e.stopPropagation();
+          onPreview(pack);
+        }}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
+          if (e.key !== 'Enter' && e.key !== ' ') return;
+          e.preventDefault();
+          if (selectionMode) {
+            if (!selectionDisabled) onToggleSelect?.();
+          } else {
             onPreview(pack);
           }
         }}
-        className="cursor-pointer outline-none"
+        className={selectionDisabled ? 'cursor-not-allowed outline-none' : 'cursor-pointer outline-none'}
       >
-        <ThemeArtworkCover pack={pack} communityUpdate={communityUpdate} onOpenExternal={onOpenExternal} />
+        <ThemeArtworkCover
+          pack={pack}
+          communityUpdate={communityUpdate}
+          selectionMode={selectionMode}
+          selected={selected}
+          selectionDisabled={selectionDisabled}
+          onOpenExternal={onOpenExternal}
+        />
       </div>
 
-      <div className="flex flex-1 flex-col justify-between gap-2.5 px-3.5 py-2.5">
+      <div className={selectionMode ? 'pointer-events-none flex flex-1 flex-col justify-between gap-2.5 px-3.5 py-2.5' : 'flex flex-1 flex-col justify-between gap-2.5 px-3.5 py-2.5'}>
         {pack.description && (
-          <p className="line-clamp-2 text-[12px] leading-relaxed text-[var(--studio-text-secondary)]">
-            {pack.description}
-          </p>
+          <p className="line-clamp-2 text-[12px] leading-relaxed text-[var(--studio-text-secondary)]">{pack.description}</p>
         )}
-
         <div className="space-y-2.5">
           {authorName && (
-            <PackAuthorStrip
-              authorName={authorName}
-              profileUrl={authorProfileUrl}
-              isOfficial={isOfficial}
-              onOpenExternal={onOpenExternal}
-            />
+            <PackAuthorStrip authorName={authorName} profileUrl={authorProfileUrl} isOfficial={isOfficial} onOpenExternal={onOpenExternal} />
           )}
-
-          <HostThemeCardActions
-            pack={pack}
-            downloads={downloads}
-            communityUpdate={communityUpdate}
-            busyKey={busyKey}
-            onPreview={onPreview}
-            onInstallToHost={onInstallToHost}
-            onUpdateFromCommunity={onUpdateFromCommunity}
-            onExportArchive={onExportArchive}
-            onRevealDir={onRevealDir}
-            onUninstall={onUninstall}
-          />
+          <HostThemeCardActions {...props} />
         </div>
       </div>
     </article>

@@ -1,0 +1,157 @@
+import { useCallback, useState } from 'react';
+import { isMyGo } from 'mygo-runtime';
+import type { CommunityThemeItem, ThemePackSummary } from '../../../../types/ipc';
+import { useTranslation } from '../../../../i18n';
+import { StudioApi } from '../../../../ipc/bindings';
+import { notify } from '../../../../stores/useNotificationStore';
+import { useThemeWorkbenchStore } from '../../../../stores/useThemeWorkbenchStore';
+
+export type BatchInstallTarget =
+  | { kind: 'preset'; pack: ThemePackSummary }
+  | { kind: 'community'; item: CommunityThemeItem };
+
+export interface ThemeBatchProgress {
+  kind: 'install' | 'uninstall';
+  done: number;
+  total: number;
+}
+
+function readError(err: unknown): string {
+  return err instanceof Error ? err.message : String(err || 'unknown error');
+}
+
+async function runBatchInstall(
+  targets: BatchInstallTarget[],
+  onProgress: (done: number) => void,
+): Promise<{ okCount: number; errors: string[] }> {
+  let okCount = 0;
+  const errors: string[] = [];
+  for (let i = 0; i < targets.length; i++) {
+    const target = targets[i];
+    try {
+      if (target.kind === 'preset') {
+        await StudioApi.exportThemeToAntigravity(target.pack.source, target.pack.pack_id);
+      } else {
+        await StudioApi.installCommunityTheme(target.item.uid || target.item.id);
+      }
+      okCount++;
+    } catch (err) {
+      const label =
+        target.kind === 'preset' ? target.pack.display_name || target.pack.pack_id : target.item.display_name || target.item.id;
+      errors.push(`${label}: ${readError(err)}`);
+    }
+    onProgress(i + 1);
+  }
+  return { okCount, errors };
+}
+
+async function runBatchUninstall(
+  packs: ThemePackSummary[],
+  onProgress: (done: number) => void,
+): Promise<{ okCount: number; errors: string[] }> {
+  let okCount = 0;
+  const errors: string[] = [];
+  for (let i = 0; i < packs.length; i++) {
+    const pack = packs[i];
+    try {
+      if (pack.source === 'antigravity_plugin') {
+        await StudioApi.uninstallHostThemePlugin(pack.pack_id);
+      } else {
+        await StudioApi.uninstallThemePack(pack.pack_id);
+      }
+      okCount++;
+    } catch (err) {
+      errors.push(`${pack.display_name || pack.pack_id}: ${readError(err)}`);
+    }
+    onProgress(i + 1);
+  }
+  return { okCount, errors };
+}
+
+function reportBatchOutcome(
+  okCount: number,
+  errors: string[],
+  successMessage: string,
+  partialMessage: string,
+  failMessage: string,
+  onFinished?: () => void,
+) {
+  if (errors.length === 0) {
+    notify.success(successMessage);
+    onFinished?.();
+  } else if (okCount > 0) {
+    notify.warning(partialMessage);
+  } else {
+    notify.error(failMessage);
+  }
+}
+
+/** 宿主主题批量安装、批量更新与批量卸载执行器（串行稳健执行，结束后统一刷新一次目录）。 */
+export function useThemeBatchActions(setBusyKey: (k: string | null) => void) {
+  const { t, s } = useTranslation();
+  const [batchProgress, setBatchProgress] = useState<ThemeBatchProgress | null>(null);
+
+  const batchInstallThemes = useCallback(
+    async (targets: BatchInstallTarget[], onFinished?: () => void) => {
+      if (!isMyGo() || targets.length === 0) return;
+      setBusyKey('batch:install');
+      setBatchProgress({ kind: 'install', done: 0, total: targets.length });
+      try {
+        const { okCount, errors } = await runBatchInstall(targets, (done) =>
+          setBatchProgress({ kind: 'install', done, total: targets.length }),
+        );
+        await useThemeWorkbenchStore.getState().fetchCatalog();
+        reportBatchOutcome(
+          okCount,
+          errors,
+          t('hostThemeBatchInstallSuccess', { count: String(okCount) }),
+          t('hostThemeBatchPartialResult', { ok: String(okCount), failed: String(errors.length), error: errors[0] || '' }),
+          t('hostThemeInstallFailed', { error: errors[0] || 'unknown' }),
+          onFinished,
+        );
+      } finally {
+        setBatchProgress(null);
+        setBusyKey(null);
+      }
+    },
+    [setBusyKey, t],
+  );
+
+  const batchUninstallPacks = useCallback(
+    (packs: ThemePackSummary[], onFinished?: () => void) => {
+      const removable = packs.filter((p) => p.can_uninstall);
+      if (!isMyGo() || removable.length === 0) return;
+
+      notify.confirm({
+        title: t('hostThemeBatchUninstallTitle', { count: String(removable.length) }),
+        message: t('hostThemeBatchUninstallMsg', { count: String(removable.length) }),
+        confirmLabel: s.hostThemeUninstall,
+        isDestructive: true,
+        onConfirm: async () => {
+          setBusyKey('batch:uninstall');
+          setBatchProgress({ kind: 'uninstall', done: 0, total: removable.length });
+          try {
+            const { okCount, errors } = await runBatchUninstall(removable, (done) =>
+              setBatchProgress({ kind: 'uninstall', done, total: removable.length }),
+            );
+            await useThemeWorkbenchStore.getState().fetchCatalog();
+            reportBatchOutcome(
+              okCount,
+              errors,
+              t('hostThemeBatchUninstallSuccess', { count: String(okCount) }),
+              t('hostThemeBatchPartialResult', { ok: String(okCount), failed: String(errors.length), error: errors[0] || '' }),
+              t('hostThemeUninstallFailed', { error: errors[0] || 'unknown' }),
+              onFinished,
+            );
+          } finally {
+            setBatchProgress(null);
+            setBusyKey(null);
+          }
+        },
+      });
+    },
+    [s.hostThemeUninstall, setBusyKey, t],
+  );
+
+  return { batchProgress, batchInstallThemes, batchUninstallPacks };
+}
