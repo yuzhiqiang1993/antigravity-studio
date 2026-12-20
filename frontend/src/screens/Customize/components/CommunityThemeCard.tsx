@@ -1,10 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowUpCircle, ArrowUpRight, Check, Download, SlidersHorizontal, Zap } from 'lucide-react';
+import { ArrowUpCircle, ArrowUpRight, Check, Download, SlidersHorizontal } from 'lucide-react';
 import type { CommunityThemeItem } from '../../../types';
 import { useTranslation } from '../../../i18n';
 import { StudioButton } from '../../../components/ui/StudioButton';
 import { parseHexColor, relativeLuminance } from '../../../theme/colorMath';
-import { AuthorAvatar, CreatorRankBadge, formatCompactCount } from './AuthorAvatar';
+import {
+  AuthorAvatar,
+  CreatorRankBadge,
+  StudioCreatorBadge,
+  formatCompactCount,
+  resolveThemeAuthorIdentity,
+} from './AuthorAvatar';
+import { HostThemeApplyButton, type HostThemeApplyMode } from './HostThemeApplyButton';
 
 interface CommunityThemeCardProps {
   item: CommunityThemeItem;
@@ -14,7 +21,7 @@ interface CommunityThemeCardProps {
   onToggleSelect?: () => void;
   onPreview: (item: CommunityThemeItem) => void;
   onInstall: (item: CommunityThemeItem) => void;
-  onActivate?: (item: CommunityThemeItem) => void;
+  onActivate?: (item: CommunityThemeItem, mode: HostThemeApplyMode) => void;
   onOpenExternal: (url: string) => void;
   onFilterByAuthor?: (authorId: string) => void;
 }
@@ -301,18 +308,22 @@ function AuthorIdentityRow({
   onFilterByAuthor?: (authorId: string) => void;
 }) {
   const { s } = useTranslation();
-  const authorName = item.author_name || 'Community';
-  const authorKey = (item.author_key || item.author_github || authorName).toLowerCase();
-  const profileUrl = item.author_url || (item.author_github ? `https://github.com/${item.author_github}` : '');
-  const authorTooltip = profileUrl
-    ? item.author_github
-      ? `@${item.author_github} · ${s.hostThemeOpenAuthorProfile}`
-      : s.hostThemeOpenAuthorProfile
+  const author = resolveThemeAuthorIdentity({
+    authorName: item.author_name || 'Community',
+    authorGithub: item.author_github,
+    authorUrl: item.author_url,
+    authorAvatar: item.author_avatar,
+    repository: item.repository,
+    uid: item.uid,
+  });
+  const authorKey = (item.author_key || author.githubHandle || author.displayName || 'community').toLowerCase();
+  const authorTooltip = author.profileUrl
+    ? `${author.displayName} · ${s.hostThemeOpenAuthorProfile}`
     : s.hostThemeFilterByAuthorHint;
 
   const handleAuthorClick = () => {
-    if (profileUrl) {
-      onOpenExternal(profileUrl);
+    if (author.profileUrl) {
+      onOpenExternal(author.profileUrl);
       return;
     }
     onFilterByAuthor?.(authorKey);
@@ -327,18 +338,22 @@ function AuthorIdentityRow({
           title={authorTooltip}
           className="group/author flex min-w-0 cursor-pointer items-center gap-1.5 text-left"
         >
-          <AuthorAvatar name={authorName} avatarUrl={item.author_avatar} size="xs" />
-          <span className="truncate text-[12px] font-medium text-[var(--studio-text-primary)] group-hover/author:text-[var(--studio-text-accent)] group-hover/author:underline">
-            {authorName}
+          <AuthorAvatar name={author.githubHandle || author.displayName} avatarUrl={author.avatarUrl} size="xs" />
+          <span className="truncate font-mono text-[11.5px] font-medium text-[var(--studio-text-primary)] group-hover/author:text-[var(--studio-text-accent)] group-hover/author:underline">
+            {author.displayName}
           </span>
         </button>
-        <CreatorRankBadge rank={item.author_rank} compact />
+        {author.isStudioCreator ? (
+          <StudioCreatorBadge compact />
+        ) : (
+          <CreatorRankBadge rank={item.author_rank} compact />
+        )}
       </div>
 
-      {profileUrl && (
+      {author.profileUrl && (
         <button
           type="button"
-          onClick={() => onOpenExternal(profileUrl)}
+          onClick={() => onOpenExternal(author.profileUrl)}
           title={authorTooltip}
           className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-[var(--studio-text-muted)] transition-colors hover:bg-[var(--md-sys-color-surface-variant)] hover:text-[var(--studio-text-accent)]"
         >
@@ -360,7 +375,7 @@ function CommunityCardActions({
   busyKey: string | null;
   onPreview: (item: CommunityThemeItem) => void;
   onInstall: (item: CommunityThemeItem) => void;
-  onActivate?: (item: CommunityThemeItem) => void;
+  onActivate?: (item: CommunityThemeItem, mode: HostThemeApplyMode) => void;
 }) {
   const { s, t } = useTranslation();
   const openKey = `community-open:${item.id}`;
@@ -369,16 +384,11 @@ function CommunityCardActions({
   const cleanVer = (item.version ?? '').trim().replace(/^v/i, '');
   const sizeLabel = formatByteSize(item.size_bytes);
   const canActivate = Boolean(onActivate && item.installed_in_app && item.installed_pack_id && !item.has_update);
-  const activeBusyKey = canActivate ? activateKey : installKey;
-  const actionLabel = item.has_update
+  const installActionLabel = item.has_update
     ? t('hostThemeUpdateBtn', { version: cleanVer || 'new' })
-    : canActivate
-      ? item.active_in_host
-        ? s.hostThemeActiveBadge
-        : s.hostThemeApplyBtn
-      : item.installed_in_app
-        ? s.hostThemeReinstallBtn
-        : s.hostThemeInstallBtn;
+    : item.installed_in_app
+      ? s.hostThemeReinstallBtn
+      : s.hostThemeInstallBtn;
 
   return (
     <div className="flex items-center justify-between gap-2">
@@ -403,22 +413,28 @@ function CommunityCardActions({
         >
           {s.hostThemePreviewBtn}
         </StudioButton>
-        <StudioButton
-          size="xs"
-          variant={item.has_update || !item.installed_in_app || (canActivate && !item.active_in_host) ? 'primary' : 'tonal'}
-          loading={busyKey === activeBusyKey}
-          disabled={Boolean(busyKey) && busyKey !== activeBusyKey}
-          icon={
-            item.has_update ? (
-              <ArrowUpCircle size={12} />
-            ) : canActivate ? (
-              item.active_in_host ? <Check size={12} /> : <Zap size={12} />
-            ) : undefined
-          }
-          onClick={() => (canActivate && onActivate ? onActivate(item) : onInstall(item))}
-        >
-          {actionLabel}
-        </StudioButton>
+        {canActivate && onActivate ? (
+          <HostThemeApplyButton
+            hasLight={item.has_light}
+            hasDark={item.has_dark}
+            activeInHost={Boolean(item.active_in_host)}
+            activeHostMode={item.active_host_mode}
+            loading={busyKey === activateKey}
+            disabled={Boolean(busyKey) && busyKey !== activateKey}
+            onApply={(mode) => onActivate(item, mode)}
+          />
+        ) : (
+          <StudioButton
+            size="xs"
+            variant={item.has_update || !item.installed_in_app ? 'primary' : 'tonal'}
+            loading={busyKey === installKey}
+            disabled={Boolean(busyKey) && busyKey !== installKey}
+            icon={item.has_update ? <ArrowUpCircle size={12} /> : undefined}
+            onClick={() => onInstall(item)}
+          >
+            {installActionLabel}
+          </StudioButton>
+        )}
       </div>
     </div>
   );

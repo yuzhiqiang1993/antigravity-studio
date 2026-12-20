@@ -4,7 +4,12 @@ import { ArrowUpRight, Flame, Sparkles, Trophy, X } from 'lucide-react';
 import type { CommunityThemeContributor } from '../../../types';
 import { useTranslation } from '../../../i18n';
 import { StudioSegmented } from '../../../components/ui/StudioSegmented';
-import { AuthorAvatar, CreatorRankBadge, formatCompactCount } from './AuthorAvatar';
+import {
+  AuthorAvatar,
+  CreatorRankBadge,
+  formatCompactCount,
+  resolveThemeAuthorIdentity,
+} from './AuthorAvatar';
 
 export type DiscoverSortMode = 'featured' | 'popular';
 
@@ -30,11 +35,18 @@ function ContributorChip({
   onOpenExternal: (url: string) => void;
 }) {
   const { s, t } = useTranslation();
-  const profileUrl = contributor.url || (contributor.github ? `https://github.com/${contributor.github}` : '');
+  const author = resolveThemeAuthorIdentity({
+    authorName: contributor.name,
+    authorGithub: contributor.github,
+    authorUrl: contributor.url,
+    authorAvatar: contributor.avatar_url,
+  });
+  const isOfficial = Boolean(contributor.is_official || author.isStudioCreator);
+  const displayRank = isOfficial ? 0 : contributor.community_rank || contributor.rank;
   return (
     <div
       className={clsx(
-        'inline-flex max-w-[260px] items-center rounded-full border py-0.5 pr-1 pl-1.5 transition-colors',
+        'inline-flex max-w-[280px] shrink-0 items-center rounded-full border py-0.5 pr-1 pl-1.5 transition-colors',
         active
           ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]'
           : 'border-[var(--md-sys-color-outline-variant)]/80 bg-[var(--md-sys-color-surface-container-low)]/70 text-[var(--studio-text-primary)] hover:border-[var(--md-sys-color-outline)]',
@@ -46,19 +58,23 @@ function ContributorChip({
         title={s.hostThemeFilterByAuthorHint}
         className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 py-0.5 pr-1.5 text-left"
       >
-        <CreatorRankBadge rank={contributor.rank} compact />
-        <AuthorAvatar name={contributor.name} avatarUrl={contributor.avatar_url} size="xs" />
-        <span className="truncate text-[11.5px] font-medium">{contributor.name}</span>
+        {isOfficial ? (
+          <Sparkles size={11} className="shrink-0 text-amber-500" aria-label={s.hostThemeOfficialAuthorBadge} />
+        ) : (
+          <CreatorRankBadge rank={displayRank} compact />
+        )}
+        <AuthorAvatar name={author.githubHandle || author.displayName} avatarUrl={author.avatarUrl} size="xs" />
+        <span className="truncate font-mono text-[11.5px] font-medium">{author.displayName}</span>
         <span className="shrink-0 font-mono text-[10.5px] opacity-75">
           {t('hostThemeCreatorCount', { count: String(contributor.theme_count) })}
           {(contributor.downloads ?? 0) > 0 ? ` · ${formatCompactCount(contributor.downloads)}` : ''}
         </span>
         {active && <X size={11} className="shrink-0 opacity-80" />}
       </button>
-      {profileUrl && (
+      {author.profileUrl && (
         <button
           type="button"
-          onClick={() => onOpenExternal(profileUrl)}
+          onClick={() => onOpenExternal(author.profileUrl)}
           title={s.hostThemeOpenAuthorProfile}
           className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full opacity-70 transition-colors hover:bg-black/10 hover:opacity-100 dark:hover:bg-white/10"
         >
@@ -84,6 +100,11 @@ export const CreatorLeaderboardBar: React.FC<CreatorLeaderboardBarProps> = ({
   const { s } = useTranslation();
   if (contributors.length === 0) return null;
 
+  const orderedContributors = [
+    ...contributors.filter((c) => !c.is_official && c.id.toLowerCase() !== 'yuzhiqiang1993'),
+    ...contributors.filter((c) => c.is_official || c.id.toLowerCase() === 'yuzhiqiang1993'),
+  ];
+
   return (
     <div className="flex items-center justify-between gap-2.5 py-0.5">
       <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -93,7 +114,7 @@ export const CreatorLeaderboardBar: React.FC<CreatorLeaderboardBarProps> = ({
         </div>
 
         <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {contributors.slice(0, 8).map((c) => {
+          {orderedContributors.slice(0, 8).map((c) => {
             const active = selectedAuthorId === c.id;
             return (
               <ContributorChip

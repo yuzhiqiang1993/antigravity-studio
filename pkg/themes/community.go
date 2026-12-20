@@ -67,16 +67,18 @@ func (a *rawCommunityAuthor) UnmarshalJSON(data []byte) error {
 }
 
 type rawCommunityContributor struct {
-	Rank       int      `json:"rank"`
-	ID         string   `json:"id"`
-	Name       string   `json:"name"`
-	GitHub     string   `json:"github"`
-	URL        string   `json:"url"`
-	AvatarURL  string   `json:"avatar_url"`
-	ThemeCount int      `json:"theme_count"`
-	Downloads  int64    `json:"downloads"`
-	Score      int64    `json:"score"`
-	Themes     []string `json:"themes"`
+	Rank          int      `json:"rank"`
+	CommunityRank int      `json:"community_rank"`
+	IsOfficial    bool     `json:"is_official"`
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	GitHub        string   `json:"github"`
+	URL           string   `json:"url"`
+	AvatarURL     string   `json:"avatar_url"`
+	ThemeCount    int      `json:"theme_count"`
+	Downloads     int64    `json:"downloads"`
+	Score         int64    `json:"score"`
+	Themes        []string `json:"themes"`
 }
 
 type rawCommunityRegistry struct {

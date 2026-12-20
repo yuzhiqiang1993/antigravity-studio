@@ -86,7 +86,9 @@ func (s *Service) ListThemes() model.ThemeCatalogSnapshot {
 		pluginPacks, pluginWarnings := themes.ScanRoot(pluginsDir, model.ThemeSourceAntigravityPlugin)
 		for i := range pluginPacks {
 			pluginPacks[i].InstalledInApp = true
-			pluginPacks[i].ActiveInHost = themes.IsPackActiveInHost(pluginPacks[i], hostState)
+			activeMode := themes.PackActiveHostMode(pluginPacks[i], hostState)
+			pluginPacks[i].ActiveInHost = activeMode != ""
+			pluginPacks[i].ActiveHostMode = activeMode
 			installedByID[strings.ToLower(pluginPacks[i].PackID)] = pluginPacks[i]
 			if uid := themes.NormalizeThemeUID(pluginPacks[i].UID); uid != "" {
 				installedByUID[uid] = pluginPacks[i]
@@ -103,6 +105,7 @@ func (s *Service) ListThemes() model.ThemeCatalogSnapshot {
 				p.InstalledVersion = inst.Version
 				p.HasUpdate = themes.CompareThemeVersions(p.Version, inst.Version) > 0
 				p.ActiveInHost = inst.ActiveInHost
+				p.ActiveHostMode = inst.ActiveHostMode
 				return
 			}
 		}
@@ -111,6 +114,7 @@ func (s *Service) ListThemes() model.ThemeCatalogSnapshot {
 			p.InstalledVersion = inst.Version
 			p.HasUpdate = themes.CompareThemeVersions(p.Version, inst.Version) > 0
 			p.ActiveInHost = inst.ActiveInHost
+			p.ActiveHostMode = inst.ActiveHostMode
 		}
 	}
 	for i := range packs {

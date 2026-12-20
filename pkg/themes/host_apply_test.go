@@ -54,7 +54,7 @@ func TestActivateHostThemePackPreservesUnrelatedConfigAndSwitchesSingleMode(t *t
 		t.Fatal(err)
 	}
 
-	res, err := themes.ActivateHostThemePack(packDir, "sakura-washi", cfgPath, storagePath)
+	res, err := themes.ActivateHostThemePack(packDir, "sakura-washi", "", cfgPath, storagePath)
 	if err != nil {
 		t.Fatalf("ActivateHostThemePack failed: %v", err)
 	}
@@ -144,7 +144,7 @@ func TestActivateHostThemePackDualModePreservesThemeModeAndRejectsCorruptJSON(t 
 		t.Fatal(err)
 	}
 
-	res, err := themes.ActivateHostThemePack(packDir, "nordic-snow", cfgPath, "")
+	res, err := themes.ActivateHostThemePack(packDir, "nordic-snow", "", cfgPath, "")
 	if err != nil {
 		t.Fatalf("dual mode activate failed: %v", err)
 	}
@@ -152,11 +152,55 @@ func TestActivateHostThemePackDualModePreservesThemeModeAndRejectsCorruptJSON(t 
 		t.Fatalf("dual mode should keep existing dark themeMode, got %+v", res)
 	}
 
+	// 双模式显式指定浅色：切到 THEME_MODE_LIGHT 且不覆盖对侧暗色槽已有预设
+	cfgExplicit := filepath.Join(tmp, "explicit.json")
+	initialExplicit := `{"userSettings":{"themeMode":"THEME_MODE_DARK","pluginThemeLight":{"preset":"Old Light"},"pluginThemeDark":{"preset":"Monokai Citadel"}}}`
+	if err := os.WriteFile(cfgExplicit, []byte(initialExplicit), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lightRes, err := themes.ActivateHostThemePack(packDir, "nordic-snow", "light", cfgExplicit, "")
+	if err != nil {
+		t.Fatalf("explicit light activate failed: %v", err)
+	}
+	if lightRes.AppliedLightLabel != "初雪极境" || lightRes.AppliedDarkLabel != "" || lightRes.AppliedThemeMode != "light" {
+		t.Fatalf("unexpected explicit light result: %+v", lightRes)
+	}
+	stAfterLight := themes.ReadHostActiveThemeState(cfgExplicit)
+	if stAfterLight.ThemeMode != "light" || stAfterLight.ActiveLightPreset != "初雪极境" || stAfterLight.ActiveDarkPreset != "Monokai Citadel" {
+		t.Fatalf("explicit light should preserve existing dark slot, got %+v", stAfterLight)
+	}
+	dualSummary := model.ThemePackSummary{
+		Source: model.ThemeSourceAntigravityPlugin,
+		Themes: []model.ThemeVariantSummary{
+			{Label: "初雪极境", Mode: "light"},
+			{Label: "初雪极境", Mode: "dark"},
+		},
+	}
+	if got := themes.PackActiveHostMode(dualSummary, stAfterLight); got != "light" {
+		t.Fatalf("expected active host mode light, got %q", got)
+	}
+
+	// 再显式切到暗色：切到 THEME_MODE_DARK 且保留刚才设好的浅色槽
+	darkRes, err := themes.ActivateHostThemePack(packDir, "nordic-snow", "dark", cfgExplicit, "")
+	if err != nil {
+		t.Fatalf("explicit dark activate failed: %v", err)
+	}
+	if darkRes.AppliedDarkLabel != "初雪极境" || darkRes.AppliedLightLabel != "" || darkRes.AppliedThemeMode != "dark" {
+		t.Fatalf("unexpected explicit dark result: %+v", darkRes)
+	}
+	stAfterDark := themes.ReadHostActiveThemeState(cfgExplicit)
+	if got := themes.PackActiveHostMode(dualSummary, stAfterDark); got != "dark" {
+		t.Fatalf("expected active host mode dark, got %q", got)
+	}
+	if _, err := themes.ActivateHostThemePack(packDir, "nordic-snow", "neon", cfgExplicit, ""); err == nil {
+		t.Fatalf("expected invalid preferredMode to fail")
+	}
+
 	corruptPath := filepath.Join(tmp, "corrupt.json")
 	if err := os.WriteFile(corruptPath, []byte(`{invalid`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := themes.ActivateHostThemePack(packDir, "nordic-snow", corruptPath, ""); err == nil {
+	if _, err := themes.ActivateHostThemePack(packDir, "nordic-snow", "", corruptPath, ""); err == nil {
 		t.Fatalf("expected corrupt config.json to be rejected without overwriting")
 	}
 }

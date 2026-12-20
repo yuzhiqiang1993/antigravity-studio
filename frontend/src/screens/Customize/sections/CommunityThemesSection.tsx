@@ -103,11 +103,12 @@ function DiscoverThemesGrid({
               onToggleSelect={() => onToggleSelect(selKey)}
               onPreview={(p) => void controller.openPackInWorkbench(p)}
               onInstallToHost={(p) => void controller.installPackToHost(p)}
-              onActivateHostTheme={(p) =>
+              onActivateHostTheme={(p, mode) =>
                 void controller.activateHostTheme(
                   p.installed_in_app ? 'antigravity_plugin' : p.source,
                   p.pack_id,
                   p.display_name,
+                  mode,
                 )
               }
               onExportArchive={(p) => void controller.exportPackArchive(p)}
@@ -130,11 +131,12 @@ function DiscoverThemesGrid({
             onToggleSelect={() => onToggleSelect(selKey)}
             onPreview={(target) => void controller.previewCommunityTheme(target)}
             onInstall={(target) => void controller.installCommunityTheme(target)}
-            onActivate={(target) =>
+            onActivate={(target, mode) =>
               void controller.activateHostTheme(
                 'antigravity_plugin',
                 target.installed_pack_id || target.id,
                 target.display_name,
+                mode,
               )
             }
             onOpenExternal={controller.openExternalUrl}

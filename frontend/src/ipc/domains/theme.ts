@@ -126,7 +126,11 @@ export const themeApi = {
     return await StudioService.previewCommunityTheme(themeID);
   },
 
-  activateHostTheme: async (source: string, packID: string): Promise<ThemeActivateHostResult> => {
-    return await StudioService.activateHostTheme(source, packID);
+  activateHostTheme: async (
+    source: string,
+    packID: string,
+    preferredMode: '' | 'light' | 'dark' = '',
+  ): Promise<ThemeActivateHostResult> => {
+    return await StudioService.activateHostTheme(source, packID, preferredMode);
   },
 };

@@ -133,6 +133,9 @@ func MergeCommunityThemeStats(
 				if recomputed[i].URL == "" {
 					recomputed[i].URL = prev.URL
 				}
+				if prev.IsOfficial {
+					recomputed[i].IsOfficial = true
+				}
 			}
 		}
 	}
@@ -140,14 +143,15 @@ func MergeCommunityThemeStats(
 		if recomputed[i].Score != recomputed[j].Score {
 			return recomputed[i].Score > recomputed[j].Score
 		}
+		if recomputed[i].Downloads != recomputed[j].Downloads {
+			return recomputed[i].Downloads > recomputed[j].Downloads
+		}
 		if recomputed[i].ThemeCount != recomputed[j].ThemeCount {
 			return recomputed[i].ThemeCount > recomputed[j].ThemeCount
 		}
 		return recomputed[i].Name < recomputed[j].Name
 	})
-	for i := range recomputed {
-		recomputed[i].Rank = i + 1
-	}
+	assignContributorRanks(recomputed)
 	attachContributorRanks(items, recomputed)
 	return recomputed
 }
