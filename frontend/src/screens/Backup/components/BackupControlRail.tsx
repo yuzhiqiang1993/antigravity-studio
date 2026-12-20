@@ -46,6 +46,7 @@ interface TargetRowOption {
 const TARGET_OPTIONS: TargetRowOption[] = [
   { kind: 'local', titleKey: 'backupBackendLocal', descKey: 'backupQuickConnectLocalDesc', recommended: true, icon: <FolderSync size={15} /> },
   { kind: 'github', titleKey: 'backupBackendGitHub', descKey: 'backupQuickConnectGitHubDesc', icon: <GitBranch size={15} /> },
+  { kind: 'gitee', titleKey: 'backupBackendGitee', descKey: 'backupQuickConnectGiteeDesc', icon: <GitBranch size={15} /> },
   { kind: 's3', titleKey: 'backupBackendS3', descKey: 'backupQuickConnectS3Desc', icon: <Cloud size={15} /> },
   { kind: 'webdav', titleKey: 'backupBackendWebDAV', descKey: 'backupQuickConnectWebDAVDesc', icon: <HardDrive size={15} /> },
 ];

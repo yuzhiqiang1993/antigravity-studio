@@ -6,6 +6,7 @@ const (
 	SyncBackendWebDAV = "webdav"
 	SyncBackendS3     = "s3"
 	SyncBackendGitHub = "github"
+	SyncBackendGitee  = "gitee"
 )
 
 // 同步流量出站策略。
@@ -56,15 +57,15 @@ func DefaultSyncScopeConfig() SyncScopeConfig {
 
 // SyncTargetConfig 保存非敏感的同步目标配置（写入本机独立配置，不含密码/Secret/口令）。
 type SyncTargetConfig struct {
-	Backend        string          `json:"backend"` // github | local | webdav | s3
+	Backend        string          `json:"backend"` // github | gitee | local | webdav | s3
 	Preset         string          `json:"preset"`
 	DisplayName    string          `json:"display_name"`
 	LocalPath      string          `json:"local_path,omitempty"`
 	Endpoint       string          `json:"endpoint,omitempty"`
 	Bucket         string          `json:"bucket,omitempty"`
 	Region         string          `json:"region,omitempty"`
-	Repo           string          `json:"repo,omitempty"`   // GitHub 私有仓库 owner/repo
-	Branch         string          `json:"branch,omitempty"` // GitHub 分支（留空自动取默认分支）
+	Repo           string          `json:"repo,omitempty"`   // Git 私有仓库（GitHub / Gitee）owner/repo
+	Branch         string          `json:"branch,omitempty"` // Git 仓库分支（留空自动取默认分支）
 	Prefix         string          `json:"prefix,omitempty"`
 	PathStyle      bool            `json:"path_style,omitempty"`
 	Username       string          `json:"username,omitempty"` // WebDAV 账号或 S3 Access Key

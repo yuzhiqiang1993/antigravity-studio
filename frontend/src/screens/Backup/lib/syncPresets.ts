@@ -17,10 +17,13 @@ export function localBackupCounts(status: SyncTargetStatus | null, preview: Sync
   };
 }
 
-export type SyncBackendKind = 'local' | 'github' | 's3' | 'webdav';
+export type SyncBackendKind = 'local' | 'github' | 'gitee' | 's3' | 'webdav';
+export type SyncStorageTab = 'local' | 'git' | 's3' | 'webdav';
 
 export const GITHUB_CREATE_PAT_URL = 'https://github.com/settings/personal-access-tokens/new';
 export const GITHUB_NEW_REPO_URL = 'https://github.com/new';
+export const GITEE_CREATE_PAT_URL = 'https://gitee.com/profile/personal_access_tokens';
+export const GITEE_NEW_REPO_URL = 'https://gitee.com/projects/new';
 export const DEFAULT_SYNC_FOLDER_NAME = 'Antigravity-Studio-Backup';
 
 /** 保证本地同步路径统一落在 Antigravity-Studio-Backup 目录内且不重复嵌套。 */
@@ -44,14 +47,21 @@ interface SyncStoragePreset {
   preferDirect: boolean;
 }
 
-export const SYNC_STORAGE_PRESETS: Record<SyncBackendKind, SyncStoragePreset[]> = {
-  github: [
+export const SYNC_STORAGE_PRESETS: Record<SyncStorageTab, SyncStoragePreset[]> = {
+  git: [
     {
       id: 'github',
       backend: 'github',
-      name: 'GitHub 私有仓库',
+      name: 'GitHub',
       endpointOrPath: '',
       preferDirect: false,
+    },
+    {
+      id: 'gitee',
+      backend: 'gitee',
+      name: 'Gitee（码云）',
+      endpointOrPath: '',
+      preferDirect: true,
     },
   ],
   s3: [
@@ -156,12 +166,44 @@ export const SYNC_STORAGE_PRESETS: Record<SyncBackendKind, SyncStoragePreset[]> 
   ],
 };
 
-export function findPreset(backend: SyncBackendKind, id: string): SyncStoragePreset | undefined {
-  return SYNC_STORAGE_PRESETS[backend].find((p) => p.id === id);
+export function backendToStorageTab(backend: SyncBackendKind): SyncStorageTab {
+  return backend === 'github' || backend === 'gitee' ? 'git' : backend;
+}
+
+export function isGitBackend(backend: SyncBackendKind): backend is 'github' | 'gitee' {
+  return backend === 'github' || backend === 'gitee';
+}
+
+export function formatGitDisplayName(backend: 'github' | 'gitee', rawRepo: string): string {
+  const host = backend === 'gitee' ? 'gitee.com' : 'github.com';
+  const escapedHost = host.replace('.', '\\.');
+  const label = backend === 'gitee' ? 'Gitee' : 'GitHub';
+  const cleaned = rawRepo
+    .trim()
+    .replace(new RegExp(`^https?://(?:www\\.)?${escapedHost}/`, 'i'), '')
+    .replace(new RegExp(`^git@${escapedHost}:`, 'i'), '')
+    .replace(new RegExp(`^(?:www\\.)?${escapedHost}/`, 'i'), '')
+    .replace(/\.git$/i, '')
+    .replace(/\/+$/, '');
+  return cleaned ? `${label} · ${cleaned}` : `${label} 私有仓库`;
+}
+
+export function findPreset(tab: SyncStorageTab, id: string): SyncStoragePreset | undefined {
+  return SYNC_STORAGE_PRESETS[tab].find((p) => p.id === id);
+}
+
+export function findPresetForBackend(backend: SyncBackendKind, id: string): SyncStoragePreset {
+  const tab = backendToStorageTab(backend);
+  const presets = SYNC_STORAGE_PRESETS[tab];
+  return (
+    presets.find((p) => p.backend === backend && p.id === id) ??
+    presets.find((p) => p.backend === backend) ??
+    presets[0]
+  );
 }
 
 export function normalizeBackendKind(raw?: string): SyncBackendKind {
-  if (raw === 'local' || raw === 'github' || raw === 'webdav' || raw === 's3') return raw;
+  if (raw === 'local' || raw === 'github' || raw === 'gitee' || raw === 'webdav' || raw === 's3') return raw;
   return 'local';
 }
 

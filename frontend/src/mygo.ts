@@ -631,6 +631,7 @@ export interface CommunityThemeCatalog {
   fetched_at?: string;
   from_cache?: boolean;
   error?: string;
+  available_locales?: string[];
   live_downloads?: Record<string, number>;
   contributors?: CommunityThemeContributor[];
   themes: CommunityThemeItem[];
@@ -689,6 +690,8 @@ export interface CommunityThemeItem {
   sha256?: string;
   size_bytes?: number;
   downloads?: number;
+  i18n?: Record<string, ThemeLocaleEntry>;
+  search_aliases?: string[];
   variants: ThemeVariantSummary[];
 }
 
@@ -2198,7 +2201,7 @@ export interface SyncScopeConfig {
 
 /** SyncTargetConfig 保存非敏感的同步目标配置（写入本机独立配置，不含密码/Secret/口令）。 */
 export interface SyncTargetConfig {
-  /** github | local | webdav | s3 */
+  /** github | gitee | local | webdav | s3 */
   backend: string;
   preset: string;
   display_name: string;
@@ -2206,9 +2209,9 @@ export interface SyncTargetConfig {
   endpoint?: string;
   bucket?: string;
   region?: string;
-  /** GitHub 私有仓库 owner/repo */
+  /** Git 私有仓库（GitHub / Gitee）owner/repo */
   repo?: string;
-  /** GitHub 分支（留空自动取默认分支） */
+  /** Git 仓库分支（留空自动取默认分支） */
   branch?: string;
   prefix?: string;
   path_style?: boolean;
@@ -2297,6 +2300,17 @@ export interface ThemeExportToAppResult {
   overwritten: boolean;
 }
 
+/**
+ * ThemeLocaleEntry 描述主题包在某一 BCP 47 语言标签下的本地化展示文案与变体标签。
+ * DisplayName / Description 用于 Studio 内各列表与详情展示；
+ * Labels 支持按变体 mode（"light" / "dark"）、变体 id 或 "*" 默认键为 Antigravity 宿主写入单语 preset label。
+ */
+export interface ThemeLocaleEntry {
+  displayName?: string;
+  description?: string;
+  labels?: Record<string, string>;
+}
+
 /** ThemePackActionResult 主题安装、打包或复制操作的统一结果。 */
 export interface ThemePackActionResult {
   pack_id: string;
@@ -2321,6 +2335,7 @@ export interface ThemePackManifest {
   repository?: string;
   logo?: string;
   tags?: string[];
+  i18n?: Record<string, ThemeLocaleEntry>;
 }
 
 /** ThemePackSummary 主题包轻量索引项（仅对 <= 64 KiB SVG 或 <= 260 KiB 轻量位图内联封面，杜绝大图进入列表）。 */
@@ -2351,6 +2366,8 @@ export interface ThemePackSummary {
   cover_data_url?: string;
   cover_rendering?: string;
   cover_background?: string;
+  i18n?: Record<string, ThemeLocaleEntry>;
+  search_aliases?: string[];
   themes: ThemeVariantSummary[];
 }
 

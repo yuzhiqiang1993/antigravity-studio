@@ -11,13 +11,18 @@ import { useTranslation } from '../../../i18n';
 import { readErrorMessage } from '../../../utils/errorMessage';
 import type { SyncTargetSaveRequest, SyncTargetStatus } from '../../../types/ipc';
 import {
+  backendToStorageTab,
   DEFAULT_SCOPE,
   DEFAULT_SYNC_FOLDER_NAME,
   ensureLocalBackupFolder,
   findPreset,
+  findPresetForBackend,
+  formatGitDisplayName,
+  isGitBackend,
   normalizeBackendKind,
   SYNC_STORAGE_PRESETS,
   type SyncBackendKind,
+  type SyncStorageTab,
 } from '../lib/syncPresets';
 import { BackendFieldsSection } from './SyncBackendFields';
 
@@ -50,7 +55,7 @@ function buildInitialTargetForm(status: SyncTargetStatus | null, preferredBacken
   const savedBackend = normalizeBackendKind(cfg?.backend);
   const backend = preferredBackend ?? savedBackend;
   const saved = Boolean(status?.configured && backend === savedBackend);
-  const preset = findPreset(backend, saved ? cfg?.preset || '' : '') ?? SYNC_STORAGE_PRESETS[backend][0];
+  const preset = findPresetForBackend(backend, saved ? cfg?.preset || '' : '');
   return {
     backend,
     presetId: preset.id,
@@ -132,23 +137,25 @@ function useSyncTargetForm(
   const [passphrase, setPassphrase] = useState('');
   const [changePassphrase, setChangePassphrase] = useState(false);
   const [preferDirect, setPreferDirect] = useState(init.preferDirect);
-  const hasSavedSecret = Boolean(status?.has_secret);
+  const savedBackend = status?.config?.backend ? normalizeBackendKind(status.config.backend) : null;
+  const hasSavedSecret = Boolean(status?.has_secret && savedBackend === backend);
   const hasSavedPass = Boolean(status?.has_passphrase);
+  const storageTab = backendToStorageTab(backend);
 
   const buildRequest = (): SyncTargetSaveRequest => ({
     config: {
       backend,
       preset: presetId,
-      display_name: backend === 'github'
-        ? (repo.trim() ? `GitHub · ${repo.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '')}` : SYNC_STORAGE_PRESETS.github[0].name)
-        : displayName.trim() || findPreset(backend, presetId)?.name || backend.toUpperCase(),
+      display_name: isGitBackend(backend)
+        ? formatGitDisplayName(backend, repo)
+        : displayName.trim() || findPreset(storageTab, presetId)?.name || backend.toUpperCase(),
       local_path: backend === 'local' ? localPath.trim() : '',
       endpoint: backend === 's3' || backend === 'webdav' ? endpoint.trim() : '',
-      repo: backend === 'github' ? repo.trim() : '',
-      branch: backend === 'github' ? branch.trim() : '',
+      repo: isGitBackend(backend) ? repo.trim() : '',
+      branch: isGitBackend(backend) ? branch.trim() : '',
       bucket: backend === 's3' ? bucket.trim() : '',
       region: backend === 's3' ? region.trim() : '',
-      prefix: backend === 's3' || backend === 'github' ? prefix.trim() : '',
+      prefix: backend === 's3' || isGitBackend(backend) ? prefix.trim() : '',
       path_style: backend === 's3' ? pathStyle : false,
       username: backend === 's3' || backend === 'webdav' ? username.trim() : '',
       network_mode: preferDirect ? 'direct' : 'follow_studio',
@@ -165,13 +172,14 @@ function useSyncTargetForm(
 
   const submission = useTargetSubmission(buildRequest, onSaved);
 
-  const applyPresetValues = (nextBackend: SyncBackendKind, id: string) => {
-    const hit = findPreset(nextBackend, id) ?? SYNC_STORAGE_PRESETS[nextBackend][0];
+  const applyPresetValues = (nextTab: SyncStorageTab, id: string) => {
+    const hit = findPreset(nextTab, id) ?? SYNC_STORAGE_PRESETS[nextTab][0];
+    setBackend(hit.backend);
     setPresetId(hit.id);
     setDisplayName(hit.name);
-    if (nextBackend === 'local') setLocalPath(hit.endpointOrPath);
-    else if (nextBackend === 's3' || nextBackend === 'webdav') setEndpoint(hit.endpointOrPath);
-    if (nextBackend === 's3') {
+    if (hit.backend === 'local') setLocalPath(hit.endpointOrPath);
+    else if (hit.backend === 's3' || hit.backend === 'webdav') setEndpoint(hit.endpointOrPath);
+    if (hit.backend === 's3') {
       setPathStyle(hit.pathStyle ?? true);
       setRegion(hit.region ?? '');
     }
@@ -180,14 +188,19 @@ function useSyncTargetForm(
   };
 
   return {
-    backend, presetId, repo, setRepo, branch, setBranch, endpoint, setEndpoint,
+    backend, storageTab, presetId, repo, setRepo, branch, setBranch, endpoint, setEndpoint,
     localPath, setLocalPath, bucket, setBucket, region, setRegion, prefix, setPrefix,
     pathStyle, setPathStyle, username, setUsername, secret, setSecret,
     enableEncryption, setEnableEncryption, passphrase, setPassphrase,
     changePassphrase, setChangePassphrase, preferDirect, setPreferDirect,
     hasSavedSecret, hasSavedPass, ...submission,
-    applyBackend: (next: SyncBackendKind) => { setBackend(next); applyPresetValues(next, SYNC_STORAGE_PRESETS[next][0].id); },
-    applyPreset: (id: string) => applyPresetValues(backend, id),
+    applyStorageTab: (next: SyncStorageTab) => {
+      const preferred = savedBackend && backendToStorageTab(savedBackend) === next
+        ? findPresetForBackend(savedBackend, status?.config?.preset || '')
+        : SYNC_STORAGE_PRESETS[next][0];
+      applyPresetValues(next, preferred.id);
+    },
+    applyPreset: (id: string) => applyPresetValues(storageTab, id),
   };
 }
 
@@ -200,7 +213,7 @@ export const SyncTargetConfigDialog: React.FC<SyncTargetConfigDialogProps> = ({
   const { t } = useTranslation();
   const f = useSyncTargetForm(status, initialBackend, onSaved);
   const busy = f.isTesting || f.isSaving;
-  const presets = SYNC_STORAGE_PRESETS[f.backend];
+  const presets = SYNC_STORAGE_PRESETS[f.storageTab];
 
   return (
     <StudioDialogScaffold
@@ -227,20 +240,20 @@ export const SyncTargetConfigDialog: React.FC<SyncTargetConfigDialogProps> = ({
       }
     >
       <div className="flex flex-col gap-3.5 py-1">
-        <StudioSegmented<SyncBackendKind>
+        <StudioSegmented<SyncStorageTab>
           equalWidth
-          value={f.backend}
-          onChange={f.applyBackend}
+          value={f.storageTab}
+          onChange={f.applyStorageTab}
           options={[
             { value: 'local', label: t('backupBackendLocal') },
-            { value: 'github', label: t('backupBackendGitHub') },
+            { value: 'git', label: t('backupBackendGit') },
             { value: 's3', label: t('backupBackendS3') },
             { value: 'webdav', label: t('backupBackendWebDAV') },
           ]}
         />
 
         {presets.length > 1 && (
-          <PresetPickerRow backend={f.backend} presetId={f.presetId} onSelect={f.applyPreset} />
+          <PresetPickerRow tab={f.storageTab} presetId={f.presetId} onSelect={f.applyPreset} />
         )}
 
         <TargetBackendFields form={f} />
@@ -303,8 +316,8 @@ function TargetBackendFields({ form: f }: { form: ReturnType<typeof useSyncTarge
   );
 }
 
-const PresetPickerRow: React.FC<{ backend: SyncBackendKind; presetId: string; onSelect: (id: string) => void }> = ({
-  backend,
+const PresetPickerRow: React.FC<{ tab: SyncStorageTab; presetId: string; onSelect: (id: string) => void }> = ({
+  tab,
   presetId,
   onSelect,
 }) => {
@@ -314,7 +327,7 @@ const PresetPickerRow: React.FC<{ backend: SyncBackendKind; presetId: string; on
       <span className="text-[11px] font-medium text-[var(--studio-text-tertiary)] mr-1">
         {t('backupPresetLabel')}
       </span>
-      {SYNC_STORAGE_PRESETS[backend].map((preset) => {
+      {SYNC_STORAGE_PRESETS[tab].map((preset) => {
         const active = preset.id === presetId;
         return (
           <button

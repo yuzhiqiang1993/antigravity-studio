@@ -322,13 +322,18 @@ func NormalizeTargetConfig(cfg model.SyncTargetConfig) model.SyncTargetConfig {
 			cfg.Repo = owner + "/" + repo
 		}
 	}
+	if cfg.Backend == model.SyncBackendGitee {
+		if owner, repo, ok := NormalizeGiteeRepo(cfg.Repo); ok {
+			cfg.Repo = owner + "/" + repo
+		}
+	}
 	if cfg.Backend == model.SyncBackendLocal && cfg.LocalPath != "" {
 		cfg.LocalPath = EnsureLocalBackupDir(cfg.LocalPath)
 	}
 	if cfg.Backend == model.SyncBackendWebDAV && cfg.Endpoint != "" {
 		cfg.Endpoint = EnsureWebDAVBackupURL(cfg.Endpoint)
 	}
-	if (cfg.Backend == model.SyncBackendS3 || cfg.Backend == model.SyncBackendGitHub) && cfg.Prefix == "" {
+	if (cfg.Backend == model.SyncBackendS3 || cfg.Backend == model.SyncBackendGitHub || cfg.Backend == model.SyncBackendGitee) && cfg.Prefix == "" {
 		cfg.Prefix = DefaultSyncFolderName
 	}
 	return cfg
@@ -404,6 +409,9 @@ func isTargetConfigured(cfg model.SyncTargetConfig) bool {
 	switch cfg.Backend {
 	case model.SyncBackendGitHub:
 		_, _, ok := NormalizeGitHubRepo(cfg.Repo)
+		return ok
+	case model.SyncBackendGitee:
+		_, _, ok := NormalizeGiteeRepo(cfg.Repo)
 		return ok
 	case model.SyncBackendLocal:
 		return cfg.LocalPath != ""

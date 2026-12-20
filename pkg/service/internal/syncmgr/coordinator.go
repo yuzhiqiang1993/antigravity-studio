@@ -161,6 +161,13 @@ func validateTargetSaveInputs(cfg model.SyncTargetConfig, secret, passphrase str
 		if strings.TrimSpace(secret) == "" {
 			return errors.New("请填写 GitHub Personal Access Token")
 		}
+	case model.SyncBackendGitee:
+		if _, _, ok := syncvault.NormalizeGiteeRepo(cfg.Repo); !ok {
+			return errors.New("请填写有效的 Gitee 私有仓库（格式：owner/repo 或仓库链接）")
+		}
+		if strings.TrimSpace(secret) == "" {
+			return errors.New("请填写 Gitee 私人令牌（Access Token）")
+		}
 	case model.SyncBackendLocal:
 		if strings.TrimSpace(cfg.LocalPath) == "" {
 			return errors.New("请选择或填写本地同步文件夹路径")
@@ -394,6 +401,11 @@ func defaultTargetLabel(cfg model.SyncTargetConfig) string {
 			return "GitHub · " + strings.TrimSpace(cfg.Repo)
 		}
 		return "GitHub 私有仓库"
+	case model.SyncBackendGitee:
+		if strings.TrimSpace(cfg.Repo) != "" {
+			return "Gitee · " + strings.TrimSpace(cfg.Repo)
+		}
+		return "Gitee 私有仓库"
 	case model.SyncBackendLocal:
 		return "本地同步目录"
 	case model.SyncBackendWebDAV:
