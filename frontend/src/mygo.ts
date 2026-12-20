@@ -622,6 +622,45 @@ export interface ClaudeScreeningProgress {
 /** ClaudeScreeningStatus 单账号筛查状态。 */
 export type ClaudeScreeningStatus = "PENDING" | "TESTING" | "SUCCESS" | "FAILED";
 
+/** CommunityThemeCatalog 汇总远程社区主题广场的拉取结果与仓库元数据。 */
+export interface CommunityThemeCatalog {
+  repository: string;
+  submit_url: string;
+  source_base?: string;
+  generated_at?: string;
+  fetched_at?: string;
+  from_cache?: boolean;
+  error?: string;
+  themes: CommunityThemeItem[];
+}
+
+/** CommunityThemeItem 描述公开社区主题仓库（antigravity-themes）中的单个主题条目。 */
+export interface CommunityThemeItem {
+  id: string;
+  name: string;
+  display_name: string;
+  description?: string;
+  version?: string;
+  author_name?: string;
+  author_url?: string;
+  homepage?: string;
+  repository?: string;
+  tags?: string[];
+  has_light: boolean;
+  has_dark: boolean;
+  has_wallpaper: boolean;
+  installed_in_app: boolean;
+  cover_url?: string;
+  cover_fallback_url?: string;
+  cover_rendering?: string;
+  cover_background?: string;
+  archive_url?: string;
+  archive_fallback_url?: string;
+  sha256?: string;
+  size_bytes?: number;
+  variants: ThemeVariantSummary[];
+}
+
 /** ComposerHUDConfig 宿主 Composer HUD 热注入与提示词优化偏好配置 */
 export interface ComposerHUDConfig {
   auto_inject: boolean;
@@ -749,6 +788,30 @@ export interface DiscoveredModelInfo {
   reasoning_mappings?: Record<string, ReasoningMapping>;
   input_modalities?: string[];
   output_modalities?: string[];
+}
+
+/** EditableThemePack 供主题工坊读取的完整包信息（含按需解码后的预览壁纸 DataURL 映射）。 */
+export interface EditableThemePack {
+  source: string;
+  pack_id: string;
+  directory?: string;
+  read_only: boolean;
+  manifest: ThemePackManifest;
+  variants: EditableThemeVariant[];
+  wallpaper_urls?: Record<string, string>;
+  warnings?: string[];
+}
+
+/** EditableThemeVariant 供主题预览工坊加载与保存的完整单变体结构。 */
+export interface EditableThemeVariant {
+  file_name: string;
+  id: string;
+  label: string;
+  mode: string;
+  seeds: ThemeSeeds;
+  syntax: ThemeSyntax;
+  wallpapers: ThemeWallpapersSpec;
+  studio?: ThemeStudioOptions;
 }
 
 /**
@@ -1539,6 +1602,15 @@ export interface OverviewData {
   topology_sessions?: ActiveSessionNodeState[];
 }
 
+/** PickedThemeWallpaper 表示经后端安全校验通过的本地壁纸预览结果。 */
+export interface PickedThemeWallpaper {
+  file_path: string;
+  file_name: string;
+  mime_type: string;
+  data_url: string;
+  size_bytes: number;
+}
+
 /**
  * PolicyGuardianModelPolicy 控制工具调用安全审查（PolicyGuardian）的模型路由策略。
  * 独立于子代理策略，默认 official_default 保留宿主原生审查模型；
@@ -1551,6 +1623,26 @@ export interface PolicyGuardianModelPolicy {
 
 /** PresetCategory 预设分类 */
 export type PresetCategory = "ALL" | "AGGREGATOR" | "RECOMMENDED" | "OFFICIAL" | "LOCAL_CUSTOM";
+
+/** PresetWallpaperOption 描述内置精选包自带、可供工坊混搭复用的动态 SVG 壁纸选项。 */
+export interface PresetWallpaperOption {
+  /** "<presetPackID>/<relPath>" */
+  key: string;
+  /** 来源精选包 ID */
+  pack_id: string;
+  /** 展示名称 */
+  pack_name: string;
+  /** 包内相对路径 */
+  rel_path: string;
+  /** 变体或画幅名 */
+  label: string;
+  /** "dark" | "light" */
+  mode: string;
+  /** "auto" | "pixelated" */
+  rendering: string;
+  /** 安全解码后的 SVG DataURL */
+  data_url: string;
+}
 
 /** PricingCatalogCandidate 费率目录候选条目，供前端搜索与关联参考定价。 */
 export interface PricingCatalogCandidate {
@@ -1790,6 +1882,26 @@ export interface RuntimePerformanceSnapshot {
   sys_bytes: number;
   num_goroutine: number;
   num_gc: number;
+}
+
+/** SaveThemePackDraftRequest 用于从宿主主题工坊原子保存至 Antigravity 插件目录或本地主题库。 */
+export interface SaveThemePackDraftRequest {
+  pack_id: string;
+  /** "antigravity_plugin" | "pack" */
+  target?: string;
+  source_pack_id?: string;
+  source_type?: string;
+  manifest: ThemePackManifest;
+  variants: EditableThemeVariant[];
+  /** relSrc -> absFilePath */
+  local_wallpaper_files?: Record<string, string>;
+  /** relSrc -> "presetPackID/relPath" */
+  preset_wallpapers?: Record<string, string>;
+  /** relSrc -> data:image/...;base64,... */
+  inline_wallpapers?: Record<string, string>;
+  apply: boolean;
+  active_label?: string;
+  active_theme_id?: string;
 }
 
 /**
@@ -2120,6 +2232,15 @@ export interface ThemeCatalogSnapshot {
   warnings?: string[];
 }
 
+/** ThemeDirWatchResult 返回本地目录指纹比对与热重载结果（无变更时仅返回 changed=false）。 */
+export interface ThemeDirWatchResult {
+  changed: boolean;
+  fingerprint: string;
+  valid: boolean;
+  errors?: string[];
+  pack?: EditableThemePack;
+}
+
 /** ThemeExportToAppResult 导出主题包至 Antigravity 插件目录的执行结果。 */
 export interface ThemeExportToAppResult {
   pack_id: string;
@@ -2151,7 +2272,7 @@ export interface ThemePackManifest {
   tags?: string[];
 }
 
-/** ThemePackSummary 主题包轻量索引项（列表 RPC 仅返回该结构，严禁携带壁纸二进制内容）。 */
+/** ThemePackSummary 主题包轻量索引项（仅对 <= 64 KiB SVG 或 <= 260 KiB 轻量位图内联封面，杜绝大图进入列表）。 */
 export interface ThemePackSummary {
   source: string;
   pack_id: string;
@@ -2168,6 +2289,11 @@ export interface ThemePackSummary {
   has_dark: boolean;
   has_light: boolean;
   has_wallpaper: boolean;
+  installed_in_app: boolean;
+  can_uninstall: boolean;
+  cover_data_url?: string;
+  cover_rendering?: string;
+  cover_background?: string;
   themes: ThemeVariantSummary[];
 }
 
@@ -2282,6 +2408,23 @@ export interface ThemeVariantSummary {
   mode: string;
   has_wallpaper: boolean;
   preview: ThemePreviewPalette;
+}
+
+/** ThemeWallpaperSpec 描述单张壁纸的相对路径、渲染算法与不透明度。 */
+export interface ThemeWallpaperSpec {
+  src?: string;
+  /** "auto" | "pixelated" */
+  rendering?: string;
+  /** (0, 1] */
+  opacity?: number;
+}
+
+/** ThemeWallpapersSpec 完整对应 /theme 规范的四个壁纸槽位，供主题工坊无损编辑与双端预览。 */
+export interface ThemeWallpapersSpec {
+  background?: ThemeWallpaperSpec;
+  home?: ThemeWallpaperSpec;
+  chat?: ThemeWallpaperSpec;
+  chatColumn?: ThemeWallpaperSpec;
 }
 
 /** TitleModelOption 辅助模型（会话标题与提示词优化）下拉项。 */
@@ -2902,6 +3045,10 @@ export const StudioService = {
   getCustomTags(): Promise<string[]> {
     return call("StudioService.GetCustomTags");
   },
+  /** GetEditableThemePack 读取指定主题包的完整可编辑变体与预览壁纸映射，供主题工坊调校。 */
+  getEditableThemePack(source: string, packID: string): Promise<EditableThemePack> {
+    return call("StudioService.GetEditableThemePack", source, packID);
+  },
   /** GetHostActiveEmails 返回宿主当前（含 60s 宽限期）的活跃登录邮箱。 */
   getHostActiveEmails(): Promise<Record<string, string>> {
     return call("StudioService.GetHostActiveEmails");
@@ -3096,6 +3243,14 @@ export const StudioService = {
   inspectOutboundProxy(cfg: OutboundProxyConfig): Promise<OutboundProxyInspection> {
     return call("StudioService.InspectOutboundProxy", cfg);
   },
+  /** InstallCommunityTheme 从社区仓库下载并校验 .agtheme 后安装至 Antigravity 插件目录。 */
+  installCommunityTheme(themeID: string): Promise<ThemePackActionResult> {
+    return call("StudioService.InstallCommunityTheme", themeID);
+  },
+  /** InstallHostThemeFromPath 将 .agtheme 压缩包或 /theme 目录直接安装至 Antigravity 插件目录。 */
+  installHostThemeFromPath(sourcePath: string): Promise<ThemePackActionResult> {
+    return call("StudioService.InstallHostThemeFromPath", sourcePath);
+  },
   /** InstallLocalControlCLI 将 studioctl 包装脚本安装到用户本地可执行目录。 */
   installLocalControlCLI(): Promise<LocalControlInfo> {
     return call("StudioService.InstallLocalControlCLI");
@@ -3111,6 +3266,14 @@ export const StudioService = {
   /** InstallUpdate 启动已下载并校验过的安装包。 */
   installUpdate(): Promise<void> {
     return call("StudioService.InstallUpdate");
+  },
+  /** ListCommunityThemes 按需拉取公开社区主题仓库（antigravity-themes）清单并标注本机安装态。 */
+  listCommunityThemes(force: boolean): Promise<CommunityThemeCatalog> {
+    return call("StudioService.ListCommunityThemes", force);
+  },
+  /** ListPresetWallpapers 返回内置精选包自带的动态 SVG 壁纸目录，供主题工坊混搭。 */
+  listPresetWallpapers(): Promise<PresetWallpaperOption[]> {
+    return call("StudioService.ListPresetWallpapers");
   },
   /** ListSessionHandoffProjects 列出当前所有 Antigravity App 原生多目录项目，供跨端接力弹窗选择归属项目。 */
   listSessionHandoffProjects(): Promise<SessionHandoffProjectOption[]> {
@@ -3175,6 +3338,10 @@ export const StudioService = {
   pickThemeDirectory(title: string): Promise<string> {
     return call("StudioService.PickThemeDirectory", title);
   },
+  /** PickThemeWallpaperFile 弹出图片选择器并对选中壁纸做安全校验，返回预览 DataURL。 */
+  pickThemeWallpaperFile(title: string): Promise<PickedThemeWallpaper> {
+    return call("StudioService.PickThemeWallpaperFile", title);
+  },
   /**
    * PickWorkspaceImportDirectory 打开系统目录选择器，选取包含 .code-workspace 文件的目录。
    * 用户取消选择时返回空字符串与 nil 错误。
@@ -3188,6 +3355,10 @@ export const StudioService = {
    */
   pickWorkspaceImportFile(title: string): Promise<string> {
     return call("StudioService.PickWorkspaceImportFile", title);
+  },
+  /** PollDirectoryThemePreview 轻量比对外部主题目录指纹，仅在变更时返回最新完整预览与校验结果。 */
+  pollDirectoryThemePreview(dirPath: string, lastFingerprint: string): Promise<ThemeDirWatchResult> {
+    return call("StudioService.PollDirectoryThemePreview", dirPath, lastFingerprint);
   },
   /** PrepareAccountWake 初始化账号唤醒选择态与进度快照。 */
   prepareAccountWake(accounts: AccountWakeSelectionAccount[]): Promise<AccountWakeProgress> {
@@ -3203,6 +3374,10 @@ export const StudioService = {
    */
   prepareHostLaunch(hostType: string): Promise<HostLaunchPreflightResult> {
     return call("StudioService.PrepareHostLaunch", hostType);
+  },
+  /** PreviewCommunityTheme 下载社区主题并在隔离目录加载完整预览结构，供主题工坊试看或二创。 */
+  previewCommunityTheme(themeID: string): Promise<EditableThemePack> {
+    return call("StudioService.PreviewCommunityTheme", themeID);
   },
   /** PreviewSyncPlan 读取远端加密快照并与本机对比，返回可视化变更预览（不改写本机或远端）。 */
   previewSyncPlan(scope: SyncScopeConfig): Promise<SyncPreviewResult> {
@@ -3321,6 +3496,10 @@ export const StudioService = {
   /** SaveSyncTargetConfig 保存同步存储目标与本机加密口令；支持保存前连通性校验与在线更换主口令。 */
   saveSyncTargetConfig(req: SyncTargetSaveRequest): Promise<SyncTargetStatus> {
     return call("StudioService.SaveSyncTargetConfig", req);
+  },
+  /** SaveThemePackDraft 将主题工坊草稿经完整校验后原子保存为 Studio 本地主题包。 */
+  saveThemePackDraft(req: SaveThemePackDraftRequest): Promise<ThemePackActionResult> {
+    return call("StudioService.SaveThemePackDraft", req);
   },
   /**
    * ScanWorkspaceImportSource 扫描单个 .code-workspace 文件或目录下的所有工作区文件，
@@ -3543,6 +3722,10 @@ export const StudioService = {
   /** TriggerGC 手动触发垃圾回收与 OS 内存释放，返回详细前后释放数据 */
   triggerGC(): Promise<MemoryTrimStats> {
     return call("StudioService.TriggerGC");
+  },
+  /** UninstallHostThemePlugin 安全卸载 Antigravity 插件目录中的纯主题插件（拒删含 skills/MCP/hooks 的功能插件）。 */
+  uninstallHostThemePlugin(packID: string): Promise<void> {
+    return call("StudioService.UninstallHostThemePlugin", packID);
   },
   /** UninstallThemePack 卸载 Studio 本地已安装的主题包（不影响 Antigravity 插件目录）。 */
   uninstallThemePack(packID: string): Promise<void> {

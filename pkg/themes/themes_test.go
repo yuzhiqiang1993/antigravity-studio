@@ -2,7 +2,12 @@ package themes_test
 
 import (
 	"archive/zip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -222,5 +227,291 @@ func TestPackInstallLoadAndExportRoundTrip(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(exported.TargetDir, "plugin.json")); err != nil {
 		t.Fatalf("expected plugin.json in exported dir: %v", err)
+	}
+}
+
+func TestEmbeddedPresetsAllValidAndExportable(t *testing.T) {
+	packs, warnings := themes.ScanEmbeddedPresets()
+	if len(warnings) > 0 {
+		t.Fatalf("expected zero warnings from embedded presets, got: %v", warnings)
+	}
+	wantIDs := []string{"antigravity-studio"}
+	if len(packs) != len(wantIDs) {
+		t.Fatalf("expected %d embedded preset, got %d", len(wantIDs), len(packs))
+	}
+	for i, pack := range packs {
+		if pack.PackID != wantIDs[i] || pack.Source != model.ThemeSourcePreset {
+			t.Fatalf("unexpected preset[%d]: id=%q source=%q", i, pack.PackID, pack.Source)
+		}
+		if !pack.HasWallpaper || !pack.HasLight || !pack.HasDark || len(pack.Themes) != 2 {
+			t.Fatalf("preset %s missing dual-mode variants or wallpaper: %+v", pack.PackID, pack)
+		}
+		if pack.CoverDataURL == "" {
+			t.Fatalf("preset %s missing inline cover data URL", pack.PackID)
+		}
+		for _, variant := range pack.Themes {
+			if themes.IsReservedAntigravityLabel(variant.Label, variant.Mode) {
+				t.Fatalf("preset %s variant %q collides with reserved Antigravity label", pack.PackID, variant.Label)
+			}
+			payload := themes.LoadEmbeddedPresetActivePayload(pack.PackID, variant.Label, variant.ID, variant.Mode, true, nil)
+			if !payload.Found || payload.Variant.ID != variant.ID {
+				t.Fatalf("preset %s variant %s failed to load: %+v", pack.PackID, variant.ID, payload)
+			}
+			if payload.Wallpaper == nil || !strings.HasPrefix(payload.Wallpaper.DataURL, "data:image/") {
+				t.Fatalf("preset %s variant %s missing valid image data URL wallpaper", pack.PackID, variant.ID)
+			}
+		}
+	}
+
+	archiveOut := filepath.Join(t.TempDir(), "antigravity-studio.agtheme")
+	packed, err := themes.PackEmbeddedPreset("antigravity-studio", archiveOut)
+	if err != nil {
+		t.Fatalf("PackEmbeddedPreset failed: %v", err)
+	}
+	if report := themes.ValidatePath(packed.OutputPath); !report.Valid {
+		t.Fatalf("packed preset archive failed validation: %+v", report)
+	}
+
+	pluginsDir := filepath.Join(t.TempDir(), "plugins")
+	exported, err := themes.ExportEmbeddedPresetToDirectory("antigravity-studio", pluginsDir)
+	if err != nil {
+		t.Fatalf("ExportEmbeddedPresetToDirectory failed: %v", err)
+	}
+	if report := themes.ValidateDirectory(exported.TargetDir); !report.Valid || report.ThemeCount != 2 {
+		t.Fatalf("exported preset directory invalid: %+v", report)
+	}
+}
+
+func TestEditableDraftSaveAndDirectoryWatch(t *testing.T) {
+	editable, err := themes.LoadEditableEmbeddedPreset("antigravity-studio")
+	if err != nil {
+		t.Fatalf("LoadEditableEmbeddedPreset failed: %v", err)
+	}
+	if !editable.ReadOnly || len(editable.Variants) != 2 || len(editable.WallpaperURLs) == 0 {
+		t.Fatalf("unexpected editable preset: readOnly=%v variants=%d urls=%d", editable.ReadOnly, len(editable.Variants), len(editable.WallpaperURLs))
+	}
+
+	presetWPs := themes.ListPresetWallpapers()
+	if len(presetWPs) < 2 {
+		t.Fatalf("expected >=2 preset wallpapers, got %d", len(presetWPs))
+	}
+
+	localSVG := filepath.Join(t.TempDir(), "custom-chat.svg")
+	if err := os.WriteFile(localSVG, []byte(validMinimalSVG), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	picked, err := themes.ReadLocalWallpaperPreview(localSVG)
+	if err != nil || !strings.HasPrefix(picked.DataURL, "data:image/svg+xml;base64,") {
+		t.Fatalf("ReadLocalWallpaperPreview failed: %+v err=%v", picked, err)
+	}
+
+	presetExt := filepath.Ext(presetWPs[0].RelPath)
+	presetAsset := "assets/preset-bg" + presetExt
+	draftVariant := editable.Variants[0]
+	draftVariant.ID = "studio-remix-dark"
+	draftVariant.Label = "Studio Remix"
+	draftVariant.Wallpapers.Home = &model.ThemeWallpaperSpec{Src: presetAsset, Rendering: "auto", Opacity: 0.7}
+	draftVariant.Wallpapers.Chat = &model.ThemeWallpaperSpec{Src: "assets/chat-bg.svg", Rendering: "auto", Opacity: 0.5}
+	draftVariant.Wallpapers.ChatColumn = &model.ThemeWallpaperSpec{Src: "assets/processed-col.svg", Rendering: "auto", Opacity: 0.85}
+
+	destRoot := filepath.Join(t.TempDir(), "themes")
+	saved, err := themes.SaveDraftPack(destRoot, "", model.SaveThemePackDraftRequest{
+		PackID:              "studio-remix",
+		SourcePackID:        "antigravity-studio",
+		SourceType:          model.ThemeSourcePreset,
+		Manifest:            model.ThemePackManifest{Name: "studio-remix", DisplayName: "Studio Remix", Version: "1.0.0"},
+		Variants:            []model.EditableThemeVariant{draftVariant},
+		PresetWallpapers:    map[string]string{presetAsset: presetWPs[0].Key},
+		LocalWallpaperFiles: map[string]string{"assets/chat-bg.svg": localSVG},
+		InlineWallpapers:    map[string]string{"assets/processed-col.svg": picked.DataURL},
+	})
+	if err != nil {
+		t.Fatalf("SaveDraftPack failed: %v", err)
+	}
+	if report := themes.ValidateDirectory(saved.Directory); !report.Valid {
+		t.Fatalf("saved draft directory failed validation: %+v", report)
+	}
+	// 验证内联壁纸拒绝伪造魔数的非法图片载荷
+	if _, badErr := themes.SaveDraftPack(destRoot, "", model.SaveThemePackDraftRequest{
+		PackID:           "bad-inline",
+		Manifest:         model.ThemePackManifest{Name: "bad-inline", DisplayName: "Bad Inline"},
+		Variants:         []model.EditableThemeVariant{draftVariant},
+		InlineWallpapers: map[string]string{"assets/bad.webp": "data:image/webp;base64,bm90LWEtd2VicA=="},
+	}); badErr == nil {
+		t.Fatalf("expected invalid inline webp magic bytes to be rejected")
+	}
+
+	// 验证目录指纹热监听：首次命中变更，二次无变更快速跳过，写入修改后再次命中变更
+	first := themes.PollDirectoryThemeDraft(saved.Directory, "")
+	if !first.Changed || !first.Valid || first.Pack == nil {
+		t.Fatalf("expected initial poll changed & valid, got: %+v", first)
+	}
+	second := themes.PollDirectoryThemeDraft(saved.Directory, first.Fingerprint)
+	if second.Changed || second.Fingerprint != first.Fingerprint {
+		t.Fatalf("expected unchanged second poll, got: %+v", second)
+	}
+	if err := os.WriteFile(filepath.Join(saved.Directory, "plugin.json"), []byte(`{"name":"studio-remix","displayName":"Studio Remix v2"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	third := themes.PollDirectoryThemeDraft(saved.Directory, first.Fingerprint)
+	if !third.Changed || !third.Valid || third.Pack == nil || third.Pack.Manifest.DisplayName != "Studio Remix v2" {
+		t.Fatalf("expected updated manifest after file edit, got: %+v", third)
+	}
+
+	// 验证纯主题插件安全安装与卸载，同时保护含 skills/ 的功能插件不被误删
+	pluginsDir := filepath.Join(t.TempDir(), "plugins")
+	installedPlugin, err := themes.InstallHostThemePlugin(saved.Directory, pluginsDir)
+	if err != nil || !themes.IsPureThemePluginDir(installedPlugin.Directory) {
+		t.Fatalf("InstallHostThemePlugin failed: %+v err=%v", installedPlugin, err)
+	}
+	if err := themes.UninstallPureThemePlugin(pluginsDir, installedPlugin.PackID); err != nil {
+		t.Fatalf("UninstallPureThemePlugin failed: %v", err)
+	}
+	mixedDir := filepath.Join(pluginsDir, "mixed-plugin")
+	writeSampleThemePack(t, mixedDir)
+	if err := os.MkdirAll(filepath.Join(mixedDir, "skills"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if themes.IsPureThemePluginDir(mixedDir) {
+		t.Fatalf("expected mixed plugin with skills/ not to be treated as pure theme plugin")
+	}
+	if err := themes.UninstallPureThemePlugin(pluginsDir, "mixed-plugin"); err == nil {
+		t.Fatalf("expected UninstallPureThemePlugin to reject mixed plugin")
+	}
+}
+
+func TestHostLocalePresetLabelExportAndSync(t *testing.T) {
+	pluginsDir := filepath.Join(t.TempDir(), "plugins")
+	latteDir := filepath.Join(pluginsDir, "latte-cloud")
+	if err := os.MkdirAll(filepath.Join(latteDir, "themes"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(latteDir, "plugin.json"), []byte(`{"name":"latte-cloud","displayName":"Latte Cloud"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(latteDir, "themes", "light.json"), []byte(`{"id":"latte-cloud-light","label":"Latte Cloud","mode":"light","seeds":{"background":"#eff1f5","foreground":"#383b52","primary":"#4f5bd5"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// 同步已安装的社区/精选主题到中文宿主语言
+	updatedZH, err := themes.SyncInstalledPresetLabels(pluginsDir, true)
+	if err != nil || updatedZH != 1 {
+		t.Fatalf("expected 1 plugin synced to ZH, got updated=%d err=%v", updatedZH, err)
+	}
+	zhPack, err := themes.LoadEditableDirectory(latteDir, model.ThemeSourceAntigravityPlugin, "latte-cloud")
+	if err != nil || len(zhPack.Variants) != 1 || zhPack.Variants[0].Label != "拿铁云窗" {
+		t.Fatalf("expected zh label 拿铁云窗, got %+v err=%v", zhPack.Variants, err)
+	}
+
+	// 切回英文宿主模式同步时应切换回英文 label
+	updatedEN, err := themes.SyncInstalledPresetLabels(pluginsDir, false)
+	if err != nil || updatedEN != 1 {
+		t.Fatalf("expected 1 plugin synced to EN, got updated=%d err=%v", updatedEN, err)
+	}
+	enPack, err := themes.LoadEditableDirectory(latteDir, model.ThemeSourceAntigravityPlugin, "latte-cloud")
+	if err != nil || enPack.Variants[0].Label != "Latte Cloud" {
+		t.Fatalf("expected en label Latte Cloud, got %+v err=%v", enPack.Variants, err)
+	}
+
+	// 宿主 app_storage.json 的本地 enable-i18n 覆写应优先于 Studio 配置
+	storageFile := filepath.Join(t.TempDir(), "app_storage.json")
+	if err := os.WriteFile(storageFile, []byte(`{"jetski.developer.customFlagOverrides":"{\"enable-i18n\":false}"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if themes.ResolveHostUsesChinese(true, map[string]bool{"enable-i18n": true}, storageFile) {
+		t.Fatalf("expected local host enable-i18n=false override to take precedence")
+	}
+}
+
+func TestCommunityRegistryFetchInstallPreviewAndSHA256Guard(t *testing.T) {
+	srcDir := filepath.Join(t.TempDir(), "tokyo-aurora")
+	writeSampleThemePack(t, srcDir)
+	archivePath := filepath.Join(t.TempDir(), "tokyo-aurora.agtheme")
+	if _, err := themes.PackDirectory(srcDir, archivePath); err != nil {
+		t.Fatalf("PackDirectory failed: %v", err)
+	}
+	archiveBytes, err := os.ReadFile(archivePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(archiveBytes)
+	validHash := hex.EncodeToString(digest[:])
+
+	tamperArchive := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/registry.json":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{
+				"schema_version": 1,
+				"generated_at": "2026-12-20T00:00:00Z",
+				"repository": "https://github.com/yuzhiqiang1993/antigravity-themes",
+				"themes": [{
+					"id": "tokyo-aurora",
+					"name": "tokyo-aurora",
+					"display_name": "Tokyo Aurora",
+					"display_name_zh": "东京极光",
+					"description": "Paired dark and light theme.",
+					"description_zh": "日夜双色极光主题。",
+					"version": "1.0.0",
+					"author": {"name": "Tester", "url": "https://example.com/tester"},
+					"has_light": true,
+					"has_dark": true,
+					"has_wallpaper": true,
+					"cover_path": "themes/tokyo-aurora/assets/bg.svg",
+					"archive_path": "dist/tokyo-aurora.agtheme",
+					"sha256": "` + validHash + `",
+					"variants": [{"id": "tokyo-aurora-dark", "label": "Tokyo Aurora", "label_zh": "东京极光", "mode": "dark", "has_wallpaper": true}]
+				}]
+			}`))
+		case "/dist/tokyo-aurora.agtheme":
+			if tamperArchive {
+				_, _ = w.Write([]byte("corrupted-archive"))
+				return
+			}
+			_, _ = w.Write(archiveBytes)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	t.Setenv(themes.EnvCommunityRegistryBaseURL, srv.URL)
+	cat, records, err := themes.FetchCommunityRegistry(context.Background(), srv.Client().Transport, true)
+	if err != nil {
+		t.Fatalf("FetchCommunityRegistry failed: %v", err)
+	}
+	if len(cat.Themes) != 1 || cat.Themes[0].DisplayName != "东京极光 · Tokyo Aurora" {
+		t.Fatalf("unexpected community catalog: %+v", cat.Themes)
+	}
+	rec := records["tokyo-aurora"]
+
+	// 1. 正常安装并按中文宿主模式写入中文 label
+	pluginsDir := filepath.Join(t.TempDir(), "plugins")
+	installed, err := themes.DownloadAndInstallCommunityTheme(context.Background(), srv.Client().Transport, pluginsDir, rec, true)
+	if err != nil || installed.PackID != "tokyo-aurora" {
+		t.Fatalf("DownloadAndInstallCommunityTheme failed: %+v err=%v", installed, err)
+	}
+	loaded, err := themes.LoadEditableDirectory(installed.Directory, model.ThemeSourceAntigravityPlugin, "tokyo-aurora")
+	if err != nil || len(loaded.Variants) != 2 || loaded.Variants[0].Label != "东京极光" {
+		t.Fatalf("expected localized installed community theme label 东京极光, got %+v err=%v", loaded.Variants, err)
+	}
+
+	// 2. 正常预览加载：应返回完整壁纸 DataURL 且 ReadOnly=true、Source=community
+	preview, err := themes.DownloadAndPreviewCommunityTheme(context.Background(), srv.Client().Transport, rec, true)
+	if err != nil {
+		t.Fatalf("DownloadAndPreviewCommunityTheme failed: %v", err)
+	}
+	if !preview.ReadOnly || preview.Source != model.ThemeSourceCommunity || len(preview.WallpaperURLs) == 0 {
+		t.Fatalf("unexpected community preview pack: %+v", preview)
+	}
+
+	// 3. 归档被篡改时 SHA-256 门禁必须拦截
+	tamperArchive = true
+	if _, err := themes.DownloadAndInstallCommunityTheme(context.Background(), srv.Client().Transport, pluginsDir, rec, true); err == nil {
+		t.Fatalf("expected tampered archive to fail SHA-256 verification")
+	}
+	if _, err := themes.DownloadAndPreviewCommunityTheme(context.Background(), srv.Client().Transport, rec, true); err == nil {
+		t.Fatalf("expected tampered archive preview to fail SHA-256 verification")
 	}
 }

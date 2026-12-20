@@ -181,25 +181,10 @@ func ValidateWallpaperFile(packDir, relPath string) (string, []byte, error) {
 		return "", nil, err
 	}
 	ext := strings.ToLower(filepath.Ext(absPath))
-	var maxBytes int64
-	var expectedMime string
-	switch ext {
-	case ".svg":
-		maxBytes = MaxSVGWallpaperBytes
-		expectedMime = "image/svg+xml"
-	case ".webp":
-		maxBytes = MaxRasterWallpaperSize
-		expectedMime = "image/webp"
-	case ".png":
-		maxBytes = MaxRasterWallpaperSize
-		expectedMime = "image/png"
-	case ".jpg", ".jpeg":
-		maxBytes = MaxRasterWallpaperSize
-		expectedMime = "image/jpeg"
-	default:
-		return "", nil, fmt.Errorf("不支持的壁纸格式 %q（仅支持 svg/webp/png/jpg/jpeg）", ext)
+	maxBytes, _, err := wallpaperFormatLimit(ext)
+	if err != nil {
+		return "", nil, err
 	}
-
 	info, err := os.Stat(absPath)
 	if err != nil {
 		return "", nil, err
@@ -214,16 +199,51 @@ func ValidateWallpaperFile(packDir, relPath string) (string, []byte, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	if ext == ".svg" {
-		if err := ValidateSVGBytes(data); err != nil {
-			return "", nil, err
-		}
-		return expectedMime, data, nil
-	}
-	if err := validateRasterMagic(ext, data); err != nil {
+	mimeType, err := ValidateWallpaperBytes(ext, data)
+	if err != nil {
 		return "", nil, err
 	}
-	return expectedMime, data, nil
+	return mimeType, data, nil
+}
+
+// ValidateWallpaperBytes 校验壁纸原始字节的格式、体积上限与内容安全，返回对应 MIME 类型。
+func ValidateWallpaperBytes(ext string, data []byte) (string, error) {
+	normExt := strings.ToLower(strings.TrimSpace(ext))
+	maxBytes, expectedMime, err := wallpaperFormatLimit(normExt)
+	if err != nil {
+		return "", err
+	}
+	if len(data) == 0 {
+		return "", errors.New("壁纸文件为空")
+	}
+	if int64(len(data)) > maxBytes {
+		return "", fmt.Errorf("壁纸超出体积限制（%d > %d 字节）", len(data), maxBytes)
+	}
+	if normExt == ".svg" {
+		if err := ValidateSVGBytes(data); err != nil {
+			return "", err
+		}
+		return expectedMime, nil
+	}
+	if err := validateRasterMagic(normExt, data); err != nil {
+		return "", err
+	}
+	return expectedMime, nil
+}
+
+func wallpaperFormatLimit(ext string) (int64, string, error) {
+	switch ext {
+	case ".svg":
+		return MaxSVGWallpaperBytes, "image/svg+xml", nil
+	case ".webp":
+		return MaxRasterWallpaperSize, "image/webp", nil
+	case ".png":
+		return MaxRasterWallpaperSize, "image/png", nil
+	case ".jpg", ".jpeg":
+		return MaxRasterWallpaperSize, "image/jpeg", nil
+	default:
+		return 0, "", fmt.Errorf("不支持的壁纸格式 %q（仅支持 svg/webp/png/jpg/jpeg）", ext)
+	}
 }
 
 // ValidateSVGBytes 执行严格的 SVG 安全静态检查（对齐 /theme 规范并额外拦截脚本/外链/事件属性）。

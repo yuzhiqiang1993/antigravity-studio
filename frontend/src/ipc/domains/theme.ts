@@ -4,7 +4,13 @@ import type {
   ActiveThemePayload,
   AppConfig,
   ApplyThemeRequest,
+  CommunityThemeCatalog,
+  EditableThemePack,
+  PickedThemeWallpaper,
+  PresetWallpaperOption,
+  SaveThemePackDraftRequest,
   ThemeCatalogSnapshot,
+  ThemeDirWatchResult,
   ThemeExportToAppResult,
   ThemePackActionResult,
   ThemeValidationReport,
@@ -73,5 +79,55 @@ export const themeApi = {
     title = '',
   ): Promise<ThemePackActionResult> => {
     return await StudioService.exportThemeArchive(source, packID, title);
+  },
+
+  getEditableThemePack: async (source: string, packID: string): Promise<EditableThemePack> => {
+    return await StudioService.getEditableThemePack(source, packID);
+  },
+
+  listPresetWallpapers: async (): Promise<PresetWallpaperOption[]> => {
+    if (!isMyGo()) return [];
+    return await StudioService.listPresetWallpapers();
+  },
+
+  pickThemeWallpaperFile: async (title = ''): Promise<PickedThemeWallpaper> => {
+    if (!isMyGo()) return { file_path: '', file_name: '', mime_type: '', data_url: '', size_bytes: 0 };
+    return await StudioService.pickThemeWallpaperFile(title);
+  },
+
+  saveThemePackDraft: async (req: SaveThemePackDraftRequest): Promise<ThemePackActionResult> => {
+    return await StudioService.saveThemePackDraft(req);
+  },
+
+  pollDirectoryThemePreview: async (dirPath: string, lastFingerprint = ''): Promise<ThemeDirWatchResult> => {
+    if (!isMyGo()) return { changed: false, fingerprint: lastFingerprint, valid: false };
+    return await StudioService.pollDirectoryThemePreview(dirPath, lastFingerprint);
+  },
+
+  installHostThemeFromPath: async (sourcePath: string): Promise<ThemePackActionResult> => {
+    return await StudioService.installHostThemeFromPath(sourcePath);
+  },
+
+  uninstallHostThemePlugin: async (packID: string): Promise<void> => {
+    await StudioService.uninstallHostThemePlugin(packID);
+  },
+
+  listCommunityThemes: async (force = false): Promise<CommunityThemeCatalog> => {
+    if (!isMyGo()) {
+      return {
+        repository: 'https://github.com/yuzhiqiang1993/antigravity-themes',
+        submit_url: 'https://github.com/yuzhiqiang1993/antigravity-themes/issues/new?template=submit-theme.yml',
+        themes: [],
+      };
+    }
+    return await StudioService.listCommunityThemes(force);
+  },
+
+  installCommunityTheme: async (themeID: string): Promise<ThemePackActionResult> => {
+    return await StudioService.installCommunityTheme(themeID);
+  },
+
+  previewCommunityTheme: async (themeID: string): Promise<EditableThemePack> => {
+    return await StudioService.previewCommunityTheme(themeID);
   },
 };

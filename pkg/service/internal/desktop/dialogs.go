@@ -79,6 +79,15 @@ func (s *Service) PickThemeDirectory(title string) (string, error) {
 	return s.pick(title, "选择主题目录", nil)
 }
 
+func (s *Service) PickThemeWallpaperFile(title string) (model.PickedThemeWallpaper, error) {
+	filters := []mygo.FileFilter{{Name: "Theme Wallpaper", Extensions: []string{"svg", "webp", "png", "jpg", "jpeg"}}}
+	pickedPath, err := s.pick(title, "选择主题壁纸 (SVG / WebP / PNG / JPG)", filters)
+	if err != nil || pickedPath == "" {
+		return model.PickedThemeWallpaper{}, err
+	}
+	return s.PreviewWallpaper(pickedPath)
+}
+
 // ExportThemeArchive 弹出保存对话框并将指定主题包打包导出为单文件 .agtheme。
 func (s *Service) ExportThemeArchive(source, packID, title string) (model.ThemePackActionResult, error) {
 	win := s.Window()

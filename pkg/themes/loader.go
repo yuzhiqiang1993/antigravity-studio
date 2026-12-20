@@ -26,10 +26,10 @@ type rawPluginManifest struct {
 }
 
 type rawThemeWallpapers struct {
-	Background *model.ThemeWallpaperSpec `json:"background"`
-	Home       *model.ThemeWallpaperSpec `json:"home"`
-	Chat       *model.ThemeWallpaperSpec `json:"chat"`
-	ChatColumn *model.ThemeWallpaperSpec `json:"chatColumn"`
+	Background *model.ThemeWallpaperSpec `json:"background,omitempty"`
+	Home       *model.ThemeWallpaperSpec `json:"home,omitempty"`
+	Chat       *model.ThemeWallpaperSpec `json:"chat,omitempty"`
+	ChatColumn *model.ThemeWallpaperSpec `json:"chatColumn,omitempty"`
 }
 
 type rawThemeFile struct {
@@ -37,9 +37,9 @@ type rawThemeFile struct {
 	Label      string                    `json:"label"`
 	Mode       string                    `json:"mode"`
 	Seeds      model.ThemeSeeds          `json:"seeds"`
-	Syntax     model.ThemeSyntax         `json:"syntax"`
-	Wallpapers rawThemeWallpapers        `json:"wallpapers"`
-	Studio     *model.ThemeStudioOptions `json:"studio"`
+	Syntax     model.ThemeSyntax         `json:"syntax,omitempty"`
+	Wallpapers rawThemeWallpapers        `json:"wallpapers,omitempty"`
+	Studio     *model.ThemeStudioOptions `json:"studio,omitempty"`
 }
 
 type parsedVariant struct {
@@ -275,6 +275,12 @@ func loadPackDirectory(packDir, source, packID string) (loadedPack, error) {
 	})
 
 	summary := buildPackSummary(packDir, source, packID, manifest, variants)
+	attachInlineCover(&summary, variants, func(src string) (string, []byte, error) {
+		return ValidateWallpaperFile(packDir, src)
+	})
+	if source == model.ThemeSourcePack || (source == model.ThemeSourceAntigravityPlugin && IsPureThemePluginDir(packDir)) {
+		summary.CanUninstall = true
+	}
 	return loadedPack{summary: summary, manifest: manifest, variants: variants, warnings: warnings}, nil
 }
 
@@ -294,6 +300,20 @@ func readManifest(packDir, fallbackID string) (model.ThemePackManifest, []string
 	if err != nil {
 		return model.ThemePackManifest{}, nil, err
 	}
+	return parseManifestBytes(rawBytes, fallbackID, func(logo string) error {
+		_, checkErr := ResolveContainedFile(packDir, logo)
+		return checkErr
+	})
+}
+
+func parseManifestBytes(
+	rawBytes []byte,
+	fallbackID string,
+	validateLogo func(string) error,
+) (model.ThemePackManifest, []string, error) {
+	if int64(len(rawBytes)) > MaxManifestBytes {
+		return model.ThemePackManifest{}, nil, fmt.Errorf("plugin.json 超出大小限制（最大 %d 字节）", MaxManifestBytes)
+	}
 	var raw rawPluginManifest
 	if err := json.Unmarshal(StripJSONC(rawBytes), &raw); err != nil {
 		return model.ThemePackManifest{}, nil, fmt.Errorf("解析 plugin.json 失败: %w", err)
@@ -309,8 +329,8 @@ func readManifest(packDir, fallbackID string) (model.ThemePackManifest, []string
 	}
 	var warnings []string
 	logo := strings.TrimSpace(raw.Logo)
-	if logo != "" {
-		if _, err := ResolveContainedFile(packDir, logo); err != nil {
+	if logo != "" && validateLogo != nil {
+		if err := validateLogo(logo); err != nil {
 			warnings = append(warnings, fmt.Sprintf("plugin.json logo 无效已忽略: %v", err))
 			logo = ""
 		}
@@ -342,6 +362,20 @@ func readThemeFile(packDir, filePath, fileName string) (parsedVariant, []string,
 	if err != nil {
 		return parsedVariant{}, nil, err
 	}
+	return parseThemeFileBytes(data, fileName, func(src string) error {
+		_, _, wpErr := ValidateWallpaperFile(packDir, src)
+		return wpErr
+	})
+}
+
+func parseThemeFileBytes(
+	data []byte,
+	fileName string,
+	validateWallpaper func(string) error,
+) (parsedVariant, []string, error) {
+	if int64(len(data)) > MaxThemeJSONBytes {
+		return parsedVariant{}, nil, fmt.Errorf("主题文件超出 %d 字节限制", MaxThemeJSONBytes)
+	}
 	var raw rawThemeFile
 	if err := json.Unmarshal(StripJSONC(data), &raw); err != nil {
 		return parsedVariant{}, nil, fmt.Errorf("JSONC 解析失败: %w", err)
@@ -367,8 +401,14 @@ func readThemeFile(packDir, filePath, fileName string) (parsedVariant, []string,
 	wallpaperRendering := "auto"
 	wallpaperOpacity := 1.0
 	if spec != nil && strings.TrimSpace(spec.Src) != "" {
-		if _, _, wpErr := ValidateWallpaperFile(packDir, spec.Src); wpErr != nil {
-			warnings = append(warnings, fmt.Sprintf("%s 壁纸已忽略: %v", fileName, wpErr))
+		if validateWallpaper != nil {
+			if wpErr := validateWallpaper(spec.Src); wpErr != nil {
+				warnings = append(warnings, fmt.Sprintf("%s 壁纸已忽略: %v", fileName, wpErr))
+			} else {
+				wallpaperSrc = strings.TrimSpace(spec.Src)
+				wallpaperRendering = normalizeRendering(spec.Rendering)
+				wallpaperOpacity = clampOpacity(spec.Opacity, 1.0)
+			}
 		} else {
 			wallpaperSrc = strings.TrimSpace(spec.Src)
 			wallpaperRendering = normalizeRendering(spec.Rendering)

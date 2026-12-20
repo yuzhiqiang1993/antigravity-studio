@@ -35,5 +35,8 @@ func (s *Service) SaveHostExperimentsConfig(cfg model.HostExperimentsConfig) err
 	}); err != nil {
 		return err
 	}
+	if s.OnHostExperimentsSaved != nil {
+		s.OnHostExperimentsSaved()
+	}
 	return nil
 }

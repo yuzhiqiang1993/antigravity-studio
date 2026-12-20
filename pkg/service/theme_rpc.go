@@ -1,6 +1,7 @@
 package service
 
 import (
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/statedb"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/thememgr"
 )
@@ -10,6 +11,17 @@ func (s *StudioService) themeManager() *thememgr.Service {
 		Paths:        s.paths,
 		Config:       s.configStore,
 		UpdateConfig: s.updateConfig,
+		OpContext:    s.lifecycle.OperationContext,
+		HostAppStoragePath: func() string {
+			p, err := statedb.ResolveAppStoragePath()
+			if err != nil {
+				return ""
+			}
+			return p
+		},
+	}
+	if s.clientRegistry != nil {
+		svc.HTTPTransport = s.clientRegistry.GlobalTransport()
 	}
 	if s.eventBus != nil {
 		svc.EmitThemesChanged = s.eventBus.EmitThemesUpdated
@@ -70,4 +82,54 @@ func (s *StudioService) PickThemeDirectory(title string) (string, error) {
 // ExportThemeArchive 弹出保存对话框并将指定主题包导出为单文件 .agtheme。
 func (s *StudioService) ExportThemeArchive(source, packID, title string) (model.ThemePackActionResult, error) {
 	return s.desktop().ExportThemeArchive(source, packID, title)
+}
+
+// GetEditableThemePack 读取指定主题包的完整可编辑变体与预览壁纸映射，供主题工坊调校。
+func (s *StudioService) GetEditableThemePack(source, packID string) (model.EditableThemePack, error) {
+	return s.themeManager().GetEditablePack(source, packID)
+}
+
+// ListPresetWallpapers 返回内置精选包自带的动态 SVG 壁纸目录，供主题工坊混搭。
+func (s *StudioService) ListPresetWallpapers() []model.PresetWallpaperOption {
+	return s.themeManager().ListPresetWallpapers()
+}
+
+// PickThemeWallpaperFile 弹出图片选择器并对选中壁纸做安全校验，返回预览 DataURL。
+func (s *StudioService) PickThemeWallpaperFile(title string) (model.PickedThemeWallpaper, error) {
+	return s.desktop().PickThemeWallpaperFile(title)
+}
+
+// SaveThemePackDraft 将主题工坊草稿经完整校验后原子保存为 Studio 本地主题包。
+func (s *StudioService) SaveThemePackDraft(req model.SaveThemePackDraftRequest) (model.ThemePackActionResult, error) {
+	return s.themeManager().SaveDraftPack(req)
+}
+
+// PollDirectoryThemePreview 轻量比对外部主题目录指纹，仅在变更时返回最新完整预览与校验结果。
+func (s *StudioService) PollDirectoryThemePreview(dirPath, lastFingerprint string) model.ThemeDirWatchResult {
+	return s.themeManager().PollDirectoryTheme(dirPath, lastFingerprint)
+}
+
+// InstallHostThemeFromPath 将 .agtheme 压缩包或 /theme 目录直接安装至 Antigravity 插件目录。
+func (s *StudioService) InstallHostThemeFromPath(sourcePath string) (model.ThemePackActionResult, error) {
+	return s.themeManager().InstallHostThemeFromPath(sourcePath)
+}
+
+// UninstallHostThemePlugin 安全卸载 Antigravity 插件目录中的纯主题插件（拒删含 skills/MCP/hooks 的功能插件）。
+func (s *StudioService) UninstallHostThemePlugin(packID string) error {
+	return s.themeManager().UninstallHostThemePlugin(packID)
+}
+
+// ListCommunityThemes 按需拉取公开社区主题仓库（antigravity-themes）清单并标注本机安装态。
+func (s *StudioService) ListCommunityThemes(force bool) model.CommunityThemeCatalog {
+	return s.themeManager().ListCommunityThemes(force)
+}
+
+// InstallCommunityTheme 从社区仓库下载并校验 .agtheme 后安装至 Antigravity 插件目录。
+func (s *StudioService) InstallCommunityTheme(themeID string) (model.ThemePackActionResult, error) {
+	return s.themeManager().InstallCommunityTheme(themeID)
+}
+
+// PreviewCommunityTheme 下载社区主题并在隔离目录加载完整预览结构，供主题工坊试看或二创。
+func (s *StudioService) PreviewCommunityTheme(themeID string) (model.EditableThemePack, error) {
+	return s.themeManager().PreviewCommunityTheme(themeID)
 }
