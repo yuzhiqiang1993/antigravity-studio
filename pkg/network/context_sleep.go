@@ -37,5 +37,5 @@ func SleepJitter(ctx context.Context, minMs, maxMs int) bool {
 	return SleepContext(ctx, delay)
 }
 
-// SleepBatchJitter 错开目录补齐和批量导入的账号请求。
+// SleepBatchJitter 错开批量导入的账号请求。
 func SleepBatchJitter(ctx context.Context) bool { return SleepJitter(ctx, 500, 1500) }
