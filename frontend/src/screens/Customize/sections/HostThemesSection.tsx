@@ -7,65 +7,19 @@ import { notify } from '../../../stores/useNotificationStore';
 import { useThemeWorkbenchStore } from '../../../stores/useThemeWorkbenchStore';
 import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioInlineAlert } from '../../../components/ui/StudioInlineAlert';
-import { collectThemeSearchTexts, resolveLocalizedThemeText } from '../../../domain/theme/locale';
+import { resolveLocalizedThemeText } from '../../../domain/theme/locale';
+import { DEFAULT_THEME_FILTERS, filterThemes, themePage, type ThemeFilters, type ThemeView } from '../../../domain/theme/gallery';
 import { HostThemeCard } from '../components/HostThemeCard';
-import {
-  HostThemesCommandBar,
-  type HostThemeViewId,
-  type ThemeModeFilter,
-} from '../components/HostThemesCommandBar';
+import { HostThemesCommandBar } from '../components/HostThemesCommandBar';
 import { ThemeBatchActionBar } from '../components/ThemeBatchActionBar';
-import type { DiscoverSortMode } from '../components/CreatorLeaderboardBar';
+import { ThemeGalleryTools, ThemePager } from '../components/ThemeGalleryTools';
 import { packBatchKey, useThemeBatchSelection } from '../hooks/useThemeBatchSelection';
 import { DiscoverThemesView } from './CommunityThemesSection';
 import type { ThemeWorkbenchController } from '../workbench/hooks/useThemeWorkbench';
 
-function matchesMode(item: { has_light: boolean; has_dark: boolean }, filter: ThemeModeFilter): boolean {
-  if (filter === 'light') return item.has_light;
-  if (filter === 'dark') return item.has_dark;
-  return true;
-}
-
-function matchesPackQuery(pack: ThemePackSummary, q: string): boolean {
-  if (!q) return true;
-  const hay = [
-    ...collectThemeSearchTexts(pack),
-    pack.pack_id,
-    pack.uid,
-    pack.slug,
-    pack.author_name,
-  ]
-    .filter(Boolean)
-    .join(' ')
-    .toLowerCase();
-  return hay.includes(q);
-}
-
-function matchesCommunityQuery(item: CommunityThemeItem, q: string): boolean {
-  if (!q) return true;
-  const hay = [
-    ...collectThemeSearchTexts(item),
-    item.id,
-    item.uid,
-    item.slug,
-    item.author_name,
-    item.author_github,
-  ]
-    .filter(Boolean)
-    .join(' ')
-    .toLowerCase();
-  return hay.includes(q);
-}
-
-function matchesSelectedAuthor(item: CommunityThemeItem, authorId: string | null): boolean {
-  if (!authorId) return true;
-  const key = (item.author_key || item.author_github || item.author_name || 'community').toLowerCase();
-  return key === authorId;
-}
-
 function PackGridView({
   packs,
-  communityByUid,
+  communityByInstalled,
   totalCount,
   isInstalledTab,
   hasFilter,
@@ -78,7 +32,7 @@ function PackGridView({
   onResetFilters,
 }: {
   packs: ThemePackSummary[];
-  communityByUid: Map<string, CommunityThemeItem>;
+  communityByInstalled: Map<string, CommunityThemeItem>;
   totalCount: number;
   isInstalledTab: boolean;
   hasFilter: boolean;
@@ -96,12 +50,12 @@ function PackGridView({
     return (
       <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,308px),1fr))] gap-4">
         {packs.map((pack) => {
-          const matchedCommunity = communityByUid.get(pack.pack_id.toLowerCase());
+          const matchedCommunity = isInstalledTab ? communityByInstalled.get(pack.pack_id.toLowerCase()) : undefined;
           const selKey = packBatchKey(pack);
           const { displayName } = resolveLocalizedThemeText(pack, language, pack.pack_id);
           return (
             <HostThemeCard
-              key={`${pack.source}:${pack.uid || pack.pack_id}`}
+              key={selKey}
               pack={pack}
               communityUpdate={matchedCommunity}
               busyKey={controller.busyKey}
@@ -162,87 +116,74 @@ function useHostThemesState() {
   const fetchCatalog = useThemeWorkbenchStore((st) => st.fetchCatalog);
   const fetchCommunityCatalog = useThemeWorkbenchStore((st) => st.fetchCommunityCatalog);
 
-  const [view, setView] = useState<HostThemeViewId>('installed');
-  const [query, setQuery] = useState('');
-  const [modeFilter, setModeFilter] = useState<ThemeModeFilter>('all');
-  const [selectedAuthorId, setSelectedAuthorId] = useState<string | null>(null);
-  const [sortMode, setSortMode] = useState<DiscoverSortMode>('featured');
+  const { language } = useTranslation();
+  const [view, setView] = useState<ThemeView>('installed');
+  const [filters, setFilters] = useState(DEFAULT_THEME_FILTERS);
+  const marks = useThemeWorkbenchStore((st) => filters.liked || filters.saved ? st.themeMarks : undefined);
+  const [page, setPage] = useState(1);
+  const galleryRef = useRef<HTMLDivElement>(null);
   const userTouchedViewRef = useRef(false);
 
   useEffect(() => {
-    if (communityCatalog === null && !communityLoading) void fetchCommunityCatalog(false);
-  }, [communityCatalog, communityLoading, fetchCommunityCatalog]);
+    if (communityCatalog === null) void fetchCommunityCatalog(false);
+  }, [communityCatalog, fetchCommunityCatalog]);
 
-  const packs = catalog?.packs ?? [];
-  const installedPlugins = useMemo(() => packs.filter((p) => p.source === 'antigravity_plugin'), [packs]);
-  const legacyLocalPacks = useMemo(() => packs.filter((p) => p.source === 'pack'), [packs]);
-  const communityThemes = communityCatalog?.themes ?? [];
-  const contributors = communityCatalog?.contributors ?? [];
+  const installedPlugins = useMemo(() => catalog?.packs?.filter((p) => p.source === 'antigravity_plugin') ?? [], [catalog]);
+  const legacyLocalPacks = useMemo(() => catalog?.packs?.filter((p) => p.source === 'pack') ?? [], [catalog]);
+  const communityThemes = useMemo(() => communityCatalog?.themes ?? [], [communityCatalog]);
+  const communityByInstalled = useMemo(() => buildCommunityByInstalledPack(communityThemes), [communityThemes]);
 
   useEffect(() => {
     if (catalog && !userTouchedViewRef.current && installedPlugins.length === 0) setView('discover');
   }, [catalog, installedPlugins.length]);
 
   useEffect(() => {
-    if (view === 'local' && legacyLocalPacks.length === 0) setView('installed');
+    if (view === 'local' && legacyLocalPacks.length === 0) {
+      setView('installed');
+      setPage(1);
+    }
   }, [view, legacyLocalPacks.length]);
 
-  const trimmedQuery = query.trim().toLowerCase();
-  const visibleInstalled = useMemo(
-    () => installedPlugins.filter((p) => matchesMode(p, modeFilter) && matchesPackQuery(p, trimmedQuery)),
-    [installedPlugins, modeFilter, trimmedQuery],
+  const packs = view === 'installed' ? installedPlugins : legacyLocalPacks;
+  const visiblePacks = useMemo(
+    () => view === 'discover' ? [] : filterThemes(packs, filters, language, communityByInstalled, marks),
+    [view, packs, filters, language, communityByInstalled, marks],
   );
   const visibleCommunity = useMemo(
-    () =>
-      communityThemes.filter(
-        (item) =>
-          matchesMode(item, modeFilter) &&
-          matchesCommunityQuery(item, trimmedQuery) &&
-          matchesSelectedAuthor(item, selectedAuthorId),
-      ),
-    [communityThemes, modeFilter, selectedAuthorId, trimmedQuery],
+    () => view !== 'discover' ? [] : filterThemes(communityThemes, filters, language, communityByInstalled, marks),
+    [view, communityThemes, filters, language, communityByInstalled, marks],
   );
-  const visibleLocal = useMemo(
-    () => legacyLocalPacks.filter((p) => matchesMode(p, modeFilter) && matchesPackQuery(p, trimmedQuery)),
-    [legacyLocalPacks, modeFilter, trimmedQuery],
-  );
+  const range = themePage(view === 'discover' ? visibleCommunity.length : visiblePacks.length, page);
+  useEffect(() => {
+    if (range.page !== page) setPage(range.page);
+  }, [range.page, page]);
+
+  const changePage = (next: number) => {
+    setPage(next);
+    galleryRef.current?.scrollIntoView({ block: 'start' });
+  };
+  const changeFilters = (patch: Partial<ThemeFilters>) => {
+    setFilters((prev) => ({ ...prev, ...patch }));
+    changePage(1);
+  };
 
   return {
-    catalog,
-    catalogLoading,
-    communityCatalog,
-    communityLoading,
-    fetchCatalog,
-    fetchCommunityCatalog,
-    view,
-    query,
-    modeFilter,
-    selectedAuthorId,
-    sortMode,
-    hasFilter: trimmedQuery !== '' || modeFilter !== 'all' || selectedAuthorId !== null,
-    installedPlugins,
-    legacyLocalPacks,
-    communityThemes,
-    contributors,
-    visibleInstalled,
-    visibleCommunity,
-    visibleLocal,
-    setQuery,
-    setModeFilter,
-    setSelectedAuthorId,
-    setSortMode,
-    setView: (next: HostThemeViewId) => {
+    catalog, catalogLoading, communityCatalog, communityLoading, fetchCatalog, fetchCommunityCatalog,
+    view, filters, range, galleryRef, changePage, changeFilters,
+    hasFilter: Boolean(filters.query.trim() || filters.author || filters.mode !== 'all' || filters.status !== 'all'
+      || filters.liked || filters.saved),
+    installedPlugins, legacyLocalPacks, communityThemes, communityByInstalled, visiblePacks, visibleCommunity,
+    setView: (next: ThemeView) => {
       userTouchedViewRef.current = true;
-      setView(next);
+      if (next !== view) {
+        setView(next);
+        changeFilters({ author: null, status: 'all', sort: 'default' });
+      }
       if (next === 'discover' && !communityLoading && (communityCatalog === null || Boolean(communityCatalog.error))) {
         void fetchCommunityCatalog(Boolean(communityCatalog?.error));
       }
     },
-    resetFilters: () => {
-      setQuery('');
-      setModeFilter('all');
-      setSelectedAuthorId(null);
-    },
+    resetFilters: () => changeFilters({ ...DEFAULT_THEME_FILTERS, sort: filters.sort }),
   };
 }
 
@@ -278,7 +219,6 @@ type HostThemesState = ReturnType<typeof useHostThemesState>;
 
 function HostThemesGalleryBody({
   st,
-  communityByUid,
   submitUrl,
   isDark,
   batchMode,
@@ -288,7 +228,6 @@ function HostThemesGalleryBody({
   onRetryCommunity,
 }: {
   st: HostThemesState;
-  communityByUid: Map<string, CommunityThemeItem>;
   submitUrl: string;
   isDark: boolean;
   batchMode: boolean;
@@ -300,10 +239,9 @@ function HostThemesGalleryBody({
   if (st.view === 'discover') {
     return (
       <DiscoverThemesView
-        communityThemes={st.visibleCommunity}
-        contributors={st.contributors}
-        selectedAuthorId={st.selectedAuthorId}
-        sortMode={st.sortMode}
+        communityThemes={st.visibleCommunity.slice(st.range.start, st.range.end)}
+        contributors={st.communityCatalog?.contributors ?? []}
+        selectedAuthorId={st.filters.author}
         submitUrl={submitUrl}
         hasAnyCommunity={st.communityThemes.length > 0}
         loading={st.communityLoading}
@@ -313,8 +251,7 @@ function HostThemesGalleryBody({
         selectedKeys={selectedKeys}
         controller={controller}
         onToggleSelect={onToggleSelect}
-        onSelectAuthor={st.setSelectedAuthorId}
-        onSortModeChange={st.setSortMode}
+        onSelectAuthor={(author) => st.changeFilters({ author })}
         onRetry={onRetryCommunity}
         onResetFilters={st.resetFilters}
       />
@@ -322,8 +259,8 @@ function HostThemesGalleryBody({
   }
   return (
     <PackGridView
-      packs={st.view === 'local' ? st.visibleLocal : st.visibleInstalled}
-      communityByUid={communityByUid}
+      packs={st.visiblePacks.slice(st.range.start, st.range.end)}
+      communityByInstalled={st.communityByInstalled}
       totalCount={st.view === 'local' ? st.legacyLocalPacks.length : st.installedPlugins.length}
       isInstalledTab={st.view === 'installed'}
       hasFilter={st.hasFilter}
@@ -400,29 +337,19 @@ export const HostThemesSection: React.FC<{ controller: ThemeWorkbenchController 
     st.communityCatalog?.submit_url ||
     'https://github.com/yuzhiqiang1993/antigravity-themes/issues/new?template=submit-theme.yml';
 
-  const communityByInstalled = useMemo(
-    () => buildCommunityByInstalledPack(st.communityThemes),
-    [st.communityThemes],
-  );
   const allUpdatableTargets = useMemo(
     () => collectAllUpdatableTargets(st.communityThemes),
     [st.communityThemes],
   );
-  const batch = useThemeBatchSelection({
-    view: st.view,
-    visibleInstalled: st.visibleInstalled,
-    visibleLocal: st.visibleLocal,
-    visibleCommunity: st.visibleCommunity,
-    communityByUid: communityByInstalled,
-  });
+  const batch = useThemeBatchSelection(st);
 
   return (
-    <div className="flex w-full flex-col gap-3">
+    <div ref={st.galleryRef} className="flex w-full scroll-mt-3.5 flex-col gap-3">
       {batch.batchMode ? (
         <ThemeBatchActionBar
           mode={st.view}
           totalSelectable={batch.totalSelectable}
-          selectedCount={batch.selectedKeys.size}
+          selectedCount={batch.selectedCount}
           allSelected={batch.allSelected}
           installableCount={batch.installableCount}
           updatableSelectedCount={batch.selectedUpdatableTargets.length}
@@ -442,8 +369,8 @@ export const HostThemesSection: React.FC<{ controller: ThemeWorkbenchController 
           installedCount={st.installedPlugins.length}
           discoverCount={st.communityThemes.length}
           localCount={st.legacyLocalPacks.length}
-          query={st.query}
-          modeFilter={st.modeFilter}
+          query={st.filters.query}
+          modeFilter={st.filters.mode}
           loading={st.catalogLoading || st.communityLoading}
           updatableCount={allUpdatableTargets.length}
           appPluginsDir={st.catalog?.app_plugins_dir ?? ''}
@@ -452,19 +379,29 @@ export const HostThemesSection: React.FC<{ controller: ThemeWorkbenchController 
           isDark={isDark}
           controller={controller}
           onViewChange={st.setView}
-          onQueryChange={st.setQuery}
-          onModeFilterChange={st.setModeFilter}
-          onToggleBatchMode={batch.toggleBatchMode}
+          onQueryChange={(query) => st.changeFilters({ query })}
+          onModeFilterChange={(mode) => st.changeFilters({ mode })}
+          onToggleBatchMode={batch.enterBatchMode}
           onUpdateAll={() => void controller.batchUpdateThemes(allUpdatableTargets)}
           onRefresh={() => void handleRefreshAll()}
         />
       )}
 
+      <ThemeGalleryTools
+        view={st.view}
+        filters={st.filters}
+        hasFilter={st.hasFilter}
+        hasReactions={st.communityThemes.some((item) => item.reactions)}
+        batchMode={batch.batchMode}
+        onChange={st.changeFilters}
+        onReset={st.resetFilters}
+        range={st.range}
+        onPage={st.changePage}
+      />
       <HostThemesWarnings warnings={st.catalog?.warnings} />
 
       <HostThemesGalleryBody
         st={st}
-        communityByUid={communityByInstalled}
         submitUrl={submitUrl}
         isDark={isDark}
         batchMode={batch.batchMode}
@@ -473,6 +410,11 @@ export const HostThemesSection: React.FC<{ controller: ThemeWorkbenchController 
         onToggleSelect={batch.toggleSelect}
         onRetryCommunity={() => void handleRefreshAll()}
       />
+      {st.range.pages > 1 && (
+        <div className="flex justify-center">
+          <ThemePager range={st.range} onPage={st.changePage} />
+        </div>
+      )}
     </div>
   );
 };
