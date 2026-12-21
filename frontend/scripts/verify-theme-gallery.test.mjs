@@ -3,11 +3,12 @@ import { DEFAULT_THEME_FILTERS, filterThemes, themeMarkKey, themePage } from '..
 
 test('广场先对整个目录组合筛选与排序，末页缩短后回到有效页', () => {
   const themes = Array.from({ length: 125 }, (_, i) => ({
-    id: `theme-${i}`, uid: `alice/theme-${i}`, display_name: `Theme ${i}`, author_key: 'alice',
-    tags: ['snow'], has_dark: i % 2 === 0, installed_in_app: i < 10, downloads: i,
+    id: `theme-${i}`, uid: `${i % 2 === 0 ? 'alice' : 'bob'}/theme-${i}`, display_name: `Theme ${i}`,
+    author_key: i % 2 === 0 ? 'alice' : 'bob',
+    tags: ['snow'], installed_in_app: i < 10, downloads: i,
   }));
   const results = filterThemes(themes, {
-    ...DEFAULT_THEME_FILTERS, query: ' Snow ', mode: 'dark', status: 'uninstalled', author: 'alice', sort: 'popular',
+    ...DEFAULT_THEME_FILTERS, query: ' Snow ', status: 'uninstalled', author: 'alice', sort: 'popular',
   }, 'zh-CN', new Map());
   expect(results).toHaveLength(58);
   expect(results[0].id).toBe('theme-124');

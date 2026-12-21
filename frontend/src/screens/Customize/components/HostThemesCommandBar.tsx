@@ -28,10 +28,8 @@ import {
   StudioMenuSectionLabel,
 } from '../../../components/ui/StudioMenu';
 import { StudioSegmented, type StudioSegmentedOption } from '../../../components/ui/StudioSegmented';
-import type { ThemeFilters, ThemeView } from '../../../domain/theme/gallery';
+import type { ThemeView } from '../../../domain/theme/gallery';
 import type { ThemeWorkbenchController } from '../workbench/hooks/useThemeWorkbench';
-
-type ThemeModeFilter = ThemeFilters['mode'];
 
 export interface HostThemesCommandBarProps {
   view: ThemeView;
@@ -39,7 +37,6 @@ export interface HostThemesCommandBarProps {
   discoverCount: number;
   localCount: number;
   query: string;
-  modeFilter: ThemeModeFilter;
   loading: boolean;
   updatableCount: number;
   appPluginsDir: string;
@@ -49,7 +46,6 @@ export interface HostThemesCommandBarProps {
   controller: ThemeWorkbenchController;
   onViewChange: (next: ThemeView) => void;
   onQueryChange: (next: string) => void;
-  onModeFilterChange: (next: ThemeModeFilter) => void;
   onToggleBatchMode: () => void;
   onUpdateAll: () => void;
   onRefresh: () => void;
@@ -139,21 +135,17 @@ function HostThemesMoreMenu({
   );
 }
 
-function HostThemesSearchFilter({
+function HostThemesSearchInput({
   query,
-  modeFilter,
   onQueryChange,
-  onModeFilterChange,
 }: {
   query: string;
-  modeFilter: ThemeModeFilter;
   onQueryChange: (next: string) => void;
-  onModeFilterChange: (next: ThemeModeFilter) => void;
 }) {
   const { s } = useTranslation();
   return (
     <div className="order-3 flex w-full min-w-0 items-center gap-1.5 @4xl:order-2 @4xl:ml-auto @4xl:w-auto">
-      <label className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-xl border border-[var(--md-sys-color-outline-variant)]/85 bg-[var(--md-sys-color-surface)] px-2.5 transition-[width,border-color] duration-200 focus-within:border-[var(--md-sys-color-primary)] @4xl:w-[180px] @4xl:flex-initial @4xl:focus-within:w-[228px]">
+      <label className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-xl border border-[var(--md-sys-color-outline-variant)]/85 bg-[var(--md-sys-color-surface)] px-2.5 transition-[width,border-color] duration-200 focus-within:border-[var(--md-sys-color-primary)] @4xl:w-[220px] @4xl:flex-initial @4xl:focus-within:w-[268px]">
         <Search size={13} className="shrink-0 text-[var(--studio-text-muted)]" />
         <input
           type="text"
@@ -173,29 +165,17 @@ function HostThemesSearchFilter({
           </button>
         )}
       </label>
-
-      <StudioSegmented<ThemeModeFilter>
-        size="xs"
-        value={modeFilter}
-        onChange={onModeFilterChange}
-        className="shrink-0"
-        options={[
-          { value: 'all', label: s.hostThemeFilterAll },
-          { value: 'light', label: s.hostThemeModeLight },
-          { value: 'dark', label: s.hostThemeModeDark },
-        ]}
-      />
     </div>
   );
 }
 
-/** 宿主主题页单行无框命令栏：视角切换、紧凑检索与明暗筛选、批量模式入口、更多工具收纳菜单与新建主按钮。 */
+/** 宿主主题页单行无框命令栏：视角切换、紧凑检索、批量模式入口、更多工具收纳菜单与新建主按钮。 */
 export const HostThemesCommandBar: React.FC<HostThemesCommandBarProps> = (props) => {
   const { s, t } = useTranslation();
   const {
-    view, installedCount, discoverCount, localCount, query, modeFilter, loading, updatableCount,
+    view, installedCount, discoverCount, localCount, query, loading, updatableCount,
     appPluginsDir, repoUrl, submitUrl, isDark, controller,
-    onViewChange, onQueryChange, onModeFilterChange, onToggleBatchMode, onUpdateAll, onRefresh,
+    onViewChange, onQueryChange, onToggleBatchMode, onUpdateAll, onRefresh,
   } = props;
   const updatingProgress = controller.batchProgress?.kind === 'update' ? controller.batchProgress : null;
   const showUpdateAll = updatableCount > 0 || Boolean(updatingProgress);
@@ -214,12 +194,7 @@ export const HostThemesCommandBar: React.FC<HostThemesCommandBarProps> = (props)
         <StudioSegmented<ThemeView> size="sm" value={view} onChange={onViewChange} options={viewOptions} />
       </div>
 
-      <HostThemesSearchFilter
-        query={query}
-        modeFilter={modeFilter}
-        onQueryChange={onQueryChange}
-        onModeFilterChange={onModeFilterChange}
-      />
+      <HostThemesSearchInput query={query} onQueryChange={onQueryChange} />
 
       <span
         aria-hidden="true"

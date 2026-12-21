@@ -177,15 +177,17 @@ function HostCoverBadges({
             </span>
           )
         )}
-        <span
-          className={
-            lightCover
-              ? 'rounded-full border border-black/10 bg-white/75 px-2.5 py-0.5 text-[10.5px] font-medium text-slate-800 backdrop-blur-xs'
-              : 'rounded-full bg-black/50 px-2.5 py-0.5 text-[10.5px] font-medium text-white/95 backdrop-blur-xs'
-          }
-        >
-          {modeLabel}
-        </span>
+        {modeLabel && (
+          <span
+            className={
+              lightCover
+                ? 'rounded-full border border-black/10 bg-white/75 px-2.5 py-0.5 text-[10.5px] font-medium text-slate-800 backdrop-blur-xs'
+                : 'rounded-full bg-black/50 px-2.5 py-0.5 text-[10.5px] font-medium text-white/95 backdrop-blur-xs'
+            }
+          >
+            {modeLabel}
+          </span>
+        )}
       </div>
     </>
   );
@@ -221,7 +223,7 @@ function ThemeArtworkCover({
   const lightCover = coverVariant ? coverVariant.mode === 'light' : isLightHex(bg);
   const modeLabel =
     pack.has_dark && pack.has_light
-      ? s.hostThemeModeDual
+      ? ''
       : pack.has_light
         ? s.hostThemeModeLight
         : s.hostThemeModeDark;
