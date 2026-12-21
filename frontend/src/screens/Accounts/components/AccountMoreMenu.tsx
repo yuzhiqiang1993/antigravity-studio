@@ -7,7 +7,7 @@ import {
   Link2,
   RefreshCw,
 } from 'lucide-react';
-import { StudioIconButton } from '../../../components/ui/StudioIconButton';
+import { AccountToolbarButton } from './AccountToolbarButton';
 import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuSectionLabel, StudioMenuDivider } from '../../../components/ui/StudioMenu';
 import type { I18nDictionary } from '../../../i18n';
 
@@ -35,9 +35,11 @@ export function renderMoreTrigger(
   { setMoreMenuOpen, t, moreMenuOpen }: AccountMoreMenuToolbarState
 ) {
   return (
-    <StudioIconButton
-      variant="text"
-      size={36}
+    <AccountToolbarButton
+      priority="extra"
+      label={t('accountsMoreActionsTooltip')}
+      aria-haspopup="menu"
+      aria-expanded={moreMenuOpen}
       onClick={() => setMoreMenuOpen(true)}
       tooltip={
         isWakeRunning

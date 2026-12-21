@@ -20,6 +20,7 @@ import { StudioIconButton } from '../../../components/ui/StudioIconButton';
 import { StudioGlassSurface } from '../../../components/ui/StudioGlassSurface';
 import { StudioDropdownMenu } from '../../../components/ui/StudioMenu';
 import { AccountTagSearchField } from './AccountTagSearchField';
+import { AccountToolbarButton } from './AccountToolbarButton';
 import { AccountsSortMenuContent } from './AccountsSortMenu';
 import { AccountCardViewPopover } from './AccountCardViewPopover';
 import {
@@ -84,6 +85,7 @@ interface AccountsTopBarProps {
   isRefreshingQuotas: boolean;
   onRefreshAllQuotas: () => void;
   quotaAutoRefreshEnabled: boolean;
+  quotaBackgroundAutoRefreshEnabled: boolean;
   quotaActiveIntervalSeconds: number;
   quotaBackgroundIntervalSeconds: number;
   onOpenQuotaRefreshConfigDialog: () => void;
@@ -142,10 +144,10 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = (props) => {
           {/* 左侧：搜索 + 排序胶囊 */}
           {renderAccountSearch(props, toolbarState)}
 
-          {/* 右侧：操作图标组 */}
-          <div className="flex shrink-0 items-center">
+          {/* 用搜索和排序剩下的宽度决定按钮文字，筛查中预留一个图标和间距。 */}
+          <div className={`@container flex min-w-[264px] flex-1 items-center justify-end ${props.isClaudeScreeningRunning ? 'pl-[34px]' : ''}`}>
             <div
-              className="flex h-9 items-center gap-0.5 rounded-lg border px-1"
+              className="flex h-9 shrink-0 items-center gap-0.5 rounded-lg border px-1"
               style={{
                 backgroundColor:
                   'color-mix(in srgb, var(--md-sys-color-surface-variant) 40%, transparent)',
@@ -198,7 +200,7 @@ export const AccountsTopBar: React.FC<AccountsTopBarProps> = (props) => {
 };
 
 export function useToolbarState(
-  { exportAccountCount, sortMode, direction, modelTab, quotaAutoRefreshEnabled,
+  { exportAccountCount, sortMode, direction, modelTab, quotaAutoRefreshEnabled, quotaBackgroundAutoRefreshEnabled,
     quotaActiveIntervalSeconds, quotaBackgroundIntervalSeconds }: AccountsTopBarProps
 ) {
   const { t, s } = useTranslation();
@@ -229,7 +231,7 @@ export function useToolbarState(
   const autoRefreshTooltip = isAutoRefreshActive
     ? t('accountsAutoRefreshActiveTooltip', {
       activeDesc: formatQuotaInterval(quotaActiveIntervalSeconds, s),
-      bgDesc: formatQuotaInterval(quotaBackgroundIntervalSeconds, s),
+      bgDesc: quotaBackgroundAutoRefreshEnabled ? formatQuotaInterval(quotaBackgroundIntervalSeconds, s) : s.accountsQuotaRefreshManual,
     })
     : t('accountsAutoRefreshDisabledTooltip');
 
@@ -260,7 +262,7 @@ function renderAccountSearch(
     sortLabel, reverseTooltip, sortMenuOpen }: ReturnType<typeof useToolbarState>
 ) {
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-2">
+    <div className="flex min-w-0 items-center gap-2">
       <AccountTagSearchField
         searchQuery={searchQuery}
         onSearchQueryChange={onSearchQueryChange}
@@ -271,10 +273,11 @@ function renderAccountSearch(
         totalCount={accounts.length}
         onManageTags={onManageTags}
         height={36}
-        className="flex-1"
+        width={selectedTag != null ? 340 : 'clamp(256px, 25cqw, 340px)'}
+        className="shrink-0"
       />
 
-      <div className="relative">
+      <div className="relative min-w-0">
         <div
           className="flex h-9 max-w-[340px] items-center overflow-hidden rounded-md border"
           style={{ backgroundColor: chipContainer, borderColor: chipBorder }}
@@ -283,7 +286,7 @@ function renderAccountSearch(
             <button
               type="button"
               onClick={() => setSortMenuOpen(true)}
-              className="flex h-full cursor-pointer items-center gap-1.5 pl-2.5 pr-2 transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_6%,transparent)]"
+              className="flex h-full min-w-0 cursor-pointer items-center gap-1.5 pl-2.5 pr-2 transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_6%,transparent)]"
             >
               {sortMode === 'CLAUDE_AVAILABILITY' ? (
                 <span
@@ -312,7 +315,7 @@ function renderAccountSearch(
             }}
           />
 
-          <StudioTooltip text={reverseTooltip} className="h-full">
+          <StudioTooltip text={reverseTooltip} className="h-full shrink-0">
             <button
               type="button"
               onClick={() => onDirectionChange(oppositeDirection(direction))}
@@ -352,25 +355,18 @@ function renderRefreshTools(
 ) {
   return (
     <>
-      {/* 1. 添加账号 */}
-      <StudioIconButton
-        variant="text"
-        size={36}
+      <AccountToolbarButton
+        priority="main"
+        label={t('accountsAddAccountButton')}
         onClick={onAddAccountClick}
         tooltip={t('accountsAddAccountTooltip')}
-        icon={
-          <UserPlus
-            size={18}
-            style={{ color: 'var(--md-sys-color-primary)' }}
-          />
-        }
+        icon={<UserPlus size={18} style={{ color: 'var(--md-sys-color-primary)' }} />}
       />
-
-      {/* 2. 刷新全量配额 */}
-      <StudioIconButton
-        variant="text"
-        size={36}
+      <AccountToolbarButton
+        priority="main"
+        label={t('accountsRefreshQuotaButton')}
         disabled={isRefreshingQuotas}
+        aria-busy={isRefreshingQuotas}
         onClick={onRefreshAllQuotas}
         tooltip={t('accountsRefreshAllTooltip')}
         icon={
@@ -386,10 +382,9 @@ function renderRefreshTools(
         }
       />
 
-      {/* 2. 配额自动刷新设置 */}
-      <StudioIconButton
-        variant="text"
-        size={36}
+      <AccountToolbarButton
+        priority="timer"
+        label={t('accountsAutoRefreshButton')}
         onClick={onOpenQuotaRefreshConfigDialog}
         tooltip={autoRefreshTooltip}
         icon={
@@ -429,7 +424,7 @@ function renderVisibilityTools(
           aria-haspopup="dialog"
           aria-expanded={cardViewOpen}
           onClick={() => setCardViewOpen((prev) => !prev)}
-          className="relative flex h-7 w-7.5 cursor-pointer items-center justify-center gap-1 rounded-[7px] border px-0 text-[12px] transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] @[820px]:w-auto @[820px]:px-2"
+          className="relative flex h-7 w-7.5 cursor-pointer items-center justify-center gap-1 rounded-[7px] border px-0 text-[12px] transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.97] @[332px]:w-auto @[332px]:px-2"
           style={{
             backgroundColor: highlightTrigger
               ? 'color-mix(in srgb, var(--md-sys-color-primary-container) 88%, transparent)'
@@ -444,15 +439,15 @@ function renderVisibilityTools(
           }}
         >
           <SlidersHorizontal size={15} className="shrink-0" />
-          <span className="hidden whitespace-nowrap @[820px]:inline">{t('accountsCardViewButton')}</span>
+          <span className="hidden whitespace-nowrap @[332px]:inline">{t('accountsCardViewButton')}</span>
           {isCustomized && (
             <span
               aria-hidden="true"
-              className="absolute right-0.5 top-0.5 h-[5px] w-[5px] shrink-0 rounded-full @[820px]:static"
+              className="absolute right-0.5 top-0.5 h-[5px] w-[5px] shrink-0 rounded-full @[332px]:static"
               style={{ backgroundColor: 'var(--studio-text-accent)' }}
             />
           )}
-          <ChevronDownIcon size={11} className="hidden shrink-0 @[820px]:inline" />
+          <ChevronDownIcon size={11} className="hidden shrink-0 @[332px]:inline" />
         </button>
       </StudioTooltip>
 
@@ -469,9 +464,9 @@ function renderVisibilityTools(
       />
 
       {/* 4. 隐私脱敏开关 */}
-      <StudioIconButton
-        variant="text"
-        size={32}
+      <AccountToolbarButton
+        priority="extra"
+        label={t('accountsPrivacyModeButton')}
         onClick={onTogglePrivacyMode}
         tooltip={isPrivacyMode ? t('accountsPrivacyShowTooltip') : t('accountsPrivacyHideTooltip')}
         aria-pressed={isPrivacyMode}

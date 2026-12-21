@@ -528,6 +528,8 @@ export interface AppConfig {
   policy_guardian_model_policy: PolicyGuardianModelPolicy;
   composer_hud: ComposerHUDConfig;
   host_experiments?: HostExperimentsConfig;
+  /** QuotaBackgroundAutoRefreshEnabled 控制闲置账号定时刷新，旧配置未指定时默认开启。 */
+  quota_background_auto_refresh_enabled?: boolean;
   /** HostLaunchProxyEnvEnabled 控制通过 Studio 启动或重启桌面宿主时，是否将当前可达的无认证 HTTP 出站代理透传到子进程环境变量；nil 视为默认开启。 */
   host_launch_proxy_env_enabled?: boolean;
   /** HostLaunchExcludedInjections 记录各桌面宿主被用户显式移除的自动注入项（按归一化宿主 key 分组，仅接受可移除项 ID）。 */
@@ -3834,8 +3836,8 @@ export const StudioService = {
     return call("StudioService.UpdateLanguage", lang);
   },
   /** UpdateQuotaRefreshConfig 更新配额自动刷新配置并持久化至 config.v2.json */
-  updateQuotaRefreshConfig(enabled: boolean, activeSec: number, bgSec: number): Promise<void> {
-    return call("StudioService.UpdateQuotaRefreshConfig", enabled, activeSec, bgSec);
+  updateQuotaRefreshConfig(enabled: boolean, activeSec: number, bgSec: number, backgroundEnabled: boolean): Promise<void> {
+    return call("StudioService.UpdateQuotaRefreshConfig", enabled, activeSec, bgSec, backgroundEnabled);
   },
   /** UpdateSessionAutoRefresh 持久化会话页自动刷新周期（秒，0 表示关闭）。 */
   updateSessionAutoRefresh(seconds: number): Promise<void> {

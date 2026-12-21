@@ -83,6 +83,7 @@ export const AccountsToolbarSection: React.FC<AccountsToolbarSectionProps> = ({
           if (!isRefreshingAll) dialogs.setRefreshConfirmTarget({ mode: 'batch' });
         }}
         quotaAutoRefreshEnabled={quotaAutoRefreshEnabled}
+        quotaBackgroundAutoRefreshEnabled={view.quotaBackgroundAutoRefreshEnabled}
         quotaActiveIntervalSeconds={quotaActiveIntervalSeconds}
         quotaBackgroundIntervalSeconds={quotaBackgroundIntervalSeconds}
         onOpenQuotaRefreshConfigDialog={() => dialogs.setShowQuotaRefreshModal(true)}

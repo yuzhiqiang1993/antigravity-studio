@@ -44,7 +44,7 @@ interface AccountsDialogsHostProps {
 
 type DialogHostStoreContext = Pick<AccountsDialogsHostProps['view'],
   'accounts' | 'quotas' | 'isPrivacyMode' | 'isDark' | 'quotaAutoRefreshEnabled' |
-  'quotaActiveIntervalSeconds' | 'quotaBackgroundIntervalSeconds'
+  'quotaBackgroundAutoRefreshEnabled' | 'quotaActiveIntervalSeconds' | 'quotaBackgroundIntervalSeconds'
 > & AccountsDialogsHostProps['list'];
 
 export const AccountsDialogsHost: React.FC<AccountsDialogsHostProps> = ({
@@ -83,6 +83,7 @@ export const AccountsDialogsHost: React.FC<AccountsDialogsHostProps> = ({
     isPrivacyMode,
     isDark: view.isDark,
     quotaAutoRefreshEnabled: view.quotaAutoRefreshEnabled,
+    quotaBackgroundAutoRefreshEnabled: view.quotaBackgroundAutoRefreshEnabled,
     quotaActiveIntervalSeconds: view.quotaActiveIntervalSeconds,
     quotaBackgroundIntervalSeconds: view.quotaBackgroundIntervalSeconds,
     allAvailableTags: list.allAvailableTags,
@@ -252,6 +253,7 @@ function AccountPoolDialogs({
         <QuotaRefreshConfigDialog
           onClose={() => dialogs.setShowQuotaRefreshModal(false)}
           enabled={storeCtx.quotaAutoRefreshEnabled}
+          backgroundEnabled={storeCtx.quotaBackgroundAutoRefreshEnabled}
           activeIntervalSeconds={storeCtx.quotaActiveIntervalSeconds}
           backgroundIntervalSeconds={storeCtx.quotaBackgroundIntervalSeconds}
           onSave={mutations.saveQuotaRefreshConfig}

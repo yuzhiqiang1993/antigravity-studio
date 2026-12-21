@@ -271,12 +271,13 @@ func validateQuotaRefreshIntervals(activeSec, bgSec int) error {
 }
 
 // UpdateQuotaRefreshConfig 更新配额自动刷新配置并持久化至 config.v2.json
-func (s *Service) UpdateQuotaRefreshConfig(enabled bool, activeSec int, bgSec int) error {
+func (s *Service) UpdateQuotaRefreshConfig(enabled bool, activeSec int, bgSec int, backgroundEnabled bool) error {
 	if err := validateQuotaRefreshIntervals(activeSec, bgSec); err != nil {
 		return err
 	}
 	return s.UpdateAndWakePoller(func(cfg *model.AppConfig) error {
 		cfg.QuotaAutoRefreshEnabled = enabled
+		cfg.QuotaBackgroundAutoRefreshEnabled = &backgroundEnabled
 		cfg.QuotaActiveIntervalSeconds = activeSec
 		cfg.QuotaBackgroundIntervalSeconds = bgSec
 		return nil

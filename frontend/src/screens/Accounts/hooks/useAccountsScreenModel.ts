@@ -80,10 +80,10 @@ export function useAccountsView() {
 
   // 2. 刷新进度与自动刷新配置
   const isRefreshingAll = useAccountStore((state) => state.isRefreshingAll);
-  const { quotaAutoRefreshEnabled, quotaActiveIntervalSeconds, quotaBackgroundIntervalSeconds } = useQuotaRefreshSettings();
+  const refreshSettings = useQuotaRefreshSettings();
   return {
-    isDebugMode, isDark, t, accounts, suppressedHostSyncEmails, quotaAutoRefreshEnabled,
-    quotaActiveIntervalSeconds, quotaBackgroundIntervalSeconds, quotas, modelTab, language, customTags,
+    isDebugMode, isDark, t, accounts, suppressedHostSyncEmails, ...refreshSettings,
+    quotas, modelTab, language, customTags,
     setModelTab, searchQuery, selectedTag, tierFilter, setTierFilter, sortMode, setSortMode,
     sortDirection, setSortDirection, cardViewConfig, updateCardViewConfig, resetCardViewConfig,
     isCompactMode, isPrivacyMode, availabilityNowSeconds, s,
@@ -92,8 +92,8 @@ export function useAccountsView() {
 }
 
 export function useScreenRelay(
-  { accounts, suppressedHostSyncEmails, quotaAutoRefreshEnabled, quotaActiveIntervalSeconds,
-    quotaBackgroundIntervalSeconds, quotas, modelTab, t, language }: ReturnType<typeof useAccountsView>,
+  { accounts, suppressedHostSyncEmails, quotaAutoRefreshEnabled, quotaBackgroundAutoRefreshEnabled,
+    quotaActiveIntervalSeconds, quotaBackgroundIntervalSeconds, quotas, modelTab, t, language }: ReturnType<typeof useAccountsView>,
   { hosts, showRelayConfigModal }: AccountRelayDialogBridge
 ) {
   const runtime = useAccountsRuntimeSync({
@@ -101,6 +101,7 @@ export function useScreenRelay(
     hosts,
     suppressedHostSyncEmails,
     quotaAutoRefreshEnabled,
+    quotaBackgroundAutoRefreshEnabled,
     quotaActiveIntervalSeconds,
     quotaBackgroundIntervalSeconds,
   });
