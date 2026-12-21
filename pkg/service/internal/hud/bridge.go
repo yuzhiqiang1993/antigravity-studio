@@ -24,14 +24,16 @@ type Bridge struct {
 }
 
 const (
-	statusTimeout             = 8 * time.Second
-	injectTimeout             = 15 * time.Second
-	autoInjectTimeout         = 12 * time.Second
-	refreshStatusTimeout      = 4 * time.Second
-	autoInjectStartupDelay    = 1500 * time.Millisecond
-	AutoInjectInterval        = 5 * time.Second
-	hudBridgeActionGetMetrics = "get_metrics"
-	hudBridgeActionOptimize   = "optimize_prompt"
+	statusTimeout              = 8 * time.Second
+	injectTimeout              = 15 * time.Second
+	autoInjectTimeout          = 12 * time.Second
+	refreshStatusTimeout       = 4 * time.Second
+	autoInjectStartupDelay     = 1500 * time.Millisecond
+	AutoInjectInterval         = 5 * time.Second
+	hudBridgeActionGetMetrics  = "get_metrics"
+	hudBridgeActionOptimize    = "optimize_prompt"
+	hudBridgeActionFileInspect = "file_action_inspect"
+	hudBridgeActionFileRun     = "file_action_run"
 )
 
 // GetHostCDPStatus 探测并返回 App / IDE / VS Code 三端宿主的 CDP 调试与注入状态。

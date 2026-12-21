@@ -1519,9 +1519,11 @@ test('HostComposerCdpHeaderControlView and HostComposerCdpDialogContent render c
   assert.ok(dialogContentHtml.includes(zhCN.composerHudAutoInjectHint));
   assert.ok(dialogContentHtml.includes(zhCN.composerHudManualStopHint));
   assert.ok(dialogContentHtml.indexOf(zhCN.composerHudAutoInjectLabel) < dialogContentHtml.indexOf(zhCN.composerHudDialogHostsSection));
-  assert.equal((dialogContentHtml.match(/role="switch"/g) ?? []).length, 2);
+  assert.equal((dialogContentHtml.match(/role="switch"/g) ?? []).length, 3);
   assert.match(dialogContentHtml, /role="switch" aria-checked="false" aria-label="输入框宠物"/);
   assert.ok(dialogContentHtml.includes(zhCN.composerHudOctopusDesc));
+  assert.match(dialogContentHtml, /role="switch" aria-checked="true" aria-label="聊天文件快捷菜单"/);
+  assert.ok(dialogContentHtml.includes(zhCN.composerHudFileActionsDesc));
 
   const dialogOffHtml = renderToStaticMarkup(
     React.createElement(HostComposerCdpDialogContent, {

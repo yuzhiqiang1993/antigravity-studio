@@ -14,6 +14,7 @@ import (
 
 const (
 	defaultBridgeCallTimeout = 60 * time.Second
+	fileSaveAsBridgeTimeout  = 5 * time.Minute
 	bridgeReplyTimeout       = 3 * time.Second
 	maxBridgePayloadBytes    = 128 * 1024
 	maxBridgeReqIDLen        = 128
@@ -112,10 +113,7 @@ func (s *cdpHostSession) invokeBridge(ctx context.Context, targetID, action, pay
 			"Studio Bridge 处理器未就绪", "Studio Bridge handler is not ready")))
 	}
 
-	timeout := defaultBridgeCallTimeout
-	if action == "optimize_prompt" {
-		timeout = model.PromptOptimizeTimeout
-	}
+	timeout := bridgeCallTimeout(action, payloadJSON)
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	res, err := handler(callCtx, s.hostType, targetID, payloadJSON)
 	cancel()
@@ -126,6 +124,25 @@ func (s *cdpHostSession) invokeBridge(ctx context.Context, targetID, action, pay
 		return "{}"
 	}
 	return res
+}
+
+func bridgeCallTimeout(action, payloadJSON string) time.Duration {
+	if action == "optimize_prompt" {
+		return model.PromptOptimizeTimeout
+	}
+	if action == "file_action_run" {
+		var sub struct {
+			FileAction    string `json:"fileAction"`
+			FileActionAlt string `json:"file_action"`
+		}
+		if json.Unmarshal([]byte(payloadJSON), &sub) == nil {
+			op := strings.TrimSpace(model.FirstNonEmptyTrimmed(sub.FileAction, sub.FileActionAlt))
+			if op == "save_as" {
+				return fileSaveAsBridgeTimeout
+			}
+		}
+	}
+	return defaultBridgeCallTimeout
 }
 
 func encodeBridgeErrorJSON(err error) string {

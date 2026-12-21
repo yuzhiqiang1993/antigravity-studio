@@ -166,6 +166,8 @@ export const EN_OVERVIEW = {
   composerHudHeaderBusy: "Working",
   composerHudOctopusLabel: "Composer Pet",
   composerHudOctopusDesc: "Shown in Antigravity App when using a theme with an interactive pet (such as Antigravity Studio).",
+  composerHudFileActionsLabel: "Chat File Quick Menu",
+  composerHudFileActionsDesc: "Right-click local file links or paths in chat to reveal in Finder / file manager, open, copy file, or save as.",
   composerHudOptimizeModelLabel: "Optimization Model",
   composerHudOptimizeModelDesc: "Use the default lightweight model for prompt optimization, or select a specific model.",
   composerHudOptimizeModelDefault: "Default · $model",

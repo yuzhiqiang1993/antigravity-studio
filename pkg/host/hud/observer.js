@@ -61,6 +61,9 @@
       if (state.els && state.els.quotaPop && state.els.quotaPop.contains(target)) {
         continue;
       }
+      if (state.fileMenu && ((state.fileMenu.root && state.fileMenu.root.contains(target)) || (state.fileMenu.toast && state.fileMenu.toast.contains(target)))) {
+        continue;
+      }
       if (inputEl && (target === inputEl || inputEl.contains(target))) {
         continue;
       }

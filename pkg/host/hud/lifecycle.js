@@ -96,6 +96,9 @@
       state.optimizeByConv.clear();
     }
     removeOctopus(true);
+    if (typeof destroyFileActions === "function") {
+      destroyFileActions();
+    }
     cancelHudTimers();
     detachHudObserversAndEvents();
     state.pending.forEach(function (entry) {
@@ -156,3 +159,6 @@
   cleanupLegacyMarquee();
   mountIfNeeded();
   startObserver();
+  if (typeof initFileActions === "function") {
+    initFileActions();
+  }
