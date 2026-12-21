@@ -88,7 +88,7 @@ func TestQuotaPoller_RefreshCommitCancelAndDeduplicate(t *testing.T) {
 	requestedAt := time.Now()
 	done := make(chan struct{})
 	go func() {
-		poller.refreshDueAccount(context.Background(), account.ID, false)
+		poller.refreshDueAccount(context.Background(), account.ID, false, time.Time{})
 		close(done)
 	}()
 
@@ -98,7 +98,7 @@ func TestQuotaPoller_RefreshCommitCancelAndDeduplicate(t *testing.T) {
 		t.Fatal("quota refresh did not start")
 	}
 
-	poller.refreshDueAccount(context.Background(), account.ID, false)
+	poller.refreshDueAccount(context.Background(), account.ID, false, time.Time{})
 	waitCtx, cancelWait := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancelWait()
 	if _, err := refresher.RefreshAccount(waitCtx, account); err != context.DeadlineExceeded {
@@ -157,7 +157,7 @@ func TestQuotaPoller_RefreshCommitCancelAndDeduplicate(t *testing.T) {
 	if err := accountStore.SaveAccounts([]model.AccountInfo{account, failedCommit, toCancel}); err != nil {
 		t.Fatal(err)
 	}
-	poller.refreshDueAccount(context.Background(), failedCommit.ID, false)
+	poller.refreshDueAccount(context.Background(), failedCommit.ID, false, time.Time{})
 	if _, ok := accountStore.GetQuotaSnapshot(failedCommit.ID); ok {
 		t.Fatal("failed commit published an in-memory snapshot")
 	}
@@ -168,7 +168,7 @@ func TestQuotaPoller_RefreshCommitCancelAndDeduplicate(t *testing.T) {
 	beforeCancel := calls.Load()
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
-	poller.refreshDueAccount(cancelled, toCancel.ID, false)
+	poller.refreshDueAccount(cancelled, toCancel.ID, false, time.Time{})
 	if got := calls.Load(); got != beforeCancel {
 		t.Fatalf("cancelled refresh made requests: before=%d after=%d", beforeCancel, got)
 	}
@@ -606,6 +606,58 @@ func TestQuotaPoller_IdleOptOutDuringStagger(t *testing.T) {
 		synctest.Wait()
 		if len(calls) != 3 || poller.RefreshState("next").AutoRefreshEnabled || poller.RefreshState("first").AutoRefreshEnabled {
 			t.Fatal("master switch did not stop both schedules")
+		}
+	})
+}
+
+func TestQuotaPoller_CatalogBackfillAfterScheduledAndManualRefresh(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		accounts, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var list []model.AccountInfo
+		for _, id := range []string{"scheduled", "manual", "queued", "promoted"} {
+			list = append(list, model.AccountInfo{ID: id, Tokens: model.OAuthTokens{AccessToken: id}})
+		}
+		if err := accounts.SaveAccounts(list); err != nil {
+			t.Fatal(err)
+		}
+		for _, acc := range list[1:] {
+			if err := accounts.SaveQuotaSnapshot(acc.ID, model.AccountQuotaSnapshot{AccountID: acc.ID, FetchedAt: time.Now().Add(-10 * time.Second).UnixMilli()}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		clients := network.NewRegistry()
+		defer clients.Close()
+		calls := make(chan string, 8)
+		clients.GlobalAPIClient().Transport = quotaRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+			calls <- strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")
+			return &http.Response{StatusCode: 400, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+		})
+		var active []model.AccountInfo
+		poller := NewQuotaPoller(NewFetcher(nil, nil, clients, fixtureUserAgent), accounts, nil, nil, func() []model.AccountInfo { return active })
+		poller.Start(t.Context())
+		defer poller.Stop()
+		poller.Wake()
+		synctest.Wait()
+		deadline := poller.nextBackgroundAt
+		poller.QueueCatalogRefresh([]string{"manual", "queued", "promoted"}, time.Now().Add(-2*time.Second))
+		synctest.Wait()
+		if len(calls) != 1 || <-calls != "scheduled" || !deadline.After(time.Now()) {
+			t.Fatal("catalog backfill did not respect the scheduled refresh gap")
+		}
+		active = list[3:]
+		poller.Wake()
+		synctest.Wait()
+		_, _ = poller.refresher.RefreshAccount(t.Context(), list[1])
+		if len(calls) != 2 || <-calls != "promoted" || <-calls != "manual" {
+			t.Fatal("active or manual refresh blocked by the idle queue")
+		}
+		time.Sleep(time.Until(deadline))
+		synctest.Wait()
+		if len(calls) != 1 || <-calls != "queued" {
+			t.Fatal("deduplicated manual request consumed a second idle gap")
 		}
 	})
 }

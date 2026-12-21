@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
@@ -19,7 +20,9 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/quota"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/catalogmgr"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/quotas"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
@@ -415,6 +418,97 @@ func TestEnsureOfficialCatalogSingleFlightDiskFallbackAndHostReconcile(t *testin
 	if snap := s.GetOfficialCatalog(); snap.Models == nil || len(snap.Models) != 0 {
 		t.Fatalf("logged-out host reconcile must return non-nil empty models slice, got %#v", snap.Models)
 	}
+}
+
+func TestCatalogQuotaBackfillSharesIdleSchedule(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		svc, _ := newRelayConfigService(t)
+		if err := svc.configStore.Update(func(cfg *model.AppConfig) error {
+			cfg.AccountPoolRelayConfig.Enabled = false
+			cfg.OfficialCatalogAccountID = "account-a"
+			cfg.QuotaBackgroundAutoRefreshEnabled = new(false)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		for _, acc := range svc.accountStore.AccountsSnapshotReadOnly() {
+			// 普通轮询尚未到期，只有目录缺少新模型才需要补查。
+			if err := svc.accountStore.SaveQuotaSnapshot(acc.ID, model.AccountQuotaSnapshot{
+				AccountID: acc.ID, FetchedAt: time.Now().Add(-time.Minute).UnixMilli(),
+				Models: []model.ModelQuotaInfo{{ID: "old-model"}},
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		const raw = `{"models":{"gemini-2.5-pro":{"displayName":"Gemini 2.5 Pro","roles":["agent"]}}}`
+		svc.catalogProbe = catalog.NewProbe(svc.clientRegistry, fixtureQuotaUserAgent)
+		if err := svc.catalogProbe.SetRawCatalog(raw, nil); err != nil {
+			t.Fatal(err)
+		}
+		second := make(chan struct{})
+		var calls atomic.Int32
+		svc.clientRegistry.GlobalAPIClient().Transport = serviceRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if calls.Add(1) == 2 {
+				close(second)
+			}
+			return &http.Response{StatusCode: 400, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+		})
+		svc.quotaService = quotas.New(quota.NewFetcher(nil, nil, svc.clientRegistry, fixtureQuotaUserAgent), svc.accountStore, nil, nil, nil)
+		wireQuotaPolling(svc)
+		ctx, _ := svc.lifecycle.BeginStart()
+		svc.quotaPoller.Start(ctx)
+		defer CloseStudioService(svc)
+		upstream := svc.upstream()
+		upstream.HostBuildUpdated("2.34.0", "123456")
+		upstream.ProxyCatalogUpdated(raw, "account-a")
+		time.Sleep(10 * time.Second)
+		synctest.Wait()
+		if got := calls.Load(); got != 0 {
+			t.Fatalf("idle opt-out allowed %d catalog requests", got)
+		}
+		if err := svc.UpdateQuotaRefreshConfig(true, 900, 1800, true); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if calls.Load() != 0 {
+			t.Fatal("enabling idle polling replayed skipped catalog events")
+		}
+		upstream.ProxyCatalogUpdated(raw, "account-a")
+		synctest.Wait()
+		if calls.Load() != 1 || svc.quotaPoller.RefreshState("account-a").LastError == "" {
+			t.Fatal("source account did not refresh on catalog change")
+		}
+		upstream.HostBuildUpdated("2.35.0", "123457")
+		time.Sleep(3*time.Second - time.Millisecond)
+		synctest.Wait()
+		if calls.Load() != 1 {
+			t.Fatal("build update bypassed the idle gap")
+		}
+		select {
+		case <-second:
+		case <-time.After(5*time.Second + time.Millisecond):
+			t.Fatal("catalog backfill did not run within 8 seconds")
+		}
+		synctest.Wait()
+		if calls.Load() != 2 || svc.quotaPoller.RefreshState("account-b").LastError == "" {
+			t.Fatal("missing or duplicate catalog refresh for the second account")
+		}
+		upstream.HostBuildUpdated("2.36.0", "123458")
+		synctest.Wait()
+		if err := svc.UpdateQuotaRefreshConfig(true, 900, 1800, false); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		time.Sleep(9 * time.Second)
+		if err := svc.UpdateQuotaRefreshConfig(false, 900, 1800, true); err != nil {
+			t.Fatal(err)
+		}
+		upstream.HostBuildUpdated("2.37.0", "123459")
+		synctest.Wait()
+		if calls.Load() != 2 {
+			t.Fatal("pending or new backfill ignored the idle or master switch")
+		}
+	})
 }
 
 func BenchmarkOfficialCatalogSource(b *testing.B) {

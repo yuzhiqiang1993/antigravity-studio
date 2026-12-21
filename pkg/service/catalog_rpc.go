@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
@@ -21,7 +20,7 @@ func (s *StudioService) upstream() *catalogmgr.Service {
 	}
 	upstream := &catalogmgr.Service{
 		Resolver: s.catalogResolver(),
-		Paths:    s.paths, Tasks: &s.lifecycle, Clients: s.clientRegistry, Probe: s.catalogProbe, Identities: s.identities, Quotas: s.quotaService, Prices: &s.pricing,
+		Paths:    s.paths, Tasks: &s.lifecycle, Clients: s.clientRegistry, Probe: s.catalogProbe, Identities: s.identities, Prices: &s.pricing,
 		Automatic: s.automaticTasks, GatewayPort: s.gatewayPort, Notify: s.notifyDesktop, GetConfig: s.GetConfig,
 		PrimeHost:    func() { s.hostEnv().CatalogHost() },
 		ProbeContext: func() network.OutboundProbe { return s.netOps().OutboundProbe() },
@@ -29,9 +28,11 @@ func (s *StudioService) upstream() *catalogmgr.Service {
 		RefreshToken: func(ctx context.Context, token string) (string, error) {
 			return s.accounts().RefreshToken(ctx, token)
 		},
-		RefreshQuota: func(id string, since time.Time) { refreshAccountQuotaAsync(s, id, since) },
 		UpdateConfig: s.updateConfigAndWakePoller,
 		PushHUD:      func() { s.hud.EnqueuePush(s.cdpManager, "") },
+	}
+	if s.quotaPoller != nil {
+		upstream.QueueQuota = s.quotaPoller.QueueCatalogRefresh
 	}
 	if s.eventBus != nil {
 		upstream.Events = s.eventBus

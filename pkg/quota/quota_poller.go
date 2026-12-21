@@ -26,6 +26,7 @@ type QuotaPoller struct {
 	done                   chan struct{}
 	wake                   chan struct{}
 	isRunning              bool
+	catalogSince           map[string]time.Time // 目录补查按账号合并，只保留最近一次要求的刷新时间下限。
 	refreshingMu           sync.Mutex
 	refreshingAccountIDs   map[string]bool // 仅记录执行中的账号，值为派发时是否活跃。
 	nextBackgroundAt       time.Time
@@ -91,6 +92,7 @@ func (qp *QuotaPoller) Stop() {
 	cancel := qp.cancel
 	done := qp.done
 	qp.cancel, qp.done, qp.isRunning = nil, nil, false
+	qp.catalogSince = nil
 	qp.mu.Unlock()
 
 	if cancel != nil {
@@ -112,6 +114,41 @@ func (qp *QuotaPoller) Wake() {
 	select {
 	case qp.wake <- struct{}{}:
 	default:
+	}
+}
+
+// QueueCatalogRefresh 请求一次目录补查，和定时刷新共用活跃分类、并发上限和闲置错峰。
+func (qp *QuotaPoller) QueueCatalogRefresh(ids []string, since time.Time) {
+	cfg := qp.pollConfig()
+	if !cfg.QuotaAutoRefreshEnabled {
+		return
+	}
+	var active map[string]bool
+	if !autoPollEnabled(cfg, false) {
+		active = qp.activeIDs()
+		if len(active) == 0 {
+			return
+		}
+	}
+	qp.mu.Lock()
+	defer qp.mu.Unlock()
+	if !qp.isRunning {
+		return
+	}
+	for _, id := range ids {
+		if autoPollEnabled(cfg, active[id]) {
+			qp.queueCatalogLocked(id, since)
+		}
+	}
+	qp.Wake()
+}
+
+func (qp *QuotaPoller) queueCatalogLocked(id string, since time.Time) {
+	if qp.catalogSince == nil {
+		qp.catalogSince = make(map[string]time.Time)
+	}
+	if since.After(qp.catalogSince[id]) {
+		qp.catalogSince[id] = since
 	}
 }
 
@@ -332,6 +369,11 @@ func (qp *QuotaPoller) checkAndTrigger(ctx context.Context, tasks *sync.WaitGrou
 	if ctx.Err() != nil || qp.accountStore == nil || qp.refresher == nil {
 		return maxIdleWait
 	}
+	// 只把仍在等空位或错峰的补查放回队列，账号移除或关闭刷新后丢弃。
+	qp.mu.Lock()
+	catalog := qp.catalogSince
+	qp.catalogSince = nil
+	qp.mu.Unlock()
 	cfg := qp.pollConfig()
 	if !cfg.QuotaAutoRefreshEnabled {
 		return disabledIdleWait
@@ -356,18 +398,33 @@ func (qp *QuotaPoller) checkAndTrigger(ctx context.Context, tasks *sync.WaitGrou
 		account := accounts[index]
 		id := account.ID
 		isActive := active[id]
-		if _, busy := running[id]; busy || !autoPollEnabled(cfg, isActive) {
+		if !autoPollEnabled(cfg, isActive) {
 			continue
 		}
-		if (isActive && activeSlots == 0) || (!isActive && !backgroundFree) || qp.shouldSkipAutoPoll(account) {
+		since := catalog[id]
+		_, busy := running[id]
+		blocked := busy || (isActive && activeSlots == 0) || (!isActive && !backgroundFree)
+		if (blocked && since.IsZero()) || qp.shouldSkipAutoPoll(account) {
 			continue
 		}
-		delay := qp.refresher.NextRefreshDelay(id, qp.effectivePollInterval(cfg, id, isActive), now)
+		var delay time.Duration
+		if since.IsZero() {
+			delay = qp.refresher.NextRefreshDelay(id, qp.effectivePollInterval(cfg, id, isActive), now)
+		}
 		if !isActive {
 			delay = max(delay, nextBackground.Sub(now))
 		}
 		if delay > 0 {
 			wait = min(wait, delay)
+		}
+		if blocked || delay > 0 {
+			if !since.IsZero() {
+				qp.mu.Lock()
+				if qp.isRunning {
+					qp.queueCatalogLocked(id, since)
+				}
+				qp.mu.Unlock()
+			}
 			continue
 		}
 		qp.refreshingMu.Lock()
@@ -380,7 +437,7 @@ func (qp *QuotaPoller) checkAndTrigger(ctx context.Context, tasks *sync.WaitGrou
 		qp.refreshingAccountIDs[id] = isActive
 		qp.refreshingMu.Unlock()
 		tasks.Go(func() {
-			attempted := qp.refreshDueAccount(ctx, id, isActive)
+			attempted := qp.refreshDueAccount(ctx, id, isActive, since)
 			qp.refreshingMu.Lock()
 			delete(qp.refreshingAccountIDs, id)
 			if !isActive && attempted && ctx.Err() == nil {
@@ -395,20 +452,38 @@ func (qp *QuotaPoller) checkAndTrigger(ctx context.Context, tasks *sync.WaitGrou
 }
 
 // 发出请求前重新确认配置、活跃分类和凭据。分类变化时交给下一轮按新间隔派发。
-func (qp *QuotaPoller) refreshDueAccount(ctx context.Context, id string, active bool) bool {
+func (qp *QuotaPoller) refreshDueAccount(ctx context.Context, id string, active bool, since time.Time) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	if qp.activeIDs()[id] != active {
+		if !since.IsZero() {
+			qp.QueueCatalogRefresh([]string{id}, since)
+		}
+		return false
+	}
 	cfg := qp.pollConfig()
-	if ctx.Err() != nil || !autoPollEnabled(cfg, active) || qp.activeIDs()[id] != active {
+	if !autoPollEnabled(cfg, active) {
 		return false
 	}
 	account, err := qp.accountStore.GetAccount(ctx, id)
-	if err != nil || account == nil || qp.shouldSkipAutoPoll(*account) {
+	if err != nil || account == nil || account.ID != id || qp.shouldSkipAutoPoll(*account) {
 		return false
 	}
-	interval := qp.effectivePollInterval(cfg, id, active)
-	if existing, ok := qp.accountStore.GetQuotaSnapshot(id); ok {
+	existing, ok := qp.accountStore.GetQuotaSnapshot(id)
+	if !since.IsZero() && (account.Status == model.AccountStatusError || existing.IsForbidden || existing.IsError) {
+		return false
+	}
+	if ok && since.IsZero() {
 		ctx = WithBackgroundTierReuse(ctx, &existing)
 	}
-	snapshot, err := qp.refresher.RefreshAccountIfDue(ctx, *account, interval)
+	interval := qp.effectivePollInterval(cfg, id, active)
+	var snapshot *model.AccountQuotaSnapshot
+	if since.IsZero() {
+		snapshot, err = qp.refresher.RefreshAccountIfDue(ctx, *account, interval)
+	} else {
+		snapshot, err = qp.refresher.refresh(ctx, *account, interval, since)
+	}
 	if err != nil && ctx.Err() == nil {
 		log.Printf("[QuotaPoller] account %s quota refresh failed: %v", id, err)
 	}

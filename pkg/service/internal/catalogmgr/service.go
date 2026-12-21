@@ -13,7 +13,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hostroute"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/lifecycle"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/pricebook"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/quotas"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
@@ -48,13 +47,12 @@ type Service struct {
 	Events       Events
 	Paths        *store.AppDataPaths
 	Identities   *store.OfficialIdentityRegistry
-	Quotas       *quotas.Service
 	Prices       *pricebook.Coordinator
 	Automatic    bool
 	PrimeHost    func()
 	ProbeContext func() network.OutboundProbe
 	RefreshToken func(context.Context, string) (string, error)
-	RefreshQuota func(string, time.Time)
+	QueueQuota   func(ids []string, since time.Time)
 	GatewayPort  func() int
 	PushHUD      func()
 	GetConfig    func() model.AppConfig

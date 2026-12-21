@@ -99,13 +99,17 @@ func (r *Refresher) refreshWithOutcome(ctx context.Context, account model.Accoun
 			return nil, ProbeOutcome{}, false, ctx.Err()
 		}
 	}
-	if last := r.completed[account.ID]; last != nil && (!probe || last.probe) && !since.IsZero() && !last.finishedAt.Before(since) {
+	last := r.completed[account.ID]
+	fresh := !since.IsZero() && last != nil && (!probe || last.probe) && !last.finishedAt.Before(since)
+	if interval > 0 {
+		// 目录补查可提前触发一次。排队期间已经刷过的账号沿用正常周期，不占用下一次错峰。
+		if (since.IsZero() || fresh) && r.refreshDelayLocked(account.ID, interval, time.Now()) > 0 {
+			r.mu.Unlock()
+			return nil, ProbeOutcome{}, false, nil
+		}
+	} else if fresh {
 		r.mu.Unlock()
 		return last.snapshot, last.probeOutcome, last.restoredFromSuspension, last.err
-	}
-	if interval > 0 && r.refreshDelayLocked(account.ID, interval, time.Now()) > 0 {
-		r.mu.Unlock()
-		return nil, ProbeOutcome{}, false, nil
 	}
 	call := &refreshCall{probe: probe, done: make(chan struct{})}
 	r.inFlight[account.ID] = call

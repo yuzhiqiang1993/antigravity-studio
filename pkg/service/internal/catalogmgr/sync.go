@@ -5,12 +5,10 @@ import (
 	"fmt"
 	"log"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
 // SyncOfficialModels 从 Google 官方 CloudCode PA 端点真实拉取官方模型目录
@@ -171,7 +169,7 @@ func syncOfficialModelsLocked(s *Service, ctx context.Context) error {
 	return nil
 }
 
-// ProxyCatalogUpdated 处理代理透传权威刷新全局官方目录后的落盘、事件广播与活跃主号配额补齐。
+// ProxyCatalogUpdated 保存代理收到的官方目录，广播变更并按需补齐目录来源账号的模型权限。
 func (s *Service) ProxyCatalogUpdated(rawBody, accountID string) {
 	if s == nil {
 		return
@@ -183,19 +181,16 @@ func (s *Service) ProxyCatalogUpdated(rawBody, accountID string) {
 	SaveCache(s.Paths, rawBody, source)
 	reconcileCustomRuntimeModelIDs(s)
 
-	models := []model.OfficialCatalogModel(nil)
-	if s.Probe != nil {
-		models = s.Probe.Models()
-	}
+	models := s.Probe.Models()
 	if s.Events != nil {
 		s.Events.EmitCatalogSource(len(models), "proxy_passthrough")
 		s.EmitHealth()
 	}
 
-	if strings.TrimSpace(accountID) != "" && s.Accounts != nil && len(models) > 0 {
+	if s.QueueQuota != nil && s.Accounts != nil && len(models) > 0 {
 		snap, ok := s.Accounts.GetQuotaSnapshot(accountID)
 		if !ok || hasMissingVisibleCatalogModel(models, snap) {
-			s.RefreshQuota(accountID, time.Now().Add(-30*time.Second))
+			s.QueueQuota([]string{accountID}, time.Now().Add(-30*time.Second))
 		}
 	}
 }
@@ -203,17 +198,11 @@ func (s *Service) ProxyCatalogUpdated(rawBody, accountID string) {
 // HostBuildUpdated 当代理观测到更高版本或带有构建 CL 的官方宿主请求时，
 // 为仍缺失最新官方目录模型的可用账号触发一次按需额度/模型刷新。
 func (s *Service) HostBuildUpdated(version, buildCL string) {
-	if s == nil || strings.TrimSpace(buildCL) == "" {
+	if s == nil || s.QueueQuota == nil || s.Accounts == nil || strings.TrimSpace(buildCL) == "" {
 		return
 	}
 	log.Printf("[Quota] 已从宿主代理流量同步构建标识 version=%s cl=%s，准备补齐账号模型权限", version, buildCL)
-	refreshAccountsMissingVisibleCatalogModelsAsync(s, time.Now().Add(-2*time.Second))
-}
-
-func refreshAccountsMissingVisibleCatalogModelsAsync(s *Service, since time.Time) {
-	if s == nil || s.Quotas == nil || s.Accounts == nil {
-		return
-	}
+	since := time.Now().Add(-2 * time.Second)
 	var models []model.OfficialCatalogModel
 	if s.Probe != nil {
 		models = s.Probe.Models()
@@ -232,32 +221,9 @@ func refreshAccountsMissingVisibleCatalogModelsAsync(s *Service, since time.Time
 			targetIDs = append(targetIDs, acc.ID)
 		}
 	}
-	if len(targetIDs) == 0 {
-		return
+	if len(targetIDs) > 0 {
+		s.QueueQuota(targetIDs, since)
 	}
-
-	s.Tasks.Spawn(true, false, func(ctx context.Context) {
-		var wg sync.WaitGroup
-		sem := make(chan struct{}, 2)
-		for idx, id := range targetIDs {
-			select {
-			case <-ctx.Done():
-				wg.Wait()
-				return
-			case sem <- struct{}{}:
-			}
-			wg.Add(1)
-			go func(i int, accountID string) {
-				defer wg.Done()
-				defer func() { <-sem }()
-				if i > 0 && !network.SleepBatchJitter(ctx) {
-					return
-				}
-				_, _ = s.Quotas.RefreshAccountSince(ctx, accountID, since)
-			}(idx, id)
-		}
-		wg.Wait()
-	})
 }
 
 func hasMissingVisibleCatalogModel(catalogModels []model.OfficialCatalogModel, snap model.AccountQuotaSnapshot) bool {
