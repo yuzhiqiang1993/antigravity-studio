@@ -3,9 +3,9 @@ import { DEFAULT_GATEWAY_PORT, formatGatewayOrigin } from '../../utils/gatewayPo
 import { CLI_LAUNCH_COMMAND, HOST_DISPLAY_NAME, HOST_DOWNLOAD_URL, HOST_OFFICIAL_URL, type HostKey } from './types';
 
 const CLI_UPGRADE_COMMANDS = {
-  mac: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
-  windowsPowerShell: 'irm https://antigravity.google/cli/install.ps1 | iex',
-  windowsCmd: 'curl -fsSL https://antigravity.google/cli/install.cmd -o install.cmd && install.cmd && del install.cmd',
+  unix: 'rm -f "$HOME/.local/bin/agy" && curl -fsSL https://antigravity.google/cli/install.sh | bash',
+  windowsPowerShell: 'Remove-Item "$env:LOCALAPPDATA\\agy\\bin\\agy.exe" -Force -ErrorAction SilentlyContinue; irm https://antigravity.google/cli/install.ps1 | iex',
+  windowsCmd: '(if exist "%LOCALAPPDATA%\\agy\\bin\\agy.exe" del /f /q "%LOCALAPPDATA%\\agy\\bin\\agy.exe") && curl -fsSL https://antigravity.google/cli/install.cmd -o install.cmd && install.cmd && del install.cmd',
 } as const;
 
 interface CliUpgradeCommandOption {
@@ -49,7 +49,7 @@ export function getCliUpgradeCommands(platform?: string): CliUpgradeCommandOptio
       id: 'bash',
       labelKey: 'hostCliUpgradeCopyCommand',
       badge: 'bash',
-      command: CLI_UPGRADE_COMMANDS.mac,
+      command: CLI_UPGRADE_COMMANDS.unix,
     },
   ];
 }
