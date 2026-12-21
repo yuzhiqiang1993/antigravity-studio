@@ -53,18 +53,19 @@ test('章鱼随当前会话起止巡游、立即休眠，切换主题或卸载�
     const trip = trips.at(-1);
     assert.equal(trip.playState, 'running', '思考时应慢速踱步，不僵在原地');
     const thinkRate = trip.playbackRate;
-    assert.ok(thinkRate > 0 && thinkRate < 1);
+    assert.equal(thinkRate, 0.4);
+    const workRate = 1.1;
     assert.equal(caption(), '思考中…');
     assert.equal(captionHidden(), false);
     send('streaming', 'dispatching', conv, 0, { action_label: '分发请求' });
     assert.equal(caption(), '分发请求', '仅开始调度时显示当前动作，不抢先提示开干');
-    assert.equal(trip.playbackRate, thinkRate * 2, '执行速度应正好是思考时的两倍');
+    assert.equal(trip.playbackRate, workRate, '调慢思考不改变执行速度');
     send('streaming', 'thinking');
     assert.equal(trip.playState, 'running');
     assert.equal(trip.playbackRate, thinkRate);
     send('streaming', 'tool_call', conv, 0, { action_label: '编辑文件', action_target: '/repo/pkg/host/hud/octopus.js' });
-    assert.equal(trip.playState, 'running', '执行工具应以两倍速巡游');
-    assert.equal(trip.playbackRate, thinkRate * 2);
+    assert.equal(trip.playState, 'running', '执行工具应恢复巡游');
+    assert.equal(trip.playbackRate, workRate);
     assert.equal(caption(), '想到了，开干', '灵感提示和工具启动同一帧显示');
     assert.ok(lane().classList.contains('is-idea'));
     await new Promise((r) => setTimeout(r, 1300));
@@ -80,7 +81,7 @@ test('章鱼随当前会话起止巡游、立即休眠，切换主题或卸载�
     assert.equal(minis(), 2, '身后跟出对应数量的迷你小章鱼');
     send('streaming', 'responding');
     assert.equal(pose(), 'reply');
-    assert.ok(trip.playbackRate > thinkRate * 2);
+    assert.ok(trip.playbackRate > workRate);
     assert.equal(caption(), '想到了，开干');
     assert.equal(minis(), 0);
     await new Promise((r) => setTimeout(r, 1300));
@@ -93,7 +94,7 @@ test('章鱼随当前会话起止巡游、立即休眠，切换主题或卸载�
       send('streaming', kind, conv, 0, { action_label: label, action_target: target });
       assert.equal(pose(), 'tool');
       assert.equal(trip.playState, 'running');
-      assert.equal(trip.playbackRate, thinkRate * 2);
+      assert.equal(trip.playbackRate, workRate);
       assert.equal(caption(), want);
     }
     send('ok', '', conv, { active_count: 1, items: [
@@ -123,7 +124,7 @@ test('章鱼随当前会话起止巡游、立即休眠，切换主题或卸载�
       { id: 's5', status: 'streaming', action_kind: 'tool_call' },
     ] });
     assert.equal(minis(), 5);
-    assert.equal(trip.playbackRate, thinkRate * 2, '子代理开始执行工具后恢复两倍速');
+    assert.equal(trip.playbackRate, workRate, '子代理开始执行工具后恢复执行速度');
     assert.equal(caption(), '想到了，开干');
     send('ok');
     assert.equal(pose(), 'sleep', '收到结束状态的这一帧就应休眠');
@@ -157,12 +158,26 @@ test('章鱼随当前会话起止巡游、立即休眠，切换主题或卸载�
     assert.equal(pose(), 'sleep', '其他会话和过期推送不能唤醒');
     env.document.dispatchEvent({ type: 'input', target: env.document.body });
     assert.equal(pose(), 'sleep');
+    env.input.textContent = '准备';
     env.document.dispatchEvent({ type: 'input', target: env.input });
+    assert.equal(pose(), 'typing');
+    assert.equal(caption(), '准备干点什么大事？');
+    assert.equal(captionHidden(), false);
+    assert.equal(trip.playState, 'paused');
+    send('ok');
+    assert.equal(caption(), '准备干点什么大事？', '空闲快照不打断输入气泡');
+    env.input.textContent = '';
+    env.document.dispatchEvent({ type: 'input', target: env.input });
+    assert.equal(pose(), 'sleep');
+    assert.equal(captionHidden(), true, '清空输入后立即收起气泡');
+    env.input.textContent = '继续';
+    env.document.dispatchEvent({ type: 'compositionend', target: env.input });
     assert.equal(pose(), 'typing');
     send('retrying');
     assert.equal(trip.playState, 'running', '活动状态直接打断探头');
     env.document.dispatchEvent({ type: 'input', target: env.input });
     assert.equal(pose(), 'walk', '提前输入下一条消息不打断当前巡游');
+    assert.equal(caption(), '重试中…');
     send('canceled');
     assert.equal(pose(), 'sleep');
     assert.equal(lane().getAttribute('data-result'), '');
@@ -360,6 +375,7 @@ test('章鱼随实时速率冲刺，并细分等待确认、切号重试、深�
     assert.equal(caption(), '思考中…');
     env.advanceTime(14000);
     assert.equal(caption(), '深度思考 · 16s');
+    assert.equal(trip.playbackRate, 0.4);
 
     // 活跃会话突发各类细分异常 -> 立刻休眠 + 红色细分原因
     push({ status: 'quota_exhausted' });
@@ -401,7 +417,7 @@ test('社区主题 composerPet 支持 4x8 单图、朝向、特效开关、自�
       bubbles: false,
       subagent_squad: false,
       captions: {
-        'zh-CN': { thinking: '歪头想一下…', idea: '汪！想到了，开干', errQuota: '没狗粮了' },
+        'zh-CN': { typing: '汪，想干点啥？', thinking: '歪头想一下…', idea: '汪！想到了，开干', errQuota: '没狗粮了' },
         en: { thinking: 'Hmm…', idea: 'Woof! On it!' },
       },
     },
@@ -483,6 +499,15 @@ test('社区主题 composerPet 支持 4x8 单图、朝向、特效开关、自�
     env.flushRAF();
     assert.equal(petLane.style.getPropertyValue('--octo-rows'), '4');
     assert.equal(caption(), '歪头想一下…');
+
+    env.window.__studioOnMetricsUpdate({ conversation_id: conv, updated_at: ++ts, performance: { status: 'ok' } });
+    env.flushRAF();
+    env.input.textContent = '你好';
+    env.document.dispatchEvent({ type: 'input', target: env.input });
+    assert.equal(caption(), '汪，想干点啥？');
+    await new Promise((r) => setTimeout(r, 1400));
+    assert.equal(caption(), '', '停打后自动收起自定义气泡');
+    assert.equal(petLane.getAttribute('data-pose'), 'sleep');
 
     // 切回内置章鱼（新 hash，builtin:true）-> 清除自定义精灵与朝向 class，恢复 8 行双模
     env.advanceTime(1200);

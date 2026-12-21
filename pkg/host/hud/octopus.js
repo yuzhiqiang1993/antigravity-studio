@@ -226,7 +226,7 @@
     } else if (typeof pet.track.animate === "function") {
       if (!pet.trip) startOctopusLeg(pet, pet.pendingTime);
       var slow = pose === "think" || (pose === "subagent" && pet.subThinking);
-      var rate = slow ? 0.55 : pose === "reply" ? (pet.replyRate || 1.45) : 1.1;
+      var rate = slow ? 0.4 : pose === "reply" ? (pet.replyRate || 1.45) : 1.1;
       if (pet.rate !== rate) {
         pet.trip.updatePlaybackRate(rate);
         pet.rate = rate;
@@ -244,12 +244,13 @@
     if (pet.activity || !pet.card.contains(target)) return;
     var input = findComposerInput(state.observedFooter);
     if (!input || !input.contains(target)) return;
+    var wasTyping = Boolean(pet.typingTimer);
     clearTimeout(pet.typingTimer);
-    pet.typingTimer = setTimeout(function () {
+    pet.typingTimer = hasComposerInputText(input) ? setTimeout(function () {
       pet.typingTimer = null;
-      if (state.octopus === pet) paintOctopus(pet);
-    }, 1350);
-    paintOctopus(pet);
+      if (state.octopus === pet) syncOctopus();
+    }, 1350) : null;
+    if (wasTyping !== Boolean(pet.typingTimer)) syncOctopus();
   }
 
   function isSubagentThinking(item) {
@@ -349,7 +350,7 @@
     var activity = pet.activity;
     if (!activity) {
       if (pet.alertText) return { text: pet.alertText, sub: "", idea: false, tone: "danger" };
-      return { text: "", sub: "", idea: false, tone: "" };
+      return { text: pet.typingTimer ? petCaption("typing", "octopusTyping") : "", sub: "", idea: false, tone: "" };
     }
     var badge = subs.count > 0 ? tHud("octopusSubagentBadge", { count: subs.count }) : "";
     if (activity === "wait") {

@@ -1079,6 +1079,7 @@
       runningFrom: "运行中 · 来源 {src}",
       runningFallback: "正在执行",
       replying: "生成回复",
+      octopusTyping: "准备干点什么大事？",
       octopusThinking: "思考中…",
       octopusDeepThink: "深度思考 · {sec}s", octopusIdea: "想到了，开干", octopusReplying: "输出中…",
       octopusReplySpeed: "输出中 · {tps}", octopusReplyTurbo: "飙速输出 · {tps}", octopusWaitConfirm: "等你确认！",
@@ -1289,6 +1290,7 @@
       runningFrom: "Running · {src}",
       runningFallback: "Session is executing a step",
       replying: "Replying",
+      octopusTyping: "Got big plans?",
       octopusThinking: "Thinking…",
       octopusDeepThink: "Deep thinking · {sec}s", octopusIdea: "Got it, on it!", octopusReplying: "Replying…",
       octopusReplySpeed: "Replying · {tps}", octopusReplyTurbo: "Turbo · {tps}", octopusWaitConfirm: "Confirm needed!",
@@ -2095,7 +2097,7 @@
     } else if (typeof pet.track.animate === "function") {
       if (!pet.trip) startOctopusLeg(pet, pet.pendingTime);
       var slow = pose === "think" || (pose === "subagent" && pet.subThinking);
-      var rate = slow ? 0.55 : pose === "reply" ? (pet.replyRate || 1.45) : 1.1;
+      var rate = slow ? 0.4 : pose === "reply" ? (pet.replyRate || 1.45) : 1.1;
       if (pet.rate !== rate) {
         pet.trip.updatePlaybackRate(rate);
         pet.rate = rate;
@@ -2113,12 +2115,13 @@
     if (pet.activity || !pet.card.contains(target)) return;
     var input = findComposerInput(state.observedFooter);
     if (!input || !input.contains(target)) return;
+    var wasTyping = Boolean(pet.typingTimer);
     clearTimeout(pet.typingTimer);
-    pet.typingTimer = setTimeout(function () {
+    pet.typingTimer = hasComposerInputText(input) ? setTimeout(function () {
       pet.typingTimer = null;
-      if (state.octopus === pet) paintOctopus(pet);
-    }, 1350);
-    paintOctopus(pet);
+      if (state.octopus === pet) syncOctopus();
+    }, 1350) : null;
+    if (wasTyping !== Boolean(pet.typingTimer)) syncOctopus();
   }
 
   function isSubagentThinking(item) {
@@ -2218,7 +2221,7 @@
     var activity = pet.activity;
     if (!activity) {
       if (pet.alertText) return { text: pet.alertText, sub: "", idea: false, tone: "danger" };
-      return { text: "", sub: "", idea: false, tone: "" };
+      return { text: pet.typingTimer ? petCaption("typing", "octopusTyping") : "", sub: "", idea: false, tone: "" };
     }
     var badge = subs.count > 0 ? tHud("octopusSubagentBadge", { count: subs.count }) : "";
     if (activity === "wait") {
@@ -7924,7 +7927,9 @@
       return;
     }
     state.lastUserActiveAt = Date.now();
-    if (state.octopus && ev && ev.target) octopusInput(ev.target);
+    if (state.octopus && ev && ev.target && (ev.type === "input" || ev.type === "compositionend")) {
+      octopusInput(ev.target);
+    }
     if (ev && (ev.type === "paste" || ev.type === "cut")) {
       setTimeout(function () {
         syncOptimizeButtonVisibility(state.observedFooter);

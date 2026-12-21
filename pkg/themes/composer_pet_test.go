@@ -97,8 +97,8 @@ func TestValidateComposerPetFormatsAndRejectsInvalid(t *testing.T) {
 			"light": {Water: "#c89d6c", Glint: "#d97706", Paper: "#fffbeb", Ink: "#92400e"},
 		},
 		Captions: map[string]map[string]string{
-			"zh-CN": {"idea": "汪！想到了，开干"},
-			"en":    {"idea": "Woof! On it!"},
+			"zh-CN": {"typing": "汪，想干点啥？", "idea": "汪！想到了，开干"},
+			"en":    {"typing": "Woof! What's next?", "idea": "Woof! On it!"},
 		},
 	})
 	if len(errs) != 0 || len(warns) != 0 || parsed == nil || parsed.light == nil || parsed.light.DualSheet || parsed.sharedURL == "" {
