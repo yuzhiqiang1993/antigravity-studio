@@ -306,7 +306,7 @@ func (s *Service) decorateCommunityCatalog(catalog model.CommunityThemeCatalog) 
 	if s.Paths == nil || len(out.Themes) == 0 {
 		return out
 	}
-	hostState := s.readHostActiveState()
+	hostState := readHostActiveState(s.Paths)
 	installedByUID := make(map[string]model.ThemePackSummary)
 	installedByPackID := make(map[string]model.ThemePackSummary)
 	pluginPacks, _ := themes.ScanRoot(s.Paths.AntigravityPluginsDir(), model.ThemeSourceAntigravityPlugin)

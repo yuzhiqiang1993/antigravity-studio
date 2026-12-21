@@ -20,6 +20,7 @@ const (
 	PoolRuntimeStateFileName     = ".pool_runtime_state.json"
 	HostObservedStateFileName    = ".host_observed_state.json"
 	HostGatewayRoutesFileName    = ".host_gateway_routes.json"
+	HostThemeSelectionFileName   = ".host_theme_selection.json"
 	NodeCheckSnapshotFileName    = ".node_check_snapshot.json"
 	SyncVaultConfigFileName      = "sync_vault.v1.json"
 	SyncVaultSecretsFileName     = ".sync_vault_secrets.json"
@@ -226,6 +227,11 @@ func (p *AppDataPaths) SyncStateFile() string {
 // SyncBackupsDir 返回同步或恢复写前自动留存的本地账号/配置回滚目录。
 func (p *AppDataPaths) SyncBackupsDir() string {
 	return filepath.Join(p.RootDir(), "sync_backups")
+}
+
+// HostThemeSelectionFile 保存 Studio 为宿主各明暗槽位选择的安装包 ID。
+func (p *AppDataPaths) HostThemeSelectionFile() string {
+	return filepath.Join(p.RootDir(), HostThemeSelectionFileName)
 }
 
 // ThemesDir 返回 Studio 本地可插拔主题包目录（<RootDir>/themes）。

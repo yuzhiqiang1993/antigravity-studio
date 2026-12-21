@@ -587,6 +587,70 @@ func TestThemeManagerActivateHostThemeAutoExportsAndMarksActive(t *testing.T) {
 	}
 }
 
+func TestHostThemeSelectionSurvivesRenameAndRespectsAppSwitch(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	cfg, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr := &thememgr.Service{Paths: paths, Config: cfg}
+	plugins := paths.AntigravityPluginsDir()
+	const id = "antigravity-studio-4a215d63"
+	dir := createThemeFolder(t, plugins, id, "Antigravity Studio")
+	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(`{"name":"`+id+`","studioUid":"yuzhiqiang1993/antigravity-studio","version":"1.2.3"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.ActivateHostTheme(model.ThemeSourceAntigravityPlugin, id, "dark"); err != nil {
+		t.Fatal(err)
+	}
+	createThemeFolder(t, plugins, "other", "Antigravity Studio")
+	assertOnlyActive := func(want string) {
+		t.Helper()
+		var active []string
+		for _, p := range mgr.ListThemes().Packs {
+			if p.ActiveInHost {
+				active = append(active, p.PackID)
+			}
+		}
+		if len(active) != 1 || active[0] != want {
+			t.Fatalf("active packs = %v, want only %s", active, want)
+		}
+	}
+	assertOnlyActive(id)
+	file := filepath.Join(dir, "themes", "dark.json")
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, bytes.ReplaceAll(raw, []byte("Antigravity Studio"), []byte("小章爱划水")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mgr = &thememgr.Service{Paths: paths, Config: cfg}
+	assertOnlyActive(id)
+	var pet thememgr.OctopusTheme
+	if pet.Mode(paths) != "dark" {
+		t.Fatal("主题改名后应保留对应的输入框宠物")
+	}
+	createThemeFolder(t, plugins, "another", "Another")
+	if err := os.WriteFile(paths.AntigravityConfigFile(), []byte(`{"userSettings":{"themeMode":"dark","pluginThemeDark":{"preset":"Another"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	assertOnlyActive("another")
+	if pet.Mode(paths) != "" {
+		t.Fatal("在 App 内切换主题时不应沿用 Studio 上次应用的宠物")
+	}
+
+	// 删除选中的包后，失效的 ID 不能遮住宿主上仍在使用的同名预设。
+	if _, err := mgr.ActivateHostTheme(model.ThemeSourceAntigravityPlugin, id, "dark"); err != nil {
+		t.Fatal(err)
+	}
+	createThemeFolder(t, plugins, "other", "小章爱划水")
+	if err := mgr.UninstallHostThemePlugin(id); err != nil {
+		t.Fatal(err)
+	}
+	assertOnlyActive("other")
+}
+
 func TestThemeManagerCommunityLocalePatchAndLegacyPluginBackfill(t *testing.T) {
 	tmp := t.TempDir()
 	uid, fp, installID := themes.BuildCanonicalThemeIdentity("yuzhiqiang1993", "sakura-washi")

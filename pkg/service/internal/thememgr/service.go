@@ -77,7 +77,7 @@ func (s *Service) ListThemes() model.ThemeCatalogSnapshot {
 	pluginsDir := s.Paths.AntigravityPluginsDir()
 	discoverPlugins := s.discoverPlugins()
 	studioLocale := s.studioLocaleTag()
-	hostState := s.readHostActiveState()
+	hostState := readHostActiveState(s.Paths)
 	packs := []model.ThemePackSummary{}
 	var warnings []string
 	installedByID := make(map[string]model.ThemePackSummary)
