@@ -4,7 +4,7 @@ import { DEV_SERVER } from "./frontend/devServer";
 export default defineConfig({
   name: "Antigravity Studio",
   identifier: "com.yuzhiqiang.antigravity.studio.go",
-  version: "1.25.0",
+  version: "1.25.1",
   copyright: "Copyright © 2026 yuzhiqiang. All rights reserved.",
   devUrl: `http://${DEV_SERVER.host}:${DEV_SERVER.port}`,
   devCommand: "bun run --cwd frontend dev",
