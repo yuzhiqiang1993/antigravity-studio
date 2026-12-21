@@ -81,13 +81,14 @@
     var key = theme + "|" + accent;
     var changed = state.octopusThemeKey && state.octopusThemeKey !== key;
     state.octopusThemeKey = key;
-    if (changed && state.metrics) {
-      // 同一明暗模式下也可能改选其他预设，生成期间普通指标轮询会暂停。
-      syncOctopusPreference(null);
-      requestMetrics(true);
-    } else if (state.octopusMode) {
+    if (state.octopusMode) {
       syncOctopus();
       positionOctopus();
+    }
+    if (changed && state.metrics) {
+      // 同一明暗模式下改选预设或打开代码/Diff 面板注入样式表时，仅向后端核对主题，
+      // 不抢先销毁正在巡游的精灵，避免点击文件时被误刷新回左侧起点。
+      requestMetrics(true);
     }
   }
 
