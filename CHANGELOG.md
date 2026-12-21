@@ -2,6 +2,68 @@
 
 本项目遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/) 语义化版本规范。
 
+## [1.25.0]
+
+### 🇨🇳 中文
+
+#### 重要变更
+- 项目许可证切换为 MITNC-1.0；如计划基于源码二次分发或商用，请先查阅更新后的 LICENSE 文件。
+- 客户端不再内嵌旧版预设主题资源，官方主题统一通过社区主题广场安装与更新。
+
+#### 新增与改进
+- 新增「应用定制」一级页面（整合原宿主增强），拆分为「宿主主题」「客户端配置」「实验开关」三个分区，并调整侧栏主导航顺序。
+- 新增可插拔主题管理、社区主题广场与 1:1 预览的主题工坊：支持兼容 `/theme` 规范的本地目录与 `.agtheme` 主题包导入、校验、导出、卸载和批量管理，提供双模式（浅/深）分别应用、版本更新感知、创作者榜、中英文双语显示以及基于本地图片取色的编辑能力。
+- 本机 AI 控制面（`studioctl theme` 命令行、MCP 工具与通用说明书）同步支持查询、校验、安装、打包、编辑和激活社区及本地宿主主题。
+- Antigravity App 的 Composer HUD 新增输入框上沿互动宠物（可在「客户端配置」独立开关，自动适配浅/深主题、窄窗与“减少动态效果”），随会话实时呈现慢速思考、15 秒深度思考计时、思考结束两倍速转执行提示、工具调用、后台子代理 1:1 跟随、按实际输出速率分档冲刺、等待确认招手以及限流/耗尽等细分异常休眠。
+- 开放零脚本的声明式 `composerPet` v1 协议，社区主题只需声明精灵图与配置即可接入同款状态联动，支持浅/深混搭不同宠物与自定义中英文台词；主题工坊保存草稿时自动保留原有宠物配置。
+- 客户端配置页新增输入框 HUD 交互式效果示例，可在开启前预览状态呈现。
+- 备份与同步新增 Gitee 私有仓库后端，支持明文与端到端加密同步。
+- 额度自动刷新新增「闲置账号自动刷新」独立开关，关闭后仅定时刷新正在处理官方请求的活跃账号；多个闲置账号同时到期时改为 3 至 8 秒错峰排队刷新。
+- 设置页新增独立「外观」分区管理应用自身可插拔主题；重构设置页、应用定制各分区与客户端配置页为全宽流式网格布局，收整账号页顶部工具栏按钮与关于页开源生态双仓库展示。
+- 降低中枢、账号、会话、用量、活动日志与托盘的重复渲染和冗余查询，压缩内嵌字体体积，并减少代理流式处理与大历史会话读取时的 CPU 和内存占用。
+
+#### 修复
+- 修复账号池可用额度在周阈值约束下的计算偏差，改为按净可调度余量重算，避免周阈值误锁死 5 小时额度。
+- 修复浅色壁纸主题下 Composer HUD 文字发白看不清的问题，改为自适应采样宿主局部表面色；修复新会话存在宿主原生顶部工作区栏时，宠物精灵压住工作区文字的问题。
+- 修复中枢顶部模型目录弹窗在特定窗口高度下被底栏遮挡的问题。
+- 修复主题广场强制刷新时的并发竞态与 CDN 缓存滞后提示问题，修复主题工坊布局重叠和 SVG 动效预览异常。
+- 修复备份同步仅改动全局标签或宿主导入抑制名单时预览遗漏的问题，并在远端写入后如实报告本机状态保存失败。
+- 修复会话跨端接力时 CLI 与桌面端方向判定不准、漏查 IDE 独立目录以及误读已删除会话副本的问题。
+- 收紧日志与更新临时文件的凭据脱敏和 Windows 访问权限。
+
+#### 安装提醒（macOS）
+- macOS 安装或覆盖升级后若系统提示“已损坏”或“无法打开”，请在确认安装包来自官方 Release 且校验无误后，打开「终端」执行以下命令移除隔离标记：`sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
+### 🌐 English
+
+#### Notable Changes
+- Switched the project license to MITNC-1.0. Review the updated LICENSE file before redistributing or using the source commercially.
+- Removed bundled legacy preset themes from the binary. Official themes are now installed and updated through the Community Themes gallery.
+
+#### Added & Changed
+- Added a top-level **Customize** screen (consolidating previous Host settings) with three sections — **Host Themes**, **Client Config**, and **Experiments** — and reordered the main sidebar navigation.
+- Added pluggable theme management, a Community Themes gallery, and a 1:1 Theme Workbench: import, validate, export, uninstall, and batch-manage `/theme`-compatible folders and `.agtheme` archives, apply light and dark modes independently, detect version updates, browse the creator leaderboard, view bilingual metadata, and edit palettes from local wallpapers.
+- Extended the local AI control plane (`studioctl theme` CLI, MCP tools, and universal skill guide) to list, validate, install, pack, edit, and activate community and local host themes.
+- Added an interactive **Composer Pet** above the Antigravity App input box (toggleable in Client Config; respects light/dark mode, narrow widths, and Reduced Motion). It reflects live session activity including slow thinking with a 15s deep-thinking timer, 2x speed-up transitions, tool calls, 1:1 mini subagent squads, token-rate sprint tiers, confirmation waving, and per-error sleep alerts.
+- Opened the zero-JS declarative `composerPet` v1 protocol so community themes can provide their own sprite sheets, palettes, effect flags, and bilingual captions, including mixed light/dark pets; Theme Workbench preserves existing pet configs on save.
+- Added an interactive Composer HUD preview on the Client Config screen.
+- Added a **Gitee** private repository backend to Backup & Sync with both plaintext and end-to-end encrypted modes.
+- Added an independent **Idle Account Auto-Refresh** toggle under quota refresh settings; when disabled, only accounts actively handling official requests poll on a timer, and due idle accounts stagger 3–8 seconds apart.
+- Added a dedicated **Appearance** section in Settings for Studio's own pluggable themes; reworked Settings, Customize, and Client Config into full-width fluid grids, tightened the Accounts toolbar buttons, and refreshed the About open-source dual-repo panel.
+- Reduced redundant renders and queries across Overview, Accounts, Sessions, Usage, Activity, and Tray, compressed embedded fonts, and cut CPU and memory overhead during streaming proxy and large history reads.
+
+#### Fixed
+- Recalculated account-pool quota capacity from net schedulable headroom so weekly thresholds no longer lock out available 5-hour quota.
+- Fixed invisible Composer HUD text over light wallpaper themes by sampling local host surfaces, and raised the pet anchor above native workspace bars on new-chat screens so it no longer overlaps host controls.
+- Portaled the Overview model catalog popover to the top layer so it is no longer clipped by the bottom bar.
+- Fixed forced-refresh race conditions and CDN lag notices in Community Themes, plus overlapping layouts and animated SVG previews in Theme Workbench.
+- Included standalone global tag and host-import suppression changes in Backup & Sync previews, and surfaced local state save failures after remote writes.
+- Fixed CLI-to-desktop session handoff direction detection, missing IDE standalone directories, and skipped deleted session copies.
+- Tightened credential redaction and Windows file permissions for application logs and updater temp files.
+
+#### macOS Installation Note
+- If macOS reports the app is "damaged" or "cannot be opened" after installing from a verified official release, run in Terminal: `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
 ## [1.24.0]
 
 ### 🇨🇳 中文
