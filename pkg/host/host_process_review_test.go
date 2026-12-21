@@ -263,8 +263,11 @@ func TestLinuxPATHControlResolvedExecutable(t *testing.T) {
 			manager.scanProcesses = func(context.Context) ([]ProcessSnapshot, error) {
 				return []ProcessSnapshot{{PID: 30, PPID: 1, CommandLine: link, executableUnverified: true, startTime: 100}}, nil
 			}
-			if _, err := manager.findHostProcessesContext(context.Background(), hostType); err == nil {
-				t.Fatal("unverified candidate accepted")
+			if got, err := manager.findHostProcessesContext(context.Background(), hostType); err != nil || len(got) != 0 {
+				t.Fatalf("unverified candidate accepted: got=%v err=%v", got, err)
+			}
+			if _, err := manager.findSwitchHostProcessesContext(context.Background(), hostType); err == nil {
+				t.Fatal("unverified candidate accepted during switch")
 			}
 		})
 	}
