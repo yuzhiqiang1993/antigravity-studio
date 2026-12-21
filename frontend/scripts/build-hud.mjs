@@ -27,6 +27,7 @@ export const HUD_PART_FILES = [
   'styles_popovers.css',
   'styles_quota.css',
   'octopus.css',
+  'octopus_skin.js',
   'octopus.js',
   'popover_layout.js',
   'ui.js',

@@ -515,6 +515,60 @@ test('社区主题 composerPet 支持 4x8 单图、朝向、特效开关、自�
   }
 });
 
+test('新会话存在宿主原生顶部工作区栏和外层圆角壳时，宠物轨道抬升至外壳顶边避免重叠', async () => {
+  const conv = '';
+  const env = createFakeDOMSandbox({ cascadeId: conv, footerWidth: 720, initialLang: 'zh-CN' });
+  const FakeEl = env.card.constructor;
+  const shell = new FakeEl('div');
+  const workspaceBar = new FakeEl('div');
+  workspaceBar.textContent = '这台电脑 antigravity-themes main';
+  const top = env.topHud();
+  env.convView.removeChild(top);
+  env.convView.removeChild(env.card);
+  shell.appendChild(workspaceBar);
+  shell.appendChild(top);
+  shell.appendChild(env.card);
+  env.convView.appendChild(shell);
+  shell.isConnected = workspaceBar.isConnected = top.isConnected = env.card.isConnected = true;
+
+  workspaceBar.getBoundingClientRect = () => ({ left: 120, top: 530, width: 720, height: 34 });
+  top.getBoundingClientRect = () => ({ left: 120, top: 564, width: 720, height: 32 });
+  env.card.getBoundingClientRect = () => ({ left: 120, top: 596, width: 720, height: 96 });
+  shell.getBoundingClientRect = () => ({ left: 114, top: 524, width: 732, height: 174 });
+  const origStyle = env.window.getComputedStyle;
+  env.window.getComputedStyle = (node) => {
+    if (node === shell) return { backgroundColor: 'rgb(16, 36, 66)', borderTopWidth: '1px', borderTopLeftRadius: '18px' };
+    if (node === workspaceBar) return { position: 'relative', display: 'flex', backgroundColor: 'transparent' };
+    return origStyle(node);
+  };
+
+  try {
+    env.window.__studioOnBridgeReply(env.bridgeCalls[0].reqId, {
+      conversation_id: '',
+      source_kind: 'empty',
+      updated_at: 4000,
+      octopus_mode: 'both',
+      performance: { status: 'ok' },
+    });
+    await Promise.resolve();
+    env.flushRAF();
+    const lane = env.document.body.children.find((node) => node.classList.contains('agy-studio-octo'));
+    assert.ok(lane, '新会话也应渲染休眠宠物');
+    assert.equal(lane.hidden, false);
+    // 轨道高 68px，底边落在 shell.top - 1 = 523px，完全位于工作区栏（530px）上方
+    assert.equal(lane.style.top, '455px', '宠物轨道必须对齐外层圆角壳顶边，不得压在宿主工作区栏文字上');
+    assert.equal(lane.style.left, '114px');
+    assert.equal(lane.style.width, '732px');
+
+    // 若外层没有视觉边框壳（纯透明容器），仅靠前置流式工作区栏也应抬升至工作区栏上方（530 - 4 - 68 = 458px）
+    env.window.getComputedStyle = (node) => (node === shell ? { backgroundColor: 'transparent', borderTopWidth: '0px', borderTopLeftRadius: '0px', boxShadow: 'none' } : origStyle(node));
+    env.setFooterWidth(721);
+    assert.equal(lane.style.top, '458px', '无外壳时应沿前置工作区栏顶边抬升避免重叠');
+  } finally {
+    env.window.__studioHudUnmount();
+  }
+});
+
 test('HUD samples local surfaces and follows theme changes and input replacement without styling the host', async () => {
   const env = createFakeDOMSandbox({
     getComputedStyle(node) {
