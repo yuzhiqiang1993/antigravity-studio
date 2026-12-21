@@ -1,9 +1,20 @@
 import { create } from 'zustand';
-import type { SessionItem } from '../types';
+import type { SessionDeleteProgress, SessionItem } from '../types';
 import { StudioApi } from '../ipc/bindings';
 import { notify } from './useNotificationStore';
 import { useThemeStore } from './useThemeStore';
 import { translateMessage } from '../i18n/lookup';
+import {
+  normalizeSessionDeletePhase,
+  shouldApplySessionDeleteProgress,
+  type SessionDeleteTask,
+} from '../domain/session/deleteProgress';
+
+interface StartSessionDeleteParams {
+  targetIds: string[];
+  batch: boolean;
+  targetTitle?: string;
+}
 
 interface SessionState {
   sessions: SessionItem[];
@@ -12,11 +23,45 @@ interface SessionState {
   loading: boolean;
   lastFinishedAt: number | null;
   searchQuery: string;
+  deleteTask: SessionDeleteTask | null;
 
   fetchSessions: () => Promise<void>;
   fetchSessionsAfterMutation: () => Promise<void>;
 
   setSearchQuery: (query: string) => void;
+  startDeleteTask: (params: StartSessionDeleteParams) => boolean;
+  applyDeleteProgress: (progress: SessionDeleteProgress) => void;
+  setDeleteRefreshing: () => void;
+  finishDeleteTask: () => void;
+}
+
+function createInitialDeleteTask({ targetIds, batch, targetTitle }: StartSessionDeleteParams): SessionDeleteTask {
+  const uniqueIds = Array.from(new Set(targetIds));
+  return {
+    active: true,
+    batch,
+    targetIds: new Set(uniqueIds),
+    targetTitle,
+    phase: 'preparing',
+    completed: 0,
+    total: uniqueIds.length,
+  };
+}
+
+function nextDeleteTaskFromProgress(
+  current: SessionDeleteTask | null,
+  progress: SessionDeleteProgress,
+): SessionDeleteTask | null {
+  if (!current?.active || current.phase === 'refreshing') return null;
+  const nextPhase = normalizeSessionDeletePhase(progress.phase);
+  if (!nextPhase || nextPhase === 'done' || nextPhase === 'refreshing') return null;
+  const nextTotal = progress.total > 0 ? progress.total : current.total;
+  const nextCompleted = Math.min(nextTotal, Math.max(0, progress.completed));
+  if (!shouldApplySessionDeleteProgress(current, nextPhase, nextCompleted)) return null;
+  if (current.phase === nextPhase && current.completed === nextCompleted && current.total === nextTotal) {
+    return null;
+  }
+  return { ...current, phase: nextPhase, completed: nextCompleted, total: nextTotal };
 }
 
 export const useSessionStore = create<SessionState>()((set, get) => {
@@ -30,6 +75,7 @@ export const useSessionStore = create<SessionState>()((set, get) => {
     loading: false,
     lastFinishedAt: null,
     searchQuery: '',
+    deleteTask: null,
 
     fetchSessions: () => {
       if (sessionsInFlight) return sessionsInFlight;
@@ -67,5 +113,26 @@ export const useSessionStore = create<SessionState>()((set, get) => {
     },
 
     setSearchQuery: (searchQuery) => set({ searchQuery }),
+
+    startDeleteTask: (params) => {
+      if (get().deleteTask?.active) return false;
+      set({ deleteTask: createInitialDeleteTask(params) });
+      return true;
+    },
+
+    applyDeleteProgress: (progress) => {
+      const next = nextDeleteTaskFromProgress(get().deleteTask, progress);
+      if (next) set({ deleteTask: next });
+    },
+
+    setDeleteRefreshing: () => {
+      const current = get().deleteTask;
+      if (!current?.active) return;
+      set({ deleteTask: { ...current, phase: 'refreshing', completed: current.total } });
+    },
+
+    finishDeleteTask: () => {
+      if (get().deleteTask) set({ deleteTask: null });
+    },
   };
 });

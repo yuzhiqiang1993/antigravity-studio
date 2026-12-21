@@ -25,6 +25,7 @@ interface UseSessionStoreSyncProps {
   handoffTargetSession: SessionSummary | null;
   sessions: SessionItem[];
   loading: boolean;
+  isDeleting: boolean;
   lastFinishedAt: number | null;
   sessionsError: string | null;
   sourceDetectionIncomplete: boolean;
@@ -46,6 +47,7 @@ function useSessionStoreSync({
   handoffTargetSession,
   sessions,
   loading,
+  isDeleting,
   lastFinishedAt,
   sessionsError,
   sourceDetectionIncomplete,
@@ -91,7 +93,7 @@ function useSessionStoreSync({
   useEffect(() => {
     if (!isPageVisible) {
       applied.current = null;
-      if (!renameTargetSession && !moveTargetSessions?.length && !showCleanupRuleDialog && !showWorkspaceImportDialog && !handoffTargetSession) {
+      if (!renameTargetSession && !moveTargetSessions?.length && !showCleanupRuleDialog && !showWorkspaceImportDialog && !handoffTargetSession && !isDeleting) {
         setUiState((prev) => updateWithSessions(prev, [], uncategorizedLabel));
       }
       return;
@@ -108,24 +110,24 @@ function useSessionStoreSync({
       } else if (prev.currentFilter.cleanupRule.isCustomActive && prev.currentFilter.cleanupRule.inactiveDaysEnabled) {
         updated = updateFilter(prev, prev.currentFilter, prev.activeSourceTab, false, uncategorizedLabel);
       }
-      if (!prev.selectedSessionIds.size || loading || lastFinishedAt === null || sessionsError || sourceDetectionIncomplete) {
+      if (!prev.selectedSessionIds.size || loading || isDeleting || lastFinishedAt === null || sessionsError || sourceDetectionIncomplete) {
         return updated;
       }
       const existingIds = new Set(sessions.map((session) => session.id));
       const selectedSessionIds = new Set([...prev.selectedSessionIds].filter((id) => existingIds.has(id)));
       return selectedSessionIds.size === prev.selectedSessionIds.size ? updated : { ...updated, selectedSessionIds };
     });
-  }, [snapshot, sessions, isPageVisible, renameTargetSession, moveTargetSessions, showCleanupRuleDialog, showWorkspaceImportDialog, handoffTargetSession, uncategorizedLabel, loading, lastFinishedAt, sessionsError, sourceDetectionIncomplete]);
+  }, [snapshot, sessions, isPageVisible, renameTargetSession, moveTargetSessions, showCleanupRuleDialog, showWorkspaceImportDialog, handoffTargetSession, uncategorizedLabel, loading, isDeleting, lastFinishedAt, sessionsError, sourceDetectionIncomplete]);
 
   // 等配置就绪后再调度，避免切页时默认周期覆盖“关闭”或更长的已保存周期。
   // 手动刷新也更新完成时间并重排定时器；在途期间不计时，成功/失败结束后再等待一周期。
   useEffect(() => {
-    if (!isPageVisible || !configLoaded || loading) return;
+    if (!isPageVisible || !configLoaded || loading || isDeleting) return;
     const delay = getSessionRefreshDelay(lastFinishedAt, uiState.autoRefreshIntervalSeconds, Date.now());
     if (delay === null) return;
     const timer = window.setTimeout(() => { void loadSessions(); }, delay);
     return () => window.clearTimeout(timer);
-  }, [isPageVisible, configLoaded, loading, lastFinishedAt, uiState.autoRefreshIntervalSeconds, loadSessions]);
+  }, [isPageVisible, configLoaded, loading, isDeleting, lastFinishedAt, uiState.autoRefreshIntervalSeconds, loadSessions]);
 }
 
 interface UseSessionPageStateProps {
@@ -150,6 +152,7 @@ export function useSessionPageState({
   const sourceDetectionIncomplete = useSessionStore((state) => state.sourceDetectionIncomplete);
   const sessionsError = useSessionStore((state) => state.sessionsError);
   const loading = useSessionStore((state) => state.loading);
+  const isDeleting = useSessionStore((state) => Boolean(state.deleteTask?.active));
   const lastFinishedAt = useSessionStore((state) => state.lastFinishedAt);
   const loadSessions = useSessionStore((state) => state.fetchSessions);
   const loadSessionsAfterMutation = useSessionStore((state) => state.fetchSessionsAfterMutation);
@@ -179,7 +182,7 @@ export function useSessionPageState({
     isPageVisible, renameTargetSession, moveTargetSessions, showCleanupRuleDialog,
     showWorkspaceImportDialog,
     handoffTargetSession,
-    sessions, loading, lastFinishedAt, sessionsError, sourceDetectionIncomplete,
+    sessions, loading, isDeleting, lastFinishedAt, sessionsError, sourceDetectionIncomplete,
     configLoaded, uiState, loadSessions
   });
 

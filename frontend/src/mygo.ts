@@ -1954,6 +1954,14 @@ export interface SessionCatalogResult {
   source_detection_incomplete: boolean;
 }
 
+/** SessionDeleteProgress 描述单条或批量会话删除的实时阶段与进度。 */
+export interface SessionDeleteProgress {
+  phase: string;
+  completed: number;
+  total: number;
+  batch: boolean;
+}
+
 /** SessionFilter 会话查询与过滤参数 */
 export interface SessionFilter {
   query: string;
@@ -3937,4 +3945,5 @@ export const events = {
   upstreamHealthChanged: event<UpstreamHealthStatus>("upstream_health_changed"),
   externalControlAction: event<ExternalControlActionEvent>("external_control_action"),
   themesUpdated: event<boolean>("themes_updated"),
+  sessionDeleteProgress: event<SessionDeleteProgress>("session_delete_progress"),
 } as const;

@@ -2,6 +2,7 @@ import { useTranslation, type TranslationContext } from '../../../i18n';
 import { readErrorMessage } from '../../../utils/errorMessage';
 import { useCallback } from 'react';
 import { notify } from '../../../stores/useNotificationStore';
+import { useSessionStore } from '../../../stores/useSessionStore';
 import { StudioApi } from '../../../ipc/bindings';
 import { type SessionSummary } from '../../../domain/session/types';
 
@@ -100,6 +101,10 @@ function useSessionRowActions(
   }, [t]);
 
   const confirmDelete = useCallback((target: SessionSummary | string[], subCount: number) => {
+    if (useSessionStore.getState().deleteTask?.active) {
+      notify.info(t('sessionsDeleteInProgressNotice'));
+      return;
+    }
     const batch = Array.isArray(target);
     const sharedWarning = t('sessionsDeleteSharedWarning');
     const prompt = batch
@@ -112,18 +117,28 @@ function useSessionRowActions(
       confirmLabel: batch ? t('sessionsBatchDeleteConfirmAction', { count: target.length }) : t('commonDelete'),
       isDestructive: true,
       onConfirm: async () => {
+        const store = useSessionStore.getState();
+        const targetIds = batch ? target : [target.id];
+        if (!store.startDeleteTask({ targetIds, batch, targetTitle: batch ? undefined : target.title })) {
+          notify.info(t('sessionsDeleteInProgressNotice'));
+          return;
+        }
+        let deleted = 1;
         let mutationError: string | null = null;
         try {
-          let deleted = 1;
           if (batch) deleted = await StudioApi.deleteSessions(target);
           else await StudioApi.deleteSession(target.id);
-          notify.success(t('sessionsDeleteSuccess', { count: deleted }));
         } catch (err: unknown) {
           mutationError = readErrorMessage(err) || t(batch ? 'sessionsBatchDeleteFailed' : 'sessionsDeleteFailed');
-        } finally {
-          await loadSessionsAfterMutation();
-          if (mutationError) notify.error(mutationError);
         }
+        try {
+          useSessionStore.getState().setDeleteRefreshing();
+          await loadSessionsAfterMutation();
+        } finally {
+          useSessionStore.getState().finishDeleteTask();
+        }
+        if (mutationError) notify.error(mutationError);
+        else notify.success(t('sessionsDeleteSuccess', { count: deleted }));
       },
     });
   }, [t, loadSessionsAfterMutation]);

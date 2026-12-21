@@ -47,6 +47,8 @@ interface CompactSessionCardProps {
   activeActionLabel?: string;
   isSelectionMode?: boolean;
   isSelected?: boolean;
+  isDeleting?: boolean;
+  isAnyDeleting?: boolean;
   isGroupedChild?: boolean;
   reducedMotion: boolean;
   onToggleSelect: (session: SessionSummary) => void;
@@ -68,6 +70,7 @@ interface CompactSessionCardProps {
 const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
   session, initiallyVisible, observeRow, t, isZh, contextProfile,
   isActive = false, activeActionLabel, isSelectionMode = false, isSelected = false,
+  isDeleting = false, isAnyDeleting = false,
   isGroupedChild = false, reducedMotion, showWorkspaceBadge = true,
   onToggleSelect, onRename, onMove, onHandoff, onReveal, onDelete, onTogglePin,
 }) => {
@@ -95,16 +98,19 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
       }}
     >
       <div
-        onClick={isSelectionMode ? () => onToggleSelect(session) : undefined}
+        onClick={isSelectionMode && !isAnyDeleting ? () => onToggleSelect(session) : undefined}
         onMouseLeave={() => {
           if (actionsOpen) setActionsOpen(false);
         }}
-        className={`group relative flex items-center gap-3 py-2.5 select-none transition-colors duration-150 ${ROW_HEIGHT} ${
+        aria-busy={isDeleting || undefined}
+        className={`group relative flex items-center gap-3 py-2.5 select-none transition-[background-color,opacity] duration-150 ${ROW_HEIGHT} ${
           isGroupedChild ? 'pl-10 pr-4' : 'px-4'
-        } ${isSelectionMode ? 'cursor-pointer' : ''} ${rowSurfaceClass}`}
+        } ${isSelectionMode && !isAnyDeleting ? 'cursor-pointer' : ''} ${
+          isDeleting ? 'opacity-60 pointer-events-none' : ''
+        } ${rowSurfaceClass}`}
       >
         {isSelectionMode && (
-          <SessionSelectionBox session={session} isSelected={isSelected} onToggleSelect={onToggleSelect} />
+          <SessionSelectionBox session={session} isSelected={isSelected} disabled={isAnyDeleting} onToggleSelect={onToggleSelect} />
         )}
 
         {/* 双行精密结构内容区 */}
@@ -119,12 +125,13 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
               activeActionLabel={activeActionLabel}
               subagentsExpanded={subagentsExpanded}
               onToggleSubagents={() => setSubagentsExpanded((prev) => !prev)}
-              onRename={!isSelectionMode ? onRename : undefined}
+              onRename={!isSelectionMode && !isAnyDeleting ? onRename : undefined}
             />
 
-            {/* 右侧：文档流操作坞（正常态显露轻量 ⋯ 提示，悬停/点击展开 5 项操作，批量模式自动让位）+ 相对时间 */}
             <SessionCardActions
               isSelectionMode={isSelectionMode}
+              isDeleting={isDeleting}
+              isAnyDeleting={isAnyDeleting}
               setActionsOpen={setActionsOpen}
               actionsOpen={actionsOpen}
               t={t}
@@ -140,24 +147,14 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
 
           {/* 第 2 行：[无边框轻排版：宿主 · 工程 · 可复制短 ID] ―――― [定宽垂直对齐：轮次/调用 | 上下文水位 | 体积] */}
           <div className="flex flex-col @[720px]:flex-row @[720px]:items-center @[720px]:justify-between gap-x-3 gap-y-1.5 min-w-0">
-            {/* 左侧轻质副线元信息流（消除三重边框方框噪音） */}
-            <SessionIdentity
-              session={session}
-              showWorkspaceBadge={showWorkspaceBadge}
-              t={t}
-            />
-
-            {/* 右侧：定宽 3 列纵向对齐遥测轨道（对称左右留白，总宽 302px） */}
+            <SessionIdentity session={session} showWorkspaceBadge={showWorkspaceBadge} t={t} />
             <SessionCardTelemetry session={session} contextProfile={contextProfile} t={t} />
           </div>
         </div>
       </div>
 
       {hasSubagents && subagentsExpanded && (
-        <SessionSubagentTreePanel
-          sessionId={session.id}
-          activeSubagentCount={session.activeSubagentCount}
-        />
+        <SessionSubagentTreePanel sessionId={session.id} activeSubagentCount={session.activeSubagentCount} />
       )}
     </div>
   );
@@ -181,13 +178,14 @@ function sessionRowSurface(isSelected: boolean, isActive: boolean, isAbnormal: b
           : 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_22%,var(--md-sys-color-surface))]';
 }
 
-function SessionSelectionBox({ session, isSelected, onToggleSelect }: Pick<
+function SessionSelectionBox({ session, isSelected, disabled = false, onToggleSelect }: Pick<
   CompactSessionCardProps, 'session' | 'onToggleSelect'
-> & { isSelected: boolean }) {
+> & { isSelected: boolean; disabled?: boolean }) {
   return (
     <div className="flex shrink-0 items-center" onClick={(e) => e.stopPropagation()}>
       <StudioCheckbox
         checked={isSelected}
+        disabled={disabled}
         onChange={() => onToggleSelect(session)}
         size={16}
         aria-label={session.title}

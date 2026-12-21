@@ -71,3 +71,20 @@ type SessionFilter struct {
 	GroupByPath       bool               `json:"group_by_path"`
 	SortOrder         SessionSortOrder   `json:"sort_order"`
 }
+
+// 会话删除进度阶段常量。
+const (
+	SessionDeletePhasePreparing     = "preparing"
+	SessionDeletePhaseDeletingFiles = "deleting_files"
+	SessionDeletePhaseSyncingHosts  = "syncing_hosts"
+	SessionDeletePhaseNotifyingHost = "notifying_hosts"
+	SessionDeletePhaseDone          = "done"
+)
+
+// SessionDeleteProgress 描述单条或批量会话删除的实时阶段与进度。
+type SessionDeleteProgress struct {
+	Phase     string `json:"phase"`
+	Completed int    `json:"completed"`
+	Total     int    `json:"total"`
+	Batch     bool   `json:"batch"`
+}

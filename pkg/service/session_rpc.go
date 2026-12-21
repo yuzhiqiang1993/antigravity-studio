@@ -12,11 +12,15 @@ func (s *StudioService) sessions() *sessions.Service {
 	if s == nil {
 		return nil
 	}
+	var onDeleteProgress func(model.SessionDeleteProgress)
+	if s.eventBus != nil {
+		onDeleteProgress = s.eventBus.EmitSessionDeleteProgress
+	}
 	return &sessions.Service{
 		State: &s.sessionMgr, Tasks: &s.lifecycle, Paths: s.paths, RootsOverride: s.sessionRootsOverride,
 		Hosts: s.hostManager, VSCode: s.vsCodeSessionHelper, ActivityStore: s.activityStore,
 		Config: s.configStore, Proxy: s.proxyServer, Identities: s.identities, Pricing: &s.pricing,
-		ParentSessionResolver: s.parentSessionResolver,
+		ParentSessionResolver: s.parentSessionResolver, OnDeleteProgress: onDeleteProgress,
 	}
 }
 

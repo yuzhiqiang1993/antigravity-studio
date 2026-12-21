@@ -26,6 +26,7 @@ interface SessionMasterHeaderProps {
   onOpenCleanupRuleDialog?: () => void;
   onResetCleanupRule?: () => void;
   isRefreshing: boolean;
+  isDeleting?: boolean;
 }
 
 /**
@@ -46,6 +47,7 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
   onOpenCleanupRuleDialog,
   onResetCleanupRule,
   isRefreshing,
+  isDeleting = false,
 }) => {
   const { t } = useTranslation();
   const [menu, setMenu] = useState<'workspace' | 'sort' | 'refresh' | null>(null);
@@ -63,48 +65,20 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
 
   return (
     <StudioGlassSurface className="@container flex flex-col overflow-visible select-none">
-      {/* 1. 第一行：检索、工作区、排序、视图组织、批量、刷新组合控件（统一 32px，宽度恒定不跳动） */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5">
-        {/* 左侧控制组：搜索框 + 规范工程选择器 */}
         <div className="flex flex-1 items-center gap-2 min-w-[260px]">
           <SessionSearch filter={state.currentFilter} onFilterChange={onFilterChange} />
-
-          {/* 规范工程下拉选择器 */}
-          <SessionWorkspaceFilter
-            state={state}
-            workspaceSessionCounts={workspaceSessionCounts}
-            {...menuControl('workspace')}
-            onFilterChange={onFilterChange}
-          />
-
-          {/* 快速清理筛选入口（直达未活动/低轮次/空壳/损坏筛选） */}
-          <SessionCleanupFilterButton
-            state={state}
-            onOpenCleanupRuleDialog={onOpenCleanupRuleDialog}
-            onResetCleanupRule={onResetCleanupRule}
-          />
+          <SessionWorkspaceFilter state={state} workspaceSessionCounts={workspaceSessionCounts} {...menuControl('workspace')} onFilterChange={onFilterChange} />
+          <SessionCleanupFilterButton state={state} onOpenCleanupRuleDialog={onOpenCleanupRuleDialog} onResetCleanupRule={onResetCleanupRule} />
         </div>
 
-        {/* 右侧控制组：统一 h-8 (32px) 规格 */}
         <div className="flex items-center gap-2 shrink-0">
-          {/* 1. 排序下拉 */}
-          <SessionSortFilter
-            state={state}
-            {...menuControl('sort')}
-            onFilterChange={onFilterChange}
-          />
-
-          <SessionViewControls
-            isGrouped={isGrouped}
-            onFilterChange={onFilterChange}
-            state={state}
-            onToggleBatchMode={onToggleBatchMode}
-          />
-
-          {/* 4. 一体化刷新组合控件 (即时刷新 + 自动刷新周期下拉) */}
+          <SessionSortFilter state={state} {...menuControl('sort')} onFilterChange={onFilterChange} />
+          <SessionViewControls isGrouped={isGrouped} onFilterChange={onFilterChange} state={state} onToggleBatchMode={onToggleBatchMode} isDeleting={isDeleting} />
           <SessionRefreshControls
             state={state}
             isRefreshing={isRefreshing}
+            isDeleting={isDeleting}
             onRefresh={onRefresh}
             {...menuControl('refresh')}
             onAutoRefreshIntervalChange={onAutoRefreshIntervalChange}
@@ -112,16 +86,9 @@ export const SessionMasterHeader: React.FC<SessionMasterHeaderProps> = ({
         </div>
       </div>
 
-      {/* 极细中隔水平分割线 */}
       <div className="h-px w-full bg-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)]" />
 
-      {/* 2. 第二行：宿主工作台分面过滤栏 + 分组态展开/折叠全部 */}
-      <SessionSourceFacets
-        state={state}
-        onSourceTabChange={onSourceTabChange}
-        isGrouped={isGrouped}
-        onToggleAllGroups={onToggleAllGroups}
-      />
+      <SessionSourceFacets state={state} onSourceTabChange={onSourceTabChange} isGrouped={isGrouped} onToggleAllGroups={onToggleAllGroups} />
 
       {sourceIncomplete && (
         <div role="status" className="px-4 pb-2 text-xs text-[var(--md-sys-color-on-surface-variant)]">

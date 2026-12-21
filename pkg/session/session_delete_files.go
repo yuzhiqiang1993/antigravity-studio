@@ -121,6 +121,16 @@ func DeleteSessionFiles(rootDir, sessionID string) (bool, error) {
 
 // DeleteSessionsFromRoot 在指定根目录下清理会话文件、汇总库记录并原子提交删除墓碑。
 func (r *Reader) DeleteSessionsFromRoot(rootDir string, sessionIDs []string, writeAtomic AtomicWriteFunc) (map[string]DeleteResult, error) {
+	return r.DeleteSessionsFromRootWithProgress(rootDir, sessionIDs, writeAtomic, nil)
+}
+
+// DeleteSessionsFromRootWithProgress 在清理指定根目录会话的同时逐项回调已完成文件清理的会话 ID。
+func (r *Reader) DeleteSessionsFromRootWithProgress(
+	rootDir string,
+	sessionIDs []string,
+	writeAtomic AtomicWriteFunc,
+	onItemDone func(sessionID string),
+) (map[string]DeleteResult, error) {
 	r.Files.Lock()
 	defer r.Files.Unlock()
 
@@ -150,6 +160,9 @@ func (r *Reader) DeleteSessionsFromRoot(rootDir string, sessionIDs []string, wri
 		results[id] = result
 		if err == nil {
 			completed = append(completed, id)
+		}
+		if onItemDone != nil {
+			onItemDone(id)
 		}
 	}
 	if len(completed) > 0 {

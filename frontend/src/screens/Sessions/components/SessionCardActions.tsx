@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { Pin, FolderInput, Terminal, MonitorUp, Pencil, ExternalLink, Trash2, MoreHorizontal } from 'lucide-react';
+import { Pin, FolderInput, Terminal, MonitorUp, Pencil, ExternalLink, Trash2, MoreHorizontal, Loader2 } from 'lucide-react';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import type { TranslationContext } from '../../../i18n';
 import type { SessionSummary } from '../../../domain/session/types';
@@ -165,11 +165,15 @@ function SessionUpdatedTime({ updatedAt, t }: SessionUpdatedTimeProps) {
 
 interface SessionCardActionsProps extends Omit<SessionActionButtonsProps, 'firstActionRef'> {
   isSelectionMode: boolean;
+  isDeleting?: boolean;
+  isAnyDeleting?: boolean;
   setActionsOpen: React.Dispatch<React.SetStateAction<boolean>>;
 }
 
 export function SessionCardActions({
   isSelectionMode,
+  isDeleting = false,
+  isAnyDeleting = false,
   setActionsOpen,
   ...actions
 }: SessionCardActionsProps) {
@@ -178,11 +182,11 @@ export function SessionCardActions({
   const firstActionRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
-    if (isSelectionMode) setActionsOpen(false);
-  }, [isSelectionMode, setActionsOpen]);
+    if (isSelectionMode || isAnyDeleting) setActionsOpen(false);
+  }, [isSelectionMode, isAnyDeleting, setActionsOpen]);
 
   useEffect(() => {
-    if (!actionsOpen || isSelectionMode) return;
+    if (!actionsOpen || isSelectionMode || isAnyDeleting) return;
     const focusFrame = requestAnimationFrame(() => firstActionRef.current?.focus());
     const onDocPointerDown = (e: MouseEvent) => {
       if (actionsWrapRef.current && !actionsWrapRef.current.contains(e.target as Node)) {
@@ -199,11 +203,16 @@ export function SessionCardActions({
       document.removeEventListener('mousedown', onDocPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [actionsOpen, isSelectionMode, setActionsOpen]);
+  }, [actionsOpen, isSelectionMode, isAnyDeleting, setActionsOpen]);
 
   return (
     <div className="flex shrink-0 items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-      {!isSelectionMode && (
+      {isDeleting ? (
+        <span className="inline-flex h-6 items-center gap-1 rounded-full border border-[color-mix(in_srgb,var(--md-sys-color-error)_35%,transparent)] bg-[var(--studio-badge-error-bg)] px-2 text-[11px] font-medium text-[var(--studio-text-error)]">
+          <Loader2 size={11} className="shrink-0 animate-spin" />
+          <span>{t('sessionsDeleting')}</span>
+        </span>
+      ) : !isSelectionMode && !isAnyDeleting && (
         <div ref={actionsWrapRef} className="flex items-center">
           <button
             type="button"
