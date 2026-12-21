@@ -84,6 +84,9 @@ export function useThemeBatchActions(setBusyKey: (k: string | null) => void) {
   const runInstallOrUpdate = useCallback(
     async (kind: 'install' | 'update', targets: CommunityThemeItem[], onFinished?: () => void) => {
       if (!isMyGo() || targets.length === 0) return;
+      // 广场的批量安装可以同时选中新主题和有更新的主题。
+      const updates = kind === 'update' ? targets.length : targets.filter((item) => item.has_update).length;
+      const allUpdates = updates === targets.length;
       setBusyKey(`batch:${kind}`);
       setBatchProgress({ kind, done: 0, total: targets.length });
       try {
@@ -96,11 +99,13 @@ export function useThemeBatchActions(setBusyKey: (k: string | null) => void) {
         reportBatchOutcome(
           okCount,
           errors,
-          t(kind === 'update' ? 'hostThemeBatchUpdateSuccess' : 'hostThemeBatchInstallSuccess', {
-            count: String(okCount),
-          }),
+          targets.length === 1
+            ? t(allUpdates ? 'hostThemeUpdateSuccess' : 'hostThemeInstallSuccess')
+            : updates && !allUpdates
+              ? t('hostThemeBatchMixedSuccess', { installed: targets.length - updates, updated: updates })
+              : t(allUpdates ? 'hostThemeBatchUpdateSuccess' : 'hostThemeBatchInstallSuccess', { count: okCount }),
           t('hostThemeBatchPartialResult', { ok: String(okCount), failed: String(errors.length), error: errors[0] || '' }),
-          t(kind === 'update' ? 'hostThemeUpdateFailed' : 'hostThemeInstallFailed', {
+          t(allUpdates ? 'hostThemeUpdateFailed' : 'hostThemeInstallFailed', {
             error: errors[0] || 'unknown',
           }),
           onFinished,

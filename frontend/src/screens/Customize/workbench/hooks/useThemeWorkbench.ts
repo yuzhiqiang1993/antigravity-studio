@@ -42,14 +42,14 @@ function useHostPluginGalleryActions(setBusyKey: (k: string | null) => void) {
       try {
         await StudioApi.exportThemeToAntigravity(pack.source, pack.pack_id);
         await useThemeWorkbenchStore.getState().fetchCatalog();
-        notify.success(s.hostThemeInstallSuccess);
+        notify.success(t(pack.has_update ? 'hostThemeUpdateSuccess' : 'hostThemeInstallSuccess'));
       } catch (err) {
-        notify.error(t('hostThemeInstallFailed', { error: readError(err) }));
+        notify.error(t(pack.has_update ? 'hostThemeUpdateFailed' : 'hostThemeInstallFailed', { error: readError(err) }));
       } finally {
         setBusyKey(null);
       }
     },
-    [s.hostThemeInstallSuccess, setBusyKey, t],
+    [setBusyKey, t],
   );
 
   const importHostTheme = useCallback(
