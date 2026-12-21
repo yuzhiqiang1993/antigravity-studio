@@ -28,13 +28,13 @@ import {
   StudioMenuSectionLabel,
 } from '../../../components/ui/StudioMenu';
 import { StudioSegmented, type StudioSegmentedOption } from '../../../components/ui/StudioSegmented';
+import type { ThemeFilters, ThemeView } from '../../../domain/theme/gallery';
 import type { ThemeWorkbenchController } from '../workbench/hooks/useThemeWorkbench';
 
-export type HostThemeViewId = 'installed' | 'discover' | 'local';
-export type ThemeModeFilter = 'all' | 'light' | 'dark';
+type ThemeModeFilter = ThemeFilters['mode'];
 
 export interface HostThemesCommandBarProps {
-  view: HostThemeViewId;
+  view: ThemeView;
   installedCount: number;
   discoverCount: number;
   localCount: number;
@@ -47,7 +47,7 @@ export interface HostThemesCommandBarProps {
   submitUrl: string;
   isDark: boolean;
   controller: ThemeWorkbenchController;
-  onViewChange: (next: HostThemeViewId) => void;
+  onViewChange: (next: ThemeView) => void;
   onQueryChange: (next: string) => void;
   onModeFilterChange: (next: ThemeModeFilter) => void;
   onToggleBatchMode: () => void;
@@ -200,7 +200,7 @@ export const HostThemesCommandBar: React.FC<HostThemesCommandBarProps> = (props)
   const updatingProgress = controller.batchProgress?.kind === 'update' ? controller.batchProgress : null;
   const showUpdateAll = updatableCount > 0 || Boolean(updatingProgress);
 
-  const viewOptions: StudioSegmentedOption<HostThemeViewId>[] = [
+  const viewOptions: StudioSegmentedOption<ThemeView>[] = [
     { value: 'installed', label: s.hostThemeTabInstalled, icon: <PackageCheck size={13} />, count: installedCount },
     { value: 'discover', label: s.hostThemeTabDiscover, icon: <Compass size={13} />, count: discoverCount },
   ];
@@ -211,7 +211,7 @@ export const HostThemesCommandBar: React.FC<HostThemesCommandBarProps> = (props)
   return (
     <div className="flex min-h-[38px] flex-wrap items-center gap-2">
       <div className="order-1 max-w-full shrink-0 overflow-x-auto">
-        <StudioSegmented<HostThemeViewId> size="sm" value={view} onChange={onViewChange} options={viewOptions} />
+        <StudioSegmented<ThemeView> size="sm" value={view} onChange={onViewChange} options={viewOptions} />
       </div>
 
       <HostThemesSearchFilter

@@ -5,13 +5,8 @@ import { useTranslation } from '../../../i18n';
 import { StudioButton } from '../../../components/ui/StudioButton';
 import { resolveLocalizedThemeText } from '../../../domain/theme/locale';
 import { parseHexColor, relativeLuminance } from '../../../theme/colorMath';
-import {
-  AuthorAvatar,
-  CreatorRankBadge,
-  StudioCreatorBadge,
-  formatCompactCount,
-  resolveThemeAuthorIdentity,
-} from './AuthorAvatar';
+import { formatCompactCount } from './AuthorAvatar';
+import { ThemeAuthorRow } from './ThemeAuthorRow';
 import { HostThemeApplyButton, type HostThemeApplyMode } from './HostThemeApplyButton';
 
 interface CommunityThemeCardProps {
@@ -301,72 +296,6 @@ function CommunityArtworkCover({
   );
 }
 
-function AuthorIdentityRow({
-  item,
-  onOpenExternal,
-  onFilterByAuthor,
-}: {
-  item: CommunityThemeItem;
-  onOpenExternal: (url: string) => void;
-  onFilterByAuthor?: (authorId: string) => void;
-}) {
-  const { s } = useTranslation();
-  const author = resolveThemeAuthorIdentity({
-    authorName: item.author_name || 'Community',
-    authorGithub: item.author_github,
-    authorUrl: item.author_url,
-    authorAvatar: item.author_avatar,
-    repository: item.repository,
-    uid: item.uid,
-  });
-  const authorKey = (item.author_key || author.githubHandle || author.displayName || 'community').toLowerCase();
-  const authorTooltip = author.profileUrl
-    ? `${author.displayName} · ${s.hostThemeOpenAuthorProfile}`
-    : s.hostThemeFilterByAuthorHint;
-
-  const handleAuthorClick = () => {
-    if (author.profileUrl) {
-      onOpenExternal(author.profileUrl);
-      return;
-    }
-    onFilterByAuthor?.(authorKey);
-  };
-
-  return (
-    <div className="flex items-center justify-between gap-2 rounded-xl bg-[var(--md-sys-color-surface-container-low)]/70 px-2.5 py-1.5">
-      <div className="flex min-w-0 items-center gap-1.5">
-        <button
-          type="button"
-          onClick={handleAuthorClick}
-          title={authorTooltip}
-          className="group/author flex min-w-0 cursor-pointer items-center gap-1.5 text-left"
-        >
-          <AuthorAvatar name={author.githubHandle || author.displayName} avatarUrl={author.avatarUrl} size="xs" />
-          <span className="truncate font-mono text-[11.5px] font-medium text-[var(--studio-text-primary)] group-hover/author:text-[var(--studio-text-accent)] group-hover/author:underline">
-            {author.displayName}
-          </span>
-        </button>
-        {author.isStudioCreator ? (
-          <StudioCreatorBadge compact />
-        ) : (
-          <CreatorRankBadge rank={item.author_rank} compact />
-        )}
-      </div>
-
-      {author.profileUrl && (
-        <button
-          type="button"
-          onClick={() => onOpenExternal(author.profileUrl)}
-          title={authorTooltip}
-          className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-[var(--studio-text-muted)] transition-colors hover:bg-[var(--md-sys-color-surface-variant)] hover:text-[var(--studio-text-accent)]"
-        >
-          <ArrowUpRight size={12} />
-        </button>
-      )}
-    </div>
-  );
-}
-
 function CommunityCardActions({
   item,
   busyKey,
@@ -386,6 +315,7 @@ function CommunityCardActions({
   const activateKey = `activate:antigravity_plugin:${item.installed_pack_id || item.id}`;
   const cleanVer = (item.version ?? '').trim().replace(/^v/i, '');
   const sizeLabel = formatByteSize(item.size_bytes);
+  const count = formatCompactCount(item.downloads);
   const canActivate = Boolean(onActivate && item.installed_in_app && item.installed_pack_id && !item.has_update);
   const installActionLabel = item.has_update
     ? t('hostThemeUpdateBtn', { version: cleanVer || 'new' })
@@ -394,18 +324,17 @@ function CommunityCardActions({
       : s.hostThemeInstallBtn;
 
   return (
-    <div className="flex items-center justify-between gap-2">
+    <div className="flex flex-wrap items-center justify-between gap-2">
       <div
         title={sizeLabel ? `${s.hostThemeDownloadsLabel} · ${sizeLabel}` : s.hostThemeDownloadsLabel}
-        className="inline-flex min-w-0 items-center gap-1 text-[11.5px] text-[var(--studio-text-muted)]"
+        className="@container inline-flex min-w-14 flex-1 items-center gap-1 font-mono text-[11.5px] text-[var(--studio-text-muted)] tabular-nums"
       >
         <Download size={12} className="shrink-0 opacity-75" />
-        <span className="truncate font-mono tabular-nums">
-          {t('hostThemeDownloadsCount', { count: formatCompactCount(item.downloads ?? 0) })}
-        </span>
+        <span aria-hidden="true" className="@min-[112px]:hidden">{count}</span>
+        <span className="@max-[112px]:sr-only">{t('hostThemeDownloadsCount', { count })}</span>
       </div>
 
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="ml-auto flex shrink-0 items-center gap-1.5">
         <StudioButton
           size="xs"
           variant="outlined"
@@ -457,7 +386,7 @@ function resolveCommunityCardClass(selectionMode: boolean, selected: boolean, ac
 }
 
 /**
- * 社区主题广场卡片：版本更新感知 + 点击作者/主题直达 GitHub + 底部安装量与主操作均衡排布。
+ * 广场主题卡片支持按作者筛选、查看源码、安装和更新。
  */
 export const CommunityThemeCard: React.FC<CommunityThemeCardProps> = ({
   item,
@@ -503,14 +432,14 @@ export const CommunityThemeCard: React.FC<CommunityThemeCardProps> = ({
         />
       </div>
 
-      <div className={selectionMode ? 'pointer-events-none flex flex-1 flex-col justify-between gap-2.5 px-3.5 py-2.5' : 'flex flex-1 flex-col justify-between gap-2.5 px-3.5 py-2.5'}>
+      <div inert={selectionMode} className="flex flex-1 flex-col justify-between gap-2.5 px-3.5 py-2.5">
         {localized.description && (
           <p className="line-clamp-2 text-[12px] leading-relaxed text-[var(--studio-text-secondary)]">
             {localized.description}
           </p>
         )}
         <div className="space-y-2.5">
-          <AuthorIdentityRow item={item} onOpenExternal={onOpenExternal} onFilterByAuthor={onFilterByAuthor} />
+          <ThemeAuthorRow theme={item} onOpenExternal={onOpenExternal} onFilterByAuthor={onFilterByAuthor} />
           <CommunityCardActions item={item} busyKey={busyKey} onPreview={onPreview} onInstall={onInstall} onActivate={onActivate} />
         </div>
       </div>

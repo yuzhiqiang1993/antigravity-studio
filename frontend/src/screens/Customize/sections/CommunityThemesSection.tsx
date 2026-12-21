@@ -1,11 +1,11 @@
-import React, { useMemo } from 'react';
+import React from 'react';
 import type { CommunityThemeContributor, CommunityThemeItem } from '../../../types';
 import { useTranslation } from '../../../i18n';
 import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioInlineAlert } from '../../../components/ui/StudioInlineAlert';
 import { resolveLocalizedThemeText } from '../../../domain/theme/locale';
 import { CommunityThemeCard } from '../components/CommunityThemeCard';
-import { CreatorLeaderboardBar, type DiscoverSortMode } from '../components/CreatorLeaderboardBar';
+import { CreatorLeaderboardBar } from '../components/CreatorLeaderboardBar';
 import { communityBatchKey } from '../hooks/useThemeBatchSelection';
 import type { ThemeWorkbenchController } from '../workbench/hooks/useThemeWorkbench';
 
@@ -13,7 +13,6 @@ interface DiscoverThemesViewProps {
   communityThemes: CommunityThemeItem[];
   contributors: CommunityThemeContributor[];
   selectedAuthorId: string | null;
-  sortMode: DiscoverSortMode;
   submitUrl: string;
   hasAnyCommunity: boolean;
   loading: boolean;
@@ -24,7 +23,6 @@ interface DiscoverThemesViewProps {
   controller: ThemeWorkbenchController;
   onToggleSelect: (key: string) => void;
   onSelectAuthor: (authorId: string | null) => void;
-  onSortModeChange: (mode: DiscoverSortMode) => void;
   onRetry: () => void;
   onResetFilters: () => void;
 }
@@ -46,17 +44,6 @@ function SkeletonCards() {
       ))}
     </>
   );
-}
-
-function sortCommunityThemes(themes: CommunityThemeItem[], sortMode: DiscoverSortMode): CommunityThemeItem[] {
-  if (sortMode !== 'popular') return themes;
-  return [...themes].sort((a, b) => {
-    const dlDiff = (b.downloads ?? 0) - (a.downloads ?? 0);
-    if (dlDiff !== 0) return dlDiff;
-    const dualDiff = Number(b.has_light && b.has_dark) - Number(a.has_light && a.has_dark);
-    if (dualDiff !== 0) return dualDiff;
-    return (a.author_rank || 999) - (b.author_rank || 999);
-  });
 }
 
 function DiscoverThemesGrid({
@@ -116,26 +103,25 @@ function DiscoverThemesGrid({
 /** 主题广场展示社区主题和创作者榜。 */
 export const DiscoverThemesView: React.FC<DiscoverThemesViewProps> = (props) => {
   const {
-    communityThemes, contributors, selectedAuthorId, sortMode,
+    communityThemes, contributors, selectedAuthorId,
     submitUrl, hasAnyCommunity, loading, errorMsg, hasFilter, batchMode, selectedKeys, controller,
-    onToggleSelect, onSelectAuthor, onSortModeChange, onRetry, onResetFilters,
+    onToggleSelect, onSelectAuthor, onRetry, onResetFilters,
   } = props;
   const { s } = useTranslation();
 
-  const orderedCommunity = useMemo(() => sortCommunityThemes(communityThemes, sortMode), [communityThemes, sortMode]);
   const showSkeletons = loading && !hasAnyCommunity;
 
   return (
     <div className="space-y-2.5">
-      <CreatorLeaderboardBar
-        contributors={contributors}
-        selectedAuthorId={selectedAuthorId}
-        sortMode={sortMode}
-        submitUrl={submitUrl}
-        onSelectAuthor={onSelectAuthor}
-        onSortModeChange={onSortModeChange}
-        onOpenExternal={controller.openExternalUrl}
-      />
+      {!batchMode && (
+        <CreatorLeaderboardBar
+          contributors={contributors}
+          selectedAuthorId={selectedAuthorId}
+          submitUrl={submitUrl}
+          onSelectAuthor={onSelectAuthor}
+          onOpenExternal={controller.openExternalUrl}
+        />
+      )}
 
       {errorMsg && (
         <StudioInlineAlert
@@ -151,9 +137,9 @@ export const DiscoverThemesView: React.FC<DiscoverThemesViewProps> = (props) => 
         </StudioInlineAlert>
       )}
 
-      {orderedCommunity.length > 0 || showSkeletons ? (
+      {communityThemes.length > 0 || showSkeletons ? (
         <DiscoverThemesGrid
-          orderedCommunity={orderedCommunity}
+          orderedCommunity={communityThemes}
           selectedAuthorId={selectedAuthorId}
           showSkeletons={showSkeletons}
           batchMode={batchMode}

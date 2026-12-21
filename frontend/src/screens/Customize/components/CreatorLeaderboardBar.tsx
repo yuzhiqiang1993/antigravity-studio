@@ -1,9 +1,8 @@
 import React from 'react';
 import { clsx } from 'clsx';
-import { ArrowUpRight, Flame, Sparkles, Trophy, X } from 'lucide-react';
+import { ArrowUpRight, Trophy, X } from 'lucide-react';
 import type { CommunityThemeContributor } from '../../../types';
 import { useTranslation } from '../../../i18n';
-import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import {
   AuthorAvatar,
   CreatorRankBadge,
@@ -11,15 +10,11 @@ import {
   resolveThemeAuthorIdentity,
 } from './AuthorAvatar';
 
-export type DiscoverSortMode = 'featured' | 'popular';
-
 interface CreatorLeaderboardBarProps {
   contributors: CommunityThemeContributor[];
   selectedAuthorId: string | null;
-  sortMode: DiscoverSortMode;
   submitUrl: string;
   onSelectAuthor: (authorId: string | null) => void;
-  onSortModeChange: (mode: DiscoverSortMode) => void;
   onOpenExternal: (url: string) => void;
 }
 
@@ -41,8 +36,6 @@ function ContributorChip({
     authorUrl: contributor.url,
     authorAvatar: contributor.avatar_url,
   });
-  const isOfficial = Boolean(contributor.is_official || author.isStudioCreator);
-  const displayRank = isOfficial ? 0 : contributor.community_rank || contributor.rank;
   return (
     <div
       className={clsx(
@@ -58,11 +51,7 @@ function ContributorChip({
         title={s.hostThemeFilterByAuthorHint}
         className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 py-0.5 pr-1.5 text-left"
       >
-        {isOfficial ? (
-          <Sparkles size={11} className="shrink-0 text-amber-500" aria-label={s.hostThemeOfficialAuthorBadge} />
-        ) : (
-          <CreatorRankBadge rank={displayRank} compact />
-        )}
+        <CreatorRankBadge rank={contributor.community_rank} compact />
         <AuthorAvatar name={author.githubHandle || author.displayName} avatarUrl={author.avatarUrl} size="xs" />
         <span className="truncate font-mono text-[11.5px] font-medium">{author.displayName}</span>
         <span className="shrink-0 font-mono text-[10.5px] opacity-75">
@@ -91,19 +80,15 @@ function ContributorChip({
 export const CreatorLeaderboardBar: React.FC<CreatorLeaderboardBarProps> = ({
   contributors,
   selectedAuthorId,
-  sortMode,
   submitUrl,
   onSelectAuthor,
-  onSortModeChange,
   onOpenExternal,
 }) => {
   const { s } = useTranslation();
   if (contributors.length === 0) return null;
 
-  const orderedContributors = [
-    ...contributors.filter((c) => !c.is_official && c.id.toLowerCase() !== 'yuzhiqiang1993'),
-    ...contributors.filter((c) => c.is_official || c.id.toLowerCase() === 'yuzhiqiang1993'),
-  ];
+  const ranked = contributors.filter((c) => c.community_rank);
+  const creators = ranked.concat(contributors.filter((c) => !c.community_rank)).slice(0, 8);
 
   return (
     <div className="flex items-center justify-between gap-2.5 py-0.5">
@@ -114,7 +99,7 @@ export const CreatorLeaderboardBar: React.FC<CreatorLeaderboardBarProps> = ({
         </div>
 
         <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {orderedContributors.slice(0, 8).map((c) => {
+          {creators.map((c) => {
             const active = selectedAuthorId === c.id;
             return (
               <ContributorChip
@@ -136,18 +121,6 @@ export const CreatorLeaderboardBar: React.FC<CreatorLeaderboardBarProps> = ({
             <ArrowUpRight size={11} />
           </button>
         </div>
-      </div>
-
-      <div className="shrink-0">
-        <StudioSegmented<DiscoverSortMode>
-          size="xs"
-          value={sortMode}
-          onChange={onSortModeChange}
-          options={[
-            { value: 'featured', label: s.hostThemeSortFeatured, icon: <Sparkles size={11} /> },
-            { value: 'popular', label: s.hostThemeSortPopular, icon: <Flame size={11} /> },
-          ]}
-        />
       </div>
     </div>
   );

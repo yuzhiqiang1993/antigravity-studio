@@ -6,12 +6,7 @@ import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioIconButton } from '../../../components/ui/StudioIconButton';
 import { resolveLocalizedThemeText } from '../../../domain/theme/locale';
 import { parseHexColor, relativeLuminance } from '../../../theme/colorMath';
-import {
-  AuthorAvatar,
-  StudioCreatorBadge,
-  resolveThemeAuthorIdentity,
-  type ResolvedThemeAuthor,
-} from './AuthorAvatar';
+import { ThemeAuthorRow } from './ThemeAuthorRow';
 import { HostThemeApplyButton, type HostThemeApplyMode } from './HostThemeApplyButton';
 
 interface HostThemeCardProps {
@@ -241,6 +236,7 @@ function ThemeArtworkCover({
       {pack.cover_data_url ? (
         <img
           src={pack.cover_data_url}
+          loading="lazy"
           alt=""
           draggable={false}
           className="h-full w-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-[1.03]"
@@ -286,53 +282,6 @@ function ThemeArtworkCover({
   );
 }
 
-function PackAuthorStrip({
-  author,
-  onOpenExternal,
-}: {
-  author: ResolvedThemeAuthor;
-  onOpenExternal?: (url: string) => void;
-}) {
-  const { s } = useTranslation();
-  const canOpen = Boolean(author.profileUrl && onOpenExternal);
-
-  return (
-    <div className="flex items-center justify-between gap-2 rounded-xl bg-[var(--md-sys-color-surface-container-low)]/70 px-2.5 py-1.5">
-      <div className="flex min-w-0 items-center gap-1.5">
-        {canOpen ? (
-          <button
-            type="button"
-            onClick={() => onOpenExternal?.(author.profileUrl)}
-            title={s.hostThemeOpenAuthorProfile}
-            className="group/author flex min-w-0 cursor-pointer items-center gap-1.5 text-left"
-          >
-            <AuthorAvatar name={author.githubHandle || author.displayName} avatarUrl={author.avatarUrl} size="xs" />
-            <span className="truncate font-mono text-[11.5px] font-medium text-[var(--studio-text-primary)] group-hover/author:text-[var(--studio-text-accent)] group-hover/author:underline">
-              {author.displayName}
-            </span>
-          </button>
-        ) : (
-          <div className="flex min-w-0 items-center gap-1.5">
-            <AuthorAvatar name={author.githubHandle || author.displayName} avatarUrl={author.avatarUrl} size="xs" />
-            <span className="truncate font-mono text-[11.5px] font-medium text-[var(--studio-text-primary)]">{author.displayName}</span>
-          </div>
-        )}
-        {author.isStudioCreator && <StudioCreatorBadge compact />}
-      </div>
-      {canOpen && (
-        <button
-          type="button"
-          onClick={() => onOpenExternal?.(author.profileUrl)}
-          title={s.hostThemeOpenAuthorProfile}
-          className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-[var(--studio-text-muted)] transition-colors hover:bg-[var(--md-sys-color-surface-variant)] hover:text-[var(--studio-text-accent)]"
-        >
-          <ArrowUpRight size={12} />
-        </button>
-      )}
-    </div>
-  );
-}
-
 function HostThemeCardActions({
   pack,
   communityUpdate,
@@ -357,8 +306,8 @@ function HostThemeCardActions({
   const showActivatePrimary = Boolean(onActivateHostTheme) && (isInstalledPlugin || pack.installed_in_app) && !pack.has_update && !communityUpdate?.has_update;
 
   return (
-    <div className="flex items-center justify-between gap-2">
-      <div className="flex min-w-0 items-center gap-1">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex shrink-0 items-center gap-1">
         <StudioIconButton size="xs" icon={<Download size={13} />} tooltip={s.hostThemeExportArchive} disabled={Boolean(busyKey)} onClick={() => onExportArchive(pack)} />
         {Boolean(pack.directory) && (
           <StudioIconButton size="xs" icon={<FolderOpen size={13} />} tooltip={s.hostThemeRevealDir} onClick={() => onRevealDir(pack.directory)} />
@@ -368,7 +317,7 @@ function HostThemeCardActions({
         )}
       </div>
 
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="ml-auto flex shrink-0 items-center gap-1.5">
         <StudioButton size="xs" variant="outlined" loading={busyKey === openKey} disabled={Boolean(busyKey) && busyKey !== openKey} icon={<SlidersHorizontal size={12} />} onClick={() => onPreview(pack)}>
           {s.hostThemePreviewBtn}
         </StudioButton>
@@ -432,14 +381,6 @@ export const HostThemeCard: React.FC<HostThemeCardProps> = (props) => {
   const { pack, communityUpdate, selectionMode = false, selected = false, selectionDisabled = false, onToggleSelect, onPreview, onOpenExternal } = props;
   const { s, language } = useTranslation();
   const localized = resolveLocalizedThemeText(pack, language, pack.pack_id);
-  const author = resolveThemeAuthorIdentity({
-    authorName: pack.author_name,
-    authorGithub: communityUpdate?.author_github,
-    authorUrl: pack.author_url || communityUpdate?.author_url,
-    authorAvatar: communityUpdate?.author_avatar,
-    repository: pack.repository || communityUpdate?.repository,
-    uid: pack.uid || communityUpdate?.uid,
-  });
 
   return (
     <article
@@ -477,12 +418,12 @@ export const HostThemeCard: React.FC<HostThemeCardProps> = (props) => {
         />
       </div>
 
-      <div className={selectionMode ? 'pointer-events-none flex flex-1 flex-col justify-between gap-2.5 px-3.5 py-2.5' : 'flex flex-1 flex-col justify-between gap-2.5 px-3.5 py-2.5'}>
+      <div inert={selectionMode} className="flex flex-1 flex-col justify-between gap-2.5 px-3.5 py-2.5">
         {localized.description && (
           <p className="line-clamp-2 text-[12px] leading-relaxed text-[var(--studio-text-secondary)]">{localized.description}</p>
         )}
         <div className="space-y-2.5">
-          {author.displayName && <PackAuthorStrip author={author} onOpenExternal={onOpenExternal} />}
+          <ThemeAuthorRow theme={pack} community={communityUpdate} onOpenExternal={onOpenExternal} />
           <HostThemeCardActions {...props} />
         </div>
       </div>

@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react';
 import { clsx } from 'clsx';
-import { Sparkles } from 'lucide-react';
-import { useTranslation } from '../../../i18n';
 
-const STUDIO_CREATOR_GITHUB = 'yuzhiqiang1993';
+const LEGACY_STUDIO_GITHUB = 'yuzhiqiang1993';
 const GITHUB_HANDLE_RE = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/i;
 
 export interface ResolvedThemeAuthor {
@@ -11,7 +9,6 @@ export interface ResolvedThemeAuthor {
   githubHandle: string;
   avatarUrl: string;
   profileUrl: string;
-  isStudioCreator: boolean;
 }
 
 export function extractGitHubHandle(rawUrl?: string): string {
@@ -30,7 +27,7 @@ function extractHandleFromUid(uid?: string): string {
 }
 
 /**
- * 统一解析主题作者的 GitHub 用户名、真实头像、主页链接及是否为 Studio 作者本人提交。
+ * 统一解析主题作者的 GitHub 用户名、头像与主页链接。
  */
 export function resolveThemeAuthorIdentity(input: {
   authorName?: string;
@@ -48,7 +45,7 @@ export function resolveThemeAuthorIdentity(input: {
     extractGitHubHandle(input.authorUrl) ||
     extractGitHubHandle(input.repository) ||
     extractHandleFromUid(input.uid) ||
-    (isLegacyOfficial ? STUDIO_CREATOR_GITHUB : '');
+    (isLegacyOfficial ? LEGACY_STUDIO_GITHUB : '');
 
   const displayName = githubHandle ? `@${githubHandle}` : rawName;
   const avatarUrl =
@@ -63,25 +60,7 @@ export function resolveThemeAuthorIdentity(input: {
     githubHandle,
     avatarUrl,
     profileUrl,
-    isStudioCreator: githubHandle.toLowerCase() === STUDIO_CREATOR_GITHUB,
   };
-}
-
-export function StudioCreatorBadge({ compact = false }: { compact?: boolean }) {
-  const { s } = useTranslation();
-  return (
-    <span
-      className={clsx(
-        'inline-flex shrink-0 items-center gap-0.5 rounded-full border font-semibold',
-        'border-amber-500/40 bg-gradient-to-r from-amber-500/15 via-orange-400/12 to-amber-500/15 text-amber-700',
-        'dark:border-amber-400/35 dark:text-amber-300',
-        compact ? 'px-1.5 py-0 text-[10px] leading-[17px]' : 'px-2 py-0.5 text-[10px] leading-none',
-      )}
-    >
-      <Sparkles size={10} className="shrink-0" />
-      <span>{s.hostThemeOfficialAuthorBadge}</span>
-    </span>
-  );
 }
 
 const AVATAR_PALETTES = [

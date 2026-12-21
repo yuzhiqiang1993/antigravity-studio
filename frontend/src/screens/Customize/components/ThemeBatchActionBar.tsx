@@ -56,12 +56,12 @@ function BatchSelectionControls({
         onClick={onToggleSelectAll}
         className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] px-2.5 py-1 text-[12px] font-medium text-[var(--studio-text-primary)] transition-colors hover:border-[var(--md-sys-color-primary)] disabled:cursor-not-allowed disabled:opacity-50"
       >
-        {allSelected && totalSelectable > 0 ? (
+        {allSelected ? (
           <CheckSquare size={13} className="text-[var(--studio-text-accent)]" />
         ) : (
           <Square size={13} className="text-[var(--studio-text-muted)]" />
         )}
-        <span>{s.hostThemeBatchSelectAll}</span>
+        <span>{allSelected ? s.hostThemeBatchDeselectPage : s.hostThemeBatchSelectAll}</span>
       </button>
 
       {mode === 'discover' && installableCount > 0 && onSelectInstallable && (

@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { ThemeMark, ThemeMarks } from '../domain/theme/gallery';
 import type {
   CommunityThemeCatalog,
   EditableThemePack,
@@ -30,6 +31,8 @@ interface ThemeWorkbenchState {
   catalogLoading: boolean;
   communityCatalog: CommunityThemeCatalog | null;
   communityLoading: boolean;
+  themeMarks: ThemeMarks;
+  toggleThemeMark: (key: string, mark: ThemeMark) => boolean;
   isOpen: boolean;
   draft: ThemeDraftSnapshot | null;
   undoStack: ThemeDraftSnapshot[];
@@ -57,6 +60,80 @@ interface ThemeWorkbenchState {
   setStrongContrast: (enabled: boolean) => void;
   setStageShowWallpaper: (show: boolean) => void;
   setFullscreenPreview: (open: boolean) => void;
+}
+
+const THEME_MARKS_KEY = 'studio:theme_marks:v1';
+
+function readThemeMarks(): ThemeMarks {
+  try {
+    const marks = JSON.parse(window.localStorage.getItem(THEME_MARKS_KEY) ?? '{}');
+    return marks && typeof marks === 'object' && !Array.isArray(marks) ? marks : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveThemeMark(key: string, flags: ThemeMarks[string]): boolean {
+  const themeMarks = { ...useThemeWorkbenchStore.getState().themeMarks };
+  if (flags.liked || flags.saved || flags.sync?.liked || flags.sync?.saved) themeMarks[key] = flags;
+  else delete themeMarks[key];
+  try {
+    window.localStorage.setItem(THEME_MARKS_KEY, JSON.stringify(themeMarks));
+  } catch {
+    return false;
+  }
+  useThemeWorkbenchStore.setState({ themeMarks });
+  return true;
+}
+
+const syncingMarks = new Set<string>();
+
+/** 每款主题的每个动作串行提交。连点时只追到最新意图，失败留待下次刷新。 */
+async function syncThemeMark(uid: string, mark: ThemeMark) {
+  const key = `${uid}:${mark}`;
+  if (syncingMarks.has(key)) return;
+  syncingMarks.add(key);
+  const { getState, setState } = useThemeWorkbenchStore;
+  try {
+    while (getState().themeMarks[uid]?.sync?.[mark] === 'pending') {
+      const active = Boolean(getState().themeMarks[uid][mark]);
+      try {
+        const counts = await StudioApi.setCommunityThemeReaction(uid, mark === 'liked' ? 'like' : 'favorite', active);
+        const catalog = getState().communityCatalog;
+        if (catalog) {
+          const themes = catalog.themes.map((item) => item.uid === uid && (item.reactions?.revision ?? -1) <= counts.revision
+            ? { ...item, reactions: counts } : item);
+          setState({ communityCatalog: { ...catalog, themes } });
+        }
+      } catch {
+        if (Boolean(getState().themeMarks[uid]?.[mark]) !== active) continue;
+        break;
+      }
+      const flags = getState().themeMarks[uid];
+      if (Boolean(flags?.[mark]) !== active) continue;
+      const sync = { ...flags.sync };
+      if (active) sync[mark] = 'synced';
+      else delete sync[mark];
+      if (!saveThemeMark(uid, { ...flags, sync })) break;
+    }
+  } finally {
+    syncingMarks.delete(key);
+  }
+}
+
+function toggleThemeMark(key: string, mark: ThemeMark): boolean {
+  const { themeMarks, communityCatalog } = useThemeWorkbenchStore.getState();
+  const flags = { ...themeMarks[key] };
+  const community = communityCatalog?.themes.find((item) => item.uid === key);
+  if (flags[mark]) delete flags[mark];
+  else flags[mark] = true;
+  // 旧版的纯本机标记不自动上传。已经同步过的标记即使离线撤销也要保留待办。
+  if (flags.sync?.[mark] || (flags[mark] && community?.reactions)) {
+    flags.sync = { ...flags.sync, [mark]: 'pending' };
+  }
+  if (!saveThemeMark(key, flags)) return false;
+  if (community?.reactions && flags.sync?.[mark] === 'pending') void syncThemeMark(key, mark);
+  return true;
 }
 
 const MAX_UNDO_STEPS = 30;
@@ -273,8 +350,21 @@ async function runFetchCommunityCatalog(
     try {
       const snapshot = await StudioApi.listCommunityThemes(force);
       if (!communityGuard.isCurrent(token)) return get().communityCatalog;
-      set({ communityCatalog: snapshot, communityLoading: false });
-      return snapshot;
+      const current = new Map(get().communityCatalog?.themes.map((item) => [item.uid, item.reactions]));
+      const themes = snapshot.themes.map((item) => {
+        const newer = current.get(item.uid);
+        return newer && newer.revision > (item.reactions?.revision ?? -1) ? { ...item, reactions: newer } : item;
+      });
+      const communityCatalog = { ...snapshot, themes };
+      set({ communityCatalog, communityLoading: false });
+      const marks = get().themeMarks;
+      for (const item of themes) {
+        if (!item.uid || !item.reactions) continue;
+        const sync = marks[item.uid]?.sync;
+        if (sync?.liked === 'pending') void syncThemeMark(item.uid, 'liked');
+        if (sync?.saved === 'pending') void syncThemeMark(item.uid, 'saved');
+      }
+      return communityCatalog;
     } catch (err) {
       if (!communityGuard.isCurrent(token)) return get().communityCatalog;
       console.error('[useThemeWorkbenchStore] listCommunityThemes failed:', err);
@@ -296,6 +386,8 @@ export const useThemeWorkbenchStore = create<ThemeWorkbenchState>((set, get) => 
   communityCatalog: null,
   communityLoading: false,
   ...INITIAL_WORKBENCH_FIELDS,
+  themeMarks: readThemeMarks(),
+  toggleThemeMark,
 
   fetchCatalog: (options) => runFetchCatalog(set, get, options?.syncCommunity ?? true),
   refreshCatalogIfLoaded: async () => {

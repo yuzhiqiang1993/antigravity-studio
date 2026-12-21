@@ -80,25 +80,26 @@ export const CustomizeScreen: React.FC<CustomizeScreenProps> = ({ onRefresh = ()
     void fetchCatalog();
   }, [fetchCatalog]);
 
-  if (workbenchOpen) {
-    return <ThemeWorkbench controller={workbench} />;
-  }
-
   return (
-    <div className="flex h-full flex-col overflow-hidden bg-transparent text-[var(--md-sys-color-on-background)] select-none">
-      <HostEnhanceHeader activeTab={activeTab} onSelectTab={setActiveTab} />
+    <>
+      {workbenchOpen && <ThemeWorkbench controller={workbench} />}
+      <React.Activity mode={workbenchOpen ? 'hidden' : 'visible'}>
+        <div className="flex h-full flex-col overflow-hidden bg-transparent text-[var(--md-sys-color-on-background)] select-none">
+          <HostEnhanceHeader activeTab={activeTab} onSelectTab={setActiveTab} />
 
-      <div ref={tabContentRef} className="@container min-h-0 flex-1 overflow-y-auto px-4 pt-3.5 pb-12 sm:px-6 lg:px-8">
-        <div className="w-full">
-          {activeTab === 'host' && (
-            <HostSettingsSection config={activeConfig} onConfigureHostPath={openHostPathDialog} />
-          )}
-          {activeTab === 'themes' && <HostThemesSection controller={workbench} />}
-          {activeTab === 'experiments' && <HostDeveloperModeCard config={activeConfig} />}
+          <div ref={tabContentRef} className="@container min-h-0 flex-1 overflow-y-auto px-4 pt-3.5 pb-12 sm:px-6 lg:px-8">
+            <div className="w-full">
+              {activeTab === 'host' && (
+                <HostSettingsSection config={activeConfig} onConfigureHostPath={openHostPathDialog} />
+              )}
+              {activeTab === 'themes' && <HostThemesSection controller={workbench} />}
+              {activeTab === 'experiments' && <HostDeveloperModeCard config={activeConfig} />}
+            </div>
+          </div>
+
+          {hostPathDialog}
         </div>
-      </div>
-
-      {hostPathDialog}
-    </div>
+      </React.Activity>
+    </>
   );
 };
