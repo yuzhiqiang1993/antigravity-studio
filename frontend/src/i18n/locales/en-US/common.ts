@@ -444,7 +444,7 @@ export const EN_COMMON = {
   commonSaving: "Saving...",
   noticePinUpdated: "Pin state updated",
   noticeCleanAccountsNone: "No invalid accounts to clean",
-  noticeSwitchPartial: "Account switched, but some app updates are incomplete. Check the account after starting or restarting the app.",
+  noticeSwitchPartial: "Studio’s primary account changed. Some apps are still unconfirmed. Check the signed-in account after starting or restarting them.",
   sessionsJustNow: "Just now",
   sessionsMinutesAgo: "$count min ago",
   sessionsHoursAgo: "$count h ago",

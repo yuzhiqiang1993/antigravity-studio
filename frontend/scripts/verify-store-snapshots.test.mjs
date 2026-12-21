@@ -87,12 +87,13 @@ test('活动日志自动滚动写入失败时将原始错误交给界面', async
 
 test('重复确认只切号一次，后续刷新失败不会把已提交的切号改报失败', async () => {
   const gate = deferred();
-  const results = [];
+  const results = [], messages = [];
   let confirm, switches = 0, refreshes = 0;
   function Harness() {
     confirm = useAccountDialogMutations({
       accountToSwitch: { id: 'target' }, switchingAccountId: null,
-      beginSwitchFeedback: () => 1, finishSwitchFeedback: (_account, _id, _message, kind) => results.push(kind),
+      beginSwitchFeedback: () => 1,
+      finishSwitchFeedback: (_account, _id, message, kind) => { results.push(kind); messages.push(message); },
       setSwitchingAccountId() {}, setShowSwitchModal() {}, setAccountToSwitch() {},
       refreshHostActiveEmails: async () => {}, refreshServingState: async () => {},
       onRefresh() { if (++refreshes === 1) throw new Error('refresh failed'); },
@@ -115,6 +116,29 @@ test('重复确认只切号一次，后续刷新失败不会把已提交的切�
     await confirm({});
     assert.deepEqual(results, ['SUCCESS', 'ERROR']);
     assert.equal(refreshes, 2);
+    StudioApi.syncOfficialModels = async () => {};
+    StudioApi.switchAccount = async () => ({
+      primaryAccountUpdated: true, overallStatus: 'WARNING', ide: target, appCli: { status: 'PENDING_RESTART' },
+      targets: { app: { status: 'PENDING_RESTART' } },
+    });
+    await confirm({ restartApp: true });
+    assert.equal(results.at(-1), 'WARNING', 'App 运行账号未确认时不能报切号成功');
+    assert.equal(messages.at(-1), ZH_DICT.accountsSwitchAppPending);
+    StudioApi.switchAccount = async () => ({
+      primaryAccountUpdated: true, overallStatus: 'WARNING', ide: target, appCli: { status: 'CONFIGURED' },
+      targets: { app: { status: 'FAILED', actualEmail: 'old@example.com' } },
+    });
+    await confirm({ restartApp: true });
+    assert.equal(results.at(-1), 'WARNING');
+    assert.equal(messages.at(-1), ZH_DICT.accountsSwitchAppMismatch);
+    assert.doesNotMatch(messages.at(-1), /old@example.com/);
+    StudioApi.switchAccount = async () => ({
+      primaryAccountUpdated: false, overallStatus: 'ERROR', ide: target, appCli: { status: 'FAILED' },
+      targets: { shared_file: { status: 'FAILED' }, system: { status: 'FAILED' } },
+    });
+    await confirm({ restartApp: true });
+    assert.equal(results.at(-1), 'ERROR');
+    assert.equal(messages.at(-1), ZH_DICT.accountsSwitchSharedFailed);
   } finally {
     useNotificationStore.getState().reset();
   }
