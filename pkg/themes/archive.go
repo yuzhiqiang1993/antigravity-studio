@@ -314,10 +314,6 @@ func ExportPackToDirectory(packDir, destRoot, packID string) (model.ThemeExportT
 		return model.ThemeExportToAppResult{}, err
 	}
 	targetDir := filepath.Join(destRoot, cleanID)
-	overwritten := false
-	if _, err := os.Stat(targetDir); err == nil {
-		overwritten = true
-	}
 
 	stagingDir, err := os.MkdirTemp(destRoot, ".theme-export-*")
 	if err != nil {
@@ -331,7 +327,11 @@ func ExportPackToDirectory(packDir, destRoot, packID string) (model.ThemeExportT
 	if err := ensurePluginManifest(stagingDir, cleanID, report.Manifest); err != nil {
 		return model.ThemeExportToAppResult{}, err
 	}
-	if err := replaceDirectoryAtomically(stagingDir, targetDir); err != nil {
+	overwritten, err := writeHostThemePlugin(stagingDir, targetDir, func(existing model.ThemePackManifest) bool {
+		// local/<目录名> 可由不同的个人作品独立生成，不能用它确认导出来源。
+		return isCommunityPack(existing) && existing.UID == report.Manifest.UID
+	})
+	if err != nil {
 		return model.ThemeExportToAppResult{}, err
 	}
 	return model.ThemeExportToAppResult{
@@ -422,6 +422,29 @@ func ensurePluginManifest(dir, packID string, manifest model.ThemePackManifest) 
 		return err
 	}
 	return os.WriteFile(manifestPath, append(raw, '\n'), 0o600)
+}
+
+// writeHostThemePlugin 仅在确认目标为可替换的纯主题时备份并覆盖，新建时直接重命名。
+func writeHostThemePlugin(stagingDir, targetDir string, canReplace func(model.ThemePackManifest) bool) (bool, error) {
+	info, err := os.Lstat(targetDir)
+	if os.IsNotExist(err) {
+		return false, os.Rename(stagingDir, targetDir)
+	}
+	if err != nil {
+		return false, err
+	}
+	id := filepath.Base(targetDir)
+	if !info.IsDir() || !IsPureThemePluginDir(targetDir) {
+		return false, fmt.Errorf("插件目录 %q 不是纯主题目录，已拒绝覆盖", id)
+	}
+	existing, _, err := readManifest(targetDir, id)
+	if err != nil {
+		return false, err
+	}
+	if !canReplace(existing) {
+		return false, fmt.Errorf("插件目录 %q 已被占用，请换个目录名", id)
+	}
+	return true, replaceDirectoryAtomically(stagingDir, targetDir)
 }
 
 func replaceDirectoryAtomically(stagingDir, targetDir string) error {

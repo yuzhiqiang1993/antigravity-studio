@@ -14,6 +14,10 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
+func isCommunityPack(manifest model.ThemePackManifest) bool {
+	return manifest.UID != "" && !strings.HasPrefix(manifest.UID, "local/")
+}
+
 // LoadEditableDirectory 读取本地目录的完整主题包与壁纸预览 DataURL 映射，供主题工坊编辑与热预览。
 func LoadEditableDirectory(packDir, source, packID string) (model.EditableThemePack, error) {
 	manifest, warnings, err := readManifest(packDir, packID)

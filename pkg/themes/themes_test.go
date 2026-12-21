@@ -246,6 +246,57 @@ func TestPackInstallLoadAndExportRoundTrip(t *testing.T) {
 	}
 }
 
+func TestThemeExportRejectsConflictingPlugins(t *testing.T) {
+	const id = "ocean"
+	source := filepath.Join(t.TempDir(), id)
+	writeSampleThemePack(t, source)
+	manifest := []byte(`{"name":"ocean","studioUid":"alice/ocean","version":"1.1.0"}`)
+	if err := os.WriteFile(filepath.Join(source, "plugin.json"), manifest, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, uid    string
+		mixed, allow bool
+	}{
+		{"mixed plugin", "alice/ocean", true, false},
+		{"different author", "bob/ocean", false, false},
+		{"unknown origin", "", false, false},
+		{"same origin", "alice/ocean", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			target := filepath.Join(root, id)
+			writeSampleThemePack(t, target)
+			file := filepath.Join(target, "plugin.json")
+			before := []byte(`{"name":"ocean","studioUid":"` + tc.uid + `","version":"1.0.0"}`)
+			if err := os.WriteFile(file, before, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if tc.mixed {
+				if err := os.Mkdir(filepath.Join(target, "skills"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			res, err := themes.ExportPackToDirectory(source, root, id)
+			if (err == nil) != tc.allow || res.Overwritten != tc.allow {
+				t.Errorf("unexpected overwrite=%v, err=%v", res.Overwritten, err)
+			}
+			want := before
+			if tc.allow {
+				want = manifest
+			}
+			if got, err := os.ReadFile(file); err != nil || !bytes.Equal(got, want) {
+				t.Error("导出后目标清单不符")
+			}
+			if tc.mixed {
+				if _, err := os.Stat(filepath.Join(target, "skills")); err != nil {
+					t.Fatal("原有功能插件被覆盖")
+				}
+			}
+		})
+	}
+}
+
 func TestStudioCommunityUpgradeOnlyReplacesSameOrigin(t *testing.T) {
 	const slug = "antigravity-studio"
 	uid, _, id := themes.BuildCanonicalThemeIdentity("yuzhiqiang1993", slug)
