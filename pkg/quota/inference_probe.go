@@ -3,6 +3,7 @@ package quota
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
@@ -210,7 +211,13 @@ func (f *Fetcher) probeAccountInference(ctx context.Context, client *http.Client
 		if drainErr != nil {
 			return string(data), resp.StatusCode, drainErr
 		}
-		return string(data), resp.StatusCode, nil
+		body := string(data)
+		if strings.Contains(body, `"error"`) {
+			if raw, code := probeStreamError(body); code != 0 {
+				return raw, code, nil
+			}
+		}
+		return body, resp.StatusCode, nil
 	}
 
 	// 非 2xx 只保留有界的原始错误片段，保留用于判别超限的额外字节。
@@ -219,6 +226,41 @@ func (f *Fetcher) probeAccountInference(ctx context.Context, client *http.Client
 		return "", resp.StatusCode, err
 	}
 	return string(data), resp.StatusCode, nil
+}
+
+// HTTP 200 可能在流内返回结构化错误。只解析完整事件的错误对象，避免把模型生成的文本判为封禁。
+func probeStreamError(body string) (string, int) {
+	for frame := range strings.SplitSeq(strings.ReplaceAll(body, "\r\n", "\n"), "\n\n") {
+		var data []string
+		for line := range strings.SplitSeq(frame, "\n") {
+			if value, ok := strings.CutPrefix(line, "data:"); ok {
+				data = append(data, strings.TrimSpace(value))
+			}
+		}
+		if len(data) == 0 {
+			continue
+		}
+		payload := strings.Join(data, "\n")
+		var envelope struct {
+			Error    json.RawMessage `json:"error"`
+			Response struct {
+				Error json.RawMessage `json:"error"`
+			} `json:"response"`
+		}
+		if json.Unmarshal([]byte(payload), &envelope) != nil {
+			continue
+		}
+		for _, raw := range []json.RawMessage{envelope.Error, envelope.Response.Error} {
+			var detail struct {
+				Code int `json:"code"`
+			}
+			if len(raw) > 0 && json.Unmarshal(raw, &detail) == nil &&
+				(detail.Code == http.StatusForbidden || detail.Code == http.StatusBadRequest) {
+				return `{"error":` + string(raw) + `}`, detail.Code
+			}
+		}
+	}
+	return "", 0
 }
 
 func (q *quotaFetch) runStage4InferenceProbe(ctx context.Context) (*model.AccountQuotaSnapshot, error) {

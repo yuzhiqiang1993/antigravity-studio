@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -171,6 +172,67 @@ func TestCheckAccountAvailabilityFastPathAvailableAndInconclusive(t *testing.T) 
 	}
 }
 
+func TestAvailabilityProbeErrorClassification(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		code int
+		body string
+		want model.AvailabilityProbeStatus
+	}{
+		{"stream suspension", 200, "event: error\r\ndata: " + `{"error":{"code":403,"details":[{"reason":"TOS_VIOLATION"}]}}` + "\r\n\r\n", model.AvailabilityProbeSuspended},
+		{"nested verification", 200, "data: " + `{"response":{"error":{"code":403,"details":[{"reason":"VALIDATION_REQUIRED"}]}}}` + "\n\n", model.AvailabilityProbeVerificationRequired},
+		{"incomplete event", 200, "data: " + `{"error":{"code":403,"message":"TOS_VIOLATION"}}` + "\n", model.AvailabilityProbeInconclusive},
+		{"model only", 403, `{"error":{"code":403,"status":"PERMISSION_DENIED","message":"You do not have access to this model"}}`, model.AvailabilityProbeInconclusive},
+		{"generated text", 200, "data: " + `{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"TOS_VIOLATION"}]}}]}` + "\n\n", model.AvailabilityProbeAvailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			accounts, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			acc := seedHealthyUltraAccount(t, accounts, "probe", "probe@example.com")
+			fetcher := NewFetcher(nil, nil, network.NewRegistry(), probeTestUserAgent)
+			fetcher.clientRegistry.GlobalAPIClient().Transport = quotaRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: tc.code, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+			})
+			ref := NewRefresher(fetcher, accounts, nil)
+			result, err := ref.CheckAccountAvailability(t.Context(), acc)
+			if err != nil || result.Status != tc.want {
+				t.Fatalf("探测结果 %v, %v，期望 %s", result, err, tc.want)
+			}
+			snap, _ := accounts.GetQuotaSnapshot(acc.ID)
+			stored, _ := accounts.GetAccount(t.Context(), acc.ID)
+			if stored.IsSuspended() != (tc.want == model.AvailabilityProbeSuspended) || snap.IsForbidden != (tc.want == model.AvailabilityProbeSuspended || tc.want == model.AvailabilityProbeVerificationRequired) {
+				t.Fatalf("探测和持久化状态不一致，status=%s forbidden=%t", stored.Status, snap.IsForbidden)
+			}
+		})
+	}
+}
+
+func TestAvailabilityProbeExcludesConcurrentRefresh(t *testing.T) {
+	accounts, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	acc := seedHealthyUltraAccount(t, accounts, "probe", "probe@example.com")
+	fetcher := NewFetcher(nil, nil, network.NewRegistry(), probeTestUserAgent)
+	ref := NewRefresher(fetcher, accounts, nil)
+	ctx := t.Context()
+	fetcher.clientRegistry.GlobalAPIClient().Transport = quotaRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path != "/v1internal:streamGenerateContent" {
+			t.Fatal("独立检测还未完成，同号后台刷新就开始了")
+		}
+		if snap, err := ref.RefreshAccountIfDue(ctx, acc, time.Nanosecond); snap != nil || err != nil {
+			t.Fatalf("同号后台刷新应跳过，结果 %v, %v", snap, err)
+		}
+		return &http.Response{StatusCode: http.StatusForbidden, Body: io.NopCloser(strings.NewReader(`{"error":{"code":403,"message":"TOS_VIOLATION"}}`))}, nil
+	})
+	result, err := ref.CheckAccountAvailability(ctx, acc)
+	if err != nil || result.Status != model.AvailabilityProbeSuspended || ref.RefreshState(acc.ID, time.Minute, time.Now()).IsRefreshing {
+		t.Fatalf("检测未正确结束，结果 %v，错误 %v", result, err)
+	}
+}
+
 func TestCheckAccountAvailabilityFastPathValidationRequired(t *testing.T) {
 	valBody := `{"error":{"code":403,"message":"Verify your account to continue.","status":"PERMISSION_DENIED","details":[{"reason":"VALIDATION_REQUIRED","metadata":{"validation_url":"https://accounts.google.com/v3/signin/continue?plt=xyz"}}]}}`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -223,7 +285,8 @@ func TestCheckAccountAvailabilitySuspendedAccountRecovery(t *testing.T) {
 	defer server.Close()
 	t.Setenv(network.EnvCloudCodeURL, server.URL)
 
-	accStore, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
+	paths := store.NewAppDataPaths(t.TempDir())
+	accStore, err := store.NewAccountStore(paths)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,6 +314,42 @@ func TestCheckAccountAvailabilitySuspendedAccountRecovery(t *testing.T) {
 	if gotAcc.Status != model.AccountStatusActive || gotAcc.LastErrorMessage != nil {
 		t.Fatalf("expected recovered ACTIVE account, got %+v", gotAcc)
 	}
+	for _, status := range []model.AccountStatus{model.AccountStatusExpired, model.AccountStatusActive} {
+		t.Run(status, func(t *testing.T) {
+			// 401 会保留之前的封禁原因，重新登录也可能只留下封禁快照。
+			var reason *string
+			if status == model.AccountStatusExpired {
+				reason = &tosMsg
+			}
+			if err := accStore.MarkAccountStatus(acc.ID, status, reason); err != nil {
+				t.Fatal(err)
+			}
+			if err := accStore.SaveQuotaSnapshot(acc.ID, model.AccountQuotaSnapshot{AccountID: acc.ID, IsForbidden: true, ErrorMessage: &tosMsg}); err != nil {
+				t.Fatal(err)
+			}
+			res, err := refresher.CheckAccountAvailability(t.Context(), acc)
+			got, _ := accStore.GetAccount(t.Context(), acc.ID)
+			if err != nil || res.Status != model.AvailabilityProbeAvailable || !res.RestoredFromSuspension || got.Status != model.AccountStatusActive || got.LastErrorMessage != nil {
+				t.Fatalf("复核成功后仍残留旧状态或未报告恢复，结果 %v，账号 %s，错误 %v", res, got.Status, err)
+			}
+		})
+	}
+	t.Run("write failure", func(t *testing.T) {
+		if err := accStore.MarkAccountStatus(acc.ID, model.AccountStatusError, &tosMsg); err != nil {
+			t.Fatal(err)
+		}
+		path := paths.AccountsFile()
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+		res, err := refresher.CheckAccountAvailability(t.Context(), acc)
+		if err == nil && res.Status == model.AvailabilityProbeAvailable {
+			t.Fatal("账号落盘失败仍报告已可用")
+		}
+	})
 }
 
 func TestRefreshWithProbeStage4ValidationRequired(t *testing.T) {

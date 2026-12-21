@@ -165,6 +165,9 @@ func (r *Refresher) CheckAccountAvailability(ctx context.Context, account model.
 	}
 
 	snap, outcome, restored, err := r.RefreshAccountSinceWithProbe(WithInferenceProbe(ctx), latest, time.Now())
+	if err != nil && (snap != nil || ctx.Err() != nil) {
+		return nil, err
+	}
 	return buildAvailabilityCheckResultFromRefresh(latest, snap, outcome, restored, err), nil
 }
 
@@ -261,11 +264,12 @@ func (r *Refresher) commitDirectAvailabilityOutcome(
 		}
 		r.emitQuotaUpdated(account.ID, account.Profile.Email, &snap)
 	case model.AvailabilityProbeAvailable:
-		if account.Status == model.AccountStatusExpired &&
-			(account.LastErrorMessage == nil || IsStoredCredentialFailure(*account.LastErrorMessage)) {
-			if r.accountStore.MarkAccountStatus(account.ID, model.AccountStatusActive, nil) == nil {
-				r.emitAccountStatusChanged()
-			}
+		changed, err := r.restoreVerifiedAccount(account)
+		if err != nil {
+			return nil, err
+		}
+		if changed {
+			r.emitAccountStatusChanged()
 		}
 	}
 	return res, nil

@@ -14,6 +14,7 @@ import { useConfigStore } from '../src/stores/useConfigStore.ts';
 import { useUsageStore } from '../src/stores/useUsageStore.ts';
 import { useModelStore } from '../src/stores/useModelStore.ts';
 import { useAccountStore, isSameAccountRecord } from '../src/stores/useAccountStore.ts';
+import { resolveAccountAnomaly, toUiModel } from '../src/domain/quota/types.ts';
 import { useEgressRegionStore } from '../src/stores/useEgressRegionStore.ts';
 import { useNetworkStatusStore } from '../src/stores/useNetworkStatusStore.ts';
 import { NetworkMetricsCard, resolveOverallVisual } from '../src/components/network/NetworkStatusPopoverSections.tsx';
@@ -961,6 +962,71 @@ test('useAccountStore refreshQuotas skips visual spin and failure marks for acco
     StudioApi.getQuotas = origGetQuotas;
     StudioApi.getAccounts = origGetAccounts;
   }
+});
+
+test('批量检测跳过已封禁账号，不显示等待其他账号的刷新动画', async () => {
+  const batch = deferred();
+  const accounts = [{ id: 'a', status: 'ACTIVE' }, { id: 'b', status: 'ERROR', last_error_message: 'TOS_VIOLATION' }];
+  const state = useAccountStore.getState;
+  useAccountStore.setState({ accounts, quotas: {} });
+  StudioApi.refreshQuotas = () => batch.promise;
+  StudioApi.getAccounts = async () => accounts;
+  StudioApi.getQuotas = async () => ({});
+  const refresh = state().refreshQuotas(true);
+  const busy = [...state().refreshingAccountIds];
+  batch.resolve({ a: { accountId: 'a', success: true }, b: { accountId: 'b', skipped: true } });
+  await refresh;
+  assert.deepEqual(busy, ['a']);
+});
+
+test('服务检测可用后，即使没有解封标记和事件，卡片也立即清除旧限制', async () => {
+  const account = { id: 'a', status: 'ACTIVE' };
+  const old = { accountId: 'a', fetchedAt: 1, isForbidden: true, errorMessage: 'VALIDATION_REQUIRED' };
+  const state = useAccountStore.getState;
+  useAccountStore.setState({ accounts: [account], quotas: { a: old } });
+  StudioApi.checkAccountAvailability = async () => ({ accountId: 'a', status: 'available', checkedAt: 3 });
+  StudioApi.getQuotas = async () => ({ a: { accountId: 'a', fetchedAt: 2, isForbidden: false } });
+  StudioApi.getAccounts = async () => [account];
+  await state().checkAccountAvailability('a');
+  assert.equal(resolveAccountAnomaly(toUiModel(state().accounts[0]), state().quotas.a, ZH_DICT)?.kind, undefined);
+});
+
+test('探测完成后的回读不能复用探测前的请求，旧请求晚到也不能覆盖新状态', async () => {
+  const pending = deferred();
+  const account = { id: 'a', status: 'ACTIVE' };
+  const old = { accountId: 'a', fetchedAt: 1, isForbidden: false };
+  const latest = { ...old, isForbidden: true, errorMessage: 'TOS_VIOLATION' };
+  const state = useAccountStore.getState;
+  useAccountStore.setState({ accounts: [account], quotas: { a: old } });
+  let reads = 0;
+  StudioApi.getQuotas = async () => ++reads === 1 ? pending.promise : { a: latest };
+  StudioApi.getAccounts = async () => [{ ...account, status: 'ERROR', last_error_message: latest.errorMessage }];
+  StudioApi.checkAccountAvailability = async () => ({ accountId: 'a', status: 'suspended', checkedAt: 2 });
+  const prior = state().fetchQuotas();
+  await Promise.resolve();
+  const check = state().checkAccountAvailability('a');
+  await new Promise((resolve) => setImmediate(resolve));
+  const visible = state().quotas.a.isForbidden;
+  pending.resolve({ a: old });
+  await Promise.all([prior, check]);
+  assert.equal(visible, true, '旧请求未返回时就应看到封禁状态');
+  assert.equal(state().quotas.a.isForbidden, true);
+  assert.equal(reads, 2);
+});
+
+test('另一账号更新列表不能阻止单号探测后同步已恢复的账号', async () => {
+  const state = useAccountStore.getState;
+  const account = { id: 'a', status: 'ACTIVE' };
+  const previous = { ...account, status: 'ERROR', last_error_message: 'TOS_VIOLATION' };
+  useAccountStore.setState({ accounts: [previous], quotas: { a: { accountId: 'a', isForbidden: true, fetchedAt: 1 } } });
+  StudioApi.refreshAccountQuota = async () => {
+    state().applyAccountList([previous, { id: 'b', status: 'ACTIVE' }]);
+    return { accountId: 'a', success: true, probeStatus: 'available', fetchedAt: 2 };
+  };
+  StudioApi.getQuotas = async () => ({ a: { accountId: 'a', fetchedAt: 2, isForbidden: false } });
+  StudioApi.getAccounts = async () => [account, { id: 'b', status: 'ACTIVE' }];
+  await state().refreshAccountQuota('a', true);
+  assert.equal(resolveAccountAnomaly(toUiModel(state().accounts[0]), state().quotas.a, ZH_DICT)?.kind, undefined);
 });
 
 test('useAccountStore forwards checkAvailability option and deduplicates availability checks', async () => {

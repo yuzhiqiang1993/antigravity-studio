@@ -228,7 +228,7 @@ func hasValidationChallengeMarker(body string) bool {
 		"captcha",
 		"security",
 		"unauthorized_client",
-		"permission_denied",
+		"does not have a valid license",
 		"google.com/accounts",
 		"unsupported_location",
 		"user_location_not_supported",

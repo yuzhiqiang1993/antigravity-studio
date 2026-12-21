@@ -292,7 +292,17 @@ function AccountMaintenanceDialogs({
   mutations: AccountDialogMutations;
   s: AccountsDialogsHostProps['view']['s'];
 }) {
-  const anomalyTarget = dialogs.showAnomalyModal ? dialogs.accountForAnomaly : null;
+  const anomalyTarget = dialogs.showAnomalyModal
+    ? storeCtx.accounts.find((acc) => acc.id === dialogs.accountForAnomaly?.id)
+    : undefined;
+  const anomaly = anomalyTarget ? resolveAccountAnomaly(toUiModel(anomalyTarget), storeCtx.quotas[anomalyTarget.id], s) : null;
+  const { showAnomalyModal, setShowAnomalyModal, setAccountForAnomaly } = dialogs;
+  React.useEffect(() => {
+    if (showAnomalyModal && !anomaly) {
+      setShowAnomalyModal(false);
+      setAccountForAnomaly(null);
+    }
+  }, [showAnomalyModal, anomaly, setShowAnomalyModal, setAccountForAnomaly]);
   const resetTarget = dialogs.showBankedResetModal ? dialogs.accountForBankedReset : null;
   const refreshConfirmTarget = dialogs.refreshConfirmTarget;
   const noteTarget = dialogs.noteEditorTarget;
@@ -302,22 +312,9 @@ function AccountMaintenanceDialogs({
   if (!anomalyTarget && !resetTarget && !refreshConfirmTarget && !noteAccount) return null;
   return (
     <>
-      {anomalyTarget && (
+      {anomalyTarget && anomaly && (
         <AccountAnomalyDialog
-          anomaly={
-            resolveAccountAnomaly(
-              toUiModel(anomalyTarget),
-              storeCtx.quotas[anomalyTarget.id],
-              s,
-            ) || {
-              kind: 'error',
-              badgeLabel: s.accountsAnomalyBadge,
-              title: s.accountsAnomalyTitle,
-              summary: s.accountsAnomalyErrorSummary,
-              rawError: anomalyTarget.last_error_message || s.accountsAnomalyUnknown,
-              suggestion: s.accountsAnomalyGenericSuggestion,
-            }
-          }
+          anomaly={anomaly}
           accountEmail={anomalyTarget.profile?.email || anomalyTarget.id}
           onDismiss={() => {
             dialogs.setShowAnomalyModal(false);

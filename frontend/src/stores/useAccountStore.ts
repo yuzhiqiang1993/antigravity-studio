@@ -134,19 +134,23 @@ const createQuotaSnapshotActions = (
   'fetchQuotas' | 'fetchQuotaRefreshStates' | 'applyQuotaRefreshState' | 'applyQuotaSnapshot'
 > => {
   return {
-    fetchQuotas: () => {
-      if (runtime.quotaReadTask) return runtime.quotaReadTask;
+    fetchQuotas: (force = false) => {
+      if (!force && runtime.quotaReadTask) return runtime.quotaReadTask;
       const startEpoch = runtime.epoch;
       const quotasAtRead = get().quotas;
-      runtime.quotaReadTask = Promise.resolve().then(() => StudioApi.getQuotas()).then((quotas) => {
-        if (runtime.epoch === startEpoch) set((state) => mergeQuotaSnapshots(state, quotas, quotasAtRead));
+      // 探测后必须读取提交后的快照，较早发起的读取不得覆盖新结果或清掉新任务。
+      const task = Promise.resolve().then(() => StudioApi.getQuotas()).then((quotas) => {
+        if (runtime.epoch === startEpoch && runtime.quotaReadTask === task) {
+          set((state) => mergeQuotaSnapshots(state, quotas, quotasAtRead));
+        }
       }).catch((error) => {
         // Cache reads are best-effort; transport failure must never erase the last snapshot.
         console.error('[useAccountStore] fetchQuotas error:', error);
       }).finally(() => {
-        if (runtime.epoch === startEpoch) runtime.quotaReadTask = null;
+        if (runtime.quotaReadTask === task) runtime.quotaReadTask = null;
       });
-      return runtime.quotaReadTask;
+      runtime.quotaReadTask = task;
+      return task;
     },
 
     fetchQuotaRefreshStates: async () => {

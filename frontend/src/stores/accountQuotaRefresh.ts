@@ -125,12 +125,9 @@ function createCheckAvailabilityAction(
     const task = Promise.resolve()
       .then(() => StudioApi.checkAccountAvailability(accountId))
       .then(async (result) => {
-        if (
-          runtime.epoch === startEpoch &&
-          result.status !== 'inconclusive' &&
-          (result.status !== 'available' || result.restoredFromSuspension)
-        ) {
-          await Promise.all([get().fetchQuotas(), get().fetchAccounts()]);
+        // 复核可用也可能清掉验证、地区限制或旧凭据错误，不能只看解封标记。
+        if (runtime.epoch === startEpoch) {
+          await Promise.all([get().fetchQuotas(true), get().fetchAccounts()]);
         }
         return result;
       })
@@ -195,7 +192,7 @@ export const createQuotaRefreshActions = (
           : buildFailedQuotaRefreshResult(get().accounts, ids[index], result.reason);
       });
       if (runtime.epoch === startEpoch && Object.values(results).some((item) => !item?.skipped)) {
-        await Promise.all([get().fetchQuotas(), get().fetchAccounts()]);
+        await Promise.all([get().fetchQuotas(true), get().fetchAccounts()]);
       }
       return results;
     }).finally(() => {
@@ -217,7 +214,7 @@ export const createQuotaRefreshActions = (
     const startEpoch = runtime.epoch;
     return trackAccountRefresh(runtime, runtime.singleTasks, accountId, async () => {
       const snapshotAtStart = get().quotas[accountId];
-      const accountsAtStart = get().accounts;
+      const accountAtStart = get().accounts.find((account) => account.id === accountId);
       const rawResult = checkAvailability === undefined
         ? await StudioApi.refreshAccountQuota(accountId)
         : await StudioApi.refreshAccountQuota(accountId, checkAvailability);
@@ -228,10 +225,10 @@ export const createQuotaRefreshActions = (
           Boolean(currentSnap) &&
           currentSnap !== snapshotAtStart &&
           currentSnap.fetchedAt >= result.fetchedAt;
-        const accountsAlreadyPushed = get().accounts !== accountsAtStart;
+        const accountsAlreadyPushed = get().accounts.find((account) => account.id === accountId) !== accountAtStart;
         const followUps: Promise<unknown>[] = [];
-        if (!quotaAlreadyPushed) followUps.push(get().fetchQuotas());
-        if (!accountsAlreadyPushed) followUps.push(get().fetchAccounts());
+        if (result.probeStatus || !quotaAlreadyPushed) followUps.push(get().fetchQuotas(true));
+        if (result.probeStatus || !accountsAlreadyPushed) followUps.push(get().fetchAccounts());
         if (followUps.length > 0) await Promise.all(followUps);
       }
       return result;
