@@ -66,43 +66,26 @@ func (s *Service) SyncInstalledHostThemeLabels() {
 	}
 }
 
+func (s *Service) discoverPlugins() bool {
+	cfg := s.Config.ReadOnlySnapshot()
+	return cfg == nil || cfg.ThemeProfile.IsDiscoverAppPluginsEnabled()
+}
+
 // ListThemes 扫描并返回所有可用主题包轻量摘要（不含壁纸二进制内容）。
 func (s *Service) ListThemes() model.ThemeCatalogSnapshot {
 	themesDir := s.Paths.ThemesDir()
 	pluginsDir := s.Paths.AntigravityPluginsDir()
-	discoverPlugins := true
-	if s.Config != nil {
-		discoverPlugins = s.Config.Get().ThemeProfile.IsDiscoverAppPluginsEnabled()
-	}
-	if discoverPlugins {
-		_, _ = themes.SyncInstalledHostLabels(pluginsDir, s.hostLocaleTag())
-	}
-
+	discoverPlugins := s.discoverPlugins()
 	studioLocale := s.studioLocaleTag()
-	packs, warnings := themes.ScanEmbeddedPresets()
-	presetI18nByID := make(map[string]map[string]model.ThemeLocaleEntry, len(packs))
-	for i := range packs {
-		if len(packs[i].I18n) > 0 {
-			presetI18nByID[strings.ToLower(packs[i].PackID)] = packs[i].I18n
-		}
-		themes.LocalizePackSummary(&packs[i], studioLocale)
-	}
 	hostState := s.readHostActiveState()
-	localPacks, localWarnings := themes.ScanRoot(themesDir, model.ThemeSourcePack)
-	for i := range localPacks {
-		themes.LocalizePackSummary(&localPacks[i], studioLocale)
-	}
+	packs := []model.ThemePackSummary{}
+	var warnings []string
 	installedByID := make(map[string]model.ThemePackSummary)
 	installedByUID := make(map[string]model.ThemePackSummary)
 	if discoverPlugins {
+		_, _ = themes.SyncInstalledHostLabels(pluginsDir, s.hostLocaleTag())
 		pluginPacks, pluginWarnings := themes.ScanRoot(pluginsDir, model.ThemeSourceAntigravityPlugin)
 		for i := range pluginPacks {
-			if len(pluginPacks[i].I18n) == 0 {
-				if presetI18n, ok := presetI18nByID[strings.ToLower(pluginPacks[i].PackID)]; ok {
-					pluginPacks[i].I18n = themes.CloneThemeI18n(presetI18n)
-					_, _ = themes.SyncPackHostLabelsForLocale(pluginPacks[i].Directory, s.hostLocaleTag(), presetI18n, true)
-				}
-			}
 			pluginPacks[i].InstalledInApp = true
 			activeMode := themes.PackActiveHostMode(pluginPacks[i], hostState)
 			pluginPacks[i].ActiveInHost = activeMode != ""
@@ -116,19 +99,15 @@ func (s *Service) ListThemes() model.ThemeCatalogSnapshot {
 		packs = append(packs, pluginPacks...)
 		warnings = append(warnings, pluginWarnings...)
 	}
-	matchInstalled := func(p *model.ThemePackSummary) {
-		uid := themes.NormalizeThemeUID(p.UID)
-		if uid != "" {
-			if inst, ok := installedByUID[uid]; ok {
-				p.InstalledInApp = true
-				p.InstalledVersion = inst.Version
-				p.HasUpdate = themes.CompareThemeVersions(p.Version, inst.Version) > 0
-				p.ActiveInHost = inst.ActiveInHost
-				p.ActiveHostMode = inst.ActiveHostMode
-				return
-			}
+	localPacks, localWarnings := themes.ScanRoot(themesDir, model.ThemeSourcePack)
+	for i := range localPacks {
+		p := &localPacks[i]
+		themes.LocalizePackSummary(p, studioLocale)
+		inst, ok := installedByUID[themes.NormalizeThemeUID(p.UID)]
+		if !ok {
+			inst, ok = installedByID[strings.ToLower(p.PackID)]
 		}
-		if inst, ok := installedByID[strings.ToLower(p.PackID)]; ok {
+		if ok {
 			p.InstalledInApp = true
 			p.InstalledVersion = inst.Version
 			p.HasUpdate = themes.CompareThemeVersions(p.Version, inst.Version) > 0
@@ -136,19 +115,8 @@ func (s *Service) ListThemes() model.ThemeCatalogSnapshot {
 			p.ActiveHostMode = inst.ActiveHostMode
 		}
 	}
-	for i := range packs {
-		if packs[i].Source == model.ThemeSourcePreset {
-			matchInstalled(&packs[i])
-		}
-	}
-	for i := range localPacks {
-		matchInstalled(&localPacks[i])
-	}
 	packs = append(packs, localPacks...)
 	warnings = append(warnings, localWarnings...)
-	if packs == nil {
-		packs = []model.ThemePackSummary{}
-	}
 	return model.ThemeCatalogSnapshot{
 		Packs:                 packs,
 		StudioThemesDir:       themesDir,
@@ -170,30 +138,20 @@ func (s *Service) GetActiveTheme(resolvedMode string) model.ActiveThemePayload {
 	if profile.Source == model.ThemeSourceBuiltin || profile.PackID == "" {
 		return model.ActiveThemePayload{Found: false}
 	}
-	if profile.Source == model.ThemeSourcePreset {
-		return themes.LoadEmbeddedPresetActivePayload(
-			profile.PackID,
-			profile.ThemeLabel,
-			profile.ThemeID,
-			resolvedMode,
-			profile.IsWallpaperEnabled(),
-			profile.WallpaperOpacity,
-		)
-	}
 	if profile.Source == model.ThemeSourceAntigravityPlugin && !profile.IsDiscoverAppPluginsEnabled() {
 		return model.ActiveThemePayload{
 			Found:          false,
 			FallbackReason: "已关闭 Antigravity 插件主题自动发现",
 		}
 	}
-	packDir, err := s.resolvePackDirectory(profile.Source, profile.PackID)
+	source, packDir, err := s.resolvePack(profile.Source, profile.PackID, profile.IsDiscoverAppPluginsEnabled())
 	if err != nil {
 		return model.ActiveThemePayload{Found: false, FallbackReason: err.Error()}
 	}
 	return themes.LoadActivePayload(
 		packDir,
-		profile.Source,
-		profile.PackID,
+		source,
+		filepath.Base(packDir),
 		profile.ThemeLabel,
 		profile.ThemeID,
 		resolvedMode,
@@ -230,43 +188,26 @@ func (s *Service) PackDirectory(sourceDir, outputPath string) (model.ThemePackAc
 	return themes.PackDirectory(trimmed, strings.TrimSpace(outputPath))
 }
 
-// ExportPackArchive 将内置精选、本地主题包或发现的插件主题导出打包为 .agtheme 文件。
+// ExportPackArchive 将本地主题包或发现的插件主题导出打包为 .agtheme 文件。
 func (s *Service) ExportPackArchive(source, packID, outputPath string) (model.ThemePackActionResult, error) {
-	if strings.EqualFold(strings.TrimSpace(source), model.ThemeSourcePreset) {
-		return themes.PackEmbeddedPreset(packID, strings.TrimSpace(outputPath))
-	}
-	packDir, err := s.resolvePackDirectory(source, packID)
+	_, packDir, err := s.resolvePack(source, packID, s.discoverPlugins())
 	if err != nil {
 		return model.ThemePackActionResult{}, err
 	}
 	return themes.PackDirectory(packDir, strings.TrimSpace(outputPath))
 }
 
-// ExportToAntigravity 将 Studio 精选或本地主题包复制导出到 ~/.gemini/config/plugins/<packID>。
+// ExportToAntigravity 将 Studio 本地主题包复制导出到 ~/.gemini/config/plugins/<packID>。
 func (s *Service) ExportToAntigravity(source, packID string) (model.ThemeExportToAppResult, error) {
 	normSource := strings.ToLower(strings.TrimSpace(source))
 	if normSource == model.ThemeSourceAntigravityPlugin {
 		return model.ThemeExportToAppResult{}, errors.New("该主题已位于 Antigravity 插件目录中，无需重复导出")
 	}
 	if normSource == model.ThemeSourcePreset {
-		res, err := themes.ExportEmbeddedPresetToDirectoryForLocale(packID, s.Paths.AntigravityPluginsDir(), s.hostLocaleTag())
-		if err != nil {
-			return model.ThemeExportToAppResult{}, err
-		}
-		s.reportCommunityInstallAsync("yuzhiqiang1993/"+res.PackID, res.PackID)
-		s.notifyChanged()
-		return res, nil
+		return model.ThemeExportToAppResult{}, errors.New("该主题已移至社区，请从主题广场安装")
 	}
 	if normSource == "" {
 		normSource = model.ThemeSourcePack
-		if _, err := s.resolvePackDirectory(model.ThemeSourcePack, packID); err != nil && themes.IsEmbeddedPreset(packID) {
-			res, presetErr := themes.ExportEmbeddedPresetToDirectoryForLocale(packID, s.Paths.AntigravityPluginsDir(), s.hostLocaleTag())
-			if presetErr != nil {
-				return model.ThemeExportToAppResult{}, presetErr
-			}
-			s.notifyChanged()
-			return res, nil
-		}
 	}
 	packDir, err := s.resolvePackDirectory(normSource, packID)
 	if err != nil {
@@ -351,12 +292,11 @@ func (s *Service) ApplyTheme(req model.ApplyThemeRequest) (model.AppConfig, erro
 		if req.PackID != nil {
 			next.PackID = *req.PackID
 			if req.Source == nil && strings.TrimSpace(next.PackID) != "" {
-				if _, err := s.resolvePackDirectory(model.ThemeSourcePack, next.PackID); err == nil {
-					next.Source = model.ThemeSourcePack
-				} else if themes.IsEmbeddedPreset(next.PackID) {
-					next.Source = model.ThemeSourcePreset
-				} else {
-					next.Source = model.ThemeSourcePack
+				next.Source = model.ThemeSourcePack
+				if strings.EqualFold(strings.TrimSpace(next.PackID), themes.LegacyStudioPackID) {
+					if _, err := s.resolvePackDirectory(next.Source, next.PackID); err != nil {
+						next.Source = model.ThemeSourcePreset
+					}
 				}
 			}
 		}
@@ -368,17 +308,25 @@ func (s *Service) ApplyTheme(req model.ApplyThemeRequest) (model.AppConfig, erro
 		}
 		next = model.NormalizeThemeProfileConfig(next)
 		if next.Source != model.ThemeSourceBuiltin {
-			payload, err := s.resolveVariantForApply(next, cfg.ThemeMode)
+			source, dir, err := s.resolvePack(next.Source, next.PackID, next.IsDiscoverAppPluginsEnabled())
 			if err != nil {
+				// 旧配置未安装对应插件时，仍允许调整色板、模式和发现开关。
+				if next.Source == model.ThemeSourcePreset && req.Source == nil && req.PackID == nil {
+					cfg.ThemeProfile = next
+					return nil
+				}
 				return err
 			}
+			payload := themes.LoadActivePayload(dir, source, filepath.Base(dir), next.ThemeLabel, next.ThemeID, cfg.ThemeMode, false, nil)
 			if !payload.Found {
 				return fmt.Errorf("主题包 %q 中未找到可用主题", next.PackID)
 			}
-			if next.ThemeLabel == "" {
+			migrated := source != next.Source || payload.PackID != next.PackID
+			next.Source, next.PackID = source, payload.PackID
+			if migrated || next.ThemeLabel == "" {
 				next.ThemeLabel = payload.Variant.Label
 			}
-			if next.ThemeID == "" {
+			if migrated || next.ThemeID == "" {
 				next.ThemeID = payload.Variant.ID
 			}
 		}
@@ -387,19 +335,26 @@ func (s *Service) ApplyTheme(req model.ApplyThemeRequest) (model.AppConfig, erro
 	})
 }
 
-func (s *Service) resolveVariantForApply(profile model.ThemeProfileConfig, themeMode string) (model.ActiveThemePayload, error) {
-	if profile.Source == model.ThemeSourcePreset {
-		payload := themes.LoadEmbeddedPresetActivePayload(profile.PackID, profile.ThemeLabel, profile.ThemeID, themeMode, false, nil)
-		if !payload.Found {
-			return payload, fmt.Errorf("未找到内置精选主题 %q", profile.PackID)
+// resolvePack 兼容旧版精选主题引用，以及社区升级后已移除的旧插件目录。仅解析本机文件。
+func (s *Service) resolvePack(source, packID string, discover bool) (string, string, error) {
+	source = strings.ToLower(strings.TrimSpace(source))
+	packID = strings.TrimSpace(packID)
+	if source != model.ThemeSourcePreset {
+		dir, err := s.resolvePackDirectory(source, packID)
+		if err == nil || source != model.ThemeSourceAntigravityPlugin || packID != themes.LegacyStudioPackID {
+			return source, dir, err
 		}
-		return payload, nil
 	}
-	packDir, err := s.resolvePackDirectory(profile.Source, profile.PackID)
-	if err != nil {
-		return model.ActiveThemePayload{}, err
+	if !discover {
+		return "", "", errors.New("已关闭 Antigravity 插件主题自动发现")
 	}
-	return themes.LoadActivePayload(packDir, profile.Source, profile.PackID, profile.ThemeLabel, profile.ThemeID, themeMode, false, nil), nil
+	if strings.EqualFold(packID, themes.LegacyStudioPackID) {
+		root := s.Paths.AntigravityPluginsDir()
+		if id, ok := themes.FindStudioPluginID(root); ok {
+			return model.ThemeSourceAntigravityPlugin, filepath.Join(root, id), nil
+		}
+	}
+	return "", "", fmt.Errorf("未找到已安装的主题 %q，请从主题广场安装", packID)
 }
 
 func (s *Service) resolvePackDirectory(source, packID string) (string, error) {
@@ -436,30 +391,24 @@ func (s *Service) notifyChanged() {
 
 // GetEditablePack 读取指定主题包的完整编辑结构与壁纸 DataURL 映射，供主题工坊实时调校。
 func (s *Service) GetEditablePack(source, packID string) (model.EditableThemePack, error) {
-	normSource := strings.ToLower(strings.TrimSpace(source))
-	if normSource == model.ThemeSourcePreset {
-		pack, err := themes.LoadEditableEmbeddedPreset(packID)
-		if err != nil {
-			return model.EditableThemePack{}, err
-		}
-		themes.LocalizeEditablePack(&pack, s.studioLocaleTag(), nil)
-		return pack, nil
-	}
-	packDir, err := s.resolvePackDirectory(normSource, packID)
+	normSource, packDir, err := s.resolvePack(source, packID, s.discoverPlugins())
 	if err != nil {
 		return model.EditableThemePack{}, err
 	}
-	pack, err := themes.LoadEditableDirectory(packDir, normSource, strings.TrimSpace(packID))
+	pack, err := themes.LoadEditableDirectory(packDir, normSource, filepath.Base(packDir))
 	if err != nil {
 		return model.EditableThemePack{}, err
+	}
+	if strings.EqualFold(strings.TrimSpace(source), model.ThemeSourcePreset) {
+		pack.ReadOnly = true
 	}
 	themes.LocalizeEditablePack(&pack, s.studioLocaleTag(), nil)
 	return pack, nil
 }
 
-// ListPresetWallpapers 返回内置精选包自带的动态 SVG 壁纸目录，供主题工坊自由混搭。
+// ListPresetWallpapers 兼容旧版主题工坊，始终返回空列表。
 func (s *Service) ListPresetWallpapers() []model.PresetWallpaperOption {
-	return themes.ListPresetWallpapers()
+	return []model.PresetWallpaperOption{}
 }
 
 // PreviewLocalWallpaper 对用户选中的本地图片/SVG 做完整安全校验并返回预览 DataURL。
@@ -470,10 +419,12 @@ func (s *Service) PreviewLocalWallpaper(filePath string) (model.PickedThemeWallp
 // SaveDraftPack 将工坊草稿原子保存至 Antigravity 插件目录或 Studio 本地主题库。
 func (s *Service) SaveDraftPack(req model.SaveThemePackDraftRequest) (model.ThemePackActionResult, error) {
 	sourceDir := ""
-	if req.SourceType != "" && req.SourceType != model.ThemeSourcePreset && req.SourcePackID != "" {
-		if dir, err := s.resolvePackDirectory(req.SourceType, req.SourcePackID); err == nil {
-			sourceDir = dir
+	if req.SourceType != "" && req.SourcePackID != "" {
+		_, dir, err := s.resolvePack(req.SourceType, req.SourcePackID, s.discoverPlugins())
+		if err != nil && strings.EqualFold(strings.TrimSpace(req.SourceType), model.ThemeSourcePreset) {
+			return model.ThemePackActionResult{}, err
 		}
+		sourceDir = dir
 	}
 	destRoot := s.Paths.ThemesDir()
 	if strings.EqualFold(strings.TrimSpace(req.Target), model.ThemeSourceAntigravityPlugin) {

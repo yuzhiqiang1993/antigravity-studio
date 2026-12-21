@@ -198,25 +198,11 @@ func SaveDraftPack(destThemesRoot, sourceDir string, req model.SaveThemePackDraf
 }
 
 func seedDraftAssets(stagingDir, sourceDir string, req model.SaveThemePackDraftRequest) error {
-	if req.SourceType == model.ThemeSourcePreset && IsEmbeddedPreset(req.SourcePackID) {
-		if err := copyEmbeddedAssetsOnly(req.SourcePackID, stagingDir); err != nil {
-			return err
-		}
-	} else if sourceDir != "" {
-		if err := copyLocalAssetsOnly(sourceDir, stagingDir); err != nil {
-			return err
-		}
+	if len(req.PresetWallpapers) != 0 {
+		return errors.New("已移除内置壁纸，请重新选择本地图片")
 	}
-	for relSrc, presetKey := range req.PresetWallpapers {
-		parts := strings.SplitN(strings.TrimSpace(presetKey), "/", 2)
-		if len(parts) != 2 || !IsEmbeddedPreset(parts[0]) {
-			return fmt.Errorf("无效的精选壁纸引用: %s", presetKey)
-		}
-		_, data, err := readEmbeddedWallpaper(parts[0], parts[1])
-		if err != nil {
-			return fmt.Errorf("读取精选壁纸 %s 失败: %w", presetKey, err)
-		}
-		if err := writeContainedAsset(stagingDir, relSrc, data); err != nil {
+	if sourceDir != "" {
+		if err := copyLocalAssetsOnly(sourceDir, stagingDir); err != nil {
 			return err
 		}
 	}
@@ -264,16 +250,6 @@ func decodeAndValidateInlineWallpaper(relSrc, dataURL string) ([]byte, error) {
 		return nil, fmt.Errorf("校验处理后的壁纸 %s 失败: %w", relSrc, err)
 	}
 	return raw, nil
-}
-
-func copyEmbeddedAssetsOnly(packID, dstDir string) error {
-	root := path.Join("presets", SanitizePackID(packID))
-	return walkEmbeddedPackFiles(root, func(slashRel string, data []byte) error {
-		if !strings.HasPrefix(slashRel, "assets/") {
-			return nil
-		}
-		return writeContainedAsset(dstDir, slashRel, data)
-	})
 }
 
 func copyLocalAssetsOnly(srcDir, dstDir string) error {

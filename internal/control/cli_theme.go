@@ -103,14 +103,14 @@ func (c *cliContext) cmdThemeCommunityInstall(args []string) int {
 
 func (c *cliContext) cmdThemeActivate(args []string) int {
 	fs := newQuietFlagSet("theme activate")
-	source := fs.String("source", "", "主题来源: antigravity_plugin | preset | pack（留空自动识别）")
+	source := fs.String("source", "", "主题来源: antigravity_plugin | pack（留空自动识别）")
 	mode := fs.String("mode", "", "双模式主题激活偏好: light | dark")
 	pos, err := parseInterspersedFlags(fs, args)
 	if err != nil {
 		return c.emitFlagError(err)
 	}
 	if len(pos) == 0 {
-		return c.emitArgError("用法: studioctl theme activate [--source antigravity_plugin|preset|pack] [--mode light|dark] <pack_id>")
+		return c.emitArgError("用法: studioctl theme activate [--source antigravity_plugin|pack] [--mode light|dark] <pack_id>")
 	}
 	return postAndEmit(c, pathThemesActivate, themeActivateHostRequest{
 		Source: strings.TrimSpace(*source),
@@ -219,7 +219,7 @@ func (c *cliContext) cmdThemeApply(args []string) int {
 	fs := newQuietFlagSet("theme apply")
 	mode := fs.String("mode", "", "主题模式: system | light | dark")
 	palette := fs.String("palette", "", "内置色板: white | red | green | blue")
-	source := fs.String("source", "", "主题来源: builtin | preset | pack | antigravity_plugin")
+	source := fs.String("source", "", "主题来源: builtin | pack | antigravity_plugin")
 	packID := fs.String("pack", "", "外部主题包 ID")
 	label := fs.String("label", "", "主题显示标签（支持深浅同 label 自动配对）")
 	themeID := fs.String("theme-id", "", "指定主题变体 ID")
@@ -267,13 +267,13 @@ func (c *cliContext) cmdThemeApply(args []string) int {
 
 func (c *cliContext) cmdThemeExportApp(args []string) int {
 	fs := newQuietFlagSet("theme export-app")
-	source := fs.String("source", "", "主题来源: pack | preset（留空则优先本地包并自动兼容精选包）")
+	source := fs.String("source", "", "主题来源: pack（Studio 本地主题包）")
 	pos, err := parseInterspersedFlags(fs, args)
 	if err != nil {
 		return c.emitFlagError(err)
 	}
 	if len(pos) == 0 {
-		return c.emitArgError("用法: studioctl theme export-app [--source pack|preset] <pack_id>")
+		return c.emitArgError("用法: studioctl theme export-app [--source pack] <pack_id>")
 	}
 	return postAndEmit(c, pathThemesExportApp, themeExportAppRequest{
 		Source: strings.TrimSpace(*source),

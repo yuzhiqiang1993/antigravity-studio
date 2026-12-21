@@ -58,8 +58,8 @@ func TestThemeManagerDiscoveryApplyAndUninstallReset(t *testing.T) {
 	}
 
 	snap := mgr.ListThemes()
-	if len(snap.Packs) != 3 {
-		t.Fatalf("expected 3 packs (1 curated + 1 local + 1 plugin), got %d", len(snap.Packs))
+	if len(snap.Packs) != 2 {
+		t.Fatalf("expected 2 packs (1 plugin + 1 local), got %d", len(snap.Packs))
 	}
 
 	srcPack := model.ThemeSourcePack
@@ -85,23 +85,18 @@ func TestThemeManagerDiscoveryApplyAndUninstallReset(t *testing.T) {
 		t.Fatalf("expected uninstall of non-local plugin theme to fail")
 	}
 
-	// 关闭插件发现开关后仅保留内置精选主题，不再返回 Antigravity 插件主题
+	// 卸载本地包并关闭插件发现后应为空列表
 	discoverOff := false
 	if _, err := mgr.ApplyTheme(model.ApplyThemeRequest{DiscoverAppPlugins: &discoverOff}); err != nil {
 		t.Fatalf("disable discover_app_plugins failed: %v", err)
 	}
 	remaining := mgr.ListThemes().Packs
-	if len(remaining) != 1 {
-		t.Fatalf("expected 1 curated preset pack remaining, got %d", len(remaining))
-	}
-	for _, p := range remaining {
-		if p.Source != model.ThemeSourcePreset {
-			t.Fatalf("unexpected non-preset pack %q (%s) after disabling plugin discovery", p.PackID, p.Source)
-		}
+	if remaining == nil || len(remaining) != 0 {
+		t.Fatalf("expected empty theme list, got %#v", remaining)
 	}
 }
 
-func TestThemeManagerCuratedPresetsApplyAndExport(t *testing.T) {
+func TestThemeManagerLegacyStudioPreset(t *testing.T) {
 	paths := store.NewAppDataPaths(t.TempDir())
 	cfgStore, err := store.NewConfigStore(paths)
 	if err != nil {
@@ -118,40 +113,77 @@ func TestThemeManagerCuratedPresetsApplyAndExport(t *testing.T) {
 		},
 	}
 
-	// 不显式传 source 时应自动匹配内置精选主题
 	packID := "antigravity-studio"
-	cfg, err := mgr.ApplyTheme(model.ApplyThemeRequest{PackID: &packID})
-	if err != nil {
-		t.Fatalf("ApplyTheme curated preset failed: %v", err)
+	src := model.ThemeSourcePreset
+	if err := cfgStore.Update(func(cfg *model.AppConfig) error {
+		cfg.ThemeProfile = model.ThemeProfileConfig{Source: src, PackID: packID, ThemeID: packID + "-dark"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
-	if cfg.ThemeProfile.Source != model.ThemeSourcePreset {
-		t.Fatalf("expected resolved source preset, got %q", cfg.ThemeProfile.Source)
+	if w := mgr.ListPresetWallpapers(); w == nil || len(w) != 0 {
+		t.Fatalf("expected empty wallpaper list, got %#v", w)
 	}
-
-	light := mgr.GetActiveTheme("light")
-	dark := mgr.GetActiveTheme("dark")
-	if !light.Found || light.Variant.Mode != "light" || light.Wallpaper == nil {
-		t.Fatalf("expected antigravity-studio light wallpaper, got: %+v", light)
+	if active := mgr.GetActiveTheme("dark"); active.Found || active.FallbackReason == "" {
+		t.Fatalf("expected fallback without installed plugin: %+v", active)
 	}
-	if !dark.Found || dark.Variant.Mode != "dark" || dark.Wallpaper == nil {
-		t.Fatalf("expected antigravity-studio dark wallpaper, got: %+v", dark)
+	for _, source := range []string{"", src} {
+		if _, err := mgr.ExportToAntigravity(source, packID); err == nil {
+			t.Fatal("unexpected export from removed preset")
+		}
 	}
-
-	exported, err := mgr.ExportToAntigravity("", "antigravity-studio")
-	if err != nil {
-		t.Fatalf("ExportToAntigravity preset failed: %v", err)
+	if _, err := mgr.ApplyTheme(model.ApplyThemeRequest{PackID: &packID}); err == nil {
+		t.Fatal("unexpected implicit preset selection without an installed plugin")
 	}
-	if _, statErr := os.Stat(filepath.Join(exported.TargetDir, "themes", "dark.json")); statErr != nil {
-		t.Fatalf("expected exported preset theme file: %v", statErr)
+	palette := "green"
+	if cfg, err := mgr.ApplyTheme(model.ApplyThemeRequest{ThemePalette: &palette}); err != nil || cfg.ThemePalette != palette {
+		t.Fatalf("fallback blocked native palette: %+v, %v", cfg.ThemeProfile, err)
 	}
-
-	archivePath := filepath.Join(t.TempDir(), "antigravity-studio.agtheme")
-	packed, err := mgr.ExportPackArchive(model.ThemeSourcePreset, "antigravity-studio", archivePath)
-	if err != nil {
-		t.Fatalf("ExportPackArchive preset failed: %v", err)
+	legacyDir := createThemeFolder(t, paths.AntigravityPluginsDir(), packID, "Antigravity Studio")
+	if active := mgr.GetActiveTheme("dark"); active.Found {
+		t.Fatal("matched another plugin by name alone")
 	}
-	if packed.ThemeCount != 2 {
-		t.Fatalf("expected 2 variants in antigravity-studio archive, got %d", packed.ThemeCount)
+	manifest := `{"name":"antigravity-studio","displayName":"Antigravity Studio","author":{"name":"Antigravity Studio"}}`
+	file := filepath.Join(legacyDir, "plugin.json")
+	if err := os.WriteFile(file, []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if active := mgr.GetActiveTheme("dark"); !active.Found || active.Source != model.ThemeSourceAntigravityPlugin || active.PackID != packID {
+		t.Fatalf("legacy Studio plugin not recognized: %+v", active)
+	}
+	if raw, err := os.ReadFile(file); err != nil || string(raw) != manifest || cfgStore.Get().ThemeProfile.Source != src {
+		t.Fatal("reading the legacy preset changed the host manifest or Studio profile")
+	}
+	discover := false
+	if _, err := mgr.ApplyTheme(model.ApplyThemeRequest{DiscoverAppPlugins: &discover}); err != nil || mgr.GetActiveTheme("dark").Found {
+		t.Fatalf("disabling discovery did not suppress legacy preset: %v", err)
+	}
+	if _, err := mgr.GetEditablePack(src, packID); err == nil {
+		t.Fatal("unexpected plugin lookup with discovery disabled")
+	}
+	uid, _, id := themes.BuildCanonicalThemeIdentity("yuzhiqiang1993", packID)
+	dir := createThemeFolder(t, paths.AntigravityPluginsDir(), id, "Antigravity Studio")
+	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(`{"name":"`+id+`","studioUid":"`+uid+`"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	discover = true
+	cfg, err := mgr.ApplyTheme(model.ApplyThemeRequest{Source: &src, PackID: &packID, DiscoverAppPlugins: &discover})
+	if err != nil || cfg.ThemeProfile.Source != model.ThemeSourceAntigravityPlugin || cfg.ThemeProfile.PackID != id || cfg.ThemeProfile.ThemeID != id+"-dark" {
+		t.Fatalf("expected canonical community plugin: %+v, %v", cfg.ThemeProfile, err)
+	}
+	if pack, err := mgr.GetEditablePack(src, packID); err != nil || !pack.ReadOnly || pack.PackID != id {
+		t.Fatalf("legacy preset should open the installed plugin read-only: %+v, %v", pack, err)
+	}
+	archive := filepath.Join(t.TempDir(), "studio.agtheme")
+	if _, err := mgr.ExportPackArchive(src, packID, archive); err != nil || !themes.ValidatePath(archive).Valid {
+		t.Fatalf("expected archive from the installed plugin: %v", err)
+	}
+	// 升级已清理旧目录后，沿用旧插件 ID 的宿主激活请求仍能找到同源新包。
+	if err := os.RemoveAll(legacyDir); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := mgr.ActivateHostTheme(model.ThemeSourceAntigravityPlugin, packID, "dark"); err != nil || res.PackID != id {
+		t.Fatalf("failed to activate upgraded Studio plugin: %+v, %v", res, err)
 	}
 }
 
@@ -490,11 +522,12 @@ func TestThemeManagerActivateHostThemeAutoExportsAndMarksActive(t *testing.T) {
 		Config: cfgStore,
 	}
 
-	res, err := mgr.ActivateHostTheme(model.ThemeSourcePreset, "antigravity-studio", "dark")
+	createThemeFolder(t, paths.ThemesDir(), "local-ocean", "Local Ocean")
+	res, err := mgr.ActivateHostTheme(model.ThemeSourcePack, "local-ocean", "dark")
 	if err != nil {
 		t.Fatalf("ActivateHostTheme failed: %v", err)
 	}
-	if res.PackID != "antigravity-studio" || res.AppliedDarkLabel == "" || res.AppliedThemeMode != "dark" {
+	if res.PackID != "local-ocean" || res.AppliedDarkLabel == "" || res.AppliedThemeMode != "dark" {
 		t.Fatalf("unexpected activate result: %+v", res)
 	}
 
@@ -504,12 +537,12 @@ func TestThemeManagerActivateHostThemeAutoExportsAndMarksActive(t *testing.T) {
 	}
 	foundActivePlugin := false
 	for _, p := range snap.Packs {
-		if p.Source == model.ThemeSourceAntigravityPlugin && p.PackID == "antigravity-studio" && p.ActiveInHost && p.ActiveHostMode == "dark" {
+		if p.Source == model.ThemeSourceAntigravityPlugin && p.PackID == "local-ocean" && p.ActiveInHost && p.ActiveHostMode == "dark" {
 			foundActivePlugin = true
 		}
 	}
 	if !foundActivePlugin {
-		t.Fatalf("expected installed antigravity-studio plugin marked active_in_host=true active_host_mode=dark")
+		t.Fatalf("expected installed local-ocean plugin marked active_in_host=true active_host_mode=dark")
 	}
 }
 

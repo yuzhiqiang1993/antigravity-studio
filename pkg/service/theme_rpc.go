@@ -93,7 +93,7 @@ func (s *StudioService) GetEditableThemePack(source, packID string) (model.Edita
 	return s.themeManager().GetEditablePack(source, packID)
 }
 
-// ListPresetWallpapers 返回内置精选包自带的动态 SVG 壁纸目录，供主题工坊混搭。
+// ListPresetWallpapers 兼容旧版主题工坊，始终返回空列表。
 func (s *StudioService) ListPresetWallpapers() []model.PresetWallpaperOption {
 	return s.themeManager().ListPresetWallpapers()
 }

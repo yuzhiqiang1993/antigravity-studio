@@ -18,7 +18,6 @@ import { ThemeBatchActionBar } from '../components/ThemeBatchActionBar';
 import type { DiscoverSortMode } from '../components/CreatorLeaderboardBar';
 import { packBatchKey, useThemeBatchSelection } from '../hooks/useThemeBatchSelection';
 import { DiscoverThemesView } from './CommunityThemesSection';
-import type { BatchInstallTarget } from '../workbench/hooks/useThemeBatchActions';
 import type { ThemeWorkbenchController } from '../workbench/hooks/useThemeWorkbench';
 
 function matchesMode(item: { has_light: boolean; has_dark: boolean }, filter: ThemeModeFilter): boolean {
@@ -176,7 +175,6 @@ function useHostThemesState() {
 
   const packs = catalog?.packs ?? [];
   const installedPlugins = useMemo(() => packs.filter((p) => p.source === 'antigravity_plugin'), [packs]);
-  const builtinPresets = useMemo(() => packs.filter((p) => p.source === 'preset'), [packs]);
   const legacyLocalPacks = useMemo(() => packs.filter((p) => p.source === 'pack'), [packs]);
   const communityThemes = communityCatalog?.themes ?? [];
   const contributors = communityCatalog?.contributors ?? [];
@@ -193,10 +191,6 @@ function useHostThemesState() {
   const visibleInstalled = useMemo(
     () => installedPlugins.filter((p) => matchesMode(p, modeFilter) && matchesPackQuery(p, trimmedQuery)),
     [installedPlugins, modeFilter, trimmedQuery],
-  );
-  const visibleBuiltin = useMemo(
-    () => builtinPresets.filter((p) => matchesMode(p, modeFilter) && matchesPackQuery(p, trimmedQuery)),
-    [builtinPresets, modeFilter, trimmedQuery],
   );
   const visibleCommunity = useMemo(
     () =>
@@ -227,12 +221,10 @@ function useHostThemesState() {
     sortMode,
     hasFilter: trimmedQuery !== '' || modeFilter !== 'all' || selectedAuthorId !== null,
     installedPlugins,
-    builtinPresets,
     legacyLocalPacks,
     communityThemes,
     contributors,
     visibleInstalled,
-    visibleBuiltin,
     visibleCommunity,
     visibleLocal,
     setQuery,
@@ -264,22 +256,8 @@ function buildCommunityByInstalledPack(items: CommunityThemeItem[]): Map<string,
   return map;
 }
 
-function collectAllUpdatableTargets(
-  builtinPresets: ThemePackSummary[],
-  communityThemes: CommunityThemeItem[],
-): BatchInstallTarget[] {
-  const targets: BatchInstallTarget[] = [];
-  for (const pack of builtinPresets) {
-    if (pack.installed_in_app && pack.has_update) {
-      targets.push({ kind: 'preset', pack });
-    }
-  }
-  for (const item of communityThemes) {
-    if (item.has_update) {
-      targets.push({ kind: 'community', item });
-    }
-  }
-  return targets;
+function collectAllUpdatableTargets(communityThemes: CommunityThemeItem[]): CommunityThemeItem[] {
+  return communityThemes.filter((item) => item.has_update);
 }
 
 function HostThemesWarnings({ warnings }: { warnings?: string[] }) {
@@ -322,9 +300,7 @@ function HostThemesGalleryBody({
   if (st.view === 'discover') {
     return (
       <DiscoverThemesView
-        builtinPacks={st.visibleBuiltin}
         communityThemes={st.visibleCommunity}
-        liveDownloads={st.communityCatalog?.live_downloads ?? {}}
         contributors={st.contributors}
         selectedAuthorId={st.selectedAuthorId}
         sortMode={st.sortMode}
@@ -371,7 +347,7 @@ function useRefreshThemesWithFeedback(st: HostThemesState, controller: ThemeWork
       return;
     }
     notify.info(s.hostThemeRefreshingNotice, 15000);
-    const [localSnap, communitySnap] = await Promise.all([
+    const [, communitySnap] = await Promise.all([
       st.fetchCatalog({ syncCommunity: false }),
       st.fetchCommunityCatalog(true),
     ]);
@@ -387,9 +363,8 @@ function useRefreshThemesWithFeedback(st: HostThemesState, controller: ThemeWork
       }
       return;
     }
-    const presets = (localSnap?.packs ?? st.catalog?.packs ?? []).filter((p) => p.source === 'preset');
-    const totalDiscover = presets.length + communitySnap.themes.length;
-    const updatableTargets = collectAllUpdatableTargets(presets, communitySnap.themes);
+    const totalDiscover = communitySnap.themes.length;
+    const updatableTargets = collectAllUpdatableTargets(communitySnap.themes);
     if (updatableTargets.length > 0) {
       notify.success(
         t('hostThemeRefreshSuccessWithUpdates', {
@@ -425,16 +400,14 @@ export const HostThemesSection: React.FC<{ controller: ThemeWorkbenchController 
     [st.communityThemes],
   );
   const allUpdatableTargets = useMemo(
-    () => collectAllUpdatableTargets(st.builtinPresets, st.communityThemes),
-    [st.builtinPresets, st.communityThemes],
+    () => collectAllUpdatableTargets(st.communityThemes),
+    [st.communityThemes],
   );
   const batch = useThemeBatchSelection({
     view: st.view,
     visibleInstalled: st.visibleInstalled,
     visibleLocal: st.visibleLocal,
-    visibleBuiltin: st.visibleBuiltin,
     visibleCommunity: st.visibleCommunity,
-    selectedAuthorId: st.selectedAuthorId,
     communityByUid: communityByInstalled,
   });
 
@@ -462,7 +435,7 @@ export const HostThemesSection: React.FC<{ controller: ThemeWorkbenchController 
         <HostThemesCommandBar
           view={st.view}
           installedCount={st.installedPlugins.length}
-          discoverCount={st.builtinPresets.length + st.communityThemes.length}
+          discoverCount={st.communityThemes.length}
           localCount={st.legacyLocalPacks.length}
           query={st.query}
           modeFilter={st.modeFilter}

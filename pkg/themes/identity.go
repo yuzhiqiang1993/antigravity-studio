@@ -14,6 +14,54 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
+// LegacyStudioPackID 是旧版 Studio 配置与宿主插件共用的无指纹 ID。
+const LegacyStudioPackID = "antigravity-studio"
+const studioThemeUID = officialCommunityAuthorKey + "/" + LegacyStudioPackID
+
+// StudioThemeInstallID 与社区仓构建器使用同一个作者和主题名。
+func StudioThemeInstallID() string {
+	_, _, id := BuildCanonicalThemeIdentity(officialCommunityAuthorKey, LegacyStudioPackID)
+	return id
+}
+
+// StudioOctopusMode 只匹配已安装的章鱼版及其真实变体，排除同名主题和旧电路徽标。
+func StudioOctopusMode(dir string, state HostActiveThemeState) string {
+	if state.ActiveLightPreset == "" && state.ActiveDarkPreset == "" {
+		return ""
+	}
+	pack, err := loadPackDirectory(dir, model.ThemeSourceAntigravityPlugin, filepath.Base(dir))
+	if err != nil || pack.summary.UID != studioThemeUID {
+		return ""
+	}
+	version, valid := parseThemeSemver(pack.summary.Version)
+	if !valid || version[0] < 1 || (version[0] == 1 && version[1] < 1) {
+		return ""
+	}
+	return PackActiveHostMode(pack.summary, state)
+}
+
+// FindStudioPluginID 只读查找社区安装包或早期导出的同源插件，优先使用升级后的目录。
+func FindStudioPluginID(pluginsRoot string) (string, bool) {
+	for _, id := range []string{StudioThemeInstallID(), LegacyStudioPackID} {
+		dir := filepath.Join(pluginsRoot, id)
+		pack, err := loadPackDirectory(dir, model.ThemeSourceAntigravityPlugin, id)
+		if err == nil && len(pack.variants) > 0 && isStudioTheme(pack.summary) {
+			return id, true
+		}
+	}
+	return "", false
+}
+
+func isStudioTheme(pack model.ThemePackSummary) bool {
+	if uid := NormalizeThemeUID(pack.UID); uid != "" && uid != "local/"+LegacyStudioPackID {
+		return uid == studioThemeUID
+	}
+	// 早期导出的插件没有 UID，仅凭目录名不能认领其他作者的同名主题。
+	return pack.PackID == LegacyStudioPackID && pack.Name == LegacyStudioPackID &&
+		pack.DisplayName == "Antigravity Studio" && pack.AuthorName == "Antigravity Studio" &&
+		(pack.AuthorURL == "" || strings.EqualFold(extractGitHubHandle(pack.AuthorURL, ""), officialCommunityAuthorKey))
+}
+
 // NormalizeThemeUID 规范化联合主题唯一标识（<author_key>/<slug>）。
 func NormalizeThemeUID(raw string) string {
 	trimmed := strings.ToLower(strings.TrimSpace(raw))
@@ -140,7 +188,8 @@ func FindInstalledCommunityPack(
 		if pack, ok := installedByPackID[id]; ok {
 			packUID := NormalizeThemeUID(pack.UID)
 			itemUID := NormalizeThemeUID(item.UID)
-			if packUID == "" || itemUID == "" || packUID == itemUID {
+			// 新版 Studio 安装目录必须带有匹配的 UID，不能只认目录名。
+			if packUID == itemUID || itemUID == "" || (packUID == "" && itemUID != studioThemeUID) {
 				return pack, true
 			}
 		}
@@ -174,6 +223,12 @@ func MatchesInstalledCommunityTheme(
 
 func isLegacyPackSameSource(pack model.ThemePackSummary, item model.CommunityThemeItem) bool {
 	itemUID := NormalizeThemeUID(item.UID)
+	if itemUID == studioThemeUID {
+		return pack.PackID == LegacyStudioPackID && isStudioTheme(pack)
+	}
+	if pack.PackID == LegacyStudioPackID && isStudioTheme(pack) {
+		return false
+	}
 	if packUID := NormalizeThemeUID(pack.UID); packUID != "" {
 		if itemUID != "" && packUID == itemUID {
 			return true
@@ -342,6 +397,12 @@ func resolveInstallTargetIdentity(
 		return "", "", "", "", fmt.Errorf("插件目录 %q 已存在非主题插件，已拒绝覆盖", packID)
 	}
 	if preferredPackID != "" {
+		if uid == studioThemeUID {
+			existing, _, err := readManifest(targetDir, packID)
+			if err != nil || existing.UID != uid {
+				return "", "", "", "", fmt.Errorf("无法确认插件 %q 与社区主题同源，已拒绝覆盖", packID)
+			}
+		}
 		return packID, uid, slug, "", nil
 	}
 	existing, _, _ := readManifest(targetDir, packID)

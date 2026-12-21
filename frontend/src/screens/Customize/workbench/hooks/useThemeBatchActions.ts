@@ -6,10 +6,6 @@ import { StudioApi } from '../../../../ipc/bindings';
 import { notify } from '../../../../stores/useNotificationStore';
 import { useThemeWorkbenchStore } from '../../../../stores/useThemeWorkbenchStore';
 
-export type BatchInstallTarget =
-  | { kind: 'preset'; pack: ThemePackSummary }
-  | { kind: 'community'; item: CommunityThemeItem };
-
 export interface ThemeBatchProgress {
   kind: 'install' | 'update' | 'uninstall';
   done: number;
@@ -21,24 +17,18 @@ function readError(err: unknown): string {
 }
 
 async function runBatchInstall(
-  targets: BatchInstallTarget[],
+  targets: CommunityThemeItem[],
   onProgress: (done: number) => void,
 ): Promise<{ okCount: number; errors: string[] }> {
   let okCount = 0;
   const errors: string[] = [];
   for (let i = 0; i < targets.length; i++) {
-    const target = targets[i];
+    const item = targets[i];
     try {
-      if (target.kind === 'preset') {
-        await StudioApi.exportThemeToAntigravity(target.pack.source, target.pack.pack_id);
-      } else {
-        await StudioApi.installCommunityTheme(target.item.uid || target.item.id);
-      }
+      await StudioApi.installCommunityTheme(item.uid || item.id);
       okCount++;
     } catch (err) {
-      const label =
-        target.kind === 'preset' ? target.pack.display_name || target.pack.pack_id : target.item.display_name || target.item.id;
-      errors.push(`${label}: ${readError(err)}`);
+      errors.push(`${item.display_name || item.id}: ${readError(err)}`);
     }
     onProgress(i + 1);
   }
@@ -92,7 +82,7 @@ export function useThemeBatchActions(setBusyKey: (k: string | null) => void) {
   const [batchProgress, setBatchProgress] = useState<ThemeBatchProgress | null>(null);
 
   const runInstallOrUpdate = useCallback(
-    async (kind: 'install' | 'update', targets: BatchInstallTarget[], onFinished?: () => void) => {
+    async (kind: 'install' | 'update', targets: CommunityThemeItem[], onFinished?: () => void) => {
       if (!isMyGo() || targets.length === 0) return;
       setBusyKey(`batch:${kind}`);
       setBatchProgress({ kind, done: 0, total: targets.length });
@@ -122,12 +112,12 @@ export function useThemeBatchActions(setBusyKey: (k: string | null) => void) {
   );
 
   const batchInstallThemes = useCallback(
-    (targets: BatchInstallTarget[], onFinished?: () => void) => runInstallOrUpdate('install', targets, onFinished),
+    (targets: CommunityThemeItem[], onFinished?: () => void) => runInstallOrUpdate('install', targets, onFinished),
     [runInstallOrUpdate],
   );
 
   const batchUpdateThemes = useCallback(
-    (targets: BatchInstallTarget[], onFinished?: () => void) => runInstallOrUpdate('update', targets, onFinished),
+    (targets: CommunityThemeItem[], onFinished?: () => void) => runInstallOrUpdate('update', targets, onFinished),
     [runInstallOrUpdate],
   );
 

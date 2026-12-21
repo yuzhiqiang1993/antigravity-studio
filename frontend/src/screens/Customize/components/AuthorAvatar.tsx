@@ -39,11 +39,10 @@ export function resolveThemeAuthorIdentity(input: {
   authorAvatar?: string;
   repository?: string;
   uid?: string;
-  isBuiltinPreset?: boolean;
 }): ResolvedThemeAuthor {
   const rawName = (input.authorName ?? '').trim();
   const explicitGithub = (input.authorGithub ?? '').trim().replace(/^@/, '');
-  const isLegacyOfficial = Boolean(input.isBuiltinPreset || rawName.toLowerCase() === 'antigravity studio');
+  const isLegacyOfficial = rawName.toLowerCase() === 'antigravity studio';
   const githubHandle =
     explicitGithub ||
     extractGitHubHandle(input.authorUrl) ||

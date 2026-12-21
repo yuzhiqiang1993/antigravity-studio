@@ -116,16 +116,16 @@ studioctl theme community --fresh --json
 # 4. 从社区一键安装或更新主题，并可直接激活为宿主当前主题（双模式可指定 --mode light|dark）
 studioctl theme install-community yuzhiqiang1993/sakura-washi --activate --mode light --json
 
-# 5. 将已安装的宿主主题或内置主题（如 antigravity-studio）设为 Antigravity 当前生效主题
-studioctl theme activate antigravity-studio --mode light --json
-studioctl theme activate yuzhiqiang1993-nordic-snow --mode dark --json
+# 5. Studio 章鱼主题从社区安装或更新。激活时使用安装结果或 theme list 中的 pack_id
+studioctl theme install-community yuzhiqiang1993/antigravity-studio --json
+studioctl theme activate --source antigravity_plugin --mode light antigravity-studio-4a215d63 --json
 
 # 6. 校验、安装本地主题目录或 .agtheme 归档（加 --host 装到宿主插件目录，加 --activate 立即生效）
 studioctl theme validate /path/to/my-theme --json
 studioctl theme install --host --activate --mode dark /path/to/my-theme --json
 studioctl theme pack /path/to/my-theme --out /path/to/my-theme.agtheme --json
 
-# 7. 直接提交结构化 JSON 创建或修改宿主主题包（经过安全校验后原子写入，可配本地壁纸或内置壁纸）
+# 7. 直接提交结构化 JSON 创建或修改宿主主题包（经过安全校验后原子写入，可配本地壁纸）
 cat draft.json | studioctl theme save --stdin --json
 studioctl theme save --file /path/to/draft.json --json
 

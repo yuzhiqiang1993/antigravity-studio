@@ -1,19 +1,16 @@
 import React, { useMemo } from 'react';
-import type { CommunityThemeContributor, CommunityThemeItem, ThemePackSummary } from '../../../types';
+import type { CommunityThemeContributor, CommunityThemeItem } from '../../../types';
 import { useTranslation } from '../../../i18n';
 import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioInlineAlert } from '../../../components/ui/StudioInlineAlert';
 import { resolveLocalizedThemeText } from '../../../domain/theme/locale';
-import { HostThemeCard } from '../components/HostThemeCard';
 import { CommunityThemeCard } from '../components/CommunityThemeCard';
 import { CreatorLeaderboardBar, type DiscoverSortMode } from '../components/CreatorLeaderboardBar';
-import { communityBatchKey, packBatchKey } from '../hooks/useThemeBatchSelection';
+import { communityBatchKey } from '../hooks/useThemeBatchSelection';
 import type { ThemeWorkbenchController } from '../workbench/hooks/useThemeWorkbench';
 
 interface DiscoverThemesViewProps {
-  builtinPacks: ThemePackSummary[];
   communityThemes: CommunityThemeItem[];
-  liveDownloads: Record<string, number>;
   contributors: CommunityThemeContributor[];
   selectedAuthorId: string | null;
   sortMode: DiscoverSortMode;
@@ -32,10 +29,10 @@ interface DiscoverThemesViewProps {
   onResetFilters: () => void;
 }
 
-function SkeletonCards({ count }: { count: number }) {
+function SkeletonCards() {
   return (
     <>
-      {Array.from({ length: count }).map((_, idx) => (
+      {Array.from({ length: 6 }).map((_, idx) => (
         <div
           key={`skeleton-${idx}`}
           className="overflow-hidden rounded-2xl border border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface)]"
@@ -63,10 +60,7 @@ function sortCommunityThemes(themes: CommunityThemeItem[], sortMode: DiscoverSor
 }
 
 function DiscoverThemesGrid({
-  showBuiltin,
-  builtinPacks,
   orderedCommunity,
-  liveDownloads,
   selectedAuthorId,
   showSkeletons,
   batchMode,
@@ -75,10 +69,7 @@ function DiscoverThemesGrid({
   onToggleSelect,
   onSelectAuthor,
 }: {
-  showBuiltin: boolean;
-  builtinPacks: ThemePackSummary[];
   orderedCommunity: CommunityThemeItem[];
-  liveDownloads: Record<string, number>;
   selectedAuthorId: string | null;
   showSkeletons: boolean;
   batchMode: boolean;
@@ -90,38 +81,6 @@ function DiscoverThemesGrid({
   const { language } = useTranslation();
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,308px),1fr))] gap-4">
-      {showBuiltin &&
-        builtinPacks.map((pack) => {
-          const uidKey = (pack.uid || `yuzhiqiang1993/${pack.pack_id}`).toLowerCase();
-          const selKey = packBatchKey(pack);
-          const { displayName } = resolveLocalizedThemeText(pack, language, pack.pack_id);
-          return (
-            <HostThemeCard
-              key={`${pack.source}:${pack.pack_id}`}
-              pack={pack}
-              downloads={liveDownloads[uidKey] ?? 0}
-              busyKey={controller.busyKey}
-              selectionMode={batchMode}
-              selected={selectedKeys.has(selKey)}
-              onToggleSelect={() => onToggleSelect(selKey)}
-              onPreview={(p) => void controller.openPackInWorkbench(p)}
-              onInstallToHost={(p) => void controller.installPackToHost(p)}
-              onActivateHostTheme={(p, mode) =>
-                void controller.activateHostTheme(
-                  p.installed_in_app ? 'antigravity_plugin' : p.source,
-                  p.pack_id,
-                  displayName,
-                  mode,
-                )
-              }
-              onExportArchive={(p) => void controller.exportPackArchive(p)}
-              onRevealDir={controller.revealDirectory}
-              onUninstall={controller.uninstallHostTheme}
-              onOpenExternal={controller.openExternalUrl}
-            />
-          );
-        })}
-
       {orderedCommunity.map((item) => {
         const selKey = communityBatchKey(item);
         const { displayName } = resolveLocalizedThemeText(item, language, item.id);
@@ -149,25 +108,21 @@ function DiscoverThemesGrid({
         );
       })}
 
-      {showSkeletons && <SkeletonCards count={Math.max(2, 6 - (showBuiltin ? builtinPacks.length : 0))} />}
+      {showSkeletons && <SkeletonCards />}
     </div>
   );
 }
 
-/**
- * 主题广场视图：顶部紧凑创作者榜 + Studio 内置品牌主题置顶与 antigravity-themes 社区主题合并网格。
- */
+/** 主题广场展示社区主题和创作者榜。 */
 export const DiscoverThemesView: React.FC<DiscoverThemesViewProps> = (props) => {
   const {
-    builtinPacks, communityThemes, liveDownloads, contributors, selectedAuthorId, sortMode,
+    communityThemes, contributors, selectedAuthorId, sortMode,
     submitUrl, hasAnyCommunity, loading, errorMsg, hasFilter, batchMode, selectedKeys, controller,
     onToggleSelect, onSelectAuthor, onSortModeChange, onRetry, onResetFilters,
   } = props;
   const { s } = useTranslation();
 
   const orderedCommunity = useMemo(() => sortCommunityThemes(communityThemes, sortMode), [communityThemes, sortMode]);
-  const showBuiltin = !selectedAuthorId && builtinPacks.length > 0;
-  const totalVisible = (showBuiltin ? builtinPacks.length : 0) + orderedCommunity.length;
   const showSkeletons = loading && !hasAnyCommunity;
 
   return (
@@ -196,12 +151,9 @@ export const DiscoverThemesView: React.FC<DiscoverThemesViewProps> = (props) => 
         </StudioInlineAlert>
       )}
 
-      {totalVisible > 0 || showSkeletons ? (
+      {orderedCommunity.length > 0 || showSkeletons ? (
         <DiscoverThemesGrid
-          showBuiltin={showBuiltin}
-          builtinPacks={builtinPacks}
           orderedCommunity={orderedCommunity}
-          liveDownloads={liveDownloads}
           selectedAuthorId={selectedAuthorId}
           showSkeletons={showSkeletons}
           batchMode={batchMode}
@@ -210,7 +162,7 @@ export const DiscoverThemesView: React.FC<DiscoverThemesViewProps> = (props) => 
           onToggleSelect={onToggleSelect}
           onSelectAuthor={onSelectAuthor}
         />
-      ) : (
+      ) : errorMsg && !hasAnyCommunity ? null : (
         <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-[var(--md-sys-color-outline-variant)] px-6 py-12 text-center">
           <p className="text-[13px] text-[var(--studio-text-muted)]">{s.hostThemeFilterEmpty}</p>
           {hasFilter && (

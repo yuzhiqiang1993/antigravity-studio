@@ -181,7 +181,7 @@ func printRootHelp(w io.Writer) {
     toggle <binding>   切换单个自定义模型启停
     remove <provider>  删除服务商及其模型（需 --confirm）
   theme                Studio 外观与 Antigravity 宿主主题管理（兼容 /theme 规范）:
-    list               列出 Studio 外观、宿主当前生效主题、内置与已安装主题插件
+    list               列出 Studio 外观、宿主当前生效主题、本地主题包与已安装插件
     community          浏览公开社区主题广场 antigravity-themes [--fresh]
     install-community  从社区下载安装或更新主题 <id_or_uid> [--activate] [--mode light|dark]
     activate <id>      立即将指定主题设为 Antigravity 宿主生效主题 [--source ...] [--mode light|dark]

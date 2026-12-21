@@ -1,68 +1,14 @@
 import React, { useState } from 'react';
-import { clsx } from 'clsx';
-import { ImagePlus, Sparkles, Trash2 } from 'lucide-react';
-import type { EditableThemeVariant, PresetWallpaperOption } from '../../../../types/ipc';
+import { ImagePlus, Trash2 } from 'lucide-react';
+import type { EditableThemeVariant } from '../../../../types/ipc';
 import { useTranslation } from '../../../../i18n';
 import { StudioButton } from '../../../../components/ui/StudioButton';
 import { StudioSegmented } from '../../../../components/ui/StudioSegmented';
 import { StudioSlider } from '../../../../components/ui/StudioSlider';
-import { useThemeWorkbenchStore } from '../../../../stores/useThemeWorkbenchStore';
 import type { WallpaperSlotKey } from '../lib/draftUtils';
 import type { ThemeWorkbenchController } from '../hooks/useThemeWorkbench';
 import { ImageBackdropStudio } from './ImageBackdropStudio';
 import { WallpaperSurface } from './WallpaperSurface';
-
-function PresetWallpaperPicker({
-  options,
-  activeSrc,
-  onSelect,
-}: {
-  options: PresetWallpaperOption[];
-  activeSrc: string;
-  onSelect: (opt: PresetWallpaperOption) => void;
-}) {
-  const { s } = useTranslation();
-  if (options.length === 0) return null;
-
-  return (
-    <div className="space-y-2 border-t border-[var(--md-sys-color-outline-variant)]/60 pt-3.5">
-      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--studio-text-muted)] uppercase">
-        <Sparkles size={11} className="text-[var(--studio-text-accent)]" />
-        <span>{s.themeWorkbenchPresetWallpapers}</span>
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        {options.map((opt) => {
-          const isMatch = activeSrc.includes(opt.pack_id) && activeSrc.endsWith(opt.rel_path.split('/').pop() ?? '');
-          return (
-            <button
-              key={opt.key}
-              type="button"
-              onClick={() => onSelect(opt)}
-              className={clsx(
-                'group relative h-[56px] cursor-pointer overflow-hidden rounded-xl border text-left transition-colors',
-                isMatch
-                  ? 'border-[var(--md-sys-color-primary)] ring-1 ring-[var(--md-sys-color-primary)]/40'
-                  : 'border-[var(--md-sys-color-outline-variant)] hover:border-[var(--md-sys-color-outline)]',
-              )}
-            >
-              <img
-                src={opt.data_url}
-                alt=""
-                draggable={false}
-                className="h-full w-full object-cover object-center"
-                style={{ imageRendering: opt.rendering === 'pixelated' ? 'pixelated' : 'auto' }}
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-transparent" />
-              <div className="absolute right-1.5 bottom-1 left-1.5 truncate text-[10.5px] font-semibold text-white">
-                {opt.label}
-              </div>
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
 
 function ActiveSlotPreviewCard({
   src,
@@ -134,7 +80,6 @@ export const InspectorWallpaperTab: React.FC<{
   controller: ThemeWorkbenchController;
 }> = ({ variant, wallpaperUrls, controller }) => {
   const { s } = useTranslation();
-  const presetWallpapers = useThemeWorkbenchStore((st) => st.presetWallpapers);
   const [slot, setSlot] = useState<WallpaperSlotKey>('home');
 
   const spec = variant.wallpapers[slot];
@@ -213,12 +158,6 @@ export const InspectorWallpaperTab: React.FC<{
       </div>
 
       <ImageBackdropStudio slot={slot} variant={variant} controller={controller} />
-
-      <PresetWallpaperPicker
-        options={presetWallpapers}
-        activeSrc={spec?.src ?? ''}
-        onSelect={(opt) => controller.applyPresetWallpaperToSlot(slot, opt)}
-      />
     </div>
   );
 };

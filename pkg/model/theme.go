@@ -7,7 +7,7 @@ import (
 
 const (
 	ThemeSourceBuiltin           = "builtin"
-	ThemeSourcePreset            = "preset"
+	ThemeSourcePreset            = "preset" // 仅兼容旧版主题配置
 	ThemeSourcePack              = "pack"
 	ThemeSourceAntigravityPlugin = "antigravity_plugin"
 	ThemeSourceCommunity         = "community"
@@ -394,7 +394,7 @@ type PickedThemeWallpaper struct {
 	SizeBytes int64  `json:"size_bytes"`
 }
 
-// PresetWallpaperOption 描述内置精选包自带、可供工坊混搭复用的动态 SVG 壁纸选项。
+// PresetWallpaperOption 保留旧版主题工坊的壁纸数据契约。
 type PresetWallpaperOption struct {
 	Key       string `json:"key"`       // "<presetPackID>/<relPath>"
 	PackID    string `json:"pack_id"`   // 来源精选包 ID

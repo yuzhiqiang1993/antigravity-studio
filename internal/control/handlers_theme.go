@@ -336,9 +336,7 @@ func resolveThemeSourceForActivate(svc *service.StudioService, explicit, packID 
 		if p.Source == model.ThemeSourceAntigravityPlugin {
 			return model.ThemeSourceAntigravityPlugin
 		}
-		if p.Source == model.ThemeSourcePreset && matchedSource == "" {
-			matchedSource = model.ThemeSourcePreset
-		} else if matchedSource == "" {
+		if matchedSource == "" {
 			matchedSource = p.Source
 		}
 	}
