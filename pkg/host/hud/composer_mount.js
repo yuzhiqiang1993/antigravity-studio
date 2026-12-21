@@ -65,9 +65,12 @@
     footer.appendChild(hud);
   }
 
-  function removeAllByAttr(attr) {
+  function removeAllByAttr(attr, keepNode) {
     var staleList = document.querySelectorAll("[" + attr + '="1"]');
     for (var i = 0; i < staleList.length; i++) {
+      if (keepNode && staleList[i] === keepNode) {
+        continue;
+      }
       if (staleList[i].parentNode) {
         staleList[i].parentNode.removeChild(staleList[i]);
       }
@@ -98,6 +101,7 @@
 
     var footer = findComposerFooter();
     if (!footer) {
+      removeOctopus();
       return;
     }
 
@@ -122,7 +126,7 @@
 
     if (!hasValidHud) {
       removeAllByAttr(HUD_ATTR);
-      removeAllByAttr("data-studio-hud-portal");
+      removeAllByAttr("data-studio-hud-portal", state.octopus && state.octopus.lane);
       pruneDetachedI18nBindings();
       var hud = buildHUD();
       insertHUDIntoFooter(footer, hud);

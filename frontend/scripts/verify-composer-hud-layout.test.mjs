@@ -209,17 +209,14 @@ test('章鱼随当前会话起止巡游、立即休眠，切换主题或卸载�
     scroll(block, 10);
     assert.equal(lane().hidden, false, '只滚动代码块时继续巡游');
     scroll(flow, 100);
-    assert.equal(lane().hidden, true);
-    assert.equal(trips.at(-1).playState, 'paused');
-    scroll(block, 660);
-    assert.equal(lane().hidden, true, '代码块滚到底不代表回到最新消息');
+    assert.equal(lane().hidden, false, '向上滚动对话历史时精灵仍保持可见');
+    assert.equal(trips.at(-1).playState, 'running', '滚动对话历史不应暂停或隐藏精灵');
     scroll(flow, 660);
     assert.equal(lane().hidden, false);
     assert.equal(trips.at(-1).playState, 'running');
-    scroll(flow, 100);
     env.convView.removeChild(flow);
     env.setFooterWidth(550);
-    assert.equal(lane().hidden, false, '移除历史消息容器后恢复巡游');
+    assert.equal(lane().hidden, false);
     assert.equal(trips.length, 1, '动作切换和滚动不应重启巡游');
     trips.at(-1).onfinish();
     assert.equal(lane().getAttribute('data-direction'), 'left');
@@ -564,6 +561,125 @@ test('新会话存在宿主原生顶部工作区栏和外层圆角壳时，宠�
     env.window.getComputedStyle = (node) => (node === shell ? { backgroundColor: 'transparent', borderTopWidth: '0px', borderTopLeftRadius: '0px', boxShadow: 'none' } : origStyle(node));
     env.setFooterWidth(721);
     assert.equal(lane.style.top, '458px', '无外壳时应沿前置工作区栏顶边抬升避免重叠');
+  } finally {
+    env.window.__studioHudUnmount();
+  }
+});
+
+test('同会话内点击文件引起路由变化、分屏重挂载输入区或样式表注入时，精灵不重置回左侧起点', async () => {
+  const conv = '44444444-4444-4444-8444-444444444444';
+  const env = createFakeDOMSandbox({ cascadeId: conv, footerWidth: 680 });
+  const lane = () => env.document.body.children.find((node) => node.classList.contains('agy-studio-octo')) || null;
+  const trips = [];
+  const create = env.document.createElement;
+  env.document.createElement = (tag) => {
+    const node = create(tag);
+    node.animate = (frames, options) => {
+      const animation = {
+        frames, options, playState: 'running', playbackRate: 1,
+        play() { this.playState = 'running'; }, pause() { this.playState = 'paused'; },
+        cancel() { this.playState = 'idle'; }, updatePlaybackRate(rate) { this.playbackRate = rate; },
+      };
+      trips.push(animation);
+      return animation;
+    };
+    return node;
+  };
+  let ts = 5000;
+  try {
+    env.window.__studioOnBridgeReply(env.bridgeCalls[0].reqId, {
+      conversation_id: conv,
+      source_kind: 'gateway',
+      updated_at: ++ts,
+      octopus_mode: 'both',
+      performance: { status: 'streaming', action_kind: 'tool_call', action_label: '编辑文件', action_target: 'community.go' },
+    });
+    await Promise.resolve();
+    env.flushRAF();
+    const initialLane = lane();
+    assert.ok(initialLane, '活跃会话应挂载精灵');
+    assert.equal(trips.length, 1);
+    // 先走完右向一程折返为向左走，便于验证后续操作绝不重置方向和动画实例
+    trips.at(-1).onfinish();
+    assert.equal(trips.length, 2);
+    assert.equal(initialLane.getAttribute('data-direction'), 'left');
+    const activeTrip = trips.at(-1);
+
+    // 1. 点击修改的文件仅改变路由查询参数（同一会话 ID 未变）：不得清空 HUD 或重置精灵
+    env.window.location.href = `http://localhost/chat/${conv}?file=pkg/service/internal/thememgr/community.go`;
+    env.window.history.pushState({}, '', `/chat/${conv}?file=pkg/service/internal/thememgr/community.go`);
+    env.flushRAF();
+    assert.equal(lane(), initialLane, '同会话仅路由参数变化不得销毁精灵 DOM');
+    assert.equal(trips.length, 2, '同会话仅路由参数变化不得重启巡游动画回到起点');
+    assert.equal(activeTrip.playState, 'running');
+    assert.equal(initialLane.getAttribute('data-direction'), 'left');
+
+    // 2. 打开右侧 Diff 编辑器动态注入样式导致 accent 颜色波动：不得抢先销毁精灵
+    const origStyle = env.window.getComputedStyle;
+    env.window.getComputedStyle = (node) => {
+      const base = origStyle(node);
+      if (node === env.document.documentElement) {
+        return {
+          ...base,
+          getPropertyValue: (prop) => (prop === '--primary' ? '#1d4ed8' : base.getPropertyValue?.(prop) || ''),
+        };
+      }
+      return base;
+    };
+    const injectedStyle = env.document.createElement('style');
+    env.document.head.appendChild(injectedStyle);
+    env.triggerMutations([{ target: env.document.head, type: 'childList', addedNodes: [injectedStyle], removedNodes: [] }]);
+    assert.equal(lane(), initialLane, '编辑器注入样式导致 accent 抖动时不得先杀掉精灵');
+    assert.equal(trips.length, 2);
+    assert.equal(activeTrip.playState, 'running');
+
+    // 3. 分屏切换导致宿主把 composer card / footer 重建为新 DOM（仍在同一会话内）：原地重绑并保持巡游进度与方向
+    const FakeEl = env.card.constructor;
+    const newCard = new FakeEl('div');
+    newCard.classList.add('surface-composer-card');
+    newCard.getBoundingClientRect = () => ({ left: 20, top: 610, width: 420, height: 96 });
+    const newInput = new FakeEl('div');
+    newInput.setAttribute('contenteditable', 'true');
+    const newFooter = new FakeEl('div');
+    newFooter.classList.add('agy-composer-footer');
+    newFooter.getBoundingClientRect = () => ({ left: 20, top: 672, width: 420, height: 34 });
+    const newModelBtn = new FakeEl('button');
+    newModelBtn.setAttribute('data-testid', 'model-selector-trigger');
+    newModelBtn.textContent = 'Gemini';
+    newFooter.appendChild(newModelBtn);
+    newCard.appendChild(newInput);
+    newCard.appendChild(newFooter);
+
+    const oldTop = env.topHud();
+    const oldCard = env.card;
+    const oldFooter = env.footer;
+    env.convView.removeChild(oldTop);
+    env.convView.removeChild(oldCard);
+    oldTop.isConnected = oldCard.isConnected = oldFooter.isConnected = false;
+    env.triggerMutations([{ target: env.convView, type: 'childList', addedNodes: [], removedNodes: [oldCard] }]);
+    assert.equal(lane(), initialLane, '分屏重挂载瞬间应先挂起而非销毁精灵');
+    assert.equal(activeTrip.playState, 'paused');
+
+    env.convView.appendChild(newCard);
+    newCard.isConnected = newInput.isConnected = newFooter.isConnected = newModelBtn.isConnected = true;
+    await new Promise((r) => setTimeout(r, 80));
+    env.flushRAF();
+    assert.equal(lane(), initialLane, '重挂载到同会话新输入区后应复用同一个精灵浮层');
+    assert.equal(trips.length, 2, '分屏重挂载不得重启巡游动画回到左侧起点');
+    assert.equal(initialLane.getAttribute('data-direction'), 'left', '分屏重挂载应保留原朝向');
+    assert.equal(activeTrip.playState, 'running', '重挂载对齐后应立即继续巡游');
+
+    // 4. 若宿主彻底离开聊天页（再无 composer footer），重挂定时器应自动清理挂起的精灵，不留孤儿节点
+    const curTop = env.topHud();
+    if (curTop && curTop.parentNode) {
+      curTop.parentNode.removeChild(curTop);
+      curTop.isConnected = false;
+    }
+    env.convView.removeChild(newCard);
+    newCard.isConnected = newFooter.isConnected = false;
+    env.triggerMutations([{ target: env.convView, type: 'childList', addedNodes: [], removedNodes: [newCard] }]);
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(lane(), null, '离开聊天页无输入区后必须清理精灵浮层');
   } finally {
     env.window.__studioHudUnmount();
   }

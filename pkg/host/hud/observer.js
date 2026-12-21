@@ -79,7 +79,9 @@
     var conv = detectConversationId(footer);
     var domWin = detectDOMContextWindow(footer);
     var modelLabel = detectModelTriggerLabel(footer);
-    if (href !== state.lastHref || conv !== state.lastConversationId) {
+    var convChanged = conv !== state.lastConversationId;
+    var routeChangedWithoutConv = !conv && !state.lastConversationId && href !== state.lastHref;
+    if (convChanged || routeChangedWithoutConv) {
       state.lastHref = href;
       state.lastConversationId = conv;
       state.lastDomCtxWin = domWin;
@@ -88,6 +90,9 @@
       resetHUDToEmpty(conv);
       requestMetrics(true);
       return;
+    }
+    if (href !== state.lastHref) {
+      state.lastHref = href;
     }
     if (domWin !== state.lastDomCtxWin || modelLabel !== state.lastModelText) {
       var modelChanged = modelLabel !== state.lastModelText;
@@ -410,7 +415,7 @@
         }
         return;
       }
-      removeOctopus();
+      suspendOctopus();
       scheduleMount();
     });
     state.observer.observe(target, { childList: true, subtree: true });

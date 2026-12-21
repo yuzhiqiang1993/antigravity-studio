@@ -15,20 +15,70 @@
     if (pet.lane.parentNode) pet.lane.parentNode.removeChild(pet.lane);
   }
 
+  function suspendOctopus() {
+    var pet = state.octopus;
+    if (!pet) return;
+    pet.lane.hidden = true;
+    if (pet.trip && pet.trip.playState === "running") pet.trip.pause();
+  }
+
+  function observeOctopusAnchors(pet, card, top) {
+    if (pet.resize) {
+      pet.resize.disconnect();
+      pet.resize = null;
+    }
+    if (typeof ResizeObserver === "function") {
+      pet.resize = new ResizeObserver(positionOctopus);
+      pet.resize.observe(card);
+      if (top) {
+        pet.resize.observe(top);
+        if (top.parentElement) pet.resize.observe(top.parentElement);
+      }
+    }
+    if (pet.controls) {
+      pet.controls.disconnect();
+      pet.controls = null;
+    }
+    // 宿主可能复用同一个发送按钮，只改属性。只在章鱼挂载时跟踪输入区控件。
+    if (typeof MutationObserver === "function") {
+      pet.controls = new MutationObserver(function (changes) {
+        if (pet !== state.octopus) return;
+        if (changes.some(function (change) {
+          var node = change.target;
+          return !state.hudEl.contains(node) && !pet.top.contains(node) && !node.closest('[contenteditable="true"], textarea');
+        })) checkHostRunning(state.observedFooter, state.lastConversationId);
+      });
+      pet.controls.observe(card, {
+        subtree: true, childList: true, attributes: true,
+        attributeFilter: ["aria-label", "title", "data-testid", "data-tooltip-id", "disabled", "hidden", "class", "style"]
+      });
+    }
+  }
+
+  // 宿主切分屏/打开 Diff 面板重建输入区容器时，原地重绑观察器并保留巡游动画进度与方向。
+  function rebindOctopus(pet, card, top) {
+    pet.card = card;
+    pet.top = top;
+    pet.shell = null;
+    observeOctopusAnchors(pet, card, top);
+    positionOctopus();
+  }
+
   // 输入卡片外层可能裁剪子元素，复用 HUD 浮层方式，跟随真实顶栏而非窗口底边。
   function positionOctopus(event) {
     var pet = state.octopus;
     if (!pet) return;
-    // 滚动侧栏不影响输入框。向上翻阅对话时先收起，避免覆盖正在阅读的内容。
+    // 滚动消息流、代码块或侧栏不移动输入框，跳过无关重算并保持精灵可见。
     var scroller = event && event.type === "scroll" && event.target;
-    if (scroller && scroller !== pet.scroller && scroller.closest && !scroller.contains(pet.card)) {
-      var view = pet.card.closest('[data-testid="conversation-view"], [data-testid="subagent-tab-conversation"], [data-testid="side-question-tab-conversation"]');
-      if (!view || !view.contains(scroller) || pet.card.contains(scroller) || pet.top.contains(scroller) ||
-          scroller.closest("pre, code, textarea") || scroller.scrollHeight <= scroller.clientHeight) return;
-      pet.scroller = scroller;
+    if (scroller && scroller !== document && scroller !== window && typeof scroller.contains === "function" && !scroller.contains(pet.card)) {
+      return;
     }
     var top = state.topEl;
-    if (!pet.card.isConnected || !top || !top.isConnected) { removeOctopus(); return; }
+    if (!pet.card.isConnected || !top || !top.isConnected) {
+      suspendOctopus();
+      scheduleMount();
+      return;
+    }
     var anchor = resolveOctopusAnchor(pet, top);
     if (anchor.shell && anchor.shell !== pet.shell && pet.resize) {
       pet.shell = anchor.shell;
@@ -38,9 +88,7 @@
     var right = Math.min(window.innerWidth, Math.round(anchor.left + anchor.width));
     var y = Math.round(anchor.top) - (anchor.shell ? 1 : 4);
     var lane = pet.lane;
-    var history = pet.scroller;
-    var reading = history && history.isConnected && history.scrollHeight - history.clientHeight - history.scrollTop > 8;
-    lane.hidden = Boolean(reading || right - left < 144 || y < 68 || y >= (window.innerHeight || Infinity) || anchor.height <= 0);
+    lane.hidden = Boolean(right - left < 144 || y < 68 || y >= (window.innerHeight || Infinity) || anchor.height <= 0);
     if (!lane.hidden) {
       lane.style.left = left + "px";
       lane.style.width = (right - left) + "px";
@@ -71,26 +119,7 @@
     };
     document.body.appendChild(lane);
     if (pet.motion && pet.motion.addEventListener) pet.motion.addEventListener("change", syncOctopus);
-    if (typeof ResizeObserver === "function") {
-      pet.resize = new ResizeObserver(positionOctopus);
-      pet.resize.observe(card);
-      pet.resize.observe(state.topEl);
-      pet.resize.observe(state.topEl.parentElement);
-    }
-    // 宿主可能复用同一个发送按钮，只改属性。只在章鱼挂载时跟踪输入区控件。
-    if (typeof MutationObserver === "function") {
-      pet.controls = new MutationObserver(function (changes) {
-        if (pet !== state.octopus) return;
-        if (changes.some(function (change) {
-          var node = change.target;
-          return !state.hudEl.contains(node) && !pet.top.contains(node) && !node.closest('[contenteditable="true"], textarea');
-        })) checkHostRunning(state.observedFooter, state.lastConversationId);
-      });
-      pet.controls.observe(card, {
-        subtree: true, childList: true, attributes: true,
-        attributeFilter: ["aria-label", "title", "data-testid", "data-tooltip-id", "disabled", "hidden", "class", "style"]
-      });
-    }
+    observeOctopusAnchors(pet, card, state.topEl);
     window.addEventListener("resize", positionOctopus);
     document.addEventListener("scroll", positionOctopus, true);
     positionOctopus();
@@ -344,7 +373,15 @@
     var card = findComposerCard(state.observedFooter);
     if (!card || !card.isConnected) return removeOctopus();
     var pet = state.octopus;
-    if (pet && (!pet.lane.isConnected || pet.card !== card || pet.top !== top)) removeOctopus();
+    if (pet && !pet.lane.isConnected) {
+      removeOctopus();
+      pet = null;
+    }
+    if (pet && (pet.card !== card || pet.top !== top)) {
+      rebindOctopus(pet, card, top);
+    } else if (pet && pet.lane.hidden) {
+      positionOctopus();
+    }
     pet = state.octopus || mountOctopus(card);
     if (pet.lane.getAttribute("data-theme") !== theme) pet.lane.setAttribute("data-theme", theme);
     applyPetSkin(pet, theme);
