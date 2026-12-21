@@ -757,13 +757,17 @@ test('CLI upgrade fallback distinguishes Darwin from Windows before platform RPC
 test('CLI upgrade badge offers platform-specific copy commands and menu trigger', () => {
   assert.deepEqual(
     getCliUpgradeCommands('darwin').map((item) => item.command),
-    ['curl -fsSL https://antigravity.google/cli/install.sh | bash'],
+    ['rm -f "$HOME/.local/bin/agy" && curl -fsSL https://antigravity.google/cli/install.sh | bash'],
+  );
+  assert.deepEqual(
+    getCliUpgradeCommands('linux').map((item) => item.command),
+    ['rm -f "$HOME/.local/bin/agy" && curl -fsSL https://antigravity.google/cli/install.sh | bash'],
   );
   assert.deepEqual(
     getCliUpgradeCommands('windows').map((item) => item.command),
     [
-      'irm https://antigravity.google/cli/install.ps1 | iex',
-      'curl -fsSL https://antigravity.google/cli/install.cmd -o install.cmd && install.cmd && del install.cmd',
+      'Remove-Item "$env:LOCALAPPDATA\\agy\\bin\\agy.exe" -Force -ErrorAction SilentlyContinue; irm https://antigravity.google/cli/install.ps1 | iex',
+      '(if exist "%LOCALAPPDATA%\\agy\\bin\\agy.exe" del /f /q "%LOCALAPPDATA%\\agy\\bin\\agy.exe") && curl -fsSL https://antigravity.google/cli/install.cmd -o install.cmd && install.cmd && del install.cmd',
     ],
   );
 
