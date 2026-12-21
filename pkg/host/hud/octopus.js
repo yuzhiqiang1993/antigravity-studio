@@ -1,96 +1,3 @@
-  // 主题与声明式宠物配置来自当前窗口的 get_metrics 回复。按会话广播的快照可能同时送到 IDE 和 App。
-  function syncOctopusPreference(reply) {
-    var petCfg = reply && reply.composer_pet;
-    if (petCfg && typeof petCfg === "object") {
-      if (petCfg.unchanged) {
-        if (!state.composerPet || state.composerPet.hash !== petCfg.hash) {
-          state.composerPet = null;
-          state.petHash = "";
-        }
-      } else {
-        state.composerPet = petCfg;
-        state.petHash = petCfg.hash || "";
-      }
-      var petMode = (state.composerPet && state.composerPet.mode) || petCfg.mode;
-      state.octopusMode = petMode === "light" || petMode === "dark" || petMode === "both" ? petMode : "";
-    } else {
-      state.composerPet = null;
-      state.petHash = "";
-      var mode = reply && reply.octopus_mode;
-      state.octopusMode = mode === "light" || mode === "dark" || mode === "both" ? mode : "";
-    }
-    state.reduceMotion = Boolean(reply && reply.reduce_motion);
-    syncOctopus();
-  }
-
-  function activePetSlot(theme) {
-    var cfg = state.composerPet;
-    if (!cfg) return null;
-    var slot = theme === "dark" ? cfg.dark : cfg.light;
-    if (!slot) return null;
-    return {
-      slot: slot,
-      sprite: slot.sprite_data_url || cfg.shared_sprite || ""
-    };
-  }
-
-  function petCaption(customKey, fallbackKey, vars) {
-    var slot = state.octopus && state.octopus.slot;
-    var map = slot && slot.captions;
-    var lang = state.language === "en-US" ? "en" : "zh-CN";
-    var tpl = (map && map[lang] && map[lang][customKey]) || (map && map.en && map.en[customKey]);
-    if (!tpl) return tHud(fallbackKey, vars);
-    var out = String(tpl);
-    if (vars && typeof vars === "object") {
-      Object.keys(vars).forEach(function (k) {
-        out = out.split("{" + k + "}").join(vars[k] === undefined || vars[k] === null ? "" : String(vars[k]));
-      });
-    }
-    return out;
-  }
-
-  function applyPetSkin(pet, theme) {
-    var resolved = activePetSlot(theme);
-    var slot = resolved && resolved.slot;
-    pet.slot = slot || null;
-    var skinKey = (state.petHash || "builtin") + "|" + theme;
-    if (pet.skinKey === skinKey) return;
-    pet.skinKey = skinKey;
-    var style = pet.lane.style;
-    var setVar = function (k, v) { if (v !== "" && v !== undefined && v !== null) style.setProperty(k, String(v)); else style.removeProperty(k); };
-    var useCustom = Boolean(slot && !slot.builtin && resolved.sprite);
-    setVar("--octo-sheet", useCustom ? 'url("' + resolved.sprite + '")' : "");
-    var dual = !slot || slot.builtin || Boolean(slot.dual_sheet);
-    setVar("--octo-rows", dual ? "8" : "4");
-    setVar("--octo-offset", dual && theme === "dark" ? "-4" : "0");
-    setVar("--octo-size-base", slot && slot.display_size ? slot.display_size + "px" : "");
-    setVar("--octo-size-narrow", slot && slot.narrow_size ? slot.narrow_size + "px" : "");
-    setVar("--octo-ground-y", slot ? slot.ground_offset_y + "%" : "");
-    var pal = slot && slot.palette;
-    setVar("--octo-water", pal && pal.water ? pal.water : "");
-    setVar("--octo-glint", pal && pal.glint ? pal.glint : "");
-    setVar("--octo-paper", pal && pal.paper ? pal.paper : "");
-    setVar("--octo-ink", pal && pal.ink ? pal.ink : "");
-    setClassFlag(pet.lane, "is-smooth", Boolean(slot && slot.rendering === "auto"));
-    setClassFlag(pet.lane, "is-face-right", Boolean(slot && slot.facing === "right"));
-    setClassFlag(pet.lane, "no-ripple", Boolean(slot && slot.ripple === false));
-    setClassFlag(pet.lane, "no-bubbles", Boolean(slot && slot.bubbles === false));
-  }
-
-  function syncOctopusTheme(theme, accent) {
-    var key = theme + "|" + accent;
-    var changed = state.octopusThemeKey && state.octopusThemeKey !== key;
-    state.octopusThemeKey = key;
-    if (changed && state.metrics) {
-      // 同一明暗模式下也可能改选其他预设，生成期间普通指标轮询会暂停。
-      syncOctopusPreference(null);
-      requestMetrics(true);
-    } else if (state.octopusMode) {
-      syncOctopus();
-      positionOctopus();
-    }
-  }
-
   function removeOctopus() {
     var pet = state.octopus;
     if (!pet) return;
@@ -121,18 +28,19 @@
       pet.scroller = scroller;
     }
     var top = state.topEl;
-    if (!pet.card.isConnected || !top || !top.isConnected) {
-      removeOctopus();
-      return;
+    if (!pet.card.isConnected || !top || !top.isConnected) { removeOctopus(); return; }
+    var anchor = resolveOctopusAnchor(pet, top);
+    if (anchor.shell && anchor.shell !== pet.shell && pet.resize) {
+      pet.shell = anchor.shell;
+      pet.resize.observe(anchor.shell);
     }
-    var rect = (top.classList.contains("is-empty") ? pet.card : top).getBoundingClientRect();
-    var left = Math.max(0, Math.round(rect.left));
-    var right = Math.min(window.innerWidth, Math.round(rect.left + rect.width));
-    var y = Math.round(rect.top) - 4;
+    var left = Math.max(0, Math.round(anchor.left));
+    var right = Math.min(window.innerWidth, Math.round(anchor.left + anchor.width));
+    var y = Math.round(anchor.top) - (anchor.shell ? 1 : 4);
     var lane = pet.lane;
     var history = pet.scroller;
     var reading = history && history.isConnected && history.scrollHeight - history.clientHeight - history.scrollTop > 8;
-    lane.hidden = Boolean(reading || right - left < 144 || y < 68 || y >= (window.innerHeight || Infinity) || rect.height <= 0);
+    lane.hidden = Boolean(reading || right - left < 144 || y < 68 || y >= (window.innerHeight || Infinity) || anchor.height <= 0);
     if (!lane.hidden) {
       lane.style.left = left + "px";
       lane.style.width = (right - left) + "px";

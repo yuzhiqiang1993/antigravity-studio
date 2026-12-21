@@ -1808,6 +1808,63 @@
     }
   }
 
+  function rectBottom(r) {
+    return typeof r.bottom === "number" ? r.bottom : r.top + r.height;
+  }
+
+  function hasShellChrome(node) {
+    if (typeof window.getComputedStyle !== "function") return false;
+    var cs = window.getComputedStyle(node);
+    if (!cs) return false;
+    var bg = String(cs.backgroundColor || "").trim().toLowerCase();
+    if (bg && bg !== "transparent" && bg !== "rgba(0, 0, 0, 0)" && bg !== "rgba(0,0,0,0)") return true;
+    return parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderTopLeftRadius) >= 6 || Boolean(cs.boxShadow && cs.boxShadow !== "none");
+  }
+
+  function resolveOctopusAnchor(pet, top) {
+    var base = top.classList.contains("is-empty") ? pet.card : top;
+    var baseRect = base.getBoundingClientRect();
+    var cardRect = pet.card.getBoundingClientRect();
+    var left = baseRect.left, width = baseRect.width, topY = baseRect.top;
+    var cardRight = cardRect.left + cardRect.width, cardBot = rectBottom(cardRect);
+    var shell = null;
+    // 1. 若宿主在 HUD 顶栏上方插入了原生工作区/分支栏，沿同父节点流式前置兄弟抬升顶边。
+    var parent = base.parentElement;
+    var siblings = parent && parent.children;
+    if (siblings && siblings.length > 1) {
+      var idx = Array.prototype.indexOf.call(siblings, base);
+      for (var i = idx - 1; i >= 0; i--) {
+        var prev = siblings[i];
+        if (!prev || prev.hidden || prev.getAttribute("aria-hidden") === "true" || prev.getAttribute("data-testid") === "home-greeting") continue;
+        if (typeof window.getComputedStyle === "function") {
+          var pcs = window.getComputedStyle(prev);
+          if (pcs && (pcs.display === "none" || pcs.position === "absolute" || pcs.position === "fixed")) continue;
+        }
+        var pr = prev.getBoundingClientRect();
+        if (!pr || pr.height <= 0 || pr.height > 96 || pr.width <= 0) continue;
+        if (rectBottom(pr) > topY + 12 || topY - rectBottom(pr) > 12) break;
+        if (pr.left < cardRect.left - 28 || pr.left + pr.width > cardRight + 28) break;
+        topY = Math.min(topY, pr.top);
+      }
+    }
+    // 2. 向上定位包裹输入框与原生顶栏的紧贴圆角外壳，排除整页视图与问候语容器。
+    var cur = top.parentElement;
+    for (var depth = 0; cur && depth < 4; depth++, cur = cur.parentElement) {
+      if (cur === document.body || cur === document.documentElement) break;
+      var tid = cur.getAttribute && cur.getAttribute("data-testid");
+      if (tid === "conversation-view" || tid === "home-view" || tid === "new-chat-view" ||
+          tid === "subagent-tab-conversation" || tid === "side-question-tab-conversation") break;
+      if (cur.querySelector && cur.querySelector('[data-testid="home-greeting"]')) break;
+      var sr = cur.getBoundingClientRect();
+      if (!sr || sr.width <= 0 || sr.height <= 0) continue;
+      if (Math.abs(sr.left - cardRect.left) > 28 || Math.abs((sr.left + sr.width) - cardRight) > 28) continue;
+      if (rectBottom(sr) < cardBot - 4 || rectBottom(sr) > cardBot + 28) continue;
+      if (sr.top > topY + 2 || baseRect.top - sr.top > 150) continue;
+      if (hasShellChrome(cur)) { shell = cur; left = sr.left; width = sr.width; topY = Math.min(topY, sr.top); }
+    }
+    return { left: left, width: width, top: topY, height: baseRect.height, shell: shell };
+  }
+
   function removeOctopus() {
     var pet = state.octopus;
     if (!pet) return;
@@ -1838,18 +1895,19 @@
       pet.scroller = scroller;
     }
     var top = state.topEl;
-    if (!pet.card.isConnected || !top || !top.isConnected) {
-      removeOctopus();
-      return;
+    if (!pet.card.isConnected || !top || !top.isConnected) { removeOctopus(); return; }
+    var anchor = resolveOctopusAnchor(pet, top);
+    if (anchor.shell && anchor.shell !== pet.shell && pet.resize) {
+      pet.shell = anchor.shell;
+      pet.resize.observe(anchor.shell);
     }
-    var rect = (top.classList.contains("is-empty") ? pet.card : top).getBoundingClientRect();
-    var left = Math.max(0, Math.round(rect.left));
-    var right = Math.min(window.innerWidth, Math.round(rect.left + rect.width));
-    var y = Math.round(rect.top) - 4;
+    var left = Math.max(0, Math.round(anchor.left));
+    var right = Math.min(window.innerWidth, Math.round(anchor.left + anchor.width));
+    var y = Math.round(anchor.top) - (anchor.shell ? 1 : 4);
     var lane = pet.lane;
     var history = pet.scroller;
     var reading = history && history.isConnected && history.scrollHeight - history.clientHeight - history.scrollTop > 8;
-    lane.hidden = Boolean(reading || right - left < 144 || y < 68 || y >= (window.innerHeight || Infinity) || rect.height <= 0);
+    lane.hidden = Boolean(reading || right - left < 144 || y < 68 || y >= (window.innerHeight || Infinity) || anchor.height <= 0);
     if (!lane.hidden) {
       lane.style.left = left + "px";
       lane.style.width = (right - left) + "px";
