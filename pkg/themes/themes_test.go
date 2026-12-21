@@ -297,6 +297,51 @@ func TestThemeExportRejectsConflictingPlugins(t *testing.T) {
 	}
 }
 
+func TestNewHostDraftCannotReplacePersonalTheme(t *testing.T) {
+	root := t.TempDir()
+	const id = "personal-blue"
+	dir := filepath.Join(root, id)
+	writeSampleThemePack(t, dir)
+	before := []byte(`{"name":"personal-blue","studioUid":"local/personal-blue"}`)
+	file := filepath.Join(dir, "plugin.json")
+	if err := os.WriteFile(file, before, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pack, err := themes.LoadEditableDirectory(dir, model.ThemeSourceAntigravityPlugin, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := map[string][]byte{"plugin.json": before, "assets/bg.svg": []byte(validMinimalSVG)}
+	for _, name := range []string{"themes/light.json", "themes/dark.json"} {
+		original[name], err = os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	req := model.SaveThemePackDraftRequest{Target: pack.Source, PackID: id, Manifest: pack.Manifest, Variants: pack.Variants}
+	req.Manifest.DisplayName = "新配色"
+	if _, err := themes.SaveDraftPack(root, "", req); err == nil {
+		t.Error("新建主题不应覆盖手填目录中已有的个人主题")
+	}
+	req.SourceType, req.SourcePackID = pack.Source, pack.PackID
+	other := filepath.Join(t.TempDir(), id)
+	writeSampleThemePack(t, other)
+	if _, err := themes.SaveDraftPack(root, other, req); err == nil {
+		t.Error("其他目录的同名主题不应覆盖已有个人主题")
+	}
+	for name, want := range original {
+		if got, err := os.ReadFile(filepath.Join(dir, name)); err != nil || !bytes.Equal(got, want) {
+			t.Errorf("冲突后 %s 发生了变化", name)
+		}
+	}
+	if _, err := themes.SaveDraftPack(root, dir, req); err != nil {
+		t.Fatalf("原地编辑个人主题应成功: %v", err)
+	}
+	if got, err := themes.LoadEditableDirectory(dir, pack.Source, id); err != nil || got.Manifest.DisplayName != "新配色" {
+		t.Fatalf("未保留编辑结果: %v", err)
+	}
+}
+
 func TestStudioCommunityUpgradeOnlyReplacesSameOrigin(t *testing.T) {
 	const slug = "antigravity-studio"
 	uid, _, id := themes.BuildCanonicalThemeIdentity("yuzhiqiang1993", slug)

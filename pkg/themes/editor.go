@@ -67,11 +67,13 @@ func LoadEditableDirectory(packDir, source, packID string) (model.EditableThemeP
 			}
 		}
 	}
+	readOnly := source == model.ThemeSourceCommunity || isCommunityPack(manifest) ||
+		(source == model.ThemeSourceAntigravityPlugin && !IsPureThemePluginDir(packDir))
 	return model.EditableThemePack{
 		Source:        source,
 		PackID:        packID,
 		Directory:     packDir,
-		ReadOnly:      source == model.ThemeSourceAntigravityPlugin && !IsPureThemePluginDir(packDir),
+		ReadOnly:      readOnly,
 		Manifest:      manifest,
 		Variants:      variants,
 		WallpaperURLs: wallpaperURLs,

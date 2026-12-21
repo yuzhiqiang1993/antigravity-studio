@@ -156,6 +156,57 @@ func TestValidateComposerPetFormatsAndRejectsInvalid(t *testing.T) {
 	}
 }
 
+func TestCommunityDraftPreservesPetAndProtectsOriginal(t *testing.T) {
+	root := t.TempDir()
+	original := filepath.Join(root, "octo")
+	sprite := makeTestPNG(t, 128, 64)
+	writeMinimalThemePack(t, original, `{
+		"name":"octo", "studioUid":"alice/octo",
+		"composerPet":{"version":1,"spriteLight":"assets/day.png","spriteDark":"assets/night.png",
+		"captions":{"zh-CN":{"sleep":"摸鱼中…"}}}
+	}`, map[string]string{
+		"light.json": `{"id":"day","mode":"light","label":"Octo","seeds":{"background":"#fff","foreground":"#111","primary":"#026"}}`,
+	}, map[string][]byte{"day.png": sprite, "night.png": sprite})
+	for _, source := range []string{model.ThemeSourceCommunity, model.ThemeSourceAntigravityPlugin} {
+		t.Run(source, func(t *testing.T) {
+			p, err := LoadEditableDirectory(original, source, "octo")
+			if err != nil || !p.ReadOnly {
+				t.Fatalf("社区原包应以只读方式打开: %v", err)
+			}
+			sourceDir := original
+			if source == model.ThemeSourceCommunity {
+				sourceDir = "" // 广场预览结束时解压目录已清理
+			}
+			req := model.SaveThemePackDraftRequest{
+				PackID: p.PackID, Target: model.ThemeSourceAntigravityPlugin,
+				SourceType: source, SourcePackID: p.PackID, Manifest: p.Manifest,
+				Variants: p.Variants, InlineWallpapers: p.PetSpriteURLs,
+			}
+			if _, err := SaveDraftPack(root, sourceDir, req); err == nil {
+				t.Fatal("不能覆盖社区原包")
+			}
+			req.PackID = "my-" + source
+			res, err := SaveDraftPack(root, sourceDir, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			copyPack, err := LoadEditableDirectory(res.Directory, res.Source, res.PackID)
+			if err != nil || copyPack.ReadOnly || copyPack.Manifest.UID != "local/"+res.PackID {
+				t.Fatalf("副本应独立且可继续编辑: %+v, %v", copyPack.Manifest, err)
+			}
+			pet := ReadPackComposerPetRaw(res.Directory)
+			if pet == nil || pet.Captions["zh-CN"]["sleep"] != "摸鱼中…" {
+				t.Fatal("副本丢失宠物台词")
+			}
+			for _, file := range []string{pet.SpriteLight, pet.SpriteDark} {
+				if data, err := os.ReadFile(filepath.Join(res.Directory, file)); err != nil || !bytes.Equal(data, sprite) {
+					t.Fatalf("精灵图 %q 未保留: %v", file, err)
+				}
+			}
+		})
+	}
+}
+
 func TestResolveActiveHostComposerPetMixedAndLegacyCompat(t *testing.T) {
 	root := t.TempDir()
 	shibaDir := filepath.Join(root, "pixel-shiba-11111111")

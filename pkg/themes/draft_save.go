@@ -184,17 +184,21 @@ func SaveDraftPack(destThemesRoot, sourceDir string, req model.SaveThemePackDraf
 		return model.ThemePackActionResult{}, err
 	}
 	targetDir := filepath.Join(destThemesRoot, packID)
-	if req.Target == model.ThemeSourceAntigravityPlugin {
-		if _, statErr := os.Stat(targetDir); statErr == nil && !IsPureThemePluginDir(targetDir) {
-			return model.ThemePackActionResult{}, fmt.Errorf("插件目录 %q 已存在非主题扩展，已拒绝覆盖", packID)
-		}
-	}
-	if err := replaceDirectoryAtomically(stagingDir, targetDir); err != nil {
-		return model.ThemePackActionResult{}, err
-	}
 	resSource := model.ThemeSourcePack
 	if req.Target == model.ThemeSourceAntigravityPlugin {
+		if req.SourceType == model.ThemeSourceCommunity && packID == SanitizePackID(req.SourcePackID) {
+			return model.ThemePackActionResult{}, errors.New("社区主题副本需要使用新的插件目录名")
+		}
 		resSource = model.ThemeSourceAntigravityPlugin
+		_, err = writeHostThemePlugin(stagingDir, targetDir, func(existing model.ThemePackManifest) bool {
+			return req.SourceType == model.ThemeSourceAntigravityPlugin && req.SourcePackID == packID &&
+				filepath.Clean(sourceDir) == targetDir && !isCommunityPack(existing)
+		})
+	} else {
+		err = replaceDirectoryAtomically(stagingDir, targetDir)
+	}
+	if err != nil {
+		return model.ThemePackActionResult{}, err
 	}
 	return model.ThemePackActionResult{
 		PackID:     packID,

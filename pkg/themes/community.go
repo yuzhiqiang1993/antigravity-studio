@@ -293,7 +293,6 @@ func DownloadAndPreviewCommunityTheme(
 		return model.EditableThemePack{}, err
 	}
 	pack.Directory = ""
-	pack.ReadOnly = true
 	if pack.Manifest.UID == "" && rec.Item.UID != "" {
 		pack.Manifest.UID = rec.Item.UID
 	}

@@ -24,6 +24,7 @@ export const ThemeWorkbench: React.FC<{ controller: ThemeWorkbenchController }> 
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (controller.saving) return;
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
@@ -33,7 +34,7 @@ export const ThemeWorkbench: React.FC<{ controller: ThemeWorkbenchController }> 
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [undo]);
+  }, [controller.saving, undo]);
 
   if (!draft) return null;
   const variant = draft.variants[activeVariantIndex] ?? draft.variants[0];
@@ -60,7 +61,7 @@ export const ThemeWorkbench: React.FC<{ controller: ThemeWorkbenchController }> 
         onExportSavedArchive={() => void controller.exportPackArchive(savedPackStub)}
       />
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto @4xl:flex-row @4xl:overflow-hidden">
+      <div inert={controller.saving} className="flex min-h-0 flex-1 flex-col overflow-y-auto @4xl:flex-row @4xl:overflow-hidden">
         <WorkbenchStage />
 
         <aside
