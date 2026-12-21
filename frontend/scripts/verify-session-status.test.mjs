@@ -36,13 +36,13 @@ test('status RPC uses generated method, validates results and preserves errors',
 });
 
 function renderList(incomplete, language = 'zh-CN', sessions = [], sessionsError = null, options = {}) {
-  const { filteredSessions = sessions, isRefreshing = false, query = '' } = options;
+  const { filteredSessions = sessions, isRefreshing = false, query = '', groups } = options;
   const theme = useThemeStore.getInitialState();
   const previousLanguage = theme.language;
   theme.language = language;
   const state = {
-    sessions, filteredSessions, groups: [], activeSourceTab: null,
-    currentFilter: { ...DEFAULT_SESSION_FILTER, query }, selectedSessionIds: new Set(), collapsedGroupKeys: new Set(),
+    sessions, filteredSessions, groups: groups ?? [], activeSourceTab: null,
+    currentFilter: { ...DEFAULT_SESSION_FILTER, query, groupByPath: Boolean(groups) }, selectedSessionIds: new Set(), collapsedGroupKeys: new Set(),
     ideCount: 0, appCount: 0, cliCount: 0, vscodeCount: 0,
     intellijCount: 0, androidStudioCount: 0, xcodeCount: 0, jetbrainsCount: 0, zedCount: 0,
     availableWorkspaces: [], isSelectionMode: false, autoRefreshIntervalSeconds: 60,
@@ -60,6 +60,25 @@ function renderList(incomplete, language = 'zh-CN', sessions = [], sessionsError
     theme.language = previousLanguage;
   }
 }
+
+test('长列表首屏只挂载一批会话，展开的分组共用这批名额，搜索仍能找到末尾会话', () => {
+  const sessions = mapSessionItems(Array.from({ length: 500 }, (_, i) => ({
+    id: `sample-${i}`, title: `记录 ${i}`, source_type: 'ide',
+  })));
+  const groups = Array.from({ length: 10 }, (_, i) => ({
+    groupKey: `g${i}`, label: `工程 ${i}`, fullPath: '', isExpanded: true,
+    items: sessions.slice(i * 50, i * 50 + 50), totalSizeBytes: 0,
+  }));
+  const rendered = (html) => (html.match(/aria-label="复制会话 ID"/g) ?? []).length;
+  const flat = renderList(false, 'zh-CN', sessions);
+  const grouped = renderList(false, 'zh-CN', sessions, null, { groups });
+  assert.ok(rendered(flat) > 0 && rendered(flat) < 32);
+  assert.equal(rendered(grouped), rendered(flat));
+  assert.doesNotMatch(flat, /记录 499/);
+  const query = 'sample-499';
+  const filteredSessions = applyFilterAndSort(sessions, null, { ...DEFAULT_SESSION_FILTER, query });
+  assert.match(renderList(false, 'zh-CN', sessions, null, { filteredSessions, query }), /记录 499/);
+});
 
 test('handoff follows the only host or the physical source of a multi-host session', () => {
   for (const [source, hosts, target] of [

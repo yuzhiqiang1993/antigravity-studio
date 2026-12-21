@@ -8,8 +8,38 @@ import { SessionCardTelemetry } from './SessionCardTelemetry';
 import { SessionCardActions } from './SessionCardActions';
 import { SessionSubagentTreePanel } from './SessionSubagentTreePanel';
 
+// 屏幕外的占位和双行内容使用相同的最小高度，分隔线由列表额外提供。
+const ROW_HEIGHT = 'min-h-[94px] @[720px]:min-h-[69px]';
+
+// 每个列表共用一个观察器，上下各提前挂载约 7 行。
+export function createSessionRowObserver() {
+  const listeners = new Map<Element, (visible: boolean) => void>();
+  let observer: IntersectionObserver | undefined;
+  return (row: HTMLElement, update: (visible: boolean) => void) => {
+    if (typeof IntersectionObserver === 'undefined') {
+      update(true);
+      return;
+    }
+    observer ??= new IntersectionObserver((entries) => {
+      for (const entry of entries) listeners.get(entry.target)?.(entry.isIntersecting);
+    }, { root: row.closest('.overflow-y-auto'), rootMargin: '480px 0px' });
+    listeners.set(row, update);
+    observer.observe(row);
+    return () => {
+      listeners.delete(row);
+      observer?.unobserve(row);
+      if (!listeners.size) {
+        observer?.disconnect();
+        observer = undefined;
+      }
+    };
+  };
+}
+
 interface CompactSessionCardProps {
   session: SessionSummary;
+  initiallyVisible: boolean;
+  observeRow: ReturnType<typeof createSessionRowObserver>;
   t: TranslationContext['t'];
   isZh: boolean;
   contextProfile?: ModelContextProfile;
@@ -36,40 +66,40 @@ interface CompactSessionCardProps {
  * - 第 2 行：[无边框轻排版：宿主 · 工程 · 可复制短 ID] ―― [定宽垂直对齐：轮次/调用 | 上下文水位环 | 存储体积]。
  */
 const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
-  session,
-  t,
-  isZh,
-  contextProfile,
-  isActive = false,
-  activeActionLabel,
-  isSelectionMode = false,
-  isSelected = false,
-  isGroupedChild = false,
-  reducedMotion,
-  onToggleSelect,
-  onRename,
-  onMove,
-  onHandoff,
-  onReveal,
-  onDelete,
-  onTogglePin,
-  showWorkspaceBadge = true,
+  session, initiallyVisible, observeRow, t, isZh, contextProfile,
+  isActive = false, activeActionLabel, isSelectionMode = false, isSelected = false,
+  isGroupedChild = false, reducedMotion, showWorkspaceBadge = true,
+  onToggleSelect, onRename, onMove, onHandoff, onReveal, onDelete, onTogglePin,
 }) => {
-  const cardRef = useSessionRowFlash(session, reducedMotion);
+  const [visible, setVisible] = useState(initiallyVisible);
+  const [focused, setFocused] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [subagentsExpanded, setSubagentsExpanded] = useState(false);
   const hasSubagents = Math.max(session.subagentCount ?? 0, session.activeSubagentCount ?? 0) > 0;
+  const mounted = visible || focused || (hasSubagents && subagentsExpanded);
+  const cardRef = useSessionRowFlash(session, reducedMotion || !mounted);
+  useEffect(() => {
+    if (cardRef.current) return observeRow(cardRef.current, setVisible);
+  }, [cardRef, observeRow]);
 
+  if (!mounted) return <div ref={cardRef} aria-hidden="true" className={`box-content ${ROW_HEIGHT}`} />;
   const rowSurfaceClass = sessionRowSurface(isSelected, isActive, session.isAbnormal, isSelectionMode);
 
   return (
-    <div ref={cardRef} className="flex flex-col">
+    <div
+      ref={cardRef}
+      className="flex flex-col"
+      onFocus={() => setFocused(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
+      }}
+    >
       <div
         onClick={isSelectionMode ? () => onToggleSelect(session) : undefined}
         onMouseLeave={() => {
           if (actionsOpen) setActionsOpen(false);
         }}
-        className={`group relative flex items-center gap-3 py-2.5 select-none transition-colors duration-150 ${
+        className={`group relative flex items-center gap-3 py-2.5 select-none transition-colors duration-150 ${ROW_HEIGHT} ${
           isGroupedChild ? 'pl-10 pr-4' : 'px-4'
         } ${isSelectionMode ? 'cursor-pointer' : ''} ${rowSurfaceClass}`}
       >
