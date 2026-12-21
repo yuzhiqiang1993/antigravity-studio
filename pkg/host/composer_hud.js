@@ -1759,7 +1759,7 @@
     var map = slot && slot.captions;
     var lang = state.language === "en-US" ? "en" : "zh-CN";
     var tpl = (map && map[lang] && map[lang][customKey]) || (map && map.en && map.en[customKey]);
-    if (!tpl) return tHud(fallbackKey, vars);
+    if (!tpl) return fallbackKey ? tHud(fallbackKey, vars) : "";
     var out = String(tpl);
     if (vars && typeof vars === "object") {
       Object.keys(vars).forEach(function (k) {
@@ -2221,7 +2221,8 @@
     var activity = pet.activity;
     if (!activity) {
       if (pet.alertText) return { text: pet.alertText, sub: "", idea: false, tone: "danger" };
-      return { text: pet.typingTimer ? petCaption("typing", "octopusTyping") : "", sub: "", idea: false, tone: "" };
+      var idleText = pet.typingTimer ? petCaption("typing", "octopusTyping") : petCaption("sleep");
+      return { text: idleText, sub: "", idea: false, tone: "" };
     }
     var badge = subs.count > 0 ? tHud("octopusSubagentBadge", { count: subs.count }) : "";
     if (activity === "wait") {

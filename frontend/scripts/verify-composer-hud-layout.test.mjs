@@ -128,7 +128,7 @@ test('章鱼随当前会话起止巡游、立即休眠，切换主题或卸载�
     assert.equal(caption(), '想到了，开干');
     send('ok');
     assert.equal(pose(), 'sleep', '收到结束状态的这一帧就应休眠');
-    assert.equal(captionHidden(), true, '休眠时隐藏气泡');
+    assert.equal(captionHidden(), true, '未配置休息文案时隐藏气泡');
     assert.equal(minis(), 0);
     // 休眠后再来单个执行中的子代理，直接显示细粒度动作而不触发「想到了，开干」
     send('ok', '', conv, { active_count: 1, items: [
@@ -417,7 +417,7 @@ test('社区主题 composerPet 支持 4x8 单图、朝向、特效开关、自�
       bubbles: false,
       subagent_squad: false,
       captions: {
-        'zh-CN': { typing: '汪，想干点啥？', thinking: '歪头想一下…', idea: '汪！想到了，开干', errQuota: '没狗粮了' },
+        'zh-CN': { sleep: '打个盹…', typing: '汪，想干点啥？', thinking: '歪头想一下…', idea: '汪！想到了，开干', errQuota: '没狗粮了' },
         en: { thinking: 'Hmm…', idea: 'Woof! On it!' },
       },
     },
@@ -502,11 +502,13 @@ test('社区主题 composerPet 支持 4x8 单图、朝向、特效开关、自�
 
     env.window.__studioOnMetricsUpdate({ conversation_id: conv, updated_at: ++ts, performance: { status: 'ok' } });
     env.flushRAF();
+    assert.equal(caption(), '打个盹…', '任务结束后显示主题的休息文案');
+    assert.equal(petLane.querySelector('.agy-studio-octo-caption').hidden, false);
     env.input.textContent = '你好';
     env.document.dispatchEvent({ type: 'input', target: env.input });
     assert.equal(caption(), '汪，想干点啥？');
     await new Promise((r) => setTimeout(r, 1400));
-    assert.equal(caption(), '', '停打后自动收起自定义气泡');
+    assert.equal(caption(), '打个盹…', '停打后恢复休息文案');
     assert.equal(petLane.getAttribute('data-pose'), 'sleep');
 
     // 切回内置章鱼（新 hash，builtin:true）-> 清除自定义精灵与朝向 class，恢复 8 行双模

@@ -169,7 +169,7 @@ func TestResolveActiveHostComposerPetMixedAndLegacyCompat(t *testing.T) {
 			"sprite": "assets/shiba.png",
 			"facing": "right",
 			"effects": { "bubbles": false },
-			"captions": { "zh-CN": { "idea": "汪！想到了，开干" } }
+			"captions": { "zh-CN": { "sleep": "打个盹…", "idea": "汪！想到了，开干" } }
 		}
 	}`, map[string]string{
 		"light.json": `{"id":"shiba-light","mode":"light","label":"Pixel Shiba Light","seeds":{"primary":"#d97706","background":"#fffbeb","foreground":"#451a03"}}`,
@@ -195,6 +195,9 @@ func TestResolveActiveHostComposerPetMixedAndLegacyCompat(t *testing.T) {
 	}
 	if both.Light == nil || both.Dark == nil || both.Light.SpriteDataURL != "" || both.Dark.SpriteDataURL != "" {
 		t.Fatalf("slots should share top-level sprite without duplicating base64: light=%+v dark=%+v", both.Light, both.Dark)
+	}
+	if both.Light.Captions["zh-CN"]["sleep"] != "打个盹…" || both.Dark.Captions["zh-CN"]["sleep"] != "打个盹…" {
+		t.Fatal("浅色和深色都应保留主题的休息文案")
 	}
 	if both.Light.Facing != "right" || both.Light.Bubbles || !both.Light.Ripple || len(watched) < 3 {
 		t.Fatalf("unexpected slot options or watched list: slot=%+v watched=%v", both.Light, watched)
