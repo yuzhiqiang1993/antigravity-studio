@@ -16,6 +16,7 @@ type EventBroadcaster interface {
 }
 
 type refreshCall struct {
+	directOnly             bool // 独立探测不产生完整额度快照，刷新调用方须等待后再抓取。
 	probe                  bool
 	done                   chan struct{}
 	snapshot               *model.AccountQuotaSnapshot
@@ -91,7 +92,7 @@ func (r *Refresher) refreshWithOutcome(ctx context.Context, account model.Accoun
 		}
 		select {
 		case <-call.done:
-			if !probe || call.probe {
+			if !call.directOnly && (!probe || call.probe) {
 				return call.snapshot, call.probeOutcome, call.restoredFromSuspension, call.err
 			}
 			// 控制面刷新不替代显式复核；等它提交后再竞争同号任务。
@@ -114,16 +115,20 @@ func (r *Refresher) refreshWithOutcome(ctx context.Context, account model.Accoun
 	call := &refreshCall{probe: probe, done: make(chan struct{})}
 	r.inFlight[account.ID] = call
 	r.mu.Unlock()
+	return r.runRefreshCall(ctx, account, call)
+}
+
+func (r *Refresher) runRefreshCall(ctx context.Context, account model.AccountInfo, call *refreshCall) (*model.AccountQuotaSnapshot, ProbeOutcome, bool, error) {
 	r.emitRefreshState(account.ID)
 
-	if probe {
+	if call.probe {
 		ctx = WithInferenceProbe(ctx) // 验证证据只属于这一次抓取，不能从上一次调用继承。
 	}
 	snap, restored, err := r.fetchAndCommitWithOutcome(ctx, account)
 	call.snapshot = snap
 	call.restoredFromSuspension = restored
 	call.err = err
-	if probe {
+	if call.probe {
 		call.probeOutcome = resolveFinalProbeOutcome(ctx, snap, err)
 	}
 	r.mu.Lock()
@@ -133,7 +138,8 @@ func (r *Refresher) refreshWithOutcome(ctx context.Context, account model.Accoun
 	delete(r.inFlight, account.ID)
 	close(call.done)
 	r.mu.Unlock()
-	if ctx.Err() == nil {
+	// 探测超时也要结束前端的刷新态，不能等下一轮刷新才释放按钮。
+	if ctx.Err() == nil || call.probe {
 		r.emitRefreshState(account.ID)
 	}
 	return call.snapshot, call.probeOutcome, call.restoredFromSuspension, call.err
@@ -141,7 +147,7 @@ func (r *Refresher) refreshWithOutcome(ctx context.Context, account model.Accoun
 
 func resolveFinalProbeOutcome(ctx context.Context, snap *model.AccountQuotaSnapshot, fetchErr error) ProbeOutcome {
 	outcome := readInferenceProbeOutcome(ctx)
-	if outcome.Status != "" {
+	if fetchErr == nil && outcome.Status != "" {
 		return outcome
 	}
 	if fetchErr != nil {

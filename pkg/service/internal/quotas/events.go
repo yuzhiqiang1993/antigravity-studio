@@ -81,7 +81,9 @@ func (s *Service) syncCredentialState(event model.QuotaUpdateEvent) bool {
 		return false
 	}
 	if event.Quota.IsError {
-		return event.Quota.ErrorMessage != nil && quota.IsStoredCredentialFailure(*event.Quota.ErrorMessage)
+		// 401 可能保留历史 ToS 错误原文，此时也要把新的 EXPIRED 状态推给账号卡片。
+		return account.Status == model.AccountStatusExpired ||
+			(event.Quota.ErrorMessage != nil && quota.IsStoredCredentialFailure(*event.Quota.ErrorMessage))
 	}
 	if event.Quota.IsForbidden {
 		return event.Quota.ErrorMessage != nil && model.IsAccountSuspendedMessage(*event.Quota.ErrorMessage)

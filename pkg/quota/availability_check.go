@@ -127,17 +127,25 @@ func (r *Refresher) CheckAccountAvailability(ctx context.Context, account model.
 	if r == nil || r.fetcher == nil || r.accountStore == nil {
 		return nil, fmt.Errorf("quota refresher not initialized")
 	}
-	if err := ctx.Err(); err != nil {
+	call, err := r.claimAvailabilityCheck(ctx, account.ID)
+	if err != nil {
 		return nil, err
 	}
-	if err := r.waitInFlightAccount(ctx, account.ID); err != nil {
-		return nil, err
+	// 独立探测与额度刷新共用同号互斥。只有转入完整补查才更新刷新时钟。
+	defer func() {
+		if call.directOnly {
+			r.mu.Lock()
+			delete(r.inFlight, account.ID)
+			close(call.done)
+			r.mu.Unlock()
+			r.emitRefreshState(account.ID)
+		}
+	}()
+	stored, err := r.accountStore.GetAccount(ctx, account.ID)
+	if err != nil || stored.ID != account.ID || (account.Profile.Email != "" && !strings.EqualFold(stored.Profile.Email, account.Profile.Email)) {
+		return nil, fmt.Errorf("待检测账号已变更，请重新检测")
 	}
-
-	latest := account
-	if stored, err := r.accountStore.GetAccount(ctx, account.ID); err == nil && stored != nil {
-		latest = *stored
-	}
+	latest := *stored
 	existing, hasExisting := r.accountStore.GetQuotaSnapshot(latest.ID)
 	projectID := strings.TrimSpace(latest.CloudCodeProjectID)
 	probeModel := ""
@@ -145,47 +153,46 @@ func (r *Refresher) CheckAccountAvailability(ctx context.Context, account model.
 		probeModel = selectProbeModel(r.fetcher.identities, existing.Models)
 	}
 
-	canUseFastPath := !latest.IsSuspended() &&
-		!(hasExisting && IsConfirmedSuspensionSnapshot(&existing)) &&
-		projectID != "" &&
-		probeModel != ""
-
-	if canUseFastPath {
+	if projectID != "" && probeModel != "" && !latest.IsSuspended() {
 		outcome, err := r.fetcher.probeAvailabilityDirect(ctx, latest, projectID, probeModel)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		if err != nil {
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
 			r.commitCredentialFailure(ctx, latest, err)
 			return r.commitFastPathCredentialFailure(latest, err), nil
 		}
 		if !outcome.StaleTarget {
-			return r.commitDirectAvailabilityOutcome(latest, existing, hasExisting, probeModel, outcome)
+			return r.commitDirectAvailabilityOutcome(latest, existing, probeModel, outcome)
 		}
 	}
 
-	snap, outcome, restored, err := r.RefreshAccountSinceWithProbe(WithInferenceProbe(ctx), latest, time.Now())
+	call.directOnly, call.probe = false, true
+	snap, outcome, restored, err := r.runRefreshCall(ctx, latest, call)
 	if err != nil && (snap != nil || ctx.Err() != nil) {
 		return nil, err
 	}
 	return buildAvailabilityCheckResultFromRefresh(latest, snap, outcome, restored, err), nil
 }
 
-func (r *Refresher) waitInFlightAccount(ctx context.Context, accountID string) error {
+func (r *Refresher) claimAvailabilityCheck(ctx context.Context, accountID string) (*refreshCall, error) {
 	for {
 		if err := ctx.Err(); err != nil {
-			return err
+			return nil, err
 		}
 		r.mu.Lock()
 		call := r.inFlight[accountID]
-		r.mu.Unlock()
 		if call == nil {
-			return nil
+			call = &refreshCall{directOnly: true, done: make(chan struct{})}
+			r.inFlight[accountID] = call
+			r.mu.Unlock()
+			return call, nil
 		}
+		r.mu.Unlock()
 		select {
 		case <-call.done:
 		case <-ctx.Done():
-			return ctx.Err()
+			return nil, ctx.Err()
 		}
 	}
 }
@@ -210,7 +217,6 @@ func (r *Refresher) commitFastPathCredentialFailure(account model.AccountInfo, e
 func (r *Refresher) commitDirectAvailabilityOutcome(
 	account model.AccountInfo,
 	existing model.AccountQuotaSnapshot,
-	hasExisting bool,
 	modelID string,
 	outcome directProbeOutcome,
 ) (*model.AccountAvailabilityCheckResult, error) {
@@ -225,26 +231,12 @@ func (r *Refresher) commitDirectAvailabilityOutcome(
 		CheckedAt: nowMs,
 	}
 	switch outcome.Status {
-	case model.AvailabilityProbeSuspended:
-		raw := outcome.RawError
-		if err := r.accountStore.MarkAccountStatus(account.ID, model.AccountStatusError, &raw); err != nil {
-			return nil, err
-		}
-		if r.broadcaster != nil {
-			if snap, ok := r.accountStore.GetQuotaSnapshot(account.ID); ok {
-				r.emitQuotaUpdated(account.ID, account.Profile.Email, &snap)
-			}
-			r.emitAccountStatusChanged()
-		}
-	case model.AvailabilityProbeVerificationRequired, model.AvailabilityProbeRestricted:
+	case model.AvailabilityProbeSuspended, model.AvailabilityProbeVerificationRequired, model.AvailabilityProbeRestricted:
 		raw := outcome.RawError
 		snap := model.AccountQuotaSnapshot{
 			AccountID:        account.ID,
 			Email:            account.Profile.Email,
 			FetchedAt:        nowMs,
-			Tier:             account.Profile.Tier,
-			IsPro:            account.Profile.Tier != "" && account.Profile.Tier != model.TierFree,
-			ProChannelTier:   proChannelTierOf(account.Profile.Tier != "" && account.Profile.Tier != model.TierFree),
 			Models:           []model.ModelQuotaInfo{},
 			Groups:           []model.QuotaGroup{},
 			IsForbidden:      true,
@@ -256,13 +248,19 @@ func (r *Refresher) commitDirectAvailabilityOutcome(
 		if snap.IneligibleReason == "" && outcome.Status == model.AvailabilityProbeVerificationRequired {
 			snap.IneligibleReason = "VALIDATION_REQUIRED"
 		}
-		if hasExisting {
-			snap.InheritTierMetadata(existing, true)
-		}
+		snap.InheritTierMetadata(existing, true)
 		if err := r.accountStore.SaveQuotaSnapshot(account.ID, snap); err != nil {
 			return nil, err
 		}
+		if outcome.Status == model.AvailabilityProbeSuspended {
+			if err := r.accountStore.MarkAccountStatus(account.ID, model.AccountStatusError, &raw); err != nil {
+				return nil, err
+			}
+		}
 		r.emitQuotaUpdated(account.ID, account.Profile.Email, &snap)
+		if outcome.Status == model.AvailabilityProbeSuspended {
+			r.emitAccountStatusChanged()
+		}
 	case model.AvailabilityProbeAvailable:
 		changed, err := r.restoreVerifiedAccount(account)
 		if err != nil {

@@ -2,7 +2,7 @@ import type { ActionSlice } from './actionSlice';
 import type { AccountInfo } from '../types';
 import type { QuotaRefreshResult } from '../types/ipc';
 import { StudioApi } from '../ipc/bindings';
-import { isAccountNeedsReauth } from '../domain/quota/accountAnomaly';
+import { skipBatchQuotaRefresh } from '../domain/quota/accountAnomaly';
 import { formatErrorMessage } from '../utils/errorMessage';
 import {
   batchRefreshIndicators,
@@ -127,7 +127,11 @@ function createCheckAvailabilityAction(
       .then(async (result) => {
         // 复核可用也可能清掉验证、地区限制或旧凭据错误，不能只看解封标记。
         if (runtime.epoch === startEpoch) {
-          await Promise.all([get().fetchQuotas(true), get().fetchAccounts()]);
+          const state = get();
+          await Promise.all([
+            state.fetchQuotas(true), state.fetchAccounts(),
+            state.quotaRefreshStates[accountId]?.isRefreshing && state.fetchQuotaRefreshStates(),
+          ]);
         }
         return result;
       })
@@ -161,7 +165,7 @@ export const createQuotaRefreshActions = (
     const { accounts, quotas } = get();
     const ids = accounts.map((account) => account.id);
     const skipVisualIds = new Set(
-      accounts.filter((account) => isAccountNeedsReauth(account, quotas[account.id])).map((account) => account.id),
+      accounts.filter((account) => skipBatchQuotaRefresh(account, quotas[account.id])).map((account) => account.id),
     );
     const batch = Promise.resolve().then(() =>
       checkAvailability === undefined ? StudioApi.refreshQuotas() : StudioApi.refreshQuotas(checkAvailability),
@@ -229,6 +233,9 @@ export const createQuotaRefreshActions = (
         const followUps: Promise<unknown>[] = [];
         if (result.probeStatus || !quotaAlreadyPushed) followUps.push(get().fetchQuotas(true));
         if (result.probeStatus || !accountsAlreadyPushed) followUps.push(get().fetchAccounts());
+        if (result.probeStatus && get().quotaRefreshStates[accountId]?.isRefreshing) {
+          followUps.push(get().fetchQuotaRefreshStates());
+        }
         if (followUps.length > 0) await Promise.all(followUps);
       }
       return result;

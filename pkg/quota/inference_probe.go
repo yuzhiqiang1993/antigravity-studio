@@ -230,37 +230,31 @@ func (f *Fetcher) probeAccountInference(ctx context.Context, client *http.Client
 
 // HTTP 200 可能在流内返回结构化错误。只解析完整事件的错误对象，避免把模型生成的文本判为封禁。
 func probeStreamError(body string) (string, int) {
-	for frame := range strings.SplitSeq(strings.ReplaceAll(body, "\r\n", "\n"), "\n\n") {
+	body = strings.ReplaceAll(body, "\r\n", "\n")
+	for {
+		frame, rest, complete := strings.Cut(body, "\n\n")
+		if !complete {
+			return "", 0
+		}
+		body = rest
+		if !strings.Contains(frame, `"error"`) {
+			continue
+		}
 		var data []string
 		for line := range strings.SplitSeq(frame, "\n") {
 			if value, ok := strings.CutPrefix(line, "data:"); ok {
 				data = append(data, strings.TrimSpace(value))
 			}
 		}
-		if len(data) == 0 {
-			continue
+		raw := network.DecodeTextChunk([]byte(strings.Join(data, "\n"))).Error
+		var detail struct {
+			Code int `json:"code"`
 		}
-		payload := strings.Join(data, "\n")
-		var envelope struct {
-			Error    json.RawMessage `json:"error"`
-			Response struct {
-				Error json.RawMessage `json:"error"`
-			} `json:"response"`
-		}
-		if json.Unmarshal([]byte(payload), &envelope) != nil {
-			continue
-		}
-		for _, raw := range []json.RawMessage{envelope.Error, envelope.Response.Error} {
-			var detail struct {
-				Code int `json:"code"`
-			}
-			if len(raw) > 0 && json.Unmarshal(raw, &detail) == nil &&
-				(detail.Code == http.StatusForbidden || detail.Code == http.StatusBadRequest) {
-				return `{"error":` + string(raw) + `}`, detail.Code
-			}
+		if len(raw) > 0 && json.Unmarshal(raw, &detail) == nil &&
+			(detail.Code == http.StatusForbidden || detail.Code == http.StatusBadRequest) {
+			return `{"error":` + string(raw) + `}`, detail.Code
 		}
 	}
-	return "", 0
 }
 
 func (q *quotaFetch) runStage4InferenceProbe(ctx context.Context) (*model.AccountQuotaSnapshot, error) {
@@ -363,7 +357,13 @@ func IsConfirmedSuspensionSnapshot(snap *model.AccountQuotaSnapshot) bool {
 	if snap == nil || !snap.IsForbidden {
 		return false
 	}
-	return snap.ErrorMessage == nil || IsFatalAccountProbeError(*snap.ErrorMessage, http.StatusForbidden)
+	if model.IsAccountSuspendedMessage(snap.IneligibleReason) {
+		return true
+	}
+	if snap.ErrorMessage != nil {
+		return model.IsAccountSuspendedMessage(*snap.ErrorMessage)
+	}
+	return strings.TrimSpace(snap.IneligibleReason) == "" && strings.TrimSpace(snap.ValidationURL) == ""
 }
 
 var probeVersionRegex = regexp.MustCompile(`(?i)(\d+)(?:[._-](\d+))?([bkm])?`)

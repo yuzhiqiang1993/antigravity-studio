@@ -46,7 +46,7 @@ export { isCredentialFailureMessage };
 
 /** 快照错误消息是否具有明确的 401 凭据失效特征 */
 export function isSnapshotCredentialExpired(snapshot?: AccountQuotaSnapshot | null): boolean {
-  return isCredentialFailureMessage(snapshot?.errorMessage);
+  return !isSnapshotSuspended(snapshot) && isCredentialFailureMessage(snapshot?.errorMessage);
 }
 
 /** 展示与选模按当前快照标识过期，刷新准入另行核对凭据的更新时间。 */
@@ -63,7 +63,7 @@ export function isAccountNeedsReauth(
   snapshot?: AccountQuotaSnapshot | null,
 ): boolean {
   if (account.status === 'EXPIRED') return true;
-  if (account.status === 'ERROR' && isCredentialFailureMessage(account.last_error_message)) {
+  if (account.status === 'ERROR' && !isSuspensionMessage(account.last_error_message) && isCredentialFailureMessage(account.last_error_message)) {
     return true;
   }
   if (
@@ -348,6 +348,19 @@ function isSuspensionMessage(msg?: string | null): boolean {
   return typeof msg === 'string' && msg.trim() !== '' && TOS_SUSPENSION_RE.test(msg);
 }
 
+/** 与后台批量刷新保持一致。已确认封禁的账号只能单独复核，旧版无错误原文的禁止快照也保留保护。 */
+export function needsSuspensionRecheck(account: AccountInfo, snapshot?: AccountQuotaSnapshot | null): boolean {
+  const alreadyRestricted = snapshot?.isForbidden === true && (
+    isSnapshotSuspended(snapshot) ||
+    (snapshot.errorMessage == null && !snapshot.ineligibleReason?.trim() && !snapshot.validationUrl?.trim())
+  );
+  return isSuspensionMessage(account.last_error_message) || alreadyRestricted;
+}
+
+export function skipBatchQuotaRefresh(account: AccountInfo, snapshot?: AccountQuotaSnapshot | null): boolean {
+  return isAccountNeedsReauth(account, snapshot) || needsSuspensionRecheck(account, snapshot);
+}
+
 function isSnapshotSuspended(snapshot?: AccountQuotaSnapshot | null): boolean {
   if (!snapshot || (snapshot.isForbidden !== true && snapshot.isError !== true)) {
     return false;
@@ -393,8 +406,8 @@ export function resolveAccountAnomaly(
   const combinedError = [accountError, snapshotError].filter(Boolean).join('\n');
 
   // 1. 登录失效（401 / EXPIRED / ERROR 携带凭据失效原因）
-  const expiredErrorStatus =
-    account.status === 'ERROR' && isCredentialFailureMessage(combinedError);
+  const expiredErrorStatus = account.status === 'ERROR' &&
+    !isSuspensionMessage(accountError) && isCredentialFailureMessage(accountError);
   if (expiredErrorStatus || hasExpiredCredential(account.status, snapshot)) {
     const errorMsg =
       (isCredentialFailureMessage(snapshotError) ? snapshotError : '') ||
