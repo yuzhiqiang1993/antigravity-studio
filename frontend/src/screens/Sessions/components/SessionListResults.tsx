@@ -7,6 +7,7 @@ import { useTranslation, type TranslationContext } from '../../../i18n';
 import { useInFlightSessionStore } from '../../../stores/useInFlightSessionStore';
 import { resolveLiveSessionActionLabel } from '../../../utils/actionLabels.ts';
 import { formatBytes } from '../../../utils/format';
+import { INITIAL_SESSION_ROWS } from '../motion/useSessionListReveal';
 import {
   UNCATEGORIZED_WORKSPACE_KEY,
   type SessionGroup,
@@ -224,7 +225,7 @@ interface SessionListResultsProps {
   onToggleGroupExpanded: (groupKey: string) => void;
   isSelectionMode: boolean;
   onToggleSelectGroup: (groupKey: string) => void;
-  renderSession: (session: SessionSummary, grouped: boolean, activeActionLabel?: string) => React.JSX.Element;
+  renderSession: (session: SessionSummary, grouped: boolean, initiallyVisible: boolean, activeActionLabel?: string) => React.JSX.Element;
 }
 
 export function SessionListResults({
@@ -308,6 +309,10 @@ const SessionRows = React.memo(function SessionRows({
     };
   }, [grouped, deferredGroups, deferredSessions]);
   const activeSessionMap = useActiveSessionMap(language === 'en-US', visible);
+  // 首屏直接展示，后续由滚动容器按需挂载。所有展开的分组共用这批名额。
+  let rowIndex = 0;
+  const renderRow = (session: SessionSummary) =>
+    renderSession(session, grouped, rowIndex++ < INITIAL_SESSION_ROWS, activeSessionMap.get(session.id));
 
   return grouped ? (
     /* 目录分组模式：每组为一张统一承载面，组头与组内分割行层次清晰、零套娃边框 */
@@ -336,7 +341,7 @@ const SessionRows = React.memo(function SessionRows({
             {/* 分组内无嵌套纯分割行列表（相对组头缩进以对齐父子层级） */}
             {group.isExpanded && (
               <div className="divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)]">
-                {group.items.map((session) => renderSession(session, true, activeSessionMap.get(session.id)))}
+                {group.items.map(renderRow)}
               </div>
             )}
           </section>
@@ -350,7 +355,7 @@ const SessionRows = React.memo(function SessionRows({
         ref={listRef}
         className="rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] bg-[var(--md-sys-color-surface)] dark:bg-[color-mix(in_srgb,var(--md-sys-color-surface-container)_52%,var(--md-sys-color-surface))] shadow-2xs overflow-hidden divide-y divide-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_42%,transparent)]"
       >
-        {deferredSessions.map((session) => renderSession(session, false, activeSessionMap.get(session.id)))}
+        {deferredSessions.map(renderRow)}
       </div>
     </div>
   );

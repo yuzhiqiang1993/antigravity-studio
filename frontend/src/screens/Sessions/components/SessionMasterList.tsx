@@ -1,5 +1,5 @@
 import React, { useCallback, useDeferredValue, useLayoutEffect, useMemo, useRef } from 'react';
-import { CompactSessionCard } from './CompactSessionCard';
+import { CompactSessionCard, createSessionRowObserver } from './CompactSessionCard';
 import { SessionMasterHeader } from './SessionMasterHeader';
 import { useTranslation, type TranslationContext } from '../../../i18n';
 import { useSessionListReveal } from '../motion/useSessionListReveal';
@@ -200,6 +200,7 @@ function useSessionRowRenderer(
   reducedMotion: boolean
 ) {
   const { state, onToggleSelectSession, onRename, onMove, onHandoff, onReveal, onDelete, onTogglePin } = props;
+  const observeRow = useMemo(createSessionRowObserver, []);
   // 列表内只保留一份回调，避免给每张卡片现造闭包（否则 memo 永远失效）
   const handleToggleSelect = useCallback(
     (session: SessionSummary) => onToggleSelectSession(session.id),
@@ -211,10 +212,12 @@ function useSessionRowRenderer(
   );
 
   return useCallback(
-    (session: SessionSummary, grouped: boolean, activeActionLabel?: string) => (
+    (session: SessionSummary, grouped: boolean, initiallyVisible: boolean, activeActionLabel?: string) => (
       <CompactSessionCard
         key={session.id}
         session={session}
+        initiallyVisible={initiallyVisible}
+        observeRow={observeRow}
         t={t}
         isZh={language !== 'en-US'}
         reducedMotion={reducedMotion}
@@ -236,6 +239,7 @@ function useSessionRowRenderer(
     ),
     [
       profiles,
+      observeRow,
       t,
       language,
       reducedMotion,
