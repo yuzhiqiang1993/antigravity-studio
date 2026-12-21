@@ -101,6 +101,7 @@
     petHash: "",
     reduceMotion: false,
     octopus: null,
+    octopusProgress: null,
     lastAppliedAt: 0,
     lastUserActiveAt: Date.now(),
     pollTickCount: 0,

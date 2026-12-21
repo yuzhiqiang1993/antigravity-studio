@@ -95,7 +95,7 @@
       });
       state.optimizeByConv.clear();
     }
-    removeOctopus();
+    removeOctopus(true);
     cancelHudTimers();
     detachHudObserversAndEvents();
     state.pending.forEach(function (entry) {

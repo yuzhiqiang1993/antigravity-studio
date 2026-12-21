@@ -1,5 +1,35 @@
-  function removeOctopus() {
+  var OCTOPUS_LEG_DURATION = 10400;
+
+  function saveOctopusProgress(pet) {
+    if (!pet) return;
+    var right = Boolean(pet.right);
+    var time = 0;
+    if (pet.trip) {
+      var cur = Number(pet.trip.currentTime);
+      if (Number.isFinite(cur) && cur >= 0) {
+        if (cur >= OCTOPUS_LEG_DURATION) {
+          right = !right;
+          time = 0;
+        } else {
+          time = cur;
+        }
+      }
+    } else if (pet.pendingTime > 0) {
+      time = pet.pendingTime;
+    } else if (state.octopusProgress && typeof state.octopusProgress.time === "number") {
+      right = Boolean(state.octopusProgress.right);
+      time = state.octopusProgress.time;
+    }
+    state.octopusProgress = { right: right, time: time };
+  }
+
+  function removeOctopus(clearProgress) {
     var pet = state.octopus;
+    if (clearProgress) {
+      state.octopusProgress = null;
+    } else if (pet) {
+      saveOctopusProgress(pet);
+    }
     if (!pet) return;
     state.octopus = null;
     clearTimeout(pet.typingTimer);
@@ -13,6 +43,31 @@
     window.removeEventListener("resize", positionOctopus);
     document.removeEventListener("scroll", positionOctopus, true);
     if (pet.lane.parentNode) pet.lane.parentNode.removeChild(pet.lane);
+  }
+
+  // 切换会话时仅清空上个会话的动作、气泡、计时器与子代理，保留当前巡游位置与朝向并原地休眠。
+  function resetOctopusForConversation() {
+    var pet = state.octopus;
+    if (!pet) return;
+    clearTimeout(pet.typingTimer);
+    pet.typingTimer = null;
+    clearTimeout(pet.ideaTimer);
+    pet.ideaTimer = null;
+    pet.ideaPending = false;
+    clearTimeout(pet.alertTimer);
+    pet.alertTimer = null;
+    pet.alertText = "";
+    clearInterval(pet.thinkTimer);
+    pet.thinkTimer = null;
+    pet.thinkStartAt = 0;
+    pet.activity = "";
+    pet.subThinking = false;
+    pet.replyRate = 1.45;
+    pet.replyTurbo = false;
+    pet.replyText = "";
+    pet.lane.setAttribute("data-result", "");
+    applyOctopusCaption(pet, null, null, { count: 0, items: [], allThinking: false });
+    paintOctopus(pet);
   }
 
   function suspendOctopus() {
@@ -112,11 +167,16 @@
     var captionSub = caption.appendChild(el("span", "agy-studio-octo-caption-sub"));
     track.appendChild(body);
     lane.appendChild(track);
+    var saved = state.octopusProgress;
     var pet = state.octopus = {
       lane: lane, track: track, card: card, top: state.topEl, squad: squad,
-      caption: caption, captionText: captionText, captionSub: captionSub, activity: "", right: true,
+      caption: caption, captionText: captionText, captionSub: captionSub, activity: "",
+      right: saved ? Boolean(saved.right) : true,
+      pendingTime: saved && saved.time > 0 ? saved.time : 0,
       motion: typeof window.matchMedia === "function" ? window.matchMedia("(prefers-reduced-motion: reduce)") : null
     };
+    state.octopusProgress = null;
+    lane.setAttribute("data-direction", pet.right ? "right" : "left");
     document.body.appendChild(lane);
     if (pet.motion && pet.motion.addEventListener) pet.motion.addEventListener("change", syncOctopus);
     observeOctopusAnchors(pet, card, state.topEl);
@@ -127,19 +187,23 @@
   }
 
   // 轨道宽度扣掉一个精灵，百分比位移可在窗口缩放时保留行程。每段仅在折返时执行 JS。
-  function startOctopusLeg(pet) {
+  function startOctopusLeg(pet, initialTime) {
     var end = pet.right ? "translateX(100%)" : "translateX(0%)";
     var start = pet.right ? "translateX(0%)" : "translateX(100%)";
     pet.lane.setAttribute("data-direction", pet.right ? "right" : "left");
     pet.trip = pet.track.animate([{ transform: start }, { transform: end }], {
-      duration: 10400, fill: "both", easing: "cubic-bezier(.31,.17,.69,.83)"
+      duration: OCTOPUS_LEG_DURATION, fill: "both", easing: "cubic-bezier(.31,.17,.69,.83)"
     });
+    if (initialTime > 0 && initialTime < OCTOPUS_LEG_DURATION) {
+      try { pet.trip.currentTime = initialTime; } catch (_) {}
+    }
+    pet.pendingTime = 0;
     pet.rate = 1;
     pet.trip.onfinish = function () {
       if (pet !== state.octopus || pet.trip !== this) return;
       pet.trip.cancel();
       pet.right = !pet.right;
-      startOctopusLeg(pet);
+      startOctopusLeg(pet, 0);
       paintOctopus(pet);
     };
   }
@@ -150,12 +214,17 @@
     if (reduced) {
       if (pet.trip) pet.trip.cancel();
       pet.trip = null;
+      pet.pendingTime = 0;
+      state.octopusProgress = null;
       pet.right = true;
       pet.lane.setAttribute("data-direction", "left");
     } else if (!pet.activity || pose === "wait" || pet.lane.hidden) {
+      if (!pet.trip && pet.pendingTime > 0 && !pet.lane.hidden && typeof pet.track.animate === "function") {
+        startOctopusLeg(pet, pet.pendingTime);
+      }
       if (pet.trip && pet.trip.playState === "running") pet.trip.pause();
     } else if (typeof pet.track.animate === "function") {
-      if (!pet.trip) startOctopusLeg(pet);
+      if (!pet.trip) startOctopusLeg(pet, pet.pendingTime);
       var slow = pose === "think" || (pose === "subagent" && pet.subThinking);
       var rate = slow ? 0.55 : pose === "reply" ? (pet.replyRate || 1.45) : 1.1;
       if (pet.rate !== rate) {
@@ -367,7 +436,7 @@
     var theme = top && top.getAttribute("data-theme");
     if (!state.octopusMode || (state.octopusMode !== "both" && state.octopusMode !== theme) ||
         state.unmounted || document.hidden || state.topCollapsed || !top || !top.isConnected || !document.body) {
-      removeOctopus();
+      removeOctopus(!state.octopusMode || state.unmounted);
       return;
     }
     var card = findComposerCard(state.observedFooter);
