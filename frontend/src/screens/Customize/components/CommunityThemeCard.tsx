@@ -178,15 +178,17 @@ function CommunityCoverBadges({
             </span>
           )
         )}
-        <span
-          className={
-            lightCover
-              ? 'rounded-full border border-black/10 bg-white/75 px-2.5 py-0.5 text-[10.5px] font-medium text-slate-800 backdrop-blur-xs'
-              : 'rounded-full bg-black/50 px-2.5 py-0.5 text-[10.5px] font-medium text-white/95 backdrop-blur-xs'
-          }
-        >
-          {modeLabel}
-        </span>
+        {modeLabel && (
+          <span
+            className={
+              lightCover
+                ? 'rounded-full border border-black/10 bg-white/75 px-2.5 py-0.5 text-[10.5px] font-medium text-slate-800 backdrop-blur-xs'
+                : 'rounded-full bg-black/50 px-2.5 py-0.5 text-[10.5px] font-medium text-white/95 backdrop-blur-xs'
+            }
+          >
+            {modeLabel}
+          </span>
+        )}
       </div>
     </>
   );
@@ -232,7 +234,7 @@ function CommunityArtworkCover({
 
   const { bg, primary, fg, surface, lightCover } = resolveCoverPalette(item);
   const modeLabel =
-    item.has_dark && item.has_light ? s.hostThemeModeDual : item.has_light ? s.hostThemeModeLight : s.hostThemeModeDark;
+    item.has_dark && item.has_light ? '' : item.has_light ? s.hostThemeModeLight : s.hostThemeModeDark;
   const activeSrc = imgStage === 'primary' ? item.cover_url : imgStage === 'fallback' ? item.cover_fallback_url : '';
 
   const handleImgError = () => {

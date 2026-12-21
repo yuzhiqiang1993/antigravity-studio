@@ -16,7 +16,6 @@ export function themeMarkKey(theme: Theme): string {
 
 export interface ThemeFilters {
   query: string;
-  mode: 'all' | 'light' | 'dark';
   status: 'all' | 'updates' | 'uninstalled';
   liked: boolean;
   saved: boolean;
@@ -25,7 +24,7 @@ export interface ThemeFilters {
 }
 
 export const DEFAULT_THEME_FILTERS: ThemeFilters = {
-  query: '', mode: 'all', status: 'all', liked: false, saved: false, author: null, sort: 'default',
+  query: '', status: 'all', liked: false, saved: false, author: null, sort: 'default',
 };
 
 export function themeAuthorKey(item: CommunityThemeItem): string {
@@ -45,8 +44,6 @@ export function filterThemes<T extends Theme>(
 ): T[] {
   const query = filters.query.trim().toLowerCase();
   const matches = themes.filter((theme) => {
-    if (filters.mode === 'light' && !theme.has_light) return false;
-    if (filters.mode === 'dark' && !theme.has_dark) return false;
     if (filters.status === 'uninstalled' && theme.installed_in_app) return false;
     if (filters.author && 'id' in theme && themeAuthorKey(theme) !== filters.author) return false;
     const match = 'source' in theme && theme.source === 'antigravity_plugin'

@@ -171,7 +171,7 @@ function useHostThemesState() {
   return {
     catalog, catalogLoading, communityCatalog, communityLoading, fetchCatalog, fetchCommunityCatalog,
     view, filters, range, galleryRef, changePage, changeFilters,
-    hasFilter: Boolean(filters.query.trim() || filters.author || filters.mode !== 'all' || filters.status !== 'all'
+    hasFilter: Boolean(filters.query.trim() || filters.author || filters.status !== 'all'
       || filters.liked || filters.saved),
     installedPlugins, legacyLocalPacks, communityThemes, communityByInstalled, visiblePacks, visibleCommunity,
     setView: (next: ThemeView) => {
@@ -369,7 +369,6 @@ export const HostThemesSection: React.FC<{ controller: ThemeWorkbenchController 
           discoverCount={st.communityThemes.length}
           localCount={st.legacyLocalPacks.length}
           query={st.filters.query}
-          modeFilter={st.filters.mode}
           loading={st.catalogLoading || st.communityLoading}
           updatableCount={allUpdatableTargets.length}
           appPluginsDir={st.catalog?.app_plugins_dir ?? ''}
@@ -379,7 +378,6 @@ export const HostThemesSection: React.FC<{ controller: ThemeWorkbenchController 
           controller={controller}
           onViewChange={st.setView}
           onQueryChange={(query) => st.changeFilters({ query })}
-          onModeFilterChange={(mode) => st.changeFilters({ mode })}
           onToggleBatchMode={batch.enterBatchMode}
           onUpdateAll={() => void controller.batchUpdateThemes(allUpdatableTargets)}
           onRefresh={() => void handleRefreshAll()}
