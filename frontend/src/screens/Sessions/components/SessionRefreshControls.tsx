@@ -9,6 +9,7 @@ import { type SessionUiState } from '../../../domain/session/types';
 interface SessionRefreshControlsProps {
   state: SessionUiState;
   isRefreshing: boolean;
+  isDeleting?: boolean;
   onRefresh: () => void;
   open: boolean;
   onToggle: () => void;
@@ -19,6 +20,7 @@ interface SessionRefreshControlsProps {
 export function SessionRefreshControls({
   state,
   isRefreshing,
+  isDeleting = false,
   onRefresh,
   open,
   onToggle,
@@ -29,18 +31,19 @@ export function SessionRefreshControls({
   // 自动刷新文案与状态
   const autoInterval = state.autoRefreshIntervalSeconds ?? SESSION_REFRESH_DEFAULT_SECONDS;
   const isAutoActive = autoInterval > 0;
+  const refreshDisabled = isRefreshing || isDeleting;
 
   return (
     <div className={`flex h-8 items-center rounded-lg border ${surfaceControlBg} ${surfaceControlBorder}`}>
       <StudioTooltip text={t('sessionsRefresh')}>
         <button
           type="button"
-          disabled={isRefreshing}
+          disabled={refreshDisabled}
           aria-label={t('sessionsRefresh')}
           onClick={() => {
-            if (!isRefreshing) onRefresh();
+            if (!refreshDisabled) onRefresh();
           }}
-          className="flex h-8 w-8 items-center justify-center rounded-l-lg text-[var(--studio-text-secondary)] transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_5%,transparent)] disabled:opacity-50 cursor-pointer"
+          className="flex h-8 w-8 items-center justify-center rounded-l-lg text-[var(--studio-text-secondary)] transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_5%,transparent)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
         >
           <RefreshCw
             size={14}

@@ -314,6 +314,7 @@ interface SessionViewControlsProps {
   onFilterChange: (filter: SessionFilter) => void;
   state: SessionUiState;
   onToggleBatchMode: (() => void) | undefined;
+  isDeleting?: boolean;
 }
 
 export function SessionViewControls({
@@ -321,6 +322,7 @@ export function SessionViewControls({
   onFilterChange,
   state,
   onToggleBatchMode,
+  isDeleting = false,
 }: SessionViewControlsProps) {
   const { t } = useTranslation();
 
@@ -355,6 +357,7 @@ export function SessionViewControls({
           variant="tonal"
           size="sm"
           icon={<X size={13.5} />}
+          disabled={isDeleting}
           onClick={onToggleBatchMode}
           className="border border-[color-mix(in_srgb,var(--md-sys-color-primary)_40%,transparent)] px-2.5"
         >
@@ -365,9 +368,10 @@ export function SessionViewControls({
         <StudioTooltip text={t('sessionsBatchMode')}>
           <button
             type="button"
+            disabled={isDeleting}
             aria-label={t('sessionsBatchMode')}
             onClick={onToggleBatchMode}
-            className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors cursor-pointer ${surfaceControlBg} ${surfaceControlBorder} text-[var(--studio-text-secondary)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_5%,var(--md-sys-color-surface-container-high))]`}
+            className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors cursor-pointer disabled:opacity-45 disabled:pointer-events-none ${surfaceControlBg} ${surfaceControlBorder} text-[var(--studio-text-secondary)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_5%,var(--md-sys-color-surface-container-high))]`}
           >
             <CheckSquare size={13} />
             <span>{t('sessionsBatchMode')}</span>

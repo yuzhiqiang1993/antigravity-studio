@@ -65,6 +65,7 @@ interface SessionGroupHeadingProps {
   isGroupAllSelected: boolean;
   onToggleGroupExpanded: (groupKey: string) => void;
   isSelectionMode: boolean;
+  isDeleting: boolean;
   onToggleSelectGroup: (groupKey: string) => void;
 }
 
@@ -74,6 +75,7 @@ const SessionGroupHeading = React.memo(function SessionGroupHeading({
   isGroupAllSelected,
   onToggleGroupExpanded,
   isSelectionMode,
+  isDeleting,
   onToggleSelectGroup,
 }: SessionGroupHeadingProps) {
   const parentPath = formatGroupParentPath(group.fullPath, group.label);
@@ -107,6 +109,7 @@ const SessionGroupHeading = React.memo(function SessionGroupHeading({
           <div onClick={(e) => e.stopPropagation()} className="flex items-center">
             <StudioCheckbox
               checked={isGroupAllSelected}
+              disabled={isDeleting}
               onChange={() => onToggleSelectGroup(group.groupKey)}
               size={16}
               aria-label={t('sessionsSelectGroup', { group: group.label })}
@@ -215,6 +218,7 @@ function useActiveSessionMap(en: boolean, visible: () => ReadonlySet<string>) {
 
 interface SessionListResultsProps {
   isRefreshing: boolean;
+  isDeleting?: boolean;
   state: SessionUiState;
   deferredSessions: SessionSummary[];
   emptyIconRef: React.RefObject<SVGSVGElement | null>;
@@ -230,6 +234,7 @@ interface SessionListResultsProps {
 
 export function SessionListResults({
   isRefreshing,
+  isDeleting = false,
   state,
   deferredSessions,
   emptyIconRef,
@@ -244,8 +249,8 @@ export function SessionListResults({
 }: SessionListResultsProps) {
   return (
     <div className="relative flex-1 overflow-hidden">
-      {/* 有数据时的刷新指示：细进度条，不挤占布局 */}
-      {isRefreshing && state.sessions.length > 0 && (
+      {/* 有数据时的刷新指示：细进度条，不挤占布局（删除进度条可见时避免双进度条叠加） */}
+      {isRefreshing && !isDeleting && state.sessions.length > 0 && (
         <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-[2px] overflow-hidden">
           <div className="studio-progress-indeterminate h-full w-1/3 rounded-full bg-[var(--md-sys-color-primary)]" />
         </div>
@@ -269,6 +274,7 @@ export function SessionListResults({
             deferredGroups={deferredGroups}
             listRef={listRef}
             isSelectionMode={isSelectionMode}
+            isDeleting={isDeleting}
             onToggleGroupExpanded={onToggleGroupExpanded}
             onToggleSelectGroup={onToggleSelectGroup}
             renderSession={renderSession}
@@ -281,13 +287,14 @@ export function SessionListResults({
 
 // 刷新指示和错误提示在列表外更新，沿用相同快照时不重新创建每一行的 React 元素。
 const SessionRows = React.memo(function SessionRows({
-  grouped, selectedSessionIds, deferredSessions, deferredGroups, listRef, isSelectionMode,
+  grouped, selectedSessionIds, deferredSessions, deferredGroups, listRef, isSelectionMode, isDeleting,
   onToggleGroupExpanded, onToggleSelectGroup, renderSession,
 }: Pick<SessionListResultsProps,
   'deferredSessions' | 'deferredGroups' | 'listRef' | 'isSelectionMode' |
   'onToggleGroupExpanded' | 'onToggleSelectGroup' | 'renderSession'
 > & {
   grouped: boolean;
+  isDeleting: boolean;
   selectedSessionIds: SessionUiState['selectedSessionIds'];
 }) {
   const { t, language } = useTranslation();
@@ -335,6 +342,7 @@ const SessionRows = React.memo(function SessionRows({
               isGroupAllSelected={isGroupAllSelected}
               onToggleGroupExpanded={onToggleGroupExpanded}
               isSelectionMode={isSelectionMode}
+              isDeleting={isDeleting}
               onToggleSelectGroup={onToggleSelectGroup}
             />
 

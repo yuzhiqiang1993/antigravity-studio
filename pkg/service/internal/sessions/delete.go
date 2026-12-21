@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/sessionrpc"
@@ -20,7 +21,7 @@ func (s *Service) DeleteSession(sessionID string) error {
 	if !session.IsValidSessionID(sessionID) {
 		return fmt.Errorf("无效会话 ID: %q", sessionID)
 	}
-	_, err := s.DeleteSessions([]string{sessionID})
+	_, err := s.deleteSessions([]string{sessionID}, false)
 	return err
 }
 
@@ -30,9 +31,57 @@ type sessionDeleteRootPlan struct {
 	targetHost model.HostType
 }
 
+const deleteProgressThrottle = 60 * time.Millisecond
+
+type deleteProgressReporter struct {
+	emit          func(model.SessionDeleteProgress)
+	total         int
+	batch         bool
+	lastPhase     string
+	lastCompleted int
+	lastEmitted   time.Time
+}
+
+func newDeleteProgressReporter(emit func(model.SessionDeleteProgress), total int, batch bool) *deleteProgressReporter {
+	return &deleteProgressReporter{emit: emit, total: total, batch: batch, lastCompleted: -1}
+}
+
+func (r *deleteProgressReporter) report(phase string, completed int, force bool) {
+	if r == nil || r.emit == nil {
+		return
+	}
+	if completed < 0 {
+		completed = 0
+	}
+	if r.total > 0 && completed > r.total {
+		completed = r.total
+	}
+	now := time.Now()
+	if !force && phase == r.lastPhase && (completed == r.lastCompleted || now.Sub(r.lastEmitted) < deleteProgressThrottle) {
+		return
+	}
+	r.lastPhase = phase
+	r.lastCompleted = completed
+	r.lastEmitted = now
+	r.emit(model.SessionDeleteProgress{
+		Phase:     phase,
+		Completed: completed,
+		Total:     r.total,
+		Batch:     r.batch,
+	})
+}
+
+func (r *deleteProgressReporter) finish() {
+	r.report(model.SessionDeletePhaseDone, r.total, true)
+}
+
 // DeleteSessions 清理各会话所属的物理根目录、汇总库、墓碑及宿主索引。
 // 文件、汇总库、墓碑和宿主索引不构成跨资源事务，失败时报告本地已提交数量。
 func (s *Service) DeleteSessions(sessionIDs []string) (int, error) {
+	return s.deleteSessions(sessionIDs, true)
+}
+
+func (s *Service) deleteSessions(sessionIDs []string, batch bool) (int, error) {
 	cleaned, wanted := validSessionIDs(sessionIDs)
 	if len(cleaned) == 0 {
 		if len(sessionIDs) > 0 {
@@ -40,6 +89,10 @@ func (s *Service) DeleteSessions(sessionIDs []string) (int, error) {
 		}
 		return 0, nil
 	}
+
+	progress := newDeleteProgressReporter(s.OnDeleteProgress, len(cleaned), batch)
+	progress.report(model.SessionDeletePhasePreparing, 0, true)
+	defer progress.finish()
 
 	structured := collectSessionReferences(s)
 	evidence := deleteEvidence{refs: structured, reader: s.State.Reader(), wanted: wanted}
@@ -50,6 +103,31 @@ func (s *Service) DeleteSessions(sessionIDs []string) (int, error) {
 		subagents:  subagentScan.children,
 		refs:       &structured,
 	}
+	byRoot, plansByID, mainDeletingIDs, failures := buildDeletePlans(s, cleaned, lookup, &evidence)
+	if len(plansByID) == 0 {
+		return 0, errors.Join(failures...)
+	}
+
+	cascadeRootsByID := collectCascadeDeleteRoots(s, mainDeletingIDs, candidates, subagentScan, byRoot)
+	progress.report(model.SessionDeletePhaseDeletingFiles, 0, true)
+	results := executeDeleteFromRoots(s.State.Reader(), byRoot, plansByID, progress)
+	deleted, syncFailures := dispatchDeleteHostSyncs(s, cleaned, plansByID, cascadeRootsByID, results, progress)
+	failures = append(failures, syncFailures...)
+	if deleted > 0 {
+		s.State.InvalidateTitles(cleaned...)
+	}
+	if err := errors.Join(failures...); err != nil {
+		return deleted, fmt.Errorf("批量删除部分失败，本地确认成功 %d/%d 个会话: %w", deleted, len(cleaned), err)
+	}
+	return deleted, nil
+}
+
+func buildDeletePlans(
+	s *Service,
+	cleaned []string,
+	lookup *sessionMutationLookup,
+	evidence *deleteEvidence,
+) (map[session.Root][]string, map[string][]sessionDeleteRootPlan, []string, []error) {
 	byRoot := make(map[session.Root][]string)
 	plansByID := make(map[string][]sessionDeleteRootPlan, len(cleaned))
 	var mainDeletingIDs []string
@@ -74,34 +152,31 @@ func (s *Service) DeleteSessions(sessionIDs []string) (int, error) {
 		plansByID[id] = plans
 		mainDeletingIDs = append(mainDeletingIDs, id)
 	}
-	if len(plansByID) == 0 {
-		return 0, errors.Join(failures...)
-	}
+	return byRoot, plansByID, mainDeletingIDs, failures
+}
 
+func collectCascadeDeleteRoots(
+	s *Service,
+	mainDeletingIDs []string,
+	candidates []sessionCandidate,
+	subagentScan sessionSubagentLinkScan,
+	byRoot map[session.Root][]string,
+) map[string][]session.Root {
 	cascadeIDs := collectCascadeDeleteSubagentIDs(mainDeletingIDs, candidates, subagentScan)
 	cascadeRootsByID := make(map[string][]session.Root, len(cascadeIDs))
-	if len(cascadeIDs) > 0 {
-		allRoots := s.roots()
-		for cid := range cascadeIDs {
-			for _, r := range allRoots {
-				if session.HasSessionPresenceInRoot(r.RootDir, cid) {
-					byRoot[r] = append(byRoot[r], cid)
-					cascadeRootsByID[cid] = append(cascadeRootsByID[cid], r)
-				}
+	if len(cascadeIDs) == 0 {
+		return cascadeRootsByID
+	}
+	allRoots := s.roots()
+	for cid := range cascadeIDs {
+		for _, r := range allRoots {
+			if session.HasSessionPresenceInRoot(r.RootDir, cid) {
+				byRoot[r] = append(byRoot[r], cid)
+				cascadeRootsByID[cid] = append(cascadeRootsByID[cid], r)
 			}
 		}
 	}
-
-	results := executeDeleteFromRoots(s.State.Reader(), byRoot)
-	deleted, syncFailures := dispatchDeleteHostSyncs(s, cleaned, plansByID, cascadeRootsByID, results)
-	failures = append(failures, syncFailures...)
-	if deleted > 0 {
-		s.State.InvalidateTitles(cleaned...)
-	}
-	if err := errors.Join(failures...); err != nil {
-		return deleted, fmt.Errorf("批量删除部分失败，本地确认成功 %d/%d 个会话: %w", deleted, len(cleaned), err)
-	}
-	return deleted, nil
+	return cascadeRootsByID
 }
 
 type deleteEvidence struct {
@@ -173,11 +248,41 @@ func (e *deleteEvidence) targetHost(root session.Root, sessionID string) model.H
 	return renameHostForSource(root.SourceType)
 }
 
-func executeDeleteFromRoots(sessions *session.Reader, byRoot map[session.Root][]string) map[string]session.DeleteResult {
+func executeDeleteFromRoots(
+	sessions *session.Reader,
+	byRoot map[session.Root][]string,
+	plansByID map[string][]sessionDeleteRootPlan,
+	progress *deleteProgressReporter,
+) map[string]session.DeleteResult {
 	results := make(map[string]session.DeleteResult)
+	remainingRoots := make(map[string]int, len(plansByID))
+	for id, plans := range plansByID {
+		remainingRoots[id] = len(plans)
+	}
+	filesDone := 0
+	targetCount := len(plansByID)
+	onItemDone := func(id string) {
+		left, tracked := remainingRoots[id]
+		if !tracked || left <= 0 {
+			return
+		}
+		left--
+		remainingRoots[id] = left
+		if left == 0 {
+			filesDone++
+			progress.report(model.SessionDeletePhaseDeletingFiles, filesDone, filesDone == targetCount)
+		}
+	}
 	for root, ids := range byRoot {
-		local, rootErr := sessions.DeleteSessionsFromRoot(root.RootDir, ids, store.WriteFileAtomically)
+		reportedInRoot := make(map[string]bool, len(ids))
+		local, rootErr := sessions.DeleteSessionsFromRootWithProgress(root.RootDir, ids, store.WriteFileAtomically, func(id string) {
+			reportedInRoot[id] = true
+			onItemDone(id)
+		})
 		for _, id := range ids {
+			if !reportedInRoot[id] {
+				onItemDone(id)
+			}
 			result := results[id]
 			result.Found = result.Found || local[id].Found
 			if err := errors.Join(rootErr, local[id].Err); err != nil {
@@ -195,9 +300,14 @@ func dispatchDeleteHostSyncs(
 	plansByID map[string][]sessionDeleteRootPlan,
 	cascadeRootsByID map[string][]session.Root,
 	results map[string]session.DeleteResult,
+	progress *deleteProgressReporter,
 ) (int, []error) {
 	var failures []error
 	deleted := 0
+	synced := 0
+	targetCount := len(plansByID)
+	progress.report(model.SessionDeletePhaseSyncingHosts, 0, true)
+
 	notifyByHost := make(map[model.HostType][]string)
 	notifySeen := make(map[model.HostType]map[string]bool)
 	for _, id := range cleaned {
@@ -208,6 +318,8 @@ func dispatchDeleteHostSyncs(
 		result := results[id]
 		if result.Err != nil {
 			failures = append(failures, fmt.Errorf("会话 %s 本地删除未完成（可能已部分清理）: %w", id, result.Err))
+			synced++
+			progress.report(model.SessionDeletePhaseSyncingHosts, synced, synced == targetCount)
 			continue
 		}
 		var syncErr error
@@ -229,6 +341,8 @@ func dispatchDeleteHostSyncs(
 		if syncErr != nil {
 			failures = append(failures, fmt.Errorf("会话 %s 本地已删除，但宿主同步未完成: %w", id, syncErr))
 		}
+		synced++
+		progress.report(model.SessionDeletePhaseSyncingHosts, synced, synced == targetCount)
 	}
 	for cid, cRoots := range cascadeRootsByID {
 		if results[cid].Err != nil {
@@ -238,7 +352,10 @@ func dispatchDeleteHostSyncs(
 			_ = syncHostSessionDeleteIndex(s.State.Reader(), root, cid, findIDEScopeForRoot(s, root))
 		}
 	}
-	broadcastDeleteHostNotifications(s, notifyByHost)
+	if s.Hosts != nil && len(notifyByHost) > 0 {
+		progress.report(model.SessionDeletePhaseNotifyingHost, targetCount, true)
+		broadcastDeleteHostNotifications(s, notifyByHost)
+	}
 	return deleted, failures
 }
 

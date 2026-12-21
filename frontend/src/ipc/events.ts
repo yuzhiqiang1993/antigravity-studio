@@ -15,6 +15,7 @@ import type {
   ProxyStatusEvent,
   QuotaRefreshState,
   QuotaUpdateEvent,
+  SessionDeleteProgress,
   UpdateCheckResult,
   UpdateDownloadState,
   UpstreamHealthStatus,
@@ -72,4 +73,6 @@ export const StudioEvents = {
     bindEvent(events?.externalControlAction, cb),
   onThemesUpdated: (cb: EventCallback<boolean>) =>
     bindEvent(events?.themesUpdated, (updated) => cb(Boolean(updated))),
+  onSessionDeleteProgress: (cb: EventCallback<SessionDeleteProgress>) =>
+    bindEvent(events?.sessionDeleteProgress, cb),
 };

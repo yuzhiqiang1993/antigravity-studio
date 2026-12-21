@@ -2,6 +2,7 @@ package sessions
 
 import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/lifecycle"
@@ -25,6 +26,7 @@ type Service struct {
 	Pricing               hud.PricingProvider
 	ParentSessionResolver func(string) string
 	HUD                   *hud.Deps
+	OnDeleteProgress      func(model.SessionDeleteProgress)
 }
 
 // ResolveRoots 为会话与 HUD 选择同一组数据根目录，不缓存跨实例路径。

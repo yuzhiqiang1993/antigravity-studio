@@ -38,6 +38,7 @@ var (
 	MyGoEventUpstreamHealthChanged     = mygo.NewEvent[model.UpstreamHealthStatus]("upstream_health_changed")
 	MyGoEventExternalControlAction     = mygo.NewEvent[model.ExternalControlActionEvent]("external_control_action")
 	MyGoEventThemesUpdated             = mygo.NewEvent[bool]("themes_updated")
+	MyGoEventSessionDeleteProgress     = mygo.NewEvent[model.SessionDeleteProgress]("session_delete_progress")
 )
 
 // EventBus 统一事件广播总线，按窗口可见性向前端页面派发事件，并驱动进程内托盘状态更新。
@@ -74,7 +75,7 @@ func (eb *EventBus) SetWindowTargetResolver(visibleFn func() []*mygo.Window, mai
 
 // 与派发策略一起约束载荷类型，避免登录和筛查进度误发到所有可见窗口。
 type mainWindowPayload interface {
-	auth.ClaudeScreeningProgress | model.AccountWakeProgress | model.NodeCheckSnapshot | model.OAuthCompletedEvent | bool
+	auth.ClaudeScreeningProgress | model.AccountWakeProgress | model.NodeCheckSnapshot | model.OAuthCompletedEvent | model.SessionDeleteProgress | bool
 }
 type visibleWindowPayload interface {
 	[]model.ActiveSessionNodeState | map[string]string | map[string]json.RawMessage | model.TopologyEvent |
@@ -311,4 +312,9 @@ func (eb *EventBus) EmitExternalControlAction(event model.ExternalControlActionE
 // EmitThemesUpdated 派发主题库安装、卸载或导出后的刷新通知事件。
 func (eb *EventBus) EmitThemesUpdated() {
 	emitToVisibleWindows(eb, MyGoEventThemesUpdated, true)
+}
+
+// EmitSessionDeleteProgress 向主窗口派发会话单条或批量删除实时进度。
+func (eb *EventBus) EmitSessionDeleteProgress(progress model.SessionDeleteProgress) {
+	emitToMainWindow(eb, MyGoEventSessionDeleteProgress, progress)
 }

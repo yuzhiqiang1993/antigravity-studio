@@ -36,16 +36,23 @@ test('status RPC uses generated method, validates results and preserves errors',
 });
 
 function renderList(incomplete, language = 'zh-CN', sessions = [], sessionsError = null, options = {}) {
-  const { filteredSessions = sessions, isRefreshing = false, query = '', groups } = options;
+  const {
+    filteredSessions = sessions,
+    isRefreshing = false,
+    query = '',
+    groups,
+    isSelectionMode = false,
+    selectedSessionIds = new Set(),
+  } = options;
   const theme = useThemeStore.getInitialState();
   const previousLanguage = theme.language;
   theme.language = language;
   const state = {
     sessions, filteredSessions, groups: groups ?? [], activeSourceTab: null,
-    currentFilter: { ...DEFAULT_SESSION_FILTER, query, groupByPath: Boolean(groups) }, selectedSessionIds: new Set(), collapsedGroupKeys: new Set(),
+    currentFilter: { ...DEFAULT_SESSION_FILTER, query, groupByPath: Boolean(groups) }, selectedSessionIds, collapsedGroupKeys: new Set(),
     ideCount: 0, appCount: 0, cliCount: 0, vscodeCount: 0,
     intellijCount: 0, androidStudioCount: 0, xcodeCount: 0, jetbrainsCount: 0, zedCount: 0,
-    availableWorkspaces: [], isSelectionMode: false, autoRefreshIntervalSeconds: 60,
+    availableWorkspaces: [], isSelectionMode, autoRefreshIntervalSeconds: 60,
   };
   try {
     return renderToStaticMarkup(React.createElement(SessionMasterList, {
@@ -311,3 +318,56 @@ test('generateSessionTitles deduplicates concurrent identical requests and isola
   assert.equal(calls, 2);
   assert.deepEqual(next, ['换一批标题']);
 });
+
+test('session delete progress guards concurrency, stays monotonic, and renders batch & single feedback', () => {
+  const sessions = mapSessionItems([
+    { id: 'del-1', title: '待删会话一', source_type: 'standalone_app' },
+    { id: 'del-2', title: '待删会话二', source_type: 'standalone_app' },
+  ]);
+  const store = useSessionStore.getState();
+  const initialSnapshot = useSessionStore.getInitialState();
+  const syncSsrSnapshot = () => {
+    initialSnapshot.deleteTask = useSessionStore.getState().deleteTask;
+  };
+  try {
+    assert.equal(store.startDeleteTask({ targetIds: ['del-1', 'del-2'], batch: true }), true);
+    assert.equal(store.startDeleteTask({ targetIds: ['del-1'], batch: false }), false);
+
+    store.applyDeleteProgress({ phase: 'deleting_files', completed: 1, total: 2, batch: true });
+    // 回退或滞后事件不应倒退阶段或计数
+    store.applyDeleteProgress({ phase: 'preparing', completed: 0, total: 2, batch: true });
+    store.applyDeleteProgress({ phase: 'deleting_files', completed: 0, total: 2, batch: true });
+    assert.equal(useSessionStore.getState().deleteTask?.phase, 'deleting_files');
+    assert.equal(useSessionStore.getState().deleteTask?.completed, 1);
+
+    syncSsrSnapshot();
+    const batchHtml = renderList(false, 'zh-CN', sessions, null, {
+      isSelectionMode: true,
+      selectedSessionIds: new Set(['del-1', 'del-2']),
+    });
+    assert.match(batchHtml, /正在清理本地文件…/);
+    assert.match(batchHtml, /1 \/ 2/);
+    assert.match(batchHtml, /38%/);
+    assert.match(batchHtml, /删除中…/);
+
+    store.setDeleteRefreshing();
+    store.applyDeleteProgress({ phase: 'syncing_hosts', completed: 2, total: 2, batch: true });
+    assert.equal(useSessionStore.getState().deleteTask?.phase, 'refreshing');
+
+    store.finishDeleteTask();
+    assert.equal(useSessionStore.getState().deleteTask, null);
+
+    // 单条删除（非批量模式）显示轻量横幅与行级删除中状态
+    assert.equal(store.startDeleteTask({ targetIds: ['del-1'], batch: false, targetTitle: '待删会话一' }), true);
+    store.applyDeleteProgress({ phase: 'notifying_hosts', completed: 1, total: 1, batch: false });
+    syncSsrSnapshot();
+    const singleHtml = renderList(false, 'zh-CN', sessions);
+    assert.match(singleHtml, /正在删除「待删会话一」· 正在通知运行中的客户端…/);
+    assert.match(singleHtml, /92%/);
+    assert.match(singleHtml, /删除中…/);
+  } finally {
+    useSessionStore.getState().finishDeleteTask();
+    initialSnapshot.deleteTask = null;
+  }
+});
+

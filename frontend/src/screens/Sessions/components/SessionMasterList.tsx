@@ -16,7 +16,14 @@ import {
   type SessionUiState,
 } from '../../../domain/session/types';
 import { SessionListResults } from './SessionListResults';
-import { SessionBatchBar, SessionCleanupBanner } from './SessionBatchControls';
+import {
+  SessionBatchBar,
+  SessionCleanupBanner,
+  SessionDeleteProgressBanner,
+} from './SessionBatchControls';
+import { useSessionStore } from '../../../stores/useSessionStore';
+
+const EMPTY_DELETING_IDS: ReadonlySet<string> = new Set();
 
 interface SessionMasterListProps {
   state: SessionUiState;
@@ -59,6 +66,8 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = (props) => {
   const { state, sessionsError, sourceDetectionIncomplete } = props;
   const translation = useTranslation();
   const { batchBarRef, cleanupBannerRef, emptyIconRef, listRef, reducedMotion } = useSessionListMotion(state);
+  const isDeleting = useSessionStore((s) => Boolean(s.deleteTask?.active));
+  const deletingIds = useSessionStore((s) => s.deleteTask?.targetIds ?? EMPTY_DELETING_IDS);
 
   const isSelectionMode = state.isSelectionMode;
   const isCustomRuleActive = state.currentFilter.cleanupRule.isCustomActive;
@@ -71,7 +80,7 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = (props) => {
     deferredSessions,
     state.currentFilter.groupByPath ? deferredGroups : null
   );
-  const renderSession = useSessionRowRenderer(props, profiles, translation, reducedMotion);
+  const renderSession = useSessionRowRenderer(props, profiles, translation, reducedMotion, isDeleting, deletingIds);
 
   const selectedSessions = useMemo(
     () => state.sessions.filter((s) => state.selectedSessionIds.has(s.id)),
@@ -81,7 +90,7 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = (props) => {
   return (
     <div className="flex h-full flex-col gap-3 overflow-hidden select-none">
       {/* 1. 顶栏控制台（磨砂玻璃卡片） */}
-      <SessionMasterHeader {...props} />
+      <SessionMasterHeader {...props} isDeleting={isDeleting} />
 
       {sessionsError && state.sessions.length > 0 && (
         <div role="alert" className="rounded-xl border border-[var(--md-sys-color-error)] bg-[var(--md-sys-color-error-container)] px-4 py-2 text-xs text-[var(--md-sys-color-on-error-container)]">
@@ -104,8 +113,11 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = (props) => {
         />
       )}
 
+      {/* 2.2 非批量模式下的删除进度横幅（单条删除或删除中切回普通视图） */}
+      {!isSelectionMode && isDeleting && <SessionDeleteProgressBanner />}
+
       {/* 2.5 清理规则生效中提示横幅（当未处于多选模式时，支持一键转入批量全选清理） */}
-      {!isSelectionMode && isCustomRuleActive && state.filteredSessions.length > 0 && (
+      {!isSelectionMode && !isDeleting && isCustomRuleActive && state.filteredSessions.length > 0 && (
         <SessionCleanupBanner
           cleanupBannerRef={cleanupBannerRef}
           state={state}
@@ -117,6 +129,7 @@ export const SessionMasterList: React.FC<SessionMasterListProps> = (props) => {
       {/* 3. 会话列表主体 */}
       <SessionListResults
         isRefreshing={props.isRefreshing}
+        isDeleting={isDeleting}
         state={state}
         deferredSessions={deferredSessions}
         emptyIconRef={emptyIconRef}
@@ -197,7 +210,9 @@ function useSessionRowRenderer(
   props: SessionMasterListProps,
   profiles: ReadonlyMap<string, ModelContextProfile>,
   { t, language }: TranslationContext,
-  reducedMotion: boolean
+  reducedMotion: boolean,
+  isAnyDeleting: boolean,
+  deletingIds: ReadonlySet<string>,
 ) {
   const { state, onToggleSelectSession, onRename, onMove, onHandoff, onReveal, onDelete, onTogglePin } = props;
   const observeRow = useMemo(createSessionRowObserver, []);
@@ -226,6 +241,8 @@ function useSessionRowRenderer(
         activeActionLabel={activeActionLabel}
         isSelectionMode={state.isSelectionMode}
         isSelected={state.selectedSessionIds.has(session.id)}
+        isDeleting={deletingIds.has(session.id)}
+        isAnyDeleting={isAnyDeleting}
         isGroupedChild={grouped}
         showWorkspaceBadge={!grouped}
         onToggleSelect={handleToggleSelect}
@@ -245,6 +262,8 @@ function useSessionRowRenderer(
       reducedMotion,
       state.isSelectionMode,
       state.selectedSessionIds,
+      isAnyDeleting,
+      deletingIds,
       handleToggleSelect,
       onRename,
       onMove,

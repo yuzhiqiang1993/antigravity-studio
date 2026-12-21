@@ -5,6 +5,7 @@ import { useConfigStore } from '../stores/useConfigStore';
 import { useOverviewStore } from '../stores/useOverviewStore';
 import { useInFlightSessionStore } from '../stores/useInFlightSessionStore';
 import { useAccountStore } from '../stores/useAccountStore';
+import { useSessionStore } from '../stores/useSessionStore';
 import { useModelStore } from '../stores/useModelStore';
 import { useNetworkStatusStore } from '../stores/useNetworkStatusStore';
 import { useNodeCheckStore } from '../stores/useNodeCheckStore';
@@ -139,6 +140,9 @@ function bindStoreEvents() {
     }),
     StudioEvents.onThemesUpdated(() => {
       void useThemeWorkbenchStore.getState().refreshCatalogIfLoaded();
+    }),
+    StudioEvents.onSessionDeleteProgress((progress) => {
+      if (progress) useSessionStore.getState().applyDeleteProgress(progress);
     }),
   ];
   if (isMyGo()) void useNodeCheckStore.getState().restore();

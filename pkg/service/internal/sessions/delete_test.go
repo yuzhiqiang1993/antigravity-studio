@@ -554,4 +554,57 @@ func TestSessionSubagentTreeAndCascadeDelete(t *testing.T) {
 	}
 }
 
+func TestDeleteSessionsReportsProgressPhases(t *testing.T) {
+	sandbox := t.TempDir()
+	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"} {
+		t.Setenv(key, sandbox)
+	}
+	root := filepath.Join(sandbox, "runtime")
+	ids := []string{"11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"}
+	subID := "33333333-3333-3333-3333-333333333333"
+	for _, id := range append(append([]string{}, ids...), subID) {
+		writeSessionFixture(t, filepath.Join(root, "conversations", id+".pb"), "session")
+	}
+	writeSessionFixture(t, filepath.Join(root, "brain", ids[0], ".system_generated", "subagents", subID+".json"), "{}")
+
+	var events []model.SessionDeleteProgress
+	svc := testService(Service{
+		Paths:         store.NewAppDataPaths(sandbox),
+		RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: root}},
+		OnDeleteProgress: func(p model.SessionDeleteProgress) {
+			events = append(events, p)
+		},
+	})
+
+	deleted, err := svc.DeleteSessions(ids)
+	if err != nil || deleted != 2 {
+		t.Fatalf("DeleteSessions = (%d, %v), want (2, nil)", deleted, err)
+	}
+	if len(events) < 4 {
+		t.Fatalf("expected progress events across phases, got %+v", events)
+	}
+	if events[0].Phase != model.SessionDeletePhasePreparing || !events[0].Batch || events[0].Total != 2 {
+		t.Fatalf("unexpected first event: %+v", events[0])
+	}
+	last := events[len(events)-1]
+	if last.Phase != model.SessionDeletePhaseDone || last.Completed != 2 || last.Total != 2 {
+		t.Fatalf("unexpected final event: %+v", last)
+	}
+	sawFilesDone, sawSyncDone := false, false
+	for _, ev := range events {
+		if ev.Total != 2 || ev.Completed < 0 || ev.Completed > 2 {
+			t.Fatalf("progress out of bounds (subagent must not inflate total): %+v", ev)
+		}
+		if ev.Phase == model.SessionDeletePhaseDeletingFiles && ev.Completed == 2 {
+			sawFilesDone = true
+		}
+		if ev.Phase == model.SessionDeletePhaseSyncingHosts && ev.Completed == 2 {
+			sawSyncDone = true
+		}
+	}
+	if !sawFilesDone || !sawSyncDone {
+		t.Fatalf("missing terminal phase counts: files=%v sync=%v events=%+v", sawFilesDone, sawSyncDone, events)
+	}
+}
+
 func strPtr(v string) *string { return &v }
