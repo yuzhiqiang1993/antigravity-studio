@@ -2,8 +2,6 @@ package themes
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -160,15 +158,9 @@ func FetchCommunityRegistry(
 	reqCtx, cancel := withDefaultTimeout(ctx, communityRegistryTimeout)
 	defer cancel()
 
-	body, hitIndex, err := fetchFromMirrorsWithOptions(reqCtx, transport, urls, maxCommunityRegistryBytes, forceRefresh)
+	_, parsed, hitIndex, err := fetchRegistryFromMirrors(reqCtx, transport, bases, urls, forceRefresh)
 	if err != nil {
 		return emptyCommunityCatalog(err.Error()), nil, err
-	}
-
-	var parsed rawCommunityRegistry
-	if err := json.Unmarshal(body, &parsed); err != nil {
-		parseErr := fmt.Errorf("解析社区主题索引失败: %w", err)
-		return emptyCommunityCatalog(parseErr.Error()), nil, parseErr
 	}
 
 	primaryBase := bases[hitIndex]
@@ -323,14 +315,12 @@ func downloadVerifiedCommunityArchive(
 	reqCtx, cancel := withDefaultTimeout(ctx, communityDownloadTimeout)
 	defer cancel()
 
-	data, _, err := fetchFromMirrors(reqCtx, transport, urls, MaxArchiveTotalBytes)
+	data, _, hashMismatch, err := fetchVerifiedFromMirrors(reqCtx, transport, urls, MaxArchiveTotalBytes, expectedHash)
 	if err != nil {
+		if hashMismatch {
+			return "", nil, fmt.Errorf("社区主题 %q 校验失败（SHA-256 不匹配，镜像可能尚未同步最新版本）", item.ID)
+		}
 		return "", nil, fmt.Errorf("下载社区主题 %q 失败: %w", item.ID, err)
-	}
-	sum := sha256.Sum256(data)
-	actualHash := hex.EncodeToString(sum[:])
-	if actualHash != expectedHash {
-		return "", nil, fmt.Errorf("社区主题 %q 校验失败（SHA-256 不匹配）", item.ID)
 	}
 
 	tmpDir, err := os.MkdirTemp("", "studio-community-dl-*")

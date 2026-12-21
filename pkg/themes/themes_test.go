@@ -2,16 +2,20 @@ package themes_test
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/themes"
@@ -740,5 +744,131 @@ func TestThemeIdentityCollisionIsolation(t *testing.T) {
 	}
 	if len(loaded.Variants) != 1 || loaded.Variants[0].ID != "sakura-remix-a1b2c3-light" {
 		t.Fatalf("expected scoped variant id, got %+v", loaded.Variants)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func buildVersionedThemeArchive(t *testing.T, id, uid, slug, version string) ([]byte, string) {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), id+"-"+version)
+	if err := os.MkdirAll(filepath.Join(dir, "themes"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{"name":"` + id + `","studioUid":"` + uid + `","studioSlug":"` + slug + `","displayName":"Demo","version":"` + version + `"}`
+	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	theme := `{"id":"` + id + `-dark","label":"Demo","mode":"dark","seeds":{"background":"#111827","foreground":"#f8fafc","primary":"#38bdf8"}}`
+	if err := os.WriteFile(filepath.Join(dir, "themes", "dark.json"), []byte(theme), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	archivePath := filepath.Join(t.TempDir(), id+"-"+version+".agtheme")
+	if _, err := themes.PackDirectory(dir, archivePath); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(archivePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(raw)
+	return raw, hex.EncodeToString(sum[:])
+}
+
+func TestCommunityMirrorFreshnessAndHashFallback(t *testing.T) {
+	uid, _, id := themes.BuildCanonicalThemeIdentity("alice", "mist")
+	oldArchive, oldHash := buildVersionedThemeArchive(t, id, uid, "mist", "1.0.0")
+	newArchive, newHash := buildVersionedThemeArchive(t, id, uid, "mist", "1.1.0")
+
+	buildRegistry := func(genAt, version, hash string) []byte {
+		return []byte(`{
+			"schema_version": 2,
+			"generated_at": "` + genAt + `",
+			"repository": "https://github.com/yuzhiqiang1993/antigravity-themes",
+			"themes": [{
+				"id": "` + id + `",
+				"uid": "` + uid + `",
+				"slug": "mist",
+				"author_key": "alice",
+				"name": "` + id + `",
+				"display_name": "Mist",
+				"version": "` + version + `",
+				"has_dark": true,
+				"archive_path": "dist/` + id + `.agtheme",
+				"sha256": "` + hash + `",
+				"variants": [{"id": "` + id + `-dark", "label": "Mist", "mode": "dark"}]
+			}]
+		}`)
+	}
+
+	cdnBase := "https://cdn.jsdelivr.net/gh/test/themes@main"
+	rawBase := "https://raw.githubusercontent.com/test/themes/main"
+	t.Setenv(themes.EnvCommunityRegistryBaseURL, cdnBase+","+rawBase)
+	t.Setenv(themes.EnvStudioAPIBaseURL, "off")
+
+	failRaw := false
+	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		isCDN := strings.EqualFold(r.URL.Host, "cdn.jsdelivr.net")
+		if !isCDN && failRaw {
+			return nil, errors.New("raw unreachable")
+		}
+		if !isCDN {
+			// 模拟源站比 CDN 略慢但返回更新版本
+			select {
+			case <-time.After(25 * time.Millisecond):
+			case <-r.Context().Done():
+				return nil, r.Context().Err()
+			}
+		}
+		var body []byte
+		switch r.URL.Path {
+		case "/gh/test/themes@main/registry.json":
+			body = buildRegistry("2026-12-21T01:00:00Z", "1.0.0", oldHash)
+		case "/test/themes/main/registry.json":
+			body = buildRegistry("2026-12-21T02:38:00Z", "1.1.0", newHash)
+		case "/gh/test/themes@main/dist/" + id + ".agtheme":
+			body = oldArchive
+		case "/test/themes/main/dist/" + id + ".agtheme":
+			body = newArchive
+		default:
+			return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(bytes.NewReader(nil)), Header: make(http.Header)}, nil
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(bytes.NewReader(body)),
+			Header:     make(http.Header),
+		}, nil
+	})
+
+	// 1. 非强刷也应优先采纳更晚生成的新鲜源（1.1.0），不回退滞后 CDN（1.0.0）
+	cat, records, err := themes.FetchCommunityRegistry(context.Background(), transport, "zh-CN", false)
+	if err != nil {
+		t.Fatalf("FetchCommunityRegistry failed: %v", err)
+	}
+	if len(cat.Themes) != 1 || cat.Themes[0].Version != "1.1.0" {
+		t.Fatalf("expected freshest registry v1.1.0, got %+v", cat.Themes)
+	}
+
+	// 2. 即使归档主地址命中滞后 CDN（HTTP 200 但旧 SHA-256），下载校验应自动切至备用源成功安装 1.1.0
+	rec := records[uid]
+	rec.Item.ArchiveURL = cdnBase + "/dist/" + id + ".agtheme"
+	rec.Item.ArchiveFallback = rawBase + "/dist/" + id + ".agtheme"
+	pluginsDir := filepath.Join(t.TempDir(), "plugins")
+	res, err := themes.DownloadAndInstallCommunityTheme(context.Background(), transport, pluginsDir, rec, "zh-CN")
+	if err != nil {
+		t.Fatalf("expected hash mismatch on CDN to fall back to raw mirror, got err=%v", err)
+	}
+	loaded, err := themes.LoadEditableDirectory(res.Directory, model.ThemeSourceAntigravityPlugin, res.PackID)
+	if err != nil || loaded.Manifest.Version != "1.1.0" {
+		t.Fatalf("expected installed version 1.1.0 from fallback mirror, got %+v err=%v", loaded.Manifest, err)
+	}
+
+	// 3. 新鲜源不可达时应立即降级使用 CDN，不阻塞失败
+	failRaw = true
+	fallbackCat, _, err := themes.FetchCommunityRegistry(context.Background(), transport, "zh-CN", false)
+	if err != nil || len(fallbackCat.Themes) != 1 || fallbackCat.Themes[0].Version != "1.0.0" {
+		t.Fatalf("expected immediate CDN fallback when raw fails, got cat=%+v err=%v", fallbackCat.Themes, err)
 	}
 }

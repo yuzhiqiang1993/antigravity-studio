@@ -20,8 +20,10 @@ export function useCommunityThemeActions(setBusyKey: (k: string | null) => void)
       if (!isMyGo()) return;
       setBusyKey(`community-install:${item.id}`);
       try {
-        await StudioApi.installCommunityTheme(item.id);
-        await useThemeWorkbenchStore.getState().fetchCatalog();
+        await StudioApi.installCommunityTheme(item.uid || item.id);
+        const store = useThemeWorkbenchStore.getState();
+        await store.fetchCatalog({ syncCommunity: false });
+        await store.refreshCommunityIfLoaded();
         notify.success(s.hostThemeInstallSuccess);
       } catch (err) {
         notify.error(t('hostThemeInstallFailed', { error: readError(err) }));

@@ -374,7 +374,12 @@ function useRefreshThemesWithFeedback(st: HostThemesState, controller: ThemeWork
         6500,
         {
           label: s.hostThemeUpdateAllAction,
-          onClick: () => void controller.batchUpdateThemes(updatableTargets),
+          onClick: () => {
+            const latestTargets = collectAllUpdatableTargets(
+              useThemeWorkbenchStore.getState().communityCatalog?.themes ?? updatableTargets,
+            );
+            if (latestTargets.length > 0) void controller.batchUpdateThemes(latestTargets);
+          },
         },
       );
       return;

@@ -47,15 +47,6 @@ func buildRegistryCandidateURLs(rawBases []string, forceRefresh bool) ([]string,
 	return bases, urls
 }
 
-func fetchFromMirrors(
-	ctx context.Context,
-	transport http.RoundTripper,
-	urls []string,
-	maxBytes int64,
-) ([]byte, int, error) {
-	return fetchFromMirrorsWithOptions(ctx, transport, urls, maxBytes, false)
-}
-
 func fetchFromMirrorsWithOptions(
 	ctx context.Context,
 	transport http.RoundTripper,

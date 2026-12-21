@@ -90,7 +90,9 @@ export function useThemeBatchActions(setBusyKey: (k: string | null) => void) {
         const { okCount, errors } = await runBatchInstall(targets, (done) =>
           setBatchProgress({ kind, done, total: targets.length }),
         );
-        await useThemeWorkbenchStore.getState().fetchCatalog();
+        const store = useThemeWorkbenchStore.getState();
+        await store.fetchCatalog({ syncCommunity: false });
+        await store.refreshCommunityIfLoaded();
         reportBatchOutcome(
           okCount,
           errors,

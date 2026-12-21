@@ -1,12 +1,16 @@
 package thememgr_test
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -670,5 +674,171 @@ func TestThemeManagerCommunityLocalePatchAndLegacyPluginBackfill(t *testing.T) {
 	}
 	if !foundSakuraEN {
 		t.Fatalf("expected backfilled legacy sakura-washi to render in English after switching language, got %+v", snapEN.Packs)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func packThemeArchiveVersion(t *testing.T, authorKey, slug, version string) (uid, id string, raw []byte, hash string) {
+	t.Helper()
+	uid, fp, id := themes.BuildCanonicalThemeIdentity(authorKey, slug)
+	dir := filepath.Join(t.TempDir(), id+"-"+version)
+	if err := os.MkdirAll(filepath.Join(dir, "themes"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{"name":"` + id + `","studioUid":"` + uid + `","studioSlug":"` + slug + `","displayName":"` + slug + `","version":"` + version + `"}`
+	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	theme := `{"id":"` + slug + `-light-` + fp + `","label":"` + slug + `","mode":"light","seeds":{"background":"#ffffff","foreground":"#111111","primary":"#0284c7"}}`
+	if err := os.WriteFile(filepath.Join(dir, "themes", "light.json"), []byte(theme), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	archivePath := filepath.Join(t.TempDir(), id+"-"+version+".agtheme")
+	if _, err := themes.PackDirectory(dir, archivePath); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(archivePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(raw)
+	return uid, id, raw, hex.EncodeToString(sum[:])
+}
+
+func TestThemeManagerBatchUpdateNoStaleCDNDowngrade(t *testing.T) {
+	sakuraUID, sakuraID, sakuraV1, sakuraH1 := packThemeArchiveVersion(t, "yuzhiqiang1993", "sakura-washi", "1.0.1")
+	_, _, sakuraV2, sakuraH2 := packThemeArchiveVersion(t, "yuzhiqiang1993", "sakura-washi", "1.1.0")
+	latteUID, latteID, latteV1, latteH1 := packThemeArchiveVersion(t, "yuzhiqiang1993", "latte-cloud", "1.0.1")
+	_, _, latteV2, latteH2 := packThemeArchiveVersion(t, "yuzhiqiang1993", "latte-cloud", "1.1.0")
+
+	buildRegistry := func(genAt, verSakura, hashSakura, verLatte, hashLatte string) []byte {
+		return []byte(`{
+			"schema_version": 2,
+			"generated_at": "` + genAt + `",
+			"repository": "https://github.com/yuzhiqiang1993/antigravity-themes",
+			"themes": [
+				{
+					"id": "` + sakuraID + `", "uid": "` + sakuraUID + `", "slug": "sakura-washi",
+					"author_key": "yuzhiqiang1993", "name": "` + sakuraID + `", "display_name": "Sakura Washi",
+					"version": "` + verSakura + `", "has_light": true,
+					"archive_path": "dist/` + sakuraID + `.agtheme", "sha256": "` + hashSakura + `",
+					"variants": [{"id": "sakura-light", "label": "Sakura Washi", "mode": "light"}]
+				},
+				{
+					"id": "` + latteID + `", "uid": "` + latteUID + `", "slug": "latte-cloud",
+					"author_key": "yuzhiqiang1993", "name": "` + latteID + `", "display_name": "Latte Cloud",
+					"version": "` + verLatte + `", "has_light": true,
+					"archive_path": "dist/` + latteID + `.agtheme", "sha256": "` + hashLatte + `",
+					"variants": [{"id": "latte-light", "label": "Latte Cloud", "mode": "light"}]
+				}
+			]
+		}`)
+	}
+
+	cdnBase := "https://cdn.jsdelivr.net/gh/batchtest/themes@main"
+	rawBase := "https://raw.githubusercontent.com/batchtest/themes/main"
+	apiBase := "https://studio-stats.local"
+	t.Setenv(themes.EnvCommunityRegistryBaseURL, cdnBase+","+rawBase)
+	t.Setenv(themes.EnvStudioAPIBaseURL, apiBase)
+
+	rawDown := false
+	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Host {
+		case "studio-stats.local":
+			switch r.URL.Path {
+			case "/api/v1/themes/stats":
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"themes":{}}`)), Header: make(http.Header)}, nil
+			case "/api/v1/themes/install":
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"counted":true,"installs":99}`)), Header: make(http.Header)}, nil
+			}
+		case "cdn.jsdelivr.net":
+			switch r.URL.Path {
+			case "/gh/batchtest/themes@main/registry.json":
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(buildRegistry("2026-12-21T01:25:34Z", "1.0.1", sakuraH1, "1.0.1", latteH1))), Header: make(http.Header)}, nil
+			case "/gh/batchtest/themes@main/dist/" + sakuraID + ".agtheme":
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(sakuraV1)), Header: make(http.Header)}, nil
+			case "/gh/batchtest/themes@main/dist/" + latteID + ".agtheme":
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(latteV1)), Header: make(http.Header)}, nil
+			}
+		case "raw.githubusercontent.com":
+			if rawDown {
+				return nil, errors.New("raw down")
+			}
+			switch r.URL.Path {
+			case "/batchtest/themes/main/registry.json":
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(buildRegistry("2026-12-21T02:38:11Z", "1.1.0", sakuraH2, "1.1.0", latteH2))), Header: make(http.Header)}, nil
+			case "/batchtest/themes/main/dist/" + sakuraID + ".agtheme":
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(sakuraV2)), Header: make(http.Header)}, nil
+			case "/batchtest/themes/main/dist/" + latteID + ".agtheme":
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(latteV2)), Header: make(http.Header)}, nil
+			}
+		}
+		return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(bytes.NewReader(nil)), Header: make(http.Header)}, nil
+	})
+
+	paths := store.NewAppDataPaths(t.TempDir())
+	cfgStore, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 先把两套旧版 1.0.1 装到本机插件目录
+	tmpV1Sakura := filepath.Join(t.TempDir(), "s1.agtheme")
+	tmpV1Latte := filepath.Join(t.TempDir(), "l1.agtheme")
+	if err := os.WriteFile(tmpV1Sakura, sakuraV1, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(tmpV1Latte, latteV1, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := themes.InstallHostThemePluginWithIdentity(tmpV1Sakura, paths.AntigravityPluginsDir(), sakuraID, sakuraUID, "sakura-washi"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := themes.InstallHostThemePluginWithIdentity(tmpV1Latte, paths.AntigravityPluginsDir(), latteID, latteUID, "latte-cloud"); err != nil {
+		t.Fatal(err)
+	}
+
+	mgr := &thememgr.Service{
+		Paths:         paths,
+		Config:        cfgStore,
+		HTTPTransport: transport,
+	}
+
+	before := mgr.ListCommunityThemes(true)
+	if len(before.Themes) != 2 || !before.Themes[0].HasUpdate || !before.Themes[1].HasUpdate {
+		t.Fatalf("expected both themes to report update 1.0.1 -> 1.1.0, got %+v", before.Themes)
+	}
+
+	// 连续批量更新两个主题：第 1 个安装上报后不得清空索引缓存导致第 2 个回退到 CDN 旧版
+	if _, err := mgr.InstallCommunityTheme(sakuraUID); err != nil {
+		t.Fatalf("install sakura failed: %v", err)
+	}
+	if _, err := mgr.InstallCommunityTheme(latteUID); err != nil {
+		t.Fatalf("install latte failed: %v", err)
+	}
+
+	after := mgr.ListCommunityThemes(false)
+	for _, item := range after.Themes {
+		if item.InstalledVersion != "1.1.0" || item.HasUpdate {
+			t.Fatalf("expected %s upgraded to 1.1.0 without pending update, got %+v", item.ID, item)
+		}
+		if item.Downloads < 99 {
+			t.Fatalf("expected in-place install count updated to 99, got %+v", item)
+		}
+	}
+
+	// 即使源站暂时不可达导致强刷拿到滞后 CDN，也不得用更旧的 generated_at 倒灌覆盖内存缓存
+	rawDown = true
+	staleAttempt := mgr.ListCommunityThemes(true)
+	if len(staleAttempt.Themes) != 2 || staleAttempt.Themes[0].Version != "1.1.0" || staleAttempt.Themes[1].Version != "1.1.0" {
+		t.Fatalf("expected monotonic cache guard to reject older CDN snapshot, got %+v", staleAttempt.Themes)
+	}
+
+	// 切换到只有滞后旧版（1.0.1）的新源键时，对本机已装的 1.1.0 必须拒绝静默降级覆盖
+	t.Setenv(themes.EnvCommunityRegistryBaseURL, "https://cdn.jsdelivr.net/gh/batchtest/themes@main")
+	if _, err := mgr.InstallCommunityTheme(latteUID); err == nil {
+		t.Fatalf("expected downgrade from installed 1.1.0 to stale 1.0.1 to be rejected")
 	}
 }
