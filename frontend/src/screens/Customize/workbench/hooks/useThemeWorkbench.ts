@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { isMyGo } from 'mygo-runtime';
 import type {
   EditableThemeVariant,
-  PresetWallpaperOption,
   ThemePackSummary,
   ThemeSeeds,
   ThemeSyntax,
@@ -31,24 +30,6 @@ function sanitizeAssetFileName(raw: string, fallback: string): string {
     .replace(/[^a-z0-9._-]+/g, '-')
     .replace(/^-+|-+$/g, '');
   return cleaned || fallback;
-}
-
-function useWorkbenchRuntimeEffects() {
-  const isOpen = useThemeWorkbenchStore((st) => st.isOpen);
-  const presetWallpapers = useThemeWorkbenchStore((st) => st.presetWallpapers);
-
-  useEffect(() => {
-    if (!isOpen || presetWallpapers.length > 0 || !isMyGo()) return;
-    let active = true;
-    void StudioApi.listPresetWallpapers()
-      .then((items) => {
-        if (active && Array.isArray(items)) useThemeWorkbenchStore.getState().setPresetWallpapers(items);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [isOpen, presetWallpapers.length]);
 }
 
 function useHostPluginGalleryActions(setBusyKey: (k: string | null) => void) {
@@ -218,8 +199,6 @@ function useWorkbenchWallpaperActions(setBusyKey: (k: string | null) => void) {
               },
             };
           });
-          const nextPresetMap = { ...prev.presetWallpapers };
-          delete nextPresetMap[relSrc];
           const nextInlineMap = { ...prev.inlineWallpapers };
           delete nextInlineMap[relSrc];
           return {
@@ -227,7 +206,6 @@ function useWorkbenchWallpaperActions(setBusyKey: (k: string | null) => void) {
             variants: nextVariants,
             wallpaperUrls: { ...prev.wallpaperUrls, [relSrc]: picked.data_url },
             localWallpaperFiles: { ...prev.localWallpaperFiles, [relSrc]: picked.file_path },
-            presetWallpapers: nextPresetMap,
             inlineWallpapers: nextInlineMap,
           };
         });
@@ -240,42 +218,7 @@ function useWorkbenchWallpaperActions(setBusyKey: (k: string | null) => void) {
     [s.themeWorkbenchPickWallpaper, setBusyKey, t],
   );
 
-  const applyPresetWallpaperToSlot = useCallback((slot: WallpaperSlotKey, option: PresetWallpaperOption) => {
-    const fileName = sanitizeAssetFileName(option.rel_path.split('/').pop() || `${option.pack_id}.svg`, 'preset.svg');
-    const relSrc = `assets/${option.pack_id}-${fileName}`;
-    const idx = useThemeWorkbenchStore.getState().activeVariantIndex;
-    useThemeWorkbenchStore.getState().updateDraft((prev) => {
-      const nextVariants = prev.variants.map((v, i) => {
-        if (i !== idx) return v;
-        const prevSpec = v.wallpapers[slot];
-        return {
-          ...v,
-          wallpapers: {
-            ...v.wallpapers,
-            [slot]: {
-              src: relSrc,
-              rendering: option.rendering || prevSpec?.rendering || 'auto',
-              opacity: prevSpec?.opacity || 0.85,
-            },
-          },
-        };
-      });
-      const nextLocalMap = { ...prev.localWallpaperFiles };
-      delete nextLocalMap[relSrc];
-      const nextInlineMap = { ...prev.inlineWallpapers };
-      delete nextInlineMap[relSrc];
-      return {
-        ...prev,
-        variants: nextVariants,
-        wallpaperUrls: { ...prev.wallpaperUrls, [relSrc]: option.data_url },
-        localWallpaperFiles: nextLocalMap,
-        presetWallpapers: { ...prev.presetWallpapers, [relSrc]: option.key },
-        inlineWallpapers: nextInlineMap,
-      };
-    });
-  }, []);
-
-  return { pickWallpaperForSlot, applyPresetWallpaperToSlot };
+  return { pickWallpaperForSlot };
 }
 
 function useWorkbenchImageActions() {
@@ -298,14 +241,11 @@ function useWorkbenchImageActions() {
         });
         const nextLocalMap = { ...prev.localWallpaperFiles };
         delete nextLocalMap[relSrc];
-        const nextPresetMap = { ...prev.presetWallpapers };
-        delete nextPresetMap[relSrc];
         return {
           ...prev,
           variants: nextVariants,
           wallpaperUrls: { ...prev.wallpaperUrls, [relSrc]: output.dataUrl },
           localWallpaperFiles: nextLocalMap,
-          presetWallpapers: nextPresetMap,
           inlineWallpapers: { ...prev.inlineWallpapers, [relSrc]: output.dataUrl },
         };
       });
@@ -333,17 +273,13 @@ function useWorkbenchImageActions() {
               },
         );
         const nextLocal = { ...prev.localWallpaperFiles };
-        const nextPreset = { ...prev.presetWallpapers };
         delete nextLocal[homeSrc];
         delete nextLocal[chatSrc];
-        delete nextPreset[homeSrc];
-        delete nextPreset[chatSrc];
         return {
           ...prev,
           variants: nextVariants,
           wallpaperUrls: { ...prev.wallpaperUrls, [homeSrc]: homeOut.dataUrl, [chatSrc]: chatOut.dataUrl },
           localWallpaperFiles: nextLocal,
-          presetWallpapers: nextPreset,
           inlineWallpapers: { ...prev.inlineWallpapers, [homeSrc]: homeOut.dataUrl, [chatSrc]: chatOut.dataUrl },
         };
       });
@@ -399,11 +335,9 @@ function useWorkbenchSaveActions(setBusyKey: (k: string | null) => void) {
     }
     setBusyKey('save-host');
     try {
-      // 只读预览（内置/社区主题）未做任何改动时，直接安装原版，避免额外生成重复的自定义副本
+      // 只读预览未做改动时直接安装原版，避免生成重复的自定义副本。
       if (st.draft.readOnly && !st.dirty && st.draft.sourcePackId) {
-        if (st.draft.sourceType === 'preset') {
-          await StudioApi.exportThemeToAntigravity('preset', st.draft.sourcePackId);
-        } else if (st.draft.sourceType === 'community') {
+        if (st.draft.sourceType === 'community') {
           await StudioApi.installCommunityTheme(st.draft.sourcePackId);
         } else {
           await StudioApi.exportThemeToAntigravity(st.draft.sourceType, st.draft.sourcePackId);
@@ -420,7 +354,6 @@ function useWorkbenchSaveActions(setBusyKey: (k: string | null) => void) {
         manifest: st.draft.manifest,
         variants: st.draft.variants,
         local_wallpaper_files: st.draft.localWallpaperFiles,
-        preset_wallpapers: st.draft.presetWallpapers,
         inline_wallpapers: st.draft.inlineWallpapers,
         apply: false,
       });
@@ -446,11 +379,7 @@ function useHostThemeActivateAction(setBusyKey: (k: string | null) => void) {
       setBusyKey(`activate:${source}:${packID}`);
       try {
         const res = await StudioApi.activateHostTheme(source, packID, preferredMode);
-        const st = useThemeWorkbenchStore.getState();
-        await st.fetchCatalog();
-        if (st.communityCatalog !== null) {
-          void st.fetchCommunityCatalog(false);
-        }
+        await useThemeWorkbenchStore.getState().fetchCatalog();
         const name = res.display_name || displayName || packID;
         const appliedMode = preferredMode || (res.applied_theme_mode === 'light' || res.applied_theme_mode === 'dark' ? res.applied_theme_mode : '');
         if (appliedMode === 'light' || appliedMode === 'dark') {
@@ -478,7 +407,6 @@ function useHostThemeActivateAction(setBusyKey: (k: string | null) => void) {
 /** 宿主主题画廊与 1:1 Antigravity App 预览工坊统一控制器 Hook。 */
 export function useThemeWorkbench() {
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  useWorkbenchRuntimeEffects();
   const gallery = useHostPluginGalleryActions(setBusyKey);
   const activate = useHostThemeActivateAction(setBusyKey);
   const community = useCommunityThemeActions(setBusyKey);

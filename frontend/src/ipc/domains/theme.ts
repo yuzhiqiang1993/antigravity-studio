@@ -7,7 +7,6 @@ import type {
   CommunityThemeCatalog,
   EditableThemePack,
   PickedThemeWallpaper,
-  PresetWallpaperOption,
   SaveThemePackDraftRequest,
   ThemeActivateHostResult,
   ThemeCatalogSnapshot,
@@ -83,11 +82,6 @@ export const themeApi = {
 
   getEditableThemePack: async (source: string, packID: string): Promise<EditableThemePack> => {
     return await StudioService.getEditableThemePack(source, packID);
-  },
-
-  listPresetWallpapers: async (): Promise<PresetWallpaperOption[]> => {
-    if (!isMyGo()) return [];
-    return await StudioService.listPresetWallpapers();
   },
 
   pickThemeWallpaperFile: async (title = ''): Promise<PickedThemeWallpaper> => {

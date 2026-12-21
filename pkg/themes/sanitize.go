@@ -14,12 +14,8 @@ const (
 	MaxInlineCoverRasterBytes = 260 << 10
 )
 
-func attachInlineCover(
-	summary *model.ThemePackSummary,
-	variants []parsedVariant,
-	loader func(src string) (string, []byte, error),
-) {
-	if summary == nil || len(variants) == 0 || loader == nil {
+func attachInlineCover(summary *model.ThemePackSummary, variants []parsedVariant) {
+	if summary == nil || len(variants) == 0 {
 		return
 	}
 	chosen := pickCoverVariant(variants)
@@ -27,7 +23,7 @@ func attachInlineCover(
 	if chosen.wallpaperSrc == "" {
 		return
 	}
-	mimeType, rawBytes, err := loader(chosen.wallpaperSrc)
+	mimeType, rawBytes, err := ValidateWallpaperFile(summary.Directory, chosen.wallpaperSrc)
 	if err != nil {
 		return
 	}

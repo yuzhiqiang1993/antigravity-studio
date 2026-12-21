@@ -9,7 +9,6 @@ import { parseHexColor, relativeLuminance } from '../../../theme/colorMath';
 import {
   AuthorAvatar,
   StudioCreatorBadge,
-  formatCompactCount,
   resolveThemeAuthorIdentity,
   type ResolvedThemeAuthor,
 } from './AuthorAvatar';
@@ -17,7 +16,6 @@ import { HostThemeApplyButton, type HostThemeApplyMode } from './HostThemeApplyB
 
 interface HostThemeCardProps {
   pack: ThemePackSummary;
-  downloads?: number;
   communityUpdate?: CommunityThemeItem;
   busyKey: string | null;
   selectionMode?: boolean;
@@ -161,11 +159,6 @@ function HostCoverBadges({
             }
           >
             {selected && <Check size={13} strokeWidth={3} />}
-          </span>
-        )}
-        {pack.source === 'preset' && (
-          <span className="inline-flex items-center rounded-full bg-[var(--md-sys-color-primary)]/90 px-2 py-0.5 text-[10.5px] font-semibold text-white shadow-2xs backdrop-blur-xs">
-            {s.hostThemeBuiltinBadge}
           </span>
         )}
       </div>
@@ -342,7 +335,6 @@ function PackAuthorStrip({
 
 function HostThemeCardActions({
   pack,
-  downloads,
   communityUpdate,
   busyKey,
   onPreview,
@@ -355,7 +347,6 @@ function HostThemeCardActions({
 }: Omit<HostThemeCardProps, 'onOpenExternal'>) {
   const { s, t } = useTranslation();
   const isInstalledPlugin = pack.source === 'antigravity_plugin';
-  const isBuiltinPreset = pack.source === 'preset';
   const installKey = `install:${pack.source}:${pack.pack_id}`;
   const activateSource = pack.installed_in_app ? 'antigravity_plugin' : pack.source;
   const activateKey = `activate:${activateSource}:${pack.pack_id}`;
@@ -367,27 +358,13 @@ function HostThemeCardActions({
 
   return (
     <div className="flex items-center justify-between gap-2">
-      <div className="flex min-w-0 items-center gap-1.5">
-        {isBuiltinPreset && typeof downloads === 'number' ? (
-          <div
-            title={s.hostThemeDownloadsLabel}
-            className="inline-flex min-w-0 items-center gap-1 text-[11.5px] text-[var(--studio-text-muted)]"
-          >
-            <Download size={12} className="shrink-0 opacity-75" />
-            <span className="truncate font-mono tabular-nums">
-              {t('hostThemeDownloadsCount', { count: formatCompactCount(downloads) })}
-            </span>
-          </div>
-        ) : (
-          <div className="flex items-center gap-1">
-            <StudioIconButton size="xs" icon={<Download size={13} />} tooltip={s.hostThemeExportArchive} disabled={Boolean(busyKey)} onClick={() => onExportArchive(pack)} />
-            {Boolean(pack.directory) && (
-              <StudioIconButton size="xs" icon={<FolderOpen size={13} />} tooltip={s.hostThemeRevealDir} onClick={() => onRevealDir(pack.directory)} />
-            )}
-            {pack.can_uninstall && (
-              <StudioIconButton size="xs" icon={<Trash2 size={13} />} tooltip={s.hostThemeUninstall} disabled={Boolean(busyKey)} onClick={() => onUninstall(pack)} />
-            )}
-          </div>
+      <div className="flex min-w-0 items-center gap-1">
+        <StudioIconButton size="xs" icon={<Download size={13} />} tooltip={s.hostThemeExportArchive} disabled={Boolean(busyKey)} onClick={() => onExportArchive(pack)} />
+        {Boolean(pack.directory) && (
+          <StudioIconButton size="xs" icon={<FolderOpen size={13} />} tooltip={s.hostThemeRevealDir} onClick={() => onRevealDir(pack.directory)} />
+        )}
+        {pack.can_uninstall && (
+          <StudioIconButton size="xs" icon={<Trash2 size={13} />} tooltip={s.hostThemeUninstall} disabled={Boolean(busyKey)} onClick={() => onUninstall(pack)} />
         )}
       </div>
 
@@ -462,7 +439,6 @@ export const HostThemeCard: React.FC<HostThemeCardProps> = (props) => {
     authorAvatar: communityUpdate?.author_avatar,
     repository: pack.repository || communityUpdate?.repository,
     uid: pack.uid || communityUpdate?.uid,
-    isBuiltinPreset: pack.source === 'preset',
   });
 
   return (

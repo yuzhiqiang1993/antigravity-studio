@@ -26,7 +26,7 @@ func (s *Service) resolveAppStoragePathForWrite() string {
 }
 
 // ActivateHostTheme 将指定主题设为 Antigravity 宿主当前生效主题：
-// 若目标尚在内置预设或本地主题库中，会先自动导出到插件目录，再原子写入 ~/.gemini/config/config.json。
+// 本地主题包先导出到插件目录，再原子写入 ~/.gemini/config/config.json。
 // preferredMode 为可选目标模式（"" | "light" | "dark"）。
 func (s *Service) ActivateHostTheme(source, packID, preferredMode string) (model.ThemeActivateHostResult, error) {
 	if s.Paths == nil {
@@ -34,7 +34,13 @@ func (s *Service) ActivateHostTheme(source, packID, preferredMode string) (model
 	}
 	normSource := strings.ToLower(strings.TrimSpace(source))
 	targetPackID := themes.SanitizePackID(packID)
-	if normSource != model.ThemeSourceAntigravityPlugin {
+	if normSource == model.ThemeSourcePreset || (normSource == model.ThemeSourceAntigravityPlugin && targetPackID == themes.LegacyStudioPackID) {
+		_, dir, err := s.resolvePack(normSource, packID, s.discoverPlugins())
+		if err != nil {
+			return model.ThemeActivateHostResult{}, err
+		}
+		targetPackID = filepath.Base(dir)
+	} else if normSource != model.ThemeSourceAntigravityPlugin {
 		exported, err := s.ExportToAntigravity(normSource, packID)
 		if err != nil {
 			return model.ThemeActivateHostResult{}, err

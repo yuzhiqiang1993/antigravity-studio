@@ -9,25 +9,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-// ResolveHostThemeLabel 返回指定内置精选主题在目标语言（en / zh-CN）下应写入 Antigravity 下拉框的标签名。
-// 数据完全来自内嵌主题包自身的 plugin.json.i18n，不维护硬编码映射表。
-func ResolveHostThemeLabel(packID, targetLocale string) (string, bool) {
-	loaded, err := loadEmbeddedPack(packID)
-	if err != nil || len(loaded.manifest.I18n) == 0 {
-		return "", false
-	}
-	mode := "dark"
-	variantID := ""
-	if len(loaded.variants) > 0 {
-		mode = loaded.variants[0].variant.Mode
-		variantID = loaded.variants[0].variant.ID
-	}
-	if lbl := ResolveLocalizedVariantLabel(loaded.manifest.I18n, variantID, mode, "", targetLocale); lbl != "" {
-		return lbl, true
-	}
-	return "", false
-}
-
 // LocalizePackSummary 根据目标语言（en / zh-CN），使用主题包自带 plugin.json.i18n 动态本地化摘要展示字段。
 // 仅在内存态调整 DisplayName / Description / SearchAliases，不改写磁盘文件，不包含任何硬编码预设表。
 func LocalizePackSummary(summary *model.ThemePackSummary, targetLocale string) {

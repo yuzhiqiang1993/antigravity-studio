@@ -14,7 +14,7 @@ func mcpThemeReadToolDefinitions() []mcpToolSpec {
 	return []mcpToolSpec{
 		{
 			Name:        "studio_theme_list",
-			Description: "List Studio appearance settings, active Antigravity host theme state, built-in Studio theme, and installed host/local theme packs (cover data stripped for compact context).",
+			Description: "List Studio appearance settings, the active Antigravity host theme, and installed host plugins and local theme packs (cover data omitted).",
 			InputSchema: objectSchema(map[string]mcpProperty{}),
 			Annotations: map[string]bool{"readOnlyHint": true, "idempotentHint": true},
 		},
@@ -50,10 +50,10 @@ func mcpThemeWriteToolDefinitions() []mcpToolSpec {
 		},
 		{
 			Name:        "studio_theme_activate_host",
-			Description: "Immediately set an installed host theme plugin, built-in preset (e.g. antigravity-studio), or local pack as the active Antigravity host theme.",
+			Description: "Immediately set an installed host theme plugin or local pack as the active Antigravity host theme.",
 			InputSchema: objectSchema(map[string]mcpProperty{
-				"pack_id": propString("Theme pack ID (e.g. antigravity-studio or installed plugin directory name)"),
-				"source":  propString("Optional source: antigravity_plugin | preset | pack (auto-detected if omitted)"),
+				"pack_id": propString("Local theme pack ID or installed plugin directory name"),
+				"source":  propString("Optional source: antigravity_plugin | pack (auto-detected if omitted)"),
 				"mode":    propString("Optional preferred mode for dual-mode themes: light | dark"),
 			}, "pack_id"),
 		},
@@ -63,7 +63,7 @@ func mcpThemeWriteToolDefinitions() []mcpToolSpec {
 			InputSchema: objectSchema(map[string]mcpProperty{
 				"theme_mode":           propString("system | light | dark"),
 				"theme_palette":        propString("Studio built-in palette: white | red | green | blue"),
-				"source":               propString("builtin | preset | pack | antigravity_plugin"),
+				"source":               propString("builtin | pack | antigravity_plugin"),
 				"pack_id":              propString("Theme pack ID"),
 				"theme_label":          propString("Theme display label"),
 				"theme_id":             propString("Explicit variant ID inside the pack"),
@@ -74,14 +74,14 @@ func mcpThemeWriteToolDefinitions() []mcpToolSpec {
 		},
 		{
 			Name:        "studio_theme_save",
-			Description: "Create or update a validated Antigravity host theme pack directly from structured JSON (manifest, color/syntax variants, and optional local or preset wallpapers).",
+			Description: "Create or update a validated Antigravity host theme pack directly from structured JSON (manifest, color/syntax variants, and optional local wallpapers).",
 			InputSchema: objectSchema(map[string]mcpProperty{
 				"pack_id":               propString("Lowercase kebab-case plugin directory ID (e.g. my-ocean-theme)"),
 				"target":                propString("Target directory: antigravity_plugin (default) | pack"),
 				"manifest":              {Type: "object", Description: "Plugin metadata (name, display_name, description, version, author_name, author_url, tags)"},
 				"variants":              {Type: "array", Description: "One or more theme variants (id, label, mode: light|dark, seeds, syntax, wallpapers)", Items: &mcpProperty{Type: "object"}},
 				"local_wallpaper_files": {Type: "object", AdditionalProperties: &mcpProperty{Type: "string"}, Description: "Optional map of relative wallpaper src to absolute local image file path"},
-				"preset_wallpapers":     {Type: "object", AdditionalProperties: &mcpProperty{Type: "string"}, Description: "Optional map of relative wallpaper src to preset wallpaper key"},
+				"preset_wallpapers":     {Type: "object", AdditionalProperties: &mcpProperty{Type: "string"}, Description: "Deprecated. Leave empty and use local_wallpaper_files instead."},
 				"apply":                 propBool("Activate as the current host theme after saving (default false)"),
 				"active_theme_id":       propString("Optional variant ID to prefer when apply=true"),
 			}, "pack_id", "variants"),
@@ -107,10 +107,10 @@ func mcpThemeWriteToolDefinitions() []mcpToolSpec {
 		},
 		{
 			Name:        "studio_theme_export_app",
-			Description: "Copy a curated preset or installed Studio theme pack into ~/.gemini/config/plugins/<pack_id>.",
+			Description: "Copy a local Studio theme pack into ~/.gemini/config/plugins/<pack_id>.",
 			InputSchema: objectSchema(map[string]mcpProperty{
-				"source":  propString("Optional source: pack | preset (defaults to pack, auto-falls back to preset)"),
-				"pack_id": propString("Curated preset or installed Studio theme pack ID"),
+				"source":  propString("Optional source: pack (default)"),
+				"pack_id": propString("Local Studio theme pack ID"),
 			}, "pack_id"),
 		},
 		{

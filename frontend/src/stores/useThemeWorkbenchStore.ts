@@ -3,7 +3,6 @@ import type {
   CommunityThemeCatalog,
   EditableThemePack,
   EditableThemeVariant,
-  PresetWallpaperOption,
   ThemeCatalogSnapshot,
   ThemePackManifest,
 } from '../types/ipc';
@@ -23,7 +22,6 @@ export interface ThemeDraftSnapshot {
   variants: EditableThemeVariant[];
   wallpaperUrls: Record<string, string>;
   localWallpaperFiles: Record<string, string>;
-  presetWallpapers: Record<string, string>;
   inlineWallpapers: Record<string, string>;
 }
 
@@ -42,7 +40,6 @@ interface ThemeWorkbenchState {
   strongContrast: boolean;
   stageShowWallpaper: boolean;
   fullscreenPreview: boolean;
-  presetWallpapers: PresetWallpaperOption[];
 
   fetchCatalog: (options?: { syncCommunity?: boolean }) => Promise<ThemeCatalogSnapshot | null>;
   refreshCatalogIfLoaded: () => Promise<void>;
@@ -60,7 +57,6 @@ interface ThemeWorkbenchState {
   setStrongContrast: (enabled: boolean) => void;
   setStageShowWallpaper: (show: boolean) => void;
   setFullscreenPreview: (open: boolean) => void;
-  setPresetWallpapers: (items: PresetWallpaperOption[]) => void;
 }
 
 const MAX_UNDO_STEPS = 30;
@@ -109,7 +105,6 @@ function cloneSnapshot(s: ThemeDraftSnapshot): ThemeDraftSnapshot {
     })),
     wallpaperUrls: { ...s.wallpaperUrls },
     localWallpaperFiles: { ...s.localWallpaperFiles },
-    presetWallpapers: { ...s.presetWallpapers },
     inlineWallpapers: { ...s.inlineWallpapers },
   };
 }
@@ -179,7 +174,6 @@ function packToDraftSnapshot(pack: EditableThemePack): ThemeDraftSnapshot {
     })),
     wallpaperUrls: { ...(pack.wallpaper_urls ?? {}) },
     localWallpaperFiles: {},
-    presetWallpapers: {},
     inlineWallpapers: pack.source === 'community' ? { ...(pack.wallpaper_urls ?? {}) } : {},
   };
 }
@@ -237,7 +231,6 @@ function applySavedSnapshot(draft: ThemeDraftSnapshot, savedPackId: string): The
       uid: draft.manifest.uid || `local/${savedPackId}`,
     },
     localWallpaperFiles: {},
-    presetWallpapers: {},
     inlineWallpapers: {},
   };
 }
@@ -303,7 +296,6 @@ export const useThemeWorkbenchStore = create<ThemeWorkbenchState>((set, get) => 
   communityCatalog: null,
   communityLoading: false,
   ...INITIAL_WORKBENCH_FIELDS,
-  presetWallpapers: [],
 
   fetchCatalog: (options) => runFetchCatalog(set, get, options?.syncCommunity ?? true),
   refreshCatalogIfLoaded: async () => {
@@ -364,5 +356,4 @@ export const useThemeWorkbenchStore = create<ThemeWorkbenchState>((set, get) => 
   setStrongContrast: (strongContrast) => set({ strongContrast }),
   setStageShowWallpaper: (stageShowWallpaper) => set({ stageShowWallpaper }),
   setFullscreenPreview: (fullscreenPreview) => set({ fullscreenPreview }),
-  setPresetWallpapers: (presetWallpapers) => set({ presetWallpapers }),
 }));

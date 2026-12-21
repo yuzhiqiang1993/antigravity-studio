@@ -140,7 +140,6 @@ export function createBlankDraftSnapshot(
     variants: [variant],
     wallpaperUrls: {},
     localWallpaperFiles: {},
-    presetWallpapers: {},
     inlineWallpapers: {},
   };
 }

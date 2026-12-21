@@ -1660,7 +1660,7 @@ export interface PolicyGuardianModelPolicy {
 /** PresetCategory 预设分类 */
 export type PresetCategory = "ALL" | "AGGREGATOR" | "RECOMMENDED" | "OFFICIAL" | "LOCAL_CUSTOM";
 
-/** PresetWallpaperOption 描述内置精选包自带、可供工坊混搭复用的动态 SVG 壁纸选项。 */
+/** PresetWallpaperOption 保留旧版主题工坊的壁纸数据契约。 */
 export interface PresetWallpaperOption {
   /** "<presetPackID>/<relPath>" */
   key: string;
@@ -3355,7 +3355,7 @@ export const StudioService = {
   listCommunityThemes(force: boolean): Promise<CommunityThemeCatalog> {
     return call("StudioService.ListCommunityThemes", force);
   },
-  /** ListPresetWallpapers 返回内置精选包自带的动态 SVG 壁纸目录，供主题工坊混搭。 */
+  /** ListPresetWallpapers 兼容旧版主题工坊，始终返回空列表。 */
   listPresetWallpapers(): Promise<PresetWallpaperOption[]> {
     return call("StudioService.ListPresetWallpapers");
   },

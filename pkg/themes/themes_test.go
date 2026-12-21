@@ -185,6 +185,15 @@ func TestPackInstallLoadAndExportRoundTrip(t *testing.T) {
 		t.Fatalf("unexpected install result: %+v", installed)
 	}
 
+	packs, warnings := themes.ScanRoot(studioThemesRoot, model.ThemeSourcePack)
+	if len(warnings) != 0 || len(packs) != 1 || !packs[0].HasDark || !packs[0].HasLight || !packs[0].HasWallpaper || packs[0].CoverDataURL == "" {
+		t.Fatalf("unexpected installed themes: %+v, warnings=%v", packs, warnings)
+	}
+	for _, variant := range packs[0].Themes {
+		if themes.IsReservedAntigravityLabel(variant.Label, variant.Mode) {
+			t.Fatalf("variant %q collides with reserved Antigravity label", variant.Label)
+		}
+	}
 	overrideOpacity := 0.35
 	darkPayload := themes.LoadActivePayload(
 		installed.Directory,
@@ -225,75 +234,103 @@ func TestPackInstallLoadAndExportRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExportPackToDirectory failed: %v", err)
 	}
+	if report := themes.ValidateDirectory(exported.TargetDir); !report.Valid || report.ThemeCount != 2 {
+		t.Fatalf("exported directory invalid: %+v", report)
+	}
 	if _, err := os.Stat(filepath.Join(exported.TargetDir, "plugin.json")); err != nil {
 		t.Fatalf("expected plugin.json in exported dir: %v", err)
 	}
 }
 
-func TestEmbeddedPresetsAllValidAndExportable(t *testing.T) {
-	packs, warnings := themes.ScanEmbeddedPresets()
-	if len(warnings) > 0 {
-		t.Fatalf("expected zero warnings from embedded presets, got: %v", warnings)
+func TestStudioCommunityUpgradeOnlyReplacesSameOrigin(t *testing.T) {
+	const slug = "antigravity-studio"
+	uid, _, id := themes.BuildCanonicalThemeIdentity("yuzhiqiang1993", slug)
+	if id != "antigravity-studio-4a215d63" {
+		t.Fatalf("unexpected Studio install ID %q", id)
 	}
-	wantIDs := []string{"antigravity-studio"}
-	if len(packs) != len(wantIDs) {
-		t.Fatalf("expected %d embedded preset, got %d", len(wantIDs), len(packs))
+	src := filepath.Join(t.TempDir(), id)
+	writeSampleThemePack(t, src)
+	manifest := `{"name":"` + id + `","studioUid":"` + uid + `","displayName":"Antigravity Studio","version":"1.0.1"}`
+	if err := os.WriteFile(filepath.Join(src, "plugin.json"), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	for i, pack := range packs {
-		if pack.PackID != wantIDs[i] || pack.Source != model.ThemeSourcePreset {
-			t.Fatalf("unexpected preset[%d]: id=%q source=%q", i, pack.PackID, pack.Source)
-		}
-		if !pack.HasWallpaper || !pack.HasLight || !pack.HasDark || len(pack.Themes) != 2 {
-			t.Fatalf("preset %s missing dual-mode variants or wallpaper: %+v", pack.PackID, pack)
-		}
-		if pack.CoverDataURL == "" {
-			t.Fatalf("preset %s missing inline cover data URL", pack.PackID)
-		}
-		for _, variant := range pack.Themes {
-			if themes.IsReservedAntigravityLabel(variant.Label, variant.Mode) {
-				t.Fatalf("preset %s variant %q collides with reserved Antigravity label", pack.PackID, variant.Label)
-			}
-			payload := themes.LoadEmbeddedPresetActivePayload(pack.PackID, variant.Label, variant.ID, variant.Mode, true, nil)
-			if !payload.Found || payload.Variant.ID != variant.ID {
-				t.Fatalf("preset %s variant %s failed to load: %+v", pack.PackID, variant.ID, payload)
-			}
-			if payload.Wallpaper == nil || !strings.HasPrefix(payload.Wallpaper.DataURL, "data:image/") {
-				t.Fatalf("preset %s variant %s missing valid image data URL wallpaper", pack.PackID, variant.ID)
-			}
-		}
-	}
-
-	archiveOut := filepath.Join(t.TempDir(), "antigravity-studio.agtheme")
-	packed, err := themes.PackEmbeddedPreset("antigravity-studio", archiveOut)
+	archive, err := themes.PackDirectory(src, filepath.Join(t.TempDir(), id+".agtheme"))
 	if err != nil {
-		t.Fatalf("PackEmbeddedPreset failed: %v", err)
+		t.Fatal(err)
 	}
-	if report := themes.ValidatePath(packed.OutputPath); !report.Valid {
-		t.Fatalf("packed preset archive failed validation: %+v", report)
-	}
-
-	pluginsDir := filepath.Join(t.TempDir(), "plugins")
-	exported, err := themes.ExportEmbeddedPresetToDirectory("antigravity-studio", pluginsDir)
+	data, err := os.ReadFile(archive.OutputPath)
 	if err != nil {
-		t.Fatalf("ExportEmbeddedPresetToDirectory failed: %v", err)
+		t.Fatal(err)
 	}
-	if report := themes.ValidateDirectory(exported.TargetDir); !report.Valid || report.ThemeCount != 2 {
-		t.Fatalf("exported preset directory invalid: %+v", report)
+	digest := sha256.Sum256(data)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(data)
+	}))
+	defer srv.Close()
+	rec := themes.CommunityRegistryRecord{Item: model.CommunityThemeItem{
+		ID: id, UID: uid, LegacyID: slug, Slug: slug, AuthorKey: "yuzhiqiang1993", AuthorName: "yuzhiqiang1993",
+		ArchiveURL: srv.URL + "/" + id + ".agtheme", SHA256: hex.EncodeToString(digest[:]),
+	}}
+	install := func(dir string) error {
+		_, err := themes.DownloadAndInstallCommunityTheme(t.Context(), srv.Client().Transport, dir, rec, "en")
+		return err
+	}
+	for _, tc := range []struct {
+		name, metadata string
+		match          bool
+	}{
+		{"legacy", `"author":{"name":"Antigravity Studio"}`, true},
+		{"official", `"studioUid":"` + uid + `"`, true},
+		{"local", `"studioUid":"local/antigravity-studio","author":{"name":"Antigravity Studio"}`, true},
+		{"unknown", `"author":""`, false},
+		{"other-author", `"author":"Another Author"`, false},
+		{"other-account", `"author":{"name":"Antigravity Studio","url":"https://github.com/someone"}`, false},
+		{"other-uid", `"author":"Antigravity Studio","studioUid":"other/antigravity-studio"`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			legacy := filepath.Join(root, slug)
+			writeSampleThemePack(t, legacy)
+			old := `{"name":"antigravity-studio","displayName":"Antigravity Studio",` + tc.metadata + `}`
+			file := filepath.Join(legacy, "plugin.json")
+			if err := os.WriteFile(file, []byte(old), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			packs, warnings := themes.ScanRoot(root, model.ThemeSourceAntigravityPlugin)
+			if len(packs) != 1 {
+				t.Fatalf("expected one legacy plugin, got %d, warnings=%v", len(packs), warnings)
+			}
+			if _, ok := themes.FindInstalledCommunityPack(rec.Item, nil, map[string]model.ThemePackSummary{slug: packs[0]}); ok != tc.match {
+				t.Fatalf("unexpected legacy match: %v", ok)
+			}
+			if err := install(root); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := os.ReadFile(file)
+			if (tc.match && !os.IsNotExist(err)) || (!tc.match && string(raw) != old) {
+				t.Fatalf("unexpected legacy plugin after upgrade: %s, err=%v", raw, err)
+			}
+			if got, ok := themes.FindStudioPluginID(root); !ok || got != id {
+				t.Fatalf("expected community Studio plugin, got %q", got)
+			}
+		})
+	}
+	root := t.TempDir()
+	writeSampleThemePack(t, filepath.Join(root, id))
+	if err := install(root); err == nil {
+		t.Fatal("overwrote an unrelated plugin in the destination directory")
 	}
 }
 
 func TestEditableDraftSaveAndDirectoryWatch(t *testing.T) {
-	editable, err := themes.LoadEditableEmbeddedPreset("antigravity-studio")
+	src := filepath.Join(t.TempDir(), "tokyo-aurora")
+	writeSampleThemePack(t, src)
+	editable, err := themes.LoadEditableDirectory(src, model.ThemeSourcePack, "tokyo-aurora")
 	if err != nil {
-		t.Fatalf("LoadEditableEmbeddedPreset failed: %v", err)
+		t.Fatalf("LoadEditableDirectory failed: %v", err)
 	}
-	if !editable.ReadOnly || len(editable.Variants) != 2 || len(editable.WallpaperURLs) == 0 {
-		t.Fatalf("unexpected editable preset: readOnly=%v variants=%d urls=%d", editable.ReadOnly, len(editable.Variants), len(editable.WallpaperURLs))
-	}
-
-	presetWPs := themes.ListPresetWallpapers()
-	if len(presetWPs) < 2 {
-		t.Fatalf("expected >=2 preset wallpapers, got %d", len(presetWPs))
+	if editable.ReadOnly || len(editable.Variants) != 2 || editable.WallpaperURLs["assets/bg.svg"] == "" {
+		t.Fatalf("unexpected editable pack: readOnly=%v variants=%d urls=%d", editable.ReadOnly, len(editable.Variants), len(editable.WallpaperURLs))
 	}
 
 	localSVG := filepath.Join(t.TempDir(), "custom-chat.svg")
@@ -305,23 +342,19 @@ func TestEditableDraftSaveAndDirectoryWatch(t *testing.T) {
 		t.Fatalf("ReadLocalWallpaperPreview failed: %+v err=%v", picked, err)
 	}
 
-	presetExt := filepath.Ext(presetWPs[0].RelPath)
-	presetAsset := "assets/preset-bg" + presetExt
 	draftVariant := editable.Variants[0]
 	draftVariant.ID = "studio-remix-dark"
 	draftVariant.Label = "Studio Remix"
-	draftVariant.Wallpapers.Home = &model.ThemeWallpaperSpec{Src: presetAsset, Rendering: "auto", Opacity: 0.7}
 	draftVariant.Wallpapers.Chat = &model.ThemeWallpaperSpec{Src: "assets/chat-bg.svg", Rendering: "auto", Opacity: 0.5}
 	draftVariant.Wallpapers.ChatColumn = &model.ThemeWallpaperSpec{Src: "assets/processed-col.svg", Rendering: "auto", Opacity: 0.85}
 
 	destRoot := filepath.Join(t.TempDir(), "themes")
-	saved, err := themes.SaveDraftPack(destRoot, "", model.SaveThemePackDraftRequest{
+	saved, err := themes.SaveDraftPack(destRoot, src, model.SaveThemePackDraftRequest{
 		PackID:              "studio-remix",
-		SourcePackID:        "antigravity-studio",
-		SourceType:          model.ThemeSourcePreset,
+		SourcePackID:        editable.PackID,
+		SourceType:          editable.Source,
 		Manifest:            model.ThemePackManifest{Name: "studio-remix", DisplayName: "Studio Remix", Version: "1.0.0"},
 		Variants:            []model.EditableThemeVariant{draftVariant},
-		PresetWallpapers:    map[string]string{presetAsset: presetWPs[0].Key},
 		LocalWallpaperFiles: map[string]string{"assets/chat-bg.svg": localSVG},
 		InlineWallpapers:    map[string]string{"assets/processed-col.svg": picked.DataURL},
 	})
@@ -330,6 +363,16 @@ func TestEditableDraftSaveAndDirectoryWatch(t *testing.T) {
 	}
 	if report := themes.ValidateDirectory(saved.Directory); !report.Valid {
 		t.Fatalf("saved draft directory failed validation: %+v", report)
+	}
+	remix, err := themes.LoadEditableDirectory(saved.Directory, saved.Source, saved.PackID)
+	if err != nil || len(remix.WallpaperURLs) != 3 {
+		t.Fatalf("expected copied, local and inline wallpapers: %v, %v", remix.WallpaperURLs, err)
+	}
+	if _, err := themes.SaveDraftPack(destRoot, "", model.SaveThemePackDraftRequest{
+		PackID: "old-wallpaper", Variants: []model.EditableThemeVariant{draftVariant},
+		PresetWallpapers: map[string]string{"assets/bg.svg": "antigravity-studio/assets/bg.svg"},
+	}); err == nil {
+		t.Fatal("expected retired preset wallpaper reference to be rejected")
 	}
 	// 验证内联壁纸拒绝伪造魔数的非法图片载荷
 	if _, badErr := themes.SaveDraftPack(destRoot, "", model.SaveThemePackDraftRequest{

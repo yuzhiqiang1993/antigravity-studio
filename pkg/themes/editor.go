@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -44,111 +43,19 @@ func LoadEditableDirectory(packDir, source, packID string) (model.EditableThemeP
 			warnings = append(warnings, fmt.Sprintf("%s: %v", name, parseErr))
 			continue
 		}
-		collectEditableWallpaperURLs(v.Wallpapers, wallpaperURLs, func(src string) (string, []byte, error) {
-			return ValidateWallpaperFile(packDir, src)
-		}, &warnings)
+		collectEditableWallpaperURLs(packDir, v.Wallpapers, wallpaperURLs, &warnings)
 		variants = append(variants, v)
 	}
-	readOnly := source == model.ThemeSourcePreset ||
-		(source == model.ThemeSourceAntigravityPlugin && !IsPureThemePluginDir(packDir))
 	return model.EditableThemePack{
 		Source:        source,
 		PackID:        packID,
 		Directory:     packDir,
-		ReadOnly:      readOnly,
+		ReadOnly:      source == model.ThemeSourceAntigravityPlugin && !IsPureThemePluginDir(packDir),
 		Manifest:      manifest,
 		Variants:      variants,
 		WallpaperURLs: wallpaperURLs,
 		Warnings:      warnings,
 	}, nil
-}
-
-// LoadEditableEmbeddedPreset 读取内嵌精选主题包的完整只读结构，供工坊预览与 Remix 另存。
-func LoadEditableEmbeddedPreset(packID string) (model.EditableThemePack, error) {
-	cleanID := SanitizePackID(packID)
-	if !IsEmbeddedPreset(cleanID) {
-		return model.EditableThemePack{}, fmt.Errorf("未找到内置精选主题 %q", packID)
-	}
-	root := path.Join("presets", cleanID)
-	manifest, warnings, err := readEmbeddedManifest(root, cleanID)
-	if err != nil {
-		return model.EditableThemePack{}, err
-	}
-	entries, err := fs.ReadDir(embeddedPresetsFS, path.Join(root, "themes"))
-	if err != nil {
-		return model.EditableThemePack{}, err
-	}
-	fileNames := filterThemeJSONFiles(entries)
-	variants := make([]model.EditableThemeVariant, 0, len(fileNames))
-	wallpaperURLs := make(map[string]string)
-
-	for _, name := range fileNames {
-		data, readErr := fs.ReadFile(embeddedPresetsFS, path.Join(root, "themes", name))
-		if readErr != nil {
-			warnings = append(warnings, fmt.Sprintf("%s: %v", name, readErr))
-			continue
-		}
-		v, parseErr := parseEditableVariantBytes(data, name)
-		if parseErr != nil {
-			warnings = append(warnings, fmt.Sprintf("%s: %v", name, parseErr))
-			continue
-		}
-		collectEditableWallpaperURLs(v.Wallpapers, wallpaperURLs, func(src string) (string, []byte, error) {
-			return readEmbeddedWallpaper(cleanID, src)
-		}, &warnings)
-		variants = append(variants, v)
-	}
-	return model.EditableThemePack{
-		Source:        model.ThemeSourcePreset,
-		PackID:        cleanID,
-		ReadOnly:      true,
-		Manifest:      manifest,
-		Variants:      variants,
-		WallpaperURLs: wallpaperURLs,
-		Warnings:      warnings,
-	}, nil
-}
-
-// ListPresetWallpapers 返回内置精选包中的主画幅壁纸（轻量 WebP 与动态 SVG），供工坊一键混搭复用。
-func ListPresetWallpapers() []model.PresetWallpaperOption {
-	var options []model.PresetWallpaperOption
-	seen := make(map[string]bool)
-	for _, packID := range curatedPresetOrder {
-		pack, err := LoadEditableEmbeddedPreset(packID)
-		if err != nil {
-			continue
-		}
-		for _, v := range pack.Variants {
-			spec := v.Wallpapers.Home
-			if spec == nil || strings.TrimSpace(spec.Src) == "" {
-				spec = v.Wallpapers.Background
-			}
-			if spec == nil || strings.TrimSpace(spec.Src) == "" {
-				continue
-			}
-			rel := strings.TrimSpace(spec.Src)
-			key := packID + "/" + rel
-			if seen[key] {
-				continue
-			}
-			dataURL := pack.WallpaperURLs[rel]
-			if dataURL == "" {
-				continue
-			}
-			seen[key] = true
-			options = append(options, model.PresetWallpaperOption{
-				Key:       key,
-				PackID:    packID,
-				PackName:  pack.Manifest.DisplayName,
-				RelPath:   rel,
-				Label:     v.Label,
-				Mode:      v.Mode,
-				Rendering: normalizeRendering(spec.Rendering),
-				DataURL:   dataURL,
-			})
-		}
-	}
-	return options
 }
 
 // ReadLocalWallpaperPreview 校验用户通过系统选择器选取的单个壁纸文件并返回安全 DataURL。
@@ -250,9 +157,9 @@ func sanitizeWallpaperSpec(spec *model.ThemeWallpaperSpec) *model.ThemeWallpaper
 }
 
 func collectEditableWallpaperURLs(
+	packDir string,
 	wp model.ThemeWallpapersSpec,
 	out map[string]string,
-	loader func(string) (string, []byte, error),
 	warnings *[]string,
 ) {
 	specs := []*model.ThemeWallpaperSpec{wp.Background, wp.Home, wp.Chat, wp.ChatColumn}
@@ -263,7 +170,7 @@ func collectEditableWallpaperURLs(
 		if _, exists := out[spec.Src]; exists {
 			continue
 		}
-		mimeType, rawBytes, err := loader(spec.Src)
+		mimeType, rawBytes, err := ValidateWallpaperFile(packDir, spec.Src)
 		if err != nil {
 			*warnings = append(*warnings, fmt.Sprintf("壁纸 %s 加载失败: %v", spec.Src, err))
 			continue
