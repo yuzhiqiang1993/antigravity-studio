@@ -90,7 +90,7 @@
   }
 
   function resetHUDToEmpty(convId) {
-    removeOctopus();
+    resetOctopusForConversation();
     stopLiveDurationTimer();
     syncOptimizeBtnForCurrentConv(state.observedFooter);
     state.liveTimerAnchor = null;

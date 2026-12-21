@@ -265,8 +265,8 @@ test('章鱼随当前会话起止巡游、立即休眠，切换主题或卸载�
     env.convView.setAttribute('data-cascade-id', '22222222-2222-4222-8222-222222222222');
     env.window.history.pushState({}, '', '/next');
     env.flushRAF();
-    assert.equal(pose(), 'sleep', '转到空闲会话不沿用上个会话的巡游');
-    assert.equal(trips.at(-1).playState, 'idle');
+    assert.equal(pose(), 'sleep', '转到空闲会话不沿用上个会话的活动状态');
+    assert.equal(trips.at(-1).playState, 'paused', '切换会话时应在原地暂停休眠并保留巡游进度');
   } finally {
     env.window.__studioHudUnmount();
   }
@@ -680,6 +680,96 @@ test('同会话内点击文件引起路由变化、分屏重挂载输入区或�
     env.triggerMutations([{ target: env.convView, type: 'childList', addedNodes: [], removedNodes: [newCard] }]);
     await new Promise((r) => setTimeout(r, 80));
     assert.equal(lane(), null, '离开聊天页无输入区后必须清理精灵浮层');
+  } finally {
+    env.window.__studioHudUnmount();
+  }
+});
+
+test('切换会话或切后台重建后保留精灵巡游位置与朝向，同时清空上个会话的动作和气泡', async () => {
+  const convA = '55555555-5555-4555-8555-555555555555';
+  const convB = '66666666-6666-4666-8666-666666666666';
+  const env = createFakeDOMSandbox({ cascadeId: convA, footerWidth: 680 });
+  const lane = () => env.document.body.children.find((node) => node.classList.contains('agy-studio-octo')) || null;
+  const pose = () => lane()?.getAttribute('data-pose');
+  const captionHidden = () => Boolean(lane()?.querySelector('.agy-studio-octo-caption')?.hidden);
+  const minis = () => lane()?.querySelectorAll('.agy-studio-octo-mini')?.length ?? 0;
+  const trips = [];
+  const create = env.document.createElement;
+  env.document.createElement = (tag) => {
+    const node = create(tag);
+    node.animate = (frames, options) => {
+      const animation = {
+        frames, options, playState: 'running', playbackRate: 1, currentTime: 0,
+        play() { this.playState = 'running'; }, pause() { this.playState = 'paused'; },
+        cancel() { this.playState = 'idle'; }, updatePlaybackRate(rate) { this.playbackRate = rate; },
+      };
+      trips.push(animation);
+      return animation;
+    };
+    return node;
+  };
+  let ts = 6000;
+  try {
+    env.window.__studioOnBridgeReply(env.bridgeCalls[0].reqId, {
+      conversation_id: convA,
+      source_kind: 'gateway',
+      updated_at: ++ts,
+      octopus_mode: 'both',
+      performance: { status: 'streaming', action_kind: 'tool_call', action_label: '编辑文件', action_target: 'octopus.js' },
+      subagents: { active_count: 2, items: [{ id: 's1', status: 'streaming' }, { id: 's2', status: 'streaming' }] },
+    });
+    await Promise.resolve();
+    env.flushRAF();
+    const initialLane = lane();
+    assert.ok(initialLane);
+    // 走完右向一程折返朝左，并推进到 6200ms 处
+    trips.at(-1).onfinish();
+    const activeTrip = trips.at(-1);
+    activeTrip.currentTime = 6200;
+    assert.equal(initialLane.getAttribute('data-direction'), 'left');
+    assert.equal(minis(), 2);
+
+    // 1. 切换到空闲会话 B：保留原精灵 DOM、朝向与 6200ms 进度，但立刻清空 A 的气泡/子代理并在原地休眠
+    env.convView.setAttribute('data-cascade-id', convB);
+    env.window.history.pushState({}, '', `/chat/${convB}`);
+    env.flushRAF();
+    assert.equal(lane(), initialLane, '切换会话不应销毁精灵节点');
+    assert.equal(trips.length, 2, '切换会话不应取消重建巡游动画回到起点');
+    assert.equal(activeTrip.playState, 'paused', '空闲会话应在原地暂停');
+    assert.equal(activeTrip.currentTime, 6200, '巡游进度必须原样保留');
+    assert.equal(initialLane.getAttribute('data-direction'), 'left');
+    assert.equal(pose(), 'sleep');
+    assert.equal(captionHidden(), true, '切换会话必须隐藏上个会话的气泡');
+    assert.equal(minis(), 0, '切换会话必须清空上个会话的迷你子代理');
+
+    // 2. 会话 B 收到活跃事件：直接从 6200ms 原地继续朝左走
+    env.window.__studioOnBridgeReply(env.bridgeCalls.at(-1).reqId, {
+      conversation_id: convB,
+      source_kind: 'gateway',
+      updated_at: ++ts,
+      octopus_mode: 'both',
+      performance: { status: 'streaming', action_kind: 'responding', tokens_per_second: 52 },
+    });
+    await Promise.resolve();
+    env.flushRAF();
+    assert.equal(trips.length, 2, '切到活跃会话应继续复用原巡游动画');
+    assert.equal(activeTrip.playState, 'running');
+    assert.equal(activeTrip.currentTime, 6200);
+    assert.equal(pose(), 'reply');
+
+    // 3. 切后台隐藏再恢复可见（触发 DOM 卸载再重建）：自动按保存的进度和朝向断点续接
+    activeTrip.currentTime = 7800;
+    env.document.hidden = true;
+    env.document.dispatchEvent({ type: 'visibilitychange' });
+    assert.equal(lane(), null, '页面隐藏时仍应卸载浮层省资源');
+    env.document.hidden = false;
+    env.document.dispatchEvent({ type: 'visibilitychange' });
+    env.flushRAF();
+    const restoredLane = lane();
+    assert.ok(restoredLane, '恢复前台应重新挂载精灵');
+    assert.equal(restoredLane.getAttribute('data-direction'), 'left', '重建后必须保留之前的朝向');
+    assert.equal(trips.at(-1).currentTime, 7800, '重建后必须恢复之前的精确巡游进度');
+    assert.equal(trips.at(-1).playState, 'running');
   } finally {
     env.window.__studioHudUnmount();
   }
