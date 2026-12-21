@@ -234,6 +234,7 @@ function useAccountSettingMutations(
   const saveQuotaRefreshConfig = useCallback(
     async (cfg: {
       enabled: boolean;
+      backgroundEnabled: boolean;
       activeIntervalSeconds: number;
       backgroundIntervalSeconds: number;
     }) => {
@@ -241,6 +242,7 @@ function useAccountSettingMutations(
         cfg.enabled,
         cfg.activeIntervalSeconds,
         cfg.backgroundIntervalSeconds,
+        cfg.backgroundEnabled,
       );
       await useConfigStore.getState().fetchConfig();
       notify.success(t('accountsQuotaRefreshConfigSaved'));

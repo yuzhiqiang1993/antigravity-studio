@@ -5,11 +5,11 @@ import (
 	"hash/fnv"
 	"log"
 	"maps"
+	"math/rand/v2"
 	"sync"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
@@ -25,11 +25,11 @@ type QuotaPoller struct {
 	cancel                 context.CancelFunc
 	done                   chan struct{}
 	wake                   chan struct{}
-	activeSlots            chan struct{}
-	backgroundSlots        chan struct{}
 	isRunning              bool
-	refreshingAccountIDs   map[string]bool
-	refreshingMu           sync.RWMutex
+	refreshingMu           sync.Mutex
+	refreshingAccountIDs   map[string]bool // 仅记录执行中的账号，值为派发时是否活跃。
+	nextBackgroundAt       time.Time
+	backgroundCursor       int
 }
 
 func NewQuotaPoller(
@@ -55,7 +55,6 @@ func NewQuotaPollerWithRefresher(
 		refresher: refresher, accountStore: accountStore, configStore: configStore,
 		activeAccountsProvider: activeAccountsProvider,
 		refreshingAccountIDs:   make(map[string]bool), wake: make(chan struct{}, 1),
-		activeSlots: make(chan struct{}, maxActiveRefreshConcurrency), backgroundSlots: make(chan struct{}, maxBackgroundRefreshConcurrency),
 	}
 }
 
@@ -138,16 +137,17 @@ func (qp *QuotaPoller) isBackgroundIdle() bool {
 }
 
 const (
-	maxIdleWait                     = 60 * time.Second
-	disabledIdleWait                = 5 * time.Minute
-	lowQuotaActiveInterval          = 45 * time.Second
-	lowQuotaHeadroomPercent         = 10
-	backgroundJitterMinInterval     = 30 * time.Second
-	maxBackgroundPollJitter         = 120 * time.Second
-	idleBackgroundPollMinInterval   = 2 * time.Hour
-	idleBackgroundPollMaxInterval   = 4 * time.Hour
-	maxBackgroundRefreshConcurrency = 2
-	maxActiveRefreshConcurrency     = 4
+	maxIdleWait                   = 60 * time.Second
+	disabledIdleWait              = 5 * time.Minute
+	lowQuotaActiveInterval        = 45 * time.Second
+	lowQuotaHeadroomPercent       = 10
+	backgroundJitterMinInterval   = 30 * time.Second
+	maxBackgroundPollJitter       = 120 * time.Second
+	minBackgroundGap              = 3 * time.Second
+	maxBackgroundGap              = 8 * time.Second
+	idleBackgroundPollMinInterval = 2 * time.Hour
+	idleBackgroundPollMaxInterval = 4 * time.Hour
+	maxActiveRefreshConcurrency   = 4
 )
 
 // effectivePollInterval 为非活跃后台账号引入确定性正偏移抖动（0 ~ min(base/10, 120s)），
@@ -167,32 +167,23 @@ func (qp *QuotaPoller) effectivePollInterval(cfg model.AppConfig, accountID stri
 	return base + offset
 }
 
-func splitDueAccounts(due []model.AccountInfo, active map[string]bool) (activeDue, bgDue []model.AccountInfo) {
-	for _, acc := range due {
-		if active[acc.ID] {
-			activeDue = append(activeDue, acc)
-		} else {
-			bgDue = append(bgDue, acc)
-		}
-	}
-	return activeDue, bgDue
+func autoPollEnabled(cfg model.AppConfig, active bool) bool {
+	return cfg.QuotaAutoRefreshEnabled && (active || cfg.QuotaBackgroundAutoRefreshEnabled == nil || *cfg.QuotaBackgroundAutoRefreshEnabled)
 }
 
 func (qp *QuotaPoller) runLoop(ctx context.Context) {
 	var tasks sync.WaitGroup
 	defer tasks.Wait()
+	timer := time.NewTimer(time.Second)
+	defer timer.Stop()
 	for {
-		timer := time.NewTimer(qp.nextWait())
 		select {
 		case <-ctx.Done():
-			timer.Stop()
 			return
 		case <-qp.wake:
-			timer.Stop()
-			qp.checkAndTrigger(ctx, &tasks)
 		case <-timer.C:
-			qp.checkAndTrigger(ctx, &tasks)
 		}
+		timer.Reset(qp.checkAndTrigger(ctx, &tasks))
 	}
 }
 
@@ -228,7 +219,7 @@ func quotaInterval(cfg model.AppConfig, active bool) time.Duration {
 	return time.Duration(seconds) * time.Second
 }
 
-// accountInterval 在活跃账号余量逼近换号阈值时自动加密刷新频率，减少长刷新空档内把 5h 或周额度打穿的幅度；
+// accountInterval 仅在开启账号池调度时加快接近换号阈值的活跃账号刷新。
 // 当主窗口与托盘均隐藏且长时间无代理流量时，自动放大非活跃后台账号巡检间隔，减少无效挂机请求。
 func (qp *QuotaPoller) accountInterval(cfg model.AppConfig, accountID string, active bool) time.Duration {
 	base := quotaInterval(cfg, active)
@@ -240,7 +231,7 @@ func (qp *QuotaPoller) accountInterval(cfg model.AppConfig, accountID string, ac
 		}
 		return base
 	}
-	if qp.accountStore == nil || base <= lowQuotaActiveInterval {
+	if !cfg.AccountPoolRelayConfig.Enabled || qp.accountStore == nil || base <= lowQuotaActiveInterval {
 		return base
 	}
 	snap, ok := qp.accountStore.QuotasSnapshotReadOnly()[accountID]
@@ -309,7 +300,7 @@ func (qp *QuotaPoller) RefreshStates() map[string]model.QuotaRefreshState {
 
 func (qp *QuotaPoller) refreshState(account model.AccountInfo, accountID string, cfg model.AppConfig, active bool, now time.Time) model.QuotaRefreshState {
 	state := qp.refresher.RefreshState(accountID, qp.accountInterval(cfg, accountID, active), now)
-	state.AutoRefreshEnabled = cfg.QuotaAutoRefreshEnabled
+	state.AutoRefreshEnabled = autoPollEnabled(cfg, active)
 	state.IsActive = active
 	if !state.AutoRefreshEnabled || (account.ID != "" && qp.shouldSkipAutoPoll(account)) {
 		state.NextRefreshAt = 0
@@ -335,134 +326,91 @@ func (qp *QuotaPoller) shouldSkipAutoPoll(account model.AccountInfo) bool {
 	return false
 }
 
-func (qp *QuotaPoller) nextWait() time.Duration {
-	if qp.accountStore == nil || qp.refresher == nil {
+// checkAndTrigger 由轮询循环串行调用。只派发当前有空位的账号，任务完成后由 Wake 重新判定。
+// 闲置账号轮流取一个，避免短周期大号池反复刷新队首，也不让转为活跃的账号等在闲置队列里。
+func (qp *QuotaPoller) checkAndTrigger(ctx context.Context, tasks *sync.WaitGroup) time.Duration {
+	if ctx.Err() != nil || qp.accountStore == nil || qp.refresher == nil {
 		return maxIdleWait
 	}
 	cfg := qp.pollConfig()
 	if !cfg.QuotaAutoRefreshEnabled {
 		return disabledIdleWait
 	}
-	// 即使当前没有活跃账号，也定期感知分类变化；不使用 1s 空转轮询。
-	wait := min(maxIdleWait, quotaInterval(cfg, true))
-	active := qp.activeIDs()
-	refreshing := qp.refreshingSnapshot()
-	now := time.Now()
-	for _, account := range qp.accountStore.AccountsSnapshotReadOnly() {
-		if !refreshing[account.ID] && !qp.shouldSkipAutoPoll(account) {
-			wait = min(wait, qp.refresher.NextRefreshDelay(account.ID, qp.effectivePollInterval(cfg, account.ID, active[account.ID]), now))
+	qp.refreshingMu.Lock()
+	running := maps.Clone(qp.refreshingAccountIDs)
+	start, nextBackground := qp.backgroundCursor, qp.nextBackgroundAt
+	qp.refreshingMu.Unlock()
+	activeSlots, backgroundFree := maxActiveRefreshConcurrency, true
+	for _, active := range running {
+		if active {
+			activeSlots--
+		} else {
+			backgroundFree = false
 		}
 	}
-	return max(time.Second, wait)
-}
 
-// refreshingSnapshot 复制在途账号集合，避免持 refreshingMu 调用 Refresher（其内部另有锁）。
-func (qp *QuotaPoller) refreshingSnapshot() map[string]bool {
-	qp.refreshingMu.RLock()
-	defer qp.refreshingMu.RUnlock()
-	return maps.Clone(qp.refreshingAccountIDs)
-}
-
-func (qp *QuotaPoller) checkAndTrigger(ctx context.Context, tasks *sync.WaitGroup) {
-	if ctx.Err() != nil || qp.accountStore == nil || qp.refresher == nil {
-		return
-	}
-	cfg := qp.pollConfig()
-	if !cfg.QuotaAutoRefreshEnabled {
-		return
-	}
-	active := qp.activeIDs()
-	// 已在排队/执行的账号跳过：任务完成时的 Wake 不应为它们再派发空批次。
-	refreshing := qp.refreshingSnapshot()
-	now := time.Now()
-	var due []model.AccountInfo
-	for _, account := range qp.accountStore.AccountsSnapshotReadOnly() {
-		if refreshing[account.ID] || qp.shouldSkipAutoPoll(account) {
+	wait := min(maxIdleWait, quotaInterval(cfg, true))
+	accounts, active, now := qp.accountStore.AccountsSnapshotReadOnly(), qp.activeIDs(), time.Now()
+	for i := range accounts {
+		index := (start + i) % len(accounts)
+		account := accounts[index]
+		id := account.ID
+		isActive := active[id]
+		if _, busy := running[id]; busy || !autoPollEnabled(cfg, isActive) {
 			continue
 		}
-		if qp.refresher.NextRefreshDelay(account.ID, qp.effectivePollInterval(cfg, account.ID, active[account.ID]), now) <= 0 {
-			due = append(due, store.SnapshotAccount(account))
+		if (isActive && activeSlots == 0) || (!isActive && !backgroundFree) || qp.shouldSkipAutoPoll(account) {
+			continue
 		}
-	}
-	if len(due) == 0 {
-		return
-	}
-	activeDue, bgDue := splitDueAccounts(due, active)
-	if len(activeDue) > 0 {
-		tasks.Add(1)
-		go func() {
-			defer tasks.Done()
-			qp.refreshBatch(ctx, activeDue, true, false)
-		}()
-	}
-	if len(bgDue) > 0 {
-		useJitter := len(bgDue) > 1 && quotaInterval(cfg, false) >= backgroundJitterMinInterval
-		tasks.Add(1)
-		go func() {
-			defer tasks.Done()
-			qp.refreshBatch(ctx, bgDue, false, useJitter)
-		}()
-	}
-}
-
-func (qp *QuotaPoller) refreshBatch(ctx context.Context, accounts []model.AccountInfo, active, useJitter bool) {
-	slots := qp.backgroundSlots
-	if active {
-		slots = qp.activeSlots
-	}
-	var wg sync.WaitGroup
-	for i, account := range accounts {
-		if ctx.Err() != nil {
-			break
+		delay := qp.refresher.NextRefreshDelay(id, qp.effectivePollInterval(cfg, id, isActive), now)
+		if !isActive {
+			delay = max(delay, nextBackground.Sub(now))
+		}
+		if delay > 0 {
+			wait = min(wait, delay)
+			continue
 		}
 		qp.refreshingMu.Lock()
-		if qp.refreshingAccountIDs[account.ID] {
-			qp.refreshingMu.Unlock()
-			continue
+		if isActive {
+			activeSlots--
+		} else {
+			backgroundFree = false
+			qp.backgroundCursor = index + 1
 		}
-		qp.refreshingAccountIDs[account.ID] = true
+		qp.refreshingAccountIDs[id] = isActive
 		qp.refreshingMu.Unlock()
-		wg.Add(1)
-		go func(idx int, target model.AccountInfo) {
-			defer wg.Done()
-			defer func() {
-				qp.refreshingMu.Lock()
-				delete(qp.refreshingAccountIDs, target.ID)
-				qp.refreshingMu.Unlock()
-				qp.Wake()
-			}()
-			select {
-			case slots <- struct{}{}:
-				defer func() { <-slots }()
-			case <-ctx.Done():
-				return
+		tasks.Go(func() {
+			attempted := qp.refreshDueAccount(ctx, id, isActive)
+			qp.refreshingMu.Lock()
+			delete(qp.refreshingAccountIDs, id)
+			if !isActive && attempted && ctx.Err() == nil {
+				qp.nextBackgroundAt = time.Now().Add(minBackgroundGap + rand.N(maxBackgroundGap-minBackgroundGap))
 			}
-			if useJitter && idx > 0 && !network.SleepBatchJitter(ctx) {
-				return
-			}
-			// 出队后重读开关、凭据和到期状态；等待期间可能已有手动刷新。
-			cfg := qp.pollConfig()
-			if !cfg.QuotaAutoRefreshEnabled || ctx.Err() != nil {
-				return
-			}
-			if qp.accountStore != nil {
-				latest, err := qp.accountStore.GetAccount(ctx, target.ID)
-				if err != nil || latest == nil || qp.shouldSkipAutoPoll(*latest) {
-					return
-				}
-				target = *latest
-			}
-			interval := qp.effectivePollInterval(cfg, target.ID, active)
-			pollCtx := ctx
-			if qp.accountStore != nil {
-				if existing, ok := qp.accountStore.GetQuotaSnapshot(target.ID); ok {
-					pollCtx = WithBackgroundTierReuse(ctx, &existing)
-				}
-			}
-			if _, err := qp.refresher.RefreshAccountIfDue(pollCtx, target, interval); err != nil && ctx.Err() == nil {
-				log.Printf("[QuotaPoller] account %s quota refresh failed: %v", target.ID, err)
-			}
-		}(i, account)
+			qp.refreshingMu.Unlock()
+			qp.Wake()
+		})
 	}
-	wg.Wait()
+	// 只有尚未到期的正延迟参与计时，重复唤醒也不把剩余的零点几秒延长到整秒。
+	return wait
+}
+
+// 发出请求前重新确认配置、活跃分类和凭据。分类变化时交给下一轮按新间隔派发。
+func (qp *QuotaPoller) refreshDueAccount(ctx context.Context, id string, active bool) bool {
+	cfg := qp.pollConfig()
+	if ctx.Err() != nil || !autoPollEnabled(cfg, active) || qp.activeIDs()[id] != active {
+		return false
+	}
+	account, err := qp.accountStore.GetAccount(ctx, id)
+	if err != nil || account == nil || qp.shouldSkipAutoPoll(*account) {
+		return false
+	}
+	interval := qp.effectivePollInterval(cfg, id, active)
+	if existing, ok := qp.accountStore.GetQuotaSnapshot(id); ok {
+		ctx = WithBackgroundTierReuse(ctx, &existing)
+	}
+	snapshot, err := qp.refresher.RefreshAccountIfDue(ctx, *account, interval)
+	if err != nil && ctx.Err() == nil {
+		log.Printf("[QuotaPoller] account %s quota refresh failed: %v", id, err)
+	}
+	return snapshot != nil || err != nil
 }

@@ -63,17 +63,14 @@ export const accountApi = {
       ? StudioService.refreshQuotas()
       : StudioService.refreshQuotasWithOptions(checkAvailability),
 
-  updateQuotaRefreshConfig: async (
+  updateQuotaRefreshConfig: (
     enabled: boolean,
     activeIntervalSec: number,
-    backgroundIntervalSec: number
-  ): Promise<void> => {
-    await StudioService.updateQuotaRefreshConfig(
-      enabled,
-      activeIntervalSec,
-      backgroundIntervalSec
-    );
-  },
+    backgroundIntervalSec: number,
+    backgroundEnabled: boolean,
+  ): Promise<void> => StudioService.updateQuotaRefreshConfig(
+    enabled, activeIntervalSec, backgroundIntervalSec, backgroundEnabled,
+  ),
 
   saveAccount: async (acc: AccountInfo): Promise<void> => {
     await StudioService.saveAccount(acc);

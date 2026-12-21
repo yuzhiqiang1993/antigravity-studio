@@ -12,10 +12,12 @@ import { QuotaIntervalField } from './QuotaIntervalField';
 interface QuotaRefreshConfigDialogProps {
   onClose: () => void;
   enabled: boolean;
+  backgroundEnabled: boolean;
   activeIntervalSeconds: number;
   backgroundIntervalSeconds: number;
   onSave: (config: {
     enabled: boolean;
+    backgroundEnabled: boolean;
     activeIntervalSeconds: number;
     backgroundIntervalSeconds: number;
   }) => Promise<void>;
@@ -25,6 +27,7 @@ interface QuotaRefreshConfigDialogProps {
 export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> = ({
   onClose,
   enabled: initialEnabled,
+  backgroundEnabled: initialBackgroundEnabled,
   activeIntervalSeconds: initialActive,
   backgroundIntervalSeconds: initialBg,
   onSave,
@@ -32,6 +35,7 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
 }) => {
   const { s } = useTranslation();
   const [enabled, setEnabled] = useState(initialEnabled);
+  const [backgroundEnabled, setBackgroundEnabled] = useState(initialBackgroundEnabled);
   const [activeSeconds, setActiveSeconds] = useState(initialActive || DEFAULT_ACTIVE_INTERVAL_SECONDS);
   const [bgSeconds, setBgSeconds] = useState(initialBg > 0 ? initialBg : DEFAULT_BACKGROUND_INTERVAL_SECONDS);
   const [saving, setSaving] = useState(false);
@@ -40,9 +44,10 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
   useEffect(() => {
     if (savingRef.current) return;
     setEnabled(initialEnabled);
+    setBackgroundEnabled(initialBackgroundEnabled);
     setActiveSeconds(initialActive || DEFAULT_ACTIVE_INTERVAL_SECONDS);
     setBgSeconds(initialBg > 0 ? initialBg : DEFAULT_BACKGROUND_INTERVAL_SECONDS);
-  }, [initialEnabled, initialActive, initialBg]);
+  }, [initialEnabled, initialBackgroundEnabled, initialActive, initialBg]);
 
   const dismiss = () => {
     if (!savingRef.current) onClose();
@@ -54,6 +59,7 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
     try {
       await onSave({
         enabled,
+        backgroundEnabled,
         activeIntervalSeconds: activeSeconds,
         backgroundIntervalSeconds: bgSeconds,
       });
@@ -97,15 +103,15 @@ export const QuotaRefreshConfigDialog: React.FC<QuotaRefreshConfigDialogProps> =
       }
     >
       <div className="space-y-5 py-1">
-        {/* 全局开关 */}
         {renderAutoRefreshToggle(isDark, s, enabled, setEnabled)}
-
         {enabled && (
           <>
             <QuotaIntervalField s={s} kind="active" seconds={activeSeconds} onChange={setActiveSeconds} />
             <QuotaIntervalField
               s={s}
               kind="background"
+              enabled={backgroundEnabled}
+              onEnabledChange={setBackgroundEnabled}
               seconds={bgSeconds}
               onChange={setBgSeconds}
               className="space-y-2 pt-1"
@@ -135,8 +141,6 @@ function renderAutoRefreshToggle(isDark: boolean, s: I18nDictionary, enabled: bo
         {s.quotaRefreshToggleHint}
       </div>
     </div>
-    <StudioSwitch
-      checked={enabled}
-      onChange={setEnabled} />
+    <StudioSwitch ariaLabel={s.quotaRefreshAutoToggle} checked={enabled} onChange={setEnabled} />
   </div>;
 }

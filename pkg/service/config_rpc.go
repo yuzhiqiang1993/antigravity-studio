@@ -76,6 +76,6 @@ func (s *StudioService) UpdateLanguage(lang string) error {
 }
 
 // UpdateQuotaRefreshConfig 更新配额自动刷新配置并持久化至 config.v2.json
-func (s *StudioService) UpdateQuotaRefreshConfig(enabled bool, activeSec int, bgSec int) error {
-	return s.settings().UpdateQuotaRefreshConfig(enabled, activeSec, bgSec)
+func (s *StudioService) UpdateQuotaRefreshConfig(enabled bool, activeSec int, bgSec int, backgroundEnabled bool) error {
+	return s.settings().UpdateQuotaRefreshConfig(enabled, activeSec, bgSec, backgroundEnabled)
 }

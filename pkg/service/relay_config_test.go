@@ -43,6 +43,29 @@ func newRelayConfigService(t *testing.T) (*StudioService, *store.AppDataPaths) {
 	return &StudioService{clientRegistry: clients, configStore: cs, accountStore: as, accountPool: pool.NewAccountPool(as, pool.WithConfigStore(cs)), paths: paths}, paths
 }
 
+func TestQuotaRefreshConfigPersistsIdleChoice(t *testing.T) {
+	svc, paths := newRelayConfigService(t)
+	if err := svc.UpdateQuotaRefreshConfig(true, 900, 1800, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.UpdateQuotaRefreshConfig(true, 900, 0, true); err == nil {
+		t.Fatal("invalid interval accepted")
+	}
+	reloaded, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := reloaded.Get()
+	if !cfg.QuotaAutoRefreshEnabled || cfg.QuotaBackgroundAutoRefreshEnabled == nil || *cfg.QuotaBackgroundAutoRefreshEnabled ||
+		cfg.QuotaActiveIntervalSeconds != 900 || cfg.QuotaBackgroundIntervalSeconds != 1800 {
+		t.Fatal("idle opt-out or saved intervals lost on reload")
+	}
+	*cfg.QuotaBackgroundAutoRefreshEnabled = true
+	if *reloaded.Get().QuotaBackgroundAutoRefreshEnabled {
+		t.Fatal("config copy changed the published idle preference")
+	}
+}
+
 func TestRelayConfigNormalizesAndPersists(t *testing.T) {
 	svc, paths := newRelayConfigService(t)
 	initial := svc.GetConfig()

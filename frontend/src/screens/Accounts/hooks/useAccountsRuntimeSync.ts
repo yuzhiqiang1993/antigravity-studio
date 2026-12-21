@@ -8,6 +8,7 @@ import {
 import { StudioEvents } from '../../../ipc/events';
 import { createLatestRequestGuard } from '../../../utils/latestRequestGuard';
 import { useAccountStore } from '../../../stores/useAccountStore';
+import { useConfigStore } from '../../../stores/useConfigStore';
 import { useInFlightSessionStore, type InFlightSessionState } from '../../../stores/useInFlightSessionStore';
 import { useOverviewStore } from '../../../stores/useOverviewStore';
 import {
@@ -17,8 +18,10 @@ import {
 } from '../../../domain/quota/accountActivity';
 
 export function useAccountsRuntimeSync(props: UseAccountsRuntimeSyncOptions) {
-  const { accounts, quotaAutoRefreshEnabled, quotaActiveIntervalSeconds, quotaBackgroundIntervalSeconds,
-    suppressedHostSyncEmails } = props;
+  const { accounts, quotaAutoRefreshEnabled, quotaBackgroundAutoRefreshEnabled,
+    quotaActiveIntervalSeconds, quotaBackgroundIntervalSeconds, suppressedHostSyncEmails } = props;
+  const relayEnabled = useConfigStore((state) => state.config?.account_pool_relay_config?.enabled);
+  const relayThreshold = useConfigStore((state) => state.config?.account_pool_relay_config?.candidate_min_percent);
 
   useEffect(() => {
     // Only reads backend scheduling state; never starts an upstream quota fetch.
@@ -26,6 +29,9 @@ export function useAccountsRuntimeSync(props: UseAccountsRuntimeSyncOptions) {
   }, [
     accounts,
     quotaAutoRefreshEnabled,
+    quotaBackgroundAutoRefreshEnabled,
+    relayEnabled,
+    relayThreshold,
     quotaActiveIntervalSeconds,
     quotaBackgroundIntervalSeconds,
   ]);
@@ -155,6 +161,7 @@ type UseAccountsRuntimeSyncOptions = {
   hosts: HostDetailedStatus[];
   suppressedHostSyncEmails: string[];
   quotaAutoRefreshEnabled: boolean;
+  quotaBackgroundAutoRefreshEnabled: boolean;
   quotaActiveIntervalSeconds: number;
   quotaBackgroundIntervalSeconds: number;
 };

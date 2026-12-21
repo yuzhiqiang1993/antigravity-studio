@@ -90,6 +90,8 @@ type AppConfig struct {
 	PolicyGuardianModelPolicy       PolicyGuardianModelPolicy          `json:"policy_guardian_model_policy"`
 	ComposerHUD                     ComposerHUDConfig                  `json:"composer_hud"`
 	HostExperiments                 HostExperimentsConfig              `json:"host_experiments,omitempty"`
+	// QuotaBackgroundAutoRefreshEnabled 控制闲置账号定时刷新，旧配置未指定时默认开启。
+	QuotaBackgroundAutoRefreshEnabled *bool `json:"quota_background_auto_refresh_enabled,omitempty"`
 	// HostLaunchProxyEnvEnabled 控制通过 Studio 启动或重启桌面宿主时，是否将当前可达的无认证 HTTP 出站代理透传到子进程环境变量；nil 视为默认开启。
 	HostLaunchProxyEnvEnabled *bool `json:"host_launch_proxy_env_enabled,omitempty"`
 	// HostLaunchExcludedInjections 记录各桌面宿主被用户显式移除的自动注入项（按归一化宿主 key 分组，仅接受可移除项 ID）。

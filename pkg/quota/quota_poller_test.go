@@ -88,7 +88,7 @@ func TestQuotaPoller_RefreshCommitCancelAndDeduplicate(t *testing.T) {
 	requestedAt := time.Now()
 	done := make(chan struct{})
 	go func() {
-		poller.refreshBatch(context.Background(), []model.AccountInfo{account}, false, false)
+		poller.refreshDueAccount(context.Background(), account.ID, false)
 		close(done)
 	}()
 
@@ -98,7 +98,7 @@ func TestQuotaPoller_RefreshCommitCancelAndDeduplicate(t *testing.T) {
 		t.Fatal("quota refresh did not start")
 	}
 
-	poller.refreshBatch(context.Background(), []model.AccountInfo{account}, false, false)
+	poller.refreshDueAccount(context.Background(), account.ID, false)
 	waitCtx, cancelWait := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancelWait()
 	if _, err := refresher.RefreshAccount(waitCtx, account); err != context.DeadlineExceeded {
@@ -153,10 +153,11 @@ func TestQuotaPoller_RefreshCommitCancelAndDeduplicate(t *testing.T) {
 		Profile: model.AccountProfile{Email: "failed-commit@example.com"},
 		Tokens:  model.OAuthTokens{AccessToken: "token"},
 	}
-	if err := accountStore.SaveAccounts([]model.AccountInfo{account, failedCommit}); err != nil {
+	toCancel := model.AccountInfo{ID: "cancelled", Tokens: model.OAuthTokens{AccessToken: "token"}}
+	if err := accountStore.SaveAccounts([]model.AccountInfo{account, failedCommit, toCancel}); err != nil {
 		t.Fatal(err)
 	}
-	poller.refreshBatch(context.Background(), []model.AccountInfo{failedCommit}, false, false)
+	poller.refreshDueAccount(context.Background(), failedCommit.ID, false)
 	if _, ok := accountStore.GetQuotaSnapshot(failedCommit.ID); ok {
 		t.Fatal("failed commit published an in-memory snapshot")
 	}
@@ -167,11 +168,11 @@ func TestQuotaPoller_RefreshCommitCancelAndDeduplicate(t *testing.T) {
 	beforeCancel := calls.Load()
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
-	poller.refreshBatch(cancelled, []model.AccountInfo{{ID: "cancelled"}}, false, false)
+	poller.refreshDueAccount(cancelled, toCancel.ID, false)
 	if got := calls.Load(); got != beforeCancel {
 		t.Fatalf("cancelled refresh made requests: before=%d after=%d", beforeCancel, got)
 	}
-	if _, ok := accountStore.GetQuotaSnapshot("cancelled"); ok {
+	if _, ok := accountStore.GetQuotaSnapshot(toCancel.ID); ok {
 		t.Fatal("cancelled refresh committed a snapshot")
 	}
 	if got := recorder.count(); got != 1 {
@@ -233,7 +234,7 @@ func TestQuotaPoller_StopAndRestartWaitForGeneration(t *testing.T) {
 	}
 
 	poller.Start(context.Background())
-	waitFor(started, 2, "first generation requests")
+	waitFor(started, 1, "first generation requests")
 
 	restarted := make(chan struct{})
 	go func() {
@@ -245,8 +246,8 @@ func TestQuotaPoller_StopAndRestartWaitForGeneration(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("restart did not wait for the cancelled generation")
 	}
-	waitFor(cancelled, 2, "first generation cancellations")
-	waitFor(started, 2, "second generation requests")
+	waitFor(cancelled, 1, "first generation cancellations")
+	waitFor(started, 1, "second generation requests")
 
 	stopped := make(chan struct{})
 	go func() {
@@ -258,9 +259,9 @@ func TestQuotaPoller_StopAndRestartWaitForGeneration(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("stop did not wait for the cancelled generation")
 	}
-	waitFor(cancelled, 2, "second generation cancellations")
-	if got := calls.Load(); got < 4 || got > 6 {
-		t.Fatalf("unexpected requests across two generations: calls=%d, want within [4, 6]", got)
+	waitFor(cancelled, 1, "second generation cancellations")
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("unexpected requests across two generations: calls=%d, want 2", got)
 	}
 }
 
@@ -296,6 +297,7 @@ func TestQuotaPoller_LowQuotaActiveAccountUsesShorterInterval(t *testing.T) {
 		name           string
 		snapshot       model.AccountQuotaSnapshot
 		activeInterval int
+		relayDisabled  bool
 		wantActiveSec  int
 	}{
 		{
@@ -329,6 +331,18 @@ func TestQuotaPoller_LowQuotaActiveAccountUsesShorterInterval(t *testing.T) {
 			},
 			activeInterval: 60,
 			wantActiveSec:  45,
+		},
+		{
+			name: "disabled relay keeps the 15 minute interval even with low quota",
+			snapshot: model.AccountQuotaSnapshot{
+				AccountID: activeAcc.ID,
+				Models: []model.ModelQuotaInfo{
+					{Window: model.QuotaWindowWeekly, RemainingFraction: 0.10},
+				},
+			},
+			activeInterval: 900,
+			relayDisabled:  true,
+			wantActiveSec:  900,
 		},
 		{
 			name: "exhausted weekly does not accelerate",
@@ -396,6 +410,7 @@ func TestQuotaPoller_LowQuotaActiveAccountUsesShorterInterval(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := configStore.Update(func(cfg *model.AppConfig) error {
+				cfg.AccountPoolRelayConfig.Enabled = !tc.relayDisabled
 				cfg.QuotaActiveIntervalSeconds = tc.activeInterval
 				return nil
 			}); err != nil {
@@ -457,10 +472,12 @@ func TestQuotaPoller_BackgroundJitterAndConcurrencyCap(t *testing.T) {
 		t.Fatalf("expected diverse deterministic stagger offsets, got %d unique values", len(seenOffsets))
 	}
 
-	// 每个账号单独成批，限额仍须按整个实例生效。排队期间失效的账号不应访问上游。
+	// 连续唤醒不能突破并发上限，等待期间失效的账号不应访问上游。
 	synctest.Test(t, func(t *testing.T) {
-		poller := NewQuotaPoller(NewFetcher(nil, nil, network.NewRegistry(), fixtureUserAgent), accountStore, configStore, nil, nil)
 		accounts := due[:8]
+		poller := NewQuotaPoller(NewFetcher(nil, nil, network.NewRegistry(), fixtureUserAgent), accountStore, configStore, nil, func() []model.AccountInfo {
+			return accounts[:5]
+		})
 		for i := range accounts {
 			accounts[i].Tokens.AccessToken = accounts[i].ID
 		}
@@ -470,20 +487,22 @@ func TestQuotaPoller_BackgroundJitterAndConcurrencyCap(t *testing.T) {
 		var started atomic.Int32
 		release := make(chan struct{})
 		unblock := sync.OnceFunc(func() { close(release) })
+		defer poller.Stop()
 		defer unblock()
 		poller.refresher.fetcher.clientRegistry.GlobalAPIClient().Transport = quotaRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 			started.Add(1)
 			<-release
 			return &http.Response{StatusCode: 400, Body: io.NopCloser(strings.NewReader("{}"))}, nil
 		})
-		for i := range accounts {
-			go poller.refreshBatch(context.Background(), accounts[i:i+1], i < 4 || i == 6, false)
+		poller.Start(t.Context())
+		for range 3 {
+			poller.Wake()
 			synctest.Wait()
-			if want := int32(min(i+1, 6)); started.Load() != want {
-				t.Fatalf("batch %d: started %d requests, want %d (4 active + 2 background)", i, started.Load(), want)
+			if started.Load() != 5 {
+				t.Fatalf("started %d requests, want 4 active + 1 background", started.Load())
 			}
 		}
-		if err := accountStore.MarkAccountStatus(accounts[6].ID, model.AccountStatusExpired, nil); err != nil {
+		if err := accountStore.MarkAccountStatus(accounts[4].ID, model.AccountStatusExpired, nil); err != nil {
 			t.Fatal(err)
 		}
 		if err := accountStore.SaveQuotaSnapshot(accounts[7].ID, model.AccountQuotaSnapshot{AccountID: accounts[7].ID, IsForbidden: true}); err != nil {
@@ -491,8 +510,102 @@ func TestQuotaPoller_BackgroundJitterAndConcurrencyCap(t *testing.T) {
 		}
 		unblock()
 		synctest.Wait()
+		poller.Wake()
+		time.Sleep(3*time.Second - time.Millisecond)
+		synctest.Wait()
+		if started.Load() != 5 {
+			t.Fatal("background refresh started before the minimum gap")
+		}
+		// 在错峰即将结束时再次唤醒，不能把下一次刷新继续往后推。
+		time.Sleep(5 * time.Second)
+		poller.Wake()
+		time.Sleep(time.Millisecond)
+		synctest.Wait()
+		if started.Load() != 6 || poller.RefreshState(accounts[6].ID).LastAttemptAt == 0 {
+			t.Fatal("next eligible background account did not run within 8 seconds")
+		}
+		time.Sleep(9 * time.Second)
+		synctest.Wait()
 		if started.Load() != 6 {
 			t.Fatalf("queued restricted accounts reached upstream (%d requests)", started.Load())
+		}
+	})
+}
+
+func TestQuotaPoller_IdleOptOutDuringStagger(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	accounts, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := []model.AccountInfo{
+		{ID: "first", Tokens: model.OAuthTokens{AccessToken: "first"}},
+		{ID: "next", Tokens: model.OAuthTokens{AccessToken: "next"}},
+		{ID: "idle", Tokens: model.OAuthTokens{AccessToken: "idle"}},
+	}
+	if err := accounts.SaveAccounts(list); err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		clients := network.NewRegistry()
+		defer clients.Close()
+		var calls []string
+		clients.GlobalAPIClient().Transport = quotaRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+			calls = append(calls, req.Header.Get("Authorization"))
+			return &http.Response{StatusCode: 400, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+		})
+		var active []model.AccountInfo
+		poller := NewQuotaPoller(NewFetcher(nil, nil, clients, fixtureUserAgent), accounts, config, nil, func() []model.AccountInfo { return active })
+		poller.Start(t.Context())
+		defer poller.Stop()
+		poller.Wake()
+		synctest.Wait()
+		if len(calls) != 1 || calls[0] != "Bearer first" {
+			t.Fatalf("missing preference should allow idle polling, got %v", calls)
+		}
+		if err := config.Update(func(cfg *model.AppConfig) error {
+			cfg.QuotaBackgroundAutoRefreshEnabled = new(false)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		active = list[1:2]
+		poller.Wake()
+		synctest.Wait()
+		if len(calls) != 2 || calls[1] != "Bearer next" {
+			t.Fatalf("active account blocked by idle cooldown: %v", calls)
+		}
+		states := poller.RefreshStates()
+		if !states["next"].AutoRefreshEnabled || states["next"].NextRefreshAt == 0 || states["idle"].AutoRefreshEnabled || states["idle"].NextRefreshAt != 0 {
+			t.Fatalf("unexpected schedules after idle opt-out: %+v", states)
+		}
+		active = nil
+		poller.Wake()
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if len(calls) != 2 || poller.RefreshState("next").NextRefreshAt != 0 {
+			t.Fatalf("idle polling continued after opt-out: %v", calls)
+		}
+		_, _ = poller.refresher.RefreshAccount(t.Context(), list[2])
+		if len(calls) != 3 || calls[2] != "Bearer idle" {
+			t.Fatalf("manual refresh was blocked: %v", calls)
+		}
+		if err := config.Update(func(cfg *model.AppConfig) error {
+			cfg.QuotaAutoRefreshEnabled = false
+			cfg.QuotaBackgroundAutoRefreshEnabled = new(true)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		active = list[1:2]
+		poller.Wake()
+		synctest.Wait()
+		if len(calls) != 3 || poller.RefreshState("next").AutoRefreshEnabled || poller.RefreshState("first").AutoRefreshEnabled {
+			t.Fatal("master switch did not stop both schedules")
 		}
 	})
 }

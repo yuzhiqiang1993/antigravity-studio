@@ -1,3 +1,4 @@
+import { StudioSwitch } from '../../../components/ui/StudioSwitch';
 import { formatQuotaInterval } from '../../../domain/quota/refreshInterval';
 import type { I18nDictionary } from '../../../i18n';
 
@@ -14,23 +15,32 @@ interface QuotaIntervalFieldProps {
   kind: 'active' | 'background';
   seconds: number;
   onChange: (seconds: number) => void;
+  enabled?: boolean;
+  onEnabledChange?: (enabled: boolean) => void;
   className?: string;
 }
 
-export function QuotaIntervalField({ s, kind, seconds, onChange, className = 'space-y-2' }: QuotaIntervalFieldProps) {
+export function QuotaIntervalField({
+  s, kind, seconds, onChange, enabled = true, onEnabledChange, className = 'space-y-2',
+}: QuotaIntervalFieldProps) {
+  const title = kind === 'active' ? s.quotaRefreshActiveTitle : s.quotaRefreshBackgroundTitle;
   return <div className={className}>
     <div className="flex items-center justify-between">
       <span className="text-xs font-semibold text-[var(--studio-text-primary)] dark:text-[var(--studio-text-primary)]">
-        {kind === 'active' ? s.quotaRefreshActiveTitle : s.quotaRefreshBackgroundTitle}
+        {title}
       </span>
-      <span className="text-[11px] font-mono text-[var(--studio-text-accent)] font-semibold">
-        {formatQuotaInterval(seconds, s)}
-      </span>
+      <div className="flex items-center gap-2">
+        <span className="text-[11px] font-mono text-[var(--studio-text-accent)] font-semibold">
+          {enabled ? formatQuotaInterval(seconds, s) : s.accountsQuotaRefreshManual}
+        </span>
+        {onEnabledChange && <StudioSwitch size="sm" ariaLabel={title} checked={enabled} onChange={onEnabledChange} />}
+      </div>
     </div>
     <p className="text-[11px] text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)]">
-      {kind === 'active' ? s.quotaRefreshActiveSectionDesc : s.quotaRefreshBackgroundSectionDesc}
+      {kind === 'active' ? s.quotaRefreshActiveSectionDesc
+        : enabled ? s.quotaRefreshBackgroundSectionDesc : s.quotaRefreshBackgroundOffHint}
     </p>
-    <div className="grid grid-cols-5 gap-1.5 pt-1">
+    {enabled && <div className="grid grid-cols-5 gap-1.5 pt-1">
       {INTERVALS.map((p) => {
         const isSel = p.seconds === seconds;
         return (
@@ -53,6 +63,6 @@ export function QuotaIntervalField({ s, kind, seconds, onChange, className = 'sp
           </button>
         );
       })}
-    </div>
+    </div>}
   </div>;
 }
