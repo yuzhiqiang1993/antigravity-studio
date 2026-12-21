@@ -50,6 +50,23 @@ func LoadEditableDirectory(packDir, source, packID string) (model.EditableThemeP
 		collectEditableWallpaperURLs(packDir, v.Wallpapers, wallpaperURLs, &warnings)
 		variants = append(variants, v)
 	}
+	// 广场预览解压目录会立即清理。只携带校验过的精灵图，已安装包直接从源目录复制。
+	var sprites map[string]string
+	if source == model.ThemeSourceCommunity {
+		manifest.ComposerPet = ReadPackComposerPetRaw(packDir)
+	}
+	if manifest.ComposerPet != nil {
+		common, light, dark, _, errs := loadPetSprites(packDir, manifest.ComposerPet)
+		if len(errs) > 0 {
+			return model.EditableThemePack{}, fmt.Errorf("读取宠物精灵图失败: %s", strings.Join(errs, "；"))
+		}
+		sprites = make(map[string]string)
+		for _, sprite := range []*validatedPetSprite{common, light, dark} {
+			if sprite != nil {
+				sprites[sprite.relPath] = sprite.dataURL
+			}
+		}
+	}
 	return model.EditableThemePack{
 		Source:        source,
 		PackID:        packID,
@@ -58,6 +75,7 @@ func LoadEditableDirectory(packDir, source, packID string) (model.EditableThemeP
 		Manifest:      manifest,
 		Variants:      variants,
 		WallpaperURLs: wallpaperURLs,
+		PetSpriteURLs: sprites,
 		Warnings:      warnings,
 	}, nil
 }

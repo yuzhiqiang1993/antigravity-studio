@@ -837,6 +837,8 @@ export interface EditableThemePack {
   manifest: ThemePackManifest;
   variants: EditableThemeVariant[];
   wallpaper_urls?: Record<string, string>;
+  /** 广场预览目录释放后仍可用的精灵图 */
+  pet_sprite_urls?: Record<string, string>;
   warnings?: string[];
 }
 
@@ -2297,6 +2299,39 @@ export interface ThemeCatalogSnapshot {
   warnings?: string[];
 }
 
+/** ThemeComposerPet 对应 plugin.json 中的声明式 composerPet 协议字段（零 JS）。 */
+export interface ThemeComposerPet {
+  version?: number;
+  name?: string;
+  sprite?: string;
+  spriteLight?: string;
+  spriteDark?: string;
+  sheetLayout?: string;
+  rendering?: string;
+  displaySize?: number;
+  narrowSize?: number;
+  facing?: string;
+  groundOffsetY?: number;
+  palette?: Record<string, ThemeComposerPetPalette>;
+  effects?: ThemeComposerPetEffects;
+  captions?: Record<string, Record<string, string>>;
+}
+
+/** ThemeComposerPetEffects 控制脚下波纹、游动气泡与子代理迷你跟班特效开关。 */
+export interface ThemeComposerPetEffects {
+  ripple?: boolean;
+  bubbles?: boolean;
+  subagentSquad?: boolean;
+}
+
+/** ThemeComposerPetPalette 定义输入框伙伴在单一明暗模式下的可选配色。 */
+export interface ThemeComposerPetPalette {
+  water?: string;
+  glint?: string;
+  paper?: string;
+  ink?: string;
+}
+
 /** ThemeExportToAppResult 导出主题包至 Antigravity 插件目录的执行结果。 */
 export interface ThemeExportToAppResult {
   pack_id: string;
@@ -2340,6 +2375,7 @@ export interface ThemePackManifest {
   logo?: string;
   tags?: string[];
   i18n?: Record<string, ThemeLocaleEntry>;
+  composerPet?: ThemeComposerPet;
 }
 
 /** ThemePackSummary 主题包轻量索引项（仅对 <= 64 KiB SVG 或 <= 260 KiB 轻量位图内联封面，杜绝大图进入列表）。 */
