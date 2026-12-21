@@ -16,7 +16,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
-func (c *AccountSwitchCoordinator) updateSwitchSharedFile(ctx context.Context, account model.AccountInfo) (model.AccountSwitchTargetResult, bool, error) {
+func (c *AccountSwitchCoordinator) updateSwitchSharedFile(ctx context.Context, account model.AccountInfo, snapshot *SwitchOriginalState) (model.AccountSwitchTargetResult, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return switchTargetResult(model.SwitchTargetFailed, err.Error()), false, nil
 	}
@@ -24,25 +24,22 @@ func (c *AccountSwitchCoordinator) updateSwitchSharedFile(ctx context.Context, a
 	if err != nil {
 		return switchTargetResult(model.SwitchTargetFailed, err.Error()), false, nil
 	}
-	path := resolveJetskiStandaloneTokenFile(home)
+	path := switchCredentialSlot(account).file(home)
 	file, err := captureFile(path)
 	if err != nil {
 		return switchTargetResult(model.SwitchTargetFailed, "共享认证未覆盖: "+err.Error()), false, nil
 	}
-	snapshot := &SwitchOriginalState{Files: []FileSnapshot{file}}
-	defer snapshot.clear()
+	snapshot.Files = []FileSnapshot{file}
 	err = writeAppCliCredentialFile(ctx, path, account, snapshot)
-	if err == nil {
-		email, readErr := readCredentialFileEmail(path)
-		if readErr != nil || !strings.EqualFold(email, account.Profile.Email) || !c.verifySharedCredentialToken(account) {
-			err = fmt.Errorf("共享认证回读校验失败: %v", readErr)
-		}
+	if err == nil && !c.verifySharedCredentialToken(account) {
+		err = errors.New("共享认证回读校验失败")
 	}
 	if err != nil {
 		var rollbackErr error
 		// 原子文件写入失败不会留下半文件；仅回读失败等确实写入过的情况需要恢复。
 		if snapshot.Files[0].WriteAttempted {
 			rollbackErr = snapshot.Rollback()
+			snapshot.Files[0].WriteAttempted = false
 			err = errors.Join(err, rollbackErr)
 		}
 		result := switchTargetResult(model.SwitchTargetFailed, err.Error())
@@ -54,9 +51,11 @@ func (c *AccountSwitchCoordinator) updateSwitchSharedFile(ctx context.Context, a
 	return item, true, nil
 }
 
-func (c *AccountSwitchCoordinator) updateSwitchSystemCredential(ctx context.Context, account model.AccountInfo) (model.AccountSwitchTargetResult, error) {
-	snapshot := &SwitchOriginalState{credentialStore: c.credentials.store}
-	defer snapshot.clear()
+func (c *AccountSwitchCoordinator) updateSwitchSystemCredential(ctx context.Context, account model.AccountInfo, snapshot *SwitchOriginalState) (model.AccountSwitchTargetResult, error) {
+	if forceFileTokenStorage() {
+		return switchTargetResult(model.SwitchTargetNotRequested, "宿主使用文件登录"), nil
+	}
+	snapshot.credentialStore = c.credentials.storeFor(switchCredentialSlot(account))
 	var err error
 	snapshot.SystemCredential, err = snapshot.credentialStore.Capture(ctx)
 	if err != nil || snapshot.SystemCredential == nil {
@@ -68,6 +67,7 @@ func (c *AccountSwitchCoordinator) updateSwitchSystemCredential(ctx context.Cont
 	snapshot.SystemWriteAttempted = true
 	if err := snapshot.credentialStore.Inject(ctx, account); err != nil {
 		rollbackErr := snapshot.Rollback()
+		snapshot.SystemWriteAttempted = false
 		err = errors.Join(err, rollbackErr)
 		c.credentials.invalidateEmail()
 		result := switchTargetResult(model.SwitchTargetFailed, "系统认证更新失败: "+err.Error())
@@ -97,31 +97,21 @@ func (c *AccountSwitchCoordinator) updateSwitchStateDB(ctx context.Context, host
 	return item, true
 }
 
-// verifySharedCredentialToken 校验共享凭据文件中的 access_token 是否与目标账号一致。
+// 同一次读取校验账号、登录类型和两层令牌，避免只检查顶层而遗漏宿主实际读取的 token。
 func (c *AccountSwitchCoordinator) verifySharedCredentialToken(acc model.AccountInfo) bool {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return false
 	}
-	primary := resolveJetskiStandaloneTokenFile(home)
-	raw, err := os.ReadFile(primary)
-	if err != nil {
+	slot := switchCredentialSlot(acc)
+	root, token, err := readAppCliCredential(slot.file(home))
+	if err != nil || !strings.EqualFold(appCliCredentialEmail(root, token), acc.Profile.Email) {
 		return false
 	}
-	var payload struct {
-		AccessToken string `json:"access_token"`
-		Token       struct {
-			AccessToken string `json:"access_token"`
-		} `json:"token"`
-	}
-	if err := json.Unmarshal(raw, &payload); err != nil {
-		return false
-	}
-	written := payload.AccessToken
-	if written == "" {
-		written = payload.Token.AccessToken
-	}
-	return written != "" && written == acc.Tokens.AccessToken
+	unified, _ := root.Bool("unified")
+	return unified == bool(slot) && acc.Tokens.AccessToken != "" &&
+		root.Text("access_token") == acc.Tokens.AccessToken && token.Text("access_token") == acc.Tokens.AccessToken &&
+		root.Text("refresh_token") == acc.Tokens.RefreshToken && token.Text("refresh_token") == acc.Tokens.RefreshToken
 }
 
 func writeAppCliCredentialFile(ctx context.Context, primary string, acc model.AccountInfo, snapshot *SwitchOriginalState) error {
@@ -147,10 +137,7 @@ func writeAppCliCredentialFile(ctx context.Context, primary string, acc model.Ac
 		return fmt.Errorf("读取凭据文件失败 %s: %w", primary, err)
 	}
 
-	expirySeconds := acc.Tokens.ExpiryTimestamp
-	if expirySeconds >= 10_000_000_000 {
-		expirySeconds /= 1000
-	}
+	expirySeconds := statedb.ExpiryToSeconds(acc.Tokens.ExpiryTimestamp)
 	tokenType := strings.TrimSpace(acc.Tokens.TokenType)
 	if tokenType == "" {
 		tokenType = "Bearer"
@@ -171,9 +158,19 @@ func writeAppCliCredentialFile(ctx context.Context, primary string, acc model.Ac
 	fields["name"] = jsonwire.Scalar(acc.Profile.Name)
 	fields["expiry_date"] = jsonwire.Scalar(expirySeconds * 1000)
 	fields["auth_method"] = jsonwire.Scalar("consumer")
+	if switchCredentialSlot(acc) == unifiedSlot {
+		fields["unified"] = jsonwire.Scalar(true)
+	} else {
+		delete(fields, "unified")
+	}
 	tokenObj := fields.Object("token")
 	if tokenObj == nil {
 		tokenObj = make(jsonwire.Object)
+	}
+	for _, key := range []string{"email", "id_token_email", "user_email"} {
+		if _, exists := tokenObj[key]; exists {
+			tokenObj[key] = email
+		}
 	}
 	for _, target := range []jsonwire.Object{fields, tokenObj} {
 		target["access_token"] = jsonwire.Scalar(accessToken)
@@ -233,57 +230,42 @@ func resolveJetskiStandaloneTokenFile(home string) string {
 	return filepath.Join(dataDir, "jetski-standalone-oauth-token")
 }
 
-// readCredentialFileEmail 读取凭据文件中的账号邮箱，用于写入后校验。
-func readCredentialFileEmail(path string) (string, error) {
-	root, tokenObj, err := readAppCliCredential(path)
-	if err != nil {
-		return "", err
-	}
-	return nestedStringField(root, tokenObj, "email", "id_token_email", "user_email", "antigravity_cockpit_active_email"), nil
-}
-
 // repairSharedCredentialsAfterHostStop 在宿主进程退出后复核共享凭据，若被旧进程退出钩子反写则立即修复。
-func (c *AccountSwitchCoordinator) repairSharedCredentialsAfterHostStop(ctx context.Context, account model.AccountInfo, report *model.AccountSwitchReport) error {
+func (c *AccountSwitchCoordinator) repairSharedCredentialsAfterHostStop(ctx context.Context, account model.AccountInfo, report *model.AccountSwitchReport, appStopped bool) error {
 	if err := ctx.Err(); err != nil || report == nil {
 		return nil
 	}
 	var rollbackErr error
-	if report.Targets["shared_file"].Status == model.SwitchTargetConfigured {
-		if home, err := os.UserHomeDir(); err == nil {
-			email, readErr := readCredentialFileEmail(resolveJetskiStandaloneTokenFile(home))
-			if readErr != nil || !strings.EqualFold(email, account.Profile.Email) || !c.verifySharedCredentialToken(account) {
-				res, _, rbErr := c.updateSwitchSharedFile(ctx, account)
-				report.Targets["shared_file"] = res
-				rollbackErr = errors.Join(rollbackErr, rbErr)
-			}
-		}
+	var file, system SwitchOriginalState
+	defer file.clear()
+	defer system.clear()
+	if report.Targets["shared_file"].Status == model.SwitchTargetConfigured && !c.verifySharedCredentialToken(account) {
+		res, _, rbErr := c.updateSwitchSharedFile(ctx, account, &file)
+		report.Targets["shared_file"] = res
+		rollbackErr = rbErr
 	}
 	if err := ctx.Err(); err != nil {
 		return rollbackErr
 	}
 	if report.Targets["system"].Status == model.SwitchTargetConfigured && c.credentials.store != nil {
-		snap, err := c.credentials.store.Capture(ctx)
+		backend := c.credentials.storeFor(switchCredentialSlot(account))
+		snap, err := backend.Capture(ctx)
 		if snap != nil {
 			defer snap.Clear()
 		}
 		needsRepair := err != nil || snap == nil || !snap.Existed
 		if err == nil && snap != nil && snap.Existed {
-			email, accessToken, _, ok := ParseSystemCredentialPayload(snap.OriginalBytes)
-			if ok && ((email != "" && !strings.EqualFold(email, account.Profile.Email)) ||
-				(accessToken != "" && accessToken != account.Tokens.AccessToken)) {
-				needsRepair = true
-			}
+			email, access, refresh, ok := ParseSystemCredentialPayload(snap.OriginalBytes)
+			needsRepair = !ok || !strings.EqualFold(email, account.Profile.Email) ||
+				access != account.Tokens.AccessToken || refresh != account.Tokens.RefreshToken
 		}
 		if needsRepair {
-			injectErr := c.credentials.store.Inject(ctx, account)
-			c.credentials.invalidateEmail()
-			if injectErr != nil {
-				report.Targets["system"] = switchTargetResult(model.SwitchTargetFailed, "系统认证防反写修复失败: "+injectErr.Error())
-				rollbackErr = errors.Join(rollbackErr, fmt.Errorf("%w: %w", ErrSwitchRollbackIncomplete, injectErr))
-			}
+			res, rbErr := c.updateSwitchSystemCredential(ctx, account, &system)
+			report.Targets["system"] = res
+			rollbackErr = errors.Join(rollbackErr, rbErr)
 		}
 	}
-	return rollbackErr
+	return errors.Join(rollbackErr, c.activateSwitchCredentials(ctx, account, report, appStopped, &file, &system))
 }
 
 func captureFile(path string) (FileSnapshot, error) {

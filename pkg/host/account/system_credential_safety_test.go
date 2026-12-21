@@ -94,6 +94,31 @@ func TestWindowsCredentialTargetRollback(t *testing.T) {
 	}
 }
 
+func TestSwitchInvalidatesInFlightCredentialRead(t *testing.T) {
+	credentialSandbox(t)
+	var credentials *SystemCredentials
+	reads := 0
+	backend := &WindowsCredentialStore{read: func(target string) (*SystemCredentialSnapshot, error) {
+		reads++
+		email := "new@example.com"
+		if reads == 1 {
+			email = "old@example.com"
+			credentials.invalidateEmail()
+		}
+		return &SystemCredentialSnapshot{Backend: "windows", Existed: true,
+			OriginalBytes: []byte(`{"id_token_email":"` + email + `"}`), Windows: &windowsCredentialMetadata{TargetName: target}}, nil
+	}}
+	credentials = NewSystemCredentials(backend)
+	for _, want := range []string{"", "new@example.com", "new@example.com"} {
+		if got := credentials.readCachedSystemCredentialEmail(t.Context()); got != want {
+			t.Fatalf("系统凭据读取结果 %q，期望 %q", got, want)
+		}
+	}
+	if reads != 2 {
+		t.Fatal("新的系统凭据未被缓存")
+	}
+}
+
 func TestWindowsCredentialReadAndRestoreErrors(t *testing.T) {
 	denied := errors.New("access denied")
 	api := &WindowsCredentialStore{read: func(target string) (*SystemCredentialSnapshot, error) { return nil, denied }}

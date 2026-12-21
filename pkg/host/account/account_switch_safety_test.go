@@ -3,12 +3,14 @@ package account
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
@@ -23,6 +25,7 @@ type fakeSwitchCredentials struct {
 	captureErr, injectErr, restoreErr error
 	captures, injections, restores    int
 	onInject                          func()
+	payload                           string
 	restoreContextErr                 error
 }
 
@@ -31,17 +34,21 @@ func (f *fakeSwitchCredentials) Capture(context.Context) (*SystemCredentialSnaps
 	if f.captureErr != nil {
 		return nil, f.captureErr
 	}
-	return &SystemCredentialSnapshot{Backend: "fake", Existed: true, OriginalBytes: []byte("old-secret")}, nil
+	return &SystemCredentialSnapshot{Backend: "fake", Existed: f.payload != "", OriginalBytes: []byte(f.payload)}, nil
 }
-func (f *fakeSwitchCredentials) Inject(context.Context, model.AccountInfo) error {
+func (f *fakeSwitchCredentials) Inject(_ context.Context, acc model.AccountInfo) error {
 	f.injections++
+	f.payload = BuildCredentialPayload(acc, false)
 	if f.onInject != nil {
 		f.onInject()
 	}
 	return f.injectErr
 }
-func (f *fakeSwitchCredentials) Restore(ctx context.Context, _ *SystemCredentialSnapshot) error {
+func (f *fakeSwitchCredentials) Restore(ctx context.Context, snapshot *SystemCredentialSnapshot) error {
 	f.restoreContextErr = ctx.Err()
+	if f.restoreErr == nil {
+		f.payload = string(snapshot.OriginalBytes)
+	}
 	f.restores++
 	return f.restoreErr
 }
@@ -53,7 +60,7 @@ func credentialSandbox(t *testing.T) string {
 		"HOME": home, "USERPROFILE": home,
 		"APPDATA": filepath.Join(home, "Roaming"), "LOCALAPPDATA": filepath.Join(home, "Local"),
 		"XDG_CONFIG_HOME":      filepath.Join(home, "config"),
-		"ANTIGRAVITY_DATA_DIR": "", "GEMINI_DATA_DIR": "",
+		"ANTIGRAVITY_DATA_DIR": "", "GEMINI_DATA_DIR": "", "AGY_CLI_FORCE_FILE_TOKEN_STORAGE": "",
 		"ANTIGRAVITY_APP_DATA_DIR": filepath.Join(home, "shared"),
 		"ANTIGRAVITY_STUDIO_HOME":  filepath.Join(home, "studio"), "ANTIGRAVITY_STUDIO_CONFIG_PATH": "",
 	} {
@@ -180,8 +187,8 @@ func TestSharedRefreshTokenRequiresMatchingIdentity(t *testing.T) {
 	if token := findAvailableRefreshToken("target@example.com"); token != "matching-id-email" {
 		t.Fatal("id_token_email credential was not recovered")
 	}
-	if email, err := readCredentialFileEmail(path); err != nil || email != "target@example.com" {
-		t.Fatalf("readCredentialFileEmail failed on id_token_email: %q %v", email, err)
+	if profile := parseAppCliCredentialProfile(path); profile == nil || profile.Email != "target@example.com" {
+		t.Fatal("未识别 id_token_email")
 	}
 	t.Setenv("ANTIGRAVITY_DATA_DIR", filepath.Join(home, "custom"))
 	custom := resolveJetskiStandaloneTokenFile(home)
@@ -238,6 +245,222 @@ func TestSwitchRepairsSharedCredentialsOverwrittenOnHostExit(t *testing.T) {
 	_, err := c.ExecuteSwitch(model.AccountSwitchRequest{TargetAccountID: account.ID, ApplyToAppCli: true, RestartApp: true}, nil)
 	if err != nil || !repairedBeforeLaunch {
 		t.Fatalf("expected late credential overwrite by exiting host to be repaired before launch: err=%v repaired=%v", err, repairedBeforeLaunch)
+	}
+}
+
+type fakeKeychain struct {
+	*fakeSwitchCredentials
+	unified *fakeSwitchCredentials
+}
+
+func (f fakeKeychain) unifiedStore() SystemCredentialStore { return f.unified }
+
+// #62：直连 App 只有统一登录钥匙串，旧进程退出时重新发布标记，重开 9 秒后才写入登录身份。
+func TestSwitchAppFromUnifiedSession(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		home := credentialSandbox(t)
+		old := "go-keyring-base64:" + base64.StdEncoding.EncodeToString([]byte(`{
+			"token":{"access_token":"old","token_type":"Bearer","refresh_token":"old-refresh","expiry":"2026-12-21T04:03:26.000000+00:00"},
+			"auth_method":"consumer","unified":true,"id_token_email":"old@example.com","writer_id":"fixture"
+		}`))
+		backend := fakeKeychain{&fakeSwitchCredentials{}, &fakeSwitchCredentials{payload: old}}
+		c, account := switchSafetyCoordinator(t, home, backend)
+		dir := filepath.Join(home, "custom")
+		t.Setenv("ANTIGRAVITY_DATA_DIR", dir)
+		marker := filepath.Join(dir, "antigravity-unified-session")
+		storage, err := statedb.ResolveAppStoragePath()
+		if err != nil {
+			t.Fatal(err)
+		}
+		scope := filepath.Join(filepath.Dir(storage), "credential-user-scope")
+		writeCredentialFixture(t, storage, []byte(`{"agy.onboarding.lastLoginUsername":"old@example.com"}`))
+		if err := os.Chtimes(storage, time.Unix(1, 0), time.Unix(1, 0)); err != nil {
+			t.Fatal(err)
+		}
+		publishOldSession := func() {
+			writeCredentialFixture(t, marker, nil)
+			writeCredentialFixture(t, scope, []byte("old-scope"))
+		}
+		publishOldSession()
+		if got := c.credentials.readCachedSystemCredentialEmail(t.Context()); got != "old@example.com" {
+			t.Error("未识别没有 ID token 的统一登录钥匙串")
+		}
+		var processes []host.ProcessSnapshot
+		var launched time.Time
+		var app host.ProcessSnapshot
+		fixtures, controller := switchRestartFixture(t, home, c, func(context.Context) ([]host.ProcessSnapshot, error) {
+			if !launched.IsZero() && time.Since(launched) >= 9*time.Second && len(processes) == 0 {
+				processes = []host.ProcessSnapshot{host.NewTestProcessSnapshotFull(2147483570, app.CommandLine, app.ExecutablePath(), 200)}
+				payload := backend.payload
+				if fileExists(marker) {
+					payload = backend.unified.payload
+				}
+				email, _, _, _ := ParseSystemCredentialPayload([]byte(payload))
+				writeCredentialFixture(t, storage, []byte(`{"agy.onboarding.lastLoginUsername":"`+email+`"}`))
+			}
+			return processes, nil
+		})
+		app = fixtures[model.HostTypeApp]
+		processes = []host.ProcessSnapshot{app}
+		controller.onTerminate = func(int) { processes = nil; publishOldSession() }
+		c.processManager.SetLaunchHostHookForTest(func(context.Context, model.HostType) error {
+			for _, path := range []string{marker, scope} {
+				if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("重启前仍指向旧登录 %s", filepath.Base(path))
+				}
+			}
+			if backend.unified.payload != old || !c.verifySharedCredentialToken(account) || c.credentials.readCachedSystemCredentialEmail(t.Context()) != account.Profile.Email {
+				t.Error("个人授权和统一授权混用")
+			}
+			if got, _ := statedb.ReadAppStorageEmail(storage); got != "old@example.com" {
+				t.Error("Studio 不能自行改写 App 上次登录记录冒充确认")
+			}
+			launched = time.Now()
+			return nil
+		})
+		report, err := c.ExecuteSwitch(model.AccountSwitchRequest{TargetAccountID: account.ID, ApplyToAppCli: true, RestartApp: true}, nil)
+		if err != nil || !report.PrimaryAccountUpdated || report.Targets["app"].Status != model.SwitchTargetConfirmed {
+			t.Fatalf("直连 App 延迟启动后未确认目标账号，状态 %v，错误 %v", report.Targets["app"].Status, err)
+		}
+	})
+}
+
+func TestSwitchUnifiedAndPersonalCredentials(t *testing.T) {
+	for _, fileOnly := range []bool{false, true} {
+		t.Run(fmt.Sprintf("fileOnly=%v", fileOnly), func(t *testing.T) {
+			home := credentialSandbox(t)
+			t.Setenv("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", fmt.Sprint(fileOnly))
+			entries := make(map[string]*SystemCredentialSnapshot)
+			backend := &WindowsCredentialStore{
+				read: func(target string) (*SystemCredentialSnapshot, error) {
+					if entry := entries[target]; entry != nil {
+						return cloneCredential(entry), nil
+					}
+					return nil, errWindowsCredentialNotFound
+				},
+				write: func(entry *SystemCredentialSnapshot) error {
+					entries[entry.Windows.TargetName] = cloneCredential(entry)
+					return nil
+				},
+			}
+			c, personal := switchSafetyCoordinator(t, home, backend)
+			unified := personal
+			unified.ID, unified.Profile.Email = "unified", "other@example.com"
+			id := "fixture." + base64.RawURLEncoding.EncodeToString([]byte(`{"aud":"`+unifiedClientID+`"}`)) + ".fixture"
+			unified.Tokens.IDToken = &id
+			unified.Tokens.AccessToken, unified.Tokens.RefreshToken = "other-token", "other-refresh"
+			if err := c.accountStore.SaveAccount(unified); err != nil {
+				t.Fatal(err)
+			}
+			for _, target := range []model.AccountInfo{personal, unified, personal} {
+				report, err := c.ExecuteSwitch(model.AccountSwitchRequest{TargetAccountID: target.ID, ApplyToAppCli: true}, nil)
+				if err != nil || report.OverallStatus != model.SwitchOverallSuccess || !report.PrimaryAccountUpdated {
+					t.Fatalf("未完成 %s 切换，错误 %v", target.ID, err)
+				}
+				if got := c.credentials.ReadConfiguredHostEmail(t.Context(), model.HostTypeCLI); got != target.Profile.Email {
+					t.Errorf("切换后意外沿用其他账号，目标 %s", target.ID)
+				}
+				if got := findAvailableRefreshToken(unified.Profile.Email); got != "" {
+					t.Fatal("个人授权续期不能借用统一登录的令牌")
+				}
+				if target.ID == unified.ID {
+					if got := findAvailableRefreshToken(personal.Profile.Email); got != "" {
+						t.Fatal("统一登录时读到了未激活的个人授权")
+					}
+					marker := "antigravity-unified-session"
+					if fileOnly {
+						marker = "jetski-standalone-oauth-token-unified-session"
+					}
+					if !fileExists(filepath.Join(home, ".gemini", marker)) {
+						t.Fatal("未激活正确的登录标记")
+					}
+				}
+			}
+			if fileOnly {
+				if len(entries) != 0 {
+					t.Fatal("纯文件模式触碰了系统凭据")
+				}
+				return
+			}
+			entry := entries["gemini:antigravity-unified"]
+			if entry == nil || entry.Windows.UserName != "antigravity-unified" || !bytes.Contains(entry.OriginalBytes, []byte(`"unified":true`)) {
+				t.Fatal("未保留正确的统一凭据")
+			}
+			if err := backend.Restore(t.Context(), entry); err == nil {
+				t.Fatal("统一凭据快照不得恢复到个人凭据")
+			}
+		})
+	}
+}
+
+func TestSwitchKeepsPreviousSessionWhenActivationFails(t *testing.T) {
+	for _, cause := range []string{"system", "marker", "scope"} {
+		t.Run(cause, func(t *testing.T) {
+			home := credentialSandbox(t)
+			api := &fakeSwitchCredentials{payload: "original"}
+			c, target := switchSafetyCoordinator(t, home, api)
+			marker := filepath.Join(home, ".gemini", "antigravity-unified-session")
+			dir, err := statedb.ResolveCurrentHostUserDataDir(model.HostTypeApp)
+			if err != nil {
+				t.Fatal(err)
+			}
+			scope := filepath.Join(dir, "credential-user-scope")
+			writeCredentialFixture(t, marker, nil)
+			writeCredentialFixture(t, scope, []byte("old-scope"))
+			original := []byte(`{"email":"previous@example.com"}`)
+			writeCredentialFixture(t, personalSlot.file(home), original)
+			if cause == "system" {
+				api.injectErr = errors.New("denied")
+			} else {
+				path := map[string]string{"scope": scope, "marker": marker}[cause]
+				if err := os.Chmod(path, 0400); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = os.Chmod(path, 0600) })
+			}
+			report, err := c.ExecuteSwitch(model.AccountSwitchRequest{TargetAccountID: target.ID, ApplyToAppCli: true}, nil)
+			if err != nil || report.PrimaryAccountUpdated || report.OverallStatus != model.SwitchOverallError {
+				t.Fatalf("无生效凭据时错误提交主号，状态 %v，错误 %v", report.OverallStatus, err)
+			}
+			if got, err := os.ReadFile(personalSlot.file(home)); err != nil || !bytes.Equal(got, original) || api.restores != 1 || api.payload != "original" {
+				t.Error("未恢复本轮尚未生效的凭据，或重复回滚")
+			}
+			if got, err := os.ReadFile(scope); err != nil || string(got) != "old-scope" || !fileExists(marker) {
+				t.Error("激活失败未保留原登录标记或用户作用域")
+			}
+		})
+	}
+}
+
+func TestSwitchAppRequiresFreshLoginEvidence(t *testing.T) {
+	for _, changed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("changed=%v", changed), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				home := credentialSandbox(t)
+				c, account := switchSafetyCoordinator(t, home, &fakeSwitchCredentials{})
+				path, err := statedb.ResolveAppStoragePath()
+				if err != nil {
+					t.Fatal(err)
+				}
+				writeCredentialFixture(t, path, []byte(`{"agy.onboarding.lastLoginUsername":"target@example.com"}`))
+				_, before := c.credentials.readAppStorageEmailWithTime()
+				want := model.SwitchTargetPendingRestart
+				if changed {
+					writeCredentialFixture(t, path, []byte(`{"agy.onboarding.lastLoginUsername":"previous@example.com"}`))
+					if err := os.Chtimes(path, before, before.Add(time.Second)); err != nil {
+						t.Fatal(err)
+					}
+					want = model.SwitchTargetFailed
+				}
+				var running []host.ProcessSnapshot
+				fixtures, _ := switchRestartFixture(t, home, c, func(context.Context) ([]host.ProcessSnapshot, error) { return running, nil })
+				running = []host.ProcessSnapshot{fixtures[model.HostTypeApp]}
+				item, _ := c.verifySwitchHostRuntime(t.Context(), model.HostTypeApp, account.Profile.Email, true, before, switchTargetResult(model.SwitchTargetConfigured, ""), nil)
+				if item.Status != want || changed && (item.ActualEmail == nil || *item.ActualEmail != "previous@example.com") {
+					t.Fatalf("App 核验状态 %s，期望 %s", item.Status, want)
+				}
+			})
+		})
 	}
 }
 
@@ -444,7 +667,7 @@ func TestCredentialCustomDirectoryAndFileOnlyOperations(t *testing.T) {
 			writeCredentialFixture(t, unrelated, []byte("unrelated-cli-credential"))
 			account := model.AccountInfo{Profile: model.AccountProfile{Email: "target@example.com"}, Tokens: model.OAuthTokens{AccessToken: "token"}}
 			c := &AccountSwitchCoordinator{}
-			result, written, rollbackErr := c.updateSwitchSharedFile(t.Context(), account)
+			result, written, rollbackErr := c.updateSwitchSharedFile(t.Context(), account, &SwitchOriginalState{})
 			if !written || result.Status != model.SwitchTargetConfigured || rollbackErr != nil {
 				t.Fatalf("shared credential update failed: status=%v rollback=%v", result.Status, rollbackErr)
 			}
@@ -460,8 +683,7 @@ func TestCredentialCustomDirectoryAndFileOnlyOperations(t *testing.T) {
 			if resolveJetskiStandaloneTokenFile(home) != primary {
 				t.Fatal("incorrect primary path")
 			}
-			email, err := readCredentialFileEmail(primary)
-			if err != nil || email != account.Profile.Email {
+			if profile := parseAppCliCredentialProfile(primary); profile == nil || profile.Email != account.Profile.Email {
 				t.Fatal("custom OAuth file was not written")
 			}
 			if !c.verifySharedCredentialToken(account) || result.ActualEmail == nil || *result.ActualEmail != account.Profile.Email {
@@ -493,7 +715,7 @@ func TestCredentialUnreadableFileFailsClosed(t *testing.T) {
 		t.Fatal("unreadable existing file became an empty snapshot")
 	}
 	c := &AccountSwitchCoordinator{}
-	result, written, _ := c.updateSwitchSharedFile(context.Background(), model.AccountInfo{Profile: model.AccountProfile{Email: "target@example.com"}, Tokens: model.OAuthTokens{AccessToken: "token"}})
+	result, written, _ := c.updateSwitchSharedFile(context.Background(), model.AccountInfo{Profile: model.AccountProfile{Email: "target@example.com"}, Tokens: model.OAuthTokens{AccessToken: "token"}}, &SwitchOriginalState{})
 	if written || result.Status != model.SwitchTargetFailed {
 		t.Fatal("unreadable file was not rejected locally")
 	}
@@ -506,7 +728,7 @@ func TestCredentialMissingTokenDoesNotReusePreviousAccount(t *testing.T) {
 	writeCredentialFixture(t, primary, original)
 	account := model.AccountInfo{Profile: model.AccountProfile{Email: "target@example.com"}}
 	c := &AccountSwitchCoordinator{}
-	result, written, rollbackErr := c.updateSwitchSharedFile(t.Context(), account)
+	result, written, rollbackErr := c.updateSwitchSharedFile(t.Context(), account, &SwitchOriginalState{})
 	if written || result.Status != model.SwitchTargetFailed || rollbackErr != nil {
 		t.Fatal("missing target token must not borrow the previous account's token")
 	}

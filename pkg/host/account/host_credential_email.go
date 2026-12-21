@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -19,10 +20,12 @@ type SystemCredentials struct {
 	appStorageEmailCache  sync.Map // path -> appStorageEmailCacheEntry
 	switches              switchRecovery
 
-	store   SystemCredentialStore
-	mu      sync.Mutex
-	email   string
-	expires time.Time
+	store    SystemCredentialStore
+	mu       sync.Mutex
+	email    string
+	slot     credentialSlot
+	revision uint64
+	expires  time.Time
 }
 
 type systemCredentialReader interface {
@@ -42,6 +45,7 @@ func NewSystemCredentials(store SystemCredentialStore) *SystemCredentials {
 func (c *SystemCredentials) invalidateEmail() {
 	c.mu.Lock()
 	c.email = ""
+	c.revision++
 	c.expires = time.Time{}
 	c.mu.Unlock()
 }
@@ -87,45 +91,49 @@ func (c *SystemCredentials) readCachedSystemCredentialEmail(ctx context.Context)
 	if c == nil || c.store == nil {
 		return ""
 	}
+	home, err := os.UserHomeDir()
+	if err != nil || forceFileTokenStorage() {
+		return ""
+	}
+	slot, err := activeCredentialSlot(home)
+	if err != nil {
+		return ""
+	}
 	now := time.Now()
 	c.mu.Lock()
-	if now.Before(c.expires) {
+	if slot == c.slot && now.Before(c.expires) {
 		cached := c.email
 		c.mu.Unlock()
 		return cached
 	}
+	revision := c.revision
 	c.mu.Unlock()
 
-	var (
-		snap *SystemCredentialSnapshot
-		err  error
-	)
-	if reader, ok := c.store.(systemCredentialReader); ok {
+	var snap *SystemCredentialSnapshot
+	backend := c.storeFor(slot)
+	if reader, ok := backend.(systemCredentialReader); ok {
 		snap, err = reader.Read(ctx)
 	} else {
-		snap, err = c.store.Capture(ctx)
+		snap, err = backend.Capture(ctx)
 	}
 	if err != nil || snap == nil {
 		return ""
 	}
 	defer snap.Clear()
-	if !snap.Existed || len(snap.OriginalBytes) == 0 {
-		c.mu.Lock()
-		c.email = ""
-		c.expires = time.Now().Add(systemCredentialEmailCacheTTL)
-		c.mu.Unlock()
-		return ""
-	}
-
-	email, _, _, ok := ParseSystemCredentialPayload(snap.OriginalBytes)
 	cleaned := ""
-	if ok && model.IsValidAccountEmail(email) {
-		cleaned = strings.ToLower(strings.TrimSpace(email))
+	if snap.Existed {
+		if email, _, _, ok := ParseSystemCredentialPayload(snap.OriginalBytes); ok && model.IsValidAccountEmail(email) {
+			cleaned = strings.ToLower(strings.TrimSpace(email))
+		}
 	}
 	c.mu.Lock()
-	c.email = cleaned
+	defer c.mu.Unlock()
+	// 读取系统凭据可能等待授权，切号前发起的查询不能覆盖切号后的缓存。
+	if revision != c.revision {
+		return ""
+	}
+	c.slot, c.email = slot, cleaned
 	c.expires = time.Now().Add(systemCredentialEmailCacheTTL)
-	c.mu.Unlock()
 	return cleaned
 }
 

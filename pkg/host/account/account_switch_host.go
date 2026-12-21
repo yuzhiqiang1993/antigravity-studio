@@ -13,6 +13,7 @@ import (
 
 const (
 	switchVerifyTimeout      = 6 * time.Second
+	appRestartVerifyTimeout  = 15 * time.Second
 	switchVerifyPollInterval = 400 * time.Millisecond
 )
 
@@ -58,7 +59,7 @@ func (c *AccountSwitchCoordinator) processSwitchHostTarget(
 			notes = append(notes, "自动停止未完全完成，请手动重新启动: "+stopErr.Error())
 		}
 		if stopped {
-			rollbackErr = c.repairSharedCredentialsAfterHostStop(ctx, account, report)
+			rollbackErr = c.repairSharedCredentialsAfterHostStop(ctx, account, report, target.host == model.HostTypeApp)
 		}
 	} else if running {
 		if target.host == model.HostTypeCLI {
@@ -77,21 +78,28 @@ func (c *AccountSwitchCoordinator) processSwitchHostTarget(
 	if err := ctx.Err(); err != nil {
 		return written, rollbackErr, err
 	}
+	var appStorageBefore time.Time
+	var appLaunched bool
 	if stopped {
+		if target.host == model.HostTypeApp {
+			_, appStorageBefore = c.credentials.readAppStorageEmailWithTime()
+		}
 		// 仅重开本次确实安全停止的宿主；停止失败或未运行的应用不启动。
 		if err := c.processManager.LaunchHostContext(ctx, target.host); err != nil {
 			notes = append(notes, "启动失败，请手动重新启动: "+err.Error())
+		} else {
+			appLaunched = target.host == model.HostTypeApp
 		}
 	}
 	if err := ctx.Err(); err != nil {
 		return written, rollbackErr, err
 	}
-	if len(notes) > 0 && (shared || written) {
-		if item.Status != model.SwitchTargetFailed {
+	if (shared || written) && item.Status != model.SwitchTargetFailed {
+		if len(notes) > 0 && !appLaunched {
 			item.Status = model.SwitchTargetPendingRestart
+		} else {
+			item, notes = c.verifySwitchHostRuntime(ctx, target.host, account.Profile.Email, stopped, appStorageBefore, item, notes)
 		}
-	} else if shared || written {
-		item, notes = c.verifySwitchHostRuntime(ctx, target.host, account.Profile.Email, stopped, item, notes)
 	}
 	if len(notes) > 0 {
 		if item.Message != nil {
@@ -129,25 +137,41 @@ func (c *AccountSwitchCoordinator) verifySwitchHostRuntime(
 	hostType model.HostType,
 	targetEmail string,
 	stopped bool,
+	appStorageBefore time.Time,
 	item model.AccountSwitchTargetResult,
 	notes []string,
 ) (model.AccountSwitchTargetResult, []string) {
-	verifyCtx, cancel := context.WithTimeout(ctx, switchVerifyTimeout)
+	timeout := switchVerifyTimeout
+	restartedApp := stopped && hostType == model.HostTypeApp
+	if restartedApp {
+		timeout = appRestartVerifyTimeout
+	}
+	verifyCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	pollInterval := switchVerifyPollInterval
 	var lastScanErr error
 	var sawRunning bool
+	var mismatch *string
 	for {
 		current, err := c.hostManager.ScanHostsContext(verifyCtx)
 		lastScanErr = err
 		if err == nil && len(current.PidsFor(hostType)) > 0 {
 			sawRunning = true
 			email, probeErr := c.hostManager.ReadHostActiveEmailContext(verifyCtx, hostType, current)
-			if probeErr == nil && email != nil && strings.EqualFold(strings.TrimSpace(*email), targetEmail) && item.Status != model.SwitchTargetFailed {
-				confirmed := switchTargetResult(model.SwitchTargetConfirmed, "已通过运行态确认此宿主使用目标账号")
-				confirmed.ActualEmail = email
-				return confirmed, notes
+			// 直连 App 可能不提供语言服务邮箱。只认重开后由 App 自己更新的登录记录。
+			if restartedApp && (probeErr != nil || email == nil) {
+				if observed, changed := c.credentials.readAppStorageEmailWithTime(); observed != "" && changed.After(appStorageBefore) {
+					email, probeErr = &observed, nil
+				}
+			}
+			if probeErr == nil && email != nil {
+				if strings.EqualFold(strings.TrimSpace(*email), targetEmail) {
+					confirmed := switchTargetResult(model.SwitchTargetConfirmed, "已通过运行态确认此宿主使用目标账号")
+					confirmed.ActualEmail = email
+					return confirmed, notes
+				}
+				mismatch = email
 			}
 		} else if err == nil && !stopped {
 			// 宿主原本未运行且本次未启动，直接结束核验不等待。
@@ -166,6 +190,10 @@ func (c *AccountSwitchCoordinator) verifySwitchHostRuntime(
 
 	var note string
 	switch {
+	case restartedApp && mismatch != nil:
+		failed := switchTargetResult(model.SwitchTargetFailed, "App 重启后仍在使用其他账号，请在应用内核对登录状态")
+		failed.ActualEmail = mismatch
+		return failed, notes
 	case sawRunning:
 		note = "运行账号尚未确认，请检查账号并在必要时手动重新启动"
 	case lastScanErr != nil:

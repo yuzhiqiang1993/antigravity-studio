@@ -36,9 +36,20 @@ type windowsCredentialMetadata struct {
 // WindowsCredentialStore 的三个 API 边界允许在非 Windows 环境验证事务，
 // 原生实现只负责 Win32 数据转换，不让测试访问真实 Credential Manager。
 type WindowsCredentialStore struct {
+	slot   credentialSlot
 	read   func(string) (*SystemCredentialSnapshot, error)
 	write  func(*SystemCredentialSnapshot) error
 	delete func(string) error
+}
+
+func (s *WindowsCredentialStore) unifiedStore() SystemCredentialStore {
+	copy := *s
+	copy.slot = unifiedSlot
+	return &copy
+}
+
+func (s *WindowsCredentialStore) target() string {
+	return CredentialService + ":" + s.slot.accountName()
 }
 
 func (s *WindowsCredentialStore) captureTarget(ctx context.Context, target string) (*SystemCredentialSnapshot, error) {
@@ -63,20 +74,20 @@ func (s *WindowsCredentialStore) captureTarget(ctx context.Context, target strin
 
 func (s *WindowsCredentialStore) Capture(ctx context.Context) (*SystemCredentialSnapshot, error) {
 	// Inject 只写规范 target；旧 gemini 即使存在，也不是回滚目标。
-	return s.captureTarget(ctx, CredentialTarget)
+	return s.captureTarget(ctx, s.target())
 }
 
 // Read 保留旧 gemini 的读取兼容；读取结果不能代替写入目标的事务快照。
 func (s *WindowsCredentialStore) Read(ctx context.Context) (*SystemCredentialSnapshot, error) {
-	snapshot, err := s.captureTarget(ctx, CredentialTarget)
-	if err != nil || snapshot.Existed {
+	snapshot, err := s.captureTarget(ctx, s.target())
+	if err != nil || snapshot.Existed || s.slot == unifiedSlot {
 		return snapshot, err
 	}
 	return s.captureTarget(ctx, CredentialService)
 }
 
-func buildWindowsCredentialPayload(account model.AccountInfo) ([]byte, error) {
-	payload := []byte(BuildCredentialPayload(account, false))
+func (s *WindowsCredentialStore) buildPayload(account model.AccountInfo) ([]byte, error) {
+	payload := []byte(s.slot.payload(account, false))
 	if len(payload) <= windowsCredentialMaxBlobBytes {
 		return payload, nil
 	}
@@ -84,7 +95,7 @@ func buildWindowsCredentialPayload(account model.AccountInfo) ([]byte, error) {
 		trimmed := account
 		trimmed.Tokens.IDToken = nil
 		clear(payload)
-		payload = []byte(BuildCredentialPayload(trimmed, false))
+		payload = []byte(s.slot.payload(trimmed, false))
 		if len(payload) <= windowsCredentialMaxBlobBytes {
 			return payload, nil
 		}
@@ -100,21 +111,21 @@ func (s *WindowsCredentialStore) Inject(ctx context.Context, account model.Accou
 	if s.write == nil {
 		return errors.New("Windows credential API not initialized")
 	}
-	payload, err := buildWindowsCredentialPayload(account)
+	payload, err := s.buildPayload(account)
 	if err != nil {
 		return err
 	}
 	snapshot := &SystemCredentialSnapshot{
 		Backend: "windows", Existed: true,
 		OriginalBytes: payload,
-		Windows:       &windowsCredentialMetadata{TargetName: CredentialTarget, UserName: CredentialAccount, Persist: credPersistLocalMachine},
+		Windows:       &windowsCredentialMetadata{TargetName: s.target(), UserName: s.slot.accountName(), Persist: credPersistLocalMachine},
 	}
 	defer snapshot.Clear()
 	if err := s.write(snapshot); err != nil {
 		return err
 	}
 	if s.read != nil {
-		verified, verifyErr := s.captureTarget(ctx, CredentialTarget)
+		verified, verifyErr := s.captureTarget(ctx, s.target())
 		if verifyErr != nil {
 			return fmt.Errorf("Windows 凭据写后回读失败: %w", verifyErr)
 		}
@@ -130,7 +141,7 @@ func (s *WindowsCredentialStore) Restore(ctx context.Context, snapshot *SystemCr
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if snapshot == nil || snapshot.Backend != "windows" || snapshot.Windows == nil || snapshot.Windows.TargetName != CredentialTarget {
+	if snapshot == nil || snapshot.Backend != "windows" || snapshot.Windows == nil || snapshot.Windows.TargetName != s.target() {
 		return errors.New("拒绝恢复不匹配的 Windows 凭据快照")
 	}
 	if snapshot.Existed {

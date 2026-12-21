@@ -15,14 +15,16 @@ import (
 )
 
 const (
-	CredentialService = "gemini"
-	CredentialAccount = "antigravity"
-	CredentialTarget  = "gemini:antigravity"
+	CredentialService        = "gemini"
+	CredentialAccount        = "antigravity"
+	CredentialTarget         = CredentialService + ":" + CredentialAccount
+	unifiedCredentialAccount = "antigravity-unified"
 )
 
 // SystemCredentialSnapshot 记录切号前系统级凭据的物理状态，用于原子事务回滚
 type SystemCredentialSnapshot struct {
 	Backend       string
+	slot          credentialSlot
 	Existed       bool
 	OriginalBytes []byte
 	Windows       *windowsCredentialMetadata
@@ -78,10 +80,11 @@ type SystemCredentialStore interface {
 // macOS 平台采用 "go-keyring-base64:" + Base64(tokenJson)
 // Windows 平台直接采用 tokenJson 明文字节
 func BuildCredentialPayload(account model.AccountInfo, isDarwin bool) string {
-	expirySec := account.Tokens.ExpiryTimestamp
-	if expirySec >= 10_000_000_000 {
-		expirySec /= 1000
-	}
+	return switchCredentialSlot(account).payload(account, isDarwin)
+}
+
+func (slot credentialSlot) payload(account model.AccountInfo, isDarwin bool) string {
+	expirySec := account.Tokens.NormalizedExpiryUnix()
 	expiryIso := time.Unix(expirySec, 0).UTC().Format("2006-01-02T15:04:05.000Z")
 
 	tokenType := strings.TrimSpace(account.Tokens.TokenType)
@@ -97,11 +100,12 @@ func BuildCredentialPayload(account model.AccountInfo, isDarwin bool) string {
 	}
 
 	root := struct {
+		Unified    bool              `json:"unified,omitempty"`
 		AuthMethod string            `json:"auth_method"`
 		IDToken    string            `json:"id_token,omitempty"`
 		Email      string            `json:"id_token_email,omitempty"`
 		Token      map[string]string `json:"token"`
-	}{AuthMethod: "consumer", Email: strings.TrimSpace(account.Profile.Email), Token: tokenObj}
+	}{Unified: slot == unifiedSlot, AuthMethod: "consumer", Email: strings.TrimSpace(account.Profile.Email), Token: tokenObj}
 	if account.Tokens.IDToken != nil {
 		root.IDToken = strings.TrimSpace(*account.Tokens.IDToken)
 	}

@@ -75,6 +75,9 @@ func switchTargetWarning(key string, item model.AccountSwitchTargetResult) strin
 	}[key]
 	switch item.Status {
 	case model.SwitchTargetFailed:
+		if key == model.HostTypeApp && item.ActualEmail != nil {
+			return "App：重启后仍在使用其他账号，请在应用内核对登录状态"
+		}
 		if item.RollbackIncomplete {
 			return label + "：更新失败且回滚不完整，请手动检查认证"
 		}
