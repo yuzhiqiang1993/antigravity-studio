@@ -692,6 +692,7 @@ export interface CommunityThemeItem {
   sha256?: string;
   size_bytes?: number;
   downloads?: number;
+  reactions?: ThemeReactionCounts;
   i18n?: Record<string, ThemeLocaleEntry>;
   search_aliases?: string[];
   variants: ThemeVariantSummary[];
@@ -2397,6 +2398,13 @@ export interface ThemeProfileConfig {
   discover_app_plugins?: boolean;
 }
 
+/** ThemeReactionCounts 是单个社区主题的匿名互动总数，取消操作也会推进版本号。 */
+export interface ThemeReactionCounts {
+  likes: number;
+  favorites: number;
+  revision: number;
+}
+
 /** ThemeSeeds 对应 /theme 规范的 Core 与 Extra 色彩种子。 */
 export interface ThemeSeeds {
   background?: string;
@@ -3619,6 +3627,10 @@ export const StudioService = {
   /** SetAllClaudeScreeningSelected 批量切换筛查账号全选/全不选 */
   setAllClaudeScreeningSelected(selected: boolean): Promise<void> {
     return call("StudioService.SetAllClaudeScreeningSelected", selected);
+  },
+  /** SetCommunityThemeReaction 设置当前安装实例对社区主题的点赞或收藏，返回该主题最新统计。 */
+  setCommunityThemeReaction(uid: string, kind: string, active: boolean): Promise<ThemeReactionCounts> {
+    return call("StudioService.SetCommunityThemeReaction", uid, kind, active);
   },
   /** SetLightweightMode 切换轻量模式并持久化配置，同步通知桌面宿主销毁或恢复主窗口。 */
   setLightweightMode(enabled: boolean): Promise<void> {

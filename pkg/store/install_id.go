@@ -29,6 +29,8 @@ func LoadOrCreateInstallID(paths *AppDataPaths) string {
 		return ""
 	}
 	id := "st-" + hex.EncodeToString(buf)
-	_ = WriteFileAtomically(filePath, []byte(id+"\n"), true)
+	if err := WriteFileAtomically(filePath, []byte(id+"\n"), true); err != nil {
+		return ""
+	}
 	return id
 }

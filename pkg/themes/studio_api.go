@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -20,12 +22,13 @@ const (
 	EnvStudioAPIBaseURL     = "ANTIGRAVITY_STUDIO_API_BASE_URL"
 
 	studioAPIShortTimeout = 4 * time.Second
-	maxStudioStatsBytes   = 256 << 10
+	maxStudioStatsBytes   = 1 << 20
 	maxAnnouncementBytes  = 128 << 10
 )
 
 type rawStudioThemeStatsResp struct {
-	Themes map[string]int64 `json:"themes"`
+	Themes    map[string]int64                     `json:"themes"`
+	Reactions map[string]model.ThemeReactionCounts `json:"reactions"`
 }
 
 type rawStudioAnnouncementsResp struct {
@@ -36,6 +39,13 @@ type studioThemeInstallPayload struct {
 	UID       string `json:"uid"`
 	PackID    string `json:"pack_id,omitempty"`
 	InstallID string `json:"install_id,omitempty"`
+}
+
+type studioThemeReactionPayload struct {
+	UID       string `json:"uid"`
+	InstallID string `json:"install_id"`
+	Kind      string `json:"kind"`
+	Active    bool   `json:"active"`
 }
 
 type studioThemeInstallResp struct {
@@ -70,34 +80,59 @@ func StudioAPIBaseURL() string {
 	return DefaultStudioAPIBaseURL
 }
 
-// FetchCommunityThemeStats 拉取服务端实时主题安装数映射（失败静默返回 nil，不阻断广场展示）。
+// FetchCommunityThemeStats 保留原有安装统计调用方式。
 func FetchCommunityThemeStats(ctx context.Context, transport http.RoundTripper) map[string]int64 {
+	return fetchCommunityStats(ctx, transport, false).Themes
+}
+
+// 一次获取安装量和互动量。旧服务端没有 reactions 字段，不能把未知值显示为零。
+func fetchCommunityStats(ctx context.Context, transport http.RoundTripper, force bool) rawStudioThemeStatsResp {
 	base := StudioAPIBaseURL()
 	if base == "" {
-		return nil
+		return rawStudioThemeStatsResp{}
 	}
 	reqCtx, cancel := withDefaultTimeout(ctx, studioAPIShortTimeout)
 	defer cancel()
-
 	client := &http.Client{Transport: transport}
-	data, err := fetchSingleURL(reqCtx, client, base+"/api/v1/themes/stats", maxStudioStatsBytes)
-	if err != nil {
-		return nil
-	}
+	data, err := fetchSingleURLWithOptions(reqCtx, client, base+"/api/v1/themes/stats", maxStudioStatsBytes, force)
 	var parsed rawStudioThemeStatsResp
-	if err := json.Unmarshal(data, &parsed); err != nil || len(parsed.Themes) == 0 {
-		return nil
+	if err != nil || json.Unmarshal(data, &parsed) != nil {
+		return rawStudioThemeStatsResp{}
 	}
 	out := make(map[string]int64, len(parsed.Themes))
 	for k, v := range parsed.Themes {
-		if v <= 0 {
-			continue
-		}
-		if uid := NormalizeThemeUID(k); uid != "" {
+		if uid := NormalizeThemeUID(k); uid != "" && v > 0 {
 			out[uid] = v
 		}
 	}
-	return out
+	parsed.Themes = out
+	return parsed
+}
+
+// SetCommunityThemeReaction 提交目标状态，网络重试不会重复计数。
+func SetCommunityThemeReaction(ctx context.Context, transport http.RoundTripper, uid, installID, kind string, active bool) (model.ThemeReactionCounts, error) {
+	base := StudioAPIBaseURL()
+	var empty model.ThemeReactionCounts
+	if base == "" || installID == "" || uid == "" || uid != NormalizeThemeUID(uid) || (kind != "like" && kind != "favorite") {
+		return empty, errors.New("主题统计不可用或互动参数无效")
+	}
+	body, err := json.Marshal(studioThemeReactionPayload{UID: uid, InstallID: installID, Kind: kind, Active: active})
+	if err != nil {
+		return empty, err
+	}
+	data, err := postStudioJSON(ctx, transport, base+"/api/v1/themes/reaction", body)
+	if err != nil {
+		return empty, err
+	}
+	var result struct {
+		UID       string                     `json:"uid"`
+		Reactions *model.ThemeReactionCounts `json:"reactions"`
+	}
+	if json.Unmarshal(data, &result) != nil || result.UID != uid || result.Reactions == nil ||
+		result.Reactions.Likes < 0 || result.Reactions.Favorites < 0 || result.Reactions.Revision < 0 {
+		return empty, errors.New("主题互动统计响应无效")
+	}
+	return *result.Reactions, nil
 }
 
 // MergeCommunityThemeStats 将服务端实时安装数合并到广场条目并重算创作者榜排序。
@@ -274,7 +309,13 @@ func postStudioJSON(ctx context.Context, transport http.RoundTripper, target str
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	body, _, readErr := limitio.Read(resp.Body, 4<<10)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("Studio API HTTP %d", resp.StatusCode)
+	}
+	body, exceeded, readErr := limitio.Read(resp.Body, 4<<10)
+	if exceeded {
+		return nil, errors.New("Studio API 响应过大")
+	}
 	if readErr != nil {
 		return nil, readErr
 	}

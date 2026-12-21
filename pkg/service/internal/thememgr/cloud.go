@@ -2,6 +2,7 @@ package thememgr
 
 import (
 	"context"
+	"errors"
 	"runtime"
 	"strings"
 	"sync"
@@ -35,6 +36,39 @@ func (s *Service) studioLocaleCode() string {
 
 func (s *Service) anonymousInstallID() string {
 	return store.LoadOrCreateInstallID(s.Paths)
+}
+
+// SetCommunityThemeReaction 只向统计服务提交已在当前社区目录确认的 UID。
+func (s *Service) SetCommunityThemeReaction(uid, kind string, active bool) (model.ThemeReactionCounts, error) {
+	uid = strings.ToLower(strings.TrimSpace(uid))
+	key := communityRegistryCacheKey(s.studioLocaleTag())
+	communityCacheMu.RLock()
+	rec, found := communityCache.records[uid]
+	known := found && communityCache.key == key && rec.Item.UID == uid
+	communityCacheMu.RUnlock()
+	if !known || uid == "" || (kind != "like" && kind != "favorite") || themes.StudioAPIBaseURL() == "" {
+		return model.ThemeReactionCounts{}, errors.New("无法同步此主题的互动状态")
+	}
+	counts, err := themes.SetCommunityThemeReaction(s.opContext(), s.HTTPTransport, uid, s.anonymousInstallID(), kind, active)
+	if err != nil {
+		return model.ThemeReactionCounts{}, err
+	}
+	communityCacheMu.Lock()
+	defer communityCacheMu.Unlock()
+	if communityCache.key == key {
+		for i := range communityCache.catalog.Themes {
+			item := &communityCache.catalog.Themes[i]
+			if item.UID != uid {
+				continue
+			}
+			if item.Reactions != nil && item.Reactions.Revision > counts.Revision {
+				return *item.Reactions, nil
+			}
+			item.Reactions = &counts
+			break
+		}
+	}
+	return counts, nil
 }
 
 func (s *Service) reportCommunityInstallAsync(uid, packID string) {

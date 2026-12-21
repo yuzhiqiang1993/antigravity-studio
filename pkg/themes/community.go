@@ -208,9 +208,15 @@ func FetchCommunityRegistry(
 
 	contributors := resolveCommunityContributors(parsed.Contributors, items)
 	attachContributorRanks(items, contributors)
-	liveStats := FetchCommunityThemeStats(ctx, transport)
-	if len(liveStats) > 0 {
-		contributors = MergeCommunityThemeStats(items, contributors, liveStats)
+	stats := fetchCommunityStats(ctx, transport, forceRefresh)
+	contributors = MergeCommunityThemeStats(items, contributors, stats.Themes)
+	if stats.Reactions != nil {
+		for i := range items {
+			counts := stats.Reactions[items[i].UID]
+			if counts.Likes >= 0 && counts.Favorites >= 0 && counts.Revision >= 0 {
+				items[i].Reactions = &counts
+			}
+		}
 	}
 
 	return model.CommunityThemeCatalog{
@@ -220,7 +226,7 @@ func FetchCommunityRegistry(
 		GeneratedAt:      strings.TrimSpace(parsed.GeneratedAt),
 		FetchedAt:        time.Now().UTC().Format(time.RFC3339),
 		AvailableLocales: availableLocales,
-		LiveDownloads:    liveStats,
+		LiveDownloads:    stats.Themes,
 		Contributors:     contributors,
 		Themes:           items,
 	}, records, nil

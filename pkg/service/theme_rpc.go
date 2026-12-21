@@ -126,6 +126,11 @@ func (s *StudioService) ListCommunityThemes(force bool) model.CommunityThemeCata
 	return s.themeManager().ListCommunityThemes(force)
 }
 
+// SetCommunityThemeReaction 设置当前安装实例对社区主题的点赞或收藏，返回该主题最新统计。
+func (s *StudioService) SetCommunityThemeReaction(uid, kind string, active bool) (model.ThemeReactionCounts, error) {
+	return s.themeManager().SetCommunityThemeReaction(uid, kind, active)
+}
+
 // InstallCommunityTheme 从社区仓库下载并校验 .agtheme 后安装至 Antigravity 插件目录。
 func (s *StudioService) InstallCommunityTheme(themeID string) (model.ThemePackActionResult, error) {
 	return s.themeManager().InstallCommunityTheme(themeID)

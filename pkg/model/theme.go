@@ -438,6 +438,13 @@ type CommunityThemeContributor struct {
 	Themes        []string `json:"themes"`
 }
 
+// ThemeReactionCounts 是单个社区主题的匿名互动总数，取消操作也会推进版本号。
+type ThemeReactionCounts struct {
+	Likes     int64 `json:"likes"`
+	Favorites int64 `json:"favorites"`
+	Revision  int64 `json:"revision"`
+}
+
 // CommunityThemeItem 描述公开社区主题仓库（antigravity-themes）中的单个主题条目。
 type CommunityThemeItem struct {
 	ID               string                      `json:"id"`
@@ -475,6 +482,7 @@ type CommunityThemeItem struct {
 	SHA256           string                      `json:"sha256,omitempty"`
 	SizeBytes        int64                       `json:"size_bytes,omitempty"`
 	Downloads        int64                       `json:"downloads,omitempty"`
+	Reactions        *ThemeReactionCounts        `json:"reactions,omitempty"`
 	I18n             map[string]ThemeLocaleEntry `json:"i18n,omitempty"`
 	SearchAliases    []string                    `json:"search_aliases,omitempty"`
 	Variants         []ThemeVariantSummary       `json:"variants"`

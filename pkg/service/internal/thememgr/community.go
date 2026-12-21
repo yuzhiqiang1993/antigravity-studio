@@ -3,6 +3,7 @@ package thememgr
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -163,7 +164,7 @@ func (s *Service) loadCommunityRegistry(
 	cacheKey := communityRegistryCacheKey(targetLocale)
 	if !force {
 		if entry, ok := readFreshCommunityCache(cacheKey); ok {
-			cat := cloneCommunityCatalog(entry.catalog)
+			cat := entry.catalog
 			cat.FromCache = true
 			return cat, entry.records, nil
 		}
@@ -172,7 +173,7 @@ func (s *Service) loadCommunityRegistry(
 	catalog, records, err := themes.FetchCommunityRegistry(s.opContext(), s.HTTPTransport, targetLocale, force)
 	if err != nil {
 		if stale, ok := readStaleCommunityCache(cacheKey); ok {
-			cat := cloneCommunityCatalog(stale.catalog)
+			cat := stale.catalog
 			cat.FromCache = true
 			cat.Error = err.Error()
 			return cat, stale.records, err
@@ -187,8 +188,21 @@ func (s *Service) loadCommunityRegistry(
 	return catalog, records, nil
 }
 
-// commitCommunityCache 带单调新鲜度保护地写入内存缓存：若同源缓存中已有 generated_at 更新的索引，
-// 则拒绝被滞后的 CDN 响应倒灌覆盖，仅顺带合并最新实时安装数。
+// 互动可以撤销，只比较同一 UID 的版本。目录生成时间和安装量不能用于判断互动新旧。
+func mergeNewerReactions(dst, src []model.CommunityThemeItem) {
+	byUID := make(map[string]*model.ThemeReactionCounts, len(src))
+	for i := range src {
+		byUID[src[i].UID] = src[i].Reactions
+	}
+	for i := range dst {
+		newer := byUID[dst[i].UID]
+		if newer != nil && (dst[i].Reactions == nil || newer.Revision > dst[i].Reactions.Revision) {
+			dst[i].Reactions = newer
+		}
+	}
+}
+
+// commitCommunityCache 拒绝滞后的 CDN 索引覆盖当前版本，独立合并实时统计。
 func commitCommunityCache(
 	cacheKey string,
 	catalog model.CommunityThemeCatalog,
@@ -213,14 +227,18 @@ func commitCommunityCache(
 				communityCache.catalog.LiveDownloads,
 			)
 		}
-		return cloneCommunityCatalog(communityCache.catalog), communityCache.records
+		mergeNewerReactions(communityCache.catalog.Themes, catalog.Themes)
+		return cloneCommunityCatalog(communityCache.catalog), maps.Clone(communityCache.records)
+	}
+	if communityCache.key == cacheKey {
+		mergeNewerReactions(catalog.Themes, communityCache.catalog.Themes)
 	}
 
 	communityCache = communityCacheEntry{
 		key:       cacheKey,
 		fetchedAt: time.Now(),
 		catalog:   cloneCommunityCatalog(catalog),
-		records:   records,
+		records:   maps.Clone(records),
 	}
 	return catalog, records
 }
@@ -327,7 +345,7 @@ func communityRegistryCacheKey(targetLocale string) string {
 	if norm == "" {
 		norm = "en"
 	}
-	return norm + "|" + strings.Join(themes.CommunityRegistryBases(), ",")
+	return norm + "|" + themes.StudioAPIBaseURL() + "|" + strings.Join(themes.CommunityRegistryBases(), ",")
 }
 
 func readFreshCommunityCache(key string) (communityCacheEntry, bool) {
@@ -339,7 +357,7 @@ func readFreshCommunityCache(key string) (communityCacheEntry, bool) {
 	if time.Since(communityCache.fetchedAt) > communityCacheTTL {
 		return communityCacheEntry{}, false
 	}
-	return communityCache, true
+	return snapshotCommunityCache(), true
 }
 
 func readStaleCommunityCache(key string) (communityCacheEntry, bool) {
@@ -348,7 +366,15 @@ func readStaleCommunityCache(key string) (communityCacheEntry, bool) {
 	if communityCache.key != key || len(communityCache.catalog.Themes) == 0 {
 		return communityCacheEntry{}, false
 	}
-	return communityCache, true
+	return snapshotCommunityCache(), true
+}
+
+// 持有读锁时复制，避免快照与安装、互动回写并发访问同一份切片和映射。
+func snapshotCommunityCache() communityCacheEntry {
+	entry := communityCache
+	entry.catalog = cloneCommunityCatalog(entry.catalog)
+	entry.records = maps.Clone(entry.records)
+	return entry
 }
 
 func cloneCommunityCatalog(src model.CommunityThemeCatalog) model.CommunityThemeCatalog {
@@ -373,6 +399,10 @@ func cloneCommunityCatalog(src model.CommunityThemeCatalog) model.CommunityTheme
 		out.Themes = make([]model.CommunityThemeItem, len(src.Themes))
 		for i := range src.Themes {
 			item := src.Themes[i]
+			if item.Reactions != nil {
+				counts := *item.Reactions
+				item.Reactions = &counts
+			}
 			item.I18n = themes.CloneThemeI18n(src.Themes[i].I18n)
 			if len(src.Themes[i].SearchAliases) > 0 {
 				item.SearchAliases = append([]string(nil), src.Themes[i].SearchAliases...)
