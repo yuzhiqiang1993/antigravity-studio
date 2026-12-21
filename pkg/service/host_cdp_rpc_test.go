@@ -1,10 +1,13 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"math"
 	"net"
@@ -84,6 +87,168 @@ func newTestStudioServiceForCDP(t *testing.T) (*StudioService, *store.AppDataPat
 	isolateTestHostProcesses(svc.hostManager)
 	t.Cleanup(func() { CloseStudioService(svc) })
 	return svc, paths
+}
+
+func TestComposerOctopusOnlyForActiveStudioApp(t *testing.T) {
+	svc, paths := newTestStudioServiceForCDP(t)
+	const id = "antigravity-studio-4a215d63"
+	dir := filepath.Join(paths.AntigravityPluginsDir(), id)
+	if err := os.MkdirAll(filepath.Join(dir, "themes"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(path, data string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(host, want string, reduced bool) {
+		t.Helper()
+		raw, err := svc.composer().Handle(t.Context(), host, "fixture", `{"action":"get_metrics"}`)
+		var reply struct {
+			Mode   string `json:"octopus_mode"`
+			Reduce bool   `json:"reduce_motion"`
+		}
+		if err != nil || json.Unmarshal([]byte(raw), &reply) != nil || reply.Mode != want || reply.Reduce != reduced {
+			t.Fatalf("host %s: got %+v, want %q, reduced %t (err=%v)", host, reply, want, reduced, err)
+		}
+	}
+	for _, mode := range []string{"light", "dark"} {
+		write(filepath.Join(dir, "themes", mode+".json"), `{"id":"`+mode+`","mode":"`+mode+`","label":"Antigravity Studio","seeds":{"primary":"#134fac","background":"#ffffff","foreground":"#101125"}}`)
+	}
+	m := filepath.Join(dir, "plugin.json")
+	cfg := paths.AntigravityConfigFile()
+	write(cfg, `{"userSettings":{"themeMode":"THEME_MODE_INHERIT","pluginThemeLight":{"preset":"Antigravity Studio"},"pluginThemeDark":{"preset":"Other"}}}`)
+	check(model.HostTypeApp, "", false)
+	write(m, `{"studioUid":"other/antigravity-studio","version":"1.1.0"}`)
+	check(model.HostTypeApp, "", false)
+	for _, version := range []string{"", "invalid", "1.0.0"} {
+		write(m, `{"studioUid":"yuzhiqiang1993/antigravity-studio","version":"`+version+`"}`)
+		check(model.HostTypeApp, "", false)
+	}
+	write(m, `{"studioUid":"yuzhiqiang1993/antigravity-studio","version":"1.1.0","name":"`+id+`"}`)
+	check(model.HostTypeApp, "light", false)
+	check(model.HostTypeIDE, "", false)
+	check(model.HostTypeExtension, "", false)
+	write(cfg, `{"userSettings":{"themeMode":"THEME_MODE_DARK","pluginThemeLight":{"preset":"Antigravity Studio"},"pluginThemeDark":{"preset":"Other"}}}`)
+	check(model.HostTypeApp, "", false)
+	write(cfg, `{"userSettings":{"themeMode":"THEME_MODE_INHERIT","pluginThemeLight":{"preset":"Antigravity Studio"},"pluginThemeDark":{"preset":"Antigravity Studio"}}}`)
+	check(model.HostTypeApp, "both", false)
+	if err := svc.SaveComposerConfig(model.ComposerHUDConfig{HideOctopus: true}); err != nil {
+		t.Fatal(err)
+	}
+	check(model.HostTypeApp, "", false)
+	if err := svc.configStore.Update(func(c *model.AppConfig) error {
+		c.ComposerHUD.HideOctopus = false
+		c.ReduceMotion = true
+		c.ThemeProfile.DiscoverAppPlugins = new(false)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check(model.HostTypeApp, "", false)
+	if err := svc.configStore.Update(func(c *model.AppConfig) error {
+		c.ThemeProfile.DiscoverAppPlugins = nil
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check(model.HostTypeApp, "both", true)
+	if err := os.Remove(m); err != nil {
+		t.Fatal(err)
+	}
+	check(model.HostTypeApp, "", false)
+}
+
+func TestComposerPetProtocolAndHashDedup(t *testing.T) {
+	svc, paths := newTestStudioServiceForCDP(t)
+	dir := filepath.Join(paths.AntigravityPluginsDir(), "pixel-shiba-11111111")
+	if err := os.MkdirAll(filepath.Join(dir, "themes"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "assets"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeSprite := func(w, h int) {
+		t.Helper()
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, w, h))); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "assets", "shiba.png"), buf.Bytes(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeSprite(128, 64)
+	if err := os.WriteFile(filepath.Join(dir, "themes", "light.json"),
+		[]byte(`{"id":"shiba-light","mode":"light","label":"Pixel Shiba","seeds":{"primary":"#d97706","background":"#fffbeb","foreground":"#451a03"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(`{
+		"name": "pixel-shiba-11111111",
+		"displayName": "Pixel Shiba",
+		"version": "1.0.0",
+		"composerPet": {
+			"version": 1,
+			"name": "Pixel Shiba",
+			"sprite": "assets/shiba.png",
+			"facing": "right",
+			"effects": { "bubbles": false },
+			"captions": { "zh-CN": { "idea": "汪！想到了，开干" } }
+		}
+	}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(paths.AntigravityConfigFile(),
+		[]byte(`{"userSettings":{"themeMode":"THEME_MODE_LIGHT","pluginThemeLight":{"preset":"Pixel Shiba"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	call := func(host, payload string) (string, *model.ActiveComposerPet) {
+		t.Helper()
+		raw, err := svc.composer().Handle(t.Context(), host, "fixture", payload)
+		if err != nil {
+			t.Fatalf("handle %s: %v", payload, err)
+		}
+		var reply struct {
+			OctopusMode string                   `json:"octopus_mode"`
+			ComposerPet *model.ActiveComposerPet `json:"composer_pet"`
+		}
+		if err := json.Unmarshal([]byte(raw), &reply); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		return reply.OctopusMode, reply.ComposerPet
+	}
+
+	// 1. 首次请求下发完整社区宠物载荷（含精灵图、朝向、特效与台词）
+	mode, pet := call(model.HostTypeApp, `{"action":"get_metrics"}`)
+	if mode != "light" || pet == nil || pet.Unchanged || pet.Hash == "" || pet.Light == nil {
+		t.Fatalf("unexpected initial pet reply: mode=%q pet=%+v", mode, pet)
+	}
+	if pet.Light.DualSheet || pet.Light.Facing != "right" || pet.Light.Bubbles || !strings.HasPrefix(pet.Light.SpriteDataURL, "data:image/png;base64,") {
+		t.Fatalf("unexpected custom slot: %+v", pet.Light)
+	}
+	if pet.Light.Captions["zh-CN"]["idea"] != "汪！想到了，开干" {
+		t.Fatalf("unexpected custom captions: %+v", pet.Light.Captions)
+	}
+
+	// 2. 携带相同 petHash 再次请求 -> 仅返回 unchanged=true，零 base64 重复传输
+	mode2, pet2 := call(model.HostTypeApp, fmt.Sprintf(`{"action":"get_metrics","petHash":%q}`, pet.Hash))
+	if mode2 != "light" || pet2 == nil || !pet2.Unchanged || pet2.Hash != pet.Hash || pet2.SharedSprite != "" || pet2.Light != nil || pet2.Dark != nil {
+		t.Fatalf("expected lightweight unchanged reply, got mode=%q pet=%+v", mode2, pet2)
+	}
+
+	// 3. 更新精灵图文件（改变体积与尺寸）-> 缓存自动失效并重新下发新 Hash
+	writeSprite(256, 128)
+	_, pet3 := call(model.HostTypeApp, fmt.Sprintf(`{"action":"get_metrics","petHash":%q}`, pet.Hash))
+	if pet3 == nil || pet3.Unchanged || pet3.Hash == pet.Hash || pet3.Light == nil {
+		t.Fatalf("expected refreshed pet after sprite update, got %+v", pet3)
+	}
+
+	// 4. 非 App 宿主或隐藏开关生效时均不下发
+	if mIDE, pIDE := call(model.HostTypeIDE, `{"action":"get_metrics"}`); mIDE != "" || pIDE != nil {
+		t.Fatalf("IDE host must not receive composer pet: mode=%q pet=%+v", mIDE, pIDE)
+	}
 }
 
 func TestComposerConfigLifecycleAndNormalization(t *testing.T) {

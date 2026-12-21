@@ -25,6 +25,8 @@ func (s *Bridge) Handle(
 		DOMContextWindowAlt string `json:"dom_context_window"`
 		DOMModelLabel       string `json:"domModelLabel"`
 		DOMModelLabelAlt    string `json:"dom_model_label"`
+		PetHash             string `json:"petHash"`
+		PetHashAlt          string `json:"pet_hash"`
 		Text                string `json:"text"`
 		Style               string `json:"style"`
 		ModelID             string `json:"modelId"`
@@ -36,6 +38,7 @@ func (s *Bridge) Handle(
 	rawConvID := model.FirstNonEmptyTrimmed(req.ConversationID, req.ConversationIDAlt)
 	domCtxWin := model.FirstNonEmptyTrimmed(req.DOMContextWindow, req.DOMContextWindowAlt)
 	domModelLabel := model.FirstNonEmptyTrimmed(req.DOMModelLabel, req.DOMModelLabelAlt)
+	petHash := model.FirstNonEmptyTrimmed(req.PetHash, req.PetHashAlt)
 	modelID := model.FirstNonEmptyTrimmed(req.ModelID, req.ModelIDAlt)
 
 	cfgStore := s.ConfigStore
@@ -47,7 +50,27 @@ func (s *Bridge) Handle(
 			return "", hudLocalizedError(cfgStore, "会话 ID 格式非法", "Invalid conversation ID")
 		}
 		metrics := BuildMetrics(s.Deps, ctx, hostType, convID, domCtxWin, domModelLabel)
-		raw, err := json.Marshal(metrics)
+		// 外观只随目标窗口的回复返回，不能混入按会话跨宿主广播的指标。
+		response := struct {
+			*model.ComposerHUDMetrics
+			OctopusMode  string                   `json:"octopus_mode,omitempty"`
+			ComposerPet  *model.ActiveComposerPet `json:"composer_pet,omitempty"`
+			ReduceMotion bool                     `json:"reduce_motion,omitempty"`
+		}{ComposerHUDMetrics: metrics}
+		if hostType == model.HostTypeApp && (s.ResolvePet != nil || s.OctopusMode != nil) {
+			if cfg := cfgStore.ReadOnlySnapshot(); cfg != nil && !cfg.ComposerHUD.HideOctopus && cfg.ThemeProfile.IsDiscoverAppPluginsEnabled() {
+				if s.ResolvePet != nil {
+					if pet := s.ResolvePet(s.Paths, petHash); pet != nil {
+						response.ComposerPet = pet
+						response.OctopusMode = pet.Mode
+					}
+				} else if s.OctopusMode != nil {
+					response.OctopusMode = s.OctopusMode(s.Paths)
+				}
+				response.ReduceMotion = response.OctopusMode != "" && cfg.ReduceMotion
+			}
+		}
+		raw, err := json.Marshal(response)
 		if err != nil {
 			return "", fmt.Errorf("序列化 HUD 指标失败: %w", err)
 		}

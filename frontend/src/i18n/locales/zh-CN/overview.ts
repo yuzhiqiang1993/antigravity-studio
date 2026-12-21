@@ -164,6 +164,8 @@ export const ZH_OVERVIEW = {
   composerHudHeaderActive: "已启用 $count 个",
   composerHudHeaderLoading: "检测中",
   composerHudHeaderBusy: "处理中",
+  composerHudOctopusLabel: "输入框宠物",
+  composerHudOctopusDesc: "在 Antigravity App 使用带互动伙伴的主题（如 Antigravity Studio）时显示。",
   composerHudOptimizeModelLabel: "提示词优化模型",
   composerHudOptimizeModelDesc: "默认走轻量模型，也可以自己挑一个固定用。",
   composerHudOptimizeModelDefault: "默认 · $model",

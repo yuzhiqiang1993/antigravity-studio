@@ -9,12 +9,15 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 // Bridge 将宿主注入、状态通知和页面请求限制在同一 HUD 实例内。
 type Bridge struct {
 	*Deps
 	OnStatuses   func([]model.HostCDPStatus)
+	OctopusMode  func(*store.AppDataPaths) string
+	ResolvePet   func(*store.AppDataPaths, string) *model.ActiveComposerPet
 	UpdateConfig func(func(*model.AppConfig) error) (model.AppConfig, error)
 	SelectModel  func(model.AppConfig, string) (model.TitleModelOption, error)
 	Optimize     func(context.Context, model.HostType, model.PromptOptimizeRequest) (*model.PromptOptimizeResult, error)

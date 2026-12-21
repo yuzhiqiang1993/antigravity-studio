@@ -700,6 +700,7 @@ export interface CommunityThemeItem {
 /** ComposerHUDConfig 宿主 Composer HUD 热注入与提示词优化偏好配置 */
 export interface ComposerHUDConfig {
   auto_inject: boolean;
+  hide_octopus?: boolean;
   optimize_style: string;
   optimize_model: string;
 }

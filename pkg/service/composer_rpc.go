@@ -16,6 +16,8 @@ func NotifyActivityLogged(s *StudioService, record *model.ActivityLog) {
 func (s *StudioService) composer() *hud.Bridge {
 	b := &hud.Bridge{
 		Deps: s.hudDeps(), UpdateConfig: s.updateConfig,
+		OctopusMode: s.octopusTheme.Mode,
+		ResolvePet:  s.octopusTheme.Resolve,
 		SelectModel: func(cfg model.AppConfig, id string) (model.TitleModelOption, error) {
 			return s.assist().SelectPrompt(cfg, id)
 		},

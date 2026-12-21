@@ -1,0 +1,150 @@
+package themes
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+)
+
+// ResolveActiveHostComposerPet 扫描已安装插件目录，解析当前 Antigravity App 激活明暗主题对应的宠物配置，
+// 同时向后兼容尚未写入 composerPet 字段的旧版 Antigravity Studio 1.1.0 主题。
+func ResolveActiveHostComposerPet(pluginsRoot string, state HostActiveThemeState) (*model.ActiveComposerPet, []string) {
+	if state.ActiveLightPreset == "" && state.ActiveDarkPreset == "" {
+		return nil, nil
+	}
+	entries, err := os.ReadDir(pluginsRoot)
+	if err != nil {
+		return nil, nil
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() && !strings.HasPrefix(entry.Name(), ".") {
+			names = append(names, entry.Name())
+		}
+	}
+	sort.Strings(names)
+
+	var (
+		lightSlot, darkSlot     *model.ActiveComposerPetSlot
+		lightShared, darkShared string
+		watched                 []string
+	)
+	for _, name := range names {
+		dir := filepath.Join(pluginsRoot, name)
+		watched = append(watched, filepath.Join(dir, "plugin.json"))
+		pack, loadErr := loadPackDirectory(dir, model.ThemeSourceAntigravityPlugin, name)
+		if loadErr != nil || len(pack.variants) == 0 {
+			continue
+		}
+		activeMode := PackActiveHostMode(pack.summary, state)
+		if activeMode == "" {
+			continue
+		}
+		wantLight := (activeMode == "light" || activeMode == "both") && lightSlot == nil
+		wantDark := (activeMode == "dark" || activeMode == "both") && darkSlot == nil
+		if !wantLight && !wantDark {
+			continue
+		}
+		pet, files := resolvePackPetForSlots(dir, pack.summary)
+		if pet == nil {
+			continue
+		}
+		used := false
+		if wantLight && pet.light != nil {
+			lightSlot = pet.light
+			lightShared = pet.sharedURL
+			used = true
+		}
+		if wantDark && pet.dark != nil {
+			darkSlot = pet.dark
+			darkShared = pet.sharedURL
+			used = true
+		}
+		if used {
+			watched = append(watched, files...)
+		}
+		if lightSlot != nil && darkSlot != nil {
+			break
+		}
+	}
+	return buildActiveComposerPet(lightSlot, darkSlot, lightShared, darkShared), watched
+}
+
+func resolvePackPetForSlots(packDir string, summary model.ThemePackSummary) (*validatedComposerPet, []string) {
+	if raw := ReadPackComposerPetRaw(packDir); raw != nil {
+		parsed, errs, _ := loadValidatedComposerPet(packDir, raw)
+		if len(errs) == 0 && parsed != nil {
+			return parsed, parsed.spritePaths
+		}
+		return nil, nil
+	}
+	// 向后兼容旧版 Studio 1.1.0（未含 composerPet 字段时回退使用 HUD 内置章鱼精灵）
+	if summary.UID == studioThemeUID {
+		version, valid := parseThemeSemver(summary.Version)
+		if valid && (version[0] > 1 || (version[0] == 1 && version[1] >= 1)) {
+			slot := defaultBuiltinOctopusSlot()
+			return &validatedComposerPet{light: slot, dark: clonePetSlot(slot)}, nil
+		}
+	}
+	return nil, nil
+}
+
+func defaultBuiltinOctopusSlot() *model.ActiveComposerPetSlot {
+	return &model.ActiveComposerPetSlot{
+		Builtin:       true,
+		DualSheet:     true,
+		Rendering:     "pixelated",
+		DisplaySize:   44,
+		NarrowSize:    36,
+		Facing:        "left",
+		GroundOffsetY: 9,
+		Ripple:        true,
+		Bubbles:       true,
+		SubagentSquad: true,
+	}
+}
+
+func clonePetSlot(in *model.ActiveComposerPetSlot) *model.ActiveComposerPetSlot {
+	if in == nil {
+		return nil
+	}
+	cp := *in
+	return &cp
+}
+
+func buildActiveComposerPet(light, dark *model.ActiveComposerPetSlot, lightShared, darkShared string) *model.ActiveComposerPet {
+	if light == nil && dark == nil {
+		return nil
+	}
+	out := &model.ActiveComposerPet{Light: light, Dark: dark}
+	switch {
+	case light != nil && dark != nil:
+		out.Mode = "both"
+	case light != nil:
+		out.Mode = "light"
+	default:
+		out.Mode = "dark"
+	}
+	if light != nil && dark != nil && lightShared != "" && lightShared == darkShared {
+		out.SharedSprite = lightShared
+	} else {
+		if light != nil && light.SpriteDataURL == "" && lightShared != "" {
+			light.SpriteDataURL = lightShared
+		}
+		if dark != nil && dark.SpriteDataURL == "" && darkShared != "" {
+			dark.SpriteDataURL = darkShared
+		}
+	}
+	raw, err := json.Marshal(out)
+	if err == nil {
+		sum := sha256.Sum256(raw)
+		out.Hash = hex.EncodeToString(sum[:6])
+	}
+	return out
+}

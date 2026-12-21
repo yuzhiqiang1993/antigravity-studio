@@ -31,7 +31,8 @@ func (s *Service) UpdateWithAccounts(mutator func(*model.AppConfig, []model.Acco
 	s.Prices.CommitMu.Lock()
 	prevLang := ""
 	prevThemeMode := ""
-	if prev := s.Config.ReadOnlySnapshot(); prev != nil {
+	prev := s.Config.ReadOnlySnapshot()
+	if prev != nil {
 		prevLang = model.NormalizeHUDLanguage(prev.Language)
 		prevThemeMode = model.NormalizeThemeMode(prev.ThemeMode)
 	}
@@ -73,11 +74,13 @@ func (s *Service) UpdateWithAccounts(mutator func(*model.AppConfig, []model.Acco
 			hook(nextThemeMode)
 		}
 	}
-	if prevLang != "" && prevLang != nextLang {
+	languageChanged := prevLang != "" && prevLang != nextLang
+	if languageChanged || (prev != nil && (prev.ReduceMotion != committed.ReduceMotion ||
+		prev.ThemeProfile.IsDiscoverAppPluginsEnabled() != committed.ThemeProfile.IsDiscoverAppPluginsEnabled())) {
 		s.HUD.EnqueuePush(s.CDP, "")
-		if s.OnLanguageChanged != nil {
-			s.OnLanguageChanged()
-		}
+	}
+	if languageChanged && s.OnLanguageChanged != nil {
+		s.OnLanguageChanged()
 	}
 	return committed, nil
 }

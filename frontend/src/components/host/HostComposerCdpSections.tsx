@@ -153,7 +153,7 @@ interface HostCdpPreferenceRowsProps {
   config: ComposerHUDConfig;
   optimizeModelOptions: TitleModelOption[] | null;
   isSavingConfig: boolean;
-  /** 'grid'：弹窗底部模型卡片；'rows'：设置页标准双行 */
+  /** 'grid' 用于中枢弹窗，'rows' 用于客户端配置页。 */
   layout?: 'grid' | 'rows';
   onSaveConfigPatch: (patch: Partial<ComposerHUDConfig>) => void | Promise<void>;
 }
@@ -167,7 +167,7 @@ function HostCdpCompactPreferenceBar({
 }: Omit<HostCdpPreferenceRowsProps, 'layout'> & { activeModel: string }) {
   const { s } = useTranslation();
   return (
-    <div className="flex flex-col gap-3 rounded-2xl border border-[var(--md-sys-color-outline-variant)]/85 bg-[var(--md-sys-color-surface)] px-4 py-3 shadow-2xs @3xl:flex-row @3xl:items-center @3xl:gap-4">
+    <div className="flex flex-col gap-3 @3xl:flex-row @3xl:items-center @3xl:gap-4">
       <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
@@ -239,6 +239,17 @@ export const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = ({
 }) => {
   const { s } = useTranslation();
   const activeModel = (config.optimize_model || '').trim();
+  const octopusSwitch = (
+    <StudioSwitch
+      label={s.composerHudOctopusLabel}
+      ariaLabel={s.composerHudOctopusLabel}
+      description={s.composerHudOctopusDesc}
+      className="w-full border-t border-[var(--md-sys-color-outline-variant)]/55 pt-2.5"
+      checked={!config.hide_octopus}
+      disabled={isSavingConfig}
+      onChange={(checked) => void onSaveConfigPatch({ hide_octopus: !checked })}
+    />
+  );
 
   if (layout === 'grid') {
     return (
@@ -265,19 +276,23 @@ export const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = ({
             menuAlign="left"
             onSelectModel={(modelId) => void onSaveConfigPatch({ optimize_model: modelId })}
           />
+          {octopusSwitch}
         </div>
       </div>
     );
   }
 
   return (
-    <HostCdpCompactPreferenceBar
-      config={config}
-      activeModel={activeModel}
-      optimizeModelOptions={optimizeModelOptions}
-      isSavingConfig={isSavingConfig}
-      onSaveConfigPatch={onSaveConfigPatch}
-    />
+    <div className="flex flex-col gap-3 rounded-2xl border border-[var(--md-sys-color-outline-variant)]/85 bg-[var(--md-sys-color-surface)] px-4 py-3 shadow-2xs">
+      <HostCdpCompactPreferenceBar
+        config={config}
+        activeModel={activeModel}
+        optimizeModelOptions={optimizeModelOptions}
+        isSavingConfig={isSavingConfig}
+        onSaveConfigPatch={onSaveConfigPatch}
+      />
+      {octopusSwitch}
+    </div>
   );
 };
 

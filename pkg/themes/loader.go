@@ -142,6 +142,10 @@ func ValidateDirectory(packDir string) model.ThemeValidationReport {
 				fmt.Sprintf("主题 %q (%s) 与 Antigravity App 内置预设同名，在 Studio 中可正常使用，但导出到 Antigravity App 时会被内置主题覆盖", v.variant.Label, v.variant.Mode))
 		}
 	}
+	if petErrs, petWarns := ValidateComposerPet(packDir, ReadPackComposerPetRaw(packDir)); len(petErrs) > 0 || len(petWarns) > 0 {
+		report.Errors = append(report.Errors, petErrs...)
+		report.Warnings = append(report.Warnings, petWarns...)
+	}
 	report.ThemeCount = len(loaded.variants)
 	report.Valid = len(report.Errors) == 0
 	return report
@@ -390,14 +394,8 @@ func readThemeFile(packDir, filePath, fileName string) (parsedVariant, []string,
 	wallpaperRendering := "auto"
 	wallpaperOpacity := 1.0
 	if spec != nil && strings.TrimSpace(spec.Src) != "" {
-		if validateWallpaper != nil {
-			if wpErr := validateWallpaper(spec.Src); wpErr != nil {
-				warnings = append(warnings, fmt.Sprintf("%s 壁纸已忽略: %v", fileName, wpErr))
-			} else {
-				wallpaperSrc = strings.TrimSpace(spec.Src)
-				wallpaperRendering = normalizeRendering(spec.Rendering)
-				wallpaperOpacity = clampOpacity(spec.Opacity, 1.0)
-			}
+		if _, _, wpErr := ValidateWallpaperFile(packDir, spec.Src); wpErr != nil {
+			warnings = append(warnings, fmt.Sprintf("%s 壁纸已忽略: %v", fileName, wpErr))
 		} else {
 			wallpaperSrc = strings.TrimSpace(spec.Src)
 			wallpaperRendering = normalizeRendering(spec.Rendering)

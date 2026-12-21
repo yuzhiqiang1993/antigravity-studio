@@ -40,6 +40,7 @@ function normalizeComposerOptimizeStyle(_raw?: string | null): ComposerOptimizeS
 export function normalizeComposerConfig(raw?: Partial<ComposerHUDConfig> | null): ComposerHUDConfig {
   return {
     auto_inject: Boolean(raw?.auto_inject),
+    ...(raw?.hide_octopus === true && { hide_octopus: true }),
     optimize_style: normalizeComposerOptimizeStyle(raw?.optimize_style),
     optimize_model: typeof raw?.optimize_model === 'string' ? raw.optimize_model.trim() : '',
   };

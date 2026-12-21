@@ -26,6 +26,8 @@ export const HUD_PART_FILES = [
   'styles.css',
   'styles_popovers.css',
   'styles_quota.css',
+  'octopus.css',
+  'octopus.js',
   'popover_layout.js',
   'ui.js',
   'ui_footer.js',
@@ -153,7 +155,11 @@ export function assembleHudSource() {
         cssInsertIndex = bodyChunks.length;
         bodyChunks.push('');
       }
-      cssParts.push(minifyHudCss(content));
+      // HUD 只随脚本交付，位图在构建时内联，宿主不需要加载本地路径或网络资源。
+      const css = filename === 'octopus.css'
+        ? content.replace('assets/octopus.png', `data:image/png;base64,${readFileSync(resolve(HUD_DIR, 'assets/octopus.png')).toString('base64')}`)
+        : content;
+      cssParts.push(minifyHudCss(css));
       continue;
     }
 
