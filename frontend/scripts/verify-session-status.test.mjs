@@ -371,3 +371,23 @@ test('session delete progress guards concurrency, stays monotonic, and renders b
   }
 });
 
+test('session storage summary shows total, filtered share, and batch selection size', () => {
+  const mib = 1024 * 1024;
+  const sessions = mapSessionItems([
+    { id: 'sz-1', title: '大话会话', source_type: 'standalone_app', size_bytes: 120 * mib },
+    { id: 'sz-2', title: '小会话', source_type: 'ide', size_bytes: 30 * mib },
+  ]);
+
+  const allHtml = renderList(false, 'zh-CN', sessions);
+  assert.match(allHtml, /共 150\.0 MB/);
+
+  const filteredHtml = renderList(false, 'zh-CN', sessions, null, {
+    filteredSessions: [sessions[0]],
+    isSelectionMode: true,
+    selectedSessionIds: new Set(['sz-1']),
+  });
+  assert.match(filteredHtml, /当前 120\.0 MB/);
+  assert.match(filteredHtml, /80%/);
+  assert.match(filteredHtml, /已选择 1 项/);
+  assert.match(filteredHtml, /120\.0 MB/);
+});

@@ -8,6 +8,7 @@ import {
   type SessionDeletePhase,
 } from '../../../domain/session/deleteProgress';
 import { useSessionStore } from '../../../stores/useSessionStore';
+import { formatBytes } from '../../../utils/format';
 
 const DELETE_PHASE_LABEL_KEYS: Record<SessionDeletePhase, I18nKey> = {
   preparing: 'sessionsDeletePhasePreparing',
@@ -91,10 +92,12 @@ interface SessionBatchBarProps {
 
 function BatchSelectionSummary({
   selectedCount,
+  selectedSizeBytes,
   isCustomRuleActive,
   onResetCleanupRule,
 }: {
   selectedCount: number;
+  selectedSizeBytes: number;
   isCustomRuleActive: boolean;
   onResetCleanupRule: (() => void) | undefined;
 }) {
@@ -104,6 +107,9 @@ function BatchSelectionSummary({
       <CheckSquare size={15} className="text-[var(--md-sys-color-on-primary-container)]" />
       <span className="text-xs font-semibold tabular-nums">
         {t('sessionsBatchSelectedCount', { count: selectedCount })}
+        {selectedCount > 0 && selectedSizeBytes > 0 && (
+          <span className="ml-1.5 font-mono font-medium opacity-80">· {formatBytes(selectedSizeBytes)}</span>
+        )}
       </span>
 
       {/* 快速筛选生效微胶囊 */}
@@ -142,6 +148,10 @@ export function SessionBatchBar({
   const deleteProgress = useDeleteProgressView();
   const isDeleting = Boolean(deleteProgress);
   const selectedCount = state.selectedSessionIds.size;
+  const selectedSizeBytes = React.useMemo(
+    () => selectedSessions.reduce((sum, s) => sum + (s.sizeBytes || 0), 0),
+    [selectedSessions],
+  );
 
   return (
     <div
@@ -163,6 +173,7 @@ export function SessionBatchBar({
       ) : (
         <BatchSelectionSummary
           selectedCount={selectedCount}
+          selectedSizeBytes={selectedSizeBytes}
           isCustomRuleActive={isCustomRuleActive}
           onResetCleanupRule={onResetCleanupRule}
         />
