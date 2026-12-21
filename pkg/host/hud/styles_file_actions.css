@@ -1,0 +1,218 @@
+/* 聊天文件快捷右键菜单（复用 HUD 主题令牌，macOS 原生质感） */
+.agy-studio-hud-file-menu{
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 2147483645;
+  width: 256px;
+  max-width: calc(100vw - 20px);
+  max-height: calc(100vh - 20px);
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--hud-pop-bg);
+  border: 1px solid var(--hud-pop-border);
+  box-shadow: var(--hud-pop-shadow);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  color: var(--hud-fg);
+  opacity: 0;
+  transform: scale(0.97);
+  transform-origin: top left;
+  transition: opacity 0.12s ease, transform 0.12s cubic-bezier(0.16, 1, 0.3, 1);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.agy-studio-hud-file-menu.is-open{
+  opacity: 1;
+  transform: scale(1);
+}
+.agy-studio-hud-fm-head{
+  padding: 5px 8px 6px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--hud-hair);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.agy-studio-hud-fm-head-top{
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.agy-studio-hud-fm-name{
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--hud-fg-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+.agy-studio-hud-fm-badge{
+  font-family: var(--hud-mono);
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--hud-muted);
+  background: var(--hud-chip-bg);
+  padding: 1.5px 5px;
+  border-radius: 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.agy-studio-hud-fm-badge.is-missing{
+  color: var(--hud-danger);
+  background: color-mix(in srgb, var(--hud-danger) 12%, transparent);
+}
+.agy-studio-hud-fm-dir{
+  font-family: var(--hud-mono);
+  font-size: 10px;
+  color: var(--hud-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-left: 20px;
+}
+.agy-studio-hud-fm-item{
+  appearance: none;
+  border: none;
+  background: transparent;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  color: var(--hud-fg-body);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 450;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.1s ease, color 0.1s ease;
+}
+.agy-studio-hud-fm-item:hover:not(.is-disabled),
+.agy-studio-hud-fm-item:focus-visible:not(.is-disabled){
+  background: var(--hud-accent-soft);
+  color: var(--hud-fg-strong);
+  outline: none;
+}
+.agy-studio-hud-fm-item.is-primary{
+  color: var(--hud-fg-strong);
+  font-weight: 550;
+}
+.agy-studio-hud-fm-item.is-primary .agy-studio-hud-fm-ico{
+  color: var(--hud-accent);
+}
+.agy-studio-hud-fm-item.is-sub{
+  padding: 5px 8px 5px 12px;
+  font-size: 11.5px;
+}
+.agy-studio-hud-fm-item.is-disabled{
+  opacity: 0.56;
+  cursor: not-allowed;
+}
+.agy-studio-hud-fm-item-l{
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+.agy-studio-hud-fm-item-label{
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agy-studio-hud-fm-item-hint{
+  font-family: var(--hud-mono);
+  font-size: 10.5px;
+  color: var(--hud-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.agy-studio-hud-fm-ico{
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--hud-sec);
+}
+.agy-studio-hud-fm-sep{
+  height: 1px;
+  margin: 3px 6px;
+  background: var(--hud-hair);
+}
+.agy-studio-hud-fm-sublist{
+  margin: 1px 0 2px 10px;
+  padding-left: 6px;
+  border-left: 1.5px solid var(--hud-hair);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 176px;
+  overflow-y: auto;
+}
+.agy-studio-hud-fm-note{
+  padding: 5px 8px;
+  font-size: 11px;
+  color: var(--hud-muted);
+  line-height: 1.38;
+}
+.agy-studio-hud-fm-note.is-warn{
+  color: var(--hud-warn);
+}
+.agy-studio-hud-fm-foot{
+  margin-top: 2px;
+  padding: 4px 8px 2px;
+  border-top: 1px solid var(--hud-hair);
+  font-size: 10px;
+  color: var(--hud-muted);
+  opacity: 0.85;
+  text-align: center;
+}
+.agy-studio-hud-file-toast{
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 2147483646;
+  max-width: min(360px, calc(100vw - 36px));
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: var(--hud-pop-bg);
+  border: 1px solid var(--hud-pop-border);
+  box-shadow: var(--hud-pop-shadow);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: var(--hud-fg-strong);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 0.16s ease, transform 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.agy-studio-hud-file-toast.is-visible{
+  opacity: 1;
+  transform: translateY(0);
+}
+.agy-studio-hud-file-toast.is-warn{
+  border-color: var(--hud-warn-border);
+  color: var(--hud-warn);
+}
+.agy-studio-hud-file-toast.is-error{
+  border-color: color-mix(in srgb, var(--hud-danger) 28%, transparent);
+  color: var(--hud-danger);
+}

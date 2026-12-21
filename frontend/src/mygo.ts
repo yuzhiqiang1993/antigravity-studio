@@ -702,6 +702,7 @@ export interface CommunityThemeItem {
 export interface ComposerHUDConfig {
   auto_inject: boolean;
   hide_octopus?: boolean;
+  hide_file_actions?: boolean;
   optimize_style: string;
   optimize_model: string;
 }

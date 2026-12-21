@@ -384,7 +384,9 @@
       state.hudEl,
       state.topEl,
       state.els && state.els.ctxPop,
-      state.els && state.els.quotaPop
+      state.els && state.els.quotaPop,
+      state.fileMenu && state.fileMenu.root,
+      state.fileMenu && state.fileMenu.toast
     ];
     for (var i = 0; i < targets.length; i++) {
       applyThemePropsToNode(targets[i], theme, Boolean(surface), values);

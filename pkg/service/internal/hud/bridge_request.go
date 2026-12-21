@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -18,19 +19,27 @@ func (s *Bridge) Handle(
 	payloadJSON string,
 ) (string, error) {
 	var req struct {
-		Action              string `json:"action"`
-		ConversationID      string `json:"conversationId"`
-		ConversationIDAlt   string `json:"conversation_id"`
-		DOMContextWindow    string `json:"domContextWindow"`
-		DOMContextWindowAlt string `json:"dom_context_window"`
-		DOMModelLabel       string `json:"domModelLabel"`
-		DOMModelLabelAlt    string `json:"dom_model_label"`
-		PetHash             string `json:"petHash"`
-		PetHashAlt          string `json:"pet_hash"`
-		Text                string `json:"text"`
-		Style               string `json:"style"`
-		ModelID             string `json:"modelId"`
-		ModelIDAlt          string `json:"model_id"`
+		Action              string   `json:"action"`
+		ConversationID      string   `json:"conversationId"`
+		ConversationIDAlt   string   `json:"conversation_id"`
+		DOMContextWindow    string   `json:"domContextWindow"`
+		DOMContextWindowAlt string   `json:"dom_context_window"`
+		DOMModelLabel       string   `json:"domModelLabel"`
+		DOMModelLabelAlt    string   `json:"dom_model_label"`
+		PetHash             string   `json:"petHash"`
+		PetHashAlt          string   `json:"pet_hash"`
+		Text                string   `json:"text"`
+		Style               string   `json:"style"`
+		ModelID             string   `json:"modelId"`
+		ModelIDAlt          string   `json:"model_id"`
+		Path                string   `json:"path"`
+		Paths               []string `json:"paths"`
+		FileAction          string   `json:"fileAction"`
+		FileActionAlt       string   `json:"file_action"`
+		AppPath             string   `json:"appPath"`
+		AppPathAlt          string   `json:"app_path"`
+		IncludeApps         bool     `json:"includeApps"`
+		IncludeAppsAlt      bool     `json:"include_apps"`
 	}
 	if err := json.Unmarshal([]byte(payloadJSON), &req); err != nil {
 		return "", fmt.Errorf("解析 Bridge 请求失败: %w", err)
@@ -45,63 +54,15 @@ func (s *Bridge) Handle(
 
 	switch strings.TrimSpace(req.Action) {
 	case hudBridgeActionGetMetrics:
-		convID, ok := NormalizeConversationID(rawConvID)
-		if !ok {
-			return "", hudLocalizedError(cfgStore, "会话 ID 格式非法", "Invalid conversation ID")
-		}
-		metrics := BuildMetrics(s.Deps, ctx, hostType, convID, domCtxWin, domModelLabel)
-		// 外观只随目标窗口的回复返回，不能混入按会话跨宿主广播的指标。
-		response := struct {
-			*model.ComposerHUDMetrics
-			OctopusMode  string                   `json:"octopus_mode,omitempty"`
-			ComposerPet  *model.ActiveComposerPet `json:"composer_pet,omitempty"`
-			ReduceMotion bool                     `json:"reduce_motion,omitempty"`
-		}{ComposerHUDMetrics: metrics}
-		if hostType == model.HostTypeApp && (s.ResolvePet != nil || s.OctopusMode != nil) {
-			if cfg := cfgStore.ReadOnlySnapshot(); cfg != nil && !cfg.ComposerHUD.HideOctopus && cfg.ThemeProfile.IsDiscoverAppPluginsEnabled() {
-				if s.ResolvePet != nil {
-					if pet := s.ResolvePet(s.Paths, petHash); pet != nil {
-						response.ComposerPet = pet
-						response.OctopusMode = pet.Mode
-					}
-				} else if s.OctopusMode != nil {
-					response.OctopusMode = s.OctopusMode(s.Paths)
-				}
-				response.ReduceMotion = response.OctopusMode != "" && cfg.ReduceMotion
-			}
-		}
-		raw, err := json.Marshal(response)
-		if err != nil {
-			return "", fmt.Errorf("序列化 HUD 指标失败: %w", err)
-		}
-		return string(raw), nil
-
+		return s.handleGetMetrics(ctx, hostType, rawConvID, domCtxWin, domModelLabel, petHash)
 	case hudBridgeActionOptimize:
-		// 网页 Main World 调用不信任其自报的 modelId：始终使用设置中保存的模型，
-		// 避免默认空配置时被同源脚本任意指定高价或外部模型。
-		savedModel := ""
-		if cfgStore != nil {
-			savedModel = strings.TrimSpace(cfgStore.GetComposerConfig().OptimizeModel)
-		}
-		if modelID != "" && (savedModel == "" || modelID != savedModel) {
-			return "", hudLocalizedError(cfgStore,
-				"请求的模型与设置中的提示词优化模型不一致，请刷新后重试",
-				"The requested model differs from the saved optimization model; refresh and retry")
-		}
-		out, err := s.Optimize(ctx, hostType, model.PromptOptimizeRequest{
-			Text:           req.Text,
-			Style:          req.Style,
-			ModelID:        savedModel,
-			ConversationID: rawConvID,
-		})
-		if err != nil {
-			return "", err
-		}
-		raw, err := json.Marshal(out)
-		if err != nil {
-			return "", fmt.Errorf("序列化提示词优化结果失败: %w", err)
-		}
-		return string(raw), nil
+		return s.handleOptimizePrompt(ctx, hostType, rawConvID, req.Text, req.Style, modelID)
+	case hudBridgeActionFileInspect:
+		return handleFileActionInspect(ctx, cfgStore, req.Path, req.IncludeApps || req.IncludeAppsAlt)
+	case hudBridgeActionFileRun:
+		op := model.FirstNonEmptyTrimmed(req.FileAction, req.FileActionAlt)
+		appPath := model.FirstNonEmptyTrimmed(req.AppPath, req.AppPathAlt)
+		return handleFileActionRun(ctx, cfgStore, op, req.Path, req.Paths, appPath)
 	default:
 		return "", hudLocalizedError(
 			cfgStore,
@@ -109,6 +70,83 @@ func (s *Bridge) Handle(
 			fmt.Sprintf("Unsupported bridge action %q", req.Action),
 		)
 	}
+}
+
+func (s *Bridge) handleGetMetrics(
+	ctx context.Context,
+	hostType model.HostType,
+	rawConvID, domCtxWin, domModelLabel, petHash string,
+) (string, error) {
+	cfgStore := s.ConfigStore
+	convID, ok := NormalizeConversationID(rawConvID)
+	if !ok {
+		return "", hudLocalizedError(cfgStore, "会话 ID 格式非法", "Invalid conversation ID")
+	}
+	metrics := BuildMetrics(s.Deps, ctx, hostType, convID, domCtxWin, domModelLabel)
+	// 外观与交互开关随当前窗口回复返回，避免混入跨宿主广播快照。
+	response := struct {
+		*model.ComposerHUDMetrics
+		OctopusMode         string                   `json:"octopus_mode,omitempty"`
+		ComposerPet         *model.ActiveComposerPet `json:"composer_pet,omitempty"`
+		ReduceMotion        bool                     `json:"reduce_motion,omitempty"`
+		FileActionsEnabled  bool                     `json:"file_actions_enabled"`
+		FileActionsPlatform string                   `json:"file_actions_platform,omitempty"`
+	}{
+		ComposerHUDMetrics:  metrics,
+		FileActionsEnabled:  isFileActionsEnabled(cfgStore),
+		FileActionsPlatform: runtime.GOOS,
+	}
+	if hostType == model.HostTypeApp && (s.ResolvePet != nil || s.OctopusMode != nil) {
+		if cfg := cfgStore.ReadOnlySnapshot(); cfg != nil && !cfg.ComposerHUD.HideOctopus && cfg.ThemeProfile.IsDiscoverAppPluginsEnabled() {
+			if s.ResolvePet != nil {
+				if pet := s.ResolvePet(s.Paths, petHash); pet != nil {
+					response.ComposerPet = pet
+					response.OctopusMode = pet.Mode
+				}
+			} else if s.OctopusMode != nil {
+				response.OctopusMode = s.OctopusMode(s.Paths)
+			}
+			response.ReduceMotion = response.OctopusMode != "" && cfg.ReduceMotion
+		}
+	}
+	raw, err := json.Marshal(response)
+	if err != nil {
+		return "", fmt.Errorf("序列化 HUD 指标失败: %w", err)
+	}
+	return string(raw), nil
+}
+
+func (s *Bridge) handleOptimizePrompt(
+	ctx context.Context,
+	hostType model.HostType,
+	rawConvID, text, style, modelID string,
+) (string, error) {
+	cfgStore := s.ConfigStore
+	// 网页 Main World 调用不信任其自报的 modelId：始终使用设置中保存的模型，
+	// 避免默认空配置时被同源脚本任意指定高价或外部模型。
+	savedModel := ""
+	if cfgStore != nil {
+		savedModel = strings.TrimSpace(cfgStore.GetComposerConfig().OptimizeModel)
+	}
+	if modelID != "" && (savedModel == "" || modelID != savedModel) {
+		return "", hudLocalizedError(cfgStore,
+			"请求的模型与设置中的提示词优化模型不一致，请刷新后重试",
+			"The requested model differs from the saved optimization model; refresh and retry")
+	}
+	out, err := s.Optimize(ctx, hostType, model.PromptOptimizeRequest{
+		Text:           text,
+		Style:          style,
+		ModelID:        savedModel,
+		ConversationID: rawConvID,
+	})
+	if err != nil {
+		return "", err
+	}
+	raw, err := json.Marshal(out)
+	if err != nil {
+		return "", fmt.Errorf("序列化提示词优化结果失败: %w", err)
+	}
+	return string(raw), nil
 }
 
 func hudLocalizedError(configStore *store.ConfigStore, zh, en string) error {

@@ -250,6 +250,17 @@ export const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = ({
       onChange={(checked) => void onSaveConfigPatch({ hide_octopus: !checked })}
     />
   );
+  const fileActionsSwitch = (
+    <StudioSwitch
+      label={s.composerHudFileActionsLabel}
+      ariaLabel={s.composerHudFileActionsLabel}
+      description={s.composerHudFileActionsDesc}
+      className="w-full border-t border-[var(--md-sys-color-outline-variant)]/55 pt-2.5"
+      checked={!config.hide_file_actions}
+      disabled={isSavingConfig}
+      onChange={(checked) => void onSaveConfigPatch({ hide_file_actions: !checked })}
+    />
+  );
 
   if (layout === 'grid') {
     return (
@@ -277,6 +288,7 @@ export const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = ({
             onSelectModel={(modelId) => void onSaveConfigPatch({ optimize_model: modelId })}
           />
           {octopusSwitch}
+          {fileActionsSwitch}
         </div>
       </div>
     );
@@ -292,6 +304,7 @@ export const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = ({
         onSaveConfigPatch={onSaveConfigPatch}
       />
       {octopusSwitch}
+      {fileActionsSwitch}
     </div>
   );
 };

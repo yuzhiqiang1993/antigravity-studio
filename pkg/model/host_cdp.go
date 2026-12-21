@@ -43,10 +43,11 @@ const (
 
 // ComposerHUDConfig 宿主 Composer HUD 热注入与提示词优化偏好配置
 type ComposerHUDConfig struct {
-	AutoInject    bool                `json:"auto_inject"`
-	HideOctopus   bool                `json:"hide_octopus,omitempty"`
-	OptimizeStyle PromptOptimizeStyle `json:"optimize_style"`
-	OptimizeModel string              `json:"optimize_model"`
+	AutoInject      bool                `json:"auto_inject"`
+	HideOctopus     bool                `json:"hide_octopus,omitempty"`
+	HideFileActions bool                `json:"hide_file_actions,omitempty"`
+	OptimizeStyle   PromptOptimizeStyle `json:"optimize_style"`
+	OptimizeModel   string              `json:"optimize_model"`
 }
 
 // IsEnglishLanguage 判断给定语言标识是否为英文（如 en / en-US）。

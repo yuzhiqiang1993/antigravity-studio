@@ -223,6 +223,17 @@ export function createFakeDOMSandbox(options = {}) {
       if (part === '[data-studio-hud="1"]') return el.getAttribute('data-studio-hud') === '1';
       if (part === '[data-studio-hud-top="1"]') return el.getAttribute('data-studio-hud-top') === '1';
       if (part === '[data-studio-hud-marquee="1"]') return el.getAttribute('data-studio-hud-marquee') === '1';
+      if (part === '[data-studio-hud-portal="1"]' || part === '[data-studio-hud-portal]') return el.getAttribute('data-studio-hud-portal') !== null;
+      if (part === "a[href^='file://']" || part === 'a[href^="file://"]') {
+        return el.tagName === 'A' && /^file:\/\//i.test(el.getAttribute('href') || '');
+      }
+      if (part === "img[src^='file://']" || part === 'img[src^="file://"]') {
+        return el.tagName === 'IMG' && /^file:\/\//i.test(el.getAttribute('src') || '');
+      }
+      if (part === '[data-file-path]') return Boolean(el.getAttribute('data-file-path'));
+      if (part === '[data-filepath]') return Boolean(el.getAttribute('data-filepath'));
+      if (part === "[data-uri^='file://']") return /^file:\/\//i.test(el.getAttribute('data-uri') || '');
+      if (part === "[role='article']" || part === '[role="article"]') return el.getAttribute('role') === 'article';
       if (part === '.agy-studio-hud-fold-btn') return el.classList.contains('agy-studio-hud-fold-btn');
       if (part === '.agy-studio-hud-top-fold') return el.classList.contains('agy-studio-hud-top-fold');
       if (part === '.agy-studio-hud-quota-pill') return el.classList.contains('agy-studio-hud-quota-pill');
