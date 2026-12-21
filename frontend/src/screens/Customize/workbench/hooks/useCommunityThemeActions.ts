@@ -43,7 +43,7 @@ export function useCommunityThemeActions(setBusyKey: (k: string | null) => void)
       setBusyKey(`community-open:${item.id}`);
       try {
         const editable = await StudioApi.previewCommunityTheme(item.id);
-        useThemeWorkbenchStore.getState().openWithPack(editable);
+        useThemeWorkbenchStore.getState().openWithPack(editable, item.active_host_mode);
       } catch (err) {
         notify.error(t('themeWorkbenchOpenFailed', { error: readError(err) }));
       } finally {

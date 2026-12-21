@@ -1,6 +1,8 @@
 import type { CSSProperties } from 'react';
 import type {
+  CommunityThemeItem,
   EditableThemeVariant,
+  ThemePackSummary,
   ThemeSeeds,
   ThemeSyntax,
   ThemeWallpaperSpec,
@@ -51,17 +53,39 @@ export interface OfficialContrastItem {
   bgHex: string;
 }
 
+/** 预览原包时不重写已安装的插件，编辑后才保存草稿。 */
+export function workbenchSaveAction(
+  draft: ThemeDraftSnapshot, dirty: boolean, community?: CommunityThemeItem[], packs?: ThemePackSummary[],
+) {
+  if (dirty || !draft.sourcePackId) return 'save';
+  if (draft.sourceType === 'antigravity_plugin') return 'apply';
+  const uid = draft.manifest.uid;
+  if (draft.sourceType === 'pack' && uid && !uid.startsWith('local/')) {
+    // 旧包的 installed_in_app 会按目录名回退匹配，不能单凭它激活同名插件。
+    const matches = packs?.filter((p) => p.pack_id === draft.sourcePackId && p.uid === uid);
+    const local = matches?.find((p) => p.source === 'pack');
+    if (local && matches?.some((p) => p.source === 'antigravity_plugin')) return local.has_update ? 'update' : 'apply';
+  }
+  if (draft.sourceType === 'community') {
+    const item = community?.find((it) => it.id === draft.sourcePackId || it.uid === draft.sourcePackId);
+    if (item?.has_update) return 'update';
+    if (item?.installed_in_app && item.installed_pack_id === draft.sourcePackId) return 'apply';
+  }
+  return 'install';
+}
+
 /** 创建一套严格符合官方 /theme 规范的空白起手主题草稿（自动分配不冲突的唯一 packId 与本地 UID）。 */
 export function createBlankDraftSnapshot(
   mode: 'dark' | 'light' = 'dark',
   existingIds: Iterable<string> = [],
+  displayName = '我的主题',
 ): ThemeDraftSnapshot {
   const isDark = mode === 'dark';
   const packId = allocateUniquePackId('custom-theme', existingIds);
   const variant: EditableThemeVariant = {
     file_name: `${mode}.json`,
     id: `${packId}-${mode}`,
-    label: 'Custom Host Theme',
+    label: displayName,
     mode,
     seeds: isDark
       ? {
@@ -132,7 +156,7 @@ export function createBlankDraftSnapshot(
       name: packId,
       uid: `local/${packId}`,
       slug: packId,
-      display_name: '我的主题',
+      display_name: displayName,
       description: '自定义 Antigravity 主题。',
       version: '1.0.0',
       author_name: 'Custom',

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { isMyGo } from 'mygo-runtime';
 import type {
   EditableThemeVariant,
@@ -10,11 +10,12 @@ import type { RenderedWallpaperOutput } from '../lib/imageProcessor';
 import { useTranslation } from '../../../../i18n';
 import { StudioApi } from '../../../../ipc/bindings';
 import { notify } from '../../../../stores/useNotificationStore';
-import { useThemeWorkbenchStore, type ThemeDraftSnapshot } from '../../../../stores/useThemeWorkbenchStore';
+import { uniqueThemeName, useThemeWorkbenchStore, type ThemeDraftSnapshot } from '../../../../stores/useThemeWorkbenchStore';
 import { resolveLocalizedThemeText } from '../../../../domain/theme/locale';
 import {
   buildPairedVariant,
   createBlankDraftSnapshot,
+  workbenchSaveAction,
   type WallpaperSlotKey,
 } from '../lib/draftUtils';
 import { useCommunityThemeActions } from './useCommunityThemeActions';
@@ -141,7 +142,7 @@ function useWorkbenchOpenActions(setBusyKey: (k: string | null) => void) {
       setBusyKey(`open:${pack.source}:${pack.pack_id}`);
       try {
         const editable = await StudioApi.getEditableThemePack(pack.source, pack.pack_id);
-        useThemeWorkbenchStore.getState().openWithPack(editable);
+        useThemeWorkbenchStore.getState().openWithPack(editable, pack.active_host_mode);
       } catch (err) {
         notify.error(t('themeWorkbenchOpenFailed', { error: readError(err) }));
       } finally {
@@ -152,9 +153,11 @@ function useWorkbenchOpenActions(setBusyKey: (k: string | null) => void) {
   );
 
   const openBlankTheme = useCallback((mode: 'dark' | 'light' = 'dark') => {
-    const existingIds = (useThemeWorkbenchStore.getState().catalog?.packs ?? []).map((p) => p.pack_id);
-    useThemeWorkbenchStore.getState().openWithSnapshot(createBlankDraftSnapshot(mode, existingIds));
-  }, []);
+    const st = useThemeWorkbenchStore.getState();
+    const packs = st.catalog?.packs ?? [];
+    const name = uniqueThemeName(s.themeWorkbenchDefaultName, packs);
+    st.openWithSnapshot(createBlankDraftSnapshot(mode, packs.map((p) => p.pack_id), name));
+  }, [s.themeWorkbenchDefaultName]);
 
   const closeWorkbench = useCallback(() => {
     const st = useThemeWorkbenchStore.getState();
@@ -300,6 +303,28 @@ function useWorkbenchImageActions() {
   return { applyProcessedWallpaperToSlot, applyProcessedHomeAndChat, applyExtractedPalette };
 }
 
+async function persistWorkbenchDraft(draft: ThemeDraftSnapshot, action: ReturnType<typeof workbenchSaveAction>) {
+  if (action === 'apply') return draft.sourcePackId;
+  if (action !== 'save') {
+    const result = draft.sourceType === 'community'
+      ? await StudioApi.installCommunityTheme(draft.sourcePackId)
+      : await StudioApi.exportThemeToAntigravity(draft.sourceType, draft.sourcePackId);
+    return result.pack_id;
+  }
+  const result = await StudioApi.saveThemePackDraft({
+    pack_id: draft.packId,
+    target: 'antigravity_plugin',
+    source_pack_id: draft.sourcePackId,
+    source_type: draft.sourceType,
+    manifest: draft.manifest,
+    variants: draft.variants,
+    local_wallpaper_files: draft.localWallpaperFiles,
+    inline_wallpapers: draft.inlineWallpapers,
+    apply: false, // 宿主激活需使用落盘后的实际包 ID 和预览模式。
+  });
+  return result.pack_id;
+}
+
 function useWorkbenchSaveActions(setBusyKey: (k: string | null) => void) {
   const { t, s } = useTranslation();
 
@@ -325,47 +350,45 @@ function useWorkbenchSaveActions(setBusyKey: (k: string | null) => void) {
     st.setActiveVariantIndex(nextIdx);
   }, []);
 
-  const saveToHostPlugins = useCallback(async () => {
+  const saving = useRef(false);
+  const saveToHostPlugins = useCallback(async (apply: boolean) => {
     const st = useThemeWorkbenchStore.getState();
-    if (!st.draft) return;
-    if (!isMyGo()) {
-      st.markSaved(st.draft.packId);
-      notify.success(s.hostThemeSaveSuccess);
-      return;
-    }
-    setBusyKey('save-host');
+    const { draft, dirty, activeVariantIndex } = st;
+    const variant = draft?.variants[activeVariantIndex];
+    if (!draft || !variant || saving.current) return;
+    if (!isMyGo()) return notify.info(s.themeWorkbenchPreviewOnly);
+    const action = workbenchSaveAction(draft, dirty, st.communityCatalog?.themes, st.catalog?.packs);
+    saving.current = true;
+    setBusyKey(apply ? 'save-apply' : 'save-host');
+    let saved = false;
     try {
-      // 只读预览未做改动时直接安装原版，避免生成重复的自定义副本。
-      if (st.draft.readOnly && !st.dirty && st.draft.sourcePackId) {
-        if (st.draft.sourceType === 'community') {
-          await StudioApi.installCommunityTheme(st.draft.sourcePackId);
-        } else {
-          await StudioApi.exportThemeToAntigravity(st.draft.sourceType, st.draft.sourcePackId);
-        }
-        await useThemeWorkbenchStore.getState().fetchCatalog();
-        notify.success(s.hostThemeInstallSuccess);
-        return;
+      const packID = await persistWorkbenchDraft(draft, action);
+      saved = action !== 'apply';
+      if (saved && useThemeWorkbenchStore.getState().draft === draft) st.markSaved(packID);
+      if (apply) {
+        const mode = draft.followSystem ? '' : variant.mode === 'light' ? 'light' : 'dark';
+        const result = await StudioApi.activateHostTheme('antigravity_plugin', packID, mode);
+        const name = result.display_name || draft.manifest.display_name || packID;
+        notify.success(mode ? t('hostThemeActivateModeSuccess', {
+          name, mode: mode === 'light' ? s.hostThemeModeLight : s.hostThemeModeDark,
+        }) : t('hostThemeActivateSuccess', { name }));
+      } else if (action === 'install' || action === 'update') {
+        notify.success(action === 'update' ? s.hostThemeUpdateSuccess : s.hostThemeInstallSuccess);
+      } else {
+        notify.success(s.hostThemeSaveSuccess);
       }
-      const res = await StudioApi.saveThemePackDraft({
-        pack_id: st.draft.packId,
-        target: 'antigravity_plugin',
-        source_pack_id: st.draft.sourcePackId,
-        source_type: st.draft.sourceType,
-        manifest: st.draft.manifest,
-        variants: st.draft.variants,
-        local_wallpaper_files: st.draft.localWallpaperFiles,
-        inline_wallpapers: st.draft.inlineWallpapers,
-        apply: false,
-      });
-      st.markSaved(res.pack_id);
-      await useThemeWorkbenchStore.getState().fetchCatalog();
-      notify.success(s.hostThemeSaveSuccess);
     } catch (err) {
-      notify.error(t('themeWorkbenchSaveFailed', { error: readError(err) }));
+      const error = readError(err);
+      if (saved) notify.warning(t('themeWorkbenchSavedApplyFailed', { error }));
+      else if (action === 'apply') notify.error(t('hostThemeActivateFailed', { error }));
+      else if (action === 'save') notify.error(t('themeWorkbenchSaveFailed', { error }));
+      else notify.error(t(action === 'update' ? 'hostThemeUpdateFailed' : 'hostThemeInstallFailed', { error }));
     } finally {
+      saving.current = false;
       setBusyKey(null);
+      if (saved || action === 'apply') await st.fetchCatalog();
     }
-  }, [s.hostThemeInstallSuccess, s.hostThemeSaveSuccess, setBusyKey, t]);
+  }, [s, setBusyKey, t]);
 
   return { updateActiveVariant, addPairedVariant, saveToHostPlugins };
 }
@@ -415,7 +438,8 @@ export function useThemeWorkbench() {
   const wallpaper = useWorkbenchWallpaperActions(setBusyKey);
   const image = useWorkbenchImageActions();
   const save = useWorkbenchSaveActions(setBusyKey);
-  return { busyKey, ...gallery, ...activate, ...community, ...batch, ...open, ...wallpaper, ...image, ...save };
+  const saving = busyKey === 'save-host' || busyKey === 'save-apply';
+  return { busyKey, saving, ...gallery, ...activate, ...community, ...batch, ...open, ...wallpaper, ...image, ...save };
 }
 
 export type ThemeWorkbenchController = ReturnType<typeof useThemeWorkbench>;

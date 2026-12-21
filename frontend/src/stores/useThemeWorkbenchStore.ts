@@ -1,4 +1,7 @@
 import { create } from 'zustand';
+import { isDarkMode } from '../theme/applyTheme';
+import { translateMessage } from '../i18n/lookup';
+import { useThemeStore } from './useThemeStore';
 import type { ThemeMark, ThemeMarks } from '../domain/theme/gallery';
 import type {
   CommunityThemeCatalog,
@@ -19,6 +22,7 @@ export interface ThemeDraftSnapshot {
   sourceType: string;
   readOnly: boolean;
   remixDerived?: boolean;
+  followSystem?: boolean;
   manifest: ThemePackManifest;
   variants: EditableThemeVariant[];
   wallpaperUrls: Record<string, string>;
@@ -48,7 +52,7 @@ interface ThemeWorkbenchState {
   refreshCatalogIfLoaded: () => Promise<void>;
   fetchCommunityCatalog: (force?: boolean) => Promise<CommunityThemeCatalog | null>;
   refreshCommunityIfLoaded: () => Promise<void>;
-  openWithPack: (pack: EditableThemePack) => void;
+  openWithPack: (pack: EditableThemePack, preferredMode?: string) => void;
   openWithSnapshot: (snapshot: ThemeDraftSnapshot) => void;
   closeWorkbench: () => void;
   updateDraft: (updater: (prev: ThemeDraftSnapshot) => ThemeDraftSnapshot, recordUndo?: boolean) => void;
@@ -257,19 +261,28 @@ function packToDraftSnapshot(pack: EditableThemePack): ThemeDraftSnapshot {
   };
 }
 
+export function uniqueThemeName(base: string, packs: ThemeCatalogSnapshot['packs']): string {
+  const taken = new Set(packs.flatMap((p) => [p.display_name, ...(p.themes ?? []).map((v) => v.label)]));
+  let name = base;
+  for (let i = 2; taken.has(name); i++) name = `${base} ${i}`;
+  return name;
+}
+
 function promoteReadOnlyDraftToRemix(
   prev: ThemeDraftSnapshot,
   next: ThemeDraftSnapshot,
-  existingPackIds: string[],
+  packs: ThemeCatalogSnapshot['packs'],
 ): ThemeDraftSnapshot {
   if (!prev.readOnly || prev.remixDerived) return next;
   const userEditedPackId = next.packId !== prev.packId;
   const baseSlug = next.manifest.slug || prev.sourcePackId || prev.packId;
-  const packId = userEditedPackId ? next.packId : allocateUniquePackId(baseSlug, existingPackIds);
+  const packId = userEditedPackId ? next.packId : allocateUniquePackId(baseSlug, packs.map((p) => p.pack_id));
   const userEditedName = next.manifest.display_name !== prev.manifest.display_name;
   const displayName = userEditedName
     ? next.manifest.display_name
-    : `${prev.manifest.display_name || baseSlug} · Custom`;
+    : uniqueThemeName(translateMessage(useThemeStore.getState().language, 'themeWorkbenchCopyName', {
+        name: prev.manifest.display_name || baseSlug,
+      }), packs);
   const uid = `local/${packId}`;
   return {
     ...next,
@@ -302,7 +315,7 @@ function applySavedSnapshot(draft: ThemeDraftSnapshot, savedPackId: string): The
     packId: savedPackId,
     sourcePackId: savedPackId,
     sourceType: 'antigravity_plugin',
-    readOnly: false,
+    readOnly: draft.readOnly && !draft.remixDerived,
     remixDerived: false,
     manifest: {
       ...draft.manifest,
@@ -400,13 +413,15 @@ export const useThemeWorkbenchStore = create<ThemeWorkbenchState>((set, get) => 
     if (get().communityCatalog !== null) await runFetchCommunityCatalog(set, get, false);
   },
 
-  openWithPack: (pack) => {
-    const lightIdx = pack.variants.findIndex((v) => v.mode === 'light');
+  openWithPack: (pack, preferredMode) => {
+    const followSystem = preferredMode === 'both';
+    const mode = followSystem ? (isDarkMode('system') ? 'dark' : 'light') : preferredMode || get().catalog?.host_theme_mode;
+    const index = pack.variants.findIndex((v) => v.mode === (mode === 'dark' ? 'dark' : 'light'));
     set({
       ...INITIAL_WORKBENCH_FIELDS,
       isOpen: true,
-      activeVariantIndex: lightIdx >= 0 ? lightIdx : 0,
-      draft: packToDraftSnapshot(pack),
+      activeVariantIndex: Math.max(0, index),
+      draft: { ...packToDraftSnapshot(pack), followSystem },
     });
   },
 
@@ -420,9 +435,8 @@ export const useThemeWorkbenchStore = create<ThemeWorkbenchState>((set, get) => 
     const cur = st.draft;
     if (!cur) return;
     const prevCopy = recordUndo ? cloneSnapshot(cur) : null;
-    const existingIds = (st.catalog?.packs ?? []).map((p) => p.pack_id);
     const updated = updater(cloneSnapshot(cur));
-    const next = promoteReadOnlyDraftToRemix(cur, updated, existingIds);
+    const next = promoteReadOnlyDraftToRemix(cur, updated, st.catalog?.packs ?? []);
     set((state) => ({
       draft: next,
       dirty: true,
@@ -436,13 +450,18 @@ export const useThemeWorkbenchStore = create<ThemeWorkbenchState>((set, get) => 
     const previous = stack[stack.length - 1];
     set({
       draft: previous,
+      dirty: !previous.readOnly || Boolean(previous.remixDerived),
       undoStack: stack.slice(0, -1),
       activeVariantIndex: Math.min(get().activeVariantIndex, Math.max(0, previous.variants.length - 1)),
     });
   },
 
   markSaved: (savedPackId) =>
-    set((state) => (state.draft ? { dirty: false, draft: applySavedSnapshot(state.draft, savedPackId) } : {})),
+    set((state) => (state.draft ? {
+      dirty: false,
+      draft: applySavedSnapshot(state.draft, savedPackId),
+      undoStack: state.draft.sourcePackId === savedPackId ? state.undoStack : [],
+    } : {})),
 
   setActiveVariantIndex: (index) => set({ activeVariantIndex: Math.max(0, index) }),
   setScene: (scene) => set({ scene }),

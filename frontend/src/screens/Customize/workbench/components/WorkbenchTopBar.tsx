@@ -1,12 +1,13 @@
 import React from 'react';
 import { clsx } from 'clsx';
-import { ArrowLeft, Download, Moon, Plus, Save, Sun, Undo2 } from 'lucide-react';
+import { ArrowLeft, Download, Moon, Plus, Save, Sun, Undo2, Zap } from 'lucide-react';
 import { useTranslation } from '../../../../i18n';
 import { dragRegionStyle, noDragStyle } from '../../../../utils/windowControls';
 import { StudioButton } from '../../../../components/ui/StudioButton';
 import { StudioIconButton } from '../../../../components/ui/StudioIconButton';
 import { useThemeWorkbenchStore } from '../../../../stores/useThemeWorkbenchStore';
 import type { ThemeWorkbenchController } from '../hooks/useThemeWorkbench';
+import { workbenchSaveAction } from '../lib/draftUtils';
 
 function VariantModePills({
   variants,
@@ -60,6 +61,43 @@ function VariantModePills({
   );
 }
 
+function WorkbenchSaveButtons({ controller }: { controller: ThemeWorkbenchController }) {
+  const { s, t } = useTranslation();
+  const draft = useThemeWorkbenchStore((st) => st.draft);
+  const dirty = useThemeWorkbenchStore((st) => st.dirty);
+  const community = useThemeWorkbenchStore((st) => st.communityCatalog?.themes);
+  const packs = useThemeWorkbenchStore((st) => st.catalog?.packs);
+  if (!draft) return null;
+  const action = workbenchSaveAction(draft, dirty, community, packs);
+  const primary = {
+    apply: s.hostThemeApplyBtn,
+    save: s.themeWorkbenchSaveAndApply,
+    install: s.themeWorkbenchInstallAndApply,
+    update: s.themeWorkbenchUpdateAndApply,
+  }[action];
+  const secondary = {
+    apply: '',
+    save: s.themeWorkbenchSaveOnly,
+    install: s.themeWorkbenchInstallOriginal,
+    update: t('hostThemeUpdateBtn', { version: draft.manifest.version || 'new' }),
+  }[action];
+  const disabled = Boolean(controller.busyKey) || !draft.packId.trim() || !draft.manifest.display_name.trim();
+  return (
+    <>
+      {secondary && (
+        <StudioButton size="sm" variant="outlined" disabled={disabled} loading={controller.busyKey === 'save-host'}
+          icon={<Save size={14} />} onClick={() => void controller.saveToHostPlugins(false)}>
+          {secondary}
+        </StudioButton>
+      )}
+      <StudioButton size="sm" variant="primary" disabled={disabled} loading={controller.busyKey === 'save-apply'}
+        icon={<Zap size={14} />} onClick={() => void controller.saveToHostPlugins(true)}>
+        {primary}
+      </StudioButton>
+    </>
+  );
+}
+
 export const WorkbenchTopBar: React.FC<{
   controller: ThemeWorkbenchController;
   onExportSavedArchive?: () => void;
@@ -74,12 +112,8 @@ export const WorkbenchTopBar: React.FC<{
   const undo = useThemeWorkbenchStore((st) => st.undo);
 
   if (!draft) return null;
-  const canExport = !draft.readOnly && !dirty && Boolean(draft.sourcePackId) && Boolean(onExportSavedArchive);
-  const saveLabel = !draft.readOnly
-    ? s.themeWorkbenchSaveToHost
-    : dirty
-      ? s.themeWorkbenchSaveRemix
-      : s.themeWorkbenchInstallOriginal;
+  const canExport = !dirty && draft.sourceType === 'antigravity_plugin' && Boolean(draft.sourcePackId);
+  const busy = Boolean(controller.busyKey);
 
   return (
     <header
@@ -90,7 +124,7 @@ export const WorkbenchTopBar: React.FC<{
         borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
       }}
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-2" data-app-region="no-drag" style={noDragStyle}>
+      <div className="flex min-w-0 flex-wrap items-center gap-2" data-app-region="no-drag" style={noDragStyle} inert={controller.saving}>
         <button
           type="button"
           onClick={controller.closeWorkbench}
@@ -132,17 +166,18 @@ export const WorkbenchTopBar: React.FC<{
       </div>
 
       <div className="flex flex-wrap items-center gap-2" data-app-region="no-drag" style={noDragStyle}>
-        <StudioIconButton size="sm" icon={<Undo2 size={14} />} tooltip={s.themeWorkbenchUndo} disabled={undoCount === 0} onClick={undo} />
+        {draft.readOnly && (
+          <span className="text-[11.5px] text-[var(--studio-text-muted)]">{s.themeWorkbenchSaveRemix}</span>
+        )}
+        <StudioIconButton size="sm" icon={<Undo2 size={14} />} tooltip={s.themeWorkbenchUndo} disabled={busy || undoCount === 0} onClick={undo} />
 
         {canExport && onExportSavedArchive && (
-          <StudioButton size="sm" variant="outlined" icon={<Download size={14} />} onClick={onExportSavedArchive}>
+          <StudioButton size="sm" variant="outlined" disabled={busy} icon={<Download size={14} />} onClick={onExportSavedArchive}>
             {s.hostThemeExportArchive}
           </StudioButton>
         )}
 
-        <StudioButton size="sm" variant="primary" loading={controller.busyKey === 'save-host'} icon={<Save size={14} />} onClick={() => void controller.saveToHostPlugins()}>
-          {saveLabel}
-        </StudioButton>
+        <WorkbenchSaveButtons controller={controller} />
       </div>
     </header>
   );
