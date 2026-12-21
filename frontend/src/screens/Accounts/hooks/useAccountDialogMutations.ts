@@ -91,18 +91,19 @@ function useSwitchConfirmMutation(
       );
       try {
         const report = await StudioApi.switchAccount({ ...payload, targetAccountId: acc.id }).catch(() => null);
-        const hasFailedTarget = Object.values(report?.targets ?? {}).some(
-          (target) => target.status === 'FAILED',
-        );
-        const switched = report?.primaryAccountUpdated && report.overallStatus !== 'ERROR';
-        const kind = switched ? (hasFailedTarget ? 'WARNING' : 'SUCCESS') : 'ERROR';
-        const summary = switched
-          ? t(hasFailedTarget ? 'noticeSwitchPartial' : 'accountsHostSwitchSuccess')
-          : t(
-              report?.overallStatus === 'WARNING'
-                ? 'accountsSwitchPrimaryNotUpdated'
-                : 'accountsHostSwitchFailed',
-            );
+        const targets = report?.targets;
+        const app = targets?.app;
+        const kind = report?.primaryAccountUpdated ? report.overallStatus : 'ERROR';
+        let summary = t('accountsHostSwitchSuccess');
+        if (targets?.shared_file?.status === 'FAILED' && targets.system?.status !== 'CONFIGURED') {
+          summary = t('accountsSwitchSharedFailed');
+        } else if (kind === 'ERROR') {
+          summary = t(report?.overallStatus === 'WARNING' ? 'accountsSwitchPrimaryNotUpdated' : 'accountsHostSwitchFailed');
+        } else if (kind === 'WARNING') {
+          if (app?.status === 'FAILED' && app.actualEmail) summary = t('accountsSwitchAppMismatch');
+          else if (app?.status === 'PENDING_RESTART') summary = t('accountsSwitchAppPending');
+          else summary = t('noticeSwitchPartial');
+        }
         if (kind === 'SUCCESS') notify.success(summary);
         else if (kind === 'WARNING') notify.warning(summary);
         else notify.error(summary);

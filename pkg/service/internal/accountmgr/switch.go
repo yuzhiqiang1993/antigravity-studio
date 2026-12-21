@@ -115,6 +115,10 @@ func (s *Service) notifySwitchResult(report *model.AccountSwitchReport, err erro
 	if report == nil {
 		return
 	}
+	if report.Targets["shared_file"].Status == model.SwitchTargetFailed && report.Targets["system"].Status != model.SwitchTargetConfigured {
+		s.Notify("共享登录信息未生效，请退出 Antigravity App，检查系统凭据和文件访问权限后重试")
+		return
+	}
 	if report.OverallStatus == model.SwitchOverallError {
 		s.Notify("账号切换失败，请重试")
 		return
@@ -123,11 +127,17 @@ func (s *Service) notifySwitchResult(report *model.AccountSwitchReport, err erro
 		s.Notify("切号未完成，部分登录信息已更新，请重试")
 		return
 	}
-	for _, target := range report.Targets {
-		if target.Status == model.SwitchTargetFailed {
-			s.Notify("账号已切换，部分应用更新未完成。启动或重启后请确认账号")
-			return
+	if report.OverallStatus == model.SwitchOverallWarning {
+		app := report.Targets[model.HostTypeApp]
+		switch {
+		case app.Status == model.SwitchTargetFailed && app.ActualEmail != nil:
+			s.Notify("Antigravity App 重启后仍在使用其他账号，请在应用内核对登录状态")
+		case app.Status == model.SwitchTargetPendingRestart:
+			s.Notify("尚未确认 Antigravity App 已切换，请在应用内核对账号，必要时重启应用")
+		default:
+			s.Notify("Studio 主账号已更新，部分应用的登录状态尚未确认，请在启动或重启后核对账号")
 		}
+		return
 	}
 	s.Notify("账号已切换，启动或重启应用后生效")
 }
