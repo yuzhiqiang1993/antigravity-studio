@@ -106,7 +106,6 @@
 }
 .agy-studio-octo-mini.is-thinking {
   background-position-y: calc(var(--mini-base) - 3 * var(--mini-size));
-  rotate: -6deg;
   animation: agyOctoMiniThink 1.38s steps(6, end) infinite, agyOctoBob 2.2s ease-in-out infinite;
 }
 .agy-studio-octo:not(.is-face-right)[data-direction='right'] .agy-studio-octo-mini,
@@ -248,14 +247,13 @@
 .agy-studio-octo[data-pose='typing'] .agy-studio-octo-sprite {
   background-position-y: var(--octo-base);
   animation: agyOctoFrames 1.8s steps(8, end) infinite;
-  transform: rotate(-12deg) translateY(1px);
+  transform: translateY(1px);
 }
 .agy-studio-octo:is([data-pose='think'],[data-pose='sleep'],.is-sub-think) .agy-studio-octo-sprite {
   background-position-y: calc(var(--octo-base) - 3 * var(--octo-size));
   animation: none;
 }
 .agy-studio-octo:is([data-pose='think'],.is-sub-think) .agy-studio-octo-sprite {
-  rotate: -8deg;
   animation: agyOctoThink 1.38s steps(6, end) infinite, agyOctoBob 2.2s ease-in-out infinite;
 }
 .agy-studio-octo:is([data-result='done'],[data-result='error']) .agy-studio-octo-signal::after {
