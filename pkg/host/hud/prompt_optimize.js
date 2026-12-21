@@ -87,7 +87,9 @@
       return;
     }
     state.lastUserActiveAt = Date.now();
-    if (state.octopus && ev && ev.target) octopusInput(ev.target);
+    if (state.octopus && ev && ev.target && (ev.type === "input" || ev.type === "compositionend")) {
+      octopusInput(ev.target);
+    }
     if (ev && (ev.type === "paste" || ev.type === "cut")) {
       setTimeout(function () {
         syncOptimizeButtonVisibility(state.observedFooter);
