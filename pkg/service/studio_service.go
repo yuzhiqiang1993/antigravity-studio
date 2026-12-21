@@ -31,6 +31,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/sessions"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/sessionstate"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/syncmgr"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/thememgr"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/updatemgr"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
@@ -83,6 +84,7 @@ type StudioService struct {
 	hostSup         hostroute.HostSupervisor
 	hostRoutes      hostroute.RuntimeRouteTracker
 	hud             hud.Coordinator
+	octopusTheme    thememgr.OctopusTheme
 	optimizeGuard   assistance.OptimizeGuard
 	sessionMgr      sessionstate.SessionCoordinator
 	reports         reports.State

@@ -2,6 +2,519 @@ import assert from 'node:assert/strict';
 import { test } from 'bun:test';
 import { createFakeDOMSandbox } from './composer-hud-harness.mjs';
 
+test('章鱼随当前会话起止巡游、立即休眠，切换主题或卸载时清理动画', async () => {
+  const conv = '11111111-1111-4111-8111-111111111111';
+  const env = createFakeDOMSandbox({ cascadeId: conv });
+  const lane = () => env.document.querySelector('.agy-studio-octo');
+  const pose = () => lane()?.getAttribute('data-pose');
+  const caption = () => lane()?.querySelector('.agy-studio-octo-caption-text')?.textContent;
+  const captionSub = () => lane()?.querySelector('.agy-studio-octo-caption-sub')?.textContent;
+  const captionHidden = () => Boolean(lane()?.querySelector('.agy-studio-octo-caption')?.hidden);
+  const minis = () => lane()?.querySelectorAll('.agy-studio-octo-mini')?.length ?? 0;
+  const trips = [];
+  const create = env.document.createElement;
+  env.document.createElement = (tag) => {
+    const node = create(tag);
+    node.animate = (frames, options) => {
+      const animation = {
+        frames, options, playState: 'running', playbackRate: 1,
+        play() { this.playState = 'running'; }, pause() { this.playState = 'paused'; },
+        cancel() { this.playState = 'idle'; }, updatePlaybackRate(rate) { this.playbackRate = rate; },
+      };
+      trips.push(animation);
+      return animation;
+    };
+    return node;
+  };
+  let ts = 1000;
+  const send = (status, action_kind = '', id = conv, subagents = { active_count: 0 }, extraPerf = {}) => {
+    const sub = typeof subagents === 'number' ? { active_count: subagents } : subagents;
+    env.window.__studioOnMetricsUpdate({ conversation_id: id, updated_at: ++ts, source_kind: 'gateway',
+      performance: { status, action_kind, ...extraPerf }, subagents: sub });
+    env.flushRAF();
+  };
+  const reply = async (call, mode, reduce_motion = false) => {
+    env.window.__studioOnBridgeReply(call.reqId, { conversation_id: conv, source_kind: 'gateway',
+      updated_at: ++ts, octopus_mode: mode, reduce_motion, performance: { status: 'ok' } });
+    await Promise.resolve();
+    env.flushRAF();
+  };
+  const refresh = () => {
+    env.window.__studioOnMetricsUpdate({ request_refresh: true });
+    return env.bridgeCalls.at(-1);
+  };
+  try {
+    const initial = env.bridgeCalls[0];
+    send('streaming', 'thinking');
+    assert.equal(lane(), null);
+    await reply(initial, 'light');
+    assert.equal(pose(), 'think', '较早的定向请求只补充主题，不覆盖新的会话推送');
+    assert.equal(lane().getAttribute('aria-hidden'), 'true');
+    const trip = trips.at(-1);
+    assert.equal(trip.playState, 'running', '思考时应慢速踱步，不僵在原地');
+    const thinkRate = trip.playbackRate;
+    assert.ok(thinkRate > 0 && thinkRate < 1);
+    assert.equal(caption(), '思考中…');
+    assert.equal(captionHidden(), false);
+    send('streaming', 'dispatching', conv, 0, { action_label: '分发请求' });
+    assert.equal(caption(), '分发请求', '仅开始调度时显示当前动作，不抢先提示开干');
+    assert.equal(trip.playbackRate, thinkRate * 2, '执行速度应正好是思考时的两倍');
+    send('streaming', 'thinking');
+    assert.equal(trip.playState, 'running');
+    assert.equal(trip.playbackRate, thinkRate);
+    send('streaming', 'tool_call', conv, 0, { action_label: '编辑文件', action_target: '/repo/pkg/host/hud/octopus.js' });
+    assert.equal(trip.playState, 'running', '执行工具应以两倍速巡游');
+    assert.equal(trip.playbackRate, thinkRate * 2);
+    assert.equal(caption(), '想到了，开干', '灵感提示和工具启动同一帧显示');
+    assert.ok(lane().classList.contains('is-idea'));
+    await new Promise((r) => setTimeout(r, 1300));
+    assert.equal(caption(), '编辑文件 · octopus.js', '灵感提示结束后应无缝切回当前细粒度工具文案');
+    assert.equal(lane().classList.contains('is-idea'), false);
+    send('streaming', 'thinking', conv, { active_count: 2, items: [
+      { id: 's1', role: 'Research', status: 'streaming', action_label: '检索文件' },
+      { id: 's2', role: 'Browser', status: 'streaming', action_label: '操作浏览器' },
+    ] });
+    assert.equal(trip.playbackRate, thinkRate);
+    assert.equal(caption(), '思考中…', '新一轮思考立即替换上次提示');
+    assert.equal(captionSub(), '+2 子代理', '思考同时有子代理运行应在气泡角标体现');
+    assert.equal(minis(), 2, '身后跟出对应数量的迷你小章鱼');
+    send('streaming', 'responding');
+    assert.equal(pose(), 'reply');
+    assert.ok(trip.playbackRate > thinkRate * 2);
+    assert.equal(caption(), '想到了，开干');
+    assert.equal(minis(), 0);
+    await new Promise((r) => setTimeout(r, 1300));
+    assert.equal(caption(), '输出中…');
+    for (const [kind, label, target, want] of [
+      ['tool_call', '编辑文件', '/a/b/identity.go', '编辑文件 · identity.go'],
+      ['local_tool', '执行命令', 'go test ./pkg/host/cdp', '执行命令 · go test ./pkg/hos…'],
+      ['background_task', '2 后台任务', '', '2 后台任务'],
+    ]) {
+      send('streaming', kind, conv, 0, { action_label: label, action_target: target });
+      assert.equal(pose(), 'tool');
+      assert.equal(trip.playState, 'running');
+      assert.equal(trip.playbackRate, thinkRate * 2);
+      assert.equal(caption(), want);
+    }
+    send('ok', '', conv, { active_count: 1, items: [
+      { id: 's1', role: 'Codebase Researcher', status: 'streaming', action_kind: 'thinking', action_label: '模型思考' },
+    ] });
+    assert.equal(pose(), 'subagent');
+    assert.equal(trip.playState, 'running', '子代理思考中应慢速巡游');
+    assert.equal(trip.playbackRate, thinkRate, '子代理思考速度应与主代理一致');
+    assert.equal(caption(), '1 个子代理 · 思考中…');
+    assert.equal(minis(), 1);
+    assert.ok(lane().querySelector('.agy-studio-octo-mini').classList.contains('is-thinking'));
+    send('ok', '', conv, { active_count: 5, items: [
+      { id: 's1', status: 'streaming', action_kind: 'thinking' },
+      { id: 's2', status: 'streaming', action_kind: 'thinking' },
+      { id: 's3', status: 'streaming', action_kind: 'thinking' },
+      { id: 's4', status: 'streaming', action_kind: 'thinking' },
+      { id: 's5', status: 'streaming', action_kind: 'thinking' },
+    ] });
+    assert.equal(minis(), 5, '5 个子代理后面就应跟着 5 只迷你小章鱼');
+    assert.equal(trip.playbackRate, thinkRate, '5 个子代理都在思考时速度与主代理一致');
+    assert.equal(caption(), '5 个子代理并行 · 思考中…');
+    send('ok', '', conv, { active_count: 5, items: [
+      { id: 's1', status: 'streaming', action_kind: 'tool_call' },
+      { id: 's2', status: 'streaming', action_kind: 'thinking' },
+      { id: 's3', status: 'streaming', action_kind: 'tool_call' },
+      { id: 's4', status: 'streaming', action_kind: 'responding' },
+      { id: 's5', status: 'streaming', action_kind: 'tool_call' },
+    ] });
+    assert.equal(minis(), 5);
+    assert.equal(trip.playbackRate, thinkRate * 2, '子代理开始执行工具后恢复两倍速');
+    assert.equal(caption(), '想到了，开干');
+    send('ok');
+    assert.equal(pose(), 'sleep', '收到结束状态的这一帧就应休眠');
+    assert.equal(captionHidden(), true, '休眠时隐藏气泡');
+    assert.equal(minis(), 0);
+    // 休眠后再来单个执行中的子代理，直接显示细粒度动作而不触发「想到了，开干」
+    send('ok', '', conv, { active_count: 1, items: [
+      { id: 's1', role: 'Codebase Researcher', status: 'streaming', action_kind: 'tool_call', action_label: '检索文件', action_target: 'pkg/host/hud/octopus.js' },
+    ] });
+    assert.equal(caption(), '1 个子代理 · 检索文件 · octopus.js');
+    assert.equal(captionSub(), '');
+    assert.equal(minis(), 1);
+    send('ok', '', conv, { active_count: 5, items: [
+      { id: 's1', status: 'streaming', action_kind: 'tool_call' },
+      { id: 's2', status: 'streaming', action_kind: 'tool_call' },
+      { id: 's3', status: 'streaming', action_kind: 'tool_call' },
+      { id: 's4', status: 'streaming', action_kind: 'tool_call' },
+      { id: 's5', status: 'streaming', action_kind: 'tool_call' },
+    ] });
+    assert.equal(caption(), '5 个子代理并行');
+    assert.equal(minis(), 5);
+    send('ok');
+    assert.equal(pose(), 'sleep');
+    assert.equal(minis(), 0);
+    assert.equal(trip.playState, 'paused');
+    assert.equal(lane().getAttribute('data-result'), 'done');
+    const beforeFinish = ts - 1;
+    send('streaming', 'responding', '22222222-2222-4222-8222-222222222222');
+    env.window.__studioOnMetricsUpdate({ conversation_id: conv, updated_at: beforeFinish, performance: { status: 'streaming' } });
+    env.flushRAF();
+    assert.equal(pose(), 'sleep', '其他会话和过期推送不能唤醒');
+    env.document.dispatchEvent({ type: 'input', target: env.document.body });
+    assert.equal(pose(), 'sleep');
+    env.document.dispatchEvent({ type: 'input', target: env.input });
+    assert.equal(pose(), 'typing');
+    send('retrying');
+    assert.equal(trip.playState, 'running', '活动状态直接打断探头');
+    env.document.dispatchEvent({ type: 'input', target: env.input });
+    assert.equal(pose(), 'walk', '提前输入下一条消息不打断当前巡游');
+    send('canceled');
+    assert.equal(pose(), 'sleep');
+    assert.equal(lane().getAttribute('data-result'), '');
+    send('streaming', 'responding');
+    assert.equal(caption(), '输出中…', '没有经过思考的输出直接显示输出中');
+    send('streaming', 'thinking');
+    send('network_error');
+    assert.equal(caption(), '网络断了', '活跃会话刚中断时给出细分错误短提示，不误弹想到了开干');
+    assert.ok(lane().classList.contains('is-danger'));
+    assert.equal(lane().classList.contains('is-idea'), false);
+    assert.equal(pose(), 'sleep');
+    assert.equal(lane().getAttribute('data-result'), 'error');
+    const button = env.footer.appendChild(env.document.createElement('button'));
+    const setLabel = (label) => {
+      button.setAttribute('aria-label', label);
+      env.triggerMutations([{ target: button, type: 'attributes', attributeName: 'aria-label' }]);
+      env.flushRAF();
+    };
+    setLabel('停止');
+    assert.equal(trip.playState, 'running', '宿主只改按钮属性也能及时唤醒，不受上一轮报错干扰');
+    send('streaming', 'thinking');
+    send('ok');
+    assert.equal(pose(), 'walk', '前一条请求完成，宿主仍在执行任务');
+    assert.equal(caption(), '执行中…');
+    send('streaming', 'local_tool', conv, 0, { action_label: '执行命令', action_target: 'bun test' });
+    assert.equal(caption(), '想到了，开干', '短暂的宿主运行态不丢失思考上下文');
+    send('ok');
+    setLabel('发送');
+    assert.equal(pose(), 'sleep');
+    setLabel('停止');
+    send('streaming', 'thinking');
+    const calls = env.bridgeCalls.length;
+    setLabel('发送');
+    assert.equal(env.bridgeCalls.length, calls + 1, '停止按钮先消失时，应主动确认仍在流式的快照');
+    await reply(env.bridgeCalls.at(-1), 'light');
+    assert.equal(pose(), 'sleep');
+    send('streaming', 'local_tool');
+    const flow = env.convView.insertBefore(env.document.createElement('div'), env.topHud());
+    const block = flow.appendChild(env.document.createElement('pre'));
+    const scroll = (target, scrollTop) => {
+      Object.assign(target, { scrollHeight: 900, clientHeight: 240, scrollTop });
+      env.document.dispatchEvent({ type: 'scroll', target });
+    };
+    scroll(block, 10);
+    assert.equal(lane().hidden, false, '只滚动代码块时继续巡游');
+    scroll(flow, 100);
+    assert.equal(lane().hidden, true);
+    assert.equal(trips.at(-1).playState, 'paused');
+    scroll(block, 660);
+    assert.equal(lane().hidden, true, '代码块滚到底不代表回到最新消息');
+    scroll(flow, 660);
+    assert.equal(lane().hidden, false);
+    assert.equal(trips.at(-1).playState, 'running');
+    scroll(flow, 100);
+    env.convView.removeChild(flow);
+    env.setFooterWidth(550);
+    assert.equal(lane().hidden, false, '移除历史消息容器后恢复巡游');
+    assert.equal(trips.length, 1, '动作切换和滚动不应重启巡游');
+    trips.at(-1).onfinish();
+    assert.equal(lane().getAttribute('data-direction'), 'left');
+    assert.notEqual(trips.at(-1).frames[0].transform, trips.at(-1).frames[1].transform, '到达边缘直接折返');
+    env.setFooterWidth(355);
+    assert.equal(lane().style.width, '355px');
+    env.advanceTime(61000);
+    trips.at(-1).onfinish();
+    assert.equal(trips.at(-1).playState, 'running', '长时间无输入不代表会话结束');
+    send('ok');
+    assert.equal(pose(), 'sleep');
+    assert.equal(trips.at(-1).playState, 'paused');
+    env.document.dispatchEvent({ type: 'input', target: env.input });
+    assert.equal(pose(), 'typing');
+    env.topHud().querySelector('.agy-studio-hud-top-fold').click();
+    assert.equal(lane(), null);
+    env.topHud().querySelector('.agy-studio-hud-fold-btn').click();
+    assert.equal(pose(), 'sleep');
+    await reply(refresh(), 'both', true);
+    assert.ok(lane().classList.contains('is-still'));
+    env.window.__studioOnMetricsUpdate({ conversation_id: conv, language: 'en-US', updated_at: ++ts,
+      performance: { status: 'streaming', actionKind: 'thinking' } });
+    env.flushRAF();
+    assert.equal(caption(), 'Thinking…');
+    send('streaming', 'background_task', conv, 0, { action_label: '2 Background Tasks' });
+    assert.equal(caption(), 'Got it, on it!');
+    send('canceled');
+    assert.equal(captionHidden(), true);
+    assert.ok(trips.every((t) => t.playState === 'idle'));
+    const old = refresh();
+    await reply(refresh(), undefined);
+    await reply(old, 'light');
+    assert.equal(lane(), null, '旧回复不能重新启用已关闭的章鱼');
+    await reply(refresh(), 'dark');
+    assert.equal(lane(), null);
+    await reply(refresh(), 'both');
+    assert.equal(env.document.querySelectorAll('.agy-studio-octo').length, 1);
+    env.document.hidden = true;
+    env.document.dispatchEvent({ type: 'visibilitychange' });
+    assert.equal(lane(), null);
+    env.document.hidden = false;
+    env.document.dispatchEvent({ type: 'visibilitychange' });
+    assert.equal(pose(), 'sleep');
+    send('streaming', 'tool_call');
+    assert.equal(trips.at(-1).playState, 'running');
+    env.convView.setAttribute('data-cascade-id', '22222222-2222-4222-8222-222222222222');
+    env.window.history.pushState({}, '', '/next');
+    env.flushRAF();
+    assert.equal(pose(), 'sleep', '转到空闲会话不沿用上个会话的巡游');
+    assert.equal(trips.at(-1).playState, 'idle');
+  } finally {
+    env.window.__studioHudUnmount();
+  }
+  assert.equal(lane(), null);
+  assert.ok(trips.every((t) => t.playState === 'idle'));
+  assert.equal(env.globalListenerCount(), 0);
+  assert.ok(env.mutationObservers.every((obs) => obs.targets.size === 0));
+});
+
+test('章鱼随实时速率冲刺，并细分等待确认、切号重试、深度思考与异常原因', async () => {
+  const conv = '33333333-3333-4333-8333-333333333333';
+  const env = createFakeDOMSandbox({ cascadeId: conv });
+  const lane = () => env.document.querySelector('.agy-studio-octo');
+  const pose = () => lane()?.getAttribute('data-pose');
+  const caption = () => lane()?.querySelector('.agy-studio-octo-caption-text')?.textContent;
+  const captionHidden = () => Boolean(lane()?.querySelector('.agy-studio-octo-caption')?.hidden);
+  const trips = [];
+  const create = env.document.createElement;
+  env.document.createElement = (tag) => {
+    const node = create(tag);
+    node.animate = (frames, options) => {
+      const animation = {
+        frames, options, playState: 'running', playbackRate: 1,
+        play() { this.playState = 'running'; }, pause() { this.playState = 'paused'; },
+        cancel() { this.playState = 'idle'; }, updatePlaybackRate(rate) { this.playbackRate = rate; },
+      };
+      trips.push(animation);
+      return animation;
+    };
+    return node;
+  };
+  let ts = 2000;
+  const push = (perf, routing = {}) => {
+    env.window.__studioOnMetricsUpdate({
+      conversation_id: conv, updated_at: ++ts, source_kind: 'gateway',
+      performance: perf, routing,
+    });
+    env.flushRAF();
+  };
+  try {
+    // 历史已经报错的会话首次打开时，安静休眠不误弹错误气泡
+    env.window.__studioOnBridgeReply(env.bridgeCalls[0].reqId, {
+      conversation_id: conv, source_kind: 'gateway', updated_at: ++ts,
+      octopus_mode: 'both', performance: { status: 'rate_limited' },
+    });
+    await Promise.resolve();
+    env.flushRAF();
+    assert.equal(pose(), 'sleep');
+    assert.equal(captionHidden(), true, '历史旧报错会话首次打开不应弹出警示气泡');
+
+    // 输出速率三档联动 + 估算前缀 + 回退均值保护
+    push({ status: 'streaming', action_kind: 'responding', tokens_per_second: 18.5 });
+    const trip = trips.at(-1);
+    assert.equal(pose(), 'reply');
+    assert.equal(trip.playbackRate, 1.15);
+    assert.equal(caption(), '输出中 · 18.5 t/s');
+    assert.equal(lane().classList.contains('is-turbo'), false);
+
+    push({ status: 'streaming', action_kind: 'responding', tokens_per_second: 62.4, tps_estimated: true });
+    assert.equal(trip.playbackRate, 1.55);
+    assert.equal(caption(), '输出中 · ≈62.4 t/s');
+
+    push({ status: 'streaming', action_kind: 'responding', tokens_per_second: 158.6 });
+    assert.equal(trip.playbackRate, 2.15, '高 tok/s 触发飙速冲刺');
+    assert.equal(caption(), '飙速输出 · 159 t/s');
+    assert.ok(lane().classList.contains('is-turbo'));
+
+    push({ status: 'streaming', action_kind: 'responding', tokens_per_second: 180, tps_fallback_used: true });
+    assert.equal(trip.playbackRate, 1.45, '回退历史均值不能触发飙速');
+    assert.equal(caption(), '输出中…');
+    assert.equal(lane().classList.contains('is-turbo'), false);
+
+    // 等待确认停步招手 + 暖色高亮
+    push({ status: 'streaming', action_kind: 'local_tool', action_label: '等待确认', action_target: 'run_command' });
+    assert.equal(pose(), 'wait');
+    assert.equal(trip.playState, 'paused', '等待用户确认时应原地停住招手');
+    assert.ok(lane().classList.contains('is-warn'));
+    assert.equal(caption(), '等你确认 · run_command');
+
+    // 上下文压缩 & 账号池切号重试
+    push({ status: 'streaming', action_kind: 'compression_task', action_label: '上下文压缩' });
+    assert.equal(trip.playState, 'running');
+    assert.equal(caption(), '整理记忆中…');
+
+    push({ status: 'retrying' }, { is_relayed: true, retry_count: 1 });
+    assert.equal(caption(), '换号重试中…');
+    assert.ok(lane().classList.contains('is-warn'));
+
+    // 长思考：超过 15 秒自动过渡为深度思考 · Ns
+    push({ status: 'streaming', action_kind: 'thinking', duration_ms: 2000 });
+    assert.equal(caption(), '思考中…');
+    env.advanceTime(14000);
+    assert.equal(caption(), '深度思考 · 16s');
+
+    // 活跃会话突发各类细分异常 -> 立刻休眠 + 红色细分原因
+    push({ status: 'quota_exhausted' });
+    assert.equal(pose(), 'sleep');
+    assert.ok(lane().classList.contains('is-danger'));
+    assert.equal(caption(), '额度见底了');
+
+    push({ status: 'streaming', action_kind: 'responding' });
+    push({ status: 'context_overflow' });
+    assert.equal(caption(), '上下文满了');
+  } finally {
+    env.window.__studioHudUnmount();
+  }
+  assert.equal(lane(), null);
+  assert.equal(env.activeIntervalCount(), 0, '卸载后必须清理思考计时器');
+  assert.equal(env.globalListenerCount(), 0);
+});
+
+test('社区主题 composerPet 支持 4x8 单图、朝向、特效开关、自定义台词与 petHash 缓存复用', async () => {
+  const conv = '44444444-4444-4444-8444-444444444444';
+  const env = createFakeDOMSandbox({ cascadeId: conv, footerWidth: 720, initialLang: 'zh-CN' });
+  const lane = () => env.document.body.children.find((node) => node.classList.contains('agy-studio-octo')) || null;
+  const caption = () => lane()?.querySelector('.agy-studio-octo-caption-text')?.textContent || '';
+  const minis = () => lane()?.querySelector('.agy-studio-octo-squad')?.children || [];
+  let ts = 3000;
+  const shibaPet = {
+    hash: 'shiba-hash-1',
+    mode: 'both',
+    shared_sprite: 'data:image/png;base64,AAAA',
+    light: {
+      dual_sheet: false,
+      rendering: 'auto',
+      display_size: 48,
+      narrow_size: 38,
+      facing: 'right',
+      ground_offset_y: 4,
+      palette: { water: '#c89d6c', glint: '#d97706', paper: '#fffbeb', ink: '#92400e' },
+      ripple: false,
+      bubbles: false,
+      subagent_squad: false,
+      captions: {
+        'zh-CN': { thinking: '歪头想一下…', idea: '汪！想到了，开干', errQuota: '没狗粮了' },
+        en: { thinking: 'Hmm…', idea: 'Woof! On it!' },
+      },
+    },
+    dark: {
+      dual_sheet: false,
+      rendering: 'pixelated',
+      display_size: 44,
+      narrow_size: 36,
+      facing: 'left',
+      ground_offset_y: 9,
+      ripple: true,
+      bubbles: true,
+      subagent_squad: true,
+    },
+  };
+  try {
+    env.window.__studioOnBridgeReply(env.bridgeCalls[0].reqId, {
+      conversation_id: conv,
+      source_kind: 'gateway',
+      updated_at: ++ts,
+      octopus_mode: 'both',
+      composer_pet: shibaPet,
+      performance: { status: 'streaming', action_kind: 'thinking' },
+      subagents: { active_count: 2, items: [{ status: 'streaming' }, { status: 'streaming' }] },
+    });
+    await Promise.resolve();
+    env.flushRAF();
+
+    const petLane = lane();
+    assert.ok(petLane, '自定义 composerPet 必须挂载宠物轨道');
+    assert.equal(petLane.style.getPropertyValue('--octo-rows'), '4');
+    assert.equal(petLane.style.getPropertyValue('--octo-offset'), '0');
+    assert.equal(petLane.style.getPropertyValue('--octo-sheet'), 'url("data:image/png;base64,AAAA")');
+    assert.equal(petLane.style.getPropertyValue('--octo-size-base'), '48px');
+    assert.equal(petLane.style.getPropertyValue('--octo-ground-y'), '4%');
+    assert.equal(petLane.style.getPropertyValue('--octo-paper'), '#fffbeb');
+    assert.equal(petLane.classList.contains('is-smooth'), true);
+    assert.equal(petLane.classList.contains('is-face-right'), true);
+    assert.equal(petLane.classList.contains('no-ripple'), true);
+    assert.equal(petLane.classList.contains('no-bubbles'), true);
+    assert.equal(minis().length, 0, 'subagent_squad=false 时不渲染迷你跟随队伍');
+    assert.equal(caption(), '歪头想一下…');
+
+    // 下一次拉取指标应附带 petHash；服务端返回 unchanged:true 时沿用已缓存皮肤与台词
+    env.window.__studioOnMetricsUpdate({
+      conversation_id: conv,
+      source_kind: 'gateway',
+      updated_at: ++ts,
+      performance: { status: 'streaming', action_kind: 'tool_call', action_label: '编辑文件' },
+    });
+    env.flushRAF();
+    assert.equal(caption(), '汪！想到了，开干');
+
+    const quotaUpdate = {
+      conversation_id: conv,
+      source_kind: 'gateway',
+      updated_at: ++ts,
+      performance: { status: 'quota_exhausted' },
+    };
+    env.window.__studioOnMetricsUpdate(quotaUpdate);
+    env.flushRAF();
+    assert.equal(caption(), '没狗粮了');
+
+    // 切回页面触发新一次 get_metrics：必须携带 petHash，收到 unchanged:true 后保留已缓存皮肤与自定义台词
+    env.advanceTime(1200);
+    env.document.dispatchEvent({ type: 'visibilitychange' });
+    const req2 = env.bridgeCalls.at(-1);
+    assert.equal(req2.action, 'get_metrics');
+    assert.equal(req2.petHash, 'shiba-hash-1', '后续 get_metrics 必须携带当前 petHash 以实现零重复传图');
+    env.window.__studioOnBridgeReply(req2.reqId, {
+      conversation_id: conv,
+      source_kind: 'gateway',
+      updated_at: ++ts,
+      octopus_mode: 'both',
+      composer_pet: { hash: 'shiba-hash-1', mode: 'both', unchanged: true },
+      performance: { status: 'streaming', action_kind: 'thinking' },
+    });
+    await Promise.resolve();
+    env.flushRAF();
+    assert.equal(petLane.style.getPropertyValue('--octo-rows'), '4');
+    assert.equal(caption(), '歪头想一下…');
+
+    // 切回内置章鱼（新 hash，builtin:true）-> 清除自定义精灵与朝向 class，恢复 8 行双模
+    env.advanceTime(1200);
+    env.document.dispatchEvent({ type: 'visibilitychange' });
+    const req3 = env.bridgeCalls.at(-1);
+    env.window.__studioOnBridgeReply(req3.reqId, {
+      conversation_id: conv,
+      source_kind: 'gateway',
+      updated_at: ++ts,
+      octopus_mode: 'both',
+      composer_pet: {
+        hash: 'builtin-hash-2',
+        mode: 'both',
+        light: { builtin: true, dual_sheet: true, rendering: 'pixelated', facing: 'left', display_size: 44, narrow_size: 36, ground_offset_y: 9, ripple: true, bubbles: true, subagent_squad: true },
+      },
+      performance: { status: 'streaming', action_kind: 'thinking' },
+    });
+    await Promise.resolve();
+    env.flushRAF();
+    assert.equal(petLane.style.getPropertyValue('--octo-sheet'), '');
+    assert.equal(petLane.style.getPropertyValue('--octo-rows'), '8');
+    assert.equal(petLane.classList.contains('is-face-right'), false);
+    assert.equal(petLane.classList.contains('no-bubbles'), false);
+    assert.equal(caption(), '思考中…');
+  } finally {
+    env.window.__studioHudUnmount();
+  }
+});
+
 test('HUD samples local surfaces and follows theme changes and input replacement without styling the host', async () => {
   const env = createFakeDOMSandbox({
     getComputedStyle(node) {

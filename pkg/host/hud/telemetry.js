@@ -90,6 +90,7 @@
   }
 
   function resetHUDToEmpty(convId) {
+    removeOctopus();
     stopLiveDurationTimer();
     syncOptimizeBtnForCurrentConv(state.observedFooter);
     state.liveTimerAnchor = null;
@@ -278,6 +279,7 @@
       return;
     }
     if (typeof window.__studioBridge !== "function") {
+      syncOctopusPreference(null);
       if (!state.retryBridgeTimer) {
         state.retryBridgeTimer = setTimeout(function () {
           state.retryBridgeTimer = null;
@@ -297,17 +299,22 @@
       resetHUDToEmpty(convId);
     }
     var reqGen = ++state.metricsGen;
+    var appearanceGen = ++state.appearanceGen;
     var domCtxWin = detectDOMContextWindow(footer);
     var domModelLabel = detectModelTriggerLabel(footer);
     callBridge("get_metrics", {
       conversationId: convId,
       domContextWindow: domCtxWin,
-      domModelLabel: domModelLabel
+      domModelLabel: domModelLabel,
+      petHash: state.petHash || ""
     }, 12000)
       .then(function (res) {
-        if (state.unmounted || !res || reqGen !== state.metricsGen) {
-          return;
+        if (state.unmounted || !res) return;
+        // 会话推送可能先于这次查询到达；仅窗口级回复能决定此宿主的主题。
+        if (appearanceGen === state.appearanceGen) {
+          syncOctopusPreference(res);
         }
+        if (reqGen !== state.metricsGen) return;
         var resLang = pick(res, "language");
         if (resLang) {
           setHudLanguage(resLang, false);
@@ -328,9 +335,9 @@
         scheduleRenderMetrics(res);
       })
       .catch(function (err) {
-        if (state.unmounted || reqGen !== state.metricsGen) {
-          return;
-        }
+        if (state.unmounted) return;
+        if (appearanceGen === state.appearanceGen) syncOctopusPreference(null);
+        if (reqGen !== state.metricsGen) return;
         var msg = err && err.message ? String(err.message) : "";
         if ((err && err.code === "BRIDGE_DISCONNECTED") || msg === "请求 Studio 后端超时" || msg === tHud("errBridgeTimeout") || msg === tHud("errBridgeNotReady")) {
           sanitizeMetricsOnBridgeDisconnect(domModelLabel);

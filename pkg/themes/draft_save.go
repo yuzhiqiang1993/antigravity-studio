@@ -31,6 +31,7 @@ type draftManifestFile struct {
 	StudioSlug  string                            `json:"studioSlug,omitempty"`
 	Tags        []string                          `json:"tags,omitempty"`
 	I18n        map[string]model.ThemeLocaleEntry `json:"i18n,omitempty"`
+	ComposerPet *model.ThemeComposerPet           `json:"composerPet,omitempty"`
 }
 
 // IsPureThemePluginDir 判断目标插件目录是否仅为纯主题插件（不包含 skills/agents/rules/mcp/hooks），
@@ -168,7 +169,7 @@ func SaveDraftPack(destThemesRoot, sourceDir string, req model.SaveThemePackDraf
 	if err := seedDraftAssets(stagingDir, sourceDir, req); err != nil {
 		return model.ThemePackActionResult{}, err
 	}
-	if err := writeDraftFiles(stagingDir, packID, req.Manifest, req.Variants); err != nil {
+	if err := writeDraftFiles(stagingDir, packID, req.Manifest, req.Variants, sourceDir); err != nil {
 		return model.ThemePackActionResult{}, err
 	}
 	report := ValidateDirectory(stagingDir)
@@ -293,6 +294,7 @@ func writeDraftFiles(
 	stagingDir, packID string,
 	manifest model.ThemePackManifest,
 	variants []model.EditableThemeVariant,
+	sourceDir string,
 ) error {
 	displayName := strings.TrimSpace(manifest.DisplayName)
 	if displayName == "" {
@@ -324,6 +326,7 @@ func writeDraftFiles(
 		StudioSlug:  studioSlug,
 		Tags:        cleanTags(manifest.Tags),
 		I18n:        SanitizeThemeI18n(manifest.I18n),
+		ComposerPet: preserveSourceComposerPet(sourceDir),
 	}
 	if strings.TrimSpace(manifest.AuthorName) != "" || strings.TrimSpace(manifest.AuthorURL) != "" {
 		pluginDoc.Author = &draftManifestAuthor{
@@ -388,6 +391,13 @@ func sanitizeVariantFileName(raw, mode string, index int, used map[string]bool) 
 	}
 	used[candidate] = true
 	return candidate
+}
+
+func preserveSourceComposerPet(sourceDir string) *model.ThemeComposerPet {
+	if strings.TrimSpace(sourceDir) == "" {
+		return nil
+	}
+	return ReadPackComposerPetRaw(sourceDir)
 }
 
 func validateDraftI18nLocales(i18n map[string]model.ThemeLocaleEntry) error {

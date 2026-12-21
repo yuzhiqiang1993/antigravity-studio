@@ -1,0 +1,217 @@
+package themes
+
+import (
+	"bytes"
+	"encoding/binary"
+	"image"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+)
+
+func makeTestPNG(t *testing.T, w, h int) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, w, h))); err != nil {
+		t.Fatalf("encode png: %v", err)
+	}
+	return buf.Bytes()
+}
+
+func makeTestWebPVP8L(w, h int) []byte {
+	buf := make([]byte, 32)
+	copy(buf[0:4], "RIFF")
+	binary.LittleEndian.PutUint32(buf[4:8], uint32(len(buf)-8))
+	copy(buf[8:12], "WEBP")
+	copy(buf[12:16], "VP8L")
+	binary.LittleEndian.PutUint32(buf[16:20], 12)
+	buf[20] = 0x2F
+	bits := uint32(w-1) | (uint32(h-1) << 14)
+	binary.LittleEndian.PutUint32(buf[21:25], bits)
+	return buf
+}
+
+func makeTestWebPVP8X(w, h int) []byte {
+	buf := make([]byte, 32)
+	copy(buf[0:4], "RIFF")
+	binary.LittleEndian.PutUint32(buf[4:8], uint32(len(buf)-8))
+	copy(buf[8:12], "WEBP")
+	copy(buf[12:16], "VP8X")
+	binary.LittleEndian.PutUint32(buf[16:20], 10)
+	mw, mh := w-1, h-1
+	buf[24], buf[25], buf[26] = byte(mw), byte(mw>>8), byte(mw>>16)
+	buf[27], buf[28], buf[29] = byte(mh), byte(mh>>8), byte(mh>>16)
+	return buf
+}
+
+func writeMinimalThemePack(t *testing.T, dir, manifestJSON string, themes map[string]string, assets map[string][]byte) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(dir, "themes"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "assets"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifestJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range themes {
+		if err := os.WriteFile(filepath.Join(dir, "themes", name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, data := range assets {
+		if err := os.WriteFile(filepath.Join(dir, "assets", name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestValidateComposerPetFormatsAndRejectsInvalid(t *testing.T) {
+	dir := t.TempDir()
+	writeMinimalThemePack(t, dir, `{"name":"pet-demo","displayName":"Pet Demo","version":"1.0.0"}`, map[string]string{
+		"light.json": `{"id":"light","mode":"light","label":"Pet Demo","seeds":{"primary":"#0ea5e9","background":"#ffffff","foreground":"#0f172a"}}`,
+	}, map[string][]byte{
+		"single-4x8.png":   makeTestPNG(t, 128, 64),
+		"dual-8x8.png":     makeTestPNG(t, 128, 128),
+		"single-vp8l.webp": makeTestWebPVP8L(128, 64),
+		"dual-vp8x.webp":   makeTestWebPVP8X(256, 256),
+		"bad-grid.png":     makeTestPNG(t, 130, 64),
+		"bad-ratio.png":    makeTestPNG(t, 128, 96),
+		"oversize.png":     bytes.Repeat([]byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}, (MaxComposerPetSpriteBytes/8)+4),
+	})
+
+	// 1. 合法 4x8 PNG + 自动推断 + 自定义色板与双语台词
+	parsed, errs, warns := loadValidatedComposerPet(dir, &model.ThemeComposerPet{
+		Version:     1,
+		Name:        "Pixel Shiba",
+		Sprite:      "assets/single-4x8.png",
+		Rendering:   "pixelated",
+		Facing:      "right",
+		DisplaySize: 46,
+		Palette: map[string]model.ThemeComposerPetPalette{
+			"light": {Water: "#c89d6c", Glint: "#d97706", Paper: "#fffbeb", Ink: "#92400e"},
+		},
+		Captions: map[string]map[string]string{
+			"zh-CN": {"idea": "汪！想到了，开干"},
+			"en":    {"idea": "Woof! On it!"},
+		},
+	})
+	if len(errs) != 0 || len(warns) != 0 || parsed == nil || parsed.light == nil || parsed.light.DualSheet || parsed.sharedURL == "" {
+		t.Fatalf("expected valid 4x8 pet, got parsed=%+v errs=%v warns=%v", parsed, errs, warns)
+	}
+
+	// 2. 合法 8x8 PNG & VP8L / VP8X WebP
+	for _, tc := range []struct {
+		file string
+		dual bool
+	}{
+		{"assets/dual-8x8.png", true},
+		{"assets/single-vp8l.webp", false},
+		{"assets/dual-vp8x.webp", true},
+	} {
+		p, e, _ := loadValidatedComposerPet(dir, &model.ThemeComposerPet{Version: 1, Sprite: tc.file})
+		if len(e) != 0 || p == nil || p.light == nil || p.light.DualSheet != tc.dual {
+			t.Fatalf("%s: unexpected result p=%+v errs=%v wantDual=%v", tc.file, p, e, tc.dual)
+		}
+	}
+
+	// 3. 各类非法输入必须全部拦截
+	cases := []struct {
+		name string
+		pet  *model.ThemeComposerPet
+		want string
+	}{
+		{"missing sprite", &model.ThemeComposerPet{Version: 1}, "必须至少提供"},
+		{"outside assets", &model.ThemeComposerPet{Version: 1, Sprite: "plugin.json"}, "assets/"},
+		{"path traversal", &model.ThemeComposerPet{Version: 1, Sprite: "assets/../../etc/passwd"}, "越界"},
+		{"non-divisible width", &model.ThemeComposerPet{Version: 1, Sprite: "assets/bad-grid.png"}, "整除"},
+		{"bad aspect ratio", &model.ThemeComposerPet{Version: 1, Sprite: "assets/bad-ratio.png"}, "标准网格"},
+		{"layout mismatch", &model.ThemeComposerPet{Version: 1, Sprite: "assets/dual-8x8.png", SheetLayout: "single-4x8"}, "single-4x8"},
+		{"oversize sprite", &model.ThemeComposerPet{Version: 1, Sprite: "assets/oversize.png"}, "体积"},
+		{"translucent palette", &model.ThemeComposerPet{
+			Version: 1, Sprite: "assets/single-4x8.png",
+			Palette: map[string]model.ThemeComposerPetPalette{"light": {Water: "#12345680"}},
+		}, "不透明 Hex"},
+		{"unsupported caption locale", &model.ThemeComposerPet{
+			Version: 1, Sprite: "assets/single-4x8.png",
+			Captions: map[string]map[string]string{"ja": {"thinking": "考え中"}},
+		}, "不支持语言"},
+		{"caption too long", &model.ThemeComposerPet{
+			Version: 1, Sprite: "assets/single-4x8.png",
+			Captions: map[string]map[string]string{"zh-CN": {"thinking": strings.Repeat("想", MaxComposerPetCaptionRunes+1)}},
+		}, "超过"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e, _ := ValidateComposerPet(dir, tc.pet)
+			if len(e) == 0 || !strings.Contains(strings.Join(e, "; "), tc.want) {
+				t.Fatalf("expected error containing %q, got %v", tc.want, e)
+			}
+		})
+	}
+}
+
+func TestResolveActiveHostComposerPetMixedAndLegacyCompat(t *testing.T) {
+	root := t.TempDir()
+	shibaDir := filepath.Join(root, "pixel-shiba-11111111")
+	writeMinimalThemePack(t, shibaDir, `{
+		"name": "pixel-shiba-11111111",
+		"displayName": "Pixel Shiba",
+		"version": "1.0.0",
+		"composerPet": {
+			"version": 1,
+			"name": "Pixel Shiba",
+			"sprite": "assets/shiba.png",
+			"facing": "right",
+			"effects": { "bubbles": false },
+			"captions": { "zh-CN": { "idea": "汪！想到了，开干" } }
+		}
+	}`, map[string]string{
+		"light.json": `{"id":"shiba-light","mode":"light","label":"Pixel Shiba Light","seeds":{"primary":"#d97706","background":"#fffbeb","foreground":"#451a03"}}`,
+		"dark.json":  `{"id":"shiba-dark","mode":"dark","label":"Pixel Shiba Dark","seeds":{"primary":"#f59e0b","background":"#1c1917","foreground":"#fef3c7"}}`,
+	}, map[string][]byte{"shiba.png": makeTestPNG(t, 128, 64)})
+
+	studioLegacyDir := filepath.Join(root, "antigravity-studio-4a215d63")
+	writeMinimalThemePack(t, studioLegacyDir, `{
+		"name": "antigravity-studio-4a215d63",
+		"studioUid": "yuzhiqiang1993/antigravity-studio",
+		"version": "1.1.0"
+	}`, map[string]string{
+		"dark.json": `{"id":"studio-dark","mode":"dark","label":"Antigravity Studio","seeds":{"primary":"#38bdf8","background":"#0b192c","foreground":"#e2f2ff"}}`,
+	}, nil)
+
+	// 1. 同一宠物主题双模式激活 -> SharedSprite 去重，不重复写两份 base64
+	both, watched := ResolveActiveHostComposerPet(root, HostActiveThemeState{
+		ActiveLightPreset: "Pixel Shiba Light",
+		ActiveDarkPreset:  "Pixel Shiba Dark",
+	})
+	if both == nil || both.Mode != "both" || both.Hash == "" || !strings.HasPrefix(both.SharedSprite, "data:image/png;base64,") {
+		t.Fatalf("expected shared sprite pet, got %+v", both)
+	}
+	if both.Light == nil || both.Dark == nil || both.Light.SpriteDataURL != "" || both.Dark.SpriteDataURL != "" {
+		t.Fatalf("slots should share top-level sprite without duplicating base64: light=%+v dark=%+v", both.Light, both.Dark)
+	}
+	if both.Light.Facing != "right" || both.Light.Bubbles || !both.Light.Ripple || len(watched) < 3 {
+		t.Fatalf("unexpected slot options or watched list: slot=%+v watched=%v", both.Light, watched)
+	}
+
+	// 2. 浅色用社区柴犬 + 深色用旧版 Studio 1.1.0 -> 混搭解析且旧版兜底 Builtin=true
+	mixed, _ := ResolveActiveHostComposerPet(root, HostActiveThemeState{
+		ActiveLightPreset: "Pixel Shiba Light",
+		ActiveDarkPreset:  "Antigravity Studio",
+	})
+	if mixed == nil || mixed.Mode != "both" || mixed.SharedSprite != "" {
+		t.Fatalf("expected distinct mixed slots without shared sprite, got %+v", mixed)
+	}
+	if mixed.Light == nil || mixed.Light.Builtin || !strings.HasPrefix(mixed.Light.SpriteDataURL, "data:image/png;base64,") {
+		t.Fatalf("expected custom shiba in light slot, got %+v", mixed.Light)
+	}
+	if mixed.Dark == nil || !mixed.Dark.Builtin || !mixed.Dark.DualSheet {
+		t.Fatalf("expected legacy builtin octopus in dark slot, got %+v", mixed.Dark)
+	}
+}

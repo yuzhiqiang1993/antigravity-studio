@@ -389,6 +389,7 @@
       }
     }
     state.topCollapsed = next;
+    if (changed) syncOctopus();
     if (state.topEl) {
       setClassFlag(state.topEl, "is-collapsed", next);
       state.topEl.setAttribute("aria-hidden", next ? "true" : "false");

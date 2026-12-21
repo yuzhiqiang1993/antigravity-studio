@@ -72,9 +72,10 @@
     var hasPerf = rootSrcKind !== "empty" && hasSnapshotFields(perfData);
     if (!hasPerf) {
       renderWithoutPerformance(e, view);
-      return;
+    } else {
+      renderPerformanceMetrics(e, view);
     }
-    renderPerformanceMetrics(e, view);
+    syncOctopus();
   }
 
   function renderWithoutPerformance(e, view) {

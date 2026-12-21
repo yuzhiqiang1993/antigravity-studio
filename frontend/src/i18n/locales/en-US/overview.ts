@@ -164,6 +164,8 @@ export const EN_OVERVIEW = {
   composerHudHeaderActive: "$count active",
   composerHudHeaderLoading: "Checking",
   composerHudHeaderBusy: "Working",
+  composerHudOctopusLabel: "Composer Pet",
+  composerHudOctopusDesc: "Shown in Antigravity App when using a theme with an interactive pet (such as Antigravity Studio).",
   composerHudOptimizeModelLabel: "Optimization Model",
   composerHudOptimizeModelDesc: "Use the default lightweight model for prompt optimization, or select a specific model.",
   composerHudOptimizeModelDefault: "Default · $model",

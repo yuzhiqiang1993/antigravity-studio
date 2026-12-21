@@ -52,6 +52,9 @@
       if (state.topEl && state.topEl.contains(target)) {
         continue;
       }
+      if (state.octopus && state.octopus.lane.contains(target)) {
+        continue;
+      }
       if (state.els && state.els.ctxPop && state.els.ctxPop.contains(target)) {
         continue;
       }
@@ -111,6 +114,10 @@
         scheduleRenderMetrics(state.metrics);
       }
     }
+    checkHostRunning(footer, conv);
+  }
+
+  function checkHostRunning(footer, conv) {
     var curHostRunning = detectHostComposerRunning(footer);
     if (curHostRunning !== state.lastHostRunning) {
       state.lastHostRunning = curHostRunning;
@@ -119,6 +126,9 @@
       }
       if (conv && !isActivelyStreamingGateway()) {
         scheduleLivePulse(curHostRunning ? 160 : 240);
+      } else if (conv && !curHostRunning && state.octopus) {
+        // 停止按钮先消失时立即核对末帧，避免等待流式快照过期。
+        requestMetrics(true);
       }
     }
   }
@@ -161,13 +171,14 @@
   }
 
   function onHostWakeRefresh() {
-    if (state.unmounted || (typeof document !== "undefined" && document.hidden)) {
+    if (state.unmounted || document.hidden) {
+      removeOctopus();
       return;
     }
     state.lastUserActiveAt = Date.now();
     syncTheme();
     checkConversationSwitch();
-    if (detectConversationId() !== "") {
+    if (state.octopusMode || detectConversationId() !== "") {
       requestMetrics(true);
     }
   }
@@ -399,6 +410,7 @@
         }
         return;
       }
+      removeOctopus();
       scheduleMount();
     });
     state.observer.observe(target, { childList: true, subtree: true });

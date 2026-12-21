@@ -1153,6 +1153,19 @@ test('model options arriving first cannot overwrite an unread HUD configuration'
   assert.deepEqual(saved, { auto_inject: true, optimize_style: 'concise', optimize_model: 'chosen' });
 });
 
+test('关闭章鱼巡游后修改模型仍保持关闭，重新开启时恢复旧版 HUD 配置格式', async () => {
+  const store = useHostCdpStore.getState();
+  let saved;
+  StudioApi.saveComposerConfig = async (cfg) => { saved = cfg; };
+  StudioService.getComposerConfig = async () => saved;
+  store.applyComposerConfig({ auto_inject: true });
+  await store.saveConfig({ hide_octopus: true });
+  await store.saveConfig({ optimize_model: 'chosen' });
+  assert.deepEqual(saved, { auto_inject: true, hide_octopus: true, optimize_style: 'concise', optimize_model: 'chosen' });
+  await store.saveConfig({ hide_octopus: false });
+  assert.deepEqual(saved, { auto_inject: true, optimize_style: 'concise', optimize_model: 'chosen' });
+});
+
 test('a written but unconfirmed config is not treated as defaults and refresh restores editing', async () => {
   const store = useHostCdpStore.getState();
   const prior = { auto_inject: true, optimize_style: 'concise', optimize_model: 'prior' };
@@ -1300,6 +1313,8 @@ test('HostComposerCdpPanelView renders host states, argv enable CTA, restart hin
     }),
   );
   assert.ok(!settingsOffHtml.includes(zhCN.composerHudManualStopHint));
+  assert.match(settingsOffHtml, /role="switch" aria-checked="true" aria-label="输入框宠物"/);
+  assert.ok(settingsOffHtml.includes(zhCN.composerHudOctopusDesc));
 
   // Verify store enableDebug marks restartNoticeHosts and clears once debug_enabled turns true
   let enabledHost = '';
@@ -1480,7 +1495,7 @@ test('HostComposerCdpHeaderControlView and HostComposerCdpDialogContent render c
     React.createElement(HostComposerCdpDialogContent, {
       statuses: injectedStatuses,
       statusesLoaded: true,
-      config: { auto_inject: true, optimize_style: 'structured', optimize_model: 'gemini-3-flash' },
+      config: { auto_inject: true, hide_octopus: true, optimize_style: 'structured', optimize_model: 'gemini-3-flash' },
       optimizeModelOptions: [
         { id: 'gemini-3-flash', display_name: 'Gemini 3 Flash', group_name: 'Gemini 3' },
       ],
@@ -1500,7 +1515,9 @@ test('HostComposerCdpHeaderControlView and HostComposerCdpDialogContent render c
   assert.ok(dialogContentHtml.includes(zhCN.composerHudAutoInjectHint));
   assert.ok(dialogContentHtml.includes(zhCN.composerHudManualStopHint));
   assert.ok(dialogContentHtml.indexOf(zhCN.composerHudAutoInjectLabel) < dialogContentHtml.indexOf(zhCN.composerHudDialogHostsSection));
-  assert.equal((dialogContentHtml.match(/role="switch"/g) ?? []).length, 1);
+  assert.equal((dialogContentHtml.match(/role="switch"/g) ?? []).length, 2);
+  assert.match(dialogContentHtml, /role="switch" aria-checked="false" aria-label="输入框宠物"/);
+  assert.ok(dialogContentHtml.includes(zhCN.composerHudOctopusDesc));
 
   const dialogOffHtml = renderToStaticMarkup(
     React.createElement(HostComposerCdpDialogContent, {

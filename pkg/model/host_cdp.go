@@ -44,6 +44,7 @@ const (
 // ComposerHUDConfig 宿主 Composer HUD 热注入与提示词优化偏好配置
 type ComposerHUDConfig struct {
 	AutoInject    bool                `json:"auto_inject"`
+	HideOctopus   bool                `json:"hide_octopus,omitempty"`
 	OptimizeStyle PromptOptimizeStyle `json:"optimize_style"`
 	OptimizeModel string              `json:"optimize_model"`
 }

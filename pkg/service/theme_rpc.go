@@ -27,8 +27,11 @@ func (s *StudioService) themeManager() *thememgr.Service {
 	if s.clientRegistry != nil {
 		svc.HTTPTransport = s.clientRegistry.GlobalTransport()
 	}
-	if s.eventBus != nil {
-		svc.EmitThemesChanged = s.eventBus.EmitThemesUpdated
+	svc.EmitThemesChanged = func() {
+		if s.eventBus != nil {
+			s.eventBus.EmitThemesUpdated()
+		}
+		s.hud.EnqueuePush(s.cdpManager, "")
 	}
 	return svc
 }
