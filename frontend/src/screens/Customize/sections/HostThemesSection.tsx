@@ -9,6 +9,7 @@ import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioInlineAlert } from '../../../components/ui/StudioInlineAlert';
 import { resolveLocalizedThemeText } from '../../../domain/theme/locale';
 import { DEFAULT_THEME_FILTERS, filterThemes, themePage, type ThemeFilters, type ThemeView } from '../../../domain/theme/gallery';
+import { THEMES_REPO_URL, THEMES_SUBMIT_URL } from '../../../domain/update/projectLinks';
 import { HostThemeCard } from '../components/HostThemeCard';
 import { HostThemesCommandBar } from '../components/HostThemesCommandBar';
 import { ThemeBatchActionBar } from '../components/ThemeBatchActionBar';
@@ -332,10 +333,8 @@ export const HostThemesSection: React.FC<{ controller: ThemeWorkbenchController 
   const isDark = useIsDarkTheme();
   const st = useHostThemesState();
   const handleRefreshAll = useRefreshThemesWithFeedback(st, controller);
-  const repoUrl = st.communityCatalog?.repository || 'https://github.com/yuzhiqiang1993/antigravity-themes';
-  const submitUrl =
-    st.communityCatalog?.submit_url ||
-    'https://github.com/yuzhiqiang1993/antigravity-themes/issues/new?template=submit-theme.yml';
+  const repoUrl = st.communityCatalog?.repository || THEMES_REPO_URL;
+  const submitUrl = st.communityCatalog?.submit_url || THEMES_SUBMIT_URL;
 
   const allUpdatableTargets = useMemo(
     () => collectAllUpdatableTargets(st.communityThemes),

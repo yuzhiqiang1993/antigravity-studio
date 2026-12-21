@@ -15,7 +15,8 @@ import (
 
 const (
 	DefaultCommunityRepoURL     = "https://github.com/yuzhiqiang1993/antigravity-themes"
-	DefaultCommunitySubmitURL   = "https://github.com/yuzhiqiang1993/antigravity-themes/issues/new?template=submit-theme.yml"
+	DefaultCommunitySubmitURL   = "https://github.com/yuzhiqiang1993/antigravity-themes/blob/main/CONTRIBUTING.md"
+	DefaultCommunitySubmitURLEN = "https://github.com/yuzhiqiang1993/antigravity-themes/blob/main/CONTRIBUTING.en.md"
 	EnvCommunityRegistryBaseURL = "ANTIGRAVITY_THEMES_REGISTRY_BASE_URL"
 
 	maxCommunityRegistryBytes = 2 << 20
@@ -160,7 +161,7 @@ func FetchCommunityRegistry(
 
 	_, parsed, hitIndex, err := fetchRegistryFromMirrors(reqCtx, transport, bases, urls, forceRefresh)
 	if err != nil {
-		return emptyCommunityCatalog(err.Error()), nil, err
+		return emptyCommunityCatalog(err.Error(), targetLocale), nil, err
 	}
 
 	primaryBase := bases[hitIndex]
@@ -221,7 +222,7 @@ func FetchCommunityRegistry(
 
 	return model.CommunityThemeCatalog{
 		Repository:       repoURL,
-		SubmitURL:        DefaultCommunitySubmitURL,
+		SubmitURL:        resolveCommunitySubmitURL(repoURL, targetLocale),
 		SourceBase:       primaryBase,
 		GeneratedAt:      strings.TrimSpace(parsed.GeneratedAt),
 		FetchedAt:        time.Now().UTC().Format(time.RFC3339),
@@ -471,10 +472,24 @@ func buildCommunityVariants(
 	return variants
 }
 
-func emptyCommunityCatalog(errMsg string) model.CommunityThemeCatalog {
+func resolveCommunitySubmitURL(repoURL, targetLocale string) string {
+	base := strings.TrimRight(strings.TrimSpace(repoURL), "/")
+	if base == "" {
+		if isChineseLocaleTag(targetLocale) {
+			return DefaultCommunitySubmitURL
+		}
+		return DefaultCommunitySubmitURLEN
+	}
+	if isChineseLocaleTag(targetLocale) {
+		return base + "/blob/main/CONTRIBUTING.md"
+	}
+	return base + "/blob/main/CONTRIBUTING.en.md"
+}
+
+func emptyCommunityCatalog(errMsg, targetLocale string) model.CommunityThemeCatalog {
 	return model.CommunityThemeCatalog{
 		Repository: DefaultCommunityRepoURL,
-		SubmitURL:  DefaultCommunitySubmitURL,
+		SubmitURL:  resolveCommunitySubmitURL(DefaultCommunityRepoURL, targetLocale),
 		Error:      strings.TrimSpace(errMsg),
 		Themes:     []model.CommunityThemeItem{},
 	}
