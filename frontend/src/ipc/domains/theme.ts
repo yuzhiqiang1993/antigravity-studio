@@ -12,6 +12,7 @@ import type {
   ThemeCatalogSnapshot,
   ThemeExportToAppResult,
   ThemePackActionResult,
+  ThemeReactionCounts,
   ThemeValidationReport,
 } from '../../types/ipc';
 
@@ -110,6 +111,10 @@ export const themeApi = {
       };
     }
     return await StudioService.listCommunityThemes(force);
+  },
+
+  setCommunityThemeReaction: async (uid: string, kind: 'like' | 'favorite', active: boolean): Promise<ThemeReactionCounts> => {
+    return await StudioService.setCommunityThemeReaction(uid, kind, active);
   },
 
   installCommunityTheme: async (themeID: string): Promise<ThemePackActionResult> => {

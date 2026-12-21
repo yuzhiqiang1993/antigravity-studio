@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -449,7 +450,24 @@ func TestServiceCloudLiveStatsReportAndAnnouncements(t *testing.T) {
 			_, _ = w.Write(archiveBytes)
 		case "/api/v1/themes/stats":
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"total_installs":128,"themes":{"` + uid + `":128}}`))
+			_, _ = w.Write([]byte(`{"total_installs":128,"themes":{"` + uid + `":128},"reactions":{"` + uid + `":{"likes":4,"favorites":2,"revision":8}}}`))
+		case "/api/v1/themes/reaction":
+			var vote struct {
+				UID       string `json:"uid"`
+				InstallID string `json:"install_id"`
+				Kind      string `json:"kind"`
+				Active    *bool  `json:"active"`
+			}
+			if json.NewDecoder(r.Body).Decode(&vote) != nil || r.Method != http.MethodPost || vote.UID != uid ||
+				!strings.HasPrefix(vote.InstallID, "st-") || vote.Active == nil {
+				t.Error("invalid theme reaction request")
+				http.Error(w, "bad request", http.StatusBadRequest)
+				return
+			}
+			if vote.Kind == "favorite" {
+				w.WriteHeader(http.StatusTooManyRequests)
+			}
+			_, _ = w.Write([]byte(`{"uid":"` + uid + `","reactions":{"likes":3,"favorites":2,"revision":9}}`))
 		case "/api/v1/themes/install":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"uid":"` + uid + `","counted":true,"installs":129}`))
@@ -483,6 +501,25 @@ func TestServiceCloudLiveStatsReportAndAnnouncements(t *testing.T) {
 	cat := mgr.ListCommunityThemes(true)
 	if len(cat.Themes) != 1 || cat.Themes[0].Downloads != 128 {
 		t.Fatalf("expected live downloads 128 merged into catalog, got %+v", cat.Themes)
+	}
+	if counts := cat.Themes[0].Reactions; counts == nil || counts.Likes != 4 || counts.Favorites != 2 {
+		t.Fatalf("missing reactions: %+v", counts)
+	}
+	if _, err := mgr.SetCommunityThemeReaction("local/private", "like", true); err == nil {
+		t.Fatal("unknown local theme must stay private")
+	}
+	if _, err := mgr.SetCommunityThemeReaction(uid, "favorite", true); err == nil {
+		t.Fatal("HTTP 429 must not be accepted as a successful reaction")
+	}
+	counts, err := mgr.SetCommunityThemeReaction(uid, "like", false)
+	if err != nil || counts.Likes != 3 || counts.Revision != 9 {
+		t.Fatalf("cancel reaction: %+v %v", counts, err)
+	}
+	for _, force := range []bool{false, true} {
+		updated := mgr.ListCommunityThemes(force)
+		if got := updated.Themes[0].Reactions; got == nil || *got != counts {
+			t.Fatalf("stale stats after cancel (force=%t): %+v", force, got)
+		}
 	}
 	if len(cat.Contributors) != 1 || cat.Contributors[0].Downloads != 128 || cat.Contributors[0].Score != 228 {
 		t.Fatalf("expected contributor leaderboard recomputed from live stats, got %+v", cat.Contributors)
