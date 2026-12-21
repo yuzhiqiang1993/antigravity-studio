@@ -1,5 +1,6 @@
 import { isMyGo } from 'mygo-runtime';
 import { StudioService } from '../../mygo';
+import { THEMES_REPO_URL, THEMES_SUBMIT_URL } from '../../domain/update/projectLinks';
 import type {
   ActiveThemePayload,
   AppConfig,
@@ -105,8 +106,8 @@ export const themeApi = {
   listCommunityThemes: async (force = false): Promise<CommunityThemeCatalog> => {
     if (!isMyGo()) {
       return {
-        repository: 'https://github.com/yuzhiqiang1993/antigravity-themes',
-        submit_url: 'https://github.com/yuzhiqiang1993/antigravity-themes/issues/new?template=submit-theme.yml',
+        repository: THEMES_REPO_URL,
+        submit_url: THEMES_SUBMIT_URL,
         themes: [],
       };
     }
