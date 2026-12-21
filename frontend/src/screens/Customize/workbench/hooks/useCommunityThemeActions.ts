@@ -13,7 +13,7 @@ function readError(err: unknown): string {
 
 /** 社区主题广场动作：按需拉取安装、在线预览编辑与外链打开。 */
 export function useCommunityThemeActions(setBusyKey: (k: string | null) => void) {
-  const { t, s } = useTranslation();
+  const { t } = useTranslation();
 
   const installCommunityTheme = useCallback(
     async (item: CommunityThemeItem) => {
@@ -24,14 +24,14 @@ export function useCommunityThemeActions(setBusyKey: (k: string | null) => void)
         const store = useThemeWorkbenchStore.getState();
         await store.fetchCatalog({ syncCommunity: false });
         await store.refreshCommunityIfLoaded();
-        notify.success(s.hostThemeInstallSuccess);
+        notify.success(t(item.has_update ? 'hostThemeUpdateSuccess' : 'hostThemeInstallSuccess'));
       } catch (err) {
-        notify.error(t('hostThemeInstallFailed', { error: readError(err) }));
+        notify.error(t(item.has_update ? 'hostThemeUpdateFailed' : 'hostThemeInstallFailed', { error: readError(err) }));
       } finally {
         setBusyKey(null);
       }
     },
-    [s.hostThemeInstallSuccess, setBusyKey, t],
+    [setBusyKey, t],
   );
 
   const previewCommunityTheme = useCallback(
