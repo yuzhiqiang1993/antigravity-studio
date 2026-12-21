@@ -3,6 +3,7 @@ package thememgr
 import (
 	"context"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -43,25 +44,60 @@ func (s *Service) reportCommunityInstallAsync(uid, packID string) {
 	installID := s.anonymousInstallID()
 	transport := s.HTTPTransport
 	baseCtx := s.opContext()
-	done := make(chan struct{})
+	done := make(chan int64, 1)
 	go func() {
-		defer close(done)
-		themes.ReportCommunityThemeInstall(baseCtx, transport, uid, packID, installID)
+		done <- themes.ReportCommunityThemeInstall(baseCtx, transport, uid, packID, installID)
 	}()
-	// 最多短暂等待上报落库（东京节点约 50~150ms），使随后的列表刷新立即呈现最新安装数；超时不阻塞安装返回。
+	// 最多短暂等待上报落库（东京节点约 50~150ms），拿到最新安装数后原地更新缓存，
+	// 绝不清空已强刷到的 registry 索引缓存，避免批量/连续更新中途回退到滞后 CDN 旧版本。
 	timer := time.NewTimer(1200 * time.Millisecond)
 	defer timer.Stop()
 	select {
-	case <-done:
+	case installs := <-done:
+		if installs > 0 {
+			applyCommunityInstallCountToCache(uid, installs)
+		}
 	case <-timer.C:
 	}
-	invalidateCommunityCache()
 }
 
-func invalidateCommunityCache() {
+func applyCommunityInstallCountToCache(uid string, installs int64) {
+	normUID := themes.NormalizeThemeUID(uid)
+	if normUID == "" || installs <= 0 {
+		return
+	}
 	communityCacheMu.Lock()
-	communityCache.fetchedAt = time.Time{}
-	communityCacheMu.Unlock()
+	defer communityCacheMu.Unlock()
+	if len(communityCache.catalog.Themes) == 0 {
+		return
+	}
+	if communityCache.catalog.LiveDownloads == nil {
+		communityCache.catalog.LiveDownloads = make(map[string]int64, 1)
+	}
+	if installs > communityCache.catalog.LiveDownloads[normUID] {
+		communityCache.catalog.LiveDownloads[normUID] = installs
+	}
+	liveStats := map[string]int64{normUID: installs}
+	communityCache.catalog.Contributors = themes.MergeCommunityThemeStats(
+		communityCache.catalog.Themes,
+		communityCache.catalog.Contributors,
+		liveStats,
+	)
+	for i := range communityCache.catalog.Themes {
+		item := communityCache.catalog.Themes[i]
+		if themes.NormalizeThemeUID(item.UID) != normUID {
+			continue
+		}
+		if rec, ok := communityCache.records[strings.ToLower(item.ID)]; ok {
+			rec.Item.Downloads = item.Downloads
+			communityCache.records[strings.ToLower(item.ID)] = rec
+		}
+		if rec, ok := communityCache.records[normUID]; ok {
+			rec.Item.Downloads = item.Downloads
+			communityCache.records[normUID] = rec
+		}
+		break
+	}
 }
 
 // GetStudioAnnouncements 按当前应用版本、操作系统与语言拉取生效的系统公告（带 5 分钟缓存，离线返回空）。

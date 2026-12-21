@@ -47,7 +47,7 @@ func (s *Service) InstallCommunityTheme(themeID string) (model.ThemePackActionRe
 	if lookupKey == "" {
 		return model.ThemePackActionResult{}, fmt.Errorf("无效的社区主题 ID %q", themeID)
 	}
-	rec, err := s.resolveCommunityRecord(lookupKey)
+	rec, err := s.resolveCommunityRecordForInstall(lookupKey)
 	if err != nil {
 		return model.ThemePackActionResult{}, err
 	}
@@ -82,6 +82,61 @@ func (s *Service) PreviewCommunityTheme(themeID string) (model.EditableThemePack
 		rec,
 		s.studioLocaleTag(),
 	)
+}
+
+func (s *Service) resolveCommunityRecordForInstall(cleanID string) (themes.CommunityRegistryRecord, error) {
+	studioLocale := s.studioLocaleTag()
+	forced := false
+	_, records, err := s.loadCommunityRegistry(false, studioLocale)
+	rec, ok := records[cleanID]
+	if !ok {
+		forced = true
+		_, records, err = s.loadCommunityRegistry(true, studioLocale)
+		if err != nil {
+			return themes.CommunityRegistryRecord{}, err
+		}
+		rec, ok = records[cleanID]
+		if !ok {
+			return themes.CommunityRegistryRecord{}, fmt.Errorf("社区主题广场中未找到 %q", cleanID)
+		}
+	}
+
+	installed, hasInstalled := s.findInstalledCommunityPack(rec.Item)
+	if hasInstalled && themes.CompareThemeVersions(rec.Item.Version, installed.Version) <= 0 && !forced {
+		// 本机已安装且当前缓存未体现更高版本时，主动强刷一次源站，避免缓存滞后导致把旧版本覆盖安装成“更新成功”。
+		if _, freshRecords, refreshErr := s.loadCommunityRegistry(true, studioLocale); refreshErr == nil {
+			if freshRec, exists := freshRecords[cleanID]; exists {
+				rec = freshRec
+			}
+		}
+	}
+	if hasInstalled && themes.CompareThemeVersions(rec.Item.Version, installed.Version) < 0 {
+		return themes.CommunityRegistryRecord{}, fmt.Errorf(
+			"社区镜像尚未同步最新版本（当前镜像为 v%s，本机已安装 v%s），已拒绝降级覆盖",
+			rec.Item.Version,
+			installed.Version,
+		)
+	}
+	return rec, nil
+}
+
+func (s *Service) findInstalledCommunityPack(item model.CommunityThemeItem) (model.ThemePackSummary, bool) {
+	if s.Paths == nil {
+		return model.ThemePackSummary{}, false
+	}
+	pluginPacks, _ := themes.ScanRoot(s.Paths.AntigravityPluginsDir(), model.ThemeSourceAntigravityPlugin)
+	if len(pluginPacks) == 0 {
+		return model.ThemePackSummary{}, false
+	}
+	installedByUID := make(map[string]model.ThemePackSummary, len(pluginPacks))
+	installedByPackID := make(map[string]model.ThemePackSummary, len(pluginPacks))
+	for _, p := range pluginPacks {
+		installedByPackID[strings.ToLower(p.PackID)] = p
+		if uid := themes.NormalizeThemeUID(p.UID); uid != "" {
+			installedByUID[uid] = p
+		}
+	}
+	return themes.FindInstalledCommunityPack(item, installedByUID, installedByPackID)
 }
 
 func (s *Service) resolveCommunityRecord(cleanID string) (themes.CommunityRegistryRecord, error) {
@@ -125,18 +180,61 @@ func (s *Service) loadCommunityRegistry(
 		return catalog, nil, err
 	}
 
+	catalog, records = commitCommunityCache(cacheKey, catalog, records)
+	if s.Paths != nil {
+		s.backfillInstalledI18nFromCommunity(catalog.Themes)
+	}
+	return catalog, records, nil
+}
+
+// commitCommunityCache 带单调新鲜度保护地写入内存缓存：若同源缓存中已有 generated_at 更新的索引，
+// 则拒绝被滞后的 CDN 响应倒灌覆盖，仅顺带合并最新实时安装数。
+func commitCommunityCache(
+	cacheKey string,
+	catalog model.CommunityThemeCatalog,
+	records map[string]themes.CommunityRegistryRecord,
+) (model.CommunityThemeCatalog, map[string]themes.CommunityRegistryRecord) {
 	communityCacheMu.Lock()
+	defer communityCacheMu.Unlock()
+
+	if communityCache.key == cacheKey && isCommunityCatalogOlder(catalog, communityCache.catalog) {
+		if len(catalog.LiveDownloads) > 0 {
+			if communityCache.catalog.LiveDownloads == nil {
+				communityCache.catalog.LiveDownloads = make(map[string]int64, len(catalog.LiveDownloads))
+			}
+			for uid, cnt := range catalog.LiveDownloads {
+				if cnt > communityCache.catalog.LiveDownloads[uid] {
+					communityCache.catalog.LiveDownloads[uid] = cnt
+				}
+			}
+			communityCache.catalog.Contributors = themes.MergeCommunityThemeStats(
+				communityCache.catalog.Themes,
+				communityCache.catalog.Contributors,
+				communityCache.catalog.LiveDownloads,
+			)
+		}
+		return cloneCommunityCatalog(communityCache.catalog), communityCache.records
+	}
+
 	communityCache = communityCacheEntry{
 		key:       cacheKey,
 		fetchedAt: time.Now(),
 		catalog:   cloneCommunityCatalog(catalog),
 		records:   records,
 	}
-	communityCacheMu.Unlock()
-	if s.Paths != nil {
-		s.backfillInstalledI18nFromCommunity(catalog.Themes)
+	return catalog, records
+}
+
+func isCommunityCatalogOlder(candidate, existing model.CommunityThemeCatalog) bool {
+	if len(existing.Themes) == 0 {
+		return false
 	}
-	return catalog, records, nil
+	candTS, okCand := themes.ParseRegistryGeneratedAt(candidate.GeneratedAt)
+	existTS, okExist := themes.ParseRegistryGeneratedAt(existing.GeneratedAt)
+	if !okCand || !okExist {
+		return false
+	}
+	return candTS.Before(existTS)
 }
 
 // backfillInstalledI18nFromCommunity 利用刚拉取到的社区索引，为本机已安装但尚缺 i18n 块的早期纯主题插件

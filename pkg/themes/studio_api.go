@@ -38,6 +38,10 @@ type studioThemeInstallPayload struct {
 	InstallID string `json:"install_id,omitempty"`
 }
 
+type studioThemeInstallResp struct {
+	Installs int64 `json:"installs"`
+}
+
 type studioTelemetryPingPayload struct {
 	InstallID  string `json:"install_id"`
 	AppVersion string `json:"app_version"`
@@ -156,21 +160,32 @@ func MergeCommunityThemeStats(
 	return recomputed
 }
 
-// ReportCommunityThemeInstall 在社区主题安装成功后静默上报安装计数（按 uid 与匿名 installID 去重）。
-func ReportCommunityThemeInstall(ctx context.Context, transport http.RoundTripper, uid, packID, installID string) {
+// ReportCommunityThemeInstall 在社区主题安装成功后静默上报安装计数（按 uid 与匿名 installID 去重），
+// 成功且服务端返回最新累计安装数时返回该数值，失败或未返回时返回 0。
+func ReportCommunityThemeInstall(ctx context.Context, transport http.RoundTripper, uid, packID, installID string) int64 {
 	base := StudioAPIBaseURL()
 	normUID := NormalizeThemeUID(uid)
 	if base == "" || normUID == "" {
-		return
+		return 0
 	}
 	payload := studioThemeInstallPayload{
 		UID:       normUID,
 		PackID:    SanitizePackID(packID),
 		InstallID: strings.TrimSpace(installID),
 	}
-	if raw, err := json.Marshal(payload); err == nil {
-		_ = postStudioJSON(ctx, transport, base+"/api/v1/themes/install", raw)
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return 0
 	}
+	body, err := postStudioJSON(ctx, transport, base+"/api/v1/themes/install", raw)
+	if err != nil || len(body) == 0 {
+		return 0
+	}
+	var parsed studioThemeInstallResp
+	if json.Unmarshal(body, &parsed) == nil && parsed.Installs > 0 {
+		return parsed.Installs
+	}
+	return 0
 }
 
 // SendTelemetryPing 发送匿名装机/日活心跳（仅版本、平台、架构与语言，不含任何账号或隐私数据）。
@@ -192,7 +207,8 @@ func SendTelemetryPing(ctx context.Context, transport http.RoundTripper, install
 	if err != nil {
 		return err
 	}
-	return postStudioJSON(ctx, transport, base+"/api/v1/telemetry/ping", raw)
+	_, err = postStudioJSON(ctx, transport, base+"/api/v1/telemetry/ping", raw)
+	return err
 }
 
 // FetchStudioAnnouncements 按当前版本、系统与语言拉取生效的系统公告（离线或失败时返回空切片）。
@@ -241,13 +257,13 @@ func FetchStudioAnnouncements(ctx context.Context, transport http.RoundTripper, 
 	return out
 }
 
-func postStudioJSON(ctx context.Context, transport http.RoundTripper, target string, raw []byte) error {
+func postStudioJSON(ctx context.Context, transport http.RoundTripper, target string, raw []byte) ([]byte, error) {
 	reqCtx, cancel := withDefaultTimeout(ctx, studioAPIShortTimeout)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, target, bytes.NewReader(raw))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "Antigravity-Studio/"+model.AppVersion)
@@ -255,9 +271,12 @@ func postStudioJSON(ctx context.Context, transport http.RoundTripper, target str
 	client := &http.Client{Transport: transport}
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	_, _, _ = limitio.Read(resp.Body, 4<<10)
-	return nil
+	body, _, readErr := limitio.Read(resp.Body, 4<<10)
+	if readErr != nil {
+		return nil, readErr
+	}
+	return body, nil
 }
