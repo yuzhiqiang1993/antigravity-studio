@@ -2,6 +2,44 @@
 
 本项目遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/) 语义化版本规范。
 
+## [1.25.1]
+
+### 🇨🇳 中文
+
+#### 新增与改进
+- 主题工坊支持「保存并应用」；主题广场支持点赞、收藏、组合筛选、排序与分页浏览，并支持快速选中本页未安装或有更新的主题进行批量操作。
+- 会话管理按可视区域渲染会话卡片，减少切页和长列表滚动时的卡顿。
+- 输入框宠物在打字时显示气泡提示、思考时放慢巡游速度，并在思考和输入时保持水平角度；同时支持主题声明自定义休息气泡台词。
+
+#### 修复
+- 修复统一登录下切换账号后，Antigravity App 重启仍使用旧账号的问题；切换尚未确认生效时不再误报成功，改为提示核对当前账号。
+- 修复客户端版本或官方模型目录更新时绕过「闲置账号自动刷新」开关的问题；开启时模型权限补查与定时刷新共用串行队列，按 3 至 8 秒错峰执行。
+- 修复账号可用性检测将不完整流式错误或请求 ID 片段误判为封禁或登录过期的问题，避免检测期间同号并发触发后台额度刷新；单号复核恢复后及时清除旧限制，批量跳过的账号也不再持续显示刷新动画。
+- 修复另存社区主题时丢失壁纸或宠物配置、导出旧主题包覆盖同名插件、批量更新偶发退回旧版、安装与更新提示混淆，以及主题改名后无法识别 Studio 已应用主题的问题。
+- 修复输入框宠物在打开文件、滚动页面、切换会话或从后台恢复时重置位置、丢失朝向或异常隐藏的问题。
+- 调整复制的 Antigravity CLI 升级命令，安装前先清理旧版二进制。
+
+#### 安装提醒（macOS）
+- macOS 安装或覆盖升级后若系统提示“已损坏”或“无法打开”，请在确认安装包来自官方 Release 且校验无误后，打开「终端」执行以下命令移除隔离标记：`sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
+### 🌐 English
+
+#### Added & Changed
+- Added **Save & Apply** in Theme Workbench, plus likes, favorites, combined filters, sorting, pagination, and quick selection of uninstalled or updatable themes per page in Community Themes.
+- Rendered Sessions list cards on demand within the viewport to cut tab-switching lag and keep long session lists smooth.
+- Added typing captions and slower thinking strolls for the Composer Pet, kept it level while thinking and typing, and allowed themes to customize idle sleep captions.
+
+#### Fixed
+- Fixed unified-login account switching where Antigravity App still launched with the previous account after restart, and replaced false-positive success notices with a verification prompt when a switch is not yet confirmed.
+- Made model catalog quota backfills respect the **Idle Account Auto-Refresh** toggle and share the 3–8 second staggered serial queue with scheduled polling when enabled.
+- Fixed account availability checks misclassifying incomplete streaming errors or request ID fragments as suspended or auth errors, prevented concurrent background quota refreshes for the same account during checks, cleared stale restrictions after single-account recovery, and stopped skipped accounts from spinning indefinitely.
+- Fixed Theme Workbench losing wallpaper or pet settings when saving copies of community themes, legacy exports overwriting same-named plugins, batch updates occasionally reverting to older versions, mixed install/update hints, and renamed themes failing to match the active Studio theme.
+- Fixed the Composer Pet resetting position, losing facing direction, or hiding unexpectedly when opening files, scrolling, switching conversations, or returning from the background.
+- Updated copied Antigravity CLI upgrade commands to remove the previous binary before reinstalling.
+
+#### macOS Installation Note
+- If macOS reports the app is "damaged" or "cannot be opened" after installing from a verified official release, run in Terminal: `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
 ## [1.25.0]
 
 ### 🇨🇳 中文
