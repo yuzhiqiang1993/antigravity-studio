@@ -350,7 +350,8 @@
     var activity = pet.activity;
     if (!activity) {
       if (pet.alertText) return { text: pet.alertText, sub: "", idea: false, tone: "danger" };
-      return { text: pet.typingTimer ? petCaption("typing", "octopusTyping") : "", sub: "", idea: false, tone: "" };
+      var idleText = pet.typingTimer ? petCaption("typing", "octopusTyping") : petCaption("sleep");
+      return { text: idleText, sub: "", idea: false, tone: "" };
     }
     var badge = subs.count > 0 ? tHud("octopusSubagentBadge", { count: subs.count }) : "";
     if (activity === "wait") {

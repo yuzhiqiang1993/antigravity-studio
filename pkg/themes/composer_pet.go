@@ -27,6 +27,7 @@ const (
 )
 
 var allowedComposerPetCaptionKeys = map[string]bool{
+	"sleep":        true,
 	"typing":       true,
 	"thinking":     true,
 	"deepThinking": true,
