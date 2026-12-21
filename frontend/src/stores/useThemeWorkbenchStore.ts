@@ -175,6 +175,7 @@ function cloneSnapshot(s: ThemeDraftSnapshot): ThemeDraftSnapshot {
       seeds: { ...v.seeds },
       syntax: { ...v.syntax },
       wallpapers: {
+        ...v.wallpapers,
         home: v.wallpapers.home ? { ...v.wallpapers.home } : undefined,
         chat: v.wallpapers.chat ? { ...v.wallpapers.chat } : undefined,
         chatColumn: v.wallpapers.chatColumn ? { ...v.wallpapers.chatColumn } : undefined,
@@ -244,6 +245,7 @@ function packToDraftSnapshot(pack: EditableThemePack): ThemeDraftSnapshot {
       seeds: { ...(v.seeds ?? {}) },
       syntax: { ...(v.syntax ?? {}) },
       wallpapers: {
+        ...v.wallpapers,
         home: v.wallpapers?.home ? { ...v.wallpapers.home } : undefined,
         chat: v.wallpapers?.chat ? { ...v.wallpapers.chat } : undefined,
         chatColumn: v.wallpapers?.chatColumn ? { ...v.wallpapers.chatColumn } : undefined,
@@ -251,7 +253,7 @@ function packToDraftSnapshot(pack: EditableThemePack): ThemeDraftSnapshot {
     })),
     wallpaperUrls: { ...(pack.wallpaper_urls ?? {}) },
     localWallpaperFiles: {},
-    inlineWallpapers: pack.source === 'community' ? { ...(pack.wallpaper_urls ?? {}) } : {},
+    inlineWallpapers: pack.source === 'community' ? { ...pack.wallpaper_urls, ...pack.pet_sprite_urls } : {},
   };
 }
 

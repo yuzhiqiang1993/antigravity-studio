@@ -376,6 +376,7 @@ export function serializeVariantJSON(v: EditableThemeVariant): string {
   const syntax = cleanRecord(v.syntax as Record<string, unknown>);
   if (syntax) doc.syntax = syntax;
   const wpObj: Record<string, ThemeWallpaperSpec> = {};
+  if (v.wallpapers.background?.src) wpObj.background = v.wallpapers.background;
   if (v.wallpapers.home?.src) wpObj.home = v.wallpapers.home;
   if (v.wallpapers.chat?.src) wpObj.chat = v.wallpapers.chat;
   if (v.wallpapers.chatColumn?.src) wpObj.chatColumn = v.wallpapers.chatColumn;
@@ -403,7 +404,7 @@ export function parseEditedVariantJSON(
         mode,
         seeds: parsed.seeds && typeof parsed.seeds === 'object' ? { ...parsed.seeds } : fallback.seeds,
         syntax: parsed.syntax && typeof parsed.syntax === 'object' ? { ...parsed.syntax } : {},
-        wallpapers: { home: wp.home, chat: wp.chat, chatColumn: wp.chatColumn },
+        wallpapers: { background: wp.background, home: wp.home, chat: wp.chat, chatColumn: wp.chatColumn },
       },
     };
   } catch (err) {

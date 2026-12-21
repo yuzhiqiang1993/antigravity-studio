@@ -144,6 +144,7 @@ type ThemePackManifest struct {
 	Logo        string                      `json:"logo,omitempty"`
 	Tags        []string                    `json:"tags,omitempty"`
 	I18n        map[string]ThemeLocaleEntry `json:"i18n,omitempty"`
+	ComposerPet *ThemeComposerPet           `json:"composerPet,omitempty"`
 }
 
 // ThemeSeeds 对应 /theme 规范的 Core 与 Extra 色彩种子。
@@ -382,6 +383,7 @@ type EditableThemePack struct {
 	Manifest      ThemePackManifest      `json:"manifest"`
 	Variants      []EditableThemeVariant `json:"variants"`
 	WallpaperURLs map[string]string      `json:"wallpaper_urls,omitempty"`
+	PetSpriteURLs map[string]string      `json:"pet_sprite_urls,omitempty"` // 广场预览目录释放后仍可用的精灵图
 	Warnings      []string               `json:"warnings,omitempty"`
 }
 

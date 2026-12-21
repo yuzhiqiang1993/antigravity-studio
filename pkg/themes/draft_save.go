@@ -169,7 +169,14 @@ func SaveDraftPack(destThemesRoot, sourceDir string, req model.SaveThemePackDraf
 	if err := seedDraftAssets(stagingDir, sourceDir, req); err != nil {
 		return model.ThemePackActionResult{}, err
 	}
-	if err := writeDraftFiles(stagingDir, packID, req.Manifest, req.Variants, sourceDir); err != nil {
+	if sourceDir != "" {
+		req.Manifest.ComposerPet = ReadPackComposerPetRaw(sourceDir)
+	}
+	if req.SourceType == model.ThemeSourceCommunity || (req.SourcePackID != "" && req.SourcePackID != packID) {
+		req.Manifest.UID = "local/" + packID
+		req.Manifest.Slug = packID
+	}
+	if err := writeDraftFiles(stagingDir, packID, req.Manifest, req.Variants); err != nil {
 		return model.ThemePackActionResult{}, err
 	}
 	report := ValidateDirectory(stagingDir)
@@ -294,7 +301,6 @@ func writeDraftFiles(
 	stagingDir, packID string,
 	manifest model.ThemePackManifest,
 	variants []model.EditableThemeVariant,
-	sourceDir string,
 ) error {
 	displayName := strings.TrimSpace(manifest.DisplayName)
 	if displayName == "" {
@@ -326,7 +332,7 @@ func writeDraftFiles(
 		StudioSlug:  studioSlug,
 		Tags:        cleanTags(manifest.Tags),
 		I18n:        SanitizeThemeI18n(manifest.I18n),
-		ComposerPet: preserveSourceComposerPet(sourceDir),
+		ComposerPet: manifest.ComposerPet,
 	}
 	if strings.TrimSpace(manifest.AuthorName) != "" || strings.TrimSpace(manifest.AuthorURL) != "" {
 		pluginDoc.Author = &draftManifestAuthor{
@@ -355,7 +361,9 @@ func writeDraftFiles(
 			Mode:   normalizeMode(v.Mode),
 			Seeds:  sanitizeSeeds(v.Seeds),
 			Syntax: sanitizeSyntax(v.Syntax),
+			Studio: sanitizeStudioOptions(v.Studio),
 			Wallpapers: rawThemeWallpapers{
+				Background: sanitizeWallpaperSpec(v.Wallpapers.Background),
 				Home:       sanitizeWallpaperSpec(v.Wallpapers.Home),
 				Chat:       sanitizeWallpaperSpec(v.Wallpapers.Chat),
 				ChatColumn: sanitizeWallpaperSpec(v.Wallpapers.ChatColumn),
@@ -391,13 +399,6 @@ func sanitizeVariantFileName(raw, mode string, index int, used map[string]bool) 
 	}
 	used[candidate] = true
 	return candidate
-}
-
-func preserveSourceComposerPet(sourceDir string) *model.ThemeComposerPet {
-	if strings.TrimSpace(sourceDir) == "" {
-		return nil
-	}
-	return ReadPackComposerPetRaw(sourceDir)
 }
 
 func validateDraftI18nLocales(i18n map[string]model.ThemeLocaleEntry) error {

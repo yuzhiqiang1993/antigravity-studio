@@ -419,9 +419,9 @@ func (s *Service) PreviewLocalWallpaper(filePath string) (model.PickedThemeWallp
 // SaveDraftPack 将工坊草稿原子保存至 Antigravity 插件目录或 Studio 本地主题库。
 func (s *Service) SaveDraftPack(req model.SaveThemePackDraftRequest) (model.ThemePackActionResult, error) {
 	sourceDir := ""
-	if req.SourceType != "" && req.SourcePackID != "" {
+	if req.SourceType != "" && req.SourcePackID != "" && req.SourceType != model.ThemeSourceCommunity {
 		_, dir, err := s.resolvePack(req.SourceType, req.SourcePackID, s.discoverPlugins())
-		if err != nil && strings.EqualFold(strings.TrimSpace(req.SourceType), model.ThemeSourcePreset) {
+		if err != nil {
 			return model.ThemePackActionResult{}, err
 		}
 		sourceDir = dir
