@@ -983,11 +983,16 @@ test('服务检测可用后，即使没有解封标记和事件，卡片也立�
   const account = { id: 'a', status: 'ACTIVE' };
   const old = { accountId: 'a', fetchedAt: 1, isForbidden: true, errorMessage: 'VALIDATION_REQUIRED' };
   const state = useAccountStore.getState;
-  useAccountStore.setState({ accounts: [account], quotas: { a: old } });
+  useAccountStore.setState({
+    accounts: [account], quotas: { a: old },
+    quotaRefreshStates: { a: { accountId: 'a', isRefreshing: true } },
+  });
+  StudioApi.getQuotaRefreshStates = async () => ({ a: { accountId: 'a', isRefreshing: false } });
   StudioApi.checkAccountAvailability = async () => ({ accountId: 'a', status: 'available', checkedAt: 3 });
   StudioApi.getQuotas = async () => ({ a: { accountId: 'a', fetchedAt: 2, isForbidden: false } });
   StudioApi.getAccounts = async () => [account];
   await state().checkAccountAvailability('a');
+  assert.equal(state().quotaRefreshStates.a.isRefreshing, false);
   assert.equal(resolveAccountAnomaly(toUiModel(state().accounts[0]), state().quotas.a, ZH_DICT)?.kind, undefined);
 });
 

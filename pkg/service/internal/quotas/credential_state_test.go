@@ -16,6 +16,45 @@ import (
 
 func fixtureQuotaUserAgent() string { return "quota-test/1" }
 
+func TestQuotaProbeStatusAndBatchEligibility(t *testing.T) {
+	accounts, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := "TOS_VIOLATION"
+	acc := model.AccountInfo{ID: "a", Profile: model.AccountProfile{Email: "a@example.invalid"}, Status: model.AccountStatusExpired, LastErrorMessage: &msg, Tokens: model.OAuthTokens{AccessToken: "fixture"}}
+	if err := accounts.SaveAccount(acc); err != nil {
+		t.Fatal(err)
+	}
+	s := New(nil, accounts, nil, nil, nil)
+	defer s.Close()
+	if !s.syncCredentialState(model.QuotaUpdateEvent{AccountID: acc.ID, Quota: model.AccountQuotaSnapshot{IsForbidden: true, IsError: true, ErrorMessage: &msg}}) {
+		t.Fatal("401 保留 ToS 原文时漏发账号过期事件")
+	}
+	for reason, skip := range map[string]bool{"": true, "TOS_VIOLATION": true, "VALIDATION_REQUIRED": false} {
+		snap := &model.AccountQuotaSnapshot{IsForbidden: true, IneligibleReason: reason}
+		if (batchSkipReason(model.AccountInfo{Status: model.AccountStatusActive}, snap) != "") != skip {
+			t.Errorf("原因 %q 的批量跳过规则不符", reason)
+		}
+	}
+}
+
+func TestExplicitRecheckDoesNotReuseFinishedBatchProbe(t *testing.T) {
+	s := New(nil, nil, nil, nil, nil)
+	defer s.Close()
+	s.refreshMu.Lock()
+	defer s.refreshMu.Unlock()
+	batchCall, _ := s.quotaCallLocked("a", true, true, false)
+	s.refreshAll = &quotaRefreshBatch{probe: true, calls: map[string]*quotaRefreshCall{"a": batchCall}}
+	if call, owner := s.quotaCallLocked("a", true, true, true); call != batchCall || owner {
+		t.Fatal("同号在途探测应复用")
+	}
+	close(batchCall.done)
+	if call, owner := s.quotaCallLocked("a", true, true, true); call == batchCall || !owner {
+		t.Fatal("批量任务尚未结束时，单号复核仍拿到已经完成的旧结论")
+	}
+}
+
 // 凭据恢复后重新拉取成功，账号必须从 EXPIRED 回到 ACTIVE，并清除失效原因。
 func TestQuotaSuccessClearsExpiredStatus(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {

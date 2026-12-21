@@ -136,6 +136,14 @@ func (s *Service) quotaCallLocked(accountID string, probe, forceProbe, explicit 
 		if call == nil || (probe && !call.probe) || (forceProbe && !call.forceProbe) || (explicit && call.skipped) {
 			return false
 		}
+		// 其余账号仍在排队时，已完成的探测不能替代用户新发起的单号复核。
+		if explicit && probe {
+			select {
+			case <-call.done:
+				return false
+			default:
+			}
+		}
 		return true
 	}
 	if call := s.refreshCalls[accountID]; canReuse(call) {

@@ -247,7 +247,7 @@ export const ZH_ACCOUNTS = {
   accountsRefreshConfirmSubmit: "开始刷新",
   accountsAvailabilityCheckingNotice: "正在检测 Antigravity 服务可用性…",
   accountsAvailabilityAvailableNotice: "$email 服务正常可用（探针模型：$modelId）",
-  accountsAvailabilityRestoredNotice: "$email 服务已恢复，已重新加入调度",
+  accountsAvailabilityRestoredNotice: "$email 的 Antigravity 服务已恢复",
   accountsAvailabilitySuspendedNotice: "$email 已被 Google 停用 Antigravity 服务（ToS 封禁），已移出调度",
   accountsAvailabilityVerificationNotice: "$email 需要先完成账号安全验证后才能使用",
   accountsAvailabilityRestrictedNotice: "$email 当前受地区或订阅许可限制：$detail",

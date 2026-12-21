@@ -233,6 +233,43 @@ func TestAvailabilityProbeExcludesConcurrentRefresh(t *testing.T) {
 	}
 }
 
+func TestAvailabilitySuspensionReasonSurvivesPlainRefresh(t *testing.T) {
+	accounts, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	acc := model.AccountInfo{ID: "reason", Profile: model.AccountProfile{Email: "reason@example.com"}, Tokens: model.OAuthTokens{AccessToken: "test"}}
+	if err := accounts.SaveAccount(acc); err != nil {
+		t.Fatal(err)
+	}
+	fetcher := NewFetcher(nil, nil, network.NewRegistry(), probeTestUserAgent)
+	first := true
+	fetcher.clientRegistry.GlobalAPIClient().Transport = quotaRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		body := `{}`
+		switch req.URL.Path {
+		case "/v1internal:loadCodeAssist":
+			body = `{"cloudaicompanionProject":"project"}`
+			if first {
+				first = false
+				body = `{"ineligibleTiers":[{"reasonCode":"TOS_VIOLATION","reasonMessage":"服务已停用"}]}`
+			}
+		case "/v1internal:fetchAvailableModels":
+			body = `{"models":{"gemini-flash":{}}}`
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+	ref := NewRefresher(fetcher, accounts, nil)
+	res, err := ref.CheckAccountAvailability(t.Context(), acc)
+	if err != nil || res.Status != model.AvailabilityProbeSuspended {
+		t.Fatalf("未识别封禁原因码 %v %v", res, err)
+	}
+	snap, err := ref.RefreshAccount(t.Context(), acc)
+	stored, _ := accounts.GetAccount(t.Context(), acc.ID)
+	if err != nil || !stored.IsSuspended() || !IsConfirmedSuspensionSnapshot(snap) || len(snap.Models) != 0 {
+		t.Fatalf("普通刷新丢失了已确认的封禁，status=%s err=%v", stored.Status, err)
+	}
+}
+
 func TestCheckAccountAvailabilityFastPathValidationRequired(t *testing.T) {
 	valBody := `{"error":{"code":403,"message":"Verify your account to continue.","status":"PERMISSION_DENIED","details":[{"reason":"VALIDATION_REQUIRED","metadata":{"validation_url":"https://accounts.google.com/v3/signin/continue?plt=xyz"}}]}}`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

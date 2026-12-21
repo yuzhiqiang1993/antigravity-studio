@@ -49,6 +49,15 @@ func (r *Refresher) fetchAndCommitWithOutcome(ctx context.Context, account model
 	if !probeVerified {
 		preserveConfirmedSuspensionState(snapshot, latestAccount, existing, hasExisting)
 	}
+	// 部分响应只在 reasonCode 给出封禁证据，账号记录只保留错误文本。
+	if snapshot.IsForbidden && model.IsAccountSuspendedMessage(snapshot.IneligibleReason) &&
+		(snapshot.ErrorMessage == nil || !model.IsAccountSuspendedMessage(*snapshot.ErrorMessage)) {
+		message := snapshot.IneligibleReason
+		if snapshot.ErrorMessage != nil && *snapshot.ErrorMessage != "" {
+			message += ": " + *snapshot.ErrorMessage
+		}
+		snapshot.ErrorMessage = &message
+	}
 	if err := r.accountStore.SaveQuotaSnapshot(account.ID, *snapshot); err != nil {
 		return snapshot, false, err
 	}
@@ -88,12 +97,17 @@ func (r *Refresher) syncSuspensionStatus(latest model.AccountInfo, snapshot *mod
 
 // 401 可能将封禁账号改为 EXPIRED 并保留 ToS 原因。实测通过后，两种旧标记都应清除。
 func (r *Refresher) restoreVerifiedAccount(account model.AccountInfo) (bool, error) {
-	if !account.IsSuspended() && !AccountNeedsReauth(account, nil) {
-		return false, nil
-	}
-	if account.Status == model.AccountStatusExpired && account.LastErrorMessage != nil &&
-		!account.IsSuspended() && !IsStoredCredentialFailure(*account.LastErrorMessage) && !model.IsTransientTokenRefreshMessage(*account.LastErrorMessage) {
-		return false, nil
+	if !account.IsSuspended() {
+		if account.Status != model.AccountStatusExpired && account.Status != model.AccountStatusError {
+			return false, nil
+		}
+		msg := account.LastErrorMessage
+		if msg == nil && account.Status != model.AccountStatusExpired {
+			return false, nil
+		}
+		if msg != nil && !IsStoredCredentialFailure(*msg) && !model.IsTransientTokenRefreshMessage(*msg) {
+			return false, nil
+		}
 	}
 	return r.accountStore.RestoreAccountStatusIfCurrent(account.ID, account.Status, account.LastErrorMessage)
 }
@@ -139,11 +153,11 @@ func AccountNeedsReauth(account model.AccountInfo, snapshot *model.AccountQuotaS
 	if account.Status == model.AccountStatusExpired {
 		return true
 	}
-	if account.Status == model.AccountStatusError && account.LastErrorMessage != nil &&
+	if account.Status == model.AccountStatusError && !account.IsSuspended() && account.LastErrorMessage != nil &&
 		IsStoredCredentialFailure(*account.LastErrorMessage) {
 		return true
 	}
-	if snapshot != nil && snapshot.IsError && snapshot.ErrorMessage != nil &&
+	if snapshot != nil && snapshot.IsError && snapshot.ErrorMessage != nil && !IsConfirmedSuspensionSnapshot(snapshot) &&
 		IsStoredCredentialFailure(*snapshot.ErrorMessage) &&
 		(account.LastRefreshedAt <= 0 || snapshot.FetchedAt <= 0 || account.LastRefreshedAt <= snapshot.FetchedAt) {
 		return true
@@ -336,6 +350,7 @@ func preserveConfirmedSuspensionState(
 		snapshot.ErrorMessage = account.LastErrorMessage
 	} else if hasExisting && IsConfirmedSuspensionSnapshot(&existing) {
 		snapshot.ErrorMessage = existing.ErrorMessage
+		snapshot.IneligibleReason = existing.IneligibleReason
 	} else {
 		return
 	}

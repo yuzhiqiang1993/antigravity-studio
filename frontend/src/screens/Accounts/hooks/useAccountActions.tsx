@@ -11,7 +11,7 @@ import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 import { copyTextToClipboard } from '../../../utils/clipboard';
 import { configSaveErrorMessage } from '../../../utils/configSave';
 import { resolveActiveHostNamesForAccount } from '../../../domain/quota/accountActivity';
-import { isAccountNeedsReauth } from '../../../domain/quota/accountAnomaly';
+import { skipBatchQuotaRefresh } from '../../../domain/quota/accountAnomaly';
 import { maskEmail, type UltraTierPreference } from '../../../domain/quota/types';
 
 interface UseAccountActionsParams {
@@ -362,7 +362,7 @@ function useQuotaRefreshActions(t: TranslateFn, isPrivacyMode: boolean) {
     const store = useAccountStore.getState();
     if (store.isRefreshingAll) return;
     const hasRefreshableAccount = store.accounts.some(
-      (account) => !isAccountNeedsReauth(account, store.quotas[account.id])
+      (account) => !skipBatchQuotaRefresh(account, store.quotas[account.id])
     );
     if (hasRefreshableAccount) {
       notify.info(t('accountsRefreshingTooltip'));

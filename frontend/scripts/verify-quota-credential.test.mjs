@@ -7,6 +7,7 @@ import {
   shouldShowPoolFilterOption,
 } from '../src/domain/quota/accountPoolRelayLogic.ts';
 import {
+  skipBatchQuotaRefresh,
   extractAppealUrl,
   extractVerificationUrl,
   resolveAccountAnomaly,
@@ -287,6 +288,16 @@ test('latest non-suspension 403 overrides stale ToS suspension and keeps verific
   assert.equal(latestSuspended?.kind, 'suspended');
   assert.equal(latestSuspended?.rawError, latestTosError);
   assert.equal(latestSuspended?.verificationUrl, latestAppealUrl);
+
+  // 403 元数据中出现 401 数字片段，不能让封禁卡片变成登录过期。
+  const withRequestId = JSON.stringify({ ...JSON.parse(latestTosError), requestId: 'req-40129' });
+  const snapshot = { isForbidden: true, errorMessage: withRequestId };
+  assert.equal(resolveAccountAnomaly({ ...suspendedAccount, lastErrorMessage: withRequestId }, snapshot, ZH_ACCOUNTS)?.kind, 'suspended');
+  assert.equal(isSnapshotCredentialExpired(snapshot), false);
+  const active = { status: 'ACTIVE' };
+  assert.equal(skipBatchQuotaRefresh(active, { isForbidden: true }), true);
+  assert.equal(skipBatchQuotaRefresh(active, { isForbidden: true, ineligibleReason: 'TOS_VIOLATION' }), true);
+  assert.equal(skipBatchQuotaRefresh(active, { isForbidden: true, ineligibleReason: 'VALIDATION_REQUIRED' }), false);
 
   // 5. extractVerificationUrl 与 extractAppealUrl 各自隔离
   assert.equal(extractVerificationUrl(latestTosError), null);

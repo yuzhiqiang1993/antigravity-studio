@@ -247,7 +247,7 @@ export const EN_ACCOUNTS = {
   accountsRefreshConfirmSubmit: "Start Refresh",
   accountsAvailabilityCheckingNotice: "Checking Antigravity service availability...",
   accountsAvailabilityAvailableNotice: "$email Antigravity service is available (probe model: $modelId)",
-  accountsAvailabilityRestoredNotice: "$email Antigravity service restored; account returned to scheduling",
+  accountsAvailabilityRestoredNotice: "Antigravity service has been restored for $email",
   accountsAvailabilitySuspendedNotice: "$email Antigravity service is suspended under Google ToS; removed from scheduling",
   accountsAvailabilityVerificationNotice: "$email requires Antigravity account verification before use",
   accountsAvailabilityRestrictedNotice: "$email is restricted by region or license: $detail",

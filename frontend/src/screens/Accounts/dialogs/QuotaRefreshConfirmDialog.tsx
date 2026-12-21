@@ -4,12 +4,8 @@ import type { AccountInfo, AccountQuotaSnapshot } from '../../../types';
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { AccountDialogOutlineButton, AccountDialogPrimaryButton } from './AccountDialogButtons';
 import { useTranslation } from '../../../i18n';
-import { isAccountNeedsReauth } from '../../../domain/quota/accountAnomaly';
-import {
-  maskEmail,
-  resolveAccountAnomaly,
-  toUiModel,
-} from '../../../domain/quota/types';
+import { needsSuspensionRecheck, skipBatchQuotaRefresh } from '../../../domain/quota/accountAnomaly';
+import { maskEmail } from '../../../domain/quota/types';
 import { useAccountViewStore } from '../../../stores/useAccountViewStore';
 
 export type QuotaRefreshConfirmTarget =
@@ -33,21 +29,18 @@ function resolveConfirmPresentation(params: {
   isPrivacyMode: boolean;
   savedBatchCheck: boolean;
   savedSingleCheck: boolean;
-  s: ReturnType<typeof useTranslation>['s'];
   t: ReturnType<typeof useTranslation>['t'];
 }) {
-  const { target, accounts, quotas, isPrivacyMode, savedBatchCheck, savedSingleCheck, s, t } = params;
+  const { target, accounts, quotas, isPrivacyMode, savedBatchCheck, savedSingleCheck, t } = params;
   const isBatch = target.mode === 'batch';
   const singleAccount = isBatch ? null : accounts.find((acc) => acc.id === target.accountId) ?? null;
   const singleIsSuspended = singleAccount
-    ? resolveAccountAnomaly(toUiModel(singleAccount), quotas[singleAccount.id], s)?.kind === 'suspended'
+    ? needsSuspensionRecheck(singleAccount, quotas[singleAccount.id])
     : false;
   let skippedCount = 0;
   if (isBatch) {
     for (const acc of accounts) {
-      const snap = quotas[acc.id];
-      const isSuspended = resolveAccountAnomaly(toUiModel(acc), snap, s)?.kind === 'suspended';
-      if (isAccountNeedsReauth(acc, snap) || isSuspended) skippedCount += 1;
+      if (skipBatchQuotaRefresh(acc, quotas[acc.id])) skippedCount += 1;
     }
   }
   const refreshableCount = Math.max(0, accounts.length - skippedCount);
@@ -147,7 +140,7 @@ export const QuotaRefreshConfirmDialog: React.FC<QuotaRefreshConfirmDialogProps>
   onConfirmSingle,
   onDismiss,
 }) => {
-  const { t, s } = useTranslation();
+  const { t } = useTranslation();
   const savedBatchCheck = useAccountViewStore((st) => st.refreshBatchCheckAvailability);
   const savedSingleCheck = useAccountViewStore((st) => st.refreshSingleCheckAvailability);
   const setSavedBatchCheck = useAccountViewStore((st) => st.setRefreshBatchCheckAvailability);
@@ -162,10 +155,9 @@ export const QuotaRefreshConfirmDialog: React.FC<QuotaRefreshConfirmDialogProps>
         isPrivacyMode,
         savedBatchCheck,
         savedSingleCheck,
-        s,
         t,
       }),
-    [accounts, isPrivacyMode, quotas, s, savedBatchCheck, savedSingleCheck, t, target],
+    [accounts, isPrivacyMode, quotas, savedBatchCheck, savedSingleCheck, t, target],
   );
   const { isBatch, singleIsSuspended, defaultChecked, checkboxDisabled, subtitle, hintText } = presentation;
   const targetKey = target.mode === 'batch' ? 'batch' : `single:${target.accountId}`;
