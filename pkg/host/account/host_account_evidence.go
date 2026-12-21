@@ -167,7 +167,11 @@ func (c *SystemCredentials) readAppCliCredentialProfile() *model.AccountProfile 
 	if err != nil {
 		return nil
 	}
-	return c.readAppCliCredentialProfileFromPath(resolveJetskiStandaloneTokenFile(home))
+	slot, err := activeCredentialSlot(home)
+	if err != nil {
+		return nil
+	}
+	return c.readAppCliCredentialProfileFromPath(slot.file(home))
 }
 
 // readAppCliCredentialProfileFromPath 读取指定共享凭据文件（测试与自定义数据目录使用）。
@@ -350,8 +354,16 @@ func findAvailableRefreshToken(email string) string {
 	if err != nil {
 		return ""
 	}
-	root, tokenObj, err := readAppCliCredential(resolveJetskiStandaloneTokenFile(home))
+	// Studio 的自动续期使用个人 OAuth 客户端。统一登录仍可显示身份，不能把它的令牌当成个人授权导入。
+	slot, err := activeCredentialSlot(home)
+	if err != nil || slot == unifiedSlot {
+		return ""
+	}
+	root, tokenObj, err := readAppCliCredential(slot.file(home))
 	if err != nil {
+		return ""
+	}
+	if unified, _ := root.Bool("unified"); unified {
 		return ""
 	}
 	target := strings.TrimSpace(email)
@@ -384,8 +396,7 @@ func findAvailableRefreshToken(email string) string {
 	return ""
 }
 
-// profileFromCredentialToken 从 JWT access/id token 中解析邮箱，用于缺少显式 email 的凭据文件。
-func profileFromCredentialToken(token string) *model.AccountProfile {
+func credentialClaims(token string) jsonwire.Object {
 	parts := strings.Split(strings.TrimSpace(token), ".")
 	if len(parts) != 3 {
 		return nil
@@ -398,6 +409,12 @@ func profileFromCredentialToken(token string) *model.AccountProfile {
 	if json.Unmarshal(decoded, &claims) != nil {
 		return nil
 	}
+	return claims
+}
+
+// profileFromCredentialToken 从 JWT access/id token 中解析邮箱，用于缺少显式 email 的凭据文件。
+func profileFromCredentialToken(token string) *model.AccountProfile {
+	claims := credentialClaims(token)
 	email, _ := claims.String("email")
 	if !model.IsValidAccountEmail(email) {
 		return nil

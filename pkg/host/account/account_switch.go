@@ -261,7 +261,8 @@ func (c *AccountSwitchCoordinator) prepareSwitchAccount(ctx context.Context, req
 	if !model.IsValidAccountEmail(account.Profile.Email) {
 		return model.AccountInfo{}, errors.New("目标账号邮箱无效，请重新授权后再切换")
 	}
-	if account.Tokens.RefreshToken != "" {
+	account.Tokens.RefreshToken = strings.TrimSpace(account.Tokens.RefreshToken)
+	if account.Tokens.RefreshToken != "" && switchCredentialSlot(account) == personalSlot {
 		token, expiry, err := c.oauthManager.RefreshAccessTokenContext(ctx, account.Tokens.RefreshToken, &account, c.clientRegistry)
 		if err == nil && strings.TrimSpace(token) != "" {
 			account.Tokens.AccessToken, account.Tokens.ExpiryTimestamp = token, expiry
@@ -287,14 +288,18 @@ func (c *AccountSwitchCoordinator) applySharedSwitchCredentials(
 	if !req.ApplyToAppCli {
 		return nil, nil
 	}
-	fileRes, _, fileRbErr := c.updateSwitchSharedFile(ctx, account)
+	var file, system SwitchOriginalState
+	defer file.clear()
+	defer system.clear()
+	fileRes, _, fileRbErr := c.updateSwitchSharedFile(ctx, account, &file)
 	report.Targets["shared_file"] = fileRes
 	if err := ctx.Err(); err != nil {
 		return fileRbErr, err
 	}
-	sysRes, sysRbErr := c.updateSwitchSystemCredential(ctx, account)
+	sysRes, sysRbErr := c.updateSwitchSystemCredential(ctx, account, &system)
 	report.Targets["system"] = sysRes
-	return errors.Join(fileRbErr, sysRbErr), nil
+	activationErr := c.activateSwitchCredentials(ctx, account, report, true, &file, &system)
+	return errors.Join(fileRbErr, sysRbErr, activationErr), ctx.Err()
 }
 
 func (c *AccountSwitchCoordinator) commitSwitchedPrimaryAccount(ctx context.Context, account model.AccountInfo, report *model.AccountSwitchReport) {
