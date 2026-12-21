@@ -54,11 +54,11 @@ func (o *OctopusTheme) Resolve(paths *store.AppDataPaths, knownHash string) *mod
 		return nil
 	}
 	if !sameFileState(o.root, rootInfo) || !sameFileState(o.config, configInfo) || !o.watchedUnchanged() {
-		pet, files := themes.ResolveActiveHostComposerPet(rootPath, themes.ReadHostActiveThemeState(configPath))
+		pet, files := themes.ResolveActiveHostComposerPet(rootPath, readHostActiveState(paths))
 		o.pet = pet
 		o.root = rootInfo
 		o.config = configInfo
-		o.watched = snapshotWatchedFiles(files)
+		o.watched = snapshotWatchedFiles(append(files, paths.HostThemeSelectionFile()))
 	}
 	if o.pet == nil {
 		return nil

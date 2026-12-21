@@ -19,11 +19,13 @@ const (
 	hostThemeModeSystemRaw = "THEME_MODE_INHERIT"
 )
 
-// HostActiveThemeState 描述从 Antigravity ~/.gemini/config/config.json 读取到的当前生效主题预设状态。
+// HostActiveThemeState 包含宿主当前预设和 Studio 应用该预设时记录的安装包 ID。
 type HostActiveThemeState struct {
 	ThemeMode         string // "light" | "dark" | "system" | ""
 	ActiveLightPreset string
 	ActiveDarkPreset  string
+	LightPackID       string
+	DarkPackID        string
 }
 
 type hostPluginThemeEntry struct {
@@ -76,17 +78,13 @@ func PackActiveHostMode(pack model.ThemePackSummary, state HostActiveThemeState)
 	if state.ActiveLightPreset == "" && state.ActiveDarkPreset == "" {
 		return ""
 	}
-	matchLight := false
-	matchDark := false
+	var matchLight, matchDark bool
 	for _, v := range pack.Themes {
-		candidates := collectVariantHostLabels(pack.I18n, v.ID, v.Mode, v.Label)
-		for _, label := range candidates {
-			if v.Mode == "light" && state.ActiveLightPreset != "" && strings.EqualFold(label, state.ActiveLightPreset) {
-				matchLight = true
-			}
-			if v.Mode == "dark" && state.ActiveDarkPreset != "" && strings.EqualFold(label, state.ActiveDarkPreset) {
-				matchDark = true
-			}
+		switch v.Mode {
+		case "light":
+			matchLight = matchLight || matchesHostVariant(pack, v, state.LightPackID, state.ActiveLightPreset)
+		case "dark":
+			matchDark = matchDark || matchesHostVariant(pack, v, state.DarkPackID, state.ActiveDarkPreset)
 		}
 	}
 	switch state.ThemeMode {
@@ -472,25 +470,21 @@ func writeJSONObjectMapAtomically(filePath string, payload map[string]json.RawMe
 	return nil
 }
 
-func collectVariantHostLabels(i18n map[string]model.ThemeLocaleEntry, variantID, mode, curLabel string) []string {
-	seen := make(map[string]bool, 4)
-	var out []string
-	add := func(s string) {
-		trimmed := strings.TrimSpace(s)
-		if trimmed == "" {
-			return
-		}
-		key := strings.ToLower(trimmed)
-		if seen[key] {
-			return
-		}
-		seen[key] = true
-		out = append(out, trimmed)
+func matchesHostVariant(pack model.ThemePackSummary, v model.ThemeVariantSummary, packID, preset string) bool {
+	if packID != "" {
+		return pack.PackID == packID
 	}
-	add(curLabel)
-	normMode := normalizeMode(mode)
-	for _, entry := range i18n {
-		add(pickLabelFromEntry(entry, variantID, normMode))
+	// 用户直接在 App 里选预设时，宿主只提供名称。
+	if preset == "" {
+		return false
 	}
-	return out
+	if strings.EqualFold(v.Label, preset) {
+		return true
+	}
+	for _, entry := range pack.I18n {
+		if strings.EqualFold(pickLabelFromEntry(entry, v.ID, v.Mode), preset) {
+			return true
+		}
+	}
+	return false
 }

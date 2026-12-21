@@ -1,21 +1,88 @@
 package thememgr
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/themes"
 )
 
-func (s *Service) readHostActiveState() themes.HostActiveThemeState {
-	if s.Paths == nil {
+var hostThemeMu sync.Mutex
+
+type hostSelection struct {
+	PackID string `json:"pack_id"`
+	Preset string `json:"preset"`
+}
+
+type hostSelections struct {
+	Light hostSelection `json:"light"`
+	Dark  hostSelection `json:"dark"`
+}
+
+func loadHostSelections(paths *store.AppDataPaths) hostSelections {
+	file := paths.HostThemeSelectionFile()
+	info, err := os.Lstat(file)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 64<<10 {
+		return hostSelections{}
+	}
+	var saved hostSelections
+	if data, err := os.ReadFile(file); err != nil || json.Unmarshal(data, &saved) != nil {
+		return hostSelections{}
+	}
+	return saved
+}
+
+func readHostActiveState(paths *store.AppDataPaths) themes.HostActiveThemeState {
+	if paths == nil {
 		return themes.HostActiveThemeState{}
 	}
-	return themes.ReadHostActiveThemeState(s.Paths.AntigravityConfigFile())
+	hostThemeMu.Lock()
+	defer hostThemeMu.Unlock()
+	state := themes.ReadHostActiveThemeState(paths.AntigravityConfigFile())
+	saved := loadHostSelections(paths)
+	// 宿主已切换预设或原包已卸载时，不能沿用 Studio 上次应用的 ID。
+	activeID := func(slot hostSelection, preset string) string {
+		if preset == "" || preset != slot.Preset || slot.PackID == "" || themes.SanitizePackID(slot.PackID) != slot.PackID {
+			return ""
+		}
+		if info, err := os.Lstat(filepath.Join(paths.AntigravityPluginsDir(), slot.PackID)); err != nil || !info.IsDir() {
+			return ""
+		}
+		return slot.PackID
+	}
+	state.LightPackID = activeID(saved.Light, state.ActiveLightPreset)
+	state.DarkPackID = activeID(saved.Dark, state.ActiveDarkPreset)
+	return state
+}
+
+func (s *Service) applyHostPack(dir, packID, mode string) (model.ThemeActivateHostResult, error) {
+	storagePath := s.resolveAppStoragePathForWrite()
+	hostThemeMu.Lock()
+	defer hostThemeMu.Unlock()
+	res, err := themes.ActivateHostThemePack(dir, packID, mode, s.Paths.AntigravityConfigFile(), storagePath)
+	if err != nil {
+		return res, err
+	}
+	saved := loadHostSelections(s.Paths)
+	if res.AppliedLightLabel != "" {
+		saved.Light = hostSelection{PackID: res.PackID, Preset: res.AppliedLightLabel}
+	}
+	if res.AppliedDarkLabel != "" {
+		saved.Dark = hostSelection{PackID: res.PackID, Preset: res.AppliedDarkLabel}
+	}
+	data, _ := json.Marshal(saved)
+	if err := store.WriteFileAtomically(s.Paths.HostThemeSelectionFile(), data, true); err != nil {
+		log.Printf("[Theme] 保存宿主主题选择失败: %v", err)
+	}
+	return res, nil
 }
 
 func (s *Service) resolveAppStoragePathForWrite() string {
@@ -60,13 +127,7 @@ func (s *Service) ActivateHostTheme(source, packID, preferredMode string) (model
 		return model.ThemeActivateHostResult{}, fmt.Errorf("未找到已安装的宿主主题插件 %q", targetPackID)
 	}
 
-	res, err := themes.ActivateHostThemePack(
-		packDir,
-		targetPackID,
-		preferredMode,
-		s.Paths.AntigravityConfigFile(),
-		s.resolveAppStoragePathForWrite(),
-	)
+	res, err := s.applyHostPack(packDir, targetPackID, preferredMode)
 	if err != nil {
 		return model.ThemeActivateHostResult{}, err
 	}
