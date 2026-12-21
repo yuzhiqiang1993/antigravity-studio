@@ -25,7 +25,7 @@ export interface AccountState {
   fetchCustomTags: () => Promise<void>;
   fetchSuppressedHostSyncEmails: () => Promise<void>;
   markHostSyncSuppressed: (email: string) => void;
-  fetchQuotas: () => Promise<void>;
+  fetchQuotas: (force?: boolean) => Promise<void>;
   fetchQuotaRefreshStates: () => Promise<void>;
   applyQuotaRefreshState: (state: QuotaRefreshState) => void;
   /** 用后端推送的最新列表直接替换本地状态，避免额外一次全量拉取 */

@@ -54,9 +54,14 @@ func (r *Refresher) fetchAndCommitWithOutcome(ctx context.Context, account model
 	}
 
 	tierSynced, _ := r.accountStore.SyncAccountTierFromQuota(account.ID, *snapshot)
-	restored := r.syncSuspensionStatus(account.ID, latestAccount, snapshot, probeVerified)
+	changed, err := r.syncSuspensionStatus(latestAccount, snapshot, probeVerified)
+	if err != nil {
+		return snapshot, false, fmt.Errorf("保存探测后的账号状态失败: %w", err)
+	}
+	restored := probeVerified && !snapshot.IsForbidden && !snapshot.IsError &&
+		(latestAccount.IsSuspended() || (hasExisting && IsConfirmedSuspensionSnapshot(&existing)))
 	r.emitQuotaUpdated(account.ID, account.Profile.Email, snapshot)
-	if restored || tierSynced {
+	if changed || tierSynced {
 		r.emitAccountStatusChanged()
 	}
 	return snapshot, restored, nil
@@ -71,16 +76,26 @@ func (r *Refresher) latestRefreshState(ctx context.Context, account model.Accoun
 	return latestAccount, existing, hasExisting
 }
 
-func (r *Refresher) syncSuspensionStatus(id string, latest model.AccountInfo, snapshot *model.AccountQuotaSnapshot, probeVerified bool) bool {
+func (r *Refresher) syncSuspensionStatus(latest model.AccountInfo, snapshot *model.AccountQuotaSnapshot, probeVerified bool) (bool, error) {
 	if snapshot.IsForbidden && snapshot.ErrorMessage != nil && IsFatalAccountProbeError(*snapshot.ErrorMessage, http.StatusForbidden) {
-		_ = r.accountStore.MarkAccountStatus(id, model.AccountStatusError, snapshot.ErrorMessage)
-		return false
+		return false, r.accountStore.MarkAccountStatus(latest.ID, model.AccountStatusError, snapshot.ErrorMessage)
 	}
-	// 只有本次实测收到成功推理证据才同步恢复 ACTIVE。
-	if !probeVerified || snapshot.IsForbidden || snapshot.IsError || latest.Status != model.AccountStatusError || !latest.IsSuspended() {
-		return false
+	if !probeVerified || snapshot.IsForbidden || snapshot.IsError {
+		return false, nil
 	}
-	return r.accountStore.MarkAccountStatus(id, model.AccountStatusActive, nil) == nil
+	return r.restoreVerifiedAccount(latest)
+}
+
+// 401 可能将封禁账号改为 EXPIRED 并保留 ToS 原因。实测通过后，两种旧标记都应清除。
+func (r *Refresher) restoreVerifiedAccount(account model.AccountInfo) (bool, error) {
+	if !account.IsSuspended() && !AccountNeedsReauth(account, nil) {
+		return false, nil
+	}
+	if account.Status == model.AccountStatusExpired && account.LastErrorMessage != nil &&
+		!account.IsSuspended() && !IsStoredCredentialFailure(*account.LastErrorMessage) && !model.IsTransientTokenRefreshMessage(*account.LastErrorMessage) {
+		return false, nil
+	}
+	return r.accountStore.RestoreAccountStatusIfCurrent(account.ID, account.Status, account.LastErrorMessage)
 }
 
 func (r *Refresher) emitQuotaUpdated(id, email string, snapshot *model.AccountQuotaSnapshot) {
