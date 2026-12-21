@@ -1,10 +1,12 @@
 import { surfaceControlBg, surfaceControlBorder } from './sessionHeaderStyles';
 import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
-import { ChevronUp, ChevronDown, Laptop } from 'lucide-react';
+import { ChevronUp, ChevronDown, Laptop, HardDrive } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { getSourceDisplayName, type SessionSourceType, type SessionUiState, type SourceCounts } from '../../../domain/session/types';
 import { computeSourceCounts, filterSessionsWithoutSource, SESSION_SOURCE_COUNTS } from '../../../domain/session/filterAndSorter';
 import { StudioSegmented } from '../../../components/ui/StudioSegmented';
+import { StudioTooltip } from '../../../components/ui/StudioTooltip';
+import { formatBytes } from '../../../utils/format';
 
 const SOURCE_TABS = [null, ...SESSION_SOURCE_COUNTS.keys()];
 
@@ -70,6 +72,59 @@ function useScopedFacets({ sessions, currentFilter, activeSourceTab, filteredSes
     const scoped = recalculate ? filterSessionsWithoutSource(sessions, currentFilter) : filteredSessions;
     return { counts: computeSourceCounts(scoped), total: scoped.length };
   }, [hasFacetFilter, recalculate, sessions, currentFilter, filteredSessions]);
+}
+
+function formatSharePercent(part: number, total: number): string {
+  if (total <= 0 || part <= 0) return '0%';
+  const raw = (part / total) * 100;
+  if (raw < 1) return '<1%';
+  return `${Math.round(raw)}%`;
+}
+
+function SessionFacetStorageSummary({ state }: { state: SessionUiState }) {
+  const { t } = useTranslation();
+  const summary = useMemo(() => {
+    let totalBytes = 0;
+    for (const s of state.sessions) totalBytes += s.sizeBytes || 0;
+    if (totalBytes <= 0) return null;
+
+    const isFiltered = state.filteredSessions.length !== state.sessions.length;
+    if (!isFiltered) {
+      const sizeText = formatBytes(totalBytes);
+      return {
+        label: t('sessionsCurrentListStorage', { size: sizeText }),
+        share: null as string | null,
+        tooltip: t('sessionsTotalStorageTooltip', { count: state.sessions.length, size: sizeText }),
+      };
+    }
+
+    let filteredBytes = 0;
+    for (const s of state.filteredSessions) filteredBytes += s.sizeBytes || 0;
+    const filteredText = formatBytes(filteredBytes);
+    const totalText = formatBytes(totalBytes);
+    return {
+      label: t('sessionsFilteredListStorage', { size: filteredText }),
+      share: filteredBytes > 0 ? formatSharePercent(filteredBytes, totalBytes) : null,
+      tooltip: t('sessionsFilteredStorageTooltip', {
+        filteredCount: state.filteredSessions.length,
+        filteredSize: filteredText,
+        totalCount: state.sessions.length,
+        totalSize: totalText,
+      }),
+    };
+  }, [state.sessions, state.filteredSessions, t]);
+
+  if (!summary) return null;
+
+  return (
+    <StudioTooltip text={summary.tooltip} delay={300} className="inline-flex shrink-0">
+      <span className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 font-mono text-[11.5px] font-medium tabular-nums text-[var(--studio-text-muted)] whitespace-nowrap cursor-default">
+        <HardDrive size={12} className="shrink-0 text-[var(--studio-icon-muted)]" />
+        <span className="text-[var(--studio-text-secondary)]">{summary.label}</span>
+        {summary.share && <span className="text-[11px] opacity-75">· {summary.share}</span>}
+      </span>
+    </StudioTooltip>
+  );
 }
 
 export function SessionSourceFacets({
@@ -139,26 +194,30 @@ export function SessionSourceFacets({
         </div>
       </div>
 
-      {/* 展开/折叠全部：仅在目录分组模式呈现于第二行右侧，避免上行切换时 36px 横向跳动 */}
-      {isGrouped && state.groups.length > 0 && (
-        <button
-          type="button"
-          onClick={onToggleAllGroups}
-          aria-label={
-            allExpanded
-              ? t('sessionsCollapseAll')
-              : t('sessionsExpandAll')
-          }
-          className={`flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11.5px] font-medium transition-colors cursor-pointer ${surfaceControlBg} ${surfaceControlBorder} text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-accent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_5%,var(--md-sys-color-surface-container-high))]`}
-        >
-          {allExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-          <span className="hidden @[600px]:inline">
-            {allExpanded
-              ? t('sessionsCollapseAll')
-              : t('sessionsExpandAll')}
-          </span>
-        </button>
-      )}
+      {/* 右侧：当前列表存储占用汇总 + 目录分组模式下的展开/折叠全部 */}
+      <div className="flex shrink-0 items-center gap-2">
+        <SessionFacetStorageSummary state={state} />
+
+        {isGrouped && state.groups.length > 0 && (
+          <button
+            type="button"
+            onClick={onToggleAllGroups}
+            aria-label={
+              allExpanded
+                ? t('sessionsCollapseAll')
+                : t('sessionsExpandAll')
+            }
+            className={`flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11.5px] font-medium transition-colors cursor-pointer ${surfaceControlBg} ${surfaceControlBorder} text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-accent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_5%,var(--md-sys-color-surface-container-high))]`}
+          >
+            {allExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+            <span className="hidden @[600px]:inline">
+              {allExpanded
+                ? t('sessionsCollapseAll')
+                : t('sessionsExpandAll')}
+            </span>
+          </button>
+        )}
+      </div>
     </div>
   );
 }

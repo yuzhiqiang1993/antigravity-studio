@@ -1,8 +1,10 @@
 import React, { useState, useCallback, useMemo } from 'react';
-import { FolderPlus } from 'lucide-react';
+import { FolderPlus, HardDrive } from 'lucide-react';
 import { PageHeader } from '../../components/layout/PageHeader';
 import { StudioButton } from '../../components/ui/StudioButton';
+import { StudioTooltip } from '../../components/ui/StudioTooltip';
 import { AnimatedCount } from '../../components/motion/AnimatedCount';
+import { formatBytes } from '../../utils/format';
 import { SessionMasterList } from './components/SessionMasterList';
 import { RenameDialog } from './dialogs/RenameDialog';
 import { MoveWorkspaceDialog } from './dialogs/MoveWorkspaceDialog';
@@ -71,6 +73,7 @@ export const SessionScreen: React.FC = () => {
   const total = uiState.sessions.length;
   const filtered = uiState.filteredSessions.length;
   const countBadge = filtered === total ? String(total) : `${filtered} / ${total}`;
+  const sizeSummary = useSessionSizeSummary(uiState.sessions, uiState.filteredSessions, t);
 
   const workspaceSessionCounts = useWorkspaceSessionCounts(uiState.sessions);
 
@@ -79,6 +82,8 @@ export const SessionScreen: React.FC = () => {
       <SessionPageHeader
         title={t('sessionsTitle')}
         countBadge={countBadge}
+        sizeBadge={sizeSummary?.badge}
+        sizeTooltip={sizeSummary?.tooltip}
         importLabel={t('sessionsImportWorkspaceAction')}
         onOpenImport={() => setShowWorkspaceImportDialog(true)}
       />
@@ -131,6 +136,39 @@ export const SessionScreen: React.FC = () => {
   );
 };
 
+function useSessionSizeSummary(
+  sessions: SessionSummary[],
+  filteredSessions: SessionSummary[],
+  t: ReturnType<typeof useSessionPageState>['t'],
+) {
+  return useMemo(() => {
+    let totalBytes = 0;
+    for (const s of sessions) totalBytes += s.sizeBytes || 0;
+    if (totalBytes <= 0) return null;
+
+    const totalText = formatBytes(totalBytes);
+    if (filteredSessions.length === sessions.length) {
+      return {
+        badge: totalText,
+        tooltip: t('sessionsTotalStorageTooltip', { count: sessions.length, size: totalText }),
+      };
+    }
+
+    let filteredBytes = 0;
+    for (const s of filteredSessions) filteredBytes += s.sizeBytes || 0;
+    const filteredText = formatBytes(filteredBytes);
+    return {
+      badge: `${filteredText} / ${totalText}`,
+      tooltip: t('sessionsFilteredStorageTooltip', {
+        filteredCount: filteredSessions.length,
+        filteredSize: filteredText,
+        totalCount: sessions.length,
+        totalSize: totalText,
+      }),
+    };
+  }, [sessions, filteredSessions, t]);
+}
+
 function useWorkspaceSessionCounts(sessions: SessionSummary[]) {
   return useMemo(() => {
     const map: Record<string, number> = {};
@@ -145,11 +183,15 @@ function useWorkspaceSessionCounts(sessions: SessionSummary[]) {
 function SessionPageHeader({
   title,
   countBadge,
+  sizeBadge,
+  sizeTooltip,
   importLabel,
   onOpenImport,
 }: {
   title: string;
   countBadge: string;
+  sizeBadge?: string;
+  sizeTooltip?: string;
   importLabel: string;
   onOpenImport?: () => void;
 }) {
@@ -158,10 +200,20 @@ function SessionPageHeader({
       title={title}
       className="-mx-4 px-4 pt-4 pb-0 sm:-mx-5 sm:px-5"
       badge={
-        <AnimatedCount
-          value={countBadge}
-          className="rounded-full bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] px-2.5 py-0.5 text-sm font-semibold tabular-nums text-[var(--studio-text-accent)]"
-        />
+        <div className="flex items-center gap-2 shrink-0">
+          <AnimatedCount
+            value={countBadge}
+            className="rounded-full bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] px-2.5 py-0.5 text-sm font-semibold tabular-nums text-[var(--studio-text-accent)]"
+          />
+          {sizeBadge && (
+            <StudioTooltip position="below" text={sizeTooltip || ''} enabled={Boolean(sizeTooltip)}>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)] bg-[var(--md-sys-color-surface-container-high)]/75 px-2.5 py-0.5 font-mono text-xs font-medium tabular-nums text-[var(--studio-text-secondary)] whitespace-nowrap cursor-default">
+                <HardDrive size={12} className="shrink-0 text-[var(--studio-icon-muted)]" />
+                <span>{sizeBadge}</span>
+              </span>
+            </StudioTooltip>
+          )}
+        </div>
       }
       actions={
         onOpenImport ? (
