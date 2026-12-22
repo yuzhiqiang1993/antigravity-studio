@@ -39,7 +39,7 @@ func ResolveActiveHostComposerPet(pluginsRoot string, state HostActiveThemeState
 	for _, name := range names {
 		dir := filepath.Join(pluginsRoot, name)
 		watched = append(watched, filepath.Join(dir, "plugin.json"))
-		pack, loadErr := loadPackDirectory(dir, model.ThemeSourceAntigravityPlugin, name)
+		pack, loadErr := loadPackDirectoryWithOptions(dir, model.ThemeSourceAntigravityPlugin, name, false)
 		if loadErr != nil || len(pack.variants) == 0 {
 			continue
 		}
@@ -124,7 +124,7 @@ func InspectActiveHostThemeForPet(pluginsRoot string, state HostActiveThemeState
 	var fallbackTheme string
 	for _, name := range names {
 		dir := filepath.Join(pluginsRoot, name)
-		pack, loadErr := loadPackDirectory(dir, model.ThemeSourceAntigravityPlugin, name)
+		pack, loadErr := loadPackDirectoryWithOptions(dir, model.ThemeSourceAntigravityPlugin, name, false)
 		if loadErr != nil || len(pack.variants) == 0 {
 			continue
 		}

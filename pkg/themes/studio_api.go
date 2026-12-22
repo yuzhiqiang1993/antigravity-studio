@@ -21,7 +21,7 @@ const (
 	DefaultStudioAPIBaseURL = "https://studio.agycockpit.com"
 	EnvStudioAPIBaseURL     = "ANTIGRAVITY_STUDIO_API_BASE_URL"
 
-	studioAPIShortTimeout = 4 * time.Second
+	studioAPIShortTimeout = 2500 * time.Millisecond
 	maxStudioStatsBytes   = 1 << 20
 	maxAnnouncementBytes  = 128 << 10
 )

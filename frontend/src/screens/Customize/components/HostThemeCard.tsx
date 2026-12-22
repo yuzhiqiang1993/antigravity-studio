@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUpCircle, ArrowUpRight, Check, Download, FolderOpen, SlidersHorizontal, Trash2 } from 'lucide-react';
 import type { CommunityThemeItem, ThemePackSummary } from '../../../types';
 import { useTranslation } from '../../../i18n';
@@ -14,6 +14,7 @@ interface HostThemeCardProps {
   pack: ThemePackSummary;
   communityUpdate?: CommunityThemeItem;
   busyKey: string | null;
+  eager?: boolean;
   selectionMode?: boolean;
   selected?: boolean;
   selectionDisabled?: boolean;
@@ -205,10 +206,27 @@ function HostCoverBadges({
   );
 }
 
+function resolveHostCoverPalette(pack: ThemePackSummary) {
+  const coverVariant =
+    pack.themes.find((t) => pack.cover_background && t.preview.background.toLowerCase() === pack.cover_background.toLowerCase()) ??
+    pack.themes.find((t) => t.mode === 'light') ??
+    pack.themes[0];
+  const preview = coverVariant?.preview;
+  const bg = pack.cover_background || preview?.background || '#0d111a';
+  return {
+    bg,
+    primary: preview?.primary || '#38bdf8',
+    fg: preview?.foreground || '#f8fafc',
+    surface: preview?.surface || '#151b29',
+    lightCover: coverVariant ? coverVariant.mode === 'light' : isLightHex(bg),
+  };
+}
+
 function ThemeArtworkCover({
   pack,
   displayTitle,
   communityUpdate,
+  eager = false,
   selectionMode,
   selected,
   selectionDisabled,
@@ -217,22 +235,23 @@ function ThemeArtworkCover({
   pack: ThemePackSummary;
   displayTitle: string;
   communityUpdate?: CommunityThemeItem;
+  eager?: boolean;
   selectionMode?: boolean;
   selected?: boolean;
   selectionDisabled?: boolean;
   onOpenExternal?: (url: string) => void;
 }) {
   const { s } = useTranslation();
-  const coverVariant =
-    pack.themes.find((t) => pack.cover_background && t.preview.background.toLowerCase() === pack.cover_background.toLowerCase()) ??
-    pack.themes.find((t) => t.mode === 'light') ??
-    pack.themes[0];
-  const preview = coverVariant?.preview;
-  const bg = pack.cover_background || preview?.background || '#0d111a';
-  const primary = preview?.primary || '#38bdf8';
-  const fg = preview?.foreground || '#f8fafc';
-  const surface = preview?.surface || '#151b29';
-  const lightCover = coverVariant ? coverVariant.mode === 'light' : isLightHex(bg);
+  const imgRef = useRef<HTMLImageElement>(null);
+  const [imgLoaded, setImgLoaded] = useState(false);
+  const coverSrc = pack.cover_data_url || '';
+
+  useLayoutEffect(() => {
+    const el = imgRef.current;
+    setImgLoaded(Boolean(coverSrc && el && el.complete && el.naturalWidth > 0));
+  }, [coverSrc]);
+
+  const { bg, primary, fg, surface, lightCover } = resolveHostCoverPalette(pack);
   const modeLabel =
     pack.has_dark && pack.has_light
       ? ''
@@ -247,13 +266,16 @@ function ThemeArtworkCover({
       className="relative h-[176px] w-full overflow-hidden border-b border-[var(--md-sys-color-outline-variant)]/55"
       style={{ backgroundColor: bg }}
     >
-      {pack.cover_data_url ? (
+      {coverSrc ? (
         <img
-          src={pack.cover_data_url}
-          loading="lazy"
+          ref={imgRef}
+          src={coverSrc}
+          loading={eager ? 'eager' : 'lazy'}
+          decoding="async"
           alt=""
           draggable={false}
-          className="h-full w-full origin-top object-cover object-top transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+          onLoad={() => setImgLoaded(true)}
+          className={`h-full w-full origin-top object-cover object-top transition-[opacity,transform] duration-300 ease-out group-hover:scale-[1.03] ${imgLoaded ? 'opacity-100' : 'opacity-0'}`}
           style={{ imageRendering: pack.cover_rendering === 'pixelated' ? 'pixelated' : 'auto' }}
         />
       ) : (
@@ -393,7 +415,7 @@ function resolveHostCardClass(selectionMode: boolean, selected: boolean, selecti
  * 宿主主题画册卡片：展示版本号、更新提示、作者直达 GitHub 与核心色板。
  */
 export const HostThemeCard: React.FC<HostThemeCardProps> = (props) => {
-  const { pack, communityUpdate, selectionMode = false, selected = false, selectionDisabled = false, onToggleSelect, onPreview, onOpenExternal } = props;
+  const { pack, communityUpdate, eager = false, selectionMode = false, selected = false, selectionDisabled = false, onToggleSelect, onPreview, onOpenExternal } = props;
   const { s, language } = useTranslation();
   const localized = resolveLocalizedThemeText(pack, language, pack.pack_id);
 
@@ -426,6 +448,7 @@ export const HostThemeCard: React.FC<HostThemeCardProps> = (props) => {
           pack={pack}
           displayTitle={localized.displayName}
           communityUpdate={communityUpdate}
+          eager={eager}
           selectionMode={selectionMode}
           selected={selected}
           selectionDisabled={selectionDisabled}

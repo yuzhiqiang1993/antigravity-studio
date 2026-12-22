@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUpCircle, ArrowUpRight, Cat, Check, Download, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react';
 import type { CommunityThemeItem } from '../../../types';
 import { useTranslation } from '../../../i18n';
@@ -14,6 +14,7 @@ import { HostThemeApplyButton, type HostThemeApplyMode } from './HostThemeApplyB
 interface CommunityThemeCardProps {
   item: CommunityThemeItem;
   busyKey: string | null;
+  eager?: boolean;
   selectionMode?: boolean;
   selected?: boolean;
   onToggleSelect?: () => void;
@@ -248,38 +249,51 @@ function resolveCoverPalette(item: CommunityThemeItem) {
   };
 }
 
+function useCommunityCoverImage(primaryUrl?: string, fallbackUrl?: string) {
+  const imgRef = useRef<HTMLImageElement>(null);
+  const [stage, setStage] = useState<'primary' | 'fallback' | 'none'>(primaryUrl ? 'primary' : 'none');
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    setStage(primaryUrl ? 'primary' : fallbackUrl ? 'fallback' : 'none');
+  }, [primaryUrl, fallbackUrl]);
+
+  const activeSrc = stage === 'primary' ? primaryUrl : stage === 'fallback' ? fallbackUrl : '';
+  useLayoutEffect(() => {
+    const el = imgRef.current;
+    setLoaded(Boolean(activeSrc && el && el.complete && el.naturalWidth > 0));
+  }, [activeSrc]);
+
+  const onError = () => {
+    if (stage === 'primary' && fallbackUrl && fallbackUrl !== primaryUrl) setStage('fallback');
+    else setStage('none');
+  };
+  return { imgRef, activeSrc, loaded, onLoad: () => setLoaded(true), onError };
+}
+
 function CommunityArtworkCover({
   item,
   displayTitle,
+  eager = false,
   selectionMode,
   selected,
   onOpenExternal,
 }: {
   item: CommunityThemeItem;
   displayTitle: string;
+  eager?: boolean;
   selectionMode?: boolean;
   selected?: boolean;
   onOpenExternal: (url: string) => void;
 }) {
   const { s } = useTranslation();
-  const [imgStage, setImgStage] = useState<'primary' | 'fallback' | 'none'>(item.cover_url ? 'primary' : 'none');
-
-  useEffect(() => {
-    setImgStage(item.cover_url ? 'primary' : item.cover_fallback_url ? 'fallback' : 'none');
-  }, [item.cover_url, item.cover_fallback_url]);
-
   const { bg, primary, fg, surface, lightCover } = resolveCoverPalette(item);
   const modeLabel =
     item.has_dark && item.has_light ? '' : item.has_light ? s.hostThemeModeLight : s.hostThemeModeDark;
-  const activeSrc = imgStage === 'primary' ? item.cover_url : imgStage === 'fallback' ? item.cover_fallback_url : '';
-
-  const handleImgError = () => {
-    if (imgStage === 'primary' && item.cover_fallback_url && item.cover_fallback_url !== item.cover_url) {
-      setImgStage('fallback');
-      return;
-    }
-    setImgStage('none');
-  };
+  const { imgRef, activeSrc, loaded: imgLoaded, onLoad, onError: handleImgError } = useCommunityCoverImage(
+    item.cover_url,
+    item.cover_fallback_url,
+  );
 
   return (
     <div
@@ -287,15 +301,24 @@ function CommunityArtworkCover({
       style={{ backgroundColor: bg }}
     >
       {activeSrc ? (
-        <img
-          src={activeSrc}
-          alt=""
-          loading="lazy"
-          draggable={false}
-          onError={handleImgError}
-          className="h-full w-full origin-top object-cover object-top transition-transform duration-500 ease-out group-hover:scale-[1.03]"
-          style={{ imageRendering: item.cover_rendering === 'pixelated' ? 'pixelated' : 'auto' }}
-        />
+        <>
+          {!imgLoaded && (
+            <div aria-hidden="true" className="studio-skeleton-shimmer pointer-events-none absolute inset-0 opacity-25" />
+          )}
+          <img
+            ref={imgRef}
+            src={activeSrc}
+            alt=""
+            loading={eager ? 'eager' : 'lazy'}
+            decoding="async"
+            fetchPriority={eager ? 'high' : undefined}
+            draggable={false}
+            onLoad={onLoad}
+            onError={handleImgError}
+            className={`h-full w-full origin-top object-cover object-top transition-[opacity,transform] duration-300 ease-out group-hover:scale-[1.03] ${imgLoaded ? 'opacity-100' : 'opacity-0'}`}
+            style={{ imageRendering: item.cover_rendering === 'pixelated' ? 'pixelated' : 'auto' }}
+          />
+        </>
       ) : (
         <div
           className="h-full w-full"
@@ -445,6 +468,7 @@ function resolveCommunityCardClass(selectionMode: boolean, selected: boolean, ac
 export const CommunityThemeCard: React.FC<CommunityThemeCardProps> = ({
   item,
   busyKey,
+  eager = false,
   selectionMode = false,
   selected = false,
   onToggleSelect,
@@ -481,6 +505,7 @@ export const CommunityThemeCard: React.FC<CommunityThemeCardProps> = ({
         <CommunityArtworkCover
           item={item}
           displayTitle={localized.displayName}
+          eager={eager}
           selectionMode={selectionMode}
           selected={selected}
           onOpenExternal={onOpenExternal}

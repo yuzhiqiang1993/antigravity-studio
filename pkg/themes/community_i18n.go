@@ -12,7 +12,7 @@ import (
 
 const (
 	maxCommunityLocalePatchBytes = 1 << 20 // 1 MiB
-	communityLocalePatchTimeout  = 5 * time.Second
+	communityLocalePatchTimeout  = 2500 * time.Millisecond
 )
 
 type rawCommunityLocalePatch struct {
@@ -89,7 +89,7 @@ func fetchCommunityLocalePatch(
 	reqCtx, cancel := withDefaultTimeout(ctx, communityLocalePatchTimeout)
 	defer cancel()
 
-	body, _, err := fetchFromMirrorsWithOptions(reqCtx, transport, urls, maxCommunityLocalePatchBytes, forceRefresh)
+	body, _, err := fetchFirstFromMirrors(reqCtx, transport, urls, maxCommunityLocalePatchBytes, forceRefresh)
 	if err != nil {
 		return nil
 	}

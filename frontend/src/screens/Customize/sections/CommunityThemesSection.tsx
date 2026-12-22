@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowUpRight, Plus, Sparkles } from 'lucide-react';
+import { ArrowUpRight, Plus, Sparkles, Star } from 'lucide-react';
 import type { CommunityThemeContributor, CommunityThemeItem, ThemePackSummary } from '../../../types';
 import { useTranslation } from '../../../i18n';
 import { StudioButton } from '../../../components/ui/StudioButton';
@@ -15,6 +15,7 @@ interface DiscoverThemesViewProps {
   installedByPackId: Map<string, ThemePackSummary>;
   contributors: CommunityThemeContributor[];
   selectedAuthorId: string | null;
+  repoUrl: string;
   submitUrl: string;
   showSubmitInvite: boolean;
   isDark: boolean;
@@ -22,6 +23,7 @@ interface DiscoverThemesViewProps {
   loading: boolean;
   errorMsg: string;
   hasFilter: boolean;
+  motionKey: string;
   batchMode: boolean;
   selectedKeys: Set<string>;
   controller: ThemeWorkbenchController;
@@ -32,11 +34,13 @@ interface DiscoverThemesViewProps {
 }
 
 function CommunitySubmitInviteCard({
+  repoUrl,
   submitUrl,
   isDark,
   onOpenExternal,
   onCreateNew,
 }: {
+  repoUrl: string;
   submitUrl: string;
   isDark: boolean;
   onOpenExternal: (url: string) => void;
@@ -63,10 +67,24 @@ function CommunitySubmitInviteCard({
         <StudioButton size="xs" variant="primary" icon={<ArrowUpRight size={12} />} onClick={() => onOpenExternal(submitUrl)}>
           {s.hostThemeSubmitCardAction}
         </StudioButton>
+        <StudioButton size="xs" variant="outlined" icon={<Star size={12} className="fill-amber-400 text-amber-500" />} onClick={() => onOpenExternal(repoUrl)}>
+          {s.hostThemeRepoStarAction}
+        </StudioButton>
         <StudioButton size="xs" variant="outlined" icon={<Plus size={12} />} onClick={() => onCreateNew(isDark ? 'dark' : 'light')}>
           {s.hostThemeCreateBtn}
         </StudioButton>
       </div>
+    </div>
+  );
+}
+
+function LeaderboardSkeleton() {
+  return (
+    <div aria-hidden="true" className="flex items-center gap-2 py-0.5">
+      <div className="studio-skeleton-shimmer h-5 w-16 shrink-0 rounded-full" />
+      <div className="studio-skeleton-shimmer h-6 w-36 shrink-0 rounded-full" />
+      <div className="studio-skeleton-shimmer h-6 w-32 shrink-0 rounded-full" />
+      <div className="studio-skeleton-shimmer h-6 w-40 shrink-0 rounded-full" />
     </div>
   );
 }
@@ -77,12 +95,42 @@ function SkeletonCards() {
       {Array.from({ length: 6 }).map((_, idx) => (
         <div
           key={`skeleton-${idx}`}
-          className="overflow-hidden rounded-2xl border border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface)]"
+          className="flex flex-col overflow-hidden rounded-2xl border border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface)] shadow-2xs"
         >
-          <div className="h-[176px] w-full animate-pulse bg-[var(--md-sys-color-surface-container)]" />
-          <div className="space-y-2.5 p-3.5">
-            <div className="h-3.5 w-3/4 animate-pulse rounded-md bg-[var(--md-sys-color-surface-container)]" />
-            <div className="h-3 w-1/2 animate-pulse rounded-md bg-[var(--md-sys-color-surface-container)]" />
+          <div className="relative h-[176px] w-full border-b border-[var(--md-sys-color-outline-variant)]/45">
+            <div className="studio-skeleton-shimmer h-full w-full" />
+            <div className="absolute right-4 bottom-3 left-4 flex items-end justify-between gap-3">
+              <div className="space-y-1.5">
+                <div className="h-4 w-28 rounded-md bg-black/10 dark:bg-white/10" />
+                <div className="h-3 w-40 rounded-md bg-black/8 dark:bg-white/8" />
+              </div>
+              <div className="h-5 w-16 rounded-full bg-black/10 dark:bg-white/10" />
+            </div>
+          </div>
+          <div className="flex flex-1 flex-col justify-between gap-3 px-3.5 py-2.5">
+            <div className="space-y-1.5 pt-0.5">
+              <div className="studio-skeleton-shimmer h-3 w-full rounded-md" />
+              <div className="studio-skeleton-shimmer h-3 w-4/5 rounded-md" />
+            </div>
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <div className="studio-skeleton-shimmer h-6 w-6 rounded-full" />
+                  <div className="studio-skeleton-shimmer h-3.5 w-24 rounded-md" />
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <div className="studio-skeleton-shimmer h-6 w-10 rounded-lg" />
+                  <div className="studio-skeleton-shimmer h-6 w-10 rounded-lg" />
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <div className="studio-skeleton-shimmer h-3.5 w-16 rounded-md" />
+                <div className="flex items-center gap-1.5">
+                  <div className="studio-skeleton-shimmer h-7 w-18 rounded-lg" />
+                  <div className="studio-skeleton-shimmer h-7 w-14 rounded-lg" />
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       ))}
@@ -94,10 +142,12 @@ function DiscoverThemesGrid({
   orderedCommunity,
   installedByPackId,
   selectedAuthorId,
+  repoUrl,
   submitUrl,
   showSubmitInvite,
   isDark,
   showSkeletons,
+  motionKey,
   batchMode,
   selectedKeys,
   controller,
@@ -107,10 +157,12 @@ function DiscoverThemesGrid({
   orderedCommunity: CommunityThemeItem[];
   installedByPackId: Map<string, ThemePackSummary>;
   selectedAuthorId: string | null;
+  repoUrl: string;
   submitUrl: string;
   showSubmitInvite: boolean;
   isDark: boolean;
   showSkeletons: boolean;
+  motionKey: string;
   batchMode: boolean;
   selectedKeys: Set<string>;
   controller: ThemeWorkbenchController;
@@ -119,8 +171,8 @@ function DiscoverThemesGrid({
 }) {
   const { language } = useTranslation();
   return (
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,308px),1fr))] gap-4">
-      {orderedCommunity.map((item) => {
+    <div key={motionKey} className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,308px),1fr))] gap-4">
+      {orderedCommunity.map((item, idx) => {
         const selKey = communityBatchKey(item);
         const { displayName } = resolveLocalizedThemeText(item, language, item.id);
         const installedPack = item.installed_in_app && item.installed_pack_id
@@ -128,37 +180,49 @@ function DiscoverThemesGrid({
           : undefined;
         const removablePack = installedPack?.can_uninstall ? installedPack : undefined;
         return (
-          <CommunityThemeCard
+          <div
             key={item.uid || item.id}
-            item={item}
-            busyKey={controller.busyKey}
-            selectionMode={batchMode}
-            selected={selectedKeys.has(selKey)}
-            onToggleSelect={() => onToggleSelect(selKey)}
-            onPreview={(target) => void controller.previewCommunityTheme(target)}
-            onInstall={(target) => void controller.installCommunityTheme(target)}
-            onActivate={(target, mode) =>
-              void controller.activateHostTheme(
-                'antigravity_plugin',
-                target.installed_pack_id || target.id,
-                displayName,
-                mode,
-              )
-            }
-            onUninstall={removablePack ? () => controller.uninstallHostTheme(removablePack) : undefined}
-            onOpenExternal={controller.openExternalUrl}
-            onFilterByAuthor={(authorId) => onSelectAuthor(selectedAuthorId === authorId ? null : authorId)}
-          />
+            className="studio-gallery-item-enter flex flex-col"
+            style={{ '--stagger-i': Math.min(idx, 11) } as React.CSSProperties}
+          >
+            <CommunityThemeCard
+              item={item}
+              busyKey={controller.busyKey}
+              eager={idx < 6}
+              selectionMode={batchMode}
+              selected={selectedKeys.has(selKey)}
+              onToggleSelect={() => onToggleSelect(selKey)}
+              onPreview={(target) => void controller.previewCommunityTheme(target)}
+              onInstall={(target) => void controller.installCommunityTheme(target)}
+              onActivate={(target, mode) =>
+                void controller.activateHostTheme(
+                  'antigravity_plugin',
+                  target.installed_pack_id || target.id,
+                  displayName,
+                  mode,
+                )
+              }
+              onUninstall={removablePack ? () => controller.uninstallHostTheme(removablePack) : undefined}
+              onOpenExternal={controller.openExternalUrl}
+              onFilterByAuthor={(authorId) => onSelectAuthor(selectedAuthorId === authorId ? null : authorId)}
+            />
+          </div>
         );
       })}
 
       {showSubmitInvite && !batchMode && !showSkeletons && (
-        <CommunitySubmitInviteCard
-          submitUrl={submitUrl}
-          isDark={isDark}
-          onOpenExternal={controller.openExternalUrl}
-          onCreateNew={controller.openBlankTheme}
-        />
+        <div
+          className="studio-gallery-item-enter flex flex-col"
+          style={{ '--stagger-i': Math.min(orderedCommunity.length, 11) } as React.CSSProperties}
+        >
+          <CommunitySubmitInviteCard
+            repoUrl={repoUrl}
+            submitUrl={submitUrl}
+            isDark={isDark}
+            onOpenExternal={controller.openExternalUrl}
+            onCreateNew={controller.openBlankTheme}
+          />
+        </div>
       )}
 
       {showSkeletons && <SkeletonCards />}
@@ -170,7 +234,7 @@ function DiscoverThemesGrid({
 export const DiscoverThemesView: React.FC<DiscoverThemesViewProps> = (props) => {
   const {
     communityThemes, installedByPackId, contributors, selectedAuthorId,
-    submitUrl, showSubmitInvite, isDark, hasAnyCommunity, loading, errorMsg, hasFilter, batchMode, selectedKeys, controller,
+    repoUrl, submitUrl, showSubmitInvite, isDark, hasAnyCommunity, loading, errorMsg, hasFilter, motionKey, batchMode, selectedKeys, controller,
     onToggleSelect, onSelectAuthor, onRetry, onResetFilters,
   } = props;
   const { s } = useTranslation();
@@ -180,13 +244,17 @@ export const DiscoverThemesView: React.FC<DiscoverThemesViewProps> = (props) => 
   return (
     <div className="space-y-2.5">
       {!batchMode && (
-        <CreatorLeaderboardBar
-          contributors={contributors}
-          selectedAuthorId={selectedAuthorId}
-          submitUrl={submitUrl}
-          onSelectAuthor={onSelectAuthor}
-          onOpenExternal={controller.openExternalUrl}
-        />
+        showSkeletons ? (
+          <LeaderboardSkeleton />
+        ) : (
+          <CreatorLeaderboardBar
+            contributors={contributors}
+            selectedAuthorId={selectedAuthorId}
+            submitUrl={submitUrl}
+            onSelectAuthor={onSelectAuthor}
+            onOpenExternal={controller.openExternalUrl}
+          />
+        )
       )}
 
       {errorMsg && (
@@ -208,10 +276,12 @@ export const DiscoverThemesView: React.FC<DiscoverThemesViewProps> = (props) => 
           orderedCommunity={communityThemes}
           installedByPackId={installedByPackId}
           selectedAuthorId={selectedAuthorId}
+          repoUrl={repoUrl}
           submitUrl={submitUrl}
           showSubmitInvite={showSubmitInvite}
           isDark={isDark}
           showSkeletons={showSkeletons}
+          motionKey={motionKey}
           batchMode={batchMode}
           selectedKeys={selectedKeys}
           controller={controller}

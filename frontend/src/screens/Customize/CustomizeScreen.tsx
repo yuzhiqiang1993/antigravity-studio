@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { FlaskConical, Monitor, Palette } from 'lucide-react';
+import { ArrowUpRight, FlaskConical, Monitor, Palette, Star } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { useConfigStore } from '../../stores/useConfigStore';
 import { useThemeWorkbenchStore } from '../../stores/useThemeWorkbenchStore';
+import { THEMES_REPO_URL } from '../../domain/update/projectLinks';
 import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
 import { StudioSegmented } from '../../components/ui/StudioSegmented';
+import { StudioTooltip } from '../../components/ui/StudioTooltip';
 import { useCustomHostPathDialog } from '../../components/host/CustomHostPathDialog';
 import { useTabContentTransition } from '../../components/motion/motionPrimitives';
 import { useThemeWorkbench } from './workbench/hooks/useThemeWorkbench';
@@ -20,12 +22,48 @@ interface CustomizeScreenProps {
   onRefresh?: () => void;
 }
 
+function ThemesRepoStarPill({
+  repoUrl,
+  onOpenExternal,
+}: {
+  repoUrl: string;
+  onOpenExternal: (url: string) => void;
+}) {
+  const { s } = useTranslation();
+  return (
+    <div data-app-region="no-drag" style={noDragStyle} className="ml-auto shrink-0">
+      <StudioTooltip text={s.hostThemeRepoStarTooltip} position="below" delay={200}>
+        <button
+          type="button"
+          onClick={() => onOpenExternal(repoUrl)}
+          className="group inline-flex h-[32px] cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--md-sys-color-outline-variant)]/85 bg-[var(--md-sys-color-surface)] px-2.5 text-[12px] font-medium text-[var(--studio-text-primary)] shadow-2xs transition-[border-color,background-color,color,transform] duration-150 hover:border-amber-500/45 hover:bg-amber-500/[0.07] active:scale-[0.98] dark:bg-[var(--md-sys-color-surface-container)] dark:hover:border-amber-400/45 dark:hover:bg-amber-400/10"
+        >
+          <Star
+            size={13}
+            className="shrink-0 fill-amber-400 text-amber-500 transition-transform duration-200 group-hover:scale-110 dark:fill-amber-300 dark:text-amber-400"
+          />
+          <span className="hidden font-mono text-[11.5px] text-[var(--studio-text-secondary)] sm:inline">
+            {s.hostThemeCommunityRepoLink}
+          </span>
+          <span aria-hidden="true" className="hidden h-3 w-px bg-[var(--md-sys-color-outline-variant)]/80 sm:inline-block" />
+          <span className="font-semibold text-amber-700 dark:text-amber-300">{s.hostThemeRepoStarAction}</span>
+          <ArrowUpRight size={12} className="shrink-0 opacity-65 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100" />
+        </button>
+      </StudioTooltip>
+    </div>
+  );
+}
+
 function HostEnhanceHeader({
   activeTab,
+  themesRepoUrl,
   onSelectTab,
+  onOpenExternal,
 }: {
   activeTab: HostEnhanceTabId;
+  themesRepoUrl: string;
   onSelectTab: (tab: HostEnhanceTabId) => void;
+  onOpenExternal: (url: string) => void;
 }) {
   const { s } = useTranslation();
   return (
@@ -55,6 +93,10 @@ function HostEnhanceHeader({
             ]}
           />
         </div>
+
+        {activeTab === 'themes' && (
+          <ThemesRepoStarPill repoUrl={themesRepoUrl} onOpenExternal={onOpenExternal} />
+        )}
       </div>
     </header>
   );
@@ -67,6 +109,7 @@ export const CustomizeScreen: React.FC<CustomizeScreenProps> = ({ onRefresh = ()
   const activeConfig = useConfigStore((st) => st.config);
   const fetchCatalog = useThemeWorkbenchStore((st) => st.fetchCatalog);
   const workbenchOpen = useThemeWorkbenchStore((st) => st.isOpen);
+  const themesRepoUrl = useThemeWorkbenchStore((st) => st.communityCatalog?.repository) || THEMES_REPO_URL;
 
   const [activeTab, setActiveTab] = useState<HostEnhanceTabId>('themes');
   const tabContentRef = useTabContentTransition<HTMLDivElement>(activeTab, HOST_ENHANCE_TAB_ORDER);
@@ -77,7 +120,8 @@ export const CustomizeScreen: React.FC<CustomizeScreenProps> = ({ onRefresh = ()
   });
 
   useEffect(() => {
-    void fetchCatalog();
+    const hasCatalog = useThemeWorkbenchStore.getState().catalog !== null;
+    void fetchCatalog({ syncCommunity: false, silent: hasCatalog });
   }, [fetchCatalog]);
 
   return (
@@ -85,7 +129,12 @@ export const CustomizeScreen: React.FC<CustomizeScreenProps> = ({ onRefresh = ()
       {workbenchOpen && <ThemeWorkbench controller={workbench} />}
       <React.Activity mode={workbenchOpen ? 'hidden' : 'visible'}>
         <div className="flex h-full flex-col overflow-hidden bg-transparent text-[var(--md-sys-color-on-background)] select-none">
-          <HostEnhanceHeader activeTab={activeTab} onSelectTab={setActiveTab} />
+          <HostEnhanceHeader
+            activeTab={activeTab}
+            themesRepoUrl={themesRepoUrl}
+            onSelectTab={setActiveTab}
+            onOpenExternal={workbench.openExternalUrl}
+          />
 
           <div ref={tabContentRef} className="@container min-h-0 flex-1 overflow-y-auto px-4 pt-3.5 pb-12 sm:px-6 lg:px-8">
             <div className="w-full">

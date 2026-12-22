@@ -12,7 +12,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/thememgr"
@@ -1011,5 +1014,67 @@ func TestInstallHostThemeFromPathLocalizesBeforeActivate(t *testing.T) {
 	state := themes.ReadHostActiveThemeState(paths.AntigravityConfigFile())
 	if state.ActiveDarkPreset != "码农进化论" {
 		t.Fatalf("expected config.json pluginThemeDark.preset to match localized label 码农进化论, got %q", state.ActiveDarkPreset)
+	}
+}
+
+func TestCommunityThemesSingleflightCoalescesConcurrentRefresh(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/registry.json" {
+			http.NotFound(w, r)
+			return
+		}
+		hits.Add(1)
+		time.Sleep(45 * time.Millisecond)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"schema_version": 2,
+			"generated_at": "2026-12-22T12:00:00Z",
+			"themes": [{
+				"id": "fast-theme",
+				"uid": "alice/fast-theme",
+				"name": "fast-theme",
+				"display_name": "Fast Theme",
+				"version": "1.0.0",
+				"has_light": true,
+				"archive_path": "dist/fast-theme.agtheme",
+				"sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+				"variants": [{"id": "fast-light", "label": "Fast Theme", "mode": "light"}]
+			}]
+		}`))
+	}))
+	defer srv.Close()
+
+	t.Setenv(themes.EnvCommunityRegistryBaseURL, srv.URL)
+	t.Setenv(themes.EnvStudioAPIBaseURL, "off")
+	paths := store.NewAppDataPaths(t.TempDir())
+	cfgStore, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr := &thememgr.Service{
+		Paths:         paths,
+		Config:        cfgStore,
+		HTTPTransport: srv.Client().Transport,
+	}
+
+	var wg sync.WaitGroup
+	results := make([]model.CommunityThemeCatalog, 2)
+	for i := range results {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			results[idx] = mgr.ListCommunityThemes(true)
+		}(i)
+	}
+	wg.Wait()
+
+	if got := hits.Load(); got != 1 {
+		t.Fatalf("expected concurrent force refreshes to coalesce into 1 upstream fetch, got %d", got)
+	}
+	for i, cat := range results {
+		if len(cat.Themes) != 1 || cat.Themes[0].ID != "fast-theme" {
+			t.Fatalf("unexpected concurrent result[%d]: %+v", i, cat)
+		}
 	}
 }
