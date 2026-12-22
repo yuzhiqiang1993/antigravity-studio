@@ -401,6 +401,52 @@ func isStudioProcess(executable string) bool {
 	return false
 }
 
+// isThirdPartyAntigravityACP 排除第三方编辑器内置的 antigravity-acp（如 Android Studio 的
+// ~/.android/studio/agent/binaries/antigravity-acp/.../antigravity acp ...），避免被误判为 Antigravity App。
+func isThirdPartyAntigravityACP(executable, commandLine string) bool {
+	for _, component := range strings.Split(executable, "/") {
+		if component == "antigravity-acp" {
+			return true
+		}
+	}
+	trimmed := strings.TrimSpace(commandLine)
+	if execToken := commandExecutable(trimmed); execToken != "" {
+		rest := strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(trimmed, `"`+execToken+`"`), `'`+execToken+`'`))
+		if rest == trimmed {
+			rest = strings.TrimSpace(strings.TrimPrefix(trimmed, execToken))
+		}
+		if fields := strings.Fields(rest); len(fields) > 0 && strings.EqualFold(fields[0], "acp") {
+			return true
+		}
+	}
+	return false
+}
+
+// isAppBundleOrphanHelper 识别 macOS 上脱离父进程（PPID=1）的 Antigravity App 同 Bundle Helper 进程
+// （如 language_server 独立进程组拉起的 sidecar Helper）。
+func isAppBundleOrphanHelper(s ProcessSnapshot) bool {
+	if s.PPID != 1 {
+		return false
+	}
+	return isAppBundleHelperExecutable(processExecutable(s))
+}
+
+func isAppBundleHelperExecutable(executable string) bool {
+	if executable == "" || isStudioProcess(executable) {
+		return false
+	}
+	for _, marker := range []string{
+		"/antigravity.app/contents/frameworks/antigravity helper",
+		"/antigravity app.app/contents/frameworks/antigravity helper",
+	} {
+		idx := strings.Index(executable, marker)
+		if idx >= 0 && strings.Contains(executable[idx:], ".app/contents/macos/") {
+			return true
+		}
+	}
+	return false
+}
+
 // 只预编译宿主识别用到的命令行参数，既拒绝前缀匹配，也不缓存进程数据。
 type commandFlag struct {
 	name            string

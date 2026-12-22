@@ -138,9 +138,12 @@ func (s *Service) RestoreHostProxy(hostType string) (*model.HostProxyToggleResul
 
 // ControlHostProcess 真实启动、终止或重启宿主进程
 func (s *Service) ControlHostProcess(hostType string, action string) (*model.HostControlResult, error) {
+	start := time.Now()
 	pm := s.Processes
 	hostroute.SyncLaunchConfig(pm, s.Config)
 	res, err := pm.ControlHostProcessContext(s.Tasks.OperationContext(), model.HostType(hostType), action)
+	var observedRunning bool
+	var observedPIDs []int
 	if err == nil {
 		norm := model.NormalizeCoreHostType(hostType)
 		port := s.GatewayPort()
@@ -153,6 +156,8 @@ func (s *Service) ControlHostProcess(hostType string, action string) (*model.Hos
 		if s.Manager != nil {
 			s.Manager.InvalidateDetectCache()
 			status := s.Manager.DetectHost(model.HostType(hostType), port)
+			observedRunning = status.IsRunning
+			observedPIDs = status.PIDs
 			s.Routes.EnrichSingle(&status, port)
 			s.HUD.RecordObservedHostStatuses([]model.HostDetailedStatus{status}, s.Proxy, s.CDP)
 			if s.Emit != nil {
@@ -160,6 +165,7 @@ func (s *Service) ControlHostProcess(hostType string, action string) (*model.Hos
 			}
 		}
 	}
+	log.Printf("[Host] control host=%s action=%s running=%v pids=%v elapsed=%s err=%v", hostType, action, observedRunning, observedPIDs, time.Since(start).Round(time.Millisecond), err)
 	return res, err
 }
 

@@ -58,7 +58,13 @@ func sendGracefulSignal(ctx context.Context, pid int) error {
 	return nil
 }
 
-func forceKillProcessTree(ctx context.Context, pid int) error {
+func snapshotDescendantTree(context.Context, int) []trackedDescendant {
+	return nil
+}
+
+func cleanupSurvivingDescendants(context.Context, int, []trackedDescendant) {}
+
+func forceKillProcessTree(ctx context.Context, pid int, _ []trackedDescendant) error {
 	if finished, err := hostProcessUnavailable(ctx, pid); finished || err != nil {
 		return err
 	}
