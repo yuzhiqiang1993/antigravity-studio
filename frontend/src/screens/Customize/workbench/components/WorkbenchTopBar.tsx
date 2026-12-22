@@ -169,7 +169,9 @@ export const WorkbenchTopBar: React.FC<{
         {draft.readOnly && (
           <span className="text-[11.5px] text-[var(--studio-text-muted)]">{s.themeWorkbenchSaveRemix}</span>
         )}
-        <StudioIconButton size="sm" icon={<Undo2 size={14} />} tooltip={s.themeWorkbenchUndo} disabled={busy || undoCount === 0} onClick={undo} />
+        {undoCount > 0 && (
+          <StudioIconButton size="sm" icon={<Undo2 size={14} />} tooltip={s.themeWorkbenchUndo} disabled={busy} onClick={undo} />
+        )}
 
         {canExport && onExportSavedArchive && (
           <StudioButton size="sm" variant="outlined" disabled={busy} icon={<Download size={14} />} onClick={onExportSavedArchive}>

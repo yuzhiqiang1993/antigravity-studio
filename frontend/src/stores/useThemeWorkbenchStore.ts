@@ -450,7 +450,7 @@ export const useThemeWorkbenchStore = create<ThemeWorkbenchState>((set, get) => 
     const previous = stack[stack.length - 1];
     set({
       draft: previous,
-      dirty: !previous.readOnly || Boolean(previous.remixDerived),
+      dirty: stack.length > 1 || (!previous.readOnly && previous.sourcePackId === undefined) || Boolean(previous.remixDerived),
       undoStack: stack.slice(0, -1),
       activeVariantIndex: Math.min(get().activeVariantIndex, Math.max(0, previous.variants.length - 1)),
     });
@@ -460,7 +460,7 @@ export const useThemeWorkbenchStore = create<ThemeWorkbenchState>((set, get) => 
     set((state) => (state.draft ? {
       dirty: false,
       draft: applySavedSnapshot(state.draft, savedPackId),
-      undoStack: state.draft.sourcePackId === savedPackId ? state.undoStack : [],
+      undoStack: [],
     } : {})),
 
   setActiveVariantIndex: (index) => set({ activeVariantIndex: Math.max(0, index) }),
