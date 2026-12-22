@@ -38,6 +38,7 @@ type ActiveComposerPetSlot struct {
 	SpriteDataURL string                       `json:"sprite_data_url,omitempty"`
 	Builtin       bool                         `json:"builtin,omitempty"`
 	DualSheet     bool                         `json:"dual_sheet,omitempty"`
+	RowsPerMode   int                          `json:"rows_per_mode,omitempty"`
 	Rendering     string                       `json:"rendering,omitempty"`
 	DisplaySize   int                          `json:"display_size,omitempty"`
 	NarrowSize    int                          `json:"narrow_size,omitempty"`

@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	MaxComposerPetSpriteBytes     = 128 << 10 // 128 KiB
+	MaxComposerPetSpriteBytes     = 160 << 10 // 160 KiB（兼容 5 行高清精灵图）
 	MaxComposerPetSpriteDimension = 1024
 	ComposerPetCols               = 8
 	ComposerPetMinFrameSize       = 16
@@ -52,10 +52,11 @@ var allowedComposerPetCaptionKeys = map[string]bool{
 }
 
 type validatedPetSprite struct {
-	relPath string
-	absPath string
-	dataURL string
-	dual    bool
+	relPath     string
+	absPath     string
+	dataURL     string
+	dual        bool
+	rowsPerMode int
 }
 
 type validatedComposerPet struct {
@@ -136,8 +137,8 @@ type normalizedPetOptions struct {
 
 func loadPetSprites(packDir string, raw *model.ThemeComposerPet) (common, lightSp, darkSp *validatedPetSprite, paths, errs []string) {
 	layout := strings.ToLower(strings.TrimSpace(raw.SheetLayout))
-	if layout != "" && layout != "single-4x8" && layout != "dual-8x8" {
-		errs = append(errs, fmt.Sprintf("composerPet.sheetLayout 仅支持 single-4x8 或 dual-8x8（收到 %q）", raw.SheetLayout))
+	if layout != "" && layout != "single-4x8" && layout != "dual-8x8" && layout != "single-5x8" && layout != "dual-10x8" {
+		errs = append(errs, fmt.Sprintf("composerPet.sheetLayout 仅支持 single-4x8、dual-8x8、single-5x8 或 dual-10x8（收到 %q）", raw.SheetLayout))
 	}
 	check := func(field, rel, expect string) *validatedPetSprite {
 		if strings.TrimSpace(rel) == "" {
@@ -151,9 +152,13 @@ func loadPetSprites(packDir string, raw *model.ThemeComposerPet) (common, lightS
 		paths = append(paths, sp.absPath)
 		return sp
 	}
+	singleExpect := "single"
+	if layout == "single-4x8" || layout == "single-5x8" {
+		singleExpect = layout
+	}
 	common = check("composerPet.sprite", raw.Sprite, layout)
-	lightSp = check("composerPet.spriteLight", raw.SpriteLight, "single-4x8")
-	darkSp = check("composerPet.spriteDark", raw.SpriteDark, "single-4x8")
+	lightSp = check("composerPet.spriteLight", raw.SpriteLight, singleExpect)
+	darkSp = check("composerPet.spriteDark", raw.SpriteDark, singleExpect)
 	return common, lightSp, darkSp, paths, errs
 }
 
@@ -162,8 +167,8 @@ func normalizePetOptions(raw *model.ThemeComposerPet) (normalizedPetOptions, []s
 	opts := normalizedPetOptions{
 		rendering:     "pixelated",
 		facing:        "left",
-		displaySize:   clampIntOrDefault(raw.DisplaySize, 28, 56, 44),
-		narrowSize:    clampIntOrDefault(raw.NarrowSize, 24, 48, 36),
+		displaySize:   clampIntOrDefault(raw.DisplaySize, 28, 64, 44),
+		narrowSize:    clampIntOrDefault(raw.NarrowSize, 24, 52, 36),
 		groundOffset:  9,
 		ripple:        true,
 		bubbles:       true,
@@ -218,6 +223,7 @@ func assembleValidatedPet(
 		return &model.ActiveComposerPetSlot{
 			SpriteDataURL: url,
 			DualSheet:     sp.dual,
+			RowsPerMode:   sp.rowsPerMode,
 			Rendering:     opts.rendering,
 			DisplaySize:   opts.displaySize,
 			NarrowSize:    opts.narrowSize,
@@ -293,32 +299,60 @@ func validatePetSpriteFile(packDir, relPath, expectedLayout string) (*validatedP
 	if frame < ComposerPetMinFrameSize {
 		return nil, fmt.Errorf("单格尺寸 %dpx 过小（至少 %dpx）", frame, ComposerPetMinFrameSize)
 	}
-	var dual bool
+	var (
+		dual        bool
+		rowsPerMode int
+	)
 	switch expectedLayout {
 	case "single-4x8":
 		if h != frame*4 {
 			return nil, fmt.Errorf("single-4x8 高度应为 %dpx（4 行 × %dpx），实际 %dpx", frame*4, frame, h)
 		}
-		dual = false
+		dual, rowsPerMode = false, 4
+	case "single-5x8":
+		if h != frame*5 {
+			return nil, fmt.Errorf("single-5x8 高度应为 %dpx（5 行 × %dpx），实际 %dpx", frame*5, frame, h)
+		}
+		dual, rowsPerMode = false, 5
 	case "dual-8x8":
 		if h != frame*8 {
 			return nil, fmt.Errorf("dual-8x8 高度应为 %dpx（8 行 × %dpx），实际 %dpx", frame*8, frame, h)
 		}
-		dual = true
+		dual, rowsPerMode = true, 4
+	case "dual-10x8":
+		if h != frame*10 {
+			return nil, fmt.Errorf("dual-10x8 高度应为 %dpx（10 行 × %dpx），实际 %dpx", frame*10, frame, h)
+		}
+		dual, rowsPerMode = true, 5
+	case "single":
+		switch h {
+		case frame * 4:
+			dual, rowsPerMode = false, 4
+		case frame * 5:
+			dual, rowsPerMode = false, 5
+		default:
+			return nil, fmt.Errorf("精灵图 %dx%d 不符合 4×8（高 %d）或 5×8（高 %d）标准网格", w, h, frame*4, frame*5)
+		}
 	default:
-		if h == frame*4 {
-			dual = false
-		} else if h == frame*8 {
-			dual = true
-		} else {
-			return nil, fmt.Errorf("精灵图 %dx%d 不符合 4×8（高 %d）或 8×8（高 %d）标准网格", w, h, frame*4, frame*8)
+		switch h {
+		case frame * 4:
+			dual, rowsPerMode = false, 4
+		case frame * 5:
+			dual, rowsPerMode = false, 5
+		case frame * 8:
+			dual, rowsPerMode = true, 4
+		case frame * 10:
+			dual, rowsPerMode = true, 5
+		default:
+			return nil, fmt.Errorf("精灵图 %dx%d 不符合 4×8（高 %d）、5×8（高 %d）、8×8（高 %d）或 10×8（高 %d）标准网格", w, h, frame*4, frame*5, frame*8, frame*10)
 		}
 	}
 	return &validatedPetSprite{
-		relPath: cleaned,
-		absPath: absPath,
-		dataURL: "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data),
-		dual:    dual,
+		relPath:     cleaned,
+		absPath:     absPath,
+		dataURL:     "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data),
+		dual:        dual,
+		rowsPerMode: rowsPerMode,
 	}, nil
 }
 

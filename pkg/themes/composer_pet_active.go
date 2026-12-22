@@ -99,6 +99,7 @@ func defaultBuiltinOctopusSlot() *model.ActiveComposerPetSlot {
 	return &model.ActiveComposerPetSlot{
 		Builtin:       true,
 		DualSheet:     true,
+		RowsPerMode:   4,
 		Rendering:     "pixelated",
 		DisplaySize:   44,
 		NarrowSize:    36,
