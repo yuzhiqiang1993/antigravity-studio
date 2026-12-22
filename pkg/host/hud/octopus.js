@@ -58,6 +58,7 @@
     clearTimeout(pet.typingTimer);
     clearTimeout(pet.ideaTimer);
     clearTimeout(pet.alertTimer);
+    clearTimeout(pet.stageUpTimer);
     clearTimeout(pet.transTimer);
     clearInterval(pet.thinkTimer);
     if (pet.controls) pet.controls.disconnect();
@@ -81,6 +82,11 @@
     clearTimeout(pet.alertTimer);
     pet.alertTimer = null;
     pet.alertText = "";
+    clearTimeout(pet.stageUpTimer);
+    pet.stageUpTimer = null;
+    pet.stageUpText = "";
+    pet.lastStageIndex = -1;
+    pet.lastStageConv = "";
     clearInterval(pet.thinkTimer);
     pet.thinkTimer = null;
     pet.thinkStartAt = 0;
@@ -90,6 +96,8 @@
     pet.replyTurbo = false;
     pet.replyText = "";
     pet.lane.setAttribute("data-result", "");
+    var theme = state.topEl && state.topEl.getAttribute("data-theme");
+    if (theme) applyPetSkin(pet, theme, null);
     applyOctopusCaption(pet, null, null, { count: 0, items: [], allThinking: false });
     paintOctopus(pet);
   }
@@ -168,7 +176,8 @@
     var y = Math.round(anchor.top) - (anchor.shell ? 1 : 4);
     var lane = pet.lane;
     var width = right - left;
-    var petSize = (pet.slot && (width <= 420 ? pet.slot.narrow_size : pet.slot.display_size)) || (width <= 420 ? 36 : 44);
+    var effSlot = pet.stage || pet.slot;
+    var petSize = (effSlot && (width <= 420 ? effSlot.narrow_size : effSlot.display_size)) || (pet.slot && (width <= 420 ? pet.slot.narrow_size : pet.slot.display_size)) || (width <= 420 ? 36 : 44);
     var laneHeight = Math.max(68, petSize + 24);
     lane.hidden = Boolean(width < 144 || y < laneHeight || y >= (window.innerHeight || Infinity) || anchor.height <= 0);
     if (!lane.hidden) {
@@ -390,6 +399,7 @@
     var activity = pet.activity;
     if (!activity) {
       if (pet.alertText) return { text: pet.alertText, sub: "", idea: false, tone: "danger" };
+      if (pet.stageUpText) return { text: pet.stageUpText, sub: "", idea: true, tone: "" };
       var idleText = pet.typingTimer ? petCaption("typing", "octopusTyping") : petCaption("sleep");
       return { text: idleText, sub: "", idea: false, tone: "" };
     }
@@ -400,6 +410,7 @@
       var waitText = waitTarget ? waitBase.replace(/[！!]$/, "") + " · " + waitTarget : waitBase;
       return { text: waitText, sub: badge, idea: false, tone: "warn" };
     }
+    if (pet.stageUpText) return { text: pet.stageUpText, sub: badge, idea: true, tone: "" };
     if (activity === "think") {
       var sec = octopusThinkingElapsedSec(pet, perf);
       var thinkText = sec >= 15 ? petCaption("deepThinking", "octopusDeepThink", { sec: sec }) : petCaption("thinking", "octopusThinking");
@@ -453,11 +464,28 @@
     while (pet.squad.children.length > visible) pet.squad.removeChild(pet.squad.children[pet.squad.children.length - 1]);
     while (pet.squad.children.length < visible) pet.squad.appendChild(el("span", "agy-studio-octo-mini"));
     setClassFlag(pet.squad, "is-crowd", visible >= 5);
+    var subSkins = Array.isArray(pet.subSkins) ? pet.subSkins : [];
     for (var i = 0; i < visible; i++) {
       var node = pet.squad.children[i];
       var item = subs.items[i];
       setClassFlag(node, "is-thinking", isSubagentThinking(item));
       setClassFlag(node, "is-tool", isSubagentTool(item));
+      var subSkin = subSkins.length > 0 ? subSkins[i % subSkins.length] : null;
+      var wantKey = subSkin ? subSkin.key : "";
+      if (node.__subSkinKey !== wantKey) {
+        node.__subSkinKey = wantKey;
+        if (subSkin) {
+          node.style.setProperty("--octo-sheet", 'url("' + subSkin.sprite + '")');
+          node.style.setProperty("--octo-rows", String(subSkin.totalRows));
+          node.style.setProperty("--octo-offset", String(subSkin.offset));
+          node.setAttribute("data-sub-stage", subSkin.stageId);
+        } else {
+          node.style.removeProperty("--octo-sheet");
+          node.style.removeProperty("--octo-rows");
+          node.style.removeProperty("--octo-offset");
+          node.removeAttribute("data-sub-stage");
+        }
+      }
     }
   }
 
@@ -496,7 +524,7 @@
     pet = state.octopus || mountOctopus(card);
     if (pet.lane.getAttribute("data-theme") !== theme) pet.lane.setAttribute("data-theme", theme);
     var prevSkin = pet.skinKey;
-    applyPetSkin(pet, theme);
+    applyPetSkin(pet, theme, state.metrics);
     if (prevSkin !== pet.skinKey && !pet.lane.hidden) positionOctopus();
     var isEmpty = pick(state.metrics, "source_kind", "sourceKind") === "empty";
     var perf = isEmpty ? null : pick(state.metrics, "performance", "metrics");

@@ -36,12 +36,36 @@ function normalizeComposerOptimizeStyle(_raw?: string | null): ComposerOptimizeS
   return 'concise';
 }
 
+/** 归一化多阶段宠物上下文百分比阈值覆写（1..99 升序去重，最多 4 阶）。 */
+export function normalizePetStageThresholds(raw?: readonly number[] | null): number[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const nums = Array.from(
+    new Set(raw.map((n) => Math.round(Number(n))).filter((n) => Number.isFinite(n) && n >= 1 && n <= 99)),
+  )
+    .sort((a, b) => a - b)
+    .slice(0, 4);
+  return nums.length > 0 ? nums : undefined;
+}
+
+/** 解析用户输入的逗号/空格分隔百分比阈值字符串（留空表示恢复主题默认）。 */
+export function parsePetStageThresholdsInput(text: string): number[] | undefined {
+  const trimmed = text.trim();
+  if (!trimmed) return undefined;
+  const parts = trimmed
+    .split(/[\s,，、;/]+/)
+    .map((s) => Number(s.replace(/%$/, '')))
+    .filter((n) => Number.isFinite(n));
+  return normalizePetStageThresholds(parts);
+}
+
 /** 归一化 ComposerHUDConfig，保证字段完整且不丢弃后端透传字段。 */
 export function normalizeComposerConfig(raw?: Partial<ComposerHUDConfig> | null): ComposerHUDConfig {
+  const thresholds = normalizePetStageThresholds(raw?.pet_stage_thresholds);
   return {
     auto_inject: Boolean(raw?.auto_inject),
     ...(raw?.hide_octopus === true && { hide_octopus: true }),
     ...(raw?.hide_file_actions === true && { hide_file_actions: true }),
+    ...(thresholds && { pet_stage_thresholds: thresholds }),
     optimize_style: normalizeComposerOptimizeStyle(raw?.optimize_style),
     optimize_model: typeof raw?.optimize_model === 'string' ? raw.optimize_model.trim() : '',
   };

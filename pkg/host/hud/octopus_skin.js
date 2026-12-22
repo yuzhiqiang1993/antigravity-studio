@@ -19,6 +19,9 @@
       var mode = reply && reply.octopus_mode;
       state.octopusMode = mode === "light" || mode === "dark" || mode === "both" ? mode : "";
     }
+    state.petStageThresholds = Array.isArray(reply && reply.pet_stage_thresholds) && reply.pet_stage_thresholds.length > 0
+      ? reply.pet_stage_thresholds
+      : null;
     state.reduceMotion = Boolean(reply && reply.reduce_motion);
     syncOctopus();
   }
@@ -29,16 +32,69 @@
     var slot = theme === "dark" ? cfg.dark : cfg.light;
     if (!slot) return null;
     return {
+      cfg: cfg,
       slot: slot,
       sprite: slot.sprite_data_url || cfg.shared_sprite || ""
     };
   }
 
+  function resolvePetStage(cfg, slot, metrics) {
+    if (!slot || !Array.isArray(slot.stages) || slot.stages.length === 0) {
+      return { index: 0, stage: null, sprite: "" };
+    }
+    if (!metrics || pick(metrics, "source_kind", "sourceKind") === "empty") {
+      return { index: 0, stage: null, sprite: "" };
+    }
+    var perf = pick(metrics, "performance", "metrics");
+    var ctx = pick(metrics, "context", "breakdown");
+    var turns = Math.max(
+      perf ? numVal(pick(perf, "session_steps_count", "sessionStepsCount"), 0) : 0,
+      perf ? numVal(pick(perf, "session_request_count", "sessionRequestCount"), 0) : 0,
+      ctx ? numVal(pick(ctx, "steps_count", "stepsCount"), 0) : 0
+    );
+    var ctxPct = 0;
+    if (ctx) {
+      var rawPct = pick(ctx, "used_percent", "usedPercent", "percent");
+      if (rawPct !== undefined && rawPct !== null && rawPct !== "") {
+        ctxPct = Math.max(0, Math.min(100, numVal(rawPct, 0)));
+      } else {
+        var used = numVal(pick(ctx, "used_tokens", "usedTokens", "total_tokens", "totalTokens", "estimated_tokens", "estimatedTokens"), 0);
+        var limit = numVal(pick(ctx, "limit_tokens", "limitTokens", "max_tokens", "maxTokens", "budget_tokens", "budgetTokens"), 0);
+        if (limit > 0) ctxPct = Math.max(0, Math.min(100, (used / limit) * 100));
+      }
+    }
+    var sharedStages = cfg && cfg.shared_stage_sprites;
+    var overrides = Array.isArray(state.petStageThresholds) && state.petStageThresholds.length > 0 ? state.petStageThresholds : null;
+    for (var i = slot.stages.length - 1; i >= 0; i--) {
+      var st = slot.stages[i];
+      if (!st) continue;
+      var matched = false;
+      if (overrides) {
+        var customPct = numVal(overrides[i], 0);
+        matched = customPct > 0 && ctxPct >= customPct;
+      } else {
+        var byTurns = st.min_turns > 0 && turns >= st.min_turns;
+        var byCtx = st.min_context_pct > 0 && ctxPct >= st.min_context_pct;
+        matched = byTurns || byCtx;
+      }
+      if (matched) {
+        var sp = st.sprite_data_url || (sharedStages && st.id ? sharedStages[st.id] : "") || "";
+        return { index: i + 1, stage: st, sprite: sp };
+      }
+    }
+    return { index: 0, stage: null, sprite: "" };
+  }
+
+  function lookupPetCaption(map, lang, key) {
+    if (!map) return "";
+    return (map[lang] && map[lang][key]) || (map.en && map.en[key]) || "";
+  }
+
   function petCaption(customKey, fallbackKey, vars) {
-    var slot = state.octopus && state.octopus.slot;
-    var map = slot && slot.captions;
+    var pet = state.octopus;
     var lang = state.language === "en-US" ? "en" : "zh-CN";
-    var tpl = (map && map[lang] && map[lang][customKey]) || (map && map.en && map.en[customKey]);
+    var tpl = lookupPetCaption(pet && pet.stage && pet.stage.captions, lang, customKey) ||
+      lookupPetCaption(pet && pet.slot && pet.slot.captions, lang, customKey);
     if (!tpl) return fallbackKey ? tHud(fallbackKey, vars) : "";
     var out = String(tpl);
     if (vars && typeof vars === "object") {
@@ -49,37 +105,113 @@
     return out;
   }
 
-  function applyPetSkin(pet, theme) {
+  function buildSubagentSkinPool(resolved, theme, stageIndex) {
+    var slot = resolved && resolved.slot;
+    var cfg = resolved && resolved.cfg;
+    if (!slot || slot.builtin || stageIndex <= 0) return [];
+    var stages = Array.isArray(slot.stages) ? slot.stages : [];
+    var sharedStages = cfg && cfg.shared_stage_sprites;
+    var makeEntry = function (id, eff, sprite) {
+      if (!sprite) return null;
+      var dual = Boolean(eff && eff.dual_sheet);
+      var rpm = eff && eff.rows_per_mode === 5 ? 5 : 4;
+      var totalRows = dual ? rpm * 2 : rpm;
+      var offset = dual && theme === "dark" ? -rpm : 0;
+      return {
+        key: (state.petHash || "custom") + "|" + theme + "|" + id,
+        stageId: id,
+        sprite: sprite,
+        totalRows: totalRows,
+        offset: offset
+      };
+    };
+    // 严格低于当前主角色的阶段，按直属下级往初级倒序排（如资深 -> [中级, 初级]；中级 -> [初级]）。
+    var pool = [];
+    for (var i = Math.min(stageIndex - 1, stages.length) - 1; i >= 0; i--) {
+      var st = stages[i];
+      if (!st) continue;
+      var stSprite = st.sprite_data_url || (sharedStages && st.id ? sharedStages[st.id] : "") || "";
+      var stEntry = makeEntry(st.id || ("stage-" + (i + 1)), st, stSprite);
+      if (stEntry) pool.push(stEntry);
+    }
+    var baseEntry = makeEntry("base", slot, resolved.sprite || "");
+    if (baseEntry) pool.push(baseEntry);
+    return pool;
+  }
+
+  function applyPetSkin(pet, theme, metrics) {
     var resolved = activePetSlot(theme);
     var slot = resolved && resolved.slot;
+    var stageRes = resolvePetStage(resolved && resolved.cfg, slot, metrics);
+    var stage = stageRes.stage;
     pet.slot = slot || null;
-    var skinKey = (state.petHash || "builtin") + "|" + theme;
+    pet.stage = stage || null;
+
+    var convKey = String(state.lastConversationId || (metrics && pick(metrics, "conversation_id", "conversationId")) || "");
+    var prevIndex = typeof pet.lastStageIndex === "number" ? pet.lastStageIndex : -1;
+    var sameConv = pet.lastStageConv === convKey && prevIndex >= 0;
+    var promoted = Boolean(stage && sameConv && stageRes.index > prevIndex);
+    var demoted = Boolean(sameConv && stageRes.index < prevIndex);
+    pet.lastStageConv = convKey;
+    pet.lastStageIndex = stageRes.index;
+
+    var stageId = stage && stage.id ? stage.id : "";
+    var skinKey = (state.petHash || "builtin") + "|" + theme + "|" + stageId;
     if (pet.skinKey === skinKey) return;
     pet.skinKey = skinKey;
+    pet.subSkins = buildSubagentSkinPool(resolved, theme, stageRes.index);
     var style = pet.lane.style;
     var setVar = function (k, v) { if (v !== "" && v !== undefined && v !== null) style.setProperty(k, String(v)); else style.removeProperty(k); };
-    var useCustom = Boolean(slot && !slot.builtin && resolved.sprite);
-    setVar("--octo-sheet", useCustom ? 'url("' + resolved.sprite + '")' : "");
-    var dual = !slot || slot.builtin || Boolean(slot.dual_sheet);
-    var rowsPerMode = slot && !slot.builtin && slot.rows_per_mode === 5 ? 5 : 4;
+    var activeSprite = (stage && stageRes.sprite) || (resolved && resolved.sprite) || "";
+    var useCustom = Boolean(slot && !slot.builtin && activeSprite);
+    setVar("--octo-sheet", useCustom ? 'url("' + activeSprite + '")' : "");
+    var eff = stage || slot;
+    var dual = !slot || slot.builtin || Boolean(eff && eff.dual_sheet);
+    var rowsPerMode = slot && !slot.builtin && eff && eff.rows_per_mode === 5 ? 5 : 4;
     var totalRows = dual ? rowsPerMode * 2 : rowsPerMode;
     setVar("--octo-rows", String(totalRows));
     setVar("--octo-offset", dual && theme === "dark" ? String(-rowsPerMode) : "0");
     setVar("--octo-wait-row", rowsPerMode >= 5 ? "4" : "2");
-    setVar("--octo-size-base", slot && slot.display_size ? slot.display_size + "px" : "");
-    setVar("--octo-size-narrow", slot && slot.narrow_size ? slot.narrow_size + "px" : "");
-    setVar("--octo-ground-y", slot ? slot.ground_offset_y + "%" : "");
+    var dispSize = (eff && eff.display_size) || (slot && slot.display_size) || 0;
+    var narrSize = (eff && eff.narrow_size) || (slot && slot.narrow_size) || 0;
+    var groundY = stage && typeof stage.ground_offset_y === "number" ? stage.ground_offset_y : (slot ? slot.ground_offset_y : "");
+    var rendering = (eff && eff.rendering) || (slot && slot.rendering) || "";
+    var facing = (eff && eff.facing) || (slot && slot.facing) || "";
+    setVar("--octo-size-base", dispSize ? dispSize + "px" : "");
+    setVar("--octo-size-narrow", narrSize ? narrSize + "px" : "");
+    setVar("--octo-ground-y", groundY !== "" ? groundY + "%" : "");
     var pal = slot && slot.palette;
     setVar("--octo-water", pal && pal.water ? pal.water : "");
     setVar("--octo-glint", pal && pal.glint ? pal.glint : "");
     setVar("--octo-paper", pal && pal.paper ? pal.paper : "");
     setVar("--octo-ink", pal && pal.ink ? pal.ink : "");
+    pet.lane.setAttribute("data-stage", stageId);
     setClassFlag(pet.lane, "is-builtin", !useCustom);
     setClassFlag(pet.lane, "has-wait-row", rowsPerMode >= 5);
-    setClassFlag(pet.lane, "is-smooth", Boolean(slot && slot.rendering === "auto"));
-    setClassFlag(pet.lane, "is-face-right", Boolean(slot && slot.facing === "right"));
+    setClassFlag(pet.lane, "is-smooth", rendering === "auto");
+    setClassFlag(pet.lane, "is-face-right", facing === "right");
     setClassFlag(pet.lane, "no-ripple", Boolean(slot && slot.ripple === false));
     setClassFlag(pet.lane, "no-bubbles", Boolean(slot && slot.bubbles === false));
+
+    if (promoted) {
+      triggerOctopusTransition(pet, "wake");
+      var upText = petCaption("stageUp");
+      if (upText) {
+        pet.stageUpText = upText;
+        clearTimeout(pet.stageUpTimer);
+        pet.stageUpTimer = setTimeout(function () {
+          pet.stageUpTimer = null;
+          pet.stageUpText = "";
+          if (state.octopus === pet) syncOctopus();
+        }, 3200);
+      }
+    } else if (demoted) {
+      // 上下文压缩后回退低阶（回春）：清除残余晋级提示并给一个轻柔过渡。
+      clearTimeout(pet.stageUpTimer);
+      pet.stageUpTimer = null;
+      pet.stageUpText = "";
+      triggerOctopusTransition(pet, "shift");
+    }
   }
 
   function syncOctopusTheme(theme, accent) {

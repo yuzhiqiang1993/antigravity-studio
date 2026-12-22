@@ -710,6 +710,7 @@ export interface ComposerHUDConfig {
   auto_inject: boolean;
   hide_octopus?: boolean;
   hide_file_actions?: boolean;
+  pet_stage_thresholds?: number[];
   optimize_style: string;
   optimize_model: string;
 }
@@ -2331,6 +2332,7 @@ export interface ThemeComposerPet {
   palette?: Record<string, ThemeComposerPetPalette>;
   effects?: ThemeComposerPetEffects;
   captions?: Record<string, Record<string, string>>;
+  stages?: ThemeComposerPetStage[];
 }
 
 /** ThemeComposerPetEffects 控制脚下波纹、游动气泡与子代理迷你跟班特效开关。 */
@@ -2346,6 +2348,23 @@ export interface ThemeComposerPetPalette {
   glint?: string;
   paper?: string;
   ink?: string;
+}
+
+/** ThemeComposerPetStage 定义宠物随会话轮次或上下文深度升级的可选形态覆写。 */
+export interface ThemeComposerPetStage {
+  id: string;
+  minTurns?: number;
+  minContextPct?: number;
+  sprite?: string;
+  spriteLight?: string;
+  spriteDark?: string;
+  sheetLayout?: string;
+  rendering?: string;
+  displaySize?: number;
+  narrowSize?: number;
+  facing?: string;
+  groundOffsetY?: number;
+  captions?: Record<string, Record<string, string>>;
 }
 
 /** ThemeExportToAppResult 导出主题包至 Antigravity 插件目录的执行结果。 */
