@@ -212,7 +212,7 @@ export const ZH_ACCOUNTS = {
   accountsSyncHostAuth: "同步宿主授权",
   accountsSyncHostAuthDone: "已更新授权，现在可以切换账号。",
   accountsSyncHostAuthFailed: "未能同步此账号的授权。请检查网络并确认已在本机用同一账号重新授权，或直接在 Studio 重新登录。",
-  accountsSwitchHotReloadHint: "现在切号一般不用重启，App 和 IDE 会自动切到新账号。要是没切过来，再勾选下方重启就行。",
+  accountsSwitchHotReloadHint: "现在切号一般不用重启，会自动切到新账号。要是没切过来，再勾选下方重启就行。",
   accountsSwitchHostStatusTitle: "应用运行状态",
   accountsSwitchRestartTitle: "可选：重启运行中的应用",
   accountsSwitchAutoRestartNotice: "勾选后会先关掉再重开对应应用，未保存的内容可能丢失。不勾只更新登录信息；单个重启失败也不影响其他已更新的应用。",
