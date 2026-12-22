@@ -21,6 +21,8 @@
     }
     var rawScale = numVal(reply && reply.pet_size_scale, 0);
     state.petSizeScale = rawScale >= 75 && rawScale <= 150 ? Math.round(rawScale) : 100;
+    var rawSpeed = numVal(reply && reply.pet_speed_scale, 0);
+    state.petSpeedScale = rawSpeed >= 50 && rawSpeed <= 200 ? Math.round(rawSpeed) : 100;
     state.petStageThresholds = Array.isArray(reply && reply.pet_stage_thresholds) && reply.pet_stage_thresholds.length > 0
       ? reply.pet_stage_thresholds
       : null;
@@ -182,7 +184,8 @@
 
     var stageId = stage && stage.id ? stage.id : "";
     var scaleTag = state.petSizeScale >= 75 && state.petSizeScale <= 150 ? state.petSizeScale : 100;
-    var skinKey = (state.petHash || "builtin") + "|" + theme + "|" + stageId + "|" + scaleTag;
+    var speedTag = state.petSpeedScale >= 50 && state.petSpeedScale <= 200 ? state.petSpeedScale : 100;
+    var skinKey = (state.petHash || "builtin") + "|" + theme + "|" + stageId + "|" + scaleTag + "|" + speedTag;
     if (pet.skinKey === skinKey) return;
     pet.skinKey = skinKey;
     pet.subSkins = buildSubagentSkinPool(resolved, theme, stageRes.index);
@@ -206,6 +209,7 @@
     var facing = (eff && eff.facing) || (slot && slot.facing) || "";
     setVar("--octo-size-base", sizes.display ? sizes.display + "px" : "");
     setVar("--octo-size-narrow", sizes.narrow ? sizes.narrow + "px" : "");
+    setVar("--octo-speed-scale", speedTag === 100 ? "" : String(Number((speedTag / 100).toFixed(2))));
     setVar("--octo-ground-y", groundY !== "" ? groundY + "%" : "");
     var pal = slot && slot.palette;
     setVar("--octo-water", pal && pal.water ? pal.water : "");

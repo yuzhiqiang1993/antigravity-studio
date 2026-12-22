@@ -79,6 +79,14 @@ func ResolveActiveHostComposerPet(pluginsRoot string, state HostActiveThemeState
 	return buildActiveComposerPet(lightSlot, darkSlot, lightShared, darkShared, lightStageShared, darkStageShrd), watched
 }
 
+func isLegacyStudioOctopusPack(summary model.ThemePackSummary) bool {
+	if summary.UID != studioThemeUID {
+		return false
+	}
+	version, valid := parseThemeSemver(summary.Version)
+	return valid && (version[0] > 1 || (version[0] == 1 && version[1] >= 1))
+}
+
 func resolvePackPetForSlots(packDir string, summary model.ThemePackSummary) (*validatedComposerPet, []string) {
 	if raw := ReadPackComposerPetRaw(packDir); raw != nil {
 		parsed, errs, _ := loadValidatedComposerPet(packDir, raw)
@@ -88,14 +96,59 @@ func resolvePackPetForSlots(packDir string, summary model.ThemePackSummary) (*va
 		return nil, nil
 	}
 	// 向后兼容旧版 Studio 1.1.0（未含 composerPet 字段时回退使用 HUD 内置章鱼精灵）
-	if summary.UID == studioThemeUID {
-		version, valid := parseThemeSemver(summary.Version)
-		if valid && (version[0] > 1 || (version[0] == 1 && version[1] >= 1)) {
-			slot := defaultBuiltinOctopusSlot()
-			return &validatedComposerPet{light: slot, dark: clonePetSlot(slot)}, nil
-		}
+	if isLegacyStudioOctopusPack(summary) {
+		slot := defaultBuiltinOctopusSlot()
+		return &validatedComposerPet{light: slot, dark: clonePetSlot(slot)}, nil
 	}
 	return nil, nil
+}
+
+// InspectActiveHostThemeForPet 检查当前宿主激活的插件主题是否命中，并返回本地化主题名及宠物名。
+// 若命中多个明暗槽位，优先返回包含有效宠物的主题；无宠物时返回命中的任意激活主题。
+func InspectActiveHostThemeForPet(pluginsRoot string, state HostActiveThemeState, studioLocale string) (matchedTheme bool, themeName, petName string) {
+	if state.ActiveLightPreset == "" && state.ActiveDarkPreset == "" {
+		return false, "", ""
+	}
+	entries, err := os.ReadDir(pluginsRoot)
+	if err != nil {
+		return false, "", ""
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() && !strings.HasPrefix(entry.Name(), ".") {
+			names = append(names, entry.Name())
+		}
+	}
+	sort.Strings(names)
+
+	var fallbackTheme string
+	for _, name := range names {
+		dir := filepath.Join(pluginsRoot, name)
+		pack, loadErr := loadPackDirectory(dir, model.ThemeSourceAntigravityPlugin, name)
+		if loadErr != nil || len(pack.variants) == 0 {
+			continue
+		}
+		if PackActiveHostMode(pack.summary, state) == "" {
+			continue
+		}
+		matchedTheme = true
+		LocalizePackSummary(&pack.summary, studioLocale)
+		displayName := strings.TrimSpace(pack.summary.DisplayName)
+		if fallbackTheme == "" && displayName != "" {
+			fallbackTheme = displayName
+		}
+		rawPet := ReadPackComposerPetRaw(dir)
+		if rawPet != nil {
+			if parsed, errs, _ := loadValidatedComposerPet(dir, rawPet); len(errs) == 0 && parsed != nil {
+				return true, displayName, strings.TrimSpace(rawPet.Name)
+			}
+			continue
+		}
+		if isLegacyStudioOctopusPack(pack.summary) {
+			return true, displayName, ""
+		}
+	}
+	return matchedTheme, fallbackTheme, ""
 }
 
 func defaultBuiltinOctopusSlot() *model.ActiveComposerPetSlot {

@@ -3,6 +3,7 @@
   --octo-size-base: 44px;
   --octo-size-narrow: 36px;
   --octo-size: var(--octo-size-base);
+  --octo-speed-scale: 1;
   --octo-rows: 8;
   --octo-offset: 0;
   --octo-wait-row: 2;
@@ -58,7 +59,7 @@
   background: var(--octo-sheet) no-repeat 0 calc(var(--octo-base) - var(--octo-size)) / 800% calc(var(--octo-rows) * 100%);
   image-rendering: pixelated;
   transform-origin: 50% 85%;
-  animation: agyOctoFrames 1.55s steps(8, end) infinite, agyOctoBob 1.55s ease-in-out infinite;
+  animation: agyOctoFrames calc(1.3s / var(--octo-speed-scale)) steps(8, end) infinite, agyOctoBob calc(1.3s / var(--octo-speed-scale)) ease-in-out infinite;
 }
 .agy-studio-octo.is-smooth .agy-studio-octo-sprite,
 .agy-studio-octo.is-smooth .agy-studio-octo-mini { image-rendering: auto; }
@@ -98,7 +99,7 @@
   opacity: .86;
   background: var(--octo-sheet) no-repeat 0 calc(var(--mini-base) - var(--mini-size)) / 800% calc(var(--octo-rows) * 100%);
   image-rendering: pixelated;
-  animation: agyOctoMiniFrames 1.35s steps(8, end) infinite, agyOctoBob 1.35s ease-in-out infinite;
+  animation: agyOctoMiniFrames calc(1.15s / var(--octo-speed-scale)) steps(8, end) infinite, agyOctoBob calc(1.15s / var(--octo-speed-scale)) ease-in-out infinite;
 }
 .agy-studio-octo-squad.is-crowd .agy-studio-octo-mini {
   --mini-size: calc(var(--octo-size) * .5);
@@ -110,11 +111,11 @@
 .agy-studio-octo-mini:nth-child(5n+5) { animation-delay: -1.08s; opacity: .7; }
 .agy-studio-octo-mini.is-tool {
   background-position-y: calc(var(--mini-base) - 2 * var(--mini-size));
-  animation-duration: 1.2s, 1.2s;
+  animation-duration: calc(1.05s / var(--octo-speed-scale)), calc(1.05s / var(--octo-speed-scale));
 }
 .agy-studio-octo-mini.is-thinking {
   background-position-y: calc(var(--mini-base) - 3 * var(--mini-size));
-  animation: agyOctoMiniThink 1.72s steps(6, end) infinite, agyOctoBob 2.75s ease-in-out infinite;
+  animation: agyOctoMiniThink calc(1.55s / var(--octo-speed-scale)) steps(6, end) infinite, agyOctoBob calc(2.4s / var(--octo-speed-scale)) ease-in-out infinite;
 }
 .agy-studio-octo:not(.is-face-right)[data-direction='right'] .agy-studio-octo-mini,
 .agy-studio-octo.is-face-right[data-direction='left'] .agy-studio-octo-mini { scale: -1 1; }
@@ -235,11 +236,11 @@
 .agy-studio-octo[data-direction='right'] .agy-studio-octo-signal::before,
 .agy-studio-octo[data-direction='right'] .agy-studio-octo-signal::after { right: 0; --octo-drift: -8px; }
 .agy-studio-octo[data-pose='reply'] .agy-studio-octo-sprite {
-  animation-duration: .9s, .9s;
+  animation-duration: calc(.8s / var(--octo-speed-scale)), calc(.8s / var(--octo-speed-scale));
   filter: drop-shadow(0 0 2px color-mix(in srgb, var(--octo-water) 55%, transparent));
 }
 .agy-studio-octo.is-turbo .agy-studio-octo-sprite {
-  animation-duration: .58s, .58s;
+  animation-duration: calc(.52s / var(--octo-speed-scale)), calc(.52s / var(--octo-speed-scale));
   filter: drop-shadow(0 0 4px color-mix(in srgb, var(--octo-glint) 78%, transparent));
 }
 .agy-studio-octo.is-turbo .agy-studio-octo-signal::before,
@@ -253,7 +254,7 @@
 }
 .agy-studio-octo[data-pose='tool'] .agy-studio-octo-sprite {
   background-position-y: calc(var(--octo-base) - 2 * var(--octo-size));
-  animation-duration: 1.2s, 1.2s;
+  animation-duration: calc(1.05s / var(--octo-speed-scale)), calc(1.05s / var(--octo-speed-scale));
 }
 .agy-studio-octo[data-pose='typing'] .agy-studio-octo-sprite {
   background-position-y: var(--octo-base);
@@ -265,7 +266,7 @@
   animation: none;
 }
 .agy-studio-octo:is([data-pose='think'],.is-sub-think) .agy-studio-octo-sprite {
-  animation: agyOctoThink 1.72s steps(6, end) infinite, agyOctoBob 2.75s ease-in-out infinite;
+  animation: agyOctoThink calc(1.55s / var(--octo-speed-scale)) steps(6, end) infinite, agyOctoBob calc(2.4s / var(--octo-speed-scale)) ease-in-out infinite;
 }
 .agy-studio-octo:is([data-result='done'],[data-result='error']) .agy-studio-octo-signal::after {
   content: '✦';

@@ -1,16 +1,17 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { Info, Play, RefreshCw, Square, Zap } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useTranslation } from '../../i18n';
-import type { ComposerHUDConfig, TitleModelOption } from '../../types/ipc';
+import type { ComposerHUDConfig, HostComposerPetPreview, TitleModelOption } from '../../types/ipc';
 import { AuxiliaryModelSelector } from '../shared/AuxiliaryModelSelector';
 import type { StatusBadgeVariant } from '../ui/StatusBadge';
 import { StudioButton } from '../ui/StudioButton';
 import { StudioIconButton } from '../ui/StudioIconButton';
 import { StudioSwitch } from '../ui/StudioSwitch';
 import { StudioTooltip } from '../ui/StudioTooltip';
-import { normalizePetSizeScale, parsePetStageThresholdsInput, type HostCdpOverviewSummary } from '../../domain/host/cdpLogic';
+import type { HostCdpOverviewSummary } from '../../domain/host/cdpLogic';
 import type { HostCdpActionKind } from '../../stores/useHostCdpStore';
+import { HostPetSettingRow } from './HostPetTuningPanel';
 
 /** 汇总所有宿主状态并返回顶部/弹窗共用的状态徽章文案与样式变体。 */
 export function useSummaryBadgeMeta(summary: HostCdpOverviewSummary) {
@@ -151,6 +152,8 @@ export const HostCdpAutoInjectControl: React.FC<
 
 interface HostCdpPreferenceRowsProps {
   config: ComposerHUDConfig;
+  activePet?: HostComposerPetPreview | null;
+  activePetLoaded?: boolean;
   optimizeModelOptions: TitleModelOption[] | null;
   isSavingConfig: boolean;
   /** 'grid' 用于中枢弹窗，'rows' 用于客户端配置页。 */
@@ -230,138 +233,10 @@ function HostCdpCompactPreferenceBar({
   );
 }
 
-function PetSizeScaleRow({
-  scale,
-  isSavingConfig,
-  onSaveConfigPatch,
-}: {
-  scale?: number;
-  isSavingConfig: boolean;
-  onSaveConfigPatch: (patch: Partial<ComposerHUDConfig>) => void | Promise<void>;
-}) {
-  const { s } = useTranslation();
-  const savedScale = normalizePetSizeScale(scale) ?? 100;
-  const [draftScale, setDraftScale] = useState(savedScale);
-  useEffect(() => {
-    setDraftScale(savedScale);
-  }, [savedScale]);
-
-  const commitScale = (nextRaw: number) => {
-    const normalized = normalizePetSizeScale(nextRaw) ?? 100;
-    setDraftScale(normalized);
-    if (normalized !== savedScale) {
-      void onSaveConfigPatch({ pet_size_scale: normalized === 100 ? 0 : normalized });
-    }
-  };
-
-  return (
-    <div className="flex flex-col gap-1.5 border-t border-[var(--md-sys-color-outline-variant)]/45 pt-2">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[12px] font-medium text-[var(--md-sys-color-on-surface)]">
-          {s.composerHudPetScaleLabel}
-        </span>
-        <div className="flex items-center gap-2">
-          <span className="text-[11px] font-medium tabular-nums text-[var(--studio-text-muted)]">
-            {draftScale}%{draftScale === 100 ? ` · ${s.composerHudPetScaleDefault}` : ''}
-          </span>
-          {savedScale !== 100 && (
-            <button
-              type="button"
-              disabled={isSavingConfig}
-              onClick={() => commitScale(100)}
-              className="text-[11px] font-medium text-[var(--studio-text-accent)] hover:underline disabled:opacity-50"
-            >
-              {s.composerHudPetStagesReset}
-            </button>
-          )}
-        </div>
-      </div>
-      <input
-        type="range"
-        min={75}
-        max={150}
-        step={5}
-        value={draftScale}
-        disabled={isSavingConfig}
-        aria-label={s.composerHudPetScaleLabel}
-        onChange={(e) => setDraftScale(Number(e.target.value) || 100)}
-        onPointerUp={(e) => commitScale(Number(e.currentTarget.value) || 100)}
-        onKeyUp={(e) => commitScale(Number(e.currentTarget.value) || 100)}
-        onBlur={(e) => commitScale(Number(e.currentTarget.value) || 100)}
-        className="h-1.5 w-full cursor-pointer accent-[var(--studio-text-accent)] disabled:opacity-50"
-      />
-      <p className="text-[11px] leading-4 text-[var(--studio-text-muted)]">
-        {s.composerHudPetScaleDesc}
-      </p>
-    </div>
-  );
-}
-
-function PetStageThresholdRow({
-  thresholds,
-  isSavingConfig,
-  onSaveConfigPatch,
-}: {
-  thresholds?: number[];
-  isSavingConfig: boolean;
-  onSaveConfigPatch: (patch: Partial<ComposerHUDConfig>) => void | Promise<void>;
-}) {
-  const { s } = useTranslation();
-  const savedThresholdsText = (thresholds || []).join(', ');
-  const [thresholdsDraft, setThresholdsDraft] = useState(savedThresholdsText);
-  useEffect(() => {
-    setThresholdsDraft(savedThresholdsText);
-  }, [savedThresholdsText]);
-
-  const commitThresholds = (rawText: string) => {
-    const parsed = parsePetStageThresholdsInput(rawText);
-    const nextText = (parsed || []).join(', ');
-    setThresholdsDraft(nextText);
-    if (nextText !== savedThresholdsText) {
-      void onSaveConfigPatch({ pet_stage_thresholds: parsed ?? [] });
-    }
-  };
-
-  return (
-    <div className="flex flex-col gap-1.5 border-t border-[var(--md-sys-color-outline-variant)]/45 pt-2">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[12px] font-medium text-[var(--md-sys-color-on-surface)]">
-          {s.composerHudPetStagesLabel}
-        </span>
-        {savedThresholdsText && (
-          <button
-            type="button"
-            disabled={isSavingConfig}
-            onClick={() => commitThresholds('')}
-            className="text-[11px] font-medium text-[var(--studio-text-accent)] hover:underline disabled:opacity-50"
-          >
-            {s.composerHudPetStagesReset}
-          </button>
-        )}
-      </div>
-      <input
-        type="text"
-        value={thresholdsDraft}
-        disabled={isSavingConfig}
-        placeholder={s.composerHudPetStagesPlaceholder}
-        onChange={(e) => setThresholdsDraft(e.target.value)}
-        onBlur={() => commitThresholds(thresholdsDraft)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.currentTarget.blur();
-          }
-        }}
-        className="h-7 w-full rounded-lg border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] px-2.5 text-[12px] text-[var(--md-sys-color-on-surface)] placeholder:text-[var(--studio-text-muted)] focus:border-[var(--studio-text-accent)] focus:outline-none disabled:opacity-50"
-      />
-      <p className="text-[11px] leading-4 text-[var(--studio-text-muted)]">
-        {s.composerHudPetStagesDesc}
-      </p>
-    </div>
-  );
-}
-
 export const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = ({
   config,
+  activePet = null,
+  activePetLoaded = true,
   optimizeModelOptions,
   isSavingConfig,
   layout = 'rows',
@@ -370,31 +245,15 @@ export const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = ({
   const { s } = useTranslation();
   const activeModel = (config.optimize_model || '').trim();
 
-  const octopusSwitch = (
-    <StudioSwitch
-      label={s.composerHudOctopusLabel}
-      ariaLabel={s.composerHudOctopusLabel}
-      description={s.composerHudOctopusDesc}
-      className="w-full border-t border-[var(--md-sys-color-outline-variant)]/55 pt-2.5"
-      checked={!config.hide_octopus}
-      disabled={isSavingConfig}
-      onChange={(checked) => void onSaveConfigPatch({ hide_octopus: !checked })}
+  const petSettingRow = (
+    <HostPetSettingRow
+      config={config}
+      activePet={activePet}
+      activePetLoaded={activePetLoaded}
+      isSavingConfig={isSavingConfig}
+      onSaveConfigPatch={onSaveConfigPatch}
     />
   );
-  const petStageThresholdRow = !config.hide_octopus ? (
-    <>
-      <PetSizeScaleRow
-        scale={config.pet_size_scale}
-        isSavingConfig={isSavingConfig}
-        onSaveConfigPatch={onSaveConfigPatch}
-      />
-      <PetStageThresholdRow
-        thresholds={config.pet_stage_thresholds}
-        isSavingConfig={isSavingConfig}
-        onSaveConfigPatch={onSaveConfigPatch}
-      />
-    </>
-  ) : null;
   const fileActionsSwitch = (
     <StudioSwitch
       label={s.composerHudFileActionsLabel}
@@ -432,8 +291,7 @@ export const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = ({
             menuAlign="left"
             onSelectModel={(modelId) => void onSaveConfigPatch({ optimize_model: modelId })}
           />
-          {octopusSwitch}
-          {petStageThresholdRow}
+          {petSettingRow}
           {fileActionsSwitch}
         </div>
       </div>
@@ -449,8 +307,7 @@ export const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = ({
         isSavingConfig={isSavingConfig}
         onSaveConfigPatch={onSaveConfigPatch}
       />
-      {octopusSwitch}
-      {petStageThresholdRow}
+      {petSettingRow}
       {fileActionsSwitch}
     </div>
   );

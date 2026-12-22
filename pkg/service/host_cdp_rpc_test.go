@@ -252,6 +252,90 @@ func TestComposerPetProtocolAndHashDedup(t *testing.T) {
 	}
 }
 
+func TestGetActiveComposerPetPreviewStates(t *testing.T) {
+	svc, paths := newTestStudioServiceForCDP(t)
+
+	// 1. 未启用任何插件主题 -> no_theme
+	if got := svc.GetActiveComposerPet(); got.Status != "no_theme" || got.Pet != nil {
+		t.Fatalf("expected no_theme without active preset, got %+v", got)
+	}
+
+	// 2. 安装一个不含 composerPet 的主题并设为宿主激活 -> no_pet 且返回本地化主题名
+	plainDir := filepath.Join(paths.AntigravityPluginsDir(), "plain-theme-11111111")
+	if err := os.MkdirAll(filepath.Join(plainDir, "themes"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(plainDir, "themes", "light.json"),
+		[]byte(`{"id":"plain-light","mode":"light","label":"Plain Light","seeds":{"primary":"#0284c7","background":"#ffffff","foreground":"#0f172a"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(plainDir, "plugin.json"), []byte(`{
+		"name": "plain-theme-11111111",
+		"displayName": "Plain Theme",
+		"version": "1.0.0",
+		"i18n": { "zh-CN": { "displayName": "纯色极简" } }
+	}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(paths.AntigravityConfigFile(),
+		[]byte(`{"userSettings":{"themeMode":"THEME_MODE_LIGHT","pluginThemeLight":{"preset":"Plain Light"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gotNoPet := svc.GetActiveComposerPet()
+	if gotNoPet.Status != "no_pet" || gotNoPet.ThemeName != "纯色极简" || gotNoPet.Pet != nil {
+		t.Fatalf("expected no_pet with localized theme name, got %+v", gotNoPet)
+	}
+
+	// 3. 切换到带 composerPet 的主题 -> supported 且附带精灵图快照
+	petDir := filepath.Join(paths.AntigravityPluginsDir(), "pet-theme-22222222")
+	if err := os.MkdirAll(filepath.Join(petDir, "themes"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(petDir, "assets"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, 128, 64))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(petDir, "assets", "cat.png"), buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(petDir, "themes", "light.json"),
+		[]byte(`{"id":"cat-light","mode":"light","label":"Cat Light","seeds":{"primary":"#0284c7","background":"#ffffff","foreground":"#0f172a"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(petDir, "plugin.json"), []byte(`{
+		"name": "pet-theme-22222222",
+		"displayName": "Cat Theme",
+		"version": "1.0.0",
+		"i18n": { "zh-CN": { "displayName": "幽林三花" } },
+		"composerPet": { "version": 1, "name": "Calico", "sprite": "assets/cat.png" }
+	}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(paths.AntigravityConfigFile(),
+		[]byte(`{"userSettings":{"themeMode":"THEME_MODE_LIGHT","pluginThemeLight":{"preset":"Cat Light"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gotSupported := svc.GetActiveComposerPet()
+	if gotSupported.Status != "supported" || gotSupported.ThemeName != "幽林三花" || gotSupported.PetName != "Calico" || gotSupported.Pet == nil || gotSupported.Pet.Light == nil {
+		t.Fatalf("expected supported pet preview, got %+v", gotSupported)
+	}
+
+	// 4. 关闭插件目录发现 -> discovery_disabled
+	disabled := false
+	if _, err := svc.updateConfig(func(cfg *model.AppConfig) error {
+		cfg.ThemeProfile.DiscoverAppPlugins = &disabled
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if gotDisabled := svc.GetActiveComposerPet(); gotDisabled.Status != "discovery_disabled" || gotDisabled.Pet != nil {
+		t.Fatalf("expected discovery_disabled, got %+v", gotDisabled)
+	}
+}
+
 func TestComposerConfigLifecycleAndNormalization(t *testing.T) {
 	svc, _ := newTestStudioServiceForCDP(t)
 
@@ -295,11 +379,14 @@ func TestComposerConfigLifecycleAndNormalization(t *testing.T) {
 		t.Fatalf("GetConfig().ComposerHUD=%+v want %+v", appCfg.ComposerHUD, saved)
 	}
 
-	// 无效风格应回退为 concise，同时保留已有配置字段
+	// 无效风格应回退为 concise，同时保留并规范化宠物倍率与阶段阈值
 	if err := svc.SaveComposerConfig(model.ComposerHUDConfig{
-		AutoInject:    false,
-		OptimizeStyle: "unknown-style",
-		OptimizeModel: "deepseek-chat",
+		AutoInject:         false,
+		PetSizeScale:       180,
+		PetSpeedScale:      240,
+		PetStageThresholds: []int{60, 30, 30, 120},
+		OptimizeStyle:      "unknown-style",
+		OptimizeModel:      "deepseek-chat",
 	}); err != nil {
 		t.Fatalf("SaveComposerConfig invalid style normalization: %v", err)
 	}
@@ -307,7 +394,8 @@ func TestComposerConfigLifecycleAndNormalization(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetComposerConfig normalized: %v", err)
 	}
-	if normalized.OptimizeStyle != model.PromptOptimizeStyleConcise || normalized.OptimizeModel != "deepseek-chat" {
+	if normalized.OptimizeStyle != model.PromptOptimizeStyleConcise || normalized.OptimizeModel != "deepseek-chat" ||
+		normalized.PetSizeScale != 150 || normalized.PetSpeedScale != 200 || !slices.Equal(normalized.PetStageThresholds, []int{30, 60}) {
 		t.Fatalf("unexpected normalized composer config: %+v", normalized)
 	}
 }

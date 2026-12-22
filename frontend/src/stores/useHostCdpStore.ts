@@ -4,7 +4,7 @@ import { shallow } from 'zustand/shallow';
 import { useConfigStore } from './useConfigStore';
 import { StudioApi } from '../ipc/bindings';
 import { StudioEvents } from '../ipc/events';
-import type { ComposerHUDConfig, HostCDPStatus, TitleModelOption } from '../types/ipc';
+import type { ComposerHUDConfig, HostCDPStatus, HostComposerPetPreview, TitleModelOption } from '../types/ipc';
 import {
   DEFAULT_COMPOSER_HUD_CONFIG,
   normalizeCdpHostKey,
@@ -42,6 +42,8 @@ interface HostCdpStoreState {
   statusesLoaded: boolean;
   config: ComposerHUDConfig;
   configLoaded: boolean;
+  activePet: HostComposerPetPreview | null;
+  activePetLoaded: boolean;
   optimizeModelOptions: TitleModelOption[] | null;
   isProbing: boolean;
   pendingActionHost: string | null;
@@ -52,6 +54,7 @@ interface HostCdpStoreState {
 
   fetchStatus: (silent?: boolean) => Promise<void>;
   fetchConfig: () => Promise<void>;
+  fetchActivePet: () => Promise<void>;
   fetchOptimizeModelOptions: () => Promise<void>;
   setStatuses: (statuses: HostCDPStatus[]) => void;
   applyComposerConfig: (cfg?: Partial<ComposerHUDConfig> | null) => void;
@@ -65,6 +68,7 @@ interface HostCdpStoreGuards {
   statusWaiters: Set<() => void>;
   probeGuard: ReturnType<typeof createLatestRequestGuard>;
   configGuard: ReturnType<typeof createLatestRequestGuard>;
+  petGuard: ReturnType<typeof createLatestRequestGuard>;
   modelOptionsGuard: ReturnType<typeof createLatestRequestGuard>;
 }
 
@@ -243,7 +247,7 @@ const createStatusActions = (
 const createComposerActions = (
   guards: HostCdpStoreGuards,
   ...[set, get]: Parameters<ActionSlice<HostCdpStoreState, 'fetchConfig'>>
-): Pick<HostCdpStoreState, 'fetchConfig' | 'fetchOptimizeModelOptions' | 'applyComposerConfig' | 'saveConfig'> => ({
+): Pick<HostCdpStoreState, 'fetchConfig' | 'fetchActivePet' | 'fetchOptimizeModelOptions' | 'applyComposerConfig' | 'saveConfig'> => ({
   fetchConfig: async () => {
     if (get().isSavingConfig) return;
     const gen = guards.configGuard.next();
@@ -257,6 +261,18 @@ const createComposerActions = (
     } catch (err) {
       if (!guards.configGuard.isCurrent(gen)) return;
       set({ configLoaded: false, lastError: formatErrorMessage(err, 'Unknown error') });
+    }
+  },
+
+  fetchActivePet: async () => {
+    const gen = guards.petGuard.next();
+    try {
+      const next = await StudioApi.getActiveComposerPet();
+      if (!guards.petGuard.isCurrent(gen)) return;
+      set({ activePet: next ?? { status: 'no_theme' }, activePetLoaded: true });
+    } catch {
+      if (!guards.petGuard.isCurrent(gen)) return;
+      set({ activePet: { status: 'no_theme' }, activePetLoaded: true });
     }
   },
 
@@ -320,6 +336,7 @@ export const useHostCdpStore = create<HostCdpStoreState>()((...args) => {
     statusWaiters: new Set(),
     probeGuard: createLatestRequestGuard(),
     configGuard: createLatestRequestGuard(),
+    petGuard: createLatestRequestGuard(),
     modelOptionsGuard: createLatestRequestGuard(),
   };
   return {
@@ -327,6 +344,8 @@ export const useHostCdpStore = create<HostCdpStoreState>()((...args) => {
     statusesLoaded: false,
     config: DEFAULT_COMPOSER_HUD_CONFIG,
     configLoaded: false,
+    activePet: null,
+    activePetLoaded: false,
     optimizeModelOptions: null,
     isProbing: false,
     pendingActionHost: null,
@@ -357,6 +376,18 @@ export function bindHostCdpEvents(): () => void {
   const unbindConfig = useConfigStore.subscribe(({ config }, previous) => {
     const hud = config?.composer_hud;
     if (hud && hud !== previous.config?.composer_hud) useHostCdpStore.getState().applyComposerConfig(hud);
+    const prevDiscover = previous.config?.theme_profile?.discover_app_plugins;
+    const nextDiscover = config?.theme_profile?.discover_app_plugins;
+    const prevLang = previous.config?.language;
+    const nextLang = config?.language;
+    if (prevDiscover !== nextDiscover || prevLang !== nextLang) {
+      const store = useHostCdpStore.getState();
+      if (store.activePetLoaded) void store.fetchActivePet();
+    }
+  });
+  const unbindThemes = StudioEvents.onThemesUpdated(() => {
+    const store = useHostCdpStore.getState();
+    if (store.activePetLoaded) void store.fetchActivePet();
   });
   const unbindCatalog = StudioEvents.onModelCatalogUpdated(() => {
     const store = useHostCdpStore.getState();
@@ -368,6 +399,7 @@ export function bindHostCdpEvents(): () => void {
     unbindStatus();
     unbindHost();
     unbindConfig();
+    unbindThemes();
     unbindCatalog();
   };
 }

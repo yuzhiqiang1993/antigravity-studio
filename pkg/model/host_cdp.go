@@ -48,6 +48,7 @@ type ComposerHUDConfig struct {
 	HideOctopus        bool                `json:"hide_octopus,omitempty"`
 	HideFileActions    bool                `json:"hide_file_actions,omitempty"`
 	PetSizeScale       int                 `json:"pet_size_scale,omitempty"`
+	PetSpeedScale      int                 `json:"pet_speed_scale,omitempty"`
 	PetStageThresholds []int               `json:"pet_stage_thresholds,omitempty"`
 	OptimizeStyle      PromptOptimizeStyle `json:"optimize_style"`
 	OptimizeModel      string              `json:"optimize_model"`
@@ -80,6 +81,7 @@ func NormalizeComposerHUDConfig(cfg ComposerHUDConfig) ComposerHUDConfig {
 	cfg.OptimizeStyle = PromptOptimizeStyleConcise
 	cfg.OptimizeModel = strings.TrimSpace(cfg.OptimizeModel)
 	cfg.PetSizeScale = normalizePetSizeScale(cfg.PetSizeScale)
+	cfg.PetSpeedScale = normalizePetSpeedScale(cfg.PetSpeedScale)
 	cfg.PetStageThresholds = normalizePetStageThresholds(cfg.PetStageThresholds)
 	return cfg
 }
@@ -93,6 +95,19 @@ func normalizePetSizeScale(raw int) int {
 	}
 	if raw > 150 {
 		return 150
+	}
+	return raw
+}
+
+func normalizePetSpeedScale(raw int) int {
+	if raw <= 0 || raw == 100 {
+		return 0
+	}
+	if raw < 50 {
+		return 50
+	}
+	if raw > 200 {
+		return 200
 	}
 	return raw
 }

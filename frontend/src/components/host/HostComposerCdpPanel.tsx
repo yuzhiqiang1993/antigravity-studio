@@ -9,7 +9,7 @@ import { useTranslation } from '../../i18n';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { useHostCdpController, useHostCdpHeaderStatus } from './useHostCdpController';
 import type { HostCdpActionKind } from '../../stores/useHostCdpStore';
-import type { AppConfig, ComposerHUDConfig, HostCDPStatus, TitleModelOption } from '../../types/ipc';
+import type { AppConfig, ComposerHUDConfig, HostCDPStatus, HostComposerPetPreview, TitleModelOption } from '../../types/ipc';
 import { noDragStyle } from '../../utils/windowControls';
 import { StatusBadge } from '../ui/StatusBadge';
 import { StudioDialogScaffold } from '../ui/StudioDialogScaffold';
@@ -36,6 +36,8 @@ interface HostComposerCdpSharedActionProps {
   statusesLoaded?: boolean;
   config: ComposerHUDConfig;
   configLoaded?: boolean;
+  activePet?: HostComposerPetPreview | null;
+  activePetLoaded?: boolean;
   optimizeModelOptions?: TitleModelOption[] | null;
   isProbing?: boolean;
   pendingActionHost?: string | null;
@@ -135,7 +137,7 @@ export const HostComposerCdpHeaderControl: React.FC<HostComposerCdpHeaderControl
 };
 
 function useHostCdpSections({
-  statuses, statusesLoaded = true, configLoaded = true, config, optimizeModelOptions = [],
+  statuses, statusesLoaded = true, configLoaded = true, config, activePet = null, activePetLoaded = true, optimizeModelOptions = [],
   isProbing = false, pendingActionHost = null, pendingActionKind = null, isSavingConfig = false,
   restartNoticeHosts = {}, lastError = null, onRefresh, onEnableDebug, onInject, onStop, onSaveConfigPatch,
 }: HostComposerCdpSharedActionProps) {
@@ -151,7 +153,7 @@ function useHostCdpSections({
       orderedHosts, pendingActionHost, pendingActionKind, restartNoticeHosts,
       reducedMotion, onEnableDebug, onInject, onStop,
     },
-    preferences: configLoaded ? { config, optimizeModelOptions, isSavingConfig, onSaveConfigPatch } : null,
+    preferences: configLoaded ? { config, activePet, activePetLoaded, optimizeModelOptions, isSavingConfig, onSaveConfigPatch } : null,
     errorBanner: lastError && (
       <div
         role="alert"

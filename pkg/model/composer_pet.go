@@ -97,3 +97,13 @@ type ActiveComposerPet struct {
 	Light              *ActiveComposerPetSlot `json:"light,omitempty"`
 	Dark               *ActiveComposerPetSlot `json:"dark,omitempty"`
 }
+
+// HostComposerPetPreview 描述当前 Antigravity App 生效主题的宠物支持状态与完整精灵预览快照。
+// Status 取值："supported" | "no_theme" | "no_pet" | "discovery_disabled"。
+type HostComposerPetPreview struct {
+	Status        string             `json:"status"`
+	HostThemeMode string             `json:"host_theme_mode,omitempty"`
+	ThemeName     string             `json:"theme_name,omitempty"`
+	PetName       string             `json:"pet_name,omitempty"`
+	Pet           *ActiveComposerPet `json:"pet,omitempty"`
+}
