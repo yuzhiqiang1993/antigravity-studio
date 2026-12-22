@@ -389,7 +389,7 @@ func TestBusinessTokenRefreshUpdatesLastRefreshedAtAndUnblocksReauth(t *testing.
 	}
 
 	// 1. 调试路径只更新 token/expiry，不触碰 LastRefreshedAt
-	if committed, err := accountStore.UpdateAccessTokenIfPresent(acc.ID, "rt-1", "debug-token", 2000); err != nil || !committed {
+	if committed, err := accountStore.UpdateAccessTokenIfPresent(acc.ID, "rt-1", model.OAuthTokens{AccessToken: "debug-token", ExpiryTimestamp: 2000}); err != nil || !committed {
 		t.Fatalf("UpdateAccessTokenIfPresent = (%v, %v), want (true, nil)", committed, err)
 	}
 	afterDebug, err := accountStore.GetAccount(context.Background(), acc.ID)
@@ -401,19 +401,19 @@ func TestBusinessTokenRefreshUpdatesLastRefreshedAtAndUnblocksReauth(t *testing.
 	}
 
 	// 2. RefreshToken 不匹配时拒绝提交
-	if committed, err := accountStore.RefreshAccessTokenIfPresent(acc.ID, "rt-stale", "biz-token", 3000); err != nil || committed {
+	if committed, err := accountStore.RefreshAccessTokenIfPresent(acc.ID, "rt-stale", model.OAuthTokens{AccessToken: "biz-token", ExpiryTimestamp: 3000}); err != nil || committed {
 		t.Fatalf("RefreshAccessTokenIfPresent with mismatched refresh token = (%v, %v), want (false, nil)", committed, err)
 	}
 
 	// 3. 业务链路续签更新 AccessToken/ExpiryTimestamp/LastRefreshedAt，解除旧 401 快照的 reauth 判定，且不误清其他错误
-	if committed, err := accountStore.RefreshAccessTokenIfPresent(acc.ID, "rt-1", "biz-token", 4000); err != nil || !committed {
+	if committed, err := accountStore.RefreshAccessTokenIfPresent(acc.ID, "rt-1", model.OAuthTokens{AccessToken: "biz-token", ExpiryTimestamp: 4000, AICodeScope: model.AICodeScopeMissing}); err != nil || !committed {
 		t.Fatalf("RefreshAccessTokenIfPresent = (%v, %v), want (true, nil)", committed, err)
 	}
 	afterBiz, err := accountStore.GetAccount(context.Background(), acc.ID)
 	if err != nil {
 		t.Fatalf("GetAccount after business refresh: %v", err)
 	}
-	if afterBiz.Tokens.AccessToken != "biz-token" || afterBiz.Tokens.ExpiryTimestamp != 4000 || afterBiz.LastRefreshedAt <= staleSnap.FetchedAt {
+	if afterBiz.Tokens.AccessToken != "biz-token" || afterBiz.Tokens.ExpiryTimestamp != 4000 || afterBiz.Tokens.AICodeScope != model.AICodeScopeMissing || afterBiz.LastRefreshedAt <= staleSnap.FetchedAt {
 		t.Fatalf("business refresh did not update token/LastRefreshedAt: %+v", afterBiz)
 	}
 	if afterBiz.LastErrorMessage == nil || *afterBiz.LastErrorMessage != nonCredErr {

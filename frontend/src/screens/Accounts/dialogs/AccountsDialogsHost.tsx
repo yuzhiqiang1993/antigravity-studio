@@ -112,12 +112,17 @@ function AccountCoreDialogs({
   commands: AccountsDialogsHostProps['commands'];
   mutations: AccountDialogMutations;
 }) {
+  const [reauthId, setReauthId] = React.useState<string>();
   return (
     <>
-      {dialogs.showAddModal && (
+      {(dialogs.showAddModal || reauthId) && (
         <AddAccountModal
-          isOpen={dialogs.showAddModal}
-          onClose={() => dialogs.setShowAddModal(false)}
+          isOpen
+          reauthAccountId={reauthId}
+          onClose={() => {
+            setReauthId(undefined);
+            dialogs.setShowAddModal(false);
+          }}
           onSuccess={() => {
             dialogs.setShowAddModal(false);
             commands.onRefresh();
@@ -135,6 +140,8 @@ function AccountCoreDialogs({
           isSwitching={dialogs.switchingAccountId !== null}
           isDark={storeCtx.isDark}
           onConfirm={mutations.confirmAccountSwitch}
+          onReauth={() => setReauthId(dialogs.accountToSwitch?.id)}
+          onSynced={commands.onRefresh}
           onDismiss={() => {
             dialogs.setShowSwitchModal(false);
             dialogs.setAccountToSwitch(null);

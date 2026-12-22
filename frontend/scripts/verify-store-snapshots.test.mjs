@@ -103,6 +103,7 @@ test('重复确认只切号一次，后续刷新失败不会把已提交的切�
   }
   renderToStaticMarkup(React.createElement(Harness));
   StudioApi.switchAccount = () => { switches++; return gate.promise; };
+  StudioApi.getAccounts = async () => [];
   StudioApi.syncHostAccounts = async () => [];
   StudioApi.getHosts = async () => hosts;
   StudioApi.getConfig = async () => config(8);
@@ -140,6 +141,12 @@ test('重复确认只切号一次，后续刷新失败不会把已提交的切�
     await confirm({ restartApp: true });
     assert.equal(results.at(-1), 'ERROR');
     assert.equal(messages.at(-1), ZH_DICT.accountsSwitchSharedFailed);
+    StudioApi.switchAccount = async () => { throw new Error('private error'); };
+    StudioApi.getAccounts = async () => [{ id: 'target', needs_aicode_reauth: true }];
+    const before = refreshes;
+    await confirm({});
+    assert.equal(messages.at(-1), ZH_DICT.accountsAICodeRequired);
+    assert.equal(refreshes, before);
   } finally {
     useNotificationStore.getState().reset();
   }
@@ -717,6 +724,7 @@ test('isSameAccountRecord performs field-level equality regardless of key order 
   assert.equal(isSameAccountRecord(fullA, fullB), true);
   assert.equal(isSameAccountRecord({ id: 'latest' }, { id: 'latest' }), true);
   assert.equal(isSameAccountRecord(fullA, { ...fullB, sort_order: 2 }), false);
+  assert.equal(isSameAccountRecord(fullA, { ...fullB, needs_aicode_reauth: true }), false);
   assert.equal(isSameAccountRecord(fullA, { ...fullB, profile: { ...fullB.profile, tier: 'ULTRA' } }), false);
   assert.equal(isSameAccountRecord(fullA, { ...fullB, tokens: { ...fullB.tokens, access_token: 'at-2' } }), false);
   assert.equal(isSameAccountRecord(fullA, { ...fullB, proxy_config: { ...fullB.proxy_config, port: 1081 } }), false);

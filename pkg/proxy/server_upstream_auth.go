@@ -225,31 +225,28 @@ func (s *Server) ensureAccountAccessToken(ctx context.Context, acc *model.Accoun
 		idToken := *expected.IDToken
 		expected.IDToken = &idToken
 	}
-	var newToken string
-	var expiresAt int64
+	var refreshed model.OAuthTokens
 	var err error
 	cr := s.getClientRegistry()
 	s.mu.RLock()
 	refresher := s.refreshAccessToken
 	s.mu.RUnlock()
 	if refresher != nil {
-		newToken, expiresAt, err = refresher(ctx, refresh, acc, cr)
+		refreshed, err = refresher(ctx, refresh, acc, cr)
 	} else {
 		err = fmt.Errorf("token refresher not configured")
 	}
 	if ctx.Err() != nil {
 		return ""
 	}
-	if err != nil || strings.TrimSpace(newToken) == "" {
+	if err != nil || strings.TrimSpace(refreshed.AccessToken) == "" {
 		if !forceRefresh && !isPlaceholder && access != "" {
 			return access
 		}
 		return ""
 	}
+	updated := store.MergeOAuthTokens(expected, refreshed)
 	if s.accountStore != nil {
-		updated := expected
-		updated.AccessToken = newToken
-		updated.ExpiryTimestamp = expiresAt
 		committed, err := s.accountStore.UpdateTokensIfUnchanged(accountID, expected, updated)
 		if err != nil {
 			log.Printf("[ProxyServer] 账号 %s 的续签凭据保存失败: %v", accountID, err)
@@ -269,9 +266,8 @@ func (s *Server) ensureAccountAccessToken(ctx context.Context, acc *model.Accoun
 			return ""
 		}
 	}
-	acc.Tokens.AccessToken = newToken
-	acc.Tokens.ExpiryTimestamp = expiresAt
-	return newToken
+	acc.Tokens = updated
+	return updated.AccessToken
 }
 
 // resolveUpstreamBearerToken 解析发往官方上游的最终 Bearer Token。

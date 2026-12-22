@@ -37,6 +37,7 @@ export interface AccountCardUiModel {
   geminiStatus: ModelAvailabilityStatus;
   status: AccountStatus;
   has_usable_credential: boolean;
+  needsAICodeReauth?: boolean;
   lastErrorMessage?: string | null;
   proChannelTier: AccountProChannelTier;
   isPinned?: boolean;

@@ -92,7 +92,7 @@ func (s *Server) SetActiveHostEmailsProvider(provider func() []string) {
 }
 
 // TokenRefresherFunc 定义上游 OAuth Access Token 续签回调，由组合根注入（解耦 pkg/proxy 与 pkg/auth）。
-type TokenRefresherFunc func(ctx context.Context, refreshToken string, account *model.AccountInfo, clientRegistry *network.Registry) (string, int64, error)
+type TokenRefresherFunc func(ctx context.Context, refreshToken string, account *model.AccountInfo, clientRegistry *network.Registry) (model.OAuthTokens, error)
 
 // SetTokenRefresher 注入上游 OAuth 令牌续签器。
 func (s *Server) SetTokenRefresher(fn TokenRefresherFunc) {

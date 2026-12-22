@@ -3,6 +3,7 @@ package accountmgr
 import (
 	"strings"
 
+	hostaccount "github.com/yuzhiqiang1993/antigravity-studio/pkg/host/account"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
@@ -13,6 +14,7 @@ import (
 func ForIPC(account model.AccountInfo) model.AccountInfo {
 	account.HasUsableCredential = pool.HasUsableCredential(account)
 	account.HasRefreshToken = strings.TrimSpace(account.Tokens.RefreshToken) != ""
+	account.NeedsAICodeReauth = hostaccount.NeedsAICodeReauth(account)
 	account.Tokens = model.OAuthTokens{}
 	return account
 }

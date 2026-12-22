@@ -299,7 +299,7 @@ func (s *HostAccountSyncService) importHostAccount(
 		}
 	}
 	if refreshToken == "" {
-		if ideTokens := findStateDbOAuthTokens(email); ideTokens != nil {
+		if ideTokens := findStateDbOAuthTokens(context.Background(), email); ideTokens != nil {
 			if strings.TrimSpace(ideTokens.RefreshToken) != "" {
 				refreshToken = strings.TrimSpace(ideTokens.RefreshToken)
 			}
@@ -434,12 +434,12 @@ func nestedStringField(root, tokenObj jsonwire.Object, keys ...string) string {
 }
 
 // findStateDbOAuthTokens 尝试从 IDE state.vscdb 中提取指定邮箱的有效 OAuth Tokens。
-func findStateDbOAuthTokens(email string) *model.OAuthTokens {
+func findStateDbOAuthTokens(ctx context.Context, email string) *model.OAuthTokens {
 	dbPath, err := statedb.ResolveStateDbPath(model.HostTypeIDE)
 	if err != nil || !fileExists(dbPath) {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	injector := statedb.NewSQLiteStateDbInjector()
 	profile, err := injector.ReadProfile(ctx, dbPath)

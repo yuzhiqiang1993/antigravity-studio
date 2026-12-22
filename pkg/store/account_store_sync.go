@@ -161,6 +161,7 @@ func mergeSyncedIntoExisting(existing, incoming model.AccountInfo, includeProxy 
 	incomingRT := strings.TrimSpace(incoming.Tokens.RefreshToken)
 	if incomingRT != "" && incomingRT != strings.TrimSpace(existing.Tokens.RefreshToken) {
 		next.Tokens.RefreshToken = incomingRT
+		next.Tokens.AICodeScope = ""
 		next.Tokens.AccessToken = ""
 		next.Tokens.ExpiryTimestamp = 0
 		if strings.TrimSpace(incoming.Tokens.TokenType) != "" {
@@ -179,6 +180,7 @@ func buildNewSyncedAccount(existing []model.AccountInfo, incoming model.AccountI
 	acc.ID = ensureUniqueAccountID(existing, acc.ID)
 	acc.IsActive = false
 	acc.CloudCodeProjectID = ""
+	acc.Tokens.AICodeScope = ""
 	acc.Tokens.AccessToken = ""
 	acc.Tokens.ExpiryTimestamp = 0
 	if strings.TrimSpace(acc.Tokens.TokenType) == "" {

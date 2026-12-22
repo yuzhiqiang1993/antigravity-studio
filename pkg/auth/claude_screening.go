@@ -89,7 +89,7 @@ type ClaudeScreeningDeps struct {
 	// UpdateTokensIfUnchanged 仅在凭据未变化时保存续签结果。
 	UpdateTokensIfUnchanged func(accountID string, expected, tokens model.OAuthTokens) (bool, error)
 	// RefreshAccessToken 令牌续期。
-	RefreshAccessToken func(ctx context.Context, refreshToken string) (string, int64, error)
+	RefreshAccessToken func(ctx context.Context, refreshToken string) (model.OAuthTokens, error)
 	// GetQuotaSnapshot 读取被测账号的配额快照，用于优先选取该账号自身可用的 Claude 模型探测（可选）。
 	GetQuotaSnapshot func(accountID string) (model.AccountQuotaSnapshot, bool)
 	// ClientRegistry 账号级网络客户端注册表。

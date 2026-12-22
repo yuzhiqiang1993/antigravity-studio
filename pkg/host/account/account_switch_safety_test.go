@@ -6,6 +6,8 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,10 +15,12 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/ownership"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/statedb"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 	"github.com/yuzhiqiang1993/antigravity-studio/test/itemtable"
 )
@@ -167,6 +171,89 @@ func TestSwitchRejectsPlaceholderAndExpiredCredentials(t *testing.T) {
 			}
 			if _, err := c.ExecuteSwitch(model.AccountSwitchRequest{TargetAccountID: account.ID, ApplyToIDE: true}, nil); err == nil || api.injections != 0 {
 				t.Fatal("invalid credential reached shared storage")
+			}
+		})
+	}
+}
+
+type oauthFixture func(*http.Request) string
+
+func (f oauthFixture) RoundTrip(req *http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(f(req)))}, nil
+}
+
+func fixtureOAuth(t *testing.T, handler oauthFixture) *auth.OAuthFlowManager {
+	t.Helper()
+	clients := network.NewRegistry()
+	t.Cleanup(clients.Close)
+	clients.GlobalAPIClient().Transport = handler
+	return auth.NewOAuthFlowManager(clients, func() string { return network.CloudCodeUserAgent("2.42.0", "hub") })
+}
+
+func TestSwitchChecksAICodeBeforeWritingHost(t *testing.T) {
+	for _, tc := range []struct {
+		name, scope, tier string
+		blocked           bool
+	}{
+		{"缺少权限", "email profile", model.TierPro, true},
+		{"未返回权限", "", model.TierFree, false},
+		{"明确授权", "email https://www.googleapis.com/auth/aicode", model.TierFree, false},
+		{"企业账号", "email", model.TierEnterprise, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := credentialSandbox(t)
+			backend := &fakeSwitchCredentials{}
+			c, target := switchSafetyCoordinator(t, home, backend)
+			target.Profile.Tier = tc.tier
+			target.Tokens.RefreshToken = "old-grant"
+			primary := model.AccountInfo{ID: "keep", Profile: model.AccountProfile{Email: "keep@example.org"}, Tokens: model.OAuthTokens{AccessToken: "keep"}, IsActive: true}
+			if err := c.accountStore.SaveAccounts([]model.AccountInfo{primary, target}); err != nil {
+				t.Fatal(err)
+			}
+			calls := 0
+			c.oauthManager = fixtureOAuth(t, func(r *http.Request) string {
+				calls++
+				if r.Method == http.MethodGet {
+					return `{"email":"target@example.com"}`
+				}
+				if r.FormValue("refresh_token") == "new-grant" {
+					return `{"access_token":"upgraded","expires_in":3600,"scope":"email https://www.googleapis.com/auth/aicode"}`
+				}
+				return fmt.Sprintf(`{"access_token":"fresh","expires_in":3600,"scope":%q}`, tc.scope)
+			})
+			syncer := NewHostAccountSyncService(c.credentials, c.accountStore, c.hostManager, nil)
+			syncer.RecordObservedHostEmail(model.HostTypeIDE, primary.Profile.Email)
+			c.BeforeApply = syncer.PrepareForSwitch
+			req := model.AccountSwitchRequest{TargetAccountID: target.ID, ApplyToIDE: true, RestartIDE: true}
+			report, err := c.ExecuteSwitch(req, nil)
+			if !tc.blocked {
+				if err != nil || !report.PrimaryAccountUpdated || backend.injections != 1 {
+					t.Fatalf("可切换账号被拦截，错误 %v", err)
+				}
+				return
+			}
+			if !errors.Is(err, ErrMissingAICodeScope) || report != nil {
+				t.Fatalf("未在切号前报告缺少权限，错误 %v", err)
+			}
+			_, err = c.ExecuteSwitch(req, nil)
+			stored := c.accountStore.GetAccountByEmail(target.Profile.Email)
+			if !errors.Is(err, ErrMissingAICodeScope) || calls != 1 || !NeedsAICodeReauth(*stored) || stored.Status != target.Status ||
+				backend.captures != 0 || backend.injections != 0 || fileExists(personalSlot.file(home)) || c.accountStore.GetActiveAccountID() != primary.ID {
+				t.Fatal("缺权限时重复刷新、写入宿主或改变主账号和调度状态")
+			}
+			if syncer.ObservedHostEmail(model.HostTypeIDE) != primary.Profile.Email {
+				t.Fatal("校验失败时清除了仍然生效的宿主身份")
+			}
+			// 在宿主完成同邮箱的授权后，恢复并再次切换，下一次续期必须使用新授权。
+			target.Tokens.RefreshToken = "new-grant"
+			backend.payload = BuildCredentialPayload(target, false)
+			if err := syncer.SyncHostAuthorization(t.Context(), target.ID, c.oauthManager); err != nil {
+				t.Fatal(err)
+			}
+			report, err = c.ExecuteSwitch(req, nil)
+			_, access, refresh, _ := ParseSystemCredentialPayload([]byte(backend.payload))
+			if err != nil || report == nil || !report.PrimaryAccountUpdated || access != "upgraded" || refresh != "new-grant" || !c.verifySharedCredentialToken(report.AppliedAccount) {
+				t.Fatalf("再次切号未使用补齐权限后的授权，错误 %v", err)
 			}
 		})
 	}
@@ -348,6 +435,7 @@ func TestSwitchUnifiedAndPersonalCredentials(t *testing.T) {
 			unified.ID, unified.Profile.Email = "unified", "other@example.com"
 			id := "fixture." + base64.RawURLEncoding.EncodeToString([]byte(`{"aud":"`+unifiedClientID+`"}`)) + ".fixture"
 			unified.Tokens.IDToken = &id
+			unified.Tokens.AICodeScope = model.AICodeScopeMissing
 			unified.Tokens.AccessToken, unified.Tokens.RefreshToken = "other-token", "other-refresh"
 			if err := c.accountStore.SaveAccount(unified); err != nil {
 				t.Fatal(err)

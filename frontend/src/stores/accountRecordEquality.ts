@@ -58,6 +58,7 @@ export const isSameAccountRecord = (prev: AccountInfo, next: AccountInfo): boole
     prev.cloud_code_project_id === next.cloud_code_project_id &&
     prev.has_usable_credential === next.has_usable_credential &&
     prev.has_refresh_token === next.has_refresh_token &&
+    prev.needs_aicode_reauth === next.needs_aicode_reauth &&
     isSameProfile(prev.profile, next.profile) &&
     isSameTokens(prev.tokens, next.tokens) &&
     sameStringList(prev.tags, next.tags) &&

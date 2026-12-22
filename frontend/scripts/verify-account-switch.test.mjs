@@ -24,6 +24,20 @@ test('only the pre-switch confirmation dialog remains', () => {
   assert.doesNotMatch(screen, /AccountSwitchResultDialog|setSwitchResult/);
 });
 
+test('明确缺少 aicode 的账号只展示补授权操作，并遵守隐私模式', () => {
+  const html = renderToStaticMarkup(React.createElement(dialogs.AccountSwitchDialog, {
+    targetAccount: { id: 'target', profile: { email: 'target@example.com' }, needs_aicode_reauth: true },
+    hosts: [{ type: 'ide', is_running: true }], isPrivacyMode: true, isSwitching: false, isDark: false,
+    onReauth() {}, onDismiss() {}, onSynced() {},
+  }));
+  for (const text of [zhCN.accountsAICodeRequired, zhCN.accountsAnomalyReauthAction, zhCN.accountsSyncHostAuth]) {
+    assert.ok(html.includes(text));
+  }
+  assert.ok(!html.includes('target@example.com'));
+  assert.ok(!html.includes(zhCN.accountsSwitchConfirmRestart));
+  assert.ok(!html.includes(zhCN.accountsSwitchCheckingHosts));
+});
+
 test('result messages are brief and explain activation without referring to removed details', () => {
   assert.ok(zhCN.accountsHostSwitchSuccess.includes('启动或重启应用后生效'));
   assert.ok(enUS.accountsHostSwitchSuccess.includes('Start or restart'));

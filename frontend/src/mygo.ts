@@ -77,6 +77,8 @@ export interface AccountInfo {
   has_usable_credential: boolean;
   /** HasRefreshToken 仅用于 IPC 投影，发送前从真实 Refresh Token 重算；不信任持久化值。 */
   has_refresh_token: boolean;
+  /** NeedsAICodeReauth 仅供界面提示个人账号切号前补授权，不影响调度资格。 */
+  needs_aicode_reauth?: boolean;
 }
 
 export interface AccountPoolRelayConfig {
@@ -1532,6 +1534,8 @@ export interface OAuthTokens {
   expiry_timestamp: number;
   token_type: string;
   id_token?: string;
+  /** AICodeScope 只记录 Google 明确返回的授权结果。旧数据或未返回 scope 时为空。 */
+  aicode_scope?: string;
 }
 
 /** OAuthURLResponse 返回给前端的授权 URL 及状态 */
@@ -3746,6 +3750,10 @@ export const StudioService = {
   showWindow(): Promise<void> {
     return call("StudioService.ShowWindow");
   },
+  /** StartAccountReauthorization 重新授权指定账号，在换票时核验邮箱。 */
+  startAccountReauthorization(accountID: string, openBrowser: boolean): Promise<OAuthURLResponse | null> {
+    return call("StudioService.StartAccountReauthorization", accountID, openBrowser);
+  },
   /** StartAccountWake 启动后端托管的批量账号唤醒任务。 */
   startAccountWake(req: AccountWakeRequest): Promise<void> {
     return call("StudioService.StartAccountWake", req);
@@ -3803,6 +3811,10 @@ export const StudioService = {
   /** SyncHostAccounts 立即触发一次宿主账号同步。 */
   syncHostAccounts(): Promise<AccountInfo[]> {
     return call("StudioService.SyncHostAccounts");
+  },
+  /** SyncHostAuthorization 由用户主动同步同一账号已补齐 aicode 权限的个人授权。 */
+  syncHostAuthorization(accountID: string): Promise<void> {
+    return call("StudioService.SyncHostAuthorization", accountID);
   },
   /**
    * SyncOfficialModels 从 Google 官方 CloudCode PA 端点真实拉取官方模型目录

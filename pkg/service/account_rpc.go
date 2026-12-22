@@ -118,6 +118,11 @@ func (s *StudioService) UpdateAccountProxyConfig(id string, proxyConfig *model.A
 	return s.accounts().UpdateAccountProxyConfig(id, proxyConfig)
 }
 
+// StartAccountReauthorization 重新授权指定账号，在换票时核验邮箱。
+func (s *StudioService) StartAccountReauthorization(accountID string, openBrowser bool) (*auth.OAuthURLResponse, error) {
+	return s.accounts().StartAccountReauthorization(accountID, openBrowser)
+}
+
 // StartGoogleOAuth 启动本地回调监听并生成 Google 授权 URL
 func (s *StudioService) StartGoogleOAuth(openBrowser bool) (*auth.OAuthURLResponse, error) {
 	return s.accounts().StartGoogleOAuth(openBrowser)
@@ -249,6 +254,11 @@ func (s *StudioService) GetClaudeScreeningProgress() auth.ClaudeScreeningProgres
 // GetHostActiveEmails 返回宿主当前（含 60s 宽限期）的活跃登录邮箱。
 func (s *StudioService) GetHostActiveEmails() map[string]string {
 	return accountmgr.ActiveEmails(s.hostAccountSync)
+}
+
+// SyncHostAuthorization 由用户主动同步同一账号已补齐 aicode 权限的个人授权。
+func (s *StudioService) SyncHostAuthorization(accountID string) error {
+	return s.accounts().SyncHostAuthorization(accountID)
 }
 
 // SyncHostAccounts 立即触发一次宿主账号同步。

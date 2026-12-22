@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"net/url"
 	"runtime"
+	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -29,12 +31,25 @@ const (
 	GoogleUserInfoURL  = "https://www.googleapis.com/oauth2/v2/userinfo"
 )
 
+const aiCodeScope = "https://www.googleapis.com/auth/aicode"
+
 const GoogleOAuthScopes = network.GoogleCloudPlatformScope +
 	" https://www.googleapis.com/auth/userinfo.email" +
 	" https://www.googleapis.com/auth/userinfo.profile" +
 	" https://www.googleapis.com/auth/cclog" +
 	" https://www.googleapis.com/auth/experimentsandconfigs" +
-	" https://www.googleapis.com/auth/aicode"
+	" " + aiCodeScope
+
+func classifyAICodeScope(scope string) string {
+	scopes := strings.Fields(scope)
+	if len(scopes) == 0 {
+		return ""
+	}
+	if slices.Contains(scopes, aiCodeScope) {
+		return model.AICodeScopeGranted
+	}
+	return model.AICodeScopeMissing
+}
 
 type refreshFlightKey struct {
 	token          string
@@ -43,12 +58,11 @@ type refreshFlightKey struct {
 }
 
 type tokenRefreshCall struct {
-	done        chan struct{}
-	accessToken string
-	expiresAt   int64
-	err         error
-	cancel      context.CancelFunc
-	waiters     int
+	done    chan struct{}
+	tokens  model.OAuthTokens
+	err     error
+	cancel  context.CancelFunc
+	waiters int
 }
 
 // OAuthFlowManager 管理前台触发的 Google OAuth 流程
@@ -65,6 +79,7 @@ type OAuthFlowManager struct {
 }
 
 type activeOAuthFlow struct {
+	reauth       *model.AccountInfo // 仅定向补授权使用，按该账号的网络策略换票并核验邮箱。
 	state        string
 	codeVerifier string
 	redirectURI  string
@@ -99,6 +114,11 @@ type OAuthURLResponse struct {
 
 // StartOAuthFlow 启动本地回调监听并生成 Google 授权 URL
 func (m *OAuthFlowManager) StartOAuthFlow(openBrowser bool) (*OAuthURLResponse, error) {
+	return m.StartOAuthFlowForAccount(openBrowser, nil)
+}
+
+// StartOAuthFlowForAccount 用同一个授权流程处理新增账号和指定账号的重新登录。
+func (m *OAuthFlowManager) StartOAuthFlowForAccount(openBrowser bool, target *model.AccountInfo) (*OAuthURLResponse, error) {
 	m.mu.Lock()
 
 	// 原子切换当前授权，旧回调的退出等待放在锁外。
@@ -119,6 +139,7 @@ func (m *OAuthFlowManager) StartOAuthFlow(openBrowser bool) (*OAuthURLResponse, 
 
 	ctx, cancel := context.WithCancel(context.Background())
 	flow := &activeOAuthFlow{
+		reauth:       target,
 		state:        state,
 		codeVerifier: codeVerifier,
 		redirectURI:  redirectURI,
@@ -149,6 +170,9 @@ func (m *OAuthFlowManager) StartOAuthFlow(openBrowser bool) (*OAuthURLResponse, 
 	params.Set("code_challenge_method", "S256")
 	params.Set("access_type", "offline")
 	params.Set("prompt", "consent")
+	if target != nil {
+		params.Set("login_hint", strings.TrimSpace(target.Profile.Email))
+	}
 
 	authURL := fmt.Sprintf("%s?%s", GoogleAuthURL, params.Encode())
 	opener := m.openURL
@@ -254,6 +278,7 @@ type codeExchangeResponse struct {
 	ExpiresIn    int64  `json:"expires_in"`
 	TokenType    string `json:"token_type"`
 	IDToken      string `json:"id_token"`
+	Scope        string `json:"scope"`
 }
 
 func (m *OAuthFlowManager) exchangeCode(ctx context.Context, client *http.Client, code, verifier, redirectURI string) (*codeExchangeResponse, error) {
@@ -317,7 +342,11 @@ func (m *OAuthFlowManager) exchangeTokenAndFetchProfile(flow *activeOAuthFlow, c
 		redirectURI = flow.redirectURI
 	}
 
-	client := m.resolveHTTPClient(nil, nil)
+	var target *model.AccountInfo
+	if flow != nil {
+		target = flow.reauth
+	}
+	client := m.resolveHTTPClient(target, nil)
 	tokenResp, err := m.exchangeCode(ctx, client, code, verifier, redirectURI)
 	if err != nil {
 		return nil, err
@@ -331,6 +360,15 @@ func (m *OAuthFlowManager) exchangeTokenAndFetchProfile(flow *activeOAuthFlow, c
 		return nil, fmt.Errorf("未能从 Google 获取到有效用户邮箱")
 	}
 
+	scope := classifyAICodeScope(tokenResp.Scope)
+	if target != nil {
+		if !strings.EqualFold(strings.TrimSpace(userInfo.Email), strings.TrimSpace(target.Profile.Email)) {
+			return nil, errors.New("所选 Google 账号与待授权账号不一致，请重新选择")
+		}
+		if scope == model.AICodeScopeMissing || strings.TrimSpace(tokenResp.RefreshToken) == "" {
+			return nil, errors.New("未拿到新版所需的完整授权，请重新登录并确认同意")
+		}
+	}
 	var idTokenPtr *string
 	if tokenResp.IDToken != "" {
 		idTokenPtr = &tokenResp.IDToken
@@ -346,6 +384,7 @@ func (m *OAuthFlowManager) exchangeTokenAndFetchProfile(flow *activeOAuthFlow, c
 			ExpiryTimestamp: time.Now().UnixMilli() + tokenResp.ExpiresIn*1000,
 			TokenType:       tokenResp.TokenType,
 			IDToken:         idTokenPtr,
+			AICodeScope:     scope,
 		},
 		true,
 		"",

@@ -69,8 +69,8 @@ func newOfficialRecoverySandbox(t *testing.T, strategy model.AccountSelectionStr
 	return &Server{
 		configStore: config, accountStore: accounts,
 		accountPool: pool.NewAccountPool(accounts, pool.WithConfigStore(config)),
-		refreshAccessToken: func(context.Context, string, *model.AccountInfo, *network.Registry) (string, int64, error) {
-			return "", 0, errors.New("fixture refresh failure; OAuth must not be called")
+		refreshAccessToken: func(context.Context, string, *model.AccountInfo, *network.Registry) (model.OAuthTokens, error) {
+			return model.OAuthTokens{}, errors.New("fixture refresh failure; OAuth must not be called")
 		},
 	}
 }
@@ -143,15 +143,15 @@ func TestOfficialUnauthorizedPoolRecovery(t *testing.T) {
 				s.httpClient = upstream.Client()
 				s.httpClient.Timeout = 3 * time.Second
 				var refreshed []string
-				s.refreshAccessToken = func(ctx context.Context, _ string, account *model.AccountInfo, _ *network.Registry) (string, int64, error) {
+				s.refreshAccessToken = func(ctx context.Context, _ string, account *model.AccountInfo, _ *network.Registry) (model.OAuthTokens, error) {
 					if _, ok := ctx.Deadline(); !ok {
 						t.Error("refresh lost request deadline")
 					}
 					refreshed = append(refreshed, account.ID)
 					if account.ID == "primary" {
-						return "", 0, errors.New("primary refresh failed")
+						return model.OAuthTokens{}, errors.New("primary refresh failed")
 					}
-					return "backup-refreshed", time.Now().Add(time.Hour).Unix(), nil
+					return model.OAuthTokens{AccessToken: "backup-refreshed", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}, nil
 				}
 				response := runOfficialRecoveryRequest(t, s, "/v1internal:generateContent", "primary-token")
 				wantStatus := http.StatusUnauthorized
@@ -194,7 +194,7 @@ func TestOfficialUnauthorizedRefreshRechecksEligibility(t *testing.T) {
 					attempts = append(attempts, r.Header.Get("Authorization"))
 					return transport.RoundTrip(r)
 				})}
-				s.refreshAccessToken = func(_ context.Context, _ string, account *model.AccountInfo, _ *network.Registry) (string, int64, error) {
+				s.refreshAccessToken = func(_ context.Context, _ string, account *model.AccountInfo, _ *network.Registry) (model.OAuthTokens, error) {
 					if account.ID != "primary" {
 						t.Errorf("unexpected refresh of %s", account.ID)
 					}
@@ -226,7 +226,7 @@ func TestOfficialUnauthorizedRefreshRechecksEligibility(t *testing.T) {
 							t.Fatal(err)
 						}
 					}
-					return "primary-refreshed", time.Now().Add(time.Hour).Unix(), nil
+					return model.OAuthTokens{AccessToken: "primary-refreshed", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}, nil
 				}
 				response := runOfficialRecoveryRequest(t, s, "/v1internal:generateContent", "primary-token")
 				wantStatus := http.StatusUnauthorized
@@ -298,9 +298,9 @@ func TestOfficialRetryExcludesRequestFailures(t *testing.T) {
 			}
 			var refreshed []string
 			if tc.failure == "401" {
-				s.refreshAccessToken = func(_ context.Context, _ string, acc *model.AccountInfo, _ *network.Registry) (string, int64, error) {
+				s.refreshAccessToken = func(_ context.Context, _ string, acc *model.AccountInfo, _ *network.Registry) (model.OAuthTokens, error) {
 					refreshed = append(refreshed, acc.ID)
-					return acc.ID + "-refreshed", time.Now().Add(time.Hour).Unix(), nil
+					return model.OAuthTokens{AccessToken: acc.ID + "-refreshed", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}, nil
 				}
 			}
 			var attempts []string
@@ -403,7 +403,7 @@ func TestOfficialUnauthorizedAfterExhaustedPoolRetry(t *testing.T) {
 		t.Run(outcome, func(t *testing.T) {
 			s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
 			refreshes := 0
-			s.refreshAccessToken = func(_ context.Context, _ string, acc *model.AccountInfo, _ *network.Registry) (string, int64, error) {
+			s.refreshAccessToken = func(_ context.Context, _ string, acc *model.AccountInfo, _ *network.Registry) (model.OAuthTokens, error) {
 				refreshes++
 				if acc.ID != "backup" {
 					t.Fatalf("unexpected refresh account: %s", acc.ID)
@@ -411,7 +411,7 @@ func TestOfficialUnauthorizedAfterExhaustedPoolRetry(t *testing.T) {
 				if outcome == "cooldown" {
 					s.accountPool.MarkCooldown(acc.ID, time.Hour, "claude")
 				}
-				return "backup-refreshed", time.Now().Add(time.Hour).Unix(), nil
+				return model.OAuthTokens{AccessToken: "backup-refreshed", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}, nil
 			}
 			var attempts []string
 			s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {

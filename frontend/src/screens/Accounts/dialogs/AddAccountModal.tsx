@@ -19,6 +19,7 @@ import {
 
 interface AddAccountModalProps {
   isOpen: boolean;
+  reauthAccountId?: string;
   onClose: () => void;
   onSuccess: () => void;
 }
@@ -37,8 +38,8 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = (props) => {
 
   return (
     <StudioDialogScaffold
-      title={t('accountsAddDialogTitle')}
-      subtitle={t('accountsSubtitle')}
+      title={t(props.reauthAccountId ? 'accountsAnomalyReauthAction' : 'accountsAddDialogTitle')}
+      subtitle={props.reauthAccountId ? t('accountsAICodeRequired') : t('accountsSubtitle')}
       icon={<Key size={18} style={{ color: 'var(--md-sys-color-primary)' }} />}
       maxWidth={560}
       onDismiss={handleClose}
@@ -58,7 +59,7 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = (props) => {
       }
     >
       <div className="space-y-4 pt-1">
-        {renderModePicker(accountEntryDraftState)}
+        {!props.reauthAccountId && renderModePicker(accountEntryDraftState)}
 
         {mode === 'BROWSER_OAUTH' && (
           renderAuthorization(accountEntryDraftState, authorizationFlowState)
@@ -124,7 +125,7 @@ function useAccountEntryDraft(
 }
 
 function useAuthorizationFlow(
-  { isOpen, onSuccess, onClose }: AddAccountModalProps,
+  { isOpen, onSuccess, onClose, reauthAccountId }: AddAccountModalProps,
   { setIsAuthorizing, setAuthUrl, triggerUrlCopy, t, authUrl, manualCallback,
     setIsSubmittingCallback, resetAll }: ReturnType<typeof useAccountEntryDraft>
 ) {
@@ -132,7 +133,9 @@ function useAuthorizationFlow(
 
   const startOAuth = async (openBrowser: boolean) => {
     try {
-      const res = await StudioApi.startGoogleOAuth(openBrowser);
+      const res = reauthAccountId
+        ? await StudioApi.startAccountReauthorization(reauthAccountId, openBrowser)
+        : await StudioApi.startGoogleOAuth(openBrowser);
       if (res && res.auth_url) {
         setAuthUrl(res.auth_url);
         setIsAuthorizing(true);

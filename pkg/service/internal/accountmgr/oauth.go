@@ -17,6 +17,15 @@ func (s *Service) StartGoogleOAuth(openBrowser bool) (*auth.OAuthURLResponse, er
 	return s.OAuth.StartOAuthFlow(openBrowser)
 }
 
+// StartAccountReauthorization 补授权始终使用仓储中的真实邮箱和账号专属代理。
+func (s *Service) StartAccountReauthorization(accountID string, openBrowser bool) (*auth.OAuthURLResponse, error) {
+	account, err := s.Accounts.GetAccount(s.Tasks.OperationContext(), accountID)
+	if err != nil || account.ID != accountID || !model.IsValidAccountEmail(account.Profile.Email) {
+		return nil, fmt.Errorf("目标账号不存在")
+	}
+	return s.OAuth.StartOAuthFlowForAccount(openBrowser, account)
+}
+
 // CancelOAuthFlow 取消当前正在进行的 Google OAuth 流程
 func (s *Service) CancelOAuthFlow() {
 	s.OAuth.CancelAuthorization()
@@ -38,8 +47,13 @@ func (s *Service) commitSignIn(acc *model.AccountInfo) (*model.AccountInfo, erro
 	if acc == nil {
 		return nil, nil
 	}
-	if err := s.Accounts.SaveAccount(*acc); err != nil {
+	if err := s.Accounts.ImportAuthenticatedAccount(*acc); err != nil {
 		return nil, err
+	}
+	// 按邮箱合并后，本机 ID 和主账号状态可能与换票结果不同。
+	acc = s.Accounts.GetAccountByEmail(acc.Profile.Email)
+	if acc == nil {
+		return nil, fmt.Errorf("登录的账号已被移除")
 	}
 	s.Sync.ClearAccountTombstones(acc.Profile.Email)
 	s.emitMutation()

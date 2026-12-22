@@ -87,6 +87,14 @@ func (c *SystemCredentials) readAppStorageEmailFromPath(path string) (string, ti
 	return cleaned, modTime
 }
 
+func (c *SystemCredentials) readSystemCredential(ctx context.Context, slot credentialSlot) (*SystemCredentialSnapshot, error) {
+	backend := c.storeFor(slot)
+	if reader, ok := backend.(systemCredentialReader); ok {
+		return reader.Read(ctx)
+	}
+	return backend.Capture(ctx)
+}
+
 func (c *SystemCredentials) readCachedSystemCredentialEmail(ctx context.Context) string {
 	if c == nil || c.store == nil {
 		return ""
@@ -109,13 +117,7 @@ func (c *SystemCredentials) readCachedSystemCredentialEmail(ctx context.Context)
 	revision := c.revision
 	c.mu.Unlock()
 
-	var snap *SystemCredentialSnapshot
-	backend := c.storeFor(slot)
-	if reader, ok := backend.(systemCredentialReader); ok {
-		snap, err = reader.Read(ctx)
-	} else {
-		snap, err = backend.Capture(ctx)
-	}
+	snap, err := c.readSystemCredential(ctx, slot)
 	if err != nil || snap == nil {
 		return ""
 	}

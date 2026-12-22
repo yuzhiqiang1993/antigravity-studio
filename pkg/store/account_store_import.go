@@ -85,7 +85,7 @@ func (s *AccountStore) saveAccountWithMode(acc model.AccountInfo, authentication
 	requiresBackup := s.requiresInvalidBackup
 	pendingNorm := s.pendingNormalization
 	suspendedByID := make(map[string]string)
-	if authenticationImport && respectHostSyncSuppression {
+	if authenticationImport {
 		for _, a := range s.accounts {
 			if msg := s.suspendedErrorMessageLocked(a); msg != nil {
 				suspendedByID[a.ID] = *msg
@@ -104,7 +104,16 @@ func (s *AccountStore) saveAccountWithMode(acc model.AccountInfo, authentication
 	}
 
 	if authenticationImport && existingIndex >= 0 {
-		acc = mergeImportedAccount(oldAccounts[existingIndex], acc)
+		existing := oldAccounts[existingIndex]
+		// 宿主探测可能早于用户重登，写锁内只允许补齐缺失的凭据。
+		if strings.TrimSpace(existing.Tokens.RefreshToken) != "" {
+			if respectHostSyncSuppression {
+				acc.Tokens = existing.Tokens
+			} else if strings.TrimSpace(acc.Tokens.RefreshToken) == "" && existing.Tokens.AICodeScope == model.AICodeScopeMissing {
+				return false, fmt.Errorf("本次登录没有返回新的长期授权，请重新登录并同意授权")
+			}
+		}
+		acc = mergeImportedAccount(existing, acc)
 		if msg, ok := suspendedByID[acc.ID]; ok {
 			acc.Status = model.AccountStatusError
 			acc.LastErrorMessage = &msg
@@ -167,11 +176,11 @@ func mergeImportedAccount(existing, incoming model.AccountInfo) model.AccountInf
 	if strings.TrimSpace(merged.Profile.AvatarURL) == "" {
 		merged.Profile.AvatarURL = existing.Profile.AvatarURL
 	}
-	if merged.Profile.Tier == "" ||
-		(existing.Profile.Tier != "" && incoming.Profile.PlanName == nil && incoming.Profile.Tier == model.TierPro) {
+	// OAuth 换票和批量导入构造的默认 Pro 不能替代已确认的套餐。
+	if merged.Profile.Tier == "" || (existing.Profile.Tier != "" && incoming.Profile.Tier == model.TierPro) {
 		merged.Profile.Tier = existing.Profile.Tier
-	}
-	if merged.Profile.PlanName == nil {
+		merged.Profile.PlanName = existing.Profile.PlanName
+	} else if merged.Profile.PlanName == nil {
 		merged.Profile.PlanName = existing.Profile.PlanName
 	}
 
@@ -191,8 +200,11 @@ func mergeImportedAccount(existing, incoming model.AccountInfo) model.AccountInf
 	if strings.TrimSpace(merged.UltraTier) == "" {
 		merged.UltraTier = existing.UltraTier
 	}
-	if merged.AddedAt == 0 {
+	if existing.AddedAt > 0 {
 		merged.AddedAt = existing.AddedAt
+	}
+	if merged.LastRefreshedAt == 0 {
+		merged.LastRefreshedAt = existing.LastRefreshedAt
 	}
 	if merged.SortOrder == 0 {
 		merged.SortOrder = existing.SortOrder
@@ -200,15 +212,16 @@ func mergeImportedAccount(existing, incoming model.AccountInfo) model.AccountInf
 	if !merged.IsPinned {
 		merged.IsPinned = existing.IsPinned
 	}
-	if merged.GeminiStatus == "" {
+	// 换票没有探测模型权限，不能用默认 AVAILABLE 覆盖已有筛查结果。
+	if existing.GeminiStatus != "" {
 		merged.GeminiStatus = existing.GeminiStatus
 	}
-	if merged.ClaudeStatus == "" {
+	if existing.ClaudeStatus != "" {
 		merged.ClaudeStatus = existing.ClaudeStatus
 	}
 
-	// 激活态合并：任一为 true 即保持激活
-	merged.IsActive = incoming.IsActive || existing.IsActive
+	// 已有账号补授权不切换 Studio 主账号。
+	merged.IsActive = existing.IsActive
 	return merged
 }
 

@@ -33,14 +33,14 @@ func (s *ClaudeScreeningService) testAccountClaude(
 		if s.deps.RefreshAccessToken == nil {
 			return model.ProviderStatusUntested, fmt.Errorf("未注入令牌续期依赖")
 		}
-		newToken, expiry, err := s.deps.RefreshAccessToken(ctx, account.Tokens.RefreshToken)
+		refreshed, err := s.deps.RefreshAccessToken(ctx, account.Tokens.RefreshToken)
 		if err != nil {
 			return model.ProviderStatusUntested, fmt.Errorf("Token 刷新失败: %w", err)
 		}
 		if err := ctx.Err(); err != nil {
 			return model.ProviderStatusUntested, err
 		}
-		refreshed := model.OAuthTokens{AccessToken: strings.TrimSpace(newToken), ExpiryTimestamp: expiry}
+		refreshed.AccessToken = strings.TrimSpace(refreshed.AccessToken)
 		if !usableScreeningToken(refreshed) {
 			return model.ProviderStatusUntested, fmt.Errorf("续期未返回可用 Access Token")
 		}

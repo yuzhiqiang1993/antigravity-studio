@@ -198,7 +198,7 @@ func (s *Service) GetClaudeScreeningProgress() auth.ClaudeScreeningProgress {
 }
 
 // RefreshForScreening 筛查输入允许令牌两端有空白，沿用匹配账号的专属出站策略。
-func (s *Service) RefreshForScreening(ctx context.Context, refreshToken string) (string, int64, error) {
+func (s *Service) RefreshForScreening(ctx context.Context, refreshToken string) (model.OAuthTokens, error) {
 	var account *model.AccountInfo
 	if token := strings.TrimSpace(refreshToken); token != "" {
 		for _, acc := range s.Accounts.AccountsSnapshotReadOnly() {

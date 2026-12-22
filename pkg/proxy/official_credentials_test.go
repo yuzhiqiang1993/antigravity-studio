@@ -117,15 +117,15 @@ func TestOfficialUnauthorizedDirectAndControlPlane(t *testing.T) {
 					return transport.RoundTrip(r)
 				})}
 				var refreshed []string
-				s.refreshAccessToken = func(ctx context.Context, _ string, account *model.AccountInfo, _ *network.Registry) (string, int64, error) {
+				s.refreshAccessToken = func(ctx context.Context, _ string, account *model.AccountInfo, _ *network.Registry) (model.OAuthTokens, error) {
 					if _, ok := ctx.Deadline(); !ok {
 						t.Error("refresh lost request deadline")
 					}
 					refreshed = append(refreshed, account.ID)
 					if refreshOK {
-						return account.ID + "-refreshed", time.Now().Add(time.Hour).Unix(), nil
+						return model.OAuthTokens{AccessToken: account.ID + "-refreshed", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}, nil
 					}
-					return "", 0, errors.New("fixture refresh failed")
+					return model.OAuthTokens{}, errors.New("fixture refresh failed")
 				}
 				path, incoming := "/v1internal:generateContent", "primary-token"
 				switch mode {
@@ -223,7 +223,7 @@ func TestOfficialSelectedAccountCredentials(t *testing.T) {
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
 				refreshes := 0
-				s.refreshAccessToken = func(gotCtx context.Context, _ string, account *model.AccountInfo, _ *network.Registry) (string, int64, error) {
+				s.refreshAccessToken = func(gotCtx context.Context, _ string, account *model.AccountInfo, _ *network.Registry) (model.OAuthTokens, error) {
 					refreshes++
 					if gotCtx != ctx || account.ID != "backup" {
 						t.Fatal("refresh lost selected account or request context")
@@ -231,11 +231,11 @@ func TestOfficialSelectedAccountCredentials(t *testing.T) {
 					switch mode {
 					case "cancel-refresh":
 						cancel()
-						return "backup-refreshed", time.Now().Add(time.Hour).Unix(), nil
+						return model.OAuthTokens{AccessToken: "backup-refreshed", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}, nil
 					case "refresh-success":
-						return "backup-refreshed", time.Now().Add(time.Hour).Unix(), nil
+						return model.OAuthTokens{AccessToken: "backup-refreshed", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}, nil
 					default:
-						return "", 0, errors.New("fixture refresh failed")
+						return model.OAuthTokens{}, errors.New("fixture refresh failed")
 					}
 				}
 				var attempts []string
