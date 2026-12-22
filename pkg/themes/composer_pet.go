@@ -24,6 +24,9 @@ const (
 	ComposerPetMinFrameSize       = 16
 	MaxComposerPetCaptionRunes    = 28
 	MaxComposerPetNameRunes       = 48
+	MaxComposerPetStages          = 4
+	MaxComposerPetStageIDRunes    = 24
+	MaxComposerPetStageTurns      = 999
 )
 
 var allowedComposerPetCaptionKeys = map[string]bool{
@@ -32,6 +35,7 @@ var allowedComposerPetCaptionKeys = map[string]bool{
 	"thinking":     true,
 	"deepThinking": true,
 	"idea":         true,
+	"stageUp":      true,
 	"replying":     true,
 	"replySpeed":   true,
 	"replyTurbo":   true,
@@ -60,10 +64,12 @@ type validatedPetSprite struct {
 }
 
 type validatedComposerPet struct {
-	light       *model.ActiveComposerPetSlot
-	dark        *model.ActiveComposerPetSlot
-	sharedURL   string
-	spritePaths []string
+	light           *model.ActiveComposerPetSlot
+	dark            *model.ActiveComposerPetSlot
+	sharedURL       string
+	sharedStageURLs map[string]string
+	spritePaths     []string
+	spriteURLs      map[string]string
 }
 
 // ValidateComposerPet 校验 plugin.json 中的 composerPet 字段与精灵图文件，返回错误与告警列表。
@@ -113,15 +119,36 @@ func loadValidatedComposerPet(packDir string, raw *model.ThemeComposerPet) (*val
 	}
 	palLight, pErrL := sanitizePetPalette(raw.Palette, "light")
 	palDark, pErrD := sanitizePetPalette(raw.Palette, "dark")
-	captions, cErrs, cWarns := sanitizePetCaptions(raw.Captions)
+	captions, cErrs, cWarns := sanitizePetCaptions(raw.Captions, "composerPet.captions")
 	errs = append(errs, pErrL...)
 	errs = append(errs, pErrD...)
 	errs = append(errs, cErrs...)
 	warns = append(warns, cWarns...)
+
+	spriteURLs := make(map[string]string)
+	for _, sp := range []*validatedPetSprite{common, lightSp, darkSp} {
+		if sp != nil {
+			spriteURLs[sp.relPath] = sp.dataURL
+		}
+	}
+	lightStages, darkStages, sharedStageURLs, stagePaths, stErrs, stWarns := loadPetStages(packDir, raw.Stages, opts, spriteURLs)
+	spritePaths = append(spritePaths, stagePaths...)
+	errs = append(errs, stErrs...)
+	warns = append(warns, stWarns...)
+
 	if len(errs) > 0 {
 		return nil, errs, warns
 	}
-	return assembleValidatedPet(common, lightSp, darkSp, spritePaths, opts, palLight, palDark, captions), nil, warns
+	res := assembleValidatedPet(common, lightSp, darkSp, spritePaths, opts, palLight, palDark, captions)
+	res.spriteURLs = spriteURLs
+	res.sharedStageURLs = sharedStageURLs
+	if res.light != nil && len(lightStages) > 0 {
+		res.light.Stages = lightStages
+	}
+	if res.dark != nil && len(darkStages) > 0 {
+		res.dark.Stages = darkStages
+	}
+	return res, nil, warns
 }
 
 type normalizedPetOptions struct {
@@ -136,9 +163,13 @@ type normalizedPetOptions struct {
 }
 
 func loadPetSprites(packDir string, raw *model.ThemeComposerPet) (common, lightSp, darkSp *validatedPetSprite, paths, errs []string) {
-	layout := strings.ToLower(strings.TrimSpace(raw.SheetLayout))
+	return loadPetSpriteGroup(packDir, "composerPet", raw.SheetLayout, raw.Sprite, raw.SpriteLight, raw.SpriteDark)
+}
+
+func loadPetSpriteGroup(packDir, prefix, rawLayout, sprite, spriteLight, spriteDark string) (common, lightSp, darkSp *validatedPetSprite, paths, errs []string) {
+	layout := strings.ToLower(strings.TrimSpace(rawLayout))
 	if layout != "" && layout != "single-4x8" && layout != "dual-8x8" && layout != "single-5x8" && layout != "dual-10x8" {
-		errs = append(errs, fmt.Sprintf("composerPet.sheetLayout 仅支持 single-4x8、dual-8x8、single-5x8 或 dual-10x8（收到 %q）", raw.SheetLayout))
+		errs = append(errs, fmt.Sprintf("%s.sheetLayout 仅支持 single-4x8、dual-8x8、single-5x8 或 dual-10x8（收到 %q）", prefix, rawLayout))
 	}
 	check := func(field, rel, expect string) *validatedPetSprite {
 		if strings.TrimSpace(rel) == "" {
@@ -156,10 +187,146 @@ func loadPetSprites(packDir string, raw *model.ThemeComposerPet) (common, lightS
 	if layout == "single-4x8" || layout == "single-5x8" {
 		singleExpect = layout
 	}
-	common = check("composerPet.sprite", raw.Sprite, layout)
-	lightSp = check("composerPet.spriteLight", raw.SpriteLight, singleExpect)
-	darkSp = check("composerPet.spriteDark", raw.SpriteDark, singleExpect)
+	common = check(prefix+".sprite", sprite, layout)
+	lightSp = check(prefix+".spriteLight", spriteLight, singleExpect)
+	darkSp = check(prefix+".spriteDark", spriteDark, singleExpect)
 	return common, lightSp, darkSp, paths, errs
+}
+
+func loadPetStages(
+	packDir string,
+	rawStages []model.ThemeComposerPetStage,
+	baseOpts normalizedPetOptions,
+	spriteURLs map[string]string,
+) (lightOut, darkOut []model.ActiveComposerPetStage, shared map[string]string, paths, errs, warns []string) {
+	if len(rawStages) == 0 {
+		return nil, nil, nil, nil, nil, nil
+	}
+	if len(rawStages) > MaxComposerPetStages {
+		errs = append(errs, fmt.Sprintf("composerPet.stages 最多支持 %d 个进阶阶段（收到 %d 个）", MaxComposerPetStages, len(rawStages)))
+		return nil, nil, nil, nil, errs, nil
+	}
+	seenIDs := make(map[string]bool, len(rawStages))
+	shared = make(map[string]string)
+	for i, st := range rawStages {
+		prefix := fmt.Sprintf("composerPet.stages[%d]", i)
+		id := strings.TrimSpace(st.ID)
+		if !isValidPetStageID(id) {
+			errs = append(errs, fmt.Sprintf("%s.id 须为 1..%d 位小写字母/数字/连字符/下划线（收到 %q）", prefix, MaxComposerPetStageIDRunes, st.ID))
+			continue
+		}
+		if seenIDs[id] {
+			errs = append(errs, fmt.Sprintf("%s.id %q 重复", prefix, id))
+			continue
+		}
+		seenIDs[id] = true
+		if st.MinTurns < 0 || st.MinTurns > MaxComposerPetStageTurns {
+			errs = append(errs, fmt.Sprintf("%s.minTurns 须在 0..%d 范围内（收到 %d）", prefix, MaxComposerPetStageTurns, st.MinTurns))
+		}
+		if st.MinContextPct < 0 || st.MinContextPct > 100 {
+			errs = append(errs, fmt.Sprintf("%s.minContextPct 须在 0..100 范围内（收到 %d）", prefix, st.MinContextPct))
+		}
+		if st.MinTurns <= 0 && st.MinContextPct <= 0 {
+			errs = append(errs, fmt.Sprintf("%s 必须至少设置正整数 minTurns 或 minContextPct 之一", prefix))
+		}
+		stCommon, stLight, stDark, stPaths, sErrs := loadPetSpriteGroup(packDir, prefix, st.SheetLayout, st.Sprite, st.SpriteLight, st.SpriteDark)
+		paths = append(paths, stPaths...)
+		errs = append(errs, sErrs...)
+		if stCommon == nil && stLight == nil && stDark == nil && len(sErrs) == 0 {
+			errs = append(errs, fmt.Sprintf("%s 必须至少提供 sprite、spriteLight 或 spriteDark 之一", prefix))
+		}
+		for _, sp := range []*validatedPetSprite{stCommon, stLight, stDark} {
+			if sp != nil {
+				spriteURLs[sp.relPath] = sp.dataURL
+			}
+		}
+		captions, cErrs, cWarns := sanitizePetCaptions(st.Captions, prefix+".captions")
+		errs = append(errs, cErrs...)
+		warns = append(warns, cWarns...)
+
+		stRendering := baseOpts.rendering
+		if r := strings.ToLower(strings.TrimSpace(st.Rendering)); r != "" {
+			if r == "pixelated" || r == "auto" {
+				stRendering = r
+			} else {
+				warns = append(warns, fmt.Sprintf("%s.rendering %q 无效，已继承基础设置", prefix, st.Rendering))
+			}
+		}
+		stFacing := baseOpts.facing
+		if f := strings.ToLower(strings.TrimSpace(st.Facing)); f != "" {
+			if f == "left" || f == "right" {
+				stFacing = f
+			} else {
+				warns = append(warns, fmt.Sprintf("%s.facing %q 无效，已继承基础设置", prefix, st.Facing))
+			}
+		}
+		stDisplay := baseOpts.displaySize
+		if st.DisplaySize != 0 {
+			stDisplay = clampInt(st.DisplaySize, 28, 64)
+		}
+		stNarrow := baseOpts.narrowSize
+		if st.NarrowSize != 0 {
+			stNarrow = clampInt(st.NarrowSize, 24, 52)
+		}
+		stGround := baseOpts.groundOffset
+		if st.GroundOffsetY != nil {
+			stGround = clampInt(*st.GroundOffsetY, -10, 20)
+		}
+
+		makeStage := func(sp *validatedPetSprite, useShared bool) model.ActiveComposerPetStage {
+			url := sp.dataURL
+			if useShared {
+				url = ""
+			}
+			return model.ActiveComposerPetStage{
+				ID:            id,
+				MinTurns:      st.MinTurns,
+				MinContextPct: st.MinContextPct,
+				SpriteDataURL: url,
+				DualSheet:     sp.dual,
+				RowsPerMode:   sp.rowsPerMode,
+				Rendering:     stRendering,
+				DisplaySize:   stDisplay,
+				NarrowSize:    stNarrow,
+				Facing:        stFacing,
+				GroundOffsetY: stGround,
+				Captions:      captions,
+			}
+		}
+		if stCommon != nil && stLight == nil && stDark == nil {
+			shared[id] = stCommon.dataURL
+			lightOut = append(lightOut, makeStage(stCommon, true))
+			darkOut = append(darkOut, makeStage(stCommon, true))
+			continue
+		}
+		if stLight != nil {
+			lightOut = append(lightOut, makeStage(stLight, false))
+		} else if stCommon != nil {
+			lightOut = append(lightOut, makeStage(stCommon, false))
+		}
+		if stDark != nil {
+			darkOut = append(darkOut, makeStage(stDark, false))
+		} else if stCommon != nil {
+			darkOut = append(darkOut, makeStage(stCommon, false))
+		}
+	}
+	if len(shared) == 0 {
+		shared = nil
+	}
+	return lightOut, darkOut, shared, paths, errs, warns
+}
+
+func isValidPetStageID(id string) bool {
+	if id == "" || len(id) > MaxComposerPetStageIDRunes {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_') {
+			return false
+		}
+	}
+	return true
 }
 
 func normalizePetOptions(raw *model.ThemeComposerPet) (normalizedPetOptions, []string) {
@@ -428,7 +595,7 @@ func sanitizePetPalette(palMap map[string]model.ThemeComposerPetPalette, mode st
 	return &out, errs
 }
 
-func sanitizePetCaptions(raw map[string]map[string]string) (map[string]map[string]string, []string, []string) {
+func sanitizePetCaptions(raw map[string]map[string]string, prefix string) (map[string]map[string]string, []string, []string) {
 	if len(raw) == 0 {
 		return nil, nil, nil
 	}
@@ -437,12 +604,12 @@ func sanitizePetCaptions(raw map[string]map[string]string) (map[string]map[strin
 	for localeKey, entries := range raw {
 		norm := NormalizeLocaleTag(localeKey)
 		if norm == "" {
-			errs = append(errs, fmt.Sprintf("composerPet.captions 不支持语言 %q（仅允许 zh-CN 与 en）", localeKey))
+			errs = append(errs, fmt.Sprintf("%s 不支持语言 %q（仅允许 zh-CN 与 en）", prefix, localeKey))
 			continue
 		}
 		for k, v := range entries {
 			if !allowedComposerPetCaptionKeys[k] {
-				warns = append(warns, fmt.Sprintf("composerPet.captions.%s.%s 为未知键，已忽略", localeKey, k))
+				warns = append(warns, fmt.Sprintf("%s.%s.%s 为未知键，已忽略", prefix, localeKey, k))
 				continue
 			}
 			clean := stripControlChars(strings.TrimSpace(v))
@@ -450,7 +617,7 @@ func sanitizePetCaptions(raw map[string]map[string]string) (map[string]map[strin
 				continue
 			}
 			if utf8.RuneCountInString(clean) > MaxComposerPetCaptionRunes {
-				errs = append(errs, fmt.Sprintf("composerPet.captions.%s.%s 超过 %d 字符上限", localeKey, k, MaxComposerPetCaptionRunes))
+				errs = append(errs, fmt.Sprintf("%s.%s.%s 超过 %d 字符上限", prefix, localeKey, k, MaxComposerPetCaptionRunes))
 				continue
 			}
 			if out[norm] == nil {

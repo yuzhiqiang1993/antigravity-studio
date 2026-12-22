@@ -56,15 +56,12 @@ func LoadEditableDirectory(packDir, source, packID string) (model.EditableThemeP
 		manifest.ComposerPet = ReadPackComposerPetRaw(packDir)
 	}
 	if manifest.ComposerPet != nil {
-		common, light, dark, _, errs := loadPetSprites(packDir, manifest.ComposerPet)
+		parsed, errs, _ := loadValidatedComposerPet(packDir, manifest.ComposerPet)
 		if len(errs) > 0 {
 			return model.EditableThemePack{}, fmt.Errorf("读取宠物精灵图失败: %s", strings.Join(errs, "；"))
 		}
-		sprites = make(map[string]string)
-		for _, sprite := range []*validatedPetSprite{common, light, dark} {
-			if sprite != nil {
-				sprites[sprite.relPath] = sprite.dataURL
-			}
+		if parsed != nil && len(parsed.spriteURLs) > 0 {
+			sprites = parsed.spriteURLs
 		}
 	}
 	readOnly := source == model.ThemeSourceCommunity || isCommunityPack(manifest) ||
