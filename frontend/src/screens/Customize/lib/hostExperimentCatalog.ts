@@ -7,18 +7,21 @@ type HostExperimentGroupId = 'featured' | 'workspace' | 'editing' | 'browserRemo
 export type HostExperimentIconId =
   | 'flask'
   | 'languages'
+  | 'palette'
   | 'cua'
   | 'cookie'
   | 'terminal'
   | 'folderTree'
+  | 'fileDiff'
   | 'activity'
   | 'folderInput'
-  | 'split'
   | 'inbox'
+  | 'search'
   | 'externalLink'
-  | 'keyboard'
+  | 'save'
   | 'fileCode'
   | 'sparkles'
+  | 'moveHorizontal'
   | 'scrollText'
   | 'eyeOff'
   | 'blocks'
@@ -40,14 +43,13 @@ export interface HostExperimentItem {
 
 export interface HostExperimentGroup {
   id: HostExperimentGroupId;
-  icon: HostExperimentIconId;
   titleKey: I18nKey;
   items: readonly HostExperimentItem[];
 }
 
-/** 面向已接管代理的 Antigravity App（2.41+）的精选实验开关清单。 */
+/** 面向已接管代理的 Antigravity App（2.42+）的精选实验开关清单。 */
 export const HOST_EXPERIMENT_ITEMS: readonly HostExperimentItem[] = [
-  // 常驻首屏（高频核心）
+  // 常用推荐（4 项 2×2 对称置顶）
   {
     id: 'developer-mode',
     group: 'featured',
@@ -65,6 +67,14 @@ export const HOST_EXPERIMENT_ITEMS: readonly HostExperimentItem[] = [
     descKey: 'settingsHostI18nDesc',
   },
   {
+    id: 'plugin-themes',
+    group: 'featured',
+    flags: ['enable-plugin-themes'],
+    icon: 'palette',
+    titleKey: 'settingsHostPluginThemesTitle',
+    descKey: 'settingsHostPluginThemesDesc',
+  },
+  {
     id: 'computer-use',
     group: 'featured',
     flags: ['enable-agy-hub-cua-macos', 'enable-agy-hub-cua-windows'],
@@ -73,16 +83,8 @@ export const HOST_EXPERIMENT_ITEMS: readonly HostExperimentItem[] = [
     descKey: 'settingsHostCuaDesc',
     requiresRestart: true,
   },
-  {
-    id: 'chrome-cookie-import',
-    group: 'featured',
-    flags: ['enable-browser-chrome-cookie-import'],
-    icon: 'cookie',
-    titleKey: 'settingsHostChromeCookieTitle',
-    descKey: 'settingsHostChromeCookieDesc',
-  },
 
-  // 折叠区：界面布局与会话管理
+  // 界面与会话（8 项）
   {
     id: 'bottom-terminal',
     group: 'workspace',
@@ -100,6 +102,14 @@ export const HOST_EXPERIMENT_ITEMS: readonly HostExperimentItem[] = [
     descKey: 'settingsHostFileExplorerDesc',
   },
   {
+    id: 'enhanced-file-viewer',
+    group: 'workspace',
+    flags: ['enable-enhanced-file-viewer'],
+    icon: 'fileDiff',
+    titleKey: 'settingsHostEnhancedFileViewerTitle',
+    descKey: 'settingsHostEnhancedFileViewerDesc',
+  },
+  {
     id: 'resource-manager',
     group: 'workspace',
     flags: ['enable-resource-manager'],
@@ -110,26 +120,26 @@ export const HOST_EXPERIMENT_ITEMS: readonly HostExperimentItem[] = [
   {
     id: 'conversation-organization',
     group: 'workspace',
-    flags: ['enable-move-conversation-to-project', 'enable-conversation-groups'],
+    flags: ['enable-conversation-groups', 'enable-move-conversation-to-project'],
     icon: 'folderInput',
     titleKey: 'settingsHostConvoOrgTitle',
     descKey: 'settingsHostConvoOrgDesc',
   },
   {
-    id: 'side-question-rework',
-    group: 'workspace',
-    flags: ['enable-side-question-rework'],
-    icon: 'split',
-    titleKey: 'settingsHostSideQuestionTitle',
-    descKey: 'settingsHostSideQuestionDesc',
-  },
-  {
     id: 'sidebar-inbox',
     group: 'workspace',
-    flags: ['enable-sidebar-redesign', 'enable-sidebar-inbox-mode'],
+    flags: ['enable-sidebar-inbox-mode', 'enable-sidebar-redesign'],
     icon: 'inbox',
     titleKey: 'settingsHostSidebarInboxTitle',
     descKey: 'settingsHostSidebarInboxDesc',
+  },
+  {
+    id: 'unified-search',
+    group: 'workspace',
+    flags: ['enable-unified-search'],
+    icon: 'search',
+    titleKey: 'settingsHostUnifiedSearchTitle',
+    descKey: 'settingsHostUnifiedSearchDesc',
   },
   {
     id: 'open-with',
@@ -140,14 +150,14 @@ export const HOST_EXPERIMENT_ITEMS: readonly HostExperimentItem[] = [
     descKey: 'settingsHostOpenWithDesc',
   },
 
-  // 折叠区：输入、性能与减噪
+  // 输入与体验（6 项）
   {
-    id: 'keybinding-customization',
+    id: 'input-draft-persistence',
     group: 'editing',
-    flags: ['enable-keybinding-customization'],
-    icon: 'keyboard',
-    titleKey: 'settingsHostKeybindingsTitle',
-    descKey: 'settingsHostKeybindingsDesc',
+    flags: ['enable-input-draft-persistence'],
+    icon: 'save',
+    titleKey: 'settingsHostInputDraftPersistenceTitle',
+    descKey: 'settingsHostInputDraftPersistenceDesc',
   },
   {
     id: 'paste-snippet',
@@ -164,6 +174,14 @@ export const HOST_EXPERIMENT_ITEMS: readonly HostExperimentItem[] = [
     icon: 'sparkles',
     titleKey: 'settingsHostInputAutocompleteTitle',
     descKey: 'settingsHostInputAutocompleteDesc',
+  },
+  {
+    id: 'configure-artifact-width',
+    group: 'editing',
+    flags: ['configure-artifact-width'],
+    icon: 'moveHorizontal',
+    titleKey: 'settingsHostArtifactWidthTitle',
+    descKey: 'settingsHostArtifactWidthDesc',
   },
   {
     id: 'markdown-virtualize',
@@ -183,7 +201,15 @@ export const HOST_EXPERIMENT_ITEMS: readonly HostExperimentItem[] = [
     descKey: 'settingsHostHideUpgradePromptsDesc',
   },
 
-  // 折叠区：浏览器、远程与迁移
+  // 浏览器与迁移（5 项）
+  {
+    id: 'chrome-cookie-import',
+    group: 'browserRemote',
+    flags: ['enable-browser-chrome-cookie-import'],
+    icon: 'cookie',
+    titleKey: 'settingsHostChromeCookieTitle',
+    descKey: 'settingsHostChromeCookieDesc',
+  },
   {
     id: 'browser-webmcp',
     group: 'browserRemote',
@@ -203,7 +229,7 @@ export const HOST_EXPERIMENT_ITEMS: readonly HostExperimentItem[] = [
   {
     id: 'remote-browser-stream',
     group: 'browserRemote',
-    flags: ['enable-remote-control-hub-browser-stream'],
+    flags: ['remote-control-setting-enabled', 'enable-remote-control-hub-browser-stream'],
     icon: 'cast',
     titleKey: 'settingsHostRemoteBrowserStreamTitle',
     descKey: 'settingsHostRemoteBrowserStreamDesc',
@@ -221,25 +247,21 @@ export const HOST_EXPERIMENT_ITEMS: readonly HostExperimentItem[] = [
 export const HOST_EXPERIMENT_GROUPS: readonly HostExperimentGroup[] = [
   {
     id: 'featured',
-    icon: 'flask',
     titleKey: 'settingsHostFlagGroupFeatured',
     items: HOST_EXPERIMENT_ITEMS.filter((item) => item.group === 'featured'),
   },
   {
     id: 'workspace',
-    icon: 'folderTree',
     titleKey: 'settingsHostFlagGroupWorkspace',
     items: HOST_EXPERIMENT_ITEMS.filter((item) => item.group === 'workspace'),
   },
   {
     id: 'editing',
-    icon: 'sparkles',
     titleKey: 'settingsHostFlagGroupEditing',
     items: HOST_EXPERIMENT_ITEMS.filter((item) => item.group === 'editing'),
   },
   {
     id: 'browserRemote',
-    icon: 'cast',
     titleKey: 'settingsHostFlagGroupBrowserRemote',
     items: HOST_EXPERIMENT_ITEMS.filter((item) => item.group === 'browserRemote'),
   },

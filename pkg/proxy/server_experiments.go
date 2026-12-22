@@ -19,6 +19,9 @@ var aicodeRoutingFlags = map[string]struct{}{
 	"use-aicode-preprod-endpoint":        {},
 	"enable-inference-traffic-migration": {},
 	"shadow-call-aicode-models":          {},
+	"use-aicode-fetch-licenses":          {},
+	"shadow-call-aicode-fetch-licenses":  {},
+	"shadow-call-aicode-user-settings":   {},
 }
 
 type hostExperimentsTracker struct {
