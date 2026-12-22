@@ -2,6 +2,50 @@
 
 本项目遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/) 语义化版本规范。
 
+## [1.26.0]
+
+### 🇨🇳 中文
+
+#### 新增与改进
+- 输入框宠物新增三档成长阶段切换、上下文压缩后回到初阶形态、高阶主宠带领初阶子代理巡游，以及 `5x8` / `10x8` 独立等待确认动画行与人形尺寸适配；客户端配置页支持在调校弹窗中按当前激活主题实时预览并调整宠物大小、基础步速与阶段阈值（未选用含宠物主题时自动禁用配置）。
+- Antigravity App 聊天内容支持右键本地文件路径，快捷在系统文件管理器中定位或执行常用文件操作。
+- 主题广场默认进入发现页并按热门排序，新增「最新」排序、7 日上新曝光、主题更新日期、发现页单卡及批量卸载，并在页面顶栏与广场底部补充 `antigravity-themes` 主题仓库 Star 入口；精简原明暗筛选、双模式角标及推荐/名称排序。
+- 提速外观主题页加载与刷新：后端改为并行拉取镜像和统计数据、合并并发刷新并跳过无关壁纸编解码；前端增加按语言隔离的本地快照缓存、同构骨架屏、顶栏无占位刷新条、封面渐显与列表入场动效。
+- 切号弹窗默认不勾选重启宿主应用，并突出免重启切号说明，同时保留重启勾选项供未自动生效时使用。
+- 本机 AI 控制面（`studioctl` CLI 与 MCP 工具）支持配置账号代理、账号池调度与模型策略。
+- 会话管理页展示总磁盘占用与当前筛选结果体积，删除会话时展示阶段进度并禁用并发操作。
+- 宿主实验开关清单适配 Antigravity App 2.42+，并扩展 AICODE 路由防护。
+
+#### 修复
+- 修复 macOS 关闭 Antigravity App 后 `language_server` 与独立进程组 `Antigravity Helper` sidecar 进程残留、孤儿进程无法通过关闭按钮清理、手动关闭忽略未退出目标进程，以及 Android Studio 内置 `antigravity-acp` 被误判为 Antigravity App 运行中的问题。
+- 修复使用旧版授权的账号切号后在宿主中掉登录的问题：切号前自动识别并拦截旧授权账号，提示重新授权或同步当前宿主登录凭据。
+- 修复输入框宠物发送消息起步先短促冲刺再切思考慢步的问题。
+- 修复主题卡片封面显示偏下、本地安装或激活主题前预设标签未按宿主语言对齐、主题工坊无撤销记录时仍显示撤销按钮且撤销后未保存状态不准，以及社区投稿入口链接有误的问题。
+
+#### 安装提醒（macOS）
+- macOS 安装或覆盖升级后若系统提示“已损坏”或“无法打开”，请在确认安装包来自官方 Release 且校验无误后，打开「终端」执行以下命令移除隔离标记：`sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
+### 🌐 English
+
+#### Added & Changed
+- Added three-stage context growth for the Composer Pet, stage reset after context compaction, high-stage pets leading first-stage subagents, `5x8` / `10x8` dedicated wait-confirm animation rows, and chibi humanoid sizing. Client Config now provides a tuning dialog with a live preview of the active host theme to adjust pet size, base walk speed, and stage thresholds (disabled when the active theme has no pet).
+- Added a context menu for local file paths in Antigravity App chat messages to reveal files or run quick actions.
+- Community Themes now opens on the Discover view sorted by Popular, adds a **Newest** sort, 7-day new-release exposure, last-updated dates, single/batch uninstall directly from Discover, and `antigravity-themes` repository Star links in the header and gallery footer; removed light/dark filters, dual badges, and Recommended/Name sorts.
+- Sped up Host Themes loading and refresh with parallel mirror/stats fetches, in-flight request coalescing, metadata-only local scans, per-locale local snapshot caching, matching skeletons, a non-shifting top refresh bar, cover fade-in, and staggered list transitions.
+- Account switching now leaves host restart unchecked by default and highlights restart-free switching, while keeping optional host restart checkboxes available when needed.
+- Extended the local AI control plane (`studioctl` CLI and MCP tools) to configure account proxies, pool scheduling, and model routing policies.
+- Sessions now displays total storage usage and filtered size, and shows staged progress while blocking concurrent actions during deletion.
+- Updated Host Experiments for Antigravity App 2.42+ and extended AICODE routing guards.
+
+#### Fixed
+- Fixed macOS Antigravity App termination leaving behind `language_server` and detached-PGID `Antigravity Helper` sidecar processes, failing to clean orphan App processes, silently succeeding when targets stayed alive, and misclassifying Android Studio's `antigravity-acp` binary as a running Antigravity App.
+- Fixed accounts authorized under older scopes losing sign-in after switching by detecting them ahead of time and prompting re-authorization or host credential sync.
+- Fixed the Composer Pet briefly sprinting at message start before slowing into thinking strolls.
+- Fixed theme card cover alignment, host-locale preset label syncing before local theme install/activation, Theme Workbench showing the undo button with an empty stack or stale dirty state after undo, and the community submission link target.
+
+#### macOS Installation Note
+- If macOS reports the app is "damaged" or "cannot be opened" after installing from a verified official release, run in Terminal: `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
 ## [1.25.1]
 
 ### 🇨🇳 中文
