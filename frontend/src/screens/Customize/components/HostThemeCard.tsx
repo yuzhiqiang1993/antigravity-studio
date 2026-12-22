@@ -5,6 +5,7 @@ import { useTranslation } from '../../../i18n';
 import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioIconButton } from '../../../components/ui/StudioIconButton';
 import { resolveLocalizedThemeText } from '../../../domain/theme/locale';
+import { formatThemeUpdatedDate } from '../../../domain/theme/gallery';
 import { parseHexColor, relativeLuminance } from '../../../theme/colorMath';
 import { ThemeAuthorRow } from './ThemeAuthorRow';
 import { HostThemeApplyButton, type HostThemeApplyMode } from './HostThemeApplyButton';
@@ -41,6 +42,7 @@ function CoverFooterBar({
   title,
   packId,
   version,
+  updatedDate,
   themeUrl,
   fg,
   swatches,
@@ -50,13 +52,14 @@ function CoverFooterBar({
   title: string;
   packId: string;
   version: string;
+  updatedDate: string;
   themeUrl: string;
   fg: string;
   swatches: string[];
   lightCover: boolean;
   onOpenExternal?: (url: string) => void;
 }) {
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
   const verLabel = formatVersionBadge(version);
 
   return (
@@ -75,6 +78,15 @@ function CoverFooterBar({
               }
             >
               {verLabel}
+            </span>
+          )}
+          {updatedDate && (
+            <span
+              title={t('hostThemeUpdatedAtTooltip', { date: updatedDate })}
+              className="shrink-0 font-mono text-[10px] leading-[16px] opacity-70 tabular-nums"
+              style={{ color: fg }}
+            >
+              {updatedDate}
             </span>
           )}
         </div>
@@ -274,6 +286,7 @@ function ThemeArtworkCover({
         title={displayTitle}
         packId={pack.uid || pack.pack_id}
         version={pack.version || ''}
+        updatedDate={formatThemeUpdatedDate(communityUpdate)}
         themeUrl={selectionMode ? '' : themeUrl}
         fg={fg}
         swatches={[bg, surface, primary, fg]}

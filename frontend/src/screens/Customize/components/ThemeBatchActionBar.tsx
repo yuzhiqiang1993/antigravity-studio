@@ -11,6 +11,7 @@ interface ThemeBatchActionBarProps {
   allSelected: boolean;
   installableCount?: number;
   updatableSelectedCount?: number;
+  uninstallableSelectedCount?: number;
   progress: ThemeBatchProgress | null;
   busy: boolean;
   onToggleSelectAll: () => void;
@@ -99,6 +100,7 @@ function BatchActionButtons({
   mode,
   selectedCount,
   updatableSelectedCount = 0,
+  uninstallableSelectedCount = 0,
   progress,
   busy,
   onExitBatch,
@@ -110,6 +112,7 @@ function BatchActionButtons({
   | 'mode'
   | 'selectedCount'
   | 'updatableSelectedCount'
+  | 'uninstallableSelectedCount'
   | 'progress'
   | 'busy'
   | 'onExitBatch'
@@ -118,6 +121,8 @@ function BatchActionButtons({
   | 'onBatchUninstall'
 >) {
   const { s, t } = useTranslation();
+  const showUninstall = onBatchUninstall && (mode !== 'discover' || uninstallableSelectedCount > 0);
+  const uninstallCount = mode === 'discover' ? uninstallableSelectedCount : selectedCount;
 
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -147,16 +152,16 @@ function BatchActionButtons({
         </StudioButton>
       )}
 
-      {(mode === 'installed' || mode === 'local') && onBatchUninstall && (
+      {showUninstall && (
         <StudioButton
           size="xs"
           variant="destructive"
           icon={<Trash2 size={12} />}
           loading={progress?.kind === 'uninstall'}
-          disabled={busy || selectedCount === 0}
+          disabled={busy || uninstallCount === 0}
           onClick={onBatchUninstall}
         >
-          {t('hostThemeBatchUninstallBtn', { count: String(selectedCount) })}
+          {t('hostThemeBatchUninstallBtn', { count: String(uninstallCount) })}
         </StudioButton>
       )}
 
