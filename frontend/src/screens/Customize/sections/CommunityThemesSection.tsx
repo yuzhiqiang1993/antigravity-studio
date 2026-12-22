@@ -79,7 +79,7 @@ function SkeletonCards() {
           key={`skeleton-${idx}`}
           className="overflow-hidden rounded-2xl border border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface)]"
         >
-          <div className="h-[140px] w-full animate-pulse bg-[var(--md-sys-color-surface-container)]" />
+          <div className="h-[176px] w-full animate-pulse bg-[var(--md-sys-color-surface-container)]" />
           <div className="space-y-2.5 p-3.5">
             <div className="h-3.5 w-3/4 animate-pulse rounded-md bg-[var(--md-sys-color-surface-container)]" />
             <div className="h-3 w-1/2 animate-pulse rounded-md bg-[var(--md-sys-color-surface-container)]" />
