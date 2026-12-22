@@ -15,6 +15,23 @@ type ThemeComposerPetEffects struct {
 	SubagentSquad *bool `json:"subagentSquad,omitempty"`
 }
 
+// ThemeComposerPetStage 定义宠物随会话轮次或上下文深度升级的可选形态覆写。
+type ThemeComposerPetStage struct {
+	ID            string                       `json:"id"`
+	MinTurns      int                          `json:"minTurns,omitempty"`
+	MinContextPct int                          `json:"minContextPct,omitempty"`
+	Sprite        string                       `json:"sprite,omitempty"`
+	SpriteLight   string                       `json:"spriteLight,omitempty"`
+	SpriteDark    string                       `json:"spriteDark,omitempty"`
+	SheetLayout   string                       `json:"sheetLayout,omitempty"`
+	Rendering     string                       `json:"rendering,omitempty"`
+	DisplaySize   int                          `json:"displaySize,omitempty"`
+	NarrowSize    int                          `json:"narrowSize,omitempty"`
+	Facing        string                       `json:"facing,omitempty"`
+	GroundOffsetY *int                         `json:"groundOffsetY,omitempty"`
+	Captions      map[string]map[string]string `json:"captions,omitempty"`
+}
+
 // ThemeComposerPet 对应 plugin.json 中的声明式 composerPet 协议字段（零 JS）。
 type ThemeComposerPet struct {
 	Version       int                                `json:"version,omitempty"`
@@ -31,6 +48,23 @@ type ThemeComposerPet struct {
 	Palette       map[string]ThemeComposerPetPalette `json:"palette,omitempty"`
 	Effects       *ThemeComposerPetEffects           `json:"effects,omitempty"`
 	Captions      map[string]map[string]string       `json:"captions,omitempty"`
+	Stages        []ThemeComposerPetStage            `json:"stages,omitempty"`
+}
+
+// ActiveComposerPetStage 表示已校验的单个成长阶段运行时快照。
+type ActiveComposerPetStage struct {
+	ID            string                       `json:"id"`
+	MinTurns      int                          `json:"min_turns,omitempty"`
+	MinContextPct int                          `json:"min_context_pct,omitempty"`
+	SpriteDataURL string                       `json:"sprite_data_url,omitempty"`
+	DualSheet     bool                         `json:"dual_sheet,omitempty"`
+	RowsPerMode   int                          `json:"rows_per_mode,omitempty"`
+	Rendering     string                       `json:"rendering,omitempty"`
+	DisplaySize   int                          `json:"display_size,omitempty"`
+	NarrowSize    int                          `json:"narrow_size,omitempty"`
+	Facing        string                       `json:"facing,omitempty"`
+	GroundOffsetY int                          `json:"ground_offset_y"`
+	Captions      map[string]map[string]string `json:"captions,omitempty"`
 }
 
 // ActiveComposerPetSlot 表示单个明暗模式（light / dark）下已校验的宠物运行时配置。
@@ -49,15 +83,17 @@ type ActiveComposerPetSlot struct {
 	Bubbles       bool                         `json:"bubbles"`
 	SubagentSquad bool                         `json:"subagent_squad"`
 	Captions      map[string]map[string]string `json:"captions,omitempty"`
+	Stages        []ActiveComposerPetStage     `json:"stages,omitempty"`
 }
 
 // ActiveComposerPet 是通过 HUD Bridge 下发给当前宿主窗口的声明式宠物快照。
 // 当客户端上传的 petHash 与当前 Hash 一致时，仅下发 Hash / Mode / Unchanged=true，避免重复传输精灵图。
 type ActiveComposerPet struct {
-	Hash         string                 `json:"hash,omitempty"`
-	Mode         string                 `json:"mode,omitempty"`
-	Unchanged    bool                   `json:"unchanged,omitempty"`
-	SharedSprite string                 `json:"shared_sprite,omitempty"`
-	Light        *ActiveComposerPetSlot `json:"light,omitempty"`
-	Dark         *ActiveComposerPetSlot `json:"dark,omitempty"`
+	Hash               string                 `json:"hash,omitempty"`
+	Mode               string                 `json:"mode,omitempty"`
+	Unchanged          bool                   `json:"unchanged,omitempty"`
+	SharedSprite       string                 `json:"shared_sprite,omitempty"`
+	SharedStageSprites map[string]string      `json:"shared_stage_sprites,omitempty"`
+	Light              *ActiveComposerPetSlot `json:"light,omitempty"`
+	Dark               *ActiveComposerPetSlot `json:"dark,omitempty"`
 }

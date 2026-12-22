@@ -274,3 +274,113 @@ func TestResolveActiveHostComposerPetMixedAndLegacyCompat(t *testing.T) {
 		t.Fatalf("expected legacy builtin octopus in dark slot, got %+v", mixed.Dark)
 	}
 }
+
+func TestComposerPetStagesValidationAndSharedDedup(t *testing.T) {
+	root := t.TempDir()
+	devDir := filepath.Join(root, "dev-evolution-11111111")
+	s0 := makeTestPNG(t, 128, 80)
+	s1 := makeTestPNG(t, 128, 80)
+	s2 := makeTestPNG(t, 128, 80)
+	writeMinimalThemePack(t, devDir, `{
+		"name": "dev-evolution-11111111",
+		"displayName": "Dev Evolution",
+		"version": "1.0.0",
+		"composerPet": {
+			"version": 1,
+			"name": "Dev Evolution",
+			"sprite": "assets/junior.png",
+			"sheetLayout": "single-5x8",
+			"rendering": "auto",
+			"displaySize": 54,
+			"narrowSize": 42,
+			"captions": { "zh-CN": { "typing": "交给我！" } },
+			"stages": [
+				{
+					"id": "mid",
+					"minTurns": 6,
+					"minContextPct": 30,
+					"sprite": "assets/mid.png",
+					"captions": { "zh-CN": { "stageUp": "升级中级主力！", "typing": "又改需求？" } }
+				},
+				{
+					"id": "senior",
+					"minTurns": 16,
+					"minContextPct": 60,
+					"sprite": "assets/senior.png",
+					"captions": { "zh-CN": { "stageUp": "架构师觉醒！", "typing": "说重点" } }
+				}
+			]
+		}
+	}`, map[string]string{
+		"light.json": `{"id":"dev-light","mode":"light","label":"Dev Evo Light","seeds":{"primary":"#0f766e","background":"#f5f2eb","foreground":"#1f2937"}}`,
+		"dark.json":  `{"id":"dev-dark","mode":"dark","label":"Dev Evo Dark","seeds":{"primary":"#5eead4","background":"#1a1e26","foreground":"#e5e7eb"}}`,
+	}, map[string][]byte{"junior.png": s0, "mid.png": s1, "senior.png": s2})
+
+	// 1. 双模式激活 -> 主图和两个 stage 图全部进入 SharedSprite / SharedStageSprites 去重，不重复写两份 base64
+	active, watched := ResolveActiveHostComposerPet(root, HostActiveThemeState{
+		ActiveLightPreset: "Dev Evo Light",
+		ActiveDarkPreset:  "Dev Evo Dark",
+	})
+	if active == nil || active.Mode != "both" || active.SharedSprite == "" || len(active.SharedStageSprites) != 2 {
+		t.Fatalf("expected deduplicated stage sprites, got %+v", active)
+	}
+	if len(active.Light.Stages) != 2 || len(active.Dark.Stages) != 2 {
+		t.Fatalf("expected 2 stages on both slots, got light=%d dark=%d", len(active.Light.Stages), len(active.Dark.Stages))
+	}
+	if active.Light.Stages[0].SpriteDataURL != "" || active.Dark.Stages[1].SpriteDataURL != "" {
+		t.Fatalf("shared stage sprites should omit duplicated inline URLs: light=%+v dark=%+v", active.Light.Stages, active.Dark.Stages)
+	}
+	if active.Light.Stages[0].RowsPerMode != 5 || active.Light.Stages[0].DisplaySize != 54 || active.Light.Stages[1].Captions["zh-CN"]["stageUp"] != "架构师觉醒！" {
+		t.Fatalf("stage inheritance / captions mismatch: %+v", active.Light.Stages)
+	}
+	if len(watched) < 4 {
+		t.Fatalf("watched files should include stage sprites, got %v", watched)
+	}
+
+	// 2. 单模式激活 -> stage 精灵图自动内联回 slot.Stages[i].SpriteDataURL，且 SharedStageSprites 为空
+	single, _ := ResolveActiveHostComposerPet(root, HostActiveThemeState{ActiveLightPreset: "Dev Evo Light"})
+	if single == nil || single.Mode != "light" || len(single.SharedStageSprites) != 0 {
+		t.Fatalf("single mode should inline stage sprites without shared map, got %+v", single)
+	}
+	if !strings.HasPrefix(single.Light.Stages[0].SpriteDataURL, "data:image/png;base64,") {
+		t.Fatalf("expected inlined stage sprite on single mode, got %+v", single.Light.Stages[0])
+	}
+
+	// 3. 广场只读预览加载应保留所有阶段精灵图，便于另存副本时零丢失
+	editable, err := LoadEditableDirectory(devDir, model.ThemeSourceCommunity, "dev-evolution-11111111")
+	if err != nil || len(editable.PetSpriteURLs) != 3 {
+		t.Fatalf("expected 3 pet sprites in editable pack, got err=%v count=%d", err, len(editable.PetSpriteURLs))
+	}
+
+	// 4. 非法 stages 配置拦截
+	invalidCases := []struct {
+		name   string
+		stages []model.ThemeComposerPetStage
+		want   string
+	}{
+		{"bad id", []model.ThemeComposerPetStage{{ID: "Bad ID!", MinTurns: 5, Sprite: "assets/mid.png"}}, ".id"},
+		{"dup id", []model.ThemeComposerPetStage{
+			{ID: "mid", MinTurns: 5, Sprite: "assets/mid.png"},
+			{ID: "mid", MinTurns: 10, Sprite: "assets/senior.png"},
+		}, "重复"},
+		{"no threshold", []model.ThemeComposerPetStage{{ID: "mid", Sprite: "assets/mid.png"}}, "minTurns"},
+		{"missing sprite", []model.ThemeComposerPetStage{{ID: "mid", MinTurns: 5}}, "至少提供"},
+		{"too many stages", []model.ThemeComposerPetStage{
+			{ID: "s1", MinTurns: 2, Sprite: "assets/mid.png"},
+			{ID: "s2", MinTurns: 4, Sprite: "assets/mid.png"},
+			{ID: "s3", MinTurns: 6, Sprite: "assets/mid.png"},
+			{ID: "s4", MinTurns: 8, Sprite: "assets/mid.png"},
+			{ID: "s5", MinTurns: 10, Sprite: "assets/mid.png"},
+		}, "最多支持"},
+	}
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			errs, _ := ValidateComposerPet(devDir, &model.ThemeComposerPet{
+				Version: 1, Sprite: "assets/junior.png", Stages: tc.stages,
+			})
+			if len(errs) == 0 || !strings.Contains(strings.Join(errs, "; "), tc.want) {
+				t.Fatalf("expected error containing %q, got %v", tc.want, errs)
+			}
+		})
+	}
+}

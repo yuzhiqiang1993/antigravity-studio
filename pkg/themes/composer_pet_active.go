@@ -31,9 +31,10 @@ func ResolveActiveHostComposerPet(pluginsRoot string, state HostActiveThemeState
 	sort.Strings(names)
 
 	var (
-		lightSlot, darkSlot     *model.ActiveComposerPetSlot
-		lightShared, darkShared string
-		watched                 []string
+		lightSlot, darkSlot             *model.ActiveComposerPetSlot
+		lightShared, darkShared         string
+		lightStageShared, darkStageShrd map[string]string
+		watched                         []string
 	)
 	for _, name := range names {
 		dir := filepath.Join(pluginsRoot, name)
@@ -59,11 +60,13 @@ func ResolveActiveHostComposerPet(pluginsRoot string, state HostActiveThemeState
 		if wantLight && pet.light != nil {
 			lightSlot = pet.light
 			lightShared = pet.sharedURL
+			lightStageShared = pet.sharedStageURLs
 			used = true
 		}
 		if wantDark && pet.dark != nil {
 			darkSlot = pet.dark
 			darkShared = pet.sharedURL
+			darkStageShrd = pet.sharedStageURLs
 			used = true
 		}
 		if used {
@@ -73,7 +76,7 @@ func ResolveActiveHostComposerPet(pluginsRoot string, state HostActiveThemeState
 			break
 		}
 	}
-	return buildActiveComposerPet(lightSlot, darkSlot, lightShared, darkShared), watched
+	return buildActiveComposerPet(lightSlot, darkSlot, lightShared, darkShared, lightStageShared, darkStageShrd), watched
 }
 
 func resolvePackPetForSlots(packDir string, summary model.ThemePackSummary) (*validatedComposerPet, []string) {
@@ -119,7 +122,11 @@ func clonePetSlot(in *model.ActiveComposerPetSlot) *model.ActiveComposerPetSlot 
 	return &cp
 }
 
-func buildActiveComposerPet(light, dark *model.ActiveComposerPetSlot, lightShared, darkShared string) *model.ActiveComposerPet {
+func buildActiveComposerPet(
+	light, dark *model.ActiveComposerPetSlot,
+	lightShared, darkShared string,
+	lightStageShared, darkStageShared map[string]string,
+) *model.ActiveComposerPet {
 	if light == nil && dark == nil {
 		return nil
 	}
@@ -141,6 +148,43 @@ func buildActiveComposerPet(light, dark *model.ActiveComposerPetSlot, lightShare
 		if dark != nil && dark.SpriteDataURL == "" && darkShared != "" {
 			dark.SpriteDataURL = darkShared
 		}
+	}
+	// 对齐 SharedSprite 语义：双模式共用同一 stage 精灵图时去重至 SharedStageSprites，否则内联回各自 stage。
+	sharedStages := make(map[string]string)
+	if light != nil {
+		for i := range light.Stages {
+			st := &light.Stages[i]
+			if st.SpriteDataURL != "" {
+				continue
+			}
+			lURL := lightStageShared[st.ID]
+			if lURL == "" {
+				continue
+			}
+			if dark != nil && darkStageShared[st.ID] == lURL {
+				sharedStages[st.ID] = lURL
+			} else {
+				st.SpriteDataURL = lURL
+			}
+		}
+	}
+	if dark != nil {
+		for i := range dark.Stages {
+			st := &dark.Stages[i]
+			if st.SpriteDataURL != "" {
+				continue
+			}
+			dURL := darkStageShared[st.ID]
+			if dURL == "" {
+				continue
+			}
+			if sharedStages[st.ID] != dURL {
+				st.SpriteDataURL = dURL
+			}
+		}
+	}
+	if len(sharedStages) > 0 {
+		out.SharedStageSprites = sharedStages
 	}
 	raw, err := json.Marshal(out)
 	if err == nil {
