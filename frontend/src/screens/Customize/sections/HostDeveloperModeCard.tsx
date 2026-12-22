@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Power, PowerOff, RefreshCw, Search, X } from 'lucide-react';
+import { Info, Search, X } from 'lucide-react';
 import type { AppConfig } from '../../../types';
 import type { HostExperimentsConfig, HostExperimentsStatus } from '../../../types/ipc';
 import { StudioApi } from '../../../ipc/bindings';
@@ -7,8 +7,9 @@ import { useConfigStore } from '../../../stores/useConfigStore';
 import { notify } from '../../../stores/useNotificationStore';
 import { type I18nDictionary, useTranslation } from '../../../i18n';
 import { StudioButton } from '../../../components/ui/StudioButton';
-import { StudioIconButton } from '../../../components/ui/StudioIconButton';
+import { StudioInlineAlert } from '../../../components/ui/StudioInlineAlert';
 import { StudioSegmented } from '../../../components/ui/StudioSegmented';
+import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { fillTemplate } from '../../../i18n/interpolate';
 import { configSaveErrorMessage } from '../../../utils/configSave';
 import { createLatestRequestGuard } from '../../../utils/latestRequestGuard';
@@ -26,33 +27,12 @@ import { ExperimentGroupCard } from './HostExperimentGroupCard';
 
 type ExperimentFilterMode = 'all' | 'enabled' | 'disabled';
 
-function formatExperimentsTelemetry(
-  status: HostExperimentsStatus | null,
-  anyEnabled: boolean,
-  s: I18nDictionary,
-): string | null {
-  if (!status) return null;
-  if (!status.relay_proxy_running) return s.settingsHostDevModeGatewayStopped;
-  if (status.last_intercepted_at_ms > 0) {
-    const formattedTime = new Date(status.last_intercepted_at_ms).toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
-    return fillTemplate(s.settingsHostDevModeSynced, {
-      time: formattedTime,
-      count: String(status.intercept_count),
-    });
-  }
-  return anyEnabled ? s.settingsHostDevModeWaitingSync : null;
-}
-
 interface ExperimentsCommandBarProps {
   activeCount: number;
   totalCount: number;
   anyEnabled: boolean;
   allEnabled: boolean;
-  telemetryText: string | null;
+  gatewayStopped: boolean;
   query: string;
   filter: ExperimentFilterMode;
   saving: boolean;
@@ -61,122 +41,137 @@ interface ExperimentsCommandBarProps {
   onFilterChange: (mode: ExperimentFilterMode) => void;
   onEnableAll: () => void;
   onDisableAll: () => void;
-  onRefresh: () => void;
+  onRetryStatus: () => void;
 }
 
-function ExperimentFilters({
-  query, filter, s, onQueryChange, onFilterChange, activeCount, totalCount,
-}: Pick<ExperimentsCommandBarProps, 'query' | 'filter' | 's' | 'onQueryChange' | 'onFilterChange' | 'activeCount' | 'totalCount'>) {
+function ExperimentsScopeHint({ s }: { s: I18nDictionary }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2.5">
-      <label
-        className="flex h-8 min-w-[180px] flex-1 items-center gap-2 rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] px-3 transition-colors duration-150 focus-within:border-[var(--md-sys-color-primary)]"
-      >
-        <Search size={14} className="shrink-0 text-[var(--md-sys-color-on-surface-variant)]" />
-        <input
-          type="text"
-          value={query}
-          onChange={(e) => onQueryChange(e.target.value)}
-          placeholder={s.settingsHostFlagsSearchPlaceholder}
-          className="w-full min-w-0 bg-transparent text-[13px] text-[var(--md-sys-color-on-surface)] outline-none placeholder:text-[var(--md-sys-color-on-surface-variant)]/75"
-        />
-        {query && (
-          <button
-            type="button"
-            onClick={() => onQueryChange('')}
-            className="shrink-0 cursor-pointer rounded-md p-0.5 text-[var(--md-sys-color-on-surface-variant)] transition-colors duration-150 hover:text-[var(--md-sys-color-on-surface)]"
-            aria-label={s.settingsHostFlagsClearFilter}
-          >
-            <X size={13} />
-          </button>
-        )}
-      </label>
-
-      <div className="max-w-full overflow-x-auto">
-        <StudioSegmented<ExperimentFilterMode>
-          size="sm"
-          value={filter}
-          onChange={onFilterChange}
-          options={[
-            { value: 'all', label: s.settingsHostFlagsFilterAll, count: totalCount },
-            { value: 'enabled', label: s.settingsHostFlagsFilterEnabled, count: activeCount },
-            { value: 'disabled', label: s.settingsHostFlagsFilterDisabled, count: totalCount - activeCount },
-          ]}
-        />
-      </div>
+    <div className="flex shrink-0 items-center gap-1 text-[12px] text-[var(--studio-text-muted)]">
+      <span>{s.settingsHostFlagsScopeHint}</span>
+      <StudioTooltip text={s.settingsHostFlagsScopeTooltip} position="below" delay={180} maxWidth={300}>
+        <button
+          type="button"
+          aria-label={s.settingsHostFlagsScopeTooltip}
+          className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full text-[var(--studio-text-muted)]/85 transition-colors hover:text-[var(--studio-text-primary)]"
+        >
+          <Info size={12.5} />
+        </button>
+      </StudioTooltip>
     </div>
   );
 }
 
-function ExperimentsCommandBar(props: ExperimentsCommandBarProps) {
-  const {
-    activeCount,
-    totalCount,
-    anyEnabled,
-    allEnabled,
-    telemetryText,
-    saving,
-    s,
-    onEnableAll,
-    onDisableAll,
-    onRefresh,
-  } = props;
+function ExperimentsSearchInput({
+  query,
+  s,
+  onQueryChange,
+}: Pick<ExperimentsCommandBarProps, 'query' | 's' | 'onQueryChange'>) {
   return (
-    <div className="flex flex-col gap-3.5 border-b border-[var(--md-sys-color-outline-variant)]/65 pb-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0 flex-1 space-y-0.5">
-          <div className="flex flex-wrap items-baseline gap-2.5">
-            <div className="text-[13px] font-medium text-[var(--studio-text-primary)]">
-              {s.settingsHostDevModeCardTitle}
-            </div>
-            <span className="text-xs font-medium tabular-nums text-[var(--studio-text-accent)]">
-              {fillTemplate(s.settingsHostFlagsActiveSummary, {
-                count: String(activeCount),
-                total: String(totalCount),
-              })}
-            </span>
-          </div>
-          <p className="text-[12px] leading-relaxed text-[var(--studio-text-muted)]">
-            {s.settingsHostFlagsScopeHint}
-            {telemetryText ? (
-              <span className="ml-2 tabular-nums opacity-85">· {telemetryText}</span>
-            ) : null}
-          </p>
+    <label className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-xl border border-[var(--md-sys-color-outline-variant)]/85 bg-[var(--md-sys-color-surface)] px-2.5 transition-[width,border-color] duration-200 focus-within:border-[var(--md-sys-color-primary)] @4xl:w-[220px] @4xl:flex-initial @4xl:focus-within:w-[252px]">
+      <Search size={13} className="shrink-0 text-[var(--studio-text-muted)]" />
+      <input
+        type="text"
+        value={query}
+        onChange={(e) => onQueryChange(e.target.value)}
+        placeholder={s.settingsHostFlagsSearchPlaceholder}
+        className="w-full min-w-0 bg-transparent text-[12px] text-[var(--studio-text-primary)] outline-none placeholder:text-[var(--studio-text-muted)]"
+      />
+      {query && (
+        <button
+          type="button"
+          onClick={() => onQueryChange('')}
+          className="shrink-0 cursor-pointer rounded-md p-0.5 text-[var(--studio-text-muted)] transition-colors hover:text-[var(--studio-text-primary)]"
+          aria-label={s.settingsHostFlagsClearFilter}
+        >
+          <X size={12} />
+        </button>
+      )}
+    </label>
+  );
+}
+
+function ExperimentsCommandBar({
+  activeCount,
+  totalCount,
+  anyEnabled,
+  allEnabled,
+  gatewayStopped,
+  query,
+  filter,
+  saving,
+  s,
+  onQueryChange,
+  onFilterChange,
+  onEnableAll,
+  onDisableAll,
+  onRetryStatus,
+}: ExperimentsCommandBarProps) {
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex min-h-[38px] flex-wrap items-center gap-x-2.5 gap-y-2">
+        <div className="order-1 max-w-full shrink-0 overflow-x-auto">
+          <StudioSegmented<ExperimentFilterMode>
+            size="sm"
+            value={filter}
+            onChange={onFilterChange}
+            options={[
+              { value: 'all', label: s.settingsHostFlagsFilterAll, count: totalCount },
+              { value: 'enabled', label: s.settingsHostFlagsFilterEnabled, count: activeCount },
+              { value: 'disabled', label: s.settingsHostFlagsFilterDisabled, count: totalCount - activeCount },
+            ]}
+          />
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <StudioIconButton
-            icon={<RefreshCw size={14} />}
-            size="sm"
-            tooltip={s.commonRefresh}
-            onClick={onRefresh}
-          />
+        <div className="order-3 flex w-full min-w-0 items-center gap-3 @4xl:contents">
+          <div className="hidden @4xl:order-2 @4xl:ml-0.5 @4xl:flex">
+            <ExperimentsScopeHint s={s} />
+          </div>
+
+          <div className="flex min-w-0 flex-1 items-center @4xl:order-3 @4xl:ml-auto @4xl:flex-initial">
+            <ExperimentsSearchInput query={query} s={s} onQueryChange={onQueryChange} />
+          </div>
+
+          <div className="flex shrink-0 @4xl:hidden">
+            <ExperimentsScopeHint s={s} />
+          </div>
+        </div>
+
+        <span
+          aria-hidden="true"
+          className="hidden h-4 w-px shrink-0 bg-[var(--md-sys-color-outline-variant)]/75 @4xl:order-4 @4xl:block"
+        />
+
+        <div className="order-2 ml-auto flex shrink-0 items-center gap-1.5 @4xl:order-5 @4xl:ml-0">
           {anyEnabled && (
-            <StudioButton
-              variant="destructive-outline"
-              size="sm"
-              icon={<PowerOff size={13} />}
-              disabled={saving}
-              onClick={onDisableAll}
-            >
+            <StudioButton variant="outlined" size="sm" disabled={saving} onClick={onDisableAll}>
               {s.settingsHostFlagsDisableAll}
             </StudioButton>
           )}
           {!allEnabled && (
-            <StudioButton
-              variant="primary"
-              size="sm"
-              icon={<Power size={13} />}
-              disabled={saving}
-              onClick={onEnableAll}
-            >
+            <StudioButton variant="outlined" size="sm" disabled={saving} onClick={onEnableAll}>
               {s.settingsHostFlagsEnableAll}
             </StudioButton>
           )}
         </div>
       </div>
 
-      <ExperimentFilters {...props} />
+      {gatewayStopped && (
+        <StudioInlineAlert
+          variant="warning"
+          className="items-center"
+          action={
+            <button
+              type="button"
+              onClick={onRetryStatus}
+              className="inline-flex h-7 cursor-pointer items-center rounded-lg px-2.5 text-[12px] font-semibold transition-colors hover:bg-[color-mix(in_srgb,currentColor_10%,transparent)]"
+            >
+              {s.settingsHostFlagsRecheck}
+            </button>
+          }
+        >
+          {s.settingsHostDevModeGatewayStopped}
+        </StudioInlineAlert>
+      )}
     </div>
   );
 }
@@ -191,7 +186,7 @@ function useExperimentStatus(enabledMask: string) {
       const next = await StudioApi.getHostExperimentsStatus();
       if (statusReads.isCurrent(token)) setStatus(next);
     } catch {
-      // 忽略单次遥测查询失败，不影响配置展示。
+      // 忽略单次状态检查失败，不阻断开关浏览。
     }
   }, [statusReads]);
 
@@ -250,8 +245,9 @@ function useHostExperimentsController(config: AppConfig | null, s: I18nDictionar
   };
 
   const toggleGroup = (group: HostExperimentGroup, next: boolean) => {
+    const hasRestartItem = group.items.some((item) => item.requiresRestart);
     const noticeTemplate = next
-      ? s.settingsHostFlagsGroupEnabledNotice
+      ? (hasRestartItem ? s.settingsHostFlagsGroupRestartEnabledNotice : s.settingsHostFlagsGroupEnabledNotice)
       : s.settingsHostFlagsGroupDisabledNotice;
     void commitConfig(
       buildBatchHostExperimentsConfig(config, group.items, next),
@@ -283,7 +279,7 @@ function useHostExperimentsController(config: AppConfig | null, s: I18nDictionar
     totalCount,
     allEnabled: activeCount === totalCount,
     anyEnabled,
-    telemetryText: formatExperimentsTelemetry(status, anyEnabled, s),
+    gatewayStopped: status !== null && !status.relay_proxy_running,
     refreshStatus,
     toggleItem,
     toggleGroup,
@@ -292,21 +288,21 @@ function useHostExperimentsController(config: AppConfig | null, s: I18nDictionar
   };
 }
 
-interface ExperimentsEmptyStateProps {
-  s: I18nDictionary;
-  onClear: () => void;
-}
-
-function ExperimentsEmptyState({ s, onClear }: ExperimentsEmptyStateProps) {
+function ExperimentsEmptyState({ s, onClear }: { s: I18nDictionary; onClear: () => void }) {
   return (
-    <section className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] px-6 py-10 text-center">
-      <div className="text-sm font-semibold text-[var(--md-sys-color-on-surface)]">
+    <section
+      className="flex flex-col items-center justify-center gap-1.5 rounded-2xl px-6 py-12 text-center"
+      style={{
+        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 42%, var(--md-sys-color-surface))',
+      }}
+    >
+      <div className="text-[13.5px] font-medium text-[var(--studio-text-primary)]">
         {s.settingsHostFlagsEmptyTitle}
       </div>
-      <p className="text-xs text-[var(--md-sys-color-on-surface-variant)]">
+      <p className="text-[12px] text-[var(--studio-text-muted)]">
         {s.settingsHostFlagsEmptyDesc}
       </p>
-      <StudioButton variant="outlined" size="xs" className="mt-1" onClick={onClear}>
+      <StudioButton variant="outlined" size="xs" className="mt-2" onClick={onClear}>
         {s.settingsHostFlagsClearFilter}
       </StudioButton>
     </section>
@@ -317,7 +313,7 @@ interface HostDeveloperModeCardProps {
   config: AppConfig | null;
 }
 
-/** 宿主实验开关控制台：支持一键全开/全关、按组批量切换、即时搜索筛选与双列高密度网格浏览。 */
+/** 宿主实验开关控制台：单行命令栏 + 置顶聚焦面块与通透双列分组列表，支持即时搜索、筛选与按组批量启停。 */
 export const HostDeveloperModeCard: React.FC<HostDeveloperModeCardProps> = ({ config }) => {
   const { s } = useTranslation();
   const [query, setQuery] = useState('');
@@ -339,13 +335,13 @@ export const HostDeveloperModeCard: React.FC<HostDeveloperModeCardProps> = ({ co
   );
 
   return (
-    <div className="flex w-full flex-col gap-6">
+    <div className="flex w-full flex-col gap-7">
       <ExperimentsCommandBar
         activeCount={ctrl.activeCount}
         totalCount={ctrl.totalCount}
         anyEnabled={ctrl.anyEnabled}
         allEnabled={ctrl.allEnabled}
-        telemetryText={ctrl.telemetryText}
+        gatewayStopped={ctrl.gatewayStopped}
         query={query}
         filter={filter}
         saving={ctrl.saving}
@@ -354,7 +350,7 @@ export const HostDeveloperModeCard: React.FC<HostDeveloperModeCardProps> = ({ co
         onFilterChange={setFilter}
         onEnableAll={ctrl.enableAll}
         onDisableAll={ctrl.disableAll}
-        onRefresh={() => void ctrl.refreshStatus()}
+        onRetryStatus={() => void ctrl.refreshStatus()}
       />
 
       {filteredGroups.length > 0 ? (

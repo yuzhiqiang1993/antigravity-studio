@@ -74,7 +74,7 @@ func TestHandleOfficialExperimentsLifecycleAndRelayDisabled(t *testing.T) {
 		t.Fatalf("unexpected telemetry after passthrough: %+v", st)
 	}
 
-	// 1b. 未启用 HostExperiments 覆写时，上游下发全部 6 个 AICODE 路由开关为 true 也必须自动压制为 false。
+	// 1b. 未启用 HostExperiments 覆写时，上游下发全部 9 个 AICODE 路由开关为 true 也必须自动压制为 false。
 	upstreamBody = `{"flags":[` +
 		`{"name":"enable-legacy","boolValue":true},` +
 		`{"name":"use-aicode-mendel","boolValue":true},` +
@@ -82,7 +82,10 @@ func TestHandleOfficialExperimentsLifecycleAndRelayDisabled(t *testing.T) {
 		`{"name":"use-aicode-jetski-endpoint","bool_value":true},` +
 		`{"name":"use-aicode-preprod-endpoint","boolValue":true},` +
 		`{"name":"enable-inference-traffic-migration","boolValue":true},` +
-		`{"name":"shadow-call-aicode-models","boolValue":true}` +
+		`{"name":"shadow-call-aicode-models","boolValue":true},` +
+		`{"name":"use-aicode-fetch-licenses","boolValue":true},` +
+		`{"name":"shadow-call-aicode-fetch-licenses","boolValue":true},` +
+		`{"name":"shadow-call-aicode-user-settings","boolValue":true}` +
 		`]}`
 	reqGuard := httptest.NewRequest(http.MethodPost, "/v1internal:listExperiments", strings.NewReader(`{}`))
 	reqGuard.Header.Set("X-Antigravity-Client", "Antigravity App")
@@ -117,6 +120,9 @@ func TestHandleOfficialExperimentsLifecycleAndRelayDisabled(t *testing.T) {
 		"use-aicode-preprod-endpoint",
 		"enable-inference-traffic-migration",
 		"shadow-call-aicode-models",
+		"use-aicode-fetch-licenses",
+		"shadow-call-aicode-fetch-licenses",
+		"shadow-call-aicode-user-settings",
 	} {
 		if val, ok := guardedMap[flagName]; !ok || val {
 			t.Fatalf("routing flag %s = (%v, %v), want false", flagName, val, ok)
@@ -126,8 +132,8 @@ func TestHandleOfficialExperimentsLifecycleAndRelayDisabled(t *testing.T) {
 		t.Fatalf("non-routing flag enable-legacy unexpectedly altered: %+v", guardedMap)
 	}
 	stGuard := s.HostExperimentsStatus()
-	if stGuard.InterceptCount != 2 || stGuard.LastAppliedCount != 6 || stGuard.ActiveOverrideCount != 0 {
-		t.Fatalf("routing guard telemetry mismatch (want applied=6, activeOverrides=0): %+v", stGuard)
+	if stGuard.InterceptCount != 2 || stGuard.LastAppliedCount != 9 || stGuard.ActiveOverrideCount != 0 {
+		t.Fatalf("routing guard telemetry mismatch (want applied=9, activeOverrides=0): %+v", stGuard)
 	}
 
 	upstreamBody = `{"experimentIds":["exp-1"],"flags":[{"name":"enable-battle-mode","boolValue":false},{"name":"enable-legacy","bool_value":true},{"name":"use-aicode-mendel","boolValue":true}],"debugString":"ok"}`
