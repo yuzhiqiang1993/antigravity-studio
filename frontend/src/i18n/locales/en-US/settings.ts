@@ -447,7 +447,6 @@ export const EN_SETTINGS = {
   hostThemeLeaderboardTitle: "Top Creators",
   hostThemeLeaderboardJoin: "Submit to rank",
   hostThemeCreatorCount: "$count",
-  hostThemeSortFeatured: "Featured",
   hostThemeSortPopular: "Popular",
   hostThemeOpenAuthorProfile: "Open author GitHub profile",
   hostThemeOpenThemeRepo: "View theme source on GitHub",

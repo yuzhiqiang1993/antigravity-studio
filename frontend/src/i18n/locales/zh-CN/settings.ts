@@ -447,7 +447,6 @@ export const ZH_SETTINGS = {
   hostThemeLeaderboardTitle: "创作者榜",
   hostThemeLeaderboardJoin: "提交作品上榜",
   hostThemeCreatorCount: "$count 款",
-  hostThemeSortFeatured: "推荐",
   hostThemeSortPopular: "热门",
   hostThemeOpenAuthorProfile: "打开作者 GitHub 主页",
   hostThemeOpenThemeRepo: "在 GitHub 查看主题源码",

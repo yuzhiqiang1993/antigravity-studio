@@ -119,8 +119,7 @@ function useHostThemesState() {
 
   const { language } = useTranslation();
   const [view, setView] = useState<ThemeView>('installed');
-  const [filters, setFilters] = useState(DEFAULT_THEME_FILTERS);
-  const marks = useThemeWorkbenchStore((st) => filters.liked || filters.saved ? st.themeMarks : undefined);
+  const [selectedFilters, setFilters] = useState(DEFAULT_THEME_FILTERS);
   const [page, setPage] = useState(1);
   const galleryRef = useRef<HTMLDivElement>(null);
   const userTouchedViewRef = useRef(false);
@@ -133,6 +132,14 @@ function useHostThemesState() {
   const legacyLocalPacks = useMemo(() => catalog?.packs?.filter((p) => p.source === 'pack') ?? [], [catalog]);
   const communityThemes = useMemo(() => communityCatalog?.themes ?? [], [communityCatalog]);
   const communityByInstalled = useMemo(() => buildCommunityByInstalledPack(communityThemes), [communityThemes]);
+  const hasReactions = communityThemes.some((item) => item.reactions);
+  const filters = useMemo<ThemeFilters>(() => {
+    if (view === 'discover' && (!hasReactions || selectedFilters.sort === 'default' || selectedFilters.sort === 'name')) {
+      return { ...selectedFilters, sort: 'popular' };
+    }
+    return selectedFilters;
+  }, [view, selectedFilters, hasReactions]);
+  const marks = useThemeWorkbenchStore((st) => filters.liked || filters.saved ? st.themeMarks : undefined);
 
   useEffect(() => {
     if (catalog && !userTouchedViewRef.current && installedPlugins.length === 0) setView('discover');
@@ -170,7 +177,7 @@ function useHostThemesState() {
 
   return {
     catalog, catalogLoading, communityCatalog, communityLoading, fetchCatalog, fetchCommunityCatalog,
-    view, filters, range, galleryRef, changePage, changeFilters,
+    view, filters, hasReactions, range, galleryRef, changePage, changeFilters,
     hasFilter: Boolean(filters.query.trim() || filters.author || filters.status !== 'all'
       || filters.liked || filters.saved),
     installedPlugins, legacyLocalPacks, communityThemes, communityByInstalled, visiblePacks, visibleCommunity,
@@ -388,7 +395,7 @@ export const HostThemesSection: React.FC<{ controller: ThemeWorkbenchController 
         view={st.view}
         filters={st.filters}
         hasFilter={st.hasFilter}
-        hasReactions={st.communityThemes.some((item) => item.reactions)}
+        hasReactions={st.hasReactions}
         batchMode={batch.batchMode}
         onChange={st.changeFilters}
         onReset={st.resetFilters}

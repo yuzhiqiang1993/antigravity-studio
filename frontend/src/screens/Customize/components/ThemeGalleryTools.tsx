@@ -47,11 +47,12 @@ export function ThemeGalleryTools({
 }: ThemeGalleryToolsProps) {
   const { s, t } = useTranslation();
   const discover = view === 'discover';
-  const sorts: StudioSegmentedOption<ThemeFilters['sort']>[] = [
-    { value: 'default', label: discover ? s.hostThemeSortFeatured : s.hostThemeSortDefault },
-    { value: 'name', label: s.hostThemeSortName },
-  ];
-  if (discover) sorts.push({ value: 'popular', label: s.hostThemeSortPopular, icon: <Flame size={12} /> });
+  const sorts: StudioSegmentedOption<ThemeFilters['sort']>[] = discover
+    ? [{ value: 'popular', label: s.hostThemeSortPopular, icon: <Flame size={12} /> }]
+    : [
+        { value: 'default', label: s.hostThemeSortDefault },
+        { value: 'name', label: s.hostThemeSortName },
+      ];
   if (discover && hasReactions) sorts.push(
     { value: 'likes', label: s.hostThemeSortLikes, icon: <ThumbsUp size={12} /> },
     { value: 'favorites', label: s.hostThemeSortFavorites, icon: <Bookmark size={12} /> },
