@@ -43,7 +43,7 @@ func TestConfigRevisionCommitsOnlyWithSuccessfulPersistence(t *testing.T) {
 	if !reflect.DeepEqual(relay, committed.AccountPoolRelayConfig) {
 		t.Fatal("successful update did not publish relay snapshot")
 	}
-	if cs.GetComposerConfig() != committed.ComposerHUD {
+	if !reflect.DeepEqual(cs.GetComposerConfig(), committed.ComposerHUD) {
 		t.Fatal("successful update did not publish composer config")
 	}
 	relay.ExcludedAccountIDs[0] = "caller-mutated"
@@ -60,7 +60,7 @@ func TestConfigRevisionCommitsOnlyWithSuccessfulPersistence(t *testing.T) {
 	if !reflect.DeepEqual(reloaded.GetRelayConfig(), committed.AccountPoolRelayConfig) {
 		t.Fatal("load did not publish relay snapshot")
 	}
-	if reloaded.GetComposerConfig() != committed.ComposerHUD {
+	if !reflect.DeepEqual(reloaded.GetComposerConfig(), committed.ComposerHUD) {
 		t.Fatal("load did not publish composer config")
 	}
 	if err := os.Remove(paths.ConfigFile()); err != nil {
@@ -84,7 +84,7 @@ func TestConfigRevisionCommitsOnlyWithSuccessfulPersistence(t *testing.T) {
 	if !reflect.DeepEqual(cs.GetRelayConfig(), committed.AccountPoolRelayConfig) {
 		t.Fatal("failed write published relay snapshot")
 	}
-	if cs.GetComposerConfig() != committed.ComposerHUD {
+	if !reflect.DeepEqual(cs.GetComposerConfig(), committed.ComposerHUD) {
 		t.Fatal("failed write published composer config")
 	}
 }
@@ -124,7 +124,7 @@ func TestGetRelayConfigReadsCommittedSnapshotWhileUpdateBlocked(t *testing.T) {
 	}
 	select {
 	case got := <-composerRead:
-		if got != committedComposer {
+		if !reflect.DeepEqual(got, committedComposer) {
 			t.Errorf("uncommitted composer config: %+v, want %+v", got, committedComposer)
 		}
 	case <-time.After(5 * time.Second):

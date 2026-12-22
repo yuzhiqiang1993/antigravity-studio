@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -290,7 +291,7 @@ func TestComposerConfigLifecycleAndNormalization(t *testing.T) {
 	if appCfg.ConfigRevision <= revBefore {
 		t.Fatalf("expected ConfigRevision to increment: before=%d after=%d", revBefore, appCfg.ConfigRevision)
 	}
-	if appCfg.ComposerHUD != saved {
+	if !reflect.DeepEqual(appCfg.ComposerHUD, saved) {
 		t.Fatalf("GetConfig().ComposerHUD=%+v want %+v", appCfg.ComposerHUD, saved)
 	}
 

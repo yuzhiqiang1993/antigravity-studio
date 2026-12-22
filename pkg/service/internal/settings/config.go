@@ -118,7 +118,7 @@ func (s *Service) SaveConfig(cfg model.AppConfig) error {
 				return err
 			}
 		}
-		if cfg.ComposerHUD != (model.ComposerHUDConfig{}) {
+		if !reflect.DeepEqual(cfg.ComposerHUD, model.ComposerHUDConfig{}) {
 			cfg.ComposerHUD = model.NormalizeComposerHUDConfig(cfg.ComposerHUD)
 		}
 		normalizedLaunchArgs, err := model.NormalizeCustomHostLaunchArgs(cfg.CustomHostLaunchArgs)
