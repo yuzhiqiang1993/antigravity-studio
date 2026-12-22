@@ -1,6 +1,7 @@
 package model
 
 import (
+	"sort"
 	"strings"
 	"time"
 )
@@ -43,11 +44,12 @@ const (
 
 // ComposerHUDConfig 宿主 Composer HUD 热注入与提示词优化偏好配置
 type ComposerHUDConfig struct {
-	AutoInject      bool                `json:"auto_inject"`
-	HideOctopus     bool                `json:"hide_octopus,omitempty"`
-	HideFileActions bool                `json:"hide_file_actions,omitempty"`
-	OptimizeStyle   PromptOptimizeStyle `json:"optimize_style"`
-	OptimizeModel   string              `json:"optimize_model"`
+	AutoInject         bool                `json:"auto_inject"`
+	HideOctopus        bool                `json:"hide_octopus,omitempty"`
+	HideFileActions    bool                `json:"hide_file_actions,omitempty"`
+	PetStageThresholds []int               `json:"pet_stage_thresholds,omitempty"`
+	OptimizeStyle      PromptOptimizeStyle `json:"optimize_style"`
+	OptimizeModel      string              `json:"optimize_model"`
 }
 
 // IsEnglishLanguage 判断给定语言标识是否为英文（如 en / en-US）。
@@ -76,7 +78,31 @@ func NormalizeComposerHUDConfig(cfg ComposerHUDConfig) ComposerHUDConfig {
 	// 提示词优化风格已收敛为统一简洁明了，旧配置中的其他枚举值统一归并为 concise
 	cfg.OptimizeStyle = PromptOptimizeStyleConcise
 	cfg.OptimizeModel = strings.TrimSpace(cfg.OptimizeModel)
+	cfg.PetStageThresholds = normalizePetStageThresholds(cfg.PetStageThresholds)
 	return cfg
+}
+
+func normalizePetStageThresholds(raw []int) []int {
+	if len(raw) == 0 {
+		return nil
+	}
+	seen := make(map[int]bool, len(raw))
+	out := make([]int, 0, len(raw))
+	for _, v := range raw {
+		if v < 1 || v > 99 || seen[v] {
+			continue
+		}
+		seen[v] = true
+		out = append(out, v)
+		if len(out) >= 4 {
+			break
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	sort.Ints(out)
+	return out
 }
 
 // PromptOptimizeTimeout 是一次提示词优化（含账号重试）的总预算。

@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Info, Play, RefreshCw, Square, Zap } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useTranslation } from '../../i18n';
@@ -9,7 +9,7 @@ import { StudioButton } from '../ui/StudioButton';
 import { StudioIconButton } from '../ui/StudioIconButton';
 import { StudioSwitch } from '../ui/StudioSwitch';
 import { StudioTooltip } from '../ui/StudioTooltip';
-import type { HostCdpOverviewSummary } from '../../domain/host/cdpLogic';
+import { parsePetStageThresholdsInput, type HostCdpOverviewSummary } from '../../domain/host/cdpLogic';
 import type { HostCdpActionKind } from '../../stores/useHostCdpStore';
 
 /** 汇总所有宿主状态并返回顶部/弹窗共用的状态徽章文案与样式变体。 */
@@ -239,6 +239,21 @@ export const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = ({
 }) => {
   const { s } = useTranslation();
   const activeModel = (config.optimize_model || '').trim();
+  const savedThresholdsText = (config.pet_stage_thresholds || []).join(', ');
+  const [thresholdsDraft, setThresholdsDraft] = useState(savedThresholdsText);
+  useEffect(() => {
+    setThresholdsDraft(savedThresholdsText);
+  }, [savedThresholdsText]);
+
+  const commitThresholds = (rawText: string) => {
+    const parsed = parsePetStageThresholdsInput(rawText);
+    const nextText = (parsed || []).join(', ');
+    setThresholdsDraft(nextText);
+    if (nextText !== savedThresholdsText) {
+      void onSaveConfigPatch({ pet_stage_thresholds: parsed ?? [] });
+    }
+  };
+
   const octopusSwitch = (
     <StudioSwitch
       label={s.composerHudOctopusLabel}
@@ -250,6 +265,42 @@ export const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = ({
       onChange={(checked) => void onSaveConfigPatch({ hide_octopus: !checked })}
     />
   );
+  const petStageThresholdRow = !config.hide_octopus ? (
+    <div className="flex flex-col gap-1.5 border-t border-[var(--md-sys-color-outline-variant)]/45 pt-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[12px] font-medium text-[var(--md-sys-color-on-surface)]">
+          {s.composerHudPetStagesLabel}
+        </span>
+        {savedThresholdsText && (
+          <button
+            type="button"
+            disabled={isSavingConfig}
+            onClick={() => commitThresholds('')}
+            className="text-[11px] font-medium text-[var(--studio-text-accent)] hover:underline disabled:opacity-50"
+          >
+            {s.composerHudPetStagesReset}
+          </button>
+        )}
+      </div>
+      <input
+        type="text"
+        value={thresholdsDraft}
+        disabled={isSavingConfig}
+        placeholder={s.composerHudPetStagesPlaceholder}
+        onChange={(e) => setThresholdsDraft(e.target.value)}
+        onBlur={() => commitThresholds(thresholdsDraft)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.currentTarget.blur();
+          }
+        }}
+        className="h-7 w-full rounded-lg border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)] px-2.5 text-[12px] text-[var(--md-sys-color-on-surface)] placeholder:text-[var(--studio-text-muted)] focus:border-[var(--studio-text-accent)] focus:outline-none disabled:opacity-50"
+      />
+      <p className="text-[11px] leading-4 text-[var(--studio-text-muted)]">
+        {s.composerHudPetStagesDesc}
+      </p>
+    </div>
+  ) : null;
   const fileActionsSwitch = (
     <StudioSwitch
       label={s.composerHudFileActionsLabel}
@@ -288,6 +339,7 @@ export const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = ({
             onSelectModel={(modelId) => void onSaveConfigPatch({ optimize_model: modelId })}
           />
           {octopusSwitch}
+          {petStageThresholdRow}
           {fileActionsSwitch}
         </div>
       </div>
@@ -304,6 +356,7 @@ export const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = ({
         onSaveConfigPatch={onSaveConfigPatch}
       />
       {octopusSwitch}
+      {petStageThresholdRow}
       {fileActionsSwitch}
     </div>
   );

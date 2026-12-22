@@ -1460,3 +1460,160 @@ test('HUD defers footer context ring to top bar when Antigravity native context 
 
   env.window.__studioHudUnmount();
 });
+
+test('宠物成长阶段协议随会话轮次与上下文深度自动切换精灵图与差异化文案，新会话自动复位', async () => {
+  const conv = '33333333-3333-4333-8333-333333333333';
+  const env = createFakeDOMSandbox({ cascadeId: conv, footerWidth: 720, initialLang: 'zh-CN' });
+  try {
+    let ts = 1000;
+    const req = env.bridgeCalls.at(-1);
+    const evoPet = {
+      hash: 'dev-evo-hash-1',
+      mode: 'both',
+      shared_sprite: 'data:image/png;base64,JR00',
+      shared_stage_sprites: {
+        mid: 'data:image/png;base64,MD01',
+        senior: 'data:image/png;base64,SR02',
+      },
+      light: {
+        dual_sheet: false,
+        rows_per_mode: 5,
+        rendering: 'auto',
+        facing: 'left',
+        display_size: 54,
+        narrow_size: 42,
+        ground_offset_y: 8,
+        ripple: true,
+        bubbles: false,
+        subagent_squad: true,
+        captions: {
+          'zh-CN': { sleep: '炫完奶茶小憩…', thinking: '有点难，查查文档…' },
+        },
+        stages: [
+          {
+            id: 'mid',
+            min_turns: 6,
+            min_context_pct: 30,
+            rows_per_mode: 5,
+            rendering: 'auto',
+            display_size: 54,
+            narrow_size: 42,
+            facing: 'left',
+            ground_offset_y: 8,
+            captions: { 'zh-CN': { stageUp: '晋升中级主力！', thinking: '胸有成竹，盘下逻辑…' } },
+          },
+          {
+            id: 'senior',
+            min_turns: 16,
+            min_context_pct: 60,
+            rows_per_mode: 5,
+            rendering: 'auto',
+            display_size: 54,
+            narrow_size: 42,
+            facing: 'left',
+            ground_offset_y: 8,
+            captions: { 'zh-CN': { stageUp: '架构师觉醒！', thinking: '运筹帷幄，审视全局…' } },
+          },
+        ],
+      },
+    };
+    env.window.__studioOnBridgeReply(req.reqId, {
+      conversation_id: conv,
+      source_kind: 'gateway',
+      updated_at: ++ts,
+      octopus_mode: 'both',
+      composer_pet: evoPet,
+      context: { used_tokens: 10000, limit_tokens: 200000, used_percent: 5 },
+      performance: { status: 'streaming', action_kind: 'thinking', session_steps_count: 2 },
+    });
+    await Promise.resolve();
+    env.flushRAF();
+
+    const petLane = env.document.body.querySelector('.agy-studio-octo');
+    const caption = () => petLane.querySelector('.agy-studio-octo-caption-text').textContent;
+    assert.ok(petLane, '应挂载宠物轨道');
+    assert.equal(petLane.getAttribute('data-stage'), '');
+    assert.equal(petLane.style.getPropertyValue('--octo-sheet'), 'url("data:image/png;base64,JR00")');
+    assert.equal(caption(), '有点难，查查文档…');
+
+    // 1. 轮次达到 6 轮 -> 晋级中级主力：切图 MD01 + 弹 stageUp 气泡；带 2 个子代理时全部由初级(JR00)担任
+    env.window.__studioOnMetricsUpdate({
+      conversation_id: conv,
+      source_kind: 'gateway',
+      updated_at: ++ts,
+      context: { used_tokens: 20000, limit_tokens: 200000, used_percent: 10 },
+      performance: { status: 'streaming', action_kind: 'thinking', session_steps_count: 6 },
+      subagents: { active_count: 2, items: [{ id: 's1', status: 'streaming', action_kind: 'tool_call' }, { id: 's2', status: 'streaming', action_kind: 'thinking' }] },
+    });
+    env.flushRAF();
+    assert.equal(petLane.getAttribute('data-stage'), 'mid');
+    assert.equal(petLane.style.getPropertyValue('--octo-sheet'), 'url("data:image/png;base64,MD01")');
+    assert.equal(caption(), '晋升中级主力！');
+    let minis = petLane.querySelectorAll('.agy-studio-octo-mini');
+    assert.equal(minis.length, 2);
+    assert.equal(minis[0].getAttribute('data-sub-stage'), 'base');
+    assert.equal(minis[0].style.getPropertyValue('--octo-sheet'), 'url("data:image/png;base64,JR00")');
+    assert.equal(minis[1].style.getPropertyValue('--octo-sheet'), 'url("data:image/png;base64,JR00")');
+
+    // 2. 上下文达到 62%（哪怕轮次未满 16）-> 晋级资深架构师：切图 SR02 + 弹 stageUp；带 2 个子代理时依次为中级(MD01) + 初级(JR00)
+    env.window.__studioOnMetricsUpdate({
+      conversation_id: conv,
+      source_kind: 'gateway',
+      updated_at: ++ts,
+      context: { used_tokens: 124000, limit_tokens: 200000, used_percent: 62 },
+      performance: { status: 'streaming', action_kind: 'thinking', session_steps_count: 10 },
+      subagents: { active_count: 2, items: [{ id: 's1', status: 'streaming', action_kind: 'tool_call' }, { id: 's2', status: 'streaming', action_kind: 'thinking' }] },
+    });
+    env.flushRAF();
+    assert.equal(petLane.getAttribute('data-stage'), 'senior');
+    assert.equal(petLane.style.getPropertyValue('--octo-sheet'), 'url("data:image/png;base64,SR02")');
+    assert.equal(caption(), '架构师觉醒！');
+    minis = petLane.querySelectorAll('.agy-studio-octo-mini');
+    assert.equal(minis.length, 2);
+    assert.equal(minis[0].getAttribute('data-sub-stage'), 'mid');
+    assert.equal(minis[0].style.getPropertyValue('--octo-sheet'), 'url("data:image/png;base64,MD01")');
+    assert.equal(minis[1].getAttribute('data-sub-stage'), 'base');
+    assert.equal(minis[1].style.getPropertyValue('--octo-sheet'), 'url("data:image/png;base64,JR00")');
+
+    // 2.5 压缩上下文后水位降到 15%，配合用户自定义阈值覆写 [20, 45]：自动回春至初级，达到 46% 即按覆写阈值直接升资深
+    env.advanceTime(1200);
+    env.document.dispatchEvent({ type: 'visibilitychange' });
+    const reqOv = env.bridgeCalls.at(-1);
+    env.window.__studioOnBridgeReply(reqOv.reqId, {
+      conversation_id: conv,
+      source_kind: 'gateway',
+      updated_at: ++ts,
+      octopus_mode: 'both',
+      composer_pet: { hash: 'dev-evo-hash-1', mode: 'both', unchanged: true },
+      pet_stage_thresholds: [20, 45],
+      context: { used_tokens: 30000, limit_tokens: 200000, used_percent: 15 },
+      performance: { status: 'streaming', action_kind: 'thinking', session_steps_count: 10 },
+    });
+    await Promise.resolve();
+    env.flushRAF();
+    assert.equal(petLane.getAttribute('data-stage'), '', '自定义阈值覆写下 15% 应回春至初级');
+    assert.equal(petLane.style.getPropertyValue('--octo-sheet'), 'url("data:image/png;base64,JR00")');
+
+    env.window.__studioOnMetricsUpdate({
+      conversation_id: conv,
+      source_kind: 'gateway',
+      updated_at: ++ts,
+      context: { used_tokens: 92000, limit_tokens: 200000, used_percent: 46 },
+      performance: { status: 'streaming', action_kind: 'thinking', session_steps_count: 10 },
+    });
+    env.flushRAF();
+    assert.equal(petLane.getAttribute('data-stage'), 'senior', '自定义阈值覆写 45% 时，46% 应立即晋级资深');
+    assert.equal(petLane.style.getPropertyValue('--octo-sheet'), 'url("data:image/png;base64,SR02")');
+
+    // 3. 切换到新会话 -> 立即满血回春至 Stage 0（初级），不残留资深皮肤或晋级气泡
+    const conv2 = '33333333-3333-4333-8333-444444444444';
+    env.convView.setAttribute('data-cascade-id', conv2);
+    env.window.history.pushState({}, '', `/chat/${conv2}`);
+    env.flushRAF();
+    assert.equal(petLane.getAttribute('data-stage'), '');
+    assert.equal(petLane.style.getPropertyValue('--octo-sheet'), 'url("data:image/png;base64,JR00")');
+    assert.equal(caption(), '炫完奶茶小憩…');
+  } finally {
+    env.window.__studioHudUnmount();
+  }
+});
