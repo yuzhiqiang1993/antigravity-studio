@@ -283,7 +283,7 @@ function CommunityArtworkCover({
 
   return (
     <div
-      className="relative h-[140px] w-full overflow-hidden border-b border-[var(--md-sys-color-outline-variant)]/55"
+      className="relative h-[176px] w-full overflow-hidden border-b border-[var(--md-sys-color-outline-variant)]/55"
       style={{ backgroundColor: bg }}
     >
       {activeSrc ? (
@@ -293,7 +293,7 @@ function CommunityArtworkCover({
           loading="lazy"
           draggable={false}
           onError={handleImgError}
-          className="h-full w-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+          className="h-full w-full origin-top object-cover object-top transition-transform duration-500 ease-out group-hover:scale-[1.03]"
           style={{ imageRendering: item.cover_rendering === 'pixelated' ? 'pixelated' : 'auto' }}
         />
       ) : (
@@ -308,7 +308,7 @@ function CommunityArtworkCover({
       <div
         className="pointer-events-none absolute inset-0"
         style={{
-          backgroundImage: `linear-gradient(180deg, transparent 0%, transparent 24%, color-mix(in srgb, ${bg} 28%, transparent) 54%, color-mix(in srgb, ${bg} 82%, transparent) 82%, ${bg} 100%)`,
+          backgroundImage: `linear-gradient(180deg, transparent 0%, transparent 46%, color-mix(in srgb, ${bg} 36%, transparent) 66%, color-mix(in srgb, ${bg} 86%, transparent) 84%, ${bg} 100%)`,
         }}
       />
 
