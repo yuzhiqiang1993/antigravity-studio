@@ -41,8 +41,48 @@ studioctl account list --json
 
 # 开启/调整账号池调度（策略：FAILOVER_RELAY | RESET_FIRST | STICKY_SESSION | ROUND_ROBIN）
 studioctl account pool set --enable --strategy RESET_FIRST --min-percent 5 --json
+
+# 把某个账号排除出账号池，或从排除名单恢复
+studioctl account pool set --exclude user@example.com --json
+studioctl account pool set --include user@example.com --json
+
+# 设置或清除某个账号的专属代理。密码优先走环境变量，不要写进命令行
+STUDIO_PROXY_PASS='secret' studioctl account proxy set user@example.com --protocol socks5 --host 127.0.0.1 --port 7890 --password-env STUDIO_PROXY_PASS --json
+studioctl account proxy test user@example.com --protocol socks5 --host 127.0.0.1 --port 7890 --json
+studioctl account proxy clear user@example.com --json
+
+# 切换账号。重启参数只有在用户明确同意后才能加
+studioctl account switch user@example.com --app --ide --json
+
+# 整理账号：主号、置顶、标签、备注、Ultra 档位
+studioctl account meta user@example.com --primary --pin --tags work,backup --note "备用" --tier 20x --json
+
+# 立即刷新额度，或调整自动刷新
+studioctl account quota --target user@example.com --json
+studioctl account quota --enable --active 300 --background 1800 --idle --json
 ```
-注意：开启账号池至少需要 2 个账号，且池中不能只有当前宿主自己的 1 个账号。
+注意：开启账号池至少需要 2 个账号，且池中不能只有当前宿主自己的 1 个账号。账号列表里的 `proxy` 只含协议、地址和是否有认证，不含密码。
+
+### 2.1 全局出站代理、AI 策略与模型
+```bash
+# 全局出站代理：auto | direct | system | manual
+studioctl proxy set --mode manual --protocol http --host 127.0.0.1 --port 7890 --json
+studioctl proxy test --mode manual --protocol http --host 127.0.0.1 --port 7890 --json
+
+# 语言、AI 起名模型、提示词优化模型、子代理和工具审查策略
+studioctl settings --language zh-CN --title-model "" --hud-model "" --json
+studioctl settings --subagent-mode custom --subagent-model gemini-2.5-flash --json
+studioctl settings --guardian-mode inherit --json
+
+# 自定义宿主安装路径，或指定官方目录来源
+studioctl settings --host app --host-path "/Applications/Antigravity.app" --json
+studioctl settings --catalog-host app --catalog-account user@example.com --json
+
+# 停用或启用官方模型；压缩阈值只能调整已经存在的策略
+studioctl models official --disable --id gemini-2.5-pro --json
+studioctl models compression --target-type provider_model_binding --target-id binding_123 --threshold 120000 --json
+```
+子代理和工具审查的 `mode` 只接受 `official_default`、`inherit`、`custom`。压缩命令不会从零创建策略。
 
 ### 3. 接入中枢（宿主代理接管）
 支持的宿主：`app`、`ide`、`vscode`（别名 `extension`）、`cli`、`all`。

@@ -43,6 +43,11 @@ func BuildControlAccounts(s *Service) []model.ControlAccountSummary {
 			HasUsableCredential: acc.HasUsableCredential,
 			HasRefreshToken:     acc.HasRefreshToken,
 			ExcludedFromPool:    excluded[acc.ID],
+			IsPinned:            acc.IsPinned,
+			UltraTier:           acc.UltraTier,
+			Tags:                acc.Tags,
+			Note:                controlAccountNote(acc.CustomNote),
+			Proxy:               controlProxySummary(acc.ProxyConfig),
 			CooldownScopes:      cooldowns[acc.ID],
 		}
 		if snap, ok := quotas[acc.ID]; ok {
@@ -51,6 +56,26 @@ func BuildControlAccounts(s *Service) []model.ControlAccountSummary {
 		out = append(out, item)
 	}
 	return out
+}
+
+func controlAccountNote(note *string) string {
+	if note == nil {
+		return ""
+	}
+	return strings.TrimSpace(*note)
+}
+
+func controlProxySummary(cfg *model.AccountProxyConfig) *model.ControlAccountProxySummary {
+	if cfg == nil || !cfg.Enabled {
+		return nil
+	}
+	return &model.ControlAccountProxySummary{
+		Enabled:  true,
+		Protocol: cfg.Protocol,
+		Host:     cfg.Host,
+		Port:     cfg.Port,
+		HasAuth:  cfg.Username != nil && strings.TrimSpace(*cfg.Username) != "",
+	}
 }
 
 func fillControlQuotaSummary(item *model.ControlAccountSummary, snap model.AccountQuotaSnapshot) {

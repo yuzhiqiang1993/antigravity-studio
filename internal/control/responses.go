@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
 
 // 仅允许对外响应类型进入 data。账号和服务商使用控制面摘要，不能返回含凭据的内部对象。
@@ -11,11 +12,15 @@ type controlResponse interface {
 	pingResponse | accountsResponse | hostToggleResponse | hostControlResponse | clearKeyResponse |
 		hudResponse | experimentsResponse | themesListResponse | themeApplyResponse | themeUninstallResponse |
 		themeInstallResponse | model.ControlStatusSnapshot | model.ControlDoctorReport |
-		model.ControlOAuthStatus | model.AccountPoolRelayConfig | []model.ControlHostSummary |
+		model.ControlOAuthStatus | model.AccountPoolRelayConfig | model.OutboundProxyConfig |
+		model.ControlAccountSummary | *model.OutboundProxyTestResult | *model.AccountSwitchReport |
+		model.ComposerHUDConfig | model.SubagentModelPolicy | model.PolicyGuardianModelPolicy |
+		service.ControlQuotaRefreshResult |
+		[]model.ControlHostSummary |
 		[]model.ControlBYOKProviderSummary | *model.ControlBYOKUpsertResult | *model.TestModelResult |
 		model.ThemeValidationReport | model.ThemePackActionResult | model.ThemeExportToAppResult |
 		model.ThemeActivateHostResult | model.CommunityThemeCatalog |
-		map[string]string | []map[string]string
+		map[string]string | map[string]bool | map[string]any | []map[string]string
 }
 
 func responseData[T controlResponse](value T) json.RawMessage {

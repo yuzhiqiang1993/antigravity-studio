@@ -124,6 +124,167 @@ func CancelControlOAuth(s *StudioService) model.ControlOAuthStatus {
 	return controlplane.CancelControlOAuth(s.control())
 }
 
+// ControlAccountProxyInput 是控制面写入账号专属代理的入参。密码不进入响应。
+type ControlAccountProxyInput struct {
+	Target      string
+	Enabled     bool
+	Protocol    string
+	Host        string
+	Port        int
+	Username    string
+	Password    string
+	PasswordEnv string
+}
+
+// ControlOutboundProxyInput 是控制面写入全局出站代理的入参。
+type ControlOutboundProxyInput struct {
+	Mode        string
+	Protocol    string
+	Host        string
+	Port        int
+	Fallback    *bool
+	Username    string
+	Password    string
+	PasswordEnv string
+	ClearAuth   bool
+}
+
+// ControlAccountSwitchInput 指定切号目标和确认过的重启范围。
+type ControlAccountSwitchInput struct {
+	Target        string
+	ApplyIDE      bool
+	ApplyAppCLI   bool
+	RestartIDE    bool
+	RestartApp    bool
+	RestartVSCode bool
+}
+
+// ControlSubagentPolicyInput 覆盖子代理模型策略。nil 字段保持原值。
+type ControlSubagentPolicyInput = controlplane.SubagentPolicyInput
+
+// ControlGuardianPolicyInput 覆盖工具审查模型策略。
+type ControlGuardianPolicyInput = controlplane.GuardianPolicyInput
+
+// ControlCompressionInput 只改压缩阈值，其余策略字段保持原值。
+type ControlCompressionInput = controlplane.CompressionInput
+
+func proxyInputFromControl(in ControlAccountProxyInput) controlplane.AccountProxyInput {
+	return controlplane.AccountProxyInput{
+		Target: in.Target, Enabled: in.Enabled, Protocol: in.Protocol, Host: in.Host, Port: in.Port,
+		Username: in.Username, Password: in.Password, PasswordEnv: in.PasswordEnv,
+	}
+}
+
+func outboundInputFromControl(in ControlOutboundProxyInput) controlplane.OutboundProxyInput {
+	return controlplane.OutboundProxyInput{
+		Mode: in.Mode, Protocol: in.Protocol, Host: in.Host, Port: in.Port, Fallback: in.Fallback,
+		Username: in.Username, Password: in.Password, PasswordEnv: in.PasswordEnv, ClearAuth: in.ClearAuth,
+	}
+}
+
+// ApplyControlAccountProxy 设置或清除账号专属代理，响应不含代理密码。
+func ApplyControlAccountProxy(s *StudioService, in ControlAccountProxyInput) (model.ControlAccountSummary, error) {
+	return controlplane.ApplyAccountProxy(s.control(), proxyInputFromControl(in))
+}
+
+// TestControlAccountProxy 探测账号专属代理，不保存。
+func TestControlAccountProxy(s *StudioService, in ControlAccountProxyInput) (*model.OutboundProxyTestResult, error) {
+	return controlplane.TestAccountProxy(s.control(), proxyInputFromControl(in))
+}
+
+// ApplyControlOutboundProxy 局部更新全局出站代理。
+func ApplyControlOutboundProxy(s *StudioService, in ControlOutboundProxyInput) (model.OutboundProxyConfig, error) {
+	return controlplane.ApplyOutboundProxy(s.control(), outboundInputFromControl(in))
+}
+
+// TestControlOutboundProxy 探测尚未保存的全局出站代理。
+func TestControlOutboundProxy(s *StudioService, in ControlOutboundProxyInput) (*model.OutboundProxyTestResult, error) {
+	return controlplane.TestOutboundProxy(s.control(), outboundInputFromControl(in))
+}
+
+// SwitchControlAccount 将指定账号切到选定宿主。
+func SwitchControlAccount(s *StudioService, in ControlAccountSwitchInput) (*model.AccountSwitchReport, error) {
+	return controlplane.SwitchControlAccount(s.control(), controlplane.AccountSwitchInput{
+		Target: in.Target, ApplyIDE: in.ApplyIDE, ApplyAppCLI: in.ApplyAppCLI,
+		RestartIDE: in.RestartIDE, RestartApp: in.RestartApp, RestartVSCode: in.RestartVSCode,
+	})
+}
+
+// ApplyControlSubagentPolicy 局部更新子代理模型策略。
+func ApplyControlSubagentPolicy(s *StudioService, in ControlSubagentPolicyInput) (model.SubagentModelPolicy, error) {
+	return controlplane.ApplySubagentPolicy(s.control(), in)
+}
+
+// ApplyControlGuardianPolicy 局部更新工具审查模型策略。
+func ApplyControlGuardianPolicy(s *StudioService, in ControlGuardianPolicyInput) (model.PolicyGuardianModelPolicy, error) {
+	return controlplane.ApplyGuardianPolicy(s.control(), in)
+}
+
+// ApplyControlTitleModel 设置 AI 起名模型。
+func ApplyControlTitleModel(s *StudioService, modelID string) error {
+	return controlplane.ApplyTitleModel(s.control(), modelID)
+}
+
+// ApplyControlLanguage 设置界面语言。
+func ApplyControlLanguage(s *StudioService, lang string) error {
+	return controlplane.ApplyLanguage(s.control(), lang)
+}
+
+// ApplyControlQuotaRefresh 局部更新额度自动刷新。
+func ApplyControlQuotaRefresh(s *StudioService, enabled *bool, active, background *int, idle *bool) error {
+	return controlplane.ApplyQuotaRefresh(s.control(), enabled, active, background, idle)
+}
+
+// ControlQuotaRefreshResult 统一单账号和全部账号的刷新结果，避免控制面响应使用 any。
+type ControlQuotaRefreshResult struct {
+	Account *model.QuotaRefreshResult           `json:"account,omitempty"`
+	All     map[string]model.QuotaRefreshResult `json:"all,omitempty"`
+}
+
+// RefreshControlQuota 刷新一个或全部账号额度。
+func RefreshControlQuota(s *StudioService, target string) (ControlQuotaRefreshResult, error) {
+	if strings.TrimSpace(target) == "" {
+		all, err := s.RefreshQuotas()
+		return ControlQuotaRefreshResult{All: all}, err
+	}
+	acc, err := controlplane.FindAccount(s.control(), target)
+	if err != nil {
+		return ControlQuotaRefreshResult{}, err
+	}
+	one, err := s.RefreshAccountQuota(acc.ID)
+	return ControlQuotaRefreshResult{Account: one}, err
+}
+
+// ApplyControlHostPath 设置或清除宿主自定义安装路径。
+func ApplyControlHostPath(s *StudioService, hostType, path string, clear bool) (map[string]string, error) {
+	return controlplane.ApplyHostPath(s.control(), hostType, path, clear)
+}
+
+// ApplyControlCompression 调整已有压缩策略的开关和 token 阈值。
+func ApplyControlCompression(s *StudioService, in ControlCompressionInput) error {
+	return controlplane.ApplyCompressionThreshold(s.control(), in)
+}
+
+// ApplyControlCatalogSource 设置官方目录宿主和账号。
+func ApplyControlCatalogSource(s *StudioService, host, account string, clearAccount bool) error {
+	return controlplane.ApplyCatalogSource(s.control(), host, account, clearAccount)
+}
+
+// ApplyControlAccountMeta 更新主号、置顶、标签、备注或 Ultra 档位。
+func ApplyControlAccountMeta(s *StudioService, target string, primary, pin *bool, tags *[]string, note *string, tier *string) (model.ControlAccountSummary, error) {
+	return controlplane.ApplyAccountMeta(s.control(), target, primary, pin, tags, note, tier)
+}
+
+// ApplyControlHUDModel 设置提示词优化模型。
+func ApplyControlHUDModel(s *StudioService, modelID string) (model.ComposerHUDConfig, error) {
+	return controlplane.ApplyHUDModel(s.control(), modelID)
+}
+
+// ToggleControlOfficialModels 启用或停用官方模型。
+func ToggleControlOfficialModels(s *StudioService, modelIDs []string, enable bool) error {
+	return controlplane.ToggleOfficialModels(s.control(), modelIDs, enable)
+}
+
 // QuickUpsertBYOKProvider 为外部 AI 提供一键添加/更新 BYOK 服务商与模型的复合能力。
 // 内部完整复用 SaveProviderWithBindings 管线，自动生成绑定、路由变体、运行期槽位与默认压缩策略。
 func QuickUpsertBYOKProvider(s *StudioService, req model.ControlBYOKUpsertRequest) (*model.ControlBYOKUpsertResult, error) {
