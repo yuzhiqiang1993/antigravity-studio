@@ -126,6 +126,8 @@ func (s *Service) ActivateHostTheme(source, packID, preferredMode string) (model
 	if fi, err := os.Stat(packDir); err != nil || !fi.IsDir() {
 		return model.ThemeActivateHostResult{}, fmt.Errorf("未找到已安装的宿主主题插件 %q", targetPackID)
 	}
+	// 先按宿主当前语言同步磁盘上的 themes/*.json 预设名，避免写入 config.json 的 preset 随后被本地化改名导致宿主失配回退默认主题。
+	_, _ = themes.SyncPackHostLabelsForLocale(packDir, s.hostLocaleTag(), nil, true)
 
 	res, err := s.applyHostPack(packDir, targetPackID, preferredMode)
 	if err != nil {

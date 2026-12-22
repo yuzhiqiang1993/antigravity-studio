@@ -463,6 +463,9 @@ func (s *Service) InstallHostThemeFromPath(sourcePath string) (model.ThemePackAc
 	if err != nil {
 		return model.ThemePackActionResult{}, err
 	}
+	if res.Directory != "" {
+		_, _ = themes.SyncPackHostLabelsForLocale(res.Directory, s.hostLocaleTag(), nil, true)
+	}
 	s.notifyChanged()
 	return res, nil
 }
