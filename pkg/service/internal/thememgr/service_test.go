@@ -440,6 +440,9 @@ func TestServiceCloudLiveStatsReportAndAnnouncements(t *testing.T) {
 					"version": "1.0.0",
 					"author": {"name": "Alice", "url": "https://github.com/alice", "github": "alice"},
 					"has_light": true,
+					"has_composer_pet": true,
+					"published_at": "2026-12-21T12:00:00Z",
+					"updated_at": "2026-12-22T01:00:00Z",
 					"archive_path": "dist/` + installID + `.agtheme",
 					"sha256": "` + hashHex + `",
 					"downloads": 0,
@@ -450,7 +453,7 @@ func TestServiceCloudLiveStatsReportAndAnnouncements(t *testing.T) {
 			_, _ = w.Write(archiveBytes)
 		case "/api/v1/themes/stats":
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"total_installs":128,"themes":{"` + uid + `":128},"reactions":{"` + uid + `":{"likes":4,"favorites":2,"revision":8}}}`))
+			_, _ = w.Write([]byte(`{"total_installs":128,"themes":{"` + uid + `":128},"recent_installs":{"` + uid + `":9},"reactions":{"` + uid + `":{"likes":4,"favorites":2,"revision":8}}}`))
 		case "/api/v1/themes/reaction":
 			var vote struct {
 				UID       string `json:"uid"`
@@ -499,8 +502,9 @@ func TestServiceCloudLiveStatsReportAndAnnouncements(t *testing.T) {
 	}
 
 	cat := mgr.ListCommunityThemes(true)
-	if len(cat.Themes) != 1 || cat.Themes[0].Downloads != 128 {
-		t.Fatalf("expected live downloads 128 merged into catalog, got %+v", cat.Themes)
+	if len(cat.Themes) != 1 || cat.Themes[0].Downloads != 128 || cat.Themes[0].RecentDownloads != 9 ||
+		!cat.Themes[0].HasComposerPet || cat.Themes[0].PublishedAt != "2026-12-21T12:00:00Z" || cat.Themes[0].IsOfficial {
+		t.Fatalf("expected live downloads, recent_downloads, pet & published_at merged into catalog, got %+v", cat.Themes)
 	}
 	if counts := cat.Themes[0].Reactions; counts == nil || counts.Likes != 4 || counts.Favorites != 2 {
 		t.Fatalf("missing reactions: %+v", counts)
@@ -515,13 +519,18 @@ func TestServiceCloudLiveStatsReportAndAnnouncements(t *testing.T) {
 	if err != nil || counts.Likes != 3 || counts.Revision != 9 {
 		t.Fatalf("cancel reaction: %+v %v", counts, err)
 	}
+	cachedAfterCancel := mgr.ListCommunityThemes(false)
+	if len(cachedAfterCancel.Contributors) != 1 || cachedAfterCancel.Contributors[0].Likes != 3 || cachedAfterCancel.Contributors[0].Score != 276 {
+		t.Fatalf("expected cached contributor score recomputed after reaction cancel (276), got %+v", cachedAfterCancel.Contributors)
+	}
 	for _, force := range []bool{false, true} {
 		updated := mgr.ListCommunityThemes(force)
 		if got := updated.Themes[0].Reactions; got == nil || *got != counts {
 			t.Fatalf("stale stats after cancel (force=%t): %+v", force, got)
 		}
 	}
-	if len(cat.Contributors) != 1 || cat.Contributors[0].Downloads != 128 || cat.Contributors[0].Score != 228 {
+	// 1*100 + pet*35 + downloads(128) + likes(4)*3 + favorites(2)*2 = 279
+	if len(cat.Contributors) != 1 || cat.Contributors[0].Downloads != 128 || cat.Contributors[0].Likes != 4 || cat.Contributors[0].Favorites != 2 || cat.Contributors[0].Score != 279 {
 		t.Fatalf("expected contributor leaderboard recomputed from live stats, got %+v", cat.Contributors)
 	}
 
@@ -699,6 +708,9 @@ func TestThemeManagerCommunityLocalePatchAndLegacyPluginBackfill(t *testing.T) {
 					"version": "1.0.1",
 					"author": {"name": "yuzhiqiang1993", "url": "https://github.com/yuzhiqiang1993", "github": "yuzhiqiang1993"},
 					"has_light": true,
+					"has_composer_pet": true,
+					"published_at": "2026-12-21T12:00:00Z",
+					"updated_at": "2026-12-22T01:00:00Z",
 					"archive_path": "dist/` + installID + `.agtheme",
 					"sha256": "` + hashHex + `",
 					"variants": [{"id": "sakura-washi-light-` + fp + `", "label": "Sakura Washi", "mode": "light"}]

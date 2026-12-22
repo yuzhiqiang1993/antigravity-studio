@@ -651,6 +651,8 @@ export interface CommunityThemeContributor {
   avatar_url?: string;
   theme_count: number;
   downloads?: number;
+  likes?: number;
+  favorites?: number;
   score: number;
   themes: string[];
 }
@@ -671,12 +673,14 @@ export interface CommunityThemeItem {
   author_github?: string;
   author_avatar?: string;
   author_rank?: number;
+  is_official?: boolean;
   homepage?: string;
   repository?: string;
   tags?: string[];
   has_light: boolean;
   has_dark: boolean;
   has_wallpaper: boolean;
+  has_composer_pet?: boolean;
   installed_in_app: boolean;
   installed_pack_id?: string;
   installed_version?: string;
@@ -692,6 +696,9 @@ export interface CommunityThemeItem {
   sha256?: string;
   size_bytes?: number;
   downloads?: number;
+  recent_downloads?: number;
+  published_at?: string;
+  updated_at?: string;
   reactions?: ThemeReactionCounts;
   i18n?: Record<string, ThemeLocaleEntry>;
   search_aliases?: string[];

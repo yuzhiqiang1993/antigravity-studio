@@ -327,6 +327,8 @@ func resolveCommunityContributors(
 				AvatarURL:     avatar,
 				ThemeCount:    row.ThemeCount,
 				Downloads:     max(0, row.Downloads),
+				Likes:         max(0, row.Likes),
+				Favorites:     max(0, row.Favorites),
 				Score:         row.Score,
 				Themes:        cleanTagSlice(row.Themes),
 			})
@@ -343,6 +345,7 @@ func aggregateContributorsFromItems(items []model.CommunityThemeItem) []model.Co
 	type acc struct {
 		entry     model.CommunityThemeContributor
 		dualCount int
+		petCount  int
 		seen      map[string]bool
 	}
 	buckets := make(map[string]*acc)
@@ -379,12 +382,24 @@ func aggregateContributorsFromItems(items []model.CommunityThemeItem) []model.Co
 		if it.HasLight && it.HasDark {
 			b.dualCount++
 		}
+		if it.HasComposerPet {
+			b.petCount++
+		}
 		b.entry.Downloads += max(0, it.Downloads)
+		if it.Reactions != nil {
+			b.entry.Likes += max(0, it.Reactions.Likes)
+			b.entry.Favorites += max(0, it.Reactions.Favorites)
+		}
 		b.entry.Themes = append(b.entry.Themes, it.ID)
 	}
 	out := make([]model.CommunityThemeContributor, 0, len(buckets))
 	for _, b := range buckets {
-		b.entry.Score = int64(b.entry.ThemeCount)*100 + int64(b.dualCount)*25 + b.entry.Downloads
+		b.entry.Score = int64(b.entry.ThemeCount)*100 +
+			int64(b.dualCount)*25 +
+			int64(b.petCount)*35 +
+			b.entry.Downloads +
+			b.entry.Likes*3 +
+			b.entry.Favorites*2
 		out = append(out, b.entry)
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -393,6 +408,9 @@ func aggregateContributorsFromItems(items []model.CommunityThemeItem) []model.Co
 		}
 		if out[i].Downloads != out[j].Downloads {
 			return out[i].Downloads > out[j].Downloads
+		}
+		if out[i].Likes != out[j].Likes {
+			return out[i].Likes > out[j].Likes
 		}
 		if out[i].ThemeCount != out[j].ThemeCount {
 			return out[i].ThemeCount > out[j].ThemeCount

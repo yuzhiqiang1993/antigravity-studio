@@ -27,8 +27,9 @@ const (
 )
 
 type rawStudioThemeStatsResp struct {
-	Themes    map[string]int64                     `json:"themes"`
-	Reactions map[string]model.ThemeReactionCounts `json:"reactions"`
+	Themes         map[string]int64                     `json:"themes"`
+	RecentInstalls map[string]int64                     `json:"recent_installs"`
+	Reactions      map[string]model.ThemeReactionCounts `json:"reactions"`
 }
 
 type rawStudioAnnouncementsResp struct {
@@ -99,14 +100,22 @@ func fetchCommunityStats(ctx context.Context, transport http.RoundTripper, force
 	if err != nil || json.Unmarshal(data, &parsed) != nil {
 		return rawStudioThemeStatsResp{}
 	}
-	out := make(map[string]int64, len(parsed.Themes))
-	for k, v := range parsed.Themes {
+	parsed.Themes = normalizeThemeCountMap(parsed.Themes)
+	parsed.RecentInstalls = normalizeThemeCountMap(parsed.RecentInstalls)
+	return parsed
+}
+
+func normalizeThemeCountMap(raw map[string]int64) map[string]int64 {
+	if len(raw) == 0 {
+		return nil
+	}
+	out := make(map[string]int64, len(raw))
+	for k, v := range raw {
 		if uid := NormalizeThemeUID(k); uid != "" && v > 0 {
 			out[uid] = v
 		}
 	}
-	parsed.Themes = out
-	return parsed
+	return out
 }
 
 // SetCommunityThemeReaction 提交目标状态，网络重试不会重复计数。
@@ -158,6 +167,17 @@ func MergeCommunityThemeStats(
 	if !changed {
 		return contributors
 	}
+	return RecomputeCommunityContributors(items, contributors)
+}
+
+// RecomputeCommunityContributors 结合最新安装、互动与宠物标记重算创作者榜并回写排名。
+func RecomputeCommunityContributors(
+	items []model.CommunityThemeItem,
+	contributors []model.CommunityThemeContributor,
+) []model.CommunityThemeContributor {
+	if len(items) == 0 {
+		return contributors
+	}
 	recomputed := aggregateContributorsFromItems(items)
 	if len(contributors) > 0 {
 		metaByID := make(map[string]model.CommunityThemeContributor, len(contributors))
@@ -184,6 +204,9 @@ func MergeCommunityThemeStats(
 		}
 		if recomputed[i].Downloads != recomputed[j].Downloads {
 			return recomputed[i].Downloads > recomputed[j].Downloads
+		}
+		if recomputed[i].Likes != recomputed[j].Likes {
+			return recomputed[i].Likes > recomputed[j].Likes
 		}
 		if recomputed[i].ThemeCount != recomputed[j].ThemeCount {
 			return recomputed[i].ThemeCount > recomputed[j].ThemeCount

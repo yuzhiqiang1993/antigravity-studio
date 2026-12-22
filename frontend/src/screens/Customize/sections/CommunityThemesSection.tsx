@@ -1,4 +1,5 @@
 import React from 'react';
+import { ArrowUpRight, Plus, Sparkles } from 'lucide-react';
 import type { CommunityThemeContributor, CommunityThemeItem } from '../../../types';
 import { useTranslation } from '../../../i18n';
 import { StudioButton } from '../../../components/ui/StudioButton';
@@ -14,6 +15,8 @@ interface DiscoverThemesViewProps {
   contributors: CommunityThemeContributor[];
   selectedAuthorId: string | null;
   submitUrl: string;
+  showSubmitInvite: boolean;
+  isDark: boolean;
   hasAnyCommunity: boolean;
   loading: boolean;
   errorMsg: string;
@@ -25,6 +28,46 @@ interface DiscoverThemesViewProps {
   onSelectAuthor: (authorId: string | null) => void;
   onRetry: () => void;
   onResetFilters: () => void;
+}
+
+function CommunitySubmitInviteCard({
+  submitUrl,
+  isDark,
+  onOpenExternal,
+  onCreateNew,
+}: {
+  submitUrl: string;
+  isDark: boolean;
+  onOpenExternal: (url: string) => void;
+  onCreateNew: (mode: 'dark' | 'light') => void;
+}) {
+  const { s } = useTranslation();
+  return (
+    <div className="flex flex-col justify-between gap-4 rounded-2xl border border-dashed border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-low)]/45 p-5 transition-colors hover:border-[var(--md-sys-color-primary)]/60">
+      <div className="space-y-2.5">
+        <div className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--md-sys-color-primary-container)]/75 text-[var(--md-sys-color-on-primary-container)]">
+          <Sparkles size={17} />
+        </div>
+        <div className="space-y-1">
+          <h3 className="text-[14px] font-semibold text-[var(--studio-text-primary)]">
+            {s.hostThemeSubmitCardTitle}
+          </h3>
+          <p className="text-[12px] leading-relaxed text-[var(--studio-text-secondary)]">
+            {s.hostThemeSubmitCardDesc}
+          </p>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <StudioButton size="xs" variant="primary" icon={<ArrowUpRight size={12} />} onClick={() => onOpenExternal(submitUrl)}>
+          {s.hostThemeSubmitCardAction}
+        </StudioButton>
+        <StudioButton size="xs" variant="outlined" icon={<Plus size={12} />} onClick={() => onCreateNew(isDark ? 'dark' : 'light')}>
+          {s.hostThemeCreateBtn}
+        </StudioButton>
+      </div>
+    </div>
+  );
 }
 
 function SkeletonCards() {
@@ -49,6 +92,9 @@ function SkeletonCards() {
 function DiscoverThemesGrid({
   orderedCommunity,
   selectedAuthorId,
+  submitUrl,
+  showSubmitInvite,
+  isDark,
   showSkeletons,
   batchMode,
   selectedKeys,
@@ -58,6 +104,9 @@ function DiscoverThemesGrid({
 }: {
   orderedCommunity: CommunityThemeItem[];
   selectedAuthorId: string | null;
+  submitUrl: string;
+  showSubmitInvite: boolean;
+  isDark: boolean;
   showSkeletons: boolean;
   batchMode: boolean;
   selectedKeys: Set<string>;
@@ -95,6 +144,15 @@ function DiscoverThemesGrid({
         );
       })}
 
+      {showSubmitInvite && !batchMode && !showSkeletons && (
+        <CommunitySubmitInviteCard
+          submitUrl={submitUrl}
+          isDark={isDark}
+          onOpenExternal={controller.openExternalUrl}
+          onCreateNew={controller.openBlankTheme}
+        />
+      )}
+
       {showSkeletons && <SkeletonCards />}
     </div>
   );
@@ -104,7 +162,7 @@ function DiscoverThemesGrid({
 export const DiscoverThemesView: React.FC<DiscoverThemesViewProps> = (props) => {
   const {
     communityThemes, contributors, selectedAuthorId,
-    submitUrl, hasAnyCommunity, loading, errorMsg, hasFilter, batchMode, selectedKeys, controller,
+    submitUrl, showSubmitInvite, isDark, hasAnyCommunity, loading, errorMsg, hasFilter, batchMode, selectedKeys, controller,
     onToggleSelect, onSelectAuthor, onRetry, onResetFilters,
   } = props;
   const { s } = useTranslation();
@@ -141,6 +199,9 @@ export const DiscoverThemesView: React.FC<DiscoverThemesViewProps> = (props) => 
         <DiscoverThemesGrid
           orderedCommunity={communityThemes}
           selectedAuthorId={selectedAuthorId}
+          submitUrl={submitUrl}
+          showSubmitInvite={showSubmitInvite}
+          isDark={isDark}
           showSkeletons={showSkeletons}
           batchMode={batchMode}
           selectedKeys={selectedKeys}
