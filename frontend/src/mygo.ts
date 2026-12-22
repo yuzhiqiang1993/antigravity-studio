@@ -712,6 +712,7 @@ export interface ComposerHUDConfig {
   auto_inject: boolean;
   hide_octopus?: boolean;
   hide_file_actions?: boolean;
+  pet_size_scale?: number;
   pet_stage_thresholds?: number[];
   optimize_style: string;
   optimize_model: string;

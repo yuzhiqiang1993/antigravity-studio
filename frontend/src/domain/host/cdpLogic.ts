@@ -36,6 +36,13 @@ function normalizeComposerOptimizeStyle(_raw?: string | null): ComposerOptimizeS
   return 'concise';
 }
 
+/** 归一化宠物显示尺寸缩放倍率（75..150；0 或 100 表示默认 100% 跟随主题）。 */
+export function normalizePetSizeScale(raw?: number | null): number | undefined {
+  const n = Math.round(Number(raw));
+  if (!Number.isFinite(n) || n <= 0 || n === 100) return undefined;
+  return Math.max(75, Math.min(150, n));
+}
+
 /** 归一化多阶段宠物上下文百分比阈值覆写（1..99 升序去重，最多 4 阶）。 */
 export function normalizePetStageThresholds(raw?: readonly number[] | null): number[] | undefined {
   if (!Array.isArray(raw) || raw.length === 0) return undefined;
@@ -60,11 +67,13 @@ export function parsePetStageThresholdsInput(text: string): number[] | undefined
 
 /** 归一化 ComposerHUDConfig，保证字段完整且不丢弃后端透传字段。 */
 export function normalizeComposerConfig(raw?: Partial<ComposerHUDConfig> | null): ComposerHUDConfig {
+  const sizeScale = normalizePetSizeScale(raw?.pet_size_scale);
   const thresholds = normalizePetStageThresholds(raw?.pet_stage_thresholds);
   return {
     auto_inject: Boolean(raw?.auto_inject),
     ...(raw?.hide_octopus === true && { hide_octopus: true }),
     ...(raw?.hide_file_actions === true && { hide_file_actions: true }),
+    ...(sizeScale && { pet_size_scale: sizeScale }),
     ...(thresholds && { pet_stage_thresholds: thresholds }),
     optimize_style: normalizeComposerOptimizeStyle(raw?.optimize_style),
     optimize_model: typeof raw?.optimize_model === 'string' ? raw.optimize_model.trim() : '',

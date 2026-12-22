@@ -19,6 +19,8 @@
       var mode = reply && reply.octopus_mode;
       state.octopusMode = mode === "light" || mode === "dark" || mode === "both" ? mode : "";
     }
+    var rawScale = numVal(reply && reply.pet_size_scale, 0);
+    state.petSizeScale = rawScale >= 75 && rawScale <= 150 ? Math.round(rawScale) : 100;
     state.petStageThresholds = Array.isArray(reply && reply.pet_stage_thresholds) && reply.pet_stage_thresholds.length > 0
       ? reply.pet_stage_thresholds
       : null;
@@ -139,6 +141,29 @@
     return pool;
   }
 
+  function resolveEffectivePetSizes(slot, stage) {
+    var eff = stage || slot;
+    var base = (eff && eff.display_size) || (slot && slot.display_size) || 44;
+    var narrow = (eff && eff.narrow_size) || (slot && slot.narrow_size) || 36;
+    var scale = state.petSizeScale >= 75 && state.petSizeScale <= 150 ? state.petSizeScale : 100;
+    if (scale === 100) {
+      return {
+        display: (eff && eff.display_size) || (slot && slot.display_size) || 0,
+        narrow: (eff && eff.narrow_size) || (slot && slot.narrow_size) || 0,
+        effDisplay: base,
+        effNarrow: narrow
+      };
+    }
+    var scaledBase = Math.max(24, Math.min(96, Math.round((base * scale) / 100)));
+    var scaledNarrow = Math.max(20, Math.min(72, Math.round((narrow * scale) / 100)));
+    return {
+      display: scaledBase,
+      narrow: scaledNarrow,
+      effDisplay: scaledBase,
+      effNarrow: scaledNarrow
+    };
+  }
+
   function applyPetSkin(pet, theme, metrics) {
     var resolved = activePetSlot(theme);
     var slot = resolved && resolved.slot;
@@ -156,7 +181,8 @@
     pet.lastStageIndex = stageRes.index;
 
     var stageId = stage && stage.id ? stage.id : "";
-    var skinKey = (state.petHash || "builtin") + "|" + theme + "|" + stageId;
+    var scaleTag = state.petSizeScale >= 75 && state.petSizeScale <= 150 ? state.petSizeScale : 100;
+    var skinKey = (state.petHash || "builtin") + "|" + theme + "|" + stageId + "|" + scaleTag;
     if (pet.skinKey === skinKey) return;
     pet.skinKey = skinKey;
     pet.subSkins = buildSubagentSkinPool(resolved, theme, stageRes.index);
@@ -172,13 +198,14 @@
     setVar("--octo-rows", String(totalRows));
     setVar("--octo-offset", dual && theme === "dark" ? String(-rowsPerMode) : "0");
     setVar("--octo-wait-row", rowsPerMode >= 5 ? "4" : "2");
-    var dispSize = (eff && eff.display_size) || (slot && slot.display_size) || 0;
-    var narrSize = (eff && eff.narrow_size) || (slot && slot.narrow_size) || 0;
+    var sizes = resolveEffectivePetSizes(slot, stage);
+    pet.effDisplaySize = sizes.effDisplay;
+    pet.effNarrowSize = sizes.effNarrow;
     var groundY = stage && typeof stage.ground_offset_y === "number" ? stage.ground_offset_y : (slot ? slot.ground_offset_y : "");
     var rendering = (eff && eff.rendering) || (slot && slot.rendering) || "";
     var facing = (eff && eff.facing) || (slot && slot.facing) || "";
-    setVar("--octo-size-base", dispSize ? dispSize + "px" : "");
-    setVar("--octo-size-narrow", narrSize ? narrSize + "px" : "");
+    setVar("--octo-size-base", sizes.display ? sizes.display + "px" : "");
+    setVar("--octo-size-narrow", sizes.narrow ? sizes.narrow + "px" : "");
     setVar("--octo-ground-y", groundY !== "" ? groundY + "%" : "");
     var pal = slot && slot.palette;
     setVar("--octo-water", pal && pal.water ? pal.water : "");
