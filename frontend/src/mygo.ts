@@ -241,6 +241,55 @@ export type AccountWakeStatus = "PENDING" | "RUNNING" | "SUCCESS" | "PARTIAL_SUC
 /** AccountWakeTarget 账号配额唤醒目标模型族。 */
 export type AccountWakeTarget = "GEMINI" | "CLAUDE";
 
+/**
+ * ActiveComposerPet 是通过 HUD Bridge 下发给当前宿主窗口的声明式宠物快照。
+ * 当客户端上传的 petHash 与当前 Hash 一致时，仅下发 Hash / Mode / Unchanged=true，避免重复传输精灵图。
+ */
+export interface ActiveComposerPet {
+  hash?: string;
+  mode?: string;
+  unchanged?: boolean;
+  shared_sprite?: string;
+  shared_stage_sprites?: Record<string, string>;
+  light?: ActiveComposerPetSlot;
+  dark?: ActiveComposerPetSlot;
+}
+
+/** ActiveComposerPetSlot 表示单个明暗模式（light / dark）下已校验的宠物运行时配置。 */
+export interface ActiveComposerPetSlot {
+  sprite_data_url?: string;
+  builtin?: boolean;
+  dual_sheet?: boolean;
+  rows_per_mode?: number;
+  rendering?: string;
+  display_size?: number;
+  narrow_size?: number;
+  facing?: string;
+  ground_offset_y: number;
+  palette?: ThemeComposerPetPalette;
+  ripple: boolean;
+  bubbles: boolean;
+  subagent_squad: boolean;
+  captions?: Record<string, Record<string, string>>;
+  stages?: ActiveComposerPetStage[];
+}
+
+/** ActiveComposerPetStage 表示已校验的单个成长阶段运行时快照。 */
+export interface ActiveComposerPetStage {
+  id: string;
+  min_turns?: number;
+  min_context_pct?: number;
+  sprite_data_url?: string;
+  dual_sheet?: boolean;
+  rows_per_mode?: number;
+  rendering?: string;
+  display_size?: number;
+  narrow_size?: number;
+  facing?: string;
+  ground_offset_y: number;
+  captions?: Record<string, Record<string, string>>;
+}
+
 /** ActiveSessionNodeState 表示展示在拓扑上的单条在途会话状态 */
 export interface ActiveSessionNodeState {
   requested_model_id?: string;
@@ -713,6 +762,7 @@ export interface ComposerHUDConfig {
   hide_octopus?: boolean;
   hide_file_actions?: boolean;
   pet_size_scale?: number;
+  pet_speed_scale?: number;
   pet_stage_thresholds?: number[];
   optimize_style: string;
   optimize_model: string;
@@ -983,6 +1033,18 @@ export interface HostCDPStatus {
   is_injected: boolean;
   state: string;
   last_error?: string;
+}
+
+/**
+ * HostComposerPetPreview 描述当前 Antigravity App 生效主题的宠物支持状态与完整精灵预览快照。
+ * Status 取值："supported" | "no_theme" | "no_pet" | "discovery_disabled"。
+ */
+export interface HostComposerPetPreview {
+  status: string;
+  host_theme_mode?: string;
+  theme_name?: string;
+  pet_name?: string;
+  pet?: ActiveComposerPet;
 }
 
 /** HostControlResult 宿主进程与服务控制回执 */
@@ -3146,6 +3208,10 @@ export const StudioService = {
   /** GetAccounts 获取所有账号列表（Token 脱敏，附带实时凭据可用性）。 */
   getAccounts(): Promise<AccountInfo[]> {
     return call("StudioService.GetAccounts");
+  },
+  /** GetActiveComposerPet 返回当前 Antigravity App 生效主题的宠物支持状态与实时预览快照。 */
+  getActiveComposerPet(): Promise<HostComposerPetPreview> {
+    return call("StudioService.GetActiveComposerPet");
   },
   /**
    * GetActiveRelayAssignments 获取当前活跃的代跑接力绑定清单

@@ -33,6 +33,49 @@ func (o *OctopusTheme) Mode(paths *store.AppDataPaths) string {
 	return pet.Mode
 }
 
+// Preview 返回当前 Antigravity App 激活主题的宠物支持状态与完整预览快照，供设置界面展示。
+func (o *OctopusTheme) Preview(paths *store.AppDataPaths, discoverPlugins bool, studioLocale string) model.HostComposerPetPreview {
+	if !discoverPlugins {
+		return model.HostComposerPetPreview{Status: "discovery_disabled"}
+	}
+	if paths == nil {
+		return model.HostComposerPetPreview{Status: "no_theme"}
+	}
+	state := readHostActiveState(paths)
+	hostMode := state.ThemeMode
+	if hostMode == "" {
+		hostMode = "system"
+	}
+	if state.ActiveLightPreset == "" && state.ActiveDarkPreset == "" {
+		return model.HostComposerPetPreview{
+			Status:        "no_theme",
+			HostThemeMode: hostMode,
+		}
+	}
+	pet := o.Resolve(paths, "")
+	matchedTheme, themeName, petName := themes.InspectActiveHostThemeForPet(paths.AntigravityPluginsDir(), state, studioLocale)
+	if pet != nil {
+		return model.HostComposerPetPreview{
+			Status:        "supported",
+			HostThemeMode: hostMode,
+			ThemeName:     themeName,
+			PetName:       petName,
+			Pet:           pet,
+		}
+	}
+	if matchedTheme {
+		return model.HostComposerPetPreview{
+			Status:        "no_pet",
+			HostThemeMode: hostMode,
+			ThemeName:     themeName,
+		}
+	}
+	return model.HostComposerPetPreview{
+		Status:        "no_theme",
+		HostThemeMode: hostMode,
+	}
+}
+
 // Resolve 解析当前宿主激活主题的输入框伙伴配置；若客户端传入的 knownHash 与缓存一致，
 // 仅返回轻量确认载荷（Unchanged=true），避免重复传输精灵图 base64。
 func (o *OctopusTheme) Resolve(paths *store.AppDataPaths, knownHash string) *model.ActiveComposerPet {

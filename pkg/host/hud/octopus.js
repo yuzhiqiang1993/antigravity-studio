@@ -1,4 +1,4 @@
-  var OCTOPUS_LEG_DURATION = 13000;
+  var OCTOPUS_LEG_DURATION = 10400;
   var OCTOPUS_HOST_START_THINK_MS = 2200;
 
   function clearHostStartGrace(pet) {
@@ -274,7 +274,9 @@
     } else if (typeof pet.track.animate === "function") {
       if (!pet.trip) startOctopusLeg(pet, pet.pendingTime);
       var slow = pose === "think" || (pose === "subagent" && pet.subThinking);
-      var rate = slow ? 0.4 : pose === "reply" ? (pet.replyRate || 1.45) : 1.1;
+      var baseRate = slow ? 0.4 : pose === "reply" ? (pet.replyRate || 1.45) : 1.1;
+      var speedScale = state.petSpeedScale >= 50 && state.petSpeedScale <= 200 ? state.petSpeedScale / 100 : 1;
+      var rate = Number((baseRate * speedScale).toFixed(3));
       if (pet.rate !== rate) {
         pet.trip.updatePlaybackRate(rate);
         pet.rate = rate;

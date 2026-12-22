@@ -18,7 +18,17 @@ import {
 } from '../src/components/host/HostComposerCdpPanel.tsx';
 import { OptimizeModelSelector } from '../src/components/host/HostComposerCdpSections.tsx';
 import {
+  buildPetSummaryMeta,
+  formatSpeedMultiplier,
+  HostPetSettingRow,
+  resolveStagePair,
+  updateStagePairAt,
+} from '../src/components/host/HostPetTuningPanel.tsx';
+import { HostPetTuningDialogBody } from '../src/components/host/HostPetTuningDialog.tsx';
+import { resolveActivePetPreviewModel } from '../src/components/host/HostPetPreviewStage.tsx';
+import {
   normalizeComposerConfig,
+  normalizePetSpeedScale,
   buildOptimizeModelChoices,
   resolveOrderedHostCdpStatuses,
   summarizeHostCdpOverview,
@@ -1308,6 +1318,13 @@ test('HostComposerCdpPanelView renders host states, argv enable CTA, restart hin
       statuses: sampleStatuses,
       statusesLoaded: true,
       config: { ...sampleConfig, auto_inject: false },
+      activePet: {
+        status: 'supported',
+        host_theme_mode: 'light',
+        theme_name: '小章爱划水',
+        pet: { hash: 'octo', mode: 'both', light: { builtin: true, dual_sheet: true, rows_per_mode: 4, display_size: 44, ground_offset_y: 9 } },
+      },
+      activePetLoaded: true,
       optimizeModelOptions: sampleModelOptions,
       onRefresh: noop,
       onEnableDebug: noop,
@@ -1318,7 +1335,7 @@ test('HostComposerCdpPanelView renders host states, argv enable CTA, restart hin
   );
   assert.ok(!settingsOffHtml.includes(zhCN.composerHudManualStopHint));
   assert.match(settingsOffHtml, /role="switch" aria-checked="true" aria-label="输入框宠物"/);
-  assert.ok(settingsOffHtml.includes(zhCN.composerHudOctopusDesc));
+  assert.ok(settingsOffHtml.includes('小章爱划水'));
 
   // Verify store enableDebug marks restartNoticeHosts and clears once debug_enabled turns true
   let enabledHost = '';
@@ -1521,7 +1538,100 @@ test('HostComposerCdpHeaderControlView and HostComposerCdpDialogContent render c
   assert.ok(dialogContentHtml.indexOf(zhCN.composerHudAutoInjectLabel) < dialogContentHtml.indexOf(zhCN.composerHudDialogHostsSection));
   assert.equal((dialogContentHtml.match(/role="switch"/g) ?? []).length, 3);
   assert.match(dialogContentHtml, /role="switch" aria-checked="false" aria-label="输入框宠物"/);
-  assert.ok(dialogContentHtml.includes(zhCN.composerHudOctopusDesc));
+  assert.ok(dialogContentHtml.includes(zhCN.composerHudPetUnavailableBadge), '未选中带宠物主题时显示不可用提示并禁用配置');
+  assert.match(dialogContentHtml, /data-testid="pet-tuning-trigger"[^>]*disabled/);
+
+  const multiStagePet = {
+    status: 'supported',
+    host_theme_mode: 'light',
+    theme_name: '码农进化论',
+    pet_name: 'Dev Evolution',
+    pet: {
+      hash: 'dev-evo',
+      mode: 'both',
+      light: {
+        sprite_data_url: 'data:image/png;base64,AAAA',
+        rows_per_mode: 5,
+        display_size: 64,
+        facing: 'left',
+        rendering: 'auto',
+        ground_offset_y: 5,
+        stages: [
+          { id: 'mid', min_context_pct: 30, sprite_data_url: 'data:image/png;base64,BBBB', rows_per_mode: 5 },
+          { id: 'senior', min_context_pct: 60, sprite_data_url: 'data:image/png;base64,CCCC', rows_per_mode: 5 },
+        ],
+      },
+    },
+  };
+  const singleStagePet = {
+    status: 'supported',
+    host_theme_mode: 'dark',
+    theme_name: '小章爱划水',
+    pet: {
+      hash: 'octo',
+      mode: 'both',
+      dark: { builtin: true, dual_sheet: true, rows_per_mode: 4, display_size: 44, facing: 'left', rendering: 'pixelated', ground_offset_y: 9 },
+    },
+  };
+
+  // 支持宠物的主题下启用“外观与节奏”入口且展示当前配置摘要
+  const dialogWithPetHtml = renderToStaticMarkup(React.createElement(HostComposerCdpDialogContent, {
+    statuses: injectedStatuses,
+    statusesLoaded: true,
+    config: normalizeComposerConfig({ auto_inject: true, hide_octopus: false, pet_size_scale: 120, pet_speed_scale: 140, pet_stage_thresholds: [25, 60] }),
+    activePet: multiStagePet,
+    activePetLoaded: true,
+    optimizeModelOptions: [],
+    onRefresh: noop, onEnableDebug: noop, onInject: noop, onStop: noop, onSaveConfigPatch: noop,
+  }));
+  assert.ok(dialogWithPetHtml.includes(zhCN.composerHudPetTuneTitle));
+  assert.ok(dialogWithPetHtml.includes('120% · 1.4x · 25/60%'));
+  assert.ok(!dialogWithPetHtml.includes(zhCN.composerHudPetUnavailableBadge));
+
+  // 不含宠物的主题禁止开启宠物与调校
+  const noPetRowHtml = renderToStaticMarkup(React.createElement(HostPetSettingRow, {
+    config: normalizeComposerConfig({ hide_octopus: false }),
+    activePet: { status: 'no_pet', theme_name: '北欧雪原' },
+    activePetLoaded: true,
+    isSavingConfig: false,
+    onSaveConfigPatch() {},
+  }));
+  assert.ok(noPetRowHtml.includes('北欧雪原'));
+  assert.match(noPetRowHtml, /data-testid="pet-tuning-trigger"[^>]*disabled/);
+  assert.match(noPetRowHtml, /role="switch" aria-checked="false" aria-label="输入框宠物"[^>]*disabled/);
+
+  // 调校弹窗：三形态主题展示形态切换预览与三形态阈值，单形态主题隐藏形态阈值
+  const multiDialogHtml = renderToStaticMarkup(React.createElement(HostPetTuningDialogBody, {
+    config: normalizeComposerConfig({ pet_size_scale: 125, pet_speed_scale: 140, pet_stage_thresholds: [25, 65] }),
+    activePet: multiStagePet,
+    isSavingConfig: false,
+    onSaveConfigPatch() {},
+    onDismiss() {},
+  }));
+  assert.ok(multiDialogHtml.includes('码农进化论'));
+  assert.ok(multiDialogHtml.includes(zhCN.composerHudPetStagesLabel));
+  assert.ok(multiDialogHtml.includes(zhCN.composerHudPetResetAll));
+  const singleDialogHtml = renderToStaticMarkup(React.createElement(HostPetTuningDialogBody, {
+    config: normalizeComposerConfig({ pet_size_scale: 100, pet_speed_scale: 100 }),
+    activePet: singleStagePet,
+    isSavingConfig: false,
+    onSaveConfigPatch() {},
+    onDismiss() {},
+  }));
+  assert.ok(singleDialogHtml.includes('小章爱划水'));
+  assert.ok(!singleDialogHtml.includes(zhCN.composerHudPetStagesLabel), '单形态主题不展示形态切换阈值');
+  assert.equal(resolveActivePetPreviewModel(multiStagePet, false)?.stages.length, 3);
+  assert.equal(resolveActivePetPreviewModel(singleStagePet, false)?.hasStages, false);
+  assert.equal(buildPetSummaryMeta(normalizeComposerConfig({ pet_size_scale: 120, pet_speed_scale: 140, pet_stage_thresholds: [25, 60] }), false), '120% · 1.4x');
+  assert.equal(normalizePetSpeedScale(100), undefined);
+  assert.equal(normalizePetSpeedScale(20), 50);
+  assert.equal(normalizePetSpeedScale(260), 200);
+  assert.equal(formatSpeedMultiplier(140), '1.4x');
+  assert.deepEqual(resolveStagePair([]), null);
+  assert.deepEqual(resolveStagePair([40]), [40, 70]);
+  assert.deepEqual(resolveStagePair([60, 25]), [25, 60]);
+  assert.deepEqual(updateStagePairAt([30, 60], 0, 75), [59, 60]);
+  assert.deepEqual(updateStagePairAt([30, 60], 1, 20), [30, 31]);
   assert.match(dialogContentHtml, /role="switch" aria-checked="true" aria-label="聊天文件快捷菜单"/);
   assert.ok(dialogContentHtml.includes(zhCN.composerHudFileActionsDesc));
 

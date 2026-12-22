@@ -5,6 +5,7 @@ import { twMerge } from 'tailwind-merge';
 interface StudioSliderProps {
   value: number;
   onChange: (value: number) => void;
+  onCommit?: (value: number) => void;
   min?: number;
   max?: number;
   step?: number;
@@ -17,6 +18,7 @@ interface StudioSliderProps {
 export const StudioSlider: React.FC<StudioSliderProps> = ({
   value,
   onChange,
+  onCommit,
   min = 0,
   max = 100,
   step = 1,
@@ -27,6 +29,11 @@ export const StudioSlider: React.FC<StudioSliderProps> = ({
 }) => {
   const pct = max > min ? Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100)) : 0;
   const formattedValue = formatValue ? formatValue(value) : `${value}`;
+  const commit = (raw: string) => {
+    if (!onCommit) return;
+    const next = Number(raw);
+    if (Number.isFinite(next)) onCommit(next);
+  };
 
   return (
     <div
@@ -69,6 +76,9 @@ export const StudioSlider: React.FC<StudioSliderProps> = ({
         aria-valuetext={formattedValue}
         title={formattedValue}
         onChange={(e) => onChange(Number(e.target.value))}
+        onPointerUp={(e) => commit(e.currentTarget.value)}
+        onKeyUp={(e) => commit(e.currentTarget.value)}
+        onBlur={(e) => commit(e.currentTarget.value)}
         className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
       />
     </div>

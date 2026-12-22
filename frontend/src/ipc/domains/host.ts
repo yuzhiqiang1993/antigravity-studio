@@ -2,6 +2,7 @@ import { StudioService } from "../../mygo";
 import type {
   ComposerHUDConfig,
   HostCDPStatus,
+  HostComposerPetPreview,
   HostControlResult,
   HostDetailedStatus,
   HostExperimentsConfig,
@@ -122,6 +123,11 @@ export const hostApi = {
 
   saveComposerConfig: async (cfg: ComposerHUDConfig): Promise<void> => {
     await StudioService.saveComposerConfig(cfg);
+  },
+
+  getActiveComposerPet: async (): Promise<HostComposerPetPreview> => {
+    const res = await StudioService.getActiveComposerPet();
+    return res ?? { status: 'no_theme' };
   },
 
   getPromptOptimizeModelOptions: (): Promise<TitleModelOption[]> => StudioService.getPromptOptimizeModelOptions(),

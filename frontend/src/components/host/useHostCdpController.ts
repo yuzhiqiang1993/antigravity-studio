@@ -31,6 +31,8 @@ export function useHostCdpController() {
   const { statuses, statusesLoaded, pendingActionHost } = useHostCdpHeaderStatus();
   const config = useHostCdpStore((state) => state.config);
   const configLoaded = useHostCdpStore((state) => state.configLoaded);
+  const activePet = useHostCdpStore((state) => state.activePet);
+  const activePetLoaded = useHostCdpStore((state) => state.activePetLoaded);
   const optimizeModelOptions = useHostCdpStore((state) => state.optimizeModelOptions);
   const isProbing = useHostCdpStore((state) => state.isProbing);
   const pendingActionKind = useHostCdpStore((state) => state.pendingActionKind);
@@ -43,12 +45,14 @@ export function useHostCdpController() {
     if (!store.configLoaded) {
       void store.fetchConfig();
     }
+    void store.fetchActivePet();
     void store.fetchOptimizeModelOptions();
   }, []);
 
   const handleRefresh = useCallback(() => {
     const store = useHostCdpStore.getState();
     if (!store.configLoaded) void store.fetchConfig();
+    void store.fetchActivePet();
     void store.fetchStatus(false);
     void store.fetchOptimizeModelOptions();
   }, []);
@@ -58,6 +62,8 @@ export function useHostCdpController() {
     statusesLoaded,
     config,
     configLoaded,
+    activePet,
+    activePetLoaded,
     optimizeModelOptions,
     isProbing,
     pendingActionHost,

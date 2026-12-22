@@ -376,6 +376,29 @@ test('章鱼随实时速率冲刺，并细分等待确认、切号重试、深�
     env.advanceTime(14000);
     assert.equal(caption(), '深度思考 · 16s');
     assert.equal(trip.playbackRate, 0.4);
+    assert.equal(trip.options.duration, 10400, '默认巡游基准时长已提速至 10.4s');
+    env.window.__studioOnMetricsUpdate({ request_refresh: true });
+    const speedReq = env.bridgeCalls.at(-1);
+    env.window.__studioOnBridgeReply(speedReq.reqId, {
+      conversation_id: conv, source_kind: 'gateway', updated_at: ++ts,
+      octopus_mode: 'light', pet_speed_scale: 150,
+      performance: { status: 'streaming', action_kind: 'thinking' },
+    });
+    await Promise.resolve();
+    env.flushRAF();
+    assert.equal(trip.playbackRate, 0.6, '150% 行走速度倍率应将思考慢步从 0.4 提升至 0.6');
+    push({ status: 'streaming', action_kind: 'tool_call' });
+    assert.equal(trip.playbackRate, 1.65, '150% 行走速度倍率应将工具巡游从 1.1 提升至 1.65');
+    env.window.__studioOnMetricsUpdate({ request_refresh: true });
+    const resetSpeedReq = env.bridgeCalls.at(-1);
+    env.window.__studioOnBridgeReply(resetSpeedReq.reqId, {
+      conversation_id: conv, source_kind: 'gateway', updated_at: ++ts,
+      octopus_mode: 'light', pet_speed_scale: 0,
+      performance: { status: 'streaming', action_kind: 'thinking' },
+    });
+    await Promise.resolve();
+    env.flushRAF();
+    assert.equal(trip.playbackRate, 0.4, '复位 pet_speed_scale 后应恢复默认速率');
 
     // 活跃会话突发各类细分异常 -> 立刻休眠 + 红色细分原因
     push({ status: 'quota_exhausted' });
@@ -1668,7 +1691,7 @@ test('宠物成长阶段协议随会话轮次与上下文深度自动切换精�
     assert.equal(minis[1].getAttribute('data-sub-stage'), 'base');
     assert.equal(minis[1].style.getPropertyValue('--octo-sheet'), 'url("data:image/png;base64,JR00")');
 
-    // 2.5 压缩上下文后水位降到 15%，配合用户自定义阈值覆写 [20, 45] 与尺寸倍率 125%：自动回春至初级并按倍率放大轨道，达到 46% 即按覆写阈值直接升资深
+    // 2.5 压缩上下文后水位降到 15%，配合用户自定义阈值覆写 [20, 45]、尺寸倍率 125% 与速度倍率 150%：自动回春至初级、放大轨道并实时缩放步频与移速
     env.advanceTime(1200);
     env.document.dispatchEvent({ type: 'visibilitychange' });
     const reqOv = env.bridgeCalls.at(-1);
@@ -1679,6 +1702,7 @@ test('宠物成长阶段协议随会话轮次与上下文深度自动切换精�
       octopus_mode: 'both',
       composer_pet: { hash: 'dev-evo-hash-1', mode: 'both', unchanged: true },
       pet_size_scale: 125,
+      pet_speed_scale: 150,
       pet_stage_thresholds: [20, 45],
       context: { used_tokens: 30000, limit_tokens: 200000, used_percent: 15 },
       performance: { status: 'streaming', action_kind: 'thinking', session_steps_count: 10 },
@@ -1689,6 +1713,7 @@ test('宠物成长阶段协议随会话轮次与上下文深度自动切换精�
     assert.equal(petLane.style.getPropertyValue('--octo-sheet'), 'url("data:image/png;base64,JR00")');
     assert.equal(petLane.style.getPropertyValue('--octo-size-base'), '68px', '54 * 125% 应四舍五入为 68px');
     assert.equal(petLane.style.getPropertyValue('--octo-size-narrow'), '53px', '42 * 125% 应四舍五入为 53px');
+    assert.equal(petLane.style.getPropertyValue('--octo-speed-scale'), '1.5', '150% 速度倍率应写入 --octo-speed-scale');
     assert.equal(petLane.style.height, '92px', '轨道高度应同步放大为 68 + 24 = 92px');
 
     env.window.__studioOnMetricsUpdate({
@@ -1702,7 +1727,7 @@ test('宠物成长阶段协议随会话轮次与上下文深度自动切换精�
     assert.equal(petLane.getAttribute('data-stage'), 'senior', '自定义阈值覆写 45% 时，46% 应立即晋级资深');
     assert.equal(petLane.style.getPropertyValue('--octo-sheet'), 'url("data:image/png;base64,SR02")');
 
-    // 2.6 将 pet_size_scale 复位为 0（恢复默认）：应立即回到主题原配 54px / 42px
+    // 2.6 将 pet_size_scale 与 pet_speed_scale 复位为 0（恢复默认）：应立即回到主题原配 54px / 42px 且清除速度覆写
     env.advanceTime(1200);
     env.document.dispatchEvent({ type: 'visibilitychange' });
     const reqReset = env.bridgeCalls.at(-1);
@@ -1713,6 +1738,7 @@ test('宠物成长阶段协议随会话轮次与上下文深度自动切换精�
       octopus_mode: 'both',
       composer_pet: { hash: 'dev-evo-hash-1', mode: 'both', unchanged: true },
       pet_size_scale: 0,
+      pet_speed_scale: 0,
       pet_stage_thresholds: [20, 45],
       context: { used_tokens: 92000, limit_tokens: 200000, used_percent: 46 },
       performance: { status: 'streaming', action_kind: 'thinking', session_steps_count: 10 },
@@ -1721,6 +1747,7 @@ test('宠物成长阶段协议随会话轮次与上下文深度自动切换精�
     env.flushRAF();
     assert.equal(petLane.style.getPropertyValue('--octo-size-base'), '54px');
     assert.equal(petLane.style.getPropertyValue('--octo-size-narrow'), '42px');
+    assert.equal(petLane.style.getPropertyValue('--octo-speed-scale'), '');
     assert.equal(petLane.style.height, '78px');
 
     // 3. 切换到新会话 -> 立即满血回春至 Stage 0（初级），不残留资深皮肤或晋级气泡
