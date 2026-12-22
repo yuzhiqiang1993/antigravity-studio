@@ -212,7 +212,7 @@ export const EN_ACCOUNTS = {
   accountsSyncHostAuth: "Sync from Antigravity",
   accountsSyncHostAuthDone: "Authorization updated. You can now switch accounts.",
   accountsSyncHostAuthFailed: "Couldn’t sync authorization. Check your connection and confirm you granted access to the same account on this device, or sign in again in Studio.",
-  accountsSwitchHotReloadHint: "Switching usually works without restarting. App and IDE pick up the new account automatically. If one stays on the old account, check it below to restart.",
+  accountsSwitchHotReloadHint: "Switching usually works without restarting and picks up the new account automatically. If an app stays on the old account, check it below to restart.",
   accountsSwitchHostStatusTitle: "App status",
   accountsSwitchRestartTitle: "Optional: restart running apps",
   accountsSwitchAutoRestartNotice: "Checked apps will close and reopen, so save unsaved work first. Unchecked apps only get updated credentials; if one fails to restart, the rest still keep the new account.",
