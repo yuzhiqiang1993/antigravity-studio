@@ -111,7 +111,9 @@ func TestClaudeScreeningOnlyCommitsModelEvidence(t *testing.T) {
 			case "refresh 429":
 				acc.Tokens = model.OAuthTokens{RefreshToken: "fixture"}
 				wantCalls = 0
-				svc.deps.RefreshAccessToken = func(context.Context, string) (string, int64, error) { return "", 0, errors.New("HTTP 429") }
+				svc.deps.RefreshAccessToken = func(context.Context, string) (model.OAuthTokens, error) {
+					return model.OAuthTokens{}, errors.New("HTTP 429")
+				}
 			case "no UA":
 				svc.deps.UserAgentProvider = nil
 				wantCalls = 0
@@ -169,7 +171,7 @@ func TestAuthStrictUAAndMissingProjectGuards(t *testing.T) {
 		}
 
 		mgr := &OAuthFlowManager{clientRegistry: network.NewRegistry(), tokenURL: "https://oauth.invalid/token"}
-		_, _, oauthErr := mgr.RefreshAccessTokenContext(context.Background(), "rt-1", nil, nil)
+		_, oauthErr := mgr.RefreshAccessTokenContext(context.Background(), "rt-1", nil, nil)
 		if !errors.Is(oauthErr, network.ErrCloudCodeUserAgentUnavailable) {
 			t.Fatalf("expected oauth ErrCloudCodeUserAgentUnavailable, got %v", oauthErr)
 		}

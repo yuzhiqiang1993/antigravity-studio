@@ -46,6 +46,9 @@ export const accountApi = {
     return quotas || {};
   },
 
+  syncHostAuthorization: (accountId: string): Promise<void> =>
+    StudioService.syncHostAuthorization(accountId),
+
   syncHostAccounts: async (): Promise<AccountInfo[]> =>
     (await StudioService.syncHostAccounts()) || [],
 
@@ -117,6 +120,9 @@ export const accountApi = {
   ): Promise<OutboundProxyTestResult | null> => {
     return await StudioService.testAccountProxy(accountId, proxyConfig);
   },
+
+  startAccountReauthorization: (accountId: string, openBrowser: boolean): Promise<OAuthURLResponse | null> =>
+    StudioService.startAccountReauthorization(accountId, openBrowser),
 
   startGoogleOAuth: async (openBrowser: boolean = true): Promise<OAuthURLResponse | null> => {
     return await StudioService.startGoogleOAuth(openBrowser);

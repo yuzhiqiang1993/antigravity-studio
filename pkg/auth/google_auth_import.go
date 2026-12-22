@@ -15,20 +15,20 @@ import (
 )
 
 // RefreshAccessTokenContext 支持取消地用 refresh_token 换取新的 access_token。
-func (m *OAuthFlowManager) RefreshAccessTokenContext(ctx context.Context, refreshToken string, acc *model.AccountInfo, reg *network.Registry) (string, int64, error) {
+func (m *OAuthFlowManager) RefreshAccessTokenContext(ctx context.Context, refreshToken string, acc *model.AccountInfo, reg *network.Registry) (model.OAuthTokens, error) {
 	return m.refreshAccessTokenWithClient(ctx, refreshToken, m.resolveHTTPClient(acc, reg))
 }
 
-func (m *OAuthFlowManager) refreshAccessTokenWithClient(ctx context.Context, refreshToken string, client *http.Client) (string, int64, error) {
+func (m *OAuthFlowManager) refreshAccessTokenWithClient(ctx context.Context, refreshToken string, client *http.Client) (model.OAuthTokens, error) {
 	trimmed := strings.TrimSpace(refreshToken)
 	if trimmed == "" {
-		return "", 0, model.MarkPermanentTokenRefreshError(fmt.Errorf("refresh_token 为空，无法续期"))
+		return model.OAuthTokens{}, model.MarkPermanentTokenRefreshError(fmt.Errorf("refresh_token 为空，无法续期"))
 	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if err := ctx.Err(); err != nil {
-		return "", 0, model.MarkTransientTokenRefreshError(err)
+		return model.OAuthTokens{}, model.MarkTransientTokenRefreshError(err)
 	}
 	key := refreshFlightKey{token: trimmed}
 	if client != nil && client.Transport != nil {
@@ -58,9 +58,9 @@ func (m *OAuthFlowManager) refreshAccessTokenWithClient(ctx context.Context, ref
 		m.mu.Unlock()
 
 		go func() {
-			tok, exp, err := m.doRefreshAccessToken(sharedCtx, trimmed, client)
+			tokens, err := m.doRefreshAccessToken(sharedCtx, trimmed, client)
 			m.mu.Lock()
-			call.accessToken, call.expiresAt, call.err = tok, exp, err
+			call.tokens, call.err = tokens, err
 			// 旧请求退出时，同一凭据可能已有新的续期请求。
 			if m.inFlightRefreshes[key] == call {
 				delete(m.inFlightRefreshes, key)
@@ -74,9 +74,9 @@ func (m *OAuthFlowManager) refreshAccessTokenWithClient(ctx context.Context, ref
 	select {
 	case <-call.done:
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return "", 0, model.MarkTransientTokenRefreshError(ctxErr)
+			return model.OAuthTokens{}, model.MarkTransientTokenRefreshError(ctxErr)
 		}
-		return call.accessToken, call.expiresAt, call.err
+		return call.tokens, call.err
 	case <-ctx.Done():
 		m.mu.Lock()
 		call.waiters--
@@ -89,11 +89,11 @@ func (m *OAuthFlowManager) refreshAccessTokenWithClient(ctx context.Context, ref
 		if shouldCancel {
 			call.cancel()
 		}
-		return "", 0, model.MarkTransientTokenRefreshError(ctx.Err())
+		return model.OAuthTokens{}, model.MarkTransientTokenRefreshError(ctx.Err())
 	}
 }
 
-func (m *OAuthFlowManager) doRefreshAccessToken(ctx context.Context, refreshToken string, client *http.Client) (string, int64, error) {
+func (m *OAuthFlowManager) doRefreshAccessToken(ctx context.Context, refreshToken string, client *http.Client) (model.OAuthTokens, error) {
 	form := url.Values{}
 	form.Set("client_id", GoogleClientID)
 	form.Set("client_secret", GoogleClientSecret)
@@ -110,31 +110,35 @@ func (m *OAuthFlowManager) doRefreshAccessToken(ctx context.Context, refreshToke
 		m.resolveUserAgentProvider(),
 	)
 	if err != nil {
-		return "", 0, model.MarkTransientTokenRefreshError(fmt.Errorf("请求 Google Token 续期失败: %w", err))
+		return model.OAuthTokens{}, model.MarkTransientTokenRefreshError(fmt.Errorf("请求 Google Token 续期失败: %w", err))
 	}
 	defer resp.Body.Close()
 
 	body, err := readGoogleOAuthResponse(resp.Body)
 	if err != nil {
-		return "", 0, model.MarkTransientTokenRefreshError(fmt.Errorf("读取 Token 续期响应失败 (HTTP %d): %w", resp.StatusCode, err))
+		return model.OAuthTokens{}, model.MarkTransientTokenRefreshError(fmt.Errorf("读取 Token 续期响应失败 (HTTP %d): %w", resp.StatusCode, err))
 	}
 	if resp.StatusCode != http.StatusOK {
-		return "", 0, tokenRefreshError(resp.StatusCode, body)
+		return model.OAuthTokens{}, tokenRefreshError(resp.StatusCode, body)
 	}
 
 	var tokenResp struct {
 		AccessToken string `json:"access_token"`
 		ExpiresIn   int64  `json:"expires_in"`
+		Scope       string `json:"scope"`
 	}
 	if err := json.Unmarshal(body, &tokenResp); err != nil {
-		return "", 0, model.MarkTransientTokenRefreshError(fmt.Errorf("解析 Token 续期响应失败: %w", err))
+		return model.OAuthTokens{}, model.MarkTransientTokenRefreshError(fmt.Errorf("解析 Token 续期响应失败: %w", err))
 	}
 	if tokenResp.AccessToken == "" {
-		return "", 0, model.MarkTransientTokenRefreshError(fmt.Errorf("Token 续期响应缺少 access_token"))
+		return model.OAuthTokens{}, model.MarkTransientTokenRefreshError(fmt.Errorf("Token 续期响应缺少 access_token"))
 	}
 
-	expiresAt := time.Now().UnixMilli() + tokenResp.ExpiresIn*1000
-	return tokenResp.AccessToken, expiresAt, nil
+	return model.OAuthTokens{
+		AccessToken:     tokenResp.AccessToken,
+		ExpiryTimestamp: time.Now().UnixMilli() + tokenResp.ExpiresIn*1000,
+		AICodeScope:     classifyAICodeScope(tokenResp.Scope),
+	}, nil
 }
 
 // tokenRefreshError 把 Google token 端点的错误翻译成用户能照做的提示。
@@ -183,13 +187,14 @@ func (m *OAuthFlowManager) importEntryWithClient(ctx context.Context, entry Refr
 		return nil, fmt.Errorf("refresh_token 为空")
 	}
 
-	accessToken, expiry, err := m.refreshAccessTokenWithClient(ctx, trimmed, client)
+	tokens, err := m.refreshAccessTokenWithClient(ctx, trimmed, client)
 	if err != nil {
 		return nil, fmt.Errorf("使用 refresh_token 换取凭据失败: %w", err)
 	}
 
-	// 拉取用户 Profile
-	userInfo, err := m.fetchGoogleUserInfo(ctx, client, accessToken)
+	tokens.RefreshToken = trimmed
+	tokens.TokenType = "Bearer"
+	userInfo, err := m.fetchGoogleUserInfo(ctx, client, tokens.AccessToken)
 	if err != nil {
 		return nil, err
 	}
@@ -211,15 +216,26 @@ func (m *OAuthFlowManager) importEntryWithClient(ctx context.Context, entry Refr
 		email,
 		name,
 		userInfo.Picture,
-		model.OAuthTokens{
-			AccessToken:     accessToken,
-			RefreshToken:    trimmed,
-			ExpiryTimestamp: expiry,
-			TokenType:       "Bearer",
-		},
+		tokens,
 		false,
 		entry.CustomNote,
 	), nil
+}
+
+// VerifyHostAuthorization 用目标账号的出站策略重新换票，拒绝仅靠本地邮箱或旧访问令牌确认身份。
+func (m *OAuthFlowManager) VerifyHostAuthorization(ctx context.Context, account *model.AccountInfo, refreshToken string) (model.OAuthTokens, bool) {
+	client := m.resolveHTTPClient(account, nil)
+	tokens, err := m.refreshAccessTokenWithClient(ctx, refreshToken, client)
+	if err != nil || tokens.AICodeScope != model.AICodeScopeGranted || !tokens.HasUsableAccessToken(time.Now()) {
+		return model.OAuthTokens{}, false
+	}
+	profile, err := m.fetchGoogleUserInfo(ctx, client, tokens.AccessToken)
+	if err != nil || !strings.EqualFold(strings.TrimSpace(profile.Email), strings.TrimSpace(account.Profile.Email)) {
+		return model.OAuthTokens{}, false
+	}
+	tokens.RefreshToken = refreshToken
+	tokens.TokenType = "Bearer"
+	return tokens, true
 }
 
 type googleUserInfo struct {

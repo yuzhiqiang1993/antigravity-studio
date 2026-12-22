@@ -1,8 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { UserCircle2, Copy, Check, RotateCw } from 'lucide-react';
+import { UserCircle2, Copy, Check, KeyRound, RotateCw } from 'lucide-react';
 import type { AccountInfo, AccountQuotaSnapshot, HostDetailedStatus, HostKey } from '../../../types';
 import type { AccountSwitchRequest } from '../../../types/ipc';
 
+import { StudioApi } from '../../../ipc/bindings';
+import { notify } from '../../../stores/useNotificationStore';
+import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { StudioTierBadge } from '../../../components/ui/StudioTierBadge';
 import { StudioCheckbox } from '../../../components/ui/StudioCheckbox';
@@ -55,11 +58,65 @@ interface AccountSwitchDialogProps {
   isPrivacyMode: boolean;
   isSwitching: boolean;
   onConfirm: (payload: AccountSwitchConfirmPayload) => void;
+  onReauth: () => void;
+  onSynced: () => void;
   onDismiss: () => void;
   isDark: boolean;
 }
 
-export const AccountSwitchDialog: React.FC<AccountSwitchDialogProps> = ({
+export function AccountSwitchDialog(props: AccountSwitchDialogProps) {
+  return props.targetAccount.needs_aicode_reauth
+    ? <AccountAuthorizationDialog {...props} />
+    : <SwitchConfirmation {...props} />;
+}
+
+function AccountAuthorizationDialog(props: AccountSwitchDialogProps) {
+  const { t } = useTranslation();
+  const [syncing, setSyncing] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const sync = async () => {
+    setSyncing(true);
+    setFailed(false);
+    try {
+      await StudioApi.syncHostAuthorization(props.targetAccount.id);
+    } catch {
+      setFailed(true);
+      setSyncing(false);
+      return;
+    }
+    props.onDismiss();
+    notify.success(t('accountsSyncHostAuthDone'));
+    props.onSynced();
+  };
+  return (
+    <StudioDialogScaffold
+      title={t('accountsAICodeRequired')}
+      icon={<KeyRound size={20} />}
+      maxWidth={520}
+      onDismiss={() => { if (!syncing) props.onDismiss(); }}
+      disableBackdropClose={syncing}
+      disableEscapeKey={syncing}
+      contentClassName="flex flex-col gap-3.5"
+      actionsClassName="justify-end gap-2.5"
+      actions={
+        <>
+          <StudioButton variant="outlined" size="sm" loading={syncing} onClick={sync}>
+            {t('accountsSyncHostAuth')}
+          </StudioButton>
+          <StudioButton size="sm" disabled={syncing} onClick={() => { props.onDismiss(); props.onReauth(); }}>
+            {t('accountsAnomalyReauthAction')}
+          </StudioButton>
+        </>
+      }
+    >
+      <SwitchTarget {...props} />
+      <p className="text-[13px] leading-5 text-[var(--studio-text-secondary)]">{t('accountsAICodeHint')}</p>
+      {failed && <p role="alert" className="text-[13px] leading-5 text-[var(--md-sys-color-error)]">{t('accountsSyncHostAuthFailed')}</p>}
+    </StudioDialogScaffold>
+  );
+}
+
+const SwitchConfirmation: React.FC<AccountSwitchDialogProps> = ({
   targetAccount,
   snapshot,
   hosts,

@@ -202,11 +202,17 @@ func MergeOAuthTokens(current, refreshed model.OAuthTokens) model.OAuthTokens {
 	if strings.TrimSpace(merged.RefreshToken) == "" {
 		merged.RefreshToken = current.RefreshToken
 	}
+	// 同一次授权续期时，上游可以省略 scope 和 id_token。更换授权时不能混入上一份授权的身份。
+	if merged.RefreshToken == current.RefreshToken {
+		if merged.AICodeScope == "" {
+			merged.AICodeScope = current.AICodeScope
+		}
+		if merged.IDToken == nil || strings.TrimSpace(*merged.IDToken) == "" {
+			merged.IDToken = current.IDToken
+		}
+	}
 	if strings.TrimSpace(merged.TokenType) == "" {
 		merged.TokenType = current.TokenType
-	}
-	if merged.IDToken == nil || strings.TrimSpace(*merged.IDToken) == "" {
-		merged.IDToken = current.IDToken
 	}
 	return merged
 }
@@ -259,17 +265,17 @@ func (s *AccountStore) UpdateTokensIfUnchanged(accountID string, expected, token
 
 // UpdateAccessTokenIfPresent 仅在账号仍存在且 RefreshToken 未变化时原地更新 AccessToken 与过期时间。
 // 不修改账号状态、LastRefreshedAt 或其他字段，也不复活已删除账号（专供只读调试链路）。
-func (s *AccountStore) UpdateAccessTokenIfPresent(accountID string, refreshToken string, accessToken string, expiresAt int64) (bool, error) {
-	return s.updateAccessTokenIfPresent(accountID, refreshToken, accessToken, expiresAt, false)
+func (s *AccountStore) UpdateAccessTokenIfPresent(accountID, refreshToken string, refreshed model.OAuthTokens) (bool, error) {
+	return s.updateAccessTokenIfPresent(accountID, refreshToken, refreshed, false)
 }
 
 // RefreshAccessTokenIfPresent 在账号仍存在且 RefreshToken 未变化时原地更新 AccessToken、过期时间与 LastRefreshedAt。
 // 不直接改写账号状态或错误原因（状态自愈由配额恢复链路按白名单原子提交），也不复活已删除账号。
-func (s *AccountStore) RefreshAccessTokenIfPresent(accountID string, refreshToken string, accessToken string, expiresAt int64) (bool, error) {
-	return s.updateAccessTokenIfPresent(accountID, refreshToken, accessToken, expiresAt, true)
+func (s *AccountStore) RefreshAccessTokenIfPresent(accountID, refreshToken string, refreshed model.OAuthTokens) (bool, error) {
+	return s.updateAccessTokenIfPresent(accountID, refreshToken, refreshed, true)
 }
 
-func (s *AccountStore) updateAccessTokenIfPresent(accountID string, refreshToken string, accessToken string, expiresAt int64, touchLastRefreshed bool) (bool, error) {
+func (s *AccountStore) updateAccessTokenIfPresent(accountID, refreshToken string, refreshed model.OAuthTokens, touchLastRefreshed bool) (bool, error) {
 	if accountID == "" || refreshToken == "" {
 		return false, nil
 	}
@@ -279,8 +285,11 @@ func (s *AccountStore) updateAccessTokenIfPresent(accountID string, refreshToken
 		if idx < 0 || accounts[idx].Tokens.RefreshToken != refreshToken {
 			return nil, "", nil, false, nil
 		}
-		accounts[idx].Tokens.AccessToken = accessToken
-		accounts[idx].Tokens.ExpiryTimestamp = expiresAt
+		accounts[idx].Tokens.AccessToken = refreshed.AccessToken
+		accounts[idx].Tokens.ExpiryTimestamp = refreshed.ExpiryTimestamp
+		if refreshed.AICodeScope != "" {
+			accounts[idx].Tokens.AICodeScope = refreshed.AICodeScope
+		}
 		if touchLastRefreshed {
 			accounts[idx].LastRefreshedAt = time.Now().UnixMilli()
 		}

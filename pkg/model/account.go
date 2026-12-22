@@ -117,6 +117,8 @@ type AccountInfo struct {
 	HasUsableCredential bool `json:"has_usable_credential"`
 	// HasRefreshToken 仅用于 IPC 投影，发送前从真实 Refresh Token 重算；不信任持久化值。
 	HasRefreshToken bool `json:"has_refresh_token"`
+	// NeedsAICodeReauth 仅供界面提示个人账号切号前补授权，不影响调度资格。
+	NeedsAICodeReauth bool `json:"needs_aicode_reauth,omitempty"`
 }
 
 type AccountProfile struct {
@@ -127,12 +129,19 @@ type AccountProfile struct {
 	PlanName  *string     `json:"planName,omitempty"`
 }
 
+const (
+	AICodeScopeGranted = "granted"
+	AICodeScopeMissing = "missing"
+)
+
 type OAuthTokens struct {
 	AccessToken     string  `json:"access_token"`
 	RefreshToken    string  `json:"refresh_token"`
 	ExpiryTimestamp int64   `json:"expiry_timestamp"`
 	TokenType       string  `json:"token_type"`
 	IDToken         *string `json:"id_token,omitempty"`
+	// AICodeScope 只记录 Google 明确返回的授权结果。旧数据或未返回 scope 时为空。
+	AICodeScope string `json:"aicode_scope,omitempty"`
 }
 
 // NormalizedExpiryUnix 将秒或毫秒级的 ExpiryTimestamp 统一归一化为 Unix 秒。

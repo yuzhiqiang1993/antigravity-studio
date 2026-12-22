@@ -30,6 +30,8 @@ func TestAccountStoreBatchOperations(t *testing.T) {
 		batchAccount("acc_2", "test2@example.com", "Test 2", "token2"),
 	}
 
+	batch[0].AddedAt = 100
+	batch[0].Tokens.AICodeScope = model.AICodeScopeMissing
 	count, err := as.SaveAccountsBatch(batch)
 	if err != nil {
 		t.Fatalf("SaveAccountsBatch failed: %v", err)
@@ -49,6 +51,7 @@ func TestAccountStoreBatchOperations(t *testing.T) {
 	// 2. 测试 ImportAuthenticatedAccountsBatch (更新资料并合并凭据)
 	updated := batchAccount("", "test1@example.com", "Test 1 Updated", "token1_new")
 	updated.Tokens.RefreshToken = "refresh1"
+	updated.AddedAt = 200
 	importBatch := []model.AccountInfo{updated, batchAccount("", "test3@example.com", "Test 3 New", "token3")}
 
 	imported, err := as.ImportAuthenticatedAccountsBatch(importBatch)
@@ -67,6 +70,9 @@ func TestAccountStoreBatchOperations(t *testing.T) {
 	acc := as.GetAccountByEmail("test1@example.com")
 	if acc == nil {
 		t.Fatal("acc_1 not found after batch import")
+	}
+	if acc.AddedAt != 100 || acc.Tokens.AICodeScope != "" {
+		t.Fatal("更换授权应保留原加入时间，并清除旧授权的权限判断")
 	}
 	if acc.Profile.Name != "Test 1 Updated" {
 		t.Errorf("expected updated name, got %s", acc.Profile.Name)

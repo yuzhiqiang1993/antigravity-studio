@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"strings"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/account"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -16,6 +17,23 @@ func ActiveEmails(sync *account.HostAccountSyncService) map[string]string {
 		return sync.ActiveHostEmails()
 	}
 	return map[string]string{"ide": "", "app_cli": "", "app": "", "cli": "", "vscode": ""}
+}
+
+// SyncHostAuthorization 只在账号页主动请求时验证宿主凭据，不加入后台同步。
+func (s *Service) SyncHostAuthorization(accountID string) error {
+	ctx, release, ok := s.Tasks.AcquireForeground()
+	if !ok {
+		return context.Canceled
+	}
+	defer release()
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if err := s.HostSync.SyncHostAuthorization(ctx, accountID, s.OAuth); err != nil {
+		return err
+	}
+	s.emitMutation()
+	s.RefreshAfterSignIn(&model.AccountInfo{ID: accountID})
+	return nil
 }
 
 // SyncHostAccounts 立即触发一次宿主账号同步。
@@ -49,7 +67,8 @@ func (s *Service) SwitchAccount(req model.AccountSwitchRequest) (*model.AccountS
 	hostroute.SyncLaunchConfig(s.Processes, s.Config)
 	report, err := func() (report *model.AccountSwitchReport, switchErr error) {
 		if s.HostSync != nil {
-			if err := s.HostSync.BeginSwitch(ctx, req.ApplyToAppCli || req.ApplyToIDE, req.ApplyToIDE); err != nil {
+			// 先暂停并发导入，校验通过后再失效宿主身份，避免切号被拦截时清空运行态。
+			if err := s.HostSync.BeginSwitch(ctx, false, false); err != nil {
 				return nil, err
 			}
 			defer func() {
@@ -57,6 +76,9 @@ func (s *Service) SwitchAccount(req model.AccountSwitchRequest) (*model.AccountS
 			}()
 		}
 		coordinator := account.NewAccountSwitchCoordinator(s.Accounts, s.Clients, s.OAuth, s.Processes, s.Ownership, s.Credentials)
+		if s.HostSync != nil {
+			coordinator.BeforeApply = s.HostSync.PrepareForSwitch
+		}
 		return coordinator.ExecuteSwitchContext(ctx, req, nil)
 	}()
 	if report != nil {
@@ -108,6 +130,10 @@ func (s *Service) SwitchAccount(req model.AccountSwitchRequest) (*model.AccountS
 //
 // 只显示简短结果，文件和进程细节不进入桌面通知。
 func (s *Service) notifySwitchResult(report *model.AccountSwitchReport, err error) {
+	if errors.Is(err, account.ErrMissingAICodeScope) {
+		s.Notify(account.ErrMissingAICodeScope.Error())
+		return
+	}
 	if err != nil {
 		s.Notify("账号切换失败，请重试")
 		return

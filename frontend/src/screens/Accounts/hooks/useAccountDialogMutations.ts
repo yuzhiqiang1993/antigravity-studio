@@ -91,6 +91,17 @@ function useSwitchConfirmMutation(
       );
       try {
         const report = await StudioApi.switchAccount({ ...payload, targetAccountId: acc.id }).catch(() => null);
+        if (!report) {
+          // 首次续期可能刚确认缺少权限。按后端脱敏状态展示修复入口，避免透出原始 RPC 错误。
+          const accounts = await StudioApi.getAccounts().catch(() => []);
+          const target = accounts.find((item) => item.id === acc.id);
+          if (target?.needs_aicode_reauth) {
+            finishSwitchFeedback(switchedAccountId, feedbackId, t('accountsAICodeRequired'), 'ERROR');
+            setAccountToSwitch(target);
+            setShowSwitchModal(true);
+            return;
+          }
+        }
         const targets = report?.targets;
         const app = targets?.app;
         const kind = report?.primaryAccountUpdated ? report.overallStatus : 'ERROR';

@@ -53,7 +53,7 @@ func TestRefreshAccessTokenContextCancelsRequest(t *testing.T) {
 	})
 	result := make(chan error, 1)
 	go func() {
-		_, _, err := NewOAuthFlowManager(clients, fixtureUserAgent).RefreshAccessTokenContext(ctx, "fixture-refresh", nil, nil)
+		_, err := NewOAuthFlowManager(clients, fixtureUserAgent).RefreshAccessTokenContext(ctx, "fixture-refresh", nil, nil)
 		result <- err
 	}()
 	select {
@@ -95,12 +95,12 @@ func TestClaudeScreeningCancellationDoesNotCommitStatus(t *testing.T) {
 				UserAgentProvider:  fixtureUserAgent,
 				ClientRegistry:     clients,
 				UpdateClaudeStatus: func(string, model.ProviderStatus) error { commits++; return nil },
-				RefreshAccessToken: func(refreshCtx context.Context, _ string) (string, int64, error) {
+				RefreshAccessToken: func(refreshCtx context.Context, _ string) (model.OAuthTokens, error) {
 					if refreshCtx != ctx {
 						t.Fatal("refresh context was not propagated")
 					}
 					cancel()
-					return "", 0, refreshCtx.Err()
+					return model.OAuthTokens{}, refreshCtx.Err()
 				},
 			})
 			var probeErr error
@@ -135,8 +135,8 @@ func TestClaudeScreeningSkipsChangedCredentials(t *testing.T) {
 		UserAgentProvider:  fixtureUserAgent,
 		ClientRegistry:     clients,
 		UpdateClaudeStatus: func(string, model.ProviderStatus) error { commits++; return nil },
-		RefreshAccessToken: func(context.Context, string) (string, int64, error) {
-			return "renewed", time.Now().Add(time.Hour).Unix(), nil
+		RefreshAccessToken: func(context.Context, string) (model.OAuthTokens, error) {
+			return model.OAuthTokens{AccessToken: "renewed", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}, nil
 		},
 		UpdateTokensIfUnchanged: func(string, model.OAuthTokens, model.OAuthTokens) (bool, error) {
 			return false, nil
@@ -257,7 +257,7 @@ func TestOAuthExchangeUsesClientRegistryAndRetriesEOF(t *testing.T) {
 				}
 			}
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"access_token":"at-1","refresh_token":"rt-1","expires_in":3600,"token_type":"Bearer"}`))
+			_, _ = w.Write([]byte(`{"access_token":"at-1","refresh_token":"rt-1","expires_in":3600,"token_type":"Bearer","scope":"email https://www.googleapis.com/auth/aicode.extra"}`))
 		case "/userinfo":
 			if r.UserAgent() != fixtureUserAgent() {
 				t.Errorf("unexpected OAuth userinfo User-Agent: %q", r.UserAgent())
@@ -305,11 +305,51 @@ func TestOAuthExchangeUsesClientRegistryAndRetriesEOF(t *testing.T) {
 	if !proxyHit.Load() {
 		t.Fatal("expected OAuth token exchange to route through clientRegistry outbound proxy")
 	}
+	if acc.Tokens.AICodeScope != model.AICodeScopeMissing {
+		t.Fatal("相似权限不能当作已授予 aicode")
+	}
 	if acc.Profile.Email != "proxy-user@example.com" {
 		t.Fatalf("unexpected account email: %s", acc.Profile.Email)
 	}
 	if tokenAttempts.Load() != 2 {
 		t.Fatalf("expected 2 token attempts (1 EOF retry), got %d", tokenAttempts.Load())
+	}
+}
+
+func TestOAuthReauthorizationRequiresSameAccountAndGrant(t *testing.T) {
+	clients := network.NewRegistry()
+	defer clients.Close()
+	manager := NewOAuthFlowManager(clients, fixtureUserAgent)
+	defer manager.CancelAuthorization()
+	target := &model.AccountInfo{ID: "existing", Profile: model.AccountProfile{Email: "user@example.org"}}
+	response, err := manager.StartOAuthFlowForAccount(false, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := url.Parse(response.AuthURL)
+	if err != nil || parsed.Query().Get("login_hint") != target.Profile.Email {
+		t.Fatal("补授权没有带上目标账号提示")
+	}
+	for _, tc := range []struct {
+		email, scope, refresh string
+		ok                    bool
+	}{
+		{"other@example.org", aiCodeScope, "new", false},
+		{"user@example.org", "email", "new", false},
+		{"user@example.org", aiCodeScope, "", false},
+		{"USER@example.org", aiCodeScope, "new", true},
+	} {
+		clients.GlobalAPIClient().Transport = refreshContextTransport(func(req *http.Request) (*http.Response, error) {
+			body := fmt.Sprintf(`{"email":%q}`, tc.email)
+			if req.Method == http.MethodPost {
+				body = fmt.Sprintf(`{"access_token":"test","refresh_token":%q,"scope":%q,"expires_in":3600}`, tc.refresh, tc.scope)
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})
+		got, err := manager.ExchangeTokenAndFetchProfile("test-code")
+		if (err == nil) != tc.ok || (got != nil) != tc.ok {
+			t.Fatalf("补授权校验不符合预期，错误 %v", err)
+		}
 	}
 }
 
@@ -728,7 +768,7 @@ func TestRefreshAccessTokenSingleflightAndCancelIsolation(t *testing.T) {
 				return &http.Response{
 					StatusCode: http.StatusOK,
 					Header:     make(http.Header),
-					Body:       io.NopCloser(strings.NewReader(`{"access_token":"coalesced-tok","expires_in":3600}`)),
+					Body:       io.NopCloser(strings.NewReader(`{"access_token":"coalesced-tok","expires_in":3600,"scope":"email https://www.googleapis.com/auth/aicode"}`)),
 				}, nil
 			case <-req.Context().Done():
 				return nil, req.Context().Err()
@@ -740,7 +780,7 @@ func TestRefreshAccessTokenSingleflightAndCancelIsolation(t *testing.T) {
 	defer cancelWaiter()
 
 	type result struct {
-		tok string
+		tok model.OAuthTokens
 		err error
 	}
 	canceledRes := make(chan result, 1)
@@ -748,30 +788,30 @@ func TestRefreshAccessTokenSingleflightAndCancelIsolation(t *testing.T) {
 	okRes2 := make(chan result, 1)
 
 	go func() {
-		tok, _, err := mgr.refreshAccessTokenWithClient(cancelCtx, "1//shared-refresh", client)
+		tok, err := mgr.refreshAccessTokenWithClient(cancelCtx, "1//shared-refresh", client)
 		canceledRes <- result{tok, err}
 	}()
 	<-entered
 	go func() {
-		tok, _, err := mgr.refreshAccessTokenWithClient(context.Background(), "1//shared-refresh", client)
+		tok, err := mgr.refreshAccessTokenWithClient(context.Background(), "1//shared-refresh", client)
 		okRes1 <- result{tok, err}
 	}()
 	go func() {
-		tok, _, err := mgr.refreshAccessTokenWithClient(context.Background(), "1//shared-refresh", client)
+		tok, err := mgr.refreshAccessTokenWithClient(context.Background(), "1//shared-refresh", client)
 		okRes2 <- result{tok, err}
 	}()
 
 	time.Sleep(25 * time.Millisecond)
 	cancelWaiter()
 	if r := <-canceledRes; !errors.Is(r.err, context.Canceled) {
-		t.Fatalf("cancelled waiter expected context.Canceled, got tok=%q err=%v", r.tok, r.err)
+		t.Fatalf("cancelled waiter expected context.Canceled, got err=%v", r.err)
 	}
 
 	close(release)
 	for i, ch := range []chan result{okRes1, okRes2} {
 		r := <-ch
-		if r.err != nil || r.tok != "coalesced-tok" {
-			t.Fatalf("waiter %d expected coalesced-tok, got tok=%q err=%v", i+1, r.tok, r.err)
+		if r.err != nil || r.tok.AccessToken != "coalesced-tok" || r.tok.AICodeScope != model.AICodeScopeGranted {
+			t.Fatalf("waiter %d expected coalesced-tok, got err=%v", i+1, r.err)
 		}
 	}
 	if got := upstreamHits.Load(); got != 1 {
@@ -803,8 +843,8 @@ func TestRefreshAfterLastWaiterCanceled(t *testing.T) {
 
 		results := make(chan error, 3)
 		refresh := func(ctx context.Context) {
-			tok, _, err := mgr.refreshAccessTokenWithClient(ctx, "fixture", client)
-			if err == nil && tok != "renewed" {
+			tok, err := mgr.refreshAccessTokenWithClient(ctx, "fixture", client)
+			if err == nil && (tok.AccessToken != "renewed" || tok.AICodeScope != "") {
 				err = errors.New("unexpected refresh result")
 			}
 			results <- err

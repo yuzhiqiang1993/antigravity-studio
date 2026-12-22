@@ -159,6 +159,7 @@ export function toUiModel(account: AccountInfo): AccountCardUiModel {
     geminiStatus: normalizeAvailability(account.gemini_status),
     status,
     has_usable_credential: account.has_usable_credential === true,
+    needsAICodeReauth: account.needs_aicode_reauth,
     lastErrorMessage: account.last_error_message,
     proChannelTier,
     isPinned: account.is_pinned,

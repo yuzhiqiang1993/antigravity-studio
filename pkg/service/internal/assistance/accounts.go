@@ -365,12 +365,8 @@ func hasReadyTokenAfter(accounts []model.AccountInfo, orderedIdx []int, startPos
 func (s *Service) tryShortRefresh(ctx context.Context, acc model.AccountInfo) model.AccountInfo {
 	refreshCtx, cancelRefresh := context.WithTimeout(ctx, auxiliaryRefreshTimeout)
 	expected := acc.Tokens
-	newToken, expiresAt, err := s.OAuth.RefreshAccessTokenContext(refreshCtx, expected.RefreshToken, &acc, s.Clients)
+	refreshed, err := s.OAuth.RefreshAccessTokenContext(refreshCtx, expected.RefreshToken, &acc, s.Clients)
 	cancelRefresh()
-	refreshed := model.OAuthTokens{
-		AccessToken:     newToken,
-		ExpiryTimestamp: expiresAt,
-	}
 	if err != nil || !refreshed.HasUsableAccessToken(time.Now()) {
 		return acc
 	}
@@ -380,8 +376,7 @@ func (s *Service) tryShortRefresh(ctx context.Context, acc model.AccountInfo) mo
 		return acc
 	}
 	if committed {
-		acc.Tokens.AccessToken = newToken
-		acc.Tokens.ExpiryTimestamp = expiresAt
+		acc.Tokens = store.MergeOAuthTokens(expected, refreshed)
 		return acc
 	}
 	for _, candidate := range s.Accounts.GetAccounts() {

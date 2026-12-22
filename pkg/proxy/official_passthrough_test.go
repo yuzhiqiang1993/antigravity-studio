@@ -68,9 +68,9 @@ func TestOfficialDisabledHostCredentials(t *testing.T) {
 				s.inFlightRegistry = inflight.NewRegistry()
 				t.Cleanup(s.inFlightRegistry.Close)
 				var refreshed []string
-				s.refreshAccessToken = func(_ context.Context, _ string, acc *model.AccountInfo, _ *network.Registry) (string, int64, error) {
+				s.refreshAccessToken = func(_ context.Context, _ string, acc *model.AccountInfo, _ *network.Registry) (model.OAuthTokens, error) {
 					refreshed = append(refreshed, acc.ID)
-					return acc.ID + "-refreshed", time.Now().Add(time.Hour).Unix(), nil
+					return model.OAuthTokens{AccessToken: acc.ID + "-refreshed", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}, nil
 				}
 				attempts := 0
 				transport := recoveryRoundTripper(func(r *http.Request) (*http.Response, error) {
@@ -163,15 +163,15 @@ func TestOfficialDisabledRetriesStayOnHost(t *testing.T) {
 					s.accountPool.GetCircuitBreaker().RecordFailure("backup", "claude", 503)
 				}
 				var refreshed []string
-				s.refreshAccessToken = func(_ context.Context, _ string, acc *model.AccountInfo, _ *network.Registry) (string, int64, error) {
+				s.refreshAccessToken = func(_ context.Context, _ string, acc *model.AccountInfo, _ *network.Registry) (model.OAuthTokens, error) {
 					refreshed = append(refreshed, acc.ID)
 					if acc.ID != "backup" {
 						t.Fatalf("disabled recovery switched to %s", acc.ID)
 					}
 					if failure == "401 refresh failure" {
-						return "", 0, errors.New("isolated host refresh failure")
+						return model.OAuthTokens{}, errors.New("isolated host refresh failure")
 					}
-					return "backup-refreshed", time.Now().Add(time.Hour).Unix(), nil
+					return model.OAuthTokens{AccessToken: "backup-refreshed", ExpiryTimestamp: time.Now().Add(time.Hour).Unix()}, nil
 				}
 				incoming, wantStatus := "backup-token", http.StatusOK
 				want := []string{"backup-token", "backup-token"}

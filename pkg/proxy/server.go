@@ -76,7 +76,7 @@ type Server struct {
 	officialCatalogSourceProvider func() catalog.Source
 	httpServer                    *http.Server
 	httpClient                    *http.Client
-	refreshAccessToken            func(context.Context, string, *model.AccountInfo, *network.Registry) (string, int64, error)
+	refreshAccessToken            TokenRefresherFunc
 	actualPort                    int
 	isRunning                     atomic.Bool
 	lastTrafficNano               atomic.Int64

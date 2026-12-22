@@ -20,8 +20,17 @@ import (
 // ErrSwitchRollbackIncomplete 表示宿主凭据未完整恢复，自动同步须暂停至后续切号成功。
 var ErrSwitchRollbackIncomplete = errors.New("切号回滚不完整")
 
+var ErrMissingAICodeScope = errors.New("此账号授权已过旧，直接切过去会掉登录，请重新登录或同步宿主授权后再切换")
+
+// NeedsAICodeReauth 只拦截已确认缺少权限的个人授权，旧数据、统一登录和企业账号不受影响。
+func NeedsAICodeReauth(account model.AccountInfo) bool {
+	return account.Tokens.AICodeScope == model.AICodeScopeMissing &&
+		account.Profile.Tier != model.TierEnterprise && switchCredentialSlot(account) == personalSlot
+}
+
 // AccountSwitchCoordinator 串行协调各宿主的独立认证更新。
 type AccountSwitchCoordinator struct {
+	BeforeApply    func(appCLI, ide bool) // 仅在登录校验通过、即将写入宿主时清除旧身份。
 	credentials    *SystemCredentials
 	mu             host.ContextMutex
 	accountStore   *store.AccountStore
@@ -168,6 +177,9 @@ func (c *AccountSwitchCoordinator) executeSwitchLocked(ctx context.Context, req 
 		return nil, err
 	}
 
+	if c.BeforeApply != nil {
+		c.BeforeApply(req.ApplyToAppCli, req.ApplyToIDE)
+	}
 	report = initSwitchReport(account, req)
 	// 只有独立写入项仍处于有效状态时才能触发主账号提交，运行态/共享回退不重复计数。
 	dbUpdated := false
@@ -261,11 +273,26 @@ func (c *AccountSwitchCoordinator) prepareSwitchAccount(ctx context.Context, req
 	if !model.IsValidAccountEmail(account.Profile.Email) {
 		return model.AccountInfo{}, errors.New("目标账号邮箱无效，请重新授权后再切换")
 	}
-	account.Tokens.RefreshToken = strings.TrimSpace(account.Tokens.RefreshToken)
+	if NeedsAICodeReauth(account) {
+		return model.AccountInfo{}, ErrMissingAICodeScope
+	}
+	refreshToken := account.Tokens.RefreshToken
+	account.Tokens.RefreshToken = strings.TrimSpace(refreshToken)
 	if account.Tokens.RefreshToken != "" && switchCredentialSlot(account) == personalSlot {
-		token, expiry, err := c.oauthManager.RefreshAccessTokenContext(ctx, account.Tokens.RefreshToken, &account, c.clientRegistry)
-		if err == nil && strings.TrimSpace(token) != "" {
-			account.Tokens.AccessToken, account.Tokens.ExpiryTimestamp = token, expiry
+		refreshed, err := c.oauthManager.RefreshAccessTokenContext(ctx, account.Tokens.RefreshToken, &account, c.clientRegistry)
+		if err == nil && strings.TrimSpace(refreshed.AccessToken) != "" {
+			account.Tokens = store.MergeOAuthTokens(account.Tokens, refreshed)
+			if NeedsAICodeReauth(account) {
+				// 仅记录本次续期结果，不写宿主、不切主号，也不改变调度状态。
+				ok, err := c.accountStore.UpdateAccessTokenIfPresent(account.ID, refreshToken, refreshed)
+				if err != nil {
+					return model.AccountInfo{}, err
+				}
+				if !ok {
+					return model.AccountInfo{}, errors.New("账号授权已变化，请重新选择账号")
+				}
+				return model.AccountInfo{}, ErrMissingAICodeScope
+			}
 		}
 	}
 	if err := ctx.Err(); err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -466,6 +467,103 @@ func TestHostAccountSyncContextIDERuntimeFromStateDb(t *testing.T) {
 	}
 	if accounts[0].Tokens.RefreshToken != "test-refresh-token" {
 		t.Fatalf("expected full refresh token imported, got %q", accounts[0].Tokens.RefreshToken)
+	}
+}
+
+func TestSyncHostAuthorizationRequiresVerifiedUpgrade(t *testing.T) {
+	for _, source := range []string{"system", "file", "ide", "unknown-scope", "missing-scope", "other-email", "unified", "deleted", "reauthorized"} {
+		t.Run(source, func(t *testing.T) {
+			s, home := newIsolatedHostAccountSync(t)
+			t.Setenv("AGY_CLI_FORCE_FILE_TOKEN_STORAGE", fmt.Sprint(source == "file"))
+			primary := model.AccountInfo{ID: "primary", IsActive: true, Profile: model.AccountProfile{Email: "main@example.org"}, Tokens: model.OAuthTokens{AccessToken: "main"}}
+			target := model.AccountInfo{ID: "local", Profile: model.AccountProfile{Email: "user@example.org"},
+				CustomNote: new("local"), AddedAt: 123, Tokens: model.OAuthTokens{RefreshToken: "old", AICodeScope: model.AICodeScopeMissing}}
+			if err := s.accountStore.SaveAccounts([]model.AccountInfo{primary, target}); err != nil {
+				t.Fatal(err)
+			}
+			candidate := target
+			candidate.Tokens = model.OAuthTokens{RefreshToken: "new", AccessToken: "host", ExpiryTimestamp: time.Now().Add(time.Hour).UnixMilli()}
+			backend := &fakeSwitchCredentials{payload: BuildCredentialPayload(candidate, true)}
+			s.credentials = NewSystemCredentials(backend)
+			switch source {
+			case "file":
+				writeCredentialFixture(t, personalSlot.file(home), []byte(BuildCredentialPayload(candidate, false)))
+			case "ide":
+				backend.payload = BuildCredentialPayload(target, false)
+				path, err := statedb.ResolveStateDbPath(model.HostTypeIDE)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := statedb.NewSQLiteStateDbInjector().InjectOAuthCredentials(t.Context(), path, candidate.Tokens, candidate.Profile.Email); err != nil {
+					t.Fatal(err)
+				}
+			case "unified":
+				writeCredentialFixture(t, credentialSessionMarker(home), nil)
+			}
+			calls := 0
+			oauth := fixtureOAuth(t, func(r *http.Request) string {
+				calls++
+				if r.Method == http.MethodPost {
+					if r.FormValue("refresh_token") != "new" {
+						t.Error("使用了非候选授权")
+					}
+					if source == "unknown-scope" {
+						return `{"access_token":"renewed","expires_in":3600}`
+					}
+					if source == "missing-scope" {
+						return `{"access_token":"renewed","expires_in":3600,"scope":"email"}`
+					}
+					return `{"access_token":"renewed","expires_in":3600,"scope":"email https://www.googleapis.com/auth/aicode"}`
+				}
+				if r.Header.Get("Authorization") != "Bearer renewed" {
+					t.Error("未用本次换票结果校验邮箱")
+				}
+				switch source {
+				case "other-email":
+					return `{"email":"other@example.org"}`
+				case "deleted":
+					if err := s.accountStore.DeleteAccount(target.ID); err != nil {
+						t.Error(err)
+					}
+				case "reauthorized":
+					concurrent := candidate
+					concurrent.Tokens.RefreshToken = "concurrent"
+					if err := s.accountStore.ImportAuthenticatedAccount(concurrent); err != nil {
+						t.Error(err)
+					}
+				}
+				return `{"email":"USER@example.org"}`
+			})
+			err := s.SyncHostAuthorization(t.Context(), target.ID, oauth)
+			got := s.accountStore.GetAccountByEmail(target.Profile.Email)
+			if s.accountStore.GetActiveAccountID() != primary.ID || backend.injections != 0 {
+				t.Fatal("同步反向改写宿主或主账号")
+			}
+			switch source {
+			case "system", "file", "ide":
+				if err != nil || calls != 2 || got.Tokens.RefreshToken != "new" || got.Tokens.AccessToken != "renewed" || got.Tokens.AICodeScope != model.AICodeScopeGranted || got.IsActive || got.AddedAt != 123 || *got.CustomNote != "local" {
+					t.Fatalf("未能按账号更新已验证授权，错误 %v", err)
+				}
+				if source == "file" && backend.captures != 0 {
+					t.Fatal("文件模式读取了系统凭据")
+				}
+			case "deleted":
+				if err == nil || got != nil || !s.accountStore.IsHostSyncSuppressed(target.Profile.Email) {
+					t.Fatal("已删除账号被重新导入")
+				}
+			case "reauthorized":
+				if err == nil || got.Tokens.RefreshToken != "concurrent" {
+					t.Fatal("覆盖了用户并发重登")
+				}
+			default:
+				if err == nil || !reflect.DeepEqual(got.Tokens, target.Tokens) || (source == "unified" && calls != 0) {
+					t.Fatal("未验证授权被使用")
+				}
+			}
+		})
 	}
 }
 

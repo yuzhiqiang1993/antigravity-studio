@@ -52,13 +52,13 @@ func TestEnsureAccountAccessTokenConditionalCommit(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			expires := time.Now().Add(time.Hour).UnixMilli()
-			s := &Server{accountStore: accounts, refreshAccessToken: func(gotCtx context.Context, refresh string, selected *model.AccountInfo, _ *network.Registry) (string, int64, error) {
+			s := &Server{accountStore: accounts, refreshAccessToken: func(gotCtx context.Context, refresh string, selected *model.AccountInfo, _ *network.Registry) (model.OAuthTokens, error) {
 				if gotCtx != ctx || selected.ID != "original" || refresh != "original-refresh" {
 					t.Error("refresh lost its request context or credential snapshot")
 				}
 				close(started)
 				<-resume
-				return "refresh-result", expires, nil
+				return model.OAuthTokens{AccessToken: "refresh-result", ExpiryTimestamp: expires}, nil
 			}}
 			result := make(chan string, 1)
 			go func() { result <- s.ensureAccountAccessToken(ctx, &account, tc.force) }()
@@ -130,14 +130,14 @@ func TestEnsureAccountAccessTokenWithoutStorePreservesBehavior(t *testing.T) {
 	account := &model.AccountInfo{Tokens: model.OAuthTokens{
 		AccessToken: "expired-access", RefreshToken: "fixture-refresh", ExpiryTimestamp: time.Now().Add(-time.Hour).Unix(),
 	}}
-	s := &Server{refreshAccessToken: func(context.Context, string, *model.AccountInfo, *network.Registry) (string, int64, error) {
-		return "refresh-result", expires, nil
+	s := &Server{refreshAccessToken: func(context.Context, string, *model.AccountInfo, *network.Registry) (model.OAuthTokens, error) {
+		return model.OAuthTokens{AccessToken: "refresh-result", ExpiryTimestamp: expires}, nil
 	}}
 	if got := s.ensureAccountAccessToken(context.Background(), account, false); got != "refresh-result" || account.Tokens.AccessToken != got || account.Tokens.ExpiryTimestamp != expires || account.Tokens.RefreshToken != "fixture-refresh" {
 		t.Fatal("refresh without a store changed its original success behavior")
 	}
-	s.refreshAccessToken = func(context.Context, string, *model.AccountInfo, *network.Registry) (string, int64, error) {
-		return "", 0, errors.New("fixture refresh failure")
+	s.refreshAccessToken = func(context.Context, string, *model.AccountInfo, *network.Registry) (model.OAuthTokens, error) {
+		return model.OAuthTokens{}, errors.New("fixture refresh failure")
 	}
 	account.Tokens.ExpiryTimestamp = time.Now().Add(-time.Hour).Unix()
 	before := account.Tokens
@@ -176,10 +176,10 @@ func TestEnsureAccountAccessTokenConcurrentCommitReusesFreshToken(t *testing.T) 
 	resume := make(chan struct{})
 	s := &Server{
 		accountStore: accounts,
-		refreshAccessToken: func(ctx context.Context, _ string, _ *model.AccountInfo, _ *network.Registry) (string, int64, error) {
+		refreshAccessToken: func(ctx context.Context, _ string, _ *model.AccountInfo, _ *network.Registry) (model.OAuthTokens, error) {
 			close(started)
 			<-resume
-			return "stale-loser-token", freshExp, nil
+			return model.OAuthTokens{AccessToken: "stale-loser-token", ExpiryTimestamp: freshExp}, nil
 		},
 	}
 	gotCh := make(chan string, 1)

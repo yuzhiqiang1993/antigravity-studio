@@ -119,11 +119,10 @@ func (slot credentialSlot) payload(account model.AccountInfo, isDarwin bool) str
 	return string(data)
 }
 
-// ParseSystemCredentialPayload 解析系统凭据载荷（支持 Hex、go-keyring-base64: 前缀及原始 JSON）。
-func ParseSystemCredentialPayload(raw []byte) (email, accessToken, refreshToken string, ok bool) {
+func decodeSystemCredential(raw []byte) jsonwire.Object {
 	data := bytes.TrimSpace(raw)
 	if len(data) == 0 {
-		return "", "", "", false
+		return nil
 	}
 	if bytes.HasPrefix(data, []byte("0x")) || bytes.HasPrefix(data, []byte("0X")) {
 		if decoded, err := hex.DecodeString(string(data[2:])); err == nil {
@@ -142,14 +141,23 @@ func ParseSystemCredentialPayload(raw []byte) (email, accessToken, refreshToken 
 			decoded, err = base64.RawStdEncoding.DecodeString(strings.TrimRight(b64, "="))
 		}
 		if err != nil {
-			return "", "", "", false
+			return nil
 		}
 		data = bytes.TrimSpace(decoded)
 	}
 	var root jsonwire.Object
 	if err := json.Unmarshal(data, &root); err != nil || root == nil {
-		return "", "", "", false
+		return nil
 	}
+	return root
+}
+
+// ParseSystemCredentialPayload 解析系统凭据载荷（支持 Hex、go-keyring-base64: 前缀及原始 JSON）。
+func ParseSystemCredentialPayload(raw []byte) (email, accessToken, refreshToken string, ok bool) {
+	return systemCredentialFields(decodeSystemCredential(raw))
+}
+
+func systemCredentialFields(root jsonwire.Object) (email, accessToken, refreshToken string, ok bool) {
 	tokenObj := root.Object("token")
 	email = root.FirstString("id_token_email", "email", "user_email", "antigravity_cockpit_active_email")
 	if email == "" && tokenObj != nil {

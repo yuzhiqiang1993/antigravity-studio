@@ -1,4 +1,4 @@
-import { EllipsisVertical, RefreshCw, Repeat } from 'lucide-react';
+import { EllipsisVertical, KeyRound, RefreshCw, Repeat } from 'lucide-react';
 import type { AccountCardActions, AccountCardState } from '../../../domain/quota/types';
 import { CardActionButton } from './AccountCardActionButtons';
 import { AccountCardMenu } from './AccountCardMenu';
@@ -30,6 +30,7 @@ export function AccountCardActionsCluster({
     s,
   } = vm;
   const iconSize = compact ? 13 : 14;
+  const needsReauth = vm.account.needsAICodeReauth;
 
   return (
     <div
@@ -41,11 +42,13 @@ export function AccountCardActionsCluster({
     >
       <CardActionButton
         size={compact ? 'sm' : undefined}
-        icon={switchFeedback ? feedbackIcon(switchFeedback) : <Repeat size={iconSize} />}
+        icon={switchFeedback ? feedbackIcon(switchFeedback) : needsReauth
+          ? <KeyRound size={iconSize} color="var(--studio-status-warning)" />
+          : <Repeat size={iconSize} />}
         rotating={switchFeedback ? switchFeedback.kind == null : isSwitching}
         tooltip={
           switchFeedback?.message ??
-          (isAnyActive ? t('accountsSyncToOtherHost') : t('accountsSetAsActiveTooltip'))
+          (needsReauth ? t('accountsAICodeRequired') : isAnyActive ? t('accountsSyncToOtherHost') : t('accountsSetAsActiveTooltip'))
         }
         enabled={!isSwitching}
         onClick={actions.onSetActive}

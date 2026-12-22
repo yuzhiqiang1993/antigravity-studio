@@ -33,7 +33,7 @@ func (s *Service) refreshToken(ctx context.Context, refreshToken string, touchLa
 			}
 		}
 	}
-	accessToken, expiresAt, err := s.OAuth.RefreshAccessTokenContext(ctx, refreshToken, acc, s.Clients)
+	refreshed, err := s.OAuth.RefreshAccessTokenContext(ctx, refreshToken, acc, s.Clients)
 	if err != nil {
 		return "", err
 	}
@@ -49,15 +49,15 @@ func (s *Service) refreshToken(ctx context.Context, refreshToken string, touchLa
 			saveErr   error
 		)
 		if touchLastRefreshed {
-			committed, saveErr = s.Accounts.RefreshAccessTokenIfPresent(acc.ID, refreshToken, accessToken, expiresAt)
+			committed, saveErr = s.Accounts.RefreshAccessTokenIfPresent(acc.ID, refreshToken, refreshed)
 		} else {
-			committed, saveErr = s.Accounts.UpdateAccessTokenIfPresent(acc.ID, refreshToken, accessToken, expiresAt)
+			committed, saveErr = s.Accounts.UpdateAccessTokenIfPresent(acc.ID, refreshToken, refreshed)
 		}
 		if saveErr == nil && committed && s.Events != nil {
 			s.Events.EmitAccountListChanged(s.Accounts.AccountsSnapshotReadOnly())
 		}
 	}
-	return accessToken, nil
+	return refreshed.AccessToken, nil
 }
 
 // GetAccountToken 仅在用户明确复制凭据时读取指定账号的 Token，不通过列表或事件下发。
