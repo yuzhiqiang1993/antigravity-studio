@@ -126,6 +126,7 @@ test('重复确认只切号一次，后续刷新失败不会把已提交的切�
     await confirm({ restartApp: true });
     assert.equal(results.at(-1), 'WARNING', 'App 运行账号未确认时不能报切号成功');
     assert.equal(messages.at(-1), ZH_DICT.accountsSwitchAppPending);
+    assert.notEqual(useNotificationStore.getState().notice?.message, ZH_DICT.accountsSwitchAppPending);
     StudioApi.switchAccount = async () => ({
       primaryAccountUpdated: true, overallStatus: 'WARNING', ide: target, appCli: { status: 'CONFIGURED' },
       targets: { app: { status: 'FAILED', actualEmail: 'old@example.com' } },

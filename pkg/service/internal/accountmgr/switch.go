@@ -159,11 +159,11 @@ func (s *Service) notifySwitchResult(report *model.AccountSwitchReport, err erro
 		case app.Status == model.SwitchTargetFailed && app.ActualEmail != nil:
 			s.Notify("Antigravity App 重启后仍在使用其他账号，请在应用内核对登录状态")
 		case app.Status == model.SwitchTargetPendingRestart:
-			s.Notify("尚未确认 Antigravity App 已切换，请在应用内核对账号，必要时重启应用")
+			return
 		default:
-			s.Notify("Studio 主账号已更新，部分应用的登录状态尚未确认，请在启动或重启后核对账号")
+			s.Notify("Studio 主账号已更新，部分应用还没确认切过去，必要时重启看看")
 		}
 		return
 	}
-	s.Notify("账号已切换，启动或重启应用后生效")
+	s.Notify("账号已切换，通常不用重启就能生效")
 }

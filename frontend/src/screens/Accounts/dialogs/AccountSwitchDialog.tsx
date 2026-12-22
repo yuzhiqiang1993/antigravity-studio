@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { UserCircle2, Copy, Check, KeyRound, RotateCw } from 'lucide-react';
+import { UserCircle2, Copy, Check, KeyRound, RotateCw, Zap } from 'lucide-react';
 import type { AccountInfo, AccountQuotaSnapshot, HostDetailedStatus, HostKey } from '../../../types';
 import type { AccountSwitchRequest } from '../../../types/ipc';
 
@@ -132,9 +132,9 @@ const SwitchConfirmation: React.FC<AccountSwitchDialogProps> = ({
   const [hostCheckFailed, setHostCheckFailed] = useState(false);
   const [hostCheckAttempt, setHostCheckAttempt] = useState(0);
   const [restartSelection, setRestartSelection] = useState<Record<RestartHostKey, boolean>>({
-    ide: true,
-    app: true,
-    extension: true,
+    ide: false,
+    app: false,
+    extension: false,
   });
 
   useEffect(() => {
@@ -198,6 +198,17 @@ const SwitchConfirmation: React.FC<AccountSwitchDialogProps> = ({
       }
     >
       <SwitchTarget {...{ targetAccount, snapshot, isDark, isPrivacyMode }} />
+      <div
+        className="flex items-start gap-2 rounded-[10px] border px-3 py-2.5 text-[12.5px] leading-5"
+        style={{
+          backgroundColor: `color-mix(in srgb, var(--md-sys-color-primary-container) ${isDark ? 45 : 70}%, transparent)`,
+          borderColor: `color-mix(in srgb, var(--md-sys-color-primary) ${isDark ? 32 : 24}%, transparent)`,
+          color: 'var(--md-sys-color-on-primary-container)',
+        }}
+      >
+        <Zap size={15} aria-hidden="true" className="mt-0.5 shrink-0" />
+        <span>{t('accountsSwitchHotReloadHint')}</span>
+      </div>
       {renderHostRestartOptions(t, plan, {
         isCheckingHosts, hostCheckFailed: hostCheckFailed || plan.conflict, isSwitching,
         refreshHosts, restartSelection, setRestartHostSelected,
