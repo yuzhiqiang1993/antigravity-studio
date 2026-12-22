@@ -124,3 +124,23 @@ test('新建主题保存失败保留草稿，保存成功后按选中模式和�
   expect(activate).toHaveBeenCalledTimes(1);
   expect(activate).toHaveBeenCalledWith('antigravity_plugin', 'saved-id', 'dark');
 });
+
+test('编辑后产生可撤销记录，撤销回起点或保存后清空撤销栈与未保存标记', async () => {
+  const actions = controller();
+  StudioApi.getEditableThemePack = async () => ({ ...pack, source: 'antigravity_plugin', read_only: false });
+  StudioApi.saveThemePackDraft = async (req) => ({ pack_id: req.pack_id });
+  await actions.openPackInWorkbench({ source: 'antigravity_plugin', pack_id: 'octo' });
+  expect(state().undoStack).toHaveLength(0);
+  expect(state().dirty).toBe(false);
+  actions.updateActiveVariant((v) => ({ ...v, seeds: { card: '#112233' } }));
+  expect(state().undoStack).toHaveLength(1);
+  expect(state().dirty).toBe(true);
+  state().undo();
+  expect(state().undoStack).toHaveLength(0);
+  expect(state().dirty).toBe(false);
+  actions.updateActiveVariant((v) => ({ ...v, seeds: { card: '#223344' } }));
+  expect(state().undoStack).toHaveLength(1);
+  await actions.saveToHostPlugins(false);
+  expect(state().undoStack).toHaveLength(0);
+  expect(state().dirty).toBe(false);
+});
