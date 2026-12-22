@@ -216,7 +216,7 @@ func (s *Server) handleOfficialModels(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "OFFICIAL_MODELS_FAILED", err.Error())
 		return
 	}
-	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(map[string]any{"model_ids": req.ModelIDs, "enabled": req.Enable})})
+	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(officialModelsResponse{ModelIDs: req.ModelIDs, Enabled: req.Enable})})
 }
 
 func (s *Server) handleCompression(w http.ResponseWriter, r *http.Request) {

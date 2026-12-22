@@ -20,7 +20,7 @@ type controlResponse interface {
 		[]model.ControlBYOKProviderSummary | *model.ControlBYOKUpsertResult | *model.TestModelResult |
 		model.ThemeValidationReport | model.ThemePackActionResult | model.ThemeExportToAppResult |
 		model.ThemeActivateHostResult | model.CommunityThemeCatalog |
-		map[string]string | map[string]bool | map[string]any | []map[string]string
+		map[string]string | map[string]bool | officialModelsResponse | []map[string]string
 }
 
 func responseData[T controlResponse](value T) json.RawMessage {
@@ -53,6 +53,11 @@ type hostControlResponse struct {
 type clearKeyResponse struct {
 	Host    string `json:"host"`
 	Cleared bool   `json:"cleared"`
+}
+
+type officialModelsResponse struct {
+	ModelIDs []string `json:"model_ids"`
+	Enabled  bool     `json:"enabled"`
 }
 
 type hudResponse struct {
