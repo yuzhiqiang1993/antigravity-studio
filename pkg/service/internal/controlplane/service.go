@@ -34,6 +34,25 @@ type API interface {
 	StartGoogleOAuth(openBrowser bool) (*auth.OAuthURLResponse, error)
 	SubmitOAuthCode(rawInput string) (*model.AccountInfo, error)
 	TestModelConnection(req model.TestModelRequest) (*model.TestModelResult, error)
+	RefreshAccountQuota(accountID string) (*model.QuotaRefreshResult, error)
+	RefreshQuotas() (map[string]model.QuotaRefreshResult, error)
+	SaveComposerConfig(cfg model.ComposerHUDConfig) error
+	SaveCompressionPolicy(targetType string, targetID string, policy *model.ModelCompressionPolicy) error
+	SetOfficialCatalogAccount(accountID string) error
+	SetOfficialCatalogHost(host string) error
+	SetPrimaryAccount(id string) error
+	SwitchAccount(req model.AccountSwitchRequest) (*model.AccountSwitchReport, error)
+	TestAccountProxy(accountID string, proxyConfig model.AccountProxyConfig) (*model.OutboundProxyTestResult, error)
+	TestOutboundProxy(cfg model.OutboundProxyConfig) (*model.OutboundProxyTestResult, error)
+	ToggleOfficialModelGroup(modelIDs []string, enable bool) error
+	TogglePinAccount(id string) error
+	UpdateAccountNote(id string, note string) error
+	UpdateAccountProxyConfig(id string, proxyConfig *model.AccountProxyConfig) error
+	UpdateAccountTags(id string, tags []string, note string) error
+	UpdateAccountUltraTier(id string, ultraTier string) error
+	UpdateAiTitleModel(modelID string) error
+	UpdateLanguage(lang string) error
+	UpdateQuotaRefreshConfig(enabled bool, activeSec int, bgSec int, backgroundEnabled bool) error
 	VerifyHostLaunchConfig(hostType string) (*model.HostLaunchVerificationResult, error)
 	WaitForOAuthResult(timeoutSeconds int) (*model.AccountInfo, error)
 }

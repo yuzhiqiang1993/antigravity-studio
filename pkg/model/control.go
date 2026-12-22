@@ -48,21 +48,35 @@ type ControlQuotaWindowSummary struct {
 
 // ControlAccountSummary 脱敏账号摘要（严禁包含任何 AccessToken / RefreshToken / IDToken）。
 type ControlAccountSummary struct {
-	ID                  string                     `json:"id"`
-	Email               string                     `json:"email"`
-	Name                string                     `json:"name,omitempty"`
-	Tier                AccountTier                `json:"tier"`
-	Status              AccountStatus              `json:"status"`
-	IsActive            bool                       `json:"is_active"`
-	HasUsableCredential bool                       `json:"has_usable_credential"`
-	HasRefreshToken     bool                       `json:"has_refresh_token"`
-	ExcludedFromPool    bool                       `json:"excluded_from_pool"`
-	Gemini5h            *ControlQuotaWindowSummary `json:"gemini_5h,omitempty"`
-	GeminiWeekly        *ControlQuotaWindowSummary `json:"gemini_weekly,omitempty"`
-	Claude5h            *ControlQuotaWindowSummary `json:"claude_5h,omitempty"`
-	ClaudeWeekly        *ControlQuotaWindowSummary `json:"claude_weekly,omitempty"`
-	QuotaError          string                     `json:"quota_error,omitempty"`
-	CooldownScopes      []string                   `json:"cooldown_scopes,omitempty"`
+	ID                  string                      `json:"id"`
+	Email               string                      `json:"email"`
+	Name                string                      `json:"name,omitempty"`
+	Tier                AccountTier                 `json:"tier"`
+	Status              AccountStatus               `json:"status"`
+	IsActive            bool                        `json:"is_active"`
+	HasUsableCredential bool                        `json:"has_usable_credential"`
+	HasRefreshToken     bool                        `json:"has_refresh_token"`
+	ExcludedFromPool    bool                        `json:"excluded_from_pool"`
+	IsPinned            bool                        `json:"is_pinned"`
+	UltraTier           UltraTier                   `json:"ultra_tier,omitempty"`
+	Tags                []string                    `json:"tags,omitempty"`
+	Note                string                      `json:"note,omitempty"`
+	Proxy               *ControlAccountProxySummary `json:"proxy,omitempty"`
+	Gemini5h            *ControlQuotaWindowSummary  `json:"gemini_5h,omitempty"`
+	GeminiWeekly        *ControlQuotaWindowSummary  `json:"gemini_weekly,omitempty"`
+	Claude5h            *ControlQuotaWindowSummary  `json:"claude_5h,omitempty"`
+	ClaudeWeekly        *ControlQuotaWindowSummary  `json:"claude_weekly,omitempty"`
+	QuotaError          string                      `json:"quota_error,omitempty"`
+	CooldownScopes      []string                    `json:"cooldown_scopes,omitempty"`
+}
+
+// ControlAccountProxySummary 是账号专属代理的脱敏摘要，不含用户名和密码。
+type ControlAccountProxySummary struct {
+	Enabled  bool                  `json:"enabled"`
+	Protocol OutboundProxyProtocol `json:"protocol"`
+	Host     string                `json:"host"`
+	Port     int                   `json:"port"`
+	HasAuth  bool                  `json:"has_auth"`
 }
 
 // ControlHostSummary 宿主接入、运行态与冲突摘要。

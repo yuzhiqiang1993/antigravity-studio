@@ -1,0 +1,399 @@
+package control
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+)
+
+func (c *cliContext) resolvePoolExclusions(exclude, include string) ([]string, error) {
+	if strings.TrimSpace(exclude) == "" && strings.TrimSpace(include) == "" {
+		return nil, nil
+	}
+	env, _, _ := c.client.Do(context.Background(), http.MethodGet, pathAccounts, nil)
+	if !env.OK {
+		return nil, fmt.Errorf("读取当前账号池失败: %s", env.Error)
+	}
+	var current accountsResponse
+	if err := json.Unmarshal(env.Data, &current); err != nil {
+		return nil, err
+	}
+	byTarget := map[string]string{}
+	excluded := map[string]bool{}
+	for _, acc := range current.Accounts {
+		byTarget[acc.ID] = acc.ID
+		byTarget[strings.ToLower(acc.Email)] = acc.ID
+		if acc.ExcludedFromPool {
+			excluded[acc.ID] = true
+		}
+	}
+	resolve := func(raw string) ([]string, error) {
+		if strings.TrimSpace(raw) == "" {
+			return nil, nil
+		}
+		var ids []string
+		for _, part := range strings.Split(raw, ",") {
+			key := strings.TrimSpace(part)
+			id, ok := byTarget[key]
+			if !ok {
+				id, ok = byTarget[strings.ToLower(key)]
+			}
+			if !ok {
+				return nil, fmt.Errorf("找不到账号 %q", key)
+			}
+			ids = append(ids, id)
+		}
+		return ids, nil
+	}
+	if strings.TrimSpace(exclude) != "" {
+		ids, err := resolve(exclude)
+		return ids, err
+	}
+	ids, err := resolve(include)
+	if err != nil {
+		return nil, err
+	}
+	drop := map[string]bool{}
+	for _, id := range ids {
+		drop[id] = true
+	}
+	var kept []string
+	for id := range excluded {
+		if !drop[id] {
+			kept = append(kept, id)
+		}
+	}
+	return kept, nil
+}
+
+func (c *cliContext) cmdAccountProxy(args []string) int {
+	if len(args) == 0 {
+		return c.emitArgError("用法: studioctl account proxy <set|clear|test> <id|email> [参数]")
+	}
+	action := strings.ToLower(args[0])
+	target, flags := splitLeadingPositional(args[1:])
+	fs := newQuietFlagSet("account proxy " + action)
+	protocol := fs.String("protocol", "http", "代理协议: http | socks5")
+	host := fs.String("host", "", "代理主机")
+	port := fs.Int("port", 0, "代理端口")
+	user := fs.String("username", "", "代理用户名")
+	passEnv := fs.String("password-env", "", "从环境变量读取代理密码")
+	passStdin := fs.Bool("password-stdin", false, "从标准输入读取代理密码")
+	if err := fs.Parse(flags); err != nil {
+		return c.emitFlagError(err)
+	}
+	if target == "" && fs.NArg() > 0 {
+		target = fs.Arg(0)
+	}
+	req := accountProxyRequest{Target: target, Protocol: *protocol, Host: *host, Port: *port, Username: *user, PasswordEnv: *passEnv}
+	switch action {
+	case "set", "test":
+		req.Enabled = true
+		if *passStdin {
+			secret, err := readSecret(c.stdin)
+			if err != nil {
+				return c.emitArgError(err.Error())
+			}
+			req.Password = secret
+		}
+		if action == "test" {
+			return postAndEmit(c, pathAccountsProxyTest, req)
+		}
+		return postAndEmit(c, pathAccountsProxy, req)
+	case "clear":
+		return postAndEmit(c, pathAccountsProxy, accountProxyRequest{Target: target, Enabled: false})
+	default:
+		return c.emitArgError(fmt.Sprintf("未知 account proxy 子命令 %q", action))
+	}
+}
+
+func (c *cliContext) cmdAccountSwitch(args []string) int {
+	target, flags := splitLeadingPositional(args)
+	fs := newQuietFlagSet("account switch")
+	ide := fs.Bool("ide", false, "切换 IDE 和 VS Code")
+	app := fs.Bool("app", false, "切换 App 和 CLI")
+	restartIDE := fs.Bool("restart-ide", false, "确认后重启 IDE")
+	restartApp := fs.Bool("restart-app", false, "确认后重启 App")
+	restartCode := fs.Bool("restart-vscode", false, "确认后重启 VS Code")
+	if err := fs.Parse(flags); err != nil {
+		return c.emitFlagError(err)
+	}
+	if target == "" && fs.NArg() > 0 {
+		target = fs.Arg(0)
+	}
+	return postAndEmit(c, pathAccountsSwitch, accountSwitchRequest{
+		Target: target, ApplyIDE: *ide, ApplyAppCLI: *app,
+		RestartIDE: *restartIDE, RestartApp: *restartApp, RestartVSCode: *restartCode,
+	})
+}
+
+func (c *cliContext) cmdAccountMeta(args []string) int {
+	target, flags := splitLeadingPositional(args)
+	fs := newQuietFlagSet("account meta")
+	primary := fs.Bool("primary", false, "设为主号")
+	pin := fs.Bool("pin", false, "置顶")
+	unpin := fs.Bool("unpin", false, "取消置顶")
+	tags := fs.String("tags", "", "替换标签，逗号分隔；传空字符串可清空")
+	note := fs.String("note", "", "替换备注；传空字符串可清空")
+	tier := fs.String("tier", "", "Ultra 档位: 5x | 20x | auto")
+	tagsSet := false
+	noteSet := false
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "tags":
+			tagsSet = true
+		case "note":
+			noteSet = true
+		}
+	})
+	if err := fs.Parse(flags); err != nil {
+		return c.emitFlagError(err)
+	}
+	if target == "" && fs.NArg() > 0 {
+		target = fs.Arg(0)
+	}
+	req := accountMetaRequest{Target: target}
+	if *primary {
+		req.Primary = new(true)
+	}
+	if *pin && *unpin {
+		return c.emitArgError("--pin 与 --unpin 不能同时指定")
+	}
+	if *pin {
+		req.Pinned = new(true)
+	} else if *unpin {
+		req.Pinned = new(false)
+	}
+	if tagsSet {
+		parts := splitComma(*tags)
+		req.Tags = &parts
+	}
+	if noteSet {
+		req.Note = note
+	}
+	if strings.TrimSpace(*tier) != "" {
+		value := strings.TrimSpace(*tier)
+		if value == "auto" {
+			value = ""
+		}
+		req.Tier = &value
+	}
+	return postAndEmit(c, pathAccountsMeta, req)
+}
+
+func (c *cliContext) cmdAccountQuota(args []string) int {
+	fs := newQuietFlagSet("account quota")
+	target := fs.String("target", "", "只刷新这个账号；留空刷新全部")
+	enable := fs.Bool("enable", false, "开启自动刷新")
+	disable := fs.Bool("disable", false, "关闭自动刷新")
+	active := fs.Int("active", -1, "活跃刷新间隔秒数")
+	background := fs.Int("background", -1, "闲置刷新间隔秒数")
+	idle := fs.Bool("idle", false, "开启闲置账号刷新")
+	noIdle := fs.Bool("no-idle", false, "关闭闲置账号刷新")
+	if err := fs.Parse(args); err != nil {
+		return c.emitFlagError(err)
+	}
+	req := quotaRefreshRequest{Target: *target, RefreshNow: !*enable && !*disable && *active < 0 && *background < 0 && !*idle && !*noIdle}
+	if *enable && *disable {
+		return c.emitArgError("--enable 与 --disable 不能同时指定")
+	}
+	if *enable {
+		req.Enabled = new(true)
+	} else if *disable {
+		req.Enabled = new(false)
+	}
+	if *active >= 0 {
+		req.ActiveSeconds = active
+	}
+	if *background >= 0 {
+		req.BackgroundSeconds = background
+	}
+	if *idle && *noIdle {
+		return c.emitArgError("--idle 与 --no-idle 不能同时指定")
+	}
+	if *idle {
+		req.IdleRefreshEnabled = new(true)
+	} else if *noIdle {
+		req.IdleRefreshEnabled = new(false)
+	}
+	if req.Enabled != nil || req.ActiveSeconds != nil || req.BackgroundSeconds != nil || req.IdleRefreshEnabled != nil {
+		req.RefreshNow = false
+	}
+	return postAndEmit(c, pathAccountsQuotaRefresh, req)
+}
+
+func (c *cliContext) cmdProxy(args []string) int {
+	if len(args) == 0 {
+		return c.emitArgError("用法: studioctl proxy <set|test> [参数]")
+	}
+	fs := newQuietFlagSet("proxy " + args[0])
+	mode := fs.String("mode", "", "auto | direct | system | manual")
+	protocol := fs.String("protocol", "", "http | socks5")
+	host := fs.String("host", "", "手动代理主机")
+	port := fs.Int("port", 0, "手动代理端口")
+	fallback := fs.Bool("fallback", false, "代理失败时允许直连探测")
+	noFallback := fs.Bool("no-fallback", false, "代理失败时不直连")
+	user := fs.String("username", "", "代理用户名")
+	passEnv := fs.String("password-env", "", "从环境变量读取代理密码")
+	clearAuth := fs.Bool("clear-auth", false, "清除代理认证")
+	if err := fs.Parse(args[1:]); err != nil {
+		return c.emitFlagError(err)
+	}
+	req := outboundProxyRequest{
+		Mode: *mode, Protocol: *protocol, Host: *host, Port: *port, Username: *user, PasswordEnv: *passEnv, ClearAuth: *clearAuth,
+	}
+	if *fallback && *noFallback {
+		return c.emitArgError("--fallback 与 --no-fallback 不能同时指定")
+	}
+	if *fallback {
+		req.Fallback = new(true)
+	} else if *noFallback {
+		req.Fallback = new(false)
+	}
+	switch strings.ToLower(args[0]) {
+	case "set":
+		return postAndEmit(c, pathNetworkProxy, req)
+	case "test":
+		return postAndEmit(c, pathNetworkProxyTest, req)
+	default:
+		return c.emitArgError(fmt.Sprintf("未知 proxy 子命令 %q", args[0]))
+	}
+}
+
+func (c *cliContext) cmdSettings(args []string) int {
+	fs := newQuietFlagSet("settings")
+	lang := fs.String("language", "", "界面语言，例如 zh-CN 或 en-US")
+	title := fs.String("title-model", "", "AI 起名模型；空字符串恢复默认")
+	hud := fs.String("hud-model", "", "提示词优化模型")
+	subagent := fs.String("subagent-mode", "", "official_default | inherit | custom")
+	subagentModel := fs.String("subagent-model", "", "子代理自定义模型")
+	guardian := fs.String("guardian-mode", "", "official_default | inherit | custom")
+	guardianModel := fs.String("guardian-model", "", "工具审查自定义模型")
+	host := fs.String("host", "", "要设置安装路径的宿主")
+	hostPath := fs.String("host-path", "", "宿主安装路径")
+	clearHost := fs.Bool("clear-host-path", false, "清除宿主自定义路径")
+	catalogHost := fs.String("catalog-host", "", "官方目录宿主")
+	catalogAccount := fs.String("catalog-account", "", "官方目录账号")
+	clearCatalog := fs.Bool("clear-catalog-account", false, "官方目录跟随宿主当前账号")
+	seen := map[string]bool{}
+	if err := fs.Parse(args); err != nil {
+		return c.emitFlagError(err)
+	}
+	fs.Visit(func(f *flag.Flag) { seen[f.Name] = true })
+	req := settingsRequest{ClearCatalogAccount: *clearCatalog}
+	if seen["language"] {
+		req.Language = lang
+	}
+	if seen["title-model"] {
+		req.TitleModel = title
+	}
+	if seen["hud-model"] {
+		req.HUDOptimizeModel = hud
+	}
+	if seen["subagent-mode"] || seen["subagent-model"] {
+		req.Subagent = &subagentPolicyRequest{}
+		if seen["subagent-mode"] {
+			req.Subagent.Mode = subagent
+		}
+		if seen["subagent-model"] {
+			req.Subagent.ModelID = subagentModel
+		}
+	}
+	if seen["guardian-mode"] || seen["guardian-model"] {
+		req.Guardian = &guardianPolicyRequest{}
+		if seen["guardian-mode"] {
+			req.Guardian.Mode = guardian
+		}
+		if seen["guardian-model"] {
+			req.Guardian.ModelID = guardianModel
+		}
+	}
+	if seen["host"] || seen["host-path"] || *clearHost {
+		req.HostPath = &hostPathRequest{Host: *host, Path: *hostPath, Clear: *clearHost}
+	}
+	if seen["catalog-host"] {
+		req.CatalogHost = catalogHost
+	}
+	if seen["catalog-account"] {
+		req.CatalogAccount = catalogAccount
+	}
+	return postAndEmit(c, pathSettings, req)
+}
+
+func (c *cliContext) cmdModels(args []string) int {
+	if len(args) == 0 {
+		return c.emitArgError("用法: studioctl models <official|compression> [参数]")
+	}
+	switch strings.ToLower(args[0]) {
+	case "official":
+		fs := newQuietFlagSet("models official")
+		enable := fs.Bool("enable", false, "启用")
+		disable := fs.Bool("disable", false, "停用")
+		ids := fs.String("id", "", "模型 ID，逗号分隔")
+		if err := fs.Parse(args[1:]); err != nil {
+			return c.emitFlagError(err)
+		}
+		if *enable == *disable {
+			return c.emitArgError("请指定 --enable 或 --disable")
+		}
+		return postAndEmit(c, pathModelsOfficial, officialModelsRequest{ModelIDs: splitComma(*ids), Enable: *enable})
+	case "compression":
+		fs := newQuietFlagSet("models compression")
+		targetType := fs.String("target-type", "provider_model_binding", "official_catalog_model | provider_model_binding | model_route_variant")
+		targetID := fs.String("target-id", "", "策略目标 ID")
+		enable := fs.Bool("enable", false, "开启")
+		disable := fs.Bool("disable", false, "关闭")
+		threshold := fs.Int64("threshold", -1, "token 阈值")
+		clear := fs.Bool("clear", false, "移除该目标的压缩策略")
+		if err := fs.Parse(args[1:]); err != nil {
+			return c.emitFlagError(err)
+		}
+		req := compressionRequest{TargetType: *targetType, TargetID: *targetID, Clear: *clear}
+		if *enable && *disable {
+			return c.emitArgError("--enable 与 --disable 不能同时指定")
+		}
+		if *enable {
+			req.Enabled = new(true)
+		} else if *disable {
+			req.Enabled = new(false)
+		}
+		if *threshold >= 0 {
+			req.TokenThreshold = threshold
+		}
+		return postAndEmit(c, pathModelsCompression, req)
+	default:
+		return c.emitArgError(fmt.Sprintf("未知 models 子命令 %q", args[0]))
+	}
+}
+
+func splitComma(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return []string{}
+	}
+	var out []string
+	for _, part := range strings.Split(raw, ",") {
+		if item := strings.TrimSpace(part); item != "" {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+func readSecret(in io.Reader) (string, error) {
+	if in == nil {
+		return "", fmt.Errorf("标准输入不可用")
+	}
+	reader := bufio.NewReader(in)
+	line, err := reader.ReadString('\n')
+	if err != nil && len(line) == 0 {
+		return "", err
+	}
+	return strings.TrimRight(line, "\r\n"), nil
+}
+
+func nilContext() context.Context { return context.Background() }

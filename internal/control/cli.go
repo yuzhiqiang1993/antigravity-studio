@@ -97,6 +97,12 @@ func RunCLI(args []string, stdout, stderr io.Writer, stdin io.Reader, clientOpts
 		return cctx.cmdBYOK(rest)
 	case "theme", "themes":
 		return cctx.cmdTheme(rest)
+	case "proxy":
+		return cctx.cmdProxy(rest)
+	case "settings":
+		return cctx.cmdSettings(rest)
+	case "models":
+		return cctx.cmdModels(rest)
 	default:
 		return cctx.emit(Envelope{
 			OK:          false,
@@ -156,8 +162,21 @@ func printRootHelp(w io.Writer) {
     login-status       查询当前 OAuth 授权状态
     submit-code <url>  提交回调 URL 或授权码完成登录
     cancel-login       取消进行中的 OAuth 流程
-    pool set           配置账号池 [--enable|--disable] [--strategy ...] [--min-percent N] [--cooldown N]
+    pool set           配置账号池 [--enable|--disable] [--strategy ...] [--min-percent N] [--cooldown N] [--exclude a,b] [--include a,b]
+    proxy set          设置账号专属代理 <id|email> --protocol http|socks5 --host H --port N [--username U] [--password-env NAME|--password-stdin]
+    proxy clear        清除账号专属代理 <id|email>
+    proxy test         探测账号专属代理，不保存
+    switch             切换账号 <id|email> [--ide] [--app] [--restart-ide] [--restart-app] [--restart-vscode]
+    meta               整理账号 <id|email> [--primary] [--pin|--unpin] [--tags a,b] [--note TEXT] [--tier 5x|20x|auto]
+    quota              刷新额度 [--target id|email] 或调整自动刷新 [--enable|--disable] [--active N] [--background N] [--idle|--no-idle]
     delete <id|email>  移除账号（需 --confirm）
+  proxy                全局出站代理:
+    set                [--mode auto|direct|system|manual] [--protocol http|socks5] [--host H] [--port N] [--fallback|--no-fallback]
+    test               探测尚未保存的全局代理
+  settings             局部更新语言、AI 起名模型、子代理/审查策略、宿主路径和官方目录来源
+  models               官方模型启停与已有压缩阈值:
+    official           --enable|--disable --id model1,model2
+    compression        --target-type T --target-id ID [--enable|--disable] [--threshold N] [--clear]
   host                 四个宿主（app / ide / vscode / cli / all）中枢接入与控制:
     status             扫描宿主安装、接管与冲突状态 [--fresh]
     connect <host>     接入中枢代理

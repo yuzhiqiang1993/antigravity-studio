@@ -43,7 +43,7 @@ func (c *cliContext) cmdDoctor(args []string) int {
 
 func (c *cliContext) cmdAccount(args []string) int {
 	if len(args) == 0 || isHelpToken(args[0]) {
-		fmt.Fprintln(c.stdout, "用法: studioctl account <list|login|login-status|submit-code|cancel-login|pool|delete> [参数]")
+		fmt.Fprintln(c.stdout, "用法: studioctl account <list|login|login-status|submit-code|cancel-login|pool|proxy|switch|meta|quota|delete> [参数]")
 		return 0
 	}
 	sub := strings.ToLower(args[0])
@@ -64,6 +64,14 @@ func (c *cliContext) cmdAccount(args []string) int {
 		return c.callAndEmit(http.MethodPost, pathAccountsLoginCancel, nil)
 	case "pool":
 		return c.cmdAccountPool(rest)
+	case "proxy":
+		return c.cmdAccountProxy(rest)
+	case "switch":
+		return c.cmdAccountSwitch(rest)
+	case "meta":
+		return c.cmdAccountMeta(rest)
+	case "quota":
+		return c.cmdAccountQuota(rest)
 	case "delete":
 		return c.cmdAccountDelete(rest)
 	default:
@@ -92,6 +100,8 @@ func (c *cliContext) cmdAccountPool(args []string) int {
 	strategy := fs.String("strategy", "", "调度策略: FAILOVER_RELAY | RESET_FIRST | STICKY_SESSION | ROUND_ROBIN")
 	minPercent := fs.Int("min-percent", -1, "换号剩余额度门槛 (1~100)")
 	cooldown := fs.Int("cooldown", -1, "429 冷却秒数")
+	exclude := fs.String("exclude", "", "排除出账号池的账号 ID 或邮箱，逗号分隔，会替换现有排除名单")
+	include := fs.String("include", "", "从排除名单恢复的账号 ID 或邮箱，逗号分隔")
 	if err := fs.Parse(args); err != nil {
 		return c.emitFlagError(err)
 	}
@@ -112,6 +122,13 @@ func (c *cliContext) cmdAccountPool(args []string) int {
 	}
 	if *cooldown >= 0 {
 		payload.RateLimitCooldownSeconds = cooldown
+	}
+	excluded, err := c.resolvePoolExclusions(*exclude, *include)
+	if err != nil {
+		return c.emitArgError(err.Error())
+	}
+	if excluded != nil {
+		payload.ExcludedAccountIDs = &excluded
 	}
 	return postAndEmit(c, pathAccountsPool, payload)
 }

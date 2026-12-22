@@ -4,7 +4,9 @@ import "github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 
 // CLI 发送与服务端解码使用同一组请求结构，避免把内部配置直接传入控制面。
 type controlRequest interface {
-	loginRequest | codeRequest | poolRequest | deleteAccountRequest |
+	loginRequest | codeRequest | poolRequest | deleteAccountRequest | accountProxyRequest |
+		accountSwitchRequest | accountMetaRequest | quotaRefreshRequest | outboundProxyRequest |
+		settingsRequest | officialModelsRequest | compressionRequest |
 		hostRequest | hostControlRequest | hostClearRequest | enableHUDRequest | experimentsRequest |
 		model.ControlBYOKUpsertRequest | testModelRequest | toggleBindingRequest | removeProviderRequest |
 		themePathRequest | themeInstallRequest | themeCommunityInstallRequest | themeActivateHostRequest |
@@ -33,6 +35,98 @@ type poolRequest struct {
 type deleteAccountRequest struct {
 	Target  string `json:"target"`
 	Confirm bool   `json:"confirm"`
+}
+
+type accountProxyRequest struct {
+	Target      string `json:"target"`
+	Enabled     bool   `json:"enabled"`
+	Protocol    string `json:"protocol,omitempty"`
+	Host        string `json:"host,omitempty"`
+	Port        int    `json:"port,omitempty"`
+	Username    string `json:"username,omitempty"`
+	Password    string `json:"password,omitempty"`
+	PasswordEnv string `json:"password_env,omitempty"`
+}
+
+type accountSwitchRequest struct {
+	Target        string `json:"target"`
+	ApplyIDE      bool   `json:"apply_ide"`
+	ApplyAppCLI   bool   `json:"apply_app_cli"`
+	RestartIDE    bool   `json:"restart_ide"`
+	RestartApp    bool   `json:"restart_app"`
+	RestartVSCode bool   `json:"restart_vscode"`
+}
+
+type accountMetaRequest struct {
+	Target  string    `json:"target"`
+	Primary *bool     `json:"primary,omitempty"`
+	Pinned  *bool     `json:"pinned,omitempty"`
+	Tags    *[]string `json:"tags,omitempty"`
+	Note    *string   `json:"note,omitempty"`
+	Tier    *string   `json:"ultra_tier,omitempty"`
+}
+
+type quotaRefreshRequest struct {
+	Target             string `json:"target,omitempty"`
+	Enabled            *bool  `json:"enabled,omitempty"`
+	ActiveSeconds      *int   `json:"active_seconds,omitempty"`
+	BackgroundSeconds  *int   `json:"background_seconds,omitempty"`
+	IdleRefreshEnabled *bool  `json:"idle_refresh_enabled,omitempty"`
+	RefreshNow         bool   `json:"refresh_now"`
+}
+
+type outboundProxyRequest struct {
+	Mode        string `json:"mode,omitempty"`
+	Protocol    string `json:"protocol,omitempty"`
+	Host        string `json:"host,omitempty"`
+	Port        int    `json:"port,omitempty"`
+	Fallback    *bool  `json:"fallback_to_direct,omitempty"`
+	Username    string `json:"username,omitempty"`
+	Password    string `json:"password,omitempty"`
+	PasswordEnv string `json:"password_env,omitempty"`
+	ClearAuth   bool   `json:"clear_auth"`
+}
+
+type settingsRequest struct {
+	Language            *string                `json:"language,omitempty"`
+	TitleModel          *string                `json:"title_model,omitempty"`
+	HUDOptimizeModel    *string                `json:"hud_optimize_model,omitempty"`
+	Subagent            *subagentPolicyRequest `json:"subagent,omitempty"`
+	Guardian            *guardianPolicyRequest `json:"guardian,omitempty"`
+	HostPath            *hostPathRequest       `json:"host_path,omitempty"`
+	CatalogHost         *string                `json:"catalog_host,omitempty"`
+	CatalogAccount      *string                `json:"catalog_account,omitempty"`
+	ClearCatalogAccount bool                   `json:"clear_catalog_account,omitempty"`
+}
+
+type subagentPolicyRequest struct {
+	Mode      *string                   `json:"mode,omitempty"`
+	ModelID   *string                   `json:"model_id,omitempty"`
+	RoleRules *[]model.SubagentRoleRule `json:"role_rules,omitempty"`
+}
+
+type guardianPolicyRequest struct {
+	Mode    *string `json:"mode,omitempty"`
+	ModelID *string `json:"model_id,omitempty"`
+}
+
+type hostPathRequest struct {
+	Host  string `json:"host"`
+	Path  string `json:"path,omitempty"`
+	Clear bool   `json:"clear"`
+}
+
+type officialModelsRequest struct {
+	ModelIDs []string `json:"model_ids"`
+	Enable   bool     `json:"enable"`
+}
+
+type compressionRequest struct {
+	TargetType     string `json:"target_type"`
+	TargetID       string `json:"target_id"`
+	Enabled        *bool  `json:"enabled,omitempty"`
+	TokenThreshold *int64 `json:"token_threshold,omitempty"`
+	Clear          bool   `json:"clear"`
 }
 
 type hostRequest struct {
