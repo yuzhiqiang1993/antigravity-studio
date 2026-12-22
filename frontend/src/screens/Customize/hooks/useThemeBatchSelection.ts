@@ -14,13 +14,14 @@ interface UseThemeBatchSelectionOptions {
   view: ThemeView;
   visiblePacks: ThemePackSummary[];
   visibleCommunity: CommunityThemeItem[];
+  installedByPackId: Map<string, ThemePackSummary>;
   communityByInstalled: Map<string, CommunityThemeItem>;
   range: ReturnType<typeof themePage>;
 }
 
 /** 勾选跨页保留。快捷选择只操作当前页，执行时重新核对整个筛选集和卸载权限。 */
 export function useThemeBatchSelection({
-  view, visiblePacks, visibleCommunity, communityByInstalled, range,
+  view, visiblePacks, visibleCommunity, installedByPackId, communityByInstalled, range,
 }: UseThemeBatchSelectionOptions) {
   const [batchMode, setBatchMode] = useState(false);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());
@@ -57,8 +58,19 @@ export function useThemeBatchSelection({
 
   const selectedDiscoverTargets = useMemo(() => selectedKeys.size
     ? visibleCommunity.filter((item) => selectedKeys.has(communityBatchKey(item))) : [], [selectedKeys, visibleCommunity]);
-  const selectedRemovablePacks = useMemo(() => selectedKeys.size
-    ? visiblePacks.filter((p) => p.can_uninstall && selectedKeys.has(packBatchKey(p))) : [], [selectedKeys, visiblePacks]);
+  const selectedRemovablePacks = useMemo(() => {
+    if (!selectedKeys.size) return [];
+    if (view !== 'discover') {
+      return visiblePacks.filter((p) => p.can_uninstall && selectedKeys.has(packBatchKey(p)));
+    }
+    const packs: ThemePackSummary[] = [];
+    for (const item of selectedDiscoverTargets) {
+      if (!item.installed_in_app || !item.installed_pack_id) continue;
+      const pack = installedByPackId.get(item.installed_pack_id.toLowerCase());
+      if (pack?.can_uninstall) packs.push(pack);
+    }
+    return packs;
+  }, [installedByPackId, selectedDiscoverTargets, selectedKeys, view, visiblePacks]);
   const selectedUpdatableTargets = useMemo(() => {
     const targets: CommunityThemeItem[] = [];
     if (view !== 'installed') return targets;
@@ -72,7 +84,7 @@ export function useThemeBatchSelection({
   return {
     batchMode,
     selectedKeys,
-    selectedCount: selectedDiscoverTargets.length + selectedRemovablePacks.length,
+    selectedCount: view === 'discover' ? selectedDiscoverTargets.length : selectedRemovablePacks.length,
     totalSelectable: pageKeys.length,
     installableCount: installable.length,
     allSelected,

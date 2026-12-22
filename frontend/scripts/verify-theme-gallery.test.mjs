@@ -3,6 +3,7 @@ import {
   computeThemeHotScore,
   DEFAULT_THEME_FILTERS,
   filterThemes,
+  formatThemeUpdatedDate,
   isNewCommunityTheme,
   themeMarkKey,
   themePage,
@@ -213,4 +214,8 @@ test('综合热度计入近期安装、互动宠物与社区加权，且支持�
 
   const petOnly = filterThemes([officialFlat, communityPet], { ...DEFAULT_THEME_FILTERS, petOnly: true, sort: 'popular' }, 'zh-CN', new Map(), undefined, now);
   expect(petOnly.map((t) => t.id)).toEqual(['pet']);
+
+  expect(formatThemeUpdatedDate({ updated_at: '2026-12-21T08:48:19.000Z', published_at: '2026-12-20T00:00:00.000Z' })).toBe('2026-12-21');
+  expect(formatThemeUpdatedDate({ published_at: '2026-12-20T08:48:58.000Z' })).toBe('2026-12-20');
+  expect(formatThemeUpdatedDate({})).toBe('');
 });

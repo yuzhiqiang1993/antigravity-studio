@@ -118,17 +118,20 @@ function useHostThemesState() {
   const fetchCommunityCatalog = useThemeWorkbenchStore((st) => st.fetchCommunityCatalog);
 
   const { language } = useTranslation();
-  const [view, setView] = useState<ThemeView>('installed');
+  const [view, setView] = useState<ThemeView>('discover');
   const [selectedFilters, setFilters] = useState(DEFAULT_THEME_FILTERS);
   const [page, setPage] = useState(1);
   const galleryRef = useRef<HTMLDivElement>(null);
-  const userTouchedViewRef = useRef(false);
 
   useEffect(() => {
     if (communityCatalog === null) void fetchCommunityCatalog(false);
   }, [communityCatalog, fetchCommunityCatalog]);
 
   const installedPlugins = useMemo(() => catalog?.packs?.filter((p) => p.source === 'antigravity_plugin') ?? [], [catalog]);
+  const installedByPackId = useMemo(
+    () => new Map(installedPlugins.map((p) => [p.pack_id.toLowerCase(), p])),
+    [installedPlugins],
+  );
   const legacyLocalPacks = useMemo(() => catalog?.packs?.filter((p) => p.source === 'pack') ?? [], [catalog]);
   const communityThemes = useMemo(() => communityCatalog?.themes ?? [], [communityCatalog]);
   const communityByInstalled = useMemo(() => buildCommunityByInstalledPack(communityThemes), [communityThemes]);
@@ -148,12 +151,8 @@ function useHostThemesState() {
   const marks = useThemeWorkbenchStore((st) => filters.liked || filters.saved ? st.themeMarks : undefined);
 
   useEffect(() => {
-    if (catalog && !userTouchedViewRef.current && installedPlugins.length === 0) setView('discover');
-  }, [catalog, installedPlugins.length]);
-
-  useEffect(() => {
     if (view === 'local' && legacyLocalPacks.length === 0) {
-      setView('installed');
+      setView('discover');
       setPage(1);
     }
   }, [view, legacyLocalPacks.length]);
@@ -186,9 +185,8 @@ function useHostThemesState() {
     view, filters, hasReactions, hasPets, range, galleryRef, changePage, changeFilters,
     hasFilter: Boolean(filters.query.trim() || filters.author || filters.status !== 'all'
       || filters.liked || filters.saved || filters.petOnly),
-    installedPlugins, legacyLocalPacks, communityThemes, communityByInstalled, visiblePacks, visibleCommunity,
+    installedPlugins, installedByPackId, legacyLocalPacks, communityThemes, communityByInstalled, visiblePacks, visibleCommunity,
     setView: (next: ThemeView) => {
-      userTouchedViewRef.current = true;
       if (next !== view) {
         setView(next);
         changeFilters({ author: null, status: 'all', petOnly: false, sort: 'default' });
@@ -254,6 +252,7 @@ function HostThemesGalleryBody({
     return (
       <DiscoverThemesView
         communityThemes={st.visibleCommunity.slice(st.range.start, st.range.end)}
+        installedByPackId={st.installedByPackId}
         contributors={st.communityCatalog?.contributors ?? []}
         selectedAuthorId={st.filters.author}
         submitUrl={submitUrl}
@@ -367,6 +366,7 @@ export const HostThemesSection: React.FC<{ controller: ThemeWorkbenchController 
           allSelected={batch.allSelected}
           installableCount={batch.installableCount}
           updatableSelectedCount={batch.selectedUpdatableTargets.length}
+          uninstallableSelectedCount={batch.selectedRemovablePacks.length}
           progress={controller.batchProgress}
           busy={Boolean(controller.busyKey)}
           onToggleSelectAll={batch.toggleSelectAll}

@@ -1,6 +1,6 @@
 import React from 'react';
 import { ArrowUpRight, Plus, Sparkles } from 'lucide-react';
-import type { CommunityThemeContributor, CommunityThemeItem } from '../../../types';
+import type { CommunityThemeContributor, CommunityThemeItem, ThemePackSummary } from '../../../types';
 import { useTranslation } from '../../../i18n';
 import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioInlineAlert } from '../../../components/ui/StudioInlineAlert';
@@ -12,6 +12,7 @@ import type { ThemeWorkbenchController } from '../workbench/hooks/useThemeWorkbe
 
 interface DiscoverThemesViewProps {
   communityThemes: CommunityThemeItem[];
+  installedByPackId: Map<string, ThemePackSummary>;
   contributors: CommunityThemeContributor[];
   selectedAuthorId: string | null;
   submitUrl: string;
@@ -91,6 +92,7 @@ function SkeletonCards() {
 
 function DiscoverThemesGrid({
   orderedCommunity,
+  installedByPackId,
   selectedAuthorId,
   submitUrl,
   showSubmitInvite,
@@ -103,6 +105,7 @@ function DiscoverThemesGrid({
   onSelectAuthor,
 }: {
   orderedCommunity: CommunityThemeItem[];
+  installedByPackId: Map<string, ThemePackSummary>;
   selectedAuthorId: string | null;
   submitUrl: string;
   showSubmitInvite: boolean;
@@ -120,6 +123,10 @@ function DiscoverThemesGrid({
       {orderedCommunity.map((item) => {
         const selKey = communityBatchKey(item);
         const { displayName } = resolveLocalizedThemeText(item, language, item.id);
+        const installedPack = item.installed_in_app && item.installed_pack_id
+          ? installedByPackId.get(item.installed_pack_id.toLowerCase())
+          : undefined;
+        const removablePack = installedPack?.can_uninstall ? installedPack : undefined;
         return (
           <CommunityThemeCard
             key={item.uid || item.id}
@@ -138,6 +145,7 @@ function DiscoverThemesGrid({
                 mode,
               )
             }
+            onUninstall={removablePack ? () => controller.uninstallHostTheme(removablePack) : undefined}
             onOpenExternal={controller.openExternalUrl}
             onFilterByAuthor={(authorId) => onSelectAuthor(selectedAuthorId === authorId ? null : authorId)}
           />
@@ -161,7 +169,7 @@ function DiscoverThemesGrid({
 /** 主题广场展示社区主题和创作者榜。 */
 export const DiscoverThemesView: React.FC<DiscoverThemesViewProps> = (props) => {
   const {
-    communityThemes, contributors, selectedAuthorId,
+    communityThemes, installedByPackId, contributors, selectedAuthorId,
     submitUrl, showSubmitInvite, isDark, hasAnyCommunity, loading, errorMsg, hasFilter, batchMode, selectedKeys, controller,
     onToggleSelect, onSelectAuthor, onRetry, onResetFilters,
   } = props;
@@ -198,6 +206,7 @@ export const DiscoverThemesView: React.FC<DiscoverThemesViewProps> = (props) => 
       {communityThemes.length > 0 || showSkeletons ? (
         <DiscoverThemesGrid
           orderedCommunity={communityThemes}
+          installedByPackId={installedByPackId}
           selectedAuthorId={selectedAuthorId}
           submitUrl={submitUrl}
           showSubmitInvite={showSubmitInvite}

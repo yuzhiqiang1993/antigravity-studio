@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowUpCircle, ArrowUpRight, Cat, Check, Download, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { ArrowUpCircle, ArrowUpRight, Cat, Check, Download, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react';
 import type { CommunityThemeItem } from '../../../types';
 import { useTranslation } from '../../../i18n';
 import { StudioButton } from '../../../components/ui/StudioButton';
-import { isNewCommunityTheme } from '../../../domain/theme/gallery';
+import { StudioIconButton } from '../../../components/ui/StudioIconButton';
+import { formatThemeUpdatedDate, isNewCommunityTheme } from '../../../domain/theme/gallery';
 import { resolveLocalizedThemeText } from '../../../domain/theme/locale';
 import { parseHexColor, relativeLuminance } from '../../../theme/colorMath';
 import { formatCompactCount } from './AuthorAvatar';
@@ -19,6 +20,7 @@ interface CommunityThemeCardProps {
   onPreview: (item: CommunityThemeItem) => void;
   onInstall: (item: CommunityThemeItem) => void;
   onActivate?: (item: CommunityThemeItem, mode: HostThemeApplyMode) => void;
+  onUninstall?: (item: CommunityThemeItem) => void;
   onOpenExternal: (url: string) => void;
   onFilterByAuthor?: (authorId: string) => void;
 }
@@ -44,6 +46,7 @@ function CommunityCoverFooter({
   title,
   id,
   version,
+  updatedDate,
   themeUrl,
   fg,
   swatches,
@@ -53,13 +56,14 @@ function CommunityCoverFooter({
   title: string;
   id: string;
   version: string;
+  updatedDate: string;
   themeUrl: string;
   fg: string;
   swatches: string[];
   lightCover: boolean;
   onOpenExternal: (url: string) => void;
 }) {
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
   const verLabel = formatVersionBadge(version);
 
   return (
@@ -78,6 +82,15 @@ function CommunityCoverFooter({
               }
             >
               {verLabel}
+            </span>
+          )}
+          {updatedDate && (
+            <span
+              title={t('hostThemeUpdatedAtTooltip', { date: updatedDate })}
+              className="shrink-0 font-mono text-[10px] leading-[16px] opacity-70 tabular-nums"
+              style={{ color: fg }}
+            >
+              {updatedDate}
             </span>
           )}
         </div>
@@ -311,6 +324,7 @@ function CommunityArtworkCover({
         title={displayTitle}
         id={item.uid || item.id}
         version={item.version || ''}
+        updatedDate={formatThemeUpdatedDate(item)}
         themeUrl={selectionMode ? '' : item.homepage || item.repository || ''}
         fg={fg}
         swatches={[bg, surface, primary, fg]}
@@ -327,17 +341,20 @@ function CommunityCardActions({
   onPreview,
   onInstall,
   onActivate,
+  onUninstall,
 }: {
   item: CommunityThemeItem;
   busyKey: string | null;
   onPreview: (item: CommunityThemeItem) => void;
   onInstall: (item: CommunityThemeItem) => void;
   onActivate?: (item: CommunityThemeItem, mode: HostThemeApplyMode) => void;
+  onUninstall?: (item: CommunityThemeItem) => void;
 }) {
   const { s, t } = useTranslation();
   const openKey = `community-open:${item.id}`;
   const installKey = `community-install:${item.id}`;
   const activateKey = `activate:antigravity_plugin:${item.installed_pack_id || item.id}`;
+  const uninstallKey = `uninstall:${item.installed_pack_id || item.id}`;
   const cleanVer = (item.version ?? '').trim().replace(/^v/i, '');
   const sizeLabel = formatByteSize(item.size_bytes);
   const count = formatCompactCount(item.downloads);
@@ -350,13 +367,25 @@ function CommunityCardActions({
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <div
-        title={sizeLabel ? `${s.hostThemeDownloadsLabel} · ${sizeLabel}` : s.hostThemeDownloadsLabel}
-        className="@container inline-flex min-w-14 flex-1 items-center gap-1 font-mono text-[11.5px] text-[var(--studio-text-muted)] tabular-nums"
-      >
-        <Download size={12} className="shrink-0 opacity-75" />
-        <span aria-hidden="true" className="@min-[112px]:hidden">{count}</span>
-        <span className="@max-[112px]:sr-only">{t('hostThemeDownloadsCount', { count })}</span>
+      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        <div
+          title={sizeLabel ? `${s.hostThemeDownloadsLabel} · ${sizeLabel}` : s.hostThemeDownloadsLabel}
+          className="@container inline-flex min-w-10 flex-1 items-center gap-1 font-mono text-[11.5px] text-[var(--studio-text-muted)] tabular-nums"
+        >
+          <Download size={12} className="shrink-0 opacity-75" />
+          <span aria-hidden="true" className="@min-[104px]:hidden">{count}</span>
+          <span className="@max-[104px]:sr-only">{t('hostThemeDownloadsCount', { count })}</span>
+        </div>
+        {onUninstall && item.installed_in_app && (
+          <StudioIconButton
+            size="xs"
+            icon={<Trash2 size={13} />}
+            tooltip={s.hostThemeUninstall}
+            loading={busyKey === uninstallKey}
+            disabled={Boolean(busyKey) && busyKey !== uninstallKey}
+            onClick={() => onUninstall(item)}
+          />
+        )}
       </div>
 
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
@@ -422,6 +451,7 @@ export const CommunityThemeCard: React.FC<CommunityThemeCardProps> = ({
   onPreview,
   onInstall,
   onActivate,
+  onUninstall,
   onOpenExternal,
   onFilterByAuthor,
 }) => {
@@ -465,7 +495,14 @@ export const CommunityThemeCard: React.FC<CommunityThemeCardProps> = ({
         )}
         <div className="space-y-2.5">
           <ThemeAuthorRow theme={item} onOpenExternal={onOpenExternal} onFilterByAuthor={onFilterByAuthor} />
-          <CommunityCardActions item={item} busyKey={busyKey} onPreview={onPreview} onInstall={onInstall} onActivate={onActivate} />
+          <CommunityCardActions
+            item={item}
+            busyKey={busyKey}
+            onPreview={onPreview}
+            onInstall={onInstall}
+            onActivate={onActivate}
+            onUninstall={onUninstall}
+          />
         </div>
       </div>
     </article>

@@ -47,9 +47,21 @@ export function themePublishedMs(item: CommunityThemeItem): number {
   return Number.isFinite(ms) && ms > 0 ? ms : 0;
 }
 
-function themeUpdatedMs(item: CommunityThemeItem): number {
+export function themeUpdatedMs(item: CommunityThemeItem): number {
   const ms = Date.parse(item.updated_at || '');
   return Number.isFinite(ms) && ms > 0 ? ms : themePublishedMs(item);
+}
+
+/** 格式化主题最后更新日期（YYYY-MM-DD）；缺失或非法时间返回空字符串。 */
+export function formatThemeUpdatedDate(item?: Pick<CommunityThemeItem, 'published_at' | 'updated_at'>): string {
+  if (!item) return '';
+  const ms = Date.parse(item.updated_at || '') || Date.parse(item.published_at || '');
+  if (!Number.isFinite(ms) || ms <= 0) return '';
+  const d = new Date(ms);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 }
 
 /** 7 天内首次上架的社区/官方主题视为上新作品，用于展示上新徽章与首屏保送曝光。 */

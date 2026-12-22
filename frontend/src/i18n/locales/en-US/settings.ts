@@ -468,6 +468,7 @@ export const EN_SETTINGS = {
   hostThemeFilterByAuthorHint: "Click to filter by this creator",
   hostThemeDownloadsLabel: "Community installs",
   hostThemeDownloadsCount: "$count installs",
+  hostThemeUpdatedAtTooltip: "Last updated: $date",
   hostThemeCommunityRepoLink: "antigravity-themes",
   hostThemeCommunitySubmitBtn: "Submit Theme",
   hostThemeCommunityLoadFailed: "Could not load community themes",

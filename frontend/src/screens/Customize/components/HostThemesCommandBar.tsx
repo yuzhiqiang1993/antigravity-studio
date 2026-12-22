@@ -181,8 +181,8 @@ export const HostThemesCommandBar: React.FC<HostThemesCommandBarProps> = (props)
   const showUpdateAll = updatableCount > 0 || Boolean(updatingProgress);
 
   const viewOptions: StudioSegmentedOption<ThemeView>[] = [
-    { value: 'installed', label: s.hostThemeTabInstalled, icon: <PackageCheck size={13} />, count: installedCount },
     { value: 'discover', label: s.hostThemeTabDiscover, icon: <Compass size={13} />, count: discoverCount },
+    { value: 'installed', label: s.hostThemeTabInstalled, icon: <PackageCheck size={13} />, count: installedCount },
   ];
   if (localCount > 0) {
     viewOptions.push({ value: 'local', label: s.hostThemeTabLocal, icon: <HardDrive size={13} />, count: localCount });

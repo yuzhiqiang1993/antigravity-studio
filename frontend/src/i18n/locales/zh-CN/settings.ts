@@ -468,6 +468,7 @@ export const ZH_SETTINGS = {
   hostThemeFilterByAuthorHint: "点击只看该作者的主题",
   hostThemeDownloadsLabel: "社区安装次数",
   hostThemeDownloadsCount: "$count 次安装",
+  hostThemeUpdatedAtTooltip: "最后更新：$date",
   hostThemeCommunityRepoLink: "antigravity-themes",
   hostThemeCommunitySubmitBtn: "投稿主题",
   hostThemeCommunityLoadFailed: "暂时拉不到社区主题列表",
