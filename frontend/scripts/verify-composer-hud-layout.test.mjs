@@ -394,6 +394,99 @@ test('章鱼随实时速率冲刺，并细分等待确认、切号重试、深�
   assert.equal(env.globalListenerCount(), 0);
 });
 
+test('发送消息起步先以思考慢步承接宿主运行态，无缝衔接网关思考且不串读上轮耗时', async () => {
+  const conv = '34343434-3434-4434-8434-343434343434';
+  const env = createFakeDOMSandbox({ cascadeId: conv });
+  const lane = () => env.document.querySelector('.agy-studio-octo');
+  const pose = () => lane()?.getAttribute('data-pose');
+  const caption = () => lane()?.querySelector('.agy-studio-octo-caption-text')?.textContent;
+  const trips = [];
+  const create = env.document.createElement;
+  env.document.createElement = (tag) => {
+    const node = create(tag);
+    node.animate = (frames, options) => {
+      const animation = {
+        frames, options, playState: 'running', playbackRate: 1,
+        play() { this.playState = 'running'; }, pause() { this.playState = 'paused'; },
+        cancel() { this.playState = 'idle'; }, updatePlaybackRate(rate) { this.playbackRate = rate; },
+      };
+      trips.push(animation);
+      return animation;
+    };
+    return node;
+  };
+  let ts = 2500;
+  const push = (perf, routing = {}) => {
+    env.window.__studioOnMetricsUpdate({
+      conversation_id: conv, updated_at: ++ts, source_kind: 'gateway',
+      performance: perf, routing,
+    });
+    env.flushRAF();
+  };
+  try {
+    // 上一轮已完成且持续 25s，当前处于空闲休眠
+    env.window.__studioOnBridgeReply(env.bridgeCalls[0].reqId, {
+      conversation_id: conv, source_kind: 'gateway', updated_at: ++ts,
+      octopus_mode: 'both', performance: { status: 'ok', duration_ms: 25000 },
+    });
+    await Promise.resolve();
+    env.flushRAF();
+    assert.equal(pose(), 'sleep');
+
+    // 1. 发送消息瞬间，宿主先亮起停止按钮：直接以思考慢步起步，不冲刺跑路，也不串读上轮 25s 耗时
+    const button = env.footer.appendChild(env.document.createElement('button'));
+    const setLabel = (label) => {
+      button.setAttribute('aria-label', label);
+      env.triggerMutations([{ target: button, type: 'attributes', attributeName: 'aria-label' }]);
+      env.flushRAF();
+    };
+    setLabel('停止');
+    const trip = trips.at(-1);
+    assert.equal(pose(), 'think', '发消息起步应直接进入思考态，避免短暂冲刺跑路');
+    assert.equal(trip.playbackRate, 0.4, '起步阶段应保持思考慢步速率');
+    assert.equal(caption(), '思考中…', '起步阶段不得串读上一轮已完成请求的耗时进入深度思考');
+
+    // 起步宽限内偶发普通 dispatching 帧仍保持思考慢步，不突兀跳回冲刺
+    push({ status: 'streaming', action_kind: 'dispatching', action_label: '分发请求' });
+    assert.equal(pose(), 'think');
+    assert.equal(trip.playbackRate, 0.4);
+
+    // 2. 网关真实思考帧到达后无缝转正，随后切到工具调用仍正常弹出「想到了，开干」
+    push({ status: 'streaming', action_kind: 'thinking', duration_ms: 600 });
+    assert.equal(pose(), 'think');
+    assert.equal(trip.playbackRate, 0.4);
+    push({ status: 'streaming', action_kind: 'tool_call', action_label: '编辑文件', action_target: 'octopus.js' });
+    assert.equal(pose(), 'tool');
+    assert.equal(caption(), '想到了，开干', '网关真实思考转正后，切工具应正常提示灵感');
+
+    // 3. 回到空闲后再发消息，若无思考过程直接进入回复，不得误弹「想到了，开干」
+    push({ status: 'ok', duration_ms: 18000 });
+    setLabel('发送');
+    assert.equal(pose(), 'sleep');
+    setLabel('停止');
+    assert.equal(pose(), 'think');
+    assert.equal(caption(), '思考中…');
+    push({ status: 'streaming', action_kind: 'responding' });
+    assert.equal(pose(), 'reply');
+    assert.equal(caption(), '输出中…', '仅起步宽限未收到网关真实思考时，直接输出不误弹想到了开干');
+
+    // 4. 直连无网关流时，宽限超时后自动回落为常规执行巡游
+    push({ status: 'ok' });
+    setLabel('发送');
+    assert.equal(pose(), 'sleep');
+    setLabel('停止');
+    assert.equal(pose(), 'think');
+    await new Promise((r) => setTimeout(r, 2300));
+    assert.equal(pose(), 'walk', '超宽限仍无网关流时应回落为常规巡游');
+    assert.equal(trip.playbackRate, 1.1);
+    assert.equal(caption(), '执行中…');
+  } finally {
+    env.window.__studioHudUnmount();
+  }
+  assert.equal(lane(), null);
+  assert.equal(env.activeIntervalCount(), 0);
+});
+
 test('社区主题 composerPet 支持 4x8 单图、朝向、特效开关、自定义台词与 petHash 缓存复用', async () => {
   const conv = '44444444-4444-4444-8444-444444444444';
   const env = createFakeDOMSandbox({ cascadeId: conv, footerWidth: 720, initialLang: 'zh-CN' });
