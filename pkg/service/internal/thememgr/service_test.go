@@ -955,3 +955,61 @@ func TestThemeManagerBatchUpdateNoStaleCDNDowngrade(t *testing.T) {
 		t.Fatalf("expected downgrade from installed 1.1.0 to stale 1.0.1 to be rejected")
 	}
 }
+
+func TestInstallHostThemeFromPathLocalizesBeforeActivate(t *testing.T) {
+	t.Setenv("LANG", "zh_CN.UTF-8")
+	paths := store.NewAppDataPaths(t.TempDir())
+	cfgStore, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfgStore.Update(func(cfg *model.AppConfig) error {
+		cfg.Language = "zh-CN"
+		cfg.HostExperiments.Enabled = true
+		cfg.HostExperiments.Overrides = map[string]bool{"enable-i18n": true}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	srcDir := filepath.Join(t.TempDir(), "dev-evolution")
+	if err := os.MkdirAll(filepath.Join(srcDir, "themes"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{
+		"name": "dev-evolution",
+		"displayName": "Dev Evolution",
+		"version": "1.0.1",
+		"i18n": {
+			"en": {"displayName": "Dev Evolution", "labels": {"light": "Dev Evolution", "dark": "Dev Evolution"}},
+			"zh-CN": {"displayName": "码农进化论", "labels": {"light": "码农进化论", "dark": "码农进化论"}}
+		}
+	}`
+	darkTheme := `{"id":"dev-evolution-dark","label":"Dev Evolution","mode":"dark","seeds":{"background":"#1f232a","foreground":"#c2c7cf","primary":"#6eb3a6"}}`
+	if err := os.WriteFile(filepath.Join(srcDir, "plugin.json"), []byte(manifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(srcDir, "themes", "dark.json"), []byte(darkTheme), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	mgr := &thememgr.Service{
+		Paths:  paths,
+		Config: cfgStore,
+	}
+	installed, err := mgr.InstallHostThemeFromPath(srcDir)
+	if err != nil {
+		t.Fatalf("InstallHostThemeFromPath failed: %v", err)
+	}
+	activated, err := mgr.ActivateHostTheme(model.ThemeSourceAntigravityPlugin, installed.PackID, "dark")
+	if err != nil {
+		t.Fatalf("ActivateHostTheme failed: %v", err)
+	}
+	if activated.AppliedDarkLabel != "码农进化论" {
+		t.Fatalf("expected localized dark preset label 码农进化论, got %q", activated.AppliedDarkLabel)
+	}
+	state := themes.ReadHostActiveThemeState(paths.AntigravityConfigFile())
+	if state.ActiveDarkPreset != "码农进化论" {
+		t.Fatalf("expected config.json pluginThemeDark.preset to match localized label 码农进化论, got %q", state.ActiveDarkPreset)
+	}
+}
