@@ -1,5 +1,12 @@
 import { expect, test } from 'bun:test';
-import { DEFAULT_THEME_FILTERS, filterThemes, themeMarkKey, themePage } from '../src/domain/theme/gallery';
+import {
+  computeThemeHotScore,
+  DEFAULT_THEME_FILTERS,
+  filterThemes,
+  isNewCommunityTheme,
+  themeMarkKey,
+  themePage,
+} from '../src/domain/theme/gallery';
 
 test('广场先对整个目录组合筛选与排序，末页缩短后回到有效页', () => {
   const themes = Array.from({ length: 125 }, (_, i) => ({
@@ -123,4 +130,87 @@ test('连续点赞撤销、离线重试和旧快照不会破坏最终计数，�
     if (original === undefined) delete globalThis.window;
     else globalThis.window = original;
   }
+});
+
+test('最新排序严格按首次上架时间降序，不被刷新版本号反超，无时间数据时退化为倒序', () => {
+  const now = Date.parse('2026-12-25T12:00:00Z');
+  const items = [
+    { id: 'old-bumped', uid: 'alice/old', downloads: 999, published_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-25T11:00:00Z' },
+    { id: 'mid-a', uid: 'bob/mid-a', downloads: 20, published_at: '2026-12-20T10:00:00Z', updated_at: '2026-12-21T00:00:00Z' },
+    { id: 'mid-b', uid: 'carol/mid-b', downloads: 5, published_at: '2026-12-20T10:00:00Z', updated_at: '2026-12-24T00:00:00Z' },
+    { id: 'fresh', uid: 'dave/fresh', downloads: 0, published_at: '2026-12-25T08:00:00Z', updated_at: '2026-12-25T08:00:00Z' },
+  ];
+  const newest = filterThemes(items, { ...DEFAULT_THEME_FILTERS, sort: 'newest' }, 'zh-CN', new Map(), undefined, now);
+  expect(newest.map((t) => t.id)).toEqual(['fresh', 'mid-b', 'mid-a', 'old-bumped']);
+
+  const legacy = [{ id: 'first', uid: 'a/1' }, { id: 'second', uid: 'a/2' }];
+  const legacyNewest = filterThemes(legacy, { ...DEFAULT_THEME_FILTERS, sort: 'newest' }, 'zh-CN', new Map(), undefined, now);
+  expect(legacyNewest.map((t) => t.id)).toEqual(['second', 'first']);
+});
+
+test('默认热门保留榜首并在第 2~3 位保送最多两款 7 天内新作，社区优先且筛选作者/搜索时不保送', () => {
+  const now = Date.parse('2026-12-25T12:00:00Z');
+  const items = [
+    {
+      id: 'flagship', uid: 'yuzhiqiang1993/flagship', author_key: 'yuzhiqiang1993', is_official: true,
+      downloads: 400, recent_downloads: 50, reactions: { likes: 30, favorites: 15 },
+      published_at: '2026-10-01T00:00:00Z',
+    },
+    {
+      id: 'veteran', uid: 'alice/veteran', author_key: 'alice',
+      downloads: 200, recent_downloads: 12, reactions: { likes: 10, favorites: 5 },
+      published_at: '2026-11-01T00:00:00Z',
+    },
+    {
+      id: 'official-new', uid: 'yuzhiqiang1993/official-new', author_key: 'yuzhiqiang1993', is_official: true,
+      downloads: 3, published_at: '2026-12-25T09:00:00Z',
+    },
+    {
+      id: 'community-new-1', uid: 'bob/new-1', author_key: 'bob',
+      downloads: 0, published_at: '2026-12-24T12:00:00Z',
+    },
+    {
+      id: 'community-new-2', uid: 'carol/new-2', author_key: 'carol',
+      downloads: 1, published_at: '2026-12-22T12:00:00Z',
+    },
+    {
+      id: 'expired-new', uid: 'dave/expired', author_key: 'dave',
+      downloads: 0, published_at: '2026-12-17T00:00:00Z',
+    },
+  ];
+
+  expect(isNewCommunityTheme(items[3], now)).toBe(true);
+  expect(isNewCommunityTheme(items[5], now)).toBe(false);
+
+  const popular = filterThemes(items, { ...DEFAULT_THEME_FILTERS, sort: 'popular' }, 'zh-CN', new Map(), undefined, now);
+  expect(popular.slice(0, 4).map((t) => t.id)).toEqual(['flagship', 'community-new-1', 'community-new-2', 'veteran']);
+  expect(new Set(popular.map((t) => t.id)).size).toBe(items.length);
+
+  // 搜索时不触发首屏保送，按真实热度排
+  const searched = filterThemes(
+    items.map((t) => ({ ...t, tags: ['shared'] })),
+    { ...DEFAULT_THEME_FILTERS, query: 'shared', sort: 'popular' },
+    'zh-CN',
+    new Map(),
+    undefined,
+    now,
+  );
+  expect(searched.slice(0, 2).map((t) => t.id)).toEqual(['flagship', 'veteran']);
+});
+
+test('综合热度计入近期安装、互动宠物与社区加权，且支持互动宠物筛选', () => {
+  const now = Date.parse('2026-12-25T12:00:00Z');
+  const officialFlat = {
+    id: 'official', uid: 'yuzhiqiang1993/a', author_key: 'yuzhiqiang1993', is_official: true,
+    downloads: 20, recent_downloads: 0, has_composer_pet: false, published_at: '2026-12-01T00:00:00Z',
+  };
+  const communityPet = {
+    id: 'pet', uid: 'alice/pet', author_key: 'alice', is_official: false,
+    downloads: 10, recent_downloads: 6, has_composer_pet: true, reactions: { likes: 2, favorites: 1 },
+    published_at: '2026-12-01T00:00:00Z',
+  };
+  expect(computeThemeHotScore(communityPet, now)).toBeGreaterThan(computeThemeHotScore(officialFlat, now));
+
+  const petOnly = filterThemes([officialFlat, communityPet], { ...DEFAULT_THEME_FILTERS, petOnly: true, sort: 'popular' }, 'zh-CN', new Map(), undefined, now);
+  expect(petOnly.map((t) => t.id)).toEqual(['pet']);
 });

@@ -436,6 +436,8 @@ type CommunityThemeContributor struct {
 	AvatarURL     string   `json:"avatar_url,omitempty"`
 	ThemeCount    int      `json:"theme_count"`
 	Downloads     int64    `json:"downloads,omitempty"`
+	Likes         int64    `json:"likes,omitempty"`
+	Favorites     int64    `json:"favorites,omitempty"`
 	Score         int64    `json:"score"`
 	Themes        []string `json:"themes"`
 }
@@ -463,12 +465,14 @@ type CommunityThemeItem struct {
 	AuthorGitHub     string                      `json:"author_github,omitempty"`
 	AuthorAvatar     string                      `json:"author_avatar,omitempty"`
 	AuthorRank       int                         `json:"author_rank,omitempty"`
+	IsOfficial       bool                        `json:"is_official,omitempty"`
 	Homepage         string                      `json:"homepage,omitempty"`
 	Repository       string                      `json:"repository,omitempty"`
 	Tags             []string                    `json:"tags,omitempty"`
 	HasLight         bool                        `json:"has_light"`
 	HasDark          bool                        `json:"has_dark"`
 	HasWallpaper     bool                        `json:"has_wallpaper"`
+	HasComposerPet   bool                        `json:"has_composer_pet,omitempty"`
 	InstalledInApp   bool                        `json:"installed_in_app"`
 	InstalledPackID  string                      `json:"installed_pack_id,omitempty"`
 	InstalledVersion string                      `json:"installed_version,omitempty"`
@@ -484,6 +488,9 @@ type CommunityThemeItem struct {
 	SHA256           string                      `json:"sha256,omitempty"`
 	SizeBytes        int64                       `json:"size_bytes,omitempty"`
 	Downloads        int64                       `json:"downloads,omitempty"`
+	RecentDownloads  int64                       `json:"recent_downloads,omitempty"`
+	PublishedAt      string                      `json:"published_at,omitempty"`
+	UpdatedAt        string                      `json:"updated_at,omitempty"`
 	Reactions        *ThemeReactionCounts        `json:"reactions,omitempty"`
 	I18n             map[string]ThemeLocaleEntry `json:"i18n,omitempty"`
 	SearchAliases    []string                    `json:"search_aliases,omitempty"`

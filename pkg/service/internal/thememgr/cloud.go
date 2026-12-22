@@ -65,6 +65,10 @@ func (s *Service) SetCommunityThemeReaction(uid, kind string, active bool) (mode
 				return *item.Reactions, nil
 			}
 			item.Reactions = &counts
+			communityCache.catalog.Contributors = themes.RecomputeCommunityContributors(
+				communityCache.catalog.Themes,
+				communityCache.catalog.Contributors,
+			)
 			break
 		}
 	}

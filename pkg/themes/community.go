@@ -71,6 +71,8 @@ type rawCommunityContributor struct {
 	AvatarURL     string   `json:"avatar_url"`
 	ThemeCount    int      `json:"theme_count"`
 	Downloads     int64    `json:"downloads"`
+	Likes         int64    `json:"likes"`
+	Favorites     int64    `json:"favorites"`
 	Score         int64    `json:"score"`
 	Themes        []string `json:"themes"`
 }
@@ -104,6 +106,7 @@ type rawCommunityThemeRow struct {
 	HasLight        bool                              `json:"has_light"`
 	HasDark         bool                              `json:"has_dark"`
 	HasWallpaper    bool                              `json:"has_wallpaper"`
+	HasComposerPet  bool                              `json:"has_composer_pet"`
 	CoverPath       string                            `json:"cover_path"`
 	CoverRendering  string                            `json:"cover_rendering"`
 	CoverBackground string                            `json:"cover_background"`
@@ -111,6 +114,9 @@ type rawCommunityThemeRow struct {
 	SHA256          string                            `json:"sha256"`
 	SizeBytes       int64                             `json:"size_bytes"`
 	Downloads       int64                             `json:"downloads"`
+	RecentDownloads int64                             `json:"recent_downloads"`
+	PublishedAt     string                            `json:"published_at"`
+	UpdatedAt       string                            `json:"updated_at"`
 	Variants        []rawCommunityVariantRow          `json:"variants"`
 }
 
@@ -210,14 +216,28 @@ func FetchCommunityRegistry(
 	contributors := resolveCommunityContributors(parsed.Contributors, items)
 	attachContributorRanks(items, contributors)
 	stats := fetchCommunityStats(ctx, transport, forceRefresh)
-	contributors = MergeCommunityThemeStats(items, contributors, stats.Themes)
+	reactionsApplied := false
 	if stats.Reactions != nil {
 		for i := range items {
 			counts := stats.Reactions[items[i].UID]
 			if counts.Likes >= 0 && counts.Favorites >= 0 && counts.Revision >= 0 {
 				items[i].Reactions = &counts
+				if counts.Likes > 0 || counts.Favorites > 0 {
+					reactionsApplied = true
+				}
 			}
 		}
+	}
+	if len(stats.RecentInstalls) > 0 {
+		for i := range items {
+			if recent := stats.RecentInstalls[NormalizeThemeUID(items[i].UID)]; recent > items[i].RecentDownloads {
+				items[i].RecentDownloads = recent
+			}
+		}
+	}
+	contributors = MergeCommunityThemeStats(items, contributors, stats.Themes)
+	if reactionsApplied {
+		contributors = RecomputeCommunityContributors(items, contributors)
 	}
 
 	return model.CommunityThemeCatalog{
@@ -397,12 +417,14 @@ func buildCommunityRecord(
 		AuthorURL:       authorURL,
 		AuthorGitHub:    authorGH,
 		AuthorAvatar:    authorAvatar,
+		IsOfficial:      isOfficialCommunityAuthor(authorKey, authorGH),
 		Homepage:        sanitizeExternalURL(row.Homepage),
 		Repository:      sanitizeExternalURL(row.Repository),
 		Tags:            cleanTagSlice(row.Tags),
 		HasLight:        row.HasLight,
 		HasDark:         row.HasDark,
 		HasWallpaper:    row.HasWallpaper,
+		HasComposerPet:  row.HasComposerPet,
 		CoverURL:        coverURL,
 		CoverFallback:   coverFallback,
 		CoverRendering:  normalizeRendering(row.CoverRendering),
@@ -412,6 +434,9 @@ func buildCommunityRecord(
 		SHA256:          strings.ToLower(strings.TrimSpace(row.SHA256)),
 		SizeBytes:       row.SizeBytes,
 		Downloads:       downloads,
+		RecentDownloads: max(0, row.RecentDownloads),
+		PublishedAt:     strings.TrimSpace(row.PublishedAt),
+		UpdatedAt:       strings.TrimSpace(row.UpdatedAt),
 		I18n:            CloneThemeI18n(i18n),
 		Variants:        variants,
 	}

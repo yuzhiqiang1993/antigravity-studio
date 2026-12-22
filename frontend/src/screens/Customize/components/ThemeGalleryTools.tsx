@@ -1,4 +1,4 @@
-import { ArrowUpCircle, Bookmark, ChevronLeft, ChevronRight, Flame, PackagePlus, ThumbsUp, X } from 'lucide-react';
+import { ArrowUpCircle, Bookmark, Cat, ChevronLeft, ChevronRight, Flame, PackagePlus, Sparkles, ThumbsUp, X } from 'lucide-react';
 import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioIconButton } from '../../../components/ui/StudioIconButton';
 import { StudioSegmented, type StudioSegmentedOption } from '../../../components/ui/StudioSegmented';
@@ -37,18 +37,22 @@ interface ThemeGalleryToolsProps extends ThemePagerProps {
   filters: ThemeFilters;
   hasFilter: boolean;
   hasReactions: boolean;
+  hasPets: boolean;
   batchMode: boolean;
   onChange: (patch: Partial<ThemeFilters>) => void;
   onReset: () => void;
 }
 
 export function ThemeGalleryTools({
-  view, filters, hasFilter, hasReactions, batchMode, onChange, onReset, range, onPage,
+  view, filters, hasFilter, hasReactions, hasPets, batchMode, onChange, onReset, range, onPage,
 }: ThemeGalleryToolsProps) {
   const { s, t } = useTranslation();
   const discover = view === 'discover';
   const sorts: StudioSegmentedOption<ThemeFilters['sort']>[] = discover
-    ? [{ value: 'popular', label: s.hostThemeSortPopular, icon: <Flame size={12} /> }]
+    ? [
+        { value: 'popular', label: s.hostThemeSortPopular, icon: <Flame size={12} /> },
+        { value: 'newest', label: s.hostThemeSortNewest, icon: <Sparkles size={12} /> },
+      ]
     : [
         { value: 'default', label: s.hostThemeSortDefault },
         { value: 'name', label: s.hostThemeSortName },
@@ -77,6 +81,13 @@ export function ThemeGalleryTools({
               aria-pressed={filters.status === 'updates'} icon={<ArrowUpCircle size={13} />}
               onClick={() => onChange({ status: filters.status === 'updates' ? 'all' : 'updates' })}>
               {s.hostThemeUpdateBadge}
+            </StudioButton>
+          )}
+          {discover && hasPets && (
+            <StudioButton size="xs" variant={filters.petOnly ? 'tonal' : 'text'}
+              aria-pressed={filters.petOnly} icon={<Cat size={13} />}
+              onClick={() => onChange({ petOnly: !filters.petOnly })}>
+              {s.hostThemeFilterPet}
             </StudioButton>
           )}
           {discover && (

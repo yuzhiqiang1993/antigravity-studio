@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowUpCircle, ArrowUpRight, Check, Download, SlidersHorizontal } from 'lucide-react';
+import { ArrowUpCircle, ArrowUpRight, Cat, Check, Download, SlidersHorizontal, Sparkles } from 'lucide-react';
 import type { CommunityThemeItem } from '../../../types';
 import { useTranslation } from '../../../i18n';
 import { StudioButton } from '../../../components/ui/StudioButton';
+import { isNewCommunityTheme } from '../../../domain/theme/gallery';
 import { resolveLocalizedThemeText } from '../../../domain/theme/locale';
 import { parseHexColor, relativeLuminance } from '../../../theme/colorMath';
 import { formatCompactCount } from './AuthorAvatar';
@@ -137,9 +138,10 @@ function CommunityCoverBadges({
   selected?: boolean;
 }) {
   const { s } = useTranslation();
+  const isNew = isNewCommunityTheme(item);
   return (
     <>
-      {selectionMode && (
+      {selectionMode ? (
         <div className="pointer-events-none absolute top-2.5 left-3">
           <span
             className={
@@ -151,7 +153,28 @@ function CommunityCoverBadges({
             {selected && <Check size={13} strokeWidth={3} />}
           </span>
         </div>
-      )}
+      ) : (isNew || item.has_composer_pet) ? (
+        <div className="pointer-events-none absolute top-2.5 left-3 flex items-center gap-1.5">
+          {isNew && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-teal-600/92 px-2 py-0.5 text-[10.5px] font-semibold text-white shadow-2xs backdrop-blur-xs">
+              <Sparkles size={10} />
+              {s.hostThemeBadgeNew}
+            </span>
+          )}
+          {item.has_composer_pet && (
+            <span
+              className={
+                lightCover
+                  ? 'inline-flex items-center gap-1 rounded-full border border-black/10 bg-white/78 px-2 py-0.5 text-[10.5px] font-medium text-slate-800 backdrop-blur-xs'
+                  : 'inline-flex items-center gap-1 rounded-full bg-black/52 px-2 py-0.5 text-[10.5px] font-medium text-white/95 backdrop-blur-xs'
+              }
+            >
+              <Cat size={10} />
+              {s.hostThemeBadgePet}
+            </span>
+          )}
+        </div>
+      ) : null}
       <div className="absolute top-2.5 right-3 flex items-center gap-1.5">
         {item.has_update ? (
           <span

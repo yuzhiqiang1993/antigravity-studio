@@ -12,6 +12,7 @@ import { StudioApi } from '../../../../ipc/bindings';
 import { notify } from '../../../../stores/useNotificationStore';
 import { uniqueThemeName, useThemeWorkbenchStore, type ThemeDraftSnapshot } from '../../../../stores/useThemeWorkbenchStore';
 import { resolveLocalizedThemeText } from '../../../../domain/theme/locale';
+import { THEMES_SUBMIT_URL } from '../../../../domain/update/projectLinks';
 import {
   buildPairedVariant,
   createBlankDraftSnapshot,
@@ -375,7 +376,14 @@ function useWorkbenchSaveActions(setBusyKey: (k: string | null) => void) {
       } else if (action === 'install' || action === 'update') {
         notify.success(action === 'update' ? s.hostThemeUpdateSuccess : s.hostThemeInstallSuccess);
       } else {
-        notify.success(s.hostThemeSaveSuccess);
+        const submitUrl = st.communityCatalog?.submit_url || THEMES_SUBMIT_URL;
+        notify.success(s.hostThemeSaveSuccess, 6500, {
+          label: s.hostThemeSubmitToastAction,
+          onClick: () => {
+            if (isMyGo()) void StudioApi.openExternalURL(submitUrl).catch(() => {});
+            else window.open(submitUrl, '_blank', 'noopener,noreferrer');
+          },
+        });
       }
     } catch (err) {
       const error = readError(err);

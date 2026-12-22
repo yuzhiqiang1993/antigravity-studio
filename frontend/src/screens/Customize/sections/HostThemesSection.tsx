@@ -133,9 +133,15 @@ function useHostThemesState() {
   const communityThemes = useMemo(() => communityCatalog?.themes ?? [], [communityCatalog]);
   const communityByInstalled = useMemo(() => buildCommunityByInstalledPack(communityThemes), [communityThemes]);
   const hasReactions = communityThemes.some((item) => item.reactions);
+  const hasPets = communityThemes.some((item) => item.has_composer_pet);
   const filters = useMemo<ThemeFilters>(() => {
-    if (view === 'discover' && (!hasReactions || selectedFilters.sort === 'default' || selectedFilters.sort === 'name')) {
-      return { ...selectedFilters, sort: 'popular' };
+    if (view === 'discover') {
+      if (selectedFilters.sort === 'default' || selectedFilters.sort === 'name') {
+        return { ...selectedFilters, sort: 'popular' };
+      }
+      if (!hasReactions && (selectedFilters.sort === 'likes' || selectedFilters.sort === 'favorites')) {
+        return { ...selectedFilters, sort: 'popular' };
+      }
     }
     return selectedFilters;
   }, [view, selectedFilters, hasReactions]);
@@ -177,15 +183,15 @@ function useHostThemesState() {
 
   return {
     catalog, catalogLoading, communityCatalog, communityLoading, fetchCatalog, fetchCommunityCatalog,
-    view, filters, hasReactions, range, galleryRef, changePage, changeFilters,
+    view, filters, hasReactions, hasPets, range, galleryRef, changePage, changeFilters,
     hasFilter: Boolean(filters.query.trim() || filters.author || filters.status !== 'all'
-      || filters.liked || filters.saved),
+      || filters.liked || filters.saved || filters.petOnly),
     installedPlugins, legacyLocalPacks, communityThemes, communityByInstalled, visiblePacks, visibleCommunity,
     setView: (next: ThemeView) => {
       userTouchedViewRef.current = true;
       if (next !== view) {
         setView(next);
-        changeFilters({ author: null, status: 'all', sort: 'default' });
+        changeFilters({ author: null, status: 'all', petOnly: false, sort: 'default' });
       }
       if (next === 'discover' && !communityLoading && (communityCatalog === null || Boolean(communityCatalog.error))) {
         void fetchCommunityCatalog(Boolean(communityCatalog?.error));
@@ -251,6 +257,8 @@ function HostThemesGalleryBody({
         contributors={st.communityCatalog?.contributors ?? []}
         selectedAuthorId={st.filters.author}
         submitUrl={submitUrl}
+        showSubmitInvite={!st.hasFilter && st.range.page === st.range.pages}
+        isDark={isDark}
         hasAnyCommunity={st.communityThemes.length > 0}
         loading={st.communityLoading}
         errorMsg={st.communityCatalog?.error || ''}
@@ -396,6 +404,7 @@ export const HostThemesSection: React.FC<{ controller: ThemeWorkbenchController 
         filters={st.filters}
         hasFilter={st.hasFilter}
         hasReactions={st.hasReactions}
+        hasPets={st.hasPets}
         batchMode={batch.batchMode}
         onChange={st.changeFilters}
         onReset={st.resetFilters}
