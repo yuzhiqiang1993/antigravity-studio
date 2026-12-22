@@ -18,68 +18,8 @@ import (
 // errSwitchProcessUncertain 只标记切号扫描跳过的候选；扫描失败仍是硬控制错误。
 var errSwitchProcessUncertain = errors.New("切号扫描跳过无法安全控制的进程")
 
-// HostProcessController 进程生命周期控制契约
-type HostProcessController interface {
-	GracefulTerminate(ctx context.Context, pid int) error
-	ForceKillTree(ctx context.Context, pid int) error
-}
-
-type ProcessController struct{}
-
-func NewProcessController() *ProcessController {
-	return &ProcessController{}
-}
-
-// GracefulTerminate 第一阶段：尝试优雅退出目标进程，并在 3 秒内轮询检测
-func (p *ProcessController) GracefulTerminate(ctx context.Context, pid int) error {
-	if pid <= 0 {
-		return fmt.Errorf("invalid pid: %d", pid)
-	}
-	if err := sendGracefulSignal(ctx, pid); err != nil {
-		return fmt.Errorf("graceful terminate signal failed: %w", err)
-	}
-
-	ticker := time.NewTicker(200 * time.Millisecond)
-	defer ticker.Stop()
-	timeout := time.After(3 * time.Second)
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-timeout:
-			if checkPidAlive(pid) {
-				return fmt.Errorf("pid %d did not terminate gracefully within 3 seconds", pid)
-			}
-			return nil
-		case <-ticker.C:
-			if !checkPidAlive(pid) {
-				return nil
-			}
-		}
-	}
-}
-
-// ForceKillTree 第二阶段：超时未退出的情况下强制杀死整棵进程树
-func (p *ProcessController) ForceKillTree(ctx context.Context, pid int) error {
-	if pid <= 0 {
-		return fmt.Errorf("invalid pid: %d", pid)
-	}
-	return forceKillProcessTree(ctx, pid)
-}
-
-// ProcessState 表示目标 PID 的跨平台存活探测状态。
-type ProcessState uint8
-
-const (
-	ProcessStateUnknown ProcessState = iota
-	ProcessStateAlive
-	ProcessStateExited
-)
-
-func checkPidAlive(pid int) bool {
-	// Unknown (including access denied) must never be interpreted as confirmed exit.
-	return pid > 0 && InspectProcessStatus(int64(pid)) != ProcessStateExited
-}
+// errControlProcessIdentityChanged 标记目标 PID 已被新进程复用（原目标进程已退出）。
+var errControlProcessIdentityChanged = errors.New("进程身份已改变")
 
 // ProcessManager 提供跨平台的宿主进程启动、终止与重启控制
 type ProcessManager struct {
@@ -149,7 +89,7 @@ func (p *ProcessManager) ControlHostProcessContext(ctx context.Context, hostType
 		result.Message = fmt.Sprintf("%s 已关闭", HostTypeLabel(hostType))
 
 	case "restart":
-		_, _ = p.terminateSwitchHostContext(ctx, hostType)
+		_, _ = p.terminateHostWithResultContext(ctx, hostType)
 		err := p.launchHostContext(ctx, hostType)
 		if err != nil {
 			result.Message = err.Error()
@@ -284,9 +224,17 @@ func (p *ProcessManager) terminateSwitchHostContext(parent context.Context, host
 	return p.terminateHostProcessesContext(parent, hostType, true)
 }
 
+func (p *ProcessManager) effectiveController() HostProcessController {
+	if p.controller != nil {
+		return p.controller
+	}
+	return NewProcessController()
+}
+
 func (p *ProcessManager) terminateHostProcessesContext(parent context.Context, hostType model.HostType, switchOnly bool) (bool, error) {
-	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 12*time.Second)
 	defer cancel()
+	controller := p.effectiveController()
 	processes, scanErr := p.findControlHostProcessesContext(ctx, hostType, switchOnly)
 	if scanErr != nil && !errors.Is(scanErr, errSwitchProcessUncertain) && len(processes) == 0 {
 		return false, scanErr
@@ -295,16 +243,53 @@ func (p *ProcessManager) terminateHostProcessesContext(parent context.Context, h
 		if switchOnly {
 			return false, scanErr
 		}
+		if canonicalHostType(hostType) == model.HostTypeApp {
+			return p.terminateAppOrphansContext(ctx, controller)
+		}
 		return false, nil
 	}
 
-	controller := p.controller
-	if controller == nil {
-		controller = NewProcessController()
+	waitPIDs, failures := p.terminateMatchedProcesses(ctx, controller, processes, switchOnly)
+	if err := errors.Join(failures...); err != nil {
+		return false, err
 	}
+	if len(waitPIDs) > 0 {
+		if err := waitHostProcessesExited(ctx, waitPIDs); err != nil {
+			return false, err
+		}
+	}
+	remaining, err := p.findControlHostProcessesContext(ctx, hostType, switchOnly)
+	if switchOnly && len(waitPIDs) > 0 && scanErr == nil && len(remaining) == 0 && errors.Is(err, errSwitchProcessUncertain) {
+		remaining, err = p.waitHostLanguageServerSettled(ctx, hostType)
+	}
+	if switchOnly {
+		if err != nil && !errors.Is(err, errSwitchProcessUncertain) {
+			return false, errors.Join(scanErr, err)
+		}
+		if len(remaining) > 0 {
+			return false, fmt.Errorf("%s 进程 PID %d 仍在运行，无法确认已关闭", HostTypeLabel(hostType), remaining[0].PID)
+		}
+		return true, errors.Join(scanErr, err)
+	}
+	if live, ok := p.firstConfirmedRemainingProcess(remaining); ok {
+		return false, fmt.Errorf("%s 进程 PID %d 仍在运行，无法确认已关闭", HostTypeLabel(hostType), live.PID)
+	}
+	if canonicalHostType(hostType) == model.HostTypeApp {
+		if _, orphanErr := p.terminateAppOrphansContext(ctx, controller); orphanErr != nil {
+			return false, orphanErr
+		}
+	}
+	return true, nil
+}
 
+func (p *ProcessManager) terminateMatchedProcesses(
+	ctx context.Context,
+	controller HostProcessController,
+	processes []ProcessSnapshot,
+	switchOnly bool,
+) ([]int, []error) {
 	var failures []error
-	var pids []int
+	var waitPIDs []int
 	for _, process := range processes {
 		pid := process.PID
 		if err := p.verifyControlProcess(process); err != nil {
@@ -316,7 +301,6 @@ func (p *ProcessManager) terminateHostProcessesContext(parent context.Context, h
 			}
 			continue
 		}
-		pids = append(pids, pid)
 		if err := controller.GracefulTerminate(ctx, pid); err != nil {
 			if ctx.Err() != nil {
 				failures = append(failures, errors.Join(err, ctx.Err()))
@@ -333,31 +317,12 @@ func (p *ProcessManager) terminateHostProcessesContext(parent context.Context, h
 			}
 			if killErr := controller.ForceKillTree(ctx, pid); killErr != nil && checkPidAlive(pid) {
 				failures = append(failures, errors.Join(err, killErr))
+				continue
 			}
 		}
+		waitPIDs = append(waitPIDs, pid)
 	}
-	if err := errors.Join(failures...); err != nil {
-		return false, err
-	}
-	if len(pids) > 0 {
-		if err := waitHostProcessesExited(ctx, pids); err != nil && switchOnly {
-			return false, err
-		}
-	}
-	remaining, err := p.findControlHostProcessesContext(ctx, hostType, switchOnly)
-	if switchOnly && len(pids) > 0 && scanErr == nil && len(remaining) == 0 && errors.Is(err, errSwitchProcessUncertain) {
-		remaining, err = p.waitHostLanguageServerSettled(ctx, hostType)
-	}
-	if switchOnly {
-		if err != nil && !errors.Is(err, errSwitchProcessUncertain) {
-			return false, errors.Join(scanErr, err)
-		}
-		if len(remaining) > 0 {
-			return false, fmt.Errorf("%s 进程 PID %d 仍在运行，无法确认已关闭", HostTypeLabel(hostType), remaining[0].PID)
-		}
-		return true, errors.Join(scanErr, err)
-	}
-	return true, nil
+	return waitPIDs, failures
 }
 
 func (p *ProcessManager) waitHostLanguageServerSettled(parent context.Context, hostType model.HostType) ([]ProcessSnapshot, error) {
@@ -392,7 +357,7 @@ func (p *ProcessManager) verifyControlProcess(s ProcessSnapshot) error {
 		pathsMatch = strings.EqualFold(strings.ReplaceAll(identity.path, `\`, "/"), strings.ReplaceAll(s.executablePath, `\`, "/"))
 	}
 	if identity.start != s.startTime || !pathsMatch {
-		return fmt.Errorf("进程 PID %d 身份已改变，拒绝终止", s.PID)
+		return fmt.Errorf("进程 PID %d %w，拒绝终止", s.PID, errControlProcessIdentityChanged)
 	}
 	return nil
 }

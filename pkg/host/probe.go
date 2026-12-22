@@ -226,7 +226,7 @@ func enrichDarwinProcesses(snapshots []ProcessSnapshot, before map[int]processId
 	}
 	selected := make(map[int]bool)
 	for _, s := range snapshots {
-		if !isLanguageServerProcess(s) {
+		if !isLanguageServerProcess(s) && !isAppBundleOrphanHelper(s) {
 			if _, ok := ClassifyHost(s); !ok {
 				matched := false
 				for _, executable := range candidates {
@@ -520,6 +520,9 @@ func ClassifyHost(s ProcessSnapshot) (model.HostType, bool) {
 	case "antigravity ide", "antigravity-ide", "antigravity_ide":
 		return model.HostTypeIDE, true
 	case "antigravity", "antigravity app":
+		if isThirdPartyAntigravityACP(exec, s.CommandLine) {
+			return "", false
+		}
 		return model.HostTypeApp, true
 
 	}
