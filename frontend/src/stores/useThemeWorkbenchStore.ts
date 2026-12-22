@@ -3,6 +3,7 @@ import { isDarkMode } from '../theme/applyTheme';
 import { translateMessage } from '../i18n/lookup';
 import { useThemeStore } from './useThemeStore';
 import type { ThemeMark, ThemeMarks } from '../domain/theme/gallery';
+import { readCommunitySnapshot, writeCommunitySnapshot } from '../domain/theme/communityCache';
 import type {
   CommunityThemeCatalog,
   EditableThemePack,
@@ -35,6 +36,9 @@ interface ThemeWorkbenchState {
   catalogLoading: boolean;
   communityCatalog: CommunityThemeCatalog | null;
   communityLoading: boolean;
+  communityRefreshing: boolean;
+  communityFetchedAt: number;
+  communityHydratedFromSnapshot: boolean;
   themeMarks: ThemeMarks;
   toggleThemeMark: (key: string, mark: ThemeMark) => boolean;
   isOpen: boolean;
@@ -48,8 +52,9 @@ interface ThemeWorkbenchState {
   stageShowWallpaper: boolean;
   fullscreenPreview: boolean;
 
-  fetchCatalog: (options?: { syncCommunity?: boolean }) => Promise<ThemeCatalogSnapshot | null>;
+  fetchCatalog: (options?: { syncCommunity?: boolean; silent?: boolean }) => Promise<ThemeCatalogSnapshot | null>;
   refreshCatalogIfLoaded: () => Promise<void>;
+  hydrateCommunitySnapshot: (language: string) => boolean;
   fetchCommunityCatalog: (force?: boolean) => Promise<CommunityThemeCatalog | null>;
   refreshCommunityIfLoaded: () => Promise<void>;
   openWithPack: (pack: EditableThemePack, preferredMode?: string) => void;
@@ -331,9 +336,10 @@ async function runFetchCatalog(
   set: (partial: Partial<ThemeWorkbenchState>) => void,
   get: () => ThemeWorkbenchState,
   syncCommunity = true,
+  silent = false,
 ): Promise<ThemeCatalogSnapshot | null> {
   const token = catalogGuard.next();
-  set({ catalogLoading: true });
+  if (!silent || get().catalog === null) set({ catalogLoading: true });
   try {
     const snapshot = await StudioApi.listThemes();
     if (!catalogGuard.isCurrent(token)) return get().catalog;
@@ -360,7 +366,11 @@ async function runFetchCommunityCatalog(
     return inFlightCommunity.promise;
   }
   const token = communityGuard.next();
-  set({ communityLoading: true });
+  const hasExisting = (get().communityCatalog?.themes.length ?? 0) > 0;
+  set({
+    communityLoading: !hasExisting,
+    communityRefreshing: true,
+  });
   const reqPromise = (async () => {
     try {
       const snapshot = await StudioApi.listCommunityThemes(force);
@@ -371,7 +381,16 @@ async function runFetchCommunityCatalog(
         return newer && newer.revision > (item.reactions?.revision ?? -1) ? { ...item, reactions: newer } : item;
       });
       const communityCatalog = { ...snapshot, themes };
-      set({ communityCatalog, communityLoading: false });
+      set({
+        communityCatalog,
+        communityLoading: false,
+        communityRefreshing: false,
+        communityFetchedAt: snapshot.error ? get().communityFetchedAt : Date.now(),
+        communityHydratedFromSnapshot: false,
+      });
+      if (!snapshot.error && themes.length > 0) {
+        writeCommunitySnapshot(useThemeStore.getState().language, communityCatalog);
+      }
       const marks = get().themeMarks;
       for (const item of themes) {
         if (!item.uid || !item.reactions) continue;
@@ -383,7 +402,7 @@ async function runFetchCommunityCatalog(
     } catch (err) {
       if (!communityGuard.isCurrent(token)) return get().communityCatalog;
       console.error('[useThemeWorkbenchStore] listCommunityThemes failed:', err);
-      set({ communityLoading: false });
+      set({ communityLoading: false, communityRefreshing: false });
       return null;
     } finally {
       if (inFlightCommunity?.token === token) {
@@ -400,13 +419,26 @@ export const useThemeWorkbenchStore = create<ThemeWorkbenchState>((set, get) => 
   catalogLoading: false,
   communityCatalog: null,
   communityLoading: false,
+  communityRefreshing: false,
+  communityFetchedAt: 0,
+  communityHydratedFromSnapshot: false,
   ...INITIAL_WORKBENCH_FIELDS,
   themeMarks: readThemeMarks(),
   toggleThemeMark,
 
-  fetchCatalog: (options) => runFetchCatalog(set, get, options?.syncCommunity ?? true),
+  fetchCatalog: (options) => runFetchCatalog(set, get, options?.syncCommunity ?? true, options?.silent ?? false),
   refreshCatalogIfLoaded: async () => {
-    if (get().catalog !== null) await runFetchCatalog(set, get, true);
+    if (get().catalog !== null) await runFetchCatalog(set, get, true, true);
+  },
+  hydrateCommunitySnapshot: (language) => {
+    if (get().communityCatalog !== null) return false;
+    const cached = readCommunitySnapshot(language);
+    if (!cached) return false;
+    set({
+      communityCatalog: cached.catalog,
+      communityHydratedFromSnapshot: true,
+    });
+    return true;
   },
   fetchCommunityCatalog: (force = false) => runFetchCommunityCatalog(set, get, force),
   refreshCommunityIfLoaded: async () => {

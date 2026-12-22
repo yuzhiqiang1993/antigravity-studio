@@ -8,6 +8,7 @@ import {
   themeMarkKey,
   themePage,
 } from '../src/domain/theme/gallery';
+import { readCommunitySnapshot, writeCommunitySnapshot } from '../src/domain/theme/communityCache';
 
 test('广场先对整个目录组合筛选与排序，末页缩短后回到有效页', () => {
   const themes = Array.from({ length: 125 }, (_, i) => ({
@@ -218,4 +219,36 @@ test('综合热度计入近期安装、互动宠物与社区加权，且支持�
   expect(formatThemeUpdatedDate({ updated_at: '2026-12-21T08:48:19.000Z', published_at: '2026-12-20T00:00:00.000Z' })).toBe('2026-12-21');
   expect(formatThemeUpdatedDate({ published_at: '2026-12-20T08:48:58.000Z' })).toBe('2026-12-20');
   expect(formatThemeUpdatedDate({})).toBe('');
+});
+
+test('社区主题快照按语种隔离、忽略错误态与空列表，并支持过期淘汰', () => {
+  const original = globalThis.window;
+  const mem = new Map();
+  globalThis.window = {
+    localStorage: {
+      getItem: (k) => mem.get(k) ?? null,
+      setItem: (k, v) => mem.set(k, v),
+    },
+  };
+  try {
+    const now = Date.parse('2026-12-22T12:00:00Z');
+    const sample = {
+      repository: 'https://github.com/yuzhiqiang1993/antigravity-themes',
+      submit_url: '',
+      contributors: [],
+      themes: [{ id: 'octo', uid: 'yuzhiqiang1993/antigravity-studio', display_name: '小章爱划水', variants: [] }],
+    };
+    writeCommunitySnapshot('zh-CN', { ...sample, error: 'timeout' }, now);
+    expect(readCommunitySnapshot('zh-CN', now)).toBeNull();
+
+    writeCommunitySnapshot('zh-CN', sample, now);
+    const hit = readCommunitySnapshot('zh-CN', now + 60_000);
+    expect(hit?.catalog.from_cache).toBe(true);
+    expect(hit?.catalog.themes).toHaveLength(1);
+    expect(readCommunitySnapshot('en-US', now + 60_000)).toBeNull();
+    expect(readCommunitySnapshot('zh-CN', now + 8 * 24 * 60 * 60 * 1000)).toBeNull();
+  } finally {
+    if (original === undefined) delete globalThis.window;
+    else globalThis.window = original;
+  }
 });

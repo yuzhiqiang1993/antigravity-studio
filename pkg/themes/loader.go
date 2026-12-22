@@ -58,8 +58,17 @@ type loadedPack struct {
 	warnings []string
 }
 
-// ScanRoot 扫描某个主题根目录（Studio themes 目录或 Antigravity plugins 目录），仅返回包含有效主题的包摘要。
+// ScanRoot 扫描某个主题根目录（Studio themes 目录或 Antigravity plugins 目录），仅返回包含有效主题的包摘要（含内联封面）。
 func ScanRoot(rootDir, source string) ([]model.ThemePackSummary, []string) {
+	return scanRoot(rootDir, source, true)
+}
+
+// ScanRootMetadata 仅解析主题包清单与变体元数据，跳过壁纸文件读取与封面 base64 编码，供安装态匹配与宠物检测高频复用。
+func ScanRootMetadata(rootDir, source string) ([]model.ThemePackSummary, []string) {
+	return scanRoot(rootDir, source, false)
+}
+
+func scanRoot(rootDir, source string, includeAssets bool) ([]model.ThemePackSummary, []string) {
 	entries, err := os.ReadDir(rootDir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -84,7 +93,7 @@ func ScanRoot(rootDir, source string) ([]model.ThemePackSummary, []string) {
 		if tfi, err := os.Stat(themesDir); err != nil || !tfi.IsDir() {
 			continue
 		}
-		loaded, loadErr := loadPackDirectory(packDir, source, name)
+		loaded, loadErr := loadPackDirectoryWithOptions(packDir, source, name, includeAssets)
 		if loadErr != nil {
 			warnings = append(warnings, fmt.Sprintf("%s: %v", name, loadErr))
 			continue
@@ -233,6 +242,10 @@ func selectVariant(variants []parsedVariant, label, id, resolvedMode string) par
 }
 
 func loadPackDirectory(packDir, source, packID string) (loadedPack, error) {
+	return loadPackDirectoryWithOptions(packDir, source, packID, true)
+}
+
+func loadPackDirectoryWithOptions(packDir, source, packID string, includeAssets bool) (loadedPack, error) {
 	manifest, warnings, err := readManifest(packDir, packID)
 	if err != nil {
 		return loadedPack{}, err
@@ -262,7 +275,7 @@ func loadPackDirectory(packDir, source, packID string) (loadedPack, error) {
 			warnings = append(warnings, fmt.Sprintf("主题文件超过 %d 个上限，已忽略多余文件", MaxThemesPerPack))
 			break
 		}
-		parsed, fileWarnings, parseErr := readThemeFile(packDir, filepath.Join(themesDir, name), name)
+		parsed, fileWarnings, parseErr := readThemeFile(packDir, filepath.Join(themesDir, name), name, includeAssets)
 		warnings = append(warnings, fileWarnings...)
 		if parseErr != nil {
 			warnings = append(warnings, fmt.Sprintf("%s: %v", name, parseErr))
@@ -282,7 +295,9 @@ func loadPackDirectory(packDir, source, packID string) (loadedPack, error) {
 	})
 
 	summary := buildPackSummary(packDir, source, packID, manifest, variants)
-	attachInlineCover(&summary, variants)
+	if includeAssets {
+		attachInlineCover(&summary, variants)
+	}
 	if source == model.ThemeSourcePack || (source == model.ThemeSourceAntigravityPlugin && IsPureThemePluginDir(packDir)) {
 		summary.CanUninstall = true
 	}
@@ -354,7 +369,7 @@ func readManifest(packDir, fallbackID string) (model.ThemePackManifest, []string
 	return manifest, warnings, nil
 }
 
-func readThemeFile(packDir, filePath, fileName string) (parsedVariant, []string, error) {
+func readThemeFile(packDir, filePath, fileName string, validateAssets bool) (parsedVariant, []string, error) {
 	info, err := os.Stat(filePath)
 	if err != nil {
 		return parsedVariant{}, nil, err
@@ -394,7 +409,11 @@ func readThemeFile(packDir, filePath, fileName string) (parsedVariant, []string,
 	wallpaperRendering := "auto"
 	wallpaperOpacity := 1.0
 	if spec != nil && strings.TrimSpace(spec.Src) != "" {
-		if _, _, wpErr := ValidateWallpaperFile(packDir, spec.Src); wpErr != nil {
+		if !validateAssets {
+			wallpaperSrc = strings.TrimSpace(spec.Src)
+			wallpaperRendering = normalizeRendering(spec.Rendering)
+			wallpaperOpacity = clampOpacity(spec.Opacity, 1.0)
+		} else if _, _, wpErr := ValidateWallpaperFile(packDir, spec.Src); wpErr != nil {
 			warnings = append(warnings, fmt.Sprintf("%s 壁纸已忽略: %v", fileName, wpErr))
 		} else {
 			wallpaperSrc = strings.TrimSpace(spec.Src)

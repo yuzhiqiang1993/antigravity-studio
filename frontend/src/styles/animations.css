@@ -94,6 +94,23 @@
   animation: studio-card-enter 240ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
+/* 主题画廊卡片错峰轻浮入场（短促克制，单卡错峰 18ms） */
+@keyframes studio-gallery-item-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.studio-gallery-item-enter {
+  animation: studio-gallery-item-enter 210ms cubic-bezier(0.2, 0, 0, 1) both;
+  animation-delay: calc(var(--stagger-i, 0) * 18ms);
+}
+
 /* 卡片视图/模型模式切换时内容的平滑交叉淡入 */
 @keyframes studio-card-content-fade {
   from { opacity: 0.35; }
@@ -240,6 +257,7 @@ html[data-page-hidden="true"] *::after {
   .studio-model-status-pulse,
   .studio-card-flash,
   .studio-card-enter,
+  .studio-gallery-item-enter,
   .studio-navigation-enter {
     animation: none;
   }

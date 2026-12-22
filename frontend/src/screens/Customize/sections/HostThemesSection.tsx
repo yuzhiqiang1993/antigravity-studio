@@ -3,8 +3,10 @@ import { Compass, Plus } from 'lucide-react';
 import type { CommunityThemeItem, ThemePackSummary } from '../../../types';
 import { useTranslation } from '../../../i18n';
 import { useIsDarkTheme } from '../../../hooks/useIsDarkTheme';
+import { useReducedMotion } from '../../../hooks/useReducedMotion';
 import { notify } from '../../../stores/useNotificationStore';
 import { useThemeWorkbenchStore } from '../../../stores/useThemeWorkbenchStore';
+import { useTabContentTransition } from '../../../components/motion/motionPrimitives';
 import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioInlineAlert } from '../../../components/ui/StudioInlineAlert';
 import { resolveLocalizedThemeText } from '../../../domain/theme/locale';
@@ -18,6 +20,9 @@ import { packBatchKey, useThemeBatchSelection } from '../hooks/useThemeBatchSele
 import { DiscoverThemesView } from './CommunityThemesSection';
 import type { ThemeWorkbenchController } from '../workbench/hooks/useThemeWorkbench';
 
+const THEME_VIEW_ORDER: readonly ThemeView[] = ['discover', 'installed', 'local'];
+const COMMUNITY_SWR_STALE_MS = 3 * 60 * 1000;
+
 function PackGridView({
   packs,
   communityByInstalled,
@@ -25,6 +30,7 @@ function PackGridView({
   isInstalledTab,
   hasFilter,
   isDark,
+  motionKey,
   batchMode,
   selectedKeys,
   controller,
@@ -38,6 +44,7 @@ function PackGridView({
   isInstalledTab: boolean;
   hasFilter: boolean;
   isDark: boolean;
+  motionKey: string;
   batchMode: boolean;
   selectedKeys: Set<string>;
   controller: ThemeWorkbenchController;
@@ -49,32 +56,38 @@ function PackGridView({
 
   if (packs.length > 0) {
     return (
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,308px),1fr))] gap-4">
-        {packs.map((pack) => {
+      <div key={motionKey} className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,308px),1fr))] gap-4">
+        {packs.map((pack, idx) => {
           const matchedCommunity = isInstalledTab ? communityByInstalled.get(pack.pack_id.toLowerCase()) : undefined;
           const selKey = packBatchKey(pack);
           const { displayName } = resolveLocalizedThemeText(pack, language, pack.pack_id);
           return (
-            <HostThemeCard
+            <div
               key={selKey}
-              pack={pack}
-              communityUpdate={matchedCommunity}
-              busyKey={controller.busyKey}
-              selectionMode={batchMode}
-              selected={selectedKeys.has(selKey)}
-              selectionDisabled={!pack.can_uninstall}
-              onToggleSelect={() => onToggleSelect(selKey)}
-              onPreview={(p) => void controller.openPackInWorkbench(p)}
-              onInstallToHost={(p) => void controller.installPackToHost(p)}
-              onActivateHostTheme={(p, mode) =>
-                void controller.activateHostTheme(p.source, p.pack_id, displayName, mode)
-              }
-              onUpdateFromCommunity={(item) => void controller.installCommunityTheme(item)}
-              onExportArchive={(p) => void controller.exportPackArchive(p)}
-              onRevealDir={controller.revealDirectory}
-              onUninstall={controller.uninstallHostTheme}
-              onOpenExternal={controller.openExternalUrl}
-            />
+              className="studio-gallery-item-enter flex flex-col"
+              style={{ '--stagger-i': Math.min(idx, 11) } as React.CSSProperties}
+            >
+              <HostThemeCard
+                pack={pack}
+                communityUpdate={matchedCommunity}
+                busyKey={controller.busyKey}
+                eager={idx < 6}
+                selectionMode={batchMode}
+                selected={selectedKeys.has(selKey)}
+                selectionDisabled={!pack.can_uninstall}
+                onToggleSelect={() => onToggleSelect(selKey)}
+                onPreview={(p) => void controller.openPackInWorkbench(p)}
+                onInstallToHost={(p) => void controller.installPackToHost(p)}
+                onActivateHostTheme={(p, mode) =>
+                  void controller.activateHostTheme(p.source, p.pack_id, displayName, mode)
+                }
+                onUpdateFromCommunity={(item) => void controller.installCommunityTheme(item)}
+                onExportArchive={(p) => void controller.exportPackArchive(p)}
+                onRevealDir={controller.revealDirectory}
+                onUninstall={controller.uninstallHostTheme}
+                onOpenExternal={controller.openExternalUrl}
+              />
+            </div>
           );
         })}
       </div>
@@ -109,23 +122,39 @@ function PackGridView({
   );
 }
 
+/** 冷启动优先从本地快照秒开渲染，随后静默后台同步最新统计与安装态；超过 SWR 窗口时温和回刷。 */
+function useCommunityCatalogSWR(language: string) {
+  useEffect(() => {
+    const store = useThemeWorkbenchStore.getState();
+    if (store.communityCatalog === null) {
+      store.hydrateCommunitySnapshot(language);
+      void store.fetchCommunityCatalog(false);
+      return;
+    }
+    const stale = store.communityHydratedFromSnapshot
+      || (store.communityFetchedAt > 0 && Date.now() - store.communityFetchedAt > COMMUNITY_SWR_STALE_MS);
+    if (stale && !store.communityRefreshing) {
+      void store.fetchCommunityCatalog(false);
+    }
+  }, [language]);
+}
+
 function useHostThemesState() {
   const catalog = useThemeWorkbenchStore((st) => st.catalog);
   const catalogLoading = useThemeWorkbenchStore((st) => st.catalogLoading);
   const communityCatalog = useThemeWorkbenchStore((st) => st.communityCatalog);
   const communityLoading = useThemeWorkbenchStore((st) => st.communityLoading);
+  const communityRefreshing = useThemeWorkbenchStore((st) => st.communityRefreshing);
   const fetchCatalog = useThemeWorkbenchStore((st) => st.fetchCatalog);
   const fetchCommunityCatalog = useThemeWorkbenchStore((st) => st.fetchCommunityCatalog);
 
   const { language } = useTranslation();
+  const reducedMotion = useReducedMotion();
   const [view, setView] = useState<ThemeView>('discover');
   const [selectedFilters, setFilters] = useState(DEFAULT_THEME_FILTERS);
   const [page, setPage] = useState(1);
   const galleryRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (communityCatalog === null) void fetchCommunityCatalog(false);
-  }, [communityCatalog, fetchCommunityCatalog]);
+  useCommunityCatalogSWR(language);
 
   const installedPlugins = useMemo(() => catalog?.packs?.filter((p) => p.source === 'antigravity_plugin') ?? [], [catalog]);
   const installedByPackId = useMemo(
@@ -173,16 +202,17 @@ function useHostThemesState() {
 
   const changePage = (next: number) => {
     setPage(next);
-    galleryRef.current?.scrollIntoView({ block: 'start' });
+    galleryRef.current?.scrollIntoView({ block: 'start', behavior: reducedMotion ? 'auto' : 'smooth' });
   };
   const changeFilters = (patch: Partial<ThemeFilters>) => {
     setFilters((prev) => ({ ...prev, ...patch }));
-    changePage(1);
+    setPage(1);
   };
+  const motionKey = `${view}|${range.page}|${filters.sort}|${filters.status}|${filters.author ?? ''}|${Number(filters.liked)}${Number(filters.saved)}${Number(filters.petOnly)}|${filters.query.trim().toLowerCase()}`;
 
   return {
-    catalog, catalogLoading, communityCatalog, communityLoading, fetchCatalog, fetchCommunityCatalog,
-    view, filters, hasReactions, hasPets, range, galleryRef, changePage, changeFilters,
+    catalog, catalogLoading, communityCatalog, communityLoading, communityRefreshing, fetchCatalog, fetchCommunityCatalog,
+    view, filters, hasReactions, hasPets, range, galleryRef, motionKey, changePage, changeFilters,
     hasFilter: Boolean(filters.query.trim() || filters.author || filters.status !== 'all'
       || filters.liked || filters.saved || filters.petOnly),
     installedPlugins, installedByPackId, legacyLocalPacks, communityThemes, communityByInstalled, visiblePacks, visibleCommunity,
@@ -191,7 +221,7 @@ function useHostThemesState() {
         setView(next);
         changeFilters({ author: null, status: 'all', petOnly: false, sort: 'default' });
       }
-      if (next === 'discover' && !communityLoading && (communityCatalog === null || Boolean(communityCatalog.error))) {
+      if (next === 'discover' && !communityRefreshing && (communityCatalog === null || Boolean(communityCatalog.error))) {
         void fetchCommunityCatalog(Boolean(communityCatalog?.error));
       }
     },
@@ -231,6 +261,7 @@ type HostThemesState = ReturnType<typeof useHostThemesState>;
 
 function HostThemesGalleryBody({
   st,
+  repoUrl,
   submitUrl,
   isDark,
   batchMode,
@@ -240,6 +271,7 @@ function HostThemesGalleryBody({
   onRetryCommunity,
 }: {
   st: HostThemesState;
+  repoUrl: string;
   submitUrl: string;
   isDark: boolean;
   batchMode: boolean;
@@ -255,6 +287,7 @@ function HostThemesGalleryBody({
         installedByPackId={st.installedByPackId}
         contributors={st.communityCatalog?.contributors ?? []}
         selectedAuthorId={st.filters.author}
+        repoUrl={repoUrl}
         submitUrl={submitUrl}
         showSubmitInvite={!st.hasFilter && st.range.page === st.range.pages}
         isDark={isDark}
@@ -262,6 +295,7 @@ function HostThemesGalleryBody({
         loading={st.communityLoading}
         errorMsg={st.communityCatalog?.error || ''}
         hasFilter={st.hasFilter}
+        motionKey={st.motionKey}
         batchMode={batchMode}
         selectedKeys={selectedKeys}
         controller={controller}
@@ -280,6 +314,7 @@ function HostThemesGalleryBody({
       isInstalledTab={st.view === 'installed'}
       hasFilter={st.hasFilter}
       isDark={isDark}
+      motionKey={st.motionKey}
       batchMode={batchMode}
       selectedKeys={selectedKeys}
       controller={controller}
@@ -294,13 +329,9 @@ function useRefreshThemesWithFeedback(st: HostThemesState, controller: ThemeWork
   const { s, t } = useTranslation();
 
   return async () => {
-    if (st.communityLoading || st.catalogLoading) {
-      notify.info(s.hostThemeRefreshingNotice, 15000);
-      return;
-    }
-    notify.info(s.hostThemeRefreshingNotice, 15000);
+    if (st.communityRefreshing || st.catalogLoading) return;
     const [, communitySnap] = await Promise.all([
-      st.fetchCatalog({ syncCommunity: false }),
+      st.fetchCatalog({ syncCommunity: false, silent: true }),
       st.fetchCommunityCatalog(true),
     ]);
     if (!communitySnap) {
@@ -340,6 +371,28 @@ function useRefreshThemesWithFeedback(st: HostThemesState, controller: ThemeWork
   };
 }
 
+/** 无占位 2px 顶部细流光刷新条：刷新已有列表时呈现流畅进出感，不挤压布局也不阻塞浏览。 */
+function GalleryRefreshBar({ active }: { active: boolean }) {
+  return (
+    <div
+      aria-hidden="true"
+      className={`pointer-events-none relative -my-1.5 h-[2px] w-full overflow-hidden rounded-full transition-opacity duration-200 ${active ? 'opacity-100' : 'opacity-0'}`}
+      style={{
+        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent)',
+      }}
+    >
+      {active && (
+        <div
+          className="studio-progress-indeterminate h-full w-1/3 rounded-full"
+          style={{
+            background: 'linear-gradient(90deg, transparent, var(--md-sys-color-primary), transparent)',
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
 /**
  * Antigravity 宿主主题管理画廊：双视角（已安装 / 主题广场）+ 一键更新 + 批量多选安装/更新/卸载。
  */
@@ -347,6 +400,7 @@ export const HostThemesSection: React.FC<{ controller: ThemeWorkbenchController 
   const isDark = useIsDarkTheme();
   const st = useHostThemesState();
   const handleRefreshAll = useRefreshThemesWithFeedback(st, controller);
+  const viewTransitionRef = useTabContentTransition<HTMLDivElement>(st.view, THEME_VIEW_ORDER);
   const repoUrl = st.communityCatalog?.repository || THEMES_REPO_URL;
   const submitUrl = st.communityCatalog?.submit_url || THEMES_SUBMIT_URL;
 
@@ -355,6 +409,8 @@ export const HostThemesSection: React.FC<{ controller: ThemeWorkbenchController 
     [st.communityThemes],
   );
   const batch = useThemeBatchSelection(st);
+  const isRefreshing = st.catalogLoading || st.communityRefreshing;
+  const showInlineRefreshBar = isRefreshing && (st.view !== 'discover' || st.communityThemes.length > 0);
 
   return (
     <div ref={st.galleryRef} className="flex w-full scroll-mt-3.5 flex-col gap-3">
@@ -384,7 +440,7 @@ export const HostThemesSection: React.FC<{ controller: ThemeWorkbenchController 
           discoverCount={st.communityThemes.length}
           localCount={st.legacyLocalPacks.length}
           query={st.filters.query}
-          loading={st.catalogLoading || st.communityLoading}
+          loading={isRefreshing}
           updatableCount={allUpdatableTargets.length}
           appPluginsDir={st.catalog?.app_plugins_dir ?? ''}
           repoUrl={repoUrl}
@@ -411,18 +467,22 @@ export const HostThemesSection: React.FC<{ controller: ThemeWorkbenchController 
         range={st.range}
         onPage={st.changePage}
       />
+      <GalleryRefreshBar active={showInlineRefreshBar} />
       <HostThemesWarnings warnings={st.catalog?.warnings} />
 
-      <HostThemesGalleryBody
-        st={st}
-        submitUrl={submitUrl}
-        isDark={isDark}
-        batchMode={batch.batchMode}
-        selectedKeys={batch.selectedKeys}
-        controller={controller}
-        onToggleSelect={batch.toggleSelect}
-        onRetryCommunity={() => void handleRefreshAll()}
-      />
+      <div ref={viewTransitionRef}>
+        <HostThemesGalleryBody
+          st={st}
+          repoUrl={repoUrl}
+          submitUrl={submitUrl}
+          isDark={isDark}
+          batchMode={batch.batchMode}
+          selectedKeys={batch.selectedKeys}
+          controller={controller}
+          onToggleSelect={batch.toggleSelect}
+          onRetryCommunity={() => void handleRefreshAll()}
+        />
+      </div>
       {st.range.pages > 1 && (
         <div className="flex justify-center">
           <ThemePager range={st.range} onPage={st.changePage} />

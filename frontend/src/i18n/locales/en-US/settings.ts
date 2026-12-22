@@ -470,6 +470,8 @@ export const EN_SETTINGS = {
   hostThemeDownloadsCount: "$count installs",
   hostThemeUpdatedAtTooltip: "Last updated: $date",
   hostThemeCommunityRepoLink: "antigravity-themes",
+  hostThemeRepoStarAction: "Star",
+  hostThemeRepoStarTooltip: "View antigravity-themes on GitHub — star the repo if you like these themes",
   hostThemeCommunitySubmitBtn: "Submit Theme",
   hostThemeCommunityLoadFailed: "Could not load community themes",
   hostThemeCommunityOfflineNotice: "Could not refresh community themes — showing cached list",

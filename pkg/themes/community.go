@@ -165,8 +165,15 @@ func FetchCommunityRegistry(
 	reqCtx, cancel := withDefaultTimeout(ctx, communityRegistryTimeout)
 	defer cancel()
 
+	// 实时统计接口与社区索引源完全独立，从第 0ms 并行拉取以省去整轮串行 RTT。
+	statsCh := make(chan rawStudioThemeStatsResp, 1)
+	go func() {
+		statsCh <- fetchCommunityStats(reqCtx, transport, forceRefresh)
+	}()
+
 	_, parsed, hitIndex, err := fetchRegistryFromMirrors(reqCtx, transport, bases, urls, forceRefresh)
 	if err != nil {
+		cancel()
 		return emptyCommunityCatalog(err.Error(), targetLocale), nil, err
 	}
 
@@ -215,30 +222,8 @@ func FetchCommunityRegistry(
 
 	contributors := resolveCommunityContributors(parsed.Contributors, items)
 	attachContributorRanks(items, contributors)
-	stats := fetchCommunityStats(ctx, transport, forceRefresh)
-	reactionsApplied := false
-	if stats.Reactions != nil {
-		for i := range items {
-			counts := stats.Reactions[items[i].UID]
-			if counts.Likes >= 0 && counts.Favorites >= 0 && counts.Revision >= 0 {
-				items[i].Reactions = &counts
-				if counts.Likes > 0 || counts.Favorites > 0 {
-					reactionsApplied = true
-				}
-			}
-		}
-	}
-	if len(stats.RecentInstalls) > 0 {
-		for i := range items {
-			if recent := stats.RecentInstalls[NormalizeThemeUID(items[i].UID)]; recent > items[i].RecentDownloads {
-				items[i].RecentDownloads = recent
-			}
-		}
-	}
-	contributors = MergeCommunityThemeStats(items, contributors, stats.Themes)
-	if reactionsApplied {
-		contributors = RecomputeCommunityContributors(items, contributors)
-	}
+	stats := <-statsCh
+	contributors = applyCommunityLiveStats(items, contributors, stats)
 
 	return model.CommunityThemeCatalog{
 		Repository:       repoURL,
@@ -251,6 +236,35 @@ func FetchCommunityRegistry(
 		Contributors:     contributors,
 		Themes:           items,
 	}, records, nil
+}
+
+func applyCommunityLiveStats(
+	items []model.CommunityThemeItem,
+	contributors []model.CommunityThemeContributor,
+	stats rawStudioThemeStatsResp,
+) []model.CommunityThemeContributor {
+	reactionsApplied := false
+	if stats.Reactions != nil {
+		for i := range items {
+			counts := stats.Reactions[items[i].UID]
+			if counts.Likes >= 0 && counts.Favorites >= 0 && counts.Revision >= 0 {
+				items[i].Reactions = &counts
+				if counts.Likes > 0 || counts.Favorites > 0 {
+					reactionsApplied = true
+				}
+			}
+		}
+	}
+	for i := range items {
+		if recent := stats.RecentInstalls[NormalizeThemeUID(items[i].UID)]; recent > items[i].RecentDownloads {
+			items[i].RecentDownloads = recent
+		}
+	}
+	contributors = MergeCommunityThemeStats(items, contributors, stats.Themes)
+	if reactionsApplied {
+		contributors = RecomputeCommunityContributors(items, contributors)
+	}
+	return contributors
 }
 
 // DownloadAndInstallCommunityTheme 下载社区 .agtheme、核对 SHA-256 并安全安装到 Antigravity 插件目录。

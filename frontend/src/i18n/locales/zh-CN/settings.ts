@@ -470,6 +470,8 @@ export const ZH_SETTINGS = {
   hostThemeDownloadsCount: "$count 次安装",
   hostThemeUpdatedAtTooltip: "最后更新：$date",
   hostThemeCommunityRepoLink: "antigravity-themes",
+  hostThemeRepoStarAction: "Star",
+  hostThemeRepoStarTooltip: "在 GitHub 查看社区主题仓库 antigravity-themes，喜欢的话点个 Star 支持",
   hostThemeCommunitySubmitBtn: "投稿主题",
   hostThemeCommunityLoadFailed: "暂时拉不到社区主题列表",
   hostThemeCommunityOfflineNotice: "拉取最新列表失败，先展示上次缓存的主题",

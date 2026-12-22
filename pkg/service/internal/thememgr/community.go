@@ -21,9 +21,20 @@ type communityCacheEntry struct {
 	records   map[string]themes.CommunityRegistryRecord
 }
 
+type communityFlightCall struct {
+	key     string
+	force   bool
+	done    chan struct{}
+	catalog model.CommunityThemeCatalog
+	records map[string]themes.CommunityRegistryRecord
+	err     error
+}
+
 var (
-	communityCacheMu sync.RWMutex
-	communityCache   communityCacheEntry
+	communityCacheMu  sync.RWMutex
+	communityCache    communityCacheEntry
+	communityFlightMu sync.Mutex
+	communityFlight   *communityFlightCall
 )
 
 func (s *Service) opContext() context.Context {
@@ -125,7 +136,7 @@ func (s *Service) findInstalledCommunityPack(item model.CommunityThemeItem) (mod
 	if s.Paths == nil {
 		return model.ThemePackSummary{}, false
 	}
-	pluginPacks, _ := themes.ScanRoot(s.Paths.AntigravityPluginsDir(), model.ThemeSourceAntigravityPlugin)
+	pluginPacks, _ := themes.ScanRootMetadata(s.Paths.AntigravityPluginsDir(), model.ThemeSourceAntigravityPlugin)
 	if len(pluginPacks) == 0 {
 		return model.ThemePackSummary{}, false
 	}
@@ -170,14 +181,35 @@ func (s *Service) loadCommunityRegistry(
 		}
 	}
 
+	communityFlightMu.Lock()
+	if cur := communityFlight; cur != nil && cur.key == cacheKey && (!force || cur.force) {
+		communityFlightMu.Unlock()
+		<-cur.done
+		return cloneCommunityCatalog(cur.catalog), maps.Clone(cur.records), cur.err
+	}
+	call := &communityFlightCall{key: cacheKey, force: force, done: make(chan struct{})}
+	communityFlight = call
+	communityFlightMu.Unlock()
+
+	defer func() {
+		communityFlightMu.Lock()
+		if communityFlight == call {
+			communityFlight = nil
+		}
+		communityFlightMu.Unlock()
+		close(call.done)
+	}()
+
 	catalog, records, err := themes.FetchCommunityRegistry(s.opContext(), s.HTTPTransport, targetLocale, force)
 	if err != nil {
 		if stale, ok := readStaleCommunityCache(cacheKey); ok {
 			cat := stale.catalog
 			cat.FromCache = true
 			cat.Error = err.Error()
+			call.catalog, call.records, call.err = cloneCommunityCatalog(cat), maps.Clone(stale.records), err
 			return cat, stale.records, err
 		}
+		call.catalog, call.err = cloneCommunityCatalog(catalog), err
 		return catalog, nil, err
 	}
 
@@ -185,6 +217,7 @@ func (s *Service) loadCommunityRegistry(
 	if s.Paths != nil {
 		s.backfillInstalledI18nFromCommunity(catalog.Themes)
 	}
+	call.catalog, call.records = cloneCommunityCatalog(catalog), maps.Clone(records)
 	return catalog, records, nil
 }
 
@@ -262,7 +295,7 @@ func (s *Service) backfillInstalledI18nFromCommunity(items []model.CommunityThem
 		return
 	}
 	pluginsDir := s.Paths.AntigravityPluginsDir()
-	pluginPacks, _ := themes.ScanRoot(pluginsDir, model.ThemeSourceAntigravityPlugin)
+	pluginPacks, _ := themes.ScanRootMetadata(pluginsDir, model.ThemeSourceAntigravityPlugin)
 	if len(pluginPacks) == 0 {
 		return
 	}
@@ -309,7 +342,7 @@ func (s *Service) decorateCommunityCatalog(catalog model.CommunityThemeCatalog) 
 	hostState := readHostActiveState(s.Paths)
 	installedByUID := make(map[string]model.ThemePackSummary)
 	installedByPackID := make(map[string]model.ThemePackSummary)
-	pluginPacks, _ := themes.ScanRoot(s.Paths.AntigravityPluginsDir(), model.ThemeSourceAntigravityPlugin)
+	pluginPacks, _ := themes.ScanRootMetadata(s.Paths.AntigravityPluginsDir(), model.ThemeSourceAntigravityPlugin)
 	for i := range pluginPacks {
 		pluginPacks[i].InstalledInApp = true
 		activeMode := themes.PackActiveHostMode(pluginPacks[i], hostState)

@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	freshRegistryGraceDefault = 2500 * time.Millisecond
-	freshRegistryGraceForce   = 8 * time.Second
+	freshRegistryGraceDefault = 900 * time.Millisecond
+	freshRegistryGraceForce   = 2200 * time.Millisecond
 )
 
 type registryFetchOutcome struct {
@@ -275,4 +275,50 @@ func fetchVerifiedFromMirrors(
 		lastErr = errors.New("未配置有效的社区主题源地址")
 	}
 	return nil, -1, sawHashMismatch, lastErr
+}
+
+// fetchFirstFromMirrors 并行请求多个静态镜像源，优先采纳最先成功返回的结果并立即取消其余在途请求。
+func fetchFirstFromMirrors(
+	ctx context.Context,
+	transport http.RoundTripper,
+	urls []string,
+	maxBytes int64,
+	noCache bool,
+) ([]byte, int, error) {
+	if len(urls) <= 1 {
+		return fetchFromMirrorsWithOptions(ctx, transport, urls, maxBytes, noCache)
+	}
+	raceCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	type raceResult struct {
+		idx  int
+		data []byte
+		err  error
+	}
+	client := &http.Client{Transport: transport}
+	ch := make(chan raceResult, len(urls))
+	for i, target := range urls {
+		go func(idx int, u string) {
+			body, err := fetchSingleURLWithOptions(raceCtx, client, u, maxBytes, noCache)
+			ch <- raceResult{idx: idx, data: body, err: err}
+		}(i, target)
+	}
+
+	var lastErr error
+	for range urls {
+		select {
+		case res := <-ch:
+			if res.err == nil {
+				return res.data, res.idx, nil
+			}
+			lastErr = res.err
+		case <-ctx.Done():
+			return nil, -1, ctx.Err()
+		}
+	}
+	if lastErr == nil {
+		lastErr = errors.New("未配置有效的社区主题源地址")
+	}
+	return nil, -1, lastErr
 }
