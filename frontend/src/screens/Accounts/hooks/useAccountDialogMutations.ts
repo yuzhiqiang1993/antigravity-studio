@@ -105,6 +105,7 @@ function useSwitchConfirmMutation(
         const targets = report?.targets;
         const app = targets?.app;
         const kind = report?.primaryAccountUpdated ? report.overallStatus : 'ERROR';
+        const isAppPending = kind === 'WARNING' && app?.status === 'PENDING_RESTART';
         let summary = t('accountsHostSwitchSuccess');
         if (targets?.shared_file?.status === 'FAILED' && targets.system?.status !== 'CONFIGURED') {
           summary = t('accountsSwitchSharedFailed');
@@ -112,12 +113,12 @@ function useSwitchConfirmMutation(
           summary = t(report?.overallStatus === 'WARNING' ? 'accountsSwitchPrimaryNotUpdated' : 'accountsHostSwitchFailed');
         } else if (kind === 'WARNING') {
           if (app?.status === 'FAILED' && app.actualEmail) summary = t('accountsSwitchAppMismatch');
-          else if (app?.status === 'PENDING_RESTART') summary = t('accountsSwitchAppPending');
+          else if (isAppPending) summary = t('accountsSwitchAppPending');
           else summary = t('noticeSwitchPartial');
         }
         if (kind === 'SUCCESS') notify.success(summary);
-        else if (kind === 'WARNING') notify.warning(summary);
-        else notify.error(summary);
+        else if (kind === 'ERROR') notify.error(summary);
+        else if (!isAppPending) notify.warning(summary);
         finishSwitchFeedback(switchedAccountId, feedbackId, summary, kind);
         // 宿主切换已经结束，后续刷新失败不能改写切换结果或再次触发同步。
         await syncPostSwitchState(report, refreshHostActiveEmails, refreshServingState, onRefresh).catch((error) => {

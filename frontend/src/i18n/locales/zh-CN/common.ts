@@ -444,7 +444,7 @@ export const ZH_COMMON = {
   commonSaving: "保存中...",
   noticePinUpdated: "账号置顶状态已更新",
   noticeCleanAccountsNone: "没有需要清理的失效账号",
-  noticeSwitchPartial: "Studio 主账号已更新，部分应用的登录状态尚未确认。请在启动或重启后核对账号。",
+  noticeSwitchPartial: "Studio 主账号已更新，部分应用还没确认切过去，必要时重启看看。",
   sessionsJustNow: "刚刚",
   sessionsMinutesAgo: "$count 分钟前",
   sessionsHoursAgo: "$count 小时前",
