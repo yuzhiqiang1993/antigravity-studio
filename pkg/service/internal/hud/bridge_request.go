@@ -88,6 +88,7 @@ func (s *Bridge) handleGetMetrics(
 		*model.ComposerHUDMetrics
 		OctopusMode         string                   `json:"octopus_mode,omitempty"`
 		ComposerPet         *model.ActiveComposerPet `json:"composer_pet,omitempty"`
+		PetSizeScale        int                      `json:"pet_size_scale,omitempty"`
 		PetStageThresholds  []int                    `json:"pet_stage_thresholds,omitempty"`
 		ReduceMotion        bool                     `json:"reduce_motion,omitempty"`
 		FileActionsEnabled  bool                     `json:"file_actions_enabled"`
@@ -107,6 +108,7 @@ func (s *Bridge) handleGetMetrics(
 			} else if s.OctopusMode != nil {
 				response.OctopusMode = s.OctopusMode(s.Paths)
 			}
+			response.PetSizeScale = cfg.ComposerHUD.PetSizeScale
 			response.PetStageThresholds = cfg.ComposerHUD.PetStageThresholds
 			response.ReduceMotion = response.OctopusMode != "" && cfg.ReduceMotion
 		}

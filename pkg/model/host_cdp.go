@@ -47,6 +47,7 @@ type ComposerHUDConfig struct {
 	AutoInject         bool                `json:"auto_inject"`
 	HideOctopus        bool                `json:"hide_octopus,omitempty"`
 	HideFileActions    bool                `json:"hide_file_actions,omitempty"`
+	PetSizeScale       int                 `json:"pet_size_scale,omitempty"`
 	PetStageThresholds []int               `json:"pet_stage_thresholds,omitempty"`
 	OptimizeStyle      PromptOptimizeStyle `json:"optimize_style"`
 	OptimizeModel      string              `json:"optimize_model"`
@@ -78,8 +79,22 @@ func NormalizeComposerHUDConfig(cfg ComposerHUDConfig) ComposerHUDConfig {
 	// 提示词优化风格已收敛为统一简洁明了，旧配置中的其他枚举值统一归并为 concise
 	cfg.OptimizeStyle = PromptOptimizeStyleConcise
 	cfg.OptimizeModel = strings.TrimSpace(cfg.OptimizeModel)
+	cfg.PetSizeScale = normalizePetSizeScale(cfg.PetSizeScale)
 	cfg.PetStageThresholds = normalizePetStageThresholds(cfg.PetStageThresholds)
 	return cfg
+}
+
+func normalizePetSizeScale(raw int) int {
+	if raw <= 0 || raw == 100 {
+		return 0
+	}
+	if raw < 75 {
+		return 75
+	}
+	if raw > 150 {
+		return 150
+	}
+	return raw
 }
 
 func normalizePetStageThresholds(raw []int) []int {

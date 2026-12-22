@@ -9,7 +9,7 @@ import { StudioButton } from '../ui/StudioButton';
 import { StudioIconButton } from '../ui/StudioIconButton';
 import { StudioSwitch } from '../ui/StudioSwitch';
 import { StudioTooltip } from '../ui/StudioTooltip';
-import { parsePetStageThresholdsInput, type HostCdpOverviewSummary } from '../../domain/host/cdpLogic';
+import { normalizePetSizeScale, parsePetStageThresholdsInput, type HostCdpOverviewSummary } from '../../domain/host/cdpLogic';
 import type { HostCdpActionKind } from '../../stores/useHostCdpStore';
 
 /** 汇总所有宿主状态并返回顶部/弹窗共用的状态徽章文案与样式变体。 */
@@ -230,16 +230,84 @@ function HostCdpCompactPreferenceBar({
   );
 }
 
-export const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = ({
-  config,
-  optimizeModelOptions,
+function PetSizeScaleRow({
+  scale,
   isSavingConfig,
-  layout = 'rows',
   onSaveConfigPatch,
-}) => {
+}: {
+  scale?: number;
+  isSavingConfig: boolean;
+  onSaveConfigPatch: (patch: Partial<ComposerHUDConfig>) => void | Promise<void>;
+}) {
   const { s } = useTranslation();
-  const activeModel = (config.optimize_model || '').trim();
-  const savedThresholdsText = (config.pet_stage_thresholds || []).join(', ');
+  const savedScale = normalizePetSizeScale(scale) ?? 100;
+  const [draftScale, setDraftScale] = useState(savedScale);
+  useEffect(() => {
+    setDraftScale(savedScale);
+  }, [savedScale]);
+
+  const commitScale = (nextRaw: number) => {
+    const normalized = normalizePetSizeScale(nextRaw) ?? 100;
+    setDraftScale(normalized);
+    if (normalized !== savedScale) {
+      void onSaveConfigPatch({ pet_size_scale: normalized === 100 ? 0 : normalized });
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-1.5 border-t border-[var(--md-sys-color-outline-variant)]/45 pt-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[12px] font-medium text-[var(--md-sys-color-on-surface)]">
+          {s.composerHudPetScaleLabel}
+        </span>
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] font-medium tabular-nums text-[var(--studio-text-muted)]">
+            {draftScale}%{draftScale === 100 ? ` · ${s.composerHudPetScaleDefault}` : ''}
+          </span>
+          {savedScale !== 100 && (
+            <button
+              type="button"
+              disabled={isSavingConfig}
+              onClick={() => commitScale(100)}
+              className="text-[11px] font-medium text-[var(--studio-text-accent)] hover:underline disabled:opacity-50"
+            >
+              {s.composerHudPetStagesReset}
+            </button>
+          )}
+        </div>
+      </div>
+      <input
+        type="range"
+        min={75}
+        max={150}
+        step={5}
+        value={draftScale}
+        disabled={isSavingConfig}
+        aria-label={s.composerHudPetScaleLabel}
+        onChange={(e) => setDraftScale(Number(e.target.value) || 100)}
+        onPointerUp={(e) => commitScale(Number(e.currentTarget.value) || 100)}
+        onKeyUp={(e) => commitScale(Number(e.currentTarget.value) || 100)}
+        onBlur={(e) => commitScale(Number(e.currentTarget.value) || 100)}
+        className="h-1.5 w-full cursor-pointer accent-[var(--studio-text-accent)] disabled:opacity-50"
+      />
+      <p className="text-[11px] leading-4 text-[var(--studio-text-muted)]">
+        {s.composerHudPetScaleDesc}
+      </p>
+    </div>
+  );
+}
+
+function PetStageThresholdRow({
+  thresholds,
+  isSavingConfig,
+  onSaveConfigPatch,
+}: {
+  thresholds?: number[];
+  isSavingConfig: boolean;
+  onSaveConfigPatch: (patch: Partial<ComposerHUDConfig>) => void | Promise<void>;
+}) {
+  const { s } = useTranslation();
+  const savedThresholdsText = (thresholds || []).join(', ');
   const [thresholdsDraft, setThresholdsDraft] = useState(savedThresholdsText);
   useEffect(() => {
     setThresholdsDraft(savedThresholdsText);
@@ -254,18 +322,7 @@ export const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = ({
     }
   };
 
-  const octopusSwitch = (
-    <StudioSwitch
-      label={s.composerHudOctopusLabel}
-      ariaLabel={s.composerHudOctopusLabel}
-      description={s.composerHudOctopusDesc}
-      className="w-full border-t border-[var(--md-sys-color-outline-variant)]/55 pt-2.5"
-      checked={!config.hide_octopus}
-      disabled={isSavingConfig}
-      onChange={(checked) => void onSaveConfigPatch({ hide_octopus: !checked })}
-    />
-  );
-  const petStageThresholdRow = !config.hide_octopus ? (
+  return (
     <div className="flex flex-col gap-1.5 border-t border-[var(--md-sys-color-outline-variant)]/45 pt-2">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[12px] font-medium text-[var(--md-sys-color-on-surface)]">
@@ -300,6 +357,43 @@ export const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = ({
         {s.composerHudPetStagesDesc}
       </p>
     </div>
+  );
+}
+
+export const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = ({
+  config,
+  optimizeModelOptions,
+  isSavingConfig,
+  layout = 'rows',
+  onSaveConfigPatch,
+}) => {
+  const { s } = useTranslation();
+  const activeModel = (config.optimize_model || '').trim();
+
+  const octopusSwitch = (
+    <StudioSwitch
+      label={s.composerHudOctopusLabel}
+      ariaLabel={s.composerHudOctopusLabel}
+      description={s.composerHudOctopusDesc}
+      className="w-full border-t border-[var(--md-sys-color-outline-variant)]/55 pt-2.5"
+      checked={!config.hide_octopus}
+      disabled={isSavingConfig}
+      onChange={(checked) => void onSaveConfigPatch({ hide_octopus: !checked })}
+    />
+  );
+  const petStageThresholdRow = !config.hide_octopus ? (
+    <>
+      <PetSizeScaleRow
+        scale={config.pet_size_scale}
+        isSavingConfig={isSavingConfig}
+        onSaveConfigPatch={onSaveConfigPatch}
+      />
+      <PetStageThresholdRow
+        thresholds={config.pet_stage_thresholds}
+        isSavingConfig={isSavingConfig}
+        onSaveConfigPatch={onSaveConfigPatch}
+      />
+    </>
   ) : null;
   const fileActionsSwitch = (
     <StudioSwitch

@@ -1668,7 +1668,7 @@ test('宠物成长阶段协议随会话轮次与上下文深度自动切换精�
     assert.equal(minis[1].getAttribute('data-sub-stage'), 'base');
     assert.equal(minis[1].style.getPropertyValue('--octo-sheet'), 'url("data:image/png;base64,JR00")');
 
-    // 2.5 压缩上下文后水位降到 15%，配合用户自定义阈值覆写 [20, 45]：自动回春至初级，达到 46% 即按覆写阈值直接升资深
+    // 2.5 压缩上下文后水位降到 15%，配合用户自定义阈值覆写 [20, 45] 与尺寸倍率 125%：自动回春至初级并按倍率放大轨道，达到 46% 即按覆写阈值直接升资深
     env.advanceTime(1200);
     env.document.dispatchEvent({ type: 'visibilitychange' });
     const reqOv = env.bridgeCalls.at(-1);
@@ -1678,6 +1678,7 @@ test('宠物成长阶段协议随会话轮次与上下文深度自动切换精�
       updated_at: ++ts,
       octopus_mode: 'both',
       composer_pet: { hash: 'dev-evo-hash-1', mode: 'both', unchanged: true },
+      pet_size_scale: 125,
       pet_stage_thresholds: [20, 45],
       context: { used_tokens: 30000, limit_tokens: 200000, used_percent: 15 },
       performance: { status: 'streaming', action_kind: 'thinking', session_steps_count: 10 },
@@ -1686,6 +1687,9 @@ test('宠物成长阶段协议随会话轮次与上下文深度自动切换精�
     env.flushRAF();
     assert.equal(petLane.getAttribute('data-stage'), '', '自定义阈值覆写下 15% 应回春至初级');
     assert.equal(petLane.style.getPropertyValue('--octo-sheet'), 'url("data:image/png;base64,JR00")');
+    assert.equal(petLane.style.getPropertyValue('--octo-size-base'), '68px', '54 * 125% 应四舍五入为 68px');
+    assert.equal(petLane.style.getPropertyValue('--octo-size-narrow'), '53px', '42 * 125% 应四舍五入为 53px');
+    assert.equal(petLane.style.height, '92px', '轨道高度应同步放大为 68 + 24 = 92px');
 
     env.window.__studioOnMetricsUpdate({
       conversation_id: conv,
@@ -1697,6 +1701,27 @@ test('宠物成长阶段协议随会话轮次与上下文深度自动切换精�
     env.flushRAF();
     assert.equal(petLane.getAttribute('data-stage'), 'senior', '自定义阈值覆写 45% 时，46% 应立即晋级资深');
     assert.equal(petLane.style.getPropertyValue('--octo-sheet'), 'url("data:image/png;base64,SR02")');
+
+    // 2.6 将 pet_size_scale 复位为 0（恢复默认）：应立即回到主题原配 54px / 42px
+    env.advanceTime(1200);
+    env.document.dispatchEvent({ type: 'visibilitychange' });
+    const reqReset = env.bridgeCalls.at(-1);
+    env.window.__studioOnBridgeReply(reqReset.reqId, {
+      conversation_id: conv,
+      source_kind: 'gateway',
+      updated_at: ++ts,
+      octopus_mode: 'both',
+      composer_pet: { hash: 'dev-evo-hash-1', mode: 'both', unchanged: true },
+      pet_size_scale: 0,
+      pet_stage_thresholds: [20, 45],
+      context: { used_tokens: 92000, limit_tokens: 200000, used_percent: 46 },
+      performance: { status: 'streaming', action_kind: 'thinking', session_steps_count: 10 },
+    });
+    await Promise.resolve();
+    env.flushRAF();
+    assert.equal(petLane.style.getPropertyValue('--octo-size-base'), '54px');
+    assert.equal(petLane.style.getPropertyValue('--octo-size-narrow'), '42px');
+    assert.equal(petLane.style.height, '78px');
 
     // 3. 切换到新会话 -> 立即满血回春至 Stage 0（初级），不残留资深皮肤或晋级气泡
     const conv2 = '33333333-3333-4333-8333-444444444444';
