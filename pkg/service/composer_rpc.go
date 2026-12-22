@@ -68,15 +68,5 @@ func (s *StudioService) SaveComposerConfig(cfg model.ComposerHUDConfig) error {
 
 // GetActiveComposerPet 返回当前 Antigravity App 生效主题的宠物支持状态与实时预览快照。
 func (s *StudioService) GetActiveComposerPet() model.HostComposerPetPreview {
-	discover := true
-	locale := "zh-CN"
-	if s.configStore != nil {
-		if snap := s.configStore.ReadOnlySnapshot(); snap != nil {
-			discover = snap.ThemeProfile.IsDiscoverAppPluginsEnabled()
-			if model.IsEnglishLanguage(snap.Language) {
-				locale = "en-US"
-			}
-		}
-	}
-	return s.octopusTheme.Preview(s.paths, discover, locale)
+	return s.octopusTheme.PreviewWithConfig(s.paths, s.configStore)
 }

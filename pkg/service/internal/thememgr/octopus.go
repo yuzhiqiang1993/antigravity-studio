@@ -33,6 +33,21 @@ func (o *OctopusTheme) Mode(paths *store.AppDataPaths) string {
 	return pet.Mode
 }
 
+// PreviewWithConfig 从配置仓库读取发现开关与语言后返回当前宿主主题的宠物预览快照。
+func (o *OctopusTheme) PreviewWithConfig(paths *store.AppDataPaths, configStore *store.ConfigStore) model.HostComposerPetPreview {
+	discover := true
+	locale := "zh-CN"
+	if configStore != nil {
+		if snap := configStore.ReadOnlySnapshot(); snap != nil {
+			discover = snap.ThemeProfile.IsDiscoverAppPluginsEnabled()
+			if model.IsEnglishLanguage(snap.Language) {
+				locale = "en-US"
+			}
+		}
+	}
+	return o.Preview(paths, discover, locale)
+}
+
 // Preview 返回当前 Antigravity App 激活主题的宠物支持状态与完整预览快照，供设置界面展示。
 func (o *OctopusTheme) Preview(paths *store.AppDataPaths, discoverPlugins bool, studioLocale string) model.HostComposerPetPreview {
 	if !discoverPlugins {
