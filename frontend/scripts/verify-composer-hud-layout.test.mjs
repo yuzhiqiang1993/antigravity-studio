@@ -450,6 +450,7 @@ test('社区主题 composerPet 支持 4x8 单图、朝向、特效开关、自�
     assert.ok(petLane, '自定义 composerPet 必须挂载宠物轨道');
     assert.equal(petLane.style.getPropertyValue('--octo-rows'), '4');
     assert.equal(petLane.style.getPropertyValue('--octo-offset'), '0');
+    assert.equal(petLane.style.getPropertyValue('--octo-wait-row'), '2');
     assert.equal(petLane.style.getPropertyValue('--octo-sheet'), 'url("data:image/png;base64,AAAA")');
     assert.equal(petLane.style.getPropertyValue('--octo-size-base'), '48px');
     assert.equal(petLane.style.getPropertyValue('--octo-ground-y'), '4%');
@@ -511,6 +512,32 @@ test('社区主题 composerPet 支持 4x8 单图、朝向、特效开关、自�
     assert.equal(caption(), '打个盹…', '停打后恢复休息文案');
     assert.equal(petLane.getAttribute('data-pose'), 'sleep');
 
+    // 切换到 5 行独立等待确认精灵（rows_per_mode=5，人形尺寸 58px）-> --octo-rows=5, --octo-wait-row=4, 轨道自适应 82px 且非 builtin
+    env.advanceTime(1200);
+    env.document.dispatchEvent({ type: 'visibilitychange' });
+    const req5 = env.bridgeCalls.at(-1);
+    env.window.__studioOnBridgeReply(req5.reqId, {
+      conversation_id: conv,
+      source_kind: 'gateway',
+      updated_at: ++ts,
+      octopus_mode: 'both',
+      composer_pet: {
+        hash: 'shiba-5row-hash',
+        mode: 'both',
+        shared_sprite: 'data:image/png;base64,BBBB',
+        light: { dual_sheet: false, rows_per_mode: 5, rendering: 'auto', facing: 'left', display_size: 58, narrow_size: 44, ground_offset_y: 8, ripple: true, bubbles: false, subagent_squad: true },
+      },
+      performance: { status: 'streaming', action_kind: 'tool_call', action_label: '等待确认' },
+    });
+    await Promise.resolve();
+    env.flushRAF();
+    assert.equal(petLane.style.getPropertyValue('--octo-rows'), '5');
+    assert.equal(petLane.style.getPropertyValue('--octo-wait-row'), '4');
+    assert.equal(petLane.classList.contains('has-wait-row'), true);
+    assert.equal(petLane.classList.contains('is-builtin'), false);
+    assert.equal(petLane.style.height, '82px');
+    assert.equal(petLane.getAttribute('data-pose'), 'wait');
+
     // 切回内置章鱼（新 hash，builtin:true）-> 清除自定义精灵与朝向 class，恢复 8 行双模
     env.advanceTime(1200);
     env.document.dispatchEvent({ type: 'visibilitychange' });
@@ -531,6 +558,7 @@ test('社区主题 composerPet 支持 4x8 单图、朝向、特效开关、自�
     env.flushRAF();
     assert.equal(petLane.style.getPropertyValue('--octo-sheet'), '');
     assert.equal(petLane.style.getPropertyValue('--octo-rows'), '8');
+    assert.equal(petLane.style.getPropertyValue('--octo-wait-row'), '2');
     assert.equal(petLane.classList.contains('is-face-right'), false);
     assert.equal(petLane.classList.contains('no-bubbles'), false);
     assert.equal(caption(), '思考中…');

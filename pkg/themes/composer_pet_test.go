@@ -77,7 +77,9 @@ func TestValidateComposerPetFormatsAndRejectsInvalid(t *testing.T) {
 		"light.json": `{"id":"light","mode":"light","label":"Pet Demo","seeds":{"primary":"#0ea5e9","background":"#ffffff","foreground":"#0f172a"}}`,
 	}, map[string][]byte{
 		"single-4x8.png":   makeTestPNG(t, 128, 64),
+		"single-5x8.png":   makeTestPNG(t, 128, 80),
 		"dual-8x8.png":     makeTestPNG(t, 128, 128),
+		"dual-10x8.png":    makeTestPNG(t, 128, 160),
 		"single-vp8l.webp": makeTestWebPVP8L(128, 64),
 		"dual-vp8x.webp":   makeTestWebPVP8X(256, 256),
 		"bad-grid.png":     makeTestPNG(t, 130, 64),
@@ -105,18 +107,21 @@ func TestValidateComposerPetFormatsAndRejectsInvalid(t *testing.T) {
 		t.Fatalf("expected valid 4x8 pet, got parsed=%+v errs=%v warns=%v", parsed, errs, warns)
 	}
 
-	// 2. 合法 8x8 PNG & VP8L / VP8X WebP
+	// 2. 合法 5x8 / 8x8 / 10x8 PNG & VP8L / VP8X WebP
 	for _, tc := range []struct {
 		file string
 		dual bool
+		rows int
 	}{
-		{"assets/dual-8x8.png", true},
-		{"assets/single-vp8l.webp", false},
-		{"assets/dual-vp8x.webp", true},
+		{"assets/single-5x8.png", false, 5},
+		{"assets/dual-8x8.png", true, 4},
+		{"assets/dual-10x8.png", true, 5},
+		{"assets/single-vp8l.webp", false, 4},
+		{"assets/dual-vp8x.webp", true, 4},
 	} {
 		p, e, _ := loadValidatedComposerPet(dir, &model.ThemeComposerPet{Version: 1, Sprite: tc.file})
-		if len(e) != 0 || p == nil || p.light == nil || p.light.DualSheet != tc.dual {
-			t.Fatalf("%s: unexpected result p=%+v errs=%v wantDual=%v", tc.file, p, e, tc.dual)
+		if len(e) != 0 || p == nil || p.light == nil || p.light.DualSheet != tc.dual || p.light.RowsPerMode != tc.rows {
+			t.Fatalf("%s: unexpected result p=%+v errs=%v wantDual=%v wantRows=%d", tc.file, p, e, tc.dual, tc.rows)
 		}
 	}
 

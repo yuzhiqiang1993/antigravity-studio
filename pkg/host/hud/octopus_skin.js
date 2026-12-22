@@ -61,8 +61,11 @@
     var useCustom = Boolean(slot && !slot.builtin && resolved.sprite);
     setVar("--octo-sheet", useCustom ? 'url("' + resolved.sprite + '")' : "");
     var dual = !slot || slot.builtin || Boolean(slot.dual_sheet);
-    setVar("--octo-rows", dual ? "8" : "4");
-    setVar("--octo-offset", dual && theme === "dark" ? "-4" : "0");
+    var rowsPerMode = slot && !slot.builtin && slot.rows_per_mode === 5 ? 5 : 4;
+    var totalRows = dual ? rowsPerMode * 2 : rowsPerMode;
+    setVar("--octo-rows", String(totalRows));
+    setVar("--octo-offset", dual && theme === "dark" ? String(-rowsPerMode) : "0");
+    setVar("--octo-wait-row", rowsPerMode >= 5 ? "4" : "2");
     setVar("--octo-size-base", slot && slot.display_size ? slot.display_size + "px" : "");
     setVar("--octo-size-narrow", slot && slot.narrow_size ? slot.narrow_size + "px" : "");
     setVar("--octo-ground-y", slot ? slot.ground_offset_y + "%" : "");
@@ -71,6 +74,8 @@
     setVar("--octo-glint", pal && pal.glint ? pal.glint : "");
     setVar("--octo-paper", pal && pal.paper ? pal.paper : "");
     setVar("--octo-ink", pal && pal.ink ? pal.ink : "");
+    setClassFlag(pet.lane, "is-builtin", !useCustom);
+    setClassFlag(pet.lane, "has-wait-row", rowsPerMode >= 5);
     setClassFlag(pet.lane, "is-smooth", Boolean(slot && slot.rendering === "auto"));
     setClassFlag(pet.lane, "is-face-right", Boolean(slot && slot.facing === "right"));
     setClassFlag(pet.lane, "no-ripple", Boolean(slot && slot.ripple === false));

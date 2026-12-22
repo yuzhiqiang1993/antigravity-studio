@@ -1,4 +1,27 @@
-  var OCTOPUS_LEG_DURATION = 10400;
+  var OCTOPUS_LEG_DURATION = 13000;
+
+  // 状态切换与折返时的轻量物理弹性过渡（通过 CSS class 触发，不占用 Web Animations 句柄，且减少动态效果时由 CSS 自动关闭）。
+  function triggerOctopusTransition(pet, kind) {
+    if (!pet || !pet.body) return;
+    if (state.reduceMotion || Boolean(pet.motion && pet.motion.matches) || pet.lane.hidden) return;
+    clearTimeout(pet.transTimer);
+    pet.transTimer = null;
+    pet.body.removeAttribute("data-trans");
+    // 下一帧写入 data-trans 以稳定重触发同类型 CSS 弹性过渡，零布局同步回流。
+    var apply = function () {
+      if (state.octopus !== pet) return;
+      pet.body.setAttribute("data-trans", kind);
+      pet.transTimer = setTimeout(function () {
+        pet.transTimer = null;
+        if (state.octopus === pet && pet.body) pet.body.removeAttribute("data-trans");
+      }, 300);
+    };
+    if (typeof window.requestAnimationFrame === "function") {
+      window.requestAnimationFrame(apply);
+    } else {
+      apply();
+    }
+  }
 
   function saveOctopusProgress(pet) {
     if (!pet) return;
@@ -35,6 +58,7 @@
     clearTimeout(pet.typingTimer);
     clearTimeout(pet.ideaTimer);
     clearTimeout(pet.alertTimer);
+    clearTimeout(pet.transTimer);
     clearInterval(pet.thinkTimer);
     if (pet.controls) pet.controls.disconnect();
     if (pet.trip) pet.trip.cancel();
@@ -143,11 +167,15 @@
     var right = Math.min(window.innerWidth, Math.round(anchor.left + anchor.width));
     var y = Math.round(anchor.top) - (anchor.shell ? 1 : 4);
     var lane = pet.lane;
-    lane.hidden = Boolean(right - left < 144 || y < 68 || y >= (window.innerHeight || Infinity) || anchor.height <= 0);
+    var width = right - left;
+    var petSize = (pet.slot && (width <= 420 ? pet.slot.narrow_size : pet.slot.display_size)) || (width <= 420 ? 36 : 44);
+    var laneHeight = Math.max(68, petSize + 24);
+    lane.hidden = Boolean(width < 144 || y < laneHeight || y >= (window.innerHeight || Infinity) || anchor.height <= 0);
     if (!lane.hidden) {
       lane.style.left = left + "px";
-      lane.style.width = (right - left) + "px";
-      lane.style.top = (y - 68) + "px";
+      lane.style.width = width + "px";
+      lane.style.height = laneHeight + "px";
+      lane.style.top = (y - laneHeight) + "px";
     }
     paintOctopus(pet);
   }
@@ -169,7 +197,7 @@
     lane.appendChild(track);
     var saved = state.octopusProgress;
     var pet = state.octopus = {
-      lane: lane, track: track, card: card, top: state.topEl, squad: squad,
+      lane: lane, track: track, body: body, card: card, top: state.topEl, squad: squad,
       caption: caption, captionText: captionText, captionSub: captionSub, activity: "",
       right: saved ? Boolean(saved.right) : true,
       pendingTime: saved && saved.time > 0 ? saved.time : 0,
@@ -204,6 +232,7 @@
       pet.trip.cancel();
       pet.right = !pet.right;
       startOctopusLeg(pet, 0);
+      triggerOctopusTransition(pet, "turn");
       paintOctopus(pet);
     };
   }
@@ -236,7 +265,18 @@
     setClassFlag(pet.lane, "is-still", reduced);
     setClassFlag(pet.lane, "is-sub-think", pose === "subagent" && Boolean(pet.subThinking));
     setClassFlag(pet.lane, "is-turbo", pose === "reply" && Boolean(pet.replyTurbo));
-    if (pet.lane.getAttribute("data-pose") !== pose) pet.lane.setAttribute("data-pose", pose);
+    var prevPose = pet.lane.getAttribute("data-pose");
+    if (prevPose !== pose) {
+      pet.lane.setAttribute("data-pose", pose);
+      if (prevPose && !reduced) {
+        var transKind = prevPose === "sleep" ? "wake"
+          : pose === "sleep" ? "sleep"
+          : pose === "wait" ? "wait"
+          : (pose === "reply" && pet.replyTurbo) ? "boost"
+          : "shift";
+        triggerOctopusTransition(pet, transKind);
+      }
+    }
   }
 
   function octopusInput(target) {
@@ -455,7 +495,9 @@
     }
     pet = state.octopus || mountOctopus(card);
     if (pet.lane.getAttribute("data-theme") !== theme) pet.lane.setAttribute("data-theme", theme);
+    var prevSkin = pet.skinKey;
     applyPetSkin(pet, theme);
+    if (prevSkin !== pet.skinKey && !pet.lane.hidden) positionOctopus();
     var isEmpty = pick(state.metrics, "source_kind", "sourceKind") === "empty";
     var perf = isEmpty ? null : pick(state.metrics, "performance", "metrics");
     var routing = isEmpty ? null : pick(state.metrics, "routing");
