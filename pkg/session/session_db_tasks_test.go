@@ -265,12 +265,16 @@ func TestSessionDBHUDLargeWALCooldownAndTruncationFallback(t *testing.T) {
 		if detail, ok := r.ReadSessionDBHUDDetail(dbPath); !ok || detail.TotalTokens != 450 {
 			t.Fatalf("during cooldown: total=%d, ok=%v", detail.TotalTokens, ok)
 		}
-		now = now.Add(sessionDBMediumWALCooldown)
+		// 轻量活步骤查询不受 2s 全量统计冷却阻塞，在 500ms 时即可读到新步骤，且不影响全量统计冷却。
 		if step, ok := r.ReadSessionDBLiveStep(dbPath); !ok || step.StepIndex != 2 {
-			t.Fatalf("live step did not refresh: %+v", step)
+			t.Fatalf("live step blocked by HUD full-scan cooldown: %+v", step)
 		}
+		if detail, ok := r.ReadSessionDBHUDDetail(dbPath); !ok || detail.TotalTokens != 450 {
+			t.Fatalf("HUD full-scan cooldown bypassed after live step: total=%d, ok=%v", detail.TotalTokens, ok)
+		}
+		now = now.Add(sessionDBMediumWALCooldown)
 		if detail, ok := r.ReadSessionDBHUDDetail(dbPath); !ok || detail.TotalTokens != 850 || len(detail.Rows) != 3 {
-			t.Fatalf("HUD did not refresh after live step: total=%d, rows=%d, ok=%v", detail.TotalTokens, len(detail.Rows), ok)
+			t.Fatalf("HUD did not refresh after cooldown: total=%d, rows=%d, ok=%v", detail.TotalTokens, len(detail.Rows), ok)
 		}
 	}()
 

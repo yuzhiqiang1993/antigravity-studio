@@ -64,6 +64,11 @@ func BuildMetrics(
 			out = applyLocalStepHUDMetrics(s, base, inFlight, convID, lang, nowMs)
 		} else {
 			out = applyInFlightHUDMetrics(s, base, sessionAgg, inFlight, convID, style, domLimit, lang, nowMs)
+			// 模型请求刚交付完进入 300ms retiring 期间，宿主往往已立即启动本地工具步骤；
+			// 叠加本地活跃步骤可消除模型结束与本地工具启动之间的状态空白期，无本地步骤时保持原终态。
+			if inFlight.IsRetiring && inFlight.FlowPhase == model.PhaseCompleted && out != nil {
+				out = overlayLocalActivity(s, out, convID, lang, nowMs)
+			}
 		}
 	} else if out != nil {
 		out = overlayLocalActivity(s, base, convID, lang, nowMs)

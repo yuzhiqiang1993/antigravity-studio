@@ -373,6 +373,7 @@ func (p *officialPipeline) handleAttemptTransportError(attempt int, resp *http.R
 	if nextAccount, nextRelayed := p.selectRetryAccount(p.finalAccount); nextAccount != nil {
 		return p.waitAndSwitchRelayAccount(nextAccount, nextRelayed)
 	}
+	p.markRetryingAction()
 	select {
 	case <-p.r.Context().Done():
 		return false
@@ -391,6 +392,7 @@ func (p *officialPipeline) handlePayloadSanitizeRetry(attempt int, resp *http.Re
 		if strippedBody, strippedCount := requestctx.TryStripHistoricalInlineMedia(p.bodyBytes); strippedCount > 0 {
 			p.finalAttempt.Cancel()
 			if p.acquireInPlaceRetry() {
+				p.markRetryingAction()
 				log.Printf("[ProxyServer] 上游返回 %d 请求体超限，已剥离 %d 处历史内联媒体 (%d -> %d bytes) 并原地重试",
 					resp.StatusCode, strippedCount, len(p.bodyBytes), len(strippedBody))
 				p.bodyBytes = strippedBody
@@ -405,6 +407,7 @@ func (p *officialPipeline) handlePayloadSanitizeRetry(attempt int, resp *http.Re
 		if sanitizedBody, sanitizedCount := p.server.thoughtSignatures.SanitizeOnError(p.sess.SessionID, p.thoughtScopeKey, p.bodyBytes); sanitizedCount > 0 {
 			p.finalAttempt.Cancel()
 			if p.acquireInPlaceRetry() {
+				p.markRetryingAction()
 				log.Printf("[ProxyServer] 官方上游返回 400 思考签名不兼容，已清洗 %d 个异源历史轮次并原地重试", sanitizedCount)
 				p.bodyBytes = sanitizedBody
 				return true

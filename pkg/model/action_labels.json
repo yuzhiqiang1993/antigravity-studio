@@ -53,6 +53,8 @@
   },
   "phases": {
     "DISPATCHING": {"zh": "分发请求", "en": "Dispatching"},
+    "WAITING": {"zh": "等待响应", "en": "Waiting"},
+    "RETRYING": {"zh": "重试中", "en": "Retrying"},
     "THINKING": {"zh": "模型思考", "en": "Thinking"},
     "STREAMING_BACK": {"zh": "生成回复", "en": "Replying"},
     "COMPLETED": {"zh": "会话回复", "en": "Chat Reply"},

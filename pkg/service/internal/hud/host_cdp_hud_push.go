@@ -124,6 +124,14 @@ func NotifyActivityLogged(s *Deps, record *model.ActivityLog) {
 		return
 	}
 	s.HUD.EnqueuePush(s.CDPManager, convID)
+	if record.StatusCode >= 200 && record.StatusCode < 400 &&
+		record.ToolCallName != nil && strings.TrimSpace(*record.ToolCallName) != "" {
+		endMs := record.Timestamp
+		if record.DurationMs > 0 {
+			endMs += record.DurationMs
+		}
+		WatchLocalStepsForConversation(s, convID, record.Timestamp, endMs)
+	}
 }
 
 const hudProgressPushInterval = 110 * time.Millisecond
@@ -220,6 +228,9 @@ func NotifyInFlightHUD(s *Deps, sessions []model.ActiveSessionNodeState) {
 		s.HUD.inFlightCache = make(map[string]hudInFlightPushState)
 	}
 	for convID, g := range grouped {
+		if g.parent != nil && !g.parent.IsRetiring && !model.IsLocalExecutionActionKind(g.parent.ActionKind) {
+			s.HUD.stopLocalStepWatcher(convID)
+		}
 		nextState := g.pushState(now)
 		prev, existed := s.HUD.inFlightCache[convID]
 		if existed && !nextState.shouldPush(&prev, g.parent != nil) {
@@ -240,6 +251,13 @@ func NotifyInFlightHUD(s *Deps, sessions []model.ActiveSessionNodeState) {
 
 	for _, convID := range toPush {
 		s.HUD.EnqueuePush(s.CDPManager, convID)
+	}
+	for convID, g := range grouped {
+		if g.parent != nil && g.parent.IsRetiring && g.parent.FlowPhase == model.PhaseCompleted &&
+			strings.TrimSpace(g.parent.ToolCallName) != "" {
+			nowMs := now.UnixMilli()
+			WatchLocalStepsForConversation(s, convID, nowMs-int64(g.parent.ElapsedSeconds)*1000, nowMs)
+		}
 	}
 }
 

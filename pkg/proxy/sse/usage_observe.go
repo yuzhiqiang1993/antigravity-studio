@@ -246,6 +246,7 @@ func (o *DefaultStreamObserver) BeginContinuation() {
 	o.responseModelID = ""
 	o.toolCalls = nil
 	o.toolCallName = ""
+	o.activeToolTarget = ""
 	o.outputText.Reset()
 	o.lastActivityKey = ""
 	o.lastChunkTime = time.Now()

@@ -156,3 +156,97 @@ func TestStreamObserverLiveActivity(t *testing.T) {
 		}
 	}
 }
+
+func TestStreamObserverLiveActivityMultiProtocolAndEmptyThoughtGuard(t *testing.T) {
+	t.Run("gemini empty thought placeholder does not trigger thinking", func(t *testing.T) {
+		obs := NewStreamObserver(nil)
+		var events []string
+		obs.SetActivityCallback(func(kind, toolName, target string) {
+			events = append(events, kind+":"+toolName+":"+target)
+		})
+		frames := "" +
+			"data: {\"candidates\":[{\"content\":{\"parts\":[{\"thought\":true,\"text\":\"\"}]}}]}\n\n" +
+			"data: {\"candidates\":[{\"content\":{\"parts\":[{\"thought\":true,\"text\":\"   \"}]}}]}\n\n" +
+			"data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"done\"}]}}]}\n\n"
+		if err := obs.FeedBytes([]byte(frames)); err != nil {
+			t.Fatalf("FeedBytes failed: %v", err)
+		}
+		if len(events) != 1 || events[0] != "responding::" {
+			t.Fatalf("events = %v, want [responding::]", events)
+		}
+	})
+
+	t.Run("openai chat delta.reasoning and camelCase toolCalls", func(t *testing.T) {
+		obs := NewStreamObserver(nil)
+		var events []string
+		obs.SetActivityCallback(func(kind, toolName, target string) {
+			events = append(events, kind+":"+toolName+":"+target)
+		})
+		frames := "" +
+			"data: {\"choices\":[{\"delta\":{\"reasoning\":\"step 1\"}}]}\n\n" +
+			"data: {\"choices\":[{\"delta\":{\"toolCalls\":[{\"id\":\"c1\",\"function\":{\"name\":\"edit_file\",\"arguments\":\"{\\\"file_path\\\":\\\"/repo/a.go\\\"}\"}}]}}]}\n\n" +
+			"data: {\"choices\":[{\"delta\":{\"toolCalls\":[{\"function\":{\"arguments\":\"more\"}}]}}]}\n\n" +
+			"data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n"
+		if err := obs.FeedBytes([]byte(frames)); err != nil {
+			t.Fatalf("FeedBytes failed: %v", err)
+		}
+		want := []string{"thinking::", "tool_call:edit_file:a.go", "responding::"}
+		if len(events) != len(want) {
+			t.Fatalf("events = %v, want %v", events, want)
+		}
+		for i := range want {
+			if events[i] != want[i] {
+				t.Fatalf("events[%d] = %q, want %q", i, events[i], want[i])
+			}
+		}
+	})
+
+	t.Run("openai responses reasoning item and custom_tool_call", func(t *testing.T) {
+		obs := NewStreamObserver(nil)
+		var events []string
+		obs.SetActivityCallback(func(kind, toolName, target string) {
+			events = append(events, kind+":"+toolName+":"+target)
+		})
+		frames := "" +
+			"data: {\"type\":\"response.output_item.added\",\"item\":{\"type\":\"reasoning\"}}\n\n" +
+			"data: {\"type\":\"response.output_item.added\",\"item\":{\"type\":\"custom_tool_call\",\"name\":\"delete_file\"}}\n\n" +
+			"data: {\"type\":\"response.custom_tool_call_input.delta\",\"delta\":\"{\\\"path\\\":\\\"/tmp/x.go\\\"}\"}\n\n" +
+			"data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"custom_tool_call\",\"status\":\"completed\",\"call_id\":\"c2\",\"name\":\"delete_file\",\"input\":\"{\\\"path\\\":\\\"/tmp/x.go\\\"}\"}}\n\n"
+		if err := obs.FeedBytes([]byte(frames)); err != nil {
+			t.Fatalf("FeedBytes failed: %v", err)
+		}
+		want := []string{"thinking::", "tool_call:delete_file:", "tool_call:delete_file:x.go"}
+		if len(events) != len(want) {
+			t.Fatalf("events = %v, want %v", events, want)
+		}
+		for i := range want {
+			if events[i] != want[i] {
+				t.Fatalf("events[%d] = %q, want %q", i, events[i], want[i])
+			}
+		}
+	})
+
+	t.Run("anthropic content_block_start text immediately enters responding", func(t *testing.T) {
+		obs := NewStreamObserver(nil)
+		var events []string
+		obs.SetActivityCallback(func(kind, toolName, target string) {
+			events = append(events, kind+":"+toolName+":"+target)
+		})
+		frames := "" +
+			"data: {\"type\":\"content_block_start\",\"content_block\":{\"type\":\"thinking\"}}\n\n" +
+			"data: {\"type\":\"content_block_start\",\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n" +
+			"data: {\"type\":\"content_block_delta\",\"delta\":{\"text\":\"hi\"}}\n\n"
+		if err := obs.FeedBytes([]byte(frames)); err != nil {
+			t.Fatalf("FeedBytes failed: %v", err)
+		}
+		want := []string{"thinking::", "responding::"}
+		if len(events) != len(want) {
+			t.Fatalf("events = %v, want %v", events, want)
+		}
+		for i := range want {
+			if events[i] != want[i] {
+				t.Fatalf("events[%d] = %q, want %q", i, events[i], want[i])
+			}
+		}
+	})
+}

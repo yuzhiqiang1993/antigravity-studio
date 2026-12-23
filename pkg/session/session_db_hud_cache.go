@@ -3,15 +3,17 @@ package session
 import "time"
 
 const (
-	maxSessionDBHUDCacheSize    = 128
-	sessionDBMediumWALBytes     = 4 << 20  // 4 MiB
-	sessionDBLargeWALBytes      = 16 << 20 // 16 MiB
-	sessionDBMediumWALCooldown  = 2 * time.Second
-	sessionDBLargeWALCooldown   = 4 * time.Second
-	sessionDBMediumMainBytes    = 16 << 20 // 16 MiB
-	sessionDBLargeMainBytes     = 64 << 20 // 64 MiB
-	sessionDBMediumMainCooldown = 1500 * time.Millisecond
-	sessionDBLargeMainCooldown  = 3 * time.Second
+	maxSessionDBHUDCacheSize     = 128
+	sessionDBMediumWALBytes      = 4 << 20  // 4 MiB
+	sessionDBLargeWALBytes       = 16 << 20 // 16 MiB
+	sessionDBMediumWALCooldown   = 2 * time.Second
+	sessionDBLargeWALCooldown    = 4 * time.Second
+	sessionDBMediumMainBytes     = 16 << 20 // 16 MiB
+	sessionDBLargeMainBytes      = 64 << 20 // 64 MiB
+	sessionDBMediumMainCooldown  = 1500 * time.Millisecond
+	sessionDBLargeMainCooldown   = 3 * time.Second
+	sessionDBLiveMediumWALBounce = 100 * time.Millisecond
+	sessionDBLiveLargeWALBounce  = 180 * time.Millisecond
 )
 
 type sessionDBLiveStepCacheEntry struct {
@@ -74,12 +76,25 @@ func sessionDBCooldown(dbSize, walSize int64) time.Duration {
 	return max(sessionDBWALCooldown(walSize), sessionDBMainCooldown(dbSize))
 }
 
-func (r *Reader) isWithinSessionDBCooldownLocked(dbFile string, dbSize, walSize int64, now time.Time) bool {
-	cooldown := sessionDBCooldown(dbSize, walSize)
+// 轻量尾部步骤查询只按主键倒序读取最近 32 行，不受主库体积的全量统计冷却限制，
+// 仅在超大 WAL 连续写入时做百毫秒级短防抖。
+func sessionDBLiveCooldown(walSize int64) time.Duration {
+	switch {
+	case walSize >= sessionDBLargeWALBytes:
+		return sessionDBLiveLargeWALBounce
+	case walSize >= sessionDBMediumWALBytes:
+		return sessionDBLiveMediumWALBounce
+	default:
+		return 0
+	}
+}
+
+func (r *Reader) isWithinSessionDBLiveCooldownLocked(dbFile string, walSize int64, now time.Time) bool {
+	cooldown := sessionDBLiveCooldown(walSize)
 	if cooldown <= 0 {
 		return false
 	}
-	lastOpen, ok := r.sessionDBLastOpenAt[dbFile]
+	lastOpen, ok := r.sessionDBLiveLastOpenAt[dbFile]
 	return ok && now.Sub(lastOpen) < cooldown
 }
 
@@ -98,10 +113,10 @@ func (r *Reader) lookupSessionDBHUDTokenStats(dbFile string, sig int64) (Session
 }
 
 func (r *Reader) storeSessionDBLiveStepCacheLocked(dbFile string, entry sessionDBLiveStepCacheEntry) {
-	if _, exists := r.sessionDBLastOpenAt[dbFile]; !exists {
-		evictCacheFraction(r.sessionDBLastOpenAt, maxSessionDBLiveStepCacheSize)
+	if _, exists := r.sessionDBLiveLastOpenAt[dbFile]; !exists {
+		evictCacheFraction(r.sessionDBLiveLastOpenAt, maxSessionDBLiveStepCacheSize)
 	}
-	r.sessionDBLastOpenAt[dbFile] = entry.checkedAt
+	r.sessionDBLiveLastOpenAt[dbFile] = entry.checkedAt
 	if _, exists := r.sessionDBLiveStepCache[dbFile]; !exists {
 		evictCacheFraction(r.sessionDBLiveStepCache, maxSessionDBLiveStepCacheSize)
 	}
@@ -112,6 +127,10 @@ func (r *Reader) storeSessionDBHUDCache(dbFile string, entry sessionDBHUDCacheEn
 	r.sessionDBHUDMu.Lock()
 	defer r.sessionDBHUDMu.Unlock()
 	entry.checkedAt = openAt
+	if _, exists := r.sessionDBLastOpenAt[dbFile]; !exists {
+		evictCacheFraction(r.sessionDBLastOpenAt, maxSessionDBHUDCacheSize)
+	}
+	r.sessionDBLastOpenAt[dbFile] = openAt
 	if _, exists := r.sessionDBHUDCache[dbFile]; !exists && len(r.sessionDBHUDCache) >= maxSessionDBHUDCacheSize {
 		for k := range r.sessionDBHUDCache {
 			delete(r.sessionDBHUDCache, k)

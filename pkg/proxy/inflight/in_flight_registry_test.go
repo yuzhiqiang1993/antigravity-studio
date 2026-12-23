@@ -244,6 +244,49 @@ func TestInFlightAuxiliaryLock(t *testing.T) {
 	}
 }
 
+func TestInFlightLiveActionSyncsPhaseAndActionStartedAt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		reg := NewRegistry()
+		defer reg.Close()
+		reqID := reg.RegisterSessionWithParams(RegisterSessionParams{
+			SessionID:  "conv-phase-sync",
+			Host:       "app",
+			Email:      "a@example.com",
+			ModelName:  "gemini-4-neon-xhigh",
+			IsOfficial: true,
+		})
+		reg.SetLiveAction(reqID, "waiting", "", "", false)
+		snap := reg.GetActiveSessions()
+		if len(snap) != 1 || snap[0].FlowPhase != model.PhaseDispatching || snap[0].ActionKind != "waiting" || snap[0].ActionLabel != "等待响应" {
+			t.Fatalf("waiting state = %+v", snap)
+		}
+		waitStart := snap[0].ActionStartedAtMs
+
+		time.Sleep(2 * time.Second)
+		reg.SetLiveAction(reqID, "thinking", "", "", false)
+		// 思考期间收到分片只累计吞吐，不得把 FlowPhase 盲目改为 STREAMING_BACK。
+		reg.RecordChunk(reqID, 12, true, 2000)
+		snap = reg.GetActiveSessions()
+		if len(snap) != 1 || snap[0].FlowPhase != model.PhaseThinking || snap[0].ActionKind != "thinking" || snap[0].ActionStartedAtMs <= waitStart {
+			t.Fatalf("thinking state = %+v (waitStart=%d)", snap, waitStart)
+		}
+		thinkStart := snap[0].ActionStartedAtMs
+
+		time.Sleep(1500 * time.Millisecond)
+		reg.SetLiveAction(reqID, "tool_call", "edit_file", "main.go", false)
+		snap = reg.GetActiveSessions()
+		if len(snap) != 1 || snap[0].FlowPhase != model.PhaseStreamingBack || snap[0].ActionKind != "tool_call" || snap[0].ActionStartedAtMs <= thinkStart {
+			t.Fatalf("tool_call state = %+v (thinkStart=%d)", snap, thinkStart)
+		}
+
+		reg.SetLiveAction(reqID, "retrying", "", "", false)
+		snap = reg.GetActiveSessions()
+		if len(snap) != 1 || snap[0].FlowPhase != model.PhaseDispatching || snap[0].ActionKind != "retrying" || snap[0].ActionLabel != "重试中" {
+			t.Fatalf("retrying state = %+v", snap)
+		}
+	})
+}
+
 func TestInFlightReopenResumesTickerAndSkipsExpiredSnapshots(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		events := make(chan []model.ActiveSessionNodeState, 32)

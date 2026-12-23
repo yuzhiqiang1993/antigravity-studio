@@ -32,12 +32,13 @@ type Reader struct {
 	sessionDBSigMu     sync.Mutex
 	sessionDBSigCache  map[string]sessionDBSigCacheEntry
 
-	sessionDBHUDMu         sync.Mutex
-	sessionDBHUDCache      map[string]sessionDBHUDCacheEntry
-	sessionDBLiveStepCache map[string]sessionDBLiveStepCacheEntry
-	sessionDBLastOpenAt    map[string]time.Time
-	sessionDBHUDFlights    map[string]*sessionDBHUDFlight
-	sessionDBLiveFlights   map[string]*sessionDBLiveFlight
+	sessionDBHUDMu          sync.Mutex
+	sessionDBHUDCache       map[string]sessionDBHUDCacheEntry
+	sessionDBLiveStepCache  map[string]sessionDBLiveStepCacheEntry
+	sessionDBLastOpenAt     map[string]time.Time
+	sessionDBLiveLastOpenAt map[string]time.Time
+	sessionDBHUDFlights     map[string]*sessionDBHUDFlight
+	sessionDBLiveFlights    map[string]*sessionDBLiveFlight
 
 	summaryDBSubagentMu      sync.Mutex
 	summaryDBSubagentCache   map[string]summaryDBSubagentCacheEntry
@@ -62,6 +63,7 @@ func NewReader() *Reader {
 		sessionDBHUDCache:          make(map[string]sessionDBHUDCacheEntry),
 		sessionDBLiveStepCache:     make(map[string]sessionDBLiveStepCacheEntry),
 		sessionDBLastOpenAt:        make(map[string]time.Time),
+		sessionDBLiveLastOpenAt:    make(map[string]time.Time),
 		sessionDBHUDFlights:        make(map[string]*sessionDBHUDFlight),
 		sessionDBLiveFlights:       make(map[string]*sessionDBLiveFlight),
 		summaryDBSubagentCache:     make(map[string]summaryDBSubagentCacheEntry),

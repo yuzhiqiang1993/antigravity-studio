@@ -34,7 +34,7 @@ func (r *Registry) UpdatePhase(
 	go r.triggerBroadcast()
 }
 
-// SetLiveAction 更新在途请求的当前动作语义（如 compression_task / thinking / tool_call / responding）
+// SetLiveAction 更新在途请求的当前动作语义（如 compression_task / waiting / retrying / thinking / tool_call / responding）
 func (r *Registry) SetLiveAction(reqID, actionKind, toolName, actionTarget string, lock bool) {
 	if r == nil || reqID == "" {
 		return
@@ -49,14 +49,20 @@ func (r *Registry) SetLiveAction(reqID, actionKind, toolName, actionTarget strin
 		r.mu.Unlock()
 		return
 	}
+	nextPhase := syncPhaseForLiveAction(entry.flowPhase, actionKind)
 	changed := entry.actionKind != actionKind ||
 		entry.toolCallName != toolName ||
 		entry.actionTarget != actionTarget ||
+		entry.flowPhase != nextPhase ||
 		entry.actionLocked != (entry.actionLocked || lock)
 	if !changed {
 		r.mu.Unlock()
 		return
 	}
+	if entry.actionKind != actionKind || entry.actionStartedAt.IsZero() {
+		entry.actionStartedAt = time.Now()
+	}
+	entry.flowPhase = nextPhase
 	entry.actionKind = actionKind
 	entry.toolCallName = toolName
 	entry.actionTarget = actionTarget
@@ -66,6 +72,23 @@ func (r *Registry) SetLiveAction(reqID, actionKind, toolName, actionTarget strin
 	r.mu.Unlock()
 
 	go r.triggerBroadcast()
+}
+
+func syncPhaseForLiveAction(current model.SessionFlowPhase, actionKind string) model.SessionFlowPhase {
+	switch current {
+	case model.PhaseCompleted, model.PhaseFinished, model.PhaseFailed, model.PhaseCancelled, model.PhaseInterrupted:
+		return current
+	}
+	switch actionKind {
+	case "thinking":
+		return model.PhaseThinking
+	case "tool_call", "local_tool", "background_task", "responding":
+		return model.PhaseStreamingBack
+	case "waiting", "retrying", "dispatching":
+		return model.PhaseDispatching
+	default:
+		return current
+	}
 }
 
 // SetSessionHierarchy 记录在途请求的父会话归属及子代理任务摘要，用于在途态即可并入父会话卡片。
@@ -179,13 +202,13 @@ func (r *Registry) RecordChunk(reqID string, chunkTokens int, isFirst bool, elap
 
 	prevPhase := entry.flowPhase
 	entry.tokens += int64(chunkTokens)
-	if isFirst {
-		entry.flowPhase = model.PhaseStreamingBack
-		if entry.timeToFirstTokenMs == 0 {
-			entry.timeToFirstTokenMs = elapsedMs
+	if isFirst && entry.timeToFirstTokenMs == 0 {
+		entry.timeToFirstTokenMs = elapsedMs
+	}
+	if entry.actionKind != "thinking" {
+		if isFirst || entry.flowPhase == model.PhaseThinking || entry.flowPhase == model.PhaseDispatching {
+			entry.flowPhase = model.PhaseStreamingBack
 		}
-	} else if entry.flowPhase == model.PhaseThinking || entry.flowPhase == model.PhaseDispatching {
-		entry.flowPhase = model.PhaseStreamingBack
 	}
 
 	totalDurationSec := float64(elapsedMs) / 1000.0

@@ -205,6 +205,7 @@
   function renderPerformanceStatus(e, view, perfStatus, perfSrcLabel, isStreaming) {
     var { hasCtx, rootSrcKind, rootSrcLabel, activeSubCount, hostRunning, perfData } = view;
     var errHint = pick(perfData, "error_hint", "errorHint") || "";
+    var perfActionKind = String(pick(perfData, "action_kind", "actionKind") || "").trim().toLowerCase();
     var perfActionLabel = String(pick(perfData, "action_label", "actionLabel") || "").trim();
     var perfActionTarget = String(pick(perfData, "action_target", "actionTarget") || "").trim();
     var hasAnyLive = isStreaming || activeSubCount > 0 || (hostRunning && !TOP_ALERT_KEYS[perfStatus]);
@@ -226,7 +227,9 @@
       activeSubagentCount: activeSubCount,
       hostRunning: hostRunning
     });
-    var chipAlertStatus = isStreaming ? perfStatus : ((liveStatus.isSubagentLive || liveStatus.isHostLive) ? "streaming" : perfStatus);
+    var chipAlertStatus = isStreaming
+      ? (perfActionKind === "retrying" ? "retrying" : perfStatus)
+      : ((liveStatus.isSubagentLive || liveStatus.isHostLive) ? "streaming" : perfStatus);
     applyTopStatusDisplay(
       e,
       liveStatus,

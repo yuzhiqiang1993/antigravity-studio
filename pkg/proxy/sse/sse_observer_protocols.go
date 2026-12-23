@@ -81,8 +81,15 @@ func (o *DefaultStreamObserver) observeOpenAIChatFrame(root, effectiveRoot jsonw
 		obs.chunkTokens += max(1, len(reasoning)/3)
 		obs.hasText = true
 		obs.hasThinking = true
+	} else if reasoning, ok := delta.String("reasoning"); ok && len(reasoning) > 0 {
+		obs.chunkTokens += max(1, len(reasoning)/3)
+		obs.hasText = true
+		obs.hasThinking = true
 	}
 	toolCalls := delta.Array("tool_calls")
+	if len(toolCalls) == 0 {
+		toolCalls = delta.Array("toolCalls")
+	}
 	if len(toolCalls) == 0 {
 		return
 	}
@@ -103,6 +110,7 @@ func (o *DefaultStreamObserver) observeOpenAIChatFrame(root, effectiveRoot jsonw
 			if id, ok := tc.String("id"); ok {
 				digest.ID = id
 			}
+			o.activeToolTarget = digest.Target
 			obs.frameToolName = name
 			obs.frameToolTarget = digest.Target
 			o.recordToolCall(digest)
@@ -110,6 +118,10 @@ func (o *DefaultStreamObserver) observeOpenAIChatFrame(root, effectiveRoot jsonw
 		if args, ok := fn.String("arguments"); ok && len(args) > 0 {
 			obs.chunkTokens += max(1, len(args)/3)
 			obs.hasText = true
+			if obs.frameToolName == "" && o.toolCallName != "" {
+				obs.frameToolName = o.toolCallName
+				obs.frameToolTarget = o.activeToolTarget
+			}
 		}
 	}
 }
@@ -122,9 +134,11 @@ func (o *DefaultStreamObserver) observeAnthropicFrame(effectiveRoot jsonwire.Obj
 			return
 		}
 		blockType := block.Text("type")
-		if blockType == "tool_use" {
+		switch blockType {
+		case "tool_use":
 			if name := block.Text("name"); name != "" {
 				o.toolCallName = name
+				o.activeToolTarget = ""
 				obs.frameToolName = name
 				obs.frameToolTarget = ""
 				o.recordToolCall(model.ActivityToolCall{
@@ -132,8 +146,10 @@ func (o *DefaultStreamObserver) observeAnthropicFrame(effectiveRoot jsonwire.Obj
 					Name: name,
 				})
 			}
-		} else if blockType == "thinking" {
+		case "thinking":
 			obs.hasThinking = true
+		case "text":
+			obs.startsText = true
 		}
 		if text := block.Text("text"); text != "" {
 			obs.chunkTokens += max(1, len(text)/3)
@@ -160,6 +176,10 @@ func (o *DefaultStreamObserver) observeAnthropicFrame(effectiveRoot jsonwire.Obj
 		if partialJSON, ok := delta.String("partial_json"); ok && len(partialJSON) > 0 {
 			obs.chunkTokens += max(1, len(partialJSON)/3)
 			obs.hasText = true
+			if obs.frameToolName == "" && o.toolCallName != "" {
+				obs.frameToolName = o.toolCallName
+				obs.frameToolTarget = o.activeToolTarget
+			}
 		}
 	}
 }
@@ -202,15 +222,18 @@ func (o *DefaultStreamObserver) observeGeminiPart(partMap jsonwire.Object, obs *
 	}
 	thoughtBool, _ := partMap.Bool("thought")
 	if text, ok := partMap.String("text"); ok && text != "" {
-		chars += len(text)
 		if thoughtBool {
-			obs.hasThinking = true
+			if strings.TrimSpace(text) != "" {
+				chars += len(text)
+				obs.hasThinking = true
+			}
 		} else {
+			chars += len(text)
 			obs.deliversText = true
 			o.appendOutputText(text)
 		}
 	}
-	if thoughtStr, ok := partMap.String("thought"); ok && thoughtStr != "" {
+	if thoughtStr, ok := partMap.String("thought"); ok && strings.TrimSpace(thoughtStr) != "" {
 		chars += len(thoughtStr)
 		obs.hasThinking = true
 	}
@@ -223,6 +246,7 @@ func (o *DefaultStreamObserver) observeGeminiPart(partMap jsonwire.Object, obs *
 			if id, ok := fc.String("id"); ok {
 				digest.ID = id
 			}
+			o.activeToolTarget = digest.Target
 			obs.frameToolName = name
 			obs.frameToolTarget = digest.Target
 			o.recordToolCall(digest)
@@ -263,24 +287,42 @@ func (o *DefaultStreamObserver) observeResponsesFrame(root jsonwire.Object, obs 
 		if root.Text("type") == "response.output_item.done" {
 			o.observeResponsesDoneItem(root, obs)
 		} else if root.Text("type") == "response.output_item.added" {
-			if item, ok := root.LookupObject("item"); ok && item.Text("type") == "function_call" {
-				if name := item.Text("name"); name != "" {
-					o.toolCallName = name
-					obs.frameToolName = name
-					obs.frameToolTarget = ""
-				}
-			}
+			o.observeResponsesAddedItem(root, obs)
 		}
+	case "response.reasoning_summary_part.added":
+		obs.hasThinking = true
 	case "response.reasoning_text.delta", "response.reasoning_summary_text.delta":
 		if delta := root.Text("delta"); delta != "" {
 			obs.chunkTokens += max(1, len(delta)/3)
 			obs.hasText = true
 			obs.hasThinking = true
 		}
-	case "response.function_call_arguments.delta":
+	case "response.function_call_arguments.delta", "response.custom_tool_call_input.delta":
 		if delta := root.Text("delta"); delta != "" {
 			obs.chunkTokens += max(1, len(delta)/3)
 			obs.hasText = true
+			if obs.frameToolName == "" && o.toolCallName != "" {
+				obs.frameToolName = o.toolCallName
+				obs.frameToolTarget = o.activeToolTarget
+			}
+		}
+	}
+}
+
+func (o *DefaultStreamObserver) observeResponsesAddedItem(root jsonwire.Object, obs *sseFrameObservation) {
+	item, ok := root.LookupObject("item")
+	if !ok {
+		return
+	}
+	switch item.Text("type") {
+	case "reasoning":
+		obs.hasThinking = true
+	case "function_call", "custom_tool_call":
+		if name := item.Text("name"); name != "" {
+			o.toolCallName = name
+			o.activeToolTarget = ""
+			obs.frameToolName = name
+			obs.frameToolTarget = ""
 		}
 	}
 }
@@ -291,7 +333,7 @@ func (o *DefaultStreamObserver) observeResponsesDoneItem(root jsonwire.Object, o
 		return
 	}
 	switch item.Text("type") {
-	case "function_call":
+	case "function_call", "custom_tool_call":
 		if status := item.Text("status"); status == "incomplete" || status == "in_progress" {
 			return
 		}
@@ -299,13 +341,14 @@ func (o *DefaultStreamObserver) observeResponsesDoneItem(root jsonwire.Object, o
 		if name := item.Text("name"); name != "" {
 			o.toolCallName = name
 			digest := model.ActivityToolCall{ID: item.SelectedString("call_id", "id"), Name: name}
-			if args := item.Text("arguments"); args != "" {
+			if args := item.SelectedString("arguments", "input"); args != "" {
 				parsed := ExtractToolDigest(name, jsonwire.ParseObject([]byte(args)))
 				if parsed.ID == "" {
 					parsed.ID = digest.ID
 				}
 				digest = parsed
 			}
+			o.activeToolTarget = digest.Target
 			obs.frameToolName = name
 			obs.frameToolTarget = digest.Target
 			o.recordToolCall(digest)
@@ -323,13 +366,14 @@ func ExtractToolDigest(toolName string, args jsonwire.Object) model.ActivityTool
 
 	var target string
 	switch cleanName {
-	case "replace_file_content", "write_to_file", "edit_file", "write_file":
+	case "replace_file_content", "multi_replace_file_content", "write_to_file", "edit_file", "write_file",
+		"create_file", "modify_file", "delete_file", "remove_file":
 		filePath := args.FirstString("TargetFile", "target_file", "file_path", "path", "file", "Path")
 		if filePath != "" {
 			target = extractFileName(filePath)
 		}
 
-	case "view_file", "read_resource", "read_file":
+	case "view_file", "view_file_outline", "view_code_item", "read_resource", "read_file":
 		filePath := args.FirstString("AbsolutePath", "absolute_path", "path", "Uri", "uri", "file", "Path")
 		base := extractFileName(filePath)
 		start := args.FirstString("StartLine", "start_line")

@@ -450,6 +450,9 @@ func (p *byokPipeline) doSendUpstreamWithStream(bodyBytes []byte, stream bool, r
 	}
 	if reason != "" {
 		d.RetryReasons = append(d.RetryReasons, reason)
+		if p.server != nil && p.server.inFlightRegistry != nil && p.in.reqID != "" {
+			p.server.inFlightRegistry.SetLiveAction(p.in.reqID, "retrying", "", "", false)
+		}
 	}
 	if p.result.requestedServiceTier == "" &&
 		(protocol == model.ProtocolOpenAIChatCompletions || protocol == model.ProtocolOpenAIResponses) {

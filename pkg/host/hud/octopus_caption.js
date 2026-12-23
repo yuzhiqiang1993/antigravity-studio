@@ -122,9 +122,12 @@
       return { text: replyLabel, sub: badge, idea: false, tone: "" };
     }
     if (kind === "compression_task") return { text: petCaption("compacting", "octopusCompacting"), sub: badge, idea: false, tone: "" };
-    if (status === "retrying") {
+    if (status === "retrying" || kind === "retrying") {
       var retryText = isRelayed || retryCount > 0 ? petCaption("switching", "octopusSwitching") : petCaption("retrying", "octopusRetrying");
       return { text: retryText, sub: badge, idea: false, tone: "warn" };
+    }
+    if (kind === "waiting") {
+      return { text: petCaption("waiting", "octopusWaiting"), sub: badge, idea: false, tone: "" };
     }
     if (kind === "dispatching" && isRelayed && retryCount > 0) {
       return { text: petCaption("switched", "octopusSwitched"), sub: badge, idea: false, tone: "warn" };

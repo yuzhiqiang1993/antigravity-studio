@@ -417,7 +417,7 @@ test('章鱼随实时速率冲刺，并细分等待确认、切号重试、深�
   assert.equal(env.globalListenerCount(), 0);
 });
 
-test('发送消息起步先以思考慢步承接宿主运行态，无缝衔接网关思考且不串读上轮耗时', async () => {
+test('发送消息起步准确区分等待响应与真实思考，深度思考仅按真实思考起点计时', async () => {
   const conv = '34343434-3434-4434-8434-343434343434';
   const env = createFakeDOMSandbox({ cascadeId: conv });
   const lane = () => env.document.querySelector('.agy-studio-octo');
@@ -456,7 +456,7 @@ test('发送消息起步先以思考慢步承接宿主运行态，无缝衔接�
     env.flushRAF();
     assert.equal(pose(), 'sleep');
 
-    // 1. 发送消息瞬间，宿主先亮起停止按钮：直接以思考慢步起步，不冲刺跑路，也不串读上轮 25s 耗时
+    // 1. 发送消息瞬间，宿主先亮起停止按钮：不得再伪装成思考状态
     const button = env.footer.appendChild(env.document.createElement('button'));
     const setLabel = (label) => {
       button.setAttribute('aria-label', label);
@@ -465,44 +465,45 @@ test('发送消息起步先以思考慢步承接宿主运行态，无缝衔接�
     };
     setLabel('停止');
     const trip = trips.at(-1);
-    assert.equal(pose(), 'think', '发消息起步应直接进入思考态，避免短暂冲刺跑路');
-    assert.equal(trip.playbackRate, 0.4, '起步阶段应保持思考慢步速率');
-    assert.equal(caption(), '思考中…', '起步阶段不得串读上一轮已完成请求的耗时进入深度思考');
+    assert.equal(pose(), 'walk', '宿主刚启动尚未收到思考帧时应保持巡游执行态，不得误报思考');
+    assert.equal(caption(), '执行中…');
 
-    // 起步宽限内偶发普通 dispatching 帧仍保持思考慢步，不突兀跳回冲刺
-    push({ status: 'streaming', action_kind: 'dispatching', action_label: '分发请求' });
+    // 2. 网关排队/等待首帧：进入舒缓等待响应态，不得误报思考
+    push({ status: 'streaming', action_kind: 'waiting', action_label: '等待响应', duration_ms: 11000 });
+    assert.equal(pose(), 'walk');
+    assert.equal(trip.playbackRate, 0.8, '等待响应应以舒缓巡游速率区分于思考慢步和高速执行');
+    assert.equal(caption(), '等待响应…');
+
+    // 网关重试中：显示告警气泡，不误报思考
+    push({ status: 'streaming', action_kind: 'retrying', action_label: '重试中' }, { is_relayed: true, retry_count: 1 });
+    assert.equal(pose(), 'walk');
+    assert.equal(caption(), '换号重试中…');
+    assert.ok(lane().classList.contains('is-warn'));
+
+    // 3. 网关真实思考帧到达：进入思考态；即使整轮总耗时已 18s，深度思考仍只按 action_started_at_ms 计时
+    const thinkStartAt = 1700000000000 - 2000;
+    push({ status: 'streaming', action_kind: 'thinking', action_label: '模型思考', duration_ms: 18000, action_started_at_ms: thinkStartAt });
     assert.equal(pose(), 'think');
     assert.equal(trip.playbackRate, 0.4);
+    assert.equal(caption(), '思考中…', '等待响应的 16s 不得计入深度思考时长');
+    env.advanceTime(14000);
+    assert.equal(caption(), '深度思考 · 16s', '真实思考满 15s 后才进入深度思考');
 
-    // 2. 网关真实思考帧到达后无缝转正，随后切到工具调用仍正常弹出「想到了，开干」
-    push({ status: 'streaming', action_kind: 'thinking', duration_ms: 600 });
-    assert.equal(pose(), 'think');
-    assert.equal(trip.playbackRate, 0.4);
     push({ status: 'streaming', action_kind: 'tool_call', action_label: '编辑文件', action_target: 'octopus.js' });
     assert.equal(pose(), 'tool');
-    assert.equal(caption(), '想到了，开干', '网关真实思考转正后，切工具应正常提示灵感');
+    assert.equal(caption(), '想到了，开干', '真实思考结束后切工具应正常提示灵感');
 
-    // 3. 回到空闲后再发消息，若无思考过程直接进入回复，不得误弹「想到了，开干」
+    // 4. 无思考直出工具或回复的轮次，不得误报思考，也不得误弹「想到了，开干」
     push({ status: 'ok', duration_ms: 18000 });
     setLabel('发送');
     assert.equal(pose(), 'sleep');
     setLabel('停止');
-    assert.equal(pose(), 'think');
-    assert.equal(caption(), '思考中…');
+    push({ status: 'streaming', action_kind: 'waiting', action_label: '等待响应' });
+    assert.equal(pose(), 'walk');
+    assert.equal(caption(), '等待响应…');
     push({ status: 'streaming', action_kind: 'responding' });
     assert.equal(pose(), 'reply');
-    assert.equal(caption(), '输出中…', '仅起步宽限未收到网关真实思考时，直接输出不误弹想到了开干');
-
-    // 4. 直连无网关流时，宽限超时后自动回落为常规执行巡游
-    push({ status: 'ok' });
-    setLabel('发送');
-    assert.equal(pose(), 'sleep');
-    setLabel('停止');
-    assert.equal(pose(), 'think');
-    await new Promise((r) => setTimeout(r, 2300));
-    assert.equal(pose(), 'walk', '超宽限仍无网关流时应回落为常规巡游');
-    assert.equal(trip.playbackRate, 1.1);
-    assert.equal(caption(), '执行中…');
+    assert.equal(caption(), '输出中…', '无思考过程直接进入回复不得误弹想到了开干');
   } finally {
     env.window.__studioHudUnmount();
   }
