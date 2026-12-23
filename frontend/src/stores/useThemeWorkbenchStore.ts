@@ -17,6 +17,16 @@ import { createLatestRequestGuard } from '../utils/latestRequestGuard';
 export type WorkbenchSceneId = 'app_home' | 'app_chat' | 'compare';
 export type WorkbenchInspectorTab = 'colors' | 'wallpaper' | 'syntax' | 'source';
 
+export interface WorkbenchOpeningPreview {
+  title: string;
+  subtitle?: string;
+  coverUrl?: string;
+  coverRendering?: string;
+  background: string;
+  primary: string;
+  surface: string;
+}
+
 export interface ThemeDraftSnapshot {
   packId: string;
   sourcePackId: string;
@@ -42,6 +52,7 @@ interface ThemeWorkbenchState {
   themeMarks: ThemeMarks;
   toggleThemeMark: (key: string, mark: ThemeMark) => boolean;
   isOpen: boolean;
+  openingPreview: WorkbenchOpeningPreview | null;
   draft: ThemeDraftSnapshot | null;
   undoStack: ThemeDraftSnapshot[];
   dirty: boolean;
@@ -57,6 +68,8 @@ interface ThemeWorkbenchState {
   hydrateCommunitySnapshot: (language: string) => boolean;
   fetchCommunityCatalog: (force?: boolean) => Promise<CommunityThemeCatalog | null>;
   refreshCommunityIfLoaded: () => Promise<void>;
+  beginOpening: (preview: WorkbenchOpeningPreview) => number;
+  isOpeningCurrent: (token: number) => boolean;
   openWithPack: (pack: EditableThemePack, preferredMode?: string) => void;
   openWithSnapshot: (snapshot: ThemeDraftSnapshot) => void;
   closeWorkbench: () => void;
@@ -148,10 +161,12 @@ function toggleThemeMark(key: string, mark: ThemeMark): boolean {
 const MAX_UNDO_STEPS = 30;
 const catalogGuard = createLatestRequestGuard();
 const communityGuard = createLatestRequestGuard();
+const openingGuard = createLatestRequestGuard();
 let inFlightCommunity: { token: number; force: boolean; promise: Promise<CommunityThemeCatalog | null> } | null = null;
 
 const INITIAL_WORKBENCH_FIELDS = {
   isOpen: false,
+  openingPreview: null as WorkbenchOpeningPreview | null,
   draft: null as ThemeDraftSnapshot | null,
   undoStack: [] as ThemeDraftSnapshot[],
   dirty: false,
@@ -414,6 +429,18 @@ async function runFetchCommunityCatalog(
   return reqPromise;
 }
 
+function buildOpenPackState(pack: EditableThemePack, preferredMode: string | undefined, hostThemeMode: string | undefined) {
+  const followSystem = preferredMode === 'both';
+  const mode = followSystem ? (isDarkMode('system') ? 'dark' : 'light') : preferredMode || hostThemeMode;
+  const index = pack.variants.findIndex((v) => v.mode === (mode === 'dark' ? 'dark' : 'light'));
+  return {
+    ...INITIAL_WORKBENCH_FIELDS,
+    isOpen: true,
+    activeVariantIndex: Math.max(0, index),
+    draft: { ...packToDraftSnapshot(pack), followSystem },
+  };
+}
+
 export const useThemeWorkbenchStore = create<ThemeWorkbenchState>((set, get) => ({
   catalog: null,
   catalogLoading: false,
@@ -434,10 +461,7 @@ export const useThemeWorkbenchStore = create<ThemeWorkbenchState>((set, get) => 
     if (get().communityCatalog !== null) return false;
     const cached = readCommunitySnapshot(language);
     if (!cached) return false;
-    set({
-      communityCatalog: cached.catalog,
-      communityHydratedFromSnapshot: true,
-    });
+    set({ communityCatalog: cached.catalog, communityHydratedFromSnapshot: true });
     return true;
   },
   fetchCommunityCatalog: (force = false) => runFetchCommunityCatalog(set, get, force),
@@ -445,22 +469,25 @@ export const useThemeWorkbenchStore = create<ThemeWorkbenchState>((set, get) => 
     if (get().communityCatalog !== null) await runFetchCommunityCatalog(set, get, false);
   },
 
-  openWithPack: (pack, preferredMode) => {
-    const followSystem = preferredMode === 'both';
-    const mode = followSystem ? (isDarkMode('system') ? 'dark' : 'light') : preferredMode || get().catalog?.host_theme_mode;
-    const index = pack.variants.findIndex((v) => v.mode === (mode === 'dark' ? 'dark' : 'light'));
-    set({
-      ...INITIAL_WORKBENCH_FIELDS,
-      isOpen: true,
-      activeVariantIndex: Math.max(0, index),
-      draft: { ...packToDraftSnapshot(pack), followSystem },
-    });
+  beginOpening: (preview) => {
+    const token = openingGuard.next();
+    set({ ...INITIAL_WORKBENCH_FIELDS, isOpen: true, openingPreview: preview });
+    return token;
   },
+  isOpeningCurrent: (token) => openingGuard.isCurrent(token) && get().isOpen,
 
-  openWithSnapshot: (snapshot) =>
-    set({ ...INITIAL_WORKBENCH_FIELDS, isOpen: true, draft: cloneSnapshot(snapshot), dirty: true }),
-
-  closeWorkbench: () => set({ ...INITIAL_WORKBENCH_FIELDS }),
+  openWithPack: (pack, preferredMode) => {
+    openingGuard.next();
+    set(buildOpenPackState(pack, preferredMode, get().catalog?.host_theme_mode));
+  },
+  openWithSnapshot: (snapshot) => {
+    openingGuard.next();
+    set({ ...INITIAL_WORKBENCH_FIELDS, isOpen: true, draft: cloneSnapshot(snapshot), dirty: true });
+  },
+  closeWorkbench: () => {
+    openingGuard.next();
+    set({ ...INITIAL_WORKBENCH_FIELDS });
+  },
 
   updateDraft: (updater, recordUndo = true) => {
     const st = get();

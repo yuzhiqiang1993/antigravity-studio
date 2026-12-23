@@ -1,24 +1,46 @@
-import { useCallback } from 'react';
+import { useCallback, type Dispatch, type SetStateAction } from 'react';
 import { isMyGo } from 'mygo-runtime';
 import type { CommunityThemeItem } from '../../../../types/ipc';
 import { useTranslation } from '../../../../i18n';
 import { StudioApi } from '../../../../ipc/bindings';
+import { resolveLocalizedThemeText } from '../../../../domain/theme/locale';
 import { notify } from '../../../../stores/useNotificationStore';
-import { useThemeWorkbenchStore } from '../../../../stores/useThemeWorkbenchStore';
+import { useThemeWorkbenchStore, type WorkbenchOpeningPreview } from '../../../../stores/useThemeWorkbenchStore';
 import { createBlankDraftSnapshot } from '../lib/draftUtils';
 
 function readError(err: unknown): string {
   return err instanceof Error ? err.message : String(err || 'unknown error');
 }
 
+function buildCommunityOpeningPreview(item: CommunityThemeItem, language: string): WorkbenchOpeningPreview {
+  const { displayName } = resolveLocalizedThemeText(item, language, item.id);
+  const coverVariant =
+    item.variants.find(
+      (v) => item.cover_background && v.preview.background.toLowerCase() === item.cover_background.toLowerCase(),
+    ) ??
+    item.variants.find((v) => v.mode === 'light') ??
+    item.variants[0];
+  const preview = coverVariant?.preview;
+  return {
+    title: displayName,
+    subtitle: item.uid || item.id,
+    coverUrl: item.cover_url || item.cover_fallback_url || undefined,
+    coverRendering: item.cover_rendering,
+    background: item.cover_background || preview?.background || '#0d111a',
+    primary: preview?.primary || '#38bdf8',
+    surface: preview?.surface || '#151b29',
+  };
+}
+
 /** 社区主题广场动作：按需拉取安装、在线预览编辑与外链打开。 */
-export function useCommunityThemeActions(setBusyKey: (k: string | null) => void) {
-  const { t } = useTranslation();
+export function useCommunityThemeActions(setBusyKey: Dispatch<SetStateAction<string | null>>) {
+  const { t, language } = useTranslation();
 
   const installCommunityTheme = useCallback(
     async (item: CommunityThemeItem) => {
       if (!isMyGo()) return;
-      setBusyKey(`community-install:${item.id}`);
+      const key = `community-install:${item.id}`;
+      setBusyKey(key);
       try {
         await StudioApi.installCommunityTheme(item.uid || item.id);
         const store = useThemeWorkbenchStore.getState();
@@ -28,7 +50,7 @@ export function useCommunityThemeActions(setBusyKey: (k: string | null) => void)
       } catch (err) {
         notify.error(t(item.has_update ? 'hostThemeUpdateFailed' : 'hostThemeInstallFailed', { error: readError(err) }));
       } finally {
-        setBusyKey(null);
+        setBusyKey((prev) => (prev === key ? null : prev));
       }
     },
     [setBusyKey, t],
@@ -40,17 +62,25 @@ export function useCommunityThemeActions(setBusyKey: (k: string | null) => void)
         useThemeWorkbenchStore.getState().openWithSnapshot(createBlankDraftSnapshot(item.has_dark ? 'dark' : 'light'));
         return;
       }
-      setBusyKey(`community-open:${item.id}`);
+      const key = `community-open:${item.id}`;
+      setBusyKey(key);
+      const token = useThemeWorkbenchStore.getState().beginOpening(buildCommunityOpeningPreview(item, language));
       try {
         const editable = await StudioApi.previewCommunityTheme(item.id);
-        useThemeWorkbenchStore.getState().openWithPack(editable, item.active_host_mode);
+        const store = useThemeWorkbenchStore.getState();
+        if (!store.isOpeningCurrent(token)) return;
+        store.openWithPack(editable, item.active_host_mode);
       } catch (err) {
-        notify.error(t('themeWorkbenchOpenFailed', { error: readError(err) }));
+        const store = useThemeWorkbenchStore.getState();
+        if (store.isOpeningCurrent(token)) {
+          store.closeWorkbench();
+          notify.error(t('themeWorkbenchOpenFailed', { error: readError(err) }));
+        }
       } finally {
-        setBusyKey(null);
+        setBusyKey((prev) => (prev === key ? null : prev));
       }
     },
-    [setBusyKey, t],
+    [language, setBusyKey, t],
   );
 
   const openExternalUrl = useCallback((url: string) => {

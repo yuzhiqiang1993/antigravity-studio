@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { isMyGo } from 'mygo-runtime';
 import type {
   EditableThemeVariant,
@@ -10,7 +10,12 @@ import type { RenderedWallpaperOutput } from '../lib/imageProcessor';
 import { useTranslation } from '../../../../i18n';
 import { StudioApi } from '../../../../ipc/bindings';
 import { notify } from '../../../../stores/useNotificationStore';
-import { uniqueThemeName, useThemeWorkbenchStore, type ThemeDraftSnapshot } from '../../../../stores/useThemeWorkbenchStore';
+import {
+  uniqueThemeName,
+  useThemeWorkbenchStore,
+  type ThemeDraftSnapshot,
+  type WorkbenchOpeningPreview,
+} from '../../../../stores/useThemeWorkbenchStore';
 import { resolveLocalizedThemeText } from '../../../../domain/theme/locale';
 import { THEMES_SUBMIT_URL } from '../../../../domain/update/projectLinks';
 import {
@@ -131,8 +136,28 @@ function useHostPluginGalleryActions(setBusyKey: (k: string | null) => void) {
   return { installPackToHost, importHostTheme, exportPackArchive, uninstallHostTheme, revealDirectory };
 }
 
-function useWorkbenchOpenActions(setBusyKey: (k: string | null) => void) {
-  const { t, s } = useTranslation();
+function buildPackOpeningPreview(pack: ThemePackSummary, language: string): WorkbenchOpeningPreview {
+  const { displayName } = resolveLocalizedThemeText(pack, language, pack.pack_id);
+  const coverVariant =
+    pack.themes.find(
+      (v) => pack.cover_background && v.preview.background.toLowerCase() === pack.cover_background.toLowerCase(),
+    ) ??
+    pack.themes.find((v) => v.mode === 'light') ??
+    pack.themes[0];
+  const preview = coverVariant?.preview;
+  return {
+    title: displayName,
+    subtitle: pack.uid || pack.pack_id,
+    coverUrl: pack.cover_data_url || undefined,
+    coverRendering: pack.cover_rendering,
+    background: pack.cover_background || preview?.background || '#0d111a',
+    primary: preview?.primary || '#38bdf8',
+    surface: preview?.surface || '#151b29',
+  };
+}
+
+function useWorkbenchOpenActions(setBusyKey: Dispatch<SetStateAction<string | null>>) {
+  const { t, s, language } = useTranslation();
 
   const openPackInWorkbench = useCallback(
     async (pack: ThemePackSummary) => {
@@ -140,17 +165,25 @@ function useWorkbenchOpenActions(setBusyKey: (k: string | null) => void) {
         useThemeWorkbenchStore.getState().openWithSnapshot(createBlankDraftSnapshot(pack.has_dark ? 'dark' : 'light'));
         return;
       }
-      setBusyKey(`open:${pack.source}:${pack.pack_id}`);
+      const key = `open:${pack.source}:${pack.pack_id}`;
+      setBusyKey(key);
+      const token = useThemeWorkbenchStore.getState().beginOpening(buildPackOpeningPreview(pack, language));
       try {
         const editable = await StudioApi.getEditableThemePack(pack.source, pack.pack_id);
-        useThemeWorkbenchStore.getState().openWithPack(editable, pack.active_host_mode);
+        const store = useThemeWorkbenchStore.getState();
+        if (!store.isOpeningCurrent(token)) return;
+        store.openWithPack(editable, pack.active_host_mode);
       } catch (err) {
-        notify.error(t('themeWorkbenchOpenFailed', { error: readError(err) }));
+        const store = useThemeWorkbenchStore.getState();
+        if (store.isOpeningCurrent(token)) {
+          store.closeWorkbench();
+          notify.error(t('themeWorkbenchOpenFailed', { error: readError(err) }));
+        }
       } finally {
-        setBusyKey(null);
+        setBusyKey((prev) => (prev === key ? null : prev));
       }
     },
-    [setBusyKey, t],
+    [language, setBusyKey, t],
   );
 
   const openBlankTheme = useCallback((mode: 'dark' | 'light' = 'dark') => {
@@ -162,7 +195,10 @@ function useWorkbenchOpenActions(setBusyKey: (k: string | null) => void) {
 
   const closeWorkbench = useCallback(() => {
     const st = useThemeWorkbenchStore.getState();
+    const clearOpeningBusy = () =>
+      setBusyKey((prev) => (prev?.startsWith('community-open:') || prev?.startsWith('open:') ? null : prev));
     if (!st.dirty) {
+      clearOpeningBusy();
       st.closeWorkbench();
       return;
     }
@@ -171,9 +207,12 @@ function useWorkbenchOpenActions(setBusyKey: (k: string | null) => void) {
       message: s.themeWorkbenchDiscardMsg,
       confirmLabel: s.themeWorkbenchDiscardConfirm,
       isDestructive: true,
-      onConfirm: () => useThemeWorkbenchStore.getState().closeWorkbench(),
+      onConfirm: () => {
+        clearOpeningBusy();
+        useThemeWorkbenchStore.getState().closeWorkbench();
+      },
     });
-  }, [s]);
+  }, [s, setBusyKey]);
 
   return { openPackInWorkbench, openBlankTheme, closeWorkbench };
 }

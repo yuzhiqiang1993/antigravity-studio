@@ -263,7 +263,7 @@ function ThemeArtworkCover({
 
   return (
     <div
-      className="relative h-[176px] w-full overflow-hidden border-b border-[var(--md-sys-color-outline-variant)]/55"
+      className="relative isolate h-[176px] w-full overflow-hidden border-b border-[var(--md-sys-color-outline-variant)]/55"
       style={{ backgroundColor: bg }}
     >
       {coverSrc ? (
@@ -275,7 +275,7 @@ function ThemeArtworkCover({
           alt=""
           draggable={false}
           onLoad={() => setImgLoaded(true)}
-          className={`h-full w-full origin-top object-cover object-top transition-[opacity,transform] duration-300 ease-out group-hover:scale-[1.03] ${imgLoaded ? 'opacity-100' : 'opacity-0'}`}
+          className={`studio-theme-cover-img h-full w-full object-cover object-top ${imgLoaded ? 'opacity-100' : 'opacity-0'}`}
           style={{ imageRendering: pack.cover_rendering === 'pixelated' ? 'pixelated' : 'auto' }}
         />
       ) : (
@@ -397,7 +397,7 @@ function HostThemeCardActions({
 
 function resolveHostCardClass(selectionMode: boolean, selected: boolean, selectionDisabled: boolean, activeInHost: boolean): string {
   const base =
-    'group flex flex-col overflow-hidden rounded-2xl border bg-[var(--md-sys-color-surface)] shadow-2xs transition-[border-color,box-shadow] duration-200';
+    'group studio-theme-card flex flex-col overflow-hidden rounded-2xl border bg-[var(--md-sys-color-surface)] shadow-2xs';
   if (!selectionMode) {
     return activeInHost
       ? `${base} border-[var(--md-sys-color-primary)]/55 shadow-xs hover:border-[var(--md-sys-color-primary)]`
@@ -429,7 +429,7 @@ export const HostThemeCard: React.FC<HostThemeCardProps> = (props) => {
         role="button"
         tabIndex={0}
         onClick={(e) => {
-          if (selectionMode) return;
+          if (selectionMode || props.busyKey) return;
           e.stopPropagation();
           onPreview(pack);
         }}
@@ -438,7 +438,7 @@ export const HostThemeCard: React.FC<HostThemeCardProps> = (props) => {
           e.preventDefault();
           if (selectionMode) {
             if (!selectionDisabled) onToggleSelect?.();
-          } else {
+          } else if (!props.busyKey) {
             onPreview(pack);
           }
         }}

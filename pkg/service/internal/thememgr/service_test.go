@@ -209,6 +209,7 @@ func TestThemeManagerCommunityCatalogInstallAndPreview(t *testing.T) {
 	hashHex := hex.EncodeToString(digest[:])
 
 	registryHits := 0
+	archiveHits := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/registry.json":
@@ -232,6 +233,7 @@ func TestThemeManagerCommunityCatalogInstallAndPreview(t *testing.T) {
 				}]
 			}`))
 		case "/dist/cloud-garden.agtheme":
+			archiveHits++
 			_, _ = w.Write(archiveBytes)
 		default:
 			http.NotFound(w, r)
@@ -264,9 +266,22 @@ func TestThemeManagerCommunityCatalogInstallAndPreview(t *testing.T) {
 	if err != nil || preview.Source != model.ThemeSourceCommunity || !preview.ReadOnly {
 		t.Fatalf("PreviewCommunityTheme failed: %+v err=%v", preview, err)
 	}
+	if _, err := mgr.PreviewCommunityTheme("cloud-garden"); err != nil {
+		t.Fatalf("second PreviewCommunityTheme failed: %v", err)
+	}
+	if archiveHits != 1 {
+		t.Fatalf("expected second preview to hit in-memory cache without re-downloading, archiveHits=%d", archiveHits)
+	}
 
 	if _, err := mgr.InstallCommunityTheme("cloud-garden"); err != nil {
 		t.Fatalf("InstallCommunityTheme failed: %v", err)
+	}
+	hitsAfterInstall := archiveHits
+	if localPreview, err := mgr.PreviewCommunityTheme("cloud-garden"); err != nil || localPreview.Source != model.ThemeSourceCommunity || !localPreview.ReadOnly {
+		t.Fatalf("installed local PreviewCommunityTheme failed: %+v err=%v", localPreview, err)
+	}
+	if archiveHits != hitsAfterInstall {
+		t.Fatalf("expected installed same-version preview to read local dir directly, archiveHits=%d -> %d", hitsAfterInstall, archiveHits)
 	}
 	afterInstall := mgr.ListCommunityThemes(false)
 	if len(afterInstall.Themes) != 1 || !afterInstall.Themes[0].InstalledInApp {

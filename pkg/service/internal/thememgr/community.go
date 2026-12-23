@@ -78,24 +78,6 @@ func (s *Service) InstallCommunityTheme(themeID string) (model.ThemePackActionRe
 	return res, nil
 }
 
-// PreviewCommunityTheme 下载社区 .agtheme 并在隔离临时目录中加载为完整可编辑结构，供 1:1 主题工坊试看或二创。
-func (s *Service) PreviewCommunityTheme(themeID string) (model.EditableThemePack, error) {
-	lookupKey := normalizeCommunityLookupKey(themeID)
-	if lookupKey == "" {
-		return model.EditableThemePack{}, fmt.Errorf("无效的社区主题 ID %q", themeID)
-	}
-	rec, err := s.resolveCommunityRecord(lookupKey)
-	if err != nil {
-		return model.EditableThemePack{}, err
-	}
-	return themes.DownloadAndPreviewCommunityTheme(
-		s.opContext(),
-		s.HTTPTransport,
-		rec,
-		s.studioLocaleTag(),
-	)
-}
-
 func (s *Service) resolveCommunityRecordForInstall(cleanID string) (themes.CommunityRegistryRecord, error) {
 	studioLocale := s.studioLocaleTag()
 	forced := false

@@ -553,6 +553,8 @@ export const EN_SETTINGS = {
   hostThemeUninstallSuccess: "Uninstalled host theme: $name",
   hostThemeUninstallFailed: "Failed to uninstall host theme: $error",
   themeWorkbenchBack: "Themes",
+  themeWorkbenchLoadingPreview: "Loading theme preview...",
+  themeWorkbenchLoadingDesc: "Preparing palette, wallpapers, and 1:1 live preview stage",
   themeWorkbenchDisplayName: "Theme display name",
   themeWorkbenchUnsaved: "Unsaved changes",
   themeWorkbenchAddPairedHint: "Auto-generate a harmonized paired mode using OKLCH",
