@@ -257,7 +257,6 @@
     menu.appendChild(createMenuItemRow({
       icon: "copy",
       label: tFileAction("copyFile"),
-      hint: filePasteShortcutHint(),
       onClick: function () { runFileAction("copy_file", targetPath); }
     }));
     if (fm.siblingPaths && fm.siblingPaths.length >= 2) {

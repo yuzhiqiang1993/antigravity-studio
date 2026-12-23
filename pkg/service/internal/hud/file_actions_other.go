@@ -35,7 +35,7 @@ func platformRevealFile(ctx context.Context, target string) error {
 	if info, err := os.Stat(target); err == nil && !info.IsDir() {
 		dir = filepath.Dir(target)
 	}
-	cmd := exec.CommandContext(ctx, "xdg-open", dir)
+	cmd := exec.Command("xdg-open", dir)
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -43,8 +43,8 @@ func platformRevealFile(ctx context.Context, target string) error {
 	return nil
 }
 
-func platformOpenFile(ctx context.Context, target string) error {
-	cmd := exec.CommandContext(ctx, "xdg-open", target)
+func platformOpenFile(_ context.Context, target string) error {
+	cmd := exec.Command("xdg-open", target)
 	if err := cmd.Start(); err != nil {
 		return err
 	}
