@@ -17,16 +17,16 @@ type ThemeComposerPetEffects struct {
 
 // ThemeComposerPetStage 定义宠物随会话轮次或上下文深度升级的可选形态覆写。
 type ThemeComposerPetStage struct {
-	ID            string                       `json:"id"`
-	MinTurns      int                          `json:"minTurns,omitempty"`
-	MinContextPct int                          `json:"minContextPct,omitempty"`
-	Sprite        string                       `json:"sprite,omitempty"`
-	SpriteLight   string                       `json:"spriteLight,omitempty"`
-	SpriteDark    string                       `json:"spriteDark,omitempty"`
-	SheetLayout   string                       `json:"sheetLayout,omitempty"`
-	Rendering     string                       `json:"rendering,omitempty"`
-	DisplaySize   int                          `json:"displaySize,omitempty"`
-	NarrowSize    int                          `json:"narrowSize,omitempty"`
+	ID              string                       `json:"id"`
+	MinTurns        int                          `json:"minTurns,omitempty"`
+	MinContextPct   int                          `json:"minContextPct,omitempty"`
+	Sprite          string                       `json:"sprite,omitempty"`
+	SpriteLight     string                       `json:"spriteLight,omitempty"`
+	SpriteDark      string                       `json:"spriteDark,omitempty"`
+	SheetLayout     string                       `json:"sheetLayout,omitempty"`
+	Rendering       string                       `json:"rendering,omitempty"`
+	DisplaySize     int                          `json:"displaySize,omitempty"`
+	NarrowSize      int                          `json:"narrowSize,omitempty"`
 	Facing          string                       `json:"facing,omitempty"`
 	GroundOffsetY   *int                         `json:"groundOffsetY,omitempty"`
 	StationaryPoses *[]string                    `json:"stationaryPoses,omitempty"`
@@ -49,21 +49,25 @@ type ThemeComposerPet struct {
 	Palette         map[string]ThemeComposerPetPalette `json:"palette,omitempty"`
 	Effects         *ThemeComposerPetEffects           `json:"effects,omitempty"`
 	StationaryPoses []string                           `json:"stationaryPoses,omitempty"`
+	PaceMode        string                             `json:"paceMode,omitempty"`
+	NormalSpeed     float64                            `json:"normalSpeed,omitempty"`
+	WaitingPose     string                             `json:"waitingPose,omitempty"`
+	PoseDebounceMs  int                                `json:"poseDebounceMs,omitempty"`
 	Captions        map[string]map[string]string       `json:"captions,omitempty"`
 	Stages          []ThemeComposerPetStage            `json:"stages,omitempty"`
 }
 
 // ActiveComposerPetStage 表示已校验的单个成长阶段运行时快照。
 type ActiveComposerPetStage struct {
-	ID            string                       `json:"id"`
-	MinTurns      int                          `json:"min_turns,omitempty"`
-	MinContextPct int                          `json:"min_context_pct,omitempty"`
-	SpriteDataURL string                       `json:"sprite_data_url,omitempty"`
-	DualSheet     bool                         `json:"dual_sheet,omitempty"`
-	RowsPerMode   int                          `json:"rows_per_mode,omitempty"`
-	Rendering     string                       `json:"rendering,omitempty"`
-	DisplaySize   int                          `json:"display_size,omitempty"`
-	NarrowSize    int                          `json:"narrow_size,omitempty"`
+	ID              string                       `json:"id"`
+	MinTurns        int                          `json:"min_turns,omitempty"`
+	MinContextPct   int                          `json:"min_context_pct,omitempty"`
+	SpriteDataURL   string                       `json:"sprite_data_url,omitempty"`
+	DualSheet       bool                         `json:"dual_sheet,omitempty"`
+	RowsPerMode     int                          `json:"rows_per_mode,omitempty"`
+	Rendering       string                       `json:"rendering,omitempty"`
+	DisplaySize     int                          `json:"display_size,omitempty"`
+	NarrowSize      int                          `json:"narrow_size,omitempty"`
 	Facing          string                       `json:"facing,omitempty"`
 	GroundOffsetY   int                          `json:"ground_offset_y"`
 	StationaryPoses *[]string                    `json:"stationary_poses,omitempty"`
@@ -86,6 +90,10 @@ type ActiveComposerPetSlot struct {
 	Bubbles         bool                         `json:"bubbles"`
 	SubagentSquad   bool                         `json:"subagent_squad"`
 	StationaryPoses []string                     `json:"stationary_poses,omitempty"`
+	PaceMode        string                       `json:"pace_mode,omitempty"`
+	NormalSpeed     float64                      `json:"normal_speed,omitempty"`
+	WaitingPose     string                       `json:"waiting_pose,omitempty"`
+	PoseDebounceMs  int                          `json:"pose_debounce_ms,omitempty"`
 	Captions        map[string]map[string]string `json:"captions,omitempty"`
 	Stages          []ActiveComposerPetStage     `json:"stages,omitempty"`
 }

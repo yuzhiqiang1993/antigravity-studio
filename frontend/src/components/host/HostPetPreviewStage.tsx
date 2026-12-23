@@ -18,6 +18,8 @@ export interface ResolvedPetStageSprite {
   groundOffsetY: number;
   minContextPct: number;
   stationaryWalk: boolean;
+  paceRate: number;
+  strideBaseSec: number;
 }
 
 export interface ResolvedPetPreviewModel {
@@ -58,6 +60,10 @@ function resolveSlotSprite(
   const spriteUrl = builtin ? BUILTIN_OCTOPUS_URL : (slot.sprite_data_url || pet.shared_sprite || BUILTIN_OCTOPUS_URL);
   const dual = builtin || Boolean(slot.dual_sheet);
   const rowsPerMode = !builtin && slot.rows_per_mode === 5 ? 5 : 4;
+  const steady = slot.pace_mode === 'steady';
+  const customSpeed = typeof slot.normal_speed === 'number' && Number.isFinite(slot.normal_speed) && slot.normal_speed > 0
+    ? Math.max(0.25, Math.min(1.5, slot.normal_speed))
+    : 0;
   return {
     index: 0,
     id: 'base',
@@ -70,6 +76,8 @@ function resolveSlotSprite(
     groundOffsetY: typeof slot.ground_offset_y === 'number' ? slot.ground_offset_y : 9,
     minContextPct: 0,
     stationaryWalk: Array.isArray(slot.stationary_poses) && slot.stationary_poses.includes('walk'),
+    paceRate: steady ? (customSpeed || 0.65) : (customSpeed || 1.1),
+    strideBaseSec: steady ? 1.85 : 1.3,
   };
 }
 
@@ -105,11 +113,13 @@ export function resolveActivePetPreviewModel(
       groundOffsetY: typeof st.ground_offset_y === 'number' ? st.ground_offset_y : base.groundOffsetY,
       minContextPct: st.min_context_pct || 0,
       stationaryWalk: Array.isArray(st.stationary_poses) ? st.stationary_poses.includes('walk') : base.stationaryWalk,
+      paceRate: base.paceRate,
+      strideBaseSec: base.strideBaseSec,
     });
   }
 
-  const p1 = rawStages[0]?.min_context_pct || 30;
-  const p2 = rawStages[1]?.min_context_pct || Math.max(p1 + 10, 60);
+  const p1 = rawStages[0]?.min_context_pct || 40;
+  const p2 = rawStages[1]?.min_context_pct || Math.max(p1 + 10, 70);
   return {
     mode,
     hasStages: stages.length > 1,
@@ -122,7 +132,7 @@ function usePetPatrolLoop(
   stageRef: React.RefObject<HTMLDivElement | null>,
   walkerRef: React.RefObject<HTMLDivElement | null>,
   spriteWrapRef: React.RefObject<HTMLDivElement | null>,
-  motion: { sizeScale: number; speedScale: number; facing: 'left' | 'right'; displaySize: number },
+  motion: { sizeScale: number; speedScale: number; paceRate: number; facing: 'left' | 'right'; displaySize: number },
   px: number,
   reducedMotion: boolean,
   stationary: boolean,
@@ -154,8 +164,8 @@ function usePetPatrolLoop(
       const cur = motionRef.current;
       const curPx = Math.max(24, Math.min(82, Math.round((cur.displaySize * cur.sizeScale) / 100)));
       const maxX = Math.max(24, stageEl.clientWidth - curPx - 20);
-      // 与 HUD 实际巡游周期对齐：基础走完全程约 8.2 秒，受 petSpeedScale 等比缩放。
-      x += dir * (maxX / 8.2) * (cur.speedScale / 100) * dt;
+      // 与 HUD 实际巡游周期对齐：基准单程 10.4s，按 paceRate 与 petSpeedScale 等比缩放。
+      x += dir * (maxX / 10.4) * cur.paceRate * (cur.speedScale / 100) * dt;
       if (x >= maxX) {
         x = maxX;
         dir = -1;
@@ -201,14 +211,14 @@ export const HostPetPreviewStage: React.FC<HostPetPreviewStageProps> = ({
   const clampedIdx = Math.max(0, Math.min(model.stages.length - 1, activeStageIndex));
   const activeStage = model.stages[clampedIdx] || model.stages[0];
   const px = Math.max(24, Math.min(82, Math.round((activeStage.displaySize * sizeScale) / 100)));
-  const strideSec = Number((1.3 / Math.max(0.5, speedScale / 100)).toFixed(2));
+  const strideSec = Number((activeStage.strideBaseSec / Math.max(0.5, speedScale / 100)).toFixed(2));
   const walkRow = activeStage.rowOffset + 1;
 
   usePetPatrolLoop(
     stageRef,
     walkerRef,
     spriteWrapRef,
-    { sizeScale, speedScale, facing: activeStage.facing, displaySize: activeStage.displaySize },
+    { sizeScale, speedScale, paceRate: activeStage.paceRate, facing: activeStage.facing, displaySize: activeStage.displaySize },
     px,
     reducedMotion,
     activeStage.stationaryWalk,

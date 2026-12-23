@@ -271,6 +271,10 @@ export interface ActiveComposerPetSlot {
   bubbles: boolean;
   subagent_squad: boolean;
   stationary_poses?: string[];
+  pace_mode?: string;
+  normal_speed?: number;
+  waiting_pose?: string;
+  pose_debounce_ms?: number;
   captions?: Record<string, Record<string, string>>;
   stages?: ActiveComposerPetStage[];
 }
@@ -2406,6 +2410,10 @@ export interface ThemeComposerPet {
   palette?: Record<string, ThemeComposerPetPalette>;
   effects?: ThemeComposerPetEffects;
   stationaryPoses?: string[];
+  paceMode?: string;
+  normalSpeed?: number;
+  waitingPose?: string;
+  poseDebounceMs?: number;
   captions?: Record<string, Record<string, string>>;
   stages?: ThemeComposerPetStage[];
 }

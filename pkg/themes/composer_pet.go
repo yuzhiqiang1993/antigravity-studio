@@ -162,6 +162,10 @@ type normalizedPetOptions struct {
 	bubbles         bool
 	subagentSquad   bool
 	stationaryPoses []string
+	paceMode        string
+	normalSpeed     float64
+	waitingPose     string
+	poseDebounceMs  int
 }
 
 func loadPetSprites(packDir string, raw *model.ThemeComposerPet) (common, lightSp, darkSp *validatedPetSprite, paths, errs []string) {
@@ -195,53 +199,6 @@ func loadPetSpriteGroup(packDir, prefix, rawLayout, sprite, spriteLight, spriteD
 	return common, lightSp, darkSp, paths, errs
 }
 
-func normalizePetOptions(raw *model.ThemeComposerPet) (normalizedPetOptions, []string) {
-	var warns []string
-	opts := normalizedPetOptions{
-		rendering:     "pixelated",
-		facing:        "left",
-		displaySize:   clampIntOrDefault(raw.DisplaySize, 28, 64, 44),
-		narrowSize:    clampIntOrDefault(raw.NarrowSize, 24, 52, 36),
-		groundOffset:  9,
-		ripple:        true,
-		bubbles:       true,
-		subagentSquad: true,
-	}
-	if r := strings.ToLower(strings.TrimSpace(raw.Rendering)); r != "" {
-		if r == "pixelated" || r == "auto" {
-			opts.rendering = r
-		} else {
-			warns = append(warns, fmt.Sprintf("composerPet.rendering %q 无效，已回退 pixelated", raw.Rendering))
-		}
-	}
-	if f := strings.ToLower(strings.TrimSpace(raw.Facing)); f != "" {
-		if f == "left" || f == "right" {
-			opts.facing = f
-		} else {
-			warns = append(warns, fmt.Sprintf("composerPet.facing %q 无效，已回退 left", raw.Facing))
-		}
-	}
-	if raw.GroundOffsetY != nil {
-		opts.groundOffset = clampInt(*raw.GroundOffsetY, -10, 20)
-	}
-	if raw.Effects != nil {
-		if raw.Effects.Ripple != nil {
-			opts.ripple = *raw.Effects.Ripple
-		}
-		if raw.Effects.Bubbles != nil {
-			opts.bubbles = *raw.Effects.Bubbles
-		}
-		if raw.Effects.SubagentSquad != nil {
-			opts.subagentSquad = *raw.Effects.SubagentSquad
-		}
-	}
-	if poses, poseWarns := normalizePetStationaryPoses(raw.StationaryPoses); len(poses) > 0 || len(poseWarns) > 0 {
-		opts.stationaryPoses = poses
-		warns = append(warns, poseWarns...)
-	}
-	return opts, warns
-}
-
 func assembleValidatedPet(
 	common, lightSp, darkSp *validatedPetSprite,
 	spritePaths []string,
@@ -271,6 +228,10 @@ func assembleValidatedPet(
 			Bubbles:         opts.bubbles,
 			SubagentSquad:   opts.subagentSquad,
 			StationaryPoses: append([]string(nil), opts.stationaryPoses...),
+			PaceMode:        opts.paceMode,
+			NormalSpeed:     opts.normalSpeed,
+			WaitingPose:     opts.waitingPose,
+			PoseDebounceMs:  opts.poseDebounceMs,
 			Captions:        captions,
 		}
 	}

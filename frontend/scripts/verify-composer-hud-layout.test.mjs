@@ -1763,3 +1763,181 @@ test('宠物成长阶段协议随会话轮次与上下文深度自动切换精�
     env.window.__studioHudUnmount();
   }
 });
+
+test('composer pet pace_mode=steady collapses movement into slow thinking and uniform normal speed without turbo', async () => {
+  const conv = '44444444-4444-4444-4444-444444444444';
+  const env = createFakeDOMSandbox({ cascadeId: conv, footerWidth: 720, initialLang: 'zh-CN' });
+  const trips = [];
+  const rawCreate = env.document.createElement.bind(env.document);
+  env.document.createElement = (tag) => {
+    const node = rawCreate(tag);
+    node.animate = (frames, options) => {
+      const animation = {
+        frames, options, playState: 'running', playbackRate: 1,
+        play() { this.playState = 'running'; }, pause() { this.playState = 'paused'; },
+        cancel() { this.playState = 'idle'; }, updatePlaybackRate(rate) { this.playbackRate = rate; },
+      };
+      trips.push(animation);
+      return animation;
+    };
+    return node;
+  };
+  let ts = 6000;
+  const push = (perf) => {
+    env.window.__studioOnMetricsUpdate({
+      conversation_id: conv, updated_at: ++ts, source_kind: 'gateway', performance: perf,
+    });
+    env.flushRAF();
+  };
+  try {
+    const req = env.bridgeCalls.at(-1);
+    env.window.__studioOnBridgeReply(req.reqId, {
+      conversation_id: conv,
+      source_kind: 'gateway',
+      updated_at: ++ts,
+      octopus_mode: 'both',
+      composer_pet: {
+        hash: 'steady-pace-hash-1',
+        mode: 'both',
+        shared_sprite: 'data:image/png;base64,JR00',
+        light: {
+          rows_per_mode: 5, rendering: 'auto', display_size: 64, narrow_size: 50,
+          facing: 'left', ground_offset_y: 3, ripple: false, bubbles: false, subagent_squad: true,
+          pace_mode: 'steady',
+          waiting_pose: 'idle',
+        },
+        dark: {
+          rows_per_mode: 5, rendering: 'auto', display_size: 64, narrow_size: 50,
+          facing: 'left', ground_offset_y: 3, ripple: false, bubbles: false, subagent_squad: true,
+          pace_mode: 'steady',
+          waiting_pose: 'idle',
+        },
+      },
+      performance: { status: 'streaming', action_kind: 'thinking' },
+    });
+    await Promise.resolve();
+    env.flushRAF();
+
+    const lane = env.document.body.children.find((n) => n.classList.contains('agy-studio-octo'));
+    const trip = trips.at(-1);
+    assert.ok(lane.classList.contains('is-steady-pace'), 'steady 模式应挂上 is-steady-pace 类');
+    assert.ok(lane.classList.contains('is-waiting-idle'), 'waiting_pose=idle 应挂上 is-waiting-idle 类以在等待态播放 Row 0');
+    assert.equal(trip.playbackRate, 0.4, '思考状态保持慢速 0.4');
+
+    push({ status: 'streaming', action_kind: 'waiting' });
+    assert.equal(trip.playbackRate, 0.65, '等待响应默认走 steady 常规速度 0.65（未锁 stationaryPoses 时平滑滑行）');
+
+    push({ status: 'streaming', action_kind: 'local_tool', action_label: '运行命令' });
+    assert.equal(trip.playbackRate, 0.65, '调工具统一为常规速度 0.65');
+
+    push({ status: 'streaming', action_kind: 'responding', tokens_per_second: 185 });
+    assert.equal(trip.playbackRate, 0.65, '高 tok/s 回复不再加速，统一为常规速度 0.65');
+    assert.equal(lane.classList.contains('is-turbo'), false, 'steady 模式不应触发 is-turbo 加速类');
+
+    // 验证显式配置 normal_speed 可覆盖 steady 默认常规档（如 0.8），且思考仍固定 0.4
+    env.window.__studioOnMetricsUpdate({ request_refresh: true });
+    const req2 = env.bridgeCalls.at(-1);
+    env.window.__studioOnBridgeReply(req2.reqId, {
+      conversation_id: conv,
+      source_kind: 'gateway',
+      updated_at: ++ts,
+      octopus_mode: 'both',
+      composer_pet: {
+        hash: 'steady-pace-hash-2',
+        mode: 'both',
+        shared_sprite: 'data:image/png;base64,JR00',
+        light: {
+          rows_per_mode: 5, rendering: 'auto', display_size: 64, narrow_size: 50,
+          facing: 'left', ground_offset_y: 3, ripple: false, bubbles: false, subagent_squad: true,
+          pace_mode: 'steady',
+          normal_speed: 0.8,
+          waiting_pose: 'idle',
+        },
+        dark: {
+          rows_per_mode: 5, rendering: 'auto', display_size: 64, narrow_size: 50,
+          facing: 'left', ground_offset_y: 3, ripple: false, bubbles: false, subagent_squad: true,
+          pace_mode: 'steady',
+          normal_speed: 0.8,
+          waiting_pose: 'idle',
+        },
+      },
+      performance: { status: 'streaming', action_kind: 'responding', tokens_per_second: 185 },
+    });
+    await Promise.resolve();
+    env.flushRAF();
+    assert.equal(trips.at(-1).playbackRate, 0.8, '显式声明 normal_speed=0.8 时常规移动档应走 0.8');
+    push({ status: 'streaming', action_kind: 'thinking' });
+    assert.equal(trips.at(-1).playbackRate, 0.4, '思考慢速档不受 normal_speed 影响，保持 0.4');
+  } finally {
+    env.window.__studioHudUnmount();
+  }
+});
+
+test('composer pet pose_debounce_ms filters transient running pose flickers while keeping wait/sleep immediate', async () => {
+  const conv = '55555555-5555-4555-8555-555555555555';
+  const env = createFakeDOMSandbox({ cascadeId: conv, footerWidth: 720, initialLang: 'zh-CN' });
+  let ts = 7000;
+  const push = (perf) => {
+    env.window.__studioOnMetricsUpdate({
+      conversation_id: conv, updated_at: ++ts, source_kind: 'gateway', performance: perf,
+    });
+    env.flushRAF();
+  };
+  try {
+    const req = env.bridgeCalls.at(-1);
+    env.window.__studioOnBridgeReply(req.reqId, {
+      conversation_id: conv,
+      source_kind: 'gateway',
+      updated_at: ++ts,
+      octopus_mode: 'both',
+      composer_pet: {
+        hash: 'debounce-hash-1',
+        mode: 'both',
+        shared_sprite: 'data:image/png;base64,JR00',
+        light: {
+          rows_per_mode: 5, rendering: 'auto', display_size: 64, narrow_size: 50,
+          facing: 'left', ground_offset_y: 5, ripple: false, bubbles: false, subagent_squad: true,
+          stationary_poses: ['think', 'walk', 'reply', 'tool', 'subagent'],
+          pace_mode: 'steady',
+          pose_debounce_ms: 50,
+        },
+        dark: {
+          rows_per_mode: 5, rendering: 'auto', display_size: 64, narrow_size: 50,
+          facing: 'left', ground_offset_y: 5, ripple: false, bubbles: false, subagent_squad: true,
+          stationary_poses: ['think', 'walk', 'reply', 'tool', 'subagent'],
+          pace_mode: 'steady',
+          pose_debounce_ms: 50,
+        },
+      },
+      performance: { status: 'streaming', action_kind: 'thinking' },
+    });
+    await Promise.resolve();
+    env.flushRAF();
+
+    const lane = env.document.body.children.find((n) => n.classList.contains('agy-studio-octo'));
+    assert.equal(lane.getAttribute('data-pose'), 'think', '从休眠唤醒进入思考应立即生效');
+
+    // 短暂闪到 waiting 仅 15ms 后又回到 thinking：应被 50ms 防抖完全吸收，不发生闪切
+    push({ status: 'streaming', action_kind: 'waiting' });
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(lane.getAttribute('data-pose'), 'think', '未满防抖窗口不应提前切到 walk');
+    push({ status: 'streaming', action_kind: 'thinking' });
+    await new Promise((r) => setTimeout(r, 70));
+    assert.equal(lane.getAttribute('data-pose'), 'think', '切回原态后应取消挂起切换');
+
+    // 稳定进入 tool_call 满防抖窗口后平滑切换
+    push({ status: 'streaming', action_kind: 'local_tool', action_label: '运行命令' });
+    assert.equal(lane.getAttribute('data-pose'), 'think', '刚进入 tool_call 时应先驻留防抖');
+    await new Promise((r) => setTimeout(r, 80));
+    env.flushRAF();
+    assert.equal(lane.getAttribute('data-pose'), 'tool', '稳定停留满防抖窗口后应切入 tool');
+
+    // wait（等待用户审批）与 sleep（结束休眠）必须 0ms 立即响应
+    push({ status: 'streaming', action_kind: 'local_tool', action_label: '等待确认', action_target: 'run' });
+    assert.equal(lane.getAttribute('data-pose'), 'wait', '等待确认必须立即切态');
+    push({ status: 'ok' });
+    assert.equal(lane.getAttribute('data-pose'), 'sleep', '任务结束休眠必须立即切态');
+  } finally {
+    env.window.__studioHudUnmount();
+  }
+});

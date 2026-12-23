@@ -256,6 +256,37 @@
   background-position-y: calc(var(--octo-base) - 2 * var(--octo-size));
   animation-duration: calc(1.05s / var(--octo-speed-scale)), calc(1.05s / var(--octo-speed-scale));
 }
+.agy-studio-octo.is-steady-pace .agy-studio-octo-sprite {
+  animation-name: agyOctoFrames, none;
+  animation-duration: calc(1.85s / var(--octo-speed-scale)), calc(1.85s / var(--octo-speed-scale));
+}
+.agy-studio-octo.is-steady-pace:is([data-pose='reply'],[data-pose='tool']) .agy-studio-octo-sprite {
+  animation-name: agyOctoFrames, none;
+  animation-duration: calc(1.85s / var(--octo-speed-scale)), calc(1.85s / var(--octo-speed-scale));
+  filter: none;
+}
+.agy-studio-octo.is-steady-pace:is([data-pose='think'],.is-sub-think) .agy-studio-octo-sprite {
+  animation-name: agyOctoThink, none;
+  animation-duration: calc(2.2s / var(--octo-speed-scale)), calc(2.8s / var(--octo-speed-scale));
+}
+.agy-studio-octo.is-steady-pace[data-pose='wait'] .agy-studio-octo-sprite {
+  animation-name: agyOctoFrames, none;
+  animation-duration: calc(1.55s / var(--octo-speed-scale)), calc(1.85s / var(--octo-speed-scale));
+}
+.agy-studio-octo.is-steady-pace[data-pose='typing'] .agy-studio-octo-sprite {
+  animation-duration: calc(2.4s / var(--octo-speed-scale));
+}
+.agy-studio-octo.is-waiting-idle[data-pose='walk'] .agy-studio-octo-sprite {
+  background-position-y: var(--octo-base);
+  animation: agyOctoFrames calc(2.4s / var(--octo-speed-scale)) steps(8, end) infinite;
+}
+/* 固定工位/稳态角色切态时不压扁蹦跳，保持桌面平稳自然 */
+.agy-studio-octo:is(.is-stationary,.is-steady-pace):not(.is-still) .agy-studio-octo-body[data-trans='shift'] {
+  animation: agyOctoTransSoft .28s ease-out;
+}
+.agy-studio-octo:is(.is-stationary,.is-steady-pace):not(.is-still) .agy-studio-octo-body:is([data-trans='wake'],[data-trans='sleep'],[data-trans='wait'],[data-trans='turn']) {
+  animation: agyOctoTransCalm .32s ease-out;
+}
 .agy-studio-octo[data-pose='typing'] .agy-studio-octo-sprite {
   background-position-y: var(--octo-base);
   animation: agyOctoFrames 2.25s steps(8, end) infinite;
@@ -359,6 +390,14 @@
 @keyframes agyOctoTransShift {
   0% { transform: translateY(var(--octo-ground-y)) scale(1.05, .93); }
   52% { transform: translateY(calc(var(--octo-ground-y) - 2.5px)) scale(.97, 1.04); }
+  100% { transform: translateY(var(--octo-ground-y)) scale(1, 1); }
+}
+@keyframes agyOctoTransSoft {
+  0% { opacity: .88; }
+  100% { opacity: 1; }
+}
+@keyframes agyOctoTransCalm {
+  0% { transform: translateY(var(--octo-ground-y)) scale(1.015, .985); }
   100% { transform: translateY(var(--octo-ground-y)) scale(1, 1); }
 }
 .agy-studio-octo.is-still .agy-studio-octo-body,

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -281,4 +282,115 @@ func normalizePetStationaryPosesWithPrefix(prefix string, raw []string) ([]strin
 		}
 	}
 	return poses, warns
+}
+
+func normalizePetPaceMode(raw string) (string, string) {
+	pm := strings.ToLower(strings.TrimSpace(raw))
+	switch pm {
+	case "", "adaptive":
+		return "", ""
+	case "steady":
+		return "steady", ""
+	default:
+		return "", fmt.Sprintf("composerPet.paceMode %q 无效（仅支持 adaptive / steady），已回退 adaptive", raw)
+	}
+}
+
+func normalizePetWaitingPose(raw string) (string, string) {
+	wp := strings.ToLower(strings.TrimSpace(raw))
+	switch wp {
+	case "", "walk":
+		return "", ""
+	case "idle":
+		return "idle", ""
+	default:
+		return "", fmt.Sprintf("composerPet.waitingPose %q 无效（仅支持 walk / idle），已回退 walk", raw)
+	}
+}
+
+func normalizePetNormalSpeed(raw float64) (float64, string) {
+	if raw == 0 {
+		return 0, ""
+	}
+	if math.IsNaN(raw) || math.IsInf(raw, 0) {
+		return 0, "composerPet.normalSpeed 非法数值，已回退默认档位"
+	}
+	clamped := raw
+	warn := ""
+	if clamped < 0.25 {
+		clamped = 0.25
+		warn = fmt.Sprintf("composerPet.normalSpeed %.2f 低于下限 0.25，已截断为 0.25", raw)
+	} else if clamped > 1.5 {
+		clamped = 1.5
+		warn = fmt.Sprintf("composerPet.normalSpeed %.2f 超过上限 1.50，已截断为 1.50", raw)
+	}
+	return math.Round(clamped*100) / 100, warn
+}
+
+func normalizePetOptions(raw *model.ThemeComposerPet) (normalizedPetOptions, []string) {
+	var warns []string
+	opts := normalizedPetOptions{
+		rendering:     "pixelated",
+		facing:        "left",
+		displaySize:   clampIntOrDefault(raw.DisplaySize, 28, 64, 44),
+		narrowSize:    clampIntOrDefault(raw.NarrowSize, 24, 52, 36),
+		groundOffset:  9,
+		ripple:        true,
+		bubbles:       true,
+		subagentSquad: true,
+	}
+	if r := strings.ToLower(strings.TrimSpace(raw.Rendering)); r != "" {
+		if r == "pixelated" || r == "auto" {
+			opts.rendering = r
+		} else {
+			warns = append(warns, fmt.Sprintf("composerPet.rendering %q 无效，已回退 pixelated", raw.Rendering))
+		}
+	}
+	if f := strings.ToLower(strings.TrimSpace(raw.Facing)); f != "" {
+		if f == "left" || f == "right" {
+			opts.facing = f
+		} else {
+			warns = append(warns, fmt.Sprintf("composerPet.facing %q 无效，已回退 left", raw.Facing))
+		}
+	}
+	if raw.GroundOffsetY != nil {
+		opts.groundOffset = clampInt(*raw.GroundOffsetY, -10, 20)
+	}
+	if raw.Effects != nil {
+		if raw.Effects.Ripple != nil {
+			opts.ripple = *raw.Effects.Ripple
+		}
+		if raw.Effects.Bubbles != nil {
+			opts.bubbles = *raw.Effects.Bubbles
+		}
+		if raw.Effects.SubagentSquad != nil {
+			opts.subagentSquad = *raw.Effects.SubagentSquad
+		}
+	}
+	if poses, poseWarns := normalizePetStationaryPoses(raw.StationaryPoses); len(poses) > 0 || len(poseWarns) > 0 {
+		opts.stationaryPoses = poses
+		warns = append(warns, poseWarns...)
+	}
+	if pm, paceWarn := normalizePetPaceMode(raw.PaceMode); paceWarn != "" || pm != "" {
+		opts.paceMode = pm
+		if paceWarn != "" {
+			warns = append(warns, paceWarn)
+		}
+	}
+	if ns, speedWarn := normalizePetNormalSpeed(raw.NormalSpeed); speedWarn != "" || ns > 0 {
+		opts.normalSpeed = ns
+		if speedWarn != "" {
+			warns = append(warns, speedWarn)
+		}
+	}
+	if wp, waitWarn := normalizePetWaitingPose(raw.WaitingPose); waitWarn != "" || wp != "" {
+		opts.waitingPose = wp
+		if waitWarn != "" {
+			warns = append(warns, waitWarn)
+		}
+	}
+	if raw.PoseDebounceMs != 0 {
+		opts.poseDebounceMs = clampInt(raw.PoseDebounceMs, 0, 2000)
+	}
+	return opts, warns
 }
