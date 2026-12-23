@@ -1,35 +1,35 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { isMyGo } from 'mygo-runtime';
 import { DEFAULT_REPO_URL } from '../../domain/update/projectLinks';
 import { useTranslation } from '../../i18n';
 import { StudioApi } from '../../ipc/bindings';
+import { notify } from '../../stores/useNotificationStore';
 import type { LocalControlInfo, LocalControlSkillTarget } from '../../types/ipc';
 import { formatErrorMessage } from '../../utils/errorMessage';
 import { createLatestRequestGuard } from '../../utils/latestRequestGuard';
 
-export function selectedTargets(targets: LocalControlSkillTarget[], id: string) {
-  return targets.filter((target) => id === 'all' ? target.detected || target.id === 'agents' : target.id === id);
+export function autoSkillTargets(targets: LocalControlSkillTarget[]) {
+  return targets.filter(
+    (target) =>
+      (target.detected || target.id === 'agents') &&
+      (target.status === 'missing' || target.status === 'outdated'),
+  );
 }
 
-export type GuideDestination = 'overview' | 'accounts' | 'models' | 'network' | 'activity';
-
-type Action = 'check' | 'enable' | 'cli' | 'guide';
+type Action = 'check' | 'setup' | 'skills';
 
 export function useWelcomeGuide() {
   const { s, language } = useTranslation();
   const [guard] = useState(createLatestRequestGuard);
   const [control, setControl] = useState<LocalControlInfo | null>(null);
+  const controlRef = useRef<LocalControlInfo | null>(null);
   const [repoURL, setRepoURL] = useState(DEFAULT_REPO_URL);
-  const [gateway, setGateway] = useState<boolean>();
-  const [credential, setCredential] = useState<boolean>();
-  const [assistant, setAssistant] = useState('');
   const [busy, setBusy] = useState<Action | null>('check');
   const [error, setError] = useState('');
 
-  // 本机检查独立于助手安装。客户端只读中枢快照，重新探测宿主可能触发在线版本检查。
-  const check = useCallback(async (action: Action = 'check', ids: string[] = []) => {
+  const run = useCallback(async (action: Action = 'check') => {
     if (!isMyGo()) {
-      setError(s.welcomeDesktopOnly);
+      setError(action === 'check' ? '' : s.welcomeDesktopOnly);
       setBusy(null);
       return;
     }
@@ -37,49 +37,71 @@ export function useWelcomeGuide() {
     setBusy(action);
     setError('');
     let failure = '';
-    try {
-      if (action === 'enable') await StudioApi.setLocalControlEnabled(true);
-      if (action === 'cli') await StudioApi.installLocalControlCLI();
-      if (action === 'guide') {
-        // 批量也只提交界面已列出的目录，避免检测期间新增的目录被意外写入。
-        if (!ids.length) throw new Error(s.welcomeChooseAssistant);
-        await StudioApi.installLocalControlSkills(ids);
+    let needEnable = false;
+    let needCLI = false;
+    let skillIDs: string[] = [];
+
+    if (action === 'setup' || action === 'skills') {
+      try {
+        const snapshot = controlRef.current ?? await StudioApi.getLocalControlInfo();
+        skillIDs = autoSkillTargets(snapshot.skill_targets ?? []).map((item) => item.id);
+        if (action === 'setup') {
+          needEnable = !(snapshot.enabled && snapshot.running);
+          needCLI = snapshot.cli_status === 'missing' || snapshot.cli_status === 'outdated';
+          if (needEnable) await StudioApi.setLocalControlEnabled(true);
+          if (needCLI) await StudioApi.installLocalControlCLI();
+        }
+        if (skillIDs.length > 0) await StudioApi.installLocalControlSkills(skillIDs);
+      } catch (err) {
+        failure = formatErrorMessage(err, s.welcomeCheckFailed);
       }
-    } catch (err) {
-      failure = formatErrorMessage(err, s.welcomeCheckFailed);
     }
+
     if (!guard.isCurrent(request)) return;
-    const [info, app, accounts] = await Promise.allSettled([
-      StudioApi.getLocalControlInfo(), StudioApi.getAppInfo(), StudioApi.getAccounts(),
+    const [info, app] = await Promise.allSettled([
+      StudioApi.getLocalControlInfo(),
+      StudioApi.getAppInfo(),
     ]);
     if (!guard.isCurrent(request)) return;
+
     const next = info.status === 'fulfilled' ? info.value : null;
+    controlRef.current = next;
     setControl(next);
     if (app.status === 'fulfilled' && app.value?.repo_url) setRepoURL(app.value.repo_url);
-    setGateway(app.status === 'fulfilled' ? app.value?.is_proxy_running : undefined);
-    setCredential(accounts.status === 'fulfilled' ? accounts.value?.some((a) => a.has_usable_credential) : undefined);
-    const verified = ids.every((id) => next?.skill_targets?.some((target) => target.id === id && target.status === 'current'));
+
+    const skillsVerified = skillIDs.every((id) =>
+      next?.skill_targets?.some((target) => target.id === id && target.status === 'current'),
+    );
     if (!next) {
-      failure ||= info.status === 'rejected' ? formatErrorMessage(info.reason, s.welcomeCheckFailed) : s.welcomeCheckFailed;
+      failure ||= info.status === 'rejected'
+        ? formatErrorMessage(info.reason, s.welcomeCheckFailed)
+        : s.welcomeCheckFailed;
     } else if (
-      (action === 'enable' && !(next.enabled && next.running)) ||
-      (action === 'cli' && next.cli_status !== 'current') ||
-      (action === 'guide' && !verified)
+      (needEnable && !(next.enabled && next.running)) ||
+      (needCLI && next.cli_status !== 'current') ||
+      (skillIDs.length > 0 && !skillsVerified)
     ) {
       failure ||= s.welcomeVerifyFailed;
+    } else if (!failure && action !== 'check') {
+      notify.success(action === 'skills' ? s.welcomeSkillsSynced : s.welcomeSetupSuccess);
     }
     setError(failure);
     setBusy(null);
   }, [guard, s]);
 
   useEffect(() => {
-    void check();
+    void run('check');
     return () => { guard.invalidate(); };
-  }, [check, guard, language]);
+  }, [guard, language, run]);
 
   return {
-    control, repoURL, gateway, credential, assistant, busy, error, check,
-    selectAssistant: (id: string) => { setAssistant(id); setError(''); },
+    control,
+    repoURL,
+    busy,
+    error,
+    refresh: () => run('check'),
+    setup: () => run('setup'),
+    syncSkills: () => run('skills'),
   };
 }
 
