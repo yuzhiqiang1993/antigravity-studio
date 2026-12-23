@@ -17,6 +17,7 @@ export interface ResolvedPetStageSprite {
   rendering: 'pixelated' | 'auto';
   groundOffsetY: number;
   minContextPct: number;
+  stationaryWalk: boolean;
 }
 
 export interface ResolvedPetPreviewModel {
@@ -68,6 +69,7 @@ function resolveSlotSprite(
     rendering: slot.rendering === 'auto' ? 'auto' : 'pixelated',
     groundOffsetY: typeof slot.ground_offset_y === 'number' ? slot.ground_offset_y : 9,
     minContextPct: 0,
+    stationaryWalk: Array.isArray(slot.stationary_poses) && slot.stationary_poses.includes('walk'),
   };
 }
 
@@ -102,6 +104,7 @@ export function resolveActivePetPreviewModel(
       rendering: st.rendering === 'auto' ? 'auto' : st.rendering === 'pixelated' ? 'pixelated' : base.rendering,
       groundOffsetY: typeof st.ground_offset_y === 'number' ? st.ground_offset_y : base.groundOffsetY,
       minContextPct: st.min_context_pct || 0,
+      stationaryWalk: base.stationaryWalk,
     });
   }
 
@@ -122,6 +125,7 @@ function usePetPatrolLoop(
   motion: { sizeScale: number; speedScale: number; facing: 'left' | 'right'; displaySize: number },
   px: number,
   reducedMotion: boolean,
+  stationary: boolean,
 ) {
   const motionRef = useRef(motion);
   motionRef.current = motion;
@@ -132,7 +136,7 @@ function usePetPatrolLoop(
     const wrapEl = spriteWrapRef.current;
     if (!stageEl || !walkerEl || !wrapEl) return;
 
-    if (reducedMotion) {
+    if (reducedMotion || stationary) {
       const centerX = Math.max(12, Math.round((stageEl.clientWidth - px) / 2));
       walkerEl.style.transform = `translate3d(${centerX}px, 0, 0)`;
       wrapEl.style.transform = '';
@@ -167,7 +171,7 @@ function usePetPatrolLoop(
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [reducedMotion, px, stageRef, walkerRef, spriteWrapRef]);
+  }, [reducedMotion, stationary, px, stageRef, walkerRef, spriteWrapRef]);
 }
 
 interface HostPetPreviewStageProps {
@@ -207,6 +211,7 @@ export const HostPetPreviewStage: React.FC<HostPetPreviewStageProps> = ({
     { sizeScale, speedScale, facing: activeStage.facing, displaySize: activeStage.displaySize },
     px,
     reducedMotion,
+    activeStage.stationaryWalk,
   );
 
   const spriteStyle = useMemo(

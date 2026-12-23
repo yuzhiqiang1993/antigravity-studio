@@ -153,14 +153,15 @@ func loadValidatedComposerPet(packDir string, raw *model.ThemeComposerPet) (*val
 }
 
 type normalizedPetOptions struct {
-	rendering     string
-	facing        string
-	displaySize   int
-	narrowSize    int
-	groundOffset  int
-	ripple        bool
-	bubbles       bool
-	subagentSquad bool
+	rendering       string
+	facing          string
+	displaySize     int
+	narrowSize      int
+	groundOffset    int
+	ripple          bool
+	bubbles         bool
+	subagentSquad   bool
+	stationaryPoses []string
 }
 
 func loadPetSprites(packDir string, raw *model.ThemeComposerPet) (common, lightSp, darkSp *validatedPetSprite, paths, errs []string) {
@@ -234,6 +235,10 @@ func normalizePetOptions(raw *model.ThemeComposerPet) (normalizedPetOptions, []s
 			opts.subagentSquad = *raw.Effects.SubagentSquad
 		}
 	}
+	if poses, poseWarns := normalizePetStationaryPoses(raw.StationaryPoses); len(poses) > 0 || len(poseWarns) > 0 {
+		opts.stationaryPoses = poses
+		warns = append(warns, poseWarns...)
+	}
 	return opts, warns
 }
 
@@ -253,19 +258,20 @@ func assembleValidatedPet(
 			url = ""
 		}
 		return &model.ActiveComposerPetSlot{
-			SpriteDataURL: url,
-			DualSheet:     sp.dual,
-			RowsPerMode:   sp.rowsPerMode,
-			Rendering:     opts.rendering,
-			DisplaySize:   opts.displaySize,
-			NarrowSize:    opts.narrowSize,
-			Facing:        opts.facing,
-			GroundOffsetY: opts.groundOffset,
-			Palette:       pal,
-			Ripple:        opts.ripple,
-			Bubbles:       opts.bubbles,
-			SubagentSquad: opts.subagentSquad,
-			Captions:      captions,
+			SpriteDataURL:   url,
+			DualSheet:       sp.dual,
+			RowsPerMode:     sp.rowsPerMode,
+			Rendering:       opts.rendering,
+			DisplaySize:     opts.displaySize,
+			NarrowSize:      opts.narrowSize,
+			Facing:          opts.facing,
+			GroundOffsetY:   opts.groundOffset,
+			Palette:         pal,
+			Ripple:          opts.ripple,
+			Bubbles:         opts.bubbles,
+			SubagentSquad:   opts.subagentSquad,
+			StationaryPoses: append([]string(nil), opts.stationaryPoses...),
+			Captions:        captions,
 		}
 	}
 	res := &validatedComposerPet{spritePaths: spritePaths}

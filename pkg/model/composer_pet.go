@@ -34,21 +34,22 @@ type ThemeComposerPetStage struct {
 
 // ThemeComposerPet 对应 plugin.json 中的声明式 composerPet 协议字段（零 JS）。
 type ThemeComposerPet struct {
-	Version       int                                `json:"version,omitempty"`
-	Name          string                             `json:"name,omitempty"`
-	Sprite        string                             `json:"sprite,omitempty"`
-	SpriteLight   string                             `json:"spriteLight,omitempty"`
-	SpriteDark    string                             `json:"spriteDark,omitempty"`
-	SheetLayout   string                             `json:"sheetLayout,omitempty"`
-	Rendering     string                             `json:"rendering,omitempty"`
-	DisplaySize   int                                `json:"displaySize,omitempty"`
-	NarrowSize    int                                `json:"narrowSize,omitempty"`
-	Facing        string                             `json:"facing,omitempty"`
-	GroundOffsetY *int                               `json:"groundOffsetY,omitempty"`
-	Palette       map[string]ThemeComposerPetPalette `json:"palette,omitempty"`
-	Effects       *ThemeComposerPetEffects           `json:"effects,omitempty"`
-	Captions      map[string]map[string]string       `json:"captions,omitempty"`
-	Stages        []ThemeComposerPetStage            `json:"stages,omitempty"`
+	Version         int                                `json:"version,omitempty"`
+	Name            string                             `json:"name,omitempty"`
+	Sprite          string                             `json:"sprite,omitempty"`
+	SpriteLight     string                             `json:"spriteLight,omitempty"`
+	SpriteDark      string                             `json:"spriteDark,omitempty"`
+	SheetLayout     string                             `json:"sheetLayout,omitempty"`
+	Rendering       string                             `json:"rendering,omitempty"`
+	DisplaySize     int                                `json:"displaySize,omitempty"`
+	NarrowSize      int                                `json:"narrowSize,omitempty"`
+	Facing          string                             `json:"facing,omitempty"`
+	GroundOffsetY   *int                               `json:"groundOffsetY,omitempty"`
+	Palette         map[string]ThemeComposerPetPalette `json:"palette,omitempty"`
+	Effects         *ThemeComposerPetEffects           `json:"effects,omitempty"`
+	StationaryPoses []string                           `json:"stationaryPoses,omitempty"`
+	Captions        map[string]map[string]string       `json:"captions,omitempty"`
+	Stages          []ThemeComposerPetStage            `json:"stages,omitempty"`
 }
 
 // ActiveComposerPetStage 表示已校验的单个成长阶段运行时快照。
@@ -69,21 +70,22 @@ type ActiveComposerPetStage struct {
 
 // ActiveComposerPetSlot 表示单个明暗模式（light / dark）下已校验的宠物运行时配置。
 type ActiveComposerPetSlot struct {
-	SpriteDataURL string                       `json:"sprite_data_url,omitempty"`
-	Builtin       bool                         `json:"builtin,omitempty"`
-	DualSheet     bool                         `json:"dual_sheet,omitempty"`
-	RowsPerMode   int                          `json:"rows_per_mode,omitempty"`
-	Rendering     string                       `json:"rendering,omitempty"`
-	DisplaySize   int                          `json:"display_size,omitempty"`
-	NarrowSize    int                          `json:"narrow_size,omitempty"`
-	Facing        string                       `json:"facing,omitempty"`
-	GroundOffsetY int                          `json:"ground_offset_y"`
-	Palette       *ThemeComposerPetPalette     `json:"palette,omitempty"`
-	Ripple        bool                         `json:"ripple"`
-	Bubbles       bool                         `json:"bubbles"`
-	SubagentSquad bool                         `json:"subagent_squad"`
-	Captions      map[string]map[string]string `json:"captions,omitempty"`
-	Stages        []ActiveComposerPetStage     `json:"stages,omitempty"`
+	SpriteDataURL   string                       `json:"sprite_data_url,omitempty"`
+	Builtin         bool                         `json:"builtin,omitempty"`
+	DualSheet       bool                         `json:"dual_sheet,omitempty"`
+	RowsPerMode     int                          `json:"rows_per_mode,omitempty"`
+	Rendering       string                       `json:"rendering,omitempty"`
+	DisplaySize     int                          `json:"display_size,omitempty"`
+	NarrowSize      int                          `json:"narrow_size,omitempty"`
+	Facing          string                       `json:"facing,omitempty"`
+	GroundOffsetY   int                          `json:"ground_offset_y"`
+	Palette         *ThemeComposerPetPalette     `json:"palette,omitempty"`
+	Ripple          bool                         `json:"ripple"`
+	Bubbles         bool                         `json:"bubbles"`
+	SubagentSquad   bool                         `json:"subagent_squad"`
+	StationaryPoses []string                     `json:"stationary_poses,omitempty"`
+	Captions        map[string]map[string]string `json:"captions,omitempty"`
+	Stages          []ActiveComposerPetStage     `json:"stages,omitempty"`
 }
 
 // ActiveComposerPet 是通过 HUD Bridge 下发给当前宿主窗口的声明式宠物快照。

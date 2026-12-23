@@ -218,8 +218,8 @@
   font: 700 11px/1 ui-monospace, monospace;
 }
 .agy-studio-octo[data-direction='right'] .agy-studio-octo-signal { left: auto; right: 100%; }
-.agy-studio-octo:not(.no-bubbles):is([data-pose='walk'],[data-pose='reply'],[data-pose='tool'],[data-pose='subagent']) .agy-studio-octo-signal::before,
-.agy-studio-octo:not(.no-bubbles):is([data-pose='walk'],[data-pose='reply'],[data-pose='tool'],[data-pose='subagent']) .agy-studio-octo-signal::after {
+.agy-studio-octo:not(.no-bubbles):not(.is-stationary):is([data-pose='walk'],[data-pose='reply'],[data-pose='tool'],[data-pose='subagent']) .agy-studio-octo-signal::before,
+.agy-studio-octo:not(.no-bubbles):not(.is-stationary):is([data-pose='walk'],[data-pose='reply'],[data-pose='tool'],[data-pose='subagent']) .agy-studio-octo-signal::after {
   content: '';
   position: absolute;
   width: 4px;
@@ -229,7 +229,7 @@
   border: 1px solid var(--octo-water);
   animation: agyOctoBubble 1.55s ease-out infinite;
 }
-.agy-studio-octo:not(.no-bubbles):is([data-pose='walk'],[data-pose='reply'],[data-pose='tool'],[data-pose='subagent']) .agy-studio-octo-signal::after {
+.agy-studio-octo:not(.no-bubbles):not(.is-stationary):is([data-pose='walk'],[data-pose='reply'],[data-pose='tool'],[data-pose='subagent']) .agy-studio-octo-signal::after {
   animation-delay: -.75s;
   scale: .6;
 }
@@ -255,6 +255,12 @@
 .agy-studio-octo[data-pose='tool'] .agy-studio-octo-sprite {
   background-position-y: calc(var(--octo-base) - 2 * var(--octo-size));
   animation-duration: calc(1.05s / var(--octo-speed-scale)), calc(1.05s / var(--octo-speed-scale));
+}
+.agy-studio-octo.is-stationary .agy-studio-octo-sprite {
+  animation-name: agyOctoFrames, none;
+}
+.agy-studio-octo.is-stationary .agy-studio-octo-mini:not(.is-thinking) {
+  animation-name: agyOctoMiniFrames, none;
 }
 .agy-studio-octo[data-pose='typing'] .agy-studio-octo-sprite {
   background-position-y: var(--octo-base);
