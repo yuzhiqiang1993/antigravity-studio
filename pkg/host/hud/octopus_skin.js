@@ -223,6 +223,8 @@
     setClassFlag(pet.lane, "is-face-right", facing === "right");
     setClassFlag(pet.lane, "no-ripple", Boolean(slot && slot.ripple === false));
     setClassFlag(pet.lane, "no-bubbles", Boolean(slot && slot.bubbles === false));
+    setClassFlag(pet.lane, "is-steady-pace", Boolean(slot && slot.pace_mode === "steady"));
+    setClassFlag(pet.lane, "is-waiting-idle", Boolean(slot && slot.waiting_pose === "idle"));
 
     if (promoted) {
       triggerOctopusTransition(pet, "wake");

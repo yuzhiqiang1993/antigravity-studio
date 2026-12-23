@@ -407,4 +407,21 @@ func TestComposerPetStagesValidationAndSharedDedup(t *testing.T) {
 			}
 		})
 	}
+
+	// 5. paceMode、normalSpeed、waitingPose 与 poseDebounceMs 声明式校验与非法值告警回退
+	parsedSteady, errs, warns := loadValidatedComposerPet(devDir, &model.ThemeComposerPet{
+		Version: 1, Sprite: "assets/junior.png", PaceMode: "steady", NormalSpeed: 0.65, WaitingPose: "idle", PoseDebounceMs: 650,
+	})
+	if len(errs) != 0 || len(warns) != 0 || parsedSteady == nil || parsedSteady.light == nil ||
+		parsedSteady.light.PaceMode != "steady" || parsedSteady.light.NormalSpeed != 0.65 ||
+		parsedSteady.light.WaitingPose != "idle" || parsedSteady.light.PoseDebounceMs != 650 {
+		t.Fatalf("expected steady paceMode, normalSpeed 0.65, idle waitingPose and 650ms debounce without warnings, got errs=%v warns=%v slot=%+v", errs, warns, parsedSteady)
+	}
+	parsedBadPace, errs, warns := loadValidatedComposerPet(devDir, &model.ThemeComposerPet{
+		Version: 1, Sprite: "assets/junior.png", PaceMode: "hyperdrive", NormalSpeed: 3.0, WaitingPose: "dance",
+	})
+	if len(errs) != 0 || len(warns) < 3 || parsedBadPace == nil || parsedBadPace.light.PaceMode != "" ||
+		parsedBadPace.light.NormalSpeed != 1.5 || parsedBadPace.light.WaitingPose != "" {
+		t.Fatalf("expected invalid paceMode/normalSpeed/waitingPose to warn and fallback/clamp, got errs=%v warns=%v slot=%+v", errs, warns, parsedBadPace)
+	}
 }

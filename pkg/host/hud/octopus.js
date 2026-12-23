@@ -60,6 +60,7 @@
     clearTimeout(pet.alertTimer);
     clearTimeout(pet.stageUpTimer);
     clearTimeout(pet.transTimer);
+    clearTimeout(pet.poseTimer);
     clearInterval(pet.thinkTimer);
     if (pet.controls) pet.controls.disconnect();
     if (pet.trip) pet.trip.cancel();
@@ -85,6 +86,9 @@
     clearTimeout(pet.stageUpTimer);
     pet.stageUpTimer = null;
     pet.stageUpText = "";
+    clearTimeout(pet.poseTimer);
+    pet.poseTimer = null;
+    pet.pendingPose = null;
     pet.lastStageIndex = -1;
     pet.lastStageConv = "";
     clearInterval(pet.thinkTimer);
@@ -256,10 +260,58 @@
     return list.indexOf(pose) >= 0;
   }
 
+  function isPetSteadyPace(pet) {
+    return Boolean(pet && pet.slot && pet.slot.pace_mode === "steady");
+  }
+
+  function petCustomNormalSpeed(pet) {
+    var raw = pet && pet.slot && typeof pet.slot.normal_speed === "number" ? pet.slot.normal_speed : 0;
+    if (!Number.isFinite(raw) || raw <= 0) return 0;
+    return Number(Math.max(0.25, Math.min(1.5, raw)).toFixed(2));
+  }
+
+  function petPoseDebounceMs(pet) {
+    var ms = pet && pet.slot && typeof pet.slot.pose_debounce_ms === "number" ? pet.slot.pose_debounce_ms : 0;
+    return ms > 0 ? Math.min(2000, Math.round(ms)) : 0;
+  }
+
+  function clearPendingPose(pet) {
+    if (!pet) return;
+    clearTimeout(pet.poseTimer);
+    pet.poseTimer = null;
+    pet.pendingPose = null;
+  }
+
+  function scheduleOctopusActivityChange(pet, activity, subThinking, isThinking, perf) {
+    var debounceMs = petPoseDebounceMs(pet);
+    if (debounceMs <= 0 || !pet.activity || !activity || activity === "wait") {
+      clearPendingPose(pet);
+      applyOctopusActivityChange(pet, activity, subThinking, isThinking, perf);
+      return;
+    }
+    var nextKey = activity + "|" + (subThinking ? "1" : "0");
+    if (pet.pendingPose && pet.pendingPose.key === nextKey) return;
+    clearPendingPose(pet);
+    pet.pendingPose = { key: nextKey, activity: activity, subThinking: subThinking, isThinking: isThinking };
+    pet.poseTimer = setTimeout(function () {
+      if (state.octopus !== pet) return;
+      var pending = pet.pendingPose;
+      clearPendingPose(pet);
+      if (!pending) return;
+      if (pet.activity !== pending.activity || Boolean(pet.subThinking) !== pending.subThinking) {
+        var curEmpty = pick(state.metrics, "source_kind", "sourceKind") === "empty";
+        var curPerf = curEmpty ? null : pick(state.metrics, "performance", "metrics");
+        applyOctopusActivityChange(pet, pending.activity, pending.subThinking, pending.isThinking, curPerf);
+        syncOctopus();
+      }
+    }, debounceMs);
+  }
+
   function paintOctopus(pet) {
     var reduced = state.reduceMotion || Boolean(pet.motion && pet.motion.matches);
     var pose = pet.activity || (pet.typingTimer ? "typing" : "sleep");
     var stationary = !reduced && Boolean(pet.activity) && isPetPoseStationary(pet, pose);
+    var steadyPace = isPetSteadyPace(pet);
     if (reduced) {
       if (pet.trip) pet.trip.cancel();
       pet.trip = null;
@@ -275,7 +327,9 @@
     } else if (typeof pet.track.animate === "function") {
       if (!pet.trip) startOctopusLeg(pet, pet.pendingTime);
       var slow = pose === "think" || (pose === "subagent" && pet.subThinking);
-      var baseRate = slow ? 0.4 : pose === "reply" ? (pet.replyRate || 1.45) : (pose === "walk" && pet.waitingPace) ? 0.8 : 1.1;
+      var customNormal = petCustomNormalSpeed(pet);
+      var steadyNormal = customNormal || 0.65;
+      var baseRate = slow ? 0.4 : steadyPace ? steadyNormal : pose === "reply" ? (pet.replyRate || 1.45) : (pose === "walk" && pet.waitingPace) ? 0.8 : (customNormal || 1.1);
       var speedScale = state.petSpeedScale >= 50 && state.petSpeedScale <= 200 ? state.petSpeedScale / 100 : 1;
       var rate = Number((baseRate * speedScale).toFixed(3));
       if (pet.rate !== rate) {
@@ -287,7 +341,7 @@
     setClassFlag(pet.lane, "is-still", reduced);
     setClassFlag(pet.lane, "is-stationary", stationary);
     setClassFlag(pet.lane, "is-sub-think", pose === "subagent" && Boolean(pet.subThinking));
-    setClassFlag(pet.lane, "is-turbo", pose === "reply" && Boolean(pet.replyTurbo));
+    setClassFlag(pet.lane, "is-turbo", !steadyPace && pose === "reply" && Boolean(pet.replyTurbo));
     var prevPose = pet.lane.getAttribute("data-pose");
     if (prevPose !== pose) {
       pet.lane.setAttribute("data-pose", pose);
@@ -295,7 +349,7 @@
         var transKind = prevPose === "sleep" ? "wake"
           : pose === "sleep" ? "sleep"
           : pose === "wait" ? "wait"
-          : (pose === "reply" && pet.replyTurbo) ? "boost"
+          : (!steadyPace && pose === "reply" && pet.replyTurbo) ? "boost"
           : "shift";
         triggerOctopusTransition(pet, transKind);
       }
@@ -440,7 +494,9 @@
     pet.replyTurbo = reply.turbo;
     pet.replyText = reply.text;
     if (pet.activity !== activity || Boolean(pet.subThinking) !== subThinking) {
-      applyOctopusActivityChange(pet, activity, subThinking, isThinking, perf);
+      scheduleOctopusActivityChange(pet, activity, subThinking, isThinking, perf);
+    } else {
+      clearPendingPose(pet);
     }
     applyOctopusCaption(pet, perf, routing, subs);
     paintOctopus(pet);
