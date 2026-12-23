@@ -2,6 +2,28 @@
 
 本项目遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/) 语义化版本规范。
 
+## [1.27.1]
+
+### 🇨🇳 中文
+
+#### 修复
+- 修复聊天文件右键菜单执行「定位文件」时子进程被提前取消，以及 Windows 下中文路径在复制文件/文本与另存为对话框中出现乱码的问题（#63）。
+- 修复 Antigravity App 2.43 官方模型目录中 `deprecatedModelIds` 的 `newModelId` 废弃替换映射解析，补齐音乐生成与语音合成角色字段，并避免 BYOK 图标复用串用到禁用项或 Orchestrator / Coordinator 入口。
+- 为账号页「额度重置券」核销统一增加二次确认弹窗，展示目标账号、券名、适用范围与余量提醒并禁用回车误触，防止误点直接核销。
+
+#### 安装提醒（macOS）
+- macOS 安装或覆盖升级后若系统提示“已损坏”或“无法打开”，请在确认安装包来自官方 Release 且校验无误后，打开「终端」执行以下命令移除隔离标记：`sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
+### 🌐 English
+
+#### Fixed
+- Fixed chat file context menu **Reveal in Folder** terminating its child process early and fixed garbled non-ASCII/Chinese paths in Windows clipboard copy and Save As dialogs (#63).
+- Fixed parsing of `newModelId` entries in `deprecatedModelIds` from the Antigravity App 2.43 official model catalog, added music generation and TTS role mappings, and prevented BYOK icon reuse from picking disabled or Orchestrator/Coordinator entries.
+- Added a unified confirmation dialog for claiming banked quota reset vouchers on the Accounts screen, showing the target account, voucher scope, and spare-quota warning while disabling Enter auto-submit to prevent accidental claims.
+
+#### macOS Installation Note
+- If macOS reports the app is "damaged" or "cannot be opened" after installing from a verified official release, run in Terminal: `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
 ## [1.27.0]
 
 ### 🇨🇳 中文
