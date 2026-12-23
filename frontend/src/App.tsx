@@ -101,7 +101,6 @@ export default function App() {
         <NodeCheckDialogHost />
         <WelcomeGuideHost
           manualOpen={welcomeGuideOpen}
-          onNavigate={(tab) => tab === 'network' ? openNetworkSettings() : setCurrentTab(tab)}
           onCloseManual={() => setWelcomeGuideOpen(false)}
         />
       </StudioAmbientBackground>

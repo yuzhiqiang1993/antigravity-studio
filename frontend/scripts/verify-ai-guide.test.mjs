@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'bun:test';
 import { act } from 'react';
-import { selectedTargets, useWelcomeGuide } from '../src/components/onboarding/useWelcomeGuide';
+import { autoSkillTargets, useWelcomeGuide } from '../src/components/onboarding/useWelcomeGuide';
 import { explainFailure, failurePrompt } from '../src/domain/activity/failure';
 import { EN_DICT, ZH_DICT } from '../src/i18n';
 import { createHookRenderer } from './react-hook-harness.mjs';
@@ -10,43 +10,60 @@ const renderHook = createHookRenderer();
 const original = globalThis.mygo;
 afterEach(() => { globalThis.mygo = original; });
 
-test('打开指南只读取本机状态。显式启用失败后重新读取，安装只写选中的助手', async () => {
+test('打开指南只读取本机状态；一键安装按需启用并跳过受保护目录，失败后回读校验', async () => {
   const calls = [];
   const targets = [
-    { id: 'agents', status: 'missing' }, { id: 'codex', detected: true, status: 'missing' },
-    { id: 'other', detected: false, status: 'missing' },
+    { id: 'agents', status: 'missing' },
+    { id: 'codex', detected: true, status: 'outdated' },
+    { id: 'claude', detected: true, status: 'custom' },
+    { id: 'cursor', detected: false, status: 'missing' },
   ];
-  const info = { enabled: false, running: false, skill_targets: targets };
-  globalThis.mygo = { call: async (method, ...args) => {
-    calls.push([method, ...args]);
-    switch (method) {
-      case 'StudioService.GetLocalControlInfo': return structuredClone(info);
-      case 'StudioService.GetAppInfo': return { is_proxy_running: true };
-      case 'StudioService.GetAccounts': return [{ has_usable_credential: true }];
-      case 'StudioService.SetLocalControlEnabled':
-        info.enabled = true;
-        throw new Error('无法启用监听');
-      case 'StudioService.InstallLocalControlSkills': return info;
-      default: throw new Error(method);
-    }
-  } };
+  const info = { enabled: false, running: false, cli_status: 'missing', skill_targets: targets };
+  let failEnable = true;
+  globalThis.mygo = {
+    call: async (method, ...args) => {
+      calls.push([method, ...args]);
+      switch (method) {
+        case 'StudioService.GetLocalControlInfo': return structuredClone(info);
+        case 'StudioService.GetAppInfo': return { repo_url: 'https://github.com/yuzhiqiang1993/antigravity-studio' };
+        case 'StudioService.SetLocalControlEnabled':
+          info.enabled = true;
+          if (failEnable) throw new Error('无法启用监听');
+          info.running = true;
+          return structuredClone(info);
+        case 'StudioService.InstallLocalControlCLI':
+          info.cli_status = 'current';
+          return structuredClone(info);
+        case 'StudioService.InstallLocalControlSkills':
+          return structuredClone(info);
+        default:
+          throw new Error(method);
+      }
+    },
+  };
+
   let state;
   function Guide() { state = useWelcomeGuide(); return null; }
   await renderHook(Guide);
-  assert.deepEqual(calls, [['StudioService.GetLocalControlInfo'], ['StudioService.GetAppInfo'], ['StudioService.GetAccounts']]);
+
+  assert.deepEqual(calls, [['StudioService.GetLocalControlInfo'], ['StudioService.GetAppInfo']]);
   assert.equal(state.control.enabled, false);
-  assert.ok(state.gateway && state.credential && !state.busy);
-  await act(() => state.check('enable'));
-  assert.deepEqual(calls[3], ['StudioService.SetLocalControlEnabled', true]);
-  assert.ok(state.control.enabled && !state.control.running && state.error);
-  assert.deepEqual(selectedTargets(targets, 'all').map((t) => t.id), ['agents', 'codex']);
-  await act(() => state.check('guide', selectedTargets(targets, 'codex').map((t) => t.id)));
-  assert.deepEqual(calls[7], ['StudioService.InstallLocalControlSkills', ['codex']]);
-  assert.ok(state.error, '安装返回成功但回读仍缺失时应提示用户');
+  assert.equal(state.busy, null);
+  assert.deepEqual(autoSkillTargets(targets).map((t) => t.id), ['agents', 'codex']);
+
+  await act(() => state.setup());
+  assert.deepEqual(calls[2], ['StudioService.SetLocalControlEnabled', true]);
+  assert.ok(state.error && state.control.enabled && !state.control.running);
+
+  failEnable = false;
+  await act(() => state.setup());
+  assert.ok(calls.some(([m, ids]) => m === 'StudioService.InstallLocalControlSkills' && JSON.stringify(ids) === '["agents","codex"]'));
+  assert.ok(state.error, '指南写入未变为 current 时应复核失败');
+
+  targets[0].status = 'current';
   targets[1].status = 'current';
-  await act(() => state.check());
+  await act(() => state.refresh());
   assert.equal(state.error, '');
-  assert.equal(calls.filter(([method]) => method.startsWith('StudioService.Install')).length, 1);
 });
 
 test('双语排查指令仅携带可识别的请求编号，中途断流不按成功处理', () => {

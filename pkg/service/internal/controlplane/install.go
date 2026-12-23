@@ -391,9 +391,16 @@ func buildControlPromptTemplates(cliCmd string, isEnglish bool) []model.LocalCon
 			ID: id, Title: title, Prompt: strings.ReplaceAll(start+text+end, "studioctl", cliCmd),
 		})
 	}
-	add("universal", "了解 Studio", "Explore Studio",
-		"用 `studioctl --help` 了解 Antigravity Studio，告诉我当前缺什么，问我想先做哪一步。",
-		"Read `studioctl --help` for Antigravity Studio, explain what is missing and ask where to start.")
+	universalTitle, universalPrompt := "开始使用 Studio", "我本机装了 Antigravity Studio。请先只读运行 `studioctl status --json` 和 `studioctl --help`（也可用对应的 Studio MCP 工具）了解当前状态和可用命令，告诉我现在还缺什么，再问我想先做什么（如接入客户端、登录或排查账号额度、添加第三方模型、调整宠物/主题或排查报错）并帮我完成。只改我同意的范围，操作后复查；重启、覆盖、计费测试和公开发送前单独确认，不要索取密钥。"
+	if isEnglish {
+		universalTitle = "Get started with Studio"
+		universalPrompt = "I have Antigravity Studio installed locally. Start read-only with `studioctl status --json` and `studioctl --help` (or equivalent Studio MCP tools) to check the current setup and commands, tell me what is missing, then ask what I want to do next (connect a client, sign in or check quota, add BYOK models, customize the pet/theme, or troubleshoot) and handle it for me. Change only what I approve and verify the result; confirm restarts, overwrites, paid tests and public posts separately, and never request keys in chat."
+	}
+	out = append(out, model.LocalControlPromptTemplate{
+		ID:     "universal",
+		Title:  universalTitle,
+		Prompt: strings.ReplaceAll(universalPrompt, "studioctl", cliCmd),
+	})
 	add("onboarding", "首次接入", "Set up a client",
 		"帮我接入正在用的客户端。沿用可用账号或第三方模型，缺登录时帮我打开授权页。接入后等我正常发一条消息，按接入时间用 verify 核对成功记录。",
 		"Connect my client. Reuse an available account or provider. If sign-in is needed, open the authorization page for me. After my next message, use verify from the setup time to confirm success.")
