@@ -22,15 +22,24 @@ var (
 	shellExecuteW = shell32DLL.NewProc("ShellExecuteW")
 )
 
-func platformRevealFile(ctx context.Context, target string) error {
+const windowsPowerShellReadUTF8Stdin = `$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; ` +
+	`$utf8 = [System.Text.UTF8Encoding]::new($false); ` +
+	`$sr = [System.IO.StreamReader]::new([Console]::OpenStandardInput(), $utf8, $false); ` +
+	`$raw = $sr.ReadToEnd(); $sr.Dispose(); `
+
+func platformRevealFile(_ context.Context, target string) error {
 	if strings.ContainsRune(target, '"') {
 		return errors.New("unsupported quote in Windows path")
 	}
-	cmd := exec.CommandContext(ctx, "explorer.exe")
+	cmd := exec.Command("explorer.exe")
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		CmdLine: `explorer.exe /select,"` + target + `"`,
 	}
-	return cmd.Start()
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() { _ = cmd.Wait() }()
+	return nil
 }
 
 func platformOpenFile(_ context.Context, target string) error {
@@ -72,8 +81,9 @@ func platformCopyFilesToClipboard(ctx context.Context, paths []string) error {
 	if err != nil {
 		return err
 	}
-	script := `$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.Windows.Forms; ` +
-		`$raw = [Console]::In.ReadToEnd(); $items = ConvertFrom-Json $raw; ` +
+	script := windowsPowerShellReadUTF8Stdin +
+		`Add-Type -AssemblyName System.Windows.Forms; ` +
+		`$items = ConvertFrom-Json $raw; ` +
 		`$col = New-Object System.Collections.Specialized.StringCollection; ` +
 		`foreach ($p in @($items)) { [void]$col.Add([string]$p) }; ` +
 		`[System.Windows.Forms.Clipboard]::SetFileDropList($col)`
@@ -86,7 +96,7 @@ func platformCopyFilesToClipboard(ctx context.Context, paths []string) error {
 }
 
 func platformCopyTextToClipboard(ctx context.Context, text string) error {
-	script := `$ErrorActionPreference='Stop'; $raw = [Console]::In.ReadToEnd(); Set-Clipboard -Value $raw`
+	script := windowsPowerShellReadUTF8Stdin + `Set-Clipboard -Value $raw`
 	runCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(runCtx, "powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-Command", script)
@@ -108,11 +118,15 @@ func platformPromptSaveAs(ctx context.Context, sourcePath, lang string) (string,
 	if err != nil {
 		return "", false, err
 	}
-	script := `$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.Windows.Forms; ` +
-		`$cfg = ConvertFrom-Json ([Console]::In.ReadToEnd()); ` +
+	script := windowsPowerShellReadUTF8Stdin +
+		`Add-Type -AssemblyName System.Windows.Forms; ` +
+		`$cfg = ConvertFrom-Json $raw; ` +
 		`$dlg = New-Object System.Windows.Forms.SaveFileDialog; ` +
 		`$dlg.Title = $cfg.title; $dlg.InitialDirectory = $cfg.dir; $dlg.FileName = $cfg.name; ` +
-		`if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($dlg.FileName) }`
+		`if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ` +
+		`$bytes = $utf8.GetBytes($dlg.FileName); ` +
+		`$stdout = [Console]::OpenStandardOutput(); ` +
+		`$stdout.Write($bytes, 0, $bytes.Length); $stdout.Flush() }`
 	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-Command", script)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	cmd.Stdin = bytes.NewReader(req)

@@ -321,10 +321,6 @@
     return state.language === "en-US" ? "File Manager" : "文件管理器";
   }
 
-  function filePasteShortcutHint() {
-    return fileActionPlatform() === "darwin" ? "⌘V" : "Ctrl+V";
-  }
-
   function createFileMenuIconSvg(kind) {
     var svg = svgEl("svg", { class: "agy-studio-hud-fm-ico", viewBox: "0 0 16 16", width: "14", height: "14", fill: "none", stroke: "currentColor", "stroke-width": "1.5", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" });
     var paths = {
