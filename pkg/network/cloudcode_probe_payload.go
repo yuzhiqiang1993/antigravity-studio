@@ -8,7 +8,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-var gemini3Or4Pattern = regexp.MustCompile(`(?i)(?:^|[/._-])gemini[-_]?[34](?:\D|$)`)
+var gemini3Or4Pattern = regexp.MustCompile(`(?i)(?:^|[/._-])gemini[-_]?(?:[34](?:\D|$)|helium(?:\b|[-_]))`)
 
 var defaultProbePrompts = []string{
 	"hi",
@@ -45,7 +45,7 @@ func probeMaxOutputTokens(modelID string) int {
 	lower := strings.ToLower(strings.TrimSpace(modelID))
 	for _, token := range []string{
 		"pro", "thinking", "opus",
-		"hydrogen", "carbon", "neon", "argon",
+		"helium", "hydrogen", "carbon", "neon", "argon",
 		"-low", "_low", "-medium", "_medium", "-high", "_high", "-max", "_max", "-xhigh", "_xhigh",
 	} {
 		if strings.Contains(lower, token) {

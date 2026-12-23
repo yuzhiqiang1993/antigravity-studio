@@ -111,13 +111,13 @@ func (g QuotaGroup) BucketMatchesScope(scope string) bool {
 const minAdvancedOpusScore = 1550 // Claude Opus 5.5+（排除旧世代 Claude Opus 4.x）
 
 var (
-	advancedGeminiWordRe = regexp.MustCompile(`(?i)\b(?:neon|carbon|hydrogen|argon)\b`)
+	advancedGeminiWordRe = regexp.MustCompile(`(?i)\b(?:neon|carbon|hydrogen|argon|helium)\b`)
 	sonarWordRe          = regexp.MustCompile(`(?i)\bsonar\b`)
 	negatedModelRe       = regexp.MustCompile(`(?i)^not[-_\s]`)
 	windowSuffixRe       = regexp.MustCompile(`(?i)(?:-weekly|-5h|-daily)$`)
 	placeholderIDRe      = regexp.MustCompile(`(?i)^model_placeholder_m\d+$`)
 	capabilityTierTailRe = regexp.MustCompile(`(?i)(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled)|@default)$`)
-	advancedGeminiIDRe   = regexp.MustCompile(`(?i)^(?:models/)?(?:gemini-(?:[4-9]|\d{2,})-(?:neon|carbon|hydrogen|argon)|(?:gemini-pro-)?orchestrator-(?:neon|carbon|hydrogen|argon|g1-pro))(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled)|@default)?$`)
+	advancedGeminiIDRe   = regexp.MustCompile(`(?i)^(?:models/)?(?:gemini-(?:(?:[4-9]|\d{2,})-(?:neon|carbon|hydrogen|argon|helium)|helium)|(?:gemini-pro-)?orchestrator-(?:neon|carbon|hydrogen|argon|helium|g1-pro))(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled)|@default)*$`)
 	claudeOpusModelRe    = regexp.MustCompile(`(?i)^(?:models/)?claude-opus-(\d+)(?:[.-](\d+))?(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled)|@default)?$`)
 )
 

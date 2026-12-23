@@ -52,9 +52,9 @@ function extractGeminiFeatureCode(id: string): string | null {
   if (isInternalOrSyntheticModel(lower)) {
     return null;
   }
-  const match = /^(?:models\/)?gemini-(?:[4-9]|\d{2,})-([a-z0-9]+)/i.exec(lower);
+  const match = /^(?:models\/)?gemini-(?:(?:[4-9]|\d{2,})-([a-z0-9]+)|(helium))/i.exec(lower);
   if (!match) return null;
-  const code = match[1].toLowerCase();
+  const code = (match[1] || match[2] || '').toLowerCase();
   if (code === 'flash' || code === 'pro' || code === 'ultra' || code === 'lite') {
     return null;
   }
@@ -80,7 +80,7 @@ function resolveTabFamily(m: ModelQuotaInfo, snapshot: AccountQuotaSnapshot): 'g
   const fam = (m.family || '').toLowerCase();
   const lowerID = String(m.id || '').toLowerCase();
   const lowerName = String(m.displayName || '').toLowerCase();
-  if (fam === 'gemini' || lowerID.includes('gemini') || lowerName.includes('gemini') || /\b(?:neon|carbon|hydrogen|argon)\b/i.test(lowerName)) {
+  if (fam === 'gemini' || lowerID.includes('gemini') || lowerName.includes('gemini') || /\b(?:neon|carbon|hydrogen|argon|helium)\b/i.test(lowerName)) {
     return 'gemini';
   }
   // 在 Antigravity 配额汇总中，Claude 与 GPT/3P 共享 Claude 池
@@ -199,7 +199,7 @@ function isNoticeTagTitle(raw?: string | null): boolean {
 }
 
 const ADVANCED_GEMINI_COHORT_ID_RE =
-  /^(?:models\/)?(?:gemini-(?:[4-9]|\d{2,})-(?:neon|carbon|hydrogen|argon)|(?:gemini-pro-)?orchestrator-(?:neon|carbon|hydrogen|argon|g1-pro))(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled)|@default)?$/i;
+  /^(?:models\/)?(?:gemini-(?:(?:[4-9]|\d{2,})-(?:neon|carbon|hydrogen|argon|helium)|helium)|(?:gemini-pro-)?orchestrator-(?:neon|carbon|hydrogen|argon|helium|g1-pro))(?:-(?:low|minimal|medium|mid|high|xhigh|x-high|x_high|max|tiered|thinking|disabled)|@default)*$/i;
 
 const MIN_ADVANCED_OPUS_SCORE = 1550; // Claude Opus 5.5+（排除旧世代 Claude Opus 4.x）
 
@@ -216,7 +216,7 @@ function isAdvancedGeminiCohortModel(model: ModelQuotaInfo): boolean {
   if (!display || display === normalizedID || /^not[-_\s]/i.test(display) || /\bsonar\b/i.test(display)) {
     return false;
   }
-  return /\b(?:neon|carbon|hydrogen|argon)\b/i.test(display);
+  return /\b(?:neon|carbon|hydrogen|argon|helium)\b/i.test(display);
 }
 
 function resolveModelsCapability(models: ModelQuotaInfo[]): Capability {

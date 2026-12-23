@@ -102,6 +102,9 @@ func TestOfficialIdentityRegistryPersistenceAndContext(t *testing.T) {
 	if fam := reloaded.Snapshot().ModelFamilies["gemini-4-argon"]; fam != "gemini" {
 		t.Fatalf("ModelFamilies[gemini-4-argon] = %q, want gemini", fam)
 	}
+	if !NewOfficialIdentityRegistry("").IsOfficialCanonical("gemini-helium") {
+		t.Fatal("expected cold-start IsOfficialCanonical(gemini-helium) = true")
+	}
 }
 
 func TestModelResolutionScopedToRegistry(t *testing.T) {

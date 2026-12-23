@@ -175,7 +175,7 @@ func wakeFallbackModelRank(target model.AccountWakeTarget, m model.OfficialCatal
 	combined := strings.ToLower(m.CatalogModelID + " " + m.CanonicalModelID + " " + m.RuntimeModelID)
 	switch target {
 	case model.AccountWakeTargetGemini:
-		for _, advanced := range []string{"neon", "carbon", "hydrogen", "argon", "orchestrator", "ultra"} {
+		for _, advanced := range []string{"neon", "carbon", "hydrogen", "argon", "helium", "orchestrator", "ultra"} {
 			if strings.Contains(combined, advanced) {
 				return 3
 			}
@@ -353,7 +353,7 @@ func isModelSpecificWakeDenial(executedModelID, message string) bool {
 		}
 	}
 	execLower := strings.ToLower(strings.TrimSpace(executedModelID))
-	for _, exclusive := range []string{"opus", "neon", "carbon", "hydrogen", "argon", "orchestrator"} {
+	for _, exclusive := range []string{"opus", "neon", "carbon", "hydrogen", "argon", "helium", "orchestrator"} {
 		if strings.Contains(execLower, exclusive) {
 			return true
 		}
