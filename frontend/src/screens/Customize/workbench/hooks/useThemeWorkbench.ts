@@ -138,12 +138,13 @@ function useHostPluginGalleryActions(setBusyKey: (k: string | null) => void) {
 
 function buildPackOpeningPreview(pack: ThemePackSummary, language: string): WorkbenchOpeningPreview {
   const { displayName } = resolveLocalizedThemeText(pack, language, pack.pack_id);
+  const themes = pack.themes ?? [];
   const coverVariant =
-    pack.themes.find(
-      (v) => pack.cover_background && v.preview.background.toLowerCase() === pack.cover_background.toLowerCase(),
+    themes.find(
+      (v) => pack.cover_background && v.preview?.background?.toLowerCase() === pack.cover_background.toLowerCase(),
     ) ??
-    pack.themes.find((v) => v.mode === 'light') ??
-    pack.themes[0];
+    themes.find((v) => v.mode === 'light') ??
+    themes[0];
   const preview = coverVariant?.preview;
   return {
     title: displayName,
