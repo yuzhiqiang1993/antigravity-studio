@@ -14,12 +14,13 @@ function readError(err: unknown): string {
 
 function buildCommunityOpeningPreview(item: CommunityThemeItem, language: string): WorkbenchOpeningPreview {
   const { displayName } = resolveLocalizedThemeText(item, language, item.id);
+  const variants = item.variants ?? [];
   const coverVariant =
-    item.variants.find(
-      (v) => item.cover_background && v.preview.background.toLowerCase() === item.cover_background.toLowerCase(),
+    variants.find(
+      (v) => item.cover_background && v.preview?.background?.toLowerCase() === item.cover_background.toLowerCase(),
     ) ??
-    item.variants.find((v) => v.mode === 'light') ??
-    item.variants[0];
+    variants.find((v) => v.mode === 'light') ??
+    variants[0];
   const preview = coverVariant?.preview;
   return {
     title: displayName,
