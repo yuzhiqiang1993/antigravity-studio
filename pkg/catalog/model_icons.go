@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
@@ -38,16 +39,26 @@ var (
 	glmWordPattern          = regexp.MustCompile(`(?:^|[^a-z0-9])(?:chat)?glm(?:$|[^a-z0-9])`)
 )
 
-// extractOfficialIconsByProvider 从官方目录容器提取各 modelProvider 的 iconDetails，
+// extractOfficialIconsByProvider 从官方目录容器按确定性顺序提取各 modelProvider 的 iconDetails，
 // 供同品牌 BYOK 条目复用官方图标，保持与相邻官方模型视觉一致。
+// 跳过禁用条目及 Orchestrator/Coordinator 复合入口，避免专属协调器图标串用到普通 BYOK 模型。
 func extractOfficialIconsByProvider(models jsonwire.Object) map[string]catalogIconDetails {
 	if len(models) == 0 {
 		return nil
 	}
+	keys := make([]string, 0, len(models))
+	for id := range models {
+		keys = append(keys, id)
+	}
+	slices.Sort(keys)
+
 	out := make(map[string]catalogIconDetails)
-	for _, raw := range models {
-		item, ok := jsonwire.AsObject(raw)
-		if !ok {
+	for _, id := range keys {
+		item, ok := jsonwire.AsObject(models[id])
+		if !ok || isOrchestratorIconSource(id, item) {
+			continue
+		}
+		if disabled, _ := item.Bool("disabled"); disabled {
 			continue
 		}
 		provider := item.FirstString("modelProvider")
@@ -65,6 +76,14 @@ func extractOfficialIconsByProvider(models jsonwire.Object) map[string]catalogIc
 		return nil
 	}
 	return out
+}
+
+func isOrchestratorIconSource(id string, item jsonwire.Object) bool {
+	norm := strings.ToLower(model.NormalizeModelID(id))
+	if norm == "gemini-pro-coordinator" || norm == "gemini-pro-orchestrator" || strings.HasPrefix(norm, "gemini-pro-orchestrator-") {
+		return true
+	}
+	return strings.Contains(strings.ToLower(item.FirstString("displayName", "label")), "orchestrator")
 }
 
 func parseRawIconDetails(raw json.RawMessage) (catalogIconDetails, bool) {

@@ -34,7 +34,7 @@ func parseAgentModelOrder(response jsonwire.Object) map[string]*int64 {
 // parseOfficialModelRoles 解析官方模型角色元数据：
 // 涵盖：agentModelSorts、defaultAgentModelId、专用角色字段（commandModelIds、tabModelIds、
 // imageGenerationModelIds、mqueryModelIds、webSearchModelIds、commitMessageModelIds、
-// audioTranscriptionModelIds）以及 clientModelRoles。
+// audioTranscriptionModelIds、musicGenerationModelIds、ttsModelIds）以及 clientModelRoles。
 //
 // 返回 (模型 → 角色列表, 是否存在 role 元数据)。
 func parseOfficialModelRoles(response jsonwire.Object, agentOrder map[string]*int64) (map[string][]string, bool) {
@@ -51,6 +51,8 @@ func parseOfficialModelRoles(response jsonwire.Object, agentOrder map[string]*in
 		{"webSearchModelIds", "web_search"},
 		{"commitMessageModelIds", "commit_message"},
 		{"audioTranscriptionModelIds", "audio_transcription"},
+		{"musicGenerationModelIds", "music_generation"},
+		{"ttsModelIds", "tts"},
 	}
 
 	_, hasAgentSorts := response["agentModelSorts"]
