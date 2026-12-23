@@ -213,7 +213,7 @@ func TestCompletedCloudCodeProbe(t *testing.T) {
 }
 
 func TestBuildOfficialProbeInnerRequestThinkingAndTokenBudget(t *testing.T) {
-	for _, fixedTierModel := range []string{"gemini-4-hydrogen-low", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-high"} {
+	for _, fixedTierModel := range []string{"gemini-4-hydrogen-low", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-high", "gemini-helium-high", "gemini-helium-xhigh"} {
 		req := BuildOfficialProbeInnerRequest(fixedTierModel, "hi")
 		if got := req.MaxOutputTokens; got != 128 {
 			t.Fatalf("%s maxOutputTokens = %v, want 128", fixedTierModel, got)
@@ -221,6 +221,11 @@ func TestBuildOfficialProbeInnerRequestThinkingAndTokenBudget(t *testing.T) {
 		if req.Thinking != nil {
 			t.Fatalf("%s must not inject conflicting thinkingConfig, got %+v", fixedTierModel, req.Thinking)
 		}
+	}
+
+	heliumReq := BuildOfficialProbeInnerRequest("gemini-helium", "hi")
+	if heliumReq.MaxOutputTokens != 128 || heliumReq.Thinking == nil || heliumReq.Thinking.Level != "LOW" {
+		t.Fatalf("gemini-helium probe = %+v, want maxOutputTokens=128 thinkingLevel=LOW", heliumReq)
 	}
 
 	flashReq := BuildOfficialProbeInnerRequest("gemini-3-flash", "hi")

@@ -127,6 +127,8 @@ test('only exact Opus 5.5 and Gemini 4+ model identities count, not labels, sibl
   assert.equal(accountCapabilities(snapshot(model('claude-opus-6-0-high'))).opus55, 'supported');
   assert.equal(accountCapabilities(snapshot(model('gemini-5-argon-low'))).advancedGemini, 'supported');
   assert.equal(accountCapabilities(snapshot(model('gemini-4-neon-high'))).advancedGemini, 'supported');
+  assert.equal(accountCapabilities(snapshot(model('gemini-helium-high'))).advancedGemini, 'supported');
+  assert.equal(accountCapabilities(snapshot(model('gemini-helium-tiered-xhigh'))).advancedGemini, 'supported');
   assert.equal(accountCapabilities(snapshot(model('claude-opus-4-6-thinking'), disabled(model('claude-opus-5-5-disabled')))).opus55, 'disabled');
 });
 

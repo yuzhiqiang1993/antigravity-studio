@@ -70,6 +70,7 @@ func (reg *OfficialIdentityRegistry) ResolveModelIdentity(rawModelID string) Res
 		}
 		switch lowerCanon {
 		case "gemini-flash-worker-agy":
+			addOfficialWithVendor("gemini-helium")
 			addOfficialWithVendor("gemini-4-hydrogen")
 		case "gemini-pro-orchestrator-g1-pro", "gemini-pro-orchestrator-argon":
 			addOfficialWithVendor("gemini-4-argon")
