@@ -553,6 +553,8 @@ export const ZH_SETTINGS = {
   hostThemeUninstallSuccess: "已卸载 $name",
   hostThemeUninstallFailed: "卸载失败：$error",
   themeWorkbenchBack: "返回列表",
+  themeWorkbenchLoadingPreview: "正在加载主题预览...",
+  themeWorkbenchLoadingDesc: "正在准备主题配色、壁纸与 1:1 实时预览舞台",
   themeWorkbenchDisplayName: "主题名称",
   themeWorkbenchUnsaved: "有未保存修改",
   themeWorkbenchAddPairedHint: "按当前主色生成对应的浅色或暗色版本",

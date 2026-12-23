@@ -252,3 +252,48 @@ test('社区主题快照按语种隔离、忽略错误态与空列表，并支�
     else globalThis.window = original;
   }
 });
+
+test('打开主题预览立即进入加载态，中途返回或打开新主题会使旧令牌失效', async () => {
+  const { useThemeWorkbenchStore: store } = await import('../src/stores/useThemeWorkbenchStore');
+  try {
+    const tokenA = store.getState().beginOpening({
+      title: '码农进化论',
+      subtitle: 'yuzhiqiang1993/dev-evolution',
+      background: '#f5f2eb',
+      primary: '#2563eb',
+      surface: '#ffffff',
+    });
+    expect(store.getState().isOpen).toBe(true);
+    expect(store.getState().draft).toBeNull();
+    expect(store.getState().openingPreview?.title).toBe('码农进化论');
+    expect(store.getState().isOpeningCurrent(tokenA)).toBe(true);
+
+    // 用户中途点返回，旧加载请求令牌立刻失效
+    store.getState().closeWorkbench();
+    expect(store.getState().isOpen).toBe(false);
+    expect(store.getState().openingPreview).toBeNull();
+    expect(store.getState().isOpeningCurrent(tokenA)).toBe(false);
+
+    // 连续打开新主题，进入真实包后清空 loading 态
+    const tokenB = store.getState().beginOpening({
+      title: '幽林三花',
+      background: '#111827',
+      primary: '#10b981',
+      surface: '#1f2937',
+    });
+    expect(store.getState().isOpeningCurrent(tokenB)).toBe(true);
+    store.getState().openWithPack({
+      source: 'community',
+      pack_id: 'forest-calico',
+      read_only: true,
+      manifest: { name: 'forest-calico', display_name: '幽林三花' },
+      variants: [{ file_name: 'dark.json', id: 'dark', label: '幽林三花', mode: 'dark', seeds: {}, syntax: {}, wallpapers: {} }],
+      wallpaper_urls: {},
+    });
+    expect(store.getState().openingPreview).toBeNull();
+    expect(store.getState().draft?.packId).toBe('forest-calico');
+    expect(store.getState().isOpeningCurrent(tokenB)).toBe(false);
+  } finally {
+    store.getState().closeWorkbench();
+  }
+});
