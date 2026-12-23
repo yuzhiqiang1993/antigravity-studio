@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -172,6 +173,9 @@ func clonePetSlot(in *model.ActiveComposerPetSlot) *model.ActiveComposerPetSlot 
 		return nil
 	}
 	cp := *in
+	if len(in.StationaryPoses) > 0 {
+		cp.StationaryPoses = append([]string(nil), in.StationaryPoses...)
+	}
 	return &cp
 }
 
@@ -245,4 +249,31 @@ func buildActiveComposerPet(
 		out.Hash = hex.EncodeToString(sum[:6])
 	}
 	return out
+}
+
+var allowedComposerPetStationaryPoses = map[string]bool{
+	"walk":     true,
+	"reply":    true,
+	"tool":     true,
+	"subagent": true,
+}
+
+func normalizePetStationaryPoses(raw []string) ([]string, []string) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var poses, warns []string
+	seen := make(map[string]bool, len(raw))
+	for _, p := range raw {
+		norm := strings.ToLower(strings.TrimSpace(p))
+		if !allowedComposerPetStationaryPoses[norm] {
+			warns = append(warns, fmt.Sprintf("composerPet.stationaryPoses 中 %q 无效（仅支持 walk/reply/tool/subagent），已忽略", p))
+			continue
+		}
+		if !seen[norm] {
+			seen[norm] = true
+			poses = append(poses, norm)
+		}
+	}
+	return poses, warns
 }

@@ -247,9 +247,17 @@
     };
   }
 
+  function isPetPoseStationary(pet, pose) {
+    var list = pet && pet.slot && pet.slot.stationary_poses;
+    if (!Array.isArray(list) || list.length === 0) return false;
+    if (pose === "subagent" && pet.subThinking) return false;
+    return list.indexOf(pose) >= 0;
+  }
+
   function paintOctopus(pet) {
     var reduced = state.reduceMotion || Boolean(pet.motion && pet.motion.matches);
     var pose = pet.activity || (pet.typingTimer ? "typing" : "sleep");
+    var stationary = !reduced && Boolean(pet.activity) && isPetPoseStationary(pet, pose);
     if (reduced) {
       if (pet.trip) pet.trip.cancel();
       pet.trip = null;
@@ -257,7 +265,7 @@
       state.octopusProgress = null;
       pet.right = true;
       pet.lane.setAttribute("data-direction", "left");
-    } else if (!pet.activity || pose === "wait" || pet.lane.hidden) {
+    } else if (!pet.activity || pose === "wait" || stationary || pet.lane.hidden) {
       if (!pet.trip && pet.pendingTime > 0 && !pet.lane.hidden && typeof pet.track.animate === "function") {
         startOctopusLeg(pet, pet.pendingTime);
       }
@@ -275,6 +283,7 @@
       if (pet.trip.playState === "paused") pet.trip.play();
     }
     setClassFlag(pet.lane, "is-still", reduced);
+    setClassFlag(pet.lane, "is-stationary", stationary);
     setClassFlag(pet.lane, "is-sub-think", pose === "subagent" && Boolean(pet.subThinking));
     setClassFlag(pet.lane, "is-turbo", pose === "reply" && Boolean(pet.replyTurbo));
     var prevPose = pet.lane.getAttribute("data-pose");

@@ -87,14 +87,15 @@ func TestValidateComposerPetFormatsAndRejectsInvalid(t *testing.T) {
 		"oversize.png":     bytes.Repeat([]byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}, (MaxComposerPetSpriteBytes/8)+4),
 	})
 
-	// 1. 合法 4x8 PNG + 自动推断 + 自定义色板与双语台词
+	// 1. 合法 4x8 PNG + 自动推断 + 自定义色板与双语台词 + stationaryPoses 去重规范化
 	parsed, errs, warns := loadValidatedComposerPet(dir, &model.ThemeComposerPet{
-		Version:     1,
-		Name:        "Pixel Shiba",
-		Sprite:      "assets/single-4x8.png",
-		Rendering:   "pixelated",
-		Facing:      "right",
-		DisplaySize: 46,
+		Version:         1,
+		Name:            "Pixel Shiba",
+		Sprite:          "assets/single-4x8.png",
+		Rendering:       "pixelated",
+		Facing:          "right",
+		DisplaySize:     46,
+		StationaryPoses: []string{"think", "walk", "reply", "WALK", "tool", "subagent"},
 		Palette: map[string]model.ThemeComposerPetPalette{
 			"light": {Water: "#c89d6c", Glint: "#d97706", Paper: "#fffbeb", Ink: "#92400e"},
 		},
@@ -105,6 +106,16 @@ func TestValidateComposerPetFormatsAndRejectsInvalid(t *testing.T) {
 	})
 	if len(errs) != 0 || len(warns) != 0 || parsed == nil || parsed.light == nil || parsed.light.DualSheet || parsed.sharedURL == "" {
 		t.Fatalf("expected valid 4x8 pet, got parsed=%+v errs=%v warns=%v", parsed, errs, warns)
+	}
+	if strings.Join(parsed.light.StationaryPoses, ",") != "think,walk,reply,tool,subagent" || strings.Join(parsed.dark.StationaryPoses, ",") != "think,walk,reply,tool,subagent" {
+		t.Fatalf("unexpected stationary poses: light=%v dark=%v", parsed.light.StationaryPoses, parsed.dark.StationaryPoses)
+	}
+	if _, eBad, wBad := loadValidatedComposerPet(dir, &model.ThemeComposerPet{
+		Version:         1,
+		Sprite:          "assets/single-4x8.png",
+		StationaryPoses: []string{"walk", "fly"},
+	}); len(eBad) != 0 || len(wBad) != 1 || !strings.Contains(wBad[0], "stationaryPoses") {
+		t.Fatalf("expected warning for unknown stationary pose, got errs=%v warns=%v", eBad, wBad)
 	}
 
 	// 2. 合法 5x8 / 8x8 / 10x8 PNG & VP8L / VP8X WebP

@@ -270,6 +270,7 @@ export interface ActiveComposerPetSlot {
   ripple: boolean;
   bubbles: boolean;
   subagent_squad: boolean;
+  stationary_poses?: string[];
   captions?: Record<string, Record<string, string>>;
   stages?: ActiveComposerPetStage[];
 }
@@ -2403,6 +2404,7 @@ export interface ThemeComposerPet {
   groundOffsetY?: number;
   palette?: Record<string, ThemeComposerPetPalette>;
   effects?: ThemeComposerPetEffects;
+  stationaryPoses?: string[];
   captions?: Record<string, Record<string, string>>;
   stages?: ThemeComposerPetStage[];
 }
