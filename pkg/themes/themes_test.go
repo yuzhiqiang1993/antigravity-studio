@@ -968,3 +968,58 @@ func TestCommunityMirrorFreshnessAndHashFallback(t *testing.T) {
 		t.Fatalf("expected immediate CDN fallback when raw fails, got cat=%+v err=%v", fallbackCat.Themes, err)
 	}
 }
+
+func TestScanRootInlinesLargeValidSVGCover(t *testing.T) {
+	root := t.TempDir()
+	packDir := filepath.Join(root, "large-svg-pack")
+	if err := os.MkdirAll(filepath.Join(packDir, "themes"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(packDir, "assets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Build a valid ~96 KiB SVG (> legacy 64 KiB cap, <= MaxSVGWallpaperBytes 512 KiB).
+	var svgBuf strings.Builder
+	svgBuf.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900">`)
+	for i := 0; i < 2400; i++ {
+		svgBuf.WriteString(`<rect x="10" y="10" width="20" height="20" fill="#2f746b"/>`)
+	}
+	svgBuf.WriteString(`</svg>`)
+	svgBytes := []byte(svgBuf.String())
+	if len(svgBytes) <= 64<<10 || len(svgBytes) > themes.MaxInlineCoverSVGBytes {
+		t.Fatalf("unexpected fixture size: %d bytes", len(svgBytes))
+	}
+
+	if err := os.WriteFile(filepath.Join(packDir, "assets", "home-light.svg"), svgBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(packDir, "plugin.json"), []byte(`{"name":"large-svg-pack","displayName":"Large SVG Pack","version":"1.0.0"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(packDir, "themes", "light.json"), []byte(`{
+  "id": "large-svg-light",
+  "label": "Large SVG Pack",
+  "mode": "light",
+  "seeds": {
+    "background": "#ece9e1",
+    "foreground": "#313840",
+    "primary": "#2f746b",
+    "primaryForeground": "#f6f5f0",
+    "codeForeground": "#2d5f5b"
+  },
+  "wallpapers": {
+    "home": { "src": "assets/home-light.svg", "rendering": "auto", "opacity": 0.92 }
+  }
+}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	packs, warnings := themes.ScanRoot(root, model.ThemeSourceAntigravityPlugin)
+	if len(warnings) != 0 || len(packs) != 1 {
+		t.Fatalf("unexpected scan result: packs=%d warnings=%v", len(packs), warnings)
+	}
+	if !strings.HasPrefix(packs[0].CoverDataURL, "data:image/svg+xml;base64,") {
+		t.Fatalf("expected inline SVG CoverDataURL for %d-byte SVG, got empty/invalid %q", len(svgBytes), packs[0].CoverDataURL)
+	}
+}
