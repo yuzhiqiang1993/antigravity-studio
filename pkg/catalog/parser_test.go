@@ -16,16 +16,20 @@ func TestParseCatalogSnapshotExcludesDisabledAndIndexes(t *testing.T) {
 			"gemini-4-argon-disabled":{"disabled":true,"recommended":true},
 			"disabled-with-quota":{"disabled":true,"quotaInfo":{"remainingFraction":1}},
 			"gemini-4-argon":{"disabled":false,"recommended":true,"quotaInfo":{"remainingFraction":0.17}},
-			"ordinary":{"label":"Ordinary"}
+			"ordinary":{"label":"Ordinary"},
+			"lyria-music":{"label":"Music"},
+			"chirp-tts":{"label":"TTS"}
 		},
 		"defaultAgentModelId":"gemini-4-argon-disabled",
 		"agentModelSorts":[{"groups":[{"modelIds":["gemini-4-argon-disabled","gemini-4-argon","ordinary","disabled-with-quota"]}]}],
 		"clientModelRoles":{"command":["gemini-4-argon-disabled","ordinary"]},
+		"musicGenerationModelIds":["lyria-music"],
+		"ttsModelIds":["chirp-tts"],
 		"tieredModelIds":{"pro":["gemini-4-argon-disabled","gemini-4-argon","ordinary"],"disabled-only":["disabled-with-quota"]}
 	}`
 	for _, body := range []string{payload, `{"response":` + payload + `}`} {
 		snapshot, err := ParseCatalogSnapshot(body)
-		if err != nil || len(snapshot.Models) != 2 {
+		if err != nil || len(snapshot.Models) != 4 {
 			t.Fatalf("parsed snapshot = %+v, %v", snapshot, err)
 		}
 		if snapshot.DefaultAgentModelID != "" {
@@ -34,7 +38,10 @@ func TestParseCatalogSnapshotExcludesDisabledAndIndexes(t *testing.T) {
 		if !reflect.DeepEqual(snapshot.TierGroups["pro"], []string{"gemini-4-argon", "ordinary"}) || len(snapshot.TierGroups["disabled-only"]) != 0 {
 			t.Fatalf("disabled tier index references: %v", snapshot.TierGroups)
 		}
-		if !reflect.DeepEqual(snapshot.RoleModelIDs["agent"], []string{"gemini-4-argon", "ordinary"}) || !reflect.DeepEqual(snapshot.RoleModelIDs["command"], []string{"ordinary"}) {
+		if !reflect.DeepEqual(snapshot.RoleModelIDs["agent"], []string{"gemini-4-argon", "ordinary"}) ||
+			!reflect.DeepEqual(snapshot.RoleModelIDs["command"], []string{"ordinary"}) ||
+			!reflect.DeepEqual(snapshot.RoleModelIDs["music_generation"], []string{"lyria-music"}) ||
+			!reflect.DeepEqual(snapshot.RoleModelIDs["tts"], []string{"chirp-tts"}) {
 			t.Fatalf("disabled role index references: %v", snapshot.RoleModelIDs)
 		}
 		for _, entry := range snapshot.Models {
@@ -54,7 +61,7 @@ func TestParseCatalogSnapshotExcludesDisabledAndIndexes(t *testing.T) {
 	if err := probe.SetRawCatalog(payload, nil); err != nil {
 		t.Fatal(err)
 	}
-	if probe.RawBody() != payload || len(probe.Models()) != 2 {
+	if probe.RawBody() != payload || len(probe.Models()) != 4 {
 		t.Fatal("raw diagnostics must retain the complete original payload")
 	}
 }
@@ -69,11 +76,16 @@ func TestParseCatalogSnapshotLegacyMetadata(t *testing.T) {
 			"quotaInfo":{"remainingFraction":0.7,"resetTime":"2030-01-01T00:00:00Z"}
 		},
 		"old":{"label":"Old","replacement":"gemini-current"},
+		"gemini-pro-orchestrator-g1-pro":{"label":"Orchestrator (Legacy)"},
 		"simple":{"label":"Simple"},
 		"invalid":null
-	},"deprecatedModelIds":{"older":"gemini-current"},"tieredModelIds":{"pro":["gemini-current"]}}`
+	},"deprecatedModelIds":{
+		"older":"gemini-current",
+		"gemini-pro-orchestrator-g1-pro":{"newModelId":"gemini-pro-orchestrator-neon","oldModelEnum":"MODEL_PLACEHOLDER_M668","newModelEnum":"MODEL_PLACEHOLDER_M537"},
+		"paper-volcano-eap":{"newModelId":"gemini-3.1-flash-image"}
+	},"tieredModelIds":{"pro":["gemini-current"]}}`
 	snapshot, err := ParseCatalogSnapshot(body)
-	if err != nil || len(snapshot.Models) != 3 || snapshot.SchemaVersion != model.OfficialCatalogSnapshotSchemaVersion || snapshot.FetchedAt == 0 {
+	if err != nil || len(snapshot.Models) != 4 || snapshot.SchemaVersion != model.OfficialCatalogSnapshotSchemaVersion || snapshot.FetchedAt == 0 {
 		t.Fatalf("legacy snapshot = %+v, %v", snapshot, err)
 	}
 	byID := make(map[string]model.OfficialCatalogModel)
@@ -93,7 +105,10 @@ func TestParseCatalogSnapshotLegacyMetadata(t *testing.T) {
 	if old := byID["old"]; !old.IsDeprecated || old.ReplacementCatalogID != "gemini-current" {
 		t.Fatalf("legacy replacement = %+v", old)
 	}
-	if len(snapshot.Replacements) != 2 || !reflect.DeepEqual(byID["simple"].Roles, []string{"agent"}) {
+	if orch := byID["gemini-pro-orchestrator-g1-pro"]; !orch.IsDeprecated || orch.ReplacementCatalogID != "gemini-pro-orchestrator-neon" {
+		t.Fatalf("deprecatedModelIds newModelId replacement = %+v", orch)
+	}
+	if len(snapshot.Replacements) != 4 || !reflect.DeepEqual(byID["simple"].Roles, []string{"agent"}) {
 		t.Fatalf("legacy replacement/role fallback = %+v", snapshot)
 	}
 }

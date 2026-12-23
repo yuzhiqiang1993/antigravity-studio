@@ -146,9 +146,32 @@ func TestBuildModifiedCatalogSynchronizesSiblingCheckpointerVariants(t *testing.
 
 func TestBuildModifiedCatalogInjectsBYOKIconsAndGroupedModels(t *testing.T) {
 	const officialGeminiURI = "https://www.gstatic.com/images/branding/productlogos/gemini_2026/v1/192px.svg"
+	const orchestratorURI = "https://www.gstatic.com/antigravity/logos/orchestrator-icon.png"
 	const rawCatalog = `{
 		"response": {
 			"models": {
+				"gemini-0-disabled": {
+					"model": "MODEL_PLACEHOLDER_M500",
+					"displayName": "Disabled Gemini",
+					"modelProvider": "MODEL_PROVIDER_GOOGLE",
+					"disabled": true,
+					"iconDetails": {"uri": "` + orchestratorURI + `"},
+					"roles": ["agent"]
+				},
+				"gemini-3-orchestrator": {
+					"model": "MODEL_PLACEHOLDER_M536",
+					"displayName": "Orchestrator (Preview)",
+					"modelProvider": "MODEL_PROVIDER_GOOGLE",
+					"iconDetails": {"uri": "` + orchestratorURI + `"},
+					"roles": ["agent"]
+				},
+				"gemini-pro-coordinator": {
+					"model": "MODEL_PLACEHOLDER_M537",
+					"displayName": "Coordinator",
+					"modelProvider": "MODEL_PROVIDER_GOOGLE",
+					"iconDetails": {"uri": "` + orchestratorURI + `"},
+					"roles": ["agent"]
+				},
 				"gemini-4-neon-high": {
 					"model": "MODEL_PLACEHOLDER_M532",
 					"displayName": "Gemini 4 Neon (High)",
@@ -295,6 +318,17 @@ func TestBuildModifiedCatalogInjectsBYOKIconsAndGroupedModels(t *testing.T) {
 	fallbackURI := fallbackIcon.Text("uri")
 	if !strings.HasPrefix(fallbackURI, "data:image/svg+xml;base64,") {
 		t.Fatalf("expected offline fallback Gemini icon to use data URI, got %q", fallbackURI)
+	}
+
+	// 5. 仅含 Orchestrator 官方条目时不向 BYOK 透传其专属图标
+	onlyOrch := jsonwire.ParseObject([]byte(`{
+		"gemini-pro-orchestrator-neon": {
+			"modelProvider": "MODEL_PROVIDER_GOOGLE",
+			"iconDetails": {"uri": "` + orchestratorURI + `"}
+		}
+	}`))
+	if icons := extractOfficialIconsByProvider(onlyOrch); len(icons) != 0 {
+		t.Fatalf("expected orchestrator icon to be ignored for provider reuse, got %+v", icons)
 	}
 }
 

@@ -276,12 +276,19 @@ func parseDeprecatedModelIDs(response jsonwire.Object) map[string]string {
 }
 
 // parseReplacementValue 解析多种形态的 replacement 值：
-// 字符串、`{catalog_model_id, replacement_catalog_model_id}` 对象。
+// 字符串、`{newModelId, replacement_catalog_model_id, catalog_model_id}` 对象。
 func parseReplacementValue(value json.RawMessage) string {
 	if text, ok := jsonwire.String(value); ok {
 		return strings.TrimSpace(text)
 	}
-	return jsonwire.ViewObject(value).FirstString("replacement_catalog_model_id", "replacementCatalogModelId", "catalog_model_id", "catalogModelId")
+	return jsonwire.ViewObject(value).FirstString(
+		"newModelId",
+		"new_model_id",
+		"replacement_catalog_model_id",
+		"replacementCatalogModelId",
+		"catalog_model_id",
+		"catalogModelId",
+	)
 }
 
 // parseTags 解析模型条目的 tags 元数据（兼容嵌套 tags 对象、扁平 tags 字符串/数组及 tagTitle/tagDescription 字段）。
