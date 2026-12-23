@@ -97,8 +97,8 @@ func TestActivateHostThemePackPreservesUnrelatedConfigAndSwitchesSingleMode(t *t
 	if !parsed.Plugins["sakura-washi"].Enabled || !parsed.Plugins["other"].Enabled {
 		t.Fatalf("plugin enabled flags not preserved/re-enabled: %+v", parsed.Plugins)
 	}
-	if len(parsed.UserSettings.CustomThemeSeedsLight) != 0 {
-		t.Fatalf("expected customThemeSeedsLight cleared, got %+v", parsed.UserSettings.CustomThemeSeedsLight)
+	if parsed.UserSettings.CustomThemeSeedsLight["preset"] != "Default Light" || parsed.UserSettings.CustomThemeSeedsLight["background"] != "#ffffff" {
+		t.Fatalf("expected customThemeSeedsLight preserved as overlay fallback, got %+v", parsed.UserSettings.CustomThemeSeedsLight)
 	}
 	if parsed.UserSettings.PluginThemeLight.Preset != "樱雪和纸" || parsed.UserSettings.PluginThemeLight.CodeForeground != "#8a3450" {
 		t.Fatalf("pluginThemeLight mismatch: %+v", parsed.UserSettings.PluginThemeLight)
