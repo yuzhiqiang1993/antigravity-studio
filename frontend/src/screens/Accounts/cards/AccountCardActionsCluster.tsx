@@ -80,6 +80,7 @@ export function AccountCardActionsCluster({
           onClick={() => setMenuOpen(true)}
         />
         <AccountCardMenu
+          accountId={vm.account.id}
           open={menuOpen}
           onClose={() => setMenuOpen(false)}
           actions={actions}

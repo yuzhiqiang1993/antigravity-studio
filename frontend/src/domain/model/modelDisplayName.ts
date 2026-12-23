@@ -44,3 +44,8 @@ export function readableModelName(
   const archived = /^byok-(.+)-[0-9a-f]{8}(-.*)?$/i.exec(id);
   return archived ? archived[1] + (archived[2] || '') : '';
 }
+
+/** 只把常见型号放进排查提示，隐私模式下由用户选择。 */
+export function assistantModelHint(name: string, privacy: boolean, fallback: string): string {
+  return !privacy && /^(?:gemini|claude|gpt|qwen|deepseek|o[1-9])[a-z0-9._ -]{0,48}$/i.test(name) ? name : fallback;
+}

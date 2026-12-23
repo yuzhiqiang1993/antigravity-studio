@@ -1,9 +1,12 @@
 package controlplane
 
 import (
+	"bytes"
+	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,7 +27,10 @@ const (
 
 // defaultControlCLIPath 返回推荐的 studioctl 安装路径（与 agy-studio 共用用户本地 bin 目录）。
 func defaultControlCLIPath() string {
-	home, _ := os.UserHomeDir()
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) {
+		return ""
+	}
 	if runtime.GOOS == "windows" {
 		localAppData := strings.TrimSpace(os.Getenv("LOCALAPPDATA"))
 		if localAppData == "" {
@@ -46,13 +52,16 @@ func (s *Service) GetLocalControlInfo() model.LocalControlInfo {
 	}
 	running := false
 	port := 0
-	if fn := s.Hooks().LocalControlStatus; fn != nil {
-		running, port = fn()
+	if s.Hooks != nil {
+		if fn := s.Hooks().LocalControlStatus; fn != nil {
+			running, port = fn()
+		}
 	}
 	cliPath := defaultControlCLIPath()
-	cliInstalled := isControlCLIInstalled(cliPath)
-	_, lookErr := exec.LookPath("studioctl")
-	cliInPath := lookErr == nil
+	cliStatus := controlCLIStatus(cliPath)
+	cliInstalled := cliStatus == "current"
+	resolved, lookErr := exec.LookPath("studioctl")
+	cliInPath := cliInstalled && lookErr == nil && filepath.Clean(resolved) == cliPath
 	cliCmd := resolveDisplayedControlCLICommand(cliPath, cliInstalled, cliInPath)
 	return model.LocalControlInfo{
 		Enabled:         enabled,
@@ -61,10 +70,11 @@ func (s *Service) GetLocalControlInfo() model.LocalControlInfo {
 		StateFilePath:   controlStateFilePath(s),
 		CLIPath:         cliPath,
 		CLIInstalled:    cliInstalled,
+		CLIStatus:       cliStatus,
 		CLIInPath:       cliInPath,
 		CLICommand:      cliCmd,
 		MCPConfigJSON:   buildControlMCPConfigJSON(cliPath, cliInstalled, cliInPath),
-		SkillTargets:    detectControlSkillTargets(),
+		SkillTargets:    s.detectControlSkillTargets(),
 		PromptTemplates: buildControlPromptTemplates(cliCmd, model.IsEnglishLanguage(lang)),
 	}
 }
@@ -101,99 +111,119 @@ func (s *Service) RotateLocalControlToken() (model.LocalControlInfo, error) {
 	return s.GetLocalControlInfo(), nil
 }
 
-// InstallLocalControlCLI 将 studioctl 包装脚本安装到用户本地可执行目录。
-func (s *Service) InstallLocalControlCLI() (model.LocalControlInfo, error) {
-	exePath, err := os.Executable()
-	if err != nil || strings.TrimSpace(exePath) == "" {
-		return s.GetLocalControlInfo(), fmt.Errorf("无法解析 Studio 可执行文件路径: %w", err)
+// 只检查本地常规文件，不执行用户目录下的脚本，也不读取链接、管道或超大文件。
+func readControlFile(path string) ([]byte, string) {
+	if !filepath.IsAbs(path) {
+		return nil, "blocked"
 	}
-	if resolved, rErr := filepath.EvalSymlinks(exePath); rErr == nil && resolved != "" {
-		exePath = resolved
+	fi, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		return nil, "missing"
 	}
-	target := defaultControlCLIPath()
-	if err := writeControlCLIWrapper(target, exePath); err != nil {
-		return s.GetLocalControlInfo(), err
+	const maxSize = 1 << 20
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() > maxSize {
+		return nil, "blocked"
 	}
-	return s.GetLocalControlInfo(), nil
-}
-
-// InstallLocalControlSkills 将内嵌的 antigravity-studio Skill 安装到指定（或全部已检测到）本机 AI 工具目录。
-func (s *Service) InstallLocalControlSkills(targetIDs []string) (model.LocalControlInfo, error) {
-	targets := detectControlSkillTargets()
-	selected := make(map[string]bool, len(targetIDs))
-	for _, id := range targetIDs {
-		if trimmed := strings.TrimSpace(id); trimmed != "" {
-			selected[trimmed] = true
-		}
-	}
-	installedAny := false
-	for _, target := range targets {
-		if len(selected) > 0 {
-			if !selected[target.ID] {
-				continue
-			}
-		} else if !target.Detected && target.ID != "agents" {
-			continue
-		}
-		if err := store.WriteFileAtomically(target.SkillFile, embeddedControlSkillMD, true); err != nil {
-			return s.GetLocalControlInfo(), fmt.Errorf("写入 Skill (%s) 失败: %w", target.Name, err)
-		}
-		installedAny = true
-	}
-	if !installedAny && len(targets) > 0 {
-		// 若本机尚未创建任何工具目录，默认写入跨工具标准目录 ~/.agents/skills。
-		fallback := targets[0]
-		for _, t := range targets {
-			if t.ID == "agents" {
-				fallback = t
-				break
-			}
-		}
-		if err := store.WriteFileAtomically(fallback.SkillFile, embeddedControlSkillMD, true); err != nil {
-			return s.GetLocalControlInfo(), fmt.Errorf("写入默认 Skill 失败: %w", err)
-		}
-	}
-	return s.GetLocalControlInfo(), nil
-}
-
-func isControlCLIInstalled(path string) bool {
-	fi, err := os.Stat(path)
-	if err != nil || fi.IsDir() {
-		return false
-	}
-	data, err := os.ReadFile(path)
+	file, err := os.Open(path)
 	if err != nil {
-		return false
+		return nil, "blocked"
 	}
-	return strings.Contains(string(data), controlCLIWrapperMarker)
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, maxSize+1))
+	if err != nil || len(data) > maxSize {
+		return nil, "blocked"
+	}
+	return data, ""
 }
 
-func writeControlCLIWrapper(targetPath, studioExecutable string) error {
+func controlCLIWrapper() (script, ps string, err error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", "", err
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
 	if runtime.GOOS == "windows" {
-		cmdBody := "@echo off\r\nrem " + controlCLIWrapperMarker + "\r\nsetlocal DisableDelayedExpansion\r\npowershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"%~f0.ps1\" %*\r\nexit /b %errorlevel%\r\n"
-		psLiteral := "'" + strings.ReplaceAll(studioExecutable, "'", "''") + "'"
-		psBody := "\ufeff# " + controlCLIWrapperMarker + "\n$ErrorActionPreference = 'Stop'\n& " + psLiteral + " ctl @args\nexit $LASTEXITCODE\n"
-		if err := store.WriteFileAtomically(targetPath+".ps1", []byte(psBody), true); err != nil {
-			return err
+		script = "@echo off\r\nrem " + controlCLIWrapperMarker + "\r\nsetlocal DisableDelayedExpansion\r\npowershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"%~f0.ps1\" %*\r\nexit /b %errorlevel%\r\n"
+		psLiteral := "'" + strings.ReplaceAll(exe, "'", "''") + "'"
+		ps = "\ufeff# " + controlCLIWrapperMarker + "\n$ErrorActionPreference = 'Stop'\n& " + psLiteral + " ctl @args\nexit $LASTEXITCODE\n"
+		return script, ps, nil
+	}
+	quoted := "'" + strings.ReplaceAll(exe, "'", "'\"'\"'") + "'"
+	return fmt.Sprintf("#!/bin/sh\n# %s\nexec %s ctl \"$@\"\n", controlCLIWrapperMarker, quoted), "", nil
+}
+
+func controlCLIStatus(path string) string {
+	script, ps, err := controlCLIWrapper()
+	if err != nil {
+		return "blocked"
+	}
+	data, status := readControlFile(path)
+	if status == "blocked" {
+		return status
+	}
+	// 标记只能辨认脚本来源。内容有差异时保留原文件，避免覆盖用户修改。
+	if status != "missing" && string(data) != script {
+		return "custom"
+	}
+	if ps != "" {
+		companion, state := readControlFile(path + ".ps1")
+		if state == "blocked" {
+			return state
 		}
-		return store.WriteFileAtomically(targetPath, []byte(cmdBody), true)
+		if state != "missing" && string(companion) != ps {
+			return "custom"
+		}
+		if status != "missing" && state == "missing" {
+			return "outdated"
+		}
 	}
-	quoted := "'" + strings.ReplaceAll(studioExecutable, "'", "'\"'\"'") + "'"
-	script := fmt.Sprintf("#!/bin/sh\n# %s\nexec %s ctl \"$@\"\n", controlCLIWrapperMarker, quoted)
-	if err := store.WriteFileAtomically(targetPath, []byte(script), true); err != nil {
-		return err
+	if status == "missing" {
+		return status
 	}
-	return os.Chmod(targetPath, 0o700)
+	if _, err := exec.LookPath(path); err != nil {
+		return "outdated"
+	}
+	return "current"
+}
+
+// InstallLocalControlCLI 只创建或修复 Studio 自己的包装脚本。
+func (s *Service) InstallLocalControlCLI() (model.LocalControlInfo, error) {
+	target := defaultControlCLIPath()
+	switch controlCLIStatus(target) {
+	case "current":
+		return s.GetLocalControlInfo(), nil
+	case "missing", "outdated":
+	default:
+		return s.GetLocalControlInfo(), fmt.Errorf("无法安全覆盖 studioctl，请检查 %s", target)
+	}
+	script, ps, err := controlCLIWrapper()
+	if err == nil && ps != "" {
+		err = store.WriteFileAtomically(target+".ps1", []byte(ps), true)
+	}
+	if err == nil {
+		err = store.WriteFileAtomically(target, []byte(script), true)
+	}
+	if err == nil && runtime.GOOS != "windows" {
+		err = os.Chmod(target, 0o700)
+	}
+	info := s.GetLocalControlInfo()
+	if err == nil && !info.CLIInstalled {
+		err = fmt.Errorf("studioctl 写入后检查未通过，请检查 %s", target)
+	}
+	return info, err
 }
 
 func resolveDisplayedControlCLICommand(cliPath string, installed, inPath bool) string {
 	if inPath || !installed {
 		return "studioctl"
 	}
-	if runtime.GOOS != "windows" {
-		if home, err := os.UserHomeDir(); err == nil && home != "" && strings.HasPrefix(cliPath, home+string(filepath.Separator)) {
-			return "~" + strings.TrimPrefix(cliPath, home)
-		}
+	if runtime.GOOS == "windows" {
+		return "& '" + strings.ReplaceAll(cliPath, "'", "''") + "'"
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" && strings.HasPrefix(cliPath, home+string(filepath.Separator)) {
+		return "~" + strings.TrimPrefix(cliPath, home)
 	}
 	return cliPath
 }
@@ -221,121 +251,190 @@ func buildControlMCPConfigJSON(cliPath string, installed, inPath bool) string {
 	return string(raw)
 }
 
-func detectControlSkillTargets() []model.LocalControlSkillTarget {
+// 引入安装收据前的已知原版 SKILL.md。后续版本按目标保存摘要，手改后不会匹配。
+func releasedControlSkill(digest string) bool {
+	switch digest {
+	case "ee15d65019c148cf67fbfc5af238a2087fbfa911342734d663094318bb63f003", // v1.24.0
+		"54149e57cae30b0ebd1ef31ce5aee2e7ab6220d340bee9a9e5a1e6448e5129f7", // v1.25.0
+		"1945917c295989432695958ea829bcfd479cf2f108566b1578d1c3668f67bd42", // v1.25.1 (1995932c)
+		"faa0472f16ba9079ad8072a2be891b77d1a5c54fe1470d73ea34388aaa70d7af", // v1.26.0
+		"4bac72905894d7937634f912c7b78e98f58c188d86a75b19c468fc724a7c773c": // f32223c3
+		return true
+	}
+	return false
+}
+
+func (s *Service) skillReceipt(id string) string {
+	if s.Paths == nil {
+		return ""
+	}
+	return filepath.Join(s.Paths.RootDir(), "control-skills", id+".sha256")
+}
+
+func (s *Service) skillStatus(target model.LocalControlSkillTarget) string {
+	// 共享目录可能是指向另一个助手的软链，不能把一次单选安装变成跨目录覆盖。
 	home, err := os.UserHomeDir()
-	if err != nil || strings.TrimSpace(home) == "" {
+	if err != nil || !filepath.IsAbs(home) {
+		return "blocked"
+	}
+	for dir := target.Dir; dir != filepath.Clean(home); dir = filepath.Dir(dir) {
+		fi, err := os.Lstat(dir)
+		if dir == filepath.Dir(dir) || (!os.IsNotExist(err) && (err != nil || !fi.IsDir())) {
+			return "blocked"
+		}
+	}
+	data, status := readControlFile(target.SkillFile)
+	if status != "" {
+		return status
+	}
+	if bytes.Equal(data, embeddedControlSkillMD) {
+		return "current"
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256(data))
+	receipt, _ := readControlFile(s.skillReceipt(target.ID))
+	if digest == string(receipt) || releasedControlSkill(digest) {
+		return "outdated"
+	}
+	return "custom"
+}
+
+func (s *Service) detectControlSkillTargets() []model.LocalControlSkillTarget {
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) {
 		return []model.LocalControlSkillTarget{}
 	}
-	specs := []struct {
-		id         string
-		name       string
-		parentDir  string
-		skillsRoot string
-	}{
-		{
-			id:         "antigravity",
-			name:       "Antigravity / Gemini",
-			parentDir:  filepath.Join(home, model.GeminiDirName),
-			skillsRoot: filepath.Join(home, model.GeminiDirName, "config", "skills"),
-		},
-		{
-			id:         "agents",
-			name:       "通用 Agent Skills (~/.agents)",
-			parentDir:  filepath.Join(home, ".agents"),
-			skillsRoot: filepath.Join(home, ".agents", "skills"),
-		},
-		{
-			id:         "claude",
-			name:       "Claude Code",
-			parentDir:  filepath.Join(home, ".claude"),
-			skillsRoot: filepath.Join(home, ".claude", "skills"),
-		},
-		{
-			id:         "codex",
-			name:       "Codex",
-			parentDir:  filepath.Join(home, ".codex"),
-			skillsRoot: filepath.Join(home, ".codex", "skills"),
-		},
-		{
-			id:         "cursor",
-			name:       "Cursor",
-			parentDir:  filepath.Join(home, ".cursor"),
-			skillsRoot: filepath.Join(home, ".cursor", "skills"),
-		},
+	specs := []struct{ id, name, parent, skills string }{
+		{"antigravity", "Antigravity / Gemini", model.GeminiDirName, "config/skills"},
+		{"agents", "Agent Skills (~/.agents)", ".agents", "skills"},
+		{"claude", "Claude Code", ".claude", "skills"},
+		{"codex", "Codex", ".codex", "skills"},
+		{"cursor", "Cursor", ".cursor", "skills"},
 	}
-
 	out := make([]model.LocalControlSkillTarget, 0, len(specs))
 	for _, spec := range specs {
-		_, parentErr := os.Stat(spec.parentDir)
-		skillFile := filepath.Join(spec.skillsRoot, controlSkillDirName, "SKILL.md")
-		_, skillErr := os.Stat(skillFile)
-		out = append(out, model.LocalControlSkillTarget{
-			ID:        spec.id,
-			Name:      spec.name,
-			Dir:       filepath.Join(spec.skillsRoot, controlSkillDirName),
-			SkillFile: skillFile,
-			Detected:  parentErr == nil,
-			Installed: skillErr == nil,
-		})
+		parent := filepath.Join(home, spec.parent)
+		fi, err := os.Lstat(parent)
+		dir := filepath.Join(parent, spec.skills, controlSkillDirName)
+		target := model.LocalControlSkillTarget{
+			ID: spec.id, Name: spec.name, Dir: dir, SkillFile: filepath.Join(dir, "SKILL.md"),
+			Detected: err == nil && fi.IsDir(),
+		}
+		target.Status = s.skillStatus(target)
+		target.Installed = target.Status == "current" || target.Status == "outdated" || target.Status == "custom"
+		out = append(out, target)
 	}
 	return out
 }
 
-func buildControlPromptTemplates(cliCmd string, isEnglish bool) []model.LocalControlPromptTemplate {
-	if isEnglish {
-		return []model.LocalControlPromptTemplate{
-			{
-				ID:     "universal",
-				Title:  "Universal guide",
-				Prompt: fmt.Sprintf("I have Antigravity Studio installed locally. Run `%s --help` and `%s status --json` first to learn its commands and current state, then ask what I want to do (sign in, connect hosts, enable HUD, customize themes, add BYOK models, or troubleshoot) and handle it for me. Ask before restarting any editor.", cliCmd, cliCmd),
-			},
-			{
-				ID:     "onboarding",
-				Title:  "Quick setup",
-				Prompt: fmt.Sprintf("Run `%s status --json` first, then help me sign in to Google, connect my Antigravity clients, and enable Composer HUD. Ask before restarting any editor.", cliCmd),
-			},
-			{
-				ID:     "theme",
-				Title:  "Customize themes",
-				Prompt: fmt.Sprintf("Use `%s theme list --json` and `%s theme community --json` to browse or customize Antigravity host themes (or Studio palette), then install and activate the one I pick.", cliCmd, cliCmd),
-			},
-			{
-				ID:     "byok",
-				Title:  "Add BYOK",
-				Prompt: fmt.Sprintf("Use `%s byok presets --json` and `%s byok add` to add a custom model provider (e.g. DeepSeek, OpenRouter, or Ollama) to Antigravity Studio and test it.", cliCmd, cliCmd),
-			},
-			{
-				ID:     "doctor",
-				Title:  "Troubleshoot",
-				Prompt: fmt.Sprintf("Run `%s status --json` and `%s doctor --json` to find why Antigravity Studio fails, explain the cause simply, and ask before restarting anything.", cliCmd, cliCmd),
-			},
+// 只有空列表沿用批量安装语义。先校验全部目标，拼错或空白 ID 不得回退到通用目录。
+func (s *Service) InstallLocalControlSkills(targetIDs []string) (model.LocalControlInfo, error) {
+	info := s.GetLocalControlInfo()
+	selected := make(map[string]bool)
+	for _, id := range targetIDs {
+		selected[strings.TrimSpace(id)] = true
+	}
+	var targets []model.LocalControlSkillTarget
+	for _, target := range info.SkillTargets {
+		if (len(targetIDs) == 0 && (target.Detected || target.ID == "agents")) || selected[target.ID] {
+			delete(selected, target.ID)
+			if target.Status == "custom" || target.Status == "blocked" {
+				return info, fmt.Errorf("已保护 %s 指南，请先备份并移走 %s", target.Name, target.SkillFile)
+			}
+			targets = append(targets, target)
 		}
 	}
-	return []model.LocalControlPromptTemplate{
-		{
-			ID:     "universal",
-			Title:  "通用引导",
-			Prompt: fmt.Sprintf("我本机装了 Antigravity Studio。请先运行 `%s --help` 和 `%s status --json` 熟悉命令与当前状态，再问我想做什么（登录账号、接入客户端、开界面增强、定制主题、加第三方模型或排查报错等），按我的需求直接帮我操作；涉及重启编辑器前先问我。", cliCmd, cliCmd),
-		},
-		{
-			ID:     "onboarding",
-			Title:  "首次上手",
-			Prompt: fmt.Sprintf("请先运行 `%s status --json` 了解当前状态，再帮我完成账号登录、把客户端接入中枢并开启界面增强。涉及重启编辑器前先问我。", cliCmd),
-		},
-		{
-			ID:     "theme",
-			Title:  "定制主题",
-			Prompt: fmt.Sprintf("请用 `%s theme list --json` 和 `%s theme community --json` 查看当前主题和社区主题广场，帮我挑一款安装并立即应用到 Antigravity，或按我的配色想法直接生成一套自定义主题。", cliCmd, cliCmd),
-		},
-		{
-			ID:     "byok",
-			Title:  "接第三方模型",
-			Prompt: fmt.Sprintf("请用 `%s byok presets --json` 和 `%s byok add` 帮我添加一个自定义模型服务商（如 DeepSeek、OpenRouter 或本地 Ollama）并测试连通。", cliCmd, cliCmd),
-		},
-		{
-			ID:     "doctor",
-			Title:  "排查报错",
-			Prompt: fmt.Sprintf("请先运行 `%s status --json` 和 `%s doctor --json` 排查连不上或报错的原因，用大白话说明，征得我同意后再修复。", cliCmd, cliCmd),
-		},
+	if len(selected) > 0 || len(targets) == 0 {
+		return info, fmt.Errorf("未找到指定的助手目录，请重新选择")
 	}
+	for _, target := range targets {
+		if err := s.installControlSkill(target); err != nil {
+			return s.GetLocalControlInfo(), fmt.Errorf("%s 指南安装失败: %w", target.Name, err)
+		}
+	}
+	return s.GetLocalControlInfo(), nil
+}
+
+func (s *Service) installControlSkill(target model.LocalControlSkillTarget) error {
+	switch s.skillStatus(target) {
+	case "missing", "outdated":
+		if err := store.WriteFileAtomically(target.SkillFile, embeddedControlSkillMD, true); err != nil {
+			return err
+		}
+	case "current":
+	default:
+		return fmt.Errorf("目标已变更，已停止写入")
+	}
+	if s.skillStatus(target) != "current" {
+		return fmt.Errorf("写入后复核失败")
+	}
+	if path := s.skillReceipt(target.ID); path != "" {
+		digest := fmt.Sprintf("%x", sha256.Sum256(embeddedControlSkillMD))
+		return store.WriteFileAtomically(path, []byte(digest), true)
+	}
+	return nil
+}
+
+func buildControlPromptTemplates(cliCmd string, isEnglish bool) []model.LocalControlPromptTemplate {
+	start := "先只读运行 `studioctl status --json`，也可用对应的 Studio MCP 工具。目标不明确时再问我。"
+	end := "只改我同意的范围，操作后复查。重启、覆盖、计费测试和公开发送前单独确认。"
+	if isEnglish {
+		start = "Start with `studioctl status --json` or equivalent Studio MCP tools. Ask only if the target is unclear. "
+		end = " Change only what I approve and verify the result. Confirm restarts, overwrites, paid tests and public posts separately."
+	}
+	var out []model.LocalControlPromptTemplate
+	add := func(id, zhTitle, enTitle, zh, en string) {
+		title, text := zhTitle, zh
+		if isEnglish {
+			title, text = enTitle, en
+		}
+		out = append(out, model.LocalControlPromptTemplate{
+			ID: id, Title: title, Prompt: strings.ReplaceAll(start+text+end, "studioctl", cliCmd),
+		})
+	}
+	add("universal", "了解 Studio", "Explore Studio",
+		"用 `studioctl --help` 了解 Antigravity Studio，告诉我当前缺什么，问我想先做哪一步。",
+		"Read `studioctl --help` for Antigravity Studio, explain what is missing and ask where to start.")
+	add("onboarding", "首次接入", "Set up a client",
+		"帮我接入正在用的客户端。沿用可用账号或第三方模型，缺登录时帮我打开授权页。接入后等我正常发一条消息，按接入时间用 verify 核对成功记录。",
+		"Connect my client. Reuse an available account or provider. If sign-in is needed, open the authorization page for me. After my next message, use verify from the setup time to confirm success.")
+	add("models", "找不到模型", "Missing model",
+		"运行 `studioctl models list --query NAME --json`（用实际名称替换 NAME），核对来源、启用状态和客户端目录，帮我修好缺的那一步。",
+		"Substitute the model name for NAME in `studioctl models list --query NAME --json`, then check its source, visibility and routing. Fix the missing step.")
+	add("hud", "接入 HUD 或调整宠物", "Set up HUD or adjust the pet",
+		"运行 `studioctl hud status --json`，检查客户端实际注入和主题支持。按我的要求接入或调整精灵显隐、大小、速度和三阶段阈值。说明哪些设置影响其他客户端。",
+		"Run `studioctl hud status --json`. Check injection and theme support. Set up the HUD or adjust pet visibility, size, speed and growth thresholds as requested. Explain any shared settings.")
+	add("failure", "最近一次失败", "Latest failure",
+		"运行 `studioctl failure --json`，按实际客户端指定 `--host`，可加 `--id ID` 或 `--model ID` 筛选。核对记录再解释原因和下一步。",
+		"Run `studioctl failure --json` with `--host` set to the confirmed client. Filter by request (`--id ID`) or model (`--model ID`) as needed. Verify the match and explain the next step.")
+	add("issue", "准备问题反馈", "Draft feedback",
+		"用 `studioctl failure --json` 和我核对失败记录。经我同意，用记录的实际 ID 运行 `studioctl issue --id ID --json`，只预览脱敏草稿，不打开链接或提交。",
+		"Use `studioctl failure --json` to identify the record with me. With my approval, substitute its ID in `studioctl issue --id ID --json`. Preview the redacted draft only. Do not open links or submit.")
+	add("theme", "定制主题", "Customize themes",
+		"运行 `studioctl theme list --json`，先列出本机主题，让我选择要应用的主题和范围。",
+		"Use `studioctl theme list --json` to list local themes. Ask which theme to apply and where.")
+	add("byok", "接第三方模型", "Add BYOK",
+		"用 `studioctl byok presets --json` 查看预设，帮我添加服务商和模型。密钥由我在 Studio 本机填写，不要在聊天里索取。",
+		"List `studioctl byok presets --json` and add my provider and models. I will enter credentials locally in Studio. Never request keys in chat.")
+	add("doctor", "排查连接", "Troubleshoot",
+		"先解释本机看到的异常。`studioctl doctor --json` 会联网探测，先问我是否同意，再按结果帮我处理并验证。",
+		"Explain local warnings first. Ask before running the network probes in `studioctl doctor --json`, then help me fix and verify the connection.")
+	add("verify", "确认消息走了哪个账号", "Verify which account replied",
+		"用 `studioctl verify --host HOST --json` 查最近成功的主对话，用实际客户端替换 HOST。区分登录账号、实际执行账号和第三方线路，说明对应时间。",
+		"Run `studioctl verify --host HOST --json` for my actual client. Report when the last main chat succeeded and distinguish the signed-in account, serving account and third-party routes.")
+	add("account", "有额度却用不了", "Investigate unused quota",
+		"从账号列表定位目标，用 `studioctl account check ACCOUNT --json` 检查实际账号，按需指定模型。核对授权、5 小时和周额度、排除名单与冷却，帮我处理原因。",
+		"Look up my account and substitute its ID in `studioctl account check ACCOUNT --json`. Check model access, authorization, both quota windows, exclusions and cooldowns. Help me resolve the cause.")
+	add("proxy", "给一个账号配代理", "Set a proxy for one account",
+		"先核对目标账号和已有线路。帮我给这个账号单独配代理，使用 account proxy set 的 --test 选项，测试通过才保存。不要改全局代理或让我发送密码。",
+		"Check the account and its current route. Set a dedicated proxy with account proxy set and --test so failed verification preserves the old route. Leave global settings alone and never request passwords in chat.")
+	add("usage", "查费用和响应速度", "Review cost and latency",
+		"用 `studioctl usage --json` 查近七天的用量。找出费用高或响应慢的模型，注明样本数、缺失价格和估算范围。",
+		"Run `studioctl usage --json` for the last seven days. Identify costly or slow models. Include sample counts, missing prices and the scope of estimates.")
+	add("sessions", "找回会话或换端续聊", "Find or continue a conversation",
+		"用 `studioctl session list --json` 帮我按标题或项目找会话。换端时先预览目标项目，等我确认再复制会话和附件，保留原件。",
+		"Use `studioctl session list --json` to find a conversation by title or project. Preview the destination and wait for approval before copying it with attachments. Keep the original.")
+	add("maintenance", "换机前检查备份", "Check backups before migrating",
+		"用 `studioctl maintenance --json` 检查已有备份范围。先问我再读取同步目标预览差异。说明哪些数据需要另行迁移，不要执行同步或清理。",
+		"Use `studioctl maintenance --json` to check backup coverage. Ask before reading the sync target to preview differences. List what needs separate migration. Do not sync or delete anything.")
+	return out
 }

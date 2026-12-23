@@ -1,4 +1,12 @@
 export const ZH_COMMON = {
+  assistantCopyCheck: "复制 AI 排查指令",
+  assistantCheckCopied: "已复制排查指令，粘贴给本机助手即可",
+  assistantAccountCheck: "请用 Antigravity Studio 的 `studioctl account check {id} --json` 或 studio_account_check 只读检查这个账号。说明登录、额度和可用性。先问我再改配置、同步授权或发起付费测试。",
+  assistantAccountChoose: "请用 Antigravity Studio 的账号列表让我确认要检查的账号，再运行只读的 account check。不要让我发邮箱、令牌或密码。",
+  assistantModelInspect: "请用 `studioctl models list --json` 或 studio_models_list 检查模型「{model}」的来源、启用状态与客户端目录。先确认缺哪一步。改设置和计费测试前问我。",
+  assistantModelCheck: "Antigravity Studio 模型测试失败（{code}）。请用 `studioctl models list --json` 或 studio_models_list 核对模型、服务商和启用状态。模型线索为「{model}」。先问我再改设置或发起计费请求。",
+  assistantModelChoose: "需要时问我显示名称，不要索取密钥",
+  assistantPetCheck: "请用 `studioctl hud status --json` 或 studio_hud_status 检查 Antigravity App 输入框的宠物。核对实际注入、显隐和当前主题的形态数。先征得同意再替换主题或重启。",
   appSubtitle: "Antigravity 账号管理、本地代理与自定义模型工具",
   navOverview: "调度中枢",
   navAccounts: "账号额度",

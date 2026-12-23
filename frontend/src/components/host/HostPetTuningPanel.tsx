@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { copyTextToClipboard } from '../../utils/clipboard';
 import { SlidersHorizontal } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useTranslation } from '../../i18n';
@@ -124,6 +125,12 @@ export const HostPetSettingRow: React.FC<HostPetSettingRowProps> = ({
             )}
           </div>
           <p className="mt-0.5 text-[11.5px] leading-relaxed text-[var(--studio-text-muted)]">{description}</p>
+          {avail.reason !== 'loading' && (!avail.supported || !petEnabled || !avail.hasStages) && (
+            <button type="button" className="mt-1 cursor-pointer text-xs text-[var(--studio-text-accent)] hover:underline"
+              onClick={() => void copyTextToClipboard(s.assistantPetCheck, s.assistantCheckCopied)}>
+              {s.assistantCopyCheck}
+            </button>
+          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-2.5">

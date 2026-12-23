@@ -4,6 +4,7 @@ import { COPY_FEEDBACK_MS, useCopyFeedback } from '../../../hooks/useCopyFeedbac
 import { useTranslation, type I18nDictionary } from '../../../i18n';
 import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
+import { assistantModelHint } from '../../../domain/model/modelDisplayName';
 import { fillTemplate } from '../../../i18n/interpolate';
 import { formatDuration } from '../../../utils/format';
 import { usePrivacyStore } from '../../../stores/usePrivacyStore';
@@ -51,12 +52,16 @@ export const ModelTestFailureDetailDialog: React.FC<ModelTestFailureDetailDialog
   onRetryTest,
 }) => {
   const { s } = useTranslation();
-  const { copiedKey, triggerCopy } = useCopyFeedback<'err'>(COPY_FEEDBACK_MS.extended);
+  const { copiedKey, triggerCopy } = useCopyFeedback<'err' | 'assistant'>(COPY_FEEDBACK_MS.extended);
   const copied = copiedKey === 'err';
   const diagnosis = resolveFailureDiagnosis(statusCode, s);
   const isPrivacyMode = usePrivacyStore((state) => state.isPrivacyMode);
   const displayError = maskTextEmails(errorMessage || s.modelsTestUnknownError, isPrivacyMode);
 
+  const assistantPrompt = fillTemplate(s.assistantModelCheck, {
+    model: assistantModelHint(modelName, isPrivacyMode, s.assistantModelChoose),
+    code: statusCode && statusCode >= 100 && statusCode <= 599 ? `HTTP ${statusCode}` : s.modelsTestUnknownError,
+  });
   const handleCopy = () => {
     void triggerCopy('err', displayError);
   };
@@ -69,7 +74,11 @@ export const ModelTestFailureDetailDialog: React.FC<ModelTestFailureDetailDialog
       maxWidth={520}
       onDismiss={onDismiss}
       actions={
-        <div className="flex items-center justify-end gap-2.5">
+        <div className="flex flex-wrap items-center justify-end gap-2.5">
+          <StudioButton type="button" size="sm" variant="tonal" icon={<Copy size={13} />}
+            onClick={() => void triggerCopy('assistant', assistantPrompt, s.assistantCheckCopied)}>
+            {copiedKey === 'assistant' ? s.commonCopied : s.assistantCopyCheck}
+          </StudioButton>
           <StudioButton type="button" size="sm" variant="outlined" onClick={onDismiss}>
             {s.commonClose}
           </StudioButton>

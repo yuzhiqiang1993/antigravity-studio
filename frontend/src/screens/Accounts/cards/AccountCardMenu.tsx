@@ -1,6 +1,7 @@
 import React from 'react';
 import type { TranslationContext } from '../../../i18n';
-import { Key, Zap, Network, Trash2, Tags, Pin, Braces, Ticket, ShieldCheck, NotebookPen, Sparkles } from 'lucide-react';
+import { copyTextToClipboard } from '../../../utils/clipboard';
+import { Bot, Key, Zap, Network, Trash2, Tags, Pin, Braces, Ticket, ShieldCheck, NotebookPen, Sparkles } from 'lucide-react';
 import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuDivider } from '../../../components/ui/StudioMenu';
 import type { AccountCardActions, AccountCardState, UltraTier } from '../../../domain/quota/types';
 
@@ -13,6 +14,7 @@ function closeThen(onClose: () => void, action: () => void) {
 
 /** 账号卡片下拉菜单（常规与精简模式共享） */
 export const AccountCardMenu: React.FC<{
+  accountId: string;
   open: boolean;
   onClose: () => void;
   actions: AccountCardActions;
@@ -24,13 +26,22 @@ export const AccountCardMenu: React.FC<{
   hasNote?: boolean;
   bankedResetCount?: number;
   ultraTier?: UltraTier | null;
-}> = ({ open, onClose, actions, state, s, t, isAuthFailed = false, isSuspended = false, hasNote = false, bankedResetCount = 0, ultraTier = null }) => {
+}> = ({ accountId, open, onClose, actions, state, s, t, isAuthFailed = false, isSuspended = false, hasNote = false, bankedResetCount = 0, ultraTier = null }) => {
   if (!open) return <StudioDropdownMenu open={false} onClose={onClose}>{null}</StudioDropdownMenu>;
+  // 旧版和导入数据的 ID 可能是邮箱，只允许 Studio 生成的本机标识进入提示词。
+  const safeId = /^acc_(?:[a-f0-9]{16}|[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/i.test(accountId);
   const isRefreshing = state.isRefreshing ?? false;
   const isCheckingAvailability = state.isCheckingAvailability ?? false;
 
   return (
     <StudioDropdownMenu open={open} onClose={onClose} align="right" minWidth={200}>
+      <StudioDropdownMenuItem
+        text={s.assistantCopyCheck}
+        leadingIcon={<Bot size={16} />}
+        onClick={closeThen(onClose, () => void copyTextToClipboard(
+          safeId ? t('assistantAccountCheck', { id: accountId }) : s.assistantAccountChoose, s.assistantCheckCopied,
+        ))}
+      />
       {actions.onTogglePin && (
         <StudioDropdownMenuItem
           text={t(state.isPinned ? 'accountsUnpinAccount' : 'accountsPinAccount')}
