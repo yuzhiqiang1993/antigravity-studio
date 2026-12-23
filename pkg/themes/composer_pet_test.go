@@ -3,6 +3,7 @@ package themes
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/json"
 	"image"
 	"image/png"
 	"os"
@@ -304,6 +305,7 @@ func TestComposerPetStagesValidationAndSharedDedup(t *testing.T) {
 			"rendering": "auto",
 			"displaySize": 54,
 			"narrowSize": 42,
+			"stationaryPoses": ["think", "walk", "reply", "tool", "subagent"],
 			"captions": { "zh-CN": { "typing": "交给我！" } },
 			"stages": [
 				{
@@ -311,6 +313,7 @@ func TestComposerPetStagesValidationAndSharedDedup(t *testing.T) {
 					"minTurns": 6,
 					"minContextPct": 30,
 					"sprite": "assets/mid.png",
+					"stationaryPoses": ["think", "reply"],
 					"captions": { "zh-CN": { "stageUp": "升级中级主力！", "typing": "又改需求？" } }
 				},
 				{
@@ -318,6 +321,7 @@ func TestComposerPetStagesValidationAndSharedDedup(t *testing.T) {
 					"minTurns": 16,
 					"minContextPct": 60,
 					"sprite": "assets/senior.png",
+					"stationaryPoses": [],
 					"captions": { "zh-CN": { "stageUp": "架构师觉醒！", "typing": "说重点" } }
 				}
 			]
@@ -343,6 +347,15 @@ func TestComposerPetStagesValidationAndSharedDedup(t *testing.T) {
 	}
 	if active.Light.Stages[0].RowsPerMode != 5 || active.Light.Stages[0].DisplaySize != 54 || active.Light.Stages[1].Captions["zh-CN"]["stageUp"] != "架构师觉醒！" {
 		t.Fatalf("stage inheritance / captions mismatch: %+v", active.Light.Stages)
+	}
+	if active.Light.Stages[0].StationaryPoses == nil || strings.Join(*active.Light.Stages[0].StationaryPoses, ",") != "think,reply" {
+		t.Fatalf("expected mid stage stationary override [think reply], got %+v", active.Light.Stages[0].StationaryPoses)
+	}
+	if active.Light.Stages[1].StationaryPoses == nil || len(*active.Light.Stages[1].StationaryPoses) != 0 {
+		t.Fatalf("expected senior stage explicit empty stationary override [], got %+v", active.Light.Stages[1].StationaryPoses)
+	}
+	if rawStageJSON, err := json.Marshal(active.Light.Stages[1]); err != nil || !strings.Contains(string(rawStageJSON), `"stationary_poses":[]`) {
+		t.Fatalf("expected explicit empty stationary_poses array in JSON, got err=%v json=%s", err, string(rawStageJSON))
 	}
 	if len(watched) < 4 {
 		t.Fatalf("watched files should include stage sprites, got %v", watched)

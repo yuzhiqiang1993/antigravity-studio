@@ -256,12 +256,6 @@
   background-position-y: calc(var(--octo-base) - 2 * var(--octo-size));
   animation-duration: calc(1.05s / var(--octo-speed-scale)), calc(1.05s / var(--octo-speed-scale));
 }
-.agy-studio-octo.is-stationary .agy-studio-octo-sprite {
-  animation-name: agyOctoFrames, none;
-}
-.agy-studio-octo.is-stationary .agy-studio-octo-mini:not(.is-thinking) {
-  animation-name: agyOctoMiniFrames, none;
-}
 .agy-studio-octo[data-pose='typing'] .agy-studio-octo-sprite {
   background-position-y: var(--octo-base);
   animation: agyOctoFrames 2.25s steps(8, end) infinite;
@@ -273,6 +267,18 @@
 }
 .agy-studio-octo:is([data-pose='think'],.is-sub-think) .agy-studio-octo-sprite {
   animation: agyOctoThink calc(1.55s / var(--octo-speed-scale)) steps(6, end) infinite, agyOctoBob calc(2.4s / var(--octo-speed-scale)) ease-in-out infinite;
+}
+.agy-studio-octo.is-stationary .agy-studio-octo-sprite {
+  animation-name: agyOctoFrames, none;
+}
+.agy-studio-octo.is-stationary:is([data-pose='think'],.is-sub-think) .agy-studio-octo-sprite {
+  animation-name: agyOctoThink, none;
+}
+.agy-studio-octo.is-stationary .agy-studio-octo-mini:not(.is-thinking) {
+  animation-name: agyOctoMiniFrames, none;
+}
+.agy-studio-octo.is-stationary .agy-studio-octo-mini.is-thinking {
+  animation-name: agyOctoMiniThink, none;
 }
 .agy-studio-octo:is([data-result='done'],[data-result='error']) .agy-studio-octo-signal::after {
   content: '✦';

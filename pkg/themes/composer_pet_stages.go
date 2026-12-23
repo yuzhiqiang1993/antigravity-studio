@@ -8,11 +8,12 @@ import (
 )
 
 type resolvedPetStageOptions struct {
-	rendering    string
-	facing       string
-	displaySize  int
-	narrowSize   int
-	groundOffset int
+	rendering       string
+	facing          string
+	displaySize     int
+	narrowSize      int
+	groundOffset    int
+	stationaryPoses *[]string
 }
 
 func loadPetStages(
@@ -100,19 +101,26 @@ func loadSinglePetStage(
 		if useShared {
 			url = ""
 		}
+		var stStationary *[]string
+		if opts.stationaryPoses != nil {
+			cp := make([]string, len(*opts.stationaryPoses))
+			copy(cp, *opts.stationaryPoses)
+			stStationary = &cp
+		}
 		return &model.ActiveComposerPetStage{
-			ID:            id,
-			MinTurns:      st.MinTurns,
-			MinContextPct: st.MinContextPct,
-			SpriteDataURL: url,
-			DualSheet:     sp.dual,
-			RowsPerMode:   sp.rowsPerMode,
-			Rendering:     opts.rendering,
-			DisplaySize:   opts.displaySize,
-			NarrowSize:    opts.narrowSize,
-			Facing:        opts.facing,
-			GroundOffsetY: opts.groundOffset,
-			Captions:      captions,
+			ID:              id,
+			MinTurns:        st.MinTurns,
+			MinContextPct:   st.MinContextPct,
+			SpriteDataURL:   url,
+			DualSheet:       sp.dual,
+			RowsPerMode:     sp.rowsPerMode,
+			Rendering:       opts.rendering,
+			DisplaySize:     opts.displaySize,
+			NarrowSize:      opts.narrowSize,
+			Facing:          opts.facing,
+			GroundOffsetY:   opts.groundOffset,
+			StationaryPoses: stStationary,
+			Captions:        captions,
 		}
 	}
 	if stCommon != nil && stLight == nil && stDark == nil {
@@ -162,6 +170,14 @@ func resolvePetStageOptions(prefix string, st model.ThemeComposerPetStage, baseO
 	}
 	if st.GroundOffsetY != nil {
 		opts.groundOffset = clampInt(*st.GroundOffsetY, -10, 20)
+	}
+	if st.StationaryPoses != nil {
+		poses, poseWarns := normalizePetStationaryPosesWithPrefix(prefix+".stationaryPoses", *st.StationaryPoses)
+		warns = append(warns, poseWarns...)
+		if poses == nil {
+			poses = []string{}
+		}
+		opts.stationaryPoses = &poses
 	}
 	return opts, warns
 }

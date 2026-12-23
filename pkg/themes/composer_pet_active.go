@@ -252,6 +252,7 @@ func buildActiveComposerPet(
 }
 
 var allowedComposerPetStationaryPoses = map[string]bool{
+	"think":    true,
 	"walk":     true,
 	"reply":    true,
 	"tool":     true,
@@ -259,6 +260,10 @@ var allowedComposerPetStationaryPoses = map[string]bool{
 }
 
 func normalizePetStationaryPoses(raw []string) ([]string, []string) {
+	return normalizePetStationaryPosesWithPrefix("composerPet.stationaryPoses", raw)
+}
+
+func normalizePetStationaryPosesWithPrefix(prefix string, raw []string) ([]string, []string) {
 	if len(raw) == 0 {
 		return nil, nil
 	}
@@ -267,7 +272,7 @@ func normalizePetStationaryPoses(raw []string) ([]string, []string) {
 	for _, p := range raw {
 		norm := strings.ToLower(strings.TrimSpace(p))
 		if !allowedComposerPetStationaryPoses[norm] {
-			warns = append(warns, fmt.Sprintf("composerPet.stationaryPoses 中 %q 无效（仅支持 walk/reply/tool/subagent），已忽略", p))
+			warns = append(warns, fmt.Sprintf("%s 中 %q 无效（仅支持 think/walk/reply/tool/subagent），已忽略", prefix, p))
 			continue
 		}
 		if !seen[norm] {
