@@ -2,6 +2,46 @@
 
 本项目遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/) 语义化版本规范。
 
+## [1.27.0]
+
+### 🇨🇳 中文
+
+#### 新增与改进
+- 扩展本机 AI 控制面（`studioctl` 与 MCP 工具）：支持账号状态检查、最近失败记录查询、脱敏问题反馈草稿生成、模型来源核对、会话检索与跨端复制、近 7 天用量与响应延迟统计、备份迁移检查、消息实际执行账号核对，以及 HUD 与宠物参数调整，并收紧敏感操作范围与确认边界。
+- 简化「AI 助手与指南」欢迎弹窗为单列直给通用提示词与按需一键安装，并在账号菜单、模型卡片、测试失败弹窗、调用日志错误详情与宠物调校面板提供一键复制场景化 AI 排查指令。
+- 适配 Gemini Helium 模型的探针思考档位、官方身份识别与能力判定。
+- 宿主实验开关适配 Antigravity App 2.43：新增原生记忆与回复语言等开关，移除 App 2.43 已默认启用的项目并整理推荐分组。
+- 扩展输入框宠物配置能力：支持 `stationaryPoses` 原地停留姿态、`think` 原地沉思、`stages` 阶段级姿态覆写，以及 `paceMode`、`normalSpeed`、`waitingPose` 和 `poseDebounceMs` 姿态防抖；默认成长阶段阈值调整为 40 / 70。
+- 社区主题广场在命中 5 分钟索引缓存时按 30 秒刷新服务端实时安装量与互动统计，点赞或收藏后前端即时重算创作者榜积分与社区名次；优化主题卡片悬浮过渡动效，并为工坊预览补充加载态与本地直读缓存。
+
+#### 修复
+- 细分代理请求等待与重试阶段，按真实 SSE 输出与本地步骤驱动会话状态，减少中枢与宠物状态误跳动。
+- 修复激活宿主插件主题时覆盖原有 `customThemeSeeds` 自定义配色配置的问题。
+- 修复主题列表内联 SVG 封面体积上限过小导致合法 SVG 封面被截断的问题，上限统一对齐至 512 KiB。
+- 修复打开主题工坊预览时，缺少变体预览字段的条目触发前端异常的问题。
+
+#### 安装提醒（macOS）
+- macOS 安装或覆盖升级后若系统提示“已损坏”或“无法打开”，请在确认安装包来自官方 Release 且校验无误后，打开「终端」执行以下命令移除隔离标记：`sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
+### 🌐 English
+
+#### Added & Changed
+- Expanded the local AI control plane (`studioctl` and MCP tools) with account checks, recent failure inspection, redacted issue drafts, model source lookups, session search and cross-host copying, 7-day usage and latency summaries, backup migration checks, serving-account verification, and HUD/pet adjustments, with stricter scopes and confirmations for sensitive actions.
+- Simplified the **AI Setup & Guide** dialog into a single-column prompt view with on-demand one-click tool setup, and added one-click contextual AI troubleshooting prompts in account menus, model cards, model test failures, activity error details, and the pet tuning panel.
+- Added Gemini Helium support for probe thinking tiers, official identity recognition, and capability detection.
+- Updated Host Experiments for Antigravity App 2.43, adding native memory and response-language flags while removing flags already enabled by default and regrouping recommendations.
+- Extended Composer Pet configuration with `stationaryPoses`, in-place `think` poses, per-stage `stages` pose overrides, `paceMode`, `normalSpeed`, `waitingPose`, and `poseDebounceMs` pose debouncing; updated default growth stage thresholds to 40 / 70.
+- Refreshed live install and reaction stats every 30 seconds while serving the 5-minute community theme cache, recalculated creator rankings immediately in the UI after likes or favorites, tuned theme card hover transitions, and added a workbench preview loading state backed by a local read cache.
+
+#### Fixed
+- Split proxy waiting and retry stages and drove session state from real SSE output and local steps to reduce false status switches in Gateway Hub and the Composer Pet.
+- Preserved existing `customThemeSeeds` overrides when activating a host plugin theme.
+- Aligned the inline SVG cover size limit for local theme listings to 512 KiB so valid SVG covers are no longer dropped.
+- Fixed a frontend exception when opening a theme preview whose variant preview metadata is missing.
+
+#### macOS Installation Note
+- If macOS reports the app is "damaged" or "cannot be opened" after installing from a verified official release, run in Terminal: `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
 ## [1.26.0]
 
 ### 🇨🇳 中文
