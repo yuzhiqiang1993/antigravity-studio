@@ -2,7 +2,6 @@ package controlplane
 
 import (
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -10,27 +9,29 @@ import (
 
 // AccountProxyInput 是控制面写入账号专属代理的入参。密码不进入响应。
 type AccountProxyInput struct {
-	Target      string
-	Enabled     bool
-	Protocol    string
-	Host        string
-	Port        int
-	Username    string
-	Password    string
-	PasswordEnv string
+	TestBeforeSave bool
+	Target         string
+	Enabled        bool
+	Protocol       string
+	Host           string
+	Port           int
+	Username       string
+	Password       string
+	PasswordEnv    string
 }
 
 // OutboundProxyInput 是控制面写入全局出站代理的入参。
 type OutboundProxyInput struct {
-	Mode        string
-	Protocol    string
-	Host        string
-	Port        int
-	Fallback    *bool
-	Username    string
-	Password    string
-	PasswordEnv string
-	ClearAuth   bool
+	TestBeforeSave bool
+	Mode           string
+	Protocol       string
+	Host           string
+	Port           int
+	Fallback       *bool
+	Username       string
+	Password       string
+	PasswordEnv    string
+	ClearAuth      bool
 }
 
 // AccountSwitchInput 指定切号目标和确认过的重启范围。
@@ -45,6 +46,8 @@ type AccountSwitchInput struct {
 
 // SubagentPolicyInput 覆盖子代理模型策略。nil 字段保持原值。
 type SubagentPolicyInput struct {
+	Role      string
+	Remove    bool
 	Mode      *string
 	ModelID   *string
 	RoleRules *[]model.SubagentRoleRule
@@ -63,134 +66,6 @@ type CompressionInput struct {
 	Enabled        *bool
 	TokenThreshold *int64
 	Clear          bool
-}
-
-// ApplyAccountProxy 设置或清除账号专属代理，并返回脱敏后的账号摘要。
-func ApplyAccountProxy(s *Service, in AccountProxyInput) (model.ControlAccountSummary, error) {
-	acc, err := findControlAccount(s, in.Target)
-	if err != nil {
-		return model.ControlAccountSummary{}, err
-	}
-	var cfg *model.AccountProxyConfig
-	if in.Enabled {
-		pass, err := resolveSecret(in.Password, in.PasswordEnv)
-		if err != nil {
-			return model.ControlAccountSummary{}, err
-		}
-		cfg = &model.AccountProxyConfig{
-			Enabled:  true,
-			Protocol: model.OutboundProxyProtocol(in.Protocol),
-			Host:     in.Host,
-			Port:     in.Port,
-		}
-		if user := strings.TrimSpace(in.Username); user != "" {
-			cfg.Username = &user
-			if pass != "" {
-				cfg.Password = &pass
-			}
-		}
-	}
-	if err := s.UpdateAccountProxyConfig(acc.ID, cfg); err != nil {
-		return model.ControlAccountSummary{}, err
-	}
-	return accountSummaryByID(s, acc.ID)
-}
-
-// TestAccountProxy 探测账号专属代理，不保存。
-func TestAccountProxy(s *Service, in AccountProxyInput) (*model.OutboundProxyTestResult, error) {
-	acc, err := findControlAccount(s, in.Target)
-	if err != nil {
-		return nil, err
-	}
-	pass, err := resolveSecret(in.Password, in.PasswordEnv)
-	if err != nil {
-		return nil, err
-	}
-	cfg := model.AccountProxyConfig{
-		Enabled:  true,
-		Protocol: model.OutboundProxyProtocol(in.Protocol),
-		Host:     in.Host,
-		Port:     in.Port,
-	}
-	if user := strings.TrimSpace(in.Username); user != "" {
-		cfg.Username = &user
-		if pass != "" {
-			cfg.Password = &pass
-		}
-	}
-	return s.TestAccountProxy(acc.ID, cfg)
-}
-
-// ApplyOutboundProxy 局部更新全局出站代理。
-func ApplyOutboundProxy(s *Service, in OutboundProxyInput) (model.OutboundProxyConfig, error) {
-	cfg := s.GetConfig()
-	next := cfg.OutboundProxy
-	if mode := strings.TrimSpace(in.Mode); mode != "" {
-		next.Mode = model.OutboundProxyMode(strings.ToLower(mode))
-	}
-	if proto := strings.TrimSpace(in.Protocol); proto != "" {
-		next.Protocol = model.OutboundProxyProtocol(strings.ToLower(proto))
-	}
-	if strings.TrimSpace(in.Host) != "" {
-		next.Host = strings.TrimSpace(in.Host)
-	}
-	if in.Port > 0 {
-		next.Port = in.Port
-	}
-	if in.Fallback != nil {
-		next.FallbackToDirect = *in.Fallback
-	}
-	if in.ClearAuth {
-		next.Auth = nil
-	}
-	pass, err := resolveSecret(in.Password, in.PasswordEnv)
-	if err != nil {
-		return model.OutboundProxyConfig{}, err
-	}
-	if user := strings.TrimSpace(in.Username); user != "" {
-		next.Auth = &model.ProxyAuth{Username: user, Password: pass}
-	}
-	saved, err := s.UpdateConfig(func(c *model.AppConfig) error {
-		c.OutboundProxy = next
-		return nil
-	})
-	if err != nil {
-		return model.OutboundProxyConfig{}, err
-	}
-	return saved.OutboundProxy, nil
-}
-
-// TestOutboundProxy 探测一份尚未保存的全局出站代理配置。
-func TestOutboundProxy(s *Service, in OutboundProxyInput) (*model.OutboundProxyTestResult, error) {
-	cfg, err := draftOutbound(s, in)
-	if err != nil {
-		return nil, err
-	}
-	return s.TestOutboundProxy(cfg)
-}
-
-func draftOutbound(s *Service, in OutboundProxyInput) (model.OutboundProxyConfig, error) {
-	next := s.GetConfig().OutboundProxy
-	if mode := strings.TrimSpace(in.Mode); mode != "" {
-		next.Mode = model.OutboundProxyMode(strings.ToLower(mode))
-	}
-	if proto := strings.TrimSpace(in.Protocol); proto != "" {
-		next.Protocol = model.OutboundProxyProtocol(strings.ToLower(proto))
-	}
-	if strings.TrimSpace(in.Host) != "" {
-		next.Host = strings.TrimSpace(in.Host)
-	}
-	if in.Port > 0 {
-		next.Port = in.Port
-	}
-	pass, err := resolveSecret(in.Password, in.PasswordEnv)
-	if err != nil {
-		return model.OutboundProxyConfig{}, err
-	}
-	if user := strings.TrimSpace(in.Username); user != "" {
-		next.Auth = &model.ProxyAuth{Username: user, Password: pass}
-	}
-	return next, nil
 }
 
 // SwitchControlAccount 将指定账号切到 IDE、App 或 CLI。调用方必须已经确认需要重启的宿主。
@@ -212,55 +87,34 @@ func SwitchControlAccount(s *Service, in AccountSwitchInput) (*model.AccountSwit
 	})
 }
 
-// ApplySubagentPolicy 局部更新子代理模型策略。
+// ApplySubagentPolicy 在最新配置内只改指定角色，其他规则和顺序保持不变。
 func ApplySubagentPolicy(s *Service, in SubagentPolicyInput) (model.SubagentModelPolicy, error) {
 	saved, err := s.UpdateConfig(func(c *model.AppConfig) error {
-		next := c.SubagentModelPolicy
-		if in.Mode != nil {
-			next.Mode = model.SubagentModelMode(strings.TrimSpace(*in.Mode))
+		p := &c.SubagentModelPolicy
+		if in.Role != "" || in.Remove {
+			return updateRoleRule(p, in)
 		}
-		if in.ModelID != nil {
-			id := strings.TrimSpace(*in.ModelID)
-			if id == "" {
-				next.ModelID = nil
-			} else {
-				next.ModelID = &id
-			}
+		if in.Mode == nil && in.ModelID == nil && in.RoleRules == nil {
+			return fmt.Errorf("请指定子代理策略或角色规则")
 		}
 		if in.RoleRules != nil {
-			next.RoleRules = *in.RoleRules
+			p.RoleRules = *in.RoleRules
 		}
-		c.SubagentModelPolicy = next
+		if in.Mode != nil || in.ModelID != nil {
+			return updatePolicy(&p.Mode, &p.ModelID, in.Mode, in.ModelID)
+		}
 		return nil
 	})
-	if err != nil {
-		return model.SubagentModelPolicy{}, err
-	}
-	return saved.SubagentModelPolicy, nil
+	return saved.SubagentModelPolicy, err
 }
 
 // ApplyGuardianPolicy 局部更新工具审查模型策略。
 func ApplyGuardianPolicy(s *Service, in GuardianPolicyInput) (model.PolicyGuardianModelPolicy, error) {
 	saved, err := s.UpdateConfig(func(c *model.AppConfig) error {
-		next := c.PolicyGuardianModelPolicy
-		if in.Mode != nil {
-			next.Mode = model.SubagentModelMode(strings.TrimSpace(*in.Mode))
-		}
-		if in.ModelID != nil {
-			id := strings.TrimSpace(*in.ModelID)
-			if id == "" {
-				next.ModelID = nil
-			} else {
-				next.ModelID = &id
-			}
-		}
-		c.PolicyGuardianModelPolicy = next
-		return nil
+		p := &c.PolicyGuardianModelPolicy
+		return updatePolicy(&p.Mode, &p.ModelID, in.Mode, in.ModelID)
 	})
-	if err != nil {
-		return model.PolicyGuardianModelPolicy{}, err
-	}
-	return saved.PolicyGuardianModelPolicy, nil
+	return saved.PolicyGuardianModelPolicy, err
 }
 
 // ApplyTitleModel 设置 AI 起名模型。空字符串恢复默认。
@@ -303,6 +157,9 @@ func ApplyHostPath(s *Service, hostType, path string, clear bool) (map[string]st
 	default:
 		return nil, fmt.Errorf("未知宿主 %q", hostType)
 	}
+	if clear == (strings.TrimSpace(path) != "") {
+		return nil, fmt.Errorf("请明确指定安装路径或清除路径，两者只能选一项")
+	}
 	if key == "extension" {
 		key = "vscode"
 	}
@@ -310,7 +167,7 @@ func ApplyHostPath(s *Service, hostType, path string, clear bool) (map[string]st
 		if c.CustomHostPaths == nil {
 			c.CustomHostPaths = map[string]string{}
 		}
-		if clear || strings.TrimSpace(path) == "" {
+		if clear {
 			delete(c.CustomHostPaths, key)
 			return nil
 		}
@@ -368,29 +225,35 @@ func ApplyAccountMeta(s *Service, target string, primary, pin *bool, tags *[]str
 	if err != nil {
 		return model.ControlAccountSummary{}, err
 	}
-	if primary != nil && *primary {
+	if primary != nil && !*primary {
+		return model.ControlAccountSummary{}, fmt.Errorf("请选择另一个账号设为主号")
+	}
+	if tier != nil {
+		if _, ok := model.NormalizeUltraTier(*tier); !ok {
+			return model.ControlAccountSummary{}, fmt.Errorf("Ultra 档位仅支持 5x、20x 或空串")
+		}
+	}
+	if primary != nil && !acc.IsActive {
 		if err := s.SetPrimaryAccount(acc.ID); err != nil {
 			return model.ControlAccountSummary{}, err
 		}
 	}
-	if pin != nil {
-		current := accountByID(s, acc.ID)
-		if current.IsPinned != *pin {
-			if err := s.TogglePinAccount(acc.ID); err != nil {
-				return model.ControlAccountSummary{}, err
-			}
+	if pin != nil && acc.IsPinned != *pin {
+		if err := s.TogglePinAccount(acc.ID); err != nil {
+			return model.ControlAccountSummary{}, err
 		}
 	}
 	if tags != nil {
-		existing := controlAccountNote(accountByID(s, acc.ID).CustomNote)
-		if err := s.UpdateAccountTags(acc.ID, *tags, existing); err != nil {
-			return model.ControlAccountSummary{}, err
+		text := controlAccountNote(acc.CustomNote)
+		if note != nil {
+			text = *note
 		}
+		err = s.UpdateAccountTags(acc.ID, *tags, text)
+	} else if note != nil {
+		err = s.UpdateAccountNote(acc.ID, *note)
 	}
-	if note != nil {
-		if err := s.UpdateAccountNote(acc.ID, *note); err != nil {
-			return model.ControlAccountSummary{}, err
-		}
+	if err != nil {
+		return model.ControlAccountSummary{}, err
 	}
 	if tier != nil {
 		if err := s.UpdateAccountUltraTier(acc.ID, *tier); err != nil {
@@ -436,15 +299,6 @@ func findControlAccount(s *Service, target string) (model.AccountInfo, error) {
 	return model.AccountInfo{}, fmt.Errorf("找不到账号 %q", target)
 }
 
-func accountByID(s *Service, id string) model.AccountInfo {
-	for _, acc := range s.GetAccounts() {
-		if acc.ID == id {
-			return acc
-		}
-	}
-	return model.AccountInfo{}
-}
-
 func accountSummaryByID(s *Service, id string) (model.ControlAccountSummary, error) {
 	for _, item := range BuildControlAccounts(s) {
 		if item.ID == id {
@@ -462,18 +316,4 @@ func findCompression(cfg model.AppConfig, targetType, targetID string) *model.Mo
 		}
 	}
 	return nil
-}
-
-func resolveSecret(direct, envName string) (string, error) {
-	if strings.TrimSpace(direct) != "" && strings.TrimSpace(envName) != "" {
-		return "", fmt.Errorf("密码只能通过明文参数或环境变量其中一种传入")
-	}
-	if name := strings.TrimSpace(envName); name != "" {
-		value, ok := os.LookupEnv(name)
-		if !ok {
-			return "", fmt.Errorf("环境变量 %s 不存在", name)
-		}
-		return value, nil
-	}
-	return direct, nil
 }

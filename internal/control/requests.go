@@ -6,7 +6,7 @@ import "github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 type controlRequest interface {
 	loginRequest | codeRequest | poolRequest | deleteAccountRequest | accountProxyRequest |
 		accountSwitchRequest | accountMetaRequest | quotaRefreshRequest | outboundProxyRequest |
-		settingsRequest | officialModelsRequest | compressionRequest | issueDraftRequest |
+		settingsRequest | officialModelsRequest | compressionRequest | issueDraftRequest | sessionSetRequest | accountCheckRequest | handoffRequest | maintenanceRequest |
 		hostRequest | hostControlRequest | hostClearRequest | enableHUDRequest | experimentsRequest |
 		model.ControlBYOKUpsertRequest | testModelRequest | toggleBindingRequest | removeProviderRequest |
 		themePathRequest | themeInstallRequest | themeCommunityInstallRequest | themeActivateHostRequest |
@@ -25,11 +25,14 @@ type codeRequest struct {
 }
 
 type poolRequest struct {
+	Exclude                  []string  `json:"exclude,omitempty"`
+	Include                  []string  `json:"include,omitempty"`
 	Enabled                  *bool     `json:"enabled,omitempty"`
 	Strategy                 *string   `json:"strategy,omitempty"`
 	CandidateMinPercent      *int      `json:"candidate_min_percent,omitempty"`
 	RateLimitCooldownSeconds *int      `json:"rate_limit_cooldown_seconds,omitempty"`
 	ExcludedAccountIDs       *[]string `json:"excluded_account_ids,omitempty"`
+	ReplaceExcluded          bool      `json:"replace_excluded,omitempty"`
 }
 
 type deleteAccountRequest struct {
@@ -38,17 +41,19 @@ type deleteAccountRequest struct {
 }
 
 type accountProxyRequest struct {
-	Target      string `json:"target"`
-	Enabled     bool   `json:"enabled"`
-	Protocol    string `json:"protocol,omitempty"`
-	Host        string `json:"host,omitempty"`
-	Port        int    `json:"port,omitempty"`
-	Username    string `json:"username,omitempty"`
-	Password    string `json:"password,omitempty"`
-	PasswordEnv string `json:"password_env,omitempty"`
+	TestBeforeSave bool   `json:"test_before_save,omitempty"`
+	Target         string `json:"target"`
+	Enabled        *bool  `json:"enabled,omitempty"`
+	Protocol       string `json:"protocol,omitempty"`
+	Host           string `json:"host,omitempty"`
+	Port           int    `json:"port,omitempty"`
+	Username       string `json:"username,omitempty"`
+	Password       string `json:"password,omitempty"`
+	PasswordEnv    string `json:"password_env,omitempty"`
 }
 
 type accountSwitchRequest struct {
+	Confirm       bool   `json:"confirm"`
 	Target        string `json:"target"`
 	ApplyIDE      bool   `json:"apply_ide"`
 	ApplyAppCLI   bool   `json:"apply_app_cli"`
@@ -67,6 +72,7 @@ type accountMetaRequest struct {
 }
 
 type quotaRefreshRequest struct {
+	All                bool   `json:"all,omitempty"`
 	Target             string `json:"target,omitempty"`
 	Enabled            *bool  `json:"enabled,omitempty"`
 	ActiveSeconds      *int   `json:"active_seconds,omitempty"`
@@ -76,15 +82,16 @@ type quotaRefreshRequest struct {
 }
 
 type outboundProxyRequest struct {
-	Mode        string `json:"mode,omitempty"`
-	Protocol    string `json:"protocol,omitempty"`
-	Host        string `json:"host,omitempty"`
-	Port        int    `json:"port,omitempty"`
-	Fallback    *bool  `json:"fallback_to_direct,omitempty"`
-	Username    string `json:"username,omitempty"`
-	Password    string `json:"password,omitempty"`
-	PasswordEnv string `json:"password_env,omitempty"`
-	ClearAuth   bool   `json:"clear_auth"`
+	TestBeforeSave bool   `json:"test_before_save,omitempty"`
+	Mode           string `json:"mode,omitempty"`
+	Protocol       string `json:"protocol,omitempty"`
+	Host           string `json:"host,omitempty"`
+	Port           int    `json:"port,omitempty"`
+	Fallback       *bool  `json:"fallback_to_direct,omitempty"`
+	Username       string `json:"username,omitempty"`
+	Password       string `json:"password,omitempty"`
+	PasswordEnv    string `json:"password_env,omitempty"`
+	ClearAuth      bool   `json:"clear_auth"`
 }
 
 type settingsRequest struct {
@@ -100,6 +107,8 @@ type settingsRequest struct {
 }
 
 type subagentPolicyRequest struct {
+	Role      string                    `json:"role,omitempty"`
+	Remove    bool                      `json:"remove,omitempty"`
 	Mode      *string                   `json:"mode,omitempty"`
 	ModelID   *string                   `json:"model_id,omitempty"`
 	RoleRules *[]model.SubagentRoleRule `json:"role_rules,omitempty"`
@@ -118,10 +127,11 @@ type hostPathRequest struct {
 
 type officialModelsRequest struct {
 	ModelIDs []string `json:"model_ids"`
-	Enable   bool     `json:"enable"`
+	Enable   *bool    `json:"enable"`
 }
 
 type issueDraftRequest struct {
+	ID    string `json:"id,omitempty"`
 	Title string `json:"title"`
 	Body  string `json:"body"`
 	Repo  string `json:"repo,omitempty"`
@@ -152,13 +162,14 @@ type hostClearRequest struct {
 }
 
 type enableHUDRequest struct {
-	Host          string  `json:"host"`
-	OptimizeModel *string `json:"optimize_model,omitempty"`
-	PetSize       *int    `json:"pet_size,omitempty"`
-	PetSpeed      *int    `json:"pet_speed,omitempty"`
-	PetStages     *[]int  `json:"pet_stages,omitempty"`
-	ShowPet       *bool   `json:"show_pet,omitempty"`
-	ResetPet      bool    `json:"reset_pet,omitempty"`
+	Host            string  `json:"host"`
+	OptimizeModel   *string `json:"optimize_model,omitempty"`
+	PetSize         *int    `json:"pet_size,omitempty"`
+	PetSpeed        *int    `json:"pet_speed,omitempty"`
+	PetStages       *[]int  `json:"pet_stages,omitempty"`
+	ShowPet         *bool   `json:"show_pet,omitempty"`
+	ResetPet        bool    `json:"reset_pet,omitempty"`
+	ShowFileActions *bool   `json:"show_file_actions,omitempty"`
 }
 
 type experimentsRequest struct {
@@ -169,8 +180,9 @@ type experimentsRequest struct {
 }
 
 type testModelRequest struct {
-	Target     string `json:"target"`
-	CheckTools bool   `json:"check_tools"`
+	Target          string `json:"target"`
+	CheckTools      bool   `json:"check_tools"`
+	ToolProbeStream bool   `json:"tool_probe_stream,omitempty"`
 }
 
 type toggleBindingRequest struct {

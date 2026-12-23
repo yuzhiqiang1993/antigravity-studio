@@ -12,10 +12,11 @@ type controlResponse interface {
 	pingResponse | accountsResponse | hostToggleResponse | hostControlResponse | clearKeyResponse |
 		hudResponse | experimentsResponse | themesListResponse | themeApplyResponse | themeUninstallResponse |
 		themeInstallResponse | model.ControlStatusSnapshot | model.ControlDoctorReport |
-		model.ControlOAuthStatus | model.AccountPoolRelayConfig | model.OutboundProxyConfig |
-		model.ControlAccountSummary | *model.OutboundProxyTestResult | *model.AccountSwitchReport |
+		model.ControlOAuthStatus | model.AccountPoolRelayConfig | outboundSummary |
+		model.ControlAccountSummary | *model.OutboundProxyTestResult | accountSwitchSummary |
 		model.ComposerHUDConfig | model.SubagentModelPolicy | model.PolicyGuardianModelPolicy |
-		service.ControlQuotaRefreshResult |
+		service.ControlQuotaRefreshResult | settingsSummary | failureResponse | modelsListResponse |
+		usageResponse | sessionsResponse | accountCheckResponse | handoffResponse | maintenanceResponse | verifyResponse |
 		[]model.ControlHostSummary |
 		[]model.ControlBYOKProviderSummary | *model.ControlBYOKUpsertResult | *model.TestModelResult |
 		model.ThemeValidationReport | model.ThemePackActionResult | model.ThemeExportToAppResult |
@@ -28,12 +29,39 @@ func responseData[T controlResponse](value T) json.RawMessage {
 	return raw
 }
 
+type accountSwitchSummary struct {
+	OverallStatus         model.AccountSwitchOverallStatus `json:"overallStatus"`
+	PrimaryAccountUpdated bool                             `json:"primaryAccountUpdated"`
+	TargetEmail           string                           `json:"targetEmail"`
+	Targets               map[string]switchTargetSummary   `json:"targets"`
+}
+
+type switchTargetSummary struct {
+	Status             model.AccountSwitchTargetStatus `json:"status"`
+	RollbackIncomplete bool                            `json:"rollback_incomplete,omitempty"`
+}
+
+type outboundSummary struct {
+	Mode             string `json:"mode"`
+	Protocol         string `json:"protocol"`
+	Host             string `json:"host"`
+	Port             int    `json:"port"`
+	HasAuth          bool   `json:"has_auth"`
+	FallbackToDirect bool   `json:"fallback_to_direct"`
+}
+
 type issueDraftResponse struct {
+	Title     string `json:"title"`
+	Body      string `json:"body"`
 	URL       string `json:"url"`
 	IssuesURL string `json:"issues_url"`
 }
 
+// 旧版本会忽略新的写入条件，不能只按产品版本判断是否支持。
+const controlProtocol = 2
+
 type pingResponse struct {
+	Protocol  int    `json:"control_protocol"`
 	Product   string `json:"product"`
 	Version   string `json:"version"`
 	ProxyPort int    `json:"proxy_port"`
@@ -66,6 +94,7 @@ type officialModelsResponse struct {
 }
 
 type hudResponse struct {
+	Pet            *hudPetSummary          `json:"pet,omitempty"`
 	Config         model.ComposerHUDConfig `json:"config"`
 	Hosts          []model.HostCDPStatus   `json:"hosts"`
 	PendingRestart *[]string               `json:"pending_restart_hosts,omitempty"`

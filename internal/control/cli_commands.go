@@ -44,7 +44,7 @@ func (c *cliContext) cmdDoctor(args []string) int {
 
 func (c *cliContext) cmdAccount(args []string) int {
 	if len(args) == 0 || isHelpToken(args[0]) {
-		fmt.Fprintln(c.stdout, "用法: studioctl account <list|login|login-status|submit-code|cancel-login|pool|proxy|switch|meta|quota|delete> [参数]")
+		fmt.Fprintln(c.stdout, "用法: studioctl account <list|check|login|login-status|submit-code|cancel-login|pool|proxy|switch|meta|quota|delete> [参数]")
 		return 0
 	}
 	sub := strings.ToLower(args[0])
@@ -63,6 +63,8 @@ func (c *cliContext) cmdAccount(args []string) int {
 		return postAndEmit(c, pathAccountsLoginSubmit, codeRequest{Input: rest[0]})
 	case "cancel-login":
 		return c.callAndEmit(http.MethodPost, pathAccountsLoginCancel, nil)
+	case "check":
+		return c.cmdAccountCheck(rest)
 	case "pool":
 		return c.cmdAccountPool(rest)
 	case "proxy":
@@ -101,7 +103,8 @@ func (c *cliContext) cmdAccountPool(args []string) int {
 	strategy := fs.String("strategy", "", "调度策略: FAILOVER_RELAY | RESET_FIRST | STICKY_SESSION | ROUND_ROBIN")
 	minPercent := fs.Int("min-percent", -1, "换号剩余额度门槛 (1~100)")
 	cooldown := fs.Int("cooldown", -1, "429 冷却秒数")
-	exclude := fs.String("exclude", "", "排除出账号池的账号 ID 或邮箱，逗号分隔，会替换现有排除名单")
+	exclude := fs.String("exclude", "", "追加排除的账号 ID 或邮箱，逗号分隔")
+	replace := fs.String("replace-excluded", "", "明确替换整个排除名单，空字符串清空")
 	include := fs.String("include", "", "从排除名单恢复的账号 ID 或邮箱，逗号分隔")
 	if err := fs.Parse(args); err != nil {
 		return c.emitFlagError(err)
@@ -124,12 +127,24 @@ func (c *cliContext) cmdAccountPool(args []string) int {
 	if *cooldown >= 0 {
 		payload.RateLimitCooldownSeconds = cooldown
 	}
-	excluded, err := c.resolvePoolExclusions(*exclude, *include)
-	if err != nil {
-		return c.emitArgError(err.Error())
-	}
-	if excluded != nil {
-		payload.ExcludedAccountIDs = &excluded
+	invalid := fs.NArg() != 0
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "replace-excluded":
+			ids := splitComma(*replace)
+			payload.ExcludedAccountIDs = &ids
+			payload.ReplaceExcluded = true
+			invalid = invalid || (*replace != "" && len(ids) == 0)
+		case "exclude":
+			payload.Exclude = splitComma(*exclude)
+			invalid = invalid || len(payload.Exclude) == 0
+		case "include":
+			payload.Include = splitComma(*include)
+			invalid = invalid || len(payload.Include) == 0
+		}
+	})
+	if invalid {
+		return c.emitArgError("请指定账号，多个账号用逗号分隔。清空请传 --replace-excluded ''")
 	}
 	return postAndEmit(c, pathAccountsPool, payload)
 }
@@ -141,9 +156,7 @@ func (c *cliContext) cmdAccountDelete(args []string) int {
 	if err := fs.Parse(flags); err != nil {
 		return c.emitFlagError(err)
 	}
-	if target == "" && fs.NArg() > 0 {
-		target = fs.Arg(0)
-	}
+	target = singleTarget(target, fs.Args())
 	if target == "" {
 		return c.emitArgError("用法: studioctl account delete <id_or_email> --confirm")
 	}
@@ -169,18 +182,15 @@ func (c *cliContext) cmdHost(args []string) int {
 			path += "?fresh=true"
 		}
 		return c.callAndEmit(http.MethodGet, path, nil)
-	case "connect":
-		host := "all"
-		if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
-			host = rest[0]
+	case "connect", "disconnect":
+		if len(rest) != 1 || strings.HasPrefix(rest[0], "-") || strings.TrimSpace(rest[0]) == "" {
+			return c.emitArgError("请指定一个客户端 app / ide / vscode / cli，全部客户端请显式指定 all")
 		}
-		return postAndEmit(c, pathHostsConnect, hostRequest{Host: host})
-	case "disconnect":
-		host := "all"
-		if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
-			host = rest[0]
+		path := pathHostsConnect
+		if sub == "disconnect" {
+			path = pathHostsDisconnect
 		}
-		return postAndEmit(c, pathHostsDisconnect, hostRequest{Host: host})
+		return postAndEmit(c, path, hostRequest{Host: rest[0]})
 	case "start", "restart", "stop":
 		return c.cmdHostControl(sub, rest)
 	case "clear-local-key":
@@ -198,9 +208,7 @@ func (c *cliContext) cmdHostControl(action string, args []string) int {
 	if err := fs.Parse(flags); err != nil {
 		return c.emitFlagError(err)
 	}
-	if target == "" && fs.NArg() > 0 {
-		target = fs.Arg(0)
-	}
+	target = singleTarget(target, fs.Args())
 	if target == "" {
 		return c.emitArgError(fmt.Sprintf("用法: studioctl host %s <app|ide|vscode> [--confirm]", action))
 	}
@@ -214,18 +222,16 @@ func (c *cliContext) cmdHostClearLocalKey(args []string) int {
 	if err := fs.Parse(flags); err != nil {
 		return c.emitFlagError(err)
 	}
-	if target == "" && fs.NArg() > 0 {
-		target = fs.Arg(0)
-	}
+	target = singleTarget(target, fs.Args())
 	if target == "" {
-		target = "app"
+		return c.emitArgError("用法: studioctl host clear-local-key app --confirm")
 	}
 	return postAndEmit(c, pathHostsClearLocalKey, hostClearRequest{Host: target, Confirm: *confirm})
 }
 
 func (c *cliContext) cmdHUD(args []string) int {
 	if len(args) == 0 || isHelpToken(args[0]) {
-		fmt.Fprintln(c.stdout, "用法: studioctl hud <status|enable|disable|tune> [--host all|app|ide|vscode]")
+		fmt.Fprintln(c.stdout, "用法: studioctl hud <status|enable|disable|tune> （启停需 --host all|app|ide|vscode）")
 		return 0
 	}
 	sub := strings.ToLower(args[0])
@@ -235,10 +241,13 @@ func (c *cliContext) cmdHUD(args []string) int {
 		return c.callAndEmit(http.MethodGet, pathHUD, nil)
 	case "enable":
 		fs := newQuietFlagSet("hud enable")
-		host := fs.String("host", "all", "目标宿主 (all|app|ide|vscode)")
+		host := fs.String("host", "", "目标宿主 (all|app|ide|vscode)")
 		optModel := fs.String("optimize-model", "", "可选：提示词优化使用的模型 ID")
 		if err := fs.Parse(rest); err != nil {
 			return c.emitFlagError(err)
+		}
+		if fs.NArg() != 0 || strings.TrimSpace(*host) == "" {
+			return c.emitArgError("请用 --host 指定 app / ide / vscode，全部客户端请指定 all")
 		}
 		payload := enableHUDRequest{Host: *host}
 		if strings.TrimSpace(*optModel) != "" {
@@ -247,9 +256,12 @@ func (c *cliContext) cmdHUD(args []string) int {
 		return postAndEmit(c, pathHUDEnable, payload)
 	case "disable":
 		fs := newQuietFlagSet("hud disable")
-		host := fs.String("host", "all", "目标宿主 (all|app|ide|vscode)")
+		host := fs.String("host", "", "目标宿主 (all|app|ide|vscode)")
 		if err := fs.Parse(rest); err != nil {
 			return c.emitFlagError(err)
+		}
+		if fs.NArg() != 0 || strings.TrimSpace(*host) == "" {
+			return c.emitArgError("请用 --host 指定 app / ide / vscode，全部客户端请指定 all")
 		}
 		return postAndEmit(c, pathHUDDisable, hostRequest{Host: *host})
 	case "tune":
@@ -267,10 +279,24 @@ func (c *cliContext) cmdHUDTune(args []string) int {
 	show := fs.Bool("show", false, "显示宠物")
 	hide := fs.Bool("hide", false, "隐藏宠物")
 	reset := fs.Bool("reset", false, "恢复宠物大小、速度和阶段默认值")
+	files := fs.Bool("file-actions", false, "显示文件操作按钮，传 --file-actions=false 隐藏")
 	if err := fs.Parse(args); err != nil {
 		return c.emitFlagError(err)
 	}
+	if fs.NArg() != 0 {
+		return c.emitArgError("HUD 调节参数格式无效，请用 --size、--speed 等选项")
+	}
 	req := enableHUDRequest{ResetPet: *reset}
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "file-actions":
+			req.ShowFileActions = files
+		case "size":
+			req.PetSize = size
+		case "speed":
+			req.PetSpeed = speed
+		}
+	})
 	if *show && *hide {
 		return c.emitArgError("--show 与 --hide 不能同时指定")
 	}
@@ -279,21 +305,15 @@ func (c *cliContext) cmdHUDTune(args []string) int {
 	} else if *hide {
 		req.ShowPet = new(false)
 	}
-	if *size >= 0 {
-		req.PetSize = size
-	}
-	if *speed >= 0 {
-		req.PetSpeed = speed
-	}
 	if strings.TrimSpace(*stages) != "" {
 		if strings.EqualFold(strings.TrimSpace(*stages), "default") {
 			empty := []int{}
 			req.PetStages = &empty
 		} else {
-			values := splitComma(*stages)
+			values := strings.Split(*stages, ",")
 			parsed := make([]int, 0, len(values))
 			for _, value := range values {
-				n, err := strconv.Atoi(value)
+				n, err := strconv.Atoi(strings.TrimSpace(value))
 				if err != nil {
 					return c.emitArgError("阶段分界必须是整数，例如 30,70")
 				}
@@ -376,4 +396,15 @@ func splitLeadingPositional(args []string) (string, []string) {
 		return args[0], args[1:]
 	}
 	return "", args
+}
+
+// 兼容目标写在选项前或最后，拒绝多个目标及未解析的尾随参数。
+func singleTarget(first string, rest []string) string {
+	if first == "" && len(rest) == 1 {
+		return strings.TrimSpace(rest[0])
+	}
+	if len(rest) != 0 {
+		return ""
+	}
+	return strings.TrimSpace(first)
 }

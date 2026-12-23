@@ -212,11 +212,15 @@ func (s *Service) UpdateAccountUltraTier(id string, ultraTier string) error {
 
 // UpdateAccountProxyConfig 更新单个账号的专属出站代理配置
 func (s *Service) UpdateAccountProxyConfig(id string, proxyConfig *model.AccountProxyConfig) error {
+	return s.UpdateAccountProxyConfigIfCurrent(id, proxyConfig, nil)
+}
+
+func (s *Service) UpdateAccountProxyConfigIfCurrent(id string, proxyConfig *model.AccountProxyConfig, before *model.AccountInfo) error {
 	normalized, err := network.NormalizeAccountProxyConfig(proxyConfig, s.GatewayPort())
 	if err != nil {
 		return err
 	}
-	if err := s.Accounts.UpdateAccountProxyConfig(id, normalized); err != nil {
+	if err := s.Accounts.UpdateAccountProxyConfigIfCurrent(id, normalized, before); err != nil {
 		return err
 	}
 	s.pruneClients()

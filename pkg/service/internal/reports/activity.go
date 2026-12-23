@@ -25,6 +25,9 @@ func (s *Usage) GetRecentLogs(limit int) ([]model.ActivityLog, error) {
 
 // GetActivityLogs 结构化分页查询调用日志（支持时间范围与六个维度过滤）。
 func (s *Usage) GetActivityLogs(query *model.ActivityQuery) (*model.ActivityPage, error) {
+	if s.Activity == nil {
+		return nil, fmt.Errorf("活动存储未初始化")
+	}
 	if query == nil {
 		query = &model.ActivityQuery{Page: 1, PageSize: 20}
 	}

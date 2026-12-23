@@ -191,7 +191,7 @@ func discoverBYOKCatalogIfNeeded(
 	// 当请求 auto_fetch 或显式传入模型且希望自动补齐上下文窗口元数据时尝试拉取目录；失败不阻断显式模型保存。
 	res := s.FetchProviderModels(provider)
 	if res.ErrorMessage != "" {
-		return nil, 0, res.ErrorMessage
+		return nil, 0, "未能拉取上游模型目录，请核对地址和授权"
 	}
 	byID := make(map[string]model.DiscoveredModelInfo, len(res.Models))
 	for _, m := range res.Models {
@@ -406,18 +406,19 @@ func runQuickBYOKConnectionTests(
 		}
 	}
 	if len(bindingIDs) == 0 {
-		res, _ := s.TestModelConnection(model.TestModelRequest{ModelID: providerID})
-		if res != nil {
-			return []model.ModelTestResult{*res}
+		res, err := s.TestModelConnection(model.TestModelRequest{ModelID: providerID})
+		if err != nil {
+			res = nil
 		}
-		return nil
+		return []model.ModelTestResult{model.ControlModelTestSummary(res, "")}
 	}
 	out := make([]model.ModelTestResult, 0, len(bindingIDs))
 	for _, id := range bindingIDs {
-		res, _ := s.TestModelConnection(model.TestModelRequest{BindingID: id})
-		if res != nil {
-			out = append(out, *res)
+		res, err := s.TestModelConnection(model.TestModelRequest{BindingID: id})
+		if err != nil {
+			res = nil
 		}
+		out = append(out, model.ControlModelTestSummary(res, id))
 	}
 	return out
 }

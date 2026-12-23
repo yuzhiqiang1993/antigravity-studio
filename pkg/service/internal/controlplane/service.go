@@ -47,7 +47,6 @@ type API interface {
 	ToggleOfficialModelGroup(modelIDs []string, enable bool) error
 	TogglePinAccount(id string) error
 	UpdateAccountNote(id string, note string) error
-	UpdateAccountProxyConfig(id string, proxyConfig *model.AccountProxyConfig) error
 	UpdateAccountTags(id string, tags []string, note string) error
 	UpdateAccountUltraTier(id string, ultraTier string) error
 	UpdateAiTitleModel(modelID string) error
@@ -65,16 +64,17 @@ type Hooks struct {
 
 type Service struct {
 	API
-	Paths          *store.AppDataPaths
-	Accounts       *store.AccountStore
-	Activity       *store.ActivityStore
-	Config         *store.ConfigStore
-	Clients        *network.Registry
-	OAuth          *OAuthState
-	Tasks          *lifecycle.Group
-	GatewayPort    func() int
-	GatewayRunning func() bool
-	Hooks          func() Hooks
-	UpdateConfig   func(func(*model.AppConfig) error) (model.AppConfig, error)
-	EmitAction     func(string, string, string)
+	Paths            *store.AppDataPaths
+	Accounts         *store.AccountStore
+	Activity         *store.ActivityStore
+	Config           *store.ConfigStore
+	Clients          *network.Registry
+	OAuth            *OAuthState
+	Tasks            *lifecycle.Group
+	GatewayPort      func() int
+	GatewayRunning   func() bool
+	Hooks            func() Hooks
+	UpdateConfig     func(func(*model.AppConfig) error) (model.AppConfig, error)
+	SaveAccountProxy func(string, *model.AccountProxyConfig, *model.AccountInfo) error
+	EmitAction       func(string, string, string)
 }

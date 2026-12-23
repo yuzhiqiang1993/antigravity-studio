@@ -25,6 +25,7 @@ const maxControlBodyBytes = 2 << 20
 // Server 提供仅供本机持有 0600 令牌文件客户端访问的受控管理接口。
 // 独立于 8321 模型网关端口，严禁任何浏览器 Origin 访问。
 type Server struct {
+	handoffs      []handoffReceipt
 	mu            sync.RWMutex
 	studioService *service.StudioService
 	statePath     string
@@ -191,6 +192,17 @@ func (s *Server) buildMux() *http.ServeMux {
 	mux.HandleFunc("GET "+pathPing, s.handlePing)
 	mux.HandleFunc("GET "+pathStatus, s.handleStatus)
 	mux.HandleFunc("GET "+pathDoctor, s.handleDoctor)
+	mux.HandleFunc("GET "+pathFailure, s.handleFailure)
+	mux.HandleFunc("GET "+pathSessionProjects, s.handleSessionProjects)
+	mux.HandleFunc("POST "+pathSessionHandoff, s.handleSessionHandoff)
+	mux.HandleFunc("POST "+pathMaintenance, s.handleMaintenance)
+	mux.HandleFunc("GET "+pathVerify, s.handleVerify)
+	mux.HandleFunc("GET "+pathSettings, s.handleSettingsGet)
+	mux.HandleFunc("GET "+pathModelsList, s.handleModelsList)
+	mux.HandleFunc("GET "+pathUsage, s.handleUsage)
+	mux.HandleFunc("GET "+pathSessions, s.handleSessions)
+	mux.HandleFunc("POST "+pathSessionSet, s.handleSessionSet)
+	mux.HandleFunc("POST "+pathAccountCheck, s.handleAccountCheck)
 
 	mux.HandleFunc("GET "+pathAccounts, s.handleAccountsList)
 	mux.HandleFunc("POST "+pathAccountsLogin, s.handleAccountLoginStart)

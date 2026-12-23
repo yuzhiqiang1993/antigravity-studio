@@ -2,6 +2,8 @@ package controlplane
 
 import (
 	"fmt"
+	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -81,8 +83,8 @@ func controlProxySummary(cfg *model.AccountProxyConfig) *model.ControlAccountPro
 func fillControlQuotaSummary(item *model.ControlAccountSummary, snap model.AccountQuotaSnapshot) {
 	if snap.IsForbidden {
 		item.QuotaError = "account_forbidden"
-	} else if snap.IsError && snap.ErrorMessage != nil {
-		item.QuotaError = strings.TrimSpace(*snap.ErrorMessage)
+	} else if snap.IsError {
+		item.QuotaError = "quota_refresh_failed"
 	}
 	for _, group := range snap.Groups {
 		if group.BucketMatchesScope("gemini") {
@@ -149,7 +151,7 @@ func BuildControlHosts(s *Service, fresh bool) []model.ControlHostSummary {
 			item.ActiveEmail = strings.TrimSpace(*h.ActiveEmail)
 		}
 		if h.ExternalEndpoint != nil {
-			item.ExternalEndpoint = strings.TrimSpace(*h.ExternalEndpoint)
+			item.ExternalEndpoint = controlEndpoint(*h.ExternalEndpoint)
 		}
 		if model.NormalizeCoreHostType(h.Type) == model.HostTypeCLI {
 			if port > 0 && port != model.DefaultGoProxyPort {
@@ -222,7 +224,7 @@ func toControlBYOKProviderSummary(p model.Provider, models []model.ControlBYOKMo
 		ID:                 p.ID,
 		Name:               p.Name,
 		Protocol:           p.Protocol,
-		BaseURL:            p.BaseURL,
+		BaseURL:            controlEndpoint(p.BaseURL),
 		Enabled:            p.Enabled,
 		HasAPIKey:          apiKey != "",
 		APIKeyMask:         maskSecretTail(apiKey),
@@ -231,6 +233,18 @@ func toControlBYOKProviderSummary(p model.Provider, models []model.ControlBYOKMo
 		GCPLocation:        model.StringOrEmpty(p.GCPLocation),
 		Models:             models,
 	}
+}
+
+// 自定义端点可能把认证放在 URL 的用户信息、查询、路径或片段中。
+func controlEndpoint(raw string) string {
+	if strings.TrimSpace(raw) == "" {
+		return ""
+	}
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return "[已隐藏]"
+	}
+	return u.Scheme + "://" + u.Host
 }
 
 func maskSecretTail(raw string) string {
@@ -256,6 +270,7 @@ func BuildControlStatus(s *Service) model.ControlStatusSnapshot {
 	cdpStatuses, _ := s.GetHostCDPStatus()
 	hudCfg, _ := s.GetComposerConfig()
 	upstream := s.GetUpstreamHealth()
+	upstream.Message = ""
 
 	enabledBYOK := 0
 	for _, p := range providers {
@@ -331,7 +346,7 @@ func deriveControlStatusHints(snap model.ControlStatusSnapshot) ([]string, []str
 		}
 	}
 	if snap.UpstreamHealth.Status != "" && snap.UpstreamHealth.Status != model.UpstreamStatusHealthy {
-		warnings = append(warnings, fmt.Sprintf("上游节点状态异常 (%s): %s", snap.UpstreamHealth.Kind, snap.UpstreamHealth.Message))
+		warnings = append(warnings, fmt.Sprintf("上游节点状态异常 (%s)", snap.UpstreamHealth.Kind))
 		actions = append(actions, "运行 studioctl doctor --json 排查网络与节点健康")
 	}
 	return warnings, actions
@@ -348,6 +363,13 @@ func BuildControlDoctor(s *Service, hostType string) model.ControlDoctorReport {
 		CurrentNetwork:   s.ProbeCurrentNetwork(),
 		Hosts:            BuildControlHosts(s, true),
 	}
+	report.UpstreamHealth.Message = ""
+	report.NetworkDiagnosis.AIAdvice = ""
+	report.NetworkDiagnosis.Checks = slices.Clone(report.NetworkDiagnosis.Checks)
+	for i := range report.NetworkDiagnosis.Checks {
+		report.NetworkDiagnosis.Checks[i].Detail = ""
+	}
+	report.CurrentNetwork.AntigravityError, report.CurrentNetwork.GatewayDetail = "", ""
 	if verify, err := s.VerifyHostLaunchConfig(strings.TrimSpace(hostType)); err == nil {
 		report.LaunchVerification = verify
 	}
@@ -377,21 +399,11 @@ func recentFailedLogSummaries(s *Service, limit int) []model.ControlDoctorLogEnt
 			StatusCode:    row.StatusCode,
 			DurationMs:    row.DurationMs,
 			ErrorSource:   model.StringOrEmpty(row.ErrorSource),
-			ErrorMessage:  truncateDiagnosticText(model.StringOrEmpty(row.ErrorMessage), 240),
-			AccountEmail:  model.StringOrEmpty(row.RoutedAccountEmail),
 			ProviderName:  model.StringOrEmpty(row.ProviderName),
 			RouteDecision: model.StringOrEmpty(row.RoutingStrategy),
 		})
 	}
 	return out
-}
-
-func truncateDiagnosticText(text string, limit int) string {
-	trimmed := strings.TrimSpace(text)
-	if len(trimmed) <= limit {
-		return trimmed
-	}
-	return trimmed[:limit] + "..."
 }
 
 func summarizeDoctorIssues(report model.ControlDoctorReport) ([]string, []string) {
@@ -426,7 +438,7 @@ func ApplyControlRelayConfig(
 	strategy *string,
 	minPercent *int,
 	cooldownSec *int,
-	excludeIDs *[]string,
+	excludeIDs *[]string, exclude, include []string,
 ) (model.AccountPoolRelayConfig, error) {
 	if s == nil || s.Config == nil {
 		return model.AccountPoolRelayConfig{}, fmt.Errorf("配置存储未初始化")
@@ -445,8 +457,36 @@ func ApplyControlRelayConfig(
 	if cooldownSec != nil {
 		next.RateLimitCooldownSeconds = *cooldownSec
 	}
-	if excludeIDs != nil {
-		next.ExcludedAccountIDs = *excludeIDs
+	if excludeIDs != nil || len(exclude)+len(include) > 0 {
+		if (excludeIDs != nil && len(exclude)+len(include) > 0) || (len(exclude) > 0 && len(include) > 0) {
+			return next, fmt.Errorf("追加排除、恢复和替换名单每次只能选一种")
+		}
+		accounts := s.GetAccounts()
+		targets := append(exclude, include...)
+		if excludeIDs != nil {
+			targets = *excludeIDs
+		}
+		ids := model.NormalizeRelayAccountIDs(targets, accounts)
+		if len(targets) != 0 && len(ids) == 0 {
+			return next, fmt.Errorf("账号名单不能为空白")
+		}
+		known := make(map[string]bool, len(accounts))
+		for _, acc := range accounts {
+			known[acc.ID] = true
+		}
+		for _, id := range ids {
+			if !known[id] && !slices.Contains(next.ExcludedAccountIDs, id) {
+				return next, fmt.Errorf("找不到账号，请核对账号列表")
+			}
+		}
+		switch {
+		case excludeIDs != nil:
+			next.ExcludedAccountIDs = ids
+		case len(include) > 0:
+			next.ExcludedAccountIDs = slices.DeleteFunc(next.ExcludedAccountIDs, func(id string) bool { return slices.Contains(ids, id) })
+		default:
+			next.ExcludedAccountIDs = append(next.ExcludedAccountIDs, ids...)
+		}
 	}
 	if err := s.SetRelayConfig(next, cfg.ConfigRevision); err != nil {
 		return model.AccountPoolRelayConfig{}, err

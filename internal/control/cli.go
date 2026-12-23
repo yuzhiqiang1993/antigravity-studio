@@ -83,6 +83,16 @@ func RunCLI(args []string, stdout, stderr io.Writer, stdin io.Reader, clientOpts
 		return 0
 	case "status":
 		return cctx.cmdStatus(rest)
+	case "failure":
+		return cctx.cmdFailure(rest)
+	case "maintenance":
+		return cctx.cmdMaintenance(rest)
+	case "verify":
+		return cctx.cmdVerify(rest)
+	case "usage":
+		return cctx.cmdUsage(rest)
+	case "session":
+		return cctx.cmdSession(rest)
 	case "doctor":
 		return cctx.cmdDoctor(rest)
 	case "account", "accounts":
@@ -158,25 +168,39 @@ func printRootHelp(w io.Writer) {
 核心命令:
   status               查看网关、四个宿主、脱敏账号额度、BYOK 与 HUD 全局状态
   doctor               网络体检、启动链路校验与脱敏异常日志排障 [--host app|ide|vscode|cli]
+  failure              本机排查指定或最近的失败记录 [--id ID] [--host app|ide|vscode|cli] [--model ID]
+  issue                预览脱敏反馈，不会发布 [--id ID] 或 --title TEXT --body TEXT [--repo studio|themes]
+  verify               查指定客户端实际成功请求与脱敏执行账号 --host HOST [--model ID] [--since 毫秒]
+  maintenance          本机维护检查 [--storage | --preview-sync | --check-update | --open-update]
+  usage                用量、费用与时延 [--days 1|7|30] [--host HOST] [--model ID]
+  session projects     列出可接力的本机项目
+  session handoff <id> 预览跨端接力 --to app|cli [--project ID]，经同意再加 --confirm
+  session list         查找会话 [--query TEXT] [--host HOST] [--days N]
+  session set <id>     整理一条会话 --pin | --unpin | --title TEXT
   account              账号登录、查看额度与多账号池调度:
     list               列出脱敏账号与 5h/周额度
+    check <id|email>   核对账号与模型 [--model ID] [--sync-auth --confirm]
     login              启动 Google OAuth 登录 [--wait 120] [--no-browser]
     login-status       查询当前 OAuth 授权状态
     submit-code <url>  提交回调 URL 或授权码完成登录
     cancel-login       取消进行中的 OAuth 流程
-    pool set           配置账号池 [--enable|--disable] [--strategy ...] [--min-percent N] [--cooldown N] [--exclude a,b] [--include a,b]
-    proxy set          设置账号专属代理 <id|email> --protocol http|socks5 --host H --port N [--username U] [--password-env NAME|--password-stdin]
+    pool set           配置账号池 [--enable|--disable] [--strategy ...] [--min-percent N] [--cooldown N] [--exclude a,b | --include a,b | --replace-excluded a,b]
+    proxy set          设置账号专属代理 <id|email> [--test] --protocol http|socks5 --host H --port N [--username U] [--password-env NAME|--password-stdin]
     proxy clear        清除账号专属代理 <id|email>
     proxy test         探测账号专属代理，不保存
-    switch             切换账号 <id|email> [--ide] [--app] [--restart-ide] [--restart-app] [--restart-vscode]
+    switch             切换共享登录 <id|email> --confirm [--ide] [--app] [--restart-ide] [--restart-app] [--restart-vscode]
     meta               整理账号 <id|email> [--primary] [--pin|--unpin] [--tags a,b] [--note TEXT] [--tier 5x|20x|auto]
-    quota              刷新额度 [--target id|email] 或调整自动刷新 [--enable|--disable] [--active N] [--background N] [--idle|--no-idle]
+    quota              刷新额度 --target id|email 或 --all，或调整自动刷新 [--enable|--disable] [--active N] [--background N] [--idle|--no-idle]
     delete <id|email>  移除账号（需 --confirm）
   proxy                全局出站代理:
-    set                [--mode auto|direct|system|manual] [--protocol http|socks5] [--host H] [--port N] [--fallback|--no-fallback]
+    set                [--test] [--username U] [--password-env NAME|--password-stdin] [--clear-auth] [--mode auto|direct|system|manual] [--protocol http|socks5] [--host H] [--port N] [--fallback|--no-fallback]
     test               探测尚未保存的全局代理
-  settings             局部更新语言、AI 起名模型、子代理/审查策略、宿主路径和官方目录来源
+  settings get         查看起名、提示词优化、子代理、审查、目录、压缩、代理和刷新设置
+  settings             局部更新 [--title-model ID] [--hud-model ID] [--subagent-mode MODE --subagent-model ID]
+                       [--role research --subagent-mode MODE --subagent-model ID] [--role research --remove-rule]
+                       [--guardian-mode MODE --guardian-model ID] [--catalog-host HOST] [--catalog-account ID]
   models               官方模型启停与已有压缩阈值:
+    list               按显示名或 ID 核对本机模型目录 [--query NAME]
     official           --enable|--disable --id model1,model2
     compression        --target-type T --target-id ID [--enable|--disable] [--threshold N] [--clear]
   host                 四个宿主（app / ide / vscode / cli / all）中枢接入与控制:
@@ -186,11 +210,12 @@ func printRootHelp(w io.Writer) {
     start <host>       启动宿主（含启动前节点与目录预检，可传 --skip-preflight）
     restart <host>     重启宿主（需 --confirm，可传 --skip-preflight）
     stop <host>        关闭宿主（需 --confirm）
-    clear-local-key    清除宿主本地 Gemini API Key 冲突（需 --confirm）
+    clear-local-key app 清除 App 本地 Gemini API Key 冲突（需 --confirm）
   hud                  宿主界面增强 (Composer HUD):
     status             查看 HUD 配置与各端注入状态
-    enable             开启自动注入与调试端口 [--host all|app|ide|vscode] [--optimize-model <id>]
-    disable            关闭自动注入并卸载注入 [--host all|app|ide|vscode]
+    tune               仅调整偏好 [--size 75..150] [--speed 50..200] [--stages 30,70|default] [--show|--hide] [--reset] [--file-actions=false]
+    enable             开启自动注入与调试端口 --host all|app|ide|vscode [--optimize-model <id>]
+    disable            关闭自动注入并卸载注入 --host all|app|ide|vscode
   experiments          宿主实验标志覆写:
     get                查看当前覆写配置与拦截统计
     set                更新覆写 [--enable|--disable] [--flag key=true] [--remove key] [--replace]
@@ -198,7 +223,7 @@ func printRootHelp(w io.Writer) {
     presets            查看内置 30+ 服务商预设 ID、协议与默认地址
     list               查看已配置 BYOK 服务商与模型（API Key 自动脱敏）
     add                一键添加/更新服务商及模型（支持 --preset / --api-key-stdin / --api-key-env / --models / --auto-fetch / --test）
-    test <target>      测试指定 provider_id / binding_id / model_id [--tools]
+    test <target>      测试指定 provider_id / binding_id / model_id [--tools] [--stream]
     toggle <binding>   切换单个自定义模型启停
     remove <provider>  删除服务商及其模型（需 --confirm）
   theme                Studio 外观与 Antigravity 宿主主题管理（兼容 /theme 规范）:
