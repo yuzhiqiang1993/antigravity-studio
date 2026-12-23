@@ -59,8 +59,8 @@ func ReadHostActiveThemeState(configPath string) HostActiveThemeState {
 			state.ThemeMode = normalizeHostThemeMode(mode)
 		}
 	}
-	state.ActiveLightPreset = resolveActivePluginPreset(settings["pluginThemeLight"], settings["customThemeSeedsLight"])
-	state.ActiveDarkPreset = resolveActivePluginPreset(settings["pluginThemeDark"], settings["customThemeSeedsDark"])
+	state.ActiveLightPreset = resolveActivePluginPreset(settings["pluginThemeLight"])
+	state.ActiveDarkPreset = resolveActivePluginPreset(settings["pluginThemeDark"])
 	return state
 }
 
@@ -151,13 +151,13 @@ func ActivateHostThemePack(packDir, packID, preferredMode, configPath, appStorag
 		ConfigPath:  configPath,
 	}
 	if applyLight != nil {
-		if err := assignPluginThemeField(settings, "pluginThemeLight", "customThemeSeedsLight", applyLight.variant); err != nil {
+		if err := assignPluginThemeField(settings, "pluginThemeLight", applyLight.variant); err != nil {
 			return model.ThemeActivateHostResult{}, err
 		}
 		result.AppliedLightLabel = applyLight.variant.Label
 	}
 	if applyDark != nil {
-		if err := assignPluginThemeField(settings, "pluginThemeDark", "customThemeSeedsDark", applyDark.variant); err != nil {
+		if err := assignPluginThemeField(settings, "pluginThemeDark", applyDark.variant); err != nil {
 			return model.ThemeActivateHostResult{}, err
 		}
 		result.AppliedDarkLabel = applyDark.variant.Label
@@ -226,7 +226,7 @@ func pickActivatableVariants(variants []parsedVariant) (lightVar *parsedVariant,
 	return lightVar, darkVar
 }
 
-func assignPluginThemeField(settings map[string]json.RawMessage, pluginKey, customKey string, v model.ThemeVariant) error {
+func assignPluginThemeField(settings map[string]json.RawMessage, pluginKey string, v model.ThemeVariant) error {
 	entry := hostPluginThemeEntry{
 		Preset:                    strings.TrimSpace(v.Label),
 		Background:                strings.TrimSpace(v.Seeds.Background),
@@ -239,8 +239,8 @@ func assignPluginThemeField(settings map[string]json.RawMessage, pluginKey, cust
 	if err != nil {
 		return err
 	}
+	// 插件主题以 overlay 方式存放在 pluginThemeLight/Dark，保留 customThemeSeedsLight/Dark 以便禁用或卸载插件后恢复原常规主题。
 	settings[pluginKey] = raw
-	settings[customKey] = json.RawMessage("{}")
 	return nil
 }
 
@@ -331,15 +331,8 @@ func syncAppStorageThemeCache(appStoragePath, lightLabel, darkLabel string) {
 	_ = writeJSONObjectMapAtomically(appStoragePath, root)
 }
 
-func resolveActivePluginPreset(rawPlugin, rawCustom json.RawMessage) string {
-	pluginPreset := readPresetName(rawPlugin)
-	if pluginPreset == "" {
-		return ""
-	}
-	if customPreset := readPresetName(rawCustom); customPreset != "" && !strings.EqualFold(customPreset, pluginPreset) {
-		return ""
-	}
-	return pluginPreset
+func resolveActivePluginPreset(rawPlugin json.RawMessage) string {
+	return readPresetName(rawPlugin)
 }
 
 func readPresetName(raw json.RawMessage) string {
