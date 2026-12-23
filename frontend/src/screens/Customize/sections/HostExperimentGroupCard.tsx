@@ -8,7 +8,6 @@ import {
   ExternalLink,
   EyeOff,
   FileCode2,
-  FileDiff,
   FileText,
   FlaskConical,
   FolderInput,
@@ -18,7 +17,6 @@ import {
   Languages,
   MonitorSmartphone,
   MoveHorizontal,
-  Palette,
   Save,
   ScrollText,
   Search,
@@ -44,12 +42,10 @@ function renderExperimentIcon(icon: HostExperimentIconId, size = 16): React.Reac
   switch (icon) {
     case 'flask': return <FlaskConical size={size} />;
     case 'languages': return <Languages size={size} />;
-    case 'palette': return <Palette size={size} />;
     case 'cua': return <MonitorSmartphone size={size} />;
     case 'cookie': return <Cookie size={size} />;
     case 'terminal': return <TerminalSquare size={size} />;
     case 'folderTree': return <FolderTree size={size} />;
-    case 'fileDiff': return <FileDiff size={size} />;
     case 'activity': return <Activity size={size} />;
     case 'folderInput': return <FolderInput size={size} />;
     case 'inbox': return <Inbox size={size} />;

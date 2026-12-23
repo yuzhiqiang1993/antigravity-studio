@@ -7,12 +7,10 @@ type HostExperimentGroupId = 'featured' | 'workspace' | 'editing' | 'browserRemo
 export type HostExperimentIconId =
   | 'flask'
   | 'languages'
-  | 'palette'
   | 'cua'
   | 'cookie'
   | 'terminal'
   | 'folderTree'
-  | 'fileDiff'
   | 'activity'
   | 'folderInput'
   | 'inbox'
@@ -47,7 +45,7 @@ export interface HostExperimentGroup {
   items: readonly HostExperimentItem[];
 }
 
-/** 面向已接管代理的 Antigravity App（2.42+）的精选实验开关清单。 */
+/** 面向已接管代理的 Antigravity App（2.43+）的精选实验开关清单。 */
 export const HOST_EXPERIMENT_ITEMS: readonly HostExperimentItem[] = [
   // 常用推荐（4 项 2×2 对称置顶）
   {
@@ -67,14 +65,6 @@ export const HOST_EXPERIMENT_ITEMS: readonly HostExperimentItem[] = [
     descKey: 'settingsHostI18nDesc',
   },
   {
-    id: 'plugin-themes',
-    group: 'featured',
-    flags: ['enable-plugin-themes'],
-    icon: 'palette',
-    titleKey: 'settingsHostPluginThemesTitle',
-    descKey: 'settingsHostPluginThemesDesc',
-  },
-  {
     id: 'computer-use',
     group: 'featured',
     flags: ['enable-agy-hub-cua-macos', 'enable-agy-hub-cua-windows'],
@@ -83,8 +73,16 @@ export const HOST_EXPERIMENT_ITEMS: readonly HostExperimentItem[] = [
     descKey: 'settingsHostCuaDesc',
     requiresRestart: true,
   },
+  {
+    id: 'chrome-cookie-import',
+    group: 'featured',
+    flags: ['enable-browser-chrome-cookie-import'],
+    icon: 'cookie',
+    titleKey: 'settingsHostChromeCookieTitle',
+    descKey: 'settingsHostChromeCookieDesc',
+  },
 
-  // 界面与会话（8 项）
+  // 界面与会话（7 项）
   {
     id: 'bottom-terminal',
     group: 'workspace',
@@ -100,14 +98,6 @@ export const HOST_EXPERIMENT_ITEMS: readonly HostExperimentItem[] = [
     icon: 'folderTree',
     titleKey: 'settingsHostFileExplorerTitle',
     descKey: 'settingsHostFileExplorerDesc',
-  },
-  {
-    id: 'enhanced-file-viewer',
-    group: 'workspace',
-    flags: ['enable-enhanced-file-viewer'],
-    icon: 'fileDiff',
-    titleKey: 'settingsHostEnhancedFileViewerTitle',
-    descKey: 'settingsHostEnhancedFileViewerDesc',
   },
   {
     id: 'resource-manager',
@@ -128,7 +118,7 @@ export const HOST_EXPERIMENT_ITEMS: readonly HostExperimentItem[] = [
   {
     id: 'sidebar-inbox',
     group: 'workspace',
-    flags: ['enable-sidebar-inbox-mode', 'enable-sidebar-redesign'],
+    flags: ['enable-sidebar-inbox-mode'],
     icon: 'inbox',
     titleKey: 'settingsHostSidebarInboxTitle',
     descKey: 'settingsHostSidebarInboxDesc',
@@ -201,15 +191,7 @@ export const HOST_EXPERIMENT_ITEMS: readonly HostExperimentItem[] = [
     descKey: 'settingsHostHideUpgradePromptsDesc',
   },
 
-  // 浏览器与迁移（5 项）
-  {
-    id: 'chrome-cookie-import',
-    group: 'browserRemote',
-    flags: ['enable-browser-chrome-cookie-import'],
-    icon: 'cookie',
-    titleKey: 'settingsHostChromeCookieTitle',
-    descKey: 'settingsHostChromeCookieDesc',
-  },
+  // 浏览器与迁移（4 项）
   {
     id: 'browser-webmcp',
     group: 'browserRemote',
