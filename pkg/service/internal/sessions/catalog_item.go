@@ -77,12 +77,13 @@ func resolveSessionCandidate(
 	if custom.Workspace == "" {
 		workspaces = dedupeSessionPaths(append(workspaces, workspace))
 	}
-	title := sessionCandidateTitleWithAnnotation(candidate, custom, annotationTitle, annotationModMs, meta, brainDir)
+	title, fromContent := sessionCandidateTitleWithAnnotation(candidate, custom, annotationTitle, annotationModMs, meta, brainDir)
 	updated := sessionCandidateUpdatedAt(candidate, transcriptPath, dbFile, pbFile, brainDir)
 	source, hostDetail := resolveSessionSource(root, custom, id, vsCodeHelper)
 	item := model.SessionItem{
 		ID:                   id,
 		Title:                title,
+		TitleFromContent:     fromContent,
 		SourceType:           source,
 		StepCount:            stepCount,
 		ModelCallCount:       dbMeta.ModelCallCount,
@@ -142,7 +143,7 @@ func sessionCandidateTitleWithAnnotation(
 	annotationModMs int64,
 	meta *session.TranscriptMeta,
 	brainDir string,
-) string {
+) (string, bool) {
 	rowTitle := ""
 	if candidate.row != nil {
 		rowTitle = candidate.row.Title
@@ -151,16 +152,17 @@ func sessionCandidateTitleWithAnnotation(
 	if candidate.index != nil {
 		indexTitle = candidate.index.Title
 	}
-	title := model.FirstNonEmptyTrimmed(
-		selectSessionAuthoritativeTitle(custom, annotationTitle, annotationModMs, indexTitle, rowTitle),
-		sessionCLITitle(candidate),
-		transcriptMetaTitle(meta),
-		sessionRowTitle(candidate.row),
-	)
-	if title == "" {
-		title = model.FirstNonEmptyTrimmed(session.ReadTaskMarkdownTitle(brainDir), sessionDefaultTitlePrefix+shortSessionID(candidate.id))
+	if title := selectSessionAuthoritativeTitle(custom, annotationTitle, annotationModMs, indexTitle, rowTitle); title != "" {
+		return cleanSessionDisplayTitle(title), false
 	}
-	return cleanSessionDisplayTitle(title)
+	title := model.FirstNonEmptyTrimmed(sessionCLITitle(candidate), transcriptMetaTitle(meta), sessionRowTitle(candidate.row))
+	if title == "" {
+		title = session.ReadTaskMarkdownTitle(brainDir)
+	}
+	if title == "" {
+		return sessionDefaultTitlePrefix + shortSessionID(candidate.id), false
+	}
+	return cleanSessionDisplayTitle(title), true
 }
 
 func sessionCandidateWorkspace(candidate sessionCandidate, custom session.CustomMeta) (string, []string) {

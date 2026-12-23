@@ -435,12 +435,21 @@ func (s *AccountStore) UpdateClaudeStatuses(statuses map[string]model.ProviderSt
 	})
 }
 
-// UpdateAccountProxyConfig 更新账号专属代理配置（nil 表示恢复直连）。
+// UpdateAccountProxyConfig 更新账号专属代理配置（nil 表示恢复全局策略）。
 func (s *AccountStore) UpdateAccountProxyConfig(id string, proxyConfig *model.AccountProxyConfig) error {
+	return s.UpdateAccountProxyConfigIfCurrent(id, proxyConfig, nil)
+}
+
+// UpdateAccountProxyConfigIfCurrent 在同一次仓储变更中比对探测前的账号和代理，避免覆盖后来的编辑。
+func (s *AccountStore) UpdateAccountProxyConfigIfCurrent(id string, proxyConfig *model.AccountProxyConfig, before *model.AccountInfo) error {
 	return s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
 		idx := findAccountIndex(accounts, id, accountLookupByIDOrEmail)
 		if idx < 0 {
 			return nil, "", nil, false, fmt.Errorf("未找到账号: %s", id)
+		}
+		if before != nil && (accounts[idx].ID != before.ID || !strings.EqualFold(accounts[idx].Profile.Email, before.Profile.Email) ||
+			!reflect.DeepEqual(accounts[idx].ProxyConfig, before.ProxyConfig)) {
+			return nil, "", nil, false, fmt.Errorf("测试期间账号或代理已变更，请重新检查")
 		}
 		if reflect.DeepEqual(accounts[idx].ProxyConfig, proxyConfig) {
 			return nil, "", nil, false, nil

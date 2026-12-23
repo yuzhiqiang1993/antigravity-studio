@@ -68,16 +68,19 @@ func (c *Client) Do(ctx context.Context, method, path string, payload json.RawMe
 			Error:     err.Error(),
 			ErrorCode: "STUDIO_UNREACHABLE",
 			NextActions: []string{
-				"请先启动 Antigravity Studio，并在设置中确认「本地 AI 控制」开关处于开启状态",
+				"请打开 Antigravity Studio，在侧栏「AI 助手与指南」检查本机控制是否开启",
 			},
 		}, 0, err
 	}
 	env, statusCode, err := c.doWithState(ctx, state, method, path, payload)
 	if err == nil && statusCode == http.StatusUnauthorized {
 		// 令牌可能刚刚在设置页被轮换，重新读一次 control.json 后重试一次。
-		if refreshed, rErr := ReadStateFile(c.statePath); rErr == nil && refreshed.Token != state.Token {
-			return c.doWithState(ctx, refreshed, method, path, payload)
+		if refreshed, rErr := ReadStateFile(c.statePath); rErr == nil && refreshed.Token != state.Token && c.ping(ctx, refreshed) {
+			env, statusCode, err = c.doWithState(ctx, refreshed, method, path, payload)
 		}
+	}
+	if err != nil {
+		env = Envelope{ErrorCode: "CONTROL_INTERRUPTED", Error: "与 Studio 的连接中断，操作结果未知。请先读取当前状态，避免重复执行"}
 	}
 	return env, statusCode, err
 }
@@ -121,7 +124,14 @@ func (c *Client) ping(ctx context.Context, state *StateFile) bool {
 	pingCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
 	defer cancel()
 	env, code, err := c.doWithState(pingCtx, state, http.MethodGet, pathPing, nil)
-	return err == nil && code == http.StatusOK && env.OK
+	if err != nil || code != http.StatusOK || !env.OK {
+		return false
+	}
+	var info pingResponse
+	if json.Unmarshal(env.Data, &info) == nil {
+		state.protocol = info.Protocol
+	}
+	return true
 }
 
 func (c *Client) doWithState(
@@ -130,6 +140,9 @@ func (c *Client) doWithState(
 	method, path string,
 	payload json.RawMessage,
 ) (Envelope, int, error) {
+	if method == http.MethodPost && state.protocol < controlProtocol {
+		return incompatibleControl(), http.StatusUpgradeRequired, nil
+	}
 	var bodyReader io.Reader
 	if payload != nil {
 		bodyReader = bytes.NewReader(payload)
@@ -156,9 +169,12 @@ func (c *Client) doWithState(
 	}
 	var env Envelope
 	if err := json.Unmarshal(respBytes, &env); err != nil {
+		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed {
+			return incompatibleControl(), resp.StatusCode, nil
+		}
 		return Envelope{
 			OK:        false,
-			Error:     strings.TrimSpace(string(respBytes)),
+			Error:     "本机控制返回了无法解析的响应，请检查运行中的 Studio",
 			ErrorCode: "INVALID_RESPONSE",
 		}, resp.StatusCode, nil
 	}
@@ -172,4 +188,8 @@ func (c *Client) doWithState(
 		}
 	}
 	return env, resp.StatusCode, nil
+}
+
+func incompatibleControl() Envelope {
+	return Envelope{ErrorCode: "CONTROL_VERSION_MISMATCH", Error: "运行中的 Studio 不支持此操作。请更新并重新打开 Studio，在「AI 助手与指南」检查命令行工具后重连助手"}
 }

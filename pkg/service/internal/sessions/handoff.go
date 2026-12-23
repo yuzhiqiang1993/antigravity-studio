@@ -49,6 +49,9 @@ func (s *Service) HandoffSession(req model.SessionHandoffRequest) (*model.Sessio
 	targetCfg := resolveHandoffTargetConfig(req.Target, sharedDir, cliDir)
 	srcSummary := loadHandoffSourceSummary(srcRoot, sharedDir, sessionID)
 	targetProjectID, targetProjectName, targetFolders := resolveHandoffTargetProject(sharedDir, req.TargetProjectID, srcSummary)
+	if strings.TrimSpace(req.TargetProjectID) != "" && targetProjectID != strings.TrimSpace(req.TargetProjectID) {
+		return nil, fmt.Errorf("指定的接力项目已不可用，请重新选择")
+	}
 	title := resolveHandoffTitle(req.NewTitle, srcSummary)
 
 	newCID, newTID := uuid.NewString(), uuid.NewString()
@@ -106,12 +109,7 @@ func (s *Service) HandoffSession(req model.SessionHandoffRequest) (*model.Sessio
 	}
 	_ = session.WriteAnnotationTitleFile(targetCfg.rootDir, newCID, title, store.WriteFileAtomically)
 
-	delivered := 0
-	if req.Target == model.SessionHandoffTargetSharedApp && s.Hosts != nil && len(rawSummary) > 0 {
-		ctx, cancel := context.WithTimeout(s.Tasks.OperationContext(), sessionMutationTimeout)
-		delivered = sessionrpc.NewClient(s.Hosts.GetConnectRPCHandler()).BroadcastSessionSummaryUpdate(ctx, newCID, rawSummary)
-		cancel()
-	}
+	delivered := s.deliverHandoffSummary(req.Target, newCID, rawSummary)
 	s.State.ClearWorkspaceState()
 
 	res := &model.SessionHandoffResult{
@@ -127,6 +125,15 @@ func (s *Service) HandoffSession(req model.SessionHandoffRequest) (*model.Sessio
 		res.CLICommand = fmt.Sprintf("agy --conversation %s", newCID)
 	}
 	return res, nil
+}
+
+func (s *Service) deliverHandoffSummary(target, id string, raw []byte) int {
+	if target != model.SessionHandoffTargetSharedApp || s.Hosts == nil || len(raw) == 0 {
+		return 0
+	}
+	ctx, cancel := context.WithTimeout(s.Tasks.OperationContext(), sessionMutationTimeout)
+	defer cancel()
+	return sessionrpc.NewClient(s.Hosts.GetConnectRPCHandler()).BroadcastSessionSummaryUpdate(ctx, id, raw)
 }
 
 type handoffTargetConfig struct {
@@ -212,6 +219,7 @@ func resolveHandoffTargetProject(sharedDir, requestedProjectID string, srcSummar
 		if proj, ok := session.ResolveAppProjectByID(sharedDir, requestedProjectID); ok {
 			return proj.ProjectID, proj.ProjectName, proj.Folders
 		}
+		return "", "", nil
 	}
 	if pid := strings.TrimSpace(srcSummary.ProjectID); pid != "" && pid != "default-cli-project" && pid != "outside-of-project" {
 		if proj, ok := session.ResolveAppProjectByID(sharedDir, pid); ok {

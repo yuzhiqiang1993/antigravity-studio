@@ -2,6 +2,16 @@ package control
 
 // 本机 HTTP 服务、CLI 和 MCP 共用的控制面路由。
 const (
+	pathSessionProjects        = "/v1/sessions/projects"
+	pathSessionHandoff         = "/v1/sessions/handoff"
+	pathMaintenance            = "/v1/maintenance"
+	pathVerify                 = "/v1/verify"
+	pathFailure                = "/v1/failure"
+	pathModelsList             = "/v1/models"
+	pathAccountCheck           = "/v1/accounts/check"
+	pathUsage                  = "/v1/usage"
+	pathSessions               = "/v1/sessions"
+	pathSessionSet             = "/v1/sessions/set"
 	pathPing                   = "/v1/ping"
 	pathStatus                 = "/v1/status"
 	pathDoctor                 = "/v1/doctor"

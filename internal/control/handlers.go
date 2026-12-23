@@ -14,7 +14,7 @@ func (s *Server) handlePing(w http.ResponseWriter, _ *http.Request) {
 	info := s.studioService.GetAppInfo()
 	writeEnvelope(w, http.StatusOK, Envelope{
 		OK:   true,
-		Data: responseData(pingResponse{Product: "antigravity-studio", Version: info.Version, ProxyPort: info.ProxyPort, Running: info.IsProxyRunning}),
+		Data: responseData(pingResponse{Protocol: controlProtocol, Product: "antigravity-studio", Version: info.Version, ProxyPort: info.ProxyPort, Running: info.IsProxyRunning}),
 	})
 }
 
@@ -107,13 +107,24 @@ func (s *Server) handleAccountPoolSet(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求参数格式无效: "+err.Error())
 		return
 	}
+	// 旧版 CLI 的 --exclude 也只发整份名单，缺少明确替换标记时不能覆盖已有排除项。
+	if (req.ExcludedAccountIDs != nil) != req.ReplaceExcluded {
+		writeError(w, http.StatusBadRequest, "EXCLUSION_REPLACE_REQUIRED", "未更改账号池。请更新 studioctl 后用 --exclude 追加。替换整份名单用 --replace-excluded，MCP 需同时传 excluded_account_ids 和 replace_excluded=true")
+		return
+	}
+	if (req.Exclude != nil && len(req.Exclude) == 0) || (req.Include != nil && len(req.Include) == 0) ||
+		(req.Enabled == nil && req.CandidateMinPercent == nil && req.RateLimitCooldownSeconds == nil && req.ExcludedAccountIDs == nil &&
+			len(req.Exclude)+len(req.Include) == 0 && (req.Strategy == nil || strings.TrimSpace(*req.Strategy) == "")) {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请明确指定要调整的调度设置或账号名单")
+		return
+	}
 	next, err := service.ApplyControlRelayConfig(
 		s.studioService,
 		req.Enabled,
 		req.Strategy,
 		req.CandidateMinPercent,
 		req.RateLimitCooldownSeconds,
-		req.ExcludedAccountIDs,
+		req.ExcludedAccountIDs, req.Exclude, req.Include,
 	)
 	if err != nil {
 		code := "RELAY_CONFIG_ERROR"

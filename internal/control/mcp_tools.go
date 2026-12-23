@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -33,6 +34,7 @@ type mcpProperty struct {
 func mcpToolDefinitions() []mcpToolSpec {
 	defs := append(mcpCoreToolDefinitions(), mcpConfigToolDefinitions()...)
 	defs = append(defs, mcpSetupToolDefinitions()...)
+	defs = append(defs, mcpAssistanceTools()...)
 	return append(defs, mcpThemeToolDefinitions()...)
 }
 
@@ -75,20 +77,24 @@ func mcpCoreToolDefinitions() []mcpToolSpec {
 		},
 		{
 			Name:        "studio_account_pool_configure",
-			Description: "Enable/disable multi-account pool scheduling and update strategy (FAILOVER_RELAY | RESET_FIRST | STICKY_SESSION | ROUND_ROBIN), min quota threshold, or cooldown.",
+			Description: "Configure scheduling or membership. Use only one of exclude, include or excluded_account_ids per call. Prefer incremental changes.",
 			InputSchema: objectSchema(map[string]mcpProperty{
 				"enabled":                     propBool("Enable or disable multi-account relay scheduling"),
 				"strategy":                    propString("FAILOVER_RELAY | RESET_FIRST | STICKY_SESSION | ROUND_ROBIN"),
 				"candidate_min_percent":       propInt("Minimum remaining quota percent threshold (1-100)"),
 				"rate_limit_cooldown_seconds": propInt("Cooldown seconds after 429 rate limit"),
+				"exclude":                     stringList("Add these account IDs or emails to the exclusion list"),
+				"include":                     stringList("Remove only these account IDs or emails from the exclusion list"),
+				"excluded_account_ids":        stringList("Replace the entire exclusion list. An empty list clears it. Requires replace_excluded=true"),
+				"replace_excluded":            propBool("Set true only when the user explicitly requests replacing or clearing all exclusions"),
 			}),
 		},
 		{
 			Name:        "studio_host_connect",
 			Description: "Connect one or all Antigravity hosts (app | ide | vscode | cli | all) to the local Studio gateway. Does NOT restart running editors automatically.",
 			InputSchema: objectSchema(map[string]mcpProperty{
-				"host": propString("Target host: app | ide | vscode | cli | all (default all)"),
-			}),
+				"host": propString("Required target: app | ide | vscode | cli. Use all only for an explicit request covering all clients."),
+			}, "host"),
 		},
 	}
 }
@@ -99,8 +105,8 @@ func mcpConfigToolDefinitions() []mcpToolSpec {
 			Name:        "studio_host_disconnect",
 			Description: "Disconnect one or all Antigravity hosts and safely restore direct official connection using Studio ownership receipts.",
 			InputSchema: objectSchema(map[string]mcpProperty{
-				"host": propString("Target host: app | ide | vscode | cli | all (default all)"),
-			}),
+				"host": propString("Required target: app | ide | vscode | cli. Use all only for an explicit request covering all clients."),
+			}, "host"),
 		},
 		{
 			Name:        "studio_host_control",
@@ -117,15 +123,16 @@ func mcpConfigToolDefinitions() []mcpToolSpec {
 			Name:        "studio_hud_configure",
 			Description: "Enable or disable Composer HUD host UI enhancement (writes IDE/VS Code debug port config and hot-injects ready hosts).",
 			InputSchema: objectSchema(map[string]mcpProperty{
-				"enabled":        propBool("true to enable Composer HUD, false to disable"),
-				"host":           propString("Target host: all | app | ide | vscode (default all)"),
-				"optimize_model": propString("Optional model ID used by the HUD prompt optimizer"),
-				"pet_size":       propInt("Pet size percent, 75 to 150; 100 is default"),
-				"pet_speed":      propInt("Pet speed percent, 50 to 200; 100 is default"),
-				"pet_stages":     {Type: "array", Items: &mcpProperty{Type: "integer"}, Description: "Two increasing stage boundaries, for example 30 and 70"},
-				"show_pet":       propBool("Show or hide the composer pet"),
-				"reset_pet":      propBool("Restore pet size, speed, and stages to defaults"),
-			}, "enabled"),
+				"enabled":           propBool("true to enable Composer HUD, false to disable"),
+				"host":              propString("Required immediate target: app | ide | vscode | all. Automatic injection is shared across clients."),
+				"optimize_model":    propString("Optional model ID used by the HUD prompt optimizer"),
+				"pet_size":          propInt("Pet size percent, 75 to 150; 100 is default"),
+				"pet_speed":         propInt("Pet speed percent, 50 to 200; 100 is default"),
+				"pet_stages":        {Type: "array", Items: &mcpProperty{Type: "integer"}, Description: "Two increasing stage boundaries, for example 30 and 70"},
+				"show_file_actions": propBool("Show or hide the HUD file actions"),
+				"show_pet":          propBool("Show or hide the composer pet"),
+				"reset_pet":         propBool("Restore pet size, speed, and stages to defaults"),
+			}, "enabled", "host"),
 		},
 		{
 			Name:        "studio_experiments_set",
@@ -162,17 +169,18 @@ func mcpConfigToolDefinitions() []mcpToolSpec {
 				"auto_fetch":       propBool("Automatically fetch and bind models from provider catalog"),
 				"auto_fetch_limit": propInt("Max models to bind when auto_fetch=true (1-20)"),
 				"model_filter":     propString("Optional substring filter for auto_fetch"),
-				"test_connection":  propBool("Run connectivity test on bound models after saving"),
+				"replace_models":   propBool("Replace existing bindings only with explicit approval"),
+				"test_connection":  propBool("Test up to 3 bound models after saving. May incur charges, ask first."),
 			}),
 		},
 		{
 			Name:        "studio_byok_test",
-			Description: "Test connectivity (and optionally 2-turn tool calling) for a saved BYOK provider or model binding.",
+			Description: "Test a saved provider or model binding. This may incur charges, ask first.",
 			InputSchema: objectSchema(map[string]mcpProperty{
-				"target":      propString("provider_id, binding_id, or model_id"),
-				"check_tools": propBool("Run two-turn tool call probe on the custom model"),
+				"target":            propString("provider_id, binding_id, or model_id"),
+				"check_tools":       propBool("Run two-turn tool call probe on the custom model"),
+				"tool_probe_stream": propBool("Run both tool probe turns over a streaming connection. May incur charges."),
 			}, "target"),
-			Annotations: map[string]bool{"readOnlyHint": true},
 		},
 	}
 }
@@ -183,18 +191,17 @@ func mcpSetupToolDefinitions() []mcpToolSpec {
 		{Name: "studio_byok_remove", Description: "Delete a BYOK provider after the user confirms. Requires confirm=true.", InputSchema: objectSchema(map[string]mcpProperty{"provider_id": propString("Provider ID"), "confirm": propBool("Must be true after explicit user confirmation")}, "provider_id", "confirm"), Annotations: map[string]bool{"destructiveHint": true}},
 		{Name: "studio_account_login_cancel", Description: "Cancel the in-progress Google OAuth flow.", InputSchema: objectSchema(map[string]mcpProperty{})},
 		{Name: "studio_account_delete", Description: "Delete one account after explicit user confirmation. Requires confirm=true.", InputSchema: objectSchema(map[string]mcpProperty{"target": propString("Account ID or email"), "confirm": propBool("Must be true after explicit user confirmation")}, "target", "confirm"), Annotations: map[string]bool{"destructiveHint": true}},
-		{Name: "studio_account_proxy_set", Description: "Set or clear one account's dedicated HTTP/SOCKS5 proxy. Pass password_env instead of a raw password when possible. enabled=false clears it.", InputSchema: objectSchema(map[string]mcpProperty{"target": propString("Account ID or email"), "enabled": propBool("true to set, false to clear"), "protocol": propString("http or socks5"), "host": propString("Proxy host"), "port": propInt("Proxy port"), "username": propString("Optional proxy username"), "password": propString("Optional proxy password; prefer password_env"), "password_env": propString("Environment variable holding the proxy password")}, "target")},
-		{Name: "studio_account_proxy_test", Description: "Probe an account proxy without saving it.", InputSchema: objectSchema(map[string]mcpProperty{"target": propString("Account ID or email"), "protocol": propString("http or socks5"), "host": propString("Proxy host"), "port": propInt("Proxy port"), "username": propString("Optional username"), "password_env": propString("Environment variable holding the proxy password")}, "target", "host"), Annotations: map[string]bool{"readOnlyHint": true}},
-		{Name: "studio_account_switch", Description: "Switch an account onto IDE and/or App/CLI. Set restart flags only after the user agrees to restart running editors.", InputSchema: objectSchema(map[string]mcpProperty{"target": propString("Account ID or email"), "apply_ide": propBool("Switch IDE and VS Code"), "apply_app_cli": propBool("Switch App and CLI"), "restart_ide": propBool("Restart IDE after confirmation"), "restart_app": propBool("Restart App after confirmation"), "restart_vscode": propBool("Restart VS Code after confirmation")}, "target")},
+		{Name: "studio_account_proxy_set", Description: "Set a dedicated proxy. Use test_before_save=true to verify before saving. Explicit enabled=false clears it. Use a dedicated password_env, never paste a password.", InputSchema: objectSchema(proxyProperties(true), "target", "enabled")},
+		{Name: "studio_account_proxy_test", Description: "Test the saved dedicated proxy for this account, or an explicit candidate. Check session_verified before reporting success.", InputSchema: objectSchema(proxyProperties(true), "target"), Annotations: map[string]bool{"readOnlyHint": true}},
+		{Name: "studio_account_switch", Description: "Changing the shared login affects App, CLI and VS Code even for IDE. Confirm the scope first. Set restart flags only after the user agrees to restart running editors.", InputSchema: objectSchema(map[string]mcpProperty{"confirm": propBool("Confirm scope and any requested restarts with the user first"), "target": propString("Account ID or email"), "apply_ide": propBool("Include IDE and shared login"), "apply_app_cli": propBool("App, CLI and VS Code shared login"), "restart_ide": propBool("Restart IDE after confirmation"), "restart_app": propBool("Restart App after confirmation"), "restart_vscode": propBool("Restart VS Code after confirmation")}, "target", "confirm")},
 		{Name: "studio_account_meta", Description: "Update account pin, primary flag, tags, note, or Ultra tier (5x, 20x, or empty for auto).", InputSchema: objectSchema(map[string]mcpProperty{"target": propString("Account ID or email"), "primary": propBool("Set as primary"), "pinned": propBool("Pin or unpin"), "tags": {Type: "array", Items: &mcpProperty{Type: "string"}, Description: "Replacement tag list"}, "note": propString("Replacement note; empty clears"), "ultra_tier": propString("5x, 20x, or empty")}, "target")},
-		{Name: "studio_quota_refresh", Description: "Update quota auto-refresh settings and optionally refresh one account or all accounts now.", InputSchema: objectSchema(map[string]mcpProperty{"target": propString("Optional account ID or email; empty refreshes all when refresh_now=true"), "enabled": propBool("Enable automatic refresh"), "active_seconds": propInt("Active refresh interval"), "background_seconds": propInt("Idle refresh interval"), "idle_refresh_enabled": propBool("Refresh idle accounts"), "refresh_now": propBool("Fetch quotas immediately")})},
-		{Name: "studio_outbound_proxy_set", Description: "Update the global outbound proxy. Modes: auto, direct, system, manual.", InputSchema: objectSchema(map[string]mcpProperty{"mode": propString("auto | direct | system | manual"), "protocol": propString("http or socks5"), "host": propString("Manual proxy host"), "port": propInt("Manual proxy port"), "fallback_to_direct": propBool("Allow direct probe when proxy fails"), "username": propString("Optional username"), "password_env": propString("Environment variable holding the password"), "clear_auth": propBool("Remove saved proxy auth")})},
-		{Name: "studio_outbound_proxy_test", Description: "Probe an outbound proxy configuration without saving it.", InputSchema: objectSchema(map[string]mcpProperty{"mode": propString("auto | direct | system | manual"), "protocol": propString("http or socks5"), "host": propString("Manual proxy host"), "port": propInt("Manual proxy port"), "password_env": propString("Environment variable holding the password")}), Annotations: map[string]bool{"readOnlyHint": true}},
-		{Name: "studio_settings", Description: "Update language, AI title model, HUD optimizer model, subagent policy, guardian policy, a custom host path, or the official catalog source.", InputSchema: objectSchema(map[string]mcpProperty{"language": propString("zh-CN or en-US"), "title_model": propString("AI title model; empty restores default"), "hud_optimize_model": propString("Prompt optimizer model"), "subagent": {Type: "object", Description: "mode and optional model_id"}, "guardian": {Type: "object", Description: "mode and optional model_id"}, "host_path": {Type: "object", Description: "host, path, clear"}, "catalog_host": propString("Official catalog host"), "catalog_account": propString("Official catalog account"), "clear_catalog_account": propBool("Follow the host's signed-in account")})},
-		{Name: "studio_models_official", Description: "Enable or disable official catalog models.", InputSchema: objectSchema(map[string]mcpProperty{"model_ids": {Type: "array", Items: &mcpProperty{Type: "string"}}, "enable": propBool("true enables, false disables")}, "model_ids")},
+		{Name: "studio_quota_refresh", Description: "Change global auto-refresh settings OR set refresh_now=true with exactly one of target or all=true.", InputSchema: objectSchema(map[string]mcpProperty{"target": propString("One account ID or email"), "all": propBool("Explicitly refresh all accounts"), "enabled": propBool("Enable automatic refresh"), "active_seconds": propInt("Active refresh interval"), "background_seconds": propInt("Idle refresh interval"), "idle_refresh_enabled": propBool("Refresh idle accounts"), "refresh_now": propBool("Fetch quotas immediately")})},
+		{Name: "studio_outbound_proxy_set", Description: "Confirm global scope, then use test_before_save=true to verify before saving.", InputSchema: objectSchema(proxyProperties(false))},
+		{Name: "studio_outbound_proxy_test", Description: "Test global settings without saving. A direct fallback does not verify the proxy.", InputSchema: objectSchema(proxyProperties(false)), Annotations: map[string]bool{"readOnlyHint": true}},
+		{Name: "studio_settings", Description: "Change one group of Studio settings. Read studio_settings_get before and after. Use subagent.role to change one rule.", InputSchema: settingsSchema()},
+		{Name: "studio_models_official", Description: "Enable or disable official catalog models.", InputSchema: objectSchema(map[string]mcpProperty{"model_ids": {Type: "array", Items: &mcpProperty{Type: "string"}}, "enable": propBool("true enables, false disables")}, "model_ids", "enable")},
 		{Name: "studio_models_compression", Description: "Adjust an existing compression policy threshold. Does not create a policy from scratch.", InputSchema: objectSchema(map[string]mcpProperty{"target_type": propString("official_catalog_model | provider_model_binding | model_route_variant"), "target_id": propString("Policy target ID"), "enabled": propBool("Enable or disable"), "token_threshold": propInt("Token threshold"), "clear": propBool("Remove the assignment")}, "target_id")},
-		{Name: "studio_hud_tune", Description: "Adjust the composer pet without changing HUD injection. Size is 75-150, speed is 50-200, stages are two boundaries such as 30 and 70.", InputSchema: objectSchema(map[string]mcpProperty{"pet_size": propInt("Size percent"), "pet_speed": propInt("Speed percent"), "pet_stages": {Type: "array", Items: &mcpProperty{Type: "integer"}, Description: "Two stage boundaries"}, "show_pet": propBool("Show or hide the pet"), "reset_pet": propBool("Restore defaults")})},
-		{Name: "studio_issue_draft", Description: "Build a prefilled GitHub issue link from a user-confirmed diagnosis. Never submit the issue yourself.", InputSchema: objectSchema(map[string]mcpProperty{"title": propString("Issue title"), "body": propString("Issue body with version, system, steps, and redacted errors"), "repo": propString("studio or themes")}, "title", "body"), Annotations: map[string]bool{"readOnlyHint": true}},
+		{Name: "studio_hud_tune", Description: "Adjust the composer pet without changing HUD injection. Size is 75-150, speed is 50-200, stages are two boundaries such as 30 and 70.", InputSchema: objectSchema(map[string]mcpProperty{"pet_size": propInt("Size percent"), "pet_speed": propInt("Speed percent"), "pet_stages": {Type: "array", Items: &mcpProperty{Type: "integer"}, Description: "Two stage boundaries"}, "show_file_actions": propBool("Show HUD file actions"), "show_pet": propBool("Show or hide the pet"), "reset_pet": propBool("Restore defaults")})},
 	}
 }
 
@@ -203,18 +210,22 @@ func executeMCPTool(ctx context.Context, client *Client, name string, args map[s
 		args = map[string]json.RawMessage{}
 	}
 	do := func(method, path string, body map[string]json.RawMessage) (Envelope, bool) {
-		if body == nil {
-			env, _, _ := client.Do(ctx, method, path, nil)
-			return env, true
-		}
-		raw, err := json.Marshal(body)
-		if err != nil {
-			return Envelope{}, true
-		}
-		env, _, _ := client.Do(ctx, method, path, raw)
-		return env, true
+		return callMCPRoute(ctx, client, method, path, body), true
 	}
 	switch name {
+	case "studio_accounts_list", "studio_hosts_list", "studio_experiments_get", "studio_byok_list",
+		"studio_verify", "studio_session_projects", "studio_failure", "studio_models_list", "studio_settings_get", "studio_hud_status", "studio_usage", "studio_sessions_list":
+		path, err := assistanceURL(name, args)
+		if err != nil {
+			return invalidMCPInput(err.Error()), true
+		}
+		return do(http.MethodGet, path, nil)
+	case "studio_host_clear_local_key":
+		return do(http.MethodPost, pathHostsClearLocalKey, args)
+	case "studio_account_check", "studio_session_handoff", "studio_maintenance", "studio_session_set":
+		path := map[string]string{"studio_account_check": pathAccountCheck, "studio_session_handoff": pathSessionHandoff,
+			"studio_maintenance": pathMaintenance, "studio_session_set": pathSessionSet}[name]
+		return do(http.MethodPost, path, args)
 	case "studio_status":
 		return do(http.MethodGet, pathStatus, nil)
 	case "studio_doctor":
@@ -225,14 +236,7 @@ func executeMCPTool(ctx context.Context, client *Client, name string, args map[s
 		}
 		return do(http.MethodGet, path, nil)
 	case "studio_account_login":
-		payload := map[string]json.RawMessage{"open_browser": json.RawMessage("true"), "wait_seconds": json.RawMessage("30")}
-		if v, ok := args["open_browser"]; ok {
-			payload["open_browser"] = v
-		}
-		if v, ok := args["wait_seconds"]; ok {
-			payload["wait_seconds"] = v
-		}
-		return do(http.MethodPost, pathAccountsLogin, payload)
+		return do(http.MethodPost, pathAccountsLogin, loginArguments(args))
 	case "studio_account_login_status":
 		return do(http.MethodGet, pathAccountsLoginStatus, nil)
 	case "studio_account_submit_oauth_code":
@@ -246,8 +250,11 @@ func executeMCPTool(ctx context.Context, client *Client, name string, args map[s
 	case "studio_host_control":
 		return do(http.MethodPost, pathHostsControl, args)
 	case "studio_hud_configure":
-		var enabled bool
-		if json.Unmarshal(args["enabled"], &enabled) == nil && enabled {
+		var enabled *bool
+		if json.Unmarshal(args["enabled"], &enabled) != nil || enabled == nil {
+			return invalidMCPInput("请明确指定 enabled=true 或 false"), true
+		}
+		if *enabled {
 			return do(http.MethodPost, pathHUDEnable, args)
 		}
 		return do(http.MethodPost, pathHUDDisable, args)
@@ -267,20 +274,19 @@ func executeMCPTool(ctx context.Context, client *Client, name string, args map[s
 		return do(http.MethodPost, pathAccountsLoginCancel, nil)
 	case "studio_account_delete":
 		return do(http.MethodPost, pathAccountsDelete, args)
-	case "studio_account_proxy_set":
-		return do(http.MethodPost, pathAccountsProxy, args)
-	case "studio_account_proxy_test":
-		return do(http.MethodPost, pathAccountsProxyTest, args)
+	case "studio_account_proxy_set", "studio_account_proxy_test", "studio_outbound_proxy_set", "studio_outbound_proxy_test":
+		args = maps.Clone(args)
+		if err := resolveMCPProxyPassword(args); err != nil {
+			return invalidMCPInput(err.Error()), true
+		}
+		path := map[string]string{"studio_account_proxy_set": pathAccountsProxy, "studio_account_proxy_test": pathAccountsProxyTest, "studio_outbound_proxy_set": pathNetworkProxy, "studio_outbound_proxy_test": pathNetworkProxyTest}[name]
+		return do(http.MethodPost, path, args)
 	case "studio_account_switch":
 		return do(http.MethodPost, pathAccountsSwitch, args)
 	case "studio_account_meta":
 		return do(http.MethodPost, pathAccountsMeta, args)
 	case "studio_quota_refresh":
 		return do(http.MethodPost, pathAccountsQuotaRefresh, args)
-	case "studio_outbound_proxy_set":
-		return do(http.MethodPost, pathNetworkProxy, args)
-	case "studio_outbound_proxy_test":
-		return do(http.MethodPost, pathNetworkProxyTest, args)
 	case "studio_settings":
 		return do(http.MethodPost, pathSettings, args)
 	case "studio_models_official":
@@ -302,3 +308,26 @@ func objectSchema(props map[string]mcpProperty, required ...string) mcpInputSche
 func propString(desc string) mcpProperty { return mcpProperty{Type: "string", Description: desc} }
 func propBool(desc string) mcpProperty   { return mcpProperty{Type: "boolean", Description: desc} }
 func propInt(desc string) mcpProperty    { return mcpProperty{Type: "integer", Description: desc} }
+
+func callMCPRoute(ctx context.Context, client *Client, method, path string, body map[string]json.RawMessage) Envelope {
+	var raw []byte
+	if body != nil {
+		var err error
+		raw, err = json.Marshal(body)
+		if err != nil {
+			return invalidMCPInput("工具参数无效")
+		}
+	}
+	env, _, _ := client.Do(ctx, method, path, raw)
+	return env
+}
+
+func loginArguments(args map[string]json.RawMessage) map[string]json.RawMessage {
+	payload := map[string]json.RawMessage{"open_browser": json.RawMessage("true"), "wait_seconds": json.RawMessage("30")}
+	for key := range payload {
+		if value, ok := args[key]; ok {
+			payload[key] = value
+		}
+	}
+	return payload
+}

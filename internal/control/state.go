@@ -15,6 +15,7 @@ const StateSchemaVersion = 1
 
 // StateFile 对应 <RootDir>/control.json（0600 权限，仅当前用户可读）。
 type StateFile struct {
+	protocol   int    // 仅来自当前进程的 ping，不落盘
 	Version    int    `json:"version"`
 	PID        int    `json:"pid"`
 	Port       int    `json:"port"`

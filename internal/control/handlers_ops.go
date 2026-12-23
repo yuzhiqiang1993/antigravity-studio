@@ -162,8 +162,9 @@ func (s *Server) handleHostClearLocalKey(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	ht := model.NormalizeCoreHostType(req.Host)
-	if ht == "" {
-		ht = model.HostTypeApp
+	if ht != model.HostTypeApp {
+		writeError(w, http.StatusBadRequest, "INVALID_HOST", "仅支持清除 App 的本地 Gemini 密钥，请明确指定 app")
+		return
 	}
 	if !req.Confirm {
 		writeError(
@@ -184,155 +185,6 @@ func (s *Server) handleHostClearLocalKey(w http.ResponseWriter, r *http.Request)
 		OK:          true,
 		Data:        responseData(clearKeyResponse{Host: ht, Cleared: true}),
 		NextActions: []string{fmt.Sprintf("建议提醒用户保存工作并重启 %s 刷新模型列表", model.HostDisplayName(ht))},
-	})
-}
-
-func (s *Server) handleHUDStatus(w http.ResponseWriter, _ *http.Request) {
-	cfg, _ := s.studioService.GetComposerConfig()
-	statuses, err := s.studioService.GetHostCDPStatus()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "HUD_STATUS_FAILED", err.Error())
-		return
-	}
-	writeEnvelope(w, http.StatusOK, Envelope{
-		OK:   true,
-		Data: responseData(hudResponse{Config: cfg, Hosts: statuses}),
-	})
-}
-
-func (s *Server) handleHUDTune(w http.ResponseWriter, r *http.Request) {
-	var req enableHUDRequest
-	if err := decodeJSONBody(w, r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求参数格式无效: "+err.Error())
-		return
-	}
-	cfg, _ := s.studioService.GetComposerConfig()
-	if err := applyPetTuning(&cfg, req); err != nil {
-		writeError(w, http.StatusBadRequest, "HUD_PET_INVALID", err.Error())
-		return
-	}
-	if err := s.studioService.SaveComposerConfig(cfg); err != nil {
-		writeError(w, http.StatusBadRequest, "HUD_SAVE_FAILED", err.Error())
-		return
-	}
-	service.EmitExternalControlAction(s.studioService, "hud_tune", "外部 AI 已调整输入框宠物的大小、速度或阶段", "")
-	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(hudResponse{Config: cfg})})
-}
-
-func applyPetTuning(cfg *model.ComposerHUDConfig, req enableHUDRequest) error {
-	if req.ResetPet {
-		cfg.PetSizeScale = 0
-		cfg.PetSpeedScale = 0
-		cfg.PetStageThresholds = nil
-		cfg.HideOctopus = false
-	}
-	if req.ShowPet != nil {
-		cfg.HideOctopus = !*req.ShowPet
-	}
-	if req.PetSize != nil {
-		if *req.PetSize != 0 && (*req.PetSize < 75 || *req.PetSize > 150) {
-			return fmt.Errorf("宠物大小需在 75 到 150 之间，100 表示默认")
-		}
-		cfg.PetSizeScale = *req.PetSize
-	}
-	if req.PetSpeed != nil {
-		if *req.PetSpeed != 0 && (*req.PetSpeed < 50 || *req.PetSpeed > 200) {
-			return fmt.Errorf("宠物速度需在 50 到 200 之间，100 表示默认")
-		}
-		cfg.PetSpeedScale = *req.PetSpeed
-	}
-	if req.PetStages != nil {
-		stages := *req.PetStages
-		if len(stages) == 0 {
-			cfg.PetStageThresholds = nil
-			return nil
-		}
-		if len(stages) != 2 || stages[0] < 1 || stages[1] > 99 || stages[0] >= stages[1] {
-			return fmt.Errorf("三阶段需要两个递增分界，例如 30,70，范围是 1 到 99")
-		}
-		cfg.PetStageThresholds = []int{stages[0], stages[1]}
-	}
-	return nil
-}
-
-func (s *Server) handleHUDEnable(w http.ResponseWriter, r *http.Request) {
-	var req enableHUDRequest
-	if err := decodeJSONBody(w, r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求参数格式无效: "+err.Error())
-		return
-	}
-	cfg, _ := s.studioService.GetComposerConfig()
-	cfg.AutoInject = true
-	if req.OptimizeModel != nil {
-		cfg.OptimizeModel = strings.TrimSpace(*req.OptimizeModel)
-	}
-	if err := applyPetTuning(&cfg, req); err != nil {
-		writeError(w, http.StatusBadRequest, "HUD_PET_INVALID", err.Error())
-		return
-	}
-	if err := s.studioService.SaveComposerConfig(cfg); err != nil {
-		writeError(w, http.StatusBadRequest, "HUD_SAVE_FAILED", err.Error())
-		return
-	}
-
-	target := strings.ToLower(strings.TrimSpace(req.Host))
-	if target == "" {
-		target = "all"
-	}
-	cdpTargets := resolveCDPHosts(target)
-	var warnings, nextActions, pendingRestart []string
-	for _, ht := range cdpTargets {
-		if ht == model.HostTypeIDE || ht == model.HostTypeExtension {
-			if err := s.studioService.EnableHostCDPDebug(ht); err != nil {
-				warnings = append(warnings, fmt.Sprintf("写入 %s 调试端口配置失败: %v", model.HostDisplayName(ht), err))
-			}
-		}
-	}
-	if err := s.studioService.InjectHostComposer(target); err != nil {
-		warnings = append(warnings, err.Error())
-	}
-	statuses, _ := s.studioService.GetHostCDPStatus()
-	for _, st := range statuses {
-		if st.IsInstalled && !st.IsInjected && (st.NeedsRestart || st.DebugPort == 0) {
-			pendingRestart = append(pendingRestart, string(st.HostType))
-			if st.HostType == model.HostTypeApp {
-				nextActions = append(nextActions, "Antigravity App 必须通过 Studio 启动/重启以附带调试端口：提醒用户保存工作后运行 studioctl host restart app --confirm")
-			} else {
-				nextActions = append(nextActions, fmt.Sprintf("%s 已写入调试配置，提醒用户保存工作并重启后生效：studioctl host restart %s --confirm", model.HostDisplayName(st.HostType), st.HostType))
-			}
-		}
-	}
-	service.EmitExternalControlAction(s.studioService, "hud_enable", "外部 AI 已开启宿主界面增强 (Composer HUD)", "")
-	writeEnvelope(w, http.StatusOK, Envelope{
-		OK:          true,
-		Data:        responseData(hudResponse{Config: cfg, Hosts: statuses, PendingRestart: &pendingRestart}),
-		Warnings:    warnings,
-		NextActions: nextActions,
-	})
-}
-
-func (s *Server) handleHUDDisable(w http.ResponseWriter, r *http.Request) {
-	var req hostRequest
-	if err := decodeJSONBody(w, r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求参数格式无效: "+err.Error())
-		return
-	}
-	cfg, _ := s.studioService.GetComposerConfig()
-	cfg.AutoInject = false
-	if err := s.studioService.SaveComposerConfig(cfg); err != nil {
-		writeError(w, http.StatusBadRequest, "HUD_SAVE_FAILED", err.Error())
-		return
-	}
-	target := strings.TrimSpace(req.Host)
-	if target == "" {
-		target = "all"
-	}
-	_ = s.studioService.StopHostComposer(target)
-	statuses, _ := s.studioService.GetHostCDPStatus()
-	service.EmitExternalControlAction(s.studioService, "hud_disable", "外部 AI 已关闭宿主界面增强 (Composer HUD)", "")
-	writeEnvelope(w, http.StatusOK, Envelope{
-		OK:   true,
-		Data: responseData(hudResponse{Config: cfg, Hosts: statuses}),
 	})
 }
 
@@ -421,7 +273,13 @@ func (s *Server) handleBYOKUpsert(w http.ResponseWriter, r *http.Request) {
 	)
 	var warnings, nextActions []string
 	if res.FetchWarning != "" {
-		warnings = append(warnings, "拉取上游模型目录失败: "+res.FetchWarning)
+		warnings = append(warnings, res.FetchWarning)
+	}
+	for _, test := range res.TestResults {
+		if test.Status != "success" {
+			warnings = append(warnings, "服务商已保存，但有模型未通过测试。请检查 test_results 再确认可用性")
+			break
+		}
 	}
 	if res.NeedsClientRefresh {
 		nextActions = append(nextActions, "新模型已写入中枢；若客户端已开启且模型列表未出现，可提醒用户在客户端刷新或重启")
@@ -441,14 +299,21 @@ func (s *Server) handleBYOKTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := s.studioService.TestModelConnection(model.TestModelRequest{
-		ModelID:    strings.TrimSpace(req.Target),
-		CheckTools: req.CheckTools,
+		ModelID:         strings.TrimSpace(req.Target),
+		CheckTools:      req.CheckTools || req.ToolProbeStream,
+		ToolProbeStream: req.ToolProbeStream,
 	})
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "BYOK_TEST_FAILED", err.Error())
+	if err != nil || res == nil {
+		writeError(w, http.StatusBadGateway, "BYOK_TEST_FAILED", "未能完成测试，请检查服务商配置和网络")
 		return
 	}
-	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(res)})
+	summary := model.ControlModelTestSummary(res, req.Target)
+	env := Envelope{OK: summary.Status == "success", Data: responseData(&summary)}
+	if !env.OK {
+		env.ErrorCode = "BYOK_TEST_FAILED"
+		env.Error = summary.Error
+	}
+	writeEnvelope(w, http.StatusOK, env)
 }
 
 func (s *Server) handleBYOKToggle(w http.ResponseWriter, r *http.Request) {
@@ -497,12 +362,12 @@ func (s *Server) handleBYOKRemove(w http.ResponseWriter, r *http.Request) {
 
 func resolveHostOperationTargets(svc *service.StudioService, raw string) ([]model.HostType, error) {
 	trimmed := strings.ToLower(strings.TrimSpace(raw))
-	if trimmed == "" || trimmed == "all" {
+	if trimmed == "all" {
 		hosts := svc.GetHosts()
 		var out []model.HostType
 		for _, h := range hosts {
-			if h.IsInstalled {
-				out = append(out, model.NormalizeCoreHostType(h.Type))
+			if host := model.NormalizeCoreHostType(h.Type); h.IsInstalled && host != "" {
+				out = append(out, host)
 			}
 		}
 		if len(out) == 0 {
@@ -515,14 +380,4 @@ func resolveHostOperationTargets(svc *service.StudioService, raw string) ([]mode
 		return nil, fmt.Errorf("不支持的宿主 %q，仅支持 app / ide / vscode / cli / all", raw)
 	}
 	return []model.HostType{ht}, nil
-}
-
-func resolveCDPHosts(target string) []model.HostType {
-	if target == "" || target == "all" {
-		return []model.HostType{model.HostTypeApp, model.HostTypeIDE, model.HostTypeExtension}
-	}
-	if ht := model.NormalizeCoreHostType(target); ht != "" && ht != model.HostTypeCLI {
-		return []model.HostType{ht}
-	}
-	return nil
 }

@@ -352,6 +352,12 @@ func TestHandoffSessionFromIndependentIDERoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := svc.HandoffSession(model.SessionHandoffRequest{SessionID: id, Target: model.SessionHandoffTargetSharedApp, TargetProjectID: "removed"}); err == nil || !strings.Contains(err.Error(), "项目已不可用") {
+		t.Fatalf("失效的指定项目不能回落到默认项目 %v", err)
+	}
+	if copies, err := filepath.Glob(filepath.Join(app, "conversations", "*.db")); err != nil || len(copies) != 1 {
+		t.Fatal("失效的项目不应生成会话副本")
+	}
 	res, err := svc.HandoffSession(model.SessionHandoffRequest{SessionID: id, Target: model.SessionHandoffTargetCLI})
 	if err != nil {
 		t.Fatal(err)

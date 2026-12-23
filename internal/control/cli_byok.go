@@ -121,6 +121,7 @@ func resolveCLIAPIKey(direct, envName string, fromStdin bool, stdin io.Reader) (
 func (c *cliContext) cmdBYOKTest(args []string) int {
 	target, flags := splitLeadingPositional(args)
 	fs := newQuietFlagSet("byok test")
+	stream := fs.Bool("stream", false, "使用流式连接执行两轮工具调用探测")
 	checkTools := fs.Bool("tools", false, "执行两轮工具调用探测")
 	if err := fs.Parse(flags); err != nil {
 		return c.emitFlagError(err)
@@ -131,7 +132,7 @@ func (c *cliContext) cmdBYOKTest(args []string) int {
 	if target == "" {
 		return c.emitArgError("用法: studioctl byok test <provider_id|binding_id|model_id> [--tools]")
 	}
-	return postAndEmit(c, pathBYOKTest, testModelRequest{Target: target, CheckTools: *checkTools})
+	return postAndEmit(c, pathBYOKTest, testModelRequest{Target: target, CheckTools: *checkTools || *stream, ToolProbeStream: *stream})
 }
 
 func (c *cliContext) cmdBYOKRemove(args []string) int {

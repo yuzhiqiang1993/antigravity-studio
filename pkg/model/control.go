@@ -167,8 +167,6 @@ type ControlDoctorLogEntry struct {
 	StatusCode    int    `json:"status_code"`
 	DurationMs    int64  `json:"duration_ms"`
 	ErrorSource   string `json:"error_source,omitempty"`
-	ErrorMessage  string `json:"error_message,omitempty"`
-	AccountEmail  string `json:"account_email,omitempty"`
 	ProviderName  string `json:"provider_name,omitempty"`
 	RouteDecision string `json:"route_decision,omitempty"`
 }
@@ -239,4 +237,17 @@ type ControlOAuthStatus struct {
 	CompletedAt int64                  `json:"completed_at,omitempty"`
 	Account     *ControlAccountSummary `json:"account,omitempty"`
 	Error       string                 `json:"error,omitempty"`
+}
+
+// ControlModelTestSummary 只保留测试证据，服务商原始报错和文本可能包含凭据。
+func ControlModelTestSummary(result *ModelTestResult, bindingID string) ModelTestResult {
+	if result == nil {
+		return ModelTestResult{BindingID: bindingID, Status: "error", Error: "未能完成测试，请检查服务商配置和网络"}
+	}
+	out := ModelTestResult{BindingID: result.BindingID, Status: result.Status, LatencyMs: result.LatencyMs,
+		StatusCode: result.StatusCode, ServiceTierStatus: result.ServiceTierStatus}
+	if out.Status != "success" {
+		out.Error = "模型测试未通过，请核对具体绑定、协议和授权"
+	}
+	return out
 }

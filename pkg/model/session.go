@@ -24,6 +24,8 @@ type SessionItem struct {
 	ID         string            `json:"id"`
 	Title      string            `json:"title"`
 	SourceType SessionSourceType `json:"source_type"`
+	// 标题来自消息、历史记录或任务正文时，仅供 Studio 原有列表显示。
+	TitleFromContent bool `json:"-"`
 	// SourceHosts is the filterable union of explicit references and inferred hosts.
 	SourceHosts []string `json:"source_hosts"`
 	// SourceInferredHosts is a subset of SourceHosts lacking an explicit reference.

@@ -1,11 +1,14 @@
 package service
 
 import (
+	"errors"
 	"strings"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/controlplane"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 func (s *StudioService) control() *controlplane.Service {
@@ -17,6 +20,9 @@ func (s *StudioService) control() *controlplane.Service {
 		OAuth: &s.controlOAuth, Tasks: &s.lifecycle, GatewayPort: s.gatewayPort,
 		GatewayRunning: func() bool { return s.proxyServer != nil && s.proxyServer.IsRunning() },
 		UpdateConfig:   s.updateConfig,
+		SaveAccountProxy: func(id string, cfg *model.AccountProxyConfig, before *model.AccountInfo) error {
+			return s.accounts().UpdateAccountProxyConfigIfCurrent(id, cfg, before)
+		},
 		Hooks: func() controlplane.Hooks {
 			b := s.desktopHostBridge()
 			return controlplane.Hooks{
@@ -92,6 +98,30 @@ func BuildControlDoctor(s *StudioService, hostType string) model.ControlDoctorRe
 	return controlplane.BuildControlDoctor(s.control(), hostType)
 }
 
+// ControlQuotaWindows 复用调度侧窗口筛选，包括旧快照回退。
+func ControlQuotaWindows(snap *model.AccountQuotaSnapshot, family string) []model.ModelQuotaInfo {
+	windows := pool.FamilyFiveHourQuotas(snap, family)
+	if week := pool.FamilyWeeklyQuota(snap, family); week != nil {
+		windows = append(windows, *week)
+	}
+	return windows
+}
+
+// ControlModelAccess 复用调度侧的模型身份和权限判断，凭据仅在服务内参与判定。
+func ControlModelAccess(s *StudioService, accountID, modelID string) (string, bool) {
+	quotas := s.accountStore.QuotasSnapshotReadOnly()
+	snap, ok := quotas[accountID]
+	if !ok {
+		return "", false
+	}
+	for _, account := range s.accountStore.AccountsSnapshotReadOnly() {
+		if account.ID == accountID {
+			return pool.ResolveQuotaScope(s.identities, &snap, modelID, quotas), pool.AccountSupportsModel(s.identities, account, &snap, modelID, quotas)
+		}
+	}
+	return "", false
+}
+
 // ApplyControlRelayConfig 在后端自动持有最新 ConfigRevision 执行账号池调度局部更新。
 func ApplyControlRelayConfig(
 	s *StudioService,
@@ -99,9 +129,9 @@ func ApplyControlRelayConfig(
 	strategy *string,
 	minPercent *int,
 	cooldownSec *int,
-	excludeIDs *[]string,
+	excludeIDs *[]string, exclude, include []string,
 ) (model.AccountPoolRelayConfig, error) {
-	return controlplane.ApplyControlRelayConfig(s.control(), enabled, strategy, minPercent, cooldownSec, excludeIDs)
+	return controlplane.ApplyControlRelayConfig(s.control(), enabled, strategy, minPercent, cooldownSec, excludeIDs, exclude, include)
 }
 
 // StartControlOAuth 启动 Google OAuth 流程供外部 AI 使用，支持可选阻塞等待，且超时后保留后台监听不中断。
@@ -125,29 +155,10 @@ func CancelControlOAuth(s *StudioService) model.ControlOAuthStatus {
 }
 
 // ControlAccountProxyInput 是控制面写入账号专属代理的入参。密码不进入响应。
-type ControlAccountProxyInput struct {
-	Target      string
-	Enabled     bool
-	Protocol    string
-	Host        string
-	Port        int
-	Username    string
-	Password    string
-	PasswordEnv string
-}
+type ControlAccountProxyInput = controlplane.AccountProxyInput
 
 // ControlOutboundProxyInput 是控制面写入全局出站代理的入参。
-type ControlOutboundProxyInput struct {
-	Mode        string
-	Protocol    string
-	Host        string
-	Port        int
-	Fallback    *bool
-	Username    string
-	Password    string
-	PasswordEnv string
-	ClearAuth   bool
-}
+type ControlOutboundProxyInput = controlplane.OutboundProxyInput
 
 // ControlAccountSwitchInput 指定切号目标和确认过的重启范围。
 type ControlAccountSwitchInput struct {
@@ -168,38 +179,24 @@ type ControlGuardianPolicyInput = controlplane.GuardianPolicyInput
 // ControlCompressionInput 只改压缩阈值，其余策略字段保持原值。
 type ControlCompressionInput = controlplane.CompressionInput
 
-func proxyInputFromControl(in ControlAccountProxyInput) controlplane.AccountProxyInput {
-	return controlplane.AccountProxyInput{
-		Target: in.Target, Enabled: in.Enabled, Protocol: in.Protocol, Host: in.Host, Port: in.Port,
-		Username: in.Username, Password: in.Password, PasswordEnv: in.PasswordEnv,
-	}
-}
-
-func outboundInputFromControl(in ControlOutboundProxyInput) controlplane.OutboundProxyInput {
-	return controlplane.OutboundProxyInput{
-		Mode: in.Mode, Protocol: in.Protocol, Host: in.Host, Port: in.Port, Fallback: in.Fallback,
-		Username: in.Username, Password: in.Password, PasswordEnv: in.PasswordEnv, ClearAuth: in.ClearAuth,
-	}
-}
-
 // ApplyControlAccountProxy 设置或清除账号专属代理，响应不含代理密码。
 func ApplyControlAccountProxy(s *StudioService, in ControlAccountProxyInput) (model.ControlAccountSummary, error) {
-	return controlplane.ApplyAccountProxy(s.control(), proxyInputFromControl(in))
+	return controlplane.ApplyAccountProxy(s.control(), in)
 }
 
 // TestControlAccountProxy 探测账号专属代理，不保存。
 func TestControlAccountProxy(s *StudioService, in ControlAccountProxyInput) (*model.OutboundProxyTestResult, error) {
-	return controlplane.TestAccountProxy(s.control(), proxyInputFromControl(in))
+	return controlplane.TestAccountProxy(s.control(), in)
 }
 
 // ApplyControlOutboundProxy 局部更新全局出站代理。
 func ApplyControlOutboundProxy(s *StudioService, in ControlOutboundProxyInput) (model.OutboundProxyConfig, error) {
-	return controlplane.ApplyOutboundProxy(s.control(), outboundInputFromControl(in))
+	return controlplane.ApplyOutboundProxy(s.control(), in)
 }
 
 // TestControlOutboundProxy 探测尚未保存的全局出站代理。
 func TestControlOutboundProxy(s *StudioService, in ControlOutboundProxyInput) (*model.OutboundProxyTestResult, error) {
-	return controlplane.TestOutboundProxy(s.control(), outboundInputFromControl(in))
+	return controlplane.TestOutboundProxy(s.control(), in)
 }
 
 // SwitchControlAccount 将指定账号切到选定宿主。
@@ -251,7 +248,7 @@ func RefreshControlQuota(s *StudioService, target string) (ControlQuotaRefreshRe
 	if err != nil {
 		return ControlQuotaRefreshResult{}, err
 	}
-	one, err := s.RefreshAccountQuota(acc.ID)
+	one, err := s.RefreshAccountQuotaWithOptions(acc.ID, false)
 	return ControlQuotaRefreshResult{Account: one}, err
 }
 
@@ -289,4 +286,20 @@ func ToggleControlOfficialModels(s *StudioService, modelIDs []string, enable boo
 // 内部完整复用 SaveProviderWithBindings 管线，自动生成绑定、路由变体、运行期槽位与默认压缩策略。
 func QuickUpsertBYOKProvider(s *StudioService, req model.ControlBYOKUpsertRequest) (*model.ControlBYOKUpsertResult, error) {
 	return controlplane.QuickUpsertBYOKProvider(s.control(), req)
+}
+
+// LookupControlSuccess 查询接入后的实际请求，无须发起计费测试。
+func LookupControlSuccess(s *StudioService, host, modelID string, since int64) (*model.ActivityLog, error) {
+	if s == nil || s.activityStore == nil {
+		return nil, errors.New("活动日志未初始化")
+	}
+	return s.activityStore.LastChatSuccess(host, modelID, since)
+}
+
+// LookupControlFailure 复用已打开的活动日志库，不增加桌面 RPC。
+func LookupControlFailure(s *StudioService, id, host, modelID string) (*store.ActivityFailure, error) {
+	if s == nil || s.activityStore == nil {
+		return nil, errors.New("活动日志库不可用")
+	}
+	return s.activityStore.LookupActivityFailure(id, host, modelID)
 }
