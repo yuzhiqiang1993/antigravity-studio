@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -81,33 +82,48 @@ func StudioAPIBaseURL() string {
 	return DefaultStudioAPIBaseURL
 }
 
-// FetchCommunityThemeStats 保留原有安装统计调用方式。
-func FetchCommunityThemeStats(ctx context.Context, transport http.RoundTripper) map[string]int64 {
-	return fetchCommunityStats(ctx, transport, false).Themes
+// StudioThemeStats 汇总来自 Studio 统计服务的权威安装量、近 7 日活跃度与社区互动计数。
+type StudioThemeStats struct {
+	Themes         map[string]int64
+	RecentInstalls map[string]int64
+	Reactions      map[string]model.ThemeReactionCounts
 }
 
-// 一次获取安装量和互动量。旧服务端没有 reactions 字段，不能把未知值显示为零。
-func fetchCommunityStats(ctx context.Context, transport http.RoundTripper, force bool) rawStudioThemeStatsResp {
+// FetchCommunityThemeStats 保留原有安装统计调用方式。
+func FetchCommunityThemeStats(ctx context.Context, transport http.RoundTripper) map[string]int64 {
+	stats, _ := FetchCommunityLiveStats(ctx, transport, false)
+	return stats.Themes
+}
+
+// FetchCommunityLiveStats 一次获取 Studio 服务端的权威安装量与互动量；
+// ok=false 表示服务不可达或已禁用，调用方应降级保留静态索引快照。
+func FetchCommunityLiveStats(ctx context.Context, transport http.RoundTripper, force bool) (StudioThemeStats, bool) {
 	base := StudioAPIBaseURL()
 	if base == "" {
-		return rawStudioThemeStatsResp{}
+		return StudioThemeStats{}, false
 	}
 	reqCtx, cancel := withDefaultTimeout(ctx, studioAPIShortTimeout)
 	defer cancel()
+	target := base + "/api/v1/themes/stats"
+	if force {
+		target += "?_ts=" + strconv.FormatInt(time.Now().Unix(), 10)
+	}
 	client := &http.Client{Transport: transport}
-	data, err := fetchSingleURLWithOptions(reqCtx, client, base+"/api/v1/themes/stats", maxStudioStatsBytes, force)
+	data, err := fetchSingleURLWithOptions(reqCtx, client, target, maxStudioStatsBytes, force)
 	var parsed rawStudioThemeStatsResp
 	if err != nil || json.Unmarshal(data, &parsed) != nil {
-		return rawStudioThemeStatsResp{}
+		return StudioThemeStats{}, false
 	}
-	parsed.Themes = normalizeThemeCountMap(parsed.Themes)
-	parsed.RecentInstalls = normalizeThemeCountMap(parsed.RecentInstalls)
-	return parsed
+	return StudioThemeStats{
+		Themes:         normalizeThemeCountMap(parsed.Themes),
+		RecentInstalls: normalizeThemeCountMap(parsed.RecentInstalls),
+		Reactions:      normalizeThemeReactionMap(parsed.Reactions),
+	}, true
 }
 
 func normalizeThemeCountMap(raw map[string]int64) map[string]int64 {
 	if len(raw) == 0 {
-		return nil
+		return map[string]int64{}
 	}
 	out := make(map[string]int64, len(raw))
 	for k, v := range raw {
@@ -116,6 +132,53 @@ func normalizeThemeCountMap(raw map[string]int64) map[string]int64 {
 		}
 	}
 	return out
+}
+
+func normalizeThemeReactionMap(raw map[string]model.ThemeReactionCounts) map[string]model.ThemeReactionCounts {
+	if raw == nil {
+		return nil
+	}
+	out := make(map[string]model.ThemeReactionCounts, len(raw))
+	for k, v := range raw {
+		if uid := NormalizeThemeUID(k); uid != "" && v.Likes >= 0 && v.Favorites >= 0 && v.Revision >= 0 {
+			out[uid] = v
+		}
+	}
+	return out
+}
+
+// ApplyCommunityLiveStats 以 Studio 服务端统计为权威来源覆盖安装数、近 7 日新增和互动数，并重算创作者榜。
+// 互动数遵守 revision 单调递增，避免略旧的统计快照回退本机刚提交的点赞或收藏。
+func ApplyCommunityLiveStats(
+	items []model.CommunityThemeItem,
+	contributors []model.CommunityThemeContributor,
+	stats StudioThemeStats,
+) []model.CommunityThemeContributor {
+	if len(items) == 0 {
+		return contributors
+	}
+	for i := range items {
+		uid := NormalizeThemeUID(items[i].UID)
+		if uid == "" {
+			continue
+		}
+		if stats.Themes != nil {
+			items[i].Downloads = stats.Themes[uid]
+		}
+		if stats.RecentInstalls != nil {
+			items[i].RecentDownloads = stats.RecentInstalls[uid]
+		}
+		if stats.Reactions != nil {
+			counts := stats.Reactions[uid]
+			if counts.Likes >= 0 && counts.Favorites >= 0 && counts.Revision >= 0 {
+				if items[i].Reactions == nil || counts.Revision >= items[i].Reactions.Revision {
+					cp := counts
+					items[i].Reactions = &cp
+				}
+			}
+		}
+	}
+	return RecomputeCommunityContributors(items, contributors)
 }
 
 // SetCommunityThemeReaction 提交目标状态，网络重试不会重复计数。

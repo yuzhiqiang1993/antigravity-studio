@@ -1,4 +1,4 @@
-import type { CommunityThemeItem, ThemePackSummary } from '../../types/ipc';
+import type { CommunityThemeContributor, CommunityThemeItem, ThemePackSummary } from '../../types/ipc';
 import { collectThemeSearchTexts, resolveLocalizedThemeText } from './locale';
 
 export type ThemeView = 'installed' | 'discover' | 'local';
@@ -198,4 +198,88 @@ export function themePage(total: number, requested: number) {
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const page = Math.min(Math.max(requested, 1), pages);
   return { total, page, pages, start: (page - 1) * PAGE_SIZE, end: Math.min(page * PAGE_SIZE, total) };
+}
+
+/** 互动或安装数更新后原地重算创作者榜积分与社区名次（与服务端/Go 口径保持一致）。 */
+export function recomputeCommunityContributors(
+  themes: CommunityThemeItem[],
+  previous: CommunityThemeContributor[] = [],
+): { themes: CommunityThemeItem[]; contributors: CommunityThemeContributor[] } {
+  if (themes.length === 0) return { themes, contributors: previous };
+  const prevMeta = new Map(previous.map((c) => [c.id.toLowerCase(), c]));
+  type NumericContributor = CommunityThemeContributor & { downloads: number; likes: number; favorites: number };
+  type Acc = { entry: NumericContributor; dual: number; pet: number; seen: Set<string> };
+  const buckets = new Map<string, Acc>();
+  for (const it of themes) {
+    const key = themeAuthorKey(it);
+    let b = buckets.get(key);
+    if (!b) {
+      const prev = prevMeta.get(key);
+      b = {
+        entry: {
+          rank: 0,
+          community_rank: 0,
+          is_official: isOfficialCommunityTheme(it) || Boolean(prev?.is_official),
+          id: key,
+          name: it.author_name?.trim() || prev?.name || 'Community',
+          github: it.author_github || prev?.github || '',
+          url: it.author_url || prev?.url || '',
+          avatar_url: it.author_avatar || prev?.avatar_url || '',
+          theme_count: 0,
+          downloads: 0,
+          likes: 0,
+          favorites: 0,
+          score: 0,
+          themes: [],
+        },
+        dual: 0,
+        pet: 0,
+        seen: new Set(),
+      };
+      buckets.set(key, b);
+    }
+    const tk = (it.uid || it.id).toLowerCase();
+    if (b.seen.has(tk)) continue;
+    b.seen.add(tk);
+    b.entry.theme_count += 1;
+    if (it.has_light && it.has_dark) b.dual += 1;
+    if (it.has_composer_pet) b.pet += 1;
+    b.entry.downloads += Math.max(0, it.downloads ?? 0);
+    b.entry.likes += Math.max(0, it.reactions?.likes ?? 0);
+    b.entry.favorites += Math.max(0, it.reactions?.favorites ?? 0);
+    b.entry.themes = [...(b.entry.themes ?? []), it.id];
+  }
+  const contributors = Array.from(buckets.values()).map((b) => ({
+    ...b.entry,
+    score:
+      b.entry.theme_count * 100
+      + b.dual * 25
+      + b.pet * 35
+      + b.entry.downloads
+      + b.entry.likes * 3
+      + b.entry.favorites * 2,
+  }));
+  contributors.sort((a, b) =>
+    (b.score - a.score)
+    || (b.downloads - a.downloads)
+    || (b.likes - a.likes)
+    || (b.theme_count - a.theme_count)
+    || a.name.localeCompare(b.name),
+  );
+  let communityCursor = 0;
+  const rankByKey = new Map<string, number>();
+  contributors.forEach((c, idx) => {
+    c.rank = idx + 1;
+    if (!c.is_official) {
+      communityCursor += 1;
+      c.community_rank = communityCursor;
+      rankByKey.set(c.id.toLowerCase(), communityCursor);
+      if (c.github) rankByKey.set(c.github.toLowerCase(), communityCursor);
+    }
+  });
+  const nextThemes = themes.map((it) => {
+    const rank = rankByKey.get(themeAuthorKey(it)) ?? (it.author_github ? rankByKey.get(it.author_github.toLowerCase()) : undefined) ?? 0;
+    return (it.author_rank ?? 0) === rank ? it : { ...it, author_rank: rank };
+  });
+  return { themes: nextThemes, contributors };
 }

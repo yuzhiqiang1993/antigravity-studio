@@ -12,13 +12,17 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/themes"
 )
 
-const communityCacheTTL = 5 * time.Minute
+const (
+	communityCacheTTL = 5 * time.Minute
+	communityStatsTTL = 30 * time.Second
+)
 
 type communityCacheEntry struct {
-	key       string
-	fetchedAt time.Time
-	catalog   model.CommunityThemeCatalog
-	records   map[string]themes.CommunityRegistryRecord
+	key            string
+	fetchedAt      time.Time
+	statsFetchedAt time.Time
+	catalog        model.CommunityThemeCatalog
+	records        map[string]themes.CommunityRegistryRecord
 }
 
 type communityFlightCall struct {
@@ -157,6 +161,11 @@ func (s *Service) loadCommunityRegistry(
 	cacheKey := communityRegistryCacheKey(targetLocale)
 	if !force {
 		if entry, ok := readFreshCommunityCache(cacheKey); ok {
+			if themes.StudioAPIBaseURL() != "" && (entry.statsFetchedAt.IsZero() || time.Since(entry.statsFetchedAt) > communityStatsTTL) {
+				if refreshed, refreshedOK := s.refreshCommunityStatsInCache(cacheKey); refreshedOK {
+					entry = refreshed
+				}
+			}
 			cat := entry.catalog
 			cat.FromCache = true
 			return cat, entry.records, nil
@@ -225,35 +234,44 @@ func commitCommunityCache(
 ) (model.CommunityThemeCatalog, map[string]themes.CommunityRegistryRecord) {
 	communityCacheMu.Lock()
 	defer communityCacheMu.Unlock()
+	now := time.Now()
+	hasLiveStats := catalog.LiveDownloads != nil
 
 	if communityCache.key == cacheKey && isCommunityCatalogOlder(catalog, communityCache.catalog) {
-		if len(catalog.LiveDownloads) > 0 {
-			if communityCache.catalog.LiveDownloads == nil {
-				communityCache.catalog.LiveDownloads = make(map[string]int64, len(catalog.LiveDownloads))
+		if hasLiveStats {
+			liveStats := themes.StudioThemeStats{
+				Themes:         catalog.LiveDownloads,
+				RecentInstalls: collectCatalogRecentDownloads(catalog.Themes),
+				Reactions:      collectCatalogReactions(catalog.Themes),
 			}
-			for uid, cnt := range catalog.LiveDownloads {
-				if cnt > communityCache.catalog.LiveDownloads[uid] {
-					communityCache.catalog.LiveDownloads[uid] = cnt
-				}
-			}
-			communityCache.catalog.Contributors = themes.MergeCommunityThemeStats(
+			communityCache.catalog.LiveDownloads = catalog.LiveDownloads
+			communityCache.catalog.Contributors = themes.ApplyCommunityLiveStats(
 				communityCache.catalog.Themes,
 				communityCache.catalog.Contributors,
-				communityCache.catalog.LiveDownloads,
+				liveStats,
 			)
+			syncRecordsStatsFromCatalogLocked()
+			communityCache.statsFetchedAt = now
+		} else {
+			mergeNewerReactions(communityCache.catalog.Themes, catalog.Themes)
 		}
-		mergeNewerReactions(communityCache.catalog.Themes, catalog.Themes)
 		return cloneCommunityCatalog(communityCache.catalog), maps.Clone(communityCache.records)
 	}
 	if communityCache.key == cacheKey {
 		mergeNewerReactions(catalog.Themes, communityCache.catalog.Themes)
+		catalog.Contributors = themes.RecomputeCommunityContributors(catalog.Themes, catalog.Contributors)
 	}
 
+	statsAt := time.Time{}
+	if hasLiveStats {
+		statsAt = now
+	}
 	communityCache = communityCacheEntry{
-		key:       cacheKey,
-		fetchedAt: time.Now(),
-		catalog:   cloneCommunityCatalog(catalog),
-		records:   maps.Clone(records),
+		key:            cacheKey,
+		fetchedAt:      now,
+		statsFetchedAt: statsAt,
+		catalog:        cloneCommunityCatalog(catalog),
+		records:        maps.Clone(records),
 	}
 	return catalog, records
 }

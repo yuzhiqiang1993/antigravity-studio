@@ -21,7 +21,7 @@ import { DiscoverThemesView } from './CommunityThemesSection';
 import type { ThemeWorkbenchController } from '../workbench/hooks/useThemeWorkbench';
 
 const THEME_VIEW_ORDER: readonly ThemeView[] = ['discover', 'installed', 'local'];
-const COMMUNITY_SWR_STALE_MS = 3 * 60 * 1000;
+const COMMUNITY_SWR_STALE_MS = 30 * 1000;
 
 function PackGridView({
   packs,

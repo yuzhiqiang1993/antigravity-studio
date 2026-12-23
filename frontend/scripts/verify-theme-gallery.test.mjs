@@ -5,6 +5,7 @@ import {
   filterThemes,
   formatThemeUpdatedDate,
   isNewCommunityTheme,
+  recomputeCommunityContributors,
   themeMarkKey,
   themePage,
 } from '../src/domain/theme/gallery';
@@ -93,11 +94,37 @@ test('连续点赞撤销、离线重试和旧快照不会破坏最终计数，�
   const { listCommunityThemes, setCommunityThemeReaction } = StudioApi;
   const uid = 'alice/mist';
   const counts = (likes, revision) => ({ likes, favorites: 4, revision });
-  const snapshot = { themes: [{ uid, reactions: counts(10, 14) }] };
+  const snapshot = {
+    themes: [{
+      uid,
+      author_key: 'alice',
+      author_name: 'Alice',
+      has_light: true,
+      downloads: 5,
+      reactions: counts(10, 14),
+    }],
+    contributors: [{
+      id: 'alice',
+      name: 'Alice',
+      theme_count: 1,
+      downloads: 5,
+      likes: 10,
+      favorites: 4,
+      score: 143,
+      rank: 1,
+      community_rank: 1,
+    }],
+  };
   const calls = [];
   const first = Promise.withResolvers();
   let saved;
-  globalThis.window = { localStorage: { setItem: (_, value) => { saved = JSON.parse(value); } } };
+  globalThis.window = {
+    localStorage: {
+      setItem: (k, value) => {
+        if (k === 'studio:theme_marks:v1') saved = JSON.parse(value);
+      },
+    },
+  };
   try {
     store.setState({ themeMarks: { [uid]: { saved: true } }, communityCatalog: null });
     StudioApi.listCommunityThemes = async () => snapshot;
@@ -125,6 +152,12 @@ test('连续点赞撤销、离线重试和旧快照不会破坏最终计数，�
     await fetchCommunityCatalog(true);
     expect(calls).toHaveLength(3);
     expect(store.getState().communityCatalog.themes[0].reactions).toEqual(counts(10, 16));
+    expect(store.getState().communityCatalog.contributors[0]).toMatchObject({
+      id: 'alice',
+      likes: 10,
+      favorites: 4,
+      score: 143,
+    });
   } finally {
     StudioApi.listCommunityThemes = listCommunityThemes;
     StudioApi.setCommunityThemeReaction = setCommunityThemeReaction;
@@ -296,4 +329,43 @@ test('打开主题预览立即进入加载态，中途返回或打开新主题�
   } finally {
     store.getState().closeWorkbench();
   }
+});
+
+test('互动变化后前端即时重算创作者榜，与后端积分公式和官方席位规则保持一致', () => {
+  const prev = [
+    { id: 'yuzhiqiang1993', name: 'yuzhiqiang1993', url: 'https://github.com/yuzhiqiang1993', is_official: true, theme_count: 1, downloads: 19, likes: 4, favorites: 1, score: 193, rank: 1, community_rank: 0 },
+    { id: 'msynannan', name: 'msynannan', avatar_url: 'https://example.com/a.png', theme_count: 1, downloads: 12, likes: 6, favorites: 0, score: 190, rank: 2, community_rank: 1 },
+  ];
+  const themes = [
+    {
+      id: 'octo', uid: 'yuzhiqiang1993/antigravity-studio', author_key: 'yuzhiqiang1993', author_name: 'yuzhiqiang1993',
+      is_official: true, has_light: true, has_dark: true, has_composer_pet: true,
+      downloads: 19, reactions: { likes: 4, favorites: 1, revision: 5 },
+    },
+    {
+      id: 'cat', uid: 'msynannan/forest-calico', author_key: 'msynannan', author_name: 'msynannan',
+      has_light: true, has_dark: true, has_composer_pet: true,
+      downloads: 12, reactions: { likes: 8, favorites: 1, revision: 9 },
+    },
+  ];
+  const res = recomputeCommunityContributors(themes, prev);
+  // msynannan: 100 + 25 + 35 + 12 + 8*3 + 1*2 = 198 > official 193
+  expect(res.contributors[0]).toMatchObject({
+    id: 'msynannan',
+    avatar_url: 'https://example.com/a.png',
+    likes: 8,
+    favorites: 1,
+    score: 198,
+    rank: 1,
+    community_rank: 1,
+  });
+  expect(res.contributors[1]).toMatchObject({
+    id: 'yuzhiqiang1993',
+    is_official: true,
+    score: 193,
+    rank: 2,
+    community_rank: 0,
+  });
+  expect(res.themes[0].author_rank ?? 0).toBe(0);
+  expect(res.themes[1].author_rank).toBe(1);
 });
