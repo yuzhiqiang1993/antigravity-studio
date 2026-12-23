@@ -7,6 +7,7 @@ type HostExperimentGroupId = 'featured' | 'workspace' | 'editing' | 'browserRemo
 export type HostExperimentIconId =
   | 'flask'
   | 'languages'
+  | 'brain'
   | 'cua'
   | 'cookie'
   | 'terminal'
@@ -16,11 +17,17 @@ export type HostExperimentIconId =
   | 'inbox'
   | 'search'
   | 'externalLink'
+  | 'shieldCheck'
+  | 'packagePlus'
+  | 'messageSquareText'
+  | 'listOrdered'
+  | 'mic'
   | 'save'
   | 'fileCode'
   | 'sparkles'
   | 'moveHorizontal'
   | 'scrollText'
+  | 'image'
   | 'eyeOff'
   | 'blocks'
   | 'fileText'
@@ -65,6 +72,14 @@ export const HOST_EXPERIMENT_ITEMS: readonly HostExperimentItem[] = [
     descKey: 'settingsHostI18nDesc',
   },
   {
+    id: 'native-memory',
+    group: 'featured',
+    flags: ['enable-native-memory', 'enable-native-memory-consolidation'],
+    icon: 'brain',
+    titleKey: 'settingsHostNativeMemoryTitle',
+    descKey: 'settingsHostNativeMemoryDesc',
+  },
+  {
     id: 'computer-use',
     group: 'featured',
     flags: ['enable-agy-hub-cua-macos', 'enable-agy-hub-cua-windows'],
@@ -73,16 +88,8 @@ export const HOST_EXPERIMENT_ITEMS: readonly HostExperimentItem[] = [
     descKey: 'settingsHostCuaDesc',
     requiresRestart: true,
   },
-  {
-    id: 'chrome-cookie-import',
-    group: 'featured',
-    flags: ['enable-browser-chrome-cookie-import'],
-    icon: 'cookie',
-    titleKey: 'settingsHostChromeCookieTitle',
-    descKey: 'settingsHostChromeCookieDesc',
-  },
 
-  // 界面与会话（7 项）
+  // 界面与会话（9 项）
   {
     id: 'bottom-terminal',
     group: 'workspace',
@@ -110,7 +117,7 @@ export const HOST_EXPERIMENT_ITEMS: readonly HostExperimentItem[] = [
   {
     id: 'conversation-organization',
     group: 'workspace',
-    flags: ['enable-conversation-groups', 'enable-move-conversation-to-project'],
+    flags: ['enable-conversation-groups'],
     icon: 'folderInput',
     titleKey: 'settingsHostConvoOrgTitle',
     descKey: 'settingsHostConvoOrgDesc',
@@ -139,8 +146,52 @@ export const HOST_EXPERIMENT_ITEMS: readonly HostExperimentItem[] = [
     titleKey: 'settingsHostOpenWithTitle',
     descKey: 'settingsHostOpenWithDesc',
   },
+  {
+    id: 'conversation-scoped-permissions',
+    group: 'workspace',
+    flags: ['enable-conversation-scoped-permissions'],
+    icon: 'shieldCheck',
+    titleKey: 'settingsHostConvoScopedPermTitle',
+    descKey: 'settingsHostConvoScopedPermDesc',
+  },
+  {
+    id: 'plugin-marketplace-tools',
+    group: 'workspace',
+    flags: [
+      'enable-plugin-updates-menu',
+      'enable-add-marketplace',
+      'enable-customizations-header-add-menu',
+    ],
+    icon: 'packagePlus',
+    titleKey: 'settingsHostPluginMarketToolsTitle',
+    descKey: 'settingsHostPluginMarketToolsDesc',
+  },
 
-  // 输入与体验（6 项）
+  // 输入与体验（10 项）
+  {
+    id: 'response-language',
+    group: 'editing',
+    flags: ['enable-response-language'],
+    icon: 'messageSquareText',
+    titleKey: 'settingsHostResponseLanguageTitle',
+    descKey: 'settingsHostResponseLanguageDesc',
+  },
+  {
+    id: 'queued-messages-redesign',
+    group: 'editing',
+    flags: ['enable-queued-messages-redesign'],
+    icon: 'listOrdered',
+    titleKey: 'settingsHostQueuedMessagesTitle',
+    descKey: 'settingsHostQueuedMessagesDesc',
+  },
+  {
+    id: 'dictation-rework',
+    group: 'editing',
+    flags: ['enable-dictation-rework'],
+    icon: 'mic',
+    titleKey: 'settingsHostDictationReworkTitle',
+    descKey: 'settingsHostDictationReworkDesc',
+  },
   {
     id: 'input-draft-persistence',
     group: 'editing',
@@ -182,6 +233,14 @@ export const HOST_EXPERIMENT_ITEMS: readonly HostExperimentItem[] = [
     descKey: 'settingsHostMarkdownVirtualizeDesc',
   },
   {
+    id: 'markdown-external-image-autoload',
+    group: 'editing',
+    flags: ['markdown-external-image-autoload'],
+    icon: 'image',
+    titleKey: 'settingsHostMarkdownImageAutoloadTitle',
+    descKey: 'settingsHostMarkdownImageAutoloadDesc',
+  },
+  {
     id: 'hide-upgrade-prompts',
     group: 'editing',
     flags: ['enable-model-selector-upgrade-prompts'],
@@ -191,7 +250,15 @@ export const HOST_EXPERIMENT_ITEMS: readonly HostExperimentItem[] = [
     descKey: 'settingsHostHideUpgradePromptsDesc',
   },
 
-  // 浏览器与迁移（4 项）
+  // 浏览器与迁移（5 项）
+  {
+    id: 'chrome-cookie-import',
+    group: 'browserRemote',
+    flags: ['enable-browser-chrome-cookie-import'],
+    icon: 'cookie',
+    titleKey: 'settingsHostChromeCookieTitle',
+    descKey: 'settingsHostChromeCookieDesc',
+  },
   {
     id: 'browser-webmcp',
     group: 'browserRemote',
@@ -211,7 +278,12 @@ export const HOST_EXPERIMENT_ITEMS: readonly HostExperimentItem[] = [
   {
     id: 'remote-browser-stream',
     group: 'browserRemote',
-    flags: ['remote-control-setting-enabled', 'enable-remote-control-hub-browser-stream'],
+    flags: [
+      'remote-control-setting-enabled',
+      'enable-remote-control-hub-browser-stream',
+      'enable-desktop-remote-control-federation',
+      'remote-control-session-visibility',
+    ],
     icon: 'cast',
     titleKey: 'settingsHostRemoteBrowserStreamTitle',
     descKey: 'settingsHostRemoteBrowserStreamDesc',
