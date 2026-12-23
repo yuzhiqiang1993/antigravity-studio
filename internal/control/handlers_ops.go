@@ -200,6 +200,61 @@ func (s *Server) handleHUDStatus(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
+func (s *Server) handleHUDTune(w http.ResponseWriter, r *http.Request) {
+	var req enableHUDRequest
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求参数格式无效: "+err.Error())
+		return
+	}
+	cfg, _ := s.studioService.GetComposerConfig()
+	if err := applyPetTuning(&cfg, req); err != nil {
+		writeError(w, http.StatusBadRequest, "HUD_PET_INVALID", err.Error())
+		return
+	}
+	if err := s.studioService.SaveComposerConfig(cfg); err != nil {
+		writeError(w, http.StatusBadRequest, "HUD_SAVE_FAILED", err.Error())
+		return
+	}
+	service.EmitExternalControlAction(s.studioService, "hud_tune", "外部 AI 已调整输入框宠物的大小、速度或阶段", "")
+	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(hudResponse{Config: cfg})})
+}
+
+func applyPetTuning(cfg *model.ComposerHUDConfig, req enableHUDRequest) error {
+	if req.ResetPet {
+		cfg.PetSizeScale = 0
+		cfg.PetSpeedScale = 0
+		cfg.PetStageThresholds = nil
+		cfg.HideOctopus = false
+	}
+	if req.ShowPet != nil {
+		cfg.HideOctopus = !*req.ShowPet
+	}
+	if req.PetSize != nil {
+		if *req.PetSize != 0 && (*req.PetSize < 75 || *req.PetSize > 150) {
+			return fmt.Errorf("宠物大小需在 75 到 150 之间，100 表示默认")
+		}
+		cfg.PetSizeScale = *req.PetSize
+	}
+	if req.PetSpeed != nil {
+		if *req.PetSpeed != 0 && (*req.PetSpeed < 50 || *req.PetSpeed > 200) {
+			return fmt.Errorf("宠物速度需在 50 到 200 之间，100 表示默认")
+		}
+		cfg.PetSpeedScale = *req.PetSpeed
+	}
+	if req.PetStages != nil {
+		stages := *req.PetStages
+		if len(stages) == 0 {
+			cfg.PetStageThresholds = nil
+			return nil
+		}
+		if len(stages) != 2 || stages[0] < 1 || stages[1] > 99 || stages[0] >= stages[1] {
+			return fmt.Errorf("三阶段需要两个递增分界，例如 30,70，范围是 1 到 99")
+		}
+		cfg.PetStageThresholds = []int{stages[0], stages[1]}
+	}
+	return nil
+}
+
 func (s *Server) handleHUDEnable(w http.ResponseWriter, r *http.Request) {
 	var req enableHUDRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
@@ -210,6 +265,10 @@ func (s *Server) handleHUDEnable(w http.ResponseWriter, r *http.Request) {
 	cfg.AutoInject = true
 	if req.OptimizeModel != nil {
 		cfg.OptimizeModel = strings.TrimSpace(*req.OptimizeModel)
+	}
+	if err := applyPetTuning(&cfg, req); err != nil {
+		writeError(w, http.StatusBadRequest, "HUD_PET_INVALID", err.Error())
+		return
 	}
 	if err := s.studioService.SaveComposerConfig(cfg); err != nil {
 		writeError(w, http.StatusBadRequest, "HUD_SAVE_FAILED", err.Error())

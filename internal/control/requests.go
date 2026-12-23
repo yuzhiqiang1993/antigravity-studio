@@ -6,7 +6,7 @@ import "github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 type controlRequest interface {
 	loginRequest | codeRequest | poolRequest | deleteAccountRequest | accountProxyRequest |
 		accountSwitchRequest | accountMetaRequest | quotaRefreshRequest | outboundProxyRequest |
-		settingsRequest | officialModelsRequest | compressionRequest |
+		settingsRequest | officialModelsRequest | compressionRequest | issueDraftRequest |
 		hostRequest | hostControlRequest | hostClearRequest | enableHUDRequest | experimentsRequest |
 		model.ControlBYOKUpsertRequest | testModelRequest | toggleBindingRequest | removeProviderRequest |
 		themePathRequest | themeInstallRequest | themeCommunityInstallRequest | themeActivateHostRequest |
@@ -121,6 +121,12 @@ type officialModelsRequest struct {
 	Enable   bool     `json:"enable"`
 }
 
+type issueDraftRequest struct {
+	Title string `json:"title"`
+	Body  string `json:"body"`
+	Repo  string `json:"repo,omitempty"`
+}
+
 type compressionRequest struct {
 	TargetType     string `json:"target_type"`
 	TargetID       string `json:"target_id"`
@@ -148,6 +154,11 @@ type hostClearRequest struct {
 type enableHUDRequest struct {
 	Host          string  `json:"host"`
 	OptimizeModel *string `json:"optimize_model,omitempty"`
+	PetSize       *int    `json:"pet_size,omitempty"`
+	PetSpeed      *int    `json:"pet_speed,omitempty"`
+	PetStages     *[]int  `json:"pet_stages,omitempty"`
+	ShowPet       *bool   `json:"show_pet,omitempty"`
+	ResetPet      bool    `json:"reset_pet,omitempty"`
 }
 
 type experimentsRequest struct {

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -224,7 +225,7 @@ func (c *cliContext) cmdHostClearLocalKey(args []string) int {
 
 func (c *cliContext) cmdHUD(args []string) int {
 	if len(args) == 0 || isHelpToken(args[0]) {
-		fmt.Fprintln(c.stdout, "用法: studioctl hud <status|enable|disable> [--host all|app|ide|vscode] [--optimize-model <id>]")
+		fmt.Fprintln(c.stdout, "用法: studioctl hud <status|enable|disable|tune> [--host all|app|ide|vscode]")
 		return 0
 	}
 	sub := strings.ToLower(args[0])
@@ -251,9 +252,57 @@ func (c *cliContext) cmdHUD(args []string) int {
 			return c.emitFlagError(err)
 		}
 		return postAndEmit(c, pathHUDDisable, hostRequest{Host: *host})
+	case "tune":
+		return c.cmdHUDTune(rest)
 	default:
 		return c.emitArgError(fmt.Sprintf("未知 hud 子命令 %q", sub))
 	}
+}
+
+func (c *cliContext) cmdHUDTune(args []string) int {
+	fs := newQuietFlagSet("hud tune")
+	size := fs.Int("size", -1, "宠物大小百分比，75 到 150，100 为默认")
+	speed := fs.Int("speed", -1, "宠物速度百分比，50 到 200，100 为默认")
+	stages := fs.String("stages", "", "三阶段分界，例如 30,70；传 default 恢复默认")
+	show := fs.Bool("show", false, "显示宠物")
+	hide := fs.Bool("hide", false, "隐藏宠物")
+	reset := fs.Bool("reset", false, "恢复宠物大小、速度和阶段默认值")
+	if err := fs.Parse(args); err != nil {
+		return c.emitFlagError(err)
+	}
+	req := enableHUDRequest{ResetPet: *reset}
+	if *show && *hide {
+		return c.emitArgError("--show 与 --hide 不能同时指定")
+	}
+	if *show {
+		req.ShowPet = new(true)
+	} else if *hide {
+		req.ShowPet = new(false)
+	}
+	if *size >= 0 {
+		req.PetSize = size
+	}
+	if *speed >= 0 {
+		req.PetSpeed = speed
+	}
+	if strings.TrimSpace(*stages) != "" {
+		if strings.EqualFold(strings.TrimSpace(*stages), "default") {
+			empty := []int{}
+			req.PetStages = &empty
+		} else {
+			values := splitComma(*stages)
+			parsed := make([]int, 0, len(values))
+			for _, value := range values {
+				n, err := strconv.Atoi(value)
+				if err != nil {
+					return c.emitArgError("阶段分界必须是整数，例如 30,70")
+				}
+				parsed = append(parsed, n)
+			}
+			req.PetStages = &parsed
+		}
+	}
+	return postAndEmit(c, pathHUDTune, req)
 }
 
 func (c *cliContext) cmdExperiments(args []string) int {

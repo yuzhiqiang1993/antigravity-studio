@@ -110,11 +110,38 @@ studioctl hud enable --host all --json
 # 关闭自动注入
 studioctl hud disable --host all --json
 
+# 调整输入框宠物。大小 75~150，速度 50~200，100 是默认；阶段传两个分界
+studioctl hud tune --size 120 --speed 80 --stages 30,70 --json
+studioctl hud tune --reset --json
+
 # 宿主实验特性覆写
 studioctl experiments get --json
 studioctl experiments set --enable --flag some_flag=true --json
 ```
-提示：App 需从 Studio 打开/重启才能带上调试端口；IDE 和 VS Code 首次开启调试端口后需重启一次。
+提示：App 需从 Studio 打开/重启才能带上调试端口；IDE 和 VS Code 首次开启调试端口后需重启一次。当前主题没有宠物时，调大小和速度不会显示新宠物。
+
+### 4.1 帮小白分析和反馈问题
+先用 `studioctl doctor --json` 看现象，再用用户能懂的话说明原因和下一步。只有用户明确同意反馈后，才生成 issue 草稿：
+
+```bash
+studioctl issue --title "HUD 没有出现" --body "$(cat <<'EOF'
+## 现象
+开启界面增强后，Antigravity App 里看不到 HUD。
+
+## 环境
+- Studio 版本：
+- 系统：
+- 宿主：App / IDE / VS Code / CLI
+
+## 已尝试
+- 已运行 studioctl doctor
+
+## 脱敏报错
+EOF
+)" --json
+```
+
+把返回的 `url` 发给用户，让用户自己在浏览器里确认并提交。不要登录 GitHub，也不要自动创建 issue。主题库问题加 `--repo themes`。正文不得包含 Token、API Key、代理密码或私人对话。
 
 ### 5. 添加与测试 BYOK 第三方/本地模型
 ```bash

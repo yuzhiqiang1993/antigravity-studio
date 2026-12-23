@@ -20,12 +20,17 @@ type controlResponse interface {
 		[]model.ControlBYOKProviderSummary | *model.ControlBYOKUpsertResult | *model.TestModelResult |
 		model.ThemeValidationReport | model.ThemePackActionResult | model.ThemeExportToAppResult |
 		model.ThemeActivateHostResult | model.CommunityThemeCatalog |
-		map[string]string | map[string]bool | officialModelsResponse | []map[string]string
+		map[string]string | map[string]bool | officialModelsResponse | issueDraftResponse | []map[string]string
 }
 
 func responseData[T controlResponse](value T) json.RawMessage {
 	raw, _ := json.Marshal(value)
 	return raw
+}
+
+type issueDraftResponse struct {
+	URL       string `json:"url"`
+	IssuesURL string `json:"issues_url"`
 }
 
 type pingResponse struct {
