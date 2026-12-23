@@ -104,7 +104,7 @@ export function resolveActivePetPreviewModel(
       rendering: st.rendering === 'auto' ? 'auto' : st.rendering === 'pixelated' ? 'pixelated' : base.rendering,
       groundOffsetY: typeof st.ground_offset_y === 'number' ? st.ground_offset_y : base.groundOffsetY,
       minContextPct: st.min_context_pct || 0,
-      stationaryWalk: base.stationaryWalk,
+      stationaryWalk: Array.isArray(st.stationary_poses) ? st.stationary_poses.includes('walk') : base.stationaryWalk,
     });
   }
 

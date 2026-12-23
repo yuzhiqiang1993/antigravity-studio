@@ -288,6 +288,7 @@ export interface ActiveComposerPetStage {
   narrow_size?: number;
   facing?: string;
   ground_offset_y: number;
+  stationary_poses?: string[];
   captions?: Record<string, Record<string, string>>;
 }
 
@@ -2438,6 +2439,7 @@ export interface ThemeComposerPetStage {
   narrowSize?: number;
   facing?: string;
   groundOffsetY?: number;
+  stationaryPoses?: string[];
   captions?: Record<string, Record<string, string>>;
 }
 

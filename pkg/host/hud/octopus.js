@@ -248,9 +248,11 @@
   }
 
   function isPetPoseStationary(pet, pose) {
-    var list = pet && pet.slot && pet.slot.stationary_poses;
+    var list = (pet && pet.stage && Array.isArray(pet.stage.stationary_poses))
+      ? pet.stage.stationary_poses
+      : (pet && pet.slot && pet.slot.stationary_poses);
     if (!Array.isArray(list) || list.length === 0) return false;
-    if (pose === "subagent" && pet.subThinking) return false;
+    if (pose === "subagent" && pet.subThinking) return list.indexOf("think") >= 0;
     return list.indexOf(pose) >= 0;
   }
 

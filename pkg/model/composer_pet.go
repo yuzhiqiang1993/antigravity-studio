@@ -27,9 +27,10 @@ type ThemeComposerPetStage struct {
 	Rendering     string                       `json:"rendering,omitempty"`
 	DisplaySize   int                          `json:"displaySize,omitempty"`
 	NarrowSize    int                          `json:"narrowSize,omitempty"`
-	Facing        string                       `json:"facing,omitempty"`
-	GroundOffsetY *int                         `json:"groundOffsetY,omitempty"`
-	Captions      map[string]map[string]string `json:"captions,omitempty"`
+	Facing          string                       `json:"facing,omitempty"`
+	GroundOffsetY   *int                         `json:"groundOffsetY,omitempty"`
+	StationaryPoses *[]string                    `json:"stationaryPoses,omitempty"`
+	Captions        map[string]map[string]string `json:"captions,omitempty"`
 }
 
 // ThemeComposerPet 对应 plugin.json 中的声明式 composerPet 协议字段（零 JS）。
@@ -63,9 +64,10 @@ type ActiveComposerPetStage struct {
 	Rendering     string                       `json:"rendering,omitempty"`
 	DisplaySize   int                          `json:"display_size,omitempty"`
 	NarrowSize    int                          `json:"narrow_size,omitempty"`
-	Facing        string                       `json:"facing,omitempty"`
-	GroundOffsetY int                          `json:"ground_offset_y"`
-	Captions      map[string]map[string]string `json:"captions,omitempty"`
+	Facing          string                       `json:"facing,omitempty"`
+	GroundOffsetY   int                          `json:"ground_offset_y"`
+	StationaryPoses *[]string                    `json:"stationary_poses,omitempty"`
+	Captions        map[string]map[string]string `json:"captions,omitempty"`
 }
 
 // ActiveComposerPetSlot 表示单个明暗模式（light / dark）下已校验的宠物运行时配置。
