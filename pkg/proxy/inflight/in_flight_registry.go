@@ -28,6 +28,7 @@ type activeEntry struct {
 	actionKind           string
 	toolCallName         string
 	actionTarget         string
+	actionStartedAt      time.Time
 	actionLocked         bool
 	exitAlpha            float64
 	isRetiring           bool
@@ -292,6 +293,7 @@ func (r *Registry) RegisterSessionWithParams(params RegisterSessionParams) strin
 		badge = r.quotaResolver(params.AccountID, params.Email, params.ModelName)
 	}
 
+	now := time.Now()
 	entry := &activeEntry{
 		attribution:         params.Attribution,
 		requestID:           reqID,
@@ -304,6 +306,7 @@ func (r *Registry) RegisterSessionWithParams(params RegisterSessionParams) strin
 		modelName:           params.ModelName,
 		quotaBadgeText:      badge,
 		flowPhase:           model.PhaseDispatching,
+		actionStartedAt:     now,
 		exitAlpha:           1.0,
 		isSubagent:          params.IsSubagent,
 		parentSessionID:     strings.TrimSpace(purpose.ParentSessionID),
@@ -312,7 +315,7 @@ func (r *Registry) RegisterSessionWithParams(params RegisterSessionParams) strin
 		subagentRole:        strings.TrimSpace(purpose.SubagentRole),
 		subagentRoleBucket:  strings.TrimSpace(purpose.SubagentRoleBucket),
 		subagentPolicyMatch: strings.TrimSpace(purpose.SubagentPolicyMatch),
-		startTime:           time.Now(),
+		startTime:           now,
 	}
 	if isStudioAux {
 		entry.actionKind = string(purpose.CompressionState)

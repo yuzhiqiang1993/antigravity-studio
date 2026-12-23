@@ -78,22 +78,9 @@ func applyInFlightHUDMetrics(
 		base.UpdatedAt = nowMs
 		return base
 	}
-	if isCompletedRetiring && base != nil && base.SourceKind == "gateway" {
-		ctxSynced := sess.ContextTokens <= 0 || (base.Context != nil && base.Context.UsedTokens == sess.ContextTokens)
-		outSynced := sess.TokenCount <= 0
-		if !outSynced && base.Performance != nil {
-			baseOut := hudIntPtrVal(base.Performance.OutputTokens)
-			baseTurnTotal := hudIntPtrVal(base.Performance.InputTokens) +
-				hudIntPtrVal(base.Performance.CacheReadTokens) +
-				hudIntPtrVal(base.Performance.CacheWriteTokens) +
-				baseOut +
-				hudIntPtrVal(base.Performance.ReasoningTokens)
-			outSynced = baseOut == sess.TokenCount || baseTurnTotal == sess.TokenCount
-		}
-		if ctxSynced && outSynced {
-			base.UpdatedAt = nowMs
-			return base
-		}
+	if isCompletedRetiring && isRetiringGatewayBaseSynced(base, sess) {
+		base.UpdatedAt = nowMs
+		return base
 	}
 
 	status, sourceLabel, modelID := resolveInFlightHUDHeader(base, sess, isCompletedRetiring, &actionKind, &actionLabel, &actionTarget, lang)
@@ -117,6 +104,11 @@ func applyInFlightHUDMetrics(
 	perf.Status = status
 	perf.ActionKind = actionKind
 	perf.ActionLabel = actionLabel
+	if !isCompletedRetiring {
+		perf.ActionStartedAtMs = sess.ActionStartedAtMs
+	} else {
+		perf.ActionStartedAtMs = 0
+	}
 	perf.ActionTarget = actionTarget
 	perf.ErrorHint = ""
 	perf.Timestamp = nowMs
@@ -155,6 +147,24 @@ func applyInFlightHUDMetrics(
 		OptimizeStyle:  style,
 		UpdatedAt:      nowMs,
 	}
+}
+
+func isRetiringGatewayBaseSynced(base *model.ComposerHUDMetrics, sess *model.ActiveSessionNodeState) bool {
+	if base == nil || base.SourceKind != "gateway" || sess == nil {
+		return false
+	}
+	ctxSynced := sess.ContextTokens <= 0 || (base.Context != nil && base.Context.UsedTokens == sess.ContextTokens)
+	outSynced := sess.TokenCount <= 0
+	if !outSynced && base.Performance != nil {
+		baseOut := hudIntPtrVal(base.Performance.OutputTokens)
+		baseTurnTotal := hudIntPtrVal(base.Performance.InputTokens) +
+			hudIntPtrVal(base.Performance.CacheReadTokens) +
+			hudIntPtrVal(base.Performance.CacheWriteTokens) +
+			baseOut +
+			hudIntPtrVal(base.Performance.ReasoningTokens)
+		outSynced = baseOut == sess.TokenCount || baseTurnTotal == sess.TokenCount
+	}
+	return ctxSynced && outSynced
 }
 
 func resolveInFlightHUDHeader(

@@ -134,6 +134,12 @@ export function resolveLiveSessionActionLabel(
     return isEnglish ? FLOW_PHASE_LABELS.COMPLETED.en : FLOW_PHASE_LABELS.COMPLETED.zh;
   }
 
+  if (kind === 'waiting') {
+    return isEnglish ? FLOW_PHASE_LABELS.WAITING.en : FLOW_PHASE_LABELS.WAITING.zh;
+  }
+  if (kind === 'retrying') {
+    return isEnglish ? FLOW_PHASE_LABELS.RETRYING.en : FLOW_PHASE_LABELS.RETRYING.zh;
+  }
   if (kind === 'dispatching') {
     return isEnglish ? FLOW_PHASE_LABELS.DISPATCHING.en : FLOW_PHASE_LABELS.DISPATCHING.zh;
   }

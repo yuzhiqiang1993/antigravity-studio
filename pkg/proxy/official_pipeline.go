@@ -387,7 +387,6 @@ func (p *officialPipeline) registerInFlightAndPending() {
 		if badge := s.resolveQuotaBadgeText(p.accountID, badgeEmail, p.modelID); badge != "" {
 			s.inFlightRegistry.SetQuotaBadge(p.reqID, badge)
 		}
-		s.inFlightRegistry.UpdatePhase(p.reqID, model.PhaseThinking, 0, 0)
 		s.seedInFlightLiveAction(p.reqID, p.sess)
 	} else {
 		p.reqID = s.nextRequestID()

@@ -323,7 +323,7 @@ func (s *Server) seedInFlightLiveAction(reqID string, sess requestSessionContext
 	case requestctx.CompressionStateImageGeneration:
 		s.inFlightRegistry.SetLiveAction(reqID, "image_generation", "", sess.Purpose.ImageAspectRatio, true)
 	default:
-		s.inFlightRegistry.SetLiveAction(reqID, "thinking", "", "", false)
+		s.inFlightRegistry.SetLiveAction(reqID, "waiting", "", "", false)
 	}
 }
 

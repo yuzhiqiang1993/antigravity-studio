@@ -261,7 +261,7 @@ func (r *Reader) ReadSessionDBLiveStep(dbFile string) (*SessionDBLiveStep, bool)
 func (r *Reader) loadSessionDBLiveView(dbFile string) (entry sessionDBLiveStepCacheEntry) {
 	r.Files.RLock()
 	defer r.Files.RUnlock()
-	sig, updatedAtMs, dbSize, walSize, ok := r.sessionDBFileMetaWithSize(dbFile)
+	sig, updatedAtMs, _, walSize, ok := r.sessionDBFileMetaWithSize(dbFile)
 	if !ok {
 		return entry
 	}
@@ -277,7 +277,7 @@ func (r *Reader) loadSessionDBLiveView(dbFile string) (entry sessionDBLiveStepCa
 		r.sessionDBHUDMu.Unlock()
 		return step
 	}
-	if r.isWithinSessionDBCooldownLocked(dbFile, dbSize, walSize, now) {
+	if r.isWithinSessionDBLiveCooldownLocked(dbFile, walSize, now) {
 		if hasStep && (!hasHUD || !hud.checkedAt.After(step.checkedAt)) {
 			r.sessionDBHUDMu.Unlock()
 			return step
@@ -476,7 +476,9 @@ func extractStepMetadataLiveInfo(meta []byte) (toolName, target string, startedM
 func extractLiveStepTarget(toolName, argsJSON string) string {
 	cleanName := strings.ToLower(strings.TrimSpace(toolName))
 	switch cleanName {
-	case "replace_file_content", "write_to_file", "edit_file", "write_file", "view_file", "read_resource", "read_file":
+	case "replace_file_content", "multi_replace_file_content", "write_to_file", "edit_file", "write_file",
+		"create_file", "modify_file", "delete_file", "remove_file",
+		"view_file", "view_file_outline", "view_code_item", "read_resource", "read_file":
 	default:
 		return ""
 	}

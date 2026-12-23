@@ -161,6 +161,7 @@ func applyLocalStepHUDMetrics(
 	}
 	perf.ActionKind = actionKind
 	perf.ActionLabel = actionLabel
+	perf.ActionStartedAtMs = startedAtMs
 	perf.ActionTarget = actionTarget
 	if actionKind == "background_task" {
 		perf.BackgroundTaskCount = max(1, sess.BackgroundTaskCount)

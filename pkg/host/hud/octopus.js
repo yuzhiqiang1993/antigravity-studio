@@ -1,12 +1,4 @@
   var OCTOPUS_LEG_DURATION = 10400;
-  var OCTOPUS_HOST_START_THINK_MS = 2200;
-
-  function clearHostStartGrace(pet) {
-    if (!pet) return;
-    clearTimeout(pet.hostStartTimer);
-    pet.hostStartTimer = null;
-    pet.hostStartGrace = false;
-  }
 
   // 状态切换与折返时的轻量物理弹性过渡（通过 CSS class 触发，不占用 Web Animations 句柄，且减少动态效果时由 CSS 自动关闭）。
   function triggerOctopusTransition(pet, kind) {
@@ -68,7 +60,6 @@
     clearTimeout(pet.alertTimer);
     clearTimeout(pet.stageUpTimer);
     clearTimeout(pet.transTimer);
-    clearHostStartGrace(pet);
     clearInterval(pet.thinkTimer);
     if (pet.controls) pet.controls.disconnect();
     if (pet.trip) pet.trip.cancel();
@@ -99,8 +90,8 @@
     clearInterval(pet.thinkTimer);
     pet.thinkTimer = null;
     pet.thinkStartAt = 0;
-    clearHostStartGrace(pet);
     pet.activity = "";
+    pet.waitingPace = false;
     pet.subThinking = false;
     pet.replyRate = 1.45;
     pet.replyTurbo = false;
@@ -274,7 +265,7 @@
     } else if (typeof pet.track.animate === "function") {
       if (!pet.trip) startOctopusLeg(pet, pet.pendingTime);
       var slow = pose === "think" || (pose === "subagent" && pet.subThinking);
-      var baseRate = slow ? 0.4 : pose === "reply" ? (pet.replyRate || 1.45) : 1.1;
+      var baseRate = slow ? 0.4 : pose === "reply" ? (pet.replyRate || 1.45) : (pose === "walk" && pet.waitingPace) ? 0.8 : 1.1;
       var speedScale = state.petSpeedScale >= 50 && state.petSpeedScale <= 200 ? state.petSpeedScale / 100 : 1;
       var rate = Number((baseRate * speedScale).toFixed(3));
       if (pet.rate !== rate) {
@@ -330,43 +321,20 @@
     return running ? "walk" : "";
   }
 
-  // 发送消息刚唤醒时，宿主停止按钮或初始分发帧常先于网关思考帧到达；
-  // 先以思考慢步承接短暂空窗，避免先冲刺跑路再急刹切思考的突兀跳变。
-  function resolveOctopusStartActivity(pet, rawActivity, perf, routing, subCount) {
-    var status = pick(perf, "status");
-    var kind = pick(perf, "action_kind", "actionKind");
-    var isRelayed = Boolean(pick(routing, "is_relayed", "isRelayed"));
-    var retryCount = numVal(pick(routing, "retry_count", "retryCount"), 0);
-    var isStartupWalk = rawActivity === "walk" && subCount === 0 && (
-      (status !== "streaming" && status !== "retrying") ||
-      (kind === "dispatching" && !(isRelayed && retryCount > 0))
-    );
-    if (!isStartupWalk) {
-      clearHostStartGrace(pet);
-      return rawActivity;
-    }
-    if (!pet.activity) {
-      clearHostStartGrace(pet);
-      pet.hostStartGrace = true;
-      pet.hostStartTimer = setTimeout(function () {
-        pet.hostStartTimer = null;
-        pet.hostStartGrace = false;
-        if (state.octopus === pet) syncOctopus();
-      }, OCTOPUS_HOST_START_THINK_MS);
-      return "think";
-    }
-    return pet.hostStartGrace ? "think" : rawActivity;
-  }
-
-  function octopusReportedThinkMs(pet, perf) {
-    if ((pet && pet.hostStartGrace) || pick(perf, "status") !== "streaming") return 0;
+  // 仅统计真实进入思考阶段的耗时：优先使用后端上报的 action_started_at_ms，避免把等待响应/重试时间算进深度思考。
+  function octopusReportedThinkMs(perf) {
+    if (pick(perf, "status") !== "streaming") return 0;
+    var actionStart = numVal(pick(perf, "action_started_at_ms", "actionStartedAtMs"), 0);
+    if (actionStart > 0) return Math.max(0, Date.now() - actionStart);
     return Math.max(0, numVal(pick(perf, "duration_ms", "durationMs"), 0));
   }
 
   function octopusThinkingElapsedSec(pet, perf) {
-    var reportedMs = octopusReportedThinkMs(pet, perf);
+    var reportedMs = octopusReportedThinkMs(perf);
     var localMs = pet.thinkStartAt ? Math.max(0, Date.now() - pet.thinkStartAt) : 0;
-    return Math.floor(Math.max(reportedMs, localMs) / 1000);
+    var hasActionStart = numVal(pick(perf, "action_started_at_ms", "actionStartedAtMs"), 0) > 0;
+    var elapsedMs = hasActionStart ? reportedMs : Math.max(reportedMs, localMs);
+    return Math.floor(elapsedMs / 1000);
   }
 
   function applyOctopusActivityChange(pet, activity, subThinking, isThinking, perf) {
@@ -383,7 +351,7 @@
     clearInterval(pet.thinkTimer);
     pet.thinkTimer = null;
     if (activity === "think") {
-      pet.thinkStartAt = Date.now() - octopusReportedThinkMs(pet, perf);
+      pet.thinkStartAt = Date.now() - octopusReportedThinkMs(perf);
       pet.thinkTimer = setInterval(function () {
         if (state.octopus === pet && pet.activity === "think") syncOctopus();
       }, 1000);
@@ -394,7 +362,7 @@
     if (!activity || isThinking || activity === "wait" || TOP_ALERT_KEYS[status]) {
       clearTimeout(pet.ideaTimer);
       pet.ideaTimer = null;
-      pet.ideaPending = isThinking && !pet.hostStartGrace;
+      pet.ideaPending = isThinking;
     } else if (pet.ideaPending && (activity === "tool" || activity === "reply" || activity === "subagent")) {
       pet.ideaPending = false;
       pet.ideaTimer = setTimeout(function () {
@@ -451,24 +419,17 @@
     var routing = isEmpty ? null : pick(state.metrics, "routing");
     var subs = isEmpty ? { count: 0, items: [], allThinking: false } : octopusActiveSubagents(state.metrics);
     // 顶栏已汇总当前会话的网关、宿主和活跃子代理。结果提示与休眠同时显示。
-    var rawActivity = octopusActivity(perf, state.lastHostRunning || top.classList.contains("is-streaming"), subs.count);
-    var wasHostStartGrace = Boolean(pet.hostStartGrace);
-    var activity = resolveOctopusStartActivity(pet, rawActivity, perf, routing, subs.count);
+    var activity = octopusActivity(perf, state.lastHostRunning || top.classList.contains("is-streaming"), subs.count);
     var subThinking = activity === "subagent" && subs.allThinking;
     var isThinking = activity === "think" || subThinking;
+    var actionKind = String(pick(perf, "action_kind", "actionKind") || "").trim().toLowerCase();
+    pet.waitingPace = activity === "walk" && actionKind === "waiting";
     var reply = activity === "reply" ? octopusReplyProfile(perf) : { rate: 1.45, turbo: false, text: "" };
     pet.replyRate = reply.rate;
     pet.replyTurbo = reply.turbo;
     pet.replyText = reply.text;
     if (pet.activity !== activity || Boolean(pet.subThinking) !== subThinking) {
       applyOctopusActivityChange(pet, activity, subThinking, isThinking, perf);
-    } else if (wasHostStartGrace && !pet.hostStartGrace && isThinking) {
-      pet.ideaPending = true;
-      var confirmedMs = octopusReportedThinkMs(pet, perf);
-      if (confirmedMs > 0) {
-        var serverStart = Date.now() - confirmedMs;
-        pet.thinkStartAt = pet.thinkStartAt ? Math.min(pet.thinkStartAt, serverStart) : serverStart;
-      }
     }
     applyOctopusCaption(pet, perf, routing, subs);
     paintOctopus(pet);

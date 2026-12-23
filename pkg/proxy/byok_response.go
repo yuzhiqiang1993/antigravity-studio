@@ -23,6 +23,10 @@ func (p *byokPipeline) deliverResponse(upstreamResp *http.Response) {
 	if headerModel := sniffModelFromHeaders(upstreamResp.Header); headerModel != "" {
 		p.onResponseModel(headerModel)
 	}
+	if upstreamResp.StatusCode < 400 && len(p.result.diagnostics.RetryReasons) > 0 &&
+		p.server != nil && p.server.inFlightRegistry != nil && p.in.reqID != "" {
+		p.server.inFlightRegistry.SetLiveAction(p.in.reqID, "waiting", "", "", false)
+	}
 
 	// 上游错误可诊断：把响应体片段写入日志（同时保留给下游透传）
 	if upstreamResp.StatusCode >= 400 {

@@ -69,6 +69,7 @@ function sameTrack(x: ActiveSessionTrack, y: ActiveSessionTrack): boolean {
     x.flow_phase === y.flow_phase &&
     x.action_kind === y.action_kind &&
     x.action_label === y.action_label &&
+    x.action_started_at_ms === y.action_started_at_ms &&
     x.tool_call_name === y.tool_call_name &&
     x.action_target === y.action_target &&
     x.background_task_count === y.background_task_count &&

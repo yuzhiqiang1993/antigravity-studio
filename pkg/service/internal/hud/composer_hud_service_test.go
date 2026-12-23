@@ -2,11 +2,17 @@ package hud
 
 import (
 	"context"
+	"database/sql"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/cdp"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/inflight"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hostroute"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
@@ -348,4 +354,114 @@ func TestInFlightHUDContextPreservesBYOKAliasAndRecalculatesOnModelSwitch(t *tes
 	if outSwitchUnknown.Context == nil || outSwitchUnknown.Context.UsedTokens != 299_000 || outSwitchUnknown.Context.LimitTokens != 0 {
 		t.Fatalf("switch to unknown-limit model should keep used tokens with zero limit: %+v", outSwitchUnknown.Context)
 	}
+}
+
+func appendTestProtoVarint(dst []byte, fieldNum uint64, v uint64) []byte {
+	dst = appendProtoVarintRaw(dst, (fieldNum<<3)|0)
+	return appendProtoVarintRaw(dst, v)
+}
+
+func appendTestProtoBytes(dst []byte, fieldNum uint64, data []byte) []byte {
+	dst = appendProtoVarintRaw(dst, (fieldNum<<3)|2)
+	dst = appendProtoVarintRaw(dst, uint64(len(data)))
+	return append(dst, data...)
+}
+
+func appendProtoVarintRaw(dst []byte, v uint64) []byte {
+	for v >= 0x80 {
+		dst = append(dst, byte(v)|0x80)
+		v >>= 7
+	}
+	return append(dst, byte(v))
+}
+
+func encodeTestLiveToolMetadata(toolName, argsJSON string, started time.Time) []byte {
+	var ts []byte
+	ts = appendTestProtoVarint(ts, 1, uint64(started.Unix()))
+	ts = appendTestProtoVarint(ts, 2, uint64(started.Nanosecond()))
+	var call []byte
+	call = appendTestProtoBytes(call, 2, []byte(toolName))
+	call = appendTestProtoBytes(call, 3, []byte(argsJSON))
+	var meta []byte
+	meta = appendTestProtoBytes(meta, 1, ts)
+	meta = appendTestProtoBytes(meta, 4, call)
+	meta = appendTestProtoBytes(meta, 32, ts)
+	return meta
+}
+
+func TestBuildMetricsOverlaysLocalToolDuringRetiringAndWatcherPushesChange(t *testing.T) {
+	convID := "12345678-1234-4123-8123-1234567890ab"
+	rootDir := t.TempDir()
+	dbPath := session.ConversationDBPath(rootDir, convID)
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+		CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, metadata BLOB);
+		CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);
+	`); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	meta := encodeTestLiveToolMetadata("edit_file", `{"file_path":"/repo/pkg/main.go"}`, now)
+	if _, err := db.Exec(`INSERT INTO steps VALUES (1, 132, 2, ?)`, meta); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+
+	proxyServer := proxy.NewServer(nil, nil, nil, nil, nil, nil)
+	reg := proxyServer.GetInFlightRegistry()
+	defer reg.Close()
+	reqID := reg.RegisterSessionWithParams(inflight.RegisterSessionParams{
+		SessionID:  convID,
+		Host:       "app",
+		Email:      "dev@example.com",
+		ModelName:  "gemini-4-neon-xhigh",
+		IsOfficial: true,
+	})
+	reg.SetLiveAction(reqID, "tool_call", "edit_file", "main.go", false)
+	reg.CompleteSession(reqID, 320, 4800)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	coord := NewCoordinator()
+	deps := &Deps{
+		Sessions:    session.NewReader(),
+		HUD:         coord,
+		ProxyServer: proxyServer,
+		CDPManager:  cdp.NewCDPManager(),
+		SessionRootsList: func() []session.Root {
+			return []session.Root{{RootDir: rootDir, SourceType: model.SessionSourceStandaloneApp}}
+		},
+		OpContext: func() context.Context { return ctx },
+		GoTracked: func(fn func()) { go fn() },
+	}
+
+	// 1. Retiring 300ms 窗口内，已启动的本地工具步骤应直接叠加展示，同时保留 4800 终态上下文。
+	metrics := BuildMetrics(deps, ctx, model.HostTypeApp, convID, "", "")
+	if metrics == nil || metrics.Performance == nil {
+		t.Fatalf("expected HUD metrics, got %+v", metrics)
+	}
+	if metrics.Context == nil || metrics.Context.UsedTokens != 4800 {
+		t.Fatalf("retiring context lost: %+v", metrics.Context)
+	}
+	if metrics.Performance.Status != "streaming" || metrics.Performance.ActionLabel != "编辑文件" || metrics.Performance.ActionTarget != "main.go" {
+		t.Fatalf("expected local tool overlay during retiring, got %+v", metrics.Performance)
+	}
+
+	// 2. 本地步骤监视器在 120ms 级别探测到步骤变化后主动推入 HUD pushCh，并可随 ctx 取消退出。
+	WatchLocalStepsForConversation(deps, convID, now.UnixMilli()-500, now.UnixMilli())
+	select {
+	case pushedID := <-coord.PushCh():
+		if pushedID != convID {
+			t.Fatalf("pushed convID = %q, want %q", pushedID, convID)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("expected local step watcher to enqueue HUD push")
+	}
+	cancel()
 }

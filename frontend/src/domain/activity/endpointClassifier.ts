@@ -306,7 +306,7 @@ export function resolveEndpointPresentation(
   }
   const isPending = log.status_code === 0 && !log.error_source && !log.error_message;
   const phase = isPending
-    ? (rawPath ? FLOW_PHASE_LABELS.THINKING : FLOW_PHASE_LABELS.DISPATCHING)
+    ? (rawPath ? FLOW_PHASE_LABELS.WAITING : FLOW_PHASE_LABELS.DISPATCHING)
     : FLOW_PHASE_LABELS.COMPLETED;
   return { phaseLabel: isEnglish ? phase.en : phase.zh, visualCategory };
 }

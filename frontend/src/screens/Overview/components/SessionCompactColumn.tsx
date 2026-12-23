@@ -206,6 +206,7 @@ function targetBorderColor(card: TargetCardNode, cableColor: string, isDark: boo
 }
 
 function phaseBadge(card: TargetCardNode) {
+  if (card.actionKind === 'retrying') return 'studio-badge-warning';
   switch (card.phase) {
     case 'STREAMING_BACK':
     case 'THINKING':

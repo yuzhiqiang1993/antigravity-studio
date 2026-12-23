@@ -79,6 +79,9 @@ func (p *officialPipeline) deliverAndRecord(upstreamResp *http.Response) {
 	}
 	if upstreamResp.StatusCode < 400 {
 		p.terminalPhase = model.PhaseCompleted
+		if p.isAiChat && p.upstreamAttempts > 1 && s.inFlightRegistry != nil {
+			s.inFlightRegistry.SetLiveAction(p.reqID, "waiting", "", "", false)
+		}
 		if upstreamResp.StatusCode >= 200 && upstreamResp.StatusCode < 300 && network.UsesGlobalOutboundRoute(p.finalAccount) {
 			s.emitUpstreamHealthSignal(UpstreamHealthSignal{
 				Healthy:     true,

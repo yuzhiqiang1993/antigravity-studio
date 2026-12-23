@@ -322,6 +322,7 @@ export interface ActiveSessionNodeState {
   flow_phase: SessionFlowPhase;
   action_kind?: string;
   action_label?: string;
+  action_started_at_ms?: number;
   tool_call_name?: string;
   action_target?: string;
   background_task_count?: number;

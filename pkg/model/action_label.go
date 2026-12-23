@@ -172,6 +172,10 @@ func ResolveActionLabelForLang(flowPhase SessionFlowPhase, actionKind, toolCallN
 	}
 
 	switch kind {
+	case "waiting":
+		return "waiting", actionLabels.Phases["WAITING"].forLanguage(isEn), ""
+	case "retrying":
+		return "retrying", actionLabels.Phases["RETRYING"].forLanguage(isEn), target
 	case "dispatching":
 		flowPhase = PhaseDispatching
 	case "responding":

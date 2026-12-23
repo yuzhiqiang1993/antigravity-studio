@@ -40,6 +40,7 @@ type DefaultStreamObserver struct {
 	turnUsage
 	previousTurns          *SSEMetrics
 	toolCallName           string
+	activeToolTarget       string
 	toolCalls              []model.ActivityToolCall
 	thoughtSignatures      []string
 	responseModelID        string
@@ -243,6 +244,7 @@ type sseFrameObservation struct {
 	chunkTokens     int
 	hasText         bool
 	deliversText    bool // 只认正文文本（不含思考、工具参数），用于 first_text_ms。
+	startsText      bool // 协议声明正文块开始（如 Anthropic text content_block_start），提前切换 responding 但不计首字时间。
 	hasThinking     bool
 	hasBatchedTool  bool
 	frameToolName   string
@@ -282,7 +284,7 @@ func (o *DefaultStreamObserver) observeFrame(raw []byte, now time.Time) {
 
 	if obs.frameToolName != "" {
 		o.notifyActivity("tool_call", obs.frameToolName, obs.frameToolTarget)
-	} else if obs.deliversText {
+	} else if obs.deliversText || obs.startsText {
 		o.notifyActivity("responding", "", "")
 	} else if obs.hasThinking {
 		o.notifyActivity("thinking", "", "")

@@ -79,7 +79,6 @@ func (a *byokActivity) register(r *http.Request, bodyBytes []byte, requestedMode
 		} else if badge := s.resolveQuotaBadgeText("", "", modelID); badge != "" {
 			s.inFlightRegistry.SetQuotaBadge(a.reqID, badge)
 		}
-		s.inFlightRegistry.UpdatePhase(a.reqID, model.PhaseThinking, 0, 0)
 		s.seedInFlightLiveAction(a.reqID, sess)
 	} else {
 		a.reqID = s.nextRequestID()

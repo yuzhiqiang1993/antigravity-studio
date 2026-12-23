@@ -102,6 +102,11 @@ type Coordinator struct {
 	observedHostStates map[model.HostType]model.ClientIntegrationState
 	hostRestoredAtMs   map[model.HostType]int64
 
+	localWatchMu     sync.Mutex
+	localWatchCancel map[string]context.CancelFunc
+	localWatchSeq    map[string]uint64
+	localWatchNext   uint64
+
 	directQuotaMu       sync.Mutex
 	directConvTurnCount map[string]int
 	directQuotaLastAt   map[string]time.Time

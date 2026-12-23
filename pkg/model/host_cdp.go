@@ -232,6 +232,7 @@ type ComposerHUDPerfMetrics struct {
 	Status                     string   `json:"status,omitempty"`
 	ActionKind                 string   `json:"action_kind,omitempty"`
 	ActionLabel                string   `json:"action_label,omitempty"`
+	ActionStartedAtMs          int64    `json:"action_started_at_ms,omitempty"`
 	ActionTarget               string   `json:"action_target,omitempty"`
 	BackgroundTaskCount        int      `json:"background_task_count,omitempty"`
 	ErrorHint                  string   `json:"error_hint,omitempty"`

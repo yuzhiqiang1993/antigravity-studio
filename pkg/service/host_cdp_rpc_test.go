@@ -1695,6 +1695,8 @@ func TestComposerHUDInFlightLiveStreamingAndCompletionOverlay(t *testing.T) {
 	toolCases := []struct {
 		kind, tool, target, wantLabel, wantTarget string
 	}{
+		{"waiting", "", "", "等待响应", ""},
+		{"retrying", "", "", "重试中", ""},
 		{"thinking", "", "", "模型思考", ""},
 		{"responding", "", "", "生成回复", ""},
 		{"agent_monitoring", "run_command", "git status", "安全审查", "git status"},

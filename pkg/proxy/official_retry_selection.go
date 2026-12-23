@@ -95,7 +95,14 @@ func (p *officialPipeline) onRelayDecision(decision *model.AccountSelectionDecis
 	p.pendingDecision = decision
 }
 
+func (p *officialPipeline) markRetryingAction() {
+	if p.isAiChat && p.server.inFlightRegistry != nil && p.reqID != "" {
+		p.server.inFlightRegistry.SetLiveAction(p.reqID, "retrying", "", "", false)
+	}
+}
+
 func (p *officialPipeline) waitAndSwitchRelayAccount(nextAccount *model.AccountInfo, nextRelayed bool) bool {
+	p.markRetryingAction()
 	if !p.server.waitRelayFailoverDelay(p.r.Context()) || p.r.Context().Err() != nil || !p.relayModeActive() {
 		return false
 	}
@@ -223,6 +230,7 @@ func (p *officialPipeline) retrySameAccountAuth() (retried bool, refreshFailed b
 	if p.isAiChat && !p.acquireInPlaceRetry() {
 		return false, false
 	}
+	p.markRetryingAction()
 	p.finalAccount, p.tokenRefreshed = account, true
 	return true, false
 }
@@ -273,6 +281,7 @@ func (p *officialPipeline) handleRateLimitOrBackoffRetry(attempt int, resp *http
 
 	if p.shouldMicroWaitToPreserveCache(resp, retryAfterMs) {
 		p.cachePreservingWaitUsed = true
+		p.markRetryingAction()
 		waitMs := min(retryAfterMs+cachePreserveJitterMs, maxInPlaceBackoffMs)
 		log.Printf("[ProxyServer] 账号 %s 命中高上下文短时限流 (context_chars=%d, retry_after=%dms)，原地微等 %dms 以保护 Prompt Cache",
 			accountEmailOf(p.finalAccount), p.contextWeights.TotalLen(), retryAfterMs, waitMs)
@@ -329,6 +338,7 @@ func (p *officialPipeline) handleRateLimitOrBackoffRetry(attempt int, resp *http
 }
 
 func (p *officialPipeline) retryAfterBackoff(backoffMs int64) bool {
+	p.markRetryingAction()
 	select {
 	case <-p.r.Context().Done():
 		return false

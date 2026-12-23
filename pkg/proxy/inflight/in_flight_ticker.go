@@ -100,6 +100,10 @@ func (r *Registry) snapshotLocked(now time.Time) []model.ActiveSessionNodeState 
 				continue
 			}
 		}
+		var actionStartedAtMs int64
+		if !e.actionStartedAt.IsZero() {
+			actionStartedAtMs = e.actionStartedAt.UnixMilli()
+		}
 		_, actionLabel, _ := model.ResolveActionLabel(e.flowPhase, e.actionKind, e.toolCallName, e.actionTarget)
 		result = append(result, model.ActiveSessionNodeState{
 			SessionAttribution:  e.attribution,
@@ -120,6 +124,7 @@ func (r *Registry) snapshotLocked(now time.Time) []model.ActiveSessionNodeState 
 			FlowPhase:           e.flowPhase,
 			ActionKind:          e.actionKind,
 			ActionLabel:         actionLabel,
+			ActionStartedAtMs:   actionStartedAtMs,
 			ToolCallName:        e.toolCallName,
 			ActionTarget:        e.actionTarget,
 			ExitAlpha:           alpha,
