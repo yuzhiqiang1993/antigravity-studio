@@ -209,6 +209,7 @@ func (s *Server) buildMux() *http.ServeMux {
 	mux.HandleFunc("POST "+pathSettings, s.handleSettings)
 	mux.HandleFunc("POST "+pathModelsOfficial, s.handleOfficialModels)
 	mux.HandleFunc("POST "+pathModelsCompression, s.handleCompression)
+	mux.HandleFunc("POST "+pathIssuesDraft, s.handleIssueDraft)
 
 	mux.HandleFunc("GET "+pathHosts, s.handleHostsList)
 	mux.HandleFunc("POST "+pathHostsConnect, s.handleHostConnect)
@@ -219,6 +220,7 @@ func (s *Server) buildMux() *http.ServeMux {
 	mux.HandleFunc("GET "+pathHUD, s.handleHUDStatus)
 	mux.HandleFunc("POST "+pathHUDEnable, s.handleHUDEnable)
 	mux.HandleFunc("POST "+pathHUDDisable, s.handleHUDDisable)
+	mux.HandleFunc("POST "+pathHUDTune, s.handleHUDTune)
 
 	mux.HandleFunc("GET "+pathExperiments, s.handleExperimentsGet)
 	mux.HandleFunc("POST "+pathExperiments, s.handleExperimentsSet)

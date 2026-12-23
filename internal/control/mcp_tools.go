@@ -120,6 +120,11 @@ func mcpConfigToolDefinitions() []mcpToolSpec {
 				"enabled":        propBool("true to enable Composer HUD, false to disable"),
 				"host":           propString("Target host: all | app | ide | vscode (default all)"),
 				"optimize_model": propString("Optional model ID used by the HUD prompt optimizer"),
+				"pet_size":       propInt("Pet size percent, 75 to 150; 100 is default"),
+				"pet_speed":      propInt("Pet speed percent, 50 to 200; 100 is default"),
+				"pet_stages":     {Type: "array", Items: &mcpProperty{Type: "integer"}, Description: "Two increasing stage boundaries, for example 30 and 70"},
+				"show_pet":       propBool("Show or hide the composer pet"),
+				"reset_pet":      propBool("Restore pet size, speed, and stages to defaults"),
 			}, "enabled"),
 		},
 		{
@@ -188,6 +193,8 @@ func mcpSetupToolDefinitions() []mcpToolSpec {
 		{Name: "studio_settings", Description: "Update language, AI title model, HUD optimizer model, subagent policy, guardian policy, a custom host path, or the official catalog source.", InputSchema: objectSchema(map[string]mcpProperty{"language": propString("zh-CN or en-US"), "title_model": propString("AI title model; empty restores default"), "hud_optimize_model": propString("Prompt optimizer model"), "subagent": {Type: "object", Description: "mode and optional model_id"}, "guardian": {Type: "object", Description: "mode and optional model_id"}, "host_path": {Type: "object", Description: "host, path, clear"}, "catalog_host": propString("Official catalog host"), "catalog_account": propString("Official catalog account"), "clear_catalog_account": propBool("Follow the host's signed-in account")})},
 		{Name: "studio_models_official", Description: "Enable or disable official catalog models.", InputSchema: objectSchema(map[string]mcpProperty{"model_ids": {Type: "array", Items: &mcpProperty{Type: "string"}}, "enable": propBool("true enables, false disables")}, "model_ids")},
 		{Name: "studio_models_compression", Description: "Adjust an existing compression policy threshold. Does not create a policy from scratch.", InputSchema: objectSchema(map[string]mcpProperty{"target_type": propString("official_catalog_model | provider_model_binding | model_route_variant"), "target_id": propString("Policy target ID"), "enabled": propBool("Enable or disable"), "token_threshold": propInt("Token threshold"), "clear": propBool("Remove the assignment")}, "target_id")},
+		{Name: "studio_hud_tune", Description: "Adjust the composer pet without changing HUD injection. Size is 75-150, speed is 50-200, stages are two boundaries such as 30 and 70.", InputSchema: objectSchema(map[string]mcpProperty{"pet_size": propInt("Size percent"), "pet_speed": propInt("Speed percent"), "pet_stages": {Type: "array", Items: &mcpProperty{Type: "integer"}, Description: "Two stage boundaries"}, "show_pet": propBool("Show or hide the pet"), "reset_pet": propBool("Restore defaults")})},
+		{Name: "studio_issue_draft", Description: "Build a prefilled GitHub issue link from a user-confirmed diagnosis. Never submit the issue yourself.", InputSchema: objectSchema(map[string]mcpProperty{"title": propString("Issue title"), "body": propString("Issue body with version, system, steps, and redacted errors"), "repo": propString("studio or themes")}, "title", "body"), Annotations: map[string]bool{"readOnlyHint": true}},
 	}
 }
 
@@ -280,6 +287,10 @@ func executeMCPTool(ctx context.Context, client *Client, name string, args map[s
 		return do(http.MethodPost, pathModelsOfficial, args)
 	case "studio_models_compression":
 		return do(http.MethodPost, pathModelsCompression, args)
+	case "studio_hud_tune":
+		return do(http.MethodPost, pathHUDTune, args)
+	case "studio_issue_draft":
+		return do(http.MethodPost, pathIssuesDraft, args)
 	default:
 		return executeMCPThemeTool(ctx, client, name, args)
 	}

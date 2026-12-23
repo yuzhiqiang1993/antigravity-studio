@@ -103,6 +103,8 @@ func RunCLI(args []string, stdout, stderr io.Writer, stdin io.Reader, clientOpts
 		return cctx.cmdSettings(rest)
 	case "models":
 		return cctx.cmdModels(rest)
+	case "issue":
+		return cctx.cmdIssue(rest)
 	default:
 		return cctx.emit(Envelope{
 			OK:          false,

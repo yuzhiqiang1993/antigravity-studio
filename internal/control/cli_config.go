@@ -397,3 +397,14 @@ func readSecret(in io.Reader) (string, error) {
 }
 
 func nilContext() context.Context { return context.Background() }
+
+func (c *cliContext) cmdIssue(args []string) int {
+	fs := newQuietFlagSet("issue")
+	title := fs.String("title", "", "issue 标题")
+	body := fs.String("body", "", "issue 正文")
+	repo := fs.String("repo", "studio", "studio 或 themes")
+	if err := fs.Parse(args); err != nil {
+		return c.emitFlagError(err)
+	}
+	return postAndEmit(c, pathIssuesDraft, issueDraftRequest{Title: *title, Body: *body, Repo: *repo})
+}

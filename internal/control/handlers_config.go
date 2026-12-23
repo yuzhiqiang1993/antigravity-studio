@@ -3,6 +3,7 @@ package control
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -233,4 +234,26 @@ func (s *Server) handleCompression(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(map[string]bool{"saved": true})})
+}
+
+func (s *Server) handleIssueDraft(w http.ResponseWriter, r *http.Request) {
+	var req issueDraftRequest
+	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.Title) == "" || strings.TrimSpace(req.Body) == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请提供 issue 标题和正文")
+		return
+	}
+	info := s.studioService.GetAppInfo()
+	repo := strings.TrimSpace(req.Repo)
+	issuesURL := info.IssuesURL
+	if repo == "themes" {
+		issuesURL = "https://github.com/yuzhiqiang1993/antigravity-themes/issues"
+	} else if issuesURL == "" {
+		issuesURL = model.UpdateIssuesURL
+	}
+	link := issuesURL + "/new?title=" + url.QueryEscape(req.Title) + "&body=" + url.QueryEscape(req.Body)
+	writeEnvelope(w, http.StatusOK, Envelope{
+		OK:          true,
+		Data:        responseData(issueDraftResponse{URL: link, IssuesURL: issuesURL}),
+		NextActions: []string{"把这个链接发给用户，由用户自己在浏览器确认后提交。不要代为登录或自动提交 issue。"},
+	})
 }
