@@ -3,6 +3,7 @@ import { clsx } from 'clsx';
 import {
   Activity,
   Blocks,
+  Brain,
   Cast,
   Cookie,
   ExternalLink,
@@ -12,14 +13,20 @@ import {
   FlaskConical,
   FolderInput,
   FolderTree,
+  Image,
   Import,
   Inbox,
   Languages,
+  ListOrdered,
+  MessageSquareText,
+  Mic,
   MonitorSmartphone,
   MoveHorizontal,
+  PackagePlus,
   Save,
   ScrollText,
   Search,
+  ShieldCheck,
   Sparkles,
   TerminalSquare,
 } from 'lucide-react';
@@ -42,6 +49,7 @@ function renderExperimentIcon(icon: HostExperimentIconId, size = 16): React.Reac
   switch (icon) {
     case 'flask': return <FlaskConical size={size} />;
     case 'languages': return <Languages size={size} />;
+    case 'brain': return <Brain size={size} />;
     case 'cua': return <MonitorSmartphone size={size} />;
     case 'cookie': return <Cookie size={size} />;
     case 'terminal': return <TerminalSquare size={size} />;
@@ -51,11 +59,17 @@ function renderExperimentIcon(icon: HostExperimentIconId, size = 16): React.Reac
     case 'inbox': return <Inbox size={size} />;
     case 'search': return <Search size={size} />;
     case 'externalLink': return <ExternalLink size={size} />;
+    case 'shieldCheck': return <ShieldCheck size={size} />;
+    case 'packagePlus': return <PackagePlus size={size} />;
+    case 'messageSquareText': return <MessageSquareText size={size} />;
+    case 'listOrdered': return <ListOrdered size={size} />;
+    case 'mic': return <Mic size={size} />;
     case 'save': return <Save size={size} />;
     case 'fileCode': return <FileCode2 size={size} />;
     case 'sparkles': return <Sparkles size={size} />;
     case 'moveHorizontal': return <MoveHorizontal size={size} />;
     case 'scrollText': return <ScrollText size={size} />;
+    case 'image': return <Image size={size} />;
     case 'eyeOff': return <EyeOff size={size} />;
     case 'blocks': return <Blocks size={size} />;
     case 'fileText': return <FileText size={size} />;
