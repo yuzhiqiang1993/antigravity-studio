@@ -8,6 +8,7 @@ type LocalControlSkillTarget struct {
 	SkillFile string `json:"skill_file"`
 	Detected  bool   `json:"detected"`
 	Installed bool   `json:"installed"`
+	Status    string `json:"status"` // missing / current / outdated / custom / blocked
 }
 
 // LocalControlPromptTemplate 描述界面上供用户一键复制发给任意外部 AI 的快捷引导语。
@@ -25,6 +26,7 @@ type LocalControlInfo struct {
 	StateFilePath   string                       `json:"state_file_path"`
 	CLIPath         string                       `json:"cli_path"`
 	CLIInstalled    bool                         `json:"cli_installed"`
+	CLIStatus       string                       `json:"cli_status"` // 当前脚本静态检查，不代表已执行 CLI 或连接 MCP
 	CLIInPath       bool                         `json:"cli_in_path"`
 	CLICommand      string                       `json:"cli_command"`
 	MCPConfigJSON   string                       `json:"mcp_config_json"`

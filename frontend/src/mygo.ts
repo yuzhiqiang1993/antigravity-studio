@@ -1240,6 +1240,8 @@ export interface LocalControlInfo {
   state_file_path: string;
   cli_path: string;
   cli_installed: boolean;
+  /** 当前脚本静态检查，不代表已执行 CLI 或连接 MCP */
+  cli_status: string;
   cli_in_path: boolean;
   cli_command: string;
   mcp_config_json: string;
@@ -1262,6 +1264,8 @@ export interface LocalControlSkillTarget {
   skill_file: string;
   detected: boolean;
   installed: boolean;
+  /** missing / current / outdated / custom / blocked */
+  status: string;
 }
 
 /** MemoryTrimStats 内存修剪与垃圾回收结果 */

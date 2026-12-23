@@ -1,9 +1,11 @@
 import React, { useCallback, useState } from 'react';
 import { isMyGo } from 'mygo-runtime';
 import { useConfigStore } from '../../stores/useConfigStore';
+import type { GuideDestination } from './useWelcomeGuide';
 import { WelcomeGuideDialog } from './WelcomeGuideDialog';
 
 interface WelcomeGuideHostProps {
+  onNavigate: (tab: GuideDestination) => void;
   manualOpen: boolean;
   onCloseManual: () => void;
 }
@@ -17,6 +19,7 @@ interface WelcomeGuideHostProps {
  */
 export const WelcomeGuideHost: React.FC<WelcomeGuideHostProps> = ({
   manualOpen,
+  onNavigate,
   onCloseManual,
 }) => {
   const config = useConfigStore((st) => st.config);
@@ -47,5 +50,5 @@ export const WelcomeGuideHost: React.FC<WelcomeGuideHostProps> = ({
 
   if (!visible) return null;
 
-  return <WelcomeGuideDialog onDismiss={handleDismiss} />;
+  return <WelcomeGuideDialog onDismiss={handleDismiss} onNavigate={(tab) => { handleDismiss(); onNavigate(tab); }} />;
 };

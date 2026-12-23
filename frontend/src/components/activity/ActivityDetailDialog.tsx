@@ -191,6 +191,15 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
         />
       }
     >
+      <ActivityErrorSection
+        log={log}
+        statusMeta={statusMeta}
+        s={s}
+        onClose={onClose}
+        onOpenNetworkSettings={onOpenNetworkSettings}
+        {...copyProps}
+      />
+
       <ActivityPurposeSection
         purposeMeta={purposeMeta}
         phaseLabel={phaseLabel}
@@ -231,14 +240,6 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
       <ActivityCostSection
         tokenMetrics={tokenMetrics}
         s={s}
-      />
-
-      <ActivityErrorSection
-        log={log}
-        statusMeta={statusMeta}
-        s={s}
-        onClose={onClose}
-        onOpenNetworkSettings={onOpenNetworkSettings}
       />
 
       <ActivityDebugSection

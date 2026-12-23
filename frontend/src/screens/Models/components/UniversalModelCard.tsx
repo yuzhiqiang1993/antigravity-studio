@@ -5,6 +5,7 @@ import {
   Brain,
   Layers,
   MoreVertical,
+  Copy,
   Info,
   Pencil,
   Trash2,
@@ -30,6 +31,9 @@ import {
 } from '../../../components/ui/StudioMenu';
 import { useTranslation } from '../../../i18n';
 import { usePrivacyStore } from '../../../stores/usePrivacyStore';
+import { assistantModelHint } from '../../../domain/model/modelDisplayName';
+import { copyTextToClipboard } from '../../../utils/clipboard';
+import { fillTemplate } from '../../../i18n/interpolate';
 import { maskTextEmails } from '../../../utils/privacy';
 import type { ModelTestStatus, UniversalModelCardUiState } from '../../../domain/model/types';
 
@@ -49,7 +53,6 @@ function useModelCardState(props: UniversalModelCardProps) {
   const isTesting = effectiveTestStatus?.status === 'PENDING';
   const hasConnectivitySlot = Boolean(state.onTest || effectiveTestStatus);
   const brand = MODEL_BRANDS[state.brand] ?? MODEL_BRANDS.CUSTOM;
-  const hasMenuActions = Boolean(state.onEdit || state.onDelete || state.onTest);
   const contextLabel = state.outputLimitText
     ? `${state.contextLimitText}/${state.outputLimitText}`
     : state.contextLimitText;
@@ -64,7 +67,6 @@ function useModelCardState(props: UniversalModelCardProps) {
     title: maskTextEmails(state.title, isPrivacyMode),
     subtitle: maskTextEmails(state.subtitle ?? '', isPrivacyMode),
     hasConnectivitySlot,
-    hasMenuActions,
     contextLabel,
     brandColorVar: brand.colorVar,
   };
@@ -72,24 +74,7 @@ function useModelCardState(props: UniversalModelCardProps) {
 
 function renderTrailingAction(props: UniversalModelCardProps, card: ReturnType<typeof useModelCardState>) {
   const { state } = props;
-  const { s, menuOpen, setMenuOpen, isTesting, hasMenuActions } = card;
-
-  if (!hasMenuActions) {
-    if (!state.onOpenInfoDetail) return null;
-    return (
-      <StudioTooltip text={s.modelsSpecsDesc} position="above">
-        <button
-          type="button"
-          onClick={state.onOpenInfoDetail}
-          aria-label={s.modelsSpecsDesc}
-          className="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-[var(--studio-text-tertiary)] transition-colors hover:bg-[var(--md-sys-color-surface-variant)] hover:text-[var(--studio-text-primary)] active:scale-[0.96]"
-        >
-          <Info size={14.5} />
-        </button>
-      </StudioTooltip>
-    );
-  }
-
+  const { s, menuOpen, setMenuOpen, isTesting } = card;
   return (
     <div className="relative">
       <StudioTooltip text={s.accountsMoreActionsTooltip} position="above">
@@ -132,6 +117,15 @@ function renderTrailingAction(props: UniversalModelCardProps, card: ReturnType<t
             }}
           />
         )}
+        <StudioDropdownMenuItem
+          leadingIcon={<Copy size={14} />}
+          text={s.assistantCopyCheck}
+          onClick={() => {
+            setMenuOpen(false);
+            const model = assistantModelHint(state.title, card.isPrivacyMode, s.assistantModelChoose);
+            void copyTextToClipboard(fillTemplate(s.assistantModelInspect, { model }), s.assistantCheckCopied);
+          }}
+        />
         {state.onEdit && (
           <StudioDropdownMenuItem
             leadingIcon={<Pencil size={14} style={{ color: 'var(--md-sys-color-on-surface-variant)' }} />}
