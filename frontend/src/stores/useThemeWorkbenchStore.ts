@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { isDarkMode } from '../theme/applyTheme';
 import { translateMessage } from '../i18n/lookup';
 import { useThemeStore } from './useThemeStore';
-import type { ThemeMark, ThemeMarks } from '../domain/theme/gallery';
+import { recomputeCommunityContributors, type ThemeMark, type ThemeMarks } from '../domain/theme/gallery';
 import { readCommunitySnapshot, writeCommunitySnapshot } from '../domain/theme/communityCache';
 import type {
   CommunityThemeCatalog,
@@ -123,9 +123,11 @@ async function syncThemeMark(uid: string, mark: ThemeMark) {
         const counts = await StudioApi.setCommunityThemeReaction(uid, mark === 'liked' ? 'like' : 'favorite', active);
         const catalog = getState().communityCatalog;
         if (catalog) {
-          const themes = catalog.themes.map((item) => item.uid === uid && (item.reactions?.revision ?? -1) <= counts.revision
+          const updated = catalog.themes.map((item) => item.uid === uid && (item.reactions?.revision ?? -1) <= counts.revision
             ? { ...item, reactions: counts } : item);
-          setState({ communityCatalog: { ...catalog, themes } });
+          const nextCatalog = { ...catalog, ...recomputeCommunityContributors(updated, catalog.contributors) };
+          setState({ communityCatalog: nextCatalog });
+          writeCommunitySnapshot(useThemeStore.getState().language, nextCatalog);
         }
       } catch {
         if (Boolean(getState().themeMarks[uid]?.[mark]) !== active) continue;

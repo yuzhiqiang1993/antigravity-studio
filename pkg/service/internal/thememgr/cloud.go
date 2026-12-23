@@ -26,9 +26,16 @@ type announcementCacheEntry struct {
 }
 
 var (
-	announcementCacheMu sync.RWMutex
-	announcementCache   announcementCacheEntry
+	announcementCacheMu    sync.RWMutex
+	announcementCache      announcementCacheEntry
+	communityStatsFlightMu sync.Mutex
+	communityStatsFlight   *communityStatsFlightCall
 )
+
+type communityStatsFlightCall struct {
+	key  string
+	done chan struct{}
+}
 
 func (s *Service) studioLocaleCode() string {
 	return s.studioLocaleTag()
@@ -112,30 +119,122 @@ func applyCommunityInstallCountToCache(uid string, installs int64) {
 	if communityCache.catalog.LiveDownloads == nil {
 		communityCache.catalog.LiveDownloads = make(map[string]int64, 1)
 	}
-	if installs > communityCache.catalog.LiveDownloads[normUID] {
-		communityCache.catalog.LiveDownloads[normUID] = installs
-	}
-	liveStats := map[string]int64{normUID: installs}
-	communityCache.catalog.Contributors = themes.MergeCommunityThemeStats(
-		communityCache.catalog.Themes,
-		communityCache.catalog.Contributors,
-		liveStats,
-	)
+	communityCache.catalog.LiveDownloads[normUID] = installs
 	for i := range communityCache.catalog.Themes {
-		item := communityCache.catalog.Themes[i]
+		item := &communityCache.catalog.Themes[i]
 		if themes.NormalizeThemeUID(item.UID) != normUID {
 			continue
 		}
+		if installs > item.Downloads {
+			item.RecentDownloads += installs - item.Downloads
+		}
+		item.Downloads = installs
 		if rec, ok := communityCache.records[strings.ToLower(item.ID)]; ok {
 			rec.Item.Downloads = item.Downloads
+			rec.Item.RecentDownloads = item.RecentDownloads
 			communityCache.records[strings.ToLower(item.ID)] = rec
 		}
 		if rec, ok := communityCache.records[normUID]; ok {
 			rec.Item.Downloads = item.Downloads
+			rec.Item.RecentDownloads = item.RecentDownloads
 			communityCache.records[normUID] = rec
 		}
 		break
 	}
+	communityCache.catalog.Contributors = themes.RecomputeCommunityContributors(
+		communityCache.catalog.Themes,
+		communityCache.catalog.Contributors,
+	)
+	communityCache.statsFetchedAt = time.Now()
+}
+
+// refreshCommunityStatsInCache 在命中 5 分钟索引缓存时单独拉取 2KB 的实时统计接口，
+// 让安装数、点赞数、收藏数与创作者榜保持 30 秒级新鲜度，不重拉完整 registry.json。
+func (s *Service) refreshCommunityStatsInCache(cacheKey string) (communityCacheEntry, bool) {
+	communityStatsFlightMu.Lock()
+	if cur := communityStatsFlight; cur != nil && cur.key == cacheKey {
+		communityStatsFlightMu.Unlock()
+		<-cur.done
+		return readFreshCommunityCache(cacheKey)
+	}
+	call := &communityStatsFlightCall{key: cacheKey, done: make(chan struct{})}
+	communityStatsFlight = call
+	communityStatsFlightMu.Unlock()
+
+	defer func() {
+		communityStatsFlightMu.Lock()
+		if communityStatsFlight == call {
+			communityStatsFlight = nil
+		}
+		communityStatsFlightMu.Unlock()
+		close(call.done)
+	}()
+
+	stats, ok := themes.FetchCommunityLiveStats(s.opContext(), s.HTTPTransport, false)
+	if !ok {
+		return communityCacheEntry{}, false
+	}
+
+	communityCacheMu.Lock()
+	defer communityCacheMu.Unlock()
+	if communityCache.key != cacheKey || len(communityCache.catalog.Themes) == 0 {
+		return communityCacheEntry{}, false
+	}
+	communityCache.catalog.LiveDownloads = stats.Themes
+	communityCache.catalog.Contributors = themes.ApplyCommunityLiveStats(
+		communityCache.catalog.Themes,
+		communityCache.catalog.Contributors,
+		stats,
+	)
+	syncRecordsStatsFromCatalogLocked()
+	communityCache.statsFetchedAt = time.Now()
+	return snapshotCommunityCache(), true
+}
+
+func syncRecordsStatsFromCatalogLocked() {
+	for i := range communityCache.catalog.Themes {
+		item := communityCache.catalog.Themes[i]
+		if rec, ok := communityCache.records[strings.ToLower(item.ID)]; ok {
+			rec.Item.Downloads = item.Downloads
+			rec.Item.RecentDownloads = item.RecentDownloads
+			rec.Item.Reactions = item.Reactions
+			communityCache.records[strings.ToLower(item.ID)] = rec
+		}
+		if uid := themes.NormalizeThemeUID(item.UID); uid != "" {
+			if rec, ok := communityCache.records[uid]; ok {
+				rec.Item.Downloads = item.Downloads
+				rec.Item.RecentDownloads = item.RecentDownloads
+				rec.Item.Reactions = item.Reactions
+				communityCache.records[uid] = rec
+			}
+		}
+	}
+}
+
+func collectCatalogRecentDownloads(items []model.CommunityThemeItem) map[string]int64 {
+	out := make(map[string]int64, len(items))
+	for _, it := range items {
+		if uid := themes.NormalizeThemeUID(it.UID); uid != "" && it.RecentDownloads > 0 {
+			out[uid] = it.RecentDownloads
+		}
+	}
+	return out
+}
+
+func collectCatalogReactions(items []model.CommunityThemeItem) map[string]model.ThemeReactionCounts {
+	var out map[string]model.ThemeReactionCounts
+	for _, it := range items {
+		if it.Reactions == nil {
+			continue
+		}
+		if uid := themes.NormalizeThemeUID(it.UID); uid != "" {
+			if out == nil {
+				out = make(map[string]model.ThemeReactionCounts, len(items))
+			}
+			out[uid] = *it.Reactions
+		}
+	}
+	return out
 }
 
 // GetStudioAnnouncements 按当前应用版本、操作系统与语言拉取生效的系统公告（带 5 分钟缓存，离线返回空）。

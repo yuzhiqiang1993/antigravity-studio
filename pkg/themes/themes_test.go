@@ -1023,3 +1023,82 @@ func TestScanRootInlinesLargeValidSVGCover(t *testing.T) {
 		t.Fatalf("expected inline SVG CoverDataURL for %d-byte SVG, got empty/invalid %q", len(svgBytes), packs[0].CoverDataURL)
 	}
 }
+
+func TestApplyCommunityLiveStatsOverridesStaleStaticAndGuardsRevision(t *testing.T) {
+	items := []model.CommunityThemeItem{
+		{
+			ID:              "octo",
+			UID:             "yuzhiqiang1993/antigravity-studio",
+			AuthorKey:       "yuzhiqiang1993",
+			AuthorName:      "yuzhiqiang1993",
+			IsOfficial:      true,
+			HasLight:        true,
+			HasDark:         true,
+			HasComposerPet:  true,
+			Downloads:       100, // 旧静态索引中的 jsDelivr 虚高命中数
+			RecentDownloads: 100,
+			Reactions:       &model.ThemeReactionCounts{Likes: 5, Favorites: 2, Revision: 10},
+		},
+		{
+			ID:             "cat",
+			UID:            "msynannan/forest-calico",
+			AuthorKey:      "msynannan",
+			AuthorName:     "msynannan",
+			HasLight:       true,
+			HasDark:        true,
+			HasComposerPet: true,
+			Downloads:      50,
+		},
+	}
+
+	contributors := themes.ApplyCommunityLiveStats(items, nil, themes.StudioThemeStats{
+		Themes: map[string]int64{
+			"yuzhiqiang1993/antigravity-studio": 19,
+			"msynannan/forest-calico":           12,
+		},
+		RecentInstalls: map[string]int64{
+			"yuzhiqiang1993/antigravity-studio": 19,
+			"msynannan/forest-calico":           12,
+		},
+		Reactions: map[string]model.ThemeReactionCounts{
+			// 较旧的 revision=9 不得覆盖本机刚提交的 revision=10
+			"yuzhiqiang1993/antigravity-studio": {Likes: 4, Favorites: 1, Revision: 9},
+			"msynannan/forest-calico":           {Likes: 6, Favorites: 0, Revision: 6},
+		},
+	})
+
+	if items[0].Downloads != 19 || items[0].RecentDownloads != 19 {
+		t.Fatalf("expected authoritative server downloads 19 to override stale 100, got %+v", items[0])
+	}
+	if items[0].Reactions == nil || items[0].Reactions.Revision != 10 || items[0].Reactions.Likes != 5 {
+		t.Fatalf("expected revision monotonic guard to keep revision 10, got %+v", items[0].Reactions)
+	}
+	if items[1].Downloads != 12 || items[1].Reactions == nil || items[1].Reactions.Likes != 6 {
+		t.Fatalf("expected cat live stats applied, got %+v", items[1])
+	}
+	// yuzhiqiang1993: 100 + 25 + 35 + 19 + 5*3 + 2*2 = 198
+	// msynannan: 100 + 25 + 35 + 12 + 6*3 + 0 = 190
+	if len(contributors) != 2 || contributors[0].ID != "yuzhiqiang1993" || contributors[0].Score != 198 ||
+		contributors[1].ID != "msynannan" || contributors[1].Score != 190 || contributors[1].CommunityRank != 1 {
+		t.Fatalf("unexpected recomputed contributors: %+v", contributors)
+	}
+
+	// 验证 force=true 时穿透代理缓存，附带 _ts 参数与 no-cache 请求头
+	var sawNoCache, sawTS bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/themes/stats" {
+			sawNoCache = strings.Contains(strings.ToLower(r.Header.Get("Cache-Control")), "no-cache")
+			sawTS = r.URL.Query().Get("_ts") != ""
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"themes":{"msynannan/forest-calico":12},"recent_installs":{"msynannan/forest-calico":12},"reactions":{"msynannan/forest-calico":{"likes":6,"favorites":0,"revision":6}}}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	t.Setenv(themes.EnvStudioAPIBaseURL, srv.URL)
+	stats, ok := themes.FetchCommunityLiveStats(context.Background(), srv.Client().Transport, true)
+	if !ok || !sawNoCache || !sawTS || stats.Themes["msynannan/forest-calico"] != 12 {
+		t.Fatalf("expected force live stats fetch with no-cache & _ts, ok=%v noCache=%v ts=%v stats=%+v", ok, sawNoCache, sawTS, stats)
+	}
+}

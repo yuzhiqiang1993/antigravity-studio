@@ -463,7 +463,8 @@ func TestServiceCloudLiveStatsReportAndAnnouncements(t *testing.T) {
 					"updated_at": "2026-12-22T01:00:00Z",
 					"archive_path": "dist/` + installID + `.agtheme",
 					"sha256": "` + hashHex + `",
-					"downloads": 0,
+					"downloads": 500,
+					"recent_downloads": 500,
 					"variants": [{"id": "dawn-light", "label": "Dawn", "mode": "light"}]
 				}]
 			}`))
