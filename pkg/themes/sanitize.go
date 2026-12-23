@@ -8,8 +8,8 @@ import (
 )
 
 const (
-	// MaxInlineCoverSVGBytes 列表封面内联 SVG 的体积上限（64 KiB），避免大图撑爆内存。
-	MaxInlineCoverSVGBytes = 64 << 10
+	// MaxInlineCoverSVGBytes 列表封面内联 SVG 的体积上限（与 MaxSVGWallpaperBytes 对齐，512 KiB）。
+	MaxInlineCoverSVGBytes = MaxSVGWallpaperBytes
 	// MaxInlineCoverRasterBytes 列表封面内联轻量位图（WebP/JPG/PNG）的体积上限（260 KiB）。
 	MaxInlineCoverRasterBytes = 260 << 10
 )
