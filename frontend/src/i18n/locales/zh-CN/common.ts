@@ -6,7 +6,7 @@ export const ZH_COMMON = {
   assistantModelInspect: "请用 `studioctl models list --json` 或 studio_models_list 检查模型「{model}」的来源、启用状态与客户端目录。先确认缺哪一步。改设置和计费测试前问我。",
   assistantModelCheck: "Antigravity Studio 模型测试失败（{code}）。请用 `studioctl models list --json` 或 studio_models_list 核对模型、服务商和启用状态。模型线索为「{model}」。先问我再改设置或发起计费请求。",
   assistantModelChoose: "需要时问我显示名称，不要索取密钥",
-  assistantPetCheck: "请用 `studioctl hud status --json` 或 studio_hud_status 检查 Antigravity App 输入框的宠物。核对实际注入、显隐和当前主题的形态数。先征得同意再替换主题或重启。",
+  assistantPetCheck: "请用 `studioctl hud status --json` 或 studio_hud_status 检查 Antigravity App 输入框的互动精灵。核对实际注入、显隐和当前主题的形态数。先征得同意再替换主题或重启。",
   appSubtitle: "Antigravity 账号管理、本地代理与自定义模型工具",
   navOverview: "调度中枢",
   navAccounts: "账号额度",

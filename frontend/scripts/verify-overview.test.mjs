@@ -1387,7 +1387,7 @@ test('HostComposerCdpPanelView renders host states, argv enable CTA, restart hin
     }),
   );
   assert.ok(!settingsOffHtml.includes(zhCN.composerHudManualStopHint));
-  assert.match(settingsOffHtml, /role="switch" aria-checked="true" aria-label="输入框宠物"/);
+  assert.match(settingsOffHtml, /role="switch" aria-checked="true" aria-label="输入框精灵"/);
   assert.ok(settingsOffHtml.includes('小章爱划水'));
 
   // Verify store enableDebug marks restartNoticeHosts and clears once debug_enabled turns true
@@ -1590,7 +1590,7 @@ test('HostComposerCdpHeaderControlView and HostComposerCdpDialogContent render c
   assert.ok(dialogContentHtml.includes(zhCN.composerHudManualStopHint));
   assert.ok(dialogContentHtml.indexOf(zhCN.composerHudAutoInjectLabel) < dialogContentHtml.indexOf(zhCN.composerHudDialogHostsSection));
   assert.equal((dialogContentHtml.match(/role="switch"/g) ?? []).length, 3);
-  assert.match(dialogContentHtml, /role="switch" aria-checked="false" aria-label="输入框宠物"/);
+  assert.match(dialogContentHtml, /role="switch" aria-checked="false" aria-label="输入框精灵"/);
   assert.ok(dialogContentHtml.includes(zhCN.composerHudPetUnavailableBadge), '未选中带宠物主题时显示不可用提示并禁用配置');
   assert.match(dialogContentHtml, /data-testid="pet-tuning-trigger"[^>]*disabled/);
 
@@ -1651,7 +1651,7 @@ test('HostComposerCdpHeaderControlView and HostComposerCdpDialogContent render c
   }));
   assert.ok(noPetRowHtml.includes('北欧雪原'));
   assert.match(noPetRowHtml, /data-testid="pet-tuning-trigger"[^>]*disabled/);
-  assert.match(noPetRowHtml, /role="switch" aria-checked="false" aria-label="输入框宠物"[^>]*disabled/);
+  assert.match(noPetRowHtml, /role="switch" aria-checked="false" aria-label="输入框精灵"[^>]*disabled/);
 
   // 调校弹窗：三形态主题展示形态切换预览与三形态阈值，单形态主题隐藏形态阈值
   const multiDialogHtml = renderToStaticMarkup(React.createElement(HostPetTuningDialogBody, {

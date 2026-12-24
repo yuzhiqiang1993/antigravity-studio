@@ -6,7 +6,7 @@ export const EN_COMMON = {
   assistantModelInspect: "Use `studioctl models list --json` or studio_models_list to check the source, enabled state and client catalog for «{model}». Identify the missing step. Ask before changing settings or running paid tests.",
   assistantModelCheck: "An Antigravity Studio model test failed ({code}). Check model, provider and enabled state via `studioctl models list --json` or studio_models_list. Model hint «{model}». Ask before changing settings or incurring charges.",
   assistantModelChoose: "Ask me for the display name if necessary. Never ask for keys",
-  assistantPetCheck: "Use `studioctl hud status --json` or studio_hud_status to check the composer pet in Antigravity App. Check injection, visibility and available forms. Ask before changing themes or restarting.",
+  assistantPetCheck: "Use `studioctl hud status --json` or studio_hud_status to check the composer sprite in Antigravity App. Check injection, visibility and available forms. Ask before changing themes or restarting.",
   appSubtitle: "Account management, local proxy, and custom model tools for Antigravity",
   navOverview: "Gateway Hub",
   navAccounts: "Accounts",

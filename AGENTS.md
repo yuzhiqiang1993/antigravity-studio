@@ -28,7 +28,7 @@ Antigravity Studio 是单进程桌面网关（Go + MyGo + React 19），为 Anti
 ### 安全、控制面、同步与主题
 - **网关与更新**：网关是本地模型端点（默认 `8321`）而非通用 HTTP 代理，保留环回监听、Host / Origin 校验与防自环；更新下载与安装保留签名和摘要校验，网络失败不得降级跳过验签。
 - **本机控制面**（`internal/control` + `cmd/studioctl`）：仅经 `StudioService`、`pkg/model`、`pkg/store` 暴露能力，环回监听、拒绝浏览器 `Origin`、校验 `0600` 令牌，严禁在响应、CLI 输出或 MCP 返回体中暴露 Access/Refresh Token 或 BYOK API Key。
-- **加密同步与主题包**：`pkg/syncvault` 独立负责端到端加密同步与多存储后端读写，不反向依赖其他业务包；`pkg/themes` 负责纯声明式主题/宠物包解析、安全校验与 `.agtheme` 打包（禁止脚本、外链等不安全载荷）；本地状态读写与回滚由 `pkg/service` 编排。
+- **加密同步与主题包**：`pkg/syncvault` 独立负责端到端加密同步与多存储后端读写，不反向依赖其他业务包；`pkg/themes` 负责纯声明式主题/精灵包解析、安全校验与 `.agtheme` 打包（禁止脚本、外链等不安全载荷）；本地状态读写与回滚由 `pkg/service` 编排。
 
 ## 2. 开发约束与自动化门禁
 

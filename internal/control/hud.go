@@ -88,10 +88,10 @@ func (req enableHUDRequest) tunesPet() bool {
 
 func applyPetTuning(cfg *model.ComposerHUDConfig, req enableHUDRequest) error {
 	if size := req.PetSize; size != nil && *size != 0 && (*size < 75 || *size > 150) {
-		return fmt.Errorf("宠物大小需在 75 到 150 之间，100 表示默认")
+		return fmt.Errorf("精灵大小需在 75 到 150 之间，100 表示默认")
 	}
 	if speed := req.PetSpeed; speed != nil && *speed != 0 && (*speed < 50 || *speed > 200) {
-		return fmt.Errorf("宠物速度需在 50 到 200 之间，100 表示默认")
+		return fmt.Errorf("精灵速度需在 50 到 200 之间，100 表示默认")
 	}
 	if req.PetStages != nil {
 		stages := *req.PetStages
@@ -133,7 +133,7 @@ func (s *Server) updateHUD(w http.ResponseWriter, r *http.Request, action string
 		return
 	}
 	if action == "hud_tune" && !req.tunesPet() && req.ShowFileActions == nil {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定宠物大小、速度、上下文分界、显隐、恢复默认或文件操作开关")
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定精灵大小、速度、上下文分界、显隐、恢复默认或文件操作开关")
 		return
 	}
 	cfg, err := s.studioService.GetComposerConfig()
@@ -178,7 +178,7 @@ func (s *Server) updateHUD(w http.ResponseWriter, r *http.Request, action string
 	var env Envelope
 	checkPet := req.tunesPet() && action != "hud_disable"
 	if checkPet && !slices.Contains(targets, model.HostTypeApp) {
-		env.Warnings = append(env.Warnings, "宠物偏好已保存，输入框宠物仅支持 Antigravity App")
+		env.Warnings = append(env.Warnings, "精灵偏好已保存，输入框精灵仅支持 Antigravity App")
 		env.NextActions = append(env.NextActions, "运行 studioctl hud status --json 检查 App 注入和主题状态")
 	} else if action == "hud_tune" && req.ShowFileActions == nil {
 		targets = []model.HostType{model.HostTypeApp}
@@ -282,7 +282,7 @@ func (out *hudResponse) addHostHints(env *Envelope, targets []model.HostType, ac
 		return
 	}
 	if checkPet && len(targets) > 1 && !slices.ContainsFunc(hosts, func(st model.HostCDPStatus) bool { return st.HostType == model.HostTypeApp }) {
-		env.Warnings = append(env.Warnings, "未检测到 Antigravity App，其他宿主不显示输入框宠物")
+		env.Warnings = append(env.Warnings, "未检测到 Antigravity App，其他宿主不显示输入框精灵")
 		env.NextActions = append(env.NextActions, "运行 studioctl host status --fresh 检查 App 安装状态")
 	}
 	pending := []string{}
@@ -341,13 +341,13 @@ func (p *hudPetSummary) stageWarning() string {
 func (p *hudPetSummary) unavailableReason() string {
 	switch p.Status {
 	case "discovery_disabled":
-		return "App 主题插件发现已关闭，无法加载宠物"
+		return "App 主题插件发现已关闭，无法加载精灵"
 	case "no_theme":
 		return "未检测到 App 当前激活的插件主题"
 	case "no_pet":
-		return "当前 App 主题未提供可用宠物"
+		return "当前 App 主题未提供可用精灵"
 	default:
-		return "当前 App 明暗模式下没有可用的主题宠物"
+		return "当前 App 明暗模式下没有可用的主题精灵"
 	}
 }
 
@@ -355,13 +355,13 @@ func (p *hudPetSummary) stageAction() string {
 	if p.Status == "discovery_disabled" {
 		return "在 Studio 开启 App 主题插件发现，再运行 studioctl hud status --json 检查形态数"
 	}
-	return "在 App 选择当前模式下至少有 3 种宠物形态的主题，运行 studioctl hud status --json 复查"
+	return "在 App 选择当前模式下至少有 3 种精灵形态的主题，运行 studioctl hud status --json 复查"
 }
 
 func (p *hudPetSummary) addHints(env *Envelope) {
 	if p.Hidden {
-		env.Warnings = append(env.Warnings, "App 输入框宠物已设为隐藏")
-		env.NextActions = append(env.NextActions, "如需显示宠物，运行 studioctl hud tune --show")
+		env.Warnings = append(env.Warnings, "App 输入框精灵已设为隐藏")
+		env.NextActions = append(env.NextActions, "如需显示精灵，运行 studioctl hud tune --show")
 	}
 	switch {
 	case !p.Supported:
@@ -369,13 +369,13 @@ func (p *hudPetSummary) addHints(env *Envelope) {
 		if p.Status == "discovery_disabled" {
 			env.NextActions = append(env.NextActions, p.stageAction())
 		} else {
-			env.NextActions = append(env.NextActions, "在 App 激活带宠物的主题后运行 studioctl hud status --json 复查")
+			env.NextActions = append(env.NextActions, "在 App 激活带精灵的主题后运行 studioctl hud status --json 复查")
 		}
 	case p.StageBasis == "context_used_percent" && !p.ThreeStageSupported:
 		env.Warnings = append(env.Warnings, p.stageWarning())
 		env.NextActions = append(env.NextActions, p.stageAction())
 	case p.HostThemeMode == "system" && (min(p.LightForms, p.DarkForms) == 0 || (p.StageBasis == "context_used_percent" && min(p.LightForms, p.DarkForms) < 3)):
-		env.Warnings = append(env.Warnings, fmt.Sprintf("App 跟随系统，浅色有 %d 种形态、深色有 %d 种，宠物可用性取决于当前模式", p.LightForms, p.DarkForms))
+		env.Warnings = append(env.Warnings, fmt.Sprintf("App 跟随系统，浅色有 %d 种形态、深色有 %d 种，精灵可用性取决于当前模式", p.LightForms, p.DarkForms))
 		env.NextActions = append(env.NextActions, "确认 App 当前明暗模式，并为该模式选择提供所需形态的主题")
 	}
 }

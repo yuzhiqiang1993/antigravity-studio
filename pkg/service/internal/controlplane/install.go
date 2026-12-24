@@ -391,10 +391,10 @@ func buildControlPromptTemplates(cliCmd string, isEnglish bool) []model.LocalCon
 			ID: id, Title: title, Prompt: strings.ReplaceAll(start+text+end, "studioctl", cliCmd),
 		})
 	}
-	universalTitle, universalPrompt := "开始使用 Studio", "我本机装了 Antigravity Studio。请先只读运行 `studioctl status --json` 和 `studioctl --help`（也可用对应的 Studio MCP 工具）了解当前状态和可用命令，告诉我现在还缺什么，再问我想先做什么（如接入客户端、登录或排查账号额度、添加第三方模型、调整宠物/主题或排查报错）并帮我完成。只改我同意的范围，操作后复查；重启、覆盖、计费测试和公开发送前单独确认，不要索取密钥。"
+	universalTitle, universalPrompt := "开始使用 Studio", "我本机装了 Antigravity Studio。请先只读运行 `studioctl status --json` 和 `studioctl --help`（也可用对应的 Studio MCP 工具）了解当前状态和可用命令，告诉我现在还缺什么，再问我想先做什么（如接入客户端、登录或排查账号额度、添加第三方模型、调整精灵/主题或排查报错）并帮我完成。只改我同意的范围，操作后复查；重启、覆盖、计费测试和公开发送前单独确认，不要索取密钥。"
 	if isEnglish {
 		universalTitle = "Get started with Studio"
-		universalPrompt = "I have Antigravity Studio installed locally. Start read-only with `studioctl status --json` and `studioctl --help` (or equivalent Studio MCP tools) to check the current setup and commands, tell me what is missing, then ask what I want to do next (connect a client, sign in or check quota, add BYOK models, customize the pet/theme, or troubleshoot) and handle it for me. Change only what I approve and verify the result; confirm restarts, overwrites, paid tests and public posts separately, and never request keys in chat."
+		universalPrompt = "I have Antigravity Studio installed locally. Start read-only with `studioctl status --json` and `studioctl --help` (or equivalent Studio MCP tools) to check the current setup and commands, tell me what is missing, then ask what I want to do next (connect a client, sign in or check quota, add BYOK models, customize the sprite/theme, or troubleshoot) and handle it for me. Change only what I approve and verify the result; confirm restarts, overwrites, paid tests and public posts separately, and never request keys in chat."
 	}
 	out = append(out, model.LocalControlPromptTemplate{
 		ID:     "universal",
@@ -407,9 +407,9 @@ func buildControlPromptTemplates(cliCmd string, isEnglish bool) []model.LocalCon
 	add("models", "找不到模型", "Missing model",
 		"运行 `studioctl models list --query NAME --json`（用实际名称替换 NAME），核对来源、启用状态和客户端目录，帮我修好缺的那一步。",
 		"Substitute the model name for NAME in `studioctl models list --query NAME --json`, then check its source, visibility and routing. Fix the missing step.")
-	add("hud", "接入 HUD 或调整宠物", "Set up HUD or adjust the pet",
+	add("hud", "接入 HUD 或调整精灵", "Set up HUD or adjust the sprite",
 		"运行 `studioctl hud status --json`，检查客户端实际注入和主题支持。按我的要求接入或调整精灵显隐、大小、速度和三阶段阈值。说明哪些设置影响其他客户端。",
-		"Run `studioctl hud status --json`. Check injection and theme support. Set up the HUD or adjust pet visibility, size, speed and growth thresholds as requested. Explain any shared settings.")
+		"Run `studioctl hud status --json`. Check injection and theme support. Set up the HUD or adjust sprite visibility, size, speed and growth thresholds as requested. Explain any shared settings.")
 	add("failure", "最近一次失败", "Latest failure",
 		"运行 `studioctl failure --json`，按实际客户端指定 `--host`，可加 `--id ID` 或 `--model ID` 筛选。核对记录再解释原因和下一步。",
 		"Run `studioctl failure --json` with `--host` set to the confirmed client. Filter by request (`--id ID`) or model (`--model ID`) as needed. Verify the match and explain the next step.")
