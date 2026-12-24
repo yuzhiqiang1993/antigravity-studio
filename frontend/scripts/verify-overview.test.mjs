@@ -18,6 +18,26 @@ import {
 } from '../src/components/host/HostComposerCdpPanel.tsx';
 import { OptimizeModelSelector } from '../src/components/host/HostComposerCdpSections.tsx';
 import {
+  HostOptimizeSettingsDialogBody,
+  buildOptimizeSettingsSummaryMeta,
+} from '../src/components/host/HostOptimizeSettingsDialog.tsx';
+import {
+  DEFAULT_OPTIMIZE_PROMPT_ZH,
+  OPTIMIZE_SCENE_PRESETS,
+  isDefaultOptimizePromptText,
+  isOptimizePresetActive,
+  resolveEditableOptimizePrompt,
+  serializeOptimizePromptForSave,
+  toggleOptimizePresetInPrompt,
+} from '../src/domain/host/optimizePresets.ts';
+import {
+  DEFAULT_OPTIMIZE_SHORTCUT,
+  DISABLED_OPTIMIZE_SHORTCUT,
+  captureOptimizeShortcutFromEvent,
+  formatOptimizeShortcutTokens,
+  normalizeOptimizeShortcut,
+} from '../src/domain/host/optimizeShortcut.ts';
+import {
   buildPetSummaryMeta,
   formatSpeedMultiplier,
   HostPetSettingRow,
@@ -1071,6 +1091,39 @@ test('host CDP helper orders three hosts, normalizes vscode alias, and guards ar
   assert.equal(cfg.auto_inject, true);
   assert.equal(cfg.optimize_style, 'concise');
   assert.equal(cfg.optimize_model, 'gemini-3-flash');
+  assert.equal(cfg.optimize_custom_prompt, undefined);
+  assert.equal(cfg.optimize_disable_workspace, undefined);
+  assert.equal(cfg.optimize_include_rules, undefined);
+  assert.equal(cfg.optimize_disable_history, undefined);
+  assert.equal(
+    buildOptimizeSettingsSummaryMeta(cfg, '已自定义', '仅纯文本', (n) => `${n} 项上下文`, '通用默认'),
+    '通用默认 · 2 项上下文',
+  );
+
+  const customCfg = normalizeComposerConfig({
+    auto_inject: true,
+    optimize_custom_prompt: '  保留专有名词\r\n控制在3条以内  ',
+    optimize_disable_workspace: true,
+    optimize_include_rules: true,
+    optimize_disable_history: false,
+  });
+  assert.equal(customCfg.optimize_custom_prompt, '保留专有名词\n控制在3条以内');
+  assert.equal(customCfg.optimize_disable_workspace, true);
+  assert.equal(customCfg.optimize_include_rules, true);
+  assert.equal(customCfg.optimize_disable_history, undefined);
+  assert.equal(
+    buildOptimizeSettingsSummaryMeta(customCfg, '已自定义', '仅纯文本', (n) => `${n} 项上下文`),
+    '已自定义 · 2 项上下文',
+  );
+  const plainCfg = normalizeComposerConfig({
+    auto_inject: true,
+    optimize_disable_workspace: true,
+    optimize_disable_history: true,
+  });
+  assert.equal(
+    buildOptimizeSettingsSummaryMeta(plainCfg, '已自定义', '仅纯文本', (n) => `${n} 项上下文`, '通用默认'),
+    '通用默认 · 仅纯文本',
+  );
 });
 
 test('optimization selector follows only the marked default and never substitutes for a saved ID', () => {
@@ -1634,6 +1687,81 @@ test('HostComposerCdpHeaderControlView and HostComposerCdpDialogContent render c
   assert.deepEqual(updateStagePairAt([30, 60], 1, 20), [30, 31]);
   assert.match(dialogContentHtml, /role="switch" aria-checked="true" aria-label="聊天文件快捷菜单"/);
   assert.ok(dialogContentHtml.includes(zhCN.composerHudFileActionsDesc));
+  assert.match(dialogContentHtml, /data-testid="optimize-settings-trigger"/);
+  const optDialogHtml = renderToStaticMarkup(React.createElement(HostOptimizeSettingsDialogBody, {
+    draft: { customPrompt: '保持精炼', shortcut: 'Mod+KeyP', includeWorkspace: true, includeRules: false, includeHistory: true },
+    charCount: 4,
+    disabled: false,
+    onChange() {},
+  }));
+  assert.ok(optDialogHtml.includes(zhCN.composerHudOptimizeCustomPromptLabel));
+  assert.ok(optDialogHtml.includes(zhCN.composerHudOptimizeContextWorkspaceLabel));
+  assert.ok(optDialogHtml.includes(zhCN.composerHudOptimizeContextRulesLabel));
+  assert.ok(optDialogHtml.includes(zhCN.composerHudOptimizeContextHistoryLabel));
+  assert.ok(optDialogHtml.includes(zhCN.composerHudOptimizePresetsLabel));
+  assert.ok(optDialogHtml.includes('排障修 Bug'));
+  assert.ok(optDialogHtml.includes('data-testid="restore-default-optimize-prompt"'));
+  assert.ok(optDialogHtml.includes('data-testid="optimize-shortcut-section"'));
+  assert.ok(optDialogHtml.includes('data-testid="optimize-shortcut-warning"'));
+  assert.ok(optDialogHtml.includes(zhCN.composerHudOptimizePromptStatusCustom));
+
+  // 快捷键归一化、三端键帽格式化与事件录制校验
+  assert.equal(normalizeOptimizeShortcut(DEFAULT_OPTIMIZE_SHORTCUT), '');
+  assert.equal(normalizeOptimizeShortcut('option+KeyP'), '');
+  assert.equal(normalizeOptimizeShortcut('none'), DISABLED_OPTIMIZE_SHORTCUT);
+  assert.equal(normalizeOptimizeShortcut('Mod+KeyC'), '');
+  assert.deepEqual(formatOptimizeShortcutTokens('', true), ['⌥', 'P']);
+  assert.deepEqual(formatOptimizeShortcutTokens('', false), ['Alt', 'P']);
+  assert.deepEqual(formatOptimizeShortcutTokens('Mod+Quote', true), ['⌘', "'"]);
+  assert.deepEqual(formatOptimizeShortcutTokens('Mod+Quote', false), ['Ctrl', "'"]);
+  assert.deepEqual(formatOptimizeShortcutTokens('none', true), []);
+  assert.deepEqual(
+    captureOptimizeShortcutFromEvent({ code: 'KeyP', altKey: true }, true),
+    { status: 'ok', stored: '', softConflict: false },
+  );
+  assert.deepEqual(
+    captureOptimizeShortcutFromEvent({ code: 'KeyP', metaKey: true }, true),
+    { status: 'ok', stored: 'Mod+KeyP', softConflict: true },
+  );
+  assert.deepEqual(
+    captureOptimizeShortcutFromEvent({ code: 'KeyC', ctrlKey: true }, false),
+    { status: 'error', reason: 'reservedKey' },
+  );
+  assert.deepEqual(
+    captureOptimizeShortcutFromEvent({ code: 'KeyP', shiftKey: true }, true),
+    { status: 'error', reason: 'needModifier' },
+  );
+  assert.deepEqual(captureOptimizeShortcutFromEvent({ code: 'Backspace' }, true), { status: 'disable' });
+  assert.deepEqual(captureOptimizeShortcutFromEvent({ code: 'Escape' }, true), { status: 'cancel' });
+
+  // 未自定义时，文本框直接展示通用默认提示词且保存归一化为空串（不污染配置）
+  const editableDefault = resolveEditableOptimizePrompt('', 'zh-CN');
+  assert.equal(editableDefault, DEFAULT_OPTIMIZE_PROMPT_ZH);
+  assert.equal(isDefaultOptimizePromptText(editableDefault), true);
+  assert.equal(serializeOptimizePromptForSave(editableDefault), '');
+  assert.equal(serializeOptimizePromptForSave('优先使用中文并控制在 3 条内'), '优先使用中文并控制在 3 条内');
+
+  const optDialogDefaultHtml = renderToStaticMarkup(React.createElement(HostOptimizeSettingsDialogBody, {
+    draft: { customPrompt: editableDefault, shortcut: '', includeWorkspace: true, includeRules: false, includeHistory: true },
+    charCount: editableDefault.length,
+    disabled: false,
+    onChange() {},
+  }));
+  assert.ok(optDialogDefaultHtml.includes(DEFAULT_OPTIMIZE_PROMPT_ZH));
+  assert.ok(optDialogDefaultHtml.includes(zhCN.composerHudOptimizePromptStatusDefault));
+  assert.equal(optDialogDefaultHtml.includes('restore-default-optimize-prompt'), false);
+
+  // 在默认提示词状态下点击场景预设直接替换默认（不冲突），全部取消后自动回落到默认提示词
+  const firstPreset = toggleOptimizePresetInPrompt(editableDefault, OPTIMIZE_SCENE_PRESETS[2], 'zh-CN');
+  assert.equal(firstPreset.includes(DEFAULT_OPTIMIZE_PROMPT_ZH), false);
+  const combined = toggleOptimizePresetInPrompt(firstPreset, OPTIMIZE_SCENE_PRESETS[0], 'zh-CN');
+  assert.equal(isOptimizePresetActive(combined, OPTIMIZE_SCENE_PRESETS[2]), true);
+  assert.equal(isOptimizePresetActive(combined, OPTIMIZE_SCENE_PRESETS[0]), true);
+  const removedOne = toggleOptimizePresetInPrompt(combined, OPTIMIZE_SCENE_PRESETS[2], 'zh-CN');
+  assert.equal(isOptimizePresetActive(removedOne, OPTIMIZE_SCENE_PRESETS[2]), false);
+  assert.equal(isOptimizePresetActive(removedOne, OPTIMIZE_SCENE_PRESETS[0]), true);
+  const removedAll = toggleOptimizePresetInPrompt(removedOne, OPTIMIZE_SCENE_PRESETS[0], 'zh-CN');
+  assert.equal(removedAll, DEFAULT_OPTIMIZE_PROMPT_ZH);
 
   const dialogOffHtml = renderToStaticMarkup(
     React.createElement(HostComposerCdpDialogContent, {

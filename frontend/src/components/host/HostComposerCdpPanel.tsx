@@ -49,7 +49,7 @@ interface HostComposerCdpSharedActionProps {
   onEnableDebug: (hostKey: CdpHostKey, hostName: string) => void | Promise<void>;
   onInject: (hostType?: string) => void | Promise<void>;
   onStop: (hostType?: string) => void | Promise<void>;
-  onSaveConfigPatch: (patch: Partial<ComposerHUDConfig>) => void | Promise<void>;
+  onSaveConfigPatch: (patch: Partial<ComposerHUDConfig>) => void | Promise<boolean | void>;
   appConfig?: AppConfig | null;
   onConfigureHostPath?: (key: HostPathKey, dialogTitle: string) => void;
 }
@@ -304,9 +304,6 @@ export const HostComposerCdpPanelView: React.FC<HostComposerCdpSharedActionProps
             {s.composerHudTitle}
           </h2>
           {badge}
-          <span className="inline-flex items-center rounded-full border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_75%,transparent)] bg-[var(--md-sys-color-surface-container-low)] px-2 py-0.5 text-[11px] font-medium text-[var(--studio-text-muted)]">
-            {s.composerHudConcisePolicyBadge}
-          </span>
           <span className="hidden text-[12px] text-[var(--studio-text-muted)] @3xl:inline">
             · {s.composerHudSubtitle}
           </span>

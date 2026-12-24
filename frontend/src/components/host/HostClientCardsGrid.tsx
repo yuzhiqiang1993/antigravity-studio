@@ -272,7 +272,7 @@ function CdpClientCard({
   );
 }
 
-function CliClientCard({
+function CliClientUtilityRow({
   appConfig,
   onConfigureHostPath,
 }: {
@@ -282,41 +282,44 @@ function CliClientCard({
   const { s } = useTranslation();
   const pathMeta = resolvePathMeta(appConfig, 'cli');
   const dialogTitle = resolveDialogTitle('cli', s);
-  const pathTooltip = pathMeta.customPath || s.settingsHostPathPlaceholder;
+  const pathSummary = pathMeta.customPath || s.settingsHostPathPlaceholder;
 
   return (
     <article
+      data-cdp-host-row="cli"
       className={clsx(
-        'flex flex-col justify-between gap-2.5 rounded-2xl border p-3.5 shadow-2xs transition-[border-color,box-shadow,background-color] duration-150',
+        'flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 transition-[border-color,background-color] duration-150',
         pathMeta.hasCustom
-          ? 'border-[var(--md-sys-color-primary)]/45 bg-[color-mix(in_srgb,var(--md-sys-color-primary)_4%,var(--md-sys-color-surface))]'
-          : 'border-[var(--md-sys-color-outline-variant)]/85 bg-[var(--md-sys-color-surface)] hover:border-[var(--md-sys-color-outline)]',
+          ? 'border-[var(--md-sys-color-primary)]/40 bg-[color-mix(in_srgb,var(--md-sys-color-primary)_4%,var(--md-sys-color-surface))]'
+          : 'border-[var(--md-sys-color-outline-variant)]/75 bg-[var(--md-sys-color-surface-container-low)]/55 hover:border-[var(--md-sys-color-outline)]',
       )}
     >
-      <div className="space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[var(--md-sys-color-outline-variant)]/75 bg-[var(--md-sys-color-surface-container-low)]">
-              <Terminal size={15} className="text-[var(--studio-text-secondary)]" />
-            </span>
-            <h3 className="truncate text-[13px] font-semibold text-[var(--studio-text-primary)]">
-              {dialogTitle}
-            </h3>
-          </div>
-          <span className="shrink-0 rounded-full bg-[var(--md-sys-color-surface-container-low)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--studio-text-muted)]">
+      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--md-sys-color-outline-variant)]/75 bg-[var(--md-sys-color-surface)]">
+          <Terminal size={13.5} className="text-[var(--studio-text-secondary)]" />
+        </span>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
+          <h3 className="shrink-0 text-[12.5px] font-semibold text-[var(--studio-text-primary)]">
+            {dialogTitle}
+          </h3>
+          <span className="shrink-0 rounded-full border border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface)] px-2 py-0.5 text-[10px] font-medium leading-none text-[var(--studio-text-muted)]">
             {s.composerHudClientCliOnly}
           </span>
+          <span
+            aria-hidden="true"
+            className="hidden h-3 w-px bg-[var(--md-sys-color-outline-variant)]/70 @xl:inline-block"
+          />
+          <p className="min-w-0 flex-1 truncate text-[11.5px] text-[var(--studio-text-muted)]" title={pathSummary}>
+            {pathSummary}
+          </p>
         </div>
-        <p className="truncate text-[11.5px] text-[var(--studio-text-muted)]" title={pathTooltip}>
-          {pathMeta.customPath || s.settingsHostPathPlaceholder}
-        </p>
       </div>
 
-      <div className="flex items-center justify-between gap-2 border-t border-[var(--md-sys-color-outline-variant)]/45 pt-2.5">
+      <div className="shrink-0">
         <ClientPathTriggerButton
           hostKey="cli"
           hasCustom={pathMeta.hasCustom}
-          tooltipText={pathTooltip}
+          tooltipText={pathSummary}
           onClick={() => onConfigureHostPath('cli', dialogTitle)}
         />
       </div>
@@ -325,7 +328,7 @@ function CliClientCard({
 }
 
 /**
- * 统一客户端状态与启动路径卡片网格：将 GUI 界面增强启停与 4 个客户端的路径/参数配置合二为一。
+ * 统一客户端状态与启动路径网格：3 个支持 HUD 注入的 GUI 客户端固定三列均分，CLI 降级为下方全宽辅助条，消除 3+1 落单。
  */
 export const HostClientCardsGrid: React.FC<HostClientCardsGridProps> = ({
   orderedHosts,
@@ -333,25 +336,20 @@ export const HostClientCardsGrid: React.FC<HostClientCardsGridProps> = ({
   onConfigureHostPath,
   ...rest
 }) => (
-  <div
-    className={clsx(
-      'grid gap-3',
-      onConfigureHostPath
-        ? 'grid-cols-[repeat(auto-fill,minmax(min(100%,268px),1fr))]'
-        : 'grid-cols-[repeat(auto-fill,minmax(min(100%,290px),1fr))]',
-    )}
-  >
-    {orderedHosts.map((host) => (
-      <CdpClientCard
-        key={host.hostKey}
-        host={host}
-        appConfig={appConfig}
-        onConfigureHostPath={onConfigureHostPath}
-        {...rest}
-      />
-    ))}
+  <div className="flex flex-col gap-2.5">
+    <div className="grid grid-cols-1 gap-3 @lg:grid-cols-2 @2xl:grid-cols-3">
+      {orderedHosts.map((host) => (
+        <CdpClientCard
+          key={host.hostKey}
+          host={host}
+          appConfig={appConfig}
+          onConfigureHostPath={onConfigureHostPath}
+          {...rest}
+        />
+      ))}
+    </div>
     {onConfigureHostPath && (
-      <CliClientCard appConfig={appConfig} onConfigureHostPath={onConfigureHostPath} />
+      <CliClientUtilityRow appConfig={appConfig} onConfigureHostPath={onConfigureHostPath} />
     )}
   </div>
 );

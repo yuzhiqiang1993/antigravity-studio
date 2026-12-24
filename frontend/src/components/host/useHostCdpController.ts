@@ -119,15 +119,18 @@ function useComposerActions() {
   );
 
   const handleSaveConfigPatch = useCallback(
-    async (patch: Partial<ComposerHUDConfig>) => {
+    async (patch: Partial<ComposerHUDConfig>): Promise<boolean> => {
       const res = await useHostCdpStore.getState().saveConfig(patch);
       if (res.ok) {
         notify.success(s.composerHudConfigSaved);
-      } else if (res.writtenButUnconfirmed) {
-        notify.warning(s.composerHudConfigUnconfirmed);
-      } else {
-        notify.error(t('composerHudConfigSaveFailed', { error: res.error || 'Unknown error' }));
+        return true;
       }
+      if (res.writtenButUnconfirmed) {
+        notify.warning(s.composerHudConfigUnconfirmed);
+        return true;
+      }
+      notify.error(t('composerHudConfigSaveFailed', { error: res.error || 'Unknown error' }));
+      return false;
     },
     [s.composerHudConfigSaved, s.composerHudConfigUnconfirmed, t],
   );

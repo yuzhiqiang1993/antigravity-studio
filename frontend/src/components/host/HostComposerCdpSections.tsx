@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Info, Play, RefreshCw, Square, Zap } from 'lucide-react';
+import { FolderOpen, Info, Play, Power, RefreshCw, Square, Zap } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useTranslation } from '../../i18n';
 import type { ComposerHUDConfig, HostComposerPetPreview, TitleModelOption } from '../../types/ipc';
@@ -9,8 +9,12 @@ import { StudioButton } from '../ui/StudioButton';
 import { StudioIconButton } from '../ui/StudioIconButton';
 import { StudioSwitch } from '../ui/StudioSwitch';
 import { StudioTooltip } from '../ui/StudioTooltip';
-import type { HostCdpOverviewSummary } from '../../domain/host/cdpLogic';
+import {
+  hasCustomOptimizePreferences,
+  type HostCdpOverviewSummary,
+} from '../../domain/host/cdpLogic';
 import type { HostCdpActionKind } from '../../stores/useHostCdpStore';
+import { HostOptimizeSettingsTrigger, type SaveComposerConfigPatch } from './HostOptimizeSettingsDialog';
 import { HostPetSettingRow } from './HostPetTuningPanel';
 
 /** 汇总所有宿主状态并返回顶部/弹窗共用的状态徽章文案与样式变体。 */
@@ -158,20 +162,43 @@ interface HostCdpPreferenceRowsProps {
   isSavingConfig: boolean;
   /** 'grid' 用于中枢弹窗，'rows' 用于客户端配置页。 */
   layout?: 'grid' | 'rows';
-  onSaveConfigPatch: (patch: Partial<ComposerHUDConfig>) => void | Promise<void>;
+  onSaveConfigPatch: SaveComposerConfigPatch;
 }
 
-function HostCdpCompactPreferenceBar({
+function PreferenceRowIcon({
+  active = false,
+  children,
+}: {
+  active?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      className={clsx(
+        'mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition-colors duration-150',
+        active
+          ? 'border-[var(--studio-badge-active-border)] bg-[var(--studio-badge-active-bg)] text-[var(--studio-badge-active-fg)]'
+          : 'border-[var(--md-sys-color-outline-variant)]/75 bg-[var(--md-sys-color-surface-container-low)] text-[var(--studio-text-secondary)]',
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+function HostCdpAutoInjectRow({
   config,
-  activeModel,
-  optimizeModelOptions,
   isSavingConfig,
   onSaveConfigPatch,
-}: Omit<HostCdpPreferenceRowsProps, 'layout'> & { activeModel: string }) {
+}: Pick<HostCdpPreferenceRowsProps, 'config' | 'isSavingConfig' | 'onSaveConfigPatch'>) {
   const { s } = useTranslation();
   return (
-    <div className="flex flex-col gap-3 @3xl:flex-row @3xl:items-center @3xl:gap-4">
-      <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
+    <div className="flex items-center justify-between gap-4 py-3 first:pt-0">
+      <div className="flex min-w-0 flex-1 items-start gap-2.5">
+        <PreferenceRowIcon active={Boolean(config.auto_inject)}>
+          <Power size={14} />
+        </PreferenceRowIcon>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <span className="text-[13px] font-semibold text-[var(--studio-text-primary)]">
@@ -182,15 +209,17 @@ function HostCdpCompactPreferenceBar({
               position="above"
               delay={180}
             >
-              <span className="inline-flex cursor-help items-center text-[var(--studio-text-muted)] hover:text-[var(--studio-text-primary)]">
+              <span className="inline-flex cursor-help items-center text-[var(--studio-text-muted)] transition-colors hover:text-[var(--studio-text-primary)]">
                 <Info size={13} />
               </span>
             </StudioTooltip>
           </div>
-          <p className="mt-0.5 truncate text-[11.5px] text-[var(--studio-text-muted)]">
+          <p className="mt-0.5 text-[11.5px] leading-relaxed text-[var(--studio-text-muted)]">
             {s.composerHudAutoInjectDesc}
           </p>
         </div>
+      </div>
+      <div className="shrink-0">
         <StudioSwitch
           ariaLabel={s.composerHudAutoInjectLabel}
           checked={Boolean(config.auto_inject)}
@@ -198,27 +227,52 @@ function HostCdpCompactPreferenceBar({
           onChange={(checked) => void onSaveConfigPatch({ auto_inject: checked })}
         />
       </div>
+    </div>
+  );
+}
 
-      <span
-        aria-hidden="true"
-        className="h-px w-full bg-[var(--md-sys-color-outline-variant)]/55 @3xl:h-8 @3xl:w-px @3xl:shrink-0"
-      />
-
-      <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2.5 @lg:flex-nowrap">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="shrink-0" style={{ color: 'var(--studio-text-accent)' }}>
-            <Zap size={15} />
-          </span>
-          <div className="min-w-0">
-            <div className="truncate text-[13px] font-semibold text-[var(--studio-text-primary)]">
+function HostCdpOptimizeRow({
+  config,
+  activeModel,
+  optimizeModelOptions,
+  isSavingConfig,
+  onSaveConfigPatch,
+}: Pick<
+  HostCdpPreferenceRowsProps,
+  'config' | 'optimizeModelOptions' | 'isSavingConfig' | 'onSaveConfigPatch'
+> & { activeModel: string }) {
+  const { s } = useTranslation();
+  const hasCustom = hasCustomOptimizePreferences(config);
+  return (
+    <div className="flex flex-col gap-2.5 py-3 @2xl:flex-row @2xl:items-center @2xl:justify-between @2xl:gap-4">
+      <div className="flex min-w-0 flex-1 items-start gap-2.5">
+        <PreferenceRowIcon active>
+          <Zap size={14} />
+        </PreferenceRowIcon>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[13px] font-semibold text-[var(--studio-text-primary)]">
               {s.composerHudOptimizeModelLabel}
-            </div>
-            <p className="mt-0.5 truncate text-[11.5px] text-[var(--studio-text-muted)]">
-              {s.composerHudOptimizeModelDesc}
-            </p>
+            </span>
+            {!hasCustom && (
+              <span className="inline-flex items-center rounded-full border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_75%,transparent)] bg-[var(--md-sys-color-surface-container-low)] px-2 py-0.5 text-[10.5px] font-medium leading-none text-[var(--studio-text-muted)]">
+                {s.composerHudConcisePolicyBadge}
+              </span>
+            )}
           </div>
+          <p className="mt-0.5 text-[11.5px] leading-relaxed text-[var(--studio-text-muted)]">
+            {s.composerHudOptimizeModelDesc}
+          </p>
         </div>
-        <div className="w-full shrink-0 @lg:w-[232px]">
+      </div>
+
+      <div className="flex shrink-0 flex-wrap items-center gap-2 pl-[38px] @2xl:flex-nowrap @2xl:pl-0">
+        <HostOptimizeSettingsTrigger
+          config={config}
+          isSavingConfig={isSavingConfig}
+          onSaveConfigPatch={onSaveConfigPatch}
+        />
+        <div className="min-w-[196px] flex-1 @2xl:w-[228px] @2xl:flex-none">
           <OptimizeModelSelector
             activeModel={activeModel}
             optimizeModelOptions={optimizeModelOptions}
@@ -228,6 +282,40 @@ function HostCdpCompactPreferenceBar({
             onSelectModel={(modelId) => void onSaveConfigPatch({ optimize_model: modelId })}
           />
         </div>
+      </div>
+    </div>
+  );
+}
+
+function HostCdpFileActionsRow({
+  config,
+  isSavingConfig,
+  onSaveConfigPatch,
+}: Pick<HostCdpPreferenceRowsProps, 'config' | 'isSavingConfig' | 'onSaveConfigPatch'>) {
+  const { s } = useTranslation();
+  const enabled = !config.hide_file_actions;
+  return (
+    <div className="flex items-center justify-between gap-4 py-3 last:pb-0">
+      <div className="flex min-w-0 flex-1 items-start gap-2.5">
+        <PreferenceRowIcon active={enabled}>
+          <FolderOpen size={14} />
+        </PreferenceRowIcon>
+        <div className="min-w-0 flex-1">
+          <span className="block text-[13px] font-semibold text-[var(--studio-text-primary)]">
+            {s.composerHudFileActionsLabel}
+          </span>
+          <p className="mt-0.5 text-[11.5px] leading-relaxed text-[var(--studio-text-muted)]">
+            {s.composerHudFileActionsDesc}
+          </p>
+        </div>
+      </div>
+      <div className="shrink-0">
+        <StudioSwitch
+          ariaLabel={s.composerHudFileActionsLabel}
+          checked={enabled}
+          disabled={isSavingConfig}
+          onChange={(checked) => void onSaveConfigPatch({ hide_file_actions: !checked })}
+        />
       </div>
     </div>
   );
@@ -245,32 +333,13 @@ export const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = ({
   const { s } = useTranslation();
   const activeModel = (config.optimize_model || '').trim();
 
-  const petSettingRow = (
-    <HostPetSettingRow
-      config={config}
-      activePet={activePet}
-      activePetLoaded={activePetLoaded}
-      isSavingConfig={isSavingConfig}
-      onSaveConfigPatch={onSaveConfigPatch}
-    />
-  );
-  const fileActionsSwitch = (
-    <StudioSwitch
-      label={s.composerHudFileActionsLabel}
-      ariaLabel={s.composerHudFileActionsLabel}
-      description={s.composerHudFileActionsDesc}
-      className="w-full border-t border-[var(--md-sys-color-outline-variant)]/55 pt-2.5"
-      checked={!config.hide_file_actions}
-      disabled={isSavingConfig}
-      onChange={(checked) => void onSaveConfigPatch({ hide_file_actions: !checked })}
-    />
-  );
+  const hasCustomOptimize = hasCustomOptimizePreferences(config);
 
   if (layout === 'grid') {
     return (
       <div className="grid grid-cols-1 gap-2.5">
         <div className="flex flex-col justify-between gap-2.5 rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_80%,transparent)] bg-[var(--md-sys-color-surface)] px-3.5 py-3 dark:bg-[var(--md-sys-color-surface-container)]">
-          <div className="flex h-6 items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <span className="shrink-0" style={{ color: 'var(--studio-text-accent)' }}>
                 <Zap size={15} />
@@ -278,10 +347,17 @@ export const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = ({
               <span className="truncate text-[12.5px] font-semibold text-[var(--md-sys-color-on-surface)]">
                 {s.composerHudOptimizeModelLabel}
               </span>
+              {!hasCustomOptimize && (
+                <span className="shrink-0 rounded border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_70%,transparent)] bg-[var(--md-sys-color-surface-container-low)] px-1.5 py-0.5 text-[10.5px] font-medium leading-none text-[var(--studio-text-muted)]">
+                  {s.composerHudConcisePolicyBadge}
+                </span>
+              )}
             </div>
-            <span className="shrink-0 rounded border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_70%,transparent)] bg-[var(--md-sys-color-surface-container-low)] px-1.5 py-0.5 text-[11px] font-medium leading-none text-[var(--studio-text-muted)]">
-              {s.composerHudConcisePolicyBadge}
-            </span>
+            <HostOptimizeSettingsTrigger
+              config={config}
+              isSavingConfig={isSavingConfig}
+              onSaveConfigPatch={onSaveConfigPatch}
+            />
           </div>
           <OptimizeModelSelector
             activeModel={activeModel}
@@ -291,24 +367,54 @@ export const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = ({
             menuAlign="left"
             onSelectModel={(modelId) => void onSaveConfigPatch({ optimize_model: modelId })}
           />
-          {petSettingRow}
-          {fileActionsSwitch}
+          <HostPetSettingRow
+            config={config}
+            activePet={activePet}
+            activePetLoaded={activePetLoaded}
+            isSavingConfig={isSavingConfig}
+            onSaveConfigPatch={onSaveConfigPatch}
+          />
+          <StudioSwitch
+            label={s.composerHudFileActionsLabel}
+            ariaLabel={s.composerHudFileActionsLabel}
+            description={s.composerHudFileActionsDesc}
+            className="w-full border-t border-[var(--md-sys-color-outline-variant)]/55 pt-2.5"
+            checked={!config.hide_file_actions}
+            disabled={isSavingConfig}
+            onChange={(checked) => void onSaveConfigPatch({ hide_file_actions: !checked })}
+          />
         </div>
       </div>
     );
   }
 
   return (
-    <div className="flex flex-col gap-3 rounded-2xl border border-[var(--md-sys-color-outline-variant)]/85 bg-[var(--md-sys-color-surface)] px-4 py-3 shadow-2xs">
-      <HostCdpCompactPreferenceBar
+    <div className="flex flex-col divide-y divide-[var(--md-sys-color-outline-variant)]/50 rounded-2xl border border-[var(--md-sys-color-outline-variant)]/85 bg-[var(--md-sys-color-surface)] px-4 py-3 shadow-2xs">
+      <HostCdpAutoInjectRow
+        config={config}
+        isSavingConfig={isSavingConfig}
+        onSaveConfigPatch={onSaveConfigPatch}
+      />
+      <HostCdpOptimizeRow
         config={config}
         activeModel={activeModel}
         optimizeModelOptions={optimizeModelOptions}
         isSavingConfig={isSavingConfig}
         onSaveConfigPatch={onSaveConfigPatch}
       />
-      {petSettingRow}
-      {fileActionsSwitch}
+      <HostPetSettingRow
+        config={config}
+        activePet={activePet}
+        activePetLoaded={activePetLoaded}
+        isSavingConfig={isSavingConfig}
+        withLeadingIcon
+        onSaveConfigPatch={onSaveConfigPatch}
+      />
+      <HostCdpFileActionsRow
+        config={config}
+        isSavingConfig={isSavingConfig}
+        onSaveConfigPatch={onSaveConfigPatch}
+      />
     </div>
   );
 };
