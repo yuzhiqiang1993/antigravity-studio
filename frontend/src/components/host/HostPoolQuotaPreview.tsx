@@ -157,7 +157,7 @@ export function SidebarPanelPreview({ sidebar, highlighted, onClick }: {
           </span>
         )}
         <span className="inline-flex shrink-0 items-center gap-2 text-[var(--studio-text-muted)]" aria-hidden="true">
-          {sidebar.expanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+          {sidebar.expanded ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
           <SlidersHorizontal size={11} />
         </span>
       </div>

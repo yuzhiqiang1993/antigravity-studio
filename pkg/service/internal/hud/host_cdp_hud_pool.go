@@ -38,8 +38,8 @@ func buildHUDPoolQuota(
 		}
 		return dst
 	}
-	// 路由变化只影响本次账号池展示，保留偏好供客户端编辑和切回订阅时恢复；宿主账号与宿主额度独立展示。
-	if cfg.ComposerHUD.HidePoolQuota || metrics == nil || metrics.SourceKind == "empty" || metrics.Routing == nil || !metrics.Routing.IsOfficial {
+	// 非官方订阅或空会话只保留配置与宿主信息；官方订阅下即使隐藏左侧卡片也计算池聚合供顶栏额度浮层查看。
+	if metrics == nil || metrics.SourceKind == "empty" || metrics.Routing == nil || !metrics.Routing.IsOfficial {
 		sidebar := cfg.ComposerHUD.EffectivePoolSidebar()
 		return attachHostInfo(&model.ComposerHUDPoolQuota{
 			Hidden:  cfg.ComposerHUD.HidePoolQuota,
@@ -52,7 +52,9 @@ func buildHUDPoolQuota(
 		accounts = s.AccountStore.AccountsSnapshotReadOnly()
 		quotas = s.AccountStore.QuotasSnapshotReadOnly()
 	}
-	return attachHostInfo(summarizeHUDPool(accounts, quotas, cfg, activeFamily))
+	result := summarizeHUDPool(accounts, quotas, cfg, activeFamily)
+	result.Hidden = cfg.ComposerHUD.HidePoolQuota
+	return attachHostInfo(result)
 }
 
 func resolveHUDHostAccountEmail(

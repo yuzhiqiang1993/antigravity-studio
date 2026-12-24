@@ -272,12 +272,16 @@
 
     accSec.appendChild(hostRow);
     accSec.appendChild(quotaBtn);
+    var bodyWrap = el("div", "agy-studio-hud-sb-collapse");
+    var bodyInner = el("div", "agy-studio-hud-sb-collapse-inner");
+    bodyInner.appendChild(poolBtn);
+    bodyInner.appendChild(divider);
+    bodyInner.appendChild(accSec);
+    bodyWrap.appendChild(bodyInner);
     root.appendChild(header.head);
-    root.appendChild(poolBtn);
-    root.appendChild(divider);
-    root.appendChild(accSec);
+    root.appendChild(bodyWrap);
     return {
-      ...header, root, poolBtn, poolRows,
+      ...header, root, bodyWrap, poolBtn, poolRows,
       divider: divider, accSec: accSec,
       hostRow: { row: hostRow, key: hostKey, val: hostVal },
       quotaBtn: quotaBtn, quotaPair: quotaPair
@@ -291,15 +295,15 @@
     var wasOpen = els.quotaPop.classList.contains("is-open") && els.quotaPop.getAttribute("data-sb-anchor") === "1";
     closeAllHudPopovers();
     if (wasOpen) return;
-    if (state.metrics && typeof renderQuotaPopoverContent === "function") {
-      renderQuotaPopoverContent(els, state.metrics, hostQ);
-    }
     var pop = els.quotaPop;
     if (pop.parentNode !== document.body) document.body.appendChild(pop);
     syncPortalTheme(pop);
     pop.setAttribute("data-studio-hud-portal", "1");
     pop.setAttribute("data-sb-anchor", "1");
     pop.classList.add("is-sb-fixed");
+    if (state.metrics && typeof renderQuotaPopoverContent === "function") {
+      renderQuotaPopoverContent(els, state.metrics, hostQ);
+    }
     var rect = anchor.getBoundingClientRect();
     var vw = window.innerWidth || 800;
     var vh = window.innerHeight || 700;
@@ -495,6 +499,7 @@
     var visible = hasPool || accState.any;
     var expanded = Boolean(cfg.expanded);
     setClassFlag(panel.root, "is-collapsed", !expanded);
+    if (panel.bodyWrap) panel.bodyWrap.setAttribute("aria-hidden", String(!expanded));
     panel.toggle.setAttribute("aria-expanded", String(expanded));
     panel.toggle.title = tHud(expanded ? "sbCollapse" : "sbExpand");
     panel.toggle.setAttribute("aria-label", panel.toggle.title);

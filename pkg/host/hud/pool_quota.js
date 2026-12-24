@@ -3,6 +3,7 @@
     poolFullName: "{name} 账号池", poolMembers: "可用 {count}",
     poolActiveBadge: "调度中", poolOffBadge: "调度已关闭",
     poolReserve: "每号预留 {n}%", poolOffFoot: "未扣除换号预留 · 仅供参考",
+    poolFootCombined: "1 Pro = 100% · 各池独立计额",
     poolOff: "调度已关闭 · 仅供参考", poolMissing: "暂无额度数据", poolDetail: "点击查看双池明细",
     sbPoolTitle: "账号池额度", sbHostTitle: "宿主账号", sbHostLabel: "宿主",
     sbHostQuotaLabel: "额度", sbExpand: "展开左侧卡片", sbCollapse: "收起左侧卡片",
@@ -21,6 +22,7 @@
     poolFullName: "{name} account pool", poolMembers: "{count} available",
     poolActiveBadge: "Active", poolOffBadge: "Paused",
     poolReserve: "{n}% reserved / account", poolOffFoot: "Threshold not deducted · Reference only",
+    poolFootCombined: "1 Pro = 100% · Per pool",
     poolOff: "Scheduling off · Reference only", poolMissing: "No quota data", poolDetail: "Click for pool details",
     sbPoolTitle: "Account Pool", sbHostTitle: "Host Account", sbHostLabel: "Host",
     sbHostQuotaLabel: "Quota", sbExpand: "Expand sidebar card", sbCollapse: "Collapse sidebar card",
@@ -135,7 +137,7 @@
     var families = [];
     // 旧版或切换中的快照可能仍带上一轮的池数据，不能按模型名称推断订阅。
     var subscription = pick(data, "source_kind", "sourceKind") !== "empty" && pick(data.routing, "is_official", "isOfficial") === true;
-    if (subscription && !hidden && input && Array.isArray(input.families)) {
+    if (subscription && input && Array.isArray(input.families)) {
       input.families.forEach(function (raw) {
         if (!raw || (raw.family !== "gemini" && raw.family !== "claude")) return;
         var fiveHour = poolWindow(pick(raw, "five_hour", "fiveHour"));
@@ -171,13 +173,14 @@
       if (!e.poolData) closePoolDetails(e);
       else renderPoolDetails(e);
     }
+    renderQuotaPoolEmbedSection(e);
     if (typeof refreshDisplaySettingsPopoverIfOpen === "function") {
       refreshDisplaySettingsPopoverIfOpen();
     }
   }
 
-  function createPoolDetailWindow(labelKey) {
-    var row = createQuotaPopoverWindowRow(labelKey);
+  function createPoolDetailWindow(labelKey, fixedText) {
+    var row = createQuotaPopoverWindowRow(labelKey, fixedText);
     var main = el("span", "agy-studio-hud-pool-win-main");
     var cap = el("span", "agy-studio-hud-pool-win-cap");
     row.pct.appendChild(main);
@@ -197,12 +200,86 @@
     var countBadge = el("span", "agy-studio-hud-pool-pop-count");
     head.appendChild(titleWrap);
     head.appendChild(countBadge);
-    var fiveHour = createPoolDetailWindow("usageFiveHourLimit");
-    var weekly = createPoolDetailWindow("usageWeeklyLimit");
+    var wins = el("div", "agy-studio-hud-quota-wins");
+    var fiveHour = createPoolDetailWindow("", "5h");
+    var weekly = createPoolDetailWindow("usageWeeklyShort");
+    wins.appendChild(fiveHour.row);
+    wins.appendChild(weekly.row);
     block.appendChild(head);
-    block.appendChild(fiveHour.row);
-    block.appendChild(weekly.row);
+    block.appendChild(wins);
     return { block: block, dot: dot, countBadge: countBadge, fiveHour: fiveHour, weekly: weekly };
+  }
+
+  function renderPoolFamilyBlocks(blocks, wrap, poolData, focusFamily, showRatio) {
+    var off = poolData.threshold === 0;
+    var lead = focusFamily === "claude" || (focusFamily !== "gemini" && poolData.active === "claude") ? "claude" : "gemini";
+    var order = lead === "claude" ? ["claude", "gemini"] : ["gemini", "claude"];
+    order.forEach(function (key) {
+      var block = blocks[key];
+      var family = poolData.families.find(function (item) { return item.family === key; });
+      setClassFlag(block.block, "is-hidden", !family);
+      if (!family) return;
+      setClassFlag(block.dot, "is-off", off);
+      setTextIfChanged(block.countBadge, tHud("poolMembers", { count: family.available + "/" + family.members }));
+      var tone = !off && family.members > 0 ? (family.available === 0 ? "danger" : (family.available < family.members ? "warn" : "ok")) : "";
+      applyQuotaTone(block.countBadge, tone);
+      ["fiveHour", "weekly"].forEach(function (windowKey) {
+        var slot = block[windowKey];
+        var win = family[windowKey];
+        setClassFlag(slot.row, "is-hidden", !win);
+        if (!win) return;
+        setTextIfChanged(slot.reset, showRatio ? win.ratioText : "");
+        setClassFlag(slot.reset, "is-hidden", !showRatio);
+        setTextIfChanged(slot.main, win.mainText);
+        setTextIfChanged(slot.cap, " " + win.capText);
+        applyQuotaTone(slot.main, win.tone);
+        applyQuotaTone(slot.barFill, win.tone);
+        slot.barFill.style.width = win.pct.toFixed(2) + "%";
+      });
+    });
+    var first = blocks[order[0]];
+    if (first && first.block.parentNode === wrap && wrap.firstChild !== first.block) {
+      wrap.insertBefore(first.block, wrap.firstChild);
+    }
+  }
+
+  function buildQuotaPoolEmbedSection() {
+    var sec = el("div", "agy-studio-hud-quota-poolsec is-hidden");
+    var head = el("div", "agy-studio-hud-qp-head");
+    var left = el("span", "agy-studio-hud-qp-title-wrap");
+    left.appendChild(bindI18n(el("span", "agy-studio-hud-qp-title"), "cfgItemPool"));
+    var statusDot = el("span", "agy-studio-hud-sb-live-dot");
+    var statusText = el("span", "agy-studio-hud-qp-status");
+    left.appendChild(statusDot);
+    left.appendChild(statusText);
+    var reserve = el("span", "agy-studio-hud-qp-reserve");
+    head.appendChild(left);
+    head.appendChild(reserve);
+    var wrap = el("div", "agy-studio-hud-quota-pools agy-studio-hud-qp-pools");
+    var gemini = createPoolDetailBlock("gemini", "usageFamilyGemini");
+    var claude = createPoolDetailBlock("claude", "usageFamilyClaude");
+    wrap.appendChild(gemini.block);
+    wrap.appendChild(claude.block);
+    sec.appendChild(head);
+    sec.appendChild(wrap);
+    return { sec: sec, wrap: wrap, statusDot: statusDot, statusText: statusText, reserve: reserve, gemini: gemini, claude: claude };
+  }
+
+  function renderQuotaPoolEmbedSection(e) {
+    if (!e || !e.quotaPoolSec) return;
+    var embed = e.quotaPoolSec;
+    var isSbAnchored = Boolean(e.quotaPop && e.quotaPop.getAttribute("data-sb-anchor") === "1");
+    var hasPool = Boolean(!isSbAnchored && e.poolData && e.poolData.families && e.poolData.families.length);
+    setClassFlag(embed.sec, "is-hidden", !hasPool);
+    if (e.quotaFootText) {
+      setTextIfChanged(e.quotaFootText, tHud(hasPool ? "poolFootCombined" : "quotaPopFoot"));
+    }
+    if (!hasPool) return;
+    var off = e.poolData.threshold === 0;
+    setClassFlag(embed.statusDot, "is-off", off);
+    setTextIfChanged(embed.statusText, tHud(off ? "poolOffBadge" : "poolActiveBadge"));
+    setTextIfChanged(embed.reserve, off ? tHud("poolOffFoot") : tHud("poolReserve", { n: e.poolData.threshold }));
+    renderPoolFamilyBlocks(embed, embed.wrap, e.poolData, "", false);
   }
 
   function buildPoolDetails() {
@@ -236,35 +313,7 @@
     setTextIfChanged(details.statusBadge, tHud(off ? "poolOffBadge" : "poolActiveBadge"));
     setClassFlag(details.statusBadge, "is-off", off);
     setTextIfChanged(details.footReserve, off ? tHud("poolOffFoot") : tHud("poolReserve", { n: threshold }));
-    var lead = e.poolFocusFamily === "claude" || (e.poolFocusFamily !== "gemini" && e.poolData.active === "claude") ? "claude" : "gemini";
-    var order = lead === "claude" ? ["claude", "gemini"] : ["gemini", "claude"];
-    order.forEach(function (key) {
-      var block = details[key];
-      var family = e.poolData.families.find(function (item) { return item.family === key; });
-      setClassFlag(block.block, "is-hidden", !family);
-      if (!family) return;
-      setClassFlag(block.dot, "is-off", off);
-      setTextIfChanged(block.countBadge, tHud("poolMembers", { count: family.available + "/" + family.members }));
-      var tone = !off && family.members > 0 ? (family.available === 0 ? "danger" : (family.available < family.members ? "warn" : "ok")) : "";
-      applyQuotaTone(block.countBadge, tone);
-      ["fiveHour", "weekly"].forEach(function (windowKey) {
-        var slot = block[windowKey];
-        var win = family[windowKey];
-        setClassFlag(slot.row, "is-hidden", !win);
-        if (!win) return;
-        setTextIfChanged(slot.reset, win.ratioText);
-        setClassFlag(slot.reset, "is-hidden", false);
-        setTextIfChanged(slot.main, win.mainText);
-        setTextIfChanged(slot.cap, " " + win.capText);
-        applyQuotaTone(slot.main, win.tone);
-        applyQuotaTone(slot.barFill, win.tone);
-        slot.barFill.style.width = win.pct.toFixed(2) + "%";
-      });
-    });
-    var first = details[order[0]];
-    if (first && first.block.parentNode === details.wrap && details.wrap.firstChild !== first.block) {
-      details.wrap.insertBefore(first.block, details.wrap.firstChild);
-    }
+    renderPoolFamilyBlocks(details, details.wrap, e.poolData, e.poolFocusFamily, true);
   }
 
   function alignPoolDetails(e) {
