@@ -64,11 +64,11 @@ export function resolveThemeAuthorIdentity(input: {
 }
 
 const AVATAR_PALETTES = [
-  'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/25',
-  'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/25',
-  'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/25',
-  'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/25',
-  'bg-violet-500/15 text-violet-700 dark:text-violet-300 border-violet-500/25',
+  'bg-slate-200/85 text-slate-700 dark:bg-slate-700/80 dark:text-slate-200',
+  'bg-sky-100/85 text-sky-800 dark:bg-sky-900/55 dark:text-sky-200',
+  'bg-zinc-200/85 text-zinc-700 dark:bg-zinc-700/80 dark:text-zinc-200',
+  'bg-stone-200/85 text-stone-700 dark:bg-stone-700/80 dark:text-stone-200',
+  'bg-cyan-100/75 text-cyan-800 dark:bg-cyan-900/50 dark:text-cyan-200',
 ];
 
 function hashName(name: string): number {
@@ -81,47 +81,65 @@ export function AuthorAvatar({
   name,
   avatarUrl,
   size = 'sm',
+  ringClassName,
 }: {
   name: string;
   avatarUrl?: string;
-  size?: 'xs' | 'sm';
+  size?: 'xs' | 'sm' | 'md' | 'lg';
+  ringClassName?: string;
 }) {
   const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     setFailed(false);
+    setLoaded(false);
   }, [avatarUrl]);
 
-  const sizeCls = size === 'xs' ? 'h-5 w-5 text-[10px]' : 'h-6 w-6 text-[11px]';
+  const sizeCls =
+    size === 'xs'
+      ? 'h-5 w-5 text-[10px]'
+      : size === 'md'
+        ? 'h-9 w-9 text-[13px]'
+        : size === 'lg'
+          ? 'h-11 w-11 text-[15px]'
+          : 'h-6 w-6 text-[11px]';
   const initial = (name.trim()[0] || '?').toUpperCase();
   const palette = AVATAR_PALETTES[hashName(name) % AVATAR_PALETTES.length];
-
-  if (avatarUrl && !failed) {
-    return (
-      <img
-        src={avatarUrl}
-        alt=""
-        loading="lazy"
-        draggable={false}
-        onError={() => setFailed(true)}
-        className={clsx(
-          sizeCls,
-          'shrink-0 rounded-full border border-[var(--md-sys-color-outline-variant)]/80 bg-[var(--md-sys-color-surface-container)] object-cover',
-        )}
-      />
-    );
-  }
+  const showImage = Boolean(avatarUrl && !failed);
 
   return (
     <span
-      aria-hidden="true"
       className={clsx(
         sizeCls,
-        palette,
-        'inline-flex shrink-0 items-center justify-center rounded-full border font-semibold',
+        'relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full',
+        !showImage || !loaded ? palette : 'bg-[var(--md-sys-color-surface-container)]',
+        ringClassName,
       )}
     >
-      {initial}
+      {(!showImage || !loaded) && (
+        <span aria-hidden="true" className="font-medium leading-none select-none">
+          {initial}
+        </span>
+      )}
+      {showImage && (
+        <img
+          src={avatarUrl}
+          alt=""
+          loading="lazy"
+          draggable={false}
+          onLoad={() => setLoaded(true)}
+          onError={() => setFailed(true)}
+          className={clsx(
+            'absolute inset-0 h-full w-full object-cover transition-opacity duration-150',
+            loaded ? 'opacity-100' : 'opacity-0',
+          )}
+        />
+      )}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 rounded-full ring-1 ring-inset ring-black/[0.09] dark:ring-white/[0.14]"
+      />
     </span>
   );
 }
@@ -131,18 +149,18 @@ export function CreatorRankBadge({ rank, compact = false }: { rank?: number; com
 
   const toneCls =
     rank === 1
-      ? 'border-amber-500/35 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+      ? 'border-amber-600/35 bg-amber-500/15 text-amber-800 dark:border-amber-400/40 dark:bg-amber-400/18 dark:text-amber-200'
       : rank === 2
-        ? 'border-slate-400/40 bg-slate-400/15 text-slate-700 dark:text-slate-300'
+        ? 'border-slate-500/35 bg-slate-500/14 text-slate-800 dark:border-slate-300/35 dark:bg-slate-400/18 dark:text-slate-200'
         : rank === 3
-          ? 'border-orange-500/35 bg-orange-500/15 text-orange-700 dark:text-orange-300'
-          : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container)] text-[var(--studio-text-muted)]';
+          ? 'border-orange-600/35 bg-orange-500/15 text-orange-800 dark:border-orange-400/40 dark:bg-orange-400/18 dark:text-orange-200'
+          : 'border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container)] text-[var(--studio-text-secondary)]';
 
   return (
     <span
       className={clsx(
         'inline-flex shrink-0 items-center rounded-full border font-mono font-semibold tabular-nums',
-        compact ? 'px-1.5 py-0 text-[10px] leading-[17px]' : 'px-1.5 py-0.5 text-[10.5px] leading-none',
+        compact ? 'px-1.5 py-0 text-[11px] leading-[18px]' : 'px-1.5 py-0.5 text-[11px] leading-none',
         toneCls,
       )}
     >

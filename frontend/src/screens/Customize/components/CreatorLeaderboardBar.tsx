@@ -1,14 +1,15 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import { clsx } from 'clsx';
-import { ArrowUpRight, Trophy, X } from 'lucide-react';
+import { ArrowUpRight, ChevronRight, ShieldCheck, Trophy, X } from 'lucide-react';
 import type { CommunityThemeContributor } from '../../../types';
 import { useTranslation } from '../../../i18n';
+import { partitionCreatorLeaderboard } from '../../../domain/theme/gallery';
 import {
   AuthorAvatar,
-  CreatorRankBadge,
   formatCompactCount,
   resolveThemeAuthorIdentity,
 } from './AuthorAvatar';
+import { CreatorLeaderboardDialog } from './CreatorLeaderboardDialog';
 
 interface CreatorLeaderboardBarProps {
   contributors: CommunityThemeContributor[];
@@ -18,16 +19,25 @@ interface CreatorLeaderboardBarProps {
   onOpenExternal: (url: string) => void;
 }
 
-function ContributorChip({
+function rankTextTone(rank?: number): string {
+  if (rank === 1) return 'text-amber-700 dark:text-amber-300';
+  if (rank === 2) return 'text-slate-600 dark:text-slate-200';
+  if (rank === 3) return 'text-orange-700 dark:text-orange-200';
+  return 'text-[var(--studio-text-muted)]';
+}
+
+function CreatorInlineItem({
   contributor,
   active,
+  maintainer = false,
+  className,
   onToggle,
-  onOpenExternal,
 }: {
   contributor: CommunityThemeContributor;
   active: boolean;
+  maintainer?: boolean;
+  className?: string;
   onToggle: () => void;
-  onOpenExternal: (url: string) => void;
 }) {
   const { s, t } = useTranslation();
   const author = resolveThemeAuthorIdentity({
@@ -42,51 +52,151 @@ function ContributorChip({
     likes: formatCompactCount(contributor.likes),
     score: formatCompactCount(contributor.score),
   });
+  const isChampion = !maintainer && contributor.community_rank === 1;
+  const titlePrefix = maintainer
+    ? `${s.hostThemeLeaderboardMaintainerBadge} · ${s.hostThemeFilterByAuthorHint}`
+    : s.hostThemeFilterByAuthorHint;
+
   return (
-    <div
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-pressed={active}
+      title={`${titlePrefix} · ${detailTip}`}
       className={clsx(
-        'inline-flex max-w-[300px] shrink-0 items-center rounded-full border py-0.5 pr-1 pl-1.5 transition-colors',
+        'inline-flex h-7 min-w-0 shrink cursor-pointer items-center gap-1.5 rounded-lg px-1.5 text-left transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.98]',
         active
-          ? 'border-[var(--md-sys-color-primary)] bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]'
-          : 'border-[var(--md-sys-color-outline-variant)]/80 bg-[var(--md-sys-color-surface-container-low)]/70 text-[var(--studio-text-primary)] hover:border-[var(--md-sys-color-outline)]',
+          ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]'
+          : 'text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)]/90 dark:hover:bg-white/[0.07]',
+        className,
       )}
     >
-      <button
-        type="button"
-        onClick={onToggle}
-        title={`${s.hostThemeFilterByAuthorHint} · ${detailTip}`}
-        className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 py-0.5 pr-1.5 text-left"
-      >
-        <CreatorRankBadge rank={contributor.community_rank} compact />
-        {contributor.is_official && !contributor.community_rank && (
-          <span className="shrink-0 rounded-full border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container)] px-1.5 py-0 text-[10px] leading-[17px] font-medium text-[var(--studio-text-muted)]">
-            {s.hostThemeOfficialBadge}
-          </span>
-        )}
-        <AuthorAvatar name={author.githubHandle || author.displayName} avatarUrl={author.avatarUrl} size="xs" />
-        <span className="truncate font-mono text-[11.5px] font-medium">{author.displayName}</span>
-        <span className="shrink-0 font-mono text-[10.5px] opacity-75">
-          {t('hostThemeCreatorCount', { count: String(contributor.theme_count) })}
-          {(contributor.downloads ?? 0) > 0 ? ` · ${formatCompactCount(contributor.downloads)}` : ''}
+      {maintainer ? (
+        <span className="inline-flex shrink-0 items-center gap-1 text-[12px] text-[var(--studio-text-secondary)]">
+          <ShieldCheck
+            size={13}
+            className={clsx('shrink-0', active ? 'text-current' : 'text-[var(--studio-text-accent)]')}
+          />
+          <span className="hidden @[900px]:inline">{s.hostThemeLeaderboardMaintainerBadge}</span>
         </span>
-        {active && <X size={11} className="shrink-0 opacity-80" />}
-      </button>
-      {author.profileUrl && (
+      ) : (
+        <span
+          className={clsx(
+            'shrink-0 text-[12px] font-semibold tabular-nums',
+            active ? 'text-current' : rankTextTone(contributor.community_rank),
+          )}
+        >
+          #{contributor.community_rank}
+        </span>
+      )}
+
+      <AuthorAvatar
+        name={author.githubHandle || author.displayName}
+        avatarUrl={author.avatarUrl}
+        size="xs"
+        ringClassName={
+          isChampion && !active
+            ? 'ring-[1.5px] ring-amber-500/75 dark:ring-amber-300/80'
+            : undefined
+        }
+      />
+
+      <span
+        className={clsx(
+          'min-w-0 max-w-[148px] truncate text-[13px] leading-none',
+          isChampion || active ? 'font-medium' : 'font-normal',
+        )}
+      >
+        {author.displayName}
+      </span>
+
+      {active && <X size={12} className="shrink-0 opacity-80" />}
+    </button>
+  );
+}
+
+function LeaderboardBarCreators({
+  groups,
+  selectedAuthorId,
+  hasSelectedInRest,
+  onSelectAuthor,
+  onOpenDialog,
+}: {
+  groups: ReturnType<typeof partitionCreatorLeaderboard>;
+  selectedAuthorId: string | null;
+  hasSelectedInRest: boolean;
+  onSelectAuthor: (authorId: string | null) => void;
+  onOpenDialog: () => void;
+}) {
+  const { s, t } = useTranslation();
+  const visibleMaintainers = groups.maintainers.slice(0, 1);
+  const hiddenCount = groups.restCommunity.length + Math.max(0, groups.maintainers.length - 1);
+
+  return (
+    <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-1 overflow-hidden @[900px]:gap-1.5">
+      {groups.topCommunity.map((c, idx) => {
+        const active = selectedAuthorId === c.id;
+        return (
+          <CreatorInlineItem
+            key={c.id}
+            contributor={c}
+            active={active}
+            className={clsx(
+              idx === 0 && 'shrink-0',
+              idx === 2 && !active && 'hidden @[740px]:inline-flex',
+            )}
+            onToggle={() => onSelectAuthor(active ? null : c.id)}
+          />
+        );
+      })}
+
+      {hiddenCount > 0 && (
         <button
           type="button"
-          onClick={() => onOpenExternal(author.profileUrl)}
-          title={s.hostThemeOpenAuthorProfile}
-          className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full opacity-70 transition-colors hover:bg-black/10 hover:opacity-100 dark:hover:bg-white/10"
+          onClick={onOpenDialog}
+          title={s.hostThemeLeaderboardViewAll}
+          className={clsx(
+            'inline-flex h-6 shrink-0 cursor-pointer items-center rounded-md px-1.5 text-[12px] font-medium tabular-nums transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97]',
+            hasSelectedInRest
+              ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]'
+              : 'bg-[var(--md-sys-color-surface-variant)]/85 text-[var(--studio-text-secondary)] hover:bg-[var(--md-sys-color-primary-container)]/70 hover:text-[var(--studio-text-accent)] dark:bg-white/[0.07]',
+          )}
         >
-          <ArrowUpRight size={11} />
+          {t('hostThemeLeaderboardMoreCount', { count: String(hiddenCount) })}
         </button>
+      )}
+
+      {visibleMaintainers.length > 0 && (
+        <>
+          {groups.topCommunity.length > 0 && (
+            <span
+              aria-hidden="true"
+              className="mx-0.5 hidden h-3.5 w-px shrink-0 bg-[var(--md-sys-color-outline-variant)]/65 @[640px]:inline-block @[900px]:mx-1"
+            />
+          )}
+          {visibleMaintainers.map((m) => {
+            const active = selectedAuthorId === m.id;
+            return (
+              <CreatorInlineItem
+                key={m.id}
+                contributor={m}
+                active={active}
+                maintainer
+                className={!active ? 'hidden @[640px]:inline-flex' : undefined}
+                onToggle={() => onSelectAuthor(active ? null : m.id)}
+              />
+            );
+          })}
+        </>
       )}
     </div>
   );
 }
 
 /**
- * 创作者排行榜横条：展示社区 Top 创作者头像、排名与作品数，点击可一键筛选该作者作品，并提供投稿上榜引导。
+ * 创作者排行榜无框单行荣誉条：
+ * - 基于容器宽度自适应展示前 3 名、维护者与右侧固定投稿入口，避免窄屏全员压成短截断；
+ * - 点击标题或 +N 弹出完整分层创作者榜弹窗，永不折行且绝不遮挡投稿入口。
  */
 export const CreatorLeaderboardBar: React.FC<CreatorLeaderboardBarProps> = ({
   contributors,
@@ -96,43 +206,95 @@ export const CreatorLeaderboardBar: React.FC<CreatorLeaderboardBarProps> = ({
   onOpenExternal,
 }) => {
   const { s } = useTranslation();
-  if (contributors.length === 0) return null;
+  const [dialogOpen, setDialogOpen] = useState(false);
 
-  const ranked = contributors.filter((c) => c.community_rank);
-  const creators = ranked.concat(contributors.filter((c) => !c.community_rank)).slice(0, 8);
+  const groups = useMemo(() => partitionCreatorLeaderboard(contributors), [contributors]);
+  if (groups.totalCount === 0) return null;
+
+  const hiddenMaintainers = groups.maintainers.slice(1);
+  const hasSelectedInRest = Boolean(
+    selectedAuthorId &&
+      (groups.restCommunity.some((c) => c.id === selectedAuthorId) ||
+        hiddenMaintainers.some((m) => m.id === selectedAuthorId)),
+  );
 
   return (
-    <div className="flex items-center justify-between gap-2.5 py-0.5">
-      <div className="flex min-w-0 flex-1 items-center gap-2">
-        <div className="inline-flex shrink-0 items-center gap-1 text-[11.5px] font-semibold text-[var(--studio-text-secondary)]">
-          <Trophy size={12} className="text-amber-500" />
-          <span>{s.hostThemeLeaderboardTitle}</span>
-        </div>
+    <>
+      <div className="@container border-t border-[var(--md-sys-color-outline-variant)]/45 pt-2.5 pb-1">
+        <div className="flex h-7 w-full flex-nowrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setDialogOpen(true)}
+            title={s.hostThemeLeaderboardViewAll}
+            className={clsx(
+              'group inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-1.5 text-[13px] font-medium transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.98]',
+              hasSelectedInRest
+                ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]'
+                : 'text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)]/90 dark:hover:bg-white/[0.07]',
+            )}
+          >
+            <Trophy
+              size={13}
+              className={clsx(
+                'shrink-0',
+                hasSelectedInRest ? 'text-current' : 'text-amber-600 dark:text-amber-300',
+              )}
+            />
+            <span>{s.hostThemeLeaderboardTitle}</span>
+            <span
+              className={clsx(
+                'text-[12px] font-normal tabular-nums',
+                hasSelectedInRest ? 'opacity-85' : 'text-[var(--studio-text-muted)]',
+              )}
+            >
+              {groups.totalCount}
+            </span>
+            <ChevronRight
+              size={13}
+              className={clsx(
+                'shrink-0 transition-transform duration-150 ease-out group-hover:translate-x-0.5',
+                hasSelectedInRest ? 'opacity-85' : 'text-[var(--studio-text-muted)]',
+              )}
+            />
+          </button>
 
-        <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {creators.map((c) => {
-            const active = selectedAuthorId === c.id;
-            return (
-              <ContributorChip
-                key={c.id}
-                contributor={c}
-                active={active}
-                onToggle={() => onSelectAuthor(active ? null : c.id)}
-                onOpenExternal={onOpenExternal}
-              />
-            );
-          })}
+          <span
+            aria-hidden="true"
+            className="h-3.5 w-px shrink-0 bg-[var(--md-sys-color-outline-variant)]/65"
+          />
+
+          <LeaderboardBarCreators
+            groups={groups}
+            selectedAuthorId={selectedAuthorId}
+            hasSelectedInRest={hasSelectedInRest}
+            onSelectAuthor={onSelectAuthor}
+            onOpenDialog={() => setDialogOpen(true)}
+          />
 
           <button
             type="button"
             onClick={() => onOpenExternal(submitUrl)}
-            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-dashed border-[var(--md-sys-color-outline-variant)] px-2 py-0.5 text-[11px] font-medium text-[var(--studio-text-accent)] transition-colors hover:border-[var(--md-sys-color-primary)] hover:bg-[var(--md-sys-color-primary-container)]/35"
+            className="group ml-auto inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-[var(--md-sys-color-primary-container)]/55 px-2.5 text-[12.5px] font-medium text-[var(--studio-text-accent)] transition-[background-color,color,transform] duration-150 ease-out hover:bg-[var(--md-sys-color-primary-container)] active:scale-[0.98]"
           >
             <span>{s.hostThemeLeaderboardJoin}</span>
-            <ArrowUpRight size={11} />
+            <ArrowUpRight
+              size={13}
+              className="shrink-0 transition-transform duration-150 ease-out group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+            />
           </button>
         </div>
       </div>
-    </div>
+
+      {dialogOpen && (
+        <CreatorLeaderboardDialog
+          contributors={contributors}
+          selectedAuthorId={selectedAuthorId}
+          submitUrl={submitUrl}
+          onSelectAuthor={onSelectAuthor}
+          onOpenExternal={onOpenExternal}
+          onDismiss={() => setDialogOpen(false)}
+        />
+      )}
+    </>
   );
 };

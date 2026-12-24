@@ -5,6 +5,7 @@ import {
   filterThemes,
   formatThemeUpdatedDate,
   isNewCommunityTheme,
+  partitionCreatorLeaderboard,
   recomputeCommunityContributors,
   themeMarkKey,
   themePage,
@@ -368,4 +369,19 @@ test('互动变化后前端即时重算创作者榜，与后端积分公式和�
   });
   expect(res.themes[0].author_rank ?? 0).toBe(0);
   expect(res.themes[1].author_rank).toBe(1);
+});
+
+test('创作者榜分组逻辑稳定分离前 3 名、其余社区创作者与项目维护者', () => {
+  const input = [
+    { id: 'yuzhiqiang1993', name: 'yuzhiqiang1993', is_official: true, rank: 1, community_rank: 0, theme_count: 13, score: 1820, themes: [] },
+    { id: 'kkenny0', name: 'kkenny0', rank: 5, community_rank: 4, theme_count: 1, score: 127, themes: [] },
+    { id: 'msynannan', name: 'msynannan', rank: 2, community_rank: 1, theme_count: 2, score: 350, themes: [] },
+    { id: 'dellanio', name: 'dellanio', rank: 4, community_rank: 3, theme_count: 1, score: 129, themes: [] },
+    { id: 'lyh4123', name: 'lyh4123', rank: 3, community_rank: 2, theme_count: 1, score: 168, themes: [] },
+  ];
+  const grouped = partitionCreatorLeaderboard(input);
+  expect(grouped.topCommunity.map((c) => c.id)).toEqual(['msynannan', 'lyh4123', 'dellanio']);
+  expect(grouped.restCommunity.map((c) => c.id)).toEqual(['kkenny0']);
+  expect(grouped.maintainers.map((c) => c.id)).toEqual(['yuzhiqiang1993']);
+  expect(grouped.totalCount).toBe(5);
 });

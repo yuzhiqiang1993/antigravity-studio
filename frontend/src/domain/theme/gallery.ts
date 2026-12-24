@@ -283,3 +283,49 @@ export function recomputeCommunityContributors(
   });
   return { themes: nextThemes, contributors };
 }
+
+export interface CreatorLeaderboardGroups {
+  /** 全部社区创作者（按社区名次升序） */
+  community: CommunityThemeContributor[];
+  /** 横条默认展示的前 3 名社区创作者 */
+  topCommunity: CommunityThemeContributor[];
+  /** 完整弹窗中位于前 3 名之后的其余社区创作者 */
+  restCommunity: CommunityThemeContributor[];
+  /** 项目维护者 / 官方账号 */
+  maintainers: CommunityThemeContributor[];
+  /** 全部上榜人数（社区创作者 + 维护者） */
+  totalCount: number;
+}
+
+/** 将创作者榜按社区排名与项目维护者清晰分组，供默认横条（前 3 + 维护者）与完整榜单弹窗共用。 */
+export function partitionCreatorLeaderboard(
+  contributors: CommunityThemeContributor[],
+): CreatorLeaderboardGroups {
+  const community: CommunityThemeContributor[] = [];
+  const maintainers: CommunityThemeContributor[] = [];
+
+  for (const entry of contributors) {
+    const isMaintainer = Boolean(entry.is_official) || !entry.community_rank;
+    if (isMaintainer) {
+      maintainers.push(entry);
+    } else {
+      community.push(entry);
+    }
+  }
+
+  community.sort((a, b) =>
+    ((a.community_rank ?? Number.MAX_SAFE_INTEGER) - (b.community_rank ?? Number.MAX_SAFE_INTEGER))
+    || (b.score - a.score)
+    || ((b.downloads ?? 0) - (a.downloads ?? 0))
+    || a.name.localeCompare(b.name),
+  );
+  maintainers.sort((a, b) => (b.score - a.score) || a.name.localeCompare(b.name));
+
+  return {
+    community,
+    topCommunity: community.slice(0, 3),
+    restCommunity: community.slice(3),
+    maintainers,
+    totalCount: community.length + maintainers.length,
+  };
+}
