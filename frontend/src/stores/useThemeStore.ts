@@ -22,10 +22,10 @@ interface ThemeState {
 }
 
 function detectInitialStudioLanguage(): 'zh-CN' | 'en-US' {
-  if (typeof navigator !== 'undefined' && typeof navigator.language === 'string') {
+  if (typeof navigator !== 'undefined' && typeof navigator.language === 'string' && navigator.language.trim() !== '') {
     return navigator.language.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US';
   }
-  return 'en-US';
+  return 'zh-CN';
 }
 
 export const useThemeStore = create<ThemeState>()(
