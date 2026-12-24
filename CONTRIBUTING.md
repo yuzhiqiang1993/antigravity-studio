@@ -4,8 +4,8 @@
 
 ## 开始修改
 
-- 安装 **Go 1.27.3、Bun 1.3.14、Node.js 22.13+ LTS**（构建 Windows 安装包另需 NSIS `makensis`），在仓库根目录执行 `bun install --frozen-lockfile && bun install --cwd frontend --frozen-lockfile`（或 `task setup`）安装两份冻结锁文件依赖；本地开发使用 `bunx --no-install mygo dev`（或 `task dev`）。包职责、调度规则及宿主边界见 [AGENTS.md](AGENTS.md)。
-- 依赖统一由 Bun 管理，保持根目录与 `frontend/` 的 `bun.lock` 同步，不要引入 `package-lock.json`、`yarn.lock` 或 `pnpm-lock.yaml`；新增或升级前端依赖须通过 `node scripts/check-dep-age.mjs` 冷却检查（默认 7 天）。
+- 安装 **Go 1.27.3、Bun 1.3.14、Node.js 22.13+ LTS**（构建 Windows 安装包另需 NSIS `makensis`），在仓库根目录执行 `bun install --frozen-lockfile && bun install --cwd frontend --frozen-lockfile`（或 `task setup`）安装根目录与前端冻结锁文件依赖；本地开发使用 `bunx --no-install mygo dev`（或 `task dev`）。调度规则、宿主边界与核心约束见 [AGENTS.md](AGENTS.md)。
+- 依赖统一由 Bun 管理，保持根目录、`frontend/` 与 `docs/` 的 `bun.lock` 同步，不要引入 `package-lock.json`、`yarn.lock` 或 `pnpm-lock.yaml`；新增或升级前端依赖须通过 `node scripts/check-dep-age.mjs` 冷却检查（默认 7 天）。
 - 先找负责这项行为的包和已有用例。修改 RPC 时从 Go 契约开始，再运行 `task bindings`（无 Task 时运行 `bunx --no-install mygo generate && bun run --cwd frontend check:bindings`）并人工逐字段审查 `frontend/src/mygo.ts` 差异；不要直接编辑 `frontend/src/mygo.ts`。
 - 生产源码受物理行数门禁约束（单文件最多 540 行、单函数含闭包最多 100 行），大改动前注意拆分职责。
 - 测试使用一次性源码副本、独立的用户目录和共享数据目录。仅复制源码**不会**隔离本机账号、宿主配置或进程；需要验证切号、宿主启动或安装时，请用一次性虚拟机和测试数据，不要用日常账号。
@@ -22,7 +22,7 @@
 | 前端逻辑或页面 | `bun run --cwd frontend verify` 与 `bun run --cwd frontend check:bindings`（即 `task frontend:verify`）；`task frontend:build` 做类型检查、生产构建与资源检查。 |
 | HUD 源分片 | `bun run --cwd frontend build:hud` 重新拼装，再用 `bun run --cwd frontend check:hud` 核对同步。 |
 | 生产源码体量门禁 | `go test ./scripts -run '^TestProductionSourceLines$' -count=1 -v`（即 `task check:lines`）。 |
-| 前端依赖锁文件 | `task deps:check-age`（或对两份 `bun.lock` 运行 `node scripts/check-dep-age.mjs --days 7`）。 |
+| 前端依赖锁文件 | `task deps:check-age`（或对根目录、`frontend/` 与 `docs/` 的 `bun.lock` 运行 `node scripts/check-dep-age.mjs --days 7`）。 |
 | 在线使用指南（`docs/`） | `bun install --cwd docs --frozen-lockfile && bun run --cwd docs docs:build`。 |
 
 ### 改动文件的格式门禁
