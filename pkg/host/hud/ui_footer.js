@@ -105,14 +105,17 @@
     var optTip = el("span", "agy-studio-hud-opt-tip");
     optTip.setAttribute("role", "tooltip");
     var optTipTitle = el("span", "agy-studio-hud-opt-tip-title", initOptTitle);
+    var initShortcut = typeof currentOptimizeShortcutBadge === "function" ? currentOptimizeShortcutBadge() : "";
+    var optTipKbd = el("kbd", "agy-studio-hud-opt-tip-kbd" + (initShortcut ? "" : " is-hidden"), initShortcut);
     var optTipSep = el("span", "agy-studio-hud-opt-tip-sep", "·");
     var optTipModel = el("span", "agy-studio-hud-opt-tip-model", initOptModel);
     optTip.appendChild(optTipTitle);
+    optTip.appendChild(optTipKbd);
     optTip.appendChild(optTipSep);
     optTip.appendChild(optTipModel);
     optBtn.appendChild(optTip);
     return {
-      optBtn, sparkIcon, sparkSvg, optTip, optTipTitle, optTipSep, optTipModel
+      optBtn, sparkIcon, sparkSvg, optTip, optTipTitle, optTipKbd, optTipSep, optTipModel
     };
   }
 
@@ -123,8 +126,10 @@
 
     var context = buildContextControl();
     var optimize = buildOptimizeControl();
+    var optMenu = buildOptimizeMenuTrigger();
     var { ctxSeg, ctxPop } = context;
     var { optBtn, optTip } = optimize;
+    var { optMenuBtn } = optMenu;
 
     var toast = el("div", "agy-studio-hud-toast");
 
@@ -143,6 +148,7 @@
     hud.appendChild(ctxSeg);
     hud.appendChild(hudSep);
     hud.appendChild(optBtn);
+    hud.appendChild(optMenuBtn);
     hud.appendChild(toast);
 
     // 点击切换上下文详情弹窗（移除 hover 触发，避免无意识悬浮误触）
@@ -154,6 +160,13 @@
       // 阻止按钮按下抢夺输入框焦点，保持编辑器活动选区与撤销栈连续
       ev.preventDefault();
     });
+    optBtn.addEventListener("contextmenu", function (ev) {
+      if (ev) {
+        if (typeof ev.preventDefault === "function") ev.preventDefault();
+        if (typeof ev.stopPropagation === "function") ev.stopPropagation();
+      }
+      openOptimizePresetPopover(optBtn);
+    });
     optBtn.addEventListener("click", function (ev) {
       ev.preventDefault();
       ev.stopPropagation();
@@ -161,7 +174,7 @@
       handleOptimizeClick();
     });
 
-    state.els = Object.assign(state.els || {}, { hud, hudSep, sessionAvg, sessionAvgItems }, context, optimize, { toast });
+    state.els = Object.assign(state.els || {}, { hud, hudSep, sessionAvg, sessionAvgItems }, context, optimize, optMenu, { toast });
     state.hudEl = hud;
     return hud;
   }

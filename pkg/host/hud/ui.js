@@ -249,7 +249,7 @@
       portalEl.setAttribute("data-theme", theme);
     }
     setClassFlag(portalEl, "has-host-surface", src.classList.contains("has-host-surface"));
-    ["--hud-host-surface", "--hud-host-fg", "--hud-host-accent"].forEach(function (name) {
+    ["--hud-host-surface", "--hud-host-fg", "--hud-host-accent", "--hud-host-accent-fg"].forEach(function (name) {
       var val = src.style.getPropertyValue(name);
       if (val) {
         portalEl.style.setProperty(name, val);
@@ -276,6 +276,9 @@
     }
     if (els.foldPop && els.foldPop !== exceptOwner && typeof closeFoldPopover === "function") {
       closeFoldPopover();
+    }
+    if (state.optPresetPop && state.optPresetPop !== exceptOwner && typeof closeOptimizePresetPopover === "function") {
+      closeOptimizePresetPopover();
     }
     if (els.quotaPop && els.quotaPop !== exceptOwner) {
       els.quotaPop.classList.remove("is-open");
@@ -451,19 +454,84 @@
     svgNode.appendChild(svgEl("path", { d: "M5 18H3" }));
   }
 
-  function showToast(msg, durationMs) {
+  function hideToastNow() {
+    if (state.statusTimer) {
+      clearTimeout(state.statusTimer);
+      state.statusTimer = null;
+    }
     if (!state.els || !state.els.toast) {
       return;
     }
     var t = state.els.toast;
-    t.textContent = msg;
-    t.classList.add("is-visible");
+    t.classList.remove("is-visible");
+    t.classList.remove("has-action");
+  }
+
+  function scheduleToastHide(delayMs) {
     if (state.statusTimer) {
       clearTimeout(state.statusTimer);
     }
     state.statusTimer = setTimeout(function () {
-      if (state.els && state.els.toast) {
-        state.els.toast.classList.remove("is-visible");
+      state.statusTimer = null;
+      hideToastNow();
+    }, delayMs || 2600);
+  }
+
+  function ensureToastHoverHandlers(toastEl) {
+    if (!toastEl || toastEl.__studioHoverBound) {
+      return;
+    }
+    toastEl.__studioHoverBound = true;
+    toastEl.addEventListener("mouseenter", function () {
+      if (!toastEl.classList.contains("has-action")) {
+        return;
       }
-    }, durationMs || 2600);
+      if (state.statusTimer) {
+        clearTimeout(state.statusTimer);
+        state.statusTimer = null;
+      }
+    });
+    toastEl.addEventListener("mouseleave", function () {
+      if (!toastEl.classList.contains("has-action") || !toastEl.classList.contains("is-visible")) {
+        return;
+      }
+      scheduleToastHide(2400);
+    });
+  }
+
+  function showToast(msg, durationMs, action) {
+    if (!state.els || !state.els.toast) {
+      return;
+    }
+    var t = state.els.toast;
+    ensureToastHoverHandlers(t);
+    var hasAction = Boolean(action && action.label && typeof action.onClick === "function");
+    if (!hasAction) {
+      t.classList.remove("has-action");
+      t.textContent = msg;
+    } else {
+      t.classList.add("has-action");
+      while (t.firstChild) {
+        t.removeChild(t.firstChild);
+      }
+      t.appendChild(el("span", "agy-studio-hud-toast-msg", msg));
+      var actBtn = el("button", "agy-studio-hud-toast-action", action.label);
+      actBtn.type = "button";
+      actBtn.addEventListener("mousedown", function (ev) {
+        if (ev && typeof ev.preventDefault === "function") {
+          ev.preventDefault();
+        }
+      });
+      actBtn.addEventListener("click", function (ev) {
+        if (ev) {
+          if (typeof ev.preventDefault === "function") ev.preventDefault();
+          if (typeof ev.stopPropagation === "function") ev.stopPropagation();
+        }
+        hideToastNow();
+        action.onClick();
+      });
+      t.appendChild(actBtn);
+    }
+    t.classList.add("is-visible");
+    scheduleToastHide(durationMs || (hasAction ? 6500 : 2600));
   }

@@ -61,6 +61,9 @@
       if (state.els && state.els.quotaPop && state.els.quotaPop.contains(target)) {
         continue;
       }
+      if (state.optPresetPop && state.optPresetPop.contains(target)) {
+        continue;
+      }
       if (state.fileMenu && ((state.fileMenu.root && state.fileMenu.root.contains(target)) || (state.fileMenu.toast && state.fileMenu.toast.contains(target)))) {
         continue;
       }
@@ -179,6 +182,9 @@
     if (state.els && state.els.quotaPop && state.els.quotaPop.classList.contains("is-open")) {
       alignQuotaPopover();
     }
+    if (state.optPresetPop && state.optPresetPop.classList.contains("is-open") && typeof repositionOptimizePresetPopover === "function") {
+      repositionOptimizePresetPopover();
+    }
   }
 
   function onHostWakeRefresh() {
@@ -224,7 +230,7 @@
     if (!els || !target) {
       return false;
     }
-    var containers = [els.perfPop, els.subagentPop, els.quotaPop, els.foldPop, els.topTrigger, els.quotaTrigger, els.modelChip, els.metricsRow, els.ctxSeg, els.ctxPop, els.topCtxBtn, els.subagentTrigger, els.foldBtn, els.privacyBtn];
+    var containers = [els.perfPop, els.subagentPop, els.quotaPop, els.foldPop, els.topTrigger, els.quotaTrigger, els.modelChip, els.metricsRow, els.ctxSeg, els.ctxPop, els.topCtxBtn, els.subagentTrigger, els.foldBtn, els.privacyBtn, els.optMenuBtn, state.optPresetPop];
     for (var i = 0; i < containers.length; i += 1) {
       var node = containers[i];
       if (node && typeof node.contains === "function" && node.contains(target)) {
@@ -240,6 +246,9 @@
     }
     if (ev.key === "Escape") {
       closeAllHudPopovers();
+      return;
+    }
+    if (typeof handleOptimizeShortcutKeyDown === "function" && handleOptimizeShortcutKeyDown(ev)) {
       return;
     }
     if (ev.key !== "Enter" || ev.shiftKey || ev.altKey || ev.ctrlKey || ev.metaKey || ev.isComposing) {

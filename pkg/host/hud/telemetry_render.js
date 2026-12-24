@@ -58,6 +58,12 @@
     if (!(curOptEntry && curOptEntry.optimizing) && e.optBtn && !e.optBtn.classList.contains("is-success") && !e.optBtn.classList.contains("is-error")) {
       syncOptimizeTooltip("idle");
     }
+    if (typeof syncOptimizePresetTriggerState === "function") {
+      syncOptimizePresetTriggerState();
+    }
+    if (state.optPresetPop && state.optPresetPop.classList.contains("is-open") && typeof renderOptimizePresetPopover === "function") {
+      renderOptimizePresetPopover();
+    }
 
     // 1. 渲染底部上下文窗口环与比例摘要（已用/上限合并于底部圆环旁）
     var hasCtx = rootSrcKind !== "empty" && hasSnapshotFields(ctxData);

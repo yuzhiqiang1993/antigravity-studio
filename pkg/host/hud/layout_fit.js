@@ -165,7 +165,7 @@
         total += isCompact ? 5 : (pw.sep || 9);
         parts += 1;
       }
-      total += isCompact ? Math.min(pw.opt || 24, 22) : (pw.opt || 24);
+      total += isCompact ? Math.min(pw.opt || 24, 22) : ((pw.opt || 24) + 12);
       parts += 1;
     }
 
@@ -268,6 +268,9 @@
     var tierChanged = !state.hudFitInitialized || chosen.idx !== prevTier;
     if (tierChanged) {
       applyHudFitClasses(hud, chosen.classes);
+      if (typeof syncOptimizePresetTriggerState === "function") {
+        syncOptimizePresetTriggerState();
+      }
     }
     // 若档位切换或文本变宽导致实测未裁剪宽度超预算，则顺延一档，避免文本被 overflow:hidden 截断
     while (chosen.idx < 8 && chosenPos + 1 < tiers.length) {
@@ -282,6 +285,9 @@
       chosen = tiers[chosenPos];
       tierChanged = true;
       applyHudFitClasses(hud, chosen.classes);
+      if (typeof syncOptimizePresetTriggerState === "function") {
+        syncOptimizePresetTriggerState();
+      }
     }
 
     state.hudFitTier = chosen.idx;

@@ -49,6 +49,8 @@ export const HUD_PART_FILES = [
   'lexical_serialize.js',
   'editable_selection.js',
   'lexical_writeback.js',
+  'prompt_optimize_shortcut.js',
+  'prompt_optimize_presets.js',
   'prompt_optimize.js',
   'file_actions_detect.js',
   'file_actions.js',

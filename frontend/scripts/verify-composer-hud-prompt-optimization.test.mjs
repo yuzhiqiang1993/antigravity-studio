@@ -433,3 +433,224 @@ test('composer_hud short-circuits trivial inputs, blocks oversized prompts, and 
 
   env.window.__studioHudUnmount();
 });
+
+test('composer_hud offers one-click undo toast after write-back and guards user edits before restoring', async () => {
+  const env = createFakeDOMSandbox({ cascadeId: '33333333-3333-4333-8333-333333333333' });
+  const hud = env.hud();
+  const optBtn = hud.querySelector('.agy-studio-hud-btn');
+  const toast = hud.querySelector('.agy-studio-hud-toast');
+  assert.ok(optBtn && toast);
+
+  let editorSelectedAll = false;
+  let editorInternalText = '帮我看下这里为什么报错';
+  const origDesc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(env.input), 'textContent');
+  origDesc.set.call(env.input, editorInternalText);
+  env.input.focus = () => { env.document.activeElement = env.input; };
+  const fakeRange = { selectNodeContents() {}, setStart() {}, setEnd() {}, collapse() { editorSelectedAll = false; } };
+  const fakeSel = {
+    rangeCount: 0, isCollapsed: true, anchorNode: null, focusNode: null,
+    removeAllRanges() { this.rangeCount = 0; this.isCollapsed = true; editorSelectedAll = false; },
+    addRange() { this.rangeCount = 1; this.isCollapsed = false; this.anchorNode = env.input; this.focusNode = env.input; editorSelectedAll = true; },
+    toString() { return editorSelectedAll ? editorInternalText : ''; },
+  };
+  env.window.getSelection = () => fakeSel;
+  env.document.createRange = () => fakeRange;
+  env.document.execCommand = (cmd, _ui, val) => {
+    if (cmd === 'selectAll') { fakeSel.addRange(fakeRange); return true; }
+    if (cmd === 'insertText') {
+      if (!editorSelectedAll) return false;
+      editorInternalText = String(val);
+      origDesc.set.call(env.input, editorInternalText);
+      return true;
+    }
+    return false;
+  };
+
+  // 1. 优化写回后弹出带「还原」按钮的 Toast，点击可精准还原原草稿
+  env.document.dispatchEvent({ type: 'input', target: env.input });
+  optBtn.click();
+  const call1 = env.bridgeCalls.findLast((c) => c.action === 'optimize_prompt');
+  env.window.__studioOnBridgeReply(
+    call1.reqId,
+    JSON.stringify({ optimized_text: '请排查当前报错的根本原因并给出分析（暂不修改代码）。', model_id: 'gemini-3-flash', duration_ms: 150 })
+  );
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(env.input.textContent, '请排查当前报错的根本原因并给出分析（暂不修改代码）。');
+  assert.equal(toast.classList.contains('has-action'), true);
+  const undoBtn = toast.querySelector('.agy-studio-hud-toast-action');
+  assert.ok(undoBtn && undoBtn.textContent === '还原');
+
+  undoBtn.click();
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(env.input.textContent, '帮我看下这里为什么报错');
+  assert.match(toast.textContent, /已还原原草稿/);
+
+  // 2. 若用户在写回后手动修改了输入框，再点「还原」不得覆盖用户的新内容
+  optBtn.click();
+  const call2 = env.bridgeCalls.findLast((c) => c.action === 'optimize_prompt');
+  env.window.__studioOnBridgeReply(
+    call2.reqId,
+    JSON.stringify({ optimized_text: '改写版本二', model_id: 'gemini-3-flash', duration_ms: 90 })
+  );
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  const undoBtn2 = toast.querySelector('.agy-studio-hud-toast-action');
+  assert.ok(undoBtn2);
+  editorInternalText = '用户手工又追加了新要求';
+  origDesc.set.call(env.input, editorInternalText);
+  undoBtn2.click();
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.equal(env.input.textContent, '用户手工又追加了新要求');
+  assert.match(toast.textContent, /保留当前输入/);
+
+  env.window.__studioHudUnmount();
+});
+
+test('composer_hud supports combinable quick scene presets via menu trigger or right-click and forwards whitelisted IDs', async () => {
+  const env = createFakeDOMSandbox({ cascadeId: '44444444-4444-4444-8444-444444444444' });
+  const hud = env.hud();
+  const optBtn = hud.querySelector('.agy-studio-hud-btn');
+  const menuBtn = hud.querySelector('.agy-studio-hud-opt-menu-btn');
+  assert.ok(optBtn && menuBtn);
+  assert.equal(menuBtn.classList.contains('is-hidden'), true);
+
+  env.input.textContent = '帮我看看为啥偶发超时';
+  env.document.dispatchEvent({ type: 'input', target: env.input });
+  assert.equal(menuBtn.classList.contains('is-hidden'), false);
+
+  // 点击分体箭头展开模板浮层，未选态应标明「通用默认」，随后多选叠加「排障修 Bug」+「极简直给」
+  menuBtn.click();
+  const pop = env.document.body.querySelector('.agy-studio-hud-opt-pop');
+  assert.ok(pop && pop.classList.contains('is-open'));
+  assert.equal(pop.querySelector('.agy-studio-hud-opt-pop-count').textContent, '通用默认');
+  const findPresetChip = (id) => pop.querySelectorAll('.agy-studio-hud-opt-pop-chip').find((n) => n.getAttribute('data-opt-preset') === id);
+  const bugfixChip = findPresetChip('bugfix');
+  const minimalChip = findPresetChip('minimal');
+  assert.ok(bugfixChip && minimalChip);
+  bugfixChip.click();
+  findPresetChip('minimal').click();
+  assert.equal(menuBtn.classList.contains('has-presets'), true);
+
+  // 点「立即优化」触发 optimize_prompt 并携带白名单 presetIds
+  const runBtn = pop.querySelector('.agy-studio-hud-opt-pop-run');
+  assert.ok(runBtn);
+  runBtn.click();
+  assert.equal(pop.classList.contains('is-open'), false);
+  const req1 = env.bridgeCalls.findLast((c) => c.action === 'optimize_prompt');
+  assert.deepEqual(req1.presetIds, ['bugfix', 'minimal']);
+  env.window.__studioOnBridgeReply(req1.reqId, JSON.stringify({ optimized_text: '请先定位超时根因并给最小修复方案。' }));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  // 右键星形按钮同样可呼出浮层，清空后再次优化不再带 presetIds
+  optBtn.dispatchEvent({ type: 'contextmenu', preventDefault() {}, stopPropagation() {} });
+  assert.equal(pop.classList.contains('is-open'), true);
+  const clearBtn = pop.querySelector('.agy-studio-hud-opt-pop-clear');
+  assert.ok(clearBtn);
+  clearBtn.click();
+  assert.equal(menuBtn.classList.contains('has-presets'), false);
+
+  // Studio 保存自定义提示词后推送 optimize_custom=true，浮层同步展示「已自定义」
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: '44444444-4444-4444-8444-444444444444',
+    source_kind: 'empty',
+    language: 'zh-CN',
+    optimize_model: 'gemini-3-flash',
+    optimize_custom: true,
+    updated_at: Date.now(),
+  });
+  env.flushRAF();
+  assert.equal(pop.querySelector('.agy-studio-hud-opt-pop-count').textContent, '已自定义');
+
+  pop.querySelector('.agy-studio-hud-opt-pop-run').click();
+  const req2 = env.bridgeCalls.findLast((c) => c.action === 'optimize_prompt');
+  assert.equal('presetIds' in req2, false);
+
+  env.window.__studioHudUnmount();
+});
+
+test('composer_hud triggers and cancels prompt optimization via configurable cross-platform shortcut inside composer scope only', async () => {
+  const convId = '55555555-5555-4555-8555-555555555555';
+  const env = createFakeDOMSandbox({ cascadeId: convId });
+  const hud = env.hud();
+  const optKbd = hud.querySelector('.agy-studio-hud-opt-tip-kbd');
+  assert.ok(optKbd);
+
+  const fireKey = (target, opts) => {
+    let prevented = false;
+    let stopped = false;
+    env.document.dispatchEvent({
+      type: 'keydown',
+      target,
+      code: '',
+      key: '',
+      altKey: false,
+      ctrlKey: false,
+      metaKey: false,
+      shiftKey: false,
+      repeat: false,
+      isComposing: false,
+      preventDefault() { prevented = true; },
+      stopPropagation() { stopped = true; },
+      stopImmediatePropagation() { stopped = true; },
+      ...opts,
+    });
+    return { prevented, stopped };
+  };
+
+  // 1. 输入框为空时默认 Alt+P 放行，不拦截宿主事件
+  const emptyRes = fireKey(env.input, { code: 'KeyP', key: 'p', altKey: true });
+  assert.equal(emptyRes.prevented, false);
+  assert.equal(env.bridgeCalls.filter((c) => c.action === 'optimize_prompt').length, 0);
+
+  // 2. 焦点在输入框外部（document.body）即使输入框有字也放行
+  env.input.textContent = '帮我排查为什么偶发超时';
+  env.document.dispatchEvent({ type: 'input', target: env.input });
+  const outsideRes = fireKey(env.document.body, { code: 'KeyP', key: 'p', altKey: true });
+  assert.equal(outsideRes.prevented, false);
+  assert.equal(env.bridgeCalls.filter((c) => c.action === 'optimize_prompt').length, 0);
+
+  // 3. IME 组合输入或 repeat 连发时放行
+  assert.equal(fireKey(env.input, { code: 'KeyP', altKey: true, isComposing: true }).prevented, false);
+  assert.equal(fireKey(env.input, { code: 'KeyP', altKey: true, repeat: true }).prevented, false);
+
+  // 4. 输入框聚焦且有内容时按 Alt+P 拦截并触发优化，优化中再按一次立即取消
+  const startRes = fireKey(env.input, { code: 'KeyP', key: 'π', altKey: true });
+  assert.equal(startRes.prevented, true);
+  assert.equal(startRes.stopped, true);
+  assert.equal(env.bridgeCalls.filter((c) => c.action === 'optimize_prompt').length, 1);
+
+  const cancelRes = fireKey(env.input, { code: 'KeyP', key: 'π', altKey: true });
+  assert.equal(cancelRes.prevented, true);
+  assert.equal(env.bridgeCalls.filter((c) => c.action === 'cancel_optimize').length, 1);
+
+  // 5. 热更新自定义快捷键（Alt+Shift+KeyO）后立即生效且旧默认键不再触发
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: convId,
+    source_kind: 'empty',
+    language: 'zh-CN',
+    optimize_shortcut: 'Alt+Shift+KeyO',
+    updated_at: Date.now(),
+  });
+  env.flushRAF();
+  assert.equal(optKbd.classList.contains('is-hidden'), false);
+  assert.match(optKbd.textContent, /O$/);
+  assert.equal(fireKey(env.input, { code: 'KeyP', altKey: true }).prevented, false);
+  const customRes = fireKey(env.input, { code: 'KeyO', altKey: true, shiftKey: true });
+  assert.equal(customRes.prevented, true);
+  const customReq = env.bridgeCalls.findLast((c) => c.action === 'optimize_prompt');
+  env.window.__studioOnBridgeReply(customReq.reqId, JSON.stringify({ optimized_text: '请排查偶发超时根因。' }));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  // 6. 热更新为 none 禁用后隐藏键帽且不再拦截按键
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: convId,
+    source_kind: 'empty',
+    language: 'zh-CN',
+    optimize_shortcut: 'none',
+    updated_at: Date.now() + 10,
+  });
+  env.flushRAF();
+  assert.equal(optKbd.classList.contains('is-hidden'), true);
+  assert.equal(fireKey(env.input, { code: 'KeyO', altKey: true, shiftKey: true }).prevented, false);
+
+  env.window.__studioHudUnmount();
+});

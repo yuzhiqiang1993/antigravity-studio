@@ -350,6 +350,19 @@
     return "rgb(" + Math.round(parsed.r) + ", " + Math.round(parsed.g) + ", " + Math.round(parsed.b) + ")";
   }
 
+  function pickAccentForeground(accentColor) {
+    if (!accentColor) {
+      return "";
+    }
+    var parsed = parseCssColorToRgba(accentColor);
+    if (!parsed) {
+      return "";
+    }
+    var lightText = { r: 255, g: 255, b: 255, a: 1 };
+    var darkText = { r: 11, g: 18, b: 32, a: 1 };
+    return contrastRatio(parsed, lightText) >= contrastRatio(parsed, darkText) ? "#ffffff" : "#0b1220";
+  }
+
   function applyThemePropsToNode(node, theme, hasSurface, values) {
     if (!node) {
       return;
@@ -378,13 +391,15 @@
     var values = {
       "--hud-host-surface": surface ? surface.background : "",
       "--hud-host-fg": fg,
-      "--hud-host-accent": accent
+      "--hud-host-accent": accent,
+      "--hud-host-accent-fg": pickAccentForeground(accent)
     };
     var targets = [
       state.hudEl,
       state.topEl,
       state.els && state.els.ctxPop,
       state.els && state.els.quotaPop,
+      state.optPresetPop,
       state.fileMenu && state.fileMenu.root,
       state.fileMenu && state.fileMenu.toast
     ];
