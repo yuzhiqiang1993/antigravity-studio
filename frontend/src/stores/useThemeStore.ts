@@ -21,12 +21,19 @@ interface ThemeState {
   }) => void;
 }
 
+function detectInitialStudioLanguage(): 'zh-CN' | 'en-US' {
+  if (typeof navigator !== 'undefined' && typeof navigator.language === 'string') {
+    return navigator.language.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US';
+  }
+  return 'en-US';
+}
+
 export const useThemeStore = create<ThemeState>()(
   persist(
     (set, get) => ({
       themeMode: 'dark',
       palette: 'white',
-      language: 'zh-CN',
+      language: detectInitialStudioLanguage(),
       reduceMotion: false,
 
       setThemeMode: (themeMode) => {

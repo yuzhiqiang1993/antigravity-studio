@@ -31,8 +31,12 @@ var defaultCommunityRegistryBases = []string{
 
 // CommunityRegistryRecord 保留社区主题条目的展示摘要与完整 BCP 47 多语言字典，供按需安装与工坊预览复用。
 type CommunityRegistryRecord struct {
-	Item model.CommunityThemeItem
-	I18n map[string]model.ThemeLocaleEntry
+	Item         model.CommunityThemeItem
+	I18n         map[string]model.ThemeLocaleEntry
+	SourcePath   string
+	PrimaryBase  string
+	FallbackBase string
+	DefaultCover string
 }
 
 type rawCommunityAuthor struct {
@@ -92,6 +96,7 @@ type rawCommunityThemeRow struct {
 	Slug            string                            `json:"slug"`
 	LegacyID        string                            `json:"legacy_id"`
 	AuthorKey       string                            `json:"author_key"`
+	SourcePath      string                            `json:"source_path"`
 	Name            string                            `json:"name"`
 	DisplayName     string                            `json:"display_name"`
 	DisplayNameZH   string                            `json:"display_name_zh"`
@@ -303,6 +308,9 @@ func DownloadAndPreviewCommunityTheme(
 	if packID == "" {
 		packID = rec.Item.ID
 	}
+	if len(rec.I18n) > 0 {
+		_, _ = SyncPackHostLabelsForLocale(extractDir, targetLocale, rec.I18n, false)
+	}
 	pack, err := LoadEditableDirectory(extractDir, model.ThemeSourceCommunity, packID)
 	if err != nil {
 		return model.EditableThemePack{}, err
@@ -376,7 +384,8 @@ func buildCommunityRecord(
 	i18n := buildCommunityRowI18n(row, baseDisplay, baseDesc)
 	variants := buildCommunityVariants(row.Variants, i18n, targetLocale)
 
-	coverURL, coverFallback := buildAssetMirrorURLs(primaryBase, fallbackBase, row.CoverPath)
+	coverPath := resolveCommunityLocalizedCoverPath(row.SourcePath, row.CoverPath, i18n, targetLocale)
+	coverURL, coverFallback := buildAssetMirrorURLs(primaryBase, fallbackBase, coverPath)
 	archiveURL, archiveFallback := buildAssetMirrorURLs(primaryBase, fallbackBase, archiveRel)
 	authorName, authorURL, authorGH, authorAvatar := resolveAuthorFields(row.Author)
 	authorKey := sanitizeSlugSegment(row.AuthorKey, 48)
@@ -436,8 +445,12 @@ func buildCommunityRecord(
 	}
 	applyLocalizedCommunityItem(&item, targetLocale)
 	return CommunityRegistryRecord{
-		Item: item,
-		I18n: i18n,
+		Item:         item,
+		I18n:         i18n,
+		SourcePath:   strings.TrimSpace(row.SourcePath),
+		PrimaryBase:  primaryBase,
+		FallbackBase: fallbackBase,
+		DefaultCover: strings.TrimSpace(row.CoverPath),
 	}, true
 }
 

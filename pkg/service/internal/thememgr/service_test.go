@@ -995,16 +995,25 @@ func TestInstallHostThemeFromPathLocalizesBeforeActivate(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(srcDir, "themes"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Join(srcDir, "assets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	miniSVG := `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#16181d"/></svg>`
+	for _, f := range []string{"home-dark.en.svg", "home-dark.svg"} {
+		if err := os.WriteFile(filepath.Join(srcDir, "assets", f), []byte(miniSVG), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	manifest := `{
 		"name": "dev-evolution",
 		"displayName": "Dev Evolution",
-		"version": "1.0.1",
+		"version": "1.0.9",
 		"i18n": {
-			"en": {"displayName": "Dev Evolution", "labels": {"light": "Dev Evolution", "dark": "Dev Evolution"}},
-			"zh-CN": {"displayName": "码农进化论", "labels": {"light": "码农进化论", "dark": "码农进化论"}}
+			"en": {"displayName": "Dev Evolution", "labels": {"light": "Dev Evolution", "dark": "Dev Evolution"}, "wallpapers": {"dark": {"home": "assets/home-dark.en.svg"}}},
+			"zh-CN": {"displayName": "码农进化论", "labels": {"light": "码农进化论", "dark": "码农进化论"}, "wallpapers": {"dark": {"home": "assets/home-dark.svg"}}}
 		}
 	}`
-	darkTheme := `{"id":"dev-evolution-dark","label":"Dev Evolution","mode":"dark","seeds":{"background":"#1f232a","foreground":"#c2c7cf","primary":"#6eb3a6"}}`
+	darkTheme := `{"id":"dev-evolution-dark","label":"Dev Evolution","mode":"dark","seeds":{"background":"#1f232a","foreground":"#c2c7cf","primary":"#6eb3a6"},"wallpapers":{"home":{"src":"assets/home-dark.en.svg","rendering":"auto","opacity":1}}}`
 	if err := os.WriteFile(filepath.Join(srcDir, "plugin.json"), []byte(manifest), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1030,6 +1039,23 @@ func TestInstallHostThemeFromPathLocalizesBeforeActivate(t *testing.T) {
 	state := themes.ReadHostActiveThemeState(paths.AntigravityConfigFile())
 	if state.ActiveDarkPreset != "码农进化论" {
 		t.Fatalf("expected config.json pluginThemeDark.preset to match localized label 码农进化论, got %q", state.ActiveDarkPreset)
+	}
+
+	// Studio 切到英文后同步：壁纸、磁盘 label 与 config.json 激活预设名应全部随 Studio 切回英文
+	if err := cfgStore.Update(func(cfg *model.AppConfig) error {
+		cfg.Language = "en-US"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	mgr.SyncInstalledHostThemeLabels()
+	stateEN := themes.ReadHostActiveThemeState(paths.AntigravityConfigFile())
+	if stateEN.ActiveDarkPreset != "Dev Evolution" {
+		t.Fatalf("expected config.json preset synced to Dev Evolution after Studio switched to en-US, got %q", stateEN.ActiveDarkPreset)
+	}
+	enPack, err := themes.LoadEditableDirectory(filepath.Join(paths.AntigravityPluginsDir(), installed.PackID), model.ThemeSourceAntigravityPlugin, installed.PackID)
+	if err != nil || len(enPack.Variants) != 1 || enPack.Variants[0].Wallpapers.Home == nil || enPack.Variants[0].Wallpapers.Home.Src != "assets/home-dark.en.svg" {
+		t.Fatalf("expected dark home wallpaper synced to assets/home-dark.en.svg, got %+v err=%v", enPack.Variants, err)
 	}
 }
 

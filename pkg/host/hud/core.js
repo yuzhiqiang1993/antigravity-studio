@@ -99,6 +99,7 @@
     octopusThemeKey: "",
     composerPet: null,
     petHash: "",
+    petLocale: "",
     reduceMotion: false,
     octopus: null,
     octopusProgress: null,

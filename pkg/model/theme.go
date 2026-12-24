@@ -120,13 +120,15 @@ func (r *ThemeRepositoryField) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// ThemeLocaleEntry 描述主题包在某一 BCP 47 语言标签下的本地化展示文案与变体标签。
+// ThemeLocaleEntry 描述主题包在某一 BCP 47 语言标签下的本地化展示文案、变体标签与可选壁纸覆写。
 // DisplayName / Description 用于 Studio 内各列表与详情展示；
-// Labels 支持按变体 mode（"light" / "dark"）、变体 id 或 "*" 默认键为 Antigravity 宿主写入单语 preset label。
+// Labels 支持按变体 mode（"light" / "dark"）、变体 id 或 "*" 默认键为 Antigravity 宿主写入单语 preset label；
+// Wallpapers 支持按变体 mode / id / "*" 覆写特定槽位（home / chat / chatColumn）的相对壁纸路径。
 type ThemeLocaleEntry struct {
-	DisplayName string            `json:"displayName,omitempty"`
-	Description string            `json:"description,omitempty"`
-	Labels      map[string]string `json:"labels,omitempty"`
+	DisplayName string                       `json:"displayName,omitempty"`
+	Description string                       `json:"description,omitempty"`
+	Labels      map[string]string            `json:"labels,omitempty"`
+	Wallpapers  map[string]map[string]string `json:"wallpapers,omitempty"`
 }
 
 // ThemePackManifest 对应规范化后的 plugin.json 元信息。

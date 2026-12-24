@@ -147,6 +147,9 @@ func applyLocalePatchToCommunityItems(
 		item.I18n = merged
 		applyLocalizedCommunityItem(item, targetLocale)
 		if rec, exists := records[strings.ToLower(item.ID)]; exists {
+			if locCover := resolveCommunityLocalizedCoverPath(rec.SourcePath, rec.DefaultCover, merged, targetLocale); locCover != "" {
+				item.CoverURL, item.CoverFallback = buildAssetMirrorURLs(rec.PrimaryBase, rec.FallbackBase, locCover)
+			}
 			rec.I18n = CloneThemeI18n(merged)
 			rec.Item = *item
 			records[strings.ToLower(item.ID)] = rec
@@ -189,4 +192,20 @@ func applyLocalizedCommunityItem(item *model.CommunityThemeItem, targetLocale st
 		}
 	}
 	item.SearchAliases = CollectI18nSearchAliases(item.I18n, item.DisplayName, item.Description)
+}
+
+func resolveCommunityLocalizedCoverPath(
+	sourcePath, defaultCover string,
+	i18n map[string]model.ThemeLocaleEntry,
+	targetLocale string,
+) string {
+	prefix := strings.TrimRight(strings.TrimSpace(sourcePath), "/")
+	if prefix != "" && len(i18n) > 0 {
+		for _, mode := range []string{"light", "dark"} {
+			if rel := ResolveLocalizedWallpaper(i18n, "", mode, "home", "", targetLocale); rel != "" {
+				return prefix + "/" + normalizeWallpaperRelKey(rel)
+			}
+		}
+	}
+	return strings.TrimSpace(defaultCover)
 }

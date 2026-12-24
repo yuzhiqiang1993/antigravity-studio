@@ -18,6 +18,7 @@ type Bridge struct {
 	OnStatuses   func([]model.HostCDPStatus)
 	OctopusMode  func(*store.AppDataPaths) string
 	ResolvePet   func(*store.AppDataPaths, string) *model.ActiveComposerPet
+	ThemeLocale  func() string
 	UpdateConfig func(func(*model.AppConfig) error) (model.AppConfig, error)
 	SelectModel  func(model.AppConfig, string) (model.TitleModelOption, error)
 	Optimize     func(context.Context, model.HostType, model.PromptOptimizeRequest) (*model.PromptOptimizeResult, error)

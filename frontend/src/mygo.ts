@@ -2479,14 +2479,16 @@ export interface ThemeExportToAppResult {
 }
 
 /**
- * ThemeLocaleEntry 描述主题包在某一 BCP 47 语言标签下的本地化展示文案与变体标签。
+ * ThemeLocaleEntry 描述主题包在某一 BCP 47 语言标签下的本地化展示文案、变体标签与可选壁纸覆写。
  * DisplayName / Description 用于 Studio 内各列表与详情展示；
- * Labels 支持按变体 mode（"light" / "dark"）、变体 id 或 "*" 默认键为 Antigravity 宿主写入单语 preset label。
+ * Labels 支持按变体 mode（"light" / "dark"）、变体 id 或 "*" 默认键为 Antigravity 宿主写入单语 preset label；
+ * Wallpapers 支持按变体 mode / id / "*" 覆写特定槽位（home / chat / chatColumn）的相对壁纸路径。
  */
 export interface ThemeLocaleEntry {
   displayName?: string;
   description?: string;
   labels?: Record<string, string>;
+  wallpapers?: Record<string, Record<string, string>>;
 }
 
 /** ThemePackActionResult 主题安装、打包或复制操作的统一结果。 */

@@ -22,7 +22,7 @@ const (
 	MaxComposerPetSpriteDimension = 1024
 	ComposerPetCols               = 8
 	ComposerPetMinFrameSize       = 16
-	MaxComposerPetCaptionRunes    = 28
+	MaxComposerPetCaptionRunes    = 36
 	MaxComposerPetNameRunes       = 48
 	MaxComposerPetStages          = 4
 	MaxComposerPetStageIDRunes    = 24
@@ -436,7 +436,7 @@ func sanitizePetCaptions(raw map[string]map[string]string, prefix string) (map[s
 	for localeKey, entries := range raw {
 		norm := NormalizeLocaleTag(localeKey)
 		if norm == "" {
-			errs = append(errs, fmt.Sprintf("%s 不支持语言 %q（仅允许 zh-CN 与 en）", prefix, localeKey))
+			errs = append(errs, fmt.Sprintf("%s 不支持语言 %q（支持 %s）", prefix, localeKey, strings.Join(supportedLocaleOrder, ", ")))
 			continue
 		}
 		for k, v := range entries {

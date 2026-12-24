@@ -10,14 +10,28 @@ import (
 const (
 	LocaleEN   = "en"
 	LocaleZHCN = "zh-CN"
+	LocaleZHTW = "zh-TW"
 
 	maxLocaleLabelKeys = 64
 	maxLocaleTextRunes = 400
 )
 
-// NormalizeLocaleTag 将语言标识规范为受支持的双语白名单标签（仅允许 "en" 或 "zh-CN"）。
-// 所有 zh*（含 zh / zh-CN / zh-Hans / zh-TW 等）归一为 "zh-CN"，所有 en*（含 en / en-US / en-GB 等）归一为 "en"，
-// 其他语种返回空串并由调用方拒绝或忽略。
+var supportedLocaleOrder = []string{
+	LocaleEN,
+	LocaleZHCN,
+	LocaleZHTW,
+	"ja",
+	"ko",
+	"fr",
+	"de",
+	"es",
+	"pt-BR",
+	"ru",
+}
+
+// NormalizeLocaleTag 将语言标识规范为受支持的 10 语种 BCP 47 标准标签。
+// 示例：zh / zh-CN / zh-Hans -> "zh-CN"；zh-TW / zh-HK / zh-Hant -> "zh-TW"；
+// en / en-US -> "en"；ja / ja-JP -> "ja"；pt / pt-BR -> "pt-BR"；未在白名单内的语种返回空串。
 func NormalizeLocaleTag(raw string) string {
 	s := strings.TrimSpace(raw)
 	if s == "" {
@@ -27,23 +41,40 @@ func NormalizeLocaleTag(raw string) string {
 		s = s[:idx]
 	}
 	s = strings.ToLower(strings.ReplaceAll(s, "_", "-"))
-	primary, _, _ := strings.Cut(s, "-")
+	parts := strings.Split(s, "-")
+	primary := parts[0]
 	switch primary {
-	case "zh":
-		return LocaleZHCN
 	case "en":
 		return LocaleEN
+	case "zh":
+		for _, sub := range parts[1:] {
+			if sub == "tw" || sub == "hk" || sub == "mo" || sub == "hant" {
+				return LocaleZHTW
+			}
+		}
+		return LocaleZHCN
+	case "ja", "ko", "fr", "de", "es", "ru":
+		return primary
+	case "pt":
+		return "pt-BR"
 	default:
 		return ""
 	}
 }
 
-// LocaleFallbackChain 生成目标语言的解析回退链（仅在 zh-CN 与 en 之间，始终以 en 兜底）。
+// LocaleFallbackChain 生成目标语言的逐级回退链（始终以 "en" 兜底）。
 func LocaleFallbackChain(rawLocale string) []string {
-	if NormalizeLocaleTag(rawLocale) == LocaleZHCN {
+	norm := NormalizeLocaleTag(rawLocale)
+	switch norm {
+	case "", LocaleEN:
+		return []string{LocaleEN}
+	case LocaleZHTW:
+		return []string{LocaleZHTW, LocaleZHCN, LocaleEN}
+	case LocaleZHCN:
 		return []string{LocaleZHCN, LocaleEN}
+	default:
+		return []string{norm, LocaleEN}
 	}
-	return []string{LocaleEN}
 }
 
 // SanitizeThemeI18n 规范化并裁剪主题多语言字典，仅保留受支持的 "en" 与 "zh-CN" 条目。
@@ -94,6 +125,16 @@ func CloneThemeI18n(src map[string]model.ThemeLocaleEntry) map[string]model.Them
 			copied.Labels = make(map[string]string, len(v.Labels))
 			for lk, lv := range v.Labels {
 				copied.Labels[lk] = lv
+			}
+		}
+		if len(v.Wallpapers) > 0 {
+			copied.Wallpapers = make(map[string]map[string]string, len(v.Wallpapers))
+			for wk, slots := range v.Wallpapers {
+				slotCopy := make(map[string]string, len(slots))
+				for sk, sv := range slots {
+					slotCopy[sk] = sv
+				}
+				copied.Wallpapers[wk] = slotCopy
 			}
 		}
 		out[k] = copied
@@ -196,7 +237,7 @@ func CollectI18nSearchAliases(i18n map[string]model.ThemeLocaleEntry, extra ...s
 	for _, s := range extra {
 		add(s)
 	}
-	for _, k := range []string{LocaleEN, LocaleZHCN} {
+	for _, k := range supportedLocaleOrder {
 		entry, ok := lookupLocaleEntry(i18n, k)
 		if !ok {
 			continue
@@ -249,7 +290,7 @@ func CollectAllKnownLabels(i18n map[string]model.ThemeLocaleEntry, extra ...stri
 }
 
 // ResolveHostLocaleTag 结合 Studio 实验开关、宿主 app_storage.json 与系统首选语言，
-// 解析 Antigravity App 当前实际使用的语言标签（仅返回 "zh-CN" 或 "en"）。
+// 解析 Antigravity App 当前实际使用的规范语言标签（未开启 enable-i18n 时固定回退 "en"）。
 func ResolveHostLocaleTag(studioExpEnabled bool, studioOverrides map[string]bool, appStoragePath string) string {
 	i18nOn := false
 	if localVal, found := ReadHostI18nEnabled(appStoragePath); found {
@@ -262,8 +303,8 @@ func ResolveHostLocaleTag(studioExpEnabled bool, studioOverrides map[string]bool
 	if !i18nOn {
 		return LocaleEN
 	}
-	if DetectSystemLocaleTag() == LocaleZHCN {
-		return LocaleZHCN
+	if sys := DetectSystemLocaleTag(); sys != "" {
+		return sys
 	}
 	return LocaleEN
 }
@@ -335,6 +376,9 @@ func sanitizeLocaleEntry(raw model.ThemeLocaleEntry) model.ThemeLocaleEntry {
 			out.Labels = labels
 		}
 	}
+	if len(raw.Wallpapers) > 0 {
+		out.Wallpapers = sanitizeLocaleWallpapers(raw.Wallpapers)
+	}
 	return out
 }
 
@@ -358,11 +402,32 @@ func mergeLocaleEntry(base, overlay model.ThemeLocaleEntry) model.ThemeLocaleEnt
 		}
 		out.Labels = merged
 	}
+	if len(overlay.Wallpapers) > 0 {
+		merged := make(map[string]map[string]string, len(base.Wallpapers)+len(overlay.Wallpapers))
+		for k, slots := range base.Wallpapers {
+			cp := make(map[string]string, len(slots))
+			for sk, sv := range slots {
+				cp[sk] = sv
+			}
+			merged[k] = cp
+		}
+		for k, slots := range overlay.Wallpapers {
+			if merged[k] == nil {
+				merged[k] = make(map[string]string, len(slots))
+			}
+			for sk, sv := range slots {
+				if strings.TrimSpace(sv) != "" {
+					merged[k][sk] = sv
+				}
+			}
+		}
+		out.Wallpapers = merged
+	}
 	return out
 }
 
 func isLocaleEntryEmpty(e model.ThemeLocaleEntry) bool {
-	return e.DisplayName == "" && e.Description == "" && len(e.Labels) == 0
+	return e.DisplayName == "" && e.Description == "" && len(e.Labels) == 0 && len(e.Wallpapers) == 0
 }
 
 func truncateRunes(s string, maxRunes int) string {

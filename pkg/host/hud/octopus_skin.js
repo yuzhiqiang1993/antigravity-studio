@@ -19,6 +19,7 @@
       var mode = reply && reply.octopus_mode;
       state.octopusMode = mode === "light" || mode === "dark" || mode === "both" ? mode : "";
     }
+    state.petLocale = normalizePetLocale(reply && reply.pet_locale);
     var rawScale = numVal(reply && reply.pet_size_scale, 0);
     state.petSizeScale = rawScale >= 75 && rawScale <= 150 ? Math.round(rawScale) : 100;
     var rawSpeed = numVal(reply && reply.pet_speed_scale, 0);
@@ -89,16 +90,57 @@
     return { index: 0, stage: null, sprite: "" };
   }
 
-  function lookupPetCaption(map, lang, key) {
+  function normalizePetLocale(raw) {
+    var cleaned = String(raw || "").trim().replace(/[.@:].*$/, "").replace(/_/g, "-").toLowerCase();
+    if (!cleaned) return "";
+    var parts = cleaned.split("-");
+    var p = parts[0];
+    if (p === "en") return "en";
+    if (p === "zh") {
+      for (var i = 1; i < parts.length; i++) {
+        if (parts[i] === "tw" || parts[i] === "hk" || parts[i] === "mo" || parts[i] === "hant") return "zh-TW";
+      }
+      return "zh-CN";
+    }
+    if (p === "ja" || p === "ko" || p === "fr" || p === "de" || p === "es" || p === "ru") return p;
+    if (p === "pt") return "pt-BR";
+    return "";
+  }
+
+  function petLocaleFallbackChain() {
+    var chain = [];
+    var push = function (loc) {
+      if (loc && chain.indexOf(loc) < 0) chain.push(loc);
+    };
+    // 1. 优先采用后端按 Studio 语言统一下发的 pet_locale，确保壁纸、预设名与精灵同屏完全一致
+    var resolved = state.petLocale || "";
+    if (resolved) {
+      push(resolved);
+      if (resolved === "zh-TW") push("zh-CN");
+      push("en");
+      return chain;
+    }
+    // 2. 兼容未下发 pet_locale 的旧版后端或隔离单测：按当前 Studio/HUD 语言回退
+    var uiLang = state.language === "en-US" ? "en" : "zh-CN";
+    push(uiLang);
+    push("en");
+    return chain;
+  }
+
+  function lookupPetCaption(map, chain, key) {
     if (!map) return "";
-    return (map[lang] && map[lang][key]) || (map.en && map.en[key]) || "";
+    for (var i = 0; i < chain.length; i++) {
+      var loc = chain[i];
+      if (map[loc] && map[loc][key]) return map[loc][key];
+    }
+    return "";
   }
 
   function petCaption(customKey, fallbackKey, vars) {
     var pet = state.octopus;
-    var lang = state.language === "en-US" ? "en" : "zh-CN";
-    var tpl = lookupPetCaption(pet && pet.stage && pet.stage.captions, lang, customKey) ||
-      lookupPetCaption(pet && pet.slot && pet.slot.captions, lang, customKey);
+    var chain = petLocaleFallbackChain();
+    var tpl = lookupPetCaption(pet && pet.stage && pet.stage.captions, chain, customKey) ||
+      lookupPetCaption(pet && pet.slot && pet.slot.captions, chain, customKey);
     if (!tpl) return fallbackKey ? tHud(fallbackKey, vars) : "";
     var out = String(tpl);
     if (vars && typeof vars === "object") {

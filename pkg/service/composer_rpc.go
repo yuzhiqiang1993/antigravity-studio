@@ -18,6 +18,7 @@ func (s *StudioService) composer() *hud.Bridge {
 		Deps: s.hudDeps(), UpdateConfig: s.updateConfig,
 		OctopusMode: s.octopusTheme.Mode,
 		ResolvePet:  s.octopusTheme.Resolve,
+		ThemeLocale: func() string { return s.themeManager().EffectiveHostLocale() },
 		SelectModel: func(cfg model.AppConfig, id string) (model.TitleModelOption, error) {
 			return s.assist().SelectPrompt(cfg, id)
 		},

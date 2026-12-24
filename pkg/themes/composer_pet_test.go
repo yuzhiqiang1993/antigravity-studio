@@ -156,7 +156,7 @@ func TestValidateComposerPetFormatsAndRejectsInvalid(t *testing.T) {
 		}, "不透明 Hex"},
 		{"unsupported caption locale", &model.ThemeComposerPet{
 			Version: 1, Sprite: "assets/single-4x8.png",
-			Captions: map[string]map[string]string{"ja": {"thinking": "考え中"}},
+			Captions: map[string]map[string]string{"tlh": {"thinking": "qIb"}},
 		}, "不支持语言"},
 		{"caption too long", &model.ThemeComposerPet{
 			Version: 1, Sprite: "assets/single-4x8.png",

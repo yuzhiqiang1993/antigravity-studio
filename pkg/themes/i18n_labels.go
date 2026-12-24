@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -43,11 +44,33 @@ func LocalizeEditablePack(pack *model.EditableThemePack, targetLocale string, ov
 		pack.Manifest.Description = desc
 	}
 	knownLabels := CollectAllKnownLabels(i18n, pack.Manifest.DisplayName)
+	knownWps := CollectAllKnownWallpapers(i18n)
 	for i := range pack.Variants {
-		targetLabel := ResolveLocalizedVariantLabel(i18n, pack.Variants[i].ID, pack.Variants[i].Mode, pack.Variants[i].Label, targetLocale)
-		if targetLabel != "" && (len(knownLabels) == 0 || matchesAnyLabel(pack.Variants[i].Label, knownLabels)) {
-			pack.Variants[i].Label = targetLabel
+		v := &pack.Variants[i]
+		targetLabel := ResolveLocalizedVariantLabel(i18n, v.ID, v.Mode, v.Label, targetLocale)
+		if targetLabel != "" && (len(knownLabels) == 0 || matchesAnyLabel(v.Label, knownLabels)) {
+			v.Label = targetLabel
 		}
+		if len(knownWps) > 0 {
+			localizeEditableWallpaperSlot(v.Wallpapers.Home, i18n, v.ID, v.Mode, "home", targetLocale, knownWps)
+			localizeEditableWallpaperSlot(v.Wallpapers.Chat, i18n, v.ID, v.Mode, "chat", targetLocale, knownWps)
+			localizeEditableWallpaperSlot(v.Wallpapers.ChatColumn, i18n, v.ID, v.Mode, "chatColumn", targetLocale, knownWps)
+		}
+	}
+}
+
+func localizeEditableWallpaperSlot(
+	spec *model.ThemeWallpaperSpec,
+	i18n map[string]model.ThemeLocaleEntry,
+	variantID, mode, slot, targetLocale string,
+	knownWps []string,
+) {
+	if spec == nil || strings.TrimSpace(spec.Src) == "" {
+		return
+	}
+	targetSrc := ResolveLocalizedWallpaper(i18n, variantID, mode, slot, spec.Src, targetLocale)
+	if targetSrc != "" && targetSrc != spec.Src && matchesAnyWallpaper(spec.Src, knownWps) {
+		spec.Src = targetSrc
 	}
 }
 
@@ -101,6 +124,7 @@ func SyncPackHostLabelsForLocale(
 	}
 
 	knownLabels := CollectAllKnownLabels(mergedI18n, manifest.DisplayName)
+	knownWallpapers := CollectAllKnownWallpapers(mergedI18n)
 	changed := false
 
 	themesDir := filepath.Join(packDir, "themes")
@@ -117,7 +141,7 @@ func SyncPackHostLabelsForLocale(
 			continue
 		}
 		filePath := filepath.Join(themesDir, entry.Name())
-		fileChanged, rwErr := rewriteThemeFileLabelByI18n(filePath, mergedI18n, hostLocale, knownLabels, onlyIfDefault)
+		fileChanged, rwErr := rewriteThemeFileByI18n(packDir, filePath, mergedI18n, hostLocale, knownLabels, knownWallpapers, onlyIfDefault)
 		if rwErr != nil {
 			return changed, rwErr
 		}
@@ -133,11 +157,11 @@ func SyncPackHostLabelsForLocale(
 	return changed || manifestChanged, nil
 }
 
-func rewriteThemeFileLabelByI18n(
-	filePath string,
+func rewriteThemeFileByI18n(
+	packDir, filePath string,
 	i18n map[string]model.ThemeLocaleEntry,
 	targetLocale string,
-	knownLabels []string,
+	knownLabels, knownWallpapers []string,
 	onlyIfDefault bool,
 ) (bool, error) {
 	rawBytes, err := os.ReadFile(filePath)
@@ -154,18 +178,22 @@ func rewriteThemeFileLabelByI18n(
 	_ = json.Unmarshal(doc["label"], &curLabel)
 	curLabel = strings.TrimSpace(curLabel)
 
+	changed := false
 	targetLabel := ResolveLocalizedVariantLabel(i18n, curID, curMode, curLabel, targetLocale)
-	if targetLabel == "" || curLabel == targetLabel {
+	if targetLabel != "" && curLabel != targetLabel && (!onlyIfDefault || matchesAnyLabel(curLabel, knownLabels)) {
+		if encLabel, encErr := json.Marshal(targetLabel); encErr == nil {
+			doc["label"] = encLabel
+			changed = true
+		}
+	}
+	if len(knownWallpapers) > 0 {
+		if wpChanged := syncThemeDocWallpapers(packDir, doc, i18n, curID, curMode, targetLocale, knownWallpapers, onlyIfDefault); wpChanged {
+			changed = true
+		}
+	}
+	if !changed {
 		return false, nil
 	}
-	if onlyIfDefault && !matchesAnyLabel(curLabel, knownLabels) {
-		return false, nil
-	}
-	encLabel, err := json.Marshal(targetLabel)
-	if err != nil {
-		return false, err
-	}
-	doc["label"] = encLabel
 	encoded, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
 		return false, err
@@ -174,6 +202,58 @@ func rewriteThemeFileLabelByI18n(
 		return false, err
 	}
 	return true, nil
+}
+
+func syncThemeDocWallpapers(
+	packDir string,
+	doc map[string]json.RawMessage,
+	i18n map[string]model.ThemeLocaleEntry,
+	variantID, mode, targetLocale string,
+	knownWallpapers []string,
+	onlyIfDefault bool,
+) bool {
+	rawWP, ok := doc["wallpapers"]
+	if !ok || len(rawWP) == 0 {
+		return false
+	}
+	var wpMap map[string]map[string]json.RawMessage
+	if err := json.Unmarshal(rawWP, &wpMap); err != nil || len(wpMap) == 0 {
+		return false
+	}
+	changed := false
+	for _, slot := range []string{"home", "chat", "chatColumn"} {
+		slotObj := wpMap[slot]
+		if len(slotObj) == 0 {
+			continue
+		}
+		var curSrc string
+		_ = json.Unmarshal(slotObj["src"], &curSrc)
+		curNorm := normalizeWallpaperRelKey(curSrc)
+		targetSrc := ResolveLocalizedWallpaper(i18n, variantID, mode, slot, curNorm, targetLocale)
+		targetNorm := normalizeWallpaperRelKey(targetSrc)
+		if targetNorm == "" || targetNorm == curNorm {
+			continue
+		}
+		if onlyIfDefault && !matchesAnyWallpaper(curNorm, knownWallpapers) {
+			continue
+		}
+		if _, _, valErr := ValidateWallpaperFile(packDir, targetNorm); valErr != nil {
+			continue
+		}
+		if encSrc, err := json.Marshal(targetNorm); err == nil {
+			slotObj["src"] = encSrc
+			wpMap[slot] = slotObj
+			changed = true
+		}
+	}
+	if !changed {
+		return false
+	}
+	if encWP, err := json.Marshal(wpMap); err == nil {
+		doc["wallpapers"] = encWP
+		return true
+	}
+	return false
 }
 
 func persistManifestI18nAndLocale(
@@ -266,18 +346,149 @@ func matchesKnownDisplayName(cur string, known []string) bool {
 	return false
 }
 
+// ResolveLocalizedWallpaper 按回退链解析指定变体与槽位（home / chat / chatColumn）在目标语言下的壁纸相对路径。
+// 匹配顺序：wallpapers[variantID][slot] -> wallpapers[mode][slot] -> wallpapers["*"][slot] -> fallbackSrc。
+func ResolveLocalizedWallpaper(
+	i18n map[string]model.ThemeLocaleEntry,
+	variantID, mode, slot, fallbackSrc, targetLocale string,
+) string {
+	normMode := normalizeMode(mode)
+	cleanID := strings.TrimSpace(variantID)
+	cleanSlot := strings.TrimSpace(slot)
+	if cleanSlot == "" {
+		return strings.TrimSpace(fallbackSrc)
+	}
+	for _, tag := range LocaleFallbackChain(targetLocale) {
+		entry, ok := lookupLocaleEntry(i18n, tag)
+		if !ok || len(entry.Wallpapers) == 0 {
+			continue
+		}
+		if hit := pickWallpaperFromEntry(entry.Wallpapers, cleanID, normMode, cleanSlot); hit != "" {
+			return hit
+		}
+	}
+	return strings.TrimSpace(fallbackSrc)
+}
+
+// CollectAllKnownWallpapers 收集主题包所有语种声明过的壁纸路径（用于避免覆盖用户自定义壁纸）。
+func CollectAllKnownWallpapers(i18n map[string]model.ThemeLocaleEntry) []string {
+	if len(i18n) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool)
+	var out []string
+	for _, entry := range i18n {
+		for _, slots := range entry.Wallpapers {
+			for _, rel := range slots {
+				norm := normalizeWallpaperRelKey(rel)
+				if norm == "" || seen[norm] {
+					continue
+				}
+				seen[norm] = true
+				out = append(out, norm)
+			}
+		}
+	}
+	return out
+}
+
+func normalizeWallpaperRelKey(raw string) string {
+	s := strings.TrimSpace(strings.ReplaceAll(raw, "\\", "/"))
+	return strings.TrimPrefix(s, "./")
+}
+
+func pickWallpaperFromEntry(wps map[string]map[string]string, variantID, normMode, slot string) string {
+	if variantID != "" {
+		if hit := strings.TrimSpace(wps[variantID][slot]); hit != "" {
+			return hit
+		}
+		for k, slots := range wps {
+			if strings.EqualFold(k, variantID) {
+				if hit := strings.TrimSpace(slots[slot]); hit != "" {
+					return hit
+				}
+			}
+		}
+	}
+	for _, key := range []string{normMode, "*", "default"} {
+		if hit := strings.TrimSpace(wps[key][slot]); hit != "" {
+			return hit
+		}
+	}
+	return ""
+}
+
+func sanitizeLocaleWallpapers(raw map[string]map[string]string) map[string]map[string]string {
+	keys := make([]string, 0, len(raw))
+	for k := range raw {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := make(map[string]map[string]string, len(raw))
+	for _, k := range keys {
+		if len(out) >= maxLocaleLabelKeys {
+			break
+		}
+		ck := strings.TrimSpace(k)
+		if ck == "" || len(raw[k]) == 0 {
+			continue
+		}
+		slots := make(map[string]string, len(raw[k]))
+		for _, slot := range []string{"home", "chat", "chatColumn"} {
+			if val := normalizeWallpaperRelKey(raw[k][slot]); val != "" {
+				slots[slot] = truncateRunes(val, 240)
+			}
+		}
+		if len(slots) > 0 {
+			out[ck] = slots
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func matchesAnyWallpaper(candidate string, known []string) bool {
+	norm := normalizeWallpaperRelKey(candidate)
+	if norm == "" {
+		return true
+	}
+	// 默认自带的 SVG <switch> 多语言自动壁纸（*.auto.svg）视为包内置默认壁纸，允许 Studio 按选定语言平滑接管。
+	if strings.HasSuffix(strings.ToLower(norm), ".auto.svg") {
+		return true
+	}
+	for _, k := range known {
+		if strings.EqualFold(norm, k) {
+			return true
+		}
+	}
+	return false
+}
+
 func i18nMapsEqual(a, b map[string]model.ThemeLocaleEntry) bool {
 	if len(a) != len(b) {
 		return false
 	}
 	for k, va := range a {
 		vb, ok := b[k]
-		if !ok || va.DisplayName != vb.DisplayName || va.Description != vb.Description || len(va.Labels) != len(vb.Labels) {
+		if !ok || va.DisplayName != vb.DisplayName || va.Description != vb.Description ||
+			len(va.Labels) != len(vb.Labels) || len(va.Wallpapers) != len(vb.Wallpapers) {
 			return false
 		}
 		for lk, lv := range va.Labels {
 			if vb.Labels[lk] != lv {
 				return false
+			}
+		}
+		for wk, wSlots := range va.Wallpapers {
+			if len(vb.Wallpapers[wk]) != len(wSlots) {
+				return false
+			}
+			for sk, sv := range wSlots {
+				if vb.Wallpapers[wk][sk] != sv {
+					return false
+				}
 			}
 		}
 	}
