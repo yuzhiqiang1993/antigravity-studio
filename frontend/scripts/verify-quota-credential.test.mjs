@@ -303,4 +303,28 @@ test('latest non-suspension 403 overrides stale ToS suspension and keeps verific
   assert.equal(extractVerificationUrl(latestTosError), null);
   assert.equal(extractAppealUrl(latestTosError), latestAppealUrl);
   assert.equal(extractAppealUrl(validationErrorWithUrl), null);
+
+  // 6. directVerifyUrl 仅从当前验证快照提取（含 g.co/verify），不泄漏历史 appeal_url；地区/年龄附带核对链接
+  assert.equal(verificationWithUrl?.directVerifyUrl, validationUrl);
+  assert.equal(verificationWithUrl?.reasonCode, 'VALIDATION_REQUIRED');
+  assert.equal(verificationWithoutUrl?.directVerifyUrl, null);
+  assert.equal(extractVerificationUrl('Open https://g.co/verify/8PDZP4mg.'), 'https://g.co/verify/8PDZP4mg');
+
+  const regionAnomaly = resolveAccountAnomaly(
+    suspendedAccount,
+    { isForbidden: true, ineligibleReason: 'UNSUPPORTED_LOCATION', errorMessage: 'location is not supported' },
+    ZH_ACCOUNTS,
+  );
+  assert.equal(regionAnomaly?.kind, 'region');
+  assert.equal(regionAnomaly?.reasonCode, 'UNSUPPORTED_LOCATION');
+  assert.equal(regionAnomaly?.checkLinks?.length, 2);
+
+  const ageAnomaly = resolveAccountAnomaly(
+    suspendedAccount,
+    { isForbidden: true, ineligibleReason: 'AGE_VERIFICATION_REQUIRED', errorMessage: 'age verification required' },
+    ZH_ACCOUNTS,
+  );
+  assert.equal(ageAnomaly?.kind, 'no_license');
+  assert.equal(ageAnomaly?.reasonCode, 'AGE_VERIFICATION_REQUIRED');
+  assert.equal(ageAnomaly?.checkLinks?.[0]?.url, 'https://myaccount.google.com/age-verification');
 });

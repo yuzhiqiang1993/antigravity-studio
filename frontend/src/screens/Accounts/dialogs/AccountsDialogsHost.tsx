@@ -4,6 +4,7 @@ import {
   resolveAccountAnomaly,
   toUiModel,
 } from '../../../domain/quota/types';
+import { useAccountStore } from '../../../stores/useAccountStore';
 import type { useScreenRelay, useAccountsView, useAccountList } from '../hooks/useAccountsScreenModel';
 import type { useAccountsDialogState } from '../hooks/useAccountsDialogState';
 import {
@@ -316,11 +317,13 @@ function AccountMaintenanceDialogs({
   const noteAccount = noteTarget
     ? storeCtx.accounts.find((acc) => acc.id === noteTarget.accountId) ?? null
     : null;
+  const checkAccountAvailability = useAccountStore((st) => st.checkAccountAvailability);
   if (!anomalyTarget && !resetTarget && !refreshConfirmTarget && !noteAccount) return null;
   return (
     <>
       {anomalyTarget && anomaly && (
         <AccountAnomalyDialog
+          accountId={anomalyTarget.id}
           anomaly={anomaly}
           accountEmail={anomalyTarget.profile?.email || anomalyTarget.id}
           onDismiss={() => {
@@ -328,6 +331,7 @@ function AccountMaintenanceDialogs({
             dialogs.setAccountForAnomaly(null);
           }}
           onRefresh={() => dialogs.setRefreshConfirmTarget({ mode: 'single', accountId: anomalyTarget.id })}
+          onCheckAvailability={checkAccountAvailability}
           onReauth={() => {
             dialogs.setShowAnomalyModal(false);
             dialogs.setAccountForAnomaly(null);

@@ -103,6 +103,11 @@ export function accountAnomalyTone(kind?: AccountAnomalyKind): 'error' | 'warnin
   return kind === 'suspended' || kind === 'no_license' || kind === 'region' ? 'error' : 'warning';
 }
 
+export interface AccountAnomalyLink {
+  label: string;
+  url: string;
+}
+
 export interface AccountAnomaly {
   kind: AccountAnomalyKind;
   badgeLabel: string;
@@ -110,7 +115,10 @@ export interface AccountAnomaly {
   summary: string;
   rawError: string;
   suggestion: string;
+  reasonCode?: string | null;
   verificationUrl?: string | null;
+  directVerifyUrl?: string | null;
+  checkLinks?: readonly AccountAnomalyLink[];
 }
 
 export function deriveCardAnomalyState(
@@ -135,21 +143,25 @@ const TOS_SUSPENSION_RE =
   /tos_violation|terms of service|violation of terms|service has been disabled|project_suspended|consumer_suspended|service_disabled|billing_disabled|account has been suspended|project has been suspended|account_disabled|account_banned/i;
 const DEFAULT_APPEAL_URL = 'https://forms.gle/hGzM9MEUv2azZsrb9';
 export const DEFAULT_COUNTRY_ASSOCIATION_URL = 'https://policies.google.com/country-association-form';
+const DEFAULT_COUNTRY_TERMS_URL = 'https://policies.google.com/terms';
+const DEFAULT_PAYMENT_PROFILE_URL = 'https://payments.google.com/gp/w/home/settings';
+const DEFAULT_AGE_VERIFICATION_URL = 'https://myaccount.google.com/age-verification';
 const UNSUPPORTED_LOCATION_RE =
   /UNSUPPORTED_LOCATION|USER_LOCATION_NOT_SUPPORTED|LOCATION_NOT_SUPPORTED|user location is not supported|location is not supported|not (?:currently )?available in your location/i;
-
+const NO_LICENSE_REASON_CODES: ReadonlySet<string> = new Set([
+  'SUBSCRIPTION_REQUIRED', 'AGE_VERIFICATION_REQUIRED', 'UNDER_AGE',
+  'WORKSPACE_ADMIN_DISABLED', 'ENTERPRISE_NOT_SUPPORTED',
+  'INELIGIBLE_ACCOUNT', 'ACCOUNT_NOT_ELIGIBLE', 'CONSUMER_TERMS_NOT_ACCEPTED',
+]);
+const AGE_VERIFICATION_RE = /AGE_VERIFICATION_REQUIRED|UNDER_AGE|age verification/i;
+const REASON_CODE_RE = /^[A-Z0-9_]{3,64}$/;
 const VALIDATION_FIELD_RE = /"?(?:validation_?url|verify_?url|verification_?url)"?\s*:\s*"(https?:\/\/[^"]+)"/i;
 const APPEAL_FIELD_RE = /"?appeal_?url"?\s*:\s*"(https?:\/\/[^"]+)"/i;
 const VALIDATION_URL_KEYS: ReadonlySet<string> = new Set([
-  'validation_url',
-  'validationurl',
-  'verify_url',
-  'verifyurl',
-  'verification_url',
-  'verificationurl',
+  'validation_url', 'validationurl', 'verify_url', 'verifyurl', 'verification_url', 'verificationurl',
 ]);
 const APPEAL_URL_KEYS: ReadonlySet<string> = new Set(['appeal_url', 'appealurl']);
-const ACCOUNTS_URL_RE = /https?:\/\/accounts\.google\.com\/[^\s"'<>]+/i;
+const ACCOUNTS_URL_RE = /https?:\/\/(?:accounts\.google\.com|g\.co\/verify)\/[^\s"'<>]+/i;
 
 function normalizeVerificationUrl(raw?: string | null): string | null {
   if (typeof raw !== 'string') return null;
@@ -279,17 +291,42 @@ export function extractAppealUrl(rawError: string): string | null {
   return null;
 }
 
+function extractAnomalyReasonCode(
+  snapshot: AccountQuotaSnapshot | null | undefined,
+  rawError: string,
+): string | null {
+  const fromSnap = String(snapshot?.ineligibleReason || '').trim().toUpperCase();
+  if (REASON_CODE_RE.test(fromSnap)) return fromSnap;
+  const root = tryParseJsonObject(rawError);
+  if (root && typeof root === 'object') {
+    const rootObj = root as Record<string, unknown>;
+    const errObj = rootObj.error && typeof rootObj.error === 'object'
+      ? (rootObj.error as Record<string, unknown>)
+      : rootObj;
+    const details = errObj.details;
+    if (Array.isArray(details)) {
+      for (const item of details) {
+        const reason = typeof (item as Record<string, unknown>)?.reason === 'string'
+          ? String((item as Record<string, unknown>).reason).trim().toUpperCase()
+          : '';
+        if (REASON_CODE_RE.test(reason)) return reason;
+      }
+    }
+  }
+  return null;
+}
+
 function resolveForbiddenAnomaly(
   snapshot: AccountQuotaSnapshot,
   s: Record<string, string>,
-
 ): AccountAnomaly {
   const specificError =
     snapshot.errorMessage && snapshot.errorMessage.trim() !== ''
       ? snapshot.errorMessage
       : 'HTTP 403 Forbidden';
+  const reasonCode = extractAnomalyReasonCode(snapshot, specificError);
+  const ineligibleReason = reasonCode || String(snapshot.ineligibleReason || '').toUpperCase();
 
-  const ineligibleReason = String(snapshot.ineligibleReason || '').toUpperCase();
   if (
     ineligibleReason === 'UNSUPPORTED_LOCATION' ||
     ineligibleReason === 'USER_LOCATION_NOT_SUPPORTED' ||
@@ -303,14 +340,20 @@ function resolveForbiddenAnomaly(
       summary: s.accountsAnomalyRegionSummary,
       rawError: specificError,
       suggestion: s.accountsAnomalyRegionSuggestion,
+      reasonCode: reasonCode || 'UNSUPPORTED_LOCATION',
       verificationUrl: DEFAULT_COUNTRY_ASSOCIATION_URL,
+      checkLinks: [
+        { label: s.accountsAnomalyCheckTermsRegion, url: DEFAULT_COUNTRY_TERMS_URL },
+        { label: s.accountsAnomalyCheckPaymentRegion, url: DEFAULT_PAYMENT_PROFILE_URL },
+      ],
     };
   }
 
   if (
-    ineligibleReason === 'SUBSCRIPTION_REQUIRED' ||
-    /SUBSCRIPTION_REQUIRED|does not have a valid license/i.test(specificError)
+    NO_LICENSE_REASON_CODES.has(ineligibleReason) ||
+    /SUBSCRIPTION_REQUIRED|does not have a valid license|AGE_VERIFICATION_REQUIRED|WORKSPACE_ADMIN_DISABLED|ENTERPRISE_NOT_SUPPORTED/i.test(specificError)
   ) {
+    const needsAgeCheck = AGE_VERIFICATION_RE.test(ineligibleReason) || AGE_VERIFICATION_RE.test(specificError);
     return {
       kind: 'no_license',
       badgeLabel: s.accountsBadgeNoLicense,
@@ -318,6 +361,10 @@ function resolveForbiddenAnomaly(
       summary: s.accountsAnomalyNoLicenseSummary,
       rawError: specificError,
       suggestion: s.accountsAnomalyNoLicenseSuggestion,
+      reasonCode,
+      checkLinks: needsAgeCheck
+        ? [{ label: s.accountsAnomalyAgeVerifyAction, url: DEFAULT_AGE_VERIFICATION_URL }]
+        : undefined,
     };
   }
 
@@ -329,10 +376,15 @@ function resolveForbiddenAnomaly(
       summary: s.accountsAnomalyErrorSummary,
       rawError: specificError,
       suggestion: s.accountsAnomalyErrorSuggestion,
+      reasonCode,
     };
   }
 
-  // A quota response's sign-in URL need not start the host's current verification flow.
+  // Keep verificationUrl null so cards stay on Refresh and never leak legacy appeal URLs;
+  // expose the current snapshot's own verification link separately as an optional browser shortcut.
+  const directVerifyUrl =
+    normalizeVerificationUrl(snapshot.validationUrl) ||
+    extractVerificationUrl(snapshot.errorMessage || '');
 
   return {
     kind: 'verification',
@@ -341,7 +393,9 @@ function resolveForbiddenAnomaly(
     summary: s.accountsAnomalyRestrictedSummary,
     rawError: specificError,
     suggestion: s.accountsAnomalyRestrictedSuggestion,
+    reasonCode,
     verificationUrl: null,
+    directVerifyUrl,
   };
 }
 
@@ -380,7 +434,11 @@ function hasExplicitNonSuspensionForbidden(snapshot?: AccountQuotaSnapshot | nul
   return msg !== '' && !/^HTTP\s+403(?:\s+Forbidden)?$/i.test(msg);
 }
 
-function buildSuspendedAnomaly(rawError: string, s: Record<string, string>): AccountAnomaly {
+function buildSuspendedAnomaly(
+  rawError: string,
+  s: Record<string, string>,
+  snapshot?: AccountQuotaSnapshot | null,
+): AccountAnomaly {
   return {
     kind: 'suspended',
     badgeLabel: s.accountsBadgeSuspendedAccount,
@@ -388,6 +446,7 @@ function buildSuspendedAnomaly(rawError: string, s: Record<string, string>): Acc
     summary: s.accountsAnomalySuspendedSummary,
     rawError,
     suggestion: s.accountsAnomalySuspendedSuggestion,
+    reasonCode: extractAnomalyReasonCode(snapshot, rawError),
     verificationUrl: extractAppealUrl(rawError) || DEFAULT_APPEAL_URL,
   };
 }
@@ -429,7 +488,7 @@ export function resolveAccountAnomaly(
   // 2. 最新快照明确为服务条款封禁 / 停用
   if (isSnapshotSuspended(snapshot)) {
     const rawError = snapshotError || accountError || combinedError;
-    return buildSuspendedAnomaly(rawError, s);
+    return buildSuspendedAnomaly(rawError, s, snapshot);
   }
 
   // 3. 最新快照明确为非封禁 403（如 VALIDATION_REQUIRED / 地区不支持 / 无许可），按最新真实拦截展示
