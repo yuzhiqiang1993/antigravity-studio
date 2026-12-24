@@ -19,6 +19,7 @@ var (
 	titleListMarkerRe          = regexp.MustCompile(`^\s*(?:[0-9]{1,2}\s*[.)、]\s*|[-*•·]\s+|\d+[、]\s*)`)
 	titleCompareStripRe        = regexp.MustCompile(`[\s\p{P}]+`)
 	titleWordsRe               = regexp.MustCompile(`\S+`)
+	titleGenericShallowRe      = regexp.MustCompile(`(?i)^(?:(?:优化|重构|修复|调整|更新|改进|完善|升级|查看|分析|处理|解决)(?:一下)?(?:项目|代码|页面|界面|样式|布局|功能|问题|bug|issue|仓库\s*issue|体验|细节|逻辑)|(?:project|code|ui|page|codebase)\s+(?:optimization|refactor|update|improvements?|fixes?)|(?:check|view|review)\s+(?:repo\s+)?issues?)$`)
 	markdownNoiseStripper      = strings.NewReplacer("**", "", "__", "", "`", "", "###", "", "##", "", "#", "")
 )
 
@@ -47,6 +48,7 @@ func sanitizeTitleCandidates(raw []string, isZh bool, currentTitle string, rejec
 	}
 
 	out := make([]string, 0, targetTitleCandidates)
+	fallbackShallow := make([]string, 0, targetTitleCandidates)
 	for _, item := range raw {
 		title := strings.TrimSpace(strings.ToValidUTF8(item, ""))
 		if title == "" || strings.ContainsAny(title, "\n\r") {
@@ -73,10 +75,17 @@ func sanitizeTitleCandidates(raw []string, isZh bool, currentTitle string, rejec
 			continue
 		}
 		seen[key] = true
+		if titleGenericShallowRe.MatchString(title) {
+			fallbackShallow = append(fallbackShallow, title)
+			continue
+		}
 		out = append(out, title)
 		if len(out) >= targetTitleCandidates {
 			break
 		}
+	}
+	if len(out) == 0 && len(fallbackShallow) > 0 {
+		return fallbackShallow[:min(len(fallbackShallow), targetTitleCandidates)]
 	}
 	return out
 }

@@ -252,6 +252,48 @@ func TestExtractGeminiResponseFinishReasonPolicy(t *testing.T) {
 	}
 }
 
+func TestBuildTitlePromptAndSanitizeCandidatesQuality(t *testing.T) {
+	zhPrompt := BuildTitlePrompt(true, 4)
+	if !strings.Contains(zhPrompt, "28 个字符") || !strings.Contains(zhPrompt, "看全局重心") || strings.Contains(zhPrompt, "{{") {
+		t.Fatalf("unexpected zh prompt: %s", zhPrompt)
+	}
+	enPrompt := BuildTitlePrompt(false, 4)
+	if !strings.Contains(enPrompt, "16 words") || !strings.Contains(enPrompt, "Synthesize the full arc") || strings.Contains(enPrompt, "{{") {
+		t.Fatalf("unexpected en prompt: %s", enPrompt)
+	}
+
+	// 空泛粗浅标题在有具体候选时应被降权过滤，仅有空泛候选时兜底保留
+	sanitized := sanitizeTitleCandidates(
+		[]string{
+			"查看仓库 Issue",
+			"优化项目",
+			"增强 HUD 提示词优化自定义预设与 Alt+P 快捷键",
+			"支持提示词优化默认回落与多场景快捷模板",
+		},
+		true,
+		"查看仓库 Issue",
+		nil,
+	)
+	if len(sanitized) != 2 || sanitized[0] != "增强 HUD 提示词优化自定义预设与 Alt+P 快捷键" {
+		t.Fatalf("expected specific titles preferred over shallow ones, got %v", sanitized)
+	}
+
+	onlyShallow := sanitizeTitleCandidates([]string{"优化界面"}, true, "", nil)
+	if len(onlyShallow) != 1 || onlyShallow[0] != "优化界面" {
+		t.Fatalf("expected shallow fallback when no specific title exists, got %v", onlyShallow)
+	}
+
+	// compactConversationContext 超长时同时保留首部开场与尾部辅助证据
+	head := "【初始核心诉求】重构主题广场与创作者榜"
+	tail := "【辅助证据】feat(themes): 重构创作者榜"
+	longRaw := head + "\n" + strings.Repeat("中间讨论内容。", 1500) + "\n" + tail
+	compacted := compactConversationContext(longRaw, true)
+	if !strings.Contains(compacted, head) || !strings.Contains(compacted, tail) {
+		t.Fatalf("compactConversationContext dropped head or tail:\nhead? %v, tail? %v",
+			strings.Contains(compacted, head), strings.Contains(compacted, tail))
+	}
+}
+
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
