@@ -664,6 +664,6 @@ export const ZH_SETTINGS = {
   aboutReleasesTitle: "更新日志",
   aboutReleasesDesc: "查看各版本的新功能、优化与问题修复",
   aboutQuickLinksTitle: "文档与常用入口",
-  aboutLicenseLabel: "MIT + NO CLAUDE 开源协议",
+  aboutLicenseLabel: "MIT 开源协议",
   aboutBuiltWith: "基于 Go · MyGo · React 构建",
 } as const;

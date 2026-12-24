@@ -4,13 +4,14 @@
 
 # Antigravity Studio
 
-Desktop multi-account scheduler and local model proxy for Antigravity. Purely local, zero telemetry, no third-party relay server.
+Desktop multi-account scheduler and local model proxy for Antigravity. Runs locally with no third-party relay server.
 
 [简体中文](README.md) · **English**
 
 [![Release](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?style=flat-square&label=release&color=2ea44f)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/yuzhiqiang1993/antigravity-studio/total?style=flat-square&logo=github)](https://github.com/yuzhiqiang1993/antigravity-studio/releases)
-[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red?style=flat-square)](LICENSE)
+[![License](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](LICENSE)
+[![Listed on Awesome MyGo](https://awesomemygo.dev/badge.svg)](https://awesomemygo.dev/apps/antigravity-studio)
 [![QQ Group](https://img.shields.io/badge/QQ%20Group-613214996-12B7F5?style=flat-square)](#support)
 
 [Demo Video](#demo-video) · [Features](#features) · [Themes](https://yuzhiqiang1993.github.io/antigravity-themes/) · [Download](#download) · [Usage](#usage) · [使用指南 / User Guide (ZH)](https://yuzhiqiang1993.github.io/antigravity-studio/) · [Screenshots](#screenshots) · [FAQ](#faq) · [Changelog](CHANGELOG.md)
@@ -192,7 +193,7 @@ Walk through these four checks in order:
 <details>
 <summary>Where is my data stored, and what leaves my computer?</summary>
 
-Credentials, settings, usage history, and logs stay on disk with zero telemetry. Only two things leave your machine: model requests from your clients (sent straight to Google or your configured provider through your chosen outbound proxy), and text sent when you manually trigger AI titles or prompt optimization. Strip tokens, API keys, and private details before sharing logs or screenshots (or toggle Privacy Mode from the **Overview** header).
+Credentials, settings, usage history, and logs stay on your machine with no relay server. Outbound traffic consists of model requests from your clients (sent straight to Google or your configured provider through your chosen outbound proxy), text sent when you manually trigger AI titles or prompt optimization, and lightweight requests for update checks, announcements, theme stats, and anonymous active-install counts (never including credentials or chat content). Strip tokens, API keys, and private details before sharing logs or screenshots (or toggle Privacy Mode from the **Overview** header).
 
 </details>
 
@@ -213,5 +214,5 @@ If this saves you time, a Star helps.
 
 ## License & Disclaimer
 
-- **License**: [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) (source-available; MIT-style permissive terms for everyone except Anthropic, PBC).
+- **License**: [MIT License](LICENSE).
 - **Disclaimer**: Independent third-party tool, unaffiliated with Google or Antigravity. Follow each provider's terms of service; account pooling and per-account proxies cannot bypass provider access rules, quotas, or risk controls, and carry no guarantee against bans or downtime. Back up important accounts and data.
