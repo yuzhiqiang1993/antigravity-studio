@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { copyTextToClipboard } from '../../utils/clipboard';
-import { SlidersHorizontal } from 'lucide-react';
+import { SlidersHorizontal, Sparkles } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useTranslation } from '../../i18n';
 import type { ComposerHUDConfig, HostComposerPetPreview } from '../../types/ipc';
@@ -18,7 +18,8 @@ export interface HostPetSettingRowProps {
   activePet?: HostComposerPetPreview | null;
   activePetLoaded?: boolean;
   isSavingConfig: boolean;
-  onSaveConfigPatch: (patch: Partial<ComposerHUDConfig>) => void | Promise<void>;
+  withLeadingIcon?: boolean;
+  onSaveConfigPatch: (patch: Partial<ComposerHUDConfig>) => void | Promise<boolean | void>;
 }
 
 /** 根据当前宠物状态与配置生成摘要芯片文本，仅展示当前生效的指标。 */
@@ -61,12 +62,75 @@ function usePetRowDescription(
   return s.composerHudPetNoThemeHint;
 }
 
+function PetTuneChipButton({
+  supported,
+  canTune,
+  summaryMeta,
+  tooltip,
+  onClick,
+}: {
+  supported: boolean;
+  canTune: boolean;
+  summaryMeta: string;
+  tooltip?: string;
+  onClick: () => void;
+}) {
+  const { s } = useTranslation();
+  const button = (
+    <button
+      type="button"
+      data-testid="pet-tuning-trigger"
+      aria-haspopup="dialog"
+      disabled={!canTune}
+      onClick={onClick}
+      className={clsx(
+        'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[10px] border px-2.5 text-[12px] font-semibold transition-colors',
+        canTune
+          ? 'cursor-pointer border-[var(--studio-badge-active-border)] bg-[var(--studio-badge-active-bg)] text-[var(--studio-badge-active-fg)] hover:bg-[var(--studio-badge-active-hover-bg)]'
+          : 'cursor-not-allowed border-[var(--md-sys-color-outline-variant)]/75 bg-[var(--md-sys-color-surface-container-low)] text-[var(--studio-text-muted)] opacity-60',
+      )}
+    >
+      <SlidersHorizontal size={12.5} className="shrink-0" />
+      <span className="whitespace-nowrap">{s.composerHudPetTuneTitle}</span>
+      {supported && (
+        <>
+          <span aria-hidden="true" className="h-3 w-px bg-current opacity-25" />
+          <span className="whitespace-nowrap font-mono text-[11px] font-medium tabular-nums opacity-90">{summaryMeta}</span>
+        </>
+      )}
+    </button>
+  );
+  if (!tooltip) return button;
+  return (
+    <StudioTooltip text={tooltip} position="above" delay={180}>
+      <span className="inline-flex">{button}</span>
+    </StudioTooltip>
+  );
+}
+
+function PetRowLeadingIcon({ active }: { active: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={clsx(
+        'mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition-colors duration-150',
+        active
+          ? 'border-[var(--studio-badge-active-border)] bg-[var(--studio-badge-active-bg)] text-[var(--studio-badge-active-fg)]'
+          : 'border-[var(--md-sys-color-outline-variant)]/75 bg-[var(--md-sys-color-surface-container-low)] text-[var(--studio-text-secondary)]',
+      )}
+    >
+      <Sparkles size={14} />
+    </span>
+  );
+}
+
 /** 方案 03 紧凑主行：与宠物开关同行展示“外观与节奏”入口，未启用带宠物主题时清晰提示并禁用全部宠物配置。 */
 export const HostPetSettingRow: React.FC<HostPetSettingRowProps> = ({
   config,
   activePet = null,
   activePetLoaded = true,
   isSavingConfig,
+  withLeadingIcon = false,
   onSaveConfigPatch,
 }) => {
   const { s } = useTranslation();
@@ -85,60 +149,46 @@ export const HostPetSettingRow: React.FC<HostPetSettingRowProps> = ({
     if (!avail.supported || !petEnabled) setDialogOpen(false);
   }, [avail.supported, petEnabled]);
 
-  const chipButton = (
-    <button
-      type="button"
-      data-testid="pet-tuning-trigger"
-      aria-haspopup="dialog"
-      disabled={!canTune}
-      onClick={() => setDialogOpen(true)}
-      className={clsx(
-        'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[10px] border px-2.5 text-[12px] font-semibold transition-colors',
-        canTune
-          ? 'cursor-pointer border-[var(--studio-badge-active-border)] bg-[var(--studio-badge-active-bg)] text-[var(--studio-badge-active-fg)] hover:bg-[var(--studio-badge-active-hover-bg)]'
-          : 'cursor-not-allowed border-[var(--md-sys-color-outline-variant)]/75 bg-[var(--md-sys-color-surface-container-low)] text-[var(--studio-text-muted)] opacity-60',
-      )}
-    >
-      <SlidersHorizontal size={12.5} className="shrink-0" />
-      <span>{s.composerHudPetTuneTitle}</span>
-      {avail.supported && (
-        <span className="font-mono text-[11px] font-medium tabular-nums opacity-85">{summaryMeta}</span>
-      )}
-    </button>
-  );
-
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--md-sys-color-outline-variant)]/55 pt-2.5">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[13px] font-semibold text-[var(--studio-text-primary)]">
-              {s.composerHudOctopusLabel}
-            </span>
-            {avail.reason !== 'loading' && !avail.supported && (
-              <span
-                data-testid="pet-unavailable-badge"
-                className="inline-flex items-center rounded-full border border-[var(--studio-badge-neutral-border)] bg-[var(--studio-badge-neutral-bg)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--studio-badge-neutral-fg)]"
-              >
-                {s.composerHudPetUnavailableBadge}
-              </span>
+      <div
+        className={clsx(
+          'flex flex-wrap items-center justify-between gap-3',
+          withLeadingIcon ? 'py-3' : 'border-t border-[var(--md-sys-color-outline-variant)]/55 pt-2.5',
+        )}
+      >
+        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+          {withLeadingIcon && <PetRowLeadingIcon active={avail.supported && petEnabled} />}
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[13px] font-semibold text-[var(--studio-text-primary)]">{s.composerHudOctopusLabel}</span>
+              {avail.reason !== 'loading' && !avail.supported && (
+                <span
+                  data-testid="pet-unavailable-badge"
+                  className="inline-flex items-center rounded-full border border-[var(--studio-badge-neutral-border)] bg-[var(--studio-badge-neutral-bg)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--studio-badge-neutral-fg)]"
+                >
+                  {s.composerHudPetUnavailableBadge}
+                </span>
+              )}
+            </div>
+            <p className="mt-0.5 text-[11.5px] leading-relaxed text-[var(--studio-text-muted)]">{description}</p>
+            {avail.reason !== 'loading' && (!avail.supported || !petEnabled || !avail.hasStages) && (
+              <button type="button" className="mt-1 cursor-pointer text-xs text-[var(--studio-text-accent)] hover:underline"
+                onClick={() => void copyTextToClipboard(s.assistantPetCheck, s.assistantCheckCopied)}>
+                {s.assistantCopyCheck}
+              </button>
             )}
           </div>
-          <p className="mt-0.5 text-[11.5px] leading-relaxed text-[var(--studio-text-muted)]">{description}</p>
-          {avail.reason !== 'loading' && (!avail.supported || !petEnabled || !avail.hasStages) && (
-            <button type="button" className="mt-1 cursor-pointer text-xs text-[var(--studio-text-accent)] hover:underline"
-              onClick={() => void copyTextToClipboard(s.assistantPetCheck, s.assistantCheckCopied)}>
-              {s.assistantCopyCheck}
-            </button>
-          )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-2.5">
-          {unavailableTooltip ? (
-            <StudioTooltip text={unavailableTooltip} position="above" delay={180}>
-              <span className="inline-flex">{chipButton}</span>
-            </StudioTooltip>
-          ) : chipButton}
+        <div className={clsx('flex shrink-0 items-center gap-2.5', withLeadingIcon && 'pl-[38px] @2xl:pl-0')}>
+          <PetTuneChipButton
+            supported={avail.supported}
+            canTune={canTune}
+            summaryMeta={summaryMeta}
+            tooltip={unavailableTooltip}
+            onClick={() => setDialogOpen(true)}
+          />
           <StudioSwitch
             ariaLabel={s.composerHudOctopusLabel}
             checked={avail.supported && petEnabled}

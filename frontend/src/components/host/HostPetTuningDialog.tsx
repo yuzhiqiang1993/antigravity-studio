@@ -215,13 +215,13 @@ interface HostPetTuningDialogProps {
   config: ComposerHUDConfig;
   activePet: HostComposerPetPreview;
   isSavingConfig: boolean;
-  onSaveConfigPatch: (patch: Partial<ComposerHUDConfig>) => void | Promise<void>;
+  onSaveConfigPatch: (patch: Partial<ComposerHUDConfig>) => void | Promise<boolean | void>;
   onDismiss: () => void;
 }
 
 function usePetTuningDrafts(
   config: ComposerHUDConfig,
-  onSaveConfigPatch: (patch: Partial<ComposerHUDConfig>) => void | Promise<void>,
+  onSaveConfigPatch: (patch: Partial<ComposerHUDConfig>) => void | Promise<boolean | void>,
 ) {
   const savedSize = normalizePetSizeScale(config.pet_size_scale) ?? 100;
   const savedSpeed = normalizePetSpeedScale(config.pet_speed_scale) ?? 100;

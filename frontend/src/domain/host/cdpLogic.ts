@@ -1,5 +1,6 @@
 import type { ComposerHUDConfig, HostCDPStatus, TitleModelOption } from '../../types/ipc';
 import { HOST_DISPLAY_NAME, HOST_ICON_SRC, normalizeHostKey } from './hostIdentity';
+import { normalizeOptimizeShortcut } from './optimizeShortcut';
 
 export type CdpHostKey = 'app' | 'ide' | 'extension';
 export type CdpHostState = 'not_installed' | 'not_running' | 'debug_disabled' | 'ready' | 'injected';
@@ -18,6 +19,8 @@ export const CDP_HOST_ICON_SRC: Record<CdpHostKey, string> = {
   ide: HOST_ICON_SRC.ide,
   extension: HOST_ICON_SRC.extension,
 };
+
+export const PROMPT_OPTIMIZE_CUSTOM_PROMPT_MAX_RUNES = 1500;
 
 export const DEFAULT_COMPOSER_HUD_CONFIG: ComposerHUDConfig = {
   auto_inject: false,
@@ -72,11 +75,53 @@ export function parsePetStageThresholdsInput(text: string): number[] | undefined
   return normalizePetStageThresholds(parts);
 }
 
+/** 归一化用户自定义的提示词优化附加指令（统一换行、去首尾空白并按字符上限截断）。 */
+export function normalizeOptimizeCustomPrompt(raw?: string | null): string {
+  if (typeof raw !== 'string') return '';
+  const cleaned = raw.replace(/\r\n?/g, '\n').trim();
+  if (!cleaned) return '';
+  const chars = Array.from(cleaned);
+  if (chars.length <= PROMPT_OPTIMIZE_CUSTOM_PROMPT_MAX_RUNES) return cleaned;
+  return chars.slice(0, PROMPT_OPTIMIZE_CUSTOM_PROMPT_MAX_RUNES).join('').trim();
+}
+
+/** 判断提示词优化的各项上下文来源是否启用（工作区概况与近期对话摘要默认开启，项目规则摘要默认关闭）。 */
+export function isOptimizeWorkspaceEnabled(cfg?: Partial<ComposerHUDConfig> | null): boolean {
+  return cfg?.optimize_disable_workspace !== true;
+}
+
+export function isOptimizeRulesEnabled(cfg?: Partial<ComposerHUDConfig> | null): boolean {
+  return cfg?.optimize_include_rules === true;
+}
+
+export function isOptimizeHistoryEnabled(cfg?: Partial<ComposerHUDConfig> | null): boolean {
+  return cfg?.optimize_disable_history !== true;
+}
+
+/** 统计当前生效的提示词优化上下文来源数量（默认 2 项）。 */
+export function countOptimizeContextSources(cfg?: Partial<ComposerHUDConfig> | null): number {
+  return Number(isOptimizeWorkspaceEnabled(cfg))
+    + Number(isOptimizeRulesEnabled(cfg))
+    + Number(isOptimizeHistoryEnabled(cfg));
+}
+
+/** 判断提示词优化偏好是否偏离默认策略（含自定义提示词、快捷键或改过任一上下文开关）。 */
+export function hasCustomOptimizePreferences(cfg?: Partial<ComposerHUDConfig> | null): boolean {
+  if (!cfg) return false;
+  return Boolean(normalizeOptimizeCustomPrompt(cfg.optimize_custom_prompt))
+    || Boolean(normalizeOptimizeShortcut(cfg.optimize_shortcut))
+    || cfg.optimize_disable_workspace === true
+    || cfg.optimize_include_rules === true
+    || cfg.optimize_disable_history === true;
+}
+
 /** 归一化 ComposerHUDConfig，保证字段完整且不丢弃后端透传字段。 */
 export function normalizeComposerConfig(raw?: Partial<ComposerHUDConfig> | null): ComposerHUDConfig {
   const sizeScale = normalizePetSizeScale(raw?.pet_size_scale);
   const speedScale = normalizePetSpeedScale(raw?.pet_speed_scale);
   const thresholds = normalizePetStageThresholds(raw?.pet_stage_thresholds);
+  const customPrompt = normalizeOptimizeCustomPrompt(raw?.optimize_custom_prompt);
+  const optimizeShortcut = normalizeOptimizeShortcut(raw?.optimize_shortcut);
   return {
     auto_inject: Boolean(raw?.auto_inject),
     ...(raw?.hide_octopus === true && { hide_octopus: true }),
@@ -86,6 +131,11 @@ export function normalizeComposerConfig(raw?: Partial<ComposerHUDConfig> | null)
     ...(thresholds && { pet_stage_thresholds: thresholds }),
     optimize_style: normalizeComposerOptimizeStyle(raw?.optimize_style),
     optimize_model: typeof raw?.optimize_model === 'string' ? raw.optimize_model.trim() : '',
+    ...(customPrompt && { optimize_custom_prompt: customPrompt }),
+    ...(optimizeShortcut && { optimize_shortcut: optimizeShortcut }),
+    ...(raw?.optimize_disable_workspace === true && { optimize_disable_workspace: true }),
+    ...(raw?.optimize_include_rules === true && { optimize_include_rules: true }),
+    ...(raw?.optimize_disable_history === true && { optimize_disable_history: true }),
   };
 }
 
