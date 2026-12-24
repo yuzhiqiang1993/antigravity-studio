@@ -126,12 +126,12 @@ func mcpConfigToolDefinitions() []mcpToolSpec {
 				"enabled":           propBool("true to enable Composer HUD, false to disable"),
 				"host":              propString("Required immediate target: app | ide | vscode | all. Automatic injection is shared across clients."),
 				"optimize_model":    propString("Optional model ID used by the HUD prompt optimizer"),
-				"pet_size":          propInt("Pet size percent, 75 to 150; 100 is default"),
-				"pet_speed":         propInt("Pet speed percent, 50 to 200; 100 is default"),
+				"pet_size":          propInt("Sprite size percent, 75 to 150; 100 is default"),
+				"pet_speed":         propInt("Sprite speed percent, 50 to 200; 100 is default"),
 				"pet_stages":        {Type: "array", Items: &mcpProperty{Type: "integer"}, Description: "Two increasing stage boundaries, for example 30 and 70"},
 				"show_file_actions": propBool("Show or hide the HUD file actions"),
-				"show_pet":          propBool("Show or hide the composer pet"),
-				"reset_pet":         propBool("Restore pet size, speed, and stages to defaults"),
+				"show_pet":          propBool("Show or hide the composer sprite"),
+				"reset_pet":         propBool("Restore sprite size, speed, and stages to defaults"),
 			}, "enabled", "host"),
 		},
 		{
@@ -201,7 +201,7 @@ func mcpSetupToolDefinitions() []mcpToolSpec {
 		{Name: "studio_settings", Description: "Change one group of Studio settings. Read studio_settings_get before and after. Use subagent.role to change one rule.", InputSchema: settingsSchema()},
 		{Name: "studio_models_official", Description: "Enable or disable official catalog models.", InputSchema: objectSchema(map[string]mcpProperty{"model_ids": {Type: "array", Items: &mcpProperty{Type: "string"}}, "enable": propBool("true enables, false disables")}, "model_ids", "enable")},
 		{Name: "studio_models_compression", Description: "Adjust an existing compression policy threshold. Does not create a policy from scratch.", InputSchema: objectSchema(map[string]mcpProperty{"target_type": propString("official_catalog_model | provider_model_binding | model_route_variant"), "target_id": propString("Policy target ID"), "enabled": propBool("Enable or disable"), "token_threshold": propInt("Token threshold"), "clear": propBool("Remove the assignment")}, "target_id")},
-		{Name: "studio_hud_tune", Description: "Adjust the composer pet without changing HUD injection. Size is 75-150, speed is 50-200, stages are two boundaries such as 30 and 70.", InputSchema: objectSchema(map[string]mcpProperty{"pet_size": propInt("Size percent"), "pet_speed": propInt("Speed percent"), "pet_stages": {Type: "array", Items: &mcpProperty{Type: "integer"}, Description: "Two stage boundaries"}, "show_file_actions": propBool("Show HUD file actions"), "show_pet": propBool("Show or hide the pet"), "reset_pet": propBool("Restore defaults")})},
+		{Name: "studio_hud_tune", Description: "Adjust the composer sprite without changing HUD injection. Size is 75-150, speed is 50-200, stages are two boundaries such as 30 and 70.", InputSchema: objectSchema(map[string]mcpProperty{"pet_size": propInt("Size percent"), "pet_speed": propInt("Speed percent"), "pet_stages": {Type: "array", Items: &mcpProperty{Type: "integer"}, Description: "Two stage boundaries"}, "show_file_actions": propBool("Show HUD file actions"), "show_pet": propBool("Show or hide the sprite"), "reset_pet": propBool("Restore defaults")})},
 	}
 }
 

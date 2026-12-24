@@ -1,4 +1,4 @@
-import { ArrowUpCircle, Bookmark, Cat, ChevronLeft, ChevronRight, Flame, PackagePlus, Sparkles, ThumbsUp, X } from 'lucide-react';
+import { ArrowUpCircle, Bookmark, ChevronLeft, ChevronRight, Flame, Ghost, PackagePlus, Sparkles, ThumbsUp, X } from 'lucide-react';
 import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioIconButton } from '../../../components/ui/StudioIconButton';
 import { StudioSegmented, type StudioSegmentedOption } from '../../../components/ui/StudioSegmented';
@@ -85,7 +85,7 @@ export function ThemeGalleryTools({
           )}
           {discover && hasPets && (
             <StudioButton size="xs" variant={filters.petOnly ? 'tonal' : 'text'}
-              aria-pressed={filters.petOnly} icon={<Cat size={13} />}
+              aria-pressed={filters.petOnly} icon={<Ghost size={13} />}
               onClick={() => onChange({ petOnly: !filters.petOnly })}>
               {s.hostThemeFilterPet}
             </StudioButton>

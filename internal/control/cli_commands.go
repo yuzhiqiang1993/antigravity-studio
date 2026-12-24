@@ -273,12 +273,12 @@ func (c *cliContext) cmdHUD(args []string) int {
 
 func (c *cliContext) cmdHUDTune(args []string) int {
 	fs := newQuietFlagSet("hud tune")
-	size := fs.Int("size", -1, "宠物大小百分比，75 到 150，100 为默认")
-	speed := fs.Int("speed", -1, "宠物速度百分比，50 到 200，100 为默认")
+	size := fs.Int("size", -1, "精灵大小百分比，75 到 150，100 为默认")
+	speed := fs.Int("speed", -1, "精灵速度百分比，50 到 200，100 为默认")
 	stages := fs.String("stages", "", "三阶段分界，例如 30,70；传 default 恢复默认")
-	show := fs.Bool("show", false, "显示宠物")
-	hide := fs.Bool("hide", false, "隐藏宠物")
-	reset := fs.Bool("reset", false, "恢复宠物大小、速度和阶段默认值")
+	show := fs.Bool("show", false, "显示精灵")
+	hide := fs.Bool("hide", false, "隐藏精灵")
+	reset := fs.Bool("reset", false, "恢复精灵大小、速度和阶段默认值")
 	files := fs.Bool("file-actions", false, "显示文件操作按钮，传 --file-actions=false 隐藏")
 	if err := fs.Parse(args); err != nil {
 		return c.emitFlagError(err)

@@ -32,7 +32,7 @@ func mcpAssistanceTools() []mcpToolSpec {
 			"target": propString("Account ID or email"), "model": modelID, "sync_auth": propBool("Sync existing authorization for this account"), "confirm": propBool("Explicit approval for sync_auth"),
 		}, "target")},
 		{Name: "studio_settings_get", Description: "Read current model policies, compression, quota refresh and safe proxy settings before or after a change.", InputSchema: objectSchema(map[string]mcpProperty{}), Annotations: readOnly},
-		{Name: "studio_hud_status", Description: "Check injection per client, pet visibility, sizes, speed and theme support before tuning or requesting restarts.", InputSchema: objectSchema(map[string]mcpProperty{}), Annotations: readOnly},
+		{Name: "studio_hud_status", Description: "Check injection per client, sprite visibility, sizes, speed and theme support before tuning or requesting restarts.", InputSchema: objectSchema(map[string]mcpProperty{}), Annotations: readOnly},
 		{Name: "studio_usage", Description: "Summarize local estimated cost, unpriced usage and latency. Do not present estimates as a bill.", InputSchema: objectSchema(map[string]mcpProperty{
 			"days": propInt("1, 7 (default), or 30"), "host": host, "model": modelID,
 		}), Annotations: readOnly},

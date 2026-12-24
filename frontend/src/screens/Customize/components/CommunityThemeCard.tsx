@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowUpCircle, ArrowUpRight, Cat, Check, Download, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowUpCircle, ArrowUpRight, Check, Download, Ghost, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react';
 import type { CommunityThemeItem } from '../../../types';
 import { useTranslation } from '../../../i18n';
 import { StudioButton } from '../../../components/ui/StudioButton';
@@ -183,7 +183,7 @@ function CommunityCoverBadges({
                   : 'inline-flex items-center gap-1 rounded-full bg-black/52 px-2 py-0.5 text-[10.5px] font-medium text-white/95 backdrop-blur-xs'
               }
             >
-              <Cat size={10} />
+              <Ghost size={10} />
               {s.hostThemeBadgePet}
             </span>
           )}
