@@ -98,6 +98,7 @@ type HostDetailedStatus struct {
 	// ActiveEmail 当前宿主实际登录的账号邮箱（从宿主凭据库真实读取）。
 	// 为空表示无法判定或宿主未登录，前端不得据此推断其它账号处于登录态。
 	ActiveEmail             *string                  `json:"active_email,omitempty"`
+	ActiveEmailFromFallback bool                     `json:"-"` // 回填的邮箱不能作为宿主再次确认登录的证据。
 	IntegrationState        ClientIntegrationState   `json:"integration_state"`
 	ConfigurationState      ClientConfigurationState `json:"configuration_state"`
 	RuntimeRouteState       HostRuntimeRouteState    `json:"runtime_route_state,omitempty"`

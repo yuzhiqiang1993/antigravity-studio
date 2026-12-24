@@ -697,6 +697,96 @@ func TestHostAccountSyncObservedHostEmailSurvivesLSProbeErrorAndClearsOnExit(t *
 	}
 }
 
+func TestHostAccountSyncAfterSwitchRejectsStaleTraffic(t *testing.T) {
+	s, _ := newIsolatedHostAccountSync(t)
+	old, current := "old@example.com", "current@example.com"
+	s.RecordObservedHostEmail(model.HostTypeApp, old)
+	if err := s.BeginSwitch(t.Context(), true, false); err != nil {
+		t.Fatal(err)
+	}
+	s.EndSwitch()
+	var changes []string
+	s.onActiveChanged = func(_, app string) { changes = append(changes, app) }
+	s.RecordConfirmedHostEmail(model.HostTypeApp, current)
+	s.RecordObservedHostEmail(model.HostTypeApp, old)
+	syncApp := func(email string) {
+		t.Helper()
+		seedHostAccountSyncSnapshot(s, model.HostDetailedStatus{Type: model.HostTypeApp, IsRunning: true, ActiveEmail: &email})
+		if err := s.SyncContext(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	syncApp(current)
+	for range 2 {
+		s.RecordObservedHostEmail(model.HostTypeApp, old)
+		syncApp(current)
+	}
+	if !reflect.DeepEqual(changes, []string{current}) || s.ObservedHostEmail(model.HostTypeApp) != current {
+		t.Fatalf("旧请求覆盖了切号结果，当前登录变更 %v，观测 %q", changes, s.ObservedHostEmail(model.HostTypeApp))
+	}
+	syncApp(old)
+	// 紧接着一次探测缺失时，也不能用上个账号的缓存把刚确认的新身份覆盖掉。
+	seedHostAccountSyncSnapshot(s, model.HostDetailedStatus{Type: model.HostTypeApp, IsRunning: true, ActiveEmail: &current, ActiveEmailFromFallback: true})
+	if err := s.SyncContext(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.ActiveHostEmails(); got["app"] != old || got["app_cli"] != old || len(changes) != 2 {
+		t.Fatalf("宿主再次切号未生效，当前登录 %v，变更 %v", got, changes)
+	}
+	expired := time.Now().Add(-2 * hostActiveGracePeriod)
+	s.confirmedByHost[model.HostTypeApp] = hostAccountActivity{email: old, at: expired}
+	s.activeByHost[model.HostTypeApp] = hostAccountActivity{email: old, at: expired}
+	s.appCliActiveAt = expired
+	s.observedByHost[model.HostTypeApp] = hostAccountActivity{email: current, at: expired.Add(-time.Minute)}
+	if err := s.SyncContext(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.ActiveHostEmails(); got["app"] != "" || got["app_cli"] != "" {
+		t.Fatalf("宽限期过后仍用旧观测续期 %v", got)
+	}
+	s.RecordObservedHostEmail(model.HostTypeApp, current)
+	if got := s.ActiveHostEmails()["app"]; got != current {
+		t.Fatalf("宿主探测过期后应能通过新请求恢复登录，得到 %q", got)
+	}
+}
+
+func TestHostAccountSyncAppStorageRewriteKeepsLiveLogin(t *testing.T) {
+	s, _ := newIsolatedHostAccountSync(t)
+	path, err := statedb.ResolveAppStoragePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeLogin := func(email string, stamp time.Time) {
+		t.Helper()
+		pathFixture(t, path, []byte(`{"agy.onboarding.lastLoginUsername":"`+email+`"}`), 0600)
+		if err := os.Chtimes(path, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old, current := "old@example.com", "current@example.com"
+	writeLogin(old, time.Now().Add(-time.Minute))
+	s.RecordObservedHostEmail(model.HostTypeApp, current)
+	seedHostAccountSyncSnapshot(s, model.HostDetailedStatus{Type: model.HostTypeApp, IsRunning: true})
+	checkLogin := func(want string) {
+		t.Helper()
+		if err := s.SyncContext(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.ActiveHostEmails(); got["app"] != want || got["app_cli"] != want {
+			t.Fatalf("当前登录 %v，预期 %s", got, want)
+		}
+	}
+	checkLogin(current)
+	stamp := time.Now().Add(time.Minute).Truncate(time.Second)
+	writeLogin(old, stamp)
+	checkLogin(current)
+	if _, modTime := s.credentials.readAppStorageEmailWithTime(); !modTime.Equal(stamp) {
+		t.Fatal("重启核验应保留文件的实际修改时间")
+	}
+	writeLogin("another@example.com", time.Now().Add(2*time.Minute))
+	checkLogin("another@example.com")
+}
+
 func TestHostAccountSyncAppStorageAndPersistedObservedRecovery(t *testing.T) {
 	s, home := newIsolatedHostAccountSync(t)
 	statePath := filepath.Join(home, "studio", store.HostObservedStateFileName)

@@ -92,10 +92,10 @@ func (s *Service) SwitchAccount(req model.AccountSwitchRequest) (*model.AccountS
 			appliedEmail := strings.TrimSpace(report.AppliedAccount.Profile.Email)
 			if model.IsValidAccountEmail(appliedEmail) {
 				if req.ApplyToAppCli && report.Targets[model.HostTypeApp].Status == model.SwitchTargetConfirmed {
-					s.HostSync.RecordObservedHostEmail(model.HostTypeApp, appliedEmail)
+					s.HostSync.RecordConfirmedHostEmail(model.HostTypeApp, appliedEmail)
 				}
 				if req.ApplyToIDE && report.Targets[model.HostTypeIDE].Status == model.SwitchTargetConfirmed {
-					s.HostSync.RecordObservedHostEmail(model.HostTypeIDE, appliedEmail)
+					s.HostSync.RecordConfirmedHostEmail(model.HostTypeIDE, appliedEmail)
 				}
 			}
 		}

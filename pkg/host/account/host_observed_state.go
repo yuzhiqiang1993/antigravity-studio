@@ -61,24 +61,22 @@ func (s *HostAccountSyncService) FallbackRunningHostEmail(hostType model.HostTyp
 		return ""
 	}
 	s.mu.Lock()
-	live := s.observedByHost[hostType]
-	persisted := s.persistedObservedByHost[hostType]
+	best := s.observedByHost[hostType]
+	if best.email == "" {
+		best = s.persistedObservedByHost[hostType]
+	}
+	confirmed := s.confirmedByHost[hostType]
 	s.mu.Unlock()
 
-	best := live
-	if !model.IsValidAccountEmail(best.email) {
-		best = persisted
-	}
-	if !model.IsValidAccountEmail(best.email) {
-		best = hostAccountActivity{}
-	}
-
 	if hostType == model.HostTypeApp {
-		if storageEmail, storageModTime := s.credentials.readAppStorageEmailWithTime(); storageEmail != "" {
-			if best.email == "" || (!storageModTime.IsZero() && (best.at.IsZero() || storageModTime.After(best.at))) {
-				return storageEmail
-			}
+		login := s.credentials.readAppStorageLogin()
+		if login.email != "" && (best.email == "" || login.loginChangedAt.After(best.at)) {
+			best = hostAccountActivity{email: login.email, at: login.loginChangedAt}
 		}
+	}
+	// 更早的异号观测已经失效。无新证据时由活跃态的宽限期保留最近登录，不能用缓存续期。
+	if confirmed.at.After(best.at) && !strings.EqualFold(confirmed.email, best.email) {
+		return ""
 	}
 	return best.email
 }
