@@ -46,6 +46,7 @@ import {
 } from '../src/components/host/HostPetTuningPanel.tsx';
 import { HostPetTuningDialogBody } from '../src/components/host/HostPetTuningDialog.tsx';
 import { resolveActivePetPreviewModel } from '../src/components/host/HostPetPreviewStage.tsx';
+import { HostPoolQuotaDialogBody } from '../src/components/host/HostPoolQuotaDialog.tsx';
 import {
   normalizeComposerConfig,
   normalizePetSpeedScale,
@@ -1126,6 +1127,50 @@ test('host CDP helper orders three hosts, normalizes vscode alias, and guards ar
   );
 });
 
+test('HUD sidebar quota config preserves sidebar preferences and ignores deprecated slot fields', () => {
+  const cfg = normalizeComposerConfig({
+    hide_pool_quota: true,
+    pool_sidebar: {
+      enabled: true, expanded: true, show_pool_quota: true, pool_family: 'both', pool_window: '5h',
+      show_host_account: true, show_account_quota: true, show_dispatch_account: true, compact_top_bar: true,
+    },
+    pool_quota_slots: [
+      { position: 'footer', family: 'claude', window: 'weekly', show_members: true },
+      { position: 'header', family: 'both', window: 'daily' },
+      { position: 'fold', family: 'gemini' },
+    ],
+  });
+  // 已移除的历史字段（show_dispatch_account / compact_top_bar / pool_quota_slots）归一化时自动丢弃，不报错。
+  assert.deepEqual(cfg.pool_sidebar, {
+    enabled: true, expanded: true, show_pool_quota: true, pool_family: 'both', pool_window: '5h',
+    show_host_account: true, show_account_quota: true,
+  });
+  assert.equal(cfg.pool_quota_slots, undefined);
+  assert.equal(cfg.hide_pool_quota, true);
+  const next = normalizeComposerConfig({ ...cfg, hide_pool_quota: false, auto_inject: true });
+  assert.deepEqual(next.pool_sidebar, cfg.pool_sidebar);
+  assert.equal(next.hide_pool_quota, undefined);
+
+  // 配置弹窗只负责左侧额度卡片：顶部预览区固定、零 Toggle 开关、无任何输入框槽位项。
+  const dialogHtml = renderToStaticMarkup(React.createElement(HostPoolQuotaDialogBody, {
+    sidebar: next.pool_sidebar,
+    hasAnyVisible: true,
+    isSavingConfig: false,
+    onUpdateSidebar: () => {},
+    onRestoreDefault: () => {},
+  }));
+  assert.match(dialogHtml, /data-testid="pool-quota-pinned-preview"/);
+  assert.match(dialogHtml, /data-testid="pool-quota-scroll-controls"/);
+  assert.doesNotMatch(dialogHtml, /role="switch"/);
+  assert.match(dialogHtml, /aria-expanded="true"/);
+  assert.match(dialogHtml, /默认状态/);
+  assert.match(dialogHtml, /展开/);
+  assert.match(dialogHtml, /收起/);
+  assert.match(dialogHtml, /宿主账号/);
+  assert.match(dialogHtml, /宿主额度/);
+  assert.doesNotMatch(dialogHtml, /输入框顶部|信息行|折叠时|当前调度账号|精简输入框顶栏|统计行|输入栏/);
+});
+
 test('optimization selector follows only the marked default and never substitutes for a saved ID', () => {
   const options = [
     { id: '  ', display_name: 'Invalid' },
@@ -1589,7 +1634,11 @@ test('HostComposerCdpHeaderControlView and HostComposerCdpDialogContent render c
   assert.ok(dialogContentHtml.includes(zhCN.composerHudAutoInjectHint));
   assert.ok(dialogContentHtml.includes(zhCN.composerHudManualStopHint));
   assert.ok(dialogContentHtml.indexOf(zhCN.composerHudAutoInjectLabel) < dialogContentHtml.indexOf(zhCN.composerHudDialogHostsSection));
-  assert.equal((dialogContentHtml.match(/role="switch"/g) ?? []).length, 3);
+  assert.equal((dialogContentHtml.match(/role="switch"/g) ?? []).length, 4);
+  assert.ok(dialogContentHtml.includes(`aria-label="${zhCN.composerHudPoolTitle}"`));
+  assert.ok(dialogContentHtml.includes('data-testid="pool-quota-settings-trigger"'));
+  assert.ok(dialogContentHtml.includes('aria-haspopup="dialog"'));
+  assert.ok(dialogContentHtml.includes(zhCN.composerHudPoolCustomize));
   assert.match(dialogContentHtml, /role="switch" aria-checked="false" aria-label="输入框精灵"/);
   assert.ok(dialogContentHtml.includes(zhCN.composerHudPetUnavailableBadge), '未选中带宠物主题时显示不可用提示并禁用配置');
   assert.match(dialogContentHtml, /data-testid="pet-tuning-trigger"[^>]*disabled/);

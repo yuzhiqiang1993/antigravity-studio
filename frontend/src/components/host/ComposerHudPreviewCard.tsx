@@ -8,17 +8,21 @@ import {
   Eye,
   Mic,
   Plus,
+  Settings,
   Shield,
   Sparkles,
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useTranslation } from '../../i18n';
+import type { ComposerHUDConfig } from '../../types/ipc';
+import { hasAnySidebarContent, resolvePoolSidebarConfig } from '../../domain/host/cdpLogic';
+import { SidebarPanelPreview } from './HostPoolQuotaPreview';
 
 type HudSpotlightId = 'all' | 'quota' | 'usage' | 'perf' | 'polish';
 
 function zoneFrameClass(active: boolean, dimmed: boolean): string {
   return clsx(
-    'relative rounded-xl border border-dashed transition-all duration-200',
+    'relative rounded-xl border border-dashed transition-[border-color,background-color,box-shadow,opacity] duration-200',
     active
       ? 'border-[var(--md-sys-color-primary)] bg-[color-mix(in_srgb,var(--md-sys-color-primary)_6%,transparent)] shadow-[0_0_0_2px_color-mix(in_srgb,var(--md-sys-color-primary)_12%,transparent)]'
       : dimmed
@@ -29,65 +33,51 @@ function zoneFrameClass(active: boolean, dimmed: boolean): string {
 
 function focusPillClass(focused: boolean): string {
   return clsx(
-    'transition-all duration-150',
+    'transition-[background-color,box-shadow] duration-150',
     focused && 'rounded-md ring-1.5 ring-[var(--md-sys-color-primary)]/70 bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)]',
   );
 }
 
-function TopHudPreviewBand({ spotlight }: { spotlight: HudSpotlightId }) {
+function TopHudRouteBar({
+  focusQuota,
+  focusUsage,
+  onToggleTopFold,
+}: {
+  focusQuota: boolean;
+  focusUsage: boolean;
+  onToggleTopFold: () => void;
+}) {
   const { s } = useTranslation();
-  const topActive = spotlight === 'quota' || spotlight === 'usage';
-  const topDimmed = spotlight === 'perf' || spotlight === 'polish';
-  const focusQuota = spotlight === 'quota';
-  const focusUsage = spotlight === 'usage';
-
   return (
-    <div className={clsx(zoneFrameClass(topActive, topDimmed), 'px-3 py-2')}>
-      <span className="pointer-events-none absolute -top-2.5 left-2.5 rounded-full border border-[var(--md-sys-color-primary)]/35 bg-[var(--md-sys-color-surface)] px-1.5 py-0 text-[9.5px] font-semibold leading-[16px] text-[var(--studio-text-accent)]">
-        {s.composerHudPreviewTopTag}
-      </span>
-
-      <div className="flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1.5 text-[11px] tabular-nums">
-        <div
-          className={clsx(
-            'flex flex-wrap items-center gap-1.5 px-1 py-0.5',
-            focusPillClass(focusQuota),
-            focusUsage && 'opacity-50',
-          )}
-        >
-          <span className="inline-flex items-center gap-1 font-medium text-[var(--studio-text-secondary)]">
-            <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
-            <span>{s.composerHudPreviewStatusIdle}</span>
+    <div className="flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1.5 text-[11px] tabular-nums">
+      <div className={clsx('flex flex-wrap items-center gap-1.5 px-1 py-0.5', focusPillClass(focusQuota), focusUsage && 'opacity-50')}>
+        <span className="inline-flex items-center gap-1 font-medium text-[var(--studio-text-secondary)]">
+          <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
+          <span>{s.composerHudPreviewStatusIdle}</span>
+        </span>
+        <span className="rounded-md bg-[var(--md-sys-color-surface-container)] px-1.5 py-0.5 text-[10.5px] font-semibold text-[var(--studio-text-primary)]">
+          {s.composerHudPreviewStrategy}
+        </span>
+        <span className="inline-flex items-center gap-1 text-[var(--studio-text-primary)]">
+          <ArrowLeftRight size={11} className="text-[var(--studio-text-muted)]" />
+          <span className="font-mono text-[10.5px]">studio.demo@gmail.com</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5 rounded-md bg-[var(--md-sys-color-surface-container-low)] px-1.5 py-0.5 text-[10.5px] text-[var(--studio-text-secondary)]">
+          <span className="flex flex-col gap-[2px]">
+            <span className="h-[2.5px] w-2.5 rounded-full bg-emerald-500" />
+            <span className="h-[2.5px] w-2.5 rounded-full bg-emerald-500/80" />
           </span>
-          <span className="rounded-md bg-[var(--md-sys-color-surface-container)] px-1.5 py-0.5 text-[10.5px] font-semibold text-[var(--studio-text-primary)]">
-            {s.composerHudPreviewStrategy}
-          </span>
-          <span className="inline-flex items-center gap-1 text-[var(--studio-text-primary)]">
-            <ArrowLeftRight size={11} className="text-[var(--studio-text-muted)]" />
-            <span className="font-mono text-[10.5px]">studio.demo@gmail.com</span>
-          </span>
-          <span className="inline-flex items-center gap-1.5 rounded-md bg-[var(--md-sys-color-surface-container-low)] px-1.5 py-0.5 text-[10.5px] text-[var(--studio-text-secondary)]">
-            <span className="flex flex-col gap-[2px]">
-              <span className="h-[2.5px] w-2.5 rounded-full bg-emerald-500" />
-              <span className="h-[2.5px] w-2.5 rounded-full bg-emerald-500/80" />
-            </span>
-            <span>{s.composerHudPreviewQuotaFiveHour}</span>
-            <span className="opacity-45">·</span>
-            <span>{s.composerHudPreviewQuotaWeekly}</span>
-            <ChevronRight size={10} className="opacity-55" />
-          </span>
-          <span className="rounded-md bg-[var(--md-sys-color-surface-container)] px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-[var(--studio-text-primary)]">
-            gemini-4-neon-xhigh
-          </span>
-        </div>
-
-        <div
-          className={clsx(
-            'flex items-center gap-2 px-1 py-0.5 text-[11px]',
-            focusPillClass(focusUsage),
-            focusQuota && 'opacity-50',
-          )}
-        >
+          <span>{s.composerHudPreviewQuotaFiveHour}</span>
+          <span className="opacity-45">·</span>
+          <span>{s.composerHudPreviewQuotaWeekly}</span>
+          <ChevronRight size={10} className="opacity-55" />
+        </span>
+        <span className="rounded-md bg-[var(--md-sys-color-surface-container)] px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-[var(--studio-text-primary)]">
+          gemini-4-neon-xhigh
+        </span>
+      </div>
+      <div className="flex items-center gap-2">
+        <div className={clsx('flex items-center gap-2 px-1 py-0.5 text-[11px]', focusPillClass(focusUsage), focusQuota && 'opacity-50')}>
           <span className="text-[var(--studio-text-muted)]">
             {s.composerHudPreviewUsageLabel}{' '}
             <strong className="font-semibold text-[var(--studio-text-primary)]">12.4M</strong>
@@ -97,37 +87,70 @@ function TopHudPreviewBand({ spotlight }: { spotlight: HudSpotlightId }) {
             <strong className="font-semibold text-[var(--studio-text-primary)]">$4.28</strong>
           </span>
           <Eye size={12} className="text-[var(--studio-text-muted)]" />
-          <ChevronDown size={12} className="text-[var(--studio-text-muted)]" />
+          <button
+            type="button"
+            onClick={onToggleTopFold}
+            aria-label={s.composerHudPreviewCollapse}
+            className="inline-flex cursor-pointer items-center rounded p-0.5 text-[var(--studio-text-muted)] transition-colors hover:bg-[var(--md-sys-color-surface-container)] hover:text-[var(--studio-text-primary)]"
+          >
+            <ChevronDown size={12} />
+          </button>
         </div>
       </div>
+    </div>
+  );
+}
 
-      <div
-        className={clsx(
-          'mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 py-0.5 text-[10.5px] text-[var(--studio-text-muted)] tabular-nums',
-          focusPillClass(focusUsage),
-          focusQuota && 'opacity-50',
-        )}
-      >
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-          <span>
-            {s.composerHudPreviewInputLabel}{' '}
-            <span className="font-medium text-[var(--studio-text-primary)]">386K</span>
-          </span>
-          <span>
-            {s.composerHudPreviewOutputLabel}{' '}
-            <span className="font-medium text-[var(--studio-text-primary)]">1.2K</span>
-          </span>
-          <span>
-            {s.composerHudPreviewCacheLabel}{' '}
-            <span className="font-medium text-[var(--studio-text-primary)]">96%·370K</span>
-          </span>
+function TopHudPreviewBand({
+  spotlight,
+  topFolded,
+  onToggleTopFold,
+}: {
+  spotlight: HudSpotlightId;
+  topFolded: boolean;
+  onToggleTopFold: () => void;
+}) {
+  const { s } = useTranslation();
+  const topActive = spotlight === 'quota' || spotlight === 'usage';
+  const topDimmed = spotlight === 'perf' || spotlight === 'polish';
+  const focusQuota = spotlight === 'quota';
+  const focusUsage = spotlight === 'usage';
+
+  if (topFolded) {
+    return (
+      <div className="flex items-center justify-end gap-1.5 px-1 pb-1">
+        <button
+          type="button"
+          onClick={onToggleTopFold}
+          className="inline-flex h-5 cursor-pointer items-center gap-1 rounded-md border border-[var(--md-sys-color-outline-variant)]/75 bg-[var(--md-sys-color-surface-container-low)] px-1.5 text-[10.5px] text-[var(--studio-text-muted)] transition-colors hover:text-[var(--studio-text-primary)]"
+        >
+          <ChevronUp size={11} />
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className={clsx(zoneFrameClass(topActive, topDimmed), 'px-3 py-2')}>
+      <span className="pointer-events-none absolute -top-2.5 left-2.5 rounded-full border border-[var(--md-sys-color-primary)]/35 bg-[var(--md-sys-color-surface)] px-1.5 py-0 text-[9.5px] font-semibold leading-[16px] text-[var(--studio-text-accent)]">
+        {s.composerHudPreviewTopTag}
+      </span>
+      <TopHudRouteBar
+        focusQuota={focusQuota}
+        focusUsage={focusUsage}
+        onToggleTopFold={onToggleTopFold}
+      />
+      <div className={clsx('mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 py-0.5 text-[10.5px] text-[var(--studio-text-muted)] tabular-nums', focusPillClass(focusUsage))}>
+        <div className={clsx('flex flex-wrap items-center gap-x-2.5 gap-y-0.5', focusQuota && 'opacity-50')}>
+          <span>{s.composerHudPreviewInputLabel} <span className="font-medium text-[var(--studio-text-primary)]">386K</span></span>
+          <span>{s.composerHudPreviewOutputLabel} <span className="font-medium text-[var(--studio-text-primary)]">1.2K</span></span>
+          <span>{s.composerHudPreviewCacheLabel} <span className="font-medium text-[var(--studio-text-primary)]">96%·370K</span></span>
           <span aria-hidden="true" className="h-2.5 w-px bg-[var(--md-sys-color-outline-variant)]" />
-          <span>
-            {s.composerHudPreviewSpeedLabel}{' '}
-            <span className="font-medium text-[var(--studio-text-accent)]">≈218 t/s</span>
-          </span>
+          <span>{s.composerHudPreviewSpeedLabel} <span className="font-medium text-[var(--studio-text-accent)]">≈218 t/s</span></span>
         </div>
-        <span className="text-[var(--studio-text-secondary)]">{s.composerHudPreviewTurnsSummary}</span>
+        <div className="flex items-center gap-2">
+          <span className="text-[var(--studio-text-secondary)]">{s.composerHudPreviewTurnsSummary}</span>
+        </div>
       </div>
     </div>
   );
@@ -139,15 +162,7 @@ function ContextProgressRing() {
   const offset = circumference * (1 - 0.75);
   return (
     <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 -rotate-90 shrink-0" aria-hidden="true">
-      <circle
-        cx="8"
-        cy="8"
-        r={r}
-        fill="none"
-        stroke="currentColor"
-        strokeOpacity="0.18"
-        strokeWidth="2"
-      />
+      <circle cx="8" cy="8" r={r} fill="none" stroke="currentColor" strokeOpacity="0.18" strokeWidth="2" />
       <circle
         cx="8"
         cy="8"
@@ -190,7 +205,7 @@ function BottomToolbarPreviewRow({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <div className={clsx(zoneFrameClass(bottomActive, bottomDimmed), 'flex items-center gap-1.5 px-2 py-1 text-[11px] tabular-nums')}>
+        <div className={clsx(zoneFrameClass(bottomActive, bottomDimmed), 'flex flex-wrap items-center gap-1.5 px-2 py-1 text-[11px] tabular-nums')}>
           <span className="pointer-events-none absolute -top-2.5 right-2 rounded-full border border-[var(--md-sys-color-primary)]/35 bg-[var(--md-sys-color-surface)] px-1.5 py-0 text-[9.5px] font-semibold leading-[16px] text-[var(--studio-text-accent)]">
             {s.composerHudPreviewBottomTag}
           </span>
@@ -318,13 +333,18 @@ function PreviewHeaderBar({
 }
 
 /**
- * 客户端输入框 HUD 交互式效果示例：1:1 模拟 Antigravity 输入框，直观标出 Studio 注入的顶部状态栏与底部性能/润色条。
+ * 客户端输入框 HUD 交互式效果示例：实时映射左侧边栏信息卡与输入框顶部状态栏、底部性能/润色条。
  */
-export const ComposerHudPreviewCard: React.FC = () => {
+export const ComposerHudPreviewCard: React.FC<{ config: ComposerHUDConfig }> = ({ config }) => {
   const { s } = useTranslation();
   const [spotlight, setSpotlight] = useState<HudSpotlightId>('all');
   const [polished, setPolished] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [topFolded, setTopFolded] = useState(false);
+
+  const enabled = !config.hide_pool_quota;
+  const sidebar = resolvePoolSidebarConfig(config);
+  const showSidebar = enabled && sidebar.enabled && hasAnySidebarContent(sidebar);
 
   const handleSelectSpot = (id: HudSpotlightId) => {
     setSpotlight(id);
@@ -342,35 +362,60 @@ export const ComposerHudPreviewCard: React.FC = () => {
       />
 
       {!collapsed && (
-        <div className="rounded-2xl border border-[var(--md-sys-color-outline-variant)]/90 bg-[var(--md-sys-color-surface)] px-2.5 pt-3.5 pb-1.5 shadow-xs">
-          <TopHudPreviewBand spotlight={spotlight} />
-
-          <div className="mx-1 mt-2 border-t border-[var(--md-sys-color-outline-variant)]/55 px-2.5 pt-2.5 pb-2">
-            <div className="flex items-start justify-between gap-2">
-              <p className="text-[12.5px] leading-relaxed text-[var(--studio-text-primary)]">
-                <span>{polished ? s.composerHudPreviewPolishedPrompt : s.composerHudPreviewDraftPrompt}</span>
-                <span
-                  aria-hidden="true"
-                  className="ml-0.5 inline-block h-3.5 w-[1.5px] translate-y-[2px] bg-[var(--studio-text-accent)]/80"
-                />
-              </p>
-              {polished && (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300">
-                  <Sparkles size={10} />
-                  {s.composerHudPreviewPolishedTag}
-                </span>
-              )}
+        <div className={clsx('grid grid-cols-1 gap-2.5', showSidebar && 'lg:grid-cols-[224px_minmax(0,1fr)]')}>
+          {showSidebar && (
+            <div className={clsx(zoneFrameClass(spotlight === 'quota', spotlight === 'perf' || spotlight === 'polish'), 'flex flex-col justify-between gap-2 bg-[var(--md-sys-color-surface)]/80 p-2')}>
+              <span className="pointer-events-none absolute -top-2.5 left-2.5 rounded-full border border-[var(--md-sys-color-primary)]/35 bg-[var(--md-sys-color-surface)] px-1.5 py-0 text-[9.5px] font-semibold leading-[16px] text-[var(--studio-text-accent)]">
+                {s.composerHudPoolSidebarShort}
+              </span>
+              <div className="flex flex-col gap-1.5 px-0.5 pt-1 opacity-40">
+                <div className="h-2 w-16 rounded bg-[var(--md-sys-color-outline-variant)]/60" />
+                <div className="h-2 w-28 rounded bg-[var(--md-sys-color-outline-variant)]/45" />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <SidebarPanelPreview sidebar={sidebar} highlighted={spotlight === 'quota'} />
+                <div className="flex items-center gap-1.5 px-1 text-[10.5px] text-[var(--studio-text-muted)]">
+                  <Settings size={11} />
+                  <span>{s.composerHudPoolSettingsMock}</span>
+                </div>
+              </div>
             </div>
-          </div>
+          )}
 
-          <BottomToolbarPreviewRow
-            spotlight={spotlight}
-            polished={polished}
-            onTogglePolish={() => {
-              setSpotlight('polish');
-              setPolished((prev) => !prev);
-            }}
-          />
+          <div className="rounded-2xl border border-[var(--md-sys-color-outline-variant)]/90 bg-[var(--md-sys-color-surface)] px-2.5 pt-3.5 pb-1.5 shadow-xs">
+            <TopHudPreviewBand
+              spotlight={spotlight}
+              topFolded={topFolded}
+              onToggleTopFold={() => setTopFolded((prev) => !prev)}
+            />
+
+            <div className="mx-1 mt-2 border-t border-[var(--md-sys-color-outline-variant)]/55 px-2.5 pt-2.5 pb-2">
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-[12.5px] leading-relaxed text-[var(--studio-text-primary)]">
+                  <span>{polished ? s.composerHudPreviewPolishedPrompt : s.composerHudPreviewDraftPrompt}</span>
+                  <span
+                    aria-hidden="true"
+                    className="ml-0.5 inline-block h-3.5 w-[1.5px] translate-y-[2px] bg-[var(--studio-text-accent)]/80"
+                  />
+                </p>
+                {polished && (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300">
+                    <Sparkles size={10} />
+                    {s.composerHudPreviewPolishedTag}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <BottomToolbarPreviewRow
+              spotlight={spotlight}
+              polished={polished}
+              onTogglePolish={() => {
+                setSpotlight('polish');
+                setPolished((prev) => !prev);
+              }}
+            />
+          </div>
         </div>
       )}
     </div>
