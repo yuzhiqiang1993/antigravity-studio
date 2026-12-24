@@ -60,6 +60,7 @@
       }
       if (state.els && state.els.poolDetails && state.els.poolDetails.pop.contains(target)) continue;
       if (state.sidebarPanel && state.sidebarPanel.root && state.sidebarPanel.root.contains(target)) continue;
+      if (state.sidebarLauncher && state.sidebarLauncher.btn && state.sidebarLauncher.btn.contains(target)) continue;
       if (state.displaySettingsPop && state.displaySettingsPop.contains(target)) continue;
       if (state.els && state.els.quotaPop && state.els.quotaPop.contains(target)) {
         continue;
@@ -129,6 +130,7 @@
       }
     }
     checkHostRunning(footer, conv);
+    if (typeof syncSidebarOnDomChange === "function") syncSidebarOnDomChange();
   }
 
   function checkHostRunning(footer, conv) {

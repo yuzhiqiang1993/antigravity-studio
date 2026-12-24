@@ -272,7 +272,7 @@
 /* 设置行右侧常驻轻巧开关：隐藏态展示「图标 + 额度」便于一键恢复，展示态收敛为安静微图标 */
 .agy-studio-hud-sb-launcher{
   position: fixed;
-  z-index: 40;
+  z-index: 60;
   transform: translateX(-100%);
   display: inline-flex;
   align-items: center;
